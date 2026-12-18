@@ -2994,11 +2994,10 @@ let run ?agent ?model ?provider ?variant ?directory ?color_enabled
               | None -> ());
              ignore (hooks.on_plugin_pending_dialogs plugin_dialog_answer);
              (* reactive slot re-render: panel input getters and
-                signal reads stay current on the idle tick *)
-             if
-               !state.Tui_app.screens.plugin_panel <> None
-               || !state.Tui_app.screens.plugin_slot_texts <> []
-             then begin
+                signal reads stay current on the idle tick. Poll even
+                when there are no slot texts yet so a plugin loaded by
+                startup activation is picked up without waiting for a turn. *)
+             begin
                let texts, events =
                  hooks.on_plugin_slots
                    (Tui_app.plugin_slot_input !state)

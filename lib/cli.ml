@@ -11867,11 +11867,22 @@ let root_tui ~auto ~directory ~prompt ~session_id ~continue_ =
     startup_data := !startup_data @ [ data ];
     Mutex.unlock startup_data_mutex
   in
+  (* Load TUI plugins ASAP so slot-based plugins (markers etc.)
+     appear on the first frames, without waiting for catalog/MCP. *)
+  ignore
+    (Thread.create
+       (fun () ->
+         (match !tui_plugin_startup_hook with
+          | Some start -> (try start ctx with _ -> ())
+          | None -> ());
+         push_startup_data ())
+       ());
   ignore
     (Thread.create
        (fun () ->
          ensure_catalog ctx;
          run_deferred_plugins ctx;
+         (* plugins may have changed after deferred load *)
          (match !tui_plugin_startup_hook with
           | Some start -> (try start ctx with _ -> ())
           | None -> ());
@@ -18223,30 +18234,59 @@ let () =
   tui_plugin_startup_hook :=
     Some
       (fun ctx ->
+        let load_entry id entry =
+          if Hashtbl.mem tui_plugin_hosts id then ()
+          else
+            let already_inactive =
+              match Hashtbl.find_opt tui_plugin_registrations id with
+              | Some reg -> not reg.Tui_feature.plugin_active
+              | None -> false
+            in
+            if not already_inactive then
+              match Tui_plugin_js.load entry with
+              | Ok loaded ->
+                  Hashtbl.remove tui_plugin_failed id;
+                  Hashtbl.replace tui_plugin_hosts id loaded;
+                  let reg = Tui_feature.tui_plugin_register id in
+                  Hashtbl.replace tui_plugin_registrations id
+                    { reg with plugin_active = true }
+              | Error message ->
+                  Hashtbl.replace tui_plugin_failed id message
+        in
+        (* Fast path: discover local TUI plugin executables directly from
+           config plugin dirs so they appear on the first frame (no wait
+           for deferred plugin wiring/catalog). *)
+        let paths = Global_paths.current () in
+        let config_dirs =
+          [ Filename.concat paths.Global_paths.config "plugin";
+            Filename.concat paths.Global_paths.config "plugins" ]
+        in
+        List.iter
+          (fun dir ->
+            match Sys.readdir dir with
+            | exception Sys_error _ -> ()
+            | names ->
+                names |> Array.to_list |> List.sort String.compare
+                |> List.iter (fun name ->
+                       let entry = Filename.concat dir name in
+                       let tui = Filename.concat entry "tui" in
+                       let id = name in
+                       if Sys.file_exists tui then load_entry id entry
+                       else if Sys.file_exists entry && not (Sys.is_directory entry) then
+                         (* standalone executable file *)
+                         let is_exec =
+                           try Unix.access entry [ Unix.X_OK ]; true with _ -> false
+                         in
+                         if is_exec then load_entry id entry))
+          config_dirs;
+        (* Also load any TUI plugins reported by plugin wiring. *)
         List.iter
           (fun (info : Plugin.info) ->
             match (info.id, info.state) with
-            | Some id, Plugin.Active
-              when info.features.tui
-                   && not (Hashtbl.mem tui_plugin_hosts id) -> (
-                let already_inactive =
-                  match Hashtbl.find_opt tui_plugin_registrations id with
-                  | Some reg -> not reg.Tui_feature.plugin_active
-                  | None -> false
-                in
-                if not already_inactive then
-                  match tui_plugin_entry_of_id ctx id with
-                  | None -> ()
-                  | Some entry -> (
-                      match Tui_plugin_js.load entry with
-                      | Ok loaded ->
-                          Hashtbl.remove tui_plugin_failed id;
-                          Hashtbl.replace tui_plugin_hosts id loaded;
-                          let reg = Tui_feature.tui_plugin_register id in
-                          Hashtbl.replace tui_plugin_registrations id
-                            { reg with plugin_active = true }
-                      | Error message ->
-                          Hashtbl.replace tui_plugin_failed id message))
+            | Some id, Plugin.Active when info.features.tui -> (
+                match tui_plugin_entry_of_id ctx id with
+                | None -> ()
+                | Some entry -> load_entry id entry)
             | _ -> ())
           (plugins_of_ctx ctx));
   tui_plugin_commands_hook :=
