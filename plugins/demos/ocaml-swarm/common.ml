@@ -1,6 +1,6 @@
-(* Shared swarm core for ocaml-swarm demo plugin.
-   Real usable local coordinator: persistent state, tasks, members,
-   board, mentions, evidence, deterministic next-step assignment. *)
+(* Shared swarm core for ocaml-swarm (ococ OCaml plugin).
+   Local coordinator with persistent state: members, task queue,
+   board, mentions, evidence, knowledge and a gated next step. *)
 
 let now_ms () = int_of_float (Unix.gettimeofday () *. 1000.0)
 
@@ -31,49 +31,55 @@ let state_path () =
 type member = { name:string; role:string; status:string; last:string; skills:string list }
 type post = { from_:string; mentions:string list; text:string; ts:int }
 type evidence = { kind:string; detail:string; ts:int }
-type task = { id:int; title:string; owner:string option; status:string; note:string }
+type task = { id:int; title:string; owner:string option; status:string; note:string; attempts:int }
 
 type state = {
   task_title:string option;
   phase:string;
   auto:bool;
   show_board:bool;
+  plan_approved:bool;
   next_task_id:int;
   members:member list;
   tasks:task list;
   board:post list;
   evidence:evidence list;
+  knowledge:string list;
 }
 
-let empty_state = { task_title=None; phase="idle"; auto=true; show_board=true; next_task_id=1; members=[]; tasks=[]; board=[]; evidence=[] }
+let empty_state = { task_title=None; phase="idle"; auto=true; show_board=true; plan_approved=false; next_task_id=1; members=[]; tasks=[]; board=[]; evidence=[]; knowledge=[] }
 
 let m_to_json (m:member) = Json.Object [("name",Json.String m.name);("role",Json.String m.role);("status",Json.String m.status);("last",Json.String m.last);("skills",Json.Array (List.map (fun s->Json.String s) m.skills))]
 let p_to_json (p:post) = Json.Object [("from",Json.String p.from_);("mentions",Json.Array (List.map (fun s->Json.String s) p.mentions));("text",Json.String p.text);("ts",Json.Number (string_of_int p.ts))]
 let e_to_json (e:evidence) = Json.Object [("kind",Json.String e.kind);("detail",Json.String e.detail);("ts",Json.Number (string_of_int e.ts))]
-let t_to_json (t:task) = Json.Object [("id",Json.Number (string_of_int t.id));("title",Json.String t.title);("owner",(match t.owner with Some o->Json.String o|None->Json.Null));("status",Json.String t.status);("note",Json.String t.note)]
+let t_to_json (t:task) = Json.Object [("id",Json.Number (string_of_int t.id));("title",Json.String t.title);("owner",(match t.owner with Some o->Json.String o|None->Json.Null));("status",Json.String t.status);("note",Json.String t.note);("attempts",Json.Number (string_of_int t.attempts))]
 
 let state_to_json (s:state) = Json.Object [
   ("task", (match s.task_title with Some t->Json.String t|None->Json.Null));
   ("phase", Json.String s.phase); ("auto", Json.Bool s.auto); ("show_board", Json.Bool s.show_board);
+  ("plan_approved", Json.Bool s.plan_approved);
   ("next_task_id", Json.Number (string_of_int s.next_task_id));
   ("members", Json.Array (List.map m_to_json s.members));
   ("tasks", Json.Array (List.map t_to_json s.tasks));
   ("board", Json.Array (List.map p_to_json s.board));
   ("evidence", Json.Array (List.map e_to_json s.evidence));
+  ("knowledge", Json.Array (List.map (fun k -> Json.String k) s.knowledge));
 ]
 
 let m_of_json j = { name=Option.value (string_field "name" j) ~default:"worker"; role=Option.value (string_field "role" j) ~default:"worker"; status=Option.value (string_field "status" j) ~default:"waiting"; last=Option.value (string_field "last" j) ~default:""; skills=(match Json.find "skills" j with Some (Json.Array xs)->List.filter_map (function Json.String s->Some s|_->None) xs | _->[]) }
 let p_of_json j = { from_=Option.value (string_field "from" j) ~default:"?"; mentions=(match Json.find "mentions" j with Some (Json.Array xs)->List.filter_map (function Json.String s->Some s|_->None) xs | _->[]); text=Option.value (string_field "text" j) ~default:""; ts=int_field "ts" j 0 }
 let e_of_json j = { kind=Option.value (string_field "kind" j) ~default:"note"; detail=Option.value (string_field "detail" j) ~default:""; ts=int_field "ts" j 0 }
-let t_of_json j = { id=int_field "id" j 0; title=Option.value (string_field "title" j) ~default:""; owner=string_field "owner" j; status=Option.value (string_field "status" j) ~default:"todo"; note=Option.value (string_field "note" j) ~default:"" }
+let t_of_json j = { id=int_field "id" j 0; title=Option.value (string_field "title" j) ~default:""; owner=string_field "owner" j; status=Option.value (string_field "status" j) ~default:"todo"; note=Option.value (string_field "note" j) ~default:""; attempts=int_field "attempts" j 0 }
 let s_of_json j = {
   task_title=string_field "task" j; phase=Option.value (string_field "phase" j) ~default:"idle";
   auto=bool_field "auto" j true; show_board=bool_field "show_board" j true;
+  plan_approved=bool_field "plan_approved" j false;
   next_task_id=int_field "next_task_id" j 1;
   members=list_field "members" j |> List.map m_of_json;
   tasks=list_field "tasks" j |> List.map t_of_json;
   board=list_field "board" j |> List.map p_of_json;
   evidence=list_field "evidence" j |> List.map e_of_json;
+  knowledge=(match Json.find "knowledge" j with Some (Json.Array xs)->List.filter_map (function Json.String s->Some s|_->None) xs | _->[]);
 }
 
 let load_state () = let p=state_path () in if not (Sys.file_exists p) then empty_state else match Json.parse (read_file p) with Ok j -> s_of_json j | Error _ -> empty_state
@@ -113,7 +119,19 @@ let add_evidence kind detail (s:state) =
   let evidence=(s.evidence@[ev]) |> fun xs -> if List.length xs<=50 then xs else List.filteri (fun i _ -> i>=List.length xs-50) xs in
   {s with evidence}
 
+let add_knowledge lesson (s:state) =
+  let lesson = trim lesson in
+  if lesson = "" || List.mem lesson s.knowledge then s
+  else { s with knowledge = (s.knowledge @ [lesson]) |> fun xs -> if List.length xs <= 30 then xs else List.filteri (fun i _ -> i >= List.length xs - 30) xs }
+
 let short s n = if String.length s <= n then s else String.sub s 0 (max 0 (n-1)) ^ "…"
+let lowercase = String.lowercase_ascii
+let contains haystack needle =
+  let h=lowercase haystack and n=lowercase needle in
+  let lh=String.length h and ln=String.length n in
+  let rec go i = if i+ln > lh then false else if String.sub h i ln = n then true else go (i+1) in
+  ln = 0 || go 0
+
 let mk_member name role skills = {name;role;status="waiting";last="ready";skills}
 
 let default_members () = [
@@ -133,84 +151,145 @@ let default_tasks_for task_title = [
 ]
 
 let make_swarm task_title =
-  let s0 = { empty_state with task_title=Some task_title; phase="planning"; members=default_members (); next_task_id=1 } in
+  let s0 = { empty_state with task_title=Some task_title; phase="plan-review"; members=default_members (); next_task_id=1 } in
   let s, _ = List.fold_left (fun (st, id) (_kind, title, owner) ->
-    let t = {id; title; owner; status="todo"; note=""} in
+    let t = {id; title; owner; status="todo"; note=""; attempts=0} in
     ({st with tasks=st.tasks @ [t]; next_task_id=id+1}, id+1)
   ) (s0, 1) (default_tasks_for task_title) in
   s
   |> add_post "coordinator" ("Task received: " ^ task_title)
-  |> add_post "coordinator" "@explorer start scan; @coder wait for brief; @reviewer/@verifier on deck"
+  |> add_post "coordinator" "@explorer scan; @coder implement; @reviewer review; @verifier verify"
   |> add_post "monitor" "Monitoring swarm progress."
 
 let add_task title owner (s:state) =
-  let t = {id=s.next_task_id; title; owner; status="todo"; note=""} in
+  let t = {id=s.next_task_id; title; owner; status="todo"; note=""; attempts=0} in
   ({s with tasks=s.tasks @ [t]; next_task_id=s.next_task_id+1}, t)
 
 let task_summary (t:task) =
   let owner = match t.owner with Some o -> " @"^o | None -> "" in
-  Printf.sprintf "#%d [%s]%s %s" t.id t.status owner t.title
+  Printf.sprintf "#%d [%s]%s a%d %s" t.id t.status owner t.attempts t.title
 
 let status_lines (s:state) =
   match s.task_title with
   | None -> ["swarm: idle. Use /swarm <task>"]
   | Some task_title ->
-      let todo = List.length (List.filter (fun (t:task) -> t.status="todo") s.tasks) in
-      let doing = List.length (List.filter (fun (t:task) -> t.status="doing") s.tasks) in
-      let done_ = List.length (List.filter (fun (t:task) -> t.status="done") s.tasks) in
+      let count f = List.length (List.filter f s.tasks) in
+      let todo = count (fun (t:task) -> t.status="todo") in
+      let doing = count (fun (t:task) -> t.status="doing") in
+      let done_ = count (fun (t:task) -> t.status="done") in
+      let blocked = count (fun (t:task) -> t.status="blocked") in
       let active = List.length (List.filter (fun (m:member) -> m.status="active") s.members) in
       let waiting = List.length (List.filter (fun (m:member) -> m.status="waiting") s.members) in
       let killed = List.length (List.filter (fun (m:member) -> m.status="killed") s.members) in
       [ "task: " ^ task_title;
-        Printf.sprintf "phase: %s | members=%d active=%d waiting=%d killed=%d" s.phase (List.length s.members) active waiting killed;
-        Printf.sprintf "tasks: total=%d todo=%d doing=%d done=%d | board=%d evidence=%d auto=%s"
-          (List.length s.tasks) todo doing done_ (List.length s.board) (List.length s.evidence) (if s.auto then "on" else "off") ]
+        Printf.sprintf "phase: %s | plan=%s | members=%d active=%d waiting=%d killed=%d" s.phase (if s.plan_approved then "approved" else "pending") (List.length s.members) active waiting killed;
+        Printf.sprintf "tasks: total=%d todo=%d doing=%d done=%d blocked=%d | board=%d evidence=%d knowledge=%d auto=%s"
+          (List.length s.tasks) todo doing done_ blocked (List.length s.board) (List.length s.evidence) (List.length s.knowledge) (if s.auto then "on" else "off") ]
 
 let members_lines s = if s.members=[] then ["swarm: no members"] else s.members |> List.map (fun m -> Printf.sprintf "@%-11s %-11s %-7s %s" m.name ("("^m.role^")") m.status (short m.last 70))
 let board_lines s = if s.board=[] then ["(empty board)"] else s.board |> List.rev |> (fun xs -> let xs = if List.length xs>10 then List.filteri (fun i _ -> i<10) xs else xs in List.rev xs) |> List.map (fun p -> Printf.sprintf "@%s: %s" p.from_ p.text)
 let evidence_lines s = if s.evidence=[] then ["(no evidence)"] else s.evidence |> List.rev |> (fun xs -> let xs = if List.length xs>10 then List.filteri (fun i _ -> i<10) xs else xs in List.rev xs) |> List.map (fun e -> Printf.sprintf "[%s] %s" e.kind e.detail)
 let tasks_lines s = if s.tasks=[] then ["(no tasks)"] else s.tasks |> List.map task_summary
+let knowledge_lines s = if s.knowledge=[] then ["(no lessons)"] else s.knowledge |> List.map (fun k -> "- " ^ k)
 
-let find_next_todo (s:state) = List.find_opt (fun t -> t.status="todo") s.tasks
-let find_doing (s:state) = List.find_opt (fun t -> t.status="doing") s.tasks
+let find_next_todo (s:state) = List.find_opt (fun (t:task) -> t.status="todo") s.tasks
+let find_doing (s:state) = List.find_opt (fun (t:task) -> t.status="doing") s.tasks
 
-let phase_of_tasks s =
-  if s.tasks=[] then "idle"
-  else if List.for_all (fun t -> t.status="done" || t.status="blocked") s.tasks then "done"
+let owner_of (t:task) = lowercase (Option.value t.owner ~default:"")
+
+let phase_of (s:state) =
+  if s.task_title = None then "idle"
+  else if not s.plan_approved then "plan-review"
+  else if s.tasks=[] then "planning"
+  else if List.for_all (fun (t:task) -> t.status="done" || t.status="blocked") s.tasks then "done"
   else match find_doing s with
-    | Some t when String.lowercase_ascii (Option.value t.owner ~default:"") = "reviewer" -> "review"
-    | Some t when String.lowercase_ascii (Option.value t.owner ~default:"") = "verifier" -> "verify"
-    | Some t when String.lowercase_ascii (Option.value t.owner ~default:"") = "explorer" -> "scan"
-    | Some _ -> "implement"
-    | None -> "planning"
+    | Some t -> (match owner_of t with
+        | "reviewer" -> "review"
+        | "verifier" -> "verify"
+        | "explorer" -> "scan"
+        | _ -> "implement")
+    | None -> "ready"
+
+(* ---------- gates ---------- *)
+
+(* Deterministic local checks. Honest scope: placeholder and
+   secret heuristics, not language-aware SAST. *)
+let gate_checks (t:task) =
+  let text = t.title ^ " " ^ t.note in
+  let placeholders = ["TODO"; "FIXME"; "XXX"; "placeholder"] in
+  let found_ph = List.filter (fun p -> contains text p) placeholders in
+  let secret_markers = ["sk-"; "AKIA"; "ghp_"; "-----BEGIN"; "xoxb-"] in
+  let found_secret = List.filter (fun p -> contains text p) secret_markers in
+  [
+    ("placeholder_scan", found_ph = [], if found_ph=[] then "no placeholders" else "found: " ^ String.concat "," found_ph);
+    ("secret_scan", found_secret = [], if found_secret=[] then "no secrets" else "found: " ^ String.concat "," found_secret);
+    ("note_present", trim t.note <> "", if trim t.note = "" then "task note is empty" else "note present");
+  ]
+
+let gates_pass (t:task) = List.for_all (fun (_, ok, _) -> ok) (gate_checks t)
+let gates_text (t:task) =
+  gate_checks t |> List.map (fun (name, ok, detail) -> Printf.sprintf "%s: %s (%s)" name (if ok then "PASS" else "FAIL") detail)
+
+let max_attempts = 3
+
+let approve_plan (s:state) =
+  let s = { s with plan_approved = true } in
+  let s = add_post "critic" "@coordinator plan approved (scope split looks disjoint; proceed)" s in
+  let s = { s with phase = phase_of s } in
+  (s, ["swarm: plan approved"])
 
 let next_step (s:state) =
   match s.task_title with
   | None -> (s, ["swarm: idle. Use /swarm <task>"])
   | Some _ ->
-      (match find_doing s with
-       | Some t ->
-           (* complete current doing task *)
-           let _,s = set_task t.id (fun x -> {x with status="done"; note="completed"}) s in
-           let owner = Option.value t.owner ~default:"coordinator" in
-           let _,s = set_status owner "waiting" "completed task" s in
-           let s = add_evidence "task_done" (Printf.sprintf "#%d done by @%s" t.id owner) s in
-           let s = add_post owner (Printf.sprintf "@coordinator completed #%d: %s" t.id t.title) s in
-           let s = {s with phase = phase_of_tasks s} in
-           if List.for_all (fun x -> x.status="done" || x.status="blocked") s.tasks then
-             let _,s = set_status "coordinator" "active" "summarizing" s in
-             let s = add_post "coordinator" "@all swarm complete. Evidence recorded." s in
-             ({s with phase="done"}, [Printf.sprintf "swarm: completed #%d; swarm done" t.id])
-           else (s, [Printf.sprintf "swarm: completed #%d" t.id])
-       | None ->
-           (match find_next_todo s with
-            | None ->
-                let s = {s with phase="done"} in (s, ["swarm: no pending tasks"])
-            | Some t ->
-                let owner = Option.value t.owner ~default:"coder" in
-                let _,s = set_task t.id (fun x -> {x with status="doing"; note="in progress"}) s in
-                let _,s = set_status owner "active" ("working on #"^string_of_int t.id) s in
-                let _,s = set_status "coordinator" "active" "coordinating" s in
-                let s = add_post "coordinator" (Printf.sprintf "@%s assigned #%d: %s" owner t.id t.title) s in
-                let s = {s with phase = phase_of_tasks s} in
-                (s, [Printf.sprintf "swarm: assigned #%d to @%s" t.id owner])))
+      if not s.plan_approved then
+        let brief = s.tasks |> List.map (fun t -> Printf.sprintf "#%d %s" t.id t.title) |> String.concat "; " in
+        let s = add_post "critic" ("Plan review requested: " ^ short brief 200 ^ ". Approve with /swarm approve or amend tasks first.") s in
+        ({s with phase="plan-review"}, ["swarm: plan pending critic approval (/swarm approve)"])
+      else
+        (match find_doing s with
+         | Some t ->
+             (* gate the current work, then complete or bounce back *)
+             if gates_pass t then
+               let _,s = set_task t.id (fun x -> {x with status="done"; note=(trim x.note ^ " | gates passed")}) s in
+               let owner = Option.value t.owner ~default:"coordinator" in
+               let _,s = set_status owner "waiting" "completed task" s in
+               let s = add_evidence "task_done" (Printf.sprintf "#%d done by @%s (gates passed)" t.id owner) s in
+               let s = add_post owner (Printf.sprintf "@coordinator completed #%d: %s" t.id t.title) s in
+               let s = {s with phase = phase_of s} in
+               if List.for_all (fun (x:task) -> x.status="done" || x.status="blocked") s.tasks then
+                 let _,s = set_status "coordinator" "active" "summarizing" s in
+                 let s = add_post "coordinator" "@all swarm complete. Evidence recorded." s in
+                 ({s with phase="done"}, [Printf.sprintf "swarm: completed #%d; swarm done" t.id])
+               else (s, [Printf.sprintf "swarm: completed #%d" t.id])
+             else
+               let failed = gate_checks t |> List.filter (fun (_,ok,_) -> not ok) |> List.map (fun (n,_,d) -> n^": "^d) |> String.concat "; " in
+               let attempts = t.attempts + 1 in
+               let s = if attempts >= max_attempts then begin
+                   let _,s = set_task t.id (fun x -> {x with status="blocked"; attempts; note = failed}) s in
+                   let s = add_post "verifier" (Printf.sprintf "@coordinator #%d blocked after %d attempts: %s" t.id attempts failed) s in
+                   add_evidence "gate_block" (Printf.sprintf "#%d blocked: %s" t.id failed) s
+                 end else begin
+                   let _,s = set_task t.id (fun x -> {x with status="todo"; attempts; note = failed}) s in
+                   let owner = Option.value t.owner ~default:"coder" in
+                   let _,s = set_status owner "waiting" ("gate failed, attempt " ^ string_of_int attempts) s in
+                   let s = add_post "verifier" (Printf.sprintf "@%s gate failed for #%d (%s). Fix and retry." owner t.id failed) s in
+                   add_evidence "gate_fail" (Printf.sprintf "#%d attempt %d: %s" t.id attempts failed) s
+                 end in
+               let s = add_knowledge ("gate: " ^ failed) s in
+               let s = {s with phase = phase_of s} in
+               (s, [Printf.sprintf "swarm: gates failed for #%d (attempt %d)" t.id attempts; failed])
+         | None ->
+             (match find_next_todo s with
+              | None ->
+                  let s = {s with phase=phase_of s} in (s, ["swarm: no pending tasks"])
+              | Some t ->
+                  let owner = Option.value t.owner ~default:"coder" in
+                  let owner_ok = match get_member owner s with Some m -> m.status <> "killed" | None -> false in
+                  let owner = if owner_ok then owner else "coder" in
+                  let _,s = set_task t.id (fun x -> {x with status="doing"; note="in progress"; owner=Some owner}) s in
+                  let _,s = set_status owner "active" ("working on #"^string_of_int t.id) s in
+                  let _,s = set_status "coordinator" "active" "coordinating" s in
+                  let s = add_post "coordinator" (Printf.sprintf "@%s assigned #%d: %s" owner t.id t.title) s in
+                  let s = {s with phase = phase_of s} in
+                  (s, [Printf.sprintf "swarm: assigned #%d to @%s" t.id owner])))

@@ -13,18 +13,22 @@ let text_input name input = match Json.find name input with Some (Json.String s)
 let int_input name input = match Json.find name input with Some (Json.Number n) -> int_of_string_opt n | Some (Json.String n) -> int_of_string_opt (trim n) | _ -> None
 let bool_input name input = match Json.find name input with Some (Json.Bool b) -> Some b | _ -> None
 
-let render_status s = String.concat "\n" (status_lines s @ [""] @ ["Members:"] @ members_lines s @ [""] @ ["Tasks:"] @ tasks_lines s)
+let render_status s =
+  String.concat "\n"
+    (status_lines s @ [""] @ ["Members:"] @ members_lines s @ [""] @ ["Tasks:"] @ tasks_lines s
+     @ (if s.knowledge = [] then [] else [""] @ ["Lessons:"] @ knowledge_lines s))
 
 let tool_start input =
   let task = text_input "task" input in
   if task = "" then err_text "task is required"
-  else let s = make_swarm task in save input s; ok_text ("swarm started\n" ^ render_status s)
+  else let s = make_swarm task in save input s; ok_text ("swarm started (plan pending)\n" ^ render_status s)
 
 let tool_status input = ok_text (render_status (load input))
 let tool_board input = ok_text (String.concat "\n" (board_lines (load input)))
 let tool_members input = ok_text (String.concat "\n" (members_lines (load input)))
 let tool_tasks input = ok_text (String.concat "\n" (tasks_lines (load input)))
 let tool_evidence input = ok_text (String.concat "\n" (evidence_lines (load input)))
+let tool_knowledge input = ok_text (String.concat "\n" (knowledge_lines (load input)))
 let tool_next input = let s,msgs = next_step (load input) in save input s; ok_text (String.concat "\n" msgs ^ "\n" ^ render_status s)
 let tool_reset input = save input empty_state; ok_text "swarm reset"
 
@@ -51,7 +55,7 @@ let tool_auto input =
 let tool_add_task input =
   let title = text_input "title" input in
   let owner0 = text_input "owner" input in
-  let owner = if owner0="" then None else Some (normalize_name owner0) in
+  let owner = if owner0="" || owner0="-" then None else Some (normalize_name owner0) in
   if title = "" then err_text "title is required" else
   let s = load input in
   let s, t = add_task title owner s in
@@ -72,13 +76,38 @@ let tool_done input =
   let note = text_input "note" input in
   if id <= 0 then err_text "id is required" else
   let s = load input in
-  let ok, s = set_task id (fun t -> {t with status="done"; note=(if note="" then "done" else note)}) s in
-  if not ok then err_text ("task not found: " ^ string_of_int id)
-  else let s = add_evidence "task_done" (Printf.sprintf "#%d marked done" id) s in
-       let s = {s with phase = phase_of_tasks s} in save input s; ok_text ("task #"^string_of_int id^" done")
+  let t0 = get_task id s in
+  match t0 with
+  | None -> err_text ("task not found: " ^ string_of_int id)
+  | Some t0 ->
+      let t = { t0 with status="done"; note=(if note="" then "done" else note) } in
+      if not (gates_pass t) then
+        err_text ("gates failed:\n" ^ String.concat "\n" (gates_text t))
+      else
+        let _, s = set_task id (fun _ -> t) s in
+        let s = add_evidence "task_done" (Printf.sprintf "#%d marked done (gates passed)" id) s in
+        let s = {s with phase = phase_of s} in
+        save input s; ok_text ("task #"^string_of_int id^" done")
+
+let tool_approve input =
+  let s,msgs = approve_plan (load input) in
+  save input s; ok_text (String.concat "\n" msgs ^ "\n" ^ render_status s)
+
+let tool_lessons input =
+  let lesson = text_input "lesson" input in
+  let s = load input in
+  if lesson = "" then ok_text (String.concat "\n" (knowledge_lines s))
+  else let s = add_knowledge lesson s in save input s; ok_text ("lesson recorded\n" ^ String.concat "\n" (knowledge_lines s))
+
+let tool_gates input =
+  let id = match int_input "id" input with Some v -> v | None -> 0 in
+  let s = load input in
+  match get_task id s with
+  | None -> err_text ("task not found: " ^ string_of_int id)
+  | Some t -> ok_text (String.concat "\n" (gates_text t))
 
 let maybe_auto_step s =
-  if s.auto && s.task_title <> None && s.phase <> "done" then fst (next_step s) else s
+  if s.auto && s.task_title <> None && s.plan_approved && s.phase <> "done" then fst (next_step s) else s
 
 let () =
   serve_server {
@@ -90,11 +119,14 @@ let () =
       { name="swarm_members"; description="Show swarm members"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [])]); run=(fun ~input ~context:_ -> tool_members input) };
       { name="swarm_tasks"; description="Show swarm task queue"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [])]); run=(fun ~input ~context:_ -> tool_tasks input) };
       { name="swarm_evidence"; description="Show swarm evidence log"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [])]); run=(fun ~input ~context:_ -> tool_evidence input) };
-      { name="swarm_next"; description="Advance swarm by one deterministic step (assign or complete)"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [])]); run=(fun ~input ~context:_ -> tool_next input) };
+      { name="swarm_knowledge"; description="Show/grow swarm lessons"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [("lesson",Json.Object [("type",Json.String "string")])])]); run=(fun ~input ~context:_ -> tool_lessons input) };
+      { name="swarm_next"; description="Advance swarm by one deterministic step (plan gate, assign, gate-check, complete)"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [])]); run=(fun ~input ~context:_ -> tool_next input) };
+      { name="swarm_approve"; description="Approve the swarm plan so work starts"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [])]); run=(fun ~input ~context:_ -> tool_approve input) };
+      { name="swarm_gates"; description="Run local gates for a task"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [("id",Json.Object [("type",Json.String "integer")])]);("required",Json.Array [Json.String "id"])]); run=(fun ~input ~context:_ -> tool_gates input) };
       { name="swarm_post"; description="Post a message to swarm board (supports @mentions)"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [("message",Json.Object [("type",Json.String "string")]);("from",Json.Object [("type",Json.String "string")])]);("required",Json.Array [Json.String "message"])]); run=(fun ~input ~context:_ -> tool_post input) };
       { name="swarm_add_task"; description="Add a task to swarm queue"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [("title",Json.Object [("type",Json.String "string")]);("owner",Json.Object [("type",Json.String "string")])]);("required",Json.Array [Json.String "title"])]); run=(fun ~input ~context:_ -> tool_add_task input) };
       { name="swarm_assign"; description="Assign existing task to member"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [("id",Json.Object [("type",Json.String "integer")]);("owner",Json.Object [("type",Json.String "string")])]);("required",Json.Array [Json.String "id"; Json.String "owner"])]); run=(fun ~input ~context:_ -> tool_assign input) };
-      { name="swarm_done"; description="Mark task done and record evidence"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [("id",Json.Object [("type",Json.String "integer")]);("note",Json.Object [("type",Json.String "string")])]);("required",Json.Array [Json.String "id"])]); run=(fun ~input ~context:_ -> tool_done input) };
+      { name="swarm_done"; description="Mark task done (runs gates) and record evidence"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [("id",Json.Object [("type",Json.String "integer")]);("note",Json.Object [("type",Json.String "string")])]);("required",Json.Array [Json.String "id"])]); run=(fun ~input ~context:_ -> tool_done input) };
       { name="swarm_kill"; description="Mark member as killed"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [("name",Json.Object [("type",Json.String "string")])]);("required",Json.Array [Json.String "name"])]); run=(fun ~input ~context:_ -> tool_kill input) };
       { name="swarm_auto"; description="Enable/disable auto step on hooks"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [("enabled",Json.Object [("type",Json.String "boolean")])]);("required",Json.Array [Json.String "enabled"])]); run=(fun ~input ~context:_ -> tool_auto input) };
       { name="swarm_reset"; description="Reset swarm state"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [])]); run=(fun ~input ~context:_ -> tool_reset input) };

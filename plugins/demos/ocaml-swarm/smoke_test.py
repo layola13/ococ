@@ -19,33 +19,105 @@ def rpc(env, msgs):
     return [json.loads(l) for l in out if l]
 
 
+def tool(env, name, inp):
+    out = rpc(env, [
+        {"id":1,"method":"load","params":{"path":"/tmp","options":{},"state":{}}},
+        {"id":2,"method":"tool","params":{"name":name,"input":inp,"context":{}}},
+    ])
+    last = out[-1]
+    assert 'error' not in last, (name, last)
+    return last['result']['output']
+
+
 with tempfile.TemporaryDirectory() as td:
     state=os.path.join(td,'state.json')
     env=os.environ.copy(); env['SWARM_STATE_PATH']=state
-    out=rpc(env,[{"id":1,"method":"load","params":{"path":td,"options":{},"state":{}}}])
-    tools={t['name'] for t in out[0]['result']['tools']}
-    assert {'swarm_start','swarm_status','swarm_next','swarm_post','swarm_add_task','swarm_done','swarm_auto'}.issubset(tools)
-    out=rpc(env,[{"id":1,"method":"load","params":{"path":td,"options":{},"state":{}}},{"id":2,"method":"tool","params":{"name":"swarm_start","input":{"task":"fix login bug"},"context":{}}}])
-    assert 'swarm started' in out[-1]['result']['output']
-    rpc(env,[{"id":1,"method":"load","params":{"path":td,"options":{},"state":{}}},{"id":2,"method":"tool","params":{"name":"swarm_next","input":{},"context":{}}}])
-    st=json.load(open(state)); assert st['tasks'][0]['status']=='doing'
-    rpc(env,[{"id":1,"method":"load","params":{"path":td,"options":{},"state":{}}},{"id":2,"method":"tool","params":{"name":"swarm_next","input":{},"context":{}}}])
-    st=json.load(open(state)); assert st['tasks'][0]['status']=='done'
-    st['members']=[{**m,'status':'waiting'} if m['name']=='coder' else m for m in st['members']]; json.dump(st,open(state,'w'))
-    rpc(env,[{"id":1,"method":"load","params":{"path":td,"options":{},"state":{}}},{"id":2,"method":"tool","params":{"name":"swarm_post","input":{"message":"@coder please check","from":"you"},"context":{}}}])
-    st=json.load(open(state)); assert [m for m in st['members'] if m['name']=='coder'][0]['status']=='active'
-    rpc(env,[{"id":1,"method":"load","params":{"path":td,"options":{},"state":{}}},{"id":2,"method":"tool","params":{"name":"swarm_reset","input":{},"context":{}}},{"id":3,"method":"tool","params":{"name":"swarm_start","input":{"task":"auto task"},"context":{}}},{"id":4,"method":"hook","params":{"domain":"session","name":"prompt","event":{"text":"hello"}}}])
-    st=json.load(open(state)); assert st['tasks'][0]['status'] in ('doing','done')
+
+    out = rpc(env,[{"id":1,"method":"load","params":{"path":td,"options":{},"state":{}}}])
+    tools = {t['name'] for t in out[0]['result']['tools']}
+    assert {'swarm_start','swarm_approve','swarm_next','swarm_done','swarm_gates','swarm_knowledge'}.issubset(tools)
+
+    # start is plan-gated
+    text = tool(env,'swarm_start',{'task':'fix login bug'})
+    assert 'plan pending' in text
+    st = json.load(open(state))
+    assert st['task']=='fix login bug' and st['phase']=='plan-review' and st['plan_approved'] is False
+
+    # next before approval only asks for plan review, assigns nothing
+    text = tool(env,'swarm_next',{})
+    assert 'plan pending' in text
+    st = json.load(open(state)); assert not any(t['status']=='doing' for t in st['tasks'])
+
+    # approve then next assigns first task
+    tool(env,'swarm_approve',{})
+    text = tool(env,'swarm_next',{})
+    assert 'assigned #1' in text
+    st = json.load(open(state)); assert st['tasks'][0]['status']=='doing' and st['phase']=='scan'
+
+    # next completes it after gates pass
+    text = tool(env,'swarm_next',{})
+    assert 'completed #1' in text
+    st = json.load(open(state)); assert st['tasks'][0]['status']=='done'
+    assert any(e['kind']=='task_done' for e in st['evidence'])
+
+    # gate failure: a doing task with a placeholder note fails gates and retries
+    tool(env,'swarm_add_task',{'title':'bad task','owner':'coder'})
+    st = json.load(open(state)); tid = st['tasks'][-1]['id']
+    while True:
+        st = json.load(open(state))
+        if [t for t in st['tasks'] if t['id']==tid][0]['status']=='doing': break
+        tool(env,'swarm_next',{})
+    st = json.load(open(state))
+    st['tasks'] = [{**t,'note':'TODO fix me'} if t['id']==tid else t for t in st['tasks']]
+    json.dump(st, open(state,'w'))
+    text = tool(env,'swarm_next',{})  # gate check fails
+    assert 'gates failed' in text
+    st = json.load(open(state))
+    bad = [t for t in st['tasks'] if t['id']==tid][0]
+    assert bad['attempts'] >= 1, bad
+    assert any('gate_fail' == e['kind'] for e in st['evidence'])
+
+    # done tool refuses on failed gates
+    out = rpc(env, [
+        {"id":1,"method":"load","params":{"path":td,"options":{},"state":{}}},
+        {"id":2,"method":"tool","params":{"name":"swarm_done","input":{"id":tid,"note":"TODO still"},"context":{}}},
+    ])
+    assert 'error' in out[-1] and 'gates failed' in out[-1]['error']
+
+    # mention wakes waiting member
+    st = json.load(open(state))
+    st['members'] = [{**m,'status':'waiting'} if m['name']=='coder' else m for m in st['members']]
+    json.dump(st, open(state,'w'))
+    tool(env,'swarm_post',{'message':'@coder please check','from':'you'})
+    st = json.load(open(state))
+    assert [m for m in st['members'] if m['name']=='coder'][0]['status']=='active'
+
+    # lessons
+    tool(env,'swarm_knowledge',{'lesson':'always run gates before done'})
+    st = json.load(open(state)); assert 'always run gates before done' in st['knowledge']
+
+    # TUI end-to-end
+    tool(env,'swarm_reset',{})
+    tool(env,'swarm_start',{'task':'tui task'})
     p=subprocess.Popen([BIN_TUI], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
     lines=[]
     def rr():
         for line in p.stdout: lines.append(line.strip())
     th=threading.Thread(target=rr,daemon=True); th.start(); time.sleep(0.2)
-    for msg in [{"type":"dispatch","id":"swarm","input":"/swarm status"},{"type":"slot_render","input":{"sessionID":"s","name":"app","width":80}},{"type":"cleanup"}]:
+    for msg in [
+        {"type":"dispatch","id":"swarm","input":"/swarm status"},
+        {"type":"dispatch","id":"swarm","input":"/swarm approve"},
+        {"type":"dispatch","id":"swarm","input":"/swarm next"},
+        {"type":"dispatch","id":"swarm","input":"/swarm add verifier extra gate"},
+        {"type":"dispatch","id":"swarm","input":"/swarm gates 1"},
+        {"type":"slot_render","input":{"sessionID":"s","name":"app","width":80}},
+        {"type":"cleanup"},
+    ]:
         p.stdin.write(json.dumps(msg)+'\n'); p.stdin.flush(); time.sleep(0.1)
     p.wait(timeout=2); th.join(timeout=1)
     objs=[json.loads(l) for l in lines if l]
     assert objs[0]['type']=='ready'
-    assert any(o.get('type')=='dispatch_result' for o in objs)
+    dispatches=[o for o in objs if o.get('type')=='dispatch_result']
+    assert len(dispatches) >= 5
     assert any(o.get('type')=='slot_render_result' for o in objs)
 print('OK')
