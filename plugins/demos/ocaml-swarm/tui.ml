@@ -48,6 +48,7 @@ let help_lines = [
   "/swarm add <owner|-> <title>  add task";
   "/swarm assign <id> <owner>    assign task";
   "/swarm done <id> [note]       mark task done (runs gates)";
+  "/swarm report <id> <note>     report task work (needed before gates pass)";
   "/swarm gates <id>             run gates for task";
   "/swarm kill @name            kill member";
   "/swarm auto on|off            auto advance on hooks";
@@ -79,11 +80,22 @@ let handle_command input (s:state) =
     let rest = trim (strip_prefix "say " raw) in
     if rest = "" then (s, ["usage: /swarm say @name <message>"])
     else save_and_s (add_post "you" rest s) ["swarm: posted to board"]
+  else if starts_with ~prefix:"report " raw then
+    let rest = trim (strip_prefix "report " raw) in
+    (match split_ws rest with
+     | id_s :: note_parts -> (match int_of_string_opt id_s with
+         | Some id ->
+             let note = String.concat " " note_parts in
+             let ok, s = report_task id note s in
+             if ok then save_and_s s [Printf.sprintf "swarm: reported #%d" id]
+             else (s, ["swarm: task not found or empty note"])
+         | None -> (s, ["usage: /swarm report <id> <note>"]))
+     | _ -> (s, ["usage: /swarm report <id> <note>"]))
   else if starts_with ~prefix:"gates " raw then
     let id = match int_of_string_opt (trim (strip_prefix "gates " raw)) with Some v -> v | None -> 0 in
     (match get_task id s with
      | None -> (s, ["swarm: task not found"])
-     | Some t -> (s, Printf.sprintf "gates for #%d:" id :: gates_text t))
+     | Some t -> (s, Printf.sprintf "gates for #%d:" id :: gates_text s t))
   else if starts_with ~prefix:"assign " raw then
     let parts = split_ws (strip_prefix "assign " raw) in
     (match parts with
@@ -103,7 +115,7 @@ let handle_command input (s:state) =
               | None -> (s, ["swarm: task not found"])
               | Some t0 ->
                   let t = { t0 with status="done"; note=(if trim note="" then "done" else note) } in
-                  if not (gates_pass t) then (s, Printf.sprintf "swarm: gates failed for #%d:" id :: gates_text t)
+                  if not (gates_pass s t) then (s, Printf.sprintf "swarm: gates failed for #%d:" id :: gates_text s t)
                   else let _, s = set_task id (fun _ -> t) s in
                        let s = add_evidence "task_done" (Printf.sprintf "#%d marked done manually" id) s in
                        let s = {s with phase = phase_of s} in

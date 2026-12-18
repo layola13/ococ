@@ -54,7 +54,13 @@ with tempfile.TemporaryDirectory() as td:
     assert 'assigned #1' in text
     st = json.load(open(state)); assert st['tasks'][0]['status']=='doing' and st['phase']=='scan'
 
-    # next completes it after gates pass
+    # next without a report does not complete it
+    text = tool(env,'swarm_next',{})
+    assert 'still in progress' in text
+    st = json.load(open(state)); assert st['tasks'][0]['status']=='doing'
+
+    # report, then next completes it after gates pass
+    tool(env,'swarm_report',{'id':1,'note':'scanned, no constraints found'})
     text = tool(env,'swarm_next',{})
     assert 'completed #1' in text
     st = json.load(open(state)); assert st['tasks'][0]['status']=='done'
@@ -63,13 +69,10 @@ with tempfile.TemporaryDirectory() as td:
     # gate failure: a doing task with a placeholder note fails gates and retries
     tool(env,'swarm_add_task',{'title':'bad task','owner':'coder'})
     st = json.load(open(state)); tid = st['tasks'][-1]['id']
-    while True:
-        st = json.load(open(state))
-        if [t for t in st['tasks'] if t['id']==tid][0]['status']=='doing': break
-        tool(env,'swarm_next',{})
     st = json.load(open(state))
-    st['tasks'] = [{**t,'note':'TODO fix me'} if t['id']==tid else t for t in st['tasks']]
+    st['tasks'] = [{**t,'status':'doing'} if t['id']==tid else t for t in st['tasks']]
     json.dump(st, open(state,'w'))
+    tool(env,'swarm_report',{'id':tid,'note':'TODO fix me'})
     text = tool(env,'swarm_next',{})  # gate check fails
     assert 'gates failed' in text
     st = json.load(open(state))

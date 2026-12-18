@@ -26,8 +26,9 @@ It does **not** (yet) spawn real parallel ococ subagent sessions/worktrees by it
 ## Behavior
 
 - **Plan gate**: `/swarm <task>` builds a plan but work does not start until `/swarm approve` (critic posts a review request on the board).
-- **Gated steps**: `/swarm next` assigns the next task, then gate-checks the current one. Failed gates bounce the task back to `todo` with attempt count; after 3 attempts it becomes `blocked`. Passed gates complete the task and record evidence.
-- **Gates** (deterministic, local): `placeholder_scan`, `secret_scan`, `note_present`. Honest scope: heuristics, not language-aware SAST.
+- **Dependencies**: default tasks form a chain (implement waits for scan, review for implement, verify for review); `todo` tasks with unfinished deps are not assigned.
+- **Gated steps**: `/swarm next` assigns the next eligible task, then gate-checks the current one. A task with no report keeps running (`/swarm report <id> <note>` or `swarm_report`). Failed gates bounce the task back to `todo` with attempt count; after 3 attempts it becomes `blocked`. Passed gates complete the task and record evidence.
+- **Gates** (deterministic, local): `placeholder_scan`, `secret_scan`, `deps_done`. Honest scope: heuristics, not language-aware SAST.
 - **Lessons**: gate failures are recorded as lessons (`/swarm lessons`); the same list is shared with the server tool `swarm_knowledge`.
 - **Mentions**: posting `@name` on the board wakes a `waiting` member to `active`.
 
@@ -36,6 +37,7 @@ It does **not** (yet) spawn real parallel ococ subagent sessions/worktrees by it
 - `/swarm <task>` start/reset swarm (plan pending approval)
 - `/swarm approve` approve plan
 - `/swarm next` advance one step
+- `/swarm report <id> <note>` report task work (gate input)
 - `/swarm gates <id>` run gates for a task
 - `/swarm lessons` show recorded lessons
 - `/swarm status` / `/swarm members` / `/swarm tasks` / `/swarm board` / `/swarm evidence`
@@ -49,7 +51,7 @@ It does **not** (yet) spawn real parallel ococ subagent sessions/worktrees by it
 
 ## Server tools
 
-`swarm_start`, `swarm_status`, `swarm_board`, `swarm_members`, `swarm_tasks`, `swarm_evidence`, `swarm_knowledge`, `swarm_next`, `swarm_approve`, `swarm_gates`, `swarm_post`, `swarm_add_task`, `swarm_assign`, `swarm_done`, `swarm_kill`, `swarm_auto`, `swarm_reset`.
+`swarm_start`, `swarm_status`, `swarm_board`, `swarm_members`, `swarm_tasks`, `swarm_evidence`, `swarm_knowledge`, `swarm_next`, `swarm_approve`, `swarm_report`, `swarm_gates`, `swarm_post`, `swarm_add_task`, `swarm_assign`, `swarm_done`, `swarm_kill`, `swarm_auto`, `swarm_reset`.
 
 ## Completeness
 

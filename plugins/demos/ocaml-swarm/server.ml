@@ -81,8 +81,8 @@ let tool_done input =
   | None -> err_text ("task not found: " ^ string_of_int id)
   | Some t0 ->
       let t = { t0 with status="done"; note=(if note="" then "done" else note) } in
-      if not (gates_pass t) then
-        err_text ("gates failed:\n" ^ String.concat "\n" (gates_text t))
+      if not (gates_pass s t) then
+        err_text ("gates failed:\n" ^ String.concat "\n" (gates_text s t))
       else
         let _, s = set_task id (fun _ -> t) s in
         let s = add_evidence "task_done" (Printf.sprintf "#%d marked done (gates passed)" id) s in
@@ -99,12 +99,20 @@ let tool_lessons input =
   if lesson = "" then ok_text (String.concat "\n" (knowledge_lines s))
   else let s = add_knowledge lesson s in save input s; ok_text ("lesson recorded\n" ^ String.concat "\n" (knowledge_lines s))
 
+let tool_report input =
+  let id = match int_input "id" input with Some v -> v | None -> 0 in
+  let note = text_input "note" input in
+  if id <= 0 then err_text "id is required"
+  else let ok, s = report_task id note (load input) in
+  if not ok then err_text ("task not found or empty note: " ^ string_of_int id)
+  else (save input s; ok_text ("reported #" ^ string_of_int id))
+
 let tool_gates input =
   let id = match int_input "id" input with Some v -> v | None -> 0 in
   let s = load input in
   match get_task id s with
   | None -> err_text ("task not found: " ^ string_of_int id)
-  | Some t -> ok_text (String.concat "\n" (gates_text t))
+  | Some t -> ok_text (String.concat "\n" (gates_text s t))
 
 let maybe_auto_step s =
   if s.auto && s.task_title <> None && s.plan_approved && s.phase <> "done" then fst (next_step s) else s
@@ -122,6 +130,7 @@ let () =
       { name="swarm_knowledge"; description="Show/grow swarm lessons"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [("lesson",Json.Object [("type",Json.String "string")])])]); run=(fun ~input ~context:_ -> tool_lessons input) };
       { name="swarm_next"; description="Advance swarm by one deterministic step (plan gate, assign, gate-check, complete)"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [])]); run=(fun ~input ~context:_ -> tool_next input) };
       { name="swarm_approve"; description="Approve the swarm plan so work starts"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [])]); run=(fun ~input ~context:_ -> tool_approve input) };
+      { name="swarm_report"; description="Report work on a task (note), required before gates can complete it"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [("id",Json.Object [("type",Json.String "integer")]);("note",Json.Object [("type",Json.String "string")])]);("required",Json.Array [Json.String "id"; Json.String "note"])]); run=(fun ~input ~context:_ -> tool_report input) };
       { name="swarm_gates"; description="Run local gates for a task"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [("id",Json.Object [("type",Json.String "integer")])]);("required",Json.Array [Json.String "id"])]); run=(fun ~input ~context:_ -> tool_gates input) };
       { name="swarm_post"; description="Post a message to swarm board (supports @mentions)"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [("message",Json.Object [("type",Json.String "string")]);("from",Json.Object [("type",Json.String "string")])]);("required",Json.Array [Json.String "message"])]); run=(fun ~input ~context:_ -> tool_post input) };
       { name="swarm_add_task"; description="Add a task to swarm queue"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [("title",Json.Object [("type",Json.String "string")]);("owner",Json.Object [("type",Json.String "string")])]);("required",Json.Array [Json.String "title"])]); run=(fun ~input ~context:_ -> tool_add_task input) };
