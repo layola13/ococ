@@ -42,6 +42,7 @@ let help_lines = [
   "ocaml-swarm (local gated coordinator)";
   "/swarm <task>                 start swarm (plan needs approval)";
   "/swarm approve               approve plan and start work";
+  "/swarm open | close          open/close the swarm side panel";
   "/swarm next                  advance one step (assign/gate/complete)";
   "/swarm dispatch              hand next task to a worker (subagent brief)";
   "/swarm status | members | tasks | board | evidence | lessons";
@@ -83,6 +84,14 @@ let handle_command input (s:state) =
     let rest = trim (strip_prefix "say " raw) in
     if rest = "" then (s, ["usage: /swarm say @name <message>"])
     else save_and_s (add_post "you" rest s) ["swarm: posted to board"]
+  else if raw = "open" then begin
+    emit (Json.Object [ ("type", Json.String "panel_open"); ("name", Json.String "swarm"); ("presentation", Json.String "panel") ]);
+    (s, ["swarm panel opened"])
+  end
+  else if raw = "close" then begin
+    emit (Json.Object [ ("type", Json.String "panel_close") ]);
+    (s, ["swarm panel closed"])
+  end
   else if raw = "dispatch" then
     let s, task, msgs = dispatch_brief s in
     save_state s;
@@ -154,6 +163,18 @@ let handle_command input (s:state) =
   else
     let s = make_swarm raw in save_and_s s ["swarm started: " ^ short raw 60; "plan pending: /swarm approve to start"; "or /swarm next to see the plan review"]
 
+(* /swarm open: request the side panel. The plugin keeps answering
+   slot_render for session.panel with the full board while open. *)
+let panel_lines (s:state) =
+  let task = match s.task_title with Some t -> t | None -> "(no task)" in
+  [ bold ("Swarm: " ^ short task 60); dim (s.phase ^ " | lanes " ^ string_of_int (List.length (doing_tasks s)) ^ "/" ^ string_of_int s.max_parallel); "" ]
+  @ members_lines s
+  @ [ ""; bold "Tasks:" ] @ tasks_lines s
+  @ [ ""; bold "Evidence:" ] @ evidence_lines s
+  @ [ ""; bold "Lessons:" ] @ knowledge_lines s
+
+let panel_text (s:state) = String.concat "\n" (panel_lines s)
+
 let () =
   let st = ref (load_state ()) in
   emit
@@ -173,7 +194,16 @@ let () =
     | line -> (match Json.parse line with
       | Error _ -> loop ()
       | Ok json -> match string_field "type" json with
-        | Some "slot_render" -> st := load_state (); emit (Json.Object [("type",Json.String "slot_render_result"); ("slotTexts", slot_texts_json !st)]); loop ()
+        | Some "slot_render" ->
+            st := load_state ();
+            let name = match Json.find "input" json with Some i -> Option.value (string_field "name" i) ~default:"" | None -> "" in
+            let texts =
+              if name = "swarm" then
+                Json.Array [ Json.Object [("placement",Json.String "prepend"); ("path",Json.String "session.panel"); ("text",Json.String (panel_text !st))] ]
+              else slot_texts_json !st
+            in
+            emit (Json.Object [("type",Json.String "slot_render_result"); ("slotTexts", texts)]);
+            loop ()
         | Some "dispatch" ->
             (* reload first so server/tool/hook updates are visible *)
             st := load_state ();

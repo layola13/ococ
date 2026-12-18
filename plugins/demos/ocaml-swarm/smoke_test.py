@@ -195,6 +195,12 @@ with tempfile.TemporaryDirectory() as td:
         {"type":"dispatch","id":"swarm","input":"/swarm add verifier extra gate"},
         {"type":"dispatch","id":"swarm","input":"/swarm gates 1"},
         {"type":"slot_render","input":{"sessionID":"s","name":"app","width":80}},
+    ]:
+        p.stdin.write(json.dumps(msg)+'\n'); p.stdin.flush(); time.sleep(0.1)
+    for msg in [
+        {"type":"dispatch","id":"swarm","input":"/swarm open"},
+        {"type":"slot_render","input":{"sessionID":"s","name":"swarm","width":90}},
+        {"type":"dispatch","id":"swarm","input":"/swarm close"},
         {"type":"cleanup"},
     ]:
         p.stdin.write(json.dumps(msg)+'\n'); p.stdin.flush(); time.sleep(0.1)
@@ -202,6 +208,10 @@ with tempfile.TemporaryDirectory() as td:
     objs=[json.loads(l) for l in lines if l]
     assert objs[0]['type']=='ready'
     dispatches=[o for o in objs if o.get('type')=='dispatch_result']
-    assert len(dispatches) >= 5
-    assert any(o.get('type')=='slot_render_result' for o in objs)
+    assert len(dispatches) >= 7
+    renders=[o for o in objs if o.get('type')=='slot_render_result']
+    assert len(renders) >= 2
+    panel_render=[r for r in renders if any(t.get('path')=='session.panel' for t in r['slotTexts'])][-1]
+    assert panel_render['slotTexts'][0]['path']=='session.panel'
+    assert 'Swarm:' in panel_render['slotTexts'][0]['text']
 print('OK')

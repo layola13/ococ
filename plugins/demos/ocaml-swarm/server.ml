@@ -29,7 +29,23 @@ let tool_members input = ok_text (String.concat "\n" (members_lines (load input)
 let tool_tasks input = ok_text (String.concat "\n" (tasks_lines (load input)))
 let tool_evidence input = ok_text (String.concat "\n" (evidence_lines (load input)))
 let tool_knowledge input = ok_text (String.concat "\n" (knowledge_lines (load input)))
-let tool_next input = let s,msgs = next_step (load input) in save input s; ok_text (String.concat "\n" msgs ^ "\n" ^ render_status s)
+let tool_next input =
+  match state_path_arg input with
+  | Some p ->
+      let s = load_state_from p in
+      let s', msgs = next_step s in
+      save_state_to p s';
+      ok_text (String.concat "\n" msgs ^ "\n" ^ render_status s')
+  | None ->
+      let msgs = ref [] in
+      let s' =
+        update_state (fun s ->
+          let s', m = next_step s in
+          msgs := m;
+          s')
+      in
+      ok_text (String.concat "\n" !msgs ^ "\n" ^ render_status s')
+
 let tool_reset input = save input empty_state; ok_text "swarm reset"
 
 let tool_post input =
@@ -115,9 +131,6 @@ let tool_gates input =
   | None -> err_text ("task not found: " ^ string_of_int id)
   | Some t -> ok_text (String.concat "\n" (gates_text s t))
 
-let maybe_auto_step s =
-  if s.auto && s.task_title <> None && s.plan_approved && s.phase <> "done" then fst (next_step s) else s
-
 (* /swarm dispatch: the coordinator hands the next task to a real
    subagent child session through the subagent tool. *)
 let tool_dispatch input =
@@ -170,9 +183,12 @@ let () =
     ];
     hooks = [
       { domain="session"; name="prompt"; provider_id=None; run=(fun event ->
-          let s = load_state () in
-          let s' = maybe_auto_step s in
-          if s' <> s then save_state s';
+          let s' =
+            update_state (fun s ->
+              if s.auto && s.task_title <> None && s.plan_approved && s.phase <> "done"
+              then fst (next_step s)
+              else s)
+          in
           (* inject the swarm assignment into the prompt when active *)
           match swarm_directive s' with
           | None -> Ok event
@@ -186,11 +202,9 @@ let () =
                    ])
                | _ -> Ok event)) };
       { domain="tool"; name="execute.after"; provider_id=None; run=(fun event ->
-          let s = load_state () in
-          let s = observe_subagent s event in
-          save_state s;
-          let s' = maybe_auto_step s in
-          if s' <> s then save_state s';
+          ignore (update_state (fun s ->
+            let s = observe_subagent s event in
+            if s.auto && s.task_title <> None && s.plan_approved && s.phase <> "done" then fst (next_step s) else s));
           Ok event) };
     ];
     on_load = (fun _ -> Ok ());

@@ -85,9 +85,35 @@ let s_of_json j = {
   knowledge=(match Json.find "knowledge" j with Some (Json.Array xs)->List.filter_map (function Json.String s->Some s|_->None) xs | _->[]);
 }
 
-let load_state () = let p=state_path () in if not (Sys.file_exists p) then empty_state else match Json.parse (read_file p) with Ok j -> s_of_json j | Error _ -> empty_state
+(* Cross-process safety: state reads/writes take an advisory lock on
+   a sibling lock file so concurrent plugin processes never lose an
+   update (read-modify-write is serialized). *)
+let with_state_lock path f =
+  mkdir_p (Filename.dirname path);
+  let lock_path = path ^ ".lock" in
+  let fd = Unix.openfile lock_path [ Unix.O_CREAT; Unix.O_RDWR ] 0o644 in
+  Fun.protect
+    ~finally:(fun () -> (try Unix.lockf fd Unix.F_ULOCK 0 with _ -> ()); (try Unix.close fd with _ -> ()))
+    (fun () -> Unix.lockf fd Unix.F_LOCK 0; f ())
+
+let load_state () =
+  let p = state_path () in
+  with_state_lock p (fun () ->
+    if not (Sys.file_exists p) then empty_state
+    else match Json.parse (read_file p) with Ok j -> s_of_json j | Error _ -> empty_state)
+
+(* Atomic read-modify-write: the whole update runs under one lock,
+   so concurrent next/tool/hook processes serialize instead of
+   overwriting each other. *)
+let update_state f =
+  let p = state_path () in
+  with_state_lock p (fun () ->
+    let s = if not (Sys.file_exists p) then empty_state else match Json.parse (read_file p) with Ok j -> s_of_json j | Error _ -> empty_state in
+    let s' = f s in
+    write_file p (Json.to_string (state_to_json s'));
+    s')
 let load_state_from path = if not (Sys.file_exists path) then empty_state else match Json.parse (read_file path) with Ok j -> s_of_json j | Error _ -> empty_state
-let save_state s = write_file (state_path ()) (Json.to_string (state_to_json s))
+let save_state s = with_state_lock (state_path ()) (fun () -> write_file (state_path ()) (Json.to_string (state_to_json s)))
 let save_state_to path s = write_file path (Json.to_string (state_to_json s))
 
 let trim s =
