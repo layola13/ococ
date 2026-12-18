@@ -730,14 +730,16 @@ and openapi_generated_response () =
    gets the sign-in screen); /api, /api/*, /auth/* and
    /openapi.json go to the API. Missing static assets 404
    no-store; other paths fall back to index.html with ETag
-   revalidation, CSP and nosniff. The embedded bundle bytes
-   beyond the shell snapshot are not carried; OPENCODE_WEB_DIR
-   disk assets (app-assets.ts) fill them in on demand. *)
+   revalidation, CSP and nosniff. The complete web bundle is
+   embedded in the binary (lib/web_bundle.ml, generated from
+   web/), so serve opens a working UI with no sibling files and
+   no runtime download; OPENCODE_WEB_DIR disk assets
+   (app-assets.ts) override it on demand. *)
 (* Embedded web assets (cli app-assets.ts): raw files plus their
-   brotli-compressed variants as embedded at build time. Only the
-   shell snapshot is carried by default; register_web_assets
-   installs a fuller bundle when one is available. *)
-let web_assets : (string * string) list ref = ref []
+   brotli-compressed variants as embedded at build time. The
+   default is the full bundle from web/; register_web_assets
+   replaces it (tests, alternate bundles). *)
+let web_assets : (string * string) list ref = ref Web_bundle.files
 let web_brotli_assets : (string * string) list ref = ref []
 
 let register_web_assets ~files ~brotli =
@@ -748,8 +750,10 @@ let register_web_assets ~files ~brotli =
    demand, so a running server picks up the first build, newly
    generated snippets, removed files and overwritten bytes
    without restarting. .br/.map never serve from disk, and the
-   target must stay under the root. Registered (embedded) assets
-   win over disk, as the embedded archive wins in load(). *)
+   target must stay under the root. An explicitly configured disk
+   bundle (OPENCODE_WEB_DIR / registered root) wins over the
+   embedded bytes so a custom UI can be dropped in without
+   rebuilding; a sibling web/ directory only fills gaps. *)
 let web_disk_root : string option ref = ref None
 
 let register_web_disk_root root =
@@ -761,18 +765,48 @@ let load_web_bundle_from_env () =
   | Some root -> register_web_disk_root root
   | None -> ()
 
-let web_disk_asset key =
-  let root =
-    match !web_disk_root with
-    | Some _ as root -> root
-    | None -> (
-        match Sys.getenv_opt "OPENCODE_WEB_DIR" with
-        | Some root when String.trim root <> "" -> Some (String.trim root)
-        | _ -> None)
+(* Default bundle locations beside the executable, mirroring
+   the sqrequest sibling-program layout: a release tarball may
+   ship web/ next to the binary (package/bin/web), one level up
+   (package/web), or under share/opencode/web. OPENCODE_WEB_DIR
+   and an explicitly registered root win. *)
+let web_default_roots () =
+  let dirs_of name =
+    if name = "" then []
+    else
+      let exe =
+        if Filename.is_relative name then
+          Filename.concat (Sys.getcwd ()) name
+        else name
+      in
+      let dir = Filename.dirname exe in
+      [
+        Filename.concat dir "web";
+        Filename.concat (Filename.dirname dir) "web";
+        Filename.concat (Filename.dirname dir) "share/opencode/web";
+      ]
   in
-  match root with
-  | None -> None
-  | Some root ->
+  (* Sys.executable_name resolves symlinks; argv[0] keeps the
+     directory the user actually launched from. *)
+  dirs_of Sys.executable_name
+  @ (if Array.length Sys.argv > 0 then dirs_of Sys.argv.(0) else [])
+
+let web_explicit_roots () =
+  match !web_disk_root with
+  | Some root -> [ root ]
+  | None -> (
+      match Sys.getenv_opt "OPENCODE_WEB_DIR" with
+      | Some root when String.trim root <> "" -> [ String.trim root ]
+      | _ -> [])
+
+let web_disk_roots () =
+  web_explicit_roots ()
+  @ List.filter
+      (fun root ->
+        try (Unix.stat root).Unix.st_kind = Unix.S_DIR with _ -> false)
+      (web_default_roots ())
+
+let web_disk_asset_in root key =
       let ends suffix =
         let n = String.length key and m = String.length suffix in
         n >= m && String.sub key (n - m) m = suffix
@@ -807,6 +841,20 @@ let web_disk_asset key =
                   Some body
               with _ -> None))
 
+let web_disk_asset key =
+  List.find_map (fun root -> web_disk_asset_in root key) (web_disk_roots ())
+
+let web_explicit_disk_asset key =
+  List.find_map (fun root -> web_disk_asset_in root key) (web_explicit_roots ())
+
+(* A bundle is usable only when its index.html is present. The
+   embedded bundle always carries one; the check still guards
+   register_web_assets [] and disk-only configurations, where
+   serving a shell whose assets 404 would white-screen. *)
+let web_bundle_available () =
+  List.mem_assoc "index.html" !web_assets
+  || web_disk_asset "index.html" <> None
+
 let web_ui_response request =
   let path = request.path in
   let starts prefix =
@@ -823,6 +871,43 @@ let web_ui_response request =
         String.sub path 1 (String.length path - 1)
       else path
     in
+    if not (web_bundle_available ()) then
+      (* No bundle: do not serve the shell snapshot, whose
+         /_assets references would all 404 and white-screen.
+         The API stays up; say so plainly (the original
+         headless build answers an empty 404 here). *)
+      if Server9.is_static_asset_path key then
+        Some
+          {
+            status = 404;
+            headers = [ ("cache-control", "no-store") ];
+            body = "";
+          }
+      else if request.method_ <> "GET" && request.method_ <> "HEAD" then
+        Some { status = 405; headers = []; body = "" }
+      else
+        Some
+          {
+            status = 404;
+            headers =
+              [
+                ("content-type", "text/html");
+                ("cache-control", "no-store");
+                ("x-content-type-options", "nosniff");
+              ];
+            body =
+              (if request.method_ = "HEAD" then ""
+               else
+                 "<!doctype html>\n<html lang=\"en\"><head><meta \
+                  charset=\"utf-8\"><title>OpenCode</title></head>\
+                  <body><h1>OpenCode server</h1><p>The web UI assets \
+                  are not included in this build. The API is available \
+                  under /api. To serve the web UI, place the web bundle \
+                  in a web/ directory next to the executable or set \
+                  OPENCODE_WEB_DIR to the bundle directory.</p>\
+                  </body></html>\n");
+          }
+    else
     let shell =
       Option.value (Openapi.web_shell_text ())
         ~default:
@@ -832,30 +917,46 @@ let web_ui_response request =
            id=\"root\"></div>\n<script>window.__OPENCODE_API__ \
            = \"/api\";</script>\n</body>\n</html>\n"
     in
+    (* Bundle precedence: an explicitly configured disk bundle
+       (OPENCODE_WEB_DIR / registered root with an index.html) is
+       served whole — its missing assets 404 rather than mixing
+       with embedded bytes. Otherwise the embedded bundle wins,
+       and a sibling web/ directory fills any gaps. *)
+    let explicit_index = web_explicit_disk_asset "index.html" in
+    let index_html =
+      match explicit_index with
+      | Some _ as hit -> hit
+      | None -> (
+          match List.assoc_opt "index.html" !web_assets with
+          | Some _ as hit -> hit
+          | None -> (
+              match web_disk_asset "index.html" with
+              | Some _ as hit -> hit
+              | None -> Some shell))
+    in
     let files =
-      if List.mem_assoc "index.html" !web_assets then !web_assets
-      else
-        ( "index.html",
-          Option.value (web_disk_asset "index.html") ~default:shell )
-        :: !web_assets
+      ("index.html", Option.value index_html ~default:shell)
+      :: List.remove_assoc "index.html" !web_assets
     in
     (* serveUI: a browser that takes brotli gets the embedded
        bytes as they are; the HTML stays decoded so CSP
        inspection can read the document directly. *)
     let encoded =
       if
-        key <> "index.html"
+        explicit_index = None && key <> "index.html"
         && Server9.accepts_brotli (header request "accept-encoding")
       then List.assoc_opt key !web_brotli_assets
       else None
     in
     let requested =
-      match encoded with
-      | Some _ as hit -> hit
-      | None -> (
-          match List.assoc_opt key files with
-          | Some _ as hit -> hit
-          | None -> web_disk_asset key)
+      if explicit_index <> None then web_explicit_disk_asset key
+      else
+        match encoded with
+        | Some _ as hit -> hit
+        | None -> (
+            match List.assoc_opt key files with
+            | Some _ as hit -> hit
+            | None -> web_disk_asset key)
     in
     if Server9.is_static_asset_path key && requested = None then
       Some
@@ -1152,7 +1253,32 @@ let unsupported_content_type request route =
             body = "Unsupported content-type: " ^ media;
           }
 
-let handle_inner ?password ~(handler : handler) request =
+let rec handle_inner ?password ~(handler : handler) request =
+  (* protocol/groups/server.ts isPairingConnectURL:
+     ^/auth/connect/[^/]+$ exactly. A trailing slash or extra
+     segment is not a pairing URL (401, code not consumed);
+     other methods on the exact URL skip auth and 404. *)
+  let connect_prefix = "/auth/connect/" in
+  let is_connect_path =
+    String.length request.path > String.length connect_prefix
+    && String.sub request.path 0 (String.length connect_prefix)
+       = connect_prefix
+  in
+  if is_connect_path then
+    let code =
+      String.sub request.path (String.length connect_prefix)
+        (String.length request.path - String.length connect_prefix)
+    in
+    if String.contains code '/' then
+      if authorized ?password request then
+        { status = 404; headers = []; body = "" }
+      else unauthorized request
+    else if request.method_ <> "GET" && request.method_ <> "HEAD" then
+      { status = 404; headers = []; body = "" }
+    else handle_inner_dispatch ?password ~handler request
+  else handle_inner_dispatch ?password ~handler request
+
+and handle_inner_dispatch ?password ~(handler : handler) request =
   (* Web UI before authentication, but API routes win: a path
      the protocol knows is never the shell. *)
   match

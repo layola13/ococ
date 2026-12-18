@@ -171,6 +171,26 @@ if [ "$os" = "windows" ]; then
 fi
 cp "$sq_binary" "$stage/package/bin/$sq_installed"
 chmod 755 "$stage/package/bin/$sq_installed"
+# Web UI bundle (serve mode): ship beside the binary as web/ when
+# a bundle is available (OPENCODE_WEB_DIR or ./web in the repo).
+# The same bundle is embedded in the binary (lib/web_bundle.ml,
+# generated from ./web by release/embed_web.ml), so serve opens a
+# complete UI even without the sibling directory; the shipped
+# web/ keeps the bundle inspectable/replaceable in the tarball.
+web_bundle=""
+if [ -n "${OPENCODE_WEB_DIR:-}" ] && [ -f "$OPENCODE_WEB_DIR/index.html" ]; then
+    web_bundle="$OPENCODE_WEB_DIR"
+elif [ -f "$ROOT/web/index.html" ]; then
+    web_bundle="$ROOT/web"
+fi
+if [ -n "$web_bundle" ]; then
+    mkdir -p "$stage/package/bin/web"
+    cp -R "$web_bundle"/. "$stage/package/bin/web/"
+    rm -f "$stage/package/bin/web/README.md"
+    echo "Including web UI bundle from $web_bundle"
+else
+    echo "Warning: no web/ bundle found (set OPENCODE_WEB_DIR or add ./web); serve will use the embedded UI only" >&2
+fi
 # Dune's release profile still compiles with -g and ocamlopt emits a
 # full symtab: debug_info + symtab/strtab are ~12MB of the 36.8MB
 # binary and compress poorly. Ship stripped; keep the debug info as
@@ -216,8 +236,12 @@ case "$target" in
     linux-*)
         archive="opencode-$target.tar.gz"
         touch -d '1980-01-01T00:00:00Z' "$stage/package/bin/$installed_binary" "$stage/package/bin/$sq_installed" 2>/dev/null || true
-        tar --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$OUT_DIR/$archive" -C "$stage/package/bin" "$installed_binary" "$sq_installed" 2>/dev/null \
-            || tar -czf "$OUT_DIR/$archive" -C "$stage/package/bin" "$installed_binary" "$sq_installed"
+        archive_members="$installed_binary $sq_installed"
+        if [ -d "$stage/package/bin/web" ]; then
+            archive_members="$archive_members web"
+        fi
+        tar --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$OUT_DIR/$archive" -C "$stage/package/bin" $archive_members 2>/dev/null \
+            || tar -czf "$OUT_DIR/$archive" -C "$stage/package/bin" $archive_members
         ;;
     *)
         archive="opencode-$target.zip"

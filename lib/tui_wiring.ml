@@ -938,6 +938,9 @@ let create_state ?width ?height ?agent ?model ?provider ?variant
                data.context_limits
          | _ -> None)
       ~thinking_show:data.screens.session_thinking_show
+      ~session_grouping_auto:data.screens.session_grouping_auto
+      ~session_verbosity:data.screens.session_verbosity
+      ~session_markdown_source:data.screens.session_markdown_source
       ~tps_show:data.screens.session_tps session
   in
   let sidebar =
@@ -1405,7 +1408,9 @@ let hooks_of_env (env : Tui_data.env) =
               | None -> None)
           | None -> None
         in
-        let deep = Session_deep.make_state () in
+        let deep =
+          Option.value env.deep ~default:(Session_deep.make_state ())
+        in
         match
           Session_deep.fork deep env.store
             ~session_id:(Session.id session) ~before
@@ -1432,8 +1437,11 @@ let hooks_of_env (env : Tui_data.env) =
           | Some message -> Tui_feature.restored_prompt_text message
           | None -> None
         in
-        let deep = Session_deep.make_state () in
-        Session_deep.attach_snapshot deep
+        let deep =
+          Option.value env.deep ~default:(Session_deep.make_state ())
+        in
+        if env.deep = None then
+          Session_deep.attach_snapshot deep
           (Snapshot.create ~directory:env.directory
              ~project_directory:env.directory
              ~data:(Global_paths.current ()).data
@@ -1524,7 +1532,7 @@ let run ?agent ?model ?provider ?variant ?directory ?color_enabled
        instead of stderr (which would corrupt the frame) *)
     List.iter Tui_app.console_log (Logging.recent ());
     Logging.set_sink (Some Tui_app.console_log);
-    let term = ref (Tui_notty.create_term ()) in
+    let term = ref (Tui_notty.create_term ~mouse:data.screens.Tui_screens.mouse_enabled ()) in
     let width, height = Notty_unix.Term.size !term in
     let state =
       ref
@@ -1999,7 +2007,7 @@ let run ?agent ?model ?provider ?variant ?directory ?color_enabled
       Tui_notty.release_term !term
     in
     let resume_term () =
-      term := Tui_notty.create_term ();
+      term := Tui_notty.create_term ~mouse:(!state).Tui_app.screens.Tui_screens.mouse_enabled ();
       reader := Tui_notty.create_input_reader !term;
       prev_input_empty := not (!state.Tui_app.input.Tui_input.text = "");
       Tui_notty.invalidate_frame frame_diff;

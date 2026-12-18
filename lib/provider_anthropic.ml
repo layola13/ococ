@@ -21,6 +21,12 @@ type tool = Provider_openai.tool
 type part = Ai_core.Content_part.t
 
 type message =
+  | System_update of string
+  | Tools_update of {
+      add : tool list;
+      remove : string list;
+      text : string option;
+    }
   | User of string
   | User_content of part list
   | Assistant of {
@@ -82,6 +88,17 @@ type request = {
   metadata : Message.json option;
   service_tier : string option;
   output_effort : string option;
+  (* native options passthrough (anthropic-messages.ts Options):
+     speed/container/inference_geo/cache_control/output format. *)
+  speed : string option;
+  container : Message.json option;
+  inference_geo : string option;
+  cache_control : Message.json option;
+  output_format : Message.json option;
+  (* capabilities.systemUpdates override; None detects from
+     model id (Opus 4.8+ / Claude 5+). *)
+  system_updates : bool option;
+  tool_updates : string list;
   cache_auto : bool;
   (* LLMRequest.cache / explicit / manual CacheHints; explicit
      defaults to the protocol capability (explicit: true), so
@@ -111,6 +128,13 @@ let default_request ?(provider = "anthropic") ~model messages =
     metadata = None;
     service_tier = None;
     output_effort = None;
+    speed = None;
+    container = None;
+    inference_geo = None;
+    cache_control = None;
+    output_format = None;
+    system_updates = None;
+    tool_updates = [];
     cache_auto = true;
     cache = None;
     cache_explicit = None;
@@ -118,6 +142,7 @@ let default_request ?(provider = "anthropic") ~model messages =
   }
 
 let obj = Provider_openai.obj
+let opt_field = Provider_openai.opt_field
 let str = Provider_openai.str
 let field = Provider_openai.field
 let string_field = Provider_openai.string_field
@@ -193,7 +218,85 @@ let with_marker marker block =
       Message.Object (fields @ [ ("cache_control", marker) ])
   | _ -> block
 
+(* scrubToolCallID: Anthropic tool ids allow [a-zA-Z0-9_-] only. *)
+let scrub_tool_call_id id =
+  String.map
+    (fun c ->
+      if
+        (c >= 'a' && c <= 'z')
+        || (c >= 'A' && c <= 'Z')
+        || (c >= '0' && c <= '9')
+        || c = '_' || c = '-'
+      then c
+      else '_')
+    id
+
 let lower_message ?(provider = "anthropic") = function
+  | System_update text ->
+      obj
+        [
+          ("role", str "system");
+          ( "content",
+            Message.Array
+              [
+                obj
+                  [
+                    ("type", str "text");
+                    ("text", str text);
+                    ("cache_control", Message.Null);
+                  ];
+              ] );
+        ]
+  | Tools_update { add; remove; text } ->
+      obj
+        [
+          ("role", str "system");
+          ( "content",
+            Message.Array
+              (List.map
+                 (fun (tool : tool) ->
+                   obj
+                     [
+                       ("type", str "tool_addition");
+                       ( "tool",
+                         obj
+                           [
+                             ("type", str "tool_definition");
+                             ( "definition",
+                               obj
+                                 [
+                                   ("name", str tool.name);
+                                   ("description", str tool.description);
+                                   ("input_schema", tool.input_schema);
+                                 ] );
+                           ] );
+                     ])
+                 add
+              @ List.map
+                  (fun name ->
+                    obj
+                      [
+                        ("type", str "tool_removal");
+                        ( "tool",
+                          obj
+                            [
+                              ("type", str "tool_reference");
+                              ("name", str name);
+                            ] );
+                      ])
+                  remove
+              @ (match text with
+                 | Some text ->
+                     [
+                       obj
+                         [
+                           ("type", str "text");
+                           ("text", str text);
+                           ("cache_control", Message.Null);
+                         ];
+                     ]
+                 | None -> [])) );
+        ]
   | User text ->
       obj
         [
@@ -220,7 +323,7 @@ let lower_message ?(provider = "anthropic") = function
             obj
               [
                 ("type", str "tool_use");
-                ("id", str call.id);
+                ("id", str (scrub_tool_call_id call.id));
                 ("name", str call.name);
                 ("input", call.input);
               ]
@@ -283,7 +386,7 @@ let lower_message ?(provider = "anthropic") = function
                    obj
                      [
                        ("type", str "server_tool_use");
-                       ("id", str call.id);
+                       ("id", str (scrub_tool_call_id call.id));
                        ("name", str call.name);
                        ("input", call.input);
                      ])
@@ -293,7 +396,7 @@ let lower_message ?(provider = "anthropic") = function
                     obj
                       [
                         ("type", str (result_type name));
-                        ("tool_use_id", str id);
+                        ("tool_use_id", str (scrub_tool_call_id id));
                         ("content", payload);
                       ])
                   results) );
@@ -333,7 +436,7 @@ let lower_message ?(provider = "anthropic") = function
       let block =
         [
           ("type", str "tool_result");
-          ("tool_use_id", str id);
+          ("tool_use_id", str (scrub_tool_call_id id));
           ("content", str content);
         ]
       in
@@ -350,7 +453,7 @@ let lower_message ?(provider = "anthropic") = function
       let block =
         [
           ("type", str "tool_result");
-          ("tool_use_id", str id);
+          ("tool_use_id", str (scrub_tool_call_id id));
           ( "content",
             Message.Array (List.map lower_content_block content) );
         ]
@@ -369,6 +472,8 @@ let lower_message ?(provider = "anthropic") = function
    carry cache_control in the lowering, text/tool-call/tool-result
    do (anthropic-messages.ts lowerMessages). *)
 let lower_message_cached ?provider marker_of = function
+  | (System_update _ | Tools_update _) as message ->
+      lower_message ?provider message
   | User text ->
       let block = text_block text in
       let block =
@@ -430,7 +535,7 @@ let lower_message_cached ?provider marker_of = function
           let fields =
             [
               ("type", str "tool_use");
-              ("id", str call.id);
+              ("id", str (scrub_tool_call_id call.id));
               ("name", str call.name);
               ("input", call.input);
             ]
@@ -452,7 +557,7 @@ let lower_message_cached ?provider marker_of = function
       let block =
         [
           ("type", str "tool_result");
-          ("tool_use_id", str id);
+          ("tool_use_id", str (scrub_tool_call_id id));
           ("content", str content);
         ]
       in
@@ -473,7 +578,7 @@ let lower_message_cached ?provider marker_of = function
       let block =
         [
           ("type", str "tool_result");
-          ("tool_use_id", str id);
+          ("tool_use_id", str (scrub_tool_call_id id));
           ( "content",
             Message.Array (List.map lower_content_block content) );
         ]
@@ -494,9 +599,12 @@ let lower_message_cached ?provider marker_of = function
         ]
 
 let fit_thinking_budget budget max_tokens =
-  (* fitThinking: explicit budget below max_tokens, at or above the
-     Anthropic minimum. *)
-  max min_thinking_budget (min budget (max min_thinking_budget (max_tokens - 1)))
+  (* ProviderShared.fitThinkingBudget with MIN_THINKING_BUDGET:
+     budget at or below half the output limit passes through
+     unchanged (including 0/-1/small values); above it, cap at
+     max(minimum, floor(max_tokens / 2)). *)
+  if float_of_int budget <= float_of_int max_tokens /. 2. then budget
+  else max min_thinking_budget (max_tokens / 2)
 
 module Cache = Ai_core.Cache_policy
 
@@ -560,6 +668,8 @@ let abstract_message = function
         marker = false }
   | Effort_update _ ->
       { Cache.role = "system"; content = []; marker = true }
+  | System_update _ | Tools_update _ ->
+      { Cache.role = "system"; content = [ abstract_part "text" ]; marker = false }
   | Tool_result _ | Tool_result_content _ ->
       {
         Cache.role = "tool";
@@ -760,7 +870,25 @@ let required_betas ?existing body =
         | _ -> false)
       messages
   then betas := !betas @ [ "mid-conversation-output-config-2026-07-01" ];
-  if has_block "tool_addition" || has_block "tool_removal" then
+  if
+    List.exists
+      (function
+        | Message.Object fields ->
+            List.assoc_opt "role" fields = Some (str "system")
+            && (match List.assoc_opt "content" fields with
+                | Some (Message.Array blocks) ->
+                    List.exists
+                      (function
+                        | Message.Object block ->
+                            List.mem
+                              (string_field "type" (Message.Object block))
+                              [ Some "tool_addition"; Some "tool_removal" ]
+                        | _ -> false)
+                      blocks
+                | _ -> false)
+        | _ -> false)
+      messages
+  then
     betas := !betas @ [ "inline-tools-2026-09-15" ];
   if field "speed" body <> None then
     betas := !betas @ [ "fast-mode-2026-02-01" ];
@@ -816,16 +944,134 @@ let body request =
                  system_parts) );
         ]
   in
+  (* anthropic-messages.ts lowerMessages: system/tool updates
+     are held until they can release natively (supported model
+     and last non-system turn is user/tool-result or a paused
+     server-tool assistant) before the next assistant or at the
+     end; otherwise they append wrapped to the user turn. *)
+  let supports_native =
+    match request.system_updates with
+    | Some value -> value
+    | None -> (
+        let model = String.lowercase_ascii request.model in
+        let contains needle =
+          let lh = String.length model and ln = String.length needle in
+          let rec go i =
+            i + ln <= lh && (String.sub model i ln = needle || go (i + 1))
+          in
+          go 0
+        in
+        contains "claude-opus-4-8" || contains "claude-opus-4.8"
+        || contains "claude-5" || contains "-5-" || contains "opus-5"
+        || contains "sonnet-5" || contains "haiku-5" || contains "fable-5")
+  in
   let messages =
-    List.mapi
+    let out = ref [] in
+    let held = ref [] in
+    let accepts_native () =
+      match
+        List.find_opt
+          (function
+            | Message.Object fields ->
+                List.assoc_opt "role" fields <> Some (str "system")
+            | _ -> false)
+          (List.rev !out)
+      with
+      | Some (Message.Object fields) ->
+          List.assoc_opt "role" fields = Some (str "user")
+          || (List.assoc_opt "role" fields = Some (str "assistant")
+              &&
+              match List.assoc_opt "content" fields with
+              | Some (Message.Array blocks) -> (
+                  match List.rev blocks with
+                  | Message.Object last :: _ ->
+                      string_field "type" (Message.Object last)
+                      = Some "server_tool_use"
+                  | _ -> false)
+              | _ -> false)
+      | _ -> false
+    in
+    let append_wrapped text =
+      let block = text_block (Provider_openai.wrap_system_update text) in
+      match List.rev !out with
+      | Message.Object fields :: rest
+        when List.assoc_opt "role" fields = Some (str "user") ->
+          let content =
+            match List.assoc_opt "content" fields with
+            | Some (Message.Array blocks) -> blocks @ [ block ]
+            | _ -> [ block ]
+          in
+          out :=
+            List.rev rest
+            @ [
+                obj
+                  [
+                    ("role", str "user");
+                    ("content", Message.Array content);
+                  ];
+              ]
+      | _ ->
+          out :=
+            !out
+            @ [
+                obj
+                  [
+                    ("role", str "user");
+                    ("content", Message.Array [ block ]);
+                  ];
+              ]
+    in
+    let release_held () =
+      let pending = List.rev !held in
+      held := [];
+      List.iter
+        (fun message ->
+          match message with
+          | System_update text ->
+              if supports_native && accepts_native () then
+                out := !out @ [ lower_message ~provider:request.provider message ]
+              else append_wrapped text
+          | Tools_update { text; _ } ->
+              if supports_native && accepts_native () then
+                out := !out @ [ lower_message ~provider:request.provider message ]
+              else
+                Option.iter append_wrapped text
+          | _ -> ())
+        pending
+    in
+    List.iteri
       (fun index message ->
-        lower_message_cached ~provider:request.provider
-          (fun part ->
-            match List.nth_opt message_markers index with
-            | Some markers -> Option.join (List.nth_opt markers part)
-            | None -> None)
-          message)
-      request.messages
+        match message with
+        | System_update _ | Tools_update _ -> held := message :: !held
+        | Assistant _ | Assistant_content _ | Assistant_hosted _
+        | Assistant_compaction _ ->
+            release_held ();
+            out :=
+              !out
+              @ [
+                  lower_message_cached ~provider:request.provider
+                    (fun part ->
+                      match List.nth_opt message_markers index with
+                      | Some markers ->
+                          Option.join (List.nth_opt markers part)
+                      | None -> None)
+                    message;
+                ]
+        | _ ->
+            out :=
+              !out
+              @ [
+                  lower_message_cached ~provider:request.provider
+                    (fun part ->
+                      match List.nth_opt message_markers index with
+                      | Some markers ->
+                          Option.join (List.nth_opt markers part)
+                      | None -> None)
+                    message;
+                ])
+      request.messages;
+    release_held ();
+    !out
   in
   let fields = fields @ [ ("messages", Message.Array messages) ] in
   let fields =
@@ -854,9 +1100,15 @@ let body request =
                  request.tools) );
         ]
   in
+  let adds_tools =
+    List.exists
+      (function Tools_update { add = _ :: _; _ } -> true | _ -> false)
+      request.messages
+  in
   let fields =
     match (request.tools, request.tool_choice) with
-    | [], _ | _, None -> fields
+    | [], _ when not adds_tools -> fields
+    | _, None -> fields
     | _, Some choice ->
         let value =
           match choice with
@@ -901,19 +1153,77 @@ let body request =
     | Some thinking -> fields @ [ ("thinking", thinking) ]
   in
   let fields =
-    opt "context_management" request.native_context_management fields
+    opt "context_management"
+      (Option.map
+         (fun management ->
+           (* ContextManagement schema: compact_20260112 edits,
+              trigger >= 50000, pauseAfterCompaction renames,
+              unknown fields drop. *)
+           let edits =
+             match field "edits" management with
+             | Some (Message.Array edits) ->
+                 List.map
+                   (fun edit ->
+                     if string_field "type" edit <> Some "compact_20260112"
+                     then
+                       failwith
+                         "Anthropic contextManagement edit type must be \
+                          compact_20260112";
+                     (match field "trigger" edit with
+                      | Some trigger ->
+                          if string_field "type" trigger
+                             <> Some "input_tokens"
+                          then
+                            failwith
+                              "Anthropic contextManagement trigger type \
+                               must be input_tokens";
+                          (match int_field "value" trigger with
+                           | Some value when value >= 50_000 -> ()
+                           | _ ->
+                               failwith
+                                 "Anthropic contextManagement trigger \
+                                  value must be at least 50000")
+                      | None -> ());
+                     obj
+                       ([ ("type", str "compact_20260112") ]
+                       @ opt_field "trigger" (field "trigger" edit) []
+                       @ opt_field "pause_after_compaction"
+                           (match field "pauseAfterCompaction" edit with
+                            | Some _ as value -> value
+                            | None -> field "pause_after_compaction" edit)
+                           []
+                       @ opt_field "instructions"
+                           (field "instructions" edit) []))
+                   edits
+             | _ ->
+                 failwith "Anthropic contextManagement requires edits"
+           in
+           obj [ ("edits", Message.Array edits) ])
+         request.native_context_management)
+      fields
   in
   let fields =
     opt "output_config"
-      (Option.map
-         (fun effort -> obj [ ("effort", str effort) ])
-         request.output_effort)
+      (if request.output_effort = None && request.output_format = None
+       then None
+       else
+         Some
+           (obj
+              (opt_field "effort"
+                 (Option.map str request.output_effort) []
+              @ opt_field "format" request.output_format [])))
       fields
+  in
+  let fields = opt "cache_control" request.cache_control fields in
+  let fields = opt "container" request.container fields in
+  let fields =
+    opt "inference_geo" (Option.map str request.inference_geo) fields
   in
   let fields = opt "metadata" request.metadata fields in
   let fields =
     opt "service_tier" (Option.map str request.service_tier) fields
   in
+  let fields = opt "speed" (Option.map str request.speed) fields in
   obj fields
 
 (* --- finish / usage mapping --- *)
@@ -953,9 +1263,32 @@ let map_usage usage_json =
                | None -> None)
              iterations)
       in
+      let cost_usd, cost_source =
+        Turn.reported_billing ~cost:(float_field "cost" usage)
+          ~copilot_nano_aiu:
+            (Option.bind (field "copilot_usage" usage)
+               (float_field "total_nano_aiu"))
+      in
+      let context_tokens =
+        match
+          List.find_opt
+            (fun item ->
+              List.mem (string_field "type" item)
+                [ Some "message"; Some "fallback_message" ])
+            (List.rev iterations)
+        with
+        | Some item ->
+            sum_tokens
+              [
+                float_field "input_tokens" item;
+                float_field "cache_read_input_tokens" item;
+                float_field "cache_creation_input_tokens" item;
+              ]
+        | None -> None
+      in
       Some
-        {
-          Turn.empty_usage with
+        ({
+           contextTokens = context_tokens;
           inputTokens = input;
           outputTokens = output;
           nonCachedInputTokens = non_cached;
@@ -963,7 +1296,10 @@ let map_usage usage_json =
           cacheWriteInputTokens = cache_write;
           reasoningTokens = reasoning;
           totalTokens = sum_tokens [ input; output ];
-        }
+           cost_usd;
+           cost_source;
+         }
+          : Turn.usage)
 
 let merge_usage (left : Turn.usage option) (right : Turn.usage option) =
   match (left, right) with
@@ -979,17 +1315,19 @@ let merge_usage (left : Turn.usage option) (right : Turn.usage option) =
       let input = sum_tokens [ non_cached; cache_read; cache_write ] in
       let output = pick l.outputTokens r.outputTokens in
       Some
-        {
-          Turn.empty_usage with
-          inputTokens = input;
-          outputTokens = output;
-          contextTokens = pick l.contextTokens r.contextTokens;
+        ({
+           inputTokens = input;
+           outputTokens = output;
+           contextTokens = pick l.contextTokens r.contextTokens;
           nonCachedInputTokens = non_cached;
           cacheReadInputTokens = cache_read;
           cacheWriteInputTokens = cache_write;
           reasoningTokens = pick l.reasoningTokens r.reasoningTokens;
           totalTokens = sum_tokens [ input; output ];
-        }
+          cost_usd = pick l.cost_usd r.cost_usd;
+           cost_source = pick l.cost_source r.cost_source;
+         }
+          : Turn.usage)
 
 (* --- stream parser --- *)
 
@@ -1137,6 +1475,17 @@ let step_inner parser payload =
         }
   | Some json -> (
       let type_ = Option.value (string_field "type" json) ~default:"" in
+      (* withUntypedFrames: an untyped frame carrying a non-null
+         error decodes as type="error". *)
+      let type_ =
+        if
+          type_ = ""
+          && (match field "error" json with
+              | Some Message.Null | None -> false
+              | Some _ -> true)
+        then "error"
+        else type_
+      in
       if not (List.mem type_ sse_events) then Ok []
       else
         match type_ with
@@ -1498,19 +1847,47 @@ let step_inner parser payload =
                 events := !events @ finish_tool_events tool)
               tools;
             Hashtbl.clear parser.tools;
-            Hashtbl.iter
-              (fun index (signature, _) ->
-                events :=
-                  !events
-                  @ [
-                      Turn.Reasoning_end
-                        {
-                          id = Printf.sprintf "reasoning-%d" index;
-                          text = None;
-                          native = native_signature parser signature;
-                        };
-                    ])
-              parser.signatures;
+            (* Lifecycle.finish closeOpenBlocks: every still-open
+               text/reasoning block gets its end event. *)
+            let open_blocks =
+              Hashtbl.fold (fun index kind acc -> (index, kind) :: acc)
+                parser.blocks []
+              |> List.sort (fun (a, _) (b, _) -> compare a b)
+            in
+            List.iter
+              (fun (index, kind) ->
+                match kind with
+                | Text_block ->
+                    events :=
+                      !events
+                      @ [
+                          Turn.Text_end
+                            {
+                              id = Printf.sprintf "text-%d" index;
+                              text = None;
+                              native = None;
+                            };
+                        ]
+                | Thinking_block ->
+                    let native =
+                      match Hashtbl.find_opt parser.signatures index with
+                      | Some (signature, _) ->
+                          native_signature parser signature
+                      | None -> None
+                    in
+                    events :=
+                      !events
+                      @ [
+                          Turn.Reasoning_end
+                            {
+                              id = Printf.sprintf "reasoning-%d" index;
+                              text = None;
+                              native;
+                            };
+                        ]
+                | Tool_block | Compaction_block | Other_block -> ())
+              open_blocks;
+            Hashtbl.clear parser.blocks;
             Hashtbl.clear parser.signatures;
             let finish =
               Option.value parser.pending_finish

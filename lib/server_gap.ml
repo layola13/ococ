@@ -123,9 +123,6 @@ type state = {
   mutable push_settings : Json.t;
   push_devices : (string, push_device) Hashtbl.t;
   push_session_bells : (string, Json.t) Hashtbl.t;
-  (* Blob bytes by id; with a database they live in
-     <data>/blobs/<sha256> and this is the loaded cache. *)
-  blob_bytes : (string, string) Hashtbl.t;
   (* Real integration executor (oauth/command attempts), built
      lazily over this state's credential store. *)
   mutable oauth_executor : Oauth_exec.executor option;
@@ -320,7 +317,6 @@ let make_state ?(password = None) ?(machines_enabled = false)
     push_settings = Json.Object [ ("paused", Json.Bool false) ];
     push_devices = Hashtbl.create 8;
     push_session_bells = Hashtbl.create 8;
-    blob_bytes = Hashtbl.create 16;
     oauth_executor = None;
     push_sent = Hashtbl.create 8;
     push_watcher = None;
@@ -560,13 +556,46 @@ let set_registry state registry =
    | None -> ());
   state.registry <- Some registry
 
+
+(* Managed policy over the seeded statements (entry order,
+   earliest-loaded wins): handlers/integration.ts requireConnectable
+   and server/src/remote-access.ts. *)
+let policy_statement state action resource =
+  List.find_map
+    (fun policy ->
+      match
+        ( string_field policy "action",
+          string_field policy "resource",
+          string_field policy "effect" )
+      with
+      | Some a, Some r, Some effect
+        when a = action && Permission.wildcard_match resource r ->
+          Some
+            ( effect,
+              Option.value (string_field policy "message")
+                ~default:"Blocked by configuration policy" )
+      | _ -> None)
+    state.policies
+
+let policy_effect state action resource =
+  Option.map fst (policy_statement state action resource)
+
+let pair_denied_message state =
+  match state.pair_denied with
+  | Some _ as message -> message
+  | None ->
+      match policy_statement state "experimental.server.pair" "*" with
+      | Some ("deny", message) ->
+          Some (message ^ ": remote access is turned off")
+      | _ -> None
+
 (* --- server.pair / server.connect (pairing.ts: 16 random bytes
    base64url, 5 minute TTL, single use, capacity 1000) --- *)
 
 let pair_ttl_seconds = 300
 
 let pair_issue state =
-  match state.pair_denied with
+  match pair_denied_message state with
   | Some message -> forbidden message
   | None ->
       if Hashtbl.length state.pair_codes >= 1000 then
@@ -589,7 +618,7 @@ let pair_issue state =
            ])
 
 let pair_connect state request params =
-  match state.pair_denied with
+  match pair_denied_message state with
   | Some message -> forbidden message
   | None -> (
       let code = Option.value (List.assoc_opt "code" params) ~default:"" in
@@ -603,60 +632,35 @@ let pair_connect state request params =
         in
         go 0
       in
-      let valid =
-        match Hashtbl.find_opt state.pair_codes code with
-        | Some expires ->
-            Hashtbl.remove state.pair_codes code;
-            expires > Unix.gettimeofday ()
-        | None -> false
-      in
-      let token =
-        if valid then Server_auth.issue_session state.auth ~now_ms:(now_ms ())
-        else None
-      in
-      match (contains accept "text/html", token) with
-      | true, Some token ->
-          let port =
-            match !Http_server.server_port with
-            | Some port -> port
-            | None -> (
-                match Http_server.header request "host" with
-                | Some host -> (
-                    match String.rindex_opt host ':' with
-                    | Some i ->
-                        Option.value
-                          (int_of_string_opt
-                             (String.sub host (i + 1)
-                                (String.length host - i - 1)))
-                          ~default:0
-                    | None -> 0)
-                | None -> 0)
-          in
-          {
-            Http_server.status = 302;
-            headers =
-              [
-                ("location", "/");
-                ( "set-cookie",
-                  Printf.sprintf
-                    "opencode_session_%d=%s; Max-Age=%d; Path=/; HttpOnly; \
-                     SameSite=Lax"
-                    port token Server_auth.session_cookie_seconds );
-              ];
-            body = "";
-          }
-      | true, None ->
-          {
-            Http_server.status = 401;
-            headers = [ ("content-type", "text/plain") ];
-            body =
-              "This pairing link expired or was already used. Run \
-               `opencode pair` to get a new one.";
-          }
-      | false, Some token ->
-          json (Json.Object [ ("token", Json.String token) ])
-      | false, None ->
-          unauthorized "Pairing link expired or already used")
+      (* handlers/server.ts: browser navigations redirect to the web
+         app with the code in the fragment, without consuming it or
+         setting a cookie; JSON redemption consumes it once. *)
+      if contains accept "text/html" then
+        {
+          Http_server.status = 302;
+          headers =
+            [
+              ("location", "/#pair=" ^ code);
+              ("cache-control", "no-store");
+            ];
+          body = "";
+        }
+      else
+        let valid =
+          match Hashtbl.find_opt state.pair_codes code with
+          | Some expires ->
+              Hashtbl.remove state.pair_codes code;
+              expires > Unix.gettimeofday ()
+          | None -> false
+        in
+        let token =
+          if valid then
+            Server_auth.issue_session state.auth ~now_ms:(now_ms ())
+          else None
+        in
+        match token with
+        | Some token -> json (Json.Object [ ("token", Json.String token) ])
+        | None -> unauthorized "Pairing link expired or already used")
 
 (* --- experimental.machine.* (handlers/machine.ts) --- *)
 
@@ -1509,159 +1513,6 @@ let load_automations state db =
       in
       seed state "automation" items
 
-(* --- blob --- *)
-
-let blob_kind_of_mime mime =
-  if String.length mime >= 6 && String.sub mime 0 6 = "image/" then "image"
-  else if String.length mime >= 6 && String.sub mime 0 6 = "video/" then
-    "video"
-  else if String.length mime >= 6 && String.sub mime 0 6 = "audio/" then
-    "audio"
-  else "file"
-
-let blob_file state hash =
-  Filename.concat (Filename.concat (data_dir state) "blobs") hash
-
-let persist_blob state item =
-  match (state.db, string_field item "id") with
-  | None, _ | _, None -> ()
-  | Some _, Some id -> (
-      match Hashtbl.find_opt state.blob_bytes id with
-      | None -> ()
-      | Some bytes ->
-          let hash = Provider_bedrock.sha256_hex bytes in
-          let path = blob_file state hash in
-          if not (Sys.file_exists path) then write_file path bytes;
-          let size = Json.find "size" item in
-          let now = now_ms () in
-          exec_db state
-            ("INSERT OR REPLACE INTO blob_v2 (id, session_id, hash, \
-              mime, bytes, name, width, height, duration_ms, \
-              metadata, time_created, time_updated) VALUES ("
-            ^ String.concat ", "
-                [
-                  Sqlite_store.sql_text id;
-                  sql_text_opt (string_field item "sessionID");
-                  Sqlite_store.sql_text hash;
-                  Sqlite_store.sql_text
-                    (Option.value (string_field item "mime")
-                       ~default:"application/octet-stream");
-                  string_of_int (String.length bytes);
-                  sql_text_opt (string_field item "name");
-                  sql_int_opt
-                    (Option.bind size (fun size -> int_field size "width"));
-                  sql_int_opt
-                    (Option.bind size (fun size -> int_field size "height"));
-                  sql_int_opt (int_field item "durationMs");
-                  sql_json_opt (Json.find "metadata" item);
-                  string_of_int
-                    (Option.value (time_field item "created") ~default:now);
-                  string_of_int
-                    (Option.value (time_field item "updated") ~default:now);
-                ]
-            ^ ");"))
-
-let delete_blob state id =
-  match state.db with
-  | None -> ()
-  | Some db -> (
-      let hash =
-        match
-          Sqlite_store.query_one db [ "hash" ]
-            ("FROM blob_v2 WHERE id = " ^ Sqlite_store.sql_text id)
-        with
-        | Ok (Some [ Some hash ]) -> Some hash
-        | _ -> None
-      in
-      exec_db state
-        ("DELETE FROM blob_v2 WHERE id = " ^ Sqlite_store.sql_text id
-       ^ ";");
-      (* Bytes are shared by hash; drop the file only when no row
-         references it any more. *)
-      match hash with
-      | Some hash -> (
-          match
-            Sqlite_store.query_one db [ "count(*)" ]
-              ("FROM blob_v2 WHERE hash = " ^ Sqlite_store.sql_text hash)
-          with
-          | Ok (Some [ Some "0" ]) ->
-              (try Sys.remove (blob_file state hash)
-               with Sys_error _ -> ())
-          | _ -> ())
-      | None -> ())
-
-let load_blobs state db =
-  match
-    Sqlite_store.query db
-      [
-        "id"; "session_id"; "hash"; "mime"; "bytes"; "name"; "width";
-        "height"; "duration_ms"; "metadata"; "time_created";
-        "time_updated";
-      ]
-      "FROM blob_v2 ORDER BY time_created DESC, id ASC"
-  with
-  | Error _ -> ()
-  | Ok rows ->
-      let items =
-        List.filter_map
-          (function
-            | [
-                Some id; session_id; Some hash; Some mime; Some bytes;
-                name; width; height; duration_ms; metadata;
-                Some created; Some updated;
-              ] -> (
-                match read_file_opt (blob_file state hash) with
-                | None -> None
-                | Some contents ->
-                    Hashtbl.replace state.blob_bytes id contents;
-                    Some
-                      (Json.Object
-                         ([
-                            ("id", Json.String id);
-                            ("type", Json.String (blob_kind_of_mime mime));
-                          ]
-                         @ (match session_id with
-                           | Some session_id ->
-                               [ ("sessionID", Json.String session_id) ]
-                           | None -> [])
-                         @ [
-                             ("mime", Json.String mime);
-                             ("bytes", Json.Number bytes);
-                           ]
-                         @ (match name with
-                           | Some name -> [ ("name", Json.String name) ]
-                           | None -> [])
-                         @ (match (width, height) with
-                           | Some width, Some height ->
-                               [
-                                 ( "size",
-                                   Json.Object
-                                     [
-                                       ("width", Json.Number width);
-                                       ("height", Json.Number height);
-                                     ] );
-                               ]
-                           | _ -> [])
-                         @ (match duration_ms with
-                           | Some duration ->
-                               [ ("durationMs", Json.Number duration) ]
-                           | None -> [])
-                         @ (match parse_json_opt metadata with
-                           | Some metadata -> [ ("metadata", metadata) ]
-                           | None -> [])
-                         @ [
-                             ( "time",
-                               Json.Object
-                                 [
-                                   ("created", Json.Number created);
-                                   ("updated", Json.Number updated);
-                                 ] );
-                           ])))
-            | _ -> None)
-          rows
-      in
-      seed state "blob" items
-
 (* --- env secret --- *)
 
 let secret_scope_key scope project_id =
@@ -1931,7 +1782,6 @@ let load_push state db =
 let load_persisted state db =
   load_artifacts state db;
   load_automations state db;
-  load_blobs state db;
   load_secrets state db;
   load_credentials state db;
   load_push state db
@@ -2052,31 +1902,8 @@ let crud state request route params ~wrap =
          policies are entry order); skill.use deny removes the
          skill, integration.connect deny hides the integration
          except MCP rows. *)
-      let wildcard_match pattern value =
-        let lp = String.length pattern and lv = String.length value in
-        let rec go pi vi =
-          if pi = lp then vi = lv
-          else if pattern.[pi] = '*' then
-            go (pi + 1) vi || (vi < lv && go pi (vi + 1))
-          else if vi < lv && (pattern.[pi] = '?' || pattern.[pi] = value.[vi])
-          then go (pi + 1) (vi + 1)
-          else false
-        in
-        go 0 0
-      in
       let denied action resource =
-        state.policies
-        |> List.find_map (fun policy ->
-               match
-                 ( string_field policy "action",
-                   string_field policy "resource",
-                   string_field policy "effect" )
-               with
-               | Some a, Some r, Some effect
-                 when a = action && wildcard_match r resource ->
-                   Some effect
-               | _ -> None)
-        = Some "deny"
+        policy_effect state action resource = Some "deny"
       in
       let items =
         match operation with
@@ -5109,7 +4936,7 @@ let asset_follow_pending state session_id =
 (* Durable bus append for session events (bus.ts publish with a
    durable definition): aggregate is the session. Followed
    sessions index the event as it lands (asset.ts subscribe). *)
-let record_durable state ~type_ ~data =
+let record_durable_event state ~type_ ~data =
   match (state.db, Json.find "sessionID" data) with
   | Some db, Some (Json.String session_id)
     when Protocol.is_durable_event_type type_ -> (
@@ -5117,9 +4944,13 @@ let record_durable state ~type_ ~data =
         Sqlite_store.event_append db ~aggregate_id:session_id ~type_ ~data
       with
       | Ok event ->
-          asset_follow_event state ~type_ ~data ~seq:event.seq
-      | Error _ -> ())
-  | _ -> ()
+          asset_follow_event state ~type_ ~data ~seq:event.seq;
+          Some event
+      | Error _ -> None)
+  | _ -> None
+
+let record_durable state ~type_ ~data =
+  ignore (record_durable_event state ~type_ ~data)
 
 (* --- automation real execution (automation.ts run) --- *)
 
@@ -5434,6 +5265,29 @@ let automation_execute ?event state item ~run_number =
       | _ -> Error "prompt action prompt and to are required")
   | _ -> Error "unknown automation action"
 
+
+(* handlers/integration.ts requireConnectable: MCP integrations skip
+   integration policy; otherwise an integration.connect deny blocks
+   connecting (and credential creation) with kind integration_policy. *)
+let integration_connect_denied state integration_id =
+  let is_mcp =
+    match find_integration state integration_id with
+    | Some item -> (
+        match Json.find "metadata" item with
+        | Some metadata -> string_field metadata "source" = Some "mcp"
+        | None -> false)
+    | None -> false
+  in
+  match
+    if is_mcp then None
+    else policy_statement state "integration.connect" integration_id
+  with
+  | Some ("deny", message) ->
+      Some
+        (invalid ~kind:"integration_policy"
+           (message ^ ": connecting " ^ integration_id ^ " is not allowed"))
+  | _ -> None
+
 let integration_handler state request operation params =
   let directory = location_directory state request in
   let loc value = location_data_at directory value in
@@ -5466,6 +5320,9 @@ let integration_handler state request operation params =
                 in
                 strip url
               in
+              match integration_connect_denied state trimmed with
+              | Some response -> Some response
+              | None ->
               let wellknown_url = trimmed ^ "/.well-known/opencode" in
               let curl_argv _config =
                 [ "curl"; "-fsSL"; "--max-time"; "10"; wellknown_url ]
@@ -5507,6 +5364,9 @@ let integration_handler state request operation params =
                         ^ trimmed
                       else message))))
   | "integration.connect.key" | "integration.connect.external" -> (
+      match integration_connect_denied state integration_id with
+      | Some response -> Some response
+      | None -> (
       match find_integration state integration_id with
       | None -> Some (integration_not_found integration_id)
       | Some _ -> (
@@ -5556,8 +5416,11 @@ let integration_handler state request operation params =
                 | Ok () -> Some no_content
                 | Error message ->
                     Some
-                      (invalid ~kind:"integration_authorization" message))))
+                      (invalid ~kind:"integration_authorization" message)))))
   | "integration.oauth.connect" -> (
+      match integration_connect_denied state integration_id with
+      | Some response -> Some response
+      | None -> (
       match parse_body request with
       | Error response -> Some response
       | Ok payload -> (
@@ -5613,7 +5476,7 @@ let integration_handler state request operation params =
                                         (string_of_int
                                            attempt.Auth_login.expires_ms) );
                                   ] );
-                            ]))))))
+                            ])))))))
   | "integration.oauth.status" | "integration.command.status" -> (
       let label =
         if operation = "integration.oauth.status" then "OAuth"
@@ -5718,6 +5581,9 @@ let integration_handler state request operation params =
        | None -> ());
       Some no_content
   | "integration.command.connect" -> (
+      match integration_connect_denied state integration_id with
+      | Some response -> Some response
+      | None -> (
       match find_integration state integration_id with
       | None -> Some (integration_not_found integration_id)
       | Some _item -> (
@@ -5771,7 +5637,7 @@ let integration_handler state request operation params =
                                                .Auth_login
                                                .command_expires_ms) );
                                     ] );
-                              ]))))))
+                              ])))))))
   | _ -> None
 
 let mcp_not_found server =
@@ -9775,369 +9641,298 @@ let pv_kind_error_early kind message =
 let invalid_cursor_error () =
   error "InvalidCursorError" [] "Invalid cursor"
 
-let base64url_encode s =
-  let alphabet =
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-  in
-  let buf = Buffer.create ((String.length s + 2) / 3 * 4) in
-  let rec go i =
-    if i < String.length s then begin
-      let a = Char.code s.[i] in
-      let b = if i + 1 < String.length s then Char.code s.[i + 1] else 0 in
-      let c = if i + 2 < String.length s then Char.code s.[i + 2] else 0 in
-      Buffer.add_char buf alphabet.[a lsr 2];
-      Buffer.add_char buf alphabet.[((a land 3) lsl 4) lor (b lsr 4)];
-      if i + 1 < String.length s then
-        Buffer.add_char buf alphabet.[((b land 15) lsl 2) lor (c lsr 6)];
-      if i + 2 < String.length s then Buffer.add_char buf alphabet.[c land 63];
-      go (i + 3)
-    end
-  in
-  go 0;
-  Buffer.contents buf
+let blob_dir state = Filename.concat (data_dir state) "blobs"
 
-let base64url_decode s =
-  let value c =
-    match c with
-    | 'A' .. 'Z' -> Char.code c - Char.code 'A'
-    | 'a' .. 'z' -> Char.code c - Char.code 'a' + 26
-    | '0' .. '9' -> Char.code c - Char.code '0' + 52
-    | '-' -> 62
-    | '_' -> 63
-    | _ -> -1
-  in
-  let n = String.length s in
-  if n = 0 || n mod 4 = 1 then None
-  else
-    let buf = Buffer.create (n * 3 / 4) in
-    let rec go i acc bits =
-      if i = n then Some (Buffer.contents buf)
-      else
-        let v = value s.[i] in
-        if v < 0 then None
-        else
-          let acc = (acc lsl 6) lor v and bits = bits + 6 in
-          if bits >= 8 then begin
-            Buffer.add_char buf
-              (Char.chr ((acc lsr (bits - 8)) land 0xff));
-            go (i + 1) acc (bits - 8)
-          end
-          else go (i + 1) acc bits
-    in
-    go 0 0 0
+let blob_error_response = function
+  | Blob_store.Not_found id -> blob_not_found id
+  | Blob_store.In_use id ->
+      error "ConflictError" [ ("resource", Json.String id) ]
+        (Blob_store.error_message (Blob_store.In_use id))
+  | Blob_store.Invalid_cursor -> invalid_cursor_error ()
+  | Blob_store.Unavailable message -> unavailable "blob" message
 
+(* handlers/blob.ts over Blob_store (core blob-store.ts): every
+   operation queries blob_v2 directly; bytes live on disk under
+   their hash, never in a resident collection. Without a
+   database the unsupported layer answers: write 503, list
+   empty, the rest 404. *)
 let blob_handler state request operation params =
-  let blobs = collection state "blob" in
   let blob_id = Option.value (List.assoc_opt "blobID" params) ~default:"" in
-  let find () =
-    List.find_opt (fun item -> string_field item "id" = Some blob_id) !blobs
-  in
-  match operation with
-  | "experimental.blob.list" -> (
-      let session_id = Http_server.query_param request "sessionID" in
-      let mime = Http_server.query_param request "mime" in
-      let limit_result =
-        match Http_server.query_param request "limit" with
-        | None -> Ok 50
-        | Some text -> (
-            match int_of_string_opt text with
-            | Some limit when limit > 0 -> Ok limit
-            | Some _ ->
-                Error
-                  (pv_kind_error_early "Query"
-                     "Expected a value greater than 0\n  at [\"limit\"]")
-            | None ->
-                Error
-                  (pv_kind_error_early "Query"
-                     "Expected an integer\n  at [\"limit\"]"))
-      in
-      (* Opaque page cursor: base64url of the offset. Anything
-         else is the InvalidCursorError the original answers. *)
-      let offset_result =
-        match Http_server.query_param request "cursor" with
-        | None -> Ok 0
-        | Some cursor -> (
-            match base64url_decode cursor with
+  match state.db with
+  | None -> (
+      match operation with
+      | "experimental.blob.list" -> (
+          (* Query validation runs before the unsupported layer. *)
+          match Http_server.query_param request "limit" with
+          | Some text when int_of_string_opt text = None ->
+              Some
+                (pv_kind_error_early "Query"
+                   "Expected an integer\n  at [\"limit\"]")
+          | Some text
+            when (match int_of_string_opt text with
+                  | Some limit -> limit <= 0
+                  | None -> false) ->
+              Some
+                (pv_kind_error_early "Query"
+                   "Expected a value greater than 0\n  at [\"limit\"]")
+          | _ -> (
+              match Http_server.query_param request "cursor" with
+              | Some cursor -> (
+                  match Blob_store.anchor_of_cursor cursor with
+                  | Error _ -> Some (invalid_cursor_error ())
+                  | Ok _ ->
+                      Some
+                        (json
+                           (Json.Object
+                              [
+                                ("data", Json.Array []);
+                                ("cursor", Json.Object []);
+                              ])))
+              | None ->
+                  Some
+                    (json
+                       (Json.Object
+                          [
+                            ("data", Json.Array []);
+                            ("cursor", Json.Object []);
+                          ]))))
+      | "experimental.blob.create" ->
+          Some
+            (unavailable "blob" "Blob storage is not supported in this runtime")
+      | "experimental.blob.get" | "experimental.blob.content"
+      | "experimental.blob.update" | "experimental.blob.remove" ->
+          Some (blob_not_found blob_id)
+      | _ -> None)
+  | Some db -> (
+      let dir = blob_dir state in
+      match operation with
+      | "experimental.blob.list" -> (
+          let limit_result =
+            match Http_server.query_param request "limit" with
+            | None -> Ok 50
             | Some text -> (
                 match int_of_string_opt text with
-                | Some offset when offset >= 0 -> Ok offset
-                | _ -> Error (invalid_cursor_error ()))
-            | None -> Error (invalid_cursor_error ()))
-      in
-      match (limit_result, offset_result) with
-      | Error response, _ | _, Error response -> Some response
-      | Ok limit, Ok offset ->
-          let filtered =
-            !blobs
-            |> List.filter (fun item ->
-                   (match session_id with
-                   | None -> true
-                   | Some id -> string_field item "sessionID" = Some id)
-                   &&
-                   match mime with
-                   | None -> true
-                   | Some prefix -> (
-                       match string_field item "mime" with
-                       | Some value ->
-                           String.length value >= String.length prefix
-                           && String.sub value 0 (String.length prefix)
-                              = prefix
-                       | None -> false))
+                | Some limit when limit > 0 -> Ok limit
+                | Some _ ->
+                    Error
+                      (pv_kind_error_early "Query"
+                         "Expected a value greater than 0\n  at [\"limit\"]")
+                | None ->
+                    Error
+                      (pv_kind_error_early "Query"
+                         "Expected an integer\n  at [\"limit\"]"))
           in
-          let total = List.length filtered in
-          let items =
-            filtered
-            |> List.filteri (fun i _ -> i >= offset && i < offset + limit)
-          in
-          let cursor_field value =
-            match value with
-            | Some offset ->
-                Json.String (base64url_encode (string_of_int offset))
-            | None -> Json.Null
-          in
-          Some
-            (json
-               (Json.Object
-                  [
-                    ("data", Json.Array items);
-                    ( "cursor",
-                      Json.Object
-                        [ ( "previous",
-                            cursor_field
-                              (if offset > 0 then
-                                 Some (max 0 (offset - limit))
-                               else None) );
-                          ( "next",
-                            cursor_field
-                              (if offset + limit < total then
-                                 Some (offset + limit)
-                               else None) ) ] );
-                  ])))
-  | "experimental.blob.create" ->
-      let body = request.Http_server.body in
-      let id = "blob_" ^ Message.Identifier.descending () in
-      let mime =
-        match Http_server.header request "content-type" with
-        | Some mime when mime <> "application/octet-stream" ->
-            (match String.index_opt mime ';' with
-             | Some i -> Http_server.trim (String.sub mime 0 i)
-             | None -> mime)
-        | _ ->
-            Option.value (Mime.detect_media_type body)
-              ~default:"application/octet-stream"
-      in
-      let kind =
-        if String.length mime >= 6 && String.sub mime 0 6 = "image/" then
-          "image"
-        else if String.length mime >= 6 && String.sub mime 0 6 = "video/"
-        then "video"
-        else if String.length mime >= 6 && String.sub mime 0 6 = "audio/"
-        then "audio"
-        else "file"
-      in
-      let now = now_ms () in
-      let info =
-        Json.Object
-          ([
-             ("type", Json.String kind);
-             ("id", Json.String id);
-           ]
-          @ (match Http_server.query_param request "sessionID" with
-            | Some session_id -> [ ("sessionID", Json.String session_id) ]
-            | None -> [])
-          @ [
-              ("mime", Json.String mime);
-              ("bytes", Json.Number (string_of_int (String.length body)));
-            ]
-          @ (match Http_server.query_param request "name" with
-            | Some name -> [ ("name", Json.String name) ]
-            | None -> [])
-          @ [
-              ( "time",
-                Json.Object
-                  [
-                    ("created", Json.Number (string_of_int now));
-                    ("updated", Json.Number (string_of_int now));
-                  ] );
-            ])
-      in
-      Hashtbl.replace state.blob_bytes id body;
-      blobs := info :: !blobs;
-      persist_blob state info;
-      Some (data info)
-  | "experimental.blob.get" -> (
-      match find () with
-      | Some item -> Some (data item)
-      | None -> Some (blob_not_found blob_id))
-  | "experimental.blob.content" -> (
-      match (find (), Hashtbl.find_opt state.blob_bytes blob_id) with
-      | Some item, Some body ->
-          let mime =
-            Option.value (string_field item "mime")
-              ~default:"application/octet-stream"
-          in
-          let etag = "\"" ^ blob_id ^ "\"" in
-          let headers =
-            download_headers ~path:"" ~mime
-            @ [
-                ("etag", etag);
-                ("cache-control", "private, max-age=31536000, immutable");
-                ("accept-ranges", "bytes");
-              ]
-            |> List.filter (fun (name, _) -> name <> "cache-control")
-            |> fun headers ->
-            ("cache-control", "private, max-age=31536000, immutable")
-            :: headers
-          in
-          let not_modified =
-            match Http_server.header request "if-none-match" with
-            | Some value ->
-                List.exists
-                  (fun tag ->
-                    let tag = Http_server.trim tag in
-                    let stripped =
-                      if
-                        String.length tag >= 2
-                        && (String.sub tag 0 2 = "W/"
-                           || String.sub tag 0 2 = "w/")
-                      then String.sub tag 2 (String.length tag - 2)
-                      else tag
-                    in
-                    tag = "*" || stripped = etag)
-                  (String.split_on_char ',' value)
+          match limit_result with
+          | Error response -> Some response
+          | Ok limit -> (
+              match
+                Blob_store.list db
+                  ?session_id:(Http_server.query_param request "sessionID")
+                  ?mime:(Http_server.query_param request "mime") ~limit
+                  ?cursor:(Http_server.query_param request "cursor")
+                  ()
+              with
+              | Error error -> Some (blob_error_response error)
+              | Ok (items, previous, next) ->
+                  let cursor_fields =
+                    (match previous with
+                    | Some cursor -> [ ("previous", Json.String cursor) ]
+                    | None -> [])
+                    @
+                    match next with
+                    | Some cursor -> [ ("next", Json.String cursor) ]
+                    | None -> []
+                  in
+                  Some
+                    (json
+                       (Json.Object
+                          [
+                            ("data", Json.Array items);
+                            ("cursor", Json.Object cursor_fields);
+                          ]))))
+      | "experimental.blob.create" -> (
+          let session_id = Http_server.query_param request "sessionID" in
+          (* Checked only here: a deleted session's blobs are kept
+             and still listed by its ID. *)
+          let session_missing =
+            match session_id with
             | None -> false
+            | Some session_id -> (
+                match
+                  Sqlite_store.query_one db [ "id" ]
+                    ("FROM session_v2 WHERE id = "
+                    ^ Sqlite_store.sql_text session_id)
+                with
+                | Ok (Some _) -> false
+                | _ -> true)
           in
-          if not_modified then
-            Some { Http_server.status = 304; headers; body = "" }
-          else
-            let range_ok =
-              match Http_server.header request "if-range" with
-              | None -> true
-              | Some value -> Http_server.trim value = etag
-            in
-            let size = String.length body in
-            let range =
-              if not range_ok then `Whole
+          match session_id with
+          | Some session_id when session_missing ->
+              Some
+                (error "SessionNotFoundError"
+                   [ ("sessionID", Json.String session_id) ]
+                   ("Session not found: " ^ session_id))
+          | _ -> (
+              match
+                Blob_store.write db dir ?session_id
+                  ?name:(Http_server.query_param request "name")
+                  ?mime:(Http_server.header request "content-type")
+                  request.Http_server.body
+              with
+              | Ok info -> Some (data info)
+              | Error error -> Some (blob_error_response error)))
+      | "experimental.blob.get" -> (
+          match Blob_store.get db blob_id with
+          | Ok info -> Some (data info)
+          | Error error -> Some (blob_error_response error))
+      | "experimental.blob.content" -> (
+          match Blob_store.find_row db blob_id with
+          | None -> Some (blob_not_found blob_id)
+          | Some row ->
+              let mime = row.Blob_store.mime in
+              let size = int_of_string row.Blob_store.bytes in
+              let etag = "\"" ^ blob_id ^ "\"" in
+              let headers =
+                download_headers ~path:"" ~mime
+                |> List.filter (fun (name, _) -> name <> "cache-control")
+                |> fun headers ->
+                ("cache-control", "private, max-age=31536000, immutable")
+                :: ("etag", etag) :: ("accept-ranges", "bytes") :: headers
+              in
+              let not_modified =
+                match Http_server.header request "if-none-match" with
+                | Some value ->
+                    List.exists
+                      (fun tag ->
+                        let tag = Http_server.trim tag in
+                        let stripped =
+                          if
+                            String.length tag >= 2
+                            && (String.sub tag 0 2 = "W/"
+                               || String.sub tag 0 2 = "w/")
+                          then String.sub tag 2 (String.length tag - 2)
+                          else tag
+                        in
+                        tag = "*" || stripped = etag)
+                      (String.split_on_char ',' value)
+                | None -> false
+              in
+              if not_modified then
+                Some { Http_server.status = 304; headers; body = "" }
               else
-                match Http_server.header request "range" with
-                | None -> `Whole
-                | Some header -> (
-                    let header = Http_server.trim header in
-                    if
-                      String.length header < 6
-                      || String.lowercase_ascii (String.sub header 0 6)
-                         <> "bytes="
-                    then `Whole
-                    else
-                      let rest =
-                        Http_server.trim
-                          (String.sub header 6 (String.length header - 6))
-                      in
-                      match String.split_on_char '-' rest with
-                      | [ start; finish ] ->
-                          let start = Http_server.trim start in
-                          let finish = Http_server.trim finish in
-                          let digits s =
-                            s = ""
-                            || String.for_all
-                                 (fun c -> c >= '0' && c <= '9')
-                                 s
-                          in
-                          if not (digits start && digits finish) then `Whole
-                          else if start = "" && finish = "" then `Whole
-                          else if start = "" then
-                            let suffix = range_int finish in
-                            if suffix = 0 || size = 0 then `Unsatisfiable
-                            else `Range (max (size - suffix) 0, size - 1)
-                          else
-                            let start = range_int start in
-                            let finish =
-                              if finish = "" then size - 1
-                              else range_int finish
-                            in
-                            if start > finish || start >= size then
-                              `Unsatisfiable
-                            else `Range (start, min finish (size - 1))
-                      | _ -> `Whole)
-            in
-            (match range with
-            | `Unsatisfiable ->
-                Some
-                  {
-                    Http_server.status = 416;
-                    headers =
-                      headers
-                      @ [
-                          ( "content-range",
-                            Printf.sprintf "bytes */%d" size );
-                        ];
-                    body = "";
-                  }
-            | `Whole ->
-                Some { Http_server.status = 200; headers; body }
-            | `Range (start, finish) ->
-                Some
-                  {
-                    Http_server.status = 206;
-                    headers =
-                      headers
-                      @ [
-                          ( "content-range",
-                            Printf.sprintf "bytes %d-%d/%d" start finish
-                              size );
-                        ];
-                    body = String.sub body start (finish - start + 1);
-                  })
-      | _ -> Some (blob_not_found blob_id))
-  | "experimental.blob.update" -> (
-      match parse_body request with
-      | Error response -> Some response
-      | Ok payload -> (
-          let metadata_bytes =
-            match Json.find "metadata" payload with
-            | Some metadata -> String.length (Json.to_string metadata)
-            | None -> 0
-          in
-          if metadata_bytes > 102400 then
-            Some
-              (invalid ~field:"metadata"
-                 "metadata must be at most 102400 bytes as JSON")
-          else
-            match find () with
-            | None -> Some (blob_not_found blob_id)
-            | Some item ->
-                let updated =
-                  merge
-                    (Json.Object
-                       ((match string_field payload "name" with
-                        | Some name -> [ ("name", Json.String name) ]
-                        | None -> [])
-                       @ match Json.find "metadata" payload with
-                         | Some metadata -> [ ("metadata", metadata) ]
-                         | None -> []))
-                    item
+                let range_ok =
+                  match Http_server.header request "if-range" with
+                  | None -> true
+                  | Some value -> Http_server.trim value = etag
                 in
-                blobs :=
-                  List.map
-                    (fun candidate ->
-                      if string_field candidate "id" = Some blob_id then
-                        updated
-                      else candidate)
-                    !blobs;
-                persist_blob state updated;
-                Some (data updated)))
-  | "experimental.blob.remove" ->
-      if find () = None then Some (blob_not_found blob_id)
-      else begin
-        Hashtbl.remove state.blob_bytes blob_id;
-        blobs :=
-          List.filter
-            (fun item -> string_field item "id" <> Some blob_id)
-            !blobs;
-        delete_blob state blob_id;
-        Some no_content
-      end
-  | _ -> None
+                let range =
+                  if not range_ok then `Whole
+                  else
+                    match Http_server.header request "range" with
+                    | None -> `Whole
+                    | Some header -> (
+                        let header = Http_server.trim header in
+                        if
+                          String.length header < 6
+                          || String.lowercase_ascii (String.sub header 0 6)
+                             <> "bytes="
+                        then `Whole
+                        else
+                          let rest =
+                            Http_server.trim
+                              (String.sub header 6 (String.length header - 6))
+                          in
+                          match String.split_on_char '-' rest with
+                          | [ start; finish ] ->
+                              let start = Http_server.trim start in
+                              let finish = Http_server.trim finish in
+                              let digits s =
+                                s = ""
+                                || String.for_all
+                                     (fun c -> c >= '0' && c <= '9')
+                                     s
+                              in
+                              if not (digits start && digits finish) then
+                                `Whole
+                              else if start = "" && finish = "" then `Whole
+                              else if start = "" then
+                                let suffix = range_int finish in
+                                if suffix = 0 || size = 0 then
+                                  `Unsatisfiable
+                                else
+                                  `Range (max (size - suffix) 0, size - 1)
+                              else
+                                let start = range_int start in
+                                let finish =
+                                  if finish = "" then size - 1
+                                  else range_int finish
+                                in
+                                if start > finish || start >= size then
+                                  `Unsatisfiable
+                                else `Range (start, min finish (size - 1))
+                          | _ -> `Whole)
+                in
+                (match range with
+                | `Unsatisfiable ->
+                    Some
+                      {
+                        Http_server.status = 416;
+                        headers =
+                          headers
+                          @ [
+                              ( "content-range",
+                                Printf.sprintf "bytes */%d" size );
+                            ];
+                        body = "";
+                      }
+                | (`Whole | `Range _) as range ->
+                    let offset, length, status, headers =
+                      match range with
+                      | `Whole -> (0, size, 200, headers)
+                      | `Range (start, finish) ->
+                          ( start,
+                            finish - start + 1,
+                            206,
+                            headers
+                            @ [
+                                ( "content-range",
+                                  Printf.sprintf "bytes %d-%d/%d" start finish
+                                    size );
+                              ] )
+                    in
+                    (match
+                       Blob_store.content db dir blob_id
+                         ~range:(offset, length) ()
+                     with
+                    | Ok (_, body) ->
+                        Some { Http_server.status; headers; body }
+                    | Error error -> Some (blob_error_response error))))
+      | "experimental.blob.update" -> (
+          match parse_body request with
+          | Error response -> Some response
+          | Ok payload -> (
+              let metadata = Json.find "metadata" payload in
+              let metadata_bytes =
+                match metadata with
+                | Some metadata -> String.length (Json.to_string metadata)
+                | None -> 0
+              in
+              if metadata_bytes > 102400 then
+                Some
+                  (invalid ~field:"metadata"
+                     "metadata must be at most 102400 bytes as JSON")
+              else
+                match
+                  Blob_store.update db blob_id
+                    ?name:(string_field payload "name") ?metadata ()
+                with
+                | Ok info -> Some (data info)
+                | Error error -> Some (blob_error_response error)))
+      | "experimental.blob.remove" -> (
+          match Blob_store.remove db dir blob_id with
+          | Ok () -> Some no_content
+          | Error error -> Some (blob_error_response error))
+      | _ -> None)
 
 (* --- env secrets --- *)
 
@@ -10406,6 +10201,9 @@ let credential_handler state request operation params =
             (string_field payload "integrationID", Json.find "value" payload)
           with
           | Some integration_id, Some value -> (
+              match integration_connect_denied state integration_id with
+              | Some response -> Some response
+              | None -> (
               match state.db with
               | Some db -> (
                   match Credential.value_of_json_public value with
@@ -10492,7 +10290,7 @@ let credential_handler state request operation params =
                     ]
                 in
                 credentials := !credentials @ [ entry ];
-                Some (data entry))
+                Some (data entry)))
           | _ ->
               Some
                 (invalid "integrationID and value are required")))
@@ -10676,9 +10474,122 @@ let project_update state request params =
               !projects;
           json updated)
 
+(* Saved approvals live in the permission table (written by the
+   turn's on_save); the collection is only a cache for update/
+   remove. List reads the table so always-replies are visible. *)
+let permission_saved_rows state project_id =
+  let from_db =
+    match state.db with
+    | None -> []
+    | Some db -> (
+        match
+          Sqlite_store.query db
+            [ "id"; "project_id"; "action"; "resource"; "time_created";
+              "time_updated" ]
+            (Printf.sprintf
+               "FROM permission WHERE project_id = %s ORDER BY \
+                time_created ASC"
+               (Sqlite_store.sql_text project_id))
+        with
+        | Ok rows ->
+            List.filter_map
+              (function
+                | [ Some id; Some project; Some action; Some resource;
+                    created; updated ] ->
+                    let number = function
+                      | Some text -> Json.Number text
+                      | None -> Json.Number "0"
+                    in
+                    Some
+                      (Json.Object
+                         [
+                           ("id", Json.String id);
+                           ("projectID", Json.String project);
+                           ("action", Json.String action);
+                           ("resource", Json.String resource);
+                           ( "time",
+                             Json.Object
+                               [
+                                 ("created", number created);
+                                 ("updated", number updated);
+                               ] );
+                         ])
+                | _ -> None)
+              rows
+        | Error _ -> [])
+  in
+  let cached =
+    !(collection state "permission_saved")
+    |> List.filter (fun item ->
+           string_field item "projectID" = Some project_id
+           && not
+                (List.exists
+                   (fun row -> string_field row "id" = string_field item "id")
+                   from_db))
+  in
+  from_db @ cached
+
+let permission_request_list state =
+  let requests =
+    List.map
+      (fun (request : Permission.request) ->
+        Json.Object
+          ([
+             ("id", Json.String request.id);
+             ("sessionID", Json.String request.session_id);
+             ("action", Json.String request.action);
+             ( "resources",
+               Json.Array
+                 (List.map (fun r -> Json.String r) request.resources) );
+           ]
+          @ (match request.save with
+            | Some save ->
+                [ ("save", Json.Array (List.map (fun s -> Json.String s) save)) ]
+            | None -> [])
+          @ (match request.source with
+            | Some source ->
+                [
+                  ( "source",
+                    Json.Object
+                      [
+                        ("type", Json.String "tool");
+                        ("messageID", Json.String source.message_id);
+                        ("id", Json.String source.id);
+                      ] );
+                ]
+            | None -> [])
+          @ (match request.message with
+            | Some message -> [ ("message", Json.String message) ]
+            | None -> [])
+          @
+          let metadata_fields =
+            List.map (fun (k, v) -> (k, Json.String v)) request.metadata
+            @ (if request.required then [ ("required", Json.Bool true) ]
+               else [])
+          in
+          match metadata_fields with
+          | [] -> []
+          | fields -> [ ("metadata", Json.Object fields) ]))
+      (Permission.pending_requests ())
+  in
+  location_data state (Json.Array requests)
+
 let permission_saved_update state request params =
   let id = Option.value (List.assoc_opt "id" params) ~default:"" in
   let saved = collection state "permission_saved" in
+  (* Rows written by always-replies live in the table; pull them
+     into the cache so update/remove see them. *)
+  if not (List.exists (fun item -> string_field item "id" = Some id) !saved)
+  then
+    saved :=
+      permission_saved_rows state state.project_id
+      @ List.filter
+          (fun item ->
+            not
+              (List.exists
+                 (fun row -> string_field row "id" = string_field item "id")
+                 (permission_saved_rows state state.project_id)))
+          !saved;
   match List.find_opt (fun item -> string_field item "id" = Some id) !saved with
   | None ->
       error "PermissionSavedNotFoundError"
@@ -10728,6 +10639,18 @@ let permission_saved_update state request params =
                   if string_field candidate "id" = Some id then updated
                   else candidate)
                 !saved;
+            (match state.db with
+             | Some db ->
+                 ignore
+                   (Sqlite_store.exec db
+                      (Printf.sprintf
+                         "UPDATE permission SET action = %s, resource = \
+                          %s, time_updated = %d WHERE id = %s;"
+                         (Sqlite_store.sql_text action)
+                         (Sqlite_store.sql_text resource)
+                         (int_of_float (Unix.gettimeofday () *. 1000.))
+                         (Sqlite_store.sql_text id)))
+             | None -> ());
             data updated
           end)
 
@@ -11564,9 +11487,16 @@ let handler state (request : Http_server.request)
       shell_handler state request operation params
   | "command.list" | "reference.list" | "skill.list" | "form.list"
   | "websearch.providers" | "mcp.list" | "plugin.list"
-  | "worktree.list" | "permission.request.list" | "integration.list" ->
+  | "worktree.list" | "integration.list" ->
       crud state request route params ~wrap:loc
-  | "permission.saved.list" -> crud state request route params ~wrap:data
+  | "permission.request.list" -> Some (permission_request_list state)
+  | "permission.saved.list" ->
+      let project_id =
+        Option.value
+          (Http_server.query_param request "projectID")
+          ~default:state.project_id
+      in
+      Some (data (Json.Array (permission_saved_rows state project_id)))
   | "experimental.flag.get" ->
       Some
         (loc
@@ -11691,6 +11621,13 @@ let handler state (request : Http_server.request)
       let id = Option.value (List.assoc_opt "id" params) ~default:"" in
       saved :=
         List.filter (fun item -> item_id item <> Some id) !saved;
+      (match state.db with
+       | Some db ->
+           ignore
+             (Sqlite_store.exec db
+                (Printf.sprintf "DELETE FROM permission WHERE id = %s;"
+                   (Sqlite_store.sql_text id)))
+       | None -> ());
       Some no_content
   | "experimental.migration.v1.status" ->
       Some

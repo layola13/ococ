@@ -97,6 +97,7 @@ type permission_request = {
   action : string;
   resources : string list;
   save : string list option;
+  metadata : (string * string) list;
 }
 
 (* ---------- paths ---------- *)
@@ -116,6 +117,17 @@ let normalize path =
   if absolute then "/" ^ joined else if joined = "" then "." else joined
 
 let resolve ~cwd path =
+  let path =
+    if path = "~" || path = "~/" then
+      Option.value (Sys.getenv_opt "HOME") ~default:path
+    else if String.length path > 2 && String.sub path 0 2 = "~/" then
+      match Sys.getenv_opt "HOME" with
+      | Some home -> home ^ String.sub path 1 (String.length path - 1)
+      | None -> path
+    else if String.length path > 6 && String.sub path 0 6 = "local:" then
+      String.sub path 6 (String.length path - 6)
+    else path
+  in
   if is_absolute path then normalize path else normalize (cwd ^ "/" ^ path)
 
 let contains ~root path =
@@ -182,7 +194,7 @@ let save_pattern resource =
   in
   first ^ " *"
 
-let permission_requests ~cwd (input : input) =
+let permission_requests_result ?(has_shell_deny = false) ~cwd (input : input) =
   let workdir = resolve ~cwd (Option.value input.workdir ~default:cwd) in
   let external_req =
     if contains ~root:(normalize cwd) workdir then []
@@ -190,8 +202,9 @@ let permission_requests ~cwd (input : input) =
       [
         {
           action = "external_directory";
-          resources = [ dirname workdir ^ "/*" ];
-          save = Some [ "*" ];
+          resources = [ workdir ^ "/*" ];
+          save = Some [ workdir ^ "/*" ];
+          metadata = [];
         };
       ]
   in
@@ -201,22 +214,34 @@ let permission_requests ~cwd (input : input) =
      the exact command and any directory without saving. *)
   let home = Sys.getenv_opt "HOME" in
   match
-    Shell_analysis.requests ?home ~cwd:workdir ~has_shell_deny:false
-      input.command
+    Shell_analysis.requests ?home ~cwd:workdir ~has_shell_deny input.command
   with
-  | Shell_analysis.Unverifiable _ ->
-      external_req
-      @ [ { action = "shell"; resources = [ input.command ]; save = None } ]
+  | Shell_analysis.Unverifiable message -> Error message
   | Shell_analysis.Requests requests ->
-      external_req
-      @ List.map
-          (fun (request : Shell_analysis.request) ->
-            {
-              action = request.action;
-              resources = request.resources;
-              save = request.save;
-            })
-          requests
+      Ok
+        (external_req
+        @ List.map
+            (fun (request : Shell_analysis.request) ->
+              {
+                action = request.action;
+                resources = request.resources;
+                save = request.save;
+                metadata =
+                  (match request.reason with
+                   | Some reason -> [ ("reason", reason) ]
+                   | None -> []);
+              })
+            requests)
+
+let permission_requests ?has_shell_deny ~cwd input =
+  match permission_requests_result ?has_shell_deny ~cwd input with
+  | Ok requests -> requests
+  | Error _ ->
+      (* Callers without an error channel keep the ask-exact shape. *)
+      [
+        { action = "external_directory"; resources = [ "*" ]; save = None; metadata = [] };
+        { action = "shell"; resources = [ input.command ]; save = None; metadata = [] };
+      ]
 
 (* ---------- shell selection (shell/select.ts, Linux) ---------- *)
 
@@ -443,8 +468,12 @@ let notice (output : output) timeout_ms =
   if output.timeout then
     Some
       (Printf.sprintf
-         "Command timed out after %d seconds. If it needs longer and isn't waiting for input, rerun with a larger timeout.\nExit code: %s"
-         (timeout_ms / 1000)
+         "Command timed out after %s seconds. If it needs longer and isn't waiting for input, rerun with a larger timeout.\nExit code: %s"
+         (let seconds = float_of_int timeout_ms /. 1000. in
+          if Float.is_integer seconds then string_of_int (int_of_float seconds)
+          else
+            let text = Printf.sprintf "%g" seconds in
+            text)
          (match (output.exit_code, output.signal) with
           | Some code, _ -> string_of_int code
           | None, Some signal -> signal
@@ -472,10 +501,15 @@ let to_model_content (output : output) timeout_ms =
       in
       text :: (match notice output timeout_ms with Some n -> [ n ] | None -> [])
 
+let shell_id_counter = Atomic.make 0
+
 let shell_id_of_pid pid =
-  Printf.sprintf "sh_%012x" (pid land 0xffffffffffff)
+  let counter = Atomic.fetch_and_add shell_id_counter 1 in
+  Printf.sprintf "sh_%012x"
+    ((pid land 0xffffff) lsl 24 lor (counter land 0xffffff))
 
 let execute ~authorize ~cwd ?session_id ?(extra_env = []) ?shell
+    ?(has_shell_deny = false)
     ?(cancelled = fun () -> false) (input : input) =
   let workdir = resolve ~cwd (Option.value input.workdir ~default:cwd) in
   let rec authorize_all = function
@@ -485,7 +519,11 @@ let execute ~authorize ~cwd ?session_id ?(extra_env = []) ?shell
         | Ok () -> authorize_all rest
         | Error _ as error -> error)
   in
-  match authorize_all (permission_requests ~cwd input) with
+  match
+    match permission_requests_result ~has_shell_deny ~cwd input with
+    | Error _ as error -> error
+    | Ok requests -> authorize_all requests
+  with
   | Error _ as error -> error
   | Ok () ->
       if cancelled () then
@@ -707,8 +745,11 @@ let execute ~authorize ~cwd ?session_id ?(extra_env = []) ?shell
                 [
                   "";
                   Printf.sprintf
-                    "The command did not finish within its timeout of %d seconds and was moved to the background. Do not start another copy while it is running."
-                    (timeout_ms / 1000);
+                    "The command did not finish within its timeout of %s seconds and was moved to the background. Do not start another copy while it is running."
+                    (let seconds = float_of_int timeout_ms /. 1000. in
+                     if Float.is_integer seconds then
+                       string_of_int (int_of_float seconds)
+                     else Printf.sprintf "%g" seconds);
                 ]
               else [])
           in

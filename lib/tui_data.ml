@@ -664,6 +664,9 @@ type env = {
   version : string;
   channel : string;
   store : Session_store.t;
+  (* Shared session-deep state (attach_db'd): fork/revert go
+     through it, never a throwaway. *)
+  deep : Session_deep.state option;
   current_session_id : string option;
   server_urls : string list;
   signed_in : bool;
@@ -1235,10 +1238,26 @@ let screens_of_env ?(plugin_lines = []) ?(plugin_infos = [])
     session_scrollbar =
       (match Tui_effects.get_path config [ "session"; "scrollbar" ] with
        | Some (Json.Bool value) -> value
+       | _ -> false);
+    mouse_enabled =
+      (match Tui_effects.get_path config [ "mouse" ] with
+       | Some (Json.Bool value) -> value
        | _ -> true);
     session_thinking_show =
       (match Tui_effects.get_path config [ "session"; "thinking" ] with
        | Some (Json.String "show") -> true
+       | _ -> false);
+    session_grouping_auto =
+      (match Tui_effects.get_path config [ "session"; "grouping" ] with
+       | Some (Json.String "none") -> false
+       | _ -> true);
+    session_verbosity =
+      (match Tui_effects.get_path config [ "session"; "verbosity" ] with
+       | Some (Json.String ("low" | "medium" | "high" as value)) -> value
+       | _ -> "low");
+    session_markdown_source =
+      (match Tui_effects.get_path config [ "session"; "markdown" ] with
+       | Some (Json.String "source") -> true
        | _ -> false);
     session_tps =
       (match Tui_effects.get_path config [ "session"; "tps" ] with

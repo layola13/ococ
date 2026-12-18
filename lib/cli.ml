@@ -34,7 +34,7 @@ let root_help =
   String.concat "\n"
     [
       "DESCRIPTION";
-      "  OpenCode command line interface (opencode-fast 0.1.25)";
+      "  OpenCode command line interface (opencode-fast 0.1.29)";
       "";
       "USAGE";
       "  opencode <subcommand> [flags] [<directory>]";
@@ -2492,6 +2492,27 @@ let simulated_permission_list tools =
       else [ (name, permission); (catalog_path, permission) ])
     tools
 
+(* Process-wide catalog fetch singleton (memory red line): every
+   load_context / config reload used to build a fresh
+   Catalog_fetch.t, re-decode the whole catalog into a new copy,
+   and spawn another immortal refresh thread whose closure kept
+   that copy resident forever. Fresh-dir first run (config watcher
+   reloads while cache files appear) stacked copies toward GBs.
+   One fetch object + one refresh thread per (cache, source, file)
+   key; refresh callbacks accumulate so every live context still
+   re-finalizes on a refreshed catalog. *)
+type catalog_singleton = {
+  fetch : Catalog_fetch.t;
+  options : Catalog_fetch.options;
+  callbacks : (Models_catalog.catalog -> unit) list ref;
+  mutable thread_started : bool;
+}
+
+let catalog_singletons : (string, catalog_singleton) Hashtbl.t =
+  Hashtbl.create 4
+
+let catalog_singleton_mutex = Mutex.create ()
+
 let catalog_fetch_of (paths : Global_paths.t) =
   let options =
     {
@@ -2504,7 +2525,32 @@ let catalog_fetch_of (paths : Global_paths.t) =
       fetch_enabled = not (truthy_env "OPENCODE_DISABLE_MODELS_FETCH");
     }
   in
-  (options, Catalog_fetch.create options)
+  let key =
+    String.concat "\n"
+      [
+        options.cache_dir;
+        options.source;
+        Option.value options.file ~default:"";
+        string_of_bool options.fetch_enabled;
+      ]
+  in
+  Mutex.lock catalog_singleton_mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock catalog_singleton_mutex)
+    (fun () ->
+      match Hashtbl.find_opt catalog_singletons key with
+      | Some singleton -> singleton
+      | None ->
+          let singleton =
+            {
+              fetch = Catalog_fetch.create options;
+              options;
+              callbacks = ref [];
+              thread_started = false;
+            }
+          in
+          Hashtbl.replace catalog_singletons key singleton;
+          singleton)
 
 let load_catalog ?on_refresh (paths : Global_paths.t) =
   (* Simulation backend (simulation/src/backend): the models route
@@ -2521,11 +2567,19 @@ let load_catalog ?on_refresh (paths : Global_paths.t) =
     []
   end
   else
-  let options, fetch = catalog_fetch_of paths in
+  let singleton = catalog_fetch_of paths in
+  let options = singleton.options and fetch = singleton.fetch in
+  (match on_refresh with
+   | Some apply -> singleton.callbacks := apply :: !(singleton.callbacks)
+   | None -> ());
   match Catalog_fetch.get fetch with
   | Error _ -> []
   | Ok base ->
-      if options.file = None && options.fetch_enabled && base <> [] then begin
+      if
+        options.file = None && options.fetch_enabled && base <> []
+        && not singleton.thread_started
+      then begin
+        singleton.thread_started <- true;
         (* Original refreshes in the background (TTL); doing it
            inline blocked TUI startup for the full curl timeout on
            a fresh machine. The refreshed catalog lands in the
@@ -2542,14 +2596,21 @@ let load_catalog ?on_refresh (paths : Global_paths.t) =
                let rec loop () =
                  (match Catalog_fetch.refresh fetch with
                   | Catalog_fetch.Refreshed_catalog raw ->
-                      (match on_refresh with
-                       | Some apply -> (try apply raw with _ -> ())
-                       | None -> ())
+                      List.iter
+                        (fun apply -> try apply raw with _ -> ())
+                        !(singleton.callbacks);
+                      (* Raw pending/bundled copies are duplicates
+                         once applied; do not keep them resident. *)
+                      Catalog_fetch.release_transient fetch
                   | _ -> ());
                  (* catalog JSON parse churn leaves the major heap
                     mostly empty; compact so idle RSS returns the
-                    pages instead of holding ~70MB *)
-                 Gc.compact ();
+                    pages instead of holding ~70MB. Only when the
+                    heap is actually bloated: compacting with two
+                    catalogs live transiently doubles the copy. *)
+                 let stat = Gc.quick_stat () in
+                 if stat.Gc.heap_words > 2 * stat.Gc.live_words then
+                   Gc.compact ();
                  Thread.delay
                    (float_of_int Models_catalog.cache_ttl_ms /. 1000.);
                  loop ()
@@ -2566,8 +2627,10 @@ let load_catalog ?on_refresh (paths : Global_paths.t) =
 let load_catalog_cached (paths : Global_paths.t) =
   if simulation_enabled () then []
   else
-    let _options, fetch = catalog_fetch_of paths in
-    match Catalog_fetch.get fetch with Error _ -> [] | Ok base -> base
+    let singleton = catalog_fetch_of paths in
+    match Catalog_fetch.get singleton.fetch with
+    | Error _ -> []
+    | Ok base -> base
 
 (* Config discovery/load only, without store/catalog/plugins:
    for flag checks the original resolves before starting or
@@ -2585,6 +2648,43 @@ let load_config_only () =
    directory) does not stop the server; requests answer the
    defect 500 shape. CLI commands keep raising. *)
 let serve_config_defect : string option ref = ref None
+
+(* Console integration document (plugin/provider/opencode.ts):
+   policies + organization from credential metadata orgName,
+   inserted after managed policies in config entries. *)
+let console_entry : Config_load.entry option ref = ref None
+
+let insert_console_entry entries =
+  match !console_entry with
+  | None -> entries
+  | Some entry ->
+      let entries =
+        List.filter
+          (function
+            | Config_load.Integration { integration_id; _ } ->
+                integration_id <> "opencode"
+            | _ -> true)
+          entries
+      in
+      let rec go acc = function
+        | [] -> List.rev (entry :: acc)
+        | (Config_load.Document { info; _ } as head) :: rest
+          when info.Config.policies <> None
+               && info = { Config.empty with Config.policies = info.policies } ->
+            go (head :: acc) rest
+        | rest -> List.rev acc @ (entry :: rest)
+      in
+      go [] entries
+
+(* Agent documents in config entry order: JSON documents plus
+   agent/mode markdown files from each Directory entry. *)
+let agent_documents entries =
+  List.concat_map
+    (function
+      | Config_load.Document { info; _ } -> [ info ]
+      | Config_load.Integration { info; _ } -> [ info ]
+      | Config_load.Directory path -> Agent.documents_of_directory path)
+    entries
 
 let load_context ?(defer_plugins = false) ?(defer_catalog = false)
     ?(tolerate_config_defect = false) () =
@@ -2736,7 +2836,8 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
         | None ->
             Option.map snd
               (Provider_env.lookup ~getenv:Sys.getenv_opt
-                 snapshot.environment))
+                 (Provider_env.credential_env_names provider_id
+                    snapshot.environment)))
   in
   let discovery_model provider_id (item : Provider_plugins.local_model) =
     let base = Models_catalog.empty_model provider_id item.id in
@@ -3382,6 +3483,20 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
                   ~source:"console" (Json.to_string remote)
               with
               | Some remote_config, _, _ ->
+                  console_entry :=
+                    Some
+                      (Config_load.Integration
+                         {
+                           integration_id = "opencode";
+                           organization =
+                             (match metadata with
+                              | Some fields -> (
+                                  match List.assoc_opt "orgName" fields with
+                                  | Some (Json.String name) -> Some name
+                                  | _ -> None)
+                              | None -> None);
+                           info = remote_config;
+                         });
                   let merged, _ =
                     Models_catalog.apply_config catalog remote_config
                   in
@@ -3432,15 +3547,47 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
   (* pre-finalize catalog the plugin transforms load over *)
   let catalog_base = ref (if defer_catalog then [] else compute_catalog ()) in
   let agents =
-    Agent.apply_config ~home:paths.home
-      (Agent.registry_of (Agent.builtins ~home:paths.home ()))
-      config
+    Agent.apply_documents ~home:paths.home
+      (Agent.registry_of
+         (Agent.builtins ~home:paths.home
+            ~full_codemode:
+              (Server_seed.resolve_flags ~channel:app_channel config_entries
+               |> List.assoc_opt "full_codemode"
+               |> Option.map (fun (state : Server_seed.flag_state) ->
+                      state.enabled)
+               |> Option.value ~default:false)
+            ()))
+      (agent_documents config_entries)
   in
   (* Plugin transform state: configured/discovered plugins load
      over the seeded registries and their agent/command/provider/
      model snapshots merge back (core/state.ts replay), before the
      free-model transforms run over the merged catalog. *)
   let plugin_entries, _diagnostics = Plugin.entries_of_config config in
+  (* plugin/module.ts: plugin.use deny blocks the load. *)
+  let plugin_entries =
+    let statements = Managed_policy.statements_of_entries config_entries in
+    List.filter
+      (fun entry ->
+        let spec = Plugin.entry_target entry in
+        let target =
+          if Filename.is_relative spec then spec
+          else
+            (* resolve .. lexically like path.resolve *)
+            let parts =
+              List.fold_left
+                (fun acc part ->
+                  match (part, acc) with
+                  | ("" | "."), _ -> acc
+                  | "..", _ :: rest -> rest
+                  | part, _ -> part :: acc)
+                [] (String.split_on_char '/' spec)
+            in
+            "/" ^ String.concat "/" (List.rev parts)
+        in
+        not (Managed_policy.plugin_denied statements ~target ~spec))
+      plugin_entries
+  in
   let seed_commands =
     Server_seed.commands config
     |> List.filter_map (fun command ->
@@ -3458,6 +3605,19 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
      only for configured+active integrations. Then the free-model
      transforms over the merged catalog. *)
   let finalize_catalog catalog =
+    (* config/plugin/policy.ts: provider.use / integration.use deny
+       removes the provider from the catalog. *)
+    let statements = Managed_policy.statements_of_entries config_entries in
+    let catalog =
+      List.filter
+        (fun (snap : Models_catalog.snapshot) ->
+          not (Managed_policy.denied statements "provider.use" snap.provider.id)
+          && not
+               (Managed_policy.integration_denied statements credentials
+                  (Option.value snap.provider.integration_id
+                     ~default:snap.provider.id)))
+        catalog
+    in
     let catalog =
       List.fold_left
         (fun catalog (rule : Provider_plugins.Attribution.rule) ->
@@ -3507,7 +3667,7 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
   let ctx =
     {
       config;
-      config_entries;
+      config_entries = insert_console_entry config_entries;
       wired;
       store;
       credentials;
@@ -3539,6 +3699,7 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
       in
       catalog_base := base;
       merged_base := base;
+      ctx.config_entries <- insert_console_entry ctx.config_entries;
       ctx.catalog <- finalize_catalog base);
   ctx_ref := Some ctx;
   shell_notice_ctx := Some ctx;
@@ -3561,6 +3722,7 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
           let base = compute_catalog () in
           catalog_base := base;
           merged_base := base;
+          ctx.config_entries <- insert_console_entry ctx.config_entries;
           ctx.catalog <- finalize_catalog base);
   if defer_plugins then
     (* Server plugins (npm install + JS host setup) load off the
@@ -3901,6 +4063,14 @@ let agent_info ctx agent_id =
       | Some agent -> agent
       | None -> Agent.default_info agent_id)
 
+(* permission.ts configured: agent rules ++ session rules. *)
+(* Agent.select(undefined): configured default_agent, else build,
+   else first selectable. *)
+let default_agent_id ctx = (Agent.select ctx.agents None).Agent.id
+
+let policy_of (agent : Agent.info) (session : Session.t) =
+  Permission.policy_for agent.Agent.permissions session.Session.permissions
+
 
 (* System prompt assembly (session/model-request.ts baseTranscript +
    session/context.ts instruction order): baseline prompt with tool
@@ -4084,20 +4254,257 @@ let reference_service_of ?directory ctx =
 
 let namespace_mcp_registry : Mcp_wiring.t option ref = ref None
 
-let system_parts_for ?directory ctx agent =
+(* ---------- skill resolution ---------- *)
+
+(* MCP-origin skills (plugin/mcp-skill.ts) over the connected MCP
+   registry, when one exists: listed skills register as
+   server:name, confirmed ones resolve by SKILL.md URI. *)
+let mcp_skill_registry_cache :
+    (Mcp_wiring.t * Mcp_skill.registry) option ref =
+  ref None
+
+let mcp_skill_registry () =
+  match !namespace_mcp_registry with
+  | None -> None
+  | Some registry -> (
+      match !mcp_skill_registry_cache with
+      | Some (owner, cached) when owner == registry -> Some cached
+      | _ ->
+          let created =
+            Mcp_skill.create
+           ~read_skill:(fun ~server ~entry ~file ->
+             match
+               Mcp_wiring.read_skill registry ~server entry ?ref:file ()
+             with
+             | Ok (file : Mcp.skill_file) ->
+                 let bytes =
+                   match (file.text, file.blob) with
+                   | Some text, _ -> text
+                   | None, Some blob -> blob
+                   | None, None -> ""
+                 in
+                 Ok { Mcp_skill.body = file.text; bytes }
+             | Error (`Mismatch mismatch) ->
+                 Error
+                   (`Mismatch
+                      ( (match mismatch.Mcp.check with
+                        | `Unlisted -> "unlisted"
+                        | `Size -> "size"
+                        | `Digest -> "digest"
+                        | `Frontmatter -> "frontmatter"),
+                        mismatch.Mcp.message ))
+             | Error (`Failed message) -> Error (`Failed message))
+              ~get_skill:(fun ~server ~uri ->
+                Mcp_wiring.get_skill registry ~server ~uri)
+              (Mcp_wiring.skills registry)
+          in
+          mcp_skill_registry_cache := Some (registry, created);
+          Some created)
+
+(* Builtin skills (plugin/skill.ts, codemode-agents.ts): registered
+   first, config/MCP skills override by id keeping position. *)
+let builtin_skills ctx =
+  let paths = Global_paths.current () in
+  let api = flag_enabled ctx "opencode_api" in
+  let opencode_content =
+    if not api then Skill_builtins.opencode_md
+    else
+      (* Replace ## [API] section up to ## [Client]. *)
+      let content = Skill_builtins.opencode_md in
+      let find needle =
+        let n = String.length content and m = String.length needle in
+        let rec go i =
+          if i + m > n then None
+          else if String.sub content i m = needle then Some i
+          else go (i + 1)
+        in
+        go 0
+      in
+      match (find "## [API]", find "## [Client]") with
+      | Some start, Some stop when stop > start ->
+          String.sub content 0 start
+          ^ Skill_builtins.opencode_api_md ^ "\n"
+          ^ String.sub content stop (String.length content - stop)
+      | _ -> content
+  in
+  let plugins =
+    Option.value ctx.config.Config.plugins ~default:[]
+    |> List.filter_map (function
+         | Json.String name -> Some name
+         | Json.Object fields -> (
+             match List.assoc_opt "package" fields with
+             | Some (Json.String name) -> Some name
+             | _ -> None)
+         | _ -> None)
+    |> List.sort String.compare
+  in
+  let env name =
+    match Sys.getenv_opt name with
+    | Some value when value <> "" -> Some value
+    | _ -> None
+  in
+  let terminal =
+    [ ("TERM_PROGRAM", env "TERM_PROGRAM"); ("TERM", env "TERM");
+      ("COLORTERM", env "COLORTERM") ]
+    |> List.filter_map (fun (name, value) ->
+           Option.map (fun value -> name ^ "=" ^ value) value)
+    |> function
+    | [] -> "Unavailable: terminal environment variables are not set"
+    | parts -> String.concat ", " parts
+  in
+  let shell =
+    match env "SHELL" with
+    | Some shell -> shell
+    | None -> (
+        match env "ComSpec" with
+        | Some shell -> shell
+        | None ->
+            Option.value (env "COMSPEC")
+              ~default:"Unavailable: shell environment variable is not set")
+  in
+  let uname args =
+    try
+      let ic = Unix.open_process_in ("uname " ^ args ^ " 2>/dev/null") in
+      let line = try input_line ic with End_of_file -> "" in
+      ignore (Unix.close_process_in ic);
+      String.trim line
+    with _ -> ""
+  in
+  let os_type =
+    match uname "-s" with
+    | "Linux" -> "Linux"
+    | "Darwin" -> "Darwin"
+    | other -> other
+  in
+  let platform =
+    match String.lowercase_ascii os_type with
+    | "linux" -> "linux"
+    | "darwin" -> "darwin"
+    | other -> other
+  in
+  let arch =
+    match uname "-m" with
+    | "x86_64" -> "x64"
+    | "aarch64" | "arm64" -> "arm64"
+    | other -> other
+  in
+  let report_content =
+    String.concat "\n"
+      [
+        Skill_builtins.report_md;
+        "";
+        "## Runtime Diagnostics Snapshot";
+        "";
+        "These values were captured when the built-in report skill was registered. Verify them before publishing.";
+        "";
+        "- opencode version: " ^ version;
+        "- install/channel: " ^ app_channel;
+        Printf.sprintf "- OS: %s %s (%s %s)" os_type (uname "-r") platform
+          arch;
+        "- Terminal: " ^ terminal;
+        "- Shell: " ^ shell;
+        "- Active plugins: "
+        ^ (if plugins = [] then "None found in config"
+           else String.concat ", " plugins);
+        "- Log directory: " ^ paths.Global_paths.log;
+      ]
+  in
+  let skill id name description content files : Instructions.skill =
+    {
+      id;
+      name;
+      description = Some description;
+      autoinvoke = None;
+      path = "skill://" ^ id ^ "/SKILL.md";
+      content;
+      files;
+      origin_server = None;
+    }
+  in
+  [
+    skill "opencode" "OpenCode" Skill_builtins.opencode_description
+      opencode_content
+      (if api then Skill_builtins.opencode_api_files else []);
+    skill "report" "Report" Skill_builtins.report_description
+      report_content [];
+  ]
+  @
+  if flag_enabled ctx "codemode_agents" then
+    [
+      skill "codemode-agents" "Code Mode agents"
+        Skill_builtins.codemode_agents_description
+        Skill_builtins.codemode_agents_md [];
+    ]
+  else []
+
+let skills_of ?directory ctx =
   let paths = Global_paths.current () in
   let directory = Option.value directory ~default:(Sys.getcwd ()) in
+  (* config/discovery.ts sources: global, project .opencode
+     ancestors root->cwd, managed system last; claude/agents roots
+     global then ancestors. Project/claude disable switches gate
+     the walk (OPENCODE_DISABLE_PROJECT_CONFIG,
+     OPENCODE_DISABLE_CLAUDE_CODE_SKILLS). *)
+  let discovered = discover_sources paths directory in
+  let config_directories =
+    (match discovered.Config_discovery.global with
+     | Some dir -> [ dir ]
+     | None -> [])
+    @ List.map fst discovered.Config_discovery.project
+    @ (match discovered.Config_discovery.system with
+       | Some (dir, true) -> [ dir ]
+       | _ -> [])
+  in
+  let sources =
+    Instructions.resolve_sources ~config_directories
+      ~configured:(Option.value ctx.config.Config.skills ~default:[])
+      ~home:paths.home ~location:directory
+  in
+  (* Activation order: builtin, compatibility (.claude/.agents
+     roots), config/discovered, MCP. Later sources override by id
+     keeping the first position; MCP never overrides an existing
+     id (mcp-skill.ts editor.get skip). *)
+  let compat =
+    Instructions.compatibility_directories
+      ~claude:discovered.Config_discovery.claude
+      ~agents:discovered.Config_discovery.agents
+    |> List.concat_map Instructions.load_skill_directory
+  in
+  let local =
+    Instructions.merge_skills
+      [ builtin_skills ctx; compat; Instructions.load_skills ~pull:Skill_discovery.pull_memoized sources ]
+    |> List.filter (fun (skill : Instructions.skill) ->
+           not
+             (Managed_policy.denied
+                (Managed_policy.statements_of_entries ctx.config_entries)
+                "skill.use" skill.id))
+  in
+  match mcp_skill_registry () with
+  | None -> local
+  | Some registry ->
+      let local_ids = List.map (fun (s : Instructions.skill) -> s.id) local in
+      local
+      @ List.filter
+          (fun (s : Instructions.skill) ->
+            not (List.mem s.id local_ids)
+            && not
+                 (Managed_policy.denied
+                    (Managed_policy.statements_of_entries ctx.config_entries)
+                    "skill.use" s.id))
+          (Mcp_skill.skills registry)
+
+let system_parts_for ?directory ?session ctx agent =
+  let paths = Global_paths.current () in
+  let directory = Option.value directory ~default:(Sys.getcwd ()) in
+  (* skill/instructions.ts: guidance over the full registry
+     (builtin, compat, config, MCP), deny-filtered by the
+     agent+session policy. *)
   let skills =
-    let sources =
-      Instructions.resolve_sources
-        ~config_directories:
-          [ paths.config; Filename.concat directory ".opencode" ]
-        ~configured:(Option.value ctx.config.Config.skills ~default:[])
-        ~home:paths.home ~location:directory
-    in
-    Instructions.load_skills sources
+    skills_of ~directory ctx
     |> Instructions.available
-         (Permission.from_rules [ agent.Agent.permissions ])
+         (match session with
+          | Some session -> policy_of agent session
+          | None -> Permission.from_rules [ agent.Agent.permissions ])
   in
   (* mcp/instructions.ts: server instructions for servers with a
      reachable tool, first in session/context.ts order. The registry
@@ -4109,7 +4516,10 @@ let system_parts_for ?directory ctx agent =
     | Some registry -> (
         match
           Mcp_wiring.guidance_summaries
-            ~policy:(Permission.from_rules [ agent.Agent.permissions ])
+            ~policy:
+              (match session with
+               | Some session -> policy_of agent session
+               | None -> Permission.from_rules [ agent.Agent.permissions ])
             registry
         with
         | [] -> []
@@ -4175,6 +4585,17 @@ let empty_model_ref : Message.model_ref =
 let codemode_hosts : (string, Codemode_exec.host) Hashtbl.t =
   Hashtbl.create 8
 
+(* repl.ts forget: session projector (fork/revert) drops warm
+   bindings in every cached codemode host. *)
+let () =
+  Session_deep.repl_forget_hook :=
+    fun session_id ->
+      Hashtbl.iter
+        (fun _ host -> Codemode_exec.repl_forget host ~session_id)
+        codemode_hosts
+;
+  Session_deep.repl_cancel_hook := Codemode_exec.cancel_session_jobs
+
 (* Inner-tool context of each cached codemode host, so each turn
    can adopt its surface ask + saved approvals into the host
    (execute-script tools ask through the same surface as direct
@@ -4187,6 +4608,18 @@ let codemode_asks :
      (Permission.request -> Permission.reply * string option) ref)
     Hashtbl.t =
   Hashtbl.create 8
+
+(* projector session delete: repl.releaseSession warm side. *)
+let () =
+  Sqlite_store.repl_release_hook :=
+    fun session_id ->
+      Codemode_exec.cancel_session_jobs session_id;
+      Hashtbl.iter
+        (fun _ host -> Codemode_exec.repl_forget host ~session_id)
+        codemode_hosts;
+      Hashtbl.remove codemode_hosts session_id;
+      Hashtbl.remove codemode_contexts session_id;
+      Hashtbl.remove codemode_asks session_id
 
 (* worktree_wiring lives with the run command below; the namespace
    tool handler reaches it through this hook, filled at module
@@ -4253,6 +4686,12 @@ let subagent_depth_limit ctx =
       (fun acc entry ->
         match entry with
         | Config_load.Document { info; _ } -> (
+            match List.assoc_opt "experimental" info.Config.extra with
+            | Some (Json.Object fields as value)
+              when List.mem_assoc "subagent_depth" fields ->
+                Some value
+            | _ -> acc)
+        | Config_load.Integration { info; _ } -> (
             match List.assoc_opt "experimental" info.Config.extra with
             | Some (Json.Object fields as value)
               when List.mem_assoc "subagent_depth" fields ->
@@ -4757,7 +5196,7 @@ let deliver_subagent_notice ctx job child_id =
    goes to the surface permission footer (TUI popup / serve pending
    / noninteractive reply), Always persists via on_save; only deny
    and reject settle as "Subagent denied: <id>" in the leaf. *)
-let authorize_subagent ~policy ~session_id ?tool_input
+let authorize_subagent ~policy ?(managed = []) ?managed_fn ~session_id ?tool_input
     ?(ask =
       fun request -> Permission.noninteractive_reply ~auto:false request)
     ?(saved = ref []) ?(on_save = fun _ _ -> ())
@@ -4767,21 +5206,21 @@ let authorize_subagent ~policy ~session_id ?tool_input
       ~resources:request.resources ?save:request.save
       ~tool_name:"subagent" ?tool_input ()
   in
-  match Permission.decide ~policy ~saved:!saved permission_request with
+  match Permission.decide ~managed:(match managed_fn with Some fn -> fn () | None -> managed) ~policy ~saved:!saved permission_request with
   | Permission.Allowed -> true
   | Permission.Denied blocked -> raise (Tool_loop.Blocked_call blocked)
   | Permission.Asking permission_request -> (
       match ask permission_request with
       | Permission.Once, _ -> true
       | Permission.Always, _ ->
-          (match request.save with
+          (match permission_request.save with
            | Some resources ->
                List.iter
                  (fun resource ->
-                   if not (List.mem (request.action, resource) !saved)
+                   if not (List.mem (permission_request.action, resource) !saved)
                    then begin
-                     saved := !saved @ [ (request.action, resource) ];
-                     on_save request.action resource
+                     saved := !saved @ [ (permission_request.action, resource) ];
+                     on_save permission_request.action resource
                    end)
                  resources
            | None -> ());
@@ -4814,9 +5253,12 @@ let subagent_handler_of ctx ~session ~agent ~emit ~run_child ?ask ?saved
     match Tool_task.Subagent.input_of_json json with
     | Error message -> Error message
     | Ok tool_input ->
-        let policy = Permission.from_rules [ agent.Agent.permissions ] in
+        let policy = policy_of agent session in
         let authorize =
-          authorize_subagent ~policy ~session_id:session.Session.id
+          authorize_subagent ~policy
+            ~managed_fn:(fun () ->
+          Managed_policy.statements_of_entries ctx.config_entries)
+            ~session_id:session.Session.id
             ~tool_input:input ?ask ?saved ?on_save
         in
         let wait =
@@ -5162,10 +5604,22 @@ let websearch_service ctx =
     | None -> Sys.getenv_opt "OPENCODE_API_KEY" <> None
   in
   let providers =
-    if hosted then
-      Tool_hooks.Websearch.providers
-      @ [ Tool_hooks.Websearch.hosted_provider ]
-    else Tool_hooks.Websearch.providers
+    let all =
+      if hosted then
+        Tool_hooks.Websearch.providers
+        @ [ Tool_hooks.Websearch.hosted_provider ]
+      else Tool_hooks.Websearch.providers
+    in
+    (* config/plugin/policy.ts: websearch.use / integration.use deny
+       removes the provider (every builtin shares its integration). *)
+    let statements = Managed_policy.statements_of_entries ctx.config_entries in
+    List.filter
+      (fun (provider : Tool_hooks.Websearch.provider) ->
+        not (Managed_policy.denied statements "websearch.use" provider.id)
+        && not
+             (Managed_policy.integration_denied statements ctx.credentials
+                provider.id))
+      all
   in
   Tool_hooks.Websearch.make_service ~configured ~kv_get ~kv_set ~kv_remove
     ~providers
@@ -5297,7 +5751,7 @@ let websearch_handler_of ctx ~session ~agent =
           | _ -> "")
       | _ -> ""
     in
-    let policy = Permission.from_rules [ agent.Agent.permissions ] in
+    let policy = policy_of agent session in
     let authorize (request : Tool_web.permission_request) =
       if
         (Permission.evaluate policy request.action (List.hd request.resources))
@@ -5353,214 +5807,6 @@ let websearch_handler_of ctx ~session ~agent =
             Some
               [ ("provider", Message.String result.metadata_provider) ] )
 
-(* ---------- skill resolution ---------- *)
-
-(* MCP-origin skills (plugin/mcp-skill.ts) over the connected MCP
-   registry, when one exists: listed skills register as
-   server:name, confirmed ones resolve by SKILL.md URI. *)
-let mcp_skill_registry () =
-  match !namespace_mcp_registry with
-  | None -> None
-  | Some registry ->
-      Some
-        (Mcp_skill.create
-           ~read_skill:(fun ~server ~entry ~file ->
-             match
-               Mcp_wiring.read_skill registry ~server entry ?ref:file ()
-             with
-             | Ok (file : Mcp.skill_file) ->
-                 let bytes =
-                   match (file.text, file.blob) with
-                   | Some text, _ -> text
-                   | None, Some blob -> blob
-                   | None, None -> ""
-                 in
-                 Ok { Mcp_skill.body = file.text; bytes }
-             | Error (`Mismatch mismatch) ->
-                 Error
-                   (`Mismatch
-                      ( (match mismatch.Mcp.check with
-                        | `Unlisted -> "unlisted"
-                        | `Size -> "size"
-                        | `Digest -> "digest"
-                        | `Frontmatter -> "frontmatter"),
-                        mismatch.Mcp.message ))
-             | Error (`Failed message) -> Error (`Failed message))
-           ~get_skill:(fun ~server ~uri ->
-             Mcp_wiring.get_skill registry ~server ~uri)
-           (Mcp_wiring.skills registry))
-
-(* Builtin skills (plugin/skill.ts, codemode-agents.ts): registered
-   first, config/MCP skills override by id keeping position. *)
-let builtin_skills ctx =
-  let paths = Global_paths.current () in
-  let api = flag_enabled ctx "opencode_api" in
-  let opencode_content =
-    if not api then Skill_builtins.opencode_md
-    else
-      (* Replace ## [API] section up to ## [Client]. *)
-      let content = Skill_builtins.opencode_md in
-      let find needle =
-        let n = String.length content and m = String.length needle in
-        let rec go i =
-          if i + m > n then None
-          else if String.sub content i m = needle then Some i
-          else go (i + 1)
-        in
-        go 0
-      in
-      match (find "## [API]", find "## [Client]") with
-      | Some start, Some stop when stop > start ->
-          String.sub content 0 start
-          ^ Skill_builtins.opencode_api_md ^ "\n"
-          ^ String.sub content stop (String.length content - stop)
-      | _ -> content
-  in
-  let plugins =
-    Option.value ctx.config.Config.plugins ~default:[]
-    |> List.filter_map (function
-         | Json.String name -> Some name
-         | Json.Object fields -> (
-             match List.assoc_opt "package" fields with
-             | Some (Json.String name) -> Some name
-             | _ -> None)
-         | _ -> None)
-    |> List.sort String.compare
-  in
-  let env name =
-    match Sys.getenv_opt name with
-    | Some value when value <> "" -> Some value
-    | _ -> None
-  in
-  let terminal =
-    [ ("TERM_PROGRAM", env "TERM_PROGRAM"); ("TERM", env "TERM");
-      ("COLORTERM", env "COLORTERM") ]
-    |> List.filter_map (fun (name, value) ->
-           Option.map (fun value -> name ^ "=" ^ value) value)
-    |> function
-    | [] -> "Unavailable: terminal environment variables are not set"
-    | parts -> String.concat ", " parts
-  in
-  let shell =
-    match env "SHELL" with
-    | Some shell -> shell
-    | None -> (
-        match env "ComSpec" with
-        | Some shell -> shell
-        | None ->
-            Option.value (env "COMSPEC")
-              ~default:"Unavailable: shell environment variable is not set")
-  in
-  let uname args =
-    try
-      let ic = Unix.open_process_in ("uname " ^ args ^ " 2>/dev/null") in
-      let line = try input_line ic with End_of_file -> "" in
-      ignore (Unix.close_process_in ic);
-      String.trim line
-    with _ -> ""
-  in
-  let os_type =
-    match uname "-s" with
-    | "Linux" -> "Linux"
-    | "Darwin" -> "Darwin"
-    | other -> other
-  in
-  let platform =
-    match String.lowercase_ascii os_type with
-    | "linux" -> "linux"
-    | "darwin" -> "darwin"
-    | other -> other
-  in
-  let arch =
-    match uname "-m" with
-    | "x86_64" -> "x64"
-    | "aarch64" | "arm64" -> "arm64"
-    | other -> other
-  in
-  let report_content =
-    String.concat "\n"
-      [
-        Skill_builtins.report_md;
-        "";
-        "## Runtime Diagnostics Snapshot";
-        "";
-        "These values were captured when the built-in report skill was registered. Verify them before publishing.";
-        "";
-        "- opencode version: " ^ version;
-        "- install/channel: " ^ app_channel;
-        Printf.sprintf "- OS: %s %s (%s %s)" os_type (uname "-r") platform
-          arch;
-        "- Terminal: " ^ terminal;
-        "- Shell: " ^ shell;
-        "- Active plugins: "
-        ^ (if plugins = [] then "None found in config"
-           else String.concat ", " plugins);
-        "- Log directory: " ^ paths.Global_paths.log;
-      ]
-  in
-  let skill id name description content files : Instructions.skill =
-    {
-      id;
-      name;
-      description = Some description;
-      autoinvoke = None;
-      path = "skill://" ^ id ^ "/SKILL.md";
-      content;
-      files;
-    }
-  in
-  [
-    skill "opencode" "OpenCode" Skill_builtins.opencode_description
-      opencode_content
-      (if api then Skill_builtins.opencode_api_files else []);
-    skill "report" "Report" Skill_builtins.report_description
-      report_content [];
-  ]
-  @
-  if flag_enabled ctx "codemode_agents" then
-    [
-      skill "codemode-agents" "Code Mode agents"
-        Skill_builtins.codemode_agents_description
-        Skill_builtins.codemode_agents_md [];
-    ]
-  else []
-
-let skills_of ?directory ctx =
-  let paths = Global_paths.current () in
-  let directory = Option.value directory ~default:(Sys.getcwd ()) in
-  let sources =
-    Instructions.resolve_sources
-      ~config_directories:
-        [ paths.config; Filename.concat directory ".opencode" ]
-      ~configured:(Option.value ctx.config.Config.skills ~default:[])
-      ~home:paths.home ~location:directory
-  in
-  (* Activation order: builtin, compatibility (.claude/.agents
-     roots), config/discovered, MCP. Later sources override by id
-     keeping the first position. *)
-  let compat =
-    Instructions.compatibility_directories
-      ~claude:
-        [
-          Filename.concat paths.home ".claude";
-          Filename.concat directory ".claude";
-        ]
-      ~agents:
-        [
-          Filename.concat paths.home ".agents";
-          Filename.concat directory ".agents";
-        ]
-    |> List.concat_map Instructions.load_skill_directory
-  in
-  let local =
-    Instructions.merge_skills
-      [ builtin_skills ctx; compat; Instructions.load_skills sources ]
-  in
-  match mcp_skill_registry () with
-  | None -> local
-  | Some registry ->
-      Instructions.merge_skills [ local; Mcp_skill.skills registry ]
-
 let skill_resolve_of ctx ~session =
   fun id ->
     match
@@ -5615,12 +5861,21 @@ let wait_jobs_of _ctx ~session =
   in
   let background =
     Background_jobs.list session.Session.id
+    |> List.filter (fun (job : Background_jobs.job) ->
+           job.status = Running
+           || (not job.claimed && not job.quiet_cancelled))
     |> List.map (fun (job : Background_jobs.job) ->
            Tool_hooks.Wait.job ~id:job.id ~session_id:session.Session.id
              ~kind:(Background_jobs.kind_to_string job.kind)
              ~status:(Background_jobs.status_to_string job.status)
              ~command:(Option.value job.command ~default:"")
-             ~path:(Option.value job.path ~default:"") ~started_ms:0 ())
+             ~path:(Option.value job.path ~default:"")
+             ~started_ms:(int_of_float (job.started_at *. 1000.))
+             ?completed_ms:
+               (Option.map
+                  (fun at -> int_of_float (at *. 1000.))
+                  job.completed_at)
+             ())
   in
   codemode @ subagents @ background
 
@@ -5694,12 +5949,20 @@ let wait_handler_of ctx ~session =
         (claimable
         |> List.filter_map (fun id ->
                match Background_jobs.find session.Session.id id with
-               | Some job when job.Background_jobs.status <> Running ->
+               | Some job
+                 when job.Background_jobs.status <> Running
+                      && not job.claimed && not job.quiet_cancelled ->
                    Some
                      {
                        Tool_hooks.Wait.id = job.id;
                        status = Background_jobs.status_to_string job.status;
-                       duration_ms = None;
+                       duration_ms =
+                         Option.map
+                           (fun at ->
+                             max 0
+                               (int_of_float
+                                  ((at -. job.started_at) *. 1000.)))
+                           job.completed_at;
                        body = Some job.body;
                        output_length = Some (String.length job.body);
                      }
@@ -5795,6 +6058,10 @@ let cancel_handler_of ctx ~session =
                     | Some job -> job.status = "running"
                     | None -> false)
                 || Session_deep.is_active ctx.deep id
+                || List.exists
+                     (fun (job : Background_jobs.job) ->
+                       job.status = Running)
+                     (Background_jobs.list id)
               in
               if not busy then
                 if reported then Tool_hooks.Cancel.Finished
@@ -5807,6 +6074,7 @@ let cancel_handler_of ctx ~session =
                         job.completed_ms <-
                           Some (int_of_float (Unix.gettimeofday () *. 1000.))
                     | None -> ());
+                Background_jobs.cancel_session id;
                 ignore (Session_execution.interrupt id);
                 if reported then Tool_hooks.Cancel.Finished
                 else Tool_hooks.Cancel.Cancelled)
@@ -6316,7 +6584,9 @@ let namespace_handler_of ctx ~session ~run_child =
                   job.completed_ms <-
                     Some (int_of_float (Unix.gettimeofday () *. 1000.))
               | _ -> ());
+          Background_jobs.cancel_session session_id;
           ignore (Session_execution.interrupt session_id);
+          Background_jobs.cancel_session session_id;
           Session_deep.mark_active ctx.deep session_id false);
       worktree =
         (fun () ->
@@ -6357,6 +6627,8 @@ let namespace_handler_of ctx ~session ~run_child =
               let registry =
                 Mcp_wiring.of_config
                   ~directory:(session_directory session) ~version
+                  ~managed:
+                    (Managed_policy.statements_of_entries ctx.config_entries)
                   ~apps:(flag_enabled ctx "mcp_apps")
                   ~form_state:ctx.deep
                   ?kv_db:(Option.map Store_wiring.db ctx.wired)
@@ -6386,6 +6658,13 @@ let media_setting ctx kind =
       (fun acc entry ->
         match entry with
         | Config_load.Document { info; _ } -> (
+            match List.assoc_opt "experimental" info.Config.extra with
+            | Some (Json.Object experimental) -> (
+                match List.assoc_opt key experimental with
+                | Some _ as value -> value
+                | None -> acc)
+            | _ -> acc)
+        | Config_load.Integration { info; _ } -> (
             match List.assoc_opt "experimental" info.Config.extra with
             | Some (Json.Object experimental) -> (
                 match List.assoc_opt key experimental with
@@ -6448,6 +6727,8 @@ let media_model_of (model : Models_catalog.model_info) : Tool_media.model =
 let media_env ctx =
   Generate_ops.make_env ~catalog:ctx.catalog ~credentials:ctx.credentials
     ~connected_ids:ctx.connected_ids
+    ?db:(Option.map Store_wiring.db ctx.wired)
+    ~directory:(Sys.getcwd ())
     ~text_generate:(fun ~prompt:_ ~model:_ ->
       Error
         (Server_media.Unavailable
@@ -6532,7 +6813,7 @@ let deliver_media_notice ctx ~session_id ~kind ~id ~state body =
 
 let media_handler_of ctx ~session ~agent =
   let cwd = session_directory session in
-  let policy = Permission.from_rules [ agent.Agent.permissions ] in
+  let policy = policy_of agent session in
   let denied action resource =
     (Permission.evaluate policy action resource).effect = Permission.Deny
   in
@@ -7077,11 +7358,17 @@ let media_handler_of ctx ~session ~agent =
                                  | Some resolution ->
                                      [ ("resolution", Json.String resolution) ]
                                  | None -> [])
-                              @
-                              match field input "sound" with
-                              | Some (Message.Bool sound) ->
-                                  [ ("sound", Json.Bool sound) ]
-                              | _ -> [])
+                              @ (match field input "sound" with
+                                 | Some (Message.Bool sound) ->
+                                     [ ("sound", Json.Bool sound) ]
+                                 | _ -> [])
+                              @ [
+                                  ("sessionID", Json.String session.Session.id);
+                                  ("name", Json.String file);
+                                  ("path", Json.String file);
+                                  ( "directory",
+                                    Json.String (session_directory session) );
+                                ])
                           in
                           let env = media_env ctx in
                           (* Submit in the foreground so a rejection
@@ -7096,14 +7383,18 @@ let media_handler_of ctx ~session ~agent =
                                       Json.as_string)
                                    ~default:""
                                in
-                               let id =
-                                 "video_" ^ Message.Identifier.ascending ()
-                               in
+                               (* One id贯穿 server/tool/job
+                                  (VideoID video_<descending>). *)
+                               let id = provider_id in
                                let job =
                                  Background_jobs.register
                                    ~session_id:session.Session.id
                                    ~kind:Background_jobs.Video ~id ~path:file
-                                   ~model:model_ref ()
+                                   ~model:model_ref
+                                   ~cancel:(fun () ->
+                                     ignore
+                                       (Generate_ops.video_cancel env id))
+                                   ()
                                in
                                ignore
                                  (Thread.create
@@ -7119,7 +7410,7 @@ let media_handler_of ctx ~session ~agent =
                                           ~kind:"video" ~id ~state body
                                       in
                                       let deadline =
-                                        Unix.gettimeofday () +. 1800.
+                                        Unix.gettimeofday () +. 7200.
                                       in
                                       let rec poll () =
                                         if
@@ -7154,7 +7445,49 @@ let media_handler_of ctx ~session ~agent =
                                                     with
                                                     | Some (Json.Array items) ->
                                                         items
-                                                    | _ -> []
+                                                    | _ -> (
+                                                        (* Completed jobs
+                                                           carry blobs;
+                                                           write each
+                                                           blob's bytes
+                                                           to its path. *)
+                                                        match
+                                                          Json.find "blobs"
+                                                            result
+                                                        with
+                                                        | Some
+                                                            (Json.Array items) ->
+                                                            List.map
+                                                              (fun blob ->
+                                                                Json.Object
+                                                                  [
+                                                                    ( "data",
+                                                                      Json.String
+                                                                        (match
+                                                                           Option.bind
+                                                                             (Json.find
+                                                                                "id"
+                                                                                blob)
+                                                                             Json.as_string
+                                                                         with
+                                                                         | Some
+                                                                             blob_id -> (
+                                                                             match
+                                                                               Generate_ops.video_blob_bytes
+                                                                                 env
+                                                                                 blob_id
+                                                                             with
+                                                                             | Some
+                                                                                 bytes ->
+                                                                                 Generate_ops.base64_encode
+                                                                                   bytes
+                                                                             | None ->
+                                                                                 "")
+                                                                         | None ->
+                                                                             "") );
+                                                                  ])
+                                                              items
+                                                        | _ -> [])
                                                   in
                                                   let written = ref [] in
                                                   let failure = ref None in
@@ -7766,7 +8099,106 @@ let take_turn_error session_id message =
    compaction deliver() retries (compaction.ts policy input:
    agent/model are the session context's). *)
 let retry_hook_decision ctx ~session_id ~agent_id ~model ~attempt ~error
-    ~retry ~delay_ms =
+    ?body ~retry ~delay_ms () =
+  (* Built-in provider retry hooks (plugin/provider/*.ts), applied
+     before external session.retry plugins as in the original
+     registration order: Claude Agent never replays a turn;
+     ChatGPT token-sharing refusal codes in the response body are
+     terminal; Google AI Plan transient 503/504 gets exactly two
+     retries at 2s/4s; Google/Snowflake 401 at the first retry
+     force-refreshes the saved OAuth credential and replays once
+     immediately (Snowflake refresh failure is fatal in the
+     original, so it propagates; Google's is swallowed). *)
+  let contains haystack needle =
+    let h = String.length haystack and n = String.length needle in
+    let rec go i = i + n <= h && (String.sub haystack i n = needle || go (i + 1)) in
+    n = 0 || go 0
+  in
+  let active_oauth integration_id method_id =
+    match Credential.active_entry ctx.credentials integration_id with
+    | Some ({ Credential.value = Credential.OAuth { method_id = actual; _ }; _ } as entry)
+      when actual = method_id ->
+        Some entry
+    | _ -> None
+  in
+  let force_refresh integration_id method_id ~fatal =
+    match (!oauth_env_hook, active_oauth integration_id method_id) with
+    | Some build, Some entry -> (
+        let rejected =
+          match entry.Credential.value with
+          | Credential.OAuth { access; _ } -> Some access
+          | _ -> None
+        in
+        (* Stale check: another process/turn may already have
+           refreshed past the rejected token. *)
+        match Credential.get ctx.credentials entry.id with
+        | Some current
+          when (match current.Credential.value with
+                | Credential.OAuth { access; _ } -> Some access <> rejected
+                | _ -> false) ->
+            true
+        | _ -> (
+            match
+              Oauth_exec.refresh_impl (build ctx) ~integration_id
+                entry.Credential.value
+            with
+            | Some (Ok value) ->
+                ignore
+                  (Credential.update ctx.credentials entry.id ~value ());
+                (match ctx.wired with
+                 | Some wired ->
+                     ignore
+                       (Store_wiring.credential_update wired entry.id
+                          ~value ())
+                 | None -> ());
+                true
+            | Some (Error message) ->
+                if fatal then failwith message else false
+            | None -> false))
+    | _ -> false
+  in
+  let provider_id = model.Message.providerID in
+  let retry, delay_ms =
+    if provider_id = "claude-agent" then (false, delay_ms)
+    else if
+      provider_id = "openai"
+      && Option.is_some (active_oauth "openai" "chatgpt-token-sharing")
+      &&
+      match body with
+      | Some body ->
+          List.exists (contains body)
+            [
+              "subscription_sharing_usage_limit_exceeded";
+              "subscription_sharing_workplace_individual_usage_limit_exceeded";
+              "subscription_sharing_user_not_eligible";
+              "subscription_sharing_unsupported_capability";
+              "subscription_sharing_route_not_supported";
+              "subscription_sharing_invalid_user";
+              "chatpass_v2_scope_not_authorized";
+              "chatpass_v2_invalid_authorization_context";
+            ]
+      | None -> false
+    then (false, delay_ms)
+    else if
+      provider_id = "google-ai-plan" && retry
+      && List.mem error.Message.status [ Some 503; Some 504 ]
+    then
+      if attempt > 3 then (false, delay_ms)
+      else (true, 2000 lsl (attempt - 2))
+    else if
+      provider_id = "google-ai-plan" && error.Message.status = Some 401
+      && attempt = 2
+      && force_refresh "google-ai-plan" "google" ~fatal:false
+    then (true, 0)
+    else if
+      provider_id = "snowflake-cortex" && error.Message.status = Some 401
+      && attempt = 2
+      && Sys.getenv_opt "SNOWFLAKE_CORTEX_TOKEN" = None
+      && Sys.getenv_opt "SNOWFLAKE_CORTEX_PAT" = None
+      && force_refresh "snowflake-cortex" "browser" ~fatal:true
+    then (true, 0)
+    else (retry, delay_ms)
+  in
   let proposed = if retry then Some delay_ms else None in
   match ctx.plugin_wiring with
   | Some wiring
@@ -7781,8 +8213,19 @@ let retry_hook_decision ctx ~session_id ~agent_id ~model ~attempt ~error
               Session_cmd.json_of_message_json
                 (Message_json.model_ref_to_json model) );
             ( "error",
-              Session_cmd.json_of_message_json
-                (Message_json.error_to_json (session_error error)) );
+              let base =
+                Session_cmd.json_of_message_json
+                  (Message_json.error_to_json (session_error error))
+              in
+              match (base, body) with
+              | Json.Object fields, Some body ->
+                  Json.Object
+                    (fields
+                    @ [
+                        ( "response",
+                          Json.Object [ ("body", Json.String body) ] );
+                      ])
+              | _ -> base );
             ("attempt", Json.Number (string_of_int attempt));
             ( "decision",
               if retry then
@@ -7828,8 +8271,22 @@ let rec stream_turn ?ask ?on_retry ?(settle_final = false) ctx ~session
   let claim = Session_execution.claim_drain session.Session.id in
   if claim = Session_execution.Busy then Ok ()
   else
+    (* Transport-level interrupt: the streaming read polls this
+       check every 50ms and aborts the response, so serve/ACP/
+       run interrupts land mid-stream, not only at step
+       boundaries (the TUI registers its own flag; chain it). *)
+    let previous_interrupt_check = Provider_transport.interrupt_check () in
+    Provider_transport.set_interrupt_check
+      (Some
+         (fun () ->
+           Session_execution.is_interrupted session.Session.id
+           ||
+           match previous_interrupt_check with
+           | Some check -> check ()
+           | None -> false));
     Fun.protect
       ~finally:(fun () ->
+        Provider_transport.set_interrupt_check previous_interrupt_check;
         if claim = Session_execution.Owned then
           Session_execution.finish_drain session.Session.id)
       (fun () ->
@@ -7842,6 +8299,7 @@ let rec stream_turn ?ask ?on_retry ?(settle_final = false) ctx ~session
          | _ -> ignore (Session_store.put ctx.store session));
         (* Admitted inbox items (background notices, resume:false
            prompts) land in history before the turn reads it. *)
+        session.Session.time_busy <- Some (Message.now_ms ());
         if Session_deep.promote_inbox ~reach:`Input ctx.deep session > 0 then
           persist_session ctx session;
         maybe_generate_title ctx ~session ~model;
@@ -7932,7 +8390,7 @@ and wake_session_ids ctx ?current_session_id ~inbox_ids session_id =
                 | Some session ->
                     let agent_id =
                       Option.value session.Session.agent
-                        ~default:Session.default_agent
+                        ~default:(default_agent_id ctx)
                     in
                     let model =
                       Option.value session.Session.model
@@ -8072,16 +8530,21 @@ and wake_session_ids ctx ?current_session_id ~inbox_ids session_id =
                                ~outcome:"succeeded" ~reason:"user"
                          | Error _ -> ())
                      | Error message ->
+                         let typed_error =
+                           take_turn_error session_id message
+                         in
                          Option.iter
                            (fun publisher ->
                              Server_events.turn_finish publisher
                                ~outcome:
                                  (Error
-                                    (Message.error_of_message message)))
+                                    (Option.value typed_error
+                                       ~default:
+                                         (Message.error_of_message
+                                            message))))
                            publisher;
                          Session.record_turn_failure ~agent:agent_id ~model
-                           ?error:(take_turn_error session_id message)
-                           session message);
+                           ?error:typed_error session message);
                     persist_session ctx session
               with _ -> ());
              Session_execution.finish_drain session_id;
@@ -8134,7 +8597,7 @@ and ensure_codemode ?ask ?saved ctx (session : Session.t) ~agent_id
                (stream_turn ~settle_final:true ctx ~session:resumed
                   ~agent_id:
                     (Option.value resumed.Session.agent
-                       ~default:Session.default_agent)
+                       ~default:(default_agent_id ctx))
                   ~model:
                     (Option.value resumed.Session.model
                        ~default:empty_model_ref)
@@ -8242,7 +8705,9 @@ and ensure_codemode ?ask ?saved ctx (session : Session.t) ~agent_id
           (fun agent ->
             let info = agent_info ctx agent_id in
             authorize_subagent
-              ~policy:(Permission.from_rules [ info.permissions ])
+              ~policy:(policy_of info session)
+              ~managed_fn:(fun () ->
+                Managed_policy.statements_of_entries ctx.config_entries)
               ~session_id:session.id
               ~ask:(fun request -> !ask_ref request)
               ?saved
@@ -8291,9 +8756,9 @@ and ensure_codemode ?ask ?saved ctx (session : Session.t) ~agent_id
     let context =
       Tool_loop.make_context ~cwd:(session_directory session)
         ~session_id:session.id
-        ~policy:
-          (Permission.from_rules
-             [ (agent_info ctx agent_id).Agent.permissions ])
+        ~policy:(policy_of (agent_info ctx agent_id) session)
+        ~managed_fn:(fun () ->
+          Managed_policy.statements_of_entries ctx.config_entries)
         ~ask:ask_fn ?saved
         ~formatter:ctx.formatter ?question_ask:hooks.question_ask
         ?subagent_handler:hooks.subagent_handler
@@ -8376,6 +8841,27 @@ and ensure_codemode ?ask ?saved ctx (session : Session.t) ~agent_id
                   match !compaction_wake_hook with
                   | Some wake -> wake session_id
                   | None -> ()))
+            ~skill_registry:(fun ~directory -> skills_of ~directory ctx)
+            ~skill_resolve:(fun ~directory id ->
+              match
+                List.find_opt
+                  (fun (skill : Instructions.skill) -> skill.id = id)
+                  (skills_of ~directory ctx)
+              with
+              | Some _ as found -> Ok found
+              | None -> (
+                  match mcp_skill_registry () with
+                  | None -> Ok None
+                  | Some registry -> (
+                      match Mcp_skill.resolve registry id with
+                      | Error message -> Error message
+                      | Ok None -> Ok None
+                      | Ok (Some resolved) ->
+                          Ok
+                            (List.find_opt
+                               (fun (skill : Instructions.skill) ->
+                                 skill.id = resolved)
+                               (Mcp_skill.skills registry)))))
             ~config_entries:(Server_seed.entries_json ctx.config_entries)
             ~persist_session:(persist_session ctx)
             ctx.store
@@ -8440,10 +8926,10 @@ and ensure_codemode ?ask ?saved ctx (session : Session.t) ~agent_id
       (Codemode_exec.shell_durable_phases ~registry:shell_registry
          ~authorize:(fun (request : Tool_bash.permission_request) ->
            match
-             Tool_loop.authorize context
+             Tool_loop.authorize_with_metadata context
                (Tool_loop.call ~id:"execute" ~name:"shell" Message.Null)
                ~action:request.action ~resources:request.resources
-               ~save:request.save
+               ~metadata:request.metadata ~save:request.save ()
            with
            | true -> Ok ()
            | false -> Error ("Permission denied: " ^ request.action)
@@ -8476,6 +8962,7 @@ and ensure_codemode ?ask ?saved ctx (session : Session.t) ~agent_id
         in
         match
           Permission.decide ?unattended:context.Tool_loop.unattended
+            ~managed:(context.Tool_loop.managed ())
             ~policy:context.Tool_loop.policy
             ~saved:!(context.Tool_loop.saved) request
         with
@@ -8612,7 +9099,7 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
     | Some state -> state.Server_seed.enabled
     | None -> false
   in
-  let policy = Permission.from_rules [ agent.Agent.permissions ] in
+  let policy = policy_of agent session in
   let simulated_snapshot, simulated_tools = simulated_tools_snapshot () in
   let tools =
     Runner_provider.model_tools ~mode ~wait ~simulated:simulated_tools
@@ -8658,7 +9145,7 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
         (artifact_description_of ctx)
       ~execute_denied:
         (Permission.is_action_denied
-           (Permission.from_rules [ agent.Agent.permissions ])
+           (policy_of agent session)
            "execute")
       ~image:(media_available ctx "image")
       ~video:(media_available ctx "video")
@@ -8674,6 +9161,35 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
      model answer without the newest instruction. *)
   let load_history_count () =
     let promoted = Session_deep.promote_inbox ctx.deep session in
+    (* runner/llm.ts loadContext: mode.repl + needsEmptyNotice +
+       repl.isEmpty publishes the repl-reset synthetic once and
+       reloads history with it. *)
+    (if mode.Codemode.repl then
+       let history = Session.history session in
+       if Codemode_exec.needs_empty_notice history then
+         let empty =
+           match
+             ( Hashtbl.find_opt codemode_hosts session.Session.id,
+               ctx.wired )
+           with
+           | Some host, Some wired ->
+               Codemode_exec.repl_is_empty host (Store_wiring.db wired)
+                 ~session_id:session.Session.id
+           | Some host, None ->
+               (* No database: warm bindings are the whole state. *)
+               Codemode_exec.bindings host ~session_id:session.Session.id
+               = []
+           | None, _ -> true
+         in
+         if empty then begin
+           ignore
+             (Session.add_message session
+                (Message.synthetic
+                   ~metadata:[ ("notice", Message.String "repl-reset") ]
+                   ~description:"Code Mode REPL reset"
+                   Codemode_exec.empty_notice));
+           persist_session ctx session
+         end);
     (* Window first, then the goal reminder: inserting the
        reminder into the full history put it before the
        compaction checkpoint, where the downstream window
@@ -8706,7 +9222,7 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
       ~on_save:(permission_saved_persist ctx session) ()
   in
   let system =
-    system_parts_for ~directory:(session_directory session) ctx agent
+    system_parts_for ~directory:(session_directory session) ~session ctx agent
   in
   (* Whether the attempt that just failed had produced output;
      overflow recovery is barred once it has (step.ts). *)
@@ -8805,19 +9321,29 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
        plugin hook may refuse or override the delay
        (retry.ts decide). *)
     let retry_state : Session_runner.retry_state =
-      { general = 0; timeouts = 0; unreachable_waited_ms = 0 }
+      Session_runner.fresh_retry_state ()
     in
-    let retry_hook_decision ~attempt ~error ~retry ~delay_ms =
+    let retry_hook_decision ~attempt ~error ?body ~retry ~delay_ms () =
       retry_hook_decision ctx ~session_id:session.Session.id ~agent_id
-        ~model ~attempt ~error ~retry ~delay_ms
+        ~model ~attempt ~error ?body ~retry ~delay_ms ()
     in
     let rec attempt_loop attempt history =
       events := [];
       output_started := false;
       match
-        Runner_routing.stream ~on_event:emit_step
-          (runner_config ~session ~tools ctx)
-          { request with attempt; history }
+        (try
+           Runner_routing.stream ~on_event:emit_step
+             (runner_config ~session ~tools ctx)
+             { request with attempt; history }
+         with Provider_transport.Interrupted_stream ->
+           Error
+             (Session_runner.provider_error
+                {
+                  Message.type_ = "aborted";
+                  message = "Step interrupted";
+                  status = None;
+                  retryAfterMs = None;
+                }))
       with
       | Error error -> (
           last_attempt_output := !output_started;
@@ -8833,7 +9359,12 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
           in
           let excluded =
             List.mem error.Session_runner.error.type_
-              [ "context-overflow"; "payload-too-large"; "media-limit" ]
+              [
+                "context-overflow";
+                "payload-too-large";
+                "media-limit";
+                "aborted";
+              ]
           in
           if excluded then Error error
           else
@@ -8845,9 +9376,9 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
             | Some decision -> (
                 match
                   retry_hook_decision ~attempt:(attempt + 1)
-                    ~error:error.Session_runner.error
+                    ~error:error.Session_runner.error ?body:error.body
                     ~retry:decision.Session_runner.retry
-                    ~delay_ms:decision.Session_runner.delay_ms
+                    ~delay_ms:decision.Session_runner.delay_ms ()
                 with
                 | None -> Error error
                 | Some delay_ms ->
@@ -8986,7 +9517,9 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
               Tool_loop.make_context ~cwd:(session_directory session)
                 ~session_id:session.Session.id
                 ~policy:
-                  (Permission.from_rules [ agent.Agent.permissions ])
+                  (policy_of agent session)
+                ~managed_fn:(fun () ->
+                  Managed_policy.statements_of_entries ctx.config_entries)
                 ~saved ~ask:ask_fn ~last_step ~formatter:ctx.formatter
                 ~on_save:(permission_saved_persist ctx session)
                 ~progress:(fun ~id metadata ->
@@ -9288,7 +9821,7 @@ and build_compaction_executor ctx =
     let agent_id =
       Option.value
         (Option.bind session (fun session -> session.Session.agent))
-        ~default:Session.default_agent
+        ~default:(default_agent_id ctx)
     in
     let model =
       match model_of session_id with
@@ -9313,7 +9846,7 @@ and build_compaction_executor ctx =
         system =
           system_parts_for
             ?directory:(Option.map session_directory session)
-            ctx (agent_info ctx agent_id);
+            ?session ctx (agent_info ctx agent_id);
         history = messages;
       }
     in
@@ -9441,7 +9974,7 @@ and build_compaction_executor ctx =
     let agent_id =
       Option.value
         (Option.bind session (fun session -> session.Session.agent))
-        ~default:Session.default_agent
+        ~default:(default_agent_id ctx)
     in
     let model =
       match Option.bind session (fun session -> session.Session.model) with
@@ -9461,7 +9994,7 @@ and build_compaction_executor ctx =
         system =
           system_parts_for
             ?directory:(Option.map session_directory session)
-            ctx (agent_info ctx agent_id);
+            ?session ctx (agent_info ctx agent_id);
         history = messages }
     in
     (* recentUserMessages over the window: task inputs only,
@@ -9554,7 +10087,7 @@ and build_compaction_executor ctx =
             Runner_routing.credential_id_of (runner_config ctx)
               {
                 Session_runner.session_id = "";
-                agent = agent_info ctx Session.default_agent;
+                agent = agent_info ctx (default_agent_id ctx);
                 model;
                 step = 1;
                 attempt = 1;
@@ -9570,12 +10103,12 @@ and build_compaction_executor ctx =
               match session with
               | Some session ->
                   Option.value session.Session.agent
-                    ~default:Session.default_agent
-              | None -> Session.default_agent
+                    ~default:(default_agent_id ctx)
+              | None -> (default_agent_id ctx)
             in
             system_parts_for
               ?directory:(Option.map session_directory session)
-              ctx (agent_info ctx agent_id));
+              ?session ctx (agent_info ctx agent_id));
         tools_of =
           (fun _session_id ->
             (runner_config ctx).Runner_provider.tools
@@ -9611,8 +10144,14 @@ and build_compaction_executor ctx =
             (* compaction_exec encodes an unproposed decision as a
                negative delay (see its retry_decision). *)
             retry_hook_decision ctx ~session_id ~agent_id:agent ~model
-              ~attempt ~error ~retry:(delay_ms >= 0)
-              ~delay_ms:(abs delay_ms));
+              ~attempt ~error
+              ?body:
+                (match !last_provider_error with
+                 | Some provider_error
+                   when provider_error.Session_runner.error == error ->
+                     provider_error.body
+                 | _ -> None)
+              ~retry:(delay_ms >= 0) ~delay_ms:(abs delay_ms) ());
         (* Job.runningBackground: codemode + shell/image/video +
            subagent jobs, as OutstandingItem shapes. *)
         running_background =
@@ -9785,7 +10324,7 @@ let build_goal ctx =
     let agent_id =
       Option.value
         (Option.bind session (fun session -> session.Session.agent))
-        ~default:Session.default_agent
+        ~default:(default_agent_id ctx)
     in
     let model =
       match Option.bind session (fun session -> session.Session.model) with
@@ -10227,6 +10766,35 @@ let run_remote ~endpoint ~(options : Run_cmd.options) ~sink ~directory ~piped =
                 | Run_cmd.Text_file _ -> None)
               file_parts
           in
+          (* run.ts parseRunModel + session-target: the explicit -m
+             model rides session.create and, for a resumed/forked
+             session, session.switchModel before the prompt (same for
+             --agent / switchAgent). Dropping it made run --server
+             silently use the server default model. *)
+          let model_result =
+            match options.Run_cmd.model with
+            | None | Some "" -> Ok None
+            | Some value -> (
+                match Model_ref.parse value with
+                | Ok ref -> Ok (Some ref)
+                | Error message -> Error message)
+          in
+          match model_result with
+          | Error message -> fail message
+          | Ok model_ref ->
+          let model_json =
+            match model_ref with
+            | None -> None
+            | Some ref ->
+                Some
+                  (Json.Object
+                     ([ ("providerID", Json.String ref.Model_ref.provider_id);
+                        ("id", Json.String ref.Model_ref.model_id) ]
+                     @
+                     match ref.Model_ref.variant with
+                     | Some variant -> [ ("variant", Json.String variant) ]
+                     | None -> []))
+          in
           let session_id =
             match options.Run_cmd.session with
             | Some id when id <> "" -> Some id
@@ -10269,6 +10837,9 @@ let run_remote ~endpoint ~(options : Run_cmd.options) ~sink ~directory ~piped =
                     @ (match options.Run_cmd.agent with
                        | Some agent -> [ ("agent", Json.String agent) ]
                        | None -> [])
+                    @ (match model_json with
+                       | Some model -> [ ("model", model) ]
+                       | None -> [])
                     @
                     match options.Run_cmd.title with
                     | Some title -> [ ("title", Json.String title) ]
@@ -10295,7 +10866,49 @@ let run_remote ~endpoint ~(options : Run_cmd.options) ~sink ~directory ~piped =
                     ("files", Json.Array files);
                     ("delivery", Json.String "steer") ]
               in
-              (match
+              (* noninteractive.ts lifecycle: switchAgent, then
+                 switchModel, then admit the prompt. *)
+              let switch path body =
+                match request ~method_:"POST" path (Some (Json.to_string body)) with
+                | Some (code, _) when code >= 200 && code < 300 -> Ok ()
+                | Some (_, text) ->
+                    let message =
+                      match Json.parse text with
+                      | Ok json -> (
+                          match
+                            Option.bind (Json.find "data" json)
+                              (Json.find "message")
+                          with
+                          | Some (Json.String message) -> message
+                          | _ -> (
+                              match Json.find "message" json with
+                              | Some (Json.String message) -> message
+                              | _ -> text))
+                      | Error _ -> text
+                    in
+                    Error message
+                | None -> Error "request failed"
+              in
+              let switched =
+                match options.Run_cmd.agent with
+                | Some agent ->
+                    switch
+                      ("/api/session/" ^ session_id ^ "/agent")
+                      (Json.Object [ ("agent", Json.String agent) ])
+                | None -> Ok ()
+              in
+              let switched =
+                match (switched, model_json) with
+                | Ok (), Some model ->
+                    switch
+                      ("/api/session/" ^ session_id ^ "/model")
+                      (Json.Object [ ("model", model) ])
+                | result, _ -> result
+              in
+              (match switched with
+               | Error message -> fail ~session_id message
+               | Ok () -> (
+              match
                  json_request ~method_:"POST"
                    ("/api/session/" ^ session_id ^ "/prompt")
                    (Some (Json.to_string payload))
@@ -10523,7 +11136,7 @@ let run_remote ~endpoint ~(options : Run_cmd.options) ~sink ~directory ~piped =
                            poll ()
                      end
                    in
-                   poll ()))
+                   poll ())))
 
 
 let run_command args =
@@ -10900,7 +11513,8 @@ let mini_live_terminal ctx ~options session =
           let cycle_agent () =
             let ids =
               Agent.list ctx.agents
-              |> List.filter (fun (agent : Agent.info) -> not agent.hidden)
+              |> List.filter (fun (agent : Agent.info) ->
+                     agent.mode <> Agent.Subagent && not agent.hidden)
               |> List.map (fun (agent : Agent.info) -> agent.id)
             in
             match ids with
@@ -11203,7 +11817,8 @@ let mini_command args =
                      match Session_store.get ctx.store id with
                      | Some session ->
                          Ok
-                           (if fork then Run_cmd.fork_session ctx.store session
+                           (if fork then Run_cmd.fork_session ?db:(Option.map Store_wiring.db ctx.wired)
+                                ctx.store session
                             else session)
                      | None ->
                          if fork then Error "Session not found"
@@ -11237,7 +11852,8 @@ let mini_command args =
                            in
                            Ok
                              (if fork then
-                                Run_cmd.fork_session ctx.store session
+                                Run_cmd.fork_session ?db:(Option.map Store_wiring.db ctx.wired)
+                                ctx.store session
                               else session)
                        | [] ->
                            if fork then Error "Session not found"
@@ -11605,6 +12221,7 @@ let root_tui ~auto ~directory ~prompt ~session_id ~continue_ =
       version;
       channel = app_channel;
       store = ctx.store;
+      deep = Some ctx.deep;
       current_session_id = Some session.id;
       server_urls = Tui_data.server_urls ~port:0xc0de ();
       signed_in = ctx.connected;
@@ -11633,6 +12250,7 @@ let root_tui ~auto ~directory ~prompt ~session_id ~continue_ =
       | None ->
           let registry =
             Mcp_wiring.of_config ~directory ~version
+              ~managed:(Managed_policy.statements_of_entries ctx.config_entries)
               ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
               ?kv_db:(Option.map Store_wiring.db ctx.wired)
               ?workspace_id:None ~credentials:ctx.credentials
@@ -11735,7 +12353,7 @@ let root_tui ~auto ~directory ~prompt ~session_id ~continue_ =
                     skill_name = skill.name;
                     description = skill.description;
                   })
-                (Instructions.load_skills sources)))
+                (Instructions.load_skills ~pull:Skill_discovery.pull_memoized sources)))
       ~references:
         (if light then []
          else
@@ -11963,6 +12581,39 @@ let root_tui ~auto ~directory ~prompt ~session_id ~continue_ =
                   ignore
                     (Session_deep.change_delivery ctx.deep ~session_id
                        ~inbox_id ~delivery:"queue"));
+          on_shell =
+            (fun command ->
+              (* prompt shell mode -> session.shell: run in the
+                 session directory, append the Shell message to
+                 history (transcript ShellMessage + next-turn
+                 context via Message.llm_user_text), persist.
+                 This hook was never wired: !command silently did
+                 nothing. *)
+              let session = !current_session in
+              let directory = session_directory session in
+              let result =
+                Mini_live.run_shell_command ~directory command
+              in
+              let output = result.Mini_live.output in
+              ignore
+                (Session.add_message session
+                   (Message.shell
+                      ~shellID:(Message.create_id ())
+                      ~command ~status:"exited"
+                      ~exit:(float_of_int result.Mini_live.exit_code)
+                      ~output:
+                        {
+                          Message.output;
+                          cursor = String.length output;
+                          size = String.length output;
+                          truncated = false;
+                        }
+                      ()));
+              (match Session_store.get ctx.store session.Session.id with
+               | Some recorded when recorded == session -> ()
+               | _ -> ignore (Session_store.put ctx.store session));
+              persist_session ctx session;
+              Ok ());
           on_session_changed =
             (fun session ->
               current_session := session;
@@ -14193,7 +14844,7 @@ let acp_command args =
                 in
                 let agent_id =
                   Option.value session.Session.agent
-                    ~default:Session.default_agent
+                    ~default:(default_agent_id ctx)
                 in
                 (* turn.ts submit: synthetic context first (steer,
                    resume:false), then compaction / catalog command
@@ -14463,7 +15114,8 @@ let acp_command args =
           in
           let server =
             Acp.create_server ~version ~turn ~catalog:acp_catalog
-              ~store:ctx.store ~persist:(persist_session ctx) ()
+              ~store:ctx.store ~persist:(persist_session ctx)
+              ?db:(Option.map Store_wiring.db ctx.wired) ()
           in
           server.Acp.cancel_handler <-
             Some
@@ -15179,10 +15831,12 @@ let reload_config_now ctx ~paths ~directory =
                   Free_models.prepare ~getenv:Sys.getenv_opt
                     ~connected:ctx.connected catalog;
                 ctx.agents <-
-                  Agent.apply_config ~home:paths.home
+                  Agent.apply_documents ~home:paths.home
                     (Agent.registry_of
-                       (Agent.builtins ~home:paths.home ()))
-                    ctx.config;
+                       (Agent.builtins ~home:paths.home
+                          ~full_codemode:(flag_of ctx "full_codemode")
+                          ()))
+                    (agent_documents loaded.Config_load.entries);
                 Config_wire.reload ctx.config_wire
                   loaded.Config_load.entries;
                 List.iter
@@ -15228,9 +15882,15 @@ let () =
   config_watcher_hook := Some start_config_watcher;
   config_reload_hook := Some reload_config_now
 
+(* Set when serve stops via SIGINT/SIGTERM: the original turns
+   signals into interruption, cleans up (registration file,
+   connections) and exits 130/143. *)
+let serve_signal_exit_code = ref 0
+
 let serve_with_events paths (options : Service.serve_options) server_ctx =
   (* app-assets.ts load(): OPENCODE_WEB_DIR disk bundle registers
-     for serveUI; embedded assets win when present. *)
+     for serveUI and wins over the embedded web bundle
+     (lib/web_bundle.ml); without it the embedded UI serves. *)
   Http_server.load_web_bundle_from_env ();
   Http_server.set_cors_origins options.Service.cors;
   match Service.resolve_serve paths options with
@@ -15250,14 +15910,82 @@ let serve_with_events paths (options : Service.serve_options) server_ctx =
       if incumbent_found then Ok ()
       else
         try
-          let fd = Service.listen_serve resolved in
+          let fd =
+            (* server-process.ts: a managed service whose port is
+               taken polls for an incumbent and retries the bind
+               for up to 15s (the old service may be exiting),
+               then reports the managed-service message. *)
+            let deadline =
+              Unix.gettimeofday ()
+              +. (match
+                    Sys.getenv_opt "OPENCODE_SERVICE_BIND_TIMEOUT_MS"
+                  with
+                 | Some value -> (
+                     match float_of_string_opt value with
+                     | Some ms when ms > 0. -> ms /. 1000.
+                     | _ -> 15.)
+                 | None -> 15.)
+            in
+            let rec attempt () =
+              try Service.listen_serve resolved
+              with Unix.Unix_error (Unix.EADDRINUSE, _, _) as error ->
+                if
+                  resolved.Service.mode <> Service.Service_mode
+                  || Unix.gettimeofday () >= deadline
+                then raise error
+                else begin
+                  Unix.sleepf 0.1;
+                  match resolved.port with
+                  | Some port
+                    when Service.incumbent ~file
+                           ~url:
+                             (Service.service_url resolved.hostname port)
+                           ()
+                         <> None ->
+                      raise error
+                  | _ -> attempt ()
+                end
+            in
+            attempt ()
+          in
           let bound_port = Http_server.port_of_socket fd in
           Http_server.set_server_port bound_port;
           Server_gap.configure ~password:resolved.password ();
           let url = Service.service_url resolved.hostname bound_port in
           (* server.info: bound url + machine hostname
              (handlers/server.ts ServerInfo). *)
-          server_ctx.Server_handlers.urls <- [ url ];
+          server_ctx.Server_handlers.urls <-
+            (let host = resolved.hostname in
+             if host = "0.0.0.0" || host = "::" || host = "[::]" then
+               (* server-info.ts connectionURLs: wildcard binds
+                  report loopback plus non-internal interfaces,
+                  never the wildcard itself (pair links are
+                  built from these). *)
+               let loopback =
+                 if host = "0.0.0.0" then "127.0.0.1" else "::1"
+               in
+               let interfaces =
+                 try
+                   let entry = Unix.gethostbyname (Unix.gethostname ()) in
+                   Array.to_list entry.Unix.h_addr_list
+                   |> List.map Unix.string_of_inet_addr
+                   |> List.filter (fun addr ->
+                          (not
+                             (String.length addr >= 4
+                              && String.sub addr 0 4 = "127."))
+                          && addr <> "::1"
+                          && (host = "0.0.0.0"
+                              = (not (String.contains addr ':'))))
+                 with _ -> []
+               in
+               List.sort_uniq String.compare (loopback :: interfaces)
+               |> List.map (fun addr ->
+                      Service.service_url addr bound_port)
+               |> fun urls ->
+               (* loopback first, as the original *)
+               let loop_url = Service.service_url loopback bound_port in
+               loop_url :: List.filter (fun u -> u <> loop_url) urls
+             else [ url ]);
           server_ctx.Server_handlers.hostname <-
             (try Some (Unix.gethostname ()) with _ -> None);
           let info =
@@ -15303,17 +16031,47 @@ let serve_with_events paths (options : Service.serve_options) server_ctx =
                   ~type_:Reference.updated_event ~data:(Json.Object []));
           let last_check = ref (Unix.gettimeofday ()) in
           let replaced = ref false in
+          (* server-process.ts waitForStdinClose: --stdio serves
+             until stdin ends/closes, then shuts down. *)
+          let stdin_closed = ref false in
+          let signal_stop = ref false in
+          let on_signal code _ =
+            serve_signal_exit_code := code;
+            signal_stop := true
+          in
+          Sys.set_signal Sys.sigint
+            (Sys.Signal_handle (on_signal 130));
+          Sys.set_signal Sys.sigterm
+            (Sys.Signal_handle (on_signal 143));
+          if resolved.mode = Service.Stdio_mode then
+            ignore
+              (Thread.create
+                 (fun () ->
+                   (try
+                      let buffer = Bytes.create 4096 in
+                      while Unix.read Unix.stdin buffer 0 4096 > 0 do
+                        ()
+                      done
+                    with _ -> ());
+                   stdin_closed := true)
+                 ());
           let should_stop () =
-            if resolved.mode = Service.Service_mode && not !replaced then begin
-              let now = Unix.gettimeofday () in
-              if now -. !last_check >= 5.0 then begin
-                last_check := now;
-                match Service.read_info file with
-                | Some registered when Service.owns_info registered info -> ()
-                | _ -> replaced := true
+            if !stdin_closed || !signal_stop then true
+            else
+              begin
+                if resolved.mode = Service.Service_mode && not !replaced
+                then begin
+                  let now = Unix.gettimeofday () in
+                  if now -. !last_check >= 5.0 then begin
+                    last_check := now;
+                    match Service.read_info file with
+                    | Some registered when Service.owns_info registered info ->
+                        ()
+                    | _ -> replaced := true
+                  end
+                end;
+                !replaced
               end
-            end;
-            !replaced
           in
           Server_events.serve_fd ~password:resolved.password ~should_stop
             ~ctx:server_ctx producer fd;
@@ -15324,8 +16082,25 @@ let serve_with_events paths (options : Service.serve_options) server_ctx =
                  (try Sys.remove file with Sys_error _ -> ())
              | _ -> ());
           Ok ()
-        with Unix.Unix_error (error, _, _) ->
-          Error (Unix.error_message error))
+        with
+        | Unix.Unix_error (Unix.EADDRINUSE, _, _) -> (
+            match resolved.port with
+            | Some port
+              when resolved.Service.mode = Service.Service_mode ->
+                Error
+                  (Printf.sprintf
+                     "Managed service port %d on %s is already in use \
+                      by another process. Configure another port with \
+                      `opencode service set port <port>` and start the \
+                      service again."
+                     port resolved.hostname)
+            | Some port ->
+                Error
+                  (Printf.sprintf
+                     "Failed to start server. Is port %d in use?" port)
+            | None -> Error "Address already in use")
+        | Unix.Unix_error (error, _, _) ->
+            Error (Unix.error_message error))
 
 (* Generate / voice real ops (core/generate.ts + voice.ts): the
    runner serves text (fresh session id for gateway attribution, no
@@ -15358,7 +16133,7 @@ let configure_generate_ops ctx =
         let request : Session_runner.request =
           {
             session_id = Message.create_session_id ();
-            agent = agent_info ctx Session.default_agent;
+            agent = agent_info ctx (default_agent_id ctx);
             model = model_ref;
             step = 1;
             attempt = 1;
@@ -15368,12 +16143,17 @@ let configure_generate_ops ctx =
           }
         in
         (match
-           Runner_routing.stream
-             ~on_event:(function
-               | Turn.Text_delta { text = delta; _ } ->
-                   Buffer.add_string text delta
-               | _ -> ())
-             (runner_config ~tools:[] ~kind:"generate" ctx) request
+           (* model-retry.ts retryOneShot: text generation retries
+              only not-run failures, at most three times. Partial
+              text from a failed attempt is discarded. *)
+           Session_runner.retry_one_shot (fun () ->
+               Buffer.clear text;
+               Runner_routing.stream
+                 ~on_event:(function
+                   | Turn.Text_delta { text = delta; _ } ->
+                       Buffer.add_string text delta
+                   | _ -> ())
+                 (runner_config ~tools:[] ~kind:"generate" ctx) request)
          with
          | Ok _ -> Ok (Buffer.contents text)
          | Error error ->
@@ -15438,6 +16218,8 @@ let configure_generate_ops ctx =
   Generate_ops.configure
     (Generate_ops.make_env ~catalog:ctx.catalog
        ~credentials:ctx.credentials ~connected_ids:ctx.connected_ids
+       ?db:(Option.map Store_wiring.db ctx.wired)
+       ~directory:(Sys.getcwd ())
        ~text_generate ~user_agent:(user_agent ()) ())
 
 (* Seed the location list endpoints with real data (command /
@@ -15534,6 +16316,22 @@ let server_agent_json (agent : Agent.info) =
     ([
        ("id", Json.String agent.id);
        ("name", Json.String agent.name);
+     ]
+    @ opt "model"
+        (Option.map
+           (fun (ref : Model_ref.t) ->
+             Json.Object
+               ([
+                  ("id", Json.String ref.model_id);
+                  ("providerID", Json.String ref.provider_id);
+                ]
+               @
+               match ref.variant with
+               | Some variant -> [ ("variant", Json.String variant) ]
+               | None -> []))
+           agent.model)
+        []
+    @ [
        ( "request",
          Json.Object
            [
@@ -15595,6 +16393,7 @@ let server_agent_json (agent : Agent.info) =
 let seed_server_lists ctx (paths : Global_paths.t) directory =
   let mcp_registry =
     Mcp_wiring.of_config ~directory ~version
+      ~managed:(Managed_policy.statements_of_entries ctx.config_entries)
       ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
       ?kv_db:(Option.map Store_wiring.db ctx.wired)
       ?workspace_id:None (* local location: workspaceID undefined *)
@@ -15911,6 +16710,29 @@ let server_command_registry ctx ~directory ~mcp_registry =
                          description = json_string_field command "description";
                        }))
             (Option.value info.Config.commands ~default:[])
+      | Config_load.Integration { info; _ } ->
+          List.iter
+            (fun (name, command) ->
+              match json_string_field command "template" with
+              | None -> ()
+              | Some template ->
+                  add name
+                    (Command_template
+                       {
+                         template;
+                         agent = json_string_field command "agent";
+                         model =
+                           command_model_of_json (Json.find "model" command);
+                         subagent =
+                           (match Json.find "subagent" command with
+                           | Some (Json.Bool flag) -> Some flag
+                           | _ -> (
+                               match Json.find "subtask" command with
+                               | Some (Json.Bool flag) -> Some flag
+                               | _ -> None));
+                         description = json_string_field command "description";
+                       }))
+            (Option.value info.Config.commands ~default:[])
       | Config_load.Directory path ->
           List.iter
             (fun (command : Server_seed.markdown_command) ->
@@ -16086,7 +16908,7 @@ let execute_server_command ctx ~directory ~mcp_registry ~session_id ~name
                   Option.value agent
                     ~default:
                       (Option.value session.agent
-                         ~default:Session.default_agent)
+                         ~default:(default_agent_id ctx))
                 in
                 let child =
                   Session_store.create ctx.store ~parentID:session_id
@@ -16130,6 +16952,9 @@ let () =
                | Some registry -> registry
                | None ->
                    Mcp_wiring.of_config ~directory ~version
+                     ~managed:
+                       (Managed_policy.statements_of_entries
+                          ctx.config_entries)
                      ~credentials:ctx.credentials ctx.config)
             ~session_id ~name ~text
             ~payload:(Json.Object [ ("delivery", Json.String "steer") ])
@@ -16148,7 +16973,7 @@ let generate_for_session ctx ~session_id ~prompt ~payload =
   | None -> Error ("Session not found: " ^ session_id)
   | Some session -> (
       let agent_id =
-        Option.value session.agent ~default:Session.default_agent
+        Option.value session.agent ~default:(default_agent_id ctx)
       in
       match Agent.resolve ctx.agents (Some agent_id) with
       | None -> Error (Printf.sprintf "Agent not found: %S" agent_id)
@@ -16172,7 +16997,7 @@ let generate_for_session ctx ~session_id ~prompt ~payload =
               last_step = false;
               system =
                 system_parts_for
-                  ~directory:(session_directory session) ctx agent;
+                  ~directory:(session_directory session) ~session ctx agent;
               history =
                 Compaction.window_history (Session.history session)
                 @ [ Message.user prompt ];
@@ -16331,7 +17156,9 @@ let configure_automation_hooks ctx ~mcp_registry =
               in
               (match
                  Permission.decide
-                   ~policy:(Permission.from_rules [ agent.Agent.permissions ])
+                   ~managed:
+                     (Managed_policy.statements_of_entries ctx.config_entries)
+                   ~policy:(policy_of agent owner)
                    ~saved:[]
                    ~unattended:
                      [
@@ -16624,6 +17451,42 @@ let serve_command args =
                      ~prompt_wake_inbox:(fun ~session_id ~inbox_id ->
                        wake_session_ids ctx ~inbox_ids:[ inbox_id ]
                          session_id)
+                     ~on_skill_activated:
+                       (fun ~session_id ~id ~name ~text ->
+                         Option.iter
+                           (fun producer ->
+                             Server_events.publish producer
+                               ~type_:"session.skill.activated"
+                               ~data:
+                                 (Json.Object
+                                    [
+                                      ("sessionID", Json.String session_id);
+                                      ("id", Json.String id);
+                                      ("name", Json.String name);
+                                      ("text", Json.String text);
+                                    ]))
+                           !serve_event_producer)
+                     ~skill_registry:(fun ~directory -> skills_of ~directory ctx)
+                     ~skill_resolve:(fun ~directory id ->
+              match
+                List.find_opt
+                  (fun (skill : Instructions.skill) -> skill.id = id)
+                  (skills_of ~directory ctx)
+              with
+              | Some _ as found -> Ok found
+              | None -> (
+                  match mcp_skill_registry () with
+                  | None -> Ok None
+                  | Some registry -> (
+                      match Mcp_skill.resolve registry id with
+                      | Error message -> Error message
+                      | Ok None -> Ok None
+                      | Ok (Some resolved) ->
+                          Ok
+                            (List.find_opt
+                               (fun (skill : Instructions.skill) ->
+                                 skill.id = resolved)
+                               (Mcp_skill.skills registry)))))
                      ~prompt_hook:(fun ~session_id:_ ~message_id:_ ~event ->
                        match ctx.plugin_wiring with
                        | None -> event
@@ -16656,7 +17519,7 @@ let serve_command args =
                  in
                  close_context ctx;
                  (match result with
-                  | Ok () -> 0
+                  | Ok () -> !serve_signal_exit_code
                   | Error message ->
                       prerr_endline message;
                       1)))
@@ -16792,6 +17655,7 @@ let clack_log symbol message = Printf.printf "%s  %s\n%!" symbol message
 
 let mcp_registry ctx =
   Mcp_wiring.of_config ~directory:(Sys.getcwd ()) ~version
+    ~managed:(Managed_policy.statements_of_entries ctx.config_entries)
     ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
     ?kv_db:(Option.map Store_wiring.db ctx.wired)
     ?workspace_id:None (* local location: workspaceID undefined *)
@@ -18567,34 +19431,6 @@ let debug_paths_command args =
                       "Invalid value for argument <name>: \"%s\". Expected: \"db\" | \"home\" | \"data\" | \"config\" | \"cache\" | \"state\" | \"tmp\" | \"bin\" | \"log\" | \"repos\""
                       name)))
 
-let agent_json (agent : Agent.info) =
-  Json.Object
-    ([
-       ("id", Json.String agent.id);
-       ("name", Json.String agent.name);
-       ("mode", Json.String (Agent.mode_to_string agent.mode));
-       ("hidden", Json.Bool agent.hidden);
-     ]
-    @ (match agent.description with
-       | Some description -> [ ("description", Json.String description) ]
-       | None -> [])
-    @
-    match agent.model with
-    | Some ref ->
-        [
-          ( "model",
-            Json.Object
-              ([
-                 ("id", Json.String ref.Model_ref.model_id);
-                 ("providerID", Json.String ref.provider_id);
-               ]
-              @
-              match ref.variant with
-              | Some variant -> [ ("variant", Json.String variant) ]
-              | None -> []) );
-        ]
-    | None -> [])
-
 let debug_agents_command args =
   if has_help args then begin
     print_string debug_agents_help;
@@ -18613,7 +19449,10 @@ let debug_agents_command args =
         let registry = ctx.agents in
         print_endline
           (Stats_debug.debug_agents_output
-             (List.map agent_json (Agent.list registry)));
+             (Agent.list registry
+              |> List.sort (fun (a : Agent.info) (b : Agent.info) ->
+                     String.compare a.id b.id)
+              |> List.map server_agent_json));
         close_context ctx;
         0
 
@@ -18628,6 +19467,10 @@ let config_entry_json = function
   | Config_load.Directory path ->
       Json.Object
         [ ("type", Json.String "directory"); ("path", Json.String path) ]
+  | Config_load.Integration { info; _ } ->
+      Json.Object
+        [ ("type", Json.String "document");
+          ("info", Config.info_to_json info) ]
 
 let debug_config_command args =
   if has_help args then begin

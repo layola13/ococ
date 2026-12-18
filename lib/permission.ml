@@ -318,6 +318,31 @@ type policy =
 let empty = Rules []
 let from_rules rulesets = Rules (List.concat rulesets)
 
+(* Session permissions are stored as the wire JSON rule list
+   [{action,resource,effect}]; malformed entries drop. *)
+let rules_of_json = function
+  | Some (Json.Array items) ->
+      List.filter_map
+        (fun item ->
+          match
+            ( Json.find "action" item,
+              Json.find "resource" item,
+              Json.find "effect" item )
+          with
+          | Some (Json.String action), Some (Json.String resource),
+            Some (Json.String effect) -> (
+              match effect_of_string effect with
+              | Some effect -> Some { action; resource; effect }
+              | None -> None)
+          | _ -> None)
+        items
+  | _ -> []
+
+(* permission.ts configured policy: agent rules ++ session rules,
+   last match wins. *)
+let policy_for agent_rules session_permissions =
+  from_rules [ agent_rules; rules_of_json session_permissions ]
+
 let is_empty = function Rules [] -> true | _ -> false
 
 let override base rulesets =
@@ -642,6 +667,111 @@ let noninteractive_requested_message (request : request) =
   Printf.sprintf "permission requested: %s (%s); auto-rejecting" request.action
     (String.concat ", " request.resources)
 
+
+(* ---------- managed policy (managed-policy.ts) ---------- *)
+
+(* Config policy statements in entry order (earliest-loaded first);
+   the earliest match wins, so a managed deny cannot be lifted by a
+   later user/project allow. *)
+type managed_statement = {
+  m_action : string;
+  m_resource : string;
+  m_effect : string; (* allow | deny *)
+  m_message : string;
+}
+
+let policy_blocked_message organization =
+  match organization with
+  | Some name when name <> "" -> "Blocked by " ^ name ^ "'s policy"
+  | Some _ -> "Blocked by your organization's policy"
+  | None -> "Blocked by configuration policy"
+
+let managed_match ?options ?tool_action ?tool_resource statements action
+    resource =
+  List.find_opt
+    (fun statement ->
+      statement.m_action = action
+      && wildcard_match
+           ~ignore_case:
+             (ignores_case ?options
+                (Option.value tool_action ~default:action)
+                tool_resource)
+           resource statement.m_resource)
+    statements
+
+let managed_decision statements action resource =
+  match managed_match statements action resource with
+  | Some statement -> statement.m_effect
+  | None -> "allow"
+
+type managed_tool_decision = Managed_deny of string | Managed_ask
+
+let opaque_shell_denied statements action =
+  let relevant =
+    List.find_opt
+      (fun statement ->
+        statement.m_action = action
+        &&
+        if statement.m_effect = "allow" then
+          statement.m_resource = "*" || statement.m_resource = "shell:*"
+        else
+          statement.m_resource = "*"
+          || (String.length statement.m_resource >= 6
+             && String.sub statement.m_resource 0 6 = "shell:"))
+      statements
+  in
+  match relevant with
+  | Some statement -> statement.m_effect = "deny"
+  | None -> false
+
+(* tool.use deny outranks experimental.tool.auto deny (fresh ask). *)
+let managed_tool_policy ?options statements (request : request) =
+  let denied =
+    List.find_map
+      (fun resource ->
+        match
+          managed_match ?options ~tool_action:request.action ~tool_resource:resource statements "tool.use"
+            (request.action ^ ":" ^ resource)
+        with
+        | Some statement when statement.m_effect = "deny" ->
+            Some statement.m_message
+        | _ -> None)
+      request.resources
+  in
+  match denied with
+  | Some message -> Some (Managed_deny message)
+  | None ->
+    let auto_denied =
+      List.exists
+        (fun resource ->
+          match
+            managed_match ?options ~tool_action:request.action ~tool_resource:resource statements "experimental.tool.auto"
+              (request.action ^ ":" ^ resource)
+          with
+          | Some statement -> statement.m_effect = "deny"
+          | None -> false)
+        request.resources
+    in
+    if auto_denied then Some Managed_ask
+    else if
+      request.action = "shell"
+      && List.mem_assoc "reason" request.metadata
+      && (opaque_shell_denied statements "tool.use"
+         || opaque_shell_denied statements "experimental.tool.auto")
+    then Some Managed_ask
+    else None
+
+let managed_save_denied ?options statements (request : request) =
+  List.exists
+    (fun resource ->
+      match
+        managed_match ?options ~tool_action:request.action ~tool_resource:resource statements "experimental.permission.save"
+          (request.action ^ ":" ^ resource)
+      with
+      | Some statement -> statement.m_effect = "deny"
+      | None -> false)
+    (request.resources @ Option.value request.save ~default:[])
+
 (* ---------- assert decision ---------- *)
 
 type decision =
@@ -652,7 +782,8 @@ type decision =
 (* evaluateInput core: configured rules first (deny wins), saved
    approvals settle asks, unattended rules settle asks for work
    nobody is present to answer, otherwise ask. *)
-let decide ?options ?unattended ~policy ~saved (request : request) =
+let decide ?options ?unattended ?(managed = []) ~policy ~saved
+    (request : request) =
   let base_effect =
     evaluate_all ?options policy request.action request.resources
   in
@@ -665,7 +796,37 @@ let decide ?options ?unattended ~policy ~saved (request : request) =
         reason = request.message;
       }
   else
-    let effective = fallback policy (saved_policy saved) in
+    match managed_tool_policy ?options managed request with
+    | Some (Managed_deny message) ->
+        Denied
+          {
+            rules = relevant policy request.action;
+            permission = request.action;
+            resources = request.resources;
+            reason = Some message;
+          }
+    | Some Managed_ask -> (
+        match unattended with
+        | None -> Asking { request with required = true; save = None }
+        | Some _ ->
+            Denied
+              {
+                rules = relevant policy request.action;
+                permission = request.action;
+                resources = request.resources;
+                reason =
+                  Some
+                    (Printf.sprintf
+                       "Permission %s needs approval, and nobody is \
+                        present to give it"
+                       request.action);
+              })
+    | None ->
+    let save_denied = managed_save_denied ?options managed request in
+    let request = if save_denied then { request with save = None } else request in
+    let effective =
+      if save_denied then policy else fallback policy (saved_policy saved)
+    in
     let effect =
       evaluate_all ?options effective request.action request.resources
     in
@@ -801,6 +962,17 @@ type waiter = {
 
 let waiter_seq = ref 0
 
+(* Bus publication seam: the serve producer registers here so
+   permission.asked/replied reach SSE subscribers (original
+   ephemeral bus events); headless surfaces leave it unset. *)
+type event =
+  | Asked of request
+  | Replied of { session_id : string; request_id : string; reply : reply }
+
+let event_hook : (event -> unit) ref = ref (fun _ -> ())
+let set_event_hook hook = event_hook := hook
+let emit_event event = try !event_hook event with _ -> ()
+
 let waiters : (string, waiter) Hashtbl.t = Hashtbl.create 16
 let waiters_mutex = Mutex.create ()
 let waiters_cond = Condition.create ()
@@ -837,6 +1009,7 @@ let register_pending request =
       { request; seq = !waiter_seq; answer = None }
   end;
   Mutex.unlock waiters_mutex;
+  if not exists then emit_event (Asked request);
   not exists
 
 let remove_pending request_id =
@@ -886,6 +1059,7 @@ let resolve_pending ~request_id ~reply ?message () =
       Mutex.unlock waiters_mutex;
       false
   | Some waiter ->
+      let answered = ref [ waiter ] in
       waiter.answer <- Some (reply, message);
       (if reply = Always && not waiter.request.required then
          match waiter.request.save with
@@ -906,7 +1080,10 @@ let resolve_pending ~request_id ~reply ?message () =
                                 resource pattern)
                             save)
                         other.request.resources
-                 then other.answer <- Some (Always, message))
+                 then begin
+                  other.answer <- Some (Always, message);
+                  answered := other :: !answered
+                end)
                waiters
          | _ -> ());
       (if reply = Reject then
@@ -920,25 +1097,44 @@ let resolve_pending ~request_id ~reply ?message () =
                | None, None -> true
                | _ -> false
              then
-               if other.answer = None then
-                 other.answer <- Some (Reject, message))
+               if other.answer = None then begin
+                 other.answer <- Some (Reject, message);
+                 answered := other :: !answered
+               end)
            waiters);
       Condition.broadcast waiters_cond;
+      let answered = !answered in
       Mutex.unlock waiters_mutex;
+      List.iter
+        (fun waiter ->
+          match waiter.answer with
+          | Some (reply, _) ->
+              emit_event
+                (Replied
+                   {
+                     session_id = waiter.request.session_id;
+                     request_id = waiter.request.id;
+                     reply;
+                   })
+          | None -> ())
+        answered;
       true
 
 (* Block until the ask is answered through [resolve_pending]. *)
 let wait_reply request =
   Mutex.lock waiters_mutex;
-  let waiter =
+  let waiter, fresh =
     match Hashtbl.find_opt waiters request.id with
-    | Some waiter -> waiter
+    | Some waiter -> (waiter, false)
     | None ->
         incr waiter_seq;
         let waiter = { request; seq = !waiter_seq; answer = None } in
         Hashtbl.replace waiters request.id waiter;
-        waiter
+        (waiter, true)
   in
+  Mutex.unlock waiters_mutex;
+  if fresh then emit_event (Asked request);
+  Mutex.lock waiters_mutex;
   while waiter.answer = None do
     Condition.wait waiters_cond waiters_mutex
   done;

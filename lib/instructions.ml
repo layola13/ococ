@@ -151,11 +151,19 @@ let render_update previous current =
 
 (* --- configured instruction sources (paths, globs, URLs) --- *)
 
+(* URL.canParse with protocol http:/https: scheme is case-insensitive,
+   surrounding whitespace is trimmed by the URL parser, and the
+   slashes are optional (http:host/path parses). *)
 let is_url source =
-  let prefix length text =
-    String.length source >= length && String.sub source 0 length = text
-  in
-  prefix 7 "http://" || prefix 8 "https://"
+  let trimmed = String.trim source in
+  match String.index_opt trimmed ':' with
+  | Some colon when colon > 0 ->
+      let scheme =
+        String.lowercase_ascii (String.sub trimmed 0 colon)
+      in
+      (scheme = "http" || scheme = "https")
+      && colon + 1 < String.length trimmed
+  | _ -> false
 
 let has_glob text =
   String.exists (fun c -> c = '*' || c = '?' || c = '[') text
@@ -333,7 +341,15 @@ type skill = {
   path : string;
   content : string;
   files : (string * string) list;
+  origin_server : string option;
 }
+
+let instructions_text skill =
+  match skill.origin_server with
+  | Some server ->
+      "This skill comes from MCP server \"" ^ server
+      ^ "\", not from this machine.\n\n" ^ skill.content
+  | None -> skill.content
 
 type source =
   | Directory_source of string
@@ -1180,6 +1196,14 @@ type frontmatter = {
    content as body. *)
 let parse_markdown content =
   Hashtbl.clear yaml_anchors;
+  (* gray-matter strips a UTF-8 BOM before frontmatter detection. *)
+  let content =
+    if
+      String.length content >= 3
+      && content.[0] = '\xef' && content.[1] = '\xbb' && content.[2] = '\xbf'
+    then String.sub content 3 (String.length content - 3)
+    else content
+  in
   let lines = String.split_on_char '\n' content in
   let strip_cr line =
     if line <> "" && line.[String.length line - 1] = '\r' then
@@ -1683,6 +1707,7 @@ let parse_skill_file ~directory ~filepath content =
               path = filepath;
               content = body;
               files = [];
+              origin_server = None;
             })
 
 let load_skill_directory directory =
@@ -1783,7 +1808,7 @@ let to_model_output skill files =
        "<skill_content name=\"" ^ skill.name ^ "\">";
        "# Skill: " ^ skill.name;
        "";
-       trim skill.content;
+       trim (instructions_text skill);
        "";
        "Base directory for this skill: " ^ directory;
        "Relative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.";

@@ -89,6 +89,78 @@ let make_state () =
 
 let attach_snapshot state snapshot = state.snapshot := Some snapshot
 
+(* codemode repl.ts projector wiring: forget drops warm bindings
+   (host registry lives in cli, registered through this hook);
+   fork/releaseFrom operate on the persisted rows here. *)
+let repl_forget_hook : (string -> unit) ref = ref (fun _ -> ())
+let repl_cancel_hook : (string -> unit) ref = ref (fun _ -> ())
+let repl_cancel session_id = !repl_cancel_hook session_id
+
+let repl_forget session_id = !repl_forget_hook session_id
+
+let repl_delete_persisted db session_id =
+  ignore
+    (Sqlite_store.exec db
+       ("DELETE FROM codemode_repl_session WHERE session_id = "
+       ^ Sqlite_store.sql_text session_id ^ ";"));
+  ignore
+    (Sqlite_store.exec db
+       ("DELETE FROM codemode_repl_blob_ref WHERE session_id = "
+       ^ Sqlite_store.sql_text session_id ^ ";"));
+  ignore
+    (Sqlite_store.exec db
+       "DELETE FROM codemode_repl_blob WHERE hash NOT IN (SELECT hash FROM codemode_repl_blob_ref);")
+
+let repl_fork_sql db ~source_id ~target_id ~through_seq =
+  repl_forget target_id;
+  if source_id <> target_id then
+    match
+      Sqlite_store.query_one db [ "visible_seq" ]
+        ("FROM codemode_repl_session WHERE session_id = "
+        ^ Sqlite_store.sql_text source_id)
+    with
+    | Ok (Some [ Some visible ]) -> (
+        match int_of_string_opt visible with
+        | Some visible when visible <= through_seq ->
+            repl_delete_persisted db target_id;
+            ignore
+              (Sqlite_store.exec db
+                 (Printf.sprintf
+                    "INSERT INTO codemode_repl_session (session_id, visible_seq, root_blob, bytes, metadata, time_updated) SELECT %s, visible_seq, root_blob, bytes, metadata, time_updated FROM codemode_repl_session WHERE session_id = %s ON CONFLICT(session_id) DO UPDATE SET visible_seq = excluded.visible_seq, root_blob = excluded.root_blob, bytes = excluded.bytes, metadata = excluded.metadata, time_updated = excluded.time_updated;"
+                    (Sqlite_store.sql_text target_id)
+                    (Sqlite_store.sql_text source_id)));
+            ignore
+              (Sqlite_store.exec db
+                 (Printf.sprintf
+                    "INSERT OR IGNORE INTO codemode_repl_blob_ref (session_id, hash) SELECT %s, hash FROM codemode_repl_blob_ref WHERE session_id = %s;"
+                    (Sqlite_store.sql_text target_id)
+                    (Sqlite_store.sql_text source_id)))
+        | _ -> ())
+    | _ -> ()
+
+let repl_release_from_sql db ~session_id ~seq =
+  repl_forget session_id;
+  match
+    Sqlite_store.query_one db [ "visible_seq" ]
+      ("FROM codemode_repl_session WHERE session_id = "
+      ^ Sqlite_store.sql_text session_id)
+  with
+  | Ok (Some [ Some visible ]) -> (
+      match int_of_string_opt visible with
+      | Some visible when visible >= seq ->
+          repl_delete_persisted db session_id
+      | _ -> ())
+  | _ -> ()
+
+(* projector.ts repl.fork for the fork paths that do not go
+   through Session_deep.fork (run/mini, ACP): share the snapshot
+   only when forked at or after its latest cell; an empty fork
+   (through_seq None) is a no-op. *)
+let repl_fork db ~source_id ~target_id ~through_seq =
+  match through_seq with
+  | None -> ()
+  | Some through_seq -> repl_fork_sql db ~source_id ~target_id ~through_seq
+
 (* Execution ownership seam: the runner marks a session active
    while it drains; revert stage/clear/commit reject busy
    sessions and move takes the inbox handoff for active ones. *)
@@ -676,7 +748,9 @@ let fork state store ~session_id ~before ~default_location =
                  | [] -> -1
                in
                Sqlite_store.instruction_fork_seed db ~parent_id:session_id
-                 ~child_id:(Session.id forked) ~copied_seq
+                 ~child_id:(Session.id forked) ~copied_seq;
+               repl_fork_sql db ~source_id:session_id
+                 ~target_id:(Session.id forked) ~through_seq:copied_seq
            | None -> ());
           let location =
             Option.value (location_of state session_id)
@@ -904,6 +978,8 @@ let stage_revert state store ~session_id ~message_id ?(files = true) () =
                   files = Some files_json;
                 };
             Session.touch session;
+            repl_cancel session_id;
+            repl_forget session_id;
             Ok revert)
 
 let clear_revert state store ~session_id =
@@ -935,6 +1011,7 @@ let clear_revert state store ~session_id =
          session.Session.revert <- None;
          Session.touch session
      | None -> ());
+    repl_forget session_id;
     Ok ()
   end
 
@@ -987,6 +1064,16 @@ let commit_revert state store ~session_id =
             in
             (match boundary_index with
              | Some index ->
+                 (match !(state.db) with
+                  | Some db -> (
+                      match
+                        Sqlite_store.message_seq db session_id
+                          revert.message_id
+                      with
+                      | Some seq ->
+                          repl_release_from_sql db ~session_id ~seq
+                      | None -> repl_forget session_id)
+                  | None -> repl_forget session_id);
                  let kept =
                    List.filteri (fun i _ -> i < index) history
                  in
@@ -1087,6 +1174,17 @@ let form_list state ?session_id () =
     !(state.form_order)
 
 let form_get state id = Hashtbl.find_opt state.forms id
+
+(* Bus publication seam (form.created/replied/cancelled ephemeral
+   events): the serve producer registers here. *)
+type form_event =
+  | Form_created of form_entry
+  | Form_replied of form_entry * (string * Json.t) list
+  | Form_cancelled of form_entry
+
+let form_event_hook : (form_event -> unit) ref = ref (fun _ -> ())
+let set_form_event_hook hook = form_event_hook := hook
+let emit_form_event event = try !form_event_hook event with _ -> ()
 
 let field_key field =
   match Json.find "key" field with
@@ -1223,6 +1321,7 @@ let form_create state ~id ~session_id ~title ~metadata ~fields =
         in
         Hashtbl.replace state.forms id entry;
         state.form_order := !(state.form_order) @ [ id ];
+        emit_form_event (Form_created entry);
         Ok entry
 
 (* validateAnswer helpers *)
@@ -1493,6 +1592,7 @@ let form_reply state ~id ~answer =
                   ("status", Json.String "answered");
                   ("answer", Json.Object answer);
                 ];
+            emit_form_event (Form_replied (entry, answer));
             Ok ()
 
 let form_cancel state ~id ~message =
@@ -1509,6 +1609,7 @@ let form_cancel state ~id ~message =
             match message with
             | Some message -> [ ("message", Json.String message) ]
             | None -> []);
+        emit_form_event (Form_cancelled entry);
         Ok ()
       end
 

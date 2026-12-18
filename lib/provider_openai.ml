@@ -42,11 +42,19 @@ type part = Ai_core.Content_part.t
 
 type message =
   | System of string
+  (* Chronological system update (history System message):
+     Chat wraps it as user text, Responses lowers developer,
+     Anthropic native/wrapped. Leading request.system stays
+     System. *)
+  | System_update of string
   | User of string
   | User_content of part list
   | Assistant of {
       text : string;
       reasoning : string option;
+      (* Per-part reasoning with native metadata for Responses
+         encrypted/id replay; empty falls back to [reasoning]. *)
+      reasoning_parts : (string * (string * Message.json) list option) list;
       tool_calls : tool_call list;
     }
   | Tool_result of { id : string; content : string }
@@ -376,10 +384,26 @@ let lower_user_content marker parts =
                lower_media_part asset filename)
          parts)
 
+(* shared.ts wrapSystemUpdate: XML-escaped wrapper. *)
+let wrap_system_update text =
+  let escape =
+    String.concat ""
+      (List.map
+         (function
+           | '&' -> "&amp;"
+           | '<' -> "&lt;"
+           | '>' -> "&gt;"
+           | c -> String.make 1 c)
+         (List.of_seq (String.to_seq text)))
+  in
+  "<system-update>\n" ^ escape ^ "\n</system-update>"
+
 let lower_message ?(custom = []) ?(groq = false) = function
   | System text -> obj [ ("role", str "system"); ("content", str text) ]
+  | System_update text ->
+      obj [ ("role", str "user"); ("content", str (wrap_system_update text)) ]
   | User text -> obj [ ("role", str "user"); ("content", str text) ]
-  | Assistant { text; reasoning; tool_calls } ->
+  | Assistant { text; reasoning; tool_calls; _ } ->
       let fields =
         [
           ("role", str "assistant");
@@ -513,8 +537,14 @@ let text_content text marker =
 
 let lower_message_cached ?(custom = []) ?(groq = false) marker = function
   | System text -> obj [ ("role", str "system"); ("content", text_content text marker) ]
+  | System_update text ->
+      obj
+        [
+          ("role", str "user");
+          ("content", text_content (wrap_system_update text) marker);
+        ]
   | User text -> obj [ ("role", str "user"); ("content", text_content text marker) ]
-  | Assistant { text; reasoning; tool_calls } ->
+  | Assistant { text; reasoning; tool_calls; _ } ->
       let fields =
         [
           ("role", str "assistant");
@@ -713,6 +743,7 @@ let abstract_part kind : Cache.part = { kind; cache = None }
 
 let abstract_message = function
   | System _ -> { Cache.role = "system"; content = [ abstract_part "text" ]; marker = false }
+  | System_update _ -> { Cache.role = "user"; content = [ abstract_part "text" ]; marker = false }
   | User _ -> { Cache.role = "user"; content = [ abstract_part "text" ]; marker = false }
   | User_content parts ->
       {
@@ -725,7 +756,7 @@ let abstract_message = function
             parts;
         marker = false;
       }
-  | Assistant { text; reasoning; tool_calls } ->
+  | Assistant { text; reasoning; tool_calls; _ } ->
       {
         Cache.role = "assistant";
         content =
@@ -822,7 +853,7 @@ let cache_markers request =
                 | Assistant { text; reasoning; _ } ->
                     if text = "" then None
                     else Some (if reasoning = None then 0 else 1)
-                | System _ | User _ | Tool_result _
+                | System _ | System_update _ | User _ | Tool_result _
                 | Tool_result_content _ ->
                     Some 0
                 | Assistant_compaction _ | Effort_update _ -> None
@@ -857,13 +888,88 @@ let body request =
       ("model", str request.model);
       ( "messages",
         Message.Array
-          (List.concat
-             (List.mapi
-                (fun index message ->
-                  lower_messages_cached ~custom ~groq:request.groq
-                    (Option.join (List.assoc_opt index message_markers))
-                    message)
-                request.messages)) );
+          (let lowered =
+             List.mapi
+               (fun index message ->
+                 ( message,
+                   lower_messages_cached ~custom ~groq:request.groq
+                     (Option.join (List.assoc_opt index message_markers))
+                     message ))
+               request.messages
+           in
+           (* openai-chat.ts lowerMessages: a system update merges
+              into the previous user turn (string concat or array
+              append); otherwise it stands as its own user turn. *)
+           List.fold_left
+             (fun acc (message, items) ->
+               match (message, items, List.rev acc) with
+               | System_update _, [ item ], previous :: rest
+                 when string_field "role" previous = Some "user" -> (
+                   let update_text =
+                     match field "content" item with
+                     | Some (Message.String text) -> Some text
+                     | Some (Message.Array [ part ]) ->
+                         string_field "text" part
+                     | _ -> None
+                   in
+                   match (update_text, field "content" previous) with
+                   | Some text, Some (Message.String content) ->
+                       let has_marker =
+                         match field "content" item with
+                         | Some (Message.Array _) -> true
+                         | _ -> false
+                       in
+                       let merged =
+                         if has_marker then
+                           obj
+                             [
+                               ("role", str "user");
+                               ( "content",
+                                 Message.Array
+                                   [
+                                     obj
+                                       [
+                                         ("type", str "text");
+                                         ("text", str content);
+                                       ];
+                                     (match field "content" item with
+                                      | Some (Message.Array [ part ]) ->
+                                          part
+                                      | _ ->
+                                          obj
+                                            [
+                                              ("type", str "text");
+                                              ("text", str text);
+                                            ]);
+                                   ] );
+                             ]
+                         else
+                           obj
+                             [
+                               ("role", str "user");
+                               ("content", str (content ^ "\n" ^ text));
+                             ]
+                       in
+                       List.rev rest @ [ merged ]
+                   | Some text, Some (Message.Array parts) ->
+                       let part =
+                         match field "content" item with
+                         | Some (Message.Array [ part ]) -> part
+                         | _ ->
+                             obj
+                               [ ("type", str "text"); ("text", str text) ]
+                       in
+                       List.rev rest
+                       @ [
+                           obj
+                             [
+                               ("role", str "user");
+                               ("content", Message.Array (parts @ [ part ]));
+                             ];
+                         ]
+                   | _ -> acc @ items)
+               | _ -> acc @ items)
+             [] lowered) );
     ]
   in
   let fields =
@@ -1111,9 +1217,10 @@ let contains_ci haystack needle =
    error frame pass it as [raw_body]. *)
 let classify ~message ?status ?code ?raw_body ?url ?headers ?retry_after_ms
     ?cause () =
-  let data =
-    Option.map (fun c -> Json.Object [ ("code", Json.String c) ]) code
-  in
+  (* provider-codes.ts: reportedCode comes from the raw body alone;
+     a caller-supplied code is display fallback, never a
+     classification signal. *)
+  let data = None in
   let http =
     match (status, headers) with
     | Some status, Some headers ->
@@ -1136,7 +1243,7 @@ let classify ~message ?status ?code ?raw_body ?url ?headers ?retry_after_ms
     message;
     problem = Provider_error.problem_of_reason reason;
     status;
-    code = (match code with Some _ -> code | None -> reason.code);
+    code = (match reason.code with Some _ -> reason.code | None -> code);
     retry_after_ms = reason.retry_after_ms;
     body = raw_body;
     http;
@@ -1241,7 +1348,7 @@ let sum_tokens values =
 
 let map_usage usage_json =
   match usage_json with
-  | None -> None
+  | None | Some Message.Null -> None
   | Some usage ->
       let input = float_field "prompt_tokens" usage in
       let completion = float_field "completion_tokens" usage in
@@ -1296,6 +1403,12 @@ let map_usage usage_json =
                   -. Option.value (sum_tokens [ cached; cache_write ])
                        ~default:0.))
       in
+      let cost_usd, cost_source =
+        Turn.reported_billing ~cost:(float_field "cost" usage)
+          ~copilot_nano_aiu:
+            (Option.bind (field "copilot_usage" usage)
+               (float_field "total_nano_aiu"))
+      in
       Some
         {
           Turn.empty_usage with
@@ -1309,6 +1422,8 @@ let map_usage usage_json =
             (match total with
              | Some _ -> total
              | None -> sum_tokens [ input; output ]);
+          cost_usd;
+          cost_source;
         }
 
 let reasoning_delta delta =
@@ -1468,10 +1583,33 @@ let finish_events parser =
         status = None;
         code = None; retry_after_ms = None; body = None; http = None; cause = None;
       }
+  else if
+    (* openai-chat.ts: pending tools (missing id/name) are an error
+       at finish, except length/content-filter truncation, which
+       drops every tool call unconfirmed. *)
+    (match parser.finish with
+     | Some { Turn.reason = Turn.Length | Turn.Content_filter; _ } -> false
+     | _ -> true)
+    && List.exists
+         (fun tool -> tool.id = None || tool.name = None)
+         (sorted_tools parser)
+  then
+    Error
+      {
+        message = "OpenAI Chat tool call delta is missing id or name";
+        problem = "invalid-output";
+        status = None;
+        code = None; retry_after_ms = None; body = None; http = None; cause = None;
+      }
   else begin
     let events = ref [] in
     let push e = events := e :: !events in
-    let tools = sorted_tools parser in
+    let incomplete_tools =
+      match parser.finish with
+      | Some { Turn.reason = Turn.Length | Turn.Content_filter; _ } -> true
+      | _ -> false
+    in
+    let tools = if incomplete_tools then [] else sorted_tools parser in
     let has_tool_calls = tools <> [] in
     if parser.reasoning_open then begin
       push
@@ -1524,7 +1662,7 @@ let step_inner parser payload =
           }
     | Some json -> (
         match field "error" json with
-        | Some error_json ->
+        | Some (Message.Object _ as error_json) ->
             let message =
               Option.value (string_field "message" error_json) ~default:""
             in
@@ -1536,7 +1674,7 @@ let step_inner parser payload =
               | _ -> (None, None)
             in
             Error (classify ~message ?status ?code ~raw_body:payload ())
-        | None -> (
+        | Some Message.Null | None -> (
             let choice =
               match field "choices" json with
               | Some (Message.Array (first :: _)) -> Some first
@@ -1553,6 +1691,7 @@ let step_inner parser payload =
             (match usage with
              | Some _ -> parser.usage <- usage
              | None -> ());
+            let had_finish = parser.finish <> None in
             let raw_finish =
               Option.bind choice (fun c -> string_field "finish_reason" c)
             in
@@ -1638,16 +1777,90 @@ let step_inner parser payload =
                   | Some (Message.Array items) -> items
                   | _ -> []
                 in
+                if
+                  had_finish
+                  && List.exists
+                       (fun tool_json ->
+                         (match string_field "id" tool_json with
+                          | Some id -> id <> ""
+                          | None -> false)
+                         || (match
+                               Option.bind (field "function" tool_json)
+                                 (string_field "name")
+                             with
+                             | Some name -> name <> ""
+                             | None -> false)
+                         || (match
+                               Option.bind (field "function" tool_json)
+                                 (string_field "arguments")
+                             with
+                             | Some args -> args <> ""
+                             | None -> false)
+                         || (match
+                               Option.bind (field "custom" tool_json)
+                                 (string_field "input")
+                             with
+                             | Some input -> input <> ""
+                             | None -> false))
+                       tool_deltas
+                then
+                  Error
+                    {
+                      message =
+                        "OpenAI Chat received content after the finish reason";
+                      problem = "invalid-output";
+                      status = None;
+                      code = None;
+                      retry_after_ms = None;
+                      body = Some payload;
+                      http = None;
+                      cause = None;
+                    }
+                else begin
                 List.iteri
                   (fun position tool_json ->
                     let index =
                       match int_field "index" tool_json with
                       | Some i -> i
                       | None ->
-                          if List.length tool_deltas > 1 then position
-                          else
-                            Option.value parser.latest_tool_index
-                              ~default:position
+                          (* toolIndexByID: durable identity first,
+                             then batch position / latest; a new id
+                             landing on a different call's slot opens
+                             a fresh index. *)
+                          let incoming_id =
+                            match string_field "id" tool_json with
+                            | Some id when id <> "" -> Some id
+                            | _ -> None
+                          in
+                          let matched =
+                            Option.bind incoming_id (fun id ->
+                                Hashtbl.fold
+                                  (fun idx tool acc ->
+                                    match acc with
+                                    | Some _ -> acc
+                                    | None ->
+                                        if tool.id = Some id then Some idx
+                                        else None)
+                                  parser.tools None)
+                          in
+                          (match matched with
+                           | Some idx -> idx
+                           | None ->
+                               let fallback =
+                                 if List.length tool_deltas > 1 then position
+                                 else
+                                   Option.value parser.latest_tool_index
+                                     ~default:position
+                               in
+                               (match
+                                  ( incoming_id,
+                                    Hashtbl.find_opt parser.tools fallback )
+                                with
+                                | Some id, Some existing
+                                  when existing.id <> None
+                                       && existing.id <> Some id ->
+                                    parser.next_tool_index
+                                | _ -> fallback))
                     in
                     parser.latest_tool_index <- Some index;
                     parser.next_tool_index <-
@@ -1738,7 +1951,16 @@ let step_inner parser payload =
                          end
                      | _ -> Buffer.add_string tool.input fragment))
                   tool_deltas;
-                Ok (List.rev !events)))
+                Ok (List.rev !events)
+                end)
+        | Some _ ->
+            Error
+              {
+                message = "Invalid openai-chat stream event";
+                problem = "invalid-output";
+                status = None;
+                code = None; retry_after_ms = None; body = Some payload; http = None; cause = None;
+              })
 
 (* Parse a whole SSE body (framing.sseWithDone) into neutral events. *)
 let step parser payload =

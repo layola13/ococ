@@ -255,6 +255,10 @@ type context = {
   (* Persist a newly saved always rule (permission/saved.ts). *)
   mutable on_save : string -> string -> unit;
   unattended : Permission.ruleset option;
+  (* Managed config policies (managed-policy.ts), earliest first.
+     A thunk so config reload is seen on the next evaluation, as
+     permission.ts re-reads config.entries() per ask. *)
+  managed : unit -> Permission.managed_statement list;
   (* Asked only when policy evaluation says ask. The reply carries
      optional feedback: reject with feedback is Corrected (the
      model continues), reject without is Declined (the turn
@@ -387,7 +391,7 @@ type context = {
 }
 
 let make_context ~cwd ~session_id ?message_id ?(policy = Permission.empty)
-    ?(saved = ref []) ?unattended
+    ?(saved = ref []) ?unattended ?(managed = []) ?managed_fn
     ?(ask =
       fun _ -> (Permission.Reject, Some Permission.permission_rejected_feedback))
     ?(last_step = false) ?ends_turn_tool ?formatter ?(codemode = false)
@@ -409,6 +413,8 @@ let make_context ~cwd ~session_id ?message_id ?(policy = Permission.empty)
     saved;
     on_save;
     unattended;
+    managed =
+      (match managed_fn with Some fn -> fn | None -> fun () -> managed);
     ask;
     last_step;
     ends_turn_tool;
@@ -540,7 +546,7 @@ let authorize_with_metadata_locked context call ~action ~resources ~metadata
       ?files ()
   in
   match
-    Permission.decide ?unattended:context.unattended ~policy:context.policy
+    Permission.decide ?unattended:context.unattended ~managed:(context.managed ()) ~policy:context.policy
       ~saved:!(context.saved) request
   with
   | Permission.Allowed -> true
@@ -589,7 +595,7 @@ let allows context ~action ~resources =
       ~save:[ "*" ] ()
   in
   match
-    Permission.decide ?unattended:context.unattended ~policy:context.policy
+    Permission.decide ?unattended:context.unattended ~managed:(context.managed ()) ~policy:context.policy
       ~saved:!(context.saved) request
   with
   | Permission.Allowed -> true
@@ -694,29 +700,29 @@ let req_string decoder field =
   match List.assoc_opt field decoder.fields with
   | Some (Message.String value) -> value
   | Some _ ->
-      issue decoder field "Expected a string";
+      issue decoder field "Expected string";
       ""
   | None ->
-      issue decoder field "is missing";
+      issue decoder field "Missing key";
       ""
 
 let opt_string decoder field =
   match List.assoc_opt field decoder.fields with
-  | None | Some Message.Null -> None
+  | None -> None
   | Some (Message.String value) -> Some value
   | Some _ ->
-      issue decoder field "Expected a string";
+      issue decoder field "Expected string";
       None
 
 let opt_bool decoder field =
   match List.assoc_opt field decoder.fields with
-  | None | Some Message.Null -> None
+  | None -> None
   | Some (Message.Bool value) -> Some value
   | Some _ ->
-      issue decoder field "Expected a boolean";
+      issue decoder field "Expected boolean";
       None
 
-let opt_int ?min ?(min_message = "Expected a non-negative integer") decoder field =
+let opt_int ?min ?(min_message = "Expected a value greater than or equal to 0") decoder field =
   let check value =
     match min with
     | Some min when value < min ->
@@ -725,12 +731,12 @@ let opt_int ?min ?(min_message = "Expected a non-negative integer") decoder fiel
     | _ -> Some value
   in
   match List.assoc_opt field decoder.fields with
-  | None | Some Message.Null -> None
+  | None -> None
   | Some (Message.Int value) -> check value
   | Some (Message.Float value) when Float.is_integer value ->
       check (int_of_float value)
   | Some _ ->
-      issue decoder field "Expected an integer";
+      issue decoder field "Expected integer";
       None
 
 let finish_decode name input decoder build =
@@ -889,7 +895,7 @@ let execute_glob context call input =
       let path = opt_string decoder "path" in
       let hidden = opt_bool decoder "hidden" in
       let limit =
-        opt_int ~min:1 ~min_message:"Expected a positive integer" decoder
+        opt_int ~min:1 ~min_message:"Expected a value greater than or equal to 1" decoder
           "limit"
       in
       (match
@@ -899,8 +905,9 @@ let execute_glob context call input =
        | Error message -> failed call "tool.execution" message
        | Ok tool_input -> (
            let authorize (request : Tool_glob.permission_request) =
-             authorize context call ~action:request.action
-               ~resources:request.resources ~save:(Some request.save)
+             authorize_with_metadata context call ~action:request.action
+               ~resources:request.resources ~metadata:request.metadata
+               ~save:(Some request.save) ()
            in
            match Tool_glob.execute ~cwd:context.cwd ~authorize tool_input with
            | Error message -> failed call "tool.execution" message
@@ -936,12 +943,14 @@ let execute_grep context call input =
   | Error message -> failed call "tool.execution" message
   | Ok decoder ->
       let pattern = req_string decoder "pattern" in
+      if pattern = "" && decoder.issues = [] then
+        issue decoder "pattern" "Pattern must not be empty";
       let path = opt_string decoder "path" in
       let include_ = opt_string decoder "include" in
       let literal = opt_bool decoder "literal" in
       let case_sensitive = opt_bool decoder "caseSensitive" in
       let limit =
-        opt_int ~min:1 ~min_message:"Expected a positive integer" decoder
+        opt_int ~min:1 ~min_message:"Expected a value greater than or equal to 1" decoder
           "limit"
       in
       (match
@@ -958,8 +967,9 @@ let execute_grep context call input =
        | Error message -> failed call "tool.execution" message
        | Ok tool_input -> (
            let authorize (request : Tool_grep.permission_request) =
-             authorize context call ~action:request.action
-               ~resources:request.resources ~save:(Some request.save)
+             authorize_with_metadata context call ~action:request.action
+               ~resources:request.resources ~metadata:request.metadata
+               ~save:(Some request.save) ()
            in
            match Tool_grep.execute ~cwd:context.cwd ~authorize tool_input with
            | Error message -> failed call "tool.execution" message
@@ -1088,12 +1098,7 @@ let execute_write context call input =
                  (Completed
                     {
                       content = text_content result.output;
-                      metadata =
-                        Some
-                          [
-                            ( "files",
-                              Message.Array [ diff_json result.diff ] );
-                          ];
+                      metadata = None;
                       output = Some (Message.String result.output);
                     })))
 
@@ -1154,13 +1159,15 @@ let execute_shell context call input =
        | Ok tool_input -> (
            let authorize (request : Tool_bash.permission_request) =
              if
-               authorize context call ~action:request.action
-                 ~resources:request.resources ~save:request.save
+               authorize_with_metadata context call ~action:request.action
+                 ~resources:request.resources ~metadata:request.metadata
+                 ~save:request.save ()
              then Ok ()
              else Error ("Permission denied: " ^ request.action)
            in
            match
              Tool_bash.execute ~authorize ~cwd:context.cwd
+               ~has_shell_deny:(Permission.has_deny context.policy "shell")
                ~cancelled:(fun () ->
                  Provider_transport.interrupted ()
                  || Session_execution.is_interrupted context.session_id)
@@ -1234,7 +1241,13 @@ let execute_shell context call input =
                            @ opt_field "pid"
                                (Option.map
                                   (fun pid -> Message.Int pid)
-                                  output.pid));
+                                  output.pid)
+                           @ [ ("truncated", Message.Bool output.truncated) ]
+                           @ opt_field "exit"
+                               (Option.map (fun c -> Message.Int c) output.exit_code)
+                           @ opt_field "signal"
+                               (Option.map (fun s -> Message.String s) output.signal)
+                           @ (if output.timeout then [ ("timeout", Message.Bool true) ] else []));
                       output = Some structured;
                     })))
 
@@ -1278,7 +1291,9 @@ let completed_text call ~content ~metadata ~output =
 
 let execute_todowrite context call input =
   match Tool_task.Todo.input_of_json (json_of_message input) with
-  | Error message -> failed call "tool.execution" message
+  | Error message ->
+      failed call "tool.execution"
+        (invalid_arguments call.name [ ("todos", message) ] input)
   | Ok tool_input -> (
       let authorize (request : Tool_task.permission_request) =
         authorize context call ~action:request.action
@@ -1302,7 +1317,9 @@ let execute_todowrite context call input =
 
 let execute_question context call input =
   match Tool_task.Question.input_of_json (json_of_message input) with
-  | Error message -> failed call "tool.execution" message
+  | Error message ->
+      failed call "tool.execution"
+        (invalid_arguments call.name [ ("questions", message) ] input)
   | Ok tool_input -> (
       match context.question_ask with
       | None ->
@@ -1368,13 +1385,18 @@ let execute_webfetch context call input =
       in
       let timeout =
         match List.assoc_opt "timeout" decoder.fields with
-        | None | Some Message.Null -> None
+        | None -> None
         | Some (Message.Int value) -> Some (float_of_int value)
         | Some (Message.Float value) -> Some value
         | Some _ ->
-            issue decoder "timeout" "Expected a number";
+            issue decoder "timeout" "Expected number";
             None
       in
+      (match timeout with
+       | Some value when not (Float.is_finite value && value > 0. && value <= 120.) ->
+           issue decoder "timeout"
+             "Expected a value greater than 0 and less than or equal to 120"
+       | _ -> ());
       (match
          finish_decode call.name input decoder (fun () ->
              { Tool_web.Webfetch.url; format; timeout })
@@ -1383,8 +1405,9 @@ let execute_webfetch context call input =
        | Ok tool_input -> (
            let authorize (request : Tool_web.permission_request) =
              if
-               authorize context call ~action:request.action
-                 ~resources:request.resources ~save:(Some request.save)
+               authorize_with_metadata context call ~action:request.action
+                 ~resources:request.resources ~metadata:request.metadata
+                 ~save:(Some request.save) ()
              then Ok ()
              else Error ("Permission denied: " ^ request.action)
            in
@@ -1395,7 +1418,7 @@ let execute_webfetch context call input =
              in
              match
                Permission.decide ?unattended:context.unattended
-                 ~policy:context.policy ~saved:!(context.saved)
+                 ~managed:(context.managed ()) ~policy:context.policy ~saved:!(context.saved)
                  permission_request
              with
              | Permission.Denied blocked ->
@@ -1405,7 +1428,8 @@ let execute_webfetch context call input =
            match
              Tool_web.Webfetch.execute ~authorize ~assert_not_denied tool_input
            with
-           | Error message -> failed call "tool.execution" message
+           | Error _message ->
+               failed call "tool.execution" ("Unable to fetch " ^ url)
            | Ok result ->
                completed_text call ~content:result.content
                  ~metadata:
@@ -1514,6 +1538,8 @@ let execute_env_secret context call input =
   | Error message -> failed call "tool.execution" message
   | Ok decoder ->
       let name = req_string decoder "name" in
+      if decoder.issues = [] && not (Tool_hooks.Env_secret.valid_name name)
+      then issue decoder "name" "Expected a valid environment variable name";
       let reason = opt_string decoder "reason" in
       let scope =
         match opt_string decoder "scope" with
@@ -1626,6 +1652,18 @@ let execute_call_inner context call =
                 | _ -> "")
             | _ -> ""
           in
+          if
+            (match call.input with
+             | Message.Object fields ->
+                 (match List.assoc_opt "query" fields with
+                  | Some (Message.String _) -> false
+                  | _ -> true)
+             | _ -> true)
+          then
+            failed call "tool.execution"
+              (invalid_arguments call.name
+                 [ ("query", "Expected string") ] call.input)
+          else begin
           ignore
             (authorize context call ~action:"websearch"
                ~resources:[ query ] ~save:(Some [ "*" ]));
@@ -1637,6 +1675,7 @@ let execute_call_inner context call =
                      "Unable to search the web for " ^ query
                  | _ -> "Unable to search the web")
              | _ -> "Unable to search the web")
+          end
       | "skill" -> execute_skill context call call.input
       | "wait" -> execute_wait context call
       | "cancel" -> execute_cancel context call call.input
