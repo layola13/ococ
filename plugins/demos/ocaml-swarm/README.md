@@ -33,6 +33,7 @@ It does **not** (yet) spawn real parallel ococ subagent sessions/worktrees by it
 
 - **Plan gate**: `/swarm <task>` builds a plan but work does not start until `/swarm approve` (critic posts a review request on the board).
 - **Dependencies**: default tasks form a chain (implement waits for scan, review for implement, verify for review); `todo` tasks with unfinished deps are not assigned.
+- **Parallel lanes**: up to `max_parallel` (default 2) tasks run at once, only when their declared file `scope` is disjoint (empty scope never conflicts).
 - **Gated steps**: `/swarm next` assigns the next eligible task, then gate-checks the current one. A task with no report keeps running (`/swarm report <id> <note>` or `swarm_report`). Failed gates bounce the task back to `todo` with attempt count; after 3 attempts it becomes `blocked`. Passed gates complete the task and record evidence.
 - **Gates** (deterministic, local): `placeholder_scan`, `secret_scan`, `deps_done`. Honest scope: heuristics, not language-aware SAST.
 - **Lessons**: gate failures are recorded as lessons (`/swarm lessons`); the same list is shared with the server tool `swarm_knowledge`. Lessons persist in a project knowledge file (`knowledge.jsonl` next to the state, or `SWARM_KNOWLEDGE_PATH`) and are recalled by later swarms.

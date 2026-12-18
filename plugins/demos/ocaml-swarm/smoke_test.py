@@ -135,6 +135,32 @@ with tempfile.TemporaryDirectory() as td:
     st = json.load(open(state))
     assert any('ses_child1' in e['detail'] for e in st['evidence'])
 
+    # parallel lanes: two tasks with disjoint scopes start together
+    tool(env,'swarm_reset',{})
+    tool(env,'swarm_start',{'task':'parallel work'})
+    tool(env,'swarm_approve',{})
+    st=json.load(open(state))
+    st['tasks']=[
+      {**st['tasks'][0],'status':'done','note':'scan done'},
+      {**st['tasks'][1],'scope':['src/a'],'deps':[]},
+      {**st['tasks'][2],'scope':['src/b'],'deps':[]},
+      {**st['tasks'][3],'scope':['src/a'],'deps':[]},
+    ]
+    json.dump(st, open(state,'w'))
+    tool(env,'swarm_next',{})
+    st=json.load(open(state))
+    doing=[t['id'] for t in st['tasks'] if t['status']=='doing']
+    assert len(doing)==2, doing  # lane cap 2; third conflicts on src/a
+    assert 2 in doing and 3 in doing and 4 not in doing
+    # max_parallel can be raised
+    st=json.load(open(state)); st['max_parallel']=3; json.dump(st, open(state,'w'))
+    tool(env,'swarm_next',{})
+    st=json.load(open(state))
+    doing=[t['id'] for t in st['tasks'] if t['status']=='doing']
+    assert 4 not in doing  # still scope-conflicts with #2
+    # phase tracks the next eligible task
+    assert st['phase'] in ('implement','review','verify')
+
     # TUI end-to-end
     tool(env,'swarm_reset',{})
     tool(env,'swarm_start',{'task':'tui task'})

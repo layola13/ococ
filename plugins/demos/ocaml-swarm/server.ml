@@ -188,6 +188,7 @@ let () =
       { domain="tool"; name="execute.after"; provider_id=None; run=(fun event ->
           let s = load_state () in
           let s = observe_subagent s event in
+          save_state s;
           let s' = maybe_auto_step s in
           if s' <> s then save_state s';
           Ok event) };
