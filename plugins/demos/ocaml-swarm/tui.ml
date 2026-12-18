@@ -43,6 +43,7 @@ let help_lines = [
   "/swarm <task>                 start swarm (plan needs approval)";
   "/swarm approve               approve plan and start work";
   "/swarm next                  advance one step (assign/gate/complete)";
+  "/swarm dispatch              hand next task to a worker (subagent brief)";
   "/swarm status | members | tasks | board | evidence | lessons";
   "/swarm say @name <msg>       post board message (@mention wakes waiting)";
   "/swarm add <owner|-> <title>  add task";
@@ -82,6 +83,18 @@ let handle_command input (s:state) =
     let rest = trim (strip_prefix "say " raw) in
     if rest = "" then (s, ["usage: /swarm say @name <message>"])
     else save_and_s (add_post "you" rest s) ["swarm: posted to board"]
+  else if raw = "dispatch" then
+    let s, task, msgs = dispatch_brief s in
+    save_state s;
+    (match task with
+     | None -> (s, msgs)
+     | Some t ->
+         (s, msgs @ [
+           Printf.sprintf "brief for #%d (@%s):" t.id (Option.value t.owner ~default:"coder");
+           "  You are a swarm worker. Assignment: " ^ t.title;
+           "  Do the work, then call swarm_report (id, note).";
+           "  (server tool swarm_dispatch returns the same brief with the subagent call shape.)";
+         ]))
   else if starts_with ~prefix:"report " raw then
     let rest = trim (strip_prefix "report " raw) in
     (match split_ws rest with

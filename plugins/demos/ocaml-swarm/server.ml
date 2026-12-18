@@ -118,6 +118,32 @@ let tool_gates input =
 let maybe_auto_step s =
   if s.auto && s.task_title <> None && s.plan_approved && s.phase <> "done" then fst (next_step s) else s
 
+(* /swarm dispatch: the coordinator hands the next task to a real
+   subagent child session through the subagent tool. *)
+let tool_dispatch input =
+  let s = load input in
+  let s, task, msgs = dispatch_brief s in
+  save input s;
+  match task with
+  | None -> ok_text (String.concat "\n" msgs)
+  | Some t ->
+      let agent = Option.value t.owner ~default:"coder" in
+      let s_for_prompt = s in
+      let prompt = String.concat "\n" [
+        "You are a worker in a swarm coordinated by ococ.";
+        Printf.sprintf "Swarm task: %s" (Option.value s_for_prompt.task_title ~default:"");
+        Printf.sprintf "Your assignment (#%d): %s" t.id t.title;
+        "Do the work, then report with the swarm_report tool (id, note) and post a short summary.";
+        "Do not touch files outside the assignment.";
+      ] in
+      ok_text (String.concat "\n" (msgs @ [
+        "";
+        "Call the subagent tool now with:";
+        Printf.sprintf "  agent: %s" agent;
+        Printf.sprintf "  description: swarm #%d" t.id;
+        "  prompt: |";
+      ] @ List.map (fun l -> "    " ^ l) (String.split_on_char '\n' prompt)))
+
 let () =
   serve_server {
     (default_server ~id:"ocaml-swarm") with
@@ -132,6 +158,7 @@ let () =
       { name="swarm_next"; description="Advance swarm by one deterministic step (plan gate, assign, gate-check, complete)"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [])]); run=(fun ~input ~context:_ -> tool_next input) };
       { name="swarm_approve"; description="Approve the swarm plan so work starts"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [])]); run=(fun ~input ~context:_ -> tool_approve input) };
       { name="swarm_report"; description="Report work on a task (note), required before gates can complete it"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [("id",Json.Object [("type",Json.String "integer")]);("note",Json.Object [("type",Json.String "string")])]);("required",Json.Array [Json.String "id"; Json.String "note"])]); run=(fun ~input ~context:_ -> tool_report input) };
+      { name="swarm_dispatch"; description="Mark the next swarm task doing and return the subagent brief (agent/description/prompt) to execute it"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [])]); run=(fun ~input ~context:_ -> tool_dispatch input) };
       { name="swarm_gates"; description="Run local gates for a task"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [("id",Json.Object [("type",Json.String "integer")])]);("required",Json.Array [Json.String "id"])]); run=(fun ~input ~context:_ -> tool_gates input) };
       { name="swarm_post"; description="Post a message to swarm board (supports @mentions)"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [("message",Json.Object [("type",Json.String "string")]);("from",Json.Object [("type",Json.String "string")])]);("required",Json.Array [Json.String "message"])]); run=(fun ~input ~context:_ -> tool_post input) };
       { name="swarm_add_task"; description="Add a task to swarm queue"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [("title",Json.Object [("type",Json.String "string")]);("owner",Json.Object [("type",Json.String "string")])]);("required",Json.Array [Json.String "title"])]); run=(fun ~input ~context:_ -> tool_add_task input) };
@@ -142,8 +169,28 @@ let () =
       { name="swarm_reset"; description="Reset swarm state"; input=Some (Json.Object [("type",Json.String "object");("properties",Json.Object [])]); run=(fun ~input ~context:_ -> tool_reset input) };
     ];
     hooks = [
-      { domain="session"; name="prompt"; provider_id=None; run=(fun event -> let s = load_state () in let s' = maybe_auto_step s in if s' <> s then save_state s'; Ok event) };
-      { domain="tool"; name="execute.after"; provider_id=None; run=(fun event -> let s = load_state () in let s' = maybe_auto_step s in if s' <> s then save_state s'; Ok event) };
+      { domain="session"; name="prompt"; provider_id=None; run=(fun event ->
+          let s = load_state () in
+          let s' = maybe_auto_step s in
+          if s' <> s then save_state s';
+          (* inject the swarm assignment into the prompt when active *)
+          match swarm_directive s' with
+          | None -> Ok event
+          | Some directive ->
+              (match Json.find "prompt" event with
+               | Some (Json.Object fields) ->
+                   let text = match List.assoc_opt "text" fields with Some (Json.String t) -> t | _ -> "" in
+                   Ok (Json.Object [
+                     ("prompt", Json.Object (("text", Json.String (directive ^ "\n\n" ^ text)) :: List.remove_assoc "text" fields));
+                     ("delivery", Option.value (Json.find "delivery" event) ~default:(Json.String "steer"));
+                   ])
+               | _ -> Ok event)) };
+      { domain="tool"; name="execute.after"; provider_id=None; run=(fun event ->
+          let s = load_state () in
+          let s = observe_subagent s event in
+          let s' = maybe_auto_step s in
+          if s' <> s then save_state s';
+          Ok event) };
     ];
     on_load = (fun _ -> Ok ());
   }

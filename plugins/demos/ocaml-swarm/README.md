@@ -23,6 +23,12 @@ It does **not** (yet) spawn real parallel ococ subagent sessions/worktrees by it
 - `server.ml` - server plugin (tools + hooks)
 - `tui.ml` - TUI plugin (`/swarm` command + slot rendering)
 
+## Kernel integration
+
+- `swarm_dispatch` (tool) / `/swarm dispatch` (TUI): marks the next task `doing` and returns the concrete `subagent` call brief (`agent`, `description`, `prompt`). The coordinator (the model) executes it with the real `subagent` tool, so work happens in real child sessions.
+- `session.prompt` hook: while a swarm is active, the assignment directive is prepended to the outgoing prompt.
+- `tool.execute.after` hook: a settled `subagent` call attaches its child `sessionID` to the swarm evidence, and auto mode advances the queue.
+
 ## Behavior
 
 - **Plan gate**: `/swarm <task>` builds a plan but work does not start until `/swarm approve` (critic posts a review request on the board).

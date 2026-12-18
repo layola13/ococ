@@ -105,6 +105,36 @@ with tempfile.TemporaryDirectory() as td:
     tool(env2,'swarm_start',{'task':'recall lessons'})
     st = json.load(open(state)); assert 'always run gates before done' in st['knowledge']
 
+    # dispatch hands the next task to a worker and prompt hook injects the directive
+    tool(env,'swarm_reset',{})
+    tool(env,'swarm_start',{'task':'dispatch task'})
+    tool(env,'swarm_approve',{})
+    text = tool(env,'swarm_dispatch',{})
+    assert 'subagent tool' in text and 'agent: explorer' in text
+    st = json.load(open(state)); assert st['tasks'][0]['status']=='doing'
+    # dispatch again does not double-dispatch the same task
+    text = tool(env,'swarm_dispatch',{})
+    assert 'already doing' in text
+    # unreported dispatched task is not auto-completed by next
+    text = tool(env,'swarm_next',{})
+    assert 'still in progress' in text
+    st = json.load(open(state)); assert st['tasks'][0]['status']=='doing'
+    # kernel prompt hook injects the active assignment
+    out = rpc(env, [
+        {"id":1,"method":"load","params":{"path":td,"options":{},"state":{}}},
+        {"id":2,"method":"hook","params":{"domain":"session","name":"prompt","event":{"prompt":{"text":"user question"},"delivery":"steer"}}},
+    ])
+    ev = out[-1]['result']
+    assert '[swarm] Active swarm: dispatch task' in ev['prompt']['text']
+    assert ev['prompt']['text'].endswith('user question')
+    # subagent settle attaches child session evidence
+    out = rpc(env, [
+        {"id":1,"method":"load","params":{"path":td,"options":{},"state":{}}},
+        {"id":2,"method":"hook","params":{"domain":"tool","name":"execute.after","event":{"tool":"subagent","output":{"sessionID":"ses_child1","status":"running"}}}},
+    ])
+    st = json.load(open(state))
+    assert any('ses_child1' in e['detail'] for e in st['evidence'])
+
     # TUI end-to-end
     tool(env,'swarm_reset',{})
     tool(env,'swarm_start',{'task':'tui task'})

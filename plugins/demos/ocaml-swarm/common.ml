@@ -273,7 +273,7 @@ let max_attempts = 3
    does not count as a report. *)
 let note_reported (t:task) =
   let n = trim t.note in
-  n <> "" && n <> "in progress"
+  n <> "" && n <> "in progress" && n <> "dispatched"
 
 let report_task id note (s:state) =
   if trim note = "" then (false, s)
@@ -286,6 +286,65 @@ let report_task id note (s:state) =
       let s = add_post owner (Printf.sprintf "@coordinator report #%d: %s" id (trim note)) s in
       (true, s)
     else (false, s)
+
+(* Kernel integration: the session.prompt hook can prepend the
+   active swarm assignment to the user's prompt, so the model works
+   on the swarm task in the real session. *)
+let swarm_directive (s:state) =
+  match s.task_title with
+  | None -> None
+  | Some task ->
+      if (not s.plan_approved) || s.phase = "done" then None
+      else
+        let target = match find_doing s with Some t -> Some t | None -> find_next_todo s in
+        (match target with
+         | None -> None
+         | Some t ->
+             Some
+               (String.concat "\n"
+                  [
+                    "[swarm] Active swarm: " ^ task;
+                    Printf.sprintf "Assignment #%d (@%s): %s" t.id (Option.value t.owner ~default:"coder") t.title;
+                    "Use the subagent tool for the assignment if appropriate, then report with swarm_report (id, note).";
+                  ]))
+
+(* Kernel integration: dispatch_brief is what the coordinator calls
+   to turn the next swarm task into a real subagent call. It marks
+   the task doing so it is not dispatched twice. *)
+let dispatch_brief (s:state) =
+  match s.task_title with
+  | None -> (s, None, ["swarm: idle. Use /swarm <task>"])
+  | Some _ ->
+      if not s.plan_approved then
+        (s, None, ["swarm: plan pending approval (/swarm approve)"])
+      else
+        (match find_doing s with
+         | Some t -> (s, Some t, [Printf.sprintf "swarm: #%d already doing" t.id])
+         | None ->
+             (match find_next_todo s with
+              | None -> (s, None, ["swarm: no pending tasks"])
+              | Some t ->
+                  let owner = Option.value t.owner ~default:"coder" in
+                  let owner_ok = match get_member owner s with Some m -> m.status <> "killed" | None -> false in
+                  let owner = if owner_ok then owner else "coder" in
+                  let _, s = set_task t.id (fun x -> { x with status="doing"; note="dispatched"; owner=Some owner }) s in
+                  let _, s = set_status owner "active" ("working on #" ^ string_of_int t.id) s in
+                  let s = add_post "coordinator" (Printf.sprintf "@%s dispatched #%d: %s" owner t.id t.title) s in
+                  let t = Option.get (get_task t.id s) in
+                  (s, Some t, [Printf.sprintf "swarm: dispatched #%d to @%s" t.id owner])))
+
+(* Kernel integration: observe the real subagent tool settling in the
+   tool.execute.after hook and attach its session to the swarm. *)
+let observe_subagent (s:state) (event:Json.t) =
+  let tool_name = match Json.find "tool" event with Some (Json.String n) -> n | _ -> "" in
+  if tool_name <> "subagent" then s
+  else
+    let output = Option.value (Json.find "output" event) ~default:Json.Null in
+    let session_id = match Json.find "sessionID" output with Some (Json.String id) -> Some id | _ -> None in
+    match (session_id, find_doing s) with
+    | Some sid, Some t ->
+        add_evidence "subagent" (Printf.sprintf "#%d child session %s" t.id sid) s
+    | _ -> s
 
 let approve_plan (s:state) =
   let s = { s with plan_approved = true } in
