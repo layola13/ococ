@@ -27,7 +27,8 @@ It does **not** (yet) spawn real parallel ococ subagent sessions/worktrees by it
 
 - `swarm_dispatch` (tool) / `/swarm dispatch` (TUI): marks the next task `doing` and returns the concrete `subagent` call brief (`agent`, `description`, `prompt`). The coordinator (the model) executes it with the real `subagent` tool, so work happens in real child sessions.
 - `session.prompt` hook: while a swarm is active, the assignment directive is prepended to the outgoing prompt.
-- `tool.execute.after` hook: a settled `subagent` call attaches its child `sessionID` to the swarm evidence, and auto mode advances the queue.
+- `tool.execute.after` hook: a settled `subagent` call binds its child `sessionID` to the dispatched task (shown in `/swarm tasks`), attaches evidence, and auto mode advances the queue.
+- `tool.execute.before` hook: file authority guardrail - while scoped tasks run, `edit`/`write`/`patch` outside their declared `scope` is rejected.
 
 ## Behavior
 

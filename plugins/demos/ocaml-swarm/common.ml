@@ -31,7 +31,7 @@ let state_path () =
 type member = { name:string; role:string; status:string; last:string; skills:string list }
 type post = { from_:string; mentions:string list; text:string; ts:int }
 type evidence = { kind:string; detail:string; ts:int }
-type task = { id:int; title:string; owner:string option; status:string; note:string; attempts:int; deps:int list; scope:string list }
+type task = { id:int; title:string; owner:string option; status:string; note:string; attempts:int; deps:int list; scope:string list; session:string option }
 
 type state = {
   task_title:string option;
@@ -53,7 +53,7 @@ let empty_state = { task_title=None; phase="idle"; auto=true; show_board=true; p
 let m_to_json (m:member) = Json.Object [("name",Json.String m.name);("role",Json.String m.role);("status",Json.String m.status);("last",Json.String m.last);("skills",Json.Array (List.map (fun s->Json.String s) m.skills))]
 let p_to_json (p:post) = Json.Object [("from",Json.String p.from_);("mentions",Json.Array (List.map (fun s->Json.String s) p.mentions));("text",Json.String p.text);("ts",Json.Number (string_of_int p.ts))]
 let e_to_json (e:evidence) = Json.Object [("kind",Json.String e.kind);("detail",Json.String e.detail);("ts",Json.Number (string_of_int e.ts))]
-let t_to_json (t:task) = Json.Object [("id",Json.Number (string_of_int t.id));("title",Json.String t.title);("owner",(match t.owner with Some o->Json.String o|None->Json.Null));("status",Json.String t.status);("note",Json.String t.note);("attempts",Json.Number (string_of_int t.attempts));("deps",Json.Array (List.map (fun d -> Json.Number (string_of_int d)) t.deps));("scope",Json.Array (List.map (fun p -> Json.String p) t.scope))]
+let t_to_json (t:task) = Json.Object [("id",Json.Number (string_of_int t.id));("title",Json.String t.title);("owner",(match t.owner with Some o->Json.String o|None->Json.Null));("status",Json.String t.status);("note",Json.String t.note);("attempts",Json.Number (string_of_int t.attempts));("deps",Json.Array (List.map (fun d -> Json.Number (string_of_int d)) t.deps));("scope",Json.Array (List.map (fun p -> Json.String p) t.scope));("session",(match t.session with Some s->Json.String s|None->Json.Null))]
 
 let state_to_json (s:state) = Json.Object [
   ("task", (match s.task_title with Some t->Json.String t|None->Json.Null));
@@ -71,7 +71,7 @@ let state_to_json (s:state) = Json.Object [
 let m_of_json j = { name=Option.value (string_field "name" j) ~default:"worker"; role=Option.value (string_field "role" j) ~default:"worker"; status=Option.value (string_field "status" j) ~default:"waiting"; last=Option.value (string_field "last" j) ~default:""; skills=(match Json.find "skills" j with Some (Json.Array xs)->List.filter_map (function Json.String s->Some s|_->None) xs | _->[]) }
 let p_of_json j = { from_=Option.value (string_field "from" j) ~default:"?"; mentions=(match Json.find "mentions" j with Some (Json.Array xs)->List.filter_map (function Json.String s->Some s|_->None) xs | _->[]); text=Option.value (string_field "text" j) ~default:""; ts=int_field "ts" j 0 }
 let e_of_json j = { kind=Option.value (string_field "kind" j) ~default:"note"; detail=Option.value (string_field "detail" j) ~default:""; ts=int_field "ts" j 0 }
-let t_of_json j = { id=int_field "id" j 0; title=Option.value (string_field "title" j) ~default:""; owner=string_field "owner" j; status=Option.value (string_field "status" j) ~default:"todo"; note=Option.value (string_field "note" j) ~default:""; attempts=int_field "attempts" j 0; deps=(match Json.find "deps" j with Some (Json.Array xs) -> List.filter_map (function Json.Number n -> int_of_string_opt n | _ -> None) xs | _ -> []); scope=(match Json.find "scope" j with Some (Json.Array xs) -> List.filter_map (function Json.String p -> Some p | _ -> None) xs | _ -> []) }
+let t_of_json j = { id=int_field "id" j 0; title=Option.value (string_field "title" j) ~default:""; owner=string_field "owner" j; status=Option.value (string_field "status" j) ~default:"todo"; note=Option.value (string_field "note" j) ~default:""; attempts=int_field "attempts" j 0; deps=(match Json.find "deps" j with Some (Json.Array xs) -> List.filter_map (function Json.Number n -> int_of_string_opt n | _ -> None) xs | _ -> []); scope=(match Json.find "scope" j with Some (Json.Array xs) -> List.filter_map (function Json.String p -> Some p | _ -> None) xs | _ -> []); session=string_field "session" j }
 let s_of_json j = {
   task_title=string_field "task" j; phase=Option.value (string_field "phase" j) ~default:"idle";
   auto=bool_field "auto" j true; show_board=bool_field "show_board" j true;
@@ -211,7 +211,7 @@ let default_tasks_for task_title = [
 let make_swarm task_title =
   let s0 = { empty_state with task_title=Some task_title; phase="plan-review"; members=default_members (); next_task_id=1; knowledge=load_project_lessons () } in
   let s, _ = List.fold_left (fun (st, id) (_kind, title, owner, scope) ->
-    let t = {id; title; owner; status="todo"; note=""; attempts=0; deps=(if id <= 1 then [] else [id-1]); scope} in
+    let t = {id; title; owner; status="todo"; note=""; attempts=0; deps=(if id <= 1 then [] else [id-1]); scope; session=None} in
     ({st with tasks=st.tasks @ [t]; next_task_id=id+1}, id+1)
   ) (s0, 1) (default_tasks_for task_title) in
   s
@@ -220,13 +220,13 @@ let make_swarm task_title =
   |> add_post "monitor" "Monitoring swarm progress."
 
 let add_task ?(deps=[]) ?(scope=[]) title owner (s:state) =
-  let t = {id=s.next_task_id; title; owner; status="todo"; note=""; attempts=0; deps; scope} in
+  let t = {id=s.next_task_id; title; owner; status="todo"; note=""; attempts=0; deps; scope; session=None} in
   ({s with tasks=s.tasks @ [t]; next_task_id=s.next_task_id+1}, t)
 
 let task_summary (t:task) =
   let owner = match t.owner with Some o -> " @"^o | None -> "" in
   let scope = match t.scope with [] -> "" | paths -> " {" ^ String.concat "," paths ^ "}" in
-  Printf.sprintf "#%d [%s]%s a%d%s %s" t.id t.status owner t.attempts scope t.title
+  Printf.sprintf "#%d [%s]%s a%d%s%s %s" t.id t.status owner t.attempts scope (match t.session with Some s -> " " ^ short s 12 | None -> "") t.title
 
 let status_lines (s:state) =
   match s.task_title with
@@ -266,6 +266,17 @@ let scope_conflicts a b =
         sa
 
 let doing_tasks (s:state) = List.filter (fun (t:task) -> t.status="doing") s.tasks
+
+(* Per-task file authority: a write is allowed when no running task
+   declares a scope, or the path falls under one of their scopes. *)
+let scope_authority (s:state) (path:string) =
+  let scoped = List.filter (fun (t:task) -> t.scope <> []) (doing_tasks s) in
+  if scoped = [] then true
+  else
+    let under prefix =
+      path = prefix || starts_with ~prefix:(prefix ^ "/") path
+    in
+    List.exists (fun t -> List.exists under t.scope) scoped
 let can_start (s:state) (t:task) =
   t.status="todo" && deps_satisfied s t
   && List.for_all (fun d -> not (scope_conflicts t d)) (doing_tasks s)
@@ -468,7 +479,17 @@ let observe_subagent (s:state) (event:Json.t) =
   else
     let output = Option.value (Json.find "output" event) ~default:Json.Null in
     let session_id = match Json.find "sessionID" output with Some (Json.String id) -> Some id | _ -> None in
-    match (session_id, find_doing s) with
-    | Some sid, Some t ->
-        add_evidence "subagent" (Printf.sprintf "#%d child session %s" t.id sid) s
-    | _ -> s
+    match session_id with
+    | None -> s
+    | Some sid ->
+        let target =
+          match List.find_opt (fun t -> t.session = None) (doing_tasks s) with
+          | Some t -> Some t
+          | None -> find_doing s
+        in
+        (match target with
+         | None -> add_evidence "subagent" (Printf.sprintf "child session %s (no task)" sid) s
+         | Some t ->
+             let _, s = set_task t.id (fun x -> { x with session = Some sid }) s in
+             let s = add_post "orchestrator" (Printf.sprintf "#%d running in subagent session %s" t.id sid) s in
+             add_evidence "subagent" (Printf.sprintf "#%d child session %s" t.id sid) s)

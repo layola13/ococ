@@ -201,6 +201,27 @@ let () =
                      ("delivery", Option.value (Json.find "delivery" event) ~default:(Json.String "steer"));
                    ])
                | _ -> Ok event)) };
+      { domain="tool"; name="execute.before"; provider_id=None; run=(fun event ->
+          (* File authority guardrail: block writes outside the scopes of
+             running swarm tasks. Read-only and non-file tools pass. *)
+          let tool_name = match Json.find "tool" event with Some (Json.String n) -> n | _ -> "" in
+          let write_tools = ["edit"; "write"; "patch"] in
+          if not (List.mem tool_name write_tools) then Ok event
+          else
+            let input = Option.value (Json.find "input" event) ~default:Json.Null in
+            let path =
+              match Json.find "filePath" input with
+              | Some (Json.String p) -> Some p
+              | _ -> (match Json.find "path" input with Some (Json.String p) -> Some p | _ -> None)
+            in
+            (match path with
+             | None -> Ok event
+             | Some path ->
+                 let s = load_state () in
+                 if scope_authority s path then Ok event
+                 else
+                   let owners = doing_tasks s |> List.filter (fun t -> t.scope <> []) |> List.map (fun t -> Printf.sprintf "#%d@%s{%s}" t.id (Option.value t.owner ~default:"?") (String.concat "," t.scope)) |> String.concat " " in
+                   Error (Printf.sprintf "swarm file authority: %s is outside running task scopes (%s)" path owners))) };
       { domain="tool"; name="execute.after"; provider_id=None; run=(fun event ->
           ignore (update_state (fun s ->
             let s = observe_subagent s event in

@@ -180,6 +180,46 @@ with tempfile.TemporaryDirectory() as td:
     # phase tracks the next eligible task
     assert st['phase'] in ('implement','review','verify')
 
+    # file authority: a running scoped task restricts write paths
+    tool(env,'swarm_reset',{})
+    tool(env,'swarm_start',{'task':'authority work'})
+    tool(env,'swarm_approve',{})
+    st=json.load(open(state))
+    st['tasks']=[
+      {**st['tasks'][0],'status':'done','note':'scan done'},
+      {**st['tasks'][1],'scope':['src/a'],'deps':[],'status':'doing','note':'working','owner':'coder'},
+    ]
+    json.dump(st, open(state,'w'))
+    allowed = rpc(env, [
+        {"id":1,"method":"load","params":{"path":td,"options":{},"state":{}}},
+        {"id":2,"method":"hook","params":{"domain":"tool","name":"execute.before","event":{"tool":"edit","input":{"filePath":"src/a/file.ml"}}}},
+    ])
+    assert 'error' not in allowed[-1]
+    denied = rpc(env, [
+        {"id":1,"method":"load","params":{"path":td,"options":{},"state":{}}},
+        {"id":2,"method":"hook","params":{"domain":"tool","name":"execute.before","event":{"tool":"edit","input":{"filePath":"src/b/file.ml"}}}},
+    ])
+    assert 'error' in denied[-1] and 'file authority' in denied[-1]['error']
+    # non-file tools pass
+    other = rpc(env, [
+        {"id":1,"method":"load","params":{"path":td,"options":{},"state":{}}},
+        {"id":2,"method":"hook","params":{"domain":"tool","name":"execute.before","event":{"tool":"grep","input":{"pattern":"x"}}}},
+    ])
+    assert 'error' not in other[-1]
+
+    # subagent settle binds the child session to the dispatched task
+    tool(env,'swarm_reset',{})
+    tool(env,'swarm_start',{'task':'bind work'})
+    tool(env,'swarm_approve',{})
+    tool(env,'swarm_dispatch',{})
+    rpc(env, [
+        {"id":1,"method":"load","params":{"path":td,"options":{},"state":{}}},
+        {"id":2,"method":"hook","params":{"domain":"tool","name":"execute.after","event":{"tool":"subagent","output":{"sessionID":"ses_bind","status":"running"}}}},
+    ])
+    st=json.load(open(state))
+    bound=[t for t in st['tasks'] if t.get('session')=='ses_bind']
+    assert bound, st['tasks']
+
     # TUI end-to-end
     tool(env,'swarm_reset',{})
     tool(env,'swarm_start',{'task':'tui task'})
