@@ -235,13 +235,16 @@ let phase_of (s:state) =
   else if not s.plan_approved then "plan-review"
   else if s.tasks=[] then "planning"
   else if List.for_all (fun (t:task) -> t.status="done" || t.status="blocked") s.tasks then "done"
-  else match find_doing s with
-    | Some t -> (match owner_of t with
-        | "reviewer" -> "review"
-        | "verifier" -> "verify"
-        | "explorer" -> "scan"
-        | _ -> "implement")
-    | None -> "ready"
+  else
+    let stage (t:task) = match owner_of t with
+      | "reviewer" -> "review"
+      | "verifier" -> "verify"
+      | "explorer" -> "scan"
+      | _ -> "implement"
+    in
+    match find_doing s with
+    | Some t -> stage t
+    | None -> (match find_next_todo s with Some t -> stage t | None -> "ready")
 
 (* ---------- gates ---------- *)
 
