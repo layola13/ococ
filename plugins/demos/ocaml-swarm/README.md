@@ -39,6 +39,12 @@ It does **not** (yet) spawn real parallel ococ subagent sessions/worktrees by it
 
 `swarm_start`, `swarm_status`, `swarm_board`, `swarm_members`, `swarm_tasks`, `swarm_evidence`, `swarm_next`, `swarm_post`, `swarm_add_task`, `swarm_assign`, `swarm_done`, `swarm_kill`, `swarm_auto`, `swarm_reset`.
 
+## Completeness
+
+Not feature-complete vs the reference projects. See `COMPARISON.md` for the measured gap
+(reference: 1130 non-test TS files, 174 registered swarm subcommands, 21 agent roles;
+this plugin: 454 lines of OCaml, 14 tools, 1 TUI command, 2 hooks).
+
 ## Install (local)
 
 ```bash
