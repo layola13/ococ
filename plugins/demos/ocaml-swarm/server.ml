@@ -96,6 +96,7 @@ let tool_approve input =
 let tool_lessons input =
   let lesson = text_input "lesson" input in
   let s = load input in
+  let s = if s.task_title = None then { s with knowledge = load_project_lessons () } else s in
   if lesson = "" then ok_text (String.concat "\n" (knowledge_lines s))
   else let s = add_knowledge lesson s in save input s; ok_text ("lesson recorded\n" ^ String.concat "\n" (knowledge_lines s))
 

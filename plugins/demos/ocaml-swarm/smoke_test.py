@@ -95,8 +95,14 @@ with tempfile.TemporaryDirectory() as td:
     st = json.load(open(state))
     assert [m for m in st['members'] if m['name']=='coder'][0]['status']=='active'
 
-    # lessons
-    tool(env,'swarm_knowledge',{'lesson':'always run gates before done'})
+    # lessons persist across swarms (project knowledge file)
+    env2 = dict(env); env2['SWARM_KNOWLEDGE_PATH'] = os.path.join(td,'knowledge.jsonl')
+    tool(env2,'swarm_knowledge',{'lesson':'always run gates before done'})
+    assert 'always run gates before done' in open(env2['SWARM_KNOWLEDGE_PATH']).read()
+    tool(env2,'swarm_reset',{})
+    text = tool(env2,'swarm_knowledge',{})
+    assert 'always run gates before done' in text
+    tool(env2,'swarm_start',{'task':'recall lessons'})
     st = json.load(open(state)); assert 'always run gates before done' in st['knowledge']
 
     # TUI end-to-end

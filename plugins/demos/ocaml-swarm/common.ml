@@ -119,10 +119,39 @@ let add_evidence kind detail (s:state) =
   let evidence=(s.evidence@[ev]) |> fun xs -> if List.length xs<=50 then xs else List.filteri (fun i _ -> i>=List.length xs-50) xs in
   {s with evidence}
 
+(* Cross-swarm learning: lessons persist in a project knowledge
+   file (JSONL) so later swarms recall them. *)
+let project_knowledge_path () =
+  match Sys.getenv_opt "SWARM_KNOWLEDGE_PATH" with
+  | Some p when String.trim p <> "" -> p
+  | _ -> Filename.concat (Filename.dirname (state_path ())) "knowledge.jsonl"
+
+let load_project_lessons () =
+  let path = project_knowledge_path () in
+  if not (Sys.file_exists path) then []
+  else
+    read_file path |> String.split_on_char '\n'
+    |> List.filter_map (fun line ->
+        let line = trim line in
+        if line = "" then None
+        else match Json.parse line with
+          | Ok (Json.Object fields) -> (match List.assoc_opt "lesson" fields with Some (Json.String l) -> Some l | _ -> None)
+          | Ok (Json.String l) -> Some l
+          | _ -> None)
+
+let append_project_lesson lesson =
+  let path = project_knowledge_path () in
+  let lesson = trim lesson in
+  if lesson <> "" && not (List.mem lesson (load_project_lessons ())) then
+    write_file path (read_file path ^ Json.to_string (Json.Object [("lesson", Json.String lesson)]) ^ "\n")
+
 let add_knowledge lesson (s:state) =
   let lesson = trim lesson in
   if lesson = "" || List.mem lesson s.knowledge then s
-  else { s with knowledge = (s.knowledge @ [lesson]) |> fun xs -> if List.length xs <= 30 then xs else List.filteri (fun i _ -> i >= List.length xs - 30) xs }
+  else begin
+    append_project_lesson lesson;
+    { s with knowledge = (s.knowledge @ [lesson]) |> fun xs -> if List.length xs <= 30 then xs else List.filteri (fun i _ -> i >= List.length xs - 30) xs }
+  end
 
 let short s n = if String.length s <= n then s else String.sub s 0 (max 0 (n-1)) ^ "…"
 let lowercase = String.lowercase_ascii
@@ -151,7 +180,7 @@ let default_tasks_for task_title = [
 ]
 
 let make_swarm task_title =
-  let s0 = { empty_state with task_title=Some task_title; phase="plan-review"; members=default_members (); next_task_id=1 } in
+  let s0 = { empty_state with task_title=Some task_title; phase="plan-review"; members=default_members (); next_task_id=1; knowledge=load_project_lessons () } in
   let s, _ = List.fold_left (fun (st, id) (_kind, title, owner) ->
     let t = {id; title; owner; status="todo"; note=""; attempts=0; deps=(if id <= 1 then [] else [id-1])} in
     ({st with tasks=st.tasks @ [t]; next_task_id=id+1}, id+1)

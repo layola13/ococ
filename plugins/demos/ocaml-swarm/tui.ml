@@ -65,7 +65,9 @@ let handle_command input (s:state) =
   else if raw = "tasks" then (s, tasks_lines s)
   else if raw = "board" then let s = {s with show_board = not s.show_board} in save_and_s s [if s.show_board then "swarm board: shown" else "swarm board: hidden"]
   else if raw = "evidence" then (s, evidence_lines s)
-  else if raw = "lessons" then (s, knowledge_lines s)
+  else if raw = "lessons" then
+    let s = if s.task_title = None then { s with knowledge = load_project_lessons () } else s in
+    (s, knowledge_lines s)
   else if raw = "reset" then save_and_s empty_state ["swarm: reset"]
   else if raw = "approve" then let s, msgs = approve_plan s in save_and_s s msgs
   else if raw = "next" then let s, msgs = next_step s in save_and_s s msgs
