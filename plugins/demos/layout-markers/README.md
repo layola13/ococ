@@ -30,6 +30,7 @@ Restart ococ TUI after installing.
 - Declares slot claims: `prepend:app`, `append:app`, `prepend:session.composer.top`, `prepend:home.footer`.
 - Renders one 3-column line per row (left/middle/right) with ANSI colors.
 - Re-renders on `slot_render` using terminal width.
+- Registers `/layout-markers` command to toggle markers on/off (dispatch returns updated `slotTexts`).
 
 ## Issues encountered (and fixes)
 

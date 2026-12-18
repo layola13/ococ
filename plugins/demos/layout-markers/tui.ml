@@ -3,6 +3,8 @@
    Top row:    LT (red)    MT (yellow)    RT (magenta)
    Middle row: ML (green)  CENTER (white/blue) MR (cyan)
    Bottom row: LB (blue)   MB (bright yellow)  RB (bright green)
+
+   Feature: /layout-markers toggles marker visibility.
 *)
 
 let emit json =
@@ -115,41 +117,57 @@ let slot_texts_for width =
     ("prepend", "home.footer", mid);
   ]
 
-let slot_texts_json width =
-  Json.Array
-    (List.map
-       (fun (placement, path, text) ->
-         Json.Object
-           [
-             ("placement", Json.String placement);
-             ("path", Json.String path);
-             ("text", Json.String text);
-           ])
-       (slot_texts_for width))
+let slot_texts_json ~visible width =
+  if not visible then Json.Array []
+  else
+    Json.Array
+      (List.map
+         (fun (placement, path, text) ->
+           Json.Object
+             [
+               ("placement", Json.String placement);
+               ("path", Json.String path);
+               ("text", Json.String text);
+             ])
+         (slot_texts_for width))
 
-let ready width =
+let commands_json =
+  Json.Array
+    [
+      Json.Object
+        [
+          ("key", Json.String "layout-markers.toggle");
+          ("id", Json.String "layout-markers.toggle");
+          ("title", Json.String "Toggle layout markers");
+          ("description", Json.String "Show/hide the 9 colored layout marker blocks");
+          ("slash", Json.String "layout-markers");
+        ];
+    ]
+
+let ready ~visible width =
   emit
     (Json.Object
        [
          ("type", Json.String "ready");
          ("id", Json.String "layout-markers");
-         ("commands", Json.Array []);
+         ("commands", commands_json);
          ("bindings", Json.Array []);
          ("modes", Json.Array []);
-         ("toasts", Json.Array [ Json.Object [ ("message", Json.String "layout-markers loaded (9 markers)") ] ]);
+         ("toasts", Json.Array [ Json.Object [ ("message", Json.String "layout-markers loaded (9 markers). Use /layout-markers to toggle.") ] ]);
          ("slots", Json.Array [
             Json.String "prepend:app";
             Json.String "append:app";
             Json.String "prepend:session.composer.top";
             Json.String "prepend:home.footer";
           ]);
-         ("slotTexts", slot_texts_json width);
+         ("slotTexts", slot_texts_json ~visible width);
          ("pages", Json.Array []);
        ])
 
 let () =
   let width = detect_width 100 in
-  ready width;
+  let visible = ref true in
+  ready ~visible:!visible width;
   let rec loop last_width =
     match input_line stdin with
     | exception End_of_file -> ()
@@ -165,19 +183,34 @@ let () =
                   (Json.Object
                      [
                        ("type", Json.String "slot_render_result");
-                       ("slotTexts", slot_texts_json width);
+                       ("slotTexts", slot_texts_json ~visible:!visible width);
                      ]);
                 loop width
             | Some "dispatch" ->
+                let id = Option.value (string_field "id" json) ~default:"" in
                 let width = detect_width last_width in
-                emit
-                  (Json.Object
-                     [
-                       ("type", Json.String "dispatch_result");
-                       ("toasts", Json.Array []);
-                       ("slotTexts", slot_texts_json width);
-                     ]);
-                loop width
+                if id = "layout-markers.toggle" || id = "layout-markers" then begin
+                  visible := not !visible;
+                  let msg = if !visible then "layout markers: shown" else "layout markers: hidden" in
+                  emit
+                    (Json.Object
+                       [
+                         ("type", Json.String "dispatch_result");
+                         ("toasts", Json.Array [ Json.Object [ ("message", Json.String msg) ] ]);
+                         ("slotTexts", slot_texts_json ~visible:!visible width);
+                       ]);
+                  loop width
+                end else begin
+                  emit
+                    (Json.Object
+                       [
+                         ("type", Json.String "dispatch_result");
+                         ("error", Json.String ("Unknown command: " ^ id));
+                         ("toasts", Json.Array []);
+                         ("slotTexts", slot_texts_json ~visible:!visible width);
+                       ]);
+                  loop width
+                end
             | Some "cleanup" ->
                 emit (Json.Object [ ("type", Json.String "cleanup_result") ]);
                 ()
