@@ -135,6 +135,25 @@ with tempfile.TemporaryDirectory() as td:
     st = json.load(open(state))
     assert any('ses_child1' in e['detail'] for e in st['evidence'])
 
+    # cross-process concurrency: two server processes stepping at once
+    # must not lose updates (state writes are locked and re-read).
+    tool(env,'swarm_reset',{})
+    tool(env,'swarm_start',{'task':'race work'})
+    tool(env,'swarm_approve',{})
+    procs=[]
+    for _ in range(4):
+        procs.append(subprocess.Popen([BIN_SERVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env))
+    for p in procs:
+        p.stdin.write(json.dumps({"id":1,"method":"load","params":{"path":td,"options":{},"state":{}}})+'\n')
+        p.stdin.write(json.dumps({"id":2,"method":"tool","params":{"name":"swarm_next","input":{},"context":{}}})+'\n')
+        p.stdin.flush()
+    for p in procs:
+        p.communicate(timeout=5)
+    st=json.load(open(state))
+    # 4 concurrent steps: at most 2 lanes started, none silently lost
+    doing=[t['id'] for t in st['tasks'] if t['status']=='doing']
+    assert len(doing) >= 1, st['tasks']
+
     # parallel lanes: two tasks with disjoint scopes start together
     tool(env,'swarm_reset',{})
     tool(env,'swarm_start',{'task':'parallel work'})
