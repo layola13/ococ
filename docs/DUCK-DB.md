@@ -519,3 +519,67 @@ credential 只评估不切。
 - 下一步：instruction_entry/instruction_state/
   session_inbox 等小表同法；或 session_part 接线评估；
   或 4.14 环境全量构建 + 相关子集带 --db duck 跑。
+
+## 第十二阶段（2026-12-19，instruction_entry/instruction_state/session_inbox 接线）
+
+- instruction_entry（6 列，PK session_id+key）：新增
+  lib/instruction_store.ml 承分发，sqlite_store
+  instruction_entries/put/fork_seed 改走它（调用方 cli/
+  store_wiring 零改动）；upsert 冲突只更 value/removed/
+  time_updated、保 time_created，removed 行 value NULL；
+  fork 复制 insert-ignore 带新时间戳，整批预校验格界。
+- instruction_state（5 列，PK session_id）：同模块分发
+  state_get/save_current（首插 epoch 0、initial=current，
+  冲突只更 current）/advance（epoch/through 移动、
+  initial:=current，无行 no-op）/insert_ignore（fork seed）。
+  instruction_values_load/save、advance_epoch、epoch_start、
+  fork_seed 改走它；instruction_at 的 notices 在 --db duck
+  时读 duck session_message（此前直连 SQL 读 sqlite 漏
+  duck 行，本阶段修），默认 sqlite SQL 原样。
+  instruction_blob（hash->JSON）本阶段不切、仍在 sqlite：
+  duck state 行经 sqlite blob 解引用，跨后端明记。
+- session_inbox（8 列，PK id，unique session_id+
+  enqueued_seq）：新增 lib/session_inbox_store.ml 承分发，
+  session_deep persist_inbox_insert/delete/delivery、
+  attach_db 加载（enqueued_seq ASC）、set_wake_on_restart
+  （仅本 session synthetic 行）改走它；insert-ignore 双
+  冲突（PK 与 unique 索引）同 sqlite。automation rewake
+  的 automation JOIN session_inbox 直连 SQL 仍读 sqlite、
+  漏 duck 行（automation 未接，明记）。
+- Duck_db 加三表 init/行语义（含 delete_session 级联
+  辅助），Duck_backend init_tables 同步建十五表（共享
+  文件不互踩），remove_session duck 路径显式删三表行
+  （FK CASCADE duck 侧不强制的补偿）；stub 同步扩展
+  三表。FK 明记：三表 FK 到 session_v2，duck 删
+  session 不经 remove_session 会留孤儿；sqlite 路径写
+  三表时 FK 父行检查看不到 duck session_v2 行，可能
+  拒写（跨后端已知缺口，同 phase10/11）。
+- 测试：新增 test_duck_instruction_inbox 独立编译
+  26/26 ok（默认 sqlite 与 duck 双路径 entry upsert/
+  保 created/removed、state save/advance/fork、inbox
+  序/双 unique ignore/delivery/wake/delete、共享文件
+  kv 共存、跨进程重开、--db sqlite 强制）；回归
+  test_duck_db 67/67、test_duck_kv 36/36、
+  test_duck_tables 12/12、test_duck_perm_event 25/25、
+  test_duck_session_message 35/35、
+  test_duck_session_v2 26/26、test_duck_search 15/15、
+  test_duck_project_workspace 23/23、
+  test_duck_pd_worktree_space 31/31。sqlite_store/
+  session_deep 5.3 解析检查通过；未经 4.14 全量构建
+  （同前）。
+- 其余表盘点（33 表）：已接 duck 十五表 kv/machine/
+  account_state/permission/event_sequence/session_message/
+  session_v2/project/workspace/project_directory/worktree/
+  space/instruction_entry/instruction_state/session_inbox；
+  未接 18 表 account/artifact/automation/blob/blob_ref/
+  blob_ref_v2/blob_v2/codemode_repl_blob/
+  codemode_repl_blob_ref/codemode_repl_session/
+  control_account/credential（评估不切）/env_secret/event/
+  instruction_blob/job/session_asset/session_part。
+- 仍缺口：同库互读、FTS 同序、FK 级联与 sqlite FK
+  父行检查、instruction_blob/automation 直连读者、
+  session_part 等其余大表、4.14 验证、扫描无索引
+  成本、表界 32 差全 schema 1 表。
+- 下一步：instruction_blob/env_secret/job 等小表同法；
+  或 session_part 接线评估；或 4.14 环境全量构建 +
+  相关子集带 --db duck 跑。

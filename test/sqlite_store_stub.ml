@@ -40,6 +40,10 @@ type t = {
   project_directory : (string * string, string option list) Hashtbl.t;
   worktree : (string * string, string option list) Hashtbl.t;
   space : (string * string, string option list) Hashtbl.t;
+  (* phase 12: full column lists keyed by PK *)
+  instruction_entry : (string * string, string option list) Hashtbl.t;
+  instruction_state : (string, string option list) Hashtbl.t;
+  session_inbox : (string, string option list) Hashtbl.t;
   event_seq : (string, int * string option) Hashtbl.t;
   mutable calls : int;
   duck_token : unit ref;
@@ -57,6 +61,9 @@ let make path =
     project_directory = Hashtbl.create 16;
     worktree = Hashtbl.create 16;
     space = Hashtbl.create 16;
+    instruction_entry = Hashtbl.create 16;
+    instruction_state = Hashtbl.create 16;
+    session_inbox = Hashtbl.create 16;
     event_seq = Hashtbl.create 16;
     calls = 0;
     duck_token = ref ();
@@ -207,6 +214,18 @@ let worktree_columns =
   [ "project_id"; "directory"; "strategy"; "time_created" ]
 
 let space_columns = [ "space"; "key"; "value"; "revision" ]
+
+let instruction_entry_columns =
+  [ "session_id"; "key"; "value"; "removed"; "time_created";
+    "time_updated" ]
+
+let instruction_state_columns =
+  [ "session_id"; "epoch_start"; "through_seq"; "initial_values";
+    "current_values" ]
+
+let session_inbox_columns =
+  [ "id"; "session_id"; "type"; "payload"; "delivery";
+    "enqueued_seq"; "time_created"; "wake_on_restart" ]
 
 let cols_of all_columns row columns =
   List.map
@@ -517,6 +536,117 @@ let exec store script =
        | id :: _ -> Hashtbl.remove store.workspace id
        | [] -> ());
       Ok []
+  | _ when starts_with "INSERT INTO instruction_entry" script -> (
+      match values_of script with
+      | [ Some sid; Some key; value; removed; _created; updated ] -> (
+          match Hashtbl.find_opt store.instruction_entry (sid, key) with
+          | Some old ->
+              Hashtbl.replace store.instruction_entry (sid, key)
+                [ Some sid; Some key; value; removed; List.nth old 4;
+                  updated ]
+          | None ->
+              Hashtbl.replace store.instruction_entry (sid, key)
+                [ Some sid; Some key; value; removed; _created;
+                  updated ])
+      | _ -> ());
+      Ok []
+  | _ when starts_with "INSERT OR IGNORE INTO instruction_entry" script ->
+      (* fork copy SELECT: literals child, parent; bare ints now, now *)
+      (match (literals script, bare_ints script) with
+       | child :: parent :: _, created :: updated :: _ ->
+           Hashtbl.fold
+             (fun (sid, key) row acc ->
+               if sid = parent then (key, row) :: acc else acc)
+             store.instruction_entry []
+           |> List.iter (fun (key, row) ->
+                  if
+                    not
+                      (Hashtbl.mem store.instruction_entry (child, key))
+                  then
+                    Hashtbl.replace store.instruction_entry (child, key)
+                      [ Some child; Some key; List.nth row 2;
+                        List.nth row 3; Some created; Some updated ])
+       | _ -> ());
+      Ok []
+  | _ when starts_with "INSERT INTO instruction_state" script -> (
+      match values_of script with
+      | [ Some sid; epoch; through; initial; current ] -> (
+          match Hashtbl.find_opt store.instruction_state sid with
+          | Some old ->
+              Hashtbl.replace store.instruction_state sid
+                [ Some sid; List.nth old 1; List.nth old 2;
+                  List.nth old 3; current ]
+          | None ->
+              Hashtbl.replace store.instruction_state sid
+                [ Some sid; epoch; through; initial; current ])
+      | _ -> ());
+      Ok []
+  | _ when starts_with "INSERT OR IGNORE INTO instruction_state" script -> (
+      match values_of script with
+      | [ Some sid; _; _; _; _ ] as row ->
+          if not (Hashtbl.mem store.instruction_state sid) then
+            Hashtbl.replace store.instruction_state sid row
+      | _ -> ());
+      Ok []
+  | _ when starts_with "UPDATE instruction_state" script -> (
+      match (literals script, bare_ints script) with
+      | sid :: _, epoch :: _ -> (
+          match Hashtbl.find_opt store.instruction_state sid with
+          | Some old ->
+              Hashtbl.replace store.instruction_state sid
+                [ Some sid; Some epoch; Some epoch; List.nth old 4;
+                  List.nth old 4 ]
+          | None -> ())
+      | _ -> ());
+      Ok []
+  | _ when starts_with "INSERT OR IGNORE INTO session_inbox" script -> (
+      match values_of script with
+      | [ Some id; Some sid; type_; payload; delivery; wake; seq;
+          created ] ->
+          let conflict =
+            Hashtbl.mem store.session_inbox id
+            || Hashtbl.fold
+                 (fun _ row acc ->
+                   acc
+                   || (List.nth row 1 = Some sid
+                      && List.nth row 5 = seq))
+                 store.session_inbox false
+          in
+          if not conflict then
+            Hashtbl.replace store.session_inbox id
+              [ Some id; Some sid; type_; payload; delivery; seq;
+                created; wake ]
+      | _ -> ());
+      Ok []
+  | _ when starts_with "DELETE FROM session_inbox" script -> (
+      match literals script with
+      | id :: _ -> Hashtbl.remove store.session_inbox id
+      | [] -> ());
+      Ok []
+  | _ when starts_with "UPDATE session_inbox SET delivery" script -> (
+      match literals script with
+      | delivery :: id :: _ -> (
+          match Hashtbl.find_opt store.session_inbox id with
+          | Some old ->
+              Hashtbl.replace store.session_inbox id
+                (set_col old session_inbox_columns "delivery"
+                   (Some delivery))
+          | None -> ())
+      | _ -> ());
+      Ok []
+  | _ when starts_with "UPDATE session_inbox SET wake_on_restart" script -> (
+      match literals script with
+      | id :: sid :: _ -> (
+          match Hashtbl.find_opt store.session_inbox id with
+          | Some old
+            when List.nth old 1 = Some sid
+                 && List.nth old 2 = Some "synthetic" ->
+              Hashtbl.replace store.session_inbox id
+                (set_col old session_inbox_columns "wake_on_restart"
+                   (Some "1"))
+          | _ -> ())
+      | _ -> ());
+      Ok []
   | _
     when starts_with "BEGIN IMMEDIATE" script
          || starts_with "INSERT INTO space" script
@@ -607,6 +737,14 @@ let query_one store _columns rest =
             Ok (Some (cols_of project_directory_columns row _columns))
         | None -> Ok None)
     | _ -> Ok None
+  else if starts_with "FROM instruction_state" rest then
+    match literals rest with
+    | sid :: _ -> (
+        match Hashtbl.find_opt store.instruction_state sid with
+        | Some row ->
+            Ok (Some (cols_of instruction_state_columns row _columns))
+        | None -> Ok None)
+    | [] -> Ok None
   else if starts_with "FROM space" rest then
     match literals rest with
     | space :: key :: _ -> (
@@ -689,6 +827,26 @@ let query store _columns rest =
                cols_of space_columns row _columns :: acc
              else acc)
            store.space [])
+  else if starts_with "FROM instruction_entry" rest then
+    match literals rest with
+    | sid :: _ ->
+        Ok
+          (Hashtbl.fold
+             (fun (s, _) row acc ->
+               if s = sid then
+                 cols_of instruction_entry_columns row _columns :: acc
+               else acc)
+             store.instruction_entry [])
+    | [] -> Ok []
+  else if starts_with "FROM session_inbox" rest then
+    Ok
+      (Hashtbl.fold (fun _ row acc -> row :: acc) store.session_inbox []
+      |> List.sort (fun a b ->
+             Int64.compare
+               (int_of_opt (List.nth a 5))
+               (int_of_opt (List.nth b 5)))
+      |> List.map (fun row ->
+             cols_of session_inbox_columns row _columns))
   else if starts_with "FROM machine" rest then
     Ok
       (Hashtbl.fold

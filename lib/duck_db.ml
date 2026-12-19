@@ -1397,6 +1397,349 @@ let space_purge_tombstones db ~space ~highest =
       | Ok () -> Ok deleted
       | Error _ as e -> e)
 
+(* ---- instruction_entry (phase 12) ---- *)
+
+let instruction_entry_table = "instruction_entry"
+
+let instruction_entry_columns =
+  [ "session_id"; "key"; "value"; "removed"; "time_created";
+    "time_updated" ]
+
+let instruction_entry_init db =
+  match
+    create_table db instruction_entry_table instruction_entry_columns
+  with
+  | Ok () -> Ok ()
+  | Error _ when find_table db instruction_entry_table <> None -> Ok ()
+  | Error _ as e -> e
+
+type instruction_entry_row = {
+  ie_session_id : string;
+  ie_key : string;
+  ie_value : string option;
+  ie_removed : bool;
+  ie_created : int64;
+  ie_updated : int64;
+}
+
+let instruction_entry_cells r =
+  [ Text r.ie_session_id; Text r.ie_key;
+    (match r.ie_value with Some s -> Text s | None -> Null);
+    Int (if r.ie_removed then 1L else 0L); Int r.ie_created;
+    Int r.ie_updated ]
+
+let instruction_entry_row_of_cells = function
+  | [ Text session_id; Text key; value; Int removed; Int created;
+      Int updated ] ->
+      Some
+        { ie_session_id = session_id; ie_key = key;
+          ie_value =
+            (match value with Text s -> Some s | _ -> None);
+          ie_removed = removed <> 0L; ie_created = created;
+          ie_updated = updated }
+  | _ -> None
+
+let instruction_entry_all db =
+  match select_all db instruction_entry_table with
+  | Error _ -> []
+  | Ok rows -> List.filter_map instruction_entry_row_of_cells rows
+
+let instruction_entry_list db session_id =
+  List.filter
+    (fun r -> r.ie_session_id = session_id)
+    (instruction_entry_all db)
+
+let instruction_entry_get db session_id key =
+  List.find_opt
+    (fun r -> r.ie_session_id = session_id && r.ie_key = key)
+    (instruction_entry_all db)
+
+(* ON CONFLICT(session_id, key) DO UPDATE SET value, removed,
+   time_updated (time_created keeps the first write). *)
+let instruction_entry_upsert db row =
+  match check_cells (instruction_entry_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db instruction_entry_table with
+      | None -> Error ("no such table: " ^ instruction_entry_table)
+      | Some t -> (
+          match
+            instruction_entry_get db row.ie_session_id row.ie_key
+          with
+          | Some old ->
+              map_rows_journal db t (fun cells ->
+                  match instruction_entry_row_of_cells cells with
+                  | Some r
+                    when r.ie_session_id = row.ie_session_id
+                         && r.ie_key = row.ie_key ->
+                      instruction_entry_cells
+                        { row with ie_created = old.ie_created }
+                  | _ -> cells);
+              Ok ()
+          | None ->
+              insert db instruction_entry_table
+                (instruction_entry_cells row)))
+
+let instruction_entry_insert_ignore db row =
+  match check_cells (instruction_entry_cells row) with
+  | Error _ as e -> e
+  | Ok () ->
+      if instruction_entry_get db row.ie_session_id row.ie_key <> None
+      then Ok ()
+      else
+        insert db instruction_entry_table
+          (instruction_entry_cells row)
+
+(* Fork seeding: INSERT OR IGNORE ... SELECT parent rows, with
+   fresh created/updated stamps.  Every row is bound-checked
+   before any row moves. *)
+let instruction_entry_copy_session db ~parent_id ~child_id ~now_ms =
+  let rows =
+    List.map
+      (fun r ->
+        { r with ie_session_id = child_id; ie_created = now_ms;
+          ie_updated = now_ms })
+      (instruction_entry_list db parent_id)
+  in
+  let rec check = function
+    | [] -> Ok ()
+    | row :: rest -> (
+        match check_cells (instruction_entry_cells row) with
+        | Error _ as e -> e
+        | Ok () -> check rest)
+  in
+  match check rows with
+  | Error _ as e -> e
+  | Ok () ->
+      List.fold_left
+        (fun acc row ->
+          match acc with
+          | Error _ as e -> e
+          | Ok () -> instruction_entry_insert_ignore db row)
+        (Ok ()) rows
+
+let instruction_entry_delete_session db session_id =
+  delete_where db instruction_entry_table (fun row ->
+      match instruction_entry_row_of_cells row with
+      | Some r -> r.ie_session_id = session_id
+      | None -> false)
+
+(* ---- instruction_state (phase 12) ---- *)
+
+let instruction_state_table = "instruction_state"
+
+let instruction_state_columns =
+  [ "session_id"; "epoch_start"; "through_seq"; "initial_values";
+    "current_values" ]
+
+let instruction_state_init db =
+  match
+    create_table db instruction_state_table instruction_state_columns
+  with
+  | Ok () -> Ok ()
+  | Error _ when find_table db instruction_state_table <> None -> Ok ()
+  | Error _ as e -> e
+
+type instruction_state_row = {
+  is_session_id : string;
+  is_epoch_start : int;
+  is_through_seq : int;
+  is_initial : string;
+  is_current : string;
+}
+
+let instruction_state_cells r =
+  [ Text r.is_session_id; Int (Int64.of_int r.is_epoch_start);
+    Int (Int64.of_int r.is_through_seq); Text r.is_initial;
+    Text r.is_current ]
+
+let instruction_state_row_of_cells = function
+  | [ Text session_id; Int epoch; Int through; Text initial;
+      Text current ] ->
+      Some
+        { is_session_id = session_id;
+          is_epoch_start = Int64.to_int epoch;
+          is_through_seq = Int64.to_int through;
+          is_initial = initial; is_current = current }
+  | _ -> None
+
+let instruction_state_all db =
+  match select_all db instruction_state_table with
+  | Error _ -> []
+  | Ok rows -> List.filter_map instruction_state_row_of_cells rows
+
+let instruction_state_get db session_id =
+  List.find_opt
+    (fun r -> r.is_session_id = session_id)
+    (instruction_state_all db)
+
+(* instruction_values_save upsert: first insert seeds epoch 0 and
+   initial = current; conflict updates current_values only. *)
+let instruction_state_save_current db session_id current =
+  let row =
+    { is_session_id = session_id; is_epoch_start = 0;
+      is_through_seq = 0; is_initial = current; is_current = current }
+  in
+  match check_cells (instruction_state_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db instruction_state_table with
+      | None -> Error ("no such table: " ^ instruction_state_table)
+      | Some t -> (
+          match instruction_state_get db session_id with
+          | Some _ ->
+              map_rows_journal db t (fun cells ->
+                  match instruction_state_row_of_cells cells with
+                  | Some r when r.is_session_id = session_id ->
+                      instruction_state_cells
+                        { r with is_current = current }
+                  | _ -> cells);
+              Ok ()
+          | None ->
+              insert db instruction_state_table
+                (instruction_state_cells row)))
+
+(* advanceEpoch: epoch/through move, initial := current; no row
+   is a no-op. *)
+let instruction_state_advance db session_id epoch_start =
+  match find_table db instruction_state_table with
+  | None -> Error ("no such table: " ^ instruction_state_table)
+  | Some t ->
+      map_rows_journal db t (fun cells ->
+          match instruction_state_row_of_cells cells with
+          | Some r when r.is_session_id = session_id ->
+              instruction_state_cells
+                { r with is_epoch_start = epoch_start;
+                  is_through_seq = epoch_start;
+                  is_initial = r.is_current }
+          | _ -> cells);
+      Ok ()
+
+let instruction_state_insert_ignore db row =
+  match check_cells (instruction_state_cells row) with
+  | Error _ as e -> e
+  | Ok () ->
+      if instruction_state_get db row.is_session_id <> None then Ok ()
+      else
+        insert db instruction_state_table
+          (instruction_state_cells row)
+
+let instruction_state_delete_session db session_id =
+  delete_where db instruction_state_table (fun row ->
+      match instruction_state_row_of_cells row with
+      | Some r -> r.is_session_id = session_id
+      | None -> false)
+
+(* ---- session_inbox (phase 12) ---- *)
+
+let session_inbox_table = "session_inbox"
+
+let session_inbox_columns =
+  [ "id"; "session_id"; "type"; "payload"; "delivery";
+    "wake_on_restart"; "enqueued_seq"; "time_created" ]
+
+let session_inbox_init db =
+  match create_table db session_inbox_table session_inbox_columns with
+  | Ok () -> Ok ()
+  | Error _ when find_table db session_inbox_table <> None -> Ok ()
+  | Error _ as e -> e
+
+type session_inbox_row = {
+  si_id : string;
+  si_session_id : string;
+  si_type : string;
+  si_payload : string;
+  si_delivery : string;
+  si_wake : bool;
+  si_enqueued_seq : int;
+  si_created : int64;
+}
+
+let session_inbox_cells r =
+  [ Text r.si_id; Text r.si_session_id; Text r.si_type;
+    Text r.si_payload; Text r.si_delivery;
+    Int (if r.si_wake then 1L else 0L);
+    Int (Int64.of_int r.si_enqueued_seq); Int r.si_created ]
+
+let session_inbox_row_of_cells = function
+  | [ Text id; Text session_id; Text type_; Text payload;
+      Text delivery; Int wake; Int seq; Int created ] ->
+      Some
+        { si_id = id; si_session_id = session_id; si_type = type_;
+          si_payload = payload; si_delivery = delivery;
+          si_wake = wake <> 0L; si_enqueued_seq = Int64.to_int seq;
+          si_created = created }
+  | _ -> None
+
+let session_inbox_all db =
+  match select_all db session_inbox_table with
+  | Error _ -> []
+  | Ok rows -> List.filter_map session_inbox_row_of_cells rows
+
+(* attach_db load order: ORDER BY enqueued_seq ASC (insertion
+   order breaks ties, as the stable sort keeps it). *)
+let session_inbox_list db =
+  List.stable_sort
+    (fun a b -> compare a.si_enqueued_seq b.si_enqueued_seq)
+    (session_inbox_all db)
+
+let session_inbox_get db id =
+  List.find_opt (fun r -> r.si_id = id) (session_inbox_all db)
+
+(* INSERT OR IGNORE: the PK and the unique
+   (session_id, enqueued_seq) index both ignore on conflict. *)
+let session_inbox_insert_ignore db row =
+  match check_cells (session_inbox_cells row) with
+  | Error _ as e -> e
+  | Ok () ->
+      if
+        List.exists
+          (fun r ->
+            r.si_id = row.si_id
+            || (r.si_session_id = row.si_session_id
+               && r.si_enqueued_seq = row.si_enqueued_seq))
+          (session_inbox_all db)
+      then Ok ()
+      else insert db session_inbox_table (session_inbox_cells row)
+
+let session_inbox_delete db id =
+  Result.map (fun n -> n > 0)
+    (delete_where db session_inbox_table (fun row ->
+         match session_inbox_row_of_cells row with
+         | Some r -> r.si_id = id
+         | None -> false))
+
+let session_inbox_set_delivery db id delivery =
+  match find_table db session_inbox_table with
+  | None -> Error ("no such table: " ^ session_inbox_table)
+  | Some t ->
+      map_rows_journal db t (fun cells ->
+          match session_inbox_row_of_cells cells with
+          | Some r when r.si_id = id ->
+              session_inbox_cells { r with si_delivery = delivery }
+          | _ -> cells);
+      Ok ()
+
+(* synthetic wake mark: only the session's own synthetic row. *)
+let session_inbox_set_wake db ~session_id ~id =
+  match find_table db session_inbox_table with
+  | None -> Error ("no such table: " ^ session_inbox_table)
+  | Some t ->
+      map_rows_journal db t (fun cells ->
+          match session_inbox_row_of_cells cells with
+          | Some r
+            when r.si_id = id && r.si_session_id = session_id
+                 && r.si_type = "synthetic" ->
+              session_inbox_cells { r with si_wake = true }
+          | _ -> cells);
+      Ok ()
+
+let session_inbox_delete_session db session_id =
+  delete_where db session_inbox_table (fun row ->
+      match session_inbox_row_of_cells row with
+      | Some r -> r.si_session_id = session_id
+      | None -> false)
+
 (* ---- persistence: DUCKDB2 append-only log (phase 7) ----
 
    Layout: magic "DUCKDB2\n", then framed records.  Frame:

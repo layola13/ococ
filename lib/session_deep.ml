@@ -184,42 +184,23 @@ let persist_inbox_insert state (item : inbox_item) =
   match !(state.db) with
   | None -> ()
   | Some db ->
-      ignore
-        (Sqlite_store.exec db
-           ("INSERT OR IGNORE INTO session_inbox (id, session_id, type, \
-             payload, delivery, wake_on_restart, enqueued_seq, \
-             time_created) VALUES ("
-           ^ String.concat ", "
-               [
-                 Sqlite_store.sql_text item.id;
-                 Sqlite_store.sql_text item.session_id;
-                 Sqlite_store.sql_text item.kind;
-                 Sqlite_store.sql_text (Json.to_string item.payload);
-                 Sqlite_store.sql_text item.delivery;
-                 (if item.wake_on_restart then "1" else "0");
-                 string_of_int item.enqueued_seq;
-                 Int64.to_string item.time_created;
-               ]
-           ^ ");"))
+      Session_inbox_store.insert_ignore db
+        { Duck_db.si_id = item.id; si_session_id = item.session_id;
+          si_type = item.kind;
+          si_payload = Json.to_string item.payload;
+          si_delivery = item.delivery; si_wake = item.wake_on_restart;
+          si_enqueued_seq = item.enqueued_seq;
+          si_created = item.time_created }
 
 let persist_inbox_delete state id =
   match !(state.db) with
   | None -> ()
-  | Some db ->
-      ignore
-        (Sqlite_store.exec db
-           ("DELETE FROM session_inbox WHERE id = "
-           ^ Sqlite_store.sql_text id ^ ";"))
+  | Some db -> Session_inbox_store.delete db id
 
 let persist_inbox_delivery state (item : inbox_item) =
   match !(state.db) with
   | None -> ()
-  | Some db ->
-      ignore
-        (Sqlite_store.exec db
-           ("UPDATE session_inbox SET delivery = "
-           ^ Sqlite_store.sql_text item.delivery
-           ^ " WHERE id = " ^ Sqlite_store.sql_text item.id ^ ";"))
+  | Some db -> Session_inbox_store.set_delivery db item.id item.delivery
 
 let persist_location state session_id (location : location) =
   match !(state.db) with
@@ -282,20 +263,18 @@ let persist_fork state session_id (parent_id, boundary_type, boundary_id) =
    starts for every later mutation. *)
 let attach_db state db =
   state.db := Some db;
-  (match
-     Sqlite_store.query db
-       [ "id"; "session_id"; "type"; "payload"; "delivery"; "enqueued_seq";
-         "time_created"; "wake_on_restart" ]
-       "FROM session_inbox ORDER BY enqueued_seq ASC"
-   with
-   | Ok rows ->
-       List.iter
-         (function
-           | [ Some id; Some session_id; Some kind; Some payload;
-               Some delivery; Some seq; Some created; wake ] ->
-               let enqueued_seq =
-                 Option.value (int_of_string_opt seq) ~default:0
-               in
+  (let rows = Session_inbox_store.list_all db in
+   List.iter
+     (fun (r : Duck_db.session_inbox_row) ->
+       let id = r.si_id in
+       let session_id = r.si_session_id in
+       let kind = r.si_type in
+       let payload = r.si_payload in
+       let delivery = r.si_delivery in
+       let enqueued_seq = r.si_enqueued_seq in
+       let created = r.si_created in
+       let wake = r.si_wake in
+       begin
                if enqueued_seq >= !(state.next_seq) then
                  state.next_seq := enqueued_seq + 1;
                if
@@ -316,17 +295,14 @@ let attach_db state db =
                             | Ok json -> json
                             | Error _ -> Json.Null);
                          delivery;
-                         time_created =
-                           Option.value (Int64.of_string_opt created)
-                             ~default:0L;
+                         time_created = created;
                          admitted_after = 0;
                          enqueued_seq;
-                         wake_on_restart = wake = Some "1";
+                         wake_on_restart = wake;
                        };
                      ]
-           | _ -> ())
-         rows
-   | Error _ -> ());
+       end)
+     rows);
   match
     Sqlite_store.query db
       [ "id"; "project_id"; "directory"; "workspace_id"; "path";
@@ -602,13 +578,7 @@ let set_wake_on_restart state ~session_id ~id =
       item.wake_on_restart <- true;
       (match !(state.db) with
        | None -> ()
-       | Some db ->
-           ignore
-             (Sqlite_store.exec db
-                ("UPDATE session_inbox SET wake_on_restart = 1 WHERE id = "
-                ^ Sqlite_store.sql_text id ^ " AND session_id = "
-                ^ Sqlite_store.sql_text session_id
-                ^ " AND type = 'synthetic';")))
+       | Some db -> Session_inbox_store.set_wake db ~session_id ~id)
   | _ -> ()
 
 (* TUI pending admission already stamped the entry; the inbox item

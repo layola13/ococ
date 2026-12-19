@@ -893,36 +893,21 @@ let now_ms () = Message.now_ms ()
    catalog delta reads/writes its core/codemode row here so a
    resumed session diffs against what the model was shown. *)
 let instruction_entries store session_id =
-  let* rows =
-    query store [ "key"; "value"; "removed" ]
-      ("FROM instruction_entry WHERE session_id = " ^ sql_text session_id)
-  in
+  let* rows = Instruction_store.entries store session_id in
   Ok
     (List.filter_map
-       (function
-         | [ Some key; Some value; Some removed ] ->
-             if removed = "1" || value = "" then None
-             else
-               (match Json.parse value with
-                | Ok json -> Some (key, json)
-                | Error _ -> None)
+       (fun (r : Duck_db.instruction_entry_row) ->
+         match r.ie_value with
+         | Some value when not r.ie_removed && value <> "" -> (
+             match Json.parse value with
+             | Ok json -> Some (r.ie_key, json)
+             | Error _ -> None)
          | _ -> None)
        rows)
 
 let instruction_entry_put store session_id key value =
-  let now = now_ms () in
-  let value_sql, removed =
-    match value with
-    | Some json -> (sql_text (Json.to_string json), "0")
-    | None -> ("NULL", "1")
-  in
-  let* _ =
-    exec store
-      (Printf.sprintf
-         "INSERT INTO instruction_entry (session_id, key, value, removed, time_created, time_updated) VALUES (%s, %s, %s, %s, %Ld, %Ld) ON CONFLICT(session_id, key) DO UPDATE SET value = excluded.value, removed = excluded.removed, time_updated = excluded.time_updated;"
-         (sql_text session_id) (sql_text key) value_sql removed now now)
-  in
-  Ok ()
+  Instruction_store.entry_put store session_id key
+    (Option.map Json.to_string value)
 
 
 
@@ -3202,7 +3187,15 @@ let remove_session_sqlite store session_id =
             List.iter
               (fun id ->
                 ignore
-                  (Duck_db.session_message_delete_session state.duck id))
+                  (Duck_db.session_message_delete_session state.duck id);
+                ignore
+                  (Duck_db.instruction_entry_delete_session
+                     state.duck id);
+                ignore
+                  (Duck_db.instruction_state_delete_session
+                     state.duck id);
+                ignore
+                  (Duck_db.session_inbox_delete_session state.duck id))
               (session_id :: descendant_ids);
             Duck_backend.persist "session_message" state
           end);
@@ -3784,12 +3777,10 @@ let event_scan_type store ~type_ =
    the dereferenced key -> value map; save replaces current_values
    (initial_values/epoch kept from first insert) and upserts blobs. *)
 let instruction_values_load store session_id =
-  match
-    query_one store [ "current_values" ]
-      ("FROM instruction_state WHERE session_id = " ^ sql_text session_id)
-  with
-  | Error _ | Ok None -> []
-  | Ok (Some [ Some raw ]) -> (
+  match Instruction_store.state_get store session_id with
+  | None -> []
+  | Some state_row -> (
+      let raw = state_row.Duck_db.is_current in
       match Json.parse raw with
       | Ok (Json.Object fields) ->
           List.filter_map
@@ -3809,7 +3800,6 @@ let instruction_values_load store session_id =
               | _ -> None)
             fields
       | _ -> [])
-  | Ok (Some _) -> []
 
 let instruction_values_save store session_id values =
   let hashes =
@@ -3829,33 +3819,18 @@ let instruction_values_save store session_id values =
         ^ sql_text hash ^ ", " ^ sql_text (Json.to_string value) ^ ");")
       values hashes
   in
-  let script =
-    String.concat "\n"
-      (blob_inserts
-      @ [
-          "INSERT INTO instruction_state (session_id, epoch_start, \
-           through_seq, initial_values, current_values) VALUES ("
-          ^ sql_text session_id ^ ", 0, 0, " ^ sql_text current ^ ", "
-          ^ sql_text current
-          ^ ") ON CONFLICT(session_id) DO UPDATE SET current_values = \
-             excluded.current_values;";
-        ])
-  in
-  match exec store script with Ok _ -> () | Error _ -> ()
+  (* instruction_blob stays in sqlite (phase 12); the state row
+     dispatches to duck under --db duck. *)
+  ignore (exec store (String.concat "
+" blob_inserts));
+  Instruction_store.state_save_current store session_id current
 
 (* InstructionState.advanceEpoch (instruction-state.ts): on
    compaction end the current values become the new epoch baseline
    at the compaction event seq, so pre-epoch update notices drop
    out of history/context-usage. No row: nothing to advance. *)
 let instruction_advance_epoch store session_id epoch_start =
-  let script =
-    "UPDATE instruction_state SET epoch_start = "
-    ^ string_of_int epoch_start ^ ", through_seq = "
-    ^ string_of_int epoch_start
-    ^ ", initial_values = current_values WHERE session_id = "
-    ^ sql_text session_id ^ ";"
-  in
-  match exec store script with Ok _ -> () | Error _ -> ()
+  Instruction_store.state_advance store session_id epoch_start
 
 (* InstructionState.at (instruction-state.ts): the state the model
    was given through message [seq] -- epoch baseline plus the
@@ -3900,14 +3875,12 @@ let instruction_delta_of_json = function
   | _ -> None
 
 let instruction_at store session_id seq =
-  match
-    query_one store
-      [ "epoch_start"; "through_seq"; "initial_values"; "current_values" ]
-      ("FROM instruction_state WHERE session_id = " ^ sql_text session_id)
-  with
-  | Ok (Some [ Some epoch; Some through; Some initial; Some current ]) -> (
-      let epoch = Option.value (int_of_string_opt epoch) ~default:0 in
-      let through = Option.value (int_of_string_opt through) ~default:0 in
+  match Instruction_store.state_get store session_id with
+  | Some state_row -> (
+      let epoch = state_row.Duck_db.is_epoch_start in
+      let through = state_row.is_through_seq in
+      let initial = state_row.is_initial in
+      let current = state_row.is_current in
       if seq < epoch then None
       else if seq >= through then
         Some
@@ -3918,26 +3891,64 @@ let instruction_at store session_id seq =
             at_current = current;
           }
       else
-        match
-          query store [ "seq"; "data" ]
-            ("FROM session_message WHERE session_id = "
-            ^ sql_text session_id
-            ^ " AND type = 'system' AND seq >= " ^ string_of_int epoch
-            ^ " AND seq <= " ^ string_of_int seq
-            ^ " AND json_extract(data, '$.metadata.notice') = 'instructions'"
-            ^ " ORDER BY seq ASC")
-        with
-        | Error _ -> None
-        | Ok rows -> (
+        (* notices live in session_message: duck rows under
+           --db duck (phase 6), sqlite rows otherwise *)
+        let notice_rows =
+          if Duck_backend.enabled () then
+            Some
+              (duck_with store (fun state ->
+                   if state.broken <> None then []
+                   else
+                     Duck_db.session_message_list state.duck
+                       session_id ~type_:"system" ()
+                     |> List.filter (fun r ->
+                            r.Duck_db.sm_seq >= epoch
+                            && r.sm_seq <= seq)
+                     |> List.filter_map (fun r ->
+                            match Json.parse r.sm_data with
+                            | Ok (Json.Object fields) -> (
+                                match
+                                  List.assoc_opt "metadata" fields
+                                with
+                                | Some (Json.Object metadata)
+                                  when List.assoc_opt "notice" metadata
+                                       = Some
+                                           (Json.String "instructions")
+                                  ->
+                                    Some (r.sm_seq, r.sm_data)
+                                | _ -> None)
+                            | _ -> None)))
+          else
+            match
+              query store [ "seq"; "data" ]
+                ("FROM session_message WHERE session_id = "
+                ^ sql_text session_id
+                ^ " AND type = 'system' AND seq >= "
+                ^ string_of_int epoch ^ " AND seq <= "
+                ^ string_of_int seq
+                ^ " AND json_extract(data, '$.metadata.notice') = 'instructions'"
+                ^ " ORDER BY seq ASC")
+            with
+            | Error _ -> None
+            | Ok rows ->
+                Some
+                  (List.filter_map
+                     (function
+                       | [ Some notice_seq; Some data ] ->
+                           Option.map
+                             (fun n -> (n, data))
+                             (int_of_string_opt notice_seq)
+                       | _ -> None)
+                     rows)
+        in
+        match notice_rows with
+        | None -> None
+        | Some rows -> (
             let notices =
               List.map
-                (function
-                  | [ Some notice_seq; Some data ] -> (
-                      match
-                        ( int_of_string_opt notice_seq,
-                          Json.parse data )
-                      with
-                      | Some notice_seq, Ok (Json.Object fields) -> (
+                (fun (notice_seq, data) ->
+                  match Json.parse data with
+                  | Ok (Json.Object fields) -> (
                           match List.assoc_opt "metadata" fields with
                           | Some (Json.Object metadata) -> (
                               match
@@ -3949,7 +3960,6 @@ let instruction_at store session_id seq =
                                     (instruction_delta_of_json delta)
                               | None -> None)
                           | _ -> None)
-                      | _ -> None)
                   | _ -> None)
                 rows
             in
@@ -3986,18 +3996,10 @@ let instruction_at store session_id seq =
    baseline after the copied seq, superseding copied notices.
    No parent state: nothing seeded. *)
 let instruction_fork_seed store ~parent_id ~child_id ~copied_seq =
-  let now = now_ms () in
-  let entries =
-    Printf.sprintf
-      "INSERT OR IGNORE INTO instruction_entry (session_id, key, value, removed, time_created, time_updated) SELECT %s, key, value, removed, %Ld, %Ld FROM instruction_entry WHERE session_id = %s;"
-      (sql_text child_id) now now (sql_text parent_id)
-  in
-  ignore (exec store entries);
-  match
-    query_one store [ "current_values" ]
-      ("FROM instruction_state WHERE session_id = " ^ sql_text parent_id)
-  with
-  | Ok (Some [ Some current ]) ->
+  Instruction_store.entries_copy store ~parent_id ~child_id;
+  match Instruction_store.state_get store parent_id with
+  | Some parent_row ->
+      let current = parent_row.Duck_db.is_current in
       let epoch_start, through_seq, initial_values, current_values =
         match
           if copied_seq < 0 then None
@@ -4010,13 +4012,13 @@ let instruction_fork_seed store ~parent_id ~child_id ~copied_seq =
               at.at_current )
         | None -> (copied_seq + 1, copied_seq + 1, current, current)
       in
-      ignore
-        (exec store
-           (Printf.sprintf
-              "INSERT OR IGNORE INTO instruction_state (session_id, epoch_start, through_seq, initial_values, current_values) VALUES (%s, %d, %d, %s, %s);"
-              (sql_text child_id) epoch_start through_seq
-              (sql_text initial_values) (sql_text current_values)))
-  | _ -> ()
+      Instruction_store.state_insert_ignore store
+        { Duck_db.is_session_id = child_id;
+          is_epoch_start = epoch_start;
+          is_through_seq = through_seq;
+          is_initial = initial_values;
+          is_current = current_values }
+  | None -> ()
 
 (* Durable seq of one stored message (fork boundary copiedSeq). *)
 let message_seq_sqlite store session_id message_id =
@@ -4037,12 +4039,9 @@ let message_seq store session_id message_id =
         else Duck_db.session_message_seq_of state.duck session_id message_id)
 
 let instruction_epoch_start store session_id =
-  match
-    query_one store [ "epoch_start" ]
-      ("FROM instruction_state WHERE session_id = " ^ sql_text session_id)
-  with
-  | Ok (Some [ Some raw ]) -> int_of_string_opt raw
-  | _ -> None
+  Option.map
+    (fun r -> r.Duck_db.is_epoch_start)
+    (Instruction_store.state_get store session_id)
 
 (* Advance at the session's latest durable event seq (the
    compaction.ended projector seq in the original). *)
