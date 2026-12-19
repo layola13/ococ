@@ -16,7 +16,17 @@ output below. Exit 0 when every sample is PASS or matches a
 recorded gap signature; anything else is FAIL (exit 1), so a
 changed divergence is loud instead of silently absorbed.
 
-Status (2026-12-20, pipe/fork unit): sixteen samples, JS
+Status (2026-12-20, models_catalog unit): seventeen samples,
+JS 17/17 byte-exact. The new one is ococ_models_catalog
+(lib/models_catalog.ml verbatim, 3425 lines, closure 32287
+source lines across 35 modules incl. service/http_server/
+aisdk_native, the largest ococ subset yet; .sa 228550 lines,
+frontend main ab65a43), driving source decode (v2 + v1 npm
+provider, openai-codex excluded, broken model skipped),
+prepare, availability, default/small/resolve_ref, cache
+key/entry roundtrips and catalog JSON roundtrip. JS passes
+byte-exact; interp records the sa_thr_tls_get gap. Earlier
+(pipe/fork unit): sixteen samples, JS
 16/16 byte-exact again after emit_js grew real pipe (fifo
 fds), dup2 (alias table), fcntl, lockf (supervisor-held)
 and waitpid (supervisor-delegated) shapes; fork stays
@@ -473,6 +483,31 @@ SAMPLES = {
         b'run-truncated Provider: incomplete-stream\n'
         b'run-not-custom Provider: not a custom API\n'
         b'compile-custom mine mine prov {"messages":[{"role":"system"},{"role":"user"}]}\n'
+    ),
+    "ococ_models_catalog": (
+        b'decoded providers=4 date_costs=0\n'
+        b'providers anthropic:2:ANTHROPIC_API_KEY,openai:2:OPENAI_API_KEY,legacy:1:LEGACY_KEY\n'
+        b'sonnet in=text,image,pdf out=text ctx=200000 outlim=64000 tools=true temp=true\n'
+        b'variants low={"thinking":{"type":"adaptive","display":"summarized"},"effort":"low"},high={"thinking":{"type":"adaptive","display":"summarized"},"effort":"high"}\n'
+        b'cost in=3.00 out=15.00 cr=0.30 cw=3.75\n'
+        b'legacy ctx=32000 pkg=-\n'
+        b'prepared old=false models=gpt-x,claude-sonnet,old-1\n'
+        b'available anthropic\n'
+        b'default configured anthropic/claude-sonnet\n'
+        b'default recent legacy/old-1\n'
+        b'default first openai/gpt-x\n'
+        b'small anthropic - openai -\n'
+        b'resolve anthropic/claude-sonnet#high -> ok anthropic/claude-sonnet\n'
+        b'resolve anthropic/claude-sonnet#max -> Variant "max" is not available for "anthropic/claude-sonnet". Available: low, high.\n'
+        b'resolve openai/img-x -> Model "openai/img-x" is an image model; subagents need a chat model. Use the models tool to find one.\n'
+        b'resolve nope -> Invalid model "nope". Use "providerID/modelID" or "providerID/modelID#variant".\n'
+        b'resolve openai/gpt-x#low -> Model "openai/gpt-x" has no variants. Omit the variant.\n'
+        b'cache_key default=models-dev:v8:catalog meta=models-dev:v8:catalog:meta custom=models-dev:v8:catalog:2e62380fa5131d5346414f27d8524bc7db238b9f\n'
+        b'catalog_json len=2392\n'
+        b'roundtrip providers=3 models=4\n'
+        b'entry usable=true fresh=true json_len=2882\n'
+        b'entry_catalog providers=3\n'
+        b'activation enabled disabled\n'
     ),
     "floats": (
         b"pi=3.1415926536\n"
