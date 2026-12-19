@@ -16,8 +16,20 @@ output below. Exit 0 when every sample is PASS or matches a
 recorded gap signature; anything else is FAIL (exit 1), so a
 changed divergence is loud instead of silently absorbed.
 
-Status (2026-12-20, handle-generation unit): seventeen
-samples, JS 17/17 byte-exact. bear spawn bit16+close
+Status (2026-12-20, subscription_models unit): eighteen
+samples, JS 18/18 byte-exact. The new one is
+ococ_subscription_models (lib/subscription_models.ml
+verbatim, 1182 lines, closure 33469 source lines across
+36 modules, the next-largest ococ subset after
+models_catalog; .sa 185346 lines, frontend main
+ab65a43), driving Copilot decode/tiers/derive/
+route_catalog, DigitalOcean routers, LiteLLM
+group/decode/apply, Google plan snapshot, GitLab
+discovery/apply, Copilot Auto decide/cache and Google
+quota error rewriting; expected from stock OCaml
+4.14.1, JS byte-exact, interp records the
+sa_thr_tls_get gap. Earlier (handle-generation unit):
+seventeen samples, JS 17/17 byte-exact. bear spawn bit16+close
 pin still not landed (bear-ocaml-asm cf62ab5, awaiting
 user release; frontend emits no fork+exec transform
 yet), so no spawn relink this unit. pg/mysql handle
@@ -552,6 +564,56 @@ SAMPLES = {
         b'entry usable=true fresh=true json_len=2882\n'
         b'entry_catalog providers=3\n'
         b'activation enabled disabled\n'
+    ),
+    "ococ_subscription_models": (
+        b'remotes=2 tiers=efficiency,intelligence\n'
+        b'remote claude-x picker=true fallback=false auto=false disc=- ctx=200000 prompt=180000 output=64000 tools=true vision=true media=image/png,application/pdf efforts=low,high adaptive=true budget=32000 price=0.03/0.15/0.00 endpoints=/v1/messages\n'
+        b'remote gpt-9 picker=true fallback=true auto=false disc=0.10 ctx=- prompt=400000 output=128000 tools=true vision=false media= efforts=medium adaptive=false budget=- price=0.02/0.04/0.01 endpoints=/responses\n'
+        b'derived=4\n'
+        b'model github-copilot/claude-alias name=Alias Name pkg=@opencode/ai/providers/anthropic ctx=200000 in=180000 out=64000 tools=true inputs=text,image,pdf variants=low,high enabled=true cost=0.03/0.15/0.00/0.00 settings={"keep":"yes","baseURL":"https://copilot.example/v1"}\n'
+        b'model github-copilot/claude-x name=Claude X pkg=@opencode/ai/providers/anthropic ctx=200000 in=180000 out=64000 tools=true inputs=text,image,pdf variants=low,high enabled=true cost=0.03/0.15/0.00/0.00 settings={"baseURL":"https://copilot.example/v1"}\n'
+        b'model github-copilot/gpt-9 name=GPT 9 pkg=@opencode/ai/providers/openai-compatible-responses ctx=400000 in=400000 out=128000 tools=true inputs=text variants=medium enabled=true cost=0.02/0.04/0.01/0.00 settings={"baseURL":"https://copilot.example"}\n'
+        b'model github-copilot/auto name=Auto pkg=@opencode/ai/providers/openai-compatible ctx=400000 in=400000 out=128000 tools=true inputs=text,image variants=efficiency,intelligence enabled=true cost=none settings={"baseURL":"https://copilot.example"}\n'
+        b'model github-copilot/gpt-5-chat-latest name=gpt-5-chat-latest pkg=@opencode/ai/providers/openai-compatible-responses ctx=200000 in=- out=32000 tools=true inputs=text,pdf variants= enabled=false cost=none settings={"baseURL":"https://copilot.example"}\n'
+        b'routers=2\n'
+        b'model digitalocean/router:alpha name=alpha pkg=- ctx=128000 in=- out=8192 tools=true inputs=text variants= enabled=true cost=none settings=-\n'
+        b'model digitalocean/router:zeta name=zeta pkg=- ctx=128000 in=- out=8192 tools=true inputs=text variants= enabled=true cost=none settings=-\n'
+        b'litellm claude-lit listed=false claude=true ctx=100000 out=32000 tools=true vision=false pdf=true reasoning=true cost=3.00/15.00/0.30/3.00\n'
+        b'litellm plain listed=false claude=false ctx=8000 out=- tools=false vision=false pdf=false reasoning=false cost=none\n'
+        b'model litellm/claude-lit name=claude-lit pkg=- ctx=100000 in=- out=32000 tools=true inputs=text,pdf variants= enabled=true cost=3.00/15.00/0.30/3.00 settings=-\n'
+        b'model litellm/plain name=plain pkg=- ctx=8000 in=- out=32000 tools=false inputs=text variants= enabled=true cost=none settings=-\n'
+        b'model litellm/listed-1 name=listed-1 pkg=- ctx=50000 in=- out=4000 tools=true inputs=text,image variants= enabled=true cost=none settings=-\n'
+        b'plan provider=google-ai-plan name=Google AI Ultra plan models=2 env=0 settings={"baseURL":"https://generativelanguage.googleapis.com/v1beta","headerTimeout":3600000,"chunkTimeout":3600000}\n'
+        b'model google-ai-plan/gemini-4-neon name=Gemini 4 Neon pkg=@opencode/ai/providers/google/interactions ctx=200000 in=- out=32000 tools=true inputs=text,image variants= enabled=true cost=none settings={"thinkingSummaries":"auto"}\n'
+        b'model google-ai-plan/gemini-3.5-flash-lite name=Gemini 3.5 Flash-Lite pkg=@opencode/ai/providers/google/interactions ctx=200000 in=- out=32000 tools=true inputs=text,image variants= enabled=true cost=none settings={"thinkingSummaries":"auto"}\n'
+        b'gitlab duo-workflow-duo-workflow-a-1 name=Duo A ref=duo_workflow/A.1 ctx=200000 out=64000\n'
+        b'gitlab duo-workflow-default name=Default ref=duo_workflow/pinned ctx=200000 out=64000\n'
+        b'model gitlab/duo-workflow-duo-workflow-a-1 name=Agent Platform (Duo A) pkg=gitlab-ai-provider ctx=200000 in=- out=64000 tools=true inputs=text,image,pdf variants= enabled=true cost=none settings={"workflowRef":"duo_workflow/A.1"}\n'
+        b'model gitlab/duo-workflow-default name=Agent Platform (Default) pkg=gitlab-ai-provider ctx=200000 in=- out=64000 tools=true inputs=text,image,pdf variants= enabled=true cost=none settings={"workflowRef":"duo_workflow/pinned"}\n'
+        b'instance https://cred https://env https://gitlab.com PRIVATE-TOKEN\n'
+        b'body {"prompt":"hi","has_image":true,"tier":"balance"}\n'
+        b'body2 {"prompt":"hi"}\n'
+        b'picked model=gpt-9 expires=2000 toklen=4\n'
+        b'decide-picked ok model=gpt-9 account=acct tier=- until=1700000 reroute=false tok=true\n'
+        b"decide-tier-unavail error Copilot Auto tier 'balance' selected an unavailable model\n"
+        b"decide-tier-none error Copilot Auto could not select tier 'balance'\n"
+        b'decide-fallback ok model=gpt-9 account=acct tier=- until=1300000 reroute=false tok=false\n'
+        b"tier_error Copilot Auto tier 'balance' is not enabled for this account -\n"
+        b'usable true false\n'
+        b'cached model=gpt-9 reroute=true header=Copilot-Session-Token other=-\n'
+        b'rewrite https://generativelanguage.googleapis.com/v1beta/interactions:createPerUserQuota https://example.com/other\n'
+        b'ua opencode/1.2.3-beta opencode/0.0.0 opencode/0.0.0\n'
+        b'retry 19104 19104 0 durations 5h 18m 1h 0m 1m\n'
+        b'burst 429 retry=10 msg=Google is limiting requests right now. Retrying shortly.\n'
+        b"allowance 402 retry=- msg=You've reached your monthly Google AI Ultra allowance in third-party apps. It resets in 5h 18m. Switch to a Gemini API key (https://aistudio.google.com/apikey) or wait for it to reset. Learn more: https://ai.dev/connect\n"
+        b"zero 402 retry=- msg=This model or feature isn't available on the Google AI Ultra plan. Switch to another Gemini model or use a Gemini API key.\n"
+        b"region 402 retry=- msg=Gemini API access isn't available in your region. See https://ai.google.dev/gemini-api/docs/available-regions.\n"
+        b"unsupported 402 retry=- msg=This model or feature isn't available on the Google AI Ultra plan. Switch to another Gemini model or use a Gemini API key.\n"
+        b'scope none\n'
+        b"ineligible 402 retry=- msg=Your Google account doesn't have an eligible Google AI Ultra plan. Upgrade to Google AI Ultra at https://ai.dev/ultra or use a Gemini API key.\n"
+        b'other-status none\n'
+        b'bad-body none\n'
+        b'merge_settings {"a":1,"b":3,"c":4}\n'
     ),
     "floats": (
         b"pi=3.1415926536\n"
