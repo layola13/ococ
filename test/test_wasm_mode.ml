@@ -65,25 +65,130 @@ let () =
     (parse_err_code [ "--wasm"; "a.ml"; "b.ml" ] = "WASM_BAD_ARGS");
   check "bad opt"
     (parse_err_code [ "--wasm"; "--opt=-1" ] = "WASM_BAD_ARGS");
-  (* backend: explicit unsupported, no artifact *)
-  let result = Wasm_mode.compile (parse_ok [ "--wasm"; "in.ml" ]) "in.ml" in
+  (* backend: minimal hello subset emits real wasm bytes *)
+  let hello =
+    Wasm_mode.compile (parse_ok [ "--wasm"; "hello.ml" ])
+      "let () = print_endline \"hello\"\n"
+  in
+  let hello_bytes =
+    match hello.bytes with
+    | Some b -> b
+    | None -> failwith "wasm_mode hello: no bytes"
+  in
+  check "hello magic"
+    (String.length hello_bytes > 8
+    && String.sub hello_bytes 0 8 = "\x00asm\x01\x00\x00\x00");
+  check "hello imports env.print"
+    (contains hello_bytes "env" && contains hello_bytes "print");
+  check "hello exports _start" (contains hello_bytes "_start");
+  check "hello payload" (contains hello_bytes "hello\n");
+  check "hello no diagnostics" (hello.diagnostics = []);
+  check "hello wat"
+    (match hello.wat with
+     | Some w -> contains w "(import \"env\" \"print\"" && contains w "_start"
+     | None -> false);
+  (* structural validation: section ids ascending, lengths exact *)
+  let validate_structure bytes =
+    let n = String.length bytes in
+    let leb i =
+      let rec go i shift acc =
+        let byte = Char.code bytes.[i] in
+        let acc = acc lor ((byte land 0x7f) lsl shift) in
+        if byte land 0x80 = 0 then (acc, i + 1) else go (i + 1) (shift + 7) acc
+      in
+      go i 0 0
+    in
+    let rec sections i last_id =
+      if i = n then true
+      else if i > n then false
+      else
+        let id = Char.code bytes.[i] in
+        let len, j = leb (i + 1) in
+        id > last_id && j + len <= n && sections (j + len) id
+    in
+    n > 8 && sections 8 0
+  in
+  check "hello structure" (validate_structure hello_bytes);
+  (* exit code + multiple prints *)
+  let multi =
+    Wasm_mode.compile (parse_ok [ "--wasm"; "m.ml" ])
+      "(* c *) print_string \"a\";; let () = print_endline \"b\"\n\
+       let () = exit 7\n"
+  in
+  check "multi bytes"
+    (match multi.bytes with
+     | Some b -> validate_structure b && contains b "ab\n"
+     | None -> false);
+  (* host acceptance: node validates + runs hello when available *)
+  (match Sys.command "command -v node >/dev/null 2>&1" with
+   | 0 ->
+       let dir = Filename.temp_file "wasm_mode" "" in
+       Sys.remove dir;
+       Unix.mkdir dir 0o755;
+       let wasm_path = Filename.concat dir "hello.wasm" in
+       let oc = open_out_bin wasm_path in
+       output_string oc
+         (match multi.bytes with Some b -> b | None -> assert false);
+       close_out oc;
+       let host_path = Filename.concat dir "host.js" in
+       let oc = open_out host_path in
+       output_string oc
+         "const fs=require('fs');const bytes=fs.readFileSync(process.argv[2]);\
+          if(!WebAssembly.validate(bytes)){console.error('invalid');\
+          process.exit(2)}\
+          let mem;const env={print:(p,l)=>{process.stdout.write(\
+          Buffer.from(mem.buffer,p,l))}};\
+          WebAssembly.instantiate(bytes,{env}).then(({instance})=>{\
+          mem=instance.exports.memory;\
+          const code=instance.exports._start();\
+          console.log('EXIT:'+code)}).catch(e=>{console.error(e);\
+          process.exit(3)});\n";
+       close_out oc;
+       let out_path = Filename.concat dir "out.txt" in
+       let rc =
+         Sys.command
+           (Printf.sprintf "node %s %s > %s 2>&1"
+              (Filename.quote host_path) (Filename.quote wasm_path)
+              (Filename.quote out_path))
+       in
+       let ic = open_in out_path in
+       let out = really_input_string ic (in_channel_length ic) in
+       close_in ic;
+       check "node host rc" (rc = 0);
+       check "node host output" (out = "ab\nEXIT:7\n")
+   | _ -> print_endline "wasm_mode: node absent, host check skipped");
+  (* outside the subset: explicit unsupported, span, no artifact *)
+  let result =
+    Wasm_mode.compile (parse_ok [ "--wasm"; "in.ml" ])
+      "let x = 1 + 2\n"
+  in
   check "no bytes" (result.bytes = None);
   check "no wat" (result.wat = None);
   check "unsupported diag"
     (match result.diagnostics with
-     | [ d ] -> d.code = "WASM_UNSUPPORTED"
+     | [ d ] -> d.code = "WASM_UNSUPPORTED" && d.span <> None
      | _ -> false);
+  let after_exit =
+    Wasm_mode.compile (parse_ok [ "--wasm"; "in.ml" ])
+      "exit 0\nprint_endline \"x\"\n"
+  in
+  check "after exit unsupported" (after_exit.bytes = None);
+  let asm_target =
+    Wasm_mode.compile (parse_ok [ "--target=asm"; "in.ml" ])
+      "print_endline \"x\"\n"
+  in
+  check "asm target unsupported" (asm_target.bytes = None);
   (* machine-readable report carries version + commit *)
   let json =
-    Wasm_mode.report_json ~status:"not_implemented"
-      (parse_ok [ "--wasm" ]) []
+    Wasm_mode.report_json ~status:"ready" (parse_ok [ "--wasm" ]) []
   in
   check "report mode" (contains json "\"mode\":\"wasm\"");
   check "report version"
     (contains json ("\"version\":\"" ^ Wasm_mode.release_version ^ "\""));
   check "report commit"
     (contains json ("\"commit\":\"" ^ Wasm_mode.base_commit ^ "\""));
-  check "report backend none" (contains json "\"backend\":\"none\"");
+  check "report backend"
+    (contains json ("\"backend\":\"" ^ Wasm_mode.backend_name ^ "\""));
   (* startup entry: fall-through without opt-in / with help *)
   check "fall-through plain"
     (Wasm_mode.maybe_run [| "opencode"; "--version" |] = None);

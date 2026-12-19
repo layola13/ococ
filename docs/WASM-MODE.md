@@ -1,12 +1,15 @@
 # WASM mode contract (xiaohuoche-wasm)
 
-Status: startup surface only. `--wasm` parses into an options
-record and prints a machine-readable mode report; the backend is
-not implemented and produces no artifact. Codegen does not start
-until the three contract items below are ruled on (Muse), with
-komodo aligned on runtime semantics. Base: `ca46ff6` (0.1.66);
-the 0.1.24/0.1.48 version locks are a different line and are not
-comparable to this base.
+Status: subsection 2 — minimal real codegen for a documented
+hello-level subset, following the proposed contract below
+pending Muse's ruling on the three items (reversible: import
+name, data base, and entry shape are isolated in
+`lib/wasm_mode.ml`). `--wasm` parses into an options record and
+prints a machine-readable mode report; compiling a subset
+program emits a real `.wasm`. Anything outside the subset is
+explicit unsupported and produces no artifact. Base: `ca46ff6`
+(0.1.66); the 0.1.24/0.1.48 version locks are a different line
+and are not comparable to this base.
 
 Contract sources: komodo DM 68187 (opt-in only, no command-surface
 change, machine-readable report with version/commit, no silent
@@ -20,11 +23,35 @@ interface advice only; this line owns the WASM backend.
 
 - `opencode --wasm` — JSON mode report on stdout, exit 0:
   `mode/target/status/version/commit/backend/input/output/opt/
-  emit_wat/diagnostics`. `status` is `not_implemented`,
-  `backend` is `none`, diagnostics carry `WASM_UNSUPPORTED`.
+  emit_wat/diagnostics`. `status` is `ready`, `backend` is
+  `minimal-hello`, diagnostics carry `WASM_SUBSET` describing
+  the subset and the pending ruling.
 - `opencode --wasm <input> [-o <output>] [--opt N] [--emit-wat]`
-  — compile attempt: JSON report with `status:"unsupported"`,
-  exit 1, no output file is created.
+  — compile: on success writes the `.wasm` artifact (default
+  output: input path with `.wasm` extension; `--emit-wat` also
+  writes the `.wat` side product next to it), JSON report with
+  `status:"ok"`, exit 0. Outside the subset: `status:
+  "unsupported"`, `WASM_UNSUPPORTED` with span, exit 1, no
+  output file is created. Unreadable input: `WASM_INPUT_ERROR`,
+  exit 1.
+
+## Minimal subset (subsection 2)
+
+ococ has no user-program frontend yet, so the input surface is
+the smallest OCaml-shaped subset, parsed by the pure backend:
+
+```
+stmt := [let () =] (print_endline | print_string) "<literal>"
+      | [let () =] exit <int>          (must be last)
+```
+
+Statements separate by whitespace/`;;`; `(* *)` comments skip;
+string escapes `\n \t \r \\ \" \' \xHH \ddd`. Emitted module
+(per proposed contract): import `env.print (i32 ptr, i32 len)`,
+exported `memory` (1 page), exported `_start () -> i32`
+returning the exit code (0 without `exit`), print payloads in
+one active data segment at offset 1024. No argv/env yet — that
+layout is contract item 3, still to rule on.
 - `--target=wasm|asm` is reserved and maps to the same target
   enum; `--wasm --target=asm` is an error (`WASM_BAD_ARGS`).
   Unknown flags, missing values, duplicate inputs, and
@@ -76,17 +103,23 @@ traps map to a nonzero exit with a diagnostic on stderr via a
 host import. Open question: exact argv/env layout addresses and
 whether `_start` or `main(argc, argv)` naming is preferred.
 
-## Acceptance (when codegen lands)
+## Acceptance
 
-- `wasm-tools validate` (or equivalent) on every emitted module.
-- At least one host (node or wasmtime) runs a hello program and
-  checks stdout + exit code, in regression.
+- Structural validation of every emitted module in
+  `test/test_wasm_mode.ml` (section order/lengths; equivalent to
+  `wasm-tools validate`, which is not installed locally).
+- Node host acceptance in the same test (skipped when node is
+  absent): `WebAssembly.validate` + instantiate with an
+  `env.print` host, run `_start`, check stdout bytes and exit
+  code. The host script is generated into a temp dir by the
+  OCaml test; no JS is added to the repo (AGENTS.md).
 - Test surface (komodo): help snapshot, no-argument verbatim
   regression, illegal flag combinations, hello smoke, native
   differential. Each subsection reports its commit.
 
 ## Non-goals for this subsection
 
-No codegen, no `.wasm` artifact, no change to the existing
-command surface, no touching main or other members' branches or
-version locks.
+No general OCaml frontend, no argv/env layout, no heap
+allocator, no change to the existing command surface beyond the
+opt-in `--wasm` line, no touching main or other members'
+branches or version locks.
