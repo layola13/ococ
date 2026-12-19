@@ -36,6 +36,10 @@ type t = {
   mutable permission : perm_row list;
   project : (string, string option list) Hashtbl.t;
   workspace : (string, string option list) Hashtbl.t;
+  (* phase 11: full column lists keyed by PK tuple *)
+  project_directory : (string * string, string option list) Hashtbl.t;
+  worktree : (string * string, string option list) Hashtbl.t;
+  space : (string * string, string option list) Hashtbl.t;
   event_seq : (string, int * string option) Hashtbl.t;
   mutable calls : int;
   duck_token : unit ref;
@@ -50,6 +54,9 @@ let make path =
     permission = [];
     project = Hashtbl.create 16;
     workspace = Hashtbl.create 16;
+    project_directory = Hashtbl.create 16;
+    worktree = Hashtbl.create 16;
+    space = Hashtbl.create 16;
     event_seq = Hashtbl.create 16;
     calls = 0;
     duck_token = ref ();
@@ -193,6 +200,88 @@ let bare_ints script =
   scan 0 None []
 
 
+let project_directory_columns =
+  [ "project_id"; "directory"; "type"; "strategy"; "time_created" ]
+
+let worktree_columns =
+  [ "project_id"; "directory"; "strategy"; "time_created" ]
+
+let space_columns = [ "space"; "key"; "value"; "revision" ]
+
+let cols_of all_columns row columns =
+  List.map
+    (fun c ->
+      let rec find i = function
+        | [] -> None
+        | x :: _ when x = c -> List.nth_opt row i |> Option.join
+        | _ :: t -> find (i + 1) t
+      in
+      find 0 all_columns)
+    columns
+
+(* encoded RETURNING helpers, same shape as sqlite_store *)
+let encoded_column expr =
+  "(CASE WHEN (" ^ expr ^ ") IS NULL THEN 'N' ELSE 'V' || hex(CAST(("
+  ^ expr ^ ") AS TEXT)) END)"
+
+let is_encoded_row line =
+  line <> ""
+  && List.for_all
+       (fun field ->
+         field = "N"
+         || (String.length field > 0 && field.[0] = 'V'))
+       (String.split_on_char '|' line)
+
+let decode_row line =
+  String.split_on_char '|' line
+  |> List.map (fun field ->
+         if field = "N" then None
+         else
+           let hex = String.sub field 1 (String.length field - 1) in
+           Some
+             (String.init (String.length hex / 2) (fun k ->
+                  Char.chr
+                    (int_of_string
+                       ("0x" ^ String.sub hex (k * 2) 2)))))
+
+(* VALUES (...) tokens of one INSERT statement: NULL -> None,
+   CAST(x'..' AS TEXT) -> decoded, bare integer -> its text.
+   Commas inside CAST(...) parens do not split. *)
+let values_of script =
+  let marker = "VALUES (" in
+  let mlen = String.length marker in
+  let n = String.length script in
+  let rec find i =
+    if i + mlen > n then None
+    else if String.sub script i mlen = marker then Some (i + mlen)
+    else find (i + 1)
+  in
+  match find 0 with
+  | None -> []
+  | Some start ->
+      let rec split i depth cur acc =
+        if i >= n then List.rev (cur :: acc)
+        else
+          match script.[i] with
+          | '(' -> split (i + 1) (depth + 1) (cur ^ "(") acc
+          | ')' when depth = 0 -> List.rev (cur :: acc)
+          | ')' -> split (i + 1) (depth - 1) (cur ^ ")") acc
+          | ',' when depth = 0 -> split (i + 1) depth "" (cur :: acc)
+          | c -> split (i + 1) depth (cur ^ String.make 1 c) acc
+      in
+      split start 0 "" []
+      |> List.map (fun token ->
+             let token = String.trim token in
+             if token = "NULL" then None
+             else
+               match literals token with
+               | [ v ] -> Some v
+               | _ -> Some token)
+
+let int_of_opt = function
+  | Some s -> Option.value (Int64.of_string_opt s) ~default:0L
+  | None -> 0L
+
 let exec store script =
   store.calls <- store.calls + 1;
   match literals script with
@@ -319,6 +408,48 @@ let exec store script =
       Hashtbl.replace store.event_seq agg (seq', None);
       Ok []
 
+  | _ when starts_with "INSERT INTO project_directory" script ->
+      (match values_of script with
+       | [ Some project; Some directory; type_; strategy; created ] -> (
+           match
+             Hashtbl.find_opt store.project_directory
+               (project, directory)
+           with
+           | Some old ->
+               Hashtbl.replace store.project_directory
+                 (project, directory)
+                 [ Some project; Some directory; type_; strategy;
+                   List.nth old 4 ]
+           | None ->
+               Hashtbl.replace store.project_directory
+                 (project, directory)
+                 [ Some project; Some directory; type_; strategy;
+                   created ])
+       | _ -> ());
+      Ok []
+  | _ when starts_with "INSERT OR IGNORE INTO project_directory" script ->
+      (match values_of script with
+       | [ Some project; Some directory; _; _; _ ] as row ->
+           if
+             not
+               (Hashtbl.mem store.project_directory
+                  (project, directory))
+           then
+             Hashtbl.replace store.project_directory
+               (project, directory) row
+       | _ -> ());
+      Ok []
+  | _ when starts_with "DELETE FROM project_directory" script -> (
+      match literals script with
+      | project :: directory :: _ ->
+          if Hashtbl.mem store.project_directory (project, directory)
+          then begin
+            Hashtbl.remove store.project_directory
+              (project, directory);
+            Ok [ "V" ^ hex_encode directory ]
+          end
+          else Ok []
+      | _ -> Ok [])
   | _ when starts_with "INSERT OR IGNORE INTO project (id, worktree, vcs, name" script ->
       (* full-row import; stub models the all-present shape *)
       (match literals script with
@@ -386,6 +517,54 @@ let exec store script =
        | id :: _ -> Hashtbl.remove store.workspace id
        | [] -> ());
       Ok []
+  | _
+    when starts_with "BEGIN IMMEDIATE" script
+         || starts_with "INSERT INTO space" script
+         || starts_with "DELETE FROM space" script ->
+      (* space scripts: one statement, a BEGIN..COMMIT batch, or
+         purge DELETE + floor INSERT; hex literals carry no ';' *)
+      List.iter
+        (fun stmt ->
+          let stmt = String.trim stmt in
+          if starts_with "INSERT INTO space" stmt then
+            match values_of stmt with
+            | [ Some space; Some key; value; revision ] -> (
+                match Hashtbl.find_opt store.space (space, key) with
+                | Some old when contains_sub stmt "DO NOTHING" ->
+                    ignore old
+                | Some old
+                  when contains_sub stmt
+                         "revision = excluded.revision" ->
+                    ignore old;
+                    Hashtbl.replace store.space (space, key)
+                      [ Some space; Some key; value; revision ]
+                | Some old ->
+                    (* value-only update keeps revision *)
+                    Hashtbl.replace store.space (space, key)
+                      [ Some space; Some key; value; List.nth old 3 ]
+                | None ->
+                    Hashtbl.replace store.space (space, key)
+                      [ Some space; Some key; value; revision ])
+            | _ -> ()
+          else if starts_with "DELETE FROM space" stmt then
+            match (literals stmt, List.rev (bare_ints stmt)) with
+            | space :: _, highest :: _ ->
+                let highest = int_of_opt (Some highest) in
+                let doomed =
+                  Hashtbl.fold
+                    (fun (sp, key) row acc ->
+                      match row with
+                      | [ _; _; None; revision ]
+                        when sp = space
+                             && int_of_opt revision <= highest ->
+                          (sp, key) :: acc
+                      | _ -> acc)
+                    store.space []
+                in
+                List.iter (Hashtbl.remove store.space) doomed
+            | _ -> ())
+        (String.split_on_char ';' script);
+      Ok []
   | _ when starts_with "INSERT INTO event " script -> Ok []
   | _ -> Ok []
 
@@ -404,7 +583,7 @@ let query_one store _columns rest =
     match store.account_state with
     | Some (account, org) -> Ok (Some [ account; org ])
     | None -> Ok None
-  else if starts_with "FROM project" rest then
+  else if starts_with "FROM project WHERE" rest then
     match literals rest with
     | id :: _ -> (
         match Hashtbl.find_opt store.project id with
@@ -418,6 +597,23 @@ let query_one store _columns rest =
         | Some row -> Ok (Some (workspace_cols row _columns))
         | None -> Ok None)
     | [] -> Ok None
+  else if starts_with "FROM project_directory" rest then
+    match literals rest with
+    | project :: directory :: _ -> (
+        match
+          Hashtbl.find_opt store.project_directory (project, directory)
+        with
+        | Some row ->
+            Ok (Some (cols_of project_directory_columns row _columns))
+        | None -> Ok None)
+    | _ -> Ok None
+  else if starts_with "FROM space" rest then
+    match literals rest with
+    | space :: key :: _ -> (
+        match Hashtbl.find_opt store.space (space, key) with
+        | Some row -> Ok (Some (cols_of space_columns row _columns))
+        | None -> Ok None)
+    | _ -> Ok None
   else
   match literals rest with
   | key :: _ -> (
@@ -438,7 +634,7 @@ let query store _columns rest =
                   [ Some id; Some pr; Some a; Some r;
                     Some (Int64.to_string c); Some (Int64.to_string u) ]))
     | [] -> Ok []
-  else if starts_with "FROM project" rest then
+  else if rest = "FROM project" then
     Ok
       (Hashtbl.fold
          (fun _ row acc -> project_cols row _columns :: acc)
@@ -448,6 +644,51 @@ let query store _columns rest =
       (Hashtbl.fold
          (fun _ row acc -> workspace_cols row _columns :: acc)
          store.workspace [])
+  else if starts_with "FROM project_directory" rest then
+    match literals rest with
+    | project :: _ ->
+        Ok
+          (Hashtbl.fold
+             (fun (pr, _) row acc ->
+               if pr = project then row :: acc else acc)
+             store.project_directory []
+          |> List.sort (fun a b ->
+                 (* time_created DESC, directory ASC *)
+                 match (a, b) with
+                 | [ _; Some da; _; _; ca ], [ _; Some db; _; _; cb ]
+                   -> (
+                     match
+                       Int64.compare (int_of_opt cb) (int_of_opt ca)
+                     with
+                     | 0 -> String.compare da db
+                     | n -> n)
+                 | _ -> 0)
+          |> List.map (fun row ->
+                 cols_of project_directory_columns row _columns))
+    | [] -> Ok []
+  else if starts_with "FROM space" rest then
+    if contains_sub rest "<>" then
+      Ok
+        (Hashtbl.fold
+           (fun (sp, _) row acc ->
+             if sp <> "" then row :: acc else acc)
+           store.space []
+        |> List.sort (fun a b ->
+               match (a, b) with
+               | [ Some sa; _; _; ra ], [ Some sb; _; _; rb ] -> (
+                   match String.compare sa sb with
+                   | 0 -> Int64.compare (int_of_opt ra) (int_of_opt rb)
+                   | n -> n)
+               | _ -> 0)
+        |> List.map (fun row -> cols_of space_columns row _columns))
+    else
+      Ok
+        (Hashtbl.fold
+           (fun (sp, _) row acc ->
+             if sp = "" then
+               cols_of space_columns row _columns :: acc
+             else acc)
+           store.space [])
   else if starts_with "FROM machine" rest then
     Ok
       (Hashtbl.fold
@@ -484,3 +725,71 @@ let event_append store ~aggregate_id ~type_ ~data =
   Ok
     { event_id = "evt_stub"; aggregate_id; seq; created = now_ms ();
       type_; data }
+
+(* phase 11 worktree sqlite-path stub: same semantics as
+   sqlite_store worktree_* (list order, create conflict rules,
+   absolute directory check).  The duck dispatch itself lives in
+   the real sqlite_store and cannot compile standalone; tests
+   exercise Duck_db.worktree_* through Duck_backend for duck. *)
+type worktree_entry = { directory : string; strategy : string option }
+
+let worktree_absolute directory =
+  if String.length directory > 0 && directory.[0] = '/' then
+    Ok directory
+  else Error (Invalid ("Path is not absolute: " ^ directory))
+
+let worktree_list store ~project_id =
+  Ok
+    (Hashtbl.fold
+       (fun (pr, directory) row acc ->
+         if pr = project_id then (directory, row) :: acc else acc)
+       store.worktree []
+    |> List.sort (fun (da, ra) (db, rb) ->
+           match
+             Int64.compare
+               (int_of_opt (List.nth rb 3))
+               (int_of_opt (List.nth ra 3))
+           with
+           | 0 -> String.compare da db
+           | n -> n)
+    |> List.map (fun (directory, row) ->
+           { directory; strategy = List.nth row 2 }))
+
+let worktree_find store ~project_id ~directory =
+  match worktree_absolute directory with
+  | Error _ as e -> e
+  | Ok directory -> (
+      match Hashtbl.find_opt store.worktree (project_id, directory) with
+      | Some row -> Ok (Some { directory; strategy = List.nth row 2 })
+      | None -> Ok None)
+
+let worktree_create store ~project_id ~directory ?strategy
+    ?(replace = false) () =
+  match worktree_absolute directory with
+  | Error _ as e -> e
+  | Ok directory -> (
+      match Hashtbl.find_opt store.worktree (project_id, directory) with
+      | None ->
+          Hashtbl.replace store.worktree (project_id, directory)
+            [ Some project_id; Some directory; strategy;
+              Some (Int64.to_string (now_ms ())) ];
+          Ok true
+      | Some old ->
+          let lands =
+            replace || (strategy <> None && List.nth old 2 = None)
+          in
+          if lands then
+            Hashtbl.replace store.worktree (project_id, directory)
+              [ Some project_id; Some directory; strategy;
+                List.nth old 3 ];
+          Ok lands)
+
+let worktree_remove store ~project_id ~directory =
+  match worktree_absolute directory with
+  | Error _ as e -> e
+  | Ok directory ->
+      if Hashtbl.mem store.worktree (project_id, directory) then begin
+        Hashtbl.remove store.worktree (project_id, directory);
+        Ok true
+      end
+      else Ok false

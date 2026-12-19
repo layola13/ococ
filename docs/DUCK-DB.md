@@ -458,3 +458,64 @@ credential 只评估不切。
 - 下一步：project_directory/worktree/space 等小表同法；
   或 session_part 接线评估；或 4.14 环境全量构建 + 相关
   子集带 --db duck 跑。
+
+## 第十一阶段（2026-12-19，project_directory/worktree/space 接线）
+
+- project_directory（5 列，PK project_id+directory）：OCaml
+  侧此前无 SQL 调用方（只有 schema/migrations，worktree 表
+  由它迁移而来），新增 lib/project_directory_store.ml 作
+  接线点 list（time_created DESC、directory ASC）/get/
+  upsert（冲突只更 type+strategy、保 time_created）/
+  insert_ignore/remove（返回是否删行），同 workspace 先例。
+- worktree（4 列，PK 同上）：sqlite_store 内
+  worktree_list/find/create/remove 分发 duck，调用方零
+  改动；list 序、create 冲突规则（replace=false 时仅
+  strategy 供给且存量 strategy IS NULL 才更、strategy-less
+  永不更、返回是否落行）、remove 返回是否删行、directory
+  绝对路径校验（duck 路径同样先校验再查）与 sqlite 同
+  口径，time_created 保首写。
+- space（4 列，PK space+key，无 FK）：新增 lib/space_store.ml
+  承持久化分发，server_media 改走它、内存态逻辑不动；
+  epoch meta 行 insert-ignore 后读回（存量胜）、epoch/floor
+  value-only upsert、attach 全量 reload（space<>'' order by
+  space,revision）、write 批量 upsert（duck 路径整批预校验
+  格界+行界，超界整批丢弃明记、不半写；space 值上限
+  1MiB 与格界相等，恰满可存、超 1B 拒）、purge 删
+  tombstone（value IS NULL and revision<=highest）+floor
+  upsert 同一调用。默认 sqlite SQL 原样。
+- Duck_db 加三表 init/行语义，Duck_backend init_tables 同步
+  建十二表（共享文件不互踩），stub 同步扩展三表（含
+  worktree sqlite 语义镜像与 space 批量/ purge 脚本解析；
+  stub 分支须排在 project 前缀分支之前，否则
+  project_directory 被 INSERT INTO project 吞）。
+- FK 明记：project_directory/worktree FK 到 project
+  ON DELETE CASCADE 在 duck 侧不强制——duck 删 project
+  不级联这两表，孤儿行留存；反之 sqlite 路径写这两表时
+  FK 父行检查看不到 duck project 行，可能拒写（跨后端
+  已知缺口，同 phase10）。space 无 FK，无级联问题。
+- 测试：新增 test_duck_pd_worktree_space 独立编译 31/31 ok
+  （默认 sqlite 三表语义、duck 三表语义、worktree claim/
+  不替换/strategy-less/replace、space epoch/floor/purge/
+  超界整批丢弃、共享文件 kv+project 共存、跨进程重开、
+  --db sqlite 强制）；回归 test_duck_db 67/67、
+  test_duck_kv 36/36、test_duck_tables 12/12、
+  test_duck_perm_event 25/25、test_duck_session_message
+  35/35、test_duck_session_v2 26/26、test_duck_search
+  15/15、test_duck_project_workspace 23/23。
+  sqlite_store/server_media 5.3 解析检查通过；未经 4.14
+  全量构建（同前）。
+- 其余表盘点（33 表）：已接 duck 十二表 kv/machine/
+  account_state/permission/event_sequence/session_message/
+  session_v2/project/workspace/project_directory/worktree/
+  space；未接 21 表 account/artifact/automation/blob/
+  blob_ref/blob_ref_v2/blob_v2/codemode_repl_blob/
+  codemode_repl_blob_ref/codemode_repl_session/
+  control_account/credential（评估不切）/env_secret/event/
+  instruction_blob/instruction_entry/instruction_state/job/
+  session_asset/session_inbox/session_part。
+- 仍缺口：同库互读、FTS 同序、FK 级联与 sqlite FK 父行
+  检查、直连 SQL 读者、session_part 等其余大表、4.14
+  验证、扫描无索引成本、表界 32 差全 schema 1 表。
+- 下一步：instruction_entry/instruction_state/
+  session_inbox 等小表同法；或 session_part 接线评估；
+  或 4.14 环境全量构建 + 相关子集带 --db duck 跑。

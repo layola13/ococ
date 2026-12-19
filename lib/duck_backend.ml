@@ -4,7 +4,8 @@
    replacement): with the startup parameter [--db duck] (or
    OPENCODE_KV_BACKEND=duck), the kv, machine, account_state,
    permission, event_sequence, session_message, session_v2,
-   project and workspace tables run on
+   project, workspace, project_directory, worktree and space
+   tables run on
    Duck_db instead of sqlite; [--db sqlite] forces
    the sqlite path and without either the sqlite path is taken
    exactly as before.  Every other table stays in opencode.db and
@@ -106,6 +107,9 @@ let init_tables duck =
   let* () = Duck_db.session_v2_init duck in
   let* () = Duck_db.project_init duck in
   let* () = Duck_db.workspace_init duck in
+  let* () = Duck_db.project_directory_init duck in
+  let* () = Duck_db.worktree_init duck in
+  let* () = Duck_db.space_init duck in
   Ok duck
 
 (* Path-based (phase 6): this module must not reference

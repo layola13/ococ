@@ -3492,7 +3492,12 @@ let transaction store f =
    key (project_id, directory), project_id cascading from project.
    [directory] is an absoluteColumn (database/path.ts): on
    non-Windows the stored value is the input unchanged, but a
-   non-absolute path is rejected on the way in and out. *)
+   non-absolute path is rejected on the way in and out.
+   Duck-db phase 11: with [--db duck] rows live in the shared
+   duck file (same list/find/create/remove semantics, absolute
+   check included); the project FK cascade is not enforced
+   duck-side and sqlite FK parent checks cannot see a duck
+   project row.  Default sqlite SQL unchanged. *)
 type worktree_entry = { directory : string; strategy : string option }
 
 let worktree_absolute directory =
@@ -3515,6 +3520,24 @@ let worktree_entry_of_row = function
 
 (* ops.list: orderBy desc(time_created), asc(directory) *)
 let worktree_list store ~project_id =
+  if Duck_backend.enabled () then
+    let rows =
+      Duck_backend.with_duck "worktree" store.path store.duck_token
+        (fun state ->
+          if state.broken <> None then []
+          else
+            List.map
+              (fun r ->
+                [ Some r.Duck_db.wt_directory; r.wt_strategy ])
+              (Duck_db.worktree_list state.duck project_id))
+    in
+    List.fold_right
+      (fun row acc ->
+        let* rest = acc in
+        let* entry = worktree_entry_of_row row in
+        Ok (entry :: rest))
+      rows (Ok [])
+  else
   let* rows =
     query store [ "directory"; "strategy" ]
       ("FROM worktree WHERE project_id = " ^ sql_text project_id
@@ -3530,6 +3553,24 @@ let worktree_list store ~project_id =
 (* ops.find *)
 let worktree_find store ~project_id ~directory =
   let* directory = worktree_absolute directory in
+  if Duck_backend.enabled () then
+    let row =
+      Duck_backend.with_duck "worktree" store.path store.duck_token
+        (fun state ->
+          if state.broken <> None then None
+          else
+            match
+              Duck_db.worktree_find state.duck project_id directory
+            with
+            | Some r -> Some [ Some r.wt_directory; r.wt_strategy ]
+            | None -> None)
+    in
+    match row with
+    | None -> Ok None
+    | Some row ->
+        let* entry = worktree_entry_of_row row in
+        Ok (Some entry)
+  else
   let* row =
     query_one store [ "directory"; "strategy" ]
       ("FROM worktree WHERE project_id = " ^ sql_text project_id
@@ -3562,6 +3603,21 @@ let worktree_returned store script =
 let worktree_create store ~project_id ~directory ?strategy
     ?(replace = false) () =
   let* directory = worktree_absolute directory in
+  if Duck_backend.enabled () then
+    Duck_backend.with_duck "worktree" store.path store.duck_token
+      (fun state ->
+        if state.broken <> None then
+          Error (Sqlite_error "worktree duck backend broken")
+        else
+          match
+            Duck_db.worktree_create state.duck ~project_id ~directory
+              ~strategy ~replace ~now_ms:(now_ms ())
+          with
+          | Ok landed ->
+              Duck_backend.persist "worktree" state;
+              Ok landed
+          | Error msg -> Error (Sqlite_error msg))
+  else
   let set_where =
     if replace then ""
     else
@@ -3587,6 +3643,20 @@ let worktree_create store ~project_id ~directory ?strategy
 (* ops.remove: returns whether a row was deleted. *)
 let worktree_remove store ~project_id ~directory =
   let* directory = worktree_absolute directory in
+  if Duck_backend.enabled () then
+    Duck_backend.with_duck "worktree" store.path store.duck_token
+      (fun state ->
+        if state.broken <> None then
+          Error (Sqlite_error "worktree duck backend broken")
+        else
+          match
+            Duck_db.worktree_delete state.duck project_id directory
+          with
+          | Ok deleted ->
+              Duck_backend.persist "worktree" state;
+              Ok deleted
+          | Error msg -> Error (Sqlite_error msg))
+  else
   worktree_returned store
     ("DELETE FROM worktree WHERE project_id = " ^ sql_text project_id
    ^ " AND directory = " ^ sql_text directory ^ " RETURNING "

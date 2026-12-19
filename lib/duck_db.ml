@@ -1020,6 +1020,383 @@ let workspace_delete db id =
     (delete_where db workspace_table (fun row ->
          match row with Text k :: _ -> k = id | _ -> false))
 
+(* ---- project_directory / worktree / space semantics (phase 11) ----
+
+   project_directory(5) and worktree(4): PK (project_id,
+   directory), FK to project ON DELETE CASCADE in sqlite.  The
+   cascade is not enforced duck-side (deleting a duck project
+   row leaves these rows; known gap, docs/DUCK-DB.md), and
+   sqlite FK parent checks cannot see a duck project row.
+   space(4): PK (space, key), no FK; meta rows live in the
+   empty space at revision 0 (epoch / floor:<space>). *)
+
+let project_directory_table = "project_directory"
+
+let project_directory_columns =
+  [ "project_id"; "directory"; "type"; "strategy"; "time_created" ]
+
+let project_directory_init db =
+  match
+    create_table db project_directory_table project_directory_columns
+  with
+  | Ok () -> Ok ()
+  | Error _ when find_table db project_directory_table <> None -> Ok ()
+  | Error _ as e -> e
+
+type project_directory_row = {
+  pd_project_id : string;
+  pd_directory : string;
+  pd_type : string option;
+  pd_strategy : string option;
+  pd_created : int64;
+}
+
+let project_directory_cells r =
+  let text = function Some s -> Text s | None -> Null in
+  [ Text r.pd_project_id; Text r.pd_directory; text r.pd_type;
+    text r.pd_strategy; Int r.pd_created ]
+
+let project_directory_row_of_cells = function
+  | [ Text project_id; Text directory; type_; strategy; Int created ] ->
+      let text = function Text s -> Some s | _ -> None in
+      Some
+        { pd_project_id = project_id; pd_directory = directory;
+          pd_type = text type_; pd_strategy = text strategy;
+          pd_created = created }
+  | _ -> None
+
+let project_directory_all db =
+  match select_all db project_directory_table with
+  | Error _ -> []
+  | Ok rows -> List.filter_map project_directory_row_of_cells rows
+
+(* time_created DESC, directory ASC (same order as worktree list) *)
+let project_directory_list db project_id =
+  project_directory_all db
+  |> List.filter (fun r -> r.pd_project_id = project_id)
+  |> List.sort (fun a b ->
+         match Int64.compare b.pd_created a.pd_created with
+         | 0 -> String.compare a.pd_directory b.pd_directory
+         | n -> n)
+
+let project_directory_get db project_id directory =
+  List.find_opt
+    (fun r ->
+      r.pd_project_id = project_id && r.pd_directory = directory)
+    (project_directory_all db)
+
+(* Insert, or on PK conflict update type+strategy only
+   (time_created keeps the first write). *)
+let project_directory_upsert db row =
+  match check_cells (project_directory_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db project_directory_table with
+      | None -> Error ("no such table: " ^ project_directory_table)
+      | Some t -> (
+          match
+            project_directory_get db row.pd_project_id row.pd_directory
+          with
+          | Some old ->
+              map_rows_journal db t (fun cells ->
+                  match project_directory_row_of_cells cells with
+                  | Some r
+                    when r.pd_project_id = row.pd_project_id
+                         && r.pd_directory = row.pd_directory ->
+                      project_directory_cells
+                        { row with pd_created = old.pd_created }
+                  | _ -> cells);
+              Ok ()
+          | None ->
+              insert db project_directory_table
+                (project_directory_cells row)))
+
+(* INSERT OR IGNORE by PK: existing row is a no-op. *)
+let project_directory_insert_ignore db row =
+  match check_cells (project_directory_cells row) with
+  | Error _ as e -> e
+  | Ok () ->
+      if
+        project_directory_get db row.pd_project_id row.pd_directory
+        <> None
+      then Ok ()
+      else
+        insert db project_directory_table
+          (project_directory_cells row)
+
+let project_directory_delete db project_id directory =
+  Result.map (fun n -> n > 0)
+    (delete_where db project_directory_table (fun row ->
+         match project_directory_row_of_cells row with
+         | Some r ->
+             r.pd_project_id = project_id
+             && r.pd_directory = directory
+         | None -> false))
+
+let worktree_table = "worktree"
+
+let worktree_columns =
+  [ "project_id"; "directory"; "strategy"; "time_created" ]
+
+let worktree_init db =
+  match create_table db worktree_table worktree_columns with
+  | Ok () -> Ok ()
+  | Error _ when find_table db worktree_table <> None -> Ok ()
+  | Error _ as e -> e
+
+type worktree_row = {
+  wt_project_id : string;
+  wt_directory : string;
+  wt_strategy : string option;
+  wt_created : int64;
+}
+
+let worktree_cells r =
+  [ Text r.wt_project_id; Text r.wt_directory;
+    (match r.wt_strategy with Some s -> Text s | None -> Null);
+    Int r.wt_created ]
+
+let worktree_row_of_cells = function
+  | [ Text project_id; Text directory; strategy; Int created ] ->
+      Some
+        { wt_project_id = project_id; wt_directory = directory;
+          wt_strategy =
+            (match strategy with Text s -> Some s | _ -> None);
+          wt_created = created }
+  | _ -> None
+
+let worktree_all db =
+  match select_all db worktree_table with
+  | Error _ -> []
+  | Ok rows -> List.filter_map worktree_row_of_cells rows
+
+(* ops.list order: time_created DESC, directory ASC *)
+let worktree_list db project_id =
+  worktree_all db
+  |> List.filter (fun r -> r.wt_project_id = project_id)
+  |> List.sort (fun a b ->
+         match Int64.compare b.wt_created a.wt_created with
+         | 0 -> String.compare a.wt_directory b.wt_directory
+         | n -> n)
+
+let worktree_find db project_id directory =
+  List.find_opt
+    (fun r ->
+      r.wt_project_id = project_id && r.wt_directory = directory)
+    (worktree_all db)
+
+(* ops.create: insert; on conflict update strategy only
+   (time_created kept).  Without [replace] the update lands
+   only when a strategy is supplied and the stored strategy
+   IS NULL; a strategy-less rediscovery never updates.
+   Returns whether a row was inserted or updated. *)
+let worktree_create db ~project_id ~directory ~strategy ~replace
+    ~now_ms =
+  let row =
+    { wt_project_id = project_id; wt_directory = directory;
+      wt_strategy = strategy; wt_created = now_ms }
+  in
+  match check_cells (worktree_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db worktree_table with
+      | None -> Error ("no such table: " ^ worktree_table)
+      | Some t -> (
+          match worktree_find db project_id directory with
+          | None ->
+              Result.map (fun () -> true)
+                (insert db worktree_table (worktree_cells row))
+          | Some old ->
+              let lands =
+                replace
+                || (strategy <> None && old.wt_strategy = None)
+              in
+              if not lands then Ok false
+              else begin
+                map_rows_journal db t (fun cells ->
+                    match worktree_row_of_cells cells with
+                    | Some r
+                      when r.wt_project_id = project_id
+                           && r.wt_directory = directory ->
+                        worktree_cells { r with wt_strategy = strategy }
+                    | _ -> cells);
+                Ok true
+              end))
+
+let worktree_delete db project_id directory =
+  Result.map (fun n -> n > 0)
+    (delete_where db worktree_table (fun row ->
+         match worktree_row_of_cells row with
+         | Some r ->
+             r.wt_project_id = project_id
+             && r.wt_directory = directory
+         | None -> false))
+
+let space_table = "space"
+
+let space_columns = [ "space"; "key"; "value"; "revision" ]
+
+let space_init db =
+  match create_table db space_table space_columns with
+  | Ok () -> Ok ()
+  | Error _ when find_table db space_table <> None -> Ok ()
+  | Error _ as e -> e
+
+type space_row = {
+  sp_space : string;
+  sp_key : string;
+  sp_value : string option;
+  sp_revision : int64;
+}
+
+let space_cells r =
+  [ Text r.sp_space; Text r.sp_key;
+    (match r.sp_value with Some s -> Text s | None -> Null);
+    Int r.sp_revision ]
+
+let space_row_of_cells = function
+  | [ Text space; Text key; value; Int revision ] ->
+      Some
+        { sp_space = space; sp_key = key;
+          sp_value =
+            (match value with Text s -> Some s | _ -> None);
+          sp_revision = revision }
+  | _ -> None
+
+let space_all db =
+  match select_all db space_table with
+  | Error _ -> []
+  | Ok rows -> List.filter_map space_row_of_cells rows
+
+let space_get db space key =
+  List.find_opt
+    (fun r -> r.sp_space = space && r.sp_key = key)
+    (space_all db)
+
+(* Meta rows (space = ""), insertion order. *)
+let space_meta_rows db =
+  List.filter (fun r -> r.sp_space = "") (space_all db)
+
+(* Data rows (space <> ""), ORDER BY space, revision. *)
+let space_data_rows db =
+  space_all db
+  |> List.filter (fun r -> r.sp_space <> "")
+  |> List.sort (fun a b ->
+         match String.compare a.sp_space b.sp_space with
+         | 0 -> Int64.compare a.sp_revision b.sp_revision
+         | n -> n)
+
+(* ON CONFLICT(space, key) DO UPDATE SET value, revision;
+   row position preserved. *)
+let space_upsert db row =
+  match check_cells (space_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db space_table with
+      | None -> Error ("no such table: " ^ space_table)
+      | Some t -> (
+          match space_get db row.sp_space row.sp_key with
+          | Some _ ->
+              map_rows_journal db t (fun cells ->
+                  match space_row_of_cells cells with
+                  | Some r
+                    when r.sp_space = row.sp_space
+                         && r.sp_key = row.sp_key ->
+                      space_cells row
+                  | _ -> cells);
+              Ok ()
+          | None -> insert db space_table (space_cells row)))
+
+(* Batch upsert (SpaceRows.write transaction): every row is
+   bound-checked before any row moves, so a rejected batch
+   writes nothing. *)
+let space_upsert_batch db rows =
+  let rec check = function
+    | [] -> Ok ()
+    | row :: rest -> (
+        match check_cells (space_cells row) with
+        | Error _ as e -> e
+        | Ok () -> check rest)
+  in
+  match check rows with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db space_table with
+      | None -> Error ("no such table: " ^ space_table)
+      | Some t ->
+          (* row bound too: count distinct new PKs up front *)
+          let new_keys =
+            List.fold_left
+              (fun acc row ->
+                if
+                  space_get db row.sp_space row.sp_key <> None
+                  || List.mem (row.sp_space, row.sp_key) acc
+                then acc
+                else (row.sp_space, row.sp_key) :: acc)
+              [] rows
+          in
+          if t.row_count + List.length new_keys > max_rows then
+            Error ("over " ^ string_of_int max_rows ^ " rows")
+          else
+            List.fold_left
+              (fun acc row ->
+                match acc with
+                | Error _ as e -> e
+                | Ok () -> space_upsert db row)
+              (Ok ()) rows)
+
+(* ON CONFLICT(space, key) DO NOTHING (epoch claim). *)
+let space_insert_ignore db row =
+  match check_cells (space_cells row) with
+  | Error _ as e -> e
+  | Ok () ->
+      if space_get db row.sp_space row.sp_key <> None then Ok ()
+      else insert db space_table (space_cells row)
+
+(* ON CONFLICT(space, key) DO UPDATE SET value only (epoch /
+   floor meta rows: revision stays as first written). *)
+let space_set_value db ~space ~key ~value =
+  let row =
+    { sp_space = space; sp_key = key; sp_value = value;
+      sp_revision = 0L }
+  in
+  match check_cells (space_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db space_table with
+      | None -> Error ("no such table: " ^ space_table)
+      | Some t -> (
+          match space_get db space key with
+          | Some _ ->
+              map_rows_journal db t (fun cells ->
+                  match space_row_of_cells cells with
+                  | Some r when r.sp_space = space && r.sp_key = key ->
+                      space_cells { r with sp_value = value }
+                  | _ -> cells);
+              Ok ()
+          | None -> insert db space_table (space_cells row)))
+
+(* SpaceRows.purge: delete tombstones (value IS NULL) at or
+   below [highest] in [space], and upsert the floor meta row
+   (value only) in the same call.  Returns rows deleted. *)
+let space_purge_tombstones db ~space ~highest =
+  match
+    delete_where db space_table (fun row ->
+        match space_row_of_cells row with
+        | Some r ->
+            r.sp_space = space && r.sp_value = None
+            && r.sp_revision <= highest
+        | None -> false)
+  with
+  | Error _ as e -> e
+  | Ok deleted -> (
+      match
+        space_set_value db ~space:"" ~key:("floor:" ^ space)
+          ~value:(Some (Int64.to_string highest))
+      with
+      | Ok () -> Ok deleted
+      | Error _ as e -> e)
+
 (* ---- persistence: DUCKDB2 append-only log (phase 7) ----
 
    Layout: magic "DUCKDB2\n", then framed records.  Frame:
