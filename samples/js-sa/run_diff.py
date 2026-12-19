@@ -16,8 +16,19 @@ output below. Exit 0 when every sample is PASS or matches a
 recorded gap signature; anything else is FAIL (exit 1), so a
 changed divergence is loud instead of silently absorbed.
 
-Status (2026-12-20, models_catalog unit): seventeen samples,
-JS 17/17 byte-exact. The new one is ococ_models_catalog
+Status (2026-12-20, spawn unit): seventeen samples,
+JS 17/17 byte-exact again after emit_js + interp grew
+sa_unix_spawn (proposal shape, komodo interface not yet
+pinned: argv/env ptr+len pairs, env -1 inherit, stdio
+three fds -1 inherit, close list, cwd, setsid/setpgid
+flags, execvp PATH, pid/-errno, child setup/exec
+failure _exit 127; JS via the process supervisor,
+interp real fork; spawnbatch differential 53/53 both
+sides). Full-program smoke re-emitted from the kept
+.sa still stops at fork ENOSYS (frontend has not
+lowered create_process to spawn yet), named, no fake
+success. Earlier (models_catalog unit): seventeen
+samples, JS 17/17 byte-exact. The new one is ococ_models_catalog
 (lib/models_catalog.ml verbatim, 3425 lines, closure 32287
 source lines across 35 modules incl. service/http_server/
 aisdk_native, the largest ococ subset yet; .sa 228550 lines,
