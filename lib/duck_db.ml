@@ -2405,6 +2405,546 @@ let session_asset_delete_message db message_id =
       | Some r -> r.sa_message_id = message_id
       | None -> false)
 
+(* ---- artifact / automation / blob family (phase 15) ----
+
+   artifact (14 cols, id PK) and automation (23 cols, id PK):
+   real callers in server_gap persist/delete/load (INSERT OR
+   REPLACE + list order artifact time_updated DESC, id ASC;
+   automation time_created ASC, id ASC).  automation_rewake's
+   JOIN over automation/session_inbox/session_v2 still reads
+   sqlite and misses duck rows (known gap since phase 13).
+   blob (7 cols, hash PK, data blob) and blob_ref (4 cols,
+   (session_id,message_id,hash) PK): no OCaml SQL caller left
+   (grep-verified; only schema/migrations), so the store
+   module is the wiring point, like account in phase 14.
+   blob.data is unbounded in sqlite; on duck it is a Text
+   cell under the 1MiB cell bound -- over-bound puts error
+   honestly and keep the old row, never truncate.
+   blob_v2 (12 cols, id PK) and blob_ref_v2 (4 cols,
+   (session_id,message_id,blob_id) PK): real callers in
+   blob_store (find/write/list/update/remove/reclaim, now
+   dispatching; bytes stay files under <data>/blobs/<hash>,
+   only the catalog row moves) plus sqlite_store's
+   blob_refs_sql message-append scripts, which still write
+   sqlite -- duck blob_store reads miss those rows and the
+   remove_session cleanup scripts likewise (known
+   cross-backend gap, same shape as session_asset phase 14).
+   FKs (blob_ref/blob_ref_v2 -> session_v2/blob/blob_v2
+   CASCADE) are not enforced on duck; delete_session /
+   delete_hash are the explicit compensations. *)
+
+let p15_init db table columns =
+  match create_table db table columns with
+  | Ok () -> Ok ()
+  | Error _ when find_table db table <> None -> Ok ()
+  | Error _ as e -> e
+
+let p15_all db table of_cells =
+  match select_all db table with
+  | Error _ -> []
+  | Ok rows -> List.filter_map of_cells rows
+
+(* INSERT OR REPLACE by key predicate on cells; validate first
+   so a rejected replace keeps the old row. *)
+let p15_put db table cells same_key =
+  match check_cells cells with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db table with
+      | None -> Error ("no such table: " ^ table)
+      | Some t ->
+          if List.exists same_key t.rows then begin
+            map_rows_journal db t (fun row ->
+                if same_key row then cells else row);
+            Ok ()
+          end
+          else insert db table cells)
+
+let p15_insert db table cells same_key what =
+  match check_cells cells with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db table with
+      | None -> Error ("no such table: " ^ table)
+      | Some t ->
+          if List.exists same_key t.rows then
+            Error ("UNIQUE constraint failed: " ^ what)
+          else insert db table cells)
+
+let p15_delete db table pred =
+  Result.map (fun n -> n > 0) (delete_where db table pred)
+
+let p15_opt = function Some s -> Text s | None -> Null
+let p15_opti = function Some n -> Int n | None -> Null
+let p15_unopt = function Text s -> Some s | _ -> None
+let p15_unopti = function Int n -> Some n | _ -> None
+
+(* ---- artifact ---- *)
+
+let artifact_table = "artifact"
+
+let artifact_columns =
+  [ "id"; "project_id"; "session_id"; "directory"; "provider";
+    "title"; "entry"; "url"; "visibility"; "destination";
+    "manifest"; "receipt"; "time_created"; "time_updated" ]
+
+let artifact_init db = p15_init db artifact_table artifact_columns
+
+type artifact_row = {
+  art_id : string;
+  art_project_id : string;
+  art_session_id : string option;
+  art_directory : string;
+  art_provider : string;
+  art_title : string;
+  art_entry : string;
+  art_url : string;
+  art_visibility : string option;
+  art_destination : string option;
+  art_manifest : string option;
+  art_receipt : string option;
+  art_created : int64;
+  art_updated : int64;
+}
+
+let artifact_cells r =
+  [ Text r.art_id; Text r.art_project_id; p15_opt r.art_session_id;
+    Text r.art_directory; Text r.art_provider; Text r.art_title;
+    Text r.art_entry; Text r.art_url; p15_opt r.art_visibility;
+    p15_opt r.art_destination; p15_opt r.art_manifest;
+    p15_opt r.art_receipt; Int r.art_created; Int r.art_updated ]
+
+let artifact_row_of_cells = function
+  | [ Text id; Text project_id; session_id; Text directory;
+      Text provider; Text title; Text entry; Text url; visibility;
+      destination; manifest; receipt; Int created; Int updated ] ->
+      Some
+        { art_id = id; art_project_id = project_id;
+          art_session_id = p15_unopt session_id;
+          art_directory = directory; art_provider = provider;
+          art_title = title; art_entry = entry; art_url = url;
+          art_visibility = p15_unopt visibility;
+          art_destination = p15_unopt destination;
+          art_manifest = p15_unopt manifest;
+          art_receipt = p15_unopt receipt; art_created = created;
+          art_updated = updated }
+  | _ -> None
+
+let artifact_all db =
+  p15_all db artifact_table artifact_row_of_cells
+
+let artifact_get db id =
+  List.find_opt (fun r -> r.art_id = id) (artifact_all db)
+
+(* server_gap load order: time_updated DESC, id ASC *)
+let artifact_list db =
+  artifact_all db
+  |> List.sort (fun a b ->
+         match Int64.compare b.art_updated a.art_updated with
+         | 0 -> String.compare a.art_id b.art_id
+         | n -> n)
+
+let artifact_put db row =
+  p15_put db artifact_table (artifact_cells row) (function
+    | Text id :: _ -> id = row.art_id
+    | _ -> false)
+
+let artifact_delete db id =
+  p15_delete db artifact_table (function
+    | Text k :: _ -> k = id
+    | _ -> false)
+
+(* ---- automation ---- *)
+
+let automation_table = "automation"
+
+let automation_columns =
+  [ "id"; "project_id"; "session_id"; "directory"; "name";
+    "trigger"; "tz"; "action"; "status"; "next_due_at";
+    "expires_at"; "run_count"; "failures"; "last_run_at";
+    "last_message_id"; "last_outcome"; "last_output"; "timeout";
+    "retry_at"; "state"; "event_position"; "time_created";
+    "time_updated" ]
+
+let automation_init db =
+  p15_init db automation_table automation_columns
+
+type automation_row = {
+  aut_id : string;
+  aut_project_id : string;
+  aut_session_id : string option;
+  aut_directory : string;
+  aut_name : string;
+  aut_trigger : string option;
+  aut_tz : string;
+  aut_action : string option;
+  aut_status : string;
+  aut_next_due_at : int64 option;
+  aut_expires_at : int64 option;
+  aut_run_count : int64;
+  aut_failures : int64;
+  aut_last_run_at : int64 option;
+  aut_last_message_id : string option;
+  aut_last_outcome : string option;
+  aut_last_output : string option;
+  aut_timeout : string option;
+  aut_retry_at : int64 option;
+  aut_state : string option;
+  aut_event_position : string option;
+  aut_created : int64;
+  aut_updated : int64;
+}
+
+let automation_cells r =
+  [ Text r.aut_id; Text r.aut_project_id; p15_opt r.aut_session_id;
+    Text r.aut_directory; Text r.aut_name; p15_opt r.aut_trigger;
+    Text r.aut_tz; p15_opt r.aut_action; Text r.aut_status;
+    p15_opti r.aut_next_due_at; p15_opti r.aut_expires_at;
+    Int r.aut_run_count; Int r.aut_failures;
+    p15_opti r.aut_last_run_at; p15_opt r.aut_last_message_id;
+    p15_opt r.aut_last_outcome; p15_opt r.aut_last_output;
+    p15_opt r.aut_timeout; p15_opti r.aut_retry_at;
+    p15_opt r.aut_state; p15_opt r.aut_event_position;
+    Int r.aut_created; Int r.aut_updated ]
+
+let automation_row_of_cells = function
+  | [ Text id; Text project_id; session_id; Text directory;
+      Text name; trigger; Text tz; action; Text status; next_due_at;
+      expires_at; Int run_count; Int failures; last_run_at;
+      last_message_id; last_outcome; last_output; timeout; retry_at;
+      state; event_position; Int created; Int updated ] ->
+      Some
+        { aut_id = id; aut_project_id = project_id;
+          aut_session_id = p15_unopt session_id;
+          aut_directory = directory; aut_name = name;
+          aut_trigger = p15_unopt trigger; aut_tz = tz;
+          aut_action = p15_unopt action; aut_status = status;
+          aut_next_due_at = p15_unopti next_due_at;
+          aut_expires_at = p15_unopti expires_at;
+          aut_run_count = run_count; aut_failures = failures;
+          aut_last_run_at = p15_unopti last_run_at;
+          aut_last_message_id = p15_unopt last_message_id;
+          aut_last_outcome = p15_unopt last_outcome;
+          aut_last_output = p15_unopt last_output;
+          aut_timeout = p15_unopt timeout;
+          aut_retry_at = p15_unopti retry_at;
+          aut_state = p15_unopt state;
+          aut_event_position = p15_unopt event_position;
+          aut_created = created; aut_updated = updated }
+  | _ -> None
+
+let automation_all db =
+  p15_all db automation_table automation_row_of_cells
+
+let automation_get db id =
+  List.find_opt (fun r -> r.aut_id = id) (automation_all db)
+
+(* server_gap load order: time_created ASC, id ASC *)
+let automation_list db =
+  automation_all db
+  |> List.sort (fun a b ->
+         match Int64.compare a.aut_created b.aut_created with
+         | 0 -> String.compare a.aut_id b.aut_id
+         | n -> n)
+
+let automation_put db row =
+  p15_put db automation_table (automation_cells row) (function
+    | Text id :: _ -> id = row.aut_id
+    | _ -> false)
+
+let automation_delete db id =
+  p15_delete db automation_table (function
+    | Text k :: _ -> k = id
+    | _ -> false)
+
+(* ---- blob (legacy, data inline) ---- *)
+
+let blob_table = "blob"
+
+let blob_columns =
+  [ "hash"; "mime"; "bytes"; "width"; "height"; "data";
+    "time_created" ]
+
+let blob_init db = p15_init db blob_table blob_columns
+
+type blob_row = {
+  blo_hash : string;
+  blo_mime : string;
+  blo_bytes : int64;
+  blo_width : int64 option;
+  blo_height : int64 option;
+  blo_data : string;
+  blo_created : int64;
+}
+
+let blob_cells r =
+  [ Text r.blo_hash; Text r.blo_mime; Int r.blo_bytes;
+    p15_opti r.blo_width; p15_opti r.blo_height; Text r.blo_data;
+    Int r.blo_created ]
+
+let blob_row_of_cells = function
+  | [ Text hash; Text mime; Int bytes; width; height; Text data;
+      Int created ] ->
+      Some
+        { blo_hash = hash; blo_mime = mime; blo_bytes = bytes;
+          blo_width = p15_unopti width;
+          blo_height = p15_unopti height; blo_data = data;
+          blo_created = created }
+  | _ -> None
+
+let blob_all db = p15_all db blob_table blob_row_of_cells
+
+let blob_get db hash =
+  List.find_opt (fun r -> r.blo_hash = hash) (blob_all db)
+
+let blob_list db =
+  blob_all db
+  |> List.sort (fun a b ->
+         match Int64.compare a.blo_created b.blo_created with
+         | 0 -> String.compare a.blo_hash b.blo_hash
+         | n -> n)
+
+(* data over the 1MiB cell bound errors and keeps the old row *)
+let blob_put db row =
+  p15_put db blob_table (blob_cells row) (function
+    | Text hash :: _ -> hash = row.blo_hash
+    | _ -> false)
+
+let blob_delete db hash =
+  p15_delete db blob_table (function
+    | Text k :: _ -> k = hash
+    | _ -> false)
+
+(* ---- blob_ref (legacy) ---- *)
+
+let blob_ref_table = "blob_ref"
+
+let blob_ref_columns =
+  [ "session_id"; "message_id"; "hash"; "seq" ]
+
+let blob_ref_init db = p15_init db blob_ref_table blob_ref_columns
+
+type blob_ref_row = {
+  bref_session_id : string;
+  bref_message_id : string;
+  bref_hash : string;
+  bref_seq : int64;
+}
+
+let blob_ref_cells r =
+  [ Text r.bref_session_id; Text r.bref_message_id;
+    Text r.bref_hash; Int r.bref_seq ]
+
+let blob_ref_row_of_cells = function
+  | [ Text session_id; Text message_id; Text hash; Int seq ] ->
+      Some
+        { bref_session_id = session_id; bref_message_id = message_id;
+          bref_hash = hash; bref_seq = seq }
+  | _ -> None
+
+let blob_ref_all db =
+  p15_all db blob_ref_table blob_ref_row_of_cells
+
+let blob_ref_list_session db session_id =
+  blob_ref_all db
+  |> List.filter (fun r -> r.bref_session_id = session_id)
+  |> List.sort (fun a b ->
+         match Int64.compare a.bref_seq b.bref_seq with
+         | 0 -> (
+             match
+               String.compare a.bref_message_id b.bref_message_id
+             with
+             | 0 -> String.compare a.bref_hash b.bref_hash
+             | n -> n)
+         | n -> n)
+
+let blob_ref_put db row =
+  p15_put db blob_ref_table (blob_ref_cells row) (function
+    | [ Text s; Text m; Text h; _ ] ->
+        s = row.bref_session_id && m = row.bref_message_id
+        && h = row.bref_hash
+    | _ -> false)
+
+let blob_ref_delete db session_id message_id hash =
+  p15_delete db blob_ref_table (function
+    | [ Text s; Text m; Text h; _ ] ->
+        s = session_id && m = message_id && h = hash
+    | _ -> false)
+
+let blob_ref_delete_session db session_id =
+  delete_where db blob_ref_table (function
+    | Text s :: _ -> s = session_id
+    | _ -> false)
+
+let blob_ref_delete_hash db hash =
+  delete_where db blob_ref_table (function
+    | [ _; _; Text h; _ ] -> h = hash
+    | _ -> false)
+
+(* ---- blob_v2 (catalog; bytes stay files) ---- *)
+
+let blob_v2_table = "blob_v2"
+
+let blob_v2_columns =
+  [ "id"; "session_id"; "hash"; "mime"; "bytes"; "name"; "width";
+    "height"; "duration_ms"; "metadata"; "time_created";
+    "time_updated" ]
+
+let blob_v2_init db = p15_init db blob_v2_table blob_v2_columns
+
+type blob_v2_row = {
+  bv2_id : string;
+  bv2_session_id : string option;
+  bv2_hash : string;
+  bv2_mime : string;
+  bv2_bytes : int64;
+  bv2_name : string option;
+  bv2_width : int64 option;
+  bv2_height : int64 option;
+  bv2_duration_ms : int64 option;
+  bv2_metadata : string option;
+  bv2_created : int64;
+  bv2_updated : int64;
+}
+
+let blob_v2_cells r =
+  [ Text r.bv2_id; p15_opt r.bv2_session_id; Text r.bv2_hash;
+    Text r.bv2_mime; Int r.bv2_bytes; p15_opt r.bv2_name;
+    p15_opti r.bv2_width; p15_opti r.bv2_height;
+    p15_opti r.bv2_duration_ms; p15_opt r.bv2_metadata;
+    Int r.bv2_created; Int r.bv2_updated ]
+
+let blob_v2_row_of_cells = function
+  | [ Text id; session_id; Text hash; Text mime; Int bytes; name;
+      width; height; duration_ms; metadata; Int created;
+      Int updated ] ->
+      Some
+        { bv2_id = id; bv2_session_id = p15_unopt session_id;
+          bv2_hash = hash; bv2_mime = mime; bv2_bytes = bytes;
+          bv2_name = p15_unopt name; bv2_width = p15_unopti width;
+          bv2_height = p15_unopti height;
+          bv2_duration_ms = p15_unopti duration_ms;
+          bv2_metadata = p15_unopt metadata; bv2_created = created;
+          bv2_updated = updated }
+  | _ -> None
+
+let blob_v2_all db = p15_all db blob_v2_table blob_v2_row_of_cells
+
+let blob_v2_get db id =
+  List.find_opt (fun r -> r.bv2_id = id) (blob_v2_all db)
+
+(* blob_store list order: time_created DESC, id ASC *)
+let blob_v2_list db =
+  blob_v2_all db
+  |> List.sort (fun a b ->
+         match Int64.compare b.bv2_created a.bv2_created with
+         | 0 -> String.compare a.bv2_id b.bv2_id
+         | n -> n)
+
+let blob_v2_insert db row =
+  p15_insert db blob_v2_table (blob_v2_cells row)
+    (function Text id :: _ -> id = row.bv2_id | _ -> false)
+    ("blob_v2.id: " ^ row.bv2_id)
+
+let blob_v2_put db row =
+  p15_put db blob_v2_table (blob_v2_cells row) (function
+    | Text id :: _ -> id = row.bv2_id
+    | _ -> false)
+
+(* blob_store update: name/metadata when given, time_updated
+   always; returns whether the row exists *)
+let blob_v2_update db id ~name ~metadata ~updated =
+  match blob_v2_get db id with
+  | None -> Ok false
+  | Some old ->
+      let row =
+        { old with
+          bv2_name =
+            (match name with Some _ -> name | None -> old.bv2_name);
+          bv2_metadata =
+            (match metadata with
+             | Some _ -> metadata
+             | None -> old.bv2_metadata);
+          bv2_updated = updated }
+      in
+      Result.map (fun () -> true) (blob_v2_put db row)
+
+let blob_v2_delete db id =
+  p15_delete db blob_v2_table (function
+    | Text k :: _ -> k = id
+    | _ -> false)
+
+let blob_v2_hash_exists db hash =
+  List.exists (fun r -> r.bv2_hash = hash) (blob_v2_all db)
+
+(* ---- blob_ref_v2 ---- *)
+
+let blob_ref_v2_table = "blob_ref_v2"
+
+let blob_ref_v2_columns =
+  [ "session_id"; "message_id"; "blob_id"; "seq" ]
+
+let blob_ref_v2_init db =
+  p15_init db blob_ref_v2_table blob_ref_v2_columns
+
+type blob_ref_v2_row = {
+  br2_session_id : string;
+  br2_message_id : string;
+  br2_blob_id : string;
+  br2_seq : int64;
+}
+
+let blob_ref_v2_cells r =
+  [ Text r.br2_session_id; Text r.br2_message_id;
+    Text r.br2_blob_id; Int r.br2_seq ]
+
+let blob_ref_v2_row_of_cells = function
+  | [ Text session_id; Text message_id; Text blob_id; Int seq ] ->
+      Some
+        { br2_session_id = session_id; br2_message_id = message_id;
+          br2_blob_id = blob_id; br2_seq = seq }
+  | _ -> None
+
+let blob_ref_v2_all db =
+  p15_all db blob_ref_v2_table blob_ref_v2_row_of_cells
+
+let blob_ref_v2_list_session db session_id =
+  blob_ref_v2_all db
+  |> List.filter (fun r -> r.br2_session_id = session_id)
+  |> List.sort (fun a b ->
+         match Int64.compare a.br2_seq b.br2_seq with
+         | 0 -> (
+             match String.compare a.br2_message_id b.br2_message_id with
+             | 0 -> String.compare a.br2_blob_id b.br2_blob_id
+             | n -> n)
+         | n -> n)
+
+let blob_ref_v2_exists_blob db blob_id =
+  List.exists (fun r -> r.br2_blob_id = blob_id) (blob_ref_v2_all db)
+
+let blob_ref_v2_put db row =
+  p15_put db blob_ref_v2_table (blob_ref_v2_cells row) (function
+    | [ Text s; Text m; Text b; _ ] ->
+        s = row.br2_session_id && m = row.br2_message_id
+        && b = row.br2_blob_id
+    | _ -> false)
+
+let blob_ref_v2_delete db session_id message_id blob_id =
+  p15_delete db blob_ref_v2_table (function
+    | [ Text s; Text m; Text b; _ ] ->
+        s = session_id && m = message_id && b = blob_id
+    | _ -> false)
+
+let blob_ref_v2_delete_session db session_id =
+  delete_where db blob_ref_v2_table (function
+    | Text s :: _ -> s = session_id
+    | _ -> false)
+
+let blob_ref_v2_delete_blob db blob_id =
+  delete_where db blob_ref_v2_table (function
+    | [ _; _; Text b; _ ] -> b = blob_id
+    | _ -> false)
+
 (* ---- persistence: DUCKDB2 append-only log (phase 7) ----
 
    Layout: magic "DUCKDB2\n", then framed records.  Frame:

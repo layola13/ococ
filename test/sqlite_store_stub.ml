@@ -52,6 +52,14 @@ type t = {
   control_account : (string * string, string option list) Hashtbl.t;
   event : (string, string option list) Hashtbl.t;
   session_asset : (string, string option list) Hashtbl.t;
+  (* phase 15: full column lists keyed by PK *)
+  artifact : (string, string option list) Hashtbl.t;
+  automation : (string, string option list) Hashtbl.t;
+  blob : (string, string option list) Hashtbl.t;
+  blob_ref : (string * string * string, string option list) Hashtbl.t;
+  blob_v2 : (string, string option list) Hashtbl.t;
+  blob_ref_v2 :
+    (string * string * string, string option list) Hashtbl.t;
   event_seq : (string, int * string option) Hashtbl.t;
   mutable calls : int;
   duck_token : unit ref;
@@ -78,6 +86,12 @@ let make path =
     control_account = Hashtbl.create 16;
     event = Hashtbl.create 16;
     session_asset = Hashtbl.create 16;
+    artifact = Hashtbl.create 16;
+    automation = Hashtbl.create 16;
+    blob = Hashtbl.create 16;
+    blob_ref = Hashtbl.create 16;
+    blob_v2 = Hashtbl.create 16;
+    blob_ref_v2 = Hashtbl.create 16;
     event_seq = Hashtbl.create 16;
     calls = 0;
     duck_token = ref ();
@@ -262,6 +276,34 @@ let session_asset_columns =
     "call_id"; "source"; "type"; "mime"; "name"; "key"; "blob_id";
     "path"; "environment_id"; "bytes"; "width"; "height";
     "duration_ms"; "text"; "time_created"; "time_updated" ]
+
+let artifact_columns =
+  [ "id"; "project_id"; "session_id"; "directory"; "provider";
+    "title"; "entry"; "url"; "visibility"; "destination";
+    "manifest"; "receipt"; "time_created"; "time_updated" ]
+
+let automation_columns =
+  [ "id"; "project_id"; "session_id"; "directory"; "name";
+    "trigger"; "tz"; "action"; "status"; "next_due_at";
+    "expires_at"; "run_count"; "failures"; "last_run_at";
+    "last_message_id"; "last_outcome"; "last_output"; "timeout";
+    "retry_at"; "state"; "event_position"; "time_created";
+    "time_updated" ]
+
+let blob_columns =
+  [ "hash"; "mime"; "bytes"; "width"; "height"; "data";
+    "time_created" ]
+
+let blob_ref_columns =
+  [ "session_id"; "message_id"; "hash"; "seq" ]
+
+let blob_v2_columns =
+  [ "id"; "session_id"; "hash"; "mime"; "bytes"; "name"; "width";
+    "height"; "duration_ms"; "metadata"; "time_created";
+    "time_updated" ]
+
+let blob_ref_v2_columns =
+  [ "session_id"; "message_id"; "blob_id"; "seq" ]
 
 let cols_of all_columns row columns =
   List.map
@@ -919,6 +961,176 @@ let exec store script =
       | id :: _ -> Hashtbl.remove store.session_asset id
       | [] -> ());
       Ok []
+  | _ when starts_with "INSERT OR REPLACE INTO artifact" script -> (
+      match values_of script with
+      | Some id :: _ as row when List.length row = 14 ->
+          Hashtbl.replace store.artifact id row;
+          Ok []
+      | _ -> Ok [])
+  | _ when starts_with "DELETE FROM artifact" script -> (
+      match literals script with
+      | id :: _ -> Hashtbl.remove store.artifact id
+      | [] -> ());
+      Ok []
+  | _ when starts_with "INSERT OR REPLACE INTO automation" script -> (
+      match values_of script with
+      | Some id :: _ as row when List.length row = 23 ->
+          Hashtbl.replace store.automation id row;
+          Ok []
+      | _ -> Ok [])
+  | _ when starts_with "DELETE FROM automation" script -> (
+      match literals script with
+      | id :: _ -> Hashtbl.remove store.automation id
+      | [] -> ());
+      Ok []
+  | _ when starts_with "INSERT OR REPLACE INTO blob_ref_v2" script -> (
+      match values_of script with
+      | [ Some s; Some m; Some b; _ ] as row ->
+          Hashtbl.replace store.blob_ref_v2 (s, m, b) row;
+          Ok []
+      | _ -> Ok [])
+  | _
+    when starts_with "DELETE FROM blob_ref_v2 WHERE session_id" script
+         && contains_sub script "message_id" -> (
+      match literals script with
+      | s :: m :: b :: _ -> Hashtbl.remove store.blob_ref_v2 (s, m, b)
+      | _ -> ());
+      Ok []
+  | _ when starts_with "DELETE FROM blob_ref_v2 WHERE session_id" script
+    -> (
+      match literals script with
+      | s :: _ ->
+          let doomed =
+            Hashtbl.fold
+              (fun ((s', _, _) as k) _ acc ->
+                if s' = s then k :: acc else acc)
+              store.blob_ref_v2 []
+          in
+          List.iter (Hashtbl.remove store.blob_ref_v2) doomed
+      | [] -> ());
+      Ok []
+  | _ when starts_with "DELETE FROM blob_ref_v2" script -> (
+      match literals script with
+      | b :: _ ->
+          let doomed =
+            Hashtbl.fold
+              (fun ((_, _, b') as k) _ acc ->
+                if b' = b then k :: acc else acc)
+              store.blob_ref_v2 []
+          in
+          List.iter (Hashtbl.remove store.blob_ref_v2) doomed
+      | [] -> ());
+      Ok []
+  | _ when starts_with "INSERT OR REPLACE INTO blob_ref" script -> (
+      match values_of script with
+      | [ Some s; Some m; Some h; _ ] as row ->
+          Hashtbl.replace store.blob_ref (s, m, h) row;
+          Ok []
+      | _ -> Ok [])
+  | _
+    when starts_with "DELETE FROM blob_ref WHERE session_id" script
+         && contains_sub script "message_id" -> (
+      match literals script with
+      | s :: m :: h :: _ -> Hashtbl.remove store.blob_ref (s, m, h)
+      | _ -> ());
+      Ok []
+  | _ when starts_with "DELETE FROM blob_ref WHERE session_id" script
+    -> (
+      match literals script with
+      | s :: _ ->
+          let doomed =
+            Hashtbl.fold
+              (fun ((s', _, _) as k) _ acc ->
+                if s' = s then k :: acc else acc)
+              store.blob_ref []
+          in
+          List.iter (Hashtbl.remove store.blob_ref) doomed
+      | [] -> ());
+      Ok []
+  | _ when starts_with "DELETE FROM blob_ref" script -> (
+      match literals script with
+      | h :: _ ->
+          let doomed =
+            Hashtbl.fold
+              (fun ((_, _, h') as k) _ acc ->
+                if h' = h then k :: acc else acc)
+              store.blob_ref []
+          in
+          List.iter (Hashtbl.remove store.blob_ref) doomed
+      | [] -> ());
+      Ok []
+  | _ when starts_with "INSERT OR REPLACE INTO blob_v2" script -> (
+      match values_of script with
+      | Some id :: _ as row when List.length row = 12 ->
+          Hashtbl.replace store.blob_v2 id row;
+          Ok []
+      | _ -> Ok [])
+  | _ when starts_with "INSERT INTO blob_v2" script -> (
+      match values_of script with
+      | Some id :: _ as row when List.length row = 12 ->
+          if Hashtbl.mem store.blob_v2 id then
+            Error (Sqlite_error "UNIQUE constraint failed: blob_v2.id")
+          else begin
+            Hashtbl.replace store.blob_v2 id row;
+            Ok []
+          end
+      | _ -> Ok [])
+  | _ when starts_with "UPDATE blob_v2" script -> (
+      match List.rev (literals script) with
+      | id :: rest -> (
+          match Hashtbl.find_opt store.blob_v2 id with
+          | Some row ->
+              let lits = List.rev rest in
+              let name_v, rest =
+                if contains_sub script "name = " then
+                  match lits with
+                  | v :: t -> (Some v, t)
+                  | [] -> (None, [])
+                else (None, lits)
+              in
+              let meta_v =
+                if contains_sub script "metadata = " then
+                  match rest with v :: _ -> Some v | [] -> None
+                else None
+              in
+              let updated =
+                match List.rev (bare_ints script) with
+                | u :: _ -> Some u
+                | [] -> List.nth row 11
+              in
+              let row =
+                match name_v with
+                | Some v ->
+                    set_col row blob_v2_columns "name" (Some v)
+                | None -> row
+              in
+              let row =
+                match meta_v with
+                | Some v ->
+                    set_col row blob_v2_columns "metadata" (Some v)
+                | None -> row
+              in
+              Hashtbl.replace store.blob_v2 id
+                (set_col row blob_v2_columns "time_updated" updated);
+              Ok []
+          | None -> Ok [])
+      | [] -> Ok [])
+  | _ when starts_with "DELETE FROM blob_v2" script -> (
+      match literals script with
+      | id :: _ -> Hashtbl.remove store.blob_v2 id
+      | [] -> ());
+      Ok []
+  | _ when starts_with "INSERT OR REPLACE INTO blob" script -> (
+      match values_of script with
+      | Some hash :: _ as row when List.length row = 7 ->
+          Hashtbl.replace store.blob hash row;
+          Ok []
+      | _ -> Ok [])
+  | _ when starts_with "DELETE FROM blob" script -> (
+      match literals script with
+      | hash :: _ -> Hashtbl.remove store.blob hash
+      | [] -> ());
+      Ok []
   | _
     when starts_with "BEGIN IMMEDIATE" script
          || starts_with "INSERT INTO space" script
@@ -1060,6 +1272,63 @@ let query_one store _columns rest =
         match Hashtbl.find_opt store.session_asset id with
         | Some row ->
             Ok (Some (cols_of session_asset_columns row _columns))
+        | None -> Ok None)
+    | [] -> Ok None
+  else if starts_with "FROM artifact" rest then
+    match literals rest with
+    | id :: _ -> (
+        match Hashtbl.find_opt store.artifact id with
+        | Some row ->
+            Ok (Some (cols_of artifact_columns row _columns))
+        | None -> Ok None)
+    | [] -> Ok None
+  else if starts_with "FROM automation" rest then
+    match literals rest with
+    | id :: _ -> (
+        match Hashtbl.find_opt store.automation id with
+        | Some row ->
+            Ok (Some (cols_of automation_columns row _columns))
+        | None -> Ok None)
+    | [] -> Ok None
+  else if starts_with "FROM blob_ref_v2" rest then
+    match literals rest with
+    | blob_id :: _ ->
+        if
+          Hashtbl.fold
+            (fun (_, _, b) _ acc -> acc || b = blob_id)
+            store.blob_ref_v2 false
+        then Ok (Some [ Some blob_id ])
+        else Ok None
+    | [] -> Ok None
+  else if starts_with "FROM blob_v2 WHERE hash" rest then
+    match literals rest with
+    | hash :: _ -> (
+        match
+          Hashtbl.fold
+            (fun id row acc ->
+              match acc with
+              | Some _ -> acc
+              | None ->
+                  if List.nth row 2 = Some hash then Some id
+                  else None)
+            store.blob_v2 None
+        with
+        | Some id -> Ok (Some [ Some id ])
+        | None -> Ok None)
+    | [] -> Ok None
+  else if starts_with "FROM blob_v2" rest then
+    match literals rest with
+    | id :: _ -> (
+        match Hashtbl.find_opt store.blob_v2 id with
+        | Some row ->
+            Ok (Some (cols_of blob_v2_columns row _columns))
+        | None -> Ok None)
+    | [] -> Ok None
+  else if starts_with "FROM blob" rest then
+    match literals rest with
+    | hash :: _ -> (
+        match Hashtbl.find_opt store.blob hash with
+        | Some row -> Ok (Some (cols_of blob_columns row _columns))
         | None -> Ok None)
     | [] -> Ok None
   else if starts_with "FROM space" rest then
@@ -1278,6 +1547,121 @@ let query store _columns rest =
           |> List.map (fun row ->
                  cols_of session_asset_columns row _columns))
     | [] -> Ok []
+  else if starts_with "FROM artifact" rest then
+    Ok
+      (Hashtbl.fold (fun _ row acc -> row :: acc) store.artifact []
+      |> List.sort (fun a b ->
+             match
+               Int64.compare
+                 (int_of_opt (List.nth b 13))
+                 (int_of_opt (List.nth a 13))
+             with
+             | 0 -> (
+                 match (List.nth a 0, List.nth b 0) with
+                 | Some x, Some y -> String.compare x y
+                 | _ -> 0)
+             | n -> n)
+      |> List.map (fun row -> cols_of artifact_columns row _columns))
+  else if starts_with "FROM automation" rest then
+    Ok
+      (Hashtbl.fold (fun _ row acc -> row :: acc) store.automation []
+      |> List.sort (fun a b ->
+             match
+               Int64.compare
+                 (int_of_opt (List.nth a 21))
+                 (int_of_opt (List.nth b 21))
+             with
+             | 0 -> (
+                 match (List.nth a 0, List.nth b 0) with
+                 | Some x, Some y -> String.compare x y
+                 | _ -> 0)
+             | n -> n)
+      |> List.map (fun row ->
+             cols_of automation_columns row _columns))
+  else if starts_with "FROM blob_ref_v2" rest then
+    match literals rest with
+    | key :: _ ->
+        let by_session = contains_sub rest "session_id" in
+        Ok
+          (Hashtbl.fold
+             (fun _ row acc ->
+               if
+                 (if by_session then List.nth row 0 = Some key
+                  else List.nth row 2 = Some key)
+               then row :: acc
+               else acc)
+             store.blob_ref_v2 []
+          |> List.sort (fun a b ->
+                 match
+                   Int64.compare
+                     (int_of_opt (List.nth a 3))
+                     (int_of_opt (List.nth b 3))
+                 with
+                 | 0 -> (
+                     match (List.nth a 1, List.nth b 1) with
+                     | Some x, Some y -> String.compare x y
+                     | _ -> 0)
+                 | n -> n)
+          |> List.map (fun row ->
+                 cols_of blob_ref_v2_columns row _columns))
+    | [] -> Ok []
+  else if starts_with "FROM blob_ref" rest then
+    match literals rest with
+    | key :: _ ->
+        let by_session = contains_sub rest "session_id" in
+        Ok
+          (Hashtbl.fold
+             (fun _ row acc ->
+               if
+                 (if by_session then List.nth row 0 = Some key
+                  else List.nth row 2 = Some key)
+               then row :: acc
+               else acc)
+             store.blob_ref []
+          |> List.sort (fun a b ->
+                 match
+                   Int64.compare
+                     (int_of_opt (List.nth a 3))
+                     (int_of_opt (List.nth b 3))
+                 with
+                 | 0 -> (
+                     match (List.nth a 1, List.nth b 1) with
+                     | Some x, Some y -> String.compare x y
+                     | _ -> 0)
+                 | n -> n)
+          |> List.map (fun row ->
+                 cols_of blob_ref_columns row _columns))
+    | [] -> Ok []
+  else if starts_with "FROM blob_v2" rest then
+    Ok
+      (Hashtbl.fold (fun _ row acc -> row :: acc) store.blob_v2 []
+      |> List.sort (fun a b ->
+             match
+               Int64.compare
+                 (int_of_opt (List.nth b 10))
+                 (int_of_opt (List.nth a 10))
+             with
+             | 0 -> (
+                 match (List.nth a 0, List.nth b 0) with
+                 | Some x, Some y -> String.compare x y
+                 | _ -> 0)
+             | n -> n)
+      |> List.map (fun row -> cols_of blob_v2_columns row _columns))
+  else if starts_with "FROM blob" rest then
+    Ok
+      (Hashtbl.fold (fun _ row acc -> row :: acc) store.blob []
+      |> List.sort (fun a b ->
+             match
+               Int64.compare
+                 (int_of_opt (List.nth a 6))
+                 (int_of_opt (List.nth b 6))
+             with
+             | 0 -> (
+                 match (List.nth a 0, List.nth b 0) with
+                 | Some x, Some y -> String.compare x y
+                 | _ -> 0)
+             | n -> n)
+      |> List.map (fun row -> cols_of blob_columns row _columns))
   else if starts_with "FROM machine" rest then
     Ok
       (Hashtbl.fold
@@ -1382,3 +1766,6 @@ let worktree_remove store ~project_id ~directory =
         Ok true
       end
       else Ok false
+
+(* phase 15: blob_v2_remove sqlite path runs in a transaction *)
+let transaction _store f = Ok (f ())

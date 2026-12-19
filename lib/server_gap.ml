@@ -1281,45 +1281,54 @@ let persist_artifact state item =
           in
           ensure_project state project_id directory;
           let now = now_ms () in
-          exec_db state
-            ("INSERT OR REPLACE INTO artifact (id, project_id, \
-              session_id, directory, provider, title, entry, url, \
-              visibility, destination, manifest, receipt, \
-              time_created, time_updated) VALUES ("
-            ^ String.concat ", "
-                [
-                  Sqlite_store.sql_text id;
-                  Sqlite_store.sql_text project_id;
-                  sql_text_opt (string_field info "sessionID");
-                  Sqlite_store.sql_text directory;
-                  Sqlite_store.sql_text
-                    (Option.value (string_field info "provider")
-                       ~default:"local");
-                  Sqlite_store.sql_text
-                    (Option.value (string_field info "title") ~default:"");
-                  Sqlite_store.sql_text
-                    (Option.value (string_field info "entry") ~default:"");
-                  Sqlite_store.sql_text
-                    (Option.value (string_field info "url") ~default:"");
-                  sql_text_opt (string_field info "visibility");
-                  sql_text_opt (string_field item "destination");
-                  sql_json_opt
-                    (Some
-                       (Option.value (Json.find "manifest" item)
-                          ~default:
-                            (Json.Object
-                               [
-                                 ("spa", Json.Bool false);
-                                 ("bindings", Json.Array []);
-                                 ("crons", Json.Array []);
-                               ])));
-                  sql_json_opt (Json.find "receipt" item);
-                  string_of_int
-                    (Option.value (time_field info "created") ~default:now);
-                  string_of_int
-                    (Option.value (time_field info "updated") ~default:now);
-                ]
-            ^ ");");
+          (match
+             Artifact_automation_store.artifact_put
+               (match state.db with
+                | Some db -> db
+                | None -> assert false)
+               { Duck_db.art_id = id; art_project_id = project_id;
+                 art_session_id = string_field info "sessionID";
+                 art_directory = directory;
+                 art_provider =
+                   Option.value (string_field info "provider")
+                     ~default:"local";
+                 art_title =
+                   Option.value (string_field info "title")
+                     ~default:"";
+                 art_entry =
+                   Option.value (string_field info "entry")
+                     ~default:"";
+                 art_url =
+                   Option.value (string_field info "url")
+                     ~default:"";
+                 art_visibility = string_field info "visibility";
+                 art_destination = string_field item "destination";
+                 art_manifest =
+                   Some
+                     (Json.to_string
+                        (Option.value (Json.find "manifest" item)
+                           ~default:
+                             (Json.Object
+                                [ ("spa", Json.Bool false);
+                                  ("bindings", Json.Array []);
+                                  ("crons", Json.Array []) ])));
+                 art_receipt =
+                   Option.map Json.to_string
+                     (Json.find "receipt" item);
+                 art_created =
+                   Int64.of_int
+                     (Option.value (time_field info "created")
+                        ~default:now);
+                 art_updated =
+                   Int64.of_int
+                     (Option.value (time_field info "updated")
+                        ~default:now) }
+           with
+           | Ok () -> ()
+           | Error error ->
+               Printf.eprintf
+                 "artifact persist dropped: %s\n%!"
+                 (Sqlite_store.error_to_string error));
           if safe_id id then begin
             let dir = artifact_snapshot_dir state id in
             remove_tree dir;
@@ -1340,20 +1349,18 @@ let persist_artifact state item =
           end)
 
 let delete_artifact state id =
-  exec_db state
-    ("DELETE FROM artifact WHERE id = " ^ Sqlite_store.sql_text id ^ ";");
+  (match state.db with
+   | Some db ->
+       ignore (Artifact_automation_store.artifact_delete db id)
+   | None -> ());
   if state.db <> None && safe_id id then
     remove_tree (artifact_snapshot_dir state id)
 
 let load_artifacts state db =
   match
-    Sqlite_store.query db
-      [
-        "id"; "project_id"; "session_id"; "directory"; "provider";
-        "title"; "entry"; "url"; "visibility"; "destination";
-        "manifest"; "receipt"; "time_created"; "time_updated";
-      ]
-      "FROM artifact ORDER BY time_updated DESC, id ASC"
+    Ok
+      (List.map Artifact_automation_store.artifact_cells
+         (Artifact_automation_store.artifact_list db))
   with
   | Error _ -> ()
   | Ok rows ->
@@ -1463,65 +1470,86 @@ let persist_automation state item =
           in
           ensure_project state project_id directory;
           let now = now_ms () in
-          exec_db state
-            ("INSERT OR REPLACE INTO automation (id, project_id, \
-              session_id, directory, name, trigger, tz, action, \
-              status, next_due_at, expires_at, run_count, failures, \
-              last_run_at, last_message_id, last_outcome, \
-              last_output, timeout, retry_at, state, event_position, \
-              time_created, time_updated) VALUES ("
-            ^ String.concat ", "
-                [
-                  Sqlite_store.sql_text id;
-                  Sqlite_store.sql_text project_id;
-                  sql_text_opt (string_field item "sessionID");
-                  Sqlite_store.sql_text directory;
-                  Sqlite_store.sql_text
-                    (Option.value (string_field item "name") ~default:"");
-                  sql_json_opt (Json.find "trigger" item);
-                  Sqlite_store.sql_text
-                    (Option.value (string_field item "tz") ~default:"UTC");
-                  sql_json_opt (Json.find "action" item);
-                  Sqlite_store.sql_text
-                    (Option.value (string_field item "status")
-                       ~default:"active");
-                  sql_int_opt (int_field item "nextDueAt");
-                  sql_int_opt (int_field item "expiresAt");
-                  string_of_int
-                    (Option.value (int_field item "runCount") ~default:0);
-                  string_of_int
-                    (Option.value (int_field item "failures") ~default:0);
-                  sql_int_opt (int_field item "lastRunAt");
-                  sql_text_opt (string_field item "lastMessageID");
-                  sql_text_opt (string_field item "lastOutcome");
-                  sql_text_opt (string_field item "lastOutput");
-                  sql_text_opt (string_field item "timeout");
-                  sql_int_opt (int_field item "retryAt");
-                  sql_json_opt (Json.find "state" item);
-                  sql_json_opt (Json.find "eventPosition" item);
-                  string_of_int
-                    (Option.value (time_field item "created") ~default:now);
-                  string_of_int
-                    (Option.value (time_field item "updated") ~default:now);
-                ]
-            ^ ");"))
+          (match
+             Artifact_automation_store.automation_put
+               (match state.db with
+                | Some db -> db
+                | None -> assert false)
+               { Duck_db.aut_id = id; aut_project_id = project_id;
+                 aut_session_id = string_field item "sessionID";
+                 aut_directory = directory;
+                 aut_name =
+                   Option.value (string_field item "name")
+                     ~default:"";
+                 aut_trigger =
+                   Option.map Json.to_string
+                     (Json.find "trigger" item);
+                 aut_tz =
+                   Option.value (string_field item "tz")
+                     ~default:"UTC";
+                 aut_action =
+                   Option.map Json.to_string
+                     (Json.find "action" item);
+                 aut_status =
+                   Option.value (string_field item "status")
+                     ~default:"active";
+                 aut_next_due_at =
+                   Option.map Int64.of_int
+                     (int_field item "nextDueAt");
+                 aut_expires_at =
+                   Option.map Int64.of_int
+                     (int_field item "expiresAt");
+                 aut_run_count =
+                   Int64.of_int
+                     (Option.value (int_field item "runCount")
+                        ~default:0);
+                 aut_failures =
+                   Int64.of_int
+                     (Option.value (int_field item "failures")
+                        ~default:0);
+                 aut_last_run_at =
+                   Option.map Int64.of_int
+                     (int_field item "lastRunAt");
+                 aut_last_message_id =
+                   string_field item "lastMessageID";
+                 aut_last_outcome =
+                   string_field item "lastOutcome";
+                 aut_last_output = string_field item "lastOutput";
+                 aut_timeout = string_field item "timeout";
+                 aut_retry_at =
+                   Option.map Int64.of_int
+                     (int_field item "retryAt");
+                 aut_state =
+                   Option.map Json.to_string (Json.find "state" item);
+                 aut_event_position =
+                   Option.map Json.to_string
+                     (Json.find "eventPosition" item);
+                 aut_created =
+                   Int64.of_int
+                     (Option.value (time_field item "created")
+                        ~default:now);
+                 aut_updated =
+                   Int64.of_int
+                     (Option.value (time_field item "updated")
+                        ~default:now) }
+           with
+           | Ok () -> ()
+           | Error error ->
+               Printf.eprintf
+                 "automation persist dropped: %s\n%!"
+                 (Sqlite_store.error_to_string error)))
 
 let delete_automation state id =
-  exec_db state
-    ("DELETE FROM automation WHERE id = " ^ Sqlite_store.sql_text id ^ ";")
+  match state.db with
+  | Some db ->
+      ignore (Artifact_automation_store.automation_delete db id)
+  | None -> ()
 
 let load_automations state db =
   match
-    Sqlite_store.query db
-      [
-        "id"; "project_id"; "session_id"; "directory"; "name";
-        "trigger"; "tz"; "action"; "status"; "next_due_at";
-        "expires_at"; "run_count"; "failures"; "last_run_at";
-        "last_message_id"; "last_outcome"; "last_output"; "timeout";
-        "retry_at"; "state"; "event_position"; "time_created";
-        "time_updated";
-      ]
-      "FROM automation ORDER BY time_created ASC, id ASC"
+    Ok
+      (List.map Artifact_automation_store.automation_cells
+         (Artifact_automation_store.automation_list db))
   with
   | Error _ -> ()
   | Ok rows ->

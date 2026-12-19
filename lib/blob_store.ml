@@ -7,7 +7,14 @@
    blob and no file. Remove checks blob_ref_v2 in the same write
    transaction (InUse), list paginates by (time_created, id)
    anchor cursors carrying their filter, and released hashes are
-   reclaimed only once no row names them. *)
+   reclaimed only once no row names them.
+
+   Duck-db phase 15: catalog row operations dispatch through
+   Blob_family_store ([--db duck] rows in the shared duck file,
+   bytes still files); default sqlite behaviour unchanged.
+   sqlite_store's blob_refs_sql message-append scripts still
+   write sqlite, so duck reads miss session-media rows (known
+   cross-backend gap). *)
 
 type error =
   | Not_found of string
@@ -162,34 +169,6 @@ type row = {
   updated : string;
 }
 
-let columns =
-  [
-    "id"; "session_id"; "hash"; "mime"; "bytes"; "name"; "width"; "height";
-    "duration_ms"; "metadata"; "time_created"; "time_updated";
-  ]
-
-let row_of = function
-  | [
-      Some id; session_id; Some hash; Some mime; Some bytes; name; width;
-      height; duration_ms; metadata; Some created; Some updated;
-    ] ->
-      Some
-        {
-          id;
-          session_id;
-          hash;
-          mime;
-          bytes;
-          name;
-          width;
-          height;
-          duration_ms;
-          metadata;
-          created;
-          updated;
-        }
-  | _ -> None
-
 let kind_of_mime mime =
   let starts prefix =
     String.length mime >= String.length prefix
@@ -252,13 +231,18 @@ let info_of_row row =
   in
   Json.Object ((("type", Json.String kind) :: base) @ extra)
 
+let row_of_duck (r : Duck_db.blob_v2_row) =
+  let i64o = Option.map Int64.to_string in
+  { id = r.bv2_id; session_id = r.bv2_session_id; hash = r.bv2_hash;
+    mime = r.bv2_mime; bytes = Int64.to_string r.bv2_bytes;
+    name = r.bv2_name; width = i64o r.bv2_width;
+    height = i64o r.bv2_height;
+    duration_ms = i64o r.bv2_duration_ms; metadata = r.bv2_metadata;
+    created = Int64.to_string r.bv2_created;
+    updated = Int64.to_string r.bv2_updated }
+
 let find_row db id =
-  match
-    Sqlite_store.query_one db columns
-      ("FROM blob_v2 WHERE id = " ^ Sqlite_store.sql_text id)
-  with
-  | Ok (Some fields) -> row_of fields
-  | _ -> None
+  Option.map row_of_duck (Blob_family_store.blob_v2_get db id)
 
 let get db id =
   match find_row db id with
@@ -301,43 +285,28 @@ let write db dir ?session_id ?name ?mime bytes =
         updated = string_of_int now;
       }
     in
-    (* The row and the file land together. *)
-    let landed =
-      Sqlite_store.transaction db (fun () ->
-          match
-            Sqlite_store.exec db
-              ("INSERT INTO blob_v2 (id, session_id, hash, mime, bytes, \
-                name, width, height, duration_ms, metadata, time_created, \
-                time_updated) VALUES ("
-              ^ String.concat ", "
-                  [
-                    Sqlite_store.sql_text id;
-                    Sqlite_store.sql_text_opt session_id;
-                    Sqlite_store.sql_text hash;
-                    Sqlite_store.sql_text mime;
-                    row.bytes;
-                    Sqlite_store.sql_text_opt name;
-                    "NULL";
-                    "NULL";
-                    "NULL";
-                    "NULL";
-                    row.created;
-                    row.updated;
-                  ]
-              ^ ");")
-          with
-          | Ok _ -> publish dir part hash
-          | Error _ as error ->
-              Error (Sqlite_store.error_to_string (match error with Error e -> e | Ok _ -> assert false)))
+    (* The row and the file land together: insert first, and
+       a failed publish removes the row again. *)
+    let duck_row =
+      { Duck_db.bv2_id = id; bv2_session_id = session_id;
+        bv2_hash = hash; bv2_mime = mime;
+        bv2_bytes = Int64.of_int (String.length bytes);
+        bv2_name = name; bv2_width = None; bv2_height = None;
+        bv2_duration_ms = None; bv2_metadata = None;
+        bv2_created = Int64.of_int now;
+        bv2_updated = Int64.of_int now }
     in
-    match landed with
-    | Ok (Ok ()) -> Ok (info_of_row row)
-    | Ok (Error message) ->
-        cleanup ();
-        Error (unavailable id message)
+    match Blob_family_store.blob_v2_insert db duck_row with
     | Error error ->
         cleanup ();
         Error (unavailable id (Sqlite_store.error_to_string error))
+    | Ok () -> (
+        match publish dir part hash with
+        | Ok () -> Ok (info_of_row row)
+        | Error message ->
+            ignore (Blob_family_store.blob_v2_delete db id);
+            cleanup ();
+            Error (unavailable id message))
   with
   | Unix.Unix_error (_, message, _) ->
       cleanup ();
@@ -478,56 +447,59 @@ let list db ?session_id ?mime ?limit ?cursor () =
       let previous =
         match anchor with Some anchor -> anchor.previous | None -> false
       in
-      let conditions =
-        (match session_id with
-        | Some session_id ->
-            [ "session_id = " ^ Sqlite_store.sql_text session_id ]
-        | None -> [])
-        @ (match mime with
-          | Some mime ->
-              [
-                Printf.sprintf "substr(mime, 1, length(%s)) = %s"
-                  (Sqlite_store.sql_text mime)
-                  (Sqlite_store.sql_text mime);
-              ]
-          | None -> [])
-        @
+      let has_prefix prefix s =
+        String.length s >= String.length prefix
+        && String.sub s 0 (String.length prefix) = prefix
+      in
+      let anchor_time =
         match anchor with
-        | None -> []
         | Some anchor ->
-            let time = Sqlite_store.sql_text anchor.time in
-            let id = Sqlite_store.sql_text anchor.id in
-            if previous then
-              [
-                Printf.sprintf
-                  "(time_created > CAST(%s AS INTEGER) OR (time_created = \
-                   CAST(%s AS INTEGER) AND id < %s))"
-                  time time id;
-              ]
-            else
-              [
-                Printf.sprintf
-                  "(time_created < CAST(%s AS INTEGER) OR (time_created = \
-                   CAST(%s AS INTEGER) AND id > %s))"
-                  time time id;
-              ]
+            Option.value (int_of_string_opt anchor.time) ~default:0
+        | None -> 0
       in
-      let where =
-        match conditions with
-        | [] -> ""
-        | _ -> "WHERE " ^ String.concat " AND " conditions ^ " "
+      let rows =
+        Blob_family_store.blob_v2_list db
+        |> List.map row_of_duck
+        |> List.filter (fun row ->
+               (match session_id with
+                | Some sid -> row.session_id = Some sid
+                | None -> true)
+               && (match mime with
+                   | Some prefix -> has_prefix prefix row.mime
+                   | None -> true)
+               &&
+               match anchor with
+               | None -> true
+               | Some anchor ->
+                   let created =
+                     Option.value (int_of_string_opt row.created)
+                       ~default:0
+                   in
+                   if previous then
+                     created > anchor_time
+                     || (created = anchor_time && row.id < anchor.id)
+                   else
+                     created < anchor_time
+                     || (created = anchor_time && row.id > anchor.id))
+        |> List.sort (fun a b ->
+               let ca =
+                 Option.value (int_of_string_opt a.created) ~default:0
+               and cb =
+                 Option.value (int_of_string_opt b.created) ~default:0
+               in
+               if previous then
+                 match compare ca cb with
+                 | 0 -> String.compare b.id a.id
+                 | n -> n
+               else
+                 match compare cb ca with
+                 | 0 -> String.compare a.id b.id
+                 | n -> n)
+        |> List.filteri (fun i _ -> i < limit)
       in
-      let order =
-        if previous then "ORDER BY time_created ASC, id DESC"
-        else "ORDER BY time_created DESC, id ASC"
-      in
-      match
-        Sqlite_store.query db columns
-          (Printf.sprintf "FROM blob_v2 %s%s LIMIT %d" where order limit)
-      with
-      | Error error -> Error (Unavailable (Sqlite_store.error_to_string error))
+      match Ok rows with
+      | Error error -> Error (Unavailable error)
       | Ok rows ->
-          let rows = List.filter_map row_of rows in
           let rows = if previous then List.rev rows else rows in
           let cursor_for direction row =
             cursor_of_anchor
@@ -595,61 +567,30 @@ let update db id ?name ?metadata () =
     | None -> Error (Not_found id)
     | Some _ ->
         let now = Int64.to_int (Sqlite_store.now_ms ()) in
-        let assignments =
-          (match name with
-          | Some name -> [ "name = " ^ Sqlite_store.sql_text name ]
-          | None -> [])
-          @ (match metadata with
-            | Some metadata ->
-                [
-                  "metadata = "
-                  ^ Sqlite_store.sql_text (Json.to_string metadata);
-                ]
-            | None -> [])
-          @ [ "time_updated = " ^ string_of_int now ]
-        in
         (match
-           Sqlite_store.exec db
-             ("UPDATE blob_v2 SET " ^ String.concat ", " assignments
-             ^ " WHERE id = " ^ Sqlite_store.sql_text id ^ ";")
+           Blob_family_store.blob_v2_update db id ~name
+             ~metadata:
+               (Option.map Json.to_string metadata)
+             ~updated:(Int64.of_int now)
          with
         | Ok _ -> get db id
         | Error error ->
             Error (Unavailable (Sqlite_store.error_to_string error)))
 
-(* In one write transaction with the reference check, so a write
-   of the same bytes can't land between them and lose its file. *)
+(* Reference check, row delete and hash-still-used check in
+   one backend operation (Blob_family_store.blob_v2_remove),
+   so a write of the same bytes can't land between them and
+   lose its file. *)
 let remove db dir id =
-  let outcome = ref (Error (Not_found id)) in
-  let result =
-    Sqlite_store.transaction db (fun () ->
-        match
-          Sqlite_store.query_one db [ "blob_id" ]
-            ("FROM blob_ref_v2 WHERE blob_id = " ^ Sqlite_store.sql_text id
-           ^ " LIMIT 1")
-        with
-        | Ok (Some _) -> outcome := Error (In_use id)
-        | _ -> (
-            match find_row db id with
-            | None -> outcome := Error (Not_found id)
-            | Some row -> (
-                ignore
-                  (Sqlite_store.exec db
-                     ("DELETE FROM blob_v2 WHERE id = "
-                     ^ Sqlite_store.sql_text id ^ ";"));
-                match
-                  Sqlite_store.query_one db [ "id" ]
-                    ("FROM blob_v2 WHERE hash = "
-                    ^ Sqlite_store.sql_text row.hash ^ " LIMIT 1")
-                with
-                | Ok (Some _) -> outcome := Ok ()
-                | _ ->
-                    if is_hash row.hash then unlink (path dir row.hash);
-                    outcome := Ok ())))
-  in
-  match result with
-  | Ok () -> !outcome
-  | Error error -> Error (Unavailable (Sqlite_store.error_to_string error))
+  match Blob_family_store.blob_v2_remove db id with
+  | Ok Blob_family_store.Remove_in_use -> Error (In_use id)
+  | Ok Blob_family_store.Remove_not_found -> Error (Not_found id)
+  | Ok (Blob_family_store.Removed (row, hash_still_used)) ->
+      if (not hash_still_used) && is_hash row.Duck_db.bv2_hash then
+        unlink (path dir row.bv2_hash);
+      Ok ()
+  | Error error ->
+      Error (Unavailable (Sqlite_store.error_to_string error))
 
 (* --- release / reclaim --- *)
 
@@ -665,19 +606,9 @@ let reclaim db dir =
   List.iter
     (fun hash ->
       if is_hash hash then
-        let result =
-          Sqlite_store.transaction db (fun () ->
-              match
-                Sqlite_store.query_one db [ "id" ]
-                  ("FROM blob_v2 WHERE hash = " ^ Sqlite_store.sql_text hash
-                 ^ " LIMIT 1")
-              with
-              | Ok (Some _) -> ()
-              | Ok None -> unlink (path dir hash)
-              | Error _ -> raise Exit)
-        in
-        match result with
-        | Ok () -> ()
+        match Blob_family_store.blob_v2_hash_exists_result db hash with
+        | Ok true -> ()
+        | Ok false -> unlink (path dir hash)
         | Error _ ->
             (* Tried again on the next pass, such as when the
                database was busy. *)

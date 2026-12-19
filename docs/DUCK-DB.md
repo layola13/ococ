@@ -741,3 +741,70 @@ credential 只评估不切。
 - 下一步：artifact/automation/blob 家族小表同法；或
   session_part 接线评估；或 4.14 环境全量构建 + 相关
   子集带 --db duck 跑。
+
+## 第十五阶段（2026-12-19，artifact/automation/blob 家族接线）
+
+- artifact（14 列，id PK）与 automation（23 列，id PK）：
+  真实调用方 server_gap persist/delete/load 改走新增
+  lib/artifact_automation_store.ml 分发（INSERT OR REPLACE
+  写穿、list 序 artifact time_updated DESC, id ASC /
+  automation time_created ASC, id ASC 双路径同序），默认
+  sqlite SQL 原样、--db duck 走共享 duck 文件；快照文件与
+  automation 运行时不动。automation_rewake 的 JOIN 仍读
+  sqlite、漏 duck 行（十三阶段已知缺口）。manifest/
+  receipt/trigger/action/state 等 JSON 格超 1MiB 格界时
+  duck 路径报错丢弃并 stderr 明记、保旧行，不截断。
+- blob（7 列，hash PK，data blob）与 blob_ref（4 列，
+  (session_id,message_id,hash) PK）：OCaml 侧无 SQL 调用方
+  （grep 核实，仅 schema/migrations），仿 account 先例新增
+  lib/blob_family_store.ml 作接线点 put/get/list/delete
+  （blob_ref 另 delete_session/delete_hash 级联补偿）。
+  blob.data 在 sqlite 无界，duck 是 Text 格受 1MiB 格界：
+  超界 put 诚实报错保旧行，绝不截断。
+- blob_v2（12 列，id PK）与 blob_ref_v2（4 列，
+  (session_id,message_id,blob_id) PK）：blob_store 的
+  find/write/list/update/remove/reclaim 改走
+  Blob_family_store 分发，字节仍是 <data>/blobs/<hash>
+  文件、只搬目录行；remove 的引用检查+删行+hash 仍用
+  检查在单后端操作内（duck 咨询锁 / sqlite 写事务），
+  reclaim 出错重试不误删。sqlite_store 的 blob_refs_sql
+  消息追加脚本仍写 sqlite，duck blob_store 读不到
+  session 媒体行、remove_session 清理亦然（跨后端已知
+  缺口，同十四阶段 session_asset 形）。FK CASCADE duck
+  侧不强制。
+- Duck_db 加六表 init/行语义，Duck_backend init_tables
+  同步建二十七表（共享文件不互踩，表界 32），stub 同步
+  扩展六表（replace/insert 重 PK 报错/update/list 序/
+  delete 镜像）与 transaction。
+- 测试：新增 test_duck_artifact_blob 独立编译 61/61 ok
+  （默认 sqlite 与 duck 双路径 artifact/automation/blob/
+  blob_ref/blob_v2/blob_ref_v2 全形、duck 超界 blob data
+  与 artifact manifest 报错保旧行、共享文件 kv 共存、
+  跨进程重开、--db sqlite 强制）；回归 test_duck_db
+  67/67、test_duck_kv 36/36、test_duck_tables 12/12、
+  test_duck_perm_event 25/25、test_duck_session_message
+  35/35、test_duck_session_v2 26/26、test_duck_search
+  15/15、test_duck_project_workspace 23/23、
+  test_duck_pd_worktree_space 31/31、
+  test_duck_instruction_inbox 26/26、test_duck_blob_job
+  40/40、test_duck_account_event_asset 50/50。blob_store
+  5.3 解析检查通过；server_gap 5.3 解析卡既有 effect
+  标识符（HEAD 同行），本轮改动 diff 人工核对；未经 4.14
+  全量构建（同前）。
+- 其余表盘点（33 表）：已接 duck 二十七表 kv/machine/
+  account_state/permission/event_sequence/session_message/
+  session_v2/project/workspace/project_directory/worktree/
+  space/instruction_entry/instruction_state/session_inbox/
+  instruction_blob/job/account/control_account/event/
+  session_asset/artifact/automation/blob/blob_ref/blob_v2/
+  blob_ref_v2；未接 6 表 codemode_repl_blob/
+  codemode_repl_blob_ref/codemode_repl_session/credential
+  （评估不切）/env_secret（评估不切）/session_part。
+- 仍缺口：同库互读、FTS 同序、FK 级联与 sqlite FK
+  父行检查、blob_refs_sql 与 automation_rewake 直连
+  sqlite 漏 duck 行、切前 sqlite 存量行不迁移、blob.data
+  与 JSON 格 1MiB 界、session_part 等其余大表、4.14
+  验证、扫描无索引成本、表界 32 差全 schema 1 表。
+- 下一步：codemode_repl 家族小表同法；或 session_part
+  接线评估；或 4.14 环境全量构建 + 相关子集带
+  --db duck 跑。
