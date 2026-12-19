@@ -180,3 +180,39 @@ credential 只评估不切。
 - 下一步：4.14 环境全量构建 + 相关子集带 --db duck 跑；
   其后 permission/event_sequence 等小表同法，或先扩界
   session_message。
+
+## 第五阶段（2026-12-19，permission/event_sequence 接线）
+
+- permission：新增 lib/permission_saved.ml 分发模块
+  （list/insert_ignore/update/remove），cli 的
+  permission_saved_load/persist 与 server_gap 的
+  permission_saved_rows/update/remove 改走它；--db duck 时行在
+  共享 duck 文件，默认 sqlite SQL 原样。FK 到 project 级联
+  duck 路径不强制（project 仍在 sqlite），明记缺口。
+- event_sequence：新增 lib/event_sequence.ml 分发模块
+  （latest_seq/owner/claim_owner/release_owner/append/upsert），
+  server_gap asset_follow/record_durable_event、server_handlers
+  session_log watermark、v1_migration upsert 改走它。owner
+  原子语义不降级：duck 路径 claim/append 在 Duck_backend
+  咨询锁+锁内重载下单次读-改-写，外国 owner 阻断 append 且
+  seq 不推进；sqlite 路径 claim 是单条条件 upsert RETURNING。
+  seq=-1 为已 claim 未有事件哨兵（latest_seq 报 None）。
+  event 行本身仍在 sqlite：duck seq 推进后 sqlite 插入失败
+  会留 seq 空洞，明记缺口。
+- Duck_db 新增 permission/event_sequence 表语义，
+  Duck_backend init_tables 同步建五表（共享文件不互踩）。
+- 测试：test/test_duck_perm_event.ml 独立编译 25/25 ok
+  （sqlite 默认 permission/claim/append/release、duck
+  insert-ignore/排序/update/remove、owner claim 阻断、外国
+  owner append 阻断不推进、upsert only_raise、跨进程重开、
+  --db sqlite 强制）；回归 test_duck_kv 36/36、
+  test_duck_tables 12/12、test_duck_db 39/39。大文件
+  cli/server_gap/server_handlers 5.3 解析仍卡既有
+  effect/action 关键字（非本轮行），未经 4.14 全量构建。
+- session_message 扩界评估（下一步）：7 列在界内，但 data
+  JSON 无界（正文/tool 输出 KB–MB，超 64KiB 格界）、行数
+  无界（超 4096 行界）、FK 到 session_v2 级联、28 处
+  SQL 引用含分页/排序。切之前须先扩格长与行数（或分片
+  存储）并定 FK 口径，不能同法直切。
+- 仍缺口：同库互读、FTS、FK 级联、4.14 全量构建、event
+  行与 seq 跨后端原子、其余大表。

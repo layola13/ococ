@@ -258,6 +258,193 @@ let account_state_set db account org =
 let account_state_clear db =
   delete_where db account_state_table (fun _ -> true)
 
+(* ---- permission / event_sequence semantics (phase 5) ----
+
+   permission(id PK, project_id, action, resource, time_created,
+   time_updated); FK to project ON DELETE CASCADE not enforced
+   (project stays in sqlite; known gap).
+   event_sequence(aggregate_id PK, seq, owner_id): seq -1 is the
+   claimed-but-no-event sentinel (latest_seq reports None);
+   owner claim/append are single read-modify-writes meant to run
+   under Duck_backend's advisory lock, so owner atomicity is not
+   degraded versus the sqlite upsert. *)
+
+let permission_table = "permission"
+
+let permission_init db =
+  match
+    create_table db permission_table
+      [ "id"; "project_id"; "action"; "resource"; "time_created";
+        "time_updated" ]
+  with
+  | Ok () -> Ok ()
+  | Error _ when find_table db permission_table <> None -> Ok ()
+  | Error _ as e -> e
+
+type permission_row = {
+  p_id : string;
+  p_project_id : string;
+  p_action : string;
+  p_resource : string;
+  p_created : int64;
+  p_updated : int64;
+}
+
+let permission_list db project_id =
+  match select_all db permission_table with
+  | Error _ -> []
+  | Ok rows ->
+      rows
+      |> List.filter_map (function
+           | [ Text id; Text project; Text action; Text resource;
+               Int created; Int updated ]
+             when project = project_id ->
+               Some
+                 { p_id = id; p_project_id = project; p_action = action;
+                   p_resource = resource; p_created = created;
+                   p_updated = updated }
+           | _ -> None)
+      |> List.stable_sort (fun a b -> Int64.compare a.p_created b.p_created)
+
+(* INSERT OR IGNORE: existing id is a no-op *)
+let permission_insert_ignore db row =
+  match
+    check_cells
+      [ Text row.p_id; Text row.p_project_id; Text row.p_action;
+        Text row.p_resource ]
+  with
+  | Error _ as e -> e
+  | Ok () -> (
+      match select_all db permission_table with
+      | Error _ as e -> e
+      | Ok rows ->
+          if List.exists (function Text k :: _ -> k = row.p_id | _ -> false) rows
+          then Ok ()
+          else
+            insert db permission_table
+              [ Text row.p_id; Text row.p_project_id; Text row.p_action;
+                Text row.p_resource; Int row.p_created; Int row.p_updated ])
+
+let permission_update db ~id ~action ~resource ~now_ms =
+  match check_cells [ Text action; Text resource ] with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db permission_table with
+      | None -> Error ("no such table: " ^ permission_table)
+      | Some t ->
+          t.rows <-
+            List.map
+              (function
+                | [ Text k; project; _; _; created; _ ] when k = id ->
+                    [ Text k; project; Text action; Text resource; created;
+                      Int now_ms ]
+                | row -> row)
+              t.rows;
+          Ok ())
+
+let permission_delete db id =
+  delete_where db permission_table (function
+    | Text k :: _ -> k = id | _ -> false)
+
+let event_sequence_table = "event_sequence"
+
+let event_sequence_init db =
+  match
+    create_table db event_sequence_table [ "aggregate_id"; "seq"; "owner_id" ]
+  with
+  | Ok () -> Ok ()
+  | Error _ when find_table db event_sequence_table <> None -> Ok ()
+  | Error _ as e -> e
+
+let event_sequence_get db aggregate_id =
+  match select_all db event_sequence_table with
+  | Error _ -> None
+  | Ok rows ->
+      List.find_map
+        (function
+          | [ Text k; Int seq; owner ] when k = aggregate_id ->
+              Some
+                ( Int64.to_int seq,
+                  match owner with Text s -> Some s | _ -> None )
+          | _ -> None)
+        rows
+
+let event_sequence_put db aggregate_id seq owner =
+  match find_table db event_sequence_table with
+  | None -> Error ("no such table: " ^ event_sequence_table)
+  | Some t ->
+      let row =
+        [ Text aggregate_id; Int (Int64.of_int seq);
+          (match owner with Some s -> Text s | None -> Null) ]
+      in
+      if
+        List.exists
+          (function Text k :: _ -> k = aggregate_id | _ -> false)
+          t.rows
+      then begin
+        t.rows <-
+          List.map
+            (function Text k :: _ when k = aggregate_id -> row | r -> r)
+            t.rows;
+        Ok ()
+      end
+      else insert db event_sequence_table row
+
+(* Atomic owner claim: succeeds iff unclaimed, ownerless, or
+   already ours.  Caller holds the backend lock. *)
+let event_sequence_claim db aggregate_id owner =
+  match check_cells [ Text aggregate_id; Text owner ] with
+  | Error _ as e -> e
+  | Ok () -> (
+      match event_sequence_get db aggregate_id with
+      | None ->
+          Result.map (fun () -> true)
+            (event_sequence_put db aggregate_id (-1) (Some owner))
+      | Some (seq, None) ->
+          Result.map (fun () -> true)
+            (event_sequence_put db aggregate_id seq (Some owner))
+      | Some (_, Some current) -> Ok (current = owner))
+
+let event_sequence_release db aggregate_id owner =
+  match event_sequence_get db aggregate_id with
+  | Some (seq, Some current) when current = owner ->
+      Result.map (fun () -> true)
+        (event_sequence_put db aggregate_id seq None)
+  | _ -> Ok false
+
+(* Atomic seq advance (first event seq 0).  With [owner], a
+   foreign owner blocks the advance (Error, seq unchanged);
+   ownerless rows adopt the owner.  Without [owner] the stored
+   owner is preserved, mirroring the sqlite upsert. *)
+let event_sequence_append db aggregate_id owner =
+  match
+    check_cells
+      (Text aggregate_id
+       :: (match owner with Some s -> [ Text s ] | None -> []))
+  with
+  | Error _ as e -> e
+  | Ok () -> (
+      match event_sequence_get db aggregate_id with
+      | None ->
+          Result.map (fun () -> 0)
+            (event_sequence_put db aggregate_id 0 owner)
+      | Some (_, Some current) when owner <> None && owner <> Some current ->
+          Error ("event_sequence owned by " ^ current)
+      | Some (seq, current) ->
+          let next = seq + 1 in
+          let owner' = match owner with Some _ -> owner | None -> current in
+          Result.map (fun () -> next)
+            (event_sequence_put db aggregate_id next owner'))
+
+(* v1 migration upsert: set/raise seq, clear owner. *)
+let event_sequence_upsert db aggregate_id seq ~only_raise =
+  let seq' =
+    match event_sequence_get db aggregate_id with
+    | Some (current, _) when only_raise -> max current seq
+    | _ -> seq
+  in
+  event_sequence_put db aggregate_id seq' None
+
 (* ---- persistence (phase 2): own format, atomic write ----
 
    Layout: magic "DUCKDB1\n", then u32be table count; per table:

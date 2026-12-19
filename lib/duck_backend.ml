@@ -2,8 +2,8 @@
 
    Opt-in trial backend (API-level experiment, not a merge-ready
    replacement): with the startup parameter [--db duck] (or
-   OPENCODE_KV_BACKEND=duck), the kv, machine and account_state
-   tables run on Duck_db instead of sqlite; [--db sqlite] forces
+   OPENCODE_KV_BACKEND=duck), the kv, machine, account_state, permission and
+   event_sequence tables run on Duck_db instead of sqlite; [--db sqlite] forces
    the sqlite path and without either the sqlite path is taken
    exactly as before.  Every other table stays in opencode.db and
    the duck file is our own format, not readable by sqlite
@@ -11,8 +11,7 @@
    docs/DUCK-DB.md).
 
    One state per duck file, shared by every table wired to it in
-   this process: Duck_db.save rewrites the whole file, so kv,
-   machine and account_state must share one in-memory db or they
+   this process: Duck_db.save rewrites the whole file, so every wired table must share one in-memory db or they
    would clobber each other's rows on save.  The file defaults to
    [<db path>.duck] next to opencode.db (OPENCODE_KV_DUCK_PATH
    overrides); a [:memory:] store gets an in-memory duck db.
@@ -86,7 +85,10 @@ type state = {
 let init_tables duck =
   Result.bind (Duck_db.kv_init duck) (fun () ->
       Result.bind (Duck_db.machine_init duck) (fun () ->
-          Result.map (fun () -> duck) (Duck_db.account_state_init duck)))
+          Result.bind (Duck_db.account_state_init duck) (fun () ->
+              Result.bind (Duck_db.permission_init duck) (fun () ->
+                  Result.map (fun () -> duck)
+                    (Duck_db.event_sequence_init duck)))))
 
 let file_of db =
   match Sys.getenv_opt "OPENCODE_KV_DUCK_PATH" with

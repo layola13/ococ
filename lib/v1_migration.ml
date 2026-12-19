@@ -1776,16 +1776,7 @@ let count_next_sessions options =
 let sql_opt = Sqlite_store.sql_text_opt
 
 let upsert_event_sequence db session_id seq ~only_raise =
-  let set =
-    if only_raise then
-      Printf.sprintf "seq = max(event_sequence.seq, %d), owner_id = NULL" seq
-    else Printf.sprintf "seq = %d, owner_id = NULL" seq
-  in
-  exec db
-    (Printf.sprintf
-       "INSERT INTO event_sequence (aggregate_id, seq) VALUES (%s, %d) ON \
-        CONFLICT(aggregate_id) DO UPDATE SET %s;"
-       (Sqlite_store.sql_text session_id) seq set)
+  Event_sequence.upsert db session_id seq ~only_raise
 
 let import_next_database db options on_progress =
   match next_path options with

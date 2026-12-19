@@ -7452,22 +7452,12 @@ let env_secret_project_id ?session _ctx =
 let permission_saved_load ctx session =
   match ctx.wired with
   | None -> []
-  | Some wired -> (
+  | Some wired ->
       let db = Store_wiring.db wired in
       let project_id = project_id_of (session_directory session) in
-      match
-        Sqlite_store.query db [ "action"; "resource" ]
-          (Printf.sprintf
-             "FROM permission WHERE project_id = %s ORDER BY time_created ASC"
-             (Sqlite_store.sql_text project_id))
-      with
-      | Ok rows ->
-          List.filter_map
-            (function
-              | [ Some action; Some resource ] -> Some (action, resource)
-              | _ -> None)
-            rows
-      | Error _ -> [])
+      Permission_saved.list db project_id
+      |> List.map (fun row ->
+             (row.Duck_db.p_action, row.Duck_db.p_resource))
 
 let permission_saved_persist ctx session action resource =
   match ctx.wired with
@@ -7475,18 +7465,11 @@ let permission_saved_persist ctx session action resource =
   | Some wired ->
       let db = Store_wiring.db wired in
       let project_id = project_id_of (session_directory session) in
-      let now = int_of_float (Unix.gettimeofday () *. 1000.) in
-      ignore
-        (Sqlite_store.exec db
-           (Printf.sprintf
-              "INSERT OR IGNORE INTO permission (id, project_id, action, \
-               resource, time_created, time_updated) VALUES (%s, %s, %s, %s, \
-               %d, %d);"
-              (Sqlite_store.sql_text
-                 ("psv_" ^ Message.Identifier.ascending ()))
-              (Sqlite_store.sql_text project_id)
-              (Sqlite_store.sql_text action)
-              (Sqlite_store.sql_text resource) now now))
+      let now = Int64.of_float (Unix.gettimeofday () *. 1000.) in
+      Permission_saved.insert_ignore db
+        { Duck_db.p_id = "psv_" ^ Message.Identifier.ascending ();
+          p_project_id = project_id; p_action = action;
+          p_resource = resource; p_created = now; p_updated = now }
 
 (* A failed read is not an empty secret list (original
    EnvSecret.list/resolve orDie on DB error): surface it instead

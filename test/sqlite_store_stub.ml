@@ -17,11 +17,21 @@
    remove/lease on the default (sqlite) path.  Scan queries return
    no rows; scan is exercised on the duck path. *)
 
+type error =
+  | Sqlite_error of string
+  | Not_found of string
+  | Decode_error of string
+  | Invalid of string
+
+type perm_row = string * string * string * string * int64 * int64
+
 type t = {
   path : string;
   table : (string, string) Hashtbl.t;
   machine : (string, string option) Hashtbl.t;
   mutable account_state : (string option * string option) option;
+  mutable permission : perm_row list;
+  event_seq : (string, int * string option) Hashtbl.t;
   mutable calls : int;
 }
 
@@ -31,6 +41,8 @@ let make path =
     table = Hashtbl.create 16;
     machine = Hashtbl.create 16;
     account_state = None;
+    permission = [];
+    event_seq = Hashtbl.create 16;
     calls = 0;
   }
 
@@ -42,6 +54,9 @@ let hex_encode s =
   Buffer.contents buf
 
 let sql_text s = "CAST(x'" ^ hex_encode s ^ "' AS TEXT)"
+
+let sql_int = string_of_int
+let sql_int64 = Int64.to_string
 
 let now_counter = ref 1_700_000_000_000L
 
@@ -77,6 +92,11 @@ let literals script =
         loop stop (bytes :: acc)
   in
   loop 0 []
+
+let contains_sub s sub =
+  let n = String.length s and m = String.length sub in
+  let rec go i = i + m <= n && (String.sub s i m = sub || go (i + 1)) in
+  go 0
 
 let starts_with prefix s =
   String.length s >= String.length prefix
@@ -148,11 +168,88 @@ let exec store script =
   | name :: _ when starts_with "DELETE FROM machine" script ->
       Hashtbl.remove store.machine name;
       Ok []
+  | id :: project :: action :: resource :: _
+    when starts_with "INSERT OR IGNORE INTO permission" script ->
+      if not (List.exists (fun (k, _, _, _, _, _) -> k = id) store.permission)
+      then
+        store.permission <-
+          store.permission @ [ (id, project, action, resource, 1L, 1L) ];
+      Ok []
+  | action :: resource :: id :: _
+    when starts_with "UPDATE permission" script ->
+      store.permission <-
+        List.map
+          (fun (k, pr, a, r, c, u) ->
+            if k = id then (k, pr, action, resource, c, Int64.succ u)
+            else (k, pr, a, r, c, u))
+          store.permission;
+      Ok []
+  | id :: _ when starts_with "DELETE FROM permission" script ->
+      store.permission <-
+        List.filter (fun (k, _, _, _, _, _) -> k <> id) store.permission;
+      Ok []
+  | agg :: owner :: _
+    when starts_with "INSERT INTO event_sequence" script
+         && String.length script > 0
+         && contains_sub script "RETURNING" -> (
+      match Hashtbl.find_opt store.event_seq agg with
+      | None ->
+          Hashtbl.replace store.event_seq agg (-1, Some owner);
+          Ok [ agg ]
+      | Some (seq, None) ->
+          Hashtbl.replace store.event_seq agg (seq, Some owner);
+          Ok [ agg ]
+      | Some (_, Some current) when current = owner -> Ok [ agg ]
+      | Some _ -> Ok [])
+  | agg :: owner :: _
+    when starts_with "UPDATE event_sequence" script -> (
+      match Hashtbl.find_opt store.event_seq agg with
+      | Some (seq, Some current) when current = owner ->
+          Hashtbl.replace store.event_seq agg (seq, None);
+          Ok [ agg ]
+      | _ -> Ok [])
+  | agg :: _ when starts_with "INSERT INTO event_sequence" script ->
+      (* upsert set/raise: seq digits are the only bare integer *)
+      let seq =
+        (* last bare integer in the script is the seq value *)
+        let n = String.length script in
+        let rec scan i cur acc =
+          if i >= n then (match cur with Some v -> v :: acc | None -> acc)
+          else
+            let c = script.[i] in
+            if c >= '0' && c <= '9' then
+              scan (i + 1)
+                (Some ((Option.value cur ~default:0 * 10) + Char.code c - 48))
+                acc
+            else
+              scan (i + 1) None
+                (match cur with Some v -> v :: acc | None -> acc)
+        in
+        match scan 0 None [] with v :: _ -> v | [] -> 0
+      in
+      let only_raise = contains_sub script "max(" in
+      let seq' =
+        match Hashtbl.find_opt store.event_seq agg with
+        | Some (cur, _) when only_raise -> max cur seq
+        | _ -> seq
+      in
+      Hashtbl.replace store.event_seq agg (seq', None);
+      Ok []
+  | _ when starts_with "INSERT INTO event " script -> Ok []
   | _ -> Ok []
 
 let query_one store _columns rest =
   store.calls <- store.calls + 1;
-  if starts_with "FROM account_state" rest then
+  if starts_with "FROM event_sequence" rest then
+    match literals rest with
+    | agg :: _ -> (
+        match Hashtbl.find_opt store.event_seq agg with
+        | Some (seq, owner) ->
+            if List.mem "owner_id" _columns then Ok (Some [ owner ])
+            else Ok (Some [ Some (string_of_int seq) ])
+        | None -> Ok None)
+    | [] -> Ok None
+  else if starts_with "FROM account_state" rest then
     match store.account_state with
     | Some (account, org) -> Ok (Some [ account; org ])
     | None -> Ok None
@@ -166,9 +263,49 @@ let query_one store _columns rest =
 
 let query store _columns rest =
   store.calls <- store.calls + 1;
-  if starts_with "FROM machine" rest then
+  if starts_with "FROM permission" rest then
+    match literals rest with
+    | project :: _ ->
+        Ok
+          (store.permission
+           |> List.filter (fun (_, pr, _, _, _, _) -> pr = project)
+           |> List.map (fun (id, pr, a, r, c, u) ->
+                  [ Some id; Some pr; Some a; Some r;
+                    Some (Int64.to_string c); Some (Int64.to_string u) ]))
+    | [] -> Ok []
+  else if starts_with "FROM machine" rest then
     Ok
       (Hashtbl.fold
          (fun name key acc -> [ Some name; key ] :: acc)
          store.machine [])
   else Ok []
+
+type durable_event = {
+  event_id : string;
+  aggregate_id : string;
+  seq : int;
+  created : int64;
+  type_ : string;
+  data : Json.t;
+}
+
+let event_latest_seq store aggregate_id =
+  match Hashtbl.find_opt store.event_seq aggregate_id with
+  | Some (seq, _) when seq >= 0 -> Some seq
+  | _ -> None
+
+let event_append store ~aggregate_id ~type_ ~data =
+  let seq =
+    match event_latest_seq store aggregate_id with
+    | Some latest -> latest + 1
+    | None -> 0
+  in
+  let owner =
+    match Hashtbl.find_opt store.event_seq aggregate_id with
+    | Some (_, owner) -> owner
+    | None -> None
+  in
+  Hashtbl.replace store.event_seq aggregate_id (seq, owner);
+  Ok
+    { event_id = "evt_stub"; aggregate_id; seq; created = now_ms ();
+      type_; data }

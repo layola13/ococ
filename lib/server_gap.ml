@@ -4907,7 +4907,7 @@ let asset_follow state session_id =
       let follow = Server9.make_follow () in
       (match state.db with
        | Some db -> (
-           match Sqlite_store.event_latest_seq db session_id with
+           match Event_sequence.latest_seq db session_id with
            | Some seq -> Server9.set_follow_seq follow seq
            | None -> ())
        | None -> ());
@@ -5084,7 +5084,7 @@ let asset_follow_sync state session_id =
   let follow = asset_follow state session_id in
   let latest =
     match state.db with
-    | Some db -> Sqlite_store.event_latest_seq db session_id
+    | Some db -> Event_sequence.latest_seq db session_id
     | None -> None
   in
   let lock = asset_follow_lock state session_id in
@@ -5134,7 +5134,7 @@ let record_durable_event state ~type_ ~data =
   | Some db, Some (Json.String session_id)
     when Protocol.is_durable_event_type type_ -> (
       match
-        Sqlite_store.event_append db ~aggregate_id:session_id ~type_ ~data
+        Event_sequence.append db ~aggregate_id:session_id ~type_ ~data ()
       with
       | Ok event ->
           asset_follow_event state ~type_ ~data ~seq:event.seq;
@@ -10864,42 +10864,18 @@ let permission_saved_rows state project_id =
   let from_db =
     match state.db with
     | None -> []
-    | Some db -> (
-        match
-          Sqlite_store.query db
-            [ "id"; "project_id"; "action"; "resource"; "time_created";
-              "time_updated" ]
-            (Printf.sprintf
-               "FROM permission WHERE project_id = %s ORDER BY \
-                time_created ASC"
-               (Sqlite_store.sql_text project_id))
-        with
-        | Ok rows ->
-            List.filter_map
-              (function
-                | [ Some id; Some project; Some action; Some resource;
-                    created; updated ] ->
-                    let number = function
-                      | Some text -> Json.Number text
-                      | None -> Json.Number "0"
-                    in
-                    Some
-                      (Json.Object
-                         [
-                           ("id", Json.String id);
-                           ("projectID", Json.String project);
-                           ("action", Json.String action);
-                           ("resource", Json.String resource);
-                           ( "time",
-                             Json.Object
-                               [
-                                 ("created", number created);
-                                 ("updated", number updated);
-                               ] );
-                         ])
-                | _ -> None)
-              rows
-        | Error _ -> [])
+    | Some db ->
+        Permission_saved.list db project_id
+        |> List.map (fun row ->
+               Json.Object
+                 [ ("id", Json.String row.Duck_db.p_id);
+                   ("projectID", Json.String row.p_project_id);
+                   ("action", Json.String row.p_action);
+                   ("resource", Json.String row.p_resource);
+                   ( "time",
+                     Json.Object
+                       [ ("created", Json.Number (Int64.to_string row.p_created));
+                         ("updated", Json.Number (Int64.to_string row.p_updated)) ] ) ])
   in
   let cached =
     !(collection state "permission_saved")
@@ -11023,16 +10999,7 @@ let permission_saved_update state request params =
                   else candidate)
                 !saved;
             (match state.db with
-             | Some db ->
-                 ignore
-                   (Sqlite_store.exec db
-                      (Printf.sprintf
-                         "UPDATE permission SET action = %s, resource = \
-                          %s, time_updated = %d WHERE id = %s;"
-                         (Sqlite_store.sql_text action)
-                         (Sqlite_store.sql_text resource)
-                         (int_of_float (Unix.gettimeofday () *. 1000.))
-                         (Sqlite_store.sql_text id)))
+             | Some db -> Permission_saved.update db ~id ~action ~resource
              | None -> ());
             data updated
           end)
@@ -12058,11 +12025,7 @@ let handler state (request : Http_server.request)
       saved :=
         List.filter (fun item -> item_id item <> Some id) !saved;
       (match state.db with
-       | Some db ->
-           ignore
-             (Sqlite_store.exec db
-                (Printf.sprintf "DELETE FROM permission WHERE id = %s;"
-                   (Sqlite_store.sql_text id)))
+       | Some db -> Permission_saved.remove db id
        | None -> ());
       Some no_content
   | "experimental.migration.v1.status" ->

@@ -3336,7 +3336,7 @@ let session_log_replay session_id after =
   match Server_gap.db_of Server_gap.default_state with
   | None -> ([], None)
   | Some db ->
-      let watermark = Sqlite_store.event_latest_seq db session_id in
+      let watermark = Event_sequence.latest_seq db session_id in
       let rec read cursor acc =
         let page =
           Sqlite_store.event_log_read db ~aggregate_id:session_id
