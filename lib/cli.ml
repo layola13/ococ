@@ -1217,12 +1217,142 @@ let clang_mode_of_args args =
   in
   scan false args
 
+(* --clang pipeline smoke (sa-c): when OPENCODE_CLANG_SA names a
+   .sa input (komodo ocaml-sa per-module text output), startup
+   runs the minimal chain emit_c -> C compiler -> exe run:
+     <sa_bin> build-c <input.sa> -o <input.c>
+     <cc> -std=c99 -O2 <input.c> -o <out> -lm
+     <out>                      (smoke run, stdout captured)
+   Env form follows the OPENCODE_* convention; no new flags.
+   OPENCODE_CLANG_SA_BIN defaults to "sa" (ocaml-sci driver,
+   bear pin 54dc542 accept surface), OPENCODE_CLANG_CC defaults
+   to clang when on PATH else cc, OPENCODE_CLANG_OUT defaults to
+   the input path without extension. Any step failure is loud:
+   marker on stderr and exit 1, never a silent fallback. *)
+type clang_pipeline_config = {
+  sa_bin : string;
+  cc : string;
+  sa_path : string;
+  out_exe : string;
+}
+
+type clang_pipeline_result = {
+  c_path : string;
+  exe_path : string;
+  run_rc : int;
+  run_stdout : string;
+}
+
+let clang_on_path prog =
+  match Sys.getenv_opt "PATH" with
+  | None -> false
+  | Some path ->
+      List.exists
+        (fun dir ->
+          dir <> ""
+          && Sys.file_exists (Filename.concat dir prog))
+        (String.split_on_char ':' path)
+
+let clang_pipeline_config_of_env getenv =
+  let nonempty = function Some v when v <> "" -> Some v | _ -> None in
+  match nonempty (getenv "OPENCODE_CLANG_SA") with
+  | None -> None
+  | Some sa_path ->
+      let sa_bin =
+        match nonempty (getenv "OPENCODE_CLANG_SA_BIN") with
+        | Some v -> v
+        | None -> "sa"
+      in
+      let cc =
+        match nonempty (getenv "OPENCODE_CLANG_CC") with
+        | Some v -> v
+        | None -> if clang_on_path "clang" then "clang" else "cc"
+      in
+      let out_exe =
+        match nonempty (getenv "OPENCODE_CLANG_OUT") with
+        | Some v -> v
+        | None -> Filename.remove_extension sa_path
+      in
+      Some { sa_bin; cc; sa_path; out_exe }
+
+(* Run argv capturing stdout; stderr inherited. (rc, stdout);
+   rc is 127 on spawn failure, 128+signal on signal death. *)
+let clang_run_capture argv =
+  match argv with
+  | [] -> (127, "")
+  | prog :: _ -> (
+      try
+        let out_r, out_w = Unix.pipe ~cloexec:true () in
+        let pid =
+          Unix.create_process prog (Array.of_list argv) Unix.stdin out_w
+            Unix.stderr
+        in
+        Unix.close out_w;
+        let buf = Buffer.create 4096 in
+        let chunk = Bytes.create 4096 in
+        let rec drain () =
+          match Unix.read out_r chunk 0 (Bytes.length chunk) with
+          | 0 -> ()
+          | n ->
+              Buffer.add_subbytes buf chunk 0 n;
+              drain ()
+        in
+        drain ();
+        Unix.close out_r;
+        let rc =
+          match snd (Unix.waitpid [] pid) with
+          | Unix.WEXITED n -> n
+          | Unix.WSIGNALED n -> 128 + n
+          | Unix.WSTOPPED n -> 128 + n
+        in
+        (rc, Buffer.contents buf)
+      with Unix.Unix_error _ -> (127, ""))
+
+let clang_pipeline_run cfg =
+  let c_path = Filename.remove_extension cfg.sa_path ^ ".c" in
+  let emit_rc, _ =
+    clang_run_capture [ cfg.sa_bin; "build-c"; cfg.sa_path; "-o"; c_path ]
+  in
+  if emit_rc <> 0 then
+    Error
+      (Printf.sprintf "emit_c step failed rc=%d (%s build-c %s -o %s)"
+         emit_rc cfg.sa_bin cfg.sa_path c_path)
+  else
+    let cc_rc, _ =
+      clang_run_capture
+        [ cfg.cc; "-std=c99"; "-O2"; c_path; "-o"; cfg.out_exe; "-lm" ]
+    in
+    if cc_rc <> 0 then
+      Error
+        (Printf.sprintf "C compile step failed rc=%d (%s %s -o %s)" cc_rc
+           cfg.cc c_path cfg.out_exe)
+    else
+      let run_rc, run_stdout = clang_run_capture [ cfg.out_exe ] in
+      Ok { c_path; exe_path = cfg.out_exe; run_rc; run_stdout }
+
 let clang_start args =
   clang_mode := clang_mode_of_args args;
   if !clang_mode then begin
     Unix.putenv "OPENCODE_CLANG" "1";
     prerr_endline
-      "opencode: --clang compile-time target (sa-c emit_c -> C for clang)"
+      "opencode: --clang compile-time target (sa-c emit_c -> C for clang)";
+    match clang_pipeline_config_of_env Sys.getenv_opt with
+    | None -> ()
+    | Some cfg -> (
+        match clang_pipeline_run cfg with
+        | Ok res ->
+            let first_line =
+              match String.split_on_char '\n' res.run_stdout with
+              | line :: _ -> line
+              | [] -> ""
+            in
+            Printf.eprintf
+              "opencode: --clang pipeline ok sa=%s c=%s exe=%s run_rc=%d stdout=%s\n%!"
+              cfg.sa_path res.c_path res.exe_path res.run_rc first_line;
+            if res.run_rc <> 0 then exit 1
+        | Error msg ->
+            Printf.eprintf "opencode: --clang pipeline failed: %s\n%!" msg;
+            exit 1)
   end
   else Unix.putenv "OPENCODE_CLANG" "0"
 
