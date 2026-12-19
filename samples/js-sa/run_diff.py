@@ -18,13 +18,16 @@ changed divergence is loud instead of silently absorbed.
 
 Status (2026-12-20, spawn unit): seventeen samples,
 JS 17/17 byte-exact again after emit_js + interp grew
-sa_unix_spawn (proposal shape, komodo interface not yet
-pinned: argv/env ptr+len pairs, env -1 inherit, stdio
-three fds -1 inherit, close list, cwd, setsid/setpgid
-flags, execvp PATH, pid/-errno, child setup/exec
-failure _exit 127; JS via the process supervisor,
-interp real fork; spawnbatch differential 53/53 both
-sides). Full-program smoke re-emitted from the kept
+sa_unix_spawn (pinned shape komodo 70159, prerr
+generic line accepted muse 70164, no err_msg: path
+separate from argv[0], argv/envp ptr+len pairs,
+has_env/has_cwd, stdio -1 inherit / -2 close / >=0
+dup2 staged, close list after dup2 skipping 0/1/2,
+flags setsid/setpgid/PATH, pid/-errno, child
+setup/exec failure generic prerr to fd2 + _exit 127;
+JS via the process supervisor, interp real fork;
+spawnbatch differential 76/76 both sides incl.
+kill/getpgid/getsid on the spawn pid). Full-program smoke re-emitted from the kept
 .sa still stops at fork ENOSYS (frontend has not
 lowered create_process to spawn yet), named, no fake
 success. Earlier (models_catalog unit): seventeen
