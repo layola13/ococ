@@ -36,8 +36,24 @@ type table = {
   mutable row_count : int;
 }
 
+type journal_op =
+  | JCreate of string * string list
+  | JInsert of string * cell list
+  | JDelete of string * cell list
+  | JReplace of string * cell list * cell list
+
 type db = {
   mutable tables : table list;
+  (* phase 7: ops since load/last save, newest first; [base_*]
+     describe the on-disk DUCKDB2 file this db was loaded from /
+     last saved to, so [save] can append instead of rewriting *)
+  mutable journal : journal_op list;
+  mutable journal_bytes : int;
+  mutable journal_overflow : bool;
+  mutable base_path : string option;
+  mutable base_len : int;
+  mutable snapshot_len : int;
+  mutable base_torn : bool;
   (* session_message index cache: id -> row cells, session_id ->
      max seq.  Built lazily, updated by append/insert, dropped by
      update/delete; without it append is a full scan and filling
@@ -54,7 +70,42 @@ let max_rows = 65536
 let max_cell_bytes = 1048576
 let max_name_bytes = 63
 
-let open_db () = { tables = []; sm_index = None }
+let open_db () =
+  { tables = []; journal = []; journal_bytes = 0;
+    journal_overflow = false; base_path = None; base_len = 0;
+    snapshot_len = 0; base_torn = false; sm_index = None }
+
+let cells_bytes cells =
+  List.fold_left
+    (fun acc -> function Text s -> acc + String.length s + 8 | _ -> acc + 9)
+    0 cells
+
+(* Cap the in-memory journal: past this, [save] falls back to a
+   snapshot rewrite instead of growing without bound. *)
+let journal_cap_bytes = 16 * 1024 * 1024
+
+let journal db op bytes =
+  if not db.journal_overflow then begin
+    db.journal <- op :: db.journal;
+    db.journal_bytes <- db.journal_bytes + bytes;
+    if db.journal_bytes > journal_cap_bytes then begin
+      db.journal <- [];
+      db.journal_overflow <- true
+    end
+  end
+
+(* Map rows of [t] through [f], journaling each changed row as a
+   replace so replay preserves row position. *)
+let map_rows_journal db t f =
+  t.rows <-
+    List.map
+      (fun row ->
+        let row' = f row in
+        if row' <> row then
+          journal db (JReplace (t.name, row, row'))
+            (cells_bytes row + cells_bytes row' + 32);
+        row')
+      t.rows
 
 let find_table db name = List.find_opt (fun t -> t.name = name) db.tables
 
@@ -68,6 +119,7 @@ let create_table db name columns =
     Error ("over " ^ string_of_int max_tables ^ " tables")
   else begin
     db.tables <- db.tables @ [ { name; columns; rows = []; row_count = 0 } ];
+    journal db (JCreate (name, columns)) 64;
     Ok ()
   end
 
@@ -95,6 +147,7 @@ let insert db name cells =
         | Ok () ->
             t.rows <- cells :: t.rows;
             t.row_count <- t.row_count + 1;
+            journal db (JInsert (name, cells)) (cells_bytes cells + 32);
             Ok ()
 
 let select_all db name =
@@ -107,8 +160,15 @@ let delete_where db name pred =
   | None -> Error ("no such table: " ^ name)
   | Some t ->
       let before = t.row_count in
-      t.rows <- List.filter (fun row -> not (pred row)) t.rows;
+      let removed, kept =
+        List.partition pred t.rows
+      in
+      t.rows <- kept;
       t.row_count <- List.length t.rows;
+      List.iter
+        (fun row ->
+          journal db (JDelete (name, row)) (cells_bytes row + 32))
+        removed;
       Ok (before - t.row_count)
 
 (* ---- kv semantics on top (lib/kv.ml shape) ---- *)
@@ -206,13 +266,11 @@ let machine_set_key db id key =
       match find_table db machine_table with
       | None -> Error ("no such table: " ^ machine_table)
       | Some t ->
-          t.rows <-
-            List.map
-              (function
-                | [ Text k; _; created ] when k = id ->
-                    [ Text k; Text key; created ]
-                | row -> row)
-              t.rows;
+          map_rows_journal db t
+            (function
+              | [ Text k; _; created ] when k = id ->
+                  [ Text k; Text key; created ]
+              | row -> row);
           Ok ())
 
 let machine_delete db id =
@@ -268,10 +326,8 @@ let account_state_set db account org =
               (function Int 1L :: _ -> true | _ -> false)
               t.rows
           then begin
-            t.rows <-
-              List.map
-                (function Int 1L :: _ -> row | r -> r)
-                t.rows;
+            map_rows_journal db t
+              (function Int 1L :: _ -> row | r -> r);
             Ok ()
           end
           else insert db account_state_table row)
@@ -353,14 +409,12 @@ let permission_update db ~id ~action ~resource ~now_ms =
       match find_table db permission_table with
       | None -> Error ("no such table: " ^ permission_table)
       | Some t ->
-          t.rows <-
-            List.map
-              (function
-                | [ Text k; project; _; _; created; _ ] when k = id ->
-                    [ Text k; project; Text action; Text resource; created;
-                      Int now_ms ]
-                | row -> row)
-              t.rows;
+          map_rows_journal db t
+            (function
+              | [ Text k; project; _; _; created; _ ] when k = id ->
+                  [ Text k; project; Text action; Text resource; created;
+                    Int now_ms ]
+              | row -> row);
           Ok ())
 
 let permission_delete db id =
@@ -403,10 +457,8 @@ let event_sequence_put db aggregate_id seq owner =
           (function Text k :: _ -> k = aggregate_id | _ -> false)
           t.rows
       then begin
-        t.rows <-
-          List.map
-            (function Text k :: _ when k = aggregate_id -> row | r -> r)
-            t.rows;
+        map_rows_journal db t
+          (function Text k :: _ when k = aggregate_id -> row | r -> r);
         Ok ()
       end
       else insert db event_sequence_table row
@@ -661,17 +713,15 @@ let session_message_update db ~session_id ~id ~type_ ~updated ~data =
       | None -> Error ("no such table: " ^ session_message_table)
       | Some t ->
           let found = ref false in
-          t.rows <-
-            List.map
-              (fun cells ->
-                match session_message_row_of_cells cells with
-                | Some r when r.sm_id = id && r.sm_session_id = session_id ->
-                    found := true;
-                    session_message_cells
-                      { r with sm_type = type_; sm_updated = updated;
-                               sm_data = data }
-                | _ -> cells)
-              t.rows;
+          map_rows_journal db t
+            (fun cells ->
+              match session_message_row_of_cells cells with
+              | Some r when r.sm_id = id && r.sm_session_id = session_id ->
+                  found := true;
+                  session_message_cells
+                    { r with sm_type = type_; sm_updated = updated;
+                             sm_data = data }
+              | _ -> cells);
           if !found then db.sm_index <- None;
           Ok !found)
 
@@ -686,16 +736,37 @@ let session_message_delete_session db session_id =
   delete_where db session_message_table (function
     | _ :: Text s :: _ -> s = session_id | _ -> false)
 
-(* ---- persistence (phase 2): own format, atomic write ----
+(* ---- persistence: DUCKDB2 append-only log (phase 7) ----
 
-   Layout: magic "DUCKDB1\n", then u32be table count; per table:
-   u32be name len + name, u32be column count, per column u32be len +
-   bytes, u32be row count; per row per cell: tag byte (0 null,
-   1 int64be, 2 text u32be len + bytes).  Trailer: 16-byte MD5 of
-   everything before it.  Load revalidates all bounds and rejects
-   trailing bytes; a corrupt file loads nothing. *)
+   Layout: magic "DUCKDB2\n", then framed records.  Frame:
+   u32be payload length + payload + 16-byte MD5(payload).
+   Payloads: 'S' snapshot (u32be table count; per table name,
+   columns, rows in insertion order; cells tag 0 null / 1 int64be
+   / 2 text), 'C' create table, 'I' insert row, 'D' delete one
+   row (by full content, first match), 'R' replace one row.
+   The first record must be a snapshot; later records replay in
+   order.  [save] appends the journaled ops since load/last save
+   (one write + fsync), so a one-row append on a full table
+   writes ~100 bytes, not the whole file.  Crash recovery: a
+   torn tail frame (incomplete length/payload/checksum, e.g.
+   crash mid-append) is ignored on load and truncated on next
+   save; a complete frame with a bad checksum, an absurd
+   length, or a semantically impossible op (unknown table,
+   duplicate create, missing delete/replace row, bound breach)
+   is corruption and the whole load fails honestly.  When the
+   log since the snapshot outgrows the snapshot (and 64 KiB),
+   [save] compacts: atomic snapshot rewrite (temp file, fsync,
+   rename, 0600) as before.  Legacy DUCKDB1 (whole-file +
+   MD5 trailer) still loads; its first [save] migrates it to
+   DUCKDB2.  Note the v1 writer stored rows newest-first, so v1
+   load keeps file order as the internal newest-first list,
+   restoring true insertion order (phase 6 flipped it on every
+   save/load cycle). *)
 
-let magic = "DUCKDB1\n"
+let magic = "DUCKDB2\n"
+let magic_v1 = "DUCKDB1\n"
+let max_record_bytes = 256 * 1024 * 1024
+let compact_min_bytes = 64 * 1024
 
 let put_u32 buf n =
   Buffer.add_char buf (Char.chr ((n lsr 24) land 0xff));
@@ -707,9 +778,34 @@ let put_str buf s =
   put_u32 buf (String.length s);
   Buffer.add_string buf s
 
-let serialize db =
+let put_cell buf = function
+  | Null -> Buffer.add_char buf '\000'
+  | Int i ->
+      Buffer.add_char buf '\001';
+      for shift = 56 downto 0 do
+        if shift mod 8 = 0 then
+          Buffer.add_char buf
+            (Char.chr
+               (Int64.to_int
+                  (Int64.logand (Int64.shift_right_logical i shift)
+                     0xffL)))
+      done
+  | Text s ->
+      Buffer.add_char buf '\002';
+      put_str buf s
+
+let put_row buf row = List.iter (put_cell buf) row
+
+let frame payload =
+  let buf = Buffer.create (String.length payload + 20) in
+  put_u32 buf (String.length payload);
+  Buffer.add_string buf payload;
+  Buffer.add_string buf (Digest.string payload);
+  Buffer.contents buf
+
+let snapshot_payload db =
   let buf = Buffer.create 4096 in
-  Buffer.add_string buf magic;
+  Buffer.add_char buf 'S';
   put_u32 buf (List.length db.tables);
   List.iter
     (fun t ->
@@ -717,128 +813,279 @@ let serialize db =
       put_u32 buf (List.length t.columns);
       List.iter (put_str buf) t.columns;
       put_u32 buf t.row_count;
-      List.iter
-        (List.iter (function
-          | Null -> Buffer.add_char buf '\000'
-          | Int i ->
-              Buffer.add_char buf '\001';
-              for shift = 56 downto 0 do
-                if shift mod 8 = 0 then
-                  Buffer.add_char buf
-                    (Char.chr
-                       (Int64.to_int
-                          (Int64.logand
-                             (Int64.shift_right_logical i shift)
-                             0xffL)))
-              done
-          | Text s ->
-              Buffer.add_char buf '\002';
-              put_str buf s))
-        t.rows)
+      List.iter (put_row buf) (List.rev t.rows))
     db.tables;
-  let body = Buffer.contents buf in
-  body ^ Digest.string body
+  Buffer.contents buf
+
+let serialize db = magic ^ frame (snapshot_payload db)
+
+let op_payload = function
+  | JCreate (name, columns) ->
+      let buf = Buffer.create 128 in
+      Buffer.add_char buf 'C';
+      put_str buf name;
+      put_u32 buf (List.length columns);
+      List.iter (put_str buf) columns;
+      Buffer.contents buf
+  | JInsert (name, row) ->
+      let buf = Buffer.create 256 in
+      Buffer.add_char buf 'I';
+      put_str buf name;
+      put_u32 buf (List.length row);
+      put_row buf row;
+      Buffer.contents buf
+  | JDelete (name, row) ->
+      let buf = Buffer.create 256 in
+      Buffer.add_char buf 'D';
+      put_str buf name;
+      put_u32 buf (List.length row);
+      put_row buf row;
+      Buffer.contents buf
+  | JReplace (name, old_row, new_row) ->
+      let buf = Buffer.create 256 in
+      Buffer.add_char buf 'R';
+      put_str buf name;
+      put_u32 buf (List.length old_row);
+      put_row buf old_row;
+      put_u32 buf (List.length new_row);
+      put_row buf new_row;
+      Buffer.contents buf
 
 exception Corrupt of string
 
-let deserialize data =
-  let len = String.length data in
-  if len < String.length magic + 16 then raise (Corrupt "file too short");
-  let body = String.sub data 0 (len - 16) in
-  let checksum = String.sub data (len - 16) 16 in
-  if Digest.string body <> checksum then raise (Corrupt "checksum mismatch");
-  let pos = ref 0 in
-  let need n =
-    if !pos + n > String.length body then raise (Corrupt "truncated")
+(* Cursor over one payload / v1 body. *)
+type cursor = { data : string; mutable pos : int }
+
+let need cur n =
+  if n < 0 || cur.pos + n > String.length cur.data then
+    raise (Corrupt "truncated")
+
+let get_u32 cur =
+  need cur 4;
+  let v =
+    (Char.code cur.data.[cur.pos] lsl 24)
+    lor (Char.code cur.data.[cur.pos + 1] lsl 16)
+    lor (Char.code cur.data.[cur.pos + 2] lsl 8)
+    lor Char.code cur.data.[cur.pos + 3]
   in
-  let get_u32 () =
-    need 4;
-    let v =
-      (Char.code body.[!pos] lsl 24)
-      lor (Char.code body.[!pos + 1] lsl 16)
-      lor (Char.code body.[!pos + 2] lsl 8)
-      lor Char.code body.[!pos + 3]
-    in
-    pos := !pos + 4;
-    if v < 0 then raise (Corrupt "length overflow");
-    v
-  in
-  let get_str () =
-    let n = get_u32 () in
-    need n;
-    let s = String.sub body !pos n in
-    pos := !pos + n;
-    s
-  in
-  need (String.length magic);
-  if String.sub body 0 (String.length magic) <> magic then
-    raise (Corrupt "bad magic");
-  pos := String.length magic;
-  let n_tables = get_u32 () in
+  cur.pos <- cur.pos + 4;
+  if v < 0 then raise (Corrupt "length overflow");
+  v
+
+let get_str cur =
+  let n = get_u32 cur in
+  need cur n;
+  let s = String.sub cur.data cur.pos n in
+  cur.pos <- cur.pos + n;
+  s
+
+let get_cell cur =
+  need cur 1;
+  let tag = cur.data.[cur.pos] in
+  cur.pos <- cur.pos + 1;
+  match tag with
+  | '\000' -> Null
+  | '\001' ->
+      need cur 8;
+      let v = ref 0L in
+      for i = 0 to 7 do
+        v :=
+          Int64.logor (Int64.shift_left !v 8)
+            (Int64.of_int (Char.code cur.data.[cur.pos + i]))
+      done;
+      cur.pos <- cur.pos + 8;
+      Int !v
+  | '\002' ->
+      let s = get_str cur in
+      if String.length s > max_cell_bytes then
+        raise (Corrupt "cell over bound");
+      Text s
+  | _ -> raise (Corrupt "bad cell tag")
+
+let get_row cur n_cols = List.init n_cols (fun _ -> get_cell cur)
+
+let check_table_shape name columns =
+  if String.length name > max_name_bytes then
+    raise (Corrupt "table name over bound");
+  if List.length columns > max_columns then
+    raise (Corrupt "too many columns")
+
+(* Parse a snapshot payload body (after 'S') or a v1 body (after
+   magic); [v1] rows are stored newest-first. *)
+let parse_tables cur ~v1 =
+  let n_tables = get_u32 cur in
   if n_tables > max_tables then raise (Corrupt "too many tables");
   let tables =
     List.init n_tables (fun _ ->
-        let name = get_str () in
-        if String.length name > max_name_bytes then
-          raise (Corrupt "table name over bound");
-        let n_cols = get_u32 () in
-        if n_cols > max_columns then raise (Corrupt "too many columns");
-        let columns = List.init n_cols (fun _ -> get_str ()) in
-        let n_rows = get_u32 () in
+        let name = get_str cur in
+        let n_cols = get_u32 cur in
+        let columns = List.init n_cols (fun _ -> get_str cur) in
+        check_table_shape name columns;
+        let n_rows = get_u32 cur in
         if n_rows > max_rows then raise (Corrupt "too many rows");
-        let rows =
-          List.init n_rows (fun _ ->
-              List.init n_cols (fun _ ->
-                  need 1;
-                  let tag = body.[!pos] in
-                  incr pos;
-                  match tag with
-                  | '\000' -> Null
-                  | '\001' ->
-                      need 8;
-                      let v = ref 0L in
-                      for i = 0 to 7 do
-                        v :=
-                          Int64.logor (Int64.shift_left !v 8)
-                            (Int64.of_int (Char.code body.[!pos + i]))
-                      done;
-                      pos := !pos + 8;
-                      Int !v
-                  | '\002' ->
-                      let s = get_str () in
-                      if String.length s > max_cell_bytes then
-                        raise (Corrupt "cell over bound");
-                      Text s
-                  | _ -> raise (Corrupt "bad cell tag")))
-        in
-        { name; columns; rows = List.rev rows; row_count = n_rows })
+        let rows = List.init n_rows (fun _ -> get_row cur n_cols) in
+        { name; columns;
+          rows = (if v1 then rows else List.rev rows);
+          row_count = n_rows })
   in
-  if !pos <> String.length body then raise (Corrupt "trailing bytes");
   let names = List.map (fun t -> t.name) tables in
   if List.length (List.sort_uniq String.compare names) <> List.length names
   then raise (Corrupt "duplicate table");
-  { tables; sm_index = None }
+  tables
 
-let save db path =
+let deserialize_v1 data =
+  let len = String.length data in
+  if len < String.length magic_v1 + 16 then
+    raise (Corrupt "file too short");
+  let body = String.sub data 0 (len - 16) in
+  let checksum = String.sub data (len - 16) 16 in
+  if Digest.string body <> checksum then
+    raise (Corrupt "checksum mismatch");
+  let cur = { data = body; pos = String.length magic_v1 } in
+  let tables = parse_tables cur ~v1:true in
+  if cur.pos <> String.length body then raise (Corrupt "trailing bytes");
+  let db = open_db () in
+  db.tables <- tables;
+  db
+
+(* Replay one log op without journaling; impossible ops are
+   corruption, not silently skipped. *)
+let apply_op db payload =
+  let cur = { data = payload; pos = 1 } in
+  let table name =
+    match find_table db name with
+    | Some t -> t
+    | None -> raise (Corrupt ("log op on unknown table: " ^ name))
+  in
+  let row_of t =
+    let n = get_u32 cur in
+    if n <> List.length t.columns then
+      raise (Corrupt "log row column count mismatch");
+    get_row cur n
+  in
+  (match payload.[0] with
+   | 'C' ->
+       let name = get_str cur in
+       let n_cols = get_u32 cur in
+       let columns = List.init n_cols (fun _ -> get_str cur) in
+       check_table_shape name columns;
+       if find_table db name <> None then
+         raise (Corrupt ("log creates existing table: " ^ name));
+       if List.length db.tables >= max_tables then
+         raise (Corrupt "too many tables");
+       db.tables <-
+         db.tables @ [ { name; columns; rows = []; row_count = 0 } ]
+   | 'I' ->
+       let t = table (get_str cur) in
+       let row = row_of t in
+       if t.row_count >= max_rows then raise (Corrupt "too many rows");
+       t.rows <- row :: t.rows;
+       t.row_count <- t.row_count + 1
+   | 'D' ->
+       let t = table (get_str cur) in
+       let row = row_of t in
+       let rec drop = function
+         | [] -> raise (Corrupt "log deletes missing row")
+         | r :: rest -> if r = row then rest else r :: drop rest
+       in
+       t.rows <- drop t.rows;
+       t.row_count <- t.row_count - 1
+   | 'R' ->
+       let t = table (get_str cur) in
+       let old_row = row_of t in
+       let new_row = row_of t in
+       let rec swap = function
+         | [] -> raise (Corrupt "log replaces missing row")
+         | r :: rest -> if r = old_row then new_row :: rest else r :: swap rest
+       in
+       t.rows <- swap t.rows
+   | _ -> raise (Corrupt "bad log record type"));
+  if cur.pos <> String.length payload then
+    raise (Corrupt "trailing bytes in log record")
+
+let deserialize_v2 data path =
+  let len = String.length data in
+  let db = open_db () in
+  let pos = ref (String.length magic) in
+  let snapshot_len = ref 0 in
+  let torn = ref false in
+  let first = ref true in
+  let u32_at p =
+    (Char.code data.[p] lsl 24)
+    lor (Char.code data.[p + 1] lsl 16)
+    lor (Char.code data.[p + 2] lsl 8)
+    lor Char.code data.[p + 3]
+  in
+  while (not !torn) && !pos < len do
+    if len - !pos < 4 then torn := true
+    else begin
+      let n = u32_at !pos in
+      if n < 1 || n > max_record_bytes then
+        raise (Corrupt "log record length out of range");
+      if len - !pos < 4 + n + 16 then torn := true
+      else begin
+        let payload = String.sub data (!pos + 4) n in
+        let checksum = String.sub data (!pos + 4 + n) 16 in
+        if Digest.string payload <> checksum then
+          raise (Corrupt "log record checksum mismatch");
+        if !first then begin
+          if payload.[0] <> 'S' then
+            raise (Corrupt "first log record is not a snapshot");
+          let cur = { data = payload; pos = 1 } in
+          db.tables <- parse_tables cur ~v1:false;
+          if cur.pos <> String.length payload then
+            raise (Corrupt "trailing bytes in snapshot");
+          snapshot_len := !pos + 4 + n + 16;
+          first := false
+        end
+        else apply_op db payload;
+        pos := !pos + 4 + n + 16
+      end
+    end
+  done;
+  if !first then raise (Corrupt "missing snapshot record");
+  db.base_path <- Some path;
+  db.base_len <- !pos;
+  db.snapshot_len <- !snapshot_len;
+  db.base_torn <- !torn;
+  db
+
+let write_all fd data =
+  let written = ref 0 in
+  while !written < String.length data do
+    let n =
+      Unix.write_substring fd data !written (String.length data - !written)
+    in
+    if n = 0 then raise (Corrupt "short write");
+    written := !written + n
+  done
+
+let clear_journal db =
+  db.journal <- [];
+  db.journal_bytes <- 0;
+  db.journal_overflow <- false
+
+(* Atomic snapshot rewrite (also the compaction and migration
+   path). *)
+let save_snapshot db path =
   let data = serialize db in
   let tmp = path ^ ".tmp" in
   try
     let fd =
       Unix.openfile tmp [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o600
     in
-    let written = ref 0 in
-    while !written < String.length data do
-      let n =
-        Unix.write_substring fd data !written
-          (String.length data - !written)
-      in
-      if n = 0 then raise (Corrupt "short write");
-      written := !written + n
-    done;
-    Unix.fsync fd;
-    Unix.close fd;
+    Fun.protect
+      ~finally:(fun () -> Unix.close fd)
+      (fun () ->
+        write_all fd data;
+        Unix.fsync fd);
     Unix.rename tmp path;
     (try Unix.chmod path 0o600 with Unix.Unix_error _ -> ());
+    clear_journal db;
+    db.base_path <- Some path;
+    db.base_len <- String.length data;
+    db.snapshot_len <- String.length data;
+    db.base_torn <- false;
     Ok ()
   with
   | Unix.Unix_error (e, _, _) ->
@@ -848,6 +1095,49 @@ let save db path =
       (try Unix.unlink tmp with Unix.Unix_error _ -> ());
       Error ("save: " ^ msg)
 
+(* Append journaled ops to the base file.  Caller has verified
+   the file still matches the base (or is torn past it). *)
+let save_append db path =
+  let frames =
+    db.journal |> List.rev |> List.map (fun op -> frame (op_payload op))
+    |> String.concat ""
+  in
+  try
+    let fd = Unix.openfile path [ Unix.O_WRONLY ] 0o600 in
+    Fun.protect
+      ~finally:(fun () -> Unix.close fd)
+      (fun () ->
+        if db.base_torn then Unix.ftruncate fd db.base_len;
+        ignore (Unix.lseek fd db.base_len Unix.SEEK_SET);
+        write_all fd frames;
+        Unix.fsync fd);
+    clear_journal db;
+    db.base_len <- db.base_len + String.length frames;
+    db.base_torn <- false;
+    Ok ()
+  with
+  | Unix.Unix_error (e, _, _) -> Error ("save: " ^ Unix.error_message e)
+  | Corrupt msg -> Error ("save: " ^ msg)
+
+let save db path =
+  let appendable =
+    (not db.journal_overflow) && db.base_path = Some path
+    &&
+    match try Some (Unix.stat path) with Unix.Unix_error _ -> None with
+    | Some st ->
+        st.Unix.st_size = db.base_len
+        || (db.base_torn && st.Unix.st_size > db.base_len)
+    | None -> false
+  in
+  if not appendable then save_snapshot db path
+  else if db.journal = [] && not db.base_torn then Ok ()
+  else if
+    db.base_len - db.snapshot_len + db.journal_bytes > db.snapshot_len
+    && db.base_len - db.snapshot_len + db.journal_bytes
+       > compact_min_bytes
+  then save_snapshot db path
+  else save_append db path
+
 let load path =
   try
     let ic = open_in_bin path in
@@ -856,7 +1146,13 @@ let load path =
         ~finally:(fun () -> close_in_noerr ic)
         (fun () -> In_channel.input_all ic)
     in
-    Ok (deserialize data)
+    if String.length data >= String.length magic
+       && String.sub data 0 (String.length magic) = magic
+    then Ok (deserialize_v2 data path)
+    else if String.length data >= String.length magic_v1
+            && String.sub data 0 (String.length magic_v1) = magic_v1
+    then Ok (deserialize_v1 data)
+    else Error "corrupt db file: bad magic"
   with
   | Corrupt msg -> Error ("corrupt db file: " ^ msg)
   | Sys_error msg -> Error ("load: " ^ msg)

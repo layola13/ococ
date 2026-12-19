@@ -256,3 +256,47 @@ credential 只评估不切。
   读者、session_part/session_v2 等其余大表、4.14 验证。
 - 下一步：4.14 环境全量构建 + sqlite_store 相关子集带
   --db duck 跑；其后 session_part 或增量文件格式评估。
+
+## 第七阶段（2026-12-19，增量文件格式 DUCKDB2）
+
+- 格式：魔数 DUCKDB2 + 帧记录（u32be 长度 + payload + 16B
+  MD5）。首帧快照 S（表/列/行，插入序），其后 append-only
+  操作日志 C 建表/I 插入/D 删行（全内容首匹配）/R 换行
+  （保行位）。Duck_db 内存 journal 记录 load/上次 save 以来
+  的变更（上限 16MiB，超限回退快照写）；save 只 append
+  journal 帧 + fsync，写成本 ∝ 变更量。日志段超过快照段
+  且超 64KiB 时压实为原子快照重写（tmp+fsync+rename，
+  0600）。
+- 崩溃恢复/损坏口径：尾帧撕裂（长度/payload/校验不完整，
+  如 append 中途崩溃）load 时忽略该尾、下次 save 截断；
+  完整帧校验和错、长度荒谬、语义不可能的 op（未知表/
+  重复建表/删换不存在行/超界）整文件诚实报错、不半载。
+- 兼容：旧 DUCKDB1 整文件格式仍可 load，首次 save 迁移为
+  DUCKDB2，其后增量 append。顺带修正 phase6 顺序 bug：
+  v1 写行是 newest-first、旧 load 又 rev，每轮 save/load
+  行序翻转；v1 load 现按文件序作 newest-first 恢复真插入
+  序，DUCKDB2 快照直接存插入序。
+- 后端：Duck_backend 锁内 reload 加 stat 缓存（inode/size/
+  mtime 未变跳过全量解析），否则每操作重载 5MB 文件仍是
+  主成本；他进程 append/压实改变 stat 即重载，咨询锁语义
+  不变。
+- bench（本机 5.3 独立 bench，/tmp tmpfs，fsync 偏乐观）：
+  65535 小行文件 5.3MB，fill 0.17s、快照 save 0.12–0.17s、
+  load 0.12–0.15s；满表单次 append+save 0.00003s、文件只
+  长 122B（phase6 整写同操作 0.17s，本轮整写对照
+  0.14s）。即增量写与表规模脱钩。
+- 测试：test_duck_db 扩至 67/67（append 只长一帧/inode
+  不变/无-op save、混合 op 重放 replace/delete/update
+  五表、插入序、撕裂尾恢复+截断续写、完整帧损坏与荒谬
+  长度尾拒绝、压实有界且值对、v1 加载/顺序/迁移/迁移后
+  增量）；回归 test_duck_kv 36/36、test_duck_tables
+  12/12、test_duck_perm_event 25/25、
+  test_duck_session_message 35/35。未经 4.14 全量构建
+  （同前）。
+- 仍缺口：同库互读、FTS、FK 级联、直连 SQL 读者、
+  session_part/session_v2 等其余大表、4.14 验证；load
+  仍全量解析快照+日志（启动成本 ∝ 库大小，压实后以
+  快照为主）；多进程仍靠咨询锁串行 append。
+- 下一步：session_part/session_v2 接线评估（列数 37 超
+  列界 16，须先扩列界或分片）；或 4.14 环境全量构建 +
+  相关子集带 --db duck 跑。
