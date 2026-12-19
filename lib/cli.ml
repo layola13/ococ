@@ -1224,8 +1224,11 @@ let clang_mode_of_args args =
      <cc> -std=c99 -O2 <input.c> -o <out> -lm
      <out>                      (smoke run, stdout captured)
    Env form follows the OPENCODE_* convention; no new flags.
-   OPENCODE_CLANG_SA_BIN defaults to "sa" (ocaml-sci driver,
-   bear pin 54dc542 accept surface), OPENCODE_CLANG_CC defaults
+   The sa driver is discovered sqrequest-shaped:
+   OPENCODE_CLANG_SA_BIN env override, exe-dir sibling
+   (sa / sa-<target>), then PATH, else bare "sa" (ocaml-sci
+   driver, bear pin 54dc542 accept surface).
+   OPENCODE_CLANG_CC defaults
    to clang when on PATH else cc, OPENCODE_CLANG_OUT defaults to
    the input path without extension. Any step failure is loud:
    marker on stderr and exit 1, never a silent fallback. *)
@@ -1311,13 +1314,75 @@ let clang_on_path prog =
           && Sys.file_exists (Filename.concat dir prog))
         (String.split_on_char ':' path)
 
+(* sa driver discovery (pin-eval B+A runtime half): cloned
+   from sqrequest discovery (lib/sqrequest.ml) with sa asset
+   names. Order: OPENCODE_CLANG_SA_BIN env override (verbatim,
+   probed loud downstream), exe-dir sibling ([sa], release
+   asset [sa-<target>], any other [sa-*]), then PATH. A
+   sibling that lost its executable bit in download is
+   chmod-repaired before PATH is consulted: the shipped
+   sibling is the pinned driver, an unpinned PATH [sa] must
+   not win over it (divergence from sqrequest's global
+   second pass, deliberate). Nothing found: None, config
+   falls back to bare "sa" and the pin probe fails loud. *)
+let clang_sa_candidate_names =
+  [
+    "sa";
+    "sa-linux-x64";
+    "sa-linux-arm64";
+    "sa-darwin-x64";
+    "sa-darwin-arm64";
+    "sa.exe";
+  ]
+
+let clang_sa_find_in_dir dir accept =
+  let named =
+    List.find_map
+      (fun name ->
+        let candidate = Filename.concat dir name in
+        if accept candidate then Some candidate else None)
+      clang_sa_candidate_names
+  in
+  match named with
+  | Some _ as found -> found
+  | None -> (
+      match Sys.readdir dir with
+      | exception Sys_error _ -> None
+      | entries ->
+          Array.to_list entries |> List.sort String.compare
+          |> List.find_map (fun name ->
+                 if Sqrequest.has_prefix "sa-" name then
+                   let candidate = Filename.concat dir name in
+                   if accept candidate then Some candidate else None
+                 else None))
+
+let clang_sa_discover ~getenv ~exe_dirs =
+  match getenv "OPENCODE_CLANG_SA_BIN" with
+  | Some v when v <> "" -> Some v
+  | _ -> (
+      let path_dirs = Sqrequest.path_dirs_of (getenv "PATH") in
+      let in_dirs dirs accept =
+        List.find_map (fun dir -> clang_sa_find_in_dir dir accept) dirs
+      in
+      match in_dirs exe_dirs Sqrequest.executable with
+      | Some _ as found -> found
+      | None -> (
+          match in_dirs exe_dirs Sqrequest.try_make_executable with
+          | Some _ as found -> found
+          | None -> (
+              match in_dirs path_dirs Sqrequest.executable with
+              | Some _ as found -> found
+              | None -> in_dirs path_dirs Sqrequest.try_make_executable)))
+
 let clang_pipeline_config_of_env getenv =
   let nonempty = function Some v when v <> "" -> Some v | _ -> None in
   match nonempty (getenv "OPENCODE_CLANG_SA") with
   | None -> None
   | Some sa_path ->
       let sa_bin =
-        match nonempty (getenv "OPENCODE_CLANG_SA_BIN") with
+        match
+          clang_sa_discover ~getenv ~exe_dirs:(Sqrequest.search_dirs ())
+        with
         | Some v -> v
         | None -> "sa"
       in
@@ -1495,7 +1560,8 @@ let clang_pipeline_run cfg =
       (Printf.sprintf
          "emit_c driver pin check failed: %s --version rc=%d out=%S \
           (expected sa ocaml-sci driver at bear pin %s, see sa-pin.txt; \
-          OPENCODE_CLANG_SA_BIN overrides the driver path)"
+          discovery: OPENCODE_CLANG_SA_BIN env, exe-dir sibling \
+          sa/sa-<target>, PATH)"
          cfg.sa_bin ver_rc (String.trim ver_out) clang_sa_pin)
   else
     let finish ~cache_hit c_path cache_exe =

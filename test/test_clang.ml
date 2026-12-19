@@ -294,6 +294,7 @@ let () =
   Unix.chmod asset_sa 0o755;
   assert (
     discover [ ("PATH", path_dir) ] [ exe_dir ] = Some asset_sa);
+  Sys.remove asset_sa;
   let sibling_sa = Filename.concat exe_dir "sa" in
   write_file sibling_sa "#!/bin/sh\nexit 0\n";
   Unix.chmod sibling_sa 0o644;
