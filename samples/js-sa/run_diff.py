@@ -16,21 +16,34 @@ output below. Exit 0 when every sample is PASS or matches a
 recorded gap signature; anything else is FAIL (exit 1), so a
 changed divergence is loud instead of silently absorbed.
 
-Status (2026-12-20, spawn unit): seventeen samples,
-JS 17/17 byte-exact again after emit_js + interp grew
-sa_unix_spawn (pinned shape komodo 70159, prerr
-generic line accepted muse 70164, no err_msg: path
-separate from argv[0], argv/envp ptr+len pairs,
-has_env/has_cwd, stdio -1 inherit / -2 close / >=0
-dup2 staged, close list after dup2 skipping 0/1/2,
-flags setsid/setpgid/PATH, pid/-errno, child
-setup/exec failure generic prerr to fd2 + _exit 127;
-JS via the process supervisor, interp real fork;
-spawnbatch differential 76/76 both sides incl.
-kill/getpgid/getsid on the spawn pid). Full-program smoke re-emitted from the kept
-.sa still stops at fork ENOSYS (frontend has not
-lowered create_process to spawn yet), named, no fake
-success. Earlier (models_catalog unit): seventeen
+Status (2026-12-20, spawn cfg unit): seventeen samples,
+JS 17/17 byte-exact (pre-cfg binary; samples do not use
+spawn). sa_unix_spawn migrated to the cfg64B shape
+(muse 70209, komodo 70222, bear spec 70233; the flat
+17-arg form and its 76/76 differential are void as a
+signature landing, kept only as a semantic probe):
+sa_unix_spawn(path, path_len, argv, argv_len, envp,
+envp_len, cfg64B), argv/envp (ptr,len) pairs, envp
+null inherits / non-null len 0 true empty env, cfg
+null all defaults else 64B zero-filled (stdio i32 x3
+-1 inherit / -2 /dev/null / -3 close / >=0 dup2 source
+staged, flags 1 setsid / 2 keep SIGPIPE / 4 close all
+/ 8 PATH / 16 exec_fail_127, cwd ptr+len, pgid,
+reserved must 0, close ptr+len closed after dup2
+skipping 0/1/2 union flag 4). Structural errors
+synchronous -errno both modes; child setup/exec
+failure synchronous -errno reaped no prerr by
+default, flag 16 generic prerr line (27B) to
+post-dup2/close stderr + _exit 127 returning pid;
+fork failure synchronous -errno both modes. JS via
+the process supervisor, interp real fork;
+spawnbatch differential 106/106 both sides incl.
+kill/getpgid/getsid on the spawn pid (one prerr line
+leaks to original stderr in the bad-stdio-source
+flag-16 case, staging order, both sides). Full-program
+smoke re-emitted from the kept .sa still stops at fork
+ENOSYS (frontend has not lowered create_process to
+spawn yet), named, no fake success. Earlier (models_catalog unit): seventeen
 samples, JS 17/17 byte-exact. The new one is ococ_models_catalog
 (lib/models_catalog.ml verbatim, 3425 lines, closure 32287
 source lines across 35 modules incl. service/http_server/
