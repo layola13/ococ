@@ -35,4 +35,10 @@ let () =
     exit
       (Ocaml_opencode_lib.Pty.Persistent.daemon_main
          (Array.to_list argv |> List.tl))
-  else exit (Ocaml_opencode_lib.Cli.run argv)
+  else
+    (* Opt-in WASM mode (--wasm / --target): handled before the
+       normal CLI; without those flags this returns None and the
+       existing command surface is unchanged. *)
+    match Ocaml_opencode_lib.Wasm_mode.maybe_run argv with
+    | Some code -> exit code
+    | None -> exit (Ocaml_opencode_lib.Cli.run argv)

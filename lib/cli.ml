@@ -49,6 +49,7 @@ let root_help =
       "  --continue, -c          Continue the last session";
       "  --session, -s string    Session ID to continue, or to create if it does not exist";
       "  --prompt, -p string     Prompt to use";
+      "  --wasm                  Opt-in WebAssembly mode: print a machine-readable mode report (backend not yet implemented)";
       "";
       global_flags;
       "";
