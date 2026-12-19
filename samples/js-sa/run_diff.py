@@ -16,9 +16,15 @@ output below. Exit 0 when every sample is PASS or matches a
 recorded gap signature; anything else is FAIL (exit 1), so a
 changed divergence is loud instead of silently absorbed.
 
-Status (2026-12-20, spawn cfg unit): seventeen samples,
-JS 17/17 byte-exact (pre-cfg binary; samples do not use
-spawn). sa_unix_spawn migrated to the cfg64B shape
+Status (2026-12-20, pg/mysql unit): seventeen samples,
+JS 17/17 byte-exact. emit_js pg/mysql caught up to db
+units 106-108 GT (connect-failure cleanup, LOAD DATA
+decline -101 usable, CloseComplete drain, f64 shortest
+text, bounds/truncations, slot caps, COPY IN
+data/done/fail 13); ocaml-sci js-diff mysql1 240 and
+pg1 284 checks interp/node byte-exact. Earlier (spawn
+cfg unit): seventeen samples, JS 17/17 byte-exact
+(pre-cfg binary; samples do not use spawn). sa_unix_spawn migrated to the cfg64B shape
 (muse 70209, komodo 70222, bear spec 70233; the flat
 17-arg form and its 76/76 differential are void as a
 signature landing, kept only as a semantic probe):
