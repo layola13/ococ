@@ -37,10 +37,10 @@ default, flag 16 generic prerr line (27B) to
 post-dup2/close stderr + _exit 127 returning pid;
 fork failure synchronous -errno both modes. JS via
 the process supervisor, interp real fork;
-spawnbatch differential 106/106 both sides incl.
-kill/getpgid/getsid on the spawn pid (one prerr line
-leaks to original stderr in the bad-stdio-source
-flag-16 case, staging order, both sides). Full-program
+spawnbatch differential 119/119 both sides incl.
+kill/getpgid/getsid on the spawn pid; bad-stdio-source
+flag-16 prerr lands on the established child stderr
+(bad stderr source itself silent 127, bear 70306). Full-program
 smoke re-emitted from the kept .sa still stops at fork
 ENOSYS (frontend has not lowered create_process to
 spawn yet), named, no fake success. Earlier (models_catalog unit): seventeen
