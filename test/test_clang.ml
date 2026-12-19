@@ -48,6 +48,8 @@ let () =
        assert (cfg.Cli.sa_path = "/tmp/mod.sa");
        assert (cfg.Cli.sa_bin = "sa");
        assert (cfg.Cli.out_exe = "/tmp/mod");
+       assert (not cfg.Cli.out_explicit);
+       assert (contains cfg.Cli.cache_dir "clang");
        assert (cfg.Cli.cc = "clang" || cfg.Cli.cc = "cc")
    | None -> assert false);
   (match
@@ -58,12 +60,15 @@ let () =
             ("OPENCODE_CLANG_SA_BIN", "/opt/sa");
             ("OPENCODE_CLANG_CC", "gcc");
             ("OPENCODE_CLANG_OUT", "/tmp/mod-bin");
+            ("OPENCODE_CLANG_CACHE_DIR", "/tmp/clang-cache");
           ])
    with
    | Some cfg ->
        assert (cfg.Cli.sa_bin = "/opt/sa");
        assert (cfg.Cli.cc = "gcc");
-       assert (cfg.Cli.out_exe = "/tmp/mod-bin")
+       assert (cfg.Cli.out_exe = "/tmp/mod-bin");
+       assert cfg.Cli.out_explicit;
+       assert (cfg.Cli.cache_dir = "/tmp/clang-cache")
    | None -> assert false);
   (* Pipeline wiring with a fake sa driver emitting known C and
      the real C compiler; the produced exe must run. *)
@@ -100,6 +105,8 @@ let () =
          cc;
          sa_path;
          out_exe = Filename.concat dir "mod";
+         out_explicit = true;
+         cache_dir = Filename.concat dir "cache1";
        }
    with
    | Ok res ->
@@ -119,6 +126,8 @@ let () =
          cc;
          sa_path;
          out_exe = Filename.concat dir "mod2";
+         out_explicit = true;
+         cache_dir = Filename.concat dir "cache-bad";
        }
    with
    | Ok _ -> assert false
@@ -154,4 +163,98 @@ let () =
   assert (class_of "sa_fd_write" = Some "weak-stub");
   assert (class_of "sa_modstate_get" = Some "name-collision");
   assert (class_of "sa_modstate_set" = Some "name-collision");
+
+  (* build-cache A: content-hash cache dir. Key covers .sa
+     bytes + sa pin + cc argv/flags + cc --version line; hit
+     skips emit+cc, pin/input change misses, corrupt entry
+     rebuilds, OPENCODE_CLANG_OUT still receives the exe. *)
+  let key1 =
+    Cli.clang_cache_key ~sa_bytes:"mod-a" ~pin:Cli.clang_sa_pin
+      ~cc_argv:[ "cc"; "-std=c99"; "-O2"; "-lm" ] ~cc_version:"cc 13"
+  in
+  assert (String.length key1 = 64);
+  assert (
+    key1
+    = Cli.clang_cache_key ~sa_bytes:"mod-a" ~pin:Cli.clang_sa_pin
+        ~cc_argv:[ "cc"; "-std=c99"; "-O2"; "-lm" ] ~cc_version:"cc 13");
+  assert (
+    key1
+    <> Cli.clang_cache_key ~sa_bytes:"mod-b" ~pin:Cli.clang_sa_pin
+         ~cc_argv:[ "cc"; "-std=c99"; "-O2"; "-lm" ] ~cc_version:"cc 13");
+  assert (
+    key1
+    <> Cli.clang_cache_key ~sa_bytes:"mod-a" ~pin:"0000000"
+         ~cc_argv:[ "cc"; "-std=c99"; "-O2"; "-lm" ] ~cc_version:"cc 13");
+  assert (
+    key1
+    <> Cli.clang_cache_key ~sa_bytes:"mod-a" ~pin:Cli.clang_sa_pin
+         ~cc_argv:[ "cc"; "-std=c99"; "-O2"; "-lm" ] ~cc_version:"cc 14");
+  assert (Cli.clang_cache_max_entries > 0);
+  let counter = Filename.concat dir "emit-count" in
+  let counting_sa = Filename.concat dir "counting-sa" in
+  write_file counting_sa
+    ("#!/bin/sh\n\
+      if [ \"$1\" = \"--version\" ]; then echo \"sa ocaml-sci 0.1.0\"; exit 0; fi\n\
+      echo x >> " ^ counter ^ "\n\
+      out=\"\"\n\
+      while [ $# -gt 0 ]; do\n\
+      \  if [ \"$1\" = \"-o\" ]; then shift; out=\"$1\"; fi\n\
+      \  shift\n\
+      done\n\
+      cat > \"$out\" <<'EOF'\n\
+      #include <stdio.h>\n\
+      int main(void) { printf(\"hello-clang-cache\\n\"); return 0; }\n\
+      EOF\n");
+  Unix.chmod counting_sa 0o755;
+  let emit_count () =
+    if Sys.file_exists counter then
+      let ic = open_in_bin counter in
+      let n = in_channel_length ic in
+      close_in ic;
+      n / 2
+    else 0
+  in
+  let cache_cfg =
+    {
+      Cli.sa_bin = counting_sa;
+      cc;
+      sa_path;
+      out_exe = Filename.concat dir "mod-cache";
+      out_explicit = false;
+      cache_dir = Filename.concat dir "cache2";
+    }
+  in
+  let run_cache cfg =
+    match Cli.clang_pipeline_run cfg with
+    | Ok res -> res
+    | Error msg -> failwith ("clang cache pipeline failed: " ^ msg)
+  in
+  let r1 = run_cache cache_cfg in
+  assert (not r1.Cli.cache_hit);
+  assert (emit_count () = 1);
+  assert (contains r1.Cli.exe_path "cache2");
+  assert (contains r1.Cli.run_stdout "hello-clang-cache");
+  let r2 = run_cache cache_cfg in
+  assert r2.Cli.cache_hit;
+  assert (emit_count () = 1);
+  assert (r2.Cli.exe_path = r1.Cli.exe_path);
+  (* input change misses *)
+  write_file sa_path "// stand-in v2\n";
+  let r3 = run_cache cache_cfg in
+  assert (not r3.Cli.cache_hit);
+  assert (emit_count () = 2);
+  (* corrupt entry (exe removed) rebuilds, never runs partial *)
+  Sys.remove r3.Cli.exe_path;
+  let r4 = run_cache cache_cfg in
+  assert (not r4.Cli.cache_hit);
+  assert (emit_count () = 3);
+  assert (Sys.file_exists r4.Cli.exe_path);
+  (* explicit OUT receives a copy out of cache on hit *)
+  let out_copy = Filename.concat dir "mod-copy" in
+  let r5 =
+    run_cache { cache_cfg with Cli.out_exe = out_copy; out_explicit = true }
+  in
+  assert r5.Cli.cache_hit;
+  assert (r5.Cli.exe_path = out_copy);
+  assert (Sys.file_exists out_copy);
   print_endline "test_clang ok"
