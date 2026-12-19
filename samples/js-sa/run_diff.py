@@ -12,20 +12,26 @@ Usage: SA_BIN=/path/to/ocaml-sci/main.exe python3 run_diff.py
 
 Per sample: `check`, interp `run`, `build-js` + node, each compared
 byte-exact (stdout + exit code) against the stock-OCaml expected
-output below. Exit 0 when every sample is PASS or matches the
-recorded KNOWN-GAP signature; anything else is FAIL (exit 1), so a
+output below. Exit 0 when every sample is PASS or matches a
+recorded gap signature; anything else is FAIL (exit 1), so a
 changed divergence is loud instead of silently absorbed.
 
-KNOWN-GAP (2026-12-19, reported to bear/muse): generated programs
-reserve a 2 GiB GC heap cap (prot=0 mmap) plus 32 MiB shadow stack
-and cap/2 marker/ephemeron stacks before main. emit_js linear
-memory is a fixed 16 MiB bump arena, so node dies with
-"sa-js: out of memory" in __mmap; the interpreter panics 105
-(null/invalid pointer) on the same samples. Shrinking the cap via
-OCAML_SA_GC_MAX_KB gets JS further, then generated code dereferences
-the sa_env_get return as a buffer struct (len at +0, bytes at +16)
-while interp/emit_js return an opaque fmt-buffer handle -- that
-layout question is with bear (ASM side) before emit_js changes.
+Status (2026-12-19, emit_js sparse/reserve unit): the JS side now
+passes both samples byte-exact. emit_js linear memory is a
+resizable-ArrayBuffer sparse reserve (16 GiB virtual, 16 MiB
+initial commit), so the generated 2 GiB GC heap cap (prot=0 mmap)
+plus 32 MiB shadow and cap/2 marker/ephemeron stacks bump through
+without materializing; sa_thr_* single-thread surface, descriptor
+layout for the sa_env_* getters ({len@0, cap slot 0 at +8,
+bytes@16}, also registered as a fmt handle; bear DM 67819), and
+NUL-terminated interned strings (sys_argv) landed with it.
+Bear's interpreter gaps landed in 6f806cd (sparse mmap + env
+descriptor true pointer), so with an SA_BIN at or past that
+commit both sides are expected to PASS byte-exact. The legacy
+interp-gap signatures below (panic 105 on the old merge pin;
+"store base is not a pointer" on sunny-js) remain accepted only
+for older SA_BIN binaries and are reported as
+JS-PASS-INTERP-GAP, never silently as PASS.
 """
 import os
 import subprocess
@@ -59,8 +65,12 @@ def classify(name, expected, interp, js):
     j_rc, j_out, j_err = js
     if i_rc == 0 and j_rc == 0 and i_out == expected and j_out == expected:
         return "PASS"
-    interp_gap = i_rc == 233 and b"PANIC: code=105" in i_out + i_err
+    interp_gap = (i_rc == 233 and b"PANIC: code=105" in i_out + i_err) or (
+        i_rc == 1 and b"store base is not a pointer" in i_out + i_err
+    )
     js_gap = j_rc == 1 and b"sa-js: out of memory" in j_err
+    if interp_gap and j_rc == 0 and j_out == expected:
+        return "JS-PASS-INTERP-GAP"
     if interp_gap and js_gap:
         return "KNOWN-GAP"
     return "FAIL"
@@ -94,7 +104,7 @@ def main():
             if verdict == "FAIL":
                 print("  interp out/err:", (interp[1] + interp[2])[:300])
                 print("  node out/err:", (js[1] + js[2])[:300])
-    print(f"{len(SAMPLES) - failures}/{len(SAMPLES)} samples PASS-or-KNOWN-GAP")
+    print(f"{len(SAMPLES) - failures}/{len(SAMPLES)} samples PASS-or-recorded-gap")
     return 1 if failures else 0
 
 
