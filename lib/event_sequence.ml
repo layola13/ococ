@@ -12,7 +12,7 @@
 
 let latest_seq db aggregate_id =
   if Duck_backend.enabled () then
-    Duck_backend.with_duck "event_sequence" db (fun state ->
+    Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken <> None then None
         else
           match Duck_db.event_sequence_get state.duck aggregate_id with
@@ -22,7 +22,7 @@ let latest_seq db aggregate_id =
 
 let owner db aggregate_id =
   if Duck_backend.enabled () then
-    Duck_backend.with_duck "event_sequence" db (fun state ->
+    Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken <> None then None
         else
           match Duck_db.event_sequence_get state.duck aggregate_id with
@@ -42,7 +42,7 @@ let owner db aggregate_id =
    the check-and-set cannot interleave. *)
 let claim_owner db aggregate_id owner_id =
   if Duck_backend.enabled () then
-    Duck_backend.with_duck "event_sequence" db (fun state ->
+    Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken <> None then false
         else
           match
@@ -73,7 +73,7 @@ let claim_owner db aggregate_id owner_id =
 
 let release_owner db aggregate_id owner_id =
   if Duck_backend.enabled () then
-    Duck_backend.with_duck "event_sequence" db (fun state ->
+    Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken <> None then false
         else
           match
@@ -105,7 +105,7 @@ let append db ?owner ~aggregate_id ~type_ ~data () =
     Sqlite_store.event_append db ~aggregate_id ~type_ ~data
   else
     let allocated =
-      Duck_backend.with_duck "event_sequence" db (fun state ->
+      Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
           if state.broken <> None then Error (Sqlite_store.Invalid "duck backend broken")
           else
             match
@@ -143,7 +143,7 @@ let append db ?owner ~aggregate_id ~type_ ~data () =
 (* v1 migration upsert (set/raise seq, clear owner). *)
 let upsert db aggregate_id seq ~only_raise =
   if Duck_backend.enabled () then
-    Duck_backend.with_duck "event_sequence" db (fun state ->
+    Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken <> None then Error (Sqlite_store.Invalid "duck backend broken")
         else
           match

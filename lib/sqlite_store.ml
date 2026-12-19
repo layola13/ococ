@@ -135,6 +135,10 @@ type t = {
      sessions (0.1.57). *)
   saved_messages :
     (string, (string, Message.t * int) Hashtbl.t) Hashtbl.t;
+  (* Per-store identity for the duck backend's [:memory:] state
+     (duck-db phase 6; Duck_backend is path-based to avoid a
+     module cycle with this file). *)
+  duck_token : unit ref;
 }
 
 (* projector session delete: repl.releaseSession per deleted
@@ -811,6 +815,7 @@ let open_store ?(sqlite3 = "sqlite3") ?(schema = true) path =
       bootstrapped = false;
       mutex = Mutex.create ();
       saved_messages = Hashtbl.create 16;
+      duck_token = ref ();
     }
   in
   match connect store with Ok () -> Ok store | Error e -> Error e
@@ -1800,7 +1805,7 @@ let list_session_assets store session_id =
   in
   Ok (List.filter_map asset_row_of_columns rows)
 
-let append_message store session_id message =
+let append_message_sqlite store session_id message =
   let* present = exists store "session_v2" session_id in
   if not present then Error (Not_found session_id)
   else
@@ -1829,6 +1834,77 @@ let append_message store session_id message =
          Hashtbl.replace cache (Message.id message) (message, seq)
      | None -> ());
     Ok seq
+
+
+(* --- session_message duck dispatch (duck-db phase 6) ---
+
+   With [--db duck], session_message rows live in the shared duck
+   file; session_v2, session_asset, blob refs and every other
+   table stay in sqlite, and asset/blob-ref maintenance below
+   still runs against sqlite so those indexes stay current.
+   Assistant parts are stored inline in [data] (no session_part
+   rows on this path; decode merges inline content).  Known
+   gaps: FK to session_v2 is not enforced on the duck side,
+   session_search FTS triggers never see duck rows, and SQL
+   readers that join session_message directly (fork boundary,
+   asset revert subquery, v1 migration) still read sqlite and
+   miss duck rows.  Default sqlite path is unchanged. *)
+
+let duck_with store f =
+  Duck_backend.with_duck "session_message" store.path store.duck_token f
+
+let duck_message_data message =
+  match Message_json.to_json message with
+  | Message.Object fields ->
+      Message_json.json_to_string
+        (Message.Object
+           (List.filter (fun (name, _) -> name <> "id" && name <> "type") fields))
+  | _ -> assert false
+
+let duck_row_cells (r : Duck_db.session_message_row) =
+  [ Some r.sm_id; Some r.sm_session_id; Some r.sm_type;
+    Some (string_of_int r.sm_seq); Some r.sm_data ]
+
+let append_message store session_id message =
+  if not (Duck_backend.enabled ()) then
+    append_message_sqlite store session_id message
+  else
+    let* present = exists store "session_v2" session_id in
+    if not present then Error (Not_found session_id)
+    else
+      let* stored, blobs = externalize_for_store store message in
+      let data = duck_message_data stored in
+      let allocated =
+        duck_with store (fun state ->
+            if state.broken <> None then
+              Error (Invalid "duck backend broken")
+            else
+              match
+                Duck_db.session_message_append state.duck
+                  ~id:(Message.id stored) ~session_id
+                  ~type_:(Message.type_name stored)
+                  ~created:(Message.time_created stored) ~data
+              with
+              | Ok seq ->
+                  Duck_backend.persist "session_message" state;
+                  Ok seq
+              | Error msg -> Error (Invalid msg))
+      in
+      let* seq = allocated in
+      let script =
+        "BEGIN IMMEDIATE;\n"
+        ^ blob_refs_sql store session_id seq stored blobs
+        ^ "\n" ^ asset_rows_sql store session_id seq stored
+        ^ "\nUPDATE session_v2 SET time_updated = "
+        ^ sql_int64 (now_ms ())
+        ^ " WHERE id = " ^ sql_text session_id ^ ";\nCOMMIT;"
+      in
+      let* _ = exec store script in
+      (match Hashtbl.find_opt store.saved_messages session_id with
+       | Some cache ->
+           Hashtbl.replace cache (Message.id message) (message, seq)
+       | None -> ());
+      Ok seq
 
 let decode_message_row store = function
   | [ Some id; Some _session_id; Some type_; _seq; Some data ] ->
@@ -2129,7 +2205,7 @@ let catch_up_session_assets store session_id =
               before;
         }
 
-let messages store session_id ?(order = Session_store.Desc) ?limit ?type_ () =
+let messages_sqlite store session_id ?(order = Session_store.Desc) ?limit ?type_ () =
   let* present = exists store "session_v2" session_id in
   if not present then Error (Not_found session_id)
   else
@@ -2154,7 +2230,7 @@ let messages store session_id ?(order = Session_store.Desc) ?limit ?type_ () =
         Ok (message :: rest))
       rows (Ok [])
 
-let get_message store message_id =
+let get_message_sqlite store message_id =
   let* row =
     query_one store [ "id"; "session_id"; "type"; "seq"; "data" ]
       ("FROM session_message WHERE id = " ^ sql_text message_id)
@@ -2166,7 +2242,7 @@ let get_message store message_id =
       Ok (Some (session_id, message))
   | Some _ -> Error (Decode_error "bad session_message row")
 
-let update_message store session_id message =
+let update_message_sqlite store session_id message =
   let* present = exists store "session_message" (Message.id message) in
   if not present then Ok false
   else
@@ -2215,7 +2291,7 @@ let update_message store session_id message =
     release_blob_files store old_hashes;
     Ok true
 
-let delete_message store message_id =
+let delete_message_sqlite store message_id =
   let* present = exists store "session_message" message_id in
   if not present then Ok false
   else
@@ -2234,6 +2310,128 @@ let delete_message store message_id =
     release_blob_files store hashes;
     Ok true
 
+
+let messages store session_id ?(order = Session_store.Desc) ?limit ?type_ () =
+  if not (Duck_backend.enabled ()) then
+    messages_sqlite store session_id ~order ?limit ?type_ ()
+  else
+    let* present = exists store "session_v2" session_id in
+    if not present then Error (Not_found session_id)
+    else
+      let rows =
+        duck_with store (fun state ->
+            if state.broken <> None then []
+            else
+              Duck_db.session_message_list state.duck session_id
+                ~desc:(order = Session_store.Desc) ?limit ?type_ ())
+      in
+      List.fold_right
+        (fun row acc ->
+          let* rest = acc in
+          let* message = decode_message_row store (duck_row_cells row) in
+          Ok (message :: rest))
+        rows (Ok [])
+
+let get_message store message_id =
+  if not (Duck_backend.enabled ()) then get_message_sqlite store message_id
+  else
+    let row =
+      duck_with store (fun state ->
+          if state.broken <> None then None
+          else Duck_db.session_message_get state.duck message_id)
+    in
+    match row with
+    | None -> Ok None
+    | Some row ->
+        let* message = decode_message_row store (duck_row_cells row) in
+        Ok (Some (row.sm_session_id, message))
+
+let update_message store session_id message =
+  if not (Duck_backend.enabled ()) then
+    update_message_sqlite store session_id message
+  else
+    let existing =
+      duck_with store (fun state ->
+          if state.broken <> None then None
+          else Duck_db.session_message_get state.duck (Message.id message))
+    in
+    match existing with
+    | None -> Ok false
+    | Some row ->
+        let* stored, blobs = externalize_for_store store message in
+        let old_hashes =
+          referenced_hashes store
+            ("r.message_id = " ^ sql_text (Message.id message))
+        in
+        let now = now_ms () in
+        let updated =
+          duck_with store (fun state ->
+              if state.broken <> None then Error (Invalid "duck backend broken")
+              else
+                match
+                  Duck_db.session_message_update state.duck ~session_id
+                    ~id:(Message.id stored)
+                    ~type_:(Message.type_name stored) ~updated:now
+                    ~data:(duck_message_data stored)
+                with
+                | Ok changed ->
+                    if changed then
+                      Duck_backend.persist "session_message" state;
+                    Ok changed
+                | Error msg -> Error (Invalid msg))
+        in
+        let* _changed = updated in
+        let script =
+          "BEGIN IMMEDIATE;\nDELETE FROM session_asset WHERE message_id = "
+          ^ sql_text (Message.id message) ^ ";\n"
+          ^ release_refs_sql
+              ("message_id = " ^ sql_text (Message.id message))
+          ^ "\n"
+          ^ blob_refs_sql store session_id row.sm_seq stored blobs
+          ^ "\n"
+          ^ asset_rows_sql store session_id row.sm_seq stored
+          ^ "\nCOMMIT;"
+        in
+        let* _ = exec store script in
+        release_blob_files store old_hashes;
+        Ok true
+
+let delete_message store message_id =
+  if not (Duck_backend.enabled ()) then delete_message_sqlite store message_id
+  else
+    let existing =
+      duck_with store (fun state ->
+          if state.broken <> None then None
+          else Duck_db.session_message_get state.duck message_id)
+    in
+    match existing with
+    | None -> Ok false
+    | Some _ ->
+        let hashes =
+          referenced_hashes store ("r.message_id = " ^ sql_text message_id)
+        in
+        let deleted =
+          duck_with store (fun state ->
+              if state.broken <> None then Error (Invalid "duck backend broken")
+              else
+                match Duck_db.session_message_delete state.duck message_id with
+                | Ok changed ->
+                    if changed then
+                      Duck_backend.persist "session_message" state;
+                    Ok changed
+                | Error msg -> Error (Invalid msg))
+        in
+        let* _changed = deleted in
+        let* _ =
+          exec store
+            ("BEGIN IMMEDIATE;\nDELETE FROM session_asset WHERE message_id = "
+            ^ sql_text message_id ^ ";\n"
+            ^ release_refs_sql ("message_id = " ^ sql_text message_id)
+            ^ "\nCOMMIT;")
+        in
+        release_blob_files store hashes;
+        Ok true
+
 (* Row plus full history replacement, in one transaction. *)
 (* Incremental save: only new/changed messages are deleted and
    reinserted (with their parts/assets/blob refs), seq-only
@@ -2245,7 +2443,7 @@ let delete_message store message_id =
    immutable message record against the last written/loaded
    copy; a cache miss (first save of a session this store has
    not loaded) rewrites that message, never loses it. *)
-let save_session store ?location (session : Session.t) =
+let save_session_sqlite store ?location (session : Session.t) =
   let* _ = put_session store ?location session in
   let session_id = session.Session.id in
   let history = Session.history session in
@@ -2352,6 +2550,108 @@ let save_session store ?location (session : Session.t) =
       (fun (seq, message) ->
         Hashtbl.replace cache (Message.id message) (message, seq))
       indexed;
+    release_blob_files store old_hashes;
+    Ok session
+
+
+(* Duck save_session: session row via put_session (sqlite), the
+   whole history rewritten as duck rows at seq = history index
+   (the duck file is whole-file rewritten on save anyway), and
+   asset/blob-ref indexes rebuilt in sqlite for the session.
+   Pre-validated against the duck bounds before any mutation, so
+   an over-bound history fails honestly with nothing changed. *)
+let save_session store ?location (session : Session.t) =
+  if not (Duck_backend.enabled ()) then
+    save_session_sqlite store ?location session
+  else
+    let* _ = put_session store ?location session in
+    let session_id = session.Session.id in
+    let history = Session.history session in
+    let* stored_history =
+      List.fold_left
+        (fun acc message ->
+          match acc with
+          | Error _ as e -> e
+          | Ok items -> (
+              match externalize_for_store store message with
+              | Ok (stored, blobs) -> Ok ((stored, blobs) :: items)
+              | Error _ as e -> e))
+        (Ok []) history
+      |> Result.map List.rev
+    in
+    let indexed =
+      List.mapi (fun seq (stored, blobs) -> (seq, stored, blobs)) stored_history
+    in
+    let written =
+      duck_with store (fun state ->
+          if state.broken <> None then Error (Invalid "duck backend broken")
+          else
+            let existing = Duck_db.session_message_all state.duck in
+            let others =
+              List.length
+                (List.filter (fun r -> r.Duck_db.sm_session_id <> session_id)
+                   existing)
+            in
+            let datas =
+              List.map (fun (_, stored, _) -> duck_message_data stored) indexed
+            in
+            if others + List.length indexed > Duck_db.max_rows then
+              Error (Invalid "session_message over duck row bound")
+            else if
+              List.exists
+                (fun d -> String.length d > Duck_db.max_cell_bytes)
+                datas
+            then Error (Invalid "session_message data over duck cell bound")
+            else begin
+              ignore
+                (Duck_db.session_message_delete_session state.duck session_id);
+              let result =
+                List.fold_left
+                  (fun acc (seq, stored, _) ->
+                    match acc with
+                    | Error _ as e -> e
+                    | Ok () ->
+                        Duck_db.session_message_insert_unchecked state.duck
+                          { Duck_db.sm_id = Message.id stored;
+                            sm_session_id = session_id;
+                            sm_type = Message.type_name stored;
+                            sm_seq = seq;
+                            sm_created = Message.time_created stored;
+                            sm_updated = Message.time_created stored;
+                            sm_data = duck_message_data stored })
+                  (Ok ()) indexed
+              in
+              match result with
+              | Ok () ->
+                  Duck_backend.persist "session_message" state;
+                  Ok ()
+              | Error msg -> Error (Invalid msg)
+            end)
+    in
+    let* () = written in
+    let old_hashes =
+      referenced_hashes store ("r.session_id = " ^ sql_text session_id)
+    in
+    let script =
+      "BEGIN IMMEDIATE;\nDELETE FROM session_asset WHERE session_id = "
+      ^ sql_text session_id ^ ";\n"
+      ^ release_refs_sql ("session_id = " ^ sql_text session_id)
+      ^ "\n"
+      ^ String.concat "\n"
+          (List.map
+             (fun (seq, stored, blobs) ->
+               blob_refs_sql store session_id seq stored blobs
+               ^ "\n" ^ asset_rows_sql store session_id seq stored)
+             indexed)
+      ^ "\nCOMMIT;"
+    in
+    let* _ = exec store script in
+    let cache = Hashtbl.create 64 in
+    List.iteri
+      (fun seq message ->
+        Hashtbl.replace cache (Message.id message) (message, seq))
+      history;
+    Hashtbl.replace store.saved_messages session_id cache;
     release_blob_files store old_hashes;
     Ok session
 
@@ -2529,6 +2829,16 @@ let remove_session store session_id =
     ignore
       (exec store
          "DELETE FROM codemode_repl_blob WHERE hash NOT IN (SELECT hash FROM codemode_repl_blob_ref);");
+    if Duck_backend.enabled () then
+      duck_with store (fun state ->
+          if state.broken = None then begin
+            List.iter
+              (fun id ->
+                ignore
+                  (Duck_db.session_message_delete_session state.duck id))
+              (session_id :: descendant_ids);
+            Duck_backend.persist "session_message" state
+          end);
     List.iter
       (fun id -> Hashtbl.remove store.saved_messages id)
       (session_id :: descendant_ids);
@@ -3228,7 +3538,7 @@ let instruction_fork_seed store ~parent_id ~child_id ~copied_seq =
   | _ -> ()
 
 (* Durable seq of one stored message (fork boundary copiedSeq). *)
-let message_seq store session_id message_id =
+let message_seq_sqlite store session_id message_id =
   match
     query_one store [ "seq" ]
       ("FROM session_message WHERE session_id = " ^ sql_text session_id
@@ -3236,6 +3546,14 @@ let message_seq store session_id message_id =
   with
   | Ok (Some [ Some raw ]) -> int_of_string_opt raw
   | _ -> None
+
+let message_seq store session_id message_id =
+  if not (Duck_backend.enabled ()) then
+    message_seq_sqlite store session_id message_id
+  else
+    duck_with store (fun state ->
+        if state.broken <> None then None
+        else Duck_db.session_message_seq_of state.duck session_id message_id)
 
 let instruction_epoch_start store session_id =
   match

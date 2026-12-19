@@ -73,7 +73,9 @@ let set_backend = Duck_backend.set_backend
 let extract_db_arg = Duck_backend.extract_db_arg
 let duck_enabled = Duck_backend.enabled
 
-let with_duck db f = Duck_backend.with_duck "kv" db f
+let with_duck db f =
+  Duck_backend.with_duck "kv" db.Sqlite_store.path
+    db.Sqlite_store.duck_token f
 let duck_persist state = Duck_backend.persist "kv" state
 
 let get db ?on_invalid key =

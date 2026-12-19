@@ -2959,7 +2959,7 @@ let persist registry script =
 let duck_persist registry f =
   match !(registry.db) with
   | Some db when Duck_backend.enabled () ->
-      Duck_backend.with_duck "machine" db (fun state ->
+      Duck_backend.with_duck "machine" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
           if state.broken = None then
             match f state.duck with
             | Ok _ -> Duck_backend.persist "machine" state
@@ -3053,7 +3053,7 @@ let attach_db registry db =
   (match
      if Duck_backend.enabled () then
        Ok
-         (Duck_backend.with_duck "machine" db (fun state ->
+         (Duck_backend.with_duck "machine" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
               if state.broken <> None then []
               else
                 List.map
@@ -3090,7 +3090,7 @@ let attach_db registry db =
   (match
      if Duck_backend.enabled () then
        Ok
-         (Duck_backend.with_duck "machine" db (fun state ->
+         (Duck_backend.with_duck "machine" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
               if state.broken <> None then []
               else
                 List.map

@@ -5,6 +5,15 @@
    ococ [kv] semantics on top.  Phase 2 widens the adapter bounds
    toward real kv demand (JSON values at KB scale, hundreds of keys):
    16 tables, 16 columns, 4096 rows per table, 64 KiB text cells.
+   Phase 6 widens again for session_message (message JSON at
+   KB-MB scale, unbounded row growth): 65536 rows per table,
+   1 MiB text cells.  Rows are stored newest-first internally so
+   insert stays O(1) at the row bound; [select_all] and the file
+   format keep insertion order.  Persistence is still a whole-file
+   rewrite per mutation: at 65536 small rows the file is ~4 MB and
+   one append+save costs a full serialize+write+fsync of it (see
+   docs/DUCK-DB.md phase 6 for measured numbers), so write cost
+   grows linearly with total stored bytes, not with the change.
    This is an adapter-level widening, ahead of the sci engine bounds;
    out-of-bound operations still fail honestly with [Error] instead
    of truncating or fabricating rows.
@@ -22,20 +31,30 @@ type cell = Null | Int of int64 | Text of string
 type table = {
   name : string;
   columns : string list;
+  (* newest first; use [select_all] for insertion order *)
   mutable rows : cell list list;
+  mutable row_count : int;
 }
 
-type db = { mutable tables : table list }
+type db = {
+  mutable tables : table list;
+  (* session_message index cache: id -> row cells, session_id ->
+     max seq.  Built lazily, updated by append/insert, dropped by
+     update/delete; without it append is a full scan and filling
+     to the 65536-row bound is quadratic. *)
+  mutable sm_index :
+    ((string, cell list) Hashtbl.t * (string, int) Hashtbl.t) option;
+}
 
 type error = string
 
 let max_tables = 16
 let max_columns = 16
-let max_rows = 4096
-let max_cell_bytes = 65536
+let max_rows = 65536
+let max_cell_bytes = 1048576
 let max_name_bytes = 63
 
-let open_db () = { tables = [] }
+let open_db () = { tables = []; sm_index = None }
 
 let find_table db name = List.find_opt (fun t -> t.name = name) db.tables
 
@@ -48,7 +67,7 @@ let create_table db name columns =
   else if List.length db.tables >= max_tables then
     Error ("over " ^ string_of_int max_tables ^ " tables")
   else begin
-    db.tables <- db.tables @ [ { name; columns; rows = [] } ];
+    db.tables <- db.tables @ [ { name; columns; rows = []; row_count = 0 } ];
     Ok ()
   end
 
@@ -68,27 +87,29 @@ let insert db name cells =
   | Some t ->
       if List.length cells <> List.length t.columns then
         Error "column count mismatch"
-      else if List.length t.rows >= max_rows then
+      else if t.row_count >= max_rows then
         Error ("over " ^ string_of_int max_rows ^ " rows")
       else
         match check_cells cells with
         | Error _ as e -> e
         | Ok () ->
-            t.rows <- t.rows @ [ cells ];
+            t.rows <- cells :: t.rows;
+            t.row_count <- t.row_count + 1;
             Ok ()
 
 let select_all db name =
   match find_table db name with
   | None -> Error ("no such table: " ^ name)
-  | Some t -> Ok t.rows
+  | Some t -> Ok (List.rev t.rows)
 
 let delete_where db name pred =
   match find_table db name with
   | None -> Error ("no such table: " ^ name)
   | Some t ->
-      let before = List.length t.rows in
+      let before = t.row_count in
       t.rows <- List.filter (fun row -> not (pred row)) t.rows;
-      Ok (before - List.length t.rows)
+      t.row_count <- List.length t.rows;
+      Ok (before - t.row_count)
 
 (* ---- kv semantics on top (lib/kv.ml shape) ---- *)
 
@@ -445,6 +466,226 @@ let event_sequence_upsert db aggregate_id seq ~only_raise =
   in
   event_sequence_put db aggregate_id seq' None
 
+(* ---- session_message semantics (phase 6) ----
+
+   Shape mirrors sqlite_store schema: session_message(id PK,
+   session_id, type, seq, time_created, time_updated, data).
+   The FK to session_v2(id) ON DELETE CASCADE is NOT enforced
+   here (session_v2 stays in sqlite; known gap, docs/DUCK-DB.md):
+   orphan rows are possible if a session row vanishes without
+   going through remove_session.  Unique (session_id, seq) and
+   id uniqueness are enforced.  [data] is the full message JSON
+   with assistant parts inline (the sqlite path splits parts
+   into session_part; the duck path has no session_part, and
+   decode merges inline content when no part rows exist). *)
+
+let session_message_table = "session_message"
+
+let session_message_init db =
+  match
+    create_table db session_message_table
+      [ "id"; "session_id"; "type"; "seq"; "time_created";
+        "time_updated"; "data" ]
+  with
+  | Ok () -> Ok ()
+  | Error _ when find_table db session_message_table <> None -> Ok ()
+  | Error _ as e -> e
+
+type session_message_row = {
+  sm_id : string;
+  sm_session_id : string;
+  sm_type : string;
+  sm_seq : int;
+  sm_created : int64;
+  sm_updated : int64;
+  sm_data : string;
+}
+
+let session_message_row_of_cells = function
+  | [ Text id; Text session_id; Text type_; Int seq; Int created;
+      Int updated; Text data ] ->
+      Some
+        { sm_id = id; sm_session_id = session_id; sm_type = type_;
+          sm_seq = Int64.to_int seq; sm_created = created;
+          sm_updated = updated; sm_data = data }
+  | _ -> None
+
+let session_message_cells row =
+  [ Text row.sm_id; Text row.sm_session_id; Text row.sm_type;
+    Int (Int64.of_int row.sm_seq); Int row.sm_created;
+    Int row.sm_updated; Text row.sm_data ]
+
+let session_message_all db =
+  match select_all db session_message_table with
+  | Error _ -> []
+  | Ok rows -> List.filter_map session_message_row_of_cells rows
+
+let session_message_index db =
+  match db.sm_index with
+  | Some index -> index
+  | None ->
+      let by_id = Hashtbl.create 1024 in
+      let max_seq = Hashtbl.create 64 in
+      List.iter
+        (fun r ->
+          Hashtbl.replace by_id r.sm_id (session_message_cells r);
+          let cur =
+            Option.value (Hashtbl.find_opt max_seq r.sm_session_id)
+              ~default:(-1)
+          in
+          if r.sm_seq > cur then
+            Hashtbl.replace max_seq r.sm_session_id r.sm_seq)
+        (session_message_all db);
+      let index = (by_id, max_seq) in
+      db.sm_index <- Some index;
+      index
+
+let session_message_index_add db row =
+  match db.sm_index with
+  | None -> ()
+  | Some (by_id, max_seq) ->
+      Hashtbl.replace by_id row.sm_id (session_message_cells row);
+      let cur =
+        Option.value (Hashtbl.find_opt max_seq row.sm_session_id)
+          ~default:(-1)
+      in
+      if row.sm_seq > cur then
+        Hashtbl.replace max_seq row.sm_session_id row.sm_seq
+
+let session_message_get db id =
+  let by_id, _ = session_message_index db in
+  match Hashtbl.find_opt by_id id with
+  | Some cells -> session_message_row_of_cells cells
+  | None -> None
+
+let session_message_seq_of db session_id id =
+  match session_message_get db id with
+  | Some r when r.sm_session_id = session_id -> Some r.sm_seq
+  | _ -> None
+
+(* Rows of one session in seq order; [desc] reverses, [type_]
+   filters, [limit] truncates after ordering (sqlite semantics). *)
+let session_message_list db session_id ?(desc = false) ?limit ?type_ () =
+  let rows =
+    session_message_all db
+    |> List.filter (fun r ->
+           r.sm_session_id = session_id
+           && (match type_ with None -> true | Some t -> r.sm_type = t))
+    |> List.stable_sort (fun a b -> compare a.sm_seq b.sm_seq)
+  in
+  let rows = if desc then List.rev rows else rows in
+  match limit with
+  | None -> rows
+  | Some n ->
+      let rec take n = function
+        | [] -> []
+        | _ :: _ when n <= 0 -> []
+        | x :: rest -> x :: take (n - 1) rest
+      in
+      take n rows
+
+(* Append with seq = max(seq)+1 for the session (first is 0),
+   mirroring append_message.  Duplicate id is an honest error. *)
+let session_message_append db ~id ~session_id ~type_ ~created ~data =
+  match check_cells [ Text id; Text session_id; Text type_; Text data ] with
+  | Error _ as e -> e
+  | Ok () -> (
+      let by_id, max_seq = session_message_index db in
+      if Hashtbl.mem by_id id then
+        Error ("session_message id exists: " ^ id)
+      else
+        let seq =
+          Option.value (Hashtbl.find_opt max_seq session_id) ~default:(-1)
+          + 1
+        in
+        let row =
+          { sm_id = id; sm_session_id = session_id; sm_type = type_;
+            sm_seq = seq; sm_created = created; sm_updated = created;
+            sm_data = data }
+        in
+        match insert db session_message_table (session_message_cells row) with
+        | Ok () ->
+            session_message_index_add db row;
+            Ok seq
+        | Error _ as e -> e)
+
+(* Insert at an explicit seq (save_session rewrite); duplicate
+   id or (session_id, seq) is an honest error. *)
+let session_message_insert db row =
+  match
+    check_cells
+      [ Text row.sm_id; Text row.sm_session_id; Text row.sm_type;
+        Text row.sm_data ]
+  with
+  | Error _ as e -> e
+  | Ok () ->
+      let by_id, _ = session_message_index db in
+      if Hashtbl.mem by_id row.sm_id then
+        Error ("session_message id exists: " ^ row.sm_id)
+      else if
+        List.exists
+          (fun r ->
+            r.sm_session_id = row.sm_session_id && r.sm_seq = row.sm_seq)
+          (session_message_all db)
+      then Error "session_message (session_id, seq) exists"
+      else
+        match insert db session_message_table (session_message_cells row) with
+        | Ok () ->
+            session_message_index_add db row;
+            Ok ()
+        | Error _ as e -> e
+
+(* Insert without duplicate scans; caller has pre-validated id
+   and (session_id, seq) uniqueness (save_session rewrite). *)
+let session_message_insert_unchecked db row =
+  match
+    check_cells
+      [ Text row.sm_id; Text row.sm_session_id; Text row.sm_type;
+        Text row.sm_data ]
+  with
+  | Error _ as e -> e
+  | Ok () -> (
+      match insert db session_message_table (session_message_cells row) with
+      | Ok () ->
+          session_message_index_add db row;
+          Ok ()
+      | Error _ as e -> e)
+
+(* UPDATE type/time_updated/data WHERE id AND session_id;
+   false when no such row (sqlite update_message semantics). *)
+let session_message_update db ~session_id ~id ~type_ ~updated ~data =
+  match check_cells [ Text type_; Text data ] with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db session_message_table with
+      | None -> Error ("no such table: " ^ session_message_table)
+      | Some t ->
+          let found = ref false in
+          t.rows <-
+            List.map
+              (fun cells ->
+                match session_message_row_of_cells cells with
+                | Some r when r.sm_id = id && r.sm_session_id = session_id ->
+                    found := true;
+                    session_message_cells
+                      { r with sm_type = type_; sm_updated = updated;
+                               sm_data = data }
+                | _ -> cells)
+              t.rows;
+          if !found then db.sm_index <- None;
+          Ok !found)
+
+let session_message_delete db id =
+  db.sm_index <- None;
+  Result.map (fun n -> n > 0)
+    (delete_where db session_message_table (function
+      | Text k :: _ -> k = id | _ -> false))
+
+let session_message_delete_session db session_id =
+  db.sm_index <- None;
+  delete_where db session_message_table (function
+    | _ :: Text s :: _ -> s = session_id | _ -> false)
+
 (* ---- persistence (phase 2): own format, atomic write ----
 
    Layout: magic "DUCKDB1\n", then u32be table count; per table:
@@ -475,7 +716,7 @@ let serialize db =
       put_str buf t.name;
       put_u32 buf (List.length t.columns);
       List.iter (put_str buf) t.columns;
-      put_u32 buf (List.length t.rows);
+      put_u32 buf t.row_count;
       List.iter
         (List.iter (function
           | Null -> Buffer.add_char buf '\000'
@@ -570,13 +811,13 @@ let deserialize data =
                       Text s
                   | _ -> raise (Corrupt "bad cell tag")))
         in
-        { name; columns; rows })
+        { name; columns; rows = List.rev rows; row_count = n_rows })
   in
   if !pos <> String.length body then raise (Corrupt "trailing bytes");
   let names = List.map (fun t -> t.name) tables in
   if List.length (List.sort_uniq String.compare names) <> List.length names
   then raise (Corrupt "duplicate table");
-  { tables }
+  { tables; sm_index = None }
 
 let save db path =
   let data = serialize db in

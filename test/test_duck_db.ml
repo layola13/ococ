@@ -38,10 +38,15 @@ let () =
   check "10KB value roundtrip" (Duck_db.kv_get db "big" = Some big);
   check "64KiB value accepted"
     (Duck_db.kv_set db ~now_ms:1L "max" (String.make 65536 'y') = Ok ());
-  check "over 64KiB rejected"
-    (is_error (Duck_db.kv_set db ~now_ms:1L "over" (String.make 65537 'y')));
+  (* phase 6 widened cell bound: 1 MiB *)
+  check "1MiB value accepted"
+    (Duck_db.kv_set db ~now_ms:1L "mib" (String.make 1048576 'y') = Ok ());
+  check "over 1MiB rejected"
+    (is_error
+       (Duck_db.kv_set db ~now_ms:1L "over" (String.make 1048577 'y')));
   check "rejected replace keeps old row"
-    (is_error (Duck_db.kv_set db ~now_ms:1L "big" (String.make 65537 'z'))
+    (is_error
+       (Duck_db.kv_set db ~now_ms:1L "big" (String.make 1048577 'z'))
      && Duck_db.kv_get db "big" = Some big);
   check "17 columns rejected"
     (is_error

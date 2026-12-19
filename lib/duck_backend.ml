@@ -2,8 +2,9 @@
 
    Opt-in trial backend (API-level experiment, not a merge-ready
    replacement): with the startup parameter [--db duck] (or
-   OPENCODE_KV_BACKEND=duck), the kv, machine, account_state, permission and
-   event_sequence tables run on Duck_db instead of sqlite; [--db sqlite] forces
+   OPENCODE_KV_BACKEND=duck), the kv, machine, account_state,
+   permission, event_sequence and session_message tables run on
+   Duck_db instead of sqlite; [--db sqlite] forces
    the sqlite path and without either the sqlite path is taken
    exactly as before.  Every other table stays in opencode.db and
    the duck file is our own format, not readable by sqlite
@@ -83,20 +84,26 @@ type state = {
 }
 
 let init_tables duck =
-  Result.bind (Duck_db.kv_init duck) (fun () ->
-      Result.bind (Duck_db.machine_init duck) (fun () ->
-          Result.bind (Duck_db.account_state_init duck) (fun () ->
-              Result.bind (Duck_db.permission_init duck) (fun () ->
-                  Result.map (fun () -> duck)
-                    (Duck_db.event_sequence_init duck)))))
+  let ( let* ) = Result.bind in
+  let* () = Duck_db.kv_init duck in
+  let* () = Duck_db.machine_init duck in
+  let* () = Duck_db.account_state_init duck in
+  let* () = Duck_db.permission_init duck in
+  let* () = Duck_db.event_sequence_init duck in
+  let* () = Duck_db.session_message_init duck in
+  Ok duck
 
-let file_of db =
+(* Path-based (phase 6): this module must not reference
+   Sqlite_store, because Sqlite_store itself now dispatches
+   session_message here and a cycle would not compile.  Callers
+   pass the store path plus a per-store identity token (for
+   [:memory:] isolation). *)
+let file_of db_path =
   match Sys.getenv_opt "OPENCODE_KV_DUCK_PATH" with
   | Some path when path <> "" -> Some path
   | _ ->
-      if db.Sqlite_store.path = ":memory:" || db.Sqlite_store.path = ""
-      then None
-      else Some (db.Sqlite_store.path ^ ".duck")
+      if db_path = ":memory:" || db_path = "" then None
+      else Some (db_path ^ ".duck")
 
 let make_state label file =
   let loaded =
@@ -123,15 +130,15 @@ let make_state label file =
    that file in this process); [:memory:] stores each get their
    own. *)
 let file_states : (string * state) list ref = ref []
-let memory_states : (Sqlite_store.t * state) list ref = ref []
+let memory_states : (unit ref * state) list ref = ref []
 let states_mutex = Mutex.create ()
 
-let state_of label db =
+let state_of label db_path token =
   Mutex.lock states_mutex;
   Fun.protect
     ~finally:(fun () -> Mutex.unlock states_mutex)
     (fun () ->
-      match file_of db with
+      match file_of db_path with
       | Some path -> (
           match List.assoc_opt path !file_states with
           | Some state -> state
@@ -141,12 +148,12 @@ let state_of label db =
               state)
       | None -> (
           match
-            List.find_opt (fun (store, _) -> store == db) !memory_states
+            List.find_opt (fun (tok, _) -> tok == token) !memory_states
           with
           | Some (_, state) -> state
           | None ->
               let state = make_state label None in
-              memory_states := (db, state) :: !memory_states;
+              memory_states := (token, state) :: !memory_states;
               state))
 
 let persist label state =
@@ -177,8 +184,8 @@ let reload label state =
    read-modify-write is atomic across duck processes and never
    clobbers another process's committed rows with a stale
    whole-file save. *)
-let with_duck label db f =
-  let state = state_of label db in
+let with_duck label db_path token f =
+  let state = state_of label db_path token in
   Mutex.lock state.mutex;
   Fun.protect
     ~finally:(fun () -> Mutex.unlock state.mutex)

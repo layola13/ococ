@@ -14,7 +14,7 @@ type t = { active_account_id : string option; active_org_id : string option }
 
 let get db =
   if Duck_backend.enabled () then
-    Duck_backend.with_duck "account_state" db (fun state ->
+    Duck_backend.with_duck "account_state" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken <> None then None
         else
           match Duck_db.account_state_get state.duck with
@@ -33,7 +33,7 @@ let get db =
 
 let set db state_value =
   if Duck_backend.enabled () then
-    Duck_backend.with_duck "account_state" db (fun state ->
+    Duck_backend.with_duck "account_state" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken = None then
           match
             Duck_db.account_state_set state.duck
@@ -61,7 +61,7 @@ let set db state_value =
 
 let clear db =
   if Duck_backend.enabled () then
-    Duck_backend.with_duck "account_state" db (fun state ->
+    Duck_backend.with_duck "account_state" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken = None then
           match Duck_db.account_state_clear state.duck with
           | Ok _ -> Duck_backend.persist "account_state" state

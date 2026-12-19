@@ -43,7 +43,7 @@ let verify_mode db_path =
   let db = Sqlite_store.make db_path in
   let account = Account_state.get db in
   let machines =
-    Duck_backend.with_duck "machine" db (fun state ->
+    Duck_backend.with_duck "machine" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         Duck_db.machine_all state.duck)
   in
   let kv = Kv.get db "shared" in
@@ -76,7 +76,7 @@ let () =
       (* duck: kv + machine + account_state share one file *)
       Kv.set_backend (Some Kv.Duck);
       Kv.set db "shared" (Json.String "v1");
-      Duck_backend.with_duck "machine" db (fun state ->
+      Duck_backend.with_duck "machine" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
           ignore
             (Duck_db.machine_insert_ignore state.duck ~now_ms:1000L "m1");
           ignore
@@ -92,7 +92,7 @@ let () =
       check "kv survives machine/account writes"
         (Kv.get db "shared" = Some (Json.String "v1"));
       let machines =
-        Duck_backend.with_duck "machine" db (fun state ->
+        Duck_backend.with_duck "machine" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
             Duck_db.machine_all state.duck)
       in
       check "machine row with key, insert-ignore dedup"
@@ -104,11 +104,11 @@ let () =
       in
       check "cross-process verify" (Sys.command cmd = 0);
       (* delete + clear persist in-process *)
-      Duck_backend.with_duck "machine" db (fun state ->
+      Duck_backend.with_duck "machine" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
           ignore (Duck_db.machine_delete state.duck "m1");
           Duck_backend.persist "machine" state);
       check "machine delete"
-        (Duck_backend.with_duck "machine" db (fun state ->
+        (Duck_backend.with_duck "machine" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
              Duck_db.machine_all state.duck)
         = []);
       Account_state.clear db;

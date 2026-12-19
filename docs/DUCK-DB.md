@@ -216,3 +216,43 @@ credential 只评估不切。
   存储）并定 FK 口径，不能同法直切。
 - 仍缺口：同库互读、FTS、FK 级联、4.14 全量构建、event
   行与 seq 跨后端原子、其余大表。
+
+## 第六阶段（2026-12-19，扩界 + session_message 接线）
+
+- 扩界（适配层）：行 4096→65536、格 64KiB→1MiB（表16/列16/
+  名63B 不变）。行存储改 newest-first + row_count，insert O(1)；
+  session_message 加 id/max-seq 索引缓存（append/get O(1)，
+  update/delete 失效重建），否则填满 65536 行是 O(n²)。
+- 整写成本实测（本机 5.3 独立 bench）：65536 小行文件
+  6.4MB，fill 0.17s、save 0.21s、load 0.10s；满表时单次
+  append+save 仍整文件重写 0.17s。1000×10KB 文件 10.3MB
+  save 0.16s/load 0.07s；100×1MiB 文件 104.9MB save 1.69s/
+  load 0.60s。即每次写成本 ∝ 全库字节数而非变更量，长会话
+  每条消息落盘都要重写整个 duck 文件——这是当前格式的
+  主要成本缺口，后续须增量/分片格式才能进主线量级。
+- session_message 接线：Duck_backend 改 path+token 形断与
+  Sqlite_store 的模块环（调用方同步）；sqlite_store 核心
+  append_message/messages/get_message/update_message/
+  delete_message/save_session/message_seq/remove_session 按
+  --db 分发，默认 sqlite 原样。duck 路径行在共享 duck 文件，
+  assistant parts 内联 data（无 session_part 行，decode 合并
+  内联 content），session_asset/blob_ref 索引维护仍走 sqlite
+  脚本，save_session 整历史重写 duck 行（预校验界、超界
+  诚实报错不半写）。
+- FK 不强制明记：session_message→session_v2 级联 duck 侧
+  不强制（remove_session 主动删 duck 行；绕过它的 session
+  删除会留孤儿行）。session_search FTS 触发器看不到 duck
+  行；直连 SQL join session_message 的读者（fork 边界、
+  asset revert 子查询、v1 migration、search 计数）仍读
+  sqlite、漏 duck 行。append 的 sqlite 侧脚本失败时 duck
+  行已落盘（跨后端非原子，同 event seq 空洞口径）。
+- 测试：新增 test_duck_session_message 独立编译 35/35 ok
+  （语义/分页/类型过滤/显式 seq/1MiB 格/65536 行界/整写
+  bench/共享文件 kv 共存/跨进程重开）；回归 test_duck_db
+  40/40、test_duck_kv 36/36、test_duck_tables 12/12、
+  test_duck_perm_event 25/25。sqlite_store 等大文件只做
+  5.3 解析检查 + diff 人工核对，未经 4.14 全量构建。
+- 仍缺口：同库互读、FTS、FK 级联、整写成本、直连 SQL
+  读者、session_part/session_v2 等其余大表、4.14 验证。
+- 下一步：4.14 环境全量构建 + sqlite_store 相关子集带
+  --db duck 跑；其后 session_part 或增量文件格式评估。

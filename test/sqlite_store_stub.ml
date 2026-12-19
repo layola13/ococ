@@ -33,6 +33,7 @@ type t = {
   mutable permission : perm_row list;
   event_seq : (string, int * string option) Hashtbl.t;
   mutable calls : int;
+  duck_token : unit ref;
 }
 
 let make path =
@@ -44,6 +45,7 @@ let make path =
     permission = [];
     event_seq = Hashtbl.create 16;
     calls = 0;
+    duck_token = ref ();
   }
 
 let hex_encode s =
