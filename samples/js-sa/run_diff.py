@@ -16,7 +16,23 @@ output below. Exit 0 when every sample is PASS or matches a
 recorded gap signature; anything else is FAIL (exit 1), so a
 changed divergence is loud instead of silently absorbed.
 
-Status (2026-12-20, subscription_models unit): eighteen
+Status (2026-12-20, free_models unit): nineteen
+samples, JS 19/19 byte-exact. The new one is
+ococ_free_models (lib/free_models.ml verbatim, 540
+lines, closure 32827 source lines across 36 modules;
+.sa 235090 lines, frontend main ab65a43), driving
+provider definition/auth methods, the disable-free
+switch, free/paid recognition, access/prepare
+transforms (signed-out public key, paid disabled,
+disable removal), available free order, default
+selection, catalog fetch URLs/request, SHA-256 body
+digest, fetch decode, refresh TTL/ETag rules and
+populate precedence; expected from stock OCaml
+4.14.1 (3112B), JS byte-exact, interp records the
+sa_thr_tls_get gap. bear pin still not landed
+(bear-ocaml-asm cf62ab5, G0 awaiting user release),
+so no spawn relink this unit. Earlier
+(subscription_models unit): eighteen
 samples, JS 18/18 byte-exact. The new one is
 ococ_subscription_models (lib/subscription_models.ml
 verbatim, 1182 lines, closure 33469 source lines across
@@ -614,6 +630,53 @@ SAMPLES = {
         b'other-status none\n'
         b'bad-body none\n'
         b'merge_settings {"a":1,"b":3,"c":4}\n'
+    ),
+    "ococ_free_models": (
+        b'def opencode OpenCode https://opencode.ai/v2/docs/console/models/ env=OPENCODE_API_KEY plugin=opencode.provider.opencode methods=device:oauth:OpenCode account,-:key:API key (service account)\n'
+        b'preferred big-pickle,deepseek-v4.1-flash-free,muse-spark-1.3-contributor-free\n'
+        b'disable <none> -> false\n'
+        b'disable 1 -> true\n'
+        b'disable true -> true\n'
+        b'disable TRUE -> true\n'
+        b'disable yes -> false\n'
+        b'disable 0 -> false\n'
+        b'disable  -> false\n'
+        b'decoded providers=3 models=10\n'
+        b'model big-pickle free=true paid=false enabled=true status=active\n'
+        b'model paid-1 free=false paid=true enabled=true status=active\n'
+        b'model nocost-1 free=true paid=false enabled=true status=active\n'
+        b'model deprecated-free free=true paid=false enabled=true status=deprecated\n'
+        b'access none=signed-out-free key=has-key connected=has-key disable=free-disabled empty=signed-out-free\n'
+        b'prepared activation=enabled apiKey=public models=newer-free,big-pickle,deepseek-v4.1-flash-free,muse-spark-1.3-contributor-free,paid-1(off),nocost-1,deprecated-free\n'
+        b'with-key apiKey=- paid_enabled=true\n'
+        b'disabled models=opencode/paid-1,opencode-go/go-paid,anthropic/claude-x\n'
+        b'available signed-out opencode\n'
+        b'free models opencode/big-pickle,opencode/deepseek-v4.1-flash-free,opencode/muse-spark-1.3-contributor-free,opencode/newer-free,opencode/nocost-1\n'
+        b'default signed-out opencode/big-pickle\n'
+        b'default paid-recent opencode/big-pickle\n'
+        b'default with-key opencode/paid-1\n'
+        b'default disable -\n'
+        b'urls https://models.opencode.ai/experimental/v2.0/api.json?type=chat,decision,image,video,realtime,embedding,transcription,speech&include=openai-codex,openai-chatgpt https://mirror.example/experimental/v2.0/api.json?type=chat,decision,image,video,realtime,embedding,transcription,speech&include=openai-codex,openai-chatgpt https://mirror.example/api.json\n'
+        b'fallback-default - ttl=300000 key=models-dev:v8:catalog meta=models-dev:v8:catalog:meta\n'
+        b'request https://models.opencode.ai/experimental/v2.0/api.json?type=chat,decision,image,video,realtime,embedding,transcription,speech&include=openai-codex,openai-chatgpt headers=User-Agent=opencode/2.5.1,If-None-Match="abc123"\n'
+        b'digest empty=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 abc=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad long=44f8354494a5ba03ba1792a8d3e9c534c47a9181980fde7a3f44b06ef2ae7c7f\n'
+        b'fetch 304 not-modified\n'
+        b'fetch 500 error models.dev fetch failed with status 500\n'
+        b'fetch empty empty\n'
+        b'fetch bad error Expected string key at line 1 column 2\n'
+        b'fetch ok updated providers=3 etag=e2 digest=7b5007333917e69560655412df7c3a70ebab6579655c36af6dfc726313ae1108\n'
+        b'refresh fresh=false stale=true forced=true other-version=true none=true\n'
+        b'revalidate etag=e2 forced=- none=-\n'
+        b'apply not-modified refreshed=false catalog=10 entry_at=5000\n'
+        b'apply empty refreshed=false catalog=10 entry_at=1000\n'
+        b'apply identical refreshed=false catalog=10 entry_at=5000\n'
+        b'apply changed refreshed=true catalog=0 entry_at=5000\n'
+        b'populate truetruetruetruetrue -> file\n'
+        b'populate falsetruetruetruetrue -> pending\n'
+        b'populate falsefalsetruetruetrue -> cache\n'
+        b'populate falsefalsefalsetruetrue -> bundled\n'
+        b'populate falsefalsefalsefalsetrue -> fetch\n'
+        b'populate falsefalsefalsefalsefalse -> empty\n'
     ),
     "floats": (
         b"pi=3.1415926536\n"
