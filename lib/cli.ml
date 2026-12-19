@@ -1236,6 +1236,49 @@ let clang_mode_of_args args =
    against this pin record, not a commit match. *)
 let clang_sa_pin = "54dc542"
 
+(* hello.sa 24-extern collision registry (komodo relay 67759,
+   measured 2026-12-19 against emit_c via a probe .sa declaring
+   the 16 exactly-named externs; the true 11856-line hello.sa
+   and hello-externs.txt live komodo-side and were not on this
+   machine, so the thr tls/mutex/cond + time instant/cpu ns
+   family (8 of 24) is registered unpinned by slot until the
+   extern list arrives). Classes: builtin = emit_c inline,
+   libc = direct libc link, core = SA_CORE_LINK mirrored,
+   weak-stub = SA_WEAK fatal stub (exit 1 when called),
+   name-collision = emit_c loud-rejects the whole file
+   (sa_modstate_get/set collide with emit_c internal helpers;
+   hello.sa cannot pass emit_c until that is resolved on the
+   ocaml-sci side or komodo renames), unpinned = name pending.
+   Gaps are registered/priced only; emit_c expansion is an
+   ocaml-sci-side decision. *)
+let clang_hello_extern_collision =
+  [
+    ("memmove", "libc");
+    ("memset", "libc");
+    ("mmap", "libc");
+    ("mprotect", "libc");
+    ("sys_argc", "builtin");
+    ("sys_argv", "builtin");
+    ("sys_exit", "builtin");
+    ("sa_env_get", "core");
+    ("sa_env_current_exe", "core");
+    ("sa_fd_write", "weak-stub");
+    ("sa_io_write_all", "core");
+    ("sa_last_errno", "weak-stub");
+    ("sa_modstate_get", "name-collision");
+    ("sa_modstate_set", "name-collision");
+    ("sa_signal_pending", "weak-stub");
+    ("sa_std_fs_file_seek", "core");
+    ("unpinned-thr-time-1", "unpinned");
+    ("unpinned-thr-time-2", "unpinned");
+    ("unpinned-thr-time-3", "unpinned");
+    ("unpinned-thr-time-4", "unpinned");
+    ("unpinned-thr-time-5", "unpinned");
+    ("unpinned-thr-time-6", "unpinned");
+    ("unpinned-thr-time-7", "unpinned");
+    ("unpinned-thr-time-8", "unpinned");
+  ]
+
 let clang_sa_version_ok out =
   let prefix = "sa ocaml-sci " in
   String.length out >= String.length prefix
