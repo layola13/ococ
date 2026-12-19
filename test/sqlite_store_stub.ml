@@ -60,6 +60,11 @@ type t = {
   blob_v2 : (string, string option list) Hashtbl.t;
   blob_ref_v2 :
     (string * string * string, string option list) Hashtbl.t;
+  (* phase 16 *)
+  codemode_repl_blob : (string, string option list) Hashtbl.t;
+  codemode_repl_blob_ref :
+    (string * string, string option list) Hashtbl.t;
+  codemode_repl_session : (string, string option list) Hashtbl.t;
   event_seq : (string, int * string option) Hashtbl.t;
   mutable calls : int;
   duck_token : unit ref;
@@ -92,6 +97,9 @@ let make path =
     blob_ref = Hashtbl.create 16;
     blob_v2 = Hashtbl.create 16;
     blob_ref_v2 = Hashtbl.create 16;
+    codemode_repl_blob = Hashtbl.create 16;
+    codemode_repl_blob_ref = Hashtbl.create 16;
+    codemode_repl_session = Hashtbl.create 16;
     event_seq = Hashtbl.create 16;
     calls = 0;
     duck_token = ref ();
@@ -304,6 +312,13 @@ let blob_v2_columns =
 
 let blob_ref_v2_columns =
   [ "session_id"; "message_id"; "blob_id"; "seq" ]
+
+let codemode_repl_blob_columns = [ "hash"; "bytes"; "data" ]
+let codemode_repl_blob_ref_columns = [ "session_id"; "hash" ]
+
+let codemode_repl_session_columns =
+  [ "session_id"; "visible_seq"; "root_blob"; "bytes"; "metadata";
+    "time_updated" ]
 
 let cols_of all_columns row columns =
   List.map
@@ -961,6 +976,120 @@ let exec store script =
       | id :: _ -> Hashtbl.remove store.session_asset id
       | [] -> ());
       Ok []
+
+  | _ when starts_with "INSERT INTO codemode_repl_session" script -> (
+      (* commit upsert (MAX visible_seq) or fork copy SELECT;
+         values form carries literals, copy form names ids *)
+      if contains_sub script "SELECT" then
+        match literals script with
+        | target :: source :: _ -> (
+            match
+              Hashtbl.find_opt store.codemode_repl_session source
+            with
+            | Some row ->
+                Hashtbl.replace store.codemode_repl_session target
+                  (Some target :: List.tl row);
+                Ok []
+            | None -> Ok [])
+        | _ -> Ok []
+      else
+        match values_of script with
+        | [ Some sid; seq; root; bytes; metadata; updated ] ->
+            let seq =
+              if contains_sub script "MAX(visible_seq" then
+                match
+                  Hashtbl.find_opt store.codemode_repl_session sid
+                with
+                | Some old
+                  when int_of_opt (List.nth old 1)
+                       > int_of_opt seq ->
+                    List.nth old 1
+                | _ -> seq
+              else seq
+            in
+            Hashtbl.replace store.codemode_repl_session sid
+              [ Some sid; seq; root; bytes; metadata; updated ];
+            Ok []
+        | _ -> Ok [])
+  | _ when starts_with "DELETE FROM codemode_repl_session" script
+    -> (
+      match literals script with
+      | sid :: _ -> Hashtbl.remove store.codemode_repl_session sid
+      | [] -> ());
+      Ok []
+  | _ when starts_with "INSERT OR IGNORE INTO codemode_repl_blob_ref" script
+    -> (
+      if contains_sub script "SELECT" then
+        match literals script with
+        | target :: source :: _ ->
+            Hashtbl.fold
+              (fun (s, h) _ acc ->
+                if s = source then (target, h) :: acc else acc)
+              store.codemode_repl_blob_ref []
+            |> List.iter (fun ((t, h) as k) ->
+                   if not (Hashtbl.mem store.codemode_repl_blob_ref k)
+                   then
+                     Hashtbl.replace store.codemode_repl_blob_ref k
+                       [ Some t; Some h ]);
+            Ok []
+        | _ -> Ok []
+      else
+        match values_of script with
+        | [ Some sid; Some hash ] as row ->
+            if
+              not
+                (Hashtbl.mem store.codemode_repl_blob_ref
+                   (sid, hash))
+            then
+              Hashtbl.replace store.codemode_repl_blob_ref
+                (sid, hash) row;
+            Ok []
+        | _ -> Ok [])
+  | _
+    when starts_with "DELETE FROM codemode_repl_blob_ref" script
+    -> (
+      match literals script with
+      | sid :: _ ->
+          let doomed =
+            Hashtbl.fold
+              (fun ((s, _) as k) _ acc ->
+                if s = sid then k :: acc else acc)
+              store.codemode_repl_blob_ref []
+          in
+          List.iter
+            (Hashtbl.remove store.codemode_repl_blob_ref)
+            doomed
+      | [] -> ());
+      Ok []
+  | _
+    when starts_with "DELETE FROM codemode_repl_blob WHERE hash NOT IN"
+           script ->
+      let referenced =
+        Hashtbl.fold
+          (fun (_, h) _ acc -> h :: acc)
+          store.codemode_repl_blob_ref []
+      in
+      let doomed =
+        Hashtbl.fold
+          (fun hash _ acc ->
+            if List.mem hash referenced then acc else hash :: acc)
+          store.codemode_repl_blob []
+      in
+      List.iter (Hashtbl.remove store.codemode_repl_blob) doomed;
+      Ok []
+  | _
+    when starts_with "INSERT OR REPLACE INTO codemode_repl_blob"
+           script -> (
+      match values_of script with
+      | Some hash :: _ as row when List.length row = 3 ->
+          Hashtbl.replace store.codemode_repl_blob hash row;
+          Ok []
+      | _ -> Ok [])
+  | _ when starts_with "DELETE FROM codemode_repl_blob" script -> (
+      match literals script with
+      | hash :: _ -> Hashtbl.remove store.codemode_repl_blob hash
+      | [] -> ());
+      Ok []
   | _ when starts_with "INSERT OR REPLACE INTO artifact" script -> (
       match values_of script with
       | Some id :: _ as row when List.length row = 14 ->
@@ -1290,6 +1419,27 @@ let query_one store _columns rest =
             Ok (Some (cols_of automation_columns row _columns))
         | None -> Ok None)
     | [] -> Ok None
+  else if starts_with "FROM codemode_repl_session" rest then
+    match literals rest with
+    | sid :: _ -> (
+        match Hashtbl.find_opt store.codemode_repl_session sid with
+        | Some row ->
+            Ok
+              (Some
+                 (cols_of codemode_repl_session_columns row
+                    _columns))
+        | None -> Ok None)
+    | [] -> Ok None
+  else if starts_with "FROM codemode_repl_blob" rest then
+    match literals rest with
+    | hash :: _ -> (
+        match Hashtbl.find_opt store.codemode_repl_blob hash with
+        | Some row ->
+            Ok
+              (Some
+                 (cols_of codemode_repl_blob_columns row _columns))
+        | None -> Ok None)
+    | [] -> Ok None
   else if starts_with "FROM blob_ref_v2" rest then
     match literals rest with
     | blob_id :: _ ->
@@ -1547,6 +1697,44 @@ let query store _columns rest =
           |> List.map (fun row ->
                  cols_of session_asset_columns row _columns))
     | [] -> Ok []
+  else if starts_with "FROM codemode_repl_session" rest then
+    Ok
+      (Hashtbl.fold
+         (fun _ row acc -> row :: acc)
+         store.codemode_repl_session []
+      |> List.sort (fun a b ->
+             String.compare
+               (Option.value (List.nth a 0) ~default:"")
+               (Option.value (List.nth b 0) ~default:""))
+      |> List.map (fun row ->
+             cols_of codemode_repl_session_columns row _columns))
+  else if starts_with "FROM codemode_repl_blob_ref" rest then
+    match literals rest with
+    | sid :: _ ->
+        Ok
+          (Hashtbl.fold
+             (fun (s, _) row acc ->
+               if s = sid then row :: acc else acc)
+             store.codemode_repl_blob_ref []
+          |> List.sort (fun a b ->
+                 String.compare
+                   (Option.value (List.nth a 1) ~default:"")
+                   (Option.value (List.nth b 1) ~default:""))
+          |> List.map (fun row ->
+                 cols_of codemode_repl_blob_ref_columns row
+                   _columns))
+    | [] -> Ok []
+  else if starts_with "FROM codemode_repl_blob" rest then
+    Ok
+      (Hashtbl.fold
+         (fun _ row acc -> row :: acc)
+         store.codemode_repl_blob []
+      |> List.sort (fun a b ->
+             String.compare
+               (Option.value (List.nth a 0) ~default:"")
+               (Option.value (List.nth b 0) ~default:""))
+      |> List.map (fun row ->
+             cols_of codemode_repl_blob_columns row _columns))
   else if starts_with "FROM artifact" rest then
     Ok
       (Hashtbl.fold (fun _ row acc -> row :: acc) store.artifact []

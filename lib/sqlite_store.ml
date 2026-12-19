@@ -3242,8 +3242,20 @@ let remove_session_sqlite store session_id =
                    duck (phase 14); delete rows explicitly. *)
                 ignore
                   (Duck_db.session_asset_delete_session state.duck
-                     id))
+                     id);
+                (* codemode_repl FK CASCADE not enforced on
+                   duck (phase 16); delete rows explicitly,
+                   GC unreferenced blobs after the loop. *)
+                ignore
+                  (Duck_db.codemode_repl_session_delete state.duck
+                     id);
+                ignore
+                  (Duck_db.codemode_repl_blob_ref_delete_session
+                     state.duck id))
               (session_id :: descendant_ids);
+            ignore
+              (Duck_db.codemode_repl_blob_delete_unreferenced
+                 state.duck);
             Duck_backend.persist "session_message" state
           end);
     List.iter
@@ -3295,7 +3307,16 @@ let remove_session store session_id =
                 ignore (Duck_db.job_delete_session state.duck id);
                 ignore
                   (Duck_db.session_asset_delete_session state.duck
-                     id))
+                     id);
+                (* codemode_repl FK CASCADE not enforced on
+                   duck (phase 16); delete rows explicitly,
+                   GC unreferenced blobs after the loop. *)
+                ignore
+                  (Duck_db.codemode_repl_session_delete state.duck
+                     id);
+                ignore
+                  (Duck_db.codemode_repl_blob_ref_delete_session
+                     state.duck id))
               (session_id :: descendant_ids);
             Duck_backend.persist "session_v2" state
           end);

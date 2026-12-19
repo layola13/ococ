@@ -65,7 +65,7 @@ type db = {
 
 type error = string
 
-let max_tables = 32
+let max_tables = 40
 let max_columns = 40
 let max_rows = 65536
 let max_cell_bytes = 1048576
@@ -2943,6 +2943,183 @@ let blob_ref_v2_delete_session db session_id =
 let blob_ref_v2_delete_blob db blob_id =
   delete_where db blob_ref_v2_table (function
     | [ _; _; Text b; _ ] -> b = blob_id
+    | _ -> false)
+
+
+(* ---- codemode_repl family (phase 16) ---- *)
+
+let codemode_repl_blob_table = "codemode_repl_blob"
+let codemode_repl_blob_columns = [ "hash"; "bytes"; "data" ]
+let codemode_repl_blob_init db =
+  p15_init db codemode_repl_blob_table codemode_repl_blob_columns
+
+type codemode_repl_blob_row = {
+  crb_hash : string; crb_bytes : int64; crb_data : string;
+}
+
+let codemode_repl_blob_cells r =
+  [ Text r.crb_hash; Int r.crb_bytes; Text r.crb_data ]
+
+let codemode_repl_blob_row_of_cells = function
+  | [ Text hash; Int bytes; Text data ] ->
+      Some { crb_hash = hash; crb_bytes = bytes; crb_data = data }
+  | _ -> None
+
+let codemode_repl_blob_all db =
+  p15_all db codemode_repl_blob_table
+    codemode_repl_blob_row_of_cells
+
+let codemode_repl_blob_get db hash =
+  List.find_opt (fun r -> r.crb_hash = hash)
+    (codemode_repl_blob_all db)
+
+let codemode_repl_blob_list db =
+  codemode_repl_blob_all db
+  |> List.sort (fun a b -> String.compare a.crb_hash b.crb_hash)
+
+(* data over the 1MiB cell bound errors and keeps the old row *)
+let codemode_repl_blob_put db row =
+  p15_put db codemode_repl_blob_table
+    (codemode_repl_blob_cells row)
+    (function Text hash :: _ -> hash = row.crb_hash | _ -> false)
+
+let codemode_repl_blob_delete db hash =
+  p15_delete db codemode_repl_blob_table (function
+    | Text k :: _ -> k = hash
+    | _ -> false)
+
+let codemode_repl_blob_ref_table = "codemode_repl_blob_ref"
+let codemode_repl_blob_ref_columns = [ "session_id"; "hash" ]
+let codemode_repl_blob_ref_init db =
+  p15_init db codemode_repl_blob_ref_table
+    codemode_repl_blob_ref_columns
+
+type codemode_repl_blob_ref_row = {
+  crr_session_id : string; crr_hash : string;
+}
+
+let codemode_repl_blob_ref_cells r =
+  [ Text r.crr_session_id; Text r.crr_hash ]
+
+let codemode_repl_blob_ref_row_of_cells = function
+  | [ Text session_id; Text hash ] ->
+      Some { crr_session_id = session_id; crr_hash = hash }
+  | _ -> None
+
+let codemode_repl_blob_ref_all db =
+  p15_all db codemode_repl_blob_ref_table
+    codemode_repl_blob_ref_row_of_cells
+
+let codemode_repl_blob_ref_list_session db session_id =
+  codemode_repl_blob_ref_all db
+  |> List.filter (fun r -> r.crr_session_id = session_id)
+  |> List.sort (fun a b -> String.compare a.crr_hash b.crr_hash)
+
+(* INSERT OR IGNORE by (session_id, hash) *)
+let codemode_repl_blob_ref_put db row =
+  if
+    List.exists
+      (fun r ->
+        r.crr_session_id = row.crr_session_id
+        && r.crr_hash = row.crr_hash)
+      (codemode_repl_blob_ref_all db)
+  then Ok ()
+  else
+    insert db codemode_repl_blob_ref_table
+      (codemode_repl_blob_ref_cells row)
+
+let codemode_repl_blob_ref_delete_session db session_id =
+  delete_where db codemode_repl_blob_ref_table (function
+    | Text s :: _ -> s = session_id
+    | _ -> false)
+
+let codemode_repl_blob_ref_copy_session db ~source_id ~target_id =
+  codemode_repl_blob_ref_list_session db source_id
+  |> List.fold_left
+       (fun acc r ->
+         Result.bind acc (fun () ->
+             codemode_repl_blob_ref_put db
+               { crr_session_id = target_id; crr_hash = r.crr_hash }))
+       (Ok ())
+
+(* GC: blob rows no ref names any more *)
+let codemode_repl_blob_delete_unreferenced db =
+  let referenced =
+    List.map (fun r -> r.crr_hash) (codemode_repl_blob_ref_all db)
+  in
+  delete_where db codemode_repl_blob_table (function
+    | Text hash :: _ -> not (List.mem hash referenced)
+    | _ -> false)
+
+let codemode_repl_session_table = "codemode_repl_session"
+
+let codemode_repl_session_columns =
+  [ "session_id"; "visible_seq"; "root_blob"; "bytes"; "metadata";
+    "time_updated" ]
+
+let codemode_repl_session_init db =
+  p15_init db codemode_repl_session_table
+    codemode_repl_session_columns
+
+type codemode_repl_session_row = {
+  crs_session_id : string;
+  crs_visible_seq : int64;
+  crs_root_blob : string;
+  crs_bytes : int64;
+  crs_metadata : string option;
+  crs_updated : int64;
+}
+
+let codemode_repl_session_cells r =
+  [ Text r.crs_session_id; Int r.crs_visible_seq;
+    Text r.crs_root_blob; Int r.crs_bytes; p15_opt r.crs_metadata;
+    Int r.crs_updated ]
+
+let codemode_repl_session_row_of_cells = function
+  | [ Text session_id; Int visible_seq; Text root_blob; Int bytes;
+      metadata; Int updated ] ->
+      Some
+        { crs_session_id = session_id;
+          crs_visible_seq = visible_seq; crs_root_blob = root_blob;
+          crs_bytes = bytes; crs_metadata = p15_unopt metadata;
+          crs_updated = updated }
+  | _ -> None
+
+let codemode_repl_session_all db =
+  p15_all db codemode_repl_session_table
+    codemode_repl_session_row_of_cells
+
+let codemode_repl_session_get db session_id =
+  List.find_opt (fun r -> r.crs_session_id = session_id)
+    (codemode_repl_session_all db)
+
+let codemode_repl_session_list db =
+  codemode_repl_session_all db
+  |> List.sort (fun a b ->
+         String.compare a.crs_session_id b.crs_session_id)
+
+(* repl commit upsert: visible_seq never moves backwards;
+   root_blob over the 1MiB cell bound errors, old row kept *)
+let codemode_repl_session_commit db row =
+  let row =
+    match codemode_repl_session_get db row.crs_session_id with
+    | Some old when old.crs_visible_seq > row.crs_visible_seq ->
+        { row with crs_visible_seq = old.crs_visible_seq }
+    | _ -> row
+  in
+  p15_put db codemode_repl_session_table
+    (codemode_repl_session_cells row)
+    (function Text id :: _ -> id = row.crs_session_id | _ -> false)
+
+(* fork copy: exact row under the target id *)
+let codemode_repl_session_put db row =
+  p15_put db codemode_repl_session_table
+    (codemode_repl_session_cells row)
+    (function Text id :: _ -> id = row.crs_session_id | _ -> false)
+
+let codemode_repl_session_delete db session_id =
+  p15_delete db codemode_repl_session_table (function
+    | Text k :: _ -> k = session_id
     | _ -> false)
 
 (* ---- persistence: DUCKDB2 append-only log (phase 7) ----

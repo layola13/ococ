@@ -128,6 +128,9 @@ let init_tables duck =
   let* () = Duck_db.blob_ref_init duck in
   let* () = Duck_db.blob_v2_init duck in
   let* () = Duck_db.blob_ref_v2_init duck in
+  let* () = Duck_db.codemode_repl_blob_init duck in
+  let* () = Duck_db.codemode_repl_blob_ref_init duck in
+  let* () = Duck_db.codemode_repl_session_init duck in
   Ok duck
 
 (* Path-based (phase 6): this module must not reference

@@ -1666,10 +1666,7 @@ let repl_delete_row host ~session_id =
   match host.repl_db with
   | None -> ()
   | Some db ->
-      ignore
-        (Sqlite_store.exec db
-           ("DELETE FROM codemode_repl_session WHERE session_id = "
-           ^ Sqlite_store.sql_text session_id ^ ";"))
+      ignore (Codemode_repl_store.session_delete db session_id)
 
 (* repl.ts saveRow: one row per session, metadata {mode, build}.
    Save failures keep the in-memory bindings (dirty retry next
@@ -1777,15 +1774,13 @@ let repl_commit host ~session_id bindings =
           | None -> 0
         in
         ignore
-          (Sqlite_store.exec db
-             (Printf.sprintf
-                "INSERT INTO codemode_repl_session (session_id, visible_seq, root_blob, bytes, metadata, time_updated) VALUES (%s, %d, %s, %d, %s, %Ld) ON CONFLICT(session_id) DO UPDATE SET visible_seq = MAX(visible_seq, excluded.visible_seq), root_blob = excluded.root_blob, bytes = excluded.bytes, metadata = excluded.metadata, time_updated = excluded.time_updated;"
-                (Sqlite_store.sql_text session_id)
-                visible_seq
-                (Sqlite_store.sql_text root)
-                (String.length root)
-                (Sqlite_store.sql_text metadata)
-                (Message.now_ms ())))
+          (Codemode_repl_store.session_commit db
+             { Duck_db.crs_session_id = session_id;
+               crs_visible_seq = Int64.of_int visible_seq;
+               crs_root_blob = root;
+               crs_bytes = Int64.of_int (String.length root);
+               crs_metadata = Some metadata;
+               crs_updated = Message.now_ms () })
 
 (* repl.ts restore: mode/build mismatch or an undecodable root
    discards the row (fresh + replaced); a DB read error keeps it. *)
@@ -1793,16 +1788,11 @@ let repl_load host ~session_id =
   match host.repl_db with
   | None -> []
   | Some db -> (
-      match
-        Sqlite_store.query_one db [ "root_blob"; "metadata" ]
-          ("FROM codemode_repl_session WHERE session_id = "
-          ^ Sqlite_store.sql_text session_id)
-      with
-      | Error _ -> []
-      | Ok None -> []
-      | Ok (Some [ Some root; metadata ]) ->
+      match Codemode_repl_store.session_get db session_id with
+      | None -> []
+      | Some row ->
           let metadata_ok =
-            match metadata with
+            match row.Duck_db.crs_metadata with
             | Some text -> (
                 match Json.parse text with
                 | Ok json -> (
@@ -1820,12 +1810,11 @@ let repl_load host ~session_id =
             repl_delete_row host ~session_id;
             [])
           else
-            (match repl_root_decode root with
+            (match repl_root_decode row.crs_root_blob with
              | Some bindings -> bindings
              | None ->
                  repl_delete_row host ~session_id;
-                 [])
-      | Ok (Some _) -> [])
+                 []))
 
 let repl_get host ~session_id =
   repl_register_host host;
@@ -1896,18 +1885,7 @@ let repl_forget host ~session_id =
   Mutex.unlock host.repl_mutex
 
 let repl_delete_persisted db ~session_id =
-  ignore
-    (Sqlite_store.exec db
-       ("DELETE FROM codemode_repl_session WHERE session_id = "
-       ^ Sqlite_store.sql_text session_id ^ ";"));
-  ignore
-    (Sqlite_store.exec db
-       ("DELETE FROM codemode_repl_blob_ref WHERE session_id = "
-       ^ Sqlite_store.sql_text session_id ^ ";"));
-  (* Blob rows no session references any more are released. *)
-  ignore
-    (Sqlite_store.exec db
-       "DELETE FROM codemode_repl_blob WHERE hash NOT IN (SELECT hash FROM codemode_repl_blob_ref);")
+  Codemode_repl_store.delete_persisted db ~session_id
 
 (* repl.ts releaseSession: forget + delete persisted state. *)
 let repl_release_session host db ~session_id =
@@ -1918,17 +1896,7 @@ let repl_release_session host db ~session_id =
    at or after [seq] (revert commit boundary). *)
 let repl_release_from host db ~session_id ~seq =
   repl_forget host ~session_id;
-  match
-    Sqlite_store.query_one db [ "visible_seq" ]
-      ("FROM codemode_repl_session WHERE session_id = "
-      ^ Sqlite_store.sql_text session_id)
-  with
-  | Ok (Some [ Some visible ]) -> (
-      match int_of_string_opt visible with
-      | Some visible when visible >= seq ->
-          repl_delete_persisted db ~session_id
-      | _ -> ())
-  | _ -> ()
+  ignore (Codemode_repl_store.release_from db ~session_id ~seq)
 
 (* repl.ts fork: share the source snapshot + blob refs with the
    target when forked at or after its latest cell
@@ -1938,30 +1906,8 @@ let repl_fork host db ~source_id ~target_id ~through_seq =
   | None -> ()
   | Some through_seq ->
       repl_forget host ~session_id:target_id;
-      if source_id <> target_id then
-        match
-          Sqlite_store.query_one db [ "visible_seq" ]
-            ("FROM codemode_repl_session WHERE session_id = "
-            ^ Sqlite_store.sql_text source_id)
-        with
-        | Ok (Some [ Some visible ]) -> (
-            match int_of_string_opt visible with
-            | Some visible when visible <= through_seq ->
-                repl_delete_persisted db ~session_id:target_id;
-                ignore
-                  (Sqlite_store.exec db
-                     (Printf.sprintf
-                        "INSERT INTO codemode_repl_session (session_id, visible_seq, root_blob, bytes, metadata, time_updated) SELECT %s, visible_seq, root_blob, bytes, metadata, time_updated FROM codemode_repl_session WHERE session_id = %s ON CONFLICT(session_id) DO UPDATE SET visible_seq = excluded.visible_seq, root_blob = excluded.root_blob, bytes = excluded.bytes, metadata = excluded.metadata, time_updated = excluded.time_updated;"
-                        (Sqlite_store.sql_text target_id)
-                        (Sqlite_store.sql_text source_id)));
-                ignore
-                  (Sqlite_store.exec db
-                     (Printf.sprintf
-                        "INSERT OR IGNORE INTO codemode_repl_blob_ref (session_id, hash) SELECT %s, hash FROM codemode_repl_blob_ref WHERE session_id = %s;"
-                        (Sqlite_store.sql_text target_id)
-                        (Sqlite_store.sql_text source_id)))
-            | _ -> ())
-        | _ -> ()
+      Codemode_repl_store.fork db ~source_id ~target_id
+        ~through_seq
 
 (* repl.ts isEmpty (persisted side): no row, or a row from another
    mode/build, counts empty. *)
@@ -1975,23 +1921,22 @@ let repl_is_empty host db ~session_id =
   Mutex.unlock host.repl_mutex;
   if warm then false
   else
-    match
-      Sqlite_store.query_one db [ "metadata" ]
-        ("FROM codemode_repl_session WHERE session_id = "
-        ^ Sqlite_store.sql_text session_id)
-    with
-    | Ok (Some [ Some text ]) -> (
-        match Json.parse text with
-        | Ok json -> (
-            match message_of_json json with
-            | Message.Object fields ->
-                List.assoc_opt "mode" fields
-                <> Some (Message.String (repl_mode_key host))
-                || List.assoc_opt "build" fields
-                   <> Some (Message.String repl_build)
-            | _ -> true)
-        | Error _ -> true)
-    | _ -> true
+    match Codemode_repl_store.session_get db session_id with
+    | Some row -> (
+        match row.Duck_db.crs_metadata with
+        | Some text -> (
+            match Json.parse text with
+            | Ok json -> (
+                match message_of_json json with
+                | Message.Object fields ->
+                    List.assoc_opt "mode" fields
+                    <> Some (Message.String (repl_mode_key host))
+                    || List.assoc_opt "build" fields
+                       <> Some (Message.String repl_build)
+                | _ -> true)
+            | Error _ -> true)
+        | None -> true)
+    | None -> true
 
 (* OCaml codemode only: creating a host never spawns Bun/Node.
    [?runtime] is accepted and ignored for call-site compatibility

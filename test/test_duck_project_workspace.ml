@@ -16,7 +16,7 @@
    all/remove and workspace upsert/touch/remove (stub), duck
    project ensure insert-ignore/upsert conflict semantics/
    full-row import/commands/all, duck workspace upsert keeping
-   created_at/touch/remove, table bound 32, shared-file
+   created_at/touch/remove, table bound 40, shared-file
    coexistence with kv+permission (no clobber), persistence
    across processes, --db sqlite forcing.  The Sqlite_store
    upsert_project/get_project dispatch cannot compile standalone
@@ -119,7 +119,7 @@ let () =
         (Project_store.get db "sproj" = None);
       check "no duck file on sqlite path"
         (not (Sys.file_exists (db_path ^ ".duck")));
-      (* table bound widened to 32 (phase 10) *)
+      (* table bound widened to 40 (phase 16) *)
       let bound_db = Duck_db.open_db () in
       let rec make_tables n =
         if n = 0 then Ok ()
@@ -131,9 +131,9 @@ let () =
           | Ok () -> make_tables (n - 1)
           | Error _ as e -> e
       in
-      check "table bound 32 accepted" (make_tables 32 = Ok ());
-      check "table bound 33 rejected"
-        (match Duck_db.create_table bound_db "t33" [ "id" ] with
+      check "table bound 40 accepted" (make_tables 40 = Ok ());
+      check "table bound 41 rejected"
+        (match Duck_db.create_table bound_db "t41" [ "id" ] with
          | Error _ -> true
          | Ok () -> false);
       (* duck paths, shared file with kv + permission *)

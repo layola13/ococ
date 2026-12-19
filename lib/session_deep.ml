@@ -102,58 +102,15 @@ let repl_cancel session_id = !repl_cancel_hook session_id
 let repl_forget session_id = !repl_forget_hook session_id
 
 let repl_delete_persisted db session_id =
-  ignore
-    (Sqlite_store.exec db
-       ("DELETE FROM codemode_repl_session WHERE session_id = "
-       ^ Sqlite_store.sql_text session_id ^ ";"));
-  ignore
-    (Sqlite_store.exec db
-       ("DELETE FROM codemode_repl_blob_ref WHERE session_id = "
-       ^ Sqlite_store.sql_text session_id ^ ";"));
-  ignore
-    (Sqlite_store.exec db
-       "DELETE FROM codemode_repl_blob WHERE hash NOT IN (SELECT hash FROM codemode_repl_blob_ref);")
+  Codemode_repl_store.delete_persisted db ~session_id
 
 let repl_fork_sql db ~source_id ~target_id ~through_seq =
   repl_forget target_id;
-  if source_id <> target_id then
-    match
-      Sqlite_store.query_one db [ "visible_seq" ]
-        ("FROM codemode_repl_session WHERE session_id = "
-        ^ Sqlite_store.sql_text source_id)
-    with
-    | Ok (Some [ Some visible ]) -> (
-        match int_of_string_opt visible with
-        | Some visible when visible <= through_seq ->
-            repl_delete_persisted db target_id;
-            ignore
-              (Sqlite_store.exec db
-                 (Printf.sprintf
-                    "INSERT INTO codemode_repl_session (session_id, visible_seq, root_blob, bytes, metadata, time_updated) SELECT %s, visible_seq, root_blob, bytes, metadata, time_updated FROM codemode_repl_session WHERE session_id = %s ON CONFLICT(session_id) DO UPDATE SET visible_seq = excluded.visible_seq, root_blob = excluded.root_blob, bytes = excluded.bytes, metadata = excluded.metadata, time_updated = excluded.time_updated;"
-                    (Sqlite_store.sql_text target_id)
-                    (Sqlite_store.sql_text source_id)));
-            ignore
-              (Sqlite_store.exec db
-                 (Printf.sprintf
-                    "INSERT OR IGNORE INTO codemode_repl_blob_ref (session_id, hash) SELECT %s, hash FROM codemode_repl_blob_ref WHERE session_id = %s;"
-                    (Sqlite_store.sql_text target_id)
-                    (Sqlite_store.sql_text source_id)))
-        | _ -> ())
-    | _ -> ()
+  Codemode_repl_store.fork db ~source_id ~target_id ~through_seq
 
 let repl_release_from_sql db ~session_id ~seq =
   repl_forget session_id;
-  match
-    Sqlite_store.query_one db [ "visible_seq" ]
-      ("FROM codemode_repl_session WHERE session_id = "
-      ^ Sqlite_store.sql_text session_id)
-  with
-  | Ok (Some [ Some visible ]) -> (
-      match int_of_string_opt visible with
-      | Some visible when visible >= seq ->
-          repl_delete_persisted db session_id
-      | _ -> ())
-  | _ -> ()
+  ignore (Codemode_repl_store.release_from db ~session_id ~seq)
 
 (* projector.ts repl.fork for the fork paths that do not go
    through Session_deep.fork (run/mini, ACP): share the snapshot

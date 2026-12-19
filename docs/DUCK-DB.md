@@ -808,3 +808,60 @@ credential 只评估不切。
 - 下一步：codemode_repl 家族小表同法；或 session_part
   接线评估；或 4.14 环境全量构建 + 相关子集带
   --db duck 跑。
+
+## 第十六阶段（2026-12-19，codemode_repl 家族接线）
+
+- 表界 32→40 明记：本阶段后已接三十表，全 schema 33 表，
+  旧界差 1 表不够全量，扩至 40 留余量；旧测试
+  table bound 断言同步 40 受/41 拒。
+- codemode_repl_session（6 列，session_id PK，FK
+  session_v2 CASCADE）：真实调用方 codemode_exec
+  commit/load/delete/release/fork/is_empty 与 session_deep
+  fork/release_from/delete 改走新增
+  lib/codemode_repl_store.ml 分发，默认 sqlite SQL 原样
+  （commit upsert visible_seq MAX 不回退）、--db duck 走
+  共享 duck 文件。root_blob sqlite 无界 blob，duck 是
+  Text 格受 1MiB 格界：超界 commit 报错保旧行，调用方
+  原有 dirty-retry 语义承接，不截断。
+- codemode_repl_blob（3 列，hash PK，data blob）与
+  codemode_repl_blob_ref（2 列，(session_id,hash) PK，FK
+  session_v2 CASCADE）：blob put/get/list/delete、ref
+  INSERT OR IGNORE/list/delete_session 同法分发；
+  delete_persisted/fork/release_from 复合形单后端操作，
+  无引用 blob GC 同 sqlite 脚本。FK CASCADE duck 侧不
+  强制，remove_session duck 块显式删三表行+GC。
+- Duck_db 加三表 init/行语义，Duck_backend init_tables
+  同步建三十表（共享文件不互踩，表界 40），stub 同步
+  扩展三表（commit MAX/fork copy/ref ignore/GC 镜像）。
+- 测试：新增 test_duck_codemode_repl 独立编译 44/44 ok
+  （默认 sqlite 与 duck 双路径 session commit seq 不回退/
+  list/delete、blob NUL、ref ignore、fork 边界、release
+  边界、GC、duck 超界 root_blob/data 报错保旧行、共享
+  文件 kv 共存、跨进程重开、--db sqlite 强制）；回归
+  test_duck_db 67/67、test_duck_kv 36/36、test_duck_tables
+  12/12、test_duck_perm_event 25/25、
+  test_duck_session_message 35/35、test_duck_session_v2
+  26/26、test_duck_search 15/15、
+  test_duck_project_workspace 23/23、
+  test_duck_pd_worktree_space 31/31、
+  test_duck_instruction_inbox 26/26、test_duck_blob_job
+  40/40、test_duck_account_event_asset 50/50、
+  test_duck_artifact_blob 61/61。codemode_exec/
+  session_deep/sqlite_store 5.3 解析检查通过；未经 4.14
+  全量构建（同前）。
+- 其余表盘点（33 表）：已接 duck 三十表 kv/machine/
+  account_state/permission/event_sequence/session_message/
+  session_v2/project/workspace/project_directory/worktree/
+  space/instruction_entry/instruction_state/session_inbox/
+  instruction_blob/job/account/control_account/event/
+  session_asset/artifact/automation/blob/blob_ref/blob_v2/
+  blob_ref_v2/codemode_repl_blob/codemode_repl_blob_ref/
+  codemode_repl_session；未接 3 表 credential（评估
+  不切）/env_secret（评估不切）/session_part。
+- 仍缺口：同库互读、FTS 同序、FK 级联与 sqlite FK
+  父行检查、blob_refs_sql 与 automation_rewake 直连
+  sqlite 漏 duck 行、切前 sqlite 存量行不迁移、root_blob/
+  data 与 JSON 格 1MiB 界、session_part、4.14 验证、
+  扫描无索引成本。
+- 下一步：session_part 接线评估；或 4.14 环境全量构建 +
+  相关子集带 --db duck 跑。
