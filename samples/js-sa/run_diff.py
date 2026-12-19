@@ -16,7 +16,20 @@ output below. Exit 0 when every sample is PASS or matches a
 recorded gap signature; anything else is FAIL (exit 1), so a
 changed divergence is loud instead of silently absorbed.
 
-Status (2026-12-19, provider_anthropic unit): fifteen samples.
+Status (2026-12-19, api_with unit): sixteen samples.
+The new one is ococ_api_with (lib/api_with.ml verbatim, 403
+lines, closure 20223 source lines across 27 modules, the
+largest ococ subset yet; .sa 108081 lines, frontend main
+ab65a43), driving Api.with language/media merging (query,
+capabilities one level deep, compatibility, options with
+native deep-merge, by-model layers, explicit-undefined
+ignored, lazy base URL), request_url/compile_http,
+resolve_api_key's full source matrix, normalize (system
+messages folded to escaped <system-update> user text, tool
+namespaces flattened), run_custom (finished / incomplete /
+not-custom) and compile_custom. JS passes byte-exact; interp
+records the sa_thr_tls_get gap. Earlier (provider_anthropic
+unit): fifteen samples.
 The new one is ococ_provider_anthropic (lib/provider_anthropic.ml
 verbatim, 1933 lines, closure global_paths + json + message +
 mime + provider_error + stream + turn + which_util +
@@ -424,6 +437,35 @@ SAMPLES = {
         b'event finish tool-calls\n'
         b'finish usage in=1550 out=240 noncached=1200 cache_read=300 cache_write=50 reasoning=- total=1790 ctx=- cost=- source=-\n'
         b'sse overloaded error overloaded_error: Overloaded\n'
+    ),
+    "ococ_api_with": (
+        b'url https://api.example.com/v1/chat/completions?api-version=2024-01&trace=on&beta=1\n'
+        b'caps {"vision":false,"tools":{"supported":true,"max":16},"audio":true}\n'
+        b'compat {"strict":false}\n'
+        b'options {"temperature":0.9,"native":{"seed":7,"tier":"b"}}\n'
+        b'options-big {"temperature":1.5,"native":{"seed":7,"tier":"a"}}\n'
+        b'options-small {"temperature":0.2,"native":{"seed":7,"tier":"a"}}\n'
+        b'lazy-url https://lazy.example.com/x\n'
+        b'compile-http InvalidRequest: prov/nb needs a baseURL\n'
+        b'media-headers x-app=ococ,x-drop=1,x-new=2\n'
+        b'media-options {"temperature":0.2,"native":{"seed":7,"tier":"a"}}\n'
+        b'key request ok sk-req\n'
+        b'key request-empty Authentication: Missing auth credential: apiKey\n'
+        b'key request-redacted Authentication: The API key is the "<redacted>" placeholder a printed key leaves\n'
+        b'key explicit ok sk-prov\n'
+        b'key env ok sk-env\n'
+        b'key env-unset ok none\n'
+        b'key keyless ok none\n'
+        b'key token ok none\n'
+        b'key custom ok none\n'
+        b'msg user <system-update>\\nbe &lt;careful&gt; &amp; kind\\n</system-update>\n'
+        b'msg user hello\n'
+        b'tools fs_read\n'
+        b'stream key=sk-env msgs=2\n'
+        b'run-custom ok 2 events\n'
+        b'run-truncated Provider: incomplete-stream\n'
+        b'run-not-custom Provider: not a custom API\n'
+        b'compile-custom mine mine prov {"messages":[{"role":"system"},{"role":"user"}]}\n'
     ),
     "floats": (
         b"pi=3.1415926536\n"
