@@ -16,7 +16,24 @@ output below. Exit 0 when every sample is PASS or matches a
 recorded gap signature; anything else is FAIL (exit 1), so a
 changed divergence is loud instead of silently absorbed.
 
-Status (2026-12-19, file_io/unix_env/ococ_json unit): nine
+Status (2026-12-19, message/permission/project unit): twelve
+samples. The three new ones are generated with komodo frontend
+main adb7b61 (0.1.35): ococ_message (lib/message.ml verbatim,
+574 lines), ococ_permission (lib/json.ml + lib/message.ml +
+lib/permission.ml verbatim, 2348 lines, the largest ococ subset
+yet) and project (multi-file: project_src/ ledger.mli/.ml +
+report.ml + main.ml, ocamldep-ordered units with stock-ocamlc
+.cmi files, frontend multi-file mode). The 0.1.35 frontend runs
+main on its own large-stack thread, so every generated program
+now starts through sa_sigprocmask + sa_thr_create/join;
+emit_js implements them single-threaded (virtual mask cell,
+create runs the entry synchronously, join returns its result)
+plus 64 bytes of committed slack past the heap top (the random
+seed reads an i64 at buf+60 of a 64-byte stack buf). All twelve
+pass byte-exact on the JS side; interp records the store-base
+gap on the older samples and unknown-extern sa_thr_tls_get on
+the three new ones (no thr surface in the sunny-js
+interpreter yet). Earlier (file_io/unix_env/ococ_json unit): nine
 samples. The three new ones are generated with komodo frontend
 main dadc027 (the first six with 3a2bd5c): file_io (write/
 append/read/stat/remove in a fresh cwd), unix_env (getenv/
@@ -142,6 +159,121 @@ SAMPLES = {
         b"error=Unexpected character '}' at line 1 column 7\n"
         b'esc="quote\\" back\\\\ tab\\t"\n'
     ),
+    "ococ_message": (
+        b'model=claude-sonnet provider=anthropic variant=high roundtrip=anthropic/claude-sonnet#high\n'
+        b'model2=openai/gpt-5 variant=-\n'
+        b'bad "noslash" rejected: Invalid model reference: noslash\n'
+        b'bad "/leading" rejected: Invalid model reference: /leading\n'
+        b'bad "prov/" rejected: Invalid model reference: prov/\n'
+        b'bad "prov/id#" rejected: Invalid model reference: prov/id#\n'
+        b'bad "prov#x/id" rejected: Invalid model reference: prov#x/id\n'
+        b'err1=provider.free-limit err2=unknown\n'
+        b'normalize rate-limit -> provider.rate-limit\n'
+        b'normalize quota -> provider.quota\n'
+        b'normalize context-overflow -> provider.invalid-request\n'
+        b'normalize auth -> provider.auth\n'
+        b'normalize content-filter -> provider.content-filter\n'
+        b'normalize internal -> provider.internal\n'
+        b'normalize unknown-provider -> provider.unknown\n'
+        b'normalize invalid-output -> provider.invalid-output\n'
+        b'normalize timeout -> provider.transport\n'
+        b'normalize provider-configuration -> unknown\n'
+        b'normalize weird-kind -> provider.weird-kind\n'
+        b'normalize provider.auth -> provider.auth\n'
+        b'normalize aborted -> aborted\n'
+        b'user type=user id=msg_1 at=1000 text=hello pipeline\n'
+        b'assistant type=assistant text=answer done\n'
+        b'content reasoning\n'
+        b'content text\n'
+        b'content tool\n'
+        b'content text\n'
+        b'settled call_2 bash status=error err=aborted/Tool execution interrupted inputs=0 meta=none\n'
+        b'settled call_3 edit status=error err=aborted/Tool execution interrupted inputs=1 meta=1\n'
+        b'settled text keep\n'
+        b'loc type=location-switched llm=The working directory has been changed to /home/dev/project.\n'
+        b'shell type=shell llm=[The following shell command was executed by the user:\n'
+        b'\n'
+        b'Command:\n'
+        b'ls -la\n'
+        b'\n'
+        b'Output:\n'
+        b'total 0\n'
+        b']\n'
+        b'bg llm=<none>\n'
+        b'title len=100 tail=...\n'
+        b'uni title bytes=195\n'
+        b'short title=short\n'
+        b'id shape prefix=msg_ len=30 ses prefix=ses_ len=30\n'
+    ),
+    "ococ_permission": (
+        b'match "read" ~ "read" = true\n'
+        b'match "read" ~ "rea?" = true\n'
+        b'match "read" ~ "rea" = false\n'
+        b'match "src/main.ml" ~ "src/*.ml" = true\n'
+        b'match "src/lib/main.ml" ~ "src/*.ml" = true\n'
+        b'match "src/lib/main.ml" ~ "src/*" = true\n'
+        b'match ".env" ~ "*.env" = true\n'
+        b'match ".env.local" ~ "*.env.*" = true\n'
+        b'match ".env.example" ~ "*.env.example" = true\n'
+        b'match "anything" ~ "*" = true\n'
+        b'match "" ~ "*" = true\n'
+        b'match "" ~ "?" = false\n'
+        b'match "a" ~ "?" = true\n'
+        b'match "ab" ~ "?" = false\n'
+        b'match "shell" ~ "sh*ll" = true\n'
+        b'match "README.md" ~ "*.MD" = false\n'
+        b'match icase README.md ~ *.MD = true\n'
+        b'eval read src/main.ml -> allow (read *)\n'
+        b'eval read .env -> ask (read *.env)\n'
+        b'eval read .env.example -> allow (read *.env.example)\n'
+        b'eval read secrets/key.pem -> deny (read secrets/*)\n'
+        b'eval edit src/main.ml -> allow (edit src/*)\n'
+        b'eval edit docs/readme.md -> deny (* *)\n'
+        b'eval subagent explore -> deny (subagent *)\n'
+        b'eval question * -> deny (* *)\n'
+        b'eval webfetch https://example.com -> allow (webfetch *)\n'
+        b'eval_all read [ok; .env] = ask\n'
+        b'eval_all read [ok; ok2] = allow\n'
+        b'denied subagent=true has_deny read=true\n'
+        b'rules_of_json count=2\n'
+        b'json eval shell "git status" -> allow\n'
+        b'json eval shell "rm -rf /" -> deny\n'
+        b'json eval shell "ls" -> ask\n'
+        b'json eval question "*" -> allow\n'
+        b'normalize write -> edit\n'
+        b'normalize patch -> edit\n'
+        b'normalize apply_patch -> edit\n'
+        b'normalize task -> subagent\n'
+        b'normalize bash -> shell\n'
+        b'normalize read -> read\n'
+        b'normalize experimental_image_generate -> generate_image\n'
+        b'expand read /home/dev/notes/*.md allow\n'
+        b'expand edit /home/dev/docs/* ask\n'
+        b'expand shell ~/bin/* allow\n'
+        b'expand read /home/dev allow\n'
+        b'site https://example.com/path?q=1 -> [https://example.com; https://example.com/*]\n'
+        b'site http://sub.example.com:8080/a -> [http://sub.example.com:8080; http://sub.example.com:8080/*]\n'
+        b'site https://*.example.com/x -> []\n'
+        b'site not a url -> [not a url]\n'
+        b'decide read-src allowed\n'
+        b'decide read-secret denied permission=read resources=[secrets/key.pem] rules=6\n'
+        b'decide edit-docs denied permission=edit resources=[docs/readme.md] rules=2\n'
+        b'decide edit-docs-ask asking action=edit required=false\n'
+        b'decide edit-docs-saved allowed\n'
+        b'metadata_json={"count":3,"ratio":0.5,"flags":[true,null],"nested":{"k":"v"}}\n'
+        b'per id prefix=per_ len=30\n'
+    ),
+    "project": (
+        b'accounts=2 total=+1415\n'
+        b'cash balance=+875 entries=3\n'
+        b'  +1000 opening\n'
+        b'  -250 rent share\n'
+        b'  +125 refund\n'
+        b'savings balance=+540 entries=2\n'
+        b'  +500 transfer in\n'
+        b'  +40 interest\n'
+        b'missing balance=0\n'
+    ),
     "floats": (
         b"pi=3.1415926536\n"
         b"1234.567800 1234.57 1.234568e+03 1.234e-05\n"
@@ -179,8 +311,16 @@ def classify(name, expected, interp, js):
     j_rc, j_out, j_err = js
     if i_rc == 0 and j_rc == 0 and i_out == expected and j_out == expected:
         return "PASS"
-    interp_gap = (i_rc == 233 and b"PANIC: code=105" in i_out + i_err) or (
-        i_rc == 1 and b"store base is not a pointer" in i_out + i_err
+    interp_gap = (
+        (i_rc == 233 and b"PANIC: code=105" in i_out + i_err)
+        or (i_rc == 1 and b"store base is not a pointer" in i_out + i_err)
+        # 0.1.35-frontend samples start through the thread
+        # bootstrap; the sunny-js interpreter has no sa_thr_*
+        # surface yet (bear side), JS side must still pass exact.
+        or (
+            i_rc == 1
+            and b"unknown extern 'sa_thr_" in i_out + i_err
+        )
     )
     js_gap = j_rc == 1 and b"sa-js: out of memory" in j_err
     if interp_gap and j_rc == 0 and j_out == expected:

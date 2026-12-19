@@ -3210,13 +3210,16 @@ let js_migration_failure =
 (* --js (user order 2026-12-19, explicit exception to the no-JS
    direction in AGENTS.md): opt-in JS backend on the
    OCaml -> SA -> JS pipeline (ocaml--sa --js), NOT a Bun/Node
-   host. Default off: without --js every JS codemode program
-   keeps the migration error above, byte-identical. The SA->JS
-   emit path is not wired yet (pending bear interface alignment:
-   ocaml->sa coverage and which SA interface head to build on),
-   so with --js a JS program fails loud with this diagnostic
-   instead of running or silently falling back. The cli sets
-   this from the global --js flag at startup; OPENCODE_CODEMODE
+   host. Compile-time target selection (muse ruling
+   2026-12-19, DM 68366): the JS artifact is built ahead of time
+   (release/build-js.sh) and run by a JS runtime; the default
+   native build is unchanged, and [--js] on a native binary only
+   forward-launches the already-built artifact (cli.ml). So a
+   JS codemode program reaching this native execution layer was
+   not compiled into the JS target: it fails loud with this
+   diagnostic instead of running or silently falling back.
+   Default off: without --js every JS codemode program keeps
+   the migration error above, byte-identical. OPENCODE_CODEMODE
    still only selects the program language, it does not enable
    the backend. *)
 let js_backend_enabled = ref false
@@ -3227,10 +3230,13 @@ let js_backend_is_enabled () = !js_backend_enabled
 
 let js_backend_pending_diagnostic =
   diagnostic "ExecutionFailure"
-    "--js JS backend (OCaml -> SA -> JS pipeline) is not wired \
-     yet: pending bear interface alignment (ocaml->sa coverage, \
-     SA interface head). The JS codemode program was not run; \
-     no Bun/Node host is spawned and there is no silent fallback."
+    "--js JS backend (OCaml -> SA -> JS pipeline) is a \
+     compile-time target: this native build cannot run JS \
+     codemode programs. Build the JS artifact with \
+     release/build-js.sh and run it under a JS runtime (or start \
+     the native binary with --js to forward to the already-built \
+     artifact). The JS codemode program was not run; no Bun/Node \
+     host is spawned and there is no silent fallback."
 
 let js_backend_pending_failure =
   Failure

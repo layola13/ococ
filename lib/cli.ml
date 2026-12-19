@@ -19,7 +19,7 @@ let global_flags =
       "  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)";
       "  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)";
       "  --print-logs                                                        Print logs to stderr (server logs require --standalone)";
-      "  --js                                                                Enable the JS backend (OCaml -> SA -> JS pipeline; opt-in, default off)";
+      "  --js                                                                Run the JS-target build (compile-time target, OCaml -> SA -> JS; forwards to the already-built JS artifact, OPENCODE_JS_ARTIFACT)";
     ]
 
 let server_global_flags =
@@ -1232,11 +1232,21 @@ let print_logs_start args =
      with Sys_error _ | Unix.Unix_error _ -> ())
 
 (* --js global flag (opt-in JS backend, OCaml -> SA -> JS):
-   scanned once at startup like --print-logs so the state reaches
-   the codemode execution layer before any command runs. Last
-   occurrence wins; [--] stops the scan. Default off, so without
-   --js behavior is identical to the no-JS build. *)
-let js_flag_start args =
+   compile-time target selection (muse ruling 2026-12-19,
+   DM 68366). The JS artifact is produced when ococ is built
+   with the JS backend (release/build-js.sh: komodo ocaml-sa
+   frontend -> SA -> emit_js) and run by a JS runtime; the
+   default native build is unchanged. A native binary cannot
+   become the JS build at runtime, so [--js] on it only
+   forward-launches the already-built JS artifact: the path in
+   OPENCODE_JS_ARTIFACT, else opencode.mjs / main.mjs /
+   opencode.js next to the executable, under OPENCODE_JS_RUNTIME
+   (default node), with the [--js] tokens stripped. No artifact
+   is a loud startup failure, never a silent native fallback.
+   Scanned once at startup like --print-logs. Last occurrence
+   wins; [--] stops the scan. Default off, so without --js
+   behavior is identical to the no-JS build. *)
+let js_flag_scan args =
   let rec scan state = function
     | [] | "--" :: _ -> state
     | "--js" :: rest -> scan true rest
@@ -1252,7 +1262,65 @@ let js_flag_start args =
         else if name = "--no-js" then scan false rest
         else scan state rest
   in
-  Codemode_exec.set_js_backend_enabled (scan false args)
+  scan false args
+
+let js_flag_start args =
+  let enabled = js_flag_scan args in
+  Codemode_exec.set_js_backend_enabled enabled;
+  enabled
+
+let strip_js_flags args =
+  let rec go seen_dashdash acc = function
+    | [] -> List.rev acc
+    | "--" :: rest when not seen_dashdash ->
+        go true ("--" :: acc) rest
+    | arg :: rest when not seen_dashdash ->
+        let name, _ = split_eq arg in
+        if name = "--js" || name = "--no-js" then go false acc rest
+        else go false (arg :: acc) rest
+    | arg :: rest -> go seen_dashdash (arg :: acc) rest
+  in
+  go false [] args
+
+let js_artifact_candidates () =
+  match Sys.getenv_opt "OPENCODE_JS_ARTIFACT" with
+  | Some path when path <> "" -> [ path ]
+  | _ ->
+      let dir = Filename.dirname Sys.executable_name in
+      List.map (Filename.concat dir)
+        [ "opencode.mjs"; "main.mjs"; "opencode.js" ]
+
+let js_forward_launch args =
+  let candidates = js_artifact_candidates () in
+  match List.find_opt Sys.file_exists candidates with
+  | None ->
+      prerr_endline
+        ("--js selects the JS-target build (compile-time target, \
+          OCaml -> SA -> JS); this native binary can only forward \
+          to an already-built JS artifact, and none was found \
+          (looked for: "
+        ^ String.concat ", " candidates
+        ^ "). Build it with release/build-js.sh and set \
+           OPENCODE_JS_ARTIFACT to the artifact path. Nothing was \
+           run; there is no silent native fallback.");
+      1
+  | Some artifact ->
+      let runtime =
+        match Sys.getenv_opt "OPENCODE_JS_RUNTIME" with
+        | Some path when path <> "" -> path
+        | _ -> "node"
+      in
+      let forwarded = strip_js_flags args in
+      (try
+         Unix.execvp runtime
+           (Array.of_list (runtime :: artifact :: forwarded))
+       with Unix.Unix_error (error, _, _) ->
+         prerr_endline
+           (Printf.sprintf
+              "--js: could not launch JS runtime %s for artifact \
+               %s: %s. Nothing was run."
+              runtime artifact (Unix.error_message error));
+         1)
 
 let print_logs_failed cause =
   match !print_logs_state with
@@ -26963,21 +27031,27 @@ let rec run argv =
   (* Arm the startup dependency gate; a real startup command
      flushes it after argument parsing (flush_deps_gate). *)
   deps_gate_pending := true;
-  (match Array.to_list argv with
-   | _ :: args ->
-       (* global.ts acquire creates the global directories on
-          every start, including --help/--version. *)
-       Global_paths.ensure_dirs (Global_paths.current ());
-       (* Diagnostic log file (OPENCODE_DEBUG_LOG=1 or
-          --log-level debug|all): path printed to stderr. *)
-       Debug_log.init ~args ~version ();
-       js_flag_start args;
-       print_logs_start args
-   | [] -> ());
-  match Array.to_list argv with
-  | [] -> 1
-  | [ _ ] -> guard (fun () -> root_command [])
-  | _ :: args -> guard (fun () -> dispatch_with_precheck dispatch args)
+  let js_forward =
+    match Array.to_list argv with
+    | _ :: args ->
+        (* global.ts acquire creates the global directories on
+           every start, including --help/--version. *)
+        Global_paths.ensure_dirs (Global_paths.current ());
+        (* Diagnostic log file (OPENCODE_DEBUG_LOG=1 or
+           --log-level debug|all): path printed to stderr. *)
+        Debug_log.init ~args ~version ();
+        let js_enabled = js_flag_start args in
+        print_logs_start args;
+        if js_enabled then Some (js_forward_launch args) else None
+    | [] -> None
+  in
+  match js_forward with
+  | Some code -> code
+  | None -> (
+      match Array.to_list argv with
+      | [] -> 1
+      | [ _ ] -> guard (fun () -> root_command [])
+      | _ :: args -> guard (fun () -> dispatch_with_precheck dispatch args))
 
 and dispatch = function
   | "run" :: rest -> run_command rest
