@@ -1,14 +1,17 @@
-(* Instruction entry/state rows, duck-db phase 12.
+(* Instruction entry/state/blob rows, duck-db phases 12-13.
 
    Dispatches on the shared [--db duck|sqlite] backend like
    permission/event_sequence: default sqlite SQL unchanged,
-   [--db duck] stores instruction_entry and instruction_state
-   rows in the shared duck file.  instruction_blob (hash ->
-   JSON value) is NOT wired this phase and stays in sqlite, so
-   a duck instruction_state row dereferences through sqlite
-   blobs (cross-backend, known gap, docs/DUCK-DB.md).  FK to
-   session_v2 ON DELETE CASCADE is not enforced on the duck
-   path; remove_session deletes duck rows explicitly. *)
+   [--db duck] stores instruction_entry, instruction_state and
+   (phase 13) instruction_blob rows in the shared duck file, so
+   a duck instruction_state row now dereferences through duck
+   blobs (the phase-12 cross-backend gap is closed; blobs
+   written to sqlite before the switch are not migrated and
+   miss on the duck path).  FK to session_v2 ON DELETE CASCADE
+   is not enforced on the duck path; remove_session deletes
+   duck entry/state rows explicitly.  instruction_blob has no
+   FK and no session scope (content-addressed, shared), so
+   remove_session never deletes blobs, same as sqlite. *)
 
 type entry_row = Duck_db.instruction_entry_row
 type state_row = Duck_db.instruction_state_row
@@ -196,3 +199,47 @@ let state_insert_ignore db row =
             row.is_epoch_start row.is_through_seq
             (Sqlite_store.sql_text row.is_initial)
             (Sqlite_store.sql_text row.is_current)))
+
+(* instruction_blob (phase 13): hash -> JSON value, value
+   nullable.  [blob_get] returns the value; a missing row and a
+   NULL value both read as None, as the sqlite caller treated
+   them.  [blob_put] is INSERT OR REPLACE; an over-bound duck
+   write is dropped with a stderr note (honest bound, same as
+   state_save_current), never truncated. *)
+let blob_get db hash =
+  if Duck_backend.enabled () then
+    with_duck db (fun state ->
+        if state.broken <> None then None
+        else
+          match Duck_db.instruction_blob_get state.duck hash with
+          | Some row -> row.Duck_db.ib_value
+          | None -> None)
+  else
+    match
+      Sqlite_store.query_one db [ "value" ]
+        ("FROM instruction_blob WHERE hash = "
+        ^ Sqlite_store.sql_text hash)
+    with
+    | Ok (Some [ value ]) -> value
+    | _ -> None
+
+let blob_put db hash value =
+  if Duck_backend.enabled () then
+    with_duck db (fun state ->
+        if state.broken = None then
+          match
+            Duck_db.instruction_blob_put state.duck
+              { Duck_db.ib_hash = hash; ib_value = value }
+          with
+          | Ok () -> Duck_backend.persist "instruction" state
+          | Error msg ->
+              Printf.eprintf
+                "instruction duck backend: blob put dropped: %s\n%!"
+                msg)
+  else
+    ignore
+      (Sqlite_store.exec db
+         ("INSERT OR REPLACE INTO instruction_blob (hash, value) \
+           VALUES ("
+         ^ Sqlite_store.sql_text hash ^ ", "
+         ^ Sqlite_store.sql_text_opt value ^ ");"))

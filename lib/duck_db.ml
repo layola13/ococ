@@ -1740,6 +1740,226 @@ let session_inbox_delete_session db session_id =
       | Some r -> r.si_session_id = session_id
       | None -> false)
 
+(* ---- instruction_blob (phase 13) ---- *)
+
+let instruction_blob_table = "instruction_blob"
+
+let instruction_blob_columns = [ "hash"; "value" ]
+
+let instruction_blob_init db =
+  match
+    create_table db instruction_blob_table instruction_blob_columns
+  with
+  | Ok () -> Ok ()
+  | Error _ when find_table db instruction_blob_table <> None -> Ok ()
+  | Error _ as e -> e
+
+type instruction_blob_row = {
+  ib_hash : string;
+  ib_value : string option;
+}
+
+let instruction_blob_cells r =
+  [ Text r.ib_hash;
+    (match r.ib_value with Some s -> Text s | None -> Null) ]
+
+let instruction_blob_row_of_cells = function
+  | [ Text hash; value ] ->
+      Some
+        { ib_hash = hash;
+          ib_value =
+            (match value with Text s -> Some s | _ -> None) }
+  | _ -> None
+
+let instruction_blob_all db =
+  match select_all db instruction_blob_table with
+  | Error _ -> []
+  | Ok rows -> List.filter_map instruction_blob_row_of_cells rows
+
+let instruction_blob_get db hash =
+  List.find_opt (fun r -> r.ib_hash = hash) (instruction_blob_all db)
+
+(* INSERT OR REPLACE INTO instruction_blob (hash, value): the
+   whole row is replaced (value may become NULL).  Row position
+   is kept, unlike sqlite REPLACE's delete+insert; unobservable,
+   reads are by hash only.  No FK, no session scope: blobs are
+   content-addressed and shared, remove_session never deletes
+   them (same as sqlite). *)
+let instruction_blob_put db row =
+  match check_cells (instruction_blob_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db instruction_blob_table with
+      | None -> Error ("no such table: " ^ instruction_blob_table)
+      | Some t -> (
+          match instruction_blob_get db row.ib_hash with
+          | Some _ ->
+              map_rows_journal db t (fun cells ->
+                  match instruction_blob_row_of_cells cells with
+                  | Some r when r.ib_hash = row.ib_hash ->
+                      instruction_blob_cells row
+                  | _ -> cells);
+              Ok ()
+          | None ->
+              insert db instruction_blob_table
+                (instruction_blob_cells row)))
+
+(* ---- job (phase 13) ----
+
+   notification_id PK; id/session_id/kind/status/recovery NOT
+   NULL; child_session_id/title/output/error nullable;
+   time_created/time_updated integer NOT NULL.  The schema has
+   no FK on session_id (or anywhere), so nothing cascades;
+   remove_session deletes duck job rows explicitly anyway so a
+   removed session leaves no job rows behind. *)
+
+let job_table = "job"
+
+let job_columns =
+  [ "notification_id"; "id"; "session_id"; "child_session_id";
+    "kind"; "title"; "status"; "output"; "error"; "recovery";
+    "time_created"; "time_updated" ]
+
+let job_init db =
+  match create_table db job_table job_columns with
+  | Ok () -> Ok ()
+  | Error _ when find_table db job_table <> None -> Ok ()
+  | Error _ as e -> e
+
+type job_row = {
+  jb_notification_id : string;
+  jb_id : string;
+  jb_session_id : string;
+  jb_child_session_id : string option;
+  jb_kind : string;
+  jb_title : string option;
+  jb_status : string;
+  jb_output : string option;
+  jb_error : string option;
+  jb_recovery : string;
+  jb_created : int64;
+  jb_updated : int64;
+}
+
+let job_cells r =
+  let opt = function Some s -> Text s | None -> Null in
+  [ Text r.jb_notification_id; Text r.jb_id; Text r.jb_session_id;
+    opt r.jb_child_session_id; Text r.jb_kind; opt r.jb_title;
+    Text r.jb_status; opt r.jb_output; opt r.jb_error;
+    Text r.jb_recovery; Int r.jb_created; Int r.jb_updated ]
+
+let job_row_of_cells = function
+  | [ Text notification_id; Text id; Text session_id; child;
+      Text kind; title; Text status; output; error; Text recovery;
+      Int created; Int updated ] ->
+      let opt = function Text s -> Some s | _ -> None in
+      Some
+        { jb_notification_id = notification_id; jb_id = id;
+          jb_session_id = session_id;
+          jb_child_session_id = opt child; jb_kind = kind;
+          jb_title = opt title; jb_status = status;
+          jb_output = opt output; jb_error = opt error;
+          jb_recovery = recovery; jb_created = created;
+          jb_updated = updated }
+  | _ -> None
+
+let job_all db =
+  match select_all db job_table with
+  | Error _ -> []
+  | Ok rows -> List.filter_map job_row_of_cells rows
+
+let job_get db notification_id =
+  List.find_opt
+    (fun r -> r.jb_notification_id = notification_id)
+    (job_all db)
+
+(* No existing caller defines a list order (background jobs are
+   in-memory only); the wiring point defines time_created ASC,
+   notification_id ASC, same ORDER BY on the sqlite path. *)
+let job_list_session db session_id =
+  job_all db
+  |> List.filter (fun r -> r.jb_session_id = session_id)
+  |> List.sort (fun a b ->
+         match Int64.compare a.jb_created b.jb_created with
+         | 0 ->
+             String.compare a.jb_notification_id
+               b.jb_notification_id
+         | n -> n)
+
+(* Plain INSERT: a duplicate notification_id is an honest
+   error, like sqlite's UNIQUE constraint failure. *)
+let job_insert db row =
+  match check_cells (job_cells row) with
+  | Error _ as e -> e
+  | Ok () ->
+      if job_get db row.jb_notification_id <> None then
+        Error
+          ("UNIQUE constraint failed: job.notification_id: "
+          ^ row.jb_notification_id)
+      else insert db job_table (job_cells row)
+
+(* ON CONFLICT(notification_id) DO UPDATE of every column
+   except the PK and time_created (first write wins). *)
+let job_upsert db row =
+  match check_cells (job_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db job_table with
+      | None -> Error ("no such table: " ^ job_table)
+      | Some t -> (
+          match job_get db row.jb_notification_id with
+          | Some old ->
+              map_rows_journal db t (fun cells ->
+                  match job_row_of_cells cells with
+                  | Some r
+                    when r.jb_notification_id
+                         = row.jb_notification_id ->
+                      job_cells { row with jb_created = old.jb_created }
+                  | _ -> cells);
+              Ok ()
+          | None -> insert db job_table (job_cells row)))
+
+(* UPDATE job SET status/output/error/time_updated WHERE
+   notification_id: output/error are full new values (None
+   clears).  Returns whether a row matched. *)
+let job_update db notification_id ~status ~output ~error ~now_ms =
+  let probe =
+    [ Text status;
+      (match output with Some s -> Text s | None -> Null);
+      (match error with Some s -> Text s | None -> Null) ]
+  in
+  match check_cells probe with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db job_table with
+      | None -> Error ("no such table: " ^ job_table)
+      | Some t ->
+          let matched = job_get db notification_id <> None in
+          if matched then
+            map_rows_journal db t (fun cells ->
+                match job_row_of_cells cells with
+                | Some r
+                  when r.jb_notification_id = notification_id ->
+                    job_cells
+                      { r with jb_status = status;
+                        jb_output = output; jb_error = error;
+                        jb_updated = now_ms }
+                | _ -> cells);
+          Ok matched)
+
+let job_delete db notification_id =
+  Result.map (fun n -> n > 0)
+    (delete_where db job_table (fun row ->
+         match job_row_of_cells row with
+         | Some r -> r.jb_notification_id = notification_id
+         | None -> false))
+
+let job_delete_session db session_id =
+  delete_where db job_table (fun row ->
+      match job_row_of_cells row with
+      | Some r -> r.jb_session_id = session_id
+      | None -> false)
+
 (* ---- persistence: DUCKDB2 append-only log (phase 7) ----
 
    Layout: magic "DUCKDB2\n", then framed records.  Frame:

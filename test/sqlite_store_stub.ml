@@ -44,6 +44,9 @@ type t = {
   instruction_entry : (string * string, string option list) Hashtbl.t;
   instruction_state : (string, string option list) Hashtbl.t;
   session_inbox : (string, string option list) Hashtbl.t;
+  (* phase 13 *)
+  instruction_blob : (string, string option) Hashtbl.t;
+  job : (string, string option list) Hashtbl.t;
   event_seq : (string, int * string option) Hashtbl.t;
   mutable calls : int;
   duck_token : unit ref;
@@ -64,6 +67,8 @@ let make path =
     instruction_entry = Hashtbl.create 16;
     instruction_state = Hashtbl.create 16;
     session_inbox = Hashtbl.create 16;
+    instruction_blob = Hashtbl.create 16;
+    job = Hashtbl.create 16;
     event_seq = Hashtbl.create 16;
     calls = 0;
     duck_token = ref ();
@@ -226,6 +231,11 @@ let instruction_state_columns =
 let session_inbox_columns =
   [ "id"; "session_id"; "type"; "payload"; "delivery";
     "enqueued_seq"; "time_created"; "wake_on_restart" ]
+
+let job_columns =
+  [ "notification_id"; "id"; "session_id"; "child_session_id";
+    "kind"; "title"; "status"; "output"; "error"; "recovery";
+    "time_created"; "time_updated" ]
 
 let cols_of all_columns row columns =
   List.map
@@ -647,6 +657,96 @@ let exec store script =
           | _ -> ())
       | _ -> ());
       Ok []
+  | _ when starts_with "INSERT OR REPLACE INTO instruction_blob" script -> (
+      match values_of script with
+      | [ Some hash; value ] ->
+          Hashtbl.replace store.instruction_blob hash value
+      | _ -> ());
+      Ok []
+  | _ when starts_with "INSERT INTO job" script -> (
+      (* plain INSERT errors on duplicate PK; ON CONFLICT upsert
+         updates every column except PK and time_created *)
+      match values_of script with
+      | [ Some nid; _; _; _; _; _; _; _; _; _; _; _ ] as row -> (
+          match Hashtbl.find_opt store.job nid with
+          | Some old when contains_sub script "ON CONFLICT" ->
+              Hashtbl.replace store.job nid
+                (List.mapi
+                   (fun i v -> if i = 10 then List.nth old 10 else v)
+                   row);
+              Ok []
+          | Some _ ->
+              Error
+                (Sqlite_error
+                   "UNIQUE constraint failed: job.notification_id")
+          | None ->
+              Hashtbl.replace store.job nid row;
+              Ok [])
+      | _ -> Ok [])
+  | _ when starts_with "UPDATE job SET" script -> (
+      (* assignments carry no commas inside CAST(x'hex' AS TEXT) *)
+      (* value after [name =] in [token], cut at WHERE *)
+      let rhs name token =
+        let marker = name ^ " =" in
+        let mlen = String.length marker in
+        let rec find i =
+          if i + mlen > String.length token then None
+          else if String.sub token i mlen = marker then Some (i + mlen)
+          else find (i + 1)
+        in
+        match find 0 with
+        | None -> None
+        | Some start ->
+            let rest =
+              String.sub token start (String.length token - start)
+            in
+            let rest =
+              match
+                let rec w i =
+                  if i + 7 > String.length rest then None
+                  else if String.sub rest i 7 = " WHERE " then Some i
+                  else w (i + 1)
+                in
+                w 0
+              with
+              | Some i -> String.sub rest 0 i
+              | None -> rest
+            in
+            let v = String.trim rest in
+            if v = "NULL" then None
+            else
+              match literals v with
+              | [ x ] -> Some x
+              | _ -> Some v
+      in
+      let tokens = String.split_on_char ',' script in
+      let find name =
+        List.find_opt (fun t -> contains_sub t (name ^ " =")) tokens
+      in
+      (match find "notification_id" with
+       | Some where_token -> (
+           match rhs "notification_id" where_token with
+           | Some nid -> (
+               match Hashtbl.find_opt store.job nid with
+               | Some old ->
+                   let set name col row =
+                     match find name with
+                     | Some token -> set_col row job_columns col (rhs name token)
+                     | None -> row
+                   in
+                   Hashtbl.replace store.job nid
+                     (old |> set "status" "status"
+                      |> set "output" "output" |> set "error" "error"
+                      |> set "time_updated" "time_updated")
+               | None -> ())
+           | None -> ())
+       | None -> ());
+      Ok [])
+  | _ when starts_with "DELETE FROM job" script -> (
+      match literals script with
+      | nid :: _ -> Hashtbl.remove store.job nid
+      | [] -> ());
+      Ok []
   | _
     when starts_with "BEGIN IMMEDIATE" script
          || starts_with "INSERT INTO space" script
@@ -743,6 +843,20 @@ let query_one store _columns rest =
         match Hashtbl.find_opt store.instruction_state sid with
         | Some row ->
             Ok (Some (cols_of instruction_state_columns row _columns))
+        | None -> Ok None)
+    | [] -> Ok None
+  else if starts_with "FROM instruction_blob" rest then
+    match literals rest with
+    | hash :: _ -> (
+        match Hashtbl.find_opt store.instruction_blob hash with
+        | Some value -> Ok (Some [ value ])
+        | None -> Ok None)
+    | [] -> Ok None
+  else if starts_with "FROM job" rest then
+    match literals rest with
+    | nid :: _ -> (
+        match Hashtbl.find_opt store.job nid with
+        | Some row -> Ok (Some (cols_of job_columns row _columns))
         | None -> Ok None)
     | [] -> Ok None
   else if starts_with "FROM space" rest then
@@ -847,6 +961,28 @@ let query store _columns rest =
                (int_of_opt (List.nth b 5)))
       |> List.map (fun row ->
              cols_of session_inbox_columns row _columns))
+  else if starts_with "FROM job" rest then
+    match literals rest with
+    | sid :: _ ->
+        Ok
+          (Hashtbl.fold
+             (fun _ row acc ->
+               if List.nth row 2 = Some sid then row :: acc else acc)
+             store.job []
+          |> List.sort (fun a b ->
+                 (* time_created ASC, notification_id ASC *)
+                 match
+                   Int64.compare
+                     (int_of_opt (List.nth a 10))
+                     (int_of_opt (List.nth b 10))
+                 with
+                 | 0 -> (
+                     match (List.nth a 0, List.nth b 0) with
+                     | Some x, Some y -> String.compare x y
+                     | _ -> 0)
+                 | n -> n)
+          |> List.map (fun row -> cols_of job_columns row _columns))
+    | [] -> Ok []
   else if starts_with "FROM machine" rest then
     Ok
       (Hashtbl.fold

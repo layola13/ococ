@@ -3195,7 +3195,12 @@ let remove_session_sqlite store session_id =
                   (Duck_db.instruction_state_delete_session
                      state.duck id);
                 ignore
-                  (Duck_db.session_inbox_delete_session state.duck id))
+                  (Duck_db.session_inbox_delete_session state.duck id);
+                (* job has no FK to cascade (phase 13); delete
+                   duck rows explicitly so none outlive the
+                   session.  instruction_blob is content-
+                   addressed and shared: never deleted here. *)
+                ignore (Duck_db.job_delete_session state.duck id))
               (session_id :: descendant_ids);
             Duck_backend.persist "session_message" state
           end);
@@ -3244,7 +3249,8 @@ let remove_session store session_id =
               (fun id ->
                 ignore (Duck_db.session_v2_delete state.duck id);
                 ignore
-                  (Duck_db.session_message_delete_session state.duck id))
+                  (Duck_db.session_message_delete_session state.duck id);
+                ignore (Duck_db.job_delete_session state.duck id))
               (session_id :: descendant_ids);
             Duck_backend.persist "session_v2" state
           end);
@@ -3787,16 +3793,12 @@ let instruction_values_load store session_id =
             (fun (key, hash) ->
               match hash with
               | Json.String hash -> (
-                  match
-                    query_one store [ "value" ]
-                      ("FROM instruction_blob WHERE hash = "
-                      ^ sql_text hash)
-                  with
-                  | Ok (Some [ Some value ]) -> (
+                  match Instruction_store.blob_get store hash with
+                  | Some value -> (
                       match Json.parse value with
                       | Ok json -> Some (key, json)
                       | Error _ -> None)
-                  | _ -> None)
+                  | None -> None)
               | _ -> None)
             fields
       | _ -> [])
@@ -3812,17 +3814,15 @@ let instruction_values_save store session_id values =
       (Json.Object
          (List.map (fun (key, hash) -> (key, Json.String hash)) hashes))
   in
-  let blob_inserts =
-    List.map2
-      (fun (_, value) (_, hash) ->
-        "INSERT OR REPLACE INTO instruction_blob (hash, value) VALUES ("
-        ^ sql_text hash ^ ", " ^ sql_text (Json.to_string value) ^ ");")
-      values hashes
-  in
-  (* instruction_blob stays in sqlite (phase 12); the state row
-     dispatches to duck under --db duck. *)
-  ignore (exec store (String.concat "
-" blob_inserts));
+  (* instruction_blob dispatches with the state row (phase 13):
+     both in sqlite by default, both in the shared duck file
+     under --db duck.  Blobs written to sqlite before the
+     switch are not migrated. *)
+  List.iter2
+    (fun (_, value) (_, hash) ->
+      Instruction_store.blob_put store hash
+        (Some (Json.to_string value)))
+    values hashes;
   Instruction_store.state_save_current store session_id current
 
 (* InstructionState.advanceEpoch (instruction-state.ts): on

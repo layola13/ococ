@@ -538,6 +538,7 @@ credential 只评估不切。
   duck 行，本阶段修），默认 sqlite SQL 原样。
   instruction_blob（hash->JSON）本阶段不切、仍在 sqlite：
   duck state 行经 sqlite blob 解引用，跨后端明记。
+  （第十三阶段已接 duck，此跨后端缺口已闭合，见下。）
 - session_inbox（8 列，PK id，unique session_id+
   enqueued_seq）：新增 lib/session_inbox_store.ml 承分发，
   session_deep persist_inbox_insert/delete/delivery、
@@ -583,3 +584,93 @@ credential 只评估不切。
 - 下一步：instruction_blob/env_secret/job 等小表同法；
   或 session_part 接线评估；或 4.14 环境全量构建 +
   相关子集带 --db duck 跑。
+
+## 第十三阶段（2026-12-19，instruction_blob/job 接线，env_secret 评估不切）
+
+- instruction_blob（2 列，hash PK、value text 可空）：
+  instruction_store 扩 blob_get/blob_put 分发，sqlite_store
+  instruction_values_load/save 改走它（调用方零改动）；
+  --db duck 时 state 行与 blob 同在共享 duck 文件，
+  phase12 明记的跨后端解引用缺口闭合。put 为 INSERT OR
+  REPLACE 全行替换（value 可置 NULL；行位保留、与 sqlite
+  REPLACE 删后插不同，读只按 hash 不可观察）；缺行与 NULL
+  value 同读 None（同原调用方口径）。无 FK、无 session
+  作用域（内容寻址共享），remove_session 不删 blob（同
+  sqlite）。切前已写 sqlite 的 blob 不迁移：duck 路径读
+  不到、对应值从 load 结果中缺失，明记。超格界（1MiB）
+  duck put 丢弃 + stderr 明记、旧值保留，不截断。
+- job（12 列，notification_id PK，id/session_id/kind/
+  status/recovery NOT NULL，child_session_id/title/output/
+  error 可空，time_created/time_updated）：OCaml 侧无
+  INSERT/FROM job SQL 调用方（background_jobs 内存态，
+  grep 核实），仿 account_state 先例新增 lib/job_store.ml
+  作接线点 insert（重 PK 诚实报错，同 sqlite UNIQUE）/
+  upsert（冲突更除 PK 与 time_created 外全列）/get by
+  notification_id/list by session_id（序由接线点定义：
+  time_created ASC、notification_id ASC，双路径同序）/
+  update status/output/error（全量新值、None 清空、带
+  time_updated，返回是否命中）/delete（返回是否删行），
+  按后端分发，默认 sqlite SQL、--db duck 走 duck；无现
+  调用方明记。schema 无 FK（session_id 亦无），无级联；
+  remove_session duck 路径仍显式删该 session 的 job 行
+  （sqlite 块与 duck 块两处，覆盖后代），不让 job 行
+  活过 session。
+- env_secret 评估（不切，口径同 credential）：8 列
+  id PK/name/scope/scope_key/project_id（可空）/value
+  NOT NULL/time_created/time_updated，unique 索引
+  scope_key+name，FK project_id->project ON DELETE
+  CASCADE；value 无界 text。SQL 调用面两处：cli.ml
+  env_secret_rows（scope='global' OR project_id=?，
+  ORDER BY name,scope）/env_secret_set（ON CONFLICT
+  (scope_key,name) 只更 value/time_updated，写前
+  Project_store.ensure 父行）/env_secret_remove（按
+  scope_key+name 删），另有内存态 fallback 与 retire/
+  publish 逻辑；server_gap persist_secret（同冲突键但
+  更 id/scope/project_id/value/time_created/time_updated
+  全列，与 cli 口径不同）/delete_secret/load_secrets
+  （ORDER BY name,scope）。技术上可切（列数在界内、
+  unique 冲突与序均可镜像），不切原因：密钥数据（同
+  credential，lion 不建议先切、切前过 muse）；同库
+  互读未满足时切过去原版读不到密钥、env 注入静默缺失；
+  value 无界撞 1MiB 格界时丢弃即丢密钥（stderr 明记对
+  密钥不可接受）；FK CASCADE duck 侧不强制，删 project
+  会留孤儿密钥行。切的条件：用户/muse 明确放行 +
+  迁移/回滚方案 + 同库互读满足（或明确接受原版读不到）
+  + 超界在 set 时显式拒绝而非丢弃 + 删 project 级联
+  补偿。
+- Duck_db 加两表 init/行语义（含 job_delete_session），
+  Duck_backend init_tables 同步建十七表（共享文件不
+  互踩，表界 32），stub 同步扩展两表（blob replace、
+  job insert 重 PK 报错/upsert 保 created/update/delete/
+  list 序镜像）。超界诚实报错/丢弃明记同既有口径。
+- 测试：新增 test_duck_blob_job 独立编译 40/40 ok
+  （默认 sqlite 与 duck 双路径 blob put/replace/NULL/
+  缺行、job insert/重 PK 报错/upsert 保 created/list 序/
+  update/delete、duck 超界 blob 丢弃保旧值与 job upsert
+  报错、共享文件 kv 共存、跨进程重开、--db sqlite
+  强制）；回归 test_duck_db 67/67、test_duck_kv 36/36、
+  test_duck_tables 12/12、test_duck_perm_event 25/25、
+  test_duck_session_message 35/35、test_duck_session_v2
+  26/26、test_duck_search 15/15、
+  test_duck_project_workspace 23/23、
+  test_duck_pd_worktree_space 31/31、
+  test_duck_instruction_inbox 26/26。sqlite_store 5.3
+  解析检查通过；未经 4.14 全量构建（同前）。
+- 其余表盘点（33 表）：已接 duck 十七表 kv/machine/
+  account_state/permission/event_sequence/session_message/
+  session_v2/project/workspace/project_directory/worktree/
+  space/instruction_entry/instruction_state/session_inbox/
+  instruction_blob/job；未接 16 表 account/artifact/
+  automation/blob/blob_ref/blob_ref_v2/blob_v2/
+  codemode_repl_blob/codemode_repl_blob_ref/
+  codemode_repl_session/control_account/credential
+  （评估不切）/env_secret（评估不切）/event/
+  session_asset/session_part。
+- 仍缺口：同库互读、FTS 同序、FK 级联与 sqlite FK
+  父行检查、automation 直连读者（JOIN session_inbox
+  漏 duck 行）、切前 sqlite 存量行不迁移（blob 等）、
+  session_part 等其余大表、4.14 验证、扫描无索引
+  成本、表界 32 差全 schema 1 表。
+- 下一步：account/control_account/event/session_asset
+  等小表同法；或 session_part 接线评估；或 4.14 环境
+  全量构建 + 相关子集带 --db duck 跑。

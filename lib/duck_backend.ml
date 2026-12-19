@@ -5,8 +5,8 @@
    OPENCODE_KV_BACKEND=duck), the kv, machine, account_state,
    permission, event_sequence, session_message, session_v2,
    project, workspace, project_directory, worktree, space,
-   instruction_entry, instruction_state and session_inbox
-   tables run on
+   instruction_entry, instruction_state, session_inbox,
+   instruction_blob and job tables run on
    Duck_db instead of sqlite; [--db sqlite] forces
    the sqlite path and without either the sqlite path is taken
    exactly as before.  Every other table stays in opencode.db and
@@ -114,6 +114,8 @@ let init_tables duck =
   let* () = Duck_db.instruction_entry_init duck in
   let* () = Duck_db.instruction_state_init duck in
   let* () = Duck_db.session_inbox_init duck in
+  let* () = Duck_db.instruction_blob_init duck in
+  let* () = Duck_db.job_init duck in
   Ok duck
 
 (* Path-based (phase 6): this module must not reference
