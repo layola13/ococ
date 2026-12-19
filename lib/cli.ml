@@ -1229,6 +1229,18 @@ let clang_mode_of_args args =
    to clang when on PATH else cc, OPENCODE_CLANG_OUT defaults to
    the input path without extension. Any step failure is loud:
    marker on stderr and exit 1, never a silent fallback. *)
+(* Bear accept pin for the sa driver, mirrored in sa-pin.txt
+   at the repo root (source/update notes live there). The
+   driver --version surface reports no commit ("sa ocaml-sci
+   <ver>"), so startup validation is a version-surface probe
+   against this pin record, not a commit match. *)
+let clang_sa_pin = "54dc542"
+
+let clang_sa_version_ok out =
+  let prefix = "sa ocaml-sci " in
+  String.length out >= String.length prefix
+  && String.sub out 0 (String.length prefix) = prefix
+
 type clang_pipeline_config = {
   sa_bin : string;
   cc : string;
@@ -1309,6 +1321,20 @@ let clang_run_capture argv =
       with Unix.Unix_error _ -> (127, ""))
 
 let clang_pipeline_run cfg =
+  (* Pin validation (eval B step 1): probe the driver version
+     surface before emit; a missing or unrecognized driver is
+     a loud error naming the bear pin, never a silent run on
+     an unpinned sa. OPENCODE_CLANG_SA_BIN override is retained
+     and probed the same way. *)
+  let ver_rc, ver_out = clang_run_capture [ cfg.sa_bin; "--version" ] in
+  if ver_rc <> 0 || not (clang_sa_version_ok ver_out) then
+    Error
+      (Printf.sprintf
+         "emit_c driver pin check failed: %s --version rc=%d out=%S \
+          (expected sa ocaml-sci driver at bear pin %s, see sa-pin.txt; \
+          OPENCODE_CLANG_SA_BIN overrides the driver path)"
+         cfg.sa_bin ver_rc (String.trim ver_out) clang_sa_pin)
+  else
   let c_path = Filename.remove_extension cfg.sa_path ^ ".c" in
   let emit_rc, _ =
     clang_run_capture [ cfg.sa_bin; "build-c"; cfg.sa_path; "-o"; c_path ]

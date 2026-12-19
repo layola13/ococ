@@ -75,6 +75,7 @@ let () =
   let fake_sa = Filename.concat dir "fake-sa" in
   write_file fake_sa
     "#!/bin/sh\n\
+     if [ \"$1\" = \"--version\" ]; then echo \"sa ocaml-sci 0.1.0\"; exit 0; fi\n\
      out=\"\"\n\
      while [ $# -gt 0 ]; do\n\
      \  if [ \"$1\" = \"-o\" ]; then shift; out=\"$1\"; fi\n\

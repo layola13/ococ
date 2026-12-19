@@ -8,18 +8,18 @@ let contains hay needle =
 let () =
   assert (Completions.shells = [ "bash"; "zsh"; "fish"; "powershell"; "sh"; "pwsh" ]);
   let bash = Option.get (Completions.script "bash") in
-  assert (String.length bash = 33080);
+  assert (String.length bash = 33194);
   assert (contains bash "###-begin-opencode-completions-###");
   assert (contains bash "Static completion script for Bash");
   assert (Completions.script "sh" = Some bash);
   let zsh = Option.get (Completions.script "zsh") in
-  assert (String.length zsh = 22725);
+  assert (String.length zsh = 22866);
   assert (contains zsh "#compdef opencode");
   let fish = Option.get (Completions.script "fish") in
-  assert (String.length fish = 54981);
+  assert (String.length fish = 55663);
   assert (contains fish "Static completion script for Fish");
   let ps = Option.get (Completions.script "powershell") in
-  assert (String.length ps = 33654);
+  assert (String.length ps = 33849);
   assert (contains ps "Static completion script for PowerShell");
   assert (Completions.script "pwsh" = Some ps);
   assert (Completions.script "tcsh" = None);
