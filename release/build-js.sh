@@ -15,12 +15,24 @@
 #   release/build-js.sh [--out dist/opencode.mjs] [--sample NAME]
 #
 # Without --sample this compiles the ococ lib+bin units as one
-# multi-file project. That full-program JS build is NOT yet
-# proven end to end (the proven surface is samples/js-sa/, 12
-# differential samples byte-exact vs stock OCaml); the script
-# fails loud at whichever stage breaks instead of emitting a
-# partial artifact. --sample NAME builds one samples/js-sa
-# sample through the same pipeline (the proven path).
+# multi-file project. Full-program characterization (measured
+# 2026-12-19, frontend main adb7b61): stock ocamlc compiles all
+# 270 lib units + bin/main.ml clean once the threads/notty
+# include dirs, the synthesized Ocaml_opencode_lib wrapper and
+# the vendored-library .cmi set are in place (all three now
+# handled below); the frontend then stops loud at
+# shell_select.ml:8, "unsupported: external primitive
+# ocaml_uname_field (no row in the primitive table)" -- the
+# only one of ococ's six C-stub externals missing from the
+# frontend table (pty_resize/pty_spawn/term_restore_*/
+# unsetenv all have rows). That is a komodo-frontend gap, not
+# an emit_js one; check/build-js/node stages are unreached
+# until the primitive lands. The proven surface is
+# samples/js-sa/ (13 differential samples byte-exact vs stock
+# OCaml); the script fails loud at whichever stage breaks
+# instead of emitting a partial artifact. --sample NAME builds
+# one samples/js-sa sample through the same pipeline (the
+# proven path).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -86,7 +98,51 @@ fi
 # then emit_js. Unproven at this scale; fail loud, no partials.
 cp "$ROOT"/lib/*.ml "$ROOT"/lib/*.mli "$WORK"/ 2>/dev/null || true
 cp "$ROOT"/bin/main.ml "$WORK"/
+# bin/main.ml addresses the dune wrapped library as
+# Ocaml_opencode_lib.<Unit>; in this flat copy, synthesize the
+# wrapper as module aliases over every lib unit (measured
+# 2026-12-19: without it ocamlc dies "Unbound module
+# Ocaml_opencode_lib" at main.ml). ocamldep then orders the
+# wrapper after the units and main after the wrapper.
+: > "$WORK/ocaml_opencode_lib.ml"
+for f in "$ROOT"/lib/*.ml; do
+    base="$(basename "$f" .ml)"
+    mod="$(printf '%s' "$base" | sed 's/^./\U&/')"
+    echo "module $mod = $mod" >> "$WORK/ocaml_opencode_lib.ml"
+done
 cd "$WORK"
+# lib/dune links unix + threads + notty (+ uutf/uucp transitively);
+# their .cmi files live in subdirs of `ocamlc -where`, so both
+# ocamlc (for the .cmi files the frontend type-checks through)
+# and the frontend need the same -I set. Missing it dies at
+# file_mutation.ml with "Unbound module Mutex" (measured
+# 2026-12-19, first full-program run).
+WHERE="$(ocamlc -where)"
+INCLUDES="-I ."
+for sub in threads notty notty/unix notty/.private uutf uucp; do
+    [[ -d "$WHERE/$sub" ]] && INCLUDES="$INCLUDES -I $WHERE/$sub"
+done
+# The frontend compiles vendored notty/uutf from its own
+# libraries/ tree and refuses to start without their .cmi set
+# (measured 2026-12-19: "program uses the vendored library unit
+# Uutf but the library .cmi files have not been built"). Mirror
+# compile.sh's prepare_libraries: build the .cmi set from the
+# vendored .mli files, export OCAML_SA_LIBRARY_CMI, and put it
+# first on the include path so ocamlc type-checks the project
+# against the same interfaces the frontend will emit code for.
+FE_ROOT="$(cd "$(dirname "$FRONTEND")/../../.." && pwd)"
+if [[ -d "$FE_ROOT/libraries" ]]; then
+    LIB_CMI="$WORK/ocaml-sa-libraries"
+    mkdir -p "$LIB_CMI"
+    for m in uutf/uutf notty/notty_uucp_data notty/notty_uucp \
+             notty/notty_grapheme_cluster notty/notty notty/notty_unix; do
+        ocamlc -c -no-keep-locs -I "$LIB_CMI" \
+            -o "$LIB_CMI/$(basename "$m").cmi" \
+            "$FE_ROOT/libraries/$m.mli"
+    done
+    export OCAML_SA_LIBRARY_CMI="$LIB_CMI"
+    INCLUDES="-I $LIB_CMI $INCLUDES"
+fi
 # shellcheck disable=SC2046
 ORDER="$(ocamldep -sort $(ls *.ml) 2>/dev/null || true)"
 if [[ -z "$ORDER" ]]; then
@@ -94,9 +150,9 @@ if [[ -z "$ORDER" ]]; then
     exit 1
 fi
 # shellcheck disable=SC2086
-ocamlc -c $(ls *.mli 2>/dev/null) $ORDER
+ocamlc $INCLUDES -c $(ls *.mli 2>/dev/null) $ORDER
 # shellcheck disable=SC2086
-"$FRONTEND" -I . $ORDER -o "$WORK/opencode.sa"
+"$FRONTEND" $INCLUDES $ORDER -o "$WORK/opencode.sa"
 "$BACKEND" check "$WORK/opencode.sa"
 "$BACKEND" build-js "$WORK/opencode.sa" -o "$OUT"
 echo "build-js.sh: wrote $OUT"

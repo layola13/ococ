@@ -16,7 +16,20 @@ output below. Exit 0 when every sample is PASS or matches a
 recorded gap signature; anything else is FAIL (exit 1), so a
 changed divergence is loud instead of silently absorbed.
 
-Status (2026-12-19, message/permission/project unit): twelve
+Status (2026-12-19, tool_patch unit): thirteen samples. The new
+one is ococ_tool_patch (lib/tool_patch.ml verbatim, 1270 lines,
+with its dependency closure file_mutation + unicode_norm + mime
++ file_access + tool_read + tool_edit, 5274 source lines, the
+largest ococ subset yet; .sa 186072 lines, frontend main
+adb7b61), driving add/update/move/delete/parse-error/
+missing-update/authorize-deny in the fresh cwd. emit_js also
+gained bear's thr semantics this unit (DM 68501/68509):
+sigprocmask drops SIGKILL/SIGSTOP bits from the resulting mask,
+thr_create saves/restores mask/tls/errno/tid around the
+synchronous entry (tls/errno zeroed, tid from pid+100000),
+sa_thr_exit ends a created thread with its result word (main
+exits the process), detach/self_id/yield/after_fork_child
+landed. Earlier (message/permission/project unit): twelve
 samples. The three new ones are generated with komodo frontend
 main adb7b61 (0.1.35): ococ_message (lib/message.ml verbatim,
 574 lines), ococ_permission (lib/json.ml + lib/message.ml +
@@ -273,6 +286,33 @@ SAMPLES = {
         b'  +500 transfer in\n'
         b'  +40 interest\n'
         b'missing balance=0\n'
+    ),
+    "ococ_tool_patch": (
+        b'authorize action=edit resources=hello.txt,sub/notes.txt\n'
+        b'add ok files=2\n'
+        b'Success. Updated the following files:\n'
+        b'A hello.txt\n'
+        b'A sub/notes.txt\n'
+        b'hello.txt="Hello world\\nsecond line\\n"\n'
+        b'authorize action=edit resources=hello.txt\n'
+        b'update ok files=1\n'
+        b'Success. Updated the following files:\n'
+        b'M hello.txt\n'
+        b'hello.txt="Hello world\\nsecond line, patched\\nthird line\\n"\n'
+        b'authorize action=edit resources=sub/notes.txt,sub/renamed.txt\n'
+        b'move ok files=1\n'
+        b'Success. Updated the following files:\n'
+        b'M sub/renamed.txt\n'
+        b'renamed="alpha\\ngamma\\n" notes_exists=false\n'
+        b'authorize action=edit resources=hello.txt\n'
+        b'delete ok files=1\n'
+        b'Success. Updated the following files:\n'
+        b'D hello.txt\n'
+        b'hello_exists=false\n'
+        b"parse-error error: patch verification failed: Invalid hunk at line 2: '*** Frobnicate: x' is not a valid hunk header. Valid hunk headers: '*** Add File: {path}', '*** Delete File: {path}', '*** Update File: {path}'\n"
+        b'missing-update error: patch verification failed: Failed to read file to update nope.txt: file does not exist\n'
+        b'denied error: Permission denied: edit\n'
+        b'denied_exists=false\n'
     ),
     "floats": (
         b"pi=3.1415926536\n"
