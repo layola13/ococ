@@ -16,8 +16,19 @@ output below. Exit 0 when every sample is PASS or matches a
 recorded gap signature; anything else is FAIL (exit 1), so a
 changed divergence is loud instead of silently absorbed.
 
-Status (2026-12-20, pg/mysql unit): seventeen samples,
-JS 17/17 byte-exact. emit_js pg/mysql caught up to db
+Status (2026-12-20, handle-generation unit): seventeen
+samples, JS 17/17 byte-exact. bear spawn bit16+close
+pin still not landed (bear-ocaml-asm cf62ab5, awaiting
+user release; frontend emits no fork+exec transform
+yet), so no spawn relink this unit. pg/mysql handle
+generation form (ASM tag<<56|gen<<8|slot, db unit 107)
+evaluated and deliberately not mirrored in JS/interp:
+sequential __next_handle numbering is the interpreter
+GT the corpus asserts; stale/cross-class/forged
+rejection is equivalent (ocaml-sci dbhandle1 js-diff
+27 checks interp/node byte-exact). Earlier (pg/mysql
+unit): seventeen samples, JS 17/17 byte-exact. emit_js
+pg/mysql caught up to db
 units 106-108 GT (connect-failure cleanup, LOAD DATA
 decline -101 usable, CloseComplete drain, f64 shortest
 text, bounds/truncations, slot caps, COPY IN
