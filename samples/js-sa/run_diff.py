@@ -16,7 +16,30 @@ output below. Exit 0 when every sample is PASS or matches a
 recorded gap signature; anything else is FAIL (exit 1), so a
 changed divergence is loud instead of silently absorbed.
 
-Status (2026-12-19, shell_analysis unit): fourteen samples.
+Status (2026-12-19, provider_anthropic unit): fifteen samples.
+The new one is ococ_provider_anthropic (lib/provider_anthropic.ml
+verbatim, 1933 lines, closure global_paths + json + message +
+mime + provider_error + stream + turn + which_util +
+effort_updates + ai_core + ai_tool_stream + ai_freeform +
+provider_openai, 12621 source lines, the largest ococ subset
+yet; .sa 186986 lines, frontend main 10142b1 0.1.37), driving
+request lowering (system/tools/tool_choice/thinking/cache
+markers), required betas, thinking-budget fitting, finish-reason
+and usage mapping, and the SSE state machine over a canned
+stream (thinking + text + tool_use + overloaded error).
+models_catalog's closure pulls service/http_engine/aisdk_native;
+api_with's is 20223 lines across 27 modules. Komodo then landed
+the ocaml_uname_field row (frontend main ab65a43) and the
+full-program build-js ran end to end: 194382652-byte .sa, check
+OK 5671563 instructions, 461502405-byte .mjs artifact; node
+--version reached runtime and stopped at the then-unsupported
+sa_signal_ignore extern, since implemented in emit_js (signal
+family plus alarm/access/chmod/fchmod/fstat/kill/getpgid/
+getsid/ioctl/term_restore/execve/pty_spawn_cwd; fork/pipe/
+dup2/fcntl/lockf/waitpid/setsid/setpgid/pty_master_fd answer
+-38 ENOSYS, no honest single-process JS shape). JS passes
+byte-exact; interp records the sa_thr_tls_get gap.
+Earlier (shell_analysis unit): fourteen samples.
 The new one is ococ_shell_analysis (lib/shell_analysis.ml
 verbatim, 3516 lines, closure json + message + permission,
 5864 source lines, the largest ococ subset yet; .sa 179592
@@ -369,6 +392,38 @@ SAMPLES = {
         b'ps-simple commands=[Get-ChildItem -Path src => Get-ChildItem *; Select-Object Name => Select-Object *] dirs=[]\n'
         b'ps-cd commands=[git status => git status *] dirs=[C:\\Users\\dev\\project]\n'
         b'ps-req req action=shell resources=[Remove-Item -Recurse build] save=[Remove-Item *] reason=-\n'
+    ),
+    "ococ_provider_anthropic": (
+        b'adapter=anthropic-messages base=https://api.anthropic.com/v1 path=/messages max_tokens=32000 min_budget=1024\n'
+        b'headers=anthropic-version=2023-06-01,anthropic-beta=interleaved-thinking-2025-05-14\n'
+        b'body={"model":"claude-sonnet-4-5","system":[{"type":"text","text":"You are careful.","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"List the files"}]},{"role":"assistant","content":[{"type":"thinking","thinking":"need the listing first","signature":"sig-abc"},{"type":"text","text":"Checking."},{"type":"tool_use","id":"toolu_1","name":"read_file","input":{"path":"src/main.ml"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"let () = ()"}]},{"role":"user","content":[{"type":"text","text":"and this image?"},{"type":"text","text":"thanks","cache_control":{"type":"ephemeral"}}]}],"tools":[{"name":"read_file","description":"Read a file","input_schema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]},"cache_control":{"type":"ephemeral"}}],"tool_choice":{"type":"tool","name":"read_file"},"stream":true,"max_tokens":8192,"temperature":0.5,"top_k":40,"stop_sequences":["STOP"],"thinking":{"type":"enabled","budget_tokens":4096}}\n'
+        b'betas=interleaved-thinking-2025-05-14\n'
+        b'adaptive body={"model":"claude-opus-4-8","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}],"stream":true,"max_tokens":32000,"thinking":{"type":"adaptive"},"output_config":{"effort":"high"}}\n'
+        b'budget fit 512/8192=512 4096/2048=1024 8192/8192=4096\n'
+        b'finish end_turn -> stop\n'
+        b'finish max_tokens -> length\n'
+        b'finish tool_use -> tool-calls\n'
+        b'finish refusal -> content-filter\n'
+        b'finish pause_turn -> stop\n'
+        b'finish weird -> unknown\n'
+        b'finish <none> -> unknown\n'
+        b'map usage in=1550 out=240 noncached=1200 cache_read=300 cache_write=50 reasoning=90 total=1790 ctx=- cost=- source=-\n'
+        b'map-none usage=none\n'
+        b'event reasoning_start reasoning-0\n'
+        b'event reasoning_delta reasoning-0 "plan "\n'
+        b'event reasoning_end reasoning-0 -\n'
+        b'event text_start text-1\n'
+        b'event text_delta text-1 "Hello "\n'
+        b'event text_delta text-1 "world"\n'
+        b'event text_end text-1 -\n'
+        b'event tool_input_start toolu_9 read_file\n'
+        b'event tool_input_delta toolu_9 read_file "{\\"path\\":"\n'
+        b'event tool_input_delta toolu_9 read_file "\\"a.ml\\"}"\n'
+        b'event tool_input_end toolu_9 read_file\n'
+        b'event tool_call toolu_9 read_file {"path":"a.ml"}\n'
+        b'event finish tool-calls\n'
+        b'finish usage in=1550 out=240 noncached=1200 cache_read=300 cache_write=50 reasoning=- total=1790 ctx=- cost=- source=-\n'
+        b'sse overloaded error overloaded_error: Overloaded\n'
     ),
     "floats": (
         b"pi=3.1415926536\n"

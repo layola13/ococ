@@ -16,19 +16,17 @@
 #
 # Without --sample this compiles the ococ lib+bin units as one
 # multi-file project. Full-program characterization (measured
-# 2026-12-19, frontend main adb7b61): stock ocamlc compiles all
-# 270 lib units + bin/main.ml clean once the threads/notty
-# include dirs, the synthesized Ocaml_opencode_lib wrapper and
-# the vendored-library .cmi set are in place (all three now
-# handled below); the frontend then stops loud at
-# shell_select.ml:8, "unsupported: external primitive
-# ocaml_uname_field (no row in the primitive table)" -- the
-# only one of ococ's six C-stub externals missing from the
-# frontend table (pty_resize/pty_spawn/term_restore_*/
-# unsetenv all have rows). That is a komodo-frontend gap, not
-# an emit_js one; check/build-js/node stages are unreached
-# until the primitive lands. The proven surface is
-# samples/js-sa/ (13 differential samples byte-exact vs stock
+# 2026-12-19): stock ocamlc compiles all lib units + bin/main.ml
+# clean once the threads/notty include dirs, the synthesized
+# Ocaml_opencode_lib wrapper and the vendored-library .cmi set
+# are in place (all three handled below). The frontend first
+# stopped at shell_select.ml:8 (ocaml_uname_field missing from
+# its primitive table); komodo landed the row in frontend main
+# ab65a43 and the frontend then emits the whole program as one
+# 194382652-byte .sa, which the backend refuses at its default
+# 64MiB SA_MAX_SOURCE_BYTES source cap -- the script raises the
+# cap for the backend stages below. The proven surface is
+# samples/js-sa/ (15 differential samples byte-exact vs stock
 # OCaml); the script fails loud at whichever stage breaks
 # instead of emitting a partial artifact. --sample NAME builds
 # one samples/js-sa sample through the same pipeline (the
@@ -62,8 +60,10 @@ if [[ -z "$BACKEND" || ! -x "$BACKEND" ]]; then
 fi
 
 # The frontend and backend recurse over whole-program .sa files;
-# the default 8MiB stack is not enough at ococ scale.
-ulimit -s 262144 || true
+# the default 8MiB stack is not enough at ococ scale, and the
+# backend check on the 194MB whole-program .sa overflows even
+# 256MiB (measured 2026-12-19, frontend ab65a43).
+ulimit -s 1048576 || true
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -153,6 +153,10 @@ fi
 ocamlc $INCLUDES -c $(ls *.mli 2>/dev/null) $ORDER
 # shellcheck disable=SC2086
 "$FRONTEND" $INCLUDES $ORDER -o "$WORK/opencode.sa"
+# Whole-program .sa is ~194MB, over the backend's default 64MiB
+# source cap (measured 2026-12-19, frontend ab65a43).
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
 "$BACKEND" check "$WORK/opencode.sa"
+if [ -n "${BUILD_JS_KEEP_SA:-}" ]; then cp "$WORK/opencode.sa" "$BUILD_JS_KEEP_SA"; fi
 "$BACKEND" build-js "$WORK/opencode.sa" -o "$OUT"
 echo "build-js.sh: wrote $OUT"
