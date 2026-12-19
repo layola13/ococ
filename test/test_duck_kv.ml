@@ -5,7 +5,8 @@
      cp test/sqlite_store_stub.ml .tmp-build/sqlite_store.ml
      ocamlopt -I .tmp-build -I lib -I +unix -I +threads \
        unix.cmxa threads.cmxa lib/json.ml \
-       lib/duck_db.ml .tmp-build/sqlite_store.ml lib/kv.ml \
+       lib/duck_db.ml .tmp-build/sqlite_store.ml \
+       lib/duck_backend.ml lib/kv.ml \
        test/test_duck_kv.ml -o .tmp-build/test_duck_kv
    Run: .tmp-build/test_duck_kv
 

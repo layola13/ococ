@@ -8,7 +8,8 @@
      cp test/sqlite_store_stub.ml .tmp-build/sqlite_store.ml
      ocamlopt -I .tmp-build -I lib -I +unix -I +threads \
        unix.cmxa threads.cmxa lib/json.ml \
-       lib/duck_db.ml .tmp-build/sqlite_store.ml lib/kv.ml \
+       lib/duck_db.ml .tmp-build/sqlite_store.ml \
+       lib/duck_backend.ml lib/kv.ml \
        test/test_duck_kv.ml -o .tmp-build/test_duck_kv
 
    The stub keeps the kv table in a hashtable and decodes the
@@ -19,10 +20,19 @@
 type t = {
   path : string;
   table : (string, string) Hashtbl.t;
+  machine : (string, string option) Hashtbl.t;
+  mutable account_state : (string option * string option) option;
   mutable calls : int;
 }
 
-let make path = { path; table = Hashtbl.create 16; calls = 0 }
+let make path =
+  {
+    path;
+    table = Hashtbl.create 16;
+    machine = Hashtbl.create 16;
+    account_state = None;
+    calls = 0;
+  }
 
 let hex_encode s =
   let buf = Buffer.create (String.length s * 2) in
@@ -111,10 +121,42 @@ let exec store script =
             | _ -> ())
        | [] -> Hashtbl.remove store.table key);
       Ok []
+  | _ when starts_with "INSERT INTO account_state" script ->
+      let lits = literals script in
+      let get i = List.nth_opt lits i in
+      (* NULL literals emit no CAST; positions shift, so the stub
+         only models both-present and both-NULL shapes *)
+      store.account_state <-
+        Some
+          (match lits with
+           | [ a; o ] -> (Some a, Some o)
+           | [ a ] -> (Some a, None)
+           | _ -> (None, None));
+      ignore get;
+      Ok []
+  | _ when starts_with "DELETE FROM account_state" script ->
+      store.account_state <- None;
+      Ok []
+  | name :: _ when starts_with "INSERT INTO machine" script ->
+      if not (Hashtbl.mem store.machine name) then
+        Hashtbl.replace store.machine name None;
+      Ok []
+  | key :: name :: _ when starts_with "UPDATE machine" script ->
+      if Hashtbl.mem store.machine name then
+        Hashtbl.replace store.machine name (Some key);
+      Ok []
+  | name :: _ when starts_with "DELETE FROM machine" script ->
+      Hashtbl.remove store.machine name;
+      Ok []
   | _ -> Ok []
 
 let query_one store _columns rest =
   store.calls <- store.calls + 1;
+  if starts_with "FROM account_state" rest then
+    match store.account_state with
+    | Some (account, org) -> Ok (Some [ account; org ])
+    | None -> Ok None
+  else
   match literals rest with
   | key :: _ -> (
       match Hashtbl.find_opt store.table key with
@@ -122,6 +164,11 @@ let query_one store _columns rest =
       | None -> Ok (Some [ None ]))
   | [] -> Ok None
 
-let query store _columns _rest =
+let query store _columns rest =
   store.calls <- store.calls + 1;
-  Ok []
+  if starts_with "FROM machine" rest then
+    Ok
+      (Hashtbl.fold
+         (fun name key acc -> [ Some name; key ] :: acc)
+         store.machine [])
+  else Ok []

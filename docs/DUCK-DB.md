@@ -137,3 +137,46 @@ session_search 的 FTS5/MATCH/bm25 仍走 sqlite 未动；若将来整库
 - 下一步：4.14.1 环境编译 + kv 相关子集测试带 --db duck 跑；
   其后 credential/machine/account_state 小表同法接线；同库
   互读与 FTS 去向待用户/组内定口径，不自行推进。
+
+## 第四阶段（2026-12-19，machine/account_state 接线）
+
+用户拍板走我们的 DB、--db 参数。本阶段同法扩两张小表，
+credential 只评估不切。
+
+- 共享状态抽出 lib/duck_backend.ml：--db 提取、后端开关、
+  每文件一份状态、咨询锁+锁内重载、原子落盘。kv 改走它
+  （Kv.set_backend/extract_db_arg 保留别名，cli 不变）。
+  必须共享：Duck_db.save 整文件重写，三表各一份状态会互踩。
+- machine：lib/machine_link.ml 的 persist_machine_row/
+  persist_invitation(_remove)/persist_key/remove 删除与
+  attach_db 加载按后端分发；--db duck 时 machine 行与
+  machine.invite:* kv 邀请都在 duck 文件，默认 sqlite SQL
+  原样。Duck_db 新增 machine_init/insert_ignore（ON CONFLICT
+  DO NOTHING）/set_key/delete/all。
+- account_state：OCaml 侧此前无任何调用方（只有 schema 与
+  migrations），新增 lib/account_state.ml 作接线点
+  get/set/clear 单例行 id=1，按后端分发。FK 到 account(id)
+  ON DELETE SET NULL 在 duck 路径不强制（account 仍在
+  sqlite），明记缺口。
+- 测试：test/test_duck_tables.ml 独立编译 12/12 ok（共享文件
+  kv+machine+account_state 共存不互踩、跨进程重开、默认
+  sqlite account_state、--db sqlite 强制）；回归
+  test_duck_kv 36/36、test_duck_db 39/39。machine_link.ml
+  本体过大无法独立编译，只做解析检查 + helper 层测试，
+  未经 4.14 全量构建（同前）。
+- credential 评估（不切）：9 列在界内（列界16），value 为
+  JSON 令牌 KB 级在 64KiB 格界内、行数按 integration 少；
+  但语义重：active 切换是 BEGIN IMMEDIATE 多行事务
+  （deactivate 全 integration + activate 一行）、删除 active
+  后按 time_created/id 降序选 replacement 再事务激活、
+  legacy NULL integration_id 行读跳过删保留、排序
+  active/time_created/id 双向。duck 路径可用咨询锁+整文件
+  原子保存等价多行事务，技术上可切；不切理由是密钥数据
+  （lion 不建议先切、komodo 称切前过 muse），且与原版
+  同库互读未满足时切 credential 会让原版读不到令牌。
+  切的条件：用户/muse 明确放行 + 迁移/回滚方案。
+- 仍缺口：同库互读、FTS、FK 级联、4.14 全量构建验证、
+  其余 29 表（session 系大表列数/格长/行数超界）。
+- 下一步：4.14 环境全量构建 + 相关子集带 --db duck 跑；
+  其后 permission/event_sequence 等小表同法，或先扩界
+  session_message。

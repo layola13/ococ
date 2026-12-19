@@ -145,6 +145,119 @@ let kv_scan_prefix db prefix =
            | _ -> None)
       |> List.sort (fun (a, _) (b, _) -> String.compare a b)
 
+(* ---- machine / account_state semantics (phase 4) ----
+
+   Shapes mirror sqlite_store schema: machine(id text PK, key text
+   NULL until joined, time_created integer); account_state(id
+   integer PK, active_account_id text, active_org_id text) as a
+   singleton row id=1.  The account_state FK to account(id) ON
+   DELETE SET NULL is not enforced here (account stays in sqlite;
+   known gap, see docs/DUCK-DB.md). *)
+
+let machine_table = "machine"
+
+let machine_init db =
+  match create_table db machine_table [ "id"; "key"; "time_created" ] with
+  | Ok () -> Ok ()
+  | Error _ when find_table db machine_table <> None -> Ok ()
+  | Error _ as e -> e
+
+(* INSERT ... ON CONFLICT(id) DO NOTHING *)
+let machine_insert_ignore db ~now_ms id =
+  match check_cells [ Text id ] with
+  | Error _ as e -> e
+  | Ok () -> (
+      match select_all db machine_table with
+      | Error _ as e -> e
+      | Ok rows ->
+          if
+            List.exists
+              (function Text k :: _ -> k = id | _ -> false)
+              rows
+          then Ok ()
+          else insert db machine_table [ Text id; Null; Int now_ms ])
+
+(* UPDATE machine SET key = ? WHERE id = ? (no row: no-op, as SQL) *)
+let machine_set_key db id key =
+  match check_cells [ Text id; Text key ] with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db machine_table with
+      | None -> Error ("no such table: " ^ machine_table)
+      | Some t ->
+          t.rows <-
+            List.map
+              (function
+                | [ Text k; _; created ] when k = id ->
+                    [ Text k; Text key; created ]
+                | row -> row)
+              t.rows;
+          Ok ())
+
+let machine_delete db id =
+  delete_where db machine_table (function
+    | Text k :: _ -> k = id | _ -> false)
+
+(* (id, key option) rows in insertion order *)
+let machine_all db =
+  match select_all db machine_table with
+  | Error _ -> []
+  | Ok rows ->
+      List.filter_map
+        (function
+          | [ Text id; Null; _ ] -> Some (id, None)
+          | [ Text id; Text key; _ ] -> Some (id, Some key)
+          | _ -> None)
+        rows
+
+let account_state_table = "account_state"
+
+let account_state_init db =
+  match
+    create_table db account_state_table
+      [ "id"; "active_account_id"; "active_org_id" ]
+  with
+  | Ok () -> Ok ()
+  | Error _ when find_table db account_state_table <> None -> Ok ()
+  | Error _ as e -> e
+
+let account_state_get db =
+  match select_all db account_state_table with
+  | Error _ -> None
+  | Ok rows ->
+      List.find_map
+        (function
+          | [ Int 1L; account; org ] ->
+              let text = function Text s -> Some s | _ -> None in
+              Some (text account, text org)
+          | _ -> None)
+        rows
+
+let account_state_set db account org =
+  let cell = function Some s -> Text s | None -> Null in
+  match check_cells [ cell account; cell org ] with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db account_state_table with
+      | None -> Error ("no such table: " ^ account_state_table)
+      | Some t ->
+          let row = [ Int 1L; cell account; cell org ] in
+          if
+            List.exists
+              (function Int 1L :: _ -> true | _ -> false)
+              t.rows
+          then begin
+            t.rows <-
+              List.map
+                (function Int 1L :: _ -> row | r -> r)
+                t.rows;
+            Ok ()
+          end
+          else insert db account_state_table row)
+
+let account_state_clear db =
+  delete_where db account_state_table (fun _ -> true)
+
 (* ---- persistence (phase 2): own format, atomic write ----
 
    Layout: magic "DUCKDB1\n", then u32be table count; per table:

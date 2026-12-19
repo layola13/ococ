@@ -2950,16 +2950,41 @@ let persist registry script =
   | None -> ()
   | Some db -> ignore (Sqlite_store.exec db script)
 
+(* Duck backend (duck-db phase 4): with [--db duck] the machine
+   table and the kv invitations live in the shared duck file
+   (Duck_backend, same file as Kv/account_state); default sqlite
+   path below is unchanged.  Returns true when the duck path
+   handled the write (including dropped-with-note), so callers
+   fall back to SQL only on the sqlite backend. *)
+let duck_persist registry f =
+  match !(registry.db) with
+  | Some db when Duck_backend.enabled () ->
+      Duck_backend.with_duck "machine" db (fun state ->
+          if state.broken = None then
+            match f state.duck with
+            | Ok _ -> Duck_backend.persist "machine" state
+            | Error msg ->
+                Printf.eprintf "machine duck backend: write dropped: %s\n%!"
+                  msg);
+      true
+  | _ -> false
+
 let persist_machine_row registry name =
-  persist registry
-    ("INSERT INTO machine (id, key, time_created) VALUES ("
-    ^ String.concat ", "
-        [
-          Sqlite_store.sql_text name;
-          "NULL";
-          string_of_int (now_ms ());
-        ]
-    ^ ") ON CONFLICT(id) DO NOTHING;")
+  if
+    not
+      (duck_persist registry (fun duck ->
+           Duck_db.machine_insert_ignore duck
+             ~now_ms:(Int64.of_int (now_ms ())) name))
+  then
+    persist registry
+      ("INSERT INTO machine (id, key, time_created) VALUES ("
+      ^ String.concat ", "
+          [
+            Sqlite_store.sql_text name;
+            "NULL";
+            string_of_int (now_ms ());
+          ]
+      ^ ") ON CONFLICT(id) DO NOTHING;")
 
 let persist_invitation registry name (hash, expires, replace) =
   let at = now_ms () in
@@ -2972,29 +2997,52 @@ let persist_invitation registry name (hash, expires, replace) =
            ("replace", Json.Bool replace);
          ])
   in
-  persist registry
-    ("INSERT INTO kv (key, value, time_created, time_updated) VALUES ("
-    ^ String.concat ", "
-        [
-          Sqlite_store.sql_text (invite_prefix ^ name);
-          Sqlite_store.sql_text value;
-          string_of_int at;
-          string_of_int at;
-        ]
-    ^ ") ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
-       time_updated = excluded.time_updated;")
+  if
+    not
+      (duck_persist registry (fun duck ->
+           Duck_db.kv_set duck ~now_ms:(Int64.of_int at)
+             (invite_prefix ^ name) value))
+  then
+    persist registry
+      ("INSERT INTO kv (key, value, time_created, time_updated) VALUES ("
+      ^ String.concat ", "
+          [
+            Sqlite_store.sql_text (invite_prefix ^ name);
+            Sqlite_store.sql_text value;
+            string_of_int at;
+            string_of_int at;
+          ]
+      ^ ") ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
+         time_updated = excluded.time_updated;")
 
 let persist_invitation_remove registry name =
-  persist registry
-    ("DELETE FROM kv WHERE key = "
-    ^ Sqlite_store.sql_text (invite_prefix ^ name)
-    ^ ";")
+  if
+    not
+      (duck_persist registry (fun duck ->
+           Duck_db.kv_delete duck (invite_prefix ^ name)))
+  then
+    persist registry
+      ("DELETE FROM kv WHERE key = "
+      ^ Sqlite_store.sql_text (invite_prefix ^ name)
+      ^ ";")
 
 let persist_key registry name key =
-  persist registry
-    ("UPDATE machine SET key = "
-    ^ Sqlite_store.sql_text (base64url_encode key)
-    ^ " WHERE id = " ^ Sqlite_store.sql_text name ^ ";")
+  if
+    not
+      (duck_persist registry (fun duck ->
+           Duck_db.machine_set_key duck name (base64url_encode key)))
+  then
+    persist registry
+      ("UPDATE machine SET key = "
+      ^ Sqlite_store.sql_text (base64url_encode key)
+      ^ " WHERE id = " ^ Sqlite_store.sql_text name ^ ";")
+
+let persist_machine_delete registry name =
+  if
+    not (duck_persist registry (fun duck -> Duck_db.machine_delete duck name))
+  then
+    persist registry
+      ("DELETE FROM machine WHERE id = " ^ Sqlite_store.sql_text name ^ ";")
 
 (* Load durable machines/keys/invitations; write-through starts for
    every later invite/join/remove. Corrupt invitation entries are
@@ -3002,7 +3050,17 @@ let persist_key registry name key =
 let attach_db registry db =
   registry.db := Some db;
   Mutex.lock registry.mutex;
-  (match Sqlite_store.query db [ "id"; "key" ] "FROM machine" with
+  (match
+     if Duck_backend.enabled () then
+       Ok
+         (Duck_backend.with_duck "machine" db (fun state ->
+              if state.broken <> None then []
+              else
+                List.map
+                  (fun (name, key) -> [ Some name; key ])
+                  (Duck_db.machine_all state.duck)))
+     else Sqlite_store.query db [ "id"; "key" ] "FROM machine"
+   with
    | Ok rows ->
        List.iter
          (function
@@ -3030,11 +3088,20 @@ let attach_db registry db =
          rows
    | Error _ -> ());
   (match
-     Sqlite_store.query db [ "key"; "value" ]
-       ("FROM kv WHERE key >= " ^ Sqlite_store.sql_text invite_prefix
-       ^ " AND key < "
-       ^ Sqlite_store.sql_text (invite_prefix ^ "\xff")
-       ^ " ORDER BY key")
+     if Duck_backend.enabled () then
+       Ok
+         (Duck_backend.with_duck "machine" db (fun state ->
+              if state.broken <> None then []
+              else
+                List.map
+                  (fun (key, value) -> [ Some key; Some value ])
+                  (Duck_db.kv_scan_prefix state.duck invite_prefix)))
+     else
+       Sqlite_store.query db [ "key"; "value" ]
+         ("FROM kv WHERE key >= " ^ Sqlite_store.sql_text invite_prefix
+         ^ " AND key < "
+         ^ Sqlite_store.sql_text (invite_prefix ^ "\xff")
+         ^ " ORDER BY key")
    with
    | Ok rows ->
        let now = now_ms () in
@@ -3226,8 +3293,7 @@ let remove registry name =
   List.iter (Hashtbl.remove registry.peer_links) dead_links;
   Mutex.unlock registry.peer_mutex;
   if existed then begin
-    persist registry
-      ("DELETE FROM machine WHERE id = " ^ Sqlite_store.sql_text name ^ ";");
+    persist_machine_delete registry name;
     persist_invitation_remove registry name
   end;
   Mutex.unlock registry.mutex;
