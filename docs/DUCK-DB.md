@@ -69,3 +69,28 @@ FTS 或搜索降级方案 → migration 兼容。
   prefix scan）实现于其上，test/test_duck_db.ml 独立测试；
   证明 kv 真实形状可跑在我们界内（值 ≤31B 时），超界路径明记。
 - 全量构建受 notty 依赖限制（本机 switch 无 notty），见交回读数。
+
+## 第二阶段（2026-12-19，持久化切片）
+
+- 扩界（适配层先行，sci 引擎界未动）：表 4→16、列 8→16、
+  行 32→4096、格 31B→64KiB、名 15B→63B。对准 kv 真实量级
+  （JSON 值 KB 级、键数百级）；超界仍诚实报错，拒绝的 replace
+  不丢旧行。
+- 持久化：lib/duck_db.ml 新增 save/load/open_file。自有二进制
+  格式：魔数 DUCKDB1 + u32be 长度前缀的表/列/行/格（tag:
+  null/int64be/text）+ 16B MD5 校验尾。原子写：同目录临时文件
+  写满、fsync、rename，文件 0600。load 全量校验（校验和、界、
+  重名表、尾随字节），损坏/截断整文件拒绝、不半载；open_file
+  对损坏既有文件报错，绝不静默清空。
+- 测试：test/test_duck_db.ml 独立 ocamlopt（5.3.0，unix.cmxa）
+  编译运行 39/39 ok：kv 语义、扩界（10KB/64KiB 值、500 行）、
+  落盘重开、删除/插入持久化、二进制值（含 NUL）往返、截断/
+  位翻转/垃圾/空文件拒绝、0600、无临时文件残留。
+- 仍缺口：与原版 opencode.db 文件格式不兼容（自有格式，待
+  OCOC 组答复）；多进程并发同库（无锁/WAL）；表数 16 vs 33、
+  列数 16 vs session_v2 37、格 64KiB vs blob 无界；FK 级联、
+  FTS5、PRAGMA、migration 链均未做；全量 dune 构建仍卡
+  OCaml 4.14（effect 标识符），未建 switch，待组内答复。
+- 下一步：等六问答复后定格式兼容与构建口径；其后把 kv 调用
+  方（Kv.get/set/remove/scan）接到 Duck_db 做真实路径替换，
+  再扩 credential/machine/account_state 小表。
