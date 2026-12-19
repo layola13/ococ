@@ -102,6 +102,7 @@ let init_tables duck =
   let* () = Duck_db.permission_init duck in
   let* () = Duck_db.event_sequence_init duck in
   let* () = Duck_db.session_message_init duck in
+  let* () = Duck_db.session_v2_init duck in
   Ok duck
 
 (* Path-based (phase 6): this module must not reference

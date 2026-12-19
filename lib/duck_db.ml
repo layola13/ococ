@@ -7,7 +7,8 @@
    16 tables, 16 columns, 4096 rows per table, 64 KiB text cells.
    Phase 6 widens again for session_message (message JSON at
    KB-MB scale, unbounded row growth): 65536 rows per table,
-   1 MiB text cells.  Rows are stored newest-first internally so
+   1 MiB text cells.  Phase 8 widens columns 16 -> 40 for
+   session_v2 (37 columns).  Rows are stored newest-first internally so
    insert stays O(1) at the row bound; [select_all] and the file
    format keep insertion order.  Persistence is still a whole-file
    rewrite per mutation: at 65536 small rows the file is ~4 MB and
@@ -65,7 +66,7 @@ type db = {
 type error = string
 
 let max_tables = 16
-let max_columns = 16
+let max_columns = 40
 let max_rows = 65536
 let max_cell_bytes = 1048576
 let max_name_bytes = 63
@@ -735,6 +736,81 @@ let session_message_delete_session db session_id =
   db.sm_index <- None;
   delete_where db session_message_table (function
     | _ :: Text s :: _ -> s = session_id | _ -> false)
+
+(* ---- session_v2 semantics (phase 8) ----
+
+   Full 37-column row as cells, column order = sqlite_store
+   [session_columns].  cost (real) is stored as Text "%g", the
+   same rendering the sqlite path writes; readers parse it back.
+   FK to project and the session_search FTS triggers are not
+   enforced/seen on the duck side (known gaps, docs/DUCK-DB.md). *)
+
+let session_v2_table = "session_v2"
+
+let session_v2_columns =
+  [ "id"; "project_id"; "workspace_id"; "parent_id"; "fork_session_id";
+    "fork_boundary"; "slug"; "directory"; "path"; "title"; "version";
+    "share_url"; "summary_additions"; "summary_deletions"; "summary_files";
+    "summary_diffs"; "metadata"; "cost"; "tokens_input"; "tokens_output";
+    "tokens_reasoning"; "tokens_cache_read"; "tokens_cache_write"; "revert";
+    "permission"; "agent"; "model"; "time_created"; "time_updated";
+    "time_busy"; "time_idle"; "time_viewed"; "idle_outcome";
+    "time_compacting"; "time_archived"; "time_suspended"; "resume_attempts" ]
+
+let session_v2_init db =
+  match create_table db session_v2_table session_v2_columns with
+  | Ok () -> Ok ()
+  | Error _ when find_table db session_v2_table <> None -> Ok ()
+  | Error _ as e -> e
+
+let session_v2_id_of = function Text id :: _ -> Some id | _ -> None
+
+let session_v2_all db =
+  match select_all db session_v2_table with
+  | Ok rows ->
+      List.filter (fun r -> List.length r = 37) rows
+  | Error _ -> []
+
+let session_v2_get db id =
+  List.find_opt (fun r -> session_v2_id_of r = Some id) (session_v2_all db)
+
+let session_v2_exists db id = session_v2_get db id <> None
+
+(* Insert or replace by id, preserving row position on replace. *)
+let session_v2_upsert db cells =
+  if List.length cells <> 37 then Error "session_v2 column count mismatch"
+  else
+    match session_v2_id_of cells with
+    | None -> Error "session_v2 id must be text"
+    | Some id -> (
+        match check_cells cells with
+        | Error _ as e -> e
+        | Ok () -> (
+            match find_table db session_v2_table with
+            | None -> Error ("no such table: " ^ session_v2_table)
+            | Some t ->
+                if session_v2_exists db id then begin
+                  map_rows_journal db t
+                    (fun row ->
+                      if session_v2_id_of row = Some id then cells else row);
+                  Ok ()
+                end
+                else insert db session_v2_table cells))
+
+let session_v2_delete db id =
+  Result.map (fun n -> n > 0)
+    (delete_where db session_v2_table (fun row ->
+         session_v2_id_of row = Some id))
+
+(* UPDATE time_updated WHERE id; false when no such row. *)
+let session_v2_touch db id now_ms =
+  match session_v2_get db id with
+  | None -> Ok false
+  | Some row ->
+      let cells =
+        List.mapi (fun i c -> if i = 28 then Int now_ms else c) row
+      in
+      Result.map (fun () -> true) (session_v2_upsert db cells)
 
 (* ---- persistence: DUCKDB2 append-only log (phase 7) ----
 

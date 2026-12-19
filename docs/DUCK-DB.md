@@ -300,3 +300,44 @@ credential 只评估不切。
 - 下一步：session_part/session_v2 接线评估（列数 37 超
   列界 16，须先扩列界或分片）；或 4.14 环境全量构建 +
   相关子集带 --db duck 跑。
+
+## 第八阶段（2026-12-19，session_v2 核心路径）
+
+- 扩界：列界 16→40（session_v2 37 列）；表16/行65536/
+  格1MiB/名63B 不变。test_duck_db 列界检查同步 41 拒/
+  40 受。
+- Duck_db session_v2 语义：37 列全行 cells（列序同
+  sqlite_store session_columns，cost real 存 Text "%g" 同
+  sqlite 写法），init/get/exists/all/upsert（按 id 替换保
+  行位）/delete/touch（time_updated）；超格诚实报错不丢
+  旧行。Duck_backend 建表清单加 session_v2，共享文件现
+  七表。
+- 接线：sqlite_store put_session/get_session/
+  get_session_metadata/list_sessions/children/
+  create_session/remove_session 按 --db 分发，默认 sqlite
+  原样；exists 对 session_v2 在 duck 时查 duck（append/
+  messages 等存在性检查随之）；append_message duck 路径
+  同锁 touch time_updated。list 过滤 parent/search
+  （title GLOB 匹配器，星号/问号/字符类，码点级）/
+  directory/project/archived、排序 time_updated+id、
+  limit 与 sqlite 同口径。remove 递归子孙按 duck parent
+  链，sqlite 侧资产/blob/codemode 清理照旧。
+- FK/FTS 明记：session_v2→project FK duck 侧不强制；
+  session_search FTS 触发器看不到 duck 行；直连 SQL 读者
+  （stats、environment-ready、fork/asset join、v1
+  migration）仍读 sqlite、漏 duck 会话；同库互读未满足。
+- 测试：新增 test_duck_session_v2 独立编译 26/26 ok
+  （37 列/upsert 保位/touch/delete/超格保旧行/journal
+  重放/共享文件 kv+session_message 共存/跨进程重开）；
+  回归 test_duck_db 67/67、test_duck_kv 36/36、
+  test_duck_tables 12/12、test_duck_perm_event 25/25、
+  test_duck_session_message 35/35。sqlite_store/
+  duck_db/duck_backend 做 5.3 解析检查通过；未经 4.14
+  全量构建（同前）。
+- 仍缺口：同库互读、FTS、FK 级联、直连 SQL 读者、
+  session_part 等其余大表、4.14 验证。
+- 下一步：session_part 接线（parts 内联 data 现状与
+  session_part 行语义对齐评估）；或 FTS 降级扫描
+  （session_search 在 duck 行上扫描+排序，显式标注
+  降级）；或 4.14 环境全量构建 + 相关子集带 --db duck
+  跑。

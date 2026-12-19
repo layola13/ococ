@@ -48,13 +48,13 @@ let () =
     (is_error
        (Duck_db.kv_set db ~now_ms:1L "big" (String.make 1048577 'z'))
      && Duck_db.kv_get db "big" = Some big);
-  check "17 columns rejected"
+  check "41 columns rejected"
     (is_error
        (Duck_db.create_table db "wide"
-          (List.init 17 (fun i -> "c" ^ string_of_int i))));
-  check "16 columns accepted"
-    (Duck_db.create_table db "wide16"
-       (List.init 16 (fun i -> "c" ^ string_of_int i))
+          (List.init 41 (fun i -> "c" ^ string_of_int i))));
+  check "40 columns accepted"
+    (Duck_db.create_table db "wide40"
+       (List.init 40 (fun i -> "c" ^ string_of_int i))
      = Ok ());
   let db2 = Duck_db.open_db () in
   ignore (Duck_db.kv_init db2);

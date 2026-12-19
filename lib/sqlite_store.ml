@@ -862,11 +862,18 @@ let query_one store columns rest =
   Ok (match rows with row :: _ -> Some row | [] -> None)
 
 let exists store table id =
-  let* row =
-    query_one store [ "1" ]
-      ("FROM " ^ table ^ " WHERE id = " ^ sql_text id ^ " LIMIT 1")
-  in
-  Ok (Option.is_some row)
+  if table = "session_v2" && Duck_backend.enabled () then
+    Ok
+      (Duck_backend.with_duck "session_v2" store.path store.duck_token
+         (fun state ->
+           state.broken = None
+           && Duck_db.session_v2_exists state.duck id))
+  else
+    let* row =
+      query_one store [ "1" ]
+        ("FROM " ^ table ^ " WHERE id = " ^ sql_text id ^ " LIMIT 1")
+    in
+    Ok (Option.is_some row)
 
 let now_ms () = Message.now_ms ()
 
@@ -1370,7 +1377,7 @@ let session_sets ?location (session : Session.t) =
     ("time_archived", opt_int64_sql session.Session.time_archived);
   ]
 
-let put_session store ?location (session : Session.t) =
+let put_session_sqlite store ?location (session : Session.t) =
   let* present = exists store "session_v2" session.Session.id in
   if present then
     let extra =
@@ -1415,6 +1422,165 @@ let put_session store ?location (session : Session.t) =
         in
         let* _ = exec store script in
         Ok session
+
+(* --- session_v2 duck dispatch (duck-db phase 8) ---
+
+   With [--db duck], session_v2 rows (37 columns, hence the
+   column bound widened to 40) live in the shared duck file
+   alongside session_message; put/get/list/children/create/
+   remove and the append_message time_updated touch dispatch
+   here.  FK to project is not enforced on the duck side and
+   session_search FTS triggers never see duck rows; direct SQL
+   readers of session_v2 (stats, environment-ready, fork/asset
+   joins) still read sqlite and miss duck sessions.  Default
+   sqlite path is unchanged. *)
+
+let duck_with_v2 store f =
+  Duck_backend.with_duck "session_v2" store.path store.duck_token f
+
+let cell_text_opt = function
+  | None -> Duck_db.Null
+  | Some v -> Duck_db.Text v
+
+let cell_int64_opt = function
+  | None -> Duck_db.Null
+  | Some v -> Duck_db.Int v
+
+(* Cell form of [session_sets]. *)
+let session_cells ?location (session : Session.t) =
+  let project_id, directory, workspace_id, path =
+    match location with
+    | Some loc ->
+        (loc.project_id, loc.directory, loc.workspace_id, loc.path)
+    | None ->
+        ( session.Session.projectID,
+          session.Session.location.directory,
+          session.Session.location.workspaceID,
+          session.Session.subpath )
+  in
+  let location_sets =
+    if location = None && session.Session.projectID = Session.global_project_id
+    then []
+    else
+      [
+        ("project_id", Duck_db.Text project_id);
+        ("workspace_id", cell_text_opt workspace_id);
+        ("directory", Duck_db.Text directory);
+        ("path", cell_text_opt path);
+      ]
+  in
+  location_sets
+  @ [
+    ("parent_id", cell_text_opt session.Session.parentID);
+    ( "fork_session_id",
+      cell_text_opt
+        (Option.map (fun f -> f.Session.sessionID) session.Session.fork) );
+    ( "fork_boundary",
+      cell_text_opt
+        (Option.map
+           (fun fork ->
+             Json.to_string
+               (Json.Object
+                  [
+                    ("type", Json.String fork.Session.boundary_type);
+                    ( "messageID",
+                      Json.String fork.Session.boundary_messageID );
+                  ]))
+           session.Session.fork) );
+    ("title", cell_text_opt session.Session.title);
+    ( "metadata",
+      cell_text_opt
+        (Option.map
+           (fun fields -> Json.to_string (Json.Object fields))
+           session.Session.metadata) );
+    ("cost", Duck_db.Text (Printf.sprintf "%g" session.Session.cost));
+    ("tokens_input", Duck_db.Int (Int64.of_int session.Session.tokens.input));
+    ( "tokens_output",
+      Duck_db.Int (Int64.of_int session.Session.tokens.output) );
+    ( "tokens_reasoning",
+      Duck_db.Int (Int64.of_int session.Session.tokens.reasoning) );
+    ( "tokens_cache_read",
+      Duck_db.Int (Int64.of_int session.Session.tokens.cache_read) );
+    ( "tokens_cache_write",
+      Duck_db.Int (Int64.of_int session.Session.tokens.cache_write) );
+    ( "revert",
+      cell_text_opt
+        (Option.map
+           (fun r -> Json.to_string (Session.revert_json r))
+           session.Session.revert) );
+    ( "permission",
+      cell_text_opt (Option.map Json.to_string session.Session.permissions) );
+    ("agent", cell_text_opt session.Session.agent);
+    ( "model",
+      cell_text_opt
+        (Option.map
+           (fun model ->
+             Message_json.json_to_string
+               (Message_json.model_ref_to_json model))
+           session.Session.model) );
+    ("time_updated", Duck_db.Int session.Session.time_updated);
+    ("time_busy", cell_int64_opt session.Session.time_busy);
+    ("time_idle", cell_int64_opt session.Session.time_idle);
+    ("time_viewed", cell_int64_opt session.Session.time_viewed);
+    ("idle_outcome", cell_text_opt session.Session.outcome);
+    ("time_archived", cell_int64_opt session.Session.time_archived);
+  ]
+
+let session_row_apply row sets =
+  List.mapi
+    (fun i column ->
+      match List.assoc_opt column sets with
+      | Some cell -> cell
+      | None -> List.nth row i)
+    Duck_db.session_v2_columns
+
+let put_session_duck store ?location (session : Session.t) =
+  duck_with_v2 store (fun state ->
+      if state.broken <> None then Error (Invalid "duck backend broken")
+      else
+        match Duck_db.session_v2_get state.duck session.Session.id with
+        | None when location = None ->
+            Error
+              (Invalid
+                 "session_location is required to insert a new session row \
+                  (project_id, directory, slug, version are NOT NULL)")
+        | existing ->
+            let base =
+              match existing with
+              | Some row -> row
+              | None ->
+                  List.mapi
+                    (fun i _ ->
+                      if i = 36 then Duck_db.Int 0L else Duck_db.Null)
+                    Duck_db.session_v2_columns
+            in
+            let extra =
+              match location with
+              | None -> []
+              | Some loc ->
+                  [ ("slug", Duck_db.Text loc.slug);
+                    ("version", Duck_db.Text loc.version) ]
+            in
+            let insert_sets =
+              match existing with
+              | Some _ -> []
+              | None ->
+                  [ ("id", Duck_db.Text session.Session.id);
+                    ("time_created", Duck_db.Int session.Session.time_created) ]
+            in
+            let row =
+              session_row_apply base
+                (session_cells ?location session @ extra @ insert_sets)
+            in
+            match Duck_db.session_v2_upsert state.duck row with
+            | Ok () ->
+                Duck_backend.persist "session_v2" state;
+                Ok session
+            | Error msg -> Error (Invalid msg))
+
+let put_session store ?location (session : Session.t) =
+  if Duck_backend.enabled () then put_session_duck store ?location session
+  else put_session_sqlite store ?location session
 
 (* --- message -------------------------------------------------------------- *)
 
@@ -1839,8 +2005,9 @@ let append_message_sqlite store session_id message =
 (* --- session_message duck dispatch (duck-db phase 6) ---
 
    With [--db duck], session_message rows live in the shared duck
-   file; session_v2, session_asset, blob refs and every other
-   table stay in sqlite, and asset/blob-ref maintenance below
+   file (session_v2 too since phase 8); session_asset, blob refs
+   and every other table stay in sqlite, and asset/blob-ref
+   maintenance below
    still runs against sqlite so those indexes stay current.
    Assistant parts are stored inline in [data] (no session_part
    rows on this path; decode merges inline content).  Known
@@ -1886,6 +2053,9 @@ let append_message store session_id message =
                   ~created:(Message.time_created stored) ~data
               with
               | Ok seq ->
+                  ignore
+                    (Duck_db.session_v2_touch state.duck session_id
+                       (now_ms ()));
                   Duck_backend.persist "session_message" state;
                   Ok seq
               | Error msg -> Error (Invalid msg))
@@ -2655,7 +2825,7 @@ let save_session store ?location (session : Session.t) =
     release_blob_files store old_hashes;
     Ok session
 
-let get_session store session_id =
+let get_session_sqlite store session_id =
   let* row =
     query_one store session_columns
       ("FROM session_v2 WHERE id = " ^ sql_text session_id)
@@ -2679,7 +2849,7 @@ let get_session store session_id =
 
 (* Session row without history, like a [list_sessions] entry: the
    lazy store's existence / parent-inheritance probe. *)
-let get_session_metadata store session_id =
+let get_session_metadata_sqlite store session_id =
   let* row =
     query_one store session_columns
       ("FROM session_v2 WHERE id = " ^ sql_text session_id)
@@ -2717,7 +2887,7 @@ let title_pattern search =
   Buffer.contents buf
 
 (* Listed sessions carry no loaded history, like the original Info. *)
-let list_sessions store ?(order = Session_store.Desc)
+let list_sessions_sqlite store ?(order = Session_store.Desc)
     ?(parent = Session_store.All) ?search ?directory ?project_id ?archived
     ?(limit = 50) () =
   let conditions = ref [] in
@@ -2759,6 +2929,160 @@ let list_sessions store ?(order = Session_store.Desc)
       Ok (session :: rest))
     rows (Ok [])
 
+(* Duck session readers: cells back to the string-option row
+   [session_of_row] already decodes. *)
+let duck_session_row store session_id =
+  duck_with_v2 store (fun state ->
+      if state.broken <> None then None
+      else Duck_db.session_v2_get state.duck session_id)
+
+let cells_to_row cells =
+  List.map
+    (function
+      | Duck_db.Null -> None
+      | Duck_db.Int v -> Some (Int64.to_string v)
+      | Duck_db.Text v -> Some v)
+    cells
+
+let get_session store session_id =
+  if not (Duck_backend.enabled ()) then get_session_sqlite store session_id
+  else
+    match duck_session_row store session_id with
+    | None -> Ok None
+    | Some cells ->
+        let* session = session_of_row (cells_to_row cells) in
+        let* history =
+          messages store session_id ~order:Session_store.Asc ()
+        in
+        session.Session.messages_rev <- List.rev history;
+        let cache = Hashtbl.create 64 in
+        List.iteri
+          (fun seq message ->
+            Hashtbl.replace cache (Message.id message) (message, seq))
+          history;
+        Hashtbl.replace store.saved_messages session_id cache;
+        Ok (Some session)
+
+let get_session_metadata store session_id =
+  if not (Duck_backend.enabled ()) then
+    get_session_metadata_sqlite store session_id
+  else
+    match duck_session_row store session_id with
+    | None -> Ok None
+    | Some cells ->
+        let* session = session_of_row (cells_to_row cells) in
+        Ok (Some session)
+
+(* GLOB matcher for [title_pattern] output (star, question,
+   character class) over codepoints, mirroring sqlite GLOB. *)
+let glob_match pattern text =
+  let pat = Array.of_list (Fuzzy.codepoints pattern) in
+  let txt = Array.of_list (Fuzzy.codepoints text) in
+  let memo = Hashtbl.create 64 in
+  let rec go pi ti =
+    match Hashtbl.find_opt memo (pi, ti) with
+    | Some v -> v
+    | None ->
+        let v =
+          if pi >= Array.length pat then ti >= Array.length txt
+          else
+            match pat.(pi) with
+            | 0x2A (* * *) -> go (pi + 1) ti || (ti < Array.length txt && go pi (ti + 1))
+            | 0x3F (* ? *) -> ti < Array.length txt && go (pi + 1) (ti + 1)
+            | 0x5B (* [ *) ->
+                let rec scan j =
+                  if j >= Array.length pat then None
+                  else if pat.(j) = 0x5D && j > pi + 1 then Some j
+                  else scan (j + 1)
+                in
+                (match scan (pi + 1) with
+                 | Some close ->
+                     ti < Array.length txt
+                     && (let rec mem k =
+                           k < close && (pat.(k) = txt.(ti) || mem (k + 1))
+                         in
+                         mem (pi + 1))
+                     && go (close + 1) (ti + 1)
+                 | None ->
+                     ti < Array.length txt && txt.(ti) = 0x5B
+                     && go (pi + 1) (ti + 1))
+            | cp ->
+                ti < Array.length txt && txt.(ti) = cp
+                && go (pi + 1) (ti + 1)
+        in
+        Hashtbl.replace memo (pi, ti) v;
+        v
+  in
+  go 0 0
+
+let list_sessions store ?(order = Session_store.Desc)
+    ?(parent = Session_store.All) ?search ?directory ?project_id ?archived
+    ?(limit = 50) () =
+  if not (Duck_backend.enabled ()) then
+    list_sessions_sqlite store ~order ~parent ?search ?directory
+      ?project_id ?archived ~limit ()
+  else
+    let rows =
+      duck_with_v2 store (fun state ->
+          if state.broken <> None then []
+          else Duck_db.session_v2_all state.duck)
+    in
+    let cell row i = List.nth row i in
+    let text row i =
+      match cell row i with Duck_db.Text v -> Some v | _ -> None
+    in
+    let keep row =
+      (match parent with
+       | Session_store.All -> true
+       | Session_store.Root -> cell row 3 = Duck_db.Null
+       | Session_store.Parent pid -> text row 3 = Some pid)
+      && (match search with
+          | Some pattern when pattern <> "" ->
+              (match text row 9 with
+               | Some title -> glob_match (title_pattern pattern) title
+               | None -> false)
+          | _ -> true)
+      && (match directory with
+          | Some d -> text row 7 = Some d
+          | None -> true)
+      && (match project_id with
+          | Some pid -> text row 1 = Some pid
+          | None -> true)
+      && (match archived with
+          | Some true -> cell row 34 <> Duck_db.Null
+          | Some false -> cell row 34 = Duck_db.Null
+          | None -> true)
+    in
+    let updated row =
+      match cell row 28 with Duck_db.Int v -> v | _ -> 0L
+    in
+    let sign = match order with Session_store.Asc -> 1 | Desc -> -1 in
+    let sorted =
+      List.sort
+        (fun a b ->
+          let c = Int64.compare (updated a) (updated b) in
+          let c =
+            if c <> 0 then c
+            else
+              String.compare
+                (Option.value (text a 0) ~default:"")
+                (Option.value (text b 0) ~default:"")
+          in
+          sign * c)
+        (List.filter keep rows)
+    in
+    let rec take n = function
+      | [] -> []
+      | _ when n = 0 -> []
+      | x :: rest -> x :: take (n - 1) rest
+    in
+    List.fold_right
+      (fun cells acc ->
+        let* rest = acc in
+        let* session = session_of_row (cells_to_row cells) in
+        Ok (session :: rest))
+      (take limit sorted) (Ok [])
+
 let children store session_id =
   list_sessions store ~parent:(Session_store.Parent session_id)
     ~limit:max_int ()
@@ -2787,7 +3111,7 @@ let create_session store ?id ?parentID ?agent ?model ?title ~location () =
 
 (* Recursive delete like Session_store.remove: parent row first, then
    descendants; message/part rows cascade by foreign key. *)
-let remove_session store session_id =
+let remove_session_sqlite store session_id =
   let* present = exists store "session_v2" session_id in
   if not present then Error (Not_found session_id)
   else
@@ -2845,6 +3169,50 @@ let remove_session store session_id =
     List.iter !repl_release_hook (session_id :: descendant_ids);
     release_blob_files store hashes;
     Ok ()
+
+let remove_session store session_id =
+  if not (Duck_backend.enabled ()) then
+    remove_session_sqlite store session_id
+  else
+    let* present = exists store "session_v2" session_id in
+    if not present then Error (Not_found session_id)
+    else
+      let rows =
+        duck_with_v2 store (fun state ->
+            if state.broken <> None then []
+            else Duck_db.session_v2_all state.duck)
+      in
+      let text row i =
+        match List.nth row i with Duck_db.Text v -> Some v | _ -> None
+      in
+      let rec descendants frontier acc =
+        let kids =
+          List.filter_map
+            (fun row ->
+              match (text row 0, text row 3) with
+              | Some id, Some pid
+                when List.mem pid frontier && not (List.mem id acc) ->
+                  Some id
+              | _ -> None)
+            rows
+        in
+        if kids = [] then acc else descendants kids (acc @ kids)
+      in
+      let descendant_ids = descendants [ session_id ] [] in
+      (* sqlite side: asset/blob/codemode cleanup + duck messages;
+         its session_v2 DELETE is a no-op for duck-only rows. *)
+      let* () = remove_session_sqlite store session_id in
+      duck_with_v2 store (fun state ->
+          if state.broken = None then begin
+            List.iter
+              (fun id ->
+                ignore (Duck_db.session_v2_delete state.duck id);
+                ignore
+                  (Duck_db.session_message_delete_session state.duck id))
+              (session_id :: descendant_ids);
+            Duck_backend.persist "session_v2" state
+          end);
+      Ok ()
 
 let delete_session = remove_session
 
