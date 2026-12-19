@@ -26,7 +26,7 @@
 # 194382652-byte .sa, which the backend refuses at its default
 # 64MiB SA_MAX_SOURCE_BYTES source cap -- the script raises the
 # cap for the backend stages below. The proven surface is
-# samples/js-sa/ (15 differential samples byte-exact vs stock
+# samples/js-sa/ (16 differential samples byte-exact vs stock
 # OCaml); the script fails loud at whichever stage breaks
 # instead of emitting a partial artifact. --sample NAME builds
 # one samples/js-sa sample through the same pipeline (the
@@ -95,7 +95,12 @@ fi
 # Full program: every lib unit plus bin/main.ml, dependency order
 # from ocamldep, .cmi files from stock ocamlc (the frontend
 # type-checks through compiler-libs and needs them), one .sa,
-# then emit_js. Unproven at this scale; fail loud, no partials.
+# then emit_js. Proven end to end 2026-12-19 (461MB artifact,
+# node --version/--help rc0, help matrix 21/21); deep smoke
+# reaches the sqlite store spawn, where pipe/dup2/fcntl/
+# lockf/waitpid now have real JS shapes but fork answers
+# ENOSYS loud (no honest fork in synchronous JS), so the
+# store spawn fails named instead of faking success.
 cp "$ROOT"/lib/*.ml "$ROOT"/lib/*.mli "$WORK"/ 2>/dev/null || true
 cp "$ROOT"/bin/main.ml "$WORK"/
 # bin/main.ml addresses the dune wrapped library as

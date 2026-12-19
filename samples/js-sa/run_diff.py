@@ -16,7 +16,14 @@ output below. Exit 0 when every sample is PASS or matches a
 recorded gap signature; anything else is FAIL (exit 1), so a
 changed divergence is loud instead of silently absorbed.
 
-Status (2026-12-19, api_with unit): sixteen samples.
+Status (2026-12-20, pipe/fork unit): sixteen samples, JS
+16/16 byte-exact again after emit_js grew real pipe (fifo
+fds), dup2 (alias table), fcntl, lockf (supervisor-held)
+and waitpid (supervisor-delegated) shapes; fork stays
+ENOSYS loud on both JS and interp. Full-program smoke
+re-emitted from the kept .sa reaches the sqlite store
+spawn and stops at fork ENOSYS, named, no fake success.
+Earlier (2026-12-19, api_with unit): sixteen samples.
 The new one is ococ_api_with (lib/api_with.ml verbatim, 403
 lines, closure 20223 source lines across 27 modules, the
 largest ococ subset yet; .sa 108081 lines, frontend main
