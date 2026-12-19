@@ -65,7 +65,7 @@ type db = {
 
 type error = string
 
-let max_tables = 16
+let max_tables = 32
 let max_columns = 40
 let max_rows = 65536
 let max_cell_bytes = 1048576
@@ -811,6 +811,214 @@ let session_v2_touch db id now_ms =
         List.mapi (fun i c -> if i = 28 then Int now_ms else c) row
       in
       Result.map (fun () -> true) (session_v2_upsert db cells)
+
+(* ---- project / workspace semantics (phase 10) ----
+
+   project: 14 columns, column order = sqlite_store schema.
+   FK referrers (permission/project_directory/session_v2/
+   worktree/env_secret ON DELETE CASCADE) are not enforced on
+   the duck side: deleting a project row here does not cascade,
+   and rows in still-sqlite tables keep pointing at it (known
+   gap, docs/DUCK-DB.md).  workspace: 5 columns, no FK in the
+   current schema; no OCaml caller reads or writes it yet (only
+   schema/migrations), so lib/workspace_store.ml is the wiring
+   point, like account_state in phase 4. *)
+
+let project_table = "project"
+
+let project_columns =
+  [ "id"; "worktree"; "vcs"; "name"; "icon_url"; "icon_url_override";
+    "icon_color"; "time_created"; "time_updated"; "time_initialized";
+    "time_active"; "time_archived"; "sandboxes"; "commands" ]
+
+let project_init db =
+  match create_table db project_table project_columns with
+  | Ok () -> Ok ()
+  | Error _ when find_table db project_table <> None -> Ok ()
+  | Error _ as e -> e
+
+type project_row = {
+  pr_id : string;
+  pr_worktree : string;
+  pr_vcs : string option;
+  pr_name : string option;
+  pr_icon_url : string option;
+  pr_icon_url_override : string option;
+  pr_icon_color : string option;
+  pr_created : int64;
+  pr_updated : int64;
+  pr_initialized : int64 option;
+  pr_active : int64;
+  pr_archived : int64 option;
+  pr_sandboxes : string;
+  pr_commands : string option;
+}
+
+let project_cells r =
+  let text = function Some s -> Text s | None -> Null in
+  let int = function Some n -> Int n | None -> Null in
+  [ Text r.pr_id; Text r.pr_worktree; text r.pr_vcs; text r.pr_name;
+    text r.pr_icon_url; text r.pr_icon_url_override;
+    text r.pr_icon_color; Int r.pr_created; Int r.pr_updated;
+    int r.pr_initialized; Int r.pr_active; int r.pr_archived;
+    Text r.pr_sandboxes; text r.pr_commands ]
+
+let project_row_of_cells = function
+  | [ Text id; Text worktree; vcs; name; icon_url; icon_override;
+      icon_color; Int created; Int updated; initialized; Int active;
+      archived; Text sandboxes; commands ] ->
+      let text = function Text s -> Some s | _ -> None in
+      let int = function Int n -> Some n | _ -> None in
+      Some
+        { pr_id = id; pr_worktree = worktree; pr_vcs = text vcs;
+          pr_name = text name; pr_icon_url = text icon_url;
+          pr_icon_url_override = text icon_override;
+          pr_icon_color = text icon_color; pr_created = created;
+          pr_updated = updated; pr_initialized = int initialized;
+          pr_active = active; pr_archived = int archived;
+          pr_sandboxes = sandboxes; pr_commands = text commands }
+  | _ -> None
+
+let project_all db =
+  match select_all db project_table with
+  | Error _ -> []
+  | Ok rows -> List.filter_map project_row_of_cells rows
+
+let project_get db id =
+  List.find_opt (fun r -> r.pr_id = id) (project_all db)
+
+(* INSERT OR IGNORE by id: existing row is a no-op. *)
+let project_insert_ignore db row =
+  match check_cells (project_cells row) with
+  | Error _ as e -> e
+  | Ok () ->
+      if project_get db row.pr_id <> None then Ok ()
+      else insert db project_table (project_cells row)
+
+(* sqlite_store upsert_project: insert with sandboxes "[]",
+   time_active = now; on conflict update vcs and time_updated
+   only (worktree/name keep the first write). *)
+let project_upsert db ~id ~worktree ~vcs ~name ~now_ms =
+  match
+    check_cells
+      [ Text id; Text worktree;
+        (match vcs with Some s -> Text s | None -> Null);
+        (match name with Some s -> Text s | None -> Null) ]
+  with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db project_table with
+      | None -> Error ("no such table: " ^ project_table)
+      | Some t ->
+          if project_get db id <> None then begin
+            map_rows_journal db t (fun row ->
+                match project_row_of_cells row with
+                | Some r when r.pr_id = id ->
+                    project_cells
+                      { r with pr_vcs = vcs; pr_updated = now_ms }
+                | _ -> row);
+            Ok ()
+          end
+          else
+            insert db project_table
+              (project_cells
+                 { pr_id = id; pr_worktree = worktree; pr_vcs = vcs;
+                   pr_name = name; pr_icon_url = None;
+                   pr_icon_url_override = None; pr_icon_color = None;
+                   pr_created = now_ms; pr_updated = now_ms;
+                   pr_initialized = None; pr_active = now_ms;
+                   pr_archived = None; pr_sandboxes = "[]";
+                   pr_commands = None }))
+
+(* INSERT OR IGNORE (id, worktree, sandboxes, time_created,
+   time_updated) parent-row ensure used before FK writes;
+   time_active takes the schema DEFAULT 0. *)
+let project_ensure db ~id ~worktree ~now_ms =
+  project_insert_ignore db
+    { pr_id = id; pr_worktree = worktree; pr_vcs = None;
+      pr_name = None; pr_icon_url = None; pr_icon_url_override = None;
+      pr_icon_color = None; pr_created = now_ms; pr_updated = now_ms;
+      pr_initialized = None; pr_active = 0L; pr_archived = None;
+      pr_sandboxes = "[]"; pr_commands = None }
+
+let project_delete db id =
+  Result.map (fun n -> n > 0)
+    (delete_where db project_table (fun row ->
+         match row with Text k :: _ -> k = id | _ -> false))
+
+let workspace_table = "workspace"
+
+let workspace_columns =
+  [ "id"; "provider"; "binding"; "created_at"; "last_used_at" ]
+
+let workspace_init db =
+  match create_table db workspace_table workspace_columns with
+  | Ok () -> Ok ()
+  | Error _ when find_table db workspace_table <> None -> Ok ()
+  | Error _ as e -> e
+
+type workspace_row = {
+  ws_id : string;
+  ws_provider : string;
+  ws_binding : string option;
+  ws_created_at : int64;
+  ws_last_used_at : int64;
+}
+
+let workspace_cells r =
+  [ Text r.ws_id; Text r.ws_provider;
+    (match r.ws_binding with Some s -> Text s | None -> Null);
+    Int r.ws_created_at; Int r.ws_last_used_at ]
+
+let workspace_row_of_cells = function
+  | [ Text id; Text provider; binding; Int created; Int last_used ] ->
+      Some
+        { ws_id = id; ws_provider = provider;
+          ws_binding =
+            (match binding with Text s -> Some s | _ -> None);
+          ws_created_at = created; ws_last_used_at = last_used }
+  | _ -> None
+
+let workspace_all db =
+  match select_all db workspace_table with
+  | Error _ -> []
+  | Ok rows -> List.filter_map workspace_row_of_cells rows
+
+let workspace_get db id =
+  List.find_opt (fun r -> r.ws_id = id) (workspace_all db)
+
+(* Insert or replace by id, preserving row position; created_at
+   of an existing row is kept (only provider/binding/last_used
+   move), matching an ON CONFLICT(id) DO UPDATE of those. *)
+let workspace_upsert db row =
+  match check_cells (workspace_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db workspace_table with
+      | None -> Error ("no such table: " ^ workspace_table)
+      | Some t -> (
+          match workspace_get db row.ws_id with
+          | Some old ->
+              map_rows_journal db t (fun cells ->
+                  match workspace_row_of_cells cells with
+                  | Some r when r.ws_id = row.ws_id ->
+                      workspace_cells
+                        { row with ws_created_at = old.ws_created_at }
+                  | _ -> cells);
+              Ok ()
+          | None -> insert db workspace_table (workspace_cells row)))
+
+let workspace_touch db id now_ms =
+  match workspace_get db id with
+  | None -> Ok false
+  | Some row ->
+      Result.map (fun () -> true)
+        (workspace_upsert db { row with ws_last_used_at = now_ms })
+
+let workspace_delete db id =
+  Result.map (fun n -> n > 0)
+    (delete_where db workspace_table (fun row ->
+         match row with Text k :: _ -> k = id | _ -> false))
 
 (* ---- persistence: DUCKDB2 append-only log (phase 7) ----
 

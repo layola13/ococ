@@ -7609,18 +7609,12 @@ let env_secret_set ?session ctx ~name ~scope ~value =
            let project_result =
              match project_id with
              | Some id ->
-                 Sqlite_store.exec db
-                   ("INSERT OR IGNORE INTO project (id, worktree, sandboxes, \
-                     time_created, time_updated) VALUES ("
-                   ^ Sqlite_store.sql_text id ^ ", "
-                   ^ Sqlite_store.sql_text (Sys.getcwd ()) ^ ", '[]', "
-                   ^ Int64.to_string (Message.now_ms ()) ^ ", "
-                   ^ Int64.to_string (Message.now_ms ()) ^ ");")
-                 |> Result.map ignore
+                 Project_store.ensure_result db ~id
+                   ~worktree:(Sys.getcwd ())
              | None -> Ok ()
            in
            (match project_result with
-            | Error error -> Error (Sqlite_store.error_to_string error)
+            | Error error -> Error error
             | Ok () ->
            let now = Int64.to_string (Message.now_ms ()) in
            let sql =

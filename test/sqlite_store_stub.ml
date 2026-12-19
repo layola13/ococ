@@ -34,6 +34,8 @@ type t = {
   machine : (string, string option) Hashtbl.t;
   mutable account_state : (string option * string option) option;
   mutable permission : perm_row list;
+  project : (string, string option list) Hashtbl.t;
+  workspace : (string, string option list) Hashtbl.t;
   event_seq : (string, int * string option) Hashtbl.t;
   mutable calls : int;
   duck_token : unit ref;
@@ -46,6 +48,8 @@ let make path =
     machine = Hashtbl.create 16;
     account_state = None;
     permission = [];
+    project = Hashtbl.create 16;
+    workspace = Hashtbl.create 16;
     event_seq = Hashtbl.create 16;
     calls = 0;
     duck_token = ref ();
@@ -59,6 +63,8 @@ let hex_encode s =
   Buffer.contents buf
 
 let sql_text s = "CAST(x'" ^ hex_encode s ^ "' AS TEXT)"
+
+let sql_text_opt = function None -> "NULL" | Some s -> sql_text s
 
 let sql_int = string_of_int
 let sql_int64 = Int64.to_string
@@ -114,6 +120,78 @@ let lease_owner raw =
       | Some (Json.String owner) -> Some owner
       | _ -> None)
   | _ -> None
+
+(* phase 10: project/workspace stub rows are full column lists
+   of string options, projected by column name on query. *)
+let project_columns =
+  [ "id"; "worktree"; "vcs"; "name"; "icon_url";
+    "icon_url_override"; "icon_color"; "time_created";
+    "time_updated"; "time_initialized"; "time_active";
+    "time_archived"; "sandboxes"; "commands" ]
+
+let workspace_columns =
+  [ "id"; "provider"; "binding"; "created_at"; "last_used_at" ]
+
+let project_row id worktree =
+  [ Some id; Some worktree; None; None; None; None; None;
+    Some "1000"; Some "1000"; None; Some "0"; None; Some "[]"; None ]
+
+let set_col row columns name value =
+  List.map2 (fun c v -> if c = name then value else v) columns row
+
+let project_cols row columns =
+  List.map
+    (fun c ->
+      let rec find i = function
+        | [] -> None
+        | x :: _ when x = c -> List.nth_opt row i |> Option.join
+        | _ :: t -> find (i + 1) t
+      in
+      find 0 project_columns)
+    columns
+
+let workspace_cols row columns =
+  List.map
+    (fun c ->
+      let rec find i = function
+        | [] -> None
+        | x :: _ when x = c -> List.nth_opt row i |> Option.join
+        | _ :: t -> find (i + 1) t
+      in
+      find 0 workspace_columns)
+    columns
+
+(* bare integers outside CAST(x'..' AS TEXT) literals *)
+let bare_ints script =
+  let buf = Buffer.create (String.length script) in
+  let rec strip i =
+    if i >= String.length script then ()
+    else if
+      i + 7 <= String.length script
+      && String.sub script i 7 = "CAST(x'"
+    then
+      let rec close j =
+        if j >= String.length script || script.[j] = '\'' then j
+        else close (j + 1)
+      in
+      strip (close (i + 7) + 1)
+    else begin
+      Buffer.add_char buf script.[i];
+      strip (i + 1)
+    end
+  in
+  strip 0;
+  let text = Buffer.contents buf in
+  let rec scan i cur acc =
+    if i >= String.length text then
+      List.rev (match cur with Some v -> v :: acc | None -> acc)
+    else
+      let c = text.[i] in
+      if c >= '0' && c <= '9' then scan (i + 1) (Some (Option.value cur ~default:"" ^ String.make 1 c)) acc
+      else scan (i + 1) None (match cur with Some v -> v :: acc | None -> acc)
+  in
+  scan 0 None []
+
 
 let exec store script =
   store.calls <- store.calls + 1;
@@ -240,6 +318,74 @@ let exec store script =
       in
       Hashtbl.replace store.event_seq agg (seq', None);
       Ok []
+
+  | _ when starts_with "INSERT OR IGNORE INTO project (id, worktree, vcs, name" script ->
+      (* full-row import; stub models the all-present shape *)
+      (match literals script with
+       | id :: worktree :: vcs :: name :: icon :: icon_o :: color
+         :: created :: updated :: initialized :: active :: sandboxes
+         :: commands :: _ ->
+           if not (Hashtbl.mem store.project id) then
+             Hashtbl.replace store.project id
+               [ Some id; Some worktree; Some vcs; Some name;
+                 Some icon; Some icon_o; Some color; Some created;
+                 Some updated; Some initialized; Some active; None;
+                 Some sandboxes; Some commands ]
+       | _ -> ());
+      Ok []
+  | _ when starts_with "INSERT OR IGNORE INTO project" script ->
+      (match literals script with
+       | id :: worktree :: _ ->
+           if not (Hashtbl.mem store.project id) then
+             Hashtbl.replace store.project id
+               (project_row id worktree)
+       | _ -> ());
+      Ok []
+  | _ when starts_with "INSERT INTO project" script ->
+      (match literals script with
+       | id :: worktree :: rest ->
+           if not (Hashtbl.mem store.project id) then
+             Hashtbl.replace store.project id
+               (set_col (project_row id worktree) project_columns
+                  "vcs" (List.nth_opt rest 0))
+       | _ -> ());
+      Ok []
+  | _ when starts_with "DELETE FROM project" script ->
+      (match literals script with
+       | id :: _ -> Hashtbl.remove store.project id
+       | [] -> ());
+      Ok []
+  | _ when starts_with "INSERT INTO workspace" script ->
+      (match (literals script, bare_ints script) with
+       | id :: provider :: rest, created :: last :: _ ->
+           let binding = List.nth_opt rest 0 in
+           (match Hashtbl.find_opt store.workspace id with
+            | Some old ->
+                Hashtbl.replace store.workspace id
+                  [ Some id; Some provider; binding;
+                    List.nth old 3; Some last ]
+            | None ->
+                Hashtbl.replace store.workspace id
+                  [ Some id; Some provider; binding; Some created;
+                    Some last ])
+       | _ -> ());
+      Ok []
+  | _ when starts_with "UPDATE workspace" script ->
+      (match (literals script, bare_ints script) with
+       | id :: _, now :: _ -> (
+           match Hashtbl.find_opt store.workspace id with
+           | Some old ->
+               Hashtbl.replace store.workspace id
+                 (set_col old workspace_columns "last_used_at"
+                    (Some now))
+           | None -> ())
+       | _ -> ());
+      Ok []
+  | _ when starts_with "DELETE FROM workspace" script ->
+      (match literals script with
+       | id :: _ -> Hashtbl.remove store.workspace id
+       | [] -> ());
+      Ok []
   | _ when starts_with "INSERT INTO event " script -> Ok []
   | _ -> Ok []
 
@@ -258,6 +404,20 @@ let query_one store _columns rest =
     match store.account_state with
     | Some (account, org) -> Ok (Some [ account; org ])
     | None -> Ok None
+  else if starts_with "FROM project" rest then
+    match literals rest with
+    | id :: _ -> (
+        match Hashtbl.find_opt store.project id with
+        | Some row -> Ok (Some (project_cols row _columns))
+        | None -> Ok None)
+    | [] -> Ok None
+  else if starts_with "FROM workspace" rest then
+    match literals rest with
+    | id :: _ -> (
+        match Hashtbl.find_opt store.workspace id with
+        | Some row -> Ok (Some (workspace_cols row _columns))
+        | None -> Ok None)
+    | [] -> Ok None
   else
   match literals rest with
   | key :: _ -> (
@@ -278,6 +438,16 @@ let query store _columns rest =
                   [ Some id; Some pr; Some a; Some r;
                     Some (Int64.to_string c); Some (Int64.to_string u) ]))
     | [] -> Ok []
+  else if starts_with "FROM project" rest then
+    Ok
+      (Hashtbl.fold
+         (fun _ row acc -> project_cols row _columns :: acc)
+         store.project [])
+  else if starts_with "FROM workspace" rest then
+    Ok
+      (Hashtbl.fold
+         (fun _ row acc -> workspace_cols row _columns :: acc)
+         store.workspace [])
   else if starts_with "FROM machine" rest then
     Ok
       (Hashtbl.fold

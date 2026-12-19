@@ -391,3 +391,70 @@ credential 只评估不切。
   session_part 行语义对齐）；或 project/workspace
   小表同法；或 4.14 环境全量构建 + 相关子集带
   --db duck 跑。
+
+## 第十阶段（2026-12-19，project/workspace 接线）
+
+- 扩界：表界 16→32。共享文件接 project/workspace 后九表，
+  16 本够本轮；但 33 表 schema 还剩 24 表未接，16 会在接线
+  中途撞界，故先扩。32 仍盖不满全 33 表（差 1），全接时
+  还须再扩。列40/行65536/格1MiB/名63B 不变。test_duck_db
+  无表界断言需同步，新测试含 32 受/33 拒。
+- project（14 列，列序同 sqlite_store schema）：Duck_db
+  project_init/get/all/insert_ignore/upsert（冲突只更 vcs+
+  time_updated，同 upsert_project）/ensure（INSERT OR IGNORE
+  父行，time_active 取 DEFAULT 0）/delete。接线：
+  sqlite_store upsert_project/get_project/exists 内分发
+  （调用方 cli/store_wiring 零改动）；新增 lib/project_store.ml
+  承其余直连 SQL——cli env_secret 父行 ensure、server_gap
+  ensure_project/persist_secret 父行 ensure、cli_wire
+  commands 列读、v1_migration 全行导入 insert-ignore/global
+  ensure/owner ensure/all_id_worktree 列表。默认 sqlite SQL
+  原样（ensure 的 now 由两次 Message.now_ms 合一，无语义差）。
+- workspace（5 列 id/provider/binding/created_at/
+  last_used_at）：OCaml 侧此前无任何 SQL 调用方（只有 schema
+  与 migrations），新增 lib/workspace_store.ml 作接线点
+  get/all/upsert（冲突保 created_at）/touch/remove，同
+  account_state 先例。Duck_backend init_tables 同步建九表。
+- FK 明记：project 的引用方 permission/project_directory/
+  session_v2/worktree/env_secret ON DELETE CASCADE 在 duck
+  侧不强制——duck 删 project 不级联，仍在 sqlite 的引用行
+  继续指向它；反之 sqlite 侧 env_secret/session_v2 等写入
+  时 FK 父行检查看不到 duck project 行（父行 ensure 已走
+  duck，sqlite FK 仍可能拒写，这是跨后端已知缺口）。
+  workspace 现 schema 无 FK，session_v2.workspace_id 为
+  普通 text 无 REFERENCES，无级联问题。v1_migration 的
+  duck project 写在 sqlite 事务内不随回滚撤销（跨后端非
+  原子，同 event seq 空洞口径）；其 owner insert 的 sqlite
+  形状缺 NOT NULL 的 time_created/time_updated，duck 行以
+  同一时间戳补齐不失败，明记分歧。server_gap
+  project_update 只改内存 collection 不落库（既有行为，
+  本轮未动）。
+- 测试：新增 test_duck_project_workspace 独立编译 23/23 ok
+  （默认 sqlite ensure/全行导入/commands/all/remove +
+  workspace upsert 保 created_at/touch/remove、表界 32/33、
+  duck ensure insert-ignore/upsert 只更 vcs/全行导入/
+  commands/all 序、workspace upsert/touch/remove、共享文件
+  kv+permission 共存不互踩、跨进程重开、--db sqlite
+  强制）；stub 扩 project/workspace 行存储。回归
+  test_duck_db 67/67、test_duck_kv 36/36、test_duck_tables
+  12/12、test_duck_perm_event 25/25、
+  test_duck_session_message 35/35、test_duck_session_v2
+  26/26、test_duck_search 15/15。sqlite_store/cli_wire/
+  v1_migration 5.3 解析通过，cli/server_gap 仍卡既有
+  effect/action 关键字（非本轮行）；未经 4.14 全量构建
+  （同前）。
+- 其余表盘点（33 表）：已接 duck 九表 kv/machine/
+  account_state/permission/event_sequence/session_message/
+  session_v2/project/workspace；未接 24 表 account/
+  artifact/automation/blob/blob_ref/blob_ref_v2/blob_v2/
+  codemode_repl_blob/codemode_repl_blob_ref/
+  codemode_repl_session/control_account/credential
+  （评估不切）/env_secret/event/instruction_blob/
+  instruction_entry/instruction_state/job/project_directory/
+  session_asset/session_inbox/session_part/space/worktree。
+- 仍缺口：同库互读、FTS 同序、FK 级联与 sqlite FK 父行
+  检查、直连 SQL 读者、session_part 等其余大表、4.14
+  验证、扫描无索引成本、表界 32 差全 schema 1 表。
+- 下一步：project_directory/worktree/space 等小表同法；
+  或 session_part 接线评估；或 4.14 环境全量构建 + 相关
+  子集带 --db duck 跑。

@@ -862,7 +862,18 @@ let query_one store columns rest =
   Ok (match rows with row :: _ -> Some row | [] -> None)
 
 let exists store table id =
-  if table = "session_v2" && Duck_backend.enabled () then
+  if (table = "project" || table = "workspace")
+     && Duck_backend.enabled ()
+  then
+    Ok
+      (Duck_backend.with_duck table store.path store.duck_token
+         (fun state ->
+           state.broken = None
+           &&
+           if table = "project" then
+             Duck_db.project_get state.duck id <> None
+           else Duck_db.workspace_get state.duck id <> None))
+  else if table = "session_v2" && Duck_backend.enabled () then
     Ok
       (Duck_backend.with_duck "session_v2" store.path store.duck_token
          (fun state ->
@@ -1058,9 +1069,27 @@ type project = {
 }
 
 (* project/sql.ts upsertProject: insert with sandboxes [], on conflict
-   update vcs only. *)
+   update vcs only.  Duck-db phase 10: with [--db duck] the row
+   lives in the shared duck file (same conflict semantics);
+   FK referrers' ON DELETE CASCADE is not enforced duck-side.
+   Default sqlite SQL unchanged. *)
 let upsert_project store ~id ~worktree ?vcs ?name () =
   let now = now_ms () in
+  if Duck_backend.enabled () then
+    Duck_backend.with_duck "project" store.path store.duck_token
+      (fun state ->
+        if state.broken <> None then
+          Error (Sqlite_error "project duck backend broken")
+        else
+          match
+            Duck_db.project_upsert state.duck ~id ~worktree ~vcs ~name
+              ~now_ms:now
+          with
+          | Ok () ->
+              Duck_backend.persist "project" state;
+              Ok ()
+          | Error msg -> Error (Sqlite_error msg))
+  else
   let script =
     "INSERT INTO project (id, worktree, vcs, name, time_created, \
      time_updated, time_active, sandboxes) VALUES ("
@@ -1082,6 +1111,20 @@ let upsert_project store ~id ~worktree ?vcs ?name () =
   Ok ()
 
 let get_project store id =
+  if Duck_backend.enabled () then
+    Ok
+      (Duck_backend.with_duck "project" store.path store.duck_token
+         (fun state ->
+           if state.broken <> None then None
+           else
+             match Duck_db.project_get state.duck id with
+             | Some r ->
+                 Some
+                   { project_id = r.Duck_db.pr_id;
+                     worktree = r.pr_worktree; vcs = r.pr_vcs;
+                     name = r.pr_name }
+             | None -> None))
+  else
   let* row =
     query_one store [ "id"; "worktree"; "vcs"; "name" ]
       ("FROM project WHERE id = " ^ sql_text id)

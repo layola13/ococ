@@ -1879,29 +1879,18 @@ let import_next_database db options on_progress =
                                  in
                                  find 0 next_project_columns
                                in
-                               exec db
-                                 (Printf.sprintf
-                                    "INSERT OR IGNORE INTO project (id, \
-                                     worktree, vcs, name, icon_url, \
-                                     icon_url_override, icon_color, \
-                                     time_created, time_updated, \
-                                     time_initialized, time_active, \
-                                     sandboxes, commands) VALUES (%s, %s, \
-                                     %s, %s, %s, %s, %s, %s, %s, %s, %s, \
-                                     %s, %s);"
-                                    (sql_opt (pget "id"))
-                                    (sql_opt (pget "worktree"))
-                                    (sql_opt (pget "vcs"))
-                                    (sql_opt (pget "name"))
-                                    (sql_opt (pget "icon_url"))
-                                    (sql_opt (pget "icon_url_override"))
-                                    (sql_opt (pget "icon_color"))
-                                    (sql_opt (pget "time_created"))
-                                    (sql_opt (pget "time_updated"))
-                                    (sql_opt (pget "time_initialized"))
-                                    (sql_opt (pget "time_updated"))
-                                    (sql_opt (pget "sandboxes"))
-                                    (sql_opt (pget "commands")))
+                                Project_store.insert_ignore_full db
+                                  ~id:(pget "id") ~worktree:(pget "worktree")
+                                  ~vcs:(pget "vcs") ~name:(pget "name")
+                                  ~icon_url:(pget "icon_url")
+                                  ~icon_url_override:(pget "icon_url_override")
+                                  ~icon_color:(pget "icon_color")
+                                  ~time_created:(pget "time_created")
+                                  ~time_updated:(pget "time_updated")
+                                  ~time_initialized:(pget "time_initialized")
+                                  ~time_active:(pget "time_updated")
+                                  ~sandboxes:(pget "sandboxes")
+                                  ~commands:(pget "commands")
                          in
                          let* existing =
                            query_one db [ "id" ]
@@ -1985,13 +1974,8 @@ let run db options =
         if starts_with "/" dir then "/" else Filename.dirname dir
       in
       let* () =
-        exec db
-          (Printf.sprintf
-             "INSERT OR IGNORE INTO project (id, worktree, time_created, \
-              time_updated, time_active, sandboxes) VALUES (%s, %s, %d, %d, \
-              %d, '[]');"
-             (Sqlite_store.sql_text global_project_id)
-             (Sqlite_store.sql_text root) now now now)
+        Project_store.ensure_global db ~id:global_project_id
+          ~worktree:root ~now
       in
       let* () =
         if state <> None then Ok ()
@@ -2053,15 +2037,7 @@ let run db options =
           numerator = Some (migrated + source_total);
           denominator = Some denominator;
         };
-      let* project_rows = query db [ "id"; "worktree" ] "FROM project" in
-      let projects =
-        ref
-          (List.filter_map
-             (function
-               | [ Some id; Some worktree ] -> Some (id, worktree)
-               | _ -> None)
-             project_rows)
-      in
+      let projects = ref (Project_store.all_id_worktree db) in
       let directories = ref [] in
       let lookup_timed_out = ref false in
       let rec loop () =
@@ -2158,15 +2134,10 @@ let run db options =
               let* () =
                 match owner with
                 | Some owner when not (List.mem_assoc owner.project_id !projects) ->
-                    exec db
-                      (Printf.sprintf
-                         "INSERT INTO project (id, worktree, vcs, \
-                          sandboxes, time_active) VALUES (%s, %s, %s, \
-                          '[]', %s) ON CONFLICT(id) DO NOTHING;"
-                         (Sqlite_store.sql_text owner.project_id)
-                         (Sqlite_store.sql_text owner.project_canonical)
-                         (sql_opt owner.project_vcs)
-                         time_updated)
+                    Project_store.ensure_owner db
+                      ~id:owner.project_id
+                      ~worktree:owner.project_canonical
+                      ~vcs:owner.project_vcs ~time_active:time_updated
                 | _ -> Ok ()
               in
               let owner_project =

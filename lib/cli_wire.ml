@@ -882,15 +882,12 @@ let worktree_project ~db ~id ~worktree : Worktree.project =
     match db with
     | None -> None
     | Some db -> (
-        match
-          Sqlite_store.query_one db [ "commands" ]
-            ("FROM project WHERE id = " ^ Sqlite_store.sql_text id)
-        with
-        | Ok (Some [ Some text ]) -> (
+        match Project_store.commands db id with
+        | Some text -> (
             match Json.parse text with
             | Ok value -> string_field "start" value
             | Error _ -> None)
-        | _ -> None)
+        | None -> None)
   in
   { Worktree.id; worktree; start_command }
 

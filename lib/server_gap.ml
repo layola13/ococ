@@ -1247,18 +1247,9 @@ let safe_id id =
 
 let ensure_project state project_id directory =
   if project_id <> "" then
-    exec_db state
-      ("INSERT OR IGNORE INTO project (id, worktree, sandboxes, \
-        time_created, time_updated) VALUES ("
-      ^ String.concat ", "
-          [
-            Sqlite_store.sql_text project_id;
-            Sqlite_store.sql_text directory;
-            Sqlite_store.sql_text "[]";
-            string_of_int (now_ms ());
-            string_of_int (now_ms ());
-          ]
-      ^ ");")
+    match state.db with
+    | Some db -> Project_store.ensure db ~id:project_id ~worktree:directory
+    | None -> ()
 
 let time_field item name =
   match Json.find "time" item with
@@ -1620,20 +1611,10 @@ let persist_secret state item =
       | Some id, Some name, Some scope, Some value ->
           let project_id = string_field item "projectID" in
           let project_result =
-            match project_id with
-            | Some project_id when project_id <> "" ->
-                exec_db_result state
-                  ("INSERT OR IGNORE INTO project (id, worktree, sandboxes, \
-                    time_created, time_updated) VALUES ("
-                  ^ String.concat ", "
-                      [
-                        Sqlite_store.sql_text project_id;
-                        Sqlite_store.sql_text state.directory;
-                        Sqlite_store.sql_text "[]";
-                        string_of_int (now_ms ());
-                        string_of_int (now_ms ());
-                      ]
-                  ^ ");")
+            match (project_id, state.db) with
+            | Some project_id, Some db when project_id <> "" ->
+                Project_store.ensure_result db ~id:project_id
+                  ~worktree:state.directory
             | _ -> Ok ()
           in
           (match project_result with
