@@ -1289,6 +1289,8 @@ type clang_pipeline_config = {
   cc : string;
   sa_path : string;
   out_exe : string;
+  out_explicit : bool;
+  cache_dir : string;
 }
 
 type clang_pipeline_result = {
@@ -1296,6 +1298,7 @@ type clang_pipeline_result = {
   exe_path : string;
   run_rc : int;
   run_stdout : string;
+  cache_hit : bool;
 }
 
 let clang_on_path prog =
@@ -1323,12 +1326,19 @@ let clang_pipeline_config_of_env getenv =
         | Some v -> v
         | None -> if clang_on_path "clang" then "clang" else "cc"
       in
-      let out_exe =
+      let out_explicit, out_exe =
         match nonempty (getenv "OPENCODE_CLANG_OUT") with
-        | Some v -> v
-        | None -> Filename.remove_extension sa_path
+        | Some v -> (true, v)
+        | None -> (false, Filename.remove_extension sa_path)
       in
-      Some { sa_bin; cc; sa_path; out_exe }
+      let cache_dir =
+        match nonempty (getenv "OPENCODE_CLANG_CACHE_DIR") with
+        | Some v -> v
+        | None ->
+            Filename.concat (Global_paths.of_env getenv).Global_paths.cache
+              "clang"
+      in
+      Some { sa_bin; cc; sa_path; out_exe; out_explicit; cache_dir }
 
 (* Run argv capturing stdout; stderr inherited. (rc, stdout);
    rc is 127 on spawn failure, 128+signal on signal death. *)
@@ -1363,22 +1373,98 @@ let clang_run_capture argv =
         (rc, Buffer.contents buf)
       with Unix.Unix_error _ -> (127, ""))
 
-let clang_pipeline_run cfg =
-  (* Pin validation (eval B step 1): probe the driver version
-     surface before emit; a missing or unrecognized driver is
-     a loud error naming the bear pin, never a silent run on
-     an unpinned sa. OPENCODE_CLANG_SA_BIN override is retained
-     and probed the same way. *)
-  let ver_rc, ver_out = clang_run_capture [ cfg.sa_bin; "--version" ] in
-  if ver_rc <> 0 || not (clang_sa_version_ok ver_out) then
-    Error
-      (Printf.sprintf
-         "emit_c driver pin check failed: %s --version rc=%d out=%S \
-          (expected sa ocaml-sci driver at bear pin %s, see sa-pin.txt; \
-          OPENCODE_CLANG_SA_BIN overrides the driver path)"
-         cfg.sa_bin ver_rc (String.trim ver_out) clang_sa_pin)
-  else
-  let c_path = Filename.remove_extension cfg.sa_path ^ ".c" in
+(* build-cache A (build-cache-eval): content-hash cache dir.
+   Key = sha256(.sa bytes + clang_sa_pin + cc argv/flags +
+   cc --version first line); entry <cache_dir>/<key>/ holds
+   out.c + exe. Hit skips emit+cc (pin probe and smoke run
+   still run); miss builds into a temp dir under the cache
+   root and renames into place atomically, so concurrent
+   startups never see a partial entry and the source
+   directory stays clean. OPENCODE_CLANG_OUT set: exe copied
+   out of cache; unset: exe path is the cache path (marker
+   change, registered). Corrupt entry (exe/c missing or exe
+   not executable) is a miss and rebuilds. Cache unwritable:
+   loud stderr note, fall back to the uncached beside-input
+   build. Prune caps entry count, oldest first. *)
+let clang_cache_max_entries = 32
+
+let clang_cache_key ~sa_bytes ~pin ~cc_argv ~cc_version =
+  Provider_bedrock.sha256_hex
+    (String.concat "\n"
+       (("ococ-clang-cache-v1" :: pin :: cc_version :: cc_argv)
+       @ [ sa_bytes ]))
+
+let clang_read_file path =
+  try
+    let ic = open_in_bin path in
+    let buf = Buffer.create 4096 in
+    let chunk = Bytes.create 8192 in
+    let rec drain () =
+      match input ic chunk 0 (Bytes.length chunk) with
+      | 0 -> ()
+      | n ->
+          Buffer.add_subbytes buf chunk 0 n;
+          drain ()
+    in
+    drain ();
+    close_in ic;
+    Some (Buffer.contents buf)
+  with Sys_error _ -> None
+
+let clang_ensure_dir dir =
+  let rec make path =
+    if path <> "" && path <> "." && not (Sys.file_exists path) then begin
+      make (Filename.dirname path);
+      Unix.mkdir path 0o700
+    end
+  in
+  make dir
+
+let clang_remove_entry dir =
+  (try
+     Array.iter
+       (fun name ->
+         try Sys.remove (Filename.concat dir name) with Sys_error _ -> ())
+       (Sys.readdir dir)
+   with Sys_error _ -> ());
+  try Unix.rmdir dir with Unix.Unix_error _ -> ()
+
+let clang_cache_prune cache_dir =
+  try
+    let entries =
+      Sys.readdir cache_dir |> Array.to_list
+      |> List.filter (fun name -> String.length name = 64)
+      |> List.map (fun name ->
+             let path = Filename.concat cache_dir name in
+             let mtime =
+               try (Unix.stat path).Unix.st_mtime with Unix.Unix_error _ -> 0.
+             in
+             (mtime, path))
+      |> List.sort (fun (a, _) (b, _) -> compare a b)
+    in
+    let excess = List.length entries - clang_cache_max_entries in
+    if excess > 0 then
+      List.iteri
+        (fun i (_, path) -> if i < excess then clang_remove_entry path)
+        entries
+  with Sys_error _ -> ()
+
+let clang_copy_exe src dst =
+  match clang_read_file src with
+  | None -> false
+  | Some bytes -> (
+      try
+        let oc = open_out_bin dst in
+        output_string oc bytes;
+        close_out oc;
+        Unix.chmod dst 0o755;
+        true
+      with Sys_error _ | Unix.Unix_error _ -> false)
+
+(* Emit+compile into [dir] as out.c/exe; loud Error on failure. *)
+let clang_build_into cfg dir =
+  let c_path = Filename.concat dir "out.c" in
+  let exe_path = Filename.concat dir "exe" in
   let emit_rc, _ =
     clang_run_capture [ cfg.sa_bin; "build-c"; cfg.sa_path; "-o"; c_path ]
   in
@@ -1389,15 +1475,124 @@ let clang_pipeline_run cfg =
   else
     let cc_rc, _ =
       clang_run_capture
-        [ cfg.cc; "-std=c99"; "-O2"; c_path; "-o"; cfg.out_exe; "-lm" ]
+        [ cfg.cc; "-std=c99"; "-O2"; c_path; "-o"; exe_path; "-lm" ]
     in
     if cc_rc <> 0 then
       Error
         (Printf.sprintf "C compile step failed rc=%d (%s %s -o %s)" cc_rc
-           cfg.cc c_path cfg.out_exe)
-    else
-      let run_rc, run_stdout = clang_run_capture [ cfg.out_exe ] in
-      Ok { c_path; exe_path = cfg.out_exe; run_rc; run_stdout }
+           cfg.cc c_path exe_path)
+    else Ok (c_path, exe_path)
+
+let clang_pipeline_run cfg =
+  (* Pin validation (eval B step 1): probe the driver version
+     surface before emit; a missing or unrecognized driver is
+     a loud error naming the bear pin, never a silent run on
+     an unpinned sa. OPENCODE_CLANG_SA_BIN override is retained
+     and probed the same way. Probe runs on cache hit too. *)
+  let ver_rc, ver_out = clang_run_capture [ cfg.sa_bin; "--version" ] in
+  if ver_rc <> 0 || not (clang_sa_version_ok ver_out) then
+    Error
+      (Printf.sprintf
+         "emit_c driver pin check failed: %s --version rc=%d out=%S \
+          (expected sa ocaml-sci driver at bear pin %s, see sa-pin.txt; \
+          OPENCODE_CLANG_SA_BIN overrides the driver path)"
+         cfg.sa_bin ver_rc (String.trim ver_out) clang_sa_pin)
+  else
+    let finish ~cache_hit c_path cache_exe =
+      let exe_path =
+        if cfg.out_explicit then begin
+          if clang_copy_exe cache_exe cfg.out_exe then cfg.out_exe
+          else cache_exe
+        end
+        else cache_exe
+      in
+      let run_rc, run_stdout = clang_run_capture [ exe_path ] in
+      Ok { c_path; exe_path; run_rc; run_stdout; cache_hit }
+    in
+    let uncached () =
+      (* Beside-input fallback (cache unavailable): pre-cache
+         shape, loud note already printed by caller. *)
+      let c_path = Filename.remove_extension cfg.sa_path ^ ".c" in
+      let emit_rc, _ =
+        clang_run_capture
+          [ cfg.sa_bin; "build-c"; cfg.sa_path; "-o"; c_path ]
+      in
+      if emit_rc <> 0 then
+        Error
+          (Printf.sprintf "emit_c step failed rc=%d (%s build-c %s -o %s)"
+             emit_rc cfg.sa_bin cfg.sa_path c_path)
+      else
+        let cc_rc, _ =
+          clang_run_capture
+            [ cfg.cc; "-std=c99"; "-O2"; c_path; "-o"; cfg.out_exe; "-lm" ]
+        in
+        if cc_rc <> 0 then
+          Error
+            (Printf.sprintf "C compile step failed rc=%d (%s %s -o %s)"
+               cc_rc cfg.cc c_path cfg.out_exe)
+        else finish ~cache_hit:false c_path cfg.out_exe
+    in
+    match clang_read_file cfg.sa_path with
+    | None ->
+        Error
+          (Printf.sprintf "emit_c step failed: cannot read %s" cfg.sa_path)
+    | Some sa_bytes -> (
+        let _, cc_ver_out = clang_run_capture [ cfg.cc; "--version" ] in
+        let cc_version =
+          match String.split_on_char '\n' cc_ver_out with
+          | line :: _ -> String.trim line
+          | [] -> ""
+        in
+        let key =
+          clang_cache_key ~sa_bytes ~pin:clang_sa_pin
+            ~cc_argv:[ cfg.cc; "-std=c99"; "-O2"; "-lm" ] ~cc_version
+        in
+        let entry = Filename.concat cfg.cache_dir key in
+        let entry_c = Filename.concat entry "out.c" in
+        let entry_exe = Filename.concat entry "exe" in
+        let entry_ok =
+          Sys.file_exists entry_c
+          &&
+          try
+            Unix.access entry_exe [ Unix.X_OK ];
+            true
+          with Unix.Unix_error _ -> false
+        in
+        if entry_ok then finish ~cache_hit:true entry_c entry_exe
+        else
+          try
+            clang_ensure_dir cfg.cache_dir;
+            let tmp =
+              Filename.concat cfg.cache_dir
+                (Printf.sprintf ".tmp-%d-%s" (Unix.getpid ())
+                   (String.sub key 0 12))
+            in
+            clang_remove_entry tmp;
+            Unix.mkdir tmp 0o700;
+            match clang_build_into cfg tmp with
+            | Error _ as err ->
+                clang_remove_entry tmp;
+                err
+            | Ok _ ->
+                if entry_ok then begin
+                  clang_remove_entry tmp;
+                  finish ~cache_hit:true entry_c entry_exe
+                end
+                else begin
+                  clang_remove_entry entry;
+                  (try Unix.rename tmp entry
+                   with Unix.Unix_error _ ->
+                     (* concurrent winner stored first *)
+                     clang_remove_entry tmp);
+                  clang_cache_prune cfg.cache_dir;
+                  finish ~cache_hit:false entry_c entry_exe
+                end
+          with Unix.Unix_error (err, _, _) ->
+            Printf.eprintf
+              "opencode: --clang cache unavailable (%s under %s), \
+               building uncached beside input\n%!"
+              (Unix.error_message err) cfg.cache_dir;
+            uncached ())
 
 let clang_start args =
   clang_mode := clang_mode_of_args args;
@@ -1416,8 +1611,10 @@ let clang_start args =
               | [] -> ""
             in
             Printf.eprintf
-              "opencode: --clang pipeline ok sa=%s c=%s exe=%s run_rc=%d stdout=%s\n%!"
-              cfg.sa_path res.c_path res.exe_path res.run_rc first_line;
+              "opencode: --clang pipeline ok sa=%s c=%s exe=%s cache=%s run_rc=%d stdout=%s\n%!"
+              cfg.sa_path res.c_path res.exe_path
+              (if res.cache_hit then "hit" else "miss")
+              res.run_rc first_line;
             if res.run_rc <> 0 then exit 1
         | Error msg ->
             Printf.eprintf "opencode: --clang pipeline failed: %s\n%!" msg;
