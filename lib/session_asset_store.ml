@@ -1,0 +1,173 @@
+(* session_asset rows, duck-db phase 14.
+
+   Real readers exist (Sqlite_store.list_session_assets /
+   all_session_assets, which now dispatch here on the duck
+   path); the asset_rows_sql write scripts inside sqlite_store
+   still run against sqlite (they resolve blob_id/bytes via
+   blob_v2 subqueries), so duck rows are written through this
+   wiring point (put = INSERT OR REPLACE by id, like those
+   scripts) and sqlite-written rows are invisible on the duck
+   read path -- known cross-backend gap, same shape as
+   phase 12/13.  FK session_id -> session_v2 CASCADE and
+   blob_id -> blob_v2 SET NULL are not enforced on the duck
+   side; remove_session deletes duck asset rows explicitly.
+   List order: seq ASC, position ASC, id ASC (the sqlite
+   readers order by seq, position; id breaks ties). *)
+
+type row = Duck_db.session_asset_row
+
+let columns = Duck_db.session_asset_columns
+
+let with_duck db f =
+  Duck_backend.with_duck "session_asset" db.Sqlite_store.path
+    db.Sqlite_store.duck_token f
+
+let row_of_sql = function
+  | [ Some id; Some session_id; Some message_id; Some seq;
+      Some position; call_id; Some source; Some type_; Some mime;
+      name; Some key; blob_id; path; environment_id; bytes; width;
+      height; duration_ms; text; Some created; Some updated ] ->
+      let num s = Option.value (Int64.of_string_opt s) ~default:0L in
+      Some
+        { Duck_db.sa_id = id; sa_session_id = session_id;
+          sa_message_id = message_id; sa_seq = num seq;
+          sa_position = num position; sa_call_id = call_id;
+          sa_source = source; sa_type = type_; sa_mime = mime;
+          sa_name = name; sa_key = key; sa_blob_id = blob_id;
+          sa_path = path; sa_environment_id = environment_id;
+          sa_bytes = Option.map num bytes;
+          sa_width = Option.map num width;
+          sa_height = Option.map num height;
+          sa_duration_ms = Option.map num duration_ms;
+          sa_text = text; sa_created = num created;
+          sa_updated = num updated }
+  | _ -> None
+
+let int64_opt_sql = function
+  | Some n -> Int64.to_string n
+  | None -> "NULL"
+
+let put_sql r =
+  "INSERT OR REPLACE INTO session_asset (id, session_id, \
+   message_id, seq, position, call_id, source, type, mime, \
+   name, key, blob_id, path, environment_id, bytes, width, \
+   height, duration_ms, text, time_created, time_updated) \
+   VALUES ("
+  ^ String.concat ", "
+      [ Sqlite_store.sql_text r.Duck_db.sa_id;
+        Sqlite_store.sql_text r.sa_session_id;
+        Sqlite_store.sql_text r.sa_message_id;
+        Int64.to_string r.sa_seq; Int64.to_string r.sa_position;
+        Sqlite_store.sql_text_opt r.sa_call_id;
+        Sqlite_store.sql_text r.sa_source;
+        Sqlite_store.sql_text r.sa_type;
+        Sqlite_store.sql_text r.sa_mime;
+        Sqlite_store.sql_text_opt r.sa_name;
+        Sqlite_store.sql_text r.sa_key;
+        Sqlite_store.sql_text_opt r.sa_blob_id;
+        Sqlite_store.sql_text_opt r.sa_path;
+        Sqlite_store.sql_text_opt r.sa_environment_id;
+        int64_opt_sql r.sa_bytes; int64_opt_sql r.sa_width;
+        int64_opt_sql r.sa_height;
+        int64_opt_sql r.sa_duration_ms;
+        Sqlite_store.sql_text_opt r.sa_text;
+        Int64.to_string r.sa_created;
+        Int64.to_string r.sa_updated ]
+  ^ ")"
+
+let duck_write db f =
+  with_duck db (fun state ->
+      if state.broken <> None then
+        Error (Sqlite_store.Invalid "duck backend broken")
+      else
+        match f state.duck with
+        | Ok v ->
+            Duck_backend.persist "session_asset" state;
+            Ok v
+        | Error msg -> Error (Sqlite_store.Invalid msg))
+
+let put db row =
+  if Duck_backend.enabled () then
+    duck_write db (fun duck -> Duck_db.session_asset_put duck row)
+  else
+    match Sqlite_store.exec db (put_sql row ^ ";") with
+    | Ok _ -> Ok ()
+    | Error _ as e -> e
+
+let get db id =
+  if Duck_backend.enabled () then
+    with_duck db (fun state ->
+        if state.broken <> None then None
+        else Duck_db.session_asset_get state.duck id)
+  else
+    match
+      Sqlite_store.query_one db columns
+        ("FROM session_asset WHERE id = "
+        ^ Sqlite_store.sql_text id)
+    with
+    | Ok (Some cells) -> row_of_sql cells
+    | _ -> None
+
+let list_by_session db session_id =
+  if Duck_backend.enabled () then
+    with_duck db (fun state ->
+        if state.broken <> None then []
+        else
+          Duck_db.session_asset_list_session state.duck session_id)
+  else
+    match
+      Sqlite_store.query db columns
+        ("FROM session_asset WHERE session_id = "
+        ^ Sqlite_store.sql_text session_id
+        ^ " ORDER BY seq ASC, position ASC, id ASC")
+    with
+    | Ok rows -> List.filter_map row_of_sql rows
+    | Error _ -> []
+
+let delete db id =
+  if Duck_backend.enabled () then
+    duck_write db (fun duck -> Duck_db.session_asset_delete duck id)
+  else
+    let matched = get db id <> None in
+    match
+      Sqlite_store.exec db
+        ("DELETE FROM session_asset WHERE id = "
+        ^ Sqlite_store.sql_text id ^ ";")
+    with
+    | Ok _ -> Ok matched
+    | Error _ as e -> e
+
+let delete_session db session_id =
+  if Duck_backend.enabled () then
+    duck_write db (fun duck ->
+        Duck_db.session_asset_delete_session duck session_id)
+  else
+    let matched = List.length (list_by_session db session_id) in
+    match
+      Sqlite_store.exec db
+        ("DELETE FROM session_asset WHERE session_id = "
+        ^ Sqlite_store.sql_text session_id ^ ";")
+    with
+    | Ok _ -> Ok matched
+    | Error _ as e -> e
+
+let delete_message db message_id =
+  if Duck_backend.enabled () then
+    duck_write db (fun duck ->
+        Duck_db.session_asset_delete_message duck message_id)
+  else
+    match
+      Sqlite_store.query db [ "count(*)" ]
+        ("FROM session_asset WHERE message_id = "
+        ^ Sqlite_store.sql_text message_id)
+    with
+    | Ok [ [ Some n ] ] -> (
+        match
+          Sqlite_store.exec db
+            ("DELETE FROM session_asset WHERE message_id = "
+            ^ Sqlite_store.sql_text message_id ^ ";")
+        with
+        | Ok _ ->
+            Ok (Option.value (int_of_string_opt n) ~default:0)
+        | Error _ as e -> e)
+    | _ -> Ok 0

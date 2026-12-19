@@ -1979,7 +1979,42 @@ let asset_row_of_columns = function
        | _ -> None)
   | _ -> None
 
+
+(* duck-db phase 14: session_asset duck rows -> asset_row.
+   The revert-seq hiding in the sqlite list query joins
+   session_v2/session_message in sqlite and cannot see duck
+   rows, so the duck list path returns every duck asset row
+   for the session (known gap, docs/DUCK-DB.md). *)
+let asset_row_of_duck (r : Duck_db.session_asset_row) =
+  let int_opt = Option.map Int64.to_int in
+  { asset_id = r.sa_id; asset_session_id = r.sa_session_id;
+    asset_message_id = r.sa_message_id;
+    asset_seq = Int64.to_int r.sa_seq;
+    asset_position = Int64.to_int r.sa_position;
+    asset_call_id = r.sa_call_id; asset_source = r.sa_source;
+    asset_type = r.sa_type; asset_mime = r.sa_mime;
+    asset_name = r.sa_name; asset_key = r.sa_key;
+    asset_blob_id = r.sa_blob_id; asset_path = r.sa_path;
+    asset_environment_id = r.sa_environment_id;
+    asset_bytes = int_opt r.sa_bytes;
+    asset_width = int_opt r.sa_width;
+    asset_height = int_opt r.sa_height;
+    asset_duration_ms = int_opt r.sa_duration_ms;
+    asset_text = r.sa_text; asset_time_created = r.sa_created;
+    asset_time_updated = r.sa_updated }
+
+let duck_session_assets store session_id =
+  Duck_backend.with_duck "session_asset" store.path
+    store.duck_token (fun state ->
+      if state.broken <> None then []
+      else
+        Duck_db.session_asset_list_session state.duck session_id
+        |> List.map asset_row_of_duck)
+
 let list_session_assets store session_id =
+  if Duck_backend.enabled () then
+    Ok (duck_session_assets store session_id)
+  else
   let columns =
     [
       "id"; "session_id"; "message_id"; "seq"; "position"; "call_id";
@@ -2173,6 +2208,8 @@ let asset_row_equal a b =
   { a with asset_time_updated = 0L } = { b with asset_time_updated = 0L }
 
 let all_session_assets store session_id =
+  if Duck_backend.enabled () then duck_session_assets store session_id
+  else
   let columns =
     [
       "id"; "session_id"; "message_id"; "seq"; "position"; "call_id";
@@ -3200,7 +3237,12 @@ let remove_session_sqlite store session_id =
                    duck rows explicitly so none outlive the
                    session.  instruction_blob is content-
                    addressed and shared: never deleted here. *)
-                ignore (Duck_db.job_delete_session state.duck id))
+                ignore (Duck_db.job_delete_session state.duck id);
+                (* session_asset FK CASCADE is not enforced on
+                   duck (phase 14); delete rows explicitly. *)
+                ignore
+                  (Duck_db.session_asset_delete_session state.duck
+                     id))
               (session_id :: descendant_ids);
             Duck_backend.persist "session_message" state
           end);
@@ -3250,7 +3292,10 @@ let remove_session store session_id =
                 ignore (Duck_db.session_v2_delete state.duck id);
                 ignore
                   (Duck_db.session_message_delete_session state.duck id);
-                ignore (Duck_db.job_delete_session state.duck id))
+                ignore (Duck_db.job_delete_session state.duck id);
+                ignore
+                  (Duck_db.session_asset_delete_session state.duck
+                     id))
               (session_id :: descendant_ids);
             Duck_backend.persist "session_v2" state
           end);

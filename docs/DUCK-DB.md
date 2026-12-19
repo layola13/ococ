@@ -674,3 +674,70 @@ credential 只评估不切。
 - 下一步：account/control_account/event/session_asset
   等小表同法；或 session_part 接线评估；或 4.14 环境
   全量构建 + 相关子集带 --db duck 跑。
+
+## 第十四阶段（2026-12-19，account/control_account/event/session_asset 接线）
+
+- account（8 列，id PK，含 access/refresh token）与
+  control_account（8 列，(email,url) PK，含 token、active）：
+  OCaml 侧无 SQL 调用方（grep 核实，仅 schema/migrations 与
+  account_state FK 提及），仿 job 先例新增 lib/account_store.ml
+  作接线点 insert（重 PK 诚实报错）/upsert（冲突更除 PK 与
+  time_created 外全列）/get/list（account time_created,id；
+  control email,url，双路径同序）/delete，control 另
+  set_active（恰一行 active=1、余清 0，双路径同语义），按
+  后端分发，默认 sqlite SQL、--db duck 走 duck；无现调用方
+  明记。token caveat 同 credential/env_secret：duck 路径
+  token 落 duck 文件（0600 原子保存），原版读不到（同库
+  互读未满足），合并仍须过互读门；account_state 的
+  ON DELETE SET NULL duck 侧不强制。
+- event（6 列，id PK，FK aggregate_id->event_sequence
+  CASCADE）：无 SQL 调用方（durable 事件走 event_sequence
+  append），新增 lib/event_store.ml insert（重 PK 报错）/
+  get/list_by_aggregate（seq,id 序）/delete/delete_aggregate
+  （级联不强制的显式补偿）；schema 无 (aggregate_id,seq)
+  unique，insert 只查 PK。
+- session_asset（21 列，id PK，FK session_id->session_v2
+  CASCADE、blob_id->blob_v2 SET NULL）：真实读者
+  Sqlite_store.list_session_assets/all_session_assets 改
+  --db duck 时读共享 duck 文件（seq,position,id 序）；
+  asset_rows_sql 写脚本仍走 sqlite（blob_v2 子查询解
+  blob_id/bytes），duck 行经新增 lib/session_asset_store.ml
+  put（INSERT OR REPLACE by id，同写脚本）/get/list/delete/
+  delete_message/delete_session 写入，sqlite 存量行 duck
+  读路径不可见（跨后端已知缺口，同 phase12/13）。list 的
+  revert-seq 隐藏靠 sqlite join，duck 路径不隐藏、明记。
+  remove_session 两处 duck 块显式删该 session（含后代）
+  的 asset 行，不让行活过 session。
+- Duck_db 加四表 init/行语义，Duck_backend init_tables
+  同步建二十一表（共享文件不互踩，表界 32），stub 同步
+  扩展四表（insert 重 PK 报错/upsert 保 created/set_active/
+  list 序/delete 镜像）。
+- 测试：新增 test_duck_account_event_asset 独立编译
+  50/50 ok（默认 sqlite 与 duck 双路径 account/control/
+  event/session_asset 全形、共享文件 kv 共存、跨进程
+  重开、--db sqlite 强制）；回归 test_duck_db 67/67、
+  test_duck_kv 36/36、test_duck_tables 12/12、
+  test_duck_perm_event 25/25、test_duck_session_message
+  35/35、test_duck_session_v2 26/26、test_duck_search
+  15/15、test_duck_project_workspace 23/23、
+  test_duck_pd_worktree_space 31/31、
+  test_duck_instruction_inbox 26/26、test_duck_blob_job
+  40/40。sqlite_store 5.3 解析检查通过；未经 4.14
+  全量构建（同前）。
+- 其余表盘点（33 表）：已接 duck 二十一表 kv/machine/
+  account_state/permission/event_sequence/session_message/
+  session_v2/project/workspace/project_directory/worktree/
+  space/instruction_entry/instruction_state/session_inbox/
+  instruction_blob/job/account/control_account/event/
+  session_asset；未接 12 表 artifact/automation/blob/
+  blob_ref/blob_ref_v2/blob_v2/codemode_repl_blob/
+  codemode_repl_blob_ref/codemode_repl_session/credential
+  （评估不切）/env_secret（评估不切）/session_part。
+- 仍缺口：同库互读、FTS 同序、FK 级联与 sqlite FK
+  父行检查、asset 写脚本仍 sqlite（跨后端不可见）、
+  list revert 隐藏 duck 不做、切前 sqlite 存量行不迁移、
+  session_part 等其余大表、4.14 验证、扫描无索引成本、
+  表界 32 差全 schema 1 表。
+- 下一步：artifact/automation/blob 家族小表同法；或
+  session_part 接线评估；或 4.14 环境全量构建 + 相关
+  子集带 --db duck 跑。

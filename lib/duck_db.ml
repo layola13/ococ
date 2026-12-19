@@ -1960,6 +1960,451 @@ let job_delete_session db session_id =
       | Some r -> r.jb_session_id = session_id
       | None -> false)
 
+(* ---- account / control_account / event / session_asset
+   (phase 14) ----
+
+   account (8 cols, id PK) and control_account (8 cols,
+   (email,url) PK) carry access/refresh tokens: wiring them
+   follows the phase-14 assignment, but the credential /
+   env_secret caveat applies in full -- on the duck path the
+   tokens live in the duck file (0600, atomic save) and the
+   original binary cannot read them (same-library inter-read
+   unmet).  No OCaml SQL caller reads/writes either table yet
+   (grep-verified; account_state.active_account_id FKs to
+   account but nothing writes account rows), so the store
+   modules are the wiring points, like job in phase 13.
+   account_state's ON DELETE SET NULL is not enforced on the
+   duck side (known FK gap).
+   event (6 cols, id PK, FK aggregate_id ->
+   event_sequence ON DELETE CASCADE): no SQL caller either
+   (durable events go through event_sequence append); the
+   cascade is not enforced on duck, delete_aggregate is the
+   explicit compensation.  Unique (aggregate_id, seq) is
+   not in the schema, so insert only checks the PK.
+   session_asset (21 cols, id PK, FK session_id ->
+   session_v2 CASCADE, blob_id -> blob_v2 SET NULL): real
+   readers exist (list/all in sqlite_store, now dispatching);
+   the asset_rows_sql write scripts still run against sqlite
+   (blob subqueries), so duck rows come from the store
+   wiring point and sqlite-written rows are invisible on the
+   duck read path -- known cross-backend gap, same shape as
+   phase 12/13.  remove_session deletes duck asset rows
+   explicitly. *)
+
+let account_table = "account"
+
+let account_columns =
+  [ "id"; "email"; "url"; "access_token"; "refresh_token";
+    "token_expiry"; "time_created"; "time_updated" ]
+
+let account_init db =
+  match create_table db account_table account_columns with
+  | Ok () -> Ok ()
+  | Error _ when find_table db account_table <> None -> Ok ()
+  | Error _ as e -> e
+
+type account_row = {
+  ac_id : string;
+  ac_email : string;
+  ac_url : string;
+  ac_access_token : string;
+  ac_refresh_token : string;
+  ac_token_expiry : int64 option;
+  ac_created : int64;
+  ac_updated : int64;
+}
+
+let account_cells r =
+  [ Text r.ac_id; Text r.ac_email; Text r.ac_url;
+    Text r.ac_access_token; Text r.ac_refresh_token;
+    (match r.ac_token_expiry with
+     | Some n -> Int n
+     | None -> Null);
+    Int r.ac_created; Int r.ac_updated ]
+
+let account_row_of_cells = function
+  | [ Text id; Text email; Text url; Text access; Text refresh;
+      expiry; Int created; Int updated ] ->
+      Some
+        { ac_id = id; ac_email = email; ac_url = url;
+          ac_access_token = access; ac_refresh_token = refresh;
+          ac_token_expiry =
+            (match expiry with Int n -> Some n | _ -> None);
+          ac_created = created; ac_updated = updated }
+  | _ -> None
+
+let account_all db =
+  match select_all db account_table with
+  | Error _ -> []
+  | Ok rows -> List.filter_map account_row_of_cells rows
+
+let account_get db id =
+  List.find_opt (fun r -> r.ac_id = id) (account_all db)
+
+let account_list db =
+  account_all db
+  |> List.sort (fun a b ->
+         match Int64.compare a.ac_created b.ac_created with
+         | 0 -> String.compare a.ac_id b.ac_id
+         | n -> n)
+
+let account_insert db row =
+  match check_cells (account_cells row) with
+  | Error _ as e -> e
+  | Ok () ->
+      if account_get db row.ac_id <> None then
+        Error ("UNIQUE constraint failed: account.id: " ^ row.ac_id)
+      else insert db account_table (account_cells row)
+
+let account_upsert db row =
+  match check_cells (account_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db account_table with
+      | None -> Error ("no such table: " ^ account_table)
+      | Some t -> (
+          match account_get db row.ac_id with
+          | Some old ->
+              map_rows_journal db t (fun cells ->
+                  match account_row_of_cells cells with
+                  | Some r when r.ac_id = row.ac_id ->
+                      account_cells
+                        { row with ac_created = old.ac_created }
+                  | _ -> cells);
+              Ok ()
+          | None -> insert db account_table (account_cells row)))
+
+let account_delete db id =
+  Result.map (fun n -> n > 0)
+    (delete_where db account_table (fun row ->
+         match account_row_of_cells row with
+         | Some r -> r.ac_id = id
+         | None -> false))
+
+let control_account_table = "control_account"
+
+let control_account_columns =
+  [ "email"; "url"; "access_token"; "refresh_token";
+    "token_expiry"; "active"; "time_created"; "time_updated" ]
+
+let control_account_init db =
+  match
+    create_table db control_account_table control_account_columns
+  with
+  | Ok () -> Ok ()
+  | Error _ when find_table db control_account_table <> None ->
+      Ok ()
+  | Error _ as e -> e
+
+type control_account_row = {
+  ca_email : string;
+  ca_url : string;
+  ca_access_token : string;
+  ca_refresh_token : string;
+  ca_token_expiry : int64 option;
+  ca_active : int64;
+  ca_created : int64;
+  ca_updated : int64;
+}
+
+let control_account_cells r =
+  [ Text r.ca_email; Text r.ca_url; Text r.ca_access_token;
+    Text r.ca_refresh_token;
+    (match r.ca_token_expiry with
+     | Some n -> Int n
+     | None -> Null);
+    Int r.ca_active; Int r.ca_created; Int r.ca_updated ]
+
+let control_account_row_of_cells = function
+  | [ Text email; Text url; Text access; Text refresh; expiry;
+      Int active; Int created; Int updated ] ->
+      Some
+        { ca_email = email; ca_url = url;
+          ca_access_token = access; ca_refresh_token = refresh;
+          ca_token_expiry =
+            (match expiry with Int n -> Some n | _ -> None);
+          ca_active = active; ca_created = created;
+          ca_updated = updated }
+  | _ -> None
+
+let control_account_all db =
+  match select_all db control_account_table with
+  | Error _ -> []
+  | Ok rows -> List.filter_map control_account_row_of_cells rows
+
+let control_account_get db email url =
+  List.find_opt
+    (fun r -> r.ca_email = email && r.ca_url = url)
+    (control_account_all db)
+
+let control_account_list db =
+  control_account_all db
+  |> List.sort (fun a b ->
+         match String.compare a.ca_email b.ca_email with
+         | 0 -> String.compare a.ca_url b.ca_url
+         | n -> n)
+
+let control_account_insert db row =
+  match check_cells (control_account_cells row) with
+  | Error _ as e -> e
+  | Ok () ->
+      if control_account_get db row.ca_email row.ca_url <> None
+      then
+        Error
+          ("UNIQUE constraint failed: control_account.email, \
+            control_account.url: " ^ row.ca_email)
+      else
+        insert db control_account_table (control_account_cells row)
+
+let control_account_upsert db row =
+  match check_cells (control_account_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db control_account_table with
+      | None -> Error ("no such table: " ^ control_account_table)
+      | Some t -> (
+          match control_account_get db row.ca_email row.ca_url with
+          | Some old ->
+              map_rows_journal db t (fun cells ->
+                  match control_account_row_of_cells cells with
+                  | Some r
+                    when r.ca_email = row.ca_email
+                         && r.ca_url = row.ca_url ->
+                      control_account_cells
+                        { row with ca_created = old.ca_created }
+                  | _ -> cells);
+              Ok ()
+          | None ->
+              insert db control_account_table
+                (control_account_cells row)))
+
+(* Exactly one active row: clear every row, then set the
+   target.  Returns whether the target row exists. *)
+let control_account_set_active db email url =
+  match find_table db control_account_table with
+  | None -> Error ("no such table: " ^ control_account_table)
+  | Some t ->
+      let matched =
+        control_account_get db email url <> None
+      in
+      if matched then
+        map_rows_journal db t (fun cells ->
+            match control_account_row_of_cells cells with
+            | Some r ->
+                control_account_cells
+                  { r with
+                    ca_active =
+                      (if r.ca_email = email && r.ca_url = url
+                       then 1L
+                       else 0L) }
+            | None -> cells);
+      Ok matched
+
+let control_account_delete db email url =
+  Result.map (fun n -> n > 0)
+    (delete_where db control_account_table (fun row ->
+         match control_account_row_of_cells row with
+         | Some r -> r.ca_email = email && r.ca_url = url
+         | None -> false))
+
+let event_table = "event"
+
+let event_columns =
+  [ "id"; "aggregate_id"; "seq"; "created"; "type"; "data" ]
+
+let event_init db =
+  match create_table db event_table event_columns with
+  | Ok () -> Ok ()
+  | Error _ when find_table db event_table <> None -> Ok ()
+  | Error _ as e -> e
+
+type event_row = {
+  ev_id : string;
+  ev_aggregate_id : string;
+  ev_seq : int64;
+  ev_created : int64;
+  ev_type : string;
+  ev_data : string;
+}
+
+let event_cells r =
+  [ Text r.ev_id; Text r.ev_aggregate_id; Int r.ev_seq;
+    Int r.ev_created; Text r.ev_type; Text r.ev_data ]
+
+let event_row_of_cells = function
+  | [ Text id; Text aggregate; Int seq; Int created; Text type_;
+      Text data ] ->
+      Some
+        { ev_id = id; ev_aggregate_id = aggregate; ev_seq = seq;
+          ev_created = created; ev_type = type_; ev_data = data }
+  | _ -> None
+
+let event_all db =
+  match select_all db event_table with
+  | Error _ -> []
+  | Ok rows -> List.filter_map event_row_of_cells rows
+
+let event_get db id =
+  List.find_opt (fun r -> r.ev_id = id) (event_all db)
+
+let event_list_aggregate db aggregate_id =
+  event_all db
+  |> List.filter (fun r -> r.ev_aggregate_id = aggregate_id)
+  |> List.sort (fun a b ->
+         match Int64.compare a.ev_seq b.ev_seq with
+         | 0 -> String.compare a.ev_id b.ev_id
+         | n -> n)
+
+let event_insert db row =
+  match check_cells (event_cells row) with
+  | Error _ as e -> e
+  | Ok () ->
+      if event_get db row.ev_id <> None then
+        Error ("UNIQUE constraint failed: event.id: " ^ row.ev_id)
+      else insert db event_table (event_cells row)
+
+let event_delete db id =
+  Result.map (fun n -> n > 0)
+    (delete_where db event_table (fun row ->
+         match event_row_of_cells row with
+         | Some r -> r.ev_id = id
+         | None -> false))
+
+let event_delete_aggregate db aggregate_id =
+  delete_where db event_table (fun row ->
+      match event_row_of_cells row with
+      | Some r -> r.ev_aggregate_id = aggregate_id
+      | None -> false)
+
+let session_asset_table = "session_asset"
+
+let session_asset_columns =
+  [ "id"; "session_id"; "message_id"; "seq"; "position";
+    "call_id"; "source"; "type"; "mime"; "name"; "key"; "blob_id";
+    "path"; "environment_id"; "bytes"; "width"; "height";
+    "duration_ms"; "text"; "time_created"; "time_updated" ]
+
+let session_asset_init db =
+  match create_table db session_asset_table session_asset_columns with
+  | Ok () -> Ok ()
+  | Error _ when find_table db session_asset_table <> None -> Ok ()
+  | Error _ as e -> e
+
+type session_asset_row = {
+  sa_id : string;
+  sa_session_id : string;
+  sa_message_id : string;
+  sa_seq : int64;
+  sa_position : int64;
+  sa_call_id : string option;
+  sa_source : string;
+  sa_type : string;
+  sa_mime : string;
+  sa_name : string option;
+  sa_key : string;
+  sa_blob_id : string option;
+  sa_path : string option;
+  sa_environment_id : string option;
+  sa_bytes : int64 option;
+  sa_width : int64 option;
+  sa_height : int64 option;
+  sa_duration_ms : int64 option;
+  sa_text : string option;
+  sa_created : int64;
+  sa_updated : int64;
+}
+
+let session_asset_cells r =
+  let opt = function Some s -> Text s | None -> Null in
+  let opti = function Some n -> Int n | None -> Null in
+  [ Text r.sa_id; Text r.sa_session_id; Text r.sa_message_id;
+    Int r.sa_seq; Int r.sa_position; opt r.sa_call_id;
+    Text r.sa_source; Text r.sa_type; Text r.sa_mime;
+    opt r.sa_name; Text r.sa_key; opt r.sa_blob_id;
+    opt r.sa_path; opt r.sa_environment_id; opti r.sa_bytes;
+    opti r.sa_width; opti r.sa_height; opti r.sa_duration_ms;
+    opt r.sa_text; Int r.sa_created; Int r.sa_updated ]
+
+let session_asset_row_of_cells = function
+  | [ Text id; Text session_id; Text message_id; Int seq;
+      Int position; call_id; Text source; Text type_; Text mime;
+      name; Text key; blob_id; path; environment_id; bytes;
+      width; height; duration_ms; text; Int created;
+      Int updated ] ->
+      let opt = function Text s -> Some s | _ -> None in
+      let opti = function Int n -> Some n | _ -> None in
+      Some
+        { sa_id = id; sa_session_id = session_id;
+          sa_message_id = message_id; sa_seq = seq;
+          sa_position = position; sa_call_id = opt call_id;
+          sa_source = source; sa_type = type_; sa_mime = mime;
+          sa_name = opt name; sa_key = key;
+          sa_blob_id = opt blob_id; sa_path = opt path;
+          sa_environment_id = opt environment_id;
+          sa_bytes = opti bytes; sa_width = opti width;
+          sa_height = opti height;
+          sa_duration_ms = opti duration_ms; sa_text = opt text;
+          sa_created = created; sa_updated = updated }
+  | _ -> None
+
+let session_asset_all db =
+  match select_all db session_asset_table with
+  | Error _ -> []
+  | Ok rows -> List.filter_map session_asset_row_of_cells rows
+
+let session_asset_get db id =
+  List.find_opt (fun r -> r.sa_id = id) (session_asset_all db)
+
+let session_asset_list_session db session_id =
+  session_asset_all db
+  |> List.filter (fun r -> r.sa_session_id = session_id)
+  |> List.sort (fun a b ->
+         match Int64.compare a.sa_seq b.sa_seq with
+         | 0 -> (
+             match Int64.compare a.sa_position b.sa_position with
+             | 0 -> String.compare a.sa_id b.sa_id
+             | n -> n)
+         | n -> n)
+
+(* INSERT OR REPLACE by id, like the asset_rows_sql scripts. *)
+let session_asset_put db row =
+  match check_cells (session_asset_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db session_asset_table with
+      | None -> Error ("no such table: " ^ session_asset_table)
+      | Some t -> (
+          match session_asset_get db row.sa_id with
+          | Some _ ->
+              map_rows_journal db t (fun cells ->
+                  match session_asset_row_of_cells cells with
+                  | Some r when r.sa_id = row.sa_id ->
+                      session_asset_cells row
+                  | _ -> cells);
+              Ok ()
+          | None ->
+              insert db session_asset_table
+                (session_asset_cells row)))
+
+let session_asset_delete db id =
+  Result.map (fun n -> n > 0)
+    (delete_where db session_asset_table (fun row ->
+         match session_asset_row_of_cells row with
+         | Some r -> r.sa_id = id
+         | None -> false))
+
+let session_asset_delete_session db session_id =
+  delete_where db session_asset_table (fun row ->
+      match session_asset_row_of_cells row with
+      | Some r -> r.sa_session_id = session_id
+      | None -> false)
+
+let session_asset_delete_message db message_id =
+  delete_where db session_asset_table (fun row ->
+      match session_asset_row_of_cells row with
+      | Some r -> r.sa_message_id = message_id
+      | None -> false)
+
 (* ---- persistence: DUCKDB2 append-only log (phase 7) ----
 
    Layout: magic "DUCKDB2\n", then framed records.  Frame:

@@ -47,6 +47,11 @@ type t = {
   (* phase 13 *)
   instruction_blob : (string, string option) Hashtbl.t;
   job : (string, string option list) Hashtbl.t;
+  (* phase 14: full column lists keyed by PK *)
+  account : (string, string option list) Hashtbl.t;
+  control_account : (string * string, string option list) Hashtbl.t;
+  event : (string, string option list) Hashtbl.t;
+  session_asset : (string, string option list) Hashtbl.t;
   event_seq : (string, int * string option) Hashtbl.t;
   mutable calls : int;
   duck_token : unit ref;
@@ -69,6 +74,10 @@ let make path =
     session_inbox = Hashtbl.create 16;
     instruction_blob = Hashtbl.create 16;
     job = Hashtbl.create 16;
+    account = Hashtbl.create 16;
+    control_account = Hashtbl.create 16;
+    event = Hashtbl.create 16;
+    session_asset = Hashtbl.create 16;
     event_seq = Hashtbl.create 16;
     calls = 0;
     duck_token = ref ();
@@ -236,6 +245,23 @@ let job_columns =
   [ "notification_id"; "id"; "session_id"; "child_session_id";
     "kind"; "title"; "status"; "output"; "error"; "recovery";
     "time_created"; "time_updated" ]
+
+let account_columns =
+  [ "id"; "email"; "url"; "access_token"; "refresh_token";
+    "token_expiry"; "time_created"; "time_updated" ]
+
+let control_account_columns =
+  [ "email"; "url"; "access_token"; "refresh_token";
+    "token_expiry"; "active"; "time_created"; "time_updated" ]
+
+let event_columns =
+  [ "id"; "aggregate_id"; "seq"; "created"; "type"; "data" ]
+
+let session_asset_columns =
+  [ "id"; "session_id"; "message_id"; "seq"; "position";
+    "call_id"; "source"; "type"; "mime"; "name"; "key"; "blob_id";
+    "path"; "environment_id"; "bytes"; "width"; "height";
+    "duration_ms"; "text"; "time_created"; "time_updated" ]
 
 let cols_of all_columns row columns =
   List.map
@@ -747,6 +773,152 @@ let exec store script =
       | nid :: _ -> Hashtbl.remove store.job nid
       | [] -> ());
       Ok []
+  | _ when starts_with "INSERT INTO account" script -> (
+      match values_of script with
+      | [ Some id; _; _; _; _; _; _; _ ] as row -> (
+          match Hashtbl.find_opt store.account id with
+          | Some old when contains_sub script "ON CONFLICT" ->
+              Hashtbl.replace store.account id
+                (List.mapi
+                   (fun i v -> if i = 6 then List.nth old 6 else v)
+                   row);
+              Ok []
+          | Some _ ->
+              Error
+                (Sqlite_error "UNIQUE constraint failed: account.id")
+          | None ->
+              Hashtbl.replace store.account id row;
+              Ok [])
+      | _ -> Ok [])
+  | _ when starts_with "DELETE FROM account" script -> (
+      match literals script with
+      | id :: _ -> Hashtbl.remove store.account id
+      | [] -> ());
+      Ok []
+  | _ when starts_with "INSERT INTO control_account" script -> (
+      match values_of script with
+      | [ Some email; Some url; _; _; _; _; _; _ ] as row -> (
+          match
+            Hashtbl.find_opt store.control_account (email, url)
+          with
+          | Some old when contains_sub script "ON CONFLICT" ->
+              Hashtbl.replace store.control_account (email, url)
+                (List.mapi
+                   (fun i v -> if i = 6 then List.nth old 6 else v)
+                   row);
+              Ok []
+          | Some _ ->
+              Error
+                (Sqlite_error
+                   "UNIQUE constraint failed: control_account")
+          | None ->
+              Hashtbl.replace store.control_account (email, url) row;
+              Ok [])
+      | _ -> Ok [])
+  | _
+    when starts_with "UPDATE control_account SET active = 0" script
+    ->
+      Hashtbl.filter_map_inplace
+        (fun _ row ->
+          Some
+            (set_col row control_account_columns "active"
+               (Some "0")))
+        store.control_account;
+      Ok []
+  | _
+    when starts_with "UPDATE control_account SET active = 1" script
+    -> (
+      match literals script with
+      | email :: url :: _ -> (
+          match
+            Hashtbl.find_opt store.control_account (email, url)
+          with
+          | Some row ->
+              Hashtbl.replace store.control_account (email, url)
+                (set_col row control_account_columns "active"
+                   (Some "1"))
+          | None -> ())
+      | _ -> ());
+      Ok []
+  | _ when starts_with "DELETE FROM control_account" script -> (
+      match literals script with
+      | email :: url :: _ ->
+          Hashtbl.remove store.control_account (email, url)
+      | _ -> ());
+      Ok []
+  | _ when starts_with "INSERT INTO event" script -> (
+      match values_of script with
+      | [ Some id; _; _; _; _; _ ] as row -> (
+          if Hashtbl.mem store.event id then
+            Error
+              (Sqlite_error "UNIQUE constraint failed: event.id")
+          else begin
+            Hashtbl.replace store.event id row;
+            Ok []
+          end)
+      | _ -> Ok [])
+  | _ when starts_with "DELETE FROM event WHERE aggregate_id" script
+    -> (
+      match literals script with
+      | agg :: _ ->
+          let doomed =
+            Hashtbl.fold
+              (fun id row acc ->
+                if List.nth row 1 = Some agg then id :: acc
+                else acc)
+              store.event []
+          in
+          List.iter (Hashtbl.remove store.event) doomed
+      | [] -> ());
+      Ok []
+  | _ when starts_with "DELETE FROM event" script -> (
+      match literals script with
+      | id :: _ -> Hashtbl.remove store.event id
+      | [] -> ());
+      Ok []
+  | _ when starts_with "INSERT OR REPLACE INTO session_asset" script
+    -> (
+      match values_of script with
+      | Some id :: _ as row
+        when List.length row = 21 ->
+          Hashtbl.replace store.session_asset id row
+      | _ -> ());
+      Ok []
+  | _
+    when starts_with "DELETE FROM session_asset WHERE session_id"
+           script -> (
+      match literals script with
+      | sid :: _ ->
+          let doomed =
+            Hashtbl.fold
+              (fun id row acc ->
+                if List.nth row 1 = Some sid then id :: acc
+                else acc)
+              store.session_asset []
+          in
+          List.iter (Hashtbl.remove store.session_asset) doomed
+      | [] -> ());
+      Ok []
+  | _
+    when starts_with "DELETE FROM session_asset WHERE message_id"
+           script -> (
+      match literals script with
+      | mid :: _ ->
+          let doomed =
+            Hashtbl.fold
+              (fun id row acc ->
+                if List.nth row 2 = Some mid then id :: acc
+                else acc)
+              store.session_asset []
+          in
+          List.iter (Hashtbl.remove store.session_asset) doomed
+      | [] -> ());
+      Ok []
+  | _ when starts_with "DELETE FROM session_asset" script -> (
+      match literals script with
+      | id :: _ -> Hashtbl.remove store.session_asset id
+      | [] -> ());
+      Ok []
   | _
     when starts_with "BEGIN IMMEDIATE" script
          || starts_with "INSERT INTO space" script
@@ -857,6 +1029,37 @@ let query_one store _columns rest =
     | nid :: _ -> (
         match Hashtbl.find_opt store.job nid with
         | Some row -> Ok (Some (cols_of job_columns row _columns))
+        | None -> Ok None)
+    | [] -> Ok None
+  else if starts_with "FROM account" rest then
+    match literals rest with
+    | id :: _ -> (
+        match Hashtbl.find_opt store.account id with
+        | Some row ->
+            Ok (Some (cols_of account_columns row _columns))
+        | None -> Ok None)
+    | [] -> Ok None
+  else if starts_with "FROM control_account" rest then
+    match literals rest with
+    | email :: url :: _ -> (
+        match Hashtbl.find_opt store.control_account (email, url) with
+        | Some row ->
+            Ok (Some (cols_of control_account_columns row _columns))
+        | None -> Ok None)
+    | _ -> Ok None
+  else if starts_with "FROM event" rest then
+    match literals rest with
+    | id :: _ -> (
+        match Hashtbl.find_opt store.event id with
+        | Some row -> Ok (Some (cols_of event_columns row _columns))
+        | None -> Ok None)
+    | [] -> Ok None
+  else if starts_with "FROM session_asset" rest then
+    match literals rest with
+    | id :: _ -> (
+        match Hashtbl.find_opt store.session_asset id with
+        | Some row ->
+            Ok (Some (cols_of session_asset_columns row _columns))
         | None -> Ok None)
     | [] -> Ok None
   else if starts_with "FROM space" rest then
@@ -982,6 +1185,98 @@ let query store _columns rest =
                      | _ -> 0)
                  | n -> n)
           |> List.map (fun row -> cols_of job_columns row _columns))
+    | [] -> Ok []
+  else if starts_with "FROM account" rest then
+    Ok
+      (Hashtbl.fold (fun _ row acc -> row :: acc) store.account []
+      |> List.sort (fun a b ->
+             match
+               Int64.compare
+                 (int_of_opt (List.nth a 6))
+                 (int_of_opt (List.nth b 6))
+             with
+             | 0 -> (
+                 match (List.nth a 0, List.nth b 0) with
+                 | Some x, Some y -> String.compare x y
+                 | _ -> 0)
+             | n -> n)
+      |> List.map (fun row -> cols_of account_columns row _columns))
+  else if starts_with "FROM control_account" rest then
+    Ok
+      (Hashtbl.fold
+         (fun _ row acc -> row :: acc)
+         store.control_account []
+      |> List.sort (fun a b ->
+             match (List.nth a 0, List.nth b 0) with
+             | Some x, Some y -> (
+                 match String.compare x y with
+                 | 0 -> (
+                     match (List.nth a 1, List.nth b 1) with
+                     | Some u, Some v -> String.compare u v
+                     | _ -> 0)
+                 | n -> n)
+             | _ -> 0)
+      |> List.map (fun row ->
+             cols_of control_account_columns row _columns))
+  else if starts_with "FROM event" rest then
+    match literals rest with
+    | agg :: _ ->
+        Ok
+          (Hashtbl.fold
+             (fun _ row acc ->
+               if List.nth row 1 = Some agg then row :: acc
+               else acc)
+             store.event []
+          |> List.sort (fun a b ->
+                 match
+                   Int64.compare
+                     (int_of_opt (List.nth a 2))
+                     (int_of_opt (List.nth b 2))
+                 with
+                 | 0 -> (
+                     match (List.nth a 0, List.nth b 0) with
+                     | Some x, Some y -> String.compare x y
+                     | _ -> 0)
+                 | n -> n)
+          |> List.map (fun row -> cols_of event_columns row _columns))
+    | [] -> Ok []
+  else if starts_with "FROM session_asset" rest then
+    match literals rest with
+    | sid :: _ when contains_sub rest "message_id" ->
+        let n =
+          Hashtbl.fold
+            (fun _ row acc ->
+              if List.nth row 2 = Some sid then acc + 1 else acc)
+            store.session_asset 0
+        in
+        Ok [ [ Some (string_of_int n) ] ]
+    | sid :: _ ->
+        Ok
+          (Hashtbl.fold
+             (fun _ row acc ->
+               if List.nth row 1 = Some sid then row :: acc
+               else acc)
+             store.session_asset []
+          |> List.sort (fun a b ->
+                 match
+                   Int64.compare
+                     (int_of_opt (List.nth a 3))
+                     (int_of_opt (List.nth b 3))
+                 with
+                 | 0 -> (
+                     match
+                       Int64.compare
+                         (int_of_opt (List.nth a 4))
+                         (int_of_opt (List.nth b 4))
+                     with
+                     | 0 -> (
+                         match (List.nth a 0, List.nth b 0) with
+                         | Some x, Some y -> String.compare x y
+                         | _ -> 0)
+                     | n -> n)
+                 | n -> n)
+          |> List.map (fun row ->
+                 cols_of session_asset_columns row _columns))
     | [] -> Ok []
   else if starts_with "FROM machine" rest then
     Ok
