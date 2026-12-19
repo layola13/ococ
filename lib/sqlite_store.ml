@@ -2068,28 +2068,56 @@ let append_message_sqlite store session_id message =
 (* --- session_message duck dispatch (duck-db phase 6) ---
 
    With [--db duck], session_message rows live in the shared duck
-   file (session_v2 too since phase 8); session_asset, blob refs
-   and every other table stay in sqlite, and asset/blob-ref
-   maintenance below
-   still runs against sqlite so those indexes stay current.
-   Assistant parts are stored inline in [data] (no session_part
-   rows on this path; decode merges inline content).  Known
-   gaps: FK to session_v2 is not enforced on the duck side,
-   session_search FTS triggers never see duck rows, and SQL
-   readers that join session_message directly (fork boundary,
-   asset revert subquery, v1 migration) still read sqlite and
-   miss duck rows.  Default sqlite path is unchanged. *)
+   file (session_v2 too since phase 8); asset/blob-ref
+   maintenance below still runs against sqlite so those indexes
+   stay current.  Assistant parts split into session_part rows
+   since phase 17, exactly like sqlite (envelope keeps
+   content: []); phase 6 stored them inline in [data] with no
+   part rows, and decode still merges part rows ahead of any
+   inline content, so pre-phase-17 duck rows read back and are
+   rewritten split on update/save.  A part [data] over the
+   1MiB duck cell bound fails the whole append/update/save
+   honestly before anything is mutated (old rows kept), never
+   truncated.  Known gaps: FKs to session_v2/session_message
+   are not enforced on the duck side (delete/remove delete
+   part rows explicitly), session_search FTS triggers and
+   stats_tools never see duck rows (the duck degraded search
+   scan reads part rows directly), and SQL readers that join
+   session_message directly (fork boundary, asset revert
+   subquery, v1 migration) still read sqlite and miss duck
+   rows.  Default sqlite path is unchanged. *)
 
 let duck_with store f =
   Duck_backend.with_duck "session_message" store.path store.duck_token f
 
-let duck_message_data message =
-  match Message_json.to_json message with
-  | Message.Object fields ->
-      Message_json.json_to_string
-        (Message.Object
-           (List.filter (fun (name, _) -> name <> "id" && name <> "type") fields))
-  | _ -> assert false
+(* part rows for one stored message, mirroring part_insert_sql:
+   ordinal = content index, call_id only for tool parts *)
+let duck_part_rows session_id message parts ~created ~updated =
+  List.mapi
+    (fun ordinal part ->
+      { Duck_db.sp_message_id = Message.id message;
+        sp_session_id = session_id; sp_ordinal = ordinal;
+        sp_type = Message.assistant_content_type part;
+        sp_call_id =
+          (match part with Message.Tool t -> Some t.id | _ -> None);
+        sp_created = created; sp_updated = updated;
+        sp_data =
+          Message_json.json_to_string
+            (Message_json.assistant_content_to_json part) })
+    parts
+
+let duck_parts_valid rows =
+  List.for_all
+    (fun row ->
+      Duck_db.check_cells (Duck_db.session_part_cells row) = Ok ())
+    rows
+
+let duck_insert_parts duck rows =
+  List.fold_left
+    (fun acc row ->
+      Result.bind acc (fun () ->
+          Duck_db.session_part_insert_unchecked duck row))
+    (Ok ()) rows
 
 let duck_row_cells (r : Duck_db.session_message_row) =
   [ Some r.sm_id; Some r.sm_session_id; Some r.sm_type;
@@ -2103,24 +2131,53 @@ let append_message store session_id message =
     if not present then Error (Not_found session_id)
     else
       let* stored, blobs = externalize_for_store store message in
-      let data = duck_message_data stored in
+      let data, parts = message_data_sql stored in
+      let created = Message.time_created stored in
+      let part_rows =
+        duck_part_rows session_id stored parts ~created
+          ~updated:created
+      in
       let allocated =
         duck_with store (fun state ->
             if state.broken <> None then
               Error (Invalid "duck backend broken")
+            else if not (duck_parts_valid part_rows) then
+              Error
+                (Invalid "session_part data over duck cell bound")
+            else if
+              Duck_db.session_part_list_message state.duck
+                (Message.id stored)
+              <> []
+            then
+              Error
+                (Invalid
+                   ("session_part rows exist: " ^ Message.id stored))
+            else if
+              Duck_db.session_part_count state.duck
+              + List.length part_rows
+              > Duck_db.max_rows
+            then Error (Invalid "session_part over duck row bound")
             else
               match
                 Duck_db.session_message_append state.duck
                   ~id:(Message.id stored) ~session_id
-                  ~type_:(Message.type_name stored)
-                  ~created:(Message.time_created stored) ~data
+                  ~type_:(Message.type_name stored) ~created ~data
               with
-              | Ok seq ->
-                  ignore
-                    (Duck_db.session_v2_touch state.duck session_id
-                       (now_ms ()));
-                  Duck_backend.persist "session_message" state;
-                  Ok seq
+              | Ok seq -> (
+                  match duck_insert_parts state.duck part_rows with
+                  | Ok () ->
+                      ignore
+                        (Duck_db.session_v2_touch state.duck
+                           session_id (now_ms ()));
+                      Duck_backend.persist "session_message" state;
+                      Ok seq
+                  | Error msg ->
+                      (* pre-validated above; roll the message
+                         row back rather than leave it partless *)
+                      ignore
+                        (Duck_db.session_message_delete state.duck
+                           (Message.id stored));
+                      Error (Invalid msg))
               | Error msg -> Error (Invalid msg))
       in
       let* seq = allocated in
@@ -2139,27 +2196,23 @@ let append_message store session_id message =
        | None -> ());
       Ok seq
 
-let decode_message_row store = function
+(* [parts_data] is the message's session_part data in ordinal
+   order, from whichever backend holds the rows; part rows
+   merge ahead of any inline content (pre-phase-17 duck rows
+   and sqlite rows written before parts split). *)
+let decode_message_cells parts_data = function
   | [ Some id; Some _session_id; Some type_; _seq; Some data ] ->
-      let* parts_rows =
-        query store [ "data" ]
-          ("FROM session_part WHERE message_id = " ^ sql_text id
-         ^ " ORDER BY ordinal ASC")
-      in
       let* parts =
         List.fold_right
-          (fun row acc ->
+          (fun part_data acc ->
             let* rest = acc in
-            match row with
-            | [ Some part_data ] -> (
-                match Message_json.json_of_string part_data with
-                | Error message -> Error (Decode_error message)
-                | Ok json -> (
-                    match Message_json.assistant_content_of_json json with
-                    | Ok part -> Ok (part :: rest)
-                    | Error message -> Error (Decode_error message)))
-            | _ -> Error (Decode_error "bad session_part row"))
-          parts_rows (Ok [])
+            match Message_json.json_of_string part_data with
+            | Error message -> Error (Decode_error message)
+            | Ok json -> (
+                match Message_json.assistant_content_of_json json with
+                | Ok part -> Ok (part :: rest)
+                | Error message -> Error (Decode_error message)))
+          parts_data (Ok [])
       in
       (match Message_json.json_of_string data with
        | Error message -> Error (Decode_error message)
@@ -2192,6 +2245,35 @@ let decode_message_row store = function
             | Error message -> Error (Decode_error message))
        | Ok _ -> Error (Decode_error "session_message.data is not an object"))
   | _ -> Error (Decode_error "bad session_message row")
+
+let decode_message_row store = function
+  | [ Some id; _; _; _; _ ] as row ->
+      let* parts_rows =
+        query store [ "data" ]
+          ("FROM session_part WHERE message_id = " ^ sql_text id
+         ^ " ORDER BY ordinal ASC")
+      in
+      let* parts_data =
+        List.fold_right
+          (fun row acc ->
+            let* rest = acc in
+            match row with
+            | [ Some part_data ] -> Ok (part_data :: rest)
+            | _ -> Error (Decode_error "bad session_part row"))
+          parts_rows (Ok [])
+      in
+      decode_message_cells parts_data row
+  | _ -> Error (Decode_error "bad session_message row")
+
+(* duck decode: part rows come from the shared duck file, never
+   sqlite (a stale sqlite part row for the same message id
+   must not leak into a duck message) *)
+let decode_duck_message_row duck (r : Duck_db.session_message_row) =
+  let parts_data =
+    Duck_db.session_part_list_message duck r.sm_id
+    |> List.map (fun p -> p.Duck_db.sp_data)
+  in
+  decode_message_cells parts_data (duck_row_cells r)
 
 (* session/asset.ts catchUp/indexSession: reindex the whole
    session from its messages (correct for sessions from before
@@ -2557,29 +2639,57 @@ let messages store session_id ?(order = Session_store.Desc) ?limit ?type_ () =
         duck_with store (fun state ->
             if state.broken <> None then []
             else
+              let parts_by_message = Hashtbl.create 64 in
+              Duck_db.session_part_list_session state.duck session_id
+              |> List.iter (fun p ->
+                     let cur =
+                       Option.value
+                         (Hashtbl.find_opt parts_by_message
+                            p.Duck_db.sp_message_id)
+                         ~default:[]
+                     in
+                     Hashtbl.replace parts_by_message
+                       p.sp_message_id (p.sp_data :: cur));
               Duck_db.session_message_list state.duck session_id
-                ~desc:(order = Session_store.Desc) ?limit ?type_ ())
+                ~desc:(order = Session_store.Desc) ?limit ?type_ ()
+              |> List.map (fun row ->
+                     ( row,
+                       List.rev
+                         (Option.value
+                            (Hashtbl.find_opt parts_by_message
+                               row.Duck_db.sm_id)
+                            ~default:[]) )))
       in
       List.fold_right
-        (fun row acc ->
+        (fun (row, parts_data) acc ->
           let* rest = acc in
-          let* message = decode_message_row store (duck_row_cells row) in
+          let* message =
+            decode_message_cells parts_data (duck_row_cells row)
+          in
           Ok (message :: rest))
         rows (Ok [])
 
 let get_message store message_id =
   if not (Duck_backend.enabled ()) then get_message_sqlite store message_id
   else
-    let row =
+    let decoded =
       duck_with store (fun state ->
           if state.broken <> None then None
-          else Duck_db.session_message_get state.duck message_id)
+          else
+            match
+              Duck_db.session_message_get state.duck message_id
+            with
+            | None -> None
+            | Some row ->
+                Some
+                  ( row.sm_session_id,
+                    decode_duck_message_row state.duck row ))
     in
-    match row with
+    match decoded with
     | None -> Ok None
-    | Some row ->
-        let* message = decode_message_row store (duck_row_cells row) in
-        Ok (Some (row.sm_session_id, message))
+    | Some (session_id, decoded) ->
+        let* message = decoded in
+        Ok (Some (session_id, message))
 
 let update_message store session_id message =
   if not (Duck_backend.enabled ()) then
@@ -2599,20 +2709,47 @@ let update_message store session_id message =
             ("r.message_id = " ^ sql_text (Message.id message))
         in
         let now = now_ms () in
+        let data, parts = message_data_sql stored in
+        let part_rows =
+          duck_part_rows session_id stored parts
+            ~created:(Message.time_created message) ~updated:now
+        in
         let updated =
           duck_with store (fun state ->
               if state.broken <> None then Error (Invalid "duck backend broken")
+              else if not (duck_parts_valid part_rows) then
+                (* rejected before any mutation: old message
+                   and part rows stay whole *)
+                Error
+                  (Invalid "session_part data over duck cell bound")
+              else if
+                Duck_db.session_part_count state.duck
+                - List.length
+                    (Duck_db.session_part_list_message state.duck
+                       (Message.id stored))
+                + List.length part_rows
+                > Duck_db.max_rows
+              then Error (Invalid "session_part over duck row bound")
               else
                 match
                   Duck_db.session_message_update state.duck ~session_id
                     ~id:(Message.id stored)
                     ~type_:(Message.type_name stored) ~updated:now
-                    ~data:(duck_message_data stored)
+                    ~data
                 with
-                | Ok changed ->
-                    if changed then
-                      Duck_backend.persist "session_message" state;
-                    Ok changed
+                | Ok changed -> (
+                    if not changed then Ok changed
+                    else
+                      match
+                        Duck_db.session_part_replace_message
+                          state.duck
+                          ~message_id:(Message.id stored) part_rows
+                      with
+                      | Ok () ->
+                          Duck_backend.persist "session_message"
+                            state;
+                          Ok changed
+                      | Error msg -> Error (Invalid msg))
                 | Error msg -> Error (Invalid msg))
         in
         let* _changed = updated in
@@ -2651,6 +2788,10 @@ let delete_message store message_id =
               else
                 match Duck_db.session_message_delete state.duck message_id with
                 | Ok changed ->
+                    (* FK CASCADE compensation (phase 17) *)
+                    ignore
+                      (Duck_db.session_part_delete_message
+                         state.duck message_id);
                     if changed then
                       Duck_backend.persist "session_message" state;
                     Ok changed
@@ -2790,8 +2931,9 @@ let save_session_sqlite store ?location (session : Session.t) =
 
 
 (* Duck save_session: session row via put_session (sqlite), the
-   whole history rewritten as duck rows at seq = history index
-   (the duck file is whole-file rewritten on save anyway), and
+   whole history rewritten as duck message + session_part rows
+   at seq = history index (the duck file is whole-file
+   rewritten on save anyway), and
    asset/blob-ref indexes rebuilt in sqlite for the session.
    Pre-validated against the duck bounds before any mutation, so
    an over-bound history fails honestly with nothing changed. *)
@@ -2817,6 +2959,19 @@ let save_session store ?location (session : Session.t) =
     let indexed =
       List.mapi (fun seq (stored, blobs) -> (seq, stored, blobs)) stored_history
     in
+    (* envelope + split part rows per message (phase 17),
+       prepared before the duck lock so validation below is
+       pure bounds/PK checks *)
+    let prepared =
+      List.map
+        (fun (seq, stored, _) ->
+          let data, parts = message_data_sql stored in
+          let created = Message.time_created stored in
+          ( seq, stored, data,
+            duck_part_rows session_id stored parts ~created
+              ~updated:created ))
+        indexed
+    in
     let written =
       duck_with store (fun state ->
           if state.broken <> None then Error (Invalid "duck backend broken")
@@ -2827,34 +2982,83 @@ let save_session store ?location (session : Session.t) =
                 (List.filter (fun r -> r.Duck_db.sm_session_id <> session_id)
                    existing)
             in
-            let datas =
-              List.map (fun (_, stored, _) -> duck_message_data stored) indexed
+            let existing_parts = Duck_db.session_part_all state.duck in
+            let other_parts =
+              List.length
+                (List.filter
+                   (fun r -> r.Duck_db.sp_session_id <> session_id)
+                   existing_parts)
+            in
+            let new_parts =
+              List.concat_map (fun (_, _, _, rows) -> rows) prepared
+            in
+            let ids =
+              List.map (fun (_, stored, _, _) -> Message.id stored)
+                prepared
+            in
+            let duplicate_ids =
+              List.length (List.sort_uniq String.compare ids)
+              <> List.length ids
+            in
+            let foreign_parts =
+              List.exists
+                (fun r ->
+                  r.Duck_db.sp_session_id <> session_id
+                  && List.mem r.sp_message_id ids)
+                existing_parts
             in
             if others + List.length indexed > Duck_db.max_rows then
               Error (Invalid "session_message over duck row bound")
             else if
               List.exists
-                (fun d -> String.length d > Duck_db.max_cell_bytes)
-                datas
+                (fun (_, stored, data, _) ->
+                  String.length data > Duck_db.max_cell_bytes
+                  || String.length (Message.id stored)
+                     > Duck_db.max_cell_bytes
+                  || String.length (Message.type_name stored)
+                     > Duck_db.max_cell_bytes)
+                prepared
             then Error (Invalid "session_message data over duck cell bound")
+            else if not (duck_parts_valid new_parts) then
+              Error (Invalid "session_part data over duck cell bound")
+            else if
+              other_parts + List.length new_parts > Duck_db.max_rows
+            then Error (Invalid "session_part over duck row bound")
+            else if duplicate_ids then
+              Error (Invalid "session_message id exists in history")
+            else if foreign_parts then
+              Error
+                (Invalid
+                   "session_part rows exist for another session")
             else begin
               ignore
                 (Duck_db.session_message_delete_session state.duck session_id);
+              ignore
+                (Duck_db.session_part_delete_session state.duck
+                   session_id);
               let result =
                 List.fold_left
-                  (fun acc (seq, stored, _) ->
+                  (fun acc (seq, stored, data, part_rows) ->
                     match acc with
                     | Error _ as e -> e
-                    | Ok () ->
-                        Duck_db.session_message_insert_unchecked state.duck
-                          { Duck_db.sm_id = Message.id stored;
-                            sm_session_id = session_id;
-                            sm_type = Message.type_name stored;
-                            sm_seq = seq;
-                            sm_created = Message.time_created stored;
-                            sm_updated = Message.time_created stored;
-                            sm_data = duck_message_data stored })
-                  (Ok ()) indexed
+                    | Ok () -> (
+                        match
+                          Duck_db.session_message_insert_unchecked
+                            state.duck
+                            { Duck_db.sm_id = Message.id stored;
+                              sm_session_id = session_id;
+                              sm_type = Message.type_name stored;
+                              sm_seq = seq;
+                              sm_created =
+                                Message.time_created stored;
+                              sm_updated =
+                                Message.time_created stored;
+                              sm_data = data }
+                        with
+                        | Ok () ->
+                            duck_insert_parts state.duck part_rows
+                        | Error _ as e -> e))
+                  (Ok ()) prepared
               in
               match result with
               | Ok () ->
@@ -3225,6 +3429,11 @@ let remove_session_sqlite store session_id =
               (fun id ->
                 ignore
                   (Duck_db.session_message_delete_session state.duck id);
+                (* session_part FK CASCADE not enforced on duck
+                   (phase 17); delete rows explicitly. *)
+                ignore
+                  (Duck_db.session_part_delete_session state.duck
+                     id);
                 ignore
                   (Duck_db.instruction_entry_delete_session
                      state.duck id);
@@ -3304,6 +3513,9 @@ let remove_session store session_id =
                 ignore (Duck_db.session_v2_delete state.duck id);
                 ignore
                   (Duck_db.session_message_delete_session state.duck id);
+                ignore
+                  (Duck_db.session_part_delete_session state.duck
+                     id);
                 ignore (Duck_db.job_delete_session state.duck id);
                 ignore
                   (Duck_db.session_asset_delete_session state.duck
@@ -4311,7 +4523,9 @@ let stats_main_usage store ~session_ids ~from_ms ~to_ms =
    Models group by provider/id/variant with per-row token clamp.
    Tools union session_part tool rows with inline content tools,
    exactly as the original summary/detail queries. Each returns
-   None unless every requested session is in session_v2. *)
+   None unless every requested session is in session_v2 (duck
+   sessions are not, so --db duck stats keep the caller's
+   in-memory fallback; duck part rows are not read here). *)
 let stats_sessions_present store session_ids =
   if session_ids = [] then false
   else

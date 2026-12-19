@@ -78,6 +78,18 @@ let seed db =
            ~type_:"assistant" ~created:1300L
            ~data:
              "{\"time\":{\"completed\":1400},\"content\":[{\"type\":\"text\",\"text\":\"migration done for database\"}]}");
+      (* phase 17: split part rows, envelope content [] *)
+      ignore
+        (Duck_db.session_message_append duck ~id:"msg_5" ~session_id:"ses_1"
+           ~type_:"assistant" ~created:1600L
+           ~data:"{\"time\":{\"completed\":1700},\"content\":[]}");
+      ignore
+        (Duck_db.session_part_insert duck
+           { Duck_db.sp_message_id = "msg_5"; sp_session_id = "ses_1";
+             sp_ordinal = 0; sp_type = "text"; sp_call_id = None;
+             sp_created = 1600L; sp_updated = 1600L;
+             sp_data =
+               "{\"type\":\"text\",\"text\":\"partonly quokka notes\"}" });
       (* streaming assistant: not indexed *)
       ignore
         (Duck_db.session_message_append duck ~id:"msg_4" ~session_id:"ses_2"
@@ -139,6 +151,11 @@ let () =
     Session_search.search db (input ~query:"streaming" ())
   in
   check "streaming assistant not indexed" (results_of streaming = []);
+  let partonly =
+    Session_search.search db (input ~query:"quokka" ())
+  in
+  check "part row text indexed"
+    (session_ids (results_of partonly) = [ "ses_1" ]);
   let stem = Session_search.search db (input ~query:"migrations" ()) in
   check "light stem matches migration"
     (List.mem "ses_1" (session_ids (results_of stem)));

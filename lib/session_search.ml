@@ -1239,9 +1239,9 @@ let extract_indexed_text type_ data =
 
 (* --- duck degraded scan (duck-db phase 9) ---
 
-   With [--db duck], session_v2/session_message rows live in the
-   duck file and the FTS5 triggers never see them, so search scans
-   duck rows directly and ranks with a bm25-shaped score (field
+   With [--db duck], session_v2/session_message/session_part
+   rows live in the duck file and the FTS5 triggers never see
+   them, so search scans duck rows directly and ranks with a bm25-shaped score (field
    weights 3.0/2.0/1.5/1.0 as the FTS query, tf saturation, idf,
    length normalization).  This is an explicitly degraded path,
    marked [searchBackend: duck-scan-degraded] in the output:
@@ -1423,6 +1423,27 @@ let duck_docs duck sessions =
         | _ -> None)
       sessions
   in
+  (* phase 17: assistant text lives in session_part rows
+     (envelope content: []), pre-phase-17 rows inline; mirror
+     the FTS source view order -- part rows in ordinal order
+     first, then inline content *)
+  let part_texts = Hashtbl.create 64 in
+  Duck_db.session_part_list duck
+  |> List.iter (fun p ->
+         if p.Duck_db.sp_type = "text" then
+           match Json.parse p.sp_data with
+           | Ok json -> (
+               match Json.find "text" json with
+               | Some (Json.String text) when trim_query text <> "" ->
+                   let cur =
+                     Option.value
+                       (Hashtbl.find_opt part_texts p.sp_message_id)
+                       ~default:[]
+                   in
+                   Hashtbl.replace part_texts p.sp_message_id
+                     (text :: cur)
+               | _ -> ())
+           | Error _ -> ());
   let message_docs =
     Duck_db.session_message_all duck
     |> List.filter_map (fun (row : Duck_db.session_message_row) ->
@@ -1444,7 +1465,27 @@ let duck_docs duck sessions =
                  in
                  if not finished then None
                  else
-                   let text = extract_indexed_text row.sm_type row.sm_data in
+                   let inline =
+                     extract_indexed_text row.sm_type row.sm_data
+                   in
+                   let text =
+                     if row.sm_type <> "assistant" then inline
+                     else
+                       let parts =
+                         List.rev
+                           (Option.value
+                              (Hashtbl.find_opt part_texts row.sm_id)
+                              ~default:[])
+                       in
+                       let joined =
+                         String.concat "\n\n"
+                           (parts
+                           @ if inline = "" then [] else [ inline ])
+                       in
+                       if String.length joined > max_text then
+                         String.sub joined 0 max_text
+                       else joined
+                   in
                    if trim_query text = "" then None
                    else
                      Some

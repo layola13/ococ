@@ -65,6 +65,8 @@ type t = {
   codemode_repl_blob_ref :
     (string * string, string option list) Hashtbl.t;
   codemode_repl_session : (string, string option list) Hashtbl.t;
+  (* phase 17: keyed by (message_id, ordinal) *)
+  session_part : (string * int, string option list) Hashtbl.t;
   event_seq : (string, int * string option) Hashtbl.t;
   mutable calls : int;
   duck_token : unit ref;
@@ -100,6 +102,7 @@ let make path =
     codemode_repl_blob = Hashtbl.create 16;
     codemode_repl_blob_ref = Hashtbl.create 16;
     codemode_repl_session = Hashtbl.create 16;
+    session_part = Hashtbl.create 16;
     event_seq = Hashtbl.create 16;
     calls = 0;
     duck_token = ref ();
@@ -319,6 +322,10 @@ let codemode_repl_blob_ref_columns = [ "session_id"; "hash" ]
 let codemode_repl_session_columns =
   [ "session_id"; "visible_seq"; "root_blob"; "bytes"; "metadata";
     "time_updated" ]
+
+let session_part_columns =
+  [ "message_id"; "session_id"; "ordinal"; "type"; "call_id";
+    "time_created"; "time_updated"; "data" ]
 
 let cols_of all_columns row columns =
   List.map
@@ -1090,6 +1097,101 @@ let exec store script =
       | hash :: _ -> Hashtbl.remove store.codemode_repl_blob hash
       | [] -> ());
       Ok []
+  | _ when starts_with "INSERT OR REPLACE INTO session_part" script
+    -> (
+      match values_of script with
+      | [ Some mid; _; Some ordinal; _; _; _; _; _ ] as row ->
+          Hashtbl.replace store.session_part
+            (mid, int_of_string ordinal) row;
+          Ok []
+      | _ -> Ok [])
+  | _ when starts_with "INSERT INTO session_part" script -> (
+      match values_of script with
+      | [ Some mid; _; Some ordinal; _; _; _; _; _ ] as row ->
+          let key = (mid, int_of_string ordinal) in
+          if Hashtbl.mem store.session_part key then
+            Error
+              (Sqlite_error
+                 "UNIQUE constraint failed: session_part.message_id, \
+                  session_part.ordinal")
+          else begin
+            Hashtbl.replace store.session_part key row;
+            Ok []
+          end
+      | _ -> Ok [])
+  | _
+    when starts_with "BEGIN IMMEDIATE" script
+         && contains_sub script "session_part" ->
+      (* replace_message script: DELETE + INSERTs; hex literals
+         carry no ';' *)
+      let result = ref (Ok []) in
+      List.iter
+        (fun stmt ->
+          let stmt = String.trim stmt in
+          if starts_with "DELETE FROM session_part" stmt then
+            match literals stmt with
+            | mid :: _ ->
+                let doomed =
+                  Hashtbl.fold
+                    (fun ((m, _) as k) _ acc ->
+                      if m = mid then k :: acc else acc)
+                    store.session_part []
+                in
+                List.iter (Hashtbl.remove store.session_part) doomed
+            | [] -> ()
+          else if starts_with "INSERT INTO session_part" stmt then
+            match values_of stmt with
+            | [ Some mid; _; Some ordinal; _; _; _; _; _ ] as row ->
+                let key = (mid, int_of_string ordinal) in
+                if Hashtbl.mem store.session_part key then
+                  result :=
+                    Error
+                      (Sqlite_error
+                         "UNIQUE constraint failed: \
+                          session_part.message_id, \
+                          session_part.ordinal")
+                else Hashtbl.replace store.session_part key row
+            | _ -> ())
+        (String.split_on_char ';' script);
+      !result
+  | _
+    when starts_with "DELETE FROM session_part WHERE message_id"
+           script
+         && contains_sub script "ordinal" -> (
+      match (literals script, bare_ints script) with
+      | mid :: _, ordinal :: _ ->
+          Hashtbl.remove store.session_part
+            (mid, int_of_string ordinal)
+      | _ -> ());
+      Ok []
+  | _
+    when starts_with "DELETE FROM session_part WHERE message_id"
+           script -> (
+      match literals script with
+      | mid :: _ ->
+          let doomed =
+            Hashtbl.fold
+              (fun ((m, _) as k) _ acc ->
+                if m = mid then k :: acc else acc)
+              store.session_part []
+          in
+          List.iter (Hashtbl.remove store.session_part) doomed
+      | [] -> ());
+      Ok []
+  | _
+    when starts_with "DELETE FROM session_part WHERE session_id"
+           script -> (
+      match literals script with
+      | sid :: _ ->
+          let doomed =
+            Hashtbl.fold
+              (fun (k) row acc ->
+                if List.nth row 1 = Some sid then k :: acc else acc)
+              store.session_part []
+          in
+          List.iter (Hashtbl.remove store.session_part) doomed
+      | [] -> ());
+      Ok []
   | _ when starts_with "INSERT OR REPLACE INTO artifact" script -> (
       match values_of script with
       | Some id :: _ as row when List.length row = 14 ->
@@ -1419,6 +1521,17 @@ let query_one store _columns rest =
             Ok (Some (cols_of automation_columns row _columns))
         | None -> Ok None)
     | [] -> Ok None
+  else if starts_with "FROM session_part" rest then
+    match (literals rest, bare_ints rest) with
+    | mid :: _, ordinal :: _ -> (
+        match
+          Hashtbl.find_opt store.session_part
+            (mid, int_of_string ordinal)
+        with
+        | Some row ->
+            Ok (Some (cols_of session_part_columns row _columns))
+        | None -> Ok None)
+    | _ -> Ok None
   else if starts_with "FROM codemode_repl_session" rest then
     match literals rest with
     | sid :: _ -> (
@@ -1697,6 +1810,39 @@ let query store _columns rest =
           |> List.map (fun row ->
                  cols_of session_asset_columns row _columns))
     | [] -> Ok []
+  else if starts_with "FROM session_part" rest then
+    let rows =
+      Hashtbl.fold (fun _ row acc -> row :: acc) store.session_part []
+    in
+    let rows =
+      if contains_sub rest "WHERE message_id" then
+        match literals rest with
+        | mid :: _ ->
+            List.filter (fun row -> List.nth row 0 = Some mid) rows
+        | [] -> []
+      else if contains_sub rest "WHERE session_id" then
+        match literals rest with
+        | sid :: _ ->
+            List.filter (fun row -> List.nth row 1 = Some sid) rows
+        | [] -> []
+      else rows
+    in
+    Ok
+      (rows
+      |> List.sort (fun a b ->
+             (* session_id, message_id, ordinal; message-only
+                queries reduce to ordinal within one message *)
+             match (List.nth a 1, List.nth b 1) with
+             | Some x, Some y when x <> y -> String.compare x y
+             | _ -> (
+                 match (List.nth a 0, List.nth b 0) with
+                 | Some x, Some y when x <> y -> String.compare x y
+                 | _ ->
+                     Int64.compare
+                       (int_of_opt (List.nth a 2))
+                       (int_of_opt (List.nth b 2))))
+      |> List.map (fun row ->
+             cols_of session_part_columns row _columns))
   else if starts_with "FROM codemode_repl_session" rest then
     Ok
       (Hashtbl.fold

@@ -865,3 +865,87 @@ credential 只评估不切。
   扫描无索引成本。
 - 下一步：session_part 接线评估；或 4.14 环境全量构建 +
   相关子集带 --db duck 跑。
+
+## 第十七阶段（2026-12-19，session_part 接线）
+
+- session_part（8 列 message_id/session_id/ordinal/type/
+  call_id 可空/time_created/time_updated/data，PK
+  (message_id,ordinal)，FK message_id->session_message、
+  session_id->session_v2 均 ON DELETE CASCADE，索引
+  (session_id,message_id,ordinal)）：真实 SQL 调用方在
+  sqlite_store 消息路径（append/update/save 拆 assistant
+  parts 入行、decode 按 ordinal 合并、delete/remove 清理）、
+  stats_tools 工具 union、session_search FTS view/触发器。
+  消息路径在 sqlite_store 内分发（新增 lib/
+  session_part_store.ml 依赖 Sqlite_store、反向调用成环，
+  同十四阶段 session_asset 形），session_part_store 作
+  行级分发点 insert（重 PK 报错）/put（REPLACE）/get/
+  list_message（ordinal 序）/list_session/list/delete/
+  delete_message/delete_session/replace_message，默认
+  sqlite SQL 原样、--db duck 走共享 duck 文件。
+- 内联口径对齐明记：第六阶段 duck 的 assistant parts
+  内联 session_message.data、无 session_part 行；本阶段
+  起 duck 与 sqlite 同形拆行、信封 content: []，decode
+  仍把 part 行合并在内联 content 之前，旧 duck 内联行
+  照常读回，update/save 时重写为拆行形，不做存量迁移
+  脚本。duck decode 只读 duck part 行，不再查 sqlite
+  session_part（同 id 的 sqlite 残行不串入）。append 预检
+  part 格界/行界/既有 part 行，update/save 预校验
+  envelope+parts+行界+跨 session PK 冲突，任一 part
+  data 超 1MiB 格界整笔报错、旧消息与旧 part 行保全，
+  不截断；delete_message/remove_session 两处 duck 块
+  显式删 part 行（FK CASCADE 不强制的补偿）。多 part
+  总量超 1MiB、单 part 不超界时 duck 现可存（旧内联形
+  整消息一格会拒），与 sqlite 拆行口径一致。
+- session_search duck 降级扫描同步读 part 行 text
+  （ordinal 序在前、内联在后，同 FTS source view 序），
+  否则拆行后 assistant 文本会从 duck 搜索消失；
+  stats_tools 与 FTS view/触发器仍读 sqlite、漏 duck 行
+  （stats 对 duck session 返回 None、调用方走内存回退，
+  已知缺口）。
+- Duck_db 加表 init/行语义（insert 重 PK 报错/put/
+  replace_message 预校验保旧行/delete_message/
+  delete_session），Duck_backend init_tables 同步建
+  三十一表（共享文件不互踩，表界 40），stub 同步镜像
+  （insert 重 PK 报错/replace 脚本/list 序/delete 形）。
+- 测试：新增 test_duck_session_part 独立编译 44/44 ok
+  （默认 sqlite 与 duck 双路径 insert 重 PK/put/get/
+  list_message/list_session/list/replace_message/delete
+  三形、duck 超界 put/insert/replace_message 报错保旧行、
+  共享文件 kv 共存、跨进程重开、--db sqlite 强制）；
+  test_duck_search 加 part 行文本种子 16/16。回归
+  test_duck_db 67/67、test_duck_kv 36/36、
+  test_duck_tables 12/12、test_duck_perm_event 25/25、
+  test_duck_session_message 35/35、test_duck_session_v2
+  26/26、test_duck_project_workspace 23/23、
+  test_duck_pd_worktree_space 31/31、
+  test_duck_instruction_inbox 26/26、test_duck_blob_job
+  40/40、test_duck_account_event_asset 50/50、
+  test_duck_artifact_blob 61/61、
+  test_duck_codemode_repl 44/44。sqlite_store/
+  session_search 5.3 解析检查通过、diff 人工核对；
+  未经 4.14 全量构建（同前）。
+- 其余表盘点（33 表）：已接 duck 三十一表 kv/machine/
+  account_state/permission/event_sequence/session_message/
+  session_v2/project/workspace/project_directory/worktree/
+  space/instruction_entry/instruction_state/session_inbox/
+  instruction_blob/job/account/control_account/event/
+  session_asset/artifact/automation/blob/blob_ref/blob_v2/
+  blob_ref_v2/codemode_repl_blob/codemode_repl_blob_ref/
+  codemode_repl_session/session_part；未接 2 表
+  credential（评估不切）/env_secret（评估不切），评估
+  口径同第十三阶段：密钥数据、同库互读未满足时原版
+  读不到、value 无界撞 1MiB 格界丢弃即丢密钥、FK
+  CASCADE 不强制留孤儿行；切的条件为用户/muse 明确
+  放行 + 迁移/回滚方案 + 同库互读满足（或明确接受
+  原版读不到）+ 超界 set 时显式拒绝 + 删父行级联补偿。
+- 仍缺口：同库互读、FTS 同序、FK 级联与 sqlite FK
+  父行检查、stats_tools/blob_refs_sql/automation_rewake
+  等直连 sqlite 读者漏 duck 行、切前 sqlite 存量行不
+  迁移、part/JSON 格 1MiB 界、credential/env_secret
+  待放行、4.14 验证、扫描无索引成本。
+- 下一步（收口建议）：表接线到此只剩两张密钥表评估
+  不切，继续逐表接线边际收益已尽；转 4.14 环境全量
+  构建 + 相关子集带 --db duck 跑（消息拆行/decode/
+  search/stats 回退为重点），再议同库互读与
+  credential/env_secret 放行门。

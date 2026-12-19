@@ -527,10 +527,12 @@ let event_sequence_upsert db aggregate_id seq ~only_raise =
    here (session_v2 stays in sqlite; known gap, docs/DUCK-DB.md):
    orphan rows are possible if a session row vanishes without
    going through remove_session.  Unique (session_id, seq) and
-   id uniqueness are enforced.  [data] is the full message JSON
-   with assistant parts inline (the sqlite path splits parts
-   into session_part; the duck path has no session_part, and
-   decode merges inline content when no part rows exist). *)
+   id uniqueness are enforced.  [data] is the message JSON
+   envelope: since phase 17 assistant parts split into
+   session_part rows exactly like sqlite (envelope keeps
+   content: []); pre-phase-17 duck rows carry parts inline in
+   [data] with no part rows, and decode merges part rows
+   ahead of any inline content so both shapes read back. *)
 
 let session_message_table = "session_message"
 
@@ -3121,6 +3123,181 @@ let codemode_repl_session_delete db session_id =
   p15_delete db codemode_repl_session_table (function
     | Text k :: _ -> k = session_id
     | _ -> false)
+
+(* ---- session_part (phase 17) ----
+
+   session_part(message_id, session_id, ordinal, type, call_id,
+   time_created, time_updated, data), PK (message_id, ordinal);
+   FKs message_id -> session_message(id) and session_id ->
+   session_v2(id), both ON DELETE CASCADE in sqlite, are not
+   enforced here: delete_message / delete_session in
+   sqlite_store (and Session_part_store) are the explicit
+   compensations, like codemode_repl in phase 16.  Real SQL
+   callers are sqlite_store's message paths (append/update/
+   save split assistant parts into rows, envelope keeps
+   content: []; decode merges rows ahead of inline content;
+   delete/remove clean up), stats_tools' tool union and
+   session_search's FTS view/triggers (both still sqlite;
+   the duck degraded scan reads part rows directly).
+   Phase 6 stored assistant parts inline in session_message
+   data with no part rows; phase 17 writes split rows exactly
+   like sqlite, and decode still merges inline content after
+   part rows, so pre-phase-17 duck rows stay readable and are
+   rewritten split on the next update/save.  data is unbounded
+   text in sqlite; on duck it is a Text cell under the 1MiB
+   cell bound -- over-bound writes error honestly and keep
+   the old rows, never truncate. *)
+
+let session_part_table = "session_part"
+
+let session_part_columns =
+  [ "message_id"; "session_id"; "ordinal"; "type"; "call_id";
+    "time_created"; "time_updated"; "data" ]
+
+let session_part_init db =
+  p15_init db session_part_table session_part_columns
+
+type session_part_row = {
+  sp_message_id : string;
+  sp_session_id : string;
+  sp_ordinal : int;
+  sp_type : string;
+  sp_call_id : string option;
+  sp_created : int64;
+  sp_updated : int64;
+  sp_data : string;
+}
+
+let session_part_cells r =
+  [ Text r.sp_message_id; Text r.sp_session_id;
+    Int (Int64.of_int r.sp_ordinal); Text r.sp_type;
+    p15_opt r.sp_call_id; Int r.sp_created; Int r.sp_updated;
+    Text r.sp_data ]
+
+let session_part_row_of_cells = function
+  | [ Text message_id; Text session_id; Int ordinal; Text type_;
+      call_id; Int created; Int updated; Text data ] ->
+      Some
+        { sp_message_id = message_id; sp_session_id = session_id;
+          sp_ordinal = Int64.to_int ordinal; sp_type = type_;
+          sp_call_id = p15_unopt call_id; sp_created = created;
+          sp_updated = updated; sp_data = data }
+  | _ -> None
+
+let session_part_all db =
+  p15_all db session_part_table session_part_row_of_cells
+
+let session_part_count db = List.length (session_part_all db)
+
+let session_part_same_pk row = function
+  | Text message_id :: _ :: Int ordinal :: _ ->
+      message_id = row.sp_message_id
+      && Int64.to_int ordinal = row.sp_ordinal
+  | _ -> false
+
+let session_part_get db message_id ordinal =
+  List.find_opt
+    (fun r -> r.sp_message_id = message_id && r.sp_ordinal = ordinal)
+    (session_part_all db)
+
+(* decode order: ordinal ASC for one message *)
+let session_part_list_message db message_id =
+  session_part_all db
+  |> List.filter (fun r -> r.sp_message_id = message_id)
+  |> List.sort (fun a b -> compare a.sp_ordinal b.sp_ordinal)
+
+(* index order (session_id, message_id, ordinal) *)
+let session_part_list_session db session_id =
+  session_part_all db
+  |> List.filter (fun r -> r.sp_session_id = session_id)
+  |> List.sort (fun a b ->
+         match String.compare a.sp_message_id b.sp_message_id with
+         | 0 -> compare a.sp_ordinal b.sp_ordinal
+         | n -> n)
+
+let session_part_list db =
+  session_part_all db
+  |> List.sort (fun a b ->
+         match String.compare a.sp_session_id b.sp_session_id with
+         | 0 -> (
+             match String.compare a.sp_message_id b.sp_message_id with
+             | 0 -> compare a.sp_ordinal b.sp_ordinal
+             | n -> n)
+         | n -> n)
+
+(* plain INSERT (part_insert_sql): duplicate PK is an honest
+   error, over-bound data errors and writes nothing *)
+let session_part_insert db row =
+  p15_insert db session_part_table (session_part_cells row)
+    (session_part_same_pk row)
+    "session_part.message_id, session_part.ordinal"
+
+(* Insert without the duplicate scan; caller has pre-validated
+   PK uniqueness and the row bound (append/save rewrite). *)
+let session_part_insert_unchecked db row =
+  match check_cells (session_part_cells row) with
+  | Error _ as e -> e
+  | Ok () -> insert db session_part_table (session_part_cells row)
+
+(* INSERT OR REPLACE by PK; over-bound data keeps the old row *)
+let session_part_put db row =
+  p15_put db session_part_table (session_part_cells row)
+    (session_part_same_pk row)
+
+let session_part_delete db message_id ordinal =
+  p15_delete db session_part_table (function
+    | Text m :: _ :: Int o :: _ ->
+        m = message_id && Int64.to_int o = ordinal
+    | _ -> false)
+
+(* FK CASCADE compensation: message delete *)
+let session_part_delete_message db message_id =
+  delete_where db session_part_table (function
+    | Text m :: _ -> m = message_id | _ -> false)
+
+(* FK CASCADE compensation: session delete *)
+let session_part_delete_session db session_id =
+  delete_where db session_part_table (function
+    | _ :: Text s :: _ -> s = session_id | _ -> false)
+
+(* update_message shape: replace every part row of one message.
+   All rows are validated (cells, duplicate ordinals, row
+   bound) before the old rows are touched, so a rejected
+   replace keeps the old rows whole. *)
+let session_part_replace_message db ~message_id rows =
+  let rec validate seen = function
+    | [] -> Ok ()
+    | row :: rest ->
+        if row.sp_message_id <> message_id then
+          Error "session_part row message_id mismatch"
+        else if List.mem row.sp_ordinal seen then
+          Error
+            "UNIQUE constraint failed: session_part.message_id, \
+             session_part.ordinal"
+        else (
+          match check_cells (session_part_cells row) with
+          | Error _ as e -> e
+          | Ok () -> validate (row.sp_ordinal :: seen) rest)
+  in
+  match validate [] rows with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db session_part_table with
+      | None -> Error ("no such table: " ^ session_part_table)
+      | Some t ->
+          let old =
+            List.length (session_part_list_message db message_id)
+          in
+          if t.row_count - old + List.length rows > max_rows then
+            Error ("over " ^ string_of_int max_rows ^ " rows")
+          else
+            let ( let* ) = Result.bind in
+            let* _ = session_part_delete_message db message_id in
+            List.fold_left
+              (fun acc row ->
+                Result.bind acc (fun () ->
+                    session_part_insert_unchecked db row))
+              (Ok ()) rows)
 
 (* ---- persistence: DUCKDB2 append-only log (phase 7) ----
 
