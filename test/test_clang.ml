@@ -139,4 +139,19 @@ let () =
       assert (contains script "--clang");
       assert (contains script "--no-clang"))
     [ "bash"; "zsh"; "fish"; "powershell" ];
+  (* hello.sa 24-extern collision registry (komodo relay 67759):
+     16 exactly-named externs measured against emit_c, thr/time
+     family names unpinned pending hello-externs.txt. Classes:
+     builtin / libc / core / weak-stub / name-collision /
+     unpinned. *)
+  let collision = Cli.clang_hello_extern_collision in
+  assert (List.length collision = 24);
+  let class_of name = List.assoc_opt name collision in
+  assert (class_of "sys_argc" = Some "builtin");
+  assert (class_of "memmove" = Some "libc");
+  assert (class_of "mmap" = Some "libc");
+  assert (class_of "sa_env_get" = Some "core");
+  assert (class_of "sa_fd_write" = Some "weak-stub");
+  assert (class_of "sa_modstate_get" = Some "name-collision");
+  assert (class_of "sa_modstate_set" = Some "name-collision");
   print_endline "test_clang ok"
