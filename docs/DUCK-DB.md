@@ -94,3 +94,46 @@ FTS 或搜索降级方案 → migration 兼容。
 - 下一步：等六问答复后定格式兼容与构建口径；其后把 kv 调用
   方（Kv.get/set/remove/scan）接到 Duck_db 做真实路径替换，
   再扩 credential/machine/account_state 小表。
+
+## 第三阶段（2026-12-19，kv 真实调用方接线，API 级试验）
+
+定位标注：本阶段是 **API 级试验**，不是可合并替换。同库互读
+（duck 文件与 sqlite 互读同一库）是合并硬门槛，本阶段**未满足**：
+duck 文件为自有格式，sqlite 读不了；--db duck 时只有 kv 在 duck
+文件，其余 32 张表仍在 opencode.db。FTS 降级**显式标注**：
+session_search 的 FTS5/MATCH/bm25 仍走 sqlite 未动；若将来整库
+替换而 FTS 只能降级，那是降级方案、按组内口径不进主线，本阶段
+不声称已解决。
+
+- 启动参数：全局参数 `--db duck|sqlite`（同 --log-level 枚举
+  风格，`--db=duck` 亦可，`--` 之后不解析，重复出现末次胜；
+  非法值报错退出）。Cli.run 在 dispatch 前消费并
+  Kv.set_backend；不带参数默认 sqlite，行为不变。
+  OPENCODE_KV_BACKEND=duck 为等价环境开关（--db sqlite 可强制
+  压过它），OPENCODE_KV_DUCK_PATH 可指定 duck 文件路径。
+- 接线点：lib/kv.ml 内部按后端分发，调用方零改动——
+  cli/server_gap/mcp_wiring/tool_namespace_wire/video_generation
+  的 Kv.get/set/remove/scan/scan_all 与 Leader_lease 全部经此。
+  duck 文件默认 `<opencode.db 路径>.duck`，:memory: 为内存态。
+  每次写原子落盘；损坏文件不静默清空（读 miss、写丢弃、stderr
+  明记、文件不动）；超界值（>64KiB）丢弃并明记、旧行保留。
+- 多进程/lease 原子：文件态操作持 `<file>.lock` 咨询锁并在锁内
+  重载文件，Leader_lease claim 的原子 upsert 语义在 duck 进程
+  间保持（不降级）；sqlite 进程与 duck 进程持有不同 kv 存储，
+  互不协调——这是 API 级试验的已知边界。scan 分页口径与
+  sqlite 路径共用同一分页逻辑（prefix 区间、after、limit、
+  无效 JSON 占页）。
+- 测试：test/test_duck_kv.ml 独立编译（json+duck_db+stub
+  Sqlite_store+真 kv.ml，构建命令见文件头）36/36 ok：--db 提取
+  八形、默认 sqlite 不建 duck 文件、duck get/set/remove/scan
+  分页/scan_all、超界丢弃、lease claim/阻塞/过期/释放、
+  跨进程重开读回、无效 JSON、损坏文件不动、--db sqlite 强制、
+  :memory:。test_duck_db 回归 39/39 ok。
+- 未验证：全量 dune 构建钉 OCaml 4.14.1，本机只有 5.3.0
+  （effect 标识符语法错误为既有问题），未建 4.14 switch；
+  cli.ml 本轮改动只做 diff 人工核对，未经 4.14 编译。真实
+  ococ 子集测试（test_ut_core16/test_server6 等 kv 相关）同因
+  未跑，待 4.14 环境或组内 CI。
+- 下一步：4.14.1 环境编译 + kv 相关子集测试带 --db duck 跑；
+  其后 credential/machine/account_state 小表同法接线；同库
+  互读与 FTS 去向待用户/组内定口径，不自行推进。

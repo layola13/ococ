@@ -19,6 +19,7 @@ let global_flags =
       "  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)";
       "  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)";
       "  --print-logs                                                        Print logs to stderr (server logs require --standalone)";
+      "  --db <duck|sqlite>                                                  Kv backend trial: duck runs kv on Duck_db, sqlite (default) is unchanged (choices: duck, sqlite)";
     ]
 
 let server_global_flags =
@@ -1402,7 +1403,7 @@ type parsed = {
 
 let global_value_flags =
   [ ("--server", "--server"); ("--log-level", "--log-level");
-    ("--completions", "--completions") ]
+    ("--completions", "--completions"); ("--db", "--db") ]
 
 let global_bool_flags = [ "--standalone"; "--print-logs"; "--wizard" ]
 
@@ -1411,6 +1412,7 @@ let expected_of_flag ~command canonical =
   | _, "--log-level" ->
       "all | trace | debug | info | warn | warning | error | fatal | none"
   | _, "--completions" -> "bash | zsh | fish | powershell | sh | pwsh"
+  | _, "--db" -> "duck | sqlite"
   | "opencode auth list", "--format" -> "default | json"
   | "opencode session list", "--format" -> "table | json"
   | "opencode upgrade", "--method" ->
@@ -1615,7 +1617,8 @@ let parse_spec ?(server_flags = true) ?arity ~command ~value_flags ~bool_flags
   let validation = ref [] in
   let add_validation ?(duplicate = false) canonical message =
     let is_global =
-      List.mem canonical [ "--log-level"; "--completions"; "--server" ]
+      List.mem canonical
+        [ "--log-level"; "--completions"; "--server"; "--db" ]
     in
     (* Duplicate-occurrence validation beats value validation for
        the same flag (pair --url a --url b reports occurrences). *)
@@ -1689,6 +1692,12 @@ let parse_spec ?(server_flags = true) ?arity ~command ~value_flags ~bool_flags
               "Invalid value for flag --completions: %S. Expected: \
                \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \"sh\" | \
                \"pwsh\""
+              value)
+     | "--db", value when not (List.mem value [ "duck"; "sqlite" ]) ->
+         add_validation "--db"
+           (Printf.sprintf
+              "Invalid value for flag --db: %S. Expected: \"duck\" | \
+               \"sqlite\""
               value)
      | "--server", "" ->
          errors :=
@@ -2176,7 +2185,7 @@ let parent_help_wins known = function
 let is_global_flag_token arg =
   let name, _ = split_eq arg in
   List.mem name
-    [ "--server"; "--log-level"; "--completions"; "--standalone";
+    [ "--server"; "--log-level"; "--completions"; "--db"; "--standalone";
       "--print-logs"; "--wizard"; "--no-standalone"; "--no-print-logs";
       "--no-wizard"; "--help"; "--h"; "-h"; "--version"; "--v"; "-v" ]
 
@@ -2231,7 +2240,8 @@ let parent_dispatch ~help ~command ~subs args =
   let known = List.map (fun (name, _, _) -> name) subs in
   let leading, unknowns, rest =
     scan_leading_flags
-      ~value_flags:[ "--server"; "--log-level"; "--completions" ]
+      ~value_flags:
+        [ "--server"; "--log-level"; "--completions"; "--db" ]
       ~bool_flags:[] args
   in
   let unknown_errors () =
@@ -25456,7 +25466,8 @@ let completions_help_for args =
                "machine" ] ->
         let _, _, rest =
           scan_leading_flags
-            ~value_flags:[ "--server"; "--log-level"; "--completions" ]
+            ~value_flags:
+              [ "--server"; "--log-level"; "--completions"; "--db" ]
             ~bool_flags:[] rest
         in
         parent :: rest
@@ -26740,7 +26751,8 @@ let dispatch_with_precheck dispatch args =
   let leading, unknowns, rest =
     scan_leading_flags
       ~value_flags:
-        [ "--server"; "--log-level"; "--completions"; "--session"; "-s";
+        [ "--server"; "--log-level"; "--completions"; "--db"; "--session";
+          "-s";
           "--prompt"; "-p" ]
       ~bool_flags:
         [ "--auto"; "--yolo"; "--dangerously-skip-permissions";
@@ -26951,7 +26963,17 @@ let rec run argv =
   match Array.to_list argv with
   | [] -> 1
   | [ _ ] -> guard (fun () -> root_command [])
-  | _ :: args -> guard (fun () -> dispatch_with_precheck dispatch args)
+  | _ :: args -> (
+      (* Global startup parameter --db duck|sqlite (duck-db trial):
+         consumed here before dispatch, wherever it appears before
+         [--]; absent means the default sqlite kv backend. *)
+      match Kv.extract_db_arg args with
+      | Error message ->
+          prerr_endline ("Error: " ^ message);
+          1
+      | Ok (args, backend) ->
+          Kv.set_backend backend;
+          guard (fun () -> dispatch_with_precheck dispatch args))
 
 and dispatch = function
   | "run" :: rest -> run_command rest
