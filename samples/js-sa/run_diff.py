@@ -16,7 +16,23 @@ output below. Exit 0 when every sample is PASS or matches a
 recorded gap signature; anything else is FAIL (exit 1), so a
 changed divergence is loud instead of silently absorbed.
 
-Status (2026-12-19, tool_patch unit): thirteen samples. The new
+Status (2026-12-19, shell_analysis unit): fourteen samples.
+The new one is ococ_shell_analysis (lib/shell_analysis.ml
+verbatim, 3516 lines, closure json + message + permission,
+5864 source lines, the largest ococ subset yet; .sa 179592
+lines, frontend main 10142b1 0.1.37), driving bash
+parse/requests (pipeline, substitution, heredoc, redirect,
+cd external/home, opaque alias/compgen/bad-quote with and
+without a shell deny rule) and PowerShell parse/requests.
+tool_loop/cli closures pull codemode_exec, runner_provider
+and tens of thousands of lines, so shell_analysis is the
+largest independently compilable closure. Full-program
+build-js still stops at the frontend: ocaml_uname_field has
+no primitive row even in 0.1.37 (10142b1), so check/build-js/
+node for the whole program remain unreached, no half-built
+artifact. JS passes byte-exact; interp records the
+sa_thr_tls_get gap. Earlier (tool_patch unit): thirteen
+samples. The new
 one is ococ_tool_patch (lib/tool_patch.ml verbatim, 1270 lines,
 with its dependency closure file_mutation + unicode_norm + mime
 + file_access + tool_read + tool_edit, 5274 source lines, the
@@ -92,9 +108,20 @@ for older SA_BIN binaries and are reported as
 JS-PASS-INTERP-GAP, never silently as PASS.
 """
 import os
+import resource
 import subprocess
 import sys
 import tempfile
+
+# The SA binary recurses over the whole .sa file; samples past
+# ~170k lines overflow the default 8 MiB stack in check/run/
+# build-js. Raise the soft limit so children inherit room
+# (same workaround as komodo compile.sh ulimit -s 262144).
+_soft, _hard = resource.getrlimit(resource.RLIMIT_STACK)
+resource.setrlimit(
+    resource.RLIMIT_STACK,
+    (max(_soft, 256 * 1024 * 1024), _hard),
+)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -313,6 +340,35 @@ SAMPLES = {
         b'missing-update error: patch verification failed: Failed to read file to update nope.txt: file does not exist\n'
         b'denied error: Permission denied: edit\n'
         b'denied_exists=false\n'
+    ),
+    "ococ_shell_analysis": (
+        b'pipe commands=[git status => git status *; head -20 => head *] dirs=[]\n'
+        b'chain commands=[make build => make build *; ./run.sh --fast => ./run.sh *; echo failed => echo *] dirs=[]\n'
+        b'subst commands=[echo $(git rev-parse HEAD) `date +%s` => echo *; git rev-parse HEAD => git rev-parse *; date +%s => date *] dirs=[]\n'
+        b'redirect commands=[cat input.txt > out/result.txt 2>&1 => cat *] dirs=[]\n'
+        b'heredoc commands=[cat <<EOF\n'
+        b'hello $(whoami)\n'
+        b'EOF => cat *; whoami => whoami *] dirs=[]\n'
+        b'decl commands=[ls -la src => ls *] dirs=[]\n'
+        b'cd-in commands=[ls => ls *] dirs=[src/lib]\n'
+        b'cd-out commands=[cat passwd => cat *] dirs=[/etc]\n'
+        b'cd-home commands=[git log -1 => git log *] dirs=[/home/dev/project]\n'
+        b'quote commands=[grep -rn \'a | b\' "src dir" => grep *; wc -l => wc *] dirs=[]\n'
+        b'aws commands=[aws s3 ls s3://bucket/prefix => aws s3 ls *] dirs=[]\n'
+        b'eval commands=[eval "$cmd" => eval *] dirs=[]\n'
+        b'alias opaque dynamic-execution\n'
+        b'compgen opaque dynamic-execution\n'
+        b'badquote opaque unterminated-quote\n'
+        b'req-simple req action=shell resources=[git status] save=[git status *] reason=-\n'
+        b'req-external req action=external_directory resources=[/var/log/*] save=[/var/log/*] reason=-\n'
+        b'req-external req action=shell resources=[tail -f app.log] save=[tail *] reason=-\n'
+        b'req-once req action=shell resources=[ls src] save=[-] reason=-\n'
+        b'req-opaque-allow req action=external_directory resources=[*] save=[-] reason=-\n'
+        b'req-opaque-allow req action=shell resources=[compgen -C evil x] save=[-] reason=dynamic-execution\n'
+        b'req-opaque-deny unverifiable Portable shell scanner cannot analyze command: dynamic-execution. A shell deny rule is configured and the command cannot be checked against it; rewrite it without eval or other dynamic execution.\n'
+        b'ps-simple commands=[Get-ChildItem -Path src => Get-ChildItem *; Select-Object Name => Select-Object *] dirs=[]\n'
+        b'ps-cd commands=[git status => git status *] dirs=[C:\\Users\\dev\\project]\n'
+        b'ps-req req action=shell resources=[Remove-Item -Recurse build] save=[Remove-Item *] reason=-\n'
     ),
     "floats": (
         b"pi=3.1415926536\n"
