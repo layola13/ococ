@@ -257,4 +257,56 @@ let () =
   assert r5.Cli.cache_hit;
   assert (r5.Cli.exe_path = out_copy);
   assert (Sys.file_exists out_copy);
+  (* sa driver discovery (pin-eval B+A runtime half, sqrequest
+     shape): OPENCODE_CLANG_SA_BIN env override wins verbatim,
+     then exe-dir sibling (sa, release asset sa-<target>), then
+     PATH; sibling that lost its exec bit is chmod-repaired;
+     nothing found is None (config falls back to bare "sa",
+     pin probe fails loud). *)
+  let disc_dir =
+    Filename.concat (Filename.get_temp_dir_name ())
+      ("ococ-clang-disc-" ^ string_of_int (Unix.getpid ()))
+  in
+  let mkdir_p d =
+    try Unix.mkdir d 0o755 with Unix.Unix_error _ -> ()
+  in
+  mkdir_p disc_dir;
+  let exe_dir = Filename.concat disc_dir "exe" in
+  let path_dir = Filename.concat disc_dir "path" in
+  let empty_dir = Filename.concat disc_dir "empty" in
+  mkdir_p exe_dir;
+  mkdir_p path_dir;
+  mkdir_p empty_dir;
+  let discover pairs dirs =
+    Cli.clang_sa_discover ~getenv:(env_of pairs) ~exe_dirs:dirs
+  in
+  assert (discover [] [ empty_dir ] = None);
+  assert (
+    discover [ ("OPENCODE_CLANG_SA_BIN", "/opt/sa") ] [ exe_dir ]
+    = Some "/opt/sa");
+  let path_sa = Filename.concat path_dir "sa" in
+  write_file path_sa "#!/bin/sh\nexit 0\n";
+  Unix.chmod path_sa 0o755;
+  assert (
+    discover [ ("PATH", path_dir) ] [ empty_dir ] = Some path_sa);
+  let asset_sa = Filename.concat exe_dir "sa-linux-x64" in
+  write_file asset_sa "#!/bin/sh\nexit 0\n";
+  Unix.chmod asset_sa 0o755;
+  assert (
+    discover [ ("PATH", path_dir) ] [ exe_dir ] = Some asset_sa);
+  let sibling_sa = Filename.concat exe_dir "sa" in
+  write_file sibling_sa "#!/bin/sh\nexit 0\n";
+  Unix.chmod sibling_sa 0o644;
+  assert (
+    discover [ ("PATH", path_dir) ] [ exe_dir ] = Some sibling_sa);
+  assert (
+    try
+      Unix.access sibling_sa [ Unix.X_OK ];
+      true
+    with Unix.Unix_error _ -> false);
+  assert (
+    discover
+      [ ("OPENCODE_CLANG_SA_BIN", "/opt/sa"); ("PATH", path_dir) ]
+      [ exe_dir ]
+    = Some "/opt/sa");
   print_endline "test_clang ok"
