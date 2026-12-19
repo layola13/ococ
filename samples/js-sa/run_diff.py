@@ -16,7 +16,26 @@ output below. Exit 0 when every sample is PASS or matches a
 recorded gap signature; anything else is FAIL (exit 1), so a
 changed divergence is loud instead of silently absorbed.
 
-Status (2026-12-19, emit_js float word-model unit): six samples.
+Status (2026-12-19, file_io/unix_env/ococ_json unit): nine
+samples. The three new ones are generated with komodo frontend
+main dadc027 (the first six with 3a2bd5c): file_io (write/
+append/read/stat/remove in a fresh cwd), unix_env (getenv/
+putenv/getcwd/argv under fixed env+args+cwd) and ococ_json
+(ococ lib/json.ml verbatim + driver, the first ococ lib module
+through the pipeline). Linking the Unix unit pulls the raw
+channel exits sa_fd_read/sa_fd_close and sa_stat/sa_lstat into
+every program; emit_js now implements them (144-byte kernel
+struct stat) and allocates fs handles as raw fd + 1000000,
+the bear ASM contract the generated channel layer assumes
+(fd = handle - 1000000). All nine pass byte-exact on the JS
+side; the interp side still dies with the recorded
+"store base is not a pointer" signature on the Unix-linked
+samples. Harness caliber: every side runs with stdin from
+/dev/null (the generated runtime reads stdin at startup when
+Unix is linked), in its own fresh cwd named js-sa-cwd, with
+JS_SA_MARKER=hello42 injected and args (one two); expected
+outputs are stock OCaml 4.14.1 runs under the same caliber.
+Earlier (emit_js float word-model unit): six samples.
 wordfreq (Hashtbl), mapset (Map/Set functors), buffer_printf
 (Buffer + Printf matrix) and floats (float/Int64/Int32 + Printf
 %f/%e/%g) are stdlib-heavy programs added to hunt the next gap;
@@ -87,6 +106,42 @@ SAMPLES = {
         b"Mutable\n"
         b"a-bb-ccc\n"
     ),
+    "file_io": (
+        b"size=17 kind=reg\n"
+        b"line0=alpha\nline1=beta\nline2=gamma\n"
+        b"lines=3 exists=true\n"
+        b"after remove exists=false\n"
+    ),
+    "unix_env": (
+        b"JS_SA_MARKER=hello42\n"
+        b"JS_SA_ABSENT=<unset>\n"
+        b"JS_SA_MARKER=changed\n"
+        b"JS_SA_NEW=fresh\n"
+        b"cwd_base=js-sa-cwd\n"
+        b"argc=3\nargv1=one\nargv2=two\n"
+    ),
+    "ococ_json": (
+        b"provider=anthropic\n"
+        b"max_tokens=8192 temp=0.70 stream=true\n"
+        b"stop=END,STOP\n"
+        b'compact={"provider":"anthropic","model":"claude-sonnet",'
+        b'"temperature":0.7,"max_tokens":8192,"stream":true,'
+        b'"stop":["END","STOP"],"nested":{"a":[1,2.5,null],'
+        b'"b":{"c":"x\\ny"}}}\n'
+        b"{\n"
+        b'  "provider": "anthropic",\n'
+        b'  "model": "claude-sonnet",\n'
+        b'  "temperature": 0.7,\n'
+        b'  "max_tokens": 8192,\n'
+        b'  "stream": true,\n'
+        b'  "stop": [\n    "END",\n    "STOP"\n  ],\n'
+        b'  "nested": {\n'
+        b'    "a": [\n      1,\n      2.5,\n      null\n    ],\n'
+        b'    "b": {\n      "c": "x\\ny"\n    }\n  }\n}\n'
+        b"roundtrip equal=true\n"
+        b"error=Unexpected character '}' at line 1 column 7\n"
+        b'esc="quote\\" back\\\\ tab\\t"\n'
+    ),
     "floats": (
         b"pi=3.1415926536\n"
         b"1234.567800 1234.57 1.234568e+03 1.234e-05\n"
@@ -100,9 +155,20 @@ SAMPLES = {
 }
 
 
-def run(cmd, timeout=60):
+def run(cmd, timeout=60, cwd=None):
+    env = dict(os.environ)
+    env["JS_SA_MARKER"] = "hello42"
+    env.pop("JS_SA_ABSENT", None)
+    env.pop("JS_SA_NEW", None)
     try:
-        p = subprocess.run(cmd, capture_output=True, timeout=timeout)
+        p = subprocess.run(
+            cmd,
+            capture_output=True,
+            timeout=timeout,
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.DEVNULL,
+        )
         return p.returncode, p.stdout, p.stderr
     except subprocess.TimeoutExpired as e:
         return None, e.stdout or b"", (e.stderr or b"") + b"<timeout>"
@@ -134,10 +200,21 @@ def main():
         for name, expected in sorted(SAMPLES.items()):
             src = os.path.join(HERE, name + ".sa")
             c_rc, c_out, c_err = run([sa, "check", src])
-            interp = run([sa, "run", src])
+            # Each side gets its own fresh cwd (basename js-sa-cwd,
+            # which unix_env prints) so file_io writes never leak
+            # between sides or runs.
+            interp_cwd = os.path.join(tmp, name + "-interp", "js-sa-cwd")
+            node_cwd = os.path.join(tmp, name + "-node", "js-sa-cwd")
+            os.makedirs(interp_cwd)
+            os.makedirs(node_cwd)
+            interp = run([sa, "run", src, "one", "two"], cwd=interp_cwd)
             mjs = os.path.join(tmp, name + ".mjs")
             b_rc, b_out, b_err = run([sa, "build-js", src, "-o", mjs])
-            js = run(["node", mjs], timeout=30) if b_rc == 0 else (b_rc, b_out, b_err)
+            js = (
+                run(["node", mjs, "one", "two"], timeout=30, cwd=node_cwd)
+                if b_rc == 0
+                else (b_rc, b_out, b_err)
+            )
             verdict = classify(name, expected, interp, js)
             if c_rc != 0 or b_rc != 0:
                 verdict = "FAIL"
