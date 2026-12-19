@@ -19,6 +19,7 @@ let global_flags =
       "  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)";
       "  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)";
       "  --print-logs                                                        Print logs to stderr (server logs require --standalone)";
+      "  --js                                                                Enable the JS backend (OCaml -> SA -> JS pipeline; opt-in, default off)";
     ]
 
 let server_global_flags =
@@ -1230,6 +1231,29 @@ let print_logs_start args =
     (try Global_paths.ensure_directories (Global_paths.current ())
      with Sys_error _ | Unix.Unix_error _ -> ())
 
+(* --js global flag (opt-in JS backend, OCaml -> SA -> JS):
+   scanned once at startup like --print-logs so the state reaches
+   the codemode execution layer before any command runs. Last
+   occurrence wins; [--] stops the scan. Default off, so without
+   --js behavior is identical to the no-JS build. *)
+let js_flag_start args =
+  let rec scan state = function
+    | [] | "--" :: _ -> state
+    | "--js" :: rest -> scan true rest
+    | "--no-js" :: rest -> scan false rest
+    | arg :: rest ->
+        let name, inline = split_eq arg in
+        if name = "--js" then
+          scan
+            (match inline with
+             | Some value -> bool_of_string_opt value = Some true
+             | None -> true)
+            rest
+        else if name = "--no-js" then scan false rest
+        else scan state rest
+  in
+  Codemode_exec.set_js_backend_enabled (scan false args)
+
 let print_logs_failed cause =
   match !print_logs_state with
   | None -> ()
@@ -1404,7 +1428,7 @@ let global_value_flags =
   [ ("--server", "--server"); ("--log-level", "--log-level");
     ("--completions", "--completions") ]
 
-let global_bool_flags = [ "--standalone"; "--print-logs"; "--wizard" ]
+let global_bool_flags = [ "--standalone"; "--print-logs"; "--wizard"; "--js" ]
 
 let expected_of_flag ~command canonical =
   match (command, canonical) with
@@ -2177,8 +2201,9 @@ let is_global_flag_token arg =
   let name, _ = split_eq arg in
   List.mem name
     [ "--server"; "--log-level"; "--completions"; "--standalone";
-      "--print-logs"; "--wizard"; "--no-standalone"; "--no-print-logs";
-      "--no-wizard"; "--help"; "--h"; "-h"; "--version"; "--v"; "-v" ]
+      "--print-logs"; "--wizard"; "--js"; "--no-standalone";
+      "--no-print-logs"; "--no-wizard"; "--no-js"; "--help"; "--h";
+      "-h"; "--version"; "--v"; "-v" ]
 
 let scan_leading_flags ~value_flags ~bool_flags args =
   let rec scan leading unknowns = function
@@ -26946,6 +26971,7 @@ let rec run argv =
        (* Diagnostic log file (OPENCODE_DEBUG_LOG=1 or
           --log-level debug|all): path printed to stderr. *)
        Debug_log.init ~args ~version ();
+       js_flag_start args;
        print_logs_start args
    | [] -> ());
   match Array.to_list argv with

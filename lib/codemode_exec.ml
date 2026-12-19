@@ -3207,12 +3207,54 @@ let js_migration_failure =
   Failure
     { error = js_migration_diagnostic; logs = []; truncated = false; tool_calls = [] }
 
+(* --js (user order 2026-12-19, explicit exception to the no-JS
+   direction in AGENTS.md): opt-in JS backend on the
+   OCaml -> SA -> JS pipeline (ocaml--sa --js), NOT a Bun/Node
+   host. Default off: without --js every JS codemode program
+   keeps the migration error above, byte-identical. The SA->JS
+   emit path is not wired yet (pending bear interface alignment:
+   ocaml->sa coverage and which SA interface head to build on),
+   so with --js a JS program fails loud with this diagnostic
+   instead of running or silently falling back. The cli sets
+   this from the global --js flag at startup; OPENCODE_CODEMODE
+   still only selects the program language, it does not enable
+   the backend. *)
+let js_backend_enabled = ref false
+
+let set_js_backend_enabled enabled = js_backend_enabled := enabled
+
+let js_backend_is_enabled () = !js_backend_enabled
+
+let js_backend_pending_diagnostic =
+  diagnostic "ExecutionFailure"
+    "--js JS backend (OCaml -> SA -> JS pipeline) is not wired \
+     yet: pending bear interface alignment (ocaml->sa coverage, \
+     SA interface head). The JS codemode program was not run; \
+     no Bun/Node host is spawned and there is no silent fallback."
+
+let js_backend_pending_failure =
+  Failure
+    {
+      error = js_backend_pending_diagnostic;
+      logs = [];
+      truncated = false;
+      tool_calls = [];
+    }
+
+let js_program_failure () =
+  if !js_backend_enabled then js_backend_pending_failure
+  else js_migration_failure
+
+let js_program_diagnostic () =
+  if !js_backend_enabled then js_backend_pending_diagnostic
+  else js_migration_diagnostic
+
 let compile _host code =
   match Codemode.parse_input_blocks code with
   | Error e -> Error (diagnostic ~line:e.line ~column:e.column e.kind e.message)
   | Ok parsed -> (
       match codemode_language parsed.Codemode.code with
-      | `Js -> Error js_migration_diagnostic
+      | `Js -> Error (js_program_diagnostic ())
       | `Ocaml -> (
           try
             ignore (Codemode_ocaml.parse parsed.Codemode.code);
@@ -4225,7 +4267,7 @@ let execute host ~session_id ?(mode = Codemode.plain_mode) ?bindings ?diffs
         }
   | Ok parsed when codemode_language parsed.Codemode.code = `Ocaml ->
       execute_ocaml host ~session_id ~mode parsed
-  | Ok _parsed -> js_migration_failure
+  | Ok _parsed -> js_program_failure ()
 
 (* ---------- program / suspend / resume ---------- *)
 
@@ -4496,7 +4538,7 @@ and run_program_started program state =
                    tool_calls = [];
                  })))
   | Ok parsed when codemode_language parsed.Codemode.code = `Js ->
-      finish_program program (Ok (Completed js_migration_failure))
+      finish_program program (Ok (Completed (js_program_failure ())))
   | Ok parsed ->
       let limits =
         match state with Some state -> state.limits | None -> program.limits
