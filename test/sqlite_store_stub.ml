@@ -23,6 +23,9 @@ type error =
   | Decode_error of string
   | Invalid of string
 
+let error_to_string = function
+  | Sqlite_error m | Not_found m | Decode_error m | Invalid m -> m
+
 type perm_row = string * string * string * string * int64 * int64
 
 type t = {

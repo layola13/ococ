@@ -784,6 +784,8 @@ let state db =
    loop): busy/locked waits, a failing chunk is skipped once, then
    the build is marked failed. *)
 let build_all db =
+  if Duck_backend.enabled () then Ok ()
+  else
   match ensure db with
   | Error _ as error -> error
   | Ok (Unsupported reason) -> Error reason
@@ -1234,6 +1236,365 @@ let extract_indexed_text type_ data =
           | _ -> "")
       | _ -> "")
 
+
+(* --- duck degraded scan (duck-db phase 9) ---
+
+   With [--db duck], session_v2/session_message rows live in the
+   duck file and the FTS5 triggers never see them, so search scans
+   duck rows directly and ranks with a bm25-shaped score (field
+   weights 3.0/2.0/1.5/1.0 as the FTS query, tf saturation, idf,
+   length normalization).  This is an explicitly degraded path,
+   marked [searchBackend: duck-scan-degraded] in the output:
+   no porter stemming (a light suffix stem only), no phrase /
+   prefix / boolean FTS syntax (query terms are OR-matched as in
+   the plain fallback), no diacritic handling beyond the snippet
+   normalization, and ranking will differ from FTS5 bm25 in
+   order and truncation.  It does not enter the mainline as an
+   FTS replacement; same-query same-order remains the merge
+   gate.  Default sqlite path is unchanged. *)
+
+let duck_cell_text cells index =
+  match List.nth_opt cells index with
+  | Some (Duck_db.Text value) -> Some value
+  | _ -> None
+
+let duck_cell_int cells index =
+  match List.nth_opt cells index with
+  | Some (Duck_db.Int value) -> Some value
+  | _ -> None
+
+type duck_session = {
+  ds_id : string;
+  ds_project : string option;
+  ds_parent : string option;
+  ds_directory : string;
+  ds_title : string option;
+  ds_created : int64;
+  ds_updated : int64;
+}
+
+let duck_sessions duck =
+  Duck_db.session_v2_all duck
+  |> List.filter_map (fun cells ->
+         match duck_cell_text cells 0 with
+         | None -> None
+         | Some id ->
+             Some
+               {
+                 ds_id = id;
+                 ds_project = duck_cell_text cells 1;
+                 ds_parent = duck_cell_text cells 3;
+                 ds_directory =
+                   Option.value (duck_cell_text cells 7) ~default:"";
+                 ds_title = duck_cell_text cells 9;
+                 ds_created =
+                   Option.value (duck_cell_int cells 27) ~default:0L;
+                 ds_updated =
+                   Option.value (duck_cell_int cells 28) ~default:0L;
+               })
+
+let duck_session_passes input ~subagents session =
+  (match input.session_id with
+  | Some id -> session.ds_id = id
+  | None -> true)
+  && (match
+        if input.session_id <> None then None else input.project_id
+      with
+     | Some project -> session.ds_project = Some project
+     | None -> true)
+  && (match input.directory with
+     | Some directory ->
+         let dir = normalize_dir directory in
+         let actual = normalize_dir session.ds_directory in
+         actual = dir
+         || (String.length actual > String.length dir
+            && String.sub actual 0 (String.length dir + 1) = dir ^ "/")
+         || dir = "/"
+     | None -> true)
+  && (subagents || session.ds_parent = None)
+
+let duck_summary session =
+  Json.Object
+    ([
+       ("sessionID", Json.String session.ds_id);
+       ( "title",
+         Json.String
+           (match session.ds_title with
+           | Some title when title <> "" -> title
+           | _ -> "(untitled)") );
+       ("directory", Json.String session.ds_directory);
+       ("created", Json.String (format_time session.ds_created));
+       ("updated", Json.String (format_time session.ds_updated));
+     ]
+    @ match session.ds_parent with
+      | Some parent -> [ ("parentID", Json.String parent) ]
+      | None -> [])
+
+let duck_with db f =
+  Duck_backend.with_duck "session_search" db.Sqlite_store.path
+    db.Sqlite_store.duck_token (fun state ->
+      if state.Duck_backend.broken <> None then Error index_unavailable
+      else f state.Duck_backend.duck)
+
+let list_sessions_duck db input =
+  let limit = clamp (Option.value input.limit ~default:20) 1 100 in
+  let offset = max 0 (Option.value input.offset ~default:0) in
+  duck_with db (fun duck ->
+      let subagents =
+        if input.session_id <> None then true
+        else Option.value input.subagents ~default:false
+      in
+      let sessions =
+        duck_sessions duck
+        |> List.filter (duck_session_passes input ~subagents)
+        |> List.stable_sort (fun a b ->
+               match compare b.ds_updated a.ds_updated with
+               | 0 -> compare b.ds_id a.ds_id
+               | order -> order)
+      in
+      let page =
+        sessions
+        |> List.filteri (fun i _ -> i >= offset && i < offset + limit)
+        |> List.map duck_summary
+      in
+      Ok
+        (Json.Object
+           [
+             ("sessions", Json.Array page);
+             ( "next",
+               if List.length sessions > offset + limit then
+                 Json.Number (string_of_int (offset + limit))
+               else Json.Null );
+             ("searchBackend", Json.String "duck-scan-degraded");
+           ]))
+
+let scan_tokens text =
+  let normalized = normalize_text text in
+  let tokens = ref [] in
+  let current = Buffer.create 16 in
+  let flush () =
+    if Buffer.length current > 0 then (
+      tokens := Buffer.contents current :: !tokens;
+      Buffer.clear current)
+  in
+  List.iter
+    (fun (offset, len, cp) ->
+      if is_letter_or_number cp then
+        Buffer.add_substring current normalized offset len
+      else flush ())
+    (codepoints normalized);
+  flush ();
+  List.rev !tokens
+
+let token_matches token term =
+  token = term
+  || stem_prefix (stem_prefix token) = stem_prefix (stem_prefix term)
+
+type duck_doc = {
+  dd_session : duck_session;
+  dd_source : string;
+  dd_type : string;
+  dd_time : int64;
+  dd_text : string;
+  dd_weight : float;
+}
+
+let duck_docs duck sessions =
+  let by_id =
+    List.map (fun session -> (session.ds_id, session)) sessions
+  in
+  let title_docs =
+    List.filter_map
+      (fun session ->
+        match session.ds_title with
+        | Some title when trim_query title <> "" ->
+            Some
+              {
+                dd_session = session;
+                dd_source = session.ds_id;
+                dd_type = "title";
+                dd_time = session.ds_created;
+                dd_text =
+                  (if String.length title > max_text then
+                     String.sub title 0 max_text
+                   else title);
+                dd_weight = 3.0;
+              }
+        | _ -> None)
+      sessions
+  in
+  let message_docs =
+    Duck_db.session_message_all duck
+    |> List.filter_map (fun (row : Duck_db.session_message_row) ->
+           match List.assoc_opt row.sm_session_id by_id with
+           | None -> None
+           | Some session ->
+               if not (List.mem row.sm_type [ "user"; "assistant"; "compaction" ])
+               then None
+               else
+                 let finished =
+                   row.sm_type <> "assistant"
+                   ||
+                   match Json.parse row.sm_data with
+                   | Ok json -> (
+                       match Json.find "time" json with
+                       | Some time -> Json.find "completed" time <> None
+                       | None -> false)
+                   | Error _ -> false
+                 in
+                 if not finished then None
+                 else
+                   let text = extract_indexed_text row.sm_type row.sm_data in
+                   if trim_query text = "" then None
+                   else
+                     Some
+                       {
+                         dd_session = session;
+                         dd_source = row.sm_id;
+                         dd_type = row.sm_type;
+                         dd_time = row.sm_created;
+                         dd_text = text;
+                         dd_weight =
+                           (match row.sm_type with
+                           | "compaction" -> 2.0
+                           | "user" -> 1.5
+                           | _ -> 1.0);
+                       })
+  in
+  title_docs @ message_docs
+
+let search_sessions_duck db input query =
+  let terms = parse_snippet_terms query in
+  if terms = [] then
+    Ok
+      (Json.Object
+         [
+           ("results", Json.Array []);
+           ("searchBackend", Json.String "duck-scan-degraded");
+         ])
+  else
+    let limit = clamp (Option.value input.limit ~default:5) 1 20 in
+    duck_with db (fun duck ->
+        let subagents =
+          if input.session_id <> None then true
+          else Option.value input.subagents ~default:true
+        in
+        let sessions =
+          List.filter (duck_session_passes input ~subagents) (duck_sessions duck)
+        in
+        let docs = duck_docs duck sessions in
+        let total = max 1 (List.length docs) in
+        let tokenized =
+          List.map (fun doc -> (doc, scan_tokens doc.dd_text)) docs
+        in
+        let avg_len =
+          let sum =
+            List.fold_left
+              (fun acc (_, tokens) -> acc + List.length tokens)
+              0 tokenized
+          in
+          max 1.0 (float_of_int sum /. float_of_int total)
+        in
+        let df term =
+          List.fold_left
+            (fun acc (_, tokens) ->
+              if List.exists (fun token -> token_matches token term) tokens
+              then acc + 1
+              else acc)
+            0 tokenized
+        in
+        let idf =
+          List.map
+            (fun term ->
+              let n = float_of_int (df term) in
+              ( term,
+                log
+                  (1.0
+                  +. (float_of_int total -. n +. 0.5) /. (n +. 0.5)) ))
+            terms
+        in
+        let scored =
+          tokenized
+          |> List.filter_map (fun (doc, tokens) ->
+                 let len = max 1 (List.length tokens) in
+                 let score =
+                   List.fold_left
+                     (fun acc (term, idf) ->
+                       let tf =
+                         List.fold_left
+                           (fun n token ->
+                             if token_matches token term then n + 1 else n)
+                           0 tokens
+                       in
+                       if tf = 0 then acc
+                       else
+                         let tf = float_of_int tf in
+                         acc
+                         +. doc.dd_weight *. idf *. tf
+                            /. (tf
+                               +. 1.2
+                                  *. (0.25
+                                     +. 0.75 *. float_of_int len /. avg_len)))
+                     0.0 idf
+                 in
+                 if score > 0.0 then Some (score, doc) else None)
+          |> List.stable_sort (fun (a, da) (b, db_) ->
+                 match compare b a with
+                 | 0 -> (
+                     match compare db_.dd_session.ds_updated da.dd_session.ds_updated with
+                     | 0 -> compare da.dd_source db_.dd_source
+                     | order -> order)
+                 | order -> order)
+        in
+        (* Group by session in score order, at most [limit]
+           sessions and [max_matches_per_session] docs each. *)
+        let grouped = ref [] in
+        List.iter
+          (fun (_, doc) ->
+            match List.assoc_opt doc.dd_session.ds_id !grouped with
+            | Some docs ->
+                if
+                  List.length !docs < max_matches_per_session
+                  && not
+                       (List.exists
+                          (fun d -> d.dd_source = doc.dd_source)
+                          !docs)
+                then docs := !docs @ [ doc ]
+            | None ->
+                if List.length !grouped < limit then
+                  grouped := !grouped @ [ (doc.dd_session.ds_id, ref [ doc ]) ])
+          scored;
+        let results =
+          List.map
+            (fun (_, docs) ->
+              let session = (List.hd !docs).dd_session in
+              let matches =
+                List.map
+                  (fun doc ->
+                    Json.Object
+                      ((if doc.dd_type = "title" then []
+                        else [ ("messageID", Json.String doc.dd_source) ])
+                      @ [
+                          ("type", Json.String doc.dd_type);
+                          ("time", Json.String (format_time doc.dd_time));
+                          ( "snippet",
+                            Json.String (make_snippet doc.dd_text terms) );
+                        ]))
+                  !docs
+              in
+              match duck_summary session with
+              | Json.Object fields ->
+                  Json.Object (fields @ [ ("matches", Json.Array matches) ])
+              | other -> other)
+            !grouped
+        in
+        Ok
+          (Json.Object
+             [
+               ("results", Json.Array results);
+               ("searchBackend", Json.String "duck-scan-degraded");
+             ]))
+
 let search_sessions db input query =
   let folded = fold_text query in
   match plain_or_query folded with
@@ -1397,8 +1758,14 @@ let search_sessions db input query =
 (* SessionSearch.search: empty query lists sessions, otherwise FTS. *)
 let search db input =
   match input.query with
-  | None -> list_sessions db input
+  | None ->
+      if Duck_backend.enabled () then list_sessions_duck db input
+      else list_sessions db input
   | Some query ->
       let query = trim_query query in
-      if query = "" then list_sessions db input
+      if query = "" then
+        if Duck_backend.enabled () then list_sessions_duck db input
+        else list_sessions db input
+      else if Duck_backend.enabled () then
+        search_sessions_duck db input query
       else search_sessions db input query

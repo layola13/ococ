@@ -341,3 +341,53 @@ credential 只评估不切。
   （session_search 在 duck 行上扫描+排序，显式标注
   降级）；或 4.14 环境全量构建 + 相关子集带 --db duck
   跑。
+
+## 第九阶段（2026-12-19，FTS 降级扫描）
+
+- 接线：`--db duck` 时 Session_search.build_all 不再建
+  FTS 索引（no-op Ok），search/list 走 duck 行扫描：
+  session_v2 标题 + session_message（user/已完成
+  assistant/已完成 compaction，流式 assistant 不索引，
+  同 FTS 源视图口径）逐文档分词打分。默认 sqlite
+  路径原样（FTS5 MATCH+bm25）。
+- 扫描语义（显式降级，输出带
+  searchBackend=duck-scan-degraded）：字段权重
+  3.0/2.0/1.5/1.0 同 FTS 查询，bm25 形打分
+  （tf 饱和+idf+长度归一）；查询词 OR 匹配（同 plain
+  fallback）；过滤 session/project/directory/subagents
+  与 sqlite 同口径；分组每会话至多 3 条、limit 会话数、
+  snippet 同 make_snippet；空查询 list 按
+  time_updated+id 降序分页。
+- 与 FTS5 差分口径明记：无 porter 词干（仅轻后缀
+  stem 两遍）、无短语/前缀/布尔 FTS 语法（引号/星号/
+  AND/OR/NOT 按普通词处理）、变音处理仅 snippet
+  归一化、排序与截断与 bm25 不一致（同查询同顺序
+  合并门槛未满足）、全表扫描成本随行数线性（65536
+  行界内逐查询分词，无索引）。降级不进主线作 FTS
+  替代，仅 duck 试验路径可用。
+- 测试：新增 test_duck_search 独立编译 15/15 ok
+  （降级标记/标题权重序/子会话过滤/流式不索引/
+  轻 stem/目录过滤/limit/无匹配/list 分页序/
+  matches 上限与 snippet）；回归 test_duck_db
+  67/67、test_duck_kv 36/36、test_duck_tables
+  12/12、test_duck_perm_event 25/25、
+  test_duck_session_message 35/35、
+  test_duck_session_v2 26/26。session_search 做
+  5.3 独立编译通过；未经 4.14 全量构建（同前）。
+- 其余表盘点（33 表）：已接 duck 七表 kv/machine/
+  account_state/permission/event_sequence/
+  session_message/session_v2；未接 26 表 account/
+  artifact/automation/blob/blob_ref/blob_ref_v2/
+  blob_v2/codemode_repl_blob/codemode_repl_blob_ref/
+  codemode_repl_session/control_account/credential
+  （评估不切）/env_secret/event/instruction_blob/
+  instruction_entry/instruction_state/job/project/
+  project_directory/session_asset/session_inbox/
+  session_part/space/workspace/worktree。
+- 仍缺口：同库互读、FTS 同序、FK 级联、直连 SQL
+  读者、session_part 等其余大表、4.14 验证、扫描
+  无索引成本。
+- 下一步：session_part 接线评估（parts 内联 data 与
+  session_part 行语义对齐）；或 project/workspace
+  小表同法；或 4.14 环境全量构建 + 相关子集带
+  --db duck 跑。
