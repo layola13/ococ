@@ -16,6 +16,7 @@ let global_flags =
       "  --help, -h                                                          Show help information";
       "  --version, -v                                                       Show version information";
       "  --wizard                                                            Start wizard mode for a command";
+      "  --clang                                                             Compile-time target: sa-c emit_c produces C for clang";
       "  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)";
       "  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)";
       "  --print-logs                                                        Print logs to stderr (server logs require --standalone)";
@@ -1188,6 +1189,43 @@ let append_log_line line =
     close_out channel
   with Sys_error _ | Unix.Unix_error _ -> ()
 
+(* --clang: compile-time target switch for the sa-c line.
+   emit_c consumes the same .sa text the other frontends
+   produce (no separate dialect) and emits .c for clang;
+   the flag selects that target for the whole invocation.
+   Scanned before dispatch like --print-logs; last occurrence
+   wins, "--" stops the scan. The mode is exported as
+   OPENCODE_CLANG=1 so child processes (sqrequest, tool
+   helpers) observe the same target selection. *)
+let clang_mode = ref false
+
+let clang_mode_of_args args =
+  let rec scan state = function
+    | [] | "--" :: _ -> state
+    | "--clang" :: rest -> scan true rest
+    | "--no-clang" :: rest -> scan false rest
+    | arg :: rest ->
+        let name, inline = split_eq arg in
+        if name = "--clang" then
+          scan
+            (match inline with
+             | Some value -> bool_of_string_opt value = Some true
+             | None -> true)
+            rest
+        else if name = "--no-clang" then scan false rest
+        else scan state rest
+  in
+  scan false args
+
+let clang_start args =
+  clang_mode := clang_mode_of_args args;
+  if !clang_mode then begin
+    Unix.putenv "OPENCODE_CLANG" "1";
+    prerr_endline
+      "opencode: --clang compile-time target (sa-c emit_c -> C for clang)"
+  end
+  else Unix.putenv "OPENCODE_CLANG" "0"
+
 let print_logs_start args =
   let args = logged_args args in
   let seed =
@@ -1404,7 +1442,7 @@ let global_value_flags =
   [ ("--server", "--server"); ("--log-level", "--log-level");
     ("--completions", "--completions") ]
 
-let global_bool_flags = [ "--standalone"; "--print-logs"; "--wizard" ]
+let global_bool_flags = [ "--standalone"; "--print-logs"; "--wizard"; "--clang" ]
 
 let expected_of_flag ~command canonical =
   match (command, canonical) with
@@ -2177,8 +2215,9 @@ let is_global_flag_token arg =
   let name, _ = split_eq arg in
   List.mem name
     [ "--server"; "--log-level"; "--completions"; "--standalone";
-      "--print-logs"; "--wizard"; "--no-standalone"; "--no-print-logs";
-      "--no-wizard"; "--help"; "--h"; "-h"; "--version"; "--v"; "-v" ]
+      "--print-logs"; "--wizard"; "--clang"; "--no-standalone";
+      "--no-print-logs"; "--no-wizard"; "--no-clang"; "--help"; "--h";
+      "-h"; "--version"; "--v"; "-v" ]
 
 let scan_leading_flags ~value_flags ~bool_flags args =
   let rec scan leading unknowns = function
@@ -26946,6 +26985,7 @@ let rec run argv =
        (* Diagnostic log file (OPENCODE_DEBUG_LOG=1 or
           --log-level debug|all): path printed to stderr. *)
        Debug_log.init ~args ~version ();
+       clang_start args;
        print_logs_start args
    | [] -> ());
   match Array.to_list argv with

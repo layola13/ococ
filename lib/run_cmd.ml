@@ -472,6 +472,7 @@ let parse args =
     | "--standalone" -> Some "--standalone"
     | "--print-logs" -> Some "--print-logs"
     | "--wizard" -> Some "--wizard"
+    | "--clang" -> Some "--clang"
     | _ -> None
   in
   let value_canonical = function
