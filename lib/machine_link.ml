@@ -326,24 +326,31 @@ let gf_mul a b =
   in
   go a b 0
 
+(* Built on first use: the table costs a few thousand GF multiplies
+   at module init, which every command paid (startup profile), but
+   only actual AES work needs it. *)
 let aes_sbox =
-  let inverse =
-    Array.init 256 (fun a ->
-        if a = 0 then 0
-        else begin
-          let rec pow base exp acc =
-            if exp = 0 then acc
-            else pow (gf_mul base base) (exp lsr 1) (if exp land 1 = 1 then gf_mul acc base else acc)
-          in
-          pow a 254 1
-        end)
-  in
-  Array.init 256 (fun i ->
-      let x = inverse.(i) in
-      let rotl v n = ((v lsl n) lor (v lsr (8 - n))) land 0xff in
-      x lxor rotl x 1 lxor rotl x 2 lxor rotl x 3 lxor rotl x 4 lxor 0x63)
+  lazy
+    (let inverse =
+       Array.init 256 (fun a ->
+           if a = 0 then 0
+           else begin
+             let rec pow base exp acc =
+               if exp = 0 then acc
+               else
+                 pow (gf_mul base base) (exp lsr 1)
+                   (if exp land 1 = 1 then gf_mul acc base else acc)
+             in
+             pow a 254 1
+           end)
+     in
+     Array.init 256 (fun i ->
+         let x = inverse.(i) in
+         let rotl v n = ((v lsl n) lor (v lsr (8 - n))) land 0xff in
+         x lxor rotl x 1 lxor rotl x 2 lxor rotl x 3 lxor rotl x 4 lxor 0x63))
 
 let aes256_round_keys key =
+  let aes_sbox = Lazy.force aes_sbox in
   let w = Array.make 60 0 in
   for i = 0 to 7 do
     w.(i) <-
@@ -372,6 +379,7 @@ let aes256_round_keys key =
   w
 
 let aes256_encrypt_block round_keys block =
+  let aes_sbox = Lazy.force aes_sbox in
   let state = Array.init 16 (fun i -> Char.code block.[i]) in
   let add_round round =
     for col = 0 to 3 do

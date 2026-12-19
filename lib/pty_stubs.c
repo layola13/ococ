@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/utsname.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -230,4 +231,20 @@ CAMLprim value ocaml_unsetenv(value name) {
   CAMLparam1(name);
   unsetenv(String_val(name));
   CAMLreturn(Val_unit);
+}
+
+/* uname(2) for platform detection: the shipped Unix module has no
+   binding, and forking `uname -s` on every start cost a shell +
+   uname exec pair per command. Mirrors Sys.os_type's 2.0 names
+   ("Win32" / "Cygwin" / "Unix"); Shell_select maps Unix + Darwin
+   from the sysname (`uname -s` = "Darwin" there). */
+CAMLprim value ocaml_uname_sysname(value unit) {
+  CAMLparam1(unit);
+#if defined(_WIN32)
+  CAMLreturn(caml_copy_string("Windows_NT"));
+#else
+  struct utsname info;
+  if (uname(&info) != 0) CAMLreturn(caml_copy_string("Linux"));
+  CAMLreturn(caml_copy_string(info.sysname));
+#endif
 }

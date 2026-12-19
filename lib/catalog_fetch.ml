@@ -166,9 +166,22 @@ let base64_decode text =
     | '=' -> -1
     | _ -> -2
   in
+  (* Multi-MB payloads: strip line breaks in place instead of
+     split/trim/concat, which copied the whole text several times. *)
   let clean =
-    String.concat ""
-      (String.split_on_char '\n' text |> List.map String.trim)
+    if not (String.contains text '\n' || String.contains text '\r'
+            || String.contains text ' ' || String.contains text '\t')
+    then text
+    else begin
+      let buf = Buffer.create (String.length text) in
+      String.iter
+        (fun c ->
+          match c with
+          | '\n' | '\r' | ' ' | '\t' -> ()
+          | c -> Buffer.add_char buf c)
+        text;
+      Buffer.contents buf
+    end
   in
   let length = String.length clean in
   if length mod 4 <> 0 then None
@@ -177,7 +190,7 @@ let base64_decode text =
     let ok = ref true in
     let rec loop i =
       if i < length && !ok then begin
-        let v j = value clean.[i + j] in
+        let v j = value (String.unsafe_get clean (i + j)) in
         let a, b, c, d = (v 0, v 1, v 2, v 3) in
         if a < 0 || b < 0 || c = -2 || d = -2 then ok := false
         else begin

@@ -985,7 +985,7 @@ let decode_route ~provider_id ~model_id ~type_ ~recommended model =
             if
               String.length normalized >= 13
               && String.sub normalized 0 13 = "@opencode/ai/"
-              && not (List.mem normalized Provider_packages.all)
+              && not (Provider_packages.mem normalized)
             then None
             else Some name
       in
@@ -3144,24 +3144,28 @@ let catalog_of_json_text text =
 (* applyDateCosts: the first case matching [today] (or undated)
    replaces the model's cost and promotion, in both the models and
    speeds lists in the original; this replica's snapshot carries
-   one list. *)
+   one list. The matched override is looked up per model, so the
+   table is built once with a Hashtbl instead of a linear scan of
+   every override for every model of every provider. *)
 let apply_date_costs ?(today = utc_day ()) (catalog : catalog)
     (overrides : date_cost list) =
   if overrides = [] then catalog
   else
-    let matched =
-      List.filter_map
-        (fun (override : date_cost) ->
-          Option.map
-            (fun case -> (override.provider_id, override.model_id, case))
-            (List.find_opt
-               (fun (case : date_case) ->
-                 match case.date with
-                 | None -> true
-                 | Some date -> matches_date date today)
-               override.cases))
-        overrides
-    in
+    let matched : ((string * string), date_case) Hashtbl.t = Hashtbl.create 64 in
+    List.iter
+      (fun (override : date_cost) ->
+        match
+          List.find_opt
+            (fun (case : date_case) ->
+              match case.date with
+              | None -> true
+              | Some date -> matches_date date today)
+            override.cases
+        with
+        | Some case ->
+            Hashtbl.replace matched (override.provider_id, override.model_id) case
+        | None -> ())
+      overrides;
     List.map
       (fun (snapshot : snapshot) ->
         {
@@ -3170,13 +3174,9 @@ let apply_date_costs ?(today = utc_day ()) (catalog : catalog)
             List.map
               (fun (model : model_info) ->
                 match
-                  List.find_opt
-                    (fun (provider_id, model_id, _) ->
-                      provider_id = snapshot.provider.id
-                      && model_id = model.id)
-                    matched
+                  Hashtbl.find_opt matched (snapshot.provider.id, model.id)
                 with
-                | Some (_, _, case) ->
+                | Some case ->
                     {
                       model with
                       cost = case.case_cost;

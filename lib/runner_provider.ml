@@ -2167,10 +2167,22 @@ let model_tools ?(mode = Codemode.plain_mode) ?(wait = false)
           ~codemode_shell_timeout ?shell_name ();
       ]
 
-let default_tools = model_tools ()
+(* Built on first use, not at module init: constructing every tool's
+   TypeScript signature is ~37% of a --version run's instructions, and
+   most commands (version/help/models/auth/...) never create a
+   provider. First create () pays it once, then the list is shared. *)
+let default_tools_cache = ref None
+
+let default_tools () =
+  match !default_tools_cache with
+  | Some tools -> tools
+  | None ->
+      let tools = model_tools () in
+      default_tools_cache := Some tools;
+      tools
 
 let create ~catalog ~credentials ?(getenv = Provider_env.getenv)
-    ?configured_model ?recent_model ?(tools = default_tools) ?timeouts
+    ?configured_model ?recent_model ?tools ?timeouts
     ?(curl_path = "curl") ?(app_name = "opencode") ?(app_version = "unknown")
     ?(app_channel = "unknown") ?project_id ?parent_session_id
     ?fork_session_id ?(on_event = fun _ -> ()) ?oauth_env
@@ -2187,6 +2199,7 @@ let create ~catalog ~credentials ?(getenv = Provider_env.getenv)
     ?(catalog_video = true) ?catalog_artifact_description ?catalog_state ?on_catalog_state
     ?catalog_state_on_change ?(request_kind = "primary") ?output_cap
     () =
+  let tools = match tools with Some tools -> tools | None -> default_tools () in
   {
     catalog;
     credentials;

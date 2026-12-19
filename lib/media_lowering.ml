@@ -923,36 +923,41 @@ module Pdf = struct
   let sha384 message = sha512_family sha384_h 48 message
 
   (* AES-128 block encryption (FIPS 197), S-box derived from the
-     GF(2^8) inverse and affine transform. *)
+     GF(2^8) inverse and affine transform. Built on first use: the
+     construction is ~4000 GF multiplies of module-init cost that
+     every command paid (startup profile), but only real AES work
+     needs the table. *)
   let aes_sbox =
-    let gf_mul a b =
-      let rec go a b acc =
-        if b = 0 then acc
-        else
-          go
-            (if a land 0x80 <> 0 then ((a lsl 1) lxor 0x11b) land 0xff
-             else (a lsl 1) land 0xff)
-            (b lsr 1)
-            (if b land 1 <> 0 then acc lxor a else acc)
-      in
-      go a b 0
-    in
-    let gf_pow a exponent =
-      let rec go base exponent acc =
-        if exponent = 0 then acc
-        else
-          go (gf_mul base base) (exponent lsr 1)
-            (if exponent land 1 <> 0 then gf_mul acc base else acc)
-      in
-      go a exponent 1
-    in
-    Array.init 256 (fun i ->
-        let inverse = if i = 0 then 0 else gf_pow i 254 in
-        let rotl x n = ((x lsl n) lor (x lsr (8 - n))) land 0xff in
-        inverse lxor rotl inverse 1 lxor rotl inverse 2 lxor rotl inverse 3
-        lxor rotl inverse 4 lxor 0x63)
+    lazy
+      (let gf_mul a b =
+         let rec go a b acc =
+           if b = 0 then acc
+           else
+             go
+               (if a land 0x80 <> 0 then ((a lsl 1) lxor 0x11b) land 0xff
+                else (a lsl 1) land 0xff)
+               (b lsr 1)
+               (if b land 1 <> 0 then acc lxor a else acc)
+         in
+         go a b 0
+       in
+       let gf_pow a exponent =
+         let rec go base exponent acc =
+           if exponent = 0 then acc
+           else
+             go (gf_mul base base) (exponent lsr 1)
+               (if exponent land 1 <> 0 then gf_mul acc base else acc)
+         in
+         go a exponent 1
+       in
+       Array.init 256 (fun i ->
+           let inverse = if i = 0 then 0 else gf_pow i 254 in
+           let rotl x n = ((x lsl n) lor (x lsr (8 - n))) land 0xff in
+           inverse lxor rotl inverse 1 lxor rotl inverse 2 lxor rotl inverse 3
+           lxor rotl inverse 4 lxor 0x63))
 
   let aes128_encrypt_block key block =
+    let aes_sbox = Lazy.force aes_sbox in
     let words = Array.make 44 0 in
     let byte text i = Char.code text.[i] in
     for i = 0 to 3 do

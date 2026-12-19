@@ -5,15 +5,17 @@
 
 type platform = Unix | Darwin | Win32
 
+(* uname(2) through the C stub instead of `uname -s` in a shell:
+   the subprocess cost a fork + /bin/sh + uname exec on every
+   process start (all commands touch this module). Same answer as
+   the original's `uname -s` check: Darwin when the sysname says so. *)
+external uname_sysname : unit -> string = "ocaml_uname_sysname"
+
 let platform =
   match Sys.os_type with
   | "Win32" | "Cygwin" -> Win32
   | _ -> (
-      try
-        let channel = Unix.open_process_in "uname -s 2>/dev/null" in
-        let line = try input_line channel with End_of_file -> "" in
-        ignore (Unix.close_process_in channel);
-        if line = "Darwin" then Darwin else Unix
+      try if uname_sysname () = "Darwin" then Darwin else Unix
       with _ -> Unix)
 
 type meta = { deny : bool; login : bool; ps : bool }

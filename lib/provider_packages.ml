@@ -156,13 +156,30 @@ let aliases =
 
 let all = List.map fst table @ List.map fst aliases
 
+(* Lookup runs once per decoded model/route; a list assoc there was
+   a measurable share of catalog decode. *)
+let table_index : (string, spec) Hashtbl.t =
+  let index = Hashtbl.create (List.length table) in
+  List.iter (fun (name, entry) -> Hashtbl.replace index name entry) table;
+  index
+
+let alias_index : (string, string) Hashtbl.t =
+  let index = Hashtbl.create (List.length aliases) in
+  List.iter (fun (name, target) -> Hashtbl.replace index name target) aliases;
+  index
+
 let get specifier =
   let key =
-    match List.assoc_opt specifier aliases with
+    match Hashtbl.find_opt alias_index specifier with
     | Some replacement -> replacement
     | None -> specifier
   in
-  List.assoc_opt key table
+  Hashtbl.find_opt table_index key
+
+(* Membership over [all] was a linear scan per call (once per decoded
+   model route in the catalog); answer from the lookup index. *)
+let mem specifier =
+  Hashtbl.mem table_index specifier || Hashtbl.mem alias_index specifier
 
 (* AISDKNative.packageName: old scope maps onto the bundled scope. *)
 let package_name specifier =
