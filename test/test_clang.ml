@@ -122,4 +122,20 @@ let () =
    with
    | Ok _ -> assert false
    | Error msg -> assert (contains msg "emit_c"));
+  (* Pin-in-tree (eval B step 1): bear accept pin recorded in
+     sa-pin.txt and mirrored as a cli constant; pipeline startup
+     probes the sa driver version surface before emit, env
+     override OPENCODE_CLANG_SA_BIN retained. *)
+  assert (Cli.clang_sa_pin = "54dc542");
+  assert (Cli.clang_sa_version_ok "sa ocaml-sci 0.1.0\n");
+  assert (not (Cli.clang_sa_version_ok "sa something-else 1.0\n"));
+  assert (not (Cli.clang_sa_version_ok ""));
+  (* --clang listed in every static completions script, bool
+     pair shape like --standalone. *)
+  List.iter
+    (fun shell ->
+      let script = Option.get (Completions.script shell) in
+      assert (contains script "--clang");
+      assert (contains script "--no-clang"))
+    [ "bash"; "zsh"; "fish"; "powershell" ];
   print_endline "test_clang ok"
