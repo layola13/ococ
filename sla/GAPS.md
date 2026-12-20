@@ -5230,3 +5230,62 @@ depth at the 512 cap) match; extremely deep programs may
 succeed where the OCaml original reports stack overflow, or
 exhaust the native stack where the original would report
 the error. This is the one behavior not reproduced exactly.
+## AE5-provider_compact-1 host surface injection (provider_compact)
+
+provider_compact's config send_collect / send_payloads
+callbacks are script tables on PcConfig; the None defaults
+(Provider_transport.send_collect / collect_sse, the real
+curl engine) are default_collect / default_payloads scripts,
+so the Option.value default dispatch is exercised but no
+real network/curl behavior is ported here.
+Provider_responses.request/body is the injected wire body
+(PcResponsesRequest.body): the real body encoder over the
+full responses request record is that module's behavior,
+scripted here. Results carry calls + the transport request
+handed to the send script so URL/body/headers/auth/timeouts/
+curl_path/encoding are observable. The oracle compiles the
+real lib/provider_compact.ml against verbatim dependency
+extracts (Message.json; Json escape/to_string; Turn
+usage/reported_billing/empty_usage/compaction_representation;
+Ai_core add_utf8/sanitize_surrogates, Media
+source/asset/of_source/base64/url/ref_/parse_data_url/
+base64_encode, Content_part, Compaction
+part/make/part_to_json/api_compact/can_compact/
+unsupported_compaction, Request_encoding.t; Provider_openai
+json_to_string/field/string_field/float_field/sum_tokens/
+error; Provider_transport timeouts/auth/request/
+make_request/error/response_info; Provider_responses
+map_usage + field/float_field aliases; Stream.Json) with
+scripted transport defaults and wire body mirroring the SLA
+injection. Media.detect_media_type is stubbed to None in
+the oracle extract: in of_source the Bytes arm always
+declares Some media_type, so the detect call is unreachable
+for every source provider_compact can build.
+
+## AE5-provider_compact-2 representation mappings (provider_compact)
+
+string -> Str, Message.json -> message crate Json (Float as
+u64 bits), options are has/value structs, variants are
+kind-tagged structs (api, auth, encoding, asset source
++8 expires flag, content part kind +2 filename/+4 native,
+replacement, compaction repr). PcReplacement reasoning/
+assistant text rides in part.provider and reasoning
+id/encrypted in part.id/part.repr_text; PcAsset media_type
+is derived (src_media_type or application/octet-stream,
+matching Media.of_source for the sources reachable here)
+and ref provider/id ride in data/extra. Printf %g / %.1f
+in Provider_openai.json_to_string are exact decimal
+expansions copied from stats_debug (sd_sprintf_g/
+sd_sprintf_f renamed pc_*); Float.is_integer is evaluated
+on exponent/mantissa bits. Stream.Json.parse_opt is ported
+for real (recursive descent, surrogate-pair combining,
+lone surrogates to U+FFFD, int_of_string_opt with 63-bit
+overflow falling through to float_of_string_opt via
+form_elicitation's fe_parse_f64_bits); int_of_string
+underscore rules are modeled in the number and \u hex
+paths. Provider_responses.map_usage, sum_tokens and
+Turn.reported_billing are ported for real, including
+max-0.0 non-cached clamping with NaN fall-through.
+Config/request/overlay/mechanism/api cross the compact
+dispatch by reference to stay under the fn-size guard;
+observable behavior is unchanged.

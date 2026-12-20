@@ -227,4 +227,5 @@ members = [
   "media_limit",
   "schema_contracts",
   "js_subset",
+  "provider_compact",
 ]
