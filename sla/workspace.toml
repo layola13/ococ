@@ -231,4 +231,5 @@ members = [
   "agent",
   "tui",
   "tui_util",
+  "tui_wiring",
 ]
