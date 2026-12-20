@@ -12,7 +12,12 @@
                          environment), save a generated config
                          under the user config directory, start
                          sing-box, and point the proxy
-                         environment at its mixed port.
+                         environment at its mixed port. When a
+                         saved/generated config needs sing-box
+                         but it is not installed, ask (y/n)
+                         whether to install it now and continue
+                         with that config; declining prints the
+                         manual install guidance.
      occ                 untouched: system proxy environment,
                          exactly as before.
 
@@ -609,7 +614,9 @@ let find_sing_box () =
            |> List.map (fun dir ->
                   if dir = "" then "sing-box" else dir ^ "/sing-box")
        | None -> [])
-    @ [ "/usr/local/bin/sing-box"; "/usr/bin/sing-box" ]
+    @ [ Filename.concat (Global_paths.current ()).Global_paths.bin
+          "sing-box";
+        "/usr/local/bin/sing-box"; "/usr/bin/sing-box" ]
   in
   List.find_opt
     (fun path ->
@@ -783,12 +790,262 @@ let write_config path config =
       (Printf.sprintf "--proxy: cannot write sing-box config: %s"
          (Unix.error_message err))
 
+let manual_install_guidance =
+  "[proxy] 手动安装 sing-box:\n\
+  \  Arch: sudo pacman -S sing-box\n\
+  \  macOS: brew install sing-box\n\
+  \  Debian/Ubuntu/Fedora: 从 https://sing-box.sagernet.org/ \
+   按官方说明添加软件源后安装，\n\
+  \  或从 https://github.com/SagerNet/sing-box/releases \
+   下载官方二进制放到 PATH。\n\
+  \  安装后重新运行 --proxy 即可使用已保存的配置。"
+
 let print_install_guidance () =
   prerr_endline "[proxy] sing-box 未安装 (sing-box is not installed).";
-  prerr_endline
-    "  安装 (Debian/Ubuntu): sudo apt-get install -y sing-box";
-  prerr_endline
-    "  或从 https://sing-box.sagernet.org/ 下载官方二进制放到 PATH。"
+  prerr_endline manual_install_guidance
+
+(* ---------- sing-box auto-install (user-consented) ----------
+   When a saved/generated config needs sing-box but it is not
+   installed, ask (y/n) whether to install it now. Yes installs
+   and the caller continues with the saved config; no (or EOF,
+   or a non-interactive terminal) prints the manual guidance
+   above and stops -- the saved config is kept either way.
+
+   Install route: brew/pacman carry sing-box, so drive them
+   (Deps pattern, sudo when needed, command shown). apt/dnf
+   default repositories generally do not carry sing-box, so
+   there (and with no package manager) download the official
+   release binary into the global bin directory instead -- no
+   sudo, nothing bundled with opencode-fast itself. *)
+
+let install_prompt =
+  "[proxy] sing-box 未安装。是否允许自动安装 sing-box？(y/n) "
+
+type install_plan =
+  | Package_manager of string list
+  | Download_official
+
+let install_plan ?(path = None) ~euid () =
+  match Deps.detect_manager ~path () with
+  | Some (Deps.Brew | Deps.Pacman as manager) -> (
+      match Deps.install_argv ~path ~euid manager [ "sing-box" ] with
+      | Some argv -> Package_manager argv
+      | None -> Download_official)
+  | _ -> Download_official
+
+(* Official release asset for this platform, e.g.
+   sing-box-1.11.0-linux-amd64.tar.gz. *)
+let release_asset ~os ~arch ~version =
+  let os =
+    match String.lowercase_ascii (String.trim os) with
+    | "linux" -> Some "linux"
+    | "darwin" -> Some "darwin"
+    | _ -> None
+  in
+  let arch =
+    match String.lowercase_ascii (String.trim arch) with
+    | "x86_64" | "amd64" -> Some "amd64"
+    | "aarch64" | "arm64" -> Some "arm64"
+    | _ -> None
+  in
+  match (os, arch) with
+  | Some os, Some arch ->
+      Some (Printf.sprintf "sing-box-%s-%s-%s" version os arch)
+  | _ -> None
+
+(* GitHub latest-release JSON -> version without the leading v. *)
+let parse_latest_tag text =
+  match Json.parse text with
+  | Ok obj -> (
+      match Json.find "tag_name" obj with
+      | Some (Json.String tag) ->
+          let tag = String.trim tag in
+          let version =
+            if starts_with tag "v" then
+              String.sub tag 1 (String.length tag - 1)
+            else tag
+          in
+          if version = "" then None else Some version
+      | _ -> None)
+  | Error _ -> None
+
+let capture_line argv =
+  match argv with
+  | [] -> None
+  | prog :: _ -> (
+      try
+        let ic =
+          Unix.open_process_args_in prog (Array.of_list argv)
+        in
+        let line =
+          try Some (String.trim (input_line ic))
+          with End_of_file -> None
+        in
+        (match Unix.close_process_in ic with
+         | Unix.WEXITED 0 -> line
+         | _ -> None)
+      with Unix.Unix_error _ -> None)
+
+let download_to url target =
+  (* curl first, wget fallback; inherit stderr so progress and
+     failures are visible. The URL is a fixed official release
+     address, never user input. *)
+  let argv =
+    if Deps.present "curl" then
+      Some [ "curl"; "-fsSL"; "-o"; target; url ]
+    else if Deps.present "wget" then
+      Some [ "wget"; "-q"; "-O"; target; url ]
+    else None
+  in
+  match argv with
+  | None -> false
+  | Some argv -> Deps.run_install argv = 0
+
+let download_official () =
+  let bin_dir = (Global_paths.current ()).Global_paths.bin in
+  let os = Option.value (capture_line [ "uname"; "-s" ]) ~default:"" in
+  let arch = Option.value (capture_line [ "uname"; "-m" ]) ~default:"" in
+  if not (Deps.present "tar") then
+    Error "--proxy: 自动安装需要 tar，请手动安装 sing-box"
+  else
+    let tmp =
+      let base = Filename.temp_file "sing-box-install" "" in
+      Sys.remove base;
+      Unix.mkdir base 0o700;
+      base
+    in
+    let latest_json = Filename.concat tmp "latest.json" in
+    Fun.protect
+      ~finally:(fun () ->
+        (try Sys.remove latest_json with _ -> ());
+        try Unix.rmdir tmp with _ -> ())
+      (fun () ->
+        if
+          not
+            (download_to
+               "https://api.github.com/repos/SagerNet/sing-box/\
+                releases/latest"
+               latest_json)
+        then
+          Error
+            "--proxy: 无法查询 sing-box 官方最新版本 (需要 curl \
+             或 wget 及网络)，请手动安装"
+        else
+          let text =
+            try
+              let ic = open_in latest_json in
+              Fun.protect
+                ~finally:(fun () -> close_in_noerr ic)
+                (fun () -> In_channel.input_all ic)
+            with _ -> ""
+          in
+          match parse_latest_tag text with
+          | None ->
+              Error "--proxy: 无法解析 sing-box 官方最新版本，请手动安装"
+          | Some version -> (
+              match release_asset ~os ~arch ~version with
+              | None ->
+                  Error
+                    (Printf.sprintf
+                       "--proxy: 无 %s/%s 的 sing-box 官方二进制，\
+                        请手动安装"
+                       os arch)
+              | Some asset ->
+                  let tarball = Filename.concat tmp (asset ^ ".tar.gz") in
+                  let url =
+                    Printf.sprintf
+                      "https://github.com/SagerNet/sing-box/\
+                       releases/download/v%s/%s.tar.gz"
+                      version asset
+                  in
+                  prerr_endline
+                    (Printf.sprintf
+                       "[proxy] 正在下载官方 sing-box %s ..." version);
+                  if not (download_to url tarball) then
+                    Error "--proxy: sing-box 官方二进制下载失败，请手动安装"
+                  else begin
+                    Global_paths.mkdir_p bin_dir;
+                    let code =
+                      Deps.run_install
+                        [ "tar"; "-xzf"; tarball; "-C"; bin_dir;
+                          "--strip-components=1"; asset ^ "/sing-box" ]
+                    in
+                    (try Sys.remove tarball with _ -> ());
+                    let installed = Filename.concat bin_dir "sing-box" in
+                    if code = 0 && Sys.file_exists installed then begin
+                      (try Unix.chmod installed 0o755 with _ -> ());
+                      Ok installed
+                    end
+                    else
+                      Error
+                        "--proxy: sing-box 官方二进制解压失败，请手动安装"
+                  end))
+
+(* Ok bin when sing-box is (now) available; Error message when
+   the user declined or installation failed -- manual guidance
+   is printed in both cases, the saved config is untouched. *)
+let ensure_sing_box bin =
+  match bin with
+  | Some bin -> Ok bin
+  | None ->
+      if not (Unix.isatty Unix.stdin) then begin
+        print_install_guidance ();
+        Error
+          "--proxy: sing-box 未安装 (非交互终端不自动安装)，\
+           手动安装后重新运行 --proxy 即可使用已保存的配置"
+      end
+      else begin
+        prerr_string install_prompt;
+        flush stderr;
+        let answer =
+          try Some (input_line stdin) with End_of_file -> None
+        in
+        if not (Deps.yes_answer answer) then begin
+          print_install_guidance ();
+          Error
+            "--proxy: 已取消自动安装 sing-box，手动安装后重新运行 \
+             --proxy 即可使用已保存的配置"
+        end
+        else
+          let installed =
+            match install_plan ~euid:(Unix.geteuid ()) () with
+            | Package_manager argv ->
+                prerr_endline
+                  ("[proxy] 正在安装 sing-box: "
+                  ^ String.concat " " argv);
+                let code = Deps.run_install argv in
+                (match find_sing_box () with
+                 | Some bin -> Ok bin
+                 | None ->
+                     Error
+                       (Printf.sprintf
+                          "--proxy: sing-box 自动安装未成功 \
+                           (exit %d)，请手动安装后重新运行 --proxy"
+                          code))
+            | Download_official -> download_official ()
+          in
+          match installed with
+          | Ok bin ->
+              prerr_endline
+                "[proxy] sing-box 安装完成，继续使用已保存的配置。";
+              Ok bin
+          | Error message ->
+              print_install_guidance ();
+              Error message
+      end
+
+(* Start a saved/generated config, offering auto-install first
+   when sing-box is missing. *)
+let start_saved_config ~bin ~config =
+  match port_of_config config with
+  | None ->
+      Error
+        (Printf.sprintf
+           "--proxy: no listen_port found in sing-box config %s" config)
+  | Some port -> (
+      match ensure_sing_box bin with
+      | Ok bin -> start_sing_box bin config port
+      | Error _ as e -> e)
 
 (* System proxy configuration: the environment sqrequest would
    use for an https target (scheme variable first, ALL_PROXY
@@ -970,17 +1227,9 @@ let custom_flow ~bin ~existing ~on_skip =
            else "跳过")
     with
     | None -> (
-        match (bin, existing) with
-        | Some bin, Some config -> (
-            match port_of_config config with
-            | Some port -> start_sing_box bin config port
-            | None ->
-                Error
-                  (Printf.sprintf
-                     "--proxy: no listen_port found in sing-box \
-                      config %s"
-                     config))
-        | _ -> on_skip ())
+        match existing with
+        | Some config -> start_saved_config ~bin ~config
+        | None -> on_skip ())
     | Some node -> (
         match outbound_of_node node with
         | Error message ->
@@ -995,12 +1244,12 @@ let custom_flow ~bin ~existing ~on_skip =
             | Ok () -> (
                 prerr_endline
                   (Printf.sprintf "[proxy] 配置已保存到 %s。" target);
-                match bin with
-                | None ->
-                    Error
-                      "--proxy: sing-box 未安装，安装后重新运行 \
-                       --proxy 即可使用已保存的配置"
-                | Some bin -> start_sing_box bin target port)))
+                (* The exact reported flow: config saved, sing-box
+                   missing -> ask whether to install it now and
+                   continue with this config. *)
+                (match ensure_sing_box bin with
+                 | Ok bin -> start_sing_box bin target port
+                 | Error _ as e -> e))))
 
 let direct () =
   unset_all_proxy_env ();
@@ -1057,16 +1306,17 @@ let system_flow ~bin ~existing =
   end
 
 (* Bare --proxy flow:
-   1. check sing-box (missing -> install guidance);
-   2. system proxy configured -> choose system / custom;
+   1. system proxy configured -> choose system / custom;
       system choice is connectivity-checked, unreachable
       offers continue-system / custom input / direct;
-   3. no system proxy -> saved sing-box config is reused,
-      otherwise custom input (skip = direct). *)
+   2. no system proxy -> saved sing-box config is reused,
+      otherwise custom input (skip = direct);
+   3. whenever a saved/generated config needs sing-box but it
+      is missing, ensure_sing_box asks (y/n) whether to
+      install it now and continue with that config. *)
 let apply_auto () =
   let bin = find_sing_box () in
   let existing = existing_config () in
-  if bin = None then print_install_guidance ();
   if system_proxy_present () then
     if not (Unix.isatty Unix.stdin) then system_flow ~bin ~existing
     else begin
@@ -1080,16 +1330,9 @@ let apply_auto () =
       | _ -> system_flow ~bin ~existing
     end
   else
-    match (bin, existing) with
-    | Some bin, Some config -> (
-        match port_of_config config with
-        | Some port -> start_sing_box bin config port
-        | None ->
-            Error
-              (Printf.sprintf
-                 "--proxy: no listen_port found in sing-box config %s"
-                 config))
-    | _ -> custom_flow ~bin ~existing ~on_skip:skip_flow
+    match existing with
+    | Some config -> start_saved_config ~bin ~config
+    | None -> custom_flow ~bin ~existing ~on_skip:skip_flow
 
 let apply = function
   | Explicit value -> apply_explicit value

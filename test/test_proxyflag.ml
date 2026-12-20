@@ -160,4 +160,64 @@ let () =
   Unix.close listener;
   check "unconnectable closed port"
     (not (Proxy_flag.tcp_connectable "127.0.0.1" port));
+  (* sing-box auto-install prompt (config saved, sing-box missing) *)
+  check "install prompt asks y/n"
+    (let p = Proxy_flag.install_prompt in
+     let rec has i =
+       i + 5 <= String.length p
+       && (String.sub p i 5 = "(y/n)" || has (i + 1))
+     in
+     has 0);
+  check "manual guidance keeps saved config"
+    (let g = Proxy_flag.manual_install_guidance in
+     let rec has i =
+       i + 18 <= String.length g
+       && (String.sub g i 18 = "已保存的配置" || has (i + 1))
+     in
+     has 0);
+  check "release asset linux amd64"
+    (Proxy_flag.release_asset ~os:"Linux" ~arch:"x86_64"
+       ~version:"1.11.0"
+     = Some "sing-box-1.11.0-linux-amd64");
+  check "release asset darwin arm64"
+    (Proxy_flag.release_asset ~os:"Darwin" ~arch:"arm64"
+       ~version:"1.11.0"
+     = Some "sing-box-1.11.0-darwin-arm64");
+  check "release asset unknown platform"
+    (Proxy_flag.release_asset ~os:"Windows" ~arch:"x86_64"
+       ~version:"1.11.0"
+     = None);
+  check "parse latest tag"
+    (Proxy_flag.parse_latest_tag {|{"tag_name":"v1.11.0"}|}
+     = Some "1.11.0");
+  check "parse latest tag bad"
+    (Proxy_flag.parse_latest_tag {|{"name":"x"}|} = None);
+  (* install plan: brew/pacman drive the package manager,
+     apt-only (no sing-box in default repos) downloads official *)
+  let fake_bin =
+    let base = Filename.temp_file "proxyflag-bin" "" in
+    Sys.remove base;
+    Unix.mkdir base 0o755;
+    base
+  in
+  let fake_tool name =
+    let path = Filename.concat fake_bin name in
+    let oc = open_out path in
+    output_string oc "#!/bin/sh\nexit 0\n";
+    close_out oc;
+    Unix.chmod path 0o755
+  in
+  fake_tool "apt-get";
+  check "apt-only plan downloads official"
+    (Proxy_flag.install_plan ~path:(Some fake_bin) ~euid:0 ()
+     = Proxy_flag.Download_official);
+  Sys.remove (Filename.concat fake_bin "apt-get");
+  fake_tool "brew";
+  check "brew plan uses package manager"
+    (match
+       Proxy_flag.install_plan ~path:(Some fake_bin) ~euid:1000 ()
+     with
+     | Proxy_flag.Package_manager [ "brew"; "install"; "sing-box" ] ->
+         true
+     | _ -> false);
   print_endline "test_proxyflag ok"
