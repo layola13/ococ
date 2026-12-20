@@ -3531,3 +3531,97 @@ harness (~1.83M SA lines). Native build-asm/objdiff has not
 been run (bear SA pending): tests/run_tui_message_objdiff.sh
 is written (oracle + dump-sa + chunked build-asm 8 chunks
 jobs 4 + diff) but this landing is WIP, not PASS.
+## AD3-tui_pixel-1. Notty image modeled as a cell grid
+
+lib/tui_pixel.ml renders into opaque Notty images. The SLA
+port models an image as a cell grid (TpImage/TpCell: text,
+packed fg/bg rgb with -1 unset, bold, kind 0 void /
+1 text / 2 wide-grapheme continuation). Zero-width
+graphemes append to the previous cell; hcat/vcat align
+top/left with void padding; hsnap/vsnap crop or void-pad
+by alignment (middle offset truncates toward zero);
+hcrop/vcrop/pad; overlay (</>) is max geometry with the
+top non-void cell winning; I.char/I.uchar tile. The oracle
+runs the real lib/tui_pixel.ml against notty_stub.ml, a
+grid implementing exactly these semantics, so every cell
+is observable in the dump. Divergence risk vs real Notty
+is confined to composition corners the stub and the port
+share by construction (e.g. hsnap middle with negative
+delta, a leading zero-width grapheme occupying its own
+cell); ANSI serialization is out of scope (tui_notty).
+
+## AD3-tui_pixel-2. Unported dependency faces mirrored locally
+
+tui_pixel reaches Tui_theme, Tui_screens, Tui_dialog,
+Tui_dialogs, Connect, Image_resize and Fuzzy, none of
+which are SLA crates yet. The port mirrors only the
+reached closure locally (tp_ prefix): theme token closure
+with verbatim hue scales and decrease/tint/to_hex/of_hex;
+screens types and pure helpers; dialog item/state/layout/
+entries/footer_cells/visible_options; dialogs panel/mcp/
+debug/usage types; connect attempt/link_rows/oauth_code/
+constants; image_resize base64_decode/dimensions verbatim.
+TpDialogState and TpPanel omit the OCaml theme and
+color_enabled fields (tui_pixel renders with the passed
+theme; usage_dialog construction is mirrored in
+tp_usage_dialog_state). Transparent colors pack to
+rgb(0,0,0) on both sides (color_attr ignores alpha). The
+oracle compiles the real lib/tui_pixel.ml + real
+tui_theme/tui_util/tui/fuzzy/qr/tui_graphics against stub
+faces that are verbatim extractions of the unported
+modules. When those modules land as crates, delete the
+mirrors and align. Tui (text_width/truncate), Tui_graphics
+(kitty/sixel encode) and Qr are imported from their
+existing crates.
+
+## AD3-tui_pixel-3. Host surface injected (TpHost)
+
+Filesystem reads (image_bytes_of_uri file paths), the
+ffmpeg-backed Image_resize.decode_rgba, the image_cache
+Hashtbl (cap 32, clear-all) and the environment-derived
+graphics protocol (Tui_graphics.protocol()) are host
+surfaces. SLA takes them as TpHost { files, decodes,
+cache, protocol } passed by reference: decodes keyed by
+source bytes, protocol 0 kitty / 1 sixel / 2 blocks when
+?protocol is absent. The oracle writes real /tmp files,
+scripts decode_rgba through $TP_DECODE_SCRIPT, and runs
+with TERM=xterm so protocol() resolves to blocks, matching
+the harness injection. Cache behavior is observable only
+through repeat image_of_uri calls (covered); eviction at
+the cap is modeled but not differentially observed.
+
+## AD3-tui_pixel-4. Callbacks and optional arguments as data
+
+SLA has no closures in this subset, so prompt_image's
+description callback is data (TpDesc: kind 0 error
+paragraph, kind 1 connect_description with
+instructions/notice/url/extra/error — the only two shapes
+the connect callers build). OCaml optional/defaulted
+arguments become explicit parameters (Option<T> for ?opt,
+the default value otherwise), collected into opts structs
+where the arity demands it (TpDialogOpts, TpPromptOpts,
+TpMediaViewerOpts, TpOauthViewOpts, TpStringChoiceOpts).
+Variants are kind-tagged structs; f64 struct fields are
+u64 bit patterns; Vec<f64> weights are Vec<u64> bits.
+Escaping exceptions in the original (e.g. List.nth on
+glyphs in go_art_row with wide-char text, hue assoc on an
+invalid step) are not modeled; inputs are assumed
+in-domain.
+
+## AD3-tui_pixel-5. Fuzzy mirror and float math
+
+visible_options scoring uses a fuzzysort mirror extracted
+from the worktree_wire crate (ww_ renamed to tp_) and
+generalized to tp_fz_go(search, targets, weights,
+threshold) with the denormalized threshold check. The
+oracle compiles the real lib/fuzzy.ml. Known inherited
+risk: the mirror resets its partial-match array per
+target while Fuzzy.go shares it across targets, which can
+diverge on multi-target filters. Float helpers use
+extern sa_math_sin/cos/exp/pow/log/sqrt; hypot is
+sqrt(x*x+y*y); floor/ceil/mod_float are local. Go-art
+colors are rounded to integer channels, so last-ulp
+differences would only show as a one-step channel change.
+Native objdiff is pending bear SA: oracle (3192 lines)
+and dump-sa are verified, the native leg has not run and
+this is not a PASS.

@@ -1,0 +1,4 @@
+name = "tui_pixel"
+deps = ["tui", "tui_graphics", "qr", "str_util"]
+entry = "src/tui_pixel.sla"
+oracle = "tests/tui_pixel_oracle.ml (real lib/tui_pixel.ml + real tui_theme/tui_util/tui/fuzzy/qr/tui_graphics over notty-grid/tui_screens/tui_dialog/tui_dialogs/connect/image_resize stub faces)"

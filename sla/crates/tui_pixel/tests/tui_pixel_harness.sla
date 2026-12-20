@@ -1,0 +1,1310 @@
+// Differential harness for the tui_pixel crate. Mirrors
+// tui_pixel_oracle.ml scenario for scenario: the oracle runs
+// the real lib/tui_pixel.ml against stub faces (notty grid,
+// tui_screens/tui_dialog/tui_dialogs/connect/image_resize);
+// here the same inputs go through the SLA port with the host
+// surface injected into TpHost (files, scripted decodes,
+// graphics protocol = blocks, matching TERM=xterm).
+@import "../src/tui_pixel.sla"
+
+fn h_s(s: string) -> Str { return str_from_string(s); }
+
+fn h_esc(s: Str) -> Str {
+    let digits: Str = h_s("0123456789abcdef");
+    let out: Str = h_s("");
+    let i: i64 = 0;
+    while i < tp_len(s) {
+        let c: i64 = tp_byte(s, i);
+        if c == 92 {
+            out = tp_cat(out, tp_bytes2(92, 92));
+        } else if c == 124 {
+            out = tp_cat(out, tp_bytes2(92, 124));
+        } else if c < 32 || c == 127 {
+            let e: Str = tp_bytes2(92, 120);
+            e = tp_cat(e, tp_sub(digits, c / 16, 1));
+            e = tp_cat(e, tp_sub(digits, c % 16, 1));
+            out = tp_cat(out, e);
+        } else {
+            out = tp_cat(out, tp_sub(s, i, 1));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_hex6(v: i64) -> Str {
+    if v < 0 { return h_s("-"); };
+    let digits: Str = h_s("0123456789abcdef");
+    let out: Str = h_s("");
+    let shift: i64 = 20;
+    while shift >= 0 {
+        out = tp_cat(out, tp_sub(digits, (v >> shift) & 15, 1));
+        shift = shift - 4;
+    }
+    return out;
+}
+
+fn h_dump(name: Str, img: TpImage) {
+    str_println(tp_cat3(h_s("IMG "), name, tp_cat3(h_s(" "),
+        tp_cat3(tp_i64_str(img.w), h_s("x"), tp_i64_str(img.h)),
+        h_s(""))));
+    let y: i64 = 0;
+    while y < img.h {
+        let line: Str = h_s("");
+        let x: i64 = 0;
+        while x < img.w {
+            if x > 0 { line = tp_cat(line, h_s("|")); };
+            let cell: TpCell = tp_img_get(&img, x, y);
+            if cell.kind == 0 {
+                line = tp_cat(line, h_s("."));
+            } else if cell.kind == 2 {
+                line = tp_cat(line, h_s(">"));
+            } else {
+                line = tp_cat(line, h_esc(cell.text));
+                line = tp_cat(line, h_s("@"));
+                line = tp_cat(line, h_hex6(cell.fg));
+                line = tp_cat(line, h_s("/"));
+                line = tp_cat(line, h_hex6(cell.bg));
+                if cell.bold { line = tp_cat(line, h_s("b")); };
+            };
+            x = x + 1;
+        }
+        str_println(line);
+        y = y + 1;
+    }
+}
+
+fn h_dump_opt(name: Str, img: Option<TpImage>) {
+    match img {
+        Option::Some(image) => { h_dump(name, image); },
+        Option::None => {
+            str_println(tp_cat3(h_s("IMG "), name, h_s(" None")));
+        },
+    };
+}
+
+fn h_scalar(name: Str, value: Str) {
+    str_println(tp_cat3(name, h_s("="), value));
+}
+
+fn h_int(name: Str, v: i64) { h_scalar(name, tp_i64_str(v)); }
+
+fn h_bool(name: Str, v: bool) {
+    if v { h_scalar(name, h_s("true")); }
+    else { h_scalar(name, h_s("false")); };
+}
+
+fn h_opt(name: Str, v: Option<Str>) {
+    match v {
+        Option::Some(s) => {
+            h_scalar(name, tp_cat3(h_s("Some("), h_esc(s), h_s(")")));
+        },
+        Option::None => { h_scalar(name, h_s("None")); },
+    };
+}
+
+fn h_f6(v: f64) -> Str {
+    let neg: bool = v < 0.0;
+    let a: f64 = tp_abs_float(v);
+    let scaled: i64 = tp_int_of_float(tp_float_round(a * 1000000.0));
+    let whole: i64 = scaled / 1000000;
+    let frac: i64 = scaled % 1000000;
+    let fs: Str = tp_i64_str(frac);
+    while tp_len(fs) < 6 { fs = tp_cat(h_s("0"), fs); }
+    let out: Str = tp_cat3(tp_i64_str(whole), h_s("."), fs);
+    if neg { out = tp_cat(h_s("-"), out); };
+    return out;
+}
+
+fn h_color(c: TpColor) -> Str {
+    return tp_cat3(tp_i64_str(c.r), h_s(","),
+        tp_cat3(tp_i64_str(c.g), h_s(","), tp_i64_str(c.b)));
+}
+
+fn h_base(w: i64, h: i64) -> TpImage {
+    let attr: TpAttr = tp_attr(
+        Option::Some(tp_rgb(200, 30, 30)),
+        Option::Some(tp_rgb(20, 20, 120)), false);
+    let rows: Vec<TpImage> = Vec::new();
+    let y: i64 = 0;
+    while y < h {
+        rows.push(tp_i_string(attr, tp_repeat_str(h_s("#"), w)));
+        y = y + 1;
+    }
+    return tp_i_vcat(rows);
+}
+
+fn h_png(w: i64, h: i64, filler: Str) -> Str {
+    let bytes: Vec<i64> = Vec::new();
+    let magic: Str = tp_png_magic();
+    let i: i64 = 0;
+    while i < tp_len(magic) {
+        bytes.push(tp_byte(magic, i));
+        i = i + 1;
+    }
+    bytes.push(0); bytes.push(0); bytes.push(0); bytes.push(13);
+    let ihdr: Str = h_s("IHDR");
+    i = 0;
+    while i < 4 { bytes.push(tp_byte(ihdr, i)); i = i + 1; }
+    let shift: i64 = 24;
+    while shift >= 0 { bytes.push((w >> shift) & 255); shift = shift - 8; }
+    shift = 24;
+    while shift >= 0 { bytes.push((h >> shift) & 255); shift = shift - 8; }
+    bytes.push(8); bytes.push(6); bytes.push(0);
+    bytes.push(0); bytes.push(0);
+    return tp_cat(tp_byte_str(bytes), filler);
+}
+
+fn h_rgba(w: i64, h: i64) -> Str {
+    let bytes: Vec<i64> = Vec::new();
+    let y: i64 = 0;
+    while y < h {
+        let x: i64 = 0;
+        while x < w {
+            bytes.push((x * 60) & 255);
+            bytes.push((y * 90) & 255);
+            bytes.push(((x + y) * 30) & 255);
+            bytes.push(255);
+            x = x + 1;
+        }
+        y = y + 1;
+    }
+    return tp_byte_str(bytes);
+}
+
+fn h_hex(s: Str) -> Str {
+    let digits: Str = h_s("0123456789abcdef");
+    let out: Str = h_s("");
+    let i: i64 = 0;
+    while i < tp_len(s) {
+        let c: i64 = tp_byte(s, i);
+        out = tp_cat(out, tp_sub(digits, c / 16, 1));
+        out = tp_cat(out, tp_sub(digits, c % 16, 1));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_host() -> TpHost {
+    let host: TpHost = tp_host_new();
+    host.protocol = 2;
+    host.files.push(TpHostFile {
+        path: h_s("/tmp/tp_oracle_image.png"),
+        content: h_png(4, 2, h_s("filler-data")),
+    });
+    host.files.push(TpHostFile {
+        path: h_s("/tmp/tp_oracle_image2.png"),
+        content: h_png(8, 8, h_s("other")),
+    });
+    host.decodes.push(TpHostDecode {
+        bytes: h_png(4, 2, h_s("filler-data")),
+        pixels: Option::Some(h_rgba(4, 2)),
+    });
+    host.decodes.push(TpHostDecode {
+        bytes: h_png(8, 8, h_s("other")),
+        pixels: Option::None,
+    });
+    return host;
+}
+
+fn h_pairs(a: Str, b: Str) -> Vec<TpPair> {
+    let v: Vec<TpPair> = Vec::new();
+    v.push(tp_pair(a, b));
+    return v;
+}
+
+fn h_pairs2(a: Str, b: Str, c: Str, d: Str) -> Vec<TpPair> {
+    let v: Vec<TpPair> = Vec::new();
+    v.push(tp_pair(a, b));
+    v.push(tp_pair(c, d));
+    return v;
+}
+
+fn h_strs2(a: Str, b: Str) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(a);
+    v.push(b);
+    return v;
+}
+
+fn h_section1(dark: &TpTheme, light: &TpTheme) {
+    let red: TpColor = tp_rgb(255, 0, 0);
+    let blue: TpColor = tp_rgb(0, 0, 255);
+    h_dump(h_s("fill"), tp_fill(6, 2, tp_rgb(10, 20, 30)));
+    h_dump(h_s("blank"), tp_blank(3, 2));
+    h_dump(h_s("text-wide"), tp_text(Option::None, Option::None,
+        false, 12, h_s("ab中文cd")));
+    h_dump(h_s("text-emoji"), tp_text(Option::None, Option::None,
+        false, 10, h_s("a😀b")));
+    h_dump(h_s("text-combining"), tp_text(Option::None, Option::None,
+        false, 8, tp_cat(h_s("e"), tp_cat(tp_encode_cp(769), h_s("x")))));
+    h_dump(h_s("text-truncate"), tp_text(Option::None, Option::None,
+        false, 4, h_s("abcdefgh")));
+    h_dump(h_s("text-fg-bg"), tp_text(Option::Some(red),
+        Option::Some(blue), false, 6, h_s("hi")));
+    h_dump(h_s("text-bold"), tp_text(Option::Some(red),
+        Option::Some(blue), true, 6, h_s("hi")));
+    h_dump(h_s("exact"), tp_exact(Option::None, 8, 3,
+        tp_text(Option::None, Option::None, false, 20,
+            h_s("hello world"))));
+    h_dump(h_s("exact-bg"), tp_exact(Option::Some(tp_rgb(1, 2, 3)),
+        5, 2, tp_text(Option::None, Option::None, false, 2, h_s("x"))));
+    h_dump(h_s("row"), tp_row(Option::None, 9,
+        tp_text(Option::None, Option::None, false, 3, h_s("ab"))));
+    h_dump(h_s("row-bg"), tp_row(Option::Some(tp_rgb(9, 9, 9)), 9,
+        tp_text(Option::None, Option::None, false, 3, h_s("ab"))));
+    let imgs: Vec<TpImage> = Vec::new();
+    imgs.push(tp_text(Option::None, Option::None, false, 6, h_s("one")));
+    imgs.push(tp_text(Option::None, Option::None, false, 6, h_s("two")));
+    h_dump(h_s("vcat_exact"), tp_vcat_exact(Option::None, 6, imgs));
+    h_dump(h_s("overlay"), tp_overlay(2, 1,
+        tp_text(Option::None, Option::None, false, 4, h_s("TOP")),
+        h_base(10, 3)));
+    h_int(h_s("backdrop_alpha"), tp_backdrop_alpha());
+    h_int(h_s("dim_channel"), tp_dim_channel(200));
+    h_scalar(h_s("dim_color"), h_color(tp_dim_color(tp_rgb(200, 100, 50))));
+    let sg: TpScrollbarGeom = tp_scrollbar_geometry(10, 100, 20, 30);
+    h_scalar(h_s("scrollbar_geometry"), tp_cat3(
+        tp_i64_str(sg.start), h_s(","), tp_i64_str(sg.thumb)));
+    let sg2: TpScrollbarGeom = tp_scrollbar_geometry(10, 5, 20, 0);
+    h_scalar(h_s("scrollbar_geometry-small"), tp_cat3(
+        tp_i64_str(sg2.start), h_s(","), tp_i64_str(sg2.thumb)));
+    h_dump(h_s("scrollbar_image"), tp_scrollbar_image(dark, 8, 40, 10, 10));
+    h_dump(h_s("paragraph"), tp_paragraph(Option::None, Option::None,
+        false, 20,
+        h_s("the quick brown fox jumps over the lazy dog again")));
+    h_dump(h_s("paragraph-newlines"), tp_paragraph(Option::None,
+        Option::None, false, 20,
+        tp_cat(h_s("first line"), tp_cat(tp_bytes2(10, 115),
+            h_s("econd line here ok")))));
+    h_dump(h_s("paragraph-empty"), tp_paragraph(Option::None,
+        Option::None, false, 20, h_s("")));
+    h_dump(h_s("paragraph-fg-bg"), tp_paragraph(
+        Option::Some(tp_rgb(1, 1, 1)), Option::Some(tp_rgb(2, 2, 2)),
+        false, 16, h_s("wrap these words please now")));
+    let hw: Vec<Str> = tp_hard_wrap(5, h_s("abcdefghij klm"));
+    h_scalar(h_s("hard_wrap"), tp_join_strs(&hw, h_s("|")));
+    h_dump(h_s("hard_paragraph"), tp_hard_paragraph(Option::None,
+        Option::None, 6, h_s("abcdefghij")));
+    h_int(h_s("inset"), tp_inset());
+    h_int(h_s("box_width-100-medium"), tp_box_width(100, 0));
+    h_int(h_s("box_width-40-large"), tp_box_width(40, 1));
+    h_int(h_s("box_width-200-xlarge"), tp_box_width(200, 2));
+    h_bool(h_s("dialog_tight"), tp_dialog_tight(true, 10, 30));
+    h_int(h_s("dialog_top"), tp_dialog_top(true, false, 24, 10, false));
+    h_int(h_s("dialog_top-tight"),
+        tp_dialog_top(true, false, 24, 10, true));
+    h_dump(h_s("header_image"), tp_header_image(true, h_s("esc"),
+        Option::None, Option::None, 1, Option::None, Option::None,
+        dark, 40, h_s("Settings")));
+    h_dump(h_s("header_image-close"), tp_header_image(true,
+        h_s("esc close"), Option::None, Option::None, 1, Option::None,
+        Option::None, dark, 40, h_s("Settings")));
+    h_dump(h_s("header_image-light"), tp_header_image(true, h_s("esc"),
+        Option::None, Option::None, 1, Option::None, Option::None,
+        light, 40, h_s("Settings")));
+    h_dump(h_s("header_image-legacy"), tp_header_image(false, h_s("esc"),
+        Option::None, Option::None, 1, Option::None, Option::None,
+        dark, 40, h_s("Settings")));
+    h_dump(h_s("buttons_image"), tp_buttons_image(dark, 40,
+        h_pairs(h_s("copy"), h_s("c")), 1,
+        h_strs2(h_s("Cancel"), h_s("Submit"))));
+    h_dump(h_s("buttons_image-hover0"), tp_buttons_image(dark, 40,
+        tp_pairs0(), 0, h_strs2(h_s("Cancel"), h_s("Submit"))));
+    h_dump(h_s("footer_band"), tp_footer_band_image(dark, 60,
+        Option::None,
+        h_pairs2(h_s("select"), h_s("up/down"),
+            h_s("confirm"), h_s("enter")),
+        h_pairs2(h_s("copy code"), h_s("c"),
+            h_s("open link"), h_s("enter")),
+        Option::None, 2));
+    h_dump(h_s("footer_band-hover"), tp_footer_band_image(dark, 60,
+        Option::Some(tp_text(Option::None, Option::None, false, 8,
+            h_s("3 models"))),
+        h_pairs(h_s("select"), h_s("up/down")),
+        h_pairs2(h_s("copy code"), h_s("c"),
+            h_s("open link"), h_s("enter")),
+        Option::Some(2), 2));
+    h_dump(h_s("footer_band-empty"), tp_footer_band_image(dark, 60,
+        Option::None, tp_pairs0(), tp_pairs0(), Option::None, 2));
+    let sec: Vec<TpFooterAction> = Vec::new();
+    sec.push(tp_footer_action(Option::None, h_s("select"),
+        h_s("up/down")));
+    let pri: Vec<TpFooterAction> = Vec::new();
+    pri.push(tp_footer_action(Option::Some(red), h_s("copy"), h_s("c")));
+    h_dump(h_s("footer_band-actions"), tp_footer_band_actions_image(
+        dark, 60, Option::None, sec, pri, Option::None, 2));
+    h_dump(h_s("legacy-footer"), tp_legacy_footer_image(dark, 60, 60,
+        h_pairs2(h_s("submit"), h_s("enter"),
+            h_s("cancel"), h_s("esc")),
+        h_pairs(h_s("copy"), h_s("c"))));
+    h_dump(h_s("legacy_button"), tp_legacy_button(dark, 3, true,
+        Option::None, Option::None, false, h_s("Submit")));
+    h_dump(h_s("legacy_button-inactive"), tp_legacy_button(dark, 3,
+        false, Option::None, Option::None, false, h_s("Cancel")));
+    let btns: Vec<TpImage> = Vec::new();
+    btns.push(tp_legacy_button(dark, 3, false, Option::None,
+        Option::None, false, h_s("Cancel")));
+    btns.push(tp_legacy_button(dark, 3, true, Option::None,
+        Option::None, false, h_s("Submit")));
+    h_dump(h_s("legacy_buttons_row"),
+        tp_legacy_buttons_row(dark, 40, 2, btns));
+    h_dialogs(dark);
+}
+
+fn h_dialog_body() -> TpImage {
+    return tp_paragraph(Option::None, Option::None, false, 30,
+        h_s("dialog body text wraps here ok"));
+}
+
+fn h_dialog(dark: &TpTheme, opts: TpDialogOpts, width: i64,
+            height: i64, centered: bool, footer: Option<TpImage>,
+            buttons: Option<TpImage>) -> TpImage {
+    return tp_dialog_image(opts, dark, width, height, 0, centered,
+        h_s("Title"), h_dialog_body(), footer, buttons);
+}
+
+fn h_dialogs(dark: &TpTheme) {
+    h_dump(h_s("dialog-new"), h_dialog(dark, tp_dialog_opts(),
+        80, 24, false, Option::None, Option::None));
+    let opts: TpDialogOpts = tp_dialog_opts();
+    opts.new_designs = false;
+    h_dump(h_s("dialog-legacy"), h_dialog(dark, opts,
+        80, 24, false, Option::None, Option::None));
+    h_dump(h_s("dialog-footer"), h_dialog(dark, tp_dialog_opts(),
+        80, 24, false,
+        Option::Some(tp_footer_band_image(dark, 60, Option::None,
+            h_pairs(h_s("a"), h_s("x")), tp_pairs0(), Option::None, 2)),
+        Option::None));
+    h_dump(h_s("dialog-buttons"), h_dialog(dark, tp_dialog_opts(),
+        80, 24, false, Option::None,
+        Option::Some(tp_buttons_image(dark, 54, tp_pairs0(), 0,
+            h_strs2(h_s("Cancel"), h_s("OK"))))));
+    let opts2: TpDialogOpts = tp_dialog_opts();
+    opts2.legacy_footer = Option::Some(TpLegacyFooter {
+        secondary: h_pairs(h_s("hint"), h_s("h")),
+        primary: tp_pairs0(),
+    });
+    h_dump(h_s("dialog-buttons-legacy-footer"), h_dialog(dark, opts2,
+        80, 24, false, Option::None,
+        Option::Some(tp_buttons_image(dark, 54, tp_pairs0(), 0,
+            h_strs2(h_s("Cancel"), h_s("OK"))))));
+    let opts3: TpDialogOpts = tp_dialog_opts();
+    opts3.new_designs = false;
+    opts3.legacy_footer = Option::Some(TpLegacyFooter {
+        secondary: h_pairs(h_s("hint"), h_s("h")),
+        primary: tp_pairs0(),
+    });
+    h_dump(h_s("dialog-buttons-legacy-old"), h_dialog(dark, opts3,
+        80, 24, false, Option::None,
+        Option::Some(tp_buttons_image(dark, 54, tp_pairs0(), 0,
+            h_strs2(h_s("Cancel"), h_s("OK"))))));
+    let opts4: TpDialogOpts = tp_dialog_opts();
+    opts4.new_designs = false;
+    opts4.legacy_footer = Option::Some(TpLegacyFooter {
+        secondary: h_pairs(h_s("submit"), h_s("enter")),
+        primary: h_pairs(h_s("copy"), h_s("c")),
+    });
+    h_dump(h_s("dialog-legacy-footer-nobuttons"), h_dialog(dark, opts4,
+        80, 24, false, Option::None, Option::None));
+    h_dump(h_s("dialog-centered"), h_dialog(dark, tp_dialog_opts(),
+        80, 24, true, Option::None, Option::None));
+    let opts5: TpDialogOpts = tp_dialog_opts();
+    opts5.fit = true;
+    h_dump(h_s("dialog-fit"), h_dialog(dark, opts5,
+        80, 24, false, Option::None, Option::None));
+    let opts6: TpDialogOpts = tp_dialog_opts();
+    opts6.fit = true;
+    h_dump(h_s("dialog-tight"), h_dialog(dark, opts6,
+        80, 8, false, Option::None, Option::None));
+    h_dump(h_s("dialog-narrow"), h_dialog(dark, tp_dialog_opts(),
+        30, 20, false, Option::None, Option::None));
+    let opts7: TpDialogOpts = tp_dialog_opts();
+    opts7.base = Option::Some(h_base(80, 24));
+    h_dump(h_s("dialog-base"), h_dialog(dark, opts7,
+        80, 24, false, Option::None, Option::None));
+    let opts8: TpDialogOpts = tp_dialog_opts();
+    opts8.bleed_body = true;
+    opts8.close_label = Option::Some(h_s("esc close"));
+    opts8.title_prefix = Option::Some(h_s("Usage › "));
+    h_dump(h_s("dialog-bleed"), h_dialog(dark, opts8,
+        80, 24, false, Option::None, Option::None));
+}
+
+fn h_pair_info() -> TpPairInfo {
+    return TpPairInfo {
+        links: h_strs2(h_s("https://example.com/a"),
+            h_s("https://example.com/b")),
+        localhost: Option::Some(h_s("http://localhost:4096")),
+        minutes: 15,
+        loopback: false,
+    };
+}
+
+fn h_pair_load(kind: i64, message: Str) -> TpPairLoad {
+    return TpPairLoad { kind: kind, message: message,
+        info: h_pair_info() };
+}
+
+fn h_section2(dark: &TpTheme, host: &TpHost) {
+    h_bool(h_s("pair_horizontal-100"), tp_pair_horizontal(100));
+    h_bool(h_s("pair_horizontal-70"), tp_pair_horizontal(70));
+    h_int(h_s("pair_left_width"), tp_pair_left_width());
+    h_dump(h_s("pair-loading"), tp_pair_image(Option::None, dark,
+        100, 30, 0, h_pair_load(0, h_s(""))));
+    h_dump(h_s("pair-loaded"), tp_pair_image(Option::None, dark,
+        100, 30, 0, h_pair_load(2, h_s(""))));
+    h_dump(h_s("pair-loaded-narrow"), tp_pair_image(Option::None, dark,
+        70, 30, 0, h_pair_load(2, h_s(""))));
+    h_dump(h_s("pair-failed"), tp_pair_image(Option::None, dark,
+        100, 30, 0, h_pair_load(1, h_s("network unreachable"))));
+    h_dump(h_s("pair-body"), tp_pair_body_image(dark, 60, 10, 0,
+        h_pair_load(1, h_s("network unreachable"))));
+    h_dump(h_s("pair-content"), tp_pair_content_image(dark, 100, 82,
+        h_pair_info()));
+    let names: Vec<Str> = Vec::new();
+    names.push(h_s("checking")); names.push(h_s("available"));
+    names.push(h_s("available-version")); names.push(h_s("installing"));
+    names.push(h_s("installed")); names.push(h_s("installed-version"));
+    names.push(h_s("current")); names.push(h_s("unavailable"));
+    names.push(h_s("failed")); names.push(h_s("check-failed"));
+    let texts: Vec<Str> = Vec::new();
+    texts.push(h_s("")); texts.push(h_s("")); texts.push(h_s("2.0.0"));
+    texts.push(h_s("2.0.0")); texts.push(h_s("")); texts.push(h_s("2.0.0"));
+    texts.push(h_s("")); texts.push(h_s("no channel"));
+    texts.push(h_s("download failed")); texts.push(h_s("offline"));
+    let i: i64 = 0;
+    while i < 10 {
+        h_dump(tp_cat(h_s("update-"), names[i]),
+            tp_update_image(Option::None, dark, 80, 24, 1,
+                TpUpdateState { kind: i, text: texts[i] }));
+        i = i + 1;
+    }
+    let tnames: Vec<Str> = Vec::new();
+    tnames.push(h_s("info")); tnames.push(h_s("success"));
+    tnames.push(h_s("warning")); tnames.push(h_s("error"));
+    i = 0;
+    while i < 4 {
+        h_dump_opt(tp_cat(h_s("toast-"), tnames[i]),
+            tp_toast_image(false, dark, 60, h_toast_queue(TpToast {
+                toast_title: Option::Some(h_s("Saved")),
+                message: h_s("Your changes were saved to disk"),
+                variant: i, duration_ms: 5000,
+                action_label: Option::None,
+            })));
+        i = i + 1;
+    }
+    h_dump_opt(h_s("toast-no-title"), tp_toast_image(false, dark, 60,
+        h_toast_queue(TpToast {
+            toast_title: Option::None,
+            message: h_s("plain message"),
+            variant: 0, duration_ms: 5000,
+            action_label: Option::None,
+        })));
+    h_dump_opt(h_s("toast-action-hovered"),
+        tp_toast_image(true, dark, 60, h_toast_queue(TpToast {
+            toast_title: Option::Some(h_s("Update")),
+            message: h_s("a new version is ready"),
+            variant: 2, duration_ms: 5000,
+            action_label: Option::Some(h_s("restart")),
+        })));
+    h_dump_opt(h_s("toast-none"), tp_toast_image(false, dark, 60,
+        TpToastQueue {
+            current: Option::None, queue: Vec::new(), paused: false,
+            remaining_ms: 0, started_at_ms_bits: f64_to_bits(0.0),
+        }));
+    h_dump(h_s("toast-overlay"), tp_overlay_toast_image(false, dark,
+        60, 10, h_toast_queue(TpToast {
+            toast_title: Option::Some(h_s("Saved")),
+            message: h_s("Your changes were saved to disk"),
+            variant: 1, duration_ms: 5000,
+            action_label: Option::None,
+        }), h_base(60, 10)));
+    match tp_toast_box(dark, 60, h_toast_queue(TpToast {
+        toast_title: Option::Some(h_s("Saved")),
+        message: h_s("Your changes were saved to disk"),
+        variant: 0, duration_ms: 5000, action_label: Option::None,
+    })) {
+        Option::Some(b) => {
+            h_scalar(h_s("toast_box"), tp_cat3(tp_i64_str(b.x),
+                h_s(","), tp_cat3(tp_i64_str(b.y), h_s(","),
+                    tp_cat3(tp_i64_str(b.w), h_s(","),
+                        tp_i64_str(b.h)))));
+        },
+        Option::None => { h_scalar(h_s("toast_box"), h_s("None")); },
+    };
+    let fit: TpFit = tp_image_fit(10, 10, 4, 2);
+    h_scalar(h_s("image_fit"), tp_cat3(tp_i64_str(fit.cols), h_s(","),
+        tp_i64_str(fit.rows)));
+    let fit2: TpFit = tp_image_fit(20, 10, 100, 50);
+    h_scalar(h_s("image_fit-big"), tp_cat3(tp_i64_str(fit2.cols),
+        h_s(","), tp_i64_str(fit2.rows)));
+    let samples: Vec<Vec<TpSample>> = tp_sample_pixels(
+        tp_rgb(0, 0, 255), 4, 4, 2, 2, h_rgba(4, 4));
+    let out: Str = h_s("");
+    let r: i64 = 0;
+    while r < len(samples) {
+        let c: i64 = 0;
+        while c < len(samples[r]) {
+            if tp_len(out) > 0 { out = tp_cat(out, h_s(";")); };
+            out = tp_cat(out, h_color(TpColor {
+                r: samples[r][c].r, g: samples[r][c].g,
+                b: samples[r][c].b, a: 255,
+            }));
+            c = c + 1;
+        }
+        r = r + 1;
+    }
+    h_scalar(h_s("sample_pixels"), out);
+    h_dump(h_s("halfblock"), tp_halfblock_image(tp_rgb(0, 0, 255),
+        4, 4, 4, 2, h_rgba(4, 4)));
+    h_opt_hex(h_s("bytes-data-uri"), tp_image_bytes_of_uri(host,
+        h_s("data:image/png;base64,aGVsbG8=")));
+    h_opt(h_s("bytes-data-uri-bad"), tp_image_bytes_of_uri(host,
+        h_s("data:image/png;base64,!!!")));
+    h_opt(h_s("bytes-http"), tp_image_bytes_of_uri(host,
+        h_s("http://x/y.png")));
+    h_opt_hex(h_s("bytes-file"), tp_image_bytes_of_uri(host,
+        h_s("/tmp/tp_oracle_image.png")));
+    h_opt_hex(h_s("bytes-file-uri"), tp_image_bytes_of_uri(host,
+        h_s("file:///tmp/tp_oracle_image.png")));
+    h_opt(h_s("bytes-missing"), tp_image_bytes_of_uri(host,
+        h_s("/tmp/tp_oracle_missing.png")));
+    h_dump_opt(h_s("image_of_uri"), tp_image_of_uri(host, dark,
+        20, 10, h_s("/tmp/tp_oracle_image.png")));
+    h_dump_opt(h_s("image_of_uri-cached"), tp_image_of_uri(host, dark,
+        20, 10, h_s("/tmp/tp_oracle_image.png")));
+    h_dump_opt(h_s("image_of_uri-nodecode"), tp_image_of_uri(host, dark,
+        20, 10, h_s("/tmp/tp_oracle_image2.png")));
+    h_dump(h_s("image_preview"), tp_image_preview_image(host,
+        Option::None, true, dark, 100, 40, false, 0, h_images()));
+    h_dump(h_s("image_preview-failed"), tp_image_preview_image(host,
+        Option::None, true, dark, 100, 40, true, 1, h_images()));
+    h_int(h_s("kitty_image_id"), tp_kitty_image_id());
+    h_opt(h_s("graphics-kitty"), tp_image_preview_graphics(host,
+        Option::Some(0), 40, 20, false, 0, h_images()));
+    h_opt(h_s("graphics-sixel"), tp_image_preview_graphics(host,
+        Option::Some(1), 40, 20, false, 0, h_images()));
+    h_opt(h_s("graphics-blocks"), tp_image_preview_graphics(host,
+        Option::Some(2), 40, 20, false, 0, h_images()));
+    h_opt(h_s("graphics-default"), tp_image_preview_graphics(host,
+        Option::None, 40, 20, false, 0, h_images()));
+    h_opt(h_s("graphics-failed"), tp_image_preview_graphics(host,
+        Option::Some(0), 40, 20, true, 0, h_images()));
+}
+
+fn h_toast_queue(toast: TpToast) -> TpToastQueue {
+    return TpToastQueue {
+        current: Option::Some(toast), queue: Vec::new(),
+        paused: false, remaining_ms: 0,
+        started_at_ms_bits: f64_to_bits(0.0),
+    };
+}
+
+fn h_opt_hex(name: Str, v: Option<Str>) {
+    match v {
+        Option::Some(s) => {
+            h_scalar(name, tp_cat3(h_s("Some("), h_hex(s), h_s(")")));
+        },
+        Option::None => { h_scalar(name, h_s("None")); },
+    };
+}
+
+fn h_images() -> Vec<TpImageItem> {
+    let v: Vec<TpImageItem> = Vec::new();
+    v.push(TpImageItem {
+        uri: h_s("/tmp/tp_oracle_image.png"),
+        mention: Option::Some(h_s("@photo.png")),
+    });
+    v.push(TpImageItem {
+        uri: h_s("/tmp/tp_oracle_image2.png"),
+        mention: Option::None,
+    });
+    return v;
+}
+
+fn h_media_video() -> TpMediaItem {
+    return TpMediaItem {
+        media_id: h_s("v1"), kind: 1, mime: h_s("video/mp4"),
+        uri: h_s("file:///media/clip.mp4"),
+        name: Option::Some(h_s("clip.mp4")),
+        path: Option::Some(h_s("/media/clip.mp4")),
+        source: Option::None, mention: Option::None,
+    };
+}
+
+fn h_media_audio() -> TpMediaItem {
+    return TpMediaItem {
+        media_id: h_s("a1"), kind: 2, mime: h_s("audio/mpeg"),
+        uri: h_s("file:///media/song.mp3"),
+        name: Option::Some(h_s("song.mp3")),
+        path: Option::Some(h_s("/media/song.mp3")),
+        source: Option::None, mention: Option::None,
+    };
+}
+
+fn h_media_image() -> TpMediaItem {
+    return TpMediaItem {
+        media_id: h_s("i1"), kind: 0, mime: h_s("image/png"),
+        uri: h_s("/tmp/tp_oracle_image.png"),
+        name: Option::Some(h_s("photo.png")),
+        path: Option::None, source: Option::None,
+        mention: Option::None,
+    };
+}
+
+fn h_viewer_opts(index: i64, playing: bool, info: bool, keys: bool,
+                 osd: Option<Str>) -> TpMediaViewerOpts {
+    return TpMediaViewerOpts {
+        new_designs: true, index: index, playing: playing,
+        position_bits: f64_to_bits(30.0),
+        duration_bits: f64_to_bits(120.0),
+        muted: false, volume_bits: f64_to_bits(0.8),
+        loop: false, info: info, keys: keys, keys_scroll: 0,
+        osd: osd, zoom_bits: f64_to_bits(1.0),
+    };
+}
+
+fn h_media_items() -> Vec<TpMediaItem> {
+    let v: Vec<TpMediaItem> = Vec::new();
+    v.push(h_media_video());
+    v.push(h_media_audio());
+    v.push(h_media_image());
+    return v;
+}
+
+fn h_section3(dark: &TpTheme, host: &TpHost) {
+    let blue: TpColor = tp_rgb(0, 0, 255);
+    h_opt(h_s("mime-mp4"), tp_media_mime_of_name(h_s("a.mp4")));
+    h_opt(h_s("mime-unknown"), tp_media_mime_of_name(h_s("a.xyz")));
+    h_bool(h_s("media-playable"), tp_media_is_playable(h_media_video()));
+    h_scalar(h_s("media-basename"), tp_media_basename(h_s("/a/b/c.mp4")));
+    h_scalar(h_s("media-name"), tp_media_name(h_media_video()));
+    h_scalar(h_s("percent-decode"),
+        tp_media_percent_decode(h_s("a%20b%2Fc")));
+    h_opt(h_s("media-path"), tp_media_path(TpMediaItem {
+        media_id: h_s("x"), kind: 1, mime: h_s("video/mp4"),
+        uri: h_s("file:///media/my%20clip.mp4"),
+        name: Option::None, path: Option::None,
+        source: Option::None, mention: Option::None,
+    }));
+    h_scalar(h_s("format-duration"), tp_media_format_duration(125.0));
+    h_scalar(h_s("format-duration-long"),
+        tp_media_format_duration(3725.0));
+    h_scalar(h_s("format-timecode"), tp_media_format_timecode(125.4));
+    h_bool(h_s("media-roomy"), tp_media_roomy(40));
+    h_bool(h_s("filmstrip"), tp_media_filmstrip(40, 3));
+    let strip: TpStrip = tp_media_strip(100, 5, 2);
+    h_scalar(h_s("strip"), tp_cat3(tp_i64_str(strip.card_w), h_s(","),
+        tp_cat3(tp_i64_str(strip.first), h_s(","),
+            tp_i64_str(strip.shown))));
+    h_int(h_s("pip-width"), tp_media_pip_width(100));
+    h_int(h_s("pip-video-height"), tp_media_pip_video_height(30, 40));
+    let place: TpPoint = tp_media_pip_place(100, 40, 30, 12,
+        Option::None);
+    h_scalar(h_s("pip-place"), tp_cat3(tp_i64_str(place.x), h_s(","),
+        tp_i64_str(place.y)));
+    h_dump(h_s("transport-playing"), tp_media_transport_row(dark, blue,
+        60, 1, true, 30.0, 120.0, false, false, true));
+    h_dump(h_s("transport-paused"), tp_media_transport_row(dark, blue,
+        60, 1, false, 0.0, 0.0, true, true, false));
+    h_dump(h_s("failure-box"), tp_media_failure_box(dark, blue, 50, 10,
+        h_strs2(h_s("Playback failed"),
+            h_s("the codec is not supported here"))));
+    h_dump(h_s("viewer-video"), tp_media_viewer_image(host,
+        h_viewer_opts(0, true, false, false, Option::None),
+        dark, 100, 40, h_media_items()));
+    h_dump(h_s("viewer-audio"), tp_media_viewer_image(host,
+        h_viewer_opts(1, false, false, false, Option::None),
+        dark, 100, 40, h_media_items()));
+    h_dump(h_s("viewer-image"), tp_media_viewer_image(host,
+        h_viewer_opts(2, true, false, false, Option::None),
+        dark, 100, 40, h_media_items()));
+    h_dump(h_s("viewer-keys"), tp_media_viewer_image(host,
+        h_viewer_opts(0, true, false, true, Option::None),
+        dark, 100, 40, h_media_items()));
+    h_dump(h_s("viewer-info"), tp_media_viewer_image(host,
+        h_viewer_opts(0, true, true, false, Option::None),
+        dark, 100, 40, h_media_items()));
+    h_dump(h_s("viewer-osd"), tp_media_viewer_image(host,
+        h_viewer_opts(0, true, false, false,
+            Option::Some(h_s("volume 80%"))),
+        dark, 100, 40, h_media_items()));
+    let narrow_items: Vec<TpMediaItem> = Vec::new();
+    narrow_items.push(h_media_video());
+    h_dump(h_s("viewer-narrow"), tp_media_viewer_image(host,
+        h_viewer_opts(0, true, false, false, Option::None),
+        dark, 50, 20, narrow_items));
+    let pip: TpPipResult = tp_media_pip_image(dark, 100, 40,
+        h_media_video(), true, 30.0, 120.0, false, false, Option::None);
+    h_scalar(h_s("pip-video-pos"), tp_cat3(tp_i64_str(pip.left),
+        h_s(","), tp_i64_str(pip.top)));
+    h_dump(h_s("pip-video"), pip.img);
+    let pip2: TpPipResult = tp_media_pip_image(dark, 100, 40,
+        h_media_audio(), false, 0.0, 200.0, true, true, Option::None);
+    h_scalar(h_s("pip-audio-pos"), tp_cat3(tp_i64_str(pip2.left),
+        h_s(","), tp_i64_str(pip2.top)));
+    h_dump(h_s("pip-audio"), pip2.img);
+    let spans: Vec<TpSpan> = Vec::new();
+    spans.push(tp_span(true, tp_rgb(255, 0, 0), h_s("bold words ")));
+    spans.push(tp_span(false, tp_rgb(0, 128, 255),
+        h_s("and a link that wraps around")));
+    h_dump(h_s("styled-paragraph"), tp_styled_paragraph(blue, 30, spans));
+    let one_span: Vec<TpSpan> = Vec::new();
+    one_span.push(tp_span(true, tp_rgb(255, 0, 0),
+        h_s("two words here")));
+    let tokens: Vec<TpSpanToken> = tp_span_tokens(one_span);
+    let tok_out: Str = h_s("");
+    let i: i64 = 0;
+    while i < len(tokens) {
+        if i > 0 { tok_out = tp_cat(tok_out, h_s("|")); };
+        if tokens[i].span.span_bold {
+            tok_out = tp_cat(tok_out, h_s("B:"));
+        } else {
+            tok_out = tp_cat(tok_out, h_s(":"));
+        };
+        tok_out = tp_cat(tok_out, tokens[i].text);
+        i = i + 1;
+    }
+    h_scalar(h_s("span-tokens"), tok_out);
+    let lines: Vec<TpImage> = Vec::new();
+    i = 0;
+    while i < 6 {
+        lines.push(tp_text(Option::None, Option::None, false, 20,
+            tp_cat(h_s("line "), tp_i64_str(i))));
+        i = i + 1;
+    }
+    h_dump(h_s("scroll-image"), tp_scroll_image(blue, 20, 3, 1,
+        tp_vcat_exact(Option::None, 20, lines)));
+    let gap_imgs: Vec<TpImage> = Vec::new();
+    gap_imgs.push(tp_text(Option::None, Option::None, false, 20,
+        h_s("first")));
+    gap_imgs.push(tp_text(Option::None, Option::None, false, 20,
+        h_s("second")));
+    h_dump(h_s("gap-rows"), tp_gap_rows(tp_rgb(5, 5, 5), 20, gap_imgs));
+    h_dump(h_s("legacy-ok-button"), tp_legacy_ok_button(dark));
+    h_dump(h_s("help"), tp_help_image(Option::None, true, dark,
+        80, 30, h_s("ctrl+p")));
+    h_dump(h_s("help-legacy"), tp_help_image(Option::None, false, dark,
+        80, 30, h_s("ctrl+p")));
+    let servers: Vec<TpMcpServer> = Vec::new();
+    servers.push(TpMcpServer {
+        name: h_s("filesystem"), status: h_s("connected"),
+        error: Option::None, integration_id: Option::Some(h_s("fs")),
+    });
+    servers.push(TpMcpServer {
+        name: h_s("github"), status: h_s("failed"),
+        error: Option::Some(h_s("auth expired")),
+        integration_id: Option::None,
+    });
+    h_dump(h_s("status"), tp_status_image(Option::None, dark,
+        80, 30, servers));
+    let entries: Vec<TpDebugEntry> = Vec::new();
+    entries.push(TpDebugEntry { label: h_s("version"),
+        value: h_s("1.0.0") });
+    entries.push(TpDebugEntry { label: h_s("model"),
+        value: h_s("test/model") });
+    h_dump(h_s("debug"), tp_debug_image(Option::None, dark,
+        80, 30, false, entries));
+    let usage_lines: Vec<Str> = Vec::new();
+    usage_lines.push(h_s("OpenCode Go"));
+    usage_lines.push(h_s("line one"));
+    usage_lines.push(h_s("line two"));
+    h_dump(h_s("usage-lines"), tp_usage_image(Option::None, dark,
+        80, 30, usage_lines));
+    h_dump(h_s("usage-empty"), tp_usage_image(Option::None, dark,
+        80, 30, tp_strs0()));
+    let snames: Vec<Str> = Vec::new();
+    snames.push(h_s("running")); snames.push(h_s("timeout"));
+    snames.push(h_s("killed")); snames.push(h_s("exited"));
+    snames.push(h_s("exited-none"));
+    i = 0;
+    while i < 5 {
+        let code: Option<i64> = Option::None;
+        if i == 3 { code = Option::Some(0); };
+        h_dump(tp_cat(h_s("shell-"), snames[i]),
+            tp_shell_image(Option::None, true, dark, 80, 30, 0,
+                Option::None, TpShellView {
+                    shell_command: h_s("ls -la /tmp"),
+                    shell_status_kind: i,
+                    shell_status_code: code,
+                    shell_output: Option::Some(tp_cat(
+                        h_s("total 0"), tp_cat(tp_bytes2(10, 100),
+                            h_s("rwxr-xr-x 2 user user 40 Jan 1 .")))),
+                    shell_omitted: false,
+                    shell_error: Option::None,
+                }));
+        i = i + 1;
+    }
+    h_dump(h_s("error"), tp_error_image(Option::None, true, dark,
+        80, 30, 0, false, TpErrorDetails {
+            error_title: h_s("Something broke"),
+            source: Option::Some(h_s("provider")),
+            error: h_s("the request failed with a long explanation"),
+            context: Option::Some(h_s("while connecting")),
+            diagnostic_ref: Option::Some(h_s("diag-123")),
+        }));
+    h_dump(h_s("highlights"), tp_highlights_image(Option::None, true,
+        dark, 80, 30, 0, h_s("2.0.0"), h_highlights()));
+    h_dump(h_s("highlights-body"), tp_highlights_body_image(dark, 50,
+        h_highlights()));
+}
+
+fn h_highlights() -> Vec<TpHighlight> {
+    let v: Vec<TpHighlight> = Vec::new();
+    v.push(TpHighlight { highlight_title: h_s("New feature"),
+        body: h_s("it does `a thing` now") });
+    v.push(TpHighlight { highlight_title: h_s("Fix"),
+        body: h_s("the bug is gone") });
+    return v;
+}
+
+fn h_section4(dark: &TpTheme) {
+    let logo: Vec<Str> = tp_go_logo_lines();
+    h_scalar(h_s("go-logo-lines"), tp_join_strs(&logo, h_s("|")));
+    h_scalar(h_s("go-mix"), h_color(tp_go_mix(tp_rgb(0, 0, 0),
+        tp_rgb(255, 255, 255), 0.5)));
+    h_scalar(h_s("go-ease"), h_f6(tp_go_ease(0.5)));
+    h_scalar(h_s("go-art-pulse"), h_color(tp_go_art_pulse(dark,
+        60, 20, 1.0, 30, 10)));
+    let tint: TpGoTint = tp_go_logo_tint(dark, 1.0, 2, 1, 4);
+    h_scalar(h_s("go-logo-tint"), tp_cat3(h_color(tint.color), h_s("|"),
+        tp_cat3(h_f6(f64_from_bits(tint.peak_bits)), h_s("|"),
+            h_color(tint.logo_base))));
+    h_dump(h_s("go-art-row"), tp_go_art_row(dark, 60, 20, 1.0, 26, 8,
+        Option::Some(h_s("OpenCode Go")), Option::None, 10));
+    h_dump(h_s("go-upsell"), tp_go_upsell_image(Option::None, dark,
+        100, 40, h_s("subscribe"),
+        Option::Some(h_s("resets in 3 days")), 2300.0, true));
+    h_dump(h_s("go-upsell-selected"), tp_go_upsell_image(Option::None,
+        dark, 100, 40, h_s("later"), Option::None, 0.0, false));
+    h_dump(h_s("go-upsell-narrow"), tp_go_upsell_image(Option::None,
+        dark, 44, 30, h_s("subscribe"), Option::None, 2300.0, true));
+    h_dump(h_s("go-upsell-connect"), tp_go_upsell_connect_image(
+        Option::None, true, dark, 100, 40, Option::None,
+        h_s("Connect an integration")));
+    let files: Vec<TpWorkspaceChange> = Vec::new();
+    files.push(TpWorkspaceChange {
+        change_file: h_s("lib/main.ml"), change_status: h_s("modified"),
+        change_additions: 12, change_deletions: 3,
+    });
+    files.push(TpWorkspaceChange {
+        change_file: h_s("lib/new_file.ml"),
+        change_status: h_s("added"),
+        change_additions: 40, change_deletions: 0,
+    });
+    files.push(TpWorkspaceChange {
+        change_file: h_s("lib/old.ml"), change_status: h_s("deleted"),
+        change_additions: 0, change_deletions: 25,
+    });
+    h_dump(h_s("workspace-changes"), tp_workspace_file_changes_image(
+        Option::None, true, dark, 80, 30, Option::None, Option::None,
+        tp_pair(h_s("confirm"), h_s("enter")), h_s("yes"), 0, files));
+    h_dump(h_s("btw"), tp_btw_image(Option::None, true, dark, 80, 30,
+        0, false, h_s("what does this do?"),
+        h_s("it renders dialogs")));
+    h_dump(h_s("goal"), tp_goal_image(Option::None, true, dark, 80, 30,
+        0, TpGoalView {
+            goal_objective: h_s("Ship the port"), goal_status: 0,
+            goal_reason: Option::Some(h_s("half way there")),
+        }));
+    h_dump(h_s("goal-complete"), tp_goal_image(Option::None, true, dark,
+        80, 30, 0, TpGoalView {
+            goal_objective: h_s("Ship the port"), goal_status: 2,
+            goal_reason: Option::None,
+        }));
+    h_dump(h_s("execute"), tp_execute_image(Option::None, true, dark,
+        80, 30, 0, Option::None, TpExecuteView {
+            execute_code: Option::Some(h_s("make test")),
+            execute_output: Option::Some(tp_cat(h_s("running"),
+                tp_cat(tp_bytes2(10, 97), h_s("ll green")))),
+            execute_status: h_s("done"),
+            execute_failed: false, execute_completed: true,
+        }));
+    h_dump(h_s("alert"), tp_alert_image(Option::None, true, dark,
+        80, 30, h_s("Delete file?"), h_s("this cannot be undone")));
+    h_dump(h_s("export-options"), tp_export_options_image(
+        Option::None, true, dark, 80, 30, TpExportOptions {
+            export_format: 0, export_location: 0,
+            export_thinking: true, export_tools: false,
+            export_sanitize: true, export_active: h_s("markdown"),
+        }));
+    h_dump(h_s("export-options-legacy"), tp_export_options_image(
+        Option::None, false, dark, 80, 30, TpExportOptions {
+            export_format: 1, export_location: 1,
+            export_thinking: false, export_tools: true,
+            export_sanitize: false, export_active: h_s("export"),
+        }));
+    h_dump(h_s("export-result"), tp_export_result_image(Option::None,
+        true, dark, 80, 30, false, h_s("/tmp/out.md")));
+    let muted: Vec<i64> = Vec::new();
+    muted.push(1);
+    h_dump(h_s("panel"), tp_panel_image(Option::None, dark, 80, 30,
+        TpPanel {
+            title: h_s("Panel"), close_label: h_s("esc"),
+            lines: h_strs2(h_s("panel body text"), h_s("muted line")),
+            muted_lines: muted,
+            footer_actions: h_pairs(h_s("close"), h_s("esc")),
+            footer_secondary: 1, size: 0, new_designs: true,
+        }));
+    h_selects(dark);
+}
+
+fn h_item(value: Str, title: Str, category: Option<Str>) -> TpDialogItem {
+    let item: TpDialogItem = tp_dialog_item(value, title);
+    item.category = category;
+    return item;
+}
+
+fn h_commands() -> TpDialogState {
+    let options: Vec<TpDialogItem> = Vec::new();
+    options.push(h_item(h_s("new"), h_s("New session"),
+        Option::Some(h_s("Session"))));
+    options.push(h_item(h_s("open"), h_s("Open file"),
+        Option::Some(h_s("File"))));
+    options.push(h_item(h_s("save"), h_s("Save file"),
+        Option::Some(h_s("File"))));
+    let model_item: TpDialogItem = h_item(h_s("model"),
+        h_s("Switch model"), Option::Some(h_s("Model")));
+    model_item.suggested = true;
+    options.push(model_item);
+    return tp_dialog_state_new(0, h_s("Commands"),
+        h_s("Search commands"), options);
+}
+
+fn h_models() -> TpDialogState {
+    let options: Vec<TpDialogItem> = Vec::new();
+    let m1: TpDialogItem = h_item(h_s("m1"), h_s("Model One"),
+        Option::Some(h_s("Provider A")));
+    m1.footer = Option::Some(h_s("*"));
+    options.push(m1);
+    let m2: TpDialogItem = h_item(h_s("m2"), h_s("Model Two"),
+        Option::Some(h_s("Provider A")));
+    m2.current = true;
+    options.push(m2);
+    let m3: TpDialogItem = h_item(h_s("m3"), h_s("Model Three"),
+        Option::Some(h_s("Provider B")));
+    m3.description = Option::Some(h_s("fast and cheap"));
+    options.push(m3);
+    let state: TpDialogState = tp_dialog_state_new(1,
+        h_s("Select model"), h_s("Search models"), options);
+    state.current = Option::Some(h_s("m2"));
+    state.selected = 1;
+    return state;
+}
+
+fn h_settings() -> TpDialogState {
+    let options: Vec<TpDialogItem> = Vec::new();
+    let s1: TpDialogItem = h_item(h_s("s1"), h_s("Dark mode"),
+        Option::Some(h_s("Appearance")));
+    s1.footer = Option::Some(h_s("on"));
+    options.push(s1);
+    let s2: TpDialogItem = h_item(h_s("s2"), h_s("Font size"),
+        Option::Some(h_s("Appearance")));
+    s2.footer = Option::Some(h_s("14"));
+    s2.details.push(h_s("applies now"));
+    options.push(s2);
+    let state: TpDialogState = tp_dialog_state_new(2,
+        h_s("Settings"), h_s("Search settings"), options);
+    state.description = Option::Some(h_s("Adjust behaviour"));
+    state.footer_actions = h_pairs2(h_s("toggle"), h_s("enter"),
+        h_s("close"), h_s("esc"));
+    state.footer_secondary = 1;
+    return state;
+}
+
+fn h_selects(dark: &TpTheme) {
+    h_dump(h_s("select-commands"), tp_select_image(Option::None, true,
+        dark, 80, 30, Option::None, h_commands()));
+    let filtered: TpDialogState = h_commands();
+    filtered.filter = h_s("file");
+    h_dump(h_s("select-commands-filter"), tp_select_image(Option::None,
+        true, dark, 80, 30, Option::None, filtered));
+    let nomatch: TpDialogState = h_commands();
+    nomatch.filter = h_s("zzzz");
+    h_dump(h_s("select-commands-nomatch"), tp_select_image(Option::None,
+        true, dark, 80, 30, Option::None, nomatch));
+    h_dump(h_s("select-model"), tp_select_image(Option::None, true,
+        dark, 80, 30, Option::None, h_models()));
+    let model_filter: TpDialogState = h_models();
+    model_filter.filter = h_s("three");
+    h_dump(h_s("select-model-filter"), tp_select_image(Option::None,
+        true, dark, 80, 30, Option::None, model_filter));
+    h_dump(h_s("select-settings"), tp_select_image(Option::None, true,
+        dark, 80, 30, Option::None, h_settings()));
+    h_dump(h_s("select-settings-hover"), tp_select_image(Option::None,
+        true, dark, 80, 30, Option::Some(1), h_settings()));
+    h_dump(h_s("select-empty"), tp_select_image(Option::None, true,
+        dark, 80, 30, Option::None,
+        tp_dialog_state_new(0, h_s("Empty"), h_s("Search"), Vec::new())));
+    let in_title: TpDialogState = h_commands();
+    in_title.search_in_title = true;
+    in_title.filter = h_s("op");
+    h_dump(h_s("select-search-in-title"), tp_select_image(Option::None,
+        true, dark, 80, 30, Option::None, in_title));
+    h_dump(h_s("select-narrow"), tp_select_image(Option::None, true,
+        dark, 40, 20, Option::None, h_commands()));
+    h_dump(h_s("select-legacy"), tp_select_image(Option::None, false,
+        dark, 80, 30, Option::None, h_commands()));
+    let vis_state: TpDialogState = h_commands();
+    vis_state.filter = h_s("file");
+    let visible: Vec<TpDialogItem> =
+        tp_dialog_visible_options(&vis_state);
+    let values: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(visible) {
+        values.push(visible[i].value);
+        i = i + 1;
+    }
+    h_scalar(h_s("visible-options"), tp_join_strs(&values, h_s(",")));
+    let layout_state: TpDialogState = h_commands();
+    let layout: TpDialogLayout =
+        tp_dialog_layout(80, 30, &layout_state);
+    h_scalar(h_s("dialog-layout"), tp_cat3(tp_i64_str(layout.box_x),
+        h_s(","), tp_cat3(tp_i64_str(layout.box_y), h_s(","),
+            tp_cat3(tp_i64_str(layout.box_width), h_s(","),
+                tp_i64_str(layout.list_height)))));
+    let cells: Vec<TpFooterCell> = tp_dialog_footer_cells(true, 3, 60,
+        80, 1, h_pairs2(h_s("toggle"), h_s("enter"),
+            h_s("close"), h_s("esc")));
+    let cell_out: Str = h_s("");
+    i = 0;
+    while i < len(cells) {
+        if i > 0 { cell_out = tp_cat(cell_out, h_s(",")); };
+        cell_out = tp_cat(cell_out, tp_cat3(
+            tp_i64_str(cells[i].index), h_s(","),
+            tp_cat3(tp_i64_str(cells[i].row), h_s(","),
+                tp_cat3(tp_i64_str(cells[i].x), h_s(","),
+                    tp_i64_str(cells[i].w)))));
+        i = i + 1;
+    }
+    h_scalar(h_s("footer-cells"), cell_out);
+}
+
+fn h_attempt() -> TpAttempt {
+    return TpAttempt {
+        attempt_id: h_s("att-1"),
+        url: h_s("https://example.com/oauth/authorize?client_id=abc&state=xyz"),
+        instructions: h_s("Enter the code ABCD-EFGH in your browser"),
+        notice: Option::Some(h_s("This link expires soon")),
+        mode: 0, paste: false, expires_ms: 1893456000000,
+    };
+}
+
+fn h_section5(dark: &TpTheme) {
+    let layout: TpPromptLayout = tp_prompt_layout(80, 24, false);
+    h_scalar(h_s("prompt-layout"), tp_cat3(
+        tp_i64_str(layout.prompt_box_x), h_s(","),
+        tp_cat3(tp_i64_str(layout.prompt_box_y), h_s(","),
+            tp_cat3(tp_i64_str(layout.prompt_box_width), h_s(","),
+                tp_cat3(tp_i64_str(layout.prompt_input_y), h_s(","),
+                    tp_cat3(tp_i64_str(layout.prompt_button_y),
+                        h_s(","),
+                        tp_cat3(tp_i64_str(layout.prompt_button_x),
+                            h_s(","),
+                            tp_i64_str(
+                                layout.prompt_button_width))))))));
+    h_dump(h_s("prompt-empty"), tp_prompt_image(tp_prompt_opts(), dark,
+        80, 24, h_s("Name"), h_s("Enter name"), h_s(""), 0));
+    h_dump(h_s("prompt-value"), tp_prompt_image(tp_prompt_opts(), dark,
+        80, 24, h_s("Name"), h_s("Enter name"), h_s("hello"), 3));
+    let busy_opts: TpPromptOpts = tp_prompt_opts();
+    busy_opts.busy = true;
+    h_dump(h_s("prompt-busy"), tp_prompt_image(busy_opts, dark,
+        80, 24, h_s("Name"), h_s("Enter name"), h_s("hello"), 5));
+    let desc_opts: TpPromptOpts = tp_prompt_opts();
+    desc_opts.description = Option::Some(
+        tp_desc_error(h_s("that name is taken")));
+    h_dump(h_s("prompt-description"), tp_prompt_image(desc_opts, dark,
+        80, 24, h_s("Name"), h_s("Enter name"), h_s("hello"), 5));
+    let hint_opts: TpPromptOpts = tp_prompt_opts();
+    hint_opts.hints.push(tp_pair(h_s("copy link"), h_s("tab")));
+    h_dump(h_s("prompt-hints"), tp_prompt_image(hint_opts, dark,
+        80, 24, h_s("Name"), h_s("Enter name"), h_s(""), 0));
+    let legacy_opts: TpPromptOpts = tp_prompt_opts();
+    legacy_opts.new_designs = false;
+    h_dump(h_s("prompt-legacy"), tp_prompt_image(legacy_opts, dark,
+        80, 24, h_s("Name"), h_s("Enter name"), h_s("hello"), 5));
+    let cursor: TpPoint = tp_prompt_cursor(80, 24, h_s("hello world"), 5);
+    h_scalar(h_s("prompt-cursor"), tp_cat3(tp_i64_str(cursor.x),
+        h_s(","), tp_i64_str(cursor.y)));
+    h_opt(h_s("oauth-code"),
+        tp_connect_oauth_code(h_attempt().instructions));
+    h_opt(h_s("oauth-code-none"),
+        tp_connect_oauth_code(h_s("no code here")));
+    h_scalar(h_s("copy-action-title"),
+        tp_connect_copy_action_title(h_attempt()));
+    let rows: Vec<Str> = tp_connect_link_rows(80, h_attempt().url);
+    h_scalar(h_s("link-rows"), tp_join_strs(&rows, h_s("|")));
+    let rows2: Vec<Str> = tp_connect_link_rows(40, h_attempt().url);
+    h_scalar(h_s("link-rows-narrow"), tp_join_strs(&rows2, h_s("|")));
+    h_dump(h_s("connect-link-rows"), tp_connect_link_rows_image(dark,
+        54, h_attempt().url));
+    h_dump(h_s("connect-description"), tp_connect_description_image(
+        dark, 54, Option::Some(h_attempt().instructions),
+        h_attempt().notice, Option::Some(h_attempt().url),
+        Option::Some(h_s("something failed")), Option::None));
+    h_dump(h_s("connect-oauth-body"), tp_connect_oauth_body_image(dark,
+        54, Option::Some(h_attempt().url),
+        Option::Some(h_attempt().instructions), h_attempt().notice,
+        h_s("Waiting for authorization")));
+    let geom: TpOauthGeometry = tp_connect_oauth_geometry(dark, 80, 24,
+        h_attempt(), h_s("Waiting"));
+    let widths: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(geom.widths) {
+        widths.push(tp_i64_str(geom.widths[i]));
+        i = i + 1;
+    }
+    h_scalar(h_s("oauth-geometry"), tp_cat3(tp_i64_str(geom.box_x),
+        h_s(","), tp_cat3(tp_i64_str(geom.box_y), h_s(","),
+            tp_cat3(tp_i64_str(geom.bw), h_s(","),
+                tp_cat3(tp_i64_str(geom.footer_x), h_s(","),
+                    tp_cat3(tp_i64_str(geom.footer_y), h_s(","),
+                        tp_cat3(tp_join_strs(&widths, h_s(",")),
+                            h_s(","),
+                            tp_cat3(tp_i64_str(geom.link_y), h_s(","),
+                                tp_i64_str(geom.link_rows)))))))));
+    match tp_connect_oauth_footer_at(dark, 80, 24, h_attempt(),
+        h_s("Waiting"), 60, geom.footer_y) {
+        Option::Some(idx) => {
+            h_scalar(h_s("oauth-footer-at"), tp_i64_str(idx));
+        },
+        Option::None => {
+            h_scalar(h_s("oauth-footer-at"), h_s("None"));
+        },
+    };
+    h_bool(h_s("oauth-link-at"), tp_connect_oauth_link_at(dark, 80, 24,
+        h_attempt(), h_s("Waiting"), 20, geom.link_y));
+    h_dump(h_s("connect-oauth-view"), tp_connect_oauth_view_image(
+        TpOauthViewOpts {
+            base: Option::None, new_designs: true,
+            url: Option::Some(h_attempt().url),
+            instructions: Option::Some(h_attempt().instructions),
+            notice: h_attempt().notice,
+            copy_title: h_s("copy code"),
+            can_copy: true, can_open: true,
+            footer_hovered: Option::None,
+        }, dark, 80, 24, h_s("Connect"),
+        h_s("Waiting for authorization")));
+    h_dump(h_s("connect-command-view"), tp_connect_command_view_image(
+        Option::None, true, dark, 80, 24, h_s("Run command"),
+        tp_cat(h_s("line one"), tp_cat(tp_bytes2(10, 108),
+            h_s("ine two"))),
+        h_s("press enter to continue")));
+    h_dump(h_s("connect-key"), tp_connect_key_image(Option::None, true,
+        dark, 80, 24, h_s("API key for Provider"), Option::None,
+        h_s(""), 0));
+    h_dump(h_s("connect-key-error"), tp_connect_key_image(Option::None,
+        true, dark, 80, 24, h_s("API key for Provider"),
+        Option::Some(h_s("invalid key")), h_s("sk-123"), 6));
+    h_dump(h_s("connect-oauth-code"), tp_connect_oauth_code_image(
+        Option::None, true, dark, 80, 24, h_s("Connect"), h_attempt(),
+        Option::None, h_s(""), 0));
+    h_dump(h_s("connect-oauth-paste"), tp_connect_oauth_paste_image(
+        Option::None, true, dark, 80, 24, h_s("Connect"), h_attempt(),
+        Option::None, h_s(""), 0));
+    h_dump(h_s("connect-rename"), tp_connect_rename_image(Option::None,
+        true, dark, 80, 24, h_s("work"), 4));
+    h_dump(h_s("connect-form-text"), tp_connect_form_text_image(
+        Option::None, true, dark, 80, 24, h_s("Question"),
+        Option::Some(h_s("Your answer")),
+        Option::Some(h_s("Pick carefully")),
+        Option::Some(h_s("required")), h_s(""), 0));
+    let choice_rows: Vec<TpChoiceRow> = Vec::new();
+    choice_rows.push(TpChoiceRow { label: h_s("Option A"),
+        description: Option::Some(h_s("the first one")) });
+    choice_rows.push(TpChoiceRow { label: h_s("Option B"),
+        description: Option::None });
+    h_dump(h_s("connect-string-choice"),
+        tp_connect_string_choice_image(TpStringChoiceOpts {
+            base: Option::None, new_designs: true,
+            description: Option::None, selected: 0, editing: false,
+            placeholder: Option::None, required: true,
+            error: Option::None,
+        }, dark, 80, 30, h_s("Choose"), choice_rows, h_s("")));
+    let choice_rows2: Vec<TpChoiceRow> = Vec::new();
+    choice_rows2.push(TpChoiceRow { label: h_s("Option A"),
+        description: Option::None });
+    h_dump(h_s("connect-string-choice-editing"),
+        tp_connect_string_choice_image(TpStringChoiceOpts {
+            base: Option::None, new_designs: true,
+            description: Option::None, selected: 1, editing: true,
+            placeholder: Option::None, required: false,
+            error: Option::None,
+        }, dark, 80, 30, h_s("Choose"), choice_rows2, h_s("custom")));
+    h_dump(h_s("usage-view-loading"), tp_usage_view_image(Option::None,
+        dark, 80, 30, Option::None, TpUsageView {
+            kind: 0, description: h_s(""), rows: Vec::new(),
+            lines: tp_strs0(),
+        }));
+    h_dump(h_s("usage-view-signed-out"), tp_usage_view_image(
+        Option::None, dark, 80, 30, Option::None, TpUsageView {
+            kind: 1, description: h_s(""), rows: Vec::new(),
+            lines: tp_strs0(),
+        }));
+    let usage_rows: Vec<TpUsageRow> = Vec::new();
+    usage_rows.push(TpUsageRow {
+        usage_value: h_s("m1"), usage_title: h_s("Model One"),
+        usage_category: Option::Some(h_s("Provider A")),
+        usage_description: Option::Some(h_s("$10 left")),
+        usage_footer: Option::Some(h_s("*")),
+        usage_footer_danger: false, usage_footer_selected_only: true,
+    });
+    usage_rows.push(TpUsageRow {
+        usage_value: h_s("m2"), usage_title: h_s("Model Two"),
+        usage_category: Option::Some(h_s("Provider B")),
+        usage_description: Option::None,
+        usage_footer: Option::None,
+        usage_footer_danger: true, usage_footer_selected_only: false,
+    });
+    h_dump(h_s("usage-view-limits"), tp_usage_view_image(Option::None,
+        dark, 80, 30, Option::None, TpUsageView {
+            kind: 2, description: h_s("Workspace limits"),
+            rows: usage_rows, lines: tp_strs0(),
+        }));
+    h_dump(h_s("usage-view-lines"), tp_usage_view_image(Option::None,
+        dark, 80, 30, Option::None, TpUsageView {
+            kind: 3, description: h_s(""), rows: Vec::new(),
+            lines: h_strs2(h_s("alpha"), h_s("beta")),
+        }));
+    let limits: Vec<TpUsageLimit> = Vec::new();
+    limits.push(TpUsageLimit { spent: h_s("$5.00"),
+        budget: h_s("$15.00"), scope: h_s("workspace monthly") });
+    limits.push(TpUsageLimit { spent: h_s("$1.00"),
+        budget: h_s("$5.00"), scope: h_s("per user") });
+    h_dump(h_s("usage-model"), tp_usage_model_image(Option::None, dark,
+        80, 30, TpUsageModelDetail {
+            model_name: h_s("Model One"),
+            left: Option::Some(h_s("$10.00")),
+            resets: Option::Some(h_s("in 3 days")),
+            short: false, reached: false, limits: limits,
+        }));
+    h_dump(h_s("usage-model-none"), tp_usage_model_image(Option::None,
+        dark, 80, 30, TpUsageModelDetail {
+            model_name: h_s("Model Two"), left: Option::None,
+            resets: Option::None, short: false, reached: false,
+            limits: Vec::new(),
+        }));
+    let limits2: Vec<TpUsageLimit> = Vec::new();
+    limits2.push(TpUsageLimit { spent: h_s("$15.00"),
+        budget: h_s("$15.00"), scope: h_s("workspace monthly") });
+    h_dump(h_s("usage-model-reached"), tp_usage_model_image(
+        Option::None, dark, 80, 30, TpUsageModelDetail {
+            model_name: h_s("Model Three"),
+            left: Option::Some(h_s("$0.00")),
+            resets: Option::Some(h_s("tomorrow")),
+            short: true, reached: true, limits: limits2,
+        }));
+}
+
+fn main() {
+    let dark: TpTheme = tp_theme_dark();
+    let light: TpTheme = tp_theme_light();
+    let host: TpHost = h_host();
+    h_section1(&dark, &light);
+    h_section2(&dark, &host);
+    h_section3(&dark, &host);
+    h_section4(&dark);
+    h_section5(&dark);
+}
