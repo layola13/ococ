@@ -1,0 +1,22 @@
+// Openapi_snapshot -- SLA port of lib/openapi_snapshot.ml
+// (726 lines, pure data: bundled OpenAPI document snapshot
+// captured from the original v2.5.1 binary GET /openapi.json;
+// 171 paths, 626 component schemas; raw 571048 bytes, gzipped
+// 53503 bytes, sha256
+// 19a8678aa9381ea8d4833e9d1cea05740a693eb0c279abf9043689883782f904).
+//
+// The OCaml module is exactly two values:
+//   let raw_length = 571048
+//   let gzip_base64 = String.concat "" [714 chunks of 100 chars,
+//                                        last chunk 40 chars]
+// That data face already landed with the openapi crate as
+// sla/crates/openapi/src/openapi_snapshot_face.sla (chunk fns +
+// str_cat groups, mechanically extracted from the same .ml;
+// openapi.sla consumes openapi_snapshot_raw_length() /
+// openapi_snapshot_gzip_base64()). This crate reuses that face
+// verbatim instead of duplicating 71KB of base64: importing this
+// entry brings in the same two functions under the same names,
+// so a program importing both openapi and openapi_snapshot sees
+// one definition (import dedup by path), no conflict.
+// OCaml `string` maps to Str, `int` to i64.
+@import "../../openapi/src/openapi_snapshot_face.sla"

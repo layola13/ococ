@@ -2867,3 +2867,20 @@ section splits brought every function under the guard
 (pa_entry_top_fields 4988 is closest). Behavior-neutral;
 shared deep-copy helpers (G9) would restore the original
 single-function shape.
+
+## ADnext-openapi_snapshot-1. Data face reuse + Str format (AD-next, openapi_snapshot)
+
+lib/openapi_snapshot.ml is pure data (raw_length +
+gzip_base64 String.concat of 714 chunks). The data face already
+landed in the openapi crate (openapi_snapshot_face.sla, chunk
+fns + str_cat groups); the openapi_snapshot crate reuses it by
+import instead of duplicating 71KB of base64, exposing the same
+openapi_snapshot_raw_length() / openapi_snapshot_gzip_base64()
+accessors (SLA has no top-level let values, so OCaml module
+values map to zero-arg fns; each gzip_base64() call rebuilds
+the string, unlike the OCaml shared value -- repeat_equal is
+covered, identity/sharing is not observable in the original
+either beyond ==). Harness note: format("{}") rejects Str
+("a value of type Str cannot be formatted with {}"), so Str
+lines print via str_print/str_println helpers. Native objdiff
+pending bear SA rerun (script ready, oracle 731 lines).
