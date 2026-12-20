@@ -5,10 +5,16 @@
 # (tui_util_stub.ml: decode/graphemes/wrap/line-range closure).
 # Host surfaces (env, editor process, temp file) are real in
 # the oracle (editor scripts under /tmp) and scripted into
-# TiEditorHost in the SLA harness. Native build-asm is pending
-# bear SA release: this script is written and oracle/dump-sa
-# verified, but the native leg has not been run (WIP, not PASS).
+# TiEditorHost in the SLA harness. Crate-level fn-size raise:
+# 23 functions exceed the default 5000 instruction limit
+# (max ti_step 107004, ti_history_move 23113; wide TiState
+# copy expansion), so build-asm legs use
+# --fn-size-error 150000 (acp precedent, relay 74991;
+# sla/GAPS.md AD3-tui_input-4). Without the raise the native
+# leg fails FnSizeLimitExceeded (rerun3 BUILD FAILED).
+# Native leg pending bear SA rerun (WIP, not PASS).
 set -u
+FN_SIZE_ERROR="${FN_SIZE_ERROR:-150000}"
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/tui_input"
 # Tool locations are machine-specific: env override wins, the
@@ -122,7 +128,7 @@ PYEOF
 rkey=$(sha256sum "$WORK/runtime.sa" | cut -c1-16)
 if [ ! -f "$EVIDENCE/runtime_${rkey}.o" ]; then
   step "build runtime $rkey"
-  timeout 120 "$SA" build-asm "$WORK/runtime.sa" --runtime -o "$WORK/runtime.s" \
+  timeout 120 "$SA" --fn-size-error "$FN_SIZE_ERROR" build-asm "$WORK/runtime.sa" --runtime -o "$WORK/runtime.s" \
     2> "$EVIDENCE/runtime_${rkey}.err" \
     && sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2000000000/' "$WORK/runtime.s" \
     && as -o "$EVIDENCE/runtime_${rkey}.o" "$WORK/runtime.s" \
@@ -177,7 +183,7 @@ for ci, chunk in enumerate(chunks):
             out.append(re.sub(r'SLA_STR_(\d+)', r'SLA_STR_C%d_\1' % ci, line))
     open(os.path.join(outdir, 'chunk%d.sa' % ci), 'w').write('\n'.join(out)+'\n')
 PYEOF
-SA_NO_INLINE=1 timeout 3600 "$SA" build-asm \
+SA_NO_INLINE=1 timeout 3600 "$SA" --fn-size-error "$FN_SIZE_ERROR" build-asm \
   "$WORK/chunks/chunk0.sa" "$WORK/chunks/chunk1.sa" \
   "$WORK/chunks/chunk2.sa" "$WORK/chunks/chunk3.sa" \
   "$WORK/chunks/chunk4.sa" "$WORK/chunks/chunk5.sa" \

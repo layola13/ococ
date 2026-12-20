@@ -3235,11 +3235,19 @@ insert_file_chip/insert_pasted_chip).
 
 ## AD3-tui_input-4. Native leg pending (tui_input)
 
-The oracle (8172 lines) and dump-sa (~580k SA lines) are
+The oracle (8172 lines) and dump-sa (579559 SA lines) are
 verified locally; tests/run_tui_input_objdiff.sh is written
-(8-chunk build-asm like blob_store) but the native leg has
-not been run pending bear SA release. This is WIP, not PASS:
-no native differential result is claimed.
+(8-chunk build-asm like blob_store). Rerun3 native leg
+failed BUILD FAILED with an empty build log: root cause is
+the fn-size guard -- 23 functions exceed the default 5000
+instruction limit (max ti_step 107004, ti_history_move
+23113, ti_refresh_autocomplete 15969; wide TiState copy
+expansion) and the script carried no raise. The script now
+uses a crate-level --fn-size-error 150000 (acp precedent);
+splitting ti_step-class dispatchers is the alternative if
+xiaomao rules against the raise. Native leg pending bear
+SA rerun. This is WIP, not PASS: no native differential
+result is claimed.
 ## AD3-tui_dialog-1. Dependency faces mirrored locally (tui_dialog)
 
 lib/tui_dialog.ml reaches Tui_theme (default/light token
