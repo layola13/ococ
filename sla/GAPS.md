@@ -2482,3 +2482,45 @@ Failure 消息逐字。语义差异：原版 failwith 中途丢弃已产出部�
 堆栈展开顺序由宿主决定；SLA 侧在同一检查点返回，差分口径只覆盖
 消息文本与成功/失败判定。宿主异常面统一后（同 G169 形态）复核。
 TODO 引用：PwToolsOut/PwJsonOut 注释。
+
+## AD1. aisdk_native flat has_* representation (batch AD)
+
+AisdkTarget/AisdkVariant/AisdkOverlay carry has_* booleans
+instead of Option<JsonT>/Option<Vec<..>> fields, and variants
+are parallel Vecs (AisdkVariants): by-value copies of
+Option<JsonT>-field structs inline a deep copy per field and
+exceed the per-function instruction limit (cf. G9).
+has_*=false is OCaml None; the value slot (JNull/empty) is
+never observed. aisdk_opt_json/aisdk_opt_headers/aisdk_opt_str
+convert back at merge boundaries. Behavior differentially
+covered; only the representation differs.
+
+## AD2. aisdk_native option_mapping kind codes (batch AD)
+
+option_table's Rename/Map/Wire/Sdk_only variants are
+AisdkOptionMapping { kind: 0/1/2/3, rename }; the Map/Wire
+closures are dispatched by key in aisdk_option_map
+(logprobs/disableParallelToolUse/thinkingConfig/
+reasoningFormat). shape is Option<i64> (0 Responses,
+1 Completions).
+
+## AD3. aisdk_native Json.to_string local writer (batch AD)
+
+openrouter api_keys header uses aisdk_json_to_string, a local
+shared-&Vec<u8> writer with escape rules verbatim from
+lib/json.ml, avoiding jsonm_to_string's by-value threading
+(cf. G127). The json crate is unchanged.
+
+## AD4. aisdk_native build-asm emit cost (batch AD)
+
+The merge SA (ocaml-sci-merge main.exe) emit is quadratic in
+function size: protocol harness 18.7k insts emits in 8.6s
+(SA_NO_INLINE=1) vs 39s default; this crate's unit is ~400k
+insts in ~380 functions (JsonT/Str struct copies expand each
+SLA function to 1-5k SA insts; sum of squares 37x protocol),
+so build-asm needs ~350s CPU (measured user time at a 1400s
+wall timeout under multi-worker CPU contention) and the
+runner caps that step at 1800s with SA_NO_INLINE=1
+(semantics-preserving, ~4.6x emit cut). Old batch runners
+used bear-bin SA, whose emit was far faster; if a fast SA
+returns, drop both the env var and the long cap.
