@@ -428,14 +428,21 @@ fn h_host() -> McHost {
     host.cwd = h_s("/work");
     return host;
 }
-fn h_add_handler(host: &McHost, answers: Vec<McFormState>,
-    ids: Vec<Str>, raise_msg: string) -> i64 {
-    let handler: McHandler = mc_handler_new();
+fn h_handler_fill(handler: &McHandler, answers: Vec<McFormState>,
+    ids: Vec<Str>, raise_msg: string) {
     handler.answers = answers;
     handler.ids = ids;
     handler.ask_raise = h_s(raise_msg);
+}
+fn h_push_handler(host: &McHost, handler: &McHandler) -> i64 {
     host.handlers.push(handler);
     return len(host.handlers) - 1;
+}
+fn h_add_handler(host: &McHost, answers: Vec<McFormState>,
+    ids: Vec<Str>, raise_msg: string) -> i64 {
+    let handler: McHandler = mc_handler_new();
+    h_handler_fill(&handler, answers, ids, raise_msg);
+    return h_push_handler(host, &handler);
 }
 fn h_answers0() -> Vec<McFormState> { return Vec::new(); }
 fn h_answers1(a: McFormState) -> Vec<McFormState> {
@@ -640,7 +647,7 @@ fn h_connect_with_opts(host: &McHost, opts: McConnectOpts,
 
 // ---------- section config ----------
 
-fn h_section_config(host: &McHost) {
+fn h_section_config_a(host: &McHost) {
     h_out_raw(h_s("section"), h_s("config"));
     let protocols: Vec<i64> = Vec::new();
     protocols.push(0); protocols.push(1); protocols.push(2);
@@ -734,6 +741,9 @@ fn h_section_config(host: &McHost) {
             h_server_text(&defaults[di].server));
         di = di + 1;
     }
+    h_section_config_b(host);
+}
+fn h_section_config_b(host: &McHost) {
     let t1: McTimeout = McTimeout {
         startup: Some(1), catalog: None, execution: Some(3),
     };
@@ -823,6 +833,9 @@ fn h_section_config(host: &McHost) {
     urls.push(h_s("a:")); urls.push(h_s(":x"));
     urls.push(h_s("a+b-c.d:x")); urls.push(h_s("a_b:x"));
     urls.push(h_s(""));
+    h_section_config_c(host, &urls);
+}
+fn h_section_config_c(host: &McHost, urls: &Vec<Str>) {
     let ui: i64 = 0;
     while ui < len(urls) {
         h_out_bool(mc_cat(h_s("url-parse-"), urls[ui]),
@@ -914,6 +927,9 @@ fn h_section_config(host: &McHost) {
     h_out_opt("trimmed", mc_trimmed(Some(h_s("  hi  "))));
     h_out_opt("trimmed-empty", mc_trimmed(Some(h_s("   "))));
     h_out_opt("trimmed-none", mc_trimmed(None));
+}
+fn h_section_config(host: &McHost) {
+    h_section_config_a(host);
 }
 fn h_permission_text(p: &McPermissionRequest) -> Str {
     let parts: Vec<Str> = Vec::new();
@@ -1212,7 +1228,7 @@ fn h_demo_skill() -> McSkill {
     if mc_decode_skill(&parsed, &skill) { return skill; };
     return mc_empty_skill();
 }
-fn h_section_events_skill() {
+fn h_section_events_skill_a() {
     h_out_raw(h_s("section"), h_s("events-skill"));
     let event_types: Vec<Str> = Vec::new();
     event_types.push(h_s("{\"name\":\"tick\",\"description\":\"d\",\"delivery\":[\"push\",\"poll\"],\"inputSchema\":{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"x-mcp-header\":\"N\"}}},\"payloadSchema\":{\"type\":\"object\",\"properties\":{\"v\":{\"type\":\"string\"}}}}"));
@@ -1264,6 +1280,9 @@ fn h_section_events_skill() {
     let cursors: Vec<Str> = Vec::new();
     cursors.push(h_s("{}"));
     cursors.push(h_s("{\"cursor\":null}"));
+    h_section_events_skill_b(&cursors);
+}
+fn h_section_events_skill_b(cursors: &Vec<Str>) {
     cursors.push(h_s("{\"cursor\":\"c1\"}"));
     cursors.push(h_s("{\"cursor\":5}"));
     let ci: i64 = 0;
@@ -1316,6 +1335,9 @@ fn h_section_events_skill() {
         "{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":7}}");
     h_notification_case(5, "notifications/events/error",
         "{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":7},\"error\":{\"code\":-1,\"message\":\"bad\",\"data\":{\"x\":1}}}");
+    h_section_events_skill_c();
+}
+fn h_section_events_skill_c() {
     h_notification_case(6, "notifications/events/terminated",
         "{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":7},\"error\":{\"code\":-2,\"message\":\"done\"}}");
     h_notification_case(7, "notifications/events/error",
@@ -1367,6 +1389,9 @@ fn h_section_events_skill() {
         "{\"uri\":\"skill://a/SKILL.md\",\"frontmatter\":{\"name\":\"a\",\"description\":\"d\"},\"resources\":[{\"uri\":\"u\"}]}");
     h_decode_skill_case(3,
         "{\"uri\":\"skill://a/SKILL.md\",\"frontmatter\":{\"name\":\"a\",\"description\":\"d\"},\"resources\":\"other\"}");
+    h_section_events_skill_d(&skill);
+}
+fn h_section_events_skill_d(skill: &McSkill) {
     h_decode_skill_case(4, "42");
     let digest: Str = mc_cat(h_s("sha256:"),
         ms_sha256_hex(h_skill_md()));
@@ -1419,6 +1444,9 @@ fn h_section_events_skill() {
         resources_kind: 1, files: bad_files,
         raw: mc_clone_json_box(&skill.raw),
     };
+    h_section_events_skill_e(&bad_md, &bad_skill, skill);
+}
+fn h_section_events_skill_e(bad_md: &Str, bad_skill: &McSkill, skill: &McSkill) {
     let frontmatter_content: McSkillFile = McSkillFile {
         uri: skill.uri, text: Some(bad_md), blob: None,
     };
@@ -1471,6 +1499,9 @@ fn h_section_events_skill() {
         JsonT::JArray(items) => { blocks = items; },
         _ => {}
     };
+    h_section_events_skill_f(&blocks);
+}
+fn h_section_events_skill_f(blocks: &Vec<JsonT>) {
     let contents: Vec<McContent> = mc_decode_content(&blocks);
     let content_parts: Vec<Str> = Vec::new();
     let cci: i64 = 0;
@@ -1521,6 +1552,9 @@ fn h_section_events_skill() {
     h_capabilities_case(1, false, false, false, false, false);
     h_capabilities_case(2, false, false, true, false, true);
     h_capabilities_case(3, true, false, false, false, false);
+}
+fn h_section_events_skill() {
+    h_section_events_skill_a();
 }
 fn h_known_case(name: string, text: string) {
     let parsed: JsonT = h_parse(text);
@@ -1882,7 +1916,7 @@ fn h_legacy_local() -> McLocal {
     local.protocol = Some(0);
     return local;
 }
-fn h_section_legacy_edge(host: &McHost) {
+fn h_section_legacy_edge_a(host: &McHost) {
     h_out_raw(h_s("section"), h_s("legacy-edge"));
     // unadvertised catalogs
     let script: McSpawnScript = mc_spawn_script_new();
@@ -1923,6 +1957,9 @@ fn h_section_legacy_edge(host: &McHost) {
         mc_close(host, &client);
         h_print_sent(&client);
     };
+    h_section_legacy_edge_b(host);
+}
+fn h_section_legacy_edge_b(host: &McHost) {
     // initialize error
     let script2: McSpawnScript = mc_spawn_script_new();
     h_rule(&script2, "initialize", 1,
@@ -1958,6 +1995,9 @@ fn h_section_legacy_edge(host: &McHost) {
     let direct: McClientOutcome = mc_spawn(host, &spawn_opts,
         h_s("/work"), h_s("srv"), &empty_local, &client_direct);
     h_out(h_s("spawn-empty-direct"), h_client_unit_text(&direct));
+    h_section_legacy_edge_c(host);
+}
+fn h_section_legacy_edge_c(host: &McHost) {
     // exec failure: normalized form (AD4-mcp-1). The child
     // exits 127 before EOF is observed; exit status not yet
     // reaped in the normalized outcome, so no exit_kind.
@@ -1997,6 +2037,9 @@ fn h_section_legacy_edge(host: &McHost) {
     h_legacy_edge_late(host);
     h_legacy_edge_broken(host);
     h_legacy_edge_frame(host);
+}
+fn h_section_legacy_edge(host: &McHost) {
+    h_section_legacy_edge_a(host);
 }
 fn h_count_text_tools(result: &McToolsResult) -> Str {
     if !result.ok { return mc_cat(h_s("error:"), result.message); };
@@ -2222,7 +2265,7 @@ fn h_modern_script() -> McSpawnScript {
             "notifications/subscriptions/acknowledged", "{}")));
     return script;
 }
-fn h_section_modern(host: &McHost) {
+fn h_section_modern_a(host: &McHost) {
     h_out_raw(h_s("section"), h_s("modern"));
     let handler: i64 = h_add_handler(host,
         h_answers1(h_answered1("name", mc_jstr(h_s("bob")))),
@@ -2255,6 +2298,9 @@ fn h_section_modern(host: &McHost) {
     opts.apps = true;
     let client: McClient = mc_client_blank();
     let result: McClientOutcome = mc_connect_local_ex(host, &opts, &local, &client);
+    h_section_modern_b(host, &client, &handler, &result);
+}
+fn h_section_modern_b(host: &McHost, client: &McClient, handler: &i64, result: &McClientOutcome) {
     if !result.ok {
         h_out(h_s("modern-connect"), result.message);
     } else {
@@ -2306,6 +2352,9 @@ fn h_section_modern(host: &McHost) {
         "{\"tools\":[{\"name\":\"echo\",\"inputSchema\":{}}]}")));
     h_rule(&script2, "tools/call", 2, h_chunks1(h_resp(
         "{\"content\":[{\"type\":\"text\",\"text\":\"retried\"}]}")));
+    h_section_modern_c(host, &script2);
+}
+fn h_section_modern_c(host: &McHost, script2: &McSpawnScript) {
     host.spawn_scripts.push(script2);
     let client2: McClient = mc_client_blank();
     let result2: McClientOutcome = h_connect_named(host, "srv", h_fake_local(), &client2);
@@ -2347,6 +2396,9 @@ fn h_section_modern(host: &McHost) {
     host.spawn_scripts.push(script4);
     let client4: McClient = mc_client_blank();
     let result4: McClientOutcome = h_connect_named(host, "srv", h_fake_local(), &client4);
+    h_section_modern_d(host, &client4, &result4);
+}
+fn h_section_modern_d(host: &McHost, client4: &McClient, result4: &McClientOutcome) {
     if !result4.ok {
         h_out(h_s("auto-refused"), result4.message);
     } else {
@@ -2390,6 +2442,9 @@ fn h_section_modern(host: &McHost) {
         mc_close(host, &client6);
         h_print_sent(&client6);
     };
+}
+fn h_section_modern(host: &McHost) {
+    h_section_modern_a(host);
 }
 fn h_prompt_count_text(result: &McPromptGetResult) -> Str {
     if !result.ok { return mc_cat(h_s("error:"), result.message); };

@@ -102,7 +102,7 @@ if [ "${ORACLE_ONLY:-0}" = "1" ]; then
 fi
 
 step "dump-sa"
-# The dumped unit is ~1.9M SA lines / ~69MB: keep it in
+# The dumped unit is ~0.96M SA lines / ~36MB: keep it in
 # EVIDENCE, not the mktemp dir (/tmp tmpfs is small).
 timeout 180 "$TEST_SLA" --dump-sa "$CRATE/tests/mcp_harness.sla" \
   > "$EVIDENCE/mcp_unit.sa" 2> "$EVIDENCE/mcp_dump.err" \
@@ -113,11 +113,14 @@ if [ "${SKIP_NATIVE:-0}" = "1" ]; then
   exit 0
 fi
 
-# ---- native leg: written, pending bear SA release (WIP) ----
-# 80 functions exceed the default fn-size-error 5000
-# (max mc_connect_local_ex 125399 instructions; McClient is
-# a 56-field struct) and the unit exceeds the 64MiB source
-# cap, so both limits are raised explicitly here.
+# ---- native leg: written, pending gate/bear SA (WIP) ----
+# After the fn-size split rounds (relay 75047) the unit is
+# 956589 SA lines / ~36MB (under the 64MiB source cap) and
+# 3 seed-class functions exceed fn-size-error 5000
+# (mc_client_blank 11475, mc_host_new 6502, h_push_handler
+# 5511; sla/GAPS.md AD4-mcp-3), so the limit is raised to
+# 20000 here pending xiaomao's ruling. JS leg verified
+# 561/561 0 diff after the split.
 export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
 python3 - "$EVIDENCE/mcp_unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
@@ -136,7 +139,7 @@ PYEOF
 rkey=$(sha256sum "$WORK/runtime.sa" | cut -c1-16)
 if [ ! -f "$EVIDENCE/runtime_${rkey}.o" ]; then
   step "build runtime $rkey"
-  timeout 180 "$SA" --fn-size-error 10000000 build-asm \
+  timeout 180 "$SA" --fn-size-error 20000 build-asm \
     "$WORK/runtime.sa" --runtime -o "$WORK/runtime.s" \
     2> "$EVIDENCE/runtime_${rkey}.err" \
     && sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2000000000/' "$WORK/runtime.s" \
@@ -189,7 +192,7 @@ for ci, chunk in enumerate(chunks):
             out.append(re.sub(r'SLA_STR_(\d+)', r'SLA_STR_C%d_\1' % ci, line))
     open(os.path.join(outdir, 'chunk%d.sa' % ci), 'w').write('\n'.join(out)+'\n')
 PYEOF
-SA_NO_INLINE=1 timeout 3600 "$SA" --fn-size-error 10000000 build-asm \
+SA_NO_INLINE=1 timeout 3600 "$SA" --fn-size-error 20000 build-asm \
   "$WORK/chunks/chunk0.sa" "$WORK/chunks/chunk1.sa" \
   "$WORK/chunks/chunk2.sa" "$WORK/chunks/chunk3.sa" \
   "$WORK/chunks/chunk4.sa" "$WORK/chunks/chunk5.sa" \

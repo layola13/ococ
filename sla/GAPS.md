@@ -3897,26 +3897,27 @@ oracle's cb:close exited transform.
 ## AD4-mcp-3. Wide structs and fn-size / unit size
 
 McClient has 56 fields, McFormField 21, McHost 17. The
-dumped harness unit is ~1.91M SA lines / ~69MB (over the
-64MiB SA source cap; build legs raise SA_MAX_SOURCE_BYTES).
-743 functions, 80 over the fn-size-error 5000 instruction
-limit (max mc_connect_local_ex 125399, mc_attach_socket
-92453, h_section_modern 74156, mc_connect_legacy 51236,
-mc_spawn 41612). Native build-asm therefore needs
---fn-size-error raised and the chunked build in
-tests/run_mcp_objdiff.sh. JS differential locally: the
-build-js heap is a bump allocator and node OOMs (6GB
-cgroup) partway; verified in segments against the oracle
-(561 lines): full run to line 434, then section parts
-434-469, 470-487, 488-507 (skills tail via a variant
-skipping events check/stream), 532-561, all 0 diff apart
-from the fixed-env/exec-fail normalizations above.
-Unverified by JS: lines 508-531 (events-relist-tools, its
-sent lines and event log lines) — OOM at that point in
-every segment layout tried. Interp (sa run) timed out at
-240s after 43 lines. Native objdiff is pending bear SA:
-oracle (561 lines) and dump-sa are verified, the native
-leg has not run and this is not a PASS.
+dumped harness unit was ~1.91M SA lines / ~69MB with 80
+functions over the fn-size-error 5000 instruction limit
+(max mc_connect_local_ex 125399). Two split rounds
+(relay 75047) brought it to 956589 SA lines / ~36MB,
+912 functions, 3 over the limit, all seed-class value
+copies of wide structs that cannot be decomposed further
+without representation change: mc_client_blank 11475
+(56-field literal), mc_host_new 6502 (17-field literal),
+h_push_handler 5511 (push copy of McHandler; boxing its
+answers/requests fields measured worse, 5739). Locals-
+then-literal and helper-return field values also measured
+worse for the constructors. These three need a crate-level
+--fn-size-error raise (20000 suffices) or a representation
+refactor; ruling requested from xiaomao. The unit is now
+under the 64MiB SA source cap. JS differential after the
+split: full run 561/561 lines 0 diff against the oracle
+(including lines 508-531, previously OOM-unverified),
+oracle re-run byte-identical. Native objdiff is pending
+gate_20261221_0044 / bear SA rerun: oracle (561 lines),
+dump-sa and JS are verified, the native leg has not run
+and this is not a PASS.
 
 ## AD4-mcp-4. Differential-caught port fixes
 

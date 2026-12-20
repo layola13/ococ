@@ -4203,15 +4203,20 @@ fn mc_reply_json(host: &McHost, client: &McClient, id: &JsonT,
     fields.push(mc_jfield(mc_s("result"), result));
     let _r: McUnitResult = mc_send_json(host, client, mc_jobj(fields));
 }
-fn mc_reply_error_fields(id: &JsonT, code: i64, message: Str)
+fn mc_error_obj_fields(code: i64, message: Str)
     -> Vec<JsonTField> {
     let error: Vec<JsonTField> = Vec::new();
     error.push(mc_jfield(mc_s("code"), mc_jnum_i(code)));
     error.push(mc_jfield(mc_s("message"), mc_jstr(message)));
+    return error;
+}
+fn mc_reply_error_fields(id: &JsonT, code: i64, message: Str)
+    -> Vec<JsonTField> {
     let fields: Vec<JsonTField> = Vec::new();
     fields.push(mc_jfield(mc_s("jsonrpc"), mc_jstr(mc_s("2.0"))));
     fields.push(mc_jfield(mc_s("id"), mc_clone_json(id)));
-    fields.push(mc_jfield(mc_s("error"), mc_jobj(error)));
+    fields.push(mc_jfield(mc_s("error"),
+        mc_jobj(mc_error_obj_fields(code, message))));
     return fields;
 }
 fn mc_reply_error(host: &McHost, client: &McClient, id: &JsonT,
@@ -6397,9 +6402,12 @@ fn mc_execute_tool(host: &McHost, client: &McClient,
         None => {}
     };
     let result: McCallWrap = mc_execute_call(host, client, opts);
+    return mc_execute_finish(&result);
+}
+fn mc_execute_finish(result: &McCallWrap) -> McCallWrap {
     if !result.ok { return result; };
     if result.result.is_error {
-        let message: Str = mc_execute_error_message(&result);
+        let message: Str = mc_execute_error_message(result);
         return McCallWrap { ok: false, exn: false,
             result: result.result, message: message };
     };
