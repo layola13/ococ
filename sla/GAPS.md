@@ -3177,3 +3177,66 @@ message/part/policy/explicit variants are kind-tagged structs,
 cache_markers returns a None per message when the writer is
 off (OCaml returns an empty assoc list; body observation is
 identical).
+
+## AD3-tui_input-1. Tui_util/Fuzzy mirrors (tui_input)
+
+lib/tui_input.ml reaches Tui_util.graphemes/wrap_rows/
+wrap_cursor/strip_file_line_range/parse_file_line_range and
+Fuzzy.go/single_score (lib/fuzzy.ml + lib/fuzzy_accents.ml),
+none ported as crates. The SLA port mirrors them locally in
+sla/crates/tui_input/src/tui_input.sla: graphemes/
+grapheme_width/string_width/wrap_rows + range tables via the
+tui crate mirror, wrap_cursor and parse/strip_file_line_range
+transcribed from lib/tui_util.ml, and the fuzzysort core +
+accent fold table via the worktree_wire mirror generalized to
+Fuzzy.go's keys/threshold/limit and the two score_fn shapes
+tui_input uses (identity for rank_files, prefix/alias
+doubling for filter_options). The oracle compiles the real
+lib/fuzzy.ml + lib/fuzzy_accents.ml and a verbatim Tui_util
+stub face (tests/tui_util_stub.ml, line ranges recorded in
+its header). When tui_util/fuzzy land as crates, delete the
+mirrors and align.
+
+## AD3-tui_input-2. Editor host injection (tui_input)
+
+editor_command/open_editor read $VISUAL/$EDITOR, the temp
+dir, the wall clock (temp <millis>.md name), spawn the editor
+inheriting stdio, and suspend/resume around it. The SLA port
+injects all of it through TiEditorHost (visual/editor,
+temp_dir, now_ms, write_error, spawn_error, exit_kind/code,
+file_content) and returns TiEditorOut (kind ok-none/ok-some/
+error/raised-Failure, text, file, argv, suspended/resumed/
+removed, written). The oracle runs real editor scripts
+(edit/empty/exit-3/kill/missing/multi-word) and scripts the
+same outcomes into the harness; the signal case carries the
+OCaml signal number (-7 for SIGKILL) the original prints.
+The write-failure Failure path is modeled (kind 3) but not
+differentially covered: it needs an unwritable temp dir,
+which Filename.get_temp_dir_name does not offer
+deterministically. cwd is accepted and ignored, as in the
+original.
+
+## AD3-tui_input-3. Escaping exceptions / in-domain state (tui_input)
+
+SLA has no exceptions: open_editor's write Failure is
+TiEditorOut kind 3 and parse_file_line_range's int_of_string
+overflow is TiLineRange.raised (message "int_of_string",
+verified against the oracle; internal strip/filter callers
+assume in-domain queries). Other entry points assume the
+in-domain state callers construct (cursor/anchor/chip ranges
+inside the text, valid UTF-8 at cp_at offsets); the original
+raises Invalid_argument outside that domain and the port
+does not model those raises. Representation mappings: mode/
+mention_kind/option_kind/autocomplete_mode/action/key are
+kind-tagged i64 + payload fields, float scores are u64 bit
+patterns (G6), optional arguments become explicit
+Option/bool parameters (create/of_text/completion_option/
+insert_file_chip/insert_pasted_chip).
+
+## AD3-tui_input-4. Native leg pending (tui_input)
+
+The oracle (8172 lines) and dump-sa (~580k SA lines) are
+verified locally; tests/run_tui_input_objdiff.sh is written
+(8-chunk build-asm like blob_store) but the native leg has
+not been run pending bear SA release. This is WIP, not PASS:
+no native differential result is claimed.
