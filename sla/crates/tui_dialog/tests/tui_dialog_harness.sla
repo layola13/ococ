@@ -1394,7 +1394,7 @@ fn h_section_mouse() {
     let i: i64 = 0;
     while i < len(cells) {
         let result: Option<i64> = dg_footer_action_at(80, 24, &state, lay.box_x + cells[i].x + 1, footer_y + cells[i].row);
-        h_out(h_name("footer_action_at.cell", i), h_opt_int_s2(result));
+        h_out(str_cat(h_s("footer_action_at.cell"), dg_i64_str(i)), h_opt_int_s2(result));
         i = i + 1;
     }
     h_out(h_s("footer_action_at.above"), h_opt_int_s2(dg_footer_action_at(80, 24, &state, lay.box_x, 0)));
