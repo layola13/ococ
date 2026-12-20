@@ -2652,3 +2652,84 @@ reassigned in the loop merges i64/u32 tracked types at the
 merge (u32/i64)"). carry is now u64 (value stays < 2^32, push
 casts back to u32); semantics unchanged. This blocks every crate
 importing generation via free_models, not just catalog_fetch.
+
+## AD1 provider_zai_venice: injected base bodies / message lowering
+
+`provider_zai_venice` does not port `Provider_openai.body`,
+`Provider_openai.lower_message`, or `Provider_anthropic.body`
+(those crates do not exist yet). The SLA functions take the base
+body as an injected `Json` plus the request facts the dialect code
+actually reads (ZAI chat: model + tools-nonempty; Venice:
+request max_tokens). Chat messages are carried as pre-lowered
+`Json`; the oracle stub makes `Provider_openai.message =
+Message.json` with identity lowering. The Anthropic base is
+injected already thinking-stripped; the oracle stub prepends a
+`("thinking", String t)` marker when thinking is present so a
+failure to strip it in the real module would be observable.
+Dialect-side field rewriting/merging on top of the injected base
+is differentially pinned; base construction itself is not covered
+by this crate.
+
+## AD2 provider_zai_venice: SSE framing injected as payload list
+
+`Stream.parse_all` framing is not ported in this crate. The
+oracle runs the real `lib/stream.ml`; the SLA harness supplies
+the payload list `parse_all` produces for the same SSE body.
+Delegate cases pin the framing outcomes the dialect depends on
+(`[DONE]` retention/terminal truncation, comments, `null`,
+keepalive, multiline data, Anthropic event filtering, incomplete
+trailing event discard) from the oracle side; SLA-side framing
+remains uncovered until a stream crate lands. `Stream.Json`
+parsing (`parse_opt`) is reproduced locally in the crate,
+including surrogate-pair handling and trailing-character
+rejection, with a local recursion depth cap of 10000 that the
+original does not have.
+
+## AD3 provider_zai_venice: scripted shared stream parser / delegates
+
+`Provider_openai` parser (`create_parser`/`step`/`finish_events`/
+`parse_sse`) and `Provider_anthropic.parse_sse` are not ported.
+Both sides use a scripted shared-parser model: `step` echoes the
+rewritten payload as a text-delta carrying native
+`{"metadataKey":...}` plus scripted events, so Venice delta
+rewriting, reasoning visibility, usage rewrite and metadata key
+are observable; scripts can set reasoning-open/finished, add
+tool index-to-id mappings, and return step errors.
+`finish_events` returns scripted events/error. Delegate
+`parse_sse` echoes metadata key, include_raw and framed payloads
+as one raw event; the Anthropic stub keeps the verbatim
+`sse_events` list and the original include_raw framing branch.
+Turn events are represented as `Json` objects
+(`{"kind":...}`, `native` present iff Some); `finish_details`
+is simplified to string and `usage` to `Message.json` in the
+oracle stub because the dialect module does not inspect them.
+Venice-side decoration/capture logic is differentially pinned
+against this model; the real shared parser behavior is not.
+
+## AD4 provider_zai_venice: classify face only
+
+`Provider_openai.classify` (full provider-error classification)
+is not ported. Both sides set only `message`,
+`problem = "unknown"` and `body = raw_body`, mirroring what the
+Venice call site supplies (`~message`, `~raw_body`); all other
+error fields are None. Error-message construction from the
+payload (including issues/path formatting) is differentially
+pinned; classification beyond the unknown face is not covered.
+
+## AD5 provider_zai_venice: representation / numeric approximations
+
+Float options are carried as `Option<u64>` IEEE bit patterns
+(existing SLA convention). JSON number parsing goes through the
+json crate's `jsone_parse_number_bits` after an OCaml-63-bit
+`int_of_string_opt` mirror, so hard float-parsing edge cases may
+differ from OCaml `float_of_string_opt` beyond the differentially
+pinned cases; float printing reproduces `%.1f`/`%g` locally
+(bignum decimal expansion) and is pinned on the harness cases
+only. `supports_tool_streaming` accumulates version components
+in `i64` where OCaml `int` wraps at 63 bits, so absurd model IDs
+with huge numeric components can differ. Messages are carried as
+`Json` with marker objects (`__pz_tool_file`, `__pz_assistant`)
+decoded by the lowering functions; a pre-lowered chat message
+containing those marker fields would be misclassified. Missing
+json-crate helpers are local to this crate; `json.sla` is
+unchanged.
