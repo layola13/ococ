@@ -11,14 +11,66 @@
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/tui_input"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-ad3/tui_input}"
-HOME_TC="$HOME/workspace/toolchain/root/usr"
+# Tool locations are machine-specific: env override wins, the
+# defaults probe the known layouts so the script runs unchanged
+# on the runner (toolchain-ocaml-4.14.1) and locally
+# (toolchain). The old defaults hard-coded one machine's
+# ~/workspace/toolchain + ~/workspace/ocaml-sci-merge +
+# ~/workspace/v_extends evidence dir, which do not exist on
+# other machines and surfaced only as a late BUILD FAILED.
+EVIDENCE="${EVIDENCE:-$REPO_ROOT/.tmp/tui_input-evidence}"
+if [ -z "${HOME_TC:-}" ]; then
+  for cand in "$HOME/workspace/toolchain-ocaml-4.14.1/root/usr" \
+              "$HOME/workspace/toolchain/root/usr"; do
+    if [ -x "$cand/bin/ocamlc.opt" ]; then HOME_TC="$cand"; break; fi
+  done
+  HOME_TC="${HOME_TC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr}"
+fi
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
-SA="${SA:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}"
-export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
+# test_sla / SA live in an ocaml-sci checkout whose directory
+# name varies per machine; probe the known names next to $HOME
+# and next to this repo, per tool.
+probe_tool() { # $1 = path under _build/default, $2 = fallback
+  for root in "$HOME/workspace/ocaml-sci-merge" \
+              "$REPO_ROOT/../ocaml-sci-merge" \
+              "$HOME/workspace/ocaml-sci" \
+              "$REPO_ROOT/../ocaml-sci"; do
+    if [ -x "$root/_build/default/$1" ]; then
+      echo "$root/_build/default/$1"; return
+    fi
+  done
+  echo "$2"
+}
+TEST_SLA="${TEST_SLA:-$(probe_tool test/test_sla.exe \
+  "$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe")}"
+SA="${SA:-$(probe_tool bin/main.exe \
+  "$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe")}"
+# Derive OCAMLLIB from the chosen ocamlc so an OCAMLC override
+# does not silently pair with another toolchain's stdlib.
+if [ -z "${OCAMLLIB:-}" ]; then
+  ocaml_lib="$(dirname "$(dirname "$OCAMLC")")/lib/ocaml"
+  if [ -d "$ocaml_lib" ]; then OCAMLLIB="$ocaml_lib";
+  else OCAMLLIB="$HOME_TC/lib/ocaml"; fi
+fi
+export OCAMLLIB
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
+# Preflight: name the missing tool and its env knob up front
+# instead of failing deep in a leg with a bare BUILD FAILED.
+# SA is only needed for the native leg, so it warns here and
+# is re-checked before build-asm (SKIP_NATIVE=1 stops after
+# the oracle + dump-sa legs).
+missing=0
+for tool in "OCAMLC:$OCAMLC" "OCAMLRUN:$OCAMLRUN" "TEST_SLA:$TEST_SLA"; do
+  if [ ! -x "${tool#*:}" ]; then
+    echo "MISSING TOOL ${tool%%:*}: ${tool#*:} (set ${tool%%:*} or HOME_TC)"
+    missing=1
+  fi
+done
+[ "$missing" -eq 0 ] || exit 1
+if [ ! -x "$SA" ]; then
+  echo "WARNING SA not found: $SA (set SA; native leg will fail)"
+fi
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -44,6 +96,15 @@ step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tui_input_harness.sla" \
   > "$WORK/unit.sa" 2> "$EVIDENCE/tui_input_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/tui_input_dump.err"; exit 1; }
+step "dump-sa lines: $(wc -l < "$WORK/unit.sa")"
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then
+  echo "SKIP_NATIVE=1: oracle + dump-sa legs done, native leg not run"
+  exit 0
+fi
+if [ ! -x "$SA" ]; then
+  echo "MISSING TOOL SA: $SA (set SA to the bear SA main.exe)"
+  exit 1
+fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()
@@ -123,7 +184,7 @@ SA_NO_INLINE=1 timeout 3600 "$SA" build-asm \
   "$WORK/chunks/chunk6.sa" "$WORK/chunks/chunk7.sa" \
   --object --jobs 4 --out-dir "$WORK/chunkout" \
   2> "$EVIDENCE/tui_input_build.err" \
-  || { echo "BUILD FAILED"; tail -8 "$EVIDENCE/tui_input_build.err"; exit 1; }
+  || { echo "BUILD FAILED (SA=$SA)"; tail -8 "$EVIDENCE/tui_input_build.err"; exit 1; }
 for i in 0 1 2 3 4 5 6 7; do
   as -o "$WORK/chunkout/chunk$i.o" "$WORK/chunkout/chunk$i.s" \
     || { echo "ASSEMBLE FAILED chunk$i"; exit 1; }
