@@ -2931,3 +2931,60 @@ digit; probed intparse01-intparse23) except the negative
 overflow edge: OCaml accepts -4611686018427387904
 (min_int), the helper's magnitude limit rejects it; the
 fixed-width substrings parse_iso_ms reads cannot reach it.
+## ADnext-tui-1. Tui_theme/Tui_util/Message/Session faces (batch AD-next, tui)
+
+Tui_theme, Tui_util, Message and Session are not ported as
+crates yet; tui mirrors locally the closure lib/tui.ml
+reaches: Tui_theme color/of_hex/hue_get/tint/decrease/style
+plus the dark/light token closure (hue scales, categorical,
+text_base/text_muted, background_base/
+background_raised_base, border_base,
+text_feedback_warning.base -- other theme tokens are not
+mirrored, a custom theme is modeled by these fields only);
+Tui_util string_width/take_width/graphemes/grapheme_width
+(verbatim range tables via the tui_dialogs mirror),
+wrap_rows, the abbreviate_home closure,
+format_context_usage/locale_number, clamp_terminal_size;
+Message as kind + text_of result + assistant tokens option
+(assistant text carries the content Text concatenation);
+Session as a message list with history/count/add_user. The
+oracle drives real lib/tui.ml with real tui_theme/tui_util
+and face stubs for message/session/notty_unix. When those
+crates land, delete the mirrors and align.
+
+## ADnext-tui-2. Host surfaces injected (batch AD-next, tui)
+
+Random placeholder_index (create and the run tty
+transcript; the transcript's placeholder text is normalized
+both sides), HOME/COLUMNS/LINES env, Notty winsize (oracle
+stub reads TUI_WINSIZE), the git_branch filesystem
+(TuFsEntry list mirroring the oracle's /tmp/tui_oracle_root
+tree; content None models an open failure), stdin bytes for
+read_key, stdin lines for run's non-tty path, and the run
+tty loop as a transcript over injected keys/winsize/env/fs
+(oracle side is a real pty at 80x24 with scripted keys).
+tcsetattr/termios raw-mode setting itself, Unix.read error
+paths, and run's exception-restore path are host surface
+and not modeled.
+
+## ADnext-tui-3. Escaping exceptions as raised flags (batch AD-next, tui)
+
+placeholder_text (negative index, Invalid_argument),
+agent_color (empty categorical Division_by_zero, negative
+index Invalid_argument, missing hue step Not_found) and
+logo_line (negative Invalid_argument, past-end Failure)
+return raised+kind flags. The render chain
+(prompt_lines/footer_line/render/run) assumes the in-domain
+state the original callers construct (placeholder_index >=
+0, non-empty categorical with a 400 step, purple 400
+present); rendering an out-of-domain state raises in the
+original and is not differentially covered.
+
+## ADnext-tui-4. locale_number domain (batch AD-next, tui)
+
+tu_locale_number mirrors Tui_util.locale_number only over
+float_of_int tokens, the sole call shape
+format_context_usage makes: %.1f via exact round-half-even
+(tu_format_1f), the integer branch via int_of_float.
+Non-integer inputs (string_of_float branch) are unreachable
+from tui.ml and not mirrored.

@@ -1,0 +1,3014 @@
+// Tui -- SLA port of lib/tui.ml (693 lines): TUI shell layout
+// (home logo/prompt/footer, message lines), pure key step, raw
+// terminal loop. Rendering is a pure function of state.
+//
+// Representation mappings (behavior identical):
+//   - OCaml string -> Str (str_util); string list -> Vec<Str>;
+//     mode Normal/Shell -> i64 0/1; key/action -> kind i64 +
+//     text Str; float token fields -> f64 bits (u64), GAPS G6.
+//   - Unported dependencies mirrored locally (GAPS
+//     ADnext-tui-1): Tui_theme color/of_hex/hue_get/tint/
+//     decrease/style plus the dark/light token closure tui.ml
+//     reaches (hue scales, categorical, text_base/text_muted,
+//     background_base/background_raised_base, border_base,
+//     text_feedback_warning.base); Tui_util string_width/
+//     take_width/graphemes/grapheme_width (verbatim range
+//     tables via the tui_dialogs mirror), wrap_rows,
+//     abbreviate_home closure, format_context_usage/
+//     locale_number, clamp_terminal_size; Message face
+//     (kind + text_of result + assistant tokens option) and
+//     Session face (message list, history/count/add_user).
+//   - Host surfaces injected (ADnext-tui-2): Random
+//     placeholder_index, HOME/COLUMNS/LINES env, Notty winsize,
+//     git_branch filesystem, stdin bytes/lines, tty transcript.
+//   - Escaping exceptions modeled as raised flags at the
+//     direct entry points that can raise on modeled inputs
+//     (placeholder_text, agent_color, logo_line); the render
+//     chain assumes the in-domain state the original callers
+//     construct (ADnext-tui-3).
+@import "../../str_util/src/str_util.sla"
+@import "../../float_bits_util/src/float_bits_util.sla"
+
+// ---------- small helpers ----------
+
+fn tu_s(s: string) -> Str { return str_from_string(s); }
+
+fn tu_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+
+fn tu_cat3(a: Str, b: Str, c: Str) -> Str {
+    return str_cat(str_cat(a, b), c);
+}
+
+fn tu_len(s: Str) -> i64 { return s.len as i64; }
+
+fn tu_byte_at(s: Str, i: i64) -> i64 { return str_byte(s, i as u64); }
+
+fn tu_sub(s: Str, start: i64, count: i64) -> Str {
+    return str_sub(s, start as u64, count as u64);
+}
+
+fn tu_slice(s: Str, start: i64, stop: i64) -> Str {
+    return str_sub(s, start as u64, (stop - start) as u64);
+}
+
+fn tu_i64_str(n: i64) -> Str {
+    if n == 0 { return tu_s("0"); };
+    let neg: bool = n < 0;
+    let v: i64 = n;
+    if neg { v = 0 - n; };
+    let digits: Vec<u8> = Vec::new();
+    while v > 0 {
+        digits.push((48 + (v % 10)) as u8);
+        v = v / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45 as u8); };
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+fn tu_str_list0() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    return v;
+}
+
+fn tu_str_list1(a: string) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(tu_s(a));
+    return v;
+}
+
+fn tu_str_list2(a: string, b: string) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(tu_s(a));
+    v.push(tu_s(b));
+    return v;
+}
+
+fn tu_str_list3(a: string, b: string, c: string) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(tu_s(a));
+    v.push(tu_s(b));
+    v.push(tu_s(c));
+    return v;
+}
+
+fn tu_str_list4(a: string, b: string, c: string, d: string) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(tu_s(a));
+    v.push(tu_s(b));
+    v.push(tu_s(c));
+    v.push(tu_s(d));
+    return v;
+}
+
+fn tu_repeat(ch: i64, n: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < n {
+        out.push(ch as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn tu_spaces(n: i64) -> Str { return tu_repeat(32, n); }
+
+fn tu_join(parts: &Vec<Str>, sep: Str) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(parts) {
+        if i > 0 { out = str_cat(out, sep); };
+        out = str_cat(out, parts[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tu_opt_value(v: Option<Str>, default: Str) -> Str {
+    return match v {
+        Option::None => { default },
+        Option::Some(s) => { s },
+    };
+}
+
+fn tu_clone_opt_str(v: Option<Str>) -> Option<Str> {
+    return match v {
+        Option::None => { Option::None },
+        Option::Some(s) => { Option::Some(s) },
+    };
+}
+
+fn tu_max_i64(a: i64, b: i64) -> i64 {
+    if a > b { return a; }
+    return b;
+}
+
+fn tu_min_i64(a: i64, b: i64) -> i64 {
+    if a < b { return a; }
+    return b;
+}
+
+fn tu_lower_byte(c: i64) -> i64 {
+    if c >= 65 && c <= 90 { return c + 32; };
+    return c;
+}
+
+// String.trim trims ' ', '\t', '\n', '\r', '\012'.
+fn tu_is_trim_byte(b: i64) -> bool {
+    return b == 32 || b == 9 || b == 10 || b == 13 || b == 12;
+}
+
+fn tu_trim(s: Str) -> Str {
+    let lo: i64 = 0;
+    while lo < tu_len(s) && tu_is_trim_byte(tu_byte_at(s, lo)) {
+        lo = lo + 1;
+    }
+    let hi: i64 = tu_len(s);
+    while hi > lo && tu_is_trim_byte(tu_byte_at(s, hi - 1)) {
+        hi = hi - 1;
+    }
+    return tu_slice(s, lo, hi);
+}
+
+// OCaml int_of_string_opt (prompt_attach pa_ mirror): optional
+// sign, 0x/0o/0b, underscores after the first digit; decimal
+// range [-2^62, 2^62-1], non-decimal 63-bit sign extension.
+fn tu_digit_value(c: i64) -> i64 {
+    if c >= 48 && c <= 57 { return c - 48; };
+    if c >= 97 && c <= 122 { return c - 87; };
+    if c >= 65 && c <= 90 { return c - 55; };
+    return -1;
+}
+
+fn tu_int_of_string_opt(s: Str) -> Option<i64> {
+    let n: i64 = tu_len(s);
+    if n == 0 { return Option::None; };
+    let i: i64 = 0;
+    let neg: bool = false;
+    if tu_byte_at(s, 0) == 45 { neg = true; i = 1; }
+    else if tu_byte_at(s, 0) == 43 { i = 1; };
+    if i >= n { return Option::None; };
+    let base: i64 = 10;
+    if i + 1 < n && tu_byte_at(s, i) == 48 {
+        let p: i64 = tu_lower_byte(tu_byte_at(s, i + 1));
+        if p == 120 { base = 16; i = i + 2; }
+        else if p == 111 { base = 8; i = i + 2; }
+        else if p == 98 { base = 2; i = i + 2; };
+    };
+    if i >= n { return Option::None; };
+    let first: i64 = tu_digit_value(tu_byte_at(s, i));
+    if first < 0 || first >= base { return Option::None; };
+    let acc: u64 = 0;
+    let bad: bool = false;
+    while i < n && !bad {
+        let c: i64 = tu_byte_at(s, i);
+        if c == 95 {
+            i = i + 1;
+        } else {
+            let d: i64 = tu_digit_value(c);
+            if d < 0 || d >= base {
+                bad = true;
+            } else {
+                let limit: u64 = 9223372036854775807;
+                if acc > (limit - (d as u64)) / (base as u64) {
+                    bad = true;
+                } else {
+                    acc = acc * (base as u64) + (d as u64);
+                    i = i + 1;
+                };
+            };
+        };
+    }
+    if bad { return Option::None; };
+    if base == 10 {
+        if neg {
+            if acc > 4611686018427387904 { return Option::None; };
+            return Option::Some(0 - (acc as i64));
+        };
+        if acc > 4611686018427387903 { return Option::None; };
+        return Option::Some(acc as i64);
+    };
+    let signed: i64 = acc as i64;
+    if acc >= 4611686018427387904 {
+        signed = (acc as i64) - 9223372036854775807 - 1;
+    };
+    if neg {
+        let r: i64 = 0 - signed;
+        if r > 4611686018427387903 { r = r - 9223372036854775807 - 1; };
+        if r < 0 - 4611686018427387904 { r = r + 9223372036854775807 + 1; };
+        return Option::Some(r);
+    };
+    return Option::Some(signed);
+}
+
+// Filename (Unix) mirrors (prompt_attach pa_ precedent).
+fn tu_is_relative(path: Str) -> bool {
+    if path.len == 0 { return true; };
+    return tu_byte_at(path, 0) != 47;
+}
+
+fn tu_concat(dir: Str, file: Str) -> Str {
+    if dir.len == 0 { return file; };
+    if tu_byte_at(dir, tu_len(dir) - 1) == 47 { return tu_cat(dir, file); };
+    return tu_cat3(dir, tu_s("/"), file);
+}
+
+fn tu_rindex(s: Str, c: i64) -> i64 {
+    let i: i64 = tu_len(s) - 1;
+    let found: i64 = -1;
+    while i >= 0 && found < 0 {
+        if tu_byte_at(s, i) == c { found = i; };
+        i = i - 1;
+    }
+    return found;
+}
+
+fn tu_dirname(path: Str) -> Str {
+    let n: i64 = tu_len(path);
+    if n == 0 { return tu_s("."); };
+    let b: i64 = n;
+    while b > 0 && tu_byte_at(path, b - 1) == 47 { b = b - 1; };
+    if b == 0 { return tu_s("/"); };
+    let i: i64 = tu_rindex(tu_slice(path, 0, b), 47);
+    if i < 0 { return tu_s("."); };
+    if i == 0 { return tu_s("/"); };
+    let e: i64 = i;
+    while e > 0 && tu_byte_at(path, e - 1) == 47 { e = e - 1; };
+    if e == 0 { return tu_s("/"); };
+    return tu_slice(path, 0, e);
+}
+
+// ---------- float helpers ----------
+
+// OCaml int_of_float (63-bit): trunc toward zero, wrap modulo
+// 2^63 into [-2^62, 2^62); NaN or |f| >= 2^63 yields 0
+// (form_elicitation fe_ mirror, probed OCaml 4.14.1).
+fn tu_int_of_float(f: f64) -> i64 {
+    let lim: f64 = 9223372036854775808.0;
+    if !(f >= (0.0 - lim) && f < lim) { return 0; };
+    let t: i64 = f as i64;
+    return (t << 1) >> 1;
+}
+
+// OCaml Float.round: nearest, halfway away from zero
+// (free_models fm_ mirror).
+fn tu_float_round(x: f64) -> f64 {
+    if x != x { return x; };
+    if x > 1.7976931348623157e308 || x < -1.7976931348623157e308 { return x; };
+    let ax: f64 = x;
+    if ax < 0.0 { ax = 0.0 - ax; };
+    if ax >= 4503599627370496.0 { return x; };
+    let n: i64 = ax as i64;
+    let frac: f64 = ax - (n as f64);
+    let r: i64 = n;
+    if frac >= 0.5 { r = n + 1; };
+    let out: f64 = r as f64;
+    if x < 0.0 { return 0.0 - out; };
+    return out;
+}
+
+struct TuFParts {
+    m: u64,
+    e: i64,
+}
+
+fn tu_f64_parts(f: f64) -> TuFParts {
+    let bits: u64 = f64_to_bits(f);
+    let exp_field: u64 = (bits >> 52) & 2047;
+    let frac: u64 = bits & 4503599627370495;
+    if exp_field == 0 {
+        return TuFParts { m: frac, e: -1074 };
+    };
+    return TuFParts { m: frac | 4503599627370496, e: (exp_field as i64) - 1075 };
+}
+
+fn tu_double_digits(digits: Str) -> Str {
+    let out: Str = str_empty();
+    let carry: i64 = 0;
+    let i: i64 = tu_len(digits) - 1;
+    while i >= 0 {
+        let v: i64 = (tu_byte_at(digits, i) - 48) * 2 + carry;
+        carry = v / 10;
+        out = str_cat(tu_i64_str(v % 10), out);
+        i = i - 1;
+    }
+    if carry > 0 {
+        out = str_cat(tu_s("1"), out);
+    };
+    return out;
+}
+
+// Printf "%.1f": exact round-half-even of value*10 as a
+// decimal string (tui_dialogs td_format_2f pattern; a = m*2^e
+// so a*10 = m*5 * 2^(e+1)). inf/nan spell as C printf.
+fn tu_format_1f(value: f64) -> Str {
+    let bits: u64 = f64_to_bits(value);
+    let neg: bool = (bits >> 63) == 1;
+    let exp_field: u64 = (bits >> 52) & 2047;
+    let frac_field: u64 = bits & 4503599627370495;
+    if exp_field == 2047 {
+        if frac_field != 0 {
+            if neg { return tu_s("-nan"); };
+            return tu_s("nan");
+        };
+        if neg { return tu_s("-inf"); };
+        return tu_s("inf");
+    };
+    let a: f64 = value;
+    if neg { a = 0.0 - value; };
+    let parts: TuFParts = tu_f64_parts(a);
+    let scaled: u64 = parts.m * 5;
+    let shift: i64 = parts.e + 1;
+    let digits: Str = tu_s("0");
+    if shift >= 0 {
+        digits = tu_i64_str(scaled as i64);
+        let k: i64 = 0;
+        while k < shift {
+            digits = tu_double_digits(digits);
+            k = k + 1;
+        }
+    } else {
+        let sh: i64 = 0 - shift;
+        if sh < 64 {
+            let q: u64 = scaled >> (sh as u64);
+            let dropped: u64 = scaled & ((1 << (sh as u64)) - 1);
+            let halfway: u64 = 1 << ((sh - 1) as u64);
+            if dropped > halfway || (dropped == halfway && q % 2 == 1) {
+                q = q + 1;
+            };
+            digits = tu_i64_str(q as i64);
+        };
+    };
+    while digits.len < 2 {
+        digits = str_cat(tu_s("0"), digits);
+    }
+    let out: Str = str_empty();
+    if neg { out = tu_s("-"); };
+    out = str_cat(out, str_sub(digits, 0, digits.len - 1));
+    out = str_cat(out, tu_s("."));
+    out = str_cat(out, str_sub(digits, digits.len - 1, 1));
+    return out;
+}
+
+// ---------- Tui_theme mirror (tui.ml closure) ----------
+
+struct TuColor {
+    r: i64,
+    g: i64,
+    b: i64,
+    a: i64,
+}
+
+fn tu_clamp_channel(v: i64) -> i64 {
+    return tu_max_i64(0, tu_min_i64(255, v));
+}
+
+fn tu_rgb(r: i64, g: i64, b: i64) -> TuColor {
+    return TuColor {
+        r: tu_clamp_channel(r),
+        g: tu_clamp_channel(g),
+        b: tu_clamp_channel(b),
+        a: 255,
+    };
+}
+
+fn tu_transparent() -> TuColor {
+    return TuColor { r: 0, g: 0, b: 0, a: 0 };
+}
+
+fn tu_color_eq(x: TuColor, y: TuColor) -> bool {
+    return x.r == y.r && x.g == y.g && x.b == y.b && x.a == y.a;
+}
+
+// Tui_theme.hex_digit: -1 models the Invalid_argument raise.
+fn tu_hex_digit(c: i64) -> i64 {
+    if c >= 48 && c <= 57 { return c - 48; };
+    if c >= 97 && c <= 102 { return c - 87; };
+    if c >= 65 && c <= 90 { return c - 55; };
+    return -1;
+}
+
+// Tui_theme.of_hex: None models Invalid_argument.
+fn tu_of_hex(s: Str) -> Option<TuColor> {
+    if str_equal(s, tu_s("transparent")) {
+        return Option::Some(tu_transparent());
+    };
+    if tu_len(s) < 2 || tu_byte_at(s, 0) != 35 {
+        return Option::None;
+    };
+    let digits: Str = tu_sub(s, 1, tu_len(s) - 1);
+    let nd: i64 = tu_len(digits);
+    if nd != 3 && nd != 4 && nd != 6 && nd != 8 {
+        return Option::None;
+    };
+    let vals: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    let bad: bool = false;
+    while i < nd {
+        let d: i64 = tu_hex_digit(tu_byte_at(digits, i));
+        if d < 0 { bad = true; };
+        vals.push(d);
+        i = i + 1;
+    }
+    if bad { return Option::None; };
+    if nd == 3 {
+        return Option::Some(tu_rgb(vals[0] * 17, vals[1] * 17, vals[2] * 17));
+    };
+    if nd == 4 {
+        let c: TuColor = tu_rgb(vals[0] * 17, vals[1] * 17, vals[2] * 17);
+        c.a = vals[3] * 17;
+        return Option::Some(c);
+    };
+    let c: TuColor = tu_rgb(
+        vals[0] * 16 + vals[1], vals[2] * 16 + vals[3],
+        vals[4] * 16 + vals[5]);
+    if nd == 8 {
+        c.a = vals[6] * 16 + vals[7];
+    };
+    return Option::Some(c);
+}
+
+// Hue scale: (step, color) association list, List.assoc order.
+struct TuHueStep {
+    step: i64,
+    color: TuColor,
+}
+
+// kind: 0 none 1 Invalid_argument 2 Failure 3 Not_found
+// 4 Division_by_zero.
+struct TuColorResult {
+    raised: bool,
+    kind: i64,
+    color: TuColor,
+}
+
+// Tui_theme.hue_get: raised models List.assoc Not_found.
+fn tu_hue_get(scale: &Vec<TuHueStep>, step: i64) -> TuColorResult {
+    let i: i64 = 0;
+    while i < len(scale) {
+        if scale[i].step == step {
+            return TuColorResult { raised: false, kind: 0, color: scale[i].color };
+        };
+        i = i + 1;
+    }
+    return TuColorResult { raised: true, kind: 3, color: tu_transparent() };
+}
+
+fn tu_scale(hexes: Vec<Str>) -> Vec<TuHueStep> {
+    let steps: Vec<i64> = Vec::new();
+    steps.push(100); steps.push(200); steps.push(300);
+    steps.push(400); steps.push(500); steps.push(600);
+    steps.push(700); steps.push(800); steps.push(900);
+    let out: Vec<TuHueStep> = Vec::new();
+    let i: i64 = 0;
+    while i < len(hexes) {
+        let c: TuColor = tu_transparent();
+        match tu_of_hex(hexes[i]) {
+            Option::Some(v) => { c = v; },
+            Option::None => {},
+        };
+        out.push(TuHueStep { step: steps[i], color: c });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tu_hex_list9(
+    a: string, b: string, c: string, d: string, e: string,
+    f: string, g: string, h: string, i: string) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(tu_s(a)); v.push(tu_s(b)); v.push(tu_s(c));
+    v.push(tu_s(d)); v.push(tu_s(e)); v.push(tu_s(f));
+    v.push(tu_s(g)); v.push(tu_s(h)); v.push(tu_s(i));
+    return v;
+}
+
+// Theme face: only the tokens tui.ml reaches.
+struct TuTheme {
+    hue_gray: Vec<TuHueStep>,
+    hue_blue: Vec<TuHueStep>,
+    hue_orange: Vec<TuHueStep>,
+    hue_purple: Vec<TuHueStep>,
+    hue_red: Vec<TuHueStep>,
+    hue_green: Vec<TuHueStep>,
+    categorical: Vec<Vec<TuHueStep>>,
+    text_base: TuColor,
+    text_muted: TuColor,
+    background_base: TuColor,
+    background_raised_base: TuColor,
+    border_base: TuColor,
+    warning_base: TuColor,
+}
+
+fn tu_hue_at(scale: &Vec<TuHueStep>, step: i64) -> TuColor {
+    return tu_hue_get(scale, step).color;
+}
+
+// lib/tui_theme.ml opencode Dark, reachable tokens verbatim.
+fn tu_theme_default() -> TuTheme {
+    let gray: Vec<TuHueStep> = tu_scale(tu_hex_list9(
+        "#ffffff", "#b0b0b0", "#808080", "#444444", "#303030",
+        "#202020", "#141414", "#101010", "#080808"));
+    let blue: Vec<TuHueStep> = tu_scale(tu_hex_list9(
+        "#f1f4ff", "#93a2b7", "#6d7a8d", "#7699fe", "#426097",
+        "#23344b", "#162333", "#0d1621", "#050a12"));
+    let orange: Vec<TuHueStep> = tu_scale(tu_hex_list9(
+        "#f6f0eb", "#b09c8d", "#807770", "#ecb081", "#896b50",
+        "#42372c", "#2c241d", "#1b1612", "#0d0907"));
+    let purple: Vec<TuHueStep> = tu_scale(tu_hex_list9(
+        "#f7f2ff", "#af9eba", "#7d7492", "#a383e2", "#685588",
+        "#3b3347", "#241e2c", "#130f18", "#0c080e"));
+    let red: Vec<TuHueStep> = tu_scale(tu_hex_list9(
+        "#fff2f2", "#b09492", "#90706f", "#ef6c6c", "#90494a",
+        "#4a2e2e", "#2e1f1f", "#1a1313", "#0d0909"));
+    let green: Vec<TuHueStep> = tu_scale(tu_hex_list9(
+        "#f1f1f1", "#c5cfc5", "#8f9c8f", "#9ee77a", "#499049",
+        "#2c422c", "#1f2e1f", "#131a13", "#090d09"));
+    let categorical: Vec<Vec<TuHueStep>> = Vec::new();
+    categorical.push(blue);
+    categorical.push(purple);
+    categorical.push(green);
+    categorical.push(orange);
+    categorical.push(red);
+    let warning: TuColor = tu_transparent();
+    match tu_of_hex(tu_s("#f5a742")) {
+        Option::Some(v) => { warning = v; },
+        Option::None => {},
+    };
+    let border: TuColor = tu_transparent();
+    match tu_of_hex(tu_s("#484848")) {
+        Option::Some(v) => { border = v; },
+        Option::None => {},
+    };
+    return TuTheme {
+        hue_gray: gray,
+        hue_blue: blue,
+        hue_orange: orange,
+        hue_purple: purple,
+        hue_red: red,
+        hue_green: green,
+        categorical: categorical,
+        text_base: tu_hue_at(&gray, 100),
+        text_muted: tu_hue_at(&gray, 300),
+        background_base: tu_hue_at(&gray, 900),
+        background_raised_base: tu_hue_at(&gray, 700),
+        border_base: border,
+        warning_base: warning,
+    };
+}
+
+// lib/tui_theme.ml opencode Light, reachable tokens verbatim.
+fn tu_theme_light() -> TuTheme {
+    let gray: Vec<TuHueStep> = tu_scale(tu_hex_list9(
+        "#101010", "#505050", "#808080", "#b5b5b5", "#e6e6e6",
+        "#eeeeee", "#f2f2f2", "#fafafa", "#ffffff"));
+    let blue: Vec<TuHueStep> = tu_scale(tu_hex_list9(
+        "#1b1f2e", "#6e7380", "#9ba1b2", "#6c8ffe", "#b9c9f5",
+        "#d3ddf8", "#eaf0ff", "#f4f7ff", "#fbfcff"));
+    let orange: Vec<TuHueStep> = tu_scale(tu_hex_list9(
+        "#2e241b", "#7d7670", "#afa49d", "#c4713a", "#e8c7ad",
+        "#f0dcce", "#fcf2ea", "#fdf8f4", "#fefdfb"));
+    let purple: Vec<TuHueStep> = tu_scale(tu_hex_list9(
+        "#231b2e", "#74707c", "#a29dae", "#9d78df", "#cdbee7",
+        "#e8e0f8", "#f0ebfa", "#f8f5fc", "#fcfbfe"));
+    let red: Vec<TuHueStep> = tu_scale(tu_hex_list9(
+        "#2e1b1b", "#7e6d6d", "#b09999", "#ec6262", "#eab8b8",
+        "#fbdada", "#fdeaea", "#fff6f6", "#fffbfb"));
+    let green: Vec<TuHueStep> = tu_scale(tu_hex_list9(
+        "#1b2e1b", "#6d7e6d", "#99b099", "#62ec62", "#b8eab8",
+        "#dafbda", "#eafdea", "#f6fff6", "#fbfffb"));
+    let categorical: Vec<Vec<TuHueStep>> = Vec::new();
+    categorical.push(blue);
+    categorical.push(purple);
+    categorical.push(green);
+    categorical.push(orange);
+    categorical.push(red);
+    let warning: TuColor = tu_transparent();
+    match tu_of_hex(tu_s("#d68c27")) {
+        Option::Some(v) => { warning = v; },
+        Option::None => {},
+    };
+    let border: TuColor = tu_transparent();
+    match tu_of_hex(tu_s("#b8b8b8")) {
+        Option::Some(v) => { border = v; },
+        Option::None => {},
+    };
+    return TuTheme {
+        hue_gray: gray,
+        hue_blue: blue,
+        hue_orange: orange,
+        hue_purple: purple,
+        hue_red: red,
+        hue_green: green,
+        categorical: categorical,
+        text_base: tu_hue_at(&gray, 100),
+        text_muted: tu_hue_at(&gray, 300),
+        background_base: tu_hue_at(&gray, 900),
+        background_raised_base: tu_hue_at(&gray, 700),
+        border_base: border,
+        warning_base: warning,
+    };
+}
+
+fn tu_esc_char() -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(27 as u8);
+    return str_from_vec(out);
+}
+
+// Tui_theme.style (dim/italic/underline never set by tui.ml):
+// one combined SGR sequence; disabled or empty passes plain.
+fn tu_style(
+    enabled: bool, fg: Option<TuColor>, bg: Option<TuColor>,
+    bold: bool, text: Str) -> Str {
+    if !enabled || text.len == 0 {
+        return text;
+    };
+    let params: Vec<Str> = Vec::new();
+    if bold {
+        params.push(tu_s("1"));
+    };
+    match fg {
+        Option::Some(c) => {
+            if c.a != 0 {
+                params.push(tu_cat3(
+                    tu_s("38;2;"), tu_i64_str(tu_clamp_channel(c.r)),
+                    tu_cat3(tu_s(";"), tu_i64_str(tu_clamp_channel(c.g)),
+                        tu_cat3(tu_s(";"),
+                            tu_i64_str(tu_clamp_channel(c.b)),
+                            tu_s("")))));
+            };
+        },
+        Option::None => {},
+    };
+    match bg {
+        Option::Some(c) => {
+            if c.a != 0 {
+                params.push(tu_cat3(
+                    tu_s("48;2;"), tu_i64_str(tu_clamp_channel(c.r)),
+                    tu_cat3(tu_s(";"), tu_i64_str(tu_clamp_channel(c.g)),
+                        tu_cat3(tu_s(";"),
+                            tu_i64_str(tu_clamp_channel(c.b)),
+                            tu_s("")))));
+            };
+        },
+        Option::None => {},
+    };
+    if len(params) == 0 {
+        return text;
+    };
+    return tu_cat3(
+        tu_cat3(tu_esc_char(), tu_s("["), tu_join(&params, tu_s(";"))),
+        tu_cat3(tu_s("m"), text,
+            tu_cat3(tu_esc_char(), tu_s("[0m"), tu_s(""))),
+        tu_s(""));
+}
+
+// Tui_theme.tint: overlay blended over base by alpha.
+fn tu_tint(base: TuColor, overlay: TuColor, alpha: f64) -> TuColor {
+    let a: f64 = alpha;
+    if a != a {
+        a = 0.0;
+    } else if a < 0.0 {
+        a = 0.0;
+    } else if a > 1.0 {
+        a = 1.0;
+    };
+    return tu_rgb(
+        tu_tint_mix(base.r, overlay.r, a),
+        tu_tint_mix(base.g, overlay.g, a),
+        tu_tint_mix(base.b, overlay.b, a));
+}
+
+fn tu_tint_mix(x: i64, y: i64, alpha: f64) -> i64 {
+    let v: f64 = (tu_clamp_channel(x) as f64)
+        + (((tu_clamp_channel(y) as f64)
+            - (tu_clamp_channel(x) as f64)) * alpha);
+    return tu_clamp_channel(tu_int_of_float(tu_float_round(v)));
+}
+
+// Tui_theme.shift: hue-sourced colors move along their scale
+// by whole steps, clamped; non-hue colors pass through. The
+// scales searched are gray/blue/orange/purple/red/green.
+fn tu_shift(theme: &TuTheme, color: TuColor, amount: i64) -> TuColor {
+    let scales: Vec<Vec<TuHueStep>> = Vec::new();
+    scales.push(theme.hue_gray);
+    scales.push(theme.hue_blue);
+    scales.push(theme.hue_orange);
+    scales.push(theme.hue_purple);
+    scales.push(theme.hue_red);
+    scales.push(theme.hue_green);
+    let steps: Vec<i64> = Vec::new();
+    steps.push(100); steps.push(200); steps.push(300);
+    steps.push(400); steps.push(500); steps.push(600);
+    steps.push(700); steps.push(800); steps.push(900);
+    let si: i64 = 0;
+    while si < len(scales) {
+        let scale: Vec<TuHueStep> = scales[si];
+        let index: i64 = -1;
+        let i: i64 = 0;
+        while i < len(scale) && index < 0 {
+            if tu_color_eq(scale[i].color, color) {
+                index = i;
+            };
+            i = i + 1;
+        }
+        if index >= 0 {
+            let clamped: i64 = tu_max_i64(
+                0, tu_min_i64(len(steps) - 1, index + amount));
+            return tu_hue_at(&scale, steps[clamped]);
+        };
+        si = si + 1;
+    }
+    return color;
+}
+
+fn tu_decrease(theme: &TuTheme, color: TuColor, amount: i64) -> TuColor {
+    return tu_shift(theme, color, 0 - amount);
+}
+
+// ---------- Tui_util width mirror ----------
+
+struct TuDecode {
+    cp: i64,
+    step: i64,
+}
+
+fn tu_byte(s: Str, i: i64) -> i64 {
+    return str_byte(s, i as u64);
+}
+
+// Tui_util.decode verbatim.
+fn tu_decode(s: Str, i: i64) -> TuDecode {
+    let n: i64 = s.len as i64;
+    let c: i64 = tu_byte(s, i);
+    if c < 128 {
+        return TuDecode { cp: c, step: 1 };
+    };
+    if c >= 194 && c < 224 && tu_cont(s, i + 1) {
+        return TuDecode { cp: ((c & 31) << 6) | (tu_byte(s, i + 1) & 63), step: 2 };
+    };
+    if c >= 224 && c < 240 && i + 2 < n && tu_cont(s, i + 1) && tu_cont(s, i + 2) {
+        let ok: bool = true;
+        if c == 224 && tu_byte(s, i + 1) < 160 {
+            ok = false;
+        };
+        if c == 237 && tu_byte(s, i + 1) >= 160 {
+            ok = false;
+        };
+        if ok {
+            return TuDecode { cp: ((c & 15) << 12) | ((tu_byte(s, i + 1) & 63) << 6) | (tu_byte(s, i + 2) & 63), step: 3 };
+        };
+    };
+    if c >= 240 && c <= 244 && i + 3 < n && tu_cont(s, i + 1) && tu_cont(s, i + 2) && tu_cont(s, i + 3) {
+        let ok: bool = true;
+        if c == 240 && tu_byte(s, i + 1) < 144 {
+            ok = false;
+        };
+        if c == 244 && tu_byte(s, i + 1) >= 144 {
+            ok = false;
+        };
+        if ok {
+            return TuDecode { cp: ((c & 7) << 18) | ((tu_byte(s, i + 1) & 63) << 12) | ((tu_byte(s, i + 2) & 63) << 6) | (tu_byte(s, i + 3) & 63), step: 4 };
+        };
+    };
+    return TuDecode { cp: 65533, step: 1 };
+}
+
+fn tu_cont(s: Str, j: i64) -> bool {
+    if j >= (s.len as i64) {
+        return false;
+    };
+    let b: i64 = tu_byte(s, j);
+    return b >= 128 && b < 192;
+}
+
+fn tu_in_ranges(cp: i64, ranges: Vec<i64>) -> bool {
+    let lo: i64 = 0;
+    let hi: i64 = len(ranges) / 2 - 1;
+    while lo <= hi {
+        let mid: i64 = (lo + hi) / 2;
+        let a: i64 = ranges[mid * 2];
+        let b: i64 = ranges[mid * 2 + 1];
+        if cp < a {
+            hi = mid - 1;
+        } else if cp > b {
+            lo = mid + 1;
+        } else {
+            return true;
+        };
+    }
+    return false;
+}
+
+fn tu_is_control(cp: i64) -> bool {
+    return (cp < 32 && cp != 13 && cp != 10)
+        || (cp >= 127 && cp <= 159)
+        || cp == 173 || cp == 1564 || cp == 6158
+        || cp == 8203 || (cp >= 8206 && cp <= 8207)
+        || (cp >= 8234 && cp <= 8238)
+        || (cp >= 8288 && cp <= 8292)
+        || (cp >= 8294 && cp <= 8303)
+        || cp == 65279 || (cp >= 65520 && cp <= 65531);
+}
+
+fn tu_is_virama(cp: i64) -> bool {
+    let v: Vec<i64> = Vec::new();
+    v.push(2381); v.push(2509); v.push(2637); v.push(2765); v.push(2881); v.push(3009); v.push(3149); v.push(3277); v.push(3381);
+    v.push(3405); v.push(4153); v.push(5953); v.push(5955); v.push(6981); v.push(43211); v.push(43395); v.push(43766); v.push(43777);
+    v.push(3769); v.push(3770); v.push(69817); v.push(70000); v.push(70003); v.push(70377); v.push(70512); v.push(70850); v.push(71103);
+    let i: i64 = 0;
+    while i < len(v) {
+        if v[i] == cp {
+            return true;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
+// jamo_class: 0=L 1=V 2=T 3=LV 4=LVT 5=Other (V checked
+// before T, as in lib/tui_util.ml).
+fn tu_jamo_class(cp: i64) -> i64 {
+    if (cp >= 4352 && cp <= 4447) || (cp >= 43360 && cp <= 43388) {
+        return 0;
+    };
+    if (cp >= 4448 && cp <= 4607) || (cp >= 55216 && cp <= 55238) {
+        return 1;
+    };
+    if (cp >= 4520 && cp <= 4607) || (cp >= 55243 && cp <= 55247) {
+        return 2;
+    };
+    if cp >= 44032 && cp <= 55203 {
+        if (cp - 44032) % 28 == 0 {
+            return 3;
+        };
+        return 4;
+    };
+    return 5;
+}
+
+fn tu_cp_width(cp: i64) -> i64 {
+    if cp < 768 {
+        if cp == 0 || tu_is_control(cp) {
+            return 0;
+        };
+        return 1;
+    };
+    if cp >= 19968 && cp <= 40959 {
+        return 2;
+    };
+    if cp == 8205 || cp == 8204 || tu_is_control(cp) {
+        return 0;
+    };
+    if tu_in_ranges(cp, tu_extend_ranges()) {
+        return 0;
+    };
+    if cp >= 4448 && cp <= 4607 {
+        return 0;
+    };
+    if tu_in_ranges(cp, tu_wide_ranges()) {
+        return 2;
+    };
+    if cp == 10697 {
+        return 2;
+    };
+    return 1;
+}
+
+struct TuCp {
+    cp: i64,
+    text: Str,
+}
+
+fn tu_codepoints(s: Str) -> Vec<TuCp> {
+    let out: Vec<TuCp> = Vec::new();
+    let i: i64 = 0;
+    while i < (s.len as i64) {
+        let d: TuDecode = tu_decode(s, i);
+        let text: Str = str_sub(s, i as u64, d.step as u64);
+        if d.cp == 65533 && d.step == 1 && tu_byte(s, i) >= 128 {
+            let buf: Vec<u8> = Vec::new();
+            buf.push(239 as u8);
+            buf.push(191 as u8);
+            buf.push(189 as u8);
+            text = str_from_vec(buf);
+        };
+        out.push(TuCp { cp: d.cp, text: text });
+        i = i + d.step;
+    }
+    return out;
+}
+
+fn tu_grapheme_width(g: Str) -> i64 {
+    let cps: Vec<TuCp> = tu_codepoints(g);
+    let has_zwj: bool = false;
+    let has_keycap: bool = false;
+    let has_vs16: bool = false;
+    let has_ri: bool = false;
+    let has_picto: bool = false;
+    let sum: i64 = 0;
+    let i: i64 = 0;
+    while i < len(cps) {
+        let cp: i64 = cps[i].cp;
+        if cp == 8205 {
+            has_zwj = true;
+        };
+        if cp == 8419 {
+            has_keycap = true;
+        };
+        if cp == 65039 {
+            has_vs16 = true;
+        };
+        if cp >= 127462 && cp <= 127487 {
+            has_ri = true;
+        };
+        if tu_in_ranges(cp, tu_pictographic_ranges()) {
+            has_picto = true;
+        };
+        sum = sum + tu_cp_width(cp);
+        i = i + 1;
+    }
+    if has_zwj {
+        return 2;
+    };
+    if has_keycap {
+        return 2;
+    };
+    if has_vs16 {
+        if has_picto {
+            return 2;
+        };
+        return sum;
+    };
+    if has_ri {
+        return 2;
+    };
+    return sum;
+}
+
+fn tu_strip_ansi(s: Str) -> Str {
+    let buf: Vec<u8> = Vec::new();
+    let n: i64 = s.len as i64;
+    let i: i64 = 0;
+    while i < n {
+        if tu_byte(s, i) == 27 && i + 1 < n && tu_byte(s, i + 1) == 91 {
+            let j: i64 = i + 2;
+            let done: bool = false;
+            while j < n && !done {
+                let c: i64 = tu_byte(s, j);
+                if c >= 64 && c <= 126 {
+                    i = j + 1;
+                    done = true;
+                } else {
+                    j = j + 1;
+                };
+            }
+            if !done {
+                i = n;
+            };
+        } else if tu_byte(s, i) == 27 && i + 1 < n && tu_byte(s, i + 1) == 93 {
+            let j: i64 = i + 2;
+            let done: bool = false;
+            while j < n && !done {
+                if tu_byte(s, j) == 7 {
+                    i = j + 1;
+                    done = true;
+                } else if tu_byte(s, j) == 27 && j + 1 < n && tu_byte(s, j + 1) == 92 {
+                    i = j + 2;
+                    done = true;
+                } else {
+                    j = j + 1;
+                };
+            }
+            if !done {
+                i = n;
+            };
+        } else {
+            buf.push(tu_byte(s, i) as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(buf);
+}
+
+fn tu_ri_run_before(cps: &Vec<TuCp>, i: i64) -> i64 {
+    let count: i64 = 0;
+    let j: i64 = i - 1;
+    while j >= 0 {
+        let cp: i64 = cps[j].cp;
+        if cp >= 127462 && cp <= 127487 {
+            count = count + 1;
+            j = j - 1;
+        } else {
+            return count;
+        };
+    }
+    return count;
+}
+
+fn tu_emoji_zwj_before(cps: &Vec<TuCp>, i: i64) -> bool {
+    if i < 2 {
+        return false;
+    };
+    if cps[i - 1].cp != 8205 {
+        return false;
+    };
+    let j: i64 = i - 2;
+    while j >= 0 {
+        let cp: i64 = cps[j].cp;
+        if tu_in_ranges(cp, tu_extend_ranges()) {
+            j = j - 1;
+        } else {
+            return tu_in_ranges(cp, tu_pictographic_ranges());
+        };
+    }
+    return false;
+}
+
+fn tu_break_before(cps: &Vec<TuCp>, i: i64) -> bool {
+    if i == 0 {
+        return true;
+    };
+    let prev: i64 = cps[i - 1].cp;
+    let cp: i64 = cps[i].cp;
+    if prev == 13 && cp == 10 {
+        return false;
+    };
+    if prev == 13 || prev == 10 || tu_is_control(prev) {
+        return true;
+    };
+    if cp == 13 || cp == 10 || tu_is_control(cp) {
+        return true;
+    };
+    let jp: i64 = tu_jamo_class(prev);
+    let jc: i64 = tu_jamo_class(cp);
+    if jp == 0 && (jc == 0 || jc == 1 || jc == 3 || jc == 4) {
+        return false;
+    };
+    if (jp == 3 || jp == 1) && (jc == 1 || jc == 2) {
+        return false;
+    };
+    if (jp == 4 || jp == 2) && jc == 2 {
+        return false;
+    };
+    if tu_in_ranges(cp, tu_extend_ranges()) || cp == 8205 {
+        return false;
+    };
+    if tu_in_ranges(cp, tu_spacing_ranges()) {
+        return false;
+    };
+    if tu_in_ranges(prev, tu_prepend_ranges()) {
+        return false;
+    };
+    if tu_is_virama(prev) || (tu_in_ranges(prev, tu_extend_ranges()) && i >= 2 && tu_is_virama(cps[i - 2].cp)) {
+        return false;
+    };
+    if tu_emoji_zwj_before(&cps, i) && tu_in_ranges(cp, tu_pictographic_ranges()) {
+        return false;
+    };
+    if cp >= 127462 && cp <= 127487 && prev >= 127462 && prev <= 127487 && tu_ri_run_before(&cps, i) % 2 == 1 {
+        return false;
+    };
+    return true;
+}
+
+fn tu_graphemes(s: Str) -> Vec<Str> {
+    let cps: Vec<TuCp> = tu_codepoints(s);
+    let clusters: Vec<Str> = Vec::new();
+    let current: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(cps) {
+        if tu_break_before(&cps, i) && current.len > 0 {
+            clusters.push(current);
+            current = str_empty();
+        };
+        current = str_cat(current, cps[i].text);
+        i = i + 1;
+    }
+    if current.len > 0 {
+        clusters.push(current);
+    };
+    return clusters;
+}
+
+// Tui_util.string_width verbatim structure.
+fn tu_text_width(s: Str) -> i64 {
+    let n: i64 = s.len as i64;
+    let i: i64 = 0;
+    let acc: i64 = 0;
+    while i < n {
+        if tu_byte(s, i) == 27 && i + 1 < n && tu_byte(s, i + 1) == 91 {
+            let j: i64 = i + 2;
+            let done: bool = false;
+            while j < n && !done {
+                let c: i64 = tu_byte(s, j);
+                if c >= 64 && c <= 126 {
+                    i = j + 1;
+                    done = true;
+                } else {
+                    j = j + 1;
+                };
+            }
+            if !done {
+                return acc;
+            };
+        } else if tu_byte(s, i) == 27 && i + 1 < n && tu_byte(s, i + 1) == 93 {
+            let j: i64 = i + 2;
+            let done: bool = false;
+            while j < n && !done {
+                if tu_byte(s, j) == 7 {
+                    i = j + 1;
+                    done = true;
+                } else if tu_byte(s, j) == 27 && j + 1 < n && tu_byte(s, j + 1) == 92 {
+                    i = j + 2;
+                    done = true;
+                } else {
+                    j = j + 1;
+                };
+            }
+            if !done {
+                return acc;
+            };
+        } else {
+            let d: TuDecode = tu_decode(s, i);
+            if d.cp == 8205 || d.cp == 8419 || d.cp == 65039 || (d.cp >= 127462 && d.cp <= 127487) {
+                let gs: Vec<Str> = tu_graphemes(tu_strip_ansi(s));
+                let total: i64 = 0;
+                let k: i64 = 0;
+                while k < len(gs) {
+                    total = total + tu_grapheme_width(gs[k]);
+                    k = k + 1;
+                }
+                return total;
+            };
+            i = i + d.step;
+            acc = acc + tu_cp_width(d.cp);
+        };
+    }
+    return acc;
+}
+
+// Tui_util.take_width verbatim structure.
+fn tu_take_width(s: Str, width: i64) -> Str {
+    if width <= 0 {
+        return str_empty();
+    };
+    if tu_text_width(s) <= width {
+        return s;
+    };
+    let n: i64 = s.len as i64;
+    let buf: Str = str_empty();
+    let used: i64 = 0;
+    let saw_escape: bool = false;
+    let stopped: bool = false;
+    let i: i64 = 0;
+    while !stopped && i < n {
+        if tu_byte(s, i) == 27 && i + 1 < n && tu_byte(s, i + 1) == 91 {
+            let j: i64 = i + 2;
+            while j < n && !(tu_byte(s, j) >= 64 && tu_byte(s, j) <= 126) {
+                j = j + 1;
+            }
+            let stop: i64 = tu_min_i64(n, j + 1);
+            buf = str_cat(buf, str_sub(s, i as u64, (stop - i) as u64));
+            saw_escape = true;
+            i = stop;
+        } else if tu_byte(s, i) == 27 && i + 1 < n && tu_byte(s, i + 1) == 93 {
+            let j: i64 = i + 2;
+            while j < n && tu_byte(s, j) != 7 && !(tu_byte(s, j) == 27 && j + 1 < n && tu_byte(s, j + 1) == 92) {
+                j = j + 1;
+            }
+            let stop: i64 = n;
+            if j < n && tu_byte(s, j) == 27 {
+                stop = tu_min_i64(n, j + 2);
+            } else {
+                stop = tu_min_i64(n, j + 1);
+            };
+            buf = str_cat(buf, str_sub(s, i as u64, (stop - i) as u64));
+            saw_escape = true;
+            i = stop;
+        } else {
+            let j: i64 = i;
+            while j < n && tu_byte(s, j) != 27 {
+                j = j + 1;
+            }
+            let run: Str = str_sub(s, i as u64, (j - i) as u64);
+            let gs: Vec<Str> = tu_graphemes(run);
+            let k: i64 = 0;
+            while k < len(gs) {
+                if !stopped {
+                    let next: i64 = tu_text_width(gs[k]);
+                    if used + next > width {
+                        stopped = true;
+                    } else {
+                        buf = str_cat(buf, gs[k]);
+                        used = used + next;
+                    };
+                };
+                k = k + 1;
+            }
+            i = j;
+        };
+    }
+    if saw_escape {
+        buf = str_cat(buf, tu_cat3(tu_esc_char(), tu_s("[0m"), tu_s("")));
+    };
+    return buf;
+}
+
+// Tui.truncate.
+fn tu_truncate(width: i64, s: Str) -> Str {
+    if tu_text_width(s) <= width {
+        return s;
+    };
+    return tu_take_width(s, width);
+}
+fn tu_parse_ranges(s: Str) -> Vec<i64> {
+    let v: Vec<i64> = Vec::new();
+    let cur: i64 = 0;
+    let i: i64 = 0;
+    while i < (s.len as i64) {
+        let c: i64 = tu_byte(s, i);
+        if c == 44 {
+            v.push(cur);
+            cur = 0;
+        } else {
+            cur = cur * 10 + (c - 48);
+        };
+        i = i + 1;
+    }
+    v.push(cur);
+    return v;
+}
+
+// extend_ranges verbatim from lib/tui_util.ml (287 ranges, flat lo/hi csv).
+fn tu_extend_ranges() -> Vec<i64> {
+    let s: Str = tu_s("768,879,1155,1161,1425,1469,1471,1471,1473,1474,1476,1479,1552,1562,1611,1631,1648,1648,1750,1756,1759,1764,1767,1768,1770,1773,1809,1809,1840,1866,1958,1968,2027,2035,2070,2073,2075,2083,2085,2087,2089,2093,2137,2139,2259,2306,2362,2362,2364,2364,2369,2376,2381,2381,2385,2391,2402,2403,2433,2433,2492,2492,2497,2500,2509,2509,2530,2531,2561,2562,2620,2620,2625,2626,2631,2632,2635,2637,2641,2641,26");
+    s = str_cat(s, tu_s("72,2673,2677,2677,2689,2690,2748,2748,2753,2757,2759,2760,2765,2765,2786,2787,2817,2817,2876,2876,2879,2879,2881,2884,2893,2893,2902,2902,2914,2915,2946,2946,3008,3008,3021,3021,3072,3072,3134,3136,3142,3144,3146,3149,3157,3158,3170,3171,3201,3201,3260,3260,3263,3263,3270,3270,3276,3277,3298,3299,3329,3329,3393,3396,3405,3405,3426,3427,3530,3530,3538,3540,3542,3542,3633,3633,3636,3642,3655,3662,37"));
+    s = str_cat(s, tu_s("61,3761,3764,3769,3771,3772,3784,3789,3864,3865,3893,3893,3895,3895,3897,3897,3953,3966,3968,3972,3974,3975,3981,3991,3993,4028,4038,4038,4141,4144,4146,4151,4153,4154,4157,4158,4184,4185,4190,4192,4209,4212,4226,4226,4229,4230,4237,4237,4253,4253,4448,4607,4957,4959,5906,5908,5938,5940,5970,5971,6002,6003,6068,6069,6071,6077,6086,6086,6089,6099,6109,6109,6155,6158,6313,6313,6432,6434,6439,6440,64"));
+    s = str_cat(s, tu_s("50,6450,6457,6459,6679,6680,6683,6683,6742,6742,6744,6750,6752,6752,6754,6754,6757,6764,6771,6780,6783,6783,6832,6846,6912,6915,6964,6964,6966,6970,6972,6972,6978,6978,7019,7027,7040,7041,7074,7077,7080,7081,7083,7085,7142,7142,7144,7145,7149,7149,7151,7153,7212,7219,7222,7223,7376,7378,7380,7392,7394,7400,7405,7405,7412,7412,7416,7417,7616,7669,7676,7679,8204,8204,8400,8432,11503,11505,11647,1164"));
+    s = str_cat(s, tu_s("7,11744,11775,12330,12335,12441,12442,42607,42610,42612,42621,42654,42655,42736,42737,43010,43010,43014,43014,43019,43019,43045,43046,43204,43204,43232,43249,43302,43309,43335,43345,43392,43394,43443,43443,43446,43449,43452,43452,43493,43493,43561,43566,43569,43570,43573,43574,43587,43587,43596,43596,43644,43644,43696,43696,43698,43700,43703,43704,43710,43711,43713,43713,43756,43757,43766,43766,44"));
+    s = str_cat(s, tu_s("005,44005,44008,44008,44013,44013,64286,64286,65024,65039,65056,65071,66045,66045,66272,66272,66422,66426,68097,68099,68101,68102,68108,68111,68152,68154,68159,68159,68325,68326,69633,69633,69688,69702,69744,69744,69747,69748,69759,69761,69811,69814,69817,69818,69888,69890,69927,69931,69933,69940,70003,70003,70016,70017,70070,70078,70090,70092,70191,70193,70196,70196,70198,70199,70367,70367,70371,"));
+    s = str_cat(s, tu_s("70378,70400,70401,70460,70460,70464,70464,70502,70508,70512,70516,70712,70719,70722,70724,70726,70726,70835,70840,70842,70842,70847,70848,70850,70851,71090,71093,71100,71101,71103,71104,71132,71133,71219,71226,71229,71229,71231,71232,71339,71339,71341,71341,71344,71349,71351,71351,71453,71455,71458,71461,71463,71467,72193,72202,72243,72248,72251,72254,72263,72263,72273,72278,72281,72283,72330,7234"));
+    s = str_cat(s, tu_s("2,72344,72345,72752,72758,72760,72765,72767,72767,72850,72871,72874,72880,72882,72883,72885,72886,92912,92916,92976,92982,94031,94031,94095,94098,94180,94180,113821,113822,119143,119145,119163,119170,119173,119179,119210,119213,119362,119364,121344,121398,121403,121452,121461,121461,121476,121476,121499,121503,121505,121519,125136,125142,917760,917999"));
+    return tu_parse_ranges(s);
+}
+
+// spacing_mark_ranges verbatim from lib/tui_util.ml (184 ranges, flat lo/hi csv).
+fn tu_spacing_ranges() -> Vec<i64> {
+    let s: Str = tu_s("2307,2307,2363,2363,2366,2368,2377,2380,2382,2383,2434,2435,2494,2496,2503,2504,2507,2508,2519,2519,2563,2563,2622,2624,2691,2691,2750,2752,2761,2761,2763,2764,2818,2819,2878,2878,2880,2880,2887,2888,2891,2892,2903,2903,3006,3007,3009,3010,3014,3016,3018,3020,3031,3031,3073,3075,3137,3140,3202,3203,3262,3262,3264,3268,3271,3272,3274,3275,3285,3286,3330,3331,3390,3392,3398,3400,3402,3404,3415,3415,");
+    s = str_cat(s, tu_s("3458,3458,3530,3530,3535,3537,3544,3551,3570,3571,3634,3635,3653,3654,3762,3763,3781,3782,3902,3902,3903,3903,3967,3967,4139,4140,4145,4145,4152,4152,4155,4156,4182,4183,4194,4196,4199,4205,4227,4228,4231,4236,4239,4239,4250,4252,6070,6070,6078,6085,6087,6088,6435,6438,6441,6443,6448,6449,6451,6456,6576,6592,6600,6601,6681,6682,6741,6741,6743,6743,6753,6753,6755,6756,6765,6770,6916,6916,6965,6965,"));
+    s = str_cat(s, tu_s("6971,6971,6973,6977,6979,6980,7042,7042,7073,7073,7078,7079,7082,7082,7143,7143,7146,7148,7150,7150,7154,7155,7204,7211,7220,7221,7393,7393,7415,7415,12334,12335,42888,42888,43043,43044,43047,43047,43136,43137,43188,43203,43346,43347,43395,43395,43444,43445,43450,43451,43454,43456,43494,43494,43567,43568,43571,43572,43584,43586,43643,43643,43697,43697,43701,43702,43705,43709,43712,43712,43714,4371"));
+    s = str_cat(s, tu_s("4,43739,43741,44003,44004,44006,44007,44009,44010,44012,44012,69635,69635,69762,69762,69808,69810,69815,69816,69891,69891,70018,70018,70067,70069,70079,70080,70082,70083,70089,70089,70094,70095,70188,70190,70194,70195,70197,70197,70368,70370,70402,70403,70461,70462,70463,70463,70465,70472,70475,70476,70487,70487,70493,70497,70709,70711,70720,70721,70725,70725,70833,70834,70841,70841,70843,70846,70"));
+    s = str_cat(s, tu_s("849,70849,71087,71089,71096,71099,71102,71102,71105,71131,71216,71218,71227,71228,71230,71230,71235,71235,71245,71245,71350,71350,71424,71425,71428,71428,71456,71457,71462,71462,72203,72242,72249,72250,72255,72262,72264,72266,72279,72280,72284,72323,72326,72329,72343,72343,72748,72751,72766,72766,72768,72773,72784,72812,72850,72850,92981,92981,94033,94078,94099,94111,94179,94179,113823,113823,1191"));
+    s = str_cat(s, tu_s("41,119142,119149,119154"));
+    return tu_parse_ranges(s);
+}
+
+// prepend_ranges verbatim from lib/tui_util.ml (19 ranges, flat lo/hi csv).
+fn tu_prepend_ranges() -> Vec<i64> {
+    return tu_parse_ranges(tu_s("1536,1541,1757,1757,1807,1807,2192,2193,2274,2274,3406,3406,68102,68107,68117,68117,68152,68154,68159,68159,68325,68326,69821,69821,69837,69837,70080,70080,70082,70085,70089,70089,70096,70096,113824,113827,119155,119162"));
+}
+
+// extended_pictographic_ranges verbatim from lib/tui_util.ml (30 ranges, flat lo/hi csv).
+fn tu_pictographic_ranges() -> Vec<i64> {
+    return tu_parse_ranges(tu_s("169,169,174,174,8252,8252,8265,8265,8482,8482,8505,8505,8596,8601,8617,8618,8986,8987,9000,9000,9096,9096,9167,9167,9193,9203,9208,9210,9410,9410,9642,9643,9654,9654,9664,9664,9723,9726,9728,10175,10548,10549,11013,11015,11035,11036,11088,11088,11093,11093,12336,12336,12349,12349,12951,12951,12953,12953,126976,129791"));
+}
+
+// wide_ranges verbatim from lib/tui_util.ml (108 ranges, flat lo/hi csv).
+fn tu_wide_ranges() -> Vec<i64> {
+    let s: Str = tu_s("4352,4447,8986,8987,9001,9002,9193,9196,9200,9200,9203,9203,9725,9726,9748,9749,9800,9811,9855,9855,9875,9875,9889,9889,9898,9899,9917,9918,9924,9925,9934,9934,9940,9940,9962,9962,9970,9971,9973,9973,9978,9978,9981,9981,9989,9989,9994,9995,10024,10024,10060,10060,10062,10062,10067,10069,10071,10071,10133,10135,10160,10160,10175,10175,11035,11036,11088,11088,11093,11093,11904,12350,12353,13311,1331");
+    s = str_cat(s, tu_s("2,19903,19968,40959,40960,42191,44032,55203,63744,64255,65040,65049,65072,65106,65108,65126,65128,65131,65280,65376,65504,65510,94176,94180,94208,100343,100352,101589,101632,101640,110576,110579,110581,110587,110589,110590,110592,110930,110948,110951,110960,111355,126980,126980,127183,127183,127374,127374,127377,127386,127488,127490,127504,127547,127552,127560,127568,127569,127584,127589,127744,12"));
+    s = str_cat(s, tu_s("7776,127789,127797,127799,127868,127870,127891,127904,127946,127951,127955,127968,127984,127988,127988,127992,128062,128064,128064,128066,128252,128255,128317,128331,128334,128336,128359,128378,128378,128405,128406,128420,128420,128507,128591,128640,128709,128716,128716,128720,128722,128725,128727,128732,128735,128747,128748,128756,128764,128992,129003,129008,129008,129292,129338,129340,129349,129"));
+    s = str_cat(s, tu_s("351,129535,129648,129652,129656,129660,129664,129670,129680,129708,129712,129722,129728,129733,129744,129753,129760,129767,129776,129782,131072,196605,196608,262141"));
+    return tu_parse_ranges(s);
+}
+
+// ---------- Tui_util closure (wrap/abbreviate/format) ----------
+
+struct TuSize {
+    width: i64,
+    height: i64,
+}
+
+// Tui_util.clamp_terminal_size.
+fn tu_clamp_terminal_size(width: i64, height: i64) -> TuSize {
+    return TuSize {
+        width: tu_max_i64(1, tu_min_i64(2000, width)),
+        height: tu_max_i64(1, tu_min_i64(1000, height)),
+    };
+}
+
+struct TuRow {
+    start: i64,
+    stop: i64,
+}
+
+struct TuPosGrapheme {
+    pos: i64,
+    g: Str,
+}
+
+// Tui_util.wrap_rows: soft-wrap rows as byte ranges.
+fn tu_wrap_rows(width_in: i64, text: Str) -> Vec<TuRow> {
+    let width: i64 = tu_max_i64(1, width_in);
+    let n: i64 = tu_len(text);
+    let rows: Vec<TuRow> = Vec::new();
+    let ls: i64 = 0;
+    let done: bool = false;
+    while !done {
+        if ls > n {
+            done = true;
+        } else {
+            let le: i64 = n;
+            let nl: i64 = tu_find_byte_from(text, ls, 10);
+            if nl >= 0 { le = nl; };
+            tu_wrap_line(text, ls, le, width, &rows);
+            if le < n {
+                ls = le + 1;
+            } else {
+                done = true;
+            };
+        };
+    }
+    return rows;
+}
+
+fn tu_find_byte_from(s: Str, from: i64, byte: i64) -> i64 {
+    let i: i64 = from;
+    while i < tu_len(s) {
+        if tu_byte_at(s, i) == byte { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn tu_wrap_line(
+    text: Str, ls: i64, le: i64, width: i64, rows: &Vec<TuRow>) {
+    let gs_raw: Vec<Str> = tu_graphemes(tu_slice(text, ls, le));
+    let gs: Vec<TuPosGrapheme> = Vec::new();
+    let pos: i64 = ls;
+    let gi: i64 = 0;
+    while gi < len(gs_raw) {
+        gs.push(TuPosGrapheme { pos: pos, g: gs_raw[gi] });
+        pos = pos + tu_len(gs_raw[gi]);
+        gi = gi + 1;
+    }
+    let row_start: i64 = ls;
+    let row_w: i64 = 0;
+    let last_break: i64 = ls;
+    let idx: i64 = 0;
+    let finished: bool = false;
+    while !finished {
+        if idx >= len(gs) {
+            rows.push(TuRow { start: row_start, stop: le });
+            finished = true;
+        } else {
+            let p: i64 = gs[idx].pos;
+            let g: Str = gs[idx].g;
+            let w: i64 = tu_grapheme_width(g);
+            if row_w + w > width && p > row_start {
+                if last_break > row_start && last_break <= p {
+                    rows.push(TuRow { start: row_start, stop: last_break });
+                    row_start = last_break;
+                    row_w = tu_text_width(tu_slice(text, row_start, p));
+                    last_break = row_start;
+                } else {
+                    rows.push(TuRow { start: row_start, stop: p });
+                    row_start = p;
+                    row_w = 0;
+                    last_break = p;
+                };
+            } else {
+                row_w = row_w + w;
+                if str_equal(g, tu_s(" ")) {
+                    last_break = p + 1;
+                };
+                idx = idx + 1;
+            };
+        };
+    }
+}
+
+fn tu_starts_with(prefix: Str, s: Str) -> bool {
+    if s.len < prefix.len { return false; };
+    return str_equal(tu_sub(s, 0, tu_len(prefix)), prefix);
+}
+
+fn tu_replace_all(pattern: Str, with_: Str, s: Str) -> Str {
+    // Tui_util.replace_all: non-overlapping left-to-right.
+    let plen: i64 = tu_len(pattern);
+    if plen == 0 { return s; };
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < tu_len(s) {
+        if i + plen <= tu_len(s)
+            && str_equal(tu_sub(s, i, plen), pattern) {
+            out = str_cat(out, with_);
+            i = i + plen;
+        } else {
+            out = str_cat(out, tu_sub(s, i, 1));
+            i = i + 1;
+        };
+    }
+    return out;
+}
+
+fn tu_windows_path(s: Str) -> bool {
+    let drive: bool = false;
+    if tu_len(s) >= 3 {
+        let c0: i64 = tu_byte_at(s, 0);
+        let alpha: bool = (c0 >= 65 && c0 <= 90)
+            || (c0 >= 97 && c0 <= 122);
+        drive = alpha && tu_byte_at(s, 1) == 58
+            && (tu_byte_at(s, 2) == 92 || tu_byte_at(s, 2) == 47);
+    };
+    return drive || tu_starts_with(tu_s("\\\\"), s);
+}
+
+fn tu_normalize_segments(segments: &Vec<Str>) -> Vec<Str> {
+    let acc: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(segments) {
+        let seg: Str = segments[i];
+        if seg.len == 0 || str_equal(seg, tu_s(".")) {
+            // skip
+        } else if str_equal(seg, tu_s("..")) {
+            if len(acc) > 0 {
+                acc = tu_vec_drop_last_str(&acc);
+            };
+        } else {
+            acc.push(seg);
+        };
+        i = i + 1;
+    }
+    return acc;
+}
+
+fn tu_vec_drop_last_str(v: &Vec<Str>) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i + 1 < len(v) {
+        out.push(v[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tu_split_on_char(sep: i64, s: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let start: i64 = 0;
+    let i: i64 = 0;
+    while i < tu_len(s) {
+        if tu_byte_at(s, i) == sep {
+            out.push(tu_slice(s, start, i));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    out.push(tu_slice(s, start, tu_len(s)));
+    return out;
+}
+
+fn tu_split_path(windows: bool, s: Str) -> Vec<Str> {
+    if windows {
+        return tu_split_on_char(92, tu_replace_all(tu_s("/"), tu_s("\\"), s));
+    };
+    return tu_split_on_char(47, s);
+}
+
+struct TuAbsParts {
+    root: Str,
+    segments: Vec<Str>,
+}
+
+fn tu_absolute_parts(windows: bool, s: Str) -> TuAbsParts {
+    if windows {
+        let drive: Str = str_empty();
+        if tu_len(s) >= 2 && tu_byte_at(s, 1) == 58 {
+            drive = tu_sub(s, 0, 2);
+        };
+        let rest: Str = s;
+        if drive.len != 0 {
+            rest = tu_sub(s, 2, tu_len(s) - 2);
+        };
+        let parts: Vec<Str> = tu_split_path(true, rest);
+        return TuAbsParts {
+            root: drive,
+            segments: tu_normalize_segments(&parts),
+        };
+    };
+    let parts: Vec<Str> = tu_split_path(false, s);
+    return TuAbsParts {
+        root: str_empty(),
+        segments: tu_normalize_segments(&parts),
+    };
+}
+
+struct TuRelParts {
+    from_rest: Vec<Str>,
+    to_rest: Vec<Str>,
+}
+
+fn tu_relative_segments(
+    from_segments: &Vec<Str>, to_segments: &Vec<Str>) -> Vec<Str> {
+    let i: i64 = 0;
+    let common: bool = true;
+    while common && i < len(from_segments) && i < len(to_segments) {
+        if str_equal(from_segments[i], to_segments[i]) {
+            i = i + 1;
+        } else {
+            common = false;
+        };
+    }
+    let out: Vec<Str> = Vec::new();
+    let j: i64 = i;
+    while j < len(from_segments) {
+        out.push(tu_s(".."));
+        j = j + 1;
+    }
+    let k: i64 = i;
+    while k < len(to_segments) {
+        out.push(to_segments[k]);
+        k = k + 1;
+    }
+    return out;
+}
+
+// Tui_util.abbreviate_home.
+fn tu_abbreviate_home(home: Str, input: Str) -> Str {
+    if home.len == 0 { return input; };
+    let windows: bool = tu_windows_path(home);
+    let home_parts: TuAbsParts = tu_absolute_parts(windows, home);
+    let input_parts: TuAbsParts = tu_absolute_parts(windows, input);
+    if !str_equal(home_parts.root, input_parts.root) {
+        return input;
+    };
+    let relative: Vec<Str> = tu_relative_segments(
+        &home_parts.segments, &input_parts.segments);
+    if len(relative) == 0 { return tu_s("~"); };
+    if str_equal(relative[0], tu_s("..")) { return input; };
+    return tu_cat(tu_s("~/"), tu_join(&relative, tu_s("/")));
+}
+
+// Tui_util.locale_number over float_of_int tokens (the only
+// call shape format_context_usage makes): integer-valued, so
+// the <1000 branch is string_of_int and %.1f covers the rest.
+fn tu_locale_number(num: f64) -> Str {
+    if num >= 999950.0 {
+        return tu_cat(tu_format_1f(num / 1000000.0), tu_s("M"));
+    };
+    if num >= 1000.0 {
+        return tu_cat(tu_format_1f(num / 1000.0), tu_s("K"));
+    };
+    return tu_i64_str(tu_int_of_float(num));
+}
+
+// Tui_util.format_context_usage.
+fn tu_format_context_usage(tokens: i64, percent: Option<i64>) -> Str {
+    let value: Str = tu_locale_number(tokens as f64);
+    return match percent {
+        Option::None => { value },
+        Option::Some(p) => {
+            tu_cat3(value, tu_s(" ("), tu_cat3(tu_i64_str(p), tu_s("%)"), tu_s("")))
+        },
+    };
+}
+
+// ---------- host filesystem (git_branch injection) ----------
+
+// Virtual FS entry: exact path as constructed by
+// Filename.concat walks; is_dir models Sys.is_directory;
+// content None models an unreadable/missing-content file
+// (open_in raises, caught by git_branch's handlers).
+struct TuFsEntry {
+    path: Str,
+    is_dir: bool,
+    content: Option<Str>,
+}
+
+fn tu_fs_find(fs: &Vec<TuFsEntry>, path: Str) -> i64 {
+    let i: i64 = 0;
+    while i < len(fs) {
+        if str_equal(fs[i].path, path) { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+
+// input_line over injected content: first line without the
+// \n (and \r of \r\n) terminator; None models End_of_file
+// (empty file) or an open failure.
+fn tu_input_line(content: Option<Str>) -> Option<Str> {
+    return match content {
+        Option::None => { Option::None },
+        Option::Some(s) => {
+            if s.len == 0 {
+                Option::None
+            } else {
+                let nl: i64 = tu_find_byte_from(s, 0, 10);
+                if nl < 0 {
+                    Option::Some(s)
+                } else {
+                    let end: i64 = nl;
+                    if end > 0 && tu_byte_at(s, end - 1) == 13 {
+                        end = end - 1;
+                    };
+                    Option::Some(tu_slice(s, 0, end))
+                }
+            }
+        },
+    };
+}
+
+
+// ---------- Message / Session faces ----------
+
+// kind: 0 user 1 assistant 2 system 3 synthetic
+// 4 agent-switched 5 model-switched 6 idle 7 compaction
+// 8 location-switched 9 skill 10 shell (Message.type_name).
+// text carries the Message.text_of result; tok0..tok4 are the
+// assistant tokens option fields as f64 bits
+// (input/output/reasoning/cache_read/cache_write).
+struct TuMsg {
+    kind: i64,
+    text: Str,
+    has_tokens: bool,
+    tok0: u64,
+    tok1: u64,
+    tok2: u64,
+    tok3: u64,
+    tok4: u64,
+}
+
+fn tu_msg(kind: i64, text: Str) -> TuMsg {
+    return TuMsg {
+        kind: kind,
+        text: text,
+        has_tokens: false,
+        tok0: 0,
+        tok1: 0,
+        tok2: 0,
+        tok3: 0,
+        tok4: 0,
+    };
+}
+
+fn tu_msg_type_name(m: &TuMsg) -> Str {
+    if m.kind == 0 { return tu_s("user"); };
+    if m.kind == 1 { return tu_s("assistant"); };
+    if m.kind == 2 { return tu_s("system"); };
+    if m.kind == 3 { return tu_s("synthetic"); };
+    if m.kind == 4 { return tu_s("agent-switched"); };
+    if m.kind == 5 { return tu_s("model-switched"); };
+    if m.kind == 6 { return tu_s("idle"); };
+    if m.kind == 7 { return tu_s("compaction"); };
+    if m.kind == 8 { return tu_s("location-switched"); };
+    if m.kind == 9 { return tu_s("skill"); };
+    return tu_s("shell");
+}
+
+fn tu_msg_text_of(m: &TuMsg) -> Str {
+    return m.text;
+}
+
+struct TuSession {
+    messages: Vec<TuMsg>,
+}
+
+fn tu_session_new() -> TuSession {
+    return TuSession { messages: Vec::new() };
+}
+
+fn tu_session_count(session: &TuSession) -> i64 {
+    return len(session.messages);
+}
+
+// Session.add_user: appends a user message with the text.
+fn tu_session_add_user(session: &TuSession, text: Str) {
+    session.messages.push(tu_msg(0, text));
+}
+
+// ---------- Tui state ----------
+
+// mode: 0 Normal, 1 Shell.
+struct TuState {
+    session: TuSession,
+    input: Str,
+    mode: i64,
+    agent: Str,
+    model: Str,
+    provider: Str,
+    model_label: Str,
+    provider_label: Str,
+    variant: Option<Str>,
+    directory: Str,
+    placeholder_index: i64,
+    theme: TuTheme,
+    color_enabled: bool,
+    thinking_show: bool,
+    session_grouping_auto: bool,
+    session_verbosity: Str,
+    session_markdown_source: bool,
+    tps_show: bool,
+    agent_color_override: Option<Str>,
+    agent_index: i64,
+    auto: bool,
+    context_limit: Option<i64>,
+}
+
+fn tu_clone_state(state: &TuState) -> TuState {
+    return TuState {
+        session: state.session,
+        input: state.input,
+        mode: state.mode,
+        agent: state.agent,
+        model: state.model,
+        provider: state.provider,
+        model_label: state.model_label,
+        provider_label: state.provider_label,
+        variant: tu_clone_opt_str(state.variant),
+        directory: state.directory,
+        placeholder_index: state.placeholder_index,
+        theme: state.theme,
+        color_enabled: state.color_enabled,
+        thinking_show: state.thinking_show,
+        session_grouping_auto: state.session_grouping_auto,
+        session_verbosity: state.session_verbosity,
+        session_markdown_source: state.session_markdown_source,
+        tps_show: state.tps_show,
+        agent_color_override: tu_clone_opt_str(state.agent_color_override),
+        agent_index: state.agent_index,
+        auto: state.auto,
+        context_limit: state.context_limit,
+    };
+}
+
+fn tu_normal_placeholders() -> Vec<Str> {
+    return tu_str_list3(
+        "Fix a TODO in the codebase",
+        "What is the tech stack of this project?",
+        "Fix broken tests");
+}
+
+fn tu_shell_placeholders() -> Vec<Str> {
+    return tu_str_list3("ls -la", "git status", "pwd");
+}
+
+struct TuStrResult {
+    raised: bool,
+    kind: i64,
+    value: Str,
+}
+
+// placeholder_text: raised models the array-index
+// Invalid_argument for a negative placeholder_index
+// (OCaml mod keeps the dividend's sign).
+fn tu_placeholder_text(state: &TuState) -> TuStrResult {
+    let examples: Vec<Str> = tu_normal_placeholders();
+    let lead: Str = tu_s("Ask anything… \"");
+    if state.mode == 1 {
+        examples = tu_shell_placeholders();
+        lead = tu_s("Run a command… \"");
+    };
+    let idx: i64 = state.placeholder_index % len(examples);
+    if idx < 0 || idx >= len(examples) {
+        return TuStrResult { raised: true, kind: 1, value: str_empty() };
+    };
+    return TuStrResult {
+        raised: false,
+        kind: 0,
+        value: tu_cat3(lead, examples[idx], tu_s("\"")),
+    };
+}
+
+fn tu_footer_hints() -> Str {
+    return tu_s("shift+tab agents  ctrl+p commands");
+}
+
+fn tu_shell_footer_hints(width: i64) -> Str {
+    if width < 44 { return tu_s("esc shell"); };
+    return tu_s("esc exit shell mode");
+}
+
+// titlecase: uppercase each word-boundary letter.
+fn tu_titlecase(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let boundary: bool = true;
+    let i: i64 = 0;
+    while i < tu_len(s) {
+        let c: i64 = tu_byte_at(s, i);
+        let word: bool = (c >= 97 && c <= 122)
+            || (c >= 65 && c <= 90)
+            || (c >= 48 && c <= 57) || c == 95;
+        let ch: i64 = c;
+        if boundary && word && c >= 97 && c <= 122 {
+            ch = c - 32;
+        };
+        out.push(ch as u8);
+        boundary = !word;
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn tu_agent_label(state: &TuState) -> Str {
+    return tu_titlecase(state.agent);
+}
+
+// agent_color: override hex wins (invalid hex falls back to
+// categorical); else categorical[agent_index mod len] hue 400.
+// raised models List.nth Failure (negative index / empty
+// categorical) and hue_get Not_found.
+fn tu_agent_color(state: &TuState) -> TuColorResult {
+    match state.agent_color_override {
+        Option::Some(hex) => {
+            match tu_of_hex(hex) {
+                Option::Some(c) => {
+                    return TuColorResult { raised: false, kind: 0, color: c };
+                },
+                Option::None => {},
+            };
+        },
+        Option::None => {},
+    };
+    let scales: Vec<Vec<TuHueStep>> = state.theme.categorical;
+    if len(scales) == 0 {
+        return TuColorResult {
+            raised: true, kind: 4, color: tu_transparent() };
+    };
+    let idx: i64 = state.agent_index % len(scales);
+    if idx < 0 {
+        return TuColorResult {
+            raised: true, kind: 1, color: tu_transparent() };
+    };
+    return tu_hue_get(&scales[idx], 400);
+}
+
+fn tu_model_label(state: &TuState) -> Str {
+    if state.model_label.len != 0 { return state.model_label; };
+    return state.model;
+}
+
+fn tu_provider_label(state: &TuState) -> Str {
+    if state.provider_label.len != 0 { return state.provider_label; };
+    return state.provider;
+}
+
+fn tu_metadata_line(state: &TuState) -> Str {
+    if state.mode == 1 { return tu_s("Shell"); };
+    let agent: Str = tu_agent_label(state);
+    if state.auto {
+        agent = tu_cat(agent, tu_s(" auto"));
+    };
+    let base: Str = agent;
+    if state.model.len != 0 {
+        if state.provider.len == 0 {
+            base = tu_cat3(agent, tu_s(" · "), tu_model_label(state));
+        } else {
+            base = tu_cat3(
+                tu_cat3(agent, tu_s(" · "), tu_model_label(state)),
+                tu_s(" "), tu_provider_label(state));
+        };
+    };
+    return match state.variant {
+        Option::None => { base },
+        Option::Some(variant) => {
+            tu_cat3(base, tu_s(" · "), variant)
+        },
+    };
+}
+
+// create options: the OCaml optional arguments with their
+// defaults; placeholder_index carries the injected
+// Random.int 1000 result, agent_index None applies the
+// plan->1 default rule.
+struct TuCreateOpts {
+    agent: Str,
+    model: Str,
+    provider: Str,
+    model_label: Str,
+    provider_label: Str,
+    variant: Option<Str>,
+    directory: Str,
+    theme: TuTheme,
+    color_enabled: bool,
+    thinking_show: bool,
+    session_grouping_auto: bool,
+    session_verbosity: Str,
+    session_markdown_source: bool,
+    tps_show: bool,
+    agent_color_override: Option<Str>,
+    agent_index: Option<i64>,
+    auto: bool,
+    context_limit: Option<i64>,
+    placeholder_index: i64,
+}
+
+fn tu_create_opts() -> TuCreateOpts {
+    return TuCreateOpts {
+        agent: tu_s("build"),
+        model: str_empty(),
+        provider: str_empty(),
+        model_label: str_empty(),
+        provider_label: str_empty(),
+        variant: Option::None,
+        directory: str_empty(),
+        theme: tu_theme_default(),
+        color_enabled: true,
+        thinking_show: false,
+        session_grouping_auto: true,
+        session_verbosity: tu_s("low"),
+        session_markdown_source: false,
+        tps_show: true,
+        agent_color_override: Option::None,
+        agent_index: Option::None,
+        auto: false,
+        context_limit: Option::None,
+        placeholder_index: 0,
+    };
+}
+
+fn tu_create(opts: TuCreateOpts, session: TuSession) -> TuState {
+    let agent_index: i64 = 0;
+    match opts.agent_index {
+        Option::Some(v) => { agent_index = v; },
+        Option::None => {
+            if str_equal(opts.agent, tu_s("plan")) {
+                agent_index = 1;
+            };
+        },
+    };
+    return TuState {
+        session: session,
+        input: str_empty(),
+        mode: 0,
+        agent: opts.agent,
+        model: opts.model,
+        provider: opts.provider,
+        model_label: opts.model_label,
+        provider_label: opts.provider_label,
+        variant: opts.variant,
+        directory: opts.directory,
+        placeholder_index: opts.placeholder_index,
+        theme: opts.theme,
+        color_enabled: opts.color_enabled,
+        thinking_show: opts.thinking_show,
+        session_grouping_auto: opts.session_grouping_auto,
+        session_verbosity: opts.session_verbosity,
+        session_markdown_source: opts.session_markdown_source,
+        tps_show: opts.tps_show,
+        agent_color_override: opts.agent_color_override,
+        agent_index: agent_index,
+        auto: opts.auto,
+        context_limit: opts.context_limit,
+    };
+}
+
+// styled ?color state = Tui_theme.style with enabled defaulting
+// to state.color_enabled.
+fn tu_styled(
+    color: Option<bool>, state: &TuState, fg: Option<TuColor>,
+    bg: Option<TuColor>, bold: bool, text: Str) -> Str {
+    let enabled: bool = state.color_enabled;
+    match color {
+        Option::Some(v) => { enabled = v; },
+        Option::None => {},
+    };
+    return tu_style(enabled, fg, bg, bold, text);
+}
+
+// ---------- pure rendering helpers ----------
+
+// text_width is tu_text_width (Tui_util.string_width mirror
+// above); truncate is tu_truncate.
+fn tu_pad(width: i64, s: Str) -> Str {
+    let t: Str = tu_truncate(width, s);
+    return tu_cat(
+        t, tu_spaces(tu_max_i64(0, width - tu_text_width(t))));
+}
+
+fn tu_center(width: i64, s: Str) -> Str {
+    let left: i64 = tu_max_i64(0, (width - tu_text_width(s)) / 2);
+    return tu_pad(width, tu_cat(tu_spaces(left), s));
+}
+
+
+// ---------- logo ----------
+
+fn tu_logo_left() -> Vec<Str> {
+    return tu_str_list4(
+        "                   ",
+        "█▀▀█ █▀▀█ █▀▀█ █▀▀▄",
+        "█__█ █__█ █^^^ █__█",
+        "▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀~~▀");
+}
+
+fn tu_logo_right() -> Vec<Str> {
+    return tu_str_list4(
+        "             ▄     ",
+        "█▀▀▀ █▀▀█ █▀▀█ █▀▀█",
+        "█___ █__█ █__█ █^^^",
+        "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀");
+}
+
+fn tu_logo_lines() -> Vec<Str> {
+    let left: Vec<Str> = tu_logo_left();
+    let right: Vec<Str> = tu_logo_right();
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(left) {
+        out.push(tu_cat3(left[i], tu_s(" "), right[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tu_go_right() -> Vec<Str> {
+    return tu_str_list4("    ", "█▀▀█", "█__█", "▀▀▀▀");
+}
+
+// logo_segment: _ ^ ~ , glyphs get the shadow tint.
+fn tu_logo_segment(
+    color: Option<bool>, state: &TuState, fg: TuColor,
+    bold: bool, segment: Str) -> Str {
+    let shadow: TuColor = tu_tint(state.theme.background_base, fg, 0.25);
+    let buf: Str = str_empty();
+    let i: i64 = 0;
+    while i < tu_len(segment) {
+        let c: i64 = tu_byte_at(segment, i);
+        if c == 95 {
+            buf = str_cat(buf, tu_styled(
+                color, state, Option::Some(fg), Option::Some(shadow),
+                bold, tu_s(" ")));
+            i = i + 1;
+        } else if c == 94 {
+            buf = str_cat(buf, tu_styled(
+                color, state, Option::Some(fg), Option::Some(shadow),
+                bold, tu_s("▀")));
+            i = i + 1;
+        } else if c == 126 {
+            buf = str_cat(buf, tu_styled(
+                color, state, Option::Some(shadow), Option::None,
+                bold, tu_s("▀")));
+            i = i + 1;
+        } else if c == 44 {
+            buf = str_cat(buf, tu_styled(
+                color, state, Option::Some(shadow), Option::None,
+                bold, tu_s("▄")));
+            i = i + 1;
+        } else {
+            let step: i64 = 4;
+            if c < 128 {
+                step = 1;
+            } else if c < 224 {
+                step = 2;
+            } else if c < 240 {
+                step = 3;
+            };
+            buf = str_cat(buf, tu_styled(
+                color, state, Option::Some(fg), Option::None,
+                bold, tu_sub(segment, i, step)));
+            i = i + step;
+        };
+    }
+    return buf;
+}
+
+// logo_line: raised models List.nth Failure on index.
+fn tu_logo_line(
+    color: Option<bool>, width: i64, state: &TuState,
+    index: i64) -> TuStrResult {
+    let left_all: Vec<Str> = tu_logo_left();
+    let right_all: Vec<Str> = tu_logo_right();
+    if index < 0 {
+        return TuStrResult { raised: true, kind: 1, value: str_empty() };
+    };
+    if index >= len(left_all) {
+        return TuStrResult { raised: true, kind: 2, value: str_empty() };
+    };
+    let left: Str = left_all[index];
+    let right: Str = right_all[index];
+    let visible: i64 = tu_text_width(left) + 1 + tu_text_width(right);
+    let left_pad: i64 = tu_max_i64(0, (width - visible + 1) / 2);
+    let rendered: Str = tu_cat3(
+        tu_spaces(left_pad),
+        tu_logo_segment(
+            color, state, state.theme.text_muted, false, left),
+        tu_cat3(
+            tu_s(" "),
+            tu_logo_segment(
+                color, state, state.theme.text_base, true, right),
+            tu_s("")));
+    return TuStrResult {
+        raised: false,
+        kind: 0,
+        value: tu_cat(
+            rendered,
+            tu_spaces(tu_max_i64(0, width - left_pad - visible))),
+    };
+}
+
+fn tu_logo_stacked(
+    color: Option<bool>, width: i64, state: &TuState,
+    segment: Str, fg: TuColor, bold: bool) -> Str {
+    let visible: i64 = tu_text_width(segment);
+    let left_pad: i64 = tu_max_i64(0, (width - visible + 1) / 2);
+    return tu_cat3(
+        tu_spaces(left_pad),
+        tu_logo_segment(color, state, fg, bold, segment),
+        tu_spaces(tu_max_i64(0, width - left_pad - visible)));
+}
+
+fn tu_logo_block(
+    color: Option<bool>, width: i64, height: i64,
+    state: &TuState) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if height < 12 {
+        return out;
+    };
+    if width < 22 {
+        let segments: Vec<Str> = tu_go_right();
+        let i: i64 = 1;
+        while i < len(segments) {
+            out.push(tu_logo_stacked(
+                color, width, state, segments[i],
+                state.theme.text_base, true));
+            i = i + 1;
+        }
+        return out;
+    };
+    if width < 44 {
+        let left: Vec<Str> = tu_logo_left();
+        let i: i64 = 1;
+        while i < len(left) {
+            out.push(tu_logo_stacked(
+                color, width, state, left[i],
+                state.theme.text_muted, false));
+            i = i + 1;
+        }
+        let right: Vec<Str> = tu_logo_right();
+        let j: i64 = 0;
+        while j < len(right) {
+            out.push(tu_logo_stacked(
+                color, width, state, right[j],
+                state.theme.text_base, true));
+            j = j + 1;
+        }
+        return out;
+    };
+    let left: Vec<Str> = tu_logo_left();
+    let i: i64 = 0;
+    while i < len(left) {
+        out.push(tu_logo_line(color, width, state, i).value);
+        i = i + 1;
+    }
+    return out;
+}
+
+// ---------- prompt box ----------
+
+fn tu_metadata_segments(color: Option<bool>, state: &TuState) -> Str {
+    let theme: TuTheme = state.theme;
+    if state.mode == 1 {
+        return tu_styled(
+            color, state,
+            Option::Some(tu_hue_at(&theme.hue_purple, 400)),
+            Option::None, false, tu_s("Shell"));
+    };
+    let agent: Str = tu_styled(
+        color, state, Option::Some(tu_agent_color(state).color),
+        Option::None, false, tu_agent_label(state));
+    if state.auto {
+        agent = tu_cat3(
+            agent, tu_s(" "),
+            tu_styled(
+                color, state, Option::Some(theme.text_muted),
+                Option::None, false, tu_s("auto")));
+    };
+    let model_part: Str = str_empty();
+    if state.model.len != 0 {
+        model_part = tu_cat3(
+            tu_styled(
+                color, state, Option::Some(theme.text_muted),
+                Option::None, false, tu_s(" · ")),
+            tu_styled(
+                color, state, Option::Some(theme.text_base),
+                Option::None, false, tu_model_label(state)),
+            tu_s(""));
+        if state.provider.len != 0 {
+            model_part = tu_cat3(
+                model_part, tu_s(" "),
+                tu_styled(
+                    color, state, Option::Some(theme.text_muted),
+                    Option::None, false, tu_provider_label(state)));
+        };
+    };
+    let variant_part: Str = str_empty();
+    match state.variant {
+        Option::None => {},
+        Option::Some(variant) => {
+            variant_part = tu_cat3(
+                tu_styled(
+                    color, state, Option::Some(theme.text_muted),
+                    Option::None, false, tu_s(" · ")),
+                tu_styled(
+                    color, state, Option::Some(theme.warning_base),
+                    Option::None, true, variant),
+                tu_s(""));
+        },
+    };
+    return tu_cat3(agent, model_part, variant_part);
+}
+
+fn tu_prompt_line(
+    color: Option<bool>, state: &TuState, border_color: TuColor,
+    bg: TuColor, padding: i64, inner: i64,
+    visible: Str, rendered: Str) -> Str {
+    return tu_cat(
+        tu_styled(
+            color, state, Option::Some(border_color),
+            Option::Some(bg), false, tu_s("┃")),
+        tu_styled(
+            color, state, Option::None, Option::Some(bg), false,
+            tu_cat3(
+                tu_spaces(padding), rendered,
+                tu_spaces(tu_max_i64(
+                    0, inner - tu_text_width(visible))))));
+}
+
+fn tu_prompt_lines(
+    color: Option<bool>, width: i64, state: &TuState) -> Vec<Str> {
+    let theme: TuTheme = state.theme;
+    let padding: i64 = 2;
+    if width < 44 { padding = 1; };
+    let inner: i64 = tu_max_i64(0, width - 1 - padding);
+    let bg: TuColor = tu_decrease(
+        &theme, theme.background_raised_base, 1);
+    let border_color: TuColor = tu_agent_color(state).color;
+    if state.mode == 1 {
+        border_color = tu_hue_at(&theme.hue_purple, 400);
+    };
+    let out: Vec<Str> = Vec::new();
+    out.push(tu_prompt_line(
+        color, state, border_color, bg, padding, inner,
+        str_empty(), str_empty()));
+    if state.input.len == 0 {
+        let shown: Str = tu_truncate(
+            inner, tu_placeholder_text(state).value);
+        out.push(tu_prompt_line(
+            color, state, border_color, bg, padding, inner, shown,
+            tu_styled(
+                color, state, Option::Some(theme.text_muted),
+                Option::Some(bg), false, shown)));
+    } else {
+        let rows: Vec<TuRow> = tu_wrap_rows(
+            tu_max_i64(1, inner), state.input);
+        let i: i64 = 0;
+        while i < len(rows) {
+            let visible: Str = tu_slice(
+                state.input, rows[i].start, rows[i].stop);
+            out.push(tu_prompt_line(
+                color, state, border_color, bg, padding, inner,
+                visible,
+                tu_styled(
+                    color, state, Option::Some(theme.text_base),
+                    Option::Some(bg), false, visible)));
+            i = i + 1;
+        }
+    };
+    out.push(tu_prompt_line(
+        color, state, border_color, bg, padding, inner,
+        str_empty(), str_empty()));
+    let metadata_visible: Str = tu_truncate(
+        inner, tu_metadata_line(state));
+    let metadata_rendered: Str = tu_styled(
+        color, state, Option::Some(theme.text_muted),
+        Option::Some(bg), false, metadata_visible);
+    if str_equal(metadata_visible, tu_metadata_line(state)) {
+        metadata_rendered = tu_metadata_segments(color, state);
+    };
+    out.push(tu_prompt_line(
+        color, state, border_color, bg, padding, inner,
+        metadata_visible, metadata_rendered));
+    let bottom: Str = tu_s("╹");
+    let i: i64 = 0;
+    while i < tu_max_i64(0, width - 1) {
+        bottom = tu_cat(bottom, tu_s("▀"));
+        i = i + 1;
+    }
+    out.push(tu_styled(
+        color, state, Option::Some(bg), Option::None, false, bottom));
+    return out;
+}
+
+// ---------- git_branch over injected FS ----------
+
+fn tu_read_head(fs: &Vec<TuFsEntry>, gitdir: Str) -> Option<Str> {
+    let idx: i64 = tu_fs_find(fs, tu_concat(gitdir, tu_s("HEAD")));
+    if idx < 0 { return Option::None; };
+    return match tu_input_line(fs[idx].content) {
+        Option::None => { Option::None },
+        Option::Some(line) => {
+            let prefix: Str = tu_s("ref: refs/heads/");
+            if tu_len(line) > tu_len(prefix)
+                && str_equal(tu_sub(line, 0, tu_len(prefix)), prefix) {
+                Option::Some(tu_sub(
+                    line, tu_len(prefix), tu_len(line) - tu_len(prefix)))
+            } else {
+                Option::None
+            }
+        },
+    };
+}
+
+fn tu_git_branch(fs: &Vec<TuFsEntry>, directory: Str) -> Option<Str> {
+    let dir: Str = directory;
+    let depth: i64 = 0;
+    let result: Option<Str> = Option::None;
+    let done: bool = false;
+    while !done {
+        if depth > 32 || dir.len == 0 {
+            done = true;
+        } else {
+            let git: Str = tu_concat(dir, tu_s(".git"));
+            let idx: i64 = tu_fs_find(fs, git);
+            if idx >= 0 {
+                if fs[idx].is_dir {
+                    result = tu_read_head(fs, git);
+                } else {
+                    match tu_input_line(fs[idx].content) {
+                        Option::None => {},
+                        Option::Some(line) => {
+                            let prefix: Str = tu_s("gitdir: ");
+                            if tu_len(line) > tu_len(prefix)
+                                && str_equal(
+                                    tu_sub(line, 0, tu_len(prefix)),
+                                    prefix) {
+                                let target: Str = tu_sub(
+                                    line, tu_len(prefix),
+                                    tu_len(line) - tu_len(prefix));
+                                if tu_is_relative(target) {
+                                    target = tu_concat(dir, target);
+                                };
+                                result = tu_read_head(fs, target);
+                            };
+                        },
+                    };
+                };
+                done = true;
+            } else {
+                let parent: Str = tu_dirname(dir);
+                if str_equal(parent, dir) {
+                    done = true;
+                } else {
+                    dir = parent;
+                    depth = depth + 1;
+                };
+            };
+        };
+    }
+    return result;
+}
+
+// ---------- footer ----------
+
+// Last assistant tokens in history, as the usage string.
+fn tu_footer_usage(state: &TuState) -> Option<Str> {
+    if state.mode == 1 { return Option::None; };
+    let messages: Vec<TuMsg> = state.session.messages;
+    let found: i64 = -1;
+    let i: i64 = len(messages) - 1;
+    while i >= 0 && found < 0 {
+        if messages[i].kind == 1 && messages[i].has_tokens {
+            found = i;
+        };
+        i = i - 1;
+    }
+    if found < 0 { return Option::None; };
+    let m: TuMsg = messages[found];
+    let sum: f64 = f64_from_bits(m.tok0) + f64_from_bits(m.tok1)
+        + f64_from_bits(m.tok2) + f64_from_bits(m.tok3)
+        + f64_from_bits(m.tok4);
+    let tokens: i64 = tu_int_of_float(sum);
+    if tokens <= 0 { return Option::None; };
+    let percent: Option<i64> = Option::None;
+    match state.context_limit {
+        Option::Some(limit) => {
+            if limit > 0 {
+                percent = Option::Some(tu_int_of_float(tu_float_round(
+                    (tokens as f64) / (limit as f64) * 100.0)));
+            };
+        },
+        Option::None => {},
+    };
+    return Option::Some(tu_format_context_usage(tokens, percent));
+}
+
+fn tu_footer_line(
+    color: Option<bool>, width: i64, state: &TuState,
+    fs: &Vec<TuFsEntry>, home: Option<Str>) -> Str {
+    let theme: TuTheme = state.theme;
+    let usage: Option<Str> = tu_footer_usage(state);
+    let hints_visible: Str = str_empty();
+    if state.mode == 1 {
+        hints_visible = tu_shell_footer_hints(width);
+    } else {
+        match usage {
+            Option::Some(u) => {
+                if width >= 44 {
+                    hints_visible = tu_cat(u, tu_s("  ctrl+p commands"));
+                } else {
+                    hints_visible = u;
+                };
+            },
+            Option::None => {
+                if width >= 44 {
+                    hints_visible = tu_footer_hints();
+                };
+            },
+        };
+    };
+    let hints: Str = str_empty();
+    if state.mode == 1 {
+        let label: Str = tu_s("exit shell mode");
+        if width < 44 { label = tu_s("shell"); };
+        hints = tu_cat3(
+            tu_styled(
+                color, state, Option::Some(theme.text_base),
+                Option::None, false, tu_s("esc")),
+            tu_s(" "),
+            tu_styled(
+                color, state, Option::Some(theme.text_muted),
+                Option::None, false, label));
+    } else {
+        match usage {
+            Option::Some(u) => {
+                hints = tu_styled(
+                    color, state, Option::Some(theme.text_muted),
+                    Option::None, false, u);
+                if width >= 44 {
+                    hints = tu_cat3(
+                        hints, tu_s("  "),
+                        tu_cat3(
+                            tu_styled(
+                                color, state,
+                                Option::Some(theme.text_base),
+                                Option::None, false, tu_s("ctrl+p")),
+                            tu_s(" "),
+                            tu_styled(
+                                color, state,
+                                Option::Some(theme.text_muted),
+                                Option::None, false,
+                                tu_s("commands"))));
+                };
+            },
+            Option::None => {
+                if width >= 44 {
+                    hints = tu_cat3(
+                        tu_styled(
+                            color, state, Option::Some(theme.text_base),
+                            Option::None, false, tu_s("shift+tab")),
+                        tu_cat3(
+                            tu_s(" "),
+                            tu_styled(
+                                color, state,
+                                Option::Some(theme.text_muted),
+                                Option::None, false, tu_s("agents")),
+                            tu_s("  ")),
+                        tu_cat3(
+                            tu_styled(
+                                color, state,
+                                Option::Some(theme.text_base),
+                                Option::None, false, tu_s("ctrl+p")),
+                            tu_s(" "),
+                            tu_styled(
+                                color, state,
+                                Option::Some(theme.text_muted),
+                                Option::None, false,
+                                tu_s("commands"))));
+                };
+            },
+        };
+    };
+    let location: Str = str_empty();
+    if state.directory.len != 0 {
+        let home_s: Str = tu_opt_value(home, str_empty());
+        let shown: Str = tu_abbreviate_home(home_s, state.directory);
+        match tu_git_branch(fs, state.directory) {
+            Option::Some(branch) => {
+                location = tu_cat3(shown, tu_s(":"), branch);
+            },
+            Option::None => { location = shown; },
+        };
+    };
+    if location.len == 0 {
+        return tu_cat(
+            tu_spaces(tu_max_i64(
+                0, width - tu_text_width(hints_visible))),
+            hints);
+    };
+    let gap: i64 = width - tu_text_width(hints_visible)
+        - tu_text_width(location);
+    if gap < 2 {
+        return tu_styled(
+            color, state, Option::Some(theme.text_muted),
+            Option::None, false, tu_truncate(width, location));
+    };
+    return tu_cat3(
+        tu_styled(
+            color, state, Option::Some(theme.text_muted),
+            Option::None, false, location),
+        tu_spaces(gap), hints);
+}
+
+// ---------- messages / render ----------
+
+fn tu_message_lines(
+    color: Option<bool>, width: i64, state: &TuState) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let messages: Vec<TuMsg> = state.session.messages;
+    let mi: i64 = 0;
+    while mi < len(messages) {
+        let m: TuMsg = messages[mi];
+        let is_user: bool = str_equal(tu_msg_type_name(&m), tu_s("user"));
+        let prefix: Str = tu_s("  ");
+        if is_user {
+            prefix = tu_cat(
+                tu_styled(
+                    color, state,
+                    Option::Some(state.theme.border_base),
+                    Option::None, false, tu_s("┃")),
+                tu_s(" "));
+        };
+        let lines: Vec<Str> = tu_split_on_char(10, tu_msg_text_of(&m));
+        let li: i64 = 0;
+        while li < len(lines) {
+            let visible: Str = tu_truncate(width - 2, lines[li]);
+            out.push(tu_cat3(
+                prefix,
+                tu_styled(
+                    color, state, Option::Some(state.theme.text_base),
+                    Option::None, false, visible),
+                tu_spaces(tu_max_i64(
+                    0, width - 2 - tu_text_width(visible)))));
+            li = li + 1;
+        }
+        mi = mi + 1;
+    }
+    return out;
+}
+
+fn tu_render_lines(
+    color: Option<bool>, width_in: i64, height_in: i64,
+    state: &TuState, fs: &Vec<TuFsEntry>,
+    home: Option<Str>) -> Vec<Str> {
+    let size: TuSize = tu_clamp_terminal_size(width_in, height_in);
+    let width: i64 = size.width;
+    let height: i64 = size.height;
+    let prompt: Vec<Str> = tu_prompt_lines(color, width, state);
+    let footer: Str = tu_footer_line(color, width, state, fs, home);
+    let bottom_len: i64 = len(prompt) + 1;
+    let body_height: i64 = tu_max_i64(0, height - bottom_len);
+    let body: Vec<Str> = Vec::new();
+    if tu_session_count(&state.session) == 0 {
+        let logo: Vec<Str> = tu_logo_block(color, width, height, state);
+        let top: i64 = tu_max_i64(0, (body_height - len(logo)) / 2);
+        let i: i64 = 0;
+        while i < top {
+            body.push(tu_pad(width, str_empty()));
+            i = i + 1;
+        }
+        let j: i64 = 0;
+        while j < len(logo) {
+            body.push(logo[j]);
+            j = j + 1;
+        }
+    } else {
+        let msgs: Vec<Str> = tu_message_lines(color, width, state);
+        let j: i64 = 0;
+        while j < len(msgs) {
+            body.push(msgs[j]);
+            j = j + 1;
+        }
+    };
+    let out: Vec<Str> = Vec::new();
+    let body_len: i64 = len(body);
+    if body_len > body_height {
+        let i: i64 = body_len - body_height;
+        while i < body_len {
+            out.push(body[i]);
+            i = i + 1;
+        }
+    } else {
+        let i: i64 = 0;
+        while i < body_len {
+            out.push(body[i]);
+            i = i + 1;
+        }
+        let j: i64 = 0;
+        while j < body_height - body_len {
+            out.push(tu_pad(width, str_empty()));
+            j = j + 1;
+        }
+    };
+    let i: i64 = 0;
+    while i < len(prompt) {
+        out.push(prompt[i]);
+        i = i + 1;
+    }
+    out.push(footer);
+    return out;
+}
+
+fn tu_render(
+    color: Option<bool>, width: i64, height: i64, state: &TuState,
+    fs: &Vec<TuFsEntry>, home: Option<Str>) -> Str {
+    let lines: Vec<Str> = tu_render_lines(
+        color, width, height, state, fs, home);
+    return tu_join(&lines, tu_s("\r\n"));
+}
+
+
+// ---------- key handling (pure step) ----------
+
+// key kind: 0 Char 1 Enter 2 Backspace 3 Ctrl_c 4 Ctrl_d
+// 5 Ctrl_l 6 Escape 7 Other.
+struct TuKey {
+    kind: i64,
+    text: Str,
+}
+
+fn tu_key(kind: i64) -> TuKey {
+    return TuKey { kind: kind, text: str_empty() };
+}
+
+fn tu_key_char(text: Str) -> TuKey {
+    return TuKey { kind: 0, text: text };
+}
+
+// action kind: 0 Continue 1 Exit 2 Submit.
+struct TuAction {
+    kind: i64,
+    text: Str,
+}
+
+struct TuStepResult {
+    state: TuState,
+    action: TuAction,
+}
+
+fn tu_drop_last_char(s: Str) -> Str {
+    let gs: Vec<Str> = tu_graphemes(s);
+    if len(gs) == 0 { return s; };
+    let last: Str = gs[len(gs) - 1];
+    return tu_sub(s, 0, tu_len(s) - tu_len(last));
+}
+
+fn tu_step(state: &TuState, key: TuKey) -> TuStepResult {
+    if key.kind == 3 || key.kind == 4 {
+        return TuStepResult {
+            state: tu_clone_state(state),
+            action: TuAction { kind: 1, text: str_empty() },
+        };
+    };
+    if key.kind == 6 {
+        let next: TuState = tu_clone_state(state);
+        if state.mode == 1 {
+            next.mode = 0;
+            next.input = str_empty();
+        };
+        return TuStepResult {
+            state: next,
+            action: TuAction { kind: 0, text: str_empty() },
+        };
+    };
+    if key.kind == 1 {
+        let text: Str = tu_trim(state.input);
+        if text.len == 0 {
+            return TuStepResult {
+                state: tu_clone_state(state),
+                action: TuAction { kind: 0, text: str_empty() },
+            };
+        };
+        let next: TuState = tu_clone_state(state);
+        tu_session_add_user(&next.session, text);
+        next.input = str_empty();
+        next.placeholder_index = state.placeholder_index + 1;
+        return TuStepResult {
+            state: next,
+            action: TuAction { kind: 2, text: text },
+        };
+    };
+    if key.kind == 2 {
+        let next: TuState = tu_clone_state(state);
+        next.input = tu_drop_last_char(state.input);
+        return TuStepResult {
+            state: next,
+            action: TuAction { kind: 0, text: str_empty() },
+        };
+    };
+    if key.kind == 5 {
+        return TuStepResult {
+            state: tu_clone_state(state),
+            action: TuAction { kind: 0, text: str_empty() },
+        };
+    };
+    if key.kind == 0 {
+        let next: TuState = tu_clone_state(state);
+        if str_equal(key.text, tu_s("!"))
+            && state.input.len == 0 && state.mode == 0 {
+            next.mode = 1;
+        } else {
+            next.input = tu_cat(state.input, key.text);
+        };
+        return TuStepResult {
+            state: next,
+            action: TuAction { kind: 0, text: str_empty() },
+        };
+    };
+    return TuStepResult {
+        state: tu_clone_state(state),
+        action: TuAction { kind: 0, text: str_empty() },
+    };
+}
+
+// ---------- raw terminal loop (host injected) ----------
+
+// terminal_size: live winsize first (positive), else
+// COLUMNS/LINES env with int_of_string fallback 80/24.
+fn tu_terminal_size(
+    winsize: Option<TuSize>, columns: Option<Str>,
+    lines: Option<Str>) -> TuSize {
+    match winsize {
+        Option::Some(size) => {
+            if size.width > 0 && size.height > 0 {
+                return tu_clamp_terminal_size(size.width, size.height);
+            };
+        },
+        Option::None => {},
+    };
+    let width: i64 = 80;
+    match columns {
+        Option::Some(v) => {
+            match tu_int_of_string_opt(v) {
+                Option::Some(n) => { width = n; },
+                Option::None => {},
+            };
+        },
+        Option::None => {},
+    };
+    let height: i64 = 24;
+    match lines {
+        Option::Some(v) => {
+            match tu_int_of_string_opt(v) {
+                Option::Some(n) => { height = n; },
+                Option::None => {},
+            };
+        },
+        Option::None => {},
+    };
+    return tu_clamp_terminal_size(width, height);
+}
+
+// read_key over injected stdin bytes: pos advances like
+// Unix.read (1 byte, then the UTF-8 continuation need, short
+// at EOF); EOF is Ctrl_d.
+struct TuReadKey {
+    key: TuKey,
+    pos: i64,
+}
+
+fn tu_read_key(bytes: &Vec<u8>, pos: i64) -> TuReadKey {
+    if pos >= len(bytes) {
+        return TuReadKey { key: tu_key(4), pos: pos };
+    };
+    let c: i64 = bytes[pos] as i64;
+    let next: i64 = pos + 1;
+    if c == 3 { return TuReadKey { key: tu_key(3), pos: next }; };
+    if c == 4 { return TuReadKey { key: tu_key(4), pos: next }; };
+    if c == 12 { return TuReadKey { key: tu_key(5), pos: next }; };
+    if c == 13 || c == 10 {
+        return TuReadKey { key: tu_key(1), pos: next };
+    };
+    if c == 127 || c == 8 {
+        return TuReadKey { key: tu_key(2), pos: next };
+    };
+    if c == 27 { return TuReadKey { key: tu_key(6), pos: next }; };
+    if c < 128 {
+        let out: Vec<u8> = Vec::new();
+        out.push(c as u8);
+        return TuReadKey {
+            key: tu_key_char(str_from_vec(out)), pos: next };
+    };
+    let need: i64 = 3;
+    if c < 224 {
+        need = 1;
+    } else if c < 240 {
+        need = 2;
+    };
+    let got: i64 = tu_min_i64(need, len(bytes) - next);
+    let out: Vec<u8> = Vec::new();
+    out.push(c as u8);
+    let i: i64 = 0;
+    while i < got {
+        out.push(bytes[next + i]);
+        i = i + 1;
+    }
+    return TuReadKey {
+        key: tu_key_char(str_from_vec(out)), pos: next + got };
+}
+
+struct TuRunResult {
+    code: i64,
+    session: TuSession,
+    output: Str,
+}
+
+// run non-tty path: stdin lines as submissions. The injected
+// stdin is the raw byte content; lines split as input_line
+// (final unterminated line still counts, then EOF).
+fn tu_run_lines(session: TuSession, stdin: Str) -> TuRunResult {
+    let sess: TuSession = session;
+    let pos: i64 = 0;
+    let done: bool = false;
+    while !done {
+        if pos >= tu_len(stdin) {
+            done = true;
+        } else {
+            let nl: i64 = tu_find_byte_from(stdin, pos, 10);
+            let line: Str = str_empty();
+            if nl < 0 {
+                line = tu_slice(stdin, pos, tu_len(stdin));
+                pos = tu_len(stdin);
+            } else {
+                let end: i64 = nl;
+                if end > pos && tu_byte_at(stdin, end - 1) == 13 {
+                    end = end - 1;
+                };
+                line = tu_slice(stdin, pos, end);
+                pos = nl + 1;
+            };
+            let text: Str = tu_trim(line);
+            if text.len != 0 {
+                tu_session_add_user(&sess, text);
+            };
+        };
+    }
+    return TuRunResult {
+        code: 0, session: sess, output: str_empty() };
+}
+
+// run tty path as a transcript: alt-screen enter, per-key
+// frame (home + render + cursor into the prompt), restore on
+// exit. tcsetattr/termios itself is host surface
+// (ADnext-tui-2); winsize/env/fs/home injected, keys from the
+// injected stdin bytes.
+struct TuRunOpts {
+    agent: Option<Str>,
+    model: Option<Str>,
+    provider: Option<Str>,
+    variant: Option<Str>,
+    directory: Option<Str>,
+    theme: Option<TuTheme>,
+    color_enabled: Option<bool>,
+    cwd: Str,
+    placeholder_index: i64,
+    winsize: Option<TuSize>,
+    columns: Option<Str>,
+    lines: Option<Str>,
+    home: Option<Str>,
+}
+
+fn tu_run_opts() -> TuRunOpts {
+    return TuRunOpts {
+        agent: Option::None,
+        model: Option::None,
+        provider: Option::None,
+        variant: Option::None,
+        directory: Option::None,
+        theme: Option::None,
+        color_enabled: Option::None,
+        cwd: str_empty(),
+        placeholder_index: 0,
+        winsize: Option::None,
+        columns: Option::None,
+        lines: Option::None,
+        home: Option::None,
+    };
+}
+
+fn tu_run_tty(
+    opts: TuRunOpts, session: TuSession, fs: &Vec<TuFsEntry>,
+    stdin: &Vec<u8>) -> TuRunResult {
+    let create_opts: TuCreateOpts = tu_create_opts();
+    match opts.agent {
+        Option::Some(v) => { create_opts.agent = v; },
+        Option::None => {},
+    };
+    match opts.model {
+        Option::Some(v) => { create_opts.model = v; },
+        Option::None => {},
+    };
+    match opts.provider {
+        Option::Some(v) => { create_opts.provider = v; },
+        Option::None => {},
+    };
+    create_opts.variant = tu_clone_opt_str(opts.variant);
+    match opts.directory {
+        Option::Some(v) => { create_opts.directory = v; },
+        Option::None => { create_opts.directory = opts.cwd; },
+    };
+    match opts.theme {
+        Option::Some(v) => { create_opts.theme = v; },
+        Option::None => {},
+    };
+    match opts.color_enabled {
+        Option::Some(v) => { create_opts.color_enabled = v; },
+        Option::None => {},
+    };
+    create_opts.placeholder_index = opts.placeholder_index;
+    let state: TuState = tu_create(create_opts, session);
+    let output: Str = tu_cat(tu_esc_char(), tu_s("[?1049h"));
+    let pos: i64 = 0;
+    let done: bool = false;
+    while !done {
+        let size: TuSize = tu_terminal_size(
+            opts.winsize, opts.columns, opts.lines);
+        let width: i64 = size.width;
+        let height: i64 = size.height;
+        output = tu_cat(output, tu_cat(tu_esc_char(), tu_s("[H")));
+        output = tu_cat(output, tu_render(
+            Option::None, width, height, &state, fs, opts.home));
+        let prompt_row: i64 = height - 3;
+        let padding: i64 = 2;
+        if width < 44 { padding = 1; };
+        let col: i64 = 1 + padding + 1;
+        if state.input.len != 0 {
+            col = col + tu_text_width(state.input);
+        };
+        output = tu_cat3(
+            output, tu_esc_char(),
+            tu_cat3(
+                tu_s("["), tu_i64_str(prompt_row),
+                tu_cat3(tu_s(";"), tu_i64_str(col), tu_s("H"))));
+        let read: TuReadKey = tu_read_key(stdin, pos);
+        pos = read.pos;
+        let stepped: TuStepResult = tu_step(&state, read.key);
+        state = stepped.state;
+        if stepped.action.kind == 1 {
+            done = true;
+        };
+    }
+    output = tu_cat3(
+        output, tu_esc_char(), tu_s("[?1049l"));
+    output = tu_cat3(
+        output, tu_esc_char(), tu_s("[?25h"));
+    return TuRunResult {
+        code: 0, session: state.session, output: output };
+}

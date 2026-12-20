@@ -1,0 +1,1340 @@
+// Differential harness for the tui crate. Mirrors
+// tui_oracle.ml section for section: the oracle drives the
+// real lib/tui.ml (real tui_theme/tui_util, face stubs for
+// message/session/notty_unix); here the same host state is
+// injected (HOME=/tmp/tui_home, virtual FS mirroring
+// /tmp/tui_oracle_root, winsize/env values, stdin bytes).
+@import "../src/tui.sla"
+
+fn h_s(s: string) -> Str { return str_from_string(s); }
+
+fn h_hex_digit(n: i64) -> u8 {
+    if n < 10 { return (48 + n) as u8; }
+    return (87 + n) as u8;
+}
+
+fn h_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < tu_len(s) {
+        let c: i64 = tu_byte_at(s, i);
+        if c >= 32 && c < 127 && c != 92 && c != 124 {
+            out.push(c as u8);
+        } else {
+            out.push(92 as u8);
+            out.push(120 as u8);
+            out.push(h_hex_digit(c / 16));
+            out.push(h_hex_digit(c % 16));
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_b01(b: bool) -> Str {
+    if b { return h_s("1"); }
+    return h_s("0");
+}
+
+fn h_opt_s(v: Option<Str>) -> Str {
+    return match v {
+        Option::None => { h_s("-") },
+        Option::Some(s) => { h_esc(s) },
+    };
+}
+
+fn h_out(tag: Str, value: Str) {
+    str_println(tu_cat3(tag, h_s("|"), value));
+}
+
+fn h_outs(tag: Str, s: Str) {
+    h_out(tag, h_esc(s));
+}
+
+fn h_outi(tag: Str, n: i64) {
+    h_out(tag, tu_i64_str(n));
+}
+
+fn h_outl(tag: Str, lines: Vec<Str>) {
+    h_outi(tu_cat(tag, h_s("#")), len(lines));
+    let i: i64 = 0;
+    while i < len(lines) {
+        h_outs(
+            tu_cat3(tag, h_s("."), tu_i64_str(i)), lines[i]);
+        i = i + 1;
+    }
+}
+
+fn h_tag2(base: string, a: i64) -> Str {
+    return tu_cat3(h_s(base), h_s("."), tu_i64_str(a));
+}
+
+fn h_tag3(base: string, a: i64, b: i64) -> Str {
+    return tu_cat3(h_tag2(base, a), h_s("."), tu_i64_str(b));
+}
+
+fn h_color_s(c: TuColor) -> Str {
+    return tu_cat3(
+        tu_i64_str(c.r),
+        tu_cat3(h_s(","), tu_i64_str(c.g),
+            tu_cat3(h_s(","), tu_i64_str(c.b),
+                tu_cat3(h_s(","), tu_i64_str(c.a), h_s("")))),
+        h_s(""));
+}
+
+fn h_kind_s(kind: i64) -> Str {
+    if kind == 1 { return h_s("raised:invalid"); };
+    if kind == 2 { return h_s("raised:failure"); };
+    if kind == 3 { return h_s("raised:notfound"); };
+    return h_s("raised:divzero");
+}
+
+fn h_raised_str(r: TuStrResult) -> Str {
+    if r.raised { return h_kind_s(r.kind); };
+    return tu_cat(h_s("ok:"), h_esc(r.value));
+}
+
+fn h_raised_color(r: TuColorResult) -> Str {
+    if r.raised { return h_kind_s(r.kind); };
+    return tu_cat(h_s("ok:"), h_color_s(r.color));
+}
+
+fn h_root() -> Str { return h_s("/tmp/tui_oracle_root"); }
+fn h_home() -> Str { return h_s("/tmp/tui_home"); }
+fn h_home_opt() -> Option<Str> { return Option::Some(h_home()); }
+
+fn h_fs_entry(path: Str, is_dir: bool, content: Option<Str>) -> TuFsEntry {
+    return TuFsEntry { path: path, is_dir: is_dir, content: content };
+}
+
+fn h_fs() -> Vec<TuFsEntry> {
+    let fs: Vec<TuFsEntry> = Vec::new();
+    let r: Str = h_root();
+    fs.push(h_fs_entry(tu_cat(r, h_s("/repo/.git")), true, Option::None));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/repo/.git/HEAD")), false,
+        Option::Some(h_s("ref: refs/heads/main\n"))));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/detached/.git")), true, Option::None));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/detached/.git/HEAD")), false,
+        Option::Some(h_s("0123456789abcdef0123456789abcdef01234567\n"))));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/emptyhead/.git")), true, Option::None));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/emptyhead/.git/HEAD")), false,
+        Option::Some(h_s(""))));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/nonl/.git")), true, Option::None));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/nonl/.git/HEAD")), false,
+        Option::Some(h_s("ref: refs/heads/feature/x"))));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/crlf/.git")), true, Option::None));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/crlf/.git/HEAD")), false,
+        Option::Some(h_s("ref: refs/heads/crlf-branch\r\n"))));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/bare/.git")), true, Option::None));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/bare/.git/HEAD")), false,
+        Option::Some(h_s("ref: refs/heads/\n"))));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/tag/.git")), true, Option::None));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/tag/.git/HEAD")), false,
+        Option::Some(h_s("ref: refs/tags/v1\n"))));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/wt-gitdir/HEAD")), false,
+        Option::Some(h_s("ref: refs/heads/wt-branch\n"))));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/wt/.git")), false,
+        Option::Some(tu_cat3(h_s("gitdir: "), r, h_s("/wt-gitdir\n")))));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/wtrel/realgit/HEAD")), false,
+        Option::Some(h_s("ref: refs/heads/rel-branch\n"))));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/wtrel/.git")), false,
+        Option::Some(h_s("gitdir: realgit\n"))));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/wtbad/.git")), false,
+        Option::Some(h_s("gitdir:relative-no-space\n"))));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/wtempty/.git")), false,
+        Option::Some(h_s(""))));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/wtmissing/.git")), false,
+        Option::Some(tu_cat3(h_s("gitdir: "), r, h_s("/no-such-gitdir\n")))));
+    fs.push(h_fs_entry(h_s("rel/.git"), true, Option::None));
+    fs.push(h_fs_entry(h_s("rel/.git/HEAD"), false,
+        Option::Some(h_s("ref: refs/heads/relcwd\n"))));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/deep/.git")), true, Option::None));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/deep/.git/HEAD")), false,
+        Option::Some(h_s("ref: refs/heads/deep-branch\n"))));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/deep33/.git")), true, Option::None));
+    fs.push(h_fs_entry(tu_cat(r, h_s("/deep33/.git/HEAD")), false,
+        Option::Some(h_s("ref: refs/heads/deep33\n"))));
+    return fs;
+}
+
+fn h_deep_path(base: string, n: i64) -> Str {
+    let p: Str = tu_cat3(h_root(), h_s("/"), h_s(base));
+    let i: i64 = 1;
+    while i <= n {
+        p = tu_cat3(p, h_s("/d"), tu_i64_str(i));
+        i = i + 1;
+    }
+    return p;
+}
+
+fn h_user(text: string) -> TuMsg {
+    return tu_msg(0, h_s(text));
+}
+
+fn h_asst(text: string, has_tokens: bool,
+    t0: f64, t1: f64, t2: f64, t3: f64, t4: f64) -> TuMsg {
+    let m: TuMsg = tu_msg(1, h_s(text));
+    m.has_tokens = has_tokens;
+    m.tok0 = f64_to_bits(t0);
+    m.tok1 = f64_to_bits(t1);
+    m.tok2 = f64_to_bits(t2);
+    m.tok3 = f64_to_bits(t3);
+    m.tok4 = f64_to_bits(t4);
+    return m;
+}
+
+fn h_sess(msgs: Vec<TuMsg>) -> TuSession {
+    return TuSession { messages: msgs };
+}
+
+fn h_msgs0() -> Vec<TuMsg> {
+    let v: Vec<TuMsg> = Vec::new();
+    return v;
+}
+
+fn h_msgs1(a: TuMsg) -> Vec<TuMsg> {
+    let v: Vec<TuMsg> = Vec::new();
+    v.push(a);
+    return v;
+}
+
+fn h_msgs2(a: TuMsg, b: TuMsg) -> Vec<TuMsg> {
+    let v: Vec<TuMsg> = Vec::new();
+    v.push(a);
+    v.push(b);
+    return v;
+}
+
+fn h_state(msgs: Vec<TuMsg>) -> TuState {
+    return tu_create(tu_create_opts(), h_sess(msgs));
+}
+
+fn h_state_s(s: &TuState) -> Str {
+    let mode_s: Str = h_s("normal");
+    if s.mode == 1 { mode_s = h_s("shell"); };
+    let last: Str = h_s("-");
+    if len(s.session.messages) > 0 {
+        let m: TuMsg = s.session.messages[len(s.session.messages) - 1];
+        last = tu_cat3(
+            tu_msg_type_name(&m), h_s(":"), h_esc(tu_msg_text_of(&m)));
+    };
+    return tu_cat3(
+        h_esc(s.input),
+        tu_cat3(h_s("|"), mode_s,
+            tu_cat3(h_s("|"), tu_i64_str(s.placeholder_index),
+                tu_cat3(h_s("|"),
+                    tu_i64_str(tu_session_count(&s.session)),
+                    tu_cat3(h_s("|"), last, h_s(""))))),
+        h_s(""));
+}
+
+fn h_main_section() {
+    h_outl(h_s("normal_placeholders"), tu_normal_placeholders());
+    h_outl(h_s("shell_placeholders"), tu_shell_placeholders());
+    h_outs(h_s("footer_hints"), tu_footer_hints());
+    let widths: Vec<i64> = Vec::new();
+    widths.push(-5); widths.push(0); widths.push(1);
+    widths.push(43); widths.push(44); widths.push(45);
+    widths.push(200);
+    let wi: i64 = 0;
+    while wi < len(widths) {
+        h_outs(h_tag2("shell_hints", widths[wi]),
+            tu_shell_footer_hints(widths[wi]));
+        wi = wi + 1;
+    }
+    // placeholder_text
+    let idxs: Vec<i64> = Vec::new();
+    idxs.push(0); idxs.push(1); idxs.push(2); idxs.push(3);
+    idxs.push(4); idxs.push(99); idxs.push(1000); idxs.push(-1);
+    idxs.push(-3); idxs.push(-1000);
+    let mode: i64 = 0;
+    while mode <= 1 {
+        let ii: i64 = 0;
+        while ii < len(idxs) {
+            let s: TuState = h_state(h_msgs0());
+            s.mode = mode;
+            s.placeholder_index = idxs[ii];
+            let tag: Str = h_s("placeholder.n");
+            if mode == 1 { tag = h_s("placeholder.s"); };
+            h_out(tu_cat3(tag, h_s("."), tu_i64_str(idxs[ii])),
+                h_raised_str(tu_placeholder_text(&s)));
+            ii = ii + 1;
+        }
+        mode = mode + 1;
+    }
+    // titlecase
+    let tc: Vec<Str> = Vec::new();
+    tc.push(h_s("")); tc.push(h_s("build")); tc.push(h_s("my agent"));
+    tc.push(h_s("a_b c-d")); tc.push(h_s("2fast 4u"));
+    tc.push(h_hex("68c3a96c6c6f2077c3b6726c64")); tc.push(h_s("ALL CAPS"));
+    tc.push(h_s("a.b_c")); tc.push(h_s(" x")); tc.push(h_s("_x"));
+    tc.push(h_s("9lives")); tc.push(h_s("a\tb\nc"));
+    tc.push(h_s("foo-bar_baz qux")); tc.push(h_s("...dots"));
+    tc.push(h_s("a1b2"));
+    let ti: i64 = 0;
+    while ti < len(tc) {
+        h_outs(h_tag2("titlecase", ti), tu_titlecase(tc[ti]));
+        ti = ti + 1;
+    }
+    // labels + metadata matrix
+    let cases: Vec<TuState> = Vec::new();
+    cases.push(h_state(h_msgs0()));
+    let c1: TuState = h_state(h_msgs0());
+    c1.mode = 1;
+    cases.push(c1);
+    let c2: TuState = h_state(h_msgs0());
+    c2.agent = h_s("plan");
+    c2.model = h_s("big-pickle");
+    c2.provider = h_s("opencode");
+    cases.push(c2);
+    let c3: TuState = h_state(h_msgs0());
+    c3.agent = h_s("my agent");
+    c3.model = h_s("m");
+    cases.push(c3);
+    let c4: TuState = h_state(h_msgs0());
+    c4.model = h_s("m");
+    c4.provider = h_s("p");
+    c4.model_label = h_s("Big Pickle");
+    c4.provider_label = h_s("OpenCode");
+    cases.push(c4);
+    let c5: TuState = h_state(h_msgs0());
+    c5.model = h_s("m");
+    c5.provider = h_s("p");
+    c5.variant = Option::Some(h_s("high"));
+    cases.push(c5);
+    let c6: TuState = h_state(h_msgs0());
+    c6.variant = Option::Some(h_s("low"));
+    cases.push(c6);
+    let c7: TuState = h_state(h_msgs0());
+    c7.auto = true;
+    c7.model = h_s("m");
+    c7.provider = h_s("p");
+    c7.variant = Option::Some(h_s("max"));
+    cases.push(c7);
+    let c8: TuState = h_state(h_msgs0());
+    c8.auto = true;
+    cases.push(c8);
+    let c9: TuState = h_state(h_msgs0());
+    c9.agent = h_s("");
+    c9.model = h_s("m");
+    cases.push(c9);
+    let c10: TuState = h_state(h_msgs0());
+    c10.model_label = h_s("Only Label");
+    cases.push(c10);
+    let c11: TuState = h_state(h_msgs0());
+    c11.provider = h_s("p");
+    c11.provider_label = h_s("Prov");
+    cases.push(c11);
+    let ci: i64 = 0;
+    while ci < len(cases) {
+        let s: TuState = cases[ci];
+        h_outs(h_tag2("agent_label", ci), tu_agent_label(&s));
+        h_outs(h_tag2("model_label", ci), tu_model_label(&s));
+        h_outs(h_tag2("provider_label", ci), tu_provider_label(&s));
+        h_outs(h_tag2("metadata", ci), tu_metadata_line(&s));
+        h_outs(h_tag2("metadata_seg", ci),
+            tu_metadata_segments(Option::None, &s));
+        h_outs(h_tag2("metadata_seg_nc", ci),
+            tu_metadata_segments(Option::Some(false), &s));
+        ci = ci + 1;
+    }
+    let light_meta: TuState = h_state(h_msgs0());
+    light_meta.theme = tu_theme_light();
+    light_meta.model = h_s("m");
+    light_meta.provider = h_s("p");
+    light_meta.variant = Option::Some(h_s("v"));
+    light_meta.auto = true;
+    h_outs(h_s("metadata_seg.light"),
+        tu_metadata_segments(Option::None, &light_meta));
+    let shell_meta: TuState = h_state(h_msgs0());
+    shell_meta.mode = 1;
+    h_outs(h_s("metadata_seg.shell"),
+        tu_metadata_segments(Option::None, &shell_meta));
+    let shell_light: TuState = h_state(h_msgs0());
+    shell_light.mode = 1;
+    shell_light.theme = tu_theme_light();
+    h_outs(h_s("metadata_seg.shell_light"),
+        tu_metadata_segments(Option::None, &shell_light));
+    // create defaults / fields
+    let created: TuState = tu_create(tu_create_opts(), h_sess(h_msgs0()));
+    let mode_s: Str = h_s("normal");
+    if created.mode != 0 { mode_s = h_s("shell"); };
+    let ctx_s: Str = h_s("-");
+    match created.context_limit {
+        Option::Some(n) => { ctx_s = tu_i64_str(n); },
+        Option::None => {},
+    };
+    let created_parts: Vec<Str> = h_join16(
+        h_esc(created.agent), h_esc(created.model),
+        h_esc(created.provider), h_esc(created.input), mode_s,
+        h_b01(created.color_enabled), h_b01(created.thinking_show),
+        h_b01(created.session_grouping_auto),
+        h_esc(created.session_verbosity),
+        tu_i64_str(created.agent_index),
+        h_b01(created.session_markdown_source),
+        h_b01(created.tps_show), h_b01(created.auto),
+        h_opt_s(created.variant),
+        h_opt_s(created.agent_color_override), ctx_s);
+    h_out(h_s("create.default"), tu_join(&created_parts, h_s("|")));
+    h_out(h_s("create.placeholder_range"),
+        h_b01(created.placeholder_index >= 0
+            && created.placeholder_index < 1000));
+    h_create_agent_index("build", Option::None);
+    h_create_agent_index("plan", Option::None);
+    h_create_agent_index("other", Option::None);
+    h_create_agent_index("plan", Option::Some(7));
+    h_create_agent_index("build", Option::Some(-2));
+    let full_opts: TuCreateOpts = tu_create_opts();
+    full_opts.agent = h_s("plan");
+    full_opts.model = h_s("m");
+    full_opts.provider = h_s("p");
+    full_opts.model_label = h_s("ML");
+    full_opts.provider_label = h_s("PL");
+    full_opts.variant = Option::Some(h_s("v"));
+    full_opts.directory = h_s("/tmp/x");
+    full_opts.color_enabled = false;
+    full_opts.thinking_show = true;
+    full_opts.session_grouping_auto = false;
+    full_opts.session_verbosity = h_s("high");
+    full_opts.session_markdown_source = true;
+    full_opts.tps_show = false;
+    full_opts.agent_color_override = Option::Some(h_s("#123456"));
+    full_opts.agent_index = Option::Some(3);
+    full_opts.auto = true;
+    full_opts.context_limit = Option::Some(200000);
+    let full: TuState = tu_create(full_opts, h_sess(h_msgs1(h_user("hi"))));
+    let full_ctx: Str = h_s("-");
+    match full.context_limit {
+        Option::Some(n) => { full_ctx = tu_i64_str(n); },
+        Option::None => {},
+    };
+    let full_parts: Vec<Str> = Vec::new();
+    full_parts.push(h_esc(full.agent));
+    full_parts.push(h_esc(full.model_label));
+    full_parts.push(h_esc(full.provider_label));
+    full_parts.push(h_opt_s(full.variant));
+    full_parts.push(h_esc(full.directory));
+    full_parts.push(h_b01(full.color_enabled));
+    full_parts.push(h_b01(full.thinking_show));
+    full_parts.push(h_b01(full.session_grouping_auto));
+    full_parts.push(h_esc(full.session_verbosity));
+    full_parts.push(h_b01(full.session_markdown_source));
+    full_parts.push(tu_i64_str(full.agent_index));
+    full_parts.push(h_b01(full.tps_show));
+    full_parts.push(h_opt_s(full.agent_color_override));
+    full_parts.push(h_b01(full.auto));
+    full_parts.push(full_ctx);
+    full_parts.push(tu_i64_str(tu_session_count(&full.session)));
+    full_parts.push(tu_i64_str(8));
+    h_out(h_s("create.full"), tu_join(&full_parts, h_s("|")));
+    // agent_color
+    let aidx: Vec<i64> = Vec::new();
+    aidx.push(0); aidx.push(1); aidx.push(2); aidx.push(3);
+    aidx.push(4); aidx.push(5); aidx.push(7); aidx.push(100);
+    aidx.push(-1); aidx.push(-6);
+    let ai: i64 = 0;
+    while ai < len(aidx) {
+        let s: TuState = h_state(h_msgs0());
+        s.agent_index = aidx[ai];
+        h_out(h_tag2("agent_color.idx", aidx[ai]),
+            h_raised_color(tu_agent_color(&s)));
+        ai = ai + 1;
+    }
+    let hexes: Vec<Str> = Vec::new();
+    hexes.push(h_s("#abc")); hexes.push(h_s("#abcd"));
+    hexes.push(h_s("#a1b2c3")); hexes.push(h_s("#a1b2c3d4"));
+    hexes.push(h_s("transparent")); hexes.push(h_s("#ABCDEF"));
+    hexes.push(h_s("red")); hexes.push(h_s("#12"));
+    hexes.push(h_s("#gggggg")); hexes.push(h_s(""));
+    hexes.push(h_s("#12345")); hexes.push(h_s("#1234567"));
+    hexes.push(h_s(" #aabbcc")); hexes.push(h_s("#aabbcc "));
+    hexes.push(h_s("##aabbcc"));
+    let hi: i64 = 0;
+    while hi < len(hexes) {
+        let s: TuState = h_state(h_msgs0());
+        s.agent_color_override = Option::Some(hexes[hi]);
+        s.agent_index = 2;
+        h_out(tu_cat3(h_s("agent_color.hex."), h_esc(hexes[hi]), h_s("")),
+            h_raised_color(tu_agent_color(&s)));
+        hi = hi + 1;
+    }
+    let light_color: TuState = h_state(h_msgs0());
+    light_color.theme = tu_theme_light();
+    light_color.agent_index = 1;
+    h_outs(h_s("agent_color.light"),
+        h_color_s(tu_agent_color(&light_color).color));
+    let empty_cat: TuState = h_state(h_msgs0());
+    let empty_scales: Vec<Vec<TuHueStep>> = Vec::new();
+    empty_cat.theme.categorical = empty_scales;
+    h_out(h_s("agent_color.empty_cat"),
+        h_raised_color(tu_agent_color(&empty_cat)));
+    let no400: TuState = h_state(h_msgs0());
+    let no400_scale: Vec<TuHueStep> = Vec::new();
+    no400_scale.push(TuHueStep { step: 100, color: tu_rgb(1, 2, 3) });
+    no400_scale.push(TuHueStep { step: 200, color: tu_rgb(4, 5, 6) });
+    let no400_cat: Vec<Vec<TuHueStep>> = Vec::new();
+    no400_cat.push(no400_scale);
+    no400.theme.categorical = no400_cat;
+    h_out(h_s("agent_color.no400"),
+        h_raised_color(tu_agent_color(&no400)));
+    // styled direct
+    let styled_state: TuState = h_state(h_msgs0());
+    let styled_nc: TuState = h_state(h_msgs0());
+    styled_nc.color_enabled = false;
+    let red: TuColor = tu_rgb(255, 0, 0);
+    h_outs(h_s("styled.fg"), tu_styled(
+        Option::None, &styled_state, Option::Some(red),
+        Option::None, false, h_s("x")));
+    h_outs(h_s("styled.fgbg"), tu_styled(
+        Option::None, &styled_state, Option::Some(red),
+        Option::Some(tu_rgb(0, 0, 255)), false, h_s("x")));
+    h_outs(h_s("styled.bold"), tu_styled(
+        Option::None, &styled_state, Option::Some(red),
+        Option::None, true, h_s("x")));
+    h_outs(h_s("styled.none"), tu_styled(
+        Option::None, &styled_state, Option::None,
+        Option::None, false, h_s("x")));
+    h_outs(h_s("styled.empty"), tu_styled(
+        Option::None, &styled_state, Option::Some(red),
+        Option::None, false, h_s("")));
+    h_outs(h_s("styled.transparent"), tu_styled(
+        Option::None, &styled_state, Option::Some(tu_transparent()),
+        Option::None, false, h_s("x")));
+    h_outs(h_s("styled.nc"), tu_styled(
+        Option::None, &styled_nc, Option::Some(red),
+        Option::None, false, h_s("x")));
+    h_outs(h_s("styled.color_true"), tu_styled(
+        Option::Some(true), &styled_nc, Option::Some(red),
+        Option::None, false, h_s("x")));
+    h_outs(h_s("styled.color_false"), tu_styled(
+        Option::Some(false), &styled_state, Option::Some(red),
+        Option::None, false, h_s("x")));
+    h_outs(h_s("styled.clamp"), tu_styled(
+        Option::None, &styled_state,
+        Option::Some(TuColor { r: 300, g: -5, b: 128, a: 255 }),
+        Option::None, false, h_s("x")));
+    // theme helpers direct
+    let alphas: Vec<u64> = Vec::new();
+    alphas.push(f64_to_bits(0.0));
+    alphas.push(f64_to_bits(0.25));
+    alphas.push(f64_to_bits(0.5));
+    alphas.push(f64_to_bits(1.0));
+    alphas.push(f64_to_bits(-1.0));
+    alphas.push(f64_to_bits(2.0));
+    alphas.push(f64_to_bits(0.0 / 0.0));
+    alphas.push(f64_to_bits(0.1));
+    let ali: i64 = 0;
+    while ali < len(alphas) {
+        h_outs(h_tag2("tint", ali), h_color_s(tu_tint(
+            tu_rgb(10, 20, 30), tu_rgb(200, 100, 50),
+            f64_from_bits(alphas[ali]))));
+        ali = ali + 1;
+    }
+    let amounts: Vec<i64> = Vec::new();
+    amounts.push(0); amounts.push(1); amounts.push(2);
+    amounts.push(9); amounts.push(-1); amounts.push(-9);
+    let dark: TuTheme = tu_theme_default();
+    let light: TuTheme = tu_theme_light();
+    let ami: i64 = 0;
+    while ami < len(amounts) {
+        let amount: i64 = amounts[ami];
+        h_outs(h_tag2("decrease.raised", amount), h_color_s(
+            tu_decrease(&dark, dark.background_raised_base, amount)));
+        h_outs(h_tag2("decrease.nonhue", amount), h_color_s(
+            tu_decrease(&dark, tu_rgb(1, 2, 3), amount)));
+        h_outs(h_tag2("decrease.light", amount), h_color_s(
+            tu_decrease(&light, light.background_raised_base, amount)));
+        ami = ami + 1;
+    }
+    // text_width / truncate / pad / center
+    let width_cases: Vec<Str> = Vec::new();
+    width_cases.push(h_s(""));
+    width_cases.push(h_s("abc"));
+    width_cases.push(h_hex("e4b8ade69687"));
+    width_cases.push(h_hex("61e4b8ad62"));
+    width_cases.push(h_hex("65cc81"));
+    width_cases.push(h_hex("f09f9880"));
+    width_cases.push(h_hex("f09f91a8e2808df09f91a9"));
+    width_cases.push(tu_cat3(tu_esc_char(), h_s("[31mred"),
+        tu_cat3(tu_esc_char(), h_s("[0m"), h_s(""))));
+    width_cases.push(tu_cat3(tu_esc_char(), h_s("]8;;http://x"),
+        tu_cat3(h_byte_str(7), h_s("link"),
+            tu_cat3(tu_esc_char(), h_s("]8;;"),
+                tu_cat3(h_byte_str(7), h_s(""), h_s(""))))));
+    width_cases.push(h_bytes2(255, 254, "bad"));
+    width_cases.push(h_s("a\tb"));
+    width_cases.push(h_hex("e29688e29680"));
+    width_cases.push(h_hex("f09f87baf09f87b8"));
+    width_cases.push(h_hex("31efb88fe283a3"));
+    width_cases.push(h_hex("e280a6"));
+    let trunc_widths: Vec<i64> = Vec::new();
+    trunc_widths.push(-1); trunc_widths.push(0); trunc_widths.push(1);
+    trunc_widths.push(2); trunc_widths.push(3); trunc_widths.push(5);
+    trunc_widths.push(100);
+    let wci: i64 = 0;
+    while wci < len(width_cases) {
+        h_outi(h_tag2("text_width", wci),
+            tu_text_width(width_cases[wci]));
+        let twi: i64 = 0;
+        while twi < len(trunc_widths) {
+            let w: i64 = trunc_widths[twi];
+            h_outs(h_tag3("truncate", wci, w),
+                tu_truncate(w, width_cases[wci]));
+            h_outs(h_tag3("pad", wci, w), tu_pad(w, width_cases[wci]));
+            h_outs(h_tag3("center", wci, w),
+                tu_center(w, width_cases[wci]));
+            twi = twi + 1;
+        }
+        wci = wci + 1;
+    }
+}
+
+fn h_byte_str(b: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(b as u8);
+    return str_from_vec(out);
+}
+
+fn h_bytes2(a: i64, b: i64, rest: string) -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(a as u8);
+    out.push(b as u8);
+    return tu_cat(str_from_vec(out), h_s(rest));
+}
+
+fn h_join16(
+    a: Str, b: Str, c: Str, d: Str, e: Str, f: Str, g: Str,
+    h: Str, i: Str, j: Str, k: Str, l: Str, m: Str, n: Str,
+    o: Str, p: Str) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(a); v.push(b); v.push(c); v.push(d);
+    v.push(e); v.push(f); v.push(g); v.push(h);
+    v.push(i); v.push(j); v.push(k); v.push(l);
+    v.push(m); v.push(n); v.push(o); v.push(p);
+    return v;
+}
+
+fn h_create_agent_index(agent: string, idx: Option<i64>) {
+    let agent_s: Str = h_s(agent);
+    let opts: TuCreateOpts = tu_create_opts();
+    opts.agent = agent_s;
+    opts.agent_index = idx;
+    let s: TuState = tu_create(opts, h_sess(h_msgs0()));
+    let idx_s: Str = h_s("-");
+    match idx {
+        Option::Some(n) => { idx_s = tu_i64_str(n); },
+        Option::None => {},
+    };
+    h_outi(
+        tu_cat3(h_s("create.agent_index."), agent_s,
+            tu_cat3(h_s("."), idx_s, h_s(""))),
+        s.agent_index);
+}
+
+fn h_hex(hex: string) -> Str {
+    let s: Str = h_s(hex);
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i + 1 < tu_len(s) {
+        out.push((tu_digit_value(tu_byte_at(s, i)) * 16
+            + tu_digit_value(tu_byte_at(s, i + 1))) as u8);
+        i = i + 2;
+    }
+    return str_from_vec(out);
+}
+
+fn h_logo_section() {
+    h_outl(h_s("logo_left"), tu_logo_left());
+    h_outl(h_s("logo_right"), tu_logo_right());
+    h_outl(h_s("logo_lines"), tu_logo_lines());
+    h_outl(h_s("go_right"), tu_go_right());
+    let s: TuState = h_state(h_msgs0());
+    let segs: Vec<Str> = Vec::new();
+    segs.push(h_s("_^~,x"));
+    segs.push(h_s("abc"));
+    segs.push(h_hex("e296885f5e"));
+    segs.push(h_s(""));
+    segs.push(h_s("a,b_c^d~e"));
+    let i: i64 = 0;
+    while i < len(segs) {
+        h_outs(h_tag2("logo_segment", i), tu_logo_segment(
+            Option::None, &s, tu_rgb(200, 100, 50), true, segs[i]));
+        h_outs(h_tag2("logo_segment_nc", i), tu_logo_segment(
+            Option::Some(false), &s, tu_rgb(200, 100, 50), false,
+            segs[i]));
+        i = i + 1;
+    }
+    let widths: Vec<i64> = Vec::new();
+    widths.push(10); widths.push(21); widths.push(22);
+    widths.push(43); widths.push(44); widths.push(80);
+    widths.push(120);
+    let idxs: Vec<i64> = Vec::new();
+    idxs.push(0); idxs.push(1); idxs.push(2); idxs.push(3);
+    idxs.push(4); idxs.push(-1);
+    let wi: i64 = 0;
+    while wi < len(widths) {
+        let ii: i64 = 0;
+        while ii < len(idxs) {
+            h_out(h_tag3("logo_line", widths[wi], idxs[ii]),
+                h_raised_str(tu_logo_line(
+                    Option::None, widths[wi], &s, idxs[ii])));
+            ii = ii + 1;
+        }
+        wi = wi + 1;
+    }
+    let bwidths: Vec<i64> = Vec::new();
+    bwidths.push(0); bwidths.push(10); bwidths.push(21);
+    bwidths.push(22); bwidths.push(30); bwidths.push(43);
+    bwidths.push(44); bwidths.push(80);
+    let heights: Vec<i64> = Vec::new();
+    heights.push(0); heights.push(11); heights.push(12);
+    heights.push(24);
+    let bi: i64 = 0;
+    while bi < len(bwidths) {
+        let hi: i64 = 0;
+        while hi < len(heights) {
+            h_outl(h_tag3("logo_block", bwidths[bi], heights[hi]),
+                tu_logo_block(Option::None, bwidths[bi], heights[hi],
+                    &s));
+            h_outl(h_tag3("logo_block_nc", bwidths[bi], heights[hi]),
+                tu_logo_block(Option::Some(false), bwidths[bi],
+                    heights[hi], &s));
+            hi = hi + 1;
+        }
+        bi = bi + 1;
+    }
+    let light: TuState = h_state(h_msgs0());
+    light.theme = tu_theme_light();
+    h_outl(h_s("logo_block.light"),
+        tu_logo_block(Option::None, 80, 24, &light));
+}
+
+fn h_prompt_case(name: string, s: TuState) {
+    let name_s: Str = h_s(name);
+    let widths: Vec<i64> = Vec::new();
+    widths.push(1); widths.push(2); widths.push(3);
+    widths.push(10); widths.push(21); widths.push(43);
+    widths.push(44); widths.push(45); widths.push(80);
+    let wi: i64 = 0;
+    while wi < len(widths) {
+        h_outl(
+            tu_cat3(h_s("prompt."), name_s,
+                tu_cat3(h_s("."), tu_i64_str(widths[wi]), h_s(""))),
+            tu_prompt_lines(Option::None, widths[wi], &s));
+        h_outl(
+            tu_cat3(h_s("prompt_nc."), name_s,
+                tu_cat3(h_s("."), tu_i64_str(widths[wi]), h_s(""))),
+            tu_prompt_lines(Option::Some(false), widths[wi], &s));
+        wi = wi + 1;
+    }
+}
+
+fn h_prompt_section() {
+    h_prompt_case("empty", h_state(h_msgs0()));
+    let idx2: TuState = h_state(h_msgs0());
+    idx2.placeholder_index = 2;
+    h_prompt_case("empty_idx2", idx2);
+    let short: TuState = h_state(h_msgs0());
+    short.input = h_s("hello");
+    h_prompt_case("short", short);
+    let shell_empty: TuState = h_state(h_msgs0());
+    shell_empty.mode = 1;
+    h_prompt_case("shell_empty", shell_empty);
+    let shell_input: TuState = h_state(h_msgs0());
+    shell_input.mode = 1;
+    shell_input.input = h_s("ls -la /tmp");
+    h_prompt_case("shell_input", shell_input);
+    let long_wrap: TuState = h_state(h_msgs0());
+    long_wrap.input = h_s(
+        "the quick brown fox jumps over the lazy dog and then keeps running far away");
+    h_prompt_case("long_wrap", long_wrap);
+    let word_wrap: TuState = h_state(h_msgs0());
+    word_wrap.input = h_s("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbb");
+    h_prompt_case("word_wrap", word_wrap);
+    let newlines: TuState = h_state(h_msgs0());
+    newlines.input = h_s("line one\nline two\n\nfourth");
+    h_prompt_case("newlines", newlines);
+    let unicode: TuState = h_state(h_msgs0());
+    unicode.input = h_hex("e4b8ade6968720696e70757420f09f9880");
+    h_prompt_case("unicode", unicode);
+    let meta_long: TuState = h_state(h_msgs0());
+    meta_long.agent = h_s("a very long agent name here");
+    meta_long.model = h_s("some-model-id");
+    meta_long.provider = h_s("some-provider");
+    meta_long.variant = Option::Some(h_s("variant-x"));
+    h_prompt_case("meta_long", meta_long);
+    let meta: TuState = h_state(h_msgs0());
+    meta.model = h_s("m");
+    meta.provider = h_s("p");
+    meta.variant = Option::Some(h_s("v"));
+    meta.auto = true;
+    h_prompt_case("meta", meta);
+    let light: TuState = h_state(h_msgs0());
+    light.theme = tu_theme_light();
+    light.input = h_s("hi");
+    h_prompt_case("light", light);
+}
+
+fn h_git_section(fs: &Vec<TuFsEntry>) {
+    let r: Str = h_root();
+    let dirs: Vec<Str> = Vec::new();
+    dirs.push(tu_cat(r, h_s("/repo")));
+    dirs.push(tu_cat(r, h_s("/repo/sub/deep")));
+    dirs.push(tu_cat(r, h_s("/repo/sub")));
+    dirs.push(tu_cat(r, h_s("/detached")));
+    dirs.push(tu_cat(r, h_s("/emptyhead")));
+    dirs.push(tu_cat(r, h_s("/nonl")));
+    dirs.push(tu_cat(r, h_s("/crlf")));
+    dirs.push(tu_cat(r, h_s("/bare")));
+    dirs.push(tu_cat(r, h_s("/tag")));
+    dirs.push(tu_cat(r, h_s("/wt")));
+    dirs.push(tu_cat(r, h_s("/wtrel")));
+    dirs.push(tu_cat(r, h_s("/wtbad")));
+    dirs.push(tu_cat(r, h_s("/wtempty")));
+    dirs.push(tu_cat(r, h_s("/wtmissing")));
+    dirs.push(tu_cat(r, h_s("/no-such-dir")));
+    dirs.push(r);
+    dirs.push(h_s("/"));
+    dirs.push(h_s(""));
+    dirs.push(h_s("rel"));
+    dirs.push(h_s("rel/sub"));
+    dirs.push(h_s("."));
+    dirs.push(h_deep_path("deep", 40));
+    dirs.push(h_deep_path("deep", 32));
+    dirs.push(h_deep_path("deep", 31));
+    dirs.push(h_deep_path("deep33", 33));
+    dirs.push(h_deep_path("deep33", 32));
+    let i: i64 = 0;
+    while i < len(dirs) {
+        h_out(
+            tu_cat3(h_s("git_branch."), h_esc(dirs[i]), h_s("")),
+            h_opt_s(tu_git_branch(fs, dirs[i])));
+        i = i + 1;
+    }
+}
+
+fn h_footer_case(name: string, s: TuState, fs: &Vec<TuFsEntry>) {
+    let name_s: Str = h_s(name);
+    let widths: Vec<i64> = Vec::new();
+    widths.push(10); widths.push(43); widths.push(44);
+    widths.push(80); widths.push(200);
+    let wi: i64 = 0;
+    while wi < len(widths) {
+        h_outs(
+            tu_cat3(h_s("footer."), name_s,
+                tu_cat3(h_s("."), tu_i64_str(widths[wi]), h_s(""))),
+            tu_footer_line(Option::None, widths[wi], &s, fs,
+                h_home_opt()));
+        h_outs(
+            tu_cat3(h_s("footer_nc."), name_s,
+                tu_cat3(h_s("."), tu_i64_str(widths[wi]), h_s(""))),
+            tu_footer_line(Option::Some(false), widths[wi], &s, fs,
+                h_home_opt()));
+        wi = wi + 1;
+    }
+}
+
+fn h_usage_state(has_tokens: bool, t0: f64) -> TuState {
+    return h_state(h_msgs2(
+        h_user("q"), h_asst("a", has_tokens, t0, 0.0, 0.0, 0.0, 0.0)));
+}
+
+fn h_footer_section(fs: &Vec<TuFsEntry>) {
+    h_footer_case("plain", h_state(h_msgs0()), fs);
+    let dir_home: TuState = h_state(h_msgs0());
+    dir_home.directory = h_home();
+    h_footer_case("dir_home", dir_home, fs);
+    let dir_home_sub: TuState = h_state(h_msgs0());
+    dir_home_sub.directory = tu_cat(h_home(), h_s("/proj/x"));
+    h_footer_case("dir_home_sub", dir_home_sub, fs);
+    let dir_outside: TuState = h_state(h_msgs0());
+    dir_outside.directory = h_s("/etc");
+    h_footer_case("dir_outside", dir_outside, fs);
+    let dir_sibling: TuState = h_state(h_msgs0());
+    dir_sibling.directory = tu_cat(h_home(), h_s("2/proj"));
+    h_footer_case("dir_sibling", dir_sibling, fs);
+    let dir_repo: TuState = h_state(h_msgs0());
+    dir_repo.directory = tu_cat(h_root(), h_s("/repo/sub"));
+    h_footer_case("dir_repo", dir_repo, fs);
+    let dir_long: TuState = h_state(h_msgs0());
+    dir_long.directory = tu_cat(
+        h_home(), h_s("/a/very/long/path/that/keeps/going/on/and/on"));
+    h_footer_case("dir_long", dir_long, fs);
+    let shell: TuState = h_state(h_msgs0());
+    shell.mode = 1;
+    shell.directory = tu_cat(h_home(), h_s("/proj"));
+    h_footer_case("shell", shell, fs);
+    h_footer_case("usage_none", h_usage_state(false, 0.0), fs);
+    h_footer_case("usage_zero", h_usage_state(true, 0.0), fs);
+    h_footer_case("usage_neg", h_usage_state(true, -5.0), fs);
+    h_footer_case("usage_frac", h_usage_state(true, 100.9), fs);
+    h_footer_case("usage_999", h_usage_state(true, 999.0), fs);
+    h_footer_case("usage_1000", h_usage_state(true, 1000.0), fs);
+    h_footer_case("usage_1234", h_state(h_msgs2(
+        h_user("q"),
+        h_asst("a", true, 1000.0, 200.0, 30.0, 4.0, 0.0))), fs);
+    h_footer_case("usage_999949", h_usage_state(true, 999949.0), fs);
+    h_footer_case("usage_999950", h_usage_state(true, 999950.0), fs);
+    h_footer_case("usage_15m", h_usage_state(true, 1500000.0), fs);
+    h_footer_case("usage_huge", h_usage_state(true, 4.5e15), fs);
+    h_footer_case("usage_inf", h_usage_state(true, 1.0 / 0.0), fs);
+    h_footer_case("usage_nan", h_usage_state(true, 0.0 / 0.0), fs);
+    let usage_limit: TuState = h_usage_state(true, 50000.0);
+    usage_limit.context_limit = Option::Some(200000);
+    h_footer_case("usage_limit", usage_limit, fs);
+    let usage_limit_half: TuState = h_usage_state(true, 1.0);
+    usage_limit_half.context_limit = Option::Some(200);
+    h_footer_case("usage_limit_half", usage_limit_half, fs);
+    let usage_limit_zero: TuState = h_usage_state(true, 500.0);
+    usage_limit_zero.context_limit = Option::Some(0);
+    h_footer_case("usage_limit_zero", usage_limit_zero, fs);
+    let usage_limit_neg: TuState = h_usage_state(true, 500.0);
+    usage_limit_neg.context_limit = Option::Some(-100);
+    h_footer_case("usage_limit_neg", usage_limit_neg, fs);
+    let last_wins: Vec<TuMsg> = Vec::new();
+    last_wins.push(h_asst("old", true, 111.0, 0.0, 0.0, 0.0, 0.0));
+    last_wins.push(h_user("q"));
+    last_wins.push(h_asst("new", true, 222.0, 0.0, 0.0, 0.0, 0.0));
+    last_wins.push(h_user("later"));
+    h_footer_case("usage_last_wins", h_state(last_wins), fs);
+    let skip: Vec<TuMsg> = Vec::new();
+    skip.push(h_asst("old", true, 333.0, 0.0, 0.0, 0.0, 0.0));
+    skip.push(h_asst("new", false, 0.0, 0.0, 0.0, 0.0, 0.0));
+    h_footer_case("usage_skip_notokens", h_state(skip), fs);
+    let usage_shell: TuState = h_usage_state(true, 500.0);
+    usage_shell.mode = 1;
+    h_footer_case("usage_shell", usage_shell, fs);
+    let usage_dir: TuState = h_usage_state(true, 12345.0);
+    usage_dir.directory = tu_cat(h_home(), h_s("/proj"));
+    h_footer_case("usage_dir", usage_dir, fs);
+    // abbreviate_home direct
+    h_abbrev(0, "", "/a/b");
+    h_abbrev(1, "/home/x", "/home/x");
+    h_abbrev(2, "/home/x", "/home/x/proj");
+    h_abbrev(3, "/home/x", "/home/xy/proj");
+    h_abbrev(4, "/home/x/", "/home/x/proj");
+    h_abbrev(5, "/home/x", "/other");
+    h_abbrev(6, "/home/x", "relative/path");
+    h_abbrev(7, "/home/x", "/home/x/../y");
+    h_abbrev(8, "/home/x", "/home/./x/proj");
+    h_abbrev(9, "C:\\Users\\x", "C:\\Users\\x\\proj");
+    h_abbrev(10, "C:\\Users\\x", "C:\\Users\\x");
+    h_abbrev(11, "C:\\Users\\x", "D:\\Users\\x\\proj");
+    h_abbrev(12, "C:\\Users\\x", "C:/Users/x/proj");
+    h_abbrev(13, "\\\\server\\share", "\\\\server\\share\\dir");
+    h_abbrev(14, "/", "/a");
+    h_abbrev(15, "/home/x", "/home/x/a//b/");
+    h_ctx(0, 0, Option::None);
+    h_ctx(1, 1, Option::Some(0));
+    h_ctx(2, 999, Option::None);
+    h_ctx(3, 1000, Option::None);
+    h_ctx(4, 1049, Option::None);
+    h_ctx(5, 1050, Option::None);
+    h_ctx(6, 1150, Option::None);
+    h_ctx(7, 999949, Option::Some(50));
+    h_ctx(8, 999950, Option::None);
+    h_ctx(9, 1000000, Option::None);
+    h_ctx(10, 1234567, Option::Some(99));
+    h_ctx(11, 2500000, Option::None);
+    h_ctx(12, 999999999, Option::None);
+    h_clamp(0, 0);
+    h_clamp(1, 1);
+    h_clamp(80, 24);
+    h_clamp(2000, 1000);
+    h_clamp(2001, 1001);
+    h_clamp(-5, -9);
+    h_wrap(0, 10, h_s("hello world foo"));
+    h_wrap(1, 5, h_s("abcdefghij"));
+    h_wrap(2, 5, h_s("abcde fghij"));
+    h_wrap(3, 1, h_s("ab"));
+    h_wrap(4, 0, h_s("ab"));
+    h_wrap(5, 10, h_s(""));
+    h_wrap(6, 10, h_s("a\nb\n"));
+    h_wrap(7, 10, h_s("\n"));
+    h_wrap(8, 4, h_s("aa bb cc"));
+    h_wrap(9, 4, h_s("aa  bb"));
+    h_wrap(10, 3, h_hex("e4b8ade69687e5ad97"));
+    h_wrap(11, 4, h_s("word  next"));
+    h_wrap(12, 6, h_s("a b c d e f"));
+}
+
+fn h_abbrev(i: i64, home_v: string, input: string) {
+    h_outs(h_tag2("abbrev", i),
+        tu_abbreviate_home(h_s(home_v), h_s(input)));
+}
+
+fn h_ctx(i: i64, tok: i64, pct: Option<i64>) {
+    h_outs(h_tag2("ctx_usage", i), tu_format_context_usage(tok, pct));
+}
+
+fn h_clamp(w: i64, h: i64) {
+    let size: TuSize = tu_clamp_terminal_size(w, h);
+    h_out(h_tag3("clamp", w, h),
+        tu_cat3(tu_i64_str(size.width), h_s(","),
+            tu_i64_str(size.height)));
+}
+
+fn h_wrap(i: i64, w: i64, text: Str) {
+    let rows: Vec<TuRow> = tu_wrap_rows(w, text);
+    let parts: Vec<Str> = Vec::new();
+    let j: i64 = 0;
+    while j < len(rows) {
+        parts.push(tu_cat3(
+            tu_i64_str(rows[j].start), h_s("-"),
+            tu_i64_str(rows[j].stop)));
+        j = j + 1;
+    }
+    h_out(h_tag2("wrap", i), tu_join(&parts, h_s(";")));
+}
+
+fn h_message_section() {
+    let msgs: Vec<TuMsg> = Vec::new();
+    msgs.push(h_user("hello"));
+    msgs.push(h_asst("hi there", false, 0.0, 0.0, 0.0, 0.0, 0.0));
+    msgs.push(tu_msg(2, h_s("sys")));
+    msgs.push(tu_msg(3, h_s("syn")));
+    msgs.push(tu_msg(4, h_s("")));
+    msgs.push(tu_msg(5, h_s("")));
+    msgs.push(tu_msg(6, h_s("")));
+    msgs.push(tu_msg(7, h_s("")));
+    msgs.push(tu_msg(8, h_s("")));
+    msgs.push(tu_msg(9, h_s("skill text")));
+    msgs.push(tu_msg(10, h_s("")));
+    msgs.push(h_user("multi\nline\n\nend\n"));
+    msgs.push(h_user(""));
+    msgs.push(h_asst("", false, 0.0, 0.0, 0.0, 0.0, 0.0));
+    msgs.push(h_user(
+        "a very long message that will be truncated at small widths"));
+    msgs.push(tu_msg(0, h_hex("e4b8ade69687f09f9880")));
+    let s: TuState = h_state(msgs);
+    let widths: Vec<i64> = Vec::new();
+    widths.push(1); widths.push(2); widths.push(3);
+    widths.push(10); widths.push(40); widths.push(80);
+    let wi: i64 = 0;
+    while wi < len(widths) {
+        h_outl(h_tag2("messages", widths[wi]),
+            tu_message_lines(Option::None, widths[wi], &s));
+        h_outl(h_tag2("messages_nc", widths[wi]),
+            tu_message_lines(Option::Some(false), widths[wi], &s));
+        wi = wi + 1;
+    }
+}
+
+fn h_render_case(name: string, s: TuState, fs: &Vec<TuFsEntry>) {
+    let name_s: Str = h_s(name);
+    let sizes_w: Vec<i64> = Vec::new();
+    let sizes_h: Vec<i64> = Vec::new();
+    sizes_w.push(80); sizes_h.push(24);
+    sizes_w.push(44); sizes_h.push(12);
+    sizes_w.push(43); sizes_h.push(12);
+    sizes_w.push(22); sizes_h.push(12);
+    sizes_w.push(21); sizes_h.push(12);
+    sizes_w.push(10); sizes_h.push(5);
+    sizes_w.push(1); sizes_h.push(1);
+    sizes_w.push(200); sizes_h.push(40);
+    sizes_w.push(80); sizes_h.push(11);
+    sizes_w.push(80); sizes_h.push(2);
+    sizes_w.push(0); sizes_h.push(0);
+    let i: i64 = 0;
+    while i < len(sizes_w) {
+        h_outl(
+            tu_cat3(h_s("render."), name_s,
+                tu_cat3(h_s("."), tu_i64_str(sizes_w[i]),
+                    tu_cat3(h_s("."), tu_i64_str(sizes_h[i]),
+                        h_s("")))),
+            tu_render_lines(Option::None, sizes_w[i], sizes_h[i],
+                &s, fs, h_home_opt()));
+        i = i + 1;
+    }
+    h_outl(tu_cat3(h_s("render_nc."), name_s, h_s("")),
+        tu_render_lines(Option::Some(false), 80, 24, &s, fs,
+            h_home_opt()));
+    h_outs(tu_cat3(h_s("render_str."), name_s, h_s("")),
+        tu_render(Option::None, 60, 20, &s, fs, h_home_opt()));
+}
+
+fn h_render_section(fs: &Vec<TuFsEntry>) {
+    let home_state: TuState = h_state(h_msgs0());
+    home_state.directory = tu_cat(h_home(), h_s("/proj"));
+    h_render_case("home", home_state, fs);
+    let home_shell: TuState = h_state(h_msgs0());
+    home_shell.mode = 1;
+    h_render_case("home_shell", home_shell, fs);
+    let home_input: TuState = h_state(h_msgs0());
+    home_input.input = h_s("draft text");
+    h_render_case("home_input", home_input, fs);
+    let home_meta: TuState = h_state(h_msgs0());
+    home_meta.model = h_s("m");
+    home_meta.provider = h_s("p");
+    home_meta.variant = Option::Some(h_s("v"));
+    h_render_case("home_meta", home_meta, fs);
+    let chat: TuState = h_state(h_msgs2(
+        h_user("hello"),
+        h_asst("hi", true, 1234.0, 0.0, 0.0, 0.0, 0.0)));
+    chat.directory = tu_cat(h_root(), h_s("/repo"));
+    h_render_case("chat", chat, fs);
+    let many: Vec<TuMsg> = Vec::new();
+    let i: i64 = 0;
+    while i < 30 {
+        if i % 2 == 0 {
+            many.push(tu_msg(0,
+                tu_cat(h_s("msg "), tu_i64_str(i))));
+        } else {
+            many.push(tu_msg(1,
+                tu_cat(h_s("reply "), tu_i64_str(i))));
+        };
+        i = i + 1;
+    }
+    h_render_case("chat_many", h_state(many), fs);
+    let light: TuState = h_state(h_msgs0());
+    light.theme = tu_theme_light();
+    h_render_case("light", light, fs);
+}
+
+fn h_action_s(action: TuAction) -> Str {
+    if action.kind == 0 { return h_s("continue"); };
+    if action.kind == 1 { return h_s("exit"); };
+    return tu_cat(h_s("submit:"), h_esc(action.text));
+}
+
+fn h_step_section() {
+    let keys: Vec<TuKey> = Vec::new();
+    keys.push(tu_key_char(h_s("h")));
+    keys.push(tu_key_char(h_s("i")));
+    keys.push(tu_key(2));
+    keys.push(tu_key_char(h_s("!")));
+    keys.push(tu_key_char(h_s("x")));
+    keys.push(tu_key(1));
+    keys.push(tu_key_char(h_s("!")));
+    keys.push(tu_key_char(h_s("l")));
+    keys.push(tu_key_char(h_s("s")));
+    keys.push(tu_key(6));
+    keys.push(tu_key_char(h_s("a")));
+    keys.push(tu_key(1));
+    keys.push(tu_key(1));
+    keys.push(tu_key_char(h_s(" ")));
+    keys.push(tu_key(1));
+    keys.push(tu_key(5));
+    keys.push(tu_key(7));
+    keys.push(tu_key(6));
+    keys.push(tu_key_char(h_hex("f09f9880")));
+    keys.push(tu_key(2));
+    keys.push(tu_key_char(h_hex("65cc81")));
+    keys.push(tu_key(2));
+    keys.push(tu_key(2));
+    keys.push(tu_key(3));
+    let state: TuState = h_state(h_msgs0());
+    state.placeholder_index = 5;
+    let i: i64 = 0;
+    while i < len(keys) {
+        let stepped: TuStepResult = tu_step(&state, keys[i]);
+        state = stepped.state;
+        h_out(h_tag2("step", i), tu_cat3(
+            h_state_s(&state), h_s("|"),
+            h_action_s(stepped.action)));
+        i = i + 1;
+    }
+    let s1: TuState = h_state(h_msgs0());
+    s1.mode = 1;
+    s1.input = h_s("  ls -la  ");
+    s1.placeholder_index = 2;
+    let stepped1: TuStepResult = tu_step(&s1, tu_key(1));
+    let a1: Str = h_s("other");
+    if stepped1.action.kind == 2 {
+        a1 = tu_cat(h_s("submit:"), h_esc(stepped1.action.text));
+    };
+    h_out(h_s("step.shell_submit"), tu_cat3(
+        h_state_s(&stepped1.state), h_s("|"), a1));
+    let s2: TuState = h_state(h_msgs0());
+    s2.input = h_s("!");
+    let stepped2: TuStepResult = tu_step(&s2, tu_key_char(h_s("!")));
+    let a2: Str = h_s("other");
+    if stepped2.action.kind == 0 { a2 = h_s("continue"); };
+    h_out(h_s("step.bang_nonempty"), tu_cat3(
+        h_state_s(&stepped2.state), h_s("|"), a2));
+    let drops: Vec<Str> = Vec::new();
+    drops.push(h_s(""));
+    drops.push(h_s("a"));
+    drops.push(h_s("ab"));
+    drops.push(h_hex("f09f9880"));
+    drops.push(h_hex("61f09f9880"));
+    drops.push(h_hex("65cc81"));
+    drops.push(h_hex("e4b8ade69687"));
+    drops.push(h_hex("f09f91a8e2808df09f91a9"));
+    let di: i64 = 0;
+    while di < len(drops) {
+        h_outs(h_tag2("drop_last", di), tu_drop_last_char(drops[di]));
+        di = di + 1;
+    }
+}
+
+fn h_key_name(key: TuKey) -> Str {
+    if key.kind == 0 {
+        return tu_cat(h_s("char:"), h_esc(key.text));
+    };
+    if key.kind == 1 { return h_s("enter"); };
+    if key.kind == 2 { return h_s("backspace"); };
+    if key.kind == 3 { return h_s("ctrl_c"); };
+    if key.kind == 4 { return h_s("ctrl_d"); };
+    if key.kind == 5 { return h_s("ctrl_l"); };
+    if key.kind == 6 { return h_s("escape"); };
+    return h_s("other");
+}
+
+fn h_read_key_case(i: i64, bytes: Vec<u8>) {
+    let names: Vec<Str> = Vec::new();
+    let pos: i64 = 0;
+    let n: i64 = len(bytes) + 1;
+    let k: i64 = 0;
+    while k < n {
+        let read: TuReadKey = tu_read_key(&bytes, pos);
+        pos = read.pos;
+        names.push(h_key_name(read.key));
+        k = k + 1;
+    }
+    h_out(h_tag2("read_key", i), tu_join(&names, h_s(";")));
+}
+
+fn h_bytes_of(s: Str) -> Vec<u8> {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < tu_len(s) {
+        out.push(tu_byte_at(s, i) as u8);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_read_key_section() {
+    h_read_key_case(0, h_bytes_of(h_s("abc")));
+    h_read_key_case(1, h_bytes_of(h_hex("03040c0d0a7f081b")));
+    h_read_key_case(2, h_bytes_of(h_hex("c3a9e4b8adf09f9880")));
+    h_read_key_case(3, h_bytes_of(h_hex("c3")));
+    h_read_key_case(4, h_bytes_of(h_hex("e4b8")));
+    h_read_key_case(5, h_bytes_of(h_hex("fffe")));
+    h_read_key_case(6, h_bytes_of(h_s("")));
+    h_read_key_case(7, h_bytes_of(h_hex("611b5b42")));
+    h_read_key_case(8, h_bytes_of(h_hex("f09f98")));
+}
+
+fn h_terminal_line(
+    winsize: Option<TuSize>, columns: Option<Str>,
+    lines: Option<Str>) {
+    let size: TuSize = tu_terminal_size(winsize, columns, lines);
+    h_out(h_s("terminal_size"), tu_cat3(
+        tu_i64_str(size.width), h_s(","), tu_i64_str(size.height)));
+}
+
+fn h_terminal_section() {
+    // oracle terminal modes, in script order
+    h_terminal_line(
+        Option::Some(TuSize { width: 100, height: 40 }),
+        Option::None, Option::None);
+    h_terminal_line(
+        Option::Some(TuSize { width: 0, height: 0 }),
+        Option::Some(h_s("90")), Option::Some(h_s("30")));
+    h_terminal_line(
+        Option::Some(TuSize { width: 5000, height: 2000 }),
+        Option::None, Option::None);
+    h_terminal_line(
+        Option::Some(TuSize { width: -5, height: 10 }),
+        Option::Some(h_s("abc")), Option::Some(h_s("0x10")));
+    h_terminal_line(Option::None,
+        Option::Some(h_s("+42")), Option::Some(h_s(" 12")));
+    h_terminal_line(Option::None,
+        Option::Some(h_s("5000")), Option::Some(h_s("-3")));
+    h_terminal_line(Option::None,
+        Option::Some(h_s("1_0")), Option::Some(h_s("2_4")));
+    h_terminal_line(Option::None, Option::None, Option::None);
+}
+
+fn h_nohome_section(fs: &Vec<TuFsEntry>) {
+    h_terminal_line(Option::None, Option::None, Option::None);
+    let s: TuState = h_state(h_msgs0());
+    s.directory = tu_cat(h_home(), h_s("/proj"));
+    h_outs(h_s("footer.nohome"), tu_footer_line(
+        Option::None, 80, &s, fs, Option::None));
+    h_outs(h_s("footer_nc.nohome"), tu_footer_line(
+        Option::Some(false), 80, &s, fs, Option::None));
+    let chat: TuState = h_state(h_msgs1(h_user("hi")));
+    chat.directory = tu_cat(h_root(), h_s("/repo"));
+    h_outl(h_s("render.nohome"), tu_render_lines(
+        Option::Some(false), 60, 20, &chat, fs, Option::None));
+}
+
+fn h_runlines_section() {
+    let result: TuRunResult = tu_run_lines(
+        h_sess(h_msgs1(h_user("seed"))),
+        h_s("hello\r\n\n  spaced  \t\nlast-no-newline"));
+    h_outi(h_s("runlines.code"), result.code);
+    h_outi(h_s("runlines.count"),
+        tu_session_count(&result.session));
+    let i: i64 = 0;
+    while i < len(result.session.messages) {
+        let m: TuMsg = result.session.messages[i];
+        h_out(h_tag2("runlines.msg", i), tu_cat3(
+            tu_msg_type_name(&m), h_s(":"),
+            h_esc(tu_msg_text_of(&m))));
+        i = i + 1;
+    }
+}
+
+fn h_runtty_section(fs: &Vec<TuFsEntry>) {
+    let opts: TuRunOpts = tu_run_opts();
+    opts.agent = Option::Some(h_s("build"));
+    opts.model = Option::Some(h_s("m"));
+    opts.provider = Option::Some(h_s("p"));
+    opts.directory = Option::Some(tu_cat(h_home(), h_s("/proj")));
+    opts.columns = Option::Some(h_s("80"));
+    opts.lines = Option::Some(h_s("24"));
+    opts.home = h_home_opt();
+    let stdin: Vec<u8> = h_bytes_of(h_hex("68690d216c731b03"));
+    let result: TuRunResult = tu_run_tty(
+        opts, h_sess(h_msgs1(h_user("seed"))), fs, &stdin);
+    let suffix: Str = tu_cat3(
+        h_s("\r\nRUNTTY|"), tu_i64_str(result.code),
+        tu_cat3(h_s("|"),
+            tu_i64_str(tu_session_count(&result.session)),
+            h_s("|")));
+    let i: i64 = 0;
+    while i < len(result.session.messages) {
+        let m: TuMsg = result.session.messages[i];
+        suffix = tu_cat3(suffix, tu_msg_type_name(&m),
+            tu_cat3(h_s(":"), h_esc(tu_msg_text_of(&m)),
+                h_s(";")));
+        i = i + 1;
+    }
+    suffix = tu_cat(suffix, h_s("\r\n"));
+    let transcript: Str = tu_cat(result.output, suffix);
+    // placeholder_index is Random in the oracle run; normalize
+    // the three placeholder strings both sides.
+    let placeholders: Vec<Str> = tu_normal_placeholders();
+    let pi: i64 = 0;
+    while pi < len(placeholders) {
+        transcript = tu_replace_all(
+            tu_cat3(h_hex("41736b20616e797468696e67e280a62022"),
+                placeholders[pi], h_s("\"")),
+            h_hex("41736b20616e797468696e67e280a620225822"),
+            transcript);
+        pi = pi + 1;
+    }
+    h_out(h_s("runtty"), h_esc(transcript));
+}
+
+fn main() -> i64 {
+    let fs: Vec<TuFsEntry> = h_fs();
+    h_main_section();
+    h_logo_section();
+    h_prompt_section();
+    h_git_section(&fs);
+    h_footer_section(&fs);
+    h_message_section();
+    h_render_section(&fs);
+    h_step_section();
+    h_read_key_section();
+    h_terminal_section();
+    h_nohome_section(&fs);
+    h_runlines_section();
+    h_runtty_section(&fs);
+    return 0;
+}

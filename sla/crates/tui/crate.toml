@@ -1,0 +1,4 @@
+name = "tui"
+deps = ["str_util", "float_bits_util"]
+entry = "src/tui.sla"
+oracle = "tests/tui_oracle.ml"
