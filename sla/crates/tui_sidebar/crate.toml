@@ -1,0 +1,4 @@
+name = "tui_sidebar"
+deps = ["str_util", "json", "tui_theme"]
+entry = "src/tui_sidebar.sla"
+oracle = "lib/tui_sidebar.ml (sidebar layout/render: width clamps, wrap, money/group_thousands, todo/mcp sections, context/limit sections, onboarding, scroll/hit; oracle_src copies of lib/json.ml, lib/tui.ml, lib/tui_theme.ml, lib/global_paths.ml; Tui_util.truncate_file_path stubbed from lib/tui_util.ml)"
