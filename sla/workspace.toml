@@ -146,4 +146,5 @@ members = [
     "session_runner",
     "simulated_provider",
     "session_cmd",
+    "provider_plugins",
 ]
