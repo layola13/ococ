@@ -1,0 +1,2821 @@
+const.sidebar_width:42
+const.tabs_compact_width:5
+const.tabs_compact_breakpoint:12
+const.sidebar_max_width:72
+const.content_min_width:44
+const.content_preferred_width:64
+const.panel_split_min_width:108
+fit.default.0:false
+fit.default.41:false
+fit.default.42:false
+fit.default.105:false
+fit.default.106:true
+fit.default.107:true
+fit.default.200:true
+fit.10.73:false
+fit.10.74:true
+fit.100.163:false
+fit.100.164:true
+fit.0.64:true
+clamp_tabs.42.200:42
+clamp_tabs.100.200:72
+clamp_tabs.1.200:5
+clamp_tabs.0.200:5
+clamp_tabs.-5.200:5
+clamp_tabs.42.42:5
+clamp_tabs.42.30:5
+clamp_tabs.72.116:72
+clamp_tabs.73.116:72
+clamp_tabs.10.50:6
+clamp_tabs.5.48:5
+clamp_tabs.6.49:5
+clamp_tabs.42.0:5
+clamp_tabs.42.-10:5
+clamp_tabs.200.1000:72
+clamp_pane.42.200:42
+clamp_pane.10.100:24
+clamp_pane.100.100:56
+clamp_pane.24.48:24
+clamp_pane.23.48:24
+clamp_pane.1.10:5
+clamp_pane.50.30:15
+clamp_pane.30.61:30
+clamp_pane.0.0:1
+clamp_pane.5.1:1
+clamp_pane.100.88:44
+clamp_pane.100.87:43
+clamp_pane.-3.100:24
+clamp_pane.60.119:60
+clamp_pane.60.120:60
+width.empty:0
+truncate.empty.-1:
+truncate.empty.0:
+truncate.empty.1:
+truncate.empty.2:
+truncate.empty.3:
+truncate.empty.5:
+truncate.empty.10:
+pad.empty.0:
+pad.empty.1: 
+pad.empty.3:   
+pad.empty.8:        
+width.ascii:3
+truncate.ascii.-1:
+truncate.ascii.0:
+truncate.ascii.1:a
+truncate.ascii.2:ab
+truncate.ascii.3:abc
+truncate.ascii.5:abc
+truncate.ascii.10:abc
+pad.ascii.0:
+pad.ascii.1:a
+pad.ascii.3:abc
+pad.ascii.8:abc     
+width.cjk:8
+truncate.cjk.-1:
+truncate.cjk.0:
+truncate.cjk.1:
+truncate.cjk.2:中
+truncate.cjk.3:中
+truncate.cjk.5:中文
+truncate.cjk.10:中文测试
+pad.cjk.0:
+pad.cjk.1: 
+pad.cjk.3:中 
+pad.cjk.8:中文测试
+width.emoji:2
+truncate.emoji.-1:
+truncate.emoji.0:
+truncate.emoji.1:
+truncate.emoji.2:😀
+truncate.emoji.3:😀
+truncate.emoji.5:😀
+truncate.emoji.10:😀
+pad.emoji.0:
+pad.emoji.1: 
+pad.emoji.3:😀 
+pad.emoji.8:😀      
+width.combining:1
+truncate.combining.-1:
+truncate.combining.0:
+truncate.combining.1:é
+truncate.combining.2:é
+truncate.combining.3:é
+truncate.combining.5:é
+truncate.combining.10:é
+pad.combining.0:
+pad.combining.1:é
+pad.combining.3:é  
+pad.combining.8:é       
+width.zwj:2
+truncate.zwj.-1:
+truncate.zwj.0:
+truncate.zwj.1:
+truncate.zwj.2:👨‍👩‍👧
+truncate.zwj.3:👨‍👩‍👧
+truncate.zwj.5:👨‍👩‍👧
+truncate.zwj.10:👨‍👩‍👧
+pad.zwj.0:
+pad.zwj.1: 
+pad.zwj.3:👨‍👩‍👧 
+pad.zwj.8:👨‍👩‍👧      
+width.flag:2
+truncate.flag.-1:
+truncate.flag.0:
+truncate.flag.1:
+truncate.flag.2:🇺🇸
+truncate.flag.3:🇺🇸
+truncate.flag.5:🇺🇸
+truncate.flag.10:🇺🇸
+pad.flag.0:
+pad.flag.1: 
+pad.flag.3:🇺🇸 
+pad.flag.8:🇺🇸      
+width.keycap:2
+truncate.keycap.-1:
+truncate.keycap.0:
+truncate.keycap.1:
+truncate.keycap.2:1️⃣
+truncate.keycap.3:1️⃣
+truncate.keycap.5:1️⃣
+truncate.keycap.10:1️⃣
+pad.keycap.0:
+pad.keycap.1: 
+pad.keycap.3:1️⃣ 
+pad.keycap.8:1️⃣      
+width.vs16:2
+truncate.vs16.-1:
+truncate.vs16.0:
+truncate.vs16.1:
+truncate.vs16.2:❤️
+truncate.vs16.3:❤️
+truncate.vs16.5:❤️
+truncate.vs16.10:❤️
+pad.vs16.0:
+pad.vs16.1: 
+pad.vs16.3:❤️ 
+pad.vs16.8:❤️      
+width.ansi:3
+truncate.ansi.-1:
+truncate.ansi.0:
+truncate.ansi.1:<ESC>[31mr<ESC>[0m
+truncate.ansi.2:<ESC>[31mre<ESC>[0m
+truncate.ansi.3:<ESC>[31mred<ESC>[0m
+truncate.ansi.5:<ESC>[31mred<ESC>[0m
+truncate.ansi.10:<ESC>[31mred<ESC>[0m
+pad.ansi.0:
+pad.ansi.1:<ESC>[31mr<ESC>[0m
+pad.ansi.3:<ESC>[31mred<ESC>[0m
+pad.ansi.8:<ESC>[31mred<ESC>[0m     
+width.ansi_osc:4
+truncate.ansi_osc.-1:
+truncate.ansi_osc.0:
+truncate.ansi_osc.1:<ESC>]8;;http://xl<ESC>[0m
+truncate.ansi_osc.2:<ESC>]8;;http://xli<ESC>[0m
+truncate.ansi_osc.3:<ESC>]8;;http://xlin<ESC>[0m
+truncate.ansi_osc.5:<ESC>]8;;http://xlink<ESC>]8;;
+truncate.ansi_osc.10:<ESC>]8;;http://xlink<ESC>]8;;
+pad.ansi_osc.0:
+pad.ansi_osc.1:<ESC>]8;;http://xl<ESC>[0m
+pad.ansi_osc.3:<ESC>]8;;http://xlin<ESC>[0m
+pad.ansi_osc.8:<ESC>]8;;http://xlink<ESC>]8;;    
+width.tab:2
+truncate.tab.-1:
+truncate.tab.0:
+truncate.tab.1:a	
+truncate.tab.2:a	b
+truncate.tab.3:a	b
+truncate.tab.5:a	b
+truncate.tab.10:a	b
+pad.tab.0:
+pad.tab.1:a	
+pad.tab.3:a	b 
+pad.tab.8:a	b      
+width.invalid:3
+truncate.invalid.-1:
+truncate.invalid.0:
+truncate.invalid.1:�
+truncate.invalid.2:��
+truncate.invalid.3:��a
+truncate.invalid.5:��a
+truncate.invalid.10:��a
+pad.invalid.0:
+pad.invalid.1:�
+pad.invalid.3:��a
+pad.invalid.8:��a     
+width.spinner:3
+truncate.spinner.-1:
+truncate.spinner.0:
+truncate.spinner.1:⠋
+truncate.spinner.2:⠋⠙
+truncate.spinner.3:⠋⠙⠹
+truncate.spinner.5:⠋⠙⠹
+truncate.spinner.10:⠋⠙⠹
+pad.spinner.0:
+pad.spinner.1:⠋
+pad.spinner.3:⠋⠙⠹
+pad.spinner.8:⠋⠙⠹     
+width.glyphs:4
+truncate.glyphs.-1:
+truncate.glyphs.0:
+truncate.glyphs.1:▼
+truncate.glyphs.2:▼▶
+truncate.glyphs.3:▼▶•
+truncate.glyphs.5:▼▶•✓
+truncate.glyphs.10:▼▶•✓
+pad.glyphs.0:
+pad.glyphs.1:▼
+pad.glyphs.3:▼▶•
+pad.glyphs.8:▼▶•✓    
+width.branch:1
+truncate.branch.-1:
+truncate.branch.0:
+truncate.branch.1:⎇
+truncate.branch.2:⎇
+truncate.branch.3:⎇
+truncate.branch.5:⎇
+truncate.branch.10:⎇
+pad.branch.0:
+pad.branch.1:⎇
+pad.branch.3:⎇  
+pad.branch.8:⎇       
+width.search:1
+truncate.search.-1:
+truncate.search.0:
+truncate.search.1:⌕
+truncate.search.2:⌕
+truncate.search.3:⌕
+truncate.search.5:⌕
+truncate.search.10:⌕
+pad.search.0:
+pad.search.1:⌕
+pad.search.3:⌕  
+pad.search.8:⌕       
+width.ellipsis:1
+truncate.ellipsis.-1:
+truncate.ellipsis.0:
+truncate.ellipsis.1:…
+truncate.ellipsis.2:…
+truncate.ellipsis.3:…
+truncate.ellipsis.5:…
+truncate.ellipsis.10:…
+pad.ellipsis.0:
+pad.ellipsis.1:…
+pad.ellipsis.3:…  
+pad.ellipsis.8:…       
+width.fullwidth:4
+truncate.fullwidth.-1:
+truncate.fullwidth.0:
+truncate.fullwidth.1:
+truncate.fullwidth.2:Ａ
+truncate.fullwidth.3:Ａ
+truncate.fullwidth.5:ＡＢ
+truncate.fullwidth.10:ＡＢ
+pad.fullwidth.0:
+pad.fullwidth.1: 
+pad.fullwidth.3:Ａ 
+pad.fullwidth.8:ＡＢ    
+width.jamo:2
+truncate.jamo.-1:
+truncate.jamo.0:
+truncate.jamo.1:
+truncate.jamo.2:가
+truncate.jamo.3:가
+truncate.jamo.5:가
+truncate.jamo.10:가
+pad.jamo.0:
+pad.jamo.1: 
+pad.jamo.3:가 
+pad.jamo.8:가      
+width.mixed:4
+truncate.mixed.-1:
+truncate.mixed.0:
+truncate.mixed.1:a
+truncate.mixed.2:a
+truncate.mixed.3:a😀
+truncate.mixed.5:a😀b
+truncate.mixed.10:a😀b
+pad.mixed.0:
+pad.mixed.1:a
+pad.mixed.3:a😀
+pad.mixed.8:a😀b    
+width.zwsp:2
+truncate.zwsp.-1:
+truncate.zwsp.0:
+truncate.zwsp.1:a​
+truncate.zwsp.2:a​b
+truncate.zwsp.3:a​b
+truncate.zwsp.5:a​b
+truncate.zwsp.10:a​b
+pad.zwsp.0:
+pad.zwsp.1:a​
+pad.zwsp.3:a​b 
+pad.zwsp.8:a​b      
+width.copy:2
+truncate.copy.-1:
+truncate.copy.0:
+truncate.copy.1:
+truncate.copy.2:⧉
+truncate.copy.3:⧉
+truncate.copy.5:⧉
+truncate.copy.10:⧉
+pad.copy.0:
+pad.copy.1: 
+pad.copy.3:⧉ 
+pad.copy.8:⧉      
+width.ctrl:2
+truncate.ctrl.-1:
+truncate.ctrl.0:
+truncate.ctrl.1:a
+truncate.ctrl.2:ab
+truncate.ctrl.3:ab
+truncate.ctrl.5:ab
+truncate.ctrl.10:ab
+pad.ctrl.0:
+pad.ctrl.1:a
+pad.ctrl.3:ab 
+pad.ctrl.8:ab      
+width.del:2
+truncate.del.-1:
+truncate.del.0:
+truncate.del.1:a
+truncate.del.2:ab
+truncate.del.3:ab
+truncate.del.5:ab
+truncate.del.10:ab
+pad.del.0:
+pad.del.1:a
+pad.del.3:ab 
+pad.del.8:ab      
+width.nbsp:3
+truncate.nbsp.-1:
+truncate.nbsp.0:
+truncate.nbsp.1:a
+truncate.nbsp.2:a 
+truncate.nbsp.3:a b
+truncate.nbsp.5:a b
+truncate.nbsp.10:a b
+pad.nbsp.0:
+pad.nbsp.1:a
+pad.nbsp.3:a b
+pad.nbsp.8:a b     
+width.skin:2
+truncate.skin.-1:
+truncate.skin.0:
+truncate.skin.1:
+truncate.skin.2:👍🏽
+truncate.skin.3:👍🏽
+truncate.skin.5:👍🏽
+truncate.skin.10:👍🏽
+pad.skin.0:
+pad.skin.1: 
+pad.skin.3:👍🏽 
+pad.skin.8:👍🏽      
+width.half:2
+truncate.half.-1:
+truncate.half.0:
+truncate.half.1:ｱ
+truncate.half.2:ｱｲ
+truncate.half.3:ｱｲ
+truncate.half.5:ｱｲ
+truncate.half.10:ｱｲ
+pad.half.0:
+pad.half.1:ｱ
+pad.half.3:ｱｲ 
+pad.half.8:ｱｲ      
+width.arabic:5
+truncate.arabic.-1:
+truncate.arabic.0:
+truncate.arabic.1:م
+truncate.arabic.2:مر
+truncate.arabic.3:مرح
+truncate.arabic.5:مرحبا
+truncate.arabic.10:مرحبا
+pad.arabic.0:
+pad.arabic.1:م
+pad.arabic.3:مرح
+pad.arabic.8:مرحبا   
+width.hebrew_comb:1
+truncate.hebrew_comb.-1:
+truncate.hebrew_comb.0:
+truncate.hebrew_comb.1:שְ
+truncate.hebrew_comb.2:שְ
+truncate.hebrew_comb.3:שְ
+truncate.hebrew_comb.5:שְ
+truncate.hebrew_comb.10:שְ
+pad.hebrew_comb.0:
+pad.hebrew_comb.1:שְ
+pad.hebrew_comb.3:שְ  
+pad.hebrew_comb.8:שְ       
+width.indic:2
+truncate.indic.-1:
+truncate.indic.0:
+truncate.indic.1:
+truncate.indic.2:क्ष
+truncate.indic.3:क्ष
+truncate.indic.5:क्ष
+truncate.indic.10:क्ष
+pad.indic.0:
+pad.indic.1: 
+pad.indic.3:क्ष 
+pad.indic.8:क्ष      
+width.ri3:4
+truncate.ri3.-1:
+truncate.ri3.0:
+truncate.ri3.1:
+truncate.ri3.2:🇦🇧
+truncate.ri3.3:🇦🇧
+truncate.ri3.5:🇦🇧🇨
+truncate.ri3.10:🇦🇧🇨
+pad.ri3.0:
+pad.ri3.1: 
+pad.ri3.3:🇦🇧 
+pad.ri3.8:🇦🇧🇨    
+width.hangul:4
+truncate.hangul.-1:
+truncate.hangul.0:
+truncate.hangul.1:
+truncate.hangul.2:한
+truncate.hangul.3:한
+truncate.hangul.5:한글
+truncate.hangul.10:한글
+pad.hangul.0:
+pad.hangul.1: 
+pad.hangul.3:한 
+pad.hangul.8:한글    
+width.vs15:1
+truncate.vs15.-1:
+truncate.vs15.0:
+truncate.vs15.1:❤︎
+truncate.vs15.2:❤︎
+truncate.vs15.3:❤︎
+truncate.vs15.5:❤︎
+truncate.vs15.10:❤︎
+pad.vs15.0:
+pad.vs15.1:❤︎
+pad.vs15.3:❤︎  
+pad.vs15.8:❤︎       
+width.esc_only:0
+truncate.esc_only.-1:
+truncate.esc_only.0:<ESC>[1m<ESC>[0m
+truncate.esc_only.1:<ESC>[1m<ESC>[0m
+truncate.esc_only.2:<ESC>[1m<ESC>[0m
+truncate.esc_only.3:<ESC>[1m<ESC>[0m
+truncate.esc_only.5:<ESC>[1m<ESC>[0m
+truncate.esc_only.10:<ESC>[1m<ESC>[0m
+pad.esc_only.0:<ESC>[1m<ESC>[0m
+pad.esc_only.1:<ESC>[1m<ESC>[0m 
+pad.esc_only.3:<ESC>[1m<ESC>[0m   
+pad.esc_only.8:<ESC>[1m<ESC>[0m        
+wrap.empty.-1:count=0
+wrap_chars.empty.-1:count=0
+wrap.empty.0:count=0
+wrap_chars.empty.0:count=0
+wrap.empty.1:count=1
+wrap.empty.1[0]:
+wrap_chars.empty.1:count=1
+wrap_chars.empty.1[0]:
+wrap.empty.3:count=1
+wrap.empty.3[0]:
+wrap_chars.empty.3:count=1
+wrap_chars.empty.3[0]:
+wrap.empty.5:count=1
+wrap.empty.5[0]:
+wrap_chars.empty.5:count=1
+wrap_chars.empty.5[0]:
+wrap.empty.10:count=1
+wrap.empty.10[0]:
+wrap_chars.empty.10:count=1
+wrap_chars.empty.10[0]:
+wrap.hello.-1:count=0
+wrap_chars.hello.-1:count=0
+wrap.hello.0:count=0
+wrap_chars.hello.0:count=0
+wrap.hello.1:count=13
+wrap.hello.1[0]:h
+wrap.hello.1[1]:e
+wrap.hello.1[2]:l
+wrap.hello.1[3]:l
+wrap.hello.1[4]:o
+wrap.hello.1[5]:w
+wrap.hello.1[6]:o
+wrap.hello.1[7]:r
+wrap.hello.1[8]:l
+wrap.hello.1[9]:d
+wrap.hello.1[10]:f
+wrap.hello.1[11]:o
+wrap.hello.1[12]:o
+wrap_chars.hello.1:count=15
+wrap_chars.hello.1[0]:h
+wrap_chars.hello.1[1]:e
+wrap_chars.hello.1[2]:l
+wrap_chars.hello.1[3]:l
+wrap_chars.hello.1[4]:o
+wrap_chars.hello.1[5]: 
+wrap_chars.hello.1[6]:w
+wrap_chars.hello.1[7]:o
+wrap_chars.hello.1[8]:r
+wrap_chars.hello.1[9]:l
+wrap_chars.hello.1[10]:d
+wrap_chars.hello.1[11]: 
+wrap_chars.hello.1[12]:f
+wrap_chars.hello.1[13]:o
+wrap_chars.hello.1[14]:o
+wrap.hello.3:count=5
+wrap.hello.3[0]:hel
+wrap.hello.3[1]:lo
+wrap.hello.3[2]:wor
+wrap.hello.3[3]:ld
+wrap.hello.3[4]:foo
+wrap_chars.hello.3:count=5
+wrap_chars.hello.3[0]:hel
+wrap_chars.hello.3[1]:lo 
+wrap_chars.hello.3[2]:wor
+wrap_chars.hello.3[3]:ld 
+wrap_chars.hello.3[4]:foo
+wrap.hello.5:count=3
+wrap.hello.5[0]:hello
+wrap.hello.5[1]:world
+wrap.hello.5[2]:foo
+wrap_chars.hello.5:count=3
+wrap_chars.hello.5[0]:hello
+wrap_chars.hello.5[1]: worl
+wrap_chars.hello.5[2]:d foo
+wrap.hello.10:count=2
+wrap.hello.10[0]:hello
+wrap.hello.10[1]:world foo
+wrap_chars.hello.10:count=2
+wrap_chars.hello.10[0]:hello worl
+wrap_chars.hello.10[1]:d foo
+wrap.doublespace.-1:count=0
+wrap_chars.doublespace.-1:count=0
+wrap.doublespace.0:count=0
+wrap_chars.doublespace.0:count=0
+wrap.doublespace.1:count=2
+wrap.doublespace.1[0]:a
+wrap.doublespace.1[1]:b
+wrap_chars.doublespace.1:count=4
+wrap_chars.doublespace.1[0]:a
+wrap_chars.doublespace.1[1]: 
+wrap_chars.doublespace.1[2]: 
+wrap_chars.doublespace.1[3]:b
+wrap.doublespace.3:count=2
+wrap.doublespace.3[0]:a 
+wrap.doublespace.3[1]:b
+wrap_chars.doublespace.3:count=2
+wrap_chars.doublespace.3[0]:a  
+wrap_chars.doublespace.3[1]:b
+wrap.doublespace.5:count=1
+wrap.doublespace.5[0]:a  b
+wrap_chars.doublespace.5:count=1
+wrap_chars.doublespace.5[0]:a  b
+wrap.doublespace.10:count=1
+wrap.doublespace.10[0]:a  b
+wrap_chars.doublespace.10:count=1
+wrap_chars.doublespace.10[0]:a  b
+wrap.nl_only.-1:count=0
+wrap_chars.nl_only.-1:count=0
+wrap.nl_only.0:count=0
+wrap_chars.nl_only.0:count=0
+wrap.nl_only.1:count=2
+wrap.nl_only.1[0]:
+wrap.nl_only.1[1]:
+wrap_chars.nl_only.1:count=1
+wrap_chars.nl_only.1[0]:<NL>
+wrap.nl_only.3:count=2
+wrap.nl_only.3[0]:
+wrap.nl_only.3[1]:
+wrap_chars.nl_only.3:count=1
+wrap_chars.nl_only.3[0]:<NL>
+wrap.nl_only.5:count=2
+wrap.nl_only.5[0]:
+wrap.nl_only.5[1]:
+wrap_chars.nl_only.5:count=1
+wrap_chars.nl_only.5[0]:<NL>
+wrap.nl_only.10:count=2
+wrap.nl_only.10[0]:
+wrap.nl_only.10[1]:
+wrap_chars.nl_only.10:count=1
+wrap_chars.nl_only.10[0]:<NL>
+wrap.nl_gaps.-1:count=0
+wrap_chars.nl_gaps.-1:count=0
+wrap.nl_gaps.0:count=0
+wrap_chars.nl_gaps.0:count=0
+wrap.nl_gaps.1:count=3
+wrap.nl_gaps.1[0]:x
+wrap.nl_gaps.1[1]:
+wrap.nl_gaps.1[2]:y
+wrap_chars.nl_gaps.1:count=4
+wrap_chars.nl_gaps.1[0]:x
+wrap_chars.nl_gaps.1[1]:<NL>
+wrap_chars.nl_gaps.1[2]:<NL>
+wrap_chars.nl_gaps.1[3]:y
+wrap.nl_gaps.3:count=3
+wrap.nl_gaps.3[0]:x
+wrap.nl_gaps.3[1]:
+wrap.nl_gaps.3[2]:y
+wrap_chars.nl_gaps.3:count=2
+wrap_chars.nl_gaps.3[0]:x<NL><NL>
+wrap_chars.nl_gaps.3[1]:y
+wrap.nl_gaps.5:count=3
+wrap.nl_gaps.5[0]:x
+wrap.nl_gaps.5[1]:
+wrap.nl_gaps.5[2]:y
+wrap_chars.nl_gaps.5:count=1
+wrap_chars.nl_gaps.5[0]:x<NL><NL>y
+wrap.nl_gaps.10:count=3
+wrap.nl_gaps.10[0]:x
+wrap.nl_gaps.10[1]:
+wrap.nl_gaps.10[2]:y
+wrap_chars.nl_gaps.10:count=1
+wrap_chars.nl_gaps.10[0]:x<NL><NL>y
+wrap.longword.-1:count=0
+wrap_chars.longword.-1:count=0
+wrap.longword.0:count=0
+wrap_chars.longword.0:count=0
+wrap.longword.1:count=16
+wrap.longword.1[0]:a
+wrap.longword.1[1]:b
+wrap.longword.1[2]:c
+wrap.longword.1[3]:d
+wrap.longword.1[4]:e
+wrap.longword.1[5]:f
+wrap.longword.1[6]:g
+wrap.longword.1[7]:h
+wrap.longword.1[8]:i
+wrap.longword.1[9]:j
+wrap.longword.1[10]:k
+wrap.longword.1[11]:l
+wrap.longword.1[12]:m
+wrap.longword.1[13]:n
+wrap.longword.1[14]:o
+wrap.longword.1[15]:p
+wrap_chars.longword.1:count=16
+wrap_chars.longword.1[0]:a
+wrap_chars.longword.1[1]:b
+wrap_chars.longword.1[2]:c
+wrap_chars.longword.1[3]:d
+wrap_chars.longword.1[4]:e
+wrap_chars.longword.1[5]:f
+wrap_chars.longword.1[6]:g
+wrap_chars.longword.1[7]:h
+wrap_chars.longword.1[8]:i
+wrap_chars.longword.1[9]:j
+wrap_chars.longword.1[10]:k
+wrap_chars.longword.1[11]:l
+wrap_chars.longword.1[12]:m
+wrap_chars.longword.1[13]:n
+wrap_chars.longword.1[14]:o
+wrap_chars.longword.1[15]:p
+wrap.longword.3:count=6
+wrap.longword.3[0]:abc
+wrap.longword.3[1]:def
+wrap.longword.3[2]:ghi
+wrap.longword.3[3]:jkl
+wrap.longword.3[4]:mno
+wrap.longword.3[5]:p
+wrap_chars.longword.3:count=6
+wrap_chars.longword.3[0]:abc
+wrap_chars.longword.3[1]:def
+wrap_chars.longword.3[2]:ghi
+wrap_chars.longword.3[3]:jkl
+wrap_chars.longword.3[4]:mno
+wrap_chars.longword.3[5]:p
+wrap.longword.5:count=4
+wrap.longword.5[0]:abcde
+wrap.longword.5[1]:fghij
+wrap.longword.5[2]:klmno
+wrap.longword.5[3]:p
+wrap_chars.longword.5:count=4
+wrap_chars.longword.5[0]:abcde
+wrap_chars.longword.5[1]:fghij
+wrap_chars.longword.5[2]:klmno
+wrap_chars.longword.5[3]:p
+wrap.longword.10:count=2
+wrap.longword.10[0]:abcdefghij
+wrap.longword.10[1]:klmnop
+wrap_chars.longword.10:count=2
+wrap_chars.longword.10[0]:abcdefghij
+wrap_chars.longword.10[1]:klmnop
+wrap.cjk_words.-1:count=0
+wrap_chars.cjk_words.-1:count=0
+wrap.cjk_words.0:count=0
+wrap_chars.cjk_words.0:count=0
+wrap.cjk_words.3:count=10
+wrap.cjk_words.3[0]:中
+wrap.cjk_words.3[1]:文
+wrap.cjk_words.3[2]:测
+wrap.cjk_words.3[3]:试
+wrap.cjk_words.3[4]:中
+wrap.cjk_words.3[5]:文
+wrap.cjk_words.3[6]:测
+wrap.cjk_words.3[7]:试
+wrap.cjk_words.3[8]:中
+wrap.cjk_words.3[9]:文
+wrap_chars.cjk_words.3:count=10
+wrap_chars.cjk_words.3[0]:中
+wrap_chars.cjk_words.3[1]:文 
+wrap_chars.cjk_words.3[2]:测
+wrap_chars.cjk_words.3[3]:试 
+wrap_chars.cjk_words.3[4]:中
+wrap_chars.cjk_words.3[5]:文
+wrap_chars.cjk_words.3[6]:测
+wrap_chars.cjk_words.3[7]:试
+wrap_chars.cjk_words.3[8]:中
+wrap_chars.cjk_words.3[9]:文
+wrap.cjk_words.5:count=5
+wrap.cjk_words.5[0]:中文
+wrap.cjk_words.5[1]:测试
+wrap.cjk_words.5[2]:中文
+wrap.cjk_words.5[3]:测试
+wrap.cjk_words.5[4]:中文
+wrap_chars.cjk_words.5:count=5
+wrap_chars.cjk_words.5[0]:中文 
+wrap_chars.cjk_words.5[1]:测试 
+wrap_chars.cjk_words.5[2]:中文
+wrap_chars.cjk_words.5[3]:测试
+wrap_chars.cjk_words.5[4]:中文
+wrap.cjk_words.10:count=3
+wrap.cjk_words.10[0]:中文 测试
+wrap.cjk_words.10[1]:中文测试中
+wrap.cjk_words.10[2]:文
+wrap_chars.cjk_words.10:count=3
+wrap_chars.cjk_words.10[0]:中文 测试 
+wrap_chars.cjk_words.10[1]:中文测试中
+wrap_chars.cjk_words.10[2]:文
+wrap.trailing.-1:count=0
+wrap_chars.trailing.-1:count=0
+wrap.trailing.0:count=0
+wrap_chars.trailing.0:count=0
+wrap.trailing.1:count=3
+wrap.trailing.1[0]:a
+wrap.trailing.1[1]:b
+wrap.trailing.1[2]:c
+wrap_chars.trailing.1:count=4
+wrap_chars.trailing.1[0]:a
+wrap_chars.trailing.1[1]:b
+wrap_chars.trailing.1[2]:c
+wrap_chars.trailing.1[3]: 
+wrap.trailing.3:count=1
+wrap.trailing.3[0]:abc
+wrap_chars.trailing.3:count=2
+wrap_chars.trailing.3[0]:abc
+wrap_chars.trailing.3[1]: 
+wrap.trailing.5:count=1
+wrap.trailing.5[0]:abc 
+wrap_chars.trailing.5:count=1
+wrap_chars.trailing.5[0]:abc 
+wrap.trailing.10:count=1
+wrap.trailing.10[0]:abc 
+wrap_chars.trailing.10:count=1
+wrap_chars.trailing.10[0]:abc 
+wrap.leading.-1:count=0
+wrap_chars.leading.-1:count=0
+wrap.leading.0:count=0
+wrap_chars.leading.0:count=0
+wrap.leading.1:count=3
+wrap.leading.1[0]:a
+wrap.leading.1[1]:b
+wrap.leading.1[2]:c
+wrap_chars.leading.1:count=4
+wrap_chars.leading.1[0]: 
+wrap_chars.leading.1[1]:a
+wrap_chars.leading.1[2]:b
+wrap_chars.leading.1[3]:c
+wrap.leading.3:count=1
+wrap.leading.3[0]:abc
+wrap_chars.leading.3:count=2
+wrap_chars.leading.3[0]: ab
+wrap_chars.leading.3[1]:c
+wrap.leading.5:count=1
+wrap.leading.5[0]:abc
+wrap_chars.leading.5:count=1
+wrap_chars.leading.5[0]: abc
+wrap.leading.10:count=1
+wrap.leading.10[0]:abc
+wrap_chars.leading.10:count=1
+wrap_chars.leading.10[0]: abc
+wrap.exact.-1:count=0
+wrap_chars.exact.-1:count=0
+wrap.exact.0:count=0
+wrap_chars.exact.0:count=0
+wrap.exact.1:count=10
+wrap.exact.1[0]:a
+wrap.exact.1[1]:b
+wrap.exact.1[2]:c
+wrap.exact.1[3]:d
+wrap.exact.1[4]:e
+wrap.exact.1[5]:f
+wrap.exact.1[6]:g
+wrap.exact.1[7]:h
+wrap.exact.1[8]:i
+wrap.exact.1[9]:j
+wrap_chars.exact.1:count=11
+wrap_chars.exact.1[0]:a
+wrap_chars.exact.1[1]:b
+wrap_chars.exact.1[2]:c
+wrap_chars.exact.1[3]:d
+wrap_chars.exact.1[4]:e
+wrap_chars.exact.1[5]: 
+wrap_chars.exact.1[6]:f
+wrap_chars.exact.1[7]:g
+wrap_chars.exact.1[8]:h
+wrap_chars.exact.1[9]:i
+wrap_chars.exact.1[10]:j
+wrap.exact.3:count=4
+wrap.exact.3[0]:abc
+wrap.exact.3[1]:de
+wrap.exact.3[2]:fgh
+wrap.exact.3[3]:ij
+wrap_chars.exact.3:count=4
+wrap_chars.exact.3[0]:abc
+wrap_chars.exact.3[1]:de 
+wrap_chars.exact.3[2]:fgh
+wrap_chars.exact.3[3]:ij
+wrap.exact.5:count=2
+wrap.exact.5[0]:abcde
+wrap.exact.5[1]:fghij
+wrap_chars.exact.5:count=3
+wrap_chars.exact.5[0]:abcde
+wrap_chars.exact.5[1]: fghi
+wrap_chars.exact.5[2]:j
+wrap.exact.10:count=2
+wrap.exact.10[0]:abcde
+wrap.exact.10[1]:fghij
+wrap_chars.exact.10:count=2
+wrap_chars.exact.10[0]:abcde fghi
+wrap_chars.exact.10[1]:j
+wrap.mixed_long.-1:count=0
+wrap_chars.mixed_long.-1:count=0
+wrap.mixed_long.0:count=0
+wrap_chars.mixed_long.0:count=0
+wrap.mixed_long.1:count=17
+wrap.mixed_long.1[0]:h
+wrap.mixed_long.1[1]:i
+wrap.mixed_long.1[2]:a
+wrap.mixed_long.1[3]:b
+wrap.mixed_long.1[4]:c
+wrap.mixed_long.1[5]:d
+wrap.mixed_long.1[6]:e
+wrap.mixed_long.1[7]:f
+wrap.mixed_long.1[8]:g
+wrap.mixed_long.1[9]:h
+wrap.mixed_long.1[10]:i
+wrap.mixed_long.1[11]:j
+wrap.mixed_long.1[12]:t
+wrap.mixed_long.1[13]:h
+wrap.mixed_long.1[14]:e
+wrap.mixed_long.1[15]:r
+wrap.mixed_long.1[16]:e
+wrap_chars.mixed_long.1:count=19
+wrap_chars.mixed_long.1[0]:h
+wrap_chars.mixed_long.1[1]:i
+wrap_chars.mixed_long.1[2]: 
+wrap_chars.mixed_long.1[3]:a
+wrap_chars.mixed_long.1[4]:b
+wrap_chars.mixed_long.1[5]:c
+wrap_chars.mixed_long.1[6]:d
+wrap_chars.mixed_long.1[7]:e
+wrap_chars.mixed_long.1[8]:f
+wrap_chars.mixed_long.1[9]:g
+wrap_chars.mixed_long.1[10]:h
+wrap_chars.mixed_long.1[11]:i
+wrap_chars.mixed_long.1[12]:j
+wrap_chars.mixed_long.1[13]: 
+wrap_chars.mixed_long.1[14]:t
+wrap_chars.mixed_long.1[15]:h
+wrap_chars.mixed_long.1[16]:e
+wrap_chars.mixed_long.1[17]:r
+wrap_chars.mixed_long.1[18]:e
+wrap.mixed_long.3:count=7
+wrap.mixed_long.3[0]:hi
+wrap.mixed_long.3[1]:abc
+wrap.mixed_long.3[2]:def
+wrap.mixed_long.3[3]:ghi
+wrap.mixed_long.3[4]:j
+wrap.mixed_long.3[5]:the
+wrap.mixed_long.3[6]:re
+wrap_chars.mixed_long.3:count=7
+wrap_chars.mixed_long.3[0]:hi 
+wrap_chars.mixed_long.3[1]:abc
+wrap_chars.mixed_long.3[2]:def
+wrap_chars.mixed_long.3[3]:ghi
+wrap_chars.mixed_long.3[4]:j t
+wrap_chars.mixed_long.3[5]:her
+wrap_chars.mixed_long.3[6]:e
+wrap.mixed_long.5:count=4
+wrap.mixed_long.5[0]:hi
+wrap.mixed_long.5[1]:abcde
+wrap.mixed_long.5[2]:fghij
+wrap.mixed_long.5[3]:there
+wrap_chars.mixed_long.5:count=4
+wrap_chars.mixed_long.5[0]:hi ab
+wrap_chars.mixed_long.5[1]:cdefg
+wrap_chars.mixed_long.5[2]:hij t
+wrap_chars.mixed_long.5[3]:here
+wrap.mixed_long.10:count=3
+wrap.mixed_long.10[0]:hi
+wrap.mixed_long.10[1]:abcdefghij
+wrap.mixed_long.10[2]:there
+wrap_chars.mixed_long.10:count=2
+wrap_chars.mixed_long.10[0]:hi abcdefg
+wrap_chars.mixed_long.10[1]:hij there
+wrap.emoji_words.-1:count=0
+wrap_chars.emoji_words.-1:count=0
+wrap.emoji_words.0:count=0
+wrap_chars.emoji_words.0:count=0
+wrap.emoji_words.3:count=3
+wrap.emoji_words.3[0]:😀
+wrap.emoji_words.3[1]:😀
+wrap.emoji_words.3[2]:😀
+wrap_chars.emoji_words.3:count=3
+wrap_chars.emoji_words.3[0]:😀
+wrap_chars.emoji_words.3[1]:😀 
+wrap_chars.emoji_words.3[2]:😀
+wrap.emoji_words.5:count=2
+wrap.emoji_words.5[0]:😀😀
+wrap.emoji_words.5[1]:😀
+wrap_chars.emoji_words.5:count=2
+wrap_chars.emoji_words.5[0]:😀😀 
+wrap_chars.emoji_words.5[1]:😀
+wrap.emoji_words.10:count=1
+wrap.emoji_words.10[0]:😀😀 😀
+wrap_chars.emoji_words.10:count=1
+wrap_chars.emoji_words.10[0]:😀😀 😀
+wrap.spaces.-1:count=0
+wrap_chars.spaces.-1:count=0
+wrap.spaces.0:count=0
+wrap_chars.spaces.0:count=0
+wrap.spaces.1:count=0
+wrap_chars.spaces.1:count=3
+wrap_chars.spaces.1[0]: 
+wrap_chars.spaces.1[1]: 
+wrap_chars.spaces.1[2]: 
+wrap.spaces.3:count=0
+wrap_chars.spaces.3:count=1
+wrap_chars.spaces.3[0]:   
+wrap.spaces.5:count=0
+wrap_chars.spaces.5:count=1
+wrap_chars.spaces.5[0]:   
+wrap.spaces.10:count=0
+wrap_chars.spaces.10:count=1
+wrap_chars.spaces.10[0]:   
+wrap.nl_words.-1:count=0
+wrap_chars.nl_words.-1:count=0
+wrap.nl_words.0:count=0
+wrap_chars.nl_words.0:count=0
+wrap.nl_words.1:count=19
+wrap.nl_words.1[0]:o
+wrap.nl_words.1[1]:n
+wrap.nl_words.1[2]:e
+wrap.nl_words.1[3]:t
+wrap.nl_words.1[4]:w
+wrap.nl_words.1[5]:o
+wrap.nl_words.1[6]:t
+wrap.nl_words.1[7]:h
+wrap.nl_words.1[8]:r
+wrap.nl_words.1[9]:e
+wrap.nl_words.1[10]:e
+wrap.nl_words.1[11]:f
+wrap.nl_words.1[12]:o
+wrap.nl_words.1[13]:u
+wrap.nl_words.1[14]:r
+wrap.nl_words.1[15]:f
+wrap.nl_words.1[16]:i
+wrap.nl_words.1[17]:v
+wrap.nl_words.1[18]:e
+wrap_chars.nl_words.1:count=23
+wrap_chars.nl_words.1[0]:o
+wrap_chars.nl_words.1[1]:n
+wrap_chars.nl_words.1[2]:e
+wrap_chars.nl_words.1[3]: 
+wrap_chars.nl_words.1[4]:t
+wrap_chars.nl_words.1[5]:w
+wrap_chars.nl_words.1[6]:o
+wrap_chars.nl_words.1[7]:<NL>
+wrap_chars.nl_words.1[8]:t
+wrap_chars.nl_words.1[9]:h
+wrap_chars.nl_words.1[10]:r
+wrap_chars.nl_words.1[11]:e
+wrap_chars.nl_words.1[12]:e
+wrap_chars.nl_words.1[13]: 
+wrap_chars.nl_words.1[14]:f
+wrap_chars.nl_words.1[15]:o
+wrap_chars.nl_words.1[16]:u
+wrap_chars.nl_words.1[17]:r
+wrap_chars.nl_words.1[18]: 
+wrap_chars.nl_words.1[19]:f
+wrap_chars.nl_words.1[20]:i
+wrap_chars.nl_words.1[21]:v
+wrap_chars.nl_words.1[22]:e
+wrap.nl_words.3:count=8
+wrap.nl_words.3[0]:one
+wrap.nl_words.3[1]:two
+wrap.nl_words.3[2]:thr
+wrap.nl_words.3[3]:ee
+wrap.nl_words.3[4]:fou
+wrap.nl_words.3[5]:r
+wrap.nl_words.3[6]:fiv
+wrap.nl_words.3[7]:e
+wrap_chars.nl_words.3:count=8
+wrap_chars.nl_words.3[0]:one
+wrap_chars.nl_words.3[1]: tw
+wrap_chars.nl_words.3[2]:o<NL>t
+wrap_chars.nl_words.3[3]:hre
+wrap_chars.nl_words.3[4]:e f
+wrap_chars.nl_words.3[5]:our
+wrap_chars.nl_words.3[6]: fi
+wrap_chars.nl_words.3[7]:ve
+wrap.nl_words.5:count=5
+wrap.nl_words.5[0]:one
+wrap.nl_words.5[1]:two
+wrap.nl_words.5[2]:three
+wrap.nl_words.5[3]:four
+wrap.nl_words.5[4]:five
+wrap_chars.nl_words.5:count=5
+wrap_chars.nl_words.5[0]:one t
+wrap_chars.nl_words.5[1]:wo<NL>th
+wrap_chars.nl_words.5[2]:ree f
+wrap_chars.nl_words.5[3]:our f
+wrap_chars.nl_words.5[4]:ive
+wrap.nl_words.10:count=3
+wrap.nl_words.10[0]:one two
+wrap.nl_words.10[1]:three four
+wrap.nl_words.10[2]:five
+wrap_chars.nl_words.10:count=3
+wrap_chars.nl_words.10[0]:one two<NL>th
+wrap_chars.nl_words.10[1]:ree four f
+wrap_chars.nl_words.10[2]:ive
+wrap.ansi_word.-1:count=0
+wrap_chars.ansi_word.-1:count=0
+wrap.ansi_word.0:count=0
+wrap_chars.ansi_word.0:count=0
+wrap.ansi_word.1:count=8
+wrap.ansi_word.1[0]:<ESC>[31mr<ESC>[0m
+wrap.ansi_word.1[1]:0
+wrap.ansi_word.1[2]:m
+wrap.ansi_word.1[3]:p
+wrap.ansi_word.1[4]:l
+wrap.ansi_word.1[5]:a
+wrap.ansi_word.1[6]:i
+wrap.ansi_word.1[7]:n
+wrap_chars.ansi_word.1:count=9
+wrap_chars.ansi_word.1[0]:<ESC>[31mr<ESC>[0m
+wrap_chars.ansi_word.1[1]:0
+wrap_chars.ansi_word.1[2]:m
+wrap_chars.ansi_word.1[3]: 
+wrap_chars.ansi_word.1[4]:p
+wrap_chars.ansi_word.1[5]:l
+wrap_chars.ansi_word.1[6]:a
+wrap_chars.ansi_word.1[7]:i
+wrap_chars.ansi_word.1[8]:n
+wrap.ansi_word.3:count=3
+wrap.ansi_word.3[0]:<ESC>[31mred<ESC>[0m
+wrap.ansi_word.3[1]:pla
+wrap.ansi_word.3[2]:in
+wrap_chars.ansi_word.3:count=2
+wrap_chars.ansi_word.3[0]:<ESC>[31mred<ESC>[0m<ESC>[0m
+wrap_chars.ansi_word.3[1]:in
+wrap.ansi_word.5:count=2
+wrap.ansi_word.5[0]:<ESC>[31mred<ESC>[0m
+wrap.ansi_word.5[1]:plain
+wrap_chars.ansi_word.5:count=1
+wrap_chars.ansi_word.5[0]:<ESC>[31mred<ESC>[0m p<ESC>[0m
+wrap.ansi_word.10:count=1
+wrap.ansi_word.10[0]:<ESC>[31mred<ESC>[0m plain
+wrap_chars.ansi_word.10:count=1
+wrap_chars.ansi_word.10[0]:<ESC>[31mred<ESC>[0m plain
+group.0:0
+group.1:1
+group.12:12
+group.123:123
+group.1234:1,234
+group.12345:12,345
+group.123456:123,456
+group.1234567:1,234,567
+group.12345678:12,345,678
+group.-1:-1
+group.-12:-12
+group.-123:-123
+group.-1234:-1,234
+group.-1234567:-1,234,567
+group.1000:1,000
+group.1000000:1,000,000
+group.999:999
+group.100:100
+group.-4611686018427387904:--4,611,686,018,427,387,904
+group.4611686018427387903:4,611,686,018,427,387,903
+money.zero:$0.00
+money.negzero:$0.00
+money.one25:$1.25
+money.big:$1,234.50
+money.neg:-$5.50
+money.r004:$0.00
+money.r005:$0.01
+money.r015:$0.02
+money.r2675:$2.68
+money.r999:$1,000,000.00
+money.negcent:-$0.01
+money.million:$1,000,000.00
+money.third:$0.30
+money.half:$0.50
+money.r125:$1.00
+money.r235:$2.35
+money.neg_half:-$0.01
+money.small:$0.00
+money.big2:$123,456,789.12
+money.r045:$0.05
+money.r055:$0.06
+money.r065:$0.07
+money.r075:$0.08
+money.r085:$0.09
+money.r095:$0.10
+money.neg999:-$1,000.00
+money.inf:$0.00
+money.neginf:-$0.00
+money.nan:$0.00
+money.huge:$-42,233,720,368,547,758.-8
+money.huge2:$0.00
+money.wrap62:$-46,116,860,184,273,879.-4
+money.tiny:$0.00
+money.submin:$0.00
+todo_marker.pending:[ ]
+todo_marker.in_progress:[•]
+todo_marker.completed:[✓]
+todo_marker.cancelled:[-]
+mcp_label.connected:Connected
+mcp_label.pending:Connecting
+mcp_label.failed:Error
+mcp_label.disabled:Disabled
+mcp_label.needs_auth:Sign in
+tfp.empty.-1:
+tfp.empty.0:
+tfp.empty.1:
+tfp.empty.2:
+tfp.empty.5:
+tfp.empty.10:
+tfp.empty.38:
+tfp.empty.100:
+tfp.root.-1:
+tfp.root.0:
+tfp.root.1:/
+tfp.root.2:/
+tfp.root.5:/
+tfp.root.10:/
+tfp.root.38:/
+tfp.root.100:/
+tfp.one.-1:
+tfp.one.0:
+tfp.one.1:/
+tfp.one.2:/a
+tfp.one.5:/a
+tfp.one.10:/a
+tfp.one.38:/a
+tfp.one.100:/a
+tfp.deep.-1:
+tfp.deep.0:
+tfp.deep.1:/
+tfp.deep.2:/…
+tfp.deep.5:/…/j
+tfp.deep.10:/…/g/h/i/j
+tfp.deep.38:/a/b/c/d/e/f/g/h/i/j
+tfp.deep.100:/a/b/c/d/e/f/g/h/i/j
+tfp.home.-1:
+tfp.home.0:
+tfp.home.1:…
+tfp.home.2:…/
+tfp.home.5:…/pr…
+tfp.home.10:…/proj:ma…
+tfp.home.38:~/proj:main
+tfp.home.100:~/proj:main
+tfp.drive.-1:
+tfp.drive.0:
+tfp.drive.1:C
+tfp.drive.2:C:
+tfp.drive.5:C:\…\
+tfp.drive.10:C:\…\….txt
+tfp.drive.38:C:\Users\x\file.txt
+tfp.drive.100:C:\Users\x\file.txt
+tfp.drive_fwd.-1:
+tfp.drive_fwd.0:
+tfp.drive_fwd.1:D
+tfp.drive_fwd.2:D:
+tfp.drive_fwd.5:D:/…/
+tfp.drive_fwd.10:D:/…/u/t/s
+tfp.drive_fwd.38:D:/x/y/z/w/v/u/t/s
+tfp.drive_fwd.100:D:/x/y/z/w/v/u/t/s
+tfp.unc.-1:
+tfp.unc.0:
+tfp.unc.1:\
+tfp.unc.2:\\
+tfp.unc.5:\\hos
+tfp.unc.10:\\host\sha
+tfp.unc.38:\\host\share\dir\file
+tfp.unc.100:\\host\share\dir\file
+tfp.unc_fwd.-1:
+tfp.unc_fwd.0:
+tfp.unc_fwd.1:/
+tfp.unc_fwd.2://
+tfp.unc_fwd.5://hos
+tfp.unc_fwd.10://host/sha
+tfp.unc_fwd.38://host/share/dir/file.txt
+tfp.unc_fwd.100://host/share/dir/file.txt
+tfp.rel.-1:
+tfp.rel.0:
+tfp.rel.1:…
+tfp.rel.2:…/
+tfp.rel.5:a/b/c
+tfp.rel.10:a/b/c
+tfp.rel.38:a/b/c
+tfp.rel.100:a/b/c
+tfp.ext.-1:
+tfp.ext.0:
+tfp.ext.1:/
+tfp.ext.2:/…
+tfp.ext.5:/…/…z
+tfp.ext.10:/…/ver….gz
+tfp.ext.38:/…/lo…/path/to/verylongnamefile.tar.gz
+tfp.ext.100:/very/long/path/to/verylongnamefile.tar.gz
+tfp.dotfile.-1:
+tfp.dotfile.0:
+tfp.dotfile.1:/
+tfp.dotfile.2:/…
+tfp.dotfile.5:/…/.…
+tfp.dotfile.10:/…/.hidde…
+tfp.dotfile.38:/home/u/.hiddenlongname
+tfp.dotfile.100:/home/u/.hiddenlongname
+tfp.win_rel.-1:
+tfp.win_rel.0:
+tfp.win_rel.1:…
+tfp.win_rel.2:…\
+tfp.win_rel.5:…\g\h
+tfp.win_rel.10:…\e\f\g\h
+tfp.win_rel.38:a\b\c\d\e\f\g\h
+tfp.win_rel.100:a\b\c\d\e\f\g\h
+tfp.longbase.-1:
+tfp.longbase.0:
+tfp.longbase.1:/
+tfp.longbase.2:/…
+tfp.longbase.5:/…/a…
+tfp.longbase.10:/…/aaaaaa…
+tfp.longbase.38:/…/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…
+tfp.longbase.100:/short/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+tfp.trailing.-1:
+tfp.trailing.0:
+tfp.trailing.1:/
+tfp.trailing.2:/…
+tfp.trailing.5:/…/c
+tfp.trailing.10:/a/b/c/
+tfp.trailing.38:/a/b/c/
+tfp.trailing.100:/a/b/c/
+tfp.dots.-1:
+tfp.dots.0:
+tfp.dots.1:/
+tfp.dots.2:/…
+tfp.dots.5:/…/d
+tfp.dots.10:/…/../c/d
+tfp.dots.38:/a/./b/../c/d
+tfp.dots.100:/a/./b/../c/d
+tfp.cjk.-1:
+tfp.cjk.0:
+tfp.cjk.1:/
+tfp.cjk.2:/…
+tfp.cjk.5:/…/…t
+tfp.cjk.10:/…/文….txt
+tfp.cjk.38:/中文/路径/文件名称很长很长很长.txt
+tfp.cjk.100:/中文/路径/文件名称很长很长很长.txt
+tfp.onlybase.-1:
+tfp.onlybase.0:
+tfp.onlybase.1:…
+tfp.onlybase.2:…t
+tfp.onlybase.5:….txt
+tfp.onlybase.10:justa….txt
+tfp.onlybase.38:justafilenamewithoutpath.txt
+tfp.onlybase.100:justafilenamewithoutpath.txt
+tfp.unc_noshare.-1:
+tfp.unc_noshare.0:
+tfp.unc_noshare.1:…
+tfp.unc_noshare.2:h…
+tfp.unc_noshare.5:host
+tfp.unc_noshare.10:\\host
+tfp.unc_noshare.38:\\host
+tfp.unc_noshare.100:\\host
+tfp.drive_only.-1:
+tfp.drive_only.0:
+tfp.drive_only.1:C
+tfp.drive_only.2:C:
+tfp.drive_only.5:C:\
+tfp.drive_only.10:C:\
+tfp.drive_only.38:C:\
+tfp.drive_only.100:C:\
+create.default.visible:true
+create.default.title:Untitled session
+create.default.title_pending:false
+create.default.tokens:-
+create.default.percent:-
+create.default.cost:0
+create.default.limit_left:-
+create.default.limit_danger:false
+create.default.mcp_open:true
+create.default.todo_open:true
+create.default.onboarding:false
+create.default.scroll:0
+create.default.directory:-
+create.default.color_enabled:true
+create.default.mcp_count:0
+create.default.todo_count:0
+render.full.42x30:count=30
+render.full.42x30[0]:                                          
+render.full.42x30[1]:  Fix the parser                          
+render.full.42x30[2]:                                          
+render.full.42x30[3]:  Context                                 
+render.full.42x30[4]:  123,456 tokens                          
+render.full.42x30[5]:  42% used                                
+render.full.42x30[6]:  $1.25 spent                             
+render.full.42x30[7]:                                          
+render.full.42x30[8]:  Limit                                   
+render.full.42x30[9]:  $9.50 remaining                         
+render.full.42x30[10]:                                          
+render.full.42x30[11]:  MCP                                     
+render.full.42x30[12]:  • github                     Connected  
+render.full.42x30[13]:  • linear                         Error  
+render.full.42x30[14]:                                          
+render.full.42x30[15]:  Todo                                    
+render.full.42x30[16]:  [✓] Write code                          
+render.full.42x30[17]:  [•] Run tests                           
+render.full.42x30[18]:                                          
+render.full.42x30[19]:                                          
+render.full.42x30[20]:                                          
+render.full.42x30[21]:                                          
+render.full.42x30[22]:                                          
+render.full.42x30[23]:                                          
+render.full.42x30[24]:                                          
+render.full.42x30[25]:                                          
+render.full.42x30[26]:                                          
+render.full.42x30[27]:                                          
+render.full.42x30[28]:  ~/proj:main                             
+render.full.42x30[29]:                                          
+render.full.color.42x30:count=30
+render.full.color.42x30[0]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.full.color.42x30[1]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mFix the parser<ESC>[0m<ESC>[48;2;20;20;20m                          <ESC>[0m
+render.full.color.42x30[2]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.full.color.42x30[3]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mContext<ESC>[0m<ESC>[48;2;20;20;20m                                 <ESC>[0m
+render.full.color.42x30[4]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m123,456 tokens<ESC>[0m<ESC>[48;2;20;20;20m                          <ESC>[0m
+render.full.color.42x30[5]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m42% used<ESC>[0m<ESC>[48;2;20;20;20m                                <ESC>[0m
+render.full.color.42x30[6]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m$1.25 spent<ESC>[0m<ESC>[48;2;20;20;20m                             <ESC>[0m
+render.full.color.42x30[7]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.full.color.42x30[8]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mLimit<ESC>[0m<ESC>[48;2;20;20;20m                                   <ESC>[0m
+render.full.color.42x30[9]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m$9.50 remaining<ESC>[0m<ESC>[48;2;20;20;20m                         <ESC>[0m
+render.full.color.42x30[10]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.full.color.42x30[11]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mMCP<ESC>[0m<ESC>[48;2;20;20;20m                                     <ESC>[0m
+render.full.color.42x30[12]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;158;231;122;48;2;20;20;20m•<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mgithub<ESC>[0m<ESC>[48;2;20;20;20m                     <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20mConnected<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+render.full.color.42x30[13]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;239;108;108;48;2;20;20;20m•<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mlinear<ESC>[0m<ESC>[48;2;20;20;20m                         <ESC>[0m<ESC>[38;2;239;108;108;48;2;20;20;20mError<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+render.full.color.42x30[14]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.full.color.42x30[15]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mTodo<ESC>[0m<ESC>[48;2;20;20;20m                                    <ESC>[0m
+render.full.color.42x30[16]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m[✓] Write code<ESC>[0m<ESC>[48;2;20;20;20m                          <ESC>[0m
+render.full.color.42x30[17]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;245;167;66;48;2;20;20;20m[•] Run tests<ESC>[0m<ESC>[48;2;20;20;20m                           <ESC>[0m
+render.full.color.42x30[18]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.full.color.42x30[19]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.full.color.42x30[20]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.full.color.42x30[21]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.full.color.42x30[22]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.full.color.42x30[23]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.full.color.42x30[24]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.full.color.42x30[25]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.full.color.42x30[26]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.full.color.42x30[27]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.full.color.42x30[28]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m~/proj:main<ESC>[0m<ESC>[48;2;20;20;20m                             <ESC>[0m
+render.full.color.42x30[29]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.full.20x12:count=12
+render.full.20x12[0]:                    
+render.full.20x12[1]:  Fix the pars      
+render.full.20x12[2]:  er                
+render.full.20x12[3]:                    
+render.full.20x12[4]:  Context          █
+render.full.20x12[5]:  123,456 tokens    
+render.full.20x12[6]:  42% used          
+render.full.20x12[7]:  $1.25 spent       
+render.full.20x12[8]:                    
+render.full.20x12[9]:                    
+render.full.20x12[10]:  ~/proj:main       
+render.full.20x12[11]:                    
+render.full.10x8:count=12
+render.full.10x8[0]:          
+render.full.10x8[1]:  Fi      
+render.full.10x8[2]:  x       
+render.full.10x8[3]:  th      
+render.full.10x8[4]:  e       
+render.full.10x8[5]:  pa      
+render.full.10x8[6]:  rs      
+render.full.10x8[7]:  er      
+render.full.10x8[8]:          
+render.full.10x8[9]:          
+render.full.10x8[10]:  ~/proj  
+render.full.10x8[11]:          
+render.full.5x5:count=19
+render.full.5x5[0]:     
+render.full.5x5[1]:  F  
+render.full.5x5[2]:  i  
+render.full.5x5[3]:  x  
+render.full.5x5[4]:     
+render.full.5x5[5]:  t  
+render.full.5x5[6]:  h  
+render.full.5x5[7]:  e  
+render.full.5x5[8]:     
+render.full.5x5[9]:  p  
+render.full.5x5[10]:  a  
+render.full.5x5[11]:  r  
+render.full.5x5[12]:  s  
+render.full.5x5[13]:  e  
+render.full.5x5[14]:  r  
+render.full.5x5[15]:     
+render.full.5x5[16]:     
+render.full.5x5[17]:  ~  
+render.full.5x5[18]:     
+render.full.1x3:count=19
+render.full.1x3[0]: 
+render.full.1x3[1]: 
+render.full.1x3[2]: 
+render.full.1x3[3]: 
+render.full.1x3[4]: 
+render.full.1x3[5]: 
+render.full.1x3[6]: 
+render.full.1x3[7]: 
+render.full.1x3[8]: 
+render.full.1x3[9]: 
+render.full.1x3[10]: 
+render.full.1x3[11]: 
+render.full.1x3[12]: 
+render.full.1x3[13]: 
+render.full.1x3[14]: 
+render.full.1x3[15]: 
+render.full.1x3[16]: 
+render.full.1x3[17]: 
+render.full.1x3[18]: 
+render.full.42x1:count=6
+render.full.42x1[0]:                                          
+render.full.42x1[1]:  Fix the parser                          
+render.full.42x1[2]:                                          
+render.full.42x1[3]:                                          
+render.full.42x1[4]:  ~/proj:main                             
+render.full.42x1[5]:                                          
+render.full.42x2:count=6
+render.full.42x2[0]:                                          
+render.full.42x2[1]:  Fix the parser                          
+render.full.42x2[2]:                                          
+render.full.42x2[3]:                                          
+render.full.42x2[4]:  ~/proj:main                             
+render.full.42x2[5]:                                          
+render.full.0x0:count=19
+render.full.0x0[0]: 
+render.full.0x0[1]: 
+render.full.0x0[2]: 
+render.full.0x0[3]: 
+render.full.0x0[4]: 
+render.full.0x0[5]: 
+render.full.0x0[6]: 
+render.full.0x0[7]: 
+render.full.0x0[8]: 
+render.full.0x0[9]: 
+render.full.0x0[10]: 
+render.full.0x0[11]: 
+render.full.0x0[12]: 
+render.full.0x0[13]: 
+render.full.0x0[14]: 
+render.full.0x0[15]: 
+render.full.0x0[16]: 
+render.full.0x0[17]: 
+render.full.0x0[18]: 
+content.full:count=15
+content.full[0]:  Context                                 
+content.full[1]:  123,456 tokens                          
+content.full[2]:  42% used                                
+content.full[3]:  $1.25 spent                             
+content.full[4]:                                          
+content.full[5]:  Limit                                   
+content.full[6]:  $9.50 remaining                         
+content.full[7]:                                          
+content.full[8]:  MCP                                     
+content.full[9]:  • github                     Connected  
+content.full[10]:  • linear                         Error  
+content.full[11]:                                          
+content.full[12]:  Todo                                    
+content.full[13]:  [✓] Write code                          
+content.full[14]:  [•] Run tests                           
+content.full.color:count=15
+content.full.color[0]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mContext<ESC>[0m<ESC>[48;2;20;20;20m                                 <ESC>[0m
+content.full.color[1]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m123,456 tokens<ESC>[0m<ESC>[48;2;20;20;20m                          <ESC>[0m
+content.full.color[2]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m42% used<ESC>[0m<ESC>[48;2;20;20;20m                                <ESC>[0m
+content.full.color[3]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m$1.25 spent<ESC>[0m<ESC>[48;2;20;20;20m                             <ESC>[0m
+content.full.color[4]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+content.full.color[5]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mLimit<ESC>[0m<ESC>[48;2;20;20;20m                                   <ESC>[0m
+content.full.color[6]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m$9.50 remaining<ESC>[0m<ESC>[48;2;20;20;20m                         <ESC>[0m
+content.full.color[7]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+content.full.color[8]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mMCP<ESC>[0m<ESC>[48;2;20;20;20m                                     <ESC>[0m
+content.full.color[9]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;158;231;122;48;2;20;20;20m•<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mgithub<ESC>[0m<ESC>[48;2;20;20;20m                     <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20mConnected<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+content.full.color[10]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;239;108;108;48;2;20;20;20m•<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mlinear<ESC>[0m<ESC>[48;2;20;20;20m                         <ESC>[0m<ESC>[38;2;239;108;108;48;2;20;20;20mError<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+content.full.color[11]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+content.full.color[12]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mTodo<ESC>[0m<ESC>[48;2;20;20;20m                                    <ESC>[0m
+content.full.color[13]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m[✓] Write code<ESC>[0m<ESC>[48;2;20;20;20m                          <ESC>[0m
+content.full.color[14]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;245;167;66;48;2;20;20;20m[•] Run tests<ESC>[0m<ESC>[48;2;20;20;20m                           <ESC>[0m
+section.context:count=4
+section.context[0]:  Context                                 
+section.context[1]:  123,456 tokens                          
+section.context[2]:  42% used                                
+section.context[3]:  $1.25 spent                             
+section.limit:count=2
+section.limit[0]:  Limit                                   
+section.limit[1]:  $9.50 remaining                         
+section.mcp:count=3
+section.mcp[0]:  MCP                                     
+section.mcp[1]:  • github                     Connected  
+section.mcp[2]:  • linear                         Error  
+section.todo:count=3
+section.todo[0]:  Todo                                    
+section.todo[1]:  [✓] Write code                          
+section.todo[2]:  [•] Run tests                           
+render.bare.42x10:count=10
+render.bare.42x10[0]:                                          
+render.bare.42x10[1]:  Untitled session                        
+render.bare.42x10[2]:                                          
+render.bare.42x10[3]:                                          
+render.bare.42x10[4]:                                          
+render.bare.42x10[5]:                                          
+render.bare.42x10[6]:                                          
+render.bare.42x10[7]:                                          
+render.bare.42x10[8]:                                          
+render.bare.42x10[9]:                                          
+render.bare.color.42x10:count=10
+render.bare.color.42x10[0]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.bare.color.42x10[1]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mUntitled session<ESC>[0m<ESC>[48;2;20;20;20m                        <ESC>[0m
+render.bare.color.42x10[2]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.bare.color.42x10[3]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.bare.color.42x10[4]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.bare.color.42x10[5]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.bare.color.42x10[6]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.bare.color.42x10[7]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.bare.color.42x10[8]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.bare.color.42x10[9]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+content.bare:count=0
+render.invisible:count=4
+render.invisible[0]:                                          
+render.invisible[1]:                                          
+render.invisible[2]:                                          
+render.invisible[3]:                                          
+section.context.tokens_only:count=2
+section.context.tokens_only[0]:  Context                                 
+section.context.tokens_only[1]:  500 tokens                              
+section.context.pct_only:count=2
+section.context.pct_only[0]:  Context                                 
+section.context.pct_only[1]:  $2.50 spent                             
+section.context.cost_only:count=2
+section.context.cost_only[0]:  Context                                 
+section.context.cost_only[1]:  $0.75 spent                             
+section.context.neg_cost:count=0
+section.context.zero:count=3
+section.context.zero[0]:  Context                                 
+section.context.zero[1]:  0 tokens                                
+section.context.zero[2]:  0% used                                 
+section.limit.danger:count=2
+section.limit.danger[0]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mLimit<ESC>[0m<ESC>[48;2;20;20;20m                                   <ESC>[0m
+section.limit.danger[1]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;239;108;108;48;2;20;20;20m-$3.25 remaining<ESC>[0m<ESC>[48;2;20;20;20m                        <ESC>[0m
+section.limit.none:count=0
+section.mcp.open5:count=6
+section.mcp.open5[0]:  ▼ MCP                                   
+section.mcp.open5[1]:  • alpha                      Connected  
+section.mcp.open5[2]:  • beta-server-with-long-nam Connecting  
+section.mcp.open5[3]:  • gamma                          Error  
+section.mcp.open5[4]:  • delta                       Disabled  
+section.mcp.open5[5]:  • epsilon                      Sign in  
+section.mcp.open5.color:count=6
+section.mcp.open5.color[0]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20m▼ MCP<ESC>[0m<ESC>[48;2;20;20;20m                                   <ESC>[0m
+section.mcp.open5.color[1]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;158;231;122;48;2;20;20;20m•<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20malpha<ESC>[0m<ESC>[48;2;20;20;20m                      <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20mConnected<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+section.mcp.open5.color[2]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m•<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mbeta-server-with-long-nam<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20mConnecting<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+section.mcp.open5.color[3]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;239;108;108;48;2;20;20;20m•<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mgamma<ESC>[0m<ESC>[48;2;20;20;20m                          <ESC>[0m<ESC>[38;2;239;108;108;48;2;20;20;20mError<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+section.mcp.open5.color[4]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m•<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mdelta<ESC>[0m<ESC>[48;2;20;20;20m                       <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20mDisabled<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+section.mcp.open5.color[5]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;245;167;66;48;2;20;20;20m•<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mepsilon<ESC>[0m<ESC>[48;2;20;20;20m                      <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20mSign in<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+section.mcp.open5.narrow:count=6
+section.mcp.open5.narrow[0]:  ▼ MCP         
+section.mcp.open5.narrow[1]:  •  Connected  
+section.mcp.open5.narrow[2]:  •  Connecting  
+section.mcp.open5.narrow[3]:  • gamm Error  
+section.mcp.open5.narrow[4]:  • d Disabled  
+section.mcp.open5.narrow[5]:  • ep Sign in  
+section.todo.open5:count=9
+section.todo.open5[0]:  ▼ Todo                                  
+section.todo.open5[1]:  [ ] First task                          
+section.todo.open5[2]:  [•] Second task with a much longer      
+section.todo.open5[3]:      description that wraps around       
+section.todo.open5[4]:  [✓] Third                               
+section.todo.open5[5]:  [-] Fourth cancelled item               
+section.todo.open5[6]:  [ ] Multi                               
+section.todo.open5[7]:      line                                
+section.todo.open5[8]:      content                             
+section.todo.open5.color:count=9
+section.todo.open5.color[0]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20m▼ Todo<ESC>[0m<ESC>[48;2;20;20;20m                                  <ESC>[0m
+section.todo.open5.color[1]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m[ ] First task<ESC>[0m<ESC>[48;2;20;20;20m                          <ESC>[0m
+section.todo.open5.color[2]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;245;167;66;48;2;20;20;20m[•] Second task with a much longer<ESC>[0m<ESC>[48;2;20;20;20m      <ESC>[0m
+section.todo.open5.color[3]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;245;167;66;48;2;20;20;20m    description that wraps around<ESC>[0m<ESC>[48;2;20;20;20m       <ESC>[0m
+section.todo.open5.color[4]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m[✓] Third<ESC>[0m<ESC>[48;2;20;20;20m                               <ESC>[0m
+section.todo.open5.color[5]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m[-] Fourth cancelled item<ESC>[0m<ESC>[48;2;20;20;20m               <ESC>[0m
+section.todo.open5.color[6]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m[ ] Multi<ESC>[0m<ESC>[48;2;20;20;20m                               <ESC>[0m
+section.todo.open5.color[7]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m    line<ESC>[0m<ESC>[48;2;20;20;20m                                <ESC>[0m
+section.todo.open5.color[8]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m    content<ESC>[0m<ESC>[48;2;20;20;20m                             <ESC>[0m
+section.todo.open5.narrow:count=19
+section.todo.open5.narrow[0]:  ▼ Todo      
+section.todo.open5.narrow[1]:  [ ] First   
+section.todo.open5.narrow[2]:      task    
+section.todo.open5.narrow[3]:  [•] Second  
+section.todo.open5.narrow[4]:      task    
+section.todo.open5.narrow[5]:      with a  
+section.todo.open5.narrow[6]:      much    
+section.todo.open5.narrow[7]:      longer  
+section.todo.open5.narrow[8]:      descri  
+section.todo.open5.narrow[9]:      ion th  
+section.todo.open5.narrow[10]:      wraps   
+section.todo.open5.narrow[11]:      around  
+section.todo.open5.narrow[12]:  [✓] Third   
+section.todo.open5.narrow[13]:  [-] Fourth  
+section.todo.open5.narrow[14]:      cancel  
+section.todo.open5.narrow[15]:      d item  
+section.todo.open5.narrow[16]:  [ ] Multi   
+section.todo.open5.narrow[17]:      line    
+section.todo.open5.narrow[18]:      conten  
+section.mcp.closed5:count=1
+section.mcp.closed5[0]:  ▶ MCP (1 active, 2 errors)              
+section.todo.closed5:count=1
+section.todo.closed5[0]:  ▶ Todo (3 remaining)                    
+section.mcp.two_closed:count=3
+section.mcp.two_closed[0]:  MCP (1 active, 1 error)                 
+section.mcp.two_closed[1]:  • a                          Connected  
+section.mcp.two_closed[2]:  • b                              Error  
+section.todo.two_closed:count=3
+section.todo.two_closed[0]:  Todo                                    
+section.todo.two_closed[1]:  [ ] a                                   
+section.todo.two_closed[2]:  [✓] b                                   
+section.mcp.three_closed:count=1
+section.mcp.three_closed[0]:  ▶ MCP (1 active, 2 errors)              
+section.todo.three_closed:count=1
+section.todo.three_closed[0]:  ▶ Todo (2 remaining)                    
+section.todo.empty_content:count=2
+section.todo.empty_content[0]:  Todo                                    
+section.todo.empty_content[1]:  [ ]                                     
+section.todo.cjk:count=4
+section.todo.cjk[0]:  Todo              
+section.todo.cjk[1]:  [ ] 中文任务内容  
+section.todo.cjk[2]:      要换行处理中  
+section.todo.cjk[3]:      任务          
+toggle.mcp.two:false
+toggle.mcp.five:true
+toggle.mcp.five_twice:false
+toggle.todo.two:false
+toggle.todo.five:true
+onboarding.h21:count=0
+onboarding.h22:count=12
+onboarding.h22[0]:                                          
+onboarding.h22[1]:    ⬖ Getting started                ✕    
+onboarding.h22[2]:                                          
+onboarding.h22[3]:      OpenCode includes free models so    
+onboarding.h22[4]:      you can start immediately.          
+onboarding.h22[5]:                                          
+onboarding.h22[6]:      Connect from 75+ providers to       
+onboarding.h22[7]:      use other models, including         
+onboarding.h22[8]:      Claude, GPT, Gemini etc             
+onboarding.h22[9]:                                          
+onboarding.h22[10]:      Connect provider        /connect    
+onboarding.h22[11]:                                          
+onboarding.h22.color:count=12
+onboarding.h22.color[0]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;32;32;32m                                      <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+onboarding.h22.color[1]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;32;32;32m  <ESC>[0m<ESC>[38;2;255;255;255;48;2;32;32;32m⬖ <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;32;32;32mGetting started<ESC>[0m<ESC>[48;2;32;32;32m                <ESC>[0m<ESC>[38;2;128;128;128;48;2;32;32;32m✕<ESC>[0m<ESC>[48;2;32;32;32m  <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+onboarding.h22.color[2]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;32;32;32m                                      <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+onboarding.h22.color[3]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;32;32;32m    <ESC>[0m<ESC>[38;2;128;128;128;48;2;32;32;32mOpenCode includes free models so<ESC>[0m<ESC>[48;2;32;32;32m  <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+onboarding.h22.color[4]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;32;32;32m    <ESC>[0m<ESC>[38;2;128;128;128;48;2;32;32;32myou can start immediately.<ESC>[0m<ESC>[48;2;32;32;32m      <ESC>[0m<ESC>[48;2;32;32;32m  <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+onboarding.h22.color[5]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;32;32;32m                                      <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+onboarding.h22.color[6]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;32;32;32m    <ESC>[0m<ESC>[38;2;128;128;128;48;2;32;32;32mConnect from 75+ providers to<ESC>[0m<ESC>[48;2;32;32;32m   <ESC>[0m<ESC>[48;2;32;32;32m  <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+onboarding.h22.color[7]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;32;32;32m    <ESC>[0m<ESC>[38;2;128;128;128;48;2;32;32;32muse other models, including<ESC>[0m<ESC>[48;2;32;32;32m     <ESC>[0m<ESC>[48;2;32;32;32m  <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+onboarding.h22.color[8]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;32;32;32m    <ESC>[0m<ESC>[38;2;128;128;128;48;2;32;32;32mClaude, GPT, Gemini etc<ESC>[0m<ESC>[48;2;32;32;32m         <ESC>[0m<ESC>[48;2;32;32;32m  <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+onboarding.h22.color[9]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;32;32;32m                                      <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+onboarding.h22.color[10]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;32;32;32m    <ESC>[0m<ESC>[38;2;255;255;255;48;2;32;32;32mConnect provider        /connect<ESC>[0m<ESC>[48;2;32;32;32m  <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+onboarding.h22.color[11]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;32;32;32m                                      <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+onboarding.w20:count=25
+onboarding.w20[0]:                    
+onboarding.w20[1]:    ⬖ Getting started✕    
+onboarding.w20[2]:                    
+onboarding.w20[3]:      OpenCode      
+onboarding.w20[4]:      includes      
+onboarding.w20[5]:      free          
+onboarding.w20[6]:      models so     
+onboarding.w20[7]:      you can       
+onboarding.w20[8]:      start         
+onboarding.w20[9]:      immediatel    
+onboarding.w20[10]:      y.            
+onboarding.w20[11]:                    
+onboarding.w20[12]:      Connect       
+onboarding.w20[13]:      from 75+      
+onboarding.w20[14]:      providers     
+onboarding.w20[15]:      to use        
+onboarding.w20[16]:      other         
+onboarding.w20[17]:      models,       
+onboarding.w20[18]:      including     
+onboarding.w20[19]:      Claude,       
+onboarding.w20[20]:      GPT,          
+onboarding.w20[21]:      Gemini etc    
+onboarding.w20[22]:                    
+onboarding.w20[23]:      Co/connect    
+onboarding.w20[24]:                    
+onboarding.w12:count=73
+onboarding.w12[0]:            
+onboarding.w12[1]:    ⬖ Getting started✕    
+onboarding.w12[2]:            
+onboarding.w12[3]:      Op    
+onboarding.w12[4]:      en    
+onboarding.w12[5]:      Co    
+onboarding.w12[6]:      de    
+onboarding.w12[7]:      in    
+onboarding.w12[8]:      cl    
+onboarding.w12[9]:      ud    
+onboarding.w12[10]:      es    
+onboarding.w12[11]:      fr    
+onboarding.w12[12]:      ee    
+onboarding.w12[13]:      mo    
+onboarding.w12[14]:      de    
+onboarding.w12[15]:      ls    
+onboarding.w12[16]:      so    
+onboarding.w12[17]:      yo    
+onboarding.w12[18]:      u     
+onboarding.w12[19]:      ca    
+onboarding.w12[20]:      n     
+onboarding.w12[21]:      st    
+onboarding.w12[22]:      ar    
+onboarding.w12[23]:      t     
+onboarding.w12[24]:      im    
+onboarding.w12[25]:      me    
+onboarding.w12[26]:      di    
+onboarding.w12[27]:      at    
+onboarding.w12[28]:      el    
+onboarding.w12[29]:      y.    
+onboarding.w12[30]:            
+onboarding.w12[31]:      Co    
+onboarding.w12[32]:      nn    
+onboarding.w12[33]:      ec    
+onboarding.w12[34]:      t     
+onboarding.w12[35]:      fr    
+onboarding.w12[36]:      om    
+onboarding.w12[37]:      75    
+onboarding.w12[38]:      +     
+onboarding.w12[39]:      pr    
+onboarding.w12[40]:      ov    
+onboarding.w12[41]:      id    
+onboarding.w12[42]:      er    
+onboarding.w12[43]:      s     
+onboarding.w12[44]:      to    
+onboarding.w12[45]:      us    
+onboarding.w12[46]:      e     
+onboarding.w12[47]:      ot    
+onboarding.w12[48]:      he    
+onboarding.w12[49]:      r     
+onboarding.w12[50]:      mo    
+onboarding.w12[51]:      de    
+onboarding.w12[52]:      ls    
+onboarding.w12[53]:      ,     
+onboarding.w12[54]:      in    
+onboarding.w12[55]:      cl    
+onboarding.w12[56]:      ud    
+onboarding.w12[57]:      in    
+onboarding.w12[58]:      g     
+onboarding.w12[59]:      Cl    
+onboarding.w12[60]:      au    
+onboarding.w12[61]:      de    
+onboarding.w12[62]:      ,     
+onboarding.w12[63]:      GP    
+onboarding.w12[64]:      T,    
+onboarding.w12[65]:      Ge    
+onboarding.w12[66]:      mi    
+onboarding.w12[67]:      ni    
+onboarding.w12[68]:      et    
+onboarding.w12[69]:      c     
+onboarding.w12[70]:            
+onboarding.w12[71]:      /c    
+onboarding.w12[72]:            
+onboarding.w8:count=7
+onboarding.w8[0]:        
+onboarding.w8[1]:    ⬖ Getting started✕    
+onboarding.w8[2]:        
+onboarding.w8[3]:        
+onboarding.w8[4]:        
+onboarding.w8[5]:          
+onboarding.w8[6]:        
+render.onboarding.dir:count=30
+render.onboarding.dir[0]:                                          
+render.onboarding.dir[1]:  Untitled session                        
+render.onboarding.dir[2]:                                          
+render.onboarding.dir[3]:                                          
+render.onboarding.dir[4]:                                          
+render.onboarding.dir[5]:                                          
+render.onboarding.dir[6]:                                          
+render.onboarding.dir[7]:                                          
+render.onboarding.dir[8]:                                          
+render.onboarding.dir[9]:                                          
+render.onboarding.dir[10]:                                          
+render.onboarding.dir[11]:                                          
+render.onboarding.dir[12]:                                          
+render.onboarding.dir[13]:                                          
+render.onboarding.dir[14]:                                          
+render.onboarding.dir[15]:                                          
+render.onboarding.dir[16]:    ⬖ Getting started                ✕    
+render.onboarding.dir[17]:                                          
+render.onboarding.dir[18]:      OpenCode includes free models so    
+render.onboarding.dir[19]:      you can start immediately.          
+render.onboarding.dir[20]:                                          
+render.onboarding.dir[21]:      Connect from 75+ providers to       
+render.onboarding.dir[22]:      use other models, including         
+render.onboarding.dir[23]:      Claude, GPT, Gemini etc             
+render.onboarding.dir[24]:                                          
+render.onboarding.dir[25]:      Connect provider        /connect    
+render.onboarding.dir[26]:                                          
+render.onboarding.dir[27]:                                          
+render.onboarding.dir[28]:  /some/dir:feat                          
+render.onboarding.dir[29]:                                          
+render.onboarding.short:count=20
+render.onboarding.short[0]:                                          
+render.onboarding.short[1]:  Untitled session                        
+render.onboarding.short[2]:                                          
+render.onboarding.short[3]:                                          
+render.onboarding.short[4]:                                          
+render.onboarding.short[5]:                                          
+render.onboarding.short[6]:                                          
+render.onboarding.short[7]:                                          
+render.onboarding.short[8]:                                          
+render.onboarding.short[9]:                                          
+render.onboarding.short[10]:                                          
+render.onboarding.short[11]:                                          
+render.onboarding.short[12]:                                          
+render.onboarding.short[13]:                                          
+render.onboarding.short[14]:                                          
+render.onboarding.short[15]:                                          
+render.onboarding.short[16]:                                          
+render.onboarding.short[17]:                                          
+render.onboarding.short[18]:                                          
+render.onboarding.short[19]:                                          
+render.long_title:count=12
+render.long_title[0]:                                          
+render.long_title[1]:  A very long session title that wra      
+render.long_title[2]:  ps across rows here                     
+render.long_title[3]:                                          
+render.long_title[4]:                                          
+render.long_title[5]:                                          
+render.long_title[6]:                                          
+render.long_title[7]:                                          
+render.long_title[8]:                                          
+render.long_title[9]:                                          
+render.long_title[10]:                                          
+render.long_title[11]:                                          
+render.pending_title:count=8
+render.pending_title[0]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.pending_title[1]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;255;255;255;48;2;20;20;20mPending title<ESC>[0m<ESC>[48;2;20;20;20m                           <ESC>[0m
+render.pending_title[2]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.pending_title[3]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.pending_title[4]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.pending_title[5]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.pending_title[6]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.pending_title[7]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.cjk_title:count=10
+render.cjk_title[0]:                                          
+render.cjk_title[1]:  中文标题中文标题中文标题中文标题中      
+render.cjk_title[2]:  文标题                                  
+render.cjk_title[3]:                                          
+render.cjk_title[4]:                                          
+render.cjk_title[5]:                                          
+render.cjk_title[6]:                                          
+render.cjk_title[7]:                                          
+render.cjk_title[8]:                                          
+render.cjk_title[9]:                                          
+render.empty_title:count=6
+render.empty_title[0]:                                          
+render.empty_title[1]:                                          
+render.empty_title[2]:                                          
+render.empty_title[3]:                                          
+render.empty_title[4]:                                          
+render.empty_title[5]:                                          
+render.nl_title:count=8
+render.nl_title[0]:                                          
+render.nl_title[1]:  line one<NL>line two                       
+render.nl_title[2]:                                          
+render.nl_title[3]:                                          
+render.nl_title[4]:                                          
+render.nl_title[5]:                                          
+render.nl_title[6]:                                          
+render.nl_title[7]:                                          
+clamp_scroll.10.0:0
+clamp_scroll.10.1:1
+clamp_scroll.10.5:5
+clamp_scroll.10.999:13
+clamp_scroll.10.-3:0
+clamp_scroll.0.5:5
+clamp_scroll.100.5:0
+clamp_scroll.1.3:3
+clamp_scroll.20.7:3
+scroll_sidebar.10.3:3
+scroll_sidebar.10.-1:0
+scroll_sidebar.10.100:13
+scroll_sidebar.0.5:5
+scroll_sidebar.5.2:2
+render.scrolled.3:count=20
+render.scrolled.3[0]:                                          
+render.scrolled.3[1]:  Untitled session                        
+render.scrolled.3[2]:                                          
+render.scrolled.3[3]:                                          
+render.scrolled.3[4]:  Limit                                   
+render.scrolled.3[5]:  $5.00 remaining                        █
+render.scrolled.3[6]:                                         █
+render.scrolled.3[7]:  ▼ MCP                                  █
+render.scrolled.3[8]:  • alpha                      Connected █
+render.scrolled.3[9]:  • beta-server-with-long-nam Connecting █
+render.scrolled.3[10]:  • gamma                          Error █
+render.scrolled.3[11]:  • delta                       Disabled █
+render.scrolled.3[12]:  • epsilon                      Sign in █
+render.scrolled.3[13]:                                         █
+render.scrolled.3[14]:  ▼ Todo                                 █
+render.scrolled.3[15]:  [ ] First task                         █
+render.scrolled.3[16]:  [•] Second task with a much longer      
+render.scrolled.3[17]:      description that wraps around       
+render.scrolled.3[18]:  [✓] Third                               
+render.scrolled.3[19]:                                          
+render.scrolled.color:count=20
+render.scrolled.color[0]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.scrolled.color[1]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mUntitled session<ESC>[0m<ESC>[48;2;20;20;20m                        <ESC>[0m
+render.scrolled.color[2]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.scrolled.color[3]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m$5.00 remaining<ESC>[0m<ESC>[48;2;20;20;20m                         <ESC>[0m
+render.scrolled.color[4]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.scrolled.color[5]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20m▼ MCP<ESC>[0m<ESC>[48;2;20;20;20m                                   <ESC>[0m
+render.scrolled.color[6]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;158;231;122;48;2;20;20;20m•<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20malpha<ESC>[0m<ESC>[48;2;20;20;20m                      <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20mConnected<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0<ESC>[38;2;96;96;96;48;2;20;20;20m█<ESC>[0m
+render.scrolled.color[7]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m•<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mbeta-server-with-long-nam<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20mConnecting<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0<ESC>[38;2;96;96;96;48;2;20;20;20m█<ESC>[0m
+render.scrolled.color[8]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;239;108;108;48;2;20;20;20m•<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mgamma<ESC>[0m<ESC>[48;2;20;20;20m                          <ESC>[0m<ESC>[38;2;239;108;108;48;2;20;20;20mError<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0<ESC>[38;2;96;96;96;48;2;20;20;20m█<ESC>[0m
+render.scrolled.color[9]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m•<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mdelta<ESC>[0m<ESC>[48;2;20;20;20m                       <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20mDisabled<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0<ESC>[38;2;96;96;96;48;2;20;20;20m█<ESC>[0m
+render.scrolled.color[10]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;245;167;66;48;2;20;20;20m•<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mepsilon<ESC>[0m<ESC>[48;2;20;20;20m                      <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20mSign in<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0<ESC>[38;2;96;96;96;48;2;20;20;20m█<ESC>[0m
+render.scrolled.color[11]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0<ESC>[38;2;96;96;96;48;2;20;20;20m█<ESC>[0m
+render.scrolled.color[12]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20m▼ Todo<ESC>[0m<ESC>[48;2;20;20;20m                                  <ESC>[0<ESC>[38;2;96;96;96;48;2;20;20;20m█<ESC>[0m
+render.scrolled.color[13]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m[ ] First task<ESC>[0m<ESC>[48;2;20;20;20m                          <ESC>[0<ESC>[38;2;96;96;96;48;2;20;20;20m█<ESC>[0m
+render.scrolled.color[14]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;245;167;66;48;2;20;20;20m[•] Second task with a much longer<ESC>[0m<ESC>[48;2;20;20;20m      <ESC>[0<ESC>[38;2;96;96;96;48;2;20;20;20m█<ESC>[0m
+render.scrolled.color[15]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;245;167;66;48;2;20;20;20m    description that wraps around<ESC>[0m<ESC>[48;2;20;20;20m       <ESC>[0<ESC>[38;2;96;96;96;48;2;20;20;20m█<ESC>[0m
+render.scrolled.color[16]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m[✓] Third<ESC>[0m<ESC>[48;2;20;20;20m                               <ESC>[0<ESC>[38;2;96;96;96;48;2;20;20;20m█<ESC>[0m
+render.scrolled.color[17]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m[-] Fourth cancelled item<ESC>[0m<ESC>[48;2;20;20;20m               <ESC>[0m
+render.scrolled.color[18]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m[ ] Multi<ESC>[0m<ESC>[48;2;20;20;20m                               <ESC>[0m
+render.scrolled.color[19]:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+render.scrolled.max:count=20
+render.scrolled.max[0]:                                          
+render.scrolled.max[1]:  Untitled session                        
+render.scrolled.max[2]:                                          
+render.scrolled.max[3]:  ▼ MCP                                   
+render.scrolled.max[4]:  • alpha                      Connected  
+render.scrolled.max[5]:  • beta-server-with-long-nam Connecting  
+render.scrolled.max[6]:  • gamma                          Error  
+render.scrolled.max[7]:  • delta                       Disabled  
+render.scrolled.max[8]:  • epsilon                      Sign in █
+render.scrolled.max[9]:                                         █
+render.scrolled.max[10]:  ▼ Todo                                 █
+render.scrolled.max[11]:  [ ] First task                         █
+render.scrolled.max[12]:  [•] Second task with a much longer     █
+render.scrolled.max[13]:      description that wraps around      █
+render.scrolled.max[14]:  [✓] Third                              █
+render.scrolled.max[15]:  [-] Fourth cancelled item              █
+render.scrolled.max[16]:  [ ] Multi                              █
+render.scrolled.max[17]:      line                               █
+render.scrolled.max[18]:      content                            █
+render.scrolled.max[19]:                                          
+render.scrolled.neg:count=20
+render.scrolled.neg[0]:                                          
+render.scrolled.neg[1]:  Untitled session                        
+render.scrolled.neg[2]:                                          
+render.scrolled.neg[3]:  Context                                █
+render.scrolled.neg[4]:  100 tokens                             █
+render.scrolled.neg[5]:  $1.00 spent                            █
+render.scrolled.neg[6]:                                         █
+render.scrolled.neg[7]:  Limit                                  █
+render.scrolled.neg[8]:  $5.00 remaining                        █
+render.scrolled.neg[9]:                                         █
+render.scrolled.neg[10]:  ▼ MCP                                  █
+render.scrolled.neg[11]:  • alpha                      Connected █
+render.scrolled.neg[12]:  • beta-server-with-long-nam Connecting █
+render.scrolled.neg[13]:  • gamma                          Error █
+render.scrolled.neg[14]:  • delta                       Disabled  
+render.scrolled.neg[15]:  • epsilon                      Sign in  
+render.scrolled.neg[16]:                                          
+render.scrolled.neg[17]:  ▼ Todo                                  
+render.scrolled.neg[18]:  [ ] First task                          
+render.scrolled.neg[19]:                                          
+hit.full.y0:none
+hit.full.y1:none
+hit.full.y2:none
+hit.full.y3:none
+hit.full.y4:none
+hit.full.y5:none
+hit.full.y6:none
+hit.full.y7:none
+hit.full.y8:none
+hit.full.y9:none
+hit.full.y10:none
+hit.full.y11:mcp_header
+hit.full.y12:mcp_row:github
+hit.full.y13:mcp_row:linear
+hit.full.y14:none
+hit.full.y15:todo_header
+hit.full.y16:none
+hit.full.y17:none
+hit.full.y18:none
+hit.full.y19:none
+hit.full.y20:none
+hit.full.y21:none
+hit.full.y22:none
+hit.full.y23:none
+hit.full.y24:none
+hit.full.y25:none
+hit.full.y26:none
+hit.full.y27:none
+hit.full.y28:none
+hit.full.y29:none
+hit.full.x-1.y5:none
+hit.full.x42.y5:none
+hit.full.x0.y0:none
+hit.full.x41.y29:none
+hit.full.x0.y-1:none
+hit.full.x0.y30:none
+hit.s5.y0:none
+hit.s5.y1:none
+hit.s5.y2:none
+hit.s5.y3:none
+hit.s5.y4:none
+hit.s5.y5:none
+hit.s5.y6:mcp_header
+hit.s5.y7:mcp_row:alpha
+hit.s5.y8:mcp_row:beta-server-with-long-name
+hit.s5.y9:mcp_row:gamma
+hit.s5.y10:mcp_row:delta
+hit.s5.y11:mcp_row:epsilon
+hit.s5.y12:none
+hit.s5.y13:todo_header
+hit.s5.y14:none
+hit.s5.y15:none
+hit.s5.y16:none
+hit.s5.y17:none
+hit.s5.y18:none
+hit.s5.y19:none
+hit.s5.y20:none
+hit.s5.y21:none
+hit.s5.y22:none
+hit.s5.y23:none
+hit.s5scroll.y0:none
+hit.s5scroll.y1:none
+hit.s5scroll.y2:none
+hit.s5scroll.y3:none
+hit.s5scroll.y4:none
+hit.s5scroll.y5:mcp_header
+hit.s5scroll.y6:mcp_row:alpha
+hit.s5scroll.y7:mcp_row:beta-server-with-long-name
+hit.s5scroll.y8:mcp_row:gamma
+hit.s5scroll.y9:mcp_row:delta
+hit.s5scroll.y10:mcp_row:epsilon
+hit.s5scroll.y11:none
+hit.s5scroll.y12:todo_header
+hit.s5scroll.y13:none
+hit.s5scroll.y14:none
+hit.s5scroll.y15:none
+hit.s5scroll.y16:none
+hit.s5scroll.y17:none
+hit.s5scroll.y18:none
+hit.s5scroll.y19:none
+hit.s5scroll.y20:none
+hit.s5scroll.y21:none
+hit.s5scroll.y22:none
+hit.s5scroll.y23:none
+hit.ob.y0:none
+hit.ob.y1:none
+hit.ob.y2:none
+hit.ob.y3:mcp_header
+hit.ob.y4:mcp_row:alpha
+hit.ob.y5:mcp_row:beta-server-with-long-name
+hit.ob.y6:mcp_row:gamma
+hit.ob.y7:mcp_row:delta
+hit.ob.y8:mcp_row:epsilon
+hit.ob.y9:none
+hit.ob.y10:none
+hit.ob.y11:none
+hit.ob.y12:none
+hit.ob.y13:none
+hit.ob.y14:none
+hit.ob.y15:none
+hit.ob.y16:none
+hit.ob.y17:none
+hit.ob.y18:none
+hit.ob.y19:none
+hit.ob.y20:none
+hit.ob.y21:none
+hit.ob.y22:none
+hit.ob.y23:none
+hit.ob.y24:none
+hit.ob.y25:none
+hit.ob.y26:none
+hit.ob.y27:none
+hit.ob.y28:none
+hit.ob.y29:none
+hit.invisible:none
+hit.longtitle.y0:none
+hit.longtitle.y1:none
+hit.longtitle.y2:none
+hit.longtitle.y3:none
+hit.longtitle.y4:mcp_header
+hit.longtitle.y5:mcp_row:alpha
+hit.longtitle.y6:mcp_row:beta-server-with-long-name
+hit.longtitle.y7:mcp_row:gamma
+hit.longtitle.y8:mcp_row:delta
+hit.longtitle.y9:mcp_row:epsilon
+hit.longtitle.y10:none
+hit.longtitle.y11:none
+hit.longtitle.y12:none
+hit.longtitle.y13:none
+hit.longtitle.y14:none
+hit.longtitle.y15:none
+hit.longtitle.y16:none
+hit.longtitle.y17:none
+hit.longtitle.y18:none
+hit.longtitle.y19:none
+drop.plain:hell
+drop.empty:
+drop.one:
+drop.styled:<ESC>[38;2;1;2;3mabc<ESC>[0
+drop.esc_only:<ESC>[0
+drop.multibyte:ab
+drop.trailing_esc:ab<ESC>[0
+drop.cjk:中
+sbline.w42:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mHello<ESC>[0m<ESC>[48;2;20;20;20m                                   <ESC>[0m
+sbline.w42plain:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;255;255;255;48;2;20;20;20mHello<ESC>[0m<ESC>[48;2;20;20;20m                                   <ESC>[0m
+sbline.w0:
+sbline.w1:<ESC>[48;2;20;20;20m <ESC>[0m
+sbline.w3:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m
+sbline.w4:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+sbline.empty:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+sbline.cjk:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;255;255;255;48;2;20;20;20m中文中<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+sbline.coloroff:  Hello                                   
+sbline.color_override_off:  Hello                                   
+sbblank.color:<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[48;2;20;20;20m                                        <ESC>[0m
+sbblank.off:          
+marker.perm:!
+marker.quest:?
+marker.busy0:⠋
+marker.busy9:⠏
+marker.busy10:⠋
+marker.busyneg:⠏
+marker.busy25:⠴
+marker.busy_perm:!
+marker.err:●
+marker.act:▪
+marker.draft:+
+marker.plain: 
+marker.busy_err:⠙
+tab_title.none:Untitled session
+tab_title.some:T
+tab_title.empty:
+new_session_tab_title:New session
+tab_detail.branch:proj ⎇ feat
+tab_detail.same:proj
+tab_detail.nowt:proj
+tab_detail.noproj:feat
+tab_detail.nocur:proj
+tab_detail.nodef:proj ⎇ feat
+tab_detail.empty:
+tab_detail.both_none_wt:
+dedupe.basic:ses_1|One||-|false|-|false;ses_2|Two||-|false|-|false;ses_3|-||-|false|-|false
+dedupe.empty:
+dedupe.nodup:ses_1,ses_2,ses_3
+open.new:ses_1,ses_2,ses_3
+open.existing_title:ses_1|One||-|false|-|false;ses_2|New||-|false|-|false
+open.existing_notitle:ses_1|One||-|false|-|false;ses_2|Two||-|false|-|false
+open.existing_emptytitle:ses_1|One||-|false|-|false;ses_2|||-|false|-|false
+open.empty:ses_1
+close.first:ses_2,ses_3->ses_2
+close.middle:ses_1,ses_3->ses_3
+close.last:ses_1,ses_2->ses_2
+close.only:->-
+close.missing:ses_1,ses_2->-
+close.empty:->-
+record.one:a@0
+record.dedupe:b@1;a@5
+record.limit:s2@2;s3@3;s4@4;s5@5;s6@6;s7@7;s8@8;s9@9;s10@10;s11@11;s12@12;s13@13;s14@14;s15@15;s16@16;s17@17;s18@18;s19@19;s20@20;s21@21;s22@22;s23@23;s24@24;s25@25;s26@26
+closed_tab_limit:25
+reopen.empty:|-|-
+reopen.basic:|x,a,y|a
+reopen.clamp:|x,a|a
+reopen.zero:|a,x|a
+reopen.skip_open:|a,b,x|a
+reopen.all_open:a@0|-|-
+reopen_id.basic:a@0|x,y,b|b
+reopen_id.missing:a@0|-|-
+reopen_id.already_open:|-|-
+move.front:c,a,b,d
+move.back:b,c,d,a
+move.same:a,b,c,d
+move.missing:a,b,c,d
+move.neg:d,a,b,c
+move.over:b,c,d,a
+move.empty:
+cycle.fwd:b
+cycle.fwd_wrap:a
+cycle.back:d
+cycle.back_wrap:a
+cycle.missing_fwd:a
+cycle.missing_back:d
+cycle.empty:-
+cycle.single:a
+cycle.unread_fwd:b
+cycle.unread_fwd2:d
+cycle.unread_back:d
+cycle.unread_none:-
+history.empty:@-1
+history.one:a@0
+history.dup_current:a,b@1
+history.back:a,b,c@1->b
+history.back2:a,b,c@0->a
+history.fwd:a,b,c@1->b
+history.truncate:a,b,z@2
+history.skip_closed:a
+history.none:a,b,c@2->-
+history.cap:s5,s6,s7,s8,s9,s10,s11,s12,s13,s14,s15,s16,s17,s18,s19,s20,s21,s22,s23,s24,s25,s26,s27,s28,s29,s30,s31,s32,s33,s34,s35,s36,s37,s38,s39,s40,s41,s42,s43,s44,s45,s46,s47,s48,s49,s50,s51,s52,s53,s54,s55,s56,s57,s58,s59,s60,s61,s62,s63,s64,s65,s66,s67,s68,s69,s70,s71,s72,s73,s74,s75,s76,s77,s78,s79,s80,s81,s82,s83,s84,s85,s86,s87,s88,s89,s90,s91,s92,s93,s94,s95,s96,s97,s98,s99,s100,s101,s102,s103,s104@99
+pin.first:a,b,c
+pin.middle:b,a,c
+pin.last:c,a,b
+pin.missing:a,b,c
+pin.dup:b,a
+rotate.middle:b,c,a
+rotate.last:c,a,b
+rotate.first:a,b,c
+rotate.missing:a,b,c
+create_tabs:tabs=a,b,c active=a closed= hist=@-1
+create_tabs.dup:tabs=a,b active=a closed= hist=@-1
+activate.c:tabs=c,a,b active=c closed= hist=c@0 activate:c
+activate.missing:tabs=a,b,c active=a closed= hist=@-1 none
+activate_cyclic.b:tabs=b,c,a active=b closed= hist=b@0 activate:b
+activate_cyclic.c:tabs=c,a,b active=c closed= hist=b,c@1 activate:c
+close_by_id.b:tabs=a,c active=a closed=b@1 hist=@-1 closed:b
+close_by_id.active:tabs=b,c active=b closed=a@0 hist=@-1 closed:a
+close_by_id.missing:tabs=a,b,c active=a closed= hist=@-1 none
+close_by_id.only:tabs= active= closed=a@0 hist=@-1 closed:a
+step.ctrl_tab1:tabs=b,c,d,a active=b closed= hist=b@0 activate:b
+step.ctrl_tab2:tabs=c,d,a,b active=c closed= hist=b,c@1 activate:c
+step.ctrl_tab3:tabs=d,a,b,c active=d closed= hist=b,c,d@2 activate:d
+step.ctrl_tab4:tabs=a,b,c,d active=a closed= hist=b,c,d,a@3 activate:a
+step.ctrl_shift_tab:tabs=d,a,b,c active=d closed= hist=b,c,d,a,d@4 activate:d
+step.alt_down:tabs=a,b,c,d active=a closed= hist=b,c,d,a,d,a@5 activate:a
+step.alt_up:tabs=d,a,b,c active=d closed= hist=b,c,d,a,d,a,d@6 activate:d
+step.alt_shift_down:tabs=b,c,d,a active=b closed= hist=b,c,d,a,d,a,d,b@7 activate:b
+step.alt_shift_up:tabs=d,a,b,c active=d closed= hist=b,c,d,a,d,a,d,b,d@8 activate:d
+step.digit1:tabs=d,a,b,c active=d closed= hist=b,c,d,a,d,a,d,b,d@8 activate:d
+step.digit3:tabs=b,d,a,c active=b closed= hist=b,c,d,a,d,a,d,b,d,b@9 activate:b
+step.digit0:tabs=b,d,a,c active=b closed= hist=b,c,d,a,d,a,d,b,d,b@9 none
+step.digit10:tabs=b,d,a,c active=b closed= hist=b,c,d,a,d,a,d,b,d,b@9 none
+step.digitneg:tabs=b,d,a,c active=b closed= hist=b,c,d,a,d,a,d,b,d,b@9 none
+step.ctrl_i_fwd:tabs=b,d,a,c active=b closed= hist=b,c,d,a,d,a,d,b,d,b@9 none
+step.leader_w:tabs=d,a,c active=d closed=b@0 hist=b,c,d,a,d,a,d,b,d,b@9 closed:b
+step.ctrl_shift_t:tabs=b,d,a,c active=b closed= hist=b,c,d,a,d,a,d,b,d,b@9 reopened:b
+step.ctrl_shift_t_empty:tabs=b,d,a,c active=b closed= hist=b,c,d,a,d,a,d,b,d,b@9 none
+step.leader_b:tabs=b,d,a,c active=b closed= hist=b,c,d,a,d,a,d,b,d,b@9 none
+step.escape:tabs=b,d,a,c active=b closed= hist=b,c,d,a,d,a,d,b,d,b@9 none
+step.ctrl_c:tabs=b,d,a,c active=b closed= hist=b,c,d,a,d,a,d,b,d,b@9 none
+step.other:tabs=b,d,a,c active=b closed= hist=b,c,d,a,d,a,d,b,d,b@9 none
+step.empty.ctrl_tab:tabs= active= closed= hist=@-1 none
+step.empty.leader_w:tabs= active= closed= hist=@-1 none
+step.empty.digit1:tabs= active= closed= hist=@-1 none
+step.no_unread.alt_shift_down:tabs=a,b active=a closed= hist=@-1 none
+step.missing_active.ctrl_tab:tabs=a,b active=a closed= hist=a@0 activate:a
+step.missing_active.ctrl_shift_tab:tabs=b,a active=b closed= hist=b@0 activate:b
+step.missing_active.leader_w:tabs=a,b active=z closed= hist=@-1 none
+tabs_of_json.none:
+tabs_of_json.array:s1|One||-|false|-|false;s2|-||-|false|-|false;s3|-||-|false|-|false
+tabs_of_json.object:
+tabs_of_json.empty_array:
+load.missing:
+load.invalid:
+load.legacy_array:l1|Legacy||-|false|-|false;l2|-||-|false|-|false
+load.legacy_tabs:t1|-||-|false|-|false
+load.global_array_cwd:c1|-||-|false|-|false
+load.global_array_global:g1|-||-|false|-|false
+load.cwd:c1|-||-|false|-|false;c2|C2||-|false|-|false
+load.cwd_other:o1|-||-|false|-|false
+load.cwd_missing_dir:
+load.global_entry:g1|G||-|false|-|false
+load.empty_legacy_falls_through:c9|-||-|false|-|false
+load.empty_obj:
+save.fresh_cwd:{"global":{"tabs":[],"unread":{}},"cwd":{"/proj":{"tabs":[{"sessionID":"s1","title":"One"},{"sessionID":"s2"}],"unread":{}}}}
+save.then_global:{"global":{"tabs":[{"sessionID":"g1","title":"G"}],"unread":{}},"cwd":{"/proj":{"tabs":[{"sessionID":"s1","title":"One"},{"sessionID":"s2"}],"unread":{}}}}
+save.then_other_cwd:{"global":{"tabs":[{"sessionID":"g1","title":"G"}],"unread":{}},"cwd":{"/other":{"tabs":[{"sessionID":"o1"}],"unread":{}},"/proj":{"tabs":[{"sessionID":"s1","title":"One"},{"sessionID":"s2"}],"unread":{}}}}
+save.over_garbage:{"global":{"tabs":[],"unread":{}},"cwd":{"/proj":{"tabs":[{"sessionID":"x1"}],"unread":{}}}}
+save.keeps_global_drops_extra:{"global":{"tabs":[{"sessionID":"keep"}],"unread":{"a":1}},"cwd":{"/proj":{"tabs":[{"sessionID":"y1"}],"unread":{}}}}
+save.nested:{"global":{"tabs":[],"unread":{}},"cwd":{"/proj":{"tabs":[{"sessionID":"n1"}],"unread":{}}}}
+onboarding.missing:false
+onboarding.true:true
+onboarding.false:false
+onboarding.empty:false
+onboarding.string:false
+onboarding.after_dismiss:{"dismissed":true}
+onboarding.after_dismiss_read:true
+view.missing:true
+view.false:false
+view.true:true
+view.empty:true
+view.after_save_false:{"open":false}
+view.mcp_save:{"open":true}
+view.mcp_load:true
+view.todo_save:{"open":false}
+view.todo_load:false
+path.tabs.default:/home/tsbtester/.local/state/opencode/latest/tui/tabs.json
+path.onboarding.default:/home/tsbtester/.local/state/opencode/latest/tui/getting-started.json
+path.view.default:/home/tsbtester/.local/state/opencode/latest/tui/plugin.opencode.sidebar.mcp.view.json
+path.tabs.xdg:/xdg/state/opencode/latest/tui/tabs.json
+path.tabs.home_slash:/home/tsbtester/.local/state/opencode/latest/tui/tabs.json
+path.tabs.test_home:/home/tsbtester/.local/state/opencode/latest/tui/tabs.json
+render_tabs.42x12:count=12
+render_tabs.42x12[0]:                                          
+render_tabs.42x12[1]:1  First                                  
+render_tabs.42x12[2]:   proj                                   
+render_tabs.42x12[3]:                                          
+render_tabs.42x12[4]:2  Second                                 
+render_tabs.42x12[5]:   proj ⎇ feat                            
+render_tabs.42x12[6]:                                          
+render_tabs.42x12[7]:3  Untitled session                       
+render_tabs.42x12[8]:                                          
+render_tabs.42x12[9]:                                          
+render_tabs.42x12[10]:                                          
+render_tabs.42x12[11]:                                          
+render_tabs.42x12.color:count=12
+render_tabs.42x12.color[0]:<ESC>[48;2;20;20;20m                                          <ESC>[0m
+render_tabs.42x12.color[1]:<ESC>[1;38;2;255;255;255;48;2;32;32;32m1  First<ESC>[0m<ESC>[48;2;32;32;32m                                  <ESC>[0m
+render_tabs.42x12.color[2]:<ESC>[38;2;128;128;128;48;2;32;32;32m   proj<ESC>[0m<ESC>[48;2;32;32;32m                                   <ESC>[0m
+render_tabs.42x12.color[3]:<ESC>[48;2;20;20;20m                                          <ESC>[0m
+render_tabs.42x12.color[4]:<ESC>[38;2;128;128;128;48;2;20;20;20m2  Second<ESC>[0m<ESC>[48;2;20;20;20m                                 <ESC>[0m
+render_tabs.42x12.color[5]:<ESC>[38;2;128;128;128;48;2;20;20;20m   proj ⎇ feat<ESC>[0m<ESC>[48;2;20;20;20m                            <ESC>[0m
+render_tabs.42x12.color[6]:<ESC>[48;2;20;20;20m                                          <ESC>[0m
+render_tabs.42x12.color[7]:<ESC>[38;2;128;128;128;48;2;20;20;20m3  Untitled session<ESC>[0m<ESC>[48;2;20;20;20m                       <ESC>[0m
+render_tabs.42x12.color[8]:<ESC>[38;2;128;128;128;48;2;20;20;20m   <ESC>[0m<ESC>[48;2;20;20;20m                                       <ESC>[0m
+render_tabs.42x12.color[9]:<ESC>[48;2;20;20;20m                                          <ESC>[0m
+render_tabs.42x12.color[10]:<ESC>[48;2;20;20;20m                                          <ESC>[0m
+render_tabs.42x12.color[11]:<ESC>[48;2;20;20;20m                                          <ESC>[0m
+render_tabs.42x3:count=3
+render_tabs.42x3[0]:                                          
+render_tabs.42x3[1]:1  First                                  
+render_tabs.42x3[2]:   proj                                   
+render_tabs.42x1:count=1
+render_tabs.42x1[0]:                                          
+render_tabs.hovered:count=12
+render_tabs.hovered[0]:                                          
+render_tabs.hovered[1]:1  First                                  
+render_tabs.hovered[2]:   proj                                   
+render_tabs.hovered[3]:                                          
+render_tabs.hovered[4]:2  Second                               ✕ 
+render_tabs.hovered[5]:   proj ⎇ feat                            
+render_tabs.hovered[6]:                                          
+render_tabs.hovered[7]:3  Untitled session                       
+render_tabs.hovered[8]:                                          
+render_tabs.hovered[9]:                                          
+render_tabs.hovered[10]:                                          
+render_tabs.hovered[11]:                                          
+render_tabs.hovered.color:count=12
+render_tabs.hovered.color[0]:<ESC>[48;2;20;20;20m                                          <ESC>[0m
+render_tabs.hovered.color[1]:<ESC>[1;38;2;255;255;255;48;2;32;32;32m1  First<ESC>[0m<ESC>[48;2;32;32;32m                                  <ESC>[0m
+render_tabs.hovered.color[2]:<ESC>[38;2;128;128;128;48;2;32;32;32m   proj<ESC>[0m<ESC>[48;2;32;32;32m                                   <ESC>[0m
+render_tabs.hovered.color[3]:<ESC>[48;2;20;20;20m                                          <ESC>[0m
+render_tabs.hovered.color[4]:<ESC>[38;2;255;255;255;48;2;32;32;32m2  Second                               ✕ <ESC>[0m
+render_tabs.hovered.color[5]:<ESC>[38;2;128;128;128;48;2;32;32;32m   proj ⎇ feat<ESC>[0m<ESC>[48;2;32;32;32m                            <ESC>[0m
+render_tabs.hovered.color[6]:<ESC>[48;2;20;20;20m                                          <ESC>[0m
+render_tabs.hovered.color[7]:<ESC>[38;2;128;128;128;48;2;20;20;20m3  Untitled session<ESC>[0m<ESC>[48;2;20;20;20m                       <ESC>[0m
+render_tabs.hovered.color[8]:<ESC>[38;2;128;128;128;48;2;20;20;20m   <ESC>[0m<ESC>[48;2;20;20;20m                                       <ESC>[0m
+render_tabs.hovered.color[9]:<ESC>[48;2;20;20;20m                                          <ESC>[0m
+render_tabs.hovered.color[10]:<ESC>[48;2;20;20;20m                                          <ESC>[0m
+render_tabs.hovered.color[11]:<ESC>[48;2;20;20;20m                                          <ESC>[0m
+render_tabs.20x8:count=8
+render_tabs.20x8[0]:                    
+render_tabs.20x8[1]:1  First            
+render_tabs.20x8[2]:   proj             
+render_tabs.20x8[3]:                    
+render_tabs.20x8[4]:2  Second           
+render_tabs.20x8[5]:   proj ⎇ feat      
+render_tabs.20x8[6]:                    
+render_tabs.20x8[7]:3  Untitled session 
+render_tabs.12x8:count=8
+render_tabs.12x8[0]:            
+render_tabs.12x8[1]:1  First    
+render_tabs.12x8[2]:   proj     
+render_tabs.12x8[3]:            
+render_tabs.12x8[4]:2  Second   
+render_tabs.12x8[5]:   proj ⎇ f 
+render_tabs.12x8[6]:            
+render_tabs.12x8[7]:3  Untitled 
+render_tabs.11x8:count=8
+render_tabs.11x8[0]:           
+render_tabs.11x8[1]:     ⌕     
+render_tabs.11x8[2]:           
+render_tabs.11x8[3]:  1        
+render_tabs.11x8[4]:           
+render_tabs.11x8[5]:▪ 2        
+render_tabs.11x8[6]:           
+render_tabs.11x8[7]:  3        
+render_tabs.5x10:count=10
+render_tabs.5x10[0]:     
+render_tabs.5x10[1]:  ⌕  
+render_tabs.5x10[2]:     
+render_tabs.5x10[3]:  1  
+render_tabs.5x10[4]:     
+render_tabs.5x10[5]:▪ 2  
+render_tabs.5x10[6]:     
+render_tabs.5x10[7]:  3  
+render_tabs.5x10[8]:     
+render_tabs.5x10[9]:     
+render_tabs.6x6:count=6
+render_tabs.6x6[0]:      
+render_tabs.6x6[1]:  ⌕   
+render_tabs.6x6[2]:      
+render_tabs.6x6[3]:  1   
+render_tabs.6x6[4]:      
+render_tabs.6x6[5]:▪ 2   
+render_tabs.1x4:count=4
+render_tabs.1x4[0]: 
+render_tabs.1x4[1]:⌕
+render_tabs.1x4[2]: 
+render_tabs.1x4[3]: 
+render_tabs.0x0:count=1
+render_tabs.0x0[0]: 
+render_tabs.markers.frame0:count=16
+render_tabs.markers.frame0[0]:                                          
+render_tabs.markers.frame0[1]:1  Busy                                   
+render_tabs.markers.frame0[2]:                                          
+render_tabs.markers.frame0[3]:                                          
+render_tabs.markers.frame0[4]:2  Perm                                   
+render_tabs.markers.frame0[5]:                                          
+render_tabs.markers.frame0[6]:                                          
+render_tabs.markers.frame0[7]:3  Quest                                  
+render_tabs.markers.frame0[8]:                                          
+render_tabs.markers.frame0[9]:                                          
+render_tabs.markers.frame0[10]:4  Err                                    
+render_tabs.markers.frame0[11]:                                          
+render_tabs.markers.frame0[12]:                                          
+render_tabs.markers.frame0[13]:5  Untitled session                       
+render_tabs.markers.frame0[14]:                                          
+render_tabs.markers.frame0[15]:                                          
+render_tabs.markers.frame3:count=16
+render_tabs.markers.frame3[0]:                                          
+render_tabs.markers.frame3[1]:1  Busy                                   
+render_tabs.markers.frame3[2]:                                          
+render_tabs.markers.frame3[3]:                                          
+render_tabs.markers.frame3[4]:2  Perm                                   
+render_tabs.markers.frame3[5]:                                          
+render_tabs.markers.frame3[6]:                                          
+render_tabs.markers.frame3[7]:3  Quest                                  
+render_tabs.markers.frame3[8]:                                          
+render_tabs.markers.frame3[9]:                                          
+render_tabs.markers.frame3[10]:4  Err                                    
+render_tabs.markers.frame3[11]:                                          
+render_tabs.markers.frame3[12]:                                          
+render_tabs.markers.frame3[13]:5  Untitled session                       
+render_tabs.markers.frame3[14]:                                          
+render_tabs.markers.frame3[15]:                                          
+render_tabs.markers.compact:count=10
+render_tabs.markers.compact[0]:        
+render_tabs.markers.compact[1]:   ⌕    
+render_tabs.markers.compact[2]:        
+render_tabs.markers.compact[3]:⠋ 1     
+render_tabs.markers.compact[4]:        
+render_tabs.markers.compact[5]:! 2     
+render_tabs.markers.compact[6]:        
+render_tabs.markers.compact[7]:? 3     
+render_tabs.markers.compact[8]:        
+render_tabs.markers.compact[9]:● 4     
+render_tabs.many12:count=14
+render_tabs.many12[0]:                                          
+render_tabs.many12[1]:1  Tab 1                                  
+render_tabs.many12[2]:   d                                      
+render_tabs.many12[3]:                                          
+render_tabs.many12[4]:2  Tab 2                                  
+render_tabs.many12[5]:   d                                      
+render_tabs.many12[6]:                                          
+render_tabs.many12[7]:3  Tab 3                                  
+render_tabs.many12[8]:   d                                      
+render_tabs.many12[9]:                                          
+render_tabs.many12[10]:4  Tab 4                                  
+render_tabs.many12[11]:   d                                      
+render_tabs.many12[12]:                                          
+render_tabs.many12[13]:5  Tab 5                                  
+render_tabs.hundred_head:count=5
+render_tabs.hundred_head[0]:                                          
+render_tabs.hundred_head[1]:1   Untitled session                      
+render_tabs.hundred_head[2]:                                          
+render_tabs.hundred_head[3]:                                          
+render_tabs.hundred_head[4]:2   Untitled session                      
+render_tabs.long:count=4
+render_tabs.long[0]:                                          
+render_tabs.long[1]:1  A very long tab title that exceeds the 
+render_tabs.long[2]:   a very long project detail string here 
+render_tabs.long[3]:                                          
+render_tabs.long_hovered:count=4
+render_tabs.long_hovered[0]:                                          
+render_tabs.long_hovered[1]:1  A very long tab title that exceeds t ✕ 
+render_tabs.long_hovered[2]:   a very long project detail string he   
+render_tabs.long_hovered[3]:                                          
+render_tabs.empty:count=5
+render_tabs.empty[0]:                                          
+render_tabs.empty[1]:                                          
+render_tabs.empty[2]:                                          
+render_tabs.empty[3]:                                          
+render_tabs.empty[4]:                                          
+render_tabs.empty_compact:count=5
+render_tabs.empty_compact[0]:     
+render_tabs.empty_compact[1]:  ⌕  
+render_tabs.empty_compact[2]:     
+render_tabs.empty_compact[3]:     
+render_tabs.empty_compact[4]:     
+marquee_overflows.short:false
+marquee_cycle.short:6
+marquee_overflows.exact:false
+marquee_cycle.exact:8
+marquee_overflows.over:true
+marquee_cycle.over:9
+marquee_overflows.empty:false
+marquee_cycle.empty:3
+marquee_overflows.cjk:true
+marquee_cycle.cjk:11
+marquee_overflows.emoji:true
+marquee_cycle.emoji:9
+marquee_gap: · 
+marquee.fits:abc
+marquee.off0:abcde
+marquee.offneg:abcde
+marquee.off1:bcdef
+marquee.off3:defgh
+marquee.off_cycle_minus1: abcd
+marquee.off_cycle:abcde
+marquee.off_cycle2:cdefg
+marquee.off_big:j · a
+marquee.w0:
+marquee.wneg:
+marquee.w1:e
+marquee.cjk:��题中
+marquee.cjk_off1:��文标
+marquee.emoji:😀😀
+marquee.empty:
+marquee.gap_zone: · ab
+marquee.gap_zone2:· abc
+hlayout.w80n3:start=0 count=3 cell=25 before_w=0 after=0 markers=0
+hlayout.w80n8:start=0 count=7 cell=10 before_w=0 after=1 markers=3
+hlayout.w80n20:start=0 count=7 cell=10 before_w=0 after=13 markers=4
+hlayout.w80n20mid:start=4 count=7 cell=10 before_w=3 after=9 markers=6
+hlayout.w80n20end:start=13 count=7 cell=10 before_w=4 after=0 markers=4
+hlayout.w40n10:start=4 count=2 cell=15 before_w=3 after=4 markers=6
+hlayout.w20n5:start=2 count=1 cell=11 before_w=3 after=2 markers=6
+hlayout.w10n3:start=1 count=1 cell=8 before_w=3 after=1 markers=6
+hlayout.w5n3:start=0 count=1 cell=8 before_w=0 after=2 markers=3
+hlayout.w1n2:start=0 count=1 cell=8 before_w=0 after=1 markers=3
+hlayout.w80n0:start=0 count=0 cell=8 before_w=0 after=0 markers=0
+hlayout.w80n1:start=0 count=1 cell=32 before_w=0 after=0 markers=0
+hlayout.w30n7:start=6 count=1 cell=24 before_w=3 after=0 markers=3
+hlayout.w100n30:start=7 count=9 cell=10 before_w=3 after=14 markers=7
+hlayout.w24n4:start=3 count=1 cell=18 before_w=3 after=0 markers=3
+hlayout.w200n50:start=4 count=22 cell=8 before_w=3 after=24 markers=7
+hlayout.missing_active:start=0 count=2 cell=17 before_w=0 after=3 markers=3
+tab_at_h.x-1:-
+tab_at_h.x0:-
+tab_at_h.x1:-
+tab_at_h.x3:4:t4:close=11
+tab_at_h.x4:4:t4:close=11
+tab_at_h.x5:4:t4:close=11
+tab_at_h.x10:4:t4:close=11
+tab_at_h.x20:5:t5:close=21
+tab_at_h.x40:7:t7:close=41
+tab_at_h.x60:9:t9:close=61
+tab_at_h.x79:-
+tab_at_h.x80:-
+tab_at_h.x200:-
+tab_at_h3.x0:0:t0:close=23
+tab_at_h3.x10:0:t0:close=23
+tab_at_h3.x31:1:t1:close=48
+tab_at_h3.x32:1:t1:close=48
+tab_at_h3.x63:2:t2:close=73
+tab_at_h3.x64:2:t2:close=73
+tab_at_h3.x95:-
+tab_at_h3.x96:-
+tab_at_h3.x97:-
+tab_at_h3.x100:-
+add_at_h.x0:false
+add_at_h.x95:false
+add_at_h.x96:false
+add_at_h.x97:false
+add_at_h.x98:false
+add_at_h.x99:false
+add_at_h.x100:false
+add_at_h_draft.x63:false
+add_at_h_draft.x64:false
+add_at_h_draft.x65:false
+add_at_h_draft.x66:false
+add_at_h_draft.x67:false
+tab_at_v.w42.y0:-
+tab_at_v.w42.y1:0:t0
+tab_at_v.w42.y2:0:t0
+tab_at_v.w42.y3:-
+tab_at_v.w42.y4:1:t1
+tab_at_v.w42.y5:1:t1
+tab_at_v.w42.y6:-
+tab_at_v.w42.y7:2:t2
+tab_at_v.w42.y8:2:t2
+tab_at_v.w42.y9:-
+tab_at_v.w42.y-1:-
+tab_at_v.w5.y0:-
+tab_at_v.w5.y2:-
+tab_at_v.w5.y3:0:t0
+tab_at_v.w5.y4:-
+tab_at_v.w5.y5:1:t1
+tab_at_v.w5.y6:-
+tab_at_v.w5.y7:2:t2
+tab_at_v.w11.y3:0:t0
+tab_at_v.w12.y1:0:t0
+tab_at_v.w12.y3:-
+render_h.basic:   First                  ▪ Second tab               New session            +   
+render_h.basic.color:<ESC>[38;2;255;255;255;48;2;32;32;32m   First                 <ESC>[0m<ESC>[38;2;128;128;128;48;2;8;8;8m ▪ Second tab            <ESC>[0m<ESC>[38;2;128;128;128;48;2;8;8;8m   New session           <ESC>[0m<ESC>[38;2;128;128;128;48;2;8;8;8m + <ESC>[0m<ESC>[48;2;8;8;8m  <ESC>[0m
+render_h.hovered:   First                  ▪ Second tab          ✕    New session            +   
+render_h.w40:   First          ▪ Second tab     1› + 
+render_h.w10:   First 2
+render_h.w1: 
+render_h.empty: +                                                                              
+render_h.overflow:‹4    Tab num   Tab num   Tab num   Tab num   Tab num   Tab num   Tab num 9› +  
+render_h.overflow.color:<ESC>[38;2;128;128;128;48;2;8;8;8m‹4 <ESC>[0m<ESC>[38;2;128;128;128;48;2;8;8;8m   Tab num<ESC>[0m<ESC>[38;2;128;128;128;48;2;8;8;8m   Tab num<ESC>[0m<ESC>[38;2;128;128;128;48;2;8;8;8m   Tab num<ESC>[0m<ESC>[38;2;128;128;128;48;2;8;8;8m   Tab num<ESC>[0m<ESC>[38;2;128;128;128;48;2;8;8;8m   Tab num<ESC>[0m<ESC>[38;2;128;128;128;48;2;8;8;8m   Tab num<ESC>[0m<ESC>[38;2;255;255;255;48;2;32;32;32m   Tab num<ESC>[0m<ESC>[38;2;128;128;128;48;2;8;8;8m 9›<ESC>[0m<ESC>[38;2;128;128;128;48;2;8;8;8m + <ESC>[0m<ESC>[48;2;8;8;8m <ESC>[0m
+render_h.overflow_end:‹13    Tab num   Tab num   Tab num   Tab num   Tab num   Tab num   Tab num +    
+render_h.overflow_start:   Tab num   Tab num   Tab num   Tab num   Tab num   Tab num   Tab num 13› +    
+render_h.marquee0:   A very long h✕    Short           +  
+render_h.marquee3:   ery long hove✕    Short           +  
+render_h.marquee7:   long hovered ✕    Short           +  
+render_h.not_hovered_long:   A very long hov   Short           +  
+render_h.draft:   Real                          + New session                                  
+render_h.busy_frame2: ⠹ Busy                          ! Perm                          +              
+hover_marquee.none:false
+hover_marquee.long:true
+hover_marquee.short:false
+hover_marquee.missing:false
+hover_marquee.wide:true
+step_sidebar.toggle_off:false
+step_sidebar.toggle_on:true
+step_sidebar.esc_120:false
+step_sidebar.esc_121:true
+step_sidebar.esc_119:false
+step_sidebar.ctrlc_120:false
+step_sidebar.esc_wide:true
+step_sidebar.other:true
+step_sidebar.ctrl_tab:true
+step_sidebar.esc_invisible:false
+composer_label.subagents:Subagents
+composer_label.shell:Shell
+composer_label.scripts:Scripts
+composer_label.terminals:Terminals
+composer_order:Subagents,Shell,Scripts,Terminals
+busy_tab.all:Subagents
+busy_tab.scripts:Scripts
+busy_tab.shell:Shell
+busy_tab.none:Subagents
+busy_tab.sub_only:Subagents
+busy_tab.neg:Subagents
+composer_empty.subagents: No active subagents
+composer_empty.shell: No shell commands
+composer_empty.scripts: No scripts
+composer_empty.terminals: No terminals
+composer.default:open=false reg=Subagents,Shell active=Subagents chosen=false selected=0
+composer.c1:open=true reg=Subagents,Shell,Scripts active=Subagents chosen=false selected=0
+composer.c1.entries:explore: find files;review: check code
+composer.empty_registered:open=false reg= active=Subagents chosen=false selected=0
+composer.bad_default:open=false reg=Scripts,Terminals active=Scripts chosen=false selected=0
+composer.good_default:open=false reg=Scripts,Terminals active=Scripts chosen=false selected=0
+hints.sub_entries:interrupt=ctrl+d;show inactive=tab
+hints.shell_entries:output=return;kill=ctrl+d
+hints.scripts_empty:
+hints.sub_empty:show inactive=tab
+hints.terminals:
+hints.scripts_entries:cancel=ctrl+d
+hints.shell_empty:
+cstep.down:open=true reg=Subagents,Shell,Scripts active=Subagents chosen=false selected=1 continue
+cstep.down2:open=true reg=Subagents,Shell,Scripts active=Subagents chosen=false selected=2 continue
+cstep.down_clamp:open=true reg=Subagents,Shell,Scripts active=Subagents chosen=false selected=2 continue
+cstep.up:open=true reg=Subagents,Shell,Scripts active=Subagents chosen=false selected=1 continue
+cstep.return:open=true reg=Subagents,Shell,Scripts active=Subagents chosen=false selected=1 select:Subagents:1
+cstep.ctrl_d:open=true reg=Subagents,Shell,Scripts active=Subagents chosen=false selected=1 interrupt:Subagents:1
+cstep.right:open=true reg=Subagents,Shell,Scripts active=Shell chosen=true selected=0 continue
+cstep.down_shell:open=true reg=Subagents,Shell,Scripts active=Shell chosen=true selected=0 continue
+cstep.right_scripts:open=true reg=Subagents,Shell,Scripts active=Scripts chosen=true selected=0 continue
+cstep.return_empty:open=true reg=Subagents,Shell,Scripts active=Scripts chosen=true selected=0 continue
+cstep.ctrl_d_empty:open=true reg=Subagents,Shell,Scripts active=Scripts chosen=true selected=0 continue
+cstep.right_wrap:open=true reg=Subagents,Shell,Scripts active=Subagents chosen=true selected=0 continue
+cstep.left_wrap:open=true reg=Subagents,Shell,Scripts active=Scripts chosen=true selected=0 continue
+cstep.other:open=true reg=Subagents,Shell,Scripts active=Scripts chosen=true selected=0 continue
+cstep.escape:open=false reg=Subagents,Shell,Scripts active=Scripts chosen=true selected=0 close
+cstep.closed_right:open=false reg=Subagents,Shell,Scripts active=Scripts chosen=true selected=0 continue
+cstep.closed_escape:open=false reg=Subagents,Shell active=Subagents chosen=false selected=0 continue
+cstep.single_right:open=true reg=Shell active=Shell chosen=false selected=0 continue
+cstep.single_left:open=true reg=Shell active=Shell chosen=false selected=0 continue
+cstep.ctrl_c:open=false reg=Subagents,Shell,Scripts active=Subagents chosen=false selected=0 close
+render_composer.w60:count=8
+render_composer.w60[0]:┃                                                           
+render_composer.w60[1]:┃  Subagents  Shell  Scripts                           esc  
+render_composer.w60[2]:┃                                                           
+render_composer.w60[3]:┃ ┃ explore: find files                                     
+render_composer.w60[4]:┃   review: check                                           
+render_composer.w60[5]:┃                                                           
+render_composer.w60[6]:┃  interrupt ctrl+d  show inactive tab  tabs ←/→            
+render_composer.w60[7]:┃                                                           
+render_composer.w60.color:count=8
+render_composer.w60.color[0]:<ESC>[38;2;72;72;72;48;2;20;20;20m┃<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[48;2;20;20;20m                                                        <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+render_composer.w60.color[1]:<ESC>[38;2;72;72;72;48;2;20;20;20m┃<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mSubagents<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20mShell<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20mScripts<ESC>[0m<ESC>[48;2;20;20;20m                           <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20mesc<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+render_composer.w60.color[2]:<ESC>[38;2;72;72;72;48;2;20;20;20m┃<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[48;2;20;20;20m                                                        <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+render_composer.w60.color[3]:<ESC>[38;2;72;72;72;48;2;20;20;20m┃<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20m┃ explore: find files<ESC>[0m<ESC>[48;2;20;20;20m                                   <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+render_composer.w60.color[4]:<ESC>[38;2;72;72;72;48;2;20;20;20m┃<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m  review: check<ESC>[0m<ESC>[48;2;20;20;20m                                         <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+render_composer.w60.color[5]:<ESC>[38;2;72;72;72;48;2;20;20;20m┃<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[48;2;20;20;20m                                                        <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+render_composer.w60.color[6]:<ESC>[38;2;72;72;72;48;2;20;20;20m┃<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20minterrupt<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20mctrl+d<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mshow inactive<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20mtab<ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m<ESC>[1;38;2;255;255;255;48;2;20;20;20mtabs<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[38;2;128;128;128;48;2;20;20;20m←/→<ESC>[0m<ESC>[48;2;20;20;20m          <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+render_composer.w60.color[7]:<ESC>[38;2;72;72;72;48;2;20;20;20m┃<ESC>[0m<ESC>[48;2;20;20;20m <ESC>[0m<ESC>[48;2;20;20;20m                                                        <ESC>[0m<ESC>[48;2;20;20;20m  <ESC>[0m
+render_composer.w20:count=8
+render_composer.w20[0]:┃                   
+render_composer.w20[1]:┃  Subagents  Shell  Scripts esc  
+render_composer.w20[2]:┃                   
+render_composer.w20[3]:┃ ┃ explore: find   
+render_composer.w20[4]:┃   review: check   
+render_composer.w20[5]:┃                   
+render_composer.w20[6]:┃  interrupt ctrl+d  show inactive tab  tabs ←/→  
+render_composer.w20[7]:┃                   
+render_composer.w5:count=8
+render_composer.w5[0]:┃    
+render_composer.w5[1]:┃  Subagents  Shell  Scripts esc  
+render_composer.w5[2]:┃    
+render_composer.w5[3]:┃ ┃  
+render_composer.w5[4]:┃    
+render_composer.w5[5]:┃    
+render_composer.w5[6]:┃  interrupt ctrl+d  show inactive tab  tabs ←/→  
+render_composer.w5[7]:┃    
+render_composer.w1:count=8
+render_composer.w1[0]:┃   
+render_composer.w1[1]:┃  Subagents  Shell  Scripts esc  
+render_composer.w1[2]:┃   
+render_composer.w1[3]:┃   
+render_composer.w1[4]:┃   
+render_composer.w1[5]:┃   
+render_composer.w1[6]:┃  interrupt ctrl+d  show inactive tab  tabs ←/→  
+render_composer.w1[7]:┃   
+render_composer.w0:count=8
+render_composer.w0[0]:┃   
+render_composer.w0[1]:┃  Subagents  Shell  Scripts esc  
+render_composer.w0[2]:┃   
+render_composer.w0[3]:┃   
+render_composer.w0[4]:┃   
+render_composer.w0[5]:┃   
+render_composer.w0[6]:┃  interrupt ctrl+d  show inactive tab  tabs ←/→  
+render_composer.w0[7]:┃   
+render_composer.selected:count=8
+render_composer.selected[0]:┃                                                           
+render_composer.selected[1]:┃  Subagents  Shell  Scripts                           esc  
+render_composer.selected[2]:┃                                                           
+render_composer.selected[3]:┃   explore: find files                                     
+render_composer.selected[4]:┃ ┃ review: check                                           
+render_composer.selected[5]:┃                                                           
+render_composer.selected[6]:┃  interrupt ctrl+d  show inactive tab  tabs ←/→            
+render_composer.selected[7]:┃                                                           
+render_composer.shell:count=7
+render_composer.shell[0]:┃                                                           
+render_composer.shell[1]:┃  Subagents  Shell  Scripts                           esc  
+render_composer.shell[2]:┃                                                           
+render_composer.shell[3]:┃ ┃ ls -la                                                  
+render_composer.shell[4]:┃                                                           
+render_composer.shell[5]:┃  output return  kill ctrl+d  tabs ←/→                     
+render_composer.shell[6]:┃                                                           
+render_composer.scripts_empty:count=7
+render_composer.scripts_empty[0]:┃                                                           
+render_composer.scripts_empty[1]:┃  Subagents  Shell  Scripts                           esc  
+render_composer.scripts_empty[2]:┃                                                           
+render_composer.scripts_empty[3]:┃  No scripts                                               
+render_composer.scripts_empty[4]:┃                                                           
+render_composer.scripts_empty[5]:┃  tabs ←/→                                                 
+render_composer.scripts_empty[6]:┃                                                           
+render_composer.empty_default:count=7
+render_composer.empty_default[0]:┃                                                           
+render_composer.empty_default[1]:┃  Subagents  Shell                                    esc  
+render_composer.empty_default[2]:┃                                                           
+render_composer.empty_default[3]:┃  No active subagents                                      
+render_composer.empty_default[4]:┃                                                           
+render_composer.empty_default[5]:┃  show inactive tab  tabs ←/→                              
+render_composer.empty_default[6]:┃                                                           
+render_composer.closed:count=0
+render_composer.long_entry:count=7
+render_composer.long_entry[0]:┃                             
+render_composer.long_entry[1]:┃  Subagents             esc  
+render_composer.long_entry[2]:┃                             
+render_composer.long_entry[3]:┃ ┃ a very long entry text t  
+render_composer.long_entry[4]:┃                             
+render_composer.long_entry[5]:┃  interrupt ctrl+d  show inactive tab  
+render_composer.long_entry[6]:┃                             
+render_composer.terminals:count=8
+render_composer.terminals[0]:┃                                                 
+render_composer.terminals[1]:┃  Terminals                                 esc  
+render_composer.terminals[2]:┃                                                 
+render_composer.terminals[3]:┃ ┃ tty1                                          
+render_composer.terminals[4]:┃   tty2                                          
+render_composer.terminals[5]:┃                                                 
+render_composer.terminals[6]:┃                                                 
+render_composer.terminals[7]:┃                                                 

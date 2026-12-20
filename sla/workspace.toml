@@ -180,5 +180,6 @@ members = [
   "server_seed",
   "provider_cohere",
   "embedding",
+  "tui_sidebar",
     "skill_builtins",
 ]

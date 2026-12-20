@@ -1,0 +1,1 @@
+PASS tui_sidebar object-mode differential: 2821 lines, 0 diff
