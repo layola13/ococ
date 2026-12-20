@@ -1,0 +1,4 @@
+name = "mcp_remote"
+deps = ["str_util", "json", "credential"]
+entry = "src/mcp_remote.sla"
+oracle = "tests/mcp_remote_oracle.ml (real lib/mcp_remote.ml + real lib/json.ml + real lib/stream.ml over verbatim mcp/credential/auth_login/provider_bedrock/message stub faces and a scripted http_engine stub: collected request outcomes and pipe spawn streams with forked sleeper pids, no real network/curl)"

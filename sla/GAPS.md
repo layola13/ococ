@@ -3940,3 +3940,127 @@ arm); mc_param_value_text takes the -0 sign from the raw
 text, not bits>>63 (JS u64 shift loses it); handler
 ask_raise surfaces as Failure("<msg>") (Printexc.to_string
 of failwith).
+
+## AD4-mcp_remote-1. Host surface injected through MrHost
+
+lib/mcp_remote.ml's host effects are injected through
+MrHost in sla/crates/mcp_remote/src/mcp_remote.sla:
+scripted clock (gettimeofday = clock_ms, delays/sleeps
+advance it), /dev/urandom byte script, Random.float
+script, cwd (Mcp.file_uri), the Http_engine request/spawn
+script queues (collected outcomes / byte streams with
+eof-or-hold endings), the auth provider token +
+on_unauthorized script, and the elicitation handler
+script (ask outcomes, form ids). The oracle runs the real
+lib/mcp_remote.ml + real lib/json.ml + real lib/stream.ml
+over verbatim stub faces (mcp 1464 lines, credential,
+auth_login, provider_bedrock, message) and a scripted
+http_engine stub: collected request outcomes and pipe
+spawn streams with forked sleeper pids, no real
+network/curl. Callbacks are script values plus MrHost.log
+entries (no closures); threads are synchronous
+(elicitation/list-changed answers at dispatch,
+subscriptions/listen and standalone GET streams are
+pending jobs advanced by tick functions, events_stream
+runs to completion or blocked-on-hold before draining);
+mutexes are no-ops; deadlines are i64 ms on the scripted
+clock; floats in aggregates are u64 IEEE bits. The Mcp
+subset used is mirrored locally with the mr_mcp_ prefix
+(lib/mcp.ml's own crate is sla/crates/mcp, not imported);
+Credential reuses the credential crate's CrValue. Json.t
+maps to JsonT (json crate, json.sla unchanged; Json.parse
+error text dropped, callers only branch on Ok/Error).
+
+## AD4-mcp_remote-2. Oracle coverage is the pure section only; no scrub
+
+The oracle's current scenario set is section_pure only
+(184 lines, byte-identical across two runs): error
+rendering/status, WWW-Authenticate parsing, URL helpers,
+dial/resource selection, url/form/query/percent codecs,
+SHA-256/base64/PKCE and random shapes. The connect /
+request / OAuth / stream paths of the 9027-line SLA port
+are NOT yet differentially covered: the stub faces and
+http_engine script queues for them exist, but no oracle
+scenarios drive them yet, so a JS/native 0-diff here
+must not be read as whole-module verification. No scrub
+is applied: the oracle prints no pids, wall clock,
+deadlines or urandom bytes (state/verifier/random_bytes
+are shape-checked only: lengths 43/43/16 and the
+base64url charset; the harness injects scripted urandom
+bytes giving the same shapes). The oracle's duplicate
+err_http.status label (int 503, then the status string)
+is mirrored verbatim in the harness. The half-finished
+probe_harness.sla/probe2.sla from the working copy were
+deleted on import, not committed.
+
+## AD4-mcp_remote-3. Wide structs and fn-size / unit size
+
+The dumped harness unit is 1144863 SA lines / ~41MB,
+735 functions, 42 over the fn-size-error 5000 instruction
+limit (max mr_connect_remote_ex 59808), counted per
+function in the dumped SA (mr_client_blank 10415 matches
+sa's own FnSizeLimitExceeded count). The harness sections
+are chained small functions with live values by reference;
+the over-limit set is in the port itself (connect/request
+/list/elicitation paths and wide-struct constructors such
+as mr_client_blank), not the harness. run script carries
+a crate-level --fn-size-error 70000 (acp precedent) plus
+SA_MAX_SOURCE_BYTES=536870912, pending xiaomao's ruling /
+a representation refactor / fn-size split round. build-js
+on this unit also needs ulimit -s unlimited (plain run
+stack-overflows). Over-limit functions (name, instructions):
+
+mr_connect_remote_ex 59808
+mr_events_stream 45000
+mr_events_list_once 41579
+mr_mcp_decode_event_notification 38626
+mr_tools_list_once 36781
+mr_mcp_handle_elicitation 32665
+mr_mcp_decode_tool 30338
+mr_mcp_decode_skill 23277
+mr_request_internal 15763
+mr_request_input 14729
+mr_mcp_known_event_of 13542
+mr_client_metadata 13504
+mr_mcp_decode_event_type 13471
+mr_tools_call 12997
+mr_catalog_list_once 12416
+mr_skills_get 12191
+mr_connect_remote 12004
+mr_connect_fail 11716
+mr_prompt_get 11432
+mr_mcp_to_elicitation_field 11081
+mr_mcp_client_capabilities 10916
+mr_client_blank 10415
+mr_tools_list 10348
+mr_answer_server_request 10071
+mr_with_envelope 9442
+mr_credential_of_tokens 8701
+mr_skills_list 8454
+mr_events_list 8448
+mr_read_resource_once 7899
+mr_tools_call_once 7436
+mr_run_authorize 7276
+mr_skills_list_once 7130
+mr_mcp_event_error_of 7129
+mr_catalog_list 6929
+mr_initialize 6587
+mr_listen_spawn 6548
+mr_mcp_decode_skills 6471
+mr_mcp_decode_resource_part 6311
+mr_events_check 5534
+mr_answer_reply_error 5425
+mr_mcp_matcher_check_inner 5248
+mr_mcp_decode_prompt 5248
+
+## AD4-mcp_remote-4. Verification state; native pending
+
+Verified locally: oracle 184 lines, two runs
+byte-identical; dump-sa passes (unit above); JS
+differential (dump-sa -> build-js at the 70000 raise ->
+node) 184/184 lines, 0 diff against the oracle, via
+tests/run_mcp_remote_objdiff.sh SKIP_NATIVE=1. Native
+objdiff has NOT run locally (no bear SA build here; the
+script's native leg is written with the raise above and
+8-chunk object build, mcp precedent) and is pending
+xiaomao's bear SA rerun. This is WIP, not PASS.

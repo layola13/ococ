@@ -1,0 +1,401 @@
+// Differential harness for the mcp_remote crate. Mirrors
+// mcp_remote_oracle.ml scenario for scenario: the oracle
+// drives the real lib/mcp_remote.ml + real lib/json.ml +
+// real lib/stream.ml over verbatim stub faces
+// (mcp/credential/auth_login/provider_bedrock/message) and
+// the scripted http_engine stub; here the same inputs go
+// through the SLA port, with host effects injected through
+// MrHost (scripted urandom for state/verifier/random_bytes,
+// whose oracle side is shape-checked only). The oracle's
+// current scenario set is the pure section (184 lines):
+// error rendering/status, WWW-Authenticate parsing, URL
+// helpers, dial/resource selection, url/form/query/percent
+// codecs, SHA-256/base64/PKCE and random shapes. Sections
+// are chained small functions and live values pass by
+// reference (wide-struct value copies blow up fn-size /
+// heap; see sla/GAPS.md AD4-mcp_remote-*). Output is
+// byte-identical to the oracle, including its duplicate
+// err_http.status label (int, then status string).
+@import "../src/mcp_remote.sla"
+
+fn h_s(s: string) -> Str { return mr_s(s); }
+fn h_show(label: Str, value: Str) {
+    str_println(mr_cat3(label, h_s("=["),
+        mr_cat3(mr_esc(value), h_s("]"), h_s(""))));
+}
+fn h_show_lit(label: string, value: Str) { h_show(h_s(label), value); }
+fn h_bool(label: Str, value: bool) {
+    if value { str_println(mr_cat(label, h_s("=true"))); }
+    else { str_println(mr_cat(label, h_s("=false"))); };
+}
+fn h_int(label: Str, value: i64) {
+    str_println(mr_cat3(label, h_s("="), mr_i64_str(value)));
+}
+fn h_opt(label: Str, has: bool, value: Str) {
+    if has { h_show(label, value); }
+    else { str_println(mr_cat(label, h_s("=none"))); };
+}
+fn h_list(label: Str, values: &Vec<Str>) {
+    h_show(label, mr_join(h_s(";"), values));
+}
+fn h_pairs(label: Str, pairs: &Vec<MrPair>) {
+    let parts: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(pairs) {
+        parts.push(mr_cat3(pairs[i].key, h_s("="), pairs[i].value));
+        i = i + 1;
+    }
+    h_show(label, mr_join(h_s(";"), &parts));
+}
+fn h_idx(prefix: string, i: i64) -> Str {
+    return mr_cat(h_s(prefix), mr_i64_str(i));
+}
+fn h_challenge(label: Str, challenge: &MrChallenge) {
+    h_opt(mr_cat(label, h_s(".url")),
+        challenge.has_resource_metadata_url,
+        challenge.resource_metadata_url);
+    h_opt(mr_cat(label, h_s(".scope")),
+        challenge.has_scope, challenge.scope);
+}
+fn h_kind_name(kind: i64) -> Str {
+    if kind == 0 { return h_s("needs_auth"); };
+    if kind == 1 { return h_s("session_expired"); };
+    if kind == 2 { return h_s("request_interrupted"); };
+    if kind == 3 { return h_s("reply_lost"); };
+    if kind == 4 { return h_s("http"); };
+    if kind == 5 { return h_s("rpc"); };
+    if kind == 6 { return h_s("rpc_code"); };
+    return h_s("transport");
+}
+fn h_error(label: string, error: &MrError) {
+    let base: Str = h_s(label);
+    str_println(mr_cat3(base, h_s(".kind="),
+        h_kind_name(error.kind)));
+    h_show(mr_cat(base, h_s(".text")), mr_error_to_string(error));
+    if error.kind == 0 {
+        h_show(mr_cat(base, h_s(".server")), error.server);
+        h_show(mr_cat(base, h_s(".message")), error.message);
+        h_opt(mr_cat(base, h_s(".challenge_url")),
+            error.challenge.has_resource_metadata_url,
+            error.challenge.resource_metadata_url);
+        h_opt(mr_cat(base, h_s(".challenge_scope")),
+            error.challenge.has_scope, error.challenge.scope);
+    } else if error.kind == 1 || error.kind == 2
+        || error.kind == 3 {
+        h_show(mr_cat(base, h_s(".server")), error.server);
+    } else if error.kind == 4 {
+        h_int(mr_cat(base, h_s(".status")), error.status);
+        h_show(mr_cat(base, h_s(".message")), error.message);
+    } else if error.kind == 5 {
+        h_show(mr_cat(base, h_s(".message")), error.message);
+    } else if error.kind == 6 {
+        h_int(mr_cat(base, h_s(".code")), error.code);
+        h_show(mr_cat(base, h_s(".message")), error.message);
+    } else {
+        h_show(mr_cat(base, h_s(".message")), error.message);
+    };
+    let status: MrStatus = mr_status_of_error(error);
+    if status.kind == 4 {
+        h_show(mr_cat(base, h_s(".status")),
+            mr_cat(h_s("needs_auth:"), status.message));
+    } else if status.kind == 3 {
+        h_show(mr_cat(base, h_s(".status")),
+            mr_cat(h_s("failed:"), status.message));
+    } else {
+        h_show(mr_cat(base, h_s(".status")), h_s("other"));
+    };
+}
+
+fn h_section_errors() {
+    str_println(h_s("== pure =="));
+    let needs: MrError = mr_error_blank(0);
+    needs.server = h_s("srv");
+    needs.message = h_s("login please");
+    needs.challenge.has_resource_metadata_url = true;
+    needs.challenge.resource_metadata_url = h_s("https://x/prm");
+    needs.challenge.has_scope = true;
+    needs.challenge.scope = h_s("read write");
+    h_error("err_needs", &needs);
+    let expired: MrError = mr_error_blank(1);
+    expired.server = h_s("srv");
+    h_error("err_expired", &expired);
+    let interrupted: MrError = mr_error_blank(2);
+    interrupted.server = h_s("srv");
+    h_error("err_interrupted", &interrupted);
+    let reply_lost: MrError = mr_error_blank(3);
+    reply_lost.server = h_s("srv");
+    h_error("err_reply_lost", &reply_lost);
+    h_section_errors_b();
+}
+fn h_section_errors_b() {
+    let http: MrError = mr_error_blank(4);
+    http.status = 503;
+    http.message = h_s("down");
+    h_error("err_http", &http);
+    let rpc: MrError = mr_error_rpc(h_s("boom"));
+    h_error("err_rpc", &rpc);
+    let rpc_code: MrError = mr_error_blank(6);
+    rpc_code.code = 0 - 32020;
+    rpc_code.message = h_s("mismatch");
+    h_error("err_rpc_code", &rpc_code);
+    let transport: MrError = mr_error_transport(h_s("refused"));
+    h_error("err_transport", &transport);
+    h_show_lit("requires_auth",
+        mr_requires_authorization(h_s("https://mcp.example.com/mcp")));
+    h_section_challenges();
+}
+fn h_challenge_case(i: i64, value: string) {
+    let challenge: MrChallenge =
+        mr_parse_www_authenticate(h_s(value));
+    h_challenge(h_idx("challenge", i), &challenge);
+}
+fn h_section_challenges() {
+    h_challenge_case(0,
+        "Bearer resource_metadata=\"https://x/prm\", scope=\"read write\"");
+    h_challenge_case(1,
+        "Bearer scope=read, resource_metadata=https://x/prm");
+    h_challenge_case(2, "bearer error=\"invalid_token\"");
+    h_challenge_case(3, "Basic realm=\"x\"");
+    h_challenge_case(4, "Bearer");
+    h_section_challenges_b();
+}
+fn h_section_challenges_b() {
+    h_challenge_case(5,
+        "Bearer resource_metadata=\"a\", resource_metadata=\"b\"");
+    h_challenge_case(6, "Bearer scope=\"a\\\"b\", other=1");
+    h_challenge_case(7, "");
+    h_challenge_case(8, "Bearer  scope = \"spaced\" ");
+    h_challenge_case(9, "Bearer resource_metadata=\"unterminated");
+    let headers: Vec<MrPair> = Vec::new();
+    headers.push(mr_pair(h_s("Content-Type"), h_s("text/plain")));
+    headers.push(mr_pair(h_s("WWW-Authenticate"),
+        h_s("Bearer scope=\"s1\"")));
+    headers.push(mr_pair(h_s("www-authenticate"),
+        h_s("Bearer scope=\"s2\"")));
+    let from_headers: MrChallenge = mr_challenge_of_headers(&headers);
+    h_challenge(h_s("challenge_headers"), &from_headers);
+    let bare: Vec<MrPair> = Vec::new();
+    bare.push(mr_pair(h_s("x-a"), h_s("1")));
+    let none_headers: MrChallenge = mr_challenge_of_headers(&bare);
+    h_challenge(h_s("challenge_headers_none"), &none_headers);
+    h_section_urls();
+}
+fn h_url_case(i: i64, url: string) {
+    let label: Str = h_idx("url", i);
+    let parts: MrUrlParts = mr_parse_url(h_s(url));
+    if !parts.has {
+        str_println(mr_cat(label, h_s("=none")));
+        return;
+    };
+    h_show(mr_cat(label, h_s(".scheme")), parts.scheme);
+    h_show(mr_cat(label, h_s(".authority")), parts.authority);
+    h_show(mr_cat(label, h_s(".path")), parts.path);
+    h_opt(mr_cat(label, h_s(".query")), parts.has_query, parts.query);
+    h_show(mr_cat(label, h_s(".origin")), mr_origin_of(&parts));
+    h_show(mr_cat(label, h_s(".hostname")),
+        mr_hostname_of(parts.authority));
+}
+fn h_section_urls() {
+    h_url_case(0, "https://mcp.example.com/mcp");
+    h_url_case(1, "https://user:pass@mcp.example.com:8443/a/b?x=1&y=2");
+    h_url_case(2, "http://localhost:3000");
+    h_url_case(3, "https://example.com/path?");
+    h_url_case(4, "not a url");
+    h_section_urls_b();
+}
+fn h_section_urls_b() {
+    h_url_case(5, "://missing-scheme");
+    h_url_case(6, "https:///path");
+    h_url_case(7, "ftp://files.example.com/pub?codemode=1");
+    h_url_case(8, "https://example.com/a:b?c=d:e");
+    h_rejects_case("aiplatform.googleapis.com");
+    h_rejects_case("googleapis.com");
+    h_rejects_case("x.googleapis.com.evil.com");
+    h_rejects_case("example.com");
+    h_rejects_case("generativelanguage.googleapis.com");
+    h_section_dial();
+}
+fn h_rejects_case(name: string) {
+    let name_str: Str = h_s(name);
+    h_bool(mr_cat(h_s("rejects_"), name_str),
+        mr_rejects_unknown_query(name_str));
+}
+fn h_dial_case(i: i64, has_codemode: bool, codemode: bool,
+               url: string) {
+    let result: MrOptStr = mr_dial_url(has_codemode, codemode, h_s(url));
+    h_opt(h_idx("dial", i), result.has, result.value);
+}
+fn h_section_dial() {
+    h_dial_case(0, false, false, "https://mcp.example.com/mcp");
+    h_dial_case(1, true, true, "https://mcp.example.com/mcp");
+    h_dial_case(2, true, false, "https://mcp.example.com/mcp");
+    h_dial_case(3, false, false,
+        "https://mcp.example.com/mcp?codemode=1");
+    h_dial_case(4, false, false, "https://mcp.example.com/mcp?x=1");
+    h_section_dial_b();
+}
+fn h_section_dial_b() {
+    h_dial_case(5, false, false,
+        "https://aiplatform.googleapis.com/mcp");
+    h_dial_case(6, false, false,
+        "https://aiplatform.googleapis.com/mcp?x=1");
+    h_dial_case(7, false, false, "not a url");
+    h_show_lit("without_dial1", mr_without_dial_params(
+        h_s("https://mcp.example.com/mcp?codemode=1&x=2"),
+        h_s("https://mcp.example.com/mcp")));
+    h_show_lit("without_dial2", mr_without_dial_params(
+        h_s("https://mcp.example.com/mcp?x=2"),
+        h_s("https://mcp.example.com/mcp?x=2")));
+    h_show_lit("without_dial3", mr_without_dial_params(
+        h_s("junk"), h_s("https://mcp.example.com/mcp")));
+    h_section_strip_prm();
+}
+fn h_strip_case(text: string) {
+    let text_str: Str = h_s(text);
+    h_show(mr_cat(h_s("strip_"), text_str),
+        mr_strip_trailing_slash(text_str));
+}
+fn h_prm_case(i: i64, url: string) {
+    let result: MrOptStr =
+        mr_protected_resource_metadata_url(h_s(url));
+    h_opt(h_idx("prm", i), result.has, result.value);
+}
+fn h_asm_case(i: i64, issuer: string) {
+    let urls: Vec<Str> =
+        mr_authorization_server_metadata_urls(h_s(issuer));
+    h_list(h_idx("asm", i), &urls);
+}
+fn h_section_strip_prm() {
+    h_strip_case("https://x/");
+    h_strip_case("https://x");
+    h_strip_case("/");
+    h_strip_case("");
+    h_strip_case("a//");
+    h_prm_case(0, "https://mcp.example.com/mcp");
+    h_prm_case(1, "https://mcp.example.com/a/b/");
+    h_prm_case(2, "https://mcp.example.com");
+    h_prm_case(3, "junk");
+    h_section_asm_select();
+}
+fn h_select_case(i: i64, configured: string, has_published: bool,
+                 published: string) {
+    let result: MrStrResult = mr_select_resource(h_s(configured),
+        has_published, h_s(published));
+    if result.ok {
+        h_show(h_idx("select", i), result.value);
+    } else {
+        h_show(mr_cat(h_idx("select", i), h_s(".err")), result.error);
+    };
+}
+fn h_section_asm_select() {
+    h_asm_case(0, "https://auth.example.com");
+    h_asm_case(1, "https://auth.example.com/tenant");
+    h_asm_case(2, "https://auth.example.com/tenant/");
+    h_asm_case(3, "junk");
+    h_select_case(0, "https://mcp.example.com/mcp", false, "");
+    h_select_case(1, "https://mcp.example.com/mcp", true,
+        "https://mcp.example.com/mcp");
+    h_select_case(2, "https://mcp.example.com/mcp?codemode=1", true,
+        "https://mcp.example.com/mcp");
+    h_select_case(3, "https://mcp.example.com/mcp", true,
+        "https://other.example.com/mcp");
+    h_select_case(4, "https://mcp.example.com/mcp", true, "junk");
+    h_section_codecs();
+}
+fn h_urlenc_case(i: i64, text: Str) {
+    h_show(h_idx("urlenc", i), mr_url_encode(text));
+}
+fn h_query_case(i: i64, url: string) {
+    let pairs: Vec<MrPair> = mr_query_params(h_s(url));
+    h_pairs(h_idx("query", i), &pairs);
+}
+fn h_pct_case(i: i64, text: string) {
+    h_show(h_idx("pct", i), mr_percent_decode(h_s(text)));
+}
+fn h_section_codecs() {
+    h_urlenc_case(0, h_s("abc XYZ-_.~"));
+    h_urlenc_case(1, h_s("a+b&c=d"));
+    h_urlenc_case(2, mr_cat(h_s("caf"),
+        mr_cat(mr_byte_str(195), mr_byte_str(169))));
+    h_urlenc_case(3, h_s("100%"));
+    h_urlenc_case(4, h_s(""));
+    let fields: Vec<MrPair> = Vec::new();
+    fields.push(mr_pair(h_s("grant_type"),
+        h_s("authorization_code")));
+    fields.push(mr_pair(h_s("code"), h_s("a b+c")));
+    fields.push(mr_pair(h_s("empty"), h_s("")));
+    h_show_lit("form_encode", mr_form_encode(&fields));
+    h_section_codecs_b();
+}
+fn h_section_codecs_b() {
+    h_query_case(0, "https://x/p?a=1&b=two&c");
+    h_query_case(1, "https://x/p");
+    h_query_case(2, "https://x/p?");
+    h_query_case(3, "https://x/p?a=1&&b=2&");
+    h_query_case(4, "junk?a=1");
+    h_pct_case(0, "a%20b");
+    h_pct_case(1, "%41%42");
+    h_pct_case(2, "100%");
+    h_pct_case(3, "%zz");
+    h_section_codecs_c();
+}
+fn h_section_codecs_c() {
+    h_pct_case(4, "%4");
+    h_pct_case(5, "a+b");
+    h_pct_case(6, "%c3%a9");
+    h_show_lit("sha_abc", mr_sha256_hex(h_s("abc")));
+    h_show_lit("challenge_rfc7636", mr_code_challenge(
+        h_s("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")));
+    h_section_b64();
+}
+fn h_b64_case(i: i64, text: Str) {
+    h_show(h_idx("b64url", i), mr_base64url(text));
+    h_show(h_idx("b64", i), mr_base64_encode(text));
+}
+fn h_section_b64() {
+    h_b64_case(0, h_s(""));
+    h_b64_case(1, h_s("f"));
+    h_b64_case(2, h_s("fo"));
+    h_b64_case(3, h_s("foo"));
+    h_b64_case(4, h_s("hello world"));
+    h_section_b64_b();
+}
+fn h_section_b64_b() {
+    h_b64_case(5, mr_cat3(mr_byte_str(255), mr_byte_str(254),
+        mr_byte_str(253)));
+    h_b64_case(6, mr_cat3(mr_byte_str(0), mr_byte_str(1),
+        mr_byte_str(2)));
+    h_section_random();
+}
+fn h_charset_ok(text: Str) -> bool {
+    let i: i64 = 0;
+    while i < mr_len(text) {
+        let c: i64 = mr_byte(text, i);
+        let ok: bool = (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+            || (c >= 48 && c <= 57) || c == 45 || c == 95;
+        if !ok { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+fn h_section_random() {
+    // Oracle side reads /dev/urandom and shape-checks only;
+    // the scripted MrHost bytes give the same shapes.
+    let host: MrHost = mr_host_new();
+    let i: i64 = 0;
+    while i < 96 {
+        host.urandom.push((i * 37 + 11) & 255);
+        i = i + 1;
+    }
+    let state: Str = mr_new_state(&host);
+    h_int(h_s("state_len"), mr_len(state));
+    h_bool(h_s("state_charset"), h_charset_ok(state));
+    let verifier: Str = mr_new_code_verifier(&host);
+    h_int(h_s("verifier_len"), mr_len(verifier));
+    h_int(h_s("random_bytes_len"),
+        mr_len(mr_random_bytes(&host, 16)));
+}
+
+fn main() {
+    h_section_errors();
+}
