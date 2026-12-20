@@ -228,4 +228,5 @@ members = [
   "schema_contracts",
   "js_subset",
   "provider_compact",
+  "agent",
 ]

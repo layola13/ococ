@@ -5289,3 +5289,85 @@ max-0.0 non-cached clamping with NaN fall-through.
 Config/request/overlay/mechanism/api cross the compact
 dispatch by reference to stay under the fn-size guard;
 observable behavior is unchanged.
+
+## AE5-agent-1 host surface injection (agent)
+
+documents_of_directory's filesystem (Unix.stat, Sys.readdir,
+open_in_bin/really_input_string, Unix.realpath) is injected
+as the AgHost table: nodes carry a stat kind (missing /
+directory / other), a read_ok flag modelling Sys_error on
+open/read, and an optional realpath (absence models the
+Unix.realpath failure fallback to the path itself); dir
+entries are readdir tables in host order (missing/failed
+readdir is []). The differential oracle builds the same
+tree on a real filesystem (nested agent/agents walks,
+node_modules/.git skips, symlink to outside, symlink loop,
+agents->agent shared visited realpath, dangling symlink,
+shallow mode/modes with a directory named dir.md).
+Not modelled as distinct classes: permission errors vs
+other Sys_error causes, FIFO/blocking reads, races between
+stat/readdir/read, and realpath results beyond the injected
+table; the port's branching over the injected outcomes is
+the original's. Instructions.parse_markdown's yaml anchor
+table is threaded explicitly (AgMdResult/AgDocsResult carry
+it back), and its sexagesimal float_of_string Failure is a
+raised flag on the result struct, not an exception
+(md_sexagesimal_raise covers it).
+
+## AE5-agent-2 closures, floats and request text (agent)
+
+Editor.update's closure is a dispatch record AgUpdate
+{kind, text, num}: identity, name/id/description/hidden/
+mode/permissions-clear/append-rule/steps/system setters
+and name-append; arbitrary closures are not representable,
+the update plumbing around them (unknown id, id forced
+back, duplicate ids all rewritten) is the original's.
+temperature returns Option<u64> f64 bits; NaN payloads are
+not distinguished (the differential normalizes NaN, and no
+case produces one: JSON number raws that parse to NaN do
+not occur). Config agent request arrives from the config
+crate as canonical JSON text (CfgAgent.request) and is
+re-parsed in apply_request, so apply_request's input is
+the canonical form of the original Json.t, not the raw
+document value; number/string canonicalization is the
+config crate's, already differentially covered there.
+
+## AE5-agent-3 Config_load.normalize_legacy reachable shapes (agent)
+
+No config_load SLA crate exists. parse_agent_markdown only
+feeds normalize_legacy a single-key {agent:{name:{...}}}
+(legacy) or {agents:{name:{...}}} (native) document and
+discards the diagnostics (let normalized, _diagnostics).
+The port therefore models only the reachable behaviour
+locally (ag_normalize_agent_document): legacy agent map
+merge into agents (native wins in place), normalize_agent_entry
+for both modes (variant/model-selection, prompt->system,
+legacy body fields from options/unknown keys/numeric
+temperature/top_p, disable->disabled, maxSteps->steps,
+invalid legacy color, agent_rules from tools/permission
+with JS integer-key ordering, renamed_tool on native
+permissions, body merge into request.body), the agents
+leaf filter (unknown keys stripped; invalid model/system/
+description/mode/hidden/color/steps/disabled/permissions/
+request leaves drop the whole agent), malformed agents
+root omission, and the final info-field strip. Diagnostic
+values themselves are not produced, because the sole
+caller discards them; every diagnostic-driven keep/drop/
+transform decision on these shapes is modelled. Other
+top-level keys of normalize_legacy (provider, mcp, etc.)
+are unreachable from agent.ml and are not ported.
+
+## AE5-agent-4 representations and build notes (agent)
+
+mode is i64 (0 subagent, 1 primary, 2 all); instructions
+is AgInstr {kind, text, selected, unselected}; registry is
+AgRegistry {agents, default_id}; option-of-info/texts are
+has/value structs; request headers are Vec<AgPair> in
+order (duplicates preserved, List.remove_assoc removes the
+first match only, as in the original). The harness imports
+the config and instructions crates, so the dumped SA
+exceeds the default 64MiB SA_MAX_SOURCE_BYTES cap; the
+runner raises it to 256MiB (same precedent as
+plugin_transform/provider_meta). SA_HEAP_BYTES is 1GB in
+the runner: at 2.1GB the whole-mode link fails with
+R_X86_64_PC32 relocation truncation against .bss.
