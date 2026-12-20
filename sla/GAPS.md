@@ -2524,3 +2524,79 @@ runner caps that step at 1800s with SA_NO_INLINE=1
 (semantics-preserving, ~4.6x emit cut). Old batch runners
 used bear-bin SA, whose emit was far faster; if a fast SA
 returns, drop both the env var and the long cap.
+## AD1. provider_alibaba protocol-engine dependencies are mirror stubs, not real bodies (batch AD)
+
+`provider_alibaba.ml` depends on unported `Provider_openai`
+(2004 lines), `Provider_anthropic` (1933),
+`Provider_responses` (2219), `Ai_core`, `Stream`, `Turn` and
+`Message`. Following the store_wiring precedent, the oracle
+compiles the real `lib/provider_alibaba.ml` against mirror
+stubs (`sla/crates/provider_alibaba/tests/stubs/`): type
+shapes verbatim where Alibaba reaches them, small JSON
+helpers (`obj`/`str`/`opt_field`/`field`/`string_field`,
+`text_block`, paths, `default_max_tokens`, `framing_error`,
+`Turn.raw_of_payload`/`with_raw`) verbatim, and the protocol
+engines (`body`, `cache_markers`, `lower_message*`,
+`custom_tools`, stream parsers) as deterministic encodings of
+every input Alibaba forwards. The SLA side ports Alibaba's
+own logic (`pa_` prefix) plus function-for-function mirrors
+of the same stubs (`po_`/`pan_`/`pr_`/`pa_stream_`/`pa_turn_`
+helpers), so Alibaba's wiring (placeholder conversion,
+`set_field` replacement order, cache-marker routing,
+DONE/event filtering, hosted-item decoding) is
+differentially pinned, but the dependency bodies themselves
+are not verified against the real implementations. When the
+protocol crates land, replace the `po_`/`pan_`/`pr_` mirrors
+with imports and re-run the differential against the real
+modules.
+
+## AD2. Stream framing mirror is simplified (batch AD, provider_alibaba)
+
+The `Stream` mirror implements SSE framing only: `data:`
+payloads with one leading space stripped, blank-line flush,
+`data: null` / `: keepalive` dropped, `[DONE]` dropped
+unless `include_done`, incomplete final event discarded, and
+a literal `FRAME-ERROR` line raising the framing error.
+Terminal truncation sniffing, retry/event filtering and the
+line cap of the real `Stream` are not mirrored (Alibaba only
+observes payloads plus the framing error, which it catches
+into `framing_error` either way). `Json.parse_opt` in the
+mirror is a strict recursive-descent parser (int when
+integral and in 63-bit range, else float via a local exact
+decimal `pa_float_bits_of_string` (bignum ratio rounding,
+algorithm as in generation's `gn_float_bits_of_string`
+restricted to the JSON number alphabet, u64 limbs); `\uXXXX` with surrogate
+pairing, U+FFFD for lone surrogates).
+
+## AD3. provider_alibaba API-shape mappings (batch AD)
+
+`Turn.event` is encoded as a Json object
+(kind/id/name/namespace/input|result|value/providerExecuted/
+native/metadata) because a `Vec<PaEvent>` enum push inlines
+~18000 SA instructions (fn-size guard, G9). The same guard
+forces message/tool/tool-call/content-part values to be Json
+encodings in one-field wrapper structs (`PoMessage`,
+`PanMessage`, `PaChatMessage`, `PaMessagesMessage`, `PaTool`,
+`PaToolCall`, `PaContentPart`; kind + payload fields in
+stub-lower order, constructors `pa_chat_*`/`pa_messages_*`/
+`pa_po_*`/`pa_pan_*`), large request structs to be filled
+through a borrow (`pa_default_*_request_into` over a blank
+literal/blank constructor, ai_llm_request precedent), and
+native-option validation bags to be threaded by borrow.
+Parser mutation is threaded as `PaStepResult` /
+`PaResponsesStepResult`; `getenv` is a `Vec<PaEnvPair>` fact
+table; optional/labeled arguments are explicit `Option`
+parameters; float options are `Option<u64>` bits (G6).
+
+## AD4. Collapsed dependency type shapes in provider_alibaba mirrors (batch AD)
+
+Stub shapes are verbatim only where Alibaba reaches them:
+`Provider_openai.tool.freeform` is `string option`,
+`error.http` is `string option`, `Ai_core.Media.asset.source`
+is collapsed to its tag string, and the
+`Provider_responses` request/options surface is the subset
+Alibaba constructs (provider/model/system/messages/tools/
+tool_choice/max_output_tokens/temperature plus
+store/reasoning_effort/service_tier). Fields Alibaba never
+reads are not modeled; widening them is part of replacing
+the mirrors with the real protocol crates (AD1).
