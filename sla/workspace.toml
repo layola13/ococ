@@ -145,4 +145,5 @@ members = [
     "release",
     "session_runner",
     "simulated_provider",
+    "session_cmd",
 ]
