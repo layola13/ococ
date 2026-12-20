@@ -16,7 +16,26 @@ output below. Exit 0 when every sample is PASS or matches a
 recorded gap signature; anything else is FAIL (exit 1), so a
 changed divergence is loud instead of silently absorbed.
 
-Status (2026-12-20, artifact_provider unit): twenty-three
+Status (2026-12-20, connect unit): twenty-four
+samples, JS 24/24 byte-exact. The new one is
+ococ_connect (lib/connect.ml verbatim, 1290 lines,
+closure 44465 source lines across 48 modules; .sa
+341975 lines, frontend main ab65a43), driving
+integration options/visible/members/choices/rows/
+dialog, account management (accounts/sorted/adding/
+select/rename/delete/toast/dialogs), method titles/
+open actions, oauth attempt poll/code/copy/link
+rows, form plan/validation/initial values, connected
+toast and suggested logic, OpenCode Console server/
+headers/device-code/poll/org/metadata/refresh
+decisions, oauth forms and builtin integrations.
+Expected from stock OCaml 4.14.1 (10200B), JS
+byte-exact, interp records the sa_thr_tls_get gap.
+Bear bit16+close landed (bear-ocaml-asm ef2fa32,
+successor 8dcc689) after user release, but komodo
+spawn pin gate still in flight and transform stays
+disabled before G5-G7, so no spawn relink this unit.
+Earlier (artifact_provider unit): twenty-three
 samples, JS 23/23 byte-exact. The new one is
 ococ_artifact_provider (lib/artifact_provider.ml verbatim,
 518 lines, closure 44983 source lines across 49 modules;
@@ -1257,6 +1276,125 @@ SAMPLES = {
         b'get cached -> 1:acme(m1+m2)\n'
         b'get after-invalidate -> 1:acme(m1+m2)\n'
         b'release pending=false bundled_cache=false\n'
+    ),
+    "ococ_connect": (
+        b'options opencode,openai,anthropic,google,alpha,mcp-srv,zeta\n'
+        b'options-go-cred opencode,opencode-go,zeta\n'
+        b'visible opencode,openai,anthropic,google,alpha,zeta\n'
+        b'visible-mcp mcp-srv visible-none \n'
+        b'members anthropic,claude-agent summary-empty= summary-cred=lbl summary-env=$FOO summary-many=3 connections\n'
+        b'choices anthropic:browser:Browser login,claude-agent:claude-login:Claude Agent,anthropic:key:API key\n'
+        b'row opencode title=OpenCode search=opencode desc=- footer=- warn=false cat=Popular dis=false check=false act=select\n'
+        b'row openai title=OpenAI search=openai desc=- footer=Sign in required \xe2\x86\x92 warn=true cat=Popular dis=false check=false act=manage\n'
+        b'row anthropic title=Anthropic search=anthropic claude-agent Claude Agent desc=- footer=3 connections warn=false cat=Popular dis=false check=true act=manage\n'
+        b'row google title=Google search=google desc=- footer=Sign in required \xe2\x86\x92 warn=true cat=Popular dis=false check=false act=select\n'
+        b'row alpha title=Alpha search=alpha desc=- footer=- warn=false cat=Services dis=false check=false act=select\n'
+        b'row zeta title=Zeta search=zeta desc=Environment only footer=$ZETA_KEY warn=false cat=Services dis=true check=true act=select\n'
+        b'auto anthropic=manage opencode=select zeta=select\n'
+        b'dialog title=Connect an integration options=5\n'
+        b'account anthropic/c1 label=work identity=me@x active=true status=false\n'
+        b'account anthropic/c2 label=home identity=- active=false status=false\n'
+        b'account claude-agent/c3 label=agent-acct identity=- active=true status=false\n'
+        b'sorted c3,c2,c1 adding=false adding-noidentity=true adding-nochoices=false\n'
+        b'select url=url:https://x/auth reconnect=reconnect:anthropic active=already activate=activate:a4\n'
+        b'confirm identity=Press ctrl+d again to sign out of me@x plain=Press ctrl+d again to confirm rename-hidden add=true id=true plain=false delete-hidden add=true row=false rename-label=new name/- toast-id=Signed out of me@x everywhere toast-plain=Disconnected Anthropic keys=ctrl+r/ctrl+d/tab titles=remove account/delete/Add account\n'
+        b'accounts-dialog title=Anthropic options=c3=agent-acct,c2=home,c1=work selected=0\n'
+        b'accounts-dialog2 options=add=Add account,c3=agent-acct selected=0\n'
+        b'method-dialog title=Connect Anthropic options=anthropic:browser=Browser login;claude-agent:claude-login=Claude Agent;anthropic:key=API key\n'
+        b'open key=key oauth=oauth command=command external=external env=key key-title=Custom key/Connect Anthropic/Connect Anthropic key-submit=-/sk-1 select-title=Connect Anthropic\n'
+        b'poll pending=again complete=connected failed=toast:boom expired-oauth=toast:Authorization expired expired-cmd=toast:Authentication expired err-retry=again err-expired=toast:nf err-other=toast:bad interval=500 texts=Starting authorization\xe2\x80\xa6|Waiting for authorization\xe2\x80\xa6|Starting command\xe2\x80\xa6|Waiting for command to finish\xe2\x80\xa6|Connecting\xe2\x80\xa6|Copied to clipboard|Could not open the browser. Copy the URL and continue manually.\n'
+        b'oauth-code "Enter code R283-GOUEO now" -> R283-GOUEO copy=R283-GOUEO title=copy code\n'
+        b'oauth-code "code ABCD-EFGH." -> ABCD-EFGH copy=ABCD-EFGH title=copy code\n'
+        b'oauth-code "no code here" -> - copy=https://x/device title=copy link\n'
+        b'oauth-code "lower abcd-efgh" -> - copy=https://x/device title=copy link\n'
+        b'oauth-code "ABC-12345" -> - copy=https://x/device title=copy link\n'
+        b'oauth-code "ZZZZ-99999x" -> ZZZZ-99999 copy=ZZZZ-99999 title=copy code\n'
+        b"keys open-new=return open-old=o copy=c placeholders=API key/Authorization code/Redirect URL paste-waiting=Waiting for authorization\xe2\x80\xa6 Press enter to open the link. If the browser can't reach this machine, paste the URL it was redirected to. paste-empty=open paste-url=complete:https://x/cb?code=1 code-submit=-/123456\n"
+        b'link-rows w=120 https://example.com/short\n'
+        b'link-rows w=40 https://example.com/some/long/ | path/to/device?code=ABCD-EFGH&ne\n'
+        b'link-rows w=24 https:// | example.com/aaaa\n'
+        b'form-plan enterprise=ask:deploymentType,ask:enterpriseUrl,default:server,ask:ext github=ask:deploymentType,default:server,ask:ext empty=ask:deploymentType,default:server,ask:ext\n'
+        b'boolean-options default-false=No,Yes default-true=Yes,No default-none=Yes,No\n'
+        b'validate req-none -> Answer required\n'
+        b'validate opt-none -> -\n'
+        b'validate req-empty -> Answer required\n'
+        b'validate req-multi-empty -> Select at least one option\n'
+        b'validate minlen -> Must be at least 3 characters\n'
+        b'validate maxlen -> Must be at most 2 characters\n'
+        b'validate pattern-ok -> -\n'
+        b'validate pattern-bad -> Must match pattern: ^[a-z]+$\n'
+        b'validate pattern-invalid -> Invalid pattern: ([\n'
+        b'validate email-bad -> Expected an email address\n'
+        b'validate email-ok -> -\n'
+        b'validate uri-bad -> Expected a URL\n'
+        b'validate uri-ok -> -\n'
+        b'validate date-bad -> Expected a date (YYYY-MM-DD)\n'
+        b'validate date-ok -> -\n'
+        b'validate dt-bad -> Expected a date and time\n'
+        b'validate dt-ok -> -\n'
+        b'validate option-bad -> Select an available option\n'
+        b'validate option-custom -> -\n'
+        b'validate text-type -> Expected text\n'
+        b'validate num-type -> Expected a number\n'
+        b'validate int-frac -> Expected an integer\n'
+        b'validate num-min -> Must be at least 2.5\n'
+        b'validate num-max -> Must be at most 2.5\n'
+        b'validate num-ok -> -\n'
+        b'validate bool-type -> Expected yes or no\n'
+        b'validate bool-ok -> -\n'
+        b'validate multi-min -> Select at least 2\n'
+        b'validate multi-max -> Select at most 1\n'
+        b'validate multi-option -> Select only available options\n'
+        b'validate multi-type -> Expected selections\n'
+        b'validate external -> -\n'
+        b'initial text text=hi custom= selected=0 multi=\n'
+        b'initial number text=42 custom= selected=0 multi=\n'
+        b'initial bool text=true custom= selected=0 multi=\n'
+        b'initial bool-false text=false custom= selected=0 multi=\n'
+        b'initial none text= custom= selected=0 multi=\n'
+        b'initial choice text=b custom= selected=1 multi=\n'
+        b'initial choice-custom text=zz custom=zz selected=1 multi=\n'
+        b'initial choice-nocustom text=zz custom= selected=0 multi=\n'
+        b'initial multi text= custom= selected=0 multi=a,b\n'
+        b'form-titles Skip/Type your own answer/Continue open=Open link/Open link again finished=I finished enabled=true/false\n'
+        b'toast new=Connected Anthropic as work prefixed=Connected Anthropic none=Connected Anthropic existing=Connected Anthropic sync=integration,model,provider\n'
+        b'has-connected conn=true model=true deprecated=false opencode-only=false unknown=false suggested=true/false\n'
+        b'normalize "https://opencode.ai/console" -> ok:https://opencode.ai/console\n'
+        b'normalize "https://opencode.ai/console///" -> ok:https://opencode.ai/console\n'
+        b'normalize "http://localhost:4000/" -> ok:http://localhost:4000\n'
+        b'normalize "ftp://x.co" -> err:Invalid OpenCode server URL: expected HTTP(S)\n'
+        b'normalize "not-a-url" -> err:Invalid OpenCode server URL: Invalid URL\n'
+        b'normalize "https:///path" -> err:Invalid OpenCode server URL: Invalid URL\n'
+        b'normalize "https://x.co/a/b/" -> ok:https://x.co/a/b\n'
+        b'console-server default=https://opencode.ai/console meta=https://custom.co/console legacy=https://opencode.ai/console legacy-path=https://opencode.ai/console/foo legacy-prefix=https://console.opencode.ai.evil.co\n'
+        b'console-headers plain=authorization=Bearer tok org=authorization=Bearer tok,x-org-id=org1 sso=Sign in with SSO again to use Acme sso-none=Sign in with SSO again to use your OpenCode Console organization signed-out=Reconnect OpenCode Console to continue\n'
+        b'device-code-req https://opencode.ai/console/auth/device/code {"client_id":"opencode-cli","supports_org_scope":true}\n'
+        b'instructions Enter code: ABCD-EFGH verification abs=ok:https://opencode.ai/device?code=ABCD rel=ok:https://opencode.ai/console/device?code=ABCD bad=ok:https://opencode.ai/console/ftp://x.co/device\n'
+        b'device-poll token interval=5000\n'
+        b'device-poll pending interval=5000\n'
+        b'device-poll slow interval=10000\n'
+        b'device-poll failed:Device authorization failed: access_denied interval=5000\n'
+        b'device-token-req https://s.co/auth/device/token {"grant_type":"urn:ietf:params:oauth:grant-type:device_code","device_code":"dc1","client_id":"opencode-cli"}\n'
+        b'refresh-req https://s.co/auth/device/token {"grant_type":"refresh_token","refresh_token":"rt1","client_id":"opencode-cli"}\n'
+        b'revoke-req https://s.co/auth/oauth/revoke token=rt1,token_type_hint=refresh_token,client_id=opencode-cli timeout=5000 poll=300000 jitter=60000\n'
+        b'choose-org scoped=ok:o2/Beta missing=err:OpenCode organization not found: nope first=ok:o1/Alpha none=ok:none\n'
+        b'credential-meta server="https://s.co",accountID="acc1",email="me@x",orgID="o1",orgName="Alpha" label=Alpha personal=server="https://s.co",accountID="a",email="e" label-none=-\n'
+        b'refresh-meta same=server="https://s.co",accountID="acc1",email="me@x",orgID="o1",orgName="Alpha" changed=server="https://s.co",accountID="acc1",email="me@x",orgID="o9",orgName="o9" none=server="https://s.co",accountID="acc1",email="me@x",orgID="o1",orgName="Alpha"\n'
+        b'console-urls config=https://s.co/api/v2/config user=https://s.co/api/user orgs=https://s.co/api/orgs lists-header=x-opencode-instructions-skills env=OPENCODE_API_KEY ids=opencode/device/opencode-cli labels=OpenCode account/API key (service account)\n'
+        b'oauth-form github-copilot/device -> deploymentType:string!,enterpriseUrl:string!\n'
+        b'oauth-form gitlab/pkce -> instanceUrl:string="https://gitlab.com"\n'
+        b'oauth-form snowflake-cortex/key -> account:string!\n'
+        b'oauth-form snowflake-cortex/browser -> account:string!,role:string\n'
+        b'oauth-form litellm/browser -> baseURL:string!\n'
+        b'oauth-form anthropic/browser -> none\n'
+        b'builtins count=25 first=opencode,google-ai-plan,github-copilot,azure,cloudflare-ai-gateway,cloudflare-workers-ai\n'
+        b'builtin opencode name=OpenCode methods=device:OpenCode account,key:API key (service account),env:env connections=1\n'
+        b'builtin google-ai-plan name=Google AI Ultra plan methods=google:Sign in with Google (AI Ultra) connections=0\n'
+        b'builtin github-copilot name=github-copilot methods=device:Login with GitHub Copilot,env:env connections=0\n'
+        b'builtin gitlab name=gitlab methods=pkce:Login with GitLab (OAuth),env:env connections=0\n'
+        b'builtin litellm name=litellm methods=browser:Sign in with LiteLLM,key:LiteLLM API key,env:env connections=0\n'
+        b'builtin snowflake-cortex name=snowflake-cortex methods=key:Paste PAT or bearer token,env:env,browser:Login with Snowflake (External Browser) connections=0\n'
+        b'labels plan=google-ai-plan/Google AI Ultra plan/google/Sign in with Google (AI Ultra) google=Gemini API key/Gemini API key chatgpt=chatgpt-token-sharing/Sign in with ChatGPT claude=Claude Agent/claude-login/Claude Agent dialog=Connect an integration/No integrations available/No integrations found/Sign in required \xe2\x86\x92/Environment only\n'
     ),
     "ococ_artifact_provider": (
         b'empty default=- prompts=true desc=-\n'
