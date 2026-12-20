@@ -148,4 +148,5 @@ members = [
     "prompt_attach",
     "tui_dialogs",
     "provider_zai_venice",
+    "pty",
 ]

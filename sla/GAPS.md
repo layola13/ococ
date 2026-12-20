@@ -3625,3 +3625,70 @@ differences would only show as a one-step channel change.
 Native objdiff is pending bear SA: oracle (3192 lines)
 and dump-sa are verified, the native leg has not run and
 this is not a PASS.
+## AD3-pty-1. Host surface injected through PtHost
+
+lib/pty.ml's host effects (clock, Random.int, /dev/urandom,
+environment, cwd, executable name, Tool_bash.select_shell,
+Global_paths state dir, Message.Identifier.ascending, the
+filesystem, spawn_native/resize_native masters, waitpid,
+kill, fork/create_process, unix sockets) are injected
+through PtHost in sla/crates/pty/src/pty.sla. The oracle runs
+the real lib/pty.ml + real lib/json.ml with stub dependency
+faces (tool_bash/message/global_paths scripted;
+http_server/websocket/machine_link verbatim extractions), a
+C stub for spawn_native/resize_native (socketpair master,
+fake pid, no real spawn), and a scripted fake daemon on a
+real unix socket; the SLA harness mirrors the same scripts
+into PtHost. Json.t maps to JsonT (json crate, json.sla
+unchanged); Json.parse error text is reproduced by a local
+parser (pt_json_parse) because jsonm_parse drops the error.
+Websocket.base64_encode is ws_base64_encode;
+Machine_link.base64_decode and Http_server.trim are local
+verbatim mirrors. Floats in aggregates are u64 IEEE bits
+(G6); exceptions are PtExn values.
+
+## AD3-pty-2. Callbacks and threads modeled synchronously
+
+SLA has no closures: registry on_event and subscriber
+on_data/on_end/on_event are log entries in PtHost.log, with
+per-subscriber failure flags reproducing the raise arms the
+original catches (registry on_event raising is not modeled;
+the original mostly does not catch it). Attachments are
+values; pt_attachment_* / pt_persistent_attachment_*
+perform the closure bodies. Threads are synchronous: the
+daemon poll loop is pt_daemon_poll_tick, the attach pump is
+pt_pump_daemon_attachment (the exited arm's remove lands
+after on_end, matching the oracle's thread order), the
+subscribe drain and owner-loss waiter are recorded state,
+Thread.delay advances the scripted clock, mutexes are
+no-ops. Concurrent ordering beyond the pinned oracle order
+may differ from the original.
+
+## AD3-pty-3. Oracle-unpinned arms (ported, not diffed)
+
+The oracle never really spawns, so these arms are ported
+from source but not pinned by the differential: nonzero /
+signaled exit codes from a real child (WEXITED/WSIGNALED),
+create_pipe_local's successful fork/exec, spawn_daemon
+success and a real daemon start, serve_daemon's accept
+loop, the daemon shutdown op (it _exits), daemon_stop's
+non-already-stopping arm, foreground_process's /proc parse
+success arm (fake pids have no /proc; the fallback is
+pinned), and kill attempts (unobservable on fake pids;
+PtHost.kill_log is not printed). random_token is pinned by
+shape only (64 hex; /dev/urandom is not scriptable on the
+oracle side). Wall-clock fields are scrubbed in both
+outputs; ticket TTLs are pinned relatively (60 / -5 / 1.5).
+pt_float_of_string_opt implements the decimal grammar used
+by jint; float_of_string's hex/inf/nan forms are not fully
+covered. The one_shot timeout arm waits the real 5s on the
+oracle side; the claim timeout arm is not exercised.
+
+## AD3-pty-4. Native objdiff pending
+
+tests/run_pty_objdiff.sh is written (oracle build/run with
+the C stub and fixed env/cwd, dump-sa, chunked build-asm
+native leg) and the oracle (797 lines) and dump-sa legs are
+verified, but the native leg has not been run (bear SA not
+built for this batch) and the harness has not been executed
+against the oracle output. WIP, not PASS.

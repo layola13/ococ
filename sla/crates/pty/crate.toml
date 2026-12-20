@@ -1,0 +1,4 @@
+name = "pty"
+deps = ["str_util", "json", "filename_util", "websocket"]
+entry = "src/pty.sla"
+oracle = "tests/pty_oracle.ml (real lib/pty.ml + real lib/json.ml over tool_bash/message/global_paths scripted and http_server/websocket/machine_link verbatim stub faces; pty_stub.c socketpair spawn_native/resize_native, fake pid, no real spawn; scripted fake daemon on a real unix socket)"
