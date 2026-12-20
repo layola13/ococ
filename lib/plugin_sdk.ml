@@ -622,7 +622,23 @@ type tui_command = {
   slash_name : string option;
   run : string option -> (string list, string) result;
   (* returns toast messages *)
+  run_theme : string option -> Json.t option;
+  (* optional theme request for dispatch_result: either
+     {"name": <theme name>, "document": <v1 theme JSON>} to
+     register+apply, or {"restore": true} to return to the
+     theme active before the plugin applied one *)
 }
+
+let default_tui_command ~key =
+  {
+    key;
+    id = None;
+    title = None;
+    description = None;
+    slash_name = None;
+    run = (fun _ -> Ok []);
+    run_theme = (fun _ -> None);
+  }
 
 type tui_plugin = {
   id : string;
@@ -733,7 +749,7 @@ let serve_tui (plugin : tui_plugin) =
                      | Ok toasts ->
                          emit
                            (Json.Object
-                              [
+                              ([
                                 ("type", Json.String "dispatch_result");
                                 ( "toasts",
                                   Json.Array
@@ -746,7 +762,11 @@ let serve_tui (plugin : tui_plugin) =
                                            ])
                                        toasts) );
                                 ("slotTexts", slot_texts_json);
-                              ])
+                              ]
+                              @
+                              match command.run_theme input with
+                              | Some theme -> [ ("theme", theme) ]
+                              | None -> []))
                      | Error message ->
                          emit
                            (Json.Object

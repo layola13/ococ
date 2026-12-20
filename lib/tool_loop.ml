@@ -193,6 +193,19 @@ let names = List.map (fun definition -> definition.name) registry
 
 let find name = List.find_opt (fun definition -> definition.name = name) registry
 
+(* Plugin session/context hook tool-description overrides: the
+   host sets these from the edited context event each turn
+   (empty = built-in descriptions). Generic: no plugin-specific
+   knowledge here. *)
+let description_overrides : (string * string) list ref = ref []
+
+let set_description_overrides overrides = description_overrides := overrides
+
+let effective_description (definition : definition) =
+  Option.value
+    (List.assoc_opt definition.name !description_overrides)
+    ~default:definition.description
+
 (* runner/llm.ts: appended as an assistant message on the final
    step of the agent's step allowance. *)
 let max_steps_prompt =

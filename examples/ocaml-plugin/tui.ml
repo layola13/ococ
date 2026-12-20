@@ -7,7 +7,7 @@ let () =
       commands =
         [
           {
-            key = "example.hello";
+            (default_tui_command ~key:"example.hello") with
             id = Some "example.hello";
             title = Some "Hello";
             description = None;

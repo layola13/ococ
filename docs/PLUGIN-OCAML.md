@@ -107,3 +107,20 @@ the entry and the OCaml layout above — never silently
 skipped, and Bun/Node is never spawned. There is no legacy
 JS runtime and no escape hatch; `.ml` sources fail with a
 compile-first error.
+
+## session/context hook and plugin themes
+
+The `session`/`context` hook is wired at system-prompt assembly:
+the event is `{sessionID, agent, system: [parts], tools:
+[{name, description}]}` with base tool descriptions. Returning
+edited `system` replaces the assembled parts; edited tool
+descriptions become request overrides (an unchanged reply clears
+earlier overrides). See `plugins/codex-skin/` for a complete
+independent plugin using it.
+
+A TUI plugin command may also return a theme request in
+`dispatch_result`: `{"theme": {"name": ..., "document": <v1
+theme JSON>}}` registers and applies the theme;
+`{"theme": {"restore": true}}` returns to the theme active
+before the plugin applied one. In the OCaml SDK this is the
+`run_theme` field of `tui_command` (see `default_tui_command`).

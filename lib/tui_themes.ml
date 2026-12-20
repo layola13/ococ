@@ -895,6 +895,17 @@ let set_custom_themes registry themes =
 
 let set_system_theme registry system = { registry with system }
 
+(* Plugin theme request: add/replace one custom theme without
+   dropping the discovered customs. *)
+let register_custom_theme registry name document =
+  if is_theme_source document then
+    {
+      registry with
+      custom =
+        (name, document) :: List.remove_assoc name registry.custom;
+    }
+  else registry
+
 let all_names registry =
   let names =
     builtin_v1_names @ [ "opencode"; "opencode-classic" ]

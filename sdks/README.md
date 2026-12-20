@@ -99,3 +99,10 @@ slotTexts, error?}`), `slot_render_result` (`{slotTexts}`),
 - Flush after every line.
 - Ship the built executable as `server` and/or `tui` in the
   plugin directory, executable bit set.
+
+TUI `dispatch_result` may carry `theme`: `{"name": ..., "document":
+<v1 theme JSON>}` registers+applies a theme, `{"restore": true}`
+restores the previous one. The server `session/context` hook event
+is `{sessionID, agent, system: [parts], tools: [{name,
+description}]}`; edited system/tool descriptions are applied to
+the model request.

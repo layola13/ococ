@@ -1300,7 +1300,7 @@ type hooks = {
     (Tui_plugin_js.dialog_request -> Json.t) ->
     string ->
     string option ->
-    string list;
+    string list * Json.t option;
   on_plugin_panel_close : unit -> unit;
   (* slot re-render with the real panel-host input; returns
      fresh claim texts + focus/close/toggle events *)
@@ -1387,7 +1387,7 @@ let default_hooks =
               (Tui_feature.message_copy_text message)
         | None -> false);
     on_plugin_action = (fun _ -> Ok None);
-    on_plugin_command = (fun _ _ _ -> []);
+    on_plugin_command = (fun _ _ _ -> ([], None));
     on_plugin_panel_close = (fun () -> ());
     on_plugin_slots = (fun _ -> ([], []));
     on_diff_source = (fun _ _ -> ([], None));
@@ -2402,6 +2402,7 @@ let run ?agent ?model ?provider ?variant ?directory ?color_enabled
        dialog paints with the data already in state, the refresh
        lands on an idle tick like the original's reactive stores.
        Requests coalesce: one build in flight, one rerun queued. *)
+    let plugin_theme_previous : string option ref = ref None in
     let refresh_mutex = Mutex.create () in
     let refresh_running = ref false in
     let refresh_queued = ref false in
@@ -3276,7 +3277,41 @@ let run ?agent ?model ?provider ?variant ?directory ?color_enabled
                  | None -> (rest, None)
                in
                let on_dialog = plugin_dialog_answer in
-               let toasts = hooks.on_plugin_command on_dialog id input in
+               let toasts, theme_request =
+                 hooks.on_plugin_command on_dialog id input
+               in
+               (* Generic plugin theme request (dispatch_result
+                  theme): register+apply a v1 theme document, or
+                  restore the theme active before a plugin applied
+                  one. *)
+               (match theme_request with
+                | Some (Json.Object fields) -> (
+                    match
+                      ( List.assoc_opt "name" fields,
+                        List.assoc_opt "document" fields,
+                        List.assoc_opt "restore" fields )
+                    with
+                    | Some (Json.String name), Some document, _ ->
+                        if !plugin_theme_previous = None then
+                          plugin_theme_previous :=
+                            Some !state.Tui_app.theme_name;
+                        state :=
+                          Tui_app.set_themes !state
+                            (Tui_themes.register_custom_theme
+                               !state.Tui_app.themes name document);
+                        let next, _ = Tui_app.set_theme !state name in
+                        state := next
+                    | _, _, Some (Json.Bool true) -> (
+                        match !plugin_theme_previous with
+                        | Some previous ->
+                            plugin_theme_previous := None;
+                            let next, _ =
+                              Tui_app.set_theme !state previous
+                            in
+                            state := next
+                        | None -> ())
+                    | _ -> ())
+                | _ -> ());
                refresh ();
                (match toasts with
                 | [] -> ()

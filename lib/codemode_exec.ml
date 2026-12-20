@@ -6228,7 +6228,12 @@ let registry_entries ?(mode = Codemode.plain_mode) ?(input_schemas = [])
                ~persistent:subagent_join ()
            else if d.name = "opencode_artifact_create" then
              Option.value artifact_description ~default:d.description
-           else Option.value d.codemode_description ~default:d.description)
+           else
+             Option.value
+               (List.assoc_opt d.name !Tool_loop.description_overrides)
+               ~default:
+                 (Option.value d.codemode_description
+                    ~default:d.description))
         ~namespace_description:
           (match d.namespace with
           | Some namespace ->

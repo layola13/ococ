@@ -4951,7 +4951,7 @@ let tui_plugin_dispatch_hook :
     ((Tui_plugin_js.dialog_request -> Json.t) ->
      string ->
      string option ->
-     string list)
+     string list * Json.t option)
     option
     ref =
   ref None
@@ -5793,12 +5793,79 @@ let system_parts_for ?directory ?session ctx agent =
     | Some texts -> [ texts.Agent.active ]
     | None -> []
   in
-  Agent.system_parts
-    ~default_prompt:(System_prompt.make Tool_loop.names)
-    agent
-    ~initial_instructions:
-      (mcp_instructions @ reference_instructions @ skill_instructions
-       @ discovery @ builtins @ agent_instructions)
+  let parts =
+    Agent.system_parts
+      ~default_prompt:(System_prompt.make Tool_loop.names)
+      agent
+      ~initial_instructions:
+        (mcp_instructions @ reference_instructions @ skill_instructions
+         @ discovery @ builtins @ agent_instructions)
+  in
+  (* session/context plugin hook (hooks.ts): plugins may rewrite
+     the assembled system parts and the tool descriptions shown
+     to the model. The event carries base descriptions; overrides
+     are the diff, so an unchanged reply clears any earlier
+     override. Generic host wiring only. *)
+  match ctx.plugin_wiring with
+  | Some wiring
+    when Plugin_wiring.has_hook_point wiring ~domain:"session"
+           ~name:"context" -> (
+      let event =
+        Json.Object
+          [
+            ( "sessionID",
+              match session with
+              | Some session -> Json.String session.Session.id
+              | None -> Json.Null );
+            ("agent", Json.String agent.Agent.id);
+            ( "system",
+              Json.Array (List.map (fun part -> Json.String part) parts) );
+            ( "tools",
+              Json.Array
+                (List.map
+                   (fun (definition : Tool_loop.definition) ->
+                     Json.Object
+                       [
+                         ("name", Json.String definition.name);
+                         ( "description",
+                           Json.String definition.description );
+                       ])
+                   Tool_loop.registry) );
+          ]
+      in
+      match
+        Plugin_wiring.trigger wiring ~domain:"session" ~name:"context"
+          event
+      with
+      | Error _ -> parts
+      | Ok edited ->
+          let parts =
+            match Json.find "system" edited with
+            | Some (Json.Array items) ->
+                List.filter_map
+                  (function Json.String part -> Some part | _ -> None)
+                  items
+            | _ -> parts
+          in
+          (match Json.find "tools" edited with
+           | Some (Json.Array items) ->
+               Tool_loop.set_description_overrides
+                 (List.filter_map
+                    (fun item ->
+                      match (Json.find "name" item, Json.find "description" item)
+                      with
+                      | Some (Json.String name), Some (Json.String description)
+                        -> (
+                          match Tool_loop.find name with
+                          | Some definition
+                            when definition.description <> description ->
+                              Some (name, description)
+                          | _ -> None)
+                      | _ -> None)
+                    items)
+           | _ -> Tool_loop.set_description_overrides []);
+          parts)
+  | _ -> parts
 
 (* One provider turn through Runner_routing: model selection
    (explicit, agent, history, configured, free default), credential
@@ -17522,7 +17589,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                 (fun () ->
                   match !tui_plugin_dispatch_hook with
                   | Some dispatch -> dispatch on_dialog id input
-                  | None -> []));
+                  | None -> ([], None)));
           on_service_restart =
             (fun () ->
               match
@@ -25446,16 +25513,17 @@ let () =
             tui_plugin_hosts None
         in
         match host with
-        | None -> []
+        | None -> ([], None)
         | Some loaded -> (
             match
               Tui_plugin_js.dispatch ~on_dialog loaded ~id ?input ()
             with
             | Ok toasts ->
-                List.map
-                  (fun (toast : Tui_plugin_js.toast) -> toast.message)
-                  toasts
-            | Error message -> [ message ]));
+                ( List.map
+                    (fun (toast : Tui_plugin_js.toast) -> toast.message)
+                    toasts,
+                  loaded.pending_theme )
+            | Error message -> ([ message ], None)));
   plugin_action_hook :=
     Some
       (fun ctx command ->

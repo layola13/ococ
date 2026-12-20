@@ -126,6 +126,7 @@ type loaded = {
   mutable dialog_centered : bool;
   mutable panel_state : (string * string) option; (* name, presentation *)
   mutable panel_events : panel_event list;
+  mutable pending_theme : Json.t option;
   toasts : toast list;
   slots : string list; (* "placement:path" claims *)
   mutable slot_texts : (string * string * string) list;
@@ -653,6 +654,7 @@ let load ?(version = "2.5.1") entry =
                        dialog_centered = !dialog_centered;
                        panel_state = None;
                        panel_events = [];
+                       pending_theme = None;
                        toasts =
                          toasts_of_json
                            (Option.value
@@ -947,6 +949,7 @@ let dispatch ?on_dialog loaded ~id ?input () =
       (match List.assoc_opt "modes" fields with
        | Some modes -> loaded.modes <- strings_of_json modes
        | None -> ());
+      loaded.pending_theme <- List.assoc_opt "theme" fields;
       let toasts =
         toasts_of_json
           (Option.value (List.assoc_opt "toasts" fields) ~default:Json.Null)
