@@ -1259,22 +1259,31 @@ fn po_cache_take(bp: &PoBreakpoints) -> bool {
     return true;
 }
 
+// Split into subfunctions to stay under the 5000-instruction fn-size
+// limit: the Option<Json>/Vec<JsonField> copy+drop glue expanded the
+// single-function form to 5316 SA instructions. Semantics unchanged:
+// take is still checked before any field is built.
+fn po_cache_control_obj(ttl: Option<Str>) -> Json {
+    let fields: Vec<JsonField> = Vec::new();
+    fields.push(po_field1(po_s("type"), Json::Text(po_s("ephemeral"))));
+    match ttl {
+        Some(t) => { fields.push(po_field1(po_s("ttl"), Json::Text(t))); },
+        None => { }
+    }
+    return Json::Obj(fields);
+}
+
+fn po_cache_control_some(bp: &PoBreakpoints, h: PoHint) -> Option<Json> {
+    if !po_cache_take(bp) {
+        return None;
+    };
+    return Some(po_cache_control_obj(h.ttl));
+}
+
 fn po_cache_control(bp: &PoBreakpoints, hint: Option<PoHint>) -> Option<Json> {
     return match hint {
         None => { None },
-        Some(h) => {
-            if !po_cache_take(bp) {
-                None
-            } else {
-                let fields: Vec<JsonField> = Vec::new();
-                fields.push(po_field1(po_s("type"), Json::Text(po_s("ephemeral"))));
-                match h.ttl {
-                    Some(ttl) => { fields.push(po_field1(po_s("ttl"), Json::Text(ttl))); },
-                    None => { }
-                }
-                Some(Json::Obj(fields))
-            }
-        }
+        Some(h) => { po_cache_control_some(bp, h) }
     };
 }
 
