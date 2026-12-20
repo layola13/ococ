@@ -1,4 +1,4 @@
 name = "tui_sidebar"
-deps = ["str_util", "json", "tui_theme"]
+deps = ["str_util", "json", "tui_theme", "global_paths", "float_bits_util"]
 entry = "src/tui_sidebar.sla"
-oracle = "lib/tui_sidebar.ml (sidebar layout/render: width clamps, wrap, money/group_thousands, todo/mcp sections, context/limit sections, onboarding, scroll/hit; oracle_src copies of lib/json.ml, lib/tui.ml, lib/tui_theme.ml, lib/global_paths.ml; Tui_util.truncate_file_path stubbed from lib/tui_util.ml)"
+oracle = "lib/tui_sidebar.ml (sidebar layout/render: width clamps, wrap, money/group_thousands, todo/mcp sections, context/limit sections, onboarding, scroll/hit; session tabs model incl. JSON storage cores and env paths; vertical/horizontal tab rendering, marquee, hit tests; composer state/render; oracle_src copies of lib/json.ml, lib/tui_theme.ml, lib/global_paths.ml, lib/tui_sidebar.ml and narrow faces of lib/tui_util.ml (string_width/take_width/truncate_file_path) and lib/tui.ml (text_width/truncate/pad))"

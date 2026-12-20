@@ -1,0 +1,2075 @@
+// Differential harness for tui_sidebar: mirrors
+// oracle_tui_sidebar.ml case-for-case. Rendered lines print
+// with ESC shown as <ESC> and newline as <NL>; floats print
+// as unsigned IEEE bits where the float itself is the payload.
+// File-backed storage probes run through the scripted-read
+// seam: the harness feeds the same file contents the oracle
+// writes to temp files and prints the JSON a save produces.
+@import "../src/tui_sidebar.sla";
+@import "../../float_bits_util/src/float_bits_util.sla";
+
+fn h_s(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn h_line(label: string, payload: Str) {
+    str_println(str_cat(str_cat(h_s(label), h_s(":")), payload));
+}
+
+fn h_line_s(label: Str, payload: Str) {
+    str_println(str_cat(str_cat(label, h_s(":")), payload));
+}
+
+fn h_esc(s: Str) -> Str {
+    let out: Str = h_s("");
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 27 {
+            out = str_cat(out, h_s("<ESC>"));
+        } else if b == 10 {
+            out = str_cat(out, h_s("<NL>"));
+        } else {
+            out = str_cat(out, str_sub(s, i, 1));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_lines(label: string, lines: Vec<Str>) {
+    let prefix: Str = h_s(label);
+    h_line_s(prefix, str_cat(h_s("count="), tsb_i64_str(len(lines))));
+    let i: i64 = 0;
+    while i < len(lines) {
+        h_line_s(tsb_cat4(prefix, h_s("["), tsb_i64_str(i), h_s("]")), h_esc(lines[i]));
+        i = i + 1;
+    }
+}
+
+fn h_b(v: bool) -> Str {
+    if v { return h_s("true"); };
+    return h_s("false");
+}
+
+fn h_i(v: i64) -> Str {
+    return tsb_i64_str(v);
+}
+
+fn h_u64(v: u64) -> Str {
+    if v == 0 { return h_s("0"); };
+    let digits: Vec<u8> = Vec::new();
+    let n: u64 = v;
+    while n > 0 {
+        digits.push((48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_bits(f: f64) -> Str {
+    return h_u64(f64_to_bits(f));
+}
+
+fn h_opt_i(v: Option<i64>) -> Str {
+    return match v {
+        Some(n) => { h_i(n) },
+        None => { h_s("-") }
+    };
+}
+
+fn h_opt_s(v: Option<Str>) -> Str {
+    return match v {
+        Some(s) => { h_esc(s) },
+        None => { h_s("-") }
+    };
+}
+
+fn h_sb() -> TsbSidebar {
+    return tsb_create_sidebar(true, h_s("Untitled session"), false, None, None, f64_to_bits(0.0), None, false, Vec::new(), true, Vec::new(), true, false, 0, None, tsb_default_colors(), true);
+}
+
+fn h_mcp5() -> Vec<TsbMcpServer> {
+    let out: Vec<TsbMcpServer> = Vec::new();
+    out.push(TsbMcpServer { name: h_s("alpha"), status: TsbMcpStatus::Connected });
+    out.push(TsbMcpServer { name: h_s("beta-server-with-long-name"), status: TsbMcpStatus::PendingMcp });
+    out.push(TsbMcpServer { name: h_s("gamma"), status: TsbMcpStatus::Failed });
+    out.push(TsbMcpServer { name: h_s("delta"), status: TsbMcpStatus::Disabled });
+    out.push(TsbMcpServer { name: h_s("epsilon"), status: TsbMcpStatus::NeedsAuth });
+    return out;
+}
+
+fn h_todo5() -> Vec<TsbTodo> {
+    let out: Vec<TsbTodo> = Vec::new();
+    out.push(TsbTodo { content: h_s("First task"), status: TsbTodoStatus::Pending });
+    out.push(TsbTodo { content: h_s("Second task with a much longer description that wraps around"), status: TsbTodoStatus::InProgress });
+    out.push(TsbTodo { content: h_s("Third"), status: TsbTodoStatus::Completed });
+    out.push(TsbTodo { content: h_s("Fourth cancelled item"), status: TsbTodoStatus::Cancelled });
+    out.push(TsbTodo { content: h_s("Multi\nline\ncontent"), status: TsbTodoStatus::Pending });
+    return out;
+}
+
+fn h_full_sidebar(color_enabled: bool) -> TsbSidebar {
+    let s: TsbSidebar = h_sb();
+    s.title = h_s("Fix the parser");
+    s.tokens = Some(123456);
+    s.percent = Some(42);
+    s.cost_bits = f64_to_bits(1.25);
+    s.limit_left_bits = Some(f64_to_bits(9.5));
+    let mcp: Vec<TsbMcpServer> = Vec::new();
+    mcp.push(TsbMcpServer { name: h_s("github"), status: TsbMcpStatus::Connected });
+    mcp.push(TsbMcpServer { name: h_s("linear"), status: TsbMcpStatus::Failed });
+    s.mcp = mcp;
+    let todos: Vec<TsbTodo> = Vec::new();
+    todos.push(TsbTodo { content: h_s("Write code"), status: TsbTodoStatus::Completed });
+    todos.push(TsbTodo { content: h_s("Run tests"), status: TsbTodoStatus::InProgress });
+    s.todos = todos;
+    s.directory = Some(h_s("~/proj:main"));
+    s.color_enabled = color_enabled;
+    return s;
+}
+
+fn h_layout_fit() {
+    h_line("const.sidebar_width", h_i(tsb_sidebar_width()));
+    h_line("const.tabs_compact_width", h_i(tsb_tabs_compact_width()));
+    h_line("const.tabs_compact_breakpoint", h_i(tsb_tabs_compact_breakpoint()));
+    h_line("const.sidebar_max_width", h_i(tsb_sidebar_max_width()));
+    h_line("const.content_min_width", h_i(tsb_content_min_width()));
+    h_line("const.content_preferred_width", h_i(tsb_content_preferred_width()));
+    h_line("const.panel_split_min_width", h_i(tsb_panel_split_min_width()));
+    let totals: Vec<i64> = Vec::new();
+    totals.push(0); totals.push(41); totals.push(42); totals.push(105);
+    totals.push(106); totals.push(107); totals.push(200);
+    let i: i64 = 0;
+    while i < len(totals) {
+        h_line_s(str_cat(h_s("fit.default."), h_i(totals[i])), h_b(tsb_tabs_fit_vertically(tsb_sidebar_width(), totals[i])));
+        i = i + 1;
+    }
+    let fw: Vec<i64> = Vec::new();
+    let ft: Vec<i64> = Vec::new();
+    fw.push(10); ft.push(73);
+    fw.push(10); ft.push(74);
+    fw.push(100); ft.push(163);
+    fw.push(100); ft.push(164);
+    fw.push(0); ft.push(64);
+    let j: i64 = 0;
+    while j < len(fw) {
+        h_line_s(tsb_cat4(h_s("fit."), h_i(fw[j]), h_s("."), h_i(ft[j])), h_b(tsb_tabs_fit_vertically(fw[j], ft[j])));
+        j = j + 1;
+    }
+}
+
+fn h_layout_clamp() {
+    let cw: Vec<i64> = Vec::new();
+    let ct: Vec<i64> = Vec::new();
+    cw.push(42); ct.push(200);
+    cw.push(100); ct.push(200);
+    cw.push(1); ct.push(200);
+    cw.push(0); ct.push(200);
+    cw.push(-5); ct.push(200);
+    cw.push(42); ct.push(42);
+    cw.push(42); ct.push(30);
+    cw.push(72); ct.push(116);
+    cw.push(73); ct.push(116);
+    cw.push(10); ct.push(50);
+    cw.push(5); ct.push(48);
+    cw.push(6); ct.push(49);
+    cw.push(42); ct.push(0);
+    cw.push(42); ct.push(-10);
+    cw.push(200); ct.push(1000);
+    let k: i64 = 0;
+    while k < len(cw) {
+        h_line_s(tsb_cat4(h_s("clamp_tabs."), h_i(cw[k]), h_s("."), h_i(ct[k])), h_i(tsb_clamp_tabs_width(cw[k], ct[k])));
+        k = k + 1;
+    }
+    let pw: Vec<i64> = Vec::new();
+    let pt: Vec<i64> = Vec::new();
+    pw.push(42); pt.push(200);
+    pw.push(10); pt.push(100);
+    pw.push(100); pt.push(100);
+    pw.push(24); pt.push(48);
+    pw.push(23); pt.push(48);
+    pw.push(1); pt.push(10);
+    pw.push(50); pt.push(30);
+    pw.push(30); pt.push(61);
+    pw.push(0); pt.push(0);
+    pw.push(5); pt.push(1);
+    pw.push(100); pt.push(88);
+    pw.push(100); pt.push(87);
+    pw.push(-3); pt.push(100);
+    pw.push(60); pt.push(119);
+    pw.push(60); pt.push(120);
+    let m: i64 = 0;
+    while m < len(pw) {
+        h_line_s(tsb_cat4(h_s("clamp_pane."), h_i(pw[m]), h_s("."), h_i(pt[m])), h_i(tsb_clamp_pane_width(pw[m], pt[m])));
+        m = m + 1;
+    }
+}
+
+fn h_layout() {
+    h_layout_fit();
+    h_layout_clamp();
+}
+
+fn h_text_case(name: string, s: Str) {
+    let name_s: Str = h_s(name);
+    h_line_s(str_cat(h_s("width."), name_s), h_i(tsb_text_width(s)));
+    let ws: Vec<i64> = Vec::new();
+    ws.push(-1); ws.push(0); ws.push(1); ws.push(2); ws.push(3); ws.push(5); ws.push(10);
+    let i: i64 = 0;
+    while i < len(ws) {
+        h_line_s(tsb_cat4(h_s("truncate."), name_s, h_s("."), h_i(ws[i])), h_esc(tsb_truncate(ws[i], s)));
+        i = i + 1;
+    }
+    let ps: Vec<i64> = Vec::new();
+    ps.push(0); ps.push(1); ps.push(3); ps.push(8);
+    let j: i64 = 0;
+    while j < len(ps) {
+        h_line_s(tsb_cat4(h_s("pad."), name_s, h_s("."), h_i(ps[j])), h_esc(tsb_pad(ps[j], s)));
+        j = j + 1;
+    }
+}
+
+fn h_bytes3(a: i64, b: i64, c: i64) -> Str {
+    let v: Vec<u8> = Vec::new();
+    v.push(a as u8); v.push(b as u8); v.push(c as u8);
+    return str_from_vec(v);
+}
+
+fn h_bytes2(a: i64, b: i64) -> Str {
+    let v: Vec<u8> = Vec::new();
+    v.push(a as u8); v.push(b as u8);
+    return str_from_vec(v);
+}
+
+fn h_bytes4(a: i64, b: i64, c: i64, d: i64) -> Str {
+    let v: Vec<u8> = Vec::new();
+    v.push(a as u8); v.push(b as u8); v.push(c as u8); v.push(d as u8);
+    return str_from_vec(v);
+}
+
+fn h_byte1(a: i64) -> Str {
+    let v: Vec<u8> = Vec::new();
+    v.push(a as u8);
+    return str_from_vec(v);
+}
+
+fn h_texts() {
+    h_text_case("empty", h_s(""));
+    h_text_case("ascii", h_s("abc"));
+    h_text_case("cjk", h_s("中文测试"));
+    h_text_case("emoji", h_s("😀"));
+    h_text_case("combining", str_cat(h_s("e"), h_bytes2(204, 129)));
+    h_text_case("zwj", h_s("👨‍👩‍👧"));
+    h_text_case("flag", h_s("🇺🇸"));
+    h_text_case("keycap", h_s("1️⃣"));
+    h_text_case("vs16", h_s("❤️"));
+    let esc_s: Str = h_byte1(27);
+    h_text_case("ansi", tsb_cat4(esc_s, h_s("[31mred"), esc_s, h_s("[0m")));
+    let bel_s: Str = h_byte1(7);
+    h_text_case("ansi_osc", tsb_cat5(esc_s, h_s("]8;;http://x"), bel_s, h_s("link"), tsb_cat3(esc_s, h_s("]8;;"), bel_s)));
+    h_text_case("tab", h_s("a\tb"));
+    let invb: Vec<u8> = Vec::new();
+    invb.push(255); invb.push(254); invb.push(97);
+    h_text_case("invalid", str_from_vec(invb));
+    h_text_case("spinner", h_s("⠋⠙⠹"));
+    h_text_case("glyphs", h_s("▼▶•✓"));
+    h_text_case("branch", h_s("⎇"));
+    h_text_case("search", h_s("⌕"));
+    h_text_case("ellipsis", h_s("…"));
+    h_text_case("fullwidth", h_s("ＡＢ"));
+    h_text_case("jamo", str_cat(h_bytes3(225, 132, 128), h_bytes3(225, 133, 161)));
+    h_text_case("mixed", h_s("a😀b"));
+    h_text_case("zwsp", str_cat(str_cat(h_s("a"), h_bytes3(226, 128, 139)), h_s("b")));
+    h_text_case("copy", h_bytes3(226, 167, 137));
+    let ctrlb: Vec<u8> = Vec::new();
+    ctrlb.push(97); ctrlb.push(1); ctrlb.push(98);
+    h_text_case("ctrl", str_from_vec(ctrlb));
+    let delb: Vec<u8> = Vec::new();
+    delb.push(97); delb.push(127); delb.push(98);
+    h_text_case("del", str_from_vec(delb));
+    h_text_case("nbsp", str_cat(str_cat(h_s("a"), h_bytes2(194, 160)), h_s("b")));
+    h_text_case("skin", h_s("👍🏽"));
+    h_text_case("half", h_s("ｱｲ"));
+    h_text_case("arabic", h_s("مرحبا"));
+    h_text_case("hebrew_comb", h_bytes4(215, 169, 214, 176));
+    h_text_case("indic", str_cat(str_cat(h_bytes3(224, 164, 149), h_bytes3(224, 165, 141)), h_bytes3(224, 164, 183)));
+    h_text_case("ri3", h_s("🇦🇧🇨"));
+    h_text_case("hangul", h_s("한글"));
+    h_text_case("vs15", h_s("❤︎"));
+    h_text_case("esc_only", tsb_cat4(esc_s, h_s("[1m"), esc_s, h_s("[0m")));
+}
+
+fn h_wrap_case(name: string, s: Str, skip_w1: bool) {
+    let name_s: Str = h_s(name);
+    let ws: Vec<i64> = Vec::new();
+    ws.push(-1); ws.push(0);
+    if !skip_w1 { ws.push(1); };
+    ws.push(3); ws.push(5); ws.push(10);
+    let i: i64 = 0;
+    while i < len(ws) {
+        let wl: Str = tsb_cat4(h_s("wrap."), name_s, h_s("."), h_i(ws[i]));
+        h_line_s(wl, str_cat(h_s("count="), h_i(len(tsb_wrap(ws[i], s)))));
+        let lines: Vec<Str> = tsb_wrap(ws[i], s);
+        let k: i64 = 0;
+        while k < len(lines) {
+            h_line_s(tsb_cat4(wl, h_s("["), h_i(k), h_s("]")), h_esc(lines[k]));
+            k = k + 1;
+        }
+        let cl: Str = tsb_cat4(h_s("wrap_chars."), name_s, h_s("."), h_i(ws[i]));
+        let clines: Vec<Str> = tsb_wrap_chars(ws[i], s);
+        h_line_s(cl, str_cat(h_s("count="), h_i(len(clines))));
+        let m: i64 = 0;
+        while m < len(clines) {
+            h_line_s(tsb_cat4(cl, h_s("["), h_i(m), h_s("]")), h_esc(clines[m]));
+            m = m + 1;
+        }
+        i = i + 1;
+    }
+}
+
+fn h_wraps() {
+    h_wrap_case("empty", h_s(""), false);
+    h_wrap_case("hello", h_s("hello world foo"), false);
+    h_wrap_case("doublespace", h_s("a  b"), false);
+    h_wrap_case("nl_only", h_s("\n"), false);
+    h_wrap_case("nl_gaps", h_s("x\n\ny"), false);
+    h_wrap_case("longword", h_s("abcdefghijklmnop"), false);
+    h_wrap_case("cjk_words", h_s("中文 测试 中文测试中文"), true);
+    h_wrap_case("trailing", h_s("abc "), false);
+    h_wrap_case("leading", h_s(" abc"), false);
+    h_wrap_case("exact", h_s("abcde fghij"), false);
+    h_wrap_case("mixed_long", h_s("hi abcdefghij there"), false);
+    h_wrap_case("emoji_words", h_s("😀😀 😀"), true);
+    h_wrap_case("spaces", h_s("   "), false);
+    h_wrap_case("nl_words", h_s("one two\nthree four five"), false);
+    let esc_s: Str = h_byte1(27);
+    h_wrap_case("ansi_word", tsb_cat4(esc_s, h_s("[31mred"), esc_s, h_s("[0m plain")), false);
+}
+
+fn h_money_group() {
+    let ns: Vec<i64> = Vec::new();
+    ns.push(0); ns.push(1); ns.push(12); ns.push(123); ns.push(1234);
+    ns.push(12345); ns.push(123456); ns.push(1234567); ns.push(12345678);
+    ns.push(-1); ns.push(-12); ns.push(-123); ns.push(-1234); ns.push(-1234567);
+    ns.push(1000); ns.push(1000000); ns.push(999); ns.push(100);
+    ns.push(0 - 4611686018427387904); ns.push(4611686018427387903);
+    let i: i64 = 0;
+    while i < len(ns) {
+        h_line_s(str_cat(h_s("group."), h_i(ns[i])), tsb_group_thousands(ns[i]));
+        i = i + 1;
+    }
+    h_line("money.zero", tsb_money(0.0));
+    h_line("money.negzero", tsb_money(-0.0));
+    h_line("money.one25", tsb_money(1.25));
+    h_line("money.big", tsb_money(1234.5));
+    h_line("money.neg", tsb_money(-5.5));
+    h_line("money.r004", tsb_money(0.004));
+    h_line("money.r005", tsb_money(0.005));
+    h_line("money.r015", tsb_money(0.015));
+    h_line("money.r2675", tsb_money(2.675));
+    h_line("money.r999", tsb_money(999999.999));
+    h_line("money.negcent", tsb_money(-0.01));
+    h_line("money.million", tsb_money(1000000.0));
+    h_line("money.third", tsb_money(0.30000000000000004));
+    h_line("money.half", tsb_money(0.5));
+    h_line("money.r125", tsb_money(1.005));
+    h_line("money.r235", tsb_money(2.345));
+    h_line("money.neg_half", tsb_money(-0.005));
+    h_line("money.small", tsb_money(0.001));
+    h_line("money.big2", tsb_money(123456789.12));
+    h_line("money.r045", tsb_money(0.045));
+    h_line("money.r055", tsb_money(0.055));
+    h_line("money.r065", tsb_money(0.065));
+    h_line("money.r075", tsb_money(0.075));
+    h_line("money.r085", tsb_money(0.085));
+    h_line("money.r095", tsb_money(0.095));
+    h_line("money.neg999", tsb_money(-999.999));
+    h_line("money.inf", tsb_money(f64_from_bits(9218868437227405312)));
+    h_line("money.neginf", tsb_money(f64_from_bits(18442240474082181120)));
+    h_line("money.nan", tsb_money(f64_from_bits(9221120237041090560)));
+    h_line("money.huge", tsb_money(f64_from_bits(4856626798678024192)));
+    h_line("money.huge2", tsb_money(f64_from_bits(4906019910204099648)));
+    h_line("money.wrap62", tsb_money(f64_from_bits(4856141406201058427)));
+    h_line("money.tiny", tsb_money(f64_from_bits(20240225330731)));
+    h_line("money.submin", tsb_money(f64_from_bits(1)));
+}
+
+fn h_markers() {
+    h_line("todo_marker.pending", tsb_todo_marker(TsbTodoStatus::Pending));
+    h_line("todo_marker.in_progress", tsb_todo_marker(TsbTodoStatus::InProgress));
+    h_line("todo_marker.completed", tsb_todo_marker(TsbTodoStatus::Completed));
+    h_line("todo_marker.cancelled", tsb_todo_marker(TsbTodoStatus::Cancelled));
+    h_line("mcp_label.connected", tsb_mcp_status_label(TsbMcpStatus::Connected));
+    h_line("mcp_label.pending", tsb_mcp_status_label(TsbMcpStatus::PendingMcp));
+    h_line("mcp_label.failed", tsb_mcp_status_label(TsbMcpStatus::Failed));
+    h_line("mcp_label.disabled", tsb_mcp_status_label(TsbMcpStatus::Disabled));
+    h_line("mcp_label.needs_auth", tsb_mcp_status_label(TsbMcpStatus::NeedsAuth));
+}
+
+fn h_tfp_case(name: string, p: Str) {
+    let name_s: Str = h_s(name);
+    let ws: Vec<i64> = Vec::new();
+    ws.push(-1); ws.push(0); ws.push(1); ws.push(2); ws.push(5); ws.push(10); ws.push(38); ws.push(100);
+    let i: i64 = 0;
+    while i < len(ws) {
+        h_line_s(tsb_cat4(h_s("tfp."), name_s, h_s("."), h_i(ws[i])), h_esc(tsb_truncate_file_path(p, ws[i])));
+        i = i + 1;
+    }
+}
+
+fn h_tfp() {
+    h_tfp_case("empty", h_s(""));
+    h_tfp_case("root", h_s("/"));
+    h_tfp_case("one", h_s("/a"));
+    h_tfp_case("deep", h_s("/a/b/c/d/e/f/g/h/i/j"));
+    h_tfp_case("home", h_s("~/proj:main"));
+    h_tfp_case("drive", h_s("C:\\Users\\x\\file.txt"));
+    h_tfp_case("drive_fwd", h_s("D:/x/y/z/w/v/u/t/s"));
+    h_tfp_case("unc", h_s("\\\\host\\share\\dir\\file"));
+    h_tfp_case("unc_fwd", h_s("//host/share/dir/file.txt"));
+    h_tfp_case("rel", h_s("a/b/c"));
+    h_tfp_case("ext", h_s("/very/long/path/to/verylongnamefile.tar.gz"));
+    h_tfp_case("dotfile", h_s("/home/u/.hiddenlongname"));
+    h_tfp_case("win_rel", h_s("a\\b\\c\\d\\e\\f\\g\\h"));
+    h_tfp_case("longbase", h_s("/short/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+    h_tfp_case("trailing", h_s("/a/b/c/"));
+    h_tfp_case("dots", h_s("/a/./b/../c/d"));
+    h_tfp_case("cjk", h_s("/中文/路径/文件名称很长很长很长.txt"));
+    h_tfp_case("onlybase", h_s("justafilenamewithoutpath.txt"));
+    h_tfp_case("unc_noshare", h_s("\\\\host"));
+    h_tfp_case("drive_only", h_s("C:\\"));
+}
+
+fn h_sidebar_show(label: string, s: &TsbSidebar) {
+    let prefix: Str = h_s(label);
+    h_line_s(str_cat(prefix, h_s(".visible")), h_b(s.visible));
+    h_line_s(str_cat(prefix, h_s(".title")), h_esc(s.title));
+    h_line_s(str_cat(prefix, h_s(".title_pending")), h_b(s.title_pending));
+    h_line_s(str_cat(prefix, h_s(".tokens")), h_opt_i(s.tokens));
+    h_line_s(str_cat(prefix, h_s(".percent")), h_opt_i(s.percent));
+    h_line_s(str_cat(prefix, h_s(".cost")), h_u64(s.cost_bits));
+    let ll: Str = h_s("-");
+    match s.limit_left_bits {
+        Some(f) => { ll = h_u64(f); },
+        None => {}
+    }
+    h_line_s(str_cat(prefix, h_s(".limit_left")), ll);
+    h_line_s(str_cat(prefix, h_s(".limit_danger")), h_b(s.limit_danger));
+    h_line_s(str_cat(prefix, h_s(".mcp_open")), h_b(s.mcp_open));
+    h_line_s(str_cat(prefix, h_s(".todo_open")), h_b(s.todo_open));
+    h_line_s(str_cat(prefix, h_s(".onboarding")), h_b(s.onboarding));
+    h_line_s(str_cat(prefix, h_s(".scroll")), h_i(s.scroll));
+    h_line_s(str_cat(prefix, h_s(".directory")), h_opt_s(s.directory));
+    h_line_s(str_cat(prefix, h_s(".color_enabled")), h_b(s.color_enabled));
+    h_line_s(str_cat(prefix, h_s(".mcp_count")), h_i(len(s.mcp)));
+    h_line_s(str_cat(prefix, h_s(".todo_count")), h_i(len(s.todos)));
+}
+
+fn h_sidebar_renders() {
+    let def: TsbSidebar = h_sb();
+    h_sidebar_show("create.default", &def);
+    let s: TsbSidebar = h_full_sidebar(false);
+    h_lines("render.full.42x30", tsb_render_sidebar(None, 42, 30, &s));
+    let sc: TsbSidebar = h_full_sidebar(true);
+    h_lines("render.full.color.42x30", tsb_render_sidebar(None, 42, 30, &sc));
+    h_lines("render.full.20x12", tsb_render_sidebar(None, 20, 12, &s));
+    h_lines("render.full.10x8", tsb_render_sidebar(None, 10, 8, &s));
+    h_lines("render.full.5x5", tsb_render_sidebar(None, 5, 5, &s));
+    h_lines("render.full.1x3", tsb_render_sidebar(None, 1, 3, &s));
+    h_lines("render.full.42x1", tsb_render_sidebar(None, 42, 1, &s));
+    h_lines("render.full.42x2", tsb_render_sidebar(None, 42, 2, &s));
+    h_lines("render.full.0x0", tsb_render_sidebar(None, 0, 0, &s));
+    h_lines("content.full", tsb_content_rows(None, 42, &s));
+    h_lines("content.full.color", tsb_content_rows(None, 42, &sc));
+    h_lines("section.context", tsb_context_section(None, 42, &s));
+    h_lines("section.limit", tsb_limit_section(None, 42, &s));
+    h_lines("section.mcp", tsb_mcp_section(None, 42, &s));
+    h_lines("section.todo", tsb_todo_section(None, 42, &s));
+    let bare: TsbSidebar = h_sb();
+    bare.color_enabled = false;
+    h_lines("render.bare.42x10", tsb_render_sidebar(None, 42, 10, &bare));
+    let barec: TsbSidebar = h_sb();
+    h_lines("render.bare.color.42x10", tsb_render_sidebar(None, 42, 10, &barec));
+    h_lines("content.bare", tsb_content_rows(None, 42, &bare));
+    let invis: TsbSidebar = h_sb();
+    invis.visible = false;
+    invis.color_enabled = false;
+    h_lines("render.invisible", tsb_render_sidebar(None, 42, 4, &invis));
+    let ctx_only: TsbSidebar = h_sb();
+    ctx_only.tokens = Some(500);
+    ctx_only.color_enabled = false;
+    h_lines("section.context.tokens_only", tsb_context_section(None, 42, &ctx_only));
+    let pct_only: TsbSidebar = h_sb();
+    pct_only.percent = Some(50);
+    pct_only.cost_bits = f64_to_bits(2.5);
+    pct_only.color_enabled = false;
+    h_lines("section.context.pct_only", tsb_context_section(None, 42, &pct_only));
+    let cost_only: TsbSidebar = h_sb();
+    cost_only.cost_bits = f64_to_bits(0.75);
+    cost_only.color_enabled = false;
+    h_lines("section.context.cost_only", tsb_context_section(None, 42, &cost_only));
+    let neg_cost: TsbSidebar = h_sb();
+    neg_cost.cost_bits = f64_to_bits(-1.0);
+    neg_cost.color_enabled = false;
+    h_lines("section.context.neg_cost", tsb_context_section(None, 42, &neg_cost));
+    let zero_tokens: TsbSidebar = h_sb();
+    zero_tokens.tokens = Some(0);
+    zero_tokens.percent = Some(0);
+    zero_tokens.color_enabled = false;
+    h_lines("section.context.zero", tsb_context_section(None, 42, &zero_tokens));
+    let danger: TsbSidebar = h_sb();
+    danger.limit_left_bits = Some(f64_to_bits(-3.25));
+    danger.limit_danger = true;
+    h_lines("section.limit.danger", tsb_limit_section(None, 42, &danger));
+    h_lines("section.limit.none", tsb_limit_section(None, 42, &bare));
+}
+
+fn h_sidebar_sections() {
+    let open5: TsbSidebar = h_sb();
+    open5.mcp = h_mcp5();
+    open5.todos = h_todo5();
+    open5.color_enabled = false;
+    h_lines("section.mcp.open5", tsb_mcp_section(None, 42, &open5));
+    let open5c: TsbSidebar = h_sb();
+    open5c.mcp = h_mcp5();
+    h_lines("section.mcp.open5.color", tsb_mcp_section(None, 42, &open5c));
+    h_lines("section.mcp.open5.narrow", tsb_mcp_section(None, 16, &open5));
+    h_lines("section.todo.open5", tsb_todo_section(None, 42, &open5));
+    let open5ct: TsbSidebar = h_sb();
+    open5ct.todos = h_todo5();
+    h_lines("section.todo.open5.color", tsb_todo_section(None, 42, &open5ct));
+    h_lines("section.todo.open5.narrow", tsb_todo_section(None, 14, &open5));
+    let closed5: TsbSidebar = h_sb();
+    closed5.mcp = h_mcp5();
+    closed5.mcp_open = false;
+    closed5.todos = h_todo5();
+    closed5.todo_open = false;
+    closed5.color_enabled = false;
+    h_lines("section.mcp.closed5", tsb_mcp_section(None, 42, &closed5));
+    h_lines("section.todo.closed5", tsb_todo_section(None, 42, &closed5));
+    let two_closed: TsbSidebar = h_sb();
+    let m2: Vec<TsbMcpServer> = Vec::new();
+    m2.push(TsbMcpServer { name: h_s("a"), status: TsbMcpStatus::Connected });
+    m2.push(TsbMcpServer { name: h_s("b"), status: TsbMcpStatus::Failed });
+    two_closed.mcp = m2;
+    two_closed.mcp_open = false;
+    let t2: Vec<TsbTodo> = Vec::new();
+    t2.push(TsbTodo { content: h_s("a"), status: TsbTodoStatus::Pending });
+    t2.push(TsbTodo { content: h_s("b"), status: TsbTodoStatus::Completed });
+    two_closed.todos = t2;
+    two_closed.todo_open = false;
+    two_closed.color_enabled = false;
+    h_lines("section.mcp.two_closed", tsb_mcp_section(None, 42, &two_closed));
+    h_lines("section.todo.two_closed", tsb_todo_section(None, 42, &two_closed));
+    let three: TsbSidebar = h_sb();
+    let m3: Vec<TsbMcpServer> = Vec::new();
+    m3.push(TsbMcpServer { name: h_s("a"), status: TsbMcpStatus::Connected });
+    m3.push(TsbMcpServer { name: h_s("b"), status: TsbMcpStatus::Failed });
+    m3.push(TsbMcpServer { name: h_s("c"), status: TsbMcpStatus::NeedsAuth });
+    three.mcp = m3;
+    three.mcp_open = false;
+    let t3: Vec<TsbTodo> = Vec::new();
+    t3.push(TsbTodo { content: h_s("a"), status: TsbTodoStatus::Pending });
+    t3.push(TsbTodo { content: h_s("b"), status: TsbTodoStatus::InProgress });
+    t3.push(TsbTodo { content: h_s("c"), status: TsbTodoStatus::Completed });
+    three.todos = t3;
+    three.todo_open = false;
+    three.color_enabled = false;
+    h_lines("section.mcp.three_closed", tsb_mcp_section(None, 42, &three));
+    h_lines("section.todo.three_closed", tsb_todo_section(None, 42, &three));
+    let empty_todo: TsbSidebar = h_sb();
+    let te: Vec<TsbTodo> = Vec::new();
+    te.push(TsbTodo { content: h_s(""), status: TsbTodoStatus::Pending });
+    empty_todo.todos = te;
+    empty_todo.color_enabled = false;
+    h_lines("section.todo.empty_content", tsb_todo_section(None, 42, &empty_todo));
+    let cjk_todo: TsbSidebar = h_sb();
+    let tc: Vec<TsbTodo> = Vec::new();
+    tc.push(TsbTodo { content: h_s("中文任务内容需要换行处理中文任务"), status: TsbTodoStatus::Pending });
+    cjk_todo.todos = tc;
+    cjk_todo.color_enabled = false;
+    h_lines("section.todo.cjk", tsb_todo_section(None, 20, &cjk_todo));
+    let tg2: TsbSidebar = tsb_toggle_mcp(&two_closed);
+    h_line("toggle.mcp.two", h_b(tg2.mcp_open));
+    let tg5: TsbSidebar = tsb_toggle_mcp(&closed5);
+    h_line("toggle.mcp.five", h_b(tg5.mcp_open));
+    let tg5b: TsbSidebar = tsb_toggle_mcp(&tg5);
+    h_line("toggle.mcp.five_twice", h_b(tg5b.mcp_open));
+    let tt2: TsbSidebar = tsb_toggle_todo(&two_closed);
+    h_line("toggle.todo.two", h_b(tt2.todo_open));
+    let tt5: TsbSidebar = tsb_toggle_todo(&closed5);
+    h_line("toggle.todo.five", h_b(tt5.todo_open));
+}
+
+fn h_sidebar_onboarding() {
+    let ob: TsbSidebar = h_sb();
+    ob.onboarding = true;
+    ob.color_enabled = false;
+    h_lines("onboarding.h21", tsb_onboarding_lines(None, 42, 21, &ob));
+    h_lines("onboarding.h22", tsb_onboarding_lines(None, 42, 22, &ob));
+    let obc: TsbSidebar = h_sb();
+    obc.onboarding = true;
+    h_lines("onboarding.h22.color", tsb_onboarding_lines(None, 42, 22, &obc));
+    h_lines("onboarding.w20", tsb_onboarding_lines(None, 20, 30, &ob));
+    h_lines("onboarding.w12", tsb_onboarding_lines(None, 12, 30, &ob));
+    h_lines("onboarding.w8", tsb_onboarding_lines(None, 8, 30, &ob));
+    let obd: TsbSidebar = h_sb();
+    obd.onboarding = true;
+    obd.directory = Some(h_s("/some/dir:feat"));
+    obd.color_enabled = false;
+    h_lines("render.onboarding.dir", tsb_render_sidebar(None, 42, 30, &obd));
+    h_lines("render.onboarding.short", tsb_render_sidebar(None, 42, 20, &ob));
+    let long_title: TsbSidebar = h_sb();
+    long_title.title = h_s("A very long session title that wraps across rows here");
+    long_title.color_enabled = false;
+    h_lines("render.long_title", tsb_render_sidebar(None, 42, 12, &long_title));
+    let pending_title: TsbSidebar = h_sb();
+    pending_title.title = h_s("Pending title");
+    pending_title.title_pending = true;
+    h_lines("render.pending_title", tsb_render_sidebar(None, 42, 8, &pending_title));
+    let cjk_title: TsbSidebar = h_sb();
+    cjk_title.title = h_s("中文标题中文标题中文标题中文标题中文标题");
+    cjk_title.color_enabled = false;
+    h_lines("render.cjk_title", tsb_render_sidebar(None, 42, 10, &cjk_title));
+    let empty_title: TsbSidebar = h_sb();
+    empty_title.title = h_s("");
+    empty_title.color_enabled = false;
+    h_lines("render.empty_title", tsb_render_sidebar(None, 42, 6, &empty_title));
+    let nl_title: TsbSidebar = h_sb();
+    nl_title.title = h_s("line one\nline two");
+    nl_title.color_enabled = false;
+    h_lines("render.nl_title", tsb_render_sidebar(None, 42, 8, &nl_title));
+}
+
+fn h_sidebar_scroll() {
+    let s: TsbSidebar = h_sb();
+    s.tokens = Some(100);
+    s.cost_bits = f64_to_bits(1.0);
+    s.limit_left_bits = Some(f64_to_bits(5.0));
+    s.mcp = h_mcp5();
+    s.todos = h_todo5();
+    s.color_enabled = false;
+    let bhs: Vec<i64> = Vec::new();
+    let scs: Vec<i64> = Vec::new();
+    bhs.push(10); scs.push(0);
+    bhs.push(10); scs.push(1);
+    bhs.push(10); scs.push(5);
+    bhs.push(10); scs.push(999);
+    bhs.push(10); scs.push(-3);
+    bhs.push(0); scs.push(5);
+    bhs.push(100); scs.push(5);
+    bhs.push(1); scs.push(3);
+    bhs.push(20); scs.push(7);
+    let i: i64 = 0;
+    while i < len(bhs) {
+        let s2: TsbSidebar = tsb_sidebar_copy(&s);
+        s2.scroll = scs[i];
+        h_line_s(tsb_cat4(h_s("clamp_scroll."), h_i(bhs[i]), h_s("."), h_i(scs[i])), h_i(tsb_clamp_sidebar_scroll(bhs[i], &s2)));
+        i = i + 1;
+    }
+    let db: Vec<i64> = Vec::new();
+    let dd: Vec<i64> = Vec::new();
+    db.push(10); dd.push(3);
+    db.push(10); dd.push(-1);
+    db.push(10); dd.push(100);
+    db.push(0); dd.push(5);
+    db.push(5); dd.push(2);
+    let j: i64 = 0;
+    while j < len(db) {
+        let s3: TsbSidebar = tsb_scroll_sidebar(db[j], dd[j], &s);
+        h_line_s(tsb_cat4(h_s("scroll_sidebar."), h_i(db[j]), h_s("."), h_i(dd[j])), h_i(s3.scroll));
+        j = j + 1;
+    }
+    let s_sc3: TsbSidebar = tsb_sidebar_copy(&s);
+    s_sc3.scroll = 3;
+    h_lines("render.scrolled.3", tsb_render_sidebar(None, 42, 20, &s_sc3));
+    let s_scc: TsbSidebar = tsb_sidebar_copy(&s);
+    s_scc.scroll = 5;
+    s_scc.color_enabled = true;
+    h_lines("render.scrolled.color", tsb_render_sidebar(None, 42, 20, &s_scc));
+    let s_scmax: TsbSidebar = tsb_sidebar_copy(&s);
+    s_scmax.scroll = 999;
+    h_lines("render.scrolled.max", tsb_render_sidebar(None, 42, 20, &s_scmax));
+    let s_scneg: TsbSidebar = tsb_sidebar_copy(&s);
+    s_scneg.scroll = -2;
+    h_lines("render.scrolled.neg", tsb_render_sidebar(None, 42, 20, &s_scneg));
+}
+
+fn h_hit_show(hit: TsbHit) -> Str {
+    return match hit {
+        TsbHit::McpHeader => { h_s("mcp_header") },
+        TsbHit::TodoHeader => { h_s("todo_header") },
+        TsbHit::McpRow(name) => { str_cat(h_s("mcp_row:"), name) },
+        TsbHit::None => { h_s("none") }
+    };
+}
+
+fn h_sidebar_hit() {
+    let s: TsbSidebar = h_full_sidebar(false);
+    let y: i64 = 0;
+    while y < 30 {
+        h_line_s(str_cat(h_s("hit.full.y"), h_i(y)), h_hit_show(tsb_sidebar_hit(42, 30, &s, 5, y)));
+        y = y + 1;
+    }
+    let xs: Vec<i64> = Vec::new();
+    let ys: Vec<i64> = Vec::new();
+    xs.push(-1); ys.push(5);
+    xs.push(42); ys.push(5);
+    xs.push(0); ys.push(0);
+    xs.push(41); ys.push(29);
+    xs.push(0); ys.push(-1);
+    xs.push(0); ys.push(30);
+    let i: i64 = 0;
+    while i < len(xs) {
+        h_line_s(tsb_cat4(h_s("hit.full.x"), h_i(xs[i]), h_s(".y"), h_i(ys[i])), h_hit_show(tsb_sidebar_hit(42, 30, &s, xs[i], ys[i])));
+        i = i + 1;
+    }
+    let s5: TsbSidebar = h_sb();
+    s5.tokens = Some(100);
+    s5.mcp = h_mcp5();
+    s5.todos = h_todo5();
+    s5.directory = Some(h_s("/d"));
+    s5.color_enabled = false;
+    let y2: i64 = 0;
+    while y2 < 24 {
+        h_line_s(str_cat(h_s("hit.s5.y"), h_i(y2)), h_hit_show(tsb_sidebar_hit(42, 24, &s5, 3, y2)));
+        y2 = y2 + 1;
+    }
+    let s5s: TsbSidebar = tsb_sidebar_copy(&s5);
+    s5s.scroll = 4;
+    let y3: i64 = 0;
+    while y3 < 24 {
+        h_line_s(str_cat(h_s("hit.s5scroll.y"), h_i(y3)), h_hit_show(tsb_sidebar_hit(42, 24, &s5s, 3, y3)));
+        y3 = y3 + 1;
+    }
+    let ob: TsbSidebar = h_sb();
+    ob.mcp = h_mcp5();
+    ob.onboarding = true;
+    ob.directory = Some(h_s("/d"));
+    ob.color_enabled = false;
+    let y4: i64 = 0;
+    while y4 < 30 {
+        h_line_s(str_cat(h_s("hit.ob.y"), h_i(y4)), h_hit_show(tsb_sidebar_hit(42, 30, &ob, 3, y4)));
+        y4 = y4 + 1;
+    }
+    let invis: TsbSidebar = h_sb();
+    invis.visible = false;
+    h_line("hit.invisible", h_hit_show(tsb_sidebar_hit(42, 30, &invis, 3, 5)));
+    let long_title: TsbSidebar = h_sb();
+    long_title.title = h_s("A very long session title that wraps");
+    long_title.mcp = h_mcp5();
+    long_title.color_enabled = false;
+    let y5: i64 = 0;
+    while y5 < 20 {
+        h_line_s(str_cat(h_s("hit.longtitle.y"), h_i(y5)), h_hit_show(tsb_sidebar_hit(42, 20, &long_title, 3, y5)));
+        y5 = y5 + 1;
+    }
+}
+
+fn h_drop_sbline() {
+    h_line("drop.plain", h_esc(tsb_drop_last_cell(h_s("hello"))));
+    h_line("drop.empty", h_esc(tsb_drop_last_cell(h_s(""))));
+    h_line("drop.one", h_esc(tsb_drop_last_cell(h_s("x"))));
+    let esc_s: Str = h_byte1(27);
+    h_line("drop.styled", h_esc(tsb_drop_last_cell(tsb_cat4(esc_s, h_s("[38;2;1;2;3mabc"), esc_s, h_s("[0m")))));
+    h_line("drop.esc_only", h_esc(tsb_drop_last_cell(str_cat(esc_s, h_s("[0m")))));
+    h_line("drop.multibyte", h_esc(tsb_drop_last_cell(h_s("ab😀"))));
+    h_line("drop.trailing_esc", h_esc(tsb_drop_last_cell(tsb_cat3(h_s("ab"), esc_s, h_s("[0m")))));
+    h_line("drop.cjk", h_esc(tsb_drop_last_cell(h_s("中文"))));
+    let s: TsbSidebar = h_sb();
+    let fg: TtColor = s.theme.text_base;
+    h_line("sbline.w42", h_esc(tsb_sidebar_line(None, 42, &s, fg, true, h_s("Hello"))));
+    h_line("sbline.w42plain", h_esc(tsb_sidebar_line(None, 42, &s, fg, false, h_s("Hello"))));
+    h_line("sbline.w0", h_esc(tsb_sidebar_line(None, 0, &s, fg, false, h_s("Hello"))));
+    h_line("sbline.w1", h_esc(tsb_sidebar_line(None, 1, &s, fg, false, h_s("Hello"))));
+    h_line("sbline.w3", h_esc(tsb_sidebar_line(None, 3, &s, fg, false, h_s("Hello"))));
+    h_line("sbline.w4", h_esc(tsb_sidebar_line(None, 4, &s, fg, false, h_s("Hello"))));
+    h_line("sbline.empty", h_esc(tsb_sidebar_line(None, 42, &s, fg, false, h_s(""))));
+    h_line("sbline.cjk", h_esc(tsb_sidebar_line(None, 10, &s, fg, false, h_s("中文中文中文"))));
+    let soff: TsbSidebar = h_sb();
+    soff.color_enabled = false;
+    h_line("sbline.coloroff", h_esc(tsb_sidebar_line(None, 42, &soff, fg, true, h_s("Hello"))));
+    h_line("sbline.color_override_off", h_esc(tsb_sidebar_line(Some(false), 42, &s, fg, true, h_s("Hello"))));
+    h_line("sbblank.color", h_esc(tsb_sidebar_blank(None, 42, &s)));
+    h_line("sbblank.off", h_esc(tsb_sidebar_blank(None, 10, &soff)));
+}
+
+fn h_tab_show(t: &TsbTab) -> Str {
+    let unread: Str = h_s("-");
+    match t.unread {
+        Some(u) => {
+            unread = match u {
+                TsbUnread::Activity => { h_s("activity") },
+                TsbUnread::ErrorUnread => { h_s("error") }
+            };
+        },
+        None => {}
+    }
+    let att: Str = h_s("-");
+    match t.attention {
+        Some(a) => {
+            att = match a {
+                TsbAttention::AttentionPermission => { h_s("permission") },
+                TsbAttention::AttentionQuestion => { h_s("question") }
+            };
+        },
+        None => {}
+    }
+    let out: Str = tsb_cat4(t.session_id, h_s("|"), h_opt_s(t.title), h_s("|"));
+    out = tsb_cat4(out, h_esc(t.detail), h_s("|"), unread);
+    out = tsb_cat4(out, h_s("|"), h_b(t.busy), h_s("|"));
+    out = tsb_cat4(out, att, h_s("|"), h_b(t.draft));
+    return out;
+}
+
+fn h_tabs_show(tabs: &Vec<TsbTab>) -> Str {
+    let out: Str = h_s("");
+    let i: i64 = 0;
+    while i < len(tabs) {
+        if i > 0 { out = str_cat(out, h_s(";")); };
+        out = str_cat(out, h_tab_show(&tabs[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_ids_show(tabs: &Vec<TsbTab>) -> Str {
+    let out: Str = h_s("");
+    let i: i64 = 0;
+    while i < len(tabs) {
+        if i > 0 { out = str_cat(out, h_s(",")); };
+        out = str_cat(out, tabs[i].session_id);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_mk(id: string) -> TsbTab {
+    return tsb_make_tab(None, h_s(""), None, false, None, false, h_s(id));
+}
+
+fn h_tabs_model_a() {
+    let t_perm: TsbTab = tsb_make_tab(None, h_s(""), None, false, Some(TsbAttention::AttentionPermission), false, h_s("s"));
+    h_line("marker.perm", h_esc(tsb_tab_marker(0, &t_perm)));
+    let t_quest: TsbTab = tsb_make_tab(None, h_s(""), None, false, Some(TsbAttention::AttentionQuestion), false, h_s("s"));
+    h_line("marker.quest", h_esc(tsb_tab_marker(0, &t_quest)));
+    let t_busy: TsbTab = tsb_make_tab(None, h_s(""), None, true, None, false, h_s("s"));
+    h_line("marker.busy0", h_esc(tsb_tab_marker(0, &t_busy)));
+    h_line("marker.busy9", h_esc(tsb_tab_marker(9, &t_busy)));
+    h_line("marker.busy10", h_esc(tsb_tab_marker(10, &t_busy)));
+    h_line("marker.busyneg", h_esc(tsb_tab_marker(-1, &t_busy)));
+    h_line("marker.busy25", h_esc(tsb_tab_marker(25, &t_busy)));
+    let t_bp: TsbTab = tsb_make_tab(None, h_s(""), None, true, Some(TsbAttention::AttentionPermission), false, h_s("s"));
+    h_line("marker.busy_perm", h_esc(tsb_tab_marker(3, &t_bp)));
+    let t_err: TsbTab = tsb_make_tab(None, h_s(""), Some(TsbUnread::ErrorUnread), false, None, false, h_s("s"));
+    h_line("marker.err", h_esc(tsb_tab_marker(0, &t_err)));
+    let t_act: TsbTab = tsb_make_tab(None, h_s(""), Some(TsbUnread::Activity), false, None, false, h_s("s"));
+    h_line("marker.act", h_esc(tsb_tab_marker(0, &t_act)));
+    let t_draft: TsbTab = tsb_make_tab(None, h_s(""), None, false, None, true, h_s("s"));
+    h_line("marker.draft", h_esc(tsb_tab_marker(0, &t_draft)));
+    let t_plain: TsbTab = h_mk("s");
+    h_line("marker.plain", h_esc(tsb_tab_marker(0, &t_plain)));
+    let t_be: TsbTab = tsb_make_tab(None, h_s(""), Some(TsbUnread::ErrorUnread), true, None, false, h_s("s"));
+    h_line("marker.busy_err", h_esc(tsb_tab_marker(1, &t_be)));
+    h_line("tab_title.none", tsb_tab_title(&t_plain));
+    let t_t: TsbTab = tsb_make_tab(Some(h_s("T")), h_s(""), None, false, None, false, h_s("s"));
+    h_line("tab_title.some", tsb_tab_title(&t_t));
+    let t_e: TsbTab = tsb_make_tab(Some(h_s("")), h_s(""), None, false, None, false, h_s("s"));
+    h_line("tab_title.empty", tsb_tab_title(&t_e));
+    h_line("new_session_tab_title", tsb_new_session_tab_title());
+    h_line("tab_detail.branch", h_esc(tsb_tab_detail(h_s("proj"), Some(h_s("feat")), Some(h_s("main")), true)));
+    h_line("tab_detail.same", h_esc(tsb_tab_detail(h_s("proj"), Some(h_s("main")), Some(h_s("main")), true)));
+    h_line("tab_detail.nowt", h_esc(tsb_tab_detail(h_s("proj"), Some(h_s("feat")), Some(h_s("main")), false)));
+    h_line("tab_detail.noproj", h_esc(tsb_tab_detail(h_s(""), Some(h_s("feat")), Some(h_s("main")), true)));
+    h_line("tab_detail.nocur", h_esc(tsb_tab_detail(h_s("proj"), None, Some(h_s("main")), true)));
+    h_line("tab_detail.nodef", h_esc(tsb_tab_detail(h_s("proj"), Some(h_s("feat")), None, true)));
+    h_line("tab_detail.empty", h_esc(tsb_tab_detail(h_s(""), None, None, false)));
+    h_line("tab_detail.both_none_wt", h_esc(tsb_tab_detail(h_s(""), None, None, true)));
+}
+
+fn h_tabs_model_b() {
+    let t1: TsbTab = tsb_make_tab(Some(h_s("One")), h_s(""), None, false, None, false, h_s("ses_1"));
+    let t2: TsbTab = tsb_make_tab(Some(h_s("Two")), h_s(""), None, false, None, false, h_s("ses_2"));
+    let t1dup: TsbTab = tsb_make_tab(Some(h_s("OneDup")), h_s(""), None, false, None, false, h_s("ses_1"));
+    let t3: TsbTab = h_mk("ses_3");
+    let dup_list: Vec<TsbTab> = Vec::new();
+    dup_list.push(tsb_clone_tab(&t1)); dup_list.push(tsb_clone_tab(&t2));
+    dup_list.push(tsb_clone_tab(&t1dup)); dup_list.push(tsb_clone_tab(&t3));
+    dup_list.push(tsb_clone_tab(&t2));
+    let deduped: Vec<TsbTab> = tsb_dedupe_tabs(&dup_list);
+    h_line("dedupe.basic", h_tabs_show(&deduped));
+    let empty_list: Vec<TsbTab> = Vec::new();
+    let deduped_empty: Vec<TsbTab> = tsb_dedupe_tabs(&empty_list);
+    h_line("dedupe.empty", h_tabs_show(&deduped_empty));
+    let nodup_list: Vec<TsbTab> = Vec::new();
+    nodup_list.push(tsb_clone_tab(&t1)); nodup_list.push(tsb_clone_tab(&t2)); nodup_list.push(tsb_clone_tab(&t3));
+    let deduped_nodup: Vec<TsbTab> = tsb_dedupe_tabs(&nodup_list);
+    h_line("dedupe.nodup", h_ids_show(&deduped_nodup));
+    let base12: Vec<TsbTab> = Vec::new();
+    base12.push(tsb_clone_tab(&t1)); base12.push(tsb_clone_tab(&t2));
+    let opened_new: Vec<TsbTab> = tsb_open_tab(&base12, &t3);
+    h_line("open.new", h_ids_show(&opened_new));
+    let t2new: TsbTab = tsb_make_tab(Some(h_s("New")), h_s(""), None, false, None, false, h_s("ses_2"));
+    let opened_title: Vec<TsbTab> = tsb_open_tab(&base12, &t2new);
+    h_line("open.existing_title", h_tabs_show(&opened_title));
+    let t2plain: TsbTab = h_mk("ses_2");
+    let opened_notitle: Vec<TsbTab> = tsb_open_tab(&base12, &t2plain);
+    h_line("open.existing_notitle", h_tabs_show(&opened_notitle));
+    let t2empty: TsbTab = tsb_make_tab(Some(h_s("")), h_s(""), None, false, None, false, h_s("ses_2"));
+    let opened_empty: Vec<TsbTab> = tsb_open_tab(&base12, &t2empty);
+    h_line("open.existing_emptytitle", h_tabs_show(&opened_empty));
+    let opened_from_empty: Vec<TsbTab> = tsb_open_tab(&empty_list, &t1);
+    h_line("open.empty", h_ids_show(&opened_from_empty));
+}
+
+fn h_tabs_model_b2() {
+    let t1: TsbTab = tsb_make_tab(Some(h_s("One")), h_s(""), None, false, None, false, h_s("ses_1"));
+    let t2: TsbTab = tsb_make_tab(Some(h_s("Two")), h_s(""), None, false, None, false, h_s("ses_2"));
+    let t3: TsbTab = h_mk("ses_3");
+    let empty_list: Vec<TsbTab> = Vec::new();
+    let base12: Vec<TsbTab> = Vec::new();
+    base12.push(tsb_clone_tab(&t1)); base12.push(tsb_clone_tab(&t2));
+    let base123: Vec<TsbTab> = Vec::new();
+    base123.push(tsb_clone_tab(&t1)); base123.push(tsb_clone_tab(&t2)); base123.push(tsb_clone_tab(&t3));
+    let c1: TsbCloseResult = tsb_close_tab(&base123, h_s("ses_1"));
+    h_line("close.first", tsb_cat3(h_ids_show(&c1.tabs), h_s("->"), h_opt_s(c1.next)));
+    let c2: TsbCloseResult = tsb_close_tab(&base123, h_s("ses_2"));
+    h_line("close.middle", tsb_cat3(h_ids_show(&c2.tabs), h_s("->"), h_opt_s(c2.next)));
+    let c3: TsbCloseResult = tsb_close_tab(&base123, h_s("ses_3"));
+    h_line("close.last", tsb_cat3(h_ids_show(&c3.tabs), h_s("->"), h_opt_s(c3.next)));
+    let base1: Vec<TsbTab> = Vec::new();
+    base1.push(tsb_clone_tab(&t1));
+    let c4: TsbCloseResult = tsb_close_tab(&base1, h_s("ses_1"));
+    h_line("close.only", tsb_cat3(h_ids_show(&c4.tabs), h_s("->"), h_opt_s(c4.next)));
+    let c5: TsbCloseResult = tsb_close_tab(&base12, h_s("nope"));
+    h_line("close.missing", tsb_cat3(h_ids_show(&c5.tabs), h_s("->"), h_opt_s(c5.next)));
+    let c6: TsbCloseResult = tsb_close_tab(&empty_list, h_s("ses_1"));
+    h_line("close.empty", tsb_cat3(h_ids_show(&c6.tabs), h_s("->"), h_opt_s(c6.next)));
+}
+
+fn h_tabs_model_b_all() {
+    h_tabs_model_b();
+    h_tabs_model_b2();
+}
+
+fn h_stack_show(stack: &Vec<TsbClosedTab>) -> Str {
+    let out: Str = h_s("");
+    let i: i64 = 0;
+    while i < len(stack) {
+        if i > 0 { out = str_cat(out, h_s(";")); };
+        out = tsb_cat4(out, stack[i].tab.session_id, h_s("@"), h_i(stack[i].index));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_tabs_model_c() {
+    let empty_stack: Vec<TsbClosedTab> = Vec::new();
+    let ta: TsbTab = h_mk("a");
+    let st1: Vec<TsbClosedTab> = tsb_record_closed(&empty_stack, &ta, 0);
+    h_line("record.one", h_stack_show(&st1));
+    let tb: TsbTab = h_mk("b");
+    let st2: Vec<TsbClosedTab> = tsb_record_closed(&st1, &tb, 1);
+    let st3: Vec<TsbClosedTab> = tsb_record_closed(&st2, &ta, 5);
+    h_line("record.dedupe", h_stack_show(&st3));
+    let big: Vec<TsbClosedTab> = Vec::new();
+    let n: i64 = 0;
+    while n < 27 {
+        let tn: TsbTab = tsb_make_tab(None, h_s(""), None, false, None, false, str_cat(h_s("s"), h_i(n)));
+        big = tsb_record_closed(&big, &tn, n);
+        n = n + 1;
+    }
+    h_line("record.limit", h_stack_show(&big));
+    h_line("closed_tab_limit", h_i(tsb_closed_tab_limit()));
+    let tx: TsbTab = h_mk("x");
+    let ty: TsbTab = h_mk("y");
+    let tabs_xy: Vec<TsbTab> = Vec::new();
+    tabs_xy.push(tsb_clone_tab(&tx)); tabs_xy.push(tsb_clone_tab(&ty));
+    let r0: TsbReopenResult = tsb_reopen_tab(&empty_stack, &tabs_xy);
+    h_line("reopen.empty", tsb_cat5(h_stack_show(&r0.stack), h_s("|"), h_reopen_tabs(&r0), h_s("|"), h_opt_s(r0.session_id)));
+}
+
+fn h_tabs_model_c1b() {
+    let ta: TsbTab = h_mk("a");
+    let tb: TsbTab = h_mk("b");
+    let tx: TsbTab = h_mk("x");
+    let ty: TsbTab = h_mk("y");
+    let tabs_xy: Vec<TsbTab> = Vec::new();
+    tabs_xy.push(tsb_clone_tab(&tx)); tabs_xy.push(tsb_clone_tab(&ty));
+    let stack_a1: Vec<TsbClosedTab> = Vec::new();
+    stack_a1.push(TsbClosedTab { tab: tsb_clone_tab(&ta), index: 1 });
+    let r1: TsbReopenResult = tsb_reopen_tab(&stack_a1, &tabs_xy);
+    h_line("reopen.basic", tsb_cat5(h_stack_show(&r1.stack), h_s("|"), h_reopen_tabs(&r1), h_s("|"), h_opt_s(r1.session_id)));
+    let stack_a99: Vec<TsbClosedTab> = Vec::new();
+    stack_a99.push(TsbClosedTab { tab: tsb_clone_tab(&ta), index: 99 });
+    let tabs_x: Vec<TsbTab> = Vec::new();
+    tabs_x.push(tsb_clone_tab(&tx));
+    let r2: TsbReopenResult = tsb_reopen_tab(&stack_a99, &tabs_x);
+    h_line("reopen.clamp", tsb_cat5(h_stack_show(&r2.stack), h_s("|"), h_reopen_tabs(&r2), h_s("|"), h_opt_s(r2.session_id)));
+    let stack_a0: Vec<TsbClosedTab> = Vec::new();
+    stack_a0.push(TsbClosedTab { tab: tsb_clone_tab(&ta), index: 0 });
+    let r3: TsbReopenResult = tsb_reopen_tab(&stack_a0, &tabs_x);
+    h_line("reopen.zero", tsb_cat5(h_stack_show(&r3.stack), h_s("|"), h_reopen_tabs(&r3), h_s("|"), h_opt_s(r3.session_id)));
+    let stack_ab: Vec<TsbClosedTab> = Vec::new();
+    stack_ab.push(TsbClosedTab { tab: tsb_clone_tab(&ta), index: 0 });
+    stack_ab.push(TsbClosedTab { tab: tsb_clone_tab(&tb), index: 1 });
+    let tabs_bx: Vec<TsbTab> = Vec::new();
+    tabs_bx.push(tsb_clone_tab(&tb)); tabs_bx.push(tsb_clone_tab(&tx));
+    let r4: TsbReopenResult = tsb_reopen_tab(&stack_ab, &tabs_bx);
+    h_line("reopen.skip_open", tsb_cat5(h_stack_show(&r4.stack), h_s("|"), h_reopen_tabs(&r4), h_s("|"), h_opt_s(r4.session_id)));
+    let tabs_a: Vec<TsbTab> = Vec::new();
+    tabs_a.push(tsb_clone_tab(&ta));
+    let r5: TsbReopenResult = tsb_reopen_tab(&stack_a0, &tabs_a);
+    h_line("reopen.all_open", tsb_cat5(h_stack_show(&r5.stack), h_s("|"), h_reopen_tabs(&r5), h_s("|"), h_opt_s(r5.session_id)));
+}
+
+fn h_tabs_model_c2() {
+    let ta: TsbTab = h_mk("a");
+    let tb: TsbTab = h_mk("b");
+    let tx: TsbTab = h_mk("x");
+    let ty: TsbTab = h_mk("y");
+    let tabs_xy: Vec<TsbTab> = Vec::new();
+    tabs_xy.push(tsb_clone_tab(&tx)); tabs_xy.push(tsb_clone_tab(&ty));
+    let tabs_x: Vec<TsbTab> = Vec::new();
+    tabs_x.push(tsb_clone_tab(&tx));
+    let stack_a0: Vec<TsbClosedTab> = Vec::new();
+    stack_a0.push(TsbClosedTab { tab: tsb_clone_tab(&ta), index: 0 });
+    let stack_ab2: Vec<TsbClosedTab> = Vec::new();
+    stack_ab2.push(TsbClosedTab { tab: tsb_clone_tab(&ta), index: 0 });
+    stack_ab2.push(TsbClosedTab { tab: tsb_clone_tab(&tb), index: 2 });
+    let ri1: TsbReopenResult = tsb_reopen_tab_by_id(&stack_ab2, &tabs_xy, h_s("b"));
+    h_line("reopen_id.basic", tsb_cat5(h_stack_show(&ri1.stack), h_s("|"), h_reopen_tabs(&ri1), h_s("|"), h_opt_s(ri1.session_id)));
+    let ri2: TsbReopenResult = tsb_reopen_tab_by_id(&stack_a0, &tabs_x, h_s("z"));
+    h_line("reopen_id.missing", tsb_cat5(h_stack_show(&ri2.stack), h_s("|"), h_reopen_tabs(&ri2), h_s("|"), h_opt_s(ri2.session_id)));
+    let tabs_ax: Vec<TsbTab> = Vec::new();
+    tabs_ax.push(tsb_clone_tab(&ta)); tabs_ax.push(tsb_clone_tab(&tx));
+    let ri3: TsbReopenResult = tsb_reopen_tab_by_id(&stack_a0, &tabs_ax, h_s("a"));
+    h_line("reopen_id.already_open", tsb_cat5(h_stack_show(&ri3.stack), h_s("|"), h_reopen_tabs(&ri3), h_s("|"), h_opt_s(ri3.session_id)));
+}
+
+fn h_tabs_model_c_all() {
+    h_tabs_model_c();
+    h_tabs_model_c1b();
+    h_tabs_model_c2();
+}
+
+fn h_reopen_tabs(r: &TsbReopenResult) -> Str {
+    return match r.tabs {
+        Some(ts) => { h_ids_show(&ts) },
+        None => { h_s("-") }
+    };
+}
+
+fn h_cycle_show(mode: TsbCycleMatch, tabs: &Vec<TsbTab>, active: string, dir: i64) -> Str {
+    return match tsb_cycle_tab(mode, tabs, h_s(active), dir) {
+        Some(t) => { t.session_id },
+        None => { h_s("-") }
+    };
+}
+
+fn h_tabs_model_d() {
+    let tabs: Vec<TsbTab> = Vec::new();
+    tabs.push(h_mk("a")); tabs.push(h_mk("b")); tabs.push(h_mk("c")); tabs.push(h_mk("d"));
+    let mv1: Vec<TsbTab> = tsb_move_tab(&tabs, h_s("c"), 0);
+    h_line("move.front", h_ids_show(&mv1));
+    let mv2: Vec<TsbTab> = tsb_move_tab(&tabs, h_s("a"), 3);
+    h_line("move.back", h_ids_show(&mv2));
+    let mv3: Vec<TsbTab> = tsb_move_tab(&tabs, h_s("b"), 1);
+    h_line("move.same", h_ids_show(&mv3));
+    let mv4: Vec<TsbTab> = tsb_move_tab(&tabs, h_s("z"), 0);
+    h_line("move.missing", h_ids_show(&mv4));
+    let mv5: Vec<TsbTab> = tsb_move_tab(&tabs, h_s("d"), -5);
+    h_line("move.neg", h_ids_show(&mv5));
+    let mv6: Vec<TsbTab> = tsb_move_tab(&tabs, h_s("a"), 99);
+    h_line("move.over", h_ids_show(&mv6));
+    let empty_tabs: Vec<TsbTab> = Vec::new();
+    let mv7: Vec<TsbTab> = tsb_move_tab(&empty_tabs, h_s("a"), 0);
+    h_line("move.empty", h_ids_show(&mv7));
+    h_line("cycle.fwd", h_cycle_show(TsbCycleMatch::AllTabs, &tabs, "a", 1));
+    h_line("cycle.fwd_wrap", h_cycle_show(TsbCycleMatch::AllTabs, &tabs, "d", 1));
+    h_line("cycle.back", h_cycle_show(TsbCycleMatch::AllTabs, &tabs, "a", -1));
+    h_line("cycle.back_wrap", h_cycle_show(TsbCycleMatch::AllTabs, &tabs, "b", -1));
+    h_line("cycle.missing_fwd", h_cycle_show(TsbCycleMatch::AllTabs, &tabs, "z", 1));
+    h_line("cycle.missing_back", h_cycle_show(TsbCycleMatch::AllTabs, &tabs, "z", -1));
+    h_line("cycle.empty", h_cycle_show(TsbCycleMatch::AllTabs, &empty_tabs, "a", 1));
+    let single: Vec<TsbTab> = Vec::new();
+    single.push(h_mk("a"));
+    h_line("cycle.single", h_cycle_show(TsbCycleMatch::AllTabs, &single, "a", 1));
+    let unread_tabs: Vec<TsbTab> = Vec::new();
+    unread_tabs.push(h_mk("a"));
+    unread_tabs.push(tsb_make_tab(None, h_s(""), Some(TsbUnread::Activity), false, None, false, h_s("b")));
+    unread_tabs.push(h_mk("c"));
+    unread_tabs.push(tsb_make_tab(None, h_s(""), Some(TsbUnread::ErrorUnread), false, None, false, h_s("d")));
+    h_line("cycle.unread_fwd", h_cycle_show(TsbCycleMatch::UnreadTabs, &unread_tabs, "a", 1));
+    h_line("cycle.unread_fwd2", h_cycle_show(TsbCycleMatch::UnreadTabs, &unread_tabs, "b", 1));
+    h_line("cycle.unread_back", h_cycle_show(TsbCycleMatch::UnreadTabs, &unread_tabs, "a", -1));
+    h_line("cycle.unread_none", h_cycle_show(TsbCycleMatch::UnreadTabs, &tabs, "a", 1));
+}
+
+fn h_hist_show(h: &TsbHistory) -> Str {
+    let out: Str = h_s("");
+    let i: i64 = 0;
+    while i < len(h.entries) {
+        if i > 0 { out = str_cat(out, h_s(",")); };
+        out = str_cat(out, h.entries[i]);
+        i = i + 1;
+    }
+    return tsb_cat3(out, h_s("@"), h_i(h.index));
+}
+
+fn h_history() {
+    let h0: TsbHistory = tsb_empty_history();
+    h_line("history.empty", h_hist_show(&h0));
+    let h1: TsbHistory = tsb_record_history(&h0, h_s("a"));
+    h_line("history.one", h_hist_show(&h1));
+    let h2: TsbHistory = tsb_record_history(&h1, h_s("b"));
+    let h3: TsbHistory = tsb_record_history(&h2, h_s("b"));
+    h_line("history.dup_current", h_hist_show(&h3));
+    let h4: TsbHistory = tsb_record_history(&h3, h_s("c"));
+    let tabs_abc: Vec<TsbTab> = Vec::new();
+    tabs_abc.push(h_mk("a")); tabs_abc.push(h_mk("b")); tabs_abc.push(h_mk("c"));
+    let back1: TsbMoveHistoryResult = tsb_move_history(&h4, &tabs_abc, -1);
+    h_line("history.back", tsb_cat3(h_hist_show(&back1.history), h_s("->"), h_opt_s(back1.session_id)));
+    let back2: TsbMoveHistoryResult = tsb_move_history(&back1.history, &tabs_abc, -1);
+    h_line("history.back2", tsb_cat3(h_hist_show(&back2.history), h_s("->"), h_opt_s(back2.session_id)));
+    let fwd1: TsbMoveHistoryResult = tsb_move_history(&back2.history, &tabs_abc, 1);
+    h_line("history.fwd", tsb_cat3(h_hist_show(&fwd1.history), h_s("->"), h_opt_s(fwd1.session_id)));
+    let trunc: TsbHistory = tsb_record_history(&back1.history, h_s("z"));
+    h_line("history.truncate", h_hist_show(&trunc));
+    let tabs_a: Vec<TsbTab> = Vec::new();
+    tabs_a.push(h_mk("a"));
+    let skip: TsbMoveHistoryResult = tsb_move_history(&h4, &tabs_a, -1);
+    h_line("history.skip_closed", h_opt_s(skip.session_id));
+    let empty_tabs: Vec<TsbTab> = Vec::new();
+    let none_r: TsbMoveHistoryResult = tsb_move_history(&h4, &empty_tabs, -1);
+    h_line("history.none", tsb_cat3(h_hist_show(&none_r.history), h_s("->"), h_opt_s(none_r.session_id)));
+    let big: TsbHistory = tsb_empty_history();
+    let n: i64 = 0;
+    while n < 105 {
+        big = tsb_record_history(&big, str_cat(h_s("s"), h_i(n)));
+        n = n + 1;
+    }
+    h_line("history.cap", h_hist_show(&big));
+}
+
+fn h_state_show(st: &TsbTabsState) -> Str {
+    let closed_s: Str = h_s("");
+    let i: i64 = 0;
+    while i < len(st.closed) {
+        if i > 0 { closed_s = str_cat(closed_s, h_s(",")); };
+        closed_s = tsb_cat4(closed_s, st.closed[i].tab.session_id, h_s("@"), h_i(st.closed[i].index));
+        i = i + 1;
+    }
+    let hist_s: Str = h_s("");
+    let j: i64 = 0;
+    while j < len(st.history.entries) {
+        if j > 0 { hist_s = str_cat(hist_s, h_s(",")); };
+        hist_s = str_cat(hist_s, st.history.entries[j]);
+        j = j + 1;
+    }
+    let out: Str = tsb_cat4(h_s("tabs="), h_ids_show(&st.tabs), h_s(" active="), st.active);
+    out = tsb_cat4(out, h_s(" closed="), closed_s, h_s(" hist="));
+    out = tsb_cat4(out, hist_s, h_s("@"), h_i(st.history.index));
+    return out;
+}
+
+fn h_action_show(action: TsbTabAction) -> Str {
+    return match action {
+        TsbTabAction::Activate(id) => { str_cat(h_s("activate:"), id) },
+        TsbTabAction::Closed(id) => { str_cat(h_s("closed:"), id) },
+        TsbTabAction::Reopened(id) => { str_cat(h_s("reopened:"), id) },
+        TsbTabAction::NoTabAction => { h_s("none") }
+    };
+}
+
+fn h_tabs_state_a() {
+    let tabs: Vec<TsbTab> = Vec::new();
+    tabs.push(h_mk("a")); tabs.push(h_mk("b")); tabs.push(h_mk("c"));
+    let p1: Vec<TsbTab> = tsb_pin_active(&tabs, h_s("a"));
+    h_line("pin.first", h_ids_show(&p1));
+    let p2: Vec<TsbTab> = tsb_pin_active(&tabs, h_s("b"));
+    h_line("pin.middle", h_ids_show(&p2));
+    let p3: Vec<TsbTab> = tsb_pin_active(&tabs, h_s("c"));
+    h_line("pin.last", h_ids_show(&p3));
+    let p4: Vec<TsbTab> = tsb_pin_active(&tabs, h_s("z"));
+    h_line("pin.missing", h_ids_show(&p4));
+    let dup_tabs: Vec<TsbTab> = Vec::new();
+    dup_tabs.push(h_mk("a")); dup_tabs.push(h_mk("b")); dup_tabs.push(h_mk("a"));
+    let p5: Vec<TsbTab> = tsb_pin_active(&dup_tabs, h_s("b"));
+    h_line("pin.dup", h_ids_show(&p5));
+    let r1: Vec<TsbTab> = tsb_rotate_to_front(&tabs, h_s("b"));
+    h_line("rotate.middle", h_ids_show(&r1));
+    let r2: Vec<TsbTab> = tsb_rotate_to_front(&tabs, h_s("c"));
+    h_line("rotate.last", h_ids_show(&r2));
+    let r3: Vec<TsbTab> = tsb_rotate_to_front(&tabs, h_s("a"));
+    h_line("rotate.first", h_ids_show(&r3));
+    let r4: Vec<TsbTab> = tsb_rotate_to_front(&tabs, h_s("z"));
+    h_line("rotate.missing", h_ids_show(&r4));
+    let st: TsbTabsState = tsb_create_tabs(tsb_default_colors(), true, &tabs, h_s("a"));
+    h_line("create_tabs", h_state_show(&st));
+    let st_dup: TsbTabsState = tsb_create_tabs(tsb_default_colors(), true, &dup_tabs, h_s("a"));
+    h_line("create_tabs.dup", h_state_show(&st_dup));
+    let a1: TsbTabsStepResult = tsb_activate(&st, h_s("c"));
+    h_line("activate.c", tsb_cat3(h_state_show(&a1.state), h_s(" "), h_action_show(a1.action)));
+    let a2: TsbTabsStepResult = tsb_activate(&st, h_s("z"));
+    h_line("activate.missing", tsb_cat3(h_state_show(&a2.state), h_s(" "), h_action_show(a2.action)));
+    let a3: TsbTabsStepResult = tsb_activate_cyclic(&st, h_s("b"));
+    h_line("activate_cyclic.b", tsb_cat3(h_state_show(&a3.state), h_s(" "), h_action_show(a3.action)));
+    let a4: TsbTabsStepResult = tsb_activate_cyclic(&a3.state, h_s("c"));
+    h_line("activate_cyclic.c", tsb_cat3(h_state_show(&a4.state), h_s(" "), h_action_show(a4.action)));
+    let c1: TsbTabsStepResult = tsb_close_tab_by_id(&st, h_s("b"));
+    h_line("close_by_id.b", tsb_cat3(h_state_show(&c1.state), h_s(" "), h_action_show(c1.action)));
+    let c2: TsbTabsStepResult = tsb_close_tab_by_id(&st, h_s("a"));
+    h_line("close_by_id.active", tsb_cat3(h_state_show(&c2.state), h_s(" "), h_action_show(c2.action)));
+    let c3: TsbTabsStepResult = tsb_close_tab_by_id(&st, h_s("z"));
+    h_line("close_by_id.missing", tsb_cat3(h_state_show(&c3.state), h_s(" "), h_action_show(c3.action)));
+    let single_tabs: Vec<TsbTab> = Vec::new();
+    single_tabs.push(h_mk("a"));
+    let st_single: TsbTabsState = tsb_create_tabs(tsb_default_colors(), true, &single_tabs, h_s("a"));
+    let c4: TsbTabsStepResult = tsb_close_tab_by_id(&st_single, h_s("a"));
+    h_line("close_by_id.only", tsb_cat3(h_state_show(&c4.state), h_s(" "), h_action_show(c4.action)));
+}
+
+fn h_step(label: string, st: &TsbTabsState, key: TsbKey) -> TsbTabsState {
+    let r: TsbTabsStepResult = tsb_step_tabs(st, key);
+    h_line(label, tsb_cat3(h_state_show(&r.state), h_s(" "), h_action_show(r.action)));
+    return r.state;
+}
+
+fn h_tabs_steps_a(st_in: &TsbTabsState) -> TsbTabsState {
+    let st: TsbTabsState = h_step("step.ctrl_tab1", st_in, TsbKey::CtrlTab);
+    st = h_step("step.ctrl_tab2", &st, TsbKey::CtrlTab);
+    st = h_step("step.ctrl_tab3", &st, TsbKey::CtrlTab);
+    st = h_step("step.ctrl_tab4", &st, TsbKey::CtrlTab);
+    st = h_step("step.ctrl_shift_tab", &st, TsbKey::CtrlShiftTab);
+    st = h_step("step.alt_down", &st, TsbKey::AltDown);
+    return st;
+}
+
+fn h_tabs_steps_b(st_in: &TsbTabsState) -> TsbTabsState {
+    let st: TsbTabsState = h_step("step.alt_up", st_in, TsbKey::AltUp);
+    st = h_step("step.alt_shift_down", &st, TsbKey::AltShiftDown);
+    st = h_step("step.alt_shift_up", &st, TsbKey::AltShiftUp);
+    st = h_step("step.digit1", &st, TsbKey::LeaderDigit(1));
+    st = h_step("step.digit3", &st, TsbKey::LeaderDigit(3));
+    st = h_step("step.digit0", &st, TsbKey::LeaderDigit(0));
+    return st;
+}
+
+fn h_tabs_steps_c(st_in: &TsbTabsState) -> TsbTabsState {
+    let st: TsbTabsState = h_step("step.digit10", st_in, TsbKey::LeaderDigit(10));
+    st = h_step("step.digitneg", &st, TsbKey::LeaderDigit(-2));
+    st = h_step("step.ctrl_i_fwd", &st, TsbKey::CtrlI);
+    st = h_step("step.leader_w", &st, TsbKey::LeaderW);
+    st = h_step("step.ctrl_shift_t", &st, TsbKey::CtrlShiftT);
+    st = h_step("step.ctrl_shift_t_empty", &st, TsbKey::CtrlShiftT);
+    return st;
+}
+
+fn h_tabs_steps_d(st_in: &TsbTabsState) -> TsbTabsState {
+    let st: TsbTabsState = h_step("step.leader_b", st_in, TsbKey::LeaderB);
+    st = h_step("step.escape", &st, TsbKey::Escape);
+    st = h_step("step.ctrl_c", &st, TsbKey::CtrlC);
+    st = h_step("step.other", &st, TsbKey::OtherKey);
+    return st;
+}
+
+fn h_tabs_steps() {
+    let tabs: Vec<TsbTab> = Vec::new();
+    tabs.push(h_mk("a"));
+    tabs.push(tsb_make_tab(None, h_s(""), Some(TsbUnread::Activity), false, None, false, h_s("b")));
+    tabs.push(h_mk("c"));
+    tabs.push(tsb_make_tab(None, h_s(""), Some(TsbUnread::ErrorUnread), false, None, false, h_s("d")));
+    let st: TsbTabsState = tsb_create_tabs(tsb_default_colors(), true, &tabs, h_s("a"));
+    st = h_tabs_steps_a(&st);
+    st = h_tabs_steps_b(&st);
+    st = h_tabs_steps_c(&st);
+    st = h_tabs_steps_d(&st);
+    h_tabs_steps_e();
+}
+
+fn h_tabs_steps_e() {
+    let empty_tabs: Vec<TsbTab> = Vec::new();
+    let empty_st: TsbTabsState = tsb_create_tabs(tsb_default_colors(), true, &empty_tabs, h_s(""));
+    let e1: TsbTabsState = h_step("step.empty.ctrl_tab", &empty_st, TsbKey::CtrlTab);
+    let e2: TsbTabsState = h_step("step.empty.leader_w", &empty_st, TsbKey::LeaderW);
+    let e3: TsbTabsState = h_step("step.empty.digit1", &empty_st, TsbKey::LeaderDigit(1));
+    let two_tabs: Vec<TsbTab> = Vec::new();
+    two_tabs.push(h_mk("a")); two_tabs.push(h_mk("b"));
+    let no_unread: TsbTabsState = tsb_create_tabs(tsb_default_colors(), true, &two_tabs, h_s("a"));
+    let e4: TsbTabsState = h_step("step.no_unread.alt_shift_down", &no_unread, TsbKey::AltShiftDown);
+    let missing_active: TsbTabsState = tsb_create_tabs(tsb_default_colors(), true, &two_tabs, h_s("z"));
+    let e5: TsbTabsState = h_step("step.missing_active.ctrl_tab", &missing_active, TsbKey::CtrlTab);
+    let e6: TsbTabsState = h_step("step.missing_active.ctrl_shift_tab", &missing_active, TsbKey::CtrlShiftTab);
+    let e7: TsbTabsState = h_step("step.missing_active.leader_w", &missing_active, TsbKey::LeaderW);
+}
+
+fn h_parse(s: string) -> Option<JsonT> {
+    return jsonm_parse(h_s(s));
+}
+
+fn h_tabs_json() {
+    let none_tabs: Vec<TsbTab> = tsb_tabs_of_json(None);
+    h_line("tabs_of_json.none", h_tabs_show(&none_tabs));
+    let arr: Vec<TsbTab> = tsb_tabs_of_json(h_parse("[{\"sessionID\":\"s1\",\"title\":\"One\"},{\"sessionID\":\"s2\"},{\"sessionID\":\"\"},{\"title\":\"NoId\"},{\"sessionID\":42},{\"sessionID\":\"s1\",\"title\":\"Dup\"},\"junk\",{\"sessionID\":\"s3\",\"title\":7}]"));
+    h_line("tabs_of_json.array", h_tabs_show(&arr));
+    let obj: Vec<TsbTab> = tsb_tabs_of_json(h_parse("{\"a\":1}"));
+    h_line("tabs_of_json.object", h_tabs_show(&obj));
+    let ea: Vec<TsbTab> = tsb_tabs_of_json(h_parse("[]"));
+    h_line("tabs_of_json.empty_array", h_tabs_show(&ea));
+}
+
+fn h_load_case(label: string, content: Option<JsonT>, scope: string, directory: string) {
+    let tabs: Vec<TsbTab> = tsb_load_tabs(content, h_s(scope), h_s(directory));
+    h_line(label, h_tabs_show(&tabs));
+}
+
+fn h_tabs_storage() {
+    h_load_case("load.missing", None, "cwd", "/proj");
+    h_load_case("load.invalid", h_parse("not json"), "cwd", "/proj");
+    h_load_case("load.legacy_array", h_parse("[{\"sessionID\":\"l1\",\"title\":\"Legacy\"},{\"sessionID\":\"l2\"}]"), "cwd", "/proj");
+    h_load_case("load.legacy_tabs", h_parse("{\"tabs\":[{\"sessionID\":\"t1\"}]}"), "cwd", "/proj");
+    let ga: string = "{\"global\":[{\"sessionID\":\"g1\"}],\"cwd\":{\"/proj\":{\"tabs\":[{\"sessionID\":\"c1\"}]}}}";
+    h_load_case("load.global_array_cwd", h_parse(ga), "cwd", "/proj");
+    h_load_case("load.global_array_global", h_parse(ga), "global", "/proj");
+    let full: string = "{\"global\":{\"tabs\":[{\"sessionID\":\"g1\",\"title\":\"G\"}],\"unread\":{}},\"cwd\":{\"/proj\":{\"tabs\":[{\"sessionID\":\"c1\"},{\"sessionID\":\"c2\",\"title\":\"C2\"}],\"unread\":{}},\"/other\":{\"tabs\":[{\"sessionID\":\"o1\"}],\"unread\":{}}}}";
+    h_load_case("load.cwd", h_parse(full), "cwd", "/proj");
+    h_load_case("load.cwd_other", h_parse(full), "cwd", "/other");
+    h_load_case("load.cwd_missing_dir", h_parse(full), "cwd", "/nope");
+    h_load_case("load.global_entry", h_parse(full), "global", "/proj");
+    h_load_case("load.empty_legacy_falls_through", h_parse("{\"tabs\":[],\"cwd\":{\"/proj\":{\"tabs\":[{\"sessionID\":\"c9\"}]}}}"), "cwd", "/proj");
+    h_load_case("load.empty_obj", h_parse("{}"), "cwd", "/proj");
+}
+
+fn h_save_show(label: string, existing: Option<JsonT>, scope: string, directory: string, tabs: &Vec<TsbTab>) -> JsonT {
+    let json: JsonT = tsb_save_tabs_json(existing, h_s(scope), h_s(directory), tabs);
+    h_line(label, h_esc(jsonm_to_string(&json)));
+    return json;
+}
+
+fn h_tabs_save() {
+    let tabs: Vec<TsbTab> = Vec::new();
+    tabs.push(tsb_make_tab(Some(h_s("One")), h_s(""), None, false, None, false, h_s("s1")));
+    tabs.push(h_mk("s2"));
+    tabs.push(tsb_make_tab(None, h_s(""), None, false, None, true, h_s("draft1")));
+    tabs.push(tsb_make_tab(Some(h_s("Dup")), h_s(""), None, false, None, false, h_s("s1")));
+    let j1: JsonT = h_save_show("save.fresh_cwd", None, "cwd", "/proj", &tabs);
+    let g_tabs: Vec<TsbTab> = Vec::new();
+    g_tabs.push(tsb_make_tab(Some(h_s("G")), h_s(""), None, false, None, false, h_s("g1")));
+    let j2: JsonT = h_save_show("save.then_global", Some(j1), "global", "/proj", &g_tabs);
+    let o_tabs: Vec<TsbTab> = Vec::new();
+    o_tabs.push(h_mk("o1"));
+    let j3: JsonT = h_save_show("save.then_other_cwd", Some(j2), "cwd", "/other", &o_tabs);
+    let x_tabs: Vec<TsbTab> = Vec::new();
+    x_tabs.push(h_mk("x1"));
+    let j4: JsonT = h_save_show("save.over_garbage", h_parse("garbage"), "cwd", "/proj", &x_tabs);
+    let y_tabs: Vec<TsbTab> = Vec::new();
+    y_tabs.push(h_mk("y1"));
+    let j5: JsonT = h_save_show("save.keeps_global_drops_extra", h_parse("{\"global\":{\"tabs\":[{\"sessionID\":\"keep\"}],\"unread\":{\"a\":1}},\"extra\":true}"), "cwd", "/proj", &y_tabs);
+    let n_tabs: Vec<TsbTab> = Vec::new();
+    n_tabs.push(h_mk("n1"));
+    let j6: JsonT = h_save_show("save.nested", None, "cwd", "/proj", &n_tabs);
+}
+
+fn h_onboarding_view() {
+    h_line("onboarding.missing", h_b(tsb_onboarding_dismissed_of(None)));
+    h_line("onboarding.true", h_b(tsb_onboarding_dismissed_of(h_parse("{\"dismissed\":true}"))));
+    h_line("onboarding.false", h_b(tsb_onboarding_dismissed_of(h_parse("{\"dismissed\":false}"))));
+    h_line("onboarding.empty", h_b(tsb_onboarding_dismissed_of(h_parse("{}"))));
+    h_line("onboarding.string", h_b(tsb_onboarding_dismissed_of(h_parse("{\"dismissed\":\"true\"}"))));
+    let dismissed: JsonT = tsb_dismiss_onboarding_json();
+    h_line("onboarding.after_dismiss", h_esc(jsonm_to_string(&dismissed)));
+    h_line("onboarding.after_dismiss_read", h_b(tsb_onboarding_dismissed_of(Some(dismissed))));
+    h_line("view.missing", h_b(tsb_load_sidebar_open_of(None)));
+    h_line("view.false", h_b(tsb_load_sidebar_open_of(h_parse("{\"open\":false}"))));
+    h_line("view.true", h_b(tsb_load_sidebar_open_of(h_parse("{\"open\":true}"))));
+    h_line("view.empty", h_b(tsb_load_sidebar_open_of(h_parse("{}"))));
+    let sv_false: JsonT = tsb_save_sidebar_open_json(false);
+    h_line("view.after_save_false", h_esc(jsonm_to_string(&sv_false)));
+    let sv_true: JsonT = tsb_save_sidebar_open_json(true);
+    h_line("view.mcp_save", h_esc(jsonm_to_string(&sv_true)));
+    h_line("view.mcp_load", h_b(tsb_load_sidebar_open_of(Some(sv_true))));
+    let sv_false2: JsonT = tsb_save_sidebar_open_json(false);
+    h_line("view.todo_save", h_esc(jsonm_to_string(&sv_false2)));
+    h_line("view.todo_load", h_b(tsb_load_sidebar_open_of(Some(sv_false2))));
+}
+
+fn h_env2(k1: string, v1: string, k2: string, v2: string) -> Vec<EnvPair> {
+    let env: Vec<EnvPair> = Vec::new();
+    env.push(EnvPair { key: h_s(k1), value: h_s(v1) });
+    env.push(EnvPair { key: h_s(k2), value: h_s(v2) });
+    return env;
+}
+
+fn h_env_paths() {
+    let env1: Vec<EnvPair> = Vec::new();
+    env1.push(EnvPair { key: h_s("HOME"), value: h_s("/home/tsbtester") });
+    env1.push(EnvPair { key: h_s("XDG_STATE_HOME"), value: h_s("") });
+    env1.push(EnvPair { key: h_s("XDG_DATA_HOME"), value: h_s("") });
+    env1.push(EnvPair { key: h_s("OPENCODE_TEST_HOME"), value: h_s("") });
+    h_line("path.tabs.default", tsb_tabs_file_path(env1, h_s("/cwd"), h_s("/passwd")));
+    let env1b: Vec<EnvPair> = Vec::new();
+    env1b.push(EnvPair { key: h_s("HOME"), value: h_s("/home/tsbtester") });
+    env1b.push(EnvPair { key: h_s("XDG_STATE_HOME"), value: h_s("") });
+    env1b.push(EnvPair { key: h_s("XDG_DATA_HOME"), value: h_s("") });
+    env1b.push(EnvPair { key: h_s("OPENCODE_TEST_HOME"), value: h_s("") });
+    h_line("path.onboarding.default", tsb_onboarding_file_path(env1b, h_s("/cwd"), h_s("/passwd")));
+    let env1c: Vec<EnvPair> = Vec::new();
+    env1c.push(EnvPair { key: h_s("HOME"), value: h_s("/home/tsbtester") });
+    env1c.push(EnvPair { key: h_s("XDG_STATE_HOME"), value: h_s("") });
+    env1c.push(EnvPair { key: h_s("XDG_DATA_HOME"), value: h_s("") });
+    env1c.push(EnvPair { key: h_s("OPENCODE_TEST_HOME"), value: h_s("") });
+    h_line("path.view.default", tsb_sidebar_view_path(env1c, h_s("/cwd"), h_s("/passwd"), h_s("opencode.sidebar.mcp")));
+    let env2: Vec<EnvPair> = Vec::new();
+    env2.push(EnvPair { key: h_s("HOME"), value: h_s("/home/tsbtester") });
+    env2.push(EnvPair { key: h_s("XDG_STATE_HOME"), value: h_s("/xdg/state") });
+    env2.push(EnvPair { key: h_s("XDG_DATA_HOME"), value: h_s("") });
+    env2.push(EnvPair { key: h_s("OPENCODE_TEST_HOME"), value: h_s("") });
+    h_line("path.tabs.xdg", tsb_tabs_file_path(env2, h_s("/cwd"), h_s("/passwd")));
+    let env3: Vec<EnvPair> = Vec::new();
+    env3.push(EnvPair { key: h_s("HOME"), value: h_s("/home/tsbtester/") });
+    env3.push(EnvPair { key: h_s("XDG_STATE_HOME"), value: h_s("") });
+    env3.push(EnvPair { key: h_s("XDG_DATA_HOME"), value: h_s("") });
+    env3.push(EnvPair { key: h_s("OPENCODE_TEST_HOME"), value: h_s("") });
+    h_line("path.tabs.home_slash", tsb_tabs_file_path(env3, h_s("/cwd"), h_s("/passwd")));
+    let env4: Vec<EnvPair> = Vec::new();
+    env4.push(EnvPair { key: h_s("HOME"), value: h_s("/home/tsbtester") });
+    env4.push(EnvPair { key: h_s("XDG_STATE_HOME"), value: h_s("") });
+    env4.push(EnvPair { key: h_s("XDG_DATA_HOME"), value: h_s("") });
+    env4.push(EnvPair { key: h_s("OPENCODE_TEST_HOME"), value: h_s("/elsewhere") });
+    h_line("path.tabs.test_home", tsb_tabs_file_path(env4, h_s("/cwd"), h_s("/passwd")));
+}
+
+fn h_render_tabs_a() {
+    let tabs: Vec<TsbTab> = Vec::new();
+    tabs.push(tsb_make_tab(Some(h_s("First")), h_s("proj"), None, false, None, false, h_s("ses_1")));
+    tabs.push(tsb_make_tab(Some(h_s("Second")), h_s("proj ⎇ feat"), Some(TsbUnread::Activity), false, None, false, h_s("ses_2")));
+    tabs.push(h_mk("ses_3"));
+    let st: TsbTabsState = tsb_create_tabs(tsb_default_colors(), false, &tabs, h_s("ses_1"));
+    h_lines("render_tabs.42x12", tsb_render_tabs(None, None, 0, 42, 12, &st));
+    let stc: TsbTabsState = tsb_create_tabs(tsb_default_colors(), true, &tabs, h_s("ses_1"));
+    h_lines("render_tabs.42x12.color", tsb_render_tabs(None, None, 0, 42, 12, &stc));
+    h_lines("render_tabs.42x3", tsb_render_tabs(None, None, 0, 42, 3, &st));
+    h_lines("render_tabs.42x1", tsb_render_tabs(None, None, 0, 42, 1, &st));
+    h_lines("render_tabs.hovered", tsb_render_tabs(None, Some(h_s("ses_2")), 0, 42, 12, &st));
+    h_lines("render_tabs.hovered.color", tsb_render_tabs(None, Some(h_s("ses_2")), 0, 42, 12, &stc));
+    h_lines("render_tabs.20x8", tsb_render_tabs(None, None, 0, 20, 8, &st));
+    h_lines("render_tabs.12x8", tsb_render_tabs(None, None, 0, 12, 8, &st));
+    h_lines("render_tabs.11x8", tsb_render_tabs(None, None, 0, 11, 8, &st));
+    h_lines("render_tabs.5x10", tsb_render_tabs(None, None, 0, 5, 10, &st));
+    h_lines("render_tabs.6x6", tsb_render_tabs(None, None, 0, 6, 6, &st));
+    h_lines("render_tabs.1x4", tsb_render_tabs(None, None, 0, 1, 4, &st));
+    h_lines("render_tabs.0x0", tsb_render_tabs(None, None, 0, 0, 0, &st));
+}
+
+fn h_render_tabs_b() {
+    let busy_tabs: Vec<TsbTab> = Vec::new();
+    busy_tabs.push(tsb_make_tab(Some(h_s("Busy")), h_s(""), None, true, None, false, h_s("b1")));
+    busy_tabs.push(tsb_make_tab(Some(h_s("Perm")), h_s(""), None, false, Some(TsbAttention::AttentionPermission), false, h_s("b2")));
+    busy_tabs.push(tsb_make_tab(Some(h_s("Quest")), h_s(""), None, false, Some(TsbAttention::AttentionQuestion), false, h_s("b3")));
+    busy_tabs.push(tsb_make_tab(Some(h_s("Err")), h_s(""), Some(TsbUnread::ErrorUnread), false, None, false, h_s("b4")));
+    busy_tabs.push(tsb_make_tab(None, h_s(""), None, false, None, true, h_s("b5")));
+    let bst: TsbTabsState = tsb_create_tabs(tsb_default_colors(), false, &busy_tabs, h_s("b1"));
+    h_lines("render_tabs.markers.frame0", tsb_render_tabs(None, None, 0, 42, 16, &bst));
+    h_lines("render_tabs.markers.frame3", tsb_render_tabs(None, None, 3, 42, 16, &bst));
+    h_lines("render_tabs.markers.compact", tsb_render_tabs(None, None, 0, 8, 10, &bst));
+    let many: Vec<TsbTab> = Vec::new();
+    let n: i64 = 0;
+    while n < 12 {
+        many.push(tsb_make_tab(Some(str_cat(h_s("Tab "), h_i(n + 1))), h_s("d"), None, false, None, false, str_cat(h_s("t"), h_i(n))));
+        n = n + 1;
+    }
+    let mst: TsbTabsState = tsb_create_tabs(tsb_default_colors(), false, &many, h_s("t0"));
+    h_lines("render_tabs.many12", tsb_render_tabs(None, None, 0, 42, 14, &mst));
+    let hundred: Vec<TsbTab> = Vec::new();
+    let hn: i64 = 0;
+    while hn < 100 {
+        hundred.push(tsb_make_tab(None, h_s(""), None, false, None, false, str_cat(h_s("h"), h_i(hn))));
+        hn = hn + 1;
+    }
+    let hst: TsbTabsState = tsb_create_tabs(tsb_default_colors(), false, &hundred, h_s("h0"));
+    h_lines("render_tabs.hundred_head", tsb_render_tabs(None, None, 0, 42, 5, &hst));
+    let long_tabs: Vec<TsbTab> = Vec::new();
+    long_tabs.push(tsb_make_tab(Some(h_s("A very long tab title that exceeds the rail width")), h_s("a very long project detail string here"), None, false, None, false, h_s("l1")));
+    let lst: TsbTabsState = tsb_create_tabs(tsb_default_colors(), false, &long_tabs, h_s("l1"));
+    h_lines("render_tabs.long", tsb_render_tabs(None, None, 0, 42, 4, &lst));
+    h_lines("render_tabs.long_hovered", tsb_render_tabs(None, Some(h_s("l1")), 0, 42, 4, &lst));
+    let empty_tabs: Vec<TsbTab> = Vec::new();
+    let est: TsbTabsState = tsb_create_tabs(tsb_default_colors(), false, &empty_tabs, h_s(""));
+    h_lines("render_tabs.empty", tsb_render_tabs(None, None, 0, 42, 5, &est));
+    h_lines("render_tabs.empty_compact", tsb_render_tabs(None, None, 0, 5, 5, &est));
+}
+
+fn h_render_tabs() {
+    h_render_tabs_a();
+    h_render_tabs_b();
+}
+
+fn h_marquee() {
+    h_line("marquee_overflows.short", h_b(tsb_marquee_overflows(h_s("abc"), 10)));
+    h_line("marquee_cycle.short", h_i(tsb_marquee_cycle_width(h_s("abc"))));
+    h_line("marquee_overflows.exact", h_b(tsb_marquee_overflows(h_s("abcde"), 5)));
+    h_line("marquee_cycle.exact", h_i(tsb_marquee_cycle_width(h_s("abcde"))));
+    h_line("marquee_overflows.over", h_b(tsb_marquee_overflows(h_s("abcdef"), 5)));
+    h_line("marquee_cycle.over", h_i(tsb_marquee_cycle_width(h_s("abcdef"))));
+    h_line("marquee_overflows.empty", h_b(tsb_marquee_overflows(h_s(""), 5)));
+    h_line("marquee_cycle.empty", h_i(tsb_marquee_cycle_width(h_s(""))));
+    h_line("marquee_overflows.cjk", h_b(tsb_marquee_overflows(h_s("中文标题"), 6)));
+    h_line("marquee_cycle.cjk", h_i(tsb_marquee_cycle_width(h_s("中文标题"))));
+    h_line("marquee_overflows.emoji", h_b(tsb_marquee_overflows(h_s("😀😀😀"), 4)));
+    h_line("marquee_cycle.emoji", h_i(tsb_marquee_cycle_width(h_s("😀😀😀"))));
+    h_line("marquee_gap", h_esc(tsb_marquee_gap()));
+    h_line("marquee.fits", h_esc(tsb_marquee_text(h_s("abc"), 10, 5)));
+    h_line("marquee.off0", h_esc(tsb_marquee_text(h_s("abcdefghij"), 5, 0)));
+    h_line("marquee.offneg", h_esc(tsb_marquee_text(h_s("abcdefghij"), 5, -3)));
+    h_line("marquee.off1", h_esc(tsb_marquee_text(h_s("abcdefghij"), 5, 1)));
+    h_line("marquee.off3", h_esc(tsb_marquee_text(h_s("abcdefghij"), 5, 3)));
+    h_line("marquee.off_cycle_minus1", h_esc(tsb_marquee_text(h_s("abcdefghij"), 5, 12)));
+    h_line("marquee.off_cycle", h_esc(tsb_marquee_text(h_s("abcdefghij"), 5, 13)));
+    h_line("marquee.off_cycle2", h_esc(tsb_marquee_text(h_s("abcdefghij"), 5, 15)));
+    h_line("marquee.off_big", h_esc(tsb_marquee_text(h_s("abcdefghij"), 5, 100)));
+    h_line("marquee.w0", h_esc(tsb_marquee_text(h_s("abcdefghij"), 0, 3)));
+    h_line("marquee.wneg", h_esc(tsb_marquee_text(h_s("abcdefghij"), -2, 3)));
+    h_line("marquee.w1", h_esc(tsb_marquee_text(h_s("abcdefghij"), 1, 4)));
+    h_line("marquee.cjk", h_esc(tsb_marquee_text(h_s("中文标题中文"), 6, 3)));
+    h_line("marquee.cjk_off1", h_esc(tsb_marquee_text(h_s("中文标题中文"), 6, 1)));
+    h_line("marquee.emoji", h_esc(tsb_marquee_text(h_s("😀😀😀😀"), 4, 2)));
+    h_line("marquee.empty", h_esc(tsb_marquee_text(h_s(""), 5, 3)));
+    h_line("marquee.gap_zone", h_esc(tsb_marquee_text(h_s("abcdefghij"), 5, 10)));
+    h_line("marquee.gap_zone2", h_esc(tsb_marquee_text(h_s("abcdefghij"), 5, 11)));
+}
+
+fn h_layout_show(l: TsbHLayout) -> Str {
+    let out: Str = tsb_cat4(h_s("start="), h_i(l.start), h_s(" count="), h_i(l.count));
+    out = tsb_cat4(out, h_s(" cell="), h_i(l.cell_width), h_s(" before_w="));
+    out = tsb_cat4(out, h_i(l.before_width), h_s(" after="), h_i(l.after));
+    out = tsb_cat3(out, h_s(" markers="), h_i(l.markers));
+    return out;
+}
+
+fn h_mk_tabs_state(n: i64, active_idx: i64) -> TsbTabsState {
+    let tabs: Vec<TsbTab> = Vec::new();
+    let k: i64 = 0;
+    while k < n {
+        tabs.push(tsb_make_tab(None, h_s(""), None, false, None, false, str_cat(h_s("t"), h_i(k))));
+        k = k + 1;
+    }
+    return tsb_create_tabs(tsb_default_colors(), true, &tabs, str_cat(h_s("t"), h_i(active_idx)));
+}
+
+fn h_hlayout_case(label: string, w: i64, n: i64, act: i64) {
+    let st: TsbTabsState = h_mk_tabs_state(n, act);
+    h_line(label, h_layout_show(tsb_horizontal_layout(w, &st)));
+}
+
+fn h_horizontal_a() {
+    h_hlayout_case("hlayout.w80n3", 80, 3, 0);
+    h_hlayout_case("hlayout.w80n8", 80, 8, 0);
+    h_hlayout_case("hlayout.w80n20", 80, 20, 0);
+    h_hlayout_case("hlayout.w80n20mid", 80, 20, 10);
+    h_hlayout_case("hlayout.w80n20end", 80, 20, 19);
+    h_hlayout_case("hlayout.w40n10", 40, 10, 5);
+    h_hlayout_case("hlayout.w20n5", 20, 5, 2);
+    h_hlayout_case("hlayout.w10n3", 10, 3, 1);
+    h_hlayout_case("hlayout.w5n3", 5, 3, 0);
+    h_hlayout_case("hlayout.w1n2", 1, 2, 0);
+    h_hlayout_case("hlayout.w80n0", 80, 0, 0);
+    h_hlayout_case("hlayout.w80n1", 80, 1, 0);
+    h_hlayout_case("hlayout.w30n7", 30, 7, 6);
+    h_hlayout_case("hlayout.w100n30", 100, 30, 15);
+    h_hlayout_case("hlayout.w24n4", 24, 4, 3);
+    h_hlayout_case("hlayout.w200n50", 200, 50, 25);
+    let tabs5: Vec<TsbTab> = Vec::new();
+    let k: i64 = 0;
+    while k < 5 {
+        tabs5.push(tsb_make_tab(None, h_s(""), None, false, None, false, str_cat(h_s("t"), h_i(k))));
+        k = k + 1;
+    }
+    let st_missing: TsbTabsState = tsb_create_tabs(tsb_default_colors(), true, &tabs5, h_s("z"));
+    h_line("hlayout.missing_active", h_layout_show(tsb_horizontal_layout(40, &st_missing)));
+    let st: TsbTabsState = h_mk_tabs_state(20, 10);
+    let xs: Vec<i64> = Vec::new();
+    xs.push(-1); xs.push(0); xs.push(1); xs.push(3); xs.push(4); xs.push(5);
+    xs.push(10); xs.push(20); xs.push(40); xs.push(60); xs.push(79); xs.push(80); xs.push(200);
+    let i: i64 = 0;
+    while i < len(xs) {
+        let r: TsbTabAtH = tsb_tab_at_horizontal(80, &st, xs[i]);
+        let payload: Str = h_s("-");
+        if r.found {
+            payload = tsb_cat5(h_i(r.index), h_s(":"), r.tab.session_id, h_s(":close="), h_i(r.close_x));
+        };
+        h_line_s(str_cat(h_s("tab_at_h.x"), h_i(xs[i])), payload);
+        i = i + 1;
+    }
+}
+
+fn h_horizontal_b() {
+    let st3: TsbTabsState = h_mk_tabs_state(3, 0);
+    let xs3: Vec<i64> = Vec::new();
+    xs3.push(0); xs3.push(10); xs3.push(31); xs3.push(32); xs3.push(63);
+    xs3.push(64); xs3.push(95); xs3.push(96); xs3.push(97); xs3.push(100);
+    let j: i64 = 0;
+    while j < len(xs3) {
+        let r: TsbTabAtH = tsb_tab_at_horizontal(80, &st3, xs3[j]);
+        let payload: Str = h_s("-");
+        if r.found {
+            payload = tsb_cat5(h_i(r.index), h_s(":"), r.tab.session_id, h_s(":close="), h_i(r.close_x));
+        };
+        h_line_s(str_cat(h_s("tab_at_h3.x"), h_i(xs3[j])), payload);
+        j = j + 1;
+    }
+    let axs: Vec<i64> = Vec::new();
+    axs.push(0); axs.push(95); axs.push(96); axs.push(97); axs.push(98); axs.push(99); axs.push(100);
+    let a: i64 = 0;
+    while a < len(axs) {
+        h_line_s(str_cat(h_s("add_at_h.x"), h_i(axs[a])), h_b(tsb_add_at_horizontal(80, &st3, axs[a])));
+        a = a + 1;
+    }
+}
+
+fn h_horizontal_c() {
+    let st3: TsbTabsState = h_mk_tabs_state(3, 0);
+    let draft_tabs: Vec<TsbTab> = Vec::new();
+    draft_tabs.push(h_mk("a"));
+    draft_tabs.push(tsb_make_tab(None, h_s(""), None, false, None, true, h_s("d")));
+    let st_draft: TsbTabsState = tsb_create_tabs(tsb_default_colors(), true, &draft_tabs, h_s("a"));
+    let dxs: Vec<i64> = Vec::new();
+    dxs.push(63); dxs.push(64); dxs.push(65); dxs.push(66); dxs.push(67);
+    let d: i64 = 0;
+    while d < len(dxs) {
+        h_line_s(str_cat(h_s("add_at_h_draft.x"), h_i(dxs[d])), h_b(tsb_add_at_horizontal(80, &st_draft, dxs[d])));
+        d = d + 1;
+    }
+    let vws: Vec<i64> = Vec::new();
+    let vys: Vec<i64> = Vec::new();
+    vws.push(42); vys.push(0);
+    vws.push(42); vys.push(1);
+    vws.push(42); vys.push(2);
+    vws.push(42); vys.push(3);
+    vws.push(42); vys.push(4);
+    vws.push(42); vys.push(5);
+    vws.push(42); vys.push(6);
+    vws.push(42); vys.push(7);
+    vws.push(42); vys.push(8);
+    vws.push(42); vys.push(9);
+    vws.push(42); vys.push(-1);
+    vws.push(5); vys.push(0);
+    vws.push(5); vys.push(2);
+    vws.push(5); vys.push(3);
+    vws.push(5); vys.push(4);
+    vws.push(5); vys.push(5);
+    vws.push(5); vys.push(6);
+    vws.push(5); vys.push(7);
+    vws.push(11); vys.push(3);
+    vws.push(12); vys.push(1);
+    vws.push(12); vys.push(3);
+    let v: i64 = 0;
+    while v < len(vws) {
+        let r: TsbTabAtV = tsb_tab_at_vertical(vws[v], &st3, vys[v]);
+        let payload: Str = h_s("-");
+        if r.found {
+            payload = tsb_cat3(h_i(r.index), h_s(":"), r.tab.session_id);
+        };
+        h_line_s(tsb_cat4(h_s("tab_at_v.w"), h_i(vws[v]), h_s(".y"), h_i(vys[v])), payload);
+        v = v + 1;
+    }
+}
+
+fn h_horizontal() {
+    h_horizontal_a();
+    h_horizontal_b();
+    h_horizontal_c();
+}
+
+fn h_render_h_a() {
+    let tabs: Vec<TsbTab> = Vec::new();
+    tabs.push(tsb_make_tab(Some(h_s("First")), h_s(""), None, false, None, false, h_s("ses_1")));
+    tabs.push(tsb_make_tab(Some(h_s("Second tab")), h_s(""), Some(TsbUnread::Activity), false, None, false, h_s("ses_2")));
+    tabs.push(h_mk("ses_3"));
+    let st: TsbTabsState = tsb_create_tabs(tsb_default_colors(), false, &tabs, h_s("ses_1"));
+    h_line("render_h.basic", h_esc(tsb_render_tabs_horizontal(None, None, 0, 0, 80, &st)));
+    let stc: TsbTabsState = tsb_create_tabs(tsb_default_colors(), true, &tabs, h_s("ses_1"));
+    h_line("render_h.basic.color", h_esc(tsb_render_tabs_horizontal(None, None, 0, 0, 80, &stc)));
+    h_line("render_h.hovered", h_esc(tsb_render_tabs_horizontal(None, Some(h_s("ses_2")), 0, 0, 80, &st)));
+    h_line("render_h.w40", h_esc(tsb_render_tabs_horizontal(None, None, 0, 0, 40, &st)));
+    h_line("render_h.w10", h_esc(tsb_render_tabs_horizontal(None, None, 0, 0, 10, &st)));
+    h_line("render_h.w1", h_esc(tsb_render_tabs_horizontal(None, None, 0, 0, 1, &st)));
+    let empty_tabs: Vec<TsbTab> = Vec::new();
+    let est: TsbTabsState = tsb_create_tabs(tsb_default_colors(), false, &empty_tabs, h_s(""));
+    h_line("render_h.empty", h_esc(tsb_render_tabs_horizontal(None, None, 0, 0, 80, &est)));
+}
+
+fn h_render_h_b() {
+    let many: Vec<TsbTab> = Vec::new();
+    let n: i64 = 0;
+    while n < 20 {
+        many.push(tsb_make_tab(Some(str_cat(h_s("Tab number "), h_i(n + 1))), h_s(""), None, false, None, false, str_cat(h_s("t"), h_i(n))));
+        n = n + 1;
+    }
+    let mst: TsbTabsState = tsb_create_tabs(tsb_default_colors(), false, &many, h_s("t10"));
+    h_line("render_h.overflow", h_esc(tsb_render_tabs_horizontal(None, None, 0, 0, 80, &mst)));
+    let mstc: TsbTabsState = tsb_create_tabs(tsb_default_colors(), true, &many, h_s("t10"));
+    h_line("render_h.overflow.color", h_esc(tsb_render_tabs_horizontal(None, None, 0, 0, 80, &mstc)));
+    let mst_end: TsbTabsState = tsb_create_tabs(tsb_default_colors(), false, &many, h_s("t19"));
+    h_line("render_h.overflow_end", h_esc(tsb_render_tabs_horizontal(None, None, 0, 0, 80, &mst_end)));
+    let mst_start: TsbTabsState = tsb_create_tabs(tsb_default_colors(), false, &many, h_s("t0"));
+    h_line("render_h.overflow_start", h_esc(tsb_render_tabs_horizontal(None, None, 0, 0, 80, &mst_start)));
+    let long_tabs: Vec<TsbTab> = Vec::new();
+    long_tabs.push(tsb_make_tab(Some(h_s("A very long hovered tab title here")), h_s(""), None, false, None, false, h_s("l1")));
+    long_tabs.push(tsb_make_tab(Some(h_s("Short")), h_s(""), None, false, None, false, h_s("l2")));
+    let lst: TsbTabsState = tsb_create_tabs(tsb_default_colors(), false, &long_tabs, h_s("l1"));
+    h_line("render_h.marquee0", h_esc(tsb_render_tabs_horizontal(None, Some(h_s("l1")), 0, 0, 40, &lst)));
+    h_line("render_h.marquee3", h_esc(tsb_render_tabs_horizontal(None, Some(h_s("l1")), 0, 3, 40, &lst)));
+    h_line("render_h.marquee7", h_esc(tsb_render_tabs_horizontal(None, Some(h_s("l1")), 0, 7, 40, &lst)));
+    h_line("render_h.not_hovered_long", h_esc(tsb_render_tabs_horizontal(None, None, 0, 0, 40, &lst)));
+    let draft_tabs: Vec<TsbTab> = Vec::new();
+    draft_tabs.push(tsb_make_tab(Some(h_s("Real")), h_s(""), None, false, None, false, h_s("r1")));
+    draft_tabs.push(tsb_make_tab(None, h_s(""), None, false, None, true, h_s("d1")));
+    let dst: TsbTabsState = tsb_create_tabs(tsb_default_colors(), false, &draft_tabs, h_s("r1"));
+    h_line("render_h.draft", h_esc(tsb_render_tabs_horizontal(None, None, 0, 0, 80, &dst)));
+    let busy_tabs: Vec<TsbTab> = Vec::new();
+    busy_tabs.push(tsb_make_tab(Some(h_s("Busy")), h_s(""), None, true, None, false, h_s("b1")));
+    busy_tabs.push(tsb_make_tab(Some(h_s("Perm")), h_s(""), None, false, Some(TsbAttention::AttentionPermission), false, h_s("b2")));
+    let bst: TsbTabsState = tsb_create_tabs(tsb_default_colors(), false, &busy_tabs, h_s("b1"));
+    h_line("render_h.busy_frame2", h_esc(tsb_render_tabs_horizontal(None, None, 2, 0, 80, &bst)));
+    h_line("hover_marquee.none", h_b(tsb_hover_marquee_active(40, &lst, None)));
+    h_line("hover_marquee.long", h_b(tsb_hover_marquee_active(40, &lst, Some(h_s("l1")))));
+    h_line("hover_marquee.short", h_b(tsb_hover_marquee_active(40, &lst, Some(h_s("l2")))));
+    h_line("hover_marquee.missing", h_b(tsb_hover_marquee_active(40, &lst, Some(h_s("zz")))));
+    h_line("hover_marquee.wide", h_b(tsb_hover_marquee_active(200, &lst, Some(h_s("l1")))));
+}
+
+fn h_render_h() {
+    h_render_h_a();
+    h_render_h_b();
+}
+
+fn h_step_sidebar() {
+    let s: TsbSidebar = h_sb();
+    let s1: TsbSidebar = tsb_step_sidebar(200, 42, &s, TsbKey::LeaderB);
+    h_line("step_sidebar.toggle_off", h_b(s1.visible));
+    let s2: TsbSidebar = tsb_step_sidebar(200, 42, &s1, TsbKey::LeaderB);
+    h_line("step_sidebar.toggle_on", h_b(s2.visible));
+    let r1: TsbSidebar = tsb_step_sidebar(162, 42, &s, TsbKey::Escape);
+    h_line("step_sidebar.esc_120", h_b(r1.visible));
+    let r2: TsbSidebar = tsb_step_sidebar(163, 42, &s, TsbKey::Escape);
+    h_line("step_sidebar.esc_121", h_b(r2.visible));
+    let r3: TsbSidebar = tsb_step_sidebar(161, 42, &s, TsbKey::Escape);
+    h_line("step_sidebar.esc_119", h_b(r3.visible));
+    let r4: TsbSidebar = tsb_step_sidebar(162, 42, &s, TsbKey::CtrlC);
+    h_line("step_sidebar.ctrlc_120", h_b(r4.visible));
+    let r5: TsbSidebar = tsb_step_sidebar(300, 42, &s, TsbKey::Escape);
+    h_line("step_sidebar.esc_wide", h_b(r5.visible));
+    let r6: TsbSidebar = tsb_step_sidebar(100, 42, &s, TsbKey::OtherKey);
+    h_line("step_sidebar.other", h_b(r6.visible));
+    let r7: TsbSidebar = tsb_step_sidebar(100, 42, &s, TsbKey::CtrlTab);
+    h_line("step_sidebar.ctrl_tab", h_b(r7.visible));
+    let invis: TsbSidebar = h_sb();
+    invis.visible = false;
+    let r8: TsbSidebar = tsb_step_sidebar(100, 42, &invis, TsbKey::Escape);
+    h_line("step_sidebar.esc_invisible", h_b(r8.visible));
+}
+
+fn h_composer_show(c: &TsbComposer) -> Str {
+    let reg: Str = h_s("");
+    let i: i64 = 0;
+    while i < len(c.registered) {
+        if i > 0 { reg = str_cat(reg, h_s(",")); };
+        reg = str_cat(reg, tsb_composer_tab_label(c.registered[i]));
+        i = i + 1;
+    }
+    let out: Str = tsb_cat4(h_s("open="), h_b(c.open_), h_s(" reg="), reg);
+    out = tsb_cat4(out, h_s(" active="), tsb_composer_tab_label(c.active_tab), h_s(" chosen="));
+    out = tsb_cat4(out, h_b(c.chosen), h_s(" selected="), h_i(c.selected));
+    return out;
+}
+
+fn h_composer_action_show(action: TsbComposerAction) -> Str {
+    return match action {
+        TsbComposerAction::ComposerContinue => { h_s("continue") },
+        TsbComposerAction::CloseComposer => { h_s("close") },
+        TsbComposerAction::SelectEntry(sel) => { tsb_cat4(h_s("select:"), tsb_composer_tab_label(sel.tab), h_s(":"), h_i(sel.index)) },
+        TsbComposerAction::InterruptEntry(sel) => { tsb_cat4(h_s("interrupt:"), tsb_composer_tab_label(sel.tab), h_s(":"), h_i(sel.index)) }
+    };
+}
+
+fn h_hints_show(c: &TsbComposer) -> Str {
+    let hints: Vec<TsbHint> = tsb_composer_hints(c);
+    let out: Str = h_s("");
+    let i: i64 = 0;
+    while i < len(hints) {
+        if i > 0 { out = str_cat(out, h_s(";")); };
+        out = tsb_cat4(out, hints[i].label, h_s("="), hints[i].shortcut);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_entries1() -> Vec<TsbEntryList> {
+    let entries: Vec<TsbEntryList> = Vec::new();
+    let sub_items: Vec<Str> = Vec::new();
+    sub_items.push(h_s("explore: find files"));
+    sub_items.push(h_s("review: check code"));
+    entries.push(TsbEntryList { tab: TsbComposerTab::Subagents, items: sub_items });
+    let shell_items: Vec<Str> = Vec::new();
+    shell_items.push(h_s("ls -la"));
+    entries.push(TsbEntryList { tab: TsbComposerTab::Shell, items: shell_items });
+    return entries;
+}
+
+fn h_composer_a() {
+    h_line("composer_label.subagents", tsb_composer_tab_label(TsbComposerTab::Subagents));
+    h_line("composer_label.shell", tsb_composer_tab_label(TsbComposerTab::Shell));
+    h_line("composer_label.scripts", tsb_composer_tab_label(TsbComposerTab::Scripts));
+    h_line("composer_label.terminals", tsb_composer_tab_label(TsbComposerTab::Terminals));
+    let order: Vec<TsbComposerTab> = tsb_composer_tab_order();
+    let order_s: Str = h_s("");
+    let oi: i64 = 0;
+    while oi < len(order) {
+        if oi > 0 { order_s = str_cat(order_s, h_s(",")); };
+        order_s = str_cat(order_s, tsb_composer_tab_label(order[oi]));
+        oi = oi + 1;
+    }
+    h_line("composer_order", order_s);
+    h_line("busy_tab.all", tsb_composer_tab_label(tsb_busy_tab(1, 2, 1)));
+    h_line("busy_tab.scripts", tsb_composer_tab_label(tsb_busy_tab(1, 0, 1)));
+    h_line("busy_tab.shell", tsb_composer_tab_label(tsb_busy_tab(0, 0, 1)));
+    h_line("busy_tab.none", tsb_composer_tab_label(tsb_busy_tab(0, 0, 0)));
+    h_line("busy_tab.sub_only", tsb_composer_tab_label(tsb_busy_tab(0, 3, 0)));
+    h_line("busy_tab.neg", tsb_composer_tab_label(tsb_busy_tab(-1, 0, -2)));
+    h_line("composer_empty.subagents", h_esc(tsb_composer_empty_text(TsbComposerTab::Subagents)));
+    h_line("composer_empty.shell", h_esc(tsb_composer_empty_text(TsbComposerTab::Shell)));
+    h_line("composer_empty.scripts", h_esc(tsb_composer_empty_text(TsbComposerTab::Scripts)));
+    h_line("composer_empty.terminals", h_esc(tsb_composer_empty_text(TsbComposerTab::Terminals)));
+    let reg_default: Vec<TsbComposerTab> = Vec::new();
+    reg_default.push(TsbComposerTab::Subagents);
+    reg_default.push(TsbComposerTab::Shell);
+    let no_entries: Vec<TsbEntryList> = Vec::new();
+    let no_entry_ids: Vec<TsbEntryList> = Vec::new();
+    let c0: TsbComposer = tsb_create_composer(false, &reg_default, None, &no_entries, &no_entry_ids, tsb_default_colors(), true);
+    h_line("composer.default", h_composer_show(&c0));
+    let reg1: Vec<TsbComposerTab> = Vec::new();
+    reg1.push(TsbComposerTab::Shell);
+    reg1.push(TsbComposerTab::Subagents);
+    reg1.push(TsbComposerTab::Scripts);
+    reg1.push(TsbComposerTab::Shell);
+    let entries1: Vec<TsbEntryList> = h_entries1();
+    let c1: TsbComposer = tsb_create_composer(true, &reg1, None, &entries1, &no_entries, tsb_default_colors(), false);
+    h_line("composer.c1", h_composer_show(&c1));
+    let c1_entries: Vec<Str> = tsb_composer_entries(&c1);
+    let ce_s: Str = h_s("");
+    let ci: i64 = 0;
+    while ci < len(c1_entries) {
+        if ci > 0 { ce_s = str_cat(ce_s, h_s(";")); };
+        ce_s = str_cat(ce_s, c1_entries[ci]);
+        ci = ci + 1;
+    }
+    h_line("composer.c1.entries", ce_s);
+    let reg_empty: Vec<TsbComposerTab> = Vec::new();
+    let c2: TsbComposer = tsb_create_composer(false, &reg_empty, None, &no_entries, &no_entry_ids, tsb_default_colors(), true);
+    h_line("composer.empty_registered", h_composer_show(&c2));
+    let reg_ts: Vec<TsbComposerTab> = Vec::new();
+    reg_ts.push(TsbComposerTab::Terminals);
+    reg_ts.push(TsbComposerTab::Scripts);
+    let c3: TsbComposer = tsb_create_composer(false, &reg_ts, Some(TsbComposerTab::Shell), &no_entries, &no_entry_ids, tsb_default_colors(), true);
+    h_line("composer.bad_default", h_composer_show(&c3));
+    let c4: TsbComposer = tsb_create_composer(false, &reg_ts, Some(TsbComposerTab::Scripts), &no_entries, &no_entry_ids, tsb_default_colors(), true);
+    h_line("composer.good_default", h_composer_show(&c4));
+    h_line("hints.sub_entries", h_hints_show(&c1));
+    let c_shell_r: TsbComposerStepResult = tsb_step_composer(&c1, TsbComposerKey::CRight);
+    h_line("hints.shell_entries", h_hints_show(&c_shell_r.composer));
+    let c_scripts_r: TsbComposerStepResult = tsb_step_composer(&c_shell_r.composer, TsbComposerKey::CRight);
+    h_line("hints.scripts_empty", h_hints_show(&c_scripts_r.composer));
+    let c_empty_sub: TsbComposer = tsb_create_composer(true, &reg_default, None, &no_entries, &no_entry_ids, tsb_default_colors(), false);
+    h_line("hints.sub_empty", h_hints_show(&c_empty_sub));
+    let reg_term: Vec<TsbComposerTab> = Vec::new();
+    reg_term.push(TsbComposerTab::Terminals);
+    let term_entries: Vec<TsbEntryList> = Vec::new();
+    let term_items: Vec<Str> = Vec::new();
+    term_items.push(h_s("tty1"));
+    term_entries.push(TsbEntryList { tab: TsbComposerTab::Terminals, items: term_items });
+    let c_term: TsbComposer = tsb_create_composer(true, &reg_term, None, &term_entries, &no_entries, tsb_default_colors(), true);
+    h_line("hints.terminals", h_hints_show(&c_term));
+    let reg_scripts: Vec<TsbComposerTab> = Vec::new();
+    reg_scripts.push(TsbComposerTab::Scripts);
+    let script_entries: Vec<TsbEntryList> = Vec::new();
+    let script_items: Vec<Str> = Vec::new();
+    script_items.push(h_s("build.sh"));
+    script_entries.push(TsbEntryList { tab: TsbComposerTab::Scripts, items: script_items });
+    let c_scripts_e: TsbComposer = tsb_create_composer(true, &reg_scripts, None, &script_entries, &no_entries, tsb_default_colors(), true);
+    h_line("hints.scripts_entries", h_hints_show(&c_scripts_e));
+    let reg_shell: Vec<TsbComposerTab> = Vec::new();
+    reg_shell.push(TsbComposerTab::Shell);
+    let shell_empty_entries: Vec<TsbEntryList> = Vec::new();
+    shell_empty_entries.push(TsbEntryList { tab: TsbComposerTab::Shell, items: Vec::new() });
+    let c_shell_e: TsbComposer = tsb_create_composer(true, &reg_shell, None, &shell_empty_entries, &no_entries, tsb_default_colors(), true);
+    h_line("hints.shell_empty", h_hints_show(&c_shell_e));
+}
+
+fn h_cstep(label: string, c: &TsbComposer, key: TsbComposerKey) -> TsbComposer {
+    let r: TsbComposerStepResult = tsb_step_composer(c, key);
+    h_line(label, tsb_cat3(h_composer_show(&r.composer), h_s(" "), h_composer_action_show(r.action)));
+    return r.composer;
+}
+
+fn h_composer_b1(c1: &TsbComposer) -> TsbComposer {
+    let c: TsbComposer = h_cstep("cstep.down", c1, TsbComposerKey::CDown);
+    c = h_cstep("cstep.down2", &c, TsbComposerKey::CDown);
+    c = h_cstep("cstep.down_clamp", &c, TsbComposerKey::CDown);
+    c = h_cstep("cstep.up", &c, TsbComposerKey::CUp);
+    c = h_cstep("cstep.return", &c, TsbComposerKey::CReturn);
+    c = h_cstep("cstep.ctrl_d", &c, TsbComposerKey::CCtrlD);
+    return c;
+}
+
+fn h_composer_b2(c_in: &TsbComposer) -> TsbComposer {
+    let c: TsbComposer = h_cstep("cstep.right", c_in, TsbComposerKey::CRight);
+    c = h_cstep("cstep.down_shell", &c, TsbComposerKey::CDown);
+    c = h_cstep("cstep.right_scripts", &c, TsbComposerKey::CRight);
+    c = h_cstep("cstep.return_empty", &c, TsbComposerKey::CReturn);
+    c = h_cstep("cstep.ctrl_d_empty", &c, TsbComposerKey::CCtrlD);
+    return c;
+}
+
+fn h_composer_b3(c_in: &TsbComposer) -> TsbComposer {
+    let c: TsbComposer = h_cstep("cstep.right_wrap", c_in, TsbComposerKey::CRight);
+    c = h_cstep("cstep.left_wrap", &c, TsbComposerKey::CLeft);
+    c = h_cstep("cstep.other", &c, TsbComposerKey::COther);
+    c = h_cstep("cstep.escape", &c, TsbComposerKey::CEscape);
+    c = h_cstep("cstep.closed_right", &c, TsbComposerKey::CRight);
+    return c;
+}
+
+fn h_composer_b() {
+    let reg: Vec<TsbComposerTab> = Vec::new();
+    reg.push(TsbComposerTab::Subagents);
+    reg.push(TsbComposerTab::Shell);
+    reg.push(TsbComposerTab::Scripts);
+    let entries: Vec<TsbEntryList> = Vec::new();
+    let sub_items: Vec<Str> = Vec::new();
+    sub_items.push(h_s("e1")); sub_items.push(h_s("e2")); sub_items.push(h_s("e3"));
+    entries.push(TsbEntryList { tab: TsbComposerTab::Subagents, items: sub_items });
+    let shell_items: Vec<Str> = Vec::new();
+    shell_items.push(h_s("s1"));
+    entries.push(TsbEntryList { tab: TsbComposerTab::Shell, items: shell_items });
+    entries.push(TsbEntryList { tab: TsbComposerTab::Scripts, items: Vec::new() });
+    let no_entries: Vec<TsbEntryList> = Vec::new();
+    let no_entry_ids: Vec<TsbEntryList> = Vec::new();
+    let c1: TsbComposer = tsb_create_composer(true, &reg, None, &entries, &no_entries, tsb_default_colors(), false);
+    let c: TsbComposer = h_composer_b1(&c1);
+    c = h_composer_b2(&c);
+    c = h_composer_b3(&c);
+    let reg_default: Vec<TsbComposerTab> = Vec::new();
+    reg_default.push(TsbComposerTab::Subagents);
+    reg_default.push(TsbComposerTab::Shell);
+    let closed: TsbComposer = tsb_create_composer(false, &reg_default, None, &no_entries, &no_entry_ids, tsb_default_colors(), true);
+    let cc1: TsbComposer = h_cstep("cstep.closed_escape", &closed, TsbComposerKey::CEscape);
+    let reg_shell: Vec<TsbComposerTab> = Vec::new();
+    reg_shell.push(TsbComposerTab::Shell);
+    let shell_entries: Vec<TsbEntryList> = Vec::new();
+    let sx_items: Vec<Str> = Vec::new();
+    sx_items.push(h_s("x"));
+    shell_entries.push(TsbEntryList { tab: TsbComposerTab::Shell, items: sx_items });
+    let single: TsbComposer = tsb_create_composer(true, &reg_shell, None, &shell_entries, &no_entries, tsb_default_colors(), true);
+    let cc2: TsbComposer = h_cstep("cstep.single_right", &single, TsbComposerKey::CRight);
+    let cc3: TsbComposer = h_cstep("cstep.single_left", &single, TsbComposerKey::CLeft);
+    let cc4: TsbComposer = h_cstep("cstep.ctrl_c", &c1, TsbComposerKey::CCtrlC);
+}
+
+fn h_composer_render() {
+    let reg1: Vec<TsbComposerTab> = Vec::new();
+    reg1.push(TsbComposerTab::Shell);
+    reg1.push(TsbComposerTab::Subagents);
+    reg1.push(TsbComposerTab::Scripts);
+    let entries1: Vec<TsbEntryList> = Vec::new();
+    let sub_items: Vec<Str> = Vec::new();
+    sub_items.push(h_s("explore: find files"));
+    sub_items.push(h_s("review: check"));
+    entries1.push(TsbEntryList { tab: TsbComposerTab::Subagents, items: sub_items });
+    let shell_items: Vec<Str> = Vec::new();
+    shell_items.push(h_s("ls -la"));
+    entries1.push(TsbEntryList { tab: TsbComposerTab::Shell, items: shell_items });
+    let no_entries: Vec<TsbEntryList> = Vec::new();
+    let no_entry_ids: Vec<TsbEntryList> = Vec::new();
+    let c1: TsbComposer = tsb_create_composer(true, &reg1, None, &entries1, &no_entries, tsb_default_colors(), false);
+    h_lines("render_composer.w60", tsb_render_composer(None, 60, &c1));
+    let c1c: TsbComposer = tsb_create_composer(true, &reg1, None, &entries1, &no_entries, tsb_default_colors(), true);
+    h_lines("render_composer.w60.color", tsb_render_composer(None, 60, &c1c));
+    h_lines("render_composer.w20", tsb_render_composer(None, 20, &c1));
+    h_lines("render_composer.w5", tsb_render_composer(None, 5, &c1));
+    h_lines("render_composer.w1", tsb_render_composer(None, 1, &c1));
+    h_lines("render_composer.w0", tsb_render_composer(None, 0, &c1));
+    let c_sel_r: TsbComposerStepResult = tsb_step_composer(&c1, TsbComposerKey::CDown);
+    h_lines("render_composer.selected", tsb_render_composer(None, 60, &c_sel_r.composer));
+    let c_shell_r: TsbComposerStepResult = tsb_step_composer(&c1, TsbComposerKey::CRight);
+    h_lines("render_composer.shell", tsb_render_composer(None, 60, &c_shell_r.composer));
+    let c_scripts_r: TsbComposerStepResult = tsb_step_composer(&c_shell_r.composer, TsbComposerKey::CRight);
+    h_lines("render_composer.scripts_empty", tsb_render_composer(None, 60, &c_scripts_r.composer));
+    let reg_default: Vec<TsbComposerTab> = Vec::new();
+    reg_default.push(TsbComposerTab::Subagents);
+    reg_default.push(TsbComposerTab::Shell);
+    let c_empty: TsbComposer = tsb_create_composer(true, &reg_default, None, &no_entries, &no_entry_ids, tsb_default_colors(), false);
+    h_lines("render_composer.empty_default", tsb_render_composer(None, 60, &c_empty));
+    let c_closed: TsbComposer = tsb_create_composer(false, &reg_default, None, &no_entries, &no_entry_ids, tsb_default_colors(), false);
+    h_lines("render_composer.closed", tsb_render_composer(None, 60, &c_closed));
+    let reg_sub: Vec<TsbComposerTab> = Vec::new();
+    reg_sub.push(TsbComposerTab::Subagents);
+    let long_entries: Vec<TsbEntryList> = Vec::new();
+    let long_items: Vec<Str> = Vec::new();
+    long_items.push(h_s("a very long entry text that will be truncated here"));
+    long_entries.push(TsbEntryList { tab: TsbComposerTab::Subagents, items: long_items });
+    let c_long: TsbComposer = tsb_create_composer(true, &reg_sub, None, &long_entries, &no_entries, tsb_default_colors(), false);
+    h_lines("render_composer.long_entry", tsb_render_composer(None, 30, &c_long));
+    let reg_term: Vec<TsbComposerTab> = Vec::new();
+    reg_term.push(TsbComposerTab::Terminals);
+    let term_entries: Vec<TsbEntryList> = Vec::new();
+    let term_items: Vec<Str> = Vec::new();
+    term_items.push(h_s("tty1"));
+    term_items.push(h_s("tty2"));
+    term_entries.push(TsbEntryList { tab: TsbComposerTab::Terminals, items: term_items });
+    let c_term: TsbComposer = tsb_create_composer(true, &reg_term, None, &term_entries, &no_entries, tsb_default_colors(), false);
+    h_lines("render_composer.terminals", tsb_render_composer(None, 50, &c_term));
+}
+
+fn main() -> i64 {
+    h_layout();
+    h_texts();
+    h_wraps();
+    h_money_group();
+    h_markers();
+    h_tfp();
+    h_sidebar_renders();
+    h_sidebar_sections();
+    h_sidebar_onboarding();
+    h_sidebar_scroll();
+    h_sidebar_hit();
+    h_drop_sbline();
+    h_tabs_model_a();
+    h_tabs_model_b_all();
+    h_tabs_model_c_all();
+    h_tabs_model_d();
+    h_history();
+    h_tabs_state_a();
+    h_tabs_steps();
+    h_tabs_json();
+    h_tabs_storage();
+    h_tabs_save();
+    h_onboarding_view();
+    h_env_paths();
+    h_render_tabs();
+    h_marquee();
+    h_horizontal();
+    h_render_h();
+    h_step_sidebar();
+    h_composer_a();
+    h_composer_b();
+    h_composer_render();
+    return 0;
+}

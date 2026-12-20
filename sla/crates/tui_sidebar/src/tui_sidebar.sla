@@ -1,0 +1,3700 @@
+// Tui_sidebar -- SLA port of lib/tui_sidebar.ml (sidebar layout
+// and rendering, session tabs model, composer; mirroring
+// opencode routes/session/sidebar.tsx, feature-plugins/sidebar,
+// component/session-tabs.tsx, routes/session/composer).
+//
+// Representation mappings (behavior identical on constructible
+// inputs):
+//   - string -> Str (str_util, GAPS.md G1); Json.t -> JsonT
+//     (json crate); Tui_theme.t -> TtTheme (tui_theme crate);
+//     Global_paths.t -> GlobalPaths (global_paths crate).
+//   - OCaml int is 63-bit; group_thousands keeps the 63-bit
+//     abs semantics (abs min_int = min_int, so the sign prints
+//     twice), matching the original byte-for-byte.
+//   - float -> f64; money's Float.round + int_of_float goes
+//     through tsb_money_cents (IEEE-bits Float.round + int_of_float wrap).
+//   - Optional/labeled arguments become explicit Option
+//     parameters in the same order; ?color overrides become an
+//     Option<bool> threaded as the resolved enabled flag.
+//   - Callbacks (cycle_tab ?matches) become an enum selector
+//     (G10); file storage (read_tabs_file / save_stored_tabs /
+//     onboarding / sidebar view) splits into a pure core over
+//     Option<JsonT> file content plus the JSON value a save
+//     writes (G10 scripted-read seam, as in model_preference).
+//   - Tui.text_width/truncate/pad delegate to Tui_util
+//     string_width/take_width in the original; the grapheme
+//     segmentation, width tables, ANSI-aware truncation and
+//     truncate_file_path from lib/tui_util.ml are ported here
+//     verbatim (range tables generated from the OCaml arrays).
+@import "../../str_util/src/str_util.sla"
+@import "../../json/src/json.sla"
+@import "../../tui_theme/src/tui_theme.sla"
+@import "../../global_paths/src/global_paths.sla"
+@import "../../float_bits_util/src/float_bits_util.sla"
+
+// ---------- small helpers ----------
+
+fn tsb_s(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn tsb_max(a: i64, b: i64) -> i64 {
+    if a >= b { return a; };
+    return b;
+}
+
+fn tsb_min(a: i64, b: i64) -> i64 {
+    if a <= b { return a; };
+    return b;
+}
+
+fn tsb_i64_str(v: i64) -> Str {
+    if v == 0 { return tsb_s("0"); };
+    let neg: bool = v < 0;
+    let n: u64 = 0;
+    if neg { n = (0 - v) as u64; } else { n = v as u64; };
+    let digits: Vec<u8> = Vec::new();
+    while n > 0 {
+        digits.push((48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45); };
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+fn tsb_spaces(n: i64) -> Str {
+    if n <= 0 { return tsb_s(""); };
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < n {
+        out.push(32);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn tsb_cat3(a: Str, b: Str, c: Str) -> Str {
+    return str_cat(str_cat(a, b), c);
+}
+
+fn tsb_cat4(a: Str, b: Str, c: Str, d: Str) -> Str {
+    return str_cat(str_cat(str_cat(a, b), c), d);
+}
+
+fn tsb_cat5(a: Str, b: Str, c: Str, d: Str, e: Str) -> Str {
+    return str_cat(str_cat(str_cat(str_cat(a, b), c), d), e);
+}
+
+// String.split_on_char: empty segments are kept; "" -> [""].
+fn tsb_split_char(s: Str, byte: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i < s.len {
+        if str_byte(s, i) == byte {
+            out.push(str_sub(s, start, i - start));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    out.push(str_sub(s, start, s.len - start));
+    return out;
+}
+
+fn tsb_join(parts: &Vec<Str>, sep: Str) -> Str {
+    let out: Str = tsb_s("");
+    let i: i64 = 0;
+    while i < len(parts) {
+        if i > 0 { out = str_cat(out, sep); };
+        out = str_cat(out, parts[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tsb_sub_from(s: Str, start: i64) -> Str {
+    // String.sub s start (len - start); callers keep start in range.
+    return str_sub(s, start as u64, (s.len as i64 - start) as u64);
+}
+
+fn tsb_contains_byte(s: Str, byte: i64) -> bool {
+    return str_find_byte(s, 0, byte) >= 0;
+}
+
+fn tsb_index_of_byte(s: Str, byte: i64) -> i64 {
+    return str_find_byte(s, 0, byte);
+}
+
+fn tsb_rindex_of_byte(s: Str, byte: i64) -> i64 {
+    let i: i64 = s.len as i64 - 1;
+    while i >= 0 {
+        if str_byte(s, i as u64) == byte { return i; };
+        i = i - 1;
+    }
+    return -1;
+}
+
+// ---------- Tui_util text width surface (lib/tui_util.ml) ----------
+
+struct TsbDecode {
+    cp: i64,
+    step: i64,
+}
+
+fn tsb_decode(s: Str, i: i64) -> TsbDecode {
+    let n: i64 = s.len as i64;
+    let c: i64 = str_byte(s, i as u64);
+    if c < 128 { return TsbDecode { cp: c, step: 1 }; };
+    let cont1: bool = i + 1 < n && str_byte(s, (i + 1) as u64) >= 128 && str_byte(s, (i + 1) as u64) < 192;
+    if c >= 194 && c < 224 && cont1 {
+        let cp: i64 = ((c & 31) << 6) | (str_byte(s, (i + 1) as u64) & 63);
+        return TsbDecode { cp: cp, step: 2 };
+    };
+    let cont2: bool = i + 2 < n && str_byte(s, (i + 2) as u64) >= 128 && str_byte(s, (i + 2) as u64) < 192;
+    if c >= 224 && c < 240 && i + 2 < n && cont1 && cont2 {
+        let b1: i64 = str_byte(s, (i + 1) as u64);
+        let ok: bool = true;
+        if c == 224 { ok = b1 >= 160; };
+        if c == 237 { ok = b1 < 160; };
+        if ok {
+            let cp: i64 = ((c & 15) << 12) | ((b1 & 63) << 6) | (str_byte(s, (i + 2) as u64) & 63);
+            return TsbDecode { cp: cp, step: 3 };
+        };
+    };
+    let cont3: bool = i + 3 < n && str_byte(s, (i + 3) as u64) >= 128 && str_byte(s, (i + 3) as u64) < 192;
+    if c >= 240 && c <= 244 && i + 3 < n && cont1 && cont2 && cont3 {
+        let b1: i64 = str_byte(s, (i + 1) as u64);
+        let ok: bool = true;
+        if c == 240 { ok = b1 >= 144; };
+        if c == 244 { ok = b1 < 144; };
+        if ok {
+            let cp: i64 = ((c & 7) << 18) | ((b1 & 63) << 12) | ((str_byte(s, (i + 2) as u64) & 63) << 6) | (str_byte(s, (i + 3) as u64) & 63);
+            return TsbDecode { cp: cp, step: 4 };
+        };
+    };
+    return TsbDecode { cp: 65533, step: 1 };
+}
+
+fn tsb_replacement() -> Str {
+    let b: Vec<u8> = Vec::new();
+    b.push(239); b.push(191); b.push(189);
+    return str_from_vec(b);
+}
+
+struct TsbCp {
+    cp: i64,
+    text: Str,
+}
+
+fn tsb_codepoints(s: Str) -> Vec<TsbCp> {
+    let out: Vec<TsbCp> = Vec::new();
+    let n: i64 = s.len as i64;
+    let i: i64 = 0;
+    while i < n {
+        let d: TsbDecode = tsb_decode(s, i);
+        let text: Str = tsb_s("");
+        if d.cp == 65533 && d.step == 1 && str_byte(s, i as u64) >= 128 {
+            text = tsb_replacement();
+        } else {
+            text = str_sub(s, i as u64, d.step as u64);
+        };
+        out.push(TsbCp { cp: d.cp, text: text });
+        i = i + d.step;
+    }
+    return out;
+}
+fn tsb_in_extend_ranges_a(cp: i64) -> bool {
+    return (cp >= 768 && cp <= 879) || (cp >= 1155 && cp <= 1161) || (cp >= 1425 && cp <= 1469) || (cp >= 1471 && cp <= 1471)
+        || (cp >= 1473 && cp <= 1474) || (cp >= 1476 && cp <= 1479) || (cp >= 1552 && cp <= 1562) || (cp >= 1611 && cp <= 1631)
+        || (cp >= 1648 && cp <= 1648) || (cp >= 1750 && cp <= 1756) || (cp >= 1759 && cp <= 1764) || (cp >= 1767 && cp <= 1768)
+        || (cp >= 1770 && cp <= 1773) || (cp >= 1809 && cp <= 1809) || (cp >= 1840 && cp <= 1866) || (cp >= 1958 && cp <= 1968)
+        || (cp >= 2027 && cp <= 2035) || (cp >= 2070 && cp <= 2073) || (cp >= 2075 && cp <= 2083) || (cp >= 2085 && cp <= 2087)
+        || (cp >= 2089 && cp <= 2093) || (cp >= 2137 && cp <= 2139) || (cp >= 2259 && cp <= 2306) || (cp >= 2362 && cp <= 2362)
+        || (cp >= 2364 && cp <= 2364) || (cp >= 2369 && cp <= 2376) || (cp >= 2381 && cp <= 2381) || (cp >= 2385 && cp <= 2391)
+        || (cp >= 2402 && cp <= 2403) || (cp >= 2433 && cp <= 2433) || (cp >= 2492 && cp <= 2492) || (cp >= 2497 && cp <= 2500)
+        || (cp >= 2509 && cp <= 2509) || (cp >= 2530 && cp <= 2531) || (cp >= 2561 && cp <= 2562) || (cp >= 2620 && cp <= 2620)
+        || (cp >= 2625 && cp <= 2626) || (cp >= 2631 && cp <= 2632) || (cp >= 2635 && cp <= 2637) || (cp >= 2641 && cp <= 2641)
+        || (cp >= 2672 && cp <= 2673) || (cp >= 2677 && cp <= 2677) || (cp >= 2689 && cp <= 2690) || (cp >= 2748 && cp <= 2748)
+        || (cp >= 2753 && cp <= 2757) || (cp >= 2759 && cp <= 2760) || (cp >= 2765 && cp <= 2765) || (cp >= 2786 && cp <= 2787)
+        || (cp >= 2817 && cp <= 2817) || (cp >= 2876 && cp <= 2876) || (cp >= 2879 && cp <= 2879) || (cp >= 2881 && cp <= 2884)
+        || (cp >= 2893 && cp <= 2893) || (cp >= 2902 && cp <= 2902) || (cp >= 2914 && cp <= 2915) || (cp >= 2946 && cp <= 2946)
+        || (cp >= 3008 && cp <= 3008) || (cp >= 3021 && cp <= 3021) || (cp >= 3072 && cp <= 3072) || (cp >= 3134 && cp <= 3136)
+        || (cp >= 3142 && cp <= 3144) || (cp >= 3146 && cp <= 3149) || (cp >= 3157 && cp <= 3158) || (cp >= 3170 && cp <= 3171)
+        || (cp >= 3201 && cp <= 3201) || (cp >= 3260 && cp <= 3260) || (cp >= 3263 && cp <= 3263) || (cp >= 3270 && cp <= 3270)
+        || (cp >= 3276 && cp <= 3277) || (cp >= 3298 && cp <= 3299) || (cp >= 3329 && cp <= 3329) || (cp >= 3393 && cp <= 3396)
+        || (cp >= 3405 && cp <= 3405) || (cp >= 3426 && cp <= 3427) || (cp >= 3530 && cp <= 3530) || (cp >= 3538 && cp <= 3540)
+        || (cp >= 3542 && cp <= 3542) || (cp >= 3633 && cp <= 3633) || (cp >= 3636 && cp <= 3642) || (cp >= 3655 && cp <= 3662)
+        || (cp >= 3761 && cp <= 3761) || (cp >= 3764 && cp <= 3769) || (cp >= 3771 && cp <= 3772) || (cp >= 3784 && cp <= 3789)
+        || (cp >= 3864 && cp <= 3865) || (cp >= 3893 && cp <= 3893) || (cp >= 3895 && cp <= 3895) || (cp >= 3897 && cp <= 3897)
+        || (cp >= 3953 && cp <= 3966) || (cp >= 3968 && cp <= 3972) || (cp >= 3974 && cp <= 3975) || (cp >= 3981 && cp <= 3991)
+        || (cp >= 3993 && cp <= 4028) || (cp >= 4038 && cp <= 4038) || (cp >= 4141 && cp <= 4144) || (cp >= 4146 && cp <= 4151)
+        || (cp >= 4153 && cp <= 4154) || (cp >= 4157 && cp <= 4158) || (cp >= 4184 && cp <= 4185) || (cp >= 4190 && cp <= 4192)
+        || (cp >= 4209 && cp <= 4212) || (cp >= 4226 && cp <= 4226) || (cp >= 4229 && cp <= 4230) || (cp >= 4237 && cp <= 4237)
+        || (cp >= 4253 && cp <= 4253) || (cp >= 4448 && cp <= 4607) || (cp >= 4957 && cp <= 4959) || (cp >= 5906 && cp <= 5908)
+        || (cp >= 5938 && cp <= 5940) || (cp >= 5970 && cp <= 5971) || (cp >= 6002 && cp <= 6003) || (cp >= 6068 && cp <= 6069)
+        || (cp >= 6071 && cp <= 6077) || (cp >= 6086 && cp <= 6086) || (cp >= 6089 && cp <= 6099) || (cp >= 6109 && cp <= 6109)
+        || (cp >= 6155 && cp <= 6158) || (cp >= 6313 && cp <= 6313) || (cp >= 6432 && cp <= 6434) || (cp >= 6439 && cp <= 6440)
+        || (cp >= 6450 && cp <= 6450) || (cp >= 6457 && cp <= 6459) || (cp >= 6679 && cp <= 6680) || (cp >= 6683 && cp <= 6683)
+        || (cp >= 6742 && cp <= 6742) || (cp >= 6744 && cp <= 6750) || (cp >= 6752 && cp <= 6752) || (cp >= 6754 && cp <= 6754)
+        || (cp >= 6757 && cp <= 6764) || (cp >= 6771 && cp <= 6780) || (cp >= 6783 && cp <= 6783) || (cp >= 6832 && cp <= 6846)
+        || (cp >= 6912 && cp <= 6915) || (cp >= 6964 && cp <= 6964) || (cp >= 6966 && cp <= 6970) || (cp >= 6972 && cp <= 6972)
+        || (cp >= 6978 && cp <= 6978) || (cp >= 7019 && cp <= 7027) || (cp >= 7040 && cp <= 7041) || (cp >= 7074 && cp <= 7077)
+        || (cp >= 7080 && cp <= 7081) || (cp >= 7083 && cp <= 7085) || (cp >= 7142 && cp <= 7142);
+}
+
+fn tsb_in_extend_ranges_b(cp: i64) -> bool {
+    return (cp >= 7144 && cp <= 7145) || (cp >= 7149 && cp <= 7149) || (cp >= 7151 && cp <= 7153) || (cp >= 7212 && cp <= 7219)
+        || (cp >= 7222 && cp <= 7223) || (cp >= 7376 && cp <= 7378) || (cp >= 7380 && cp <= 7392) || (cp >= 7394 && cp <= 7400)
+        || (cp >= 7405 && cp <= 7405) || (cp >= 7412 && cp <= 7412) || (cp >= 7416 && cp <= 7417) || (cp >= 7616 && cp <= 7669)
+        || (cp >= 7676 && cp <= 7679) || (cp >= 8204 && cp <= 8204) || (cp >= 8400 && cp <= 8432) || (cp >= 11503 && cp <= 11505)
+        || (cp >= 11647 && cp <= 11647) || (cp >= 11744 && cp <= 11775) || (cp >= 12330 && cp <= 12335) || (cp >= 12441 && cp <= 12442)
+        || (cp >= 42607 && cp <= 42610) || (cp >= 42612 && cp <= 42621) || (cp >= 42654 && cp <= 42655) || (cp >= 42736 && cp <= 42737)
+        || (cp >= 43010 && cp <= 43010) || (cp >= 43014 && cp <= 43014) || (cp >= 43019 && cp <= 43019) || (cp >= 43045 && cp <= 43046)
+        || (cp >= 43204 && cp <= 43204) || (cp >= 43232 && cp <= 43249) || (cp >= 43302 && cp <= 43309) || (cp >= 43335 && cp <= 43345)
+        || (cp >= 43392 && cp <= 43394) || (cp >= 43443 && cp <= 43443) || (cp >= 43446 && cp <= 43449) || (cp >= 43452 && cp <= 43452)
+        || (cp >= 43493 && cp <= 43493) || (cp >= 43561 && cp <= 43566) || (cp >= 43569 && cp <= 43570) || (cp >= 43573 && cp <= 43574)
+        || (cp >= 43587 && cp <= 43587) || (cp >= 43596 && cp <= 43596) || (cp >= 43644 && cp <= 43644) || (cp >= 43696 && cp <= 43696)
+        || (cp >= 43698 && cp <= 43700) || (cp >= 43703 && cp <= 43704) || (cp >= 43710 && cp <= 43711) || (cp >= 43713 && cp <= 43713)
+        || (cp >= 43756 && cp <= 43757) || (cp >= 43766 && cp <= 43766) || (cp >= 44005 && cp <= 44005) || (cp >= 44008 && cp <= 44008)
+        || (cp >= 44013 && cp <= 44013) || (cp >= 64286 && cp <= 64286) || (cp >= 65024 && cp <= 65039) || (cp >= 65056 && cp <= 65071)
+        || (cp >= 66045 && cp <= 66045) || (cp >= 66272 && cp <= 66272) || (cp >= 66422 && cp <= 66426) || (cp >= 68097 && cp <= 68099)
+        || (cp >= 68101 && cp <= 68102) || (cp >= 68108 && cp <= 68111) || (cp >= 68152 && cp <= 68154) || (cp >= 68159 && cp <= 68159)
+        || (cp >= 68325 && cp <= 68326) || (cp >= 69633 && cp <= 69633) || (cp >= 69688 && cp <= 69702) || (cp >= 69744 && cp <= 69744)
+        || (cp >= 69747 && cp <= 69748) || (cp >= 69759 && cp <= 69761) || (cp >= 69811 && cp <= 69814) || (cp >= 69817 && cp <= 69818)
+        || (cp >= 69888 && cp <= 69890) || (cp >= 69927 && cp <= 69931) || (cp >= 69933 && cp <= 69940) || (cp >= 70003 && cp <= 70003)
+        || (cp >= 70016 && cp <= 70017) || (cp >= 70070 && cp <= 70078) || (cp >= 70090 && cp <= 70092) || (cp >= 70191 && cp <= 70193)
+        || (cp >= 70196 && cp <= 70196) || (cp >= 70198 && cp <= 70199) || (cp >= 70367 && cp <= 70367) || (cp >= 70371 && cp <= 70378)
+        || (cp >= 70400 && cp <= 70401) || (cp >= 70460 && cp <= 70460) || (cp >= 70464 && cp <= 70464) || (cp >= 70502 && cp <= 70508)
+        || (cp >= 70512 && cp <= 70516) || (cp >= 70712 && cp <= 70719) || (cp >= 70722 && cp <= 70724) || (cp >= 70726 && cp <= 70726)
+        || (cp >= 70835 && cp <= 70840) || (cp >= 70842 && cp <= 70842) || (cp >= 70847 && cp <= 70848) || (cp >= 70850 && cp <= 70851)
+        || (cp >= 71090 && cp <= 71093) || (cp >= 71100 && cp <= 71101) || (cp >= 71103 && cp <= 71104) || (cp >= 71132 && cp <= 71133)
+        || (cp >= 71219 && cp <= 71226) || (cp >= 71229 && cp <= 71229) || (cp >= 71231 && cp <= 71232) || (cp >= 71339 && cp <= 71339)
+        || (cp >= 71341 && cp <= 71341) || (cp >= 71344 && cp <= 71349) || (cp >= 71351 && cp <= 71351) || (cp >= 71453 && cp <= 71455)
+        || (cp >= 71458 && cp <= 71461) || (cp >= 71463 && cp <= 71467) || (cp >= 72193 && cp <= 72202) || (cp >= 72243 && cp <= 72248)
+        || (cp >= 72251 && cp <= 72254) || (cp >= 72263 && cp <= 72263) || (cp >= 72273 && cp <= 72278) || (cp >= 72281 && cp <= 72283)
+        || (cp >= 72330 && cp <= 72342) || (cp >= 72344 && cp <= 72345) || (cp >= 72752 && cp <= 72758) || (cp >= 72760 && cp <= 72765)
+        || (cp >= 72767 && cp <= 72767) || (cp >= 72850 && cp <= 72871) || (cp >= 72874 && cp <= 72880) || (cp >= 72882 && cp <= 72883)
+        || (cp >= 72885 && cp <= 72886) || (cp >= 92912 && cp <= 92916) || (cp >= 92976 && cp <= 92982) || (cp >= 94031 && cp <= 94031)
+        || (cp >= 94095 && cp <= 94098) || (cp >= 94180 && cp <= 94180) || (cp >= 113821 && cp <= 113822) || (cp >= 119143 && cp <= 119145)
+        || (cp >= 119163 && cp <= 119170) || (cp >= 119173 && cp <= 119179) || (cp >= 119210 && cp <= 119213) || (cp >= 119362 && cp <= 119364)
+        || (cp >= 121344 && cp <= 121398) || (cp >= 121403 && cp <= 121452) || (cp >= 121461 && cp <= 121461) || (cp >= 121476 && cp <= 121476)
+        || (cp >= 121499 && cp <= 121503) || (cp >= 121505 && cp <= 121519) || (cp >= 125136 && cp <= 125142) || (cp >= 917760 && cp <= 917999);
+}
+
+fn tsb_in_extend_ranges(cp: i64) -> bool {
+    return tsb_in_extend_ranges_a(cp) || tsb_in_extend_ranges_b(cp);
+}
+
+fn tsb_in_spacing_ranges(cp: i64) -> bool {
+    if (cp >= 2307 && cp <= 2307) || (cp >= 2363 && cp <= 2363) || (cp >= 2366 && cp <= 2368) || (cp >= 2377 && cp <= 2380)
+        || (cp >= 2382 && cp <= 2383) || (cp >= 2434 && cp <= 2435) || (cp >= 2494 && cp <= 2496) || (cp >= 2503 && cp <= 2504)
+        || (cp >= 2507 && cp <= 2508) || (cp >= 2519 && cp <= 2519) || (cp >= 2563 && cp <= 2563) || (cp >= 2622 && cp <= 2624)
+        || (cp >= 2691 && cp <= 2691) || (cp >= 2750 && cp <= 2752) || (cp >= 2761 && cp <= 2761) || (cp >= 2763 && cp <= 2764)
+        || (cp >= 2818 && cp <= 2819) || (cp >= 2878 && cp <= 2878) || (cp >= 2880 && cp <= 2880) || (cp >= 2887 && cp <= 2888)
+        || (cp >= 2891 && cp <= 2892) || (cp >= 2903 && cp <= 2903) || (cp >= 3006 && cp <= 3007) || (cp >= 3009 && cp <= 3010)
+        || (cp >= 3014 && cp <= 3016) || (cp >= 3018 && cp <= 3020) || (cp >= 3031 && cp <= 3031) || (cp >= 3073 && cp <= 3075)
+        || (cp >= 3137 && cp <= 3140) || (cp >= 3202 && cp <= 3203) || (cp >= 3262 && cp <= 3262) || (cp >= 3264 && cp <= 3268)
+        || (cp >= 3271 && cp <= 3272) || (cp >= 3274 && cp <= 3275) || (cp >= 3285 && cp <= 3286) || (cp >= 3330 && cp <= 3331)
+        || (cp >= 3390 && cp <= 3392) || (cp >= 3398 && cp <= 3400) || (cp >= 3402 && cp <= 3404) || (cp >= 3415 && cp <= 3415)
+        || (cp >= 3458 && cp <= 3458) || (cp >= 3530 && cp <= 3530) || (cp >= 3535 && cp <= 3537) || (cp >= 3544 && cp <= 3551)
+        || (cp >= 3570 && cp <= 3571) || (cp >= 3634 && cp <= 3635) || (cp >= 3653 && cp <= 3654) || (cp >= 3762 && cp <= 3763)
+        || (cp >= 3781 && cp <= 3782) || (cp >= 3902 && cp <= 3902) || (cp >= 3903 && cp <= 3903) || (cp >= 3967 && cp <= 3967)
+        || (cp >= 4139 && cp <= 4140) || (cp >= 4145 && cp <= 4145) || (cp >= 4152 && cp <= 4152) || (cp >= 4155 && cp <= 4156)
+        || (cp >= 4182 && cp <= 4183) || (cp >= 4194 && cp <= 4196) || (cp >= 4199 && cp <= 4205) || (cp >= 4227 && cp <= 4228)
+        || (cp >= 4231 && cp <= 4236) || (cp >= 4239 && cp <= 4239) || (cp >= 4250 && cp <= 4252) || (cp >= 6070 && cp <= 6070)
+        || (cp >= 6078 && cp <= 6085) || (cp >= 6087 && cp <= 6088) || (cp >= 6435 && cp <= 6438) || (cp >= 6441 && cp <= 6443)
+        || (cp >= 6448 && cp <= 6449) || (cp >= 6451 && cp <= 6456) || (cp >= 6576 && cp <= 6592) || (cp >= 6600 && cp <= 6601)
+        || (cp >= 6681 && cp <= 6682) || (cp >= 6741 && cp <= 6741) || (cp >= 6743 && cp <= 6743) || (cp >= 6753 && cp <= 6753)
+        || (cp >= 6755 && cp <= 6756) || (cp >= 6765 && cp <= 6770) || (cp >= 6916 && cp <= 6916) || (cp >= 6965 && cp <= 6965)
+        || (cp >= 6971 && cp <= 6971) || (cp >= 6973 && cp <= 6977) || (cp >= 6979 && cp <= 6980) || (cp >= 7042 && cp <= 7042)
+        || (cp >= 7073 && cp <= 7073) || (cp >= 7078 && cp <= 7079) || (cp >= 7082 && cp <= 7082) || (cp >= 7143 && cp <= 7143)
+        || (cp >= 7146 && cp <= 7148) || (cp >= 7150 && cp <= 7150) || (cp >= 7154 && cp <= 7155) || (cp >= 7204 && cp <= 7211)
+        || (cp >= 7220 && cp <= 7221) || (cp >= 7393 && cp <= 7393) || (cp >= 7415 && cp <= 7415) || (cp >= 12334 && cp <= 12335)
+        || (cp >= 42888 && cp <= 42888) || (cp >= 43043 && cp <= 43044) || (cp >= 43047 && cp <= 43047) || (cp >= 43136 && cp <= 43137)
+        || (cp >= 43188 && cp <= 43203) || (cp >= 43346 && cp <= 43347) || (cp >= 43395 && cp <= 43395) || (cp >= 43444 && cp <= 43445)
+        || (cp >= 43450 && cp <= 43451) || (cp >= 43454 && cp <= 43456) || (cp >= 43494 && cp <= 43494) || (cp >= 43567 && cp <= 43568)
+        || (cp >= 43571 && cp <= 43572) || (cp >= 43584 && cp <= 43586) || (cp >= 43643 && cp <= 43643) || (cp >= 43697 && cp <= 43697)
+        || (cp >= 43701 && cp <= 43702) || (cp >= 43705 && cp <= 43709) || (cp >= 43712 && cp <= 43712) || (cp >= 43714 && cp <= 43714)
+        || (cp >= 43739 && cp <= 43741) || (cp >= 44003 && cp <= 44004) || (cp >= 44006 && cp <= 44007) || (cp >= 44009 && cp <= 44010)
+        || (cp >= 44012 && cp <= 44012) || (cp >= 69635 && cp <= 69635) || (cp >= 69762 && cp <= 69762) || (cp >= 69808 && cp <= 69810)
+        || (cp >= 69815 && cp <= 69816) || (cp >= 69891 && cp <= 69891) || (cp >= 70018 && cp <= 70018) || (cp >= 70067 && cp <= 70069)
+        || (cp >= 70079 && cp <= 70080) || (cp >= 70082 && cp <= 70083) || (cp >= 70089 && cp <= 70089) || (cp >= 70094 && cp <= 70095)
+        || (cp >= 70188 && cp <= 70190) || (cp >= 70194 && cp <= 70195) || (cp >= 70197 && cp <= 70197) || (cp >= 70368 && cp <= 70370)
+        || (cp >= 70402 && cp <= 70403) || (cp >= 70461 && cp <= 70462) || (cp >= 70463 && cp <= 70463) || (cp >= 70465 && cp <= 70472)
+        || (cp >= 70475 && cp <= 70476) || (cp >= 70487 && cp <= 70487) || (cp >= 70493 && cp <= 70497) || (cp >= 70709 && cp <= 70711)
+        || (cp >= 70720 && cp <= 70721) || (cp >= 70725 && cp <= 70725) || (cp >= 70833 && cp <= 70834) || (cp >= 70841 && cp <= 70841)
+        || (cp >= 70843 && cp <= 70846) || (cp >= 70849 && cp <= 70849) || (cp >= 71087 && cp <= 71089) || (cp >= 71096 && cp <= 71099)
+        || (cp >= 71102 && cp <= 71102) || (cp >= 71105 && cp <= 71131) || (cp >= 71216 && cp <= 71218) || (cp >= 71227 && cp <= 71228)
+        || (cp >= 71230 && cp <= 71230) || (cp >= 71235 && cp <= 71235) || (cp >= 71245 && cp <= 71245) || (cp >= 71350 && cp <= 71350)
+        || (cp >= 71424 && cp <= 71425) || (cp >= 71428 && cp <= 71428) || (cp >= 71456 && cp <= 71457) || (cp >= 71462 && cp <= 71462)
+        || (cp >= 72203 && cp <= 72242) || (cp >= 72249 && cp <= 72250) || (cp >= 72255 && cp <= 72262) || (cp >= 72264 && cp <= 72266)
+        || (cp >= 72279 && cp <= 72280) || (cp >= 72284 && cp <= 72323) || (cp >= 72326 && cp <= 72329) || (cp >= 72343 && cp <= 72343)
+        || (cp >= 72748 && cp <= 72751) || (cp >= 72766 && cp <= 72766) || (cp >= 72768 && cp <= 72773) || (cp >= 72784 && cp <= 72812)
+        || (cp >= 72850 && cp <= 72850) || (cp >= 92981 && cp <= 92981) || (cp >= 94033 && cp <= 94078) || (cp >= 94099 && cp <= 94111)
+        || (cp >= 94179 && cp <= 94179) || (cp >= 113823 && cp <= 113823) || (cp >= 119141 && cp <= 119142) || (cp >= 119149 && cp <= 119154) { return true; };
+    return false;
+}
+
+fn tsb_in_prepend_ranges(cp: i64) -> bool {
+    if (cp >= 1536 && cp <= 1541) || (cp >= 1757 && cp <= 1757) || (cp >= 1807 && cp <= 1807) || (cp >= 2192 && cp <= 2193)
+        || (cp >= 2274 && cp <= 2274) || (cp >= 3406 && cp <= 3406) || (cp >= 68102 && cp <= 68107) || (cp >= 68117 && cp <= 68117)
+        || (cp >= 68152 && cp <= 68154) || (cp >= 68159 && cp <= 68159) || (cp >= 68325 && cp <= 68326) || (cp >= 69821 && cp <= 69821)
+        || (cp >= 69837 && cp <= 69837) || (cp >= 70080 && cp <= 70080) || (cp >= 70082 && cp <= 70085) || (cp >= 70089 && cp <= 70089)
+        || (cp >= 70096 && cp <= 70096) || (cp >= 113824 && cp <= 113827) || (cp >= 119155 && cp <= 119162) { return true; };
+    return false;
+}
+
+fn tsb_in_pictographic_ranges(cp: i64) -> bool {
+    if (cp >= 169 && cp <= 169) || (cp >= 174 && cp <= 174) || (cp >= 8252 && cp <= 8252) || (cp >= 8265 && cp <= 8265)
+        || (cp >= 8482 && cp <= 8482) || (cp >= 8505 && cp <= 8505) || (cp >= 8596 && cp <= 8601) || (cp >= 8617 && cp <= 8618)
+        || (cp >= 8986 && cp <= 8987) || (cp >= 9000 && cp <= 9000) || (cp >= 9096 && cp <= 9096) || (cp >= 9167 && cp <= 9167)
+        || (cp >= 9193 && cp <= 9203) || (cp >= 9208 && cp <= 9210) || (cp >= 9410 && cp <= 9410) || (cp >= 9642 && cp <= 9643)
+        || (cp >= 9654 && cp <= 9654) || (cp >= 9664 && cp <= 9664) || (cp >= 9723 && cp <= 9726) || (cp >= 9728 && cp <= 10175)
+        || (cp >= 10548 && cp <= 10549) || (cp >= 11013 && cp <= 11015) || (cp >= 11035 && cp <= 11036) || (cp >= 11088 && cp <= 11088)
+        || (cp >= 11093 && cp <= 11093) || (cp >= 12336 && cp <= 12336) || (cp >= 12349 && cp <= 12349) || (cp >= 12951 && cp <= 12951)
+        || (cp >= 12953 && cp <= 12953) || (cp >= 126976 && cp <= 129791) { return true; };
+    return false;
+}
+
+fn tsb_in_wide_ranges(cp: i64) -> bool {
+    if (cp >= 4352 && cp <= 4447) || (cp >= 8986 && cp <= 8987) || (cp >= 9001 && cp <= 9002) || (cp >= 9193 && cp <= 9196)
+        || (cp >= 9200 && cp <= 9200) || (cp >= 9203 && cp <= 9203) || (cp >= 9725 && cp <= 9726) || (cp >= 9748 && cp <= 9749)
+        || (cp >= 9800 && cp <= 9811) || (cp >= 9855 && cp <= 9855) || (cp >= 9875 && cp <= 9875) || (cp >= 9889 && cp <= 9889)
+        || (cp >= 9898 && cp <= 9899) || (cp >= 9917 && cp <= 9918) || (cp >= 9924 && cp <= 9925) || (cp >= 9934 && cp <= 9934)
+        || (cp >= 9940 && cp <= 9940) || (cp >= 9962 && cp <= 9962) || (cp >= 9970 && cp <= 9971) || (cp >= 9973 && cp <= 9973)
+        || (cp >= 9978 && cp <= 9978) || (cp >= 9981 && cp <= 9981) || (cp >= 9989 && cp <= 9989) || (cp >= 9994 && cp <= 9995)
+        || (cp >= 10024 && cp <= 10024) || (cp >= 10060 && cp <= 10060) || (cp >= 10062 && cp <= 10062) || (cp >= 10067 && cp <= 10069)
+        || (cp >= 10071 && cp <= 10071) || (cp >= 10133 && cp <= 10135) || (cp >= 10160 && cp <= 10160) || (cp >= 10175 && cp <= 10175)
+        || (cp >= 11035 && cp <= 11036) || (cp >= 11088 && cp <= 11088) || (cp >= 11093 && cp <= 11093) || (cp >= 11904 && cp <= 12350)
+        || (cp >= 12353 && cp <= 13311) || (cp >= 13312 && cp <= 19903) || (cp >= 19968 && cp <= 40959) || (cp >= 40960 && cp <= 42191)
+        || (cp >= 44032 && cp <= 55203) || (cp >= 63744 && cp <= 64255) || (cp >= 65040 && cp <= 65049) || (cp >= 65072 && cp <= 65106)
+        || (cp >= 65108 && cp <= 65126) || (cp >= 65128 && cp <= 65131) || (cp >= 65280 && cp <= 65376) || (cp >= 65504 && cp <= 65510)
+        || (cp >= 94176 && cp <= 94180) || (cp >= 94208 && cp <= 100343) || (cp >= 100352 && cp <= 101589) || (cp >= 101632 && cp <= 101640)
+        || (cp >= 110576 && cp <= 110579) || (cp >= 110581 && cp <= 110587) || (cp >= 110589 && cp <= 110590) || (cp >= 110592 && cp <= 110930)
+        || (cp >= 110948 && cp <= 110951) || (cp >= 110960 && cp <= 111355) || (cp >= 126980 && cp <= 126980) || (cp >= 127183 && cp <= 127183)
+        || (cp >= 127374 && cp <= 127374) || (cp >= 127377 && cp <= 127386) || (cp >= 127488 && cp <= 127490) || (cp >= 127504 && cp <= 127547)
+        || (cp >= 127552 && cp <= 127560) || (cp >= 127568 && cp <= 127569) || (cp >= 127584 && cp <= 127589) || (cp >= 127744 && cp <= 127776)
+        || (cp >= 127789 && cp <= 127797) || (cp >= 127799 && cp <= 127868) || (cp >= 127870 && cp <= 127891) || (cp >= 127904 && cp <= 127946)
+        || (cp >= 127951 && cp <= 127955) || (cp >= 127968 && cp <= 127984) || (cp >= 127988 && cp <= 127988) || (cp >= 127992 && cp <= 128062)
+        || (cp >= 128064 && cp <= 128064) || (cp >= 128066 && cp <= 128252) || (cp >= 128255 && cp <= 128317) || (cp >= 128331 && cp <= 128334)
+        || (cp >= 128336 && cp <= 128359) || (cp >= 128378 && cp <= 128378) || (cp >= 128405 && cp <= 128406) || (cp >= 128420 && cp <= 128420)
+        || (cp >= 128507 && cp <= 128591) || (cp >= 128640 && cp <= 128709) || (cp >= 128716 && cp <= 128716) || (cp >= 128720 && cp <= 128722)
+        || (cp >= 128725 && cp <= 128727) || (cp >= 128732 && cp <= 128735) || (cp >= 128747 && cp <= 128748) || (cp >= 128756 && cp <= 128764)
+        || (cp >= 128992 && cp <= 129003) || (cp >= 129008 && cp <= 129008) || (cp >= 129292 && cp <= 129338) || (cp >= 129340 && cp <= 129349)
+        || (cp >= 129351 && cp <= 129535) || (cp >= 129648 && cp <= 129652) || (cp >= 129656 && cp <= 129660) || (cp >= 129664 && cp <= 129670)
+        || (cp >= 129680 && cp <= 129708) || (cp >= 129712 && cp <= 129722) || (cp >= 129728 && cp <= 129733) || (cp >= 129744 && cp <= 129753)
+        || (cp >= 129760 && cp <= 129767) || (cp >= 129776 && cp <= 129782) || (cp >= 131072 && cp <= 196605) || (cp >= 196608 && cp <= 262141) { return true; };
+    return false;
+}
+
+fn tsb_is_extend(cp: i64) -> bool {
+    if tsb_in_extend_ranges(cp) { return true; };
+    return cp >= 127995 && cp <= 127999;
+}
+
+fn tsb_is_spacing_mark(cp: i64) -> bool {
+    return tsb_in_spacing_ranges(cp);
+}
+
+fn tsb_is_prepend(cp: i64) -> bool {
+    return tsb_in_prepend_ranges(cp);
+}
+
+fn tsb_is_control(cp: i64) -> bool {
+    if cp < 32 && cp != 13 && cp != 10 { return true; };
+    if cp >= 127 && cp <= 159 { return true; };
+    if cp == 173 || cp == 1564 || cp == 6158 { return true; };
+    if cp == 8203 || (cp >= 8206 && cp <= 8207) { return true; };
+    if cp >= 8234 && cp <= 8238 { return true; };
+    if cp >= 8288 && cp <= 8292 { return true; };
+    if cp >= 8294 && cp <= 8303 { return true; };
+    if cp == 65279 || (cp >= 65520 && cp <= 65531) { return true; };
+    return false;
+}
+
+fn tsb_is_extended_pictographic(cp: i64) -> bool {
+    return tsb_in_pictographic_ranges(cp);
+}
+
+fn tsb_is_virama(cp: i64) -> bool {
+    if cp == 2381 || cp == 2509 || cp == 2637 || cp == 2765 { return true; };
+    if cp == 2881 || cp == 3021 || cp == 3149 || cp == 3260 { return true; };
+    if cp == 3405 || cp == 3530 || cp == 4153 || cp == 6097 { return true; };
+    if cp == 6099 || cp == 6981 || cp == 43403 || cp == 43392 { return true; };
+    if cp == 43798 || cp == 3769 || cp == 3770 || cp == 69865 { return true; };
+    if cp == 69947 || cp == 70016 || cp == 70161 || cp == 71458 { return true; };
+    if cp == 72227 || cp == 73463 || cp == 93653 { return true; };
+    return false;
+}
+
+enum TsbJamo {
+    JL,
+    JV,
+    JT,
+    JLV,
+    JLVT,
+    JOther,
+}
+
+fn tsb_jamo_class(cp: i64) -> TsbJamo {
+    if (cp >= 4352 && cp <= 4447) || (cp >= 43360 && cp <= 43388) {
+        return TsbJamo::JL;
+    };
+    if (cp >= 4448 && cp <= 4607) || (cp >= 55216 && cp <= 55238) {
+        return TsbJamo::JV;
+    };
+    if (cp >= 4520 && cp <= 4607) || (cp >= 55275 && cp <= 55279) {
+        return TsbJamo::JT;
+    };
+    if cp >= 44032 && cp <= 55203 {
+        if (cp - 44032) % 28 == 0 { return TsbJamo::JLV; };
+        return TsbJamo::JLVT;
+    };
+    return TsbJamo::JOther;
+}
+
+fn tsb_jamo_eq(a: TsbJamo, b: TsbJamo) -> bool {
+    return match a {
+        TsbJamo::JL => { match b { TsbJamo::JL => { true }, _ => { false } } },
+        TsbJamo::JV => { match b { TsbJamo::JV => { true }, _ => { false } } },
+        TsbJamo::JT => { match b { TsbJamo::JT => { true }, _ => { false } } },
+        TsbJamo::JLV => { match b { TsbJamo::JLV => { true }, _ => { false } } },
+        TsbJamo::JLVT => { match b { TsbJamo::JLVT => { true }, _ => { false } } },
+        TsbJamo::JOther => { match b { TsbJamo::JOther => { true }, _ => { false } } },
+    };
+}
+
+fn tsb_ri_run_before(cps: &Vec<TsbCp>, i: i64) -> i64 {
+    let count: i64 = 0;
+    let j: i64 = i - 1;
+    let done: bool = false;
+    while j >= 0 && !done {
+        let cp: i64 = cps[j].cp;
+        if cp >= 127462 && cp <= 127487 {
+            count = count + 1;
+            j = j - 1;
+        } else {
+            done = true;
+        };
+    }
+    return count;
+}
+
+fn tsb_emoji_zwj_before(cps: &Vec<TsbCp>, i: i64) -> bool {
+    if i < 2 { return false; };
+    if cps[i - 1].cp != 8205 { return false; };
+    let j: i64 = i - 2;
+    while j >= 0 {
+        let cp: i64 = cps[j].cp;
+        if tsb_is_extend(cp) {
+            j = j - 1;
+        } else {
+            return tsb_is_extended_pictographic(cp);
+        };
+    }
+    return false;
+}
+
+fn tsb_break_before(cps: &Vec<TsbCp>, i: i64) -> bool {
+    if i == 0 { return true; };
+    let prev: i64 = cps[i - 1].cp;
+    let cp: i64 = cps[i].cp;
+    if prev == 13 && cp == 10 { return false; };
+    if prev == 13 || prev == 10 || tsb_is_control(prev) { return true; };
+    if cp == 13 || cp == 10 || tsb_is_control(cp) { return true; };
+    let jp: TsbJamo = tsb_jamo_class(prev);
+    let jc: TsbJamo = tsb_jamo_class(cp);
+    if tsb_jamo_eq(jp, TsbJamo::JL) {
+        if tsb_jamo_eq(jc, TsbJamo::JL) || tsb_jamo_eq(jc, TsbJamo::JV) || tsb_jamo_eq(jc, TsbJamo::JLV) || tsb_jamo_eq(jc, TsbJamo::JLVT) {
+            return false;
+        };
+    };
+    if tsb_jamo_eq(jp, TsbJamo::JLV) || tsb_jamo_eq(jp, TsbJamo::JV) {
+        if tsb_jamo_eq(jc, TsbJamo::JV) || tsb_jamo_eq(jc, TsbJamo::JT) {
+            return false;
+        };
+    };
+    if tsb_jamo_eq(jp, TsbJamo::JLVT) || tsb_jamo_eq(jp, TsbJamo::JT) {
+        if tsb_jamo_eq(jc, TsbJamo::JT) { return false; };
+    };
+    if tsb_is_extend(cp) || cp == 8205 { return false; };
+    if tsb_is_spacing_mark(cp) { return false; };
+    if tsb_is_prepend(prev) { return false; };
+    if tsb_is_virama(prev) { return false; };
+    if tsb_is_extend(prev) && i >= 2 && tsb_is_virama(cps[i - 2].cp) {
+        return false;
+    };
+    if tsb_emoji_zwj_before(cps, i) && tsb_is_extended_pictographic(cp) {
+        return false;
+    };
+    if cp >= 127462 && cp <= 127487 && prev >= 127462 && prev <= 127487 && tsb_ri_run_before(cps, i) % 2 == 1 {
+        return false;
+    };
+    return true;
+}
+
+fn tsb_graphemes(s: Str) -> Vec<Str> {
+    let cps: Vec<TsbCp> = tsb_codepoints(s);
+    let out: Vec<Str> = Vec::new();
+    let current: Str = tsb_s("");
+    let i: i64 = 0;
+    while i < len(cps) {
+        if tsb_break_before(&cps, i) && current.len > 0 {
+            out.push(current);
+            current = tsb_s("");
+        };
+        current = str_cat(current, cps[i].text);
+        i = i + 1;
+    }
+    if current.len > 0 { out.push(current); };
+    return out;
+}
+
+fn tsb_is_wide(cp: i64) -> bool {
+    return tsb_in_wide_ranges(cp);
+}
+
+fn tsb_cp_width(cp: i64) -> i64 {
+    if cp < 768 {
+        if cp == 0 || tsb_is_control(cp) { return 0; };
+        return 1;
+    };
+    if cp >= 19968 && cp <= 40959 { return 2; };
+    if cp == 8205 || cp == 8204 || tsb_is_control(cp) { return 0; };
+    if tsb_is_extend(cp) { return 0; };
+    if cp >= 4448 && cp <= 4607 { return 0; };
+    if tsb_is_wide(cp) { return 2; };
+    if cp == 10697 { return 2; };
+    return 1;
+}
+
+fn tsb_grapheme_width(g: Str) -> i64 {
+    let cps: Vec<TsbCp> = tsb_codepoints(g);
+    let has_zwj: bool = false;
+    let has_keycap: bool = false;
+    let has_vs16: bool = false;
+    let has_ri: bool = false;
+    let has_picto: bool = false;
+    let sum: i64 = 0;
+    let i: i64 = 0;
+    while i < len(cps) {
+        let cp: i64 = cps[i].cp;
+        if cp == 8205 { has_zwj = true; };
+        if cp == 8419 { has_keycap = true; };
+        if cp == 65039 { has_vs16 = true; };
+        if cp >= 127462 && cp <= 127487 { has_ri = true; };
+        if tsb_is_extended_pictographic(cp) { has_picto = true; };
+        sum = sum + tsb_cp_width(cp);
+        i = i + 1;
+    }
+    if has_zwj { return 2; };
+    if has_keycap { return 2; };
+    if has_vs16 {
+        if has_picto { return 2; };
+        return sum;
+    };
+    if has_ri { return 2; };
+    return sum;
+}
+
+fn tsb_strip_ansi(s: Str) -> Str {
+    let n: i64 = s.len as i64;
+    let out: Str = tsb_s("");
+    let i: i64 = 0;
+    while i < n {
+        let b: i64 = str_byte(s, i as u64);
+        if b == 27 && i + 1 < n && str_byte(s, (i + 1) as u64) == 91 {
+            let j: i64 = i + 2;
+            let done: bool = false;
+            while j < n && !done {
+                let c: i64 = str_byte(s, j as u64);
+                if c >= 64 && c <= 126 {
+                    i = j + 1;
+                    done = true;
+                } else {
+                    j = j + 1;
+                };
+            }
+            if !done { i = n; };
+        } else if b == 27 && i + 1 < n && str_byte(s, (i + 1) as u64) == 93 {
+            let j: i64 = i + 2;
+            let done: bool = false;
+            while j < n && !done {
+                let c: i64 = str_byte(s, j as u64);
+                if c == 7 {
+                    i = j + 1;
+                    done = true;
+                } else if c == 27 && j + 1 < n && str_byte(s, (j + 1) as u64) == 92 {
+                    i = j + 2;
+                    done = true;
+                } else {
+                    j = j + 1;
+                };
+            }
+            if !done { i = n; };
+        } else {
+            out = str_cat(out, str_sub(s, i as u64, 1));
+            i = i + 1;
+        };
+    }
+    return out;
+}
+
+fn tsb_string_width(s: Str) -> i64 {
+    let n: i64 = s.len as i64;
+    let acc: i64 = 0;
+    let i: i64 = 0;
+    let fallback: bool = false;
+    while i < n && !fallback {
+        let b: i64 = str_byte(s, i as u64);
+        if b == 27 && i + 1 < n && str_byte(s, (i + 1) as u64) == 91 {
+            let j: i64 = i + 2;
+            let done: bool = false;
+            while j < n && !done {
+                let c: i64 = str_byte(s, j as u64);
+                if c >= 64 && c <= 126 {
+                    i = j + 1;
+                    done = true;
+                } else {
+                    j = j + 1;
+                };
+            }
+            if !done { i = n; };
+        } else if b == 27 && i + 1 < n && str_byte(s, (i + 1) as u64) == 93 {
+            let j: i64 = i + 2;
+            let done: bool = false;
+            while j < n && !done {
+                let c: i64 = str_byte(s, j as u64);
+                if c == 7 {
+                    i = j + 1;
+                    done = true;
+                } else if c == 27 && j + 1 < n && str_byte(s, (j + 1) as u64) == 92 {
+                    i = j + 2;
+                    done = true;
+                } else {
+                    j = j + 1;
+                };
+            }
+            if !done { i = n; };
+        } else {
+            let d: TsbDecode = tsb_decode(s, i);
+            if d.cp == 8205 || d.cp == 8419 || d.cp == 65039 || (d.cp >= 127462 && d.cp <= 127487) {
+                fallback = true;
+            } else {
+                acc = acc + tsb_cp_width(d.cp);
+                i = i + d.step;
+            };
+        };
+    }
+    if fallback {
+        let gs: Vec<Str> = tsb_graphemes(tsb_strip_ansi(s));
+        let total: i64 = 0;
+        let k: i64 = 0;
+        while k < len(gs) {
+            total = total + tsb_grapheme_width(gs[k]);
+            k = k + 1;
+        }
+        return total;
+    };
+    return acc;
+}
+
+fn tsb_take_width(s: Str, width: i64) -> Str {
+    if width <= 0 { return tsb_s(""); };
+    if tsb_string_width(s) <= width { return s; };
+    let n: i64 = s.len as i64;
+    let out: Str = tsb_s("");
+    let used: i64 = 0;
+    let saw_escape: bool = false;
+    let stopped: bool = false;
+    let i: i64 = 0;
+    while !stopped && i < n {
+        let b: i64 = str_byte(s, i as u64);
+        if b == 27 && i + 1 < n && str_byte(s, (i + 1) as u64) == 91 {
+            let j: i64 = i + 2;
+            while j < n && !(str_byte(s, j as u64) >= 64 && str_byte(s, j as u64) <= 126) {
+                j = j + 1;
+            }
+            let stop: i64 = tsb_min(n, j + 1);
+            out = str_cat(out, str_sub(s, i as u64, (stop - i) as u64));
+            saw_escape = true;
+            i = stop;
+        } else if b == 27 && i + 1 < n && str_byte(s, (i + 1) as u64) == 93 {
+            let j: i64 = i + 2;
+            while j < n && str_byte(s, j as u64) != 7 && !(str_byte(s, j as u64) == 27 && j + 1 < n && str_byte(s, (j + 1) as u64) == 92) {
+                j = j + 1;
+            }
+            let stop: i64 = n;
+            if j < n && str_byte(s, j as u64) == 27 {
+                stop = tsb_min(n, j + 2);
+            } else {
+                stop = tsb_min(n, j + 1);
+            };
+            out = str_cat(out, str_sub(s, i as u64, (stop - i) as u64));
+            saw_escape = true;
+            i = stop;
+        } else {
+            let j: i64 = i;
+            while j < n && str_byte(s, j as u64) != 27 {
+                j = j + 1;
+            }
+            let run: Str = str_sub(s, i as u64, (j - i) as u64);
+            let gs: Vec<Str> = tsb_graphemes(run);
+            let k: i64 = 0;
+            while k < len(gs) && !stopped {
+                let next: i64 = tsb_string_width(gs[k]);
+                if used + next > width {
+                    stopped = true;
+                } else {
+                    out = str_cat(out, gs[k]);
+                    used = used + next;
+                    k = k + 1;
+                };
+            }
+            i = j;
+        };
+    }
+    if saw_escape {
+        let rb: Vec<u8> = Vec::new();
+        rb.push(27); rb.push(91); rb.push(48); rb.push(109);
+        out = str_cat(out, str_from_vec(rb));
+    };
+    return out;
+}
+
+fn tsb_take_end_width(s: Str, width: i64) -> Str {
+    if width <= 0 { return tsb_s(""); };
+    if tsb_string_width(s) <= width { return s; };
+    let gs: Vec<Str> = tsb_graphemes(s);
+    let used: i64 = 0;
+    let start: i64 = len(gs);
+    let k: i64 = len(gs) - 1;
+    let done: bool = false;
+    while k >= 0 && !done {
+        let next: i64 = tsb_string_width(gs[k]);
+        if used + next > width {
+            done = true;
+        } else {
+            used = used + next;
+            start = k;
+            k = k - 1;
+        };
+    }
+    let out: Str = tsb_s("");
+    let m: i64 = start;
+    while m < len(gs) {
+        out = str_cat(out, gs[m]);
+        m = m + 1;
+    }
+    return out;
+}
+
+fn tsb_truncate_basename(value: Str, max_width: i64) -> Str {
+    if tsb_string_width(value) <= max_width { return value; };
+    if max_width <= 1 { return tsb_take_width(tsb_s("…"), max_width); };
+    let dot: i64 = tsb_rindex_of_byte(value, 46);
+    let has_dot: bool = dot > 0;
+    let extension: Str = tsb_s("");
+    if has_dot { extension = tsb_sub_from(value, dot); };
+    let extension_width: i64 = tsb_string_width(extension);
+    if extension_width >= max_width {
+        return str_cat(tsb_s("…"), tsb_take_end_width(extension, max_width - 1));
+    };
+    let stem: Str = value;
+    if has_dot { stem = str_sub(value, 0, dot as u64); };
+    return tsb_cat3(tsb_take_width(stem, max_width - extension_width - 1), tsb_s("…"), extension);
+}
+
+fn tsb_is_sep_byte(b: i64) -> bool {
+    return b == 47 || b == 92;
+}
+
+fn tsb_truncate_file_path(value: Str, max_width: i64) -> Str {
+    if max_width <= 0 { return tsb_s(""); };
+    if tsb_string_width(value) <= max_width { return value; };
+    let len_v: i64 = value.len as i64;
+    let has_drive: bool = false;
+    let drive_root: Str = tsb_s("");
+    let drive_sep: Str = tsb_s("");
+    if len_v >= 3 {
+        let b0: i64 = str_byte(value, 0);
+        if ((b0 >= 65 && b0 <= 90) || (b0 >= 97 && b0 <= 122)) && str_byte(value, 1) == 58 && tsb_is_sep_byte(str_byte(value, 2)) {
+            has_drive = true;
+            drive_root = str_sub(value, 0, 2);
+            drive_sep = str_sub(value, 2, 1);
+        };
+    };
+    let has_unc: bool = false;
+    let unc_prefix: Str = tsb_s("");
+    let unc_host: Str = tsb_s("");
+    let unc_sep: Str = tsb_s("");
+    let unc_share: Str = tsb_s("");
+    if len_v >= 2 && tsb_is_sep_byte(str_byte(value, 0)) && tsb_is_sep_byte(str_byte(value, 1)) {
+        let rest: Str = tsb_sub_from(value, 2);
+        let idx_slash: i64 = tsb_index_of_byte(rest, 47);
+        let idx_back: i64 = tsb_index_of_byte(rest, 92);
+        if idx_slash >= 0 || idx_back >= 0 {
+            let sep_at: i64 = len_v;
+            if idx_slash >= 0 && idx_slash < sep_at { sep_at = idx_slash; };
+            if idx_back >= 0 && idx_back < sep_at { sep_at = idx_back; };
+            let host: Str = str_sub(rest, 0, sep_at as u64);
+            let after: Str = tsb_sub_from(rest, sep_at + 1);
+            let a_slash: i64 = tsb_index_of_byte(after, 47);
+            let a_back: i64 = tsb_index_of_byte(after, 92);
+            let share_end: i64 = -1;
+            if a_slash >= 0 { share_end = a_slash; };
+            if a_back >= 0 && (share_end < 0 || a_back < share_end) { share_end = a_back; };
+            if host.len > 0 && share_end != 0 {
+                let share: Str = after;
+                if share_end >= 0 { share = str_sub(after, 0, share_end as u64); };
+                if share.len > 0 {
+                    has_unc = true;
+                    unc_prefix = str_sub(value, 0, 2);
+                    unc_host = host;
+                    unc_sep = str_sub(rest, sep_at as u64, 1);
+                    unc_share = share;
+                };
+            };
+        };
+    };
+    let windows: bool = has_drive || has_unc || (!tsb_contains_byte(value, 47) && tsb_contains_byte(value, 92));
+    let separator: Str = tsb_s("/");
+    if has_drive {
+        separator = drive_sep;
+    } else if has_unc && str_equal(unc_prefix, tsb_s("//")) {
+        separator = tsb_s("/");
+    } else if windows {
+        separator = tsb_s("\\");
+    };
+    let root: Str = tsb_s("");
+    let source: Str = value;
+    if has_drive {
+        root = str_cat(drive_root, drive_sep);
+        source = tsb_sub_from(value, 3);
+    } else if has_unc {
+        root = tsb_cat5(unc_prefix, unc_host, unc_sep, unc_share, unc_sep);
+        let consumed: i64 = tsb_min(len_v, root.len as i64);
+        source = tsb_sub_from(value, consumed);
+    } else if len_v > 0 && str_byte(value, 0) == 47 {
+        root = tsb_s("/");
+        source = tsb_sub_from(value, 1);
+    };
+    let sep_byte: i64 = str_byte(separator, 0);
+    let raw_segments: Vec<Str> = tsb_split_char(source, sep_byte);
+    let segments: Vec<Str> = Vec::new();
+    let si: i64 = 0;
+    while si < len(raw_segments) {
+        if windows {
+            let other: i64 = 92;
+            if sep_byte == 92 { other = 47; };
+            let sub_parts: Vec<Str> = tsb_split_char(raw_segments[si], other);
+            let sj: i64 = 0;
+            while sj < len(sub_parts) {
+                if sub_parts[sj].len > 0 { segments.push(sub_parts[sj]); };
+                sj = sj + 1;
+            }
+        } else {
+            if raw_segments[si].len > 0 { segments.push(raw_segments[si]); };
+        };
+        si = si + 1;
+    }
+    let basename: Str = value;
+    if len(segments) > 0 { basename = segments[len(segments) - 1]; };
+    if len(segments) < 2 {
+        let root_width: i64 = tsb_string_width(root);
+        if root_width >= max_width { return tsb_take_width(root, max_width); };
+        return str_cat(root, tsb_truncate_basename(basename, max_width - root_width));
+    };
+    let prefix: Str = tsb_cat3(root, tsb_s("…"), separator);
+    let basename_width: i64 = max_width - tsb_string_width(prefix);
+    if basename_width <= 0 { return tsb_take_width(prefix, max_width); };
+    let compact: Str = tsb_truncate_basename(basename, basename_width);
+    if !str_equal(compact, basename) { return str_cat(prefix, compact); };
+    let separator_width: i64 = tsb_string_width(separator);
+    let selected: Vec<Str> = Vec::new();
+    selected.push(basename);
+    let width: i64 = tsb_string_width(str_cat(prefix, basename));
+    let gi: i64 = len(segments) - 2;
+    let go_done: bool = false;
+    while gi >= 0 && !go_done {
+        let segment: Str = segments[gi];
+        let next: i64 = tsb_string_width(segment) + separator_width;
+        if width + next > max_width {
+            let available: i64 = max_width - width - separator_width;
+            if available > 1 {
+                let trimmed: Str = str_cat(tsb_take_width(segment, available - 1), tsb_s("…"));
+                let new_selected: Vec<Str> = Vec::new();
+                new_selected.push(trimmed);
+                let ni: i64 = 0;
+                while ni < len(selected) {
+                    new_selected.push(selected[ni]);
+                    ni = ni + 1;
+                }
+                selected = new_selected;
+            };
+            go_done = true;
+        } else {
+            let new_selected: Vec<Str> = Vec::new();
+            new_selected.push(segment);
+            let ni: i64 = 0;
+            while ni < len(selected) {
+                new_selected.push(selected[ni]);
+                ni = ni + 1;
+            }
+            selected = new_selected;
+            width = width + next;
+            gi = gi - 1;
+        };
+    }
+    return str_cat(prefix, tsb_join(&selected, separator));
+}
+
+// ---------- Tui face ----------
+
+fn tsb_text_width(s: Str) -> i64 {
+    return tsb_string_width(s);
+}
+
+fn tsb_truncate(width: i64, s: Str) -> Str {
+    if tsb_text_width(s) <= width { return s; };
+    return tsb_take_width(s, width);
+}
+
+fn tsb_pad(width: i64, s: Str) -> Str {
+    let t: Str = tsb_truncate(width, s);
+    return str_cat(t, tsb_spaces(tsb_max(0, width - tsb_text_width(t))));
+}
+
+// ---------- layout constants ----------
+
+fn tsb_sidebar_width() -> i64 { return 42; }
+fn tsb_tabs_compact_width() -> i64 { return 5; }
+fn tsb_tabs_compact_breakpoint() -> i64 { return 12; }
+fn tsb_sidebar_max_width() -> i64 { return 72; }
+fn tsb_content_min_width() -> i64 { return 44; }
+fn tsb_content_preferred_width() -> i64 { return 64; }
+fn tsb_panel_split_min_width() -> i64 { return 108; }
+
+fn tsb_tabs_fit_vertically(width: i64, total: i64) -> bool {
+    return total >= width + tsb_content_preferred_width();
+}
+
+fn tsb_clamp_tabs_width(width: i64, total: i64) -> i64 {
+    return tsb_max(tsb_tabs_compact_width(), tsb_min(width, tsb_min(tsb_sidebar_max_width(), total - tsb_content_min_width())));
+}
+
+fn tsb_clamp_pane_width(width: i64, total: i64) -> i64 {
+    let half: i64 = tsb_max(1, total / 2);
+    return tsb_max(tsb_min(24, half), tsb_min(width, tsb_max(half, total - tsb_content_min_width())));
+}
+
+// ---------- wrap ----------
+
+fn tsb_wrap(width: i64, s: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if width <= 0 { return out; };
+    let lines: Vec<Str> = tsb_split_char(s, 10);
+    let li: i64 = 0;
+    while li < len(lines) {
+        let line: Str = lines[li];
+        if line.len == 0 {
+            out.push(tsb_s(""));
+        } else {
+            let words: Vec<Str> = tsb_split_char(line, 32);
+            let acc: Vec<Str> = Vec::new();
+            let cur: Str = tsb_s("");
+            let wi: i64 = 0;
+            let pending: Vec<Str> = Vec::new();
+            let pi: i64 = 0;
+            while pi < len(words) {
+                pending.push(words[pi]);
+                pi = pi + 1;
+            }
+            while wi < len(pending) {
+                let word: Str = pending[wi];
+                let candidate: Str = word;
+                if cur.len > 0 { candidate = tsb_cat3(cur, tsb_s(" "), word); };
+                if tsb_text_width(candidate) <= width {
+                    cur = candidate;
+                    wi = wi + 1;
+                } else if tsb_text_width(word) > width {
+                    let head: Str = tsb_truncate(width, word);
+                    let tail: Str = tsb_sub_from(word, head.len as i64);
+                    if cur.len > 0 { acc.push(cur); };
+                    acc.push(head);
+                    cur = tsb_s("");
+                    pending[wi] = tail;
+                } else {
+                    acc.push(cur);
+                    cur = word;
+                    wi = wi + 1;
+                };
+            }
+            let ai: i64 = 0;
+            while ai < len(acc) {
+                out.push(acc[ai]);
+                ai = ai + 1;
+            }
+            if cur.len > 0 { out.push(cur); };
+        };
+        li = li + 1;
+    }
+    return out;
+}
+
+fn tsb_wrap_chars(width: i64, s: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if width <= 0 { return out; };
+    let rest: Str = s;
+    while rest.len > 0 {
+        if tsb_text_width(rest) <= width {
+            out.push(rest);
+            rest = tsb_s("");
+        } else {
+            let head: Str = tsb_truncate(width, rest);
+            out.push(head);
+            rest = tsb_sub_from(rest, head.len as i64);
+        };
+    }
+    if len(out) == 0 { out.push(tsb_s("")); };
+    return out;
+}
+
+// ---------- group_thousands / money ----------
+
+fn tsb_group_thousands(n: i64) -> Str {
+    // OCaml 63-bit abs: abs min_int = min_int (sign prints twice).
+    let ocaml_min: i64 = 0 - 4611686018427387904;
+    let a: i64 = n;
+    if n < 0 && n != ocaml_min { a = 0 - n; };
+    let s: Str = tsb_i64_str(a);
+    let len_s: i64 = s.len as i64;
+    let out: Str = tsb_s("");
+    if n < 0 { out = tsb_s("-"); };
+    let i: i64 = 0;
+    while i < len_s {
+        if i > 0 && (len_s - i) % 3 == 0 {
+            out = str_cat(out, tsb_s(","));
+        };
+        out = str_cat(out, str_sub(s, i as u64, 1));
+        i = i + 1;
+    }
+    return out;
+}
+
+// OCaml int_of_float (Float.round y) for y >= 0, computed on
+// the IEEE bits: Float.round is half-away-from-zero to an
+// integral value; int_of_float is cvttsd2si followed by the
+// 63-bit tag wrap (indefinite on overflow/NaN wraps to 0).
+fn tsb_money_cents(y: f64) -> i64 {
+    let bits: u64 = f64_to_bits(y);
+    let exp: i64 = ((bits >> 52) & 2047) as i64;
+    if exp == 2047 { return 0; };
+    if exp == 0 { return 0; };
+    let m: u64 = (bits & 4503599627370495) | 4503599627370496;
+    let shift: i64 = exp - 1075;
+    if shift >= 11 { return 0; };
+    if shift >= 0 {
+        let r: u64 = m << (shift as u64);
+        if r >= 4611686018427387904 {
+            return ((r - 4611686018427387904) as i64) - 4611686018427387904;
+        };
+        return r as i64;
+    };
+    let k: i64 = 0 - shift;
+    if k > 53 { return 0; };
+    let integral: u64 = m >> (k as u64);
+    let halfbit: u64 = (m >> ((k - 1) as u64)) & 1;
+    return (integral + halfbit) as i64;
+}
+
+fn tsb_money(amount: f64) -> Str {
+    let a: f64 = amount;
+    if a < 0.0 { a = 0.0 - a; };
+    let cents: i64 = tsb_money_cents(a * 100.0);
+    let sign: Str = tsb_s("");
+    if amount < 0.0 { sign = tsb_s("-"); };
+    let rem: i64 = cents % 100;
+    let rem_s: Str = tsb_i64_str(rem);
+    if rem >= 0 && rem < 10 { rem_s = str_cat(tsb_s("0"), rem_s); };
+    return tsb_cat5(sign, tsb_s("$"), tsb_group_thousands(cents / 100), tsb_s("."), rem_s);
+}
+
+// ---------- sidebar ----------
+
+enum TsbTodoStatus {
+    Pending,
+    InProgress,
+    Completed,
+    Cancelled,
+}
+
+struct TsbTodo {
+    content: Str,
+    status: TsbTodoStatus,
+}
+
+fn tsb_todo_status_eq(a: TsbTodoStatus, b: TsbTodoStatus) -> bool {
+    return match a {
+        TsbTodoStatus::Pending => { match b { TsbTodoStatus::Pending => { true }, _ => { false } } },
+        TsbTodoStatus::InProgress => { match b { TsbTodoStatus::InProgress => { true }, _ => { false } } },
+        TsbTodoStatus::Completed => { match b { TsbTodoStatus::Completed => { true }, _ => { false } } },
+        TsbTodoStatus::Cancelled => { match b { TsbTodoStatus::Cancelled => { true }, _ => { false } } },
+    };
+}
+
+fn tsb_todo_marker(status: TsbTodoStatus) -> Str {
+    return match status {
+        TsbTodoStatus::Completed => { tsb_s("[✓]") },
+        TsbTodoStatus::InProgress => { tsb_s("[•]") },
+        TsbTodoStatus::Cancelled => { tsb_s("[-]") },
+        TsbTodoStatus::Pending => { tsb_s("[ ]") },
+    };
+}
+
+enum TsbMcpStatus {
+    Connected,
+    PendingMcp,
+    Failed,
+    Disabled,
+    NeedsAuth,
+}
+
+struct TsbMcpServer {
+    name: Str,
+    status: TsbMcpStatus,
+}
+
+fn tsb_mcp_status_eq(a: TsbMcpStatus, b: TsbMcpStatus) -> bool {
+    return match a {
+        TsbMcpStatus::Connected => { match b { TsbMcpStatus::Connected => { true }, _ => { false } } },
+        TsbMcpStatus::PendingMcp => { match b { TsbMcpStatus::PendingMcp => { true }, _ => { false } } },
+        TsbMcpStatus::Failed => { match b { TsbMcpStatus::Failed => { true }, _ => { false } } },
+        TsbMcpStatus::Disabled => { match b { TsbMcpStatus::Disabled => { true }, _ => { false } } },
+        TsbMcpStatus::NeedsAuth => { match b { TsbMcpStatus::NeedsAuth => { true }, _ => { false } } },
+    };
+}
+
+fn tsb_mcp_status_label(status: TsbMcpStatus) -> Str {
+    return match status {
+        TsbMcpStatus::Connected => { tsb_s("Connected") },
+        TsbMcpStatus::PendingMcp => { tsb_s("Connecting") },
+        TsbMcpStatus::Failed => { tsb_s("Error") },
+        TsbMcpStatus::Disabled => { tsb_s("Disabled") },
+        TsbMcpStatus::NeedsAuth => { tsb_s("Sign in") },
+    };
+}
+
+// The theme surface Tui_sidebar reads: eleven colors. The
+// OCaml sidebar/tabs/composer records embed the full
+// Tui_theme.t; embedding TtTheme by value makes every record
+// copy inline a deep theme clone past the SA fn-size limit,
+// so the port carries the extracted color record instead
+// (behavior identical: nothing in the module reads any other
+// theme field).
+struct TsbColors {
+    text_base: TtColor,
+    text_muted: TtColor,
+    text_faint: TtColor,
+    background_base: TtColor,
+    background_raised_base: TtColor,
+    background_raised_high: TtColor,
+    border_base: TtColor,
+    scrollbar_base: TtColor,
+    feedback_error: TtColor,
+    feedback_warning: TtColor,
+    feedback_success: TtColor,
+}
+
+fn tsb_colors_of_theme(theme: &TtTheme) -> TsbColors {
+    return TsbColors {
+        text_base: theme.text_base,
+        text_muted: theme.text_muted,
+        text_faint: theme.text_faint,
+        background_base: theme.background_base,
+        background_raised_base: theme.background_raised_base,
+        background_raised_high: theme.background_raised_high,
+        border_base: theme.border_base,
+        scrollbar_base: theme.scrollbar_base,
+        feedback_error: theme.text_feedback_error.base,
+        feedback_warning: theme.text_feedback_warning.base,
+        feedback_success: theme.text_feedback_success.base,
+    };
+}
+
+fn tsb_default_colors() -> TsbColors {
+    let theme: TtTheme = tt_default();
+    return tsb_colors_of_theme(&theme);
+}
+
+struct TsbSidebar {
+    visible: bool,
+    title: Str,
+    title_pending: bool,
+    tokens: Option<i64>,
+    percent: Option<i64>,
+    cost_bits: u64,
+    limit_left_bits: Option<u64>,
+    limit_danger: bool,
+    mcp: Vec<TsbMcpServer>,
+    mcp_open: bool,
+    todos: Vec<TsbTodo>,
+    todo_open: bool,
+    onboarding: bool,
+    scroll: i64,
+    directory: Option<Str>,
+    theme: TsbColors,
+    color_enabled: bool,
+}
+
+fn tsb_colors_copy(theme: &TsbColors) -> TsbColors {
+    return TsbColors {
+        text_base: theme.text_base,
+        text_muted: theme.text_muted,
+        text_faint: theme.text_faint,
+        background_base: theme.background_base,
+        background_raised_base: theme.background_raised_base,
+        background_raised_high: theme.background_raised_high,
+        border_base: theme.border_base,
+        scrollbar_base: theme.scrollbar_base,
+        feedback_error: theme.feedback_error,
+        feedback_warning: theme.feedback_warning,
+        feedback_success: theme.feedback_success,
+    };
+}
+
+fn tsb_sidebar_base(theme: &TsbColors) -> TsbSidebar {
+    return TsbSidebar {
+        visible: true,
+        title: tsb_s(""),
+        title_pending: false,
+        tokens: None,
+        percent: None,
+        cost_bits: 0,
+        limit_left_bits: None,
+        limit_danger: false,
+        mcp: Vec::new(),
+        mcp_open: true,
+        todos: Vec::new(),
+        todo_open: true,
+        onboarding: false,
+        scroll: 0,
+        directory: None,
+        theme: tsb_colors_copy(theme),
+        color_enabled: true,
+    };
+}
+
+fn tsb_create_sidebar(visible: bool, title: Str, title_pending: bool, tokens: Option<i64>, percent: Option<i64>, cost_bits: u64, limit_left_bits: Option<u64>, limit_danger: bool, mcp: Vec<TsbMcpServer>, mcp_open: bool, todos: Vec<TsbTodo>, todo_open: bool, onboarding: bool, scroll: i64, directory: Option<Str>, theme: TsbColors, color_enabled: bool) -> TsbSidebar {
+    let out: TsbSidebar = tsb_sidebar_base(&theme);
+    out.visible = visible;
+    out.title = title;
+    out.title_pending = title_pending;
+    out.tokens = tokens;
+    out.percent = percent;
+    out.cost_bits = cost_bits;
+    out.limit_left_bits = limit_left_bits;
+    out.limit_danger = limit_danger;
+    out.mcp = mcp;
+    out.mcp_open = mcp_open;
+    out.todos = todos;
+    out.todo_open = todo_open;
+    out.onboarding = onboarding;
+    out.scroll = scroll;
+    out.directory = directory;
+    out.color_enabled = color_enabled;
+    return out;
+}
+
+fn tsb_clone_mcp(list: &Vec<TsbMcpServer>) -> Vec<TsbMcpServer> {
+    let out: Vec<TsbMcpServer> = Vec::new();
+    let i: i64 = 0;
+    while i < len(list) {
+        out.push(TsbMcpServer { name: list[i].name, status: list[i].status });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tsb_clone_todos(list: &Vec<TsbTodo>) -> Vec<TsbTodo> {
+    let out: Vec<TsbTodo> = Vec::new();
+    let i: i64 = 0;
+    while i < len(list) {
+        out.push(TsbTodo { content: list[i].content, status: list[i].status });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tsb_sidebar_copy(s: &TsbSidebar) -> TsbSidebar {
+    return TsbSidebar {
+        visible: s.visible,
+        title: s.title,
+        title_pending: s.title_pending,
+        tokens: s.tokens,
+        percent: s.percent,
+        cost_bits: s.cost_bits,
+        limit_left_bits: s.limit_left_bits,
+        limit_danger: s.limit_danger,
+        mcp: tsb_clone_mcp(&s.mcp),
+        mcp_open: s.mcp_open,
+        todos: tsb_clone_todos(&s.todos),
+        todo_open: s.todo_open,
+        onboarding: s.onboarding,
+        scroll: s.scroll,
+        directory: s.directory,
+        theme: s.theme,
+        color_enabled: s.color_enabled,
+    };
+}
+
+fn tsb_enabled(color: Option<bool>, fallback: bool) -> bool {
+    return match color {
+        Some(v) => { v },
+        None => { fallback }
+    };
+}
+
+fn tsb_styled(enabled: bool, has_fg: bool, fg: TtColor, has_bg: bool, bg: TtColor, bold: bool, text: Str) -> Str {
+    let opts: TtStyleOpts = TtStyleOpts {
+        enabled: enabled,
+        has_fg: has_fg,
+        fg: fg,
+        has_bg: has_bg,
+        bg: bg,
+        bold: bold,
+        dim: false,
+        italic: false,
+        underline: false,
+    };
+    return tt_style(&opts, text);
+}
+
+fn tsb_sidebar_line(color: Option<bool>, width: i64, s: &TsbSidebar, fg: TtColor, bold: bool, visible: Str) -> Str {
+    let enabled: bool = tsb_enabled(color, s.color_enabled);
+    let bg: TtColor = s.theme.background_raised_base;
+    let inner: i64 = tsb_max(0, width - 4);
+    let vis: Str = tsb_truncate(inner, visible);
+    let out: Str = tsb_styled(enabled, false, fg, true, bg, false, tsb_spaces(tsb_min(2, width)));
+    out = str_cat(out, tsb_styled(enabled, true, fg, true, bg, bold, vis));
+    out = str_cat(out, tsb_styled(enabled, false, fg, true, bg, false, tsb_spaces(tsb_max(0, width - 2 - tsb_text_width(vis)))));
+    return out;
+}
+
+fn tsb_sidebar_blank(color: Option<bool>, width: i64, s: &TsbSidebar) -> Str {
+    return tsb_sidebar_line(color, width, s, s.theme.text_base, false, tsb_s(""));
+}
+
+fn tsb_context_section(color: Option<bool>, width: i64, s: &TsbSidebar) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let no_tokens: bool = match s.tokens { Some(_) => { false }, None => { true } };
+    if no_tokens && f64_from_bits(s.cost_bits) <= 0.0 { return out; };
+    let muted: TtColor = s.theme.text_muted;
+    out.push(tsb_sidebar_line(color, width, s, s.theme.text_base, true, tsb_s("Context")));
+    match s.tokens {
+        Some(tokens) => {
+            out.push(tsb_sidebar_line(color, width, s, muted, false, str_cat(tsb_group_thousands(tokens), tsb_s(" tokens"))));
+            match s.percent {
+                Some(percent) => {
+                    out.push(tsb_sidebar_line(color, width, s, muted, false, str_cat(tsb_i64_str(percent), tsb_s("% used"))));
+                },
+                None => {}
+            }
+        },
+        None => {}
+    }
+    if f64_from_bits(s.cost_bits) > 0.0 {
+        out.push(tsb_sidebar_line(color, width, s, muted, false, str_cat(tsb_money(f64_from_bits(s.cost_bits)), tsb_s(" spent"))));
+    };
+    return out;
+}
+
+fn tsb_limit_section(color: Option<bool>, width: i64, s: &TsbSidebar) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    match s.limit_left_bits {
+        Some(left_bits) => {
+            let fg: TtColor = s.theme.text_muted;
+            if s.limit_danger { fg = s.theme.feedback_error; };
+            out.push(tsb_sidebar_line(color, width, s, s.theme.text_base, true, tsb_s("Limit")));
+            out.push(tsb_sidebar_line(color, width, s, fg, false, str_cat(tsb_money(f64_from_bits(left_bits)), tsb_s(" remaining"))));
+        },
+        None => {}
+    }
+    return out;
+}
+
+fn tsb_mcp_section(color: Option<bool>, width: i64, s: &TsbSidebar) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if len(s.mcp) == 0 { return out; };
+    let enabled: bool = tsb_enabled(color, s.color_enabled);
+    let many: bool = len(s.mcp) > 2;
+    let on: i64 = 0;
+    let bad: i64 = 0;
+    let i: i64 = 0;
+    while i < len(s.mcp) {
+        if tsb_mcp_status_eq(s.mcp[i].status, TsbMcpStatus::Connected) { on = on + 1; };
+        if tsb_mcp_status_eq(s.mcp[i].status, TsbMcpStatus::Failed) || tsb_mcp_status_eq(s.mcp[i].status, TsbMcpStatus::NeedsAuth) { bad = bad + 1; };
+        i = i + 1;
+    }
+    let header: Str = tsb_s("");
+    if many {
+        if s.mcp_open { header = tsb_s("▼ "); } else { header = tsb_s("▶ "); };
+    };
+    header = str_cat(header, tsb_s("MCP"));
+    if !s.mcp_open {
+        let suffix: Str = tsb_cat3(tsb_s(" ("), tsb_i64_str(on), tsb_s(" active"));
+        if bad > 0 {
+            suffix = tsb_cat4(suffix, tsb_s(", "), tsb_i64_str(bad), tsb_s(" error"));
+            if bad > 1 { suffix = str_cat(suffix, tsb_s("s")); };
+        };
+        suffix = str_cat(suffix, tsb_s(")"));
+        header = str_cat(header, suffix);
+    };
+    out.push(tsb_sidebar_line(color, width, s, s.theme.text_base, true, header));
+    if !(many && !s.mcp_open) {
+        let bg: TtColor = s.theme.background_raised_base;
+        let r: i64 = 0;
+        while r < len(s.mcp) {
+            let m: TsbMcpServer = s.mcp[r];
+            let dot: TtColor = s.theme.text_muted;
+            match m.status {
+                TsbMcpStatus::Connected => { dot = s.theme.feedback_success; },
+                TsbMcpStatus::Failed => { dot = s.theme.feedback_error; },
+                TsbMcpStatus::NeedsAuth => { dot = s.theme.feedback_warning; },
+                TsbMcpStatus::Disabled => {},
+                TsbMcpStatus::PendingMcp => {}
+            }
+            let label: Str = tsb_mcp_status_label(m.status);
+            let inner: i64 = tsb_max(0, width - 4);
+            let name_width: i64 = tsb_max(0, inner - 2 - 1 - tsb_text_width(label));
+            let name: Str = tsb_truncate(name_width, m.name);
+            let gap: i64 = tsb_max(1, inner - 2 - tsb_text_width(name) - tsb_text_width(label));
+            let label_fg: TtColor = s.theme.text_muted;
+            if tsb_mcp_status_eq(m.status, TsbMcpStatus::Failed) { label_fg = s.theme.feedback_error; };
+            let row: Str = tsb_styled(enabled, false, dot, true, bg, false, tsb_s("  "));
+            row = str_cat(row, tsb_styled(enabled, true, dot, true, bg, false, tsb_s("•")));
+            row = str_cat(row, tsb_styled(enabled, false, dot, true, bg, false, tsb_s(" ")));
+            row = str_cat(row, tsb_styled(enabled, true, s.theme.text_base, true, bg, true, name));
+            row = str_cat(row, tsb_styled(enabled, false, dot, true, bg, false, tsb_spaces(gap)));
+            row = str_cat(row, tsb_styled(enabled, true, label_fg, true, bg, false, label));
+            row = str_cat(row, tsb_styled(enabled, false, dot, true, bg, false, tsb_s("  ")));
+            out.push(row);
+            r = r + 1;
+        }
+    };
+    return out;
+}
+
+fn tsb_todo_section(color: Option<bool>, width: i64, s: &TsbSidebar) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if len(s.todos) == 0 { return out; };
+    let many: bool = len(s.todos) > 2;
+    let remaining: i64 = 0;
+    let i: i64 = 0;
+    while i < len(s.todos) {
+        if tsb_todo_status_eq(s.todos[i].status, TsbTodoStatus::Pending) || tsb_todo_status_eq(s.todos[i].status, TsbTodoStatus::InProgress) {
+            remaining = remaining + 1;
+        };
+        i = i + 1;
+    }
+    let header: Str = tsb_s("");
+    if many {
+        if s.todo_open { header = tsb_s("▼ "); } else { header = tsb_s("▶ "); };
+    };
+    header = str_cat(header, tsb_s("Todo"));
+    if many && !s.todo_open {
+        header = tsb_cat4(header, tsb_s(" ("), tsb_i64_str(remaining), tsb_s(" remaining)"));
+    };
+    out.push(tsb_sidebar_line(color, width, s, s.theme.text_base, true, header));
+    if !(many && !s.todo_open) {
+        let r: i64 = 0;
+        while r < len(s.todos) {
+            let t: TsbTodo = s.todos[r];
+            let fg: TtColor = s.theme.text_muted;
+            match t.status {
+                TsbTodoStatus::InProgress => { fg = s.theme.feedback_warning; },
+                TsbTodoStatus::Cancelled => { fg = s.theme.text_faint; },
+                TsbTodoStatus::Pending => {},
+                TsbTodoStatus::Completed => {}
+            }
+            let inner: i64 = tsb_max(0, width - 2 - 4);
+            let wrapped: Vec<Str> = tsb_wrap(inner, t.content);
+            let k: i64 = 0;
+            while k < len(wrapped) {
+                let prefix: Str = tsb_s("    ");
+                if k == 0 { prefix = str_cat(tsb_todo_marker(t.status), tsb_s(" ")); };
+                out.push(tsb_sidebar_line(color, width, s, fg, false, str_cat(prefix, wrapped[k])));
+                k = k + 1;
+            }
+            r = r + 1;
+        }
+    };
+    return out;
+}
+
+fn tsb_onboarding_blank(enabled: bool, width: i64, bg: TtColor, base_bg: TtColor) -> Str {
+    let out: Str = tsb_styled(enabled, false, bg, true, base_bg, false, tsb_s("  "));
+    out = str_cat(out, tsb_styled(enabled, false, bg, true, bg, false, tsb_spaces(tsb_max(0, width - 4))));
+    out = str_cat(out, tsb_styled(enabled, false, bg, true, base_bg, false, tsb_s("  ")));
+    return out;
+}
+
+fn tsb_onboarding_body_line(enabled: bool, inner: i64, bg: TtColor, base_bg: TtColor, fg: TtColor, bold: bool, visible: Str) -> Str {
+    let vis: Str = tsb_truncate(inner, visible);
+    let out: Str = tsb_styled(enabled, false, fg, true, base_bg, false, tsb_s("  "));
+    out = str_cat(out, tsb_styled(enabled, false, fg, true, bg, false, tsb_s("    ")));
+    out = str_cat(out, tsb_styled(enabled, true, fg, true, bg, bold, vis));
+    out = str_cat(out, tsb_styled(enabled, false, fg, true, bg, false, tsb_spaces(tsb_max(0, inner - tsb_text_width(vis)))));
+    out = str_cat(out, tsb_styled(enabled, false, fg, true, bg, false, tsb_s("  ")));
+    out = str_cat(out, tsb_styled(enabled, false, fg, true, base_bg, false, tsb_s("  ")));
+    return out;
+}
+
+fn tsb_onboarding_lines(color: Option<bool>, width: i64, height: i64, s: &TsbSidebar) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if !s.onboarding || height < 22 { return out; };
+    let enabled: bool = tsb_enabled(color, s.color_enabled);
+    let inner: i64 = tsb_max(0, width - 10);
+    let bg: TtColor = s.theme.background_raised_high;
+    let base_bg: TtColor = s.theme.background_raised_base;
+    let blank: Str = tsb_onboarding_blank(enabled, width, bg, base_bg);
+    let title: Str = tsb_s("Getting started");
+    let gap: i64 = tsb_max(0, inner - tsb_text_width(title) - 1);
+    let title_line: Str = tsb_styled(enabled, false, bg, true, base_bg, false, tsb_s("  "));
+    title_line = str_cat(title_line, tsb_styled(enabled, false, bg, true, bg, false, tsb_s("  ")));
+    title_line = str_cat(title_line, tsb_styled(enabled, true, s.theme.text_base, true, bg, false, tsb_s("⬖ ")));
+    title_line = str_cat(title_line, tsb_styled(enabled, true, s.theme.text_base, true, bg, true, title));
+    title_line = str_cat(title_line, tsb_styled(enabled, false, bg, true, bg, false, tsb_spaces(gap)));
+    title_line = str_cat(title_line, tsb_styled(enabled, true, s.theme.text_muted, true, bg, false, tsb_s("✕")));
+    title_line = str_cat(title_line, tsb_styled(enabled, false, bg, true, bg, false, tsb_s("  ")));
+    title_line = str_cat(title_line, tsb_styled(enabled, false, bg, true, base_bg, false, tsb_s("  ")));
+    let muted: TtColor = s.theme.text_muted;
+    out.push(blank);
+    out.push(title_line);
+    out.push(blank);
+    let body1: Vec<Str> = tsb_wrap(inner, tsb_s("OpenCode includes free models so you can start immediately."));
+    let i: i64 = 0;
+    while i < len(body1) {
+        out.push(tsb_onboarding_body_line(enabled, inner, bg, base_bg, muted, false, body1[i]));
+        i = i + 1;
+    }
+    out.push(blank);
+    let body2: Vec<Str> = tsb_wrap(inner, tsb_s("Connect from 75+ providers to use other models, including Claude, GPT, Gemini etc"));
+    let j: i64 = 0;
+    while j < len(body2) {
+        out.push(tsb_onboarding_body_line(enabled, inner, bg, base_bg, muted, false, body2[j]));
+        j = j + 1;
+    }
+    out.push(blank);
+    out.push(tsb_onboarding_body_line(enabled, inner, bg, base_bg, s.theme.text_base, false, str_cat(tsb_pad(tsb_max(0, inner - 8), tsb_s("Connect provider")), tsb_s("/connect"))));
+    out.push(blank);
+    return out;
+}
+
+fn tsb_content_rows(color: Option<bool>, width: i64, s: &TsbSidebar) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let sections: Vec<Vec<Str>> = Vec::new();
+    let c1: Vec<Str> = tsb_context_section(color, width, s);
+    if len(c1) > 0 { sections.push(c1); };
+    let c2: Vec<Str> = tsb_limit_section(color, width, s);
+    if len(c2) > 0 { sections.push(c2); };
+    let c3: Vec<Str> = tsb_mcp_section(color, width, s);
+    if len(c3) > 0 { sections.push(c3); };
+    let c4: Vec<Str> = tsb_todo_section(color, width, s);
+    if len(c4) > 0 { sections.push(c4); };
+    let i: i64 = 0;
+    while i < len(sections) {
+        if i > 0 { out.push(tsb_sidebar_blank(color, width, s)); };
+        let j: i64 = 0;
+        while j < len(sections[i]) {
+            out.push(sections[i][j]);
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tsb_clamp_sidebar_scroll(body_height: i64, s: &TsbSidebar) -> i64 {
+    let total: i64 = len(tsb_content_rows(None, tsb_sidebar_width(), s));
+    return tsb_max(0, tsb_min(s.scroll, tsb_max(0, total - tsb_max(0, body_height))));
+}
+
+fn tsb_scroll_sidebar(body_height: i64, delta: i64, s: &TsbSidebar) -> TsbSidebar {
+    let out: TsbSidebar = tsb_sidebar_copy(s);
+    out.scroll = s.scroll + delta;
+    out.scroll = tsb_clamp_sidebar_scroll(body_height, &out);
+    return out;
+}
+
+fn tsb_toggle_mcp(s: &TsbSidebar) -> TsbSidebar {
+    let out: TsbSidebar = tsb_sidebar_copy(s);
+    if len(s.mcp) > 2 { out.mcp_open = !s.mcp_open; };
+    return out;
+}
+
+fn tsb_toggle_todo(s: &TsbSidebar) -> TsbSidebar {
+    let out: TsbSidebar = tsb_sidebar_copy(s);
+    if len(s.todos) > 2 { out.todo_open = !s.todo_open; };
+    return out;
+}
+
+enum TsbHit {
+    McpHeader,
+    TodoHeader,
+    McpRow(Str),
+    None,
+}
+
+fn tsb_sidebar_hit(width: i64, height: i64, s: &TsbSidebar, x: i64, y: i64) -> TsbHit {
+    if !s.visible || x < 0 || x >= width || y < 0 || y >= height {
+        return TsbHit::None;
+    };
+    let onboarding: Vec<Str> = tsb_onboarding_lines(None, width, height, s);
+    let footer_rows: i64 = len(onboarding);
+    match s.directory {
+        Some(_) => {
+            if len(onboarding) == 0 { footer_rows = footer_rows + 1; } else { footer_rows = footer_rows + 2; };
+        },
+        None => {}
+    }
+    let tail: i64 = 1;
+    if footer_rows != 0 { tail = footer_rows + 2; };
+    let head: i64 = 2 + len(tsb_wrap_chars(tsb_max(1, width - 8), s.title));
+    let body_height: i64 = tsb_max(0, height - head - tail);
+    let row: i64 = y - head;
+    if row < 0 || row >= body_height { return TsbHit::None; };
+    let offset: i64 = tsb_clamp_sidebar_scroll(body_height, s);
+    let target: i64 = offset + row;
+    let cursor: i64 = 0;
+    let starts: Vec<i64> = Vec::new();
+    let counts: Vec<i64> = Vec::new();
+    let n_context: i64 = len(tsb_context_section(None, width, s));
+    starts.push(cursor);
+    counts.push(n_context);
+    if n_context > 0 { cursor = cursor + n_context + 1; };
+    let n_limit: i64 = len(tsb_limit_section(None, width, s));
+    starts.push(cursor);
+    counts.push(n_limit);
+    if n_limit > 0 { cursor = cursor + n_limit + 1; };
+    let n_mcp: i64 = len(tsb_mcp_section(None, width, s));
+    starts.push(cursor);
+    counts.push(n_mcp);
+    if n_mcp > 0 { cursor = cursor + n_mcp + 1; };
+    let n_todo: i64 = len(tsb_todo_section(None, width, s));
+    starts.push(cursor);
+    counts.push(n_todo);
+    let sec: i64 = -1;
+    let si: i64 = 0;
+    while si < 4 && sec < 0 {
+        if counts[si] > 0 && target >= starts[si] && target < starts[si] + counts[si] {
+            sec = si;
+        };
+        si = si + 1;
+    }
+    if sec == 2 {
+        if target == starts[2] { return TsbHit::McpHeader; };
+        let index: i64 = target - starts[2] - 1;
+        if index >= 0 && index < len(s.mcp) {
+            return TsbHit::McpRow(s.mcp[index].name);
+        };
+        return TsbHit::None;
+    };
+    if sec == 3 {
+        if target == starts[3] { return TsbHit::TodoHeader; };
+        return TsbHit::None;
+    };
+    return TsbHit::None;
+}
+
+fn tsb_drop_last_cell(line: Str) -> Str {
+    let n: i64 = line.len as i64;
+    let last_visible: i64 = -1;
+    let i: i64 = 0;
+    while i < n {
+        let b: i64 = str_byte(line, i as u64);
+        if b == 27 {
+            let j: i64 = i + 1;
+            let done: bool = false;
+            while j < n && !done {
+                let c: i64 = str_byte(line, j as u64);
+                if c >= 64 && c <= 126 {
+                    j = j + 1;
+                    done = true;
+                } else {
+                    j = j + 1;
+                };
+            }
+            i = j;
+        } else {
+            let step: i64 = 1;
+            if b < 128 { step = 1; } else if b < 224 { step = 2; } else if b < 240 { step = 3; } else { step = 4; };
+            last_visible = i;
+            i = i + step;
+        };
+    }
+    if last_visible < 0 { return line; };
+    return str_sub(line, 0, last_visible as u64);
+}
+
+fn tsb_render_sidebar(color: Option<bool>, width_in: i64, height_in: i64, s: &TsbSidebar) -> Vec<Str> {
+    let width: i64 = tsb_max(1, width_in);
+    let height: i64 = tsb_max(1, height_in);
+    let out: Vec<Str> = Vec::new();
+    if !s.visible {
+        let i: i64 = 0;
+        while i < height {
+            out.push(tsb_pad(width, tsb_s("")));
+            i = i + 1;
+        }
+        return out;
+    };
+    let enabled: bool = tsb_enabled(color, s.color_enabled);
+    let content: Vec<Str> = tsb_content_rows(color, width, s);
+    let onboarding: Vec<Str> = tsb_onboarding_lines(color, width, height, s);
+    let footer: Vec<Str> = Vec::new();
+    let fi: i64 = 0;
+    while fi < len(onboarding) {
+        footer.push(onboarding[fi]);
+        fi = fi + 1;
+    }
+    match s.directory {
+        Some(directory) => {
+            if len(onboarding) > 0 { footer.push(tsb_sidebar_blank(color, width, s)); };
+            footer.push(tsb_sidebar_line(color, width, s, s.theme.text_muted, false, tsb_truncate_file_path(directory, 38)));
+        },
+        None => {}
+    }
+    let title_lines: Vec<Str> = tsb_wrap_chars(tsb_max(1, width - 8), s.title);
+    let head: Vec<Str> = Vec::new();
+    head.push(tsb_sidebar_blank(color, width, s));
+    let ti: i64 = 0;
+    while ti < len(title_lines) {
+        head.push(tsb_sidebar_line(color, width, s, s.theme.text_base, !s.title_pending, title_lines[ti]));
+        ti = ti + 1;
+    }
+    head.push(tsb_sidebar_blank(color, width, s));
+    let tail: Vec<Str> = Vec::new();
+    if len(footer) == 0 {
+        tail.push(tsb_sidebar_blank(color, width, s));
+    } else {
+        tail.push(tsb_sidebar_blank(color, width, s));
+        let fj: i64 = 0;
+        while fj < len(footer) {
+            tail.push(footer[fj]);
+            fj = fj + 1;
+        }
+        tail.push(tsb_sidebar_blank(color, width, s));
+    };
+    let body_height: i64 = tsb_max(0, height - len(head) - len(tail));
+    let total: i64 = len(content);
+    let offset: i64 = tsb_clamp_sidebar_scroll(body_height, s);
+    let body: Vec<Str> = Vec::new();
+    let ci: i64 = offset;
+    while ci < total && ci < offset + body_height {
+        body.push(content[ci]);
+        ci = ci + 1;
+    }
+    while len(body) < body_height {
+        body.push(tsb_sidebar_blank(color, width, s));
+    }
+    if total > body_height && body_height > 0 && width >= 2 {
+        let thumb_h: i64 = tsb_max(1, body_height * body_height / tsb_max(1, total));
+        let thumb_y: i64 = 0;
+        if total - body_height > 0 {
+            thumb_y = offset * (body_height - thumb_h) / (total - body_height);
+        };
+        let bi: i64 = 0;
+        while bi < len(body) {
+            if bi >= thumb_y && bi < thumb_y + thumb_h {
+                body[bi] = str_cat(tsb_drop_last_cell(body[bi]), tsb_styled(enabled, true, s.theme.scrollbar_base, true, s.theme.background_raised_base, false, tsb_s("█")));
+            };
+            bi = bi + 1;
+        }
+    };
+    let hi: i64 = 0;
+    while hi < len(head) {
+        out.push(head[hi]);
+        hi = hi + 1;
+    }
+    let bj: i64 = 0;
+    while bj < len(body) {
+        out.push(body[bj]);
+        bj = bj + 1;
+    }
+    let tk: i64 = 0;
+    while tk < len(tail) {
+        out.push(tail[tk]);
+        tk = tk + 1;
+    }
+    return out;
+}
+
+// ---------- session tabs ----------
+
+enum TsbUnread {
+    Activity,
+    ErrorUnread,
+}
+
+enum TsbAttention {
+    AttentionPermission,
+    AttentionQuestion,
+}
+
+struct TsbTab {
+    session_id: Str,
+    title: Option<Str>,
+    detail: Str,
+    unread: Option<TsbUnread>,
+    busy: bool,
+    attention: Option<TsbAttention>,
+    draft: bool,
+}
+
+fn tsb_tab_spinner_frame(frame: i64) -> Str {
+    let idx: i64 = ((frame % 10) + 10) % 10;
+    if idx == 0 { return tsb_s("⠋"); };
+    if idx == 1 { return tsb_s("⠙"); };
+    if idx == 2 { return tsb_s("⠹"); };
+    if idx == 3 { return tsb_s("⠸"); };
+    if idx == 4 { return tsb_s("⠼"); };
+    if idx == 5 { return tsb_s("⠴"); };
+    if idx == 6 { return tsb_s("⠦"); };
+    if idx == 7 { return tsb_s("⠧"); };
+    if idx == 8 { return tsb_s("⠇"); };
+    return tsb_s("⠏");
+}
+
+fn tsb_tab_marker(frame: i64, tab: &TsbTab) -> Str {
+    match tab.attention {
+        Some(a) => {
+            return match a {
+                TsbAttention::AttentionPermission => { tsb_s("!") },
+                TsbAttention::AttentionQuestion => { tsb_s("?") },
+            };
+        },
+        None => {}
+    }
+    if tab.busy { return tsb_tab_spinner_frame(frame); };
+    match tab.unread {
+        Some(u) => {
+            return match u {
+                TsbUnread::ErrorUnread => { tsb_s("●") },
+                TsbUnread::Activity => { tsb_s("▪") },
+            };
+        },
+        None => {}
+    }
+    if tab.draft { return tsb_s("+"); };
+    return tsb_s(" ");
+}
+
+fn tsb_new_session_tab_title() -> Str { return tsb_s("New session"); }
+
+fn tsb_make_tab(title: Option<Str>, detail: Str, unread: Option<TsbUnread>, busy: bool, attention: Option<TsbAttention>, draft: bool, session_id: Str) -> TsbTab {
+    return TsbTab {
+        session_id: session_id,
+        title: title,
+        detail: detail,
+        unread: unread,
+        busy: busy,
+        attention: attention,
+        draft: draft,
+    };
+}
+
+fn tsb_tab_title(tab: &TsbTab) -> Str {
+    return match tab.title {
+        Some(t) => { t },
+        None => { tsb_s("Untitled session") }
+    };
+}
+
+fn tsb_clone_tab(tab: &TsbTab) -> TsbTab {
+    return TsbTab {
+        session_id: tab.session_id,
+        title: tab.title,
+        detail: tab.detail,
+        unread: tab.unread,
+        busy: tab.busy,
+        attention: tab.attention,
+        draft: tab.draft,
+    };
+}
+
+fn tsb_clone_tabs(tabs: &Vec<TsbTab>) -> Vec<TsbTab> {
+    let out: Vec<TsbTab> = Vec::new();
+    let i: i64 = 0;
+    while i < len(tabs) {
+        out.push(tsb_clone_tab(&tabs[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tsb_find_tab_index(tabs: &Vec<TsbTab>, session_id: Str) -> i64 {
+    let i: i64 = 0;
+    while i < len(tabs) {
+        if str_equal(tabs[i].session_id, session_id) { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn tsb_dedupe_tabs(tabs: &Vec<TsbTab>) -> Vec<TsbTab> {
+    let has_dup: bool = false;
+    let i: i64 = 0;
+    while i < len(tabs) && !has_dup {
+        let j: i64 = 0;
+        while j < i && !has_dup {
+            if str_equal(tabs[j].session_id, tabs[i].session_id) { has_dup = true; };
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    if !has_dup { return tsb_clone_tabs(tabs); };
+    let out: Vec<TsbTab> = Vec::new();
+    let k: i64 = 0;
+    while k < len(tabs) {
+        if tsb_find_tab_index(&out, tabs[k].session_id) < 0 {
+            out.push(tsb_clone_tab(&tabs[k]));
+        };
+        k = k + 1;
+    }
+    return out;
+}
+
+fn tsb_tabs_of_json(json: Option<JsonT>) -> Vec<TsbTab> {
+    let out: Vec<TsbTab> = Vec::new();
+    match json {
+        Some(j) => {
+            match j {
+                JsonT::JArray(items) => {
+                    let i: i64 = 0;
+                    while i < len(items) {
+                        let item: JsonT = items[i];
+                        let sid: Option<Str> = match json_find(tsb_s("sessionID"), &item) {
+                            Some(v) => { json_as_string(&v) },
+                            None => { None }
+                        };
+                        match sid {
+                            Some(session_id) => {
+                                if session_id.len > 0 {
+                                    let title: Option<Str> = match json_find(tsb_s("title"), &item) {
+                                        Some(v) => { json_as_string(&v) },
+                                        None => { None }
+                                    };
+                                    out.push(tsb_make_tab(title, tsb_s(""), None, false, None, false, session_id));
+                                };
+                            },
+                            None => {}
+                        }
+                        i = i + 1;
+                    }
+                },
+                _ => {}
+            }
+        },
+        None => {}
+    }
+    return tsb_dedupe_tabs(&out);
+}
+
+fn tsb_filename_concat(dir: Str, name: Str) -> Str {
+    // Filename.concat: an absolute name wins; "" dir yields name;
+    // a trailing slash on dir is not doubled.
+    if name.len > 0 && str_byte(name, 0) == 47 { return name; };
+    if dir.len == 0 { return name; };
+    if str_byte(dir, dir.len - 1) == 47 { return str_cat(dir, name); };
+    return tsb_cat3(dir, tsb_s("/"), name);
+}
+
+fn tsb_tabs_file_path(env: Vec<EnvPair>, cwd: Str, passwd_home: Str) -> Str {
+    let paths: GlobalPaths = gp_of_env_from(env, cwd, passwd_home);
+    return tsb_filename_concat(paths.state, tsb_s("latest/tui/tabs.json"));
+}
+
+fn tsb_onboarding_file_path(env: Vec<EnvPair>, cwd: Str, passwd_home: Str) -> Str {
+    let paths: GlobalPaths = gp_of_env_from(env, cwd, passwd_home);
+    return tsb_filename_concat(paths.state, tsb_s("latest/tui/getting-started.json"));
+}
+
+fn tsb_sidebar_view_path(env: Vec<EnvPair>, cwd: Str, passwd_home: Str, plugin: Str) -> Str {
+    let paths: GlobalPaths = gp_of_env_from(env, cwd, passwd_home);
+    return tsb_filename_concat(paths.state, tsb_cat3(tsb_s("latest/tui/plugin."), plugin, tsb_s(".view.json")));
+}
+
+// Pure core of load_stored_tabs over the parsed file content
+// (None = missing/unreadable/unparseable).
+fn tsb_json_is_array(j: &JsonT) -> bool {
+    return match j {
+        JsonT::JArray(_) => { true },
+        _ => { false }
+    };
+}
+
+fn tsb_json_is_object(j: &JsonT) -> bool {
+    return match j {
+        JsonT::JObject(_) => { true },
+        _ => { false }
+    };
+}
+
+fn tsb_load_legacy(json: &JsonT) -> Vec<TsbTab> {
+    if tsb_json_is_array(json) {
+        return tsb_tabs_of_json(Some(json_t_clone(json)));
+    };
+    match json_find(tsb_s("tabs"), json) {
+        Some(t) => {
+            if tsb_json_is_array(&t) {
+                return tsb_tabs_of_json(Some(t));
+            };
+            return Vec::new();
+        },
+        None => { return Vec::new(); }
+    }
+    return Vec::new();
+}
+
+fn tsb_load_global(json: &JsonT) -> Vec<TsbTab> {
+    match json_find(tsb_s("global"), json) {
+        Some(g) => {
+            if tsb_json_is_array(&g) {
+                return tsb_tabs_of_json(Some(g));
+            };
+            return tsb_tabs_of_json(json_find(tsb_s("tabs"), &g));
+        },
+        None => { return Vec::new(); }
+    }
+    return Vec::new();
+}
+
+fn tsb_load_cwd(json: &JsonT, directory: Str) -> Vec<TsbTab> {
+    match json_find(tsb_s("cwd"), json) {
+        Some(cwd) => {
+            match json_find(directory, &cwd) {
+                Some(entry) => {
+                    return tsb_tabs_of_json(json_find(tsb_s("tabs"), &entry));
+                },
+                None => { return Vec::new(); }
+            }
+        },
+        None => { return Vec::new(); }
+    }
+    return Vec::new();
+}
+
+fn tsb_load_tabs(content: Option<JsonT>, scope: Str, directory: Str) -> Vec<TsbTab> {
+    match content {
+        Some(json) => {
+            let legacy: Vec<TsbTab> = tsb_load_legacy(&json);
+            if len(legacy) > 0 { return legacy; };
+            if str_equal(scope, tsb_s("global")) {
+                return tsb_load_global(&json);
+            };
+            return tsb_load_cwd(&json, directory);
+        },
+        None => { return Vec::new(); }
+    }
+    return Vec::new();
+}
+
+fn tsb_encode_tab(tab: &TsbTab) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(JsonTField { key: tsb_s("sessionID"), value: JsonT::JString(tab.session_id) });
+    match tab.title {
+        Some(t) => {
+            fields.push(JsonTField { key: tsb_s("title"), value: JsonT::JString(t) });
+        },
+        None => {}
+    }
+    return JsonT::JObject(fields);
+}
+
+fn tsb_encode_tabs(tabs: &Vec<TsbTab>) -> JsonT {
+    let items: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(tabs) {
+        items.push(tsb_encode_tab(&tabs[i]));
+        i = i + 1;
+    }
+    return JsonT::JArray(items);
+}
+
+fn tsb_object_fields(json: &JsonT) -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = Vec::new();
+    match json {
+        JsonT::JObject(fields) => {
+            let i: i64 = 0;
+            while i < len(fields) {
+                out.push(JsonTField { key: fields[i].key, value: json_t_clone(&fields[i].value) });
+                i = i + 1;
+            }
+        },
+        _ => {}
+    }
+    return out;
+}
+
+fn tsb_assoc_field(fields: &Vec<JsonTField>, key: Str) -> Option<JsonT> {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, key) {
+            return Some(json_t_clone(&fields[i].value));
+        };
+        i = i + 1;
+    }
+    return None;
+}
+
+// Pure core of save_stored_tabs: the JSON value written to the
+// file (existing = parsed current file content, None when the
+// file is missing or not a JSON object).
+fn tsb_save_entry(stored: &Vec<TsbTab>) -> JsonT {
+    let entry_fields: Vec<JsonTField> = Vec::new();
+    entry_fields.push(JsonTField { key: tsb_s("tabs"), value: tsb_encode_tabs(stored) });
+    entry_fields.push(JsonTField { key: tsb_s("unread"), value: JsonT::JObject(Vec::new()) });
+    return JsonT::JObject(entry_fields);
+}
+
+fn tsb_save_global(existing_fields: &Vec<JsonTField>, scope: Str, entry: &JsonT) -> JsonT {
+    if str_equal(scope, tsb_s("global")) {
+        return json_t_clone(entry);
+    };
+    match tsb_assoc_field(existing_fields, tsb_s("global")) {
+        Some(g) => { return g; },
+        None => {
+            let gf: Vec<JsonTField> = Vec::new();
+            gf.push(JsonTField { key: tsb_s("tabs"), value: JsonT::JArray(Vec::new()) });
+            gf.push(JsonTField { key: tsb_s("unread"), value: JsonT::JObject(Vec::new()) });
+            return JsonT::JObject(gf);
+        }
+    }
+    return JsonT::JNull;
+}
+
+fn tsb_clone_fields(fields: &Vec<JsonTField>) -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = Vec::new();
+    let k: i64 = 0;
+    while k < len(fields) {
+        out.push(JsonTField { key: fields[k].key, value: json_t_clone(&fields[k].value) });
+        k = k + 1;
+    }
+    return out;
+}
+
+fn tsb_save_cwd(existing_fields: &Vec<JsonTField>, scope: Str, directory: Str, entry: &JsonT) -> JsonT {
+    let cwd_fields: Vec<JsonTField> = Vec::new();
+    match tsb_assoc_field(existing_fields, tsb_s("cwd")) {
+        Some(c) => {
+            if tsb_json_is_object(&c) {
+                cwd_fields = tsb_object_fields(&c);
+            };
+        },
+        None => {}
+    }
+    if str_equal(scope, tsb_s("global")) {
+        return JsonT::JObject(tsb_clone_fields(&cwd_fields));
+    };
+    let out_cwd: Vec<JsonTField> = Vec::new();
+    out_cwd.push(JsonTField { key: directory, value: json_t_clone(entry) });
+    let k: i64 = 0;
+    while k < len(cwd_fields) {
+        if !str_equal(cwd_fields[k].key, directory) {
+            out_cwd.push(JsonTField { key: cwd_fields[k].key, value: json_t_clone(&cwd_fields[k].value) });
+        };
+        k = k + 1;
+    }
+    return JsonT::JObject(out_cwd);
+}
+
+fn tsb_save_stored(tabs: &Vec<TsbTab>) -> Vec<TsbTab> {
+    let non_draft: Vec<TsbTab> = Vec::new();
+    let i: i64 = 0;
+    while i < len(tabs) {
+        if !tabs[i].draft { non_draft.push(tsb_clone_tab(&tabs[i])); };
+        i = i + 1;
+    }
+    return tsb_dedupe_tabs(&non_draft);
+}
+
+fn tsb_save_tabs_json(existing: Option<JsonT>, scope: Str, directory: Str, tabs: &Vec<TsbTab>) -> JsonT {
+    let stored: Vec<TsbTab> = tsb_save_stored(tabs);
+    let existing_fields: Vec<JsonTField> = Vec::new();
+    match existing {
+        Some(j) => {
+            if tsb_json_is_object(&j) {
+                existing_fields = tsb_object_fields(&j);
+            };
+        },
+        None => {}
+    }
+    let entry: JsonT = tsb_save_entry(&stored);
+    let root: Vec<JsonTField> = Vec::new();
+    root.push(JsonTField { key: tsb_s("global"), value: tsb_save_global(&existing_fields, scope, &entry) });
+    root.push(JsonTField { key: tsb_s("cwd"), value: tsb_save_cwd(&existing_fields, scope, directory, &entry) });
+    return JsonT::JObject(root);
+}
+
+fn tsb_onboarding_dismissed_of(content: Option<JsonT>) -> bool {
+    match content {
+        Some(json) => {
+            match json_find(tsb_s("dismissed"), &json) {
+                Some(v) => {
+                    return match v {
+                        JsonT::JBool(bv) => { bv },
+                        _ => { false }
+                    };
+                },
+                None => {}
+            }
+        },
+        None => {}
+    }
+    return false;
+}
+
+fn tsb_dismiss_onboarding_json() -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(JsonTField { key: tsb_s("dismissed"), value: JsonT::JBool(true) });
+    return JsonT::JObject(fields);
+}
+
+fn tsb_load_sidebar_open_of(content: Option<JsonT>) -> bool {
+    match content {
+        Some(json) => {
+            match json_find(tsb_s("open"), &json) {
+                Some(v) => {
+                    return match v {
+                        JsonT::JBool(bv) => { bv },
+                        _ => { true }
+                    };
+                },
+                None => {}
+            }
+        },
+        None => {}
+    }
+    return true;
+}
+
+fn tsb_save_sidebar_open_json(open_: bool) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(JsonTField { key: tsb_s("open"), value: JsonT::JBool(open_) });
+    return JsonT::JObject(fields);
+}
+
+fn tsb_tab_detail(project: Str, current: Option<Str>, default_branch: Option<Str>, worktree: bool) -> Str {
+    let branch: Option<Str> = None;
+    if worktree {
+        let differs: bool = match current {
+            Some(c) => {
+                match default_branch {
+                    Some(d) => { !str_equal(c, d) },
+                    None => { true }
+                }
+            },
+            None => {
+                match default_branch {
+                    Some(_) => { true },
+                    None => { false }
+                }
+            }
+        };
+        if differs { branch = current; };
+    };
+    match branch {
+        Some(bv) => {
+            if project.len > 0 {
+                return tsb_cat3(project, tsb_s(" ⎇ "), bv);
+            };
+            return bv;
+        },
+        None => {}
+    }
+    return project;
+}
+
+fn tsb_open_tab(tabs: &Vec<TsbTab>, tab: &TsbTab) -> Vec<TsbTab> {
+    let out: Vec<TsbTab> = Vec::new();
+    if tsb_find_tab_index(tabs, tab.session_id) >= 0 {
+        let i: i64 = 0;
+        while i < len(tabs) {
+            let t: TsbTab = tsb_clone_tab(&tabs[i]);
+            if str_equal(t.session_id, tab.session_id) {
+                match tab.title {
+                    Some(_) => { t.title = tab.title; },
+                    None => {}
+                }
+            };
+            out.push(t);
+            i = i + 1;
+        }
+        return out;
+    };
+    let j: i64 = 0;
+    while j < len(tabs) {
+        out.push(tsb_clone_tab(&tabs[j]));
+        j = j + 1;
+    }
+    out.push(tsb_clone_tab(tab));
+    return out;
+}
+
+struct TsbCloseResult {
+    tabs: Vec<TsbTab>,
+    next: Option<Str>,
+}
+
+fn tsb_close_tab(tabs: &Vec<TsbTab>, session_id: Str) -> TsbCloseResult {
+    let kept: Vec<TsbTab> = Vec::new();
+    let next: Option<Str> = None;
+    let found: bool = false;
+    let i: i64 = 0;
+    while i < len(tabs) {
+        if !found && str_equal(tabs[i].session_id, session_id) {
+            found = true;
+            if i + 1 < len(tabs) {
+                next = Some(tabs[i + 1].session_id);
+            } else if i > 0 {
+                next = Some(tabs[i - 1].session_id);
+            };
+        } else {
+            kept.push(tsb_clone_tab(&tabs[i]));
+        };
+        i = i + 1;
+    }
+    if !found {
+        // OCaml go returns ([], None) at the tail and rebuilds
+        // the full list; next stays None.
+        return TsbCloseResult { tabs: tsb_clone_tabs(tabs), next: None };
+    };
+    return TsbCloseResult { tabs: kept, next: next };
+}
+
+struct TsbClosedTab {
+    tab: TsbTab,
+    index: i64,
+}
+
+fn tsb_closed_tab_limit() -> i64 { return 25; }
+
+fn tsb_clone_closed(stack: &Vec<TsbClosedTab>) -> Vec<TsbClosedTab> {
+    let out: Vec<TsbClosedTab> = Vec::new();
+    let i: i64 = 0;
+    while i < len(stack) {
+        out.push(TsbClosedTab { tab: tsb_clone_tab(&stack[i].tab), index: stack[i].index });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tsb_record_closed(stack: &Vec<TsbClosedTab>, tab: &TsbTab, index: i64) -> Vec<TsbClosedTab> {
+    let kept: Vec<TsbClosedTab> = Vec::new();
+    let i: i64 = 0;
+    while i < len(stack) {
+        if !str_equal(stack[i].tab.session_id, tab.session_id) {
+            kept.push(TsbClosedTab { tab: tsb_clone_tab(&stack[i].tab), index: stack[i].index });
+        };
+        i = i + 1;
+    }
+    kept.push(TsbClosedTab { tab: tsb_clone_tab(tab), index: index });
+    let excess: i64 = len(kept) - tsb_closed_tab_limit();
+    if excess <= 0 { return kept; };
+    let out: Vec<TsbClosedTab> = Vec::new();
+    let k: i64 = excess;
+    while k < len(kept) {
+        out.push(kept[k]);
+        k = k + 1;
+    }
+    return out;
+}
+
+struct TsbReopenResult {
+    stack: Vec<TsbClosedTab>,
+    tabs: Option<Vec<TsbTab>>,
+    session_id: Option<Str>,
+}
+
+fn tsb_insert_tab_at(tabs: &Vec<TsbTab>, tab: &TsbTab, at: i64) -> Vec<TsbTab> {
+    let out: Vec<TsbTab> = Vec::new();
+    let i: i64 = 0;
+    while i < at && i < len(tabs) {
+        out.push(tsb_clone_tab(&tabs[i]));
+        i = i + 1;
+    }
+    out.push(tsb_clone_tab(tab));
+    while i < len(tabs) {
+        out.push(tsb_clone_tab(&tabs[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tsb_reopen_tab(stack: &Vec<TsbClosedTab>, tabs: &Vec<TsbTab>) -> TsbReopenResult {
+    let idx: i64 = len(stack) - 1;
+    while idx >= 0 {
+        let entry: TsbClosedTab = stack[idx];
+        if tsb_find_tab_index(tabs, entry.tab.session_id) < 0 {
+            let at: i64 = tsb_min(entry.index, len(tabs));
+            let new_tabs: Vec<TsbTab> = tsb_insert_tab_at(tabs, &entry.tab, at);
+            let new_stack: Vec<TsbClosedTab> = Vec::new();
+            let k: i64 = 0;
+            while k < idx {
+                new_stack.push(TsbClosedTab { tab: tsb_clone_tab(&stack[k].tab), index: stack[k].index });
+                k = k + 1;
+            }
+            return TsbReopenResult { stack: new_stack, tabs: Some(new_tabs), session_id: Some(entry.tab.session_id) };
+        };
+        idx = idx - 1;
+    }
+    return TsbReopenResult { stack: tsb_clone_closed(stack), tabs: None, session_id: None };
+}
+
+fn tsb_reopen_tab_by_id(stack: &Vec<TsbClosedTab>, tabs: &Vec<TsbTab>, session_id: Str) -> TsbReopenResult {
+    let found: i64 = -1;
+    let i: i64 = 0;
+    while i < len(stack) && found < 0 {
+        if str_equal(stack[i].tab.session_id, session_id) { found = i; };
+        i = i + 1;
+    }
+    if found < 0 {
+        return TsbReopenResult { stack: tsb_clone_closed(stack), tabs: None, session_id: None };
+    };
+    let entry: TsbClosedTab = stack[found];
+    let new_stack: Vec<TsbClosedTab> = Vec::new();
+    let k: i64 = 0;
+    while k < len(stack) {
+        if !str_equal(stack[k].tab.session_id, session_id) {
+            new_stack.push(TsbClosedTab { tab: tsb_clone_tab(&stack[k].tab), index: stack[k].index });
+        };
+        k = k + 1;
+    }
+    if tsb_find_tab_index(tabs, session_id) >= 0 {
+        return TsbReopenResult { stack: new_stack, tabs: None, session_id: None };
+    };
+    let at: i64 = tsb_min(entry.index, len(tabs));
+    let new_tabs: Vec<TsbTab> = tsb_insert_tab_at(tabs, &entry.tab, at);
+    return TsbReopenResult { stack: new_stack, tabs: Some(new_tabs), session_id: Some(session_id) };
+}
+
+fn tsb_move_tab(tabs: &Vec<TsbTab>, session_id: Str, index: i64) -> Vec<TsbTab> {
+    let from: i64 = tsb_find_tab_index(tabs, session_id);
+    if from < 0 { return tsb_clone_tabs(tabs); };
+    let to_: i64 = tsb_max(0, tsb_min(len(tabs) - 1, index));
+    if from == to_ { return tsb_clone_tabs(tabs); };
+    let rest: Vec<TsbTab> = Vec::new();
+    let i: i64 = 0;
+    while i < len(tabs) {
+        if i != from { rest.push(tsb_clone_tab(&tabs[i])); };
+        i = i + 1;
+    }
+    return tsb_insert_tab_at(&rest, &tabs[from], to_);
+}
+
+enum TsbCycleMatch {
+    AllTabs,
+    UnreadTabs,
+}
+
+fn tsb_cycle_matches(mode: TsbCycleMatch, tab: &TsbTab) -> bool {
+    return match mode {
+        TsbCycleMatch::AllTabs => { true },
+        TsbCycleMatch::UnreadTabs => {
+            match tab.unread {
+                Some(_) => { true },
+                None => { false }
+            }
+        }
+    };
+}
+
+fn tsb_cycle_tab(mode: TsbCycleMatch, tabs: &Vec<TsbTab>, active: Str, direction: i64) -> Option<TsbTab> {
+    let n: i64 = len(tabs);
+    if n == 0 { return None; };
+    let index: i64 = tsb_find_tab_index(tabs, active);
+    let start: i64 = 0;
+    if index >= 0 {
+        start = index;
+    } else if direction > 0 {
+        start = -1;
+    } else {
+        start = 0;
+    };
+    let offset: i64 = 1;
+    while offset <= n {
+        let raw: i64 = start + direction * offset;
+        let idx: i64 = ((raw % n) + n) % n;
+        if tsb_cycle_matches(mode, &tabs[idx]) {
+            return Some(tsb_clone_tab(&tabs[idx]));
+        };
+        offset = offset + 1;
+    }
+    return None;
+}
+
+struct TsbHistory {
+    entries: Vec<Str>,
+    index: i64,
+}
+
+fn tsb_empty_history() -> TsbHistory {
+    return TsbHistory { entries: Vec::new(), index: -1 };
+}
+
+fn tsb_clone_history(h: &TsbHistory) -> TsbHistory {
+    let entries: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(h.entries) {
+        entries.push(h.entries[i]);
+        i = i + 1;
+    }
+    return TsbHistory { entries: entries, index: h.index };
+}
+
+fn tsb_record_history(history: &TsbHistory, session_id: Str) -> TsbHistory {
+    if history.index >= 0 && history.index < len(history.entries) && str_equal(history.entries[history.index], session_id) {
+        return tsb_clone_history(history);
+    };
+    let entries: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(history.entries) && i <= history.index {
+        entries.push(history.entries[i]);
+        i = i + 1;
+    }
+    entries.push(session_id);
+    let excess: i64 = len(entries) - 100;
+    let out_entries: Vec<Str> = Vec::new();
+    let start: i64 = 0;
+    if excess > 0 { start = excess; };
+    let k: i64 = start;
+    while k < len(entries) {
+        out_entries.push(entries[k]);
+        k = k + 1;
+    }
+    return TsbHistory { entries: out_entries, index: len(out_entries) - 1 };
+}
+
+struct TsbMoveHistoryResult {
+    history: TsbHistory,
+    session_id: Option<Str>,
+}
+
+fn tsb_move_history(history: &TsbHistory, tabs: &Vec<TsbTab>, direction: i64) -> TsbMoveHistoryResult {
+    let found_index: i64 = -1;
+    let found_id: Str = tsb_s("");
+    if direction < 0 {
+        let i: i64 = len(history.entries) - 1;
+        while i >= 0 && found_index < 0 {
+            if i < history.index && tsb_find_tab_index(tabs, history.entries[i]) >= 0 {
+                found_index = i;
+                found_id = history.entries[i];
+            };
+            i = i - 1;
+        }
+    } else {
+        let i: i64 = 0;
+        while i < len(history.entries) && found_index < 0 {
+            if i > history.index && tsb_find_tab_index(tabs, history.entries[i]) >= 0 {
+                found_index = i;
+                found_id = history.entries[i];
+            };
+            i = i + 1;
+        }
+    };
+    if found_index < 0 {
+        return TsbMoveHistoryResult { history: tsb_clone_history(history), session_id: None };
+    };
+    let out: TsbHistory = tsb_clone_history(history);
+    out.index = found_index;
+    return TsbMoveHistoryResult { history: out, session_id: Some(found_id) };
+}
+
+struct TsbTabsState {
+    tabs: Vec<TsbTab>,
+    active: Str,
+    closed: Vec<TsbClosedTab>,
+    history: TsbHistory,
+    theme: TsbColors,
+    color_enabled: bool,
+}
+
+fn tsb_tabs_state_base(theme: &TsbColors) -> TsbTabsState {
+    return TsbTabsState {
+        tabs: Vec::new(),
+        active: tsb_s(""),
+        closed: Vec::new(),
+        history: tsb_empty_history(),
+        theme: tsb_colors_copy(theme),
+        color_enabled: true,
+    };
+}
+
+fn tsb_create_tabs(theme: TsbColors, color_enabled: bool, tabs: &Vec<TsbTab>, active: Str) -> TsbTabsState {
+    let out: TsbTabsState = tsb_tabs_state_base(&theme);
+    out.tabs = tsb_dedupe_tabs(tabs);
+    out.active = active;
+    out.color_enabled = color_enabled;
+    return out;
+}
+
+fn tsb_tabs_state_copy(state: &TsbTabsState) -> TsbTabsState {
+    return TsbTabsState {
+        tabs: tsb_clone_tabs(&state.tabs),
+        active: state.active,
+        closed: tsb_clone_closed(&state.closed),
+        history: tsb_clone_history(&state.history),
+        theme: state.theme,
+        color_enabled: state.color_enabled,
+    };
+}
+
+enum TsbTabAction {
+    Activate(Str),
+    Closed(Str),
+    Reopened(Str),
+    NoTabAction,
+}
+
+struct TsbTabsStepResult {
+    state: TsbTabsState,
+    action: TsbTabAction,
+}
+
+fn tsb_step_result(state: TsbTabsState, action: TsbTabAction) -> TsbTabsStepResult {
+    return TsbTabsStepResult { state: state, action: action };
+}
+
+fn tsb_close_apply(state: &TsbTabsState, session_id: Str, index: i64) -> TsbTabsState {
+    let tab: TsbTab = tsb_clone_tab(&state.tabs[index]);
+    let closed: TsbCloseResult = tsb_close_tab(&state.tabs, session_id);
+    let out: TsbTabsState = tsb_tabs_state_copy(state);
+    out.tabs = closed.tabs;
+    out.closed = tsb_record_closed(&state.closed, &tab, index);
+    if str_equal(state.active, session_id) {
+        out.active = match closed.next {
+            Some(n) => { n },
+            None => { tsb_s("") }
+        };
+    };
+    return out;
+}
+
+fn tsb_close_tab_by_id(state: &TsbTabsState, session_id: Str) -> TsbTabsStepResult {
+    let index: i64 = tsb_find_tab_index(&state.tabs, session_id);
+    if index < 0 {
+        return tsb_step_result(tsb_tabs_state_copy(state), TsbTabAction::NoTabAction);
+    };
+    return tsb_step_result(tsb_close_apply(state, session_id, index), TsbTabAction::Closed(session_id));
+}
+
+fn tsb_pin_active(tabs: &Vec<TsbTab>, active: Str) -> Vec<TsbTab> {
+    let deduped: Vec<TsbTab> = tsb_dedupe_tabs(tabs);
+    let out: Vec<TsbTab> = Vec::new();
+    let i: i64 = 0;
+    while i < len(deduped) {
+        if str_equal(deduped[i].session_id, active) {
+            out.push(tsb_clone_tab(&deduped[i]));
+        };
+        i = i + 1;
+    }
+    let j: i64 = 0;
+    while j < len(deduped) {
+        if !str_equal(deduped[j].session_id, active) {
+            out.push(tsb_clone_tab(&deduped[j]));
+        };
+        j = j + 1;
+    }
+    return out;
+}
+
+fn tsb_rotate_to_front(tabs: &Vec<TsbTab>, session_id: Str) -> Vec<TsbTab> {
+    let deduped: Vec<TsbTab> = tsb_dedupe_tabs(tabs);
+    let index: i64 = tsb_find_tab_index(&deduped, session_id);
+    if index < 0 { return deduped; };
+    let out: Vec<TsbTab> = Vec::new();
+    let i: i64 = index;
+    while i < len(deduped) {
+        out.push(tsb_clone_tab(&deduped[i]));
+        i = i + 1;
+    }
+    let j: i64 = 0;
+    while j < index {
+        out.push(tsb_clone_tab(&deduped[j]));
+        j = j + 1;
+    }
+    return out;
+}
+
+fn tsb_activate_apply(state: &TsbTabsState, session_id: Str, cyclic: bool) -> TsbTabsState {
+    let out: TsbTabsState = tsb_tabs_state_copy(state);
+    if cyclic {
+        out.tabs = tsb_rotate_to_front(&state.tabs, session_id);
+    } else {
+        out.tabs = tsb_pin_active(&state.tabs, session_id);
+    };
+    out.active = session_id;
+    out.history = tsb_record_history(&state.history, session_id);
+    return out;
+}
+
+fn tsb_activate_cyclic(state: &TsbTabsState, session_id: Str) -> TsbTabsStepResult {
+    if tsb_find_tab_index(&state.tabs, session_id) < 0 {
+        return tsb_step_result(tsb_tabs_state_copy(state), TsbTabAction::NoTabAction);
+    };
+    return tsb_step_result(tsb_activate_apply(state, session_id, true), TsbTabAction::Activate(session_id));
+}
+
+fn tsb_activate(state: &TsbTabsState, session_id: Str) -> TsbTabsStepResult {
+    if tsb_find_tab_index(&state.tabs, session_id) < 0 {
+        return tsb_step_result(tsb_tabs_state_copy(state), TsbTabAction::NoTabAction);
+    };
+    return tsb_step_result(tsb_activate_apply(state, session_id, false), TsbTabAction::Activate(session_id));
+}
+
+enum TsbKey {
+    LeaderB,
+    LeaderW,
+    LeaderDigit(i64),
+    CtrlTab,
+    CtrlShiftTab,
+    AltDown,
+    AltUp,
+    AltShiftDown,
+    AltShiftUp,
+    CtrlShiftT,
+    CtrlI,
+    Escape,
+    CtrlC,
+    OtherKey,
+}
+
+fn tsb_step_cycle(state: &TsbTabsState, mode: TsbCycleMatch, direction: i64) -> TsbTabsStepResult {
+    match tsb_cycle_tab(mode, &state.tabs, state.active, direction) {
+        Some(tab) => {
+            return tsb_activate_cyclic(state, tab.session_id);
+        },
+        None => {}
+    }
+    return tsb_step_result(tsb_tabs_state_copy(state), TsbTabAction::NoTabAction);
+}
+
+fn tsb_step_leader_w(state: &TsbTabsState) -> TsbTabsStepResult {
+    let index: i64 = tsb_find_tab_index(&state.tabs, state.active);
+    if index < 0 {
+        return tsb_step_result(tsb_tabs_state_copy(state), TsbTabAction::NoTabAction);
+    };
+    return tsb_step_result(tsb_close_apply(state, state.active, index), TsbTabAction::Closed(state.active));
+}
+
+fn tsb_step_reopen(state: &TsbTabsState) -> TsbTabsStepResult {
+    let reopened: TsbReopenResult = tsb_reopen_tab(&state.closed, &state.tabs);
+    match reopened.tabs {
+        Some(new_tabs) => {
+            match reopened.session_id {
+                Some(sid) => {
+                    let mid: TsbTabsState = tsb_tabs_state_copy(state);
+                    mid.tabs = new_tabs;
+                    mid.closed = reopened.stack;
+                    let activated: TsbTabsStepResult = tsb_activate(&mid, sid);
+                    return tsb_step_result(activated.state, TsbTabAction::Reopened(sid));
+                },
+                None => {}
+            }
+        },
+        None => {}
+    }
+    let out: TsbTabsState = tsb_tabs_state_copy(state);
+    out.closed = reopened.stack;
+    return tsb_step_result(out, TsbTabAction::NoTabAction);
+}
+
+fn tsb_step_ctrl_i(state: &TsbTabsState) -> TsbTabsStepResult {
+    let moved: TsbMoveHistoryResult = tsb_move_history(&state.history, &state.tabs, 1);
+    let out: TsbTabsState = tsb_tabs_state_copy(state);
+    out.history = moved.history;
+    match moved.session_id {
+        Some(sid) => {
+            out.active = sid;
+            return tsb_step_result(out, TsbTabAction::Activate(sid));
+        },
+        None => {}
+    }
+    return tsb_step_result(out, TsbTabAction::NoTabAction);
+}
+
+fn tsb_step_noop(state: &TsbTabsState) -> TsbTabsStepResult {
+    return tsb_step_result(tsb_tabs_state_copy(state), TsbTabAction::NoTabAction);
+}
+
+fn tsb_step_digit(state: &TsbTabsState, n: i64) -> TsbTabsStepResult {
+    if n < 1 || n - 1 >= len(state.tabs) {
+        return tsb_step_noop(state);
+    };
+    return tsb_activate(state, state.tabs[n - 1].session_id);
+}
+
+
+fn tsb_key_code(key: TsbKey) -> i64 {
+    return match key {
+        TsbKey::CtrlTab => { 0 },
+        TsbKey::AltDown => { 0 },
+        TsbKey::CtrlShiftTab => { 1 },
+        TsbKey::AltUp => { 1 },
+        TsbKey::AltShiftDown => { 2 },
+        TsbKey::AltShiftUp => { 3 },
+        TsbKey::LeaderDigit(_) => { 4 },
+        TsbKey::LeaderW => { 5 },
+        TsbKey::CtrlShiftT => { 6 },
+        TsbKey::CtrlI => { 7 },
+        TsbKey::LeaderB => { 8 },
+        TsbKey::Escape => { 8 },
+        TsbKey::CtrlC => { 8 },
+        TsbKey::OtherKey => { 8 },
+    };
+}
+
+fn tsb_key_digit(key: TsbKey) -> i64 {
+    return match key {
+        TsbKey::LeaderDigit(n) => { n },
+        _ => { 0 }
+    };
+}
+
+fn tsb_key_is_cycle(key: TsbKey) -> bool {
+    return match key {
+        TsbKey::CtrlTab => { true },
+        TsbKey::AltDown => { true },
+        TsbKey::CtrlShiftTab => { true },
+        TsbKey::AltUp => { true },
+        TsbKey::AltShiftDown => { true },
+        TsbKey::AltShiftUp => { true },
+        TsbKey::LeaderDigit(_) => { false },
+        TsbKey::LeaderW => { false },
+        TsbKey::CtrlShiftT => { false },
+        TsbKey::CtrlI => { false },
+        TsbKey::LeaderB => { false },
+        TsbKey::Escape => { false },
+        TsbKey::CtrlC => { false },
+        TsbKey::OtherKey => { false },
+    };
+}
+
+fn tsb_step_tabs_cycle(state: &TsbTabsState, key: TsbKey) -> TsbTabsStepResult {
+    let code: i64 = tsb_key_code(key);
+    if code == 0 { return tsb_step_cycle(state, TsbCycleMatch::AllTabs, 1); };
+    if code == 1 { return tsb_step_cycle(state, TsbCycleMatch::AllTabs, -1); };
+    if code == 2 { return tsb_step_cycle(state, TsbCycleMatch::UnreadTabs, 1); };
+    return tsb_step_cycle(state, TsbCycleMatch::UnreadTabs, -1);
+}
+
+fn tsb_step_tabs(state: &TsbTabsState, key: TsbKey) -> TsbTabsStepResult {
+    if tsb_key_is_cycle(key) {
+        return tsb_step_tabs_cycle(state, key);
+    };
+    match key {
+        TsbKey::CtrlTab => {},
+        TsbKey::AltDown => {},
+        TsbKey::CtrlShiftTab => {},
+        TsbKey::AltUp => {},
+        TsbKey::AltShiftDown => {},
+        TsbKey::AltShiftUp => {},
+        TsbKey::LeaderDigit(n) => { return tsb_step_digit(state, n); },
+        TsbKey::LeaderW => { return tsb_step_leader_w(state); },
+        TsbKey::CtrlShiftT => { return tsb_step_reopen(state); },
+        TsbKey::CtrlI => { return tsb_step_ctrl_i(state); },
+        TsbKey::LeaderB => {},
+        TsbKey::Escape => {},
+        TsbKey::CtrlC => {},
+        TsbKey::OtherKey => {},
+    }
+    return tsb_step_noop(state);
+}
+
+fn tsb_tabs_line(enabled: bool, width: i64, bg: TtColor, fg: TtColor, bold: bool, visible: Str) -> Str {
+    let vis: Str = tsb_truncate(width, visible);
+    let out: Str = tsb_styled(enabled, true, fg, true, bg, bold, vis);
+    out = str_cat(out, tsb_styled(enabled, false, fg, true, bg, false, tsb_spaces(tsb_max(0, width - tsb_text_width(vis)))));
+    return out;
+}
+
+fn tsb_render_tabs(color: Option<bool>, hovered: Option<Str>, frame: i64, width_in: i64, height_in: i64, state: &TsbTabsState) -> Vec<Str> {
+    let width: i64 = tsb_max(1, width_in);
+    let height: i64 = tsb_max(1, height_in);
+    let theme: TsbColors = state.theme;
+    let bg: TtColor = theme.background_raised_base;
+    let enabled: bool = tsb_enabled(color, state.color_enabled);
+    let compact: bool = width < tsb_tabs_compact_breakpoint();
+    let number_width: i64 = tsb_max(2, tsb_i64_str(len(state.tabs)).len as i64);
+    let rows: Vec<Str> = Vec::new();
+    let index: i64 = 0;
+    while index < len(state.tabs) {
+        let tab: TsbTab = state.tabs[index];
+        let selected: bool = str_equal(tab.session_id, state.active);
+        let is_hovered: bool = match hovered {
+            Some(h) => { str_equal(h, tab.session_id) },
+            None => { false }
+        };
+        let tab_bg: TtColor = bg;
+        if selected || is_hovered { tab_bg = theme.background_raised_high; };
+        let fg: TtColor = theme.text_muted;
+        if selected || is_hovered { fg = theme.text_base; };
+        if index > 0 {
+            rows.push(tsb_tabs_line(enabled, width, bg, theme.text_base, false, tsb_s("")));
+        };
+        if compact {
+            let marker: Str = tsb_tab_marker(frame, &tab);
+            rows.push(tsb_tabs_line(enabled, width, tab_bg, fg, selected, tsb_cat3(marker, tsb_s(" "), tsb_i64_str(index + 1))));
+        } else {
+            let num_s: Str = tsb_i64_str(index + 1);
+            let prefix: Str = str_cat(num_s, tsb_spaces(number_width - (num_s.len as i64)));
+            prefix = str_cat(prefix, tsb_s(" "));
+            let hover_extra: i64 = 0;
+            if is_hovered { hover_extra = 2; };
+            let title_width: i64 = tsb_max(1, width - tsb_text_width(prefix) - 1 - hover_extra);
+            let title_line: Str = str_cat(prefix, tsb_truncate(title_width, tsb_tab_title(&tab)));
+            if is_hovered && width >= 4 {
+                let padded: Str = str_cat(title_line, tsb_spaces(tsb_max(0, width - 2 - tsb_text_width(title_line))));
+                title_line = str_cat(tsb_truncate(width - 2, padded), tsb_s("✕ "));
+            };
+            rows.push(tsb_tabs_line(enabled, width, tab_bg, fg, selected, title_line));
+            rows.push(tsb_tabs_line(enabled, width, tab_bg, theme.text_muted, false, str_cat(tsb_spaces(tsb_text_width(prefix)), tsb_truncate(title_width, tab.detail))));
+        };
+        index = index + 1;
+    }
+    let all: Vec<Str> = Vec::new();
+    if compact {
+        all.push(tsb_tabs_line(enabled, width, bg, theme.text_base, false, tsb_s("")));
+        all.push(tsb_tabs_line(enabled, width, bg, theme.text_base, false, str_cat(tsb_spaces(tsb_max(0, (width - 1) / 2)), tsb_s("⌕"))));
+        all.push(tsb_tabs_line(enabled, width, bg, theme.text_base, false, tsb_s("")));
+    } else {
+        all.push(tsb_tabs_line(enabled, width, bg, theme.text_base, false, tsb_s("")));
+    };
+    let ri: i64 = 0;
+    while ri < len(rows) {
+        all.push(rows[ri]);
+        ri = ri + 1;
+    }
+    let out: Vec<Str> = Vec::new();
+    if len(all) > height {
+        let k: i64 = 0;
+        while k < height {
+            out.push(all[k]);
+            k = k + 1;
+        }
+        return out;
+    };
+    let m: i64 = 0;
+    while m < len(all) {
+        out.push(all[m]);
+        m = m + 1;
+    }
+    while len(out) < height {
+        out.push(tsb_tabs_line(enabled, width, bg, theme.text_base, false, tsb_s("")));
+    }
+    return out;
+}
+
+// ---------- marquee / horizontal strip ----------
+
+fn tsb_marquee_gap() -> Str { return tsb_s(" · "); }
+
+fn tsb_marquee_overflows(title: Str, width: i64) -> bool {
+    return tsb_text_width(title) > width;
+}
+
+fn tsb_marquee_cycle_width(title: Str) -> i64 {
+    return tsb_text_width(str_cat(title, tsb_marquee_gap()));
+}
+
+fn tsb_marquee_text(title: Str, width: i64, offset: i64) -> Str {
+    if width <= 0 { return tsb_s(""); };
+    if !tsb_marquee_overflows(title, width) || offset <= 0 {
+        return tsb_truncate(width, title);
+    };
+    let loop_s: Str = str_cat(title, tsb_marquee_gap());
+    let cycle: i64 = tsb_marquee_cycle_width(title);
+    let cursor: i64 = offset % cycle;
+    let text: Str = str_cat(loop_s, loop_s);
+    let n: i64 = cursor;
+    while n > 0 && text.len > 0 {
+        let head: Str = tsb_truncate(1, text);
+        if head.len == 0 { head = str_sub(text, 0, 1); };
+        text = tsb_sub_from(text, head.len as i64);
+        n = n - tsb_text_width(head);
+    }
+    return tsb_truncate(width, text);
+}
+
+struct TsbHLayout {
+    start: i64,
+    count: i64,
+    cell_width: i64,
+    before_width: i64,
+    after: i64,
+    markers: i64,
+}
+
+fn tsb_overflow_width(n: i64) -> i64 {
+    return (tsb_i64_str(n).len as i64) + 2;
+}
+
+fn tsb_h_fit(total_tabs: i64, avail: i64) -> i64 {
+    return tsb_min(total_tabs, tsb_max(1, 1 + ((tsb_max(0, avail) - 22) / 8)));
+}
+
+fn tsb_horizontal_layout(width_in: i64, state: &TsbTabsState) -> TsbHLayout {
+    let width: i64 = tsb_max(1, width_in);
+    let total_tabs: i64 = len(state.tabs);
+    let available: i64 = tsb_max(8, width - 3);
+    let active_index: i64 = tsb_find_tab_index(&state.tabs, state.active);
+    let act: i64 = 0;
+    if active_index >= 0 { act = active_index; };
+    let count: i64 = 0;
+    let start: i64 = 0;
+    if total_tabs > 0 {
+        count = tsb_h_fit(total_tabs, available);
+        let attempts: i64 = 3;
+        let done: bool = false;
+        while !done {
+            start = tsb_max(0, tsb_min(total_tabs - count, if act >= count { act - count + 1 } else { 0 }));
+            let markers: i64 = 0;
+            if start > 0 { markers = markers + tsb_overflow_width(start); };
+            if start + count < total_tabs { markers = markers + tsb_overflow_width(total_tabs - start - count); };
+            let next: i64 = tsb_h_fit(total_tabs, available - markers);
+            if next == count || attempts == 0 {
+                done = true;
+            } else {
+                count = next;
+                attempts = attempts - 1;
+            };
+        }
+    };
+    let before: i64 = start;
+    let after: i64 = total_tabs - start - count;
+    let before_width: i64 = 0;
+    if before > 0 { before_width = tsb_overflow_width(before); };
+    let markers: i64 = before_width;
+    if after > 0 { markers = markers + tsb_overflow_width(after); };
+    let content: i64 = tsb_max(1, available - markers);
+    let cell_width: i64 = 8;
+    if count > 0 { cell_width = tsb_max(8, tsb_min(32, content / count)); };
+    return TsbHLayout {
+        start: start,
+        count: count,
+        cell_width: cell_width,
+        before_width: before_width,
+        after: after,
+        markers: markers,
+    };
+}
+
+struct TsbTabAtH {
+    found: bool,
+    index: i64,
+    tab: TsbTab,
+    close_x: i64,
+}
+
+fn tsb_tab_at_horizontal(width: i64, state: &TsbTabsState, x: i64) -> TsbTabAtH {
+    let layout: TsbHLayout = tsb_horizontal_layout(width, state);
+    let dummy: TsbTab = tsb_make_tab(None, tsb_s(""), None, false, None, false, tsb_s(""));
+    let rel: i64 = x - layout.before_width;
+    if rel < 0 || layout.count == 0 {
+        return TsbTabAtH { found: false, index: -1, tab: dummy, close_x: 0 };
+    };
+    let slot: i64 = rel / layout.cell_width;
+    if slot >= layout.count {
+        return TsbTabAtH { found: false, index: -1, tab: dummy, close_x: 0 };
+    };
+    let index: i64 = layout.start + slot;
+    if index < 0 || index >= len(state.tabs) {
+        return TsbTabAtH { found: false, index: -1, tab: dummy, close_x: 0 };
+    };
+    let close_x: i64 = layout.before_width + slot * layout.cell_width + layout.cell_width - 2;
+    return TsbTabAtH { found: true, index: index, tab: tsb_clone_tab(&state.tabs[index]), close_x: close_x };
+}
+
+struct TsbTabAtV {
+    found: bool,
+    index: i64,
+    tab: TsbTab,
+}
+
+fn tsb_tab_at_vertical(width: i64, state: &TsbTabsState, y: i64) -> TsbTabAtV {
+    let dummy: TsbTab = tsb_make_tab(None, tsb_s(""), None, false, None, false, tsb_s(""));
+    let compact: bool = width < tsb_tabs_compact_breakpoint();
+    let head: i64 = 1;
+    if compact { head = 3; };
+    let row_height: i64 = 2;
+    if compact { row_height = 1; };
+    let rel: i64 = y - head;
+    if rel < 0 {
+        return TsbTabAtV { found: false, index: -1, tab: dummy };
+    };
+    let slot: i64 = rel / (row_height + 1);
+    let within: i64 = rel % (row_height + 1);
+    if within >= row_height {
+        return TsbTabAtV { found: false, index: -1, tab: dummy };
+    };
+    if slot < 0 || slot >= len(state.tabs) {
+        return TsbTabAtV { found: false, index: -1, tab: dummy };
+    };
+    return TsbTabAtV { found: true, index: slot, tab: tsb_clone_tab(&state.tabs[slot]) };
+}
+
+fn tsb_add_at_horizontal(width: i64, state: &TsbTabsState, x: i64) -> bool {
+    let layout: TsbHLayout = tsb_horizontal_layout(width, state);
+    let has_draft: bool = false;
+    let i: i64 = 0;
+    while i < len(state.tabs) && !has_draft {
+        if state.tabs[i].draft { has_draft = true; };
+        i = i + 1;
+    }
+    if has_draft { return false; };
+    let start: i64 = layout.markers + layout.cell_width * layout.count;
+    return x >= start && x < start + 3;
+}
+
+fn tsb_render_tabs_horizontal(color: Option<bool>, hovered: Option<Str>, frame: i64, marquee_offset: i64, width_in: i64, state: &TsbTabsState) -> Str {
+    let width: i64 = tsb_max(1, width_in);
+    let theme: TsbColors = state.theme;
+    let enabled: bool = tsb_enabled(color, state.color_enabled);
+    let layout: TsbHLayout = tsb_horizontal_layout(width, state);
+    let cell_width: i64 = layout.cell_width;
+    let before_text: Str = tsb_s("");
+    if layout.start > 0 {
+        before_text = tsb_styled(enabled, true, theme.text_muted, true, theme.background_base, false, tsb_cat3(tsb_s("‹"), tsb_i64_str(layout.start), tsb_s(" ")));
+    };
+    let after_text: Str = tsb_s("");
+    if layout.after > 0 {
+        after_text = tsb_styled(enabled, true, theme.text_muted, true, theme.background_base, false, tsb_cat3(tsb_s(" "), tsb_i64_str(layout.after), tsb_s("›")));
+    };
+    let cells: Str = tsb_s("");
+    let vi: i64 = layout.start;
+    while vi < layout.start + layout.count && vi < len(state.tabs) {
+        let tab: TsbTab = state.tabs[vi];
+        let selected: bool = str_equal(tab.session_id, state.active);
+        let is_hovered: bool = match hovered {
+            Some(h) => { str_equal(h, tab.session_id) },
+            None => { false }
+        };
+        let bg: TtColor = theme.background_base;
+        if selected || is_hovered { bg = theme.background_raised_high; };
+        let fg: TtColor = theme.text_muted;
+        if selected || is_hovered { fg = theme.text_base; };
+        let title: Str = match tab.title {
+            Some(t) => { t },
+            None => { tsb_new_session_tab_title() }
+        };
+        let marker: Str = tsb_tab_marker(frame, &tab);
+        let prefix: Str = tsb_cat3(tsb_s(" "), marker, tsb_s(" "));
+        let hover_extra: i64 = 0;
+        if is_hovered { hover_extra = 2; };
+        let title_width: i64 = tsb_max(1, cell_width - 3 - hover_extra);
+        let shown_title: Str = tsb_truncate(title_width, title);
+        if is_hovered { shown_title = tsb_marquee_text(title, title_width, marquee_offset); };
+        let visible_text: Str = str_cat(prefix, shown_title);
+        let cell_text: Str = str_cat(visible_text, tsb_spaces(tsb_max(0, cell_width - tsb_text_width(visible_text))));
+        if is_hovered && cell_width >= 4 {
+            cell_text = str_cat(tsb_truncate(cell_width - 2, cell_text), tsb_s("✕ "));
+        };
+        cells = str_cat(cells, tsb_styled(enabled, true, fg, true, bg, false, cell_text));
+        vi = vi + 1;
+    }
+    let has_draft: bool = false;
+    let di: i64 = 0;
+    while di < len(state.tabs) && !has_draft {
+        if state.tabs[di].draft { has_draft = true; };
+        di = di + 1;
+    }
+    let add: Str = tsb_s("");
+    if !has_draft {
+        add = tsb_styled(enabled, true, theme.text_muted, true, theme.background_base, false, tsb_s(" + "));
+    };
+    let line: Str = tsb_cat4(before_text, cells, after_text, add);
+    let used: i64 = layout.markers + cell_width * layout.count;
+    if !has_draft { used = used + 3; };
+    let padn: i64 = tsb_max(0, width - used);
+    let full: Str = str_cat(line, tsb_styled(enabled, false, theme.text_base, true, theme.background_base, false, tsb_spaces(padn)));
+    return tsb_truncate(width, full);
+}
+
+fn tsb_hover_marquee_active(width: i64, state: &TsbTabsState, hovered: Option<Str>) -> bool {
+    match hovered {
+        Some(session_id) => {
+            let index: i64 = tsb_find_tab_index(&state.tabs, session_id);
+            if index < 0 { return false; };
+            let layout: TsbHLayout = tsb_horizontal_layout(width, state);
+            let title_width: i64 = tsb_max(1, layout.cell_width - 3 - 2);
+            let title: Str = match state.tabs[index].title {
+                Some(t) => { t },
+                None => { tsb_new_session_tab_title() }
+            };
+            return tsb_marquee_overflows(title, title_width);
+        },
+        None => {}
+    }
+    return false;
+}
+
+fn tsb_step_sidebar(total_width: i64, tabs_width: i64, sidebar: &TsbSidebar, key: TsbKey) -> TsbSidebar {
+    return match key {
+        TsbKey::LeaderB => {
+            let out: TsbSidebar = tsb_sidebar_copy(sidebar);
+            out.visible = !sidebar.visible;
+            out
+        },
+        TsbKey::Escape => {
+            let out: TsbSidebar = tsb_sidebar_copy(sidebar);
+            if sidebar.visible && total_width - tabs_width <= 120 {
+                out.visible = false;
+            };
+            out
+        },
+        TsbKey::CtrlC => {
+            let out: TsbSidebar = tsb_sidebar_copy(sidebar);
+            if sidebar.visible && total_width - tabs_width <= 120 {
+                out.visible = false;
+            };
+            out
+        },
+        _ => { tsb_sidebar_copy(sidebar) }
+    };
+}
+
+// ---------- composer ----------
+
+enum TsbComposerTab {
+    Subagents,
+    Shell,
+    Scripts,
+    Terminals,
+}
+
+fn tsb_composer_tab_eq(a: TsbComposerTab, b: TsbComposerTab) -> bool {
+    return match a {
+        TsbComposerTab::Subagents => { match b { TsbComposerTab::Subagents => { true }, _ => { false } } },
+        TsbComposerTab::Shell => { match b { TsbComposerTab::Shell => { true }, _ => { false } } },
+        TsbComposerTab::Scripts => { match b { TsbComposerTab::Scripts => { true }, _ => { false } } },
+        TsbComposerTab::Terminals => { match b { TsbComposerTab::Terminals => { true }, _ => { false } } },
+    };
+}
+
+fn tsb_composer_tab_label(id: TsbComposerTab) -> Str {
+    return match id {
+        TsbComposerTab::Subagents => { tsb_s("Subagents") },
+        TsbComposerTab::Shell => { tsb_s("Shell") },
+        TsbComposerTab::Scripts => { tsb_s("Scripts") },
+        TsbComposerTab::Terminals => { tsb_s("Terminals") },
+    };
+}
+
+fn tsb_composer_tab_order() -> Vec<TsbComposerTab> {
+    let out: Vec<TsbComposerTab> = Vec::new();
+    out.push(TsbComposerTab::Subagents);
+    out.push(TsbComposerTab::Shell);
+    out.push(TsbComposerTab::Scripts);
+    out.push(TsbComposerTab::Terminals);
+    return out;
+}
+
+fn tsb_busy_tab(scripts: i64, subagents: i64, shells: i64) -> TsbComposerTab {
+    if subagents > 0 { return TsbComposerTab::Subagents; };
+    if scripts > 0 { return TsbComposerTab::Scripts; };
+    if shells > 0 { return TsbComposerTab::Shell; };
+    return TsbComposerTab::Subagents;
+}
+
+struct TsbEntryList {
+    tab: TsbComposerTab,
+    items: Vec<Str>,
+}
+
+struct TsbComposer {
+    open_: bool,
+    registered: Vec<TsbComposerTab>,
+    active_tab: TsbComposerTab,
+    chosen: bool,
+    entries: Vec<TsbEntryList>,
+    entry_ids: Vec<TsbEntryList>,
+    selected: i64,
+    theme: TsbColors,
+    color_enabled: bool,
+}
+
+fn tsb_clone_entry_lists(lists: &Vec<TsbEntryList>) -> Vec<TsbEntryList> {
+    let out: Vec<TsbEntryList> = Vec::new();
+    let i: i64 = 0;
+    while i < len(lists) {
+        let items: Vec<Str> = Vec::new();
+        let j: i64 = 0;
+        while j < len(lists[i].items) {
+            items.push(lists[i].items[j]);
+            j = j + 1;
+        }
+        out.push(TsbEntryList { tab: lists[i].tab, items: items });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tsb_clone_composer_tabs(list: &Vec<TsbComposerTab>) -> Vec<TsbComposerTab> {
+    let out: Vec<TsbComposerTab> = Vec::new();
+    let i: i64 = 0;
+    while i < len(list) {
+        out.push(list[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tsb_composer_copy(c: &TsbComposer) -> TsbComposer {
+    return TsbComposer {
+        open_: c.open_,
+        registered: tsb_clone_composer_tabs(&c.registered),
+        active_tab: c.active_tab,
+        chosen: c.chosen,
+        entries: tsb_clone_entry_lists(&c.entries),
+        entry_ids: tsb_clone_entry_lists(&c.entry_ids),
+        selected: c.selected,
+        theme: c.theme,
+        color_enabled: c.color_enabled,
+    };
+}
+
+fn tsb_composer_tab_mem(list: &Vec<TsbComposerTab>, id: TsbComposerTab) -> bool {
+    let i: i64 = 0;
+    while i < len(list) {
+        if tsb_composer_tab_eq(list[i], id) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn tsb_create_composer(open_: bool, registered_in: &Vec<TsbComposerTab>, default_tab: Option<TsbComposerTab>, entries: &Vec<TsbEntryList>, entry_ids: &Vec<TsbEntryList>, theme: TsbColors, color_enabled: bool) -> TsbComposer {
+    let order: Vec<TsbComposerTab> = tsb_composer_tab_order();
+    let registered: Vec<TsbComposerTab> = Vec::new();
+    let i: i64 = 0;
+    while i < len(order) {
+        if tsb_composer_tab_mem(registered_in, order[i]) {
+            registered.push(order[i]);
+        };
+        i = i + 1;
+    }
+    let active_tab: TsbComposerTab = TsbComposerTab::Subagents;
+    let resolved: bool = false;
+    match default_tab {
+        Some(id) => {
+            if tsb_composer_tab_mem(&registered, id) {
+                active_tab = id;
+                resolved = true;
+            };
+        },
+        None => {}
+    }
+    if !resolved && len(registered) > 0 {
+        active_tab = registered[0];
+    };
+    let out: TsbComposer = tsb_composer_base(&theme);
+    out.open_ = open_;
+    out.registered = registered;
+    out.active_tab = active_tab;
+    out.entries = tsb_clone_entry_lists(entries);
+    out.entry_ids = tsb_clone_entry_lists(entry_ids);
+    out.color_enabled = color_enabled;
+    return out;
+}
+
+fn tsb_composer_base(theme: &TsbColors) -> TsbComposer {
+    return TsbComposer {
+        open_: false,
+        registered: Vec::new(),
+        active_tab: TsbComposerTab::Subagents,
+        chosen: false,
+        entries: Vec::new(),
+        entry_ids: Vec::new(),
+        selected: 0,
+        theme: tsb_colors_copy(theme),
+        color_enabled: true,
+    };
+}
+
+fn tsb_composer_entries(composer: &TsbComposer) -> Vec<Str> {
+    let i: i64 = 0;
+    while i < len(composer.entries) {
+        if tsb_composer_tab_eq(composer.entries[i].tab, composer.active_tab) {
+            let out: Vec<Str> = Vec::new();
+            let j: i64 = 0;
+            while j < len(composer.entries[i].items) {
+                out.push(composer.entries[i].items[j]);
+                j = j + 1;
+            }
+            return out;
+        };
+        i = i + 1;
+    }
+    return Vec::new();
+}
+
+fn tsb_composer_empty_text(id: TsbComposerTab) -> Str {
+    return match id {
+        TsbComposerTab::Subagents => { tsb_s(" No active subagents") },
+        TsbComposerTab::Shell => { tsb_s(" No shell commands") },
+        TsbComposerTab::Scripts => { tsb_s(" No scripts") },
+        TsbComposerTab::Terminals => { tsb_s(" No terminals") },
+    };
+}
+
+struct TsbHint {
+    label: Str,
+    shortcut: Str,
+}
+
+fn tsb_composer_hints(composer: &TsbComposer) -> Vec<TsbHint> {
+    let out: Vec<TsbHint> = Vec::new();
+    let has_entries: bool = len(tsb_composer_entries(composer)) > 0;
+    match composer.active_tab {
+        TsbComposerTab::Subagents => {
+            if has_entries {
+                out.push(TsbHint { label: tsb_s("interrupt"), shortcut: tsb_s("ctrl+d") });
+            };
+            out.push(TsbHint { label: tsb_s("show inactive"), shortcut: tsb_s("tab") });
+        },
+        TsbComposerTab::Shell => {
+            if has_entries {
+                out.push(TsbHint { label: tsb_s("output"), shortcut: tsb_s("return") });
+                out.push(TsbHint { label: tsb_s("kill"), shortcut: tsb_s("ctrl+d") });
+            };
+        },
+        TsbComposerTab::Scripts => {
+            if has_entries {
+                out.push(TsbHint { label: tsb_s("cancel"), shortcut: tsb_s("ctrl+d") });
+            };
+        },
+        TsbComposerTab::Terminals => {}
+    }
+    return out;
+}
+
+enum TsbComposerKey {
+    CLeft,
+    CRight,
+    CUp,
+    CDown,
+    CReturn,
+    CCtrlD,
+    CEscape,
+    CCtrlC,
+    COther,
+}
+
+struct TsbComposerSelect {
+    tab: TsbComposerTab,
+    index: i64,
+}
+
+enum TsbComposerAction {
+    ComposerContinue,
+    CloseComposer,
+    SelectEntry(TsbComposerSelect),
+    InterruptEntry(TsbComposerSelect),
+}
+
+struct TsbComposerStepResult {
+    composer: TsbComposer,
+    action: TsbComposerAction,
+}
+
+fn tsb_composer_switch(composer: &TsbComposer, direction: i64) -> TsbComposer {
+    let out: TsbComposer = tsb_composer_copy(composer);
+    if len(composer.registered) <= 1 { return out; };
+    let index: i64 = 0;
+    let i: i64 = 0;
+    let found: bool = false;
+    while i < len(composer.registered) && !found {
+        if tsb_composer_tab_eq(composer.registered[i], composer.active_tab) {
+            index = i;
+            found = true;
+        };
+        i = i + 1;
+    }
+    let n: i64 = len(composer.registered);
+    let raw: i64 = index + direction;
+    let next_idx: i64 = ((raw % n) + n) % n;
+    out.active_tab = composer.registered[next_idx];
+    out.chosen = true;
+    out.selected = 0;
+    return out;
+}
+
+fn tsb_composer_result(composer: TsbComposer, action: TsbComposerAction) -> TsbComposerStepResult {
+    return TsbComposerStepResult { composer: composer, action: action };
+}
+
+fn tsb_composer_close(composer: &TsbComposer) -> TsbComposerStepResult {
+    let out: TsbComposer = tsb_composer_copy(composer);
+    out.open_ = false;
+    return tsb_composer_result(out, TsbComposerAction::CloseComposer);
+}
+
+fn tsb_composer_move(composer: &TsbComposer, delta: i64) -> TsbComposerStepResult {
+    let out: TsbComposer = tsb_composer_copy(composer);
+    if delta < 0 {
+        out.selected = tsb_max(0, composer.selected - 1);
+    } else {
+        let last: i64 = tsb_max(0, len(tsb_composer_entries(composer)) - 1);
+        out.selected = tsb_min(last, composer.selected + 1);
+    };
+    return tsb_composer_result(out, TsbComposerAction::ComposerContinue);
+}
+
+fn tsb_composer_pick(composer: &TsbComposer, interrupt: bool) -> TsbComposerStepResult {
+    if len(tsb_composer_entries(composer)) == 0 {
+        return tsb_composer_result(tsb_composer_copy(composer), TsbComposerAction::ComposerContinue);
+    };
+    let sel: TsbComposerSelect = TsbComposerSelect { tab: composer.active_tab, index: composer.selected };
+    if interrupt {
+        return tsb_composer_result(tsb_composer_copy(composer), TsbComposerAction::InterruptEntry(sel));
+    };
+    return tsb_composer_result(tsb_composer_copy(composer), TsbComposerAction::SelectEntry(sel));
+}
+
+fn tsb_composer_key_code(key: TsbComposerKey) -> i64 {
+    return match key {
+        TsbComposerKey::CLeft => { 0 },
+        TsbComposerKey::CRight => { 1 },
+        TsbComposerKey::CEscape => { 2 },
+        TsbComposerKey::CCtrlC => { 2 },
+        TsbComposerKey::CUp => { 3 },
+        TsbComposerKey::CDown => { 4 },
+        TsbComposerKey::CReturn => { 5 },
+        TsbComposerKey::CCtrlD => { 6 },
+        TsbComposerKey::COther => { 7 },
+    };
+}
+
+fn tsb_step_composer(composer: &TsbComposer, key: TsbComposerKey) -> TsbComposerStepResult {
+    if !composer.open_ {
+        return tsb_composer_result(tsb_composer_copy(composer), TsbComposerAction::ComposerContinue);
+    };
+    let code: i64 = tsb_composer_key_code(key);
+    if code == 0 { return tsb_composer_result(tsb_composer_switch(composer, -1), TsbComposerAction::ComposerContinue); };
+    if code == 1 { return tsb_composer_result(tsb_composer_switch(composer, 1), TsbComposerAction::ComposerContinue); };
+    if code == 2 { return tsb_composer_close(composer); };
+    if code == 3 { return tsb_composer_move(composer, -1); };
+    if code == 4 { return tsb_composer_move(composer, 1); };
+    if code == 5 { return tsb_composer_pick(composer, false); };
+    if code == 6 { return tsb_composer_pick(composer, true); };
+    return tsb_composer_result(tsb_composer_copy(composer), TsbComposerAction::ComposerContinue);
+}
+
+fn tsb_composer_line(enabled: bool, theme: &TsbColors, inner: i64, segments: Str, visible: Str) -> Str {
+    let bg: TtColor = theme.background_raised_base;
+    let out: Str = tsb_styled(enabled, true, theme.border_base, true, bg, false, tsb_s("┃"));
+    out = str_cat(out, tsb_styled(enabled, false, bg, true, bg, false, tsb_s(" ")));
+    out = str_cat(out, segments);
+    out = str_cat(out, tsb_styled(enabled, false, bg, true, bg, false, tsb_spaces(tsb_max(0, inner - tsb_text_width(visible)))));
+    out = str_cat(out, tsb_styled(enabled, false, bg, true, bg, false, tsb_s("  ")));
+    return out;
+}
+
+fn tsb_composer_plain(enabled: bool, theme: &TsbColors, inner: i64, fg: TtColor, bold: bool, visible: Str) -> Str {
+    let bg: TtColor = theme.background_raised_base;
+    let vis: Str = tsb_truncate(inner, visible);
+    return tsb_composer_line(enabled, theme, inner, tsb_styled(enabled, true, fg, true, bg, bold, vis), vis);
+}
+
+fn tsb_render_composer(color: Option<bool>, width_in: i64, composer: &TsbComposer) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if !composer.open_ { return out; };
+    let width: i64 = tsb_max(1, width_in);
+    let theme: TsbColors = composer.theme;
+    let bg: TtColor = theme.background_raised_base;
+    let enabled: bool = tsb_enabled(color, composer.color_enabled);
+    let inner: i64 = tsb_max(0, width - 1 - 1 - 2);
+    let labels_visible: Str = tsb_s("");
+    let li: i64 = 0;
+    while li < len(composer.registered) {
+        if li > 0 { labels_visible = str_cat(labels_visible, tsb_s("  ")); };
+        labels_visible = str_cat(labels_visible, tsb_composer_tab_label(composer.registered[li]));
+        li = li + 1;
+    }
+    let gap: i64 = tsb_max(1, inner - 1 - tsb_text_width(labels_visible) - 3);
+    let header_visible: Str = tsb_cat4(tsb_s(" "), labels_visible, tsb_spaces(gap), tsb_s("esc"));
+    let labels_styled: Str = tsb_s("");
+    let lj: i64 = 0;
+    while lj < len(composer.registered) {
+        if lj > 0 {
+            labels_styled = str_cat(labels_styled, tsb_styled(enabled, false, bg, true, bg, false, tsb_s("  ")));
+        };
+        let active: bool = tsb_composer_tab_eq(composer.registered[lj], composer.active_tab);
+        let fg: TtColor = theme.text_muted;
+        if active { fg = theme.text_base; };
+        labels_styled = str_cat(labels_styled, tsb_styled(enabled, true, fg, true, bg, active, tsb_composer_tab_label(composer.registered[lj])));
+        lj = lj + 1;
+    }
+    let header_segments: Str = tsb_styled(enabled, false, bg, true, bg, false, tsb_s(" "));
+    header_segments = str_cat(header_segments, labels_styled);
+    header_segments = str_cat(header_segments, tsb_styled(enabled, false, bg, true, bg, false, tsb_spaces(gap)));
+    header_segments = str_cat(header_segments, tsb_styled(enabled, true, theme.text_muted, true, bg, false, tsb_s("esc")));
+    let header: Str = tsb_composer_line(enabled, &theme, inner, header_segments, header_visible);
+    let entries: Vec<Str> = tsb_composer_entries(composer);
+    let entry_lines: Vec<Str> = Vec::new();
+    if len(entries) == 0 {
+        entry_lines.push(tsb_composer_plain(enabled, &theme, inner, theme.text_muted, false, tsb_composer_empty_text(composer.active_tab)));
+    } else {
+        let ei: i64 = 0;
+        while ei < len(entries) {
+            let selected: bool = ei == composer.selected;
+            let fg: TtColor = theme.text_muted;
+            if selected { fg = theme.text_base; };
+            let prefix: Str = tsb_s("  ");
+            if selected { prefix = tsb_s("┃ "); };
+            entry_lines.push(tsb_composer_plain(enabled, &theme, inner, fg, selected, str_cat(prefix, entries[ei])));
+            ei = ei + 1;
+        }
+    };
+    let hints: Vec<TsbHint> = tsb_composer_hints(composer);
+    if len(composer.registered) > 1 {
+        hints.push(TsbHint { label: tsb_s("tabs"), shortcut: tsb_s("←/→") });
+    };
+    let footer_visible: Str = tsb_s(" ");
+    let hi: i64 = 0;
+    while hi < len(hints) {
+        if hi > 0 { footer_visible = str_cat(footer_visible, tsb_s("  ")); };
+        footer_visible = tsb_cat4(footer_visible, hints[hi].label, tsb_s(" "), hints[hi].shortcut);
+        hi = hi + 1;
+    }
+    let footer_segments: Str = tsb_styled(enabled, false, bg, true, bg, false, tsb_s(" "));
+    let hj: i64 = 0;
+    while hj < len(hints) {
+        if hj > 0 {
+            footer_segments = str_cat(footer_segments, tsb_styled(enabled, false, bg, true, bg, false, tsb_s("  ")));
+        };
+        footer_segments = str_cat(footer_segments, tsb_styled(enabled, true, theme.text_base, true, bg, true, hints[hj].label));
+        footer_segments = str_cat(footer_segments, tsb_styled(enabled, false, bg, true, bg, false, tsb_s(" ")));
+        footer_segments = str_cat(footer_segments, tsb_styled(enabled, true, theme.text_muted, true, bg, false, hints[hj].shortcut));
+        hj = hj + 1;
+    }
+    let footer: Str = tsb_composer_line(enabled, &theme, inner, footer_segments, footer_visible);
+    out.push(tsb_composer_plain(enabled, &theme, inner, theme.text_base, false, tsb_s("")));
+    out.push(header);
+    out.push(tsb_composer_plain(enabled, &theme, inner, theme.text_base, false, tsb_s("")));
+    let ek: i64 = 0;
+    while ek < len(entry_lines) {
+        out.push(entry_lines[ek]);
+        ek = ek + 1;
+    }
+    out.push(tsb_composer_plain(enabled, &theme, inner, theme.text_base, false, tsb_s("")));
+    out.push(footer);
+    out.push(tsb_composer_plain(enabled, &theme, inner, theme.text_base, false, tsb_s("")));
+    return out;
+}
