@@ -1,0 +1,5158 @@
+// Mini -- SLA port of lib/mini.ml (direct interactive mode:
+// split-footer UI with append-only scrollback, repainting
+// footer prompt + statusline, pure key stepping and input
+// decoding). Behavior-equivalent on the pure surface: options /
+// config resolution, message replay + prompt history, entry
+// rendering, splash layout, footer rendering, prompt cursor,
+// key step state machine (incl. submit commands and prompt
+// attachments), and the streaming key decoder. The terminal
+// loop (run/read_key) is host IO and is not ported.
+//
+// Representation mappings:
+//   - OCaml string -> Str (str_util); int -> i64 (63-bit wrap
+//     where OCaml int arithmetic is observable: int_of_string,
+//     int_of_float); float in aggregates -> u64 IEEE bits (G6).
+//   - Message.t / Session.t are face-mirrored as MnMessage /
+//     MnSession snapshots carrying exactly the fields mini
+//     reads (the message crate holds only the json slice; the
+//     session crate's SeMessage lacks files/content/shell/
+//     compaction detail). Session.add_message / create_new
+//     effects are reproduced on the snapshot (replace-by-id,
+//     carried-over project/location/agent/model); generated
+//     ids and clock stamps are injected host facts (G26/G28).
+//   - Message.json -> MnJson (exact variant set).
+//   - Tui.text_width/truncate/pad and Tui_util.codepoints /
+//     graphemes / string_width / take_width / wrap_rows /
+//     wrap_cursor are face-mirrored with the range tables
+//     transcribed from lib/tui_util.ml (no tui/tui_util crate
+//     yet; replace when one lands).
+//   - Tui_theme.default/style/hue_get -> tui_theme crate
+//     (tt_default/tt_style/tt_hue_at). Sys.getenv_opt
+//     "NO_COLOR" is the injected `no_color` host fact.
+//   - Prompt_attach.label_for / resolve_pasted / files_json
+//     (incl. kept_uri) are face-mirrored over an injected
+//     filesystem (MnHost files + cwd); read_clipboard is the
+//     injected MnClip outcome. Tui_input.file_chip -> MnChip.
+//   - Json.parse -> json crate jsonm_parse (JSONC acceptance,
+//     depth cap and field dedup mirror lib/json.ml);
+//     Model_ref.parse -> model_ref crate.
+@import "../../str_util/src/str_util.sla"
+@import "../../float_bits_util/src/float_bits_util.sla"
+@import "../../json/src/json.sla"
+@import "../../model_ref/src/model_ref.sla"
+@import "../../tui_theme/src/tui_theme.sla"
+
+// --- small helpers ---
+
+fn mn_s(s: string) -> Str { return str_from_string(s); }
+fn mn_len(s: Str) -> i64 { return s.len as i64; }
+fn mn_byte(s: Str, i: i64) -> i64 { return str_byte(s, i as u64); }
+fn mn_sub(s: Str, start: i64, count: i64) -> Str { return str_sub(s, start as u64, count as u64); }
+fn mn_eq(a: Str, b: Str) -> bool { return str_equal(a, b); }
+fn mn_cat2(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn mn_i64_s(n: i64) -> Str { return str_from_string(format("{}", n)); }
+
+fn mn_is_space_byte(b: i64) -> bool {
+    // OCaml String.trim whitespace: space, \t, \n, \r, \x0c.
+    return b == 32 || b == 9 || b == 10 || b == 13 || b == 12;
+}
+
+fn mn_trim(s: Str) -> Str {
+    let a: i64 = 0;
+    let b: i64 = mn_len(s);
+    while a < b && mn_is_space_byte(mn_byte(s, a)) { a = a + 1; }
+    while b > a && mn_is_space_byte(mn_byte(s, b - 1)) { b = b - 1; }
+    return mn_sub(s, a, b - a);
+}
+
+fn mn_lower(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < mn_len(s) {
+        let b: i64 = mn_byte(s, i);
+        if b >= 65 && b <= 90 { out.push((b + 32) as u8); } else { out.push(b as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn mn_upper_byte(b: i64) -> i64 {
+    if b >= 97 && b <= 122 { return b - 32; };
+    return b;
+}
+
+fn mn_contains_byte(s: Str, byte: i64) -> bool { return str_contains_byte(s, byte); }
+
+fn mn_starts_with(s: Str, prefix: Str) -> bool {
+    if mn_len(prefix) > mn_len(s) { return false; };
+    return mn_eq(mn_sub(s, 0, mn_len(prefix)), prefix);
+}
+
+fn mn_find_sub_from(s: Str, needle: Str, from: i64) -> i64 {
+    let n: i64 = mn_len(s);
+    let m: i64 = mn_len(needle);
+    let i: i64 = from;
+    let found: i64 = 0 - 1;
+    let done: bool = false;
+    while done == false {
+        if i + m > n {
+            done = true;
+        } else if mn_eq(mn_sub(s, i, m), needle) {
+            found = i;
+            done = true;
+        } else {
+            i = i + 1;
+        };
+    }
+    return found;
+}
+
+fn mn_split_char(s: Str, sep: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let start: i64 = 0;
+    let i: i64 = 0;
+    while i < mn_len(s) {
+        if mn_byte(s, i) == sep {
+            out.push(mn_sub(s, start, i - start));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    out.push(mn_sub(s, start, mn_len(s) - start));
+    return out;
+}
+
+fn mn_join(parts: &Vec<Str>, sep: Str) -> Str {
+    let out: Str = mn_s("");
+    let i: i64 = 0;
+    while i < len(parts) {
+        if i > 0 { out = str_cat(out, sep); };
+        out = str_cat(out, parts[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn mn_repeat_byte(byte: i64, count: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < count {
+        out.push(byte as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn mn_wrap63(x: i64) -> i64 { return (x << 1) >> 1; }
+
+// OCaml int_of_float on x86-64 (cvttsd2si + 63-bit tag wrap).
+fn mn_int_of_float(f: f64) -> i64 {
+    let x: i64 = 0;
+    if f != f {
+        x = 0 - 9223372036854775807 - 1;
+    } else if f >= 9223372036854775808.0 {
+        x = 0 - 9223372036854775807 - 1;
+    } else if f < -9223372036854775808.0 {
+        x = 0 - 9223372036854775807 - 1;
+    } else {
+        x = f as i64;
+    };
+    if x >= 4611686018427387904 {
+        return (x - 4611686018427387904) - 4611686018427387904;
+    };
+    if x < (0 - 4611686018427387904) {
+        return (x + 4611686018427387904) + 4611686018427387904;
+    };
+    return x;
+}
+
+// OCaml int_of_string_opt: optional sign, 0x/0o/0b prefixes,
+// underscores ignored after the first digit. Decimal overflow
+// past the 63-bit range fails; non-decimal magnitudes wrap
+// into the signed 63-bit range (probed against OCaml 5.3).
+fn mn_digit_value(b: i64, base: i64) -> i64 {
+    let d: i64 = 0 - 1;
+    if b >= 48 && b <= 57 { d = b - 48; }
+    else if b >= 97 && b <= 102 { d = b - 87; }
+    else if b >= 65 && b <= 70 { d = b - 55; };
+    if d < 0 || d >= base { return 0 - 1; };
+    return d;
+}
+
+fn mn_int_of_string_opt(s: Str) -> Option<i64> {
+    let n: i64 = mn_len(s);
+    if n == 0 { return None; };
+    let i: i64 = 0;
+    let neg: bool = false;
+    if mn_byte(s, 0) == 45 {
+        neg = true;
+        i = 1;
+    } else if mn_byte(s, 0) == 43 {
+        i = 1;
+    };
+    if i >= n { return None; };
+    let base: i64 = 10;
+    if mn_byte(s, i) == 48 && i + 1 < n {
+        let p: i64 = mn_byte(s, i + 1);
+        if p == 120 || p == 88 { base = 16; i = i + 2; }
+        else if p == 111 || p == 79 { base = 8; i = i + 2; }
+        else if p == 98 || p == 66 { base = 2; i = i + 2; };
+    };
+    if i >= n { return None; };
+    // First character after sign/prefix must be a digit.
+    if mn_digit_value(mn_byte(s, i), base) < 0 { return None; };
+    let limit: u64 = 9223372036854775807;
+    if base == 10 {
+        if neg { limit = 4611686018427387904; } else { limit = 4611686018427387903; };
+    };
+    let mag: u64 = 0;
+    let ok: bool = true;
+    while i < n && ok {
+        let b: i64 = mn_byte(s, i);
+        if b == 95 {
+            i = i + 1;
+        } else {
+            let d: i64 = mn_digit_value(b, base);
+            if d < 0 {
+                ok = false;
+            } else {
+                let du: u64 = d as u64;
+                let bu: u64 = base as u64;
+                if mag > (limit - du) / bu {
+                    ok = false;
+                } else {
+                    mag = mag * bu + du;
+                    i = i + 1;
+                };
+            };
+        };
+    }
+    if ok == false { return None; };
+    if base == 10 {
+        if neg { return Some(0 - (mag as i64)); };
+        return Some(mag as i64);
+    };
+    let v: i64 = mn_wrap63(mag as i64);
+    if neg { return Some(mn_wrap63(0 - v)); };
+    return Some(v);
+}
+
+// --- UTF-8 decode / codepoints (Tui_util face) ---
+
+struct MnDecoded {
+    cp: i64,
+    step: i64,
+}
+
+fn mn_cont(s: Str, j: i64) -> bool {
+    return j < mn_len(s) && mn_byte(s, j) >= 128 && mn_byte(s, j) < 192;
+}
+
+fn mn_decode(s: Str, i: i64) -> MnDecoded {
+    let n: i64 = mn_len(s);
+    let c: i64 = mn_byte(s, i);
+    if c < 128 { return MnDecoded { cp: c, step: 1 }; };
+    if c >= 194 && c < 224 && mn_cont(s, i + 1) {
+        return MnDecoded { cp: ((c & 31) << 6) | (mn_byte(s, i + 1) & 63), step: 2 };
+    };
+    if c >= 224 && c < 240 && i + 2 < n && mn_cont(s, i + 1) && mn_cont(s, i + 2) {
+        let ok: bool = true;
+        if c == 224 && mn_byte(s, i + 1) < 160 { ok = false; };
+        if c == 237 && mn_byte(s, i + 1) >= 160 { ok = false; };
+        if ok {
+            return MnDecoded {
+                cp: ((c & 15) << 12) | ((mn_byte(s, i + 1) & 63) << 6) | (mn_byte(s, i + 2) & 63),
+                step: 3
+            };
+        };
+    };
+    if c >= 240 && c <= 244 && i + 3 < n && mn_cont(s, i + 1) && mn_cont(s, i + 2) && mn_cont(s, i + 3) {
+        let ok: bool = true;
+        if c == 240 && mn_byte(s, i + 1) < 144 { ok = false; };
+        if c == 244 && mn_byte(s, i + 1) >= 144 { ok = false; };
+        if ok {
+            return MnDecoded {
+                cp: ((c & 7) << 18) | ((mn_byte(s, i + 1) & 63) << 12) | ((mn_byte(s, i + 2) & 63) << 6) | (mn_byte(s, i + 3) & 63),
+                step: 4
+            };
+        };
+    };
+    return MnDecoded { cp: 65533, step: 1 };
+}
+
+fn mn_replacement() -> Str { return mn_s("�"); }
+
+struct MnCp {
+    cp: i64,
+    text: Str,
+}
+
+fn mn_codepoints_full(s: Str) -> Vec<MnCp> {
+    let out: Vec<MnCp> = Vec::new();
+    let i: i64 = 0;
+    while i < mn_len(s) {
+        let d: MnDecoded = mn_decode(s, i);
+        let text: Str = mn_s("");
+        if d.cp == 65533 && d.step == 1 && mn_byte(s, i) >= 128 {
+            text = mn_replacement();
+        } else {
+            text = mn_sub(s, i, d.step);
+        };
+        out.push(MnCp { cp: d.cp, text: text });
+        i = i + d.step;
+    }
+    return out;
+}
+
+fn mn_codepoints(s: Str) -> Vec<Str> {
+    let full: Vec<MnCp> = mn_codepoints_full(s);
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(full) {
+        out.push(full[i].text);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn mn_cp_count(s: Str) -> i64 { return len(mn_codepoints_full(s)); }
+
+// --- grapheme clusters + terminal width (Tui_util face) ---
+
+struct MnRange {
+    a: i64,
+    b: i64,
+}
+
+fn mn_in_ranges(cp: i64, ranges: Vec<MnRange>) -> bool {
+    let lo: i64 = 0;
+    let hi: i64 = len(ranges) - 1;
+    let found: bool = false;
+    while found == false && lo <= hi {
+        let mid: i64 = (lo + hi) / 2;
+        if cp < ranges[mid].a {
+            hi = mid - 1;
+        } else if cp > ranges[mid].b {
+            lo = mid + 1;
+        } else {
+            found = true;
+        };
+    }
+    return found;
+}
+// extend_ranges: 287 ranges transcribed from lib/tui_util.ml
+fn mn_extend_chunk0(v: Vec<MnRange>) -> Vec<MnRange> {
+    v.push(MnRange { a: 768, b: 879 });
+    v.push(MnRange { a: 1155, b: 1161 });
+    v.push(MnRange { a: 1425, b: 1469 });
+    v.push(MnRange { a: 1471, b: 1471 });
+    v.push(MnRange { a: 1473, b: 1474 });
+    v.push(MnRange { a: 1476, b: 1479 });
+    v.push(MnRange { a: 1552, b: 1562 });
+    v.push(MnRange { a: 1611, b: 1631 });
+    v.push(MnRange { a: 1648, b: 1648 });
+    v.push(MnRange { a: 1750, b: 1756 });
+    v.push(MnRange { a: 1759, b: 1764 });
+    v.push(MnRange { a: 1767, b: 1768 });
+    v.push(MnRange { a: 1770, b: 1773 });
+    v.push(MnRange { a: 1809, b: 1809 });
+    v.push(MnRange { a: 1840, b: 1866 });
+    v.push(MnRange { a: 1958, b: 1968 });
+    v.push(MnRange { a: 2027, b: 2035 });
+    v.push(MnRange { a: 2070, b: 2073 });
+    v.push(MnRange { a: 2075, b: 2083 });
+    v.push(MnRange { a: 2085, b: 2087 });
+    v.push(MnRange { a: 2089, b: 2093 });
+    v.push(MnRange { a: 2137, b: 2139 });
+    v.push(MnRange { a: 2259, b: 2306 });
+    v.push(MnRange { a: 2362, b: 2362 });
+    v.push(MnRange { a: 2364, b: 2364 });
+    v.push(MnRange { a: 2369, b: 2376 });
+    v.push(MnRange { a: 2381, b: 2381 });
+    v.push(MnRange { a: 2385, b: 2391 });
+    v.push(MnRange { a: 2402, b: 2403 });
+    v.push(MnRange { a: 2433, b: 2433 });
+    v.push(MnRange { a: 2492, b: 2492 });
+    v.push(MnRange { a: 2497, b: 2500 });
+    v.push(MnRange { a: 2509, b: 2509 });
+    v.push(MnRange { a: 2530, b: 2531 });
+    v.push(MnRange { a: 2561, b: 2562 });
+    v.push(MnRange { a: 2620, b: 2620 });
+    v.push(MnRange { a: 2625, b: 2626 });
+    v.push(MnRange { a: 2631, b: 2632 });
+    v.push(MnRange { a: 2635, b: 2637 });
+    v.push(MnRange { a: 2641, b: 2641 });
+    return v;
+}
+fn mn_extend_chunk1(v: Vec<MnRange>) -> Vec<MnRange> {
+    v.push(MnRange { a: 2672, b: 2673 });
+    v.push(MnRange { a: 2677, b: 2677 });
+    v.push(MnRange { a: 2689, b: 2690 });
+    v.push(MnRange { a: 2748, b: 2748 });
+    v.push(MnRange { a: 2753, b: 2757 });
+    v.push(MnRange { a: 2759, b: 2760 });
+    v.push(MnRange { a: 2765, b: 2765 });
+    v.push(MnRange { a: 2786, b: 2787 });
+    v.push(MnRange { a: 2817, b: 2817 });
+    v.push(MnRange { a: 2876, b: 2876 });
+    v.push(MnRange { a: 2879, b: 2879 });
+    v.push(MnRange { a: 2881, b: 2884 });
+    v.push(MnRange { a: 2893, b: 2893 });
+    v.push(MnRange { a: 2902, b: 2902 });
+    v.push(MnRange { a: 2914, b: 2915 });
+    v.push(MnRange { a: 2946, b: 2946 });
+    v.push(MnRange { a: 3008, b: 3008 });
+    v.push(MnRange { a: 3021, b: 3021 });
+    v.push(MnRange { a: 3072, b: 3072 });
+    v.push(MnRange { a: 3134, b: 3136 });
+    v.push(MnRange { a: 3142, b: 3144 });
+    v.push(MnRange { a: 3146, b: 3149 });
+    v.push(MnRange { a: 3157, b: 3158 });
+    v.push(MnRange { a: 3170, b: 3171 });
+    v.push(MnRange { a: 3201, b: 3201 });
+    v.push(MnRange { a: 3260, b: 3260 });
+    v.push(MnRange { a: 3263, b: 3263 });
+    v.push(MnRange { a: 3270, b: 3270 });
+    v.push(MnRange { a: 3276, b: 3277 });
+    v.push(MnRange { a: 3298, b: 3299 });
+    v.push(MnRange { a: 3329, b: 3329 });
+    v.push(MnRange { a: 3393, b: 3396 });
+    v.push(MnRange { a: 3405, b: 3405 });
+    v.push(MnRange { a: 3426, b: 3427 });
+    v.push(MnRange { a: 3530, b: 3530 });
+    v.push(MnRange { a: 3538, b: 3540 });
+    v.push(MnRange { a: 3542, b: 3542 });
+    v.push(MnRange { a: 3633, b: 3633 });
+    v.push(MnRange { a: 3636, b: 3642 });
+    v.push(MnRange { a: 3655, b: 3662 });
+    return v;
+}
+fn mn_extend_chunk2(v: Vec<MnRange>) -> Vec<MnRange> {
+    v.push(MnRange { a: 3761, b: 3761 });
+    v.push(MnRange { a: 3764, b: 3769 });
+    v.push(MnRange { a: 3771, b: 3772 });
+    v.push(MnRange { a: 3784, b: 3789 });
+    v.push(MnRange { a: 3864, b: 3865 });
+    v.push(MnRange { a: 3893, b: 3893 });
+    v.push(MnRange { a: 3895, b: 3895 });
+    v.push(MnRange { a: 3897, b: 3897 });
+    v.push(MnRange { a: 3953, b: 3966 });
+    v.push(MnRange { a: 3968, b: 3972 });
+    v.push(MnRange { a: 3974, b: 3975 });
+    v.push(MnRange { a: 3981, b: 3991 });
+    v.push(MnRange { a: 3993, b: 4028 });
+    v.push(MnRange { a: 4038, b: 4038 });
+    v.push(MnRange { a: 4141, b: 4144 });
+    v.push(MnRange { a: 4146, b: 4151 });
+    v.push(MnRange { a: 4153, b: 4154 });
+    v.push(MnRange { a: 4157, b: 4158 });
+    v.push(MnRange { a: 4184, b: 4185 });
+    v.push(MnRange { a: 4190, b: 4192 });
+    v.push(MnRange { a: 4209, b: 4212 });
+    v.push(MnRange { a: 4226, b: 4226 });
+    v.push(MnRange { a: 4229, b: 4230 });
+    v.push(MnRange { a: 4237, b: 4237 });
+    v.push(MnRange { a: 4253, b: 4253 });
+    v.push(MnRange { a: 4448, b: 4607 });
+    v.push(MnRange { a: 4957, b: 4959 });
+    v.push(MnRange { a: 5906, b: 5908 });
+    v.push(MnRange { a: 5938, b: 5940 });
+    v.push(MnRange { a: 5970, b: 5971 });
+    v.push(MnRange { a: 6002, b: 6003 });
+    v.push(MnRange { a: 6068, b: 6069 });
+    v.push(MnRange { a: 6071, b: 6077 });
+    v.push(MnRange { a: 6086, b: 6086 });
+    v.push(MnRange { a: 6089, b: 6099 });
+    v.push(MnRange { a: 6109, b: 6109 });
+    v.push(MnRange { a: 6155, b: 6158 });
+    v.push(MnRange { a: 6313, b: 6313 });
+    v.push(MnRange { a: 6432, b: 6434 });
+    v.push(MnRange { a: 6439, b: 6440 });
+    return v;
+}
+fn mn_extend_chunk3(v: Vec<MnRange>) -> Vec<MnRange> {
+    v.push(MnRange { a: 6450, b: 6450 });
+    v.push(MnRange { a: 6457, b: 6459 });
+    v.push(MnRange { a: 6679, b: 6680 });
+    v.push(MnRange { a: 6683, b: 6683 });
+    v.push(MnRange { a: 6742, b: 6742 });
+    v.push(MnRange { a: 6744, b: 6750 });
+    v.push(MnRange { a: 6752, b: 6752 });
+    v.push(MnRange { a: 6754, b: 6754 });
+    v.push(MnRange { a: 6757, b: 6764 });
+    v.push(MnRange { a: 6771, b: 6780 });
+    v.push(MnRange { a: 6783, b: 6783 });
+    v.push(MnRange { a: 6832, b: 6846 });
+    v.push(MnRange { a: 6912, b: 6915 });
+    v.push(MnRange { a: 6964, b: 6964 });
+    v.push(MnRange { a: 6966, b: 6970 });
+    v.push(MnRange { a: 6972, b: 6972 });
+    v.push(MnRange { a: 6978, b: 6978 });
+    v.push(MnRange { a: 7019, b: 7027 });
+    v.push(MnRange { a: 7040, b: 7041 });
+    v.push(MnRange { a: 7074, b: 7077 });
+    v.push(MnRange { a: 7080, b: 7081 });
+    v.push(MnRange { a: 7083, b: 7085 });
+    v.push(MnRange { a: 7142, b: 7142 });
+    v.push(MnRange { a: 7144, b: 7145 });
+    v.push(MnRange { a: 7149, b: 7149 });
+    v.push(MnRange { a: 7151, b: 7153 });
+    v.push(MnRange { a: 7212, b: 7219 });
+    v.push(MnRange { a: 7222, b: 7223 });
+    v.push(MnRange { a: 7376, b: 7378 });
+    v.push(MnRange { a: 7380, b: 7392 });
+    v.push(MnRange { a: 7394, b: 7400 });
+    v.push(MnRange { a: 7405, b: 7405 });
+    v.push(MnRange { a: 7412, b: 7412 });
+    v.push(MnRange { a: 7416, b: 7417 });
+    v.push(MnRange { a: 7616, b: 7669 });
+    v.push(MnRange { a: 7676, b: 7679 });
+    v.push(MnRange { a: 8204, b: 8204 });
+    v.push(MnRange { a: 8400, b: 8432 });
+    v.push(MnRange { a: 11503, b: 11505 });
+    v.push(MnRange { a: 11647, b: 11647 });
+    return v;
+}
+fn mn_extend_chunk4(v: Vec<MnRange>) -> Vec<MnRange> {
+    v.push(MnRange { a: 11744, b: 11775 });
+    v.push(MnRange { a: 12330, b: 12335 });
+    v.push(MnRange { a: 12441, b: 12442 });
+    v.push(MnRange { a: 42607, b: 42610 });
+    v.push(MnRange { a: 42612, b: 42621 });
+    v.push(MnRange { a: 42654, b: 42655 });
+    v.push(MnRange { a: 42736, b: 42737 });
+    v.push(MnRange { a: 43010, b: 43010 });
+    v.push(MnRange { a: 43014, b: 43014 });
+    v.push(MnRange { a: 43019, b: 43019 });
+    v.push(MnRange { a: 43045, b: 43046 });
+    v.push(MnRange { a: 43204, b: 43204 });
+    v.push(MnRange { a: 43232, b: 43249 });
+    v.push(MnRange { a: 43302, b: 43309 });
+    v.push(MnRange { a: 43335, b: 43345 });
+    v.push(MnRange { a: 43392, b: 43394 });
+    v.push(MnRange { a: 43443, b: 43443 });
+    v.push(MnRange { a: 43446, b: 43449 });
+    v.push(MnRange { a: 43452, b: 43452 });
+    v.push(MnRange { a: 43493, b: 43493 });
+    v.push(MnRange { a: 43561, b: 43566 });
+    v.push(MnRange { a: 43569, b: 43570 });
+    v.push(MnRange { a: 43573, b: 43574 });
+    v.push(MnRange { a: 43587, b: 43587 });
+    v.push(MnRange { a: 43596, b: 43596 });
+    v.push(MnRange { a: 43644, b: 43644 });
+    v.push(MnRange { a: 43696, b: 43696 });
+    v.push(MnRange { a: 43698, b: 43700 });
+    v.push(MnRange { a: 43703, b: 43704 });
+    v.push(MnRange { a: 43710, b: 43711 });
+    v.push(MnRange { a: 43713, b: 43713 });
+    v.push(MnRange { a: 43756, b: 43757 });
+    v.push(MnRange { a: 43766, b: 43766 });
+    v.push(MnRange { a: 44005, b: 44005 });
+    v.push(MnRange { a: 44008, b: 44008 });
+    v.push(MnRange { a: 44013, b: 44013 });
+    v.push(MnRange { a: 64286, b: 64286 });
+    v.push(MnRange { a: 65024, b: 65039 });
+    v.push(MnRange { a: 65056, b: 65071 });
+    v.push(MnRange { a: 66045, b: 66045 });
+    return v;
+}
+fn mn_extend_chunk5(v: Vec<MnRange>) -> Vec<MnRange> {
+    v.push(MnRange { a: 66272, b: 66272 });
+    v.push(MnRange { a: 66422, b: 66426 });
+    v.push(MnRange { a: 68097, b: 68099 });
+    v.push(MnRange { a: 68101, b: 68102 });
+    v.push(MnRange { a: 68108, b: 68111 });
+    v.push(MnRange { a: 68152, b: 68154 });
+    v.push(MnRange { a: 68159, b: 68159 });
+    v.push(MnRange { a: 68325, b: 68326 });
+    v.push(MnRange { a: 69633, b: 69633 });
+    v.push(MnRange { a: 69688, b: 69702 });
+    v.push(MnRange { a: 69744, b: 69744 });
+    v.push(MnRange { a: 69747, b: 69748 });
+    v.push(MnRange { a: 69759, b: 69761 });
+    v.push(MnRange { a: 69811, b: 69814 });
+    v.push(MnRange { a: 69817, b: 69818 });
+    v.push(MnRange { a: 69888, b: 69890 });
+    v.push(MnRange { a: 69927, b: 69931 });
+    v.push(MnRange { a: 69933, b: 69940 });
+    v.push(MnRange { a: 70003, b: 70003 });
+    v.push(MnRange { a: 70016, b: 70017 });
+    v.push(MnRange { a: 70070, b: 70078 });
+    v.push(MnRange { a: 70090, b: 70092 });
+    v.push(MnRange { a: 70191, b: 70193 });
+    v.push(MnRange { a: 70196, b: 70196 });
+    v.push(MnRange { a: 70198, b: 70199 });
+    v.push(MnRange { a: 70367, b: 70367 });
+    v.push(MnRange { a: 70371, b: 70378 });
+    v.push(MnRange { a: 70400, b: 70401 });
+    v.push(MnRange { a: 70460, b: 70460 });
+    v.push(MnRange { a: 70464, b: 70464 });
+    v.push(MnRange { a: 70502, b: 70508 });
+    v.push(MnRange { a: 70512, b: 70516 });
+    v.push(MnRange { a: 70712, b: 70719 });
+    v.push(MnRange { a: 70722, b: 70724 });
+    v.push(MnRange { a: 70726, b: 70726 });
+    v.push(MnRange { a: 70835, b: 70840 });
+    v.push(MnRange { a: 70842, b: 70842 });
+    v.push(MnRange { a: 70847, b: 70848 });
+    v.push(MnRange { a: 70850, b: 70851 });
+    v.push(MnRange { a: 71090, b: 71093 });
+    return v;
+}
+fn mn_extend_chunk6(v: Vec<MnRange>) -> Vec<MnRange> {
+    v.push(MnRange { a: 71100, b: 71101 });
+    v.push(MnRange { a: 71103, b: 71104 });
+    v.push(MnRange { a: 71132, b: 71133 });
+    v.push(MnRange { a: 71219, b: 71226 });
+    v.push(MnRange { a: 71229, b: 71229 });
+    v.push(MnRange { a: 71231, b: 71232 });
+    v.push(MnRange { a: 71339, b: 71339 });
+    v.push(MnRange { a: 71341, b: 71341 });
+    v.push(MnRange { a: 71344, b: 71349 });
+    v.push(MnRange { a: 71351, b: 71351 });
+    v.push(MnRange { a: 71453, b: 71455 });
+    v.push(MnRange { a: 71458, b: 71461 });
+    v.push(MnRange { a: 71463, b: 71467 });
+    v.push(MnRange { a: 72193, b: 72202 });
+    v.push(MnRange { a: 72243, b: 72248 });
+    v.push(MnRange { a: 72251, b: 72254 });
+    v.push(MnRange { a: 72263, b: 72263 });
+    v.push(MnRange { a: 72273, b: 72278 });
+    v.push(MnRange { a: 72281, b: 72283 });
+    v.push(MnRange { a: 72330, b: 72342 });
+    v.push(MnRange { a: 72344, b: 72345 });
+    v.push(MnRange { a: 72752, b: 72758 });
+    v.push(MnRange { a: 72760, b: 72765 });
+    v.push(MnRange { a: 72767, b: 72767 });
+    v.push(MnRange { a: 72850, b: 72871 });
+    v.push(MnRange { a: 72874, b: 72880 });
+    v.push(MnRange { a: 72882, b: 72883 });
+    v.push(MnRange { a: 72885, b: 72886 });
+    v.push(MnRange { a: 92912, b: 92916 });
+    v.push(MnRange { a: 92976, b: 92982 });
+    v.push(MnRange { a: 94031, b: 94031 });
+    v.push(MnRange { a: 94095, b: 94098 });
+    v.push(MnRange { a: 94180, b: 94180 });
+    v.push(MnRange { a: 113821, b: 113822 });
+    v.push(MnRange { a: 119143, b: 119145 });
+    v.push(MnRange { a: 119163, b: 119170 });
+    v.push(MnRange { a: 119173, b: 119179 });
+    v.push(MnRange { a: 119210, b: 119213 });
+    v.push(MnRange { a: 119362, b: 119364 });
+    v.push(MnRange { a: 121344, b: 121398 });
+    return v;
+}
+fn mn_extend_chunk7(v: Vec<MnRange>) -> Vec<MnRange> {
+    v.push(MnRange { a: 121403, b: 121452 });
+    v.push(MnRange { a: 121461, b: 121461 });
+    v.push(MnRange { a: 121476, b: 121476 });
+    v.push(MnRange { a: 121499, b: 121503 });
+    v.push(MnRange { a: 121505, b: 121519 });
+    v.push(MnRange { a: 125136, b: 125142 });
+    v.push(MnRange { a: 917760, b: 917999 });
+    return v;
+}
+fn mn_extend_ranges() -> Vec<MnRange> {
+    let v: Vec<MnRange> = Vec::new();
+    v = mn_extend_chunk0(v);
+    v = mn_extend_chunk1(v);
+    v = mn_extend_chunk2(v);
+    v = mn_extend_chunk3(v);
+    v = mn_extend_chunk4(v);
+    v = mn_extend_chunk5(v);
+    v = mn_extend_chunk6(v);
+    v = mn_extend_chunk7(v);
+    return v;
+}
+fn mn_is_extend(cp: i64) -> bool { return mn_in_ranges(cp, mn_extend_ranges()); }
+
+// spacing_mark_ranges: 184 ranges transcribed from lib/tui_util.ml
+fn mn_spacing_mark_chunk0(v: Vec<MnRange>) -> Vec<MnRange> {
+    v.push(MnRange { a: 2307, b: 2307 });
+    v.push(MnRange { a: 2363, b: 2363 });
+    v.push(MnRange { a: 2366, b: 2368 });
+    v.push(MnRange { a: 2377, b: 2380 });
+    v.push(MnRange { a: 2382, b: 2383 });
+    v.push(MnRange { a: 2434, b: 2435 });
+    v.push(MnRange { a: 2494, b: 2496 });
+    v.push(MnRange { a: 2503, b: 2504 });
+    v.push(MnRange { a: 2507, b: 2508 });
+    v.push(MnRange { a: 2519, b: 2519 });
+    v.push(MnRange { a: 2563, b: 2563 });
+    v.push(MnRange { a: 2622, b: 2624 });
+    v.push(MnRange { a: 2691, b: 2691 });
+    v.push(MnRange { a: 2750, b: 2752 });
+    v.push(MnRange { a: 2761, b: 2761 });
+    v.push(MnRange { a: 2763, b: 2764 });
+    v.push(MnRange { a: 2818, b: 2819 });
+    v.push(MnRange { a: 2878, b: 2878 });
+    v.push(MnRange { a: 2880, b: 2880 });
+    v.push(MnRange { a: 2887, b: 2888 });
+    v.push(MnRange { a: 2891, b: 2892 });
+    v.push(MnRange { a: 2903, b: 2903 });
+    v.push(MnRange { a: 3006, b: 3007 });
+    v.push(MnRange { a: 3009, b: 3010 });
+    v.push(MnRange { a: 3014, b: 3016 });
+    v.push(MnRange { a: 3018, b: 3020 });
+    v.push(MnRange { a: 3031, b: 3031 });
+    v.push(MnRange { a: 3073, b: 3075 });
+    v.push(MnRange { a: 3137, b: 3140 });
+    v.push(MnRange { a: 3202, b: 3203 });
+    v.push(MnRange { a: 3262, b: 3262 });
+    v.push(MnRange { a: 3264, b: 3268 });
+    v.push(MnRange { a: 3271, b: 3272 });
+    v.push(MnRange { a: 3274, b: 3275 });
+    v.push(MnRange { a: 3285, b: 3286 });
+    v.push(MnRange { a: 3330, b: 3331 });
+    v.push(MnRange { a: 3390, b: 3392 });
+    v.push(MnRange { a: 3398, b: 3400 });
+    v.push(MnRange { a: 3402, b: 3404 });
+    v.push(MnRange { a: 3415, b: 3415 });
+    return v;
+}
+fn mn_spacing_mark_chunk1(v: Vec<MnRange>) -> Vec<MnRange> {
+    v.push(MnRange { a: 3458, b: 3458 });
+    v.push(MnRange { a: 3530, b: 3530 });
+    v.push(MnRange { a: 3535, b: 3537 });
+    v.push(MnRange { a: 3544, b: 3551 });
+    v.push(MnRange { a: 3570, b: 3571 });
+    v.push(MnRange { a: 3634, b: 3635 });
+    v.push(MnRange { a: 3653, b: 3654 });
+    v.push(MnRange { a: 3762, b: 3763 });
+    v.push(MnRange { a: 3781, b: 3782 });
+    v.push(MnRange { a: 3902, b: 3902 });
+    v.push(MnRange { a: 3903, b: 3903 });
+    v.push(MnRange { a: 3967, b: 3967 });
+    v.push(MnRange { a: 4139, b: 4140 });
+    v.push(MnRange { a: 4145, b: 4145 });
+    v.push(MnRange { a: 4152, b: 4152 });
+    v.push(MnRange { a: 4155, b: 4156 });
+    v.push(MnRange { a: 4182, b: 4183 });
+    v.push(MnRange { a: 4194, b: 4196 });
+    v.push(MnRange { a: 4199, b: 4205 });
+    v.push(MnRange { a: 4227, b: 4228 });
+    v.push(MnRange { a: 4231, b: 4236 });
+    v.push(MnRange { a: 4239, b: 4239 });
+    v.push(MnRange { a: 4250, b: 4252 });
+    v.push(MnRange { a: 6070, b: 6070 });
+    v.push(MnRange { a: 6078, b: 6085 });
+    v.push(MnRange { a: 6087, b: 6088 });
+    v.push(MnRange { a: 6435, b: 6438 });
+    v.push(MnRange { a: 6441, b: 6443 });
+    v.push(MnRange { a: 6448, b: 6449 });
+    v.push(MnRange { a: 6451, b: 6456 });
+    v.push(MnRange { a: 6576, b: 6592 });
+    v.push(MnRange { a: 6600, b: 6601 });
+    v.push(MnRange { a: 6681, b: 6682 });
+    v.push(MnRange { a: 6741, b: 6741 });
+    v.push(MnRange { a: 6743, b: 6743 });
+    v.push(MnRange { a: 6753, b: 6753 });
+    v.push(MnRange { a: 6755, b: 6756 });
+    v.push(MnRange { a: 6765, b: 6770 });
+    v.push(MnRange { a: 6916, b: 6916 });
+    v.push(MnRange { a: 6965, b: 6965 });
+    return v;
+}
+fn mn_spacing_mark_chunk2(v: Vec<MnRange>) -> Vec<MnRange> {
+    v.push(MnRange { a: 6971, b: 6971 });
+    v.push(MnRange { a: 6973, b: 6977 });
+    v.push(MnRange { a: 6979, b: 6980 });
+    v.push(MnRange { a: 7042, b: 7042 });
+    v.push(MnRange { a: 7073, b: 7073 });
+    v.push(MnRange { a: 7078, b: 7079 });
+    v.push(MnRange { a: 7082, b: 7082 });
+    v.push(MnRange { a: 7143, b: 7143 });
+    v.push(MnRange { a: 7146, b: 7148 });
+    v.push(MnRange { a: 7150, b: 7150 });
+    v.push(MnRange { a: 7154, b: 7155 });
+    v.push(MnRange { a: 7204, b: 7211 });
+    v.push(MnRange { a: 7220, b: 7221 });
+    v.push(MnRange { a: 7393, b: 7393 });
+    v.push(MnRange { a: 7415, b: 7415 });
+    v.push(MnRange { a: 12334, b: 12335 });
+    v.push(MnRange { a: 42888, b: 42888 });
+    v.push(MnRange { a: 43043, b: 43044 });
+    v.push(MnRange { a: 43047, b: 43047 });
+    v.push(MnRange { a: 43136, b: 43137 });
+    v.push(MnRange { a: 43188, b: 43203 });
+    v.push(MnRange { a: 43346, b: 43347 });
+    v.push(MnRange { a: 43395, b: 43395 });
+    v.push(MnRange { a: 43444, b: 43445 });
+    v.push(MnRange { a: 43450, b: 43451 });
+    v.push(MnRange { a: 43454, b: 43456 });
+    v.push(MnRange { a: 43494, b: 43494 });
+    v.push(MnRange { a: 43567, b: 43568 });
+    v.push(MnRange { a: 43571, b: 43572 });
+    v.push(MnRange { a: 43584, b: 43586 });
+    v.push(MnRange { a: 43643, b: 43643 });
+    v.push(MnRange { a: 43697, b: 43697 });
+    v.push(MnRange { a: 43701, b: 43702 });
+    v.push(MnRange { a: 43705, b: 43709 });
+    v.push(MnRange { a: 43712, b: 43712 });
+    v.push(MnRange { a: 43714, b: 43714 });
+    v.push(MnRange { a: 43739, b: 43741 });
+    v.push(MnRange { a: 44003, b: 44004 });
+    v.push(MnRange { a: 44006, b: 44007 });
+    v.push(MnRange { a: 44009, b: 44010 });
+    return v;
+}
+fn mn_spacing_mark_chunk3(v: Vec<MnRange>) -> Vec<MnRange> {
+    v.push(MnRange { a: 44012, b: 44012 });
+    v.push(MnRange { a: 69635, b: 69635 });
+    v.push(MnRange { a: 69762, b: 69762 });
+    v.push(MnRange { a: 69808, b: 69810 });
+    v.push(MnRange { a: 69815, b: 69816 });
+    v.push(MnRange { a: 69891, b: 69891 });
+    v.push(MnRange { a: 70018, b: 70018 });
+    v.push(MnRange { a: 70067, b: 70069 });
+    v.push(MnRange { a: 70079, b: 70080 });
+    v.push(MnRange { a: 70082, b: 70083 });
+    v.push(MnRange { a: 70089, b: 70089 });
+    v.push(MnRange { a: 70094, b: 70095 });
+    v.push(MnRange { a: 70188, b: 70190 });
+    v.push(MnRange { a: 70194, b: 70195 });
+    v.push(MnRange { a: 70197, b: 70197 });
+    v.push(MnRange { a: 70368, b: 70370 });
+    v.push(MnRange { a: 70402, b: 70403 });
+    v.push(MnRange { a: 70461, b: 70462 });
+    v.push(MnRange { a: 70463, b: 70463 });
+    v.push(MnRange { a: 70465, b: 70472 });
+    v.push(MnRange { a: 70475, b: 70476 });
+    v.push(MnRange { a: 70487, b: 70487 });
+    v.push(MnRange { a: 70493, b: 70497 });
+    v.push(MnRange { a: 70709, b: 70711 });
+    v.push(MnRange { a: 70720, b: 70721 });
+    v.push(MnRange { a: 70725, b: 70725 });
+    v.push(MnRange { a: 70833, b: 70834 });
+    v.push(MnRange { a: 70841, b: 70841 });
+    v.push(MnRange { a: 70843, b: 70846 });
+    v.push(MnRange { a: 70849, b: 70849 });
+    v.push(MnRange { a: 71087, b: 71089 });
+    v.push(MnRange { a: 71096, b: 71099 });
+    v.push(MnRange { a: 71102, b: 71102 });
+    v.push(MnRange { a: 71105, b: 71131 });
+    v.push(MnRange { a: 71216, b: 71218 });
+    v.push(MnRange { a: 71227, b: 71228 });
+    v.push(MnRange { a: 71230, b: 71230 });
+    v.push(MnRange { a: 71235, b: 71235 });
+    v.push(MnRange { a: 71245, b: 71245 });
+    v.push(MnRange { a: 71350, b: 71350 });
+    return v;
+}
+fn mn_spacing_mark_chunk4(v: Vec<MnRange>) -> Vec<MnRange> {
+    v.push(MnRange { a: 71424, b: 71425 });
+    v.push(MnRange { a: 71428, b: 71428 });
+    v.push(MnRange { a: 71456, b: 71457 });
+    v.push(MnRange { a: 71462, b: 71462 });
+    v.push(MnRange { a: 72203, b: 72242 });
+    v.push(MnRange { a: 72249, b: 72250 });
+    v.push(MnRange { a: 72255, b: 72262 });
+    v.push(MnRange { a: 72264, b: 72266 });
+    v.push(MnRange { a: 72279, b: 72280 });
+    v.push(MnRange { a: 72284, b: 72323 });
+    v.push(MnRange { a: 72326, b: 72329 });
+    v.push(MnRange { a: 72343, b: 72343 });
+    v.push(MnRange { a: 72748, b: 72751 });
+    v.push(MnRange { a: 72766, b: 72766 });
+    v.push(MnRange { a: 72768, b: 72773 });
+    v.push(MnRange { a: 72784, b: 72812 });
+    v.push(MnRange { a: 72850, b: 72850 });
+    v.push(MnRange { a: 92981, b: 92981 });
+    v.push(MnRange { a: 94033, b: 94078 });
+    v.push(MnRange { a: 94099, b: 94111 });
+    v.push(MnRange { a: 94179, b: 94179 });
+    v.push(MnRange { a: 113823, b: 113823 });
+    v.push(MnRange { a: 119141, b: 119142 });
+    v.push(MnRange { a: 119149, b: 119154 });
+    return v;
+}
+fn mn_spacing_mark_ranges() -> Vec<MnRange> {
+    let v: Vec<MnRange> = Vec::new();
+    v = mn_spacing_mark_chunk0(v);
+    v = mn_spacing_mark_chunk1(v);
+    v = mn_spacing_mark_chunk2(v);
+    v = mn_spacing_mark_chunk3(v);
+    v = mn_spacing_mark_chunk4(v);
+    return v;
+}
+fn mn_is_spacing_mark(cp: i64) -> bool { return mn_in_ranges(cp, mn_spacing_mark_ranges()); }
+
+// prepend_ranges: 19 ranges transcribed from lib/tui_util.ml
+fn mn_prepend_chunk0(v: Vec<MnRange>) -> Vec<MnRange> {
+    v.push(MnRange { a: 1536, b: 1541 });
+    v.push(MnRange { a: 1757, b: 1757 });
+    v.push(MnRange { a: 1807, b: 1807 });
+    v.push(MnRange { a: 2192, b: 2193 });
+    v.push(MnRange { a: 2274, b: 2274 });
+    v.push(MnRange { a: 3406, b: 3406 });
+    v.push(MnRange { a: 68102, b: 68107 });
+    v.push(MnRange { a: 68117, b: 68117 });
+    v.push(MnRange { a: 68152, b: 68154 });
+    v.push(MnRange { a: 68159, b: 68159 });
+    v.push(MnRange { a: 68325, b: 68326 });
+    v.push(MnRange { a: 69821, b: 69821 });
+    v.push(MnRange { a: 69837, b: 69837 });
+    v.push(MnRange { a: 70080, b: 70080 });
+    v.push(MnRange { a: 70082, b: 70085 });
+    v.push(MnRange { a: 70089, b: 70089 });
+    v.push(MnRange { a: 70096, b: 70096 });
+    v.push(MnRange { a: 113824, b: 113827 });
+    v.push(MnRange { a: 119155, b: 119162 });
+    return v;
+}
+fn mn_prepend_ranges() -> Vec<MnRange> {
+    let v: Vec<MnRange> = Vec::new();
+    v = mn_prepend_chunk0(v);
+    return v;
+}
+fn mn_is_prepend(cp: i64) -> bool { return mn_in_ranges(cp, mn_prepend_ranges()); }
+
+// extended_pictographic_ranges: 30 ranges transcribed from lib/tui_util.ml
+fn mn_extended_pictographic_chunk0(v: Vec<MnRange>) -> Vec<MnRange> {
+    v.push(MnRange { a: 169, b: 169 });
+    v.push(MnRange { a: 174, b: 174 });
+    v.push(MnRange { a: 8252, b: 8252 });
+    v.push(MnRange { a: 8265, b: 8265 });
+    v.push(MnRange { a: 8482, b: 8482 });
+    v.push(MnRange { a: 8505, b: 8505 });
+    v.push(MnRange { a: 8596, b: 8601 });
+    v.push(MnRange { a: 8617, b: 8618 });
+    v.push(MnRange { a: 8986, b: 8987 });
+    v.push(MnRange { a: 9000, b: 9000 });
+    v.push(MnRange { a: 9096, b: 9096 });
+    v.push(MnRange { a: 9167, b: 9167 });
+    v.push(MnRange { a: 9193, b: 9203 });
+    v.push(MnRange { a: 9208, b: 9210 });
+    v.push(MnRange { a: 9410, b: 9410 });
+    v.push(MnRange { a: 9642, b: 9643 });
+    v.push(MnRange { a: 9654, b: 9654 });
+    v.push(MnRange { a: 9664, b: 9664 });
+    v.push(MnRange { a: 9723, b: 9726 });
+    v.push(MnRange { a: 9728, b: 10175 });
+    v.push(MnRange { a: 10548, b: 10549 });
+    v.push(MnRange { a: 11013, b: 11015 });
+    v.push(MnRange { a: 11035, b: 11036 });
+    v.push(MnRange { a: 11088, b: 11088 });
+    v.push(MnRange { a: 11093, b: 11093 });
+    v.push(MnRange { a: 12336, b: 12336 });
+    v.push(MnRange { a: 12349, b: 12349 });
+    v.push(MnRange { a: 12951, b: 12951 });
+    v.push(MnRange { a: 12953, b: 12953 });
+    v.push(MnRange { a: 126976, b: 129791 });
+    return v;
+}
+fn mn_extended_pictographic_ranges() -> Vec<MnRange> {
+    let v: Vec<MnRange> = Vec::new();
+    v = mn_extended_pictographic_chunk0(v);
+    return v;
+}
+fn mn_is_extended_pictographic(cp: i64) -> bool { return mn_in_ranges(cp, mn_extended_pictographic_ranges()); }
+
+// wide_ranges: 108 ranges transcribed from lib/tui_util.ml
+fn mn_wide_chunk0(v: Vec<MnRange>) -> Vec<MnRange> {
+    v.push(MnRange { a: 4352, b: 4447 });
+    v.push(MnRange { a: 8986, b: 8987 });
+    v.push(MnRange { a: 9001, b: 9002 });
+    v.push(MnRange { a: 9193, b: 9196 });
+    v.push(MnRange { a: 9200, b: 9200 });
+    v.push(MnRange { a: 9203, b: 9203 });
+    v.push(MnRange { a: 9725, b: 9726 });
+    v.push(MnRange { a: 9748, b: 9749 });
+    v.push(MnRange { a: 9800, b: 9811 });
+    v.push(MnRange { a: 9855, b: 9855 });
+    v.push(MnRange { a: 9875, b: 9875 });
+    v.push(MnRange { a: 9889, b: 9889 });
+    v.push(MnRange { a: 9898, b: 9899 });
+    v.push(MnRange { a: 9917, b: 9918 });
+    v.push(MnRange { a: 9924, b: 9925 });
+    v.push(MnRange { a: 9934, b: 9934 });
+    v.push(MnRange { a: 9940, b: 9940 });
+    v.push(MnRange { a: 9962, b: 9962 });
+    v.push(MnRange { a: 9970, b: 9971 });
+    v.push(MnRange { a: 9973, b: 9973 });
+    v.push(MnRange { a: 9978, b: 9978 });
+    v.push(MnRange { a: 9981, b: 9981 });
+    v.push(MnRange { a: 9989, b: 9989 });
+    v.push(MnRange { a: 9994, b: 9995 });
+    v.push(MnRange { a: 10024, b: 10024 });
+    v.push(MnRange { a: 10060, b: 10060 });
+    v.push(MnRange { a: 10062, b: 10062 });
+    v.push(MnRange { a: 10067, b: 10069 });
+    v.push(MnRange { a: 10071, b: 10071 });
+    v.push(MnRange { a: 10133, b: 10135 });
+    v.push(MnRange { a: 10160, b: 10160 });
+    v.push(MnRange { a: 10175, b: 10175 });
+    v.push(MnRange { a: 11035, b: 11036 });
+    v.push(MnRange { a: 11088, b: 11088 });
+    v.push(MnRange { a: 11093, b: 11093 });
+    v.push(MnRange { a: 11904, b: 12350 });
+    v.push(MnRange { a: 12353, b: 13311 });
+    v.push(MnRange { a: 13312, b: 19903 });
+    v.push(MnRange { a: 19968, b: 40959 });
+    v.push(MnRange { a: 40960, b: 42191 });
+    return v;
+}
+fn mn_wide_chunk1(v: Vec<MnRange>) -> Vec<MnRange> {
+    v.push(MnRange { a: 44032, b: 55203 });
+    v.push(MnRange { a: 63744, b: 64255 });
+    v.push(MnRange { a: 65040, b: 65049 });
+    v.push(MnRange { a: 65072, b: 65106 });
+    v.push(MnRange { a: 65108, b: 65126 });
+    v.push(MnRange { a: 65128, b: 65131 });
+    v.push(MnRange { a: 65280, b: 65376 });
+    v.push(MnRange { a: 65504, b: 65510 });
+    v.push(MnRange { a: 94176, b: 94180 });
+    v.push(MnRange { a: 94208, b: 100343 });
+    v.push(MnRange { a: 100352, b: 101589 });
+    v.push(MnRange { a: 101632, b: 101640 });
+    v.push(MnRange { a: 110576, b: 110579 });
+    v.push(MnRange { a: 110581, b: 110587 });
+    v.push(MnRange { a: 110589, b: 110590 });
+    v.push(MnRange { a: 110592, b: 110930 });
+    v.push(MnRange { a: 110948, b: 110951 });
+    v.push(MnRange { a: 110960, b: 111355 });
+    v.push(MnRange { a: 126980, b: 126980 });
+    v.push(MnRange { a: 127183, b: 127183 });
+    v.push(MnRange { a: 127374, b: 127374 });
+    v.push(MnRange { a: 127377, b: 127386 });
+    v.push(MnRange { a: 127488, b: 127490 });
+    v.push(MnRange { a: 127504, b: 127547 });
+    v.push(MnRange { a: 127552, b: 127560 });
+    v.push(MnRange { a: 127568, b: 127569 });
+    v.push(MnRange { a: 127584, b: 127589 });
+    v.push(MnRange { a: 127744, b: 127776 });
+    v.push(MnRange { a: 127789, b: 127797 });
+    v.push(MnRange { a: 127799, b: 127868 });
+    v.push(MnRange { a: 127870, b: 127891 });
+    v.push(MnRange { a: 127904, b: 127946 });
+    v.push(MnRange { a: 127951, b: 127955 });
+    v.push(MnRange { a: 127968, b: 127984 });
+    v.push(MnRange { a: 127988, b: 127988 });
+    v.push(MnRange { a: 127992, b: 128062 });
+    v.push(MnRange { a: 128064, b: 128064 });
+    v.push(MnRange { a: 128066, b: 128252 });
+    v.push(MnRange { a: 128255, b: 128317 });
+    v.push(MnRange { a: 128331, b: 128334 });
+    return v;
+}
+fn mn_wide_chunk2(v: Vec<MnRange>) -> Vec<MnRange> {
+    v.push(MnRange { a: 128336, b: 128359 });
+    v.push(MnRange { a: 128378, b: 128378 });
+    v.push(MnRange { a: 128405, b: 128406 });
+    v.push(MnRange { a: 128420, b: 128420 });
+    v.push(MnRange { a: 128507, b: 128591 });
+    v.push(MnRange { a: 128640, b: 128709 });
+    v.push(MnRange { a: 128716, b: 128716 });
+    v.push(MnRange { a: 128720, b: 128722 });
+    v.push(MnRange { a: 128725, b: 128727 });
+    v.push(MnRange { a: 128732, b: 128735 });
+    v.push(MnRange { a: 128747, b: 128748 });
+    v.push(MnRange { a: 128756, b: 128764 });
+    v.push(MnRange { a: 128992, b: 129003 });
+    v.push(MnRange { a: 129008, b: 129008 });
+    v.push(MnRange { a: 129292, b: 129338 });
+    v.push(MnRange { a: 129340, b: 129349 });
+    v.push(MnRange { a: 129351, b: 129535 });
+    v.push(MnRange { a: 129648, b: 129652 });
+    v.push(MnRange { a: 129656, b: 129660 });
+    v.push(MnRange { a: 129664, b: 129670 });
+    v.push(MnRange { a: 129680, b: 129708 });
+    v.push(MnRange { a: 129712, b: 129722 });
+    v.push(MnRange { a: 129728, b: 129733 });
+    v.push(MnRange { a: 129744, b: 129753 });
+    v.push(MnRange { a: 129760, b: 129767 });
+    v.push(MnRange { a: 129776, b: 129782 });
+    v.push(MnRange { a: 131072, b: 196605 });
+    v.push(MnRange { a: 196608, b: 262141 });
+    return v;
+}
+fn mn_wide_ranges() -> Vec<MnRange> {
+    let v: Vec<MnRange> = Vec::new();
+    v = mn_wide_chunk0(v);
+    v = mn_wide_chunk1(v);
+    v = mn_wide_chunk2(v);
+    return v;
+}
+fn mn_is_wide(cp: i64) -> bool { return mn_in_ranges(cp, mn_wide_ranges()); }
+
+fn mn_is_control(cp: i64) -> bool {
+    if cp < 32 && cp != 13 && cp != 10 { return true; };
+    if cp >= 127 && cp <= 159 { return true; };
+    if cp == 173 || cp == 1564 || cp == 6158 { return true; };
+    if cp == 8203 { return true; };
+    if cp >= 8206 && cp <= 8207 { return true; };
+    if cp >= 8234 && cp <= 8238 { return true; };
+    if cp >= 8288 && cp <= 8292 { return true; };
+    if cp >= 8294 && cp <= 8303 { return true; };
+    if cp == 65279 { return true; };
+    if cp >= 65520 && cp <= 65531 { return true; };
+    return false;
+}
+
+fn mn_is_virama(cp: i64) -> bool {
+    let list: Vec<i64> = Vec::new();
+    list.push(2381); list.push(2509); list.push(2637); list.push(2765);
+    list.push(2893); list.push(3021); list.push(3149); list.push(3277);
+    list.push(3405); list.push(3530); list.push(4153); list.push(6097);
+    list.push(6099); list.push(6981); list.push(43339); list.push(43392);
+    list.push(43766); list.push(3769); list.push(3770); list.push(69817);
+    list.push(69939); list.push(70080); list.push(70209); list.push(71458);
+    list.push(68199); list.push(72255); list.push(92789);
+    let i: i64 = 0;
+    let found: bool = false;
+    while i < len(list) && found == false {
+        if list[i] == cp { found = true; };
+        i = i + 1;
+    }
+    return found;
+}
+
+// jamo classes: 0=L 1=V 2=T 3=LV 4=LVT 5=Other
+fn mn_jamo_class(cp: i64) -> i64 {
+    if (cp >= 4352 && cp <= 4447) || (cp >= 43360 && cp <= 43388) { return 0; };
+    if (cp >= 4448 && cp <= 4607) || (cp >= 55216 && cp <= 55238) { return 1; };
+    if (cp >= 4520 && cp <= 4607) || (cp >= 55291 && cp <= 55295) { return 2; };
+    if cp >= 44032 && cp <= 55203 {
+        if (cp - 44032) % 28 == 0 { return 3; };
+        return 4;
+    };
+    return 5;
+}
+
+fn mn_ri_run_before(cps: &Vec<MnCp>, i: i64) -> i64 {
+    let j: i64 = i - 1;
+    let count: i64 = 0;
+    let done: bool = false;
+    while done == false {
+        if j < 0 {
+            done = true;
+        } else if cps[j].cp >= 127462 && cps[j].cp <= 127487 {
+            count = count + 1;
+            j = j - 1;
+        } else {
+            done = true;
+        };
+    }
+    return count;
+}
+
+fn mn_emoji_zwj_before(cps: &Vec<MnCp>, i: i64) -> bool {
+    if i < 2 { return false; };
+    if cps[i - 1].cp != 8205 { return false; };
+    let j: i64 = i - 2;
+    let result: bool = false;
+    let done: bool = false;
+    while done == false {
+        if j < 0 {
+            done = true;
+        } else if mn_is_extend(cps[j].cp) {
+            j = j - 1;
+        } else {
+            result = mn_is_extended_pictographic(cps[j].cp);
+            done = true;
+        };
+    }
+    return result;
+}
+
+fn mn_break_before(cps: &Vec<MnCp>, i: i64) -> bool {
+    if i == 0 { return true; };
+    let prev: i64 = cps[i - 1].cp;
+    let cp: i64 = cps[i].cp;
+    if prev == 13 && cp == 10 { return false; };
+    if prev == 13 || prev == 10 || mn_is_control(prev) { return true; };
+    if cp == 13 || cp == 10 || mn_is_control(cp) { return true; };
+    let jp: i64 = mn_jamo_class(prev);
+    let jc: i64 = mn_jamo_class(cp);
+    if jp == 0 && (jc == 0 || jc == 1 || jc == 3 || jc == 4) { return false; };
+    if (jp == 3 || jp == 1) && (jc == 1 || jc == 2) { return false; };
+    if (jp == 4 || jp == 2) && jc == 2 { return false; };
+    if mn_is_extend(cp) || cp == 8205 { return false; };
+    if mn_is_spacing_mark(cp) { return false; };
+    if mn_is_prepend(prev) { return false; };
+    if mn_is_virama(prev) { return false; };
+    if mn_is_extend(prev) && i >= 2 && mn_is_virama(cps[i - 2].cp) { return false; };
+    if mn_emoji_zwj_before(cps, i) && mn_is_extended_pictographic(cp) { return false; };
+    if cp >= 127462 && cp <= 127487 && prev >= 127462 && prev <= 127487
+        && mn_ri_run_before(cps, i) % 2 == 1 { return false; };
+    return true;
+}
+
+fn mn_graphemes(s: Str) -> Vec<Str> {
+    let cps: Vec<MnCp> = mn_codepoints_full(s);
+    let clusters: Vec<Str> = Vec::new();
+    let current: Str = mn_s("");
+    let i: i64 = 0;
+    while i < len(cps) {
+        if mn_break_before(&cps, i) && current.len > 0 {
+            clusters.push(current);
+            current = mn_s("");
+        };
+        current = str_cat(current, cps[i].text);
+        i = i + 1;
+    }
+    if current.len > 0 { clusters.push(current); };
+    return clusters;
+}
+
+fn mn_cp_width(cp: i64) -> i64 {
+    if cp < 768 {
+        if cp == 0 || mn_is_control(cp) { return 0; };
+        return 1;
+    };
+    if cp >= 19968 && cp <= 40959 { return 2; };
+    if cp == 8205 || cp == 8204 || mn_is_control(cp) { return 0; };
+    if mn_is_extend(cp) { return 0; };
+    if cp >= 4448 && cp <= 4607 { return 0; };
+    if mn_is_wide(cp) { return 2; };
+    if cp == 10697 { return 2; };
+    return 1;
+}
+
+fn mn_grapheme_width(g: Str) -> i64 {
+    let cps: Vec<MnCp> = mn_codepoints_full(g);
+    let has_zwj: bool = false;
+    let has_keycap: bool = false;
+    let has_vs16: bool = false;
+    let has_ri: bool = false;
+    let has_picto: bool = false;
+    let sum: i64 = 0;
+    let i: i64 = 0;
+    while i < len(cps) {
+        let cp: i64 = cps[i].cp;
+        if cp == 8205 { has_zwj = true; };
+        if cp == 8419 { has_keycap = true; };
+        if cp == 65039 { has_vs16 = true; };
+        if cp >= 127462 && cp <= 127487 { has_ri = true; };
+        if mn_is_extended_pictographic(cp) { has_picto = true; };
+        sum = sum + mn_cp_width(cp);
+        i = i + 1;
+    }
+    if has_zwj { return 2; };
+    if has_keycap { return 2; };
+    if has_vs16 {
+        if has_picto { return 2; };
+        return sum;
+    };
+    if has_ri { return 2; };
+    return sum;
+}
+
+fn mn_strip_ansi(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let n: i64 = mn_len(s);
+    let i: i64 = 0;
+    while i < n {
+        if mn_byte(s, i) == 27 && i + 1 < n && mn_byte(s, i + 1) == 91 {
+            let j: i64 = i + 2;
+            let done: bool = false;
+            while done == false {
+                if j >= n {
+                    done = true;
+                    i = j;
+                } else {
+                    let c: i64 = mn_byte(s, j);
+                    if c >= 64 && c <= 126 {
+                        i = j + 1;
+                        done = true;
+                    } else {
+                        j = j + 1;
+                    };
+                };
+            }
+        } else if mn_byte(s, i) == 27 && i + 1 < n && mn_byte(s, i + 1) == 93 {
+            let j: i64 = i + 2;
+            let done: bool = false;
+            while done == false {
+                if j >= n {
+                    done = true;
+                    i = j;
+                } else if mn_byte(s, j) == 7 {
+                    i = j + 1;
+                    done = true;
+                } else if mn_byte(s, j) == 27 && j + 1 < n && mn_byte(s, j + 1) == 92 {
+                    i = j + 2;
+                    done = true;
+                } else {
+                    j = j + 1;
+                };
+            }
+        } else {
+            out.push(mn_byte(s, i) as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn mn_string_width(s: Str) -> i64 {
+    let n: i64 = mn_len(s);
+    let i: i64 = 0;
+    let acc: i64 = 0;
+    let special: bool = false;
+    while i < n && special == false {
+        if mn_byte(s, i) == 27 && i + 1 < n && mn_byte(s, i + 1) == 91 {
+            let j: i64 = i + 2;
+            let done: bool = false;
+            while done == false {
+                if j >= n {
+                    i = j;
+                    done = true;
+                } else {
+                    let c: i64 = mn_byte(s, j);
+                    if c >= 64 && c <= 126 {
+                        i = j + 1;
+                        done = true;
+                    } else {
+                        j = j + 1;
+                    };
+                };
+            }
+        } else if mn_byte(s, i) == 27 && i + 1 < n && mn_byte(s, i + 1) == 93 {
+            let j: i64 = i + 2;
+            let done: bool = false;
+            while done == false {
+                if j >= n {
+                    i = j;
+                    done = true;
+                } else if mn_byte(s, j) == 7 {
+                    i = j + 1;
+                    done = true;
+                } else if mn_byte(s, j) == 27 && j + 1 < n && mn_byte(s, j + 1) == 92 {
+                    i = j + 2;
+                    done = true;
+                } else {
+                    j = j + 1;
+                };
+            }
+        } else {
+            let d: MnDecoded = mn_decode(s, i);
+            if d.cp == 8205 || d.cp == 8419 || d.cp == 65039
+                || (d.cp >= 127462 && d.cp <= 127487) {
+                special = true;
+            } else {
+                acc = acc + mn_cp_width(d.cp);
+                i = i + d.step;
+            };
+        };
+    }
+    if special {
+        let gs: Vec<Str> = mn_graphemes(mn_strip_ansi(s));
+        let total: i64 = 0;
+        let k: i64 = 0;
+        while k < len(gs) {
+            total = total + mn_grapheme_width(gs[k]);
+            k = k + 1;
+        }
+        return total;
+    };
+    return acc;
+}
+
+fn mn_take_width(s: Str, width: i64) -> Str {
+    if width <= 0 { return mn_s(""); };
+    if mn_string_width(s) <= width { return s; };
+    let n: i64 = mn_len(s);
+    let out: Vec<u8> = Vec::new();
+    let used: i64 = 0;
+    let saw_escape: bool = false;
+    let stopped: bool = false;
+    let i: i64 = 0;
+    while stopped == false && i < n {
+        if mn_byte(s, i) == 27 && i + 1 < n && mn_byte(s, i + 1) == 91 {
+            let j: i64 = i + 2;
+            while j < n && (mn_byte(s, j) < 64 || mn_byte(s, j) > 126) { j = j + 1; }
+            let stop: i64 = j + 1;
+            if stop > n { stop = n; };
+            let k: i64 = i;
+            while k < stop {
+                out.push(mn_byte(s, k) as u8);
+                k = k + 1;
+            }
+            saw_escape = true;
+            i = stop;
+        } else if mn_byte(s, i) == 27 && i + 1 < n && mn_byte(s, i + 1) == 93 {
+            let j: i64 = i + 2;
+            while j < n && mn_byte(s, j) != 7
+                && (mn_byte(s, j) != 27 || j + 1 >= n || mn_byte(s, j + 1) != 92) {
+                j = j + 1;
+            }
+            let stop: i64 = 0;
+            if j < n && mn_byte(s, j) == 27 { stop = j + 2; } else { stop = j + 1; };
+            if stop > n { stop = n; };
+            let k: i64 = i;
+            while k < stop {
+                out.push(mn_byte(s, k) as u8);
+                k = k + 1;
+            }
+            saw_escape = true;
+            i = stop;
+        } else {
+            let j: i64 = i;
+            while j < n && mn_byte(s, j) != 27 { j = j + 1; }
+            let run: Str = mn_sub(s, i, j - i);
+            let gs: Vec<Str> = mn_graphemes(run);
+            let gi: i64 = 0;
+            let gdone: bool = false;
+            while gi < len(gs) && gdone == false {
+                let next: i64 = mn_string_width(gs[gi]);
+                if used + next > width {
+                    stopped = true;
+                    gdone = true;
+                } else {
+                    let g: Str = gs[gi];
+                    let k: i64 = 0;
+                    while k < mn_len(g) {
+                        out.push(mn_byte(g, k) as u8);
+                        k = k + 1;
+                    }
+                    used = used + next;
+                    gi = gi + 1;
+                };
+            }
+            i = j;
+        };
+    }
+    if saw_escape {
+        out.push(27); out.push(91); out.push(48); out.push(109);
+    };
+    return str_from_vec(out);
+}
+
+struct MnRow {
+    start: i64,
+    stop: i64,
+}
+
+struct MnGPos {
+    pos: i64,
+    g: Str,
+}
+
+fn mn_wrap_line(text: Str, ls: i64, le: i64, width: i64, rows: Vec<MnRow>) -> Vec<MnRow> {
+    let gs_text: Vec<Str> = mn_graphemes(mn_sub(text, ls, le - ls));
+    let gs: Vec<MnGPos> = Vec::new();
+    let pos: i64 = ls;
+    let gi: i64 = 0;
+    while gi < len(gs_text) {
+        gs.push(MnGPos { pos: pos, g: gs_text[gi] });
+        pos = pos + mn_len(gs_text[gi]);
+        gi = gi + 1;
+    }
+    let row_start: i64 = ls;
+    let row_w: i64 = 0;
+    let last_break: i64 = ls;
+    let idx: i64 = 0;
+    let done: bool = false;
+    while done == false {
+        if idx >= len(gs) {
+            rows.push(MnRow { start: row_start, stop: le });
+            done = true;
+        } else {
+            let p: i64 = gs[idx].pos;
+            let g: Str = gs[idx].g;
+            let w: i64 = mn_grapheme_width(g);
+            if row_w + w > width && p > row_start {
+                if last_break > row_start && last_break <= p {
+                    rows.push(MnRow { start: row_start, stop: last_break });
+                    row_start = last_break;
+                    row_w = mn_string_width(mn_sub(text, row_start, p - row_start));
+                    last_break = row_start;
+                } else {
+                    rows.push(MnRow { start: row_start, stop: p });
+                    row_start = p;
+                    row_w = 0;
+                    last_break = p;
+                };
+            } else {
+                row_w = row_w + w;
+                if mn_eq(g, mn_s(" ")) { last_break = p + 1; };
+                idx = idx + 1;
+            };
+        };
+    }
+    return rows;
+}
+
+fn mn_wrap_rows(width_in: i64, text: Str) -> Vec<MnRow> {
+    let width: i64 = width_in;
+    if width < 1 { width = 1; };
+    let n: i64 = mn_len(text);
+    let rows: Vec<MnRow> = Vec::new();
+    let ls: i64 = 0;
+    let done: bool = false;
+    while done == false {
+        if ls > n {
+            done = true;
+        } else {
+            let nl: i64 = str_find_byte(text, ls as u64, 10);
+            let le: i64 = n;
+            if nl >= 0 { le = nl; };
+            rows = mn_wrap_line(text, ls, le, width, rows);
+            if le < n { ls = le + 1; } else { done = true; };
+        };
+    }
+    return rows;
+}
+
+struct MnCursorPos {
+    row: i64,
+    col: i64,
+}
+
+fn mn_wrap_cursor(width_in: i64, text: Str, cursor_in: i64) -> MnCursorPos {
+    let width: i64 = width_in;
+    if width < 1 { width = 1; };
+    let cursor: i64 = cursor_in;
+    if cursor < 0 { cursor = 0; };
+    if cursor > mn_len(text) { cursor = mn_len(text); };
+    let rows: Vec<MnRow> = mn_wrap_rows(width, text);
+    let index: i64 = 0;
+    let result: MnCursorPos = MnCursorPos { row: 0, col: 0 };
+    let done: bool = false;
+    while done == false {
+        if index >= len(rows) {
+            done = true;
+        } else {
+            let start: i64 = rows[index].start;
+            let stop: i64 = rows[index].stop;
+            let next_start: i64 = mn_len(text) + 1;
+            let is_last: bool = index + 1 >= len(rows);
+            if is_last == false { next_start = rows[index + 1].start; };
+            if cursor < next_start || is_last {
+                let upto: i64 = cursor;
+                if upto > stop { upto = stop; };
+                let col: i64 = mn_string_width(mn_sub(text, start, upto - start));
+                result = MnCursorPos { row: index, col: col };
+                done = true;
+            } else {
+                index = index + 1;
+            };
+        };
+    }
+    return result;
+}
+
+fn mn_text_width(s: Str) -> i64 { return mn_string_width(s); }
+
+fn mn_truncate(width: i64, s: Str) -> Str {
+    if mn_text_width(s) <= width { return s; };
+    return mn_take_width(s, width);
+}
+
+fn mn_pad(width: i64, s: Str) -> Str {
+    let t: Str = mn_truncate(width, s);
+    let extra: i64 = width - mn_text_width(t);
+    if extra < 0 { extra = 0; };
+    return str_cat(t, mn_repeat_byte(32, extra));
+}
+
+// --- options / config ---
+
+enum MnMode {
+    Normal,
+    Shell,
+}
+
+enum MnPhase {
+    Idle,
+    Running,
+}
+
+enum MnEntryKind {
+    User,
+    Assistant,
+    Reasoning,
+    Tool,
+    System,
+    ErrorEntry,
+    Summary,
+}
+
+struct MnEntry {
+    kind: MnEntryKind,
+    text: Str,
+}
+
+struct MnOptions {
+    continue_: bool,
+    session_id: Option<Str>,
+    fork: bool,
+    replay: bool,
+    replay_limit: Option<i64>,
+    model: Option<Str>,
+    agent: Option<Str>,
+    prompt: Option<Str>,
+    directory: Str,
+    version: Str,
+    mono: bool,
+    footer_show: bool,
+    splash_show: bool,
+    show_timing: bool,
+    demo: bool,
+    shell_output_show: bool,
+    turn_summary_show: bool,
+    thinking_show: bool,
+    tools_show: bool,
+}
+
+fn mn_default_options() -> MnOptions {
+    return MnOptions {
+        continue_: false,
+        session_id: None,
+        fork: false,
+        replay: true,
+        replay_limit: None,
+        model: None,
+        agent: None,
+        prompt: None,
+        directory: mn_s(""),
+        version: mn_s(""),
+        mono: false,
+        footer_show: true,
+        splash_show: true,
+        show_timing: false,
+        demo: false,
+        shell_output_show: false,
+        turn_summary_show: true,
+        thinking_show: true,
+        tools_show: false,
+    };
+}
+
+fn mn_default_replay_limit() -> i64 { return 200; }
+fn mn_history_limit() -> i64 { return 200; }
+fn mn_textarea_max_rows() -> i64 { return 6; }
+fn mn_footer_menu_rows() -> i64 { return 8; }
+
+struct MnConfig {
+    replay: Option<bool>,
+    replay_limit: Option<i64>,
+    mono: Option<bool>,
+    footer_show: Option<bool>,
+    splash_show: Option<bool>,
+    shell_output_show: Option<bool>,
+    turn_summary_show: Option<bool>,
+    thinking_show: Option<bool>,
+    tools_show: Option<bool>,
+}
+
+fn mn_empty_config() -> MnConfig {
+    return MnConfig {
+        replay: None,
+        replay_limit: None,
+        mono: None,
+        footer_show: None,
+        splash_show: None,
+        shell_output_show: None,
+        turn_summary_show: None,
+        thinking_show: None,
+        tools_show: None,
+    };
+}
+
+struct MnCfgField {
+    value: Option<bool>,
+    valid: bool,
+}
+
+fn mn_cfg_show_hide(mini: &Vec<JsonTField>, key: Str) -> MnCfgField {
+    let found: Option<JsonT> = json_find_in_fields(key, mini);
+    return match found {
+        None => { MnCfgField { value: None, valid: true } },
+        Some(v) => {
+            match v {
+                JsonT::JString(s) => {
+                    if mn_eq(s, mn_s("show")) {
+                        MnCfgField { value: Some(true), valid: true }
+                    } else if mn_eq(s, mn_s("hide")) {
+                        MnCfgField { value: Some(false), valid: true }
+                    } else {
+                        MnCfgField { value: None, valid: false }
+                    }
+                },
+                _ => { MnCfgField { value: None, valid: false } }
+            }
+        }
+    };
+}
+
+fn mn_cfg_bool(mini: &Vec<JsonTField>, key: Str) -> MnCfgField {
+    let found: Option<JsonT> = json_find_in_fields(key, mini);
+    return match found {
+        None => { MnCfgField { value: None, valid: true } },
+        Some(v) => {
+            match v {
+                JsonT::JBool(b) => { MnCfgField { value: Some(b), valid: true } },
+                _ => { MnCfgField { value: None, valid: false } }
+            }
+        }
+    };
+}
+
+fn mn_work_spinner_ok(v: Str) -> bool {
+    let names: Vec<Str> = Vec::new();
+    names.push(mn_s("block-soft-slide"));
+    names.push(mn_s("block-soft-sweep"));
+    names.push(mn_s("block-low-comet"));
+    names.push(mn_s("block-low-duet"));
+    names.push(mn_s("block-shuttle"));
+    names.push(mn_s("block-bridge"));
+    names.push(mn_s("block-squeeze"));
+    names.push(mn_s("small-toggle"));
+    names.push(mn_s("square-toggle"));
+    names.push(mn_s("grow-shrink"));
+    names.push(mn_s("quadrant-orbit"));
+    names.push(mn_s("crosshatch"));
+    names.push(mn_s("density-wave"));
+    names.push(mn_s("seed"));
+    let i: i64 = 0;
+    let found: bool = false;
+    while i < len(names) && found == false {
+        if mn_eq(names[i], v) { found = true; };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn mn_config_of_json(json: JsonT) -> Option<MnConfig> {
+    return match json {
+        JsonT::JObject(fields) => {
+            let mini_found: Option<JsonT> = json_find_in_fields(mn_s("mini"), &fields);
+            match mini_found {
+                None => { Some(mn_empty_config()) },
+                Some(mv) => {
+                    match mv {
+                        JsonT::JObject(mini) => {
+                            let valid: bool = true;
+                            let rl_found: Option<JsonT> = json_find_in_fields(mn_s("replay_limit"), &mini);
+                            let replay_limit: Option<i64> = None;
+                            match rl_found {
+                                None => {},
+                                Some(rv) => {
+                                    match rv {
+                                        JsonT::JNumber(text) => {
+                                            let parsed: Option<i64> = mn_int_of_string_opt(text);
+                                            match parsed {
+                                                Some(n) => {
+                                                    if n > 0 { replay_limit = Some(n); } else { valid = false; };
+                                                },
+                                                None => { valid = false; }
+                                            }
+                                        },
+                                        _ => { valid = false; }
+                                    }
+                                }
+                            }
+                            let ws_found: Option<JsonT> = json_find_in_fields(mn_s("work_spinner"), &mini);
+                            match ws_found {
+                                None => {},
+                                Some(wv) => {
+                                    match wv {
+                                        JsonT::JString(s) => {
+                                            if mn_work_spinner_ok(s) == false { valid = false; };
+                                        },
+                                        _ => { valid = false; }
+                                    }
+                                }
+                            }
+                            let f_replay: MnCfgField = mn_cfg_bool(&mini, mn_s("replay"));
+                            let f_mono: MnCfgField = mn_cfg_bool(&mini, mn_s("mono"));
+                            let f_footer: MnCfgField = mn_cfg_show_hide(&mini, mn_s("footer"));
+                            let f_splash: MnCfgField = mn_cfg_show_hide(&mini, mn_s("splash"));
+                            let f_shell: MnCfgField = mn_cfg_show_hide(&mini, mn_s("shell_output"));
+                            let f_turn: MnCfgField = mn_cfg_show_hide(&mini, mn_s("turn_summary"));
+                            let f_think: MnCfgField = mn_cfg_show_hide(&mini, mn_s("thinking"));
+                            let f_tools: MnCfgField = mn_cfg_show_hide(&mini, mn_s("tools"));
+                            if f_replay.valid == false || f_mono.valid == false
+                                || f_footer.valid == false || f_splash.valid == false
+                                || f_shell.valid == false || f_turn.valid == false
+                                || f_think.valid == false || f_tools.valid == false {
+                                valid = false;
+                            };
+                            if valid {
+                                Some(MnConfig {
+                                    replay: f_replay.value,
+                                    replay_limit: replay_limit,
+                                    mono: f_mono.value,
+                                    footer_show: f_footer.value,
+                                    splash_show: f_splash.value,
+                                    shell_output_show: f_shell.value,
+                                    turn_summary_show: f_turn.value,
+                                    thinking_show: f_think.value,
+                                    tools_show: f_tools.value,
+                                })
+                            } else {
+                                None
+                            }
+                        },
+                        _ => { None }
+                    }
+                }
+            }
+        },
+        _ => { None }
+    };
+}
+
+fn mn_config_of_text(text: Str) -> Option<MnConfig> {
+    let parsed: Option<JsonT> = jsonm_parse(text);
+    return match parsed {
+        Some(json) => { mn_config_of_json(json) },
+        None => { None }
+    };
+}
+
+fn mn_pick_bool(a: Option<bool>, b: Option<bool>) -> Option<bool> {
+    return match b {
+        Some(v) => { Some(v) },
+        None => { a }
+    };
+}
+
+fn mn_pick_i64(a: Option<i64>, b: Option<i64>) -> Option<i64> {
+    return match b {
+        Some(v) => { Some(v) },
+        None => { a }
+    };
+}
+
+fn mn_merge_config(file: Option<MnConfig>, content: Option<MnConfig>) -> MnConfig {
+    let f: MnConfig = mn_empty_config();
+    match file {
+        Some(c) => { f = c; },
+        None => {}
+    }
+    let c2: MnConfig = mn_empty_config();
+    match content {
+        Some(c) => { c2 = c; },
+        None => {}
+    }
+    return MnConfig {
+        replay: mn_pick_bool(f.replay, c2.replay),
+        replay_limit: mn_pick_i64(f.replay_limit, c2.replay_limit),
+        mono: mn_pick_bool(f.mono, c2.mono),
+        footer_show: mn_pick_bool(f.footer_show, c2.footer_show),
+        splash_show: mn_pick_bool(f.splash_show, c2.splash_show),
+        shell_output_show: mn_pick_bool(f.shell_output_show, c2.shell_output_show),
+        turn_summary_show: mn_pick_bool(f.turn_summary_show, c2.turn_summary_show),
+        thinking_show: mn_pick_bool(f.thinking_show, c2.thinking_show),
+        tools_show: mn_pick_bool(f.tools_show, c2.tools_show),
+    };
+}
+
+fn mn_or_default_bool(v: Option<bool>, current: bool) -> bool {
+    return match v {
+        Some(b) => { b },
+        None => { current }
+    };
+}
+
+fn mn_apply_config(options: MnOptions, config: MnConfig, flag_replay: Option<bool>, flag_replay_limit: Option<i64>) -> MnOptions {
+    let out: MnOptions = options;
+    match flag_replay {
+        Some(v) => { out.replay = v; },
+        None => { out.replay = mn_or_default_bool(config.replay, true); }
+    }
+    match flag_replay_limit {
+        Some(v) => { out.replay_limit = Some(v); },
+        None => { out.replay_limit = config.replay_limit; }
+    }
+    out.mono = mn_or_default_bool(config.mono, options.mono);
+    out.footer_show = mn_or_default_bool(config.footer_show, options.footer_show);
+    out.splash_show = mn_or_default_bool(config.splash_show, options.splash_show);
+    out.shell_output_show = mn_or_default_bool(config.shell_output_show, options.shell_output_show);
+    out.turn_summary_show = mn_or_default_bool(config.turn_summary_show, options.turn_summary_show);
+    out.thinking_show = mn_or_default_bool(config.thinking_show, options.thinking_show);
+    out.tools_show = mn_or_default_bool(config.tools_show, options.tools_show);
+    return out;
+}
+
+struct MnValidate {
+    ok: bool,
+    error: Str,
+}
+
+fn mn_validate_options(options: &MnOptions) -> MnValidate {
+    let bad_limit: bool = false;
+    match options.replay_limit {
+        Some(limit) => { if limit <= 0 { bad_limit = true; }; },
+        None => {}
+    }
+    if bad_limit {
+        return MnValidate { ok: false, error: mn_s("--replay-limit must be a positive integer") };
+    };
+    let has_session: bool = false;
+    match options.session_id {
+        Some(_) => { has_session = true; },
+        None => {}
+    }
+    if options.fork && options.continue_ == false && has_session == false {
+        return MnValidate { ok: false, error: mn_s("--fork requires --continue or --session") };
+    };
+    let result: MnValidate = match options.model {
+        None => { MnValidate { ok: true, error: mn_s("") } },
+        Some(model) => {
+            let r: Result<ModelRef, Str> = model_ref_parse(model);
+            match r {
+                Ok(_) => { MnValidate { ok: true, error: mn_s("") } },
+                Err(_) => { MnValidate { ok: false, error: mn_s("--model must use the format provider/model[#variant]") } }
+            }
+        }
+    };
+    return result;
+}
+
+fn mn_merge_input(piped: Option<Str>, prompt: Option<Str>) -> Option<Str> {
+    return match prompt {
+        None => {
+            match piped {
+                Some(p) => {
+                    if p.len == 0 { None } else { Some(p) }
+                },
+                None => { None }
+            }
+        },
+        Some(pr) => {
+            match piped {
+                None => { Some(pr) },
+                Some(p) => {
+                    if p.len == 0 {
+                        Some(pr)
+                    } else {
+                        Some(str_cat(str_cat(p, mn_s("\n")), pr))
+                    }
+                }
+            }
+        }
+    };
+}
+
+// --- Message.json mirror + message/session snapshots ---
+
+enum MnJson {
+    JNull,
+    JBool(bool),
+    JInt(i64),
+    JFloat(u64),
+    JString(Str),
+    JArray(Vec<MnJson>),
+    JObject(Vec<MnJsonField>),
+}
+
+struct MnJsonField {
+    key: Str,
+    value: MnJson,
+}
+
+fn mn_json_clone_array(items: &Vec<MnJson>) -> MnJson {
+    let out: Vec<MnJson> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        out.push(mn_json_clone(&items[i]));
+        i = i + 1;
+    }
+    return MnJson::JArray(out);
+}
+
+fn mn_json_clone_object(fields: &Vec<MnJsonField>) -> MnJson {
+    let out: Vec<MnJsonField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        out.push(MnJsonField { key: fields[i].key, value: mn_json_clone(&fields[i].value) });
+        i = i + 1;
+    }
+    return MnJson::JObject(out);
+}
+
+fn mn_json_clone(v: &MnJson) -> MnJson {
+    return match v {
+        MnJson::JNull => { MnJson::JNull },
+        MnJson::JBool(b) => { MnJson::JBool(b) },
+        MnJson::JInt(n) => { MnJson::JInt(n) },
+        MnJson::JFloat(bits) => { MnJson::JFloat(bits) },
+        MnJson::JString(s) => { MnJson::JString(s) },
+        MnJson::JArray(items) => { mn_json_clone_array(&items) },
+        MnJson::JObject(fields) => { mn_json_clone_object(&fields) }
+    };
+}
+
+struct MnError {
+    type_: Str,
+    message: Str,
+    status: Option<i64>,
+    retry_after_ms: Option<i64>,
+}
+
+fn mn_error(type_: Str, message: Str) -> MnError {
+    return MnError { type_: type_, message: message, status: None, retry_after_ms: None };
+}
+
+enum MnContent {
+    Text(Str),
+    Reasoning(Str),
+    CompactionPart,
+    Tool(Str),
+}
+
+struct MnShellOutput {
+    output: Str,
+    cursor: i64,
+    size: i64,
+    truncated: bool,
+}
+
+enum MnCompactionStatus {
+    Running(Str),
+    Completed(Str),
+    Failed(MnError),
+}
+
+enum MnMessage {
+    User(MnUserMsg),
+    Assistant(MnAssistantMsg),
+    System(MnTextMsg),
+    Synthetic(MnTextMsg),
+    Skill(MnSkillMsg),
+    Shell(MnShellMsg),
+    Compaction(MnCompactionMsg),
+    Other(MnOtherMsg),
+}
+
+struct MnUserMsg {
+    id: Str,
+    text: Str,
+    files: Option<Vec<MnJson>>,
+}
+
+struct MnAssistantMsg {
+    id: Str,
+    content: Vec<MnContent>,
+    error: Option<MnError>,
+}
+
+struct MnTextMsg {
+    id: Str,
+    text: Str,
+}
+
+struct MnSkillMsg {
+    id: Str,
+    name: Str,
+    text: Str,
+}
+
+struct MnShellMsg {
+    id: Str,
+    command: Str,
+    status: Str,
+    exit_bits: Option<u64>,
+    output: Option<MnShellOutput>,
+}
+
+struct MnCompactionMsg {
+    id: Str,
+    status: MnCompactionStatus,
+}
+
+struct MnOtherMsg {
+    id: Str,
+    type_name: Str,
+}
+
+fn mn_message_id(m: &MnMessage) -> Str {
+    return match m {
+        MnMessage::User(u) => { u.id },
+        MnMessage::Assistant(a) => { a.id },
+        MnMessage::System(t) => { t.id },
+        MnMessage::Synthetic(t) => { t.id },
+        MnMessage::Skill(s) => { s.id },
+        MnMessage::Shell(s) => { s.id },
+        MnMessage::Compaction(c) => { c.id },
+        MnMessage::Other(o) => { o.id }
+    };
+}
+
+fn mn_message_type_name(m: &MnMessage) -> Str {
+    return match m {
+        MnMessage::User(_) => { mn_s("user") },
+        MnMessage::Assistant(_) => { mn_s("assistant") },
+        MnMessage::System(_) => { mn_s("system") },
+        MnMessage::Synthetic(_) => { mn_s("synthetic") },
+        MnMessage::Skill(_) => { mn_s("skill") },
+        MnMessage::Shell(_) => { mn_s("shell") },
+        MnMessage::Compaction(_) => { mn_s("compaction") },
+        MnMessage::Other(o) => { o.type_name }
+    };
+}
+
+fn mn_message_text_of(m: &MnMessage) -> Str {
+    return match m {
+        MnMessage::User(u) => { u.text },
+        MnMessage::System(t) => { t.text },
+        MnMessage::Synthetic(t) => { t.text },
+        MnMessage::Skill(s) => { s.text },
+        MnMessage::Assistant(a) => {
+            let out: Str = mn_s("");
+            let i: i64 = 0;
+            while i < len(a.content) {
+                match a.content[i] {
+                    MnContent::Text(t) => { out = str_cat(out, t); },
+                    _ => {}
+                }
+                i = i + 1;
+            }
+            out
+        },
+        _ => { mn_s("") }
+    };
+}
+
+fn mn_clone_user(u: &MnUserMsg) -> MnMessage {
+    let files: Option<Vec<MnJson>> = None;
+    match u.files {
+        Some(fs) => {
+            let out: Vec<MnJson> = Vec::new();
+            let i: i64 = 0;
+            while i < len(fs) {
+                out.push(mn_json_clone(&fs[i]));
+                i = i + 1;
+            }
+            files = Some(out);
+        },
+        None => {}
+    }
+    return MnMessage::User(MnUserMsg { id: u.id, text: u.text, files: files });
+}
+
+fn mn_clone_assistant(a: &MnAssistantMsg) -> MnMessage {
+    let content: Vec<MnContent> = Vec::new();
+    let i: i64 = 0;
+    while i < len(a.content) {
+        content.push(a.content[i]);
+        i = i + 1;
+    }
+    return MnMessage::Assistant(MnAssistantMsg { id: a.id, content: content, error: a.error });
+}
+
+fn mn_clone_shell(s: &MnShellMsg) -> MnMessage {
+    return MnMessage::Shell(MnShellMsg {
+        id: s.id, command: s.command, status: s.status,
+        exit_bits: s.exit_bits, output: s.output
+    });
+}
+
+fn mn_clone_text_msg(t: &MnTextMsg) -> MnTextMsg {
+    return MnTextMsg { id: t.id, text: t.text };
+}
+
+fn mn_clone_user_opt(m: &MnMessage) -> Option<MnMessage> {
+    return match m {
+        MnMessage::User(u) => { Some(mn_clone_user(&u)) },
+        _ => { None }
+    };
+}
+
+fn mn_clone_assistant_opt(m: &MnMessage) -> Option<MnMessage> {
+    return match m {
+        MnMessage::Assistant(a) => { Some(mn_clone_assistant(&a)) },
+        _ => { None }
+    };
+}
+
+fn mn_clone_shell_opt(m: &MnMessage) -> Option<MnMessage> {
+    return match m {
+        MnMessage::Shell(s) => { Some(mn_clone_shell(&s)) },
+        _ => { None }
+    };
+}
+
+fn mn_clone_rest(m: &MnMessage) -> MnMessage {
+    return match m {
+        MnMessage::System(t) => { MnMessage::System(mn_clone_text_msg(&t)) },
+        MnMessage::Synthetic(t) => { MnMessage::Synthetic(mn_clone_text_msg(&t)) },
+        MnMessage::Skill(s) => { mn_clone_skill(&s) },
+        MnMessage::Compaction(c) => { mn_clone_compaction(&c) },
+        MnMessage::Other(o) => { mn_clone_other(&o) },
+        _ => { MnMessage::Other(MnOtherMsg { id: mn_s(""), type_name: mn_s("") }) }
+    };
+}
+
+fn mn_message_clone(m: &MnMessage) -> MnMessage {
+    let r1: Option<MnMessage> = mn_clone_user_opt(m);
+    match r1 {
+        Some(v) => { return v; },
+        None => {}
+    }
+    let r2: Option<MnMessage> = mn_clone_assistant_opt(m);
+    match r2 {
+        Some(v) => { return v; },
+        None => {}
+    }
+    let r3: Option<MnMessage> = mn_clone_shell_opt(m);
+    match r3 {
+        Some(v) => { return v; },
+        None => {}
+    }
+    return mn_clone_rest(m);
+}
+
+fn mn_clone_skill(s: &MnSkillMsg) -> MnMessage {
+    return MnMessage::Skill(MnSkillMsg { id: s.id, name: s.name, text: s.text });
+}
+
+fn mn_clone_compaction(c: &MnCompactionMsg) -> MnMessage {
+    return MnMessage::Compaction(MnCompactionMsg { id: c.id, status: c.status });
+}
+
+fn mn_clone_other(o: &MnOtherMsg) -> MnMessage {
+    return MnMessage::Other(MnOtherMsg { id: o.id, type_name: o.type_name });
+}
+
+struct MnModelRef {
+    id: Str,
+    provider_id: Str,
+    variant: Option<Str>,
+}
+
+struct MnSession {
+    id: Str,
+    title: Option<Str>,
+    project_id: Str,
+    loc_directory: Str,
+    loc_workspace: Option<Str>,
+    agent: Option<Str>,
+    model: Option<MnModelRef>,
+    messages: Vec<MnMessage>,
+}
+
+fn mn_session_clone(s: &MnSession) -> MnSession {
+    let messages: Vec<MnMessage> = Vec::new();
+    let i: i64 = 0;
+    while i < len(s.messages) {
+        messages.push(mn_message_clone(&s.messages[i]));
+        i = i + 1;
+    }
+    return MnSession {
+        id: s.id,
+        title: s.title,
+        project_id: s.project_id,
+        loc_directory: s.loc_directory,
+        loc_workspace: s.loc_workspace,
+        agent: s.agent,
+        model: s.model,
+        messages: messages,
+    };
+}
+
+// Session.add_message: replace in place when the id exists.
+fn mn_session_add_message(session: MnSession, message: MnMessage) -> MnSession {
+    let out: MnSession = mn_session_clone(&session);
+    let mid: Str = mn_message_id(&message);
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(out.messages) && found < 0 {
+        if mn_eq(mn_message_id(&out.messages[i]), mid) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 {
+        out.messages[found] = message;
+    } else {
+        out.messages.push(message);
+    };
+    return out;
+}
+
+struct MnChip {
+    uri: Str,
+    name: Option<Str>,
+    path: Option<Str>,
+    label: Str,
+    start: i64,
+    stop: i64,
+}
+
+struct MnState {
+    session: MnSession,
+    options: MnOptions,
+    input: Str,
+    cursor: i64,
+    mode: MnMode,
+    phase: MnPhase,
+    first: bool,
+    agent: Str,
+    model: Str,
+    provider: Str,
+    variant: Option<Str>,
+    status: Str,
+    notice: Str,
+    interrupt_armed: bool,
+    exit_armed: bool,
+    entries: Vec<MnEntry>,
+    history: Vec<Str>,
+    history_index: Option<i64>,
+    history_draft: Str,
+    attachments: Vec<MnChip>,
+    no_color: bool,
+}
+
+fn mn_clone_entries(entries: &Vec<MnEntry>) -> Vec<MnEntry> {
+    let out: Vec<MnEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len(entries) {
+        out.push(entries[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn mn_clone_strs(v: &Vec<Str>) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(v) {
+        out.push(v[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn mn_clone_chips(v: &Vec<MnChip>) -> Vec<MnChip> {
+    let out: Vec<MnChip> = Vec::new();
+    let i: i64 = 0;
+    while i < len(v) {
+        out.push(v[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn mn_clone_state(state: &MnState) -> MnState {
+    return MnState {
+        session: mn_session_clone(&state.session),
+        options: state.options,
+        input: state.input,
+        cursor: state.cursor,
+        mode: state.mode,
+        phase: state.phase,
+        first: state.first,
+        agent: state.agent,
+        model: state.model,
+        provider: state.provider,
+        variant: state.variant,
+        status: state.status,
+        notice: state.notice,
+        interrupt_armed: state.interrupt_armed,
+        exit_armed: state.exit_armed,
+        entries: mn_clone_entries(&state.entries),
+        history: mn_clone_strs(&state.history),
+        history_index: state.history_index,
+        history_draft: state.history_draft,
+        attachments: mn_clone_chips(&state.attachments),
+        no_color: state.no_color,
+    };
+}
+
+// --- command predicates / labels ---
+
+fn mn_display_label(id: Str) -> Str {
+    if mn_eq(id, mn_s("opencode")) { return mn_s("OpenCode"); };
+    if mn_eq(id, mn_s("big-pickle")) { return mn_s("Big Pickle"); };
+    if mn_eq(id, mn_s("openai")) { return mn_s("OpenAI"); };
+    if mn_contains_byte(id, 45) || mn_contains_byte(id, 95) { return id; };
+    if id.len == 0 { return id; };
+    let first: Vec<u8> = Vec::new();
+    first.push(mn_upper_byte(mn_byte(id, 0)) as u8);
+    return str_cat(str_from_vec(first), mn_sub(id, 1, mn_len(id) - 1));
+}
+
+fn mn_is_exit_command(input: Str) -> bool {
+    let text: Str = mn_lower(mn_trim(input));
+    if mn_eq(text, mn_s(":q")) { return true; };
+    return mn_eq(text, mn_s("/exit")) || mn_eq(text, mn_s("/quit")) || mn_eq(text, mn_s("/q"));
+}
+
+fn mn_is_new_command(input: Str) -> bool { return mn_eq(mn_lower(mn_trim(input)), mn_s("/new")); }
+fn mn_is_compact_command(input: Str) -> bool { return mn_eq(mn_lower(mn_trim(input)), mn_s("/compact")); }
+fn mn_is_settings_command(input: Str) -> bool { return mn_eq(mn_lower(mn_trim(input)), mn_s("/settings")); }
+fn mn_is_editor_command(input: Str) -> bool { return mn_eq(mn_lower(mn_trim(input)), mn_s("/editor")); }
+
+fn mn_is_goal_command(input: Str) -> bool {
+    let text: Str = mn_trim(input);
+    if mn_eq(text, mn_s("/goal")) { return true; };
+    if mn_len(text) > 6 && mn_eq(mn_sub(text, 0, 5), mn_s("/goal")) {
+        let b: i64 = mn_byte(text, 5);
+        return b == 32 || b == 9 || b == 10 || b == 13;
+    };
+    return false;
+}
+
+fn mn_take_last_entries(limit: i64, list: &Vec<MnEntry>) -> Vec<MnEntry> {
+    let out: Vec<MnEntry> = Vec::new();
+    let n: i64 = len(list);
+    let i: i64 = 0;
+    while i < n {
+        if n <= limit || i >= n - limit { out.push(list[i]); };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn mn_take_last_strs(limit: i64, list: &Vec<Str>) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let n: i64 = len(list);
+    let i: i64 = 0;
+    while i < n {
+        if n <= limit || i >= n - limit { out.push(list[i]); };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn mn_take_last_messages(limit: i64, list: &Vec<MnMessage>) -> Vec<MnMessage> {
+    let out: Vec<MnMessage> = Vec::new();
+    let n: i64 = len(list);
+    let i: i64 = 0;
+    while i < n {
+        if n <= limit || i >= n - limit { out.push(mn_message_clone(&list[i])); };
+        i = i + 1;
+    }
+    return out;
+}
+
+// --- message -> scrollback entries ---
+
+fn mn_file_json_string(file: &MnJson, key: Str) -> Option<Str> {
+    return match file {
+        MnJson::JObject(fields) => {
+            let i: i64 = 0;
+            let result: Option<Str> = None;
+            let done: bool = false;
+            while i < len(fields) && done == false {
+                if mn_eq(fields[i].key, key) {
+                    done = true;
+                    match fields[i].value {
+                        MnJson::JString(v) => { result = Some(v); },
+                        _ => {}
+                    }
+                };
+                i = i + 1;
+            }
+            result
+        },
+        _ => { None }
+    };
+}
+
+struct MnImage {
+    mime: Str,
+    name: Option<Str>,
+    mention: Option<Str>,
+    uri: Str,
+}
+
+fn mn_opt_str_eq(a: &Option<Str>, b: &Option<Str>) -> bool {
+    return match a {
+        None => {
+            match b {
+                None => { true },
+                Some(_) => { false }
+            }
+        },
+        Some(x) => {
+            match b {
+                Some(y) => { mn_eq(x, y) },
+                None => { false }
+            }
+        }
+    };
+}
+
+fn mn_user_image_entries(files: &Option<Vec<MnJson>>) -> Vec<MnEntry> {
+    let images: Vec<MnImage> = Vec::new();
+    match files {
+        Some(fs) => {
+            let i: i64 = 0;
+            while i < len(fs) {
+                let uri_found: Option<Str> = mn_file_json_string(&fs[i], mn_s("uri"));
+                match uri_found {
+                    Some(uri) => {
+                        if mn_len(uri) > 11 && mn_eq(mn_sub(uri, 0, 11), mn_s("data:image/")) {
+                            let semi: i64 = str_find_byte(uri, 0, 59);
+                            let mime: Str = mn_s("image/png");
+                            if semi >= 0 { mime = mn_sub(uri, 5, semi - 5); };
+                            let mention: Option<Str> = None;
+                            match fs[i] {
+                                MnJson::JObject(fields) => {
+                                    let j: i64 = 0;
+                                    let done: bool = false;
+                                    while j < len(fields) && done == false {
+                                        if mn_eq(fields[j].key, mn_s("mention")) {
+                                            done = true;
+                                            mention = mn_file_json_string(&fields[j].value, mn_s("text"));
+                                        };
+                                        j = j + 1;
+                                    }
+                                },
+                                _ => {}
+                            }
+                            images.push(MnImage {
+                                mime: mime,
+                                name: mn_file_json_string(&fs[i], mn_s("name")),
+                                mention: mention,
+                                uri: uri,
+                            });
+                        };
+                    },
+                    None => {}
+                }
+                i = i + 1;
+            }
+        },
+        None => {}
+    }
+    let deduped: Vec<MnImage> = Vec::new();
+    let i: i64 = 0;
+    while i < len(images) {
+        let img: MnImage = images[i];
+        let has_mention: bool = false;
+        match img.mention {
+            Some(_) => { has_mention = true; },
+            None => {}
+        }
+        let dup: bool = false;
+        if has_mention {
+            let j: i64 = 0;
+            while j < len(deduped) && dup == false {
+                if mn_eq(deduped[j].mime, img.mime)
+                    && mn_opt_str_eq(&deduped[j].name, &img.name)
+                    && mn_opt_str_eq(&deduped[j].mention, &img.mention)
+                    && mn_eq(deduped[j].uri, img.uri) {
+                    dup = true;
+                };
+                j = j + 1;
+            }
+        };
+        if dup == false { deduped.push(img); };
+        i = i + 1;
+    }
+    let out: Vec<MnEntry> = Vec::new();
+    let k: i64 = 0;
+    while k < len(deduped) {
+        let text: Str = mn_s("");
+        let picked: bool = false;
+        match deduped[k].name {
+            Some(nm) => { text = nm; picked = true; },
+            None => {}
+        }
+        if picked == false {
+            match deduped[k].mention {
+                Some(mt) => { text = mt; picked = true; },
+                None => {}
+            }
+        };
+        if picked == false {
+            text = str_cat(str_cat(mn_s("[Image "), mn_i64_s(k + 1)), mn_s("]"));
+        };
+        out.push(MnEntry { kind: MnEntryKind::User, text: text });
+        k = k + 1;
+    }
+    return out;
+}
+
+fn mn_entries_of_message(options: &MnOptions, message: &MnMessage) -> Vec<MnEntry> {
+    let out: Vec<MnEntry> = Vec::new();
+    match message {
+        MnMessage::User(u) => {
+            if mn_trim(u.text).len > 0 {
+                out.push(MnEntry { kind: MnEntryKind::User, text: u.text });
+            };
+            let imgs: Vec<MnEntry> = mn_user_image_entries(&u.files);
+            let i: i64 = 0;
+            while i < len(imgs) {
+                out.push(imgs[i]);
+                i = i + 1;
+            }
+        },
+        MnMessage::Skill(s) => {
+            if options.tools_show {
+                out.push(MnEntry {
+                    kind: MnEntryKind::System,
+                    text: str_cat(str_cat(mn_s("→ Skill \""), s.name), mn_s("\"")),
+                });
+            };
+        },
+        MnMessage::Shell(s) => {
+            out.push(MnEntry { kind: MnEntryKind::System, text: str_cat(mn_s("$ "), s.command) });
+            match s.output {
+                Some(o) => {
+                    if options.shell_output_show && o.output.len > 0 {
+                        out.push(MnEntry { kind: MnEntryKind::System, text: mn_trim(o.output) });
+                    };
+                },
+                None => {}
+            }
+            let exit_is_zero: bool = false;
+            match s.exit_bits {
+                Some(bits) => { if bits == 0 { exit_is_zero = true; }; },
+                None => {}
+            }
+            if mn_eq(s.status, mn_s("exited")) && exit_is_zero {
+            } else if mn_eq(s.status, mn_s("exited")) {
+                let code: Str = mn_s("unknown");
+                match s.exit_bits {
+                    Some(bits) => { code = mn_i64_s(mn_int_of_float(f64_from_bits(bits))); },
+                    None => {}
+                }
+                out.push(MnEntry {
+                    kind: MnEntryKind::ErrorEntry,
+                    text: str_cat(mn_s("Shell exited with code "), code),
+                });
+            } else if mn_eq(s.status, mn_s("running")) {
+            } else {
+                out.push(MnEntry {
+                    kind: MnEntryKind::ErrorEntry,
+                    text: str_cat(mn_s("Shell "), s.status),
+                });
+            };
+        },
+        MnMessage::Compaction(c) => {
+            match c.status {
+                MnCompactionStatus::Failed(error) => {
+                    if mn_eq(error.type_, mn_s("aborted")) == false {
+                        out.push(MnEntry { kind: MnEntryKind::System, text: mn_s("Compaction") });
+                        out.push(MnEntry { kind: MnEntryKind::ErrorEntry, text: error.message });
+                    };
+                },
+                MnCompactionStatus::Running(summary) => {
+                    out.push(MnEntry { kind: MnEntryKind::System, text: mn_s("Compaction") });
+                    if summary.len > 0 {
+                        out.push(MnEntry { kind: MnEntryKind::Assistant, text: summary });
+                    };
+                },
+                MnCompactionStatus::Completed(summary) => {
+                    out.push(MnEntry { kind: MnEntryKind::System, text: mn_s("Compaction") });
+                    if summary.len > 0 {
+                        out.push(MnEntry { kind: MnEntryKind::Assistant, text: summary });
+                    };
+                }
+            }
+        },
+        MnMessage::Assistant(a) => {
+            let has_tools: bool = false;
+            let i: i64 = 0;
+            while i < len(a.content) {
+                match a.content[i] {
+                    MnContent::Tool(_) => { has_tools = true; },
+                    _ => {}
+                }
+                i = i + 1;
+            }
+            let j: i64 = 0;
+            while j < len(a.content) {
+                match a.content[j] {
+                    MnContent::Text(t) => {
+                        if t.len > 0 && (has_tools == false || options.tools_show) {
+                            out.push(MnEntry { kind: MnEntryKind::Assistant, text: t });
+                        };
+                    },
+                    MnContent::Reasoning(t) => {
+                        if mn_trim(t).len > 0 && options.thinking_show {
+                            let text: Str = t;
+                            if (mn_len(t) >= 9 && mn_eq(mn_sub(t, 0, 9), mn_s("Thinking:"))) == false {
+                                text = str_cat(mn_s("Thinking: "), t);
+                            };
+                            out.push(MnEntry { kind: MnEntryKind::Reasoning, text: text });
+                        };
+                    },
+                    MnContent::Tool(name) => {
+                        if options.tools_show {
+                            out.push(MnEntry { kind: MnEntryKind::Tool, text: name });
+                        };
+                    },
+                    MnContent::CompactionPart => {}
+                }
+                j = j + 1;
+            }
+            match a.error {
+                Some(error) => {
+                    out.push(MnEntry { kind: MnEntryKind::ErrorEntry, text: error.message });
+                },
+                None => {}
+            }
+        },
+        _ => {}
+    }
+    return out;
+}
+
+fn mn_entry_of_message(message: &MnMessage) -> MnEntry {
+    let opts: MnOptions = mn_default_options();
+    let entries: Vec<MnEntry> = mn_entries_of_message(&opts, message);
+    if len(entries) > 0 { return entries[0]; };
+    return MnEntry { kind: MnEntryKind::System, text: mn_message_text_of(message) };
+}
+
+fn mn_replayed_type(t: Str) -> bool {
+    return mn_eq(t, mn_s("user")) || mn_eq(t, mn_s("assistant"))
+        || mn_eq(t, mn_s("compaction")) || mn_eq(t, mn_s("skill"))
+        || mn_eq(t, mn_s("shell"));
+}
+
+fn mn_replay_entries(options: &MnOptions, session: &MnSession) -> Vec<MnEntry> {
+    let out: Vec<MnEntry> = Vec::new();
+    if options.replay == false { return out; };
+    let limit: i64 = mn_default_replay_limit();
+    match options.replay_limit {
+        Some(v) => { limit = v; },
+        None => {}
+    }
+    let filtered: Vec<MnMessage> = Vec::new();
+    let i: i64 = 0;
+    while i < len(session.messages) {
+        if mn_replayed_type(mn_message_type_name(&session.messages[i])) {
+            filtered.push(mn_message_clone(&session.messages[i]));
+        };
+        i = i + 1;
+    }
+    let kept: Vec<MnMessage> = mn_take_last_messages(limit, &filtered);
+    let j: i64 = 0;
+    while j < len(kept) {
+        let entries: Vec<MnEntry> = mn_entries_of_message(options, &kept[j]);
+        let k: i64 = 0;
+        while k < len(entries) {
+            out.push(entries[k]);
+            k = k + 1;
+        }
+        j = j + 1;
+    }
+    return out;
+}
+
+struct MnHistItem {
+    text: Str,
+    uris: Vec<Str>,
+}
+
+fn mn_hist_item_eq(a: &MnHistItem, b: &MnHistItem) -> bool {
+    if mn_eq(a.text, b.text) == false { return false; };
+    if len(a.uris) != len(b.uris) { return false; };
+    let i: i64 = 0;
+    let same: bool = true;
+    while i < len(a.uris) && same {
+        if mn_eq(a.uris[i], b.uris[i]) == false { same = false; };
+        i = i + 1;
+    }
+    return same;
+}
+
+fn mn_prompt_history(session: &MnSession) -> Vec<Str> {
+    let items: Vec<MnHistItem> = Vec::new();
+    let i: i64 = 0;
+    while i < len(session.messages) {
+        match session.messages[i] {
+            MnMessage::User(u) => {
+                let has_file: bool = false;
+                match u.files {
+                    Some(fs) => { if len(fs) > 0 { has_file = true; }; },
+                    None => {}
+                }
+                if mn_trim(u.text).len > 0 || has_file {
+                    let uris: Vec<Str> = Vec::new();
+                    match u.files {
+                        Some(fs) => {
+                            let j: i64 = 0;
+                            while j < len(fs) {
+                                let found: Option<Str> = mn_file_json_string(&fs[j], mn_s("uri"));
+                                match found {
+                                    Some(uri) => { uris.push(uri); },
+                                    None => {}
+                                }
+                                j = j + 1;
+                            }
+                        },
+                        None => {}
+                    }
+                    items.push(MnHistItem { text: u.text, uris: uris });
+                };
+            },
+            _ => {}
+        }
+        i = i + 1;
+    }
+    let deduped: Vec<MnHistItem> = Vec::new();
+    let k: i64 = 0;
+    while k < len(items) {
+        let dup: bool = false;
+        if len(deduped) > 0 {
+            if mn_hist_item_eq(&deduped[len(deduped) - 1], &items[k]) { dup = true; };
+        };
+        if dup == false { deduped.push(items[k]); };
+        k = k + 1;
+    }
+    let texts: Vec<Str> = Vec::new();
+    let m: i64 = 0;
+    while m < len(deduped) {
+        texts.push(deduped[m].text);
+        m = m + 1;
+    }
+    return mn_take_last_strs(mn_history_limit(), &texts);
+}
+
+fn mn_create(options: MnOptions, session: MnSession, no_color: bool) -> MnState {
+    let model: Str = mn_s("");
+    let provider: Str = mn_s("");
+    let variant: Option<Str> = None;
+    match options.model {
+        Some(value) => {
+            let r: Result<ModelRef, Str> = model_ref_parse(value);
+            match r {
+                Ok(parsed) => {
+                    model = parsed.model_id;
+                    provider = parsed.provider_id;
+                    variant = parsed.variant;
+                },
+                Err(_) => {}
+            }
+        },
+        None => {}
+    }
+    let agent: Str = mn_s("build");
+    match options.agent {
+        Some(a) => { agent = a; },
+        None => {}
+    }
+    let entries: Vec<MnEntry> = mn_replay_entries(&options, &session);
+    let history: Vec<Str> = mn_prompt_history(&session);
+    let first: bool = len(session.messages) == 0;
+    return MnState {
+        session: session,
+        options: options,
+        input: mn_s(""),
+        cursor: 0,
+        mode: MnMode::Normal,
+        phase: MnPhase::Idle,
+        first: first,
+        agent: agent,
+        model: model,
+        provider: provider,
+        variant: variant,
+        status: mn_s(""),
+        notice: mn_s(""),
+        interrupt_armed: false,
+        exit_armed: false,
+        entries: entries,
+        history: history,
+        history_index: None,
+        history_draft: mn_s(""),
+        attachments: Vec::new(),
+        no_color: no_color,
+    };
+}
+
+// --- rendering ---
+
+fn mn_color_enabled(state: &MnState) -> bool {
+    return state.options.mono == false && state.no_color == false;
+}
+
+fn mn_style_fg(enabled: bool, fg: TtColor, text: Str) -> Str {
+    let opts: TtStyleOpts = TtStyleOpts {
+        enabled: enabled,
+        has_fg: true,
+        fg: fg,
+        has_bg: false,
+        bg: tt_transparent(),
+        bold: false,
+        dim: false,
+        italic: false,
+        underline: false,
+    };
+    return tt_style(&opts, text);
+}
+
+fn mn_style_fg_bold(enabled: bool, fg: TtColor, text: Str) -> Str {
+    let opts: TtStyleOpts = TtStyleOpts {
+        enabled: enabled,
+        has_fg: true,
+        fg: fg,
+        has_bg: false,
+        bg: tt_transparent(),
+        bold: true,
+        dim: false,
+        italic: false,
+        underline: false,
+    };
+    return tt_style(&opts, text);
+}
+
+fn mn_style_fg_bg(enabled: bool, fg: TtColor, bg: TtColor, text: Str) -> Str {
+    let opts: TtStyleOpts = TtStyleOpts {
+        enabled: enabled,
+        has_fg: true,
+        fg: fg,
+        has_bg: true,
+        bg: bg,
+        bold: false,
+        dim: false,
+        italic: false,
+        underline: false,
+    };
+    return tt_style(&opts, text);
+}
+
+fn mn_styled(state: &MnState, fg: TtColor, text: Str) -> Str {
+    return mn_style_fg(mn_color_enabled(state), fg, text);
+}
+
+fn mn_agent_color(state: &MnState) -> TtColor {
+    let theme: TtTheme = tt_default();
+    let index: i64 = 0;
+    if mn_eq(state.agent, mn_s("plan")) { index = 1; };
+    let n: i64 = len(theme.categorical);
+    let scale: TtScale = theme.categorical[index % n];
+    return tt_hue_at(&scale, 400);
+}
+
+fn mn_clean_text(text: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let n: i64 = mn_len(text);
+    let i: i64 = 0;
+    while i < n {
+        if mn_byte(text, i) == 13 {
+            out.push(10);
+            if i + 1 < n && mn_byte(text, i + 1) == 10 {
+                i = i + 2;
+            } else {
+                i = i + 1;
+            };
+        } else {
+            out.push(mn_byte(text, i) as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+
+struct MnSplashLayout {
+    label: Str,
+    metadata: Str,
+}
+
+struct MnStage {
+    label: Option<Str>,
+    version: Option<Str>,
+    path: Option<Str>,
+}
+
+fn mn_splash_metadata(version: Str, path: Str, separator: Str) -> Str {
+    let out: Str = mn_s("");
+    if version.len > 0 { out = str_cat(out, str_cat(mn_s(" v"), version)); };
+    if path.len > 0 { out = str_cat(out, str_cat(separator, path)); };
+    return out;
+}
+
+fn mn_entry_splash_layout(width: i64, version: Str, detail: Str, mono: bool) -> MnSplashLayout {
+    let by_slash: Vec<Str> = mn_split_char(detail, 47);
+    let segments: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(by_slash) {
+        let parts: Vec<Str> = mn_split_char(by_slash[i], 92);
+        let j: i64 = 0;
+        while j < len(parts) {
+            if parts[j].len > 0 { segments.push(parts[j]); };
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    let leaf: Str = detail;
+    if len(segments) > 0 { leaf = segments[len(segments) - 1]; };
+    let separator: Str = mn_s(" · ");
+    if mono { separator = mn_s(" - "); };
+    let ellipsis: Str = mn_s("…");
+    if mono { ellipsis = mn_s("..."); };
+    let slash: Str = mn_s("/");
+    if mn_contains_byte(detail, 92) { slash = mn_s("\\"); };
+    // suffixes: index from len-1 down to 1 in the original
+    // accumulation, yielding shortest suffix first after the
+    // cons-fold; filtered to narrower than detail.
+    let paths_rev: Vec<Str> = Vec::new();
+    let index: i64 = 1;
+    while index < len(segments) {
+        let suffix: Vec<Str> = Vec::new();
+        let k: i64 = index;
+        while k < len(segments) {
+            suffix.push(segments[k]);
+            k = k + 1;
+        }
+        let path: Str = str_cat(str_cat(ellipsis, slash), mn_join(&suffix, slash));
+        paths_rev.push(path);
+        index = index + 1;
+    }
+    let paths: Vec<Str> = Vec::new();
+    let ri: i64 = len(paths_rev) - 1;
+    while ri >= 0 {
+        if mn_text_width(paths_rev[ri]) < mn_text_width(detail) {
+            paths.push(paths_rev[ri]);
+        };
+        ri = ri - 1;
+    }
+    // stages: (label?, version?, path?) applied in order until
+    // one does not fit.
+    let stages: Vec<MnStage> = Vec::new();
+    let first_label: Str = mn_s("▪ oc mini");
+    if mono { first_label = mn_s("[O] oc mini"); };
+    stages.push(MnStage { label: Some(first_label), version: None, path: None });
+    if leaf.len > 0 {
+        stages.push(MnStage { label: None, version: None, path: Some(leaf) });
+    };
+    if version.len > 0 {
+        stages.push(MnStage { label: None, version: Some(version), path: None });
+    };
+    let pi: i64 = 0;
+    while pi < len(paths) {
+        stages.push(MnStage { label: None, version: None, path: Some(paths[pi]) });
+        pi = pi + 1;
+    }
+    if detail.len > 0 {
+        stages.push(MnStage { label: None, version: None, path: Some(detail) });
+    };
+    let cur_label: Str = mn_truncate(width, mn_s("oc mini"));
+    let cur_version: Str = mn_s("");
+    let cur_path: Str = mn_s("");
+    let si: i64 = 0;
+    let stopped: bool = false;
+    while si < len(stages) && stopped == false {
+        let next_label: Str = cur_label;
+        let next_version: Str = cur_version;
+        let next_path: Str = cur_path;
+        match stages[si].label {
+            Some(v) => { next_label = v; },
+            None => {}
+        }
+        match stages[si].version {
+            Some(v) => { next_version = v; },
+            None => {}
+        }
+        match stages[si].path {
+            Some(v) => { next_path = v; },
+            None => {}
+        }
+        let whole: Str = str_cat(next_label, mn_splash_metadata(next_version, next_path, separator));
+        if mn_text_width(whole) <= width {
+            cur_label = next_label;
+            cur_version = next_version;
+            cur_path = next_path;
+            si = si + 1;
+        } else {
+            stopped = true;
+        };
+    }
+    return MnSplashLayout {
+        label: cur_label,
+        metadata: mn_splash_metadata(cur_version, cur_path, separator),
+    };
+}
+
+fn mn_entry_splash_lines(width: i64, state: &MnState) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if state.options.splash_show == false { return out; };
+    let layout: MnSplashLayout = mn_entry_splash_layout(
+        width, state.options.version, state.options.directory, state.options.mono);
+    let theme: TtTheme = tt_default();
+    let colored: Str = str_cat(
+        mn_styled(state, theme.text_base, layout.label),
+        mn_styled(state, theme.text_muted, layout.metadata));
+    out.push(mn_pad(width, mn_s("")));
+    out.push(mn_pad(width, colored));
+    return out;
+}
+
+fn mn_splash_title(text: Str, mono: bool) -> Str {
+    let trimmed: Str = mn_trim(text);
+    let out: Vec<u8> = Vec::new();
+    let gap: bool = false;
+    let i: i64 = 0;
+    while i < mn_len(trimmed) {
+        let b: i64 = mn_byte(trimmed, i);
+        if b == 32 || b == 10 || b == 13 || b == 9 {
+            gap = true;
+        } else {
+            if gap && len(out) > 0 { out.push(32); };
+            out.push(b as u8);
+            gap = false;
+        };
+        i = i + 1;
+    }
+    let value: Str = str_from_vec(out);
+    if value.len == 0 { return mn_s("Untitled session"); };
+    if mono { return mn_truncate(50, value); };
+    if mn_text_width(value) <= 50 { return value; };
+    return str_cat(mn_truncate(49, value), mn_s("…"));
+}
+
+fn mn_exit_draw(state: &MnState, theme: &TtTheme, row: Str) -> Str {
+    let out: Str = mn_s("");
+    let n: i64 = mn_len(row);
+    let i: i64 = 0;
+    while i < n {
+        let b: i64 = mn_byte(row, i);
+        if b == 95 {
+            out = str_cat(out, mn_style_fg_bg(
+                mn_color_enabled(state), theme.text_muted, theme.background_raised_base, mn_s(" ")));
+            i = i + 1;
+        } else if b == 94 {
+            out = str_cat(out, mn_style_fg_bg(
+                mn_color_enabled(state), theme.text_muted, theme.background_raised_base, mn_s("▀")));
+            i = i + 1;
+        } else if b == 126 {
+            out = str_cat(out, mn_style_fg(
+                mn_color_enabled(state), theme.background_raised_base, mn_s("▀")));
+            i = i + 1;
+        } else {
+            let step: i64 = 1;
+            if b < 128 { step = 1; }
+            else if b < 224 { step = 2; }
+            else if b < 240 { step = 3; }
+            else { step = 4; };
+            out = str_cat(out, mn_styled(state, theme.text_muted, mn_sub(row, i, step)));
+            i = i + step;
+        };
+    }
+    return out;
+}
+
+fn mn_exit_splash_lines(width: i64, state: &MnState) -> Vec<Str> {
+    let theme: TtTheme = tt_default();
+    let raw_title: Str = mn_s("");
+    let have_title: bool = false;
+    match state.session.title {
+        Some(t) => { raw_title = t; have_title = true; },
+        None => {}
+    }
+    if have_title == false {
+        let i: i64 = 0;
+        let found: bool = false;
+        while i < len(state.history) && found == false {
+            if mn_trim(state.history[i]).len > 0 {
+                raw_title = state.history[i];
+                found = true;
+            };
+            i = i + 1;
+        }
+    };
+    let title: Str = mn_splash_title(raw_title, state.options.mono);
+    let command: Str = str_cat(mn_s("opencode mini -s "), state.session.id);
+    let mark: Vec<Str> = Vec::new();
+    if state.options.mono {
+        mark.push(mn_s("[O]"));
+    } else {
+        mark.push(mn_s("█▀▀█"));
+        mark.push(mn_s("█__█"));
+        mark.push(mn_s("▀▀▀▀"));
+    };
+    let body_left: i64 = mn_text_width(mark[0]) + 2;
+    let label: Str = mn_s("Continue ");
+    let wide: bool = body_left + mn_text_width(str_cat(label, command)) <= width;
+    let out: Vec<Str> = Vec::new();
+    if wide == false {
+        let wrapped: Vec<Str> = Vec::new();
+        let rest: Str = command;
+        let done: bool = false;
+        while done == false {
+            if mn_text_width(rest) <= width {
+                wrapped.push(rest);
+                done = true;
+            } else {
+                let head: Str = mn_truncate(width, rest);
+                wrapped.push(head);
+                rest = mn_sub(rest, mn_len(head), mn_len(rest) - mn_len(head));
+            };
+        }
+        out.push(mn_pad(width, mn_s("")));
+        let i: i64 = 0;
+        while i < len(wrapped) {
+            out.push(mn_pad(width, mn_style_fg_bold(
+                mn_color_enabled(state), theme.text_base, wrapped[i])));
+            i = i + 1;
+        }
+        return out;
+    };
+    out.push(mn_pad(width, mn_s("")));
+    let index: i64 = 0;
+    while index < len(mark) {
+        let side: Str = mn_s("");
+        if index == 0 {
+            side = str_cat(
+                mn_styled(state, theme.text_muted, mn_s("Session  ")),
+                mn_style_fg_bold(mn_color_enabled(state), theme.text_base, title));
+        } else if index == 1 {
+            side = str_cat(
+                mn_styled(state, theme.text_muted, label),
+                mn_style_fg_bold(mn_color_enabled(state), theme.text_base, command));
+        };
+        out.push(mn_pad(width, str_cat(str_cat(mn_exit_draw(state, &theme, mark[index]), mn_s("  ")), side)));
+        index = index + 1;
+    }
+    return out;
+}
+
+fn mn_strip_redacted(s: Str) -> Str {
+    let needle: Str = mn_s("[REDACTED]");
+    let cur: Str = s;
+    let done: bool = false;
+    while done == false {
+        let at: i64 = mn_find_sub_from(cur, needle, 0);
+        if at < 0 {
+            done = true;
+        } else {
+            cur = str_cat(
+                mn_sub(cur, 0, at),
+                mn_sub(cur, at + mn_len(needle), mn_len(cur) - at - mn_len(needle)));
+        };
+    }
+    return cur;
+}
+
+fn mn_entry_lines(width: i64, mono: bool, no_color: bool, entry: &MnEntry) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let raw: Str = mn_clean_text(entry.text);
+    let body: Str = mn_s("");
+    match entry.kind {
+        MnEntryKind::User => {
+            if mn_trim(raw).len > 0 {
+                if mono {
+                    body = str_cat(mn_s("> "), raw);
+                } else {
+                    body = str_cat(mn_s("› "), raw);
+                };
+            };
+        },
+        MnEntryKind::Reasoning => {
+            body = mn_strip_redacted(raw);
+        },
+        MnEntryKind::System => { body = mn_trim(raw); },
+        MnEntryKind::Summary => { body = mn_trim(raw); },
+        _ => { body = raw; }
+    }
+    if body.len == 0 { return out; };
+    let enabled: bool = mono == false && no_color == false;
+    let theme: TtTheme = tt_default();
+    let fg: TtColor = theme.text_base;
+    match entry.kind {
+        MnEntryKind::ErrorEntry => { fg = theme.text_feedback_error.base; },
+        MnEntryKind::Reasoning => { fg = theme.text_muted; },
+        MnEntryKind::System => { fg = theme.text_muted; },
+        MnEntryKind::Summary => { fg = theme.text_muted; },
+        _ => {}
+    }
+    let w: i64 = width;
+    if w < 1 { w = 1; };
+    let lines: Vec<Str> = mn_split_char(body, 10);
+    let i: i64 = 0;
+    while i < len(lines) {
+        let line: Str = lines[i];
+        if line.len == 0 {
+            out.push(mn_pad(width, mn_style_fg(enabled, fg, mn_s(""))));
+        } else {
+            let rows: Vec<MnRow> = mn_wrap_rows(w, line);
+            let j: i64 = 0;
+            while j < len(rows) {
+                let seg: Str = mn_sub(line, rows[j].start, rows[j].stop - rows[j].start);
+                out.push(mn_pad(width, mn_style_fg(enabled, fg, seg)));
+                j = j + 1;
+            }
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn mn_scrollback_lines(width: i64, state: &MnState) -> Vec<Str> {
+    let out: Vec<Str> = mn_entry_splash_lines(width, state);
+    let i: i64 = 0;
+    while i < len(state.entries) {
+        let lines: Vec<Str> = mn_entry_lines(width, state.options.mono, state.no_color, &state.entries[i]);
+        let j: i64 = 0;
+        while j < len(lines) {
+            out.push(lines[j]);
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn mn_placeholder_text(state: &MnState) -> Str {
+    return match state.mode {
+        MnMode::Shell => { mn_s("Run a command… \"git status\"") },
+        MnMode::Normal => {
+            if state.first == false {
+                mn_s("")
+            } else {
+                let tail: Str = mn_s("…");
+                if state.options.mono { tail = mn_s("..."); };
+                str_cat(mn_s("Ask anything, / for commands, @ for context"), tail)
+            }
+        }
+    };
+}
+
+fn mn_prompt_padding(height: i64) -> i64 {
+    if height >= mn_textarea_max_rows() + mn_footer_menu_rows() + 4 { return 1; };
+    return 0;
+}
+
+fn mn_prompt_lines(width: i64, height: i64, state: &MnState) -> Vec<Str> {
+    let theme: TtTheme = tt_default();
+    let padding: i64 = mn_prompt_padding(height);
+    let rail: Str = mn_s("┃");
+    if state.options.mono { rail = mn_s("|"); };
+    let shown: Str = state.input;
+    if state.input.len == 0 { shown = mn_placeholder_text(state); };
+    let lines: Vec<Str> = Vec::new();
+    if state.input.len == 0 {
+        lines.push(shown);
+    } else {
+        let inner: i64 = width - 2;
+        if inner < 1 { inner = 1; };
+        let rows: Vec<MnRow> = mn_wrap_rows(inner, shown);
+        let i: i64 = 0;
+        while i < len(rows) {
+            lines.push(mn_sub(shown, rows[i].start, rows[i].stop - rows[i].start));
+            i = i + 1;
+        }
+    };
+    let kept: Vec<Str> = mn_take_last_strs(mn_textarea_max_rows(), &lines);
+    let out: Vec<Str> = Vec::new();
+    if padding == 1 { out.push(mn_pad(width, mn_s(""))); };
+    let fg: TtColor = theme.text_base;
+    if state.input.len == 0 { fg = theme.text_muted; };
+    let agent_fg: TtColor = mn_agent_color(state);
+    let j: i64 = 0;
+    while j < len(kept) {
+        let line: Str = str_cat(
+            str_cat(mn_styled(state, agent_fg, rail), mn_s(" ")),
+            mn_styled(state, fg, kept[j]));
+        out.push(mn_pad(width, line));
+        j = j + 1;
+    }
+    if padding == 1 { out.push(mn_pad(width, mn_s(""))); };
+    return out;
+}
+
+fn mn_status_text(state: &MnState) -> Str {
+    if state.exit_armed { return mn_s("Press ctrl+c again to exit"); };
+    let running: bool = false;
+    match state.phase {
+        MnPhase::Running => { running = true; },
+        MnPhase::Idle => {}
+    }
+    if running && state.interrupt_armed { return mn_s("Press esc again to interrupt"); };
+    if mn_trim(state.notice).len > 0 { return mn_trim(state.notice); };
+    if state.options.footer_show == false {
+        return match state.mode {
+            MnMode::Shell => { mn_s("Shell") },
+            MnMode::Normal => { mn_s("") }
+        };
+    };
+    if running { return mn_s("esc stop"); };
+    if mn_trim(state.status).len > 0 { return mn_trim(state.status); };
+    return match state.mode {
+        MnMode::Shell => { mn_s("Shell") },
+        MnMode::Normal => { mn_s("") }
+    };
+}
+
+struct MnGroup {
+    text: Str,
+    fg: TtColor,
+}
+
+fn mn_groups_plain(groups: &Vec<MnGroup>, separator: Str) -> Str {
+    let texts: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(groups) {
+        texts.push(groups[i].text);
+        i = i + 1;
+    }
+    return mn_join(&texts, separator);
+}
+
+fn mn_statusline(width: i64, state: &MnState) -> Str {
+    let theme: TtTheme = tt_default();
+    let separator: Str = mn_s(" · ");
+    if state.options.mono { separator = mn_s(" - "); };
+    let status: Str = mn_status_text(state);
+    let running: bool = false;
+    match state.phase {
+        MnPhase::Running => { running = true; },
+        MnPhase::Idle => {}
+    }
+    let takeover: bool = state.exit_armed
+        || (running && state.interrupt_armed)
+        || mn_trim(state.notice).len > 0;
+    let details: bool = state.options.footer_show && takeover == false;
+    let shell_mode: bool = false;
+    match state.mode {
+        MnMode::Shell => { shell_mode = true; },
+        MnMode::Normal => {}
+    }
+    let groups: Vec<MnGroup> = Vec::new();
+    if status.len > 0 {
+        groups.push(MnGroup { text: status, fg: theme.text_muted });
+    };
+    if shell_mode && takeover == false {
+        groups.push(MnGroup { text: mn_s("esc normal"), fg: theme.text_muted });
+    };
+    if details && shell_mode == false {
+        groups.push(MnGroup { text: mn_display_label(state.agent), fg: mn_agent_color(state) });
+    };
+    if details && shell_mode == false && state.model.len > 0 {
+        let text: Str = mn_display_label(state.model);
+        match state.variant {
+            Some(v) => { text = str_cat(str_cat(text, mn_s(" [")), str_cat(v, mn_s("]"))); },
+            None => {}
+        }
+        groups.push(MnGroup { text: text, fg: theme.text_base });
+    };
+    if details && shell_mode == false && state.provider.len > 0 {
+        groups.push(MnGroup { text: mn_display_label(state.provider), fg: theme.text_muted });
+    };
+    if takeover == false && shell_mode == false {
+        groups.push(MnGroup { text: mn_s("ctrl+p menu"), fg: theme.text_base });
+    };
+    let fit_done: bool = false;
+    while fit_done == false {
+        if mn_text_width(mn_groups_plain(&groups, separator)) <= width || len(groups) <= 1 {
+            fit_done = true;
+        } else {
+            let kept: Vec<MnGroup> = Vec::new();
+            let i: i64 = 0;
+            while i < len(groups) - 1 {
+                kept.push(groups[i]);
+                i = i + 1;
+            }
+            groups = kept;
+        };
+    }
+    let colored: Str = mn_s("");
+    let sep_styled: Str = mn_styled(state, theme.text_muted, separator);
+    let j: i64 = 0;
+    while j < len(groups) {
+        if j > 0 { colored = str_cat(colored, sep_styled); };
+        colored = str_cat(colored, mn_styled(state, groups[j].fg, groups[j].text));
+        j = j + 1;
+    }
+    return mn_pad(width, colored);
+}
+
+fn mn_footer_lines(width: i64, height: i64, state: &MnState) -> Vec<Str> {
+    let out: Vec<Str> = mn_prompt_lines(width, height, state);
+    out.push(mn_statusline(width, state));
+    return out;
+}
+
+fn mn_prompt_cursor(width: i64, height: i64, state: &MnState) -> MnCursorPos {
+    let padding: i64 = mn_prompt_padding(height);
+    let inner: i64 = width - 2;
+    if inner < 1 { inner = 1; };
+    if state.input.len == 0 {
+        return MnCursorPos { row: padding, col: 2 };
+    };
+    let cps: Vec<Str> = mn_codepoints(state.input);
+    let byte_cursor: i64 = 0;
+    let i: i64 = 0;
+    while i < len(cps) {
+        if i < state.cursor { byte_cursor = byte_cursor + mn_len(cps[i]); };
+        i = i + 1;
+    }
+    let pos: MnCursorPos = mn_wrap_cursor(inner, state.input, byte_cursor);
+    let rows: i64 = len(mn_wrap_rows(inner, state.input));
+    let shown: i64 = rows;
+    if shown > mn_textarea_max_rows() { shown = mn_textarea_max_rows(); };
+    let row: i64 = pos.row - (rows - shown);
+    if row > shown - 1 { row = shown - 1; };
+    if row < 0 { row = 0; };
+    return MnCursorPos { row: padding + row, col: 2 + pos.col };
+}
+
+fn mn_render_lines(width_in: i64, height_in: i64, state: &MnState) -> Vec<Str> {
+    let width: i64 = width_in;
+    if width < 1 { width = 1; };
+    let height: i64 = height_in;
+    if height < 1 { height = 1; };
+    let footer: Vec<Str> = mn_footer_lines(width, height, state);
+    let body_height: i64 = height - len(footer);
+    if body_height < 0 { body_height = 0; };
+    let scroll: Vec<Str> = mn_scrollback_lines(width, state);
+    let body: Vec<Str> = mn_take_last_strs(body_height, &scroll);
+    let out: Vec<Str> = Vec::new();
+    let blanks: i64 = body_height - len(body);
+    let i: i64 = 0;
+    while i < blanks {
+        out.push(mn_pad(width, mn_s("")));
+        i = i + 1;
+    }
+    let j: i64 = 0;
+    while j < len(body) {
+        out.push(body[j]);
+        j = j + 1;
+    }
+    let k: i64 = 0;
+    while k < len(footer) {
+        out.push(footer[k]);
+        k = k + 1;
+    }
+    return out;
+}
+
+fn mn_render(width: i64, height: i64, state: &MnState) -> Str {
+    let lines: Vec<Str> = mn_render_lines(width, height, state);
+    return mn_join(&lines, mn_s("\r\n"));
+}
+
+fn mn_replay_on_resize(state: MnState) -> MnState {
+    if state.options.replay == false { return state; };
+    let limit: i64 = mn_default_replay_limit();
+    match state.options.replay_limit {
+        Some(v) => { limit = v; },
+        None => {}
+    }
+    let out: MnState = mn_clone_state(&state);
+    out.entries = mn_take_last_entries(limit, &state.entries);
+    return out;
+}
+
+// --- host facts + Prompt_attach face ---
+
+struct MnFsFile {
+    path: Str,
+    content: Str,
+    size: i64,
+    is_reg: bool,
+}
+
+enum MnClip {
+    None,
+    Image(Str, Str),
+    Text(Str),
+}
+
+struct MnHost {
+    cwd: Str,
+    files: Vec<MnFsFile>,
+    clip: MnClip,
+    fresh_session_id: Str,
+    auto_msg_id: Str,
+    auto_now_ms: i64,
+}
+
+fn mn_host_empty() -> MnHost {
+    return MnHost {
+        cwd: mn_s("/work"),
+        files: Vec::new(),
+        clip: MnClip::None,
+        fresh_session_id: mn_s("ses_fresh"),
+        auto_msg_id: mn_s("msg_auto"),
+        auto_now_ms: 1000,
+    };
+}
+
+fn mn_fs_find(host: &MnHost, path: Str) -> Option<MnFsFile> {
+    // host lookup mirrors OS path resolution: a normalized absolute
+    // path under cwd resolves to the relative fixture entry, and
+    // leading "./" segments collapse.
+    let key: Str = path;
+    let prefix: Str = mn_cat2(host.cwd, mn_s("/"));
+    if mn_starts_with(key, prefix) {
+        key = mn_sub(key, mn_len(prefix), mn_len(key) - mn_len(prefix));
+    };
+    while mn_starts_with(key, mn_s("./")) {
+        key = mn_sub(key, 2, mn_len(key) - 2);
+    }
+    let i: i64 = 0;
+    let result: Option<MnFsFile> = None;
+    let done: bool = false;
+    while i < len(host.files) && done == false {
+        if mn_eq(host.files[i].path, key) {
+            result = Some(host.files[i]);
+            done = true;
+        };
+        i = i + 1;
+    }
+    return result;
+}
+
+fn mn_read_bounded(host: &MnHost, path: Str, max_bytes: i64) -> Option<Str> {
+    let found: Option<MnFsFile> = mn_fs_find(host, path);
+    return match found {
+        None => { None },
+        Some(f) => {
+            if f.is_reg == false || f.size > max_bytes {
+                None
+            } else if mn_len(f.content) > max_bytes {
+                None
+            } else {
+                Some(f.content)
+            }
+        }
+    };
+}
+
+fn mn_max_local_attachment_bytes() -> i64 { return 20971520; }
+fn mn_max_pasted_filepaths() -> i64 { return 32; }
+
+fn mn_mime_of_path(path: Str) -> Option<Str> {
+    let ext: Str = mn_s("");
+    let dot: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < mn_len(path) {
+        if mn_byte(path, i) == 46 { dot = i; };
+        i = i + 1;
+    }
+    if dot >= 0 { ext = mn_lower(mn_sub(path, dot, mn_len(path) - dot)); };
+    if mn_eq(ext, mn_s(".avif")) { return Some(mn_s("image/avif")); };
+    if mn_eq(ext, mn_s(".gif")) { return Some(mn_s("image/gif")); };
+    if mn_eq(ext, mn_s(".jpeg")) || mn_eq(ext, mn_s(".jpg")) { return Some(mn_s("image/jpeg")); };
+    if mn_eq(ext, mn_s(".m4v")) { return Some(mn_s("video/x-m4v")); };
+    if mn_eq(ext, mn_s(".mov")) { return Some(mn_s("video/quicktime")); };
+    if mn_eq(ext, mn_s(".mp4")) { return Some(mn_s("video/mp4")); };
+    if mn_eq(ext, mn_s(".pdf")) { return Some(mn_s("application/pdf")); };
+    if mn_eq(ext, mn_s(".png")) { return Some(mn_s("image/png")); };
+    if mn_eq(ext, mn_s(".svg")) { return Some(mn_s("image/svg+xml")); };
+    if mn_eq(ext, mn_s(".webp")) { return Some(mn_s("image/webp")); };
+    return None;
+}
+
+fn mn_base64(input: Str) -> Str {
+    let alphabet: Str = mn_s("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
+    let out: Vec<u8> = Vec::new();
+    let n: i64 = mn_len(input);
+    let i: i64 = 0;
+    while i < n {
+        let a: i64 = mn_byte(input, i);
+        let b: i64 = 0;
+        if i + 1 < n { b = mn_byte(input, i + 1); };
+        let c: i64 = 0;
+        if i + 2 < n { c = mn_byte(input, i + 2); };
+        out.push(mn_byte(alphabet, a >> 2) as u8);
+        out.push(mn_byte(alphabet, ((a & 3) << 4) | (b >> 4)) as u8);
+        if i + 1 < n {
+            out.push(mn_byte(alphabet, ((b & 15) << 2) | (c >> 6)) as u8);
+        } else {
+            out.push(61);
+        };
+        if i + 2 < n {
+            out.push(mn_byte(alphabet, c & 63) as u8);
+        } else {
+            out.push(61);
+        };
+        i = i + 3;
+    }
+    return str_from_vec(out);
+}
+
+fn mn_is_relative(path: Str) -> bool {
+    if path.len == 0 { return true; };
+    return mn_byte(path, 0) != 47;
+}
+
+fn mn_filename_concat(dir: Str, name: Str) -> Str {
+    if dir.len == 0 { return name; };
+    if name.len == 0 { return str_cat(dir, mn_s("/")); };
+    if mn_is_relative(name) == false {
+        return str_cat(str_cat(dir, mn_s("/")), name);
+    };
+    if mn_byte(dir, mn_len(dir) - 1) == 47 {
+        return str_cat(dir, name);
+    };
+    return str_cat(str_cat(dir, mn_s("/")), name);
+}
+
+fn mn_basename(path: Str) -> Str {
+    if path.len == 0 { return mn_s("."); };
+    let b: i64 = mn_len(path);
+    while b > 0 && mn_byte(path, b - 1) == 47 { b = b - 1; }
+    if b == 0 { return mn_s("/"); };
+    let start: i64 = 0;
+    let i: i64 = 0;
+    while i < b {
+        if mn_byte(path, i) == 47 { start = i + 1; };
+        i = i + 1;
+    }
+    return mn_sub(path, start, b - start);
+}
+
+fn mn_absolute_path(host: &MnHost, path: Str) -> Str {
+    if mn_is_relative(path) { return mn_filename_concat(host.cwd, path); };
+    return path;
+}
+
+fn mn_file_url_of_path(host: &MnHost, path: Str) -> Str {
+    let absolute: Str = mn_absolute_path(host, path);
+    let out: Vec<u8> = Vec::new();
+    let prefix: Str = mn_s("file://");
+    let i: i64 = 0;
+    while i < mn_len(prefix) {
+        out.push(mn_byte(prefix, i) as u8);
+        i = i + 1;
+    }
+    let hexd: Str = mn_s("0123456789ABCDEF");
+    let j: i64 = 0;
+    while j < mn_len(absolute) {
+        let b: i64 = mn_byte(absolute, j);
+        let keep: bool = (b >= 97 && b <= 122) || (b >= 65 && b <= 90)
+            || (b >= 48 && b <= 57) || b == 47 || b == 45 || b == 95 || b == 46 || b == 126;
+        if keep {
+            out.push(b as u8);
+        } else {
+            out.push(37);
+            out.push(mn_byte(hexd, b >> 4) as u8);
+            out.push(mn_byte(hexd, b & 15) as u8);
+        };
+        j = j + 1;
+    }
+    return str_from_vec(out);
+}
+
+enum MnAttachment {
+    SvgText(Str, Str),
+    FileData(Str, Str, Str),
+}
+
+fn mn_read_local(host: &MnHost, video: bool, path: Str, max_bytes: i64) -> Option<MnAttachment> {
+    let mime_found: Option<Str> = mn_mime_of_path(path);
+    return match mime_found {
+        None => { None },
+        Some(mime) => {
+            let is_video: bool = mn_len(mime) >= 6 && mn_eq(mn_sub(mime, 0, 6), mn_s("video/"));
+            let is_image: bool = mn_len(mime) >= 6 && mn_eq(mn_sub(mime, 0, 6), mn_s("image/"));
+            if video && is_video {
+                let found: Option<MnFsFile> = mn_fs_find(host, path);
+                match found {
+                    None => { None },
+                    Some(f) => {
+                        if f.is_reg == false || f.size > max_bytes {
+                            None
+                        } else {
+                            Some(MnAttachment::FileData(
+                                mn_file_url_of_path(host, path),
+                                mn_basename(path),
+                                mn_absolute_path(host, path)))
+                        }
+                    }
+                }
+            } else if is_image == false && mn_eq(mime, mn_s("application/pdf")) == false {
+                None
+            } else if mn_eq(mime, mn_s("image/svg+xml")) {
+                let content: Option<Str> = mn_read_bounded(host, path, max_bytes);
+                match content {
+                    Some(c) => { Some(MnAttachment::SvgText(c, mn_basename(path))) },
+                    None => { None }
+                }
+            } else {
+                let content: Option<Str> = mn_read_bounded(host, path, max_bytes);
+                match content {
+                    Some(c) => {
+                        Some(MnAttachment::FileData(
+                            str_cat(str_cat(str_cat(mn_s("data:"), mime), mn_s(";base64,")), mn_base64(c)),
+                            mn_basename(path),
+                            mn_absolute_path(host, path)))
+                    },
+                    None => { None }
+                }
+            }
+        }
+    };
+}
+
+fn mn_normalize_filepath(value: Str) -> Str {
+    let n: i64 = mn_len(value);
+    let a: i64 = 0;
+    let b: i64 = n;
+    while a < n && (mn_byte(value, a) == 39 || mn_byte(value, a) == 34) { a = a + 1; }
+    while b > a && (mn_byte(value, b - 1) == 39 || mn_byte(value, b - 1) == 34) { b = b - 1; }
+    let raw: Str = mn_sub(value, a, b - a);
+    if mn_len(raw) >= 7 && mn_eq(mn_sub(raw, 0, 7), mn_s("file://")) {
+        let rest: Str = mn_sub(raw, 7, mn_len(raw) - 7);
+        let path: Str = rest;
+        if mn_len(rest) >= 9 && mn_eq(mn_sub(rest, 0, 9), mn_s("localhost")) {
+            path = mn_sub(rest, 9, mn_len(rest) - 9);
+        };
+        let lower: Str = mn_lower(path);
+        if mn_find_sub_from(lower, mn_s("%2f"), 0) >= 0
+            || mn_find_sub_from(lower, mn_s("%5c"), 0) >= 0 {
+            return raw;
+        };
+        let out: Vec<u8> = Vec::new();
+        let i: i64 = 0;
+        while i < mn_len(path) {
+            if mn_byte(path, i) == 37 && i + 2 < mn_len(path) {
+                let parsed: Option<i64> = mn_int_of_string_opt(
+                    str_cat(mn_s("0x"), mn_sub(path, i + 1, 2)));
+                match parsed {
+                    Some(c) => {
+                        out.push(c as u8);
+                        i = i + 3;
+                    },
+                    None => {
+                        out.push(mn_byte(path, i) as u8);
+                        i = i + 1;
+                    }
+                }
+            } else {
+                out.push(mn_byte(path, i) as u8);
+                i = i + 1;
+            };
+        }
+        return str_from_vec(out);
+    };
+    if mn_len(raw) >= 3 && mn_byte(raw, 1) == 58
+        && (mn_byte(raw, 2) == 92 || mn_byte(raw, 2) == 47)
+        && ((mn_byte(raw, 0) >= 65 && mn_byte(raw, 0) <= 90)
+            || (mn_byte(raw, 0) >= 97 && mn_byte(raw, 0) <= 122)) {
+        let drive: Vec<u8> = Vec::new();
+        let db: i64 = mn_byte(raw, 0);
+        if db >= 65 && db <= 90 { drive.push((db + 32) as u8); } else { drive.push(db as u8); };
+        let rest: Vec<u8> = Vec::new();
+        let i: i64 = 3;
+        while i < mn_len(raw) {
+            if mn_byte(raw, i) == 92 { rest.push(47); } else { rest.push(mn_byte(raw, i) as u8); };
+            i = i + 1;
+        }
+        return str_cat(str_cat(str_cat(mn_s("/mnt/"), str_from_vec(drive)), mn_s("/")), str_from_vec(rest));
+    };
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < mn_len(raw) {
+        if mn_byte(raw, i) == 92 && i + 1 < mn_len(raw) {
+            out.push(mn_byte(raw, i + 1) as u8);
+            i = i + 2;
+        } else {
+            out.push(mn_byte(raw, i) as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn mn_parse_filepaths(value: Str) -> Vec<Str> {
+    let result: Vec<Str> = Vec::new();
+    let current: Vec<u8> = Vec::new();
+    let quote: i64 = 0 - 1;
+    let ok: bool = true;
+    let n: i64 = mn_len(value);
+    let i: i64 = 0;
+    while i < n && ok {
+        let b: i64 = mn_byte(value, i);
+        if quote >= 0 {
+            if b == quote {
+                quote = 0 - 1;
+                i = i + 1;
+            } else if b == 92 && quote == 34 && i + 1 < n {
+                current.push(mn_byte(value, i + 1) as u8);
+                i = i + 2;
+            } else {
+                current.push(b as u8);
+                i = i + 1;
+            };
+        } else {
+            if b == 39 || b == 34 {
+                quote = b;
+                i = i + 1;
+            } else if b == 92 && i + 1 < n {
+                current.push(mn_byte(value, i + 1) as u8);
+                i = i + 2;
+            } else if b == 32 || b == 9 || b == 10 || b == 13 {
+                if len(current) > 0 {
+                    result.push(mn_normalize_filepath(str_from_vec(current)));
+                    current = Vec::new();
+                };
+                if len(result) > mn_max_pasted_filepaths() { ok = false; };
+                i = i + 1;
+            } else {
+                current.push(b as u8);
+                i = i + 1;
+            };
+        };
+    }
+    let out: Vec<Str> = Vec::new();
+    if quote >= 0 || ok == false { return out; };
+    if len(current) > 0 {
+        result.push(mn_normalize_filepath(str_from_vec(current)));
+    };
+    if len(result) > mn_max_pasted_filepaths() { return out; };
+    return result;
+}
+
+fn mn_attachment_size(host: &MnHost, attachment: &MnAttachment) -> i64 {
+    return match attachment {
+        MnAttachment::SvgText(content, _) => { mn_len(content) },
+        MnAttachment::FileData(uri, _, path) => {
+            if mn_len(uri) >= 5 && mn_eq(mn_sub(uri, 0, 5), mn_s("file:")) {
+                let found: Option<MnFsFile> = mn_fs_find(host, path);
+                match found {
+                    Some(f) => { f.size },
+                    None => { 0 }
+                }
+            } else {
+                mn_len(uri) * 3 / 4
+            }
+        }
+    };
+}
+
+fn mn_resolve_pasted(host: &MnHost, video: bool, text: Str) -> Option<Vec<MnAttachment>> {
+    let pasted: Str = mn_trim(text);
+    let filepath: Str = mn_normalize_filepath(pasted);
+    if (mn_len(filepath) >= 7 && mn_eq(mn_sub(filepath, 0, 7), mn_s("http://")))
+        || (mn_len(filepath) >= 8 && mn_eq(mn_sub(filepath, 0, 8), mn_s("https://"))) {
+        return None;
+    };
+    let single: Option<MnAttachment> = mn_read_local(host, video, filepath, mn_max_local_attachment_bytes());
+    return match single {
+        Some(att) => {
+            let out: Vec<MnAttachment> = Vec::new();
+            out.push(att);
+            Some(out)
+        },
+        None => {
+            let filepaths: Vec<Str> = mn_parse_filepaths(pasted);
+            if len(filepaths) <= 1 {
+                None
+            } else {
+                let remaining: i64 = mn_max_local_attachment_bytes();
+                let acc: Vec<MnAttachment> = Vec::new();
+                let idx: i64 = 0;
+                let failed: bool = false;
+                while idx < len(filepaths) && failed == false {
+                    let got: Option<MnAttachment> = mn_read_local(host, video, filepaths[idx], remaining);
+                    match got {
+                        None => { failed = true; },
+                        Some(att) => {
+                            remaining = remaining - mn_attachment_size(host, &att);
+                            acc.push(att);
+                            idx = idx + 1;
+                        }
+                    }
+                }
+                if failed { None } else { Some(acc) }
+            }
+        }
+    };
+}
+
+fn mn_label_for(files: &Vec<MnChip>, uri: Str) -> Option<Str> {
+    let kind: Str = mn_s("");
+    let has_kind: bool = false;
+    if mn_len(uri) >= 11 && mn_eq(mn_sub(uri, 0, 11), mn_s("data:image/")) {
+        kind = mn_s("Image");
+        has_kind = true;
+    } else if mn_len(uri) >= 21 && mn_eq(mn_sub(uri, 0, 21), mn_s("data:application/pdf;")) {
+        kind = mn_s("PDF");
+        has_kind = true;
+    } else {
+        let is_video: bool = false;
+        if mn_len(uri) >= 11 && mn_eq(mn_sub(uri, 0, 11), mn_s("data:video/")) {
+            is_video = true;
+        } else {
+            let lower: Str = mn_lower(uri);
+            if mn_len(lower) >= 5 && mn_eq(mn_sub(lower, 0, 5), mn_s("file:")) {
+                let exts: Vec<Str> = Vec::new();
+                exts.push(mn_s(".mp4"));
+                exts.push(mn_s(".mov"));
+                exts.push(mn_s(".m4v"));
+                let e: i64 = 0;
+                while e < len(exts) && is_video == false {
+                    let ext: Str = exts[e];
+                    if mn_len(lower) >= mn_len(ext)
+                        && mn_eq(mn_sub(lower, mn_len(lower) - mn_len(ext), mn_len(ext)), ext) {
+                        is_video = true;
+                    };
+                    e = e + 1;
+                }
+            };
+        };
+        if is_video {
+            kind = mn_s("Video");
+            has_kind = true;
+        };
+    };
+    if has_kind == false { return None; };
+    let prefix: Str = str_cat(str_cat(mn_s("["), kind), mn_s(" "));
+    let highest: i64 = 0;
+    let i: i64 = 0;
+    while i < len(files) {
+        let label: Str = files[i].label;
+        if mn_len(label) > mn_len(prefix)
+            && mn_eq(mn_sub(label, 0, mn_len(prefix)), prefix)
+            && mn_byte(label, mn_len(label) - 1) == 93 {
+            let parsed: Option<i64> = mn_int_of_string_opt(
+                mn_sub(label, mn_len(prefix), mn_len(label) - mn_len(prefix) - 1));
+            match parsed {
+                Some(nv) => { if nv > highest { highest = nv; }; },
+                None => {}
+            }
+        };
+        i = i + 1;
+    }
+    return Some(str_cat(str_cat(str_cat(str_cat(mn_s("["), kind), mn_s(" ")), mn_i64_s(highest + 1)), mn_s("]")));
+}
+
+fn mn_kept_uri(host: &MnHost, chip: &MnChip) -> Option<Str> {
+    if mn_len(chip.uri) < 5 || mn_eq(mn_sub(chip.uri, 0, 5), mn_s("file:")) == false {
+        return Some(chip.uri);
+    };
+    return match chip.path {
+        None => { Some(chip.uri) },
+        Some(path) => {
+            let content: Option<Str> = mn_read_bounded(host, path, mn_max_local_attachment_bytes());
+            match content {
+                None => { None },
+                Some(c) => {
+                    let mime: Str = mn_s("");
+                    let picked: bool = false;
+                    let found: Option<Str> = mn_mime_of_path(path);
+                    match found {
+                        Some(m) => {
+                            if mn_len(m) >= 6 && (mn_eq(mn_sub(m, 0, 6), mn_s("video/"))
+                                || mn_eq(mn_sub(m, 0, 6), mn_s("image/"))) {
+                                mime = m;
+                                picked = true;
+                            };
+                        },
+                        None => {}
+                    }
+                    if picked == false {
+                        let ext: Str = mn_s("");
+                        let dot: i64 = 0 - 1;
+                        let i: i64 = 0;
+                        while i < mn_len(path) {
+                            if mn_byte(path, i) == 46 { dot = i; };
+                            i = i + 1;
+                        }
+                        if dot >= 0 {
+                            ext = mn_lower(mn_sub(path, dot + 1, mn_len(path) - dot - 1));
+                        };
+                        mime = str_cat(mn_s("video/"), ext);
+                    };
+                    Some(str_cat(str_cat(str_cat(mn_s("data:"), mime), mn_s(";base64,")), mn_base64(c)))
+                }
+            }
+        }
+    };
+}
+
+fn mn_mention_json(chip: &MnChip) -> MnJson {
+    let mention_fields: Vec<MnJsonField> = Vec::new();
+    mention_fields.push(MnJsonField { key: mn_s("start"), value: MnJson::JInt(chip.start) });
+    mention_fields.push(MnJsonField { key: mn_s("end"), value: MnJson::JInt(chip.stop) });
+    mention_fields.push(MnJsonField { key: mn_s("text"), value: MnJson::JString(chip.label) });
+    return MnJson::JObject(mention_fields);
+}
+
+fn mn_chip_json(chip: &MnChip) -> MnJson {
+    let fields: Vec<MnJsonField> = Vec::new();
+    fields.push(MnJsonField { key: mn_s("uri"), value: MnJson::JString(chip.uri) });
+    fields.push(MnJsonField { key: mn_s("mention"), value: mn_mention_json(chip) });
+    match chip.name {
+        Some(name) => {
+            fields.push(MnJsonField { key: mn_s("name"), value: MnJson::JString(name) });
+        },
+        None => {}
+    }
+    return MnJson::JObject(fields);
+}
+
+fn mn_kept_chips(host: &MnHost, files: &Vec<MnChip>) -> Vec<MnChip> {
+    let kept: Vec<MnChip> = Vec::new();
+    let i: i64 = 0;
+    while i < len(files) {
+        let uri: Option<Str> = mn_kept_uri(host, &files[i]);
+        match uri {
+            Some(u) => {
+                let chip: MnChip = files[i];
+                chip.uri = u;
+                kept.push(chip);
+            },
+            None => {}
+        }
+        i = i + 1;
+    }
+    return kept;
+}
+
+fn mn_files_json(host: &MnHost, files: &Vec<MnChip>) -> Option<Vec<MnJson>> {
+    let kept: Vec<MnChip> = mn_kept_chips(host, files);
+    if len(kept) == 0 { return None; };
+    let out: Vec<MnJson> = Vec::new();
+    let j: i64 = 0;
+    while j < len(kept) {
+        out.push(mn_chip_json(&kept[j]));
+        j = j + 1;
+    }
+    return Some(out);
+}
+
+// --- key handling ---
+
+enum MnKey {
+    Char(Str),
+    Paste(Str),
+    Enter,
+    Newline,
+    Backspace,
+    Delete,
+    CtrlA,
+    CtrlC,
+    CtrlD,
+    CtrlE,
+    CtrlK,
+    CtrlL,
+    CtrlP,
+    CtrlT,
+    CtrlU,
+    CtrlW,
+    CtrlX,
+    Escape,
+    Up,
+    Down,
+    Left,
+    Right,
+    WordLeft,
+    WordRight,
+    Home,
+    End,
+    Tab,
+    ShiftTab,
+    Eof,
+    Other,
+}
+
+enum MnAction {
+    Continue,
+    Exit,
+    Submit(Str),
+    ShellSubmit(Str),
+    NewSession,
+    Compact,
+    Settings,
+    Editor,
+    Interrupt,
+    ClearScreen,
+    CommandPalette,
+    AgentCycle,
+    VariantCycle,
+    Status(Str),
+}
+
+struct MnStepResult {
+    state: MnState,
+    action: MnAction,
+}
+
+fn mn_insert_at_cursor(state: MnState, text: Str) -> MnState {
+    let out: MnState = mn_clone_state(&state);
+    let chars: Vec<Str> = mn_codepoints(state.input);
+    let before: Vec<Str> = Vec::new();
+    let after: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(chars) {
+        if i < state.cursor { before.push(chars[i]); } else { after.push(chars[i]); };
+        i = i + 1;
+    }
+    out.input = str_cat(str_cat(mn_join(&before, mn_s("")), text), mn_join(&after, mn_s("")));
+    out.cursor = state.cursor + mn_cp_count(text);
+    out.exit_armed = false;
+    out.interrupt_armed = false;
+    return out;
+}
+
+fn mn_push_history(state: MnState, text: Str) -> MnState {
+    if mn_trim(text).len == 0 { return state; };
+    let out: MnState = mn_clone_state(&state);
+    let dup: bool = false;
+    if len(state.history) > 0 {
+        if mn_eq(state.history[len(state.history) - 1], text) { dup = true; };
+    };
+    if dup == false {
+        let hist: Vec<Str> = mn_clone_strs(&state.history);
+        hist.push(text);
+        out.history = mn_take_last_strs(mn_history_limit(), &hist);
+    };
+    out.history_index = None;
+    out.history_draft = mn_s("");
+    return out;
+}
+
+fn mn_attachment_label(state: &MnState, uri: Str, name: Option<Str>) -> Option<Str> {
+    let i: i64 = 0;
+    let found: Option<Str> = None;
+    let done: bool = false;
+    while i < len(state.attachments) && done == false {
+        if mn_eq(state.attachments[i].uri, uri) && mn_opt_str_eq(&state.attachments[i].name, &name) {
+            found = Some(state.attachments[i].label);
+            done = true;
+        };
+        i = i + 1;
+    }
+    if done { return found; };
+    return mn_label_for(&state.attachments, uri);
+}
+
+fn mn_attach_labeled(state: MnState, uri: Str, name: Option<Str>, path: Option<Str>, label: Str) -> MnState {
+    let start: i64 = state.cursor;
+    let out: MnState = mn_insert_at_cursor(state, str_cat(label, mn_s(" ")));
+    out.attachments.push(MnChip {
+        uri: uri,
+        name: name,
+        path: path,
+        label: label,
+        start: start,
+        stop: start + mn_len(label),
+    });
+    return out;
+}
+
+fn mn_attach_file(state: MnState, uri: Str, name: Option<Str>, path: Option<Str>) -> MnState {
+    let label_found: Option<Str> = mn_attachment_label(&state, uri, name);
+    return match label_found {
+        None => { state },
+        Some(label) => { mn_attach_labeled(state, uri, name, path, label) }
+    };
+}
+
+fn mn_sync_attachments(input: Str, attachments: &Vec<MnChip>) -> Vec<MnChip> {
+    let kept: Vec<MnChip> = Vec::new();
+    let from: i64 = 0;
+    let i: i64 = 0;
+    while i < len(attachments) {
+        let chip: MnChip = attachments[i];
+        let at: i64 = mn_find_sub_from(input, chip.label, from);
+        if at >= 0 {
+            let start: i64 = mn_cp_count(mn_sub(input, 0, at));
+            from = at + mn_len(chip.label);
+            kept.push(MnChip {
+                uri: chip.uri,
+                name: chip.name,
+                path: chip.path,
+                label: chip.label,
+                start: start,
+                stop: start + mn_len(chip.label),
+            });
+        };
+        i = i + 1;
+    }
+    return kept;
+}
+
+fn mn_apply_attachment(state: MnState, att: MnAttachment) -> MnState {
+    return match att {
+        MnAttachment::SvgText(content, _) => { mn_insert_at_cursor(state, content) },
+        MnAttachment::FileData(uri, filename, path) => {
+            mn_attach_file(state, uri, Some(filename), Some(path))
+        }
+    };
+}
+
+fn mn_apply_attachments(state: MnState, attachments: Vec<MnAttachment>) -> MnState {
+    let out: MnState = state;
+    let i: i64 = 0;
+    while i < len(attachments) {
+        out = mn_apply_attachment(out, attachments[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn mn_is_shell(state: &MnState) -> bool {
+    return match state.mode {
+        MnMode::Shell => { true },
+        MnMode::Normal => { false }
+    };
+}
+
+fn mn_paste_resolved(state: MnState, host: &MnHost, text: Str) -> MnState {
+    let resolved: Option<Vec<MnAttachment>> = mn_resolve_pasted(host, false, text);
+    return match resolved {
+        None => { mn_insert_at_cursor(state, text) },
+        Some(attachments) => { mn_apply_attachments(state, attachments) }
+    };
+}
+
+fn mn_paste_text(state: MnState, host: &MnHost, text_in: Str) -> MnState {
+    let text: Str = mn_clean_text(text_in);
+    if text.len == 0 { return state; };
+    if mn_is_shell(&state) { return mn_insert_at_cursor(state, text); };
+    return mn_paste_resolved(state, host, text);
+}
+
+fn mn_paste_clip_image(state: MnState, mime: Str, data: Str) -> MnState {
+    if mn_is_shell(&state) {
+        let out: MnState = mn_clone_state(&state);
+        out.notice = mn_s("image attachments are unavailable in shell mode");
+        return out;
+    };
+    let uri: Str = str_cat(str_cat(str_cat(mn_s("data:"), mime), mn_s(";base64,")), data);
+    return mn_attach_file(state, uri, Some(mn_s("clipboard")), None);
+}
+
+struct MnClipImage {
+    mime: Str,
+    data: Str,
+}
+
+fn mn_clip_image(host: &MnHost) -> Option<MnClipImage> {
+    return match host.clip {
+        MnClip::Image(mime, data) => { Some(MnClipImage { mime: mime, data: data }) },
+        _ => { None }
+    };
+}
+
+fn mn_clip_text(host: &MnHost) -> Option<Str> {
+    return match host.clip {
+        MnClip::Text(text) => { Some(text) },
+        _ => { None }
+    };
+}
+
+fn mn_paste_clipboard(state: MnState, host: &MnHost) -> MnState {
+    let image: Option<MnClipImage> = mn_clip_image(host);
+    match image {
+        Some(img) => { return mn_paste_clip_image(state, img.mime, img.data); },
+        None => {}
+    }
+    let text: Option<Str> = mn_clip_text(host);
+    match text {
+        Some(t) => { return mn_paste_text(state, host, t); },
+        None => {}
+    }
+    return state;
+}
+
+fn mn_is_running(state: &MnState) -> bool {
+    return match state.phase {
+        MnPhase::Running => { true },
+        MnPhase::Idle => { false }
+    };
+}
+
+fn mn_cleared_input(state: &MnState) -> MnState {
+    let out: MnState = mn_clone_state(state);
+    out.input = mn_s("");
+    out.cursor = 0;
+    out.attachments = Vec::new();
+    return out;
+}
+
+fn mn_submit_empty(state: MnState) -> MnStepResult {
+    let message: Str = mn_s("empty prompt ignored");
+    if mn_is_running(&state) { message = mn_s("waiting for current response"); };
+    let out: MnState = mn_clone_state(&state);
+    out.notice = message;
+    return MnStepResult { state: out, action: MnAction::Status(message) };
+}
+
+fn mn_fresh_session(state: &MnState, host: &MnHost) -> MnSession {
+    return MnSession {
+        id: host.fresh_session_id,
+        title: None,
+        project_id: state.session.project_id,
+        loc_directory: state.session.loc_directory,
+        loc_workspace: state.session.loc_workspace,
+        agent: state.session.agent,
+        model: state.session.model,
+        messages: Vec::new(),
+    };
+}
+
+fn mn_submit_new(state: MnState, host: &MnHost) -> MnStepResult {
+    let out: MnState = mn_clone_state(&state);
+    out.session = mn_fresh_session(&state, host);
+    out.input = mn_s("");
+    out.cursor = 0;
+    out.first = true;
+    out.entries = Vec::new();
+    out.history = Vec::new();
+    out.history_index = None;
+    out.history_draft = mn_s("");
+    out.notice = mn_s("");
+    out.attachments = Vec::new();
+    return MnStepResult { state: out, action: MnAction::NewSession };
+}
+
+fn mn_submit_shell(state: MnState, text: Str) -> MnStepResult {
+    let cleared: MnState = mn_cleared_input(&state);
+    cleared.first = false;
+    cleared.notice = mn_s("");
+    cleared.mode = MnMode::Normal;
+    cleared.entries.push(MnEntry { kind: MnEntryKind::System, text: str_cat(mn_s("$ "), text) });
+    return MnStepResult { state: mn_push_history(cleared, text), action: MnAction::ShellSubmit(text) };
+}
+
+fn mn_normal_msg(host: &MnHost, text: Str, message_id: Option<Str>, files_json: Option<Vec<MnJson>>) -> MnMessage {
+    let msg_id: Str = host.auto_msg_id;
+    match message_id {
+        Some(v) => { msg_id = v; },
+        None => {}
+    }
+    return MnMessage::User(MnUserMsg {
+        id: msg_id,
+        text: text,
+        files: files_json,
+    });
+}
+
+fn mn_submit_normal(state: MnState, host: &MnHost, text: Str, message_id: Option<Str>) -> MnStepResult {
+    let files: Vec<MnChip> = mn_sync_attachments(text, &state.attachments);
+    let files_json: Option<Vec<MnJson>> = mn_files_json(host, &files);
+    let imgs: Vec<MnEntry> = mn_user_image_entries(&files_json);
+    let user_msg: MnMessage = mn_normal_msg(host, text, message_id, files_json);
+    let cleared: MnState = mn_cleared_input(&state);
+    cleared.session = mn_session_add_message(mn_session_clone(&state.session), user_msg);
+    cleared.first = false;
+    cleared.notice = mn_s("");
+    cleared.entries.push(MnEntry { kind: MnEntryKind::User, text: text });
+    let i: i64 = 0;
+    while i < len(imgs) {
+        cleared.entries.push(imgs[i]);
+        i = i + 1;
+    }
+    return MnStepResult { state: mn_push_history(cleared, text), action: MnAction::Submit(text) };
+}
+
+// command kinds: 0 none, 1 exit, 2 settings, 3 editor,
+// 4 new, 5 compact, 6 goal
+fn mn_command_kind(text: Str) -> i64 {
+    if mn_is_exit_command(text) { return 1; };
+    if mn_is_settings_command(text) { return 2; };
+    if mn_is_editor_command(text) { return 3; };
+    if mn_is_new_command(text) { return 4; };
+    if mn_is_compact_command(text) { return 5; };
+    if mn_is_goal_command(text) { return 6; };
+    return 0;
+}
+
+fn mn_submit_goal(state: MnState, text: Str) -> MnStepResult {
+    let cleared: MnState = mn_cleared_input(&state);
+    cleared.first = false;
+    cleared.notice = mn_s("");
+    return MnStepResult { state: mn_push_history(cleared, text), action: MnAction::Submit(text) };
+}
+
+fn mn_result_exit(state: MnState) -> MnStepResult {
+    return MnStepResult { state: state, action: MnAction::Exit };
+}
+
+fn mn_result_settings(state: MnState) -> MnStepResult {
+    return MnStepResult { state: mn_cleared_input(&state), action: MnAction::Settings };
+}
+
+fn mn_result_editor(state: MnState) -> MnStepResult {
+    return MnStepResult { state: mn_cleared_input(&state), action: MnAction::Editor };
+}
+
+fn mn_result_compact(state: MnState, text: Str) -> MnStepResult {
+    return MnStepResult { state: mn_push_history(mn_cleared_input(&state), text), action: MnAction::Compact };
+}
+
+fn mn_submit_by_kind_a(state: MnState, text: Str, kind: i64) -> MnStepResult {
+    if kind == 1 { return mn_result_exit(state); };
+    if kind == 2 { return mn_result_settings(state); };
+    return mn_result_editor(state);
+}
+
+fn mn_submit_by_kind_b(state: MnState, host: &MnHost, text: Str, kind: i64, message_id: Option<Str>) -> MnStepResult {
+    if kind == 4 { return mn_submit_new(state, host); };
+    if kind == 5 { return mn_result_compact(state, text); };
+    return mn_submit_by_kind_c(state, host, text, kind, message_id);
+}
+
+fn mn_submit_by_kind_c(state: MnState, host: &MnHost, text: Str, kind: i64, message_id: Option<Str>) -> MnStepResult {
+    if kind == 6 { return mn_submit_goal(state, text); };
+    return mn_submit_normal(state, host, text, message_id);
+}
+
+fn mn_submit_by_kind(state: MnState, host: &MnHost, text: Str, kind: i64, message_id: Option<Str>) -> MnStepResult {
+    if kind >= 1 && kind <= 3 { return mn_submit_by_kind_a(state, text, kind); };
+    return mn_submit_by_kind_b(state, host, text, kind, message_id);
+}
+
+fn mn_submit(state: MnState, host: &MnHost, message_id: Option<Str>, admitted_at: Option<i64>) -> MnStepResult {
+    let text: Str = state.input;
+    if mn_trim(text).len == 0 { return mn_submit_empty(state); };
+    if mn_is_shell(&state) { return mn_submit_shell(state, text); };
+    let kind: i64 = mn_command_kind(text);
+    return mn_submit_by_kind(state, host, text, kind, message_id);
+}
+
+fn mn_exit_clear(state: MnState) -> MnStepResult {
+    let out: MnState = mn_clone_state(&state);
+    out.input = mn_s("");
+    out.cursor = 0;
+    out.exit_armed = false;
+    out.attachments = Vec::new();
+    return MnStepResult { state: out, action: MnAction::Continue };
+}
+
+fn mn_exit_arm(state: MnState) -> MnStepResult {
+    let out: MnState = mn_clone_state(&state);
+    out.exit_armed = true;
+    out.interrupt_armed = false;
+    return MnStepResult { state: out, action: MnAction::Continue };
+}
+
+fn mn_request_exit(state: MnState) -> MnStepResult {
+    if state.input.len > 0 { return mn_exit_clear(state); };
+    if state.exit_armed { return mn_result_exit(state); };
+    return mn_exit_arm(state);
+}
+
+fn mn_delete_word_before(state: MnState) -> MnState {
+    let chars: Vec<Str> = mn_codepoints(state.input);
+    let before: Vec<Str> = Vec::new();
+    let after: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(chars) {
+        if i < state.cursor { before.push(chars[i]); } else { after.push(chars[i]); };
+        i = i + 1;
+    }
+    // rev, drop spaces, drop word, rev
+    let idx: i64 = len(before) - 1;
+    while idx >= 0 && mn_eq(before[idx], mn_s(" ")) { idx = idx - 1; }
+    while idx >= 0 && mn_eq(before[idx], mn_s(" ")) == false { idx = idx - 1; }
+    let kept: Vec<Str> = Vec::new();
+    let k: i64 = 0;
+    while k <= idx {
+        kept.push(before[k]);
+        k = k + 1;
+    }
+    let out: MnState = mn_clone_state(&state);
+    let all: Vec<Str> = Vec::new();
+    let m: i64 = 0;
+    while m < len(kept) {
+        all.push(kept[m]);
+        m = m + 1;
+    }
+    let q: i64 = 0;
+    while q < len(after) {
+        all.push(after[q]);
+        q = q + 1;
+    }
+    out.input = mn_join(&all, mn_s(""));
+    out.cursor = len(kept);
+    return out;
+}
+
+fn mn_result_continue(state: MnState) -> MnStepResult {
+    return MnStepResult { state: state, action: MnAction::Continue };
+}
+
+fn mn_result_action(state: MnState, action: MnAction) -> MnStepResult {
+    return MnStepResult { state: state, action: action };
+}
+
+fn mn_with_cursor(state: &MnState, cursor: i64) -> MnState {
+    let out: MnState = mn_clone_state(state);
+    out.cursor = cursor;
+    return out;
+}
+
+fn mn_step_paste(state: MnState, host: &MnHost, text: Str) -> MnStepResult {
+    if text.len == 0 {
+        return mn_result_continue(mn_paste_clipboard(state, host));
+    };
+    return mn_result_continue(mn_paste_text(state, host, text));
+}
+
+fn mn_step_ctrl_k(state: MnState) -> MnState {
+    let chars: Vec<Str> = mn_codepoints(state.input);
+    let kept: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(chars) {
+        if i < state.cursor { kept.push(chars[i]); };
+        i = i + 1;
+    }
+    let out: MnState = mn_clone_state(&state);
+    out.input = mn_join(&kept, mn_s(""));
+    return out;
+}
+
+fn mn_step_ctrl_u(state: MnState) -> MnState {
+    let chars: Vec<Str> = mn_codepoints(state.input);
+    let kept: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(chars) {
+        if i >= state.cursor { kept.push(chars[i]); };
+        i = i + 1;
+    }
+    let out: MnState = mn_clone_state(&state);
+    out.input = mn_join(&kept, mn_s(""));
+    out.cursor = 0;
+    return out;
+}
+
+fn mn_word_left_pos(state: &MnState) -> i64 {
+    let chars: Vec<Str> = mn_codepoints(state.input);
+    let i: i64 = state.cursor;
+    while i > 0 && mn_eq(chars[i - 1], mn_s(" ")) { i = i - 1; }
+    while i > 0 && mn_eq(chars[i - 1], mn_s(" ")) == false { i = i - 1; }
+    return i;
+}
+
+fn mn_word_right_pos(state: &MnState) -> i64 {
+    let chars: Vec<Str> = mn_codepoints(state.input);
+    let n: i64 = len(chars);
+    let i: i64 = state.cursor;
+    while i < n && mn_eq(chars[i], mn_s(" ")) { i = i + 1; }
+    while i < n && mn_eq(chars[i], mn_s(" ")) == false { i = i + 1; }
+    return i;
+}
+
+fn mn_delete_at(state: &MnState, pos: i64) -> MnState {
+    let chars: Vec<Str> = mn_codepoints(state.input);
+    let kept: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(chars) {
+        if i != pos { kept.push(chars[i]); };
+        i = i + 1;
+    }
+    let out: MnState = mn_clone_state(state);
+    out.input = mn_join(&kept, mn_s(""));
+    return out;
+}
+
+fn mn_step_ctrl_d(state: MnState) -> MnState {
+    if state.input.len > 0 && state.cursor < mn_cp_count(state.input) {
+        return mn_delete_at(&state, state.cursor);
+    };
+    return state;
+}
+
+fn mn_escape_shell(state: MnState) -> MnStepResult {
+    let out: MnState = mn_clone_state(&state);
+    out.mode = MnMode::Normal;
+    out.exit_armed = false;
+    return mn_result_continue(out);
+}
+
+fn mn_escape_running(state: MnState) -> MnStepResult {
+    if state.interrupt_armed {
+        let out: MnState = mn_clone_state(&state);
+        out.interrupt_armed = false;
+        out.notice = mn_s("interrupting");
+        return mn_result_action(out, MnAction::Interrupt);
+    };
+    let out: MnState = mn_clone_state(&state);
+    out.interrupt_armed = true;
+    return mn_result_continue(out);
+}
+
+fn mn_step_escape(state: MnState) -> MnStepResult {
+    if mn_is_shell(&state) { return mn_escape_shell(state); };
+    if mn_is_running(&state) { return mn_escape_running(state); };
+    let out: MnState = mn_clone_state(&state);
+    out.interrupt_armed = false;
+    out.exit_armed = false;
+    return mn_result_continue(out);
+}
+
+fn mn_step_backspace(state: MnState) -> MnState {
+    if mn_is_shell(&state) && state.cursor == 0 {
+        let out: MnState = mn_clone_state(&state);
+        out.mode = MnMode::Normal;
+        return out;
+    };
+    if state.cursor == 0 { return state; };
+    let out: MnState = mn_delete_at(&state, state.cursor - 1);
+    out.cursor = state.cursor - 1;
+    return out;
+}
+
+fn mn_step_delete(state: MnState) -> MnState {
+    if state.cursor >= mn_cp_count(state.input) { return state; };
+    return mn_delete_at(&state, state.cursor);
+}
+
+fn mn_step_up(state: MnState) -> MnState {
+    if state.cursor != 0 || len(state.history) == 0 {
+        return mn_with_cursor(&state, 0);
+    };
+    let index: i64 = 0;
+    let draft: Str = state.history_draft;
+    match state.history_index {
+        None => {
+            index = len(state.history) - 1;
+            draft = state.input;
+        },
+        Some(i) => {
+            index = i - 1;
+            if index < 0 { index = 0; };
+        }
+    }
+    let out: MnState = mn_clone_state(&state);
+    out.input = state.history[index];
+    out.attachments = Vec::new();
+    out.cursor = 0;
+    out.history_index = Some(index);
+    out.history_draft = draft;
+    return out;
+}
+
+fn mn_step_down_hist(state: MnState, i: i64) -> MnState {
+    if i + 1 >= len(state.history) {
+        let out: MnState = mn_clone_state(&state);
+        out.input = state.history_draft;
+        out.cursor = mn_cp_count(state.history_draft);
+        out.history_index = None;
+        return out;
+    };
+    let text: Str = state.history[i + 1];
+    let out: MnState = mn_clone_state(&state);
+    out.input = text;
+    out.cursor = mn_cp_count(text);
+    out.history_index = Some(i + 1);
+    return out;
+}
+
+fn mn_step_down(state: MnState) -> MnState {
+    let total: i64 = mn_cp_count(state.input);
+    if state.cursor != total { return mn_with_cursor(&state, total); };
+    let index: i64 = 0 - 1;
+    match state.history_index {
+        None => {},
+        Some(i) => { index = i; }
+    }
+    if index < 0 { return state; };
+    return mn_step_down_hist(state, index);
+}
+
+fn mn_step_char(state: MnState, text: Str) -> MnState {
+    if mn_eq(text, mn_s("!")) && mn_is_shell(&state) == false && state.cursor == 0 {
+        let out: MnState = mn_clone_state(&state);
+        out.mode = MnMode::Shell;
+        return out;
+    };
+    return mn_insert_at_cursor(state, text);
+}
+
+// key tags: 0 Eof, 1 Paste, 2 Tab, 3 CtrlX, 4 CtrlA, 5 CtrlE,
+// 6 CtrlK, 7 CtrlU, 8 CtrlW, 9 WordLeft, 10 WordRight,
+// 11 CtrlC, 12 CtrlD, 13 CtrlL, 14 CtrlP, 15 CtrlT,
+// 16 ShiftTab, 17 Escape, 18 Enter, 19 Newline, 20 Backspace,
+// 21 Delete, 22 Left, 23 Right, 24 Home, 25 End, 26 Up,
+// 27 Down, 28 Char, 29 Other
+fn mn_key_tag(key: &MnKey) -> i64 {
+    return match key {
+        MnKey::Eof => { 0 },
+        MnKey::Paste(_) => { 1 },
+        MnKey::Tab => { 2 },
+        MnKey::CtrlX => { 3 },
+        MnKey::CtrlA => { 4 },
+        MnKey::CtrlE => { 5 },
+        MnKey::CtrlK => { 6 },
+        MnKey::CtrlU => { 7 },
+        MnKey::CtrlW => { 8 },
+        MnKey::WordLeft => { 9 },
+        MnKey::WordRight => { 10 },
+        MnKey::CtrlC => { 11 },
+        MnKey::CtrlD => { 12 },
+        MnKey::CtrlL => { 13 },
+        MnKey::CtrlP => { 14 },
+        MnKey::CtrlT => { 15 },
+        MnKey::ShiftTab => { 16 },
+        MnKey::Escape => { 17 },
+        MnKey::Enter => { 18 },
+        MnKey::Newline => { 19 },
+        MnKey::Backspace => { 20 },
+        MnKey::Delete => { 21 },
+        MnKey::Left => { 22 },
+        MnKey::Right => { 23 },
+        MnKey::Home => { 24 },
+        MnKey::End => { 25 },
+        MnKey::Up => { 26 },
+        MnKey::Down => { 27 },
+        MnKey::Char(_) => { 28 },
+        MnKey::Other => { 29 }
+    };
+}
+
+fn mn_key_text(key: &MnKey) -> Str {
+    return match key {
+        MnKey::Char(t) => { t },
+        MnKey::Paste(t) => { t },
+        _ => { mn_s("") }
+    };
+}
+
+fn mn_step_a(state: MnState, host: &MnHost, key: &MnKey, tag: i64) -> MnStepResult {
+    if tag == 0 { return mn_result_exit(state); };
+    if tag == 1 { return mn_step_paste(state, host, mn_key_text(key)); };
+    return mn_step_a2(state, tag);
+}
+
+fn mn_step_a2(state: MnState, tag: i64) -> MnStepResult {
+    if tag == 4 { return mn_result_continue(mn_with_cursor(&state, 0)); };
+    if tag == 5 { return mn_result_continue(mn_with_cursor(&state, mn_cp_count(state.input))); };
+    return mn_step_a3(state, tag);
+}
+
+fn mn_step_a3(state: MnState, tag: i64) -> MnStepResult {
+    if tag == 6 { return mn_result_continue(mn_step_ctrl_k(state)); };
+    if tag == 7 { return mn_result_continue(mn_step_ctrl_u(state)); };
+    return mn_step_a4(state, tag);
+}
+
+fn mn_step_a4(state: MnState, tag: i64) -> MnStepResult {
+    if tag == 8 { return mn_result_continue(mn_delete_word_before(state)); };
+    if tag == 9 { return mn_result_continue(mn_with_cursor(&state, mn_word_left_pos(&state))); };
+    return mn_result_continue(state);
+}
+
+fn mn_step_b(state: MnState, host: &MnHost, key: &MnKey, tag: i64) -> MnStepResult {
+    if tag == 10 { return mn_result_continue(mn_with_cursor(&state, mn_word_right_pos(&state))); };
+    if tag == 11 { return mn_request_exit(state); };
+    return mn_step_b2(state, host, tag);
+}
+
+fn mn_step_b2(state: MnState, host: &MnHost, tag: i64) -> MnStepResult {
+    if tag == 12 { return mn_result_continue(mn_step_ctrl_d(state)); };
+    if tag == 13 { return mn_result_action(state, MnAction::ClearScreen); };
+    return mn_step_b3(state, host, tag);
+}
+
+fn mn_step_b3(state: MnState, host: &MnHost, tag: i64) -> MnStepResult {
+    if tag == 14 { return mn_result_action(state, MnAction::CommandPalette); };
+    if tag == 15 { return mn_result_action(state, MnAction::VariantCycle); };
+    return mn_step_b4(state, host, tag);
+}
+
+fn mn_step_b4(state: MnState, host: &MnHost, tag: i64) -> MnStepResult {
+    if tag == 16 { return mn_result_action(state, MnAction::AgentCycle); };
+    if tag == 17 { return mn_step_escape(state); };
+    return mn_step_b5(state, host, tag);
+}
+
+fn mn_step_b5(state: MnState, host: &MnHost, tag: i64) -> MnStepResult {
+    if tag == 18 { return mn_submit(state, host, None, None); };
+    if tag == 19 { return mn_result_continue(mn_insert_at_cursor(state, mn_s("\n"))); };
+    return mn_result_continue(state);
+}
+
+fn mn_step_c(state: MnState, host: &MnHost, key: &MnKey, tag: i64) -> MnStepResult {
+    if tag == 20 { return mn_result_continue(mn_step_backspace(state)); };
+    if tag == 21 { return mn_result_continue(mn_step_delete(state)); };
+    return mn_step_c2(state, key, tag);
+}
+
+fn mn_step_c2(state: MnState, key: &MnKey, tag: i64) -> MnStepResult {
+    if tag == 22 { return mn_result_continue(mn_step_left(state)); };
+    if tag == 23 { return mn_result_continue(mn_step_right(state)); };
+    return mn_step_c3(state, key, tag);
+}
+
+fn mn_step_c3(state: MnState, key: &MnKey, tag: i64) -> MnStepResult {
+    if tag == 24 { return mn_result_continue(mn_with_cursor(&state, 0)); };
+    if tag == 25 { return mn_result_continue(mn_with_cursor(&state, mn_cp_count(state.input))); };
+    return mn_step_c4(state, key, tag);
+}
+
+fn mn_step_c4(state: MnState, key: &MnKey, tag: i64) -> MnStepResult {
+    if tag == 26 { return mn_result_continue(mn_step_up(state)); };
+    if tag == 27 { return mn_result_continue(mn_step_down(state)); };
+    return mn_step_c5(state, key, tag);
+}
+
+fn mn_step_c5(state: MnState, key: &MnKey, tag: i64) -> MnStepResult {
+    if tag == 28 { return mn_result_continue(mn_step_char(state, mn_key_text(key))); };
+    return mn_result_continue(state);
+}
+
+fn mn_step_left(state: MnState) -> MnState {
+    let cursor: i64 = state.cursor - 1;
+    if cursor < 0 { cursor = 0; };
+    return mn_with_cursor(&state, cursor);
+}
+
+fn mn_step_right(state: MnState) -> MnState {
+    let total: i64 = mn_cp_count(state.input);
+    let cursor: i64 = state.cursor + 1;
+    if cursor > total { cursor = total; };
+    return mn_with_cursor(&state, cursor);
+}
+
+fn mn_step(state: MnState, host: &MnHost, key: MnKey) -> MnStepResult {
+    let tag: i64 = mn_key_tag(&key);
+    if tag <= 9 { return mn_step_a(state, host, &key, tag); };
+    if tag <= 19 { return mn_step_b(state, host, &key, tag); };
+    return mn_step_c(state, host, &key, tag);
+}
+
+// --- input decoder ---
+
+fn mn_esc_seq(suffix: string) -> Str {
+    let b: Vec<u8> = Vec::new();
+    b.push(27);
+    let suf: Str = str_from_string(suffix);
+    let i: i64 = 0;
+    while i < mn_len(suf) {
+        b.push(mn_byte(suf, i) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(b);
+}
+
+
+struct MnDecoder {
+    pending: Str,
+}
+
+fn mn_create_decoder() -> MnDecoder { return MnDecoder { pending: mn_s("") }; }
+
+fn mn_ctrl_key_of_letter(b: i64) -> MnKey {
+    if b == 97 { return MnKey::CtrlA; };
+    if b == 99 { return MnKey::CtrlC; };
+    if b == 100 { return MnKey::CtrlD; };
+    if b == 101 { return MnKey::CtrlE; };
+    if b == 107 { return MnKey::CtrlK; };
+    if b == 108 { return MnKey::CtrlL; };
+    if b == 112 { return MnKey::CtrlP; };
+    if b == 116 { return MnKey::CtrlT; };
+    if b == 117 { return MnKey::CtrlU; };
+    if b == 119 { return MnKey::CtrlW; };
+    if b == 120 { return MnKey::CtrlX; };
+    return MnKey::Other;
+}
+
+fn mn_key_of_control(code: i64) -> MnKey {
+    if code == 1 { return MnKey::CtrlA; };
+    if code == 3 { return MnKey::CtrlC; };
+    if code == 4 { return MnKey::CtrlD; };
+    if code == 5 { return MnKey::CtrlE; };
+    if code == 9 { return MnKey::Tab; };
+    if code == 10 { return MnKey::Newline; };
+    if code == 11 { return MnKey::CtrlK; };
+    if code == 12 { return MnKey::CtrlL; };
+    if code == 13 { return MnKey::Enter; };
+    if code == 16 { return MnKey::CtrlP; };
+    if code == 20 { return MnKey::CtrlT; };
+    if code == 21 { return MnKey::CtrlU; };
+    if code == 23 { return MnKey::CtrlW; };
+    if code == 24 { return MnKey::CtrlX; };
+    if code == 8 || code == 127 { return MnKey::Backspace; };
+    return MnKey::Other;
+}
+
+fn mn_csi_key(params: Str, final_byte: i64) -> MnKey {
+    let parts: Vec<Str> = mn_split_char(params, 59);
+    let nums: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < len(parts) {
+        if parts[i].len == 0 {
+            nums.push(1);
+        } else {
+            let parsed: Option<i64> = mn_int_of_string_opt(parts[i]);
+            match parsed {
+                Some(v) => { nums.push(v); },
+                None => { nums.push(0); }
+            }
+        };
+        i = i + 1;
+    }
+    let first: i64 = 1;
+    if len(nums) > 0 { first = nums[0]; };
+    let modifier: i64 = 1;
+    if len(nums) > 1 { modifier = nums[1]; };
+    let ctrl: bool = (modifier - 1) & 4 != 0;
+    let shift: bool = (modifier - 1) & 1 != 0;
+    if final_byte == 65 { return MnKey::Up; };
+    if final_byte == 66 { return MnKey::Down; };
+    if final_byte == 67 {
+        if ctrl { return MnKey::WordRight; };
+        return MnKey::Right;
+    };
+    if final_byte == 68 {
+        if ctrl { return MnKey::WordLeft; };
+        return MnKey::Left;
+    };
+    if final_byte == 72 { return MnKey::Home; };
+    if final_byte == 70 { return MnKey::End; };
+    if final_byte == 90 { return MnKey::ShiftTab; };
+    if final_byte == 126 {
+        if first == 1 || first == 7 { return MnKey::Home; };
+        if first == 2 { return MnKey::Other; };
+        if first == 3 { return MnKey::Delete; };
+        if first == 4 || first == 8 { return MnKey::End; };
+        if first == 5 || first == 6 { return MnKey::Other; };
+        if first == 27 {
+            let code: i64 = 0;
+            if len(nums) > 2 { code = nums[2]; };
+            if ctrl && code >= 97 && code <= 122 { return mn_ctrl_key_of_letter(code); };
+            if code == 13 {
+                if shift { return MnKey::Newline; };
+                return MnKey::Enter;
+            };
+            return MnKey::Other;
+        };
+        return MnKey::Other;
+    };
+    if final_byte == 117 {
+        if ctrl && first >= 97 && first <= 122 { return mn_ctrl_key_of_letter(first); };
+        if first == 13 {
+            if shift { return MnKey::Newline; };
+            return MnKey::Enter;
+        };
+        if first == 9 {
+            if shift { return MnKey::ShiftTab; };
+            return MnKey::Tab;
+        };
+        if first == 27 { return MnKey::Escape; };
+        if first == 127 { return MnKey::Backspace; };
+        if first >= 32 && first < 127 {
+            let b: Vec<u8> = Vec::new();
+            b.push(first as u8);
+            return MnKey::Char(str_from_vec(b));
+        };
+        return MnKey::Other;
+    };
+    return MnKey::Other;
+}
+
+struct MnParsed {
+    key: MnKey,
+    consumed: i64,
+}
+
+fn mn_parse_key(s: Str) -> Option<MnParsed> {
+    let n: i64 = mn_len(s);
+    if n == 0 { return None; };
+    let c: i64 = mn_byte(s, 0);
+    if c == 27 {
+        if n == 1 { return None; };
+        if mn_byte(s, 1) == 91 {
+            if n >= 6 && mn_eq(mn_sub(s, 0, 6), mn_esc_seq("[200~")) {
+                let close: Str = mn_esc_seq("[201~");
+                let at: i64 = mn_find_sub_from(s, close, 6);
+                if at < 0 { return None; };
+                return Some(MnParsed {
+                    key: MnKey::Paste(mn_sub(s, 6, at - 6)),
+                    consumed: at + 6,
+                });
+            };
+            let i: i64 = 2;
+            let result: Option<MnParsed> = None;
+            let done: bool = false;
+            while done == false {
+                if i >= n {
+                    done = true;
+                } else {
+                    let code: i64 = mn_byte(s, i);
+                    if code >= 64 && code <= 126 {
+                        result = Some(MnParsed {
+                            key: mn_csi_key(mn_sub(s, 2, i - 2), code),
+                            consumed: i + 1,
+                        });
+                        done = true;
+                    } else if code >= 32 && code <= 63 {
+                        i = i + 1;
+                    } else {
+                        result = Some(MnParsed { key: MnKey::Other, consumed: i });
+                        done = true;
+                    };
+                };
+            }
+            return result;
+        };
+        if mn_byte(s, 1) == 79 {
+            if n < 3 { return None; };
+            let b: i64 = mn_byte(s, 2);
+            let key: MnKey = MnKey::Other;
+            if b == 65 { key = MnKey::Up; }
+            else if b == 66 { key = MnKey::Down; }
+            else if b == 67 { key = MnKey::Right; }
+            else if b == 68 { key = MnKey::Left; }
+            else if b == 72 { key = MnKey::Home; }
+            else if b == 70 { key = MnKey::End; };
+            return Some(MnParsed { key: key, consumed: 3 });
+        };
+        if mn_byte(s, 1) == 13 || mn_byte(s, 1) == 10 {
+            return Some(MnParsed { key: MnKey::Newline, consumed: 2 });
+        };
+        return Some(MnParsed { key: MnKey::Other, consumed: 2 });
+    };
+    if c < 32 || c == 127 {
+        return Some(MnParsed { key: mn_key_of_control(c), consumed: 1 });
+    };
+    if c < 128 {
+        let b: Vec<u8> = Vec::new();
+        b.push(c as u8);
+        return Some(MnParsed { key: MnKey::Char(str_from_vec(b)), consumed: 1 });
+    };
+    let need: i64 = 2;
+    if c < 224 { need = 2; }
+    else if c < 240 { need = 3; }
+    else { need = 4; };
+    if n < need {
+        let cont_ok: bool = true;
+        let i: i64 = 1;
+        while i < n && cont_ok {
+            if mn_byte(s, i) & 192 != 128 { cont_ok = false; };
+            i = i + 1;
+        }
+        if cont_ok { return None; };
+        return Some(MnParsed { key: MnKey::Char(mn_replacement()), consumed: 1 });
+    };
+    return Some(MnParsed { key: MnKey::Char(mn_sub(s, 0, need)), consumed: need });
+}
+
+struct MnFeed {
+    decoder: MnDecoder,
+    keys: Vec<MnKey>,
+}
+
+fn mn_feed_decoder(decoder: MnDecoder, chunk: Str) -> MnFeed {
+    let pending: Str = str_cat(decoder.pending, chunk);
+    let keys: Vec<MnKey> = Vec::new();
+    let done: bool = false;
+    while done == false {
+        let parsed: Option<MnParsed> = mn_parse_key(pending);
+        match parsed {
+            None => { done = true; },
+            Some(p) => {
+                keys.push(p.key);
+                pending = mn_sub(pending, p.consumed, mn_len(pending) - p.consumed);
+            }
+        }
+    }
+    return MnFeed { decoder: MnDecoder { pending: pending }, keys: keys };
+}
+
+fn mn_flush_decoder(decoder: MnDecoder) -> MnFeed {
+    let pending: Str = decoder.pending;
+    let keys: Vec<MnKey> = Vec::new();
+    if pending.len == 0 {
+        return MnFeed { decoder: MnDecoder { pending: mn_s("") }, keys: keys };
+    };
+    if pending.len == 1 && mn_byte(pending, 0) == 27 {
+        keys.push(MnKey::Escape);
+        return MnFeed { decoder: MnDecoder { pending: mn_s("") }, keys: keys };
+    };
+    if mn_len(pending) >= 6 && mn_eq(mn_sub(pending, 0, 6), mn_esc_seq("[200~")) {
+        keys.push(MnKey::Paste(mn_sub(pending, 6, mn_len(pending) - 6)));
+        return MnFeed { decoder: MnDecoder { pending: mn_s("") }, keys: keys };
+    };
+    keys.push(MnKey::Other);
+    return MnFeed { decoder: MnDecoder { pending: mn_s("") }, keys: keys };
+}
+
+fn mn_decode_keys(chunk: Str) -> Vec<MnKey> {
+    let fed: MnFeed = mn_feed_decoder(mn_create_decoder(), chunk);
+    let flushed: MnFeed = mn_flush_decoder(fed.decoder);
+    let out: Vec<MnKey> = fed.keys;
+    let i: i64 = 0;
+    while i < len(flushed.keys) {
+        out.push(flushed.keys[i]);
+        i = i + 1;
+    }
+    return out;
+}

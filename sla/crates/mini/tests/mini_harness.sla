@@ -1,0 +1,2491 @@
+// Differential harness for mini: mirrors oracle_mini.ml
+// case-for-case. Canonical lines: strings escaped (\" \\ \n
+// \r \t, other bytes <0x20 or >=0x7f as \xNN), floats as
+// 16-digit lowercase IEEE bits hex. The fixture host mirrors
+// the oracle's fixture directory (cwd "@cwd").
+@import "../src/mini.sla";
+
+fn h_hex2(b: i64) -> Str {
+    let digits: Str = mn_s("0123456789abcdef");
+    let out: Vec<u8> = Vec::new();
+    out.push(mn_byte(digits, b >> 4) as u8);
+    out.push(mn_byte(digits, b & 15) as u8);
+    return str_from_vec(out);
+}
+
+fn h_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(34);
+    let i: i64 = 0;
+    while i < mn_len(s) {
+        let b: i64 = mn_byte(s, i);
+        if b == 34 {
+            out.push(92);
+            out.push(34);
+        } else if b == 92 {
+            out.push(92);
+            out.push(92);
+        } else if b == 10 {
+            out.push(92);
+            out.push(110);
+        } else if b == 13 {
+            out.push(92);
+            out.push(114);
+        } else if b == 9 {
+            out.push(92);
+            out.push(116);
+        } else if b < 32 || b >= 127 {
+            out.push(92);
+            out.push(120);
+            let h: Str = h_hex2(b);
+            out.push(mn_byte(h, 0) as u8);
+            out.push(mn_byte(h, 1) as u8);
+        } else {
+            out.push(b as u8);
+        };
+        i = i + 1;
+    }
+    out.push(34);
+    return str_from_vec(out);
+}
+
+fn h_line(s: Str) { str_println(s); }
+fn h_b(b: bool) -> Str { if b { return mn_s("1"); }; return mn_s("0"); }
+fn h_opt(o: Option<Str>) -> Str {
+    return match o { None => { mn_s("-") }, Some(v) => { h_esc(v) } };
+}
+fn h_ob(o: Option<bool>) -> Str {
+    return match o { None => { mn_s("-") }, Some(v) => { h_b(v) } };
+}
+fn h_oi(o: Option<i64>) -> Str {
+    return match o { None => { mn_s("-") }, Some(v) => { mn_i64_s(v) } };
+}
+fn h_pad2(n: i64) -> Str {
+    if n < 10 { return mn_cat2(mn_s("0"), mn_i64_s(n)); };
+    return mn_i64_s(n);
+}
+fn h_cat(parts: Vec<Str>) -> Str { return mn_join(&parts, mn_s("")); }
+
+fn h_kind_name(kind: MnEntryKind) -> Str {
+    return match kind {
+        MnEntryKind::User => { mn_s("user") },
+        MnEntryKind::Assistant => { mn_s("assistant") },
+        MnEntryKind::Reasoning => { mn_s("reasoning") },
+        MnEntryKind::Tool => { mn_s("tool") },
+        MnEntryKind::System => { mn_s("system") },
+        MnEntryKind::ErrorEntry => { mn_s("error") },
+        MnEntryKind::Summary => { mn_s("summary") }
+    };
+}
+
+fn h_entries_s(entries: &Vec<MnEntry>) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    parts.push(mn_s("["));
+    let i: i64 = 0;
+    while i < len(entries) {
+        if i > 0 { parts.push(mn_s(";")); };
+        parts.push(h_kind_name(entries[i].kind));
+        parts.push(mn_s(":"));
+        parts.push(h_esc(entries[i].text));
+        i = i + 1;
+    }
+    parts.push(mn_s("]"));
+    return h_cat(parts);
+}
+
+fn h_json_s(j: &MnJson) -> Str {
+    return match j {
+        MnJson::JNull => { mn_s("null") },
+        MnJson::JBool(b) => { h_b(b) },
+        MnJson::JInt(n) => { mn_i64_s(n) },
+        MnJson::JFloat(bits) => { mn_cat2(mn_s("f"), h_hex16(bits)) },
+        MnJson::JString(s) => { h_esc(s) },
+        MnJson::JArray(items) => {
+            let parts: Vec<Str> = Vec::new();
+            parts.push(mn_s("["));
+            let i: i64 = 0;
+            while i < len(items) {
+                if i > 0 { parts.push(mn_s(",")); };
+                parts.push(h_json_s(&items[i]));
+                i = i + 1;
+            }
+            parts.push(mn_s("]"));
+            h_cat(parts)
+        },
+        MnJson::JObject(fields) => {
+            let parts: Vec<Str> = Vec::new();
+            parts.push(mn_s("{"));
+            let i: i64 = 0;
+            while i < len(fields) {
+                if i > 0 { parts.push(mn_s(",")); };
+                parts.push(h_esc(fields[i].key));
+                parts.push(mn_s(":"));
+                parts.push(h_json_s(&fields[i].value));
+                i = i + 1;
+            }
+            parts.push(mn_s("}"));
+            h_cat(parts)
+        }
+    };
+}
+
+fn h_hex16(bits: u64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 15;
+    while i >= 0 {
+        let nib: u64 = (bits >> ((i * 4) as u64)) & 15;
+        if nib < 10 {
+            out.push((48 + nib) as u8);
+        } else {
+            out.push((87 + nib) as u8);
+        };
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_files_s(files: &Option<Vec<MnJson>>) -> Str {
+    return match files {
+        None => { mn_s("-") },
+        Some(fs) => {
+            let parts: Vec<Str> = Vec::new();
+            parts.push(mn_s("["));
+            let i: i64 = 0;
+            while i < len(fs) {
+                if i > 0 { parts.push(mn_s(",")); };
+                parts.push(h_json_s(&fs[i]));
+                i = i + 1;
+            }
+            parts.push(mn_s("]"));
+            h_cat(parts)
+        }
+    };
+}
+
+fn h_msg_id_s(id: Str) -> Str {
+    if mn_len(id) <= 4 { return id; };
+    return mn_s("@auto");
+}
+
+fn h_msg_s(m: &MnMessage) -> Str {
+    let base: Str = match m {
+        MnMessage::User(u) => {
+            let p: Vec<Str> = Vec::new();
+            p.push(mn_s("user:"));
+            p.push(h_esc(u.text));
+            p.push(mn_s(":files="));
+            p.push(h_files_s(&u.files));
+            h_cat(p)
+        },
+        MnMessage::Assistant(a) => {
+            let p: Vec<Str> = Vec::new();
+            p.push(mn_s("assistant:"));
+            let i: i64 = 0;
+            while i < len(a.content) {
+                if i > 0 { p.push(mn_s(",")); };
+                let item: Str = match a.content[i] {
+                    MnContent::Text(t) => { mn_cat2(mn_s("text:"), h_esc(t)) },
+                    MnContent::Reasoning(t) => { mn_cat2(mn_s("reason:"), h_esc(t)) },
+                    MnContent::CompactionPart => { mn_s("cpart") },
+                    MnContent::Tool(n) => { mn_cat2(mn_s("tool:"), h_esc(n)) }
+                };
+                p.push(item);
+                i = i + 1;
+            }
+            p.push(mn_s(":err="));
+            let err_s: Str = match a.error {
+                None => { mn_s("-") },
+                Some(e) => { h_esc(e.message) }
+            };
+            p.push(err_s);
+            h_cat(p)
+        },
+        MnMessage::Skill(s) => { mn_cat2(mn_s("skill:"), h_esc(s.name)) },
+        MnMessage::Shell(s) => {
+            let p: Vec<Str> = Vec::new();
+            p.push(mn_s("shell:"));
+            p.push(h_esc(s.command));
+            p.push(mn_s(":"));
+            p.push(h_esc(s.status));
+            p.push(mn_s(":"));
+            let exit_s: Str = match s.exit_bits {
+                None => { mn_s("-") },
+                Some(bits) => { mn_i64_s(mn_int_of_float(f64_from_bits(bits))) }
+            };
+            p.push(exit_s);
+            p.push(mn_s(":"));
+            let out_s: Str = match s.output {
+                None => { mn_s("-") },
+                Some(o) => { h_esc(o.output) }
+            };
+            p.push(out_s);
+            h_cat(p)
+        },
+        MnMessage::Compaction(c) => {
+            let inner: Str = match c.status {
+                MnCompactionStatus::Running(s) => { mn_cat2(mn_s("run:"), h_esc(s)) },
+                MnCompactionStatus::Completed(s) => { mn_cat2(mn_s("done:"), h_esc(s)) },
+                MnCompactionStatus::Failed(e) => {
+                    let p: Vec<Str> = Vec::new();
+                    p.push(mn_s("fail:"));
+                    p.push(h_esc(e.type_));
+                    p.push(mn_s(":"));
+                    p.push(h_esc(e.message));
+                    h_cat(p)
+                }
+            };
+            mn_cat2(mn_s("compaction:"), inner)
+        },
+        MnMessage::System(t) => {
+            let p: Vec<Str> = Vec::new();
+            p.push(mn_s("system:"));
+            p.push(h_esc(t.text));
+            h_cat(p)
+        },
+        MnMessage::Synthetic(t) => {
+            let p: Vec<Str> = Vec::new();
+            p.push(mn_s("synthetic:"));
+            p.push(h_esc(t.text));
+            h_cat(p)
+        },
+        MnMessage::Other(o) => {
+            let p: Vec<Str> = Vec::new();
+            p.push(o.type_name);
+            p.push(mn_s(":"));
+            p.push(h_esc(mn_s("")));
+            h_cat(p)
+        }
+    };
+    let p: Vec<Str> = Vec::new();
+    p.push(h_msg_id_s(mn_message_id(m)));
+    p.push(mn_s("="));
+    p.push(base);
+    return h_cat(p);
+}
+
+fn h_sess_id_s(id: Str) -> Str {
+    if mn_eq(id, mn_s("ses_test1")) { return id; };
+    if mn_starts_with(id, mn_s("ses_")) { return mn_s("@new:ses"); };
+    return mn_s("@new:bad");
+}
+
+fn h_state_s(st: &MnState) -> Str {
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("in="));
+    p.push(h_esc(st.input));
+    p.push(mn_s("|cur="));
+    p.push(mn_i64_s(st.cursor));
+    p.push(mn_s("|mode="));
+    p.push(match st.mode { MnMode::Normal => { mn_s("N") }, MnMode::Shell => { mn_s("S") } });
+    p.push(mn_s("|ph="));
+    p.push(match st.phase { MnPhase::Idle => { mn_s("I") }, MnPhase::Running => { mn_s("R") } });
+    p.push(mn_s("|first="));
+    p.push(h_b(st.first));
+    p.push(mn_s("|agent="));
+    p.push(h_esc(st.agent));
+    p.push(mn_s("|model="));
+    p.push(h_esc(st.model));
+    p.push(mn_s("|prov="));
+    p.push(h_esc(st.provider));
+    p.push(mn_s("|var="));
+    p.push(h_opt(st.variant));
+    p.push(mn_s("|status="));
+    p.push(h_esc(st.status));
+    p.push(mn_s("|notice="));
+    p.push(h_esc(st.notice));
+    p.push(mn_s("|ia="));
+    p.push(h_b(st.interrupt_armed));
+    p.push(mn_s("|ea="));
+    p.push(h_b(st.exit_armed));
+    p.push(mn_s("|hist=["));
+    let i: i64 = 0;
+    while i < len(st.history) {
+        if i > 0 { p.push(mn_s(",")); };
+        p.push(h_esc(st.history[i]));
+        i = i + 1;
+    }
+    p.push(mn_s("]|hi="));
+    p.push(h_oi(st.history_index));
+    p.push(mn_s("|draft="));
+    p.push(h_esc(st.history_draft));
+    p.push(mn_s("|att=["));
+    let j: i64 = 0;
+    while j < len(st.attachments) {
+        if j > 0 { p.push(mn_s(";")); };
+        p.push(h_esc(st.attachments[j].uri));
+        p.push(mn_s(","));
+        p.push(h_opt(st.attachments[j].name));
+        p.push(mn_s(","));
+        p.push(h_opt(st.attachments[j].path));
+        p.push(mn_s(","));
+        p.push(h_esc(st.attachments[j].label));
+        p.push(mn_s(","));
+        p.push(mn_i64_s(st.attachments[j].start));
+        p.push(mn_s(","));
+        p.push(mn_i64_s(st.attachments[j].stop));
+        j = j + 1;
+    }
+    p.push(mn_s("]|sess="));
+    p.push(h_sess_id_s(st.session.id));
+    p.push(mn_s(",msgs="));
+    p.push(mn_i64_s(len(st.session.messages)));
+    p.push(mn_s(",last="));
+    let n: i64 = len(st.session.messages);
+    if n == 0 {
+        p.push(mn_s("-"));
+    } else {
+        p.push(h_msg_s(&st.session.messages[n - 1]));
+    };
+    p.push(mn_s("|entries="));
+    p.push(h_entries_s(&st.entries));
+    return h_cat(p);
+}
+
+fn h_action_s(a: MnAction) -> Str {
+    return match a {
+        MnAction::Continue => { mn_s("continue") },
+        MnAction::Exit => { mn_s("exit") },
+        MnAction::Submit(t) => { mn_cat2(mn_s("submit:"), h_esc(t)) },
+        MnAction::ShellSubmit(t) => { mn_cat2(mn_s("shell_submit:"), h_esc(t)) },
+        MnAction::NewSession => { mn_s("new_session") },
+        MnAction::Compact => { mn_s("compact") },
+        MnAction::Settings => { mn_s("settings") },
+        MnAction::Editor => { mn_s("editor") },
+        MnAction::Interrupt => { mn_s("interrupt") },
+        MnAction::ClearScreen => { mn_s("clear_screen") },
+        MnAction::CommandPalette => { mn_s("command_palette") },
+        MnAction::AgentCycle => { mn_s("agent_cycle") },
+        MnAction::VariantCycle => { mn_s("variant_cycle") },
+        MnAction::Status(t) => { mn_cat2(mn_s("status:"), h_esc(t)) }
+    };
+}
+
+// --- builders ---
+
+fn h_session(msgs: Vec<MnMessage>) -> MnSession {
+    let s: MnSession = MnSession {
+        id: mn_s("ses_test1"),
+        title: None,
+        project_id: mn_s("proj1"),
+        loc_directory: mn_s("/work"),
+        loc_workspace: None,
+        agent: None,
+        model: None,
+        messages: Vec::new(),
+    };
+    let i: i64 = 0;
+    while i < len(msgs) {
+        s = mn_session_add_message(s, msgs[i]);
+        i = i + 1;
+    }
+    return s;
+}
+
+fn h_session_titled(title: Str, msgs: Vec<MnMessage>) -> MnSession {
+    let s: MnSession = h_session(msgs);
+    s.title = Some(title);
+    return s;
+}
+
+fn h_user(id: string, text: string) -> MnMessage {
+    return MnMessage::User(MnUserMsg { id: mn_s(id), text: mn_s(text), files: None });
+}
+
+fn h_user_files(id: string, text: string, files: Vec<MnJson>) -> MnMessage {
+    return MnMessage::User(MnUserMsg { id: mn_s(id), text: mn_s(text), files: Some(files) });
+}
+
+fn h_assistant(id: string, content: Vec<MnContent>, error: Option<MnError>) -> MnMessage {
+    return MnMessage::Assistant(MnAssistantMsg { id: mn_s(id), content: content, error: error });
+}
+
+fn h_text(t: string) -> MnContent { return MnContent::Text(mn_s(t)); }
+fn h_reason(t: string) -> MnContent { return MnContent::Reasoning(mn_s(t)); }
+fn h_tool(n: string) -> MnContent { return MnContent::Tool(mn_s(n)); }
+
+fn h_shell(id: string, command: string, status: string, exit_bits: Option<u64>, output: Option<MnShellOutput>) -> MnMessage {
+    return MnMessage::Shell(MnShellMsg {
+        id: mn_s(id),
+        command: mn_s(command),
+        status: mn_s(status),
+        exit_bits: exit_bits,
+        output: output,
+    });
+}
+
+fn h_shell_out(output: string) -> MnShellOutput {
+    let out: Str = mn_s(output);
+    return MnShellOutput { output: out, cursor: 0, size: mn_len(out), truncated: false };
+}
+
+fn h_err(type_: string, message: string) -> MnError {
+    return MnError { type_: mn_s(type_), message: mn_s(message), status: None, retry_after_ms: None };
+}
+
+fn h_f(key: string, value: MnJson) -> MnJsonField {
+    return MnJsonField { key: mn_s(key), value: value };
+}
+
+fn h_img_file(uri: string, name: Option<Str>, mention: Option<Str>) -> MnJson {
+    let fields: Vec<MnJsonField> = Vec::new();
+    fields.push(h_f("uri", MnJson::JString(mn_s(uri))));
+    match name {
+        Some(n) => { fields.push(h_f("name", MnJson::JString(n))); },
+        None => {}
+    }
+    match mention {
+        Some(t) => {
+            let inner: Vec<MnJsonField> = Vec::new();
+            inner.push(h_f("text", MnJson::JString(t)));
+            fields.push(h_f("mention", MnJson::JObject(inner)));
+        },
+        None => {}
+    }
+    return MnJson::JObject(fields);
+}
+
+fn h_config_s(c: Option<MnConfig>) -> Str {
+    return match c {
+        None => { mn_s("none") },
+        Some(cfg) => {
+            let p: Vec<Str> = Vec::new();
+            p.push(mn_s("some|replay="));
+            p.push(h_ob(cfg.replay));
+            p.push(mn_s("|limit="));
+            p.push(h_oi(cfg.replay_limit));
+            p.push(mn_s("|mono="));
+            p.push(h_ob(cfg.mono));
+            p.push(mn_s("|footer="));
+            p.push(h_ob(cfg.footer_show));
+            p.push(mn_s("|splash="));
+            p.push(h_ob(cfg.splash_show));
+            p.push(mn_s("|shell="));
+            p.push(h_ob(cfg.shell_output_show));
+            p.push(mn_s("|turn="));
+            p.push(h_ob(cfg.turn_summary_show));
+            p.push(mn_s("|think="));
+            p.push(h_ob(cfg.thinking_show));
+            p.push(mn_s("|tools="));
+            p.push(h_ob(cfg.tools_show));
+            h_cat(p)
+        }
+    };
+}
+
+fn h_options_s(o: MnOptions) -> Str {
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("cont="));
+    p.push(h_b(o.continue_));
+    p.push(mn_s("|sid="));
+    p.push(h_opt(o.session_id));
+    p.push(mn_s("|fork="));
+    p.push(h_b(o.fork));
+    p.push(mn_s("|replay="));
+    p.push(h_b(o.replay));
+    p.push(mn_s("|limit="));
+    p.push(h_oi(o.replay_limit));
+    p.push(mn_s("|model="));
+    p.push(h_opt(o.model));
+    p.push(mn_s("|agent="));
+    p.push(h_opt(o.agent));
+    p.push(mn_s("|prompt="));
+    p.push(h_opt(o.prompt));
+    p.push(mn_s("|dir="));
+    p.push(h_esc(o.directory));
+    p.push(mn_s("|ver="));
+    p.push(h_esc(o.version));
+    p.push(mn_s("|mono="));
+    p.push(h_b(o.mono));
+    p.push(mn_s("|footer="));
+    p.push(h_b(o.footer_show));
+    p.push(mn_s("|splash="));
+    p.push(h_b(o.splash_show));
+    p.push(mn_s("|timing="));
+    p.push(h_b(o.show_timing));
+    p.push(mn_s("|demo="));
+    p.push(h_b(o.demo));
+    p.push(mn_s("|shellout="));
+    p.push(h_b(o.shell_output_show));
+    p.push(mn_s("|turnsum="));
+    p.push(h_b(o.turn_summary_show));
+    p.push(mn_s("|think="));
+    p.push(h_b(o.thinking_show));
+    p.push(mn_s("|tools="));
+    p.push(h_b(o.tools_show));
+    return h_cat(p);
+}
+
+fn h_host() -> MnHost {
+    let files: Vec<MnFsFile> = Vec::new();
+    files.push(MnFsFile { path: mn_s("img.png"), content: mn_s("PNGDATA"), size: 7, is_reg: true });
+    files.push(MnFsFile { path: mn_s("pic.jpg"), content: mn_s("JPG!"), size: 4, is_reg: true });
+    files.push(MnFsFile { path: mn_s("doc.pdf"), content: mn_s("%PDF-1"), size: 6, is_reg: true });
+    files.push(MnFsFile { path: mn_s("icon.svg"), content: mn_s("<svg>hi</svg>"), size: 13, is_reg: true });
+    files.push(MnFsFile { path: mn_s("my pic.png"), content: mn_s("SP"), size: 2, is_reg: true });
+    files.push(MnFsFile { path: mn_s("clip.mp4"), content: mn_s("VID"), size: 3, is_reg: true });
+    files.push(MnFsFile { path: mn_s("note.txt"), content: mn_s("hello"), size: 5, is_reg: true });
+    files.push(MnFsFile { path: mn_s("adir.png"), content: mn_s(""), size: 0, is_reg: false });
+    files.push(MnFsFile { path: mn_s("big.png"), content: mn_s(""), size: 20971521, is_reg: true });
+    let big: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 11000000 {
+        big.push(120);
+        i = i + 1;
+    }
+    let svg_big: Str = str_from_vec(big);
+    files.push(MnFsFile { path: mn_s("a.svg"), content: svg_big, size: 11000000, is_reg: true });
+    files.push(MnFsFile { path: mn_s("b.svg"), content: svg_big, size: 11000000, is_reg: true });
+    return MnHost {
+        cwd: mn_s("/cwd"),
+        files: files,
+        clip: MnClip::None,
+        fresh_session_id: mn_s("ses_fresh1"),
+        auto_msg_id: mn_s("msg_auto1"),
+        auto_now_ms: 2000,
+    };
+}
+
+fn h_rep_m1() -> MnMessage { return h_user("m1", "one"); }
+
+fn h_rep_m2() -> MnMessage {
+    return MnMessage::System(MnTextMsg { id: mn_s("m2"), text: mn_s("sys") });
+}
+
+fn h_rep_m3() -> MnMessage {
+    let c: Vec<MnContent> = Vec::new();
+    c.push(h_text("two"));
+    return h_assistant("m3", c, None);
+}
+
+fn h_rep_m4() -> MnMessage {
+    return h_shell("m4", "ls", "exited", Some(f64_to_bits(0.0)), None);
+}
+
+fn h_rep_m5() -> MnMessage {
+    return MnMessage::Other(MnOtherMsg { id: mn_s("m5"), type_name: mn_s("idle") });
+}
+
+fn h_rep_m6() -> MnMessage { return h_user("m6", "three"); }
+
+fn h_push_msg(msgs: Vec<MnMessage>, m: MnMessage) -> Vec<MnMessage> {
+    msgs.push(m);
+    return msgs;
+}
+
+fn h_rep_msgs() -> Vec<MnMessage> {
+    let msgs: Vec<MnMessage> = Vec::new();
+    msgs = h_push_msg(msgs, h_rep_m1());
+    msgs = h_push_msg(msgs, h_rep_m2());
+    msgs = h_push_msg(msgs, h_rep_m3());
+    msgs = h_push_msg(msgs, h_rep_m4());
+    msgs = h_push_msg(msgs, h_rep_m5());
+    msgs = h_push_msg(msgs, h_rep_m6());
+    return msgs;
+}
+
+fn h_many() -> Vec<MnMessage> {
+    let msgs: Vec<MnMessage> = Vec::new();
+    let i: i64 = 0;
+    while i < 205 {
+        let id: Str = mn_cat2(mn_s("u"), mn_i64_s(i));
+        let text: Str = mn_cat2(mn_s("p"), mn_i64_s(i));
+        msgs.push(MnMessage::User(MnUserMsg { id: id, text: text, files: None }));
+        i = i + 1;
+    }
+    return msgs;
+}
+
+fn h_base_state() -> MnState {
+    return mn_create(mn_default_options(), h_session(Vec::new()), false);
+}
+
+fn h_rich_m2() -> MnMessage {
+    let c: Vec<MnContent> = Vec::new();
+    c.push(h_text("answer text"));
+    return h_assistant("m2", c, None);
+}
+
+fn h_rich_msgs() -> Vec<MnMessage> {
+    let msgs: Vec<MnMessage> = Vec::new();
+    msgs = h_push_msg(msgs, h_user("m1", "hello world"));
+    msgs = h_push_msg(msgs, h_rich_m2());
+    return msgs;
+}
+
+fn h_rich_state() -> MnState {
+    let st: MnState = mn_create(mn_default_options(), h_session(h_rich_msgs()), false);
+    st.input = mn_s("draft");
+    st.cursor = 5;
+    return st;
+}
+
+fn h_lines_s(lines: Vec<Str>) -> Str {
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("["));
+    let i: i64 = 0;
+    while i < len(lines) {
+        if i > 0 { p.push(mn_s(";")); };
+        p.push(h_esc(lines[i]));
+        i = i + 1;
+    }
+    p.push(mn_s("]"));
+    return h_cat(p);
+}
+
+fn h_bytes(bytes: Vec<u8>) -> Str { return str_from_vec(bytes); }
+
+// "^[" in harness literals stands for the ESC byte (SLA string
+// literals have no \x escape).
+fn h_es(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < mn_len(s) {
+        if mn_byte(s, i) == 94 && i + 1 < mn_len(s) && mn_byte(s, i + 1) == 91 {
+            out.push(27);
+            i = i + 2;
+        } else {
+            out.push(mn_byte(s, i) as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn h_bv(list: Vec<i64>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < len(list) {
+        out.push(list[i] as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn main() {
+    let host: MnHost = h_host();
+    h_main_cfg();
+    h_main_cmd();
+    h_main_img();
+    h_main2(&host);
+}
+
+fn h_main_cfg() {
+    // cfg: mn_config_of_text
+    let cfg_cases: Vec<Str> = Vec::new();
+    cfg_cases.push(mn_s("{}"));
+    cfg_cases.push(mn_s("{\"mini\":{}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"replay\":true,\"replay_limit\":50,\"mono\":true,\"footer\":\"hide\",\"splash\":\"show\",\"shell_output\":\"show\",\"turn_summary\":\"hide\",\"thinking\":\"hide\",\"tools\":\"show\",\"work_spinner\":\"seed\"}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"replay_limit\":0}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"replay_limit\":-3}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"replay_limit\":5.0}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"replay_limit\":1e3}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"replay_limit\":\"5\"}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"replay_limit\":4611686018427387903}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"replay_limit\":4611686018427387904}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"replay_limit\":07}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"work_spinner\":\"bogus\"}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"work_spinner\":42}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"work_spinner\":\"block-soft-slide\"}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"footer\":\"shown\"}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"footer\":true}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"footer\":1}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"replay\":\"true\"}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"replay\":1}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"mono\":false,\"unknown\":[1,2]}}"));
+    h_cfg_cases_b(cfg_cases);
+    return;
+}
+
+fn h_cfg_cases_b(cfg_cases: Vec<Str>) {
+    cfg_cases.push(mn_s("{\"mini\":5}"));
+    cfg_cases.push(mn_s("{\"mini\":\"x\"}"));
+    cfg_cases.push(mn_s("{\"mini\":null}"));
+    cfg_cases.push(mn_s("{\"mini\":[]}"));
+    cfg_cases.push(mn_s("[]"));
+    cfg_cases.push(mn_s("\"x\""));
+    cfg_cases.push(mn_s("5"));
+    cfg_cases.push(mn_s("null"));
+    cfg_cases.push(mn_s(""));
+    cfg_cases.push(mn_s("not json"));
+    cfg_cases.push(mn_s("{\"mini\":{}} trailing"));
+    cfg_cases.push(mn_s("{\"mini\":{},}"));
+    cfg_cases.push(mn_s("{/*c*/\"mini\":{\"replay\":true}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"replay\":true,\"replay\":false}}"));
+    let ctrl: Vec<u8> = Vec::new();
+    let ctrl_pre: Str = mn_s("{\"mini\":{\"footer\":\"sh");
+    let ci: i64 = 0;
+    while ci < mn_len(ctrl_pre) { ctrl.push(mn_byte(ctrl_pre, ci) as u8); ci = ci + 1; }
+    ctrl.push(1);
+    let ctrl_post: Str = mn_s("ow\"}}");
+    ci = 0;
+    while ci < mn_len(ctrl_post) { ctrl.push(mn_byte(ctrl_post, ci) as u8); ci = ci + 1; }
+    cfg_cases.push(str_from_vec(ctrl));
+    cfg_cases.push(mn_s("{\"mini\":{\"footer\":\"show\"}"));
+    cfg_cases.push(mn_s("{\"other\":{\"x\":1}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"replay_limit\":5e0}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"replay_limit\":-0}}"));
+    cfg_cases.push(mn_s("{\"mini\":{\"tools\":\"hide\",\"thinking\":\"show\"}}"));
+    let i: i64 = 0;
+    while i < len(cfg_cases) {
+        let p: Vec<Str> = Vec::new();
+        p.push(mn_s("cfg"));
+        p.push(h_pad2(i));
+        p.push(mn_s("|"));
+        p.push(h_config_s(mn_config_of_text(cfg_cases[i])));
+        h_line(h_cat(p));
+        i = i + 1;
+    }
+    let deep: Str = mn_cat2(mn_repeat_byte(91, 600), mn_repeat_byte(93, 600));
+    h_line(mn_cat2(mn_s("cfgdeep|"), h_config_s(mn_config_of_text(deep))));
+    let deep_ok: Str = h_cat(mn_join3(mn_s("{\"x\":"), mn_repeat_byte(91, 100), mn_s("1")));
+    let deep_ok_full: Str = mn_cat2(mn_cat2(deep_ok, mn_repeat_byte(93, 100)), mn_s("}"));
+    h_line(mn_cat2(mn_s("cfgdeepok|"), h_config_s(mn_config_of_text(deep_ok_full))));
+
+    // mrg
+    let c1: MnConfig = mn_empty_config();
+    c1.replay = Some(true);
+    c1.replay_limit = Some(10);
+    c1.mono = Some(true);
+    let c2: MnConfig = mn_empty_config();
+    c2.replay = Some(false);
+    c2.footer_show = Some(false);
+    h_line(mn_cat2(mn_s("mrg0|"), h_config_s(Some(mn_merge_config(Some(c1), Some(c2))))));
+    h_line(mn_cat2(mn_s("mrg1|"), h_config_s(Some(mn_merge_config(None, Some(c2))))));
+    h_line(mn_cat2(mn_s("mrg2|"), h_config_s(Some(mn_merge_config(Some(c1), None)))));
+    h_line(mn_cat2(mn_s("mrg3|"), h_config_s(Some(mn_merge_config(None, None)))));
+
+    // app
+    h_line(mn_cat2(mn_s("app0|"), h_options_s(mn_apply_config(mn_default_options(), c1, None, None))));
+    h_line(mn_cat2(mn_s("app1|"), h_options_s(mn_apply_config(mn_default_options(), c1, Some(false), None))));
+    h_line(mn_cat2(mn_s("app2|"), h_options_s(mn_apply_config(mn_default_options(), c1, None, Some(7)))));
+    let app3o: MnOptions = mn_default_options();
+    app3o.replay = false;
+    app3o.mono = true;
+    h_line(mn_cat2(mn_s("app3|"), h_options_s(mn_apply_config(app3o, mn_empty_config(), None, None))));
+    h_line(mn_cat2(mn_s("app4|"), h_options_s(mn_apply_config(mn_default_options(), c2, Some(true), Some(3)))));
+
+    h_main_val();
+}
+
+fn h_main_val() {
+    // val
+    h_val(0, mn_default_options());
+    let v1: MnOptions = mn_default_options();
+    v1.replay_limit = Some(0);
+    h_val(1, v1);
+    let v2: MnOptions = mn_default_options();
+    v2.replay_limit = Some(0 - 5);
+    h_val(2, v2);
+    let v3: MnOptions = mn_default_options();
+    v3.fork = true;
+    h_val(3, v3);
+    let v4: MnOptions = mn_default_options();
+    v4.fork = true;
+    v4.continue_ = true;
+    h_val(4, v4);
+    let v5: MnOptions = mn_default_options();
+    v5.fork = true;
+    v5.session_id = Some(mn_s("s"));
+    h_val(5, v5);
+    let v6: MnOptions = mn_default_options();
+    v6.model = Some(mn_s("openai/gpt-x"));
+    h_val(6, v6);
+    let v7: MnOptions = mn_default_options();
+    v7.model = Some(mn_s("openai/gpt-x#fast"));
+    h_val(7, v7);
+    let v8: MnOptions = mn_default_options();
+    v8.model = Some(mn_s("nope"));
+    h_val(8, v8);
+    let v9: MnOptions = mn_default_options();
+    v9.model = Some(mn_s("/x"));
+    h_val(9, v9);
+    let v10: MnOptions = mn_default_options();
+    v10.model = Some(mn_s("a/"));
+    h_val(10, v10);
+    let v11: MnOptions = mn_default_options();
+    v11.model = Some(mn_s("a/b#"));
+    h_val(11, v11);
+
+    // mi
+    h_mi(0, None, None);
+    h_mi(1, Some(mn_s("")), None);
+    h_mi(2, Some(mn_s("pipe")), None);
+    h_mi(3, None, Some(mn_s("prompt")));
+    h_mi(4, Some(mn_s("")), Some(mn_s("prompt")));
+    h_mi(5, Some(mn_s("pipe")), Some(mn_s("prompt")));
+    h_mi(6, Some(mn_s("pipe")), Some(mn_s("")));
+
+}
+
+fn h_main_cmd() {
+    let i: i64 = 0;
+    // cmd
+    let cmd_inputs: Vec<Str> = Vec::new();
+    cmd_inputs.push(mn_s("/exit"));
+    cmd_inputs.push(mn_s(" /QUIT "));
+    cmd_inputs.push(mn_s(":q"));
+    cmd_inputs.push(mn_s("/q"));
+    cmd_inputs.push(mn_s("/exit now"));
+    cmd_inputs.push(mn_s("/new"));
+    cmd_inputs.push(mn_s("/NEW"));
+    cmd_inputs.push(mn_s("/compact"));
+    cmd_inputs.push(mn_s("/settings"));
+    cmd_inputs.push(mn_s("/editor"));
+    cmd_inputs.push(mn_s("/goal"));
+    cmd_inputs.push(mn_s("/goal run tests"));
+    cmd_inputs.push(mn_s("/goalx"));
+    cmd_inputs.push(mn_s("/goal\tx"));
+    cmd_inputs.push(mn_s("/goal\nx"));
+    cmd_inputs.push(mn_s("/Goal"));
+    cmd_inputs.push(mn_s("hello"));
+    cmd_inputs.push(mn_s(""));
+    cmd_inputs.push(mn_s("  "));
+    cmd_inputs.push(mn_s("/new x"));
+    i = 0;
+    while i < len(cmd_inputs) {
+        let input: Str = cmd_inputs[i];
+        let p: Vec<Str> = Vec::new();
+        p.push(mn_s("cmd"));
+        p.push(h_pad2(i));
+        p.push(mn_s("|"));
+        p.push(h_esc(input));
+        p.push(mn_s("|exit="));
+        p.push(h_b(mn_is_exit_command(input)));
+        p.push(mn_s("|new="));
+        p.push(h_b(mn_is_new_command(input)));
+        p.push(mn_s("|compact="));
+        p.push(h_b(mn_is_compact_command(input)));
+        p.push(mn_s("|settings="));
+        p.push(h_b(mn_is_settings_command(input)));
+        p.push(mn_s("|editor="));
+        p.push(h_b(mn_is_editor_command(input)));
+        p.push(mn_s("|goal="));
+        p.push(h_b(mn_is_goal_command(input)));
+        h_line(h_cat(p));
+        i = i + 1;
+    }
+
+    // lbl
+    let lbls: Vec<Str> = Vec::new();
+    lbls.push(mn_s("opencode"));
+    lbls.push(mn_s("big-pickle"));
+    lbls.push(mn_s("openai"));
+    lbls.push(mn_s("build"));
+    lbls.push(mn_s("plan"));
+    lbls.push(mn_s(""));
+    lbls.push(mn_s("gpt-x"));
+    lbls.push(mn_s("my_agent"));
+    lbls.push(mn_s("a"));
+    lbls.push(mn_s("ABC"));
+    lbls.push(mn_s("x1"));
+    i = 0;
+    while i < len(lbls) {
+        let p: Vec<Str> = Vec::new();
+        p.push(mn_s("lbl"));
+        p.push(mn_i64_s(i));
+        p.push(mn_s("|"));
+        p.push(h_esc(lbls[i]));
+        p.push(mn_s("|"));
+        p.push(h_esc(mn_display_label(lbls[i])));
+        h_line(h_cat(p));
+        i = i + 1;
+    }
+
+}
+
+fn h_main_img() {
+    let i: i64 = 0;
+    // img
+    h_img(0, None);
+    h_img(1, Some(Vec::new()));
+    h_img(2, Some(h_one(h_img_file("data:image/png;base64,AAA", None, None))));
+    h_img(3, Some(h_one(h_img_file("data:image/png", None, None))));
+    h_img(4, Some(h_one(h_img_file("data:image/png;base64,AAA", Some(mn_s("cat.png")), None))));
+    h_img(5, Some(h_one(h_img_file("data:image/jpeg;base64,BBB", None, Some(mn_s("@cat"))))));
+    h_img(6, Some(h_one(h_img_file("data:image/png;base64,AAA", Some(mn_s("n.png")), Some(mn_s("@m"))))));
+    h_main_img_b();
+}
+
+fn h_img7() -> Vec<MnJson> {
+    let img7: Vec<MnJson> = Vec::new();
+    img7.push(h_img_file("data:image/png;base64,AAA", None, Some(mn_s("@m"))));
+    img7.push(h_img_file("data:image/png;base64,AAA", None, Some(mn_s("@m"))));
+    img7.push(h_img_file("data:image/png;base64,CCC", None, None));
+    return img7;
+}
+
+fn h_main_img_b() {
+    h_img(7, Some(h_img7()));
+    let img8: Vec<MnJson> = Vec::new();
+    img8.push(h_img_file("data:image/png;base64,AAA", None, None));
+    img8.push(h_img_file("data:image/png;base64,AAA", None, None));
+    h_img(8, Some(img8));
+    h_img(9, Some(h_one(h_img_file("https://x/y.png", None, None))));
+    h_img(10, Some(h_one(h_img_file("data:image/", None, None))));
+    h_main_img_c();
+}
+
+fn h_img11() -> Vec<MnJson> {
+    let img11: Vec<MnJson> = Vec::new();
+    img11.push(MnJson::JString(mn_s("junk")));
+    img11.push(h_img_file("data:image/gif;base64,G", None, None));
+    return img11;
+}
+
+fn h_img12() -> Vec<MnJson> {
+    let img12: Vec<MnJson> = Vec::new();
+    img12.push(MnJson::JObject(h_one_f(h_f("uri", MnJson::JInt(5)))));
+    img12.push(MnJson::JObject(h_one_f(h_f("name", MnJson::JString(mn_s("x"))))));
+    img12.push(h_img_file("data:image/webp;base64,W", None, None));
+    return img12;
+}
+
+fn h_img13() -> Vec<MnJson> {
+    let img13: Vec<MnJson> = Vec::new();
+    let i: i64 = 0;
+    while i < 11 {
+        img13.push(h_img_file_str(mn_cat2(mn_s("data:image/png;base64,"), mn_i64_s(i))));
+        i = i + 1;
+    }
+    return img13;
+}
+
+fn h_img14() -> MnJson {
+    let img14f: Vec<MnJsonField> = Vec::new();
+    img14f.push(h_f("uri", MnJson::JString(mn_s("data:image/png;base64,AAA"))));
+    img14f.push(h_f("mention", MnJson::JString(mn_s("notobj"))));
+    return MnJson::JObject(img14f);
+}
+
+fn h_main_img_c() {
+    h_img(11, Some(h_img11()));
+    h_img(12, Some(h_img12()));
+    h_img(13, Some(h_img13()));
+    h_img(14, Some(h_one(h_img14())));
+}
+
+fn mn_join3(a: Str, b: Str, c: Str) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(a);
+    v.push(b);
+    v.push(c);
+    return v;
+}
+
+fn h_val(i: i64, options: MnOptions) {
+    let r: MnValidate = mn_validate_options(&options);
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("val"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|"));
+    if r.ok {
+        p.push(mn_s("ok"));
+    } else {
+        p.push(mn_s("err:"));
+        p.push(h_esc(r.error));
+    };
+    h_line(h_cat(p));
+}
+
+fn h_mi(i: i64, piped: Option<Str>, prompt: Option<Str>) {
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("mi"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|"));
+    p.push(h_opt(mn_merge_input(piped, prompt)));
+    h_line(h_cat(p));
+}
+
+fn h_one(j: MnJson) -> Vec<MnJson> {
+    let v: Vec<MnJson> = Vec::new();
+    v.push(j);
+    return v;
+}
+
+fn h_one_f(f: MnJsonField) -> Vec<MnJsonField> {
+    let v: Vec<MnJsonField> = Vec::new();
+    v.push(f);
+    return v;
+}
+
+fn h_img_file_str(uri: Str) -> MnJson {
+    let fields: Vec<MnJsonField> = Vec::new();
+    fields.push(h_f("uri", MnJson::JString(uri)));
+    return MnJson::JObject(fields);
+}
+
+fn h_img(i: i64, files: Option<Vec<MnJson>>) {
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("img"));
+    p.push(h_pad2(i));
+    p.push(mn_s("|"));
+    let entries: Vec<MnEntry> = mn_user_image_entries(&files);
+    p.push(h_entries_s(&entries));
+    h_line(h_cat(p));
+}
+
+fn h_ent(i: i64, options: &MnOptions, msg: MnMessage) {
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("ent"));
+    p.push(h_pad2(i));
+    p.push(mn_s("|"));
+    let entries: Vec<MnEntry> = mn_entries_of_message(options, &msg);
+    p.push(h_entries_s(&entries));
+    h_line(h_cat(p));
+}
+
+fn h_eom(i: i64, msg: MnMessage) {
+    let e: MnEntry = mn_entry_of_message(&msg);
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("eom"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|"));
+    p.push(h_kind_name(e.kind));
+    p.push(mn_s(":"));
+    p.push(h_esc(e.text));
+    h_line(h_cat(p));
+}
+
+fn h_content1(c: MnContent) -> Vec<MnContent> {
+    let v: Vec<MnContent> = Vec::new();
+    v.push(c);
+    return v;
+}
+
+fn h_main2(host: &MnHost) {
+    h_main2_ent();
+    h_main2_rep();
+    h_main2_render(host);
+}
+
+fn h_main2_ent() {
+    let def: MnOptions = mn_default_options();
+    let opt_tools: MnOptions = mn_default_options();
+    opt_tools.tools_show = true;
+    let opt_nothink: MnOptions = mn_default_options();
+    opt_nothink.thinking_show = false;
+    let opt_shellout: MnOptions = mn_default_options();
+    opt_shellout.shell_output_show = true;
+
+    h_ent(0, &def, h_user("m1", "hello"));
+    h_ent(1, &def, h_user("m1", "   "));
+    h_ent(2, &def, h_user_files("m1", "", h_one(h_img_file("data:image/png;base64,AAA", None, None))));
+    h_ent(3, &def, MnMessage::Skill(MnSkillMsg { id: mn_s("m1"), name: mn_s("grep"), text: mn_s("body") }));
+    h_ent(4, &opt_tools, MnMessage::Skill(MnSkillMsg { id: mn_s("m1"), name: mn_s("grep"), text: mn_s("body") }));
+    h_ent(5, &def, h_shell("m1", "ls", "running", None, None));
+    h_ent(6, &def, h_shell("m1", "ls", "exited", Some(f64_to_bits(0.0)), None));
+    h_ent(7, &def, h_shell("m1", "ls", "exited", Some(f64_to_bits(3.0)), None));
+    h_ent(8, &def, h_shell("m1", "ls", "exited", None, None));
+    h_ent(9, &def, h_shell("m1", "ls", "exited", Some(f64_to_bits(2.9)), None));
+    h_ent(10, &def, h_shell("m1", "ls", "timeout", None, None));
+    h_ent(11, &opt_shellout, h_shell("m1", "ls", "exited", Some(f64_to_bits(0.0)), Some(h_shell_out("  out\n"))));
+    h_ent(12, &def, h_shell("m1", "ls", "exited", Some(f64_to_bits(0.0)), Some(h_shell_out("out"))));
+    h_ent(13, &opt_shellout, h_shell("m1", "ls", "running", None, Some(h_shell_out("   "))));
+    h_ent(14, &def, MnMessage::Compaction(MnCompactionMsg { id: mn_s("m1"), status: MnCompactionStatus::Running(mn_s("")) }));
+    h_ent(15, &def, MnMessage::Compaction(MnCompactionMsg { id: mn_s("m1"), status: MnCompactionStatus::Running(mn_s("sum")) }));
+    h_ent(16, &def, MnMessage::Compaction(MnCompactionMsg { id: mn_s("m1"), status: MnCompactionStatus::Completed(mn_s("done sum")) }));
+    h_ent(17, &def, MnMessage::Compaction(MnCompactionMsg { id: mn_s("m1"), status: MnCompactionStatus::Failed(h_err("aborted", "no")) }));
+    h_ent(18, &def, MnMessage::Compaction(MnCompactionMsg { id: mn_s("m1"), status: MnCompactionStatus::Failed(h_err("boom", "bad")) }));
+    h_ent(19, &def, h_assistant("m1", h_content1(h_text("hi")), None));
+    h_ent(20, &def, h_assistant("m1", h_content1(h_text("")), None));
+    let c21: Vec<MnContent> = Vec::new();
+    c21.push(h_text("hi"));
+    c21.push(h_tool("grep"));
+    h_ent(21, &def, h_assistant("m1", c21, None));
+    let c22: Vec<MnContent> = Vec::new();
+    c22.push(h_text("hi"));
+    c22.push(h_tool("grep"));
+    h_ent(22, &opt_tools, h_assistant("m1", c22, None));
+    h_ent(23, &def, h_assistant("m1", h_content1(h_reason("thinking aloud")), None));
+    h_ent(24, &def, h_assistant("m1", h_content1(h_reason("Thinking: already")), None));
+    h_ent(25, &def, h_assistant("m1", h_content1(h_reason("  ")), None));
+    h_ent(26, &opt_nothink, h_assistant("m1", h_content1(h_reason("secret")), None));
+    let c27: Vec<MnContent> = Vec::new();
+    c27.push(h_text("hi"));
+    c27.push(MnContent::CompactionPart);
+    h_ent(27, &def, h_assistant("m1", c27, Some(h_err("x", "failed!"))));
+    h_ent(28, &def, MnMessage::System(MnTextMsg { id: mn_s("m1"), text: mn_s("sys") }));
+    h_ent(29, &def, MnMessage::Other(MnOtherMsg { id: mn_s("m1"), type_name: mn_s("idle") }));
+    h_ent(30, &def, MnMessage::Synthetic(MnTextMsg { id: mn_s("m1"), text: mn_s("syn") }));
+
+    h_eom(0, h_user("m1", "hello"));
+    h_eom(1, h_user("m1", ""));
+    h_eom(2, MnMessage::System(MnTextMsg { id: mn_s("m1"), text: mn_s("sys text") }));
+    let c3: Vec<MnContent> = Vec::new();
+    c3.push(h_reason("r"));
+    c3.push(h_text("t"));
+    h_eom(3, h_assistant("m1", c3, None));
+    h_eom(4, h_shell("m1", "ls", "running", None, None));
+
+}
+
+fn h_main2_rep() {
+    let def: MnOptions = mn_default_options();
+    // rep
+    let rep_session: MnSession = h_session(h_rep_msgs());
+    h_rep(0, &def, &rep_session);
+    let rep1: MnOptions = mn_default_options();
+    rep1.replay = false;
+    h_rep(1, &rep1, &rep_session);
+    let rep2: MnOptions = mn_default_options();
+    rep2.replay_limit = Some(2);
+    h_rep(2, &rep2, &rep_session);
+    let rep3: MnOptions = mn_default_options();
+    rep3.replay_limit = Some(0);
+    h_rep(3, &rep3, &rep_session);
+    let rep4: MnOptions = mn_default_options();
+    rep4.replay_limit = Some(1);
+    h_rep(4, &rep4, &rep_session);
+    let many_session: MnSession = h_session(h_many());
+    let p5: Vec<Str> = Vec::new();
+    p5.push(mn_s("rep5|"));
+    let rep5_entries: Vec<MnEntry> = mn_replay_entries(&def, &many_session);
+    p5.push(h_entries_s(&rep5_entries));
+    h_line(h_cat(p5));
+
+    h_main2_hist();
+    h_main2_create();
+}
+
+fn h_hist1_msgs() -> Vec<MnMessage> {
+    let msgs: Vec<MnMessage> = Vec::new();
+    msgs = h_push_msg(msgs, h_user("m1", "a"));
+    msgs = h_push_msg(msgs, h_user("m2", "b"));
+    return msgs;
+}
+
+fn h_hist2_msgs() -> Vec<MnMessage> {
+    let msgs: Vec<MnMessage> = Vec::new();
+    msgs = h_push_msg(msgs, h_user("m1", "a"));
+    msgs = h_push_msg(msgs, h_user("m2", "a"));
+    return msgs;
+}
+
+fn h_hist3_msgs() -> Vec<MnMessage> {
+    let msgs: Vec<MnMessage> = Vec::new();
+    msgs = h_push_msg(msgs, h_user_files("m1", "a", h_one(h_img_file("data:image/png;base64,A", None, None))));
+    msgs = h_push_msg(msgs, h_user_files("m2", "a", h_one(h_img_file("data:image/png;base64,B", None, None))));
+    return msgs;
+}
+
+fn h_hist4_msgs() -> Vec<MnMessage> {
+    let msgs: Vec<MnMessage> = Vec::new();
+    msgs = h_push_msg(msgs, h_user("m1", "a"));
+    msgs = h_push_msg(msgs, h_user("m2", "b"));
+    msgs = h_push_msg(msgs, h_user("m3", "a"));
+    return msgs;
+}
+
+fn h_hist5_msgs() -> Vec<MnMessage> {
+    let msgs: Vec<MnMessage> = Vec::new();
+    msgs = h_push_msg(msgs, h_user("m1", "  "));
+    msgs = h_push_msg(msgs, h_user_files("m2", "", h_one(h_img_file("data:image/png;base64,A", None, None))));
+    return msgs;
+}
+
+fn h_hist6_msgs() -> Vec<MnMessage> {
+    let msgs: Vec<MnMessage> = Vec::new();
+    msgs = h_push_msg(msgs, h_user_files("m1", "", h_one(MnJson::JObject(h_one_f(h_f("name", MnJson::JString(mn_s("x"))))))));
+    msgs = h_push_msg(msgs, h_user("m2", "keep"));
+    return msgs;
+}
+
+fn h_main2_hist() {
+    // hist
+    h_hist(0, Vec::new());
+    h_hist(1, h_hist1_msgs());
+    h_hist(2, h_hist2_msgs());
+    h_hist(3, h_hist3_msgs());
+    h_hist(4, h_hist4_msgs());
+    h_hist(5, h_hist5_msgs());
+    h_hist(6, h_hist6_msgs());
+    h_hist(7, h_many());
+}
+
+fn h_main2_create() {
+    // create
+    h_create(0, mn_default_options(), h_session(Vec::new()));
+    h_create(1, mn_default_options(), h_session(h_rep_msgs()));
+    let cr2: MnOptions = mn_default_options();
+    cr2.model = Some(mn_s("openai/gpt-x#fast"));
+    h_create(2, cr2, h_session(Vec::new()));
+    let cr3: MnOptions = mn_default_options();
+    cr3.model = Some(mn_s("nope"));
+    h_create(3, cr3, h_session(Vec::new()));
+    let cr4: MnOptions = mn_default_options();
+    cr4.agent = Some(mn_s("plan"));
+    h_create(4, cr4, h_session(Vec::new()));
+    let cr5: MnOptions = mn_default_options();
+    cr5.replay = false;
+    h_create(5, cr5, h_session(h_rep_msgs()));
+
+}
+
+fn h_main2_render(host: &MnHost) {
+    // clean
+    let cleans: Vec<Str> = Vec::new();
+    cleans.push(mn_s("a\r\nb"));
+    cleans.push(mn_s("a\rb"));
+    cleans.push(mn_s("a\r\r\nb"));
+    cleans.push(mn_s("\r\n"));
+    cleans.push(mn_s("plain"));
+    cleans.push(mn_s("end\r"));
+    let i: i64 = 0;
+    while i < len(cleans) {
+        let p: Vec<Str> = Vec::new();
+        p.push(mn_s("clean"));
+        p.push(mn_i64_s(i));
+        p.push(mn_s("|"));
+        p.push(h_esc(mn_clean_text(cleans[i])));
+        h_line(h_cat(p));
+        i = i + 1;
+    }
+
+    // splash layout
+    h_splash(0, 80, "1.2.3", "/home/u/proj", false);
+    h_splash(1, 20, "1.2.3", "/home/u/proj", false);
+    h_splash(2, 10, "", "", false);
+    h_splash(3, 40, "", "a/b/c", false);
+    h_splash(4, 40, "2.0", "a/b/c/d/e", true);
+    h_splash(5, 80, "", "C:\\x\\y", false);
+    h_splash(6, 30, "1.0", "/a", false);
+    h_splash(7, 5, "1.0", "/a/b", false);
+    h_splash(8, 80, "", "a//b/", false);
+    h_splash(9, 25, "", "proj", true);
+    h_splash(10, 15, "9.9", "x", false);
+    h_splash(11, 80, "1.0", "", false);
+
+    // splash title
+    h_title(0, mn_s(""), false);
+    h_title(1, mn_s("  a   b\n c "), false);
+    h_title(2, mn_repeat_byte(120, 60), false);
+    h_title(3, mn_repeat_byte(120, 60), true);
+    h_title(4, mn_s("你好世界你好世界你好世界你好世界你好世界你好世界你好世界你好世界你好世界你好世界"), false);
+    h_title(5, mn_s("short"), true);
+    h_title(6, mn_s("a\tb\rc"), false);
+
+    // width probes
+    let width_strs: Vec<Str> = Vec::new();
+    width_strs.push(mn_s(""));
+    width_strs.push(mn_s("abc"));
+    width_strs.push(mn_s("你好世界"));
+    width_strs.push(mn_s("😀"));
+    width_strs.push(mn_s("👨‍👩‍👧"));
+    width_strs.push(mn_s("1️⃣"));
+    width_strs.push(mn_s("❤️"));
+    width_strs.push(mn_s("❤"));
+    width_strs.push(mn_s("🇺🇸"));
+    width_strs.push(mn_s("🇺"));
+    width_strs.push(h_bv(h_iv3(101, 204, 129)));
+    let ansi: Vec<u8> = Vec::new();
+    ansi.push(27);
+    ansi.push(91);
+    ansi.push(51);
+    ansi.push(49);
+    ansi.push(109);
+    ansi.push(114);
+    ansi.push(101);
+    ansi.push(100);
+    ansi.push(27);
+    ansi.push(91);
+    ansi.push(48);
+    ansi.push(109);
+    width_strs.push(str_from_vec(ansi));
+    width_strs.push(h_bv(h_iv2(255, 254)));
+    width_strs.push(h_bv(h_iv2(1, 2)));
+    width_strs.push(mn_s("각"));
+    width_strs.push(mn_s("क्"));
+    width_strs.push(mn_s("a\tb"));
+    width_strs.push(mn_s("┃┃"));
+    width_strs.push(mn_s("…"));
+    width_strs.push(mn_s("› hi"));
+    width_strs.push(mn_s("𐀀"));
+    width_strs.push(h_bv(h_iv3(239, 191, 189)));
+    width_strs.push(mn_s("क्‍ष"));
+    i = 0;
+    while i < len(width_strs) {
+        let s: Str = width_strs[i];
+        let p: Vec<Str> = Vec::new();
+        p.push(mn_s("width"));
+        p.push(h_pad2(i));
+        p.push(mn_s("|w="));
+        p.push(mn_i64_s(mn_text_width(s)));
+        p.push(mn_s("|t3="));
+        p.push(h_esc(mn_truncate(3, s)));
+        p.push(mn_s("|t5="));
+        p.push(h_esc(mn_truncate(5, s)));
+        p.push(mn_s("|p6="));
+        p.push(h_esc(mn_pad(6, s)));
+        h_line(h_cat(p));
+        i = i + 1;
+    }
+
+    h_main3(host);
+}
+
+fn h_iv2(a: i64, b: i64) -> Vec<i64> {
+    let v: Vec<i64> = Vec::new();
+    v.push(a);
+    v.push(b);
+    return v;
+}
+
+fn h_iv3(a: i64, b: i64, c: i64) -> Vec<i64> {
+    let v: Vec<i64> = Vec::new();
+    v.push(a);
+    v.push(b);
+    v.push(c);
+    return v;
+}
+
+fn h_rep(i: i64, options: &MnOptions, session: &MnSession) {
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("rep"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|"));
+    let entries: Vec<MnEntry> = mn_replay_entries(options, session);
+    p.push(h_entries_s(&entries));
+    h_line(h_cat(p));
+}
+
+fn h_hist(i: i64, msgs: Vec<MnMessage>) {
+    let session: MnSession = h_session(msgs);
+    let hist: Vec<Str> = mn_prompt_history(&session);
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("hist"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|["));
+    let j: i64 = 0;
+    while j < len(hist) {
+        if j > 0 { p.push(mn_s(",")); };
+        p.push(h_esc(hist[j]));
+        j = j + 1;
+    }
+    p.push(mn_s("]"));
+    h_line(h_cat(p));
+}
+
+fn h_create(i: i64, options: MnOptions, session: MnSession) {
+    let st: MnState = mn_create(options, session, false);
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("create"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|"));
+    p.push(h_state_s(&st));
+    h_line(h_cat(p));
+}
+
+fn h_splash(i: i64, width: i64, version: string, detail: string, mono: bool) {
+    let layout: MnSplashLayout = mn_entry_splash_layout(width, mn_s(version), mn_s(detail), mono);
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("splash"));
+    p.push(h_pad2(i));
+    p.push(mn_s("|"));
+    p.push(h_esc(layout.label));
+    p.push(mn_s("|"));
+    p.push(h_esc(layout.metadata));
+    h_line(h_cat(p));
+}
+
+fn h_title(i: i64, text: Str, mono: bool) {
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("title"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|"));
+    p.push(h_esc(mn_splash_title(text, mono)));
+    h_line(h_cat(p));
+}
+
+fn h_exit(i: i64, width: i64, st: MnState) {
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("exit"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|"));
+    p.push(h_lines_s(mn_exit_splash_lines(width, &st)));
+    h_line(h_cat(p));
+}
+
+fn h_elines(i: i64, width: i64, mono: bool, no_color: bool, entry: MnEntry) {
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("elines"));
+    p.push(h_pad2(i));
+    p.push(mn_s("|"));
+    p.push(h_lines_s(mn_entry_lines(width, mono, no_color, &entry)));
+    h_line(h_cat(p));
+}
+
+fn h_entry(kind: MnEntryKind, text: string) -> MnEntry {
+    return MnEntry { kind: kind, text: mn_s(text) };
+}
+
+fn h_ph(i: i64, st: MnState) {
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("ph"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|"));
+    p.push(h_esc(mn_placeholder_text(&st)));
+    h_line(h_cat(p));
+}
+
+fn h_plines(i: i64, width: i64, height: i64, st: MnState) {
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("plines"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|"));
+    p.push(h_lines_s(mn_prompt_lines(width, height, &st)));
+    h_line(h_cat(p));
+}
+
+fn h_cur(i: i64, width: i64, height: i64, st: MnState) {
+    let pos: MnCursorPos = mn_prompt_cursor(width, height, &st);
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("cur"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|"));
+    p.push(mn_i64_s(pos.row));
+    p.push(mn_s(","));
+    p.push(mn_i64_s(pos.col));
+    h_line(h_cat(p));
+}
+
+fn h_stext(i: i64, st: MnState) {
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("stext"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|"));
+    p.push(h_esc(mn_status_text(&st)));
+    h_line(h_cat(p));
+}
+
+fn h_sline(i: i64, width: i64, st: MnState) {
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("sline"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|"));
+    p.push(h_esc(mn_statusline(width, &st)));
+    h_line(h_cat(p));
+}
+
+fn h_render(i: i64, width: i64, height: i64, st: MnState) {
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("render"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|"));
+    p.push(h_lines_s(mn_render_lines(width, height, &st)));
+    p.push(mn_s("|joined="));
+    p.push(h_esc(mn_render(width, height, &st)));
+    h_line(h_cat(p));
+}
+
+fn h_resize(i: i64, st: MnState) {
+    let next: MnState = mn_replay_on_resize(st);
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("resize"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|"));
+    p.push(h_entries_s(&next.entries));
+    h_line(h_cat(p));
+}
+
+fn h_step_seq(host: &MnHost, i: i64, st: MnState, keys: Vec<MnKey>) {
+    let cur: MnState = st;
+    let idx: i64 = 0;
+    while idx < len(keys) {
+        let r: MnStepResult = mn_step(cur, host, keys[idx]);
+        let p: Vec<Str> = Vec::new();
+        p.push(mn_s("step"));
+        p.push(mn_i64_s(i));
+        p.push(mn_s("."));
+        p.push(mn_i64_s(idx));
+        p.push(mn_s("|"));
+        p.push(h_action_s(r.action));
+        p.push(mn_s("|"));
+        p.push(h_state_s(&r.state));
+        h_line(h_cat(p));
+        cur = r.state;
+        idx = idx + 1;
+    }
+}
+
+fn h_chars(s: string) -> Vec<MnKey> {
+    let keys: Vec<MnKey> = Vec::new();
+    let str_v: Str = mn_s(s);
+    let i: i64 = 0;
+    while i < mn_len(str_v) {
+        keys.push(MnKey::Char(mn_sub(str_v, i, 1)));
+        i = i + 1;
+    }
+    return keys;
+}
+
+fn h_keys_cat(a: Vec<MnKey>, b: Vec<MnKey>) -> Vec<MnKey> {
+    let out: Vec<MnKey> = Vec::new();
+    let i: i64 = 0;
+    while i < len(a) { out.push(a[i]); i = i + 1; }
+    i = 0;
+    while i < len(b) { out.push(b[i]); i = i + 1; }
+    return out;
+}
+
+fn h_key1(k: MnKey) -> Vec<MnKey> {
+    let v: Vec<MnKey> = Vec::new();
+    v.push(k);
+    return v;
+}
+
+fn h_main3(host: &MnHost) {
+    h_main3a();
+    h_main3a15();
+    h_main3a2();
+    h_main3b();
+    h_main3c(host);
+}
+
+fn h_exit3_state() -> MnState {
+    let exit3: MnState = h_rich_state();
+    let exit3_o: MnOptions = exit3.options;
+    exit3_o.mono = true;
+    exit3.options = exit3_o;
+    return exit3;
+}
+
+fn h_exit4_state() -> MnState {
+    let titled_msgs: Vec<MnMessage> = Vec::new();
+    titled_msgs = h_push_msg(titled_msgs, h_user("m1", "hi"));
+    return mn_create(mn_default_options(), h_session_titled(mn_s("My Session"), titled_msgs), false);
+}
+
+fn h_exit6_state() -> MnState {
+    let exit6_msgs: Vec<MnMessage> = Vec::new();
+    exit6_msgs = h_push_msg(exit6_msgs, h_user("m1", "first prompt here"));
+    return mn_create(mn_default_options(), h_session(exit6_msgs), false);
+}
+
+fn h_main3a() {
+    // exit splash
+    h_exit(0, 80, h_rich_state());
+    h_exit(1, 40, h_rich_state());
+    h_exit(2, 20, h_rich_state());
+    h_exit(3, 80, h_exit3_state());
+    h_exit(4, 80, h_exit4_state());
+    h_exit(5, 30, mn_create(mn_default_options(), h_session(Vec::new()), false));
+    h_exit(6, 80, h_exit6_state());
+}
+
+fn h_main3a15() {
+    // entry lines
+    h_elines(0, 40, false, false, h_entry(MnEntryKind::User, "hello"));
+    h_elines(1, 40, false, false, h_entry(MnEntryKind::User, "  "));
+    h_elines(2, 40, true, false, h_entry(MnEntryKind::User, "hello"));
+    h_elines(3, 10, false, false, h_entry(MnEntryKind::Assistant, "the quick brown fox jumps over"));
+    h_elines(4, 40, false, false, h_entry(MnEntryKind::Reasoning, "Thinking: deep [REDACTED] thought [REDACTED]"));
+    h_elines(5, 40, false, false, h_entry(MnEntryKind::Reasoning, "plain reasoning"));
+    h_elines(6, 40, false, false, h_entry(MnEntryKind::System, "  trimmed  "));
+    h_elines(7, 40, false, false, h_entry(MnEntryKind::ErrorEntry, "oops"));
+    h_elines(8, 40, false, false, h_entry(MnEntryKind::Tool, "grep"));
+    h_elines(9, 40, false, false, h_entry(MnEntryKind::Summary, "sum"));
+    h_elines(10, 40, false, false, h_entry(MnEntryKind::Assistant, "line1\n\nline3"));
+    h_elines(11, 40, false, false, h_entry(MnEntryKind::Assistant, ""));
+    h_elines(12, 12, false, false, h_entry(MnEntryKind::User, "你好世界你好世界"));
+    h_elines(13, 40, false, false, h_entry(MnEntryKind::Assistant, "a\r\nb\rc"));
+
+}
+
+fn h_main3a2() {
+    // scrollback / placeholder / padding
+    let p_scroll: Vec<Str> = Vec::new();
+    p_scroll.push(mn_s("scroll|"));
+    let scroll_st: MnState = h_rich_state();
+    let scroll_lines: Vec<Str> = mn_scrollback_lines(40, &scroll_st);
+    let si: i64 = 0;
+    while si < len(scroll_lines) {
+        if si > 0 { p_scroll.push(mn_s(";")); };
+        p_scroll.push(h_esc(scroll_lines[si]));
+        si = si + 1;
+    }
+    h_line(h_cat(p_scroll));
+    let scroll2_st: MnState = h_rich_state();
+    let scroll2_st_o: MnOptions = scroll2_st.options;
+    scroll2_st_o.splash_show = false;
+    scroll2_st.options = scroll2_st_o;
+    let p_scroll2: Vec<Str> = Vec::new();
+    p_scroll2.push(mn_s("scroll2|"));
+    let scroll2_lines: Vec<Str> = mn_scrollback_lines(40, &scroll2_st);
+    si = 0;
+    while si < len(scroll2_lines) {
+        if si > 0 { p_scroll2.push(mn_s(";")); };
+        p_scroll2.push(h_esc(scroll2_lines[si]));
+        si = si + 1;
+    }
+    h_line(h_cat(p_scroll2));
+
+    h_ph(0, h_base_state());
+    let ph1: MnState = h_base_state();
+    ph1.mode = MnMode::Shell;
+    h_ph(1, ph1);
+    let ph2: MnState = h_base_state();
+    ph2.first = false;
+    h_ph(2, ph2);
+    let ph3: MnState = h_base_state();
+    let ph3_o: MnOptions = ph3.options;
+    ph3_o.mono = true;
+    ph3.options = ph3_o;
+    h_ph(3, ph3);
+    let heights: Vec<i64> = Vec::new();
+    heights.push(0);
+    heights.push(17);
+    heights.push(18);
+    heights.push(24);
+    heights.push(100);
+    let i: i64 = 0;
+    while i < len(heights) {
+        let p: Vec<Str> = Vec::new();
+        p.push(mn_s("pad"));
+        p.push(mn_i64_s(i));
+        p.push(mn_s("|"));
+        p.push(mn_i64_s(mn_prompt_padding(heights[i])));
+        h_line(h_cat(p));
+        i = i + 1;
+    }
+
+}
+
+fn h_main3b() {
+    // prompt lines / cursor
+    h_plines(0, 40, 24, h_base_state());
+    h_plines(1, 40, 10, h_base_state());
+    h_plines(2, 40, 24, h_rich_state());
+    let pl3: MnState = h_base_state();
+    pl3.input = mn_s("hello world this wraps");
+    pl3.cursor = 22;
+    h_plines(3, 12, 24, pl3);
+    let pl4: MnState = h_base_state();
+    pl4.input = mn_repeat_byte(120, 100);
+    pl4.cursor = 100;
+    h_plines(4, 12, 24, pl4);
+    let pl5: MnState = h_base_state();
+    pl5.mode = MnMode::Shell;
+    h_plines(5, 40, 24, pl5);
+    let pl6: MnState = h_base_state();
+    let pl6_o: MnOptions = pl6.options;
+    pl6_o.mono = true;
+    pl6.options = pl6_o;
+    pl6.input = mn_s("hi");
+    pl6.cursor = 2;
+    h_plines(6, 40, 24, pl6);
+    h_cur(0, 40, 24, h_base_state());
+    h_cur(1, 40, 24, h_rich_state());
+    let cur2: MnState = h_base_state();
+    cur2.input = mn_s("hello world this wraps");
+    cur2.cursor = 11;
+    h_cur(2, 12, 24, cur2);
+    let cur3: MnState = h_base_state();
+    cur3.input = mn_s("hello world this wraps");
+    cur3.cursor = 22;
+    h_cur(3, 12, 24, cur3);
+    let cur4: MnState = h_base_state();
+    cur4.input = mn_repeat_byte(120, 100);
+    cur4.cursor = 100;
+    h_cur(4, 12, 24, cur4);
+    let cur5: MnState = h_base_state();
+    cur5.input = mn_s("你好世界你好");
+    cur5.cursor = 3;
+    h_cur(5, 12, 24, cur5);
+    let cur6: MnState = h_base_state();
+    cur6.input = mn_s("ab\ncd");
+    cur6.cursor = 4;
+    h_cur(6, 12, 10, cur6);
+
+    // status text / statusline
+    h_stext(0, h_base_state());
+    let sx1: MnState = h_base_state();
+    sx1.exit_armed = true;
+    h_stext(1, sx1);
+    let sx2: MnState = h_base_state();
+    sx2.phase = MnPhase::Running;
+    sx2.interrupt_armed = true;
+    h_stext(2, sx2);
+    let sx3: MnState = h_base_state();
+    sx3.notice = mn_s("  note  ");
+    h_stext(3, sx3);
+    let sx4: MnState = h_base_state();
+    sx4.phase = MnPhase::Running;
+    h_stext(4, sx4);
+    let sx5: MnState = h_base_state();
+    sx5.status = mn_s(" working ");
+    h_stext(5, sx5);
+    let sx6: MnState = h_base_state();
+    sx6.mode = MnMode::Shell;
+    h_stext(6, sx6);
+    let sx7: MnState = h_base_state();
+    let sx7_o: MnOptions = sx7.options;
+    sx7_o.footer_show = false;
+    sx7.options = sx7_o;
+    sx7.mode = MnMode::Shell;
+    h_stext(7, sx7);
+    let sx8: MnState = h_base_state();
+    let sx8_o: MnOptions = sx8.options;
+    sx8_o.footer_show = false;
+    sx8.options = sx8_o;
+    h_stext(8, sx8);
+    h_sline(0, 80, h_rich_state());
+    h_sline(1, 40, h_rich_state());
+    h_sline(2, 20, h_rich_state());
+    h_sline(3, 10, h_rich_state());
+    let sl4: MnState = h_base_state();
+    sl4.mode = MnMode::Shell;
+    h_sline(4, 80, sl4);
+    let sl5: MnState = h_base_state();
+    sl5.notice = mn_s("heads up");
+    h_sline(5, 80, sl5);
+    let sl6: MnState = h_base_state();
+    sl6.agent = mn_s("plan");
+    sl6.model = mn_s("big-pickle");
+    sl6.provider = mn_s("opencode");
+    sl6.variant = Some(mn_s("fast"));
+    h_sline(6, 80, sl6);
+    let sl7: MnState = h_base_state();
+    sl7.exit_armed = true;
+    h_sline(7, 80, sl7);
+    let sl8: MnState = h_base_state();
+    let sl8_o: MnOptions = sl8.options;
+    sl8_o.mono = true;
+    sl8.options = sl8_o;
+    sl8.model = mn_s("gpt-x");
+    sl8.provider = mn_s("openai");
+    h_sline(8, 80, sl8);
+    let sl9: MnState = h_base_state();
+    sl9.phase = MnPhase::Running;
+    h_sline(9, 80, sl9);
+
+}
+
+fn h_main3c(host: &MnHost) {
+    // footer + render
+    let p_footer: Vec<Str> = Vec::new();
+    p_footer.push(mn_s("footer|"));
+    let footer_st: MnState = h_rich_state();
+    let footer_lines: Vec<Str> = mn_footer_lines(40, 24, &footer_st);
+    let fi: i64 = 0;
+    while fi < len(footer_lines) {
+        if fi > 0 { p_footer.push(mn_s(";")); };
+        p_footer.push(h_esc(footer_lines[fi]));
+        fi = fi + 1;
+    }
+    h_line(h_cat(p_footer));
+    h_render(0, 40, 10, h_base_state());
+    h_render(1, 40, 24, h_rich_state());
+    h_render(2, 40, 5, h_rich_state());
+    let render3: MnState = h_base_state();
+    let entries3: Vec<MnEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < 10 {
+        entries3.push(MnEntry { kind: MnEntryKind::Assistant, text: mn_cat2(mn_s("entry "), mn_i64_s(i)) });
+        i = i + 1;
+    }
+    render3.entries = entries3;
+    h_render(3, 20, 8, render3);
+    h_render(4, 1, 1, h_base_state());
+
+    // replay on resize
+    let resize0: MnState = h_rich_state();
+    let resize0_o: MnOptions = resize0.options;
+    resize0_o.replay_limit = Some(1);
+    resize0.options = resize0_o;
+    h_resize(0, resize0);
+    let resize1: MnState = h_rich_state();
+    let resize1_o: MnOptions = resize1.options;
+    resize1_o.replay = false;
+    resize1.options = resize1_o;
+    h_resize(1, resize1);
+    h_resize(2, h_rich_state());
+
+    h_main4(host);
+}
+
+fn h_main4(host: &MnHost) {
+    h_main4a(host);
+    h_main4b(host);
+    h_main4c(host);
+    h_main4e(host);
+    h_main4d(host);
+}
+
+fn h_main4a(host: &MnHost) {
+    // step sequences
+    let seq0: Vec<MnKey> = h_keys_cat(h_chars("hi"), h_key1(MnKey::Left));
+    let seq0b: Vec<MnKey> = h_keys_cat(seq0, h_key1(MnKey::Char(mn_s("X"))));
+    let seq0c: Vec<MnKey> = h_keys_cat(seq0b, h_key1(MnKey::CtrlA));
+    let seq0d: Vec<MnKey> = h_keys_cat(seq0c, h_key1(MnKey::CtrlE));
+    h_step_seq(host, 0, h_base_state(), seq0d);
+    let seq1: Vec<MnKey> = h_keys_cat(h_chars("!ls"), h_key1(MnKey::Backspace));
+    let seq1b: Vec<MnKey> = h_keys_cat(seq1, h_key1(MnKey::Backspace));
+    let seq1c: Vec<MnKey> = h_keys_cat(seq1b, h_key1(MnKey::Backspace));
+    h_step_seq(host, 1, h_base_state(), seq1c);
+    let st2: MnState = h_base_state();
+    st2.input = mn_s("hello brave world");
+    st2.cursor = 17;
+    let seq2: Vec<MnKey> = Vec::new();
+    seq2.push(MnKey::CtrlW);
+    seq2.push(MnKey::CtrlW);
+    seq2.push(MnKey::CtrlU);
+    h_step_seq(host, 2, st2, seq2);
+    let st3: MnState = h_base_state();
+    st3.input = mn_s("hello world");
+    st3.cursor = 5;
+    let seq3: Vec<MnKey> = Vec::new();
+    seq3.push(MnKey::CtrlK);
+    seq3.push(MnKey::CtrlD);
+    seq3.push(MnKey::End);
+    seq3.push(MnKey::CtrlD);
+    seq3.push(MnKey::Delete);
+    h_step_seq(host, 3, st3, seq3);
+    let st4: MnState = h_base_state();
+    st4.input = mn_s("hello brave world");
+    st4.cursor = 17;
+    let seq4: Vec<MnKey> = Vec::new();
+    seq4.push(MnKey::WordLeft);
+    seq4.push(MnKey::WordLeft);
+    seq4.push(MnKey::WordRight);
+    seq4.push(MnKey::WordRight);
+    h_step_seq(host, 4, st4, seq4);
+    let st5: MnState = h_base_state();
+    st5.input = mn_s("draft");
+    st5.cursor = 5;
+    let seq5: Vec<MnKey> = Vec::new();
+    seq5.push(MnKey::CtrlC);
+    seq5.push(MnKey::CtrlC);
+    seq5.push(MnKey::CtrlC);
+    h_step_seq(host, 5, st5, seq5);
+    let seq6: Vec<MnKey> = Vec::new();
+    seq6.push(MnKey::CtrlC);
+    seq6.push(MnKey::Char(mn_s("x")));
+    seq6.push(MnKey::CtrlC);
+    seq6.push(MnKey::CtrlC);
+    h_step_seq(host, 6, h_base_state(), seq6);
+    let st7: MnState = h_base_state();
+    st7.phase = MnPhase::Running;
+    let seq7: Vec<MnKey> = Vec::new();
+    seq7.push(MnKey::Escape);
+    seq7.push(MnKey::Escape);
+    h_step_seq(host, 7, st7, seq7);
+    let st8: MnState = h_base_state();
+    st8.mode = MnMode::Shell;
+    st8.exit_armed = true;
+    h_step_seq(host, 8, st8, h_key1(MnKey::Escape));
+    h_step_seq(host, 9, h_base_state(), h_key1(MnKey::Enter));
+}
+
+fn h_main4b(host: &MnHost) {
+    let st10: MnState = h_base_state();
+    st10.phase = MnPhase::Running;
+    h_step_seq(host, 10, st10, h_key1(MnKey::Enter));
+    let st11: MnState = h_base_state();
+    st11.input = mn_s("/exit");
+    st11.cursor = 5;
+    h_step_seq(host, 11, st11, h_key1(MnKey::Enter));
+    let st12: MnState = h_base_state();
+    st12.input = mn_s(" /QUIT ");
+    st12.cursor = 7;
+    h_step_seq(host, 12, st12, h_key1(MnKey::Enter));
+    let st13: MnState = h_base_state();
+    st13.input = mn_s("/settings");
+    st13.cursor = 9;
+    h_step_seq(host, 13, st13, h_key1(MnKey::Enter));
+    let st14: MnState = h_base_state();
+    st14.input = mn_s("/editor");
+    st14.cursor = 7;
+    h_step_seq(host, 14, st14, h_key1(MnKey::Enter));
+    let seq15: Vec<MnKey> = Vec::new();
+    seq15.push(MnKey::Char(mn_s("/")));
+    seq15.push(MnKey::Char(mn_s("n")));
+    h_step_seq(host, 15, h_rich_state(), seq15);
+    let st16: MnState = h_rich_state();
+    st16.input = mn_s("/new");
+    st16.cursor = 4;
+    let seq16: Vec<MnKey> = Vec::new();
+    seq16.push(MnKey::Enter);
+    seq16.push(MnKey::Char(mn_s("x")));
+    h_step_seq(host, 16, st16, seq16);
+    let st17: MnState = h_base_state();
+    st17.input = mn_s("/compact");
+    st17.cursor = 8;
+    h_step_seq(host, 17, st17, h_key1(MnKey::Enter));
+    let st18: MnState = h_base_state();
+    st18.input = mn_s("/goal run tests");
+    st18.cursor = 15;
+    h_step_seq(host, 18, st18, h_key1(MnKey::Enter));
+    let st19: MnState = h_base_state();
+    st19.input = mn_s("/goalx");
+    st19.cursor = 6;
+    h_step_seq(host, 19, st19, h_key1(MnKey::Enter));
+}
+
+fn h_main4c(host: &MnHost) {
+    let st20: MnState = h_base_state();
+    st20.mode = MnMode::Shell;
+    st20.input = mn_s("ls -la");
+    st20.cursor = 6;
+    h_step_seq(host, 20, st20, h_key1(MnKey::Enter));
+    let st21: MnState = h_base_state();
+    st21.input = mn_s("hello");
+    st21.cursor = 5;
+    h_step_seq(host, 21, st21, h_key1(MnKey::Enter));
+    let st22: MnState = h_base_state();
+    st22.input = mn_s("hello");
+    st22.cursor = 5;
+    st22.history = h_strs1(mn_s("hello"));
+    h_step_seq(host, 22, st22, h_key1(MnKey::Enter));
+    let st23: MnState = h_base_state();
+    st23.input = mn_s("draft");
+    st23.cursor = 5;
+    st23.history = h_strs2(mn_s("one"), mn_s("two"));
+    let seq23: Vec<MnKey> = Vec::new();
+    seq23.push(MnKey::Up);
+    seq23.push(MnKey::Up);
+    seq23.push(MnKey::Up);
+    seq23.push(MnKey::Down);
+    seq23.push(MnKey::Down);
+    seq23.push(MnKey::Down);
+    h_step_seq(host, 23, st23, seq23);
+    let st24: MnState = h_base_state();
+    st24.input = mn_s("ab");
+    st24.cursor = 1;
+    st24.history = h_strs1(mn_s("one"));
+    let seq24: Vec<MnKey> = Vec::new();
+    seq24.push(MnKey::Up);
+    seq24.push(MnKey::Down);
+    h_step_seq(host, 24, st24, seq24);
+}
+
+fn h_main4e(host: &MnHost) {
+    let seq25: Vec<MnKey> = Vec::new();
+    seq25.push(MnKey::Newline);
+    seq25.push(MnKey::Tab);
+    seq25.push(MnKey::CtrlX);
+    seq25.push(MnKey::Other);
+    seq25.push(MnKey::CtrlL);
+    seq25.push(MnKey::CtrlP);
+    seq25.push(MnKey::CtrlT);
+    seq25.push(MnKey::ShiftTab);
+    seq25.push(MnKey::Eof);
+    h_step_seq(host, 25, h_base_state(), seq25);
+    let st26: MnState = h_base_state();
+    st26.input = mn_s("ab");
+    st26.cursor = 2;
+    let seq26: Vec<MnKey> = Vec::new();
+    seq26.push(MnKey::Backspace);
+    seq26.push(MnKey::Left);
+    seq26.push(MnKey::Backspace);
+    seq26.push(MnKey::Delete);
+    seq26.push(MnKey::Right);
+    seq26.push(MnKey::Home);
+    seq26.push(MnKey::End);
+    h_step_seq(host, 26, st26, seq26);
+    let seq27: Vec<MnKey> = Vec::new();
+    seq27.push(MnKey::Char(mn_s("!")));
+    seq27.push(MnKey::Char(mn_s("!")));
+    seq27.push(MnKey::Backspace);
+    seq27.push(MnKey::Backspace);
+    h_step_seq(host, 27, h_base_state(), seq27);
+    let st28: MnState = h_base_state();
+    st28.input = mn_s("a  b   ");
+    st28.cursor = 7;
+    h_step_seq(host, 28, st28, h_key1(MnKey::CtrlW));
+    let st29: MnState = h_base_state();
+    st29.input = mn_s("héllo");
+    st29.cursor = 5;
+    let seq29: Vec<MnKey> = Vec::new();
+    seq29.push(MnKey::Backspace);
+    seq29.push(MnKey::Left);
+    seq29.push(MnKey::Char(mn_s("X")));
+    h_step_seq(host, 29, st29, seq29);
+
+}
+
+fn h_main4d(host: &MnHost) {
+    // direct submit
+    let sub0: MnState = h_base_state();
+    sub0.input = mn_s("hi");
+    sub0.cursor = 2;
+    h_submit(host, 0, sub0, Some(mn_s("mx")));
+    let sub1: MnState = h_rich_state();
+    sub1.input = mn_s("again");
+    sub1.cursor = 5;
+    h_submit(host, 1, sub1, Some(mn_s("m1")));
+    let sub2: MnState = h_base_state();
+    sub2.input = mn_s("  ");
+    sub2.cursor = 2;
+    h_submit(host, 2, sub2, None);
+
+    h_main5(host);
+}
+
+fn h_strs1(a: Str) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(a);
+    return v;
+}
+
+fn h_strs2(a: Str, b: Str) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(a);
+    v.push(b);
+    return v;
+}
+
+fn h_submit(host: &MnHost, i: i64, st: MnState, mid: Option<Str>) {
+    let r: MnStepResult = mn_submit(st, host, mid, Some(2000));
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("submit"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|"));
+    p.push(h_action_s(r.action));
+    p.push(mn_s("|"));
+    p.push(h_state_s(&r.state));
+    h_line(h_cat(p));
+}
+
+fn h_paste(host: &MnHost, i: i64, st: MnState, text: Str) -> MnState {
+    let r: MnStepResult = mn_step(st, host, MnKey::Paste(text));
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("paste"));
+    p.push(h_pad2(i));
+    p.push(mn_s("|"));
+    p.push(h_action_s(r.action));
+    p.push(mn_s("|"));
+    p.push(h_state_s(&r.state));
+    h_line(h_cat(p));
+    return r.state;
+}
+
+fn h_main5(host: &MnHost) {
+    h_paste(host, 0, h_base_state(), mn_s("plain text"));
+    let paste1: MnState = h_base_state();
+    paste1.mode = MnMode::Shell;
+    h_paste(host, 1, paste1, mn_s("img.png"));
+    h_paste(host, 2, h_base_state(), mn_s("img.png"));
+    h_paste(host, 3, h_base_state(), mn_s("icon.svg"));
+    h_paste(host, 4, h_base_state(), mn_s("doc.pdf"));
+    h_paste(host, 5, h_base_state(), mn_s("missing.png"));
+    h_paste(host, 6, h_base_state(), mn_s("https://x/y.png"));
+    h_paste(host, 7, h_base_state(), mn_s("note.txt"));
+    h_paste(host, 8, h_base_state(), mn_s("clip.mp4"));
+    h_paste(host, 9, h_base_state(), mn_s("\"my pic.png\""));
+    h_paste(host, 10, h_base_state(), mn_s("img.png pic.jpg"));
+    h_paste(host, 11, h_base_state(), mn_s("img.png missing.png"));
+    h_paste(host, 12, h_base_state(), mn_s("big.png"));
+    h_paste(host, 13, h_base_state(), mn_s("adir.png"));
+    h_paste(host, 14, h_base_state(), mn_s("a.svg b.svg"));
+    h_main5b(host);
+}
+
+fn h_main5b(host: &MnHost) {
+    h_paste(host, 15, h_base_state(), mn_s("img.png\r\n"));
+    let paste16: MnState = h_base_state();
+    paste16.input = mn_s("see ");
+    paste16.cursor = 4;
+    h_paste(host, 16, paste16, mn_s("img.png"));
+    h_paste(host, 17, h_base_state(), mn_s("file:///work/img.png"));
+    h_paste(host, 18, h_base_state(), mn_s("file:///work/%2fimg.png"));
+    h_paste(host, 19, h_base_state(), mn_s("C:\\img.png"));
+    h_paste(host, 20, h_base_state(), mn_s("'img.png'"));
+    h_paste(host, 21, h_base_state(), mn_s("img.png 'unclosed"));
+    h_paste(host, 22, h_base_state(), mn_s(""));
+    h_paste(host, 23, h_base_state(), mn_s("\r\n"));
+
+    let st1: MnState = h_paste_quiet(host, h_base_state(), mn_s("img.png"));
+    let st2: MnState = h_paste_quiet(host, st1, mn_s("img.png"));
+    let p24: Vec<Str> = Vec::new();
+    p24.push(mn_s("paste24|"));
+    p24.push(h_state_s(&st2));
+    h_line(h_cat(p24));
+    let r3: MnStepResult = mn_step(st2, host, MnKey::Enter);
+    let p25: Vec<Str> = Vec::new();
+    p25.push(mn_s("paste25|"));
+    p25.push(h_action_s(r3.action));
+    p25.push(mn_s("|"));
+    p25.push(h_state_s(&r3.state));
+    h_line(h_cat(p25));
+    let st4: MnState = h_paste_quiet(host, h_base_state(), mn_s("img.png"));
+    st4.input = mn_s("gone");
+    st4.cursor = 4;
+    let r5: MnStepResult = mn_step(st4, host, MnKey::Enter);
+    let p26: Vec<Str> = Vec::new();
+    p26.push(mn_s("paste26|"));
+    p26.push(h_action_s(r5.action));
+    p26.push(mn_s("|"));
+    p26.push(h_state_s(&r5.state));
+    h_line(h_cat(p26));
+
+    let host_img: MnHost = h_host_with_clip(host, MnClip::Image(mn_s("image/png"), mn_s("QUJD")));
+    h_paste(&host_img, 27, h_base_state(), mn_s(""));
+    let paste28: MnState = h_base_state();
+    paste28.mode = MnMode::Shell;
+    h_paste(&host_img, 28, paste28, mn_s(""));
+    let host_text: MnHost = h_host_with_clip(host, MnClip::Text(mn_s("clip text")));
+    h_paste(&host_text, 29, h_base_state(), mn_s(""));
+    h_paste(host, 30, h_base_state(), mn_s(""));
+
+    h_main5c(host);
+}
+
+fn h_main5c(host: &MnHost) {
+    // attach_file direct
+    h_attach(0, h_base_state(), mn_s("data:video/mp4;base64,V"), None, None);
+    h_attach(1, h_base_state(), mn_s("https://x/y.png"), None, None);
+    let attach2: MnState = h_base_state();
+    attach2.attachments = h_chips1(h_chip(mn_s("[Image 2]")));
+    h_attach(2, attach2, mn_s("data:image/png;base64,Y"), Some(mn_s("y.png")), None);
+    let attach3: MnState = h_base_state();
+    let chips3: Vec<MnChip> = Vec::new();
+    chips3.push(h_chip(mn_s("[Image 10]")));
+    chips3.push(h_chip(mn_s("[PDF 3]")));
+    attach3.attachments = chips3;
+    h_attach(3, attach3, mn_s("data:application/pdf;base64,Z"), None, None);
+    let attach4: MnState = h_base_state();
+    let chips4: Vec<MnChip> = Vec::new();
+    chips4.push(h_chip(mn_s("[Image x]")));
+    chips4.push(h_chip(mn_s("[Image 4")));
+    attach4.attachments = chips4;
+    h_attach(4, attach4, mn_s("data:image/png;base64,Y"), None, None);
+
+    // sync_attachments direct
+    h_sync(0, mn_s("see [Image 1] ok"), h_chips1(h_chip(mn_s("[Image 1]"))));
+    let sync1_chips: Vec<MnChip> = Vec::new();
+    sync1_chips.push(h_chip(mn_s("[Image 1]")));
+    let second: MnChip = h_chip(mn_s("[Image 1]"));
+    second.uri = mn_s("data:image/png;base64,Z");
+    sync1_chips.push(second);
+    h_sync(1, mn_s("[Image 1] and [Image 1]"), sync1_chips);
+    h_sync(2, mn_s("nothing here"), h_chips1(h_chip(mn_s("[Image 1]"))));
+    h_sync(3, mn_s("héllo [Image 1]"), h_chips1(h_chip(mn_s("[Image 1]"))));
+    let sync4_chips: Vec<MnChip> = Vec::new();
+    sync4_chips.push(h_chip(mn_s("[Image 1]")));
+    sync4_chips.push(h_chip(mn_s("[PDF 1]")));
+    h_sync(4, mn_s("[PDF 1] x [Image 1]"), sync4_chips);
+
+    // resolve_pasted direct
+    h_resolve(host, 0, false, mn_s("img.png"));
+    h_resolve(host, 1, true, mn_s("clip.mp4"));
+    h_resolve(host, 2, false, mn_s("clip.mp4"));
+    h_resolve(host, 3, false, mn_s("  img.png  "));
+    h_resolve(host, 4, false, mn_s("file://localhost/work/img.png"));
+    h_resolve(host, 5, false, mn_s("./img.png"));
+    h_resolve(host, 6, false, mn_s("img.png doc.pdf icon.svg"));
+
+    h_main6(host);
+}
+
+fn h_paste_quiet(host: &MnHost, st: MnState, text: Str) -> MnState {
+    let r: MnStepResult = mn_step(st, host, MnKey::Paste(text));
+    return r.state;
+}
+
+fn h_host_with_clip(host: &MnHost, clip: MnClip) -> MnHost {
+    let files: Vec<MnFsFile> = Vec::new();
+    let i: i64 = 0;
+    while i < len(host.files) {
+        files.push(host.files[i]);
+        i = i + 1;
+    }
+    let h: MnHost = MnHost {
+        cwd: host.cwd,
+        files: files,
+        clip: clip,
+        fresh_session_id: host.fresh_session_id,
+        auto_msg_id: host.auto_msg_id,
+        auto_now_ms: host.auto_now_ms,
+    };
+    return h;
+}
+
+fn h_chip(label: Str) -> MnChip {
+    return MnChip {
+        uri: mn_s("data:image/png;base64,X"),
+        name: None,
+        path: None,
+        label: label,
+        start: 0,
+        stop: 0,
+    };
+}
+
+fn h_chips1(c: MnChip) -> Vec<MnChip> {
+    let v: Vec<MnChip> = Vec::new();
+    v.push(c);
+    return v;
+}
+
+fn h_attach(i: i64, st: MnState, uri: Str, name: Option<Str>, path: Option<Str>) {
+    let next: MnState = mn_attach_file(st, uri, name, path);
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("attach"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|"));
+    p.push(h_state_s(&next));
+    h_line(h_cat(p));
+}
+
+fn h_sync(i: i64, input: Str, chips: Vec<MnChip>) {
+    let kept: Vec<MnChip> = mn_sync_attachments(input, &chips);
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("sync"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|["));
+    let j: i64 = 0;
+    while j < len(kept) {
+        if j > 0 { p.push(mn_s(";")); };
+        p.push(h_esc(kept[j].label));
+        p.push(mn_s(","));
+        p.push(mn_i64_s(kept[j].start));
+        p.push(mn_s(","));
+        p.push(mn_i64_s(kept[j].stop));
+        j = j + 1;
+    }
+    p.push(mn_s("]"));
+    h_line(h_cat(p));
+}
+
+fn h_att_s(a: &MnAttachment) -> Str {
+    return match a {
+        MnAttachment::SvgText(content, filename) => {
+            let p: Vec<Str> = Vec::new();
+            p.push(mn_s("svg:"));
+            p.push(h_esc(content));
+            p.push(mn_s(":"));
+            p.push(h_esc(filename));
+            h_cat(p)
+        },
+        MnAttachment::FileData(uri, filename, path) => {
+            let p: Vec<Str> = Vec::new();
+            p.push(mn_s("file:"));
+            p.push(h_esc(uri));
+            p.push(mn_s(":"));
+            p.push(h_esc(filename));
+            p.push(mn_s(":"));
+            p.push(h_esc(path));
+            h_cat(p)
+        }
+    };
+}
+
+fn h_resolve(host: &MnHost, i: i64, video: bool, text: Str) {
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("resolve"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|"));
+    let r: Option<Vec<MnAttachment>> = mn_resolve_pasted(host, video, text);
+    match r {
+        None => { p.push(mn_s("none")); },
+        Some(atts) => {
+            p.push(mn_s("["));
+            let j: i64 = 0;
+            while j < len(atts) {
+                if j > 0 { p.push(mn_s(";")); };
+                p.push(h_att_s(&atts[j]));
+                j = j + 1;
+            }
+            p.push(mn_s("]"));
+        }
+    }
+    h_line(h_cat(p));
+}
+
+fn h_key_s(k: MnKey) -> Str {
+    return match k {
+        MnKey::Char(t) => { mn_cat2(mn_s("char:"), h_esc(t)) },
+        MnKey::Paste(t) => { mn_cat2(mn_s("paste:"), h_esc(t)) },
+        MnKey::Enter => { mn_s("enter") },
+        MnKey::Newline => { mn_s("newline") },
+        MnKey::Backspace => { mn_s("backspace") },
+        MnKey::Delete => { mn_s("delete") },
+        MnKey::CtrlA => { mn_s("ctrl_a") },
+        MnKey::CtrlC => { mn_s("ctrl_c") },
+        MnKey::CtrlD => { mn_s("ctrl_d") },
+        MnKey::CtrlE => { mn_s("ctrl_e") },
+        MnKey::CtrlK => { mn_s("ctrl_k") },
+        MnKey::CtrlL => { mn_s("ctrl_l") },
+        MnKey::CtrlP => { mn_s("ctrl_p") },
+        MnKey::CtrlT => { mn_s("ctrl_t") },
+        MnKey::CtrlU => { mn_s("ctrl_u") },
+        MnKey::CtrlW => { mn_s("ctrl_w") },
+        MnKey::CtrlX => { mn_s("ctrl_x") },
+        MnKey::Escape => { mn_s("escape") },
+        MnKey::Up => { mn_s("up") },
+        MnKey::Down => { mn_s("down") },
+        MnKey::Left => { mn_s("left") },
+        MnKey::Right => { mn_s("right") },
+        MnKey::WordLeft => { mn_s("word_left") },
+        MnKey::WordRight => { mn_s("word_right") },
+        MnKey::Home => { mn_s("home") },
+        MnKey::End => { mn_s("end") },
+        MnKey::Tab => { mn_s("tab") },
+        MnKey::ShiftTab => { mn_s("shift_tab") },
+        MnKey::Eof => { mn_s("eof") },
+        MnKey::Other => { mn_s("other") }
+    };
+}
+
+fn h_keys_s(keys: &Vec<MnKey>) -> Str {
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("["));
+    let i: i64 = 0;
+    while i < len(keys) {
+        if i > 0 { p.push(mn_s(";")); };
+        p.push(h_key_s(keys[i]));
+        i = i + 1;
+    }
+    p.push(mn_s("]"));
+    return h_cat(p);
+}
+
+fn h_dec(i: i64, chunk: Str) {
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("dec"));
+    p.push(h_pad2(i));
+    p.push(mn_s("|"));
+    let keys: Vec<MnKey> = mn_decode_keys(chunk);
+    p.push(h_keys_s(&keys));
+    h_line(h_cat(p));
+}
+
+fn h_feed(i: i64, chunks: Vec<Str>) {
+    let d: MnDecoder = mn_create_decoder();
+    let p: Vec<Str> = Vec::new();
+    p.push(mn_s("feed"));
+    p.push(mn_i64_s(i));
+    p.push(mn_s("|"));
+    let j: i64 = 0;
+    while j < len(chunks) {
+        if j > 0 { p.push(mn_s("|")); };
+        let r: MnFeed = mn_feed_decoder(d, chunks[j]);
+        p.push(h_keys_s(&r.keys));
+        d = r.decoder;
+        j = j + 1;
+    }
+    let flushed: MnFeed = mn_flush_decoder(d);
+    p.push(mn_s("|flush="));
+    p.push(h_keys_s(&flushed.keys));
+    h_line(h_cat(p));
+}
+
+fn h_main6(host: &MnHost) {
+    h_dec(0, mn_s("abc"));
+    h_dec(1, mn_s("\r"));
+    h_dec(2, mn_s("\n"));
+    let ctrl: Vec<i64> = Vec::new();
+    ctrl.push(1);
+    ctrl.push(3);
+    ctrl.push(4);
+    ctrl.push(5);
+    ctrl.push(9);
+    ctrl.push(11);
+    ctrl.push(12);
+    ctrl.push(16);
+    ctrl.push(20);
+    ctrl.push(21);
+    ctrl.push(23);
+    ctrl.push(24);
+    h_dec(3, h_bv(ctrl));
+    let ctrl2: Vec<i64> = Vec::new();
+    ctrl2.push(127);
+    ctrl2.push(8);
+    ctrl2.push(0);
+    ctrl2.push(31);
+    ctrl2.push(2);
+    h_dec(4, h_bv(ctrl2));
+    h_dec(5, h_bv(h_iv2(195, 169)));
+    h_dec(6, h_bv(h_iv3(228, 189, 160)));
+    let emoji: Vec<i64> = Vec::new();
+    emoji.push(240);
+    emoji.push(159);
+    emoji.push(152);
+    emoji.push(128);
+    h_dec(7, h_bv(emoji));
+    h_dec(8, h_bv(h_iv1(255)));
+    h_dec(9, h_bv(h_iv2(228, 189)));
+    h_dec(10, h_bv(h_iv2(228, 40)));
+    h_dec(11, h_bv(h_iv1(27)));
+    h_dec(12, h_bv(h_iv2(27, 97)));
+    h_dec(13, h_bv(h_iv2(27, 27)));
+    h_dec(14, h_bv(h_iv2(27, 13)));
+    h_dec(15, h_es(mn_s("^[[A^[[B^[[C^[[D^[[H^[[F^[[Z")));
+    h_dec(16, h_es(mn_s("^[[1;5C^[[1;2C^[[1;5D")));
+    h_dec(17, h_es(mn_s("^[[3~^[[5~^[[2~^[[7~^[[8~")));
+    h_dec(18, h_es(mn_s("^[[27;5;99~^[[27;2;13~^[[27;1;13~")));
+    h_dec(19, h_es(mn_s("^[[13;2u^[[9;2u^[[27u^[[127u^[[97;5u^[[97u")));
+    h_dec(20, h_es(mn_s("^[[200~hi^[[201~")));
+    h_dec(21, h_es(mn_s("^[[200~unterminated")));
+    h_dec(22, h_es(mn_s("^[[200~a^[[201~b")));
+    let badcsi: Vec<i64> = Vec::new();
+    badcsi.push(27);
+    badcsi.push(91);
+    badcsi.push(49);
+    badcsi.push(1);
+    h_dec(23, h_bv(badcsi));
+    h_dec(24, h_es(mn_s("^[OA^[OP")));
+    h_dec(25, h_es(mn_s("^[O")));
+    h_dec(26, h_es(mn_s("^[[")));
+    h_dec(27, h_es(mn_s("^[[200")));
+    h_dec(28, h_es(mn_s("a^[[200~x^[[201~b")));
+    h_dec(29, h_es(mn_s("^[[99999999999999999999~")));
+    h_dec(30, h_es(mn_s("^[[;5C")));
+    h_dec(31, h_es(mn_s("^[[1;0C")));
+    h_dec(32, h_bv(h_iv2(192, 128)));
+    h_dec(33, h_bv(h_iv3(237, 160, 128)));
+
+    let feed0: Vec<Str> = Vec::new();
+    feed0.push(h_es(mn_s("^[[1")));
+    feed0.push(mn_s(";5C"));
+    h_feed(0, feed0);
+    let feed1: Vec<Str> = Vec::new();
+    feed1.push(h_es(mn_s("^[[200~ab")));
+    feed1.push(h_es(mn_s("cd^[[20")));
+    feed1.push(mn_s("1~x"));
+    h_feed(1, feed1);
+    let feed2: Vec<Str> = Vec::new();
+    feed2.push(h_bv(h_iv1(228)));
+    feed2.push(h_bv(h_iv2(189, 160)));
+    h_feed(2, feed2);
+    let feed3: Vec<Str> = Vec::new();
+    feed3.push(h_es(mn_s("^[[3")));
+    h_feed(3, feed3);
+    let feed4: Vec<Str> = Vec::new();
+    feed4.push(mn_s("a"));
+    feed4.push(mn_s(""));
+    feed4.push(mn_s("b"));
+    h_feed(4, feed4);
+    let feed5: Vec<Str> = Vec::new();
+    feed5.push(h_bv(h_iv1(27)));
+    h_feed(5, feed5);
+    let feed6: Vec<Str> = Vec::new();
+    feed6.push(h_es(mn_s("^[[200~partial")));
+    h_feed(6, feed6);
+
+    // color-off group
+    let rich_nc: MnState = h_rich_state_nc();
+    h_exit(10, 80, mn_clone_state(&rich_nc));
+    h_elines(20, 40, false, true, h_entry(MnEntryKind::User, "hello"));
+    h_elines(21, 40, false, true, h_entry(MnEntryKind::ErrorEntry, "oops"));
+    h_sline(20, 80, mn_clone_state(&rich_nc));
+    h_plines(20, 40, 24, mn_clone_state(&rich_nc));
+    let p_nc: Vec<Str> = Vec::new();
+    p_nc.push(mn_s("nocolor|color_enabled="));
+    p_nc.push(h_b(mn_color_enabled(&rich_nc)));
+    h_line(h_cat(p_nc));
+    h_render(10, 40, 10, mn_clone_state(&rich_nc));
+}
+
+fn h_iv1(a: i64) -> Vec<i64> {
+    let v: Vec<i64> = Vec::new();
+    v.push(a);
+    return v;
+}
+
+fn h_rich_state_nc() -> MnState {
+    let st: MnState = mn_create(mn_default_options(), h_session(h_rich_msgs()), true);
+    st.input = mn_s("draft");
+    st.cursor = 5;
+    return st;
+}

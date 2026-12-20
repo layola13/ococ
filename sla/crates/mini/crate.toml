@@ -1,0 +1,4 @@
+name = "mini"
+deps = ["str_util", "float_bits_util", "json", "model_ref", "tui_theme"]
+entry = "src/mini.sla"
+oracle = "lib/mini.ml (pure surface: options/config, replay/history, rendering, key step + submit, input decoder; oracle_src verbatim lib/message.ml, lib/session.ml, lib/json.ml, lib/model_ref.ml, lib/tui_theme.ml; faces for Tui/Tui_util width+grapheme subset, Tui_input.file_chip, Prompt_attach pure parts with scripted clipboard)"
