@@ -307,7 +307,7 @@ fn h_pure2() {
         h_obj(ac_fields1(h_f("methodId", h_num(1))))));
 }
 fn h_init(version: Str, params: JsonT) -> JsonT {
-    return h_init(version, params);
+    return ac_initialize_result(version, &params);
 }
 fn h_auth(params: JsonT) -> AcResult {
     return ac_authenticate(&params);
@@ -2140,7 +2140,6 @@ fn h_run_pure() {
     let host: AcHost = h_host();
     h_pure1();
     h_pure2();
-    h_init_cases();
     h_pure3();
     h_prompt_cases(&host);
     h_notify_cases();

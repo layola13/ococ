@@ -3744,31 +3744,103 @@ harness mirrors it into AcHost.
 ## AD4-acp-3. Verification state (WIP, not PASS)
 
 Oracle: 717 lines, two runs byte-identical. dump-sa: passes
-(unit 2,204,793 SA lines / 82MB). Interp leg (raised
-SA_MAX_SOURCE_BYTES and --fn-size-error, self-check only):
-first 76 lines byte-identical to the oracle, then
-PANIC code=108 call stack overflow at the init cases
-(interp depth cap 1024); unresolved whether this is a port
-recursion bug or deepcopy-chain depth. JS leg: unit exceeds
-the 64MB source cap; with the cap raised build-js OOMs.
-Native leg not run (bear SA not built for this batch).
+(unit 2,204,792 SA lines / 82,668,556 bytes after the h_init
+fix below). Interp leg (crate limits of AD4-acp-4:
+--fn-size-error 150000, SA_MAX_SOURCE_BYTES=536870912,
+self-check only): first 76 lines byte-identical to the
+oracle, then PANIC code=108 call stack overflow at the init
+cases (interp depth cap 1024). Located 2026-12-21: not a
+deepcopy chain and not acp.sla recursion -- the harness
+wrapper h_init unconditionally called itself
+(`return h_init(version, params);`, tests/acp_harness.sla)
+instead of ac_initialize_result, so init.empty recursed to
+the depth cap before printing. Fixed to
+`ac_initialize_result(version, &params)`; the duplicate
+h_init_cases() call in h_run_pure (h_pure2 already runs it,
+oracle order init -> auth -> is_abs) was also removed.
+Post-fix interp: 79/717 lines byte-identical within the
+120s step budget (init.empty/terminal_true/terminal_obj now
+print and match), then timeout -- each init case costs
+~30s of interp time on the wide-struct copy expansion, so
+the interp leg cannot cover 717 lines in budget; that is
+copy-expansion cost, not depth. Remaining self/mutual
+recursion in the unit call graph is data-depth only
+(json clone/write, __sla_deepcopy_*, ac_msg_clone). JS leg:
+unit exceeds the 64MB source cap; with the cap raised
+build-js OOMs. Native leg not run (bear SA rerun pending,
+same crate limits per AD4-acp-4).
 
-## AD4-acp-4. Fn-size guard blocker (needs ruling)
+## AD4-acp-4. Fn-size guard: crate-level raise (relay 74991)
 
-The dumped unit has 103 functions over the 5000-instruction
-fn-size guard (80 in acp.sla, 23 in the harness; max
-h_history_messages 119,211, ac_config_options_of 42,691;
-median over-limit ~12k), although every SLA function is
-<=188 lines. The expansion is struct-copy lowering over
-flattened wide structs (AcTpReplacement 70 fields,
-AcStructured 54, AcCatalogEntry 49): each construction/copy
-expands field-by-field. At the default guard every leg
-(interp/build-js/build-asm) hard-fails with
-FnSizeLimitExceeded. Splitting 103 functions mechanically
-is a representation rework (nested structs or index handles),
-not a per-function split like provider_openai; needs a
-ruling: raise the guard for this crate, or rework the
-representation as its own batch.
+Xiaomao ruling relay 74991: crate-level fn-size raise is
+allowed for acp (run script / crate config carry the raise,
+value + 103-function list recorded here, self-check and
+rerun use the same limits); representation rework is
+deferred, not done in this batch.
+
+Raise: --fn-size-error 150000 (max h_history_messages
+119210, ~26% headroom) and SA_MAX_SOURCE_BYTES=536870912
+(unit 82,668,556 bytes over the 64MiB cap). Carried in
+tests/run_acp_objdiff.sh (FN_SIZE_ERROR / SA_MAX_SOURCE_BYTES
+defaults, applied to runtime + chunk build-asm) and
+crate.toml (fn_size_error / sa_max_source_bytes). Self-check
+legs (interp run of acp_unit.sa) and the bear-SA native
+rerun must use exactly these values; at the default guard
+every leg hard-fails with FnSizeLimitExceeded.
+
+The dumped unit (591 functions) has 103 functions over the
+5000-instruction guard (80 ac_* in acp.sla, 23 h_* in the
+harness; median over-limit 13518), although every SLA
+function is <=188 lines. The expansion is struct-copy
+lowering over flattened wide structs (AcTpReplacement 70
+fields, AcStructured 54, AcCatalogEntry 49): each
+construction/copy expands field-by-field. Counts below are
+referee flattened instructions (fn-size-guard warnings,
+2026-12-21 re-dump; supersedes the earlier +1 counts),
+descending; evidence copy
+~/workspace/v_extends/ococ-ad4/acp/acp_fn_size_over5000.txt:
+
+h_history_messages 119210, h_pure1 74931, ac_config_options_of 42690
+ac_turn_dispatch 40012, ac_fork_session 39908, ac_new_session 35758
+ac_initialize_result 34201, ac_list_sessions 30289
+ac_store_create 29964, ac_dispatch 29757, h_seed 29730
+ac_request_client 29407, ac_set_config_option 27742
+ac_store_remove 27466, ac_get_existing 26290, h_catalog_scenarios 24882
+ac_prompt 24320, ac_session_add_message 23827, ac_set_mode 23822
+ac_replay_compaction 22490, h_replay_cases 22234, ac_steer 21829
+h_prompt_cases3 21807, ac_serve_stdio 21785, ac_clone_content 20917
+ac_load_session 20716, ac_resume_session 20618
+ac_permission_params 20445, ac_load_catalog 20111
+ac_replay_file_chunk 19918, ac_create_server 19664, h_db_scenarios 19536
+ac_reload_catalog 19112, ac_get_catalog 18325, ac_handle 18179
+ac_queue_attach_updates 17738, ac_new_session_record 17649
+ac_clone_tool_state 17479, ac_completed_tool_update 16619
+ac_prompt_inner 16109, h_server_scenarios 16053
+ac_set_config_attempt 15937, ac_error_tool_update 15817
+ac_route_response 15326, ac_request_permission 14997, ac_elicit 14791
+h_perm_cases 14702, ac_child_update_params 14083
+ac_emit_notification 14040, ac_replay_tool 13927, h_child_cases 13725
+ac_set_mode_attempt 13518, ac_with_completed_diffs 13272
+ac_catalog_for_call 13076, ac_sink_update 13010, ac_handle_line 12062
+ac_replay_updates 11950, ac_child_project 11749
+ac_emit_child_live 11707, ac_config_reply 11611, ac_close_session 11330
+ac_delete_session 11173, h_server_scenarios3 10933, h_make_server 10729
+ac_attach 10256, ac_remove_attached 10222, h_handle_out 9931
+ac_emit_session_update 9926, h_server_scenarios2 9848, ac_cancel 9818
+h_handle_line_cases 9738, h_perm_reply_cases 9716, h_set_config 9715
+ac_emit_title_update 9706, ac_next_id 9695, ac_tool_content_json 9686
+h_prompt_cases2 9553, h_full_capabilities 9550, h_tool_content_part 9384
+ac_pending_tool_call 9086, h_decode_cases 9070, ac_raw_input_option 8869
+ac_supported_mcp_servers 8531, ac_usage_json 8329
+ac_running_tool_update 8058, ac_compaction_marker 7813
+ac_tp_parse_update 7754, ac_service_failure 7694, ac_authenticate 7567
+ac_tool_call 7513, ac_tp_parse 7156, ac_message_clone 6978
+ac_usage_update 6440, h_pure2 6334, ac_replay_pages 6106
+ac_json_of_message 5954, ac_permission_locations 5836
+ac_prepare_prompt 5797, ac_update_notification 5648
+ac_tool_call_update 5592, ac_child_meta 5389, ac_parse_capabilities 5324
+h_file_diff_msg 5016
+
 ## AD4-mcp-1. exec-fail exit-status race normalized
 
 The oracle's exec-fail scenario (command

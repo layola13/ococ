@@ -5,11 +5,17 @@
 # permission/session_store/session_deep/sqlite_store/
 # tool_patch/tool_edit/catalog_fetch are stub faces (verbatim
 # extractions where behavior matters). The SLA harness mirrors
-# the scenarios with injected host state. Native build-asm is
-# pending bear SA release AND the fn-size ruling (GAPS
-# AD4-acp-4: 103 unit functions over the 5000-instruction
-# guard): this script is written and oracle/dump-sa verified,
-# but the native leg has not been run (WIP, not PASS).
+# the scenarios with injected host state. Crate-level fn-size
+# raise per xiaomao ruling relay 74991 (GAPS AD4-acp-4):
+# --fn-size-error 150000 (max h_history_messages 119210 of 103
+# functions over the default 5000) and SA_MAX_SOURCE_BYTES
+# 536870912 (unit ~82MB over the 64MiB cap); representation
+# rework is deferred. The native leg and any self-check leg
+# (interp: SA --fn-size-error 150000 run acp_unit.sa with the
+# same SA_MAX_SOURCE_BYTES) must use exactly these limits, and
+# the rerun (bear SA) must apply the same raise. Native leg
+# has not been run yet (WIP, not PASS). ORACLE_ONLY=1 stops
+# after the oracle leg; SKIP_NATIVE=1 stops after dump-sa.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/acp"
@@ -22,8 +28,13 @@ SA="${SA:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}"
 export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
 export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/sci_local}"
+# Crate-level limits (relay 74991, GAPS AD4-acp-4): same values
+# for the native leg, self-check legs and the bear-SA rerun.
+FN_SIZE_ERROR="${FN_SIZE_ERROR:-150000}"
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
 mkdir -p "$EVIDENCE"
-WORK="$(mktemp -d)"
+# Unit/chunks are ~82MB+: keep work in EVIDENCE, not /tmp tmpfs.
+WORK="$(mktemp -d "$EVIDENCE/.work.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 t0=$(date +%s)
 step() { echo "[$(date +%T)] $1 (elapsed $(( $(date +%s) - t0 ))s)"; }
@@ -52,12 +63,21 @@ TZ=UTC0 timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/acp_ocaml.txt" \
   2> "$EVIDENCE/acp_oracle_err.log" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/acp_oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/acp_ocaml.txt")"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then
+  echo "ORACLE_ONLY: stopping after oracle leg (WIP, not PASS)"
+  exit 0
+fi
 
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/acp_harness.sla" \
-  > "$WORK/unit.sa" 2> "$EVIDENCE/acp_dump.err" \
+  > "$EVIDENCE/acp_unit.sa" 2> "$EVIDENCE/acp_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/acp_dump.err"; exit 1; }
-python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
+step "unit lines: $(wc -l < "$EVIDENCE/acp_unit.sa")"
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then
+  echo "SKIP_NATIVE: oracle + dump-sa verified; native leg pending bear SA rerun with --fn-size-error $FN_SIZE_ERROR SA_MAX_SOURCE_BYTES=$SA_MAX_SOURCE_BYTES (WIP, not PASS)"
+  exit 0
+fi
+python3 - "$EVIDENCE/acp_unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()
 externs, seen = [], set()
@@ -74,7 +94,7 @@ PYEOF
 rkey=$(sha256sum "$WORK/runtime.sa" | cut -c1-16)
 if [ ! -f "$EVIDENCE/runtime_${rkey}.o" ]; then
   step "build runtime $rkey"
-  timeout 120 "$SA" build-asm "$WORK/runtime.sa" --runtime -o "$WORK/runtime.s" \
+  timeout 120 "$SA" --fn-size-error "$FN_SIZE_ERROR" build-asm "$WORK/runtime.sa" --runtime -o "$WORK/runtime.s" \
     2> "$EVIDENCE/runtime_${rkey}.err" \
     && sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2000000000/' "$WORK/runtime.s" \
     && as -o "$EVIDENCE/runtime_${rkey}.o" "$WORK/runtime.s" \
@@ -82,13 +102,13 @@ if [ ! -f "$EVIDENCE/runtime_${rkey}.o" ]; then
 fi
 step "build-asm --object (8 chunks, jobs 4)"
 # The merge SA emit is quadratic in function size and this unit
-# is ~255k SA lines; a single build-asm exceeded 3600s wall
+# is ~2.2M SA lines; a single build-asm exceeded 3600s wall
 # under multi-worker CPU contention (batch AD wall, cf.
 # aisdk_native). Split the dumped unit into 8 function chunks
 # (consts renamed per chunk, cross-chunk calls as @extern) and
 # batch-build them; semantics unchanged.
 mkdir -p "$WORK/chunks" "$WORK/chunkout"
-python3 - "$WORK/unit.sa" "$WORK/chunks" 8 <<'PYEOF'
+python3 - "$EVIDENCE/acp_unit.sa" "$WORK/chunks" 8 <<'PYEOF'
 import re, sys, os
 src_path, outdir, nchunks = sys.argv[1], sys.argv[2], int(sys.argv[3])
 lines = open(src_path).read().splitlines()
@@ -129,7 +149,7 @@ for ci, chunk in enumerate(chunks):
             out.append(re.sub(r'SLA_STR_(\d+)', r'SLA_STR_C%d_\1' % ci, line))
     open(os.path.join(outdir, 'chunk%d.sa' % ci), 'w').write('\n'.join(out)+'\n')
 PYEOF
-SA_NO_INLINE=1 timeout 120 "$SA" build-asm \
+SA_NO_INLINE=1 timeout 120 "$SA" --fn-size-error "$FN_SIZE_ERROR" build-asm \
   "$WORK/chunks/chunk0.sa" "$WORK/chunks/chunk1.sa" \
   "$WORK/chunks/chunk2.sa" "$WORK/chunks/chunk3.sa" \
   "$WORK/chunks/chunk4.sa" "$WORK/chunks/chunk5.sa" \
