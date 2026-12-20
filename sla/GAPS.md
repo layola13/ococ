@@ -3316,6 +3316,22 @@ six dg_default_commands_N chunks brought every function
 under the guard (harness max 4880, unit ~421k SA lines).
 Behavior-neutral; shared deep-copy helpers (G9) would
 restore the original single-function shape.
+
+## AD3-tui_dialog-5. JS-leg fuzzy.spaces 1-ulp exp (tui_dialog)
+
+JS differential at 989416d (dump-sa + build-js + node vs the
+1585-line oracle) differs in exactly one line:
+fuzzy.spaces score bits 3feca41fe2e8587c (JS) vs
+3feca41fe2e8587b (oracle). Root cause is JS-only:
+dg_fz_normalize calls sa_math_pow/sa_math_exp; the pow leg is
+bit-identical (3ff0e31bbd0486b6), but JS Math.exp returns
+1 ulp above glibc exp for this argument, while the native
+sa_math_exp x87 sequence (fldl2e/f2xm1/fscale, emit_asm)
+reproduces the oracle bits exactly (verified standalone).
+The pre-WIP 83ab30f diffs (render group-header order,
+footer_action_at label) are fixed in 989416d. Native objdiff
+still pending bear SA bce7ff5 rerun; no native PASS claimed.
+
 ## AD3-tui_notty-1. Notty/Tui_dialog/Tui_themes/Tui_util faces
 
 lib/tui_notty.ml reaches Notty (A/I/Render/Cap/Unescape),
