@@ -89,4 +89,40 @@ let () =
        check "msg lists searched" (contains msg "Searched: ");
        check "msg lists asset candidate"
          (contains msg "sqrequest-linux-x64"));
+  (* platform suffix ordering: host OS assets first *)
+  let names = Sqrequest.candidate_names_for ~os_type:"Unix" in
+  check "linux x64 candidate" (List.mem "sqrequest-linux-x64" names);
+  check "linux arm64 candidate"
+    (List.mem "sqrequest-linux-arm64" names);
+  check "bare name first" (List.hd names = "sqrequest");
+  let names = Sqrequest.candidate_names_for ~os_type:"Darwin" in
+  check "darwin before linux"
+    (List.nth names 1 = "sqrequest-darwin-x64");
+  let names = Sqrequest.candidate_names_for ~os_type:"Win32" in
+  check "windows exe first"
+    (List.nth names 1 = "sqrequest-windows-x64.exe");
+  (* generic suffix scan: platform names in, sidecars out *)
+  check "generic linux"
+    (Sqrequest.generic_candidate_name "sqrequest-linux-x64");
+  check "generic freebsd"
+    (Sqrequest.generic_candidate_name "sqrequest-freebsd-x64");
+  check "generic checksum rejected"
+    (not
+       (Sqrequest.generic_candidate_name
+          "sqrequest-linux-x64.sha256"));
+  check "generic archive rejected"
+    (not (Sqrequest.generic_candidate_name "sqrequest-linux-x64.tgz"));
+  (* PATH hit: sqrequest-linux-x64 only on PATH, exe elsewhere *)
+  let pathdir = tmpdir () in
+  let asset = touch pathdir "sqrequest-linux-x64" ~exec:true in
+  Unix.putenv "OPENCODE_SQREQUEST" "";
+  Unix.putenv "PATH" pathdir;
+  check "PATH suffix hit" (Sqrequest.find_in_path () = Some asset);
+  (* bare env name resolves through PATH *)
+  Unix.putenv "OPENCODE_SQREQUEST" "sqrequest-linux-x64";
+  check "env bare name via PATH" (Sqrequest.find () = Some asset);
+  (* same-directory suffix hit without rename *)
+  let sidedir = tmpdir () in
+  let side = touch sidedir "sqrequest-darwin-arm64" ~exec:true in
+  check "sibling darwin suffix" (Sqrequest.find_in_dir sidedir = Some side);
   print_endline "test_sqfind ok"

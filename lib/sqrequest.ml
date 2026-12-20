@@ -112,19 +112,54 @@ let path_dirs_of = function
    renaming (WSL report: sqrequest-linux-x64 next to
    opencode-fast-linux-x64 was missed and free models silently
    fell back to curl). *)
-let candidate_names =
-  [
-    "sqrequest";
-    "sqrequest-linux-x64";
-    "sqrequest-linux-arm64";
-    "sqrequest-darwin-x64";
-    "sqrequest-darwin-arm64";
-    "sqrequest.exe";
-  ]
+(* Host OS first: a download directory may hold several
+   platform assets side by side, and picking another OS's
+   binary only fails later at spawn. Arch variants of the
+   host OS still precede other OSes; the generic
+   [sqrequest-*] scan below covers any remaining suffix. *)
+let candidate_names_for ~os_type =
+  let linux =
+    [ "sqrequest-linux-x64"; "sqrequest-linux-arm64" ]
+  in
+  let darwin =
+    [ "sqrequest-darwin-x64"; "sqrequest-darwin-arm64" ]
+  in
+  let windows =
+    [
+      "sqrequest-windows-x64.exe";
+      "sqrequest-windows-arm64.exe";
+      "sqrequest-win32-x64.exe";
+      "sqrequest-win32-arm64.exe";
+      "sqrequest.exe";
+    ]
+  in
+  let ordered =
+    match String.lowercase_ascii os_type with
+    | "win32" | "cygwin" -> windows @ linux @ darwin
+    | "darwin" -> darwin @ linux @ windows
+    | _ -> linux @ darwin @ windows
+  in
+  "sqrequest" :: ordered
 
-let has_prefix prefix value =
-  String.length value >= String.length prefix
-  && String.sub value 0 (String.length prefix) = prefix
+let candidate_names = candidate_names_for ~os_type:Sys.os_type
+
+(* Generic [sqrequest-*] fallback accepts platform-suffixed
+   binaries only, never sidecar files a release download may
+   leave next to them (checksums, notes, archives). *)
+let generic_candidate_name name =
+  let lower = String.lowercase_ascii name in
+  let ends suffix =
+    String.length lower >= String.length suffix
+    && String.sub lower
+         (String.length lower - String.length suffix)
+         (String.length suffix)
+       = suffix
+  in
+  String.length name > String.length "sqrequest-"
+  && String.sub name 0 (String.length "sqrequest-") = "sqrequest-"
+  && not
+       (List.exists ends
+          [ ".sha256"; ".txt"; ".md"; ".json"; ".tgz"; ".tar.gz"; ".zip" ])
 
 let find_in_dir dir =
   match
@@ -142,7 +177,7 @@ let find_in_dir dir =
       | entries ->
           Array.to_list entries |> List.sort String.compare
           |> List.find_map (fun name ->
-                 if has_prefix "sqrequest-" name then
+                 if generic_candidate_name name then
                    let candidate = Filename.concat dir name in
                    if executable candidate then Some candidate else None
                  else None))
@@ -162,7 +197,7 @@ let find_nonexec_in_dir dir =
       | entries ->
           Array.to_list entries |> List.sort String.compare
           |> List.find_map (fun name ->
-                 if has_prefix "sqrequest-" name then nonexec name
+                 if generic_candidate_name name then nonexec name
                  else None))
 
 let find_in_path () =
@@ -327,11 +362,31 @@ let find_uncached () =
   let from_env =
     match env_path with
     | Some path when path <> "" ->
-        if executable path || try_make_executable path then Some path
-        else begin
-          if is_regular_file path then note_nonexec path;
-          None
-        end
+        (* A bare name (OPENCODE_SQREQUEST=sqrequest-linux-x64)
+           resolves through PATH like any command name, not
+           only against the current directory. *)
+        let resolved =
+          if String.contains path '/' then Some path
+          else
+            match
+              List.find_map
+                (fun dir ->
+                  let candidate = Filename.concat dir path in
+                  if is_regular_file candidate then Some candidate
+                  else None)
+                path_dirs
+            with
+            | Some _ as found -> found
+            | None -> Some path
+        in
+        (match resolved with
+         | Some path
+           when executable path || try_make_executable path ->
+             Some path
+         | Some path ->
+             if is_regular_file path then note_nonexec path;
+             None
+         | None -> None)
     | _ -> None
   in
   match from_env with
@@ -386,6 +441,7 @@ let find () =
         Option.value (Sys.getenv_opt "OPENCODE_SQREQUEST") ~default:"";
         Option.value (Sys.getenv_opt "PATH") ~default:"";
         Sys.argv.(0);
+        Sys.getcwd ();
       ]
   in
   Mutex.lock find_cache_mutex;
