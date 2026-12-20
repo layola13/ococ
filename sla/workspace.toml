@@ -207,6 +207,7 @@ members = [
   "aisdk_native",
   "provider_alibaba",
   "catalog_fetch",
+  "catalog_snapshot",
   "ai_media_jobs",
   "tui_feature",
   "tool_read",
