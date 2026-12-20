@@ -220,4 +220,5 @@ members = [
   "tool_hooks",
   "credential_chain",
   "fuzzy",
+  "shell_analysis",
 ]
