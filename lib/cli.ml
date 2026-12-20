@@ -14240,17 +14240,10 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
                          }
                   in
                   (if Mini_live.is_running state then
-                     let dots =
-                       let phase =
-                         int_of_float (Unix.gettimeofday () *. 3.)
-                         mod 4
-                       in
-                       [| "."; ".."; "..."; ".." |].(phase)
-                     in
                      [
-                       Mini.pad width
-                         ((if muse then "Muse 工作中" else "Working")
-                         ^ dots);
+                       Mini.ocmini_working_line ~width
+                         ~now:(Unix.gettimeofday ())
+                         ~label:(if muse then "Muse 工作中" else "Working");
                      ]
                    else [])
                   @ (if muse then
@@ -14265,16 +14258,11 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
                      else [])
                   @ [
                     Mini.ocmini_input_line ~width mini;
-                    Mini.pad width
-                      (Printf.sprintf
-                         "%s%s/%s%s \xc2\xb7 %s \xc2\xb7 %s \xc2\xb7 %s"
-                         (if muse then "muse \xc2\xb7 " else "")
-                         mini.Mini.provider mini.Mini.model
-                         (match mini.Mini.variant with
-                          | Some v -> "#" ^ v
-                          | None -> "")
-                         mini.Mini.agent (Sys.getcwd ())
-                         (Mini_live.format_tokens totals));
+                    Mini.ocmini_footer_line ~width
+                      ~prefix:(if muse then "muse \xc2\xb7 " else "")
+                      ~directory:(Sys.getcwd ())
+                      ~tokens:(Mini_live.format_tokens totals)
+                      ~pending:(Mini_live.pending_count state) mini;
                   ]
                 else Mini_live.footer_lines ~width ~height state
               in
@@ -14305,9 +14293,8 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
                    Some
                      ( (if Mini_live.is_running state then 1 else 0)
                        + (if muse then 1 else 0),
-                       2
-                       + Mini.text_width
-                           state.Mini_live.mini.Mini.input )
+                       Mini.ocmini_input_cursor_col ~width
+                         state.Mini_live.mini )
                  else Mini_live.footer_cursor ~width ~height state
                with
                | Some (row, col) ->

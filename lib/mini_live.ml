@@ -387,6 +387,11 @@ let settle ?(now = Unix.gettimeofday ()) state ?error ?tokens () =
         state.mini with
         Mini.phase = Mini.Idle;
         status = "";
+        (* the esc-interrupt notice is transient: once the turn
+           settles it must not stick in the footer forever *)
+        notice =
+          (if state.mini.Mini.notice = "interrupting" then ""
+           else state.mini.Mini.notice);
         interrupt_armed = false;
         entries =
           state.mini.Mini.entries @ entries

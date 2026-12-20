@@ -220,4 +220,229 @@ let () =
   check "archive-new-id" (archived.Session.id <> "ses_ocmini");
   check "archive-has-history" (Session.count archived = 1);
   check "archive-archived" (archived.Session.time_archived <> None);
+
+  (* --- pluginaudit-mini waterfall checklist (plugin mode) --- *)
+  let base =
+    {
+      (Mini.create (Session.create "ses_audit")) with
+      Mini.provider = "mock";
+      model = "mock-1";
+      agent = "build";
+    }
+  in
+  (* thinking: reasoning entry only when shown, Thinking: mark *)
+  let assistant_msg =
+    Message.assistant ~agent:"build"
+      ~model:{ Message.id = "mock-1"; providerID = "mock"; variant = None }
+      [
+        Message.Reasoning
+          {
+            text = "pondering";
+            native = None;
+            time_created = None;
+            time_completed = None;
+          };
+        Message.Text { text = "answer"; native = None };
+      ]
+  in
+  let shown =
+    Mini.entries_of_message
+      { Mini.default_options with Mini.thinking_show = true }
+      assistant_msg
+  in
+  check "thinking-shown"
+    (List.exists
+       (fun (e : Mini.entry) ->
+         e.kind = Mini.Reasoning && has e.text "Thinking: pondering")
+       shown);
+  let hidden =
+    Mini.entries_of_message
+      { Mini.default_options with Mini.thinking_show = false }
+      assistant_msg
+  in
+  check "thinking-hidden"
+    (not
+       (List.exists
+          (fun (e : Mini.entry) -> e.kind = Mini.Reasoning)
+          hidden));
+  (* token: format + per-turn summary carries totals *)
+  let tokens =
+    {
+      Message.input = 9.;
+      output = 4.;
+      reasoning = 3.;
+      cache_read = 2.;
+      cache_write = 0.;
+    }
+  in
+  check "token-format"
+    (Mini_live.format_tokens tokens
+     = "in 9 \xc2\xb7 out 4 \xc2\xb7 reasoning 3 \xc2\xb7 cache 2/0");
+  let live =
+    Mini_live.create
+      ~options:
+        {
+          Mini.default_options with
+          Mini.show_tokens = true;
+          thinking_show = true;
+        }
+      (Session.create "ses_audit_tokens")
+  in
+  (match
+     Mini_live.turn_summary_entry ~tokens
+       { live with Mini_live.started_at = Some 0. }
+       ~now:1.
+   with
+   | [ entry ] -> check "token-summary" (has entry.text "in 9")
+   | _ -> check "token-summary" false);
+  (* Working yoyo: . .. ... .. cycle *)
+  let working now =
+    String.trim
+      (Mini.ocmini_working_line ~width:20 ~now ~label:"Working")
+  in
+  check "working-yoyo"
+    (working 0. = "Working." && working 0.4 = "Working.."
+     && working 0.7 = "Working..." && working 1.1 = "Working.."
+     && working 1.4 = "Working.");
+  (* input row: one physical line, newline flattened, long input
+     scrolls to cursor (footer dedup) *)
+  let multiline = { base with Mini.input = "line1\nline2"; cursor = 11 } in
+  let line = Mini.ocmini_input_line ~width:40 multiline in
+  check "input-multiline-one-line"
+    (not (String.contains line '\n') && has line "line1" && has line "line2");
+  let long =
+    {
+      base with
+      Mini.input = String.make 60 'a' ^ "TAIL";
+      cursor = 64;
+    }
+  in
+  let line = Mini.ocmini_input_line ~width:30 long in
+  check "input-long-tail-visible" (has line "TAIL");
+  check "input-long-cursor-in-row"
+    (Mini.ocmini_input_cursor_col ~width:30 long < 30);
+  check "input-cursor-empty" (Mini.ocmini_input_cursor_col ~width:30 base = 2);
+  (* footer: tokens survive narrow width + deep cwd; notice,
+     pending and exit hint surface; shell mode labelled *)
+  let footer ?(pending = 0) ?(width = 60) state =
+    Mini.ocmini_footer_line ~width ~prefix:""
+      ~directory:"/home/user/workspace/deep/project/dir"
+      ~tokens:(Mini_live.format_tokens tokens) ~pending state
+  in
+  let narrow = footer base in
+  check "footer-token-not-truncated" (has narrow "cache 2/0");
+  check "footer-model-agent"
+    (has narrow "mock/mock-1" && has narrow "build");
+  check "footer-notice"
+    (has (footer { base with Mini.notice = "interrupting" }) "interrupting");
+  check "footer-pending" (has (footer ~pending:2 base) "2 pending");
+  check "footer-exit-hint"
+    (has (footer { base with Mini.exit_armed = true }) "ctrl+c again");
+  check "footer-shell"
+    (has (footer ~width:100 { base with Mini.mode = Mini.Shell }) "Shell");
+  check "footer-variant"
+    (has (footer ~width:100 { base with Mini.variant = Some "high" })
+       "mock/mock-1#high");
+  (* esc semantics at the pure step: running arms then
+     interrupts; idle clears armed hints *)
+  let running = { base with Mini.phase = Mini.Running } in
+  let armed, action = Mini.step running Mini.Escape in
+  check "esc-arm" (armed.Mini.interrupt_armed && action = Mini.Continue);
+  let _state, action = Mini.step armed Mini.Escape in
+  check "esc-interrupt" (action = Mini.Interrupt);
+  (* permission blocker: footer rows, digit allow-once,
+     esc -> reject stage -> enter rejects *)
+  let perm_request : Permission.request =
+    {
+      id = "per_1";
+      session_id = "ses_audit";
+      action = "shell";
+      resources = [ "echo hi" ];
+      save = Some [ "*" ];
+      source = None;
+      message = None;
+      required = true;
+      metadata = [];
+      metadata_json = None;
+      tool_name = None;
+      tool_input = None;
+      scope = None;
+      files = None;
+    }
+  in
+  let perm_state =
+    Mini_live.request_permission
+      (Mini_live.create (Session.create "ses_audit_perm"))
+      perm_request
+  in
+  let perm_footer =
+    String.concat "\n"
+      (Mini_live.footer_lines ~width:80 ~height:24 perm_state)
+  in
+  check "permission-footer"
+    (has perm_footer "Permission required: shell"
+     && has perm_footer "Allow once" && has perm_footer "Reject");
+  let _state, action = Mini_live.step_key perm_state (Mini.Char "1") in
+  check "permission-digit-once"
+    (match action with
+     | Mini_live.Permission_reply reply ->
+         reply.Mini_service.decision = Permission.Once
+     | _ -> false);
+  let rejecting, _ = Mini_live.step_key perm_state Mini.Escape in
+  let _state, action = Mini_live.step_key rejecting Mini.Enter in
+  check "permission-esc-reject"
+    (match action with
+     | Mini_live.Permission_reply reply ->
+         reply.Mini_service.decision = Permission.Reject
+     | _ -> false);
+  (* question blocker: options footer, down+enter answers,
+     esc cancels *)
+  let question_field : Form_present.field =
+    {
+      key = "color";
+      title = Some "Color";
+      description = None;
+      type_ = "string";
+      required = true;
+      custom = true;
+      default = None;
+      options =
+        [ ("Red", "Red", Some "warm"); ("Blue", "Blue", Some "cool") ];
+    }
+  in
+  let question_state =
+    {
+      (Mini_live.create (Session.create "ses_audit_q")) with
+      Mini_live.form_view =
+        Some
+          (Form_present.create_view ~title:"Pick a color?"
+             ~fields:[ question_field ]);
+    }
+  in
+  let question_footer =
+    String.concat "\n"
+      (Mini_live.footer_lines ~width:80 ~height:24 question_state)
+  in
+  check "question-footer"
+    (has question_footer "Pick a color?" && has question_footer "Red"
+     && has question_footer "Blue");
+  let moved, _ = Mini_live.step_key question_state Mini.Down in
+  let _state, action = Mini_live.step_key moved Mini.Enter in
+  check "question-answer"
+    (match action with
+     | Mini_live.Form_outcome (Form_present.Answered answers) ->
+         List.assoc_opt "color" answers = Some (Json.String "Blue")
+     | _ -> false);
+  let _state, action = Mini_live.step_key question_state Mini.Escape in
+  check "question-esc-cancel"
+    (action = Mini_live.Form_outcome Form_present.Cancelled);
+  (* goal / agent / model dialogue settings surface *)
+  check "goal-tool" (List.mem "goal" Ocmini_tools.names);
+  check "agent-tool" (List.mem "switch_agent" Ocmini_tools.names);
+  check "thinking-tool" (List.mem "set_thinking" Ocmini_tools.names);
+  check "goal-pause-slash" (p "/goal pause" = Ocmini_cmd.Goal_pause);
+  check "goal-clear-slash" (p "/goal clear" = Ocmini_cmd.Goal_clear);
+  check "variant-slash2" (p "/variant high" = Ocmini_cmd.Switch_variant "high");
+  check "mini-mode-slash" (p "/mini-mode" = Ocmini_cmd.Mode_switch "mini");
+  check "opencode-slash" (p "/opencode" = Ocmini_cmd.Mode_switch "opencode");
   print_endline "test_ocmini ok"

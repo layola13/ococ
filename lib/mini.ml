@@ -880,13 +880,132 @@ let placeholder_text state =
 let ocmini_placeholder_text =
   "Ask anything, / for commands, or say 切换到 ember 模型 / 帮助…"
 
+(* The ocmini footer is repainted in place by physical line
+   count, so the input row must stay exactly one terminal line:
+   embedded newlines (shift+enter / bracketed paste) flatten to
+   a visible mark, and a long input scrolls horizontally around
+   the cursor instead of wrapping or truncating the tail the
+   user is typing into (either broke footer dedup: the repaint
+   math counted one row while the terminal used two, leaving a
+   ghost copy of the footer in the scrollback). *)
+let ocmini_flat_chars input =
+  Tui_util.codepoints input
+  |> List.map (fun (_, char) ->
+         match char with
+         | "\n" | "\r" -> "⏎"
+         | "\t" -> " "
+         | char -> char)
+
+let ocmini_input_window ~width state =
+  let chars = Array.of_list (ocmini_flat_chars state.input) in
+  let count = Array.length chars in
+  let cursor = max 0 (min count state.cursor) in
+  let widths = Array.map text_width chars in
+  let prefix = Array.make (count + 1) 0 in
+  for i = 0 to count - 1 do
+    prefix.(i + 1) <- prefix.(i) + widths.(i)
+  done;
+  let avail = max 1 (width - 2) in
+  if prefix.(count) <= avail then
+    (String.concat "" (Array.to_list chars), 2 + prefix.(cursor))
+  else begin
+    (* window [lo, hi) around the cursor: expand left first so
+       the text just typed stays visible, then right; reserve
+       the cursor cell itself inside the row *)
+    let budget = max 1 (avail - 1) in
+    let lo = ref cursor in
+    while !lo > 0 && prefix.(cursor) - prefix.(!lo - 1) <= budget do
+      decr lo
+    done;
+    let hi = ref cursor in
+    while
+      !hi < count && prefix.(!hi + 1) - prefix.(!lo) <= budget
+    do
+      incr hi
+    done;
+    let shown =
+      Array.sub chars !lo (!hi - !lo) |> Array.to_list |> String.concat ""
+    in
+    (shown, 2 + (prefix.(cursor) - prefix.(!lo)))
+  end
+
 let ocmini_input_line ~width state =
   pad width
     ("> "
     ^
     if state.input = "" then
       styled state mini_theme.text_muted ocmini_placeholder_text
-    else state.input)
+    else fst (ocmini_input_window ~width state))
+
+let ocmini_input_cursor_col ~width state =
+  if state.input = "" then 2
+  else snd (ocmini_input_window ~width state)
+
+(* Working yoyo: dots grow then shrink (. .. ... ..), one step
+   per engine tick repaint while a turn runs. *)
+let ocmini_working_line ~width ~now ~label =
+  let phase = int_of_float (now *. 3.) mod 4 in
+  let dots = [| "."; ".."; "..."; ".." |].(phase) in
+  pad width (label ^ dots)
+
+(* ocmini info line: notice / pending / exit hint first, then
+   provider/model#variant, agent, directory, token totals.
+   Fitting drops the directory (shortened to its tail first)
+   before anything else, so the token totals never truncate
+   off the right edge on a narrow terminal or a deep cwd --
+   the old fixed sprintf cut "cache r/w" off at width 100. *)
+let ocmini_short_directory directory keep =
+  let parts =
+    String.split_on_char '/' directory |> List.filter (fun p -> p <> "")
+  in
+  let len = List.length parts in
+  if len <= keep then directory
+  else
+    "…/"
+    ^ String.concat "/"
+        (List.filteri (fun i _ -> i >= len - keep) parts)
+
+let ocmini_footer_line ~width ~prefix ~directory ~tokens ~pending state =
+  let notice =
+    if state.exit_armed then "Press ctrl+c again to exit"
+    else if trim state.notice <> "" then trim state.notice
+    else if pending > 0 then Printf.sprintf "%d pending" pending
+    else ""
+  in
+  let model =
+    (if state.provider = "" then state.model
+     else state.provider ^ "/" ^ state.model)
+    ^
+    match state.variant with Some variant -> "#" ^ variant | None -> ""
+  in
+  let head =
+    (if notice = "" then [] else [ notice ])
+    @ (if state.mode = Shell then [ "Shell" ] else [])
+    @ [ prefix ^ model; state.agent ]
+  in
+  let candidates =
+    [
+      head @ [ directory; tokens ];
+      head @ [ ocmini_short_directory directory 2; tokens ];
+      head @ [ ocmini_short_directory directory 1; tokens ];
+      head @ [ tokens ];
+      (if notice = "" then [] else [ notice ]) @ [ prefix ^ model; tokens ];
+      (* the notice (exit hint / interrupting / pending) is the
+         one part the user must see; it outlives the model id *)
+      (if notice = "" then [ prefix ^ model; tokens ] else [ notice; tokens ]);
+      (if notice = "" then [ prefix ^ model ] else [ notice ]);
+      [ prefix ^ model; tokens ];
+    ]
+  in
+  let line parts = String.concat " · " parts in
+  let chosen =
+    match
+      List.find_opt (fun parts -> text_width (line parts) <= width) candidates
+    with
+    | Some parts -> line parts
+    | None -> line (List.hd (List.rev candidates))
+  in
+  pad width chosen
 
 (* footerPromptLayout: padding 1 when height >= max rows + 4,
    textarea 1..6 rows. *)
