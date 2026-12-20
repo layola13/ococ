@@ -1708,7 +1708,9 @@ let run ?agent ?model ?provider ?variant ?directory ?color_enabled
                 (match hooks.on_activate_session !state session_id with
                  | Some session ->
                      state := Tui_app.switch_session !state session
-                 | None -> ());
+                 | None ->
+                     state :=
+                       Tui_app.activation_failed !state session_id);
                 lines ())
             | Tui_app.Command command ->
                 if hooks.on_command command then lines () else 0
@@ -3306,7 +3308,8 @@ let run ?agent ?model ?provider ?variant ?directory ?color_enabled
                in
                (* Generic plugin layout request (dispatch_result
                   layout): split/close/focus a second session
-                  pane; focus swaps through Activate_session. *)
+                  pane; focus swaps through Activate_session,
+                  and a failed activation restores the pane. *)
                (match layout_request with
                 | Some request ->
                     let next, action =
@@ -3321,7 +3324,10 @@ let run ?agent ?model ?provider ?variant ?directory ?color_enabled
                          | Some session ->
                              state :=
                                Tui_app.switch_session !state session
-                         | None -> ())
+                         | None ->
+                             state :=
+                               Tui_app.activation_failed !state
+                                 session_id)
                      | _ -> ())
                 | None -> ());
                (match mode_request with
@@ -3370,6 +3376,15 @@ let run ?agent ?model ?provider ?variant ?directory ?color_enabled
                       Tui_app.set_toast !state
                         (Some (List.hd (List.rev messages))));
                draw ~force:true ();
+               (* Generic plugin frontend-mode request
+                  (dispatch_result mode): leave this frontend;
+                  the host re-enters the requested one on the
+                  same session (take_pending_mode). *)
+               (match mode_request with
+                | Some mode ->
+                    pending_mode := Some mode;
+                    raise Exit_loop
+                | None -> ());
                true
              end
              else if command = "terminal.suspend" then begin
@@ -3416,7 +3431,9 @@ let run ?agent ?model ?provider ?variant ?directory ?color_enabled
              (match hooks.on_activate_session !state session_id with
               | Some session ->
                   state := Tui_app.switch_session !state session
-              | None -> ());
+              | None ->
+                  state :=
+                    Tui_app.activation_failed !state session_id);
              true
          | Palette_session_lookup session_id ->
              draw ~force:true ();
@@ -3474,7 +3491,9 @@ let run ?agent ?model ?provider ?variant ?directory ?color_enabled
                       match hooks.on_activate_session !state session_id with
                       | Some session ->
                           state := Tui_app.switch_session !state session
-                      | None -> ())
+                      | None ->
+                          state :=
+                            Tui_app.activation_failed !state session_id)
                   | None -> ())
               | _ -> ());
              true

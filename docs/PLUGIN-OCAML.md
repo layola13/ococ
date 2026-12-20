@@ -137,11 +137,19 @@ with the tab session id as input.
 A command may also return a layout request in
 `dispatch_result`: `{"layout": {"split":
 "left|right|up|down"}}` opens a second session pane (the
-current session becomes the snapshot pane, a fresh session
+current session becomes the other pane, a fresh session
 takes the live pane), `{"split": "focus"}` swaps pane focus
 through ordinary session activation, `{"split": "close"}`
 closes the pane, and `{"split": "toggle"}` opens (right) or
-closes depending on current state. Plugin slash names should
+closes depending on current state. The other pane is live,
+not a snapshot: the host refreshes its transcript tail and
+running status on stream events and on the tick (80ms while
+that session works, showing a Working spinner with elapsed
+time, tool activity, queued prompts, and waiting-for-answer
+states; turns driven by another terminal appear via store
+reload). Focus swaps, tab switches onto the other session,
+and failed activations never lose a busy session's in-flight
+output, draft, or pane. Plugin slash names should
 be namespaced (e.g. `/splitview`, `/opencode` to return to
 the original layout) so they never clash with built-ins. In the OCaml SDK this is the `run_layout`
 field of `tui_command`. See `plugins/split-view/` for a

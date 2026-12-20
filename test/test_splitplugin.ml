@@ -93,6 +93,285 @@ let () =
       (Json.Object [ ("split", Json.String "toggle") ])
   in
   check "toggle closes" (state.Tui_app.split = None);
+  (* --- live other pane: tail + running status refresh --- *)
+  let pane_of state =
+    match state.Tui_app.split with
+    | Some pane -> pane
+    | None -> failwith "split missing (live)"
+  in
+  let frame_of state =
+    Tui_app.render_lines ~color:false ~width:120 ~height:30 state
+    |> String.concat "\n"
+  in
+  let lines_contain pane needle =
+    List.exists (fun line -> contains line needle) pane.Tui_app.other_lines
+  in
+  let session_a = Session.create_new ~title:"Alpha" () in
+  ignore (Session.add_message session_a (Message.user "alpha question"));
+  let alpha_id = Session.id session_a in
+  let tui =
+    Tui.create ~model:"test-model" ~provider:"test"
+      ~directory:"/tmp/proj" ~color_enabled:false session_a
+  in
+  let state = Tui_app.create ~width:120 ~height:30 tui in
+  let state, _ =
+    Tui_app.apply_layout_request state
+      (Json.Object [ ("split", Json.String "right") ])
+  in
+  let session_b = (Tui_app.tui state).Tui.session in
+  let beta_id = Session.id session_b in
+  check "live pane is beta" (beta_id <> alpha_id);
+  check "other pane is alpha" ((pane_of state).other_id = alpha_id);
+  (* alpha starts working in the background: a follow-up lands
+     in its history and its stashed live fold streams *)
+  ignore (Session.add_message session_a (Message.user "alpha followup"));
+  let now = Unix.gettimeofday () +. 2. in
+  let live_a =
+    Tui_live.begin_turn ~now:(now -. 12.)
+      (List.assoc alpha_id state.Tui_app.live_by_session)
+      "alpha followup"
+  in
+  let live_a =
+    Tui_live.on_turn_event live_a
+      (Turn.Text_delta
+         { id = "t1"; text = "streaming alpha output"; native = None })
+  in
+  let live_a =
+    Tui_live.on_turn_event live_a
+      (Turn.Tool_call
+         {
+           id = "c1";
+           name = "shell";
+           namespace = None;
+           input = Message.Object [];
+           providerExecuted = None;
+           native = None;
+         })
+  in
+  let state =
+    {
+      state with
+      Tui_app.live_by_session =
+        (alpha_id, live_a)
+        :: List.filter
+             (fun (id, _) -> id <> alpha_id)
+             state.Tui_app.live_by_session;
+      (* a prompt queued for alpha shows in its pane *)
+      queued =
+        [
+          {
+            Tui_app.pending_session_id = alpha_id;
+            pending_id = "msg_queued_alpha";
+            pending_text = "queued alpha prompt";
+            pending_files = [];
+            pending_mentions = [];
+            pending_delivery = Tui_app.Queue;
+            pending_admitted_at = 0L;
+          };
+        ];
+      input =
+        { state.Tui_app.input with Tui_input.text = "draft in beta" };
+    }
+  in
+  (* periodic refresh on the tick *)
+  let state = Tui_app.tick ~now state in
+  let pane = pane_of state in
+  check "other running" pane.other_running;
+  check "other status working"
+    (match pane.other_status with
+     | Some status -> contains status "Working" && contains status "12s"
+     | None -> false);
+  check "tail has followup" (lines_contain pane "alpha followup");
+  check "tail has streaming output"
+    (lines_contain pane "streaming alpha output");
+  check "tail has tool activity" (lines_contain pane "tool: shell");
+  check "tail has queued prompt"
+    (lines_contain pane "queued alpha prompt");
+  check "animation active while other works"
+    (Tui_app.animation_active state);
+  let frame = frame_of state in
+  check "frame shows Working" (contains frame "Working");
+  check "frame shows streaming tail"
+    (contains frame "streaming alpha output");
+  check "frame shows spinner"
+    (List.exists (contains frame)
+       [ "\u{280b}"; "\u{2819}"; "\u{2839}"; "\u{2838}"; "\u{283c}";
+         "\u{2834}"; "\u{2826}"; "\u{2827}"; "\u{2807}"; "\u{280f}" ]);
+  (* event refresh (the merge_live path forces this per stream
+     render of the other session) *)
+  let live_a =
+    Tui_live.on_turn_event live_a
+      (Turn.Text_delta { id = "t1"; text = " more alpha"; native = None })
+  in
+  let state =
+    Tui_app.split_refresh ~force:true ~now:(now +. 0.01) state
+  in
+  check "event refresh tail"
+    (lines_contain (pane_of state) "more alpha");
+  (* focus swap while alpha is busy: alpha activates still
+     running, beta becomes the other pane, draft survives *)
+  let state, action =
+    Tui_app.apply_layout_request state
+      (Json.Object [ ("split", Json.String "focus") ])
+  in
+  check "focus activates alpha" (action = Tui_app.Activate_session alpha_id);
+  check "other pane now beta" ((pane_of state).other_id = beta_id);
+  let state = Tui_app.switch_session state session_a in
+  check "alpha live and running" (Tui_app.is_running state);
+  check "frame shows alpha streaming"
+    (contains (frame_of state) "streaming alpha output");
+  (* swap back: alpha returns to the pane still working, with
+     its in-flight output; beta draft restored *)
+  let state, action =
+    Tui_app.apply_layout_request state
+      (Json.Object [ ("split", Json.String "focus") ])
+  in
+  check "focus back to beta" (action = Tui_app.Activate_session beta_id);
+  let pane = pane_of state in
+  check "other pane alpha again" (pane.other_id = alpha_id);
+  check "alpha still running in pane" pane.other_running;
+  check "pane keeps in-flight output"
+    (lines_contain pane "streaming alpha output");
+  check "pane status still working"
+    (match pane.other_status with
+     | Some status -> contains status "Working"
+     | None -> false);
+  let state = Tui_app.switch_session state session_b in
+  check "beta draft restored"
+    (state.Tui_app.input.Tui_input.text = "draft in beta");
+  (* tab switch onto the other session swaps the pane instead
+     of showing the live session twice *)
+  let state = Tui_app.switch_session state session_a in
+  check "tab switch pane is beta" ((pane_of state).other_id = beta_id);
+  let state = Tui_app.switch_session state session_b in
+  check "tab switch back pane is alpha"
+    ((pane_of state).other_id = alpha_id);
+  (* settle: status clears, final text stays in the tail *)
+  let live_a =
+    Tui_live.on_turn_event live_a
+      (Turn.Finish
+         {
+           finish =
+             { Turn.reason = Turn.Stop; detail = None; raw = None };
+           usage = None;
+           native = None;
+         })
+  in
+  let live_a, error = Tui_live.finish_turn live_a in
+  check "alpha settled clean" (error = None);
+  let state =
+    {
+      state with
+      Tui_app.live_by_session =
+        (alpha_id, live_a)
+        :: List.filter
+             (fun (id, _) -> id <> alpha_id)
+             state.Tui_app.live_by_session;
+      queued = [];
+    }
+  in
+  let state = Tui_app.tick ~now:(now +. 1.) state in
+  let pane = pane_of state in
+  check "other idle after settle" (not pane.other_running);
+  check "status cleared after settle" (pane.other_status = None);
+  check "final text in tail"
+    (lines_contain pane "streaming alpha output more alpha");
+  check "frame no longer Working"
+    (not (contains (frame_of state) "Working"));
+  (* external append (another terminal) lands via store reload *)
+  let external_session =
+    Session.create ~title:"Alpha renamed" alpha_id
+  in
+  ignore
+    (Session.add_message external_session
+       (Message.user "alpha question"));
+  ignore
+    (Session.add_message external_session
+       (Message.user "alpha followup"));
+  ignore
+    (Session.add_message external_session
+       (Message.assistant_text ~agent:"build"
+          ~model:
+            {
+              Message.id = "test-model";
+              providerID = "test";
+              variant = None;
+            }
+          "streaming alpha output more alpha"));
+  ignore
+    (Session.add_message external_session
+       (Message.user "external alpha turn"));
+  Tui_app.set_claim_hooks ~started:(fun _ -> ()) ~settled:(fun _ -> ())
+    ~reload:(fun id ->
+      if id = alpha_id then Some external_session else None);
+  let state = Tui_app.tick ~now:(now +. 12.) state in
+  Tui_app.set_claim_hooks ~started:(fun _ -> ()) ~settled:(fun _ -> ())
+    ~reload:(fun _ -> None);
+  let pane = pane_of state in
+  check "external turn in tail"
+    (lines_contain pane "external alpha turn");
+  check "external title in pane" (pane.other_title = "Alpha renamed");
+  (* failed activation restores the pane (focus swap not lost) *)
+  let state, action =
+    Tui_app.apply_layout_request state
+      (Json.Object [ ("split", Json.String "focus") ])
+  in
+  check "focus toward alpha" (action = Tui_app.Activate_session alpha_id);
+  let state = Tui_app.activation_failed state alpha_id in
+  check "activation failed pane restored"
+    ((pane_of state).other_id = alpha_id);
+  check "activation failed tail restored"
+    (lines_contain (pane_of state) "alpha followup");
+  (* a long streaming line wraps in the pane: its tail (the
+     latest output) is visible, not truncated at the edge *)
+  let session_wrap = Session.create_new ~title:"Wrap" () in
+  ignore
+    (Session.add_message session_wrap
+       (Message.assistant_text ~agent:"build"
+          ~model:
+            {
+              Message.id = "test-model";
+              providerID = "test";
+              variant = None;
+            }
+          (String.concat " "
+             (List.init 60 (fun i -> Printf.sprintf "word%02d" i))
+          ^ " ENDMARKER")));
+  let tui =
+    Tui.create ~model:"test-model" ~provider:"test"
+      ~directory:"/tmp/proj" ~color_enabled:false session_wrap
+  in
+  let state = Tui_app.create ~width:120 ~height:30 tui in
+  let state, _ =
+    Tui_app.apply_layout_request state
+      (Json.Object [ ("split", Json.String "right") ])
+  in
+  check "wrapped tail visible in frame"
+    (contains (frame_of state) "ENDMARKER");
+  (* tail stays bounded on a long history *)
+  let session_long = Session.create_new ~title:"Long" () in
+  for i = 1 to 300 do
+    ignore
+      (Session.add_message session_long
+         (Message.user (Printf.sprintf "long message %d" i)))
+  done;
+  let tui =
+    Tui.create ~model:"test-model" ~provider:"test"
+      ~directory:"/tmp/proj" ~color_enabled:false session_long
+  in
+  let state = Tui_app.create ~width:120 ~height:30 tui in
+  let state, _ =
+    Tui_app.apply_layout_request state
+      (Json.Object [ ("split", Json.String "right") ])
+  in
+  let pane = pane_of state in
+  check "tail bounded"
+    (List.length pane.other_lines <= Tui_app.split_tail_line_cap);
+  check "tail has newest" (lines_contain pane "long message 300");
+  check "tail drops oldest"
+    (not (lines_contain pane "long message 1\n")
+     && not (List.exists (fun line -> line = "> long message 1")
+               pane.other_lines));
   (* --- plugin context-menu entries in the tab menu --- *)
   let state =
     Tui_app.set_plugin_menu_items (make_state ())

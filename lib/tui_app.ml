@@ -120,17 +120,30 @@ type pending_prompt = {
 
 (* Generic plugin split layout (dispatch_result layout): a
    second session pane beside the live one. The live session
-   always owns the composer; the other pane is a transcript
-   snapshot, and focusing it swaps the two (the snapshot
-   session activates, the outgoing one becomes the snapshot).
-   No plugin-specific logic lives here. *)
+   always owns the composer; the other pane is a live view of
+   the second session (transcript tail + running status,
+   refreshed on stream events and on the tick -- see
+   [split_refresh]), and focusing it swaps the two (the other
+   session activates, the outgoing one becomes the other
+   pane, still refreshing while it runs). No plugin-specific
+   logic lives here. *)
 type split_direction = Split_left | Split_right | Split_up | Split_down
 
 type split_pane = {
   split_dir : split_direction;
   other_id : string;
   other_title : string;
+  (* cached transcript tail of the other session, newest last;
+     bounded (see [split_tail_line_cap]) so a long history
+     never makes the pane a second full transcript *)
   other_lines : string list;
+  other_running : bool;
+  (* "Working... 12s" / "Waiting for permission" / "Queued",
+     rendered with a spinner glyph while [other_running] *)
+  other_status : string option;
+  other_frame : int; (* spinner frame, from the refresh clock *)
+  other_refreshed_at : float;
+  other_reloaded_at : float; (* last store reload of the other *)
 }
 
 type state = {
@@ -717,12 +730,29 @@ let scroll_step ?(now = Unix.gettimeofday ()) state direction =
 
 let is_running state = Tui_live.is_running state.live
 
+(* Concurrent-drive registry: session id -> (owner thread,
+   interrupt flag, claim depth). Leaf lock: registry helpers
+   never call out, so any lock order (state -> registry,
+   draw -> registry) is safe. Defined early: the split pane
+   and animation checks ask [drive_running] per tick/frame. *)
+let drive_registry : (string, int * bool ref * int ref) Hashtbl.t =
+  Hashtbl.create 8
+
+let drive_registry_mutex = Mutex.create ()
+
+let with_registry_lock f =
+  Mutex.lock drive_registry_mutex;
+  Fun.protect ~finally:(fun () -> Mutex.unlock drive_registry_mutex) f
+
+let drive_running session_id =
+  with_registry_lock (fun () -> Hashtbl.mem drive_registry session_id)
+
 (* composer/tabs.ts busyCounts + footer.tsx live labels: running
    background shells/scripts/subagents of this session. The shell
    registry is Background_jobs (kind Shell, status Running); scripts
    are codemode jobs (main session only, scripts-tab.tsx); subagents
-   are family sessions with a live drive (drive_running is defined
-   below, so the count is completed at the footer render site). *)
+   are family sessions with a live drive (the subagent count is
+   completed at the footer render site). *)
 let running_shell_jobs state =
   Background_jobs.list (tui state).Tui.session.Session.id
   |> List.filter (fun (job : Background_jobs.job) ->
@@ -1226,6 +1256,324 @@ let animation_active state =
   || state.screens.plugin_panel <> None
   || state.screens.plugin_slot_texts <> []
   || Tui_live.is_running state.live
+  || (state.media_viewer && state.media_playing)
+  || (state.pip_item <> None && state.pip_playing)
+  (* split pane: the other session working (here or in another
+     terminal) animates its Working spinner and tail even
+     while the live pane sits idle -- without this the loop
+     slept at the 1s idle poll and the pane looked frozen *)
+  ||
+  match state.split with
+  | Some pane ->
+      pane.other_running || drive_running pane.other_id
+      || (try Session_claim.foreign_active pane.other_id with _ -> false)
+  | None -> false
+
+(* --- split pane live refresh ---
+   The other pane is not a snapshot: [split_refresh] rebuilds
+   its transcript tail + running status from the other
+   session's stashed live fold ([live_by_session], updated by
+   [merge_live] on every stream event of a background drive),
+   from the store when another terminal drives it
+   ([reload_session_hook], throttled), and from the queued
+   prompts parked for it. Called on the tick (periodic:
+   80ms while the other session works, 500ms idle) and forced
+   from [merge_live] (event: each stream render of the other
+   session). Tail-bounded so refresh cost never grows with
+   history length. *)
+
+let split_tail_line_cap = 160
+let split_text_tail_cap = 4096
+
+let split_take_last n lines =
+  let excess = List.length lines - n in
+  if excess <= 0 then lines
+  else
+    let rec drop k = function
+      | [] -> []
+      | _ :: rest when k > 0 -> drop (k - 1) rest
+      | kept -> kept
+    in
+    drop excess lines
+
+(* Keep only the tail of a long text (the pane shows the tail
+   anyway), never splitting a UTF-8 sequence. *)
+let split_text_tail text =
+  let len = String.length text in
+  if len <= split_text_tail_cap then text
+  else
+    let start = ref (len - split_text_tail_cap) in
+    while !start < len && Char.code text.[!start] land 0xC0 = 0x80 do
+      incr start
+    done;
+    "\u{2026}" ^ String.sub text !start (len - !start)
+
+let split_prefixed_lines prefix text =
+  if text = "" then []
+  else
+    String.split_on_char '\n' (split_text_tail text)
+    |> List.mapi (fun i line ->
+           if i = 0 then prefix ^ line else "  " ^ line)
+
+let split_tool_line name (tool_state : Message.tool_state) =
+  let detail =
+    match tool_state with
+    | Message.Completed { content; _ }
+    | Message.Error { content = Some content; _ } ->
+        List.find_map
+          (function
+            | Message.ToolText { text } -> Some text | _ -> None)
+          content
+    | Message.Error { error; _ } -> Some error.Message.message
+    | Message.Streaming _ | Message.Running _ -> None
+  in
+  "tool: " ^ name ^ " \u{00b7} " ^ Message.tool_state_status tool_state
+  ^
+  match detail with
+  | None -> ""
+  | Some text ->
+      let first =
+        match String.split_on_char '\n' text with
+        | line :: _ -> line
+        | [] -> ""
+      in
+      if first = "" then "" else " \u{2014} " ^ Tui.truncate 120 first
+
+let split_message_lines (message : Message.t) =
+  match message with
+  | Message.Assistant { content; error; _ } ->
+      let lines =
+        List.concat_map
+          (function
+            | Message.Text { text; _ } -> split_prefixed_lines "" text
+            | Message.Tool { name; state; _ } ->
+                [ split_tool_line name state ]
+            | Message.Reasoning _ | Message.Compaction_part _ -> [])
+          content
+      in
+      (match error with
+       | Some e -> lines @ [ "error: " ^ e.Message.message ]
+       | None -> lines)
+  | Message.Shell { command; status; output; _ } ->
+      ("$ " ^ command ^ " \u{00b7} " ^ status)
+      ::
+      (match output with
+       | Some shell_output ->
+           split_prefixed_lines "" shell_output.Message.output
+       | None -> [])
+  | _ ->
+      split_prefixed_lines
+        (if Message.type_name message = "user" then "> " else "")
+        (Message.text_of message)
+
+let split_queued_texts state other_id =
+  List.filter_map
+    (fun entry ->
+      if entry.pending_session_id = other_id then
+        Some entry.pending_text
+      else None)
+    state.queued
+
+(* Transcript tail: newest history that fits the budget, then
+   the in-flight assistant message (streaming text + tool
+   activity), then prompts queued for the session. *)
+let split_lines_of ~session ~live ~queued_texts =
+  let live_lines =
+    match live with
+    | Some live when Tui_live.is_running live -> (
+        match Tui_live.live_message live with
+        | Some message -> split_message_lines message
+        | None -> [])
+    | _ -> []
+  in
+  let queued_lines =
+    List.concat_map (split_prefixed_lines "queued> ") queued_texts
+  in
+  let budget =
+    max 0
+      (split_tail_line_cap - List.length live_lines
+     - List.length queued_lines)
+  in
+  (* walk history newest-first until the budget fills *)
+  let rec collect acc count = function
+    | [] -> acc
+    | message :: rest ->
+        if count >= budget then acc
+        else
+          let lines = split_message_lines message in
+          collect (lines :: acc) (count + List.length lines) rest
+  in
+  let history_lines =
+    collect [] 0 (List.rev (Session.history session))
+    |> List.concat |> split_take_last budget
+  in
+  split_take_last split_tail_line_cap
+    (history_lines @ live_lines @ queued_lines)
+
+let split_elapsed started_at now =
+  match started_at with
+  | None -> ""
+  | Some started ->
+      let secs = max 0 (int_of_float (now -. started)) in
+      if secs < 60 then Printf.sprintf " %ds" secs
+      else Printf.sprintf " %dm%02ds" (secs / 60) (secs mod 60)
+
+let split_status state ~other_id ~live ~running ~queued_count ~now =
+  let waiting_permission =
+    (state.permission_owner = Some other_id
+    && state.live.Tui_live.permission <> None)
+    ||
+    match live with
+    | Some live -> live.Tui_live.permission <> None
+    | None -> false
+  in
+  if waiting_permission then Some "Waiting for permission"
+  else if state.form_owner = Some other_id && state.form_prompt <> None
+  then Some "Waiting for answer"
+  else if running then
+    Some
+      ("Working\u{2026}"
+      ^ split_elapsed
+          (Option.bind live (fun live -> live.Tui_live.started_at))
+          now)
+  else if queued_count > 0 then Some "Queued"
+  else None
+
+let split_foreign_running other_id =
+  try Session_claim.foreign_active other_id with _ -> false
+
+(* Pane for a session that is becoming the other pane (split
+   open, focus swap, tab switch onto the other session): its
+   in-flight output and running status carry over, nothing
+   freezes at the swap. *)
+let split_pane_of state ~split_dir ~session ~live ~now =
+  let other_id = Session.id session in
+  let queued_texts = split_queued_texts state other_id in
+  let running =
+    drive_running other_id
+    || (match live with
+        | Some live -> Tui_live.is_running live
+        | None -> false)
+    || split_foreign_running other_id
+  in
+  {
+    split_dir;
+    other_id;
+    other_title =
+      Option.value session.title ~default:"Untitled session";
+    other_lines = split_lines_of ~session ~live ~queued_texts;
+    other_running = running;
+    other_status =
+      split_status state ~other_id ~live ~running
+        ~queued_count:(List.length queued_texts) ~now;
+    other_frame = int_of_float (now /. 0.08);
+    other_refreshed_at = now;
+    other_reloaded_at = 0.;
+  }
+
+let split_refresh ?now ?(force = false) state =
+  match state.split with
+  | None -> state
+  | Some pane ->
+      let now = Option.value now ~default:(Unix.gettimeofday ()) in
+      let other_id = pane.other_id in
+      let current = (tui state).Tui.session in
+      let live =
+        if Session.id current = other_id then Some state.live
+        else List.assoc_opt other_id state.live_by_session
+      in
+      let local_running =
+        drive_running other_id
+        ||
+        match live with
+        | Some live -> Tui_live.is_running live
+        | None -> false
+      in
+      let foreign = split_foreign_running other_id in
+      let running = local_running || foreign in
+      let cadence =
+        if running || pane.other_running then 0.08 else 0.5
+      in
+      if (not force) && now -. pane.other_refreshed_at < cadence then
+        state
+      else
+        (* Store reload only when the local objects cannot be
+           current: another terminal drives the session, it
+           just settled (the final message may exist only in
+           the store), we hold no live fold for it, or as a
+           slow safety net. Throttled to 1s: a reload decodes
+           the stored history. *)
+        let want_reload =
+          foreign
+          || (pane.other_running && not running)
+          || live = None
+          || now -. pane.other_reloaded_at >= 10.
+        in
+        let reloaded, other_reloaded_at =
+          if want_reload && now -. pane.other_reloaded_at >= 1. then
+            ( (try !reload_session_hook other_id with _ -> None),
+              now )
+          else (None, pane.other_reloaded_at)
+        in
+        (* The same session can exist as several objects (the
+           activated reload, the drive's turn session, the
+           store cache); the longest history is the freshest. *)
+        let candidates =
+          List.filter_map
+            (fun session -> session)
+            [
+              reloaded;
+              Option.map
+                (fun live -> live.Tui_live.app.tui.Tui.session)
+                live;
+              Option.bind live (fun live -> live.Tui_live.turn_session);
+              (if Session.id current = other_id then Some current
+               else None);
+            ]
+          |> List.filter (fun session -> Session.id session = other_id)
+        in
+        let session =
+          List.fold_left
+            (fun best session ->
+              match best with
+              | None -> Some session
+              | Some best ->
+                  if Session.count session > Session.count best then
+                    Some session
+                  else Some best)
+            None candidates
+        in
+        let queued_texts = split_queued_texts state other_id in
+        let other_title =
+          match
+            List.find_map (fun session -> session.Session.title)
+              candidates
+          with
+          | Some title -> title
+          | None -> pane.other_title
+        in
+        let other_lines =
+          match session with
+          | Some session -> split_lines_of ~session ~live ~queued_texts
+          | None -> pane.other_lines
+        in
+        {
+          state with
+          split =
+            Some
+              {
+                pane with
+                other_title;
+                other_lines;
+                other_running = running;
+                other_status =
+                  split_status state ~other_id ~live ~running
+                    ~queued_count:(List.length queued_texts) ~now;
+                other_frame = int_of_float (now /. 0.08);
+                other_refreshed_at = now;
+                other_reloaded_at;
+              };
+        }
 
 (* Prompt textarea inner width: content minus border and padding
    (component/prompt padding 2, narrow <44 padding 1). *)
@@ -1974,6 +2322,23 @@ let switch_session state (session : Session.t) =
   (* stash the outgoing tab's prompt draft, restore the target's:
      clicking between tabs must not eat typed-but-unsent text *)
   let outgoing = Session.id app.tui.Tui.session in
+  (* split pane follows the swap: switching onto the other
+     session (tab click, session list, fork/open) makes the
+     outgoing session the other pane -- with its in-flight
+     output and running status -- instead of showing the live
+     session twice; switching elsewhere leaves the pane on
+     its session, still refreshing *)
+  let split =
+    match state.split with
+    | Some pane when pane.other_id = Session.id session ->
+        if outgoing = Session.id session then None
+        else
+          Some
+            (split_pane_of state ~split_dir:pane.split_dir
+               ~session:app.tui.Tui.session ~live:(Some state.live)
+               ~now:(Unix.gettimeofday ()))
+    | split -> split
+  in
   let tab_drafts =
     (outgoing, state.input)
     :: List.filter (fun (id, _) -> id <> outgoing) state.tab_drafts
@@ -2039,6 +2404,7 @@ let switch_session state (session : Session.t) =
       input;
       tab_drafts;
       tab_scroll;
+      split;
       (* the dialog stack is app-level (ui/dialog.tsx): a
          route/tab change under it keeps it open, except the
          session-scoped queued/sessions snapshots *)
@@ -2137,48 +2503,59 @@ let switch_session state (session : Session.t) =
 let set_plugin_menu_items state plugin_menu_items =
   { state with plugin_menu_items }
 
-let split_snapshot_lines (session : Session.t) =
-  Session.history session
-  |> List.concat_map (fun message ->
-         let text = Message.text_of message in
-         if text = "" then []
-         else
-           let prefix =
-             match Message.type_name message with
-             | "user" -> "> "
-             | _ -> ""
-           in
-           String.split_on_char '\n' text
-           |> List.mapi (fun i line ->
-                  if i = 0 then prefix ^ line else "  " ^ line))
-
-let split_snapshot_of state =
-  let session = (tui state).Tui.session in
-  ( Session.id session,
-    Option.value session.title ~default:"Untitled session",
-    split_snapshot_lines session )
-
-(* Swap focus to the snapshot pane: it activates through the
-   ordinary session activation path, the outgoing live session
-   becomes the snapshot. *)
+(* Swap focus to the other pane: it activates through the
+   ordinary session activation path (draft/scroll/live fold
+   stash and restore in [switch_session]), and the outgoing
+   live session becomes the other pane with its in-flight
+   output and running status -- a busy session keeps working
+   in the pane, it does not freeze at the swap. *)
 let split_focus_other state =
   match state.split with
   | None -> (state, Continue)
   | Some pane ->
-      let other_id, other_title, other_lines = split_snapshot_of state in
-      ( {
+      let outgoing =
+        split_pane_of state ~split_dir:pane.split_dir
+          ~session:(tui state).Tui.session ~live:(Some state.live)
+          ~now:(Unix.gettimeofday ())
+      in
+      ({ state with split = Some outgoing }, Activate_session pane.other_id)
+
+(* The host could not activate [target_id] (not in the store
+   and another terminal owns it): a focus swap must not leave
+   the pane pointing at the live session. Restore the target
+   as the other pane and refresh it from whatever is known. *)
+let activation_failed state target_id =
+  match state.split with
+  | Some pane
+    when pane.other_id = Session.id (tui state).Tui.session
+         && target_id <> pane.other_id ->
+      let state =
+        {
           state with
           split =
-            Some { pane with other_id; other_title; other_lines };
-        },
-        Activate_session pane.other_id )
+            Some
+              {
+                pane with
+                other_id = target_id;
+                other_title = "Untitled session";
+                other_lines = [];
+                other_running = false;
+                other_status = None;
+                other_refreshed_at = 0.;
+                other_reloaded_at = 0.;
+              };
+        }
+      in
+      split_refresh ~force:true state
+  | _ -> state
 
 (* dispatch_result layout request:
    {"split":"left|right|up|down"} opens a second pane holding
    the current session and starts a fresh session in the live
    pane (splitting the current session, web-terminal style);
-   re-splitting only changes direction. {"split":"close"}
-   closes, {"split":"focus"} swaps panes. *)
+   re-splitting only changes direction (and refreshes the
+   pane). {"split":"close"} closes, {"split":"focus"} swaps
+   panes. *)
 let rec apply_layout_request state (request : Json.t) =
   let split_value =
     match request with
@@ -2211,24 +2588,21 @@ let rec apply_layout_request state (request : Json.t) =
       | Some split_dir -> (
           match state.split with
           | Some pane ->
-              ( { state with split = Some { pane with split_dir } },
+              ( split_refresh ~force:true
+                  { state with split = Some { pane with split_dir } },
                 Continue )
           | None ->
-              let other_id, other_title, other_lines =
-                split_snapshot_of state
-              in
               let current = (tui state).Tui.session in
+              let pane =
+                split_pane_of state ~split_dir ~session:current
+                  ~live:(Some state.live) ~now:(Unix.gettimeofday ())
+              in
               let fresh =
                 Session.create_new ~projectID:current.Session.projectID
                   ~location:current.Session.location ()
               in
               let state = switch_session state fresh in
-              ( {
-                  state with
-                  split =
-                    Some { split_dir; other_id; other_title; other_lines };
-                },
-                Continue )))
+              ({ state with split = Some pane }, Continue)))
   | None -> (state, Continue)
 
 (* Pane rectangles: (main x,y,w,h), (other x,y,w,h). The
@@ -6356,6 +6730,10 @@ let request_permission state request =
 
 let tick ?now state =
   let now = Option.value now ~default:(Unix.gettimeofday ()) in
+  (* split pane periodic refresh (stream events force it from
+     merge_live; the tick covers tool-running silence, settle,
+     another terminal's turns, and the Working animation) *)
+  let state = split_refresh ~now state in
   let state =
     (* DialogShellOutput 1s poll (dialog-shell-output.tsx): while
        the panel is open, re-read the job tail; a vanished job
@@ -6460,9 +6838,11 @@ let tick ?now state =
     (* media transport: playing position advances with the
        clock, ends pause (or loop), the OSD flash expires after
        1200ms (viewer.tsx OSD_MS). Identity when idle. *)
+    (* dt capped: playback wakes at animation cadence, and a
+       resume after a long pause must not jump the position *)
     let dt =
       if state.media_tick_at <= 0. then 0.
-      else max 0. (min 1. (now -. state.media_tick_at))
+      else max 0. (min 0.25 (now -. state.media_tick_at))
     in
     let advance playing position duration loop =
       if not playing || dt = 0. then (playing, position)
@@ -6502,8 +6882,14 @@ let tick ?now state =
       && pip_position = state.pip_position
       && media_osd = state.media_osd
     then
-      if state.media_tick_at = now then state
-      else { state with media_tick_at = now }
+      (* identity when idle: stamping media_tick_at every tick
+         made the idle loop repaint once a second at rest *)
+      if
+        ((state.media_viewer && state.media_playing)
+        || (state.pip_item <> None && state.pip_playing))
+        && state.media_tick_at <> now
+      then { state with media_tick_at = now }
+      else state
     else
       {
         state with
@@ -6814,18 +7200,6 @@ let with_state_lock f =
         Mutex.unlock drive_mutex)
       f)
 
-(* session id -> (owner thread, interrupt flag, claim depth).
-   Leaf lock: registry helpers never call out, so any lock order
-   (state -> registry, draw -> registry) is safe. *)
-let drive_registry : (string, int * bool ref * int ref) Hashtbl.t =
-  Hashtbl.create 8
-
-let drive_registry_mutex = Mutex.create ()
-
-let with_registry_lock f =
-  Mutex.lock drive_registry_mutex;
-  Fun.protect ~finally:(fun () -> Mutex.unlock drive_registry_mutex) f
-
 (* A reopened terminal interrupts a foreign-owned turn with
    SIGUSR1 (Session_claim.request_interrupt); the owner sets
    every drive interrupt flag, exactly as its own esc would.
@@ -6894,9 +7268,6 @@ let drive_interrupt session_id =
      (reopened session). Signal its owner instead of silently
      doing nothing while prompts queue behind it. *)
   if not local then ignore (Session_claim.request_interrupt session_id)
-
-let drive_running session_id =
-  with_registry_lock (fun () -> Hashtbl.mem drive_registry session_id)
 
 (* One pending ask owns the terminal at a time. *)
 let ask_mutex = Mutex.create ()
@@ -7269,6 +7640,13 @@ let rec drive_impl ~shared_state ?(on_render = fun _ -> ()) ?ask
                     if current_id = session_id then
                       { !state with live; live_by_session }
                     else { !state with live_by_session };
+                  (* split pane event refresh: a background
+                     drive's stream render is exactly when the
+                     other pane's tail/status changes *)
+                  (match !state.split with
+                   | Some pane when pane.other_id = session_id ->
+                       state := split_refresh ~force:true !state
+                   | _ -> ());
                   !state)
             in
             Provider_transport.set_interrupt_check
@@ -11312,27 +11690,52 @@ let overlay_tab_menu ?color ~width ~height:_ state lines =
 
 let split_other_lines ?color state pane ~width ~height =
   let theme = (tui state).Tui.theme in
+  let spinner =
+    if Gc_policy.minimal_ui () then "\u{22ef}"
+    else Tui_message.spinner_frame pane.other_frame
+  in
   let header =
     styled ?color state ~fg:theme.Tui_theme.text_muted
       ~bg:theme.Tui_theme.background_raised_base
-      (pad_line width (" " ^ pane.other_title ^ "  (click to focus)"))
+      (pad_line width
+         (" " ^ pane.other_title
+         ^ (if pane.other_running then "  " ^ spinner else "")
+         ^ "  (click to focus)"))
   in
+  (* status row pinned under the tail while the other session
+     works (Working animation + elapsed / waiting / queued),
+     so the latest output and its liveness read together *)
+  let status_line =
+    match pane.other_status with
+    | Some status when height >= 3 ->
+        [
+          styled ?color state ~fg:theme.Tui_theme.text_base
+            (pad_line width (" " ^ spinner ^ " " ^ status));
+        ]
+    | _ -> []
+  in
+  let body_height = max 0 (height - 1 - List.length status_line) in
+  (* wrap to the pane width, newest first until the body
+     fills: truncating long lines hid the latest output of a
+     streaming turn behind the pane edge *)
   let body =
-    pane.other_lines
-    |> List.map (fun line -> pad_line width (" " ^ line))
+    let rec collect acc count = function
+      | [] -> acc
+      | line :: rest ->
+          if count >= body_height then acc
+          else
+            let rows =
+              Tui_util.wrap_rows (max 1 (width - 1)) line
+              |> List.map (fun (start, stop) ->
+                     pad_line width
+                       (" " ^ String.sub line start (stop - start)))
+            in
+            collect (rows :: acc) (count + List.length rows) rest
+    in
+    collect [] 0 (List.rev pane.other_lines)
+    |> List.concat |> split_take_last body_height
   in
-  let body =
-    let excess = List.length body - max 0 (height - 1) in
-    if excess <= 0 then body
-    else
-      let rec drop n = function
-        | [] -> []
-        | _ :: rest when n > 0 -> drop (n - 1) rest
-        | kept -> kept
-      in
-      drop excess body
-  in
-  let lines = header :: body in
+  let lines = header :: body @ status_line in
   lines
   @ List.init
       (max 0 (height - List.length lines))
