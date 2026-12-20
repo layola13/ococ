@@ -16,7 +16,26 @@ output below. Exit 0 when every sample is PASS or matches a
 recorded gap signature; anything else is FAIL (exit 1), so a
 changed divergence is loud instead of silently absorbed.
 
-Status (2026-12-20, provider3_wire unit): twenty-one
+Status (2026-12-20, catalog_fetch unit): twenty-two
+samples, JS 22/22 byte-exact. The new one is
+ococ_catalog_fetch (lib/catalog_fetch.ml verbatim,
+1020 lines, closure 41712 source lines across 38
+modules; .sa 359088 lines, frontend main ab65a43),
+driving event/default options, base64 encode/decode,
+kv filename/keys, HTTP response parsing, bundled
+JSON roundtrips, decode_bundled raw/compiled failure
+paths, decoded-cache shape check, file-backed KV,
+old-key eviction, load_from_cache gates, write_meta
+memory path, refresh TTL skip, read_file_catalog,
+bundled_snapshot gates/cache, consume_pending,
+populate precedence (fetch disabled) and
+get/invalidate/release_transient; gzip subprocess
+paths not driven (fork wall). Expected from stock
+OCaml 4.14.1 (2703B), JS byte-exact, interp records
+the sa_thr_tls_get gap. Spawn bit16 pin still not
+landed (bear-ocaml-asm cf62ab5), transform disabled
+awaiting user release, so no spawn relink this unit.
+Earlier (provider3_wire unit): twenty-one
 samples, JS 21/21 byte-exact. The new one is
 ococ_provider3_wire (lib/provider3_wire.ml verbatim,
 532 lines, closure 33211 source lines across 37
@@ -1139,6 +1158,87 @@ SAMPLES = {
         b'effort_override settings-false=false\n'
         b'effort_override settings-nonbool=-\n'
         b'effort_override none=-\n'
+    ),
+    "ococ_catalog_fetch": (
+        b'event models-dev.refreshed {}\n'
+        b'defaults source=https://models.opencode.ai file=- fetch=true snapshot=true curl=curl timeout=10 retries=2 base_ms=200 bundled_len=785264\n'
+        b'b64 "" ->  -> \n'
+        b'b64 "f" -> Zg== -> f\n'
+        b'b64 "fo" -> Zm8= -> fo\n'
+        b'b64 "foo" -> Zm9v -> foo\n'
+        b'b64 "foob" -> Zm9vYg== -> foob\n'
+        b'b64 "fooba" -> Zm9vYmE= -> fooba\n'
+        b'b64 "foobar" -> Zm9vYmFy -> foobar\n'
+        b'b64 "hello world!" -> aGVsbG8gd29ybGQh -> hello world!\n'
+        b'b64 binary -> AAEC/f7/ len=6\n'
+        b'b64dec "Zg==" -> f\n'
+        b'b64dec "Zm8=" -> fo\n'
+        b'b64dec "Zm9v" -> foo\n'
+        b'b64dec " Zm9v\\n" -> foo\n'
+        b'b64dec "Zm9v\\nYmFy" -> foobar\n'
+        b'b64dec "  Zm9v  \\n  YmFy " -> foobar\n'
+        b'b64dec "Zg" -> -\n'
+        b'b64dec "Zg=" -> -\n'
+        b'b64dec "Z!==" -> -\n'
+        b'b64dec "====" -> -\n'
+        b'b64dec "Zm9*" -> -\n'
+        b'b64dec "" -> \n'
+        b'b64dec "YWI= YWI=" -> -\n'
+        b'kvfile "models-dev:v8:catalog" -> models-dev_v8_catalog.json\n'
+        b'kvfile "a/b c:d" -> a_b_c_d.json\n'
+        b'kvfile "ok-1.2_3" -> ok-1.2_3.json\n'
+        b'kvfile "" -> .json\n'
+        b'keys default=models-dev:v8:catalog meta=models-dev:v8:catalog:meta custom=models-dev:v8:catalog:2e62380fa5131d5346414f27d8524bc7db238b9f path=/cache/a_b.json\n'
+        b'http simple status=200 headers=etag="abc";content-type=application/json body="{\\"a\\":1}"\n'
+        b'http redirect status=304 headers=etag="z" body=""\n'
+        b'http noend none\n'
+        b'http empty none\n'
+        b'http badstatus status=0 headers=x-a=1 body="body"\n'
+        b'http headers status=404 headers=x-spaced=v;etag="q" body="missing"\n'
+        b'http lfonly none\n'
+        b'bundled_json {"raw":"raw!"} -> none\n'
+        b'bundled_json {"rawGzipBase64":"Zg=="} -> none\n'
+        b'bundled_json {"base":"BASE","dateCosts":[]} -> compiled:BASE:[]\n'
+        b'bundled_of {"base":"B","dateCosts":[]} -> compiled:B\n'
+        b'bundled_of {"base":"B"} -> none\n'
+        b'bundled_of {"dateCosts":[]} -> none\n'
+        b'bundled_of {"base":3,"dateCosts":[]} -> none\n'
+        b'bundled_of [] -> none\n'
+        b'decode raw -> 1:acme(m1+m2)\n'
+        b'decode raw bad -> none\n'
+        b'decode raw empty-obj -> 0:\n'
+        b'decode gzip badb64 -> none\n'
+        b'decode compiled badbase -> none\n'
+        b'decode_compiled bad -> none\n'
+        b'shape fixture=true empty=true\n'
+        b'ensure_dir exists=true\n'
+        b'kv missing=-\n'
+        b'kv set=true get=hello kv\n'
+        b'kv overwrite=true get=second\n'
+        b'kv removed=-\n'
+        b'evict_old plain=- v7meta=- current=current\n'
+        b'evict_cache current=-\n'
+        b'meta empty=none entry empty=none load empty=none\n'
+        b'load invalid=none evicted=-\n'
+        b'load file-mode=none\n'
+        b'write_meta memory=true stored=2000\n'
+        b'refresh fresh=skipped\n'
+        b'read_file -> 1:acme(m1+m2)\n'
+        b'read_file missing -> none\n'
+        b'read_file bad -> none\n'
+        b'snapshot -> 1:acme(m1+m2) again -> 1:acme(m1+m2)\n'
+        b'snapshot disabled -> none none -> none\n'
+        b'pending empty -> none\n'
+        b'pending -> 1:acme(m1+m2) again -> none\n'
+        b'populate empty -> 0:\n'
+        b'populate bundled -> 1:acme(m1+m2)\n'
+        b'populate file -> 1:acme(m1+m2)\n'
+        b'populate file-missing-bundled -> 1:acme(m1+m2)\n'
+        b'populate pending -> 1:acme(m1+m2)\n'
+        b'get first -> 1:acme(m1+m2)\n'
+        b'get cached -> 1:acme(m1+m2)\n'
+        b'get after-invalidate -> 1:acme(m1+m2)\n'
+        b'release pending=false bundled_cache=false\n'
     ),
 }
 
