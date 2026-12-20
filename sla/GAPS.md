@@ -3119,3 +3119,61 @@ harness section splits brought every function under the
 guard (h_upd_metadata 4989 is closest, unit ~255k SA lines).
 Behavior-neutral; shared deep-copy helpers (G9) would restore
 the original single-function shape.
+## ADnext-provider_openai-1. Provider_error classify face injected
+
+lib/provider_openai.ml classify delegates the decision to
+Provider_error.classify_provider_failure / problem_of_reason
+(lib/provider_error.ml, not ported as a crate). The SLA port
+injects the reason's problem/code/retry_after_ms through
+PoPeScript; the wiring (http context build with lowercased
+headers, caller-code fallback, raw-body retention, with_http
+status precedence) is ported. The oracle stub
+(provider_error_stub.ml) carries the http_context/reason record
+shapes verbatim and scripts the same reason; the recorded
+classify_provider_failure arguments are printed on both sides.
+
+## ADnext-provider_openai-2. Ai_core/Turn faces mirrored locally
+
+Ai_core.Media (source/asset/inline + base64_encode),
+Ai_core.Content_part, Ai_core.Cache_policy (whole placement
+logic), and Turn (finish/usage/event, reported_billing,
+with_raw/raw_of_payload) are mirrored in
+sla/crates/provider_openai/src/provider_openai.sla (PoAsset/
+PoPart/po_cache_*/PoUsage/PoFinish/PoEvent) because ai_core and
+turn have no crates yet. The oracle compiles verbatim
+extractions (ai_core_stub.ml: lib/ai_core.ml 164-500,
+1542-1936, 1940-2350; turn_stub.ml: lib/turn.ml 8-175).
+Media faces not reached by provider_openai (make/image/
+source_to_json etc.) are not mirrored in SLA. Cache_policy
+Namespace tool entries are not mirrored (provider_openai only
+constructs Tool entries); count/mark/manual logic for the Tool
+shape is complete. When ai_core/turn land as crates, delete the
+mirrors and align.
+
+## ADnext-provider_openai-3. Stream framing whole-body mirror
+
+Stream.parse_all (lib/stream.ml) is mirrored as po_parse_all:
+whole-body feed+finish with include_done, BOM strip, CR/LF/CRLF
+lines, comment/event/id/retry handling, dispatch dropping
+data=""/"null"/": keepalive", [DONE] retention, default
+terminal sniffing (done/responses/cohere/google shapes), and
+the 64MiB line/event caps as raised flags. Chunked feed,
+named-event filters, and custom terminal predicates are not
+mirrored (provider_openai only calls parse_all ~include_done).
+Stream.Json.parse_opt is the provider_zai_venice mirror
+(po_parse_json_opt). The oracle runs the real lib/stream.ml.
+
+## ADnext-provider_openai-4. failwith modeled as raised flags
+
+lower_media_part / lower_message / body raise Failure with the
+original wording (inline-media, unsupported media type,
+assistant content, effort updates, tool-choice name). SLA has
+no exceptions, so PoJsonResult.raised/message model them;
+AfText.raised from af_to_raw propagates the same way. Message
+texts are byte-identical, including the multi-space
+continuation literals. Representation mappings: float options
+are u64 bit patterns (G6, Option<f64> is outside the subset),
+message/part/policy/explicit variants are kind-tagged structs,
+cache_markers returns a None per message when the writer is
+off (OCaml returns an empty assoc list; body observation is
+identical).
