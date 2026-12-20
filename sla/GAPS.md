@@ -4064,3 +4064,51 @@ objdiff has NOT run locally (no bear SA build here; the
 script's native leg is written with the raise above and
 8-chunk object build, mcp precedent) and is pending
 xiaomao's bear SA rerun. This is WIP, not PASS.
+
+## AD4-ai_loop-1. Host-injected closure faces
+
+lib/ai_loop.ml closures (request declarable/placeable,
+loop_tool execute/to_model_output/output_valid, run_loop
+until, map_tool_updates f) are scripted mode tags +
+parameters in the SLA crate; the oracle scripts the same
+modes. Ai_http_runtime.is_tool_result_value /
+default_tool_result_value (the only Ai_http_runtime
+functions ai_loop calls) are local helpers with verbatim
+logic; the oracle uses ai_http_runtime_stub.ml copied
+verbatim. No network/clock/randomness on either side.
+
+## AD4-ai_loop-2. Representation
+
+Float-option meters carry u64 IEEE-754 bits (Option<f64>
+outside the subset). Large records (message / request /
+response / event / collected / loop outcome / step input /
+plan step) are single-slot JsonG wrappers with positional
+Arr slots (Null = absent option, wrapped where Null is a
+value); accessors decode the exact OCaml values. This
+avoids the wide-struct copy expansion that blew fn-size
+on acp/mcp (unit 662827 SA lines).
+
+## AD4-ai_loop-3. fn-size raise 7000
+
+5 functions over fn-size 5000, max h_sc_add_usage_full
+6475 (al_loop_init 6459, al_plan_marker 6026,
+al_exec_value 5412, al_collect_init 5088); crate-level
+--fn-size-error 7000 in run_ai_loop_objdiff.sh (acp
+precedent), pending xiaomao ruling or a split round.
+al_add_usage (6052) was split under the limit this round.
+
+## AD4-ai_loop-4. Verification state; native pending
+
+Oracle 136 lines (8 sections: constructors, pending,
+usage, collect, plan, validate, loop, text), two runs
+byte-identical. dump-sa passes (unit above). JS
+differential 136/136 lines 0 diff after fixing two
+half-finished-port bugs found by the diff (cost bits
+decoded from the Number slot as Text -> 0; collect
+content appended then reversed). Node prints all 136
+lines then is OOM-killed during exit cleanup on this VM;
+the script warns and the diff is the JS verdict. Native
+objdiff has NOT run locally (no bear SA build here;
+script native leg written with the 7000 raise, 8-chunk
+object build) and is pending xiaomao's bear SA rerun.
+WIP, not PASS.
