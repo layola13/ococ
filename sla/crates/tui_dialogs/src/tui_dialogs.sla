@@ -2797,6 +2797,22 @@ fn td_setting_change(theme_names: Option<Vec<Str>>, stored: Option<TdSettingValu
                                 Option::Some(min_bits) => {
                                     match setting.max_bits {
                                         Option::Some(max_bits) => {
+                                            // NaN value: OCaml
+                                            // value +. dir *. step
+                                            // quiets the NaN keeping
+                                            // sign+payload (nan is
+                                            // 7ff0..001, result
+                                            // 7ff8..001) and
+                                            // Float.min/max pass NaN
+                                            // through; next != value
+                                            // so it is always Some.
+                                            // SA f64 add canonicalizes
+                                            // the payload to 0, so
+                                            // mirror the bit result.
+                                            if ((bits >> 52) & 2047) == 2047
+                                                && (bits & 4503599627370495) != 0 {
+                                                return Option::Some(TdSettingValue::TdSNumber(bits | 2251799813685248));
+                                            };
                                             let value: f64 = f64_from_bits(bits);
                                             let step: f64 = f64_from_bits(step_bits);
                                             let min_value: f64 = f64_from_bits(min_bits);
