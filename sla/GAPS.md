@@ -5135,3 +5135,44 @@ shapes (string lengths and parsed caps); SLA i64 arithmetic
 matches everywhere else. The matcher's all-results
 backtracking has the same complexity profile as the
 original.
+## AE5-schema_contracts-1 host surface injection (schema_contracts)
+
+schema_contracts is pure JSON-in/JSON-out except
+workspace_id_create, which calls
+Message.Identifier.ascending (wall-clock time plus random).
+The port injects that identifier text:
+sc_workspace_id_create(ascending) applies the original
+"wrk_" ^ id. The differential checks the shape against the
+real call on the oracle side (prefix, length 30,
+is_workspace_id) rather than an exact value. Json.t is the
+json crate's JsonT (jsonm_parse = Json.parse, including
+JSONC comments/trailing commas/BOM and duplicate-key
+dedup; parse error detail is not observed by this module,
+go_refusal_decode only distinguishes Ok/Error).
+Model_ref.parse reuses the model_ref crate; only its
+Ok/Error decision is observed, as in the original.
+
+## AE5-schema_contracts-2 representations and float parsing (schema_contracts)
+
+Variants are kind-tagged structs (AutomationTarget kind
+0/1); record options are has_<f> + <f> pairs
+(EventDefinition.durable, GoRefusal fields);
+(string * event_definition) lists are Vec<ScEventEntry>
+(event_latest's accumulator keys are unique by
+construction, so removing every matching entry equals the
+original List.remove_assoc). token_usage floats and
+resumes_at_ms are u64 f64 bit patterns (no f64 struct
+fields / Option<f64> in the SLA subset); parse_iso_ms
+returns Option<u64> bits. Json.as_int is a local helper
+over a local float_of_string (underscores stripped,
+leading isspace, sign, inf/infinity/nan[(...)]
+case-insensitive, hex floats, decimal via the json
+crate's jsone_parse_number_bits, doubled exponent sign
+rejected as in OCaml): correctly-rounded strtod edge
+cases with sub-ulp mantissa tails (decimal or hex) can
+differ from OCaml's float_of_string in the last ulp,
+which can only flip as_int at exact integer boundaries.
+NaN bit patterns are normalized in the differential
+(token_usage_total); parse_iso_ms's int_of_string fields
+(sign, 0x/0o/0b prefixes, interior underscores) are
+reproduced exactly for the substring lengths it reads.

@@ -225,4 +225,5 @@ members = [
   "stats_debug",
   "instructions",
   "media_limit",
+  "schema_contracts",
 ]
