@@ -15,16 +15,84 @@
 # mirrors the same state into TnHost. Native build-asm is
 # pending bear SA release: this script is written and
 # oracle/dump-sa verified, but the native leg has not been
-# run (WIP, not PASS).
+# run (WIP, not PASS). ORACLE_ONLY=1 runs just the oracle
+# leg (893 lines) and stops before dump-sa/native. The
+# OCaml toolchain + notty/uutf native archives are probed
+# across the known runner layouts (see discovery below);
+# OCAMLOPT/OCAMLLIB/NOTTY_DIR/UUTF_DIR override.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/tui_notty"
 EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-ad3/tui_notty}"
-HOME_TC="$HOME/workspace/toolchain/root/usr"
-OCAMLOPT="${OCAMLOPT:-$HOME_TC/bin/ocamlopt.opt}"
+# Toolchain discovery (portable across runners). This is the
+# only AD3 crate whose oracle links the real Notty native
+# archives, so it cannot assume one machine's layout:
+#  - explicit OCAMLOPT / OCAMLLIB / NOTTY_DIR / UUTF_DIR win;
+#  - OCAMLOPT is derived from OCAMLC when the runner only
+#    exports the bytecode compiler (the other crates' knob);
+#  - otherwise probe the known prefixes in order, accepting
+#    ocamlopt.opt or ocamlopt and both library layouts
+#    (<prefix>/lib/ocaml/notty, toolchain tarball style, and
+#    <prefix>/lib/notty, opam switch style). A candidate is
+#    usable only if notty.cmxa and uutf.cmxa are present.
+# uucp is NOT required: notty.cmxa vendors Notty_uucp and
+# nothing here links uucp.cmxa, so its -I is added only
+# when the directory exists.
 TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}"
-export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
+find_pkg_dir() { # $1=pkg $2=archive; echoes dir or nothing
+  local pkg="$1" arc="$2" base
+  for base in ${OCAMLLIB:+"$OCAMLLIB" "$(dirname "$OCAMLLIB")"} \
+      "$HOME/workspace/toolchain/root/usr/lib/ocaml" \
+      "$HOME/workspace/toolchain/root/usr/lib" \
+      "$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml" \
+      "$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib" \
+      "$HOME/workspace/lion-relay/opam-root/lion-4.14.1/lib/ocaml" \
+      "$HOME/workspace/lion-relay/opam-root/lion-4.14.1/lib"; do
+    if [ -f "$base/$pkg/$arc" ]; then echo "$base/$pkg"; return 0; fi
+  done
+  return 1
+}
+if [ -z "${OCAMLOPT:-}" ] && [ -n "${OCAMLC:-}" ]; then
+  ocamlc_dir="$(dirname "$OCAMLC")"
+  for cand in "$ocamlc_dir/ocamlopt.opt" "$ocamlc_dir/ocamlopt"; do
+    if [ -x "$cand" ]; then OCAMLOPT="$cand"; break; fi
+  done
+fi
+if [ -z "${OCAMLOPT:-}" ]; then
+  for prefix in "$HOME/workspace/toolchain/root/usr" \
+      "$HOME/workspace/toolchain-ocaml-4.14.1/root/usr" \
+      "$HOME/workspace/lion-relay/opam-root/lion-4.14.1"; do
+    for cand in "$prefix/bin/ocamlopt.opt" "$prefix/bin/ocamlopt"; do
+      if [ -x "$cand" ]; then OCAMLOPT="$cand"; break 2; fi
+    done
+  done
+fi
+if [ -z "${OCAMLOPT:-}" ]; then
+  OCAMLOPT="$(command -v ocamlopt.opt || command -v ocamlopt || true)"
+fi
+if [ -z "${OCAMLLIB:-}" ] && [ -n "${OCAMLOPT:-}" ]; then
+  # stdlib sits at <prefix>/lib/ocaml for every layout above
+  cand_lib="$(dirname "$(dirname "$OCAMLOPT")")/lib/ocaml"
+  if [ -f "$cand_lib/unix.cmxa" ]; then OCAMLLIB="$cand_lib"; fi
+fi
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+NOTTY_DIR="${NOTTY_DIR:-$(find_pkg_dir notty notty.cmxa || true)}"
+UUTF_DIR="${UUTF_DIR:-$(find_pkg_dir uutf uutf.cmxa || true)}"
+UUCP_DIR="${UUCP_DIR:-$(find_pkg_dir uucp uucp.cmxa || true)}"
+if [ -z "${OCAMLOPT:-}" ] || [ ! -x "$OCAMLOPT" ] \
+   || [ -z "$NOTTY_DIR" ] || [ -z "$UUTF_DIR" ]; then
+  echo "ORACLE TOOLCHAIN NOT FOUND" >&2
+  echo "  OCAMLOPT=${OCAMLOPT:-<unset>} OCAMLLIB=$OCAMLLIB" >&2
+  echo "  NOTTY_DIR=${NOTTY_DIR:-<not found>} UUTF_DIR=${UUTF_DIR:-<not found>}" >&2
+  echo "  probed: ~/workspace/toolchain, ~/workspace/toolchain-ocaml-4.14.1," >&2
+  echo "          ~/workspace/lion-relay/opam-root/lion-4.14.1, PATH" >&2
+  echo "  set OCAMLOPT/OCAMLLIB (and NOTTY_DIR/UUTF_DIR if the" >&2
+  echo "  notty/uutf native archives live elsewhere) and rerun" >&2
+  exit 1
+fi
+UUCP_I=()
+if [ -n "$UUCP_DIR" ]; then UUCP_I=(-I "$UUCP_DIR"); fi
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
 export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/sci_local}"
 export TN_RESTORE_LOG="$EVIDENCE/tui_notty_restore_log.txt"
@@ -44,8 +112,9 @@ cp "$CRATE/tests/tui_dialog_stub.ml" "$WORK/tui_dialog.ml"
 cp "$CRATE/tests/notty_unix_stub.ml" "$WORK/notty_unix.ml"
 cp "$CRATE/tests/term_restore_stubs.c" "$WORK/"
 cp "$CRATE/tests/tui_notty_oracle.ml" "$WORK/"
-timeout 120 "$OCAMLOPT" -I "$WORK" -I "$OCAMLLIB/notty" \
-  -I "$OCAMLLIB/uutf" -I "$OCAMLLIB/uucp" -o "$WORK/oracle" \
+step "oracle toolchain: $OCAMLOPT OCAMLLIB=$OCAMLLIB notty=$NOTTY_DIR uutf=$UUTF_DIR"
+timeout 120 "$OCAMLOPT" -I "$WORK" -I "$NOTTY_DIR" \
+  -I "$UUTF_DIR" "${UUCP_I[@]}" -o "$WORK/oracle" \
   unix.cmxa uutf.cmxa notty.cmxa \
   "$WORK/message.ml" "$WORK/session.ml" "$WORK/tui_theme.ml" \
   "$WORK/tui_util.ml" "$WORK/notty_unix.ml" "$WORK/tui.ml" \
@@ -133,6 +202,10 @@ TN_RESTORE_FAIL=both timeout 120 "$WORK/oracle" restorefail \
   >> "$EVIDENCE/tui_notty_ocaml.txt" \
   2>> "$EVIDENCE/tui_notty_oracle_err.log" || exit 1
 step "oracle lines: $(wc -l < "$EVIDENCE/tui_notty_ocaml.txt")"
+if [ "${ORACLE_ONLY:-}" = "1" ]; then
+  echo "ORACLE_ONLY: oracle leg done, native leg skipped (pending bear SA)"
+  exit 0
+fi
 
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tui_notty_harness.sla" \
