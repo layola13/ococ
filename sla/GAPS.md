@@ -2801,3 +2801,69 @@ but the native f64 roundtrip quiets/drops the payload, so
 printed NaN bit patterns differ (0x7ff8000000000000) while
 all display/change decisions match. Differential diff is
 confined to NaN payload lines.
+
+## AD1. prompt_attach host effects injected via PaHost (batch AD)
+
+lib/prompt_attach.ml is mostly host effects (Unix.stat/open/
+rename/readdir/remove/mkdir/utimes, Sys.getcwd/getenv,
+gettimeofday, getpid/Random, process spawn for clipboard).
+The SLA port injects them through PaHost: cwd, a virtual
+filesystem (kind/content/stat-size/mtime/readable/writable per
+entry; tombstone deletion), PATH env (+unset flag), wall clock
+in whole seconds, pid + Random.int result, and scripted
+run_capture outcomes per exact argv (last scripted wins).
+The oracle runs the real module against a real tree and real
+clipboard scripts; the harness mirrors the same state.
+Unmodeled corners: permission failures beyond the
+readable/writable flags (oracle runs as root, so chmod-based
+unreadable files cannot be exercised; directory/missing
+equivalents cover the same branches), symlink/hardlink
+identity, getcwd failure, readdir order (prune outcome is
+order-independent; FS dumps sort), sub-second mtime/clock
+(prune compares whole seconds with margin cases), temp-file
+name collision with a pre-existing directory at the exact
+pid/rand name, and run_capture timing races (timeout/kill and
+the 20MB cap are modeled as outcomes, not wall-clock).
+
+## AD2. Tui_input types mirrored locally (batch AD, prompt_attach)
+
+tui_input is not ported as a crate yet; prompt_attach carries
+PaMode/PaPasted/PaMention/PaFileChip/PaHistoryEntry mirrors of
+lib/tui_input.ml lines 23-56 plus max_history_entries=50. The
+oracle compiles those lines verbatim as tui_input_stub.ml.
+When tui_input lands, delete the mirrors and align.
+
+## AD3. Escaping exceptions modeled as raised flags (batch AD, prompt_attach)
+
+int_of_string Failure inside entry_of_json (and through
+parse_history/load_history) and End_of_file from a short read
+inside prune_prompt_media escape the original. SLA has no
+exceptions, so PaEntryResult.state=2 / PaEntriesResult.raised /
+pa_prune_prompt_media's bool return model them. The prune
+short-read raise cannot be produced deterministically against
+a real filesystem (file shrinking between length and read), so
+that path is modeled but not differentially covered; the
+int_of_string raises are covered (float/hex/overflow forms).
+
+## AD4. base64/sha256 faces (batch AD, prompt_attach)
+
+Tui_effects.base64 / Mime.base64_decode are mirrored locally
+as pa_base64 / pa_base64_decode (verbatim algorithms) instead
+of importing the whole tui_effects/mime crates;
+Provider_bedrock.sha256_hex the shared_cache sha256_util face.
+Oracle stubs are verbatim extractions. Json.t is the json
+crate JsonT face (json_find/jsonm_parse/jsonm_to_string;
+json.sla unchanged) and Message.json the message crate Json
+face.
+
+## AD5. prompt_attach fn-size decomposition (batch AD)
+
+By-value JsonT/PaHistoryEntry transfers put pa_entry_to_json
+(29341), pa_entry_of_json (7912), pa_append_history (6261) and
+pa_files_json (5508) over the 5000 fn-size guard; item/loop
+helper decomposition (pa_*_item, pa_pasted_of_items,
+pa_files_of_json, pa_append_trim, pa_kept_chips) plus harness
+section splits brought every function under the guard
+(pa_entry_top_fields 4988 is closest). Behavior-neutral;
+shared deep-copy helpers (G9) would restore the original
+single-function shape.
