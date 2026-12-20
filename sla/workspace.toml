@@ -223,4 +223,5 @@ members = [
   "shell_analysis",
   "snapshot",
   "stats_debug",
+  "instructions",
 ]

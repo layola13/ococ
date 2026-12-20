@@ -5061,3 +5061,37 @@ stable insertion sort. Raises the original can produce
 outside these faces (e.g. List.nth on a negative calendar
 month from out-of-range activity dates) are not modeled;
 inputs are the module's reachable shapes.
+## AE4-instructions-1 host surface injection (instructions)
+
+instructions' filesystem (Unix.stat/read_bytes/Sys.readdir/
+Sys.is_directory/Sys.file_exists/Unix.realpath/Sys.getcwd),
+fetch_remote, pull and authorize callbacks are injected as
+the InHost table (lstat nodes with stat/read error classes,
+readdir tables in host order, realpath successes with the
+normalize fallback, fetch/pull tables, authorize queue +
+call log). Global_paths.join and Config_discovery.normalize
+are local exact copies; Tool_edit.file_diff,
+Permission.evaluate, Provider_bedrock.sha256_hex,
+float_of_string_opt / Printf "%g" / "%.15g" reuse the
+tool_edit, permission, shared_cache, form_elicitation and
+free_models crates. The differential oracle builds the same
+tree on a real filesystem, including symlinks, a FIFO, an
+oversize file and an ENAMETOOLONG Unavailable path.
+
+## AE4-instructions-2 globals, closures and exceptions (instructions)
+
+origin_versions and yaml_anchors are explicit threaded
+tables (parse_markdown clears the anchor table it is
+given). make_source / list_update closures become dispatch
+kinds: the skill/reference/MCP guidance sources decode and
+render for real; a generic source carries scripted
+decode/render tables keyed by canonical JSON and the port
+applies the original decode branching and empty-render
+checks over them. Duplicate_instruction_key,
+Instruction_initialization_blocked, Empty_instruction_render,
+Filename.chop_suffix Invalid_argument and the sexagesimal
+float_of_string Failure are raised flags / InYaml kind 8 on
+result structs instead of exceptions. NaN bit patterns
+canonicalize through f64 arithmetic (the differential
+normalizes NaN); YOther is never constructed by the
+original and exists only as a kind tag.
