@@ -2733,3 +2733,71 @@ decoded by the lowering functions; a pre-lowered chat message
 containing those marker fields would be misclassified. Missing
 json-crate helpers are local to this crate; `json.sla` is
 unchanged.
+
+## AD1. Tui_dialog/Tui_theme/Tui not ported (batch AD, tui_dialogs)
+
+SLA side mirrors locally the closure tui_dialogs reaches:
+Tui_dialog create/make_item/group_order/visible_options/
+footer_cells/dialog_width/dialog_inset/key, Tui_theme
+default+light four panel fields (text_base/text_muted/
+dialog_background_base/dialog_background_raised_high) and
+style, Tui.text_width/truncate over Tui_util string_width/
+take_width with verbatim range tables generated from
+lib/tui_util.ml. The oracle drives real lib/tui_dialogs.ml
+with real tui_theme/tui_util/fuzzy/fuzzy_accents and
+verbatim-extraction stubs for Tui/Tui_dialog. A custom
+theme is modeled by its four panel fields only; other
+theme tokens are not mirrored.
+
+## AD2. setting.format callback modeled as kind (batch AD, tui_dialogs)
+
+TdFormatKind has exactly the three registry format
+functions (%.2f, %g ms, %d%% of round(v*100)) plus none.
+Arbitrary format closures cannot be represented; the
+differential identifies registry closures by probing and
+covers a custom-format setting's display as the constant
+its closure returns.
+
+## AD3. config_dialog stored callback as association list (batch AD, tui_dialogs)
+
+The stored callback is modeled as Vec<TdStored> keyed by
+setting_id (first match wins, missing/None means no stored
+value); the oracle stub closes over the same association
+list. Host config persistence itself is not modeled.
+
+## AD4. visible_options fuzzy-filter branch not mirrored (batch AD, tui_dialogs)
+
+tui_dialogs-created states always have filter="" and this
+module has no step function mutating it, so the Fuzzy.go
+branches of visible_options are unreachable here and not
+mirrored; td_visible_options with filter!="" returns the
+ordered enabled list. The oracle stub keeps the real fuzzy
+branch (real fuzzy.ml) but the harness never reaches it.
+
+## AD5. Volume percent int_of_float domain (batch AD, tui_dialogs)
+
+%d%% of Float.round(v*100) is mirrored including the
+probed OCaml int_of_float overflow result 0 for
+huge/inf/nan stored values (|v*100| >= 2^62 yields 0;
+OCaml int_of_float overflow is platform-defined, so other
+platforms may differ). %.2f and %g spell inf/nan as C
+printf.
+
+## AD6. theme_names sort stability (batch AD, tui_dialogs)
+
+setting_change sorts theme names by lowercase_ascii with
+OCaml List.sort (not stable); the SLA side uses a stable
+insertion sort. Names equal under lowercasing may order
+differently; differentially covered with duplicate names
+(identical strings, so order is unobservable there).
+
+## AD7. NaN payload bits (batch AD, tui_dialogs)
+
+OCaml's `nan` constant has bits 0x7ff0000000000001 and
+Float.min/max propagate NaN yielding 0x7ff8000000000001 in
+setting_change; the SLA side propagates NaN through
+td_float_min/max (matching OCaml Float.min/max semantics)
+but the native f64 roundtrip quiets/drops the payload, so
+printed NaN bit patterns differ (0x7ff8000000000000) while
+all display/change decisions match. Differential diff is
+confined to NaN payload lines.
