@@ -1,0 +1,2058 @@
+// Blob_store -- SLA port of lib/blob_store.ml (709 lines):
+// content-addressed blob files under <data>/blobs/<sha256> plus
+// blob_v2 rows, anchor-cursor listing, reference-checked
+// removal, and released-hash reclaim.
+//
+// Representation / host-injection mapping (behavior identical
+// for the modeled surface; see sla/GAPS.md ADnext-blob_store-*):
+//   - OCaml string -> Str (str_util). Lists -> Vec, order kept.
+//     Optional arguments -> Option parameters. Json.t -> JsonT
+//     (json crate json_find/jsonm_parse/jsonm_to_string;
+//     json.sla unchanged). Mime.detect_media_type ->
+//     mime_detect_media_type (mime crate).
+//     Provider_bedrock.sha256_hex -> sha256_hex (shared_cache
+//     sha256_util face, same algorithm/output).
+//   - Host effects are injected through BsHost: a virtual
+//     filesystem (Sys.file_exists, Unix.mkdir/chmod/rename,
+//     Sys.remove, exclusive part-file write + fsync, ranged
+//     read), the Sqlite_store face as an in-memory
+//     blob_v2/blob_ref_v2 store that interprets the exact SQL
+//     text this module builds (every statement is logged),
+//     scripted Identifier.descending suffixes, a scripted
+//     now_ms clock, and one-shot failure knobs for the DB
+//     Error results. The differential oracle runs the real
+//     module against a real directory tree with stub faces
+//     mirroring this host (sqlite_store_stub.ml is the same
+//     SQL interpreter; message_stub.ml scripts identifiers).
+//   - The module-global released set / reclaim thread live in
+//     BsHost (released, reclaim_started); bs_release records
+//     and marks the thread started but does not spawn the 5s
+//     loop -- bs_flush_released is the reclaim pass, exactly
+//     like the original flush_released. Mutexes are no-ops in
+//     the single-threaded model.
+//   - Escaping exceptions are modeled as raised flags:
+//     int_of_string Failure / Bytes.create Invalid_argument
+//     inside bs_content, and the Exit raised out of bs_reclaim
+//     when its hash query fails inside the transaction (the
+//     original transaction re-raises, so the hash is NOT
+//     re-added and later hashes are not processed).
+
+@import "../../str_util/src/str_util.sla"
+@import "../../json/src/json.sla"
+@import "../../mime/src/mime.sla"
+@import "../../shared_cache/src/sha256_util.sla"
+
+// ---------- types (lib/blob_store.ml:11-15, 138-151, 384-390) ----------
+
+enum BsError {
+    BsNotFound(Str),
+    BsInUse(Str),
+    BsInvalidCursor,
+    BsUnavailable(Str),
+}
+
+struct BsRow {
+    id: Str,
+    session_id: Option<Str>,
+    hash: Str,
+    mime: Str,
+    bytes: Str,
+    name: Option<Str>,
+    width: Option<Str>,
+    height: Option<Str>,
+    duration_ms: Option<Str>,
+    metadata: Option<Str>,
+    created: Str,
+    updated: Str,
+}
+
+struct BsAnchor {
+    session_id: Option<Str>,
+    mime: Option<Str>,
+    time: Str,
+    id: Str,
+    previous: bool,
+}
+
+// Result shapes (OCaml result/option returns).
+enum BsInfoResult {
+    BsOkInfo(JsonT),
+    BsErrInfo(BsError),
+}
+
+enum BsStrResult {
+    BsOkStr(Str),
+    BsErrStr(BsError),
+}
+
+enum BsUnitResult {
+    BsOkUnit,
+    BsErrUnit(BsError),
+}
+
+struct BsListOk {
+    infos: Vec<JsonT>,
+    previous_cursor: Option<Str>,
+    next_cursor: Option<Str>,
+}
+
+enum BsListResult {
+    BsOkList(BsListOk),
+    BsErrList(BsError),
+}
+
+struct BsContentOk {
+    row: BsRow,
+    bytes: Str,
+}
+
+// state: 0 = Ok, 1 = Error, 2 = raised (escaping exception).
+struct BsContentResult {
+    state: i64,
+    ok: Option<BsContentOk>,
+    error: Option<BsError>,
+}
+
+enum BsAnchorResult {
+    BsOkAnchor(BsAnchor),
+    BsErrAnchor(BsError),
+}
+
+// ---------- host model ----------
+
+// Virtual file: kind 0=regular 1=directory, -1=tombstone.
+// mode is the permission bits (0o777 mask) so chmod effects
+// are observable exactly like stat in the oracle.
+struct BsFsEntry {
+    path: Str,
+    kind: i64,
+    content: Str,
+    mode: i64,
+}
+
+// One blob_v2 row as the DB face sees it: 12 nullable columns
+// in Blob_store.columns order.
+struct BsDbRow {
+    fields: Vec<Option<Str>>,
+}
+
+struct BsHost {
+    files: Vec<BsFsEntry>,
+    rows: Vec<BsDbRow>,
+    refs: Vec<Str>,
+    in_transaction: bool,
+    snap_rows: Vec<BsDbRow>,
+    snap_refs: Vec<Str>,
+    fail_exec: Option<Str>,
+    fail_query: Option<Str>,
+    fail_query_skip: i64,
+    fail_begin: Option<Str>,
+    fail_commit: Option<Str>,
+    now_ms: i64,
+    id_seq: Vec<Str>,
+    id_pos: i64,
+    log: Vec<Str>,
+    released: Vec<Str>,
+    reclaim_started: bool,
+    rename_race: bool,
+}
+
+fn bs_host_new() -> BsHost {
+    return BsHost {
+        files: Vec::new(),
+        rows: Vec::new(),
+        refs: Vec::new(),
+        in_transaction: false,
+        snap_rows: Vec::new(),
+        snap_refs: Vec::new(),
+        fail_exec: None,
+        fail_query: None,
+        fail_query_skip: 0,
+        fail_begin: None,
+        fail_commit: None,
+        now_ms: 0,
+        id_seq: Vec::new(),
+        id_pos: 0,
+        log: Vec::new(),
+        released: Vec::new(),
+        reclaim_started: false,
+        rename_race: false,
+    };
+}
+
+// ---------- small string helpers ----------
+
+fn bs_s(s: string) -> Str { return str_from_string(s); }
+fn bs_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn bs_cat3(a: Str, b: Str, c: Str) -> Str { return str_cat(str_cat(a, b), c); }
+fn bs_len(s: Str) -> i64 { return s.len as i64; }
+fn bs_byte(s: Str, i: i64) -> i64 { return str_byte(s, i as u64); }
+fn bs_sub(s: Str, start: i64, count: i64) -> Str {
+    return str_sub(s, start as u64, count as u64);
+}
+fn bs_slice(s: Str, start: i64, stop: i64) -> Str {
+    return str_sub(s, start as u64, (stop - start) as u64);
+}
+
+fn bs_starts(s: Str, prefix: Str) -> bool {
+    if s.len < prefix.len { return false; };
+    return str_equal(bs_sub(s, 0, bs_len(prefix)), prefix);
+}
+
+fn bs_contains(hay: Str, needle: Str) -> bool {
+    let h: i64 = bs_len(hay);
+    let n: i64 = bs_len(needle);
+    if n == 0 { return true; };
+    let i: i64 = 0;
+    let found: bool = false;
+    while i + n <= h && !found {
+        if str_equal(bs_sub(hay, i, n), needle) { found = true; };
+        i = i + 1;
+    }
+    return found;
+}
+
+// String.compare (byte-wise, shorter-is-smaller on prefix).
+fn bs_str_compare(a: Str, b: Str) -> i64 {
+    let n: i64 = bs_len(a);
+    if bs_len(b) < n { n = bs_len(b); };
+    let i: i64 = 0;
+    while i < n {
+        let x: i64 = bs_byte(a, i);
+        let y: i64 = bs_byte(b, i);
+        if x != y { return x - y; };
+        i = i + 1;
+    }
+    return bs_len(a) - bs_len(b);
+}
+
+fn bs_i64_str(v: i64) -> Str {
+    if v == 0 { return bs_s("0"); };
+    let neg: bool = v < 0;
+    let n: u64 = 0;
+    if neg { n = (0 - v) as u64; } else { n = v as u64; };
+    let digits: Vec<u8> = Vec::new();
+    while n > 0 {
+        digits.push((48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45 as u8); };
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+fn bs_split_on_char(sep: i64, s: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let n: i64 = bs_len(s);
+    let start: i64 = 0;
+    let i: i64 = 0;
+    while i < n {
+        if bs_byte(s, i) == sep {
+            out.push(bs_slice(s, start, i));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    out.push(bs_slice(s, start, n));
+    return out;
+}
+
+fn bs_rindex(s: Str, c: i64) -> i64 {
+    let i: i64 = bs_len(s) - 1;
+    let found: i64 = -1;
+    while i >= 0 && found < 0 {
+        if bs_byte(s, i) == c { found = i; };
+        i = i - 1;
+    }
+    return found;
+}
+
+fn bs_index(s: Str, c: i64) -> i64 {
+    let i: i64 = 0;
+    let found: i64 = -1;
+    while i < bs_len(s) && found < 0 {
+        if bs_byte(s, i) == c { found = i; };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn bs_trim_spaces(s: Str) -> Str {
+    let n: i64 = bs_len(s);
+    let a: i64 = 0;
+    let b: i64 = n;
+    while a < n && bs_byte(s, a) == 32 { a = a + 1; };
+    while b > a && bs_byte(s, b - 1) == 32 { b = b - 1; };
+    return bs_slice(s, a, b);
+}
+
+fn bs_lower_byte(c: i64) -> i64 {
+    if c >= 65 && c <= 90 { return c + 32; };
+    return c;
+}
+
+// OCaml int_of_string_opt (63-bit int): optional sign, decimal
+// or 0x/0o/0b, underscores after the first digit.
+fn bs_digit_value(c: i64) -> i64 {
+    if c >= 48 && c <= 57 { return c - 48; };
+    if c >= 97 && c <= 122 { return c - 87; };
+    if c >= 65 && c <= 90 { return c - 55; };
+    return -1;
+}
+
+fn bs_int_of_string_opt(s: Str) -> Option<i64> {
+    let n: i64 = bs_len(s);
+    if n == 0 { return None; };
+    let i: i64 = 0;
+    let neg: bool = false;
+    if bs_byte(s, 0) == 45 { neg = true; i = 1; }
+    else if bs_byte(s, 0) == 43 { i = 1; };
+    if i >= n { return None; };
+    let base: i64 = 10;
+    if i + 1 < n && bs_byte(s, i) == 48 {
+        let p: i64 = bs_lower_byte(bs_byte(s, i + 1));
+        if p == 120 { base = 16; i = i + 2; }
+        else if p == 111 { base = 8; i = i + 2; }
+        else if p == 98 { base = 2; i = i + 2; };
+    };
+    if i >= n { return None; };
+    let first: i64 = bs_digit_value(bs_byte(s, i));
+    if first < 0 || first >= base { return None; };
+    let acc: u64 = 0;
+    let bad: bool = false;
+    while i < n && !bad {
+        let c: i64 = bs_byte(s, i);
+        if c == 95 {
+            i = i + 1;
+        } else {
+            let d: i64 = bs_digit_value(c);
+            if d < 0 || d >= base {
+                bad = true;
+            } else {
+                let limit: u64 = 9223372036854775807;
+                if acc > (limit - (d as u64)) / (base as u64) {
+                    bad = true;
+                } else {
+                    acc = acc * (base as u64) + (d as u64);
+                    i = i + 1;
+                };
+            };
+        };
+    }
+    if bad { return None; };
+    if base == 10 {
+        if neg {
+            if acc > 4611686018427387904 { return None; };
+            return Some(0 - (acc as i64));
+        };
+        if acc > 4611686018427387903 { return None; };
+        return Some(acc as i64);
+    };
+    let signed: i64 = acc as i64;
+    if acc >= 4611686018427387904 {
+        signed = (acc as i64) - 9223372036854775807 - 1;
+    };
+    if neg {
+        let r: i64 = 0 - signed;
+        if r > 4611686018427387903 { r = r - 9223372036854775807 - 1; };
+        if r < 0 - 4611686018427387904 { r = r + 9223372036854775807 + 1; };
+        return Some(r);
+    };
+    return Some(signed);
+}
+
+// Int64.to_int: truncate to the 63-bit OCaml int range.
+fn bs_int_of_int64(v: i64) -> i64 {
+    // keep low 63 bits, sign-extend from bit 62.
+    let low: u64 = (v as u64) & 9223372036854775807;
+    if low >= 4611686018427387904 {
+        return (low as i64) - 9223372036854775807 - 1;
+    };
+    return low as i64;
+}
+
+// ---------- Filename (Unix) mirrors ----------
+
+fn bs_concat(dir: Str, file: Str) -> Str {
+    if dir.len == 0 { return file; };
+    if bs_byte(dir, bs_len(dir) - 1) == 47 { return bs_cat(dir, file); };
+    return bs_cat3(dir, bs_s("/"), file);
+}
+
+fn bs_dirname(path: Str) -> Str {
+    let n: i64 = bs_len(path);
+    if n == 0 { return bs_s("."); };
+    let b: i64 = n;
+    while b > 0 && bs_byte(path, b - 1) == 47 { b = b - 1; };
+    if b == 0 { return bs_s("/"); };
+    let i: i64 = bs_rindex(bs_slice(path, 0, b), 47);
+    if i < 0 { return bs_s("."); };
+    if i == 0 { return bs_s("/"); };
+    let e: i64 = i;
+    while e > 0 && bs_byte(path, e - 1) == 47 { e = e - 1; };
+    if e == 0 { return bs_s("/"); };
+    return bs_slice(path, 0, e);
+}
+
+// ---------- virtual filesystem host ops ----------
+
+fn bs_fs_index(host: &BsHost, path: Str) -> i64 {
+    let i: i64 = 0;
+    let found: i64 = -1;
+    while i < len(host.files) && found < 0 {
+        if host.files[i].kind >= 0 && str_equal(host.files[i].path, path) {
+            found = i;
+        };
+        i = i + 1;
+    }
+    return found;
+}
+
+// Sys.file_exists
+fn bs_file_exists(host: &BsHost, path: Str) -> bool {
+    return bs_fs_index(host, path) >= 0;
+}
+
+fn bs_fs_tombstone(host: &BsHost, idx: i64) {
+    let e: BsFsEntry = host.files[idx];
+    host.files[idx] = BsFsEntry {
+        path: e.path, kind: 0 - 1, content: e.content, mode: e.mode,
+    };
+}
+
+// Unix.chmod, failures ignored by callers (try ... with _ -> ()).
+fn bs_chmod(host: &BsHost, path: Str, mode: i64) {
+    let idx: i64 = bs_fs_index(host, path);
+    if idx >= 0 {
+        let e: BsFsEntry = host.files[idx];
+        host.files[idx] = BsFsEntry {
+            path: e.path, kind: e.kind, content: e.content, mode: mode,
+        };
+    };
+}
+
+// Sys.remove: removing a directory or a missing path fails and
+// is ignored by the caller.
+fn bs_remove_file(host: &BsHost, path: Str) {
+    let idx: i64 = bs_fs_index(host, path);
+    if idx >= 0 && host.files[idx].kind == 0 {
+        bs_fs_tombstone(host, idx);
+    };
+}
+
+// Unix.mkdir path 0o700: returns the Unix_error function name
+// ("mkdir") on failure, None on success. EEXIST is reported
+// separately by the caller check in bs_mkdir_p.
+fn bs_mkdir(host: &BsHost, path: Str) -> Option<Str> {
+    if bs_file_exists(host, path) { return Some(bs_s("mkdir")); };
+    let parent: Str = bs_dirname(path);
+    if !str_equal(parent, bs_s(".")) && !str_equal(parent, bs_s("/")) {
+        let pidx: i64 = bs_fs_index(host, parent);
+        if pidx < 0 || host.files[pidx].kind != 1 {
+            return Some(bs_s("mkdir"));
+        };
+    };
+    host.files.push(BsFsEntry {
+        path: path, kind: 1, content: bs_s(""), mode: 448,
+    });
+    return None;
+}
+
+// ---------- error / id / hash (lib/blob_store.ml:17-45) ----------
+
+fn bs_error_message(error: BsError) -> Str {
+    return match error {
+        BsError::BsNotFound(id) => { bs_cat(bs_s("Blob not found: "), id) },
+        BsError::BsInUse(id) => {
+            bs_cat3(bs_s("Blob "), id, bs_s(" is still referenced by a session"))
+        },
+        BsError::BsInvalidCursor => { bs_s("Invalid cursor") },
+        BsError::BsUnavailable(message) => { message }
+    };
+}
+
+fn bs_is_lower_hex(c: i64) -> bool {
+    return (c >= 48 && c <= 57) || (c >= 97 && c <= 102);
+}
+
+fn bs_is_hash(value: Str) -> bool {
+    if bs_len(value) != 64 { return false; };
+    let i: i64 = 0;
+    let ok: bool = true;
+    while i < 64 {
+        if !bs_is_lower_hex(bs_byte(value, i)) { ok = false; };
+        i = i + 1;
+    }
+    return ok;
+}
+
+fn bs_is_id(value: Str) -> bool {
+    if bs_len(value) != 31 { return false; };
+    if !str_equal(bs_sub(value, 0, 5), bs_s("blob_")) { return false; };
+    let i: i64 = 0;
+    let ok: bool = true;
+    while i < 12 {
+        if !bs_is_lower_hex(bs_byte(value, 5 + i)) { ok = false; };
+        i = i + 1;
+    }
+    i = 0;
+    while i < 14 {
+        let c: i64 = bs_byte(value, 17 + i);
+        let alnum: bool = (c >= 48 && c <= 57) || (c >= 97 && c <= 122)
+            || (c >= 65 && c <= 90);
+        if !alnum { ok = false; };
+        i = i + 1;
+    }
+    return ok;
+}
+
+// Message.Identifier.descending, scripted through the host.
+fn bs_create_id(host: &BsHost) -> Str {
+    let suffix: Str = bs_s("");
+    if host.id_pos < len(host.id_seq) {
+        suffix = host.id_seq[host.id_pos];
+        host.id_pos = host.id_pos + 1;
+    };
+    return bs_cat(bs_s("blob_"), suffix);
+}
+
+// ---------- mkdir_p / path / unlink / publish / write_part ----------
+
+// Returns the escaping Unix_error function name, or None.
+fn bs_mkdir_p(host: &BsHost, dir: Str) -> Option<Str> {
+    if str_equal(dir, bs_s("/")) || str_equal(dir, bs_s("."))
+        || bs_len(dir) == 0 || bs_file_exists(host, dir) {
+        return None;
+    };
+    let parent_err: Option<Str> = bs_mkdir_p(host, bs_dirname(dir));
+    match parent_err {
+        Some(message) => { return Some(message); },
+        None => {}
+    };
+    // Unix.mkdir, EEXIST ignored: an entry appearing between
+    // the check and the mkdir is success in the original.
+    if bs_file_exists(host, dir) { return None; };
+    return bs_mkdir(host, dir);
+}
+
+fn bs_path(dir: Str, hash: Str) -> Str {
+    return bs_concat(dir, hash);
+}
+
+fn bs_unlink(host: &BsHost, target: Str) {
+    bs_chmod(host, target, 384);
+    bs_remove_file(host, target);
+}
+
+// Ok = None, Error message = Some(message).
+fn bs_publish(host: &BsHost, dir: Str, part: Str, hash: Str) -> Option<Str> {
+    let target: Str = bs_path(dir, hash);
+    if bs_file_exists(host, target) {
+        bs_unlink(host, part);
+        return None;
+    };
+    bs_chmod(host, part, 256);
+    let pidx: i64 = bs_fs_index(host, part);
+    if pidx < 0 {
+        // Unix.rename raised; target still missing.
+        if bs_file_exists(host, target) {
+            bs_unlink(host, part);
+            return None;
+        };
+        return Some(bs_s("rename"));
+    };
+    if host.rename_race {
+        // Modeled race: rename fails but another write landed
+        // the same bytes first (not differentially covered).
+        host.rename_race = false;
+        let e: BsFsEntry = host.files[pidx];
+        host.files.push(BsFsEntry {
+            path: target, kind: 0, content: e.content, mode: 256,
+        });
+        bs_unlink(host, part);
+        return None;
+    };
+    let e: BsFsEntry = host.files[pidx];
+    host.files[pidx] = BsFsEntry {
+        path: target, kind: e.kind, content: e.content, mode: e.mode,
+    };
+    return None;
+}
+
+// Unix.openfile O_WRONLY|O_CREAT|O_EXCL 0o600 + write + fsync.
+// Returns the Unix_error function name on failure.
+fn bs_write_part(host: &BsHost, part: Str, bytes: Str) -> Option<Str> {
+    if bs_file_exists(host, part) { return Some(bs_s("open")); };
+    let parent: Str = bs_dirname(part);
+    if !str_equal(parent, bs_s(".")) && !str_equal(parent, bs_s("/")) {
+        let pidx: i64 = bs_fs_index(host, parent);
+        if pidx < 0 || host.files[pidx].kind != 1 {
+            return Some(bs_s("open"));
+        };
+    };
+    host.files.push(BsFsEntry {
+        path: part, kind: 0, content: bytes, mode: 384,
+    });
+    return None;
+}
+
+fn bs_unavailable(id: Str, cause: Str) -> BsError {
+    return BsError::BsUnavailable(
+        bs_cat3(bs_s("Could not store blob "), id, bs_cat(bs_s(": "), cause)));
+}
+
+// BlobStore.stage
+fn bs_stage(host: &BsHost, dir: Str, bytes: Str) -> BsStrResult {
+    let hash: Str = sha256_hex(bytes);
+    let mkdir_err: Option<Str> = bs_mkdir_p(host, dir);
+    match mkdir_err {
+        Some(message) => {
+            return BsStrResult::BsErrStr(BsError::BsUnavailable(bs_cat3(
+                bs_s("Could not store blob bytes "), hash,
+                bs_cat(bs_s(": "), message))));
+        },
+        None => {}
+    };
+    let target: Str = bs_path(dir, hash);
+    if bs_file_exists(host, target) {
+        bs_chmod(host, target, 256);
+        return BsStrResult::BsOkStr(hash);
+    };
+    let part: Str = bs_concat(dir, bs_cat(bs_create_id(host), bs_s(".part")));
+    let write_err: Option<Str> = bs_write_part(host, part, bytes);
+    let failure: Option<Str> = write_err;
+    match write_err {
+        Some(message) => { failure = Some(message); },
+        None => { failure = bs_publish(host, dir, part, hash); }
+    };
+    match failure {
+        Some(message) => {
+            bs_unlink(host, part);
+            return BsStrResult::BsErrStr(BsError::BsUnavailable(bs_cat3(
+                bs_s("Could not store blob bytes "), hash,
+                bs_cat(bs_s(": "), message))));
+        },
+        None => { return BsStrResult::BsOkStr(hash); }
+    };
+}
+
+// ---------- Sqlite_store face (host DB interpreter) ----------
+
+struct BsDbResult {
+    ok: bool,
+    error: Str,
+}
+
+struct BsQueryResult {
+    ok: bool,
+    error: Str,
+    rows: Vec<Vec<Option<Str>>>,
+}
+
+fn bs_db_ok() -> BsDbResult { return BsDbResult { ok: true, error: bs_s("") }; }
+fn bs_db_err(message: Str) -> BsDbResult {
+    return BsDbResult { ok: false, error: message };
+}
+
+fn bs_note(host: &BsHost, entry: Str) {
+    host.log.push(entry);
+}
+
+fn bs_hex_encode(s: Str) -> Str {
+    let digits: Str = bs_s("0123456789abcdef");
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < bs_len(s) {
+        let c: i64 = bs_byte(s, i);
+        out.push(bs_byte(digits, c >> 4) as u8);
+        out.push(bs_byte(digits, c & 15) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn bs_sql_text(s: Str) -> Str {
+    return bs_cat3(bs_s("CAST(x'"), bs_hex_encode(s), bs_s("' AS TEXT)"));
+}
+
+fn bs_sql_text_opt(value: Option<Str>) -> Str {
+    return match value {
+        Some(s) => { bs_sql_text(s) },
+        None => { bs_s("NULL") }
+    };
+}
+
+fn bs_hex_decode(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i + 1 < bs_len(s) {
+        let hi: i64 = bs_digit_value(bs_byte(s, i));
+        let lo: i64 = bs_digit_value(bs_byte(s, i + 1));
+        out.push((hi * 16 + lo) as u8);
+        i = i + 2;
+    }
+    return str_from_vec(out);
+}
+
+// Every CAST(x'<hex>' AS TEXT) literal in s, decoded, in order.
+fn bs_cast_values(s: Str) -> Vec<Str> {
+    let marker: Str = bs_s("CAST(x'");
+    let out: Vec<Str> = Vec::new();
+    let n: i64 = bs_len(s);
+    let i: i64 = 0;
+    while i + 7 <= n {
+        if str_equal(bs_sub(s, i, 7), marker) {
+            let j: i64 = i + 7;
+            while j < n && bs_byte(s, j) != 39 { j = j + 1; };
+            out.push(bs_hex_decode(bs_slice(s, i + 7, j)));
+            i = j + 1;
+        } else {
+            i = i + 1;
+        };
+    }
+    return out;
+}
+
+fn bs_parse_value(text: Str) -> Option<Str> {
+    let trimmed: Str = bs_trim_spaces(text);
+    if str_equal(trimmed, bs_s("NULL")) { return None; };
+    if bs_starts(trimmed, bs_s("CAST(x'")) {
+        let casts: Vec<Str> = bs_cast_values(trimmed);
+        if len(casts) > 0 { return Some(casts[0]); };
+        return None;
+    };
+    return Some(trimmed);
+}
+
+// SQLite CAST(<text> AS INTEGER).
+fn bs_cast_int(text: Str) -> i64 {
+    let n: i64 = bs_len(text);
+    let i: i64 = 0;
+    while i < n && bs_byte(text, i) == 32 { i = i + 1; };
+    let sign: i64 = 1;
+    if i < n && (bs_byte(text, i) == 45 || bs_byte(text, i) == 43) {
+        if bs_byte(text, i) == 45 { sign = 0 - 1; };
+        i = i + 1;
+    };
+    let value: i64 = 0;
+    let any: bool = false;
+    while i < n && bs_byte(text, i) >= 48 && bs_byte(text, i) <= 57 {
+        value = value * 10 + (bs_byte(text, i) - 48);
+        any = true;
+        i = i + 1;
+    }
+    if !any { return 0; };
+    return sign * value;
+}
+
+fn bs_column_index(column: Str) -> i64 {
+    if str_equal(column, bs_s("id")) { return 0; };
+    if str_equal(column, bs_s("session_id")) { return 1; };
+    if str_equal(column, bs_s("hash")) { return 2; };
+    if str_equal(column, bs_s("mime")) { return 3; };
+    if str_equal(column, bs_s("bytes")) { return 4; };
+    if str_equal(column, bs_s("name")) { return 5; };
+    if str_equal(column, bs_s("width")) { return 6; };
+    if str_equal(column, bs_s("height")) { return 7; };
+    if str_equal(column, bs_s("duration_ms")) { return 8; };
+    if str_equal(column, bs_s("metadata")) { return 9; };
+    if str_equal(column, bs_s("time_created")) { return 10; };
+    if str_equal(column, bs_s("time_updated")) { return 11; };
+    if str_equal(column, bs_s("blob_id")) { return 0; };
+    return -1;
+}
+
+// Trailing " LIMIT <n>" value, or None. Negative means no
+// limit in SQLite; the caller applies that rule.
+fn bs_parse_limit(rest: Str) -> Option<i64> {
+    let marker: Str = bs_s(" LIMIT ");
+    let n: i64 = bs_len(rest);
+    let i: i64 = 0;
+    let found: Option<i64> = None;
+    while i + 7 <= n {
+        if str_equal(bs_sub(rest, i, 7), marker) {
+            found = Some(bs_cast_int(bs_slice(rest, i + 7, n)));
+        };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn bs_field(row: BsDbRow, index: i64) -> Option<Str> {
+    if index >= 0 && index < len(row.fields) { return row.fields[index]; };
+    return None;
+}
+
+fn bs_opt_equal(a: Option<Str>, b: Str) -> bool {
+    return match a {
+        Some(value) => { str_equal(value, b) },
+        None => { false }
+    };
+}
+
+// Sqlite_store.exec
+fn bs_db_exec(host: &BsHost, script: Str) -> BsDbResult {
+    bs_note(host, bs_cat(bs_s("exec: "), script));
+    match host.fail_exec {
+        Some(message) => {
+            host.fail_exec = None;
+            return bs_db_err(message);
+        },
+        None => {}
+    };
+    if bs_starts(script, bs_s("INSERT INTO blob_v2 ")) {
+        return bs_db_insert(host, script);
+    };
+    if bs_starts(script, bs_s("UPDATE blob_v2 SET ")) {
+        return bs_db_update(host, script);
+    };
+    if bs_starts(script, bs_s("DELETE FROM blob_v2 WHERE id = ")) {
+        let casts: Vec<Str> = bs_cast_values(script);
+        let id: Str = bs_s("");
+        if len(casts) > 0 { id = casts[0]; };
+        let kept: Vec<BsDbRow> = Vec::new();
+        let i: i64 = 0;
+        while i < len(host.rows) {
+            if !bs_opt_equal(bs_field(host.rows[i], 0), id) {
+                kept.push(host.rows[i]);
+            };
+            i = i + 1;
+        }
+        host.rows = kept;
+        return bs_db_ok();
+    };
+    return bs_db_err(bs_cat(bs_s("stub: unrecognized exec: "), script));
+}
+
+fn bs_db_insert(host: &BsHost, script: Str) -> BsDbResult {
+    let marker: Str = bs_s("VALUES (");
+    let n: i64 = bs_len(script);
+    let at: i64 = -1;
+    let i: i64 = 0;
+    while i + 8 <= n && at < 0 {
+        if str_equal(bs_sub(script, i, 8), marker) { at = i; };
+        i = i + 1;
+    }
+    let body: Str = bs_slice(script, at + 8, n - 2);
+    let parts: Vec<Str> = bs_split_on_char(44, body);
+    let fields: Vec<Option<Str>> = Vec::new();
+    i = 0;
+    while i < len(parts) {
+        fields.push(bs_parse_value(parts[i]));
+        i = i + 1;
+    }
+    let id: Str = bs_s("");
+    if len(fields) > 0 {
+        match fields[0] {
+            Some(value) => { id = value; },
+            None => {}
+        };
+    };
+    i = 0;
+    let dup: bool = false;
+    while i < len(host.rows) {
+        if bs_opt_equal(bs_field(host.rows[i], 0), id) { dup = true; };
+        i = i + 1;
+    }
+    if dup {
+        return bs_db_err(bs_s("UNIQUE constraint failed: blob_v2.id"));
+    };
+    host.rows.push(BsDbRow { fields: fields });
+    return bs_db_ok();
+}
+
+fn bs_db_update(host: &BsHost, script: Str) -> BsDbResult {
+    let casts: Vec<Str> = bs_cast_values(script);
+    let id: Str = bs_s("");
+    if len(casts) > 0 { id = casts[len(casts) - 1]; };
+    let set_start: i64 = 19;
+    let where_marker: Str = bs_s(" WHERE id = ");
+    let n: i64 = bs_len(script);
+    let where_at: i64 = -1;
+    let i: i64 = set_start;
+    while i + 12 <= n && where_at < 0 {
+        if str_equal(bs_sub(script, i, 12), where_marker) { where_at = i; };
+        i = i + 1;
+    }
+    let assignments: Vec<Str> =
+        bs_split_on_char(44, bs_slice(script, set_start, where_at));
+    i = 0;
+    while i < len(host.rows) {
+        if bs_opt_equal(bs_field(host.rows[i], 0), id) {
+            let row: BsDbRow = host.rows[i];
+            let j: i64 = 0;
+            while j < len(assignments) {
+                let pair: Vec<Str> = bs_split_on_char(61, assignments[j]);
+                if len(pair) == 2 {
+                    let index: i64 = bs_column_index(bs_trim_spaces(pair[0]));
+                    if index >= 0 && index < len(row.fields) {
+                        row.fields[index] = bs_parse_value(pair[1]);
+                    };
+                };
+                j = j + 1;
+            }
+            host.rows[i] = row;
+        };
+        i = i + 1;
+    }
+    return bs_db_ok();
+}
+
+fn bs_row_matches(rest: Str, casts: Vec<Str>, row: BsDbRow) -> bool {
+    if bs_contains(rest, bs_s("WHERE id = ")) {
+        if len(casts) == 0 { return false; };
+        return bs_opt_equal(bs_field(row, 0), casts[0]);
+    };
+    if bs_contains(rest, bs_s("WHERE hash = ")) {
+        if len(casts) == 0 { return false; };
+        return bs_opt_equal(bs_field(row, 2), casts[0]);
+    };
+    let pos: i64 = 0;
+    let ok: bool = true;
+    if bs_contains(rest, bs_s("session_id = CAST")) {
+        let session_id: Str = bs_s("");
+        if pos < len(casts) { session_id = casts[pos]; };
+        pos = pos + 1;
+        if !bs_opt_equal(bs_field(row, 1), session_id) { ok = false; };
+    };
+    if bs_contains(rest, bs_s("substr(mime")) {
+        let mime: Str = bs_s("");
+        if pos < len(casts) { mime = casts[pos]; };
+        pos = pos + 2;
+        match bs_field(row, 3) {
+            Some(value) => {
+                if !bs_starts(value, mime) { ok = false; };
+            },
+            None => { ok = false; }
+        };
+    };
+    let previous: bool = bs_contains(rest, bs_s("(time_created > CAST"));
+    let next: bool = bs_contains(rest, bs_s("(time_created < CAST"));
+    if previous || next {
+        let time: i64 = 0;
+        if pos < len(casts) { time = bs_cast_int(casts[pos]); };
+        pos = pos + 2;
+        let anchor_id: Str = bs_s("");
+        if pos < len(casts) { anchor_id = casts[pos]; };
+        match bs_field(row, 10) {
+            Some(created_text) => {
+                match bs_field(row, 0) {
+                    Some(id) => {
+                        let created: i64 = bs_cast_int(created_text);
+                        let passes: bool = false;
+                        if previous {
+                            passes = created > time
+                                || (created == time
+                                    && bs_str_compare(id, anchor_id) < 0);
+                        } else {
+                            passes = created < time
+                                || (created == time
+                                    && bs_str_compare(id, anchor_id) > 0);
+                        };
+                        if !passes { ok = false; };
+                    },
+                    None => { ok = false; }
+                };
+            },
+            None => { ok = false; }
+        };
+    };
+    return ok;
+}
+
+fn bs_compare_opt_text(a: Option<Str>, b: Option<Str>) -> i64 {
+    match a {
+        None => {
+            match b {
+                None => { return 0; },
+                Some(y) => { return -1; }
+            };
+        },
+        Some(x) => {
+            match b {
+                None => { return 1; },
+                Some(y) => { return bs_str_compare(x, y); }
+            };
+        }
+    };
+    return 0;
+}
+
+fn bs_compare_rows(previous: bool, a: BsDbRow, b: BsDbRow) -> i64 {
+    let by_time: i64 = 0;
+    match bs_field(a, 10) {
+        None => {
+            match bs_field(b, 10) {
+                None => { by_time = 0; },
+                Some(y) => { by_time = -1; }
+            };
+        },
+        Some(x) => {
+            match bs_field(b, 10) {
+                None => { by_time = 1; },
+                Some(y) => {
+                    let tx: i64 = bs_cast_int(x);
+                    let ty: i64 = bs_cast_int(y);
+                    if tx < ty { by_time = -1; };
+                    if tx > ty { by_time = 1; };
+                }
+            };
+        }
+    };
+    if previous {
+        if by_time != 0 { return by_time; };
+        return bs_compare_opt_text(bs_field(b, 0), bs_field(a, 0));
+    };
+    if by_time != 0 { return 0 - by_time; };
+    return bs_compare_opt_text(bs_field(a, 0), bs_field(b, 0));
+}
+
+// Stable insertion sort (List.stable_sort in the stub).
+fn bs_sort_rows(rows: Vec<BsDbRow>, previous: bool) -> Vec<BsDbRow> {
+    let i: i64 = 1;
+    while i < len(rows) {
+        let key: BsDbRow = rows[i];
+        let j: i64 = i - 1;
+        while j >= 0 && bs_compare_rows(previous, rows[j], key) > 0 {
+            rows[j + 1] = rows[j];
+            j = j - 1;
+        }
+        rows[j + 1] = key;
+        i = i + 1;
+    }
+    return rows;
+}
+
+fn bs_join_columns(columns: Vec<Str>) -> Str {
+    let out: Str = bs_s("");
+    let i: i64 = 0;
+    while i < len(columns) {
+        if i > 0 { out = bs_cat(out, bs_s(",")); };
+        out = bs_cat(out, columns[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+// Sqlite_store.query
+fn bs_db_query(host: &BsHost, columns: Vec<Str>, rest: Str) -> BsQueryResult {
+    bs_note(host, bs_cat3(bs_s("query: ["), bs_join_columns(columns),
+        bs_cat3(bs_s("] "), rest, bs_s(""))));
+    match host.fail_query {
+        Some(message) => {
+            if host.fail_query_skip <= 0 {
+                host.fail_query = None;
+                return BsQueryResult {
+                    ok: false, error: message, rows: Vec::new(),
+                };
+            };
+            host.fail_query_skip = host.fail_query_skip - 1;
+        },
+        None => {}
+    };
+    if bs_contains(rest, bs_s("FROM blob_ref_v2")) {
+        let casts: Vec<Str> = bs_cast_values(rest);
+        let blob_id: Str = bs_s("");
+        if len(casts) > 0 { blob_id = casts[0]; };
+        let rows: Vec<Vec<Option<Str>>> = Vec::new();
+        let i: i64 = 0;
+        while i < len(host.refs) {
+            if str_equal(host.refs[i], blob_id) {
+                let row: Vec<Option<Str>> = Vec::new();
+                row.push(Some(host.refs[i]));
+                rows.push(row);
+            };
+            i = i + 1;
+        }
+        return BsQueryResult {
+            ok: true, error: bs_s(""),
+            rows: bs_apply_limit_rows(bs_parse_limit(rest), rows),
+        };
+    };
+    if bs_contains(rest, bs_s("FROM blob_v2")) {
+        let casts: Vec<Str> = bs_cast_values(rest);
+        let matched: Vec<BsDbRow> = Vec::new();
+        let i: i64 = 0;
+        while i < len(host.rows) {
+            if bs_row_matches(rest, casts, host.rows[i]) {
+                matched.push(host.rows[i]);
+            };
+            i = i + 1;
+        }
+        let ordered: Vec<BsDbRow> = matched;
+        if bs_contains(rest, bs_s("ORDER BY time_created ASC, id DESC")) {
+            ordered = bs_sort_rows(matched, true);
+        } else if bs_contains(rest, bs_s("ORDER BY time_created DESC, id ASC")) {
+            ordered = bs_sort_rows(matched, false);
+        };
+        let limit: Option<i64> = bs_parse_limit(rest);
+        let count: i64 = len(ordered);
+        match limit {
+            Some(n) => {
+                if n >= 0 && n < count { count = n; };
+            },
+            None => {}
+        };
+        let rows: Vec<Vec<Option<Str>>> = Vec::new();
+        i = 0;
+        while i < count {
+            let fields: Vec<Option<Str>> = Vec::new();
+            let j: i64 = 0;
+            while j < len(columns) {
+                fields.push(bs_field(ordered[i], bs_column_index(columns[j])));
+                j = j + 1;
+            }
+            rows.push(fields);
+            i = i + 1;
+        }
+        return BsQueryResult { ok: true, error: bs_s(""), rows: rows };
+    };
+    return BsQueryResult {
+        ok: false,
+        error: bs_cat(bs_s("stub: unrecognized query: "), rest),
+        rows: Vec::new(),
+    };
+}
+
+fn bs_apply_limit_rows(limit: Option<i64>, rows: Vec<Vec<Option<Str>>>)
+    -> Vec<Vec<Option<Str>>> {
+    match limit {
+        None => { return rows; },
+        Some(n) => {
+            if n < 0 { return rows; };
+            let out: Vec<Vec<Option<Str>>> = Vec::new();
+            let i: i64 = 0;
+            while i < len(rows) && i < n {
+                out.push(rows[i]);
+                i = i + 1;
+            }
+            return out;
+        }
+    };
+}
+
+// Sqlite_store.query_one: first row or None; error propagates.
+struct BsQueryOneResult {
+    ok: bool,
+    error: Str,
+    row: Option<Vec<Option<Str>>>,
+}
+
+fn bs_db_query_one(host: &BsHost, columns: Vec<Str>, rest: Str)
+    -> BsQueryOneResult {
+    let result: BsQueryResult = bs_db_query(host, columns, rest);
+    if !result.ok {
+        return BsQueryOneResult { ok: false, error: result.error, row: None };
+    };
+    if len(result.rows) > 0 {
+        return BsQueryOneResult { ok: true, error: bs_s(""), row: Some(result.rows[0]) };
+    };
+    return BsQueryOneResult { ok: true, error: bs_s(""), row: None };
+}
+
+// Sqlite_store.transaction, split into primitives because SLA
+// has no closures: call sites replicate the begin/body/commit
+// shape, including nested (already in transaction) and
+// rollback-on-raise. Returns Some(error) when BEGIN fails.
+fn bs_txn_begin(host: &BsHost) -> Option<Str> {
+    if host.in_transaction {
+        bs_note(host, bs_s("txn: nested"));
+        return None;
+    };
+    bs_note(host, bs_s("txn: begin"));
+    match host.fail_begin {
+        Some(message) => {
+            host.fail_begin = None;
+            return Some(message);
+        },
+        None => {}
+    };
+    host.snap_rows = bs_clone_rows(host.rows);
+    host.snap_refs = bs_clone_strs(host.refs);
+    host.in_transaction = true;
+    return None;
+}
+
+fn bs_txn_is_nested(host: &BsHost) -> bool {
+    return host.in_transaction;
+}
+
+// Commit after a successful body. Nested transactions commit
+// nothing. A failed COMMIT rolls the snapshot back (stub
+// model) and returns Some(error).
+fn bs_txn_commit(host: &BsHost, nested: bool) -> Option<Str> {
+    if nested { return None; };
+    host.in_transaction = false;
+    bs_note(host, bs_s("txn: commit"));
+    match host.fail_commit {
+        Some(message) => {
+            host.fail_commit = None;
+            host.rows = bs_clone_rows(host.snap_rows);
+            host.refs = bs_clone_strs(host.snap_refs);
+            return Some(message);
+        },
+        None => { return None; }
+    };
+}
+
+fn bs_txn_rollback(host: &BsHost, nested: bool) {
+    if nested { return; };
+    host.in_transaction = false;
+    bs_note(host, bs_s("txn: rollback"));
+    host.rows = bs_clone_rows(host.snap_rows);
+    host.refs = bs_clone_strs(host.snap_refs);
+}
+
+fn bs_clone_strs(values: Vec<Str>) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(values) {
+        out.push(values[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn bs_clone_rows(rows: Vec<BsDbRow>) -> Vec<BsDbRow> {
+    let out: Vec<BsDbRow> = Vec::new();
+    let i: i64 = 0;
+    while i < len(rows) {
+        let fields: Vec<Option<Str>> = Vec::new();
+        let j: i64 = 0;
+        while j < len(rows[i].fields) {
+            fields.push(rows[i].fields[j]);
+            j = j + 1;
+        }
+        out.push(BsDbRow { fields: fields });
+        i = i + 1;
+    }
+    return out;
+}
+
+// ---------- rows / Info (lib/blob_store.ml:153-245) ----------
+
+fn bs_columns() -> Vec<Str> {
+    let columns: Vec<Str> = Vec::new();
+    columns.push(bs_s("id"));
+    columns.push(bs_s("session_id"));
+    columns.push(bs_s("hash"));
+    columns.push(bs_s("mime"));
+    columns.push(bs_s("bytes"));
+    columns.push(bs_s("name"));
+    columns.push(bs_s("width"));
+    columns.push(bs_s("height"));
+    columns.push(bs_s("duration_ms"));
+    columns.push(bs_s("metadata"));
+    columns.push(bs_s("time_created"));
+    columns.push(bs_s("time_updated"));
+    return columns;
+}
+
+fn bs_row_of(fields: Vec<Option<Str>>) -> Option<BsRow> {
+    if len(fields) != 12 { return None; };
+    let id: Str = bs_s("");
+    let hash: Str = bs_s("");
+    let mime: Str = bs_s("");
+    let bytes: Str = bs_s("");
+    let created: Str = bs_s("");
+    let updated: Str = bs_s("");
+    let ok: bool = true;
+    match fields[0] { Some(v) => { id = v; }, None => { ok = false; } };
+    match fields[2] { Some(v) => { hash = v; }, None => { ok = false; } };
+    match fields[3] { Some(v) => { mime = v; }, None => { ok = false; } };
+    match fields[4] { Some(v) => { bytes = v; }, None => { ok = false; } };
+    match fields[10] { Some(v) => { created = v; }, None => { ok = false; } };
+    match fields[11] { Some(v) => { updated = v; }, None => { ok = false; } };
+    if !ok { return None; };
+    return Some(BsRow {
+        id: id,
+        session_id: fields[1],
+        hash: hash,
+        mime: mime,
+        bytes: bytes,
+        name: fields[5],
+        width: fields[6],
+        height: fields[7],
+        duration_ms: fields[8],
+        metadata: fields[9],
+        created: created,
+        updated: updated,
+    });
+}
+
+fn bs_kind_of_mime(mime: Str) -> Str {
+    if bs_starts(mime, bs_s("image/")) { return bs_s("image"); };
+    if bs_starts(mime, bs_s("video/")) { return bs_s("video"); };
+    if bs_starts(mime, bs_s("audio/")) { return bs_s("audio"); };
+    return bs_s("file");
+}
+
+fn bs_json_field(key: string, value: JsonT) -> JsonTField {
+    return JsonTField { key: bs_s(key), value: value };
+}
+
+// Item helper: keeps by-value JsonT transfers out of callers
+// (fn-size guard, cf. prompt_attach AD5).
+fn bs_push_field(fields: Vec<JsonTField>, key: string, value: JsonT)
+    -> Vec<JsonTField> {
+    fields.push(bs_json_field(key, value));
+    return fields;
+}
+
+fn bs_info_of_row(row: BsRow) -> JsonT {
+    let kind: Str = bs_kind_of_mime(row.mime);
+    let fields: Vec<JsonTField> = Vec::new();
+    fields = bs_push_field(fields, "type", JsonT::JString(kind));
+    fields = bs_push_field(fields, "id", JsonT::JString(row.id));
+    match row.session_id {
+        Some(session_id) => {
+            fields = bs_push_field(fields, "sessionID", JsonT::JString(session_id));
+        },
+        None => {}
+    };
+    fields = bs_push_field(fields, "mime", JsonT::JString(row.mime));
+    fields = bs_push_field(fields, "bytes", JsonT::JNumber(row.bytes));
+    match row.name {
+        Some(name) => {
+            fields = bs_push_field(fields, "name", JsonT::JString(name));
+        },
+        None => {}
+    };
+    match row.metadata {
+        Some(raw) => {
+            match jsonm_parse(raw) {
+                Some(value) => {
+                    fields = bs_push_field(fields, "metadata", value);
+                },
+                None => {}
+            };
+        },
+        None => {}
+    };
+    let time_fields: Vec<JsonTField> = Vec::new();
+    time_fields = bs_push_field(time_fields, "created", JsonT::JNumber(row.created));
+    time_fields = bs_push_field(time_fields, "updated", JsonT::JNumber(row.updated));
+    fields = bs_push_field(fields, "time", JsonT::JObject(time_fields));
+    fields = bs_info_extras(fields, row, kind);
+    return JsonT::JObject(fields);
+}
+
+fn bs_info_extras(fields: Vec<JsonTField>, row: BsRow, kind: Str)
+    -> Vec<JsonTField> {
+    // size / duration extras by kind
+    let has_size: bool = false;
+    let width: Str = bs_s("");
+    let height: Str = bs_s("");
+    match row.width {
+        Some(w) => {
+            match row.height {
+                Some(h) => { has_size = true; width = w; height = h; },
+                None => {}
+            };
+        },
+        None => {}
+    };
+    let want_size: bool = str_equal(kind, bs_s("image"))
+        || str_equal(kind, bs_s("video"));
+    if want_size && has_size {
+        let size_fields: Vec<JsonTField> = Vec::new();
+        size_fields = bs_push_field(size_fields, "width", JsonT::JNumber(width));
+        size_fields = bs_push_field(size_fields, "height", JsonT::JNumber(height));
+        fields = bs_push_field(fields, "size", JsonT::JObject(size_fields));
+    };
+    let want_duration: bool = str_equal(kind, bs_s("video"))
+        || str_equal(kind, bs_s("audio"));
+    if want_duration {
+        match row.duration_ms {
+            Some(duration) => {
+                fields = bs_push_field(fields, "durationMs", JsonT::JNumber(duration));
+            },
+            None => {}
+        };
+    };
+    return fields;
+}
+
+fn bs_find_row(host: &BsHost, id: Str) -> Option<BsRow> {
+    let result: BsQueryOneResult = bs_db_query_one(host, bs_columns(),
+        bs_cat(bs_s("FROM blob_v2 WHERE id = "), bs_sql_text(id)));
+    if !result.ok { return None; };
+    match result.row {
+        Some(fields) => { return bs_row_of(fields); },
+        None => { return None; }
+    };
+}
+
+fn bs_get(host: &BsHost, id: Str) -> BsInfoResult {
+    match bs_find_row(host, id) {
+        Some(row) => { return BsInfoResult::BsOkInfo(bs_info_of_row(row)); },
+        None => {
+            return BsInfoResult::BsErrInfo(BsError::BsNotFound(id));
+        }
+    };
+}
+
+// ---------- write (lib/blob_store.ml:249-335) ----------
+
+fn bs_write(host: &BsHost, dir: Str, session_id: Option<Str>,
+    name: Option<Str>, mime: Option<Str>, bytes: Str) -> BsInfoResult {
+    let id: Str = bs_create_id(host);
+    let part: Str = bs_concat(dir, bs_cat(id, bs_s(".part")));
+    let mkdir_err: Option<Str> = bs_mkdir_p(host, dir);
+    match mkdir_err {
+        Some(message) => {
+            bs_unlink(host, part);
+            return BsInfoResult::BsErrInfo(bs_unavailable(id, message));
+        },
+        None => {}
+    };
+    let write_err: Option<Str> = bs_write_part(host, part, bytes);
+    match write_err {
+        Some(message) => {
+            bs_unlink(host, part);
+            return BsInfoResult::BsErrInfo(bs_unavailable(id, message));
+        },
+        None => {}
+    };
+    let hash: Str = sha256_hex(bytes);
+    let head_len: i64 = bs_len(bytes);
+    if head_len > 64 { head_len = 64; };
+    let head: Str = bs_sub(bytes, 0, head_len);
+    let final_mime: Str = bs_s("application/octet-stream");
+    match mime {
+        Some(claimed) => { final_mime = claimed; },
+        None => {}
+    };
+    match mime_detect_media_type(head) {
+        Some(detected) => { final_mime = detected; },
+        None => {}
+    };
+    let now: i64 = bs_int_of_int64(host.now_ms);
+    let row: BsRow = BsRow {
+        id: id,
+        session_id: session_id,
+        hash: hash,
+        mime: final_mime,
+        bytes: bs_i64_str(bs_len(bytes)),
+        name: name,
+        width: None,
+        height: None,
+        duration_ms: None,
+        metadata: None,
+        created: bs_i64_str(now),
+        updated: bs_i64_str(now),
+    };
+    // The row and the file land together (transaction body:
+    // INSERT, then publish; insert failure short-circuits).
+    let nested: bool = bs_txn_is_nested(host);
+    let begin_err: Option<Str> = bs_txn_begin(host);
+    match begin_err {
+        Some(message) => {
+            bs_unlink(host, part);
+            return BsInfoResult::BsErrInfo(bs_unavailable(id, message));
+        },
+        None => {}
+    };
+    let insert_sql: Str = bs_write_insert_sql(row);
+    let inserted: BsDbResult = bs_db_exec(host, insert_sql);
+    let body_error: Option<Str> = None;
+    if inserted.ok {
+        body_error = bs_publish(host, dir, part, hash);
+    } else {
+        body_error = Some(inserted.error);
+    };
+    let commit_err: Option<Str> = bs_txn_commit(host, nested);
+    match commit_err {
+        Some(message) => {
+            bs_unlink(host, part);
+            return BsInfoResult::BsErrInfo(bs_unavailable(id, message));
+        },
+        None => {}
+    };
+    match body_error {
+        Some(message) => {
+            bs_unlink(host, part);
+            return BsInfoResult::BsErrInfo(bs_unavailable(id, message));
+        },
+        None => { return BsInfoResult::BsOkInfo(bs_info_of_row(row)); }
+    };
+}
+
+fn bs_write_insert_sql(row: BsRow) -> Str {
+    let values: Vec<Str> = Vec::new();
+    values.push(bs_sql_text(row.id));
+    values.push(bs_sql_text_opt(row.session_id));
+    values.push(bs_sql_text(row.hash));
+    values.push(bs_sql_text(row.mime));
+    values.push(row.bytes);
+    values.push(bs_sql_text_opt(row.name));
+    values.push(bs_s("NULL"));
+    values.push(bs_s("NULL"));
+    values.push(bs_s("NULL"));
+    values.push(bs_s("NULL"));
+    values.push(row.created);
+    values.push(row.updated);
+    let joined: Str = bs_s("");
+    let i: i64 = 0;
+    while i < len(values) {
+        if i > 0 { joined = bs_cat(joined, bs_s(", ")); };
+        joined = bs_cat(joined, values[i]);
+        i = i + 1;
+    }
+    return bs_cat3(
+        bs_s("INSERT INTO blob_v2 (id, session_id, hash, mime, bytes, name, width, height, duration_ms, metadata, time_created, time_updated) VALUES ("),
+        joined, bs_s(");"));
+}
+
+// ---------- base64url / cursors (lib/blob_store.ml:339-458) ----------
+
+fn bs_base64url_encode(s: Str) -> Str {
+    let alphabet: Str =
+        bs_s("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_");
+    let out: Vec<u8> = Vec::new();
+    let n: i64 = bs_len(s);
+    let i: i64 = 0;
+    while i < n {
+        let a: i64 = bs_byte(s, i);
+        let b: i64 = 0;
+        if i + 1 < n { b = bs_byte(s, i + 1); };
+        let c: i64 = 0;
+        if i + 2 < n { c = bs_byte(s, i + 2); };
+        out.push(bs_byte(alphabet, a >> 2) as u8);
+        out.push(bs_byte(alphabet, ((a & 3) << 4) | (b >> 4)) as u8);
+        if i + 1 < n {
+            out.push(bs_byte(alphabet, ((b & 15) << 2) | (c >> 6)) as u8);
+        };
+        if i + 2 < n {
+            out.push(bs_byte(alphabet, c & 63) as u8);
+        };
+        i = i + 3;
+    }
+    return str_from_vec(out);
+}
+
+fn bs_b64_value(c: i64) -> i64 {
+    if c >= 65 && c <= 90 { return c - 65; };
+    if c >= 97 && c <= 122 { return c - 97 + 26; };
+    if c >= 48 && c <= 57 { return c - 48 + 52; };
+    if c == 45 { return 62; };
+    if c == 95 { return 63; };
+    return -1;
+}
+
+fn bs_base64url_decode(s: Str) -> Option<Str> {
+    let n: i64 = bs_len(s);
+    if n == 0 || n % 4 == 1 { return None; };
+    let out: Vec<u8> = Vec::new();
+    let acc: i64 = 0;
+    let bits: i64 = 0;
+    let i: i64 = 0;
+    let bad: bool = false;
+    while i < n && !bad {
+        let v: i64 = bs_b64_value(bs_byte(s, i));
+        if v < 0 {
+            bad = true;
+        } else {
+            acc = (acc << 6) | v;
+            bits = bits + 6;
+            if bits >= 8 {
+                out.push(((acc >> (bits - 8)) & 255) as u8);
+                bits = bits - 8;
+            };
+            i = i + 1;
+        };
+    }
+    if bad { return None; };
+    return Some(str_from_vec(out));
+}
+
+fn bs_cursor_of_anchor(anchor: BsAnchor) -> Str {
+    let fields: Vec<JsonTField> = Vec::new();
+    match anchor.session_id {
+        Some(session_id) => {
+            fields = bs_push_field(fields, "sessionID", JsonT::JString(session_id));
+        },
+        None => {}
+    };
+    match anchor.mime {
+        Some(mime) => {
+            fields = bs_push_field(fields, "mime", JsonT::JString(mime));
+        },
+        None => {}
+    };
+    fields = bs_push_field(fields, "time", JsonT::JNumber(anchor.time));
+    fields = bs_push_field(fields, "id", JsonT::JString(anchor.id));
+    let direction: Str = bs_s("next");
+    if anchor.previous { direction = bs_s("previous"); };
+    fields = bs_push_field(fields, "direction", JsonT::JString(direction));
+    let json: JsonT = JsonT::JObject(fields);
+    return bs_base64url_encode(jsonm_to_string(&json));
+}
+
+fn bs_json_string_field(json: &JsonT, name: string) -> Option<Str> {
+    match json_find(bs_s(name), json) {
+        Some(value) => {
+            match value {
+                JsonT::JString(text) => { return Some(text); },
+                _ => { return None; }
+            };
+        },
+        None => { return None; }
+    };
+}
+
+fn bs_anchor_of_cursor(cursor: Str) -> BsAnchorResult {
+    let text: Str = bs_s("");
+    match bs_base64url_decode(cursor) {
+        Some(decoded) => { text = decoded; },
+        None => { return BsAnchorResult::BsErrAnchor(BsError::BsInvalidCursor); }
+    };
+    let json: JsonT = JsonT::JNull;
+    match jsonm_parse(text) {
+        Some(value) => { json = value; },
+        None => { return BsAnchorResult::BsErrAnchor(BsError::BsInvalidCursor); }
+    };
+    let time: Option<Str> = None;
+    match json_find(bs_s("time"), &json) {
+        Some(value) => {
+            match value {
+                JsonT::JNumber(raw) => { time = Some(raw); },
+                _ => {}
+            };
+        },
+        None => {}
+    };
+    let id: Option<Str> = bs_json_string_field(&json, "id");
+    let direction: Option<Str> = bs_json_string_field(&json, "direction");
+    let time_text: Str = bs_s("");
+    let id_text: Str = bs_s("");
+    let direction_text: Str = bs_s("");
+    let present: bool = true;
+    match time { Some(v) => { time_text = v; }, None => { present = false; } };
+    match id { Some(v) => { id_text = v; }, None => { present = false; } };
+    match direction {
+        Some(v) => { direction_text = v; },
+        None => { present = false; }
+    };
+    if !present { return BsAnchorResult::BsErrAnchor(BsError::BsInvalidCursor); };
+    if !bs_is_id(id_text) {
+        return BsAnchorResult::BsErrAnchor(BsError::BsInvalidCursor);
+    };
+    if !str_equal(direction_text, bs_s("previous"))
+        && !str_equal(direction_text, bs_s("next")) {
+        return BsAnchorResult::BsErrAnchor(BsError::BsInvalidCursor);
+    };
+    match bs_int_of_string_opt(time_text) {
+        Some(parsed) => {},
+        None => { return BsAnchorResult::BsErrAnchor(BsError::BsInvalidCursor); }
+    };
+    return BsAnchorResult::BsOkAnchor(BsAnchor {
+        session_id: bs_json_string_field(&json, "sessionID"),
+        mime: bs_json_string_field(&json, "mime"),
+        time: time_text,
+        id: id_text,
+        previous: str_equal(direction_text, bs_s("previous")),
+    });
+}
+
+// ---------- list (lib/blob_store.ml:460-548) ----------
+
+fn bs_list_conditions(filter_session: Option<Str>, filter_mime: Option<Str>,
+    anchor: Option<BsAnchor>, previous: bool) -> Vec<Str> {
+    let conditions: Vec<Str> = Vec::new();
+    match filter_session {
+        Some(value) => {
+            conditions.push(bs_cat(bs_s("session_id = "), bs_sql_text(value)));
+        },
+        None => {}
+    };
+    match filter_mime {
+        Some(value) => {
+            conditions.push(bs_cat3(
+                bs_s("substr(mime, 1, length("), bs_sql_text(value),
+                bs_cat3(bs_s(")) = "), bs_sql_text(value), bs_s(""))));
+        },
+        None => {}
+    };
+    match anchor {
+        Some(parsed) => {
+            let time: Str = bs_sql_text(parsed.time);
+            let id: Str = bs_sql_text(parsed.id);
+            if previous {
+                conditions.push(bs_cat3(
+                    bs_s("(time_created > CAST("), time,
+                    bs_cat3(bs_s(" AS INTEGER) OR (time_created = CAST("), time,
+                        bs_cat3(bs_s(" AS INTEGER) AND id < "), id, bs_s("))")))));
+            } else {
+                conditions.push(bs_cat3(
+                    bs_s("(time_created < CAST("), time,
+                    bs_cat3(bs_s(" AS INTEGER) OR (time_created = CAST("), time,
+                        bs_cat3(bs_s(" AS INTEGER) AND id > "), id, bs_s("))")))));
+            };
+        },
+        None => {}
+    };
+    return conditions;
+}
+
+fn bs_list(host: &BsHost, session_id: Option<Str>, mime: Option<Str>,
+    limit: Option<i64>, cursor: Option<Str>) -> BsListResult {
+    let limit_value: i64 = 50;
+    match limit {
+        Some(value) => { limit_value = value; },
+        None => {}
+    };
+    let anchor: Option<BsAnchor> = None;
+    match cursor {
+        Some(cursor_text) => {
+            match bs_anchor_of_cursor(cursor_text) {
+                BsAnchorResult::BsOkAnchor(parsed) => { anchor = Some(parsed); },
+                BsAnchorResult::BsErrAnchor(error) => {
+                    return BsListResult::BsErrList(error);
+                }
+            };
+        },
+        None => {}
+    };
+    let filter_session: Option<Str> = session_id;
+    let filter_mime: Option<Str> = mime;
+    let previous: bool = false;
+    match anchor {
+        Some(parsed) => {
+            filter_session = parsed.session_id;
+            filter_mime = parsed.mime;
+            previous = parsed.previous;
+        },
+        None => {}
+    };
+    let conditions: Vec<Str> = bs_list_conditions(filter_session, filter_mime, anchor, previous);
+    let where: Str = bs_s("");
+    if len(conditions) > 0 {
+        let joined: Str = bs_s("");
+        let i: i64 = 0;
+        while i < len(conditions) {
+            if i > 0 { joined = bs_cat(joined, bs_s(" AND ")); };
+            joined = bs_cat(joined, conditions[i]);
+            i = i + 1;
+        }
+        where = bs_cat3(bs_s("WHERE "), joined, bs_s(" "));
+    };
+    let order: Str = bs_s("ORDER BY time_created DESC, id ASC");
+    if previous { order = bs_s("ORDER BY time_created ASC, id DESC"); };
+    let rest: Str = bs_cat3(bs_s("FROM blob_v2 "), where,
+        bs_cat3(order, bs_s(" LIMIT "), bs_i64_str(limit_value)));
+    let result: BsQueryResult = bs_db_query(host, bs_columns(), rest);
+    if !result.ok {
+        return BsListResult::BsErrList(BsError::BsUnavailable(result.error));
+    };
+    return bs_list_assemble(result, previous, filter_session, filter_mime);
+}
+
+fn bs_list_assemble(result: BsQueryResult, previous: bool,
+    filter_session: Option<Str>, filter_mime: Option<Str>) -> BsListResult {
+    let rows: Vec<BsRow> = Vec::new();
+    let i: i64 = 0;
+    while i < len(result.rows) {
+        match bs_row_of(result.rows[i]) {
+            Some(row) => { rows.push(row); },
+            None => {}
+        };
+        i = i + 1;
+    }
+    let ordered_rows: Vec<BsRow> = rows;
+    if previous {
+        ordered_rows = Vec::new();
+        i = len(rows) - 1;
+        while i >= 0 {
+            ordered_rows.push(rows[i]);
+            i = i - 1;
+        }
+    };
+    let infos: Vec<JsonT> = Vec::new();
+    i = 0;
+    while i < len(ordered_rows) {
+        infos.push(bs_info_of_row(ordered_rows[i]));
+        i = i + 1;
+    }
+    let previous_cursor: Option<Str> = None;
+    let next_cursor: Option<Str> = None;
+    if len(ordered_rows) > 0 {
+        previous_cursor = Some(bs_cursor_of_anchor(BsAnchor {
+            session_id: filter_session,
+            mime: filter_mime,
+            time: ordered_rows[0].created,
+            id: ordered_rows[0].id,
+            previous: true,
+        }));
+        next_cursor = Some(bs_cursor_of_anchor(BsAnchor {
+            session_id: filter_session,
+            mime: filter_mime,
+            time: ordered_rows[len(ordered_rows) - 1].created,
+            id: ordered_rows[len(ordered_rows) - 1].id,
+            previous: false,
+        }));
+    };
+    return BsListResult::BsOkList(BsListOk {
+        infos: infos,
+        previous_cursor: previous_cursor,
+        next_cursor: next_cursor,
+    });
+}
+
+// ---------- content (lib/blob_store.ml:550-586) ----------
+
+struct BsRange {
+    offset: i64,
+    length: i64,
+}
+
+fn bs_content_error(error: BsError) -> BsContentResult {
+    return BsContentResult { state: 1, ok: None, error: Some(error) };
+}
+
+fn bs_content(host: &BsHost, dir: Str, id: Str, range: Option<BsRange>)
+    -> BsContentResult {
+    let row: BsRow = BsRow {
+        id: bs_s(""), session_id: None, hash: bs_s(""), mime: bs_s(""),
+        bytes: bs_s(""), name: None, width: None, height: None,
+        duration_ms: None, metadata: None, created: bs_s(""),
+        updated: bs_s(""),
+    };
+    match bs_find_row(host, id) {
+        Some(found) => { row = found; },
+        None => { return bs_content_error(BsError::BsNotFound(id)); }
+    };
+    if !bs_is_hash(row.hash) {
+        return bs_content_error(BsError::BsNotFound(id));
+    };
+    let target: Str = bs_path(dir, row.hash);
+    if !bs_file_exists(host, target) {
+        return bs_content_error(BsError::BsNotFound(id));
+    };
+    let offset: i64 = 0;
+    let length: i64 = 0;
+    match range {
+        Some(given) => { offset = given.offset; length = given.length; },
+        None => {
+            // int_of_string row.bytes: Failure escapes.
+            match bs_int_of_string_opt(row.bytes) {
+                Some(parsed) => { length = parsed; },
+                None => {
+                    return BsContentResult { state: 2, ok: None, error: None };
+                }
+            };
+        }
+    };
+    // Unix.openfile O_RDONLY: a directory opens, the read fails.
+    let idx: i64 = bs_fs_index(host, target);
+    if idx < 0 { return bs_content_error(BsError::BsNotFound(id)); };
+    // Unix.lseek negative offset raises Unix_error.
+    if offset < 0 { return bs_content_error(BsError::BsNotFound(id)); };
+    // Bytes.create negative length raises Invalid_argument,
+    // which the original does not catch.
+    if length < 0 {
+        return BsContentResult { state: 2, ok: None, error: None };
+    };
+    if host.files[idx].kind != 0 {
+        return bs_content_error(BsError::BsNotFound(id));
+    };
+    let content: Str = host.files[idx].content;
+    let available: i64 = bs_len(content) - offset;
+    if available < 0 { available = 0; };
+    let filled: i64 = length;
+    if available < filled { filled = available; };
+    return BsContentResult {
+        state: 0,
+        ok: Some(BsContentOk {
+            row: row,
+            bytes: bs_sub(content, offset, filled),
+        }),
+        error: None,
+    };
+}
+
+// ---------- update / remove (lib/blob_store.ml:588-661) ----------
+
+fn bs_update(host: &BsHost, id: Str, name: Option<Str>,
+    metadata: Option<JsonT>) -> BsInfoResult {
+    let has_name: bool = false;
+    match name { Some(value) => { has_name = true; }, None => {} };
+    let has_metadata: bool = false;
+    match metadata { Some(value) => { has_metadata = true; }, None => {} };
+    if !has_name && !has_metadata { return bs_get(host, id); };
+    match bs_find_row(host, id) {
+        Some(found) => {},
+        None => {
+            return BsInfoResult::BsErrInfo(BsError::BsNotFound(id));
+        }
+    };
+    let now: i64 = bs_int_of_int64(host.now_ms);
+    let assignments: Vec<Str> = Vec::new();
+    match name {
+        Some(value) => {
+            assignments.push(bs_cat(bs_s("name = "), bs_sql_text(value)));
+        },
+        None => {}
+    };
+    match metadata {
+        Some(value) => {
+            assignments.push(bs_cat(bs_s("metadata = "),
+                bs_sql_text(jsonm_to_string(&value))));
+        },
+        None => {}
+    };
+    assignments.push(bs_cat(bs_s("time_updated = "), bs_i64_str(now)));
+    let joined: Str = bs_s("");
+    let i: i64 = 0;
+    while i < len(assignments) {
+        if i > 0 { joined = bs_cat(joined, bs_s(", ")); };
+        joined = bs_cat(joined, assignments[i]);
+        i = i + 1;
+    }
+    let sql: Str = bs_cat3(bs_s("UPDATE blob_v2 SET "), joined,
+        bs_cat3(bs_s(" WHERE id = "), bs_sql_text(id), bs_s(";")));
+    let result: BsDbResult = bs_db_exec(host, sql);
+    if result.ok { return bs_get(host, id); };
+    return BsInfoResult::BsErrInfo(BsError::BsUnavailable(result.error));
+}
+
+fn bs_remove(host: &BsHost, dir: Str, id: Str) -> BsUnitResult {
+    let nested: bool = bs_txn_is_nested(host);
+    let begin_err: Option<Str> = bs_txn_begin(host);
+    match begin_err {
+        Some(message) => {
+            return BsUnitResult::BsErrUnit(BsError::BsUnavailable(message));
+        },
+        None => {}
+    };
+    let outcome: BsUnitResult =
+        BsUnitResult::BsErrUnit(BsError::BsNotFound(id));
+    let ref_columns: Vec<Str> = Vec::new();
+    ref_columns.push(bs_s("blob_id"));
+    let ref_result: BsQueryOneResult = bs_db_query_one(host, ref_columns,
+        bs_cat3(bs_s("FROM blob_ref_v2 WHERE blob_id = "), bs_sql_text(id),
+            bs_s(" LIMIT 1")));
+    let in_use: bool = false;
+    if ref_result.ok {
+        match ref_result.row {
+            Some(fields) => { in_use = true; },
+            None => {}
+        };
+    };
+    if in_use {
+        outcome = BsUnitResult::BsErrUnit(BsError::BsInUse(id));
+    } else {
+        match bs_find_row(host, id) {
+            None => {
+                outcome = BsUnitResult::BsErrUnit(BsError::BsNotFound(id));
+            },
+            Some(row) => {
+                let deleted: BsDbResult = bs_db_exec(host, bs_cat3(
+                    bs_s("DELETE FROM blob_v2 WHERE id = "), bs_sql_text(id),
+                    bs_s(";")));
+                let id_columns: Vec<Str> = Vec::new();
+                id_columns.push(bs_s("id"));
+                let hash_result: BsQueryOneResult =
+                    bs_db_query_one(host, id_columns, bs_cat3(
+                        bs_s("FROM blob_v2 WHERE hash = "),
+                        bs_sql_text(row.hash), bs_s(" LIMIT 1")));
+                let still_named: bool = false;
+                if hash_result.ok {
+                    match hash_result.row {
+                        Some(fields) => { still_named = true; },
+                        None => {}
+                    };
+                };
+                if !still_named && bs_is_hash(row.hash) {
+                    bs_unlink(host, bs_path(dir, row.hash));
+                };
+                outcome = BsUnitResult::BsOkUnit;
+            }
+        };
+    };
+    let commit_err: Option<Str> = bs_txn_commit(host, nested);
+    match commit_err {
+        Some(message) => {
+            return BsUnitResult::BsErrUnit(BsError::BsUnavailable(message));
+        },
+        None => { return outcome; }
+    };
+}
+
+// ---------- release / reclaim (lib/blob_store.ml:663-709) ----------
+
+// Returns true when the original would raise Exit out of the
+// reclaim pass (hash query failed inside the transaction: the
+// transaction rolls back and re-raises, the hash is not
+// re-added, and later hashes are not processed).
+fn bs_reclaim(host: &BsHost, dir: Str) -> bool {
+    let hashes: Vec<Str> = host.released;
+    host.released = Vec::new();
+    let i: i64 = 0;
+    while i < len(hashes) {
+        let hash: Str = hashes[i];
+        if bs_is_hash(hash) {
+            let nested: bool = bs_txn_is_nested(host);
+            let begin_err: Option<Str> = bs_txn_begin(host);
+            match begin_err {
+                Some(message) => {
+                    // Transaction Error: tried again next pass.
+                    host.released.push(hash);
+                },
+                None => {
+                    let id_columns: Vec<Str> = Vec::new();
+                    id_columns.push(bs_s("id"));
+                    let result: BsQueryOneResult =
+                        bs_db_query_one(host, id_columns, bs_cat3(
+                            bs_s("FROM blob_v2 WHERE hash = "),
+                            bs_sql_text(hash), bs_s(" LIMIT 1")));
+                    if !result.ok {
+                        bs_txn_rollback(host, nested);
+                        return true;
+                    };
+                    match result.row {
+                        Some(fields) => {},
+                        None => { bs_unlink(host, bs_path(dir, hash)); }
+                    };
+                    let commit_err: Option<Str> =
+                        bs_txn_commit(host, nested);
+                    match commit_err {
+                        Some(message) => { host.released.push(hash); },
+                        None => {}
+                    };
+                }
+            };
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn bs_release(host: &BsHost, dir: Str, hashes: Vec<Str>) {
+    let i: i64 = 0;
+    while i < len(hashes) {
+        let present: bool = false;
+        let j: i64 = 0;
+        while j < len(host.released) {
+            if str_equal(host.released[j], hashes[i]) { present = true; };
+            j = j + 1;
+        }
+        if !present { host.released.push(hashes[i]); };
+        i = i + 1;
+    }
+    if !host.reclaim_started {
+        host.reclaim_started = true;
+        // The original spawns the 5s reclaim thread here; the
+        // model records the start and leaves passes to
+        // bs_flush_released.
+    };
+}
+
+fn bs_flush_released(host: &BsHost, dir: Str) -> bool {
+    return bs_reclaim(host, dir);
+}

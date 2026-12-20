@@ -3047,3 +3047,75 @@ OCaml). int_of_float / Float.round / Printf "%g" are local
 helpers (provider_zai_venice / free_models faces) including
 the 63-bit wrap and overflow-to-0 behavior. Filename
 .extension/dirname/concat are local posix mirrors.
+## ADnext-blob_store-1. Sqlite_store face as in-memory SQL interpreter (blob_store)
+
+lib/sqlite_store.ml (3638 lines, sqlite3 CLI child process) is
+not ported; blob_store's DB face is modeled in BsHost as an
+in-memory blob_v2/blob_ref_v2 store that interprets the exact
+SQL text the module builds (INSERT/UPDATE/DELETE, id/hash/ref
+lookups, filtered/ordered/limited list queries with SQLite
+NULL, CAST AS INTEGER, LIMIT and ordering semantics for the
+generated shapes). Every statement is logged, so SQL
+construction is differentially checked byte for byte; the
+oracle stub (sqlite_store_stub.ml) is the same interpreter.
+One-shot failure knobs (fail_exec/fail_query with skip,
+fail_begin/fail_commit) model the Error results of a busy or
+broken database; a failed COMMIT rolls the snapshot back in
+the model, where the real store leaves that state to SQLite.
+When sqlite_store lands as a crate, replace the interpreter
+with its real face and re-run the differential.
+
+## ADnext-blob_store-2. Identifier/clock/fs host injection (blob_store)
+
+Message.Identifier.descending (wall clock + Random) is
+scripted through BsHost.id_seq and Sqlite_store.now_ms through
+BsHost.now_ms (Int64.to_int truncation modeled); the oracle
+stubs script the same values. The filesystem is a virtual
+tree (path/kind/content/mode) mirroring Sys.file_exists,
+Unix.mkdir/chmod/rename, Sys.remove, exclusive part write and
+ranged read; the oracle runs against a real directory tree.
+Unix_error surfaces as its function name ("mkdir"/"open"/
+"rename"), exactly what blob_store binds. The publish rename
+race (rename fails but the target appeared) is modeled via
+BsHost.rename_race but not differentially covered: it cannot
+be produced deterministically against a real filesystem.
+Mid-write/fsync failures are likewise modeled only as the
+open-failure shape.
+
+## ADnext-blob_store-3. Released set / reclaim thread (blob_store)
+
+The module-global released Hashtbl, its mutex, and the 5s
+reclaim thread live in BsHost (released Vec in insertion
+order, reclaim_started flag); bs_release records and marks
+the thread started without spawning the loop, and
+bs_flush_released is the reclaim pass, like the original
+flush_released. The original fold order over the Hashtbl is
+hash-bucket order; the model processes insertion order, so
+multi-hash passes with several valid hashes may log in a
+different order than the oracle (the covered multi-hash case
+agrees; single-hash passes are exact).
+
+## ADnext-blob_store-4. Escaping exceptions as raised flags (blob_store)
+
+SLA has no exceptions: bs_content's state=2 models the
+int_of_string Failure (non-numeric row.bytes) and
+Bytes.create Invalid_argument (negative length) that escape
+the original, and bs_reclaim/bs_flush_released return true
+for the Exit that escapes reclaim when its hash query fails
+inside the transaction (the transaction rolls back and
+re-raises, so the hash is not re-added and later hashes are
+not processed -- verified against the oracle). Transaction
+bodies are split into bs_txn_begin/commit/rollback primitives
+because SLA has no closures; nested-transaction and
+rollback-on-raise shapes are replicated at each call site.
+
+## ADnext-blob_store-5. blob_store fn-size decomposition (blob_store)
+
+By-value JsonT/BsRow transfers put bs_info_of_row, bs_list,
+bs_cursor_of_anchor and several harness sections over the
+5000 fn-size guard; item/loop helpers (bs_push_field,
+bs_info_extras, bs_list_conditions, bs_list_assemble) plus
+harness section splits brought every function under the
+guard (h_upd_metadata 4989 is closest, unit ~255k SA lines).
+Behavior-neutral; shared deep-copy helpers (G9) would restore
+the original single-function shape.

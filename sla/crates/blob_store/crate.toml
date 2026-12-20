@@ -1,0 +1,4 @@
+name = "blob_store"
+deps = ["str_util", "json", "mime", "shared_cache"]
+entry = "src/blob_store.sla"
+oracle = "tests/blob_store_oracle.ml (real lib/blob_store.ml + real lib/json.ml over message/mime/provider_bedrock/sqlite_store stub faces)"
