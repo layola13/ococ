@@ -19,10 +19,12 @@ let timing_log = Tui_util.timing_log
 exception Exit_loop
 
 (* Generic plugin frontend-mode request (dispatch_result mode):
-   "mini" | "muse" | "opencode". Set when a plugin command asks
-   to switch frontend; the run loop exits and the host re-enters
-   the requested frontend on the same session. *)
-let pending_mode : string option ref = ref None
+   "mini" | "muse" | "opencode" | a plugin layout mode. Set when
+   a plugin command asks to switch frontend; the run loop exits
+   and the host re-enters the requested frontend on the same
+   session. The optional descriptor is the layout.frontend
+   object the plugin supplied with the mode request. *)
+let pending_mode : (string * Json.t option) option ref = ref None
 
 let take_pending_mode () =
   let mode = !pending_mode in
@@ -3307,35 +3309,41 @@ let run ?agent ?model ?provider ?variant ?directory ?color_enabled
                  hooks.on_plugin_command on_dialog id input
                in
                (* Generic plugin layout request (dispatch_result
-                  layout): split/close/focus a second session
-                  pane; focus swaps through Activate_session,
-                  and a failed activation restores the pane. *)
-               (match layout_request with
-                | Some request ->
-                    let next, action =
-                      Tui_app.apply_layout_request !state request
-                    in
-                    state := next;
-                    (match action with
-                     | Tui_app.Activate_session session_id -> (
-                         match
-                           hooks.on_activate_session !state session_id
-                         with
-                         | Some session ->
-                             state :=
-                               Tui_app.switch_session !state session
-                         | None ->
-                             state :=
-                               Tui_app.activation_failed !state
-                                 session_id)
-                     | _ -> ())
-                | None -> ());
-               (match mode_request with
-                | Some mode
-                  when List.mem mode [ "mini"; "muse"; "opencode" ] ->
-                    pending_mode := Some mode;
-                    raise Exit_loop
-                | _ -> ());
+                  layout): {"split": ...} splits/closes/focuses a
+                  second session pane (focus swaps through
+                  Activate_session, and a failed activation
+                  restores the pane); {"frontend": {...}} is a
+                  layout descriptor carried with a mode request
+                  below, not a pane request. *)
+               let frontend_descriptor =
+                 match layout_request with
+                 | Some (Json.Object fields) -> (
+                     match List.assoc_opt "frontend" fields with
+                     | Some descriptor -> Some descriptor
+                     | None ->
+                         let next, action =
+                           Tui_app.apply_layout_request !state
+                             (Json.Object fields)
+                         in
+                         state := next;
+                         (match action with
+                          | Tui_app.Activate_session session_id -> (
+                              match
+                                hooks.on_activate_session !state
+                                  session_id
+                              with
+                              | Some session ->
+                                  state :=
+                                    Tui_app.switch_session !state
+                                      session
+                              | None ->
+                                  state :=
+                                    Tui_app.activation_failed !state
+                                      session_id)
+                          | _ -> ());
+                         None)
+                 | _ -> None
+               in
                (* Generic plugin theme request (dispatch_result
                   theme): register+apply a v1 theme document, or
                   restore the theme active before a plugin applied
@@ -3376,13 +3384,13 @@ let run ?agent ?model ?provider ?variant ?directory ?color_enabled
                       Tui_app.set_toast !state
                         (Some (List.hd (List.rev messages))));
                draw ~force:true ();
-               (* Generic plugin frontend-mode request
-                  (dispatch_result mode): leave this frontend;
-                  the host re-enters the requested one on the
-                  same session (take_pending_mode). *)
+               (* Generic plugin frontend-mode request: exit the
+                  TUI loop; the host re-enters the requested
+                  frontend (with the layout descriptor, if any)
+                  on the same session. *)
                (match mode_request with
                 | Some mode ->
-                    pending_mode := Some mode;
+                    pending_mode := Some (mode, frontend_descriptor);
                     raise Exit_loop
                 | None -> ());
                true

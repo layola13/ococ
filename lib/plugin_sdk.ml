@@ -640,7 +640,10 @@ type tui_command = {
   (* optional layout request for dispatch_result:
      {"split": "left"|"right"|"up"|"down"} opens a second
      session pane, {"split": "close"} closes it,
-     {"split": "focus"} swaps pane focus *)
+     {"split": "focus"} swaps pane focus;
+     {"frontend": {...}} is a layout descriptor carried with
+     a run_mode frontend switch (header/prefixes/composer/
+     footer templates rendered by the host) *)
 }
 
 let default_tui_command ~key =

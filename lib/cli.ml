@@ -2649,10 +2649,12 @@ let simulated_permission_list tools =
    settings tools, keeping the occ tool surface 1:1. *)
 (* Frontend mode switch (plugin dispatch_result mode, or
    /mini-mode /muse-mode /opencode in the waterfall frontend):
-   (mode, session_id). The dispatch loop re-enters the requested
-   frontend on the SAME session -- one global conversation,
-   context preserved across mini/muse/opencode. *)
-let pending_frontend : (string * string) option ref = ref None
+   (mode, session_id, layout descriptor). The dispatch loop
+   re-enters the requested frontend on the SAME session -- one
+   global conversation, context preserved across
+   mini/muse/opencode and plugin layout modes. *)
+let pending_frontend : (string * string * Json.t option) option ref =
+  ref None
 
 let ocmini_settings_host :
     (string -> (string -> Message.json -> (string, string) result) option)
@@ -13997,7 +13999,8 @@ let run_command args =
    mutex-serialized and seq-guarded against out-of-order frames
    from the turn thread; the cursor parks at the input insertion
    point after every paint. *)
-let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
+let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ctx
+    ~options session =
   match Mini.validate_options options with
   | Error message -> Mini.fail message
   | Ok () ->
@@ -14178,13 +14181,31 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
                           Mini.text = Ocmini_error.explain entry.Mini.text }
                       else entry
                     in
-                    Mini.entry_lines ~width
-                      ~mono:options.Mini.mono entry)
+                    match layout with
+                    | Some layout ->
+                        Mini.layout_entry_lines ~width
+                          ~mono:options.Mini.mono layout entry
+                    | None ->
+                        Mini.entry_lines ~width
+                          ~mono:options.Mini.mono entry)
                   entries
               in
               let settled =
                 if ocmini then
-                  ocmini_entry_lines state.Mini_live.mini.Mini.entries
+                  let header =
+                    match layout with
+                    | Some layout ->
+                        let mini = state.Mini_live.mini in
+                        Mini.layout_header_lines ~width layout
+                          ~model:mini.Mini.model
+                          ~provider:mini.Mini.provider
+                          ~agent:mini.Mini.agent
+                          ~directory:(Sys.getcwd ())
+                          ~version:options.Mini.version
+                    | None -> []
+                  in
+                  header
+                  @ ocmini_entry_lines state.Mini_live.mini.Mini.entries
                 else Mini.scrollback_lines ~width state.Mini_live.mini
               in
               (* resize rewraps settled scrollback, so its line
@@ -14241,29 +14262,49 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
                   in
                   (if Mini_live.is_running state then
                      [
-                       Mini.ocmini_working_line ~width
-                         ~now:(Unix.gettimeofday ())
-                         ~label:(if muse then "Muse 工作中" else "Working");
+                       (match layout with
+                        | Some layout ->
+                            Mini.pad width layout.Mini.working_label
+                        | None ->
+                            Mini.ocmini_working_line ~width
+                              ~now:(Unix.gettimeofday ())
+                              ~label:
+                                (if muse then "Muse 工作中"
+                                 else "Working"));
                      ]
                    else [])
-                  @ (if muse then
+                  @ (if muse && layout = None then
                        [
                          Mini.pad width
                            (Printf.sprintf
-                              "Muse \xc2\xb7 个人助理 \xc2\xb7 单一全局对话 \xc2\xb7 %s \xc2\xb7 /muse-status /muse-memory /opencode"
+                              "Muse · 个人助理 · 单一全局对话 · %s · /muse-status /muse-memory /opencode"
                               (if Muse_mode.memory_loaded !muse_memory
                                then "记忆已载入"
                                else "记忆未载入"));
                        ]
                      else [])
-                  @ [
-                    Mini.ocmini_input_line ~width mini;
-                    Mini.ocmini_footer_line ~width
-                      ~prefix:(if muse then "muse \xc2\xb7 " else "")
-                      ~directory:(Sys.getcwd ())
-                      ~tokens:(Mini_live.format_tokens totals)
-                      ~pending:(Mini_live.pending_count state) mini;
-                  ]
+                  @
+                  (match layout with
+                   | Some layout ->
+                       [
+                         Mini.layout_composer_line ~width layout mini;
+                         Mini.layout_footer_line ~width layout
+                           ~model:mini.Mini.model
+                           ~provider:mini.Mini.provider
+                           ~agent:mini.Mini.agent
+                           ~directory:(Sys.getcwd ())
+                           ~version:options.Mini.version
+                           ~tokens:(Mini_live.format_tokens totals);
+                       ]
+                   | None ->
+                       [
+                         Mini.ocmini_input_line ~width mini;
+                         Mini.ocmini_footer_line ~width
+                           ~prefix:(if muse then "muse · " else "")
+                           ~directory:(Sys.getcwd ())
+                           ~tokens:(Mini_live.format_tokens totals)
+                           ~pending:(Mini_live.pending_count state) mini;
+                       ])
                 else Mini_live.footer_lines ~width ~height state
               in
               let frame = live @ footer in
@@ -14292,9 +14333,15 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
                  then
                    Some
                      ( (if Mini_live.is_running state then 1 else 0)
-                       + (if muse then 1 else 0),
-                       Mini.ocmini_input_cursor_col ~width
-                         state.Mini_live.mini )
+                       + (if muse && layout = None then 1 else 0),
+                       match layout with
+                       | Some layout ->
+                           Mini.text_width layout.Mini.composer_prompt
+                           + Mini.text_width
+                               state.Mini_live.mini.Mini.input
+                       | None ->
+                           Mini.ocmini_input_cursor_col ~width
+                             state.Mini_live.mini )
                  else Mini_live.footer_cursor ~width ~height state
                with
                | Some (row, col) ->
@@ -14665,6 +14712,29 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
               ~goal:(muse_goal_text ()) !muse_memory
           in
           let ocmini_submit text =
+            (* Plugin layout frontend: its exit slashes (e.g.
+               /codex-skin again, /codex-off) leave back to the
+               original opencode frontend, same session. *)
+            let layout_exit =
+              match layout with
+              | Some layout ->
+                  let trimmed = String.trim text in
+                  List.exists
+                    (fun slash -> trimmed = "/" ^ slash)
+                    layout.Mini.exit_slashes
+              | None -> false
+            in
+            if layout_exit then begin
+              pending_frontend :=
+                Some
+                  ( "opencode",
+                    (Mini_live.engine_state engine).Mini_live.mini
+                      .Mini.session.Session.id,
+                    None );
+              exit_now := true;
+              true
+            end
+            else
             match Ocmini_cmd.parse text with
             | Ocmini_cmd.Prompt _ -> false
             | Ocmini_cmd.Exit ->
@@ -14675,7 +14745,8 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
                   Some
                     ( mode,
                       (Mini_live.engine_state engine).Mini_live.mini
-                        .Mini.session.Session.id );
+                        .Mini.session.Session.id,
+                      None );
                 exit_now := true;
                 true
             | Ocmini_cmd.Help ->
@@ -16087,7 +16158,7 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
 
 let ocmini_mode = ref false
 
-let mini_command ?(ocmini = false) ?(muse = false) args =
+let mini_command ?(ocmini = false) ?(muse = false) ?layout args =
   if has_help args then begin
     print_string mini_help;
     0
@@ -16334,7 +16405,8 @@ let mini_command ?(ocmini = false) ?(muse = false) args =
                    mini_config ~flag_replay ~flag_replay_limit:replay_limit
                in
                let code =
-                 mini_live_terminal ~ocmini ~muse ctx ~options session
+                 mini_live_terminal ~ocmini ~muse ?layout ctx ~options
+                   session
                in
                persist_session ctx session;
                close_context ctx;
@@ -18042,8 +18114,9 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
   persist_session ctx !current_session;
   if !current_session != session then persist_session ctx session;
   (match Tui_wiring.take_pending_mode () with
-   | Some mode ->
-       pending_frontend := Some (mode, !current_session.Session.id)
+   | Some (mode, descriptor) ->
+       pending_frontend :=
+         Some (mode, !current_session.Session.id, descriptor)
    | None -> ());
   close_context ctx;
   code
@@ -29584,17 +29657,26 @@ and ocmini_run argv =
 and frontend_loop code =
   match !pending_frontend with
   | None -> code
-  | Some (mode, session_id) ->
+  | Some (mode, session_id, descriptor) ->
       pending_frontend := None;
       let code =
-        match mode with
-        | "mini" ->
+        match (mode, descriptor) with
+        | "mini", _ ->
             mini_command ~ocmini:true [ "--session"; session_id ]
-        | "muse" ->
+        | "muse", _ ->
             (* one global muse conversation, not the session the
                previous frontend happened to be on *)
             ignore session_id;
             mini_command ~ocmini:true ~muse:true []
+        | _, Some descriptor -> (
+            (* Plugin layout mode: waterfall frontend rendered
+               through the plugin's layout descriptor, same
+               session and slash set. *)
+            match Mini.layout_of_json descriptor with
+            | Some layout ->
+                mini_command ~ocmini:true ~layout
+                  [ "--session"; session_id ]
+            | None -> root_command [ "--session"; session_id ])
         | _ -> root_command [ "--session"; session_id ]
       in
       frontend_loop code

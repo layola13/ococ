@@ -161,3 +161,21 @@ one on the same session (one global conversation, context
 preserved); `/opencode` in the waterfall frontend switches
 back. In the OCaml SDK this is the `run_mode` field of
 `tui_command`. See `plugins/muse-mode/` and `plugins/ocmini/`.
+
+A mode request may carry a layout descriptor:
+`{"mode": "<name>", "layout": {"frontend": {...}}}`. The host
+re-enters the waterfall frontend on the same session and renders
+it through the descriptor instead of the built-in chrome, so a
+plugin can present a genuinely different TUI layout. Descriptor
+fields (all optional): `header` (template lines),
+`userPrefix` / `assistantPrefix` / `toolPrefix` /
+`reasoningPrefix` / `systemPrefix` / `errorPrefix` /
+`summaryPrefix` (transcript cell prefixes, continuation lines
+indent to match), `composerPrompt`, `placeholder`,
+`footerLeft`, `footerRight`, `workingLabel`, `accent` (hex
+color for markers), and `exitSlashes` (slash names that leave
+back to the original opencode frontend). Templates substitute
+`{model}`, `{provider}`, `{agent}`, `{directory}`, `{version}`
+and `{tokens}`. The usual slash set keeps working inside the
+layout frontend. See `plugins/codex-skin/` (`/codex-skin`
+enters the Codex CLI layout, `/opencode` returns).

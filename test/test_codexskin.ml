@@ -53,7 +53,7 @@ let () =
    | Error message -> failwith ("tui load: " ^ message)
    | Ok loaded ->
        check "tui id" (loaded.plugin_id = "codex-skin.tui");
-       check "two slash commands"
+       check "slash commands"
          (List.exists
             (fun (c : Tui_plugin_js.command) ->
               c.slash_name = Some "codex-skin")
@@ -84,12 +84,88 @@ let () =
                     ~default:Json.Null
             | _ -> failwith "expected theme request")
         | Error message -> failwith ("dispatch skin: " ^ message));
-       (match Tui_plugin_js.dispatch loaded ~id:"codex-skin" () with
+       (* /codex-skin enters the Codex layout frontend: mode
+          "codex" plus a layout.frontend descriptor. *)
+       check "skin mode codex" (loaded.pending_mode = Some "codex");
+       (match loaded.pending_layout with
+        | Some (Json.Object fields) -> (
+            match List.assoc_opt "frontend" fields with
+            | Some descriptor -> (
+                match Mini.layout_of_json descriptor with
+                | Some layout ->
+                    check "layout header codex"
+                      (List.exists
+                         (fun line -> contains line "Muse")
+                         layout.Mini.header);
+                    check "layout composer"
+                      (layout.Mini.composer_prompt = "› ");
+                    check "layout placeholder"
+                      (layout.Mini.placeholder
+                       = "Ask Codex to do anything");
+                    check "layout exit slashes"
+                      (List.mem "opencode" layout.Mini.exit_slashes
+                       && List.mem "codex-skin"
+                            layout.Mini.exit_slashes);
+                    (* Host renders the descriptor generically:
+                       header/composer/footer/entry prefixes. *)
+                    let header =
+                      Mini.layout_header_lines ~width:80 layout
+                        ~model:"iceman-free" ~provider:"opencode"
+                        ~agent:"build" ~directory:"/tmp/proj"
+                        ~version:"2.5.1"
+                    in
+                    check "header renders directory"
+                      (List.exists
+                         (fun line -> contains line "/tmp/proj")
+                         header);
+                    check "header renders model"
+                      (List.exists
+                         (fun line ->
+                           contains line "model: iceman-free")
+                         header);
+                    let user_lines =
+                      Mini.layout_entry_lines ~width:80 ~mono:true
+                        layout
+                        { Mini.kind = Mini.User; text = "hello codex" }
+                    in
+                    check "user cell prefix"
+                      (List.exists
+                         (fun line ->
+                           contains line "› hello codex")
+                         user_lines);
+                    let assistant_lines =
+                      Mini.layout_entry_lines ~width:80 ~mono:true
+                        layout
+                        {
+                          Mini.kind = Mini.Assistant;
+                          text = "done";
+                        }
+                    in
+                    check "assistant cell prefix"
+                      (List.exists
+                         (fun line -> contains line "• done")
+                         assistant_lines);
+                    let footer =
+                      Mini.layout_footer_line ~width:80 layout
+                        ~model:"iceman-free" ~provider:"opencode"
+                        ~agent:"build" ~directory:"/tmp/proj"
+                        ~version:"2.5.1" ~tokens:""
+                    in
+                    check "footer hints"
+                      (contains footer "? for shortcuts");
+                    check "footer model directory"
+                      (contains footer "iceman-free · /tmp/proj")
+                | None -> failwith "layout descriptor parse")
+            | None -> failwith "expected layout.frontend")
+        | _ -> failwith "expected layout request");
+       (match Tui_plugin_js.dispatch loaded ~id:"codex-off" () with
         | Ok _ ->
             check "theme restore"
               (loaded.pending_theme
                = Some
-                   (Json.Object [ ("restore", Json.Bool true) ]))
+                   (Json.Object [ ("restore", Json.Bool true) ]));
+            check "skin mode opencode"
+              (loaded.pending_mode = Some "opencode")
         | Error message -> failwith ("dispatch skin off: " ^ message));
        Tui_plugin_js.deactivate loaded);
   (* Server part through real wiring: context hook rewrites

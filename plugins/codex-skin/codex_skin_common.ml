@@ -166,3 +166,47 @@ let theme_document =
   with
   | Ok document -> document
   | Error _ -> Json.Object []
+
+(* Codex CLI TUI layout, as a generic frontend layout
+   descriptor (dispatch_result layout.frontend): session header
+   (history_cell/session.rs: ">_ Muse" title, indented
+   directory), transcript cells (messages.rs: user "› ",
+   assistant/tool "• "), composer (chat_composer.rs: "› "
+   prompt, "Ask Codex to do anything" placeholder), footer
+   (footer.rs: "? for shortcuts" left, model/directory right)
+   and the Working status line (status_indicator_widget.rs).
+   The host renders this generically; /opencode, /codex-skin
+   and /codex-off leave back to the original frontend. *)
+let layout_descriptor =
+  Json.Object
+    [
+      ( "header",
+        Json.Array
+          [
+            Json.String "";
+            Json.String "  >_ Muse";
+            Json.String "     {directory}";
+            Json.String "     model: {model} · agent: {agent}";
+            Json.String "";
+          ] );
+      ("userPrefix", Json.String "› ");
+      ("assistantPrefix", Json.String "• ");
+      ("toolPrefix", Json.String "• ");
+      ("reasoningPrefix", Json.String "• ");
+      ("systemPrefix", Json.String "• ");
+      ("errorPrefix", Json.String "■ ");
+      ("summaryPrefix", Json.String "• ");
+      ("composerPrompt", Json.String "› ");
+      ("placeholder", Json.String "Ask Codex to do anything");
+      ("footerLeft", Json.String "? for shortcuts · /opencode to exit");
+      ("footerRight", Json.String "{model} · {directory}");
+      ("workingLabel", Json.String "• Working (esc to interrupt)");
+      ("accent", Json.String "#3b82f6");
+      ( "exitSlashes",
+        Json.Array
+          [
+            Json.String "codex-skin";
+            Json.String "codex-off";
+            Json.String "opencode";
+          ] );
+    ]

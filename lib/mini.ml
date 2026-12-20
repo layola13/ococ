@@ -1007,6 +1007,209 @@ let ocmini_footer_line ~width ~prefix ~directory ~tokens ~pending state =
   in
   pad width chosen
 
+(* --- generic plugin frontend layout descriptor ---
+   A TUI plugin may request a frontend switch (dispatch_result
+   mode) together with a layout descriptor (dispatch_result
+   layout.frontend): the host re-enters the waterfall frontend
+   on the same session and renders it through this descriptor
+   instead of the built-in ocmini chrome. The descriptor is
+   data only -- header template lines, per-kind transcript
+   prefixes, composer prompt/placeholder, footer templates and
+   a working label -- so a plugin can present a genuinely
+   different TUI layout (header/composer/status/transcript)
+   without host code knowing which plugin it is. Templates
+   substitute {model} {provider} {agent} {directory} {version}
+   {tokens}. [exit_slashes] names slash commands that leave the
+   layout frontend back to the original opencode frontend. *)
+type frontend_layout = {
+  header : string list;
+  user_prefix : string;
+  assistant_prefix : string;
+  tool_prefix : string;
+  reasoning_prefix : string;
+  system_prefix : string;
+  error_prefix : string;
+  summary_prefix : string;
+  composer_prompt : string;
+  placeholder : string;
+  footer_left : string;
+  footer_right : string;
+  working_label : string;
+  accent : Tui_theme.color option;
+  exit_slashes : string list;
+}
+
+let layout_of_json = function
+  | Json.Object fields ->
+      let str name default =
+        match List.assoc_opt name fields with
+        | Some (Json.String value) -> value
+        | _ -> default
+      in
+      let strs name =
+        match List.assoc_opt name fields with
+        | Some (Json.Array items) ->
+            List.filter_map
+              (function Json.String value -> Some value | _ -> None)
+              items
+        | _ -> []
+      in
+      let accent =
+        match List.assoc_opt "accent" fields with
+        | Some (Json.String hex) -> (
+            try Some (Tui_theme.of_hex hex) with _ -> None)
+        | _ -> None
+      in
+      Some
+        {
+          header = strs "header";
+          user_prefix = str "userPrefix" "› ";
+          assistant_prefix = str "assistantPrefix" "• ";
+          tool_prefix = str "toolPrefix" "• ";
+          reasoning_prefix = str "reasoningPrefix" "• ";
+          system_prefix = str "systemPrefix" "• ";
+          error_prefix = str "errorPrefix" "■ ";
+          summary_prefix = str "summaryPrefix" "• ";
+          composer_prompt = str "composerPrompt" "› ";
+          placeholder = str "placeholder" "";
+          footer_left = str "footerLeft" "";
+          footer_right = str "footerRight" "{model} · {directory}";
+          working_label = str "workingLabel" "• Working";
+          accent;
+          exit_slashes = strs "exitSlashes";
+        }
+  | _ -> None
+
+let layout_substitute ~model ~provider ~agent ~directory ~version ~tokens
+    template =
+  let replacements =
+    [
+      ("{model}", model);
+      ("{provider}", provider);
+      ("{agent}", agent);
+      ("{directory}", directory);
+      ("{version}", version);
+      ("{tokens}", tokens);
+    ]
+  in
+  List.fold_left
+    (fun acc (needle, value) ->
+      let n = String.length needle in
+      let buf = Buffer.create (String.length acc) in
+      let rec go i =
+        if i >= String.length acc then ()
+        else if
+          i + n <= String.length acc && String.sub acc i n = needle
+        then begin
+          Buffer.add_string buf value;
+          go (i + n)
+        end
+        else begin
+          Buffer.add_char buf acc.[i];
+          go (i + 1)
+        end
+      in
+      go 0;
+      Buffer.contents buf)
+    template replacements
+
+let layout_header_lines ~width layout ~model ~provider ~agent ~directory
+    ~version =
+  List.map
+    (fun line ->
+      let line =
+        layout_substitute ~model ~provider ~agent ~directory ~version
+          ~tokens:"" line
+      in
+      pad width
+        (match layout.accent with
+         | Some accent ->
+             (* accent the leading marker token, rest plain *)
+             let marker_end =
+               match String.index_opt line ' ' with
+               | Some i -> i
+               | None -> String.length line
+             in
+             Tui_theme.style ~fg:accent ~bold:true
+               (String.sub line 0 marker_end)
+             ^ String.sub line marker_end
+                 (String.length line - marker_end)
+         | None -> line))
+    layout.header
+
+let layout_entry_lines ~width ~mono layout entry =
+  let raw = clean_text entry.text in
+  let prefix, body =
+    match entry.kind with
+    | User -> (layout.user_prefix, raw)
+    | Assistant -> (layout.assistant_prefix, raw)
+    | Tool -> (layout.tool_prefix, raw)
+    | Reasoning ->
+        let body =
+          if
+            String.length raw >= 9
+            && String.sub raw 0 9 = "Thinking:"
+          then trim (String.sub raw 9 (String.length raw - 9))
+          else raw
+        in
+        (layout.reasoning_prefix, body)
+    | System -> (layout.system_prefix, trim raw)
+    | Error_entry -> (layout.error_prefix, raw)
+    | Summary -> (layout.summary_prefix, trim raw)
+  in
+  if trim body = "" then []
+  else
+    let enabled = (not mono) && Sys.getenv_opt "NO_COLOR" = None in
+    let fg =
+      match entry.kind with
+      | Error_entry -> mini_theme.text_feedback_error.base
+      | Reasoning | System | Summary -> mini_theme.text_muted
+      | User | Assistant | Tool -> mini_theme.text_base
+    in
+    let prefix_width = text_width prefix in
+    let continuation = String.make prefix_width ' ' in
+    let first = ref true in
+    String.split_on_char '\n' body
+    |> List.concat_map (fun line ->
+           if line = "" then [ "" ]
+           else
+             Tui_util.wrap_rows (max 1 (width - prefix_width)) line
+             |> List.map (fun (a, b) -> String.sub line a (b - a)))
+    |> List.map (fun line ->
+           let lead = if !first then prefix else continuation in
+           first := false;
+           pad width
+             (Tui_theme.style ~enabled
+                ~fg:(Option.value layout.accent ~default:fg)
+                ~bold:(entry.kind = User)
+                lead
+              ^ Tui_theme.style ~enabled ~fg line))
+
+let layout_composer_line ~width layout state =
+  pad width
+    (Tui_theme.style ~enabled:(color_enabled state)
+       ~fg:(Option.value layout.accent ~default:mini_theme.text_base)
+       ~bold:true layout.composer_prompt
+     ^
+     if state.input = "" then
+       styled state mini_theme.text_muted layout.placeholder
+     else state.input)
+
+let layout_footer_line ~width layout ~model ~provider ~agent ~directory
+    ~version ~tokens =
+  let subst =
+    layout_substitute ~model ~provider ~agent ~directory ~version ~tokens
+  in
+  let left = subst layout.footer_left in
+  let right = subst layout.footer_right in
+  let gap =
+    max 1 (width - text_width left - text_width right)
+  in
+  pad width
+    (Tui_theme.style ~fg:mini_theme.text_muted left
+     ^ String.make gap ' '
+     ^ Tui_theme.style ~fg:mini_theme.text_muted right)
+
 (* footerPromptLayout: padding 1 when height >= max rows + 4,
    textarea 1..6 rows. *)
 let prompt_padding ~height =
