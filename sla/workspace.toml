@@ -182,4 +182,5 @@ members = [
   "embedding",
   "tui_sidebar",
     "skill_builtins",
+    "mini",
 ]
