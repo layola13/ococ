@@ -183,4 +183,5 @@ members = [
   "tui_sidebar",
     "skill_builtins",
     "mini",
+    "tui_screens",
 ]
