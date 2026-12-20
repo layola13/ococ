@@ -219,4 +219,5 @@ members = [
   "provider_zai_venice",
   "tool_hooks",
   "credential_chain",
+  "fuzzy",
 ]
