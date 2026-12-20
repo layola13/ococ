@@ -3240,3 +3240,79 @@ verified locally; tests/run_tui_input_objdiff.sh is written
 (8-chunk build-asm like blob_store) but the native leg has
 not been run pending bear SA release. This is WIP, not PASS:
 no native differential result is claimed.
+## AD3-tui_dialog-1. Dependency faces mirrored locally (tui_dialog)
+
+lib/tui_dialog.ml reaches Tui_theme (default/light token
+closure + style), Tui.text_width/truncate over Tui_util
+string_width/take_width/graphemes, Fuzzy.go/single_score
+with the Fuzzy_accents fold table, and
+Tui_keybind.matches. None has a dialog-shaped crate face
+yet (tui_keybind's kb_matches would pull json.sla), so
+sla/crates/tui_dialog/src/tui_dialog.sla mirrors them
+locally with the dg_ prefix: theme/style/width/item/state/
+create/group_order/footer_cells start from the
+tui_dialogs crate mirror of this module, Fuzzy from the
+worktree_wire mirror generalized to per-target key lists
+plus the threshold argument (score modes: title*2+category
++search_text for visible_scored, plain sum for the model
+search), and the matches closure (keys_for/normalize_key/
+key_equal) transcribed from lib/tui_keybind.ml. The theme
+mirror carries only the thirteen dialog-reachable tokens
+per mode; other Tui_theme.t fields are not represented,
+so a caller-built custom theme can only vary those. When
+tui_theme/fuzzy land as crates, delete the mirrors and
+align. The oracle compiles the real dependency modules;
+only Tui (verbatim text_width/truncate) and Message
+(scripted now_ms) are stub faces.
+
+## AD3-tui_dialog-2. Host clock/timezone injection (tui_dialog)
+
+Unix.localtime (session_date_category, locale_datetime)
+is modeled as civil-from-days arithmetic over an injected
+tz_offset_min (minutes east of UTC); the oracle runs
+under TZ=UTC0 and the harness injects 0, so non-UTC
+offsets and DST transitions are modeled but not
+differentially covered. Unix.gettimeofday in global_step
+is the injected now_bits (deadline = now + 2.0, checked
+as armed/pending only, since the oracle wall clock cannot
+be scripted), and Message.now_ms is the explicit now_ms
+session option (the oracle passes ~now_ms explicitly;
+message_stub.ml scripts the default). Filename.basename
+is ported as dg_filename_basename (OCaml stdlib
+semantics, exercised through the palette session label).
+
+## AD3-tui_dialog-3. Representation mappings (tui_dialog)
+
+kind/size are i64 tags (Commands/Model/Agent/Sessions =
+0/1/2/3, Medium/Large/Xlarge = 0/1/2); optional arguments
+are Option parameters or opts structs with *_default()
+constructors carrying the OCaml defaults
+(DgPaletteOpts/DgModelOpts/DgSessionOpts/
+DgSessionDialogOpts/DgCreateOpts). filter_threshold, the
+leader deadline, and locale_datetime's ms are f64 bit
+patterns (G6). step/step_bound/mouse_step take &DgDialog
+and clone (dg_clone_dialog) instead of consuming the
+state by value, which keeps every function under the
+5000-line fn-size guard; the returned state is identical.
+Sorts that OCaml runs as List.sort/stable_sort are stable
+insertion sorts with the same comparators (model free/
+favorites/recent/listed, session updated-desc/id-desc,
+suggested rank, favorite-star), so ordering matches but
+large inputs are quadratic where the original is not.
+
+## AD3-tui_dialog-4. tui_dialog fn-size decomposition (tui_dialog)
+
+By-value DgDialog/DgItem transfers put dg_step,
+dg_step_bound, dg_mouse_step, dg_model_dialog,
+dg_session_options, dg_grouped, dg_entries and
+dg_default_commands over the 5000 fn-size guard; code
+dispatch (dg_key_code/dg_step_rest), per-branch helpers
+(dg_step_move/home/end/submit/ctrl_c/backspace/char,
+dg_mouse_select_step/plain_step), section splits
+(dg_model_dialog_free/dg_model_options_connected/
+dg_model_listed_options, dg_session_listed/
+dg_session_pinned), dg_group_items/dg_entries_group and
+six dg_default_commands_N chunks brought every function
+under the guard (harness max 4880, unit ~421k SA lines).
+Behavior-neutral; shared deep-copy helpers (G9) would
+restore the original single-function shape.
