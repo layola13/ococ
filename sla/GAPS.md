@@ -4941,3 +4941,87 @@ contains ';' or '=' (the runner's spec encoding), and
 environment values containing ';' (same encoding). The
 port's own logic for those paths is the same code the
 covered cases exercise.
+## AE4-snapshot-1 git subprocess is a scripted host (AE4, snapshot)
+
+lib/snapshot.ml is almost entirely host surface: every
+operation shells out to `git` and touches the filesystem.
+The SLA port (sla/crates/snapshot) implements all of the
+module's own logic -- enable/transform, too-broad guard,
+discover caching and absolutization, store setup
+(opencode.gitconfig, include append, alternates, seeded
+index), capture filtering (ignored / oversized untracked /
+embedded .git), files/diff parsing (name-status, numstat
+with exact int_of_string_opt grammar, patch chunking,
+10MB budget, empty-patch fallback) and restore grouping,
+escape check and removal -- with the git subprocess
+injected as a rule table on SnWorld keyed by
+cwd|GIT_INDEX_FILE|argv|stdin, returning scripted
+code/stdout/stderr plus filesystem side effects, and
+every call logged. The oracle runs the real
+lib/snapshot.ml verbatim over a real temp filesystem
+with a fake `git` first on PATH implementing the same
+rules; each case compares the result, the git call log,
+the filesystem tree and Snapshot.counter (1050 lines,
+0 diff). git's own behavior (tree hashing, diff
+generation, ignore matching, checkout) is host behavior
+and is not reimplemented; it is pinned only through the
+scripted outputs both sides consume. Unmatched calls
+exit 1 with a fixed stderr on both sides. Spawn failure
+(git missing: create_process_env raises -> (1,"","")
+without cwd; fork+execve /usr/bin/env exits 127 with
+env's message with cwd), chdir failure (127, no output)
+and signal death (128+signal) are modeled and covered.
+
+## AE4-snapshot-2 filesystem fact table (AE4, snapshot)
+
+The filesystem is SnWorld.entries {path, kind, content,
+size, mtime} plus a realpath map for symlink resolution
+(exact path and proper-prefix substitution). Path
+resolution is lexical with one physical check: a ".."
+whose preceding component is not an existing directory
+fails resolution (sentinel), matching ENOENT/ENOTDIR;
+symlink-component-plus-".." physical resolution, atime
+(copy_file preserves atime in the original; only mtime
+is modeled and dumped), permissions/ownership/modes,
+hard links and fifo/other-file reads are not modeled.
+The oracle runs as root, so failure cases are structural
+(file-as-directory, directory-as-file, missing parents)
+rather than chmod-based. readdir order is insertion
+order in the model vs filesystem order in the oracle;
+remove_recursive over a path containing a ".." component
+is readdir-order dependent in the original itself
+(removing the intermediate directory first strands the
+remaining children) and is not pinned. Sparse files are
+an explicit size with empty content; contents over
+100000 bytes dump as size only on both sides.
+
+## AE4-snapshot-3 counter, clock and temp files (AE4, snapshot)
+
+The module-global run counter lives on SnWorld and
+increments exactly where the original increments it
+(every run_git, capture index naming, restore checkout
+index naming); the differential prints it after every
+case. The wall clock is the injected now_ms and the temp
+index name index.opencode-<ms>-<n> is normalized to
+index.opencode-TS-N in rule keys, the call log and the
+filesystem dump. run_git's temp stdin/stderr files, pid
+stamp and inherited-environment filtering are
+unobservable through the module's interface (the only
+env pair it ever passes is GIT_INDEX_FILE) and are not
+modeled. HOME unset vs HOME="" is indistinguishable in
+the module (Option.value ~default:""); the oracle sets
+HOME="" for the unset case.
+
+## AE4-snapshot-4 mirrored dependency and closure faces (AE4, snapshot)
+
+Tool_edit.file_diff/status are mirrored locally as
+SnFileDiff (status 0=Added 1=Deleted 2=Modified, the
+tool_edit crate's TeStatus order) instead of importing
+the tool_edit crate; rewire when the merge round joins
+them. Transform editor closures are scripted codes
+(0=set false, 1=set true, 2=no-op, 3=false-then-true,
+4=true-then-false); options are has/value pairs and
+results are ok/error structs carrying SnError. Digest
+(MD5) is a pure-SLA RFC 1321 implementation, pinned by
+git_directory probes including empty, long multi-block
+and slash/empty project_id inputs.

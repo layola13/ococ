@@ -221,4 +221,5 @@ members = [
   "credential_chain",
   "fuzzy",
   "shell_analysis",
+  "snapshot",
 ]
