@@ -16,6 +16,7 @@ type t = {
   ic : in_channel;
   pid : int;
   mutable alive : bool;
+  mutable modal : bool;
   mutable sent_settled : int;
   mutable sent_width : int;
 }
@@ -87,6 +88,7 @@ let spawn path =
                   ic;
                   pid;
                   alive = true;
+                  modal = false;
                   sent_settled = 0;
                   sent_width = 0;
                 }
@@ -137,9 +139,13 @@ let frame renderer ~width ~height ~settled ~live ~state_fields =
     if reset then settled
     else List.filteri (fun i _ -> i >= renderer.sent_settled) settled
   in
-  let entry_json (kind, text) =
+  let entry_json (kind, text, detail) =
     Json.Object
-      [ ("kind", Json.String kind); ("text", Json.String text) ]
+      [
+        ("kind", Json.String kind);
+        ("text", Json.String text);
+        ("detail", Json.String detail);
+      ]
   in
   let payload =
     Json.Object
@@ -168,13 +174,22 @@ let frame renderer ~width ~height ~settled ~live ~state_fields =
         }
   | _ -> None
 
+(* Key dispatch. The renderer may answer "modal" / "unmodal"
+   to enter/leave a modal surface (e.g. a transcript pager):
+   while modal, the host forwards navigation keys to it. *)
 let key renderer name =
   match
     request renderer
       (Json.Object
          [ ("type", Json.String "key"); ("key", Json.String name) ])
   with
-  | Some fields -> string_field fields "action"
+  | Some fields ->
+      let action = string_field fields "action" in
+      (match action with
+       | Some "modal" -> renderer.modal <- true
+       | Some "unmodal" -> renderer.modal <- false
+       | _ -> ());
+      action
   | None -> None
 
 (* Discover an installed plugin frontend by mode name: scan the

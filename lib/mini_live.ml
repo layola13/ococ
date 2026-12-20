@@ -200,7 +200,7 @@ let entries_of_content options content =
   |> List.filter_map (function
        | Message.Text { text; _ } ->
            if text = "" || (has_tools && not options.Mini.tools_show) then None
-           else Some { Mini.kind = Mini.Assistant; text }
+           else Some { Mini.kind = Mini.Assistant; text; detail = "" }
        | Message.Reasoning { text; _ } ->
            if String.trim text = "" || not options.Mini.thinking_show then None
            else
@@ -213,10 +213,11 @@ let entries_of_content options content =
                       && String.sub text 0 9 = "Thinking:"
                     then text
                     else "Thinking: " ^ text);
+                 detail = "";
                }
        | Message.Tool { name; state; _ } ->
            if options.Mini.tools_show then
-             Some { Mini.kind = Mini.Tool; text = tool_entry_text name state }
+             Some { Mini.kind = Mini.Tool; text = tool_entry_text name state; detail = Mini.tool_detail state }
            else None
        | Message.Compaction_part _ -> None)
 
@@ -320,7 +321,7 @@ let turn_summary_entry ?tokens state ~now =
              [ format_tokens t ]
          | _ -> [])
     in
-    [ { Mini.kind = Mini.Summary; text = String.concat separator parts } ]
+    [ { Mini.kind = Mini.Summary; text = String.concat separator parts; detail = "" } ]
 
 let settle ?(now = Unix.gettimeofday ()) state ?error ?tokens () =
   let structured =
@@ -343,13 +344,13 @@ let settle ?(now = Unix.gettimeofday ()) state ?error ?tokens () =
   let entries =
     List.map
       (fun (queued : Mini_service.queued_prompt) ->
-        { Mini.kind = Mini.User; text = queued.text })
+        { Mini.kind = Mini.User; text = queued.text; detail = "" })
       promoted
     @ live_entries state
   in
   let entries =
     match (entries, error) with
-    | [], Some message -> [ { Mini.kind = Mini.Error_entry; text = message } ]
+    | [], Some message -> [ { Mini.kind = Mini.Error_entry; text = message; detail = "" } ]
     | _ -> entries
   in
   (match live_message state with
@@ -1509,7 +1510,7 @@ let rec engine_run_loop engine (prompt : Mini_service.prompt) =
           && String.trim output <> ""
         then
           state.mini.Mini.entries
-          @ [ { Mini.kind = Mini.System; text = String.trim output } ]
+          @ [ { Mini.kind = Mini.System; text = String.trim output; detail = "" } ]
         else state.mini.Mini.entries
       in
       {

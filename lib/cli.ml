@@ -14196,9 +14196,10 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ?renderer_path 
                     in
                     let entry_pair (entry : Mini.entry) =
                       ( kind_name entry.Mini.kind,
-                        if entry.Mini.kind = Mini.Error_entry then
-                          Ocmini_error.explain entry.Mini.text
-                        else entry.Mini.text )
+                        (if entry.Mini.kind = Mini.Error_entry then
+                           Ocmini_error.explain entry.Mini.text
+                         else entry.Mini.text),
+                        entry.Mini.detail )
                     in
                     let totals =
                       Session.history mini.Mini.session
@@ -14253,6 +14254,61 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ?renderer_path 
                             Json.Number
                               (string_of_int
                                  (Session.count mini.Mini.session)) );
+                          (* generic snapshot extras for plugin
+                             frontends: queued prompt texts,
+                             context usage vs model limit, and
+                             the pending permission/form ask *)
+                          ( "pendingTexts",
+                            Json.Array
+                              (List.map
+                                 (fun (q : Mini_service.queued_prompt) ->
+                                   Json.Object
+                                     [
+                                       ("text", Json.String q.text);
+                                       ( "delivery",
+                                         Json.String
+                                           (match q.delivery with
+                                            | Mini_service.Steer ->
+                                                "steer"
+                                            | Mini_service.Queue ->
+                                                "queue") );
+                                     ])
+                                 state.Mini_live.pending) );
+                          ( "contextUsed",
+                            Json.Number
+                              (string_of_int
+                                 (int_of_float
+                                    (totals.input +. totals.cache_read
+                                   +. totals.cache_write
+                                   +. totals.output))) );
+                          ( "contextLimit",
+                            Json.Number
+                              (string_of_int
+                                 (match
+                                    Models_catalog.find_model
+                                      ctx.catalog mini.Mini.provider
+                                      mini.Mini.model
+                                  with
+                                  | Some info -> info.limit_context
+                                  | None -> 0)) );
+                          ( "approval",
+                            match state.Mini_live.permission with
+                            | None -> Json.Null
+                            | Some (request, _) ->
+                                Json.Object
+                                  [
+                                    ( "action",
+                                      Json.String request.Permission.action );
+                                    ( "resources",
+                                      Json.Array
+                                        (List.map
+                                           (fun r -> Json.String r)
+                                           request.Permission.resources) );
+                                    ( "message",
+                                      Json.String
+                                        (Option.value request.Permission.message
+                                           ~default:"") );
+                                  ] );
                         ]
                 | _ -> None
               in
@@ -14588,7 +14644,7 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ?renderer_path 
                                    else "hide")
                                   (if options.Mini.turn_summary_show then
                                      "show"
-                                   else "hide");
+                                   else "hide"); detail = "";
                             };
                           ];
                     };
@@ -14719,7 +14775,7 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ?renderer_path 
                       cursor = 0;
                       entries =
                         mini.Mini.entries
-                        @ [ { Mini.kind = Mini.System; text } ];
+                        @ [ { Mini.kind = Mini.System; text; detail = "" } ];
                     };
                 })
           in
@@ -14774,7 +14830,7 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ?renderer_path 
                               if muse then
                                 "Muse 已清空重开：旧对话已归档，仍是同一个全局对话（模型/agent/目录/记忆不变）。"
                               else
-                                "已清空重开：旧对话已归档，仍是同一个对话（模型/agent/目录不变）。";
+                                "已清空重开：旧对话已归档，仍是同一个对话（模型/agent/目录不变）。"; detail = "";
                           };
                         ];
                       history = [];
@@ -15013,7 +15069,7 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ?renderer_path 
                                           "已切换到模型 %s/%s（%s）"
                                           c.Ocmini_cmd.provider_id
                                           c.Ocmini_cmd.model_id
-                                          c.Ocmini_cmd.name;
+                                          c.Ocmini_cmd.name; detail = "";
                                     };
                                   ];
                             };
@@ -15045,7 +15101,7 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ?renderer_path 
                               @ [
                                   {
                                     Mini.kind = Mini.System;
-                                    text = "已切换到 agent " ^ name;
+                                    text = "已切换到 agent " ^ name; detail = "";
                                   };
                                 ];
                           };
@@ -15093,7 +15149,7 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ?renderer_path 
                                   text =
                                     "思考强度已切换到 "
                                     ^ Option.value variant
-                                        ~default:"default";
+                                        ~default:"default"; detail = "";
                                 };
                               ];
                         };
@@ -15147,7 +15203,7 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ?renderer_path 
                                   Mini.kind = Mini.System;
                                   text =
                                     if on then "思考内容已显示"
-                                    else "思考内容已隐藏";
+                                    else "思考内容已隐藏"; detail = "";
                                 };
                               ];
                         };
@@ -15175,7 +15231,7 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ?renderer_path 
                                   Mini.kind = Mini.System;
                                   text =
                                     if on then "工具行已显示"
-                                    else "工具行已隐藏";
+                                    else "工具行已隐藏"; detail = "";
                                 };
                               ];
                         };
@@ -15616,7 +15672,7 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ?renderer_path 
                                    {
                                      Mini.kind = Mini.System;
                                      text =
-                                       "工作目录已切换到 " ^ cwd;
+                                       "工作目录已切换到 " ^ cwd; detail = "";
                                    };
                                  ];
                            };
@@ -16147,7 +16203,7 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ?renderer_path 
                            @ [
                                {
                                  Mini.kind = Mini.System;
-                                 text = Printf.sprintf "startup %dms" ms;
+                                 text = Printf.sprintf "startup %dms" ms; detail = "";
                                };
                              ];
                        };
@@ -16173,7 +16229,7 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ?renderer_path 
                                       ~directory:(Sys.getcwd ())
                                       ~messages:
                                         (Session.count mini.Mini.session)
-                                      !muse_memory;
+                                      !muse_memory; detail = "";
                                 };
                               ];
                         };
@@ -16214,10 +16270,37 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ?renderer_path 
                              | Mini.Shift_tab -> Some "shift+tab"
                              | _ -> None
                            in
+                           (* while the renderer owns a modal
+                              surface (transcript pager), navigation
+                              keys go to it *)
+                           let modal_name =
+                             if renderer.Frontend_plugin.modal then
+                               match key with
+                               | Mini.Up -> Some "up"
+                               | Mini.Down -> Some "down"
+                               | Mini.Page_up -> Some "pageup"
+                               | Mini.Page_down -> Some "pagedown"
+                               | Mini.Home -> Some "home"
+                               | Mini.End -> Some "end"
+                               | Mini.Escape -> Some "esc"
+                               | Mini.Ctrl_c -> Some "ctrl+c"
+                               | Mini.Ctrl_u -> Some "ctrl+u"
+                               | Mini.Ctrl_d -> Some "ctrl+d"
+                               | Mini.Char ("q" | "j" | "k" | " " as c) ->
+                                   Some c
+                               | _ -> None
+                             else None
+                           in
+                           let name =
+                             match modal_name with
+                             | Some _ -> modal_name
+                             | None -> name
+                           in
                            (match name with
                             | Some name
-                              when List.mem name
-                                     renderer.Frontend_plugin.keys ->
+                              when modal_name <> None
+                                   || List.mem name
+                                        renderer.Frontend_plugin.keys ->
                                 ignore
                                   (Frontend_plugin.key renderer name);
                                 paint_current ();

@@ -17,7 +17,9 @@ type entry_kind =
   | Error_entry
   | Summary
 
-type entry = { kind : entry_kind; text : string }
+(* [detail] carries structured extras for plugin frontends
+   (tool input summary); host renderers ignore it. *)
+type entry = { kind : entry_kind; text : string; detail : string }
 
 (* packages/cli/src/mini.ts MiniCommandInput + handler defaults:
    replay defaults true (config mini.replay, then true), replay-limit
@@ -412,24 +414,48 @@ let user_image_entries files =
            | Some name, _ -> name
            | None, Some mention -> mention
            | None, None -> Printf.sprintf "[Image %d]" (index + 1));
+        detail = "";
       })
     deduped
+
+
+(* Structured tool input for plugin frontends (exec command,
+   read/search targets, plan steps, patch diffs), as JSON. *)
+let rec json_of_message_json = function
+  | Message.Null -> Json.Null
+  | Message.Bool b -> Json.Bool b
+  | Message.Int i -> Json.Number (string_of_int i)
+  | Message.Float f -> Json.Number (string_of_float f)
+  | Message.String s -> Json.String s
+  | Message.Array items -> Json.Array (List.map json_of_message_json items)
+  | Message.Object fields ->
+      Json.Object
+        (List.map (fun (k, v) -> (k, json_of_message_json v)) fields)
+
+let tool_detail = function
+  | Message.Streaming { input } -> input
+  | Message.Running { input; _ }
+  | Message.Completed { input; _ }
+  | Message.Error { input; _ } ->
+      Json.to_string
+        (Json.Object
+           (List.map (fun (k, v) -> (k, json_of_message_json v)) input))
 
 let entries_of_message options message =
   match message with
   | Message.User { text; files; _ } ->
-      (if trim text = "" then [] else [ { kind = User; text } ])
+      (if trim text = "" then [] else [ { kind = User; text; detail = "" } ])
       @ user_image_entries files
   | Message.Skill { name; _ } ->
       if options.tools_show then
-        [ { kind = System; text = Printf.sprintf "\xe2\x86\x92 Skill \"%s\"" name } ]
+        [ { kind = System; text = Printf.sprintf "\xe2\x86\x92 Skill \"%s\"" name; detail = "" } ]
       else []
   | Message.Shell { command; status; exit; output; _ } ->
-      let start = [ { kind = System; text = "$ " ^ command } ] in
+      let start = [ { kind = System; text = "$ " ^ command; detail = "" } ] in
       let body =
         match output with
         | Some output when options.shell_output_show && output.output <> "" ->
-            [ { kind = System; text = String.trim output.output } ]
+            [ { kind = System; text = String.trim output.output; detail = "" } ]
         | _ -> []
       in
       let terminal =
@@ -443,23 +469,24 @@ let entries_of_message options message =
                   (match exit with
                    | Some code -> string_of_int (int_of_float code)
                    | None -> "unknown");
+              detail = "";
             };
           ]
         else if status = "running" then []
-        else [ { kind = Error_entry; text = "Shell " ^ status } ]
+        else [ { kind = Error_entry; text = "Shell " ^ status; detail = "" } ]
       in
       start @ body @ terminal
   | Message.Compaction { status; _ } -> (
-      let header = { kind = System; text = "Compaction" } in
+      let header = { kind = System; text = "Compaction"; detail = "" } in
       match status with
       | Message.Compaction_failed { error; _ } ->
           if error.Message.type_ = "aborted" then []
-          else [ header; { kind = Error_entry; text = error.message } ]
+          else [ header; { kind = Error_entry; text = error.message; detail = "" } ]
       | Message.Compaction_running { summary }
       | Message.Compaction_completed { summary; _ } ->
           header
           :: (if summary = "" then []
-              else [ { kind = Assistant; text = summary } ]))
+              else [ { kind = Assistant; text = summary; detail = "" } ]))
   | Message.Assistant { content; error; _ } ->
       let has_tools =
         List.exists
@@ -472,7 +499,7 @@ let entries_of_message options message =
             | Message.Text { text; _ } ->
                 if text = "" || (has_tools && not options.tools_show) then
                   None
-                else Some { kind = Assistant; text }
+                else Some { kind = Assistant; text; detail = "" }
             | Message.Reasoning { text; _ } ->
                 if trim text = "" || not options.thinking_show then None
                 else
@@ -485,23 +512,30 @@ let entries_of_message options message =
                            && String.sub text 0 9 = "Thinking:"
                          then text
                          else "Thinking: " ^ text);
+                      detail = "";
                     }
-            | Message.Tool { name; _ } ->
-                if options.tools_show then Some { kind = Tool; text = name }
+            | Message.Tool { name; state; _ } ->
+                if options.tools_show then
+                  Some
+                    {
+                      kind = Tool;
+                      text = name;
+                      detail = tool_detail state;
+                    }
                 else None
             | Message.Compaction_part _ -> None)
           content
       in
       entries
       @ (match error with
-         | Some error -> [ { kind = Error_entry; text = error.message } ]
+         | Some error -> [ { kind = Error_entry; text = error.message; detail = "" } ]
          | None -> [])
   | _ -> []
 
 let entry_of_message message =
   match entries_of_message default_options message with
   | entry :: _ -> entry
-  | [] -> { kind = System; text = Message.text_of message }
+  | [] -> { kind = System; text = Message.text_of message; detail = "" }
 
 (* projectedMessages: newest replay-limit replayed-type messages;
    the paging loop only changes how many pages are fetched, never
@@ -1383,6 +1417,8 @@ type key =
   | Word_right
   | Home
   | End
+  | Page_up
+  | Page_down
   | Tab
   | Shift_tab
   | Eof
@@ -1618,7 +1654,7 @@ let submit ?message_id ?admitted_at state =
           notice = "";
           mode = Normal;
           attachments = [];
-          entries = state.entries @ [ { kind = System; text = "$ " ^ text } ];
+          entries = state.entries @ [ { kind = System; text = "$ " ^ text; detail = "" } ];
         }
         text
     in
@@ -1639,7 +1675,7 @@ let submit ?message_id ?admitted_at state =
           notice = "";
           attachments = [];
           entries =
-            state.entries @ [ { kind = User; text } ]
+            state.entries @ [ { kind = User; text; detail = "" } ]
             @ user_image_entries (Prompt_attach.files_json files);
         }
         text
@@ -1686,6 +1722,7 @@ let step state key =
       if text = "" then (paste_clipboard state, Continue)
       else (paste_text state text, Continue)
   | Tab -> (state, Continue)
+  | Page_up | Page_down -> (state, Continue)
   | Ctrl_x -> (state, Continue)
   | Ctrl_a -> ({ state with cursor = 0 }, Continue)
   | Ctrl_e ->
@@ -1900,7 +1937,8 @@ let csi_key params final =
       | 2 -> Other (* insert *)
       | 3 -> Delete
       | 4 | 8 -> End
-      | 5 | 6 -> Other (* page up/down *)
+      | 5 -> Page_up
+      | 6 -> Page_down
       | 27 ->
           (* modifyOtherKeys: ESC[27;mod;code~ *)
           let code = match nums with _ :: _ :: c :: _ -> c | _ -> 0 in
@@ -2213,7 +2251,7 @@ let run ?(options = default_options) session =
                         let width, _ = terminal_size () in
                         append_scrollback
                           (entry_lines ~width ~mono:options.mono
-                             { kind = User; text })
+                             { kind = User; text; detail = "" })
                     | None -> paint_footer ());
                    loop ()
              in

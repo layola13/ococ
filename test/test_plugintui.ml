@@ -78,10 +78,10 @@ let frame_of path =
         Frontend_plugin.frame renderer ~width:100 ~height:30
           ~settled:
             [
-              ("user", "hello there");
-              ("reasoning", "thinking hard");
-              ("assistant", "done that");
-              ("error", "it broke\nsecond line");
+              ("user", "hello there", "");
+              ("reasoning", "thinking hard", "");
+              ("assistant", "done that", "");
+              ("error", "it broke\nsecond line", "");
             ]
           ~live:[] ~state_fields
       in

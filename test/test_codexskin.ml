@@ -104,7 +104,7 @@ let () =
                        (List.mem "opencode" renderer.Frontend_plugin.exit_slashes);
                      let frame =
                        Frontend_plugin.frame renderer ~width:80 ~height:24
-                         ~settled:[ ("user", "hello codex"); ("assistant", "done") ]
+                         ~settled:[ ("user", "hello codex", ""); ("assistant", "done", "") ]
                          ~live:[]
                          ~state_fields:
                            [
@@ -138,6 +138,144 @@ let () =
                             (contains footer "Ask Codex to do anything");
                           check "footer hints" (contains footer "for shortcuts");
                           check "footer statusline" (contains footer "iceman-free"));
+                     (* parity2 cells: exec continuations,
+                        exploring aggregation, plan, patch,
+                        pending preview, context-left, pager *)
+                     let frame2 =
+                       Frontend_plugin.frame renderer ~width:80
+                         ~height:24
+                         ~settled:
+                           [
+                             ("user", "hello codex", "");
+                             ("assistant", "done", "");
+                             ( "tool",
+                               "shell\nline1\nline2\nline3\nline4",
+                               "{\"command\":\"echo one\\necho two\\necho three\\necho four\"}" );
+                             ("tool", "read", "{\"filePath\":\"a.ml\"}");
+                             ("tool", "read", "{\"filePath\":\"b.ml\"}");
+                             ( "tool",
+                               "grep",
+                               "{\"pattern\":\"shimmer\",\"path\":\"src\"}" );
+                             ( "tool",
+                               "todowrite",
+                               "{\"todos\":[{\"content\":\"step one\",\"status\":\"completed\"},{\"content\":\"step two\",\"status\":\"in_progress\"}]}" );
+                             ( "tool",
+                               "edit",
+                               "{\"filePath\":\"x.ml\",\"diff\":\"-before\\n+after\"}" );
+                           ]
+                         ~live:[]
+                         ~state_fields:
+                           [
+                             ("input", Json.String "");
+                             ("cursor", Json.Number "0");
+                             ("model", Json.String "iceman-free");
+                             ("provider", Json.String "opencode");
+                             ("agent", Json.String "build");
+                             ("directory", Json.String "/tmp/proj");
+                             ("version", Json.String "2.5.1");
+                             ("tokens", Json.String "");
+                             ("running", Json.Bool false);
+                             ("notice", Json.String "");
+                             ("pending", Json.Number "1");
+                             ( "pendingTexts",
+                               Json.Array
+                                 [
+                                   Json.Object
+                                     [
+                                       ("text", Json.String "queued hello");
+                                       ("delivery", Json.String "queue");
+                                     ];
+                                 ] );
+                             ("contextUsed", Json.Number "62000");
+                             ("contextLimit", Json.Number "112000");
+                             ("shell", Json.Bool false);
+                             ("exitArmed", Json.Bool false);
+                             ("now", Json.Number "1001.0");
+                           ]
+                     in
+                     (match frame2 with
+                      | None -> failwith "parity frame"
+                      | Some frame ->
+                          let settled =
+                            String.concat "\n" frame.Frontend_plugin.settled
+                          in
+                          let footer =
+                            String.concat "\n" frame.Frontend_plugin.footer
+                          in
+                          check "exec Ran" (contains settled "Ran" && contains settled "echo one");
+                          check "exec continuation"
+                            (contains settled "│ echo two");
+                          check "exec continuation cap"
+                            (contains settled "… +1 line");
+                          check "exec output preview"
+                            (contains settled "└ line1");
+                          check "exec output truncation"
+                            (contains settled "+1 line (⌃t to view transcript)");
+                          check "explored" (contains settled "Explored");
+                          check "explored reads merged"
+                            (contains settled "Read" && contains settled "a.ml"
+                             && contains settled "b.ml");
+                          check "explored search"
+                            (contains settled "Search" && contains settled "shimmer");
+                          check "plan" (contains settled "Updated Plan");
+                          check "plan completed" (contains settled "✔");
+                          check "plan in progress" (contains settled "□");
+                          check "patch" (contains settled "Edited");
+                          check "patch counts"
+                            (contains settled "+1" && contains settled "-1");
+                          check "pending preview"
+                            (contains footer "Queued follow-up inputs"
+                             && contains footer "↳"
+                             && contains footer "queued hello");
+                          check "context left"
+                            (contains footer "50% context left"));
+                     (* transcript pager modal *)
+                     check "pager opens modal"
+                       (Frontend_plugin.key renderer "ctrl+t" = Some "modal"
+                        && renderer.Frontend_plugin.modal);
+                     ignore (Frontend_plugin.key renderer "home");
+                     let pager_frame =
+                       Frontend_plugin.frame renderer ~width:80
+                         ~height:24
+                         ~settled:
+                           [
+                             ("user", "hello codex", "");
+                             ("assistant", "done", "");
+                             ("tool", "shell", "{}");
+                             ("tool", "read", "{}");
+                             ("tool", "read", "{}");
+                             ("tool", "grep", "{}");
+                             ("tool", "todowrite", "{}");
+                             ("tool", "edit", "{}");
+                           ]
+                         ~live:[]
+                         ~state_fields:
+                           [
+                             ("input", Json.String "");
+                             ("model", Json.String "iceman-free");
+                             ("directory", Json.String "/tmp/proj");
+                             ("version", Json.String "2.5.1");
+                             ("running", Json.Bool false);
+                             ("pending", Json.Number "0");
+                             ("now", Json.Number "1002.0");
+                           ]
+                     in
+                     (match pager_frame with
+                      | None -> failwith "pager frame"
+                      | Some frame ->
+                          let footer =
+                            String.concat "\n" frame.Frontend_plugin.footer
+                          in
+                          check "pager title"
+                            (contains footer "T R A N S C R I P T");
+                          check "pager scrolled status"
+                            (contains footer "latest");
+                          check "pager body has history"
+                            (contains footer "hello codex"));
+                     ignore (Frontend_plugin.key renderer "up");
+                     check "pager closes"
+                       (Frontend_plugin.key renderer "q" = Some "unmodal"
+                        && not renderer.Frontend_plugin.modal);
                      Frontend_plugin.close renderer)
             | _ -> failwith "expected layout.frontendRenderer")
         | _ -> failwith "expected layout request");

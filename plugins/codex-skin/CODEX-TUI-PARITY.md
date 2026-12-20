@@ -21,11 +21,26 @@ Reference: openai/codex `codex-rs/tui/src/` (read-only checkout).
 | Shortcuts overlay | `?` overlay, `Keyboard shortcuts` (`shortcut_overlay.rs:236-333`) | missing | ctrl+p overlay (host owns `?` typing) |
 | Keys | Enter steer, Tab queue, Esc interrupt, Ctrl+T transcript (`keymap.rs:2062-2145`) | host defaults | Enter/Tab/Esc via host engine semantics; ctrl+t transcript in renderer |
 
-Known remaining gaps (not claimed 1:1): header shimmer sweep
-(600ms delay/1s/4s, `summary_shimmer.rs`), reasoning-title
-working header with 3.5s sampling, exec command `  │ `
-continuation rows, exploring aggregation (`• Explored` +
-Read/Search/List), plan/approval/patch cells, pending-input
-preview sections, context-left percentage (host snapshot has
-token totals, not context window), Ansi256/16 color downgrade,
-mouse-wheel scroll (terminal scrollback), transcript pager.
+Parity round 2 (codexparity2) closed the former gap list:
+
+| Item | Codex (evidence) | Now |
+|---|---|---|
+| Header shimmer | summary shimmer 600ms delay, 1s sweep/4s, fade 0.1s, reveal 0.74s, soft edge 2 (`summary_shimmer.rs:22-82`) | exact formula on working header; non-truecolor = dim |
+| Reasoning working header | title extraction + 3.5s sampling, handoff fade/reveal (`status_indicator_widget.rs:52,146-195`, `header.rs`) | sampled title replaces Working; immediate when no palette |
+| Exec continuations | `  │ ` rows capped 2 + `… +N lines`, output 3-row preview + `+N lines (⌃t…)` (`exec_cell/render.rs:562-620`) | exact; Ran/Running titles, green bullet |
+| Exploring | adjacent Read/Search/List aggregate, `• Explored`, merged reads (`exec_cell/render.rs:372-507`) | exact aggregation in settled/live batches |
+| Plan cell | `• Updated Plan`, ✔ crossed/dim, □ accent in-progress, □ dim pending (`history_cell/plans.rs:272-340`) | exact from todowrite detail |
+| Approval cell | `✔ You approved codex to run {cmd} this time` (`history_cell/approvals.rs`) | rendered from host approval snapshot |
+| Patch cell | `• Edited {path} (+N -M)`, diff rows with tint bg (`diff_render.rs:435-505`) | exact header/counts/rows (10-row preview) |
+| Pending preview | steer/queued sections, `↳` entries, 3-line cap, edit hint (`pending_input_preview.rs:89-186`) | exact sections from pendingTexts snapshot |
+| Context left | 12k baseline formula, `{p}% context left` (`token_usage.rs:54-68`, `footer.rs:950-968`) | exact formula in statusline |
+| Ansi downgrade | Ansi256 = xterm 16..255 CIE76 nearest; Ansi16 = named/reset (`terminal_palette.rs:17-47`) | exact quantization; named-color fallback |
+| Transcript pager | ctrl+t overlay `/ T R A N S C R I P T /`, body h-5, status+hints, ↑/↓/pgup/pgdn/home/end/q (`pager_overlay/transcript.rs:111-186`) | modal pager via generic host modal keys |
+
+Still not claimed: bash syntax highlighting in exec head,
+exploring exit suffixes, plan proposed-block markdown,
+approval decision history persistence, patch syntax highlight /
+hunk ⋮ rows, search/select/copy pager modes, mouse-wheel
+scroll (host scrollback), header shimmer palette detection
+(assumes dark fg/bg), context-left uses cumulative tokens
+(host snapshot) not last-step usage.

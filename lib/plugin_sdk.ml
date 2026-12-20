@@ -1042,3 +1042,24 @@ let fe_entries name json =
           | _ -> None)
         items
   | _ -> []
+
+(* entries with structured detail (tool input JSON) *)
+let fe_entries_detail name json =
+  match Json.find name json with
+  | Some (Json.Array items) ->
+      List.filter_map
+        (function
+          | Json.Object _ as entry ->
+              Some
+                ( fe_string "kind" entry,
+                  fe_string "text" entry,
+                  fe_string "detail" entry )
+          | _ -> None)
+        items
+  | _ -> []
+
+let fe_strings name json =
+  match Json.find name json with
+  | Some (Json.Array items) ->
+      List.filter_map (function Json.String s -> Some s | _ -> None) items
+  | _ -> []
