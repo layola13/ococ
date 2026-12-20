@@ -149,4 +149,5 @@ members = [
     "provider_plugins",
     "responses_ws",
     "server_media",
+    "tui_data",
 ]
