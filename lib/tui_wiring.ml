@@ -3301,8 +3301,35 @@ let run ?agent ?model ?provider ?variant ?directory ?color_enabled
                  | None -> (rest, None)
                in
                let on_dialog = plugin_dialog_answer in
-    string list * Json.t option * Json.t option * string option;
-  (* toasts, theme request, layout request, mode request *)
+               let toasts, theme_request, layout_request, mode_request =
+                 hooks.on_plugin_command on_dialog id input
+               in
+               (* Generic plugin layout request (dispatch_result
+                  layout): split/close/focus a second session
+                  pane; focus swaps through Activate_session. *)
+               (match layout_request with
+                | Some request ->
+                    let next, action =
+                      Tui_app.apply_layout_request !state request
+                    in
+                    state := next;
+                    (match action with
+                     | Tui_app.Activate_session session_id -> (
+                         match
+                           hooks.on_activate_session !state session_id
+                         with
+                         | Some session ->
+                             state :=
+                               Tui_app.switch_session !state session
+                         | None -> ())
+                     | _ -> ())
+                | None -> ());
+               (match mode_request with
+                | Some mode
+                  when List.mem mode [ "mini"; "muse"; "opencode" ] ->
+                    pending_mode := Some mode;
+                    raise Exit_loop
+                | _ -> ());
                (* Generic plugin theme request (dispatch_result
                   theme): register+apply a v1 theme document, or
                   restore the theme active before a plugin applied
