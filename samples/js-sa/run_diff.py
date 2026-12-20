@@ -16,8 +16,26 @@ output below. Exit 0 when every sample is PASS or matches a
 recorded gap signature; anything else is FAIL (exit 1), so a
 changed divergence is loud instead of silently absorbed.
 
-Status (2026-12-20, catalog_fetch unit): twenty-two
-samples, JS 22/22 byte-exact. The new one is
+Status (2026-12-20, artifact_provider unit): twenty-three
+samples, JS 23/23 byte-exact. The new one is
+ococ_artifact_provider (lib/artifact_provider.ml verbatim,
+518 lines, closure 44983 source lines across 49 modules;
+.sa 271437 lines, frontend main ab65a43), driving the
+provider registry (add/replace/remove/default/prompts/
+create description), slugify, workspace_of credential
+matrix, problem_of, console_send status matrix,
+console_publish prepare/missing-blob upload/publish
+(dedupe, replace, wakes_session, entry/title gates,
+no-url/bad-json failures) and the console provider end
+to end (destination, create slug+suffix+storage, update,
+read inline/blob/skipped, delete) over scripted
+transports. Expected from stock OCaml 4.14.1 (6728B),
+JS byte-exact, interp records the sa_thr_tls_get gap.
+Spawn bit16 pin still not landed (bear-ocaml-asm
+cf62ab5), transform disabled awaiting user release, so
+no spawn relink this unit. Earlier (catalog_fetch
+unit): twenty-two samples, JS 22/22 byte-exact. The
+new one is
 ococ_catalog_fetch (lib/catalog_fetch.ml verbatim,
 1020 lines, closure 41712 source lines across 38
 modules; .sa 359088 lines, frontend main ab65a43),
@@ -1239,6 +1257,90 @@ SAMPLES = {
         b'get cached -> 1:acme(m1+m2)\n'
         b'get after-invalidate -> 1:acme(m1+m2)\n'
         b'release pending=false bundled_cache=false\n'
+    ),
+    "ococ_artifact_provider": (
+        b'empty default=- prompts=true desc=-\n'
+        b'providers console,local default=console get-console=console-name get-missing=-\n'
+        b'prompts default=console others=local\n'
+        b'desc:\n'
+        b'Publish a new artifact to the default artifact provider or a named override.\n'
+        b'Default provider (console [static; private]): Console prompt.\n'
+        b'Other active providers (pass provider to override): local [static; team].\n'
+        b'Without artifact.json, every file is served as is. With it, only the assets folder is public: {"assets": "dist", "spa": true, "server": "server.js", "bindings": [{"name": "DB", "kind": "sqlite" | "kv" | "blob", "migrations": ["migrations"]}], "crons": [{"schedule": "0 * * * *", "path": "/tasks/hourly"}]}. Every key is optional, but name assets, server, or both, and keep them, migrations and artifact.json apart. A provider refuses what its capabilities lack.\n'
+        b'default ghost-fallback=console\n'
+        b'after-remove providers=local default_id=ghost\n'
+        b'after-remove-default providers=0 default_id=-\n'
+        b'slug "Hello World" -> hello-world\n'
+        b'slug "  --Weird__Name--  " -> weird-name\n'
+        b'slug "a---b" -> a-b\n'
+        b'slug "123 Go!" -> 123-go\n'
+        b'slug "!!!" -> -\n'
+        b'slug "" -> -\n'
+        b'slug "Caf\\195\\169 Menu" -> caf-menu\n'
+        b'slug "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" -> xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n'
+        b'slug "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy zzz" -> yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n'
+        b'slug "MiXeD CaSe 42" -> mixed-case-42\n'
+        b'workspace none -> err:OpenCode Console is not connected\n'
+        b'workspace external -> err:OpenCode Console is not connected\n'
+        b'workspace key-plain -> ok:console:key-e8a748561801\n'
+        b'workspace key-org -> ok:console:org_9\n'
+        b'workspace key-org-nonstring -> ok:console:key-e8a748561801\n'
+        b'workspace oauth-account -> ok:console:account-acc7\n'
+        b"workspace oauth-bare -> err:OpenCode Console's sign-in names no workspace\n"
+        b'workspace oauth-org-server -> ok:console:https::org_9\n'
+        b'workspace key-server-path -> ok:console:http::org_1\n'
+        b'workspace key-server-noscheme -> ok:console:plainhost:org_2\n'
+        b'consts header=x-opencode-artifacts id=console\n'
+        b'problem "{\\"message\\":\\"boom\\",\\"owner\\":\\"amy\\"}" -> message=boom owner=amy\n'
+        b'problem "{\\"message\\":\\"only\\"}" -> message=only owner=-\n'
+        b'problem "{\\"owner\\":\\"bob\\"}" -> message=- owner=bob\n'
+        b'problem "{\\"message\\":3,\\"owner\\":true}" -> message=- owner=-\n'
+        b'problem "not json" -> message=- owner=-\n'
+        b'problem "{}" -> message=- owner=-\n'
+        b'send get-200 -> ok:BODY\n'
+        b'send post-201 -> ok:made\n'
+        b'send delete-404 -> ok:{}\n'
+        b'send get-404 -> err:OpenCode Console has no artifact named my-page\n'
+        b'send put-404 -> err:Artifacts are off for this OpenCode Console workspace\n'
+        b'send post-500-msg -> err:kaput\n'
+        b'send post-409-owner -> err:amy already shared an OpenCode Console artifact named my-page; give this one another title\n'
+        b'send post-500-bare -> err:OpenCode Console answered 500\n'
+        b'send transport-err -> err:net down\n'
+        b'publish -> ok:https://console.example/my-page\n'
+        b'publish calls:\n'
+        b'  POST /api/artifacts/prepare body={"slug":"my-page","files":[{"path":"index.html","sha256":"e7fbb6fbbf4ce294913eb62b53ff03a7546649cfdc0d824d9e3a2b4541502f7f","bytes":11},{"path":"app.js","sha256":"5694d08a2e53ffcae0c3103e5ad6f6076abd960eb1f8a56577040bc1028f702b","bytes":4},{"path":"copy.js","sha256":"5694d08a2e53ffcae0c3103e5ad6f6076abd960eb1f8a56577040bc1028f702b","bytes":4}]}\n'
+        b'  PUT /api/artifacts/blobs/e7fbb6fbbf4ce294913eb62b53ff03a7546649cfdc0d824d9e3a2b4541502f7f body=<h1>hi</h1>\n'
+        b'  PUT /api/artifacts/blobs/5694d08a2e53ffcae0c3103e5ad6f6076abd960eb1f8a56577040bc1028f702b body=code\n'
+        b'  PUT /api/artifacts/my-page body={"title":"My Page!","files":[{"path":"index.html","sha256":"e7fbb6fbbf4ce294913eb62b53ff03a7546649cfdc0d824d9e3a2b4541502f7f"},{"path":"app.js","sha256":"5694d08a2e53ffcae0c3103e5ad6f6076abd960eb1f8a56577040bc1028f702b"},{"path":"copy.js","sha256":"5694d08a2e53ffcae0c3103e5ad6f6076abd960eb1f8a56577040bc1028f702b"}],"sessionID":"ses_1"}\n'
+        b'publish-replace-md -> ok:https://console.example/my-page\n'
+        b'publish-replace calls:\n'
+        b'  POST /api/artifacts/prepare body={"slug":"doc","files":[],"replace":true}\n'
+        b'  PUT /api/artifacts/doc body={"title":"tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt","files":[],"replace":true}\n'
+        b'publish-bad-entry -> err:OpenCode Console opens artifacts at index.html or index.md, not main.html\n'
+        b'publish-no-url -> err:OpenCode Console returned no artifact URL\n'
+        b'publish-bad-json -> err:OpenCode Console returned an invalid response\n'
+        b"provider id=console name=OpenCode Console caps=static auds=private default_aud=private prompt=Artifacts are private pages the workspace's members open and comment on inside OpenCode Console. Each needs an index.html or index.md at its root. Comments wake this session.\n"
+        b'provider destination -> ok:console:org_9\n'
+        b'provider create -> ok:url=https://console.example/p stored=hello-console-world-123xyz\n'
+        b'create calls:\n'
+        b'  POST /api/artifacts/prepare body={"slug":"hello-console-world-123xyz","files":[{"path":"index.html","sha256":"e7fbb6fbbf4ce294913eb62b53ff03a7546649cfdc0d824d9e3a2b4541502f7f","bytes":11},{"path":"app.js","sha256":"5694d08a2e53ffcae0c3103e5ad6f6076abd960eb1f8a56577040bc1028f702b","bytes":4},{"path":"copy.js","sha256":"5694d08a2e53ffcae0c3103e5ad6f6076abd960eb1f8a56577040bc1028f702b","bytes":4}]}\n'
+        b'  PUT /api/artifacts/hello-console-world-123xyz body={"title":"Hello Console World","files":[{"path":"index.html","sha256":"e7fbb6fbbf4ce294913eb62b53ff03a7546649cfdc0d824d9e3a2b4541502f7f"},{"path":"app.js","sha256":"5694d08a2e53ffcae0c3103e5ad6f6076abd960eb1f8a56577040bc1028f702b"},{"path":"copy.js","sha256":"5694d08a2e53ffcae0c3103e5ad6f6076abd960eb1f8a56577040bc1028f702b"}],"sessionID":"ses_9"}\n'
+        b'provider create-bad-title -> ok:url=https://console.example/p stored=artifact-id42\n'
+        b'provider update -> ok:url=https://console.example/p\n'
+        b'update calls:\n'
+        b'  POST /api/artifacts/prepare body={"slug":"hello-console-world-123xyz","files":[],"replace":true}\n'
+        b'  PUT /api/artifacts/hello-console-world-123xyz body={"title":"My Page!","files":[],"replace":true}\n'
+        b'provider update-missing -> err:No OpenCode Console artifact for ghost\n'
+        b"provider prompt-nowakes=Artifacts are private pages the workspace's members open and comment on inside OpenCode Console. Each needs an index.html or index.md at its root.\n"
+        b'provider read -> index.html=<h1>hi</h1>;app.js=blob-bytes\n'
+        b'read calls:\n'
+        b'  GET /api/artifacts/hello-console-world-123xyz/files\n'
+        b'  GET /api/artifacts/hello-console-world-123xyz/blobs/abc123?revision=7\n'
+        b'provider read-missing -> err:No OpenCode Console artifact for ghost\n'
+        b'provider delete -> ok stored=-\n'
+        b'delete calls:\n'
+        b'  DELETE /api/artifacts/hello-console-world-123xyz\n'
+        b'provider delete-again -> err:No OpenCode Console artifact for art_ABC123xyz\n'
     ),
 }
 
