@@ -148,4 +148,5 @@ members = [
     "session_cmd",
     "provider_plugins",
     "responses_ws",
+    "server_media",
 ]
