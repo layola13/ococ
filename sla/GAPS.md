@@ -5371,3 +5371,74 @@ runner raises it to 256MiB (same precedent as
 plugin_transform/provider_meta). SA_HEAP_BYTES is 1GB in
 the runner: at 2.1GB the whole-mode link fails with
 R_X86_64_PC32 relocation truncation against .bss.
+
+## AE5-tui-1 host surface injection (tui)
+
+tui's host surface is injected as the TuiHost table:
+filesystem node table for git_branch (lexical path strings
+exactly as Filename.concat/dirname produce them, kind
+1=directory 2=file with content, symlinks resolved by the
+table, absence = Sys.file_exists false, readable=false
+models open_in raising), HOME/COLUMNS/LINES environment,
+cwd for run's directory default, Notty_unix.winsize result,
+a Random.int 1000 queue for create's placeholder_index,
+stdin byte stream + isatty, stdout capture, and tcgetattr
+success. The oracle compiles the real lib/tui.ml with
+verbatim lib/tui_theme.ml, lib/tui_util.ml, lib/session.ml,
+lib/message.ml and lib/json.ml copies and a scripted
+Notty_unix.winsize stub, builds the same tree on a real
+filesystem (worktrees, symlinks, detached/empty/CRLF HEAD),
+and runs Tui.run over piped stdin and a real pty.
+Uncovered host behavior: permission-denied opens (the
+differential runs as root, so readable=false has no oracle
+mirror), a FIFO .git (open_in would block), empty-vs-unset
+environment variables (indistinguishable in the table),
+real TIOCGWINSZ, Random.self_init seeding (create's
+placeholder_index is range-checked only), read_key partial
+reads / EIO on pty master close, and stdout flush chunking.
+tcgetattr/tcsetattr raw-mode flags are modeled by their
+observable output sequence only; the tcgetattr-failure
+Unix_error:ENOTTY path has no oracle mirror (a pty always
+succeeds), and the tty capture differential normalizes the
+placeholder line span (random example, possibly truncated)
+and CRLF on both sides.
+
+## AE5-tui-2 dependency faces (tui)
+
+Message/Session are faces carrying exactly what lib/tui.ml
+reads: TuiMsg kind (type_name order), text/content
+(text_of), assistant tokens as u64 f64 bits; the session
+message list sits in a one-element holder so add_user's
+append is visible through the state step mutates in place.
+Message id/time generation inside add_user and
+Session.add_message dedup-by-id are not modeled (never read
+by this module). The theme is the tui_theme crate behind
+TuiThemeFace (only the fields lib/tui.ml reads; decrease
+runs over the face's hue scales). The Tui_util face
+(string_width/take_width/graphemes/wrap_rows/
+clamp_terminal_size, abbreviate_home, locale_number/
+format_context_usage) is mirrored locally in tu_* machinery
+with the verbatim lib/tui_util.ml range tables, as in
+tui_live; re-verify when a tui_util crate lands.
+locale_number's non-integer branch is unreachable from
+footer_line (tokens are summed then int_of_float'd) and is
+mirrored but not differentially covered. Filename.concat/
+dirname/is_relative are local exact copies.
+
+## AE5-tui-3 exceptions and state representation (tui)
+
+OCaml exceptions are raised flags / error strings on result
+structs: placeholder index out of bounds, List.nth
+Invalid_argument vs Failure "nth", Division_by_zero (empty
+categorical), Not_found (hue_get), String.sub (truncated
+logo segment, lone invalid byte backspace), Unix_error
+ENOTTY (tcgetattr). step mutates the supplied state in
+place and pushes action kind/submit text/error into holder
+Vecs instead of returning a (state, action) pair (a result
+struct embedding a full state blows the native fn-size
+guard in every branch); callers needing the original state
+clone first, and only the session is shared with the clone,
+as in OCaml. TuiState additionally caches the Tui_util
+width/grapheme tables (built once per state; rebuilding per
+rendered line exhausts the native heap on clamp-sized
+renders) — not part of the OCaml record.

@@ -229,4 +229,5 @@ members = [
   "js_subset",
   "provider_compact",
   "agent",
+  "tui",
 ]
