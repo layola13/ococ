@@ -2988,3 +2988,62 @@ format_context_usage makes: %.1f via exact round-half-even
 (tu_format_1f), the integer branch via int_of_float.
 Non-integer inputs (string_of_float branch) are unreachable
 from tui.ml and not mirrored.
+## ADnext-video_generation-1. Host state injected via VgService (batch AD-next)
+
+Sqlite_store/Kv/Blob_store are not ported as crates for this
+module's faces, so the service record carries the injected
+host state: the kv table as raw JSON text rows (invalid JSON
+and json_extract NULL semantics mirror Kv.get/scan_all, the
+Leader_lease claim condition, and finish's conditional
+UPDATE ... RETURNING exec, including malformed-stored-JSON
+exec error and blank RETURNING lines), Blob_store as a
+scripted write-outcome queue + row table (error_message /
+is_hash verbatim; get/find_row/content/remove over rows),
+Sys.file_exists/Unix.mkdir as an fs entry set, and the
+callbacks record as scripted status/download outcome queues
+plus cancel/progress raise flags, with every host call
+logged. The oracle drives the real lib/video_generation.ml
+and real lib/json.ml over stub faces mirroring the same
+state (tests/kv_stub.ml, sqlite_store_stub.ml,
+blob_store_stub.ml; sql_text verbatim) and a real temp
+blob_dir. When kv/blob_store land as crates, delete the
+mirrors and align. Json.t is the json crate JsonT face
+(json_find/jsonm_parse/jsonm_to_string; json.sla unchanged).
+
+## ADnext-video_generation-2. Threads modeled synchronously; delay log only
+
+Thread.create (tick's per-id checks, cancel's provider
+fork, the polling loop) is modeled synchronously: tick runs
+each fresh check inline in scan order, cancel runs the
+provider cancel inline after recording cancelled, and the
+polling loop is a wait state machine (vg_start_polling runs
+the first tick; vg_poll_wait_step consumes wake / 0.1s
+slices up to poll_interval_s). Callback exceptions are a
+raised flag: check propagates it, tick's thread wrapper and
+cancel's fork swallow it. The oracle runs the real threads
+and waits for checking to drain / the cancel log to appear,
+so call order is compared only where the original is
+deterministic (one status-reaching running job per tick).
+Thread.delay retry backoff (1s doubling in production,
+0.001 in the differential) is recorded in VgService.delays
+but is not differentially observable through the real
+Thread.delay, so it is not printed; attempt counts and
+retryable-reason gating are covered. Mutex contention and
+the make_service owner entropy (pid/gettimeofday/Random.int
+injected; oracle prints only the owner shape and masks it
+in state dumps) are likewise modeled, not compared raw.
+
+## ADnext-video_generation-3. float_of_string_opt faces in decode
+
+decode's int fields go through Json.as_float =
+float_of_string_opt on the Number raw text. The port uses
+the json crate's jsone_parse_number_bits plus local
+sign/nan/inf/infinity faces; hex-float ("0x1p4") and
+underscore ("1_000") forms that float_of_string_opt also
+accepts are not modeled (Json.Number text produced by
+lib/json.ml's parser never carries them; hand-built values
+with those raws would decode as None here vs Some in
+OCaml). int_of_float / Float.round / Printf "%g" are local
+helpers (provider_zai_venice / free_models faces) including
+the 63-bit wrap and overflow-to-0 behavior. Filename
+.extension/dirname/concat are local posix mirrors.

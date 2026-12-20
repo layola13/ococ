@@ -1,0 +1,4 @@
+name = "video_generation"
+deps = ["str_util", "float_bits_util", "json"]
+entry = "src/video_generation.sla"
+oracle = "tests/video_generation_oracle.ml (real lib/video_generation.ml + real lib/json.ml over kv/sqlite_store/blob_store stub faces)"

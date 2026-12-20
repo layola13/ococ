@@ -1,0 +1,2406 @@
+// Video_generation -- SLA port of lib/video_generation.ml
+// (730 lines): video job records in kv under [video:<id>], the
+// [video-leader] lease poller, provider status/download/cancel
+// callbacks, blob downloads, public job shape.
+//
+// Representation / host-injection mapping (behavior identical
+// for the modeled surface; see sla/GAPS.md
+// ADnext-video_generation entries):
+//   - OCaml string -> Str (str_util); lists -> Vec, order kept;
+//     float option -> Option<u64> f64 bits (GAPS.md G6);
+//     int -> i64 (OCaml 63-bit wrap modeled where observable:
+//     vg_int_of_float; created/finished arithmetic stays inside
+//     the ms-epoch range the original uses).
+//   - Json.t -> JsonT (json crate: json_find / jsonm_parse /
+//     jsonm_to_string / json_t_clone; json.sla unchanged).
+//     Json.as_float -> vg_as_float_bits over the json crate's
+//     jsone_parse_number_bits plus local nan/inf/infinity/+
+//     faces of float_of_string_opt.
+//   - The service record carries the injected host state:
+//     db/blob_dir/owner/mutex/checking/polling/wake become
+//     VgService fields; Sqlite_store.t is the kv table
+//     (Vec<VgKvEntry>, raw text kept so invalid JSON and
+//     json_extract NULL semantics mirror Kv + the finish
+//     UPDATE ... RETURNING exec), Blob_store is a scripted
+//     row table + write-outcome queue, Sys.file_exists /
+//     Unix.mkdir are an injected fs entry set, and the
+//     callbacks record is a scripted outcome queues + call
+//     log. The oracle drives the real lib/video_generation.ml
+//     over stub Kv/Sqlite_store/Blob_store faces mirroring the
+//     same state (tests/*_stub.ml) and a real temp blob_dir
+//     for the Sys.file_exists / Unix.mkdir observations.
+//   - Thread.create (tick checks, cancel fork, polling loop)
+//     is modeled synchronously: tick runs each fresh check
+//     inline in scan order, cancel runs the provider cancel
+//     inline after recording cancelled, and the polling loop
+//     is a wait state machine (vg_poll_wait_step) the harness
+//     steps explicitly. Thread.delay retry backoff is
+//     recorded in the service delay log (not differentially
+//     observable through the real Thread.delay; GAPS entry).
+//   - Printf "%g" / int_of_float / Float.round are local
+//     helpers (provider_zai_venice / free_models faces,
+//     renamed vg_*); Filename.extension/dirname/concat are
+//     local posix mirrors.
+@import "../../str_util/src/str_util.sla"
+@import "../../float_bits_util/src/float_bits_util.sla"
+@import "../../json/src/json.sla"
+
+// ---------- small string helpers ----------
+
+fn vg_s(s: string) -> Str { return str_from_string(s); }
+
+fn vg_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+
+fn vg_len(s: Str) -> i64 { return s.len as i64; }
+
+fn vg_byte(s: Str, i: i64) -> i64 { return str_byte(s, i as u64); }
+
+fn vg_sub(s: Str, start: i64, count: i64) -> Str {
+    return str_sub(s, start as u64, count as u64);
+}
+
+fn vg_i64_str(x: i64) -> Str {
+    if x == 0 { return vg_s("0"); };
+    let neg: bool = x < 0;
+    let v: u64 = if neg { (0 - (x + 1)) as u64 + 1 } else { x as u64 };
+    let out: Vec<u8> = Vec::new();
+    while v > 0 {
+        out.push((48 + (v % 10)) as u8);
+        v = v / 10;
+    }
+    if neg { out.push(45); };
+    let rev: Vec<u8> = Vec::new();
+    let i: i64 = len(out) - 1;
+    while i >= 0 { rev.push(out[i]); i = i - 1; }
+    return str_from_vec(rev);
+}
+
+fn vg_lowercase(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c >= 65 && c <= 90 { out.push((c + 32) as u8); } else { out.push(c as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn vg_starts(s: Str, prefix: Str) -> bool {
+    if s.len < prefix.len { return false; };
+    return str_equal(str_sub(s, 0, prefix.len), prefix);
+}
+
+fn vg_trim(s: Str) -> Str {
+    // String.trim: ' ' '\t' '\n' '\r' '\012' at both ends.
+    let start: i64 = 0;
+    let stop: i64 = vg_len(s);
+    let scanning: bool = true;
+    while scanning && start < stop {
+        let c: i64 = vg_byte(s, start);
+        if c == 32 || c == 9 || c == 10 || c == 13 || c == 12 {
+            start = start + 1;
+        } else { scanning = false; };
+    }
+    scanning = true;
+    while scanning && stop > start {
+        let c: i64 = vg_byte(s, stop - 1);
+        if c == 32 || c == 9 || c == 10 || c == 13 || c == 12 {
+            stop = stop - 1;
+        } else { scanning = false; };
+    }
+    return vg_sub(s, start, stop - start);
+}
+
+fn vg_json_str(j: JsonT) -> Str { return jsonm_to_string(&j); }
+
+fn vg_join(parts: Vec<Str>, sep: Str) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(parts) {
+        if i > 0 { out = vg_cat(out, sep); };
+        out = vg_cat(out, parts[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+// ---------- Printf %g / int_of_float machinery ----------
+// Copied from sla/crates/provider_zai_venice (pz_* face, itself
+// the ai_freeform/generation face) and renamed vg_*.
+
+fn vgbn_zero() -> Vec<u32> {
+    let b: Vec<u32> = Vec::new();
+    b.push(0);
+    return b;
+}
+
+fn vgbn_is_zero(b: &Vec<u32>) -> bool {
+    let i: i64 = 0;
+    let zero: bool = true;
+    while i < len(b) {
+        if b[i] != 0 { zero = false; };
+        i = i + 1;
+    }
+    return zero;
+}
+
+fn vgbn_bitlen(&b: &Vec<u32>) -> i64 {
+    let i: i64 = len(b) - 1;
+    while i > 0 && b[i] == 0 { i = i - 1; }
+    let top: u32 = b[i];
+    let bits: i64 = 0;
+    let t: u32 = top;
+    while t > 0 {
+        bits = bits + 1;
+        t = t >> 1;
+    }
+    return i * 32 + bits;
+}
+
+fn vgbn_mul_small(b: &Vec<u32>, m: u32) {
+    let carry: u64 = 0;
+    let i: i64 = 0;
+    while i < len(b) {
+        let cur: u64 = (b[i] as u64) * (m as u64) + carry;
+        b[i] = (cur & 4294967295) as u32;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        b.push((carry & 4294967295) as u32);
+        carry = carry >> 32;
+    }
+}
+
+fn vgbn_add_small(b: &Vec<u32>, a: u32) {
+    let carry: u64 = a as u64;
+    let i: i64 = 0;
+    while carry > 0 {
+        if i >= len(b) { b.push(0); };
+        let cur: u64 = (b[i] as u64) + carry;
+        b[i] = (cur & 4294967295) as u32;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+}
+
+fn vgbn_copy(b: &Vec<u32>) -> Vec<u32> {
+    let out: Vec<u32> = Vec::new();
+    let i: i64 = 0;
+    while i < len(b) {
+        out.push(b[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn vgbn_shl(b: &Vec<u32>, k: i64) -> Vec<u32> {
+    if k == 0 { return vgbn_copy(b); };
+    let limb_shift: i64 = k / 32;
+    let bit_shift: u64 = (k % 32) as u64;
+    let out: Vec<u32> = Vec::new();
+    let i: i64 = 0;
+    while i < limb_shift {
+        out.push(0);
+        i = i + 1;
+    }
+    let carry: u64 = 0;
+    let j: i64 = 0;
+    while j < len(b) {
+        let cur: u64 = ((b[j] as u64) << bit_shift) | carry;
+        out.push((cur & 4294967295) as u32);
+        carry = cur >> 32;
+        j = j + 1;
+    }
+    if carry > 0 { out.push(carry as u32); };
+    return out;
+}
+
+fn vgbn_cmp(a: &Vec<u32>, b: &Vec<u32>) -> i64 {
+    let la: i64 = vgbn_bitlen(&a);
+    let lb: i64 = vgbn_bitlen(&b);
+    if la < lb { return -1; };
+    if la > lb { return 1; };
+    let i: i64 = len(a) - 1;
+    if len(b) - 1 > i { i = len(b) - 1; };
+    while i >= 0 {
+        let av: u64 = 0;
+        if i < len(a) { av = a[i] as u64; };
+        let bv: u64 = 0;
+        if i < len(b) { bv = b[i] as u64; };
+        if av < bv { return -1; };
+        if av > bv { return 1; };
+        i = i - 1;
+    }
+    return 0;
+}
+
+fn vgbn_sub(a: &Vec<u32>, b: &Vec<u32>) {
+    let borrow: i64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let bv: i64 = 0;
+        if i < len(b) { bv = b[i] as i64; };
+        let cur: i64 = (a[i] as i64) - bv - borrow;
+        if cur < 0 {
+            a[i] = (cur & 4294967295) as u32;
+            borrow = 1;
+        } else {
+            a[i] = cur as u32;
+            borrow = 0;
+        };
+        i = i + 1;
+    }
+}
+
+struct VgDiv {
+    q: u64,
+    sticky: bool,
+}
+
+// Quotient must fit in 62 bits (callers scale accordingly).
+fn vgbn_div_q(num: &Vec<u32>, den: &Vec<u32>) -> VgDiv {
+    let rem: Vec<u32> = vgbn_copy(num);
+    let q: u64 = 0;
+    let shift: i64 = vgbn_bitlen(&num) - vgbn_bitlen(&den);
+    let i: i64 = shift;
+    while i >= 0 {
+        let d: Vec<u32> = vgbn_shl(den, i);
+        if vgbn_cmp(&rem, &d) >= 0 {
+            vgbn_sub(&rem, &d);
+            q = q | (1 << (i as u64));
+        };
+        i = i - 1;
+    }
+    return VgDiv { q: q, sticky: !vgbn_is_zero(&rem) };
+}
+
+fn vg_u64_bitlen(v: u64) -> i64 {
+    let bits: i64 = 0;
+    let t: u64 = v;
+    while t > 0 {
+        bits = bits + 1;
+        t = t >> 1;
+    }
+    return bits;
+}
+
+// Round num/den * 2^exp2 to f64 bits (positive, round to
+// nearest even, subnormals and overflow included).
+fn vg_round_ratio(num: &Vec<u32>, den: &Vec<u32>, exp2: i64) -> u64 {
+    if vgbn_is_zero(num) { return 0; };
+    let bl: i64 = vgbn_bitlen(&num) - vgbn_bitlen(&den);
+    let k: i64 = 60 - bl;
+    let n2: Vec<u32> = vgbn_copy(num);
+    let d2: Vec<u32> = vgbn_copy(den);
+    if k >= 0 {
+        n2 = vgbn_shl(num, k);
+    } else {
+        d2 = vgbn_shl(den, 0 - k);
+    };
+    let div: VgDiv = vgbn_div_q(&n2, &d2);
+    let q: u64 = div.q;
+    let e2: i64 = exp2 - k;
+    let qbits: i64 = vg_u64_bitlen(q);
+    let shift: i64 = qbits - 53;
+    let e: i64 = e2 + shift + 52;
+    if e < -1022 {
+        let s: i64 = 0 - (e2 + 1074);
+        let units: u64 = q >> (s as u64);
+        let dropped: u64 = q & ((1 << (s as u64)) - 1);
+        let halfway: u64 = 1 << ((s - 1) as u64);
+        if dropped > halfway || (dropped == halfway && (div.sticky || units % 2 == 1)) {
+            units = units + 1;
+        };
+        return units;
+    };
+    let mant: u64 = q;
+    if shift > 0 {
+        mant = q >> (shift as u64);
+        let dropped: u64 = q & ((1 << (shift as u64)) - 1);
+        let halfway: u64 = 1 << ((shift - 1) as u64);
+        if dropped > halfway || (dropped == halfway && (div.sticky || mant % 2 == 1)) {
+            mant = mant + 1;
+        };
+    } else if shift < 0 {
+        mant = q << ((0 - shift) as u64);
+    };
+    let ee: i64 = e;
+    if mant == 9007199254740992 {
+        mant = mant >> 1;
+        ee = ee + 1;
+    };
+    if ee > 1023 { return 9218868437227405312; };
+    return (((ee + 1023) as u64) << 52) | (mant - 4503599627370496);
+}
+
+struct VgParts {
+    m: u64,
+    e: i64,
+}
+
+// Decompose positive finite f64: value = m * 2^e.
+fn vg_f64_parts(f: f64) -> VgParts {
+    let bits: u64 = f64_to_bits(f);
+    let exp_field: u64 = (bits >> 52) & 2047;
+    let frac: u64 = bits & 4503599627370495;
+    if exp_field == 0 {
+        return VgParts { m: frac, e: -1074 };
+    };
+    return VgParts { m: frac | 4503599627370496, e: (exp_field as i64) - 1075 };
+}
+
+fn vgbn_from_u64(v: u64) -> Vec<u32> {
+    let b: Vec<u32> = Vec::new();
+    b.push((v & 4294967295) as u32);
+    b.push((v >> 32) as u32);
+    return b;
+}
+
+// Exact round-half-even of m * 2^e * 10^k to an integer
+// (result assumed to fit i64 comfortably).
+fn vg_round_scaled_int(m: u64, e: i64, k: i64) -> i64 {
+    if m == 0 { return 0; };
+    let num: Vec<u32> = vgbn_from_u64(m);
+    let den: Vec<u32> = Vec::new();
+    den.push(1);
+    let exp2: i64 = e + k;
+    if k >= 0 {
+        let p5: Vec<u32> = vgbn_pow5(k);
+        vgbn_mul_bn(&num, &p5);
+    } else {
+        den = vgbn_pow5(0 - k);
+    };
+    let bl: i64 = vgbn_bitlen(&num) - vgbn_bitlen(&den);
+    let kk: i64 = 60 - bl;
+    let n2: Vec<u32> = vgbn_copy(&num);
+    let d2: Vec<u32> = vgbn_copy(&den);
+    if kk >= 0 {
+        n2 = vgbn_shl(&num, kk);
+    } else {
+        d2 = vgbn_shl(&den, 0 - kk);
+    };
+    let div: VgDiv = vgbn_div_q(&n2, &d2);
+    let e2: i64 = exp2 - kk;
+    let sh: i64 = 0 - e2;
+    if sh <= 0 {
+        return (div.q << ((0 - sh) as u64)) as i64;
+    };
+    let intpart: u64 = div.q >> (sh as u64);
+    let dropped: u64 = div.q & ((1 << (sh as u64)) - 1);
+    let halfway: u64 = 1 << ((sh - 1) as u64);
+    if dropped > halfway || (dropped == halfway && (div.sticky || intpart % 2 == 1)) {
+        intpart = intpart + 1;
+    };
+    return intpart as i64;
+}
+fn vgbn_pow5(e: i64) -> Vec<u32> {
+    let b: Vec<u32> = Vec::new();
+    b.push(1);
+    let i: i64 = 0;
+    while i < e {
+        vgbn_mul_small(&b, 5);
+        i = i + 1;
+    }
+    return b;
+}
+
+fn vgbn_mul_bn(a: &Vec<u32>, b: &Vec<u32>) {
+    let out: Vec<u32> = Vec::new();
+    let total: i64 = len(a) + len(b);
+    let z: i64 = 0;
+    while z < total {
+        out.push(0);
+        z = z + 1;
+    }
+    let i: i64 = 0;
+    while i < len(a) {
+        let carry: u64 = 0;
+        let j: i64 = 0;
+        while j < len(b) {
+            let cur: u64 = (out[i + j] as u64) + (a[i] as u64) * (b[j] as u64) + carry;
+            out[i + j] = (cur & 4294967295) as u32;
+            carry = cur >> 32;
+            j = j + 1;
+        }
+        let k: i64 = i + len(b);
+        while carry > 0 {
+            let cur: u64 = (out[k] as u64) + carry;
+            out[k] = (cur & 4294967295) as u32;
+            carry = cur >> 32;
+            k = k + 1;
+        }
+        i = i + 1;
+    }
+    let n: i64 = 0;
+    while n < len(out) {
+        if n < len(a) { a[n] = out[n]; } else { a.push(out[n]); };
+        n = n + 1;
+    }
+}
+
+fn vg_round_half_even_i64(x: f64) -> i64 {
+    let n: i64 = x as i64;
+    let frac: f64 = x - (n as f64);
+    if frac > 0.5 { return n + 1; };
+    if frac == 0.5 && n % 2 != 0 { return n + 1; };
+    return n;
+}
+
+fn vg_digits6(m: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let div: i64 = 100000;
+    let v: i64 = m;
+    while div >= 1 {
+        out.push((48 + v / div) as u8);
+        v = v % div;
+        div = div / 10;
+    }
+    return str_from_vec(out);
+}
+
+fn vg_trim_zeros(s: Str) -> Str {
+    let stop: u64 = s.len;
+    while stop > 0 && str_byte(s, stop - 1) == 48 { stop = stop - 1; }
+    return str_sub(s, 0, stop);
+}
+
+fn vg_format_g(f: f64) -> Str {
+    let bits: u64 = f64_to_bits(f);
+    let neg: bool = (bits >> 63) == 1;
+    let exp_field: u64 = (bits >> 52) & 2047;
+    let frac_field: u64 = bits & 4503599627370495;
+    if exp_field == 2047 {
+        if frac_field != 0 {
+            if neg { return vg_s("-nan"); };
+            return vg_s("nan");
+        };
+        if neg { return vg_s("-inf"); };
+        return vg_s("inf");
+    };
+    if f == 0.0 {
+        if neg { return vg_s("-0"); };
+        return vg_s("0");
+    };
+    let a: f64 = f;
+    if neg { a = 0.0 - f; };
+    let x: f64 = a;
+    let e10: i64 = 0;
+    while x >= 10.0 {
+        x = x / 10.0;
+        e10 = e10 + 1;
+    }
+    while x < 1.0 {
+        x = x * 10.0;
+        e10 = e10 - 1;
+    }
+    let parts: VgParts = vg_f64_parts(a);
+    let m: i64 = vg_round_scaled_int(parts.m, parts.e, 5 - e10);
+    if m >= 1000000 {
+        m = 100000;
+        e10 = e10 + 1;
+    } else if m < 100000 {
+        e10 = e10 - 1;
+        m = vg_round_scaled_int(parts.m, parts.e, 5 - e10);
+        if m >= 1000000 {
+            m = 100000;
+            e10 = e10 + 1;
+        };
+    };
+    let digits: Str = vg_digits6(m);
+    let out: Str = str_empty();
+    if neg { out = vg_s("-"); };
+    if e10 >= -4 && e10 < 6 {
+        if e10 >= 0 {
+            out = str_cat(out, str_sub(digits, 0, (e10 + 1) as u64));
+            let frac: Str = vg_trim_zeros(str_sub(digits, (e10 + 1) as u64, (5 - e10) as u64));
+            if frac.len > 0 {
+                out = str_cat(out, vg_s("."));
+                out = str_cat(out, frac);
+            };
+        } else {
+            out = str_cat(out, vg_s("0."));
+            let zeros: i64 = 0 - e10 - 1;
+            let zi: i64 = 0;
+            while zi < zeros {
+                out = str_cat(out, vg_s("0"));
+                zi = zi + 1;
+            }
+            out = str_cat(out, vg_trim_zeros(digits));
+        };
+        return out;
+    };
+    out = str_cat(out, str_sub(digits, 0, 1));
+    let frac: Str = vg_trim_zeros(str_sub(digits, 1, 5));
+    if frac.len > 0 {
+        out = str_cat(out, vg_s("."));
+        out = str_cat(out, frac);
+    };
+    out = str_cat(out, vg_s("e"));
+    if e10 < 0 {
+        out = str_cat(out, vg_s("-"));
+        e10 = 0 - e10;
+    } else {
+        out = str_cat(out, vg_s("+"));
+    };
+    if e10 < 10 { out = str_cat(out, vg_s("0")); };
+    out = str_cat(out, vg_i64_str(e10));
+    return out;
+}
+
+fn vg_is_integer(f: f64) -> bool {
+    let bits: u64 = f64_to_bits(f);
+    let exp_field: u64 = (bits >> 52) & 2047;
+    if exp_field == 2047 { return false; };
+    let parts: VgParts = vg_f64_parts(f);
+    if parts.m == 0 { return true; };
+    if parts.e >= 0 { return true; };
+    let shift: i64 = 0 - parts.e;
+    if shift >= 64 { return false; };
+    let mask: u64 = (1 << (shift as u64)) - 1;
+    return (parts.m & mask) == 0;
+}
+
+// OCaml int_of_float on 64-bit: trunc toward zero via a
+// 64-bit conversion (overflow/inf/nan -> INT64_MIN), then
+// the 63-bit int wrap (low 63 bits, bit 62 as sign).
+fn vg_int_of_float(f: f64) -> i64 {
+    let bits: u64 = f64_to_bits(f);
+    let exp_field: u64 = (bits >> 52) & 2047;
+    if exp_field == 2047 { return 0; };
+    let neg: bool = (bits >> 63) == 1;
+    let parts: VgParts = vg_f64_parts(f);
+    let mag: u64 = 0;
+    if parts.e >= 0 {
+        let bitlen: i64 = 0;
+        let t: u64 = parts.m;
+        while t > 0 {
+            bitlen = bitlen + 1;
+            t = t >> 1;
+        }
+        if bitlen + parts.e > 63 { return 0; };
+        mag = parts.m << (parts.e as u64);
+    } else {
+        let shift: i64 = 0 - parts.e;
+        if shift < 64 {
+            mag = parts.m >> (shift as u64);
+        };
+    };
+    let p62: u64 = 4611686018427387904;
+    let p63: u64 = 9223372036854775808;
+    if neg {
+        if mag == 0 { return 0; };
+        if mag <= p62 { return 0 - (mag as i64); };
+        return (p63 - mag) as i64;
+    };
+    if mag >= p62 {
+        return 0 - ((p63 - mag) as i64);
+    };
+    return mag as i64;
+}
+
+
+// OCaml Float.round: nearest integer, halfway away from zero
+// (C round). Exact via trunc + fraction compare
+// (free_models fm_float_round face).
+fn vg_float_round(x: f64) -> f64 {
+    if x != x { return x; };
+    if x > 1.7976931348623157e308 || x < -1.7976931348623157e308 { return x; };
+    let ax: f64 = x;
+    if ax < 0.0 { ax = 0.0 - ax; };
+    if ax >= 4503599627370496.0 { return x; };
+    let n: i64 = ax as i64;
+    let frac: f64 = ax - (n as f64);
+    let r: i64 = n;
+    if frac >= 0.5 { r = n + 1; };
+    let out: f64 = r as f64;
+    if x < 0.0 { return 0.0 - out; };
+    return out;
+}
+
+// float_of_string_opt, as bits: the json crate decimal parser
+// plus the sign/nan/inf/infinity faces it does not cover.
+// Hex-float and underscore forms are not modeled (GAPS entry);
+// Json.Number source text from lib/json.ml's parser never
+// carries them.
+fn vg_float_of_string_opt(raw: Str) -> Option<u64> {
+    let s: Str = raw;
+    let neg: bool = false;
+    if vg_len(s) > 0 && vg_byte(s, 0) == 43 {
+        s = vg_sub(s, 1, vg_len(s) - 1);
+    } else if vg_len(s) > 0 && vg_byte(s, 0) == 45 {
+        neg = true;
+        s = vg_sub(s, 1, vg_len(s) - 1);
+    };
+    let low: Str = vg_lowercase(s);
+    if str_equal(low, vg_s("nan")) {
+        // OCaml float_of_string "nan" is the canonical quiet
+        // NaN; the sign is dropped for "-nan" too (glibc
+        // strtod keeps it, OCaml's parser does not reach it
+        // for the bare word -- verified in the oracle cases).
+        return Some(9221120237041090560);
+    };
+    if str_equal(low, vg_s("inf")) || str_equal(low, vg_s("infinity")) {
+        if neg { return Some(18442240474082181120); };
+        return Some(9218868437227405312);
+    };
+    if neg {
+        return jsone_parse_number_bits(vg_cat(vg_s("-"), s));
+    };
+    return jsone_parse_number_bits(s);
+}
+
+// Json.as_float, as bits (lib/json.ml:82-84).
+fn vg_as_float_bits(value: &JsonT) -> Option<u64> {
+    return match value {
+        JsonT::JNumber(raw) => { vg_float_of_string_opt(raw) },
+        _ => { None }
+    };
+}
+
+// ---------- Filename posix mirrors ----------
+
+// Filename.extension (posix): the suffix of the basename
+// starting at its last dot, "" when the basename has no dot
+// or its only dot leads (".mp4", "..", ".hidden"); a trailing
+// slash makes the extension "" (basename logic of the
+// original: last component after stripping trailing slashes,
+// but a dot before a trailing slash does not count).
+fn vg_filename_extension(file: Str) -> Str {
+    let n: i64 = vg_len(file);
+    let i: i64 = n - 1;
+    // Find last '/' and last '.' scanning from the end, the
+    // way Filename.extension does: it stops at a '/' seen
+    // before any '.', and a '.' at the very end counts.
+    let dot: i64 = -1;
+    let scanning: bool = true;
+    while scanning && i >= 0 {
+        let c: i64 = vg_byte(file, i);
+        if c == 47 {
+            scanning = false;
+        } else if c == 46 && dot < 0 {
+            dot = i;
+            // Keep scanning: a leading dot of the basename
+            // (dot right after '/') is not an extension, and
+            // "..mp4" has its last dot at index 1 with the
+            // basename starting at 0 -- still no extension
+            // because the char before the dot is also a dot
+            // at the basename start. The checks below mirror
+            // the observed OCaml results.
+            scanning = false;
+        } else {
+            i = i - 1;
+        };
+    }
+    if dot < 0 { return str_empty(); };
+    // Basename start: after the last '/' before dot.
+    let j: i64 = dot - 1;
+    let base_start: i64 = 0;
+    let found: bool = false;
+    while j >= 0 && !found {
+        if vg_byte(file, j) == 47 {
+            base_start = j + 1;
+            found = true;
+        } else {
+            j = j - 1;
+        };
+    }
+    if dot == base_start { return str_empty(); };
+    // "..mp4" / "...b": basename is all dots up to dot.
+    let all_dots: bool = true;
+    let k: i64 = base_start;
+    while k < dot {
+        if vg_byte(file, k) != 46 { all_dots = false; };
+        k = k + 1;
+    }
+    if all_dots { return str_empty(); };
+    return vg_sub(file, dot, n - dot);
+}
+
+// Filename.dirname (posix).
+fn vg_filename_dirname(file: Str) -> Str {
+    let n: i64 = vg_len(file);
+    if n == 0 { return vg_s("."); };
+    // Strip trailing slashes (but keep a lone root).
+    let stop: i64 = n;
+    while stop > 1 && vg_byte(file, stop - 1) == 47 { stop = stop - 1; }
+    let i: i64 = stop - 1;
+    let slash: i64 = -1;
+    while i >= 0 && slash < 0 {
+        if vg_byte(file, i) == 47 { slash = i; } else { i = i - 1; };
+    }
+    if slash < 0 { return vg_s("."); };
+    if slash == 0 { return vg_s("/"); };
+    let dir_stop: i64 = slash;
+    while dir_stop > 1 && vg_byte(file, dir_stop - 1) == 47 {
+        dir_stop = dir_stop - 1;
+    }
+    return vg_sub(file, 0, dir_stop);
+}
+
+// Filename.concat (posix).
+fn vg_filename_concat(dir: Str, file: Str) -> Str {
+    if vg_len(dir) == 0 { return file; };
+    if vg_byte(dir, vg_len(dir) - 1) == 47 {
+        return vg_cat(dir, file);
+    };
+    return vg_cat(vg_cat(dir, vg_s("/")), file);
+}
+
+// ---------- constants (lib/video_generation.ml:10-16) ----------
+
+fn vg_prefix() -> Str { return vg_s("video:"); }
+fn vg_leader_key() -> Str { return vg_s("video-leader"); }
+fn vg_leader_ttl_ms() -> i64 { return 60000; }
+fn vg_poll_interval_s() -> f64 { return 5.0; }
+fn vg_deadline_ms() -> i64 { return 7200000; }
+fn vg_retention_ms() -> i64 { return 86400000; }
+fn vg_unsupported_message() -> Str {
+    return vg_s("Video generation is not supported in this runtime");
+}
+
+// retryable_reason (lib/video_generation.ml:19-21)
+fn vg_retryable_reason(reason: Str) -> bool {
+    return str_equal(reason, vg_s("provider"))
+        || str_equal(reason, vg_s("overloaded"))
+        || str_equal(reason, vg_s("rate_limit"));
+}
+
+// ---------- record (lib/video_generation.ml:23-54) ----------
+
+struct VgRunningRec {
+    remote: Str,
+    session_id: Option<Str>,
+    name: Option<Str>,
+    model: JsonT,
+    location: JsonT,
+    created: i64,
+}
+
+struct VgCompletedRec {
+    blobs: Vec<Str>,
+    finished: i64,
+    model: JsonT,
+    location: JsonT,
+    created: i64,
+}
+
+struct VgErrorRec {
+    reason: Str,
+    error: Str,
+    finished: i64,
+    model: JsonT,
+    location: JsonT,
+    created: i64,
+}
+
+enum VgRecord {
+    VgRunning(VgRunningRec),
+    VgCompleted(VgCompletedRec),
+    VgErrorRecord(VgErrorRec),
+}
+
+fn vg_created_of(record: &VgRecord) -> i64 {
+    return match record {
+        VgRecord::VgRunning(r) => { r.created },
+        VgRecord::VgCompleted(r) => { r.created },
+        VgRecord::VgErrorRecord(r) => { r.created }
+    };
+}
+
+fn vg_model_of(record: &VgRecord) -> JsonT {
+    return match record {
+        VgRecord::VgRunning(r) => { json_t_clone(&r.model) },
+        VgRecord::VgCompleted(r) => { json_t_clone(&r.model) },
+        VgRecord::VgErrorRecord(r) => { json_t_clone(&r.model) }
+    };
+}
+
+fn vg_location_of(record: &VgRecord) -> JsonT {
+    return match record {
+        VgRecord::VgRunning(r) => { json_t_clone(&r.location) },
+        VgRecord::VgCompleted(r) => { json_t_clone(&r.location) },
+        VgRecord::VgErrorRecord(r) => { json_t_clone(&r.location) }
+    };
+}
+
+// expired (lib/video_generation.ml:56-64)
+fn vg_expired(record: &VgRecord, now: i64) -> bool {
+    let finished: i64 = match record {
+        VgRecord::VgRunning(r) => { r.created + vg_deadline_ms() },
+        VgRecord::VgCompleted(r) => { r.finished },
+        VgRecord::VgErrorRecord(r) => { r.finished }
+    };
+    return finished + vg_retention_ms() <= now;
+}
+
+// encode (lib/video_generation.ml:66-96)
+fn vg_encode_fields(fields: Vec<JsonTField>, model: JsonT, location: JsonT, created: i64) -> Vec<JsonTField> {
+    fields.push(JsonTField { key: vg_s("model"), value: model });
+    fields.push(JsonTField { key: vg_s("location"), value: location });
+    fields.push(JsonTField {
+        key: vg_s("created"),
+        value: JsonT::JNumber(vg_i64_str(created)),
+    });
+    return fields;
+}
+
+fn vg_encode(record: &VgRecord) -> JsonT {
+    return match record {
+        VgRecord::VgRunning(r) => {
+            let fields: Vec<JsonTField> = Vec::new();
+            fields.push(JsonTField { key: vg_s("status"), value: JsonT::JString(vg_s("running")) });
+            fields.push(JsonTField { key: vg_s("remote"), value: JsonT::JString(r.remote) });
+            match r.session_id {
+                Some(id) => {
+                    fields.push(JsonTField { key: vg_s("sessionID"), value: JsonT::JString(id) });
+                },
+                None => {}
+            };
+            match r.name {
+                Some(name) => {
+                    fields.push(JsonTField { key: vg_s("name"), value: JsonT::JString(name) });
+                },
+                None => {}
+            };
+            JsonT::JObject(vg_encode_fields(fields, json_t_clone(&r.model), json_t_clone(&r.location), r.created))
+        },
+        VgRecord::VgCompleted(r) => {
+            let fields: Vec<JsonTField> = Vec::new();
+            fields.push(JsonTField { key: vg_s("status"), value: JsonT::JString(vg_s("completed")) });
+            let items: Vec<JsonT> = Vec::new();
+            let i: i64 = 0;
+            while i < len(r.blobs) {
+                items.push(JsonT::JString(r.blobs[i]));
+                i = i + 1;
+            }
+            fields.push(JsonTField { key: vg_s("blobs"), value: JsonT::JArray(items) });
+            fields.push(JsonTField {
+                key: vg_s("finished"),
+                value: JsonT::JNumber(vg_i64_str(r.finished)),
+            });
+            JsonT::JObject(vg_encode_fields(fields, json_t_clone(&r.model), json_t_clone(&r.location), r.created))
+        },
+        VgRecord::VgErrorRecord(r) => {
+            let fields: Vec<JsonTField> = Vec::new();
+            fields.push(JsonTField { key: vg_s("status"), value: JsonT::JString(vg_s("error")) });
+            fields.push(JsonTField { key: vg_s("reason"), value: JsonT::JString(r.reason) });
+            fields.push(JsonTField { key: vg_s("error"), value: JsonT::JString(r.error) });
+            fields.push(JsonTField {
+                key: vg_s("finished"),
+                value: JsonT::JNumber(vg_i64_str(r.finished)),
+            });
+            JsonT::JObject(vg_encode_fields(fields, json_t_clone(&r.model), json_t_clone(&r.location), r.created))
+        }
+    };
+}
+
+// decode (lib/video_generation.ml:98-139)
+fn vg_decode_string(json: &JsonT, name: Str) -> Option<Str> {
+    return match json_find(name, json) {
+        Some(value) => {
+            match value {
+                JsonT::JString(v) => { Some(v) },
+                _ => { None }
+            }
+        },
+        None => { None }
+    };
+}
+
+fn vg_decode_int(json: &JsonT, name: Str) -> Option<i64> {
+    return match json_find(name, json) {
+        Some(value) => {
+            match vg_as_float_bits(&value) {
+                Some(bits) => { Some(vg_int_of_float(f64_from_bits(bits))) },
+                None => { None }
+            }
+        },
+        None => { None }
+    };
+}
+
+fn vg_decode(json: &JsonT) -> Option<VgRecord> {
+    let status: Option<Str> = vg_decode_string(json, vg_s("status"));
+    let model: Option<JsonT> = json_find(vg_s("model"), json);
+    let location: Option<JsonT> = json_find(vg_s("location"), json);
+    let created: Option<i64> = vg_decode_int(json, vg_s("created"));
+    let ok: bool = false;
+    let status_s: Str = str_empty();
+    match status { Some(s) => { status_s = s; }, None => {} };
+    let model_v: JsonT = JsonT::JNull;
+    match model { Some(m) => { model_v = m; ok = true; }, None => { ok = false; } };
+    let location_v: JsonT = JsonT::JNull;
+    match location {
+        Some(l) => { location_v = l; },
+        None => { ok = false; }
+    };
+    let created_v: i64 = 0;
+    match created {
+        Some(c) => { created_v = c; },
+        None => { ok = false; }
+    };
+    match status { Some(_) => {}, None => { ok = false; } };
+    if !ok { return None; };
+    if str_equal(status_s, vg_s("running")) {
+        return match vg_decode_string(json, vg_s("remote")) {
+            Some(remote) => {
+                Some(VgRecord::VgRunning(VgRunningRec {
+                    remote: remote,
+                    session_id: vg_decode_string(json, vg_s("sessionID")),
+                    name: vg_decode_string(json, vg_s("name")),
+                    model: model_v,
+                    location: location_v,
+                    created: created_v,
+                }))
+            },
+            None => { None }
+        };
+    };
+    if str_equal(status_s, vg_s("completed")) {
+        let finished: Option<i64> = vg_decode_int(json, vg_s("finished"));
+        return match json_find(vg_s("blobs"), json) {
+            Some(value) => {
+                match value {
+                    JsonT::JArray(items) => {
+                        match finished {
+                            Some(fin) => {
+                                let blobs: Vec<Str> = Vec::new();
+                                let i: i64 = 0;
+                                while i < len(items) {
+                                    match items[i] {
+                                        JsonT::JString(id) => { blobs.push(id); },
+                                        _ => {}
+                                    };
+                                    i = i + 1;
+                                }
+                                if len(blobs) == len(items) {
+                                    Some(VgRecord::VgCompleted(VgCompletedRec {
+                                        blobs: blobs,
+                                        finished: fin,
+                                        model: model_v,
+                                        location: location_v,
+                                        created: created_v,
+                                    }))
+                                } else { None }
+                            },
+                            None => { None }
+                        }
+                    },
+                    _ => { None }
+                }
+            },
+            None => { None }
+        };
+    };
+    if str_equal(status_s, vg_s("error")) {
+        let reason: Option<Str> = vg_decode_string(json, vg_s("reason"));
+        let error: Option<Str> = vg_decode_string(json, vg_s("error"));
+        let finished: Option<i64> = vg_decode_int(json, vg_s("finished"));
+        let good: bool = true;
+        let reason_v: Str = str_empty();
+        match reason { Some(v) => { reason_v = v; }, None => { good = false; } };
+        let error_v: Str = str_empty();
+        match error { Some(v) => { error_v = v; }, None => { good = false; } };
+        let fin_v: i64 = 0;
+        match finished { Some(v) => { fin_v = v; }, None => { good = false; } };
+        if !good { return None; };
+        return Some(VgRecord::VgErrorRecord(VgErrorRec {
+            reason: reason_v,
+            error: error_v,
+            finished: fin_v,
+            model: model_v,
+            location: location_v,
+            created: created_v,
+        }));
+    };
+    return None;
+}
+
+// video_path (lib/video_generation.ml:144-177)
+fn vg_video_path(file: Str, index: i64) -> Str {
+    if index == 0 { return file; };
+    let n: i64 = vg_len(file);
+    let windows: bool =
+        (n >= 3
+            && ((vg_byte(file, 0) >= 65 && vg_byte(file, 0) <= 90)
+                || (vg_byte(file, 0) >= 97 && vg_byte(file, 0) <= 122))
+            && vg_byte(file, 1) == 58
+            && (vg_byte(file, 2) == 92 || vg_byte(file, 2) == 47))
+        || (n >= 2 && vg_byte(file, 0) == 92 && vg_byte(file, 1) == 92)
+        || (n >= 2 && vg_byte(file, 0) == 47 && vg_byte(file, 1) == 47);
+    let extension: Str = str_empty();
+    if windows {
+        // path.win32.extname: last dot after last separator
+        let sep: i64 = -1;
+        let i: i64 = n - 1;
+        while i >= 0 && sep < 0 {
+            let c: i64 = vg_byte(file, i);
+            if c == 92 || c == 47 { sep = i; } else { i = i - 1; };
+        }
+        let base: Str = vg_sub(file, sep + 1, n - sep - 1);
+        if str_equal(base, vg_s(".")) || str_equal(base, vg_s("..")) {
+            extension = str_empty();
+        } else {
+            let dot: i64 = -1;
+            let j: i64 = vg_len(base) - 1;
+            while j >= 0 && dot < 0 {
+                if vg_byte(base, j) == 46 { dot = j; } else { j = j - 1; };
+            }
+            if dot == 0 || dot < 0 {
+                extension = str_empty();
+            } else {
+                extension = vg_sub(base, dot, vg_len(base) - dot);
+            };
+        };
+    } else {
+        extension = vg_filename_extension(file);
+    };
+    let stem: Str = vg_sub(file, 0, n - vg_len(extension));
+    return vg_cat(vg_cat(stem, vg_cat(vg_s("-"), vg_i64_str(index))), extension);
+}
+
+// ---------- progress (lib/video_generation.ml:181-330) ----------
+
+// progress_fields: float options as f64 bits (G6).
+struct VgProgress {
+    queue_position: Option<u64>,
+    queue_wait_seconds: Option<u64>,
+    phase: Option<Str>,
+    refine_step: Option<u64>,
+    refine_total: Option<u64>,
+    rendered_seconds: Option<u64>,
+    window: Option<u64>,
+    total_windows: Option<u64>,
+    step: Option<u64>,
+    total_steps: Option<u64>,
+    progress: Option<u64>,
+    eta_seconds: Option<u64>,
+    preview_urls: Vec<Str>,
+}
+
+fn vg_empty_progress() -> VgProgress {
+    return VgProgress {
+        queue_position: None,
+        queue_wait_seconds: None,
+        phase: None,
+        refine_step: None,
+        refine_total: None,
+        rendered_seconds: None,
+        window: None,
+        total_windows: None,
+        step: None,
+        total_steps: None,
+        progress: None,
+        eta_seconds: None,
+        preview_urls: Vec::new(),
+    };
+}
+
+// round (lib/video_generation.ml:211)
+fn vg_round_bits(bits: u64) -> i64 {
+    return vg_int_of_float(vg_float_round(f64_from_bits(bits)));
+}
+
+fn vg_opt_pos(v: Option<u64>) -> bool {
+    return match v {
+        Some(bits) => { f64_from_bits(bits) > 0.0 },
+        None => { false }
+    };
+}
+
+fn vg_is_refining(status: &VgProgress) -> bool {
+    return match status.phase {
+        Some(phase) => { str_equal(vg_lowercase(phase), vg_s("refining")) },
+        None => { false }
+    };
+}
+
+// format_video_message (lib/video_generation.ml:213-271)
+fn vg_format_video_message(status: &VgProgress) -> Option<Str> {
+    let queued: bool = vg_opt_pos(status.queue_position);
+    if queued {
+        let pos_bits: u64 = 0;
+        match status.queue_position { Some(b) => { pos_bits = b; }, None => {} };
+        let parts: Vec<Str> = Vec::new();
+        parts.push(vg_cat(vg_cat(vg_s("Queued (#"), vg_i64_str(vg_round_bits(pos_bits))), vg_s(")")));
+        if vg_opt_pos(status.queue_wait_seconds) {
+            let wait_bits: u64 = 0;
+            match status.queue_wait_seconds { Some(b) => { wait_bits = b; }, None => {} };
+            parts.push(vg_cat(vg_cat(vg_s("~"), vg_i64_str(vg_round_bits(wait_bits))), vg_s("s wait")));
+        };
+        // String.concat " \xc2\xb7 " (space, U+00B7, space)
+        let sep: Vec<u8> = Vec::new();
+        sep.push(32); sep.push(194); sep.push(183); sep.push(32);
+        return Some(vg_join(parts, str_from_vec(sep)));
+    };
+    if vg_is_refining(status) {
+        let step_bits: u64 = 0;
+        let total_bits: u64 = 0;
+        let both: bool = true;
+        match status.refine_step { Some(b) => { step_bits = b; }, None => { both = false; } };
+        match status.refine_total { Some(b) => { total_bits = b; }, None => { both = false; } };
+        if both {
+            return Some(vg_cat(
+                vg_cat(vg_cat(vg_s("Refining "), vg_i64_str(vg_round_bits(step_bits))), vg_s(" of ")),
+                vg_i64_str(vg_round_bits(total_bits))));
+        };
+        return Some(vg_s("Refining"));
+    };
+    let parts: Vec<Str> = Vec::new();
+    match status.rendered_seconds {
+        Some(bits) => {
+            parts.push(vg_cat(vg_i64_str(vg_round_bits(bits)), vg_s("s rendered")));
+        },
+        None => {}
+    };
+    let win_bits: u64 = 0;
+    let twin_bits: u64 = 0;
+    let both_win: bool = true;
+    match status.window { Some(b) => { win_bits = b; }, None => { both_win = false; } };
+    match status.total_windows { Some(b) => { twin_bits = b; }, None => { both_win = false; } };
+    if both_win {
+        parts.push(vg_cat(
+            vg_cat(vg_cat(vg_s("Window "), vg_i64_str(vg_round_bits(win_bits))), vg_s("/")),
+            vg_i64_str(vg_round_bits(twin_bits))));
+    };
+    let step_bits: u64 = 0;
+    let tstep_bits: u64 = 0;
+    let both_step: bool = true;
+    match status.step { Some(b) => { step_bits = b; }, None => { both_step = false; } };
+    match status.total_steps { Some(b) => { tstep_bits = b; }, None => { both_step = false; } };
+    if both_step && f64_from_bits(tstep_bits) > 0.0 {
+        parts.push(vg_cat(
+            vg_cat(vg_cat(vg_s("Step "), vg_i64_str(vg_round_bits(step_bits))), vg_s("/")),
+            vg_i64_str(vg_round_bits(tstep_bits))));
+    };
+    if len(parts) > 0 {
+        let sep: Vec<u8> = Vec::new();
+        sep.push(32); sep.push(194); sep.push(183); sep.push(32);
+        return Some(vg_join(parts, str_from_vec(sep)));
+    };
+    return match status.phase {
+        Some(phase) => {
+            if vg_len(phase) == 0 {
+                None
+            } else {
+                // Char.uppercase_ascii phase.[0] ^ rest; a
+                // non-ASCII first byte is unchanged (the
+                // original raises only on phase = "", guarded).
+                let c: i64 = vg_byte(phase, 0);
+                let up: i64 = c;
+                if c >= 97 && c <= 122 { up = c - 32; };
+                let head: Vec<u8> = Vec::new();
+                head.push(up as u8);
+                Some(vg_cat(str_from_vec(head), vg_sub(phase, 1, vg_len(phase) - 1)))
+            }
+        },
+        None => { None }
+    };
+}
+
+// to_job_progress (lib/video_generation.ml:273-330)
+fn vg_to_job_progress(status: &VgProgress) -> Option<JsonT> {
+    let queued: bool = vg_opt_pos(status.queue_position);
+    let refining: bool = vg_is_refining(status);
+    let progress: Option<u64> = None;
+    let total: Option<u64> = None;
+    match status.progress {
+        Some(bits) => { progress = Some(bits); },
+        None => {
+            if refining {
+                let sb: u64 = 0;
+                let tb: u64 = 0;
+                let both: bool = true;
+                match status.refine_step { Some(b) => { sb = b; }, None => { both = false; } };
+                match status.refine_total { Some(b) => { tb = b; }, None => { both = false; } };
+                if both && f64_from_bits(tb) > 0.0 {
+                    progress = Some(sb);
+                    total = Some(tb);
+                };
+            } else {
+                let wb: u64 = 0;
+                let twb: u64 = 0;
+                let both_win: bool = true;
+                match status.window { Some(b) => { wb = b; }, None => { both_win = false; } };
+                match status.total_windows { Some(b) => { twb = b; }, None => { both_win = false; } };
+                if both_win && f64_from_bits(twb) > 0.0 {
+                    progress = Some(wb);
+                    total = Some(twb);
+                } else {
+                    let sb: u64 = 0;
+                    let tb: u64 = 0;
+                    let both_step: bool = true;
+                    match status.step { Some(b) => { sb = b; }, None => { both_step = false; } };
+                    match status.total_steps { Some(b) => { tb = b; }, None => { both_step = false; } };
+                    if both_step && f64_from_bits(tb) > 0.0 {
+                        progress = Some(sb);
+                        total = Some(tb);
+                    };
+                };
+            };
+        }
+    };
+    let fields: Vec<JsonTField> = Vec::new();
+    match progress {
+        Some(bits) => {
+            fields.push(JsonTField {
+                key: vg_s("progress"),
+                value: JsonT::JNumber(vg_format_g(f64_from_bits(bits))),
+            });
+        },
+        None => {}
+    };
+    match total {
+        Some(bits) => {
+            fields.push(JsonTField {
+                key: vg_s("total"),
+                value: JsonT::JNumber(vg_format_g(f64_from_bits(bits))),
+            });
+        },
+        None => {}
+    };
+    match vg_format_video_message(status) {
+        Some(message) => {
+            fields.push(JsonTField { key: vg_s("message"), value: JsonT::JString(message) });
+        },
+        None => {}
+    };
+    let phase_out: Option<Str> = None;
+    match status.phase {
+        Some(phase) => { phase_out = Some(phase); },
+        None => {
+            if queued { phase_out = Some(vg_s("queued")); };
+        }
+    };
+    match phase_out {
+        Some(phase) => {
+            fields.push(JsonTField { key: vg_s("phase"), value: JsonT::JString(phase) });
+        },
+        None => {}
+    };
+    match status.eta_seconds {
+        Some(bits) => {
+            fields.push(JsonTField {
+                key: vg_s("etaSeconds"),
+                value: JsonT::JNumber(vg_format_g(f64_from_bits(bits))),
+            });
+        },
+        None => {}
+    };
+    if len(status.preview_urls) > 0 {
+        let items: Vec<JsonT> = Vec::new();
+        let i: i64 = 0;
+        while i < len(status.preview_urls) {
+            items.push(JsonT::JString(status.preview_urls[i]));
+            i = i + 1;
+        }
+        fields.push(JsonTField { key: vg_s("previews"), value: JsonT::JArray(items) });
+    };
+    if len(fields) == 0 { return None; };
+    return Some(JsonT::JObject(fields));
+}
+
+// blob_kind_of_mime (lib/video_generation.ml:336-343)
+fn vg_blob_kind_of_mime(mime: Str) -> Str {
+    if vg_starts(mime, vg_s("image/")) { return vg_s("image"); };
+    if vg_starts(mime, vg_s("video/")) { return vg_s("video"); };
+    if vg_starts(mime, vg_s("audio/")) { return vg_s("audio"); };
+    return vg_s("file");
+}
+
+// ---------- injected host / service state ----------
+
+// kv table row: raw JSON text exactly as stored (Kv.set
+// stores Json.to_string value; invalid raw text can only be
+// seeded by the harness, mirroring a corrupt kv row).
+struct VgKvEntry {
+    key: Str,
+    raw: Str,
+}
+
+// Blob_store row face: id/hash/info/content. The full
+// blob_v2 row (session/mime/bytes/name/...) is inside info;
+// content bytes are what Blob_store.content returns.
+struct VgBlobRow {
+    id: Str,
+    hash: Str,
+    info: JsonT,
+    content: Str,
+}
+
+// Blob_store.error face: kind 0=Not_found 1=In_use
+// 2=Invalid_cursor 3=Unavailable; payload is the id/message.
+struct VgBlobError {
+    kind: i64,
+    payload: Str,
+}
+
+// Scripted Blob_store.write outcome: Ok(info) also registers
+// a row under info's id with the given hash (and creates the
+// blob file when create_file), mirroring the real write
+// landing row+file together.
+enum VgBlobWriteOutcome {
+    VgWriteOk(JsonT, Str, bool),
+    VgWriteErr(VgBlobError),
+}
+
+struct VgFsEntry {
+    path: Str,
+    kind: i64,
+}
+
+struct VgDownloaded {
+    bytes: Str,
+    mime: Str,
+    duration_ms: Option<i64>,
+}
+
+enum VgProviderStatus {
+    VgStatusRunning(VgProgress),
+    VgStatusCompleted,
+    VgStatusFailed(Str),
+    VgStatusOther(Str),
+}
+
+// Scripted callbacks outcomes; Raise models a callback
+// exception escaping (check has no handler; tick's thread
+// and cancel's fork catch it).
+enum VgStatusOutcome {
+    VgStatusOk(VgProviderStatus),
+    VgStatusErr(Str),
+    VgStatusRaise,
+}
+
+enum VgDownloadOutcome {
+    VgDownloadOk(Vec<VgDownloaded>),
+    VgDownloadErr(Str, Str),
+    VgDownloadRaise,
+}
+
+// service (lib/video_generation.ml:354-375): db is the kv
+// table + blob rows + exec scripting, mutex is implicit in
+// the synchronous model, checking/polling/wake are fields.
+struct VgService {
+    blob_dir: Str,
+    owner: Str,
+    kv: Vec<VgKvEntry>,
+    checking: Vec<Str>,
+    polling: bool,
+    wake: bool,
+    blobs: Vec<VgBlobRow>,
+    write_script: Vec<VgBlobWriteOutcome>,
+    write_pos: i64,
+    fs: Vec<VgFsEntry>,
+    exec_error: bool,
+    exec_blank_lines: bool,
+    status_script: Vec<VgStatusOutcome>,
+    status_pos: i64,
+    download_script: Vec<VgDownloadOutcome>,
+    download_pos: i64,
+    cancel_raises: bool,
+    progress_raises: bool,
+    now_script: Vec<i64>,
+    now_pos: i64,
+    poll_waited_bits: u64,
+    delays: Vec<u64>,
+    log: Vec<Str>,
+}
+
+fn vg_service_new(blob_dir: Str, owner: Str) -> VgService {
+    return VgService {
+        blob_dir: blob_dir,
+        owner: owner,
+        kv: Vec::new(),
+        checking: Vec::new(),
+        polling: false,
+        wake: false,
+        blobs: Vec::new(),
+        write_script: Vec::new(),
+        write_pos: 0,
+        fs: Vec::new(),
+        exec_error: false,
+        exec_blank_lines: false,
+        status_script: Vec::new(),
+        status_pos: 0,
+        download_script: Vec::new(),
+        download_pos: 0,
+        cancel_raises: false,
+        progress_raises: false,
+        now_script: Vec::new(),
+        now_pos: 0,
+        poll_waited_bits: 0,
+        delays: Vec::new(),
+        log: Vec::new(),
+    };
+}
+
+// make_service (lib/video_generation.ml:363-375): pid,
+// gettimeofday and Random.int are injected facts.
+fn vg_make_service(blob_dir: Str, pid: i64, gettimeofday_bits: u64, rand: i64) -> VgService {
+    let ms: i64 = vg_int_of_float(f64_from_bits(gettimeofday_bits) * 1000.0);
+    let owner: Str = vg_cat(
+        vg_cat(vg_cat(vg_i64_str(pid), vg_s("-")), vg_cat(vg_i64_str(ms), vg_s("-"))),
+        vg_i64_str(rand));
+    return vg_service_new(blob_dir, owner);
+}
+
+fn vg_log(svc: &VgService, line: Str) {
+    svc.log.push(line);
+}
+
+fn vg_opt_str_log(v: Option<Str>) -> Str {
+    return match v {
+        Some(s) => { s },
+        None => { vg_s("-") }
+    };
+}
+
+// ---------- fs face (Sys.file_exists / Unix.mkdir) ----------
+
+fn vg_fs_normalize(path: Str) -> Str {
+    let stop: i64 = vg_len(path);
+    while stop > 1 && vg_byte(path, stop - 1) == 47 { stop = stop - 1; }
+    return vg_sub(path, 0, stop);
+}
+
+fn vg_fs_index(svc: &VgService, path: Str) -> i64 {
+    let want: Str = vg_fs_normalize(path);
+    let i: i64 = 0;
+    while i < len(svc.fs) {
+        if str_equal(svc.fs[i].path, want) { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn vg_file_exists(svc: &VgService, path: Str) -> bool {
+    if str_equal(path, vg_s("/")) { return true; };
+    return vg_fs_index(svc, path) >= 0;
+}
+
+fn vg_fs_add(svc: &VgService, path: Str, kind: i64) {
+    let norm: Str = vg_fs_normalize(path);
+    let idx: i64 = vg_fs_index(svc, norm);
+    if idx >= 0 {
+        svc.fs[idx].kind = kind;
+    } else {
+        svc.fs.push(VgFsEntry { path: norm, kind: kind });
+    };
+}
+
+fn vg_fs_remove(svc: &VgService, path: Str) {
+    let idx: i64 = vg_fs_index(svc, path);
+    if idx >= 0 {
+        let kept: Vec<VgFsEntry> = Vec::new();
+        let i: i64 = 0;
+        while i < len(svc.fs) {
+            if i != idx { kept.push(svc.fs[i]); };
+            i = i + 1;
+        }
+        svc.fs = kept;
+    };
+}
+
+// mkdir_p (lib/video_generation.ml:345-352): returns true
+// when Unix.mkdir raises (parent is a file, or the path
+// appeared between the exists check and mkdir -- the latter
+// is not producible in the synchronous model).
+fn vg_mkdir_p(svc: &VgService, dir: Str) -> bool {
+    return vg_mkdir_go(svc, dir);
+}
+
+fn vg_mkdir_go(svc: &VgService, path: Str) -> bool {
+    if str_equal(path, vg_s("/")) || str_equal(path, vg_s("."))
+        || vg_len(path) == 0 || vg_file_exists(svc, path) {
+        return false;
+    };
+    let parent: Str = vg_filename_dirname(path);
+    if vg_mkdir_go(svc, parent) { return true; };
+    // Unix.mkdir path 0o700: raises ENOTDIR when a parent
+    // component is a regular file, ENOENT when the parent
+    // chain is missing (relative parent "." is the cwd,
+    // which always exists in the model).
+    let pidx: i64 = vg_fs_index(svc, parent);
+    if pidx >= 0 && svc.fs[pidx].kind == 0 { return true; };
+    if pidx < 0 && !str_equal(parent, vg_s("."))
+        && !str_equal(parent, vg_s("/")) && vg_len(parent) > 0 {
+        // Parent missing and not creatable above (e.g. its
+        // own parent was a file but the recursion reported
+        // exists): mkdir raises.
+        if vg_fs_index(svc, vg_filename_dirname(parent)) >= 0 {
+            return true;
+        };
+    };
+    vg_fs_add(svc, path, 1);
+    return false;
+}
+
+// blob_file (lib/video_generation.ml:377)
+fn vg_blob_file(svc: &VgService, hash: Str) -> Str {
+    return vg_filename_concat(svc.blob_dir, hash);
+}
+
+// ---------- Kv face (lib/kv.ml observable semantics) ----------
+
+fn vg_kv_index(svc: &VgService, key: Str) -> i64 {
+    let i: i64 = 0;
+    while i < len(svc.kv) {
+        if str_equal(svc.kv[i].key, key) { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+
+// Kv.get: invalid JSON is a miss.
+fn vg_kv_get(svc: &VgService, key: Str) -> Option<JsonT> {
+    let idx: i64 = vg_kv_index(svc, key);
+    let result: Option<JsonT> = None;
+    let raw_log: Str = vg_s("-");
+    if idx >= 0 {
+        raw_log = svc.kv[idx].raw;
+        result = jsonm_parse(svc.kv[idx].raw);
+    };
+    vg_log(svc, vg_cat(vg_cat(vg_cat(vg_s("kv_get "), key), vg_s(" -> ")), raw_log));
+    return result;
+}
+
+// Kv.set: upsert Json.to_string value.
+fn vg_kv_set(svc: &VgService, key: Str, value: JsonT) {
+    let raw: Str = jsonm_to_string(&value);
+    vg_log(svc, vg_cat(vg_cat(vg_cat(vg_s("kv_set "), key), vg_s(" ")), raw));
+    let idx: i64 = vg_kv_index(svc, key);
+    if idx >= 0 {
+        svc.kv[idx].raw = raw;
+    } else {
+        svc.kv.push(VgKvEntry { key: key, raw: raw });
+    };
+}
+
+fn vg_kv_remove(svc: &VgService, key: Str) {
+    vg_log(svc, vg_cat(vg_s("kv_remove "), key));
+    let idx: i64 = vg_kv_index(svc, key);
+    if idx >= 0 {
+        let kept: Vec<VgKvEntry> = Vec::new();
+        let i: i64 = 0;
+        while i < len(svc.kv) {
+            if i != idx { kept.push(svc.kv[i]); };
+            i = i + 1;
+        }
+        svc.kv = kept;
+    };
+}
+
+fn vg_str_cmp(a: Str, b: Str) -> i64 {
+    let n: i64 = vg_len(a);
+    if vg_len(b) < n { n = vg_len(b); };
+    let i: i64 = 0;
+    while i < n {
+        let d: i64 = vg_byte(a, i) - vg_byte(b, i);
+        if d != 0 { return d; };
+        i = i + 1;
+    }
+    return vg_len(a) - vg_len(b);
+}
+
+struct VgKvParsed {
+    key: Str,
+    value: JsonT,
+}
+
+// Kv.scan_all with ~limit (float): key-ordered prefix scan,
+// invalid JSON rows dropped, paging is unobservable in the
+// full result. The limit clamp (NaN -> 100, floor, 1..1000)
+// is computed for the log line.
+fn vg_kv_scan_all(svc: &VgService, limit_bits: u64, prefix: Str) -> Vec<VgKvParsed> {
+    let f: f64 = f64_from_bits(limit_bits);
+    let limit: i64 = 100;
+    if f == f {
+        // Float.floor then int_of_float, clamped 1..1000.
+        let fl: f64 = f;
+        let t: i64 = vg_int_of_float(fl);
+        if (t as f64) > fl { t = t - 1; };
+        limit = t;
+        if limit < 1 { limit = 1; };
+        if limit > 1000 { limit = 1000; };
+    };
+    // Collect matching rows, sort by key (BINARY order).
+    let rows: Vec<VgKvEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len(svc.kv) {
+        if vg_starts(svc.kv[i].key, prefix) {
+            rows.push(svc.kv[i]);
+        };
+        i = i + 1;
+    }
+    let a: i64 = 1;
+    while a < len(rows) {
+        let b: i64 = a;
+        while b > 0 && vg_str_cmp(rows[b - 1].key, rows[b].key) > 0 {
+            let tmp: VgKvEntry = rows[b - 1];
+            rows[b - 1] = rows[b];
+            rows[b] = tmp;
+            b = b - 1;
+        }
+        a = a + 1;
+    }
+    let out: Vec<VgKvParsed> = Vec::new();
+    let keys_log: Str = str_empty();
+    let j: i64 = 0;
+    while j < len(rows) {
+        match jsonm_parse(rows[j].raw) {
+            Some(value) => {
+                out.push(VgKvParsed { key: rows[j].key, value: value });
+                if vg_len(keys_log) > 0 { keys_log = vg_cat(keys_log, vg_s(",")); };
+                keys_log = vg_cat(keys_log, rows[j].key);
+            },
+            None => {}
+        };
+        j = j + 1;
+    }
+    vg_log(svc, vg_cat(
+        vg_cat(vg_cat(vg_cat(vg_s("kv_scan_all "), prefix), vg_s(" limit=")),
+            vg_i64_str(limit)),
+        vg_cat(vg_s(" -> "), keys_log)));
+    return out;
+}
+
+// Kv.Leader_lease.claim: insert when absent; conditional
+// update when the stored owner matches or until <= now
+// (json_extract semantics: missing/invalid fields are NULL
+// and never satisfy the condition; a JSON bool until reads
+// as 1/0; text/other until sorts above integers in SQLite).
+fn vg_lease_claim(svc: &VgService, key: Str, owner: Str, ttl: i64, now: i64) -> bool {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(JsonTField { key: vg_s("owner"), value: JsonT::JString(owner) });
+    fields.push(JsonTField {
+        key: vg_s("until"),
+        value: JsonT::JNumber(vg_i64_str(now + ttl)),
+    });
+    let raw: Str = vg_json_str(JsonT::JObject(fields));
+    let idx: i64 = vg_kv_index(svc, key);
+    let claimed: bool = false;
+    if idx < 0 {
+        svc.kv.push(VgKvEntry { key: key, raw: raw });
+        claimed = true;
+    } else {
+        match jsonm_parse(svc.kv[idx].raw) {
+            Some(existing) => {
+                let owner_match: bool = false;
+                match json_find(vg_s("owner"), &existing) {
+                    Some(v) => {
+                        match v {
+                            JsonT::JString(s) => {
+                                if str_equal(s, owner) { owner_match = true; };
+                            },
+                            _ => {}
+                        };
+                    },
+                    None => {}
+                };
+                let until_ok: bool = false;
+                match json_find(vg_s("until"), &existing) {
+                    Some(v) => {
+                        match v {
+                            JsonT::JNumber(_) => {
+                                match vg_as_float_bits(&v) {
+                                    Some(bits) => {
+                                        if f64_from_bits(bits) <= (now as f64) {
+                                            until_ok = true;
+                                        };
+                                    },
+                                    None => {}
+                                };
+                            },
+                            JsonT::JBool(b) => {
+                                let n: i64 = 0;
+                                if b { n = 1; };
+                                if n <= now { until_ok = true; };
+                            },
+                            _ => {}
+                        };
+                    },
+                    None => {}
+                };
+                if owner_match || until_ok {
+                    svc.kv[idx].raw = raw;
+                    claimed = true;
+                };
+            },
+            None => {}
+        };
+    };
+    let verdict: Str = vg_s("0");
+    if claimed { verdict = vg_s("1"); };
+    vg_log(svc, vg_cat(
+        vg_cat(vg_cat(vg_cat(vg_cat(vg_s("lease_claim "), key), vg_s(" owner=")), owner),
+            vg_cat(vg_cat(vg_s(" ttl="), vg_i64_str(ttl)), vg_cat(vg_s(" now="), vg_i64_str(now)))),
+        vg_cat(vg_s(" -> "), verdict)));
+    return claimed;
+}
+
+// ---------- Sqlite_store face ----------
+
+// Sqlite_store.sql_text (lib/sqlite_store.ml:68): hex literal.
+fn vg_sql_text(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        let hi: i64 = c >> 4;
+        let lo: i64 = c & 15;
+        if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
+        if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+        i = i + 1;
+    }
+    return vg_cat(vg_cat(vg_s("CAST(x'"), str_from_vec(out)), vg_s("' AS TEXT)"));
+}
+
+struct VgExecResult {
+    is_error: bool,
+    lines: Vec<Str>,
+}
+
+// Sqlite_store.exec for the finish UPDATE ... RETURNING:
+// applies the conditional update to the kv table (status
+// extract must be the string 'running'; malformed stored
+// JSON makes json_extract raise in SQLite, surfacing as an
+// exec Error) and returns the RETURNING lines. exec_error /
+// exec_blank_lines script the failure faces.
+fn vg_sql_exec_finish(svc: &VgService, sql: Str, key: Str, new_raw: Str) -> VgExecResult {
+    if svc.exec_error {
+        vg_log(svc, vg_cat(vg_cat(vg_s("sql_exec "), sql), vg_s(" -> error")));
+        return VgExecResult { is_error: true, lines: Vec::new() };
+    };
+    let idx: i64 = vg_kv_index(svc, key);
+    if idx < 0 {
+        vg_log(svc, vg_cat(vg_cat(vg_s("sql_exec "), sql), vg_s(" -> []")));
+        return VgExecResult { is_error: false, lines: Vec::new() };
+    };
+    match jsonm_parse(svc.kv[idx].raw) {
+        Some(existing) => {
+            let running: bool = false;
+            match json_find(vg_s("status"), &existing) {
+                Some(v) => {
+                    match v {
+                        JsonT::JString(s) => {
+                            if str_equal(s, vg_s("running")) { running = true; };
+                        },
+                        _ => {}
+                    };
+                },
+                None => {}
+            };
+            if !running {
+                vg_log(svc, vg_cat(vg_cat(vg_s("sql_exec "), sql), vg_s(" -> []")));
+                return VgExecResult { is_error: false, lines: Vec::new() };
+            };
+            svc.kv[idx].raw = new_raw;
+            let lines: Vec<Str> = Vec::new();
+            if svc.exec_blank_lines {
+                lines.push(vg_s("  "));
+                vg_log(svc, vg_cat(vg_cat(vg_s("sql_exec "), sql), vg_s(" -> [blank]")));
+            } else {
+                lines.push(key);
+                vg_log(svc, vg_cat(vg_cat(vg_s("sql_exec "), sql), vg_cat(vg_s(" -> ["), vg_cat(key, vg_s("]")))));
+            };
+            return VgExecResult { is_error: false, lines: lines };
+        },
+        None => {
+            vg_log(svc, vg_cat(vg_cat(vg_s("sql_exec "), sql), vg_s(" -> error")));
+            return VgExecResult { is_error: true, lines: Vec::new() };
+        }
+    };
+}
+
+// ---------- Blob_store face ----------
+
+// Blob_store.error_message (lib/blob_store.ml:18-22)
+fn vg_blob_error_message(error: VgBlobError) -> Str {
+    if error.kind == 0 {
+        return vg_cat(vg_s("Blob not found: "), error.payload);
+    };
+    if error.kind == 1 {
+        return vg_cat(vg_cat(vg_s("Blob "), error.payload),
+            vg_s(" is still referenced by a session"));
+    };
+    if error.kind == 2 { return vg_s("Invalid cursor"); };
+    return error.payload;
+}
+
+// Blob_store.is_hash (lib/blob_store.ml:24-28)
+fn vg_blob_is_hash(value: Str) -> bool {
+    if vg_len(value) != 64 { return false; };
+    let i: i64 = 0;
+    while i < 64 {
+        let c: i64 = vg_byte(value, i);
+        if !((c >= 48 && c <= 57) || (c >= 97 && c <= 102)) {
+            return false;
+        };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn vg_blob_row_index(svc: &VgService, id: Str) -> i64 {
+    let i: i64 = 0;
+    while i < len(svc.blobs) {
+        if str_equal(svc.blobs[i].id, id) { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+
+struct VgStrResult {
+    ok: bool,
+    value: Str,
+}
+
+// Blob_store.write face + write_blob (lib/video_generation
+// .ml:382-392): scripted outcome, call logged.
+fn vg_write_blob(svc: &VgService, session_id: Option<Str>, name: Option<Str>, mime: Option<Str>, bytes: Str) -> VgStrResult {
+    vg_log(svc, vg_cat(
+        vg_cat(vg_cat(vg_s("blob_write session="), vg_opt_str_log(session_id)),
+            vg_cat(vg_s(" name="), vg_opt_str_log(name))),
+        vg_cat(vg_cat(vg_s(" mime="), vg_opt_str_log(mime)),
+            vg_cat(vg_s(" bytes="), vg_json_str(JsonT::JString(bytes))))));
+    let outcome: VgBlobWriteOutcome =
+        VgBlobWriteOutcome::VgWriteErr(VgBlobError { kind: 3, payload: vg_s("no write script") });
+    if svc.write_pos < len(svc.write_script) {
+        outcome = svc.write_script[svc.write_pos];
+        svc.write_pos = svc.write_pos + 1;
+    };
+    return match outcome {
+        VgBlobWriteOutcome::VgWriteOk(info, hash, create_file) => {
+            let id: Option<Str> = None;
+            match json_find(vg_s("id"), &info) {
+                Some(v) => {
+                    match v {
+                        JsonT::JString(s) => { id = Some(s); },
+                        _ => {}
+                    };
+                },
+                None => {}
+            };
+            match id {
+                Some(id_s) => {
+                    let idx: i64 = vg_blob_row_index(svc, id_s);
+                    let row: VgBlobRow = VgBlobRow {
+                        id: id_s,
+                        hash: hash,
+                        info: json_t_clone(&info),
+                        content: bytes,
+                    };
+                    if idx >= 0 { svc.blobs[idx] = row; } else { svc.blobs.push(row); };
+                    if create_file && vg_len(hash) > 0 {
+                        vg_fs_add(svc, vg_blob_file(svc, hash), 0);
+                    };
+                    VgStrResult { ok: true, value: id_s }
+                },
+                None => {
+                    VgStrResult { ok: false, value: vg_s("blob write returned no id") }
+                }
+            }
+        },
+        VgBlobWriteOutcome::VgWriteErr(error) => {
+            VgStrResult { ok: false, value: vg_blob_error_message(error) }
+        }
+    };
+}
+
+// blob_info (lib/video_generation.ml:394-404): Blob_store.get
+// then find_row + is_hash + file exists.
+fn vg_blob_info(svc: &VgService, id: Str) -> Option<JsonT> {
+    vg_log(svc, vg_cat(vg_s("blob_get "), id));
+    let idx: i64 = vg_blob_row_index(svc, id);
+    if idx < 0 { return None; };
+    let info: JsonT = json_t_clone(&svc.blobs[idx].info);
+    vg_log(svc, vg_cat(vg_s("blob_find_row "), id));
+    let hash: Str = svc.blobs[idx].hash;
+    if vg_blob_is_hash(hash) && vg_file_exists(svc, vg_blob_file(svc, hash)) {
+        return Some(info);
+    };
+    return None;
+}
+
+// blob_bytes (lib/video_generation.ml:406-409) over
+// Blob_store.content: row + is_hash + file exists.
+fn vg_blob_bytes(svc: &VgService, id: Str) -> Option<Str> {
+    vg_log(svc, vg_cat(vg_s("blob_content "), id));
+    let idx: i64 = vg_blob_row_index(svc, id);
+    if idx < 0 { return None; };
+    let hash: Str = svc.blobs[idx].hash;
+    if !vg_blob_is_hash(hash) { return None; };
+    if !vg_file_exists(svc, vg_blob_file(svc, hash)) { return None; };
+    return Some(svc.blobs[idx].content);
+}
+
+// remove_blob (lib/video_generation.ml:411-412) over
+// Blob_store.remove: row deleted; the file is unlinked when
+// no remaining row names its hash (and it is a hash).
+fn vg_remove_blob(svc: &VgService, id: Str) {
+    vg_log(svc, vg_cat(vg_s("blob_remove "), id));
+    let idx: i64 = vg_blob_row_index(svc, id);
+    if idx < 0 { return; };
+    let hash: Str = svc.blobs[idx].hash;
+    let kept: Vec<VgBlobRow> = Vec::new();
+    let i: i64 = 0;
+    while i < len(svc.blobs) {
+        if i != idx { kept.push(svc.blobs[i]); };
+        i = i + 1;
+    }
+    svc.blobs = kept;
+    let still: bool = false;
+    let j: i64 = 0;
+    while j < len(svc.blobs) {
+        if str_equal(svc.blobs[j].hash, hash) { still = true; };
+        j = j + 1;
+    }
+    if !still && vg_blob_is_hash(hash) {
+        vg_fs_remove(svc, vg_blob_file(svc, hash));
+    };
+}
+
+// ---------- records (lib/video_generation.ml:416-513) ----------
+
+// load
+fn vg_load(svc: &VgService, id: Str) -> Option<VgRecord> {
+    return match vg_kv_get(svc, vg_cat(vg_prefix(), id)) {
+        Some(json) => { vg_decode(&json) },
+        None => { None }
+    };
+}
+
+// store
+fn vg_store(svc: &VgService, id: Str, record: VgRecord) {
+    vg_kv_set(svc, vg_cat(vg_prefix(), id), vg_encode(&record));
+}
+
+// remove_record
+fn vg_remove_record(svc: &VgService, id: Str) {
+    vg_kv_remove(svc, vg_cat(vg_prefix(), id));
+}
+
+enum VgOutcome {
+    VgCompletedOutcome(Vec<Str>),
+    VgErrorOutcome(Str, Str),
+}
+
+// finish: conditional UPDATE ... RETURNING; a completed
+// outcome that did not land drops its downloaded blobs.
+fn vg_finish(svc: &VgService, id: Str, job: &VgRecord, outcome: VgOutcome, now: i64) -> bool {
+    let record: VgRecord = match outcome {
+        VgOutcome::VgCompletedOutcome(blobs) => {
+            VgRecord::VgCompleted(VgCompletedRec {
+                blobs: blobs,
+                finished: now,
+                model: vg_model_of(job),
+                location: vg_location_of(job),
+                created: vg_created_of(job),
+            })
+        },
+        VgOutcome::VgErrorOutcome(reason, error) => {
+            VgRecord::VgErrorRecord(VgErrorRec {
+                reason: reason,
+                error: error,
+                finished: now,
+                model: vg_model_of(job),
+                location: vg_location_of(job),
+                created: vg_created_of(job),
+            })
+        }
+    };
+    let sql: Str = vg_cat(
+        vg_cat(vg_cat(vg_s("UPDATE kv SET value = "),
+            vg_sql_text(vg_json_str(vg_encode(&record)))),
+            vg_cat(vg_s(", time_updated = "), vg_i64_str(now))),
+        vg_cat(vg_cat(vg_s(" WHERE key = "), vg_sql_text(vg_cat(vg_prefix(), id))),
+            vg_s(" AND json_extract(value, '$.status') = 'running' RETURNING key;")));
+    let result: VgExecResult = vg_sql_exec_finish(
+        svc, sql, vg_cat(vg_prefix(), id), vg_json_str(vg_encode(&record)));
+    let updated: bool = false;
+    if !result.is_error {
+        let i: i64 = 0;
+        while i < len(result.lines) {
+            if vg_len(vg_trim(result.lines[i])) > 0 { updated = true; };
+            i = i + 1;
+        }
+    };
+    if !updated {
+        match outcome {
+            VgOutcome::VgCompletedOutcome(blobs) => {
+                let i: i64 = 0;
+                while i < len(blobs) {
+                    vg_remove_blob(svc, blobs[i]);
+                    i = i + 1;
+                }
+            },
+            VgOutcome::VgErrorOutcome(_, _) => {}
+        };
+    };
+    return updated;
+}
+
+// public_job
+fn vg_public_job(svc: &VgService, id: Str, now: i64) -> Option<JsonT> {
+    return match vg_load(svc, id) {
+        None => { None },
+        Some(record) => {
+            if vg_expired(&record, now) {
+                None
+            } else {
+                match record {
+                    VgRecord::VgRunning(_) => {
+                        let fields: Vec<JsonTField> = Vec::new();
+                        fields.push(JsonTField { key: vg_s("id"), value: JsonT::JString(id) });
+                        fields.push(JsonTField { key: vg_s("status"), value: JsonT::JString(vg_s("running")) });
+                        Some(JsonT::JObject(fields))
+                    },
+                    VgRecord::VgErrorRecord(r) => {
+                        let fields: Vec<JsonTField> = Vec::new();
+                        fields.push(JsonTField { key: vg_s("id"), value: JsonT::JString(id) });
+                        fields.push(JsonTField { key: vg_s("status"), value: JsonT::JString(vg_s("error")) });
+                        fields.push(JsonTField { key: vg_s("reason"), value: JsonT::JString(r.reason) });
+                        fields.push(JsonTField { key: vg_s("error"), value: JsonT::JString(r.error) });
+                        Some(JsonT::JObject(fields))
+                    },
+                    VgRecord::VgCompleted(r) => {
+                        let infos: Vec<JsonT> = Vec::new();
+                        let i: i64 = 0;
+                        while i < len(r.blobs) {
+                            match vg_blob_info(svc, r.blobs[i]) {
+                                Some(info) => { infos.push(info); },
+                                None => {}
+                            };
+                            i = i + 1;
+                        }
+                        if len(infos) == 0 {
+                            None
+                        } else {
+                            let fields: Vec<JsonTField> = Vec::new();
+                            fields.push(JsonTField { key: vg_s("id"), value: JsonT::JString(id) });
+                            fields.push(JsonTField { key: vg_s("status"), value: JsonT::JString(vg_s("completed")) });
+                            fields.push(JsonTField { key: vg_s("blobs"), value: JsonT::JArray(infos) });
+                            Some(JsonT::JObject(fields))
+                        }
+                    }
+                }
+            }
+        }
+    };
+}
+
+// ---------- polling (lib/video_generation.ml:515-730) ----------
+
+fn vg_cb_status(svc: &VgService, id: Str, job: &VgRecord) -> VgStatusOutcome {
+    vg_log(svc, vg_cat(vg_cat(vg_cat(vg_s("cb_status id="), id), vg_s(" job=")),
+        vg_json_str(vg_encode(job))));
+    if svc.status_pos < len(svc.status_script) {
+        let outcome: VgStatusOutcome = svc.status_script[svc.status_pos];
+        svc.status_pos = svc.status_pos + 1;
+        return outcome;
+    };
+    return VgStatusOutcome::VgStatusErr(vg_s("no status script"));
+}
+
+fn vg_cb_download(svc: &VgService, id: Str, job: &VgRecord) -> VgDownloadOutcome {
+    vg_log(svc, vg_cat(vg_cat(vg_cat(vg_s("cb_download id="), id), vg_s(" job=")),
+        vg_json_str(vg_encode(job))));
+    if svc.download_pos < len(svc.download_script) {
+        let outcome: VgDownloadOutcome = svc.download_script[svc.download_pos];
+        svc.download_pos = svc.download_pos + 1;
+        return outcome;
+    };
+    return VgDownloadOutcome::VgDownloadErr(vg_s("unknown"), vg_s("no download script"));
+}
+
+fn vg_cb_progress(svc: &VgService, id: Str, progress: JsonT) -> bool {
+    vg_log(svc, vg_cat(vg_cat(vg_cat(vg_s("cb_progress id="), id), vg_s(" progress=")),
+        jsonm_to_string(&progress)));
+    return svc.progress_raises;
+}
+
+fn vg_cb_cancel(svc: &VgService, id: Str, job: &VgRecord) -> bool {
+    vg_log(svc, vg_cat(vg_cat(vg_cat(vg_s("cb_cancel id="), id), vg_s(" job=")),
+        vg_json_str(vg_encode(job))));
+    return svc.cancel_raises;
+}
+
+// check: returns true when a callback exception escapes
+// (the original has no handler inside check; tick's thread
+// wrapper and direct callers observe it differently).
+fn vg_check(svc: &VgService, retry_delay_bits: u64, id: Str, now: i64) -> bool {
+    let loaded: Option<VgRecord> = vg_load(svc, id);
+    let job: VgRecord = VgRecord::VgErrorRecord(VgErrorRec {
+        reason: str_empty(), error: str_empty(), finished: 0,
+        model: JsonT::JNull, location: JsonT::JNull, created: 0,
+    });
+    let is_running: bool = false;
+    match loaded {
+        Some(record) => {
+            match record {
+                VgRecord::VgRunning(_) => { job = record; is_running = true; },
+                _ => {}
+            };
+        },
+        None => {}
+    };
+    if !is_running { return false; };
+    let running: VgRunningRec = match job {
+        VgRecord::VgRunning(r) => { r },
+        _ => {
+            VgRunningRec {
+                remote: str_empty(), session_id: None, name: None,
+                model: JsonT::JNull, location: JsonT::JNull, created: 0,
+            }
+        }
+    };
+    if now >= running.created + vg_deadline_ms() {
+        vg_finish(svc, id, &job,
+            VgOutcome::VgErrorOutcome(vg_s("unknown"),
+                vg_s("The provider had no result 2h after submission")),
+            now);
+        return false;
+    };
+    let status: VgProviderStatus = VgProviderStatus::VgStatusRunning(vg_empty_progress());
+    match vg_cb_status(svc, id, &job) {
+        VgStatusOutcome::VgStatusOk(s) => { status = s; },
+        VgStatusOutcome::VgStatusErr(_) => {
+            status = VgProviderStatus::VgStatusRunning(vg_empty_progress());
+        },
+        VgStatusOutcome::VgStatusRaise => { return true; }
+    };
+    return match status {
+        VgProviderStatus::VgStatusRunning(fields) => {
+            match vg_to_job_progress(&fields) {
+                Some(progress) => { vg_cb_progress(svc, id, progress) },
+                None => { false }
+            }
+        },
+        VgProviderStatus::VgStatusFailed(message) => {
+            vg_finish(svc, id, &job,
+                VgOutcome::VgErrorOutcome(vg_s("failed"), message), now);
+            false
+        },
+        VgProviderStatus::VgStatusOther(other) => {
+            vg_finish(svc, id, &job,
+                VgOutcome::VgErrorOutcome(other,
+                    vg_cat(vg_s("The provider reported the job as "), other)),
+                now);
+            false
+        },
+        VgProviderStatus::VgStatusCompleted => {
+            vg_check_completed(svc, retry_delay_bits, id, &job, &running, now)
+        }
+    };
+}
+
+// The Status_completed arm of check: download with retries,
+// then write every video all-or-nothing.
+fn vg_check_completed(svc: &VgService, retry_delay_bits: u64, id: Str, job: &VgRecord, running: &VgRunningRec, now: i64) -> bool {
+    let videos: Vec<VgDownloaded> = Vec::new();
+    let download_error: Str = str_empty();
+    let have_videos: bool = false;
+    let retries_left: i64 = 2;
+    let delay: f64 = f64_from_bits(retry_delay_bits);
+    let attempting: bool = true;
+    while attempting {
+        match vg_cb_download(svc, id, job) {
+            VgDownloadOutcome::VgDownloadOk(v) => {
+                videos = v;
+                have_videos = true;
+                attempting = false;
+            },
+            VgDownloadOutcome::VgDownloadErr(reason, message) => {
+                if retries_left > 0 && vg_retryable_reason(reason) {
+                    if delay > 0.0 {
+                        // Thread.delay delay (recorded only)
+                        svc.delays.push(f64_to_bits(delay));
+                    };
+                    retries_left = retries_left - 1;
+                    delay = delay * 2.0;
+                } else {
+                    download_error = message;
+                    attempting = false;
+                };
+            },
+            VgDownloadOutcome::VgDownloadRaise => { return true; }
+        };
+    }
+    let outcome: VgOutcome = VgOutcome::VgErrorOutcome(vg_s("failed"), download_error);
+    if have_videos {
+        let written: Vec<Str> = Vec::new();
+        let failure: Option<Str> = None;
+        let index: i64 = 0;
+        while index < len(videos) {
+            let skip: bool = false;
+            match failure { Some(_) => { skip = true; }, None => {} };
+            if !skip {
+                let video: VgDownloaded = videos[index];
+                if vg_len(video.bytes) == 0 {
+                    failure = Some(vg_s("The provider returned an empty video"));
+                } else {
+                    let name: Option<Str> = None;
+                    match running.name {
+                        Some(n) => { name = Some(vg_video_path(n, index)); },
+                        None => {}
+                    };
+                    let result: VgStrResult = vg_write_blob(
+                        svc, running.session_id, name, Some(video.mime), video.bytes);
+                    if result.ok {
+                        written.push(result.value);
+                    } else {
+                        failure = Some(result.value);
+                    };
+                };
+            };
+            index = index + 1;
+        }
+        match failure {
+            Some(message) => {
+                let i: i64 = 0;
+                while i < len(written) {
+                    vg_remove_blob(svc, written[i]);
+                    i = i + 1;
+                }
+                outcome = VgOutcome::VgErrorOutcome(vg_s("failed"), message);
+            },
+            None => {
+                outcome = VgOutcome::VgCompletedOutcome(written);
+            }
+        };
+    };
+    vg_finish(svc, id, job, outcome, now);
+    return false;
+}
+
+fn vg_checking_contains(svc: &VgService, id: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(svc.checking) {
+        if str_equal(svc.checking[i], id) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn vg_checking_remove(svc: &VgService, id: Str) {
+    let kept: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(svc.checking) {
+        if !str_equal(svc.checking[i], id) { kept.push(svc.checking[i]); };
+        i = i + 1;
+    }
+    svc.checking = kept;
+}
+
+// tick: prune unreadable/expired, claim the leader lease,
+// spawn a check per fresh running id (inline here; the
+// thread's try wrapper swallows callback raises and always
+// clears the checking entry).
+fn vg_tick(svc: &VgService, retry_delay_bits: u64, now: i64) {
+    let rows: Vec<VgKvParsed> = vg_kv_scan_all(
+        svc, f64_to_bits(500.0), vg_prefix());
+    let running: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(rows) {
+        let key: Str = rows[i].key;
+        let id: Str = vg_sub(key, vg_len(vg_prefix()),
+            vg_len(key) - vg_len(vg_prefix()));
+        match vg_decode(&rows[i].value) {
+            None => { vg_kv_remove(svc, key); },
+            Some(record) => {
+                if vg_expired(&record, now) {
+                    vg_kv_remove(svc, key);
+                } else {
+                    match record {
+                        VgRecord::VgRunning(_) => { running.push(id); },
+                        _ => {}
+                    };
+                };
+            }
+        };
+        i = i + 1;
+    }
+    let leading: bool = false;
+    if len(running) > 0 {
+        leading = vg_lease_claim(svc, vg_leader_key(), svc.owner,
+            vg_leader_ttl_ms(), now);
+    };
+    if leading {
+        let j: i64 = 0;
+        while j < len(running) {
+            let id: Str = running[j];
+            let fresh: bool = !vg_checking_contains(svc, id);
+            if fresh {
+                svc.checking.push(id);
+                vg_check(svc, retry_delay_bits, id, now);
+                vg_checking_remove(svc, id);
+            };
+            j = j + 1;
+        }
+    };
+}
+
+// wake
+fn vg_wake(svc: &VgService) {
+    svc.wake = true;
+}
+
+fn vg_next_now(svc: &VgService) -> i64 {
+    if svc.now_pos < len(svc.now_script) {
+        let now: i64 = svc.now_script[svc.now_pos];
+        svc.now_pos = svc.now_pos + 1;
+        return now;
+    };
+    return 0;
+}
+
+// start_polling: the loop thread's first tick runs inline;
+// the wait between ticks is stepped by vg_poll_wait_step.
+fn vg_start_polling(svc: &VgService, retry_delay_bits: u64) {
+    let start: bool = !svc.polling;
+    if start { svc.polling = true; };
+    if start {
+        vg_tick(svc, retry_delay_bits, vg_next_now(svc));
+        svc.poll_waited_bits = f64_to_bits(0.0);
+    };
+}
+
+// One wait-loop iteration (0.1s slices up to poll_interval,
+// wake flag consumed): returns true when a tick ran.
+fn vg_poll_wait_step(svc: &VgService, retry_delay_bits: u64) -> bool {
+    let wake: bool = svc.wake;
+    svc.wake = false;
+    let waited: f64 = f64_from_bits(svc.poll_waited_bits);
+    if wake || waited >= vg_poll_interval_s() {
+        vg_tick(svc, retry_delay_bits, vg_next_now(svc));
+        svc.poll_waited_bits = f64_to_bits(0.0);
+        return true;
+    };
+    svc.poll_waited_bits = f64_to_bits(waited + 0.1);
+    return false;
+}
+
+// cancel: recorded cancelled first, checking cleared, the
+// provider cancel forked best-effort (raise swallowed).
+fn vg_cancel(svc: &VgService, id: Str, now: i64) -> bool {
+    let loaded: Option<VgRecord> = vg_load(svc, id);
+    return match loaded {
+        None => { false },
+        Some(record) => {
+            match record {
+                VgRecord::VgRunning(_) => {
+                    vg_finish(svc, id, &record,
+                        VgOutcome::VgErrorOutcome(vg_s("cancelled"),
+                            vg_s("The video generation was cancelled")),
+                        now);
+                    vg_checking_remove(svc, id);
+                    vg_cb_cancel(svc, id, &record);
+                    true
+                },
+                _ => { true }
+            }
+        }
+    };
+}

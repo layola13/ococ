@@ -1,0 +1,1250 @@
+// Differential harness for sla/crates/video_generation:
+// drives the SLA port and prints the same lines as
+// video_generation_oracle.ml (real lib/video_generation.ml
+// over stub Kv/Sqlite_store/Blob_store faces). Host state
+// (kv table, blob rows/files, callback scripts, clock) is
+// seeded identically on both sides.
+@import "../src/video_generation.sla"
+
+fn h_out(s: Str) { str_println(s); }
+fn h_c(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn h_b01(b: bool) -> Str { if b { return vg_s("1"); }; return vg_s("0"); }
+fn h_esc(s: Str) -> Str { return vg_json_str(JsonT::JString(s)); }
+
+fn h_opt_s(v: Option<Str>) -> Str {
+    return match v { Some(s) => { s }, None => { vg_s("-") } };
+}
+
+fn h_opt_json(v: Option<JsonT>) -> Str {
+    return match v {
+        Some(j) => { jsonm_to_string(&j) },
+        None => { vg_s("-") }
+    };
+}
+
+fn h_record_s(v: Option<VgRecord>) -> Str {
+    return match v {
+        Some(record) => { vg_json_str(vg_encode(&record)) },
+        None => { vg_s("-") }
+    };
+}
+
+fn h_f(x: f64) -> Option<u64> { return Some(f64_to_bits(x)); }
+fn h_nan() -> Option<u64> { return Some(9221120237041090560); }
+fn h_inf() -> Option<u64> { return Some(9218868437227405312); }
+fn h_neg_zero() -> Option<u64> { return Some(9223372036854775808); }
+
+fn h_model1() -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(JsonTField { key: vg_s("providerID"), value: JsonT::JString(vg_s("p1")) });
+    fields.push(JsonTField { key: vg_s("modelID"), value: JsonT::JString(vg_s("m1")) });
+    return JsonT::JObject(fields);
+}
+
+fn h_loc1() -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(JsonTField { key: vg_s("directory"), value: JsonT::JString(vg_s("/work")) });
+    return JsonT::JObject(fields);
+}
+
+fn h_field(key: string, value: JsonT) -> JsonTField {
+    return JsonTField { key: vg_s(key), value: value };
+}
+
+fn h_strs(items: Vec<Str>) -> Vec<Str> { return items; }
+
+fn h_consts() {
+    h_out(vg_s("== consts"));
+    h_out(h_c(vg_s("prefix="), vg_prefix()));
+    h_out(h_c(vg_s("leader_key="), vg_leader_key()));
+    h_out(h_c(vg_s("leader_ttl_ms="), vg_i64_str(vg_leader_ttl_ms())));
+    h_out(h_c(vg_s("poll_interval_s="), vg_format_g(vg_poll_interval_s())));
+    h_out(h_c(vg_s("deadline_ms="), vg_i64_str(vg_deadline_ms())));
+    h_out(h_c(vg_s("retention_ms="), vg_i64_str(vg_retention_ms())));
+    h_out(h_c(vg_s("unsupported="), vg_unsupported_message()));
+    let reasons: Vec<Str> = Vec::new();
+    reasons.push(vg_s("provider")); reasons.push(vg_s("overloaded"));
+    reasons.push(vg_s("rate_limit")); reasons.push(vg_s("failed"));
+    reasons.push(vg_s("cancelled")); reasons.push(vg_s("unknown"));
+    reasons.push(vg_s("")); reasons.push(vg_s("Provider"));
+    reasons.push(vg_s("rate-limit")); reasons.push(vg_s("provider "));
+    let i: i64 = 0;
+    while i < len(reasons) {
+        h_out(h_c(h_c(h_c(vg_s("retryable "), h_esc(reasons[i])), vg_s(" ")),
+            h_b01(vg_retryable_reason(reasons[i]))));
+        i = i + 1;
+    }
+    let mimes: Vec<Str> = Vec::new();
+    mimes.push(vg_s("image/png")); mimes.push(vg_s("image/"));
+    mimes.push(vg_s("image")); mimes.push(vg_s("video/mp4"));
+    mimes.push(vg_s("video/")); mimes.push(vg_s("audio/mpeg"));
+    mimes.push(vg_s("audio")); mimes.push(vg_s("application/octet-stream"));
+    mimes.push(vg_s("")); mimes.push(vg_s("IMAGE/png"));
+    mimes.push(vg_s(" image/png")); mimes.push(vg_s("video"));
+    mimes.push(vg_s("audios/x")); mimes.push(vg_s("images/x"));
+    i = 0;
+    while i < len(mimes) {
+        h_out(h_c(h_c(h_c(vg_s("kind "), h_esc(mimes[i])), vg_s(" ")),
+            vg_blob_kind_of_mime(mimes[i])));
+        i = i + 1;
+    }
+}
+
+struct HRec {
+    label: Str,
+    record: VgRecord,
+}
+
+fn h_records() -> Vec<HRec> {
+    let out: Vec<HRec> = Vec::new();
+    out.push(HRec { label: vg_s("running_full"), record: VgRecord::VgRunning(VgRunningRec {
+        remote: vg_s("r-1"), session_id: Some(vg_s("ses1")),
+        name: Some(vg_s("cat.mp4")), model: h_model1(), location: h_loc1(),
+        created: 1000000 }) });
+    out.push(HRec { label: vg_s("running_min"), record: VgRecord::VgRunning(VgRunningRec {
+        remote: vg_s(""), session_id: None, name: None,
+        model: JsonT::JNull, location: JsonT::JArray(Vec::new()),
+        created: 0 }) });
+    out.push(HRec { label: vg_s("running_session_only"), record: VgRecord::VgRunning(VgRunningRec {
+        remote: vg_s("r"), session_id: Some(vg_s("")), name: None,
+        model: JsonT::JNumber(vg_s("1.50")),
+        location: JsonT::JString(vg_s("x")), created: -5 }) });
+    let blobs: Vec<Str> = Vec::new();
+    blobs.push(vg_s("b1")); blobs.push(vg_s("b2"));
+    out.push(HRec { label: vg_s("completed"), record: VgRecord::VgCompleted(VgCompletedRec {
+        blobs: blobs, finished: 2000000, model: h_model1(),
+        location: h_loc1(), created: 1000000 }) });
+    out.push(HRec { label: vg_s("completed_empty"), record: VgRecord::VgCompleted(VgCompletedRec {
+        blobs: Vec::new(), finished: 0, model: JsonT::JBool(true),
+        location: JsonT::JNull, created: 7 }) });
+    out.push(HRec { label: vg_s("error"), record: VgRecord::VgErrorRecord(VgErrorRec {
+        reason: vg_s("failed"), error: vg_s("boom \"quoted\"\nline"),
+        finished: 3000000, model: h_model1(), location: h_loc1(),
+        created: 1000000 }) });
+    return out;
+}
+
+fn h_encode_decode() {
+    h_out(vg_s("== encode/decode roundtrip"));
+    let records: Vec<HRec> = h_records();
+    let i: i64 = 0;
+    while i < len(records) {
+        let json: JsonT = vg_encode(&records[i].record);
+        h_out(h_c(h_c(records[i].label, vg_s(" encode=")), jsonm_to_string(&json)));
+        h_out(h_c(h_c(records[i].label, vg_s(" roundtrip=")),
+            h_record_s(vg_decode(&json))));
+        h_out(h_c(h_c(h_c(h_c(h_c(records[i].label, vg_s(" created=")),
+            vg_i64_str(vg_created_of(&records[i].record))), vg_s(" model=")),
+            vg_json_str(vg_model_of(&records[i].record))),
+            h_c(vg_s(" location="),
+                vg_json_str(vg_location_of(&records[i].record)))));
+        i = i + 1;
+    }
+    h_out(vg_s("== expired"));
+    let nows: Vec<i64> = Vec::new();
+    nows.push(0); nows.push(1000000);
+    nows.push(1000000 + vg_deadline_ms() + vg_retention_ms() - 1);
+    nows.push(1000000 + vg_deadline_ms() + vg_retention_ms());
+    nows.push(2000000 + vg_retention_ms() - 1);
+    nows.push(2000000 + vg_retention_ms());
+    nows.push(3000000 + vg_retention_ms());
+    nows.push(-1);
+    i = 0;
+    while i < len(records) {
+        let j: i64 = 0;
+        while j < len(nows) {
+            h_out(h_c(h_c(h_c(h_c(records[i].label, vg_s(" expired@")),
+                vg_i64_str(nows[j])), vg_s(" ")),
+                h_b01(vg_expired(&records[i].record, nows[j]))));
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+}
+
+fn h_obj(fields: Vec<JsonTField>) -> JsonT { return JsonT::JObject(fields); }
+
+fn h_base(status: string, extra: Vec<JsonTField>) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(h_field("status", JsonT::JString(vg_s(status))));
+    let i: i64 = 0;
+    while i < len(extra) { fields.push(extra[i]); i = i + 1; }
+    fields.push(h_field("model", h_model1()));
+    fields.push(h_field("location", h_loc1()));
+    fields.push(h_field("created", JsonT::JNumber(vg_s("1000000"))));
+    return JsonT::JObject(fields);
+}
+
+fn h_decode_case(label: string, json: JsonT) {
+    h_out(h_c(h_c(vg_s(label), vg_s(" -> ")), h_record_s(vg_decode(&json))));
+}
+
+fn h_no_model_case(label: string, fields: Vec<JsonTField>) {
+    h_decode_case(label, h_obj(fields));
+}
+
+fn h_decode_matrix() {
+    h_out(vg_s("== decode matrix"));
+    h_decode_case("null", JsonT::JNull);
+    h_decode_case("array", JsonT::JArray(Vec::new()));
+    h_decode_case("string", JsonT::JString(vg_s("running")));
+    h_decode_case("number", JsonT::JNumber(vg_s("3")));
+    h_decode_case("empty_obj", h_obj(Vec::new()));
+    let e: Vec<JsonTField> = Vec::new();
+    e.push(h_field("remote", JsonT::JString(vg_s("r9"))));
+    h_decode_case("running_ok", h_base("running", e));
+    e = Vec::new();
+    e.push(h_field("remote", JsonT::JString(vg_s("r9"))));
+    e.push(h_field("sessionID", JsonT::JString(vg_s("s"))));
+    e.push(h_field("name", JsonT::JString(vg_s("n.mp4"))));
+    e.push(h_field("extra", JsonT::JNumber(vg_s("1"))));
+    h_decode_case("running_full", h_base("running", e));
+    h_decode_case("running_no_remote", h_base("running", Vec::new()));
+    e = Vec::new();
+    e.push(h_field("remote", JsonT::JNumber(vg_s("4"))));
+    h_decode_case("running_remote_num", h_base("running", e));
+    e = Vec::new();
+    e.push(h_field("remote", JsonT::JString(vg_s("r"))));
+    e.push(h_field("sessionID", JsonT::JNumber(vg_s("4"))));
+    e.push(h_field("name", JsonT::JNull));
+    h_decode_case("running_session_num", h_base("running", e));
+    let blobs_ab: Vec<JsonT> = Vec::new();
+    blobs_ab.push(JsonT::JString(vg_s("a")));
+    blobs_ab.push(JsonT::JString(vg_s("b")));
+    e = Vec::new();
+    e.push(h_field("blobs", JsonT::JArray(blobs_ab)));
+    e.push(h_field("finished", JsonT::JNumber(vg_s("2000000"))));
+    h_decode_case("completed_ok", h_base("completed", e));
+    e = Vec::new();
+    e.push(h_field("blobs", JsonT::JArray(Vec::new())));
+    e.push(h_field("finished", JsonT::JNumber(vg_s("5"))));
+    h_decode_case("completed_empty_blobs", h_base("completed", e));
+    let blobs_mixed: Vec<JsonT> = Vec::new();
+    blobs_mixed.push(JsonT::JString(vg_s("a")));
+    blobs_mixed.push(JsonT::JNumber(vg_s("2")));
+    e = Vec::new();
+    e.push(h_field("blobs", JsonT::JArray(blobs_mixed)));
+    e.push(h_field("finished", JsonT::JNumber(vg_s("5"))));
+    h_decode_case("completed_mixed_blobs", h_base("completed", e));
+    e = Vec::new();
+    e.push(h_field("blobs", JsonT::JString(vg_s("a"))));
+    e.push(h_field("finished", JsonT::JNumber(vg_s("5"))));
+    h_decode_case("completed_blobs_str", h_base("completed", e));
+    e = Vec::new();
+    e.push(h_field("blobs", JsonT::JArray(Vec::new())));
+    h_decode_case("completed_no_finished", h_base("completed", e));
+    e = Vec::new();
+    e.push(h_field("blobs", JsonT::JArray(Vec::new())));
+    e.push(h_field("finished", JsonT::JString(vg_s("5"))));
+    h_decode_case("completed_finished_str", h_base("completed", e));
+    e = Vec::new();
+    e.push(h_field("reason", JsonT::JString(vg_s("failed"))));
+    e.push(h_field("error", JsonT::JString(vg_s("e"))));
+    e.push(h_field("finished", JsonT::JNumber(vg_s("9"))));
+    h_decode_case("error_ok", h_base("error", e));
+    e = Vec::new();
+    e.push(h_field("error", JsonT::JString(vg_s("e"))));
+    e.push(h_field("finished", JsonT::JNumber(vg_s("9"))));
+    h_decode_case("error_no_reason", h_base("error", e));
+    e = Vec::new();
+    e.push(h_field("reason", JsonT::JString(vg_s("failed"))));
+    e.push(h_field("finished", JsonT::JNumber(vg_s("9"))));
+    h_decode_case("error_no_error", h_base("error", e));
+    e = Vec::new();
+    e.push(h_field("reason", JsonT::JString(vg_s("failed"))));
+    e.push(h_field("error", JsonT::JString(vg_s("e"))));
+    h_decode_case("error_no_finished", h_base("error", e));
+    e = Vec::new();
+    e.push(h_field("remote", JsonT::JString(vg_s("r"))));
+    h_decode_case("unknown_status", h_base("queued", e));
+    e = Vec::new();
+    e.push(h_field("remote", JsonT::JString(vg_s("r"))));
+    h_decode_case("status_case", h_base("Running", e));
+    let f: Vec<JsonTField> = Vec::new();
+    f.push(h_field("status", JsonT::JString(vg_s("running"))));
+    f.push(h_field("remote", JsonT::JString(vg_s("r"))));
+    f.push(h_field("location", h_loc1()));
+    f.push(h_field("created", JsonT::JNumber(vg_s("1"))));
+    h_decode_case("no_model", h_obj(f));
+    f = Vec::new();
+    f.push(h_field("status", JsonT::JString(vg_s("running"))));
+    f.push(h_field("remote", JsonT::JString(vg_s("r"))));
+    f.push(h_field("model", h_model1()));
+    f.push(h_field("created", JsonT::JNumber(vg_s("1"))));
+    h_decode_case("no_location", h_obj(f));
+    f = Vec::new();
+    f.push(h_field("status", JsonT::JString(vg_s("running"))));
+    f.push(h_field("remote", JsonT::JString(vg_s("r"))));
+    f.push(h_field("model", h_model1()));
+    f.push(h_field("location", h_loc1()));
+    h_decode_case("no_created", h_obj(f));
+    h_created_case("created_float", JsonT::JNumber(vg_s("1000000.9")));
+    h_created_case("created_neg_float", JsonT::JNumber(vg_s("-1.9")));
+    h_created_case("created_exp", JsonT::JNumber(vg_s("1e6")));
+    h_created_case("created_huge", JsonT::JNumber(vg_s("1e30")));
+    h_created_case("created_inf_raw", JsonT::JNumber(vg_s("inf")));
+    h_created_case("created_nan_raw", JsonT::JNumber(vg_s("nan")));
+    h_created_case("created_plus_raw", JsonT::JNumber(vg_s("+42")));
+    h_created_case("created_bad_raw", JsonT::JNumber(vg_s("12x")));
+    h_created_case("created_string", JsonT::JString(vg_s("1000000")));
+    f = Vec::new();
+    f.push(h_field("status", JsonT::JString(vg_s("error"))));
+    f.push(h_field("status", JsonT::JString(vg_s("running"))));
+    f.push(h_field("remote", JsonT::JString(vg_s("r"))));
+    f.push(h_field("reason", JsonT::JString(vg_s("failed"))));
+    f.push(h_field("error", JsonT::JString(vg_s("e"))));
+    f.push(h_field("finished", JsonT::JNumber(vg_s("9"))));
+    f.push(h_field("model", h_model1()));
+    f.push(h_field("location", h_loc1()));
+    f.push(h_field("created", JsonT::JNumber(vg_s("1"))));
+    h_decode_case("dup_status_first_wins", h_obj(f));
+    e = Vec::new();
+    e.push(h_field("blobs", JsonT::JArray(Vec::new())));
+    e.push(h_field("finished", JsonT::JNumber(vg_s("5.99"))));
+    h_decode_case("finished_float", h_base("completed", e));
+}
+
+fn h_created_case(label: string, created: JsonT) {
+    let f: Vec<JsonTField> = Vec::new();
+    f.push(h_field("status", JsonT::JString(vg_s("running"))));
+    f.push(h_field("remote", JsonT::JString(vg_s("r"))));
+    f.push(h_field("model", h_model1()));
+    f.push(h_field("location", h_loc1()));
+    f.push(h_field("created", created));
+    h_decode_case(label, h_obj(f));
+}
+
+fn h_vp(file: Str, index: i64) {
+    h_out(h_c(h_c(h_c(h_c(vg_s("vp "), h_esc(file)), vg_s(" ")),
+        vg_i64_str(index)), h_c(vg_s(" -> "), h_esc(vg_video_path(file, index)))));
+}
+
+fn h_video_path() {
+    h_out(vg_s("== video_path"));
+    h_vp(vg_s("cat.mp4"), 0); h_vp(vg_s("cat.mp4"), 1);
+    h_vp(vg_s("cat.mp4"), 12); h_vp(vg_s("cat"), 1);
+    h_vp(vg_s("cat."), 1); h_vp(vg_s(".mp4"), 1);
+    h_vp(vg_s(".hidden.mp4"), 2); h_vp(vg_s("a/b/cat.mp4"), 1);
+    h_vp(vg_s("a/b.c/cat"), 1); h_vp(vg_s("a/b.c/cat.d"), 3);
+    h_vp(vg_s("x.tar.gz"), 1); h_vp(vg_s("a/cat.mp4/"), 1);
+    h_vp(vg_s(""), 1); h_vp(vg_s(""), 0);
+    h_vp(vg_s("/cat.mp4"), 1);
+    h_vp(vg_s("//server/share/cat.mp4"), 1);
+    h_vp(vg_s("//server/share/cat"), 1);
+    h_vp(vg_s("//server/share/.mp4"), 1);
+    h_vp(vg_s("//server/share/.."), 1);
+    h_vp(vg_s("//server/share/."), 1);
+    h_vp(vg_s("C:\\videos\\cat.mp4"), 1);
+    h_vp(vg_s("C:/videos/cat.mp4"), 2);
+    h_vp(vg_s("c:\\cat"), 1); h_vp(vg_s("C:cat.mp4"), 1);
+    h_vp(vg_s("1:\\cat.mp4"), 1);
+    h_vp(vg_s("\\\\server\\share\\cat.mp4"), 1);
+    h_vp(vg_s("\\\\server\\share\\cat"), 1);
+    h_vp(vg_s("\\\\server\\share\\.hidden"), 1);
+    h_vp(vg_s("D:\\a.b\\cat"), 1);
+    h_vp(vg_s("D:\\a.b\\cat.mp4"), 1);
+    h_vp(vg_s("dir\\cat.mp4"), 1);
+    h_vp(vg_s("cat.mp4"), -1); h_vp(vg_s("..mp4"), 1);
+    h_vp(vg_s("a/..mp4"), 1); h_vp(vg_s("..."), 1);
+    h_vp(vg_s("a/...b"), 1); h_vp(vg_s(".a.b"), 1);
+    h_vp(vg_s("Z:\\"), 1); h_vp(vg_s("Z:\\.mp4"), 1);
+    h_vp(vg_s("//"), 1); h_vp(vg_s("\\\\"), 1);
+    h_vp(vg_s("a//b.mp4"), 1); h_vp(vg_s("cat.MP4"), 1);
+}
+
+fn h_pcase(label: string, status: &VgProgress) {
+    let ls: Str = vg_s(label);
+    h_out(h_c(h_c(ls, vg_s(" message=")),
+        h_opt_s(vg_format_video_message(status))));
+    h_out(h_c(h_c(ls, vg_s(" job_progress=")),
+        h_opt_json(vg_to_job_progress(status))));
+}
+
+fn h_progress() {
+    h_out(vg_s("== progress"));
+    let p: VgProgress = vg_empty_progress();
+    h_pcase("empty", &p);
+    p = vg_empty_progress(); p.queue_position = h_f(3.0);
+    h_pcase("queued", &p);
+    p = vg_empty_progress(); p.queue_position = h_f(2.5);
+    h_pcase("queued_round", &p);
+    p = vg_empty_progress(); p.queue_position = h_f(1.0);
+    p.queue_wait_seconds = h_f(44.6);
+    h_pcase("queued_wait", &p);
+    p = vg_empty_progress(); p.queue_position = h_f(1.0);
+    p.queue_wait_seconds = h_f(0.0);
+    h_pcase("queued_wait_zero", &p);
+    p = vg_empty_progress(); p.queue_position = h_f(1.0);
+    p.queue_wait_seconds = h_f(-5.0);
+    h_pcase("queued_wait_neg", &p);
+    p = vg_empty_progress(); p.queue_position = h_f(0.0);
+    h_pcase("queue_zero", &p);
+    p = vg_empty_progress(); p.queue_position = h_f(-2.0);
+    h_pcase("queue_neg", &p);
+    p = vg_empty_progress(); p.queue_position = h_nan();
+    h_pcase("queue_nan", &p);
+    p = vg_empty_progress(); p.queue_position = h_inf();
+    h_pcase("queue_inf", &p);
+    p = vg_empty_progress(); p.queue_position = h_f(1e20);
+    h_pcase("queue_huge", &p);
+    p = vg_empty_progress(); p.queue_position = h_f(2.0);
+    p.phase = Some(vg_s("refining")); p.refine_step = h_f(1.0);
+    p.refine_total = h_f(9.0);
+    h_pcase("queued_beats_phase", &p);
+    p = vg_empty_progress(); p.phase = Some(vg_s("refining"));
+    h_pcase("refining", &p);
+    p = vg_empty_progress(); p.phase = Some(vg_s("ReFiNiNg"));
+    p.refine_step = h_f(3.0); p.refine_total = h_f(10.0);
+    h_pcase("refining_case", &p);
+    p = vg_empty_progress(); p.phase = Some(vg_s("refining"));
+    p.refine_step = h_f(3.0);
+    h_pcase("refining_step_only", &p);
+    p = vg_empty_progress(); p.phase = Some(vg_s("refining"));
+    p.refine_total = h_f(10.0);
+    h_pcase("refining_total_only", &p);
+    p = vg_empty_progress(); p.phase = Some(vg_s("refining"));
+    p.refine_step = h_f(2.5); p.refine_total = h_f(9.5);
+    h_pcase("refining_round", &p);
+    p = vg_empty_progress(); p.rendered_seconds = h_f(12.4);
+    h_pcase("rendered", &p);
+    p = vg_empty_progress(); p.rendered_seconds = h_f(0.0);
+    h_pcase("rendered_zero", &p);
+    p = vg_empty_progress(); p.rendered_seconds = h_f(-3.5);
+    h_pcase("rendered_neg", &p);
+    p = vg_empty_progress(); p.window = h_f(2.0); p.total_windows = h_f(5.0);
+    h_pcase("window", &p);
+    p = vg_empty_progress(); p.window = h_f(2.0);
+    h_pcase("window_only", &p);
+    p = vg_empty_progress(); p.window = h_f(2.0); p.total_windows = h_f(0.0);
+    h_pcase("window_total_zero", &p);
+    p = vg_empty_progress(); p.step = h_f(7.0); p.total_steps = h_f(20.0);
+    h_pcase("step", &p);
+    p = vg_empty_progress(); p.step = h_f(7.0); p.total_steps = h_f(0.0);
+    h_pcase("step_total_zero", &p);
+    p = vg_empty_progress(); p.step = h_f(7.0); p.total_steps = h_f(-1.0);
+    h_pcase("step_total_neg", &p);
+    p = vg_empty_progress(); p.rendered_seconds = h_f(5.0);
+    p.window = h_f(1.0); p.total_windows = h_f(4.0);
+    p.step = h_f(3.0); p.total_steps = h_f(9.0);
+    h_pcase("all_parts", &p);
+    p = vg_empty_progress(); p.phase = Some(vg_s("encoding"));
+    h_pcase("phase_word", &p);
+    p = vg_empty_progress(); p.phase = Some(vg_s("Encoding"));
+    h_pcase("phase_capital", &p);
+    p = vg_empty_progress(); p.phase = Some(vg_s(""));
+    h_pcase("phase_empty", &p);
+    p = vg_empty_progress(); p.phase = Some(vg_s("x"));
+    h_pcase("phase_one_char", &p);
+    p = vg_empty_progress(); p.phase = Some(vg_s("3d-render"));
+    h_pcase("phase_digit", &p);
+    let utf8_phase: Vec<u8> = Vec::new();
+    utf8_phase.push(195); utf8_phase.push(169);
+    utf8_phase.push(116); utf8_phase.push(117);
+    utf8_phase.push(100); utf8_phase.push(101);
+    p = vg_empty_progress(); p.phase = Some(str_from_vec(utf8_phase));
+    h_pcase("phase_utf8", &p);
+    p = vg_empty_progress(); p.phase = Some(vg_s("encoding"));
+    p.rendered_seconds = h_f(1.0);
+    h_pcase("phase_with_parts", &p);
+    p = vg_empty_progress(); p.progress = h_f(0.42);
+    h_pcase("progress_only", &p);
+    p = vg_empty_progress(); p.progress = h_f(0.0);
+    h_pcase("progress_zero", &p);
+    p = vg_empty_progress(); p.progress = h_f(1234567.0);
+    h_pcase("progress_g", &p);
+    p = vg_empty_progress(); p.progress = h_f(0.000012345);
+    h_pcase("progress_small", &p);
+    p = vg_empty_progress(); p.progress = h_nan();
+    h_pcase("progress_nan", &p);
+    p = vg_empty_progress(); p.progress = h_inf();
+    h_pcase("progress_inf", &p);
+    p = vg_empty_progress(); p.progress = h_neg_zero();
+    h_pcase("progress_neg_zero", &p);
+    p = vg_empty_progress(); p.eta_seconds = h_f(90.0);
+    h_pcase("eta_only", &p);
+    p = vg_empty_progress(); p.eta_seconds = h_f(0.0);
+    h_pcase("eta_zero", &p);
+    p = vg_empty_progress();
+    p.preview_urls.push(vg_s("https://x/1.jpg"));
+    p.preview_urls.push(vg_s("https://x/2.jpg"));
+    h_pcase("previews", &p);
+    p = vg_empty_progress();
+    p.preview_urls.push(vg_s(""));
+    h_pcase("previews_empty_str", &p);
+    p = vg_empty_progress(); p.phase = Some(vg_s("refining"));
+    p.refine_step = h_f(3.0); p.refine_total = h_f(10.0);
+    h_pcase("refining_progress_fallback", &p);
+    p = vg_empty_progress(); p.phase = Some(vg_s("refining"));
+    p.refine_step = h_f(3.0); p.refine_total = h_f(0.0);
+    h_pcase("refining_progress_zero_total", &p);
+    p = vg_empty_progress(); p.window = h_f(2.0); p.total_windows = h_f(5.0);
+    h_pcase("window_progress_fallback", &p);
+    p = vg_empty_progress(); p.step = h_f(7.0); p.total_steps = h_f(20.0);
+    h_pcase("step_progress_fallback", &p);
+    p = vg_empty_progress(); p.window = h_f(2.0); p.total_windows = h_f(5.0);
+    p.step = h_f(7.0); p.total_steps = h_f(20.0);
+    h_pcase("window_beats_step", &p);
+    p = vg_empty_progress(); p.window = h_f(2.0); p.total_windows = h_f(0.0);
+    p.step = h_f(7.0); p.total_steps = h_f(20.0);
+    h_pcase("window_zero_total_step", &p);
+    p = vg_empty_progress(); p.progress = h_f(0.5);
+    p.phase = Some(vg_s("refining")); p.refine_step = h_f(3.0);
+    p.refine_total = h_f(10.0);
+    h_pcase("explicit_progress_beats_refine", &p);
+    p = vg_empty_progress(); p.queue_position = h_f(4.0);
+    p.eta_seconds = h_f(30.0);
+    h_pcase("queued_phase_in_progress", &p);
+    p = vg_empty_progress(); p.queue_position = h_f(4.0);
+    p.phase = Some(vg_s("waiting"));
+    h_pcase("queued_with_phase", &p);
+    p = vg_empty_progress(); p.queue_position = h_f(0.0);
+    p.phase = Some(vg_s("rendering")); p.rendered_seconds = h_f(8.0);
+    p.window = h_f(2.0); p.total_windows = h_f(6.0);
+    p.step = h_f(11.0); p.total_steps = h_f(30.0);
+    p.progress = h_f(0.35); p.eta_seconds = h_f(42.5);
+    p.preview_urls.push(vg_s("u1"));
+    h_pcase("full", &p);
+}
+
+// ---------- service scenarios ----------
+
+fn h_fresh_service() -> VgService {
+    let svc: VgService = vg_make_service(
+        vg_s("/blobs"), 4242, f64_to_bits(1700000000.5), 123456);
+    vg_fs_add(&svc, vg_s("/blobs"), 1);
+    return svc;
+}
+
+fn h_replace_all(s: Str, from: Str, repl: Str) -> Str {
+    if vg_len(from) == 0 { return s; };
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < vg_len(s) {
+        if i + vg_len(from) <= vg_len(s)
+            && str_equal(vg_sub(s, i, vg_len(from)), from) {
+            out = h_c(out, repl);
+            i = i + vg_len(from);
+        } else {
+            out = h_c(out, vg_sub(s, i, 1));
+            i = i + 1;
+        };
+    }
+    return out;
+}
+
+fn h_sort_strs(items: Vec<Str>) -> Vec<Str> {
+    let a: i64 = 1;
+    while a < len(items) {
+        let b: i64 = a;
+        while b > 0 && vg_str_cmp(items[b - 1], items[b]) > 0 {
+            let tmp: Str = items[b - 1];
+            items[b - 1] = items[b];
+            items[b] = tmp;
+            b = b - 1;
+        }
+        a = a + 1;
+    }
+    return items;
+}
+
+fn h_dump(svc: &VgService) {
+    let i: i64 = 0;
+    while i < len(svc.log) {
+        h_out(h_c(vg_s("log "),
+            h_replace_all(svc.log[i], svc.owner, vg_s("<owner>"))));
+        i = i + 1;
+    }
+    svc.log = Vec::new();
+    let keys: Vec<Str> = Vec::new();
+    i = 0;
+    while i < len(svc.kv) { keys.push(svc.kv[i].key); i = i + 1; }
+    let sorted_keys: Vec<Str> = h_sort_strs(keys);
+    i = 0;
+    while i < len(sorted_keys) {
+        let idx: i64 = vg_kv_index(svc, sorted_keys[i]);
+        h_out(h_c(h_c(h_c(vg_s("kv "), sorted_keys[i]), vg_s(" = ")),
+            h_replace_all(svc.kv[idx].raw, svc.owner, vg_s("<owner>"))));
+        i = i + 1;
+    }
+    let blob_ids: Vec<Str> = Vec::new();
+    i = 0;
+    while i < len(svc.blobs) { blob_ids.push(svc.blobs[i].id); i = i + 1; }
+    let sorted_blobs: Vec<Str> = h_sort_strs(blob_ids);
+    i = 0;
+    while i < len(sorted_blobs) {
+        let idx: i64 = vg_blob_row_index(svc, sorted_blobs[i]);
+        h_out(h_c(h_c(h_c(h_c(vg_s("blob "), svc.blobs[idx].id),
+            h_c(vg_s(" hash="), svc.blobs[idx].hash)),
+            h_c(vg_s(" info="), jsonm_to_string(&svc.blobs[idx].info))),
+            h_c(vg_s(" content="), h_esc(svc.blobs[idx].content))));
+        i = i + 1;
+    }
+    let files: Vec<Str> = Vec::new();
+    i = 0;
+    while i < len(svc.fs) {
+        if svc.fs[i].kind == 0 && vg_starts(svc.fs[i].path, vg_s("/blobs/")) {
+            let rest: Str = vg_sub(svc.fs[i].path, 7, vg_len(svc.fs[i].path) - 7);
+            // Only direct children, like Sys.readdir.
+            let nested: bool = false;
+            let j: i64 = 0;
+            while j < vg_len(rest) {
+                if vg_byte(rest, j) == 47 { nested = true; };
+                j = j + 1;
+            }
+            if !nested { files.push(rest); };
+        };
+        i = i + 1;
+    }
+    let sorted_files: Vec<Str> = h_sort_strs(files);
+    i = 0;
+    while i < len(sorted_files) {
+        h_out(h_c(vg_s("file "), sorted_files[i]));
+        i = i + 1;
+    }
+    let checking: Vec<Str> = h_sort_strs(svc.checking);
+    h_out(h_c(h_c(h_c(vg_s("state checking=["),
+        vg_join(checking, vg_s(","))), vg_s("] polling=")),
+        h_c(h_b01(svc.polling), h_c(vg_s(" wake="), h_b01(svc.wake)))));
+}
+
+fn h_hash_a() -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 64 { out.push(97); i = i + 1; }
+    return str_from_vec(out);
+}
+
+fn h_hash_b() -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 64 { out.push(98); i = i + 1; }
+    return str_from_vec(out);
+}
+
+fn h_hash_c() -> Str {
+    let out: Str = vg_s("0123456789abcdef");
+    let i: i64 = 0;
+    while i < 48 { out = h_c(out, vg_s("c")); i = i + 1; }
+    return out;
+}
+
+fn h_seed_kv(svc: &VgService, key: Str, raw: Str) {
+    let idx: i64 = vg_kv_index(svc, key);
+    if idx >= 0 {
+        svc.kv[idx].raw = raw;
+    } else {
+        svc.kv.push(VgKvEntry { key: key, raw: raw });
+    };
+}
+
+fn h_seed_blob(svc: &VgService, id: Str, hash: Str, info: JsonT, content: Str, create_file: bool) {
+    svc.blobs.push(VgBlobRow { id: id, hash: hash, info: info, content: content });
+    if create_file {
+        vg_fs_add(svc, vg_filename_concat(svc.blob_dir, hash), 0);
+    };
+}
+
+fn h_blob_info_json(id: Str) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(h_field("type", JsonT::JString(vg_s("video"))));
+    fields.push(h_field("id", JsonT::JString(id)));
+    fields.push(h_field("mime", JsonT::JString(vg_s("video/mp4"))));
+    fields.push(h_field("bytes", JsonT::JNumber(vg_s("4"))));
+    return JsonT::JObject(fields);
+}
+
+fn h_running(remote: Str, session_id: Option<Str>, name: Option<Str>, created: i64) -> VgRecord {
+    return VgRecord::VgRunning(VgRunningRec {
+        remote: remote, session_id: session_id, name: name,
+        model: h_model1(), location: h_loc1(), created: created });
+}
+
+fn h_seed_running(svc: &VgService, id: Str, record: VgRecord) {
+    h_seed_kv(svc, h_c(vg_prefix(), id), vg_json_str(vg_encode(&record)));
+}
+
+fn h_make_service() {
+    h_out(vg_s("== make_service"));
+    let svc: VgService = h_fresh_service();
+    let masked: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < vg_len(svc.owner) {
+        let c: i64 = vg_byte(svc.owner, i);
+        if c >= 48 && c <= 57 { masked.push(35); } else { masked.push(c as u8); };
+        i = i + 1;
+    }
+    let masked_s: Str = str_from_vec(masked);
+    let collapsed: Str = str_empty();
+    let prev: i64 = 32;
+    i = 0;
+    while i < vg_len(masked_s) {
+        let c: i64 = vg_byte(masked_s, i);
+        if !(c == 35 && prev == 35) {
+            collapsed = h_c(collapsed, vg_sub(masked_s, i, 1));
+        };
+        prev = c;
+        i = i + 1;
+    }
+    h_out(h_c(vg_s("owner_shape="), collapsed));
+    h_out(h_c(vg_s("blob_file="), h_hash_a()));
+    h_out(h_c(h_c(vg_s("polling="), h_b01(svc.polling)),
+        h_c(vg_s(" wake="), h_b01(svc.wake))));
+}
+
+fn h_mkdir_p() {
+    h_out(vg_s("== mkdir_p"));
+    let svc: VgService = h_fresh_service();
+    h_mkdir_attempt(&svc, "nested", vg_s("/blobs/a/b/c"));
+    h_mkdir_attempt(&svc, "again", vg_s("/blobs/a/b/c"));
+    h_mkdir_attempt(&svc, "existing_parent", vg_s("/blobs/a/b/d"));
+    h_mkdir_attempt(&svc, "root", vg_s("/"));
+    h_mkdir_attempt(&svc, "dot", vg_s("."));
+    h_mkdir_attempt(&svc, "empty", vg_s(""));
+    vg_fs_add(&svc, vg_s("/blobs/afile"), 0);
+    h_mkdir_attempt(&svc, "under_file", vg_s("/blobs/afile/sub"));
+    h_mkdir_attempt(&svc, "file_itself", vg_s("/blobs/afile"));
+    h_mkdir_attempt(&svc, "trailing_slash", vg_s("/blobs/e/f/"));
+    let rels: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(svc.fs) {
+        if vg_starts(svc.fs[i].path, vg_s("/blobs/")) {
+            let rel: Str = vg_sub(svc.fs[i].path, 7, vg_len(svc.fs[i].path) - 7);
+            if svc.fs[i].kind == 1 { rel = h_c(rel, vg_s("/")); };
+            rels.push(rel);
+        };
+        i = i + 1;
+    }
+    let sorted: Vec<Str> = h_sort_strs(rels);
+    i = 0;
+    while i < len(sorted) {
+        h_out(h_c(vg_s("tree "), sorted[i]));
+        i = i + 1;
+    }
+}
+
+fn h_mkdir_attempt(svc: &VgService, label: string, path: Str) {
+    h_out(h_c(h_c(h_c(vg_s("mkdir_p "), vg_s(label)), vg_s(" raised=")),
+        h_b01(vg_mkdir_p(svc, path))));
+}
+
+fn h_completed(blobs: Vec<Str>, finished: i64, created: i64) -> VgRecord {
+    return VgRecord::VgCompleted(VgCompletedRec {
+        blobs: blobs, finished: finished, model: h_model1(),
+        location: h_loc1(), created: created });
+}
+
+fn h_str_vec1(a: string) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    out.push(vg_s(a));
+    return out;
+}
+
+fn h_load_store() {
+    h_out(vg_s("== load/store/remove/public_job"));
+    let svc: VgService = h_fresh_service();
+    h_out(h_c(vg_s("load_missing="), h_record_s(vg_load(&svc, vg_s("nope")))));
+    vg_store(&svc, vg_s("j1"),
+        h_running(vg_s("r-1"), Some(vg_s("ses1")), Some(vg_s("cat.mp4")), 1000000));
+    h_out(h_c(vg_s("load_j1="), h_record_s(vg_load(&svc, vg_s("j1")))));
+    h_out(h_c(vg_s("public_running="),
+        h_opt_json(vg_public_job(&svc, vg_s("j1"), 1001000))));
+    h_out(h_c(vg_s("public_running_expired="),
+        h_opt_json(vg_public_job(&svc, vg_s("j1"),
+            1000000 + vg_deadline_ms() + vg_retention_ms()))));
+    vg_store(&svc, vg_s("j1"), VgRecord::VgErrorRecord(VgErrorRec {
+        reason: vg_s("failed"), error: vg_s("boom"), finished: 2000000,
+        model: h_model1(), location: h_loc1(), created: 1000000 }));
+    h_out(h_c(vg_s("public_error="),
+        h_opt_json(vg_public_job(&svc, vg_s("j1"), 2001000))));
+    h_out(h_c(vg_s("public_error_expired="),
+        h_opt_json(vg_public_job(&svc, vg_s("j1"),
+            2000000 + vg_retention_ms()))));
+    h_seed_blob(&svc, vg_s("blob1"), h_hash_a(), h_blob_info_json(vg_s("blob1")), vg_s("DATA"), true);
+    h_seed_blob(&svc, vg_s("blob2"), h_hash_b(), h_blob_info_json(vg_s("blob2")), vg_s("DATA2"), false);
+    h_seed_blob(&svc, vg_s("blob3"), vg_s("not-a-hash"), h_blob_info_json(vg_s("blob3")), vg_s("DATA3"), true);
+    let blobs: Vec<Str> = Vec::new();
+    blobs.push(vg_s("blob1")); blobs.push(vg_s("blob2"));
+    blobs.push(vg_s("blob3")); blobs.push(vg_s("missing"));
+    vg_store(&svc, vg_s("j2"), h_completed(blobs, 2000000, 1000000));
+    h_out(h_c(vg_s("public_completed="),
+        h_opt_json(vg_public_job(&svc, vg_s("j2"), 2001000))));
+    let blobs3: Vec<Str> = Vec::new();
+    blobs3.push(vg_s("blob2")); blobs3.push(vg_s("missing"));
+    vg_store(&svc, vg_s("j3"), h_completed(blobs3, 2000000, 1000000));
+    h_out(h_c(vg_s("public_completed_all_gone="),
+        h_opt_json(vg_public_job(&svc, vg_s("j3"), 2001000))));
+    vg_store(&svc, vg_s("j4"), h_completed(Vec::new(), 2000000, 1000000));
+    h_out(h_c(vg_s("public_completed_empty="),
+        h_opt_json(vg_public_job(&svc, vg_s("j4"), 2001000))));
+    h_seed_kv(&svc, vg_s("video:corrupt"), vg_s("{not json"));
+    h_out(h_c(vg_s("load_corrupt="), h_record_s(vg_load(&svc, vg_s("corrupt")))));
+    h_out(h_c(vg_s("public_corrupt="),
+        h_opt_json(vg_public_job(&svc, vg_s("corrupt"), 2001000))));
+    h_seed_kv(&svc, vg_s("video:wrongshape"), vg_s("{\"status\":\"running\"}"));
+    h_out(h_c(vg_s("load_wrongshape="),
+        h_record_s(vg_load(&svc, vg_s("wrongshape")))));
+    vg_remove_record(&svc, vg_s("j1"));
+    h_out(h_c(vg_s("load_removed="), h_record_s(vg_load(&svc, vg_s("j1")))));
+    vg_remove_record(&svc, vg_s("j1"));
+    h_dump(&svc);
+}
+
+fn h_show_write(label: string, result: VgStrResult) {
+    if result.ok {
+        h_out(h_c(h_c(vg_s(label), vg_s(" ok ")), result.value));
+    } else {
+        h_out(h_c(h_c(vg_s(label), vg_s(" error ")), result.value));
+    };
+}
+
+fn h_blob_faces() {
+    h_out(vg_s("== blob faces"));
+    let svc: VgService = h_fresh_service();
+    svc.write_script.push(VgBlobWriteOutcome::VgWriteOk(
+        h_blob_info_json(vg_s("w1")), h_hash_a(), true));
+    svc.write_script.push(VgBlobWriteOutcome::VgWriteErr(
+        VgBlobError { kind: 0, payload: vg_s("w2") }));
+    svc.write_script.push(VgBlobWriteOutcome::VgWriteErr(
+        VgBlobError { kind: 1, payload: vg_s("w3") }));
+    svc.write_script.push(VgBlobWriteOutcome::VgWriteErr(
+        VgBlobError { kind: 2, payload: vg_s("") }));
+    svc.write_script.push(VgBlobWriteOutcome::VgWriteErr(
+        VgBlobError { kind: 3, payload: vg_s("disk full") }));
+    let no_id_fields: Vec<JsonTField> = Vec::new();
+    no_id_fields.push(h_field("type", JsonT::JString(vg_s("video"))));
+    svc.write_script.push(VgBlobWriteOutcome::VgWriteOk(
+        h_obj(no_id_fields), h_hash_b(), true));
+    let num_id_fields: Vec<JsonTField> = Vec::new();
+    num_id_fields.push(h_field("id", JsonT::JNumber(vg_s("7"))));
+    svc.write_script.push(VgBlobWriteOutcome::VgWriteOk(
+        h_obj(num_id_fields), h_hash_b(), false));
+    h_show_write("write1", vg_write_blob(&svc, Some(vg_s("ses1")),
+        Some(vg_s("cat.mp4")), Some(vg_s("video/mp4")), vg_s("DATA")));
+    h_show_write("write2", vg_write_blob(&svc, None, None, None, vg_s("DATA")));
+    h_show_write("write3", vg_write_blob(&svc, None, None,
+        Some(vg_s("video/webm")), vg_s("DATA")));
+    h_show_write("write4", vg_write_blob(&svc, None, None, None, vg_s("DATA")));
+    h_show_write("write5", vg_write_blob(&svc, None, None, None, vg_s("DATA")));
+    h_show_write("write6_no_id", vg_write_blob(&svc, None, None, None, vg_s("DATA")));
+    h_show_write("write7_num_id", vg_write_blob(&svc, None, None, None, vg_s("DATA")));
+    h_show_write("write8_no_script", vg_write_blob(&svc, None, None, None, vg_s("DATA")));
+    h_out(h_c(vg_s("info_w1="), h_opt_json(vg_blob_info(&svc, vg_s("w1")))));
+    h_out(h_c(vg_s("bytes_w1="), h_opt_s(vg_blob_bytes(&svc, vg_s("w1")))));
+    h_out(h_c(vg_s("info_missing="), h_opt_json(vg_blob_info(&svc, vg_s("nope")))));
+    h_out(h_c(vg_s("bytes_missing="), h_opt_s(vg_blob_bytes(&svc, vg_s("nope")))));
+    vg_remove_blob(&svc, vg_s("w1"));
+    h_out(h_c(vg_s("info_after_remove="),
+        h_opt_json(vg_blob_info(&svc, vg_s("w1")))));
+    vg_remove_blob(&svc, vg_s("w1"));
+    h_seed_blob(&svc, vg_s("shared1"), h_hash_c(),
+        h_blob_info_json(vg_s("shared1")), vg_s("SHARED"), true);
+    h_seed_blob(&svc, vg_s("shared2"), h_hash_c(),
+        h_blob_info_json(vg_s("shared2")), vg_s("SHARED"), false);
+    vg_remove_blob(&svc, vg_s("shared1"));
+    h_out(h_c(vg_s("bytes_shared2="),
+        h_opt_s(vg_blob_bytes(&svc, vg_s("shared2")))));
+    vg_remove_blob(&svc, vg_s("shared2"));
+    h_dump(&svc);
+}
+
+fn h_finish() {
+    h_out(vg_s("== finish"));
+    let svc: VgService = h_fresh_service();
+    let job: VgRecord = h_running(vg_s("r-1"), None, None, 1000000);
+    h_seed_running(&svc, vg_s("f1"), job);
+    let blobs: Vec<Str> = Vec::new();
+    blobs.push(vg_s("b1")); blobs.push(vg_s("b2"));
+    h_out(h_c(vg_s("finish_completed="), h_b01(vg_finish(&svc, vg_s("f1"),
+        &job, VgOutcome::VgCompletedOutcome(blobs), 2000000))));
+    h_out(h_c(vg_s("load_f1="), h_record_s(vg_load(&svc, vg_s("f1")))));
+    h_out(h_c(vg_s("finish_again_error="), h_b01(vg_finish(&svc, vg_s("f1"),
+        &job, VgOutcome::VgErrorOutcome(vg_s("failed"), vg_s("late")), 2001000))));
+    h_out(h_c(vg_s("load_f1_after="), h_record_s(vg_load(&svc, vg_s("f1")))));
+    h_seed_running(&svc, vg_s("f2"), job);
+    h_out(h_c(vg_s("finish_error="), h_b01(vg_finish(&svc, vg_s("f2"),
+        &job, VgOutcome::VgErrorOutcome(vg_s("cancelled"), vg_s("no")), 2002000))));
+    h_out(h_c(vg_s("load_f2="), h_record_s(vg_load(&svc, vg_s("f2")))));
+    h_seed_blob(&svc, vg_s("drop1"), h_hash_a(),
+        h_blob_info_json(vg_s("drop1")), vg_s("D1"), true);
+    h_seed_blob(&svc, vg_s("drop2"), h_hash_b(),
+        h_blob_info_json(vg_s("drop2")), vg_s("D2"), true);
+    let drops: Vec<Str> = Vec::new();
+    drops.push(vg_s("drop1")); drops.push(vg_s("drop2"));
+    h_out(h_c(vg_s("finish_completed_not_running="),
+        h_b01(vg_finish(&svc, vg_s("f2"), &job,
+            VgOutcome::VgCompletedOutcome(drops), 2003000))));
+    h_out(h_c(vg_s("info_drop1="), h_opt_json(vg_blob_info(&svc, vg_s("drop1")))));
+    h_out(h_c(vg_s("finish_missing="), h_b01(vg_finish(&svc, vg_s("ghost"),
+        &job, VgOutcome::VgCompletedOutcome(Vec::new()), 2004000))));
+    h_seed_kv(&svc, vg_s("video:corrupt"), vg_s("{oops"));
+    h_out(h_c(vg_s("finish_corrupt="), h_b01(vg_finish(&svc, vg_s("corrupt"),
+        &job, VgOutcome::VgErrorOutcome(vg_s("failed"), vg_s("x")), 2005000))));
+    h_seed_running(&svc, vg_s("f3"), job);
+    svc.exec_error = true;
+    h_seed_blob(&svc, vg_s("drop3"), h_hash_c(),
+        h_blob_info_json(vg_s("drop3")), vg_s("D3"), true);
+    h_out(h_c(vg_s("finish_exec_error="), h_b01(vg_finish(&svc, vg_s("f3"),
+        &job, VgOutcome::VgCompletedOutcome(h_str_vec1("drop3")), 2006000))));
+    h_out(h_c(vg_s("load_f3="), h_record_s(vg_load(&svc, vg_s("f3")))));
+    svc.exec_error = false;
+    svc.exec_blank_lines = true;
+    h_seed_blob(&svc, vg_s("drop4"), h_hash_a(),
+        h_blob_info_json(vg_s("drop4")), vg_s("D4"), true);
+    h_out(h_c(vg_s("finish_blank_lines="), h_b01(vg_finish(&svc, vg_s("f3"),
+        &job, VgOutcome::VgCompletedOutcome(h_str_vec1("drop4")), 2007000))));
+    h_out(h_c(vg_s("load_f3_blank="), h_record_s(vg_load(&svc, vg_s("f3")))));
+    svc.exec_blank_lines = false;
+    h_dump(&svc);
+}
+
+fn h_video(bytes: string, mime: string) -> VgDownloaded {
+    return VgDownloaded { bytes: vg_s(bytes), mime: vg_s(mime), duration_ms: None };
+}
+
+fn h_run_check(label: string, svc: &VgService, id: Str, now: i64) {
+    let raised: bool = vg_check(svc, f64_to_bits(0.001), id, now);
+    h_out(h_c(h_c(h_c(vg_s("check "), vg_s(label)), vg_s(" raised=")),
+        h_b01(raised)));
+}
+
+fn h_status_running(p: VgProgress) -> VgStatusOutcome {
+    return VgStatusOutcome::VgStatusOk(VgProviderStatus::VgStatusRunning(p));
+}
+
+fn h_check_basics() {
+    h_out(vg_s("== check basics"));
+    let svc: VgService = h_fresh_service();
+    h_run_check("missing", &svc, vg_s("ghost"), 1001000);
+    vg_store(&svc, vg_s("done"), h_completed(Vec::new(), 1000500, 1000000));
+    h_run_check("completed_record", &svc, vg_s("done"), 1001000);
+    h_seed_running(&svc, vg_s("c1"), h_running(vg_s("r-1"), None, None, 1000000));
+    let p: VgProgress = vg_empty_progress();
+    p.queue_position = h_f(2.0); p.queue_wait_seconds = h_f(30.0);
+    svc.status_script.push(h_status_running(p));
+    h_run_check("running_progress", &svc, vg_s("c1"), 1001000);
+    svc.status_script.push(h_status_running(vg_empty_progress()));
+    h_run_check("running_no_progress", &svc, vg_s("c1"), 1002000);
+    svc.status_script.push(VgStatusOutcome::VgStatusErr(vg_s("provider down")));
+    h_run_check("status_error_retried_later", &svc, vg_s("c1"), 1003000);
+    svc.status_script.push(VgStatusOutcome::VgStatusOk(
+        VgProviderStatus::VgStatusFailed(vg_s("render exploded"))));
+    h_run_check("failed", &svc, vg_s("c1"), 1004000);
+    h_out(h_c(vg_s("load_c1="), h_record_s(vg_load(&svc, vg_s("c1")))));
+    h_seed_running(&svc, vg_s("c2"), h_running(vg_s("r-2"), None, None, 1000000));
+    svc.status_script.push(VgStatusOutcome::VgStatusOk(
+        VgProviderStatus::VgStatusOther(vg_s("expired"))));
+    h_run_check("other", &svc, vg_s("c2"), 1005000);
+    h_out(h_c(vg_s("load_c2="), h_record_s(vg_load(&svc, vg_s("c2")))));
+    h_seed_running(&svc, vg_s("c3"), h_running(vg_s("r-3"), None, None, 1000000));
+    h_run_check("deadline_exact", &svc, vg_s("c3"), 1000000 + vg_deadline_ms());
+    h_out(h_c(vg_s("load_c3="), h_record_s(vg_load(&svc, vg_s("c3")))));
+    h_seed_running(&svc, vg_s("c4"), h_running(vg_s("r-4"), None, None, 1000000));
+    svc.status_script.push(h_status_running(vg_empty_progress()));
+    h_run_check("before_deadline", &svc, vg_s("c4"),
+        1000000 + vg_deadline_ms() - 1);
+    h_seed_running(&svc, vg_s("c5"), h_running(vg_s("r-5"), None, None, 1000000));
+    svc.status_script.push(VgStatusOutcome::VgStatusRaise);
+    h_run_check("status_raise", &svc, vg_s("c5"), 1006000);
+    h_out(h_c(vg_s("load_c5="), h_record_s(vg_load(&svc, vg_s("c5")))));
+    p = vg_empty_progress(); p.rendered_seconds = h_f(3.0);
+    svc.status_script.push(h_status_running(p));
+    svc.progress_raises = true;
+    h_run_check("progress_raise", &svc, vg_s("c5"), 1007000);
+    svc.progress_raises = false;
+    h_dump(&svc);
+}
+
+fn h_check_download() {
+    h_out(vg_s("== check download"));
+    let svc: VgService = h_fresh_service();
+    h_seed_running(&svc, vg_s("d1"),
+        h_running(vg_s("r-1"), Some(vg_s("ses9")), Some(vg_s("cat.mp4")), 1000000));
+    svc.status_script.push(VgStatusOutcome::VgStatusOk(
+        VgProviderStatus::VgStatusCompleted));
+    let videos: Vec<VgDownloaded> = Vec::new();
+    videos.push(h_video("VID1", "video/mp4"));
+    videos.push(h_video("VID2", "video/webm"));
+    svc.download_script.push(VgDownloadOutcome::VgDownloadOk(videos));
+    svc.write_script.push(VgBlobWriteOutcome::VgWriteOk(
+        h_blob_info_json(vg_s("v1")), h_hash_a(), true));
+    svc.write_script.push(VgBlobWriteOutcome::VgWriteOk(
+        h_blob_info_json(vg_s("v2")), h_hash_b(), true));
+    h_run_check("completed_two", &svc, vg_s("d1"), 2000000);
+    h_out(h_c(vg_s("load_d1="), h_record_s(vg_load(&svc, vg_s("d1")))));
+    h_out(h_c(vg_s("public_d1="),
+        h_opt_json(vg_public_job(&svc, vg_s("d1"), 2001000))));
+    h_seed_running(&svc, vg_s("d2"), h_running(vg_s("r-d2"), None, None, 1000000));
+    svc.status_script.push(VgStatusOutcome::VgStatusOk(
+        VgProviderStatus::VgStatusCompleted));
+    svc.download_script.push(VgDownloadOutcome::VgDownloadOk(Vec::new()));
+    h_run_check("completed_zero_videos", &svc, vg_s("d2"), 2002000);
+    h_out(h_c(vg_s("load_d2="), h_record_s(vg_load(&svc, vg_s("d2")))));
+    h_out(h_c(vg_s("public_d2="),
+        h_opt_json(vg_public_job(&svc, vg_s("d2"), 2003000))));
+    h_seed_running(&svc, vg_s("d3"),
+        h_running(vg_s("r-d3"), None, Some(vg_s("dog.mov")), 1000000));
+    svc.status_script.push(VgStatusOutcome::VgStatusOk(
+        VgProviderStatus::VgStatusCompleted));
+    videos = Vec::new();
+    videos.push(h_video("VID", "video/mp4"));
+    videos.push(h_video("", "video/mp4"));
+    svc.download_script.push(VgDownloadOutcome::VgDownloadOk(videos));
+    svc.write_script.push(VgBlobWriteOutcome::VgWriteOk(
+        h_blob_info_json(vg_s("v3")), h_hash_c(), true));
+    h_run_check("empty_second_video", &svc, vg_s("d3"), 2004000);
+    h_out(h_c(vg_s("load_d3="), h_record_s(vg_load(&svc, vg_s("d3")))));
+    h_out(h_c(vg_s("info_v3="), h_opt_json(vg_blob_info(&svc, vg_s("v3")))));
+    h_seed_running(&svc, vg_s("d4"), h_running(vg_s("r-d4"), None, None, 1000000));
+    svc.status_script.push(VgStatusOutcome::VgStatusOk(
+        VgProviderStatus::VgStatusCompleted));
+    videos = Vec::new();
+    videos.push(h_video("VID", "video/mp4"));
+    videos.push(h_video("VID2", "video/mp4"));
+    videos.push(h_video("VID3", "video/mp4"));
+    svc.download_script.push(VgDownloadOutcome::VgDownloadOk(videos));
+    svc.write_script.push(VgBlobWriteOutcome::VgWriteOk(
+        h_blob_info_json(vg_s("v4")), h_hash_a(), true));
+    svc.write_script.push(VgBlobWriteOutcome::VgWriteErr(
+        VgBlobError { kind: 3, payload: vg_s("disk full") }));
+    h_run_check("write_fails_second", &svc, vg_s("d4"), 2005000);
+    h_out(h_c(vg_s("load_d4="), h_record_s(vg_load(&svc, vg_s("d4")))));
+    h_out(h_c(vg_s("info_v4="), h_opt_json(vg_blob_info(&svc, vg_s("v4")))));
+    h_dump(&svc);
+}
+
+fn h_retry_scenario(svc: &VgService, label: string, id: Str) {
+    h_seed_running(svc, id,
+        h_running(h_c(vg_s("r-"), id), None, None, 1000000));
+    svc.status_script.push(VgStatusOutcome::VgStatusOk(
+        VgProviderStatus::VgStatusCompleted));
+    h_run_check(label, svc, id, 2000000);
+    h_out(h_c(h_c(vg_s("load_"), h_c(id, vg_s("="))),
+        h_record_s(vg_load(svc, id))));
+}
+
+fn h_one_video() -> Vec<VgDownloaded> {
+    let videos: Vec<VgDownloaded> = Vec::new();
+    videos.push(h_video("VID", "video/mp4"));
+    return videos;
+}
+
+fn h_check_retries() {
+    h_out(vg_s("== check download retries"));
+    let svc: VgService = h_fresh_service();
+    svc.download_script.push(VgDownloadOutcome::VgDownloadErr(
+        vg_s("provider"), vg_s("try again")));
+    svc.download_script.push(VgDownloadOutcome::VgDownloadOk(h_one_video()));
+    svc.write_script.push(VgBlobWriteOutcome::VgWriteOk(
+        h_blob_info_json(vg_s("rv1")), h_hash_a(), true));
+    h_retry_scenario(&svc, "retry_then_ok", vg_s("r1"));
+    svc.download_script.push(VgDownloadOutcome::VgDownloadErr(
+        vg_s("overloaded"), vg_s("busy")));
+    svc.download_script.push(VgDownloadOutcome::VgDownloadErr(
+        vg_s("rate_limit"), vg_s("slow down")));
+    svc.download_script.push(VgDownloadOutcome::VgDownloadOk(h_one_video()));
+    svc.write_script.push(VgBlobWriteOutcome::VgWriteOk(
+        h_blob_info_json(vg_s("rv2")), h_hash_b(), true));
+    h_retry_scenario(&svc, "retry_twice_then_ok", vg_s("r2"));
+    svc.download_script.push(VgDownloadOutcome::VgDownloadErr(
+        vg_s("provider"), vg_s("first")));
+    svc.download_script.push(VgDownloadOutcome::VgDownloadErr(
+        vg_s("provider"), vg_s("second")));
+    svc.download_script.push(VgDownloadOutcome::VgDownloadErr(
+        vg_s("provider"), vg_s("third")));
+    h_retry_scenario(&svc, "retry_exhausted", vg_s("r3"));
+    svc.download_script.push(VgDownloadOutcome::VgDownloadErr(
+        vg_s("failed"), vg_s("nope")));
+    h_retry_scenario(&svc, "nonretryable", vg_s("r4"));
+    svc.download_script.push(VgDownloadOutcome::VgDownloadErr(
+        vg_s("provider"), vg_s("first")));
+    svc.download_script.push(VgDownloadOutcome::VgDownloadErr(
+        vg_s("auth"), vg_s("bad key")));
+    h_retry_scenario(&svc, "retry_then_nonretryable", vg_s("r5"));
+    svc.download_script.push(VgDownloadOutcome::VgDownloadRaise);
+    h_retry_scenario(&svc, "download_raise", vg_s("r6"));
+    h_out(h_c(vg_s("load_r6_after_raise="),
+        h_record_s(vg_load(&svc, vg_s("r6")))));
+    h_dump(&svc);
+}
+
+fn h_tick(svc: &VgService, now: i64) {
+    vg_tick(svc, f64_to_bits(0.001), now);
+}
+
+fn h_tick_scenarios() {
+    h_out(vg_s("== tick"));
+    let svc: VgService = h_fresh_service();
+    h_tick(&svc, 1001000);
+    h_out(vg_s("tick_empty done"));
+    h_dump(&svc);
+    h_seed_kv(&svc, vg_s("video:corrupt"), vg_s("{bad"));
+    h_seed_kv(&svc, vg_s("video:wrongshape"), vg_s("{\"status\":\"running\"}"));
+    vg_store(&svc, vg_s("old_done"), h_completed(Vec::new(), 1000, 500));
+    vg_store(&svc, vg_s("fresh_done"),
+        h_completed(Vec::new(), 10000000, 9000000));
+    vg_store(&svc, vg_s("old_running"),
+        h_running(vg_s("r-1"), None, None, 1000));
+    h_seed_kv(&svc, vg_s("other:key"), vg_s("{\"status\":\"running\"}"));
+    h_tick(&svc, 1000 + vg_deadline_ms() + vg_retention_ms());
+    h_out(vg_s("tick_prune done"));
+    h_dump(&svc);
+    h_seed_running(&svc, vg_s("t1"), h_running(vg_s("r-1"), None, None, 5000000));
+    let p: VgProgress = vg_empty_progress();
+    p.queue_position = h_f(1.0);
+    svc.status_script.push(h_status_running(p));
+    h_tick(&svc, 5001000);
+    h_out(vg_s("tick_leading done"));
+    h_dump(&svc);
+    h_seed_kv(&svc, vg_leader_key(),
+        vg_s("{\"owner\":\"someone-else\",\"until\":9999999}"));
+    svc.status_script.push(VgStatusOutcome::VgStatusOk(
+        VgProviderStatus::VgStatusFailed(vg_s("should not run"))));
+    h_tick(&svc, 5002000);
+    h_out(vg_s("tick_not_leading done"));
+    h_out(h_c(vg_s("load_t1="), h_record_s(vg_load(&svc, vg_s("t1")))));
+    h_dump(&svc);
+    h_seed_kv(&svc, vg_leader_key(),
+        vg_s("{\"owner\":\"someone-else\",\"until\":5002000}"));
+    svc.status_script.push(VgStatusOutcome::VgStatusOk(
+        VgProviderStatus::VgStatusFailed(vg_s("render exploded"))));
+    h_tick(&svc, 5003000);
+    h_out(vg_s("tick_lease_expired done"));
+    h_out(h_c(vg_s("load_t1_after="), h_record_s(vg_load(&svc, vg_s("t1")))));
+    h_dump(&svc);
+}
+
+fn h_lease_attempt(svc: &VgService, label: string, lease_raw: Option<Str>, now: i64) {
+    match lease_raw {
+        Some(raw) => { h_seed_kv(svc, vg_leader_key(), raw); },
+        None => {
+            let idx: i64 = vg_kv_index(svc, vg_leader_key());
+            if idx >= 0 {
+                let kept: Vec<VgKvEntry> = Vec::new();
+                let i: i64 = 0;
+                while i < len(svc.kv) {
+                    if i != idx { kept.push(svc.kv[i]); };
+                    i = i + 1;
+                }
+                svc.kv = kept;
+            };
+        }
+    };
+    svc.status_script.push(h_status_running(vg_empty_progress()));
+    h_tick(svc, now);
+    h_out(h_c(h_c(vg_s("tick_lease "), vg_s(label)), vg_s(" done")));
+}
+
+fn h_tick_lease_shapes() {
+    h_out(vg_s("== tick lease shapes"));
+    let svc: VgService = h_fresh_service();
+    h_seed_running(&svc, vg_s("t1"), h_running(vg_s("r-1"), None, None, 5000000));
+    h_lease_attempt(&svc, "absent", None, 5001000);
+    h_lease_attempt(&svc, "own_lease",
+        Some(h_c(h_c(vg_s("{\"owner\":\""), svc.owner),
+            vg_s("\",\"until\":9999999}"))), 5002000);
+    h_lease_attempt(&svc, "until_string",
+        Some(vg_s("{\"owner\":\"x\",\"until\":\"1\"}")), 5003000);
+    h_lease_attempt(&svc, "until_missing",
+        Some(vg_s("{\"owner\":\"x\"}")), 5004000);
+    h_lease_attempt(&svc, "owner_missing_until_past",
+        Some(vg_s("{\"until\":1}")), 5005000);
+    h_lease_attempt(&svc, "until_bool_true",
+        Some(vg_s("{\"owner\":\"x\",\"until\":true}")), 5006000);
+    h_lease_attempt(&svc, "until_float_past",
+        Some(vg_s("{\"owner\":\"x\",\"until\":5006500.5}")), 5007000);
+    h_lease_attempt(&svc, "lease_corrupt", Some(vg_s("{bad")), 5008000);
+    h_lease_attempt(&svc, "lease_array", Some(vg_s("[1,2]")), 5009000);
+    h_lease_attempt(&svc, "until_exact_now",
+        Some(vg_s("{\"owner\":\"x\",\"until\":5010000}")), 5010000);
+    h_dump(&svc);
+}
+
+fn h_tick_checking_guard() {
+    h_out(vg_s("== tick checking guard"));
+    let svc: VgService = h_fresh_service();
+    h_seed_running(&svc, vg_s("t1"), h_running(vg_s("r-1"), None, None, 5000000));
+    svc.checking.push(vg_s("t1"));
+    svc.status_script.push(VgStatusOutcome::VgStatusOk(
+        VgProviderStatus::VgStatusFailed(vg_s("should not run"))));
+    h_tick(&svc, 5001000);
+    h_out(vg_s("tick_already_checking done"));
+    h_out(h_c(vg_s("load_t1="), h_record_s(vg_load(&svc, vg_s("t1")))));
+    vg_checking_remove(&svc, vg_s("t1"));
+    svc.status_script.push(VgStatusOutcome::VgStatusRaise);
+    h_tick(&svc, 5002000);
+    h_out(vg_s("tick_check_raises done"));
+    h_out(h_c(vg_s("load_t1_after_raise="),
+        h_record_s(vg_load(&svc, vg_s("t1")))));
+    h_dump(&svc);
+}
+
+fn h_cancel() {
+    h_out(vg_s("== cancel"));
+    let svc: VgService = h_fresh_service();
+    h_out(h_c(vg_s("cancel_missing="),
+        h_b01(vg_cancel(&svc, vg_s("ghost"), 1001000))));
+    h_seed_running(&svc, vg_s("x1"), h_running(vg_s("r-1"), None, None, 1000000));
+    svc.checking.push(vg_s("x1"));
+    h_out(h_c(vg_s("cancel_running="),
+        h_b01(vg_cancel(&svc, vg_s("x1"), 1002000))));
+    h_out(h_c(vg_s("load_x1="), h_record_s(vg_load(&svc, vg_s("x1")))));
+    h_out(h_c(vg_s("cancel_again="),
+        h_b01(vg_cancel(&svc, vg_s("x1"), 1003000))));
+    vg_store(&svc, vg_s("x2"), h_completed(Vec::new(), 1000000, 900000));
+    h_out(h_c(vg_s("cancel_completed="),
+        h_b01(vg_cancel(&svc, vg_s("x2"), 1004000))));
+    h_seed_running(&svc, vg_s("x3"), h_running(vg_s("r-x3"), None, None, 1000000));
+    svc.cancel_raises = true;
+    h_out(h_c(vg_s("cancel_raise="),
+        h_b01(vg_cancel(&svc, vg_s("x3"), 1005000))));
+    h_out(h_c(vg_s("load_x3="), h_record_s(vg_load(&svc, vg_s("x3")))));
+    h_dump(&svc);
+}
+
+fn h_polling() {
+    h_out(vg_s("== polling"));
+    let svc: VgService = h_fresh_service();
+    h_seed_running(&svc, vg_s("p1"), h_running(vg_s("r-1"), None, None, 5000000));
+    let p: VgProgress = vg_empty_progress();
+    p.queue_position = h_f(3.0);
+    svc.status_script.push(h_status_running(p));
+    p = vg_empty_progress();
+    p.queue_position = h_f(2.0);
+    svc.status_script.push(h_status_running(p));
+    svc.now_script.push(5001000);
+    svc.now_script.push(5002000);
+    svc.now_script.push(5003000);
+    vg_start_polling(&svc, f64_to_bits(0.001));
+    vg_wake(&svc);
+    vg_poll_wait_step(&svc, f64_to_bits(0.001));
+    vg_start_polling(&svc, f64_to_bits(0.001));
+    let scans: i64 = 0;
+    let i: i64 = 0;
+    while i < len(svc.log) {
+        if vg_starts(svc.log[i], vg_s("kv_scan_all v")) { scans = scans + 1; };
+        i = i + 1;
+    }
+    h_out(h_c(vg_s("poll_scans="), vg_i64_str(scans)));
+    h_dump(&svc);
+}
+
+fn main() {
+    h_consts();
+    h_encode_decode();
+    h_decode_matrix();
+    h_video_path();
+    h_progress();
+    h_make_service();
+    h_mkdir_p();
+    h_load_store();
+    h_blob_faces();
+    h_finish();
+    h_check_basics();
+    h_check_download();
+    h_check_retries();
+    h_tick_scenarios();
+    h_tick_lease_shapes();
+    h_tick_checking_guard();
+    h_cancel();
+    h_polling();
+}
