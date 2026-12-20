@@ -3708,3 +3708,64 @@ native leg) and the oracle (797 lines) and dump-sa legs are
 verified, but the native leg has not been run (bear SA not
 built for this batch) and the harness has not been executed
 against the oracle output. WIP, not PASS.
+
+## AD4-acp-1. Host injection and callback modeling
+
+Host effects are injected through AcHost/AcServer: virtual
+filesystem (readable + contents per path), cwd, scripted
+clock, generated-id counter, in-memory session store (the
+session_store stub semantics), catalog/config/turn/steer/
+cancel/persist seams as scripted rules + logs, request_client
+as a script queue or the stdio input queue, db message_seq
+table + repl_fork log. Callbacks have no closures in SLA:
+turn/emit/catalog/config_options/steer/cancel/persist/
+request_client are scripted state on AcServer plus logs;
+ac_turn_dispatch interprets AcTurnRule entries. Threads are
+synchronous: serve_stdio processes lines in order, a
+server->client request scans the remaining input for its
+response and queues interleaved messages (the reader-thread
+routing, serialized); mutexes are no-ops; the dispatch sink
+is single-current state. Concurrent ordering beyond the
+pinned oracle order may differ from the original.
+
+## AD4-acp-2. Representation mirrors
+
+Json.t -> JsonT (json crate, json.sla unchanged).
+Message.json -> AcMsgJson (floats as u64 IEEE bits).
+Catalog_fetch.base64_decode, Tool_patch.parse/derive and
+Tool_edit.file_diff/codepoints/normalize_codepoint are local
+verbatim mirrors (ac_tp_*/ac_te_*); the oracle stubs carry
+the same extractions, so those surfaces are pinned against
+the extraction, not the full original modules. Generated
+ses_/msg_ ids and ISO timestamps are scrubbed in both
+outputs; the oracle fixture tree is /tmp/acp_fixture and the
+harness mirrors it into AcHost.
+
+## AD4-acp-3. Verification state (WIP, not PASS)
+
+Oracle: 717 lines, two runs byte-identical. dump-sa: passes
+(unit 2,204,793 SA lines / 82MB). Interp leg (raised
+SA_MAX_SOURCE_BYTES and --fn-size-error, self-check only):
+first 76 lines byte-identical to the oracle, then
+PANIC code=108 call stack overflow at the init cases
+(interp depth cap 1024); unresolved whether this is a port
+recursion bug or deepcopy-chain depth. JS leg: unit exceeds
+the 64MB source cap; with the cap raised build-js OOMs.
+Native leg not run (bear SA not built for this batch).
+
+## AD4-acp-4. Fn-size guard blocker (needs ruling)
+
+The dumped unit has 103 functions over the 5000-instruction
+fn-size guard (80 in acp.sla, 23 in the harness; max
+h_history_messages 119,211, ac_config_options_of 42,691;
+median over-limit ~12k), although every SLA function is
+<=188 lines. The expansion is struct-copy lowering over
+flattened wide structs (AcTpReplacement 70 fields,
+AcStructured 54, AcCatalogEntry 49): each construction/copy
+expands field-by-field. At the default guard every leg
+(interp/build-js/build-asm) hard-fails with
+FnSizeLimitExceeded. Splitting 103 functions mechanically
+is a representation rework (nested structs or index handles),
+not a per-function split like provider_openai; needs a
+ruling: raise the guard for this crate, or rework the
+representation as its own batch.

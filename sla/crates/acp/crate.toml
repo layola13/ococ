@@ -1,0 +1,4 @@
+name = "acp"
+deps = ["str_util", "json", "filename_util", "unicode_norm"]
+entry = "src/acp.sla"
+oracle = "tests/acp_oracle.ml (real lib/acp.ml + real lib/json.ml, lib/message.ml, lib/session.ml, lib/unicode_norm.ml over permission/session_store/session_deep/sqlite_store/tool_patch/tool_edit/catalog_fetch stub faces)"
