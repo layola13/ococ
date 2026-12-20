@@ -222,4 +222,5 @@ members = [
   "fuzzy",
   "shell_analysis",
   "snapshot",
+  "stats_debug",
 ]

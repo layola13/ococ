@@ -5025,3 +5025,39 @@ results are ok/error structs carrying SnError. Digest
 (MD5) is a pure-SLA RFC 1321 implementation, pinned by
 git_directory probes including empty, long multi-block
 and slash/empty project_id inputs.
+## AE4-stats_debug-1 host timezone face (batch AE4)
+stats_debug's only host face is Unix.localtime/mktime
+(stats_range, activity_calendar, local_midnight_ms). It is
+injected as SdTz data (base UTC offset plus (from_ms,
+offset_ms) transitions); sd_local_ordinal reproduces the
+localtime date fields and sd_local_midnight_ms the
+mktime+correction result for every date whose local
+midnight exists. A skipped local midnight (spring-forward
+at 00:00 in some zones) is not modeled: the original's
+correction loop lands on a neighboring instant, the port
+iterates the offset to a fixed point. The differential
+runs the oracle under TZ=Asia/Shanghai (full case list)
+and TZ=America/New_York (range/calendar/render cases,
+EST/EDT transitions 2023-2027 injected), 551 lines,
+whole and object mode, 0 diff.
+
+## AE4-stats_debug-2 representation mappings (batch AE4)
+string -> Str, string list -> Vec<Str>, Json.t -> JsonT
+(json crate; json_t_to_string_pretty is
+Json.to_string_pretty, json_find is Json.find, json.sla
+untouched). Options are has_<f> + <f> pairs; variants are
+kind-tagged structs / i64 tags (tool_mode, method, policy,
+update_action, tools kind, upgrade_plan kind). f64 fields
+ride as u64 bit patterns (<f>_bits, G6). Printf %g and
+%.Nf are exact decimal expansions of the binary value
+rounded half-even (sd_sprintf_g/sd_sprintf_f);
+float_of_string_opt/int_of_float keep OCaml semantics via
+form_elicitation's fe_parse_f64_bits/fe_int_of_float.
+Global_paths.get/entries/join/join_all come from the
+global_paths crate. Fuzzy.locale_compare is a local exact
+copy including Tui_util.decode (invalid UTF-8 -> U+FFFD).
+List.sort stability for debug agents is reproduced by a
+stable insertion sort. Raises the original can produce
+outside these faces (e.g. List.nth on a negative calendar
+month from out-of-range activity dates) are not modeled;
+inputs are the module's reachable shapes.
