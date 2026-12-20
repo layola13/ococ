@@ -5980,3 +5980,115 @@ plus re-encode round-trip equality. It does not inflate the
 deflate stream, so the raw snapshot content and its header
 sha256 are not directly re-verified; they are pinned indirectly
 by the byte-exact base64 content checks above.
+## AE7-mini-1. run TTY paint loop not modeled (AE7 mini)
+
+Mini.run's split-footer paint loop (raw-mode tcsetattr,
+bracketed-paste enable, footer repaint/cursor parking,
+scrollback append, clear-screen repaint, exit splash print)
+is not modeled as a live loop. mn_run covers the entry
+guards in order (validate_options, non-TTY stdout,
+controlling-terminal input) plus directory defaulting and
+the initial piped-prompt submit, returning a
+would-enter-loop outcome with the initial state. The
+differential pins the validate and non-TTY-stdout guards
+(code + stderr wording) against the real module; the
+controlling-terminal branch and the loop itself have no
+oracle coverage (no TTY in the differential).
+
+## AE7-mini-2. exceptions as panic (AE7 mini)
+
+OCaml exceptions on out-of-range inputs (String.sub in
+mn_sub callers, List.nth/List.hd equivalents) map to
+panic(9301); SLA panics carry no message. In-range behavior
+is identical; no differential case raises.
+
+## AE7-mini-3. fn-size guard raised in runner (AE7 mini)
+
+MnState/MnHost by-value copies plus the imported
+prompt_attach/tui_util/json surfaces inline more than the
+default fn-size guard allows per site; run_mini_objdiff.sh
+raises it with --fn-size-error 200000 for this crate only
+(whole, object and runtime builds), and SA_MAX_SOURCE_BYTES
+likewise. No semantic effect.
+
+## AE7-mini-4. Prompt_attach resolve/clipboard scripted (AE7 mini)
+
+The oracle's Prompt_attach face carries verbatim types,
+mime_of_path, read_bounded, label_for, kept_uri and
+files_json from lib/prompt_attach.ml, but resolve_pasted
+and read_clipboard are scripted by input text / clipboard
+content (filesystem + clipboard-helper host computations).
+The SLA port delegates to the prompt_attach crate
+(pa_resolve_pasted / pa_read_clipboard / pa_label_for /
+pa_files_json) over its PaHost virtual FS/clipboard mirror
+of the same fixture, so mini's paste/attach/submit logic
+is pinned end to end; prompt_attach's own internals are
+that crate's differential, not re-pinned here. A file:
+chip submit (kept_uri read-back) is not covered: the
+submitted attachment case is a data: image chip.
+
+## AE7-mini-5. Tui face scripted size (AE7 mini)
+
+Tui.text_width/truncate/pad are the verbatim lib/tui.ml
+bodies over the real Tui_util (oracle) / tu_string_width +
+tu_take_width (SLA). Tui.terminal_size is scripted
+(80x24) in the oracle and injected via MnHost in SLA; the
+real winsize/env probing is not modeled.
+
+## AE7-mini-6. Message/Session flattened mirrors (AE7 mini)
+
+Message.t -> MnMessage (tag + the fields mini reads;
+type_name/text_of verbatim) and Session.t -> MnSession
+(id, title, projectID, location, agent, model, messages
+chronological; add_message idempotent-by-id replace
+verbatim). Session fields mini never reads (cost, tokens,
+metadata, permissions, revert, fork, subpath, outcome,
+time_*) and Session operations mini never calls
+(switch_model, record_turn_failure, clear, cwd) are not
+modeled. Fresh session ids (Session.create_new on /new)
+and default message id/time (Message.user) are injected
+via MnHost; the differential normalizes minted ids to
+prefix+length. SLA state/session are by-value copies, so
+session mutation aliasing differs from the OCaml object
+graph (submit mutates the returned state's copy).
+
+## AE7-mini-7. NO_COLOR injected (AE7 mini)
+
+color_enabled / entry_lines read Sys.getenv_opt
+"NO_COLOR" per call in OCaml; the port takes MnHost.
+no_color. The oracle covers it with a second invocation
+under NO_COLOR=1 (OCaml has no unsetenv); the harness
+prints the same section with the flag set.
+
+## AE7-mini-8. read_key_timeout fd event model (AE7 mini)
+
+read_key_timeout/read_key run over a scripted fd event
+queue in MnHost (chunk / EOF / idle tick / resize tick)
+instead of Unix.select/read/gettimeofday. The oracle
+pins queued keys, EOF, timeout expiry, partial-sequence
+EOF flush and lone-ESC idle flush against real pipes.
+Real timing (0.25s poll, 25ms grace), EINTR and
+winsize-change detection are not modeled; the resize
+tick branch (Some Other) is modeled but has no oracle
+coverage because the oracle terminal_size is constant.
+Script exhaustion returns None, which the real loop
+never does with timeout=None.
+
+## AE7-mini-9. Json parse + int grammar (AE7 mini)
+
+mini_config_of_text parses via the json crate's
+jsonm_parse; Json.parse error wording is unobservable
+(mini matches only Ok/Error). replay_limit's
+int_of_string_opt is a local helper implementing the
+OCaml grammar (sign, 0x/0o/0b, underscores); the
+differential covers decimal, hex and underscore forms.
+Overflow behavior of int_of_string_opt on huge literals
+is not modeled (accumulator wraps instead of None).
+
+## AE7-mini-10. agent_color hue step (AE7 mini)
+
+agent_color uses tt_hue_at (tui_theme crate): a missing
+step 400 yields the transparent color where OCaml
+Tui_theme.hue_get (List.assoc) raises Not_found. The
+built-in default theme always carries step 400, so this
+is unobservable through mini_theme.
