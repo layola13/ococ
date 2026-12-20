@@ -51,6 +51,7 @@ type command =
   | Reload_config
   | Debug_info
   | Btw of string
+  | Mode_switch of string (* "mini" | "muse" | "opencode" *)
 
 let trim = String.trim
 
@@ -105,6 +106,9 @@ let parse input =
       else None
     in
     if mem low [ "/exit"; "/quit"; "/q" ] then Exit
+    else if low = "/opencode" then Mode_switch "opencode"
+    else if mem low [ "/mini-mode"; "/mini" ] then Mode_switch "mini"
+    else if mem low [ "/muse-mode"; "/muse" ] then Mode_switch "muse"
     else if low = "/help" then Help
     else if low = "/new" then New_session
     else if low = "/compact" then Compact
@@ -283,4 +287,4 @@ let help_text =
    /status /models /agents /thinking on|off /tools on|off /goal <目标>\n\
    /rename <标题> /undo /redo /copy /export /timeline\n\
    /find <文本> /usage /mcps /plugins /skills /themes /connect /diff\n\
-   /todo /settings /editor /clear /reload /debug /btw <问题> /help /q"
+   /todo /settings /editor /clear /reload /debug /btw <问题> /help /q\n   /mini-mode /muse-mode /opencode — 切换前端（同一全局对话）"

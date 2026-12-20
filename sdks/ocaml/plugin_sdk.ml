@@ -624,6 +624,10 @@ type tui_command = {
   run : string option -> (string list, string) result;
   (* returns toast messages *)
   run_theme : string option -> Json.t option;
+  run_mode : string option -> string option;
+  (* optional frontend mode request for dispatch_result:
+     "mini" | "muse" | "opencode" -- host switches frontend
+     on the same session, context preserved *)
   (* optional theme request for dispatch_result: either
      {"name": <theme name>, "document": <v1 theme JSON>} to
      register+apply, or {"restore": true} to return to the
@@ -651,6 +655,7 @@ let default_tui_command ~key =
     run_theme = (fun _ -> None);
     context_menu = None;
     run_layout = (fun _ -> None);
+    run_mode = (fun _ -> None);
   }
 
 type tui_plugin = {
@@ -787,8 +792,12 @@ let serve_tui (plugin : tui_plugin) =
                                  | Some theme -> [ ("theme", theme) ]
                                  | None -> [])
                               @
-                              match command.run_layout input with
-                              | Some layout -> [ ("layout", layout) ]
+(match command.run_layout input with
+                               | Some layout -> [ ("layout", layout) ]
+                               | None -> [])
+                              @
+                              match command.run_mode input with
+                              | Some mode -> [ ("mode", Json.String mode) ]
                               | None -> []))
                      | Error message ->
                          emit

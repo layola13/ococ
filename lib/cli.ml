@@ -2647,6 +2647,13 @@ let simulated_permission_list tools =
    is the ocmini frontend's live session, [None] otherwise -- so
    occ TUI/mini/serve/run turns and subagent children never see the
    settings tools, keeping the occ tool surface 1:1. *)
+(* Frontend mode switch (plugin dispatch_result mode, or
+   /mini-mode /muse-mode /opencode in the waterfall frontend):
+   (mode, session_id). The dispatch loop re-enters the requested
+   frontend on the SAME session -- one global conversation,
+   context preserved across mini/muse/opencode. *)
+let pending_frontend : (string * string) option ref = ref None
+
 let ocmini_settings_host :
     (string -> (string -> Message.json -> (string, string) result) option)
     option
@@ -4951,7 +4958,7 @@ let tui_plugin_dispatch_hook :
     ((Tui_plugin_js.dialog_request -> Json.t) ->
      string ->
      string option ->
-     string list * Json.t option * Json.t option)
+     string list * Json.t option * Json.t option * string option)
     option
     ref =
   ref None
@@ -13970,7 +13977,7 @@ let run_command args =
    mutex-serialized and seq-guarded against out-of-order frames
    from the turn thread; the cursor parks at the input insertion
    point after every paint. *)
-let mini_live_terminal ?(ocmini = false) ctx ~options session =
+let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
   match Mini.validate_options options with
   | Error message -> Mini.fail message
   | Ok () ->
@@ -14219,7 +14226,8 @@ let mini_live_terminal ?(ocmini = false) ctx ~options session =
                     Mini.ocmini_input_line ~width mini;
                     Mini.pad width
                       (Printf.sprintf
-                         "%s/%s%s \xc2\xb7 %s \xc2\xb7 %s \xc2\xb7 %s"
+                         "%s%s/%s%s \xc2\xb7 %s \xc2\xb7 %s \xc2\xb7 %s"
+                         (if muse then "muse \xc2\xb7 " else "")
                          mini.Mini.provider mini.Mini.model
                          (match mini.Mini.variant with
                           | Some v -> "#" ^ v
@@ -14604,6 +14612,14 @@ let mini_live_terminal ?(ocmini = false) ctx ~options session =
             match Ocmini_cmd.parse text with
             | Ocmini_cmd.Prompt _ -> false
             | Ocmini_cmd.Exit ->
+                exit_now := true;
+                true
+            | Ocmini_cmd.Mode_switch mode ->
+                pending_frontend :=
+                  Some
+                    ( mode,
+                      (Mini_live.engine_state engine).Mini_live.mini
+                        .Mini.session.Session.id );
                 exit_now := true;
                 true
             | Ocmini_cmd.Help ->
@@ -15848,7 +15864,7 @@ let mini_live_terminal ?(ocmini = false) ctx ~options session =
 
 let ocmini_mode = ref false
 
-let mini_command ?(ocmini = false) args =
+let mini_command ?(ocmini = false) ?(muse = false) args =
   if has_help args then begin
     print_string mini_help;
     0
@@ -15912,8 +15928,12 @@ let mini_command ?(ocmini = false) args =
                       directory; model/agent selection stored on the
                       session carries over (flags still override,
                       applied to options below). *)
+                   let global_id =
+                     Option.value (value_of parsed "--session")
+                       ~default:"ses_ocmini"
+                   in
                    let session =
-                     match Session_store.get ctx.store "ses_ocmini" with
+                     match Session_store.get ctx.store global_id with
                      | Some session -> session
                      | None ->
                          Session_store.put ctx.store
@@ -15923,7 +15943,7 @@ let mini_command ?(ocmini = false) args =
                                   Session.directory = Sys.getcwd ();
                                   workspaceID = None;
                                 }
-                              ~title:"ocmini" "ses_ocmini")
+                              ~title:"ocmini" global_id)
                    in
                    session.Session.location <-
                      {
@@ -16082,7 +16102,7 @@ let mini_command ?(ocmini = false) args =
                    mini_config ~flag_replay ~flag_replay_limit:replay_limit
                in
                let code =
-                 mini_live_terminal ~ocmini ctx ~options session
+                 mini_live_terminal ~ocmini ~muse ctx ~options session
                in
                persist_session ctx session;
                close_context ctx;
@@ -17589,7 +17609,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                 (fun () ->
                   match !tui_plugin_dispatch_hook with
                   | Some dispatch -> dispatch on_dialog id input
-                  | None -> ([], None, None)));
+                  | None -> ([], None, None, None)));
           on_service_restart =
             (fun () ->
               match
@@ -17789,6 +17809,10 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
   in
   persist_session ctx !current_session;
   if !current_session != session then persist_session ctx session;
+  (match Tui_wiring.take_pending_mode () with
+   | Some mode ->
+       pending_frontend := Some (mode, !current_session.Session.id)
+   | None -> ());
   close_context ctx;
   code
 
@@ -25514,7 +25538,7 @@ let () =
             tui_plugin_hosts None
         in
         match host with
-        | None -> ([], None, None)
+        | None -> ([], None, None, None)
         | Some loaded -> (
             match
               Tui_plugin_js.dispatch ~on_dialog loaded ~id ?input ()
@@ -25524,8 +25548,9 @@ let () =
                     (fun (toast : Tui_plugin_js.toast) -> toast.message)
                     toasts,
                   loaded.pending_theme,
-                  loaded.pending_layout )
-            | Error message -> ([ message ], None, None)));
+                  loaded.pending_layout,
+                  loaded.pending_mode )
+            | Error message -> ([ message ], None, None, None)));
   plugin_action_hook :=
     Some
       (fun ctx command ->
@@ -29310,7 +29335,7 @@ let rec run argv =
    | [] -> ());
   match Array.to_list argv with
   | [] -> 1
-  | [ _ ] -> guard (fun () -> root_command [])
+  | [ _ ] -> guard (fun () -> frontend_loop (root_command []))
   | _ :: args -> guard (fun () -> dispatch_with_precheck dispatch args)
 
 and ocmini_run argv =
@@ -29324,9 +29349,26 @@ and ocmini_run argv =
   | [] -> 1
   | a0 :: args -> run (Array.of_list (a0 :: "mini" :: args))
 
+and frontend_loop code =
+  match !pending_frontend with
+  | None -> code
+  | Some (mode, session_id) ->
+      pending_frontend := None;
+      let code =
+        match mode with
+        | "mini" ->
+            mini_command ~ocmini:true [ "--session"; session_id ]
+        | "muse" ->
+            mini_command ~ocmini:true ~muse:true
+              [ "--session"; session_id ]
+        | _ -> root_command [ "--session"; session_id ]
+      in
+      frontend_loop code
+
 and dispatch = function
   | "run" :: rest -> run_command rest
-  | "mini" :: rest -> mini_command ~ocmini:!ocmini_mode rest
+  | "mini" :: rest ->
+      frontend_loop (mini_command ~ocmini:!ocmini_mode rest)
   | "auth" :: rest -> auth_command rest
   | "login" :: rest ->
       auth_login_command ~help:login_help ~command:"opencode login" rest
@@ -29345,4 +29387,4 @@ and dispatch = function
   | "reload" :: rest -> reload_command rest
   | "machine" :: rest -> machine_command rest
   | "pair" :: rest -> pair_command rest
-  | rest -> root_command rest
+  | rest -> frontend_loop (root_command rest)

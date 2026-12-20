@@ -146,3 +146,10 @@ be namespaced (e.g. `/splitview`, `/opencode` to return to
 the original layout) so they never clash with built-ins. In the OCaml SDK this is the `run_layout`
 field of `tui_command`. See `plugins/split-view/` for a
 complete independent plugin using both.
+A TUI plugin command may also request a frontend mode switch in
+`dispatch_result`: `{"mode": "mini" | "muse" | "opencode"}`.
+The host exits the current frontend and re-enters the requested
+one on the same session (one global conversation, context
+preserved); `/opencode` in the waterfall frontend switches
+back. In the OCaml SDK this is the `run_mode` field of
+`tui_command`. See `plugins/muse-mode/` and `plugins/ocmini/`.

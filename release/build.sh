@@ -112,9 +112,9 @@ if [ "$os" = "linux" ]; then
     # is overridden by the executable's own (link_flags (:include
     # ...)) and silently stopped applying in 0.1.77, growing the
     # stripped asset from ~22MB to ~30.5MB.
-    OCC_NO_EXPORT_DYNAMIC=1 dune build --profile release bin/main.exe sqrequest/sqrequest.exe ocmini/ocmini_main.exe
+    OCC_NO_EXPORT_DYNAMIC=1 dune build --profile release bin/main.exe sqrequest/sqrequest.exe
 else
-    dune build --profile release bin/main.exe sqrequest/sqrequest.exe ocmini/ocmini_main.exe
+    dune build --profile release bin/main.exe sqrequest/sqrequest.exe
 fi
 binary="$ROOT/_build/default/bin/main.exe"
 if [ ! -f "$binary" ]; then
@@ -125,13 +125,8 @@ fi
 # fetch host (0.1.13: system needs no Bun/Node). Shipped next to
 # the main binary; transport auto-discovery finds it there.
 sq_binary="$ROOT/_build/default/sqrequest/sqrequest.exe"
-# ocmini: standalone minimal frontend (voice-rehearsal), separate
-# program like sqrequest; shipped as its own asset ocmini-<target>.
-ocmini_binary="$ROOT/_build/default/ocmini/ocmini_main.exe"
-if [ ! -f "$ocmini_binary" ]; then
-    echo "Error: built ocmini not found at $ocmini_binary" >&2
-    exit 1
-fi
+# ocmini is now an independent plugin (plugins/ocmini); no
+# separate ocmini binary/asset is shipped.
 if [ ! -f "$sq_binary" ]; then
     echo "Error: built sqrequest not found at $sq_binary" >&2
     exit 1
@@ -145,7 +140,7 @@ fi
 # Ubuntu 22.04: the 2.31 shims in lib/pty_stubs.c are x86_64-only).
 GLIBC_FLOOR="${GLIBC_FLOOR:-2.31}"
 if [ "$os" = "linux" ] && command -v objdump >/dev/null 2>&1; then
-    for check_binary in "$binary" "$sq_binary" "$ocmini_binary"; do
+    for check_binary in "$binary" "$sq_binary"; do
         max_glibc=$(objdump -T "$check_binary" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1)
         if [ -n "$max_glibc" ]; then
             echo "Max GLIBC symbol version ($(basename "$check_binary")): $max_glibc"
@@ -174,12 +169,6 @@ if [ "$os" = "windows" ]; then
 fi
 cp "$sq_binary" "$stage/package/bin/$sq_installed"
 chmod 755 "$stage/package/bin/$sq_installed"
-ocmini_installed="ocmini"
-if [ "$os" = "windows" ]; then
-    ocmini_installed="ocmini.exe"
-fi
-cp "$ocmini_binary" "$stage/package/bin/$ocmini_installed"
-chmod 755 "$stage/package/bin/$ocmini_installed"
 # Web UI bundle (serve mode): ship beside the binary as web/ when
 # a bundle is available (OPENCODE_WEB_DIR or ./web in the repo).
 # The same bundle is embedded in the binary (lib/web_bundle.ml,
@@ -223,7 +212,7 @@ if [ "$os" = "linux" ]; then
         objcopy --only-keep-debug "$stage/package/bin/$sq_installed" \
             "$OUT_DIR/$sq_debug_file"
     fi
-    for strip_binary in "$stage/package/bin/$installed_binary" "$stage/package/bin/$sq_installed" "$stage/package/bin/$ocmini_installed"; do
+    for strip_binary in "$stage/package/bin/$installed_binary" "$stage/package/bin/$sq_installed"; do
         before=$(file_size "$strip_binary")
         strip --strip-all "$strip_binary"
         after=$(file_size "$strip_binary")
@@ -236,7 +225,7 @@ if [ "$os" = "linux" ]; then
 elif command -v strip >/dev/null 2>&1; then
     # Non-Linux targets: strip with the host strip; flag spelling
     # differs (darwin), so this stays best-effort with a warning.
-    for strip_binary in "$stage/package/bin/$installed_binary" "$stage/package/bin/$sq_installed" "$stage/package/bin/$ocmini_installed"; do
+    for strip_binary in "$stage/package/bin/$installed_binary" "$stage/package/bin/$sq_installed"; do
         before=$(file_size "$strip_binary")
         strip "$strip_binary" 2>/dev/null || echo "Warning: strip failed for $strip_binary" >&2
         after=$(file_size "$strip_binary")

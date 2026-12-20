@@ -18,6 +18,17 @@ let timing_log = Tui_util.timing_log
    then unwinds the loop *)
 exception Exit_loop
 
+(* Generic plugin frontend-mode request (dispatch_result mode):
+   "mini" | "muse" | "opencode". Set when a plugin command asks
+   to switch frontend; the run loop exits and the host re-enters
+   the requested frontend on the same session. *)
+let pending_mode : string option ref = ref None
+
+let take_pending_mode () =
+  let mode = !pending_mode in
+  pending_mode := None;
+  mode
+
 (* --- snapshot data fed to Tui_app --- *)
 
 type data = {
@@ -1312,8 +1323,8 @@ type hooks = {
     (Tui_plugin_js.dialog_request -> Json.t) ->
     string ->
     string option ->
-    string list * Json.t option * Json.t option;
-  (* toasts, theme request, layout request *)
+    string list * Json.t option * Json.t option * string option;
+  (* toasts, theme request, layout request, mode request *)
   on_plugin_panel_close : unit -> unit;
   (* slot re-render with the real panel-host input; returns
      fresh claim texts + focus/close/toggle events *)
@@ -1400,7 +1411,7 @@ let default_hooks =
               (Tui_feature.message_copy_text message)
         | None -> false);
     on_plugin_action = (fun _ -> Ok None);
-    on_plugin_command = (fun _ _ _ -> ([], None, None));
+    on_plugin_command = (fun _ _ _ -> ([], None, None, None));
     on_plugin_panel_close = (fun () -> ());
     on_plugin_slots = (fun _ -> ([], []));
     on_diff_source = (fun _ _ -> ([], None));
@@ -3290,29 +3301,8 @@ let run ?agent ?model ?provider ?variant ?directory ?color_enabled
                  | None -> (rest, None)
                in
                let on_dialog = plugin_dialog_answer in
-               let toasts, theme_request, layout_request =
-                 hooks.on_plugin_command on_dialog id input
-               in
-               (* Generic plugin layout request (dispatch_result
-                  layout): split/close/focus a second session
-                  pane; focus swaps through Activate_session. *)
-               (match layout_request with
-                | Some request ->
-                    let next, action =
-                      Tui_app.apply_layout_request !state request
-                    in
-                    state := next;
-                    (match action with
-                     | Tui_app.Activate_session session_id -> (
-                         match
-                           hooks.on_activate_session !state session_id
-                         with
-                         | Some session ->
-                             state :=
-                               Tui_app.switch_session !state session
-                         | None -> ())
-                     | _ -> ())
-                | None -> ());
+    string list * Json.t option * Json.t option * string option;
+  (* toasts, theme request, layout request, mode request *)
                (* Generic plugin theme request (dispatch_result
                   theme): register+apply a v1 theme document, or
                   restore the theme active before a plugin applied
