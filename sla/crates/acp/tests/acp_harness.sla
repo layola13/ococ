@@ -760,7 +760,7 @@ fn h_perm_cases(host: &AcHost) {
     fields.push(h_mf("f1", AcMsgJson::MFloat(f64_to_bits(2.0))));
     fields.push(h_mf("f2", AcMsgJson::MFloat(f64_to_bits(0.25))));
     fields.push(h_mf("f3", AcMsgJson::MFloat(f64_to_bits(10000000000000000.0))));
-    fields.push(h_mf("f4", AcMsgJson::MFloat(f64_to_bits(0.0 - 0.0))));
+    fields.push(h_mf("f4", AcMsgJson::MFloat(9223372036854775808)));
     fields.push(h_mf("s", h_ms("x")));
     let arr_items: Vec<AcMsgJson> = Vec::new();
     arr_items.push(AcMsgJson::MInt(1));

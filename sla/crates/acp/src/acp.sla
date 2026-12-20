@@ -343,7 +343,7 @@ fn ac_sprintf_g(bits: u64) -> Str {
         let int_len: i64 = sd.d + 1;
         let i: i64 = 0;
         while i < int_len {
-            if i < sig_len { out = ac_cat(out, ac_sub(sig, i, i + 1)); }
+            if i < sig_len { out = ac_cat(out, ac_sub(sig, i, 1)); }
             else { out = ac_cat(out, ac_s("0")); };
             i = i + 1;
         }
@@ -2734,10 +2734,12 @@ struct AcTpChunkMut {
 struct AcTpUpdateResult {
     ok: bool, chunks: Vec<AcTpChunk>, next: i64, error: Str,
 }
-fn ac_tp_rev_strs(v: &Vec<Str>) -> Vec<Str> {
+// old_rev/new_rev are appended in document order (push),
+// so the chunk lines are an in-order copy, not a reverse.
+fn ac_tp_copy_strs(v: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    let i: i64 = len(v) - 1;
-    while i >= 0 { out.push(v[i]); i = i - 1; }
+    let i: i64 = 0;
+    while i < len(v) { out.push(v[i]); i = i + 1; }
     return out;
 }
 fn ac_tp_parse_update(lines: &Vec<Str>, start: i64, end_: i64,
@@ -2888,8 +2890,8 @@ fn ac_tp_parse_update(lines: &Vec<Str>, start: i64, end_: i64,
     let i: i64 = len(chunks) - 1;
     while i >= 0 {
         out.push(AcTpChunk {
-            old_lines: ac_tp_rev_strs(&chunks[i].old_rev),
-            new_lines: ac_tp_rev_strs(&chunks[i].new_rev),
+            old_lines: ac_tp_copy_strs(&chunks[i].old_rev),
+            new_lines: ac_tp_copy_strs(&chunks[i].new_rev),
             change_context: chunks[i].context,
             end_of_file: chunks[i].eof,
         });
