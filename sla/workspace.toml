@@ -184,4 +184,5 @@ members = [
     "skill_builtins",
     "mini",
     "tui_screens",
+    "provider_anthropic",
 ]
