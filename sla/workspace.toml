@@ -144,4 +144,5 @@ members = [
     "protocol",
     "release",
     "session_runner",
+    "simulated_provider",
 ]
