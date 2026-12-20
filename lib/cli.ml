@@ -29540,8 +29540,7 @@ let proxy_prepare argv =
   | a0 :: args -> (
       match Proxy_flag.extract args with
       | Error _ as e -> e
-      | Ok (args, None) -> Ok (Array.of_list (a0 :: args))
-      | Ok (args, Some mode) ->
+      | Ok (args, mode) ->
           let rec informational = function
             | [] | "--" :: _ -> false
             | arg :: _
@@ -29555,9 +29554,18 @@ let proxy_prepare argv =
           in
           if informational args then Ok (Array.of_list (a0 :: args))
           else
-            match Proxy_flag.apply mode with
-            | Ok () -> Ok (Array.of_list (a0 :: args))
-            | Error _ as e -> e)
+            match mode with
+            | None ->
+                (* Normal entry: a saved sing-box config is never
+                   loaded, and proxy variables left pointing at
+                   its dead mixed port are dropped so a turned-
+                   back --proxy setup cannot break free models. *)
+                Proxy_flag.sanitize_residual ();
+                Ok (Array.of_list (a0 :: args))
+            | Some mode -> (
+                match Proxy_flag.apply mode with
+                | Ok () -> Ok (Array.of_list (a0 :: args))
+                | Error _ as e -> e))
 
 let rec run argv =
   Printexc.record_backtrace true;

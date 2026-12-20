@@ -220,4 +220,59 @@ let () =
      | Proxy_flag.Package_manager [ "brew"; "install"; "sing-box" ] ->
          true
      | _ -> false);
+  (* residual saved config must not break normal entry: proxy
+     variables pointing at its dead mixed port are dropped,
+     unrelated variables and a listening port are untouched *)
+  let saved_config = Filename.temp_file "proxyflag-singbox" ".json" in
+  let write_saved port =
+    let oc = open_out saved_config in
+    Printf.fprintf oc
+      {|{"inbounds":[{"type":"mixed","listen":"127.0.0.1","listen_port":%d}]}|}
+      port;
+    close_out oc
+  in
+  Unix.putenv "SINGBOX_CONFIG" saved_config;
+  let dead_sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+  Unix.bind dead_sock (Unix.ADDR_INET (Unix.inet_addr_loopback, 0));
+  let dead_port =
+    match Unix.getsockname dead_sock with
+    | Unix.ADDR_INET (_, port) -> port
+    | _ -> 0
+  in
+  Unix.close dead_sock;
+  write_saved dead_port;
+  Unix.putenv "HTTPS_PROXY"
+    (Printf.sprintf "http://127.0.0.1:%d" dead_port);
+  Unix.putenv "all_proxy"
+    (Printf.sprintf "socks5h://localhost:%d" dead_port);
+  Unix.putenv "HTTP_PROXY" "http://127.0.0.1:9999";
+  Proxy_flag.sanitize_residual ();
+  check "residual dead HTTPS_PROXY cleared"
+    (Sys.getenv_opt "HTTPS_PROXY" = None);
+  check "residual dead all_proxy cleared"
+    (Sys.getenv_opt "all_proxy" = None);
+  check "unrelated proxy kept"
+    (Sys.getenv_opt "HTTP_PROXY" = Some "http://127.0.0.1:9999");
+  let live_sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+  Unix.bind live_sock (Unix.ADDR_INET (Unix.inet_addr_loopback, 0));
+  Unix.listen live_sock 1;
+  let live_port =
+    match Unix.getsockname live_sock with
+    | Unix.ADDR_INET (_, port) -> port
+    | _ -> 0
+  in
+  write_saved live_port;
+  Unix.putenv "HTTPS_PROXY"
+    (Printf.sprintf "http://127.0.0.1:%d" live_port);
+  Proxy_flag.sanitize_residual ();
+  check "listening sing-box proxy kept"
+    (Sys.getenv_opt "HTTPS_PROXY"
+     = Some (Printf.sprintf "http://127.0.0.1:%d" live_port));
+  Unix.close live_sock;
+  Unix.putenv "SINGBOX_CONFIG" "/nonexistent/proxyflag/sing-box.json";
+  Proxy_flag.sanitize_residual ();
+  check "no saved config keeps env"
+    (Sys.getenv_opt "HTTPS_PROXY"
+     = Some (Printf.sprintf "http://127.0.0.1:%d" live_port));
+  Sys.remove saved_config;
   print_endline "test_proxyflag ok"

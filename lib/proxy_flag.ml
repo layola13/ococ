@@ -1154,10 +1154,55 @@ let system_proxy_connectable () =
       | Some (host, port) -> tcp_connectable host port
       | None -> false)
 
-let unset_all_proxy_env () =
-  List.iter unset_env
-    [ "http_proxy"; "https_proxy"; "all_proxy"; "HTTP_PROXY";
-      "HTTPS_PROXY"; "ALL_PROXY" ]
+let proxy_env_names =
+  [ "http_proxy"; "https_proxy"; "all_proxy"; "HTTP_PROXY";
+    "HTTPS_PROXY"; "ALL_PROXY" ]
+
+let unset_all_proxy_env () = List.iter unset_env proxy_env_names
+
+(* Residual-config guard (0.1.148 report): a --proxy run that
+   saved sing-box.json but was turned back because sing-box is
+   not installed must not break later normal entry. The saved
+   config alone is never loaded without --proxy, but proxy
+   variables left pointing at its mixed port (exported in the
+   shell, or inherited by a long-lived service) send every
+   request to a dead port and free models hang/fail. When the
+   saved config's port has no listener, drop exactly the proxy
+   variables that point at that loopback port; a running
+   sing-box (port listening) and unrelated proxy variables are
+   untouched. Values are never printed (they may carry
+   credentials), only the port. *)
+let sanitize_residual () =
+  match existing_config () with
+  | None -> ()
+  | Some config -> (
+      match port_of_config config with
+      | None -> ()
+      | Some port ->
+          if not (port_listening port) then begin
+            let cleared = ref false in
+            List.iter
+              (fun name ->
+                match Sys.getenv_opt name with
+                | Some value -> (
+                    match proxy_host_port (String.trim value) with
+                    | Some (host, p)
+                      when p = port
+                           && List.mem host
+                                [ "127.0.0.1"; "localhost"; "::1" ] ->
+                        unset_env name;
+                        cleared := true
+                    | _ -> ())
+                | None -> ())
+              proxy_env_names;
+            if !cleared then
+              prerr_endline
+                (Printf.sprintf
+                   "[proxy] 已保存的 sing-box 未运行 (127.0.0.1:%d \
+                    无监听)，已忽略指向它的残留代理变量。\
+                    运行 --proxy 可启动 sing-box。"
+                   port)
+          end)
 
 let prompt_choice ~default options =
   List.iter
@@ -1315,6 +1360,11 @@ let system_flow ~bin ~existing =
       is missing, ensure_sing_box asks (y/n) whether to
       install it now and continue with that config. *)
 let apply_auto () =
+  (* A dead residual proxy must not pose as the system proxy:
+     clear it first so a saved config goes straight to the
+     start/install flow instead of the unreachable-system
+     branch. *)
+  sanitize_residual ();
   let bin = find_sing_box () in
   let existing = existing_config () in
   if system_proxy_present () then
