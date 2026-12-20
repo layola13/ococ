@@ -180,4 +180,5 @@ members = [
   "server_seed",
   "provider_cohere",
   "embedding",
+    "skill_builtins",
 ]
