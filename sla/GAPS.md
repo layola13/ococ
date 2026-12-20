@@ -6092,3 +6092,79 @@ step 400 yields the transparent color where OCaml
 Tui_theme.hue_get (List.assoc) raises Not_found. The
 built-in default theme always carries step 400, so this
 is unobservable through mini_theme.
+## AE7-config_load-1. fn-size guard raised in runner (AE7 config_load)
+
+run_config_load_objdiff.sh passes --fn-size-error 200000
+(and SA_MAX_SOURCE_BYTES=268435456) for this crate only:
+the imported config/global_paths/config_discovery/
+project_id crates plus JsonT/CfgInfo by-value deep-copy
+glue inline past the default per-function limit at many
+sites. Whole and object modes both build with the raised
+guard; no other crate's runner is affected.
+
+## AE7-config_load-2. host faces injected via ClWorld (AE7 config_load)
+
+The environment is a Vec<EnvPair> table (first match
+wins), the filesystem a scripted file table (present
+content / missing / named Unix error), the cwd an
+explicit string feeding Config_discovery.normalize
+(cd_normalize_from), and Project_id.resolve a scripted
+project_id string. The oracle runs the real module
+against a real /tmp/ae7-cl fixture tree and the real
+Project_id.resolve of a non-git start directory
+(sha1 of "directory:" ^ start, mirrored in the harness
+via pi_sha1_hex); git-checkout project ids (origin
+remote / cached id / root commit) are the project_id
+crate's surface, not re-verified here. The default
+getenv (Sys.getenv_opt) is not wired: every entry point
+takes the world table, matching the explicit-getenv
+form of the original.
+
+## AE7-config_load-3. read_file_safe re-raise as raised field (AE7 config_load)
+
+read_file_safe's re-raised Sys_error ("path: message"
+for Unix errors other than ENOENT/ENOTDIR/EACCES/EPERM)
+surfaces as raised/raise_msg fields on the load_file /
+load_directory / load results instead of an actual
+raise; the first such error in the original's
+evaluation order (managed, global, explicit, direct,
+project, content, overlay) is the one reported, and
+the differential pins the EISDIR directory-as-file
+case in both load_file and load. Partial entries /
+diagnostics accumulated before the raise are not
+returned (the original's exception discards them too).
+read_file (the {file:} substitution read) keeps the
+original's any-failure-is-empty behavior.
+
+## AE7-config_load-4. entries carry info_idx into a holder (AE7 config_load)
+
+ClEntry stores info_idx into a sibling Vec<CfgInfo>
+(-1 for Directory) instead of an inline Config.t, so
+entry lists never push-copy a built config. Managed
+policies/settings and withhold append their
+policies-only / policies-cleared infos to the holder;
+the merged config is appended last (config_idx).
+Observable entry order, info contents, diagnostics
+and references are unchanged.
+
+## AE7-config_load-5. diagnostics append order (AE7 config_load)
+
+normalize_legacy's diagnostics ref (prepend +
+List.rev) becomes an append-order Vec<CfgDiagnostic>;
+the agents/providers deep-schema snapshot/restore
+sites truncate to the snapshot length, the same
+observable order. OCaml right-to-left evaluation is
+mirrored where it is observable (skills paths/urls
+diagnose urls first).
+
+## AE7-config_load-6. float leaves on bits (AE7 config_load)
+
+float_of_string_opt is cfg_float_of_string_bits (the
+full OCaml grammar); Float.is_integer is evaluated on
+the IEEE bits; the `value = Float.floor value` sites
+(experimental.mcp_timeout) keep infinity exactly as
+the original. int_of_float truncations (model limit,
+canonical duration millis) use the native f64->i64
+conversion; overflow behavior for absurd magnitudes
+(> 2^63) follows the hardware conversion on both
+sides and is not separately pinned.

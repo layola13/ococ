@@ -169,6 +169,7 @@ members = [
   "provider_plugins",
   "provider_gemini",
   "config",
+  "config_load",
   "tui_themes",
   "message_json",
   "ai_http_runtime",
