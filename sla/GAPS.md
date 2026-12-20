@@ -3316,3 +3316,99 @@ six dg_default_commands_N chunks brought every function
 under the guard (harness max 4880, unit ~421k SA lines).
 Behavior-neutral; shared deep-copy helpers (G9) would
 restore the original single-function shape.
+## AD3-tui_notty-1. Notty/Tui_dialog/Tui_themes/Tui_util faces
+
+lib/tui_notty.ml reaches Notty (A/I/Render/Cap/Unescape),
+Tui_dialog, Tui_themes.ansi_to_rgba and
+Tui_util.utf8_sanitize/map_tail/grapheme_width/
+clamp_terminal_size, none of which are crates yet (Tui
+itself comes from the ported tui crate). The SLA port
+mirrors them locally in sla/crates/tui_notty/src/
+tui_notty.sla: TnAttr carries notty's exact color/style
+ints, TnImage is normalized rows of void/text pieces
+(segment boundaries preserved so Render SGR restatements
+match), tn_render_row/tn_render_to_buffer replicate
+Operation.scan + Render.line/lines for the ansi/dumb caps
+at offset (0,0)/(0,y) (the only offsets this module
+uses), tn_unescape_decode replicates demux +
+event_of_control_code + the ESC-prefix meta rule, and
+tn_ansi_to_rgba / tn_utf8_sanitize are verbatim mirrors.
+Tui_dialog is a scripted face (TnDialogState,
+tn_dialog_step/global_step/command_palette/render_lines):
+key/action/leader_state/global_action shapes and
+leader_commands + global_step are verbatim from
+lib/tui_dialog.ml, step/render_lines are the deterministic
+stub semantics (fixed alpha/beta/gamma options) that the
+oracle's tui_dialog_stub.ml implements identically. The
+oracle drives the real lib/tui_notty.ml + real
+lib/tui.ml/lib/tui_theme.ml/lib/tui_util.ml + real Notty
+(toolchain) over message/session/tui_themes/tui_dialog/
+notty_unix/term_restore stub faces. When notty/tui_dialog
+land as crates, delete the mirrors and align.
+
+## AD3-tui_notty-2. Host surfaces injected
+
+TnHost carries every host effect: environment
+(Sys.getenv_opt; the oracle sets vars with Unix.putenv,
+"" for unset), stdout Unix.write (every call logged;
+chunking/zero/failure knobs script partial writes),
+stdin (isatty, input_line text for the run non-tty path,
+reader read chunks + select script + clock for
+reader_event), termios tcgetattr/tcsetattr, the
+Notty_unix.Term face (size, scripted event queue with a
+failure index, winsize, Winch registration, image/cursor/
+release/refresh log), the C term_restore_install/
+set_active externals (logged, failure knobs; the oracle
+uses term_restore_stubs.c appending to TN_RESTORE_LOG),
+at_exit registration (tn_at_exit models the callback),
+on_command/on_submit callbacks (scripted results,
+logged), the Tui.create Random placeholder index, and
+the git-branch filesystem / HOME the tui crate's
+render_lines reaches. Module globals (caps state and
+mode table, line/dim caches, saved_tc, term_active,
+restore_installed) live in TnHost. The leader deadline
+and reader clock/timeout are f64 bit patterns in u64
+(G6). Not oracle-covered: reader_event EINTR (no signal
+handler in the stub face), partial/zero Unix.write
+chunking (the oracle writes to a file; /dev/full covers
+the failure path), and tcsetattr failure. A select with
+no script left reports not-ready instead of blocking.
+
+## AD3-tui_notty-3. Grapheme width and malformed UTF-8
+
+Notty.I.string segments text with its bundled grapheme
+clusterer and tty_width_hint; the mirror uses the tui
+crate's Tui_util graphemes/grapheme_width tables
+(string-width semantics). They agree on the oracle
+corpus (ASCII, CJK, combining marks, emoji presentation);
+exotic clusters (ZWJ sequences, flags, keycaps) may
+segment or measure differently. Zero-width clusters
+merge into the following cluster, matching notty's
+grapheme index. Unescape input drops malformed UTF-8
+bytes one at a time (Uutf fold resync for multi-byte
+malformed sequences may differ). The line-image cache
+evicts its oldest half where the original drops an
+unspecified Hashtbl-iteration half; cache contents are
+not observable in output. Escaping exceptions are
+raised flags where modeled inputs can reach them
+(TnColorResult for rgb_888 channel range, unreachable
+after clamp_channel; TnRunResult.raised for the run
+loop re-raise after cleanup); Notty.I.string control/
+malformed raises are unreachable through
+sanitize_segment, and quantize_sgr's int_of_string
+failure is caught inside, as in the original.
+
+## AD3-tui_notty-4. fn-size decomposition
+
+By-value TnApp/TuState/TnEvent transfers put tn_step_app
+and several harness builders over the 5000 fn-size guard
+(tn_step_app ~13k SA lines, tu_step from the tui crate
+~11.8k); step_app branch helpers mutate the cloned app
+in place and return only the action, tn_event_of_esc
+splits its CSI half, and harness sections/builders are
+split, but the remaining size is copy glue for the
+app/state/event values. Behavior-neutral; shared
+deep-copy helpers (G9) would restore the original
+single-function shapes. Native objdiff is pending bear
+SA (build-asm not run); oracle + dump-sa are the local
+evidence.
