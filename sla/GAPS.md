@@ -2884,3 +2884,50 @@ either beyond ==). Harness note: format("{}") rejects Str
 ("a value of type Str cannot be formatted with {}"), so Str
 lines print via str_print/str_println helpers. Native objdiff
 pending bear SA rerun (script ready, oracle 731 lines).
+## ADnext-schema_contracts-1. Identifier host injection + float-field bits (AD-next, schema_contracts)
+
+Message.Identifier.ascending is wall-clock + random host
+state, so sc_workspace_id_create takes the ascending suffix
+as an injected argument; the oracle stubs
+Message.Identifier.ascending (message_stub.ml) with the
+fixed 26-char suffix the harness injects. Float record
+fields are u64 bit patterns (ScTokenUsage *_bits,
+ScGoRefusal.resumes_at_ms_bits) because SLA struct fields
+and Option<f64> have no f64 in the current subset;
+sc_token_usage_total converts with f64_from_bits in the
+original evaluation order and sc_parse_iso_ms returns the
+bit pattern. OCaml optional arguments (?force_required,
+?seq) are joined Option parameters, and the
+(string * event_definition) association lists are
+Vec<ScEventEntry> with assoc/remove_assoc order preserved.
+
+## ADnext-schema_contracts-2. Json.as_int local helper caliber (AD-next, schema_contracts)
+
+The JsonT face has no as_int and json.sla must not change,
+so sc_as_int is a local helper over jsone_parse_number_bits
+plus the |f| < 2^53 integer check (same caliber as G103).
+It agrees with Json.as_int on every JSON-number raw
+(probed: asint01-asint21, sesserr status/retryAfterMs
+boundaries incl. 2e2, 200.0, 2^53). Hand-built Number raws
+that float_of_string_opt accepts but JSON never produces
+("+100", "1_00", "0x64", "nan", "inf") diverge: jsone
+rejects them (None) while the original parses them; those
+raws are excluded from the differential. A JsonT as_int
+with exact float_of_string_opt semantics would close this.
+
+## ADnext-schema_contracts-3. Json.parse via jsonm_parse (AD-next, schema_contracts)
+
+go_refusal_decode matches Json.parse's Ok/Error only, so
+the port uses jsonm_parse (Option<JsonT>), dropping the
+error record the original also discards. JSONC comments,
+trailing commas, BOM and duplicate keys (first position,
+last value) are probed in gorefusal21-gorefusal24 against
+lib Json.parse, pending the native rerun. Model_ref.parse
+is the model_ref crate's model_ref_parse (only Ok/Error
+observed); the oracle compiles the real lib/model_ref.ml.
+sc_int_of_string_opt mirrors OCaml int_of_string_opt
+(sign, 0x/0o/0b prefixes, underscores after the first
+digit; probed intparse01-intparse23) except the negative
+overflow edge: OCaml accepts -4611686018427387904
+(min_int), the helper's magnitude limit rejects it; the
+fixed-width substrings parse_iso_ms reads cannot reach it.

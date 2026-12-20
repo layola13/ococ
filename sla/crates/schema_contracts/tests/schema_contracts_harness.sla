@@ -1,0 +1,1299 @@
+// Differential harness for the schema_contracts crate.
+// Mirrors schema_contracts_oracle.ml case for case, in the
+// same order with the same input literals: the oracle drives
+// the real lib/schema_contracts.ml (+ real json/model_ref,
+// Message.Identifier.ascending stubbed to the fixed suffix
+// injected here); this side calls the SLA port. JSON inputs
+// are parsed with jsonm_parse, the JsonT face of Json.parse.
+@import "../src/schema_contracts.sla"
+
+fn h_s(s: string) -> Str { return str_from_string(s); }
+
+fn h_hex_lower_digit(n: i64) -> u8 {
+    if n < 10 { return (48 + n) as u8; };
+    return (87 + n) as u8;
+}
+
+fn h_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < sc_len(s) {
+        let c: i64 = sc_byte(s, i);
+        if c == 34 {
+            out.push(92 as u8); out.push(34 as u8);
+        } else if c == 92 {
+            out.push(92 as u8); out.push(92 as u8);
+        } else if c == 10 {
+            out.push(92 as u8); out.push(110 as u8);
+        } else if c == 13 {
+            out.push(92 as u8); out.push(114 as u8);
+        } else if c == 9 {
+            out.push(92 as u8); out.push(116 as u8);
+        } else if c >= 32 && c <= 126 {
+            out.push(c as u8);
+        } else {
+            out.push(92 as u8); out.push(120 as u8);
+            out.push(h_hex_lower_digit(c >> 4));
+            out.push(h_hex_lower_digit(c & 15));
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_out(name: string, payload: Str) {
+    let line: Str = str_cat(h_s(name), h_s(" ["));
+    line = str_cat(line, payload);
+    line = str_cat(line, h_s("]"));
+    str_println(line);
+}
+
+fn h_inp(s: string) -> Str {
+    return str_cat(str_cat(h_s("in="), h_esc(h_s(s))), h_s(" -> "));
+}
+
+fn h_j(s: string) -> JsonT {
+    let parsed: Option<JsonT> = jsonm_parse(h_s(s));
+    return match parsed {
+        Some(v) => { v },
+        None => { panic(9201); JsonT::JNull }
+    };
+}
+
+fn h_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn h_byte_str(b: i64) -> Str {
+    let v: Vec<u8> = Vec::new();
+    v.push(b as u8);
+    return str_from_vec(v);
+}
+fn h_bool(b: bool) -> Str {
+    if b { return h_s("true"); };
+    return h_s("false");
+}
+fn h_opt_str(v: Option<Str>) -> Str {
+    return match v {
+        Some(s) => { h_cat(h_s("some:"), h_esc(s)) },
+        None => { h_s("none") }
+    };
+}
+fn h_opt_int(v: Option<i64>) -> Str {
+    return match v {
+        Some(n) => { h_cat(h_s("some:"), sc_string_of_int(n)) },
+        None => { h_s("none") }
+    };
+}
+fn h_hex16(bits: u64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let shift: i64 = 60;
+    while shift >= 0 {
+        let nibble: i64 = ((bits >> (shift as u64)) & 15) as i64;
+        out.push(h_hex_lower_digit(nibble));
+        shift = shift - 4;
+    }
+    return str_from_vec(out);
+}
+fn h_float_bits(f: f64) -> Str { return h_hex16(f64_to_bits(f)); }
+fn h_opt_float(v: Option<u64>) -> Str {
+    return match v {
+        Some(bits) => { h_cat(h_s("some:"), h_hex16(bits)) },
+        None => { h_s("none") }
+    };
+}
+fn h_json(v: &JsonT) -> Str { return h_esc(jsonm_to_string(v)); }
+fn h_jr(r: Result<JsonT, Str>) -> Str {
+    return match r {
+        Ok(v) => { h_cat(h_s("ok:"), h_json(&v)) },
+        Err(e) => { h_cat(h_s("err:"), h_esc(e)) }
+    };
+}
+fn h_sr(r: Result<Str, Str>) -> Str {
+    return match r {
+        Ok(v) => { h_cat(h_s("ok:"), h_esc(v)) },
+        Err(e) => { h_cat(h_s("err:"), h_esc(e)) }
+    };
+}
+fn h_str_list(xs: Vec<Str>) -> Str {
+    let out: Str = h_s("[");
+    let i: i64 = 0;
+    while i < len(xs) {
+        if i > 0 { out = h_cat(out, h_s(";")); };
+        out = h_cat(out, h_esc(xs[i]));
+        i = i + 1;
+    }
+    return h_cat(out, h_s("]"));
+}
+fn h_target(t: ScAutomationTarget) -> Str {
+    return match t {
+        ScAutomationTarget::SessionTarget(s) => {
+            h_cat(h_cat(h_s("session("), h_esc(s)), h_s(")"))
+        },
+        ScAutomationTarget::SubagentTarget(t2) => {
+            let out: Str = h_cat(h_s("subagent("), h_esc(t2.subagent));
+            out = h_cat(out, h_s(","));
+            out = h_cat(out, h_opt_str(t2.model));
+            h_cat(out, h_s(")"))
+        }
+    };
+}
+fn h_target_r(r: Result<ScAutomationTarget, Str>) -> Str {
+    return match r {
+        Ok(t) => { h_cat(h_s("ok:"), h_target(t)) },
+        Err(e) => { h_cat(h_s("err:"), h_esc(e)) }
+    };
+}
+fn h_def(d: ScEventDefinition) -> Str {
+    let out: Str = h_esc(d.type_);
+    return match d.durable {
+        None => { h_cat(out, h_s("|eph")) },
+        Some(dur) => {
+            out = h_cat(out, h_s("|dur:"));
+            out = h_cat(out, h_esc(dur.aggregate));
+            out = h_cat(out, h_s(":"));
+            h_cat(out, sc_string_of_int(dur.version))
+        }
+    };
+}
+fn h_entries(entries: Vec<ScEventEntry>) -> Str {
+    let out: Str = h_s("[");
+    let i: i64 = 0;
+    while i < len(entries) {
+        if i > 0 { out = h_cat(out, h_s(";")); };
+        out = h_cat(out, h_esc(entries[i].key));
+        out = h_cat(out, h_s("="));
+        out = h_cat(out, h_def(entries[i].definition));
+        i = i + 1;
+    }
+    return h_cat(out, h_s("]"));
+}
+fn h_action(v: Option<ScGoAction>) -> Str {
+    return match v {
+        Some(a) => {
+            let out: Str = h_cat(h_s("some:"), h_esc(a.kind));
+            out = h_cat(out, h_s("@"));
+            h_cat(out, h_esc(a.url))
+        },
+        None => { h_s("none") }
+    };
+}
+fn h_refusal(v: Option<ScGoRefusal>) -> Str {
+    return match v {
+        None => { h_s("none") },
+        Some(r) => {
+            let out: Str = h_cat(h_s("some(ws="), h_opt_str(r.workspace));
+            out = h_cat(out, h_s(",reason="));
+            out = h_cat(out, h_opt_str(r.reason));
+            out = h_cat(out, h_s(",resumes="));
+            out = h_cat(out, h_opt_float(r.resumes_at_ms_bits));
+            out = h_cat(out, h_s(",limit="));
+            out = h_cat(out, h_opt_str(r.limit_name));
+            out = h_cat(out, h_s(",product="));
+            out = h_cat(out, h_opt_str(r.product));
+            out = h_cat(out, h_s(",source="));
+            out = h_cat(out, h_opt_str(r.source));
+            out = h_cat(out, h_s(",action="));
+            out = h_cat(out, h_action(r.action));
+            out = h_cat(out, h_s(",secondary="));
+            out = h_cat(out, h_action(r.secondary));
+            h_cat(out, h_s(")"))
+        }
+    };
+}
+fn h_opt_json(v: Option<JsonT>) -> Str {
+    return match v {
+        Some(value) => { h_cat(h_s("some:"), h_json(&value)) },
+        None => { h_s("none") }
+    };
+}
+
+
+fn h_section_0() {
+    h_out("color01", h_cat(h_inp(""), h_esc(sc_agent_color_encode(h_s("")))));
+    h_out("color02", h_cat(h_inp("red"), h_esc(sc_agent_color_encode(h_s("red")))));
+    h_out("color03", h_cat(h_inp("#ff0000"), h_esc(sc_agent_color_encode(h_s("#ff0000")))));
+    h_out("color04", h_cat(h_inp("a b\tc"), h_esc(sc_agent_color_encode(h_s("a b\tc")))));
+    h_out("color05", h_cat(h_inp("é🎨"), h_esc(sc_agent_color_encode(h_s("é🎨")))));
+    h_out("color06", h_cat(h_inp("null"), h_esc(sc_agent_color_encode(h_s("null")))));
+    h_out("hns01", h_cat(h_inp(""), h_bool(sc_has_non_space(h_s("")))));
+    h_out("hns02", h_cat(h_inp(" "), h_bool(sc_has_non_space(h_s(" ")))));
+    h_out("hns03", h_cat(h_inp("\t\n\r "), h_bool(sc_has_non_space(h_s("\t\n\r ")))));
+    h_out("hns04", h_cat(h_inp(" a"), h_bool(sc_has_non_space(h_s(" a")))));
+    h_out("hns05", h_cat(h_inp("a "), h_bool(sc_has_non_space(h_s("a ")))));
+    h_out("hns06", h_cat(h_inp(" "), h_bool(sc_has_non_space(h_s(" ")))));
+    h_out("hns07", h_cat(h_inp("x"), h_bool(sc_has_non_space(h_s("x")))));
+    h_out("hns08", h_cat(h_inp("<vt>"), h_bool(sc_has_non_space(h_byte_str(11)))));
+    h_out("hns09", h_cat(h_inp("<ff>"), h_bool(sc_has_non_space(h_byte_str(12)))));
+    h_out("modelvalid01", h_cat(h_inp("a/b"), h_bool(sc_automation_model_valid(h_s("a/b")))));
+    h_out("modelvalid02", h_cat(h_inp("a/b/c"), h_bool(sc_automation_model_valid(h_s("a/b/c")))));
+    h_out("modelvalid03", h_cat(h_inp("a/b#v"), h_bool(sc_automation_model_valid(h_s("a/b#v")))));
+    h_out("modelvalid04", h_cat(h_inp("a/b/c#v"), h_bool(sc_automation_model_valid(h_s("a/b/c#v")))));
+    h_out("modelvalid05", h_cat(h_inp(""), h_bool(sc_automation_model_valid(h_s("")))));
+    h_out("modelvalid06", h_cat(h_inp("a"), h_bool(sc_automation_model_valid(h_s("a")))));
+    h_out("modelvalid07", h_cat(h_inp("/b"), h_bool(sc_automation_model_valid(h_s("/b")))));
+    h_out("modelvalid08", h_cat(h_inp("a/"), h_bool(sc_automation_model_valid(h_s("a/")))));
+    h_out("modelvalid09", h_cat(h_inp("a/#v"), h_bool(sc_automation_model_valid(h_s("a/#v")))));
+    h_out("modelvalid10", h_cat(h_inp("a/b#"), h_bool(sc_automation_model_valid(h_s("a/b#")))));
+    h_out("modelvalid11", h_cat(h_inp("a#b/c"), h_bool(sc_automation_model_valid(h_s("a#b/c")))));
+    h_out("modelvalid12", h_cat(h_inp("a/b#v#w"), h_bool(sc_automation_model_valid(h_s("a/b#v#w")))));
+    h_out("modelvalid13", h_cat(h_inp("#a/b"), h_bool(sc_automation_model_valid(h_s("#a/b")))));
+    h_out("modelvalid14", h_cat(h_inp("a//b"), h_bool(sc_automation_model_valid(h_s("a//b")))));
+    h_out("modelvalid15", h_cat(h_inp(" / "), h_bool(sc_automation_model_valid(h_s(" / ")))));
+    h_out("modelvalid16", h_cat(h_inp("é/mé#vé"), h_bool(sc_automation_model_valid(h_s("é/mé#vé")))));
+    h_out("wsid01", h_cat(h_inp("wrk_a"), h_bool(sc_is_workspace_id(h_s("wrk_a")))));
+    h_out("wsid02", h_cat(h_inp("wrk_"), h_bool(sc_is_workspace_id(h_s("wrk_")))));
+    h_out("wsid03", h_cat(h_inp("wrk"), h_bool(sc_is_workspace_id(h_s("wrk")))));
+    h_out("wsid04", h_cat(h_inp("wrk_ab-c_d9"), h_bool(sc_is_workspace_id(h_s("wrk_ab-c_d9")))));
+    h_out("wsid05", h_cat(h_inp("wrk_a b"), h_bool(sc_is_workspace_id(h_s("wrk_a b")))));
+    h_out("wsid06", h_cat(h_inp("wrk_a.b"), h_bool(sc_is_workspace_id(h_s("wrk_a.b")))));
+    h_out("wsid07", h_cat(h_inp("WRK_abc"), h_bool(sc_is_workspace_id(h_s("WRK_abc")))));
+    h_out("wsid08", h_cat(h_inp("wrk_é"), h_bool(sc_is_workspace_id(h_s("wrk_é")))));
+    h_out("wsid09", h_cat(h_inp("xwrk_abc"), h_bool(sc_is_workspace_id(h_s("xwrk_abc")))));
+}
+
+fn h_section_1() {
+    h_out("wsid10", h_cat(h_inp("wrk__"), h_bool(sc_is_workspace_id(h_s("wrk__")))));
+    h_out("wsid11", h_cat(h_inp("wrk_-"), h_bool(sc_is_workspace_id(h_s("wrk_-")))));
+    h_out("wsid12", h_cat(h_inp(""), h_bool(sc_is_workspace_id(h_s("")))));
+    h_out("wsid13", h_cat(h_inp("wrk_a/b"), h_bool(sc_is_workspace_id(h_s("wrk_a/b")))));
+    h_out("wscreate01", h_esc(sc_workspace_id_create(h_s("0123456789abABCDEFGHIJKLMN"))));
+    let jin_atarget01: JsonT = h_j("{\"session\":\"s1\"}");
+    h_out("atarget01", h_cat(h_inp("{\"session\":\"s1\"}"), h_target_r(sc_automation_target_decode(&jin_atarget01))));
+    let jin_atarget02: JsonT = h_j("{\"session\":\"\"}");
+    h_out("atarget02", h_cat(h_inp("{\"session\":\"\"}"), h_target_r(sc_automation_target_decode(&jin_atarget02))));
+    let jin_atarget03: JsonT = h_j("{\"session\":1}");
+    h_out("atarget03", h_cat(h_inp("{\"session\":1}"), h_target_r(sc_automation_target_decode(&jin_atarget03))));
+    let jin_atarget04: JsonT = h_j("{\"session\":\"s\",\"extra\":1}");
+    h_out("atarget04", h_cat(h_inp("{\"session\":\"s\",\"extra\":1}"), h_target_r(sc_automation_target_decode(&jin_atarget04))));
+    let jin_atarget05: JsonT = h_j("{\"session\":\"s\",\"model\":\"a/b\"}");
+    h_out("atarget05", h_cat(h_inp("{\"session\":\"s\",\"model\":\"a/b\"}"), h_target_r(sc_automation_target_decode(&jin_atarget05))));
+    let jin_atarget06: JsonT = h_j("{\"subagent\":\"bot\"}");
+    h_out("atarget06", h_cat(h_inp("{\"subagent\":\"bot\"}"), h_target_r(sc_automation_target_decode(&jin_atarget06))));
+    let jin_atarget07: JsonT = h_j("{\"subagent\":\"bot\",\"model\":\"a/b\"}");
+    h_out("atarget07", h_cat(h_inp("{\"subagent\":\"bot\",\"model\":\"a/b\"}"), h_target_r(sc_automation_target_decode(&jin_atarget07))));
+    let jin_atarget08: JsonT = h_j("{\"subagent\":\"bot\",\"model\":\"a/b#v\"}");
+    h_out("atarget08", h_cat(h_inp("{\"subagent\":\"bot\",\"model\":\"a/b#v\"}"), h_target_r(sc_automation_target_decode(&jin_atarget08))));
+    let jin_atarget09: JsonT = h_j("{\"subagent\":\"bot\",\"model\":\"bad\"}");
+    h_out("atarget09", h_cat(h_inp("{\"subagent\":\"bot\",\"model\":\"bad\"}"), h_target_r(sc_automation_target_decode(&jin_atarget09))));
+    let jin_atarget10: JsonT = h_j("{\"subagent\":\"bot\",\"model\":\"\"}");
+    h_out("atarget10", h_cat(h_inp("{\"subagent\":\"bot\",\"model\":\"\"}"), h_target_r(sc_automation_target_decode(&jin_atarget10))));
+    let jin_atarget11: JsonT = h_j("{\"subagent\":\"bot\",\"model\":null}");
+    h_out("atarget11", h_cat(h_inp("{\"subagent\":\"bot\",\"model\":null}"), h_target_r(sc_automation_target_decode(&jin_atarget11))));
+    let jin_atarget12: JsonT = h_j("{\"subagent\":\"bot\",\"model\":3}");
+    h_out("atarget12", h_cat(h_inp("{\"subagent\":\"bot\",\"model\":3}"), h_target_r(sc_automation_target_decode(&jin_atarget12))));
+    let jin_atarget13: JsonT = h_j("{\"subagent\":\"\"}");
+    h_out("atarget13", h_cat(h_inp("{\"subagent\":\"\"}"), h_target_r(sc_automation_target_decode(&jin_atarget13))));
+    let jin_atarget14: JsonT = h_j("{\"subagent\":\"bot\",\"session\":\"s\"}");
+    h_out("atarget14", h_cat(h_inp("{\"subagent\":\"bot\",\"session\":\"s\"}"), h_target_r(sc_automation_target_decode(&jin_atarget14))));
+    let jin_atarget15: JsonT = h_j("{\"subagent\":\"bot\",\"x\":1}");
+    h_out("atarget15", h_cat(h_inp("{\"subagent\":\"bot\",\"x\":1}"), h_target_r(sc_automation_target_decode(&jin_atarget15))));
+    let jin_atarget16: JsonT = h_j("{}");
+    h_out("atarget16", h_cat(h_inp("{}"), h_target_r(sc_automation_target_decode(&jin_atarget16))));
+    let jin_atarget17: JsonT = h_j("[]");
+    h_out("atarget17", h_cat(h_inp("[]"), h_target_r(sc_automation_target_decode(&jin_atarget17))));
+    let jin_atarget18: JsonT = h_j("\"session\"");
+    h_out("atarget18", h_cat(h_inp("\"session\""), h_target_r(sc_automation_target_decode(&jin_atarget18))));
+    let jin_atarget19: JsonT = h_j("null");
+    h_out("atarget19", h_cat(h_inp("null"), h_target_r(sc_automation_target_decode(&jin_atarget19))));
+    let jin_atarget20: JsonT = h_j("42");
+    h_out("atarget20", h_cat(h_inp("42"), h_target_r(sc_automation_target_decode(&jin_atarget20))));
+    let jin_atarget21: JsonT = h_j("true");
+    h_out("atarget21", h_cat(h_inp("true"), h_target_r(sc_automation_target_decode(&jin_atarget21))));
+    let jin_atarget22: JsonT = h_j("{\"subagent\":\" bot \",\"model\":\"a/b/c\"}");
+    h_out("atarget22", h_cat(h_inp("{\"subagent\":\" bot \",\"model\":\"a/b/c\"}"), h_target_r(sc_automation_target_decode(&jin_atarget22))));
+    let jin_atarget23: JsonT = h_j("{\"session\":\"s\",\"session\":\"t\"}");
+    h_out("atarget23", h_cat(h_inp("{\"session\":\"s\",\"session\":\"t\"}"), h_target_r(sc_automation_target_decode(&jin_atarget23))));
+    let jin_atarget24: JsonT = h_j("{\"subagent\":\"b\",\"model\":\"a/b\",\"model\":\"bad\"}");
+    h_out("atarget24", h_cat(h_inp("{\"subagent\":\"b\",\"model\":\"a/b\",\"model\":\"bad\"}"), h_target_r(sc_automation_target_decode(&jin_atarget24))));
+    let jv_atargetenc01: JsonT = sc_automation_target_encode(ScAutomationTarget::SessionTarget(h_s("s1")));
+    h_out("atargetenc01", h_json(&jv_atargetenc01));
+    let jv_atargetenc02: JsonT = sc_automation_target_encode(ScAutomationTarget::SessionTarget(h_s("")));
+    h_out("atargetenc02", h_json(&jv_atargetenc02));
+    let jv_atargetenc03: JsonT = sc_automation_target_encode(ScAutomationTarget::SubagentTarget(ScSubagentTarget { subagent: h_s("bot"), model: None }));
+    h_out("atargetenc03", h_json(&jv_atargetenc03));
+    let jv_atargetenc04: JsonT = sc_automation_target_encode(ScAutomationTarget::SubagentTarget(ScSubagentTarget { subagent: h_s("bot"), model: Some(h_s("a/b#v")) }));
+    h_out("atargetenc04", h_json(&jv_atargetenc04));
+    let jv_atargetenc05: JsonT = sc_automation_target_encode(ScAutomationTarget::SubagentTarget(ScSubagentTarget { subagent: h_s(""), model: Some(h_s("")) }));
+    h_out("atargetenc05", h_json(&jv_atargetenc05));
+    let jin_trigenc01: JsonT = h_j("{\"type\":\"event\",\"args\":null}");
+    let jv_trigenc01: JsonT = sc_automation_trigger_encode(&jin_trigenc01);
+    h_out("trigenc01", h_cat(h_inp("{\"type\":\"event\",\"args\":null}"), h_json(&jv_trigenc01)));
+    let jin_trigenc02: JsonT = h_j("{\"a\":null,\"b\":1,\"c\":null}");
+    let jv_trigenc02: JsonT = sc_automation_trigger_encode(&jin_trigenc02);
+    h_out("trigenc02", h_cat(h_inp("{\"a\":null,\"b\":1,\"c\":null}"), h_json(&jv_trigenc02)));
+    let jin_trigenc03: JsonT = h_j("{\"a\":{\"b\":null}}");
+    let jv_trigenc03: JsonT = sc_automation_trigger_encode(&jin_trigenc03);
+    h_out("trigenc03", h_cat(h_inp("{\"a\":{\"b\":null}}"), h_json(&jv_trigenc03)));
+    let jin_trigenc04: JsonT = h_j("{}");
+    let jv_trigenc04: JsonT = sc_automation_trigger_encode(&jin_trigenc04);
+    h_out("trigenc04", h_cat(h_inp("{}"), h_json(&jv_trigenc04)));
+    let jin_trigenc05: JsonT = h_j("[]");
+    let jv_trigenc05: JsonT = sc_automation_trigger_encode(&jin_trigenc05);
+    h_out("trigenc05", h_cat(h_inp("[]"), h_json(&jv_trigenc05)));
+    let jin_trigenc06: JsonT = h_j("\"x\"");
+    let jv_trigenc06: JsonT = sc_automation_trigger_encode(&jin_trigenc06);
+    h_out("trigenc06", h_cat(h_inp("\"x\""), h_json(&jv_trigenc06)));
+}
+
+fn h_section_2() {
+    let jin_trigenc07: JsonT = h_j("null");
+    let jv_trigenc07: JsonT = sc_automation_trigger_encode(&jin_trigenc07);
+    h_out("trigenc07", h_cat(h_inp("null"), h_json(&jv_trigenc07)));
+    let jin_trigenc08: JsonT = h_j("3");
+    let jv_trigenc08: JsonT = sc_automation_trigger_encode(&jin_trigenc08);
+    h_out("trigenc08", h_cat(h_inp("3"), h_json(&jv_trigenc08)));
+    let jin_trigenc09: JsonT = h_j("{\"a\":false,\"b\":0,\"c\":\"\"}");
+    let jv_trigenc09: JsonT = sc_automation_trigger_encode(&jin_trigenc09);
+    h_out("trigenc09", h_cat(h_inp("{\"a\":false,\"b\":0,\"c\":\"\"}"), h_json(&jv_trigenc09)));
+    let jin_trigenc10: JsonT = h_j("{\"a\":null,\"a\":2}");
+    let jv_trigenc10: JsonT = sc_automation_trigger_encode(&jin_trigenc10);
+    h_out("trigenc10", h_cat(h_inp("{\"a\":null,\"a\":2}"), h_json(&jv_trigenc10)));
+    let jin_trigdec01: JsonT = h_j("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\"}");
+    h_out("trigdec01", h_cat(h_inp("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\"}"), h_jr(sc_automation_trigger_decode(&jin_trigdec01))));
+    let jin_trigdec02: JsonT = h_j("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\",\"args\":{}}");
+    h_out("trigdec02", h_cat(h_inp("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\",\"args\":{}}"), h_jr(sc_automation_trigger_decode(&jin_trigdec02))));
+    let jin_trigdec03: JsonT = h_j("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\",\"args\":{\"x\":1}}");
+    h_out("trigdec03", h_cat(h_inp("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\",\"args\":{\"x\":1}}"), h_jr(sc_automation_trigger_decode(&jin_trigdec03))));
+    let jin_trigdec04: JsonT = h_j("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\",\"args\":null}");
+    h_out("trigdec04", h_cat(h_inp("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\",\"args\":null}"), h_jr(sc_automation_trigger_decode(&jin_trigdec04))));
+    let jin_trigdec05: JsonT = h_j("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\",\"args\":[]}");
+    h_out("trigdec05", h_cat(h_inp("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\",\"args\":[]}"), h_jr(sc_automation_trigger_decode(&jin_trigdec05))));
+    let jin_trigdec06: JsonT = h_j("{\"type\":\"event\",\"server\":\"\",\"event\":\"e\"}");
+    h_out("trigdec06", h_cat(h_inp("{\"type\":\"event\",\"server\":\"\",\"event\":\"e\"}"), h_jr(sc_automation_trigger_decode(&jin_trigdec06))));
+    let jin_trigdec07: JsonT = h_j("{\"type\":\"event\",\"server\":\"s\",\"event\":\"\"}");
+    h_out("trigdec07", h_cat(h_inp("{\"type\":\"event\",\"server\":\"s\",\"event\":\"\"}"), h_jr(sc_automation_trigger_decode(&jin_trigdec07))));
+    let jin_trigdec08: JsonT = h_j("{\"type\":\"event\",\"server\":\"s\"}");
+    h_out("trigdec08", h_cat(h_inp("{\"type\":\"event\",\"server\":\"s\"}"), h_jr(sc_automation_trigger_decode(&jin_trigdec08))));
+    let jin_trigdec09: JsonT = h_j("{\"type\":\"event\",\"event\":\"e\"}");
+    h_out("trigdec09", h_cat(h_inp("{\"type\":\"event\",\"event\":\"e\"}"), h_jr(sc_automation_trigger_decode(&jin_trigdec09))));
+    let jin_trigdec10: JsonT = h_j("{\"type\":\"event\",\"server\":1,\"event\":\"e\"}");
+    h_out("trigdec10", h_cat(h_inp("{\"type\":\"event\",\"server\":1,\"event\":\"e\"}"), h_jr(sc_automation_trigger_decode(&jin_trigdec10))));
+    let jin_trigdec11: JsonT = h_j("{\"type\":\"at\",\"when\":1}");
+    h_out("trigdec11", h_cat(h_inp("{\"type\":\"at\",\"when\":1}"), h_jr(sc_automation_trigger_decode(&jin_trigdec11))));
+    let jin_trigdec12: JsonT = h_j("{\"type\":\"every\"}");
+    h_out("trigdec12", h_cat(h_inp("{\"type\":\"every\"}"), h_jr(sc_automation_trigger_decode(&jin_trigdec12))));
+    let jin_trigdec13: JsonT = h_j("{\"type\":\"cron\",\"x\":null}");
+    h_out("trigdec13", h_cat(h_inp("{\"type\":\"cron\",\"x\":null}"), h_jr(sc_automation_trigger_decode(&jin_trigdec13))));
+    let jin_trigdec14: JsonT = h_j("{\"type\":\"AT\"}");
+    h_out("trigdec14", h_cat(h_inp("{\"type\":\"AT\"}"), h_jr(sc_automation_trigger_decode(&jin_trigdec14))));
+    let jin_trigdec15: JsonT = h_j("{\"type\":\"\"}");
+    h_out("trigdec15", h_cat(h_inp("{\"type\":\"\"}"), h_jr(sc_automation_trigger_decode(&jin_trigdec15))));
+    let jin_trigdec16: JsonT = h_j("{}");
+    h_out("trigdec16", h_cat(h_inp("{}"), h_jr(sc_automation_trigger_decode(&jin_trigdec16))));
+    let jin_trigdec17: JsonT = h_j("{\"type\":1}");
+    h_out("trigdec17", h_cat(h_inp("{\"type\":1}"), h_jr(sc_automation_trigger_decode(&jin_trigdec17))));
+    let jin_trigdec18: JsonT = h_j("\"event\"");
+    h_out("trigdec18", h_cat(h_inp("\"event\""), h_jr(sc_automation_trigger_decode(&jin_trigdec18))));
+    let jin_trigdec19: JsonT = h_j("[]");
+    h_out("trigdec19", h_cat(h_inp("[]"), h_jr(sc_automation_trigger_decode(&jin_trigdec19))));
+    let jin_trigdec20: JsonT = h_j("null");
+    h_out("trigdec20", h_cat(h_inp("null"), h_jr(sc_automation_trigger_decode(&jin_trigdec20))));
+    let jin_trigdec21: JsonT = h_j("{\"type\":\"event\",\"server\":\" \",\"event\":\" \"}");
+    h_out("trigdec21", h_cat(h_inp("{\"type\":\"event\",\"server\":\" \",\"event\":\" \"}"), h_jr(sc_automation_trigger_decode(&jin_trigdec21))));
+    let jin_coderes01: JsonT = h_j("null");
+    h_out("coderes01", h_cat(h_inp("null"), h_jr(sc_automation_code_result_decode(&jin_coderes01))));
+    let jin_coderes02: JsonT = h_j("{}");
+    h_out("coderes02", h_cat(h_inp("{}"), h_jr(sc_automation_code_result_decode(&jin_coderes02))));
+    let jin_coderes03: JsonT = h_j("{\"state\":\"done\"}");
+    h_out("coderes03", h_cat(h_inp("{\"state\":\"done\"}"), h_jr(sc_automation_code_result_decode(&jin_coderes03))));
+    let jin_coderes04: JsonT = h_j("{\"state\":123,\"done\":true}");
+    h_out("coderes04", h_cat(h_inp("{\"state\":123,\"done\":true}"), h_jr(sc_automation_code_result_decode(&jin_coderes04))));
+    let jin_coderes05: JsonT = h_j("{\"done\":false}");
+    h_out("coderes05", h_cat(h_inp("{\"done\":false}"), h_jr(sc_automation_code_result_decode(&jin_coderes05))));
+    let jin_coderes06: JsonT = h_j("{\"done\":null}");
+    h_out("coderes06", h_cat(h_inp("{\"done\":null}"), h_jr(sc_automation_code_result_decode(&jin_coderes06))));
+    let jin_coderes07: JsonT = h_j("{\"done\":\"yes\"}");
+    h_out("coderes07", h_cat(h_inp("{\"done\":\"yes\"}"), h_jr(sc_automation_code_result_decode(&jin_coderes07))));
+    let jin_coderes08: JsonT = h_j("{\"done\":1}");
+    h_out("coderes08", h_cat(h_inp("{\"done\":1}"), h_jr(sc_automation_code_result_decode(&jin_coderes08))));
+    let jin_coderes09: JsonT = h_j("{\"extra\":1}");
+    h_out("coderes09", h_cat(h_inp("{\"extra\":1}"), h_jr(sc_automation_code_result_decode(&jin_coderes09))));
+    let jin_coderes10: JsonT = h_j("{\"send\":{\"prompt\":\"hi\"}}");
+    h_out("coderes10", h_cat(h_inp("{\"send\":{\"prompt\":\"hi\"}}"), h_jr(sc_automation_code_result_decode(&jin_coderes10))));
+    let jin_coderes11: JsonT = h_j("{\"send\":{\"prompt\":\"  \"}}");
+    h_out("coderes11", h_cat(h_inp("{\"send\":{\"prompt\":\"  \"}}"), h_jr(sc_automation_code_result_decode(&jin_coderes11))));
+    let jin_coderes12: JsonT = h_j("{\"send\":{\"prompt\":\"\"}}");
+    h_out("coderes12", h_cat(h_inp("{\"send\":{\"prompt\":\"\"}}"), h_jr(sc_automation_code_result_decode(&jin_coderes12))));
+    let jin_coderes13: JsonT = h_j("{\"send\":{\"prompt\":\"\\t\\n x\"}}");
+    h_out("coderes13", h_cat(h_inp("{\"send\":{\"prompt\":\"\\t\\n x\"}}"), h_jr(sc_automation_code_result_decode(&jin_coderes13))));
+    let jin_coderes14: JsonT = h_j("{\"send\":{}}");
+    h_out("coderes14", h_cat(h_inp("{\"send\":{}}"), h_jr(sc_automation_code_result_decode(&jin_coderes14))));
+    let jin_coderes15: JsonT = h_j("{\"send\":{\"prompt\":1}}");
+    h_out("coderes15", h_cat(h_inp("{\"send\":{\"prompt\":1}}"), h_jr(sc_automation_code_result_decode(&jin_coderes15))));
+}
+
+fn h_section_3() {
+    let jin_coderes16: JsonT = h_j("{\"send\":{\"prompt\":\"hi\",\"x\":1}}");
+    h_out("coderes16", h_cat(h_inp("{\"send\":{\"prompt\":\"hi\",\"x\":1}}"), h_jr(sc_automation_code_result_decode(&jin_coderes16))));
+    let jin_coderes17: JsonT = h_j("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\"bot\"}}}");
+    h_out("coderes17", h_cat(h_inp("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\"bot\"}}}"), h_jr(sc_automation_code_result_decode(&jin_coderes17))));
+    let jin_coderes18: JsonT = h_j("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\" \"}}}");
+    h_out("coderes18", h_cat(h_inp("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\" \"}}}"), h_jr(sc_automation_code_result_decode(&jin_coderes18))));
+    let jin_coderes19: JsonT = h_j("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\"bot\",\"model\":\"a/b\"}}}");
+    h_out("coderes19", h_cat(h_inp("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\"bot\",\"model\":\"a/b\"}}}"), h_jr(sc_automation_code_result_decode(&jin_coderes19))));
+    let jin_coderes20: JsonT = h_j("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\"bot\",\"model\":\"bad\"}}}");
+    h_out("coderes20", h_cat(h_inp("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\"bot\",\"model\":\"bad\"}}}"), h_jr(sc_automation_code_result_decode(&jin_coderes20))));
+    let jin_coderes21: JsonT = h_j("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\"bot\",\"model\":null}}}");
+    h_out("coderes21", h_cat(h_inp("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\"bot\",\"model\":null}}}"), h_jr(sc_automation_code_result_decode(&jin_coderes21))));
+    let jin_coderes22: JsonT = h_j("{\"send\":{\"prompt\":\"hi\",\"to\":{\"model\":\"a/b\"}}}");
+    h_out("coderes22", h_cat(h_inp("{\"send\":{\"prompt\":\"hi\",\"to\":{\"model\":\"a/b\"}}}"), h_jr(sc_automation_code_result_decode(&jin_coderes22))));
+    let jin_coderes23: JsonT = h_j("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\"bot\",\"x\":1}}}");
+    h_out("coderes23", h_cat(h_inp("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\"bot\",\"x\":1}}}"), h_jr(sc_automation_code_result_decode(&jin_coderes23))));
+    let jin_coderes24: JsonT = h_j("{\"send\":{\"prompt\":\"hi\",\"to\":null}}");
+    h_out("coderes24", h_cat(h_inp("{\"send\":{\"prompt\":\"hi\",\"to\":null}}"), h_jr(sc_automation_code_result_decode(&jin_coderes24))));
+    let jin_coderes25: JsonT = h_j("{\"send\":{\"prompt\":\"hi\",\"to\":\"bot\"}}");
+    h_out("coderes25", h_cat(h_inp("{\"send\":{\"prompt\":\"hi\",\"to\":\"bot\"}}"), h_jr(sc_automation_code_result_decode(&jin_coderes25))));
+    let jin_coderes26: JsonT = h_j("{\"send\":null}");
+    h_out("coderes26", h_cat(h_inp("{\"send\":null}"), h_jr(sc_automation_code_result_decode(&jin_coderes26))));
+    let jin_coderes27: JsonT = h_j("{\"send\":\"hi\"}");
+    h_out("coderes27", h_cat(h_inp("{\"send\":\"hi\"}"), h_jr(sc_automation_code_result_decode(&jin_coderes27))));
+    let jin_coderes28: JsonT = h_j("{\"send\":[]}");
+    h_out("coderes28", h_cat(h_inp("{\"send\":[]}"), h_jr(sc_automation_code_result_decode(&jin_coderes28))));
+    let jin_coderes29: JsonT = h_j("{\"state\":\"x\",\"done\":true,\"send\":{\"prompt\":\"p\",\"to\":{\"subagent\":\"b\",\"model\":\"p/m#v\"}}}");
+    h_out("coderes29", h_cat(h_inp("{\"state\":\"x\",\"done\":true,\"send\":{\"prompt\":\"p\",\"to\":{\"subagent\":\"b\",\"model\":\"p/m#v\"}}}"), h_jr(sc_automation_code_result_decode(&jin_coderes29))));
+    let jin_coderes30: JsonT = h_j("[]");
+    h_out("coderes30", h_cat(h_inp("[]"), h_jr(sc_automation_code_result_decode(&jin_coderes30))));
+    let jin_coderes31: JsonT = h_j("\"x\"");
+    h_out("coderes31", h_cat(h_inp("\"x\""), h_jr(sc_automation_code_result_decode(&jin_coderes31))));
+    let jin_coderes32: JsonT = h_j("42");
+    h_out("coderes32", h_cat(h_inp("42"), h_jr(sc_automation_code_result_decode(&jin_coderes32))));
+    let jin_coderes33: JsonT = h_j("true");
+    h_out("coderes33", h_cat(h_inp("true"), h_jr(sc_automation_code_result_decode(&jin_coderes33))));
+    h_out("token01", h_cat(h_inp("0.0,0.0,0.0,0.0,0.0"), h_float_bits(sc_token_usage_total(ScTokenUsage { input_bits: f64_to_bits(0.0), output_bits: f64_to_bits(0.0), reasoning_bits: f64_to_bits(0.0), cache_read_bits: f64_to_bits(0.0), cache_write_bits: f64_to_bits(0.0) }))));
+    h_out("token02", h_cat(h_inp("1.0,2.0,3.0,4.0,5.0"), h_float_bits(sc_token_usage_total(ScTokenUsage { input_bits: f64_to_bits(1.0), output_bits: f64_to_bits(2.0), reasoning_bits: f64_to_bits(3.0), cache_read_bits: f64_to_bits(4.0), cache_write_bits: f64_to_bits(5.0) }))));
+    h_out("token03", h_cat(h_inp("0.1,0.2,0.3,0.4,0.5"), h_float_bits(sc_token_usage_total(ScTokenUsage { input_bits: f64_to_bits(0.1), output_bits: f64_to_bits(0.2), reasoning_bits: f64_to_bits(0.3), cache_read_bits: f64_to_bits(0.4), cache_write_bits: f64_to_bits(0.5) }))));
+    h_out("token04", h_cat(h_inp("-1.5,2.5,-0.0,0.0,100.25"), h_float_bits(sc_token_usage_total(ScTokenUsage { input_bits: f64_to_bits(-1.5), output_bits: f64_to_bits(2.5), reasoning_bits: f64_to_bits(-0.0), cache_read_bits: f64_to_bits(0.0), cache_write_bits: f64_to_bits(100.25) }))));
+    h_out("token05", h_cat(h_inp("1e308,1e308,0.0,0.0,0.0"), h_float_bits(sc_token_usage_total(ScTokenUsage { input_bits: f64_to_bits(1e308), output_bits: f64_to_bits(1e308), reasoning_bits: f64_to_bits(0.0), cache_read_bits: f64_to_bits(0.0), cache_write_bits: f64_to_bits(0.0) }))));
+    h_out("token06", h_cat(h_inp("5e-324,5e-324,0.0,0.0,0.0"), h_float_bits(sc_token_usage_total(ScTokenUsage { input_bits: f64_to_bits(5e-324), output_bits: f64_to_bits(5e-324), reasoning_bits: f64_to_bits(0.0), cache_read_bits: f64_to_bits(0.0), cache_write_bits: f64_to_bits(0.0) }))));
+    h_out("token07", h_cat(h_inp("9007199254740992.0,1.0,1.0,0.0,0.0"), h_float_bits(sc_token_usage_total(ScTokenUsage { input_bits: f64_to_bits(9007199254740992.0), output_bits: f64_to_bits(1.0), reasoning_bits: f64_to_bits(1.0), cache_read_bits: f64_to_bits(0.0), cache_write_bits: f64_to_bits(0.0) }))));
+    h_out("vcsconst01", h_str_list(sc_vcs_base_sources()));
+    h_out("vcsconst02", h_str_list(sc_vcs_modes()));
+    let jin_vcsbase01: JsonT = h_j("{\"name\":\"main\",\"ref\":\"abc\",\"source\":\"reflog\"}");
+    h_out("vcsbase01", h_cat(h_inp("{\"name\":\"main\",\"ref\":\"abc\",\"source\":\"reflog\"}"), h_jr(sc_vcs_base_decode(&jin_vcsbase01))));
+    let jin_vcsbase02: JsonT = h_j("{\"name\":\"\",\"ref\":\"\",\"source\":\"default\"}");
+    h_out("vcsbase02", h_cat(h_inp("{\"name\":\"\",\"ref\":\"\",\"source\":\"default\"}"), h_jr(sc_vcs_base_decode(&jin_vcsbase02))));
+    let jin_vcsbase03: JsonT = h_j("{\"name\":\"m\",\"ref\":\"r\",\"source\":\"other\"}");
+    h_out("vcsbase03", h_cat(h_inp("{\"name\":\"m\",\"ref\":\"r\",\"source\":\"other\"}"), h_jr(sc_vcs_base_decode(&jin_vcsbase03))));
+    let jin_vcsbase04: JsonT = h_j("{\"name\":\"m\",\"ref\":\"r\"}");
+    h_out("vcsbase04", h_cat(h_inp("{\"name\":\"m\",\"ref\":\"r\"}"), h_jr(sc_vcs_base_decode(&jin_vcsbase04))));
+    let jin_vcsbase05: JsonT = h_j("{\"name\":\"m\",\"source\":\"reflog\"}");
+    h_out("vcsbase05", h_cat(h_inp("{\"name\":\"m\",\"source\":\"reflog\"}"), h_jr(sc_vcs_base_decode(&jin_vcsbase05))));
+    let jin_vcsbase06: JsonT = h_j("{\"ref\":\"r\",\"source\":\"reflog\"}");
+    h_out("vcsbase06", h_cat(h_inp("{\"ref\":\"r\",\"source\":\"reflog\"}"), h_jr(sc_vcs_base_decode(&jin_vcsbase06))));
+    let jin_vcsbase07: JsonT = h_j("{\"name\":1,\"ref\":\"r\",\"source\":\"reflog\"}");
+    h_out("vcsbase07", h_cat(h_inp("{\"name\":1,\"ref\":\"r\",\"source\":\"reflog\"}"), h_jr(sc_vcs_base_decode(&jin_vcsbase07))));
+    let jin_vcsbase08: JsonT = h_j("{\"name\":\"m\",\"ref\":\"r\",\"source\":\"REFLOG\"}");
+    h_out("vcsbase08", h_cat(h_inp("{\"name\":\"m\",\"ref\":\"r\",\"source\":\"REFLOG\"}"), h_jr(sc_vcs_base_decode(&jin_vcsbase08))));
+    let jin_vcsbase09: JsonT = h_j("{\"name\":\"m\",\"ref\":\"r\",\"source\":\"reflog\",\"extra\":[1]}");
+    h_out("vcsbase09", h_cat(h_inp("{\"name\":\"m\",\"ref\":\"r\",\"source\":\"reflog\",\"extra\":[1]}"), h_jr(sc_vcs_base_decode(&jin_vcsbase09))));
+    let jin_vcsbase10: JsonT = h_j("{}");
+    h_out("vcsbase10", h_cat(h_inp("{}"), h_jr(sc_vcs_base_decode(&jin_vcsbase10))));
+    let jin_vcsbase11: JsonT = h_j("[]");
+    h_out("vcsbase11", h_cat(h_inp("[]"), h_jr(sc_vcs_base_decode(&jin_vcsbase11))));
+    let jin_vcsbase12: JsonT = h_j("null");
+    h_out("vcsbase12", h_cat(h_inp("null"), h_jr(sc_vcs_base_decode(&jin_vcsbase12))));
+    let jin_vcsmode01: JsonT = h_j("\"working\"");
+    h_out("vcsmode01", h_cat(h_inp("\"working\""), h_sr(sc_vcs_mode_decode(&jin_vcsmode01))));
+}
+
+fn h_section_4() {
+    let jin_vcsmode02: JsonT = h_j("\"branch\"");
+    h_out("vcsmode02", h_cat(h_inp("\"branch\""), h_sr(sc_vcs_mode_decode(&jin_vcsmode02))));
+    let jin_vcsmode03: JsonT = h_j("\"committed\"");
+    h_out("vcsmode03", h_cat(h_inp("\"committed\""), h_sr(sc_vcs_mode_decode(&jin_vcsmode03))));
+    let jin_vcsmode04: JsonT = h_j("\"Working\"");
+    h_out("vcsmode04", h_cat(h_inp("\"Working\""), h_sr(sc_vcs_mode_decode(&jin_vcsmode04))));
+    let jin_vcsmode05: JsonT = h_j("\"\"");
+    h_out("vcsmode05", h_cat(h_inp("\"\""), h_sr(sc_vcs_mode_decode(&jin_vcsmode05))));
+    let jin_vcsmode06: JsonT = h_j("\" working\"");
+    h_out("vcsmode06", h_cat(h_inp("\" working\""), h_sr(sc_vcs_mode_decode(&jin_vcsmode06))));
+    let jin_vcsmode07: JsonT = h_j("1");
+    h_out("vcsmode07", h_cat(h_inp("1"), h_sr(sc_vcs_mode_decode(&jin_vcsmode07))));
+    let jin_vcsmode08: JsonT = h_j("null");
+    h_out("vcsmode08", h_cat(h_inp("null"), h_sr(sc_vcs_mode_decode(&jin_vcsmode08))));
+    let jin_vcsmode09: JsonT = h_j("{}");
+    h_out("vcsmode09", h_cat(h_inp("{}"), h_sr(sc_vcs_mode_decode(&jin_vcsmode09))));
+    let jin_vcsmode10: JsonT = h_j("[\"working\"]");
+    h_out("vcsmode10", h_cat(h_inp("[\"working\"]"), h_sr(sc_vcs_mode_decode(&jin_vcsmode10))));
+    let jin_vcsmode11: JsonT = h_j("true");
+    h_out("vcsmode11", h_cat(h_inp("true"), h_sr(sc_vcs_mode_decode(&jin_vcsmode11))));
+    let jin_wtcreate01: JsonT = h_j("{\"projectID\":\"p\"}");
+    h_out("wtcreate01", h_cat(h_inp("{\"projectID\":\"p\"}"), h_jr(sc_worktree_create_input_decode(&jin_wtcreate01))));
+    let jin_wtcreate02: JsonT = h_j("{\"projectID\":\"\"}");
+    h_out("wtcreate02", h_cat(h_inp("{\"projectID\":\"\"}"), h_jr(sc_worktree_create_input_decode(&jin_wtcreate02))));
+    let jin_wtcreate03: JsonT = h_j("{\"projectID\":\"p\",\"name\":\"x\"}");
+    h_out("wtcreate03", h_cat(h_inp("{\"projectID\":\"p\",\"name\":\"x\"}"), h_jr(sc_worktree_create_input_decode(&jin_wtcreate03))));
+    let jin_wtcreate04: JsonT = h_j("{\"projectID\":\"p\",\"strategy\":\"s\"}");
+    h_out("wtcreate04", h_cat(h_inp("{\"projectID\":\"p\",\"strategy\":\"s\"}"), h_jr(sc_worktree_create_input_decode(&jin_wtcreate04))));
+    let jin_wtcreate05: JsonT = h_j("{\"projectID\":\"p\",\"location\":\"/x\"}");
+    h_out("wtcreate05", h_cat(h_inp("{\"projectID\":\"p\",\"location\":\"/x\"}"), h_jr(sc_worktree_create_input_decode(&jin_wtcreate05))));
+    let jin_wtcreate06: JsonT = h_j("{\"projectID\":\"p\",\"strategy\":null}");
+    h_out("wtcreate06", h_cat(h_inp("{\"projectID\":\"p\",\"strategy\":null}"), h_jr(sc_worktree_create_input_decode(&jin_wtcreate06))));
+    let jin_wtcreate07: JsonT = h_j("{\"strategy\":\"s\"}");
+    h_out("wtcreate07", h_cat(h_inp("{\"strategy\":\"s\"}"), h_jr(sc_worktree_create_input_decode(&jin_wtcreate07))));
+    let jin_wtcreate08: JsonT = h_j("{\"projectID\":1}");
+    h_out("wtcreate08", h_cat(h_inp("{\"projectID\":1}"), h_jr(sc_worktree_create_input_decode(&jin_wtcreate08))));
+    let jin_wtcreate09: JsonT = h_j("{}");
+    h_out("wtcreate09", h_cat(h_inp("{}"), h_jr(sc_worktree_create_input_decode(&jin_wtcreate09))));
+    let jin_wtcreate10: JsonT = h_j("[]");
+    h_out("wtcreate10", h_cat(h_inp("[]"), h_jr(sc_worktree_create_input_decode(&jin_wtcreate10))));
+    let jin_wtcreate11: JsonT = h_j("null");
+    h_out("wtcreate11", h_cat(h_inp("null"), h_jr(sc_worktree_create_input_decode(&jin_wtcreate11))));
+    let jin_wtcreate12: JsonT = h_j("\"p\"");
+    h_out("wtcreate12", h_cat(h_inp("\"p\""), h_jr(sc_worktree_create_input_decode(&jin_wtcreate12))));
+    let jin_wtremove01: JsonT = h_j("{\"projectID\":\"p\",\"directory\":\"/d\"}");
+    h_out("wtremove01", h_cat(h_inp("{\"projectID\":\"p\",\"directory\":\"/d\"}"), h_jr(sc_worktree_remove_input_decode(&jin_wtremove01))));
+    let jin_wtremove02: JsonT = h_j("{\"projectID\":\"\",\"directory\":\"\"}");
+    h_out("wtremove02", h_cat(h_inp("{\"projectID\":\"\",\"directory\":\"\"}"), h_jr(sc_worktree_remove_input_decode(&jin_wtremove02))));
+    let jin_wtremove03: JsonT = h_j("{\"projectID\":\"p\"}");
+    h_out("wtremove03", h_cat(h_inp("{\"projectID\":\"p\"}"), h_jr(sc_worktree_remove_input_decode(&jin_wtremove03))));
+    let jin_wtremove04: JsonT = h_j("{\"directory\":\"/d\"}");
+    h_out("wtremove04", h_cat(h_inp("{\"directory\":\"/d\"}"), h_jr(sc_worktree_remove_input_decode(&jin_wtremove04))));
+    let jin_wtremove05: JsonT = h_j("{\"projectID\":\"p\",\"directory\":1}");
+    h_out("wtremove05", h_cat(h_inp("{\"projectID\":\"p\",\"directory\":1}"), h_jr(sc_worktree_remove_input_decode(&jin_wtremove05))));
+    let jin_wtremove06: JsonT = h_j("{}");
+    h_out("wtremove06", h_cat(h_inp("{}"), h_jr(sc_worktree_remove_input_decode(&jin_wtremove06))));
+    let jin_wtremove07: JsonT = h_j("null");
+    h_out("wtremove07", h_cat(h_inp("null"), h_jr(sc_worktree_remove_input_decode(&jin_wtremove07))));
+    let jin_wtdir01: JsonT = h_j("{\"directory\":\"/d\",\"strategy\":\"s\"}");
+    h_out("wtdir01", h_cat(h_inp("{\"directory\":\"/d\",\"strategy\":\"s\"}"), h_jr(sc_worktree_directory_decode(&jin_wtdir01))));
+    let jin_wtdir02: JsonT = h_j("{\"directory\":\"\",\"strategy\":\"\"}");
+    h_out("wtdir02", h_cat(h_inp("{\"directory\":\"\",\"strategy\":\"\"}"), h_jr(sc_worktree_directory_decode(&jin_wtdir02))));
+    let jin_wtdir03: JsonT = h_j("{\"directory\":\"/d\"}");
+    h_out("wtdir03", h_cat(h_inp("{\"directory\":\"/d\"}"), h_jr(sc_worktree_directory_decode(&jin_wtdir03))));
+    let jin_wtdir04: JsonT = h_j("{\"strategy\":\"s\"}");
+    h_out("wtdir04", h_cat(h_inp("{\"strategy\":\"s\"}"), h_jr(sc_worktree_directory_decode(&jin_wtdir04))));
+    let jin_wtdir05: JsonT = h_j("{\"directory\":\"/d\",\"strategy\":null}");
+    h_out("wtdir05", h_cat(h_inp("{\"directory\":\"/d\",\"strategy\":null}"), h_jr(sc_worktree_directory_decode(&jin_wtdir05))));
+    let jin_wtdir06: JsonT = h_j("{}");
+    h_out("wtdir06", h_cat(h_inp("{}"), h_jr(sc_worktree_directory_decode(&jin_wtdir06))));
+    let jin_wtdir07: JsonT = h_j("[]");
+    h_out("wtdir07", h_cat(h_inp("[]"), h_jr(sc_worktree_directory_decode(&jin_wtdir07))));
+    let jv_wterr01: JsonT = sc_worktree_operation_error_encode(h_s("boom"), None);
+    h_out("wterr01", h_cat(h_inp("boom"), h_json(&jv_wterr01)));
+    let jv_wterr02: JsonT = sc_worktree_operation_error_encode(h_s("boom"), Some(true));
+    h_out("wterr02", h_cat(h_inp("boom"), h_json(&jv_wterr02)));
+    let jv_wterr03: JsonT = sc_worktree_operation_error_encode(h_s(""), Some(false));
+    h_out("wterr03", h_cat(h_inp(""), h_json(&jv_wterr03)));
+    let jv_wterr04: JsonT = sc_worktree_operation_error_encode(h_s("a\"b\\c"), None);
+    h_out("wterr04", h_cat(h_inp("a\"b\\c"), h_json(&jv_wterr04)));
+}
+
+fn h_section_5() {
+    h_out("sesserrid01", h_esc(sc_session_error_identifier()));
+    let jin_sesserr01: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\"}");
+    h_out("sesserr01", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\"}"), h_jr(sc_session_error_decode(&jin_sesserr01))));
+    let jin_sesserr02: JsonT = h_j("{\"type\":\"\",\"message\":\"\"}");
+    h_out("sesserr02", h_cat(h_inp("{\"type\":\"\",\"message\":\"\"}"), h_jr(sc_session_error_decode(&jin_sesserr02))));
+    let jin_sesserr03: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"status\":200}");
+    h_out("sesserr03", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"status\":200}"), h_jr(sc_session_error_decode(&jin_sesserr03))));
+    let jin_sesserr04: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"status\":100}");
+    h_out("sesserr04", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"status\":100}"), h_jr(sc_session_error_decode(&jin_sesserr04))));
+    let jin_sesserr05: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"status\":599}");
+    h_out("sesserr05", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"status\":599}"), h_jr(sc_session_error_decode(&jin_sesserr05))));
+    let jin_sesserr06: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"status\":99}");
+    h_out("sesserr06", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"status\":99}"), h_jr(sc_session_error_decode(&jin_sesserr06))));
+    let jin_sesserr07: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"status\":600}");
+    h_out("sesserr07", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"status\":600}"), h_jr(sc_session_error_decode(&jin_sesserr07))));
+    let jin_sesserr08: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"status\":200.0}");
+    h_out("sesserr08", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"status\":200.0}"), h_jr(sc_session_error_decode(&jin_sesserr08))));
+    let jin_sesserr09: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"status\":2e2}");
+    h_out("sesserr09", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"status\":2e2}"), h_jr(sc_session_error_decode(&jin_sesserr09))));
+    let jin_sesserr10: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"status\":200.5}");
+    h_out("sesserr10", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"status\":200.5}"), h_jr(sc_session_error_decode(&jin_sesserr10))));
+    let jin_sesserr11: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"status\":\"200\"}");
+    h_out("sesserr11", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"status\":\"200\"}"), h_jr(sc_session_error_decode(&jin_sesserr11))));
+    let jin_sesserr12: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"status\":null}");
+    h_out("sesserr12", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"status\":null}"), h_jr(sc_session_error_decode(&jin_sesserr12))));
+    let jin_sesserr13: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"status\":-200}");
+    h_out("sesserr13", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"status\":-200}"), h_jr(sc_session_error_decode(&jin_sesserr13))));
+    let jin_sesserr14: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"status\":9007199254740992}");
+    h_out("sesserr14", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"status\":9007199254740992}"), h_jr(sc_session_error_decode(&jin_sesserr14))));
+    let jin_sesserr15: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"response\":{\"body\":\"b\"}}");
+    h_out("sesserr15", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"response\":{\"body\":\"b\"}}"), h_jr(sc_session_error_decode(&jin_sesserr15))));
+    let jin_sesserr16: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"response\":{\"body\":\"\",\"extra\":1}}");
+    h_out("sesserr16", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"response\":{\"body\":\"\",\"extra\":1}}"), h_jr(sc_session_error_decode(&jin_sesserr16))));
+    let jin_sesserr17: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"response\":{}}");
+    h_out("sesserr17", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"response\":{}}"), h_jr(sc_session_error_decode(&jin_sesserr17))));
+    let jin_sesserr18: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"response\":{\"body\":1}}");
+    h_out("sesserr18", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"response\":{\"body\":1}}"), h_jr(sc_session_error_decode(&jin_sesserr18))));
+    let jin_sesserr19: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"response\":\"b\"}");
+    h_out("sesserr19", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"response\":\"b\"}"), h_jr(sc_session_error_decode(&jin_sesserr19))));
+    let jin_sesserr20: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"response\":null}");
+    h_out("sesserr20", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"response\":null}"), h_jr(sc_session_error_decode(&jin_sesserr20))));
+    let jin_sesserr21: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"retryAfterMs\":0}");
+    h_out("sesserr21", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"retryAfterMs\":0}"), h_jr(sc_session_error_decode(&jin_sesserr21))));
+    let jin_sesserr22: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"retryAfterMs\":1500}");
+    h_out("sesserr22", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"retryAfterMs\":1500}"), h_jr(sc_session_error_decode(&jin_sesserr22))));
+    let jin_sesserr23: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"retryAfterMs\":-1}");
+    h_out("sesserr23", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"retryAfterMs\":-1}"), h_jr(sc_session_error_decode(&jin_sesserr23))));
+    let jin_sesserr24: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"retryAfterMs\":1.5}");
+    h_out("sesserr24", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"retryAfterMs\":1.5}"), h_jr(sc_session_error_decode(&jin_sesserr24))));
+    let jin_sesserr25: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"retryAfterMs\":1e3}");
+    h_out("sesserr25", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"retryAfterMs\":1e3}"), h_jr(sc_session_error_decode(&jin_sesserr25))));
+    let jin_sesserr26: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"status\":500,\"response\":{\"body\":\"b\"},\"retryAfterMs\":5,\"future\":{\"x\":1}}");
+    h_out("sesserr26", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"status\":500,\"response\":{\"body\":\"b\"},\"retryAfterMs\":5,\"future\":{\"x\":1}}"), h_jr(sc_session_error_decode(&jin_sesserr26))));
+    let jin_sesserr27: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"status\":1,\"response\":{},\"retryAfterMs\":-1}");
+    h_out("sesserr27", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"status\":1,\"response\":{},\"retryAfterMs\":-1}"), h_jr(sc_session_error_decode(&jin_sesserr27))));
+    let jin_sesserr28: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"response\":{},\"retryAfterMs\":-1}");
+    h_out("sesserr28", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"response\":{},\"retryAfterMs\":-1}"), h_jr(sc_session_error_decode(&jin_sesserr28))));
+    let jin_sesserr29: JsonT = h_j("{\"message\":\"m\"}");
+    h_out("sesserr29", h_cat(h_inp("{\"message\":\"m\"}"), h_jr(sc_session_error_decode(&jin_sesserr29))));
+    let jin_sesserr30: JsonT = h_j("{\"type\":\"T\"}");
+    h_out("sesserr30", h_cat(h_inp("{\"type\":\"T\"}"), h_jr(sc_session_error_decode(&jin_sesserr30))));
+    let jin_sesserr31: JsonT = h_j("{\"type\":1,\"message\":\"m\"}");
+    h_out("sesserr31", h_cat(h_inp("{\"type\":1,\"message\":\"m\"}"), h_jr(sc_session_error_decode(&jin_sesserr31))));
+    let jin_sesserr32: JsonT = h_j("{}");
+    h_out("sesserr32", h_cat(h_inp("{}"), h_jr(sc_session_error_decode(&jin_sesserr32))));
+    let jin_sesserr33: JsonT = h_j("[]");
+    h_out("sesserr33", h_cat(h_inp("[]"), h_jr(sc_session_error_decode(&jin_sesserr33))));
+    let jin_sesserr34: JsonT = h_j("null");
+    h_out("sesserr34", h_cat(h_inp("null"), h_jr(sc_session_error_decode(&jin_sesserr34))));
+    let jin_sesserr35: JsonT = h_j("\"x\"");
+    h_out("sesserr35", h_cat(h_inp("\"x\""), h_jr(sc_session_error_decode(&jin_sesserr35))));
+    let jin_sesserr36: JsonT = h_j("{\"type\":\"T\",\"message\":\"m\",\"status\":200,\"status\":404}");
+    h_out("sesserr36", h_cat(h_inp("{\"type\":\"T\",\"message\":\"m\",\"status\":200,\"status\":404}"), h_jr(sc_session_error_decode(&jin_sesserr36))));
+    let jin_asint01: JsonT = h_j("0");
+    h_out("asint01", h_cat(h_inp("0"), h_opt_int(sc_as_int(&jin_asint01))));
+    let jin_asint02: JsonT = h_j("-0");
+    h_out("asint02", h_cat(h_inp("-0"), h_opt_int(sc_as_int(&jin_asint02))));
+    let jin_asint03: JsonT = h_j("1");
+    h_out("asint03", h_cat(h_inp("1"), h_opt_int(sc_as_int(&jin_asint03))));
+}
+
+fn h_section_6() {
+    let jin_asint04: JsonT = h_j("-1");
+    h_out("asint04", h_cat(h_inp("-1"), h_opt_int(sc_as_int(&jin_asint04))));
+    let jin_asint05: JsonT = h_j("1.0");
+    h_out("asint05", h_cat(h_inp("1.0"), h_opt_int(sc_as_int(&jin_asint05))));
+    let jin_asint06: JsonT = h_j("1.5");
+    h_out("asint06", h_cat(h_inp("1.5"), h_opt_int(sc_as_int(&jin_asint06))));
+    let jin_asint07: JsonT = h_j("1e2");
+    h_out("asint07", h_cat(h_inp("1e2"), h_opt_int(sc_as_int(&jin_asint07))));
+    let jin_asint08: JsonT = h_j("1E+2");
+    h_out("asint08", h_cat(h_inp("1E+2"), h_opt_int(sc_as_int(&jin_asint08))));
+    let jin_asint09: JsonT = h_j("9007199254740991");
+    h_out("asint09", h_cat(h_inp("9007199254740991"), h_opt_int(sc_as_int(&jin_asint09))));
+    let jin_asint10: JsonT = h_j("9007199254740992");
+    h_out("asint10", h_cat(h_inp("9007199254740992"), h_opt_int(sc_as_int(&jin_asint10))));
+    let jin_asint11: JsonT = h_j("-9007199254740991");
+    h_out("asint11", h_cat(h_inp("-9007199254740991"), h_opt_int(sc_as_int(&jin_asint11))));
+    let jin_asint12: JsonT = h_j("1e15");
+    h_out("asint12", h_cat(h_inp("1e15"), h_opt_int(sc_as_int(&jin_asint12))));
+    let jin_asint13: JsonT = h_j("123456789.0");
+    h_out("asint13", h_cat(h_inp("123456789.0"), h_opt_int(sc_as_int(&jin_asint13))));
+    let jin_asint14: JsonT = h_j("\"5\"");
+    h_out("asint14", h_cat(h_inp("\"5\""), h_opt_int(sc_as_int(&jin_asint14))));
+    let jin_asint15: JsonT = h_j("null");
+    h_out("asint15", h_cat(h_inp("null"), h_opt_int(sc_as_int(&jin_asint15))));
+    let jin_asint16: JsonT = h_j("true");
+    h_out("asint16", h_cat(h_inp("true"), h_opt_int(sc_as_int(&jin_asint16))));
+    let jin_asint17: JsonT = h_j("[]");
+    h_out("asint17", h_cat(h_inp("[]"), h_opt_int(sc_as_int(&jin_asint17))));
+    let jin_asint18: JsonT = h_j("{}");
+    h_out("asint18", h_cat(h_inp("{}"), h_opt_int(sc_as_int(&jin_asint18))));
+    let jin_asint19: JsonT = h_j("0.5e1");
+    h_out("asint19", h_cat(h_inp("0.5e1"), h_opt_int(sc_as_int(&jin_asint19))));
+    let jin_asint20: JsonT = h_j("5e-1");
+    h_out("asint20", h_cat(h_inp("5e-1"), h_opt_int(sc_as_int(&jin_asint20))));
+    let jin_asint21: JsonT = h_j("100000000000000000000");
+    h_out("asint21", h_cat(h_inp("100000000000000000000"), h_opt_int(sc_as_int(&jin_asint21))));
+    h_out("finishconst01", h_str_list(sc_finish_reasons()));
+    let jin_finish01: JsonT = h_j("\"stop\"");
+    h_out("finish01", h_cat(h_inp("\"stop\""), h_sr(sc_finish_reason_decode(&jin_finish01))));
+    let jin_finish02: JsonT = h_j("\"length\"");
+    h_out("finish02", h_cat(h_inp("\"length\""), h_sr(sc_finish_reason_decode(&jin_finish02))));
+    let jin_finish03: JsonT = h_j("\"tool-calls\"");
+    h_out("finish03", h_cat(h_inp("\"tool-calls\""), h_sr(sc_finish_reason_decode(&jin_finish03))));
+    let jin_finish04: JsonT = h_j("\"content-filter\"");
+    h_out("finish04", h_cat(h_inp("\"content-filter\""), h_sr(sc_finish_reason_decode(&jin_finish04))));
+    let jin_finish05: JsonT = h_j("\"error\"");
+    h_out("finish05", h_cat(h_inp("\"error\""), h_sr(sc_finish_reason_decode(&jin_finish05))));
+    let jin_finish06: JsonT = h_j("\"unknown\"");
+    h_out("finish06", h_cat(h_inp("\"unknown\""), h_sr(sc_finish_reason_decode(&jin_finish06))));
+    let jin_finish07: JsonT = h_j("\"Stop\"");
+    h_out("finish07", h_cat(h_inp("\"Stop\""), h_sr(sc_finish_reason_decode(&jin_finish07))));
+    let jin_finish08: JsonT = h_j("\"\"");
+    h_out("finish08", h_cat(h_inp("\"\""), h_sr(sc_finish_reason_decode(&jin_finish08))));
+    let jin_finish09: JsonT = h_j("\"tool_calls\"");
+    h_out("finish09", h_cat(h_inp("\"tool_calls\""), h_sr(sc_finish_reason_decode(&jin_finish09))));
+    let jin_finish10: JsonT = h_j("1");
+    h_out("finish10", h_cat(h_inp("1"), h_sr(sc_finish_reason_decode(&jin_finish10))));
+    let jin_finish11: JsonT = h_j("null");
+    h_out("finish11", h_cat(h_inp("null"), h_sr(sc_finish_reason_decode(&jin_finish11))));
+    let jin_finish12: JsonT = h_j("{}");
+    h_out("finish12", h_cat(h_inp("{}"), h_sr(sc_finish_reason_decode(&jin_finish12))));
+    let jin_stepfail01: JsonT = h_j("{}");
+    h_out("stepfail01", h_cat(h_inp("{}"), h_jr(sc_step_failed_decode(&jin_stepfail01))));
+    let jin_stepfail02: JsonT = h_j("{\"finish\":\"content-filter\"}");
+    h_out("stepfail02", h_cat(h_inp("{\"finish\":\"content-filter\"}"), h_jr(sc_step_failed_decode(&jin_stepfail02))));
+    let jin_stepfail03: JsonT = h_j("{\"finish\":\"stop\"}");
+    h_out("stepfail03", h_cat(h_inp("{\"finish\":\"stop\"}"), h_jr(sc_step_failed_decode(&jin_stepfail03))));
+    let jin_stepfail04: JsonT = h_j("{\"finish\":null}");
+    h_out("stepfail04", h_cat(h_inp("{\"finish\":null}"), h_jr(sc_step_failed_decode(&jin_stepfail04))));
+    let jin_stepfail05: JsonT = h_j("{\"finish\":1}");
+    h_out("stepfail05", h_cat(h_inp("{\"finish\":1}"), h_jr(sc_step_failed_decode(&jin_stepfail05))));
+    let jin_stepfail06: JsonT = h_j("{\"finish\":\"\"}");
+    h_out("stepfail06", h_cat(h_inp("{\"finish\":\"\"}"), h_jr(sc_step_failed_decode(&jin_stepfail06))));
+    let jin_stepfail07: JsonT = h_j("{\"other\":1}");
+    h_out("stepfail07", h_cat(h_inp("{\"other\":1}"), h_jr(sc_step_failed_decode(&jin_stepfail07))));
+    let jin_stepfail08: JsonT = h_j("[]");
+    h_out("stepfail08", h_cat(h_inp("[]"), h_jr(sc_step_failed_decode(&jin_stepfail08))));
+    let jin_stepfail09: JsonT = h_j("\"x\"");
+    h_out("stepfail09", h_cat(h_inp("\"x\""), h_jr(sc_step_failed_decode(&jin_stepfail09))));
+}
+
+fn h_section_7() {
+    let jin_stepfail10: JsonT = h_j("null");
+    h_out("stepfail10", h_cat(h_inp("null"), h_jr(sc_step_failed_decode(&jin_stepfail10))));
+    let jin_stepfail11: JsonT = h_j("42");
+    h_out("stepfail11", h_cat(h_inp("42"), h_jr(sc_step_failed_decode(&jin_stepfail11))));
+    let jin_stepfail12: JsonT = h_j("{\"finish\":\"content-filter\",\"x\":[1]}");
+    h_out("stepfail12", h_cat(h_inp("{\"finish\":\"content-filter\",\"x\":[1]}"), h_jr(sc_step_failed_decode(&jin_stepfail12))));
+    let jin_reasoning01: JsonT = h_j("\"reasoning_content\"");
+    h_out("reasoning01", h_cat(h_inp("\"reasoning_content\""), h_sr(sc_reasoning_field_decode(&jin_reasoning01))));
+    let jin_reasoning02: JsonT = h_j("\" \"");
+    h_out("reasoning02", h_cat(h_inp("\" \""), h_sr(sc_reasoning_field_decode(&jin_reasoning02))));
+    let jin_reasoning03: JsonT = h_j("\"\"");
+    h_out("reasoning03", h_cat(h_inp("\"\""), h_sr(sc_reasoning_field_decode(&jin_reasoning03))));
+    let jin_reasoning04: JsonT = h_j("1");
+    h_out("reasoning04", h_cat(h_inp("1"), h_sr(sc_reasoning_field_decode(&jin_reasoning04))));
+    let jin_reasoning05: JsonT = h_j("null");
+    h_out("reasoning05", h_cat(h_inp("null"), h_sr(sc_reasoning_field_decode(&jin_reasoning05))));
+    let jin_reasoning06: JsonT = h_j("{}");
+    h_out("reasoning06", h_cat(h_inp("{}"), h_sr(sc_reasoning_field_decode(&jin_reasoning06))));
+    let jin_reasoning07: JsonT = h_j("true");
+    h_out("reasoning07", h_cat(h_inp("true"), h_sr(sc_reasoning_field_decode(&jin_reasoning07))));
+    h_out("compatconst01", h_str_list(sc_model_compatibility_fields()));
+    let jin_compat01: JsonT = h_j("{}");
+    h_out("compat01", h_cat(h_inp("{}"), h_jr(sc_model_compatibility_decode(&jin_compat01))));
+    let jin_compat02: JsonT = h_j("{\"reasoningField\":\"r\"}");
+    h_out("compat02", h_cat(h_inp("{\"reasoningField\":\"r\"}"), h_jr(sc_model_compatibility_decode(&jin_compat02))));
+    let jin_compat03: JsonT = h_j("{\"reasoningField\":\"r\",\"requireReasoning\":true,\"maxTokensField\":\"m\",\"requireFinishReason\":false,\"requireAssistantAfterTool\":true,\"requireSignature\":true,\"supportsEffortUpdates\":false,\"supportsThinkingBlockBinding\":true}");
+    h_out("compat03", h_cat(h_inp("{\"reasoningField\":\"r\",\"requireReasoning\":true,\"maxTokensField\":\"m\",\"requireFinishReason\":false,\"requireAssistantAfterTool\":true,\"requireSignature\":true,\"supportsEffortUpdates\":false,\"supportsThinkingBlockBinding\":true}"), h_jr(sc_model_compatibility_decode(&jin_compat03))));
+    let jin_compat04: JsonT = h_j("{\"unknown\":1}");
+    h_out("compat04", h_cat(h_inp("{\"unknown\":1}"), h_jr(sc_model_compatibility_decode(&jin_compat04))));
+    let jin_compat05: JsonT = h_j("{\"reasoningField\":\"r\",\"unknown\":null}");
+    h_out("compat05", h_cat(h_inp("{\"reasoningField\":\"r\",\"unknown\":null}"), h_jr(sc_model_compatibility_decode(&jin_compat05))));
+    let jin_compat06: JsonT = h_j("{\"ReasoningField\":\"r\"}");
+    h_out("compat06", h_cat(h_inp("{\"ReasoningField\":\"r\"}"), h_jr(sc_model_compatibility_decode(&jin_compat06))));
+    let jin_compat07: JsonT = h_j("[]");
+    h_out("compat07", h_cat(h_inp("[]"), h_jr(sc_model_compatibility_decode(&jin_compat07))));
+    let jin_compat08: JsonT = h_j("null");
+    h_out("compat08", h_cat(h_inp("null"), h_jr(sc_model_compatibility_decode(&jin_compat08))));
+    let jin_compat09: JsonT = h_j("\"x\"");
+    h_out("compat09", h_cat(h_inp("\"x\""), h_jr(sc_model_compatibility_decode(&jin_compat09))));
+    let jin_compat10: JsonT = h_j("1");
+    h_out("compat10", h_cat(h_inp("1"), h_jr(sc_model_compatibility_decode(&jin_compat10))));
+    let jin_compaction01: JsonT = h_j("{\"type\":\"native\"}");
+    h_out("compaction01", h_cat(h_inp("{\"type\":\"native\"}"), h_jr(sc_provider_compaction_decode(&jin_compaction01))));
+    let jin_compaction02: JsonT = h_j("{\"type\":\"summary\"}");
+    h_out("compaction02", h_cat(h_inp("{\"type\":\"summary\"}"), h_jr(sc_provider_compaction_decode(&jin_compaction02))));
+    let jin_compaction03: JsonT = h_j("{\"type\":\"Native\"}");
+    h_out("compaction03", h_cat(h_inp("{\"type\":\"Native\"}"), h_jr(sc_provider_compaction_decode(&jin_compaction03))));
+    let jin_compaction04: JsonT = h_j("{\"type\":\"\"}");
+    h_out("compaction04", h_cat(h_inp("{\"type\":\"\"}"), h_jr(sc_provider_compaction_decode(&jin_compaction04))));
+    let jin_compaction05: JsonT = h_j("{}");
+    h_out("compaction05", h_cat(h_inp("{}"), h_jr(sc_provider_compaction_decode(&jin_compaction05))));
+    let jin_compaction06: JsonT = h_j("{\"type\":1}");
+    h_out("compaction06", h_cat(h_inp("{\"type\":1}"), h_jr(sc_provider_compaction_decode(&jin_compaction06))));
+    let jin_compaction07: JsonT = h_j("[]");
+    h_out("compaction07", h_cat(h_inp("[]"), h_jr(sc_provider_compaction_decode(&jin_compaction07))));
+    let jin_compaction08: JsonT = h_j("null");
+    h_out("compaction08", h_cat(h_inp("null"), h_jr(sc_provider_compaction_decode(&jin_compaction08))));
+    let jin_compaction09: JsonT = h_j("{\"type\":\"native\",\"extra\":1}");
+    h_out("compaction09", h_cat(h_inp("{\"type\":\"native\",\"extra\":1}"), h_jr(sc_provider_compaction_decode(&jin_compaction09))));
+    h_out("realtimeconst01", h_str_list(sc_realtime_auth_values()));
+    let jin_realtime01: JsonT = h_j("{\"protocol\":\"webrtc\"}");
+    h_out("realtime01", h_cat(h_inp("{\"protocol\":\"webrtc\"}"), h_jr(sc_model_realtime_decode(&jin_realtime01))));
+    let jin_realtime02: JsonT = h_j("{\"protocol\":\"\"}");
+    h_out("realtime02", h_cat(h_inp("{\"protocol\":\"\"}"), h_jr(sc_model_realtime_decode(&jin_realtime02))));
+    let jin_realtime03: JsonT = h_j("{\"protocol\":\"p\",\"auth\":\"ephemeral\"}");
+    h_out("realtime03", h_cat(h_inp("{\"protocol\":\"p\",\"auth\":\"ephemeral\"}"), h_jr(sc_model_realtime_decode(&jin_realtime03))));
+    let jin_realtime04: JsonT = h_j("{\"protocol\":\"p\",\"auth\":\"none\"}");
+    h_out("realtime04", h_cat(h_inp("{\"protocol\":\"p\",\"auth\":\"none\"}"), h_jr(sc_model_realtime_decode(&jin_realtime04))));
+    let jin_realtime05: JsonT = h_j("{\"protocol\":\"p\",\"auth\":\"direct\"}");
+    h_out("realtime05", h_cat(h_inp("{\"protocol\":\"p\",\"auth\":\"direct\"}"), h_jr(sc_model_realtime_decode(&jin_realtime05))));
+    let jin_realtime06: JsonT = h_j("{\"protocol\":\"p\",\"auth\":\"oauth\"}");
+    h_out("realtime06", h_cat(h_inp("{\"protocol\":\"p\",\"auth\":\"oauth\"}"), h_jr(sc_model_realtime_decode(&jin_realtime06))));
+    let jin_realtime07: JsonT = h_j("{\"protocol\":\"p\",\"auth\":null}");
+    h_out("realtime07", h_cat(h_inp("{\"protocol\":\"p\",\"auth\":null}"), h_jr(sc_model_realtime_decode(&jin_realtime07))));
+    let jin_realtime08: JsonT = h_j("{\"protocol\":\"p\",\"auth\":1}");
+    h_out("realtime08", h_cat(h_inp("{\"protocol\":\"p\",\"auth\":1}"), h_jr(sc_model_realtime_decode(&jin_realtime08))));
+    let jin_realtime09: JsonT = h_j("{\"auth\":\"none\"}");
+    h_out("realtime09", h_cat(h_inp("{\"auth\":\"none\"}"), h_jr(sc_model_realtime_decode(&jin_realtime09))));
+}
+
+fn h_section_8() {
+    let jin_realtime10: JsonT = h_j("{\"protocol\":1,\"auth\":\"none\"}");
+    h_out("realtime10", h_cat(h_inp("{\"protocol\":1,\"auth\":\"none\"}"), h_jr(sc_model_realtime_decode(&jin_realtime10))));
+    let jin_realtime11: JsonT = h_j("{}");
+    h_out("realtime11", h_cat(h_inp("{}"), h_jr(sc_model_realtime_decode(&jin_realtime11))));
+    let jin_realtime12: JsonT = h_j("[]");
+    h_out("realtime12", h_cat(h_inp("[]"), h_jr(sc_model_realtime_decode(&jin_realtime12))));
+    let jin_realtime13: JsonT = h_j("null");
+    h_out("realtime13", h_cat(h_inp("null"), h_jr(sc_model_realtime_decode(&jin_realtime13))));
+    h_out("policyconst01", h_str_list(sc_policy_actions()));
+    let jin_policy01: JsonT = h_j("{\"action\":\"provider.use\",\"resource\":\"openai\",\"effect\":\"allow\"}");
+    h_out("policy01", h_cat(h_inp("{\"action\":\"provider.use\",\"resource\":\"openai\",\"effect\":\"allow\"}"), h_jr(sc_policy_decode(&jin_policy01))));
+    let jin_policy02: JsonT = h_j("{\"action\":\"tool.use\",\"resource\":\"\",\"effect\":\"deny\"}");
+    h_out("policy02", h_cat(h_inp("{\"action\":\"tool.use\",\"resource\":\"\",\"effect\":\"deny\"}"), h_jr(sc_policy_decode(&jin_policy02))));
+    let jin_policy03: JsonT = h_j("{\"action\":\"integration.use\",\"resource\":\"mcp:server1\",\"effect\":\"allow\"}");
+    h_out("policy03", h_cat(h_inp("{\"action\":\"integration.use\",\"resource\":\"mcp:server1\",\"effect\":\"allow\"}"), h_jr(sc_policy_decode(&jin_policy03))));
+    let jin_policy04: JsonT = h_j("{\"action\":\"integration.use\",\"resource\":\"skill:lint\",\"effect\":\"deny\"}");
+    h_out("policy04", h_cat(h_inp("{\"action\":\"integration.use\",\"resource\":\"skill:lint\",\"effect\":\"deny\"}"), h_jr(sc_policy_decode(&jin_policy04))));
+    let jin_policy05: JsonT = h_j("{\"action\":\"integration.use\",\"resource\":\"plugin:p1\",\"effect\":\"allow\"}");
+    h_out("policy05", h_cat(h_inp("{\"action\":\"integration.use\",\"resource\":\"plugin:p1\",\"effect\":\"allow\"}"), h_jr(sc_policy_decode(&jin_policy05))));
+    let jin_policy06: JsonT = h_j("{\"action\":\"integration.use\",\"resource\":\"other:x\",\"effect\":\"allow\"}");
+    h_out("policy06", h_cat(h_inp("{\"action\":\"integration.use\",\"resource\":\"other:x\",\"effect\":\"allow\"}"), h_jr(sc_policy_decode(&jin_policy06))));
+    let jin_policy07: JsonT = h_j("{\"action\":\"integration.use\",\"resource\":\"mcp\",\"effect\":\"allow\"}");
+    h_out("policy07", h_cat(h_inp("{\"action\":\"integration.use\",\"resource\":\"mcp\",\"effect\":\"allow\"}"), h_jr(sc_policy_decode(&jin_policy07))));
+    let jin_policy08: JsonT = h_j("{\"action\":\"integration.use\",\"resource\":\"mcp:\",\"effect\":\"allow\"}");
+    h_out("policy08", h_cat(h_inp("{\"action\":\"integration.use\",\"resource\":\"mcp:\",\"effect\":\"allow\"}"), h_jr(sc_policy_decode(&jin_policy08))));
+    let jin_policy09: JsonT = h_j("{\"action\":\"integration.use\",\"resource\":\":x\",\"effect\":\"allow\"}");
+    h_out("policy09", h_cat(h_inp("{\"action\":\"integration.use\",\"resource\":\":x\",\"effect\":\"allow\"}"), h_jr(sc_policy_decode(&jin_policy09))));
+    let jin_policy10: JsonT = h_j("{\"action\":\"integration.use\",\"resource\":\"mcp:a:b\",\"effect\":\"allow\"}");
+    h_out("policy10", h_cat(h_inp("{\"action\":\"integration.use\",\"resource\":\"mcp:a:b\",\"effect\":\"allow\"}"), h_jr(sc_policy_decode(&jin_policy10))));
+    let jin_policy11: JsonT = h_j("{\"action\":\"mcp.use\",\"resource\":\"mcp:x\",\"effect\":\"allow\"}");
+    h_out("policy11", h_cat(h_inp("{\"action\":\"mcp.use\",\"resource\":\"mcp:x\",\"effect\":\"allow\"}"), h_jr(sc_policy_decode(&jin_policy11))));
+    let jin_policy12: JsonT = h_j("{\"action\":\"experimental.tool.auto\",\"resource\":\"r\",\"effect\":\"allow\"}");
+    h_out("policy12", h_cat(h_inp("{\"action\":\"experimental.tool.auto\",\"resource\":\"r\",\"effect\":\"allow\"}"), h_jr(sc_policy_decode(&jin_policy12))));
+    let jin_policy13: JsonT = h_j("{\"action\":\"experimental.permission.save\",\"resource\":\"r\",\"effect\":\"deny\"}");
+    h_out("policy13", h_cat(h_inp("{\"action\":\"experimental.permission.save\",\"resource\":\"r\",\"effect\":\"deny\"}"), h_jr(sc_policy_decode(&jin_policy13))));
+    let jin_policy14: JsonT = h_j("{\"action\":\"experimental.server.pair\",\"resource\":\"r\",\"effect\":\"allow\"}");
+    h_out("policy14", h_cat(h_inp("{\"action\":\"experimental.server.pair\",\"resource\":\"r\",\"effect\":\"allow\"}"), h_jr(sc_policy_decode(&jin_policy14))));
+    let jin_policy15: JsonT = h_j("{\"action\":\"integration.connect\",\"resource\":\"r\",\"effect\":\"allow\"}");
+    h_out("policy15", h_cat(h_inp("{\"action\":\"integration.connect\",\"resource\":\"r\",\"effect\":\"allow\"}"), h_jr(sc_policy_decode(&jin_policy15))));
+    let jin_policy16: JsonT = h_j("{\"action\":\"skill.use\",\"resource\":\"r\",\"effect\":\"allow\"}");
+    h_out("policy16", h_cat(h_inp("{\"action\":\"skill.use\",\"resource\":\"r\",\"effect\":\"allow\"}"), h_jr(sc_policy_decode(&jin_policy16))));
+    let jin_policy17: JsonT = h_j("{\"action\":\"plugin.use\",\"resource\":\"r\",\"effect\":\"deny\"}");
+    h_out("policy17", h_cat(h_inp("{\"action\":\"plugin.use\",\"resource\":\"r\",\"effect\":\"deny\"}"), h_jr(sc_policy_decode(&jin_policy17))));
+    let jin_policy18: JsonT = h_j("{\"action\":\"websearch.use\",\"resource\":\"r\",\"effect\":\"allow\"}");
+    h_out("policy18", h_cat(h_inp("{\"action\":\"websearch.use\",\"resource\":\"r\",\"effect\":\"allow\"}"), h_jr(sc_policy_decode(&jin_policy18))));
+    let jin_policy19: JsonT = h_j("{\"action\":\"unknown.use\",\"resource\":\"r\",\"effect\":\"allow\"}");
+    h_out("policy19", h_cat(h_inp("{\"action\":\"unknown.use\",\"resource\":\"r\",\"effect\":\"allow\"}"), h_jr(sc_policy_decode(&jin_policy19))));
+    let jin_policy20: JsonT = h_j("{\"action\":\"tool.use\",\"resource\":\"r\",\"effect\":\"maybe\"}");
+    h_out("policy20", h_cat(h_inp("{\"action\":\"tool.use\",\"resource\":\"r\",\"effect\":\"maybe\"}"), h_jr(sc_policy_decode(&jin_policy20))));
+    let jin_policy21: JsonT = h_j("{\"action\":\"tool.use\",\"resource\":\"r\",\"effect\":\"Allow\"}");
+    h_out("policy21", h_cat(h_inp("{\"action\":\"tool.use\",\"resource\":\"r\",\"effect\":\"Allow\"}"), h_jr(sc_policy_decode(&jin_policy21))));
+    let jin_policy22: JsonT = h_j("{\"action\":\"tool.use\",\"effect\":\"allow\"}");
+    h_out("policy22", h_cat(h_inp("{\"action\":\"tool.use\",\"effect\":\"allow\"}"), h_jr(sc_policy_decode(&jin_policy22))));
+    let jin_policy23: JsonT = h_j("{\"resource\":\"r\",\"effect\":\"allow\"}");
+    h_out("policy23", h_cat(h_inp("{\"resource\":\"r\",\"effect\":\"allow\"}"), h_jr(sc_policy_decode(&jin_policy23))));
+    let jin_policy24: JsonT = h_j("{\"action\":\"tool.use\",\"resource\":\"r\"}");
+    h_out("policy24", h_cat(h_inp("{\"action\":\"tool.use\",\"resource\":\"r\"}"), h_jr(sc_policy_decode(&jin_policy24))));
+    let jin_policy25: JsonT = h_j("{\"action\":1,\"resource\":\"r\",\"effect\":\"allow\"}");
+    h_out("policy25", h_cat(h_inp("{\"action\":1,\"resource\":\"r\",\"effect\":\"allow\"}"), h_jr(sc_policy_decode(&jin_policy25))));
+    let jin_policy26: JsonT = h_j("{\"action\":\"tool.use\",\"resource\":\"r\",\"effect\":\"allow\",\"extra\":1}");
+    h_out("policy26", h_cat(h_inp("{\"action\":\"tool.use\",\"resource\":\"r\",\"effect\":\"allow\",\"extra\":1}"), h_jr(sc_policy_decode(&jin_policy26))));
+    let jin_policy27: JsonT = h_j("{}");
+    h_out("policy27", h_cat(h_inp("{}"), h_jr(sc_policy_decode(&jin_policy27))));
+    let jin_policy28: JsonT = h_j("[]");
+    h_out("policy28", h_cat(h_inp("[]"), h_jr(sc_policy_decode(&jin_policy28))));
+    let jin_policy29: JsonT = h_j("null");
+    h_out("policy29", h_cat(h_inp("null"), h_jr(sc_policy_decode(&jin_policy29))));
+    let jin_policies01: JsonT = h_j("[]");
+    h_out("policies01", h_cat(h_inp("[]"), h_jr(sc_policies_decode(&jin_policies01))));
+    let jin_policies02: JsonT = h_j("[{\"action\":\"tool.use\",\"resource\":\"r\",\"effect\":\"allow\"}]");
+    h_out("policies02", h_cat(h_inp("[{\"action\":\"tool.use\",\"resource\":\"r\",\"effect\":\"allow\"}]"), h_jr(sc_policies_decode(&jin_policies02))));
+    let jin_policies03: JsonT = h_j("[{\"action\":\"integration.use\",\"resource\":\"skill:s\",\"effect\":\"deny\"},{\"action\":\"provider.use\",\"resource\":\"p\",\"effect\":\"allow\"}]");
+    h_out("policies03", h_cat(h_inp("[{\"action\":\"integration.use\",\"resource\":\"skill:s\",\"effect\":\"deny\"},{\"action\":\"provider.use\",\"resource\":\"p\",\"effect\":\"allow\"}]"), h_jr(sc_policies_decode(&jin_policies03))));
+    let jin_policies04: JsonT = h_j("[{\"action\":\"tool.use\",\"resource\":\"r\",\"effect\":\"allow\"},{\"action\":\"bad\",\"resource\":\"r\",\"effect\":\"allow\"}]");
+    h_out("policies04", h_cat(h_inp("[{\"action\":\"tool.use\",\"resource\":\"r\",\"effect\":\"allow\"},{\"action\":\"bad\",\"resource\":\"r\",\"effect\":\"allow\"}]"), h_jr(sc_policies_decode(&jin_policies04))));
+    let jin_policies05: JsonT = h_j("[{\"action\":\"bad\",\"resource\":\"r\",\"effect\":\"allow\"},{\"action\":\"tool.use\",\"resource\":\"r\",\"effect\":\"allow\"}]");
+    h_out("policies05", h_cat(h_inp("[{\"action\":\"bad\",\"resource\":\"r\",\"effect\":\"allow\"},{\"action\":\"tool.use\",\"resource\":\"r\",\"effect\":\"allow\"}]"), h_jr(sc_policies_decode(&jin_policies05))));
+    let jin_policies06: JsonT = h_j("[1]");
+    h_out("policies06", h_cat(h_inp("[1]"), h_jr(sc_policies_decode(&jin_policies06))));
+}
+
+fn h_section_9() {
+    let jin_policies07: JsonT = h_j("{}");
+    h_out("policies07", h_cat(h_inp("{}"), h_jr(sc_policies_decode(&jin_policies07))));
+    let jin_policies08: JsonT = h_j("null");
+    h_out("policies08", h_cat(h_inp("null"), h_jr(sc_policies_decode(&jin_policies08))));
+    let jin_policies09: JsonT = h_j("\"x\"");
+    h_out("policies09", h_cat(h_inp("\"x\""), h_jr(sc_policies_decode(&jin_policies09))));
+    let jin_cfgwt01: JsonT = h_j("{\"directory\":\"/x\"}");
+    h_out("cfgwt01", h_cat(h_inp("{\"directory\":\"/x\"}"), h_jr(sc_config_worktree_decode(&jin_cfgwt01))));
+    let jin_cfgwt02: JsonT = h_j("{\"directory\":\" x \"}");
+    h_out("cfgwt02", h_cat(h_inp("{\"directory\":\" x \"}"), h_jr(sc_config_worktree_decode(&jin_cfgwt02))));
+    let jin_cfgwt03: JsonT = h_j("{\"directory\":\"\"}");
+    h_out("cfgwt03", h_cat(h_inp("{\"directory\":\"\"}"), h_jr(sc_config_worktree_decode(&jin_cfgwt03))));
+    let jin_cfgwt04: JsonT = h_j("{\"directory\":\"   \"}");
+    h_out("cfgwt04", h_cat(h_inp("{\"directory\":\"   \"}"), h_jr(sc_config_worktree_decode(&jin_cfgwt04))));
+    let jin_cfgwt05: JsonT = h_j("{\"directory\":\"\\t\\n\"}");
+    h_out("cfgwt05", h_cat(h_inp("{\"directory\":\"\\t\\n\"}"), h_jr(sc_config_worktree_decode(&jin_cfgwt05))));
+    let jin_cfgwt06: JsonT = h_j("{\"directory\":1}");
+    h_out("cfgwt06", h_cat(h_inp("{\"directory\":1}"), h_jr(sc_config_worktree_decode(&jin_cfgwt06))));
+    let jin_cfgwt07: JsonT = h_j("{}");
+    h_out("cfgwt07", h_cat(h_inp("{}"), h_jr(sc_config_worktree_decode(&jin_cfgwt07))));
+    let jin_cfgwt08: JsonT = h_j("[]");
+    h_out("cfgwt08", h_cat(h_inp("[]"), h_jr(sc_config_worktree_decode(&jin_cfgwt08))));
+    let jin_cfgwt09: JsonT = h_j("null");
+    h_out("cfgwt09", h_cat(h_inp("null"), h_jr(sc_config_worktree_decode(&jin_cfgwt09))));
+    let jin_cfgwt10: JsonT = h_j("{\"directory\":\"/x\",\"extra\":1}");
+    h_out("cfgwt10", h_cat(h_inp("{\"directory\":\"/x\",\"extra\":1}"), h_jr(sc_config_worktree_decode(&jin_cfgwt10))));
+    let jin_cfgws01: JsonT = h_j("false");
+    h_out("cfgws01", h_cat(h_inp("false"), h_jr(sc_config_websearch_decode(&jin_cfgws01))));
+    let jin_cfgws02: JsonT = h_j("true");
+    h_out("cfgws02", h_cat(h_inp("true"), h_jr(sc_config_websearch_decode(&jin_cfgws02))));
+    let jin_cfgws03: JsonT = h_j("{\"provider\":\"exa\"}");
+    h_out("cfgws03", h_cat(h_inp("{\"provider\":\"exa\"}"), h_jr(sc_config_websearch_decode(&jin_cfgws03))));
+    let jin_cfgws04: JsonT = h_j("{\"provider\":\"random\"}");
+    h_out("cfgws04", h_cat(h_inp("{\"provider\":\"random\"}"), h_jr(sc_config_websearch_decode(&jin_cfgws04))));
+    let jin_cfgws05: JsonT = h_j("{\"provider\":\"\"}");
+    h_out("cfgws05", h_cat(h_inp("{\"provider\":\"\"}"), h_jr(sc_config_websearch_decode(&jin_cfgws05))));
+    let jin_cfgws06: JsonT = h_j("{\"provider\":1}");
+    h_out("cfgws06", h_cat(h_inp("{\"provider\":1}"), h_jr(sc_config_websearch_decode(&jin_cfgws06))));
+    let jin_cfgws07: JsonT = h_j("{}");
+    h_out("cfgws07", h_cat(h_inp("{}"), h_jr(sc_config_websearch_decode(&jin_cfgws07))));
+    let jin_cfgws08: JsonT = h_j("null");
+    h_out("cfgws08", h_cat(h_inp("null"), h_jr(sc_config_websearch_decode(&jin_cfgws08))));
+    let jin_cfgws09: JsonT = h_j("\"exa\"");
+    h_out("cfgws09", h_cat(h_inp("\"exa\""), h_jr(sc_config_websearch_decode(&jin_cfgws09))));
+    let jin_cfgws10: JsonT = h_j("0");
+    h_out("cfgws10", h_cat(h_inp("0"), h_jr(sc_config_websearch_decode(&jin_cfgws10))));
+    let jin_cfgws11: JsonT = h_j("[]");
+    h_out("cfgws11", h_cat(h_inp("[]"), h_jr(sc_config_websearch_decode(&jin_cfgws11))));
+    let jin_cfgws12: JsonT = h_j("{\"provider\":\"exa\",\"extra\":1}");
+    h_out("cfgws12", h_cat(h_inp("{\"provider\":\"exa\",\"extra\":1}"), h_jr(sc_config_websearch_decode(&jin_cfgws12))));
+    h_out("flagwild01", h_esc(sc_flag_wildcard()));
+    h_out("flagreg01", h_cat(h_inp("all"), h_bool(sc_flag_registry_contains(h_s("all")))));
+    h_out("flagreg02", h_cat(h_inp("all_flags"), h_bool(sc_flag_registry_contains(h_s("all_flags")))));
+    h_out("flagreg03", h_cat(h_inp("beta"), h_bool(sc_flag_registry_contains(h_s("beta")))));
+    h_out("flagreg04", h_cat(h_inp(""), h_bool(sc_flag_registry_contains(h_s("")))));
+    h_out("flagreg05", h_cat(h_inp("ALL"), h_bool(sc_flag_registry_contains(h_s("ALL")))));
+    h_out("flagreg06", h_cat(h_inp("all "), h_bool(sc_flag_registry_contains(h_s("all ")))));
+    h_out("flagreg07", h_cat(h_inp("all_flags2"), h_bool(sc_flag_registry_contains(h_s("all_flags2")))));
+    let defs_events01: Vec<ScEventDefinition> = Vec::new();
+    h_out("events01_latest", h_entries(sc_event_latest(defs_events01)));
+    let defs2_events01: Vec<ScEventDefinition> = Vec::new();
+    h_out("events01_map", h_entries(sc_event_durable_map(defs2_events01)));
+    let defs_events02: Vec<ScEventDefinition> = Vec::new();
+    defs_events02.push(sc_ephemeral_definition(h_s("a")));
+    h_out("events02_latest", h_entries(sc_event_latest(defs_events02)));
+    let defs2_events02: Vec<ScEventDefinition> = Vec::new();
+    defs2_events02.push(sc_ephemeral_definition(h_s("a")));
+    h_out("events02_map", h_entries(sc_event_durable_map(defs2_events02)));
+    let defs_events03: Vec<ScEventDefinition> = Vec::new();
+    defs_events03.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    h_out("events03_latest", h_entries(sc_event_latest(defs_events03)));
+    let defs2_events03: Vec<ScEventDefinition> = Vec::new();
+    defs2_events03.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    h_out("events03_map", h_entries(sc_event_durable_map(defs2_events03)));
+    let defs_events04: Vec<ScEventDefinition> = Vec::new();
+    defs_events04.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    defs_events04.push(sc_durable_definition(h_s("a"), h_s("agg"), 2));
+    defs_events04.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    h_out("events04_latest", h_entries(sc_event_latest(defs_events04)));
+    let defs2_events04: Vec<ScEventDefinition> = Vec::new();
+    defs2_events04.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    defs2_events04.push(sc_durable_definition(h_s("a"), h_s("agg"), 2));
+    defs2_events04.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    h_out("events04_map", h_entries(sc_event_durable_map(defs2_events04)));
+    let defs_events05: Vec<ScEventDefinition> = Vec::new();
+    defs_events05.push(sc_durable_definition(h_s("a"), h_s("agg"), 2));
+    defs_events05.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    h_out("events05_latest", h_entries(sc_event_latest(defs_events05)));
+    let defs2_events05: Vec<ScEventDefinition> = Vec::new();
+    defs2_events05.push(sc_durable_definition(h_s("a"), h_s("agg"), 2));
+    defs2_events05.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    h_out("events05_map", h_entries(sc_event_durable_map(defs2_events05)));
+    let defs_events06: Vec<ScEventDefinition> = Vec::new();
+    defs_events06.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    defs_events06.push(sc_durable_definition(h_s("b"), h_s("agg"), 1));
+    defs_events06.push(sc_durable_definition(h_s("a"), h_s("agg2"), 3));
+    defs_events06.push(sc_ephemeral_definition(h_s("c")));
+    defs_events06.push(sc_durable_definition(h_s("b"), h_s("agg"), 1));
+    h_out("events06_latest", h_entries(sc_event_latest(defs_events06)));
+    let defs2_events06: Vec<ScEventDefinition> = Vec::new();
+    defs2_events06.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    defs2_events06.push(sc_durable_definition(h_s("b"), h_s("agg"), 1));
+    defs2_events06.push(sc_durable_definition(h_s("a"), h_s("agg2"), 3));
+    defs2_events06.push(sc_ephemeral_definition(h_s("c")));
+    defs2_events06.push(sc_durable_definition(h_s("b"), h_s("agg"), 1));
+    h_out("events06_map", h_entries(sc_event_durable_map(defs2_events06)));
+    let defs_events07: Vec<ScEventDefinition> = Vec::new();
+    defs_events07.push(sc_durable_definition(h_s("x.y"), h_s("agg"), 0));
+    defs_events07.push(sc_durable_definition(h_s("x.y"), h_s("agg"), -1));
+    defs_events07.push(sc_durable_definition(h_s("z"), h_s("a"), 100));
+    h_out("events07_latest", h_entries(sc_event_latest(defs_events07)));
+    let defs2_events07: Vec<ScEventDefinition> = Vec::new();
+    defs2_events07.push(sc_durable_definition(h_s("x.y"), h_s("agg"), 0));
+    defs2_events07.push(sc_durable_definition(h_s("x.y"), h_s("agg"), -1));
+    defs2_events07.push(sc_durable_definition(h_s("z"), h_s("a"), 100));
+    h_out("events07_map", h_entries(sc_event_durable_map(defs2_events07)));
+}
+
+fn h_section_10() {
+    let defs_events08: Vec<ScEventDefinition> = Vec::new();
+    defs_events08.push(sc_durable_definition(h_s("a"), h_s(""), 1));
+    defs_events08.push(sc_durable_definition(h_s(""), h_s("agg"), 1));
+    h_out("events08_latest", h_entries(sc_event_latest(defs_events08)));
+    let defs2_events08: Vec<ScEventDefinition> = Vec::new();
+    defs2_events08.push(sc_durable_definition(h_s("a"), h_s(""), 1));
+    defs2_events08.push(sc_durable_definition(h_s(""), h_s("agg"), 1));
+    h_out("events08_map", h_entries(sc_event_durable_map(defs2_events08)));
+    h_out("eventinv01", sc_string_of_int(len(sc_event_inventory())));
+    let jv_synced01: JsonT = sc_event_log_synced_encode(h_s("agg1"), None);
+    h_out("synced01", h_cat(h_inp("agg1"), h_json(&jv_synced01)));
+    let jv_synced02: JsonT = sc_event_log_synced_encode(h_s("agg1"), Some(0));
+    h_out("synced02", h_cat(h_inp("agg1"), h_json(&jv_synced02)));
+    let jv_synced03: JsonT = sc_event_log_synced_encode(h_s(""), Some(-5));
+    h_out("synced03", h_cat(h_inp(""), h_json(&jv_synced03)));
+    let jv_synced04: JsonT = sc_event_log_synced_encode(h_s("a\"b"), Some(123456));
+    h_out("synced04", h_cat(h_inp("a\"b"), h_json(&jv_synced04)));
+    h_out("legacyconst01", h_str_list(sc_legacy_session_event_types()));
+    h_out("legacyconst02", h_str_list(sc_legacy_transient_event_types()));
+    let jin_mcpcat01: JsonT = h_j("{\"resources\":[],\"templates\":[]}");
+    h_out("mcpcat01", h_cat(h_inp("{\"resources\":[],\"templates\":[]}"), h_jr(sc_mcp_resource_catalog_decode(&jin_mcpcat01))));
+    let jin_mcpcat02: JsonT = h_j("{\"resources\":[{\"server\":\"s\",\"name\":\"n\",\"uri\":\"u\"}],\"templates\":[{\"server\":\"s\",\"name\":\"n\",\"uriTemplate\":\"u/{x}\"}]}");
+    h_out("mcpcat02", h_cat(h_inp("{\"resources\":[{\"server\":\"s\",\"name\":\"n\",\"uri\":\"u\"}],\"templates\":[{\"server\":\"s\",\"name\":\"n\",\"uriTemplate\":\"u/{x}\"}]}"), h_jr(sc_mcp_resource_catalog_decode(&jin_mcpcat02))));
+    let jin_mcpcat03: JsonT = h_j("{\"resources\":[{\"server\":\"s\",\"name\":\"n\"}],\"templates\":[]}");
+    h_out("mcpcat03", h_cat(h_inp("{\"resources\":[{\"server\":\"s\",\"name\":\"n\"}],\"templates\":[]}"), h_jr(sc_mcp_resource_catalog_decode(&jin_mcpcat03))));
+    let jin_mcpcat04: JsonT = h_j("{\"resources\":[],\"templates\":[{\"server\":\"s\",\"name\":\"n\",\"uri\":\"u\"}]}");
+    h_out("mcpcat04", h_cat(h_inp("{\"resources\":[],\"templates\":[{\"server\":\"s\",\"name\":\"n\",\"uri\":\"u\"}]}"), h_jr(sc_mcp_resource_catalog_decode(&jin_mcpcat04))));
+    let jin_mcpcat05: JsonT = h_j("{\"resources\":[{\"server\":\"s\",\"name\":\"\",\"uri\":\"\"}],\"templates\":[]}");
+    h_out("mcpcat05", h_cat(h_inp("{\"resources\":[{\"server\":\"s\",\"name\":\"\",\"uri\":\"\"}],\"templates\":[]}"), h_jr(sc_mcp_resource_catalog_decode(&jin_mcpcat05))));
+    let jin_mcpcat06: JsonT = h_j("{\"resources\":[{\"server\":1,\"name\":\"n\",\"uri\":\"u\"}],\"templates\":[]}");
+    h_out("mcpcat06", h_cat(h_inp("{\"resources\":[{\"server\":1,\"name\":\"n\",\"uri\":\"u\"}],\"templates\":[]}"), h_jr(sc_mcp_resource_catalog_decode(&jin_mcpcat06))));
+    let jin_mcpcat07: JsonT = h_j("{\"resources\":{},\"templates\":[]}");
+    h_out("mcpcat07", h_cat(h_inp("{\"resources\":{},\"templates\":[]}"), h_jr(sc_mcp_resource_catalog_decode(&jin_mcpcat07))));
+    let jin_mcpcat08: JsonT = h_j("{\"resources\":[]}");
+    h_out("mcpcat08", h_cat(h_inp("{\"resources\":[]}"), h_jr(sc_mcp_resource_catalog_decode(&jin_mcpcat08))));
+    let jin_mcpcat09: JsonT = h_j("{\"templates\":[]}");
+    h_out("mcpcat09", h_cat(h_inp("{\"templates\":[]}"), h_jr(sc_mcp_resource_catalog_decode(&jin_mcpcat09))));
+    let jin_mcpcat10: JsonT = h_j("{}");
+    h_out("mcpcat10", h_cat(h_inp("{}"), h_jr(sc_mcp_resource_catalog_decode(&jin_mcpcat10))));
+    let jin_mcpcat11: JsonT = h_j("[]");
+    h_out("mcpcat11", h_cat(h_inp("[]"), h_jr(sc_mcp_resource_catalog_decode(&jin_mcpcat11))));
+    let jin_mcpcat12: JsonT = h_j("null");
+    h_out("mcpcat12", h_cat(h_inp("null"), h_jr(sc_mcp_resource_catalog_decode(&jin_mcpcat12))));
+    let jin_mcpcat13: JsonT = h_j("{\"resources\":[1],\"templates\":[]}");
+    h_out("mcpcat13", h_cat(h_inp("{\"resources\":[1],\"templates\":[]}"), h_jr(sc_mcp_resource_catalog_decode(&jin_mcpcat13))));
+    let jin_mcpcat14: JsonT = h_j("{\"resources\":[{\"server\":\"s\",\"name\":\"n\",\"uri\":\"u\",\"extra\":1}],\"templates\":[],\"extra\":2}");
+    h_out("mcpcat14", h_cat(h_inp("{\"resources\":[{\"server\":\"s\",\"name\":\"n\",\"uri\":\"u\",\"extra\":1}],\"templates\":[],\"extra\":2}"), h_jr(sc_mcp_resource_catalog_decode(&jin_mcpcat14))));
+    let jin_mcpcontent01: JsonT = h_j("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[]}");
+    h_out("mcpcontent01", h_cat(h_inp("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[]}"), h_jr(sc_mcp_resource_content_decode(&jin_mcpcontent01))));
+    let jin_mcpcontent02: JsonT = h_j("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"text\",\"text\":\"hi\"}]}");
+    h_out("mcpcontent02", h_cat(h_inp("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"text\",\"text\":\"hi\"}]}"), h_jr(sc_mcp_resource_content_decode(&jin_mcpcontent02))));
+    let jin_mcpcontent03: JsonT = h_j("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"blob\",\"blob\":\"AA==\"}]}");
+    h_out("mcpcontent03", h_cat(h_inp("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"blob\",\"blob\":\"AA==\"}]}"), h_jr(sc_mcp_resource_content_decode(&jin_mcpcontent03))));
+    let jin_mcpcontent04: JsonT = h_j("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"text\",\"text\":\"\"},{\"type\":\"blob\",\"blob\":\"\"}]}");
+    h_out("mcpcontent04", h_cat(h_inp("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"text\",\"text\":\"\"},{\"type\":\"blob\",\"blob\":\"\"}]}"), h_jr(sc_mcp_resource_content_decode(&jin_mcpcontent04))));
+    let jin_mcpcontent05: JsonT = h_j("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"text\"}]}");
+    h_out("mcpcontent05", h_cat(h_inp("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"text\"}]}"), h_jr(sc_mcp_resource_content_decode(&jin_mcpcontent05))));
+    let jin_mcpcontent06: JsonT = h_j("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"blob\",\"text\":\"hi\"}]}");
+    h_out("mcpcontent06", h_cat(h_inp("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"blob\",\"text\":\"hi\"}]}"), h_jr(sc_mcp_resource_content_decode(&jin_mcpcontent06))));
+    let jin_mcpcontent07: JsonT = h_j("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"image\",\"data\":\"x\"}]}");
+    h_out("mcpcontent07", h_cat(h_inp("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"image\",\"data\":\"x\"}]}"), h_jr(sc_mcp_resource_content_decode(&jin_mcpcontent07))));
+    let jin_mcpcontent08: JsonT = h_j("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[1]}");
+    h_out("mcpcontent08", h_cat(h_inp("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[1]}"), h_jr(sc_mcp_resource_content_decode(&jin_mcpcontent08))));
+    let jin_mcpcontent09: JsonT = h_j("{\"server\":\"s\",\"uri\":\"u\",\"contents\":{}}");
+    h_out("mcpcontent09", h_cat(h_inp("{\"server\":\"s\",\"uri\":\"u\",\"contents\":{}}"), h_jr(sc_mcp_resource_content_decode(&jin_mcpcontent09))));
+    let jin_mcpcontent10: JsonT = h_j("{\"server\":\"s\",\"contents\":[]}");
+    h_out("mcpcontent10", h_cat(h_inp("{\"server\":\"s\",\"contents\":[]}"), h_jr(sc_mcp_resource_content_decode(&jin_mcpcontent10))));
+    let jin_mcpcontent11: JsonT = h_j("{\"uri\":\"u\",\"contents\":[]}");
+    h_out("mcpcontent11", h_cat(h_inp("{\"uri\":\"u\",\"contents\":[]}"), h_jr(sc_mcp_resource_content_decode(&jin_mcpcontent11))));
+    let jin_mcpcontent12: JsonT = h_j("{\"server\":1,\"uri\":\"u\",\"contents\":[]}");
+    h_out("mcpcontent12", h_cat(h_inp("{\"server\":1,\"uri\":\"u\",\"contents\":[]}"), h_jr(sc_mcp_resource_content_decode(&jin_mcpcontent12))));
+    let jin_mcpcontent13: JsonT = h_j("{}");
+    h_out("mcpcontent13", h_cat(h_inp("{}"), h_jr(sc_mcp_resource_content_decode(&jin_mcpcontent13))));
+    let jin_mcpcontent14: JsonT = h_j("null");
+    h_out("mcpcontent14", h_cat(h_inp("null"), h_jr(sc_mcp_resource_content_decode(&jin_mcpcontent14))));
+    h_out("goconst01", h_str_list(sc_go_action_kinds()));
+    let jin_goaction01: JsonT = h_j("{\"kind\":\"renew\",\"url\":\"https://opencode.ai/console\"}");
+    h_out("goaction01", h_cat(h_inp("{\"kind\":\"renew\",\"url\":\"https://opencode.ai/console\"}"), h_action(sc_go_console_action(&jin_goaction01))));
+    let jin_goaction02: JsonT = h_j("{\"kind\":\"pay\",\"url\":\"https://app.opencode.ai/x?y=1\"}");
+    h_out("goaction02", h_cat(h_inp("{\"kind\":\"pay\",\"url\":\"https://app.opencode.ai/x?y=1\"}"), h_action(sc_go_console_action(&jin_goaction02))));
+    let jin_goaction03: JsonT = h_j("{\"kind\":\"upgrade\",\"url\":\"https://opencode.ai\"}");
+    h_out("goaction03", h_cat(h_inp("{\"kind\":\"upgrade\",\"url\":\"https://opencode.ai\"}"), h_action(sc_go_console_action(&jin_goaction03))));
+}
+
+fn h_section_11() {
+    let jin_goaction04: JsonT = h_j("{\"kind\":\"resume\",\"url\":\"https://opencode.ai/\"}");
+    h_out("goaction04", h_cat(h_inp("{\"kind\":\"resume\",\"url\":\"https://opencode.ai/\"}"), h_action(sc_go_console_action(&jin_goaction04))));
+    let jin_goaction05: JsonT = h_j("{\"kind\":\"extra_usage\",\"url\":\"https://a.b.opencode.ai/p\"}");
+    h_out("goaction05", h_cat(h_inp("{\"kind\":\"extra_usage\",\"url\":\"https://a.b.opencode.ai/p\"}"), h_action(sc_go_console_action(&jin_goaction05))));
+    let jin_goaction06: JsonT = h_j("{\"kind\":\"add_balance\",\"url\":\"https://opencode.ai.evil.com/\"}");
+    h_out("goaction06", h_cat(h_inp("{\"kind\":\"add_balance\",\"url\":\"https://opencode.ai.evil.com/\"}"), h_action(sc_go_console_action(&jin_goaction06))));
+    let jin_goaction07: JsonT = h_j("{\"kind\":\"update_payment\",\"url\":\"https://evilopencode.ai/\"}");
+    h_out("goaction07", h_cat(h_inp("{\"kind\":\"update_payment\",\"url\":\"https://evilopencode.ai/\"}"), h_action(sc_go_console_action(&jin_goaction07))));
+    let jin_goaction08: JsonT = h_j("{\"kind\":\"renew\",\"url\":\"https://user@opencode.ai/\"}");
+    h_out("goaction08", h_cat(h_inp("{\"kind\":\"renew\",\"url\":\"https://user@opencode.ai/\"}"), h_action(sc_go_console_action(&jin_goaction08))));
+    let jin_goaction09: JsonT = h_j("{\"kind\":\"renew\",\"url\":\"https://opencode.ai@evil.com/\"}");
+    h_out("goaction09", h_cat(h_inp("{\"kind\":\"renew\",\"url\":\"https://opencode.ai@evil.com/\"}"), h_action(sc_go_console_action(&jin_goaction09))));
+    let jin_goaction10: JsonT = h_j("{\"kind\":\"renew\",\"url\":\"http://opencode.ai/\"}");
+    h_out("goaction10", h_cat(h_inp("{\"kind\":\"renew\",\"url\":\"http://opencode.ai/\"}"), h_action(sc_go_console_action(&jin_goaction10))));
+    let jin_goaction11: JsonT = h_j("{\"kind\":\"renew\",\"url\":\"https://\"}");
+    h_out("goaction11", h_cat(h_inp("{\"kind\":\"renew\",\"url\":\"https://\"}"), h_action(sc_go_console_action(&jin_goaction11))));
+    let jin_goaction12: JsonT = h_j("{\"kind\":\"renew\",\"url\":\"https://opencode.ai:443/x\"}");
+    h_out("goaction12", h_cat(h_inp("{\"kind\":\"renew\",\"url\":\"https://opencode.ai:443/x\"}"), h_action(sc_go_console_action(&jin_goaction12))));
+    let jin_goaction13: JsonT = h_j("{\"kind\":\"renew\",\"url\":\"https://OPCODE.ai/\"}");
+    h_out("goaction13", h_cat(h_inp("{\"kind\":\"renew\",\"url\":\"https://OPCODE.ai/\"}"), h_action(sc_go_console_action(&jin_goaction13))));
+    let jin_goaction14: JsonT = h_j("{\"kind\":\"unknown\",\"url\":\"https://opencode.ai/\"}");
+    h_out("goaction14", h_cat(h_inp("{\"kind\":\"unknown\",\"url\":\"https://opencode.ai/\"}"), h_action(sc_go_console_action(&jin_goaction14))));
+    let jin_goaction15: JsonT = h_j("{\"kind\":\"renew\"}");
+    h_out("goaction15", h_cat(h_inp("{\"kind\":\"renew\"}"), h_action(sc_go_console_action(&jin_goaction15))));
+    let jin_goaction16: JsonT = h_j("{\"url\":\"https://opencode.ai/\"}");
+    h_out("goaction16", h_cat(h_inp("{\"url\":\"https://opencode.ai/\"}"), h_action(sc_go_console_action(&jin_goaction16))));
+    let jin_goaction17: JsonT = h_j("{\"kind\":1,\"url\":\"https://opencode.ai/\"}");
+    h_out("goaction17", h_cat(h_inp("{\"kind\":1,\"url\":\"https://opencode.ai/\"}"), h_action(sc_go_console_action(&jin_goaction17))));
+    let jin_goaction18: JsonT = h_j("{}");
+    h_out("goaction18", h_cat(h_inp("{}"), h_action(sc_go_console_action(&jin_goaction18))));
+    let jin_goaction19: JsonT = h_j("null");
+    h_out("goaction19", h_cat(h_inp("null"), h_action(sc_go_console_action(&jin_goaction19))));
+    let jin_goaction20: JsonT = h_j("\"x\"");
+    h_out("goaction20", h_cat(h_inp("\"x\""), h_action(sc_go_console_action(&jin_goaction20))));
+    let jin_goaction21: JsonT = h_j("{\"kind\":\"pay\",\"url\":\"https://x.opencode.ai\"}");
+    h_out("goaction21", h_cat(h_inp("{\"kind\":\"pay\",\"url\":\"https://x.opencode.ai\"}"), h_action(sc_go_console_action(&jin_goaction21))));
+    let jin_goaction22: JsonT = h_j("{\"kind\":\"pay\",\"url\":\"https://.opencode.ai/\"}");
+    h_out("goaction22", h_cat(h_inp("{\"kind\":\"pay\",\"url\":\"https://.opencode.ai/\"}"), h_action(sc_go_console_action(&jin_goaction22))));
+    h_out("goworkspace01", h_cat(h_inp("org_abc"), h_bool(sc_go_workspace_valid(h_s("org_abc")))));
+    h_out("goworkspace02", h_cat(h_inp("wrk_abc"), h_bool(sc_go_workspace_valid(h_s("wrk_abc")))));
+    h_out("goworkspace03", h_cat(h_inp("org_"), h_bool(sc_go_workspace_valid(h_s("org_")))));
+    h_out("goworkspace04", h_cat(h_inp("wrk_"), h_bool(sc_go_workspace_valid(h_s("wrk_")))));
+    h_out("goworkspace05", h_cat(h_inp("org_a-b_c9"), h_bool(sc_go_workspace_valid(h_s("org_a-b_c9")))));
+    h_out("goworkspace06", h_cat(h_inp("org_a b"), h_bool(sc_go_workspace_valid(h_s("org_a b")))));
+    h_out("goworkspace07", h_cat(h_inp("org_a.b"), h_bool(sc_go_workspace_valid(h_s("org_a.b")))));
+    h_out("goworkspace08", h_cat(h_inp("team_abc"), h_bool(sc_go_workspace_valid(h_s("team_abc")))));
+    h_out("goworkspace09", h_cat(h_inp("ORG_abc"), h_bool(sc_go_workspace_valid(h_s("ORG_abc")))));
+    h_out("goworkspace10", h_cat(h_inp(""), h_bool(sc_go_workspace_valid(h_s("")))));
+    h_out("goworkspace11", h_cat(h_inp("org_é"), h_bool(sc_go_workspace_valid(h_s("org_é")))));
+    h_out("iso01", h_cat(h_inp("2027-01-10T00:00:00.000Z"), h_opt_float(sc_parse_iso_ms(h_s("2027-01-10T00:00:00.000Z")))));
+    h_out("iso02", h_cat(h_inp("2027-01-10T00:00:00Z"), h_opt_float(sc_parse_iso_ms(h_s("2027-01-10T00:00:00Z")))));
+    h_out("iso03", h_cat(h_inp("1970-01-01T00:00:00.000Z"), h_opt_float(sc_parse_iso_ms(h_s("1970-01-01T00:00:00.000Z")))));
+    h_out("iso04", h_cat(h_inp("1970-01-01T00:00:01.500Z"), h_opt_float(sc_parse_iso_ms(h_s("1970-01-01T00:00:01.500Z")))));
+    h_out("iso05", h_cat(h_inp("1969-12-31T23:59:59.999Z"), h_opt_float(sc_parse_iso_ms(h_s("1969-12-31T23:59:59.999Z")))));
+    h_out("iso06", h_cat(h_inp("2024-02-29T12:34:56.789Z"), h_opt_float(sc_parse_iso_ms(h_s("2024-02-29T12:34:56.789Z")))));
+    h_out("iso07", h_cat(h_inp("2023-02-29T00:00:00Z"), h_opt_float(sc_parse_iso_ms(h_s("2023-02-29T00:00:00Z")))));
+    h_out("iso08", h_cat(h_inp("2027-13-01T00:00:00Z"), h_opt_float(sc_parse_iso_ms(h_s("2027-13-01T00:00:00Z")))));
+    h_out("iso09", h_cat(h_inp("2027-00-10T00:00:00Z"), h_opt_float(sc_parse_iso_ms(h_s("2027-00-10T00:00:00Z")))));
+    h_out("iso10", h_cat(h_inp("2027-01-32T00:00:00Z"), h_opt_float(sc_parse_iso_ms(h_s("2027-01-32T00:00:00Z")))));
+}
+
+fn h_section_12() {
+    h_out("iso11", h_cat(h_inp("2027-01-00T00:00:00Z"), h_opt_float(sc_parse_iso_ms(h_s("2027-01-00T00:00:00Z")))));
+    h_out("iso12", h_cat(h_inp("2027-01-10T24:00:00Z"), h_opt_float(sc_parse_iso_ms(h_s("2027-01-10T24:00:00Z")))));
+    h_out("iso13", h_cat(h_inp("2027-01-10T00:60:00Z"), h_opt_float(sc_parse_iso_ms(h_s("2027-01-10T00:60:00Z")))));
+    h_out("iso14", h_cat(h_inp("2027-01-10T00:00:60Z"), h_opt_float(sc_parse_iso_ms(h_s("2027-01-10T00:00:60Z")))));
+    h_out("iso15", h_cat(h_inp("2027-01-10T00:00:00.1Z"), h_opt_float(sc_parse_iso_ms(h_s("2027-01-10T00:00:00.1Z")))));
+    h_out("iso16", h_cat(h_inp("2027-01-10T00:00:00.12Z"), h_opt_float(sc_parse_iso_ms(h_s("2027-01-10T00:00:00.12Z")))));
+    h_out("iso17", h_cat(h_inp("2027-01-10T00:00:00.1234Z"), h_opt_float(sc_parse_iso_ms(h_s("2027-01-10T00:00:00.1234Z")))));
+    h_out("iso18", h_cat(h_inp("2027-01-10T00:00:00.Z"), h_opt_float(sc_parse_iso_ms(h_s("2027-01-10T00:00:00.Z")))));
+    h_out("iso19", h_cat(h_inp("2027-01-10T00:00:00.abcZ"), h_opt_float(sc_parse_iso_ms(h_s("2027-01-10T00:00:00.abcZ")))));
+    h_out("iso20", h_cat(h_inp("2027-01-10T00:00:00+09:00"), h_opt_float(sc_parse_iso_ms(h_s("2027-01-10T00:00:00+09:00")))));
+    h_out("iso21", h_cat(h_inp("2027-01-10 00:00:00Z"), h_opt_float(sc_parse_iso_ms(h_s("2027-01-10 00:00:00Z")))));
+    h_out("iso22", h_cat(h_inp("2027/01/10T00:00:00Z"), h_opt_float(sc_parse_iso_ms(h_s("2027/01/10T00:00:00Z")))));
+    h_out("iso23", h_cat(h_inp("2027-01-10"), h_opt_float(sc_parse_iso_ms(h_s("2027-01-10")))));
+    h_out("iso24", h_cat(h_inp(""), h_opt_float(sc_parse_iso_ms(h_s("")))));
+    h_out("iso25", h_cat(h_inp("2027-01-10T00:00:0Z"), h_opt_float(sc_parse_iso_ms(h_s("2027-01-10T00:00:0Z")))));
+    h_out("iso26", h_cat(h_inp("0001-01-01T00:00:00Z"), h_opt_float(sc_parse_iso_ms(h_s("0001-01-01T00:00:00Z")))));
+    h_out("iso27", h_cat(h_inp("9999-12-31T23:59:59.999Z"), h_opt_float(sc_parse_iso_ms(h_s("9999-12-31T23:59:59.999Z")))));
+    h_out("iso28", h_cat(h_inp("-001-01-01T00:00:00Z"), h_opt_float(sc_parse_iso_ms(h_s("-001-01-01T00:00:00Z")))));
+    h_out("iso29", h_cat(h_inp("0x10-01-01T00:00:00Z"), h_opt_float(sc_parse_iso_ms(h_s("0x10-01-01T00:00:00Z")))));
+    h_out("iso30", h_cat(h_inp("2027-+1-10T00:00:00Z"), h_opt_float(sc_parse_iso_ms(h_s("2027-+1-10T00:00:00Z")))));
+    h_out("iso31", h_cat(h_inp("2027- 1-10T00:00:00Z"), h_opt_float(sc_parse_iso_ms(h_s("2027- 1-10T00:00:00Z")))));
+    h_out("iso32", h_cat(h_inp("2027-01-10T00:00:00XYZ"), h_opt_float(sc_parse_iso_ms(h_s("2027-01-10T00:00:00XYZ")))));
+    h_out("iso33", h_cat(h_inp("2027-01-10T00:00:00.9999"), h_opt_float(sc_parse_iso_ms(h_s("2027-01-10T00:00:00.9999")))));
+    h_out("iso34", h_cat(h_inp("2_27-01-10T00:00:00Z"), h_opt_float(sc_parse_iso_ms(h_s("2_27-01-10T00:00:00Z")))));
+    h_out("intparse01", h_cat(h_inp("0"), h_opt_int(sc_int_of_string_opt(h_s("0")))));
+    h_out("intparse02", h_cat(h_inp("42"), h_opt_int(sc_int_of_string_opt(h_s("42")))));
+    h_out("intparse03", h_cat(h_inp("-42"), h_opt_int(sc_int_of_string_opt(h_s("-42")))));
+    h_out("intparse04", h_cat(h_inp("+42"), h_opt_int(sc_int_of_string_opt(h_s("+42")))));
+    h_out("intparse05", h_cat(h_inp("0x1f"), h_opt_int(sc_int_of_string_opt(h_s("0x1f")))));
+    h_out("intparse06", h_cat(h_inp("0X1F"), h_opt_int(sc_int_of_string_opt(h_s("0X1F")))));
+    h_out("intparse07", h_cat(h_inp("0o17"), h_opt_int(sc_int_of_string_opt(h_s("0o17")))));
+    h_out("intparse08", h_cat(h_inp("0b101"), h_opt_int(sc_int_of_string_opt(h_s("0b101")))));
+    h_out("intparse09", h_cat(h_inp("2_27"), h_opt_int(sc_int_of_string_opt(h_s("2_27")))));
+    h_out("intparse10", h_cat(h_inp("227_"), h_opt_int(sc_int_of_string_opt(h_s("227_")))));
+    h_out("intparse11", h_cat(h_inp("1__2"), h_opt_int(sc_int_of_string_opt(h_s("1__2")))));
+    h_out("intparse12", h_cat(h_inp("_227"), h_opt_int(sc_int_of_string_opt(h_s("_227")))));
+    h_out("intparse13", h_cat(h_inp("0x_1"), h_opt_int(sc_int_of_string_opt(h_s("0x_1")))));
+    h_out("intparse14", h_cat(h_inp(""), h_opt_int(sc_int_of_string_opt(h_s("")))));
+    h_out("intparse15", h_cat(h_inp("+"), h_opt_int(sc_int_of_string_opt(h_s("+")))));
+    h_out("intparse16", h_cat(h_inp("-"), h_opt_int(sc_int_of_string_opt(h_s("-")))));
+}
+
+fn h_section_13() {
+    h_out("intparse17", h_cat(h_inp(" 42"), h_opt_int(sc_int_of_string_opt(h_s(" 42")))));
+    h_out("intparse18", h_cat(h_inp("42 "), h_opt_int(sc_int_of_string_opt(h_s("42 ")))));
+    h_out("intparse19", h_cat(h_inp("4a"), h_opt_int(sc_int_of_string_opt(h_s("4a")))));
+    h_out("intparse20", h_cat(h_inp("0x"), h_opt_int(sc_int_of_string_opt(h_s("0x")))));
+    h_out("intparse21", h_cat(h_inp("00x1"), h_opt_int(sc_int_of_string_opt(h_s("00x1")))));
+    h_out("intparse22", h_cat(h_inp("-0x10"), h_opt_int(sc_int_of_string_opt(h_s("-0x10")))));
+    h_out("intparse23", h_cat(h_inp("9999999999999999999"), h_opt_int(sc_int_of_string_opt(h_s("9999999999999999999")))));
+    h_out("gorefusal01", h_cat(h_inp("<none>"), h_refusal(sc_go_refusal_decode(None))));
+    h_out("gorefusal02", h_cat(h_inp(""), h_refusal(sc_go_refusal_decode(Some(h_s(""))))));
+    h_out("gorefusal03", h_cat(h_inp("not json"), h_refusal(sc_go_refusal_decode(Some(h_s("not json"))))));
+    h_out("gorefusal04", h_cat(h_inp("{}"), h_refusal(sc_go_refusal_decode(Some(h_s("{}"))))));
+    h_out("gorefusal05", h_cat(h_inp("[]"), h_refusal(sc_go_refusal_decode(Some(h_s("[]"))))));
+    h_out("gorefusal06", h_cat(h_inp("null"), h_refusal(sc_go_refusal_decode(Some(h_s("null"))))));
+    h_out("gorefusal07", h_cat(h_inp("{\"metadata\":{}}"), h_refusal(sc_go_refusal_decode(Some(h_s("{\"metadata\":{}}"))))));
+    h_out("gorefusal08", h_cat(h_inp("{\"metadata\":null}"), h_refusal(sc_go_refusal_decode(Some(h_s("{\"metadata\":null}"))))));
+    h_out("gorefusal09", h_cat(h_inp("{\"metadata\":[]}"), h_refusal(sc_go_refusal_decode(Some(h_s("{\"metadata\":[]}"))))));
+    h_out("gorefusal10", h_cat(h_inp("{\"metadata\":{\"workspace\":\"org_abc\",\"reason\":\"lapsed\",\"resumesAt\":\"2027-01-10T00:00:00.000Z\",\"limitName\":\"weekly\",\"product\":\"go-plus\",\"source\":\"go_balance\",\"action\":{\"kind\":\"renew\",\"url\":\"https://opencode.ai/console/org_abc/go\"}}}"), h_refusal(sc_go_refusal_decode(Some(h_s("{\"metadata\":{\"workspace\":\"org_abc\",\"reason\":\"lapsed\",\"resumesAt\":\"2027-01-10T00:00:00.000Z\",\"limitName\":\"weekly\",\"product\":\"go-plus\",\"source\":\"go_balance\",\"action\":{\"kind\":\"renew\",\"url\":\"https://opencode.ai/console/org_abc/go\"}}}"))))));
+    h_out("gorefusal11", h_cat(h_inp("{\"metadata\":{\"workspace\":\"wrk_x-1\",\"reason\":\"none\",\"product\":\"go-teams\",\"source\":\"balance\",\"secondary\":{\"kind\":\"pay\",\"url\":\"https://app.opencode.ai/pay\"}}}"), h_refusal(sc_go_refusal_decode(Some(h_s("{\"metadata\":{\"workspace\":\"wrk_x-1\",\"reason\":\"none\",\"product\":\"go-teams\",\"source\":\"balance\",\"secondary\":{\"kind\":\"pay\",\"url\":\"https://app.opencode.ai/pay\"}}}"))))));
+    h_out("gorefusal12", h_cat(h_inp("{\"metadata\":{\"workspace\":\"team_abc\",\"reason\":\"bogus\",\"source\":\"other\",\"resumesAt\":\"soon\"}}"), h_refusal(sc_go_refusal_decode(Some(h_s("{\"metadata\":{\"workspace\":\"team_abc\",\"reason\":\"bogus\",\"source\":\"other\",\"resumesAt\":\"soon\"}}"))))));
+    h_out("gorefusal13", h_cat(h_inp("{\"metadata\":{\"reason\":\"upcoming\"}}"), h_refusal(sc_go_refusal_decode(Some(h_s("{\"metadata\":{\"reason\":\"upcoming\"}}"))))));
+    h_out("gorefusal14", h_cat(h_inp("{\"metadata\":{\"reason\":\"paused\"}}"), h_refusal(sc_go_refusal_decode(Some(h_s("{\"metadata\":{\"reason\":\"paused\"}}"))))));
+    h_out("gorefusal15", h_cat(h_inp("{\"metadata\":{\"reason\":\"ended\"}}"), h_refusal(sc_go_refusal_decode(Some(h_s("{\"metadata\":{\"reason\":\"ended\"}}"))))));
+    h_out("gorefusal16", h_cat(h_inp("{\"metadata\":{\"reason\":1}}"), h_refusal(sc_go_refusal_decode(Some(h_s("{\"metadata\":{\"reason\":1}}"))))));
+    h_out("gorefusal17", h_cat(h_inp("{\"metadata\":{\"limitName\":1,\"product\":null}}"), h_refusal(sc_go_refusal_decode(Some(h_s("{\"metadata\":{\"limitName\":1,\"product\":null}}"))))));
+    h_out("gorefusal18", h_cat(h_inp("{\"metadata\":{\"action\":{\"kind\":\"renew\",\"url\":\"https://evil.com/\"},\"secondary\":{\"kind\":\"pay\",\"url\":\"https://opencode.ai/\"}}}"), h_refusal(sc_go_refusal_decode(Some(h_s("{\"metadata\":{\"action\":{\"kind\":\"renew\",\"url\":\"https://evil.com/\"},\"secondary\":{\"kind\":\"pay\",\"url\":\"https://opencode.ai/\"}}}"))))));
+    h_out("gorefusal19", h_cat(h_inp("{\"metadata\":{\"resumesAt\":\"1970-01-01T00:00:00Z\"}}"), h_refusal(sc_go_refusal_decode(Some(h_s("{\"metadata\":{\"resumesAt\":\"1970-01-01T00:00:00Z\"}}"))))));
+    h_out("gorefusal20", h_cat(h_inp("{\"other\":{\"workspace\":\"org_abc\"}}"), h_refusal(sc_go_refusal_decode(Some(h_s("{\"other\":{\"workspace\":\"org_abc\"}}"))))));
+    h_out("gorefusal21", h_cat(h_inp("{ /*c*/ \"metadata\": {\"reason\": \"lapsed\",}, }"), h_refusal(sc_go_refusal_decode(Some(h_s("{ /*c*/ \"metadata\": {\"reason\": \"lapsed\",}, }"))))));
+    h_out("gorefusal22", h_cat(h_inp("﻿{\"metadata\":{\"reason\":\"ended\"}}"), h_refusal(sc_go_refusal_decode(Some(h_s("﻿{\"metadata\":{\"reason\":\"ended\"}}"))))));
+    h_out("gorefusal23", h_cat(h_inp("{\"metadata\":{\"reason\":\"lapsed\",\"reason\":\"ended\"}}"), h_refusal(sc_go_refusal_decode(Some(h_s("{\"metadata\":{\"reason\":\"lapsed\",\"reason\":\"ended\"}}"))))));
+    h_out("gorefusal24", h_cat(h_inp("{\"metadata\":{\"workspace\":\"org_abc\"},\"metadata\":{\"reason\":\"paused\"}}"), h_refusal(sc_go_refusal_decode(Some(h_s("{\"metadata\":{\"workspace\":\"org_abc\"},\"metadata\":{\"reason\":\"paused\"}}"))))));
+    h_out("goplan01", h_cat(h_inp("<none>"), h_esc(sc_go_plan_name(None))));
+    h_out("goplan02", h_cat(h_inp("go-teams"), h_esc(sc_go_plan_name(Some(h_s("go-teams"))))));
+    h_out("goplan03", h_cat(h_inp("go-plus"), h_esc(sc_go_plan_name(Some(h_s("go-plus"))))));
+    h_out("goplan04", h_cat(h_inp("go"), h_esc(sc_go_plan_name(Some(h_s("go"))))));
+    h_out("goplan05", h_cat(h_inp(""), h_esc(sc_go_plan_name(Some(h_s(""))))));
+    h_out("goplan06", h_cat(h_inp("GO-PLUS"), h_esc(sc_go_plan_name(Some(h_s("GO-PLUS"))))));
+    h_out("gopage01", h_cat(h_inp("<none>"), h_esc(sc_go_page(None))));
+    h_out("gopage02", h_cat(h_inp("org_abc"), h_esc(sc_go_page(Some(h_s("org_abc"))))));
+    h_out("gopage03", h_cat(h_inp(""), h_esc(sc_go_page(Some(h_s(""))))));
+}
+
+fn h_section_14() {
+    h_out("gopage04", h_cat(h_inp("a/b"), h_esc(sc_go_page(Some(h_s("a/b"))))));
+    let jin_field01: JsonT = h_j("{\"a\":1}");
+    h_out("field01", h_cat(h_inp("{\"a\":1}"), h_opt_json(sc_field("a", &jin_field01))));
+    let jin_field02: JsonT = h_j("{\"b\":1}");
+    h_out("field02", h_cat(h_inp("{\"b\":1}"), h_opt_json(sc_field("a", &jin_field02))));
+    let jin_field03: JsonT = h_j("[]");
+    h_out("field03", h_cat(h_inp("[]"), h_opt_json(sc_field("a", &jin_field03))));
+    let jin_field04: JsonT = h_j("null");
+    h_out("field04", h_cat(h_inp("null"), h_opt_json(sc_field("a", &jin_field04))));
+    let jin_field05: JsonT = h_j("{\"\":true}");
+    h_out("field05", h_cat(h_inp("{\"\":true}"), h_opt_json(sc_field("", &jin_field05))));
+    let jin_field06: JsonT = h_j("{\"a\":null,\"a\":2}");
+    h_out("field06", h_cat(h_inp("{\"a\":null,\"a\":2}"), h_opt_json(sc_field("a", &jin_field06))));
+    let jin_strfield01: JsonT = h_j("{\"a\":\"x\"}");
+    h_out("strfield01", h_cat(h_inp("{\"a\":\"x\"}"), h_opt_str(sc_string_field("a", &jin_strfield01))));
+    let jin_strfield02: JsonT = h_j("{\"a\":1}");
+    h_out("strfield02", h_cat(h_inp("{\"a\":1}"), h_opt_str(sc_string_field("a", &jin_strfield02))));
+    let jin_strfield03: JsonT = h_j("{}");
+    h_out("strfield03", h_cat(h_inp("{}"), h_opt_str(sc_string_field("a", &jin_strfield03))));
+    let jin_strfield04: JsonT = h_j("\"x\"");
+    h_out("strfield04", h_cat(h_inp("\"x\""), h_opt_str(sc_string_field("a", &jin_strfield04))));
+}
+
+fn main() {
+    h_section_0();
+    h_section_1();
+    h_section_2();
+    h_section_3();
+    h_section_4();
+    h_section_5();
+    h_section_6();
+    h_section_7();
+    h_section_8();
+    h_section_9();
+    h_section_10();
+    h_section_11();
+    h_section_12();
+    h_section_13();
+    h_section_14();
+}

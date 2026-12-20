@@ -1,0 +1,4 @@
+name = "schema_contracts"
+deps = ["str_util", "json", "model_ref", "float_bits_util"]
+entry = "src/schema_contracts.sla"
+oracle = "tests/schema_contracts_oracle.ml (real lib/schema_contracts.ml + real lib/json.ml + real lib/model_ref.ml over message_stub.ml Identifier.ascending fixed-suffix face)"
