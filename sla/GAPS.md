@@ -5176,3 +5176,57 @@ NaN bit patterns are normalized in the differential
 (token_usage_total); parse_iso_ms's int_of_string fields
 (sign, 0x/0o/0b prefixes, interior underscores) are
 reproduced exactly for the substring lengths it reads.
+## AE5-js_subset-1 representation and internal faces (batch AE5)
+js_subset's value is Message.json -> Json (message crate;
+Float carries u64 bits, so NaN sign/payload, -0 and
+subnormals are exact). Tokens/expr/stmt are kind-tagged
+structs; the AST is a Vec<JsNode> arena (kids/keys indices,
+scalar Lit payload in lit_* fields), the environment a
+Vec<JsBinding> holder with replace-on-write (the original's
+Hashtbl, one binding per name, no block scoping), lexer and
+parser state single-element holders. The only caller-used
+face is eval_program -> js_eval_program (JsResult
+ok/value/error/raised); lex/parse/truthy/to_number/to_string/
+num_result/json_of_value/value_of_json are exposed as js_lex,
+js_parse_program_into (holder form), js_truthy,
+js_to_number_bits, js_to_string, js_num_result,
+js_json_of_value, js_value_of_json and differentially
+covered. eval/exec/parse_* as separate OCaml functions have
+no one-to-one SLA counterpart (arena indices instead of
+expr/stmt values); their behavior is covered through
+eval_program plus lex/AST dumps. Js_error is ok=false+error;
+the one uncaught exception (Invalid_argument from
+Uchar.of_int on a surrogate \u escape) is the raised field
+carrying the Printexc.to_string text.
+
+## AE5-js_subset-2 float and JSON dependency faces (batch AE5)
+float_of_string_opt -> fe_parse_f64_bits, Float.is_integer/
+int_of_float -> fe_is_integer/fe_int_of_float
+(form_elicitation), string_of_float -> fp_string_of_float
+(form_present), Json.to_string -> jsonm_to_string and
+duplicate-key dedup -> jsonm_dedup_fields (json crate,
+json.sla untouched). Json.parse is a local exact copy of
+lib/json.ml's JSONC parser (comments/BOM/trailing commas,
+depth cap 512, same error messages) because the jsonm face
+exposes no error message and js_subset surfaces
+e.Json.message; only the message is kept (offset/line/column
+are not observable through js_subset). Arithmetic runs on
+f64 with NaN results reconstructed on bits under x86
+propagation (first NaN operand quieted, invalid operations
+yield the indefinite QNaN, Float.rem and Float.round
+quiet NaN operands while floor/ceil/abs preserve them,
+max/min select operand bits), so
+NaN sign stays observable exactly as in the original.
+
+## AE5-js_subset-3 stack overflow threshold (batch AE5)
+eval_program catches Stack_overflow as Error "automation
+code: stack overflow", but the threshold depends on the
+host process stack limit and frame shapes, so there is no
+fixed depth to mirror. The port recurses natively (parser,
+evaluator, to_string/equality over nested values) with no
+artificial limit: moderately deep programs (hundreds of
+nested parens/blocks/ternaries, thousands of summands, JSON
+depth at the 512 cap) match; extremely deep programs may
+succeed where the OCaml original reports stack overflow, or
+exhaust the native stack where the original would report
+the error. This is the one behavior not reproduced exactly.

@@ -226,4 +226,5 @@ members = [
   "instructions",
   "media_limit",
   "schema_contracts",
+  "js_subset",
 ]
