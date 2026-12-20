@@ -2665,6 +2665,15 @@ let ocmini_settings_handler session_id =
   | Some host -> host session_id
   | None -> None
 
+(* muse-mode frontend's live session id (the single global
+   conversation), [None] outside muse mode. Muse turns get the
+   personal-assistant instruction layer + MEMORY/USER summaries
+   and the muse_* dialogue tools on top of the settings tools;
+   every other surface is unchanged. *)
+let muse_frontend_session : string option ref = ref None
+
+let is_muse_session session_id = !muse_frontend_session = Some session_id
+
 (* Process-wide catalog fetch singleton (memory red line): every
    load_context / config reload used to build a fresh
    Catalog_fetch.t, re-decode the whole catalog into a new copy,
@@ -11190,9 +11199,14 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
   (* ocmini only: dialogue settings tools, decided by the model.
      [None] on every occ surface and for subagent children. *)
   let ocmini_handler = ocmini_settings_handler session.Session.id in
+  let muse_turn =
+    ocmini_handler <> None && is_muse_session session.Session.id
+  in
   let tools =
     match ocmini_handler with
-    | Some _ -> tools @ Ocmini_tools.definitions
+    | Some _ ->
+        tools @ Ocmini_tools.definitions
+        @ if muse_turn then Muse_mode.definitions else []
     | None -> tools
   in
   (* History is loaded fresh at every step (advanceToStep), not
@@ -11269,6 +11283,10 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
   in
   let system =
     match ocmini_handler with
+    | Some _ when muse_turn ->
+        (* fresh MEMORY/USER summaries every turn, so a note saved
+           by muse_remember is live from the next turn *)
+        system @ [ Muse_mode.instruction (Muse_mode.load_memory ()) ]
     | Some _ -> system @ [ Ocmini_tools.instruction ]
     | None -> system
   in
@@ -11630,7 +11648,9 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
                             { id = "simulated"; metadata })))
                 ~extra_tools:
                   (match ocmini_handler with
-                   | Some _ -> Ocmini_tools.names
+                   | Some _ ->
+                       Ocmini_tools.names
+                       @ if muse_turn then Muse_mode.names else []
                    | None -> [])
                 ?extra_handler:ocmini_handler
                 ?ends_turn_tool:
@@ -14137,6 +14157,13 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
           let paint_width = ref 0 in
           let last_seq = ref (-1) in
           let paint_suppressed = ref false in
+          (* muse header/status memory state: loaded once, refreshed
+             by /muse-memory and muse_remember (paint never does IO) *)
+          let muse_memory =
+            ref
+              (if muse then Muse_mode.load_memory ()
+               else Muse_mode.empty_memory)
+          in
           let paint_state seq state =
             Mutex.lock paint_mutex;
             if (not !paint_suppressed) && seq >= !last_seq then begin
@@ -14220,8 +14247,22 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
                        in
                        [| "."; ".."; "..."; ".." |].(phase)
                      in
-                     [ Mini.pad width ("Working" ^ dots) ]
+                     [
+                       Mini.pad width
+                         ((if muse then "Muse 工作中" else "Working")
+                         ^ dots);
+                     ]
                    else [])
+                  @ (if muse then
+                       [
+                         Mini.pad width
+                           (Printf.sprintf
+                              "Muse \xc2\xb7 个人助理 \xc2\xb7 单一全局对话 \xc2\xb7 %s \xc2\xb7 /muse-status /muse-memory /opencode"
+                              (if Muse_mode.memory_loaded !muse_memory
+                               then "记忆已载入"
+                               else "记忆未载入"));
+                       ]
+                     else [])
                   @ [
                     Mini.ocmini_input_line ~width mini;
                     Mini.pad width
@@ -14262,7 +14303,8 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
                  if ocmini && not (Mini_live.awaiting_blocker state)
                  then
                    Some
-                     ( (if Mini_live.is_running state then 1 else 0),
+                     ( (if Mini_live.is_running state then 1 else 0)
+                       + (if muse then 1 else 0),
                        2
                        + Mini.text_width
                            state.Mini_live.mini.Mini.input )
@@ -14583,7 +14625,10 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
                           {
                             Mini.kind = Mini.System;
                             text =
-                              "已清空重开：旧对话已归档，仍是同一个对话（模型/agent/目录不变）。";
+                              if muse then
+                                "Muse 已清空重开：旧对话已归档，仍是同一个全局对话（模型/agent/目录/记忆不变）。"
+                              else
+                                "已清空重开：旧对话已归档，仍是同一个对话（模型/agent/目录不变）。";
                           };
                         ];
                       history = [];
@@ -14608,6 +14653,30 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
             ignore (Unix.close_process_in ic);
             String.trim (Buffer.contents buf)
           in
+          let muse_goal_text () =
+            match goal_of ctx with
+            | None -> None
+            | Some goal -> (
+                match
+                  Goal_wire.rpc_get goal
+                    (ocmini_mini ()).Mini.session.Session.id
+                with
+                | Some state ->
+                    Some
+                      (Goal.describe state
+                      ^ Printf.sprintf "（轮次 %d/%d）" state.Goal.rounds
+                          state.Goal.max_rounds)
+                | None -> None)
+          in
+          let muse_status_now () =
+            let mini = ocmini_mini () in
+            Muse_mode.status_text ~provider:mini.Mini.provider
+              ~model:mini.Mini.model ~variant:mini.Mini.variant
+              ~agent:mini.Mini.agent ~directory:(Sys.getcwd ())
+              ~session_id:mini.Mini.session.Session.id
+              ~messages:(Session.count mini.Mini.session)
+              ~goal:(muse_goal_text ()) !muse_memory
+          in
           let ocmini_submit text =
             match Ocmini_cmd.parse text with
             | Ocmini_cmd.Prompt _ -> false
@@ -14623,7 +14692,62 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
                 exit_now := true;
                 true
             | Ocmini_cmd.Help ->
-                ocmini_notice Ocmini_cmd.help_text;
+                ocmini_notice
+                  (if muse then Muse_mode.help_text
+                   else Ocmini_cmd.help_text);
+                true
+            | Ocmini_cmd.Muse_help ->
+                ocmini_notice Muse_mode.help_text;
+                true
+            | Ocmini_cmd.Muse_status ->
+                muse_memory := Muse_mode.load_memory ();
+                ocmini_notice (muse_status_now ());
+                true
+            | Ocmini_cmd.Muse_memory ->
+                muse_memory := Muse_mode.load_memory ();
+                ocmini_notice (Muse_mode.memory_text !muse_memory);
+                true
+            | Ocmini_cmd.Muse_remember text -> (
+                match Muse_mode.remember text with
+                | Ok path ->
+                    muse_memory := Muse_mode.load_memory ();
+                    ocmini_notice ("已记入记忆：" ^ path);
+                    true
+                | Error message ->
+                    ocmini_notice (Ocmini_error.explain message);
+                    true)
+            | Ocmini_cmd.Muse_goals ->
+                ocmini_notice
+                  (match muse_goal_text () with
+                   | Some text -> "当前目标：" ^ text
+                   | None ->
+                       "当前没有目标。直接说「设置目标 <目标>」或                         /goal <目标> 设定，muse 会跟踪到完成。");
+                true
+            | Ocmini_cmd.Muse_settings ->
+                let mini = ocmini_mini () in
+                ocmini_notice
+                  (Printf.sprintf
+                     "Muse 设置（直接对话即可改）\n模型 %s/%s%s · agent %s\n目录 %s\n思考 %s · 工具行 %s · 记忆 %s"
+                     mini.Mini.provider mini.Mini.model
+                     (match mini.Mini.variant with
+                      | Some v -> "#" ^ v
+                      | None -> "")
+                     mini.Mini.agent (Sys.getcwd ())
+                     (if mini.Mini.options.Mini.thinking_show then "显示"
+                      else "隐藏")
+                     (if mini.Mini.options.Mini.tools_show then "显示"
+                      else "隐藏")
+                     (if Muse_mode.memory_loaded !muse_memory then
+                        "已载入"
+                      else "未载入"));
+                true
+            | Ocmini_cmd.Muse_clear ->
+                if Mini_live.is_running (Mini_live.engine_state engine)
+                then begin
+                  ocmini_pending_reset := true;
+                  ocmini_notice "本轮结束后清空重开（旧对话归档，仍是同一全局对话）。"
+                end
+                else ocmini_reset ();
                 true
             | Ocmini_cmd.Status ->
                 let mini =
@@ -15698,6 +15822,88 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
                       with
                       | Error message -> Error message
                       | Ok _ -> Ok ("Goal " ^ action ^ " applied."))
+            | "muse_status" ->
+                if not muse then Error "muse_status is muse-mode only"
+                else begin
+                  muse_memory := Muse_mode.load_memory ();
+                  Ok (muse_status_now ())
+                end
+            | "muse_settings" ->
+                if not muse then Error "muse_settings is muse-mode only"
+                else
+                  Ok
+                    (Printf.sprintf
+                       "model %s/%s%s · agent %s · directory %s · thinking %s · tools %s · memory %s. Change settings with switch_model/switch_agent/set_variant/change_directory/set_thinking/set_tools."
+                       mini.Mini.provider mini.Mini.model
+                       (match mini.Mini.variant with
+                        | Some v -> "#" ^ v
+                        | None -> "")
+                       mini.Mini.agent (Sys.getcwd ())
+                       (if mini.Mini.options.Mini.thinking_show then "show"
+                        else "hide")
+                       (if mini.Mini.options.Mini.tools_show then "show"
+                        else "hide")
+                       (if Muse_mode.memory_loaded !muse_memory then
+                          "loaded"
+                        else "not loaded"))
+            | "muse_memory" ->
+                if not muse then Error "muse_memory is muse-mode only"
+                else begin
+                  muse_memory := Muse_mode.load_memory ();
+                  Ok (Muse_mode.memory_text !muse_memory)
+                end
+            | "muse_remember" -> (
+                if not muse then Error "muse_remember is muse-mode only"
+                else
+                  match string_field "text" with
+                  | None -> Error "muse_remember requires a text argument"
+                  | Some text -> (
+                      match Muse_mode.remember text with
+                      | Ok path ->
+                          muse_memory := Muse_mode.load_memory ();
+                          Ok ("Remembered in " ^ path ^ ": " ^ String.trim text)
+                      | Error message -> Error message))
+            | "muse_goals" -> (
+                if not muse then Error "muse_goals is muse-mode only"
+                else
+                  match string_field "action" with
+                  | Some "view" | None ->
+                      Ok
+                        (match muse_goal_text () with
+                         | Some text -> "Current goal: " ^ text
+                         | None -> "No goal is set for this global conversation.")
+                  | Some action ->
+                      (* set/pause/resume/clear share the goal tool path *)
+                      let objective =
+                        Option.value (string_field "objective") ~default:""
+                      in
+                      if action = "set" && String.trim objective = "" then
+                        Error "muse_goals set requires an objective"
+                      else
+                        match goal_of ctx with
+                        | None -> Error "Goal is not enabled in this config."
+                        | Some goal -> (
+                            let text =
+                              match action with
+                              | "set" -> objective
+                              | "pause" -> "pause"
+                              | "resume" -> "resume"
+                              | "clear" -> "clear"
+                              | other -> other
+                            in
+                            match
+                              Goal_wire.execute_outcome goal
+                                ~session_id:mini.Mini.session.Session.id
+                                {
+                                  Goal_wire.text;
+                                  files = [];
+                                  agents = [];
+                                  skills = [];
+                                  delivery = Session_runner.Steer;
+                                }
+                            with
+                            | Error message -> Error message
+                            | Ok _ -> Ok ("Goal " ^ action ^ " applied.")))
             | other -> Error ("Unknown settings tool: " ^ other)
           in
           if ocmini then
@@ -15709,6 +15915,9 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
                     = (ocmini_mini ()).Mini.session.Session.id
                   then Some ocmini_tool_handler
                   else None);
+          if muse then
+            muse_frontend_session :=
+              Some (ocmini_mini ()).Mini.session.Session.id;
           let handle_action = function
             | Mini_live.Exit -> exit_now := true
             | Mini_live.Clear_screen -> clear_and_repaint ()
@@ -15726,6 +15935,7 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
           let previous_presenter = !Form_present.presenter in
           let restore () =
             if ocmini then ocmini_settings_host := None;
+            if muse then muse_frontend_session := None;
             Form_present.presenter := previous_presenter;
             print_string "\027[?2004l";
             flush stdout;
@@ -15765,6 +15975,32 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ctx ~options session =
                              ];
                        };
                    });
+             (if muse then
+                Mini_live.engine_update engine (fun state ->
+                    let mini = state.Mini_live.mini in
+                    {
+                      state with
+                      Mini_live.mini =
+                        {
+                          mini with
+                          Mini.entries =
+                            mini.Mini.entries
+                            @ [
+                                {
+                                  Mini.kind = Mini.System;
+                                  text =
+                                    Muse_mode.header_text
+                                      ~provider:mini.Mini.provider
+                                      ~model:mini.Mini.model
+                                      ~agent:mini.Mini.agent
+                                      ~directory:(Sys.getcwd ())
+                                      ~messages:
+                                        (Session.count mini.Mini.session)
+                                      !muse_memory;
+                                };
+                              ];
+                        };
+                    }));
              paint_current ();
              (match initial with
               | Some text when String.trim text <> "" ->
@@ -15928,9 +16164,16 @@ let mini_command ?(ocmini = false) ?(muse = false) args =
                       directory; model/agent selection stored on the
                       session carries over (flags still override,
                       applied to options below). *)
+                   (* muse: exactly one global conversation
+                      (ses_muse), whatever session the previous
+                      frontend was on; mini keeps its --session
+                      hand-off so /mini-mode from muse stays in
+                      the same conversation. *)
                    let global_id =
-                     Option.value (value_of parsed "--session")
-                       ~default:"ses_ocmini"
+                     if muse then Muse_mode.global_session_id
+                     else
+                       Option.value (value_of parsed "--session")
+                         ~default:"ses_ocmini"
                    in
                    let session =
                      match Session_store.get ctx.store global_id with
@@ -15943,7 +16186,8 @@ let mini_command ?(ocmini = false) ?(muse = false) args =
                                   Session.directory = Sys.getcwd ();
                                   workspaceID = None;
                                 }
-                              ~title:"ocmini" global_id)
+                              ~title:(if muse then "Muse" else "ocmini")
+                              global_id)
                    in
                    session.Session.location <-
                      {
@@ -15951,6 +16195,7 @@ let mini_command ?(ocmini = false) ?(muse = false) args =
                        Session.directory = Sys.getcwd ();
                      };
                    session.Session.time_archived <- None;
+                   if muse then session.Session.title <- Some "Muse";
                    Ok session
                  else
                  match value_of parsed "--session" with
@@ -29359,8 +29604,10 @@ and frontend_loop code =
         | "mini" ->
             mini_command ~ocmini:true [ "--session"; session_id ]
         | "muse" ->
-            mini_command ~ocmini:true ~muse:true
-              [ "--session"; session_id ]
+            (* one global muse conversation, not the session the
+               previous frontend happened to be on *)
+            ignore session_id;
+            mini_command ~ocmini:true ~muse:true []
         | _ -> root_command [ "--session"; session_id ]
       in
       frontend_loop code

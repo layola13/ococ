@@ -9,10 +9,42 @@ first, visible work, plain-language errors. Inspired by
 CopilotKit/openfuse (MIT) personal-agent shape; original
 wording, no copied assets.
 
-One global conversation: switching frontends keeps the same
-session and context. All original slash commands stay available
-in every frontend. `/opencode` switches back to the original
-opencode TUI at any time.
+One global conversation (`ses_muse`): entering muse always
+resumes that same conversation, whatever session the previous
+frontend was on; `/opencode` returns to the original TUI on the
+same global conversation. The muse frontend has its own
+header/status surface (global conversation, memory state, model,
+agent, directory, tokens), dialogue settings tools
+(`switch_model`, `switch_agent`, `change_directory`, `goal`, …
+plus `muse_status`, `muse_settings`, `muse_memory`,
+`muse_remember`, `muse_goals`), and a personal-assistant
+instruction layer. All original slash commands stay available in
+every frontend.
+
+Memory: `MEMORY.md` / `USER.md` summaries are injected into
+every muse turn. Lookup per file: `$OPENCODE_MUSE_MEMORY` /
+`$OPENCODE_MUSE_USER`, `$OPENCODE_MUSE_HOME`,
+`~/.config/opencode/muse/`, `~/`, `~/.config/opencode/`, then
+the working directory. `/muse-remember <note>` (or telling muse
+to remember) appends to the found `MEMORY.md`, creating
+`~/.config/opencode/muse/MEMORY.md` if none exists.
+
+Muse commands (muse frontend; status/memory/remember/help also
+work in the opencode TUI):
+
+```
+/muse-mode            enter muse frontend
+/muse-status          global conversation, model, goal, memory state
+/muse-memory          MEMORY/USER summaries and paths
+/muse-remember <txt>  save a note to MEMORY.md
+/muse-goals           current goal/commitment
+/muse-settings        current settings (change them by dialogue)
+/muse-help            muse help
+/muse-model <name>    switch model    /muse-agent <name>
+/muse-cd <path>       switch directory
+/muse-clear           archive + restart the same global conversation
+/opencode             back to the original TUI
+```
 
 ## Install
 

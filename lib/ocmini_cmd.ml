@@ -52,6 +52,14 @@ type command =
   | Debug_info
   | Btw of string
   | Mode_switch of string (* "mini" | "muse" | "opencode" *)
+  (* muse-mode commands: personal-agent surface, local execution *)
+  | Muse_status
+  | Muse_memory
+  | Muse_remember of string
+  | Muse_goals
+  | Muse_settings
+  | Muse_help
+  | Muse_clear
 
 let trim = String.trim
 
@@ -109,6 +117,12 @@ let parse input =
     else if low = "/opencode" then Mode_switch "opencode"
     else if mem low [ "/mini-mode"; "/mini" ] then Mode_switch "mini"
     else if mem low [ "/muse-mode"; "/muse" ] then Mode_switch "muse"
+    else if low = "/muse-status" then Muse_status
+    else if low = "/muse-memory" then Muse_memory
+    else if low = "/muse-goals" then Muse_goals
+    else if low = "/muse-settings" then Muse_settings
+    else if mem low [ "/muse-help"; "/muse-commands" ] then Muse_help
+    else if mem low [ "/muse-clear"; "/muse-new" ] then Muse_clear
     else if low = "/help" then Help
     else if low = "/new" then New_session
     else if low = "/compact" then Compact
@@ -147,6 +161,18 @@ let parse input =
     else if low = "/reload" then Reload_config
     else if low = "/debug" then Debug_info
     else
+      match arg "/muse-remember " with
+      | Some text -> Muse_remember text
+      | None -> (
+          match arg "/muse-model " with
+          | Some name -> Switch_model name
+          | None -> (
+              match arg "/muse-agent " with
+              | Some name -> Switch_agent name
+              | None -> (
+                  match arg "/muse-cd " with
+                  | Some path -> Switch_dir path
+                  | None -> (
       match arg "/goal " with
       | Some objective -> Goal_set objective
       | None -> (
@@ -189,7 +215,7 @@ let parse input =
                                                           Switch_model
                                                             name
                                                       | None ->
-                                                          Prompt raw))))))))))
+                                                          Prompt raw))))))))))))))
 
 (* --- fuzzy model matching over the catalog --- *)
 
@@ -287,4 +313,6 @@ let help_text =
    /status /models /agents /thinking on|off /tools on|off /goal <目标>\n\
    /rename <标题> /undo /redo /copy /export /timeline\n\
    /find <文本> /usage /mcps /plugins /skills /themes /connect /diff\n\
-   /todo /settings /editor /clear /reload /debug /btw <问题> /help /q\n   /mini-mode /muse-mode /opencode — 切换前端（同一全局对话）"
+   /todo /settings /editor /clear /reload /debug /btw <问题> /help /q\n   /mini-mode /muse-mode /opencode — 切换前端（同一全局对话）\n\
+   muse: /muse-status /muse-memory /muse-remember <内容> /muse-goals\n\
+   /muse-settings /muse-help /muse-model <模型> /muse-clear"
