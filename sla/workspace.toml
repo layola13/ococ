@@ -218,4 +218,5 @@ members = [
   "tui_dialogs",
   "provider_zai_venice",
   "tool_hooks",
+  "credential_chain",
 ]
