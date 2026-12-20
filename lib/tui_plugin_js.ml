@@ -21,6 +21,7 @@ type command = {
   slash_name : string option;
   slash_aliases : string list;
   slash_arguments : bool;
+  context_menu : string option;
   bind : string option;
   bind_disabled : bool; (* bind: false *)
   palette : bool;
@@ -127,6 +128,7 @@ type loaded = {
   mutable panel_state : (string * string) option; (* name, presentation *)
   mutable panel_events : panel_event list;
   mutable pending_theme : Json.t option;
+  mutable pending_layout : Json.t option;
   toasts : toast list;
   slots : string list; (* "placement:path" claims *)
   mutable slot_texts : (string * string * string) list;
@@ -190,6 +192,7 @@ let commands_of_json = function
                     (match List.assoc_opt "arguments" fields with
                      | Some (Json.Bool b) -> b
                      | _ -> false);
+                  context_menu = string_field fields "contextMenu";
                   bind = string_field fields "bind";
                   bind_disabled =
                     (match List.assoc_opt "bindDisabled" fields with
@@ -655,6 +658,7 @@ let load ?(version = "2.5.1") entry =
                        panel_state = None;
                        panel_events = [];
                        pending_theme = None;
+                       pending_layout = None;
                        toasts =
                          toasts_of_json
                            (Option.value
@@ -950,6 +954,7 @@ let dispatch ?on_dialog loaded ~id ?input () =
        | Some modes -> loaded.modes <- strings_of_json modes
        | None -> ());
       loaded.pending_theme <- List.assoc_opt "theme" fields;
+      loaded.pending_layout <- List.assoc_opt "layout" fields;
       let toasts =
         toasts_of_json
           (Option.value (List.assoc_opt "toasts" fields) ~default:Json.Null)

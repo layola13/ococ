@@ -892,6 +892,14 @@ let onboarding_of data =
 
 (* --- state construction --- *)
 
+let plugin_menu_items_of data =
+  List.filter_map
+    (fun (c : Tui_plugin_js.command) ->
+      match (c.context_menu, c.id) with
+      | Some title, Some id -> Some (title, id)
+      | _ -> None)
+    data.plugin_commands
+
 let create_state ?width ?height ?agent ?model ?provider ?variant
     ?color_enabled ?(auto = false) ~directory ~data session =
   let variant =
@@ -1012,6 +1020,8 @@ let create_state ?width ?height ?agent ?model ?provider ?variant
     ?variant_current:variant ~model_variants:data.model_variants
     ~themes:data.themes
     ~theme_name:data.theme_name ~theme_mode:data.theme_mode tui
+  |> fun state ->
+  Tui_app.set_plugin_menu_items state (plugin_menu_items_of data)
 
 (* Sidebar Context is reactive in the original (context.tsx memo
    over the message list): each step finish lands usage on the
@@ -1128,6 +1138,8 @@ let refresh_data state data =
     |> fun s -> Tui_app.set_skills s data.skills
     |> fun s -> Tui_app.set_debug_entries s data.debug_entries
     |> fun s -> Tui_app.set_goal s data.goal
+    |> fun s ->
+    Tui_app.set_plugin_menu_items s (plugin_menu_items_of data)
     |> fun s ->
     (* catalog landing after first frame must also sync the
        current model's variant list, or ctrl+t stays a no-op
@@ -1300,7 +1312,8 @@ type hooks = {
     (Tui_plugin_js.dialog_request -> Json.t) ->
     string ->
     string option ->
-    string list * Json.t option;
+    string list * Json.t option * Json.t option;
+  (* toasts, theme request, layout request *)
   on_plugin_panel_close : unit -> unit;
   (* slot re-render with the real panel-host input; returns
      fresh claim texts + focus/close/toggle events *)
@@ -1387,7 +1400,7 @@ let default_hooks =
               (Tui_feature.message_copy_text message)
         | None -> false);
     on_plugin_action = (fun _ -> Ok None);
-    on_plugin_command = (fun _ _ _ -> ([], None));
+    on_plugin_command = (fun _ _ _ -> ([], None, None));
     on_plugin_panel_close = (fun () -> ());
     on_plugin_slots = (fun _ -> ([], []));
     on_diff_source = (fun _ _ -> ([], None));
@@ -3277,9 +3290,29 @@ let run ?agent ?model ?provider ?variant ?directory ?color_enabled
                  | None -> (rest, None)
                in
                let on_dialog = plugin_dialog_answer in
-               let toasts, theme_request =
+               let toasts, theme_request, layout_request =
                  hooks.on_plugin_command on_dialog id input
                in
+               (* Generic plugin layout request (dispatch_result
+                  layout): split/close/focus a second session
+                  pane; focus swaps through Activate_session. *)
+               (match layout_request with
+                | Some request ->
+                    let next, action =
+                      Tui_app.apply_layout_request !state request
+                    in
+                    state := next;
+                    (match action with
+                     | Tui_app.Activate_session session_id -> (
+                         match
+                           hooks.on_activate_session !state session_id
+                         with
+                         | Some session ->
+                             state :=
+                               Tui_app.switch_session !state session
+                         | None -> ())
+                     | _ -> ())
+                | None -> ());
                (* Generic plugin theme request (dispatch_result
                   theme): register+apply a v1 theme document, or
                   restore the theme active before a plugin applied

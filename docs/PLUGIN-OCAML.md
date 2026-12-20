@@ -124,3 +124,25 @@ theme JSON>}}` registers and applies the theme;
 `{"theme": {"restore": true}}` returns to the theme active
 before the plugin applied one. In the OCaml SDK this is the
 `run_theme` field of `tui_command` (see `default_tui_command`).
+
+## Context-menu entries and layout requests
+
+A TUI plugin command may declare `context_menu` (OCaml SDK
+field; `contextMenu` in the ready line): the host appends it
+to the session tab right-click menu (right-click anywhere on
+the session surface opens the same menu while plugin entries
+exist and no text is selected) and dispatches the command
+with the tab session id as input.
+
+A command may also return a layout request in
+`dispatch_result`: `{"layout": {"split":
+"left|right|up|down"}}` opens a second session pane (the
+current session becomes the snapshot pane, a fresh session
+takes the live pane), `{"split": "focus"}` swaps pane focus
+through ordinary session activation, `{"split": "close"}`
+closes the pane, and `{"split": "toggle"}` opens (right) or
+closes depending on current state. Plugin slash names should
+be namespaced (e.g. `/splitview`, `/opencode` to return to
+the original layout) so they never clash with built-ins. In the OCaml SDK this is the `run_layout`
+field of `tui_command`. See `plugins/split-view/` for a
+complete independent plugin using both.

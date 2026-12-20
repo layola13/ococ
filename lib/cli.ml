@@ -4951,7 +4951,7 @@ let tui_plugin_dispatch_hook :
     ((Tui_plugin_js.dialog_request -> Json.t) ->
      string ->
      string option ->
-     string list * Json.t option)
+     string list * Json.t option * Json.t option)
     option
     ref =
   ref None
@@ -17589,7 +17589,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                 (fun () ->
                   match !tui_plugin_dispatch_hook with
                   | Some dispatch -> dispatch on_dialog id input
-                  | None -> ([], None)));
+                  | None -> ([], None, None)));
           on_service_restart =
             (fun () ->
               match
@@ -25431,6 +25431,7 @@ let () =
                       slash_name = None;
                       slash_aliases = [];
                       slash_arguments = false;
+                      context_menu = None;
                       bind = None;
                       bind_disabled = false;
                       palette = false;
@@ -25513,7 +25514,7 @@ let () =
             tui_plugin_hosts None
         in
         match host with
-        | None -> ([], None)
+        | None -> ([], None, None)
         | Some loaded -> (
             match
               Tui_plugin_js.dispatch ~on_dialog loaded ~id ?input ()
@@ -25522,8 +25523,9 @@ let () =
                 ( List.map
                     (fun (toast : Tui_plugin_js.toast) -> toast.message)
                     toasts,
-                  loaded.pending_theme )
-            | Error message -> ([ message ], None)));
+                  loaded.pending_theme,
+                  loaded.pending_layout )
+            | Error message -> ([ message ], None, None)));
   plugin_action_hook :=
     Some
       (fun ctx command ->

@@ -118,6 +118,21 @@ type pending_prompt = {
   pending_admitted_at : int64;
 }
 
+(* Generic plugin split layout (dispatch_result layout): a
+   second session pane beside the live one. The live session
+   always owns the composer; the other pane is a transcript
+   snapshot, and focusing it swaps the two (the snapshot
+   session activates, the outgoing one becomes the snapshot).
+   No plugin-specific logic lives here. *)
+type split_direction = Split_left | Split_right | Split_up | Split_down
+
+type split_pane = {
+  split_dir : split_direction;
+  other_id : string;
+  other_title : string;
+  other_lines : string list;
+}
+
 type state = {
   live : Tui_live.state;
   input : Tui_input.state;
@@ -347,6 +362,9 @@ type state = {
      check expiry) after a click copied its text *)
   copy_icon_copied : (string * float) option;
   tab_menu : (int * int * string option * string option * int option) option;
+  (* plugin tab context-menu entries: (title, command id) *)
+  plugin_menu_items : (string * string) list;
+  split : split_pane option;
   pending_steer_target : string option;
   compaction_queued : (string * int) option;
   location_unavailable : string option;
@@ -1565,6 +1583,8 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
       plugin_panel_focused = false;
       copy_icon_copied = None;
       tab_menu = None;
+      plugin_menu_items = [];
+      split = None;
       pending_steer_target = None;
       compaction_queued = None;
       location_unavailable = None;
@@ -1787,6 +1807,9 @@ let tab_menu_actions state =
         { menu_title = "Copy session ID"; menu_run = true };
         { menu_title = "Close"; menu_run = true };
       ]
+      @ List.map
+          (fun (title, _) -> { menu_title = title; menu_run = true })
+          state.plugin_menu_items
   | Some (_, _, None, _, _) ->
       let closed =
         state.tabs.Tui_sidebar.closed
@@ -2108,6 +2131,133 @@ let switch_session state (session : Session.t) =
     { tabs with Tui_sidebar.tabs = Tui_sidebar.dedupe_tabs tabs.Tui_sidebar.tabs }
   in
   sync_agent_color { state with tabs }
+
+(* --- generic plugin split layout --- *)
+
+let set_plugin_menu_items state plugin_menu_items =
+  { state with plugin_menu_items }
+
+let split_snapshot_lines (session : Session.t) =
+  Session.history session
+  |> List.concat_map (fun message ->
+         let text = Message.text_of message in
+         if text = "" then []
+         else
+           let prefix =
+             match Message.type_name message with
+             | "user" -> "> "
+             | _ -> ""
+           in
+           String.split_on_char '\n' text
+           |> List.mapi (fun i line ->
+                  if i = 0 then prefix ^ line else "  " ^ line))
+
+let split_snapshot_of state =
+  let session = (tui state).Tui.session in
+  ( Session.id session,
+    Option.value session.title ~default:"Untitled session",
+    split_snapshot_lines session )
+
+(* Swap focus to the snapshot pane: it activates through the
+   ordinary session activation path, the outgoing live session
+   becomes the snapshot. *)
+let split_focus_other state =
+  match state.split with
+  | None -> (state, Continue)
+  | Some pane ->
+      let other_id, other_title, other_lines = split_snapshot_of state in
+      ( {
+          state with
+          split =
+            Some { pane with other_id; other_title; other_lines };
+        },
+        Activate_session pane.other_id )
+
+(* dispatch_result layout request:
+   {"split":"left|right|up|down"} opens a second pane holding
+   the current session and starts a fresh session in the live
+   pane (splitting the current session, web-terminal style);
+   re-splitting only changes direction. {"split":"close"}
+   closes, {"split":"focus"} swaps panes. *)
+let rec apply_layout_request state (request : Json.t) =
+  let split_value =
+    match request with
+    | Json.Object fields -> (
+        match List.assoc_opt "split" fields with
+        | Some (Json.String value) -> Some value
+        | _ -> None)
+    | _ -> None
+  in
+  match split_value with
+  | Some "close" -> ({ state with split = None }, Continue)
+  | Some "toggle" -> (
+      match state.split with
+      | Some _ -> ({ state with split = None }, Continue)
+      | None ->
+          apply_layout_request state
+            (Json.Object [ ("split", Json.String "right") ]))
+  | Some "focus" -> split_focus_other state
+  | Some direction -> (
+      let dir =
+        match direction with
+        | "left" -> Some Split_left
+        | "right" -> Some Split_right
+        | "up" -> Some Split_up
+        | "down" -> Some Split_down
+        | _ -> None
+      in
+      match dir with
+      | None -> (state, Continue)
+      | Some split_dir -> (
+          match state.split with
+          | Some pane ->
+              ( { state with split = Some { pane with split_dir } },
+                Continue )
+          | None ->
+              let other_id, other_title, other_lines =
+                split_snapshot_of state
+              in
+              let current = (tui state).Tui.session in
+              let fresh =
+                Session.create_new ~projectID:current.Session.projectID
+                  ~location:current.Session.location ()
+              in
+              let state = switch_session state fresh in
+              ( {
+                  state with
+                  split =
+                    Some { split_dir; other_id; other_title; other_lines };
+                },
+                Continue )))
+  | None -> (state, Continue)
+
+(* Pane rectangles: (main x,y,w,h), (other x,y,w,h). The
+   separator column/row sits between them. *)
+let split_geometry ~width ~height pane =
+  match pane.split_dir with
+  | Split_right ->
+      let main_w = max 10 ((width - 1) / 2) in
+      ((0, 0, main_w, height), (main_w + 1, 0, width - main_w - 1, height))
+  | Split_left ->
+      let other_w = max 10 ((width - 1) / 2) in
+      ( (other_w + 1, 0, width - other_w - 1, height),
+        (0, 0, other_w, height) )
+  | Split_down ->
+      let main_h = max 5 ((height - 1) / 2) in
+      ((0, 0, width, main_h), (0, main_h + 1, width, height - main_h - 1))
+  | Split_up ->
+      let other_h = max 5 ((height - 1) / 2) in
+      ( (0, other_h + 1, width, height - other_h - 1),
+        (0, 0, width, other_h) )
+
+let split_other_hit state ~x ~y =
+  match state.split with
+  | None -> false
+  | Some pane ->
+      let _, (ox, oy, ow, oh) =
+        split_geometry ~width:(width state) ~height:(height state) pane
+      in
+      x >= ox && x < ox + ow && y >= oy && y < oy + oh
 
 (* --- dialogs --- *)
 
@@ -7562,7 +7712,12 @@ let run_tab_menu_action state index =
                let tabs, _ = Tui_sidebar.close_tab_by_id state.tabs id in
                ( { state with tabs; tab_hovered = None },
                  Command ("session.tab.closed:" ^ id) )
-           | _ -> (state, Continue))
+           | index -> (
+               match List.nth_opt state.plugin_menu_items (index - 4) with
+               | Some (_, command_id) ->
+                   ( state,
+                     Command ("plugin.command:" ^ command_id ^ "\n" ^ id) )
+               | None -> (state, Continue)))
        | None -> (
            if index <= 0 then (state, Continue)
            else
@@ -11155,11 +11310,93 @@ let overlay_tab_menu ?color ~width ~height:_ state lines =
                           (max 0 (width - left - menu_width))
                           ' '))
 
-let render_lines ?color ~width ~height state =
-  let lines =
-    overlay_tab_menu ?color ~width ~height state
-      (render_lines_base ?color ~width ~height state)
+let split_other_lines ?color state pane ~width ~height =
+  let theme = (tui state).Tui.theme in
+  let header =
+    styled ?color state ~fg:theme.Tui_theme.text_muted
+      ~bg:theme.Tui_theme.background_raised_base
+      (pad_line width (" " ^ pane.other_title ^ "  (click to focus)"))
   in
+  let body =
+    pane.other_lines
+    |> List.map (fun line -> pad_line width (" " ^ line))
+  in
+  let body =
+    let excess = List.length body - max 0 (height - 1) in
+    if excess <= 0 then body
+    else
+      let rec drop n = function
+        | [] -> []
+        | _ :: rest when n > 0 -> drop (n - 1) rest
+        | kept -> kept
+      in
+      drop excess body
+  in
+  let lines = header :: body in
+  lines
+  @ List.init
+      (max 0 (height - List.length lines))
+      (fun _ -> pad_line width "")
+
+let render_split ?color ~width ~height state pane =
+  let (mx, my, mw, mh), (_ox, oy, ow, oh) =
+    split_geometry ~width ~height pane
+  in
+  let main_state =
+    {
+      state with
+      split = None;
+      sidebar = { state.sidebar with visible = false };
+      live =
+        {
+          state.live with
+          app = { state.live.app with width = mw; height = mh };
+        };
+    }
+  in
+  let main_lines =
+    render_lines_base ?color ~width:mw ~height:mh main_state
+  in
+  let other_lines =
+    split_other_lines ?color state pane ~width:ow ~height:oh
+  in
+  let theme = (tui state).Tui.theme in
+  let separator_v =
+    styled ?color state ~fg:theme.Tui_theme.border_base "\u{2502}"
+  in
+  let nth lines i =
+    Option.value (List.nth_opt lines i) ~default:""
+  in
+  List.init height (fun y ->
+      if ow = width then
+        (* horizontal split *)
+        if y >= my && y < my + mh then pad_line width (nth main_lines (y - my))
+        else if y >= oy && y < oy + oh then
+          pad_line width (nth other_lines (y - oy))
+        else
+          styled ?color state ~fg:theme.Tui_theme.border_base
+            (String.make width '-')
+      else
+        let left, right =
+          if mx = 0 then (main_lines, other_lines)
+          else (other_lines, main_lines)
+        in
+        let left_w = if mx = 0 then mw else ow in
+        let right_w = if mx = 0 then ow else mw in
+        pad_line left_w (nth left y)
+        ^ separator_v
+        ^ pad_line right_w (nth right y))
+
+let render_lines ?color ~width ~height state =
+  let base =
+    match state.split with
+    | Some pane
+      when state.dialog = None && state.panel = None
+           && state.connect_view = None ->
+        render_split ?color ~width ~height state pane
+    | _ -> render_lines_base ?color ~width ~height state
+  in
+  let lines = overlay_tab_menu ?color ~width ~height state base in
   if color = Some false then lines
   else
     let layout = layout_of ~width state in
@@ -11908,7 +12145,11 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
           (render_lines ~color:false ~width:w ~height:h state)
           label ~x ~y
       in
-      if plain_click && jump_hit then
+      if
+        plain_click && state.dialog = None && state.panel = None
+        && state.connect_view = None && split_other_hit state ~x ~y
+      then split_focus_other state
+      else if plain_click && jump_hit then
         (* session-jump-to-latest onMouseUp=toBottom *)
         (transcript_last state, Continue)
       else if goal_click then (open_goal state state.goal_view, Continue)
@@ -11951,9 +12192,15 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
       else if
         kind = `Press `Right && state.dialog = None
         && state.panel = None && state.connect_view = None
-        && (let layout = layout_of ~width:w state in
-            if layout.tabs_horizontal then y = 0
-            else x < layout.tabs_width)
+        && ((let layout = layout_of ~width:w state in
+             if layout.tabs_horizontal then y = 0
+             else x < layout.tabs_width)
+            (* plugin context-menu entries: right-click anywhere
+               on the session surface (no text selection, so
+               copy-on-right-click keeps its meaning) opens the
+               same menu for the current session *)
+            || (state.plugin_menu_items <> []
+                && state.text_selection = None))
       then
         (* session-tabs.tsx onMouseDown button=2: tab menu;
            the + / draft new-session tab lists Recently closed *)
@@ -11984,6 +12231,9 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                     ( Some tab.Tui_sidebar.session_id,
                       tab.Tui_sidebar.title )
             | None -> None
+          else if state.plugin_menu_items <> [] then
+            let session = (tui state).Tui.session in
+            Some (Some (Session.id session), session.title)
           else None
         in
         (match target with

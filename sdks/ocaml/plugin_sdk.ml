@@ -620,6 +620,7 @@ type tui_command = {
   title : string option;
   description : string option;
   slash_name : string option;
+  slash_arguments : bool;
   run : string option -> (string list, string) result;
   (* returns toast messages *)
   run_theme : string option -> Json.t option;
@@ -627,6 +628,15 @@ type tui_command = {
      {"name": <theme name>, "document": <v1 theme JSON>} to
      register+apply, or {"restore": true} to return to the
      theme active before the plugin applied one *)
+  context_menu : string option;
+  (* optional tab context-menu entry title: the host appends it
+     to the session tab right-click menu and dispatches this
+     command with the tab session id as input *)
+  run_layout : string option -> Json.t option;
+  (* optional layout request for dispatch_result:
+     {"split": "left"|"right"|"up"|"down"} opens a second
+     session pane, {"split": "close"} closes it,
+     {"split": "focus"} swaps pane focus *)
 }
 
 let default_tui_command ~key =
@@ -636,8 +646,11 @@ let default_tui_command ~key =
     title = None;
     description = None;
     slash_name = None;
+    slash_arguments = false;
     run = (fun _ -> Ok []);
     run_theme = (fun _ -> None);
+    context_menu = None;
+    run_layout = (fun _ -> None);
   }
 
 type tui_plugin = {
@@ -675,9 +688,16 @@ let serve_tui (plugin : tui_plugin) =
                          | Some description -> Json.String description
                          | None -> Json.Null );
                      ]
+                    @ (match command.slash_name with
+                       | Some slash -> [ ("slash", Json.String slash) ]
+                       | None -> [])
                     @
-                    match command.slash_name with
-                    | Some slash -> [ ("slash", Json.String slash) ]
+                    if command.slash_arguments then
+                      [ ("arguments", Json.Bool true) ]
+                    else []
+                    @
+                    match command.context_menu with
+                    | Some title -> [ ("contextMenu", Json.String title) ]
                     | None -> []))
                 plugin.commands) );
          ("bindings", Json.Array []);
@@ -763,9 +783,12 @@ let serve_tui (plugin : tui_plugin) =
                                        toasts) );
                                 ("slotTexts", slot_texts_json);
                               ]
+                              @ (match command.run_theme input with
+                                 | Some theme -> [ ("theme", theme) ]
+                                 | None -> [])
                               @
-                              match command.run_theme input with
-                              | Some theme -> [ ("theme", theme) ]
+                              match command.run_layout input with
+                              | Some layout -> [ ("layout", layout) ]
                               | None -> []))
                      | Error message ->
                          emit

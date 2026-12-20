@@ -1,6 +1,6 @@
 # TODO
 
-## Split view (分隔视图) — feasibility TBD
+## Split view (分隔视图) — shipped as plugin (2026-12-20)
 
 User asked (2026-12-18) whether a split view can be done, after
 showing their web terminal app splitting panes (Split left/right/
@@ -28,6 +28,14 @@ core stays 1:1, split view ships as the OCaml plugin example
 (right-click menu -> split current session). Plugin API gaps to
 check first: TUI slot/panel bindings for a second transcript
 region, mouse/context-menu hooks, focus routing.
+
+Shipped 2026-12-20 as the independent `plugins/split-view/`
+package (second in the plugin batch after codex-skin): the
+host gained generic plugin context-menu entries and layout
+requests (`dispatch_result` layout split/focus/close, second
+session pane with click-to-focus swap); no split-specific
+logic in core. Install/activate/disable/uninstall in the
+plugin README; release tarball via its `package.sh`.
 
 ## --lite mode (planned, user 2026-12-19, not started)
 

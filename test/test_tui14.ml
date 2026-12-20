@@ -21,6 +21,7 @@ let plugin_command : Tui_plugin_js.command =
     slash_name = Some "hello";
     slash_aliases = [ "hi" ];
     slash_arguments = true;
+    context_menu = None;
     bind = Some "ctrl+shift+h";
     palette = true;
     suggested = true;
