@@ -144,4 +144,5 @@ members = [
     "protocol",
     "aisdk_native",
     "provider_alibaba",
+    "catalog_fetch",
 ]

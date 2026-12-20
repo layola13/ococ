@@ -2600,3 +2600,55 @@ tool_choice/max_output_tokens/temperature plus
 store/reasoning_effort/service_tier). Fields Alibaba never
 reads are not modeled; widening them is part of replacing
 the mirrors with the real protocol crates (AD1).
+## AD1. catalog_fetch host surface injected (batch AD)
+
+Filesystem (KV/decoded cache/read_file_catalog/ensure_dir),
+subprocess (run_capture fake-gzip "GZ1:" transform, exit/signal/
+echo programs, ENOENT Failure text), Which_util PATH+bin search
+over host executables, Http_engine.request scripted queue/log
+(exit_code transcribed; engine spawn/collect covered by the
+http_engine crate), Global_paths bin, Catalog_snapshot
+gzip_base64, clock (today/now_ms), pid, heap_words and the
+refresh event sink are injected as CfHost and mirrored verbatim
+by the oracle stubs; the oracle runs the real catalog_fetch.ml
+against a real temp tree and real fake-gzip script. Retry
+sleepf delays are recorded in host.sleeps_ms (oracle sleeps for
+real at 1ms base; retry counts diffed via the http log). Mutex
+is a lock flag (single-threaded shell).
+
+## AD2. catalog_fetch decoded-cache Marshal modeled as JSON
+
+The decoded-cache payload after the schema magic line is the
+catalog JSON text on the SLA side vs real Marshal bytes in the
+oracle; listings print the magic only. Shape validation is
+modeled as magic + catalog_of_json_text success + non-empty,
+matching the observable hit/miss outcomes of
+decoded_cache_shape_ok for the seeded corruptions (wrong magic,
+garbage, empty catalog, shape mismatch). Decoded-cache filename
+digests (MD5 over schema/version/utc_day/payload) are
+normalized in listings; the MD5 implementation is diffed
+separately on known inputs, and dated cases agree for any
+today in 2020..2998. Bundled-cache UTC-day rollover is not
+diffed (oracle clock cannot be moved).
+
+## AD3. catalog_fetch Models_catalog/Free_models reuse
+
+The SLA side reuses the free_models crate fm_* mirror
+(catalog decode/encode, date costs, cache meta/entry JSON,
+catalog_url/fallback_url, decode_fetch_response, body_digest,
+cache_key/meta_key); catalog_of_json_text is added locally
+(scan_spans Array + info.id/models validation). The oracle
+uses models_catalog_stub.ml (free_models verbatim closure +
+catalog_of_json_text verbatim from lib/models_catalog.ml) and
+the real Free_models/Json/Which_util modules. Inherited gaps
+G122-G127 apply.
+
+## AD4. generation bn_shl carry widened to u64 (batch AD)
+
+build-asm (ocaml-sci-merge, 2026-12-20) rejects the generation
+crate's bn_shl: the u32 carry initialized from a literal and
+reassigned in the loop merges i64/u32 tracked types at the
+(carry as u64) zext ("zext lhs tracked types conflict at branch
+merge (u32/i64)"). carry is now u64 (value stays < 2^32, push
+casts back to u32); semantics unchanged. This blocks every crate
+importing generation via free_models, not just catalog_fetch.
