@@ -1007,6 +1007,19 @@ let direct () =
   prerr_endline "[proxy] 本次直连 (direct connection)。";
   Ok ()
 
+(* Skipping custom node input must not silently drop a working
+   system proxy: direct() unsets every proxy variable, which
+   changes the egress address and can turn a working free-model
+   setup into a free-usage-limit error (0.1.148 report; the
+   --proxy flow is new in 0.1.147, 0.1.146 had no such path).
+   Only the unreachable-system-proxy branch forces direct. *)
+let skip_flow () =
+  if system_proxy_present () then begin
+    prerr_endline "[proxy] 跳过自定义节点，保留系统代理配置。";
+    Ok ()
+  end
+  else direct ()
+
 (* Chosen system configuration: verify connectivity first. *)
 let system_flow ~bin ~existing =
   let host_port =
@@ -1063,7 +1076,7 @@ let apply_auto () =
           [ ("1", "使用系统代理配置");
             ("2", "自定义输入节点 (sing-box)") ]
       with
-      | "2" -> custom_flow ~bin ~existing ~on_skip:direct
+      | "2" -> custom_flow ~bin ~existing ~on_skip:skip_flow
       | _ -> system_flow ~bin ~existing
     end
   else
@@ -1076,7 +1089,7 @@ let apply_auto () =
               (Printf.sprintf
                  "--proxy: no listen_port found in sing-box config %s"
                  config))
-    | _ -> custom_flow ~bin ~existing ~on_skip:direct
+    | _ -> custom_flow ~bin ~existing ~on_skip:skip_flow
 
 let apply = function
   | Explicit value -> apply_explicit value

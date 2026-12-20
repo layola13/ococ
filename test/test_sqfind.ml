@@ -125,4 +125,34 @@ let () =
   let sidedir = tmpdir () in
   let side = touch sidedir "sqrequest-darwin-arm64" ~exec:true in
   check "sibling darwin suffix" (Sqrequest.find_in_dir sidedir = Some side);
+  (* 0.1.148 report: asset downloaded into the directory occ is
+     run from (occ itself on PATH/elsewhere) must hit by its
+     suffixed name, likewise home bin dirs not on PATH. *)
+  let extra =
+    Sqrequest.extra_search_dirs_of ~cwd:"/work/proj"
+      ~home:(Some "/home/u") ~xdg_config:None ~xdg_cache:None
+  in
+  check "extra cwd first" (List.hd extra = "/work/proj");
+  check "extra local bin"
+    (List.mem "/home/u/.local/bin" extra);
+  check "extra opencode bin"
+    (List.mem "/home/u/.opencode/bin" extra);
+  check "extra home" (List.mem "/home/u" extra);
+  let cwddir = tmpdir () in
+  let cwdasset = touch cwddir "sqrequest-linux-x64" ~exec:false in
+  let fakehome = tmpdir () in
+  Unix.putenv "OPENCODE_SQREQUEST" "";
+  Unix.putenv "PATH" (tmpdir ());
+  Unix.putenv "HOME" fakehome;
+  let saved_cwd = Sys.getcwd () in
+  Sys.chdir cwddir;
+  (* exe dir is the build tree; if a sibling sqrequest exists
+     there it legitimately wins, so only assert the cwd asset
+     when find() reaches the fallback. *)
+  (match Sqrequest.find () with
+   | Some found when found = cwdasset ->
+       check "cwd asset chmodded" (Sqrequest.executable cwdasset)
+   | Some _ -> ()
+   | None -> failwith "sqfind: cwd suffix asset not found");
+  Sys.chdir saved_cwd;
   print_endline "test_sqfind ok"

@@ -281,6 +281,53 @@ let search_dirs () =
     ~argv0:(if Array.length Sys.argv > 0 then Sys.argv.(0) else "")
     ~cwd:(Sys.getcwd ()) ~path:(Sys.getenv_opt "PATH")
 
+(* Fallback directories after exe dir and PATH (0.1.148 report:
+   free models dead for users who downloaded the release assets
+   and ran occ from PATH/a different directory, with
+   sqrequest-linux-x64 sitting in the directory they run from
+   or a home bin dir that is not on PATH). The downloaded asset
+   name is expected to just hit, no renaming, no PATH edit.
+   PATH still wins over cwd so a stray binary in a project
+   directory never shadows an installed one. *)
+let extra_search_dirs_of ~cwd ~home ~xdg_config ~xdg_cache =
+  let under base parts =
+    List.fold_left Filename.concat base parts
+  in
+  let home_dirs =
+    match home with
+    | None | Some "" -> []
+    | Some home ->
+        [
+          under home [ ".opencode"; "bin" ];
+          under home [ ".local"; "bin" ];
+          under home [ "bin" ];
+          under home [ ".cache"; "opencode"; "bin" ];
+          under home [ ".config"; "opencode" ];
+          home;
+        ]
+  in
+  let xdg_dirs =
+    (match xdg_config with
+     | Some dir when dir <> "" -> [ Filename.concat dir "opencode" ]
+     | _ -> [])
+    @
+    match xdg_cache with
+    | Some dir when dir <> "" ->
+        [ under dir [ "opencode"; "bin" ] ]
+    | _ -> []
+  in
+  (cwd :: home_dirs @ xdg_dirs)
+  |> List.map normalize_absolute
+  |> List.fold_left
+       (fun acc dir -> if List.mem dir acc then acc else acc @ [ dir ])
+       []
+
+let extra_search_dirs () =
+  extra_search_dirs_of ~cwd:(Sys.getcwd ())
+    ~home:(Sys.getenv_opt "HOME")
+    ~xdg_config:(Sys.getenv_opt "XDG_CONFIG_HOME")
+    ~xdg_cache:(Sys.getenv_opt "XDG_CACHE_HOME")
+
 let candidates_of dirs =
   List.concat_map
     (fun dir -> List.map (Filename.concat dir) candidate_names)
@@ -319,8 +366,10 @@ let missing_message_of ~searched ~path_dirs ~nonexecutable =
   in
   base ^ searched_part ^ path_part ^ nonexec_part
   ^ " Download sqrequest-linux-x64 from the same GitHub release \
-     and put it next to the opencode executable (keeping that \
-     name is fine), or set OPENCODE_SQREQUEST=/path/to/sqrequest. \
+     and put it next to the opencode executable or in the \
+     current directory (keeping that name is fine, no rename \
+     or chmod needed), or set \
+     OPENCODE_SQREQUEST=/path/to/sqrequest. \
      Set OPENCODE_TRANSPORT=curl to force curl anyway."
 
 let missing_message () =
@@ -344,8 +393,13 @@ let find_cache_mutex = Mutex.create ()
 let find_uncached () =
   let debug = Debug_log.enabled () in
   let dirs = search_dirs () in
+  let extra_dirs =
+    List.filter
+      (fun dir -> not (List.mem dir dirs))
+      (extra_search_dirs ())
+  in
   let path_dirs = path_dirs_of (Sys.getenv_opt "PATH") in
-  last_searched := candidates_of dirs;
+  last_searched := candidates_of (dirs @ extra_dirs);
   last_path_dirs := path_dirs;
   last_nonexecutable := [];
   let note_nonexec path =
@@ -405,7 +459,10 @@ let find_uncached () =
       let found =
         match List.find_map find_in_dir dirs with
         | Some _ as found -> found
-        | None -> find_in_path ()
+        | None -> (
+            match find_in_path () with
+            | Some _ as found -> found
+            | None -> List.find_map find_in_dir extra_dirs)
       in
       match found with
       | Some path as found ->
@@ -416,7 +473,8 @@ let find_uncached () =
           (* Second pass: a candidate that exists but lost its
              executable bit (downloaded release asset). *)
           let nonexec_candidates =
-            List.filter_map find_nonexec_in_dir (dirs @ path_dirs)
+            List.filter_map find_nonexec_in_dir
+              (dirs @ path_dirs @ extra_dirs)
           in
           List.iter note_nonexec nonexec_candidates;
           match
@@ -442,6 +500,7 @@ let find () =
         Option.value (Sys.getenv_opt "PATH") ~default:"";
         Sys.argv.(0);
         Sys.getcwd ();
+        Option.value (Sys.getenv_opt "HOME") ~default:"";
       ]
   in
   Mutex.lock find_cache_mutex;
