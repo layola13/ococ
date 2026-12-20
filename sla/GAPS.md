@@ -5442,3 +5442,50 @@ as in OCaml. TuiState additionally caches the Tui_util
 width/grapheme tables (built once per state; rebuilding per
 rendered line exhausts the native heap on clamp-sized
 renders) — not part of the OCaml record.
+
+## AE6-tui_util-0. AE3 port carried into AE6 (tui_util)
+
+Baseline cat-sla-overwrite 9b7eb0c does not contain
+sla/crates/tui_util (checked 2026-12-21), so the AE3
+port a09bc08 (ab11fa7b delivery line) is carried onto
+cat-sla-xiaohuoche unchanged in src/harness/oracle,
+with the runner upgraded to whole+object differential
+and re-verified on this base. Its GAPS entries follow
+verbatim.
+
+## AE3-tui_util-1. Callbacks and host surface are scripted (AE3, tui_util)
+
+SLA has no first-class functions, so map_tail's mapped
+function is a Vec<TuPair> lookup table (first match wins,
+identity when unmapped; the Str specialization only -- the
+original is polymorphic) and owned_jobs' parent_id function
+is a Vec<TuPair> parent map (first match, None when
+unmapped). take_tail is likewise the Vec<Str> specialization.
+timing_log's env/clock/file append are injected:
+tu_timing_log(label, started, env, now) returns the
+(path, line) append the original performs, or None when
+OPENCODE_DEBUG_TIMING is unset. The host must swallow append
+errors exactly as the original does (including env="" or an
+unwritable path, which the original silently ignores and the
+port reports as an append instruction).
+
+## AE3-tui_util-2. OCaml exception paths are not raised (AE3, tui_util)
+
+decode/truncated_tail with an out-of-range index raise
+Invalid_argument in the original; the port reads the byte
+unchecked (callers guarantee the index, as every internal
+caller does). parse_file_line_range with a digit run past
+the 63-bit int range raises Failure from int_of_string; the
+port returns no line range. split_added_patch with
+size <= 0 raises (Division_by_zero / List.init); the port
+does not model the raise. A parent cycle in session_family
+recurses forever in the original and loops in the port.
+
+## AE3-tui_util-3. NaN sign is not observable (AE3, tui_util)
+
+locale_number/timing_log format NaN through string_of_float
+/ Printf "%.1f". OCaml-produced NaN (0.0/0.0, inf-inf)
+carries the sign bit and glibc prints "-nan", which the port
+matches; a positive NaN (only reachable via bit
+manipulation) also prints "-nan" because f64_to_bits
+canonicalizes NaN and SLA cannot observe the sign bit.

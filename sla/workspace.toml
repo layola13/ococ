@@ -230,4 +230,5 @@ members = [
   "provider_compact",
   "agent",
   "tui",
+  "tui_util",
 ]
