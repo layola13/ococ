@@ -19,7 +19,7 @@ let global_flags =
       "  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)";
       "  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)";
       "  --print-logs                                                        Print logs to stderr (server logs require --standalone)";
-      "  --proxy [url]                                                       Use a proxy: explicit URL, or bare for local sing-box (opencode-fast addition, not in original opencode)";
+      "  --proxy [url]                                                       Use a proxy (only with this flag: proxy/sing-box checks run and a proxy is set; no proxy by default): explicit URL, or bare for local sing-box (opencode-fast addition, not in original opencode)";
     ]
 
 let server_global_flags =
@@ -35,7 +35,7 @@ let root_help =
   String.concat "\n"
     [
       "DESCRIPTION";
-      "  OpenCode command line interface (opencode-fast 0.1.152)";
+      "  OpenCode command line interface (opencode-fast 0.1.153)";
       "";
       "USAGE";
       "  opencode <subcommand> [flags] [<directory>]";
@@ -29556,11 +29556,15 @@ let proxy_prepare argv =
           else
             match mode with
             | None ->
-                (* Normal entry: a saved sing-box config is never
-                   loaded, and proxy variables left pointing at
-                   its dead mixed port are dropped so a turned-
-                   back --proxy setup cannot break free models. *)
-                Proxy_flag.sanitize_residual ();
+                (* No --proxy: no proxy at all by default and no
+                   proxy logic runs -- no sing-box check, no
+                   saved-config load, no proxy-environment
+                   inspection or changes. Proxy checks/startup
+                   happen only when --proxy is given (user,
+                   2026-12-20). Pre-existing proxy environment
+                   variables are the user's own configuration
+                   and are left exactly as set (original/Bun
+                   semantics); nothing is added by default. *)
                 Ok (Array.of_list (a0 :: args))
             | Some mode -> (
                 match Proxy_flag.apply mode with

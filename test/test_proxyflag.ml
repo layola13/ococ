@@ -220,9 +220,13 @@ let () =
      | Proxy_flag.Package_manager [ "brew"; "install"; "sing-box" ] ->
          true
      | _ -> false);
-  (* residual saved config must not break normal entry: proxy
-     variables pointing at its dead mixed port are dropped,
-     unrelated variables and a listening port are untouched *)
+  (* residual cleanup runs only inside the bare --proxy flow
+     (apply_auto), never on normal entry (user, 2026-12-20:
+     no --proxy = no proxy, no proxy checks): proxy variables
+     pointing at the saved config's dead mixed port are
+     dropped, unrelated variables and a listening port are
+     untouched. Normal entry is gated in Cli.proxy_prepare:
+     mode None returns argv without touching proxy state. *)
   let saved_config = Filename.temp_file "proxyflag-singbox" ".json" in
   let write_saved port =
     let oc = open_out saved_config in

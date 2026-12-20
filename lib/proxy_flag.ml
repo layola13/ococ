@@ -1160,18 +1160,15 @@ let proxy_env_names =
 
 let unset_all_proxy_env () = List.iter unset_env proxy_env_names
 
-(* Residual-config guard (0.1.148 report): a --proxy run that
-   saved sing-box.json but was turned back because sing-box is
-   not installed must not break later normal entry. The saved
-   config alone is never loaded without --proxy, but proxy
-   variables left pointing at its mixed port (exported in the
-   shell, or inherited by a long-lived service) send every
-   request to a dead port and free models hang/fail. When the
-   saved config's port has no listener, drop exactly the proxy
-   variables that point at that loopback port; a running
-   sing-box (port listening) and unrelated proxy variables are
-   untouched. Values are never printed (they may carry
-   credentials), only the port. *)
+(* Residual-config guard, --proxy flow only (user, 2026-12-20:
+   no --proxy = no proxy and no proxy checks at all; normal
+   entry never calls this). Within a bare --proxy run, proxy
+   variables left pointing at a saved config's dead mixed port
+   would pose as the system proxy and send the flow down the
+   unreachable branch; drop exactly those variables first. A
+   running sing-box (port listening) and unrelated proxy
+   variables are untouched. Values are never printed (they may
+   carry credentials), only the port. *)
 let sanitize_residual () =
   match existing_config () with
   | None -> ()
@@ -1381,9 +1378,35 @@ let apply_auto () =
     end
   else
     match existing with
-    | Some config -> start_saved_config ~bin ~config
+    | Some config ->
+        if not (Unix.isatty Unix.stdin) then
+          start_saved_config ~bin ~config
+        else begin
+          prerr_endline "[proxy] 检测到已保存的 sing-box 配置。";
+          match
+            prompt_choice ~default:"1"
+              [ ("1", "使用已保存的 sing-box 配置");
+                ("2", "自定义输入节点 (sing-box)");
+                ("3", "直连 (无代理)") ]
+          with
+          | "2" -> custom_flow ~bin ~existing ~on_skip:direct
+          | "3" -> direct ()
+          | _ -> start_saved_config ~bin ~config
+        end
     | None -> custom_flow ~bin ~existing ~on_skip:skip_flow
 
+(* Bare --proxy never blocks entry (user, 2026-12-20): dialogue
+   for a node or the system proxy; if there is none -- no system
+   proxy, no node, sing-box missing/declined, invalid node, or
+   start failure -- enter cleanly direct, no error, no residual
+   proxy variables. Explicit --proxy <url> still errors on a
+   malformed URL the user typed. *)
 let apply = function
   | Explicit value -> apply_explicit value
-  | Auto -> apply_auto ()
+  | Auto -> (
+      match apply_auto () with
+      | Ok () -> Ok ()
+      | Error message ->
+          prerr_endline ("[proxy] " ^ message);
+          prerr_endline "[proxy] 未启用代理，干净直连进入。";
+          direct ())
