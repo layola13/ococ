@@ -3412,3 +3412,122 @@ deep-copy helpers (G9) would restore the original
 single-function shapes. Native objdiff is pending bear
 SA (build-asm not run); oracle + dump-sa are the local
 evidence.
+## AD3-tui_message-1. Tui_theme/Tui/Tui_util/Tui_screens faces mirrored locally
+
+lib/tui_message.ml reaches Tui_theme (141 refs), Tui.text_width/
+truncate, Tui_util.cp_width/decode/map_tail/take_tail/wrap_rows
+and Tui_screens.format_reset_time; none of tui_theme/tui_util/
+tui_screens has a crate yet. The SLA port mirrors the reached
+closure in sla/crates/tui_message/src/tui_message.sla: TmTheme
+carries only the tokens tui_message reads (hue scales
+gray/blue/orange/purple/red/green + accent/interactive/neutral
+aliases, categorical, text/feedback/background/border, diff,
+syntax, markdown palettes) with dark/light opencode hex values
+verbatim from lib/tui_theme.ml, tm_shift/tm_decrease/tm_tint/
+tm_style/tm_styled/tm_reset; width/grapheme/strip-ansi/
+take_width/truncate/wrap_rows come from the tui crate mirror.
+The oracle compiles the real lib/tui_theme.ml and
+lib/tui_util.ml; tui_stub.ml is text_width/truncate verbatim
+(lib/tui.ml 179-183) and tui_screens_stub.ml is
+format_reset_time verbatim (lib/tui_screens.ml 1325-1330) run
+with TZ=UTC0 against TmHost.tz_offset_min = 0. When tui_theme/
+tui_util land as crates, delete the mirrors and align.
+
+## AD3-tui_message-2. Message face flattened; clock/fingerprint/theme identity injected
+
+The message crate carries only the Json enum, so Message.t /
+assistant_content / tool_state are flattened kind-tagged
+structs (TmMessage kind 0 User..10 Shell in lib/message.ml
+variant order, TmPart, TmToolState) carrying every field
+tui_message.ml reads plus the remaining record fields; float
+fields and float options are u64 f64 bit patterns (G6).
+message_stub.ml carries the record/variant shapes and
+id/time_created/tool_state_status verbatim from lib/message.ml;
+Message.now_ms is scripted through TM_NOW_MS on the oracle side
+and TmHost.now_ms on the SLA side (same value). The render
+cache's Digest.string (Marshal.to_string message []) equality
+is modeled by the host-supplied TmMessage.fingerprint string
+(harness: the message id), and Tui_theme physical identity
+(==) by TmTheme.id (dark default 0, light 1). Cache hit/miss
+behavior is preserved for equal fingerprints/ids; Marshal byte
+identity itself is not reproduced.
+
+## AD3-tui_message-3. Module-global caches live in TmHost; shape-keyed metrics/projection caches
+
+markdown_line_cache (16384 entries / 8MB), message_cache
+(65536 / 48MB), turn_metrics_cache(_multi) and
+projection_cache are module globals in OCaml; the port keeps
+them in TmHost (tm_host_new sets the same caps) so the harness
+can start from a cold cache like the oracle process. The
+bounded LRU (cache_find second-chance ref flag, cache_put
+quarter-byte-cap skip, replace-in-place, tail eviction with
+ref-bit reprieve, size = lines_bytes + key length + 64) is
+ported over a head-to-tail Vec instead of the intrusive linked
+list; cache_unlink/cache_push_head are internal to that
+implementation. The metrics and projection caches key on
+physical list identity (==) in OCaml; the port keys on a shape
+string of message ids/kinds/times (tm_messages_shape) instead,
+and Hashtbl.hash is not reproduced (tm_hash_str is a stable
+local hash used only for cache shape keying). Same history
+therefore hits the same entry; a different history with the
+same shape string would also hit, which the OCaml identity
+check would miss -- disclosed, behavior differs only for
+mutated-in-place histories, which the immutable-message
+contract excludes.
+
+## AD3-tui_message-4. Representation mappings for options, tuples and small variants
+
+Optional arguments become Option parameters on small functions
+and TmOpts fields on the render family (tm_opts_default
+matches the OCaml defaults: color on, dark theme, thinking
+Hide, tps on, markdown Rendered, animations on, verbosity
+Low, grouping auto); render_ctx is TmRenderCtx { opts,
+metrics }. Mode/variant types are i64 kind tags (thinking,
+markdown, verbosity, grouping, diff_view, diff_wrap,
+table_align, copy_icon as Option<i64>, group_kind, diff_row,
+list_item bullet/number + label); transcript_entry/
+transcript_node are TmEntry/TmNode; markdown_line_entry and
+message_cache_entry share the TmCacheNode shape.
+tm_table_delimiter returns an empty Vec for None (a Some
+always has at least one cell, so the encoding is lossless).
+Tuple returns become small structs (TmHeading, TmListItem,
+TmKnightState/Pos, TmReasoningSummary, TmActivity,
+TmNodeRendered, TmProjection, TmWindow, TmFooterRow,
+TmSummaryRow, TmCacheStats). The higher-order list helpers
+(map_tail/concat_map_tail/concat_tail/append_tail/
+filter_map_tail/filteri_tail/mapi_tail) have no direct SLA
+counterparts -- SLA has no closures over these shapes -- and
+are represented by the loops at each call site; trim/
+starts_with/contains/replace_all are tm_trim/tm_starts_with/
+tm_contains/tm_replace_all. spinner_frames/spinner_interval_ms
+and knight_rider_width/total_frames are constructor functions;
+the cache globals are TmHost fields (AD3-tui_message-3).
+
+## AD3-tui_message-5. Float formatting and pow are local mirrors
+
+json.sla was not modified; missing float helpers are local.
+tm_string_of_float is the machine_iroh %.12g + trailing-dot
+mirror (used for the chunks params duration/tps keys and
+generic tool argument rendering), tm_format_1f covers the
+%.1f tok/s and duration formats, and tm_pow_f64 evaluates
+integer exponents only -- its sole call site is the
+knight-rider 0.65^(index-1) trail with index in 2..6, where
+the integer-exponent result is exact. Float.pow with
+non-integer exponents is not modeled. The oracle prints tps
+through OCaml string_of_float; the harness prints the same
+values through tm_string_of_float, so any %.12g divergence
+would surface in the native diff.
+
+## AD3-tui_message-6. In-domain inputs assumed; native leg pending
+
+lib/tui_message.ml raises on out-of-domain inputs (e.g.
+turn_input_index past the history end hits List.nth Failure,
+verified against the oracle); the port does not model raised
+flags for these paths and assumes in-domain callers, matching
+the app's own usage. agent_color indexes modulo the
+categorical palette as in the source. The oracle (2427 lines)
+runs the real lib/tui_message.ml; dump-sa passes on the
+harness (~1.83M SA lines). Native build-asm/objdiff has not
+been run (bear SA pending): tests/run_tui_message_objdiff.sh
+is written (oracle + dump-sa + chunked build-asm 8 chunks
+jobs 4 + diff) but this landing is WIP, not PASS.
