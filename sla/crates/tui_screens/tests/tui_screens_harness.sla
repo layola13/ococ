@@ -2401,17 +2401,21 @@ fn h_should_case(now_bits: u64, store: &TsGoUpsellStore) {
     h_print(ts_cat3(ts_lit("go|should|"), h_hex16(now_bits), ts_cat3(ts_lit("|"), h_store_canon(store), ts_cat3(ts_lit("|"), h_b(ts_go_upsell_should_show(now_bits, store)), ts_lit("")))));
 }
 
+// now_ms inputs as raw IEEE-754 bit constants (identical to the
+// oracle float literals 0.0, 1000.0, 86400999.0, 86401000.0,
+// 86401001.0, 500.0, 1e12): bit constants keep the harness input
+// exact on any toolchain float-literal path.
 fn h_should_store(store: &TsGoUpsellStore) {
-    h_should_case(f64_to_bits(0.0), store);
-    h_should_case(f64_to_bits(1000.0), store);
-    h_should_case(f64_to_bits(86400999.0), store);
-    h_should_case(f64_to_bits(86401000.0), store);
-    h_should_case(f64_to_bits(86401001.0), store);
-    h_should_case(f64_to_bits(500.0), store);
+    h_should_case(0, store);
+    h_should_case(4652007308841189376, store);
+    h_should_case(4725570682375634944, store);
+    h_should_case(4725570682442743808, store);
+    h_should_case(4725570682509852672, store);
+    h_should_case(4647503709213818880, store);
     h_should_case(h_nan_bits(), store);
     h_should_case(h_inf_bits(), store);
     h_should_case(h_ninf_bits(), store);
-    h_should_case(f64_to_bits(1000000000000.0), store);
+    h_should_case(4786511204640096256, store);
 }
 
 fn h_go_should() {
@@ -2419,15 +2423,15 @@ fn h_go_should() {
     h_should_store(&s1);
     let s2: TsGoUpsellStore = h_store(None, true);
     h_should_store(&s2);
-    let s3: TsGoUpsellStore = h_store(Some(f64_to_bits(0.0)), false);
+    let s3: TsGoUpsellStore = h_store(Some(0), false);
     h_should_store(&s3);
-    let s4: TsGoUpsellStore = h_store(Some(f64_to_bits(0.0 - 5.0)), false);
+    let s4: TsGoUpsellStore = h_store(Some(13840687554816376832), false);
     h_should_store(&s4);
-    let s5: TsGoUpsellStore = h_store(Some(f64_to_bits(1000.0)), false);
+    let s5: TsGoUpsellStore = h_store(Some(4652007308841189376), false);
     h_should_store(&s5);
-    let s6: TsGoUpsellStore = h_store(Some(f64_to_bits(1000.0)), true);
+    let s6: TsGoUpsellStore = h_store(Some(4652007308841189376), true);
     h_should_store(&s6);
-    let s7: TsGoUpsellStore = h_store(Some(f64_to_bits(1000000000000.0)), false);
+    let s7: TsGoUpsellStore = h_store(Some(4786511204640096256), false);
     h_should_store(&s7);
     let s8: TsGoUpsellStore = h_store(Some(h_nan_bits()), false);
     h_should_store(&s8);
@@ -2565,7 +2569,7 @@ fn h_go_to_json() {
     h_to_json_case(&s);
     let s_2: TsGoUpsellStore = h_store(None, true);
     h_to_json_case(&s_2);
-    let s_3: TsGoUpsellStore = h_store(Some(f64_to_bits(0.0)), false);
+    let s_3: TsGoUpsellStore = h_store(Some(0), false);
     h_to_json_case(&s_3);
     let s_4: TsGoUpsellStore = h_store(Some(f64_to_bits(0.5)), false);
     h_to_json_case(&s_4);
