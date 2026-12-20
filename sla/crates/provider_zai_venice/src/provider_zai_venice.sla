@@ -3104,19 +3104,28 @@ fn pz_venice_step(parser: &PzVeniceParser, payload: Str) -> PzEventsResult {
 }
 
 // venice_parse_sse over injected payloads (Stream.parse_all
-// framing is AD2); scripted shared parser is AD3.
+// framing is AD2); scripted shared parser is AD3. The framing
+// dispatch filter is mirrored here: empty, "null" and
+// ": keepalive" data payloads are never dispatched
+// (lib/stream.ml dispatch), so they consume no step script.
 fn pz_venice_parse_sse(
     parser: &PzVeniceParser, payloads: Vec<Str>) -> PzEventsResult {
     let acc: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(payloads) {
-        let result: PzEventsResult = pz_venice_step(parser, payloads[i]);
-        if !result.ok { return result; };
-        let j: i64 = 0;
-        while j < len(result.events) {
-            acc.push(result.events[j]);
-            j = j + 1;
-        }
+        let dispatched: bool = payloads[i].len > 0
+            && !str_equal(payloads[i], pz_s("null"))
+            && !str_equal(payloads[i], pz_s(": keepalive"));
+        if dispatched {
+            let result: PzEventsResult =
+                pz_venice_step(parser, payloads[i]);
+            if !result.ok { return result; };
+            let j: i64 = 0;
+            while j < len(result.events) {
+                acc.push(result.events[j]);
+                j = j + 1;
+            }
+        };
         i = i + 1;
     }
     if parser.shared.finished { return pz_events_ok(acc); };
