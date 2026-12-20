@@ -158,55 +158,15 @@ let tool_descriptions =
 
 (* Codex TUI look, expressed as a v1 theme document: terminal
    default-ish dark background, blue accent (codex style.rs
-   #3b82f6), ANSI green/red/yellow status tones, muted gray. *)
+   #63A8F8), ANSI green/red/yellow status tones, muted gray. *)
 let theme_document =
   match
     Json.parse
-      {|{"$schema":"https://opencode.ai/theme.json","defs":{"bg":"#0d0d0d","panel":"#161616","element":"#1e1e1e","border":"#2a2a2a","fg":"#e6e6e6","muted":"#8a8a8a","blue":"#3b82f6","green":"#4caf7d","red":"#e06c60","yellow":"#d9a13b","cyan":"#56b6c2"},"theme":{"primary":"blue","secondary":"cyan","accent":"blue","error":"red","warning":"yellow","success":"green","info":"blue","text":"fg","textMuted":"muted","background":"bg","backgroundPanel":"panel","backgroundElement":"element","border":"border","borderActive":"blue","borderSubtle":"border","diffAdded":"green","diffRemoved":"red","diffContext":"muted","diffHunkHeader":"blue","diffHighlightAdded":"green","diffHighlightRemoved":"red","diffAddedBg":"#14301f","diffRemovedBg":"#3a1a16","diffContextBg":"panel","diffLineNumber":"muted","diffAddedLineNumberBg":"#10241a","diffRemovedLineNumberBg":"#2c1411","markdownText":"fg","markdownHeading":"blue","markdownLink":"cyan","markdownLinkText":"blue","markdownCode":"cyan","markdownBlockQuote":"muted","markdownEmph":"yellow","markdownStrong":"fg","markdownHorizontalRule":"muted","markdownListItem":"blue","markdownListEnumeration":"blue","markdownImage":"cyan","markdownImageText":"blue","markdownCodeBlock":"fg","syntaxComment":"muted","syntaxKeyword":"blue","syntaxFunction":"cyan","syntaxVariable":"fg","syntaxString":"green","syntaxNumber":"yellow","syntaxType":"cyan","syntaxOperator":"muted","syntaxPunctuation":"fg"}}|}
+      {|{"$schema":"https://opencode.ai/theme.json","defs":{"bg":"#0d0d0d","panel":"#161616","element":"#1e1e1e","border":"#2a2a2a","fg":"#e6e6e6","muted":"#8a8a8a","blue":"#63a8f8","green":"#4caf7d","red":"#e06c60","yellow":"#d9a13b","cyan":"#56b6c2"},"theme":{"primary":"blue","secondary":"cyan","accent":"blue","error":"red","warning":"yellow","success":"green","info":"blue","text":"fg","textMuted":"muted","background":"bg","backgroundPanel":"panel","backgroundElement":"element","border":"border","borderActive":"blue","borderSubtle":"border","diffAdded":"green","diffRemoved":"red","diffContext":"muted","diffHunkHeader":"blue","diffHighlightAdded":"green","diffHighlightRemoved":"red","diffAddedBg":"#14301f","diffRemovedBg":"#3a1a16","diffContextBg":"panel","diffLineNumber":"muted","diffAddedLineNumberBg":"#10241a","diffRemovedLineNumberBg":"#2c1411","markdownText":"fg","markdownHeading":"blue","markdownLink":"cyan","markdownLinkText":"blue","markdownCode":"cyan","markdownBlockQuote":"muted","markdownEmph":"yellow","markdownStrong":"fg","markdownHorizontalRule":"muted","markdownListItem":"blue","markdownListEnumeration":"blue","markdownImage":"cyan","markdownImageText":"blue","markdownCodeBlock":"fg","syntaxComment":"muted","syntaxKeyword":"blue","syntaxFunction":"cyan","syntaxVariable":"fg","syntaxString":"green","syntaxNumber":"yellow","syntaxType":"cyan","syntaxOperator":"muted","syntaxPunctuation":"fg"}}|}
   with
   | Ok document -> document
   | Error _ -> Json.Object []
 
-(* Codex CLI TUI layout, as a generic frontend layout
-   descriptor (dispatch_result layout.frontend): session header
-   (history_cell/session.rs: ">_ Muse" title, indented
-   directory), transcript cells (messages.rs: user "› ",
-   assistant/tool "• "), composer (chat_composer.rs: "› "
-   prompt, "Ask Codex to do anything" placeholder), footer
-   (footer.rs: "? for shortcuts" left, model/directory right)
-   and the Working status line (status_indicator_widget.rs).
-   The host renders this generically; /opencode, /codex-skin
-   and /codex-off leave back to the original frontend. *)
-let layout_descriptor =
-  Json.Object
-    [
-      ( "header",
-        Json.Array
-          [
-            Json.String "";
-            Json.String "  >_ Muse";
-            Json.String "     {directory}";
-            Json.String "     model: {model} · agent: {agent}";
-            Json.String "";
-          ] );
-      ("userPrefix", Json.String "› ");
-      ("assistantPrefix", Json.String "• ");
-      ("toolPrefix", Json.String "• ");
-      ("reasoningPrefix", Json.String "• ");
-      ("systemPrefix", Json.String "• ");
-      ("errorPrefix", Json.String "■ ");
-      ("summaryPrefix", Json.String "• ");
-      ("composerPrompt", Json.String "› ");
-      ("placeholder", Json.String "Ask Codex to do anything");
-      ("footerLeft", Json.String "? for shortcuts · /opencode to exit");
-      ("footerRight", Json.String "{model} · {directory}");
-      ("workingLabel", Json.String "• Working (esc to interrupt)");
-      ("accent", Json.String "#3b82f6");
-      ( "exitSlashes",
-        Json.Array
-          [
-            Json.String "codex-skin";
-            Json.String "codex-off";
-            Json.String "opencode";
-          ] );
-    ]
+(* The Codex TUI layout itself lives in frontend.ml, the
+   plugin's own renderer process (see CODEX-TUI-PARITY.md);
+   no layout descriptor is sent to the host anymore. *)

@@ -828,3 +828,217 @@ let serve_tui (plugin : tui_plugin) =
             | _ -> loop ()))
   in
   loop ()
+
+(* ---------- plugin frontend renderer ----------
+   A plugin may ship its own frontend renderer executable
+   (conventionally [frontend] beside its [tui] part). The host
+   spawns it when the plugin's mode is entered and speaks NDJSON:
+   renderer -> {"type":"hello","name":...,"exitSlashes":[...],
+   "keys":[...]} once, then host -> {"type":"frame", ...state
+   snapshot...} / {"type":"key","key":...} and renderer ->
+   frame_result / key_result. The renderer owns ALL layout:
+   header, transcript cells, composer, footer/status, working
+   animation, its keymap state (expand/collapse panels etc.).
+   The host owns the session engine, input editing and the tty,
+   and only paints the lines the renderer returns. This is a
+   real plugin TUI, not a host-rendered descriptor/theme. *)
+
+let frontend_renderer_path () =
+  Filename.concat (Filename.dirname Sys.executable_name) "frontend"
+
+let frontend_layout_json () =
+  Json.Object
+    [ ("frontendRenderer", Json.String (frontend_renderer_path ())) ]
+
+(* text helpers for renderer authors: display width (CJK wide =
+   2, combining/ANSI ignored), wrap, pad, truncate *)
+let fe_strip_ansi text =
+  let buf = Buffer.create (String.length text) in
+  let i = ref 0 in
+  while !i < String.length text do
+    if text.[!i] = '\027' && !i + 1 < String.length text
+       && text.[!i + 1] = '['
+    then begin
+      i := !i + 2;
+      while !i < String.length text
+            && not (text.[!i] >= '@' && text.[!i] <= '~')
+      do incr i done;
+      if !i < String.length text then incr i
+    end
+    else begin Buffer.add_char buf text.[!i]; incr i end
+  done;
+  Buffer.contents buf
+
+let fe_codepoints text =
+  let rec go i acc =
+    if i >= String.length text then List.rev acc
+    else
+      let c = Char.code text.[i] in
+      let len =
+        if c < 0x80 then 1 else if c < 0xE0 then 2
+        else if c < 0xF0 then 3 else 4
+      in
+      let len = min len (String.length text - i) in
+      let cp =
+        if len = 1 then c
+        else if len = 2 then ((c land 0x1F) lsl 6) lor (Char.code text.[i+1] land 0x3F)
+        else if len = 3 then ((c land 0x0F) lsl 12) lor ((Char.code text.[i+1] land 0x3F) lsl 6) lor (Char.code text.[i+2] land 0x3F)
+        else ((c land 0x07) lsl 18) lor ((Char.code text.[i+1] land 0x3F) lsl 12) lor ((Char.code text.[i+2] land 0x3F) lsl 6) lor (Char.code text.[i+3] land 0x3F)
+      in
+      go (i + len) ((cp, String.sub text i len) :: acc)
+  in
+  go 0 []
+
+let fe_cp_width cp =
+  if cp < 0x20 || (cp >= 0x7F && cp < 0xA0) then 0
+  else if (cp >= 0x1100 && cp <= 0x115F) || (cp >= 0x2E80 && cp <= 0xA4CF)
+          || (cp >= 0xAC00 && cp <= 0xD7A3) || (cp >= 0xF900 && cp <= 0xFAFF)
+          || (cp >= 0xFE30 && cp <= 0xFE6F) || (cp >= 0xFF00 && cp <= 0xFF60)
+          || (cp >= 0x20000 && cp <= 0x3FFFD)
+  then 2
+  else 1
+
+let fe_width text =
+  fe_strip_ansi text |> fe_codepoints
+  |> List.fold_left (fun acc (cp, _) -> acc + fe_cp_width cp) 0
+
+let fe_pad width text =
+  let w = fe_width text in
+  if w >= width then text else text ^ String.make (width - w) ' '
+
+let fe_truncate width text =
+  if fe_width text <= width then text
+  else begin
+    let buf = Buffer.create (String.length text) in
+    let used = ref 0 in
+    List.iter
+      (fun (cp, ch) ->
+        let cw = fe_cp_width cp in
+        if !used + cw <= max 0 (width - 1) then begin
+          Buffer.add_string buf ch; used := !used + cw
+        end)
+      (fe_codepoints (fe_strip_ansi text));
+    Buffer.contents buf ^ "…"
+  end
+
+let fe_wrap width text =
+  (* word wrap one logical line; long words hard-split *)
+  if width <= 0 then [ text ]
+  else if text = "" then [ "" ]
+  else begin
+    let words = String.split_on_char ' ' text in
+    let lines = ref [] and cur = ref "" in
+    let push () = lines := !cur :: !lines; cur := "" in
+    let add_word word =
+      if fe_width word > width then begin
+        if !cur <> "" then push ();
+        let chunk = ref "" and used = ref 0 in
+        List.iter
+          (fun (cp, ch) ->
+            let cw = fe_cp_width cp in
+            if !used + cw > width && !chunk <> "" then begin
+              lines := !chunk :: !lines; chunk := ""; used := 0
+            end;
+            chunk := !chunk ^ ch; used := !used + cw)
+          (fe_codepoints word);
+        cur := !chunk
+      end
+      else if !cur = "" then cur := word
+      else if fe_width !cur + 1 + fe_width word <= width then
+        cur := !cur ^ " " ^ word
+      else begin push (); cur := word end
+    in
+    List.iter add_word words;
+    if !cur <> "" || !lines = [] then push ();
+    List.rev !lines
+  end
+
+let fe_style ~fg ?(bold = false) ?(dim = false) text =
+  if Sys.getenv_opt "NO_COLOR" <> None then text
+  else
+    "\027[" ^ (if bold then "1;" else "") ^ (if dim then "2;" else "")
+    ^ "38;2;" ^ fg ^ "m" ^ text ^ "\027[0m"
+
+type frontend_frame = {
+  settled : string list; (* newly settled scrollback lines *)
+  live : string list;
+  footer : string list;
+  cursor_row : int; (* within footer *)
+  cursor_col : int;
+}
+
+let serve_frontend ~name ~exit_slashes ~keys ~render ~on_key =
+  emit
+    (Json.Object
+       [
+         ("type", Json.String "hello");
+         ("name", Json.String name);
+         ( "exitSlashes",
+           Json.Array (List.map (fun s -> Json.String s) exit_slashes) );
+         ("keys", Json.Array (List.map (fun s -> Json.String s) keys));
+       ]);
+  let strings lines =
+    Json.Array (List.map (fun s -> Json.String s) lines)
+  in
+  let rec loop () =
+    match input_line stdin with
+    | exception End_of_file -> ()
+    | line -> (
+        match Json.parse line with
+        | Error _ -> loop ()
+        | Ok json -> (
+            match string_field "type" json with
+            | Some "frame" ->
+                let frame = render json in
+                emit
+                  (Json.Object
+                     [
+                       ("type", Json.String "frame_result");
+                       ("settled", strings frame.settled);
+                       ("live", strings frame.live);
+                       ("footer", strings frame.footer);
+                       ( "cursorRow",
+                         Json.Number (string_of_int frame.cursor_row) );
+                       ( "cursorCol",
+                         Json.Number (string_of_int frame.cursor_col) );
+                     ]);
+                loop ()
+            | Some "key" ->
+                let key =
+                  Option.value (string_field "key" json) ~default:""
+                in
+                let action = on_key key json in
+                emit
+                  (Json.Object
+                     [
+                       ("type", Json.String "key_result");
+                       ("action", Json.String action);
+                     ]);
+                loop ()
+            | Some "cleanup" ->
+                emit (Json.Object [ ("type", Json.String "cleanup_result") ])
+            | _ -> loop ()))
+  in
+  loop ()
+
+(* frame-request field accessors for renderer authors *)
+let fe_int name json =
+  match Json.find name json with
+  | Some (Json.Number n) -> int_of_string_opt n |> Option.value ~default:0
+  | _ -> 0
+
+let fe_bool name json = Json.find name json = Some (Json.Bool true)
+
+let fe_string name json =
+  Option.value (string_field name json) ~default:""
+
+let fe_entries name json =
+  match Json.find name json with
+  | Some (Json.Array items) ->
+      List.filter_map
+        (function
+          | Json.Object _ as entry ->
+              Some (fe_string "kind" entry, fe_string "text" entry)
+          | _ -> None)
+        items
+  | _ -> []

@@ -18,7 +18,7 @@ opencode TUI at any time.
 ```bash
 mkdir -p ~/.config/opencode/plugin
 tar xzf ocmini-plugin-<version>-linux-x64.tgz -C ~/.config/opencode/plugin
-chmod +x ~/.config/opencode/plugin/ocmini/server ~/.config/opencode/plugin/ocmini/tui
+chmod +x ~/.config/opencode/plugin/ocmini/server ~/.config/opencode/plugin/ocmini/tui ~/.config/opencode/plugin/ocmini/frontend
 ```
 
 Project-local: unpack into `<project>/.opencode/plugin/` instead.

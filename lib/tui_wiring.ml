@@ -3318,9 +3318,16 @@ let run ?agent ?model ?provider ?variant ?directory ?color_enabled
                let frontend_descriptor =
                  match layout_request with
                  | Some (Json.Object fields) -> (
-                     match List.assoc_opt "frontend" fields with
-                     | Some descriptor -> Some descriptor
-                     | None ->
+                     match
+                       ( List.assoc_opt "frontend" fields,
+                         List.assoc_opt "frontendRenderer" fields )
+                     with
+                     | Some descriptor, _ -> Some descriptor
+                     | None, Some _ ->
+                         (* plugin frontend renderer: whole layout
+                            object carries the renderer path *)
+                         Some (Json.Object fields)
+                     | None, None ->
                          let next, action =
                            Tui_app.apply_layout_request !state
                              (Json.Object fields)

@@ -19,6 +19,11 @@ let direction_of_input = function
       | "down" -> "down"
       | "close" -> "close"
       | "focus" -> "focus"
+      | "resize+" | "grow" -> "resize-grow"
+      | "resize-" | "shrink" -> "resize-shrink"
+      | "scroll-up" -> "scroll-up"
+      | "scroll-down" -> "scroll-down"
+      | "scroll-bottom" | "bottom" -> "scroll-bottom"
       | "toggle" -> "toggle"
       | _ -> "right")
 
@@ -26,6 +31,11 @@ let toast_for = function
   | "close" -> "Split closed (opencode)"
   | "toggle" -> "Split view toggled"
   | "focus" -> "Split: focused other pane"
+  | "resize-grow" -> "Split: main pane wider (alt+arrows)"
+  | "resize-shrink" -> "Split: main pane narrower (alt+arrows)"
+  | "scroll-up" -> "Split: other pane scrolled up"
+  | "scroll-down" -> "Split: other pane scrolled down"
+  | "scroll-bottom" -> "Split: other pane at bottom"
   | direction -> "Split " ^ direction
 
 let split_command ~key ~title ?slash_name ?context_menu ?(arguments=false) direction =
@@ -81,6 +91,17 @@ let () =
             (Some "focus");
           split_command ~key:"split-view.close" ~title:"Close split"
             ~context_menu:"Close split" (Some "close");
+          split_command ~key:"split-view.grow" ~title:"Grow main pane"
+            ~context_menu:"Grow main pane" (Some "resize-grow");
+          split_command ~key:"split-view.shrink"
+            ~title:"Shrink main pane" ~context_menu:"Shrink main pane"
+            (Some "resize-shrink");
+          split_command ~key:"split-view.scroll-up"
+            ~title:"Scroll other pane up"
+            ~context_menu:"Scroll other pane up" (Some "scroll-up");
+          split_command ~key:"split-view.scroll-down"
+            ~title:"Scroll other pane down"
+            ~context_menu:"Scroll other pane down" (Some "scroll-down");
         ];
       toasts = [];
       slots = [ "append:sidebar.content" ];
@@ -88,7 +109,7 @@ let () =
         [
           ( "append",
             "sidebar.content",
-            "split-view: /splitview right|left|up|down|focus, /opencode back" );
+            "split-view: /splitview right|left|up|down|focus|resize+|resize-|scroll-up, F6 focus, alt+arrows resize, /opencode back" );
         ];
       on_cleanup = (fun () -> ());
     }

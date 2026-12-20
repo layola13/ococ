@@ -13999,7 +13999,7 @@ let run_command args =
    mutex-serialized and seq-guarded against out-of-order frames
    from the turn thread; the cursor parks at the input insertion
    point after every paint. *)
-let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ctx
+let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ?renderer_path ctx
     ~options session =
   match Mini.validate_options options with
   | Error message -> Mini.fail message
@@ -14167,11 +14167,95 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ctx
               (if muse then Muse_mode.load_memory ()
                else Muse_mode.empty_memory)
           in
+          (* plugin frontend renderer: the plugin's own TUI
+             process owns layout/cells/composer/footer; host
+             forwards snapshots and paints returned lines *)
+          let renderer =
+            match renderer_path with
+            | Some path -> Frontend_plugin.spawn path
+            | None -> None
+          in
+          let renderer_cursor = ref (0, 0) in
           let paint_state seq state =
             Mutex.lock paint_mutex;
             if (not !paint_suppressed) && seq >= !last_seq then begin
               last_seq := seq;
               let width, height = Mini.terminal_size () in
+              let renderer_frame =
+                match renderer with
+                | Some renderer when ocmini && renderer.Frontend_plugin.alive ->
+                    let mini = state.Mini_live.mini in
+                    let kind_name = function
+                      | Mini.User -> "user"
+                      | Mini.Assistant -> "assistant"
+                      | Mini.Reasoning -> "reasoning"
+                      | Mini.Tool -> "tool"
+                      | Mini.System -> "system"
+                      | Mini.Error_entry -> "error"
+                      | Mini.Summary -> "summary"
+                    in
+                    let entry_pair (entry : Mini.entry) =
+                      ( kind_name entry.Mini.kind,
+                        if entry.Mini.kind = Mini.Error_entry then
+                          Ocmini_error.explain entry.Mini.text
+                        else entry.Mini.text )
+                    in
+                    let totals =
+                      Session.history mini.Mini.session
+                      |> List.fold_left
+                           (fun (acc : Message.tokens) message ->
+                             match message with
+                             | Message.Assistant { tokens = Some t; _ } ->
+                                 {
+                                   Message.input = acc.input +. t.input;
+                                   output = acc.output +. t.output;
+                                   reasoning = acc.reasoning +. t.reasoning;
+                                   cache_read = acc.cache_read +. t.cache_read;
+                                   cache_write = acc.cache_write +. t.cache_write;
+                                 }
+                             | _ -> acc)
+                           {
+                             Message.input = 0.; output = 0.; reasoning = 0.;
+                             cache_read = 0.; cache_write = 0.;
+                           }
+                    in
+                    Frontend_plugin.frame renderer ~width ~height
+                      ~settled:(List.map entry_pair mini.Mini.entries)
+                      ~live:
+                        (List.map entry_pair
+                           (Mini_live.live_entries state))
+                      ~state_fields:
+                        [
+                          ("input", Json.String mini.Mini.input);
+                          ("cursor", Json.Number (string_of_int mini.Mini.cursor));
+                          ("model", Json.String mini.Mini.model);
+                          ("provider", Json.String mini.Mini.provider);
+                          ("agent", Json.String mini.Mini.agent);
+                          ( "variant",
+                            Json.String
+                              (Option.value mini.Mini.variant ~default:"") );
+                          ("directory", Json.String (Sys.getcwd ()));
+                          ("version", Json.String options.Mini.version);
+                          ( "tokens",
+                            Json.String (Mini_live.format_tokens totals) );
+                          ("running", Json.Bool (Mini_live.is_running state));
+                          ("notice", Json.String mini.Mini.notice);
+                          ( "pending",
+                            Json.Number
+                              (string_of_int
+                                 (Mini_live.pending_count state)) );
+                          ("shell", Json.Bool (mini.Mini.mode = Mini.Shell));
+                          ("exitArmed", Json.Bool mini.Mini.exit_armed);
+                          ("now", Json.Number (string_of_float (Unix.gettimeofday ())));
+                          ( "sessionID",
+                            Json.String mini.Mini.session.Session.id );
+                          ( "messages",
+                            Json.Number
+                              (string_of_int
+                                 (Session.count mini.Mini.session)) );
+                        ]
+                | _ -> None
+              in
               let ocmini_entry_lines entries =
                 List.concat_map
                   (fun (entry : Mini.entry) ->
@@ -14191,6 +14275,9 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ctx
                   entries
               in
               let settled =
+                match renderer_frame with
+                | Some frame -> frame.Frontend_plugin.settled
+                | None ->
                 if ocmini then
                   let header =
                     match layout with
@@ -14212,18 +14299,29 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ctx
                  count no longer matches what was printed: skip
                  reprinting it and repaint the live frame whole *)
               if !paint_width <> 0 && width <> !paint_width then begin
-                printed := List.length settled;
+                printed :=
+                  (match renderer_frame with
+                   | Some _ -> 0
+                   | None -> List.length settled);
                 print_string "\027[H\027[2J";
                 frame_height := 0;
                 parked_row := 0
               end;
               paint_width := width;
-              if List.length settled < !printed then
-                printed := List.length settled;
+              (match renderer_frame with
+               | Some _ -> ()
+               | None ->
+                   if List.length settled < !printed then
+                     printed := List.length settled);
               let fresh =
-                List.filteri (fun i _ -> i >= !printed) settled
+                match renderer_frame with
+                | Some _ -> settled
+                | None -> List.filteri (fun i _ -> i >= !printed) settled
               in
               let live =
+                match renderer_frame with
+                | Some frame -> frame.Frontend_plugin.live
+                | None ->
                 if ocmini then
                   ocmini_entry_lines (Mini_live.live_entries state)
                 else
@@ -14232,6 +14330,14 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ctx
                     (Mini_live.live_entries state)
               in
               let footer =
+                match renderer_frame with
+                | Some frame
+                  when not (Mini_live.awaiting_blocker state) ->
+                    renderer_cursor :=
+                      (frame.Frontend_plugin.cursor_row,
+                       frame.Frontend_plugin.cursor_col);
+                    frame.Frontend_plugin.footer
+                | _ ->
                 if ocmini && not (Mini_live.awaiting_blocker state)
                 then
                   let mini = state.Mini_live.mini in
@@ -14326,10 +14432,16 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ctx
                 lines;
               if lines = [] then print_string "\r\027[2K";
               print_string "\027[J";
-              printed := List.length settled;
+              printed :=
+                (match renderer_frame with
+                 | Some _ -> !printed + List.length settled
+                 | None -> List.length settled);
               frame_height := List.length frame;
               (match
-                 if ocmini && not (Mini_live.awaiting_blocker state)
+                 if renderer_frame <> None
+                    && not (Mini_live.awaiting_blocker state)
+                 then Some !renderer_cursor
+                 else if ocmini && not (Mini_live.awaiting_blocker state)
                  then
                    Some
                      ( (if Mini_live.is_running state then 1 else 0)
@@ -14716,12 +14828,19 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ctx
                /codex-skin again, /codex-off) leave back to the
                original opencode frontend, same session. *)
             let layout_exit =
-              match layout with
-              | Some layout ->
-                  let trimmed = String.trim text in
+              let trimmed = String.trim text in
+              (match layout with
+               | Some layout ->
+                   List.exists
+                     (fun slash -> trimmed = "/" ^ slash)
+                     layout.Mini.exit_slashes
+               | None -> false)
+              ||
+              match renderer with
+              | Some renderer ->
                   List.exists
                     (fun slash -> trimmed = "/" ^ slash)
-                    layout.Mini.exit_slashes
+                    renderer.Frontend_plugin.exit_slashes
               | None -> false
             in
             if layout_exit then begin
@@ -16081,6 +16200,33 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ctx
                  match Mini.read_key_timeout input_fd (Some 0.1) with
                  | None -> Mini_live.engine_tick engine
                  | Some key ->
+                     let renderer_key =
+                       match renderer with
+                       | Some renderer when ocmini ->
+                           let name =
+                             match key with
+                             | Mini.Ctrl_t -> Some "ctrl+t"
+                             | Mini.Ctrl_p -> Some "ctrl+p"
+                             | Mini.Ctrl_l -> Some "ctrl+l"
+                             | Mini.Ctrl_k -> Some "ctrl+k"
+                             | Mini.Ctrl_u -> Some "ctrl+u"
+                             | Mini.Tab -> Some "tab"
+                             | Mini.Shift_tab -> Some "shift+tab"
+                             | _ -> None
+                           in
+                           (match name with
+                            | Some name
+                              when List.mem name
+                                     renderer.Frontend_plugin.keys ->
+                                ignore
+                                  (Frontend_plugin.key renderer name);
+                                paint_current ();
+                                true
+                            | _ -> false)
+                       | _ -> false
+                     in
+                     if renderer_key then ()
+                     else
                      let ocmini_esc =
                        ocmini && key = Mini.Escape
                        && not
@@ -16142,6 +16288,9 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ctx
              restore ();
              raise e);
           Mini_live.engine_close engine;
+          (match renderer with
+           | Some renderer -> Frontend_plugin.close renderer
+           | None -> ());
           restore ();
           let final_state = Mini_live.engine_state engine in
           if
@@ -16158,7 +16307,7 @@ let mini_live_terminal ?(ocmini = false) ?(muse = false) ?layout ctx
 
 let ocmini_mode = ref false
 
-let mini_command ?(ocmini = false) ?(muse = false) ?layout args =
+let mini_command ?(ocmini = false) ?(muse = false) ?layout ?renderer_path args =
   if has_help args then begin
     print_string mini_help;
     0
@@ -16405,7 +16554,7 @@ let mini_command ?(ocmini = false) ?(muse = false) ?layout args =
                    mini_config ~flag_replay ~flag_replay_limit:replay_limit
                in
                let code =
-                 mini_live_terminal ~ocmini ~muse ?layout ctx ~options
+                 mini_live_terminal ~ocmini ~muse ?layout ?renderer_path ctx ~options
                    session
                in
                persist_session ctx session;
@@ -29672,23 +29821,57 @@ and frontend_loop code =
   | Some (mode, session_id, descriptor) ->
       pending_frontend := None;
       let code =
+        let renderer_of_descriptor =
+          match descriptor with
+          | Some (Json.Object fields) -> (
+              match List.assoc_opt "frontendRenderer" fields with
+              | Some (Json.String path) -> Some path
+              | _ -> None)
+          | _ -> None
+        in
         match (mode, descriptor) with
         | "mini", _ ->
-            mini_command ~ocmini:true [ "--session"; session_id ]
+            let renderer_path =
+              match renderer_of_descriptor with
+              | Some _ as path -> path
+              | None ->
+                  (* switching from another plugin frontend:
+                     discover the installed mini renderer *)
+                  (match Frontend_plugin.discover ~name:"mini" with
+                   | Some (path, renderer) ->
+                       Frontend_plugin.close renderer;
+                       Some path
+                   | None -> None)
+            in
+            mini_command ~ocmini:true ?renderer_path
+              [ "--session"; session_id ]
         | "muse", _ ->
-            (* one global muse conversation, not the session the
-               previous frontend happened to be on *)
             ignore session_id;
-            mini_command ~ocmini:true ~muse:true []
+            let renderer_path =
+              match renderer_of_descriptor with
+              | Some _ as path -> path
+              | None -> (
+                  match Frontend_plugin.discover ~name:"muse" with
+                  | Some (path, renderer) ->
+                      Frontend_plugin.close renderer;
+                      Some path
+                  | None -> None)
+            in
+            mini_command ~ocmini:true ~muse:true ?renderer_path []
         | _, Some descriptor -> (
             (* Plugin layout mode: waterfall frontend rendered
                through the plugin's layout descriptor, same
                session and slash set. *)
-            match Mini.layout_of_json descriptor with
-            | Some layout ->
-                mini_command ~ocmini:true ~layout
+            match renderer_of_descriptor with
+            | Some renderer_path ->
+                mini_command ~ocmini:true ~renderer_path
                   [ "--session"; session_id ]
-            | None -> root_command [ "--session"; session_id ])
+            | None -> (
+                match Mini.layout_of_json descriptor with
+                | Some layout ->
+                    mini_command ~ocmini:true ~layout
+                      [ "--session"; session_id ]
+                | None -> root_command [ "--session"; session_id ]))
         | _ -> root_command [ "--session"; session_id ]
       in
       frontend_loop code

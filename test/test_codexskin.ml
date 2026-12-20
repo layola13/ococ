@@ -47,6 +47,7 @@ let () =
   in
   compile "server";
   compile "tui";
+  compile "frontend";
   let theme_document = ref Json.Null in
   (* TUI part: /codex-prompt and /codex-skin toggles + theme. *)
   (match Tui_plugin_js.load plugin_dir with
@@ -84,79 +85,61 @@ let () =
                     ~default:Json.Null
             | _ -> failwith "expected theme request")
         | Error message -> failwith ("dispatch skin: " ^ message));
-       (* /codex-skin enters the Codex layout frontend: mode
-          "codex" plus a layout.frontend descriptor. *)
+       (* /codex-skin enters the plugin's own frontend renderer
+          process (no host descriptor): mode "codex" plus
+          layout.frontendRenderer pointing at the plugin's
+          frontend executable. *)
        check "skin mode codex" (loaded.pending_mode = Some "codex");
        (match loaded.pending_layout with
         | Some (Json.Object fields) -> (
-            match List.assoc_opt "frontend" fields with
-            | Some descriptor -> (
-                match Mini.layout_of_json descriptor with
-                | Some layout ->
-                    check "layout header codex"
-                      (List.exists
-                         (fun line -> contains line "Muse")
-                         layout.Mini.header);
-                    check "layout composer"
-                      (layout.Mini.composer_prompt = "› ");
-                    check "layout placeholder"
-                      (layout.Mini.placeholder
-                       = "Ask Codex to do anything");
-                    check "layout exit slashes"
-                      (List.mem "opencode" layout.Mini.exit_slashes
-                       && List.mem "codex-skin"
-                            layout.Mini.exit_slashes);
-                    (* Host renders the descriptor generically:
-                       header/composer/footer/entry prefixes. *)
-                    let header =
-                      Mini.layout_header_lines ~width:80 layout
-                        ~model:"iceman-free" ~provider:"opencode"
-                        ~agent:"build" ~directory:"/tmp/proj"
-                        ~version:"2.5.1"
-                    in
-                    check "header renders directory"
-                      (List.exists
-                         (fun line -> contains line "/tmp/proj")
-                         header);
-                    check "header renders model"
-                      (List.exists
-                         (fun line ->
-                           contains line "model: iceman-free")
-                         header);
-                    let user_lines =
-                      Mini.layout_entry_lines ~width:80 ~mono:true
-                        layout
-                        { Mini.kind = Mini.User; text = "hello codex" }
-                    in
-                    check "user cell prefix"
-                      (List.exists
-                         (fun line ->
-                           contains line "› hello codex")
-                         user_lines);
-                    let assistant_lines =
-                      Mini.layout_entry_lines ~width:80 ~mono:true
-                        layout
-                        {
-                          Mini.kind = Mini.Assistant;
-                          text = "done";
-                        }
-                    in
-                    check "assistant cell prefix"
-                      (List.exists
-                         (fun line -> contains line "• done")
-                         assistant_lines);
-                    let footer =
-                      Mini.layout_footer_line ~width:80 layout
-                        ~model:"iceman-free" ~provider:"opencode"
-                        ~agent:"build" ~directory:"/tmp/proj"
-                        ~version:"2.5.1" ~tokens:""
-                    in
-                    check "footer hints"
-                      (contains footer "? for shortcuts");
-                    check "footer model directory"
-                      (contains footer "iceman-free · /tmp/proj")
-                | None -> failwith "layout descriptor parse")
-            | None -> failwith "expected layout.frontend")
+            match List.assoc_opt "frontendRenderer" fields with
+            | Some (Json.String path) ->
+                check "renderer is plugin frontend"
+                  (Filename.basename path = "frontend");
+                (match Frontend_plugin.spawn (Filename.concat plugin_dir "frontend") with
+                 | None -> failwith "frontend spawn"
+                 | Some renderer ->
+                     check "renderer name" (renderer.Frontend_plugin.name = "codex");
+                     check "renderer exit slashes"
+                       (List.mem "opencode" renderer.Frontend_plugin.exit_slashes);
+                     let frame =
+                       Frontend_plugin.frame renderer ~width:80 ~height:24
+                         ~settled:[ ("user", "hello codex"); ("assistant", "done") ]
+                         ~live:[]
+                         ~state_fields:
+                           [
+                             ("input", Json.String "");
+                             ("cursor", Json.Number "0");
+                             ("model", Json.String "iceman-free");
+                             ("provider", Json.String "opencode");
+                             ("agent", Json.String "build");
+                             ("directory", Json.String "/tmp/proj");
+                             ("version", Json.String "2.5.1");
+                             ("tokens", Json.String "");
+                             ("running", Json.Bool false);
+                             ("notice", Json.String "");
+                             ("pending", Json.Number "0");
+                             ("shell", Json.Bool false);
+                             ("exitArmed", Json.Bool false);
+                             ("now", Json.Number "1000.0");
+                           ]
+                     in
+                     (match frame with
+                      | None -> failwith "frontend frame"
+                      | Some frame ->
+                          let settled = String.concat "\n" frame.Frontend_plugin.settled in
+                          let footer = String.concat "\n" frame.Frontend_plugin.footer in
+                          check "header codex" (contains settled ">_ ");
+                          check "header title" (contains settled "OpenAI Codex");
+                          check "header directory" (contains settled "/tmp/proj");
+                          check "user cell" (contains settled "hello codex");
+                          check "assistant cell" (contains settled "done");
+                          check "composer placeholder"
+                            (contains footer "Ask Codex to do anything");
+                          check "footer hints" (contains footer "for shortcuts");
+                          check "footer statusline" (contains footer "iceman-free"));
+                     Frontend_plugin.close renderer)
+            | _ -> failwith "expected layout.frontendRenderer")
         | _ -> failwith "expected layout request");
        (match Tui_plugin_js.dispatch loaded ~id:"codex-off" () with
         | Ok _ ->

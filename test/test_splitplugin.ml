@@ -49,7 +49,7 @@ let () =
   in
   let frame = String.concat "\n" lines in
   check "frame shows snapshot" (contains frame "hello from first");
-  check "frame shows focus hint" (contains frame "click to focus");
+  check "frame shows focus hint" (contains frame "F6 focus");
   check "frame has separator" (contains frame "\u{2502}");
   (* focus swap activates the snapshot session *)
   let state, action =

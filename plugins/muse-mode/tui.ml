@@ -6,7 +6,7 @@
 open Plugin_sdk
 
 let command ~key ~title ~description ~slash ?(arguments = false)
-    ?run_mode run =
+    ?run_mode ?run_layout run =
   {
     (default_tui_command ~key) with
     id = Some key;
@@ -16,6 +16,7 @@ let command ~key ~title ~description ~slash ?(arguments = false)
     slash_arguments = arguments;
     run;
     run_mode = Option.value run_mode ~default:(fun _ -> None);
+    run_layout = Option.value run_layout ~default:(fun _ -> None);
   }
 
 let () =
@@ -28,6 +29,7 @@ let () =
             ~description:"One global conversation, dialogue settings"
             ~slash:"muse-mode"
             ~run_mode:(fun _ -> Some "muse")
+            ~run_layout:(fun _ -> Some (frontend_layout_json ()))
             (fun _ ->
               Muse_common.write_on true;
               Ok [ Muse_common.status_text () ]);

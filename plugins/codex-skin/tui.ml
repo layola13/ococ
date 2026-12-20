@@ -31,11 +31,7 @@ let skin_theme _input =
 
 let skin_layout _input =
   let state = Codex_skin_common.read_state () in
-  if state.skin then
-    Some
-      (Json.Object
-         [ ("frontend", Codex_skin_common.layout_descriptor) ])
-  else None
+  if state.skin then Some (frontend_layout_json ()) else None
 
 let skin_mode _input =
   let state = Codex_skin_common.read_state () in

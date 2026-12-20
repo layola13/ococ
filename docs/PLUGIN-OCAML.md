@@ -162,20 +162,27 @@ preserved); `/opencode` in the waterfall frontend switches
 back. In the OCaml SDK this is the `run_mode` field of
 `tui_command`. See `plugins/muse-mode/` and `plugins/ocmini/`.
 
-A mode request may carry a layout descriptor:
-`{"mode": "<name>", "layout": {"frontend": {...}}}`. The host
-re-enters the waterfall frontend on the same session and renders
-it through the descriptor instead of the built-in chrome, so a
-plugin can present a genuinely different TUI layout. Descriptor
-fields (all optional): `header` (template lines),
-`userPrefix` / `assistantPrefix` / `toolPrefix` /
-`reasoningPrefix` / `systemPrefix` / `errorPrefix` /
-`summaryPrefix` (transcript cell prefixes, continuation lines
-indent to match), `composerPrompt`, `placeholder`,
-`footerLeft`, `footerRight`, `workingLabel`, `accent` (hex
-color for markers), and `exitSlashes` (slash names that leave
-back to the original opencode frontend). Templates substitute
-`{model}`, `{provider}`, `{agent}`, `{directory}`, `{version}`
-and `{tokens}`. The usual slash set keeps working inside the
-layout frontend. See `plugins/codex-skin/` (`/codex-skin`
-enters the Codex CLI layout, `/opencode` returns).
+A mode request may carry the plugin's own frontend renderer:
+`{"mode": "<name>", "layout": {"frontendRenderer": "<path>"}}`
+(SDK: `run_layout = fun _ -> Some (frontend_layout_json ())`,
+which points at the `frontend` executable beside the plugin's
+`tui` part). The host spawns that renderer process and speaks
+NDJSON: renderer sends `{"type":"hello","name":...,
+"exitSlashes":[...],"keys":[...]}` once; the host then sends
+`{"type":"frame",...}` state snapshots (settled entries
+incrementally, live entries, composer/model/running state) and
+`{"type":"key","key":...}` for renderer-claimed keys, and
+paints exactly the `settled`/`live`/`footer` lines and cursor
+the renderer returns. Layout, transcript cells, composer,
+footer/status, working animation and keymap state are the
+plugin's own TUI; the host owns the session engine, input
+editing and the tty. SDK: `serve_frontend` in `plugin_sdk.ml`
+(plus `fe_*` text helpers). See `plugins/codex-skin/`
+(`/codex-skin` enters the Codex CLI layout rendered by its
+`frontend` process, `/opencode` returns),
+`plugins/muse-mode/` and `plugins/ocmini/`. Switching between
+plugin frontends from inside one discovers the installed
+renderer by hello name. Split view additionally supports
+`{"split": "resize-grow"|"resize-shrink"|"scroll-up"|
+"scroll-down"|"scroll-bottom"}`, F6 focus swap, alt+arrows
+resize and alt+PgUp/PgDn other-pane scroll.

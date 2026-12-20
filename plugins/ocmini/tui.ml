@@ -16,6 +16,7 @@ let () =
             slash_name = Some "mini-mode";
             run = (fun _ -> Ok [ "Mini mode" ]);
             run_mode = (fun _ -> Some "mini");
+            run_layout = (fun _ -> Some (frontend_layout_json ()));
           };
           {
             (default_tui_command ~key:"ocmini.leave") with

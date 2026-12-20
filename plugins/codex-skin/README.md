@@ -39,9 +39,10 @@ the main program assets), then:
 ```bash
 mkdir -p ~/.config/opencode/plugin
 tar xzf codex-skin-plugin-<version>-linux-x64.tgz -C ~/.config/opencode/plugin
-ls ~/.config/opencode/plugin/codex-skin   # server  tui  README.md  ...
+ls ~/.config/opencode/plugin/codex-skin   # server  tui  frontend  README.md  ...
 chmod +x ~/.config/opencode/plugin/codex-skin/server \
-         ~/.config/opencode/plugin/codex-skin/tui
+         ~/.config/opencode/plugin/codex-skin/tui \
+         ~/.config/opencode/plugin/codex-skin/frontend
 ```
 
 Project-local install works the same way into

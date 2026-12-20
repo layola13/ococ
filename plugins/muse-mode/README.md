@@ -51,7 +51,7 @@ work in the opencode TUI):
 ```bash
 mkdir -p ~/.config/opencode/plugin
 tar xzf muse-mode-plugin-<version>-linux-x64.tgz -C ~/.config/opencode/plugin
-chmod +x ~/.config/opencode/plugin/muse-mode/server ~/.config/opencode/plugin/muse-mode/tui
+chmod +x ~/.config/opencode/plugin/muse-mode/server ~/.config/opencode/plugin/muse-mode/tui ~/.config/opencode/plugin/muse-mode/frontend
 ```
 
 Project-local: unpack into `<project>/.opencode/plugin/` instead.

@@ -144,6 +144,8 @@ type split_pane = {
   other_frame : int; (* spinner frame, from the refresh clock *)
   other_refreshed_at : float;
   other_reloaded_at : float; (* last store reload of the other *)
+  ratio : int; (* main pane percent, 20..80, resize keys *)
+  scroll : int; (* other pane lines scrolled up from bottom *)
 }
 
 type state = {
@@ -1469,6 +1471,9 @@ let split_pane_of state ~split_dir ~session ~live ~now =
     other_frame = int_of_float (now /. 0.08);
     other_refreshed_at = now;
     other_reloaded_at = 0.;
+    ratio =
+      (match state.split with Some pane -> pane.ratio | None -> 50);
+    scroll = 0;
   }
 
 let split_refresh ?now ?(force = false) state =
@@ -2574,6 +2579,34 @@ let rec apply_layout_request state (request : Json.t) =
           apply_layout_request state
             (Json.Object [ ("split", Json.String "right") ]))
   | Some "focus" -> split_focus_other state
+  | Some ("resize-grow" | "resize-shrink" as action) -> (
+      match state.split with
+      | None -> (state, Continue)
+      | Some pane ->
+          let delta = if action = "resize-grow" then 5 else -5 in
+          ( {
+              state with
+              split =
+                Some
+                  {
+                    pane with
+                    ratio = max 20 (min 80 (pane.ratio + delta));
+                  };
+            },
+            Continue ))
+  | Some ("scroll-up" | "scroll-down" | "scroll-bottom" as action) -> (
+      match state.split with
+      | None -> (state, Continue)
+      | Some pane ->
+          let scroll =
+            match action with
+            | "scroll-up" ->
+                min (max 0 (List.length pane.other_lines - 1))
+                  (pane.scroll + 5)
+            | "scroll-down" -> max 0 (pane.scroll - 5)
+            | _ -> 0
+          in
+          ({ state with split = Some { pane with scroll } }, Continue))
   | Some direction -> (
       let dir =
         match direction with
@@ -2608,19 +2641,22 @@ let rec apply_layout_request state (request : Json.t) =
 (* Pane rectangles: (main x,y,w,h), (other x,y,w,h). The
    separator column/row sits between them. *)
 let split_geometry ~width ~height pane =
+  let ratio = max 20 (min 80 pane.ratio) in
   match pane.split_dir with
   | Split_right ->
-      let main_w = max 10 ((width - 1) / 2) in
+      let main_w = max 10 ((width - 1) * ratio / 100) in
       ((0, 0, main_w, height), (main_w + 1, 0, width - main_w - 1, height))
   | Split_left ->
-      let other_w = max 10 ((width - 1) / 2) in
+      let main_w = max 10 ((width - 1) * ratio / 100) in
+      let other_w = max 10 (width - 1 - main_w) in
       ( (other_w + 1, 0, width - other_w - 1, height),
         (0, 0, other_w, height) )
   | Split_down ->
-      let main_h = max 5 ((height - 1) / 2) in
+      let main_h = max 5 ((height - 1) * ratio / 100) in
       ((0, 0, width, main_h), (0, main_h + 1, width, height - main_h - 1))
   | Split_up ->
-      let other_h = max 5 ((height - 1) / 2) in
+      let main_h = max 5 ((height - 1) * ratio / 100) in
+      let other_h = max 5 (height - 1 - main_h) in
       ( (0, other_h + 1, width, height - other_h - 1),
         (0, 0, width, other_h) )
 
@@ -11700,7 +11736,9 @@ let split_other_lines ?color state pane ~width ~height =
       (pad_line width
          (" " ^ pane.other_title
          ^ (if pane.other_running then "  " ^ spinner else "")
-         ^ "  (click to focus)"))
+         ^ (if pane.scroll > 0 then
+              Printf.sprintf "  ↑%d (alt+pgdn bottom)" pane.scroll
+            else "  (click/F6 focus · alt+←→ resize)")))
   in
   (* status row pinned under the tail while the other session
      works (Working animation + elapsed / waiting / queued),
@@ -11732,7 +11770,10 @@ let split_other_lines ?color state pane ~width ~height =
             in
             collect (rows :: acc) (count + List.length rows) rest
     in
-    collect [] 0 (List.rev pane.other_lines)
+    collect [] 0
+      (List.filteri
+         (fun i _ -> i >= pane.scroll)
+         (List.rev pane.other_lines))
     |> List.concat |> split_take_last body_height
   in
   let lines = header :: body @ status_line in
@@ -12141,6 +12182,26 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
         else state
       in
       (state, Continue)
+  | `Key (`Function 6, []) when state.split <> None ->
+      split_focus_other state
+  | `Key (`Arrow `Right, [ `Meta ]) when state.split <> None ->
+      apply_layout_request state
+        (Json.Object [ ("split", Json.String "resize-grow") ])
+  | `Key (`Arrow `Left, [ `Meta ]) when state.split <> None ->
+      apply_layout_request state
+        (Json.Object [ ("split", Json.String "resize-shrink") ])
+  | `Key (`Arrow `Down, [ `Meta ]) when state.split <> None ->
+      apply_layout_request state
+        (Json.Object [ ("split", Json.String "resize-grow") ])
+  | `Key (`Arrow `Up, [ `Meta ]) when state.split <> None ->
+      apply_layout_request state
+        (Json.Object [ ("split", Json.String "resize-shrink") ])
+  | `Key (`Page `Up, [ `Meta ]) when state.split <> None ->
+      apply_layout_request state
+        (Json.Object [ ("split", Json.String "scroll-up") ])
+  | `Key (`Page `Down, [ `Meta ]) when state.split <> None ->
+      apply_layout_request state
+        (Json.Object [ ("split", Json.String "scroll-down") ])
   | `End -> (state, Exit)
   | `Hover (x, y) ->
       (* No-button motion (1003 any-event). It must never act
