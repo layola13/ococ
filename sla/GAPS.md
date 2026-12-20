@@ -5095,3 +5095,43 @@ result structs instead of exceptions. NaN bit patterns
 canonicalize through f64 arithmetic (the differential
 normalizes NaN); YOther is never constructed by the
 original and exists only as a kind tag.
+## AE5-media_limit-1 representation mappings (batch AE5)
+kind -> i64 tag (0 image, 1 pdf, 2 video, 3 audio), kinds
+order preserved; counts/window/budget are structs;
+(kind * window) list -> Vec<MlKindWindow> in list order
+(assoc_opt first match, filter removes every match, updates
+prepend, merge_counts fold order and duplicate handling
+exact). Options are has_<f> + <f> pairs; media_source /
+tool_content / part / cap_update are kind-tagged structs.
+The matcher closures become an MlNode AST arena evaluated by
+ml_match, returning every (end, capture) in the original
+combinators' order (opt empty-first, plus greedy-first, seq
+later-Some-wins, search first match's first capture).
+Callbacks become dispatch: for_each_media collects visits,
+replace_media takes MlReplaceState modes (0 removed_note,
+1 keep, 2 scripted note, 3 size threshold, 4 bound's
+index/cut closure), bound matches is a match-kind dispatch
+(image / audio|video / kind / any). The service Hashtbls
+become keyed Vec tables; only keyed lookup is observable in
+the original, and the structural <> check before replacing
+route/session counts is reproduced. Mime.essence is
+mime_essence from the mime crate. to_window uses f64
+(trigger as f64) * 0.75 truncated, exact vs
+int_of_float (floor ...) for trigger > 1 including
+max_int-scale values (differential covers them).
+## AE5-media_limit-2 exceptions and unreachable edges (media_limit)
+parse_media_count_limit's int_of_string Failure on a digit
+capture past max_int is a raised flag on MlParse /
+MlRecordResult (no state change before the raise, as in the
+original). bound with a target budget the kept payload can
+never reach (e.g. negative count target, or byte target
+below what dropping every item leaves) indexes sizes.(cut)
+out of bounds and raises Invalid_argument in the original;
+that raise is not modeled and the differential stays on
+reachable budgets. 63-bit overflow wrap in kept + size /
+prev - 1 (record_payload_failure with a min_int trigger
+planted via set_session) is likewise outside the reachable
+shapes (string lengths and parsed caps); SLA i64 arithmetic
+matches everywhere else. The matcher's all-results
+backtracking has the same complexity profile as the
+original.

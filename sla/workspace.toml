@@ -224,4 +224,5 @@ members = [
   "snapshot",
   "stats_debug",
   "instructions",
+  "media_limit",
 ]
