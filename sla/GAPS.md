@@ -3769,3 +3769,93 @@ is a representation rework (nested structs or index handles),
 not a per-function split like provider_openai; needs a
 ruling: raise the guard for this crate, or rework the
 representation as its own batch.
+## AD4-mcp-1. exec-fail exit-status race normalized
+
+The oracle's exec-fail scenario (command
+/nonexistent/mcp-server-xyz, child _exit(127)) flips between
+"MCP server process exited with code 127" and "MCP server
+process exited" across runs: whether waitpid has reaped the
+127 status when the reader thread hits EOF and calls
+exited_message (lib/mcp.ml) is a race. The oracle scrub now
+removes " with code 127", normalizing to the bare form, and
+the SLA harness models the un-reaped outcome (EOF rule with
+no exit_kind), emitting the normalized form. stderr-exit
+(code 3, deterministic) is not normalized.
+
+## AD4-mcp-2. Host surface injected through McHost; timing races modeled
+
+lib/mcp.ml's host effects (clock, environment, cwd, regular
+files for resolve_config_path, Random.float listen jitter,
+elicitation handler registry, authorize script, spawn) are
+injected through McHost in sla/crates/mcp/src/mcp.sla. A
+spawn script is a rule table for the fake server: a sent
+method's matching rule queues inbound chunks ($ID/$METHOD
+substituted) with optional stderr/EOF/exit status/waitpid
+steps. The oracle runs the real lib/mcp.ml against
+fake_server.py subprocesses (and attach_socket's
+socketpair); the SLA harness mirrors the same scripts.
+Threads are synchronous (mc_pump after every send,
+callbacks inline in McHost.log, delays advance the scripted
+clock, mutexes no-ops, unanswered requests time out by
+advancing the clock and sending the cancellation).
+Callbacks are presence flags plus scripted outcomes;
+known_event matcher closures are stored as schemas.
+Json.t maps to JsonT (json crate, json.sla unchanged;
+Json.parse error text dropped, callers only branch on
+Ok/Error); Jsonc_edit.modify is jsonc_modify;
+Provider_bedrock.sha256_hex is ms_sha256_hex (mcp_skill);
+Auth_login.form_field is McFormField; Config.t is modeled
+by its extra field only. Floats in aggregates are u64 IEEE
+bits; last_heard is clock ms.
+Oracle timing races are modeled at their observed outcome:
+late response (chunk withheld past the deadline, cancel
+logged), frame cap (17 MiB frame withheld: the reader's
+quadratic buffer growth loses to the 10s deadline in both
+recorded oracle runs, and the cancellation is never logged
+because the server is blocked writing, modeled as a send
+failure after the tools/call), initialize timeout and the
+events list_changed relist timeout (cancellation unlogged
+because the server is killed first, modeled as send
+failure at that point), broken pipe (EOF delivered after
+on_close is installed). The harness log printer filters
+the model's listen-reopen-delay:<ms> and cb:events-relist
+entries, which have no oracle callback, and applies the
+oracle's cb:close exited transform.
+
+## AD4-mcp-3. Wide structs and fn-size / unit size
+
+McClient has 56 fields, McFormField 21, McHost 17. The
+dumped harness unit is ~1.91M SA lines / ~69MB (over the
+64MiB SA source cap; build legs raise SA_MAX_SOURCE_BYTES).
+743 functions, 80 over the fn-size-error 5000 instruction
+limit (max mc_connect_local_ex 125399, mc_attach_socket
+92453, h_section_modern 74156, mc_connect_legacy 51236,
+mc_spawn 41612). Native build-asm therefore needs
+--fn-size-error raised and the chunked build in
+tests/run_mcp_objdiff.sh. JS differential locally: the
+build-js heap is a bump allocator and node OOMs (6GB
+cgroup) partway; verified in segments against the oracle
+(561 lines): full run to line 434, then section parts
+434-469, 470-487, 488-507 (skills tail via a variant
+skipping events check/stream), 532-561, all 0 diff apart
+from the fixed-env/exec-fail normalizations above.
+Unverified by JS: lines 508-531 (events-relist-tools, its
+sent lines and event log lines) — OOM at that point in
+every segment layout tried. Interp (sa run) timed out at
+240s after 43 lines. Native objdiff is pending bear SA:
+oracle (561 lines) and dump-sa are verified, the native
+leg has not run and this is not a PASS.
+
+## AD4-mcp-4. Differential-caught port fixes
+
+The JS differential caught and fixed in mcp.sla:
+mc_event_message_text error arm now renders
+"error <code>|<message>|<data>" (oracle shape);
+mc_server_disabled/mc_server_codemode and the connect
+disabled check no longer use Some(true)/Some(false)
+literal patterns, which do not discriminate in SLA
+lowering (codemode=Some(true) matched the Some(false)
+arm); mc_param_value_text takes the -0 sign from the raw
+text, not bits>>63 (JS u64 shift loses it); handler
+ask_raise surfaces as Failure("<msg>") (Printexc.to_string
+of failwith).
