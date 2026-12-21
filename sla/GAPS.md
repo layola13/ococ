@@ -6099,3 +6099,27 @@ pure/modelled cores in the smoke main. Queued/large/
 host-surface crates beyond this group remain for later AE11
 sections. Local bear-sa is 6c6a162; bce7ff5 full-differential
 rerun is xiaomao's queue call (S9 queues after S8).
+
+## AE11-S10. Assembly link smoke covers S9 + 7 layer-2 crates only (layer2-foundation-10)
+
+ae11_s10.toml + ae11_s10_link_smoke.py assemble the 56 S9 crates
+plus private_executable, skill_builtins, file_access,
+repository, fs_search, media_limit_wire, tui_slash
+(63 crates, 69 files with transitive imports) into one
+program and link whole+object native, 64 expected lines
+0 diff; merged fn-size peak 4896
+(media_limit_wire__mlw_append_note_rest, new peak over the
+S6-S9 4859) under the 5000 error threshold, no limit raise.
+Whole/object runs patch SA_HEAP_BYTES to 1900000000 in the
+generated assembly (xiaomao 76792 caliber). json stays its
+own layer, not mixed in. handoff_signal duplicate extern
+sa_time_unix_ms is dropped at assembly time as in S7-S9
+(crate sources unmodified). Host surfaces of the new crates
+(private executable install/fs, skill file serving, file
+access fs facts, repository clone/cache IO, fs search
+walk/rg, media limiting service, tui slash UI) are exercised
+only through their pure/modelled cores in the smoke main.
+Queued/large/host-surface crates beyond this group remain
+for later AE11 sections. Local bear-sa is 6c6a162; bce7ff5
+full-differential rerun is xiaomao's queue call (S10 queues
+after S9).
