@@ -32,6 +32,26 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 
+// P2 face37: shared push helpers (volume convergence).
+fn dg_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn dg_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn dg_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn dg_push_cp(v: &Vec<DgCp>, x: DgCp) { v.push(x); }
+fn dg_push_item(v: &Vec<DgItem>, x: DgItem) { v.push(x); }
+fn dg_push_footercell(v: &Vec<DgFooterCell>, x: DgFooterCell) { v.push(x); }
+fn dg_push_fzkeyout(v: &Vec<DgFzKeyOut>, x: DgFzKeyOut) { v.push(x); }
+fn dg_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+fn dg_push_optstr(v: &Vec<Option<Str>>, x: Option<Str>) { v.push(x); }
+fn dg_push_command(v: &Vec<DgCommand>, x: DgCommand) { v.push(x); }
+fn dg_push_modelentry(v: &Vec<DgModelEntry>, x: DgModelEntry) { v.push(x); }
+fn dg_push_action(v: &Vec<DgAction>, x: DgAction) { v.push(x); }
+fn dg_push_sessionentry(v: &Vec<DgSessionEntry>, x: DgSessionEntry) { v.push(x); }
+fn dg_push_group(v: &Vec<DgGroup>, x: DgGroup) { v.push(x); }
+fn dg_push_entry(v: &Vec<DgEntry>, x: DgEntry) { v.push(x); }
+fn dg_push_seg(v: &Vec<DgSeg>, x: DgSeg) { v.push(x); }
+fn dg_push_fzword(v: &Vec<DgFzWord>, x: DgFzWord) { v.push(x); }
+
+
 extern "C" fn sa_math_exp(x: f64) -> f64;
 extern "C" fn sa_math_log(x: f64) -> f64;
 extern "C" fn sa_math_pow(base: f64, exp: f64) -> f64;
@@ -52,14 +72,14 @@ fn dg_i64_str(n: i64) -> Str {
     if neg { v = 0 - n; };
     let digits: Vec<u8> = Vec::new();
     while v > 0 {
-        digits.push((48 + (v % 10)) as u8);
+        dg_push_u8(&digits, (48 + (v % 10)) as u8);
         v = v / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { dg_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        dg_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -72,41 +92,41 @@ fn dg_str_list0() -> Vec<Str> {
 
 fn dg_str_list1(a: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(dg_s(a));
+    dg_push_str(&v, dg_s(a));
     return v;
 }
 
 fn dg_str_list2(a: string, b: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(dg_s(a));
-    v.push(dg_s(b));
+    dg_push_str(&v, dg_s(a));
+    dg_push_str(&v, dg_s(b));
     return v;
 }
 
 fn dg_str_list3(a: string, b: string, c: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(dg_s(a));
-    v.push(dg_s(b));
-    v.push(dg_s(c));
+    dg_push_str(&v, dg_s(a));
+    dg_push_str(&v, dg_s(b));
+    dg_push_str(&v, dg_s(c));
     return v;
 }
 
 fn dg_str_list4(a: string, b: string, c: string, d: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(dg_s(a));
-    v.push(dg_s(b));
-    v.push(dg_s(c));
-    v.push(dg_s(d));
+    dg_push_str(&v, dg_s(a));
+    dg_push_str(&v, dg_s(b));
+    dg_push_str(&v, dg_s(c));
+    dg_push_str(&v, dg_s(d));
     return v;
 }
 
 fn dg_str_list5(a: string, b: string, c: string, d: string, e: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(dg_s(a));
-    v.push(dg_s(b));
-    v.push(dg_s(c));
-    v.push(dg_s(d));
-    v.push(dg_s(e));
+    dg_push_str(&v, dg_s(a));
+    dg_push_str(&v, dg_s(b));
+    dg_push_str(&v, dg_s(c));
+    dg_push_str(&v, dg_s(d));
+    dg_push_str(&v, dg_s(e));
     return v;
 }
 
@@ -114,7 +134,7 @@ fn dg_repeat(ch: i64, n: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < n {
-        out.push(ch as u8);
+        dg_push_u8(&out, ch as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -249,7 +269,7 @@ fn dg_theme_light() -> DgTheme {
 
 fn dg_esc_char() -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(27 as u8);
+    dg_push_u8(&out, 27 as u8);
     return str_from_vec(out);
 }
 
@@ -261,12 +281,12 @@ fn dg_style(enabled: bool, fg: Option<DgColor>, bg: Option<DgColor>, bold: bool,
     };
     let params: Vec<Str> = Vec::new();
     if bold {
-        params.push(dg_s("1"));
+        dg_push_str(&params, dg_s("1"));
     };
     match fg {
         Option::Some(c) => {
             if c.a != 0 {
-                params.push(dg_cat3(dg_s("38;2;"), dg_i64_str(dg_clamp_channel(c.r)), dg_cat3(dg_s(";"), dg_i64_str(dg_clamp_channel(c.g)), dg_cat3(dg_s(";"), dg_i64_str(dg_clamp_channel(c.b)), dg_s("")))));
+                dg_push_str(&params, dg_cat3(dg_s("38;2;"), dg_i64_str(dg_clamp_channel(c.r)), dg_cat3(dg_s(";"), dg_i64_str(dg_clamp_channel(c.g)), dg_cat3(dg_s(";"), dg_i64_str(dg_clamp_channel(c.b)), dg_s("")))));
             };
         },
         Option::None => {},
@@ -274,7 +294,7 @@ fn dg_style(enabled: bool, fg: Option<DgColor>, bg: Option<DgColor>, bold: bool,
     match bg {
         Option::Some(c) => {
             if c.a != 0 {
-                params.push(dg_cat3(dg_s("48;2;"), dg_i64_str(dg_clamp_channel(c.r)), dg_cat3(dg_s(";"), dg_i64_str(dg_clamp_channel(c.g)), dg_cat3(dg_s(";"), dg_i64_str(dg_clamp_channel(c.b)), dg_s("")))));
+                dg_push_str(&params, dg_cat3(dg_s("48;2;"), dg_i64_str(dg_clamp_channel(c.r)), dg_cat3(dg_s(";"), dg_i64_str(dg_clamp_channel(c.g)), dg_cat3(dg_s(";"), dg_i64_str(dg_clamp_channel(c.b)), dg_s("")))));
             };
         },
         Option::None => {},
@@ -404,9 +424,9 @@ fn dg_is_control(cp: i64) -> bool {
 fn dg_is_virama(cp: i64) -> bool {
     if cp < 2381 { return false; };
     let v: Vec<i64> = Vec::new();
-    v.push(2381); v.push(2509); v.push(2637); v.push(2765); v.push(2881); v.push(3009); v.push(3149); v.push(3277); v.push(3381);
-    v.push(3405); v.push(4153); v.push(5953); v.push(5955); v.push(6981); v.push(43211); v.push(43395); v.push(43766); v.push(43777);
-    v.push(3769); v.push(3770); v.push(69817); v.push(70000); v.push(70003); v.push(70377); v.push(70512); v.push(70850); v.push(71103);
+    dg_push_i64(&v, 2381); dg_push_i64(&v, 2509); dg_push_i64(&v, 2637); dg_push_i64(&v, 2765); dg_push_i64(&v, 2881); dg_push_i64(&v, 3009); dg_push_i64(&v, 3149); dg_push_i64(&v, 3277); dg_push_i64(&v, 3381);
+    dg_push_i64(&v, 3405); dg_push_i64(&v, 4153); dg_push_i64(&v, 5953); dg_push_i64(&v, 5955); dg_push_i64(&v, 6981); dg_push_i64(&v, 43211); dg_push_i64(&v, 43395); dg_push_i64(&v, 43766); dg_push_i64(&v, 43777);
+    dg_push_i64(&v, 3769); dg_push_i64(&v, 3770); dg_push_i64(&v, 69817); dg_push_i64(&v, 70000); dg_push_i64(&v, 70003); dg_push_i64(&v, 70377); dg_push_i64(&v, 70512); dg_push_i64(&v, 70850); dg_push_i64(&v, 71103);
     let i: i64 = 0;
     while i < len(v) {
         if v[i] == cp {
@@ -479,12 +499,12 @@ fn dg_codepoints(s: Str) -> Vec<DgCp> {
         let text: Str = str_sub(s, i as u64, d.step as u64);
         if d.cp == 65533 && d.step == 1 && dg_byte(s, i) >= 128 {
             let buf: Vec<u8> = Vec::new();
-            buf.push(239 as u8);
-            buf.push(191 as u8);
-            buf.push(189 as u8);
+            dg_push_u8(&buf, 239 as u8);
+            dg_push_u8(&buf, 191 as u8);
+            dg_push_u8(&buf, 189 as u8);
             text = str_from_vec(buf);
         };
-        out.push(DgCp { cp: d.cp, text: text });
+        dg_push_cp(&out, DgCp { cp: d.cp, text: text });
         i = i + d.step;
     }
     return out;
@@ -575,7 +595,7 @@ fn dg_strip_ansi(s: Str) -> Str {
                 i = n;
             };
         } else {
-            buf.push(dg_byte(s, i) as u8);
+            dg_push_u8(&buf, dg_byte(s, i) as u8);
             i = i + 1;
         };
     }
@@ -670,14 +690,14 @@ fn dg_graphemes(s: Str) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(cps) {
         if dg_break_before(&cps, i) && current.len > 0 {
-            clusters.push(current);
+            dg_push_str(&clusters, current);
             current = str_empty();
         };
         current = str_cat(current, cps[i].text);
         i = i + 1;
     }
     if current.len > 0 {
-        clusters.push(current);
+        dg_push_str(&clusters, current);
     };
     return clusters;
 }
@@ -820,14 +840,14 @@ fn dg_parse_ranges(s: Str) -> Vec<i64> {
     while i < (s.len as i64) {
         let c: i64 = dg_byte(s, i);
         if c == 44 {
-            v.push(cur);
+            dg_push_i64(&v, cur);
             cur = 0;
         } else {
             cur = cur * 10 + (c - 48);
         };
         i = i + 1;
     }
-    v.push(cur);
+    dg_push_i64(&v, cur);
     return v;
 }
 
@@ -1037,7 +1057,7 @@ fn dg_group_order(items: &Vec<DgItem>) -> Vec<DgItem> {
             j = j + 1;
         }
         if !seen {
-            order.push(category);
+            dg_push_str(&order, category);
         };
         i = i + 1;
     }
@@ -1047,7 +1067,7 @@ fn dg_group_order(items: &Vec<DgItem>) -> Vec<DgItem> {
         let k: i64 = 0;
         while k < len(items) {
             if str_equal(dg_opt_value(items[k].category, str_empty()), order[c]) {
-                out.push(items[k]);
+                dg_push_item(&out, items[k]);
             };
             k = k + 1;
         }
@@ -1065,7 +1085,7 @@ fn dg_create(opts: DgCreateOpts, kind: i64, title: Str, title_placeholder: Str, 
             let i: i64 = 0;
             while i < len(options) {
                 if !options[i].disabled {
-                    enabled.push(options[i]);
+                    dg_push_item(&enabled, options[i]);
                 };
                 i = i + 1;
             }
@@ -1165,7 +1185,7 @@ fn dg_enabled_options(state: &DgDialog) -> Vec<DgItem> {
     let i: i64 = 0;
     while i < len(state.options) {
         if !state.options[i].disabled {
-            enabled.push(state.options[i]);
+            dg_push_item(&enabled, state.options[i]);
         };
         i = i + 1;
     }
@@ -1177,7 +1197,7 @@ fn dg_suggested_options(enabled: &Vec<DgItem>) -> Vec<DgItem> {
     let j: i64 = 0;
     while j < len(enabled) {
         if enabled[j].suggested {
-            suggested.push(enabled[j]);
+            dg_push_item(&suggested, enabled[j]);
         };
         j = j + 1;
     }
@@ -1199,7 +1219,7 @@ fn dg_suggested_options(enabled: &Vec<DgItem>) -> Vec<DgItem> {
         let item: DgItem = suggested[s];
         item.value = str_cat(dg_s("suggested:"), item.value);
         item.category = Option::Some(dg_s("Suggested"));
-        out.push(item);
+        dg_push_item(&out, item);
         s = s + 1;
     }
     return out;
@@ -1220,7 +1240,7 @@ fn dg_commands_visible(enabled: &Vec<DgItem>) -> Vec<DgItem> {
             Option::None => {},
         };
         if !drop {
-            combined.push(item);
+            dg_push_item(&combined, item);
         };
         k = k + 1;
     }
@@ -1287,7 +1307,7 @@ fn dg_footer_cells(new_designs: bool, inset: i64, box_width: i64, width: i64, se
     let p: i64 = split_at;
     while p < len(actions) {
         let w: i64 = dg_footer_item_width(actions[p]) + 2 * pad;
-        primary_cells.push(DgFooterCell { index: p, row: 0, x: x, w: w });
+        dg_push_footercell(&primary_cells, DgFooterCell { index: p, row: 0, x: x, w: w });
         x = x + w + primary_gap;
         p = p + 1;
     }
@@ -1295,7 +1315,7 @@ fn dg_footer_cells(new_designs: bool, inset: i64, box_width: i64, width: i64, se
     if narrow {
         let r: i64 = 0;
         while r < split_at {
-            secondary_cells.push(DgFooterCell { index: r, row: r, x: left, w: dg_footer_item_width(actions[r]) + 2 * pad });
+            dg_push_footercell(&secondary_cells, DgFooterCell { index: r, row: r, x: left, w: dg_footer_item_width(actions[r]) + 2 * pad });
             r = r + 1;
         }
     } else {
@@ -1316,7 +1336,7 @@ fn dg_footer_cells(new_designs: bool, inset: i64, box_width: i64, width: i64, se
                 cx = left;
                 row = row + 1;
             };
-            secondary_cells.push(DgFooterCell { index: q, row: row, x: cx, w: w });
+            dg_push_footercell(&secondary_cells, DgFooterCell { index: q, row: row, x: cx, w: w });
             cx = cx + w + gap;
             q = q + 1;
         }
@@ -1324,12 +1344,12 @@ fn dg_footer_cells(new_designs: bool, inset: i64, box_width: i64, width: i64, se
     let out: Vec<DgFooterCell> = Vec::new();
     let m: i64 = 0;
     while m < len(secondary_cells) {
-        out.push(secondary_cells[m]);
+        dg_push_footercell(&out, secondary_cells[m]);
         m = m + 1;
     }
     let n2: i64 = 0;
     while n2 < len(primary_cells) {
-        out.push(primary_cells[n2]);
+        dg_push_footercell(&out, primary_cells[n2]);
         n2 = n2 + 1;
     }
     return out;
@@ -1356,7 +1376,7 @@ fn dg_lowercase_ascii(s: Str) -> Str {
     let i: i64 = 0;
     while i < dg_len(s) {
         let b: i64 = dg_byte(s, i);
-        if b >= 65 && b <= 90 { out.push((b + 32) as u8); } else { out.push(b as u8); };
+        if b >= 65 && b <= 90 { dg_push_u8(&out, (b + 32) as u8); } else { dg_push_u8(&out, b as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -1411,7 +1431,7 @@ fn dg_fz_go_keys(search_text: Str, threshold_bits: u64, all_keys: &Vec<Vec<Optio
     }
     let out: Vec<i64> = Vec::new();
     let slot: i64 = 0;
-    while slot < heap.len { out.push(0); slot = slot + 1; };
+    while slot < heap.len { dg_push_i64(&out, 0); slot = slot + 1; };
     slot = len(out) - 1;
     while slot >= 0 {
         let polled: DgFzPollOut = dg_fz_heap_poll(heap);
@@ -1429,13 +1449,13 @@ fn dg_fz_target_score_keys(table: &DgAccentTable, search: &DgFzSearch, option_ke
         match option_keys[ki] {
             Option::Some(key) => {
                 if dg_eq(key, dg_lit("")) {
-                    keys.push(DgFzKeyOut { has: false, prepared: DgFzPrepared { lower: Vec::new(), bitflags: 0, next: Vec::new() } });
+                    dg_push_fzkeyout(&keys, DgFzKeyOut { has: false, prepared: DgFzPrepared { lower: Vec::new(), bitflags: 0, next: Vec::new() } });
                 } else {
-                    keys.push(DgFzKeyOut { has: true, prepared: dg_fz_prepare(table, key) });
+                    dg_push_fzkeyout(&keys, DgFzKeyOut { has: true, prepared: dg_fz_prepare(table, key) });
                 };
             },
             Option::None => {
-                keys.push(DgFzKeyOut { has: false, prepared: DgFzPrepared { lower: Vec::new(), bitflags: 0, next: Vec::new() } });
+                dg_push_fzkeyout(&keys, DgFzKeyOut { has: false, prepared: DgFzPrepared { lower: Vec::new(), bitflags: 0, next: Vec::new() } });
             },
         };
         ki = ki + 1;
@@ -1452,10 +1472,10 @@ fn dg_fz_target_score_keys(table: &DgAccentTable, search: &DgFzSearch, option_ke
     let best: Vec<u64> = Vec::new();
     let partial: Vec<u64> = Vec::new();
     k = 0;
-    while k < len(search.spaces) { best.push(dg_fz_neg_bits()); partial.push(dg_fz_neg_bits()); k = k + 1; };
+    while k < len(search.spaces) { dg_push_u64(&best, dg_fz_neg_bits()); dg_push_u64(&partial, dg_fz_neg_bits()); k = k + 1; };
     let results: Vec<u64> = Vec::new();
     k = 0;
-    while k < len(keys) { results.push(dg_fz_neg_bits()); k = k + 1; };
+    while k < len(keys) { dg_push_u64(&results, dg_fz_neg_bits()); k = k + 1; };
     k = 0;
     while k < len(keys) {
         if keys[k].has {
@@ -1522,7 +1542,7 @@ fn dg_fuzzy_score(needle: Str, haystack: Str) -> DgOptF {
     let search: DgFzSearch = dg_fz_prepare_search(&table, needle);
     let partial: Vec<u64> = Vec::new();
     let i: i64 = 0;
-    while i < len(search.spaces) { partial.push(dg_fz_neg_bits()); i = i + 1; };
+    while i < len(search.spaces) { dg_push_u64(&partial, dg_fz_neg_bits()); i = i + 1; };
     let prepared: DgFzPrepared = dg_fz_prepare(&table, haystack);
     let out: DgFzSpacesOut = dg_fz_algorithm(&search, &prepared, false, partial);
     if !out.found { return DgOptF { has: false, bits: 0 }; };
@@ -1534,16 +1554,16 @@ fn dg_visible_scored(needle: Str, threshold_bits: u64, items: &Vec<DgItem>) -> V
     let i: i64 = 0;
     while i < len(items) {
         let keys: Vec<Option<Str>> = Vec::new();
-        keys.push(Option::Some(items[i].title));
-        keys.push(dg_clone_opt(items[i].category));
-        keys.push(Option::Some(items[i].search_text));
+        dg_push_optstr(&keys, Option::Some(items[i].title));
+        dg_push_optstr(&keys, dg_clone_opt(items[i].category));
+        dg_push_optstr(&keys, Option::Some(items[i].search_text));
         all_keys.push(keys);
         i = i + 1;
     }
     let indexes: Vec<i64> = dg_fz_go_keys(dg_lowercase_ascii(needle), threshold_bits, &all_keys, 0);
     let out: Vec<DgItem> = Vec::new();
     i = 0;
-    while i < len(indexes) { out.push(items[indexes[i]]); i = i + 1; }
+    while i < len(indexes) { dg_push_item(&out, items[indexes[i]]); i = i + 1; }
     return out;
 }
 
@@ -1570,15 +1590,15 @@ fn dg_visible_options(state: &DgDialog) -> Vec<DgItem> {
         let i: i64 = 0;
         while i < len(enabled) {
             let keys: Vec<Option<Str>> = Vec::new();
-            keys.push(Option::Some(enabled[i].title));
-            if !free { keys.push(dg_clone_opt(enabled[i].search_description)); };
+            dg_push_optstr(&keys, Option::Some(enabled[i].title));
+            if !free { dg_push_optstr(&keys, dg_clone_opt(enabled[i].search_description)); };
             all_keys.push(keys);
             i = i + 1;
         }
         let indexes: Vec<i64> = dg_fz_go_keys(dg_lowercase_ascii(state.filter), state.filter_threshold_bits, &all_keys, 1);
         let out: Vec<DgItem> = Vec::new();
         i = 0;
-        while i < len(indexes) { out.push(enabled[indexes[i]]); i = i + 1; }
+        while i < len(indexes) { dg_push_item(&out, enabled[indexes[i]]); i = i + 1; }
         // stable sort: footer == "*" first
         let a: i64 = 1;
         while a < len(out) {
@@ -1638,29 +1658,29 @@ fn dg_make_command_min(id: Str, title: Str, group: Str) -> DgCommand {
 
 fn dg_session_only_commands() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(dg_lit("session.rename"));
-    out.push(dg_lit("session.fork"));
-    out.push(dg_lit("session.compact"));
-    out.push(dg_lit("session.undo"));
-    out.push(dg_lit("session.redo"));
-    out.push(dg_lit("session.copy"));
-    out.push(dg_lit("session.copy.id"));
-    out.push(dg_lit("session.export"));
-    out.push(dg_lit("session.media.view"));
-    out.push(dg_lit("session.queued_prompts"));
-    out.push(dg_lit("session.find"));
-    out.push(dg_lit("session.page.up"));
-    out.push(dg_lit("session.page.down"));
-    out.push(dg_lit("session.line.up"));
-    out.push(dg_lit("session.line.down"));
-    out.push(dg_lit("session.half.page.up"));
-    out.push(dg_lit("session.half.page.down"));
-    out.push(dg_lit("session.first"));
-    out.push(dg_lit("session.last"));
-    out.push(dg_lit("session.toggle.scrollbar"));
-    out.push(dg_lit("session.toggle.thinking"));
-    out.push(dg_lit("session.toggle.exploration_grouping"));
-    out.push(dg_lit("session.verbosity.cycle"));
+    dg_push_str(&out, dg_lit("session.rename"));
+    dg_push_str(&out, dg_lit("session.fork"));
+    dg_push_str(&out, dg_lit("session.compact"));
+    dg_push_str(&out, dg_lit("session.undo"));
+    dg_push_str(&out, dg_lit("session.redo"));
+    dg_push_str(&out, dg_lit("session.copy"));
+    dg_push_str(&out, dg_lit("session.copy.id"));
+    dg_push_str(&out, dg_lit("session.export"));
+    dg_push_str(&out, dg_lit("session.media.view"));
+    dg_push_str(&out, dg_lit("session.queued_prompts"));
+    dg_push_str(&out, dg_lit("session.find"));
+    dg_push_str(&out, dg_lit("session.page.up"));
+    dg_push_str(&out, dg_lit("session.page.down"));
+    dg_push_str(&out, dg_lit("session.line.up"));
+    dg_push_str(&out, dg_lit("session.line.down"));
+    dg_push_str(&out, dg_lit("session.half.page.up"));
+    dg_push_str(&out, dg_lit("session.half.page.down"));
+    dg_push_str(&out, dg_lit("session.first"));
+    dg_push_str(&out, dg_lit("session.last"));
+    dg_push_str(&out, dg_lit("session.toggle.scrollbar"));
+    dg_push_str(&out, dg_lit("session.toggle.thinking"));
+    dg_push_str(&out, dg_lit("session.toggle.exploration_grouping"));
+    dg_push_str(&out, dg_lit("session.verbosity.cycle"));
     return out;
 }
 
@@ -1828,7 +1848,7 @@ fn dg_palette_command_options(opts: &DgPaletteOpts) -> Vec<DgItem> {
             else if dg_eq(cmd.id, dg_lit("session.new")) { item.suggested = !opts.home; }
             else if dg_eq(cmd.id, dg_lit("provider.connect")) { item.suggested = !opts.connected; }
             else { item.suggested = cmd.suggested; };
-            out.push(item);
+            dg_push_item(&out, item);
         };
         i = i + 1;
     }
@@ -1844,7 +1864,7 @@ fn dg_palette_setting_options(opts: &DgPaletteOpts) -> Vec<DgItem> {
         item.category = Option::Some(setting.setting_category);
         item.search_text = dg_join(&setting.setting_keywords, dg_lit(" "));
         item.search_footer = Option::Some(str_cat(dg_lit("Settings · "), setting.setting_category));
-        out.push(item);
+        dg_push_item(&out, item);
         i = i + 1;
     }
     return out;
@@ -1916,7 +1936,7 @@ fn dg_palette_session_options(opts: &DgPaletteOpts) -> Vec<DgItem> {
             item.category = Option::Some(dg_lit("Session"));
             item.search_text = dg_trim(opts.filter);
             item.search_footer = Option::Some(search_footer);
-            out.push(item);
+            dg_push_item(&out, item);
             return out;
         },
     };
@@ -1926,10 +1946,10 @@ fn dg_command_palette(opts: DgPaletteOpts) -> DgDialog {
     let options: Vec<DgItem> = dg_palette_session_options(&opts);
     let command_options: Vec<DgItem> = dg_palette_command_options(&opts);
     let i: i64 = 0;
-    while i < len(command_options) { options.push(command_options[i]); i = i + 1; }
+    while i < len(command_options) { dg_push_item(&options, command_options[i]); i = i + 1; }
     let setting_options: Vec<DgItem> = dg_palette_setting_options(&opts);
     i = 0;
-    while i < len(setting_options) { options.push(setting_options[i]); i = i + 1; }
+    while i < len(setting_options) { dg_push_item(&options, setting_options[i]); i = i + 1; }
     let create_opts: DgCreateOpts = dg_create_opts();
     create_opts.theme = opts.theme;
     create_opts.color_enabled = opts.color_enabled;
@@ -1949,73 +1969,73 @@ fn dg_command_palette(opts: DgPaletteOpts) -> DgDialog {
 }
 
 fn dg_default_commands_0(out: &Vec<DgCommand>) {
-    out.push(DgCommand { id: dg_s("diff.open"), title: dg_s("Open diff viewer"), group: dg_s("VCS"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("stats.open"), title: dg_s("Usage statistics"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("plugins.list"), title: dg_s("Plugins"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("opencode.highlights"), title: dg_s("Show release highlights"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("opencode.settings"), title: dg_s("Open settings"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: true, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("opencode.status"), title: dg_s("View status"), group: dg_s("System"), description: Option::None, shortcut: dg_s("ctrl+x s"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("opencode.update"), title: dg_s("Update OpenCode"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("server.pair"), title: dg_s("Pair device"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("service.restart"), title: dg_s("Restart service"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("location.reload"), title: dg_s("Reload configuration"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("diff.open"), title: dg_s("Open diff viewer"), group: dg_s("VCS"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("stats.open"), title: dg_s("Usage statistics"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("plugins.list"), title: dg_s("Plugins"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("opencode.highlights"), title: dg_s("Show release highlights"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("opencode.settings"), title: dg_s("Open settings"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: true, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("opencode.status"), title: dg_s("View status"), group: dg_s("System"), description: Option::None, shortcut: dg_s("ctrl+x s"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("opencode.update"), title: dg_s("Update OpenCode"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("server.pair"), title: dg_s("Pair device"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("service.restart"), title: dg_s("Restart service"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("location.reload"), title: dg_s("Reload configuration"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
 }
 fn dg_default_commands_1(out: &Vec<DgCommand>) {
-    out.push(DgCommand { id: dg_s("opencode.debug"), title: dg_s("View debug info"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("theme.switch"), title: dg_s("Switch theme"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("docs.open"), title: dg_s("Open docs"), group: dg_s("Help"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("app.exit"), title: dg_s("Exit the app"), group: dg_s("Help"), description: Option::None, shortcut: dg_s("ctrl+c,ctrl+d,ctrl+x q"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("app.console"), title: dg_s("Toggle console"), group: dg_s("Help"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.aside"), title: dg_s("Ask a side question"), group: dg_s("Session"), description: Option::Some(dg_s("One-shot answer from the session's context without adding to the conversation")), shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("prompt.editor"), title: dg_s("Open editor"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+x e"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.move"), title: dg_s("Manage workspaces"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.list"), title: dg_s("Switch session"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+x l"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.new"), title: dg_s("New session"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+x n"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("opencode.debug"), title: dg_s("View debug info"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("theme.switch"), title: dg_s("Switch theme"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("docs.open"), title: dg_s("Open docs"), group: dg_s("Help"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("app.exit"), title: dg_s("Exit the app"), group: dg_s("Help"), description: Option::None, shortcut: dg_s("ctrl+c,ctrl+d,ctrl+x q"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("app.console"), title: dg_s("Toggle console"), group: dg_s("Help"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.aside"), title: dg_s("Ask a side question"), group: dg_s("Session"), description: Option::Some(dg_s("One-shot answer from the session's context without adding to the conversation")), shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("prompt.editor"), title: dg_s("Open editor"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+x e"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.move"), title: dg_s("Manage workspaces"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.list"), title: dg_s("Switch session"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+x l"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.new"), title: dg_s("New session"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+x n"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
 }
 fn dg_default_commands_2(out: &Vec<DgCommand>) {
-    out.push(DgCommand { id: dg_s("session.clear"), title: dg_s("Clear session"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("open.menu"), title: dg_s("Open session or project"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+o"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.tab.close"), title: dg_s("Close tab"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+x w"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.tab.reopen"), title: dg_s("Reopen closed tab"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+shift+t"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("prompt.queue"), title: dg_s("Queue prompt"), group: dg_s("Prompt"), description: Option::None, shortcut: dg_s("ctrl+x enter"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("prompt.skills"), title: dg_s("Skills"), group: dg_s("Prompt"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("model.list"), title: dg_s("Switch model"), group: dg_s("Agent"), description: Option::None, shortcut: dg_s("ctrl+x m"), suggested: true, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("agent.list"), title: dg_s("Switch agent"), group: dg_s("Agent"), description: Option::None, shortcut: dg_s("ctrl+x a"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("usage.show"), title: dg_s("View usage"), group: dg_s("Agent"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("mcp.list"), title: dg_s("MCP servers"), group: dg_s("Agent"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.clear"), title: dg_s("Clear session"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("open.menu"), title: dg_s("Open session or project"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+o"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.tab.close"), title: dg_s("Close tab"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+x w"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.tab.reopen"), title: dg_s("Reopen closed tab"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+shift+t"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("prompt.queue"), title: dg_s("Queue prompt"), group: dg_s("Prompt"), description: Option::None, shortcut: dg_s("ctrl+x enter"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("prompt.skills"), title: dg_s("Skills"), group: dg_s("Prompt"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("model.list"), title: dg_s("Switch model"), group: dg_s("Agent"), description: Option::None, shortcut: dg_s("ctrl+x m"), suggested: true, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("agent.list"), title: dg_s("Switch agent"), group: dg_s("Agent"), description: Option::None, shortcut: dg_s("ctrl+x a"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("usage.show"), title: dg_s("View usage"), group: dg_s("Agent"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("mcp.list"), title: dg_s("MCP servers"), group: dg_s("Agent"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
 }
 fn dg_default_commands_3(out: &Vec<DgCommand>) {
-    out.push(DgCommand { id: dg_s("variant.cycle"), title: dg_s("Variant cycle"), group: dg_s("Agent"), description: Option::None, shortcut: dg_s("ctrl+t"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("provider.connect"), title: dg_s("Connect an integration"), group: dg_s("Integration"), description: Option::None, shortcut: dg_s(""), suggested: true, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("help.show"), title: dg_s("Help"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("variant.list"), title: dg_s("Switch model variant"), group: dg_s("Agent"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.rename"), title: dg_s("Rename session"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.fork"), title: dg_s("Fork session"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.compact"), title: dg_s("Compact session"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.undo"), title: dg_s("Undo previous message"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.redo"), title: dg_s("Redo"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.copy"), title: dg_s("Copy last assistant message"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("variant.cycle"), title: dg_s("Variant cycle"), group: dg_s("Agent"), description: Option::None, shortcut: dg_s("ctrl+t"), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("provider.connect"), title: dg_s("Connect an integration"), group: dg_s("Integration"), description: Option::None, shortcut: dg_s(""), suggested: true, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("help.show"), title: dg_s("Help"), group: dg_s("System"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("variant.list"), title: dg_s("Switch model variant"), group: dg_s("Agent"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.rename"), title: dg_s("Rename session"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.fork"), title: dg_s("Fork session"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.compact"), title: dg_s("Compact session"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.undo"), title: dg_s("Undo previous message"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.redo"), title: dg_s("Redo"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.copy"), title: dg_s("Copy last assistant message"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
 }
 fn dg_default_commands_4(out: &Vec<DgCommand>) {
-    out.push(DgCommand { id: dg_s("session.copy.id"), title: dg_s("Copy session ID"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.export"), title: dg_s("Export session transcript"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.media.view"), title: dg_s("View media"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.queued_prompts"), title: dg_s("View queued prompts"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.find"), title: dg_s("Find in session"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.page.up"), title: dg_s("Page up"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("pageup"), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.page.down"), title: dg_s("Page down"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("pagedown"), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.line.up"), title: dg_s("Line up"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+alt+y"), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.line.down"), title: dg_s("Line down"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+alt+e"), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.half.page.up"), title: dg_s("Half page up"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+alt+u"), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.copy.id"), title: dg_s("Copy session ID"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.export"), title: dg_s("Export session transcript"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.media.view"), title: dg_s("View media"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.queued_prompts"), title: dg_s("View queued prompts"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.find"), title: dg_s("Find in session"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.page.up"), title: dg_s("Page up"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("pageup"), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.page.down"), title: dg_s("Page down"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("pagedown"), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.line.up"), title: dg_s("Line up"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+alt+y"), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.line.down"), title: dg_s("Line down"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+alt+e"), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.half.page.up"), title: dg_s("Half page up"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+alt+u"), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
 }
 fn dg_default_commands_5(out: &Vec<DgCommand>) {
-    out.push(DgCommand { id: dg_s("session.half.page.down"), title: dg_s("Half page down"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+alt+d"), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.first"), title: dg_s("First message"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+g"), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.last"), title: dg_s("Last message"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+alt+g"), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.toggle.scrollbar"), title: dg_s("Toggle session scrollbar"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.toggle.thinking"), title: dg_s("Toggle thinking"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.toggle.exploration_grouping"), title: dg_s("Show tool calls individually"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
-    out.push(DgCommand { id: dg_s("session.verbosity.cycle"), title: dg_s("Verbosity: Low"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.half.page.down"), title: dg_s("Half page down"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+alt+d"), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.first"), title: dg_s("First message"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+g"), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.last"), title: dg_s("Last message"), group: dg_s("Session"), description: Option::None, shortcut: dg_s("ctrl+alt+g"), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.toggle.scrollbar"), title: dg_s("Toggle session scrollbar"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.toggle.thinking"), title: dg_s("Toggle thinking"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.toggle.exploration_grouping"), title: dg_s("Show tool calls individually"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: false, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
+    dg_push_command(&out, DgCommand { id: dg_s("session.verbosity.cycle"), title: dg_s("Verbosity: Low"), group: dg_s("Session"), description: Option::None, shortcut: dg_s(""), suggested: false, palette: true, enabled: true, bind_disabled: false, layer_mode: dg_s("base"), layer_priority: 0, layer_enabled: true, layer_target_active: true, key_only: false });
 }
 fn dg_default_commands() -> Vec<DgCommand> {
     let out: Vec<DgCommand> = Vec::new();
@@ -2095,7 +2115,7 @@ fn dg_free_model_cmp(ia: i64, a: &DgModelEntry, ib: i64, b: &DgModelEntry) -> i6
 fn dg_sort_free_models(models: &Vec<DgModelEntry>) -> Vec<DgModelEntry> {
     let idx: Vec<i64> = Vec::new();
     let i: i64 = 0;
-    while i < len(models) { idx.push(i); i = i + 1; }
+    while i < len(models) { dg_push_i64(&idx, i); i = i + 1; }
     let a: i64 = 1;
     while a < len(idx) {
         let cur: i64 = idx[a];
@@ -2109,7 +2129,7 @@ fn dg_sort_free_models(models: &Vec<DgModelEntry>) -> Vec<DgModelEntry> {
     }
     let out: Vec<DgModelEntry> = Vec::new();
     i = 0;
-    while i < len(idx) { out.push(models[idx[i]]); i = i + 1; }
+    while i < len(idx) { dg_push_modelentry(&out, models[idx[i]]); i = i + 1; }
     return out;
 }
 
@@ -2204,7 +2224,7 @@ fn dg_model_dialog_free(opts: &DgModelOpts, models: &Vec<DgModelEntry>) -> DgDia
     let options: Vec<DgItem> = Vec::new();
     let i: i64 = 0;
     while i < len(sorted) {
-        options.push(dg_model_item(&sorted[i], Option::None, Option::None, true));
+        dg_push_item(&options, dg_model_item(&sorted[i], Option::None, Option::None, true));
         i = i + 1;
     }
     let create_opts: DgCreateOpts = dg_create_opts();
@@ -2214,10 +2234,10 @@ fn dg_model_dialog_free(opts: &DgModelOpts, models: &Vec<DgModelEntry>) -> DgDia
     create_opts.flat = true;
     create_opts.description = Option::Some(dg_lit("Connect a provider for access to more models"));
     let actions: Vec<DgAction> = Vec::new();
-    actions.push(dg_action(dg_lit("connect provider"), dg_lit("ctrl+a")));
+    dg_push_action(&actions, dg_action(dg_lit("connect provider"), dg_lit("ctrl+a")));
     let fav_label: Str = dg_lit("favorite");
     if dg_model_is_current_favorite(models, opts.current) { fav_label = dg_lit("unfavorite"); };
-    actions.push(dg_action(fav_label, dg_lit("ctrl+f")));
+    dg_push_action(&actions, dg_action(fav_label, dg_lit("ctrl+f")));
     create_opts.footer_actions = actions;
     create_opts.footer_secondary = 1;
     return dg_create(create_opts, 1, dg_lit("Free models"), dg_lit("Search"), options);
@@ -2236,7 +2256,7 @@ while pass < 2 {
             let category: Str = model.provider_name;
             if !opts.connected { category = str_empty(); }
             else if free_group { category = dg_lit("Free"); };
-            options.push(dg_model_item(&model, Option::Some(category), Option::None, false));
+            dg_push_item(&options, dg_model_item(&model, Option::Some(category), Option::None, false));
         };
         i = i + 1;
     }
@@ -2251,13 +2271,13 @@ let recents: Vec<DgModelEntry> = Vec::new();
 let listed_idx: Vec<i64> = Vec::new();
 let i: i64 = 0;
 while i < len(models) {
-    if show_sections && models[i].favorite { favorites.push(models[i]); };
+    if show_sections && models[i].favorite { dg_push_modelentry(&favorites, models[i]); };
     let has_recent: bool = match models[i].recent_rank {
         Option::None => { false },
         Option::Some(v) => { true },
     };
-    if show_sections && !models[i].favorite && has_recent { recents.push(models[i]); };
-    if !show_sections || (!models[i].favorite && !has_recent) { listed_idx.push(i); };
+    if show_sections && !models[i].favorite && has_recent { dg_push_modelentry(&recents, models[i]); };
+    if !show_sections || (!models[i].favorite && !has_recent) { dg_push_i64(&listed_idx, i); };
     i = i + 1;
 }
 let favorites_sorted: Vec<DgModelEntry> = dg_sort_by_rank(favorites, true);
@@ -2276,12 +2296,12 @@ while a < len(listed_idx) {
 let options: Vec<DgItem> = Vec::new();
 i = 0;
 while i < len(favorites_sorted) {
-    options.push(dg_model_item(&favorites_sorted[i], Option::Some(dg_lit("Favorites")), Option::Some(favorites_sorted[i].provider_name), false));
+    dg_push_item(&options, dg_model_item(&favorites_sorted[i], Option::Some(dg_lit("Favorites")), Option::Some(favorites_sorted[i].provider_name), false));
     i = i + 1;
 }
 i = 0;
 while i < len(recents_sorted) {
-    options.push(dg_model_item(&recents_sorted[i], Option::Some(dg_lit("Recent")), Option::Some(recents_sorted[i].provider_name), false));
+    dg_push_item(&options, dg_model_item(&recents_sorted[i], Option::Some(dg_lit("Recent")), Option::Some(recents_sorted[i].provider_name), false));
     i = i + 1;
 }
 options = dg_model_listed_options(opts, models, &listed_idx, integration_none, options);
@@ -2313,13 +2333,13 @@ fn dg_model_dialog(opts: DgModelOpts, models: &Vec<DgModelEntry>) -> DgDialog {
     if opts.discovering { create_opts.empty_view = Option::Some(dg_lit("Loading models…")); };
     let actions: Vec<DgAction> = Vec::new();
     if opts.connected {
-        actions.push(dg_action(dg_lit("connect integration"), dg_lit("ctrl+a")));
+        dg_push_action(&actions, dg_action(dg_lit("connect integration"), dg_lit("ctrl+a")));
     } else {
-        actions.push(dg_action(dg_lit("view all integrations"), dg_lit("ctrl+a")));
+        dg_push_action(&actions, dg_action(dg_lit("view all integrations"), dg_lit("ctrl+a")));
     };
     let fav_label: Str = dg_lit("favorite");
     if dg_model_is_current_favorite(models, opts.current) { fav_label = dg_lit("unfavorite"); };
-    actions.push(dg_action(fav_label, dg_lit("ctrl+f")));
+    dg_push_action(&actions, dg_action(fav_label, dg_lit("ctrl+f")));
     create_opts.footer_actions = actions;
     create_opts.footer_secondary = 1;
     return dg_create(create_opts, 1, title, dg_lit("Search models"), options);
@@ -2336,7 +2356,7 @@ fn dg_agent_dialog(theme: Option<DgTheme>, color_enabled: Option<bool>, current:
     while i < len(agents) {
         let item: DgItem = dg_make_item(agents[i].id, agents[i].id);
         item.description = dg_clone_opt(agents[i].description);
-        options.push(item);
+        dg_push_item(&options, item);
         i = i + 1;
     }
     let create_opts: DgCreateOpts = dg_create_opts();
@@ -2533,7 +2553,7 @@ fn dg_session_slot(opts: &DgSessionOpts, sessions: &Vec<DgSessionEntry>, id: Str
             };
             j = j + 1;
         }
-        if exists { slots.push(pid); };
+        if exists { dg_push_str(&slots, pid); };
         i = i + 1;
     }
     i = 0;
@@ -2585,7 +2605,7 @@ while i < len(sessions) {
     let scoped: bool = opts.all_projects || dg_eq(session.directory, opts.directory)
         || (dg_len(opts.project_id) > 0 && dg_eq(session.project_id, opts.project_id));
     if !has_parent && !session.archived && scoped && dg_session_matches(query, &session) {
-        listed.push(session);
+        dg_push_sessionentry(&listed, session);
     };
     i = i + 1;
 }
@@ -2614,20 +2634,20 @@ while a < len(listed) {
 }
 let capped: Vec<DgSessionEntry> = Vec::new();
 i = 0;
-while i < len(listed) && i < 50 { capped.push(listed[i]); i = i + 1; }
+while i < len(listed) && i < 50 { dg_push_sessionentry(&capped, listed[i]); i = i + 1; }
 let final_listed: Vec<DgSessionEntry> = Vec::new();
 match exact {
     Option::Some(session) => {
-        final_listed.push(session);
+        dg_push_sessionentry(&final_listed, session);
         i = 0;
         while i < len(capped) {
-            if !dg_eq(capped[i].id, session.id) { final_listed.push(capped[i]); };
+            if !dg_eq(capped[i].id, session.id) { dg_push_sessionentry(&final_listed, capped[i]); };
             i = i + 1;
         }
     },
     Option::None => {
         i = 0;
-        while i < len(capped) { final_listed.push(capped[i]); i = i + 1; }
+        while i < len(capped) { dg_push_sessionentry(&final_listed, capped[i]); i = i + 1; }
     },
 };
     return final_listed;
@@ -2649,7 +2669,7 @@ if !opts.tabs_enabled {
                 Option::Some(p) => { true },
             };
             if dg_eq(s.id, pid) && !has_parent && !s.archived && dg_session_matches(query, &s) {
-                pinned_sessions.push(s);
+                dg_push_sessionentry(&pinned_sessions, s);
                 found = true;
             };
             j = j + 1;
@@ -2678,7 +2698,7 @@ fn dg_session_options(opts: &DgSessionOpts, sessions: &Vec<DgSessionEntry>) -> V
     let out: Vec<DgItem> = Vec::new();
     let i: i64 = 0;
     while i < len(pinned_sessions) {
-        out.push(dg_session_option(opts, sessions, dg_lit("Pinned"), &pinned_sessions[i]));
+        dg_push_item(&out, dg_session_option(opts, sessions, dg_lit("Pinned"), &pinned_sessions[i]));
         i = i + 1;
     }
     i = 0;
@@ -2691,7 +2711,7 @@ fn dg_session_options(opts: &DgSessionOpts, sessions: &Vec<DgSessionEntry>) -> V
         }
         if !is_pinned {
             let category: Str = dg_session_date_category(opts.now_ms, final_listed[i].updated_ms, opts.tz_offset_min);
-            out.push(dg_session_option(opts, sessions, category, &final_listed[i]));
+            dg_push_item(&out, dg_session_option(opts, sessions, category, &final_listed[i]));
         };
         i = i + 1;
     }
@@ -2733,15 +2753,15 @@ fn dg_session_dialog(opts: DgSessionDialogOpts, sessions: &Vec<DgSessionEntry>) 
     let options: Vec<DgItem> = dg_session_options(&session_opts, sessions);
     let actions: Vec<DgAction> = Vec::new();
     if opts.all_projects {
-        actions.push(dg_action(dg_lit("current directory"), dg_lit("ctrl+a")));
+        dg_push_action(&actions, dg_action(dg_lit("current directory"), dg_lit("ctrl+a")));
     } else {
-        actions.push(dg_action(dg_lit("all projects"), dg_lit("ctrl+a")));
+        dg_push_action(&actions, dg_action(dg_lit("all projects"), dg_lit("ctrl+a")));
     };
     if !opts.tabs_enabled {
-        actions.push(dg_action(dg_lit("pin/unpin"), dg_lit("ctrl+f")));
+        dg_push_action(&actions, dg_action(dg_lit("pin/unpin"), dg_lit("ctrl+f")));
     };
-    actions.push(dg_action(dg_lit("delete"), dg_lit("ctrl+d")));
-    actions.push(dg_action(dg_lit("rename"), dg_lit("ctrl+r")));
+    dg_push_action(&actions, dg_action(dg_lit("delete"), dg_lit("ctrl+d")));
+    dg_push_action(&actions, dg_action(dg_lit("rename"), dg_lit("ctrl+r")));
     let query: Str = dg_trim(opts.filter);
     let message: Str = dg_lit("No sessions available");
     let message_error: bool = false;
@@ -2890,7 +2910,7 @@ fn dg_kb_normalize_key(key_in: Str) -> Str {
     };
     if dg_len(key) == 1 && dg_byte(key, 0) >= 65 && dg_byte(key, 0) <= 90 {
         let out: Vec<u8> = Vec::new();
-        out.push((dg_byte(key, 0) + 32) as u8);
+        dg_push_u8(&out, (dg_byte(key, 0) + 32) as u8);
         return str_cat(dg_lit("shift+"), str_from_vec(out));
     };
     if dg_eq(key, dg_lit("shift+?")) || dg_eq(key, dg_lit("shift+/")) {
@@ -2927,7 +2947,7 @@ fn dg_kb_matches(bindings: &Vec<DgBinding>, name: Str, key: Str) -> bool {
 fn dg_clone_item(item: &DgItem) -> DgItem {
     let details: Vec<Str> = Vec::new();
     let i: i64 = 0;
-    while i < len(item.details) { details.push(item.details[i]); i = i + 1; }
+    while i < len(item.details) { dg_push_str(&details, item.details[i]); i = i + 1; }
     return DgItem {
         value: item.value,
         title: item.title,
@@ -2954,13 +2974,13 @@ fn dg_clone_item(item: &DgItem) -> DgItem {
 fn dg_clone_dialog(state: &DgDialog) -> DgDialog {
     let options: Vec<DgItem> = Vec::new();
     let i: i64 = 0;
-    while i < len(state.options) { options.push(dg_clone_item(&state.options[i])); i = i + 1; }
+    while i < len(state.options) { dg_push_item(&options, dg_clone_item(&state.options[i])); i = i + 1; }
     let actions: Vec<DgAction> = Vec::new();
     i = 0;
-    while i < len(state.footer_actions) { actions.push(state.footer_actions[i]); i = i + 1; }
+    while i < len(state.footer_actions) { dg_push_action(&actions, state.footer_actions[i]); i = i + 1; }
     let buttons: Vec<Str> = Vec::new();
     i = 0;
-    while i < len(state.buttons) { buttons.push(state.buttons[i]); i = i + 1; }
+    while i < len(state.buttons) { dg_push_str(&buttons, state.buttons[i]); i = i + 1; }
     return DgDialog {
         kind: state.kind,
         title: state.title,
@@ -3110,13 +3130,13 @@ fn dg_step_fallback(state: &DgDialog, key: DgKey) -> DgStep {
 
 fn dg_bound_name(bindings: &Vec<DgBinding>, key_string: Option<Str>) -> Str {
     let names: Vec<Str> = Vec::new();
-    names.push(dg_lit("dialog.select.prev"));
-    names.push(dg_lit("dialog.select.next"));
-    names.push(dg_lit("dialog.select.page_up"));
-    names.push(dg_lit("dialog.select.page_down"));
-    names.push(dg_lit("dialog.select.home"));
-    names.push(dg_lit("dialog.select.end"));
-    names.push(dg_lit("dialog.select.submit"));
+    dg_push_str(&names, dg_lit("dialog.select.prev"));
+    dg_push_str(&names, dg_lit("dialog.select.next"));
+    dg_push_str(&names, dg_lit("dialog.select.page_up"));
+    dg_push_str(&names, dg_lit("dialog.select.page_down"));
+    dg_push_str(&names, dg_lit("dialog.select.home"));
+    dg_push_str(&names, dg_lit("dialog.select.end"));
+    dg_push_str(&names, dg_lit("dialog.select.submit"));
     match key_string {
         Option::Some(ks) => {
             let i: i64 = 0;
@@ -3185,22 +3205,22 @@ struct DgGlobalStep {
 
 fn dg_leader_commands() -> Vec<DgAction> {
     let out: Vec<DgAction> = Vec::new();
-    out.push(dg_action(dg_lit("q"), dg_lit("app.exit")));
-    out.push(dg_action(dg_lit("n"), dg_lit("session.new")));
-    out.push(dg_action(dg_lit("l"), dg_lit("session.list")));
-    out.push(dg_action(dg_lit("m"), dg_lit("model.list")));
-    out.push(dg_action(dg_lit("a"), dg_lit("agent.list")));
-    out.push(dg_action(dg_lit("b"), dg_lit("session.sidebar.toggle")));
-    out.push(dg_action(dg_lit("s"), dg_lit("opencode.status")));
-    out.push(dg_action(dg_lit("x"), dg_lit("session.export")));
-    out.push(dg_action(dg_lit("g"), dg_lit("session.timeline")));
-    out.push(dg_action(dg_lit("c"), dg_lit("session.compact")));
-    out.push(dg_action(dg_lit("u"), dg_lit("session.undo")));
-    out.push(dg_action(dg_lit("r"), dg_lit("session.redo")));
-    out.push(dg_action(dg_lit("e"), dg_lit("prompt.editor")));
-    out.push(dg_action(dg_lit("t"), dg_lit("terminal.toggle")));
-    out.push(dg_action(dg_lit("f"), dg_lit("session.find")));
-    out.push(dg_action(dg_lit("y"), dg_lit("messages.copy")));
+    dg_push_action(&out, dg_action(dg_lit("q"), dg_lit("app.exit")));
+    dg_push_action(&out, dg_action(dg_lit("n"), dg_lit("session.new")));
+    dg_push_action(&out, dg_action(dg_lit("l"), dg_lit("session.list")));
+    dg_push_action(&out, dg_action(dg_lit("m"), dg_lit("model.list")));
+    dg_push_action(&out, dg_action(dg_lit("a"), dg_lit("agent.list")));
+    dg_push_action(&out, dg_action(dg_lit("b"), dg_lit("session.sidebar.toggle")));
+    dg_push_action(&out, dg_action(dg_lit("s"), dg_lit("opencode.status")));
+    dg_push_action(&out, dg_action(dg_lit("x"), dg_lit("session.export")));
+    dg_push_action(&out, dg_action(dg_lit("g"), dg_lit("session.timeline")));
+    dg_push_action(&out, dg_action(dg_lit("c"), dg_lit("session.compact")));
+    dg_push_action(&out, dg_action(dg_lit("u"), dg_lit("session.undo")));
+    dg_push_action(&out, dg_action(dg_lit("r"), dg_lit("session.redo")));
+    dg_push_action(&out, dg_action(dg_lit("e"), dg_lit("prompt.editor")));
+    dg_push_action(&out, dg_action(dg_lit("t"), dg_lit("terminal.toggle")));
+    dg_push_action(&out, dg_action(dg_lit("f"), dg_lit("session.find")));
+    dg_push_action(&out, dg_action(dg_lit("y"), dg_lit("messages.copy")));
     return out;
 }
 
@@ -3269,7 +3289,7 @@ fn dg_group_items(options: &Vec<DgItem>, category: Str) -> Vec<DgItem> {
     let k: i64 = 0;
     while k < len(options) {
         if dg_eq(dg_opt_value(options[k].category, str_empty()), category) {
-            items.push(dg_clone_item(&options[k]));
+            dg_push_item(&items, dg_clone_item(&options[k]));
         };
         k = k + 1;
     }
@@ -3280,20 +3300,20 @@ fn dg_grouped(state: &DgDialog) -> Vec<DgGroup> {
     let options: Vec<DgItem> = dg_visible_options(state);
     if state.flat && dg_len(state.filter) > 0 {
         let out: Vec<DgGroup> = Vec::new();
-        out.push(DgGroup { category: str_empty(), items: options });
+        dg_push_group(&out, DgGroup { category: str_empty(), items: options });
         return out;
     };
     let order: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(options) {
         let category: Str = dg_opt_value(options[i].category, str_empty());
-        if !dg_strs_contains(&order, category) { order.push(category); };
+        if !dg_strs_contains(&order, category) { dg_push_str(&order, category); };
         i = i + 1;
     }
     let out: Vec<DgGroup> = Vec::new();
     let c: i64 = 0;
     while c < len(order) {
-        out.push(DgGroup { category: order[c], items: dg_group_items(&options, order[c]) });
+        dg_push_group(&out, DgGroup { category: order[c], items: dg_group_items(&options, order[c]) });
         c = c + 1;
     }
     return out;
@@ -3360,7 +3380,7 @@ fn dg_entry_detail(detail: Str) -> DgEntry {
 fn dg_entries_details(out: &Vec<DgEntry>, details: &Vec<Str>) {
     let d: i64 = 0;
     while d < len(details) {
-        out.push(dg_entry_detail(details[d]));
+        dg_push_entry(&out, dg_entry_detail(details[d]));
         d = d + 1;
     }
 }
@@ -3368,15 +3388,15 @@ fn dg_entries_details(out: &Vec<DgEntry>, details: &Vec<Str>) {
 fn dg_entries_group(out: &Vec<DgEntry>, group: &DgGroup, first: bool, index_in: i64) {
     let index: i64 = index_in;
     if dg_len(group.category) > 0 {
-        out.push(dg_entry_category(group.category, first));
+        dg_push_entry(&out, dg_entry_category(group.category, first));
     };
     let k: i64 = 0;
     while k < len(group.items) {
         let item: DgItem = dg_clone_item(&group.items[k]);
         let details: Vec<Str> = Vec::new();
         let d: i64 = 0;
-        while d < len(item.details) { details.push(item.details[d]); d = d + 1; }
-        out.push(DgEntry { kind: 1, category: str_empty(), first: false, index: index, item: item, detail: str_empty() });
+        while d < len(item.details) { dg_push_str(&details, item.details[d]); d = d + 1; }
+        dg_push_entry(&out, DgEntry { kind: 1, category: str_empty(), first: false, index: index, item: item, detail: str_empty() });
         index = index + 1;
         dg_entries_details(&out, &details);
         k = k + 1;
@@ -3823,8 +3843,8 @@ fn dg_dialog_line(ctx: &DgRenderCtx, segments: &Vec<DgSeg>) -> Str {
 fn dg_inset_line(ctx: &DgRenderCtx, inset: i64, text: Str, fg: DgColor, bold: bool) -> Str {
     let visible: Str = dg_truncate(ctx.box_width - inset * 2, text);
     let segments: Vec<DgSeg> = Vec::new();
-    segments.push(DgSeg { w: inset, text: dg_rstyle(ctx, Option::None, Option::Some(ctx.bg), false, dg_spaces(inset)) });
-    segments.push(DgSeg { w: dg_text_width(visible), text: dg_rstyle(ctx, Option::Some(fg), Option::Some(ctx.bg), bold, visible) });
+    dg_push_seg(&segments, DgSeg { w: inset, text: dg_rstyle(ctx, Option::None, Option::Some(ctx.bg), false, dg_spaces(inset)) });
+    dg_push_seg(&segments, DgSeg { w: dg_text_width(visible), text: dg_rstyle(ctx, Option::Some(fg), Option::Some(ctx.bg), bold, visible) });
     return dg_dialog_line(ctx, &segments);
 }
 
@@ -3838,10 +3858,10 @@ fn dg_render_header(ctx: &DgRenderCtx, state: &DgDialog) -> Str {
     let shown: Str = dg_truncate(dg_max_i64(0, inner - 4), search_visible);
     let gap: i64 = dg_max_i64(1, inner - dg_text_width(shown) - 3);
     let segments: Vec<DgSeg> = Vec::new();
-    segments.push(DgSeg { w: dg_dialog_list_inset(), text: dg_rstyle(ctx, Option::None, Option::Some(ctx.bg), false, dg_spaces(dg_dialog_list_inset())) });
-    segments.push(DgSeg { w: dg_text_width(shown), text: dg_rstyle(ctx, Option::Some(search_fg), Option::Some(ctx.bg), false, shown) });
-    segments.push(DgSeg { w: gap, text: dg_rstyle(ctx, Option::None, Option::Some(ctx.bg), false, dg_spaces(gap)) });
-    segments.push(DgSeg { w: 3, text: dg_rstyle(ctx, Option::Some(theme.text_muted), Option::Some(ctx.bg), false, dg_lit("esc")) });
+    dg_push_seg(&segments, DgSeg { w: dg_dialog_list_inset(), text: dg_rstyle(ctx, Option::None, Option::Some(ctx.bg), false, dg_spaces(dg_dialog_list_inset())) });
+    dg_push_seg(&segments, DgSeg { w: dg_text_width(shown), text: dg_rstyle(ctx, Option::Some(search_fg), Option::Some(ctx.bg), false, shown) });
+    dg_push_seg(&segments, DgSeg { w: gap, text: dg_rstyle(ctx, Option::None, Option::Some(ctx.bg), false, dg_spaces(gap)) });
+    dg_push_seg(&segments, DgSeg { w: 3, text: dg_rstyle(ctx, Option::Some(theme.text_muted), Option::Some(ctx.bg), false, dg_lit("esc")) });
     return dg_dialog_line(ctx, &segments);
 }
 
@@ -3887,14 +3907,14 @@ fn dg_render_row(ctx: &DgRenderCtx, state: &DgDialog, index: i64, item: &DgItem)
     let used: i64 = title_col + dg_text_width(title_visible) + dg_text_width(description_visible);
     let gap: i64 = dg_max_i64(0, ctx.box_width - dg_dialog_list_inset() - dg_text_width(footer_text) - used);
     let segments: Vec<DgSeg> = Vec::new();
-    segments.push(DgSeg { w: 1, text: dg_rstyle(ctx, Option::Some(theme.text_formfield_focused), Option::Some(row_bg), false, bar) });
-    segments.push(DgSeg { w: 1, text: dg_rstyle(ctx, Option::None, Option::Some(row_bg), false, dg_lit(" ")) });
-    segments.push(DgSeg { w: 1, text: dg_rstyle(ctx, Option::Some(theme.text_formfield_selected), Option::Some(row_bg), false, marker) });
-    segments.push(DgSeg { w: 1, text: dg_rstyle(ctx, Option::None, Option::Some(row_bg), false, dg_lit(" ")) });
-    segments.push(DgSeg { w: dg_text_width(title_visible), text: dg_rstyle(ctx, Option::Some(title_fg), Option::Some(row_bg), active && !state.new_designs, title_visible) });
-    segments.push(DgSeg { w: dg_text_width(description_visible), text: dg_rstyle(ctx, Option::Some(secondary_fg), Option::Some(row_bg), false, description_visible) });
-    segments.push(DgSeg { w: gap, text: dg_rstyle(ctx, Option::None, Option::Some(row_bg), false, dg_spaces(gap)) });
-    segments.push(DgSeg { w: dg_text_width(footer_text), text: dg_rstyle(ctx, Option::Some(footer_fg), Option::Some(row_bg), false, footer_text) });
+    dg_push_seg(&segments, DgSeg { w: 1, text: dg_rstyle(ctx, Option::Some(theme.text_formfield_focused), Option::Some(row_bg), false, bar) });
+    dg_push_seg(&segments, DgSeg { w: 1, text: dg_rstyle(ctx, Option::None, Option::Some(row_bg), false, dg_lit(" ")) });
+    dg_push_seg(&segments, DgSeg { w: 1, text: dg_rstyle(ctx, Option::Some(theme.text_formfield_selected), Option::Some(row_bg), false, marker) });
+    dg_push_seg(&segments, DgSeg { w: 1, text: dg_rstyle(ctx, Option::None, Option::Some(row_bg), false, dg_lit(" ")) });
+    dg_push_seg(&segments, DgSeg { w: dg_text_width(title_visible), text: dg_rstyle(ctx, Option::Some(title_fg), Option::Some(row_bg), active && !state.new_designs, title_visible) });
+    dg_push_seg(&segments, DgSeg { w: dg_text_width(description_visible), text: dg_rstyle(ctx, Option::Some(secondary_fg), Option::Some(row_bg), false, description_visible) });
+    dg_push_seg(&segments, DgSeg { w: gap, text: dg_rstyle(ctx, Option::None, Option::Some(row_bg), false, dg_spaces(gap)) });
+    dg_push_seg(&segments, DgSeg { w: dg_text_width(footer_text), text: dg_rstyle(ctx, Option::Some(footer_fg), Option::Some(row_bg), false, footer_text) });
     return dg_dialog_line(ctx, &segments);
 }
 
@@ -3905,7 +3925,7 @@ fn dg_render_list_lines(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
     if len(options) == 0 {
         let fg: DgColor = state.theme.text_muted;
         if state.empty_error { fg = state.theme.text_feedback_error_base; };
-        out.push(dg_inset_line(ctx, dg_dialog_list_inset(), dg_empty_message(state), fg, false));
+        dg_push_str(&out, dg_inset_line(ctx, dg_dialog_list_inset(), dg_empty_message(state), fg, false));
         return out;
     };
     let groups: Vec<DgGroup> = dg_grouped(state);
@@ -3913,19 +3933,19 @@ fn dg_render_list_lines(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
     let g: i64 = 0;
     while g < len(groups) {
         if dg_len(groups[g].category) > 0 {
-            out.push(dg_inset_line(ctx, dg_dialog_list_inset(), groups[g].category, state.theme.text_muted, true));
+            dg_push_str(&out, dg_inset_line(ctx, dg_dialog_list_inset(), groups[g].category, state.theme.text_muted, true));
             // Blank separator after a non-first category header:
             // lib/tui_dialog.ml builds header_lines as
             // [blank; header] but its rev_append fold emits
             // [header; blank] before the group's rows.
             if index != 0 {
                 let empty: Vec<DgSeg> = Vec::new();
-                out.push(dg_dialog_line(ctx, &empty));
+                dg_push_str(&out, dg_dialog_line(ctx, &empty));
             };
         };
         let k: i64 = 0;
         while k < len(groups[g].items) {
-            out.push(dg_render_row(ctx, state, index, &groups[g].items[k]));
+            dg_push_str(&out, dg_render_row(ctx, state, index, &groups[g].items[k]));
             index = index + 1;
             k = k + 1;
         }
@@ -3939,7 +3959,7 @@ fn dg_render_footer_buttons(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     if !ctx.tight {
         let empty: Vec<DgSeg> = Vec::new();
-        out.push(dg_dialog_line(ctx, &empty));
+        dg_push_str(&out, dg_dialog_line(ctx, &empty));
     };
     let rendered: Str = str_empty();
     let visible: i64 = 0;
@@ -3959,9 +3979,9 @@ fn dg_render_footer_buttons(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
     }
     let pad_w: i64 = dg_max_i64(0, ctx.box_width - dg_dialog_list_inset() - visible);
     let segments: Vec<DgSeg> = Vec::new();
-    segments.push(DgSeg { w: pad_w, text: dg_rstyle(ctx, Option::None, Option::Some(ctx.bg), false, dg_spaces(pad_w)) });
-    segments.push(DgSeg { w: visible, text: rendered });
-    out.push(dg_dialog_line(ctx, &segments));
+    dg_push_seg(&segments, DgSeg { w: pad_w, text: dg_rstyle(ctx, Option::None, Option::Some(ctx.bg), false, dg_spaces(pad_w)) });
+    dg_push_seg(&segments, DgSeg { w: visible, text: rendered });
+    dg_push_str(&out, dg_dialog_line(ctx, &segments));
     return out;
 }
 
@@ -3978,7 +3998,7 @@ fn dg_render_footer_actions(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
     if state.new_designs { pad = 1; };
     if !ctx.tight {
         let empty: Vec<DgSeg> = Vec::new();
-        out.push(dg_dialog_line(ctx, &empty));
+        dg_push_str(&out, dg_dialog_line(ctx, &empty));
     };
     let row: i64 = 0;
     while row < rows {
@@ -3986,7 +4006,7 @@ fn dg_render_footer_actions(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
         let row_cells: Vec<DgFooterCell> = Vec::new();
         i = 0;
         while i < len(cells) {
-            if cells[i].row == row { row_cells.push(cells[i]); };
+            if cells[i].row == row { dg_push_footercell(&row_cells, cells[i]); };
             i = i + 1;
         }
         let a: i64 = 1;
@@ -4013,8 +4033,8 @@ fn dg_render_footer_actions(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
                 label = str_cat(label, dg_rstyle(ctx, Option::Some(theme.text_muted), Option::Some(band_bg), false, str_cat(dg_lit(" "), action.key)));
             };
             label = str_cat(label, dg_rstyle(ctx, Option::None, Option::Some(band_bg), false, dg_spaces(pad)));
-            segments.push(DgSeg { w: gap, text: dg_rstyle(ctx, Option::None, Option::Some(band_bg), false, dg_spaces(gap)) });
-            segments.push(DgSeg { w: cell.w, text: label });
+            dg_push_seg(&segments, DgSeg { w: gap, text: dg_rstyle(ctx, Option::None, Option::Some(band_bg), false, dg_spaces(gap)) });
+            dg_push_seg(&segments, DgSeg { w: cell.w, text: label });
             cursor = cell.x + cell.w;
             i = i + 1;
         }
@@ -4026,7 +4046,7 @@ fn dg_render_footer_actions(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
             visible = visible + segments[i].w;
             i = i + 1;
         }
-        out.push(str_cat(dg_spaces(ctx.left),
+        dg_push_str(&out, str_cat(dg_spaces(ctx.left),
             str_cat(rendered,
             str_cat(dg_rstyle(ctx, Option::None, Option::Some(band_bg), false, dg_spaces(dg_max_i64(0, ctx.box_width - visible))),
             dg_spaces(dg_max_i64(0, ctx.width - ctx.left - ctx.box_width))))));
@@ -4045,9 +4065,9 @@ fn dg_render_footer_lines(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
                 let out: Vec<Str> = Vec::new();
                 if !ctx.tight {
                     let empty: Vec<DgSeg> = Vec::new();
-                    out.push(dg_dialog_line(ctx, &empty));
+                    dg_push_str(&out, dg_dialog_line(ctx, &empty));
                 };
-                out.push(dg_inset_line(ctx, dg_dialog_list_inset(), footer, state.theme.text_muted, false));
+                dg_push_str(&out, dg_inset_line(ctx, dg_dialog_list_inset(), footer, state.theme.text_muted, false));
                 return out;
             },
             Option::None => { return Vec::new(); },
@@ -4059,25 +4079,25 @@ fn dg_render_footer_lines(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
 fn dg_render_body_lines(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     if dg_search_in_title(state) { return out; };
-    out.push(dg_inset_line(ctx, dg_dialog_list_inset(), state.title, state.theme.text_base, !state.new_designs));
+    dg_push_str(&out, dg_inset_line(ctx, dg_dialog_list_inset(), state.title, state.theme.text_base, !state.new_designs));
     if state.new_designs {
         match state.description {
             Option::Some(text) => {
-                out.push(dg_inset_line(ctx, dg_dialog_list_inset(), text, state.theme.text_muted, false));
+                dg_push_str(&out, dg_inset_line(ctx, dg_dialog_list_inset(), text, state.theme.text_muted, false));
             },
             Option::None => {},
         };
     };
     if state.render_filter {
         let empty: Vec<DgSeg> = Vec::new();
-        out.push(dg_dialog_line(ctx, &empty));
+        dg_push_str(&out, dg_dialog_line(ctx, &empty));
         let shown: Str = state.filter;
         let fg: DgColor = state.theme.text_base;
         if dg_len(state.filter) == 0 {
             shown = state.title_placeholder;
             fg = state.theme.text_muted;
         };
-        out.push(dg_inset_line(ctx, dg_dialog_list_inset(), shown, fg, false));
+        dg_push_str(&out, dg_inset_line(ctx, dg_dialog_list_inset(), shown, fg, false));
     };
     return out;
 }
@@ -4108,12 +4128,12 @@ fn dg_render_lines(color: Option<bool>, width_in: i64, height_in: i64, state: &D
     let list_lines: Vec<Str> = Vec::new();
     if state.hide_list {
         let i: i64 = 0;
-        while i < len(list_lines_all) { list_lines.push(list_lines_all[i]); i = i + 1; }
+        while i < len(list_lines_all) { dg_push_str(&list_lines, list_lines_all[i]); i = i + 1; }
     } else {
         let i: i64 = 0;
         while i < len(list_lines_all) {
             if i >= lay.scroll_offset && i < lay.scroll_offset + lay.list_height {
-                list_lines.push(list_lines_all[i]);
+                dg_push_str(&list_lines, list_lines_all[i]);
             };
             i = i + 1;
         }
@@ -4121,49 +4141,49 @@ fn dg_render_lines(color: Option<bool>, width_in: i64, height_in: i64, state: &D
         i = 0;
         while i < pad_count {
             let empty: Vec<DgSeg> = Vec::new();
-            list_lines.push(dg_dialog_line(&ctx, &empty));
+            dg_push_str(&list_lines, dg_dialog_line(&ctx, &empty));
             i = i + 1;
         }
     };
     let footer_lines: Vec<Str> = dg_render_footer_lines(&ctx, state);
     let dialog: Vec<Str> = Vec::new();
     let empty_segs: Vec<DgSeg> = Vec::new();
-    if !lay.tight { dialog.push(dg_dialog_line(&ctx, &empty_segs)); };
+    if !lay.tight { dg_push_str(&dialog, dg_dialog_line(&ctx, &empty_segs)); };
     if dg_search_in_title(state) {
-        dialog.push(dg_render_header(&ctx, state));
+        dg_push_str(&dialog, dg_render_header(&ctx, state));
     } else {
         let body: Vec<Str> = dg_render_body_lines(&ctx, state);
         let i: i64 = 0;
-        while i < len(body) { dialog.push(body[i]); i = i + 1; }
+        while i < len(body) { dg_push_str(&dialog, body[i]); i = i + 1; }
     };
-    if !lay.tight { dialog.push(dg_dialog_line(&ctx, &empty_segs)); };
+    if !lay.tight { dg_push_str(&dialog, dg_dialog_line(&ctx, &empty_segs)); };
     let i: i64 = 0;
-    while i < len(list_lines) { dialog.push(list_lines[i]); i = i + 1; }
+    while i < len(list_lines) { dg_push_str(&dialog, list_lines[i]); i = i + 1; }
     i = 0;
-    while i < len(footer_lines) { dialog.push(footer_lines[i]); i = i + 1; }
-    if !lay.tight { dialog.push(dg_dialog_line(&ctx, &empty_segs)); };
+    while i < len(footer_lines) { dg_push_str(&dialog, footer_lines[i]); i = i + 1; }
+    if !lay.tight { dg_push_str(&dialog, dg_dialog_line(&ctx, &empty_segs)); };
     let dialog_capped: Vec<Str> = Vec::new();
     i = 0;
     while i < len(dialog) {
         if len(dialog) > height - top {
-            if i < height - top { dialog_capped.push(dialog[i]); };
+            if i < height - top { dg_push_str(&dialog_capped, dialog[i]); };
         } else {
-            dialog_capped.push(dialog[i]);
+            dg_push_str(&dialog_capped, dialog[i]);
         };
         i = i + 1;
     }
     let lines: Vec<Str> = Vec::new();
     i = 0;
-    while i < top { lines.push(blank_backdrop); i = i + 1; }
+    while i < top { dg_push_str(&lines, blank_backdrop); i = i + 1; }
     i = 0;
-    while i < len(dialog_capped) { lines.push(dialog_capped[i]); i = i + 1; }
+    while i < len(dialog_capped) { dg_push_str(&lines, dialog_capped[i]); i = i + 1; }
     if len(lines) > height {
         let capped: Vec<Str> = Vec::new();
         i = 0;
-        while i < height { capped.push(lines[i]); i = i + 1; }
+        while i < height { dg_push_str(&capped, lines[i]); i = i + 1; }
         return capped;
     };
-    while len(lines) < height { lines.push(blank_backdrop); }
+    while len(lines) < height { dg_push_str(&lines, blank_backdrop); }
     return lines;
 }
 
@@ -4220,7 +4240,7 @@ fn dg_fz_codepoints(s: Str) -> Vec<i64> {
     let n: i64 = dg_len(s);
     while i < n {
         let decoded: DgFzDecode = dg_fz_decode(s, i);
-        out.push(decoded.cp);
+        dg_push_i64(&out, decoded.cp);
         i = i + decoded.step;
     }
     return out;
@@ -4229,21 +4249,21 @@ fn dg_fz_codepoints(s: Str) -> Vec<i64> {
 fn dg_fz_encode_cp(cp: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     if cp < 128 {
-        out.push(cp as u8);
+        dg_push_u8(&out, cp as u8);
     } else {
         if cp < 2048 {
-            out.push((192 | (cp >> 6)) as u8);
-            out.push((128 | (cp & 63)) as u8);
+            dg_push_u8(&out, (192 | (cp >> 6)) as u8);
+            dg_push_u8(&out, (128 | (cp & 63)) as u8);
         } else {
             if cp < 65536 {
-                out.push((224 | (cp >> 12)) as u8);
-                out.push((128 | ((cp >> 6) & 63)) as u8);
-                out.push((128 | (cp & 63)) as u8);
+                dg_push_u8(&out, (224 | (cp >> 12)) as u8);
+                dg_push_u8(&out, (128 | ((cp >> 6) & 63)) as u8);
+                dg_push_u8(&out, (128 | (cp & 63)) as u8);
             } else {
-                out.push((240 | (cp >> 18)) as u8);
-                out.push((128 | ((cp >> 12) & 63)) as u8);
-                out.push((128 | ((cp >> 6) & 63)) as u8);
-                out.push((128 | (cp & 63)) as u8);
+                dg_push_u8(&out, (240 | (cp >> 18)) as u8);
+                dg_push_u8(&out, (128 | ((cp >> 12) & 63)) as u8);
+                dg_push_u8(&out, (128 | ((cp >> 6) & 63)) as u8);
+                dg_push_u8(&out, (128 | (cp & 63)) as u8);
             };
         };
     };
@@ -4259,23 +4279,23 @@ fn dg_fz_is_js_whitespace(cp: i64) -> bool {
 
 fn dg_fz_lowercase_cp(cp: i64) -> Vec<i64> {
     let out: Vec<i64> = Vec::new();
-    if cp >= 65 && cp <= 90 { out.push(cp + 32); return out; };
-    if cp == 304 { out.push(105); out.push(775); return out; };
-    if cp >= 192 && cp <= 222 && cp != 215 { out.push(cp + 32); return out; };
-    if cp >= 256 && cp <= 303 && cp % 2 == 0 { out.push(cp + 1); return out; };
-    if cp >= 306 && cp <= 311 && cp % 2 == 0 { out.push(cp + 1); return out; };
-    if cp >= 313 && cp <= 328 && cp % 2 == 1 { out.push(cp + 1); return out; };
-    if cp >= 330 && cp <= 375 && cp % 2 == 0 { out.push(cp + 1); return out; };
-    if cp == 376 { out.push(255); return out; };
-    if cp >= 377 && cp <= 382 && cp % 2 == 1 { out.push(cp + 1); return out; };
-    if cp >= 913 && cp <= 929 { out.push(cp + 32); return out; };
-    if cp >= 931 && cp <= 939 { out.push(cp + 32); return out; };
-    if cp >= 1024 && cp <= 1039 { out.push(cp + 80); return out; };
-    if cp >= 1040 && cp <= 1071 { out.push(cp + 32); return out; };
-    if cp >= 65313 && cp <= 65338 { out.push(cp + 32); return out; };
-    if cp == 8490 { out.push(107); return out; };
-    if cp == 8491 { out.push(229); return out; };
-    out.push(cp);
+    if cp >= 65 && cp <= 90 { dg_push_i64(&out, cp + 32); return out; };
+    if cp == 304 { dg_push_i64(&out, 105); dg_push_i64(&out, 775); return out; };
+    if cp >= 192 && cp <= 222 && cp != 215 { dg_push_i64(&out, cp + 32); return out; };
+    if cp >= 256 && cp <= 303 && cp % 2 == 0 { dg_push_i64(&out, cp + 1); return out; };
+    if cp >= 306 && cp <= 311 && cp % 2 == 0 { dg_push_i64(&out, cp + 1); return out; };
+    if cp >= 313 && cp <= 328 && cp % 2 == 1 { dg_push_i64(&out, cp + 1); return out; };
+    if cp >= 330 && cp <= 375 && cp % 2 == 0 { dg_push_i64(&out, cp + 1); return out; };
+    if cp == 376 { dg_push_i64(&out, 255); return out; };
+    if cp >= 377 && cp <= 382 && cp % 2 == 1 { dg_push_i64(&out, cp + 1); return out; };
+    if cp >= 913 && cp <= 929 { dg_push_i64(&out, cp + 32); return out; };
+    if cp >= 931 && cp <= 939 { dg_push_i64(&out, cp + 32); return out; };
+    if cp >= 1024 && cp <= 1039 { dg_push_i64(&out, cp + 80); return out; };
+    if cp >= 1040 && cp <= 1071 { dg_push_i64(&out, cp + 32); return out; };
+    if cp >= 65313 && cp <= 65338 { dg_push_i64(&out, cp + 32); return out; };
+    if cp == 8490 { dg_push_i64(&out, 107); return out; };
+    if cp == 8491 { dg_push_i64(&out, 229); return out; };
+    dg_push_i64(&out, cp);
     return out;
 }
 
@@ -4318,11 +4338,11 @@ fn dg_fz_utf16_units(cps: &Vec<i64>) -> Vec<i64> {
     while i < len(cps) {
         let cp: i64 = cps[i];
         if cp < 65536 {
-            out.push(cp);
+            dg_push_i64(&out, cp);
         } else {
             let v: i64 = cp - 65536;
-            out.push(55296 | (v >> 10));
-            out.push(56320 | (v & 1023));
+            dg_push_i64(&out, 55296 | (v >> 10));
+            dg_push_i64(&out, 56320 | (v & 1023));
         };
         i = i + 1;
     }
@@ -4338,7 +4358,7 @@ fn dg_fz_lower_units(table: &DgAccentTable, text: Str) -> Vec<i64> {
         let parts: Vec<i64> = dg_fz_lowercase_cp(cps[i]);
         let j: i64 = 0;
         while j < len(parts) {
-            lowered.push(parts[j]);
+            dg_push_i64(&lowered, parts[j]);
             j = j + 1;
         }
         i = i + 1;
@@ -4398,7 +4418,7 @@ fn dg_fz_split_js_whitespace(s: Str) -> Vec<Str> {
     while i < len(cps) {
         if dg_fz_is_js_whitespace(cps[i]) {
             if dg_len(current) > 0 {
-                words.push(current);
+                dg_push_str(&words, current);
                 current = dg_lit("");
             };
         } else {
@@ -4406,7 +4426,7 @@ fn dg_fz_split_js_whitespace(s: Str) -> Vec<Str> {
         };
         i = i + 1;
     }
-    if dg_len(current) > 0 { words.push(current); };
+    if dg_len(current) > 0 { dg_push_str(&words, current); };
     return words;
 }
 
@@ -4431,8 +4451,8 @@ fn dg_fz_prepare_search(table: &DgAccentTable, text: Str) -> DgFzSearch {
         let i: i64 = 0;
         while i < len(words) {
             if !dg_eq(words[i], dg_lit("")) && !dg_strs_contains(&seen, words[i]) {
-                seen.push(words[i]);
-                spaces.push(DgFzWord { lower: dg_fz_lower_units(table, words[i]) });
+                dg_push_str(&seen, words[i]);
+                dg_push_fzword(&spaces, DgFzWord { lower: dg_fz_lower_units(table, words[i]) });
             };
             i = i + 1;
         }
@@ -4453,7 +4473,7 @@ fn dg_fz_next_beginnings(table: &DgAccentTable, target: Str) -> Vec<i64> {
         let upper: bool = code >= 65 && code <= 90;
         let alnum: bool = upper || (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
         if (upper && !was_upper) || !was_alnum || !alnum {
-            beginnings.push(i);
+            dg_push_i64(&beginnings, i);
         };
         was_upper = upper;
         was_alnum = alnum;
@@ -4462,7 +4482,7 @@ fn dg_fz_next_beginnings(table: &DgAccentTable, target: Str) -> Vec<i64> {
     let next: Vec<i64> = Vec::new();
     let n: i64 = len(codes);
     let k: i64 = 0;
-    while k < n { next.push(0); k = k + 1; };
+    while k < n { dg_push_i64(&next, 0); k = k + 1; };
     let last_i: i64 = 0;
     let has_current: bool = len(beginnings) > 0;
     let current: i64 = 0;
@@ -4568,7 +4588,7 @@ fn dg_fz_single_strict(search: &Vec<i64>, codes: &Vec<i64>, next: &Vec<i64>, sim
     let target_len: i64 = len(codes);
     let strict: Vec<i64> = Vec::new();
     let k: i64 = 0;
-    while k < search_len { strict.push(0); k = k + 1; };
+    while k < search_len { dg_push_i64(&strict, 0); k = k + 1; };
     let success: bool = false;
     let search_i: i64 = 0;
     let target_i: i64 = 0;
@@ -4692,7 +4712,7 @@ fn dg_fz_single(search: &Vec<i64>, codes: &Vec<i64>, next: &Vec<i64>) -> DgFzSin
     if search_len == 0 || target_len == 0 { return dg_fz_single_fail(); };
     let simple: Vec<i64> = Vec::new();
     let k: i64 = 0;
-    while k < search_len { simple.push(0); k = k + 1; };
+    while k < search_len { dg_push_i64(&simple, 0); k = k + 1; };
     let scanned: DgFzScanOut = dg_fz_single_scan(search, codes, simple);
     if !scanned.ok { return dg_fz_single_fail(); };
     simple = scanned.simple;
@@ -4705,14 +4725,14 @@ fn dg_fz_single(search: &Vec<i64>, codes: &Vec<i64>, next: &Vec<i64>) -> DgFzSin
     if strict_out.success && is_substring && sub_out.beginning { use_substring = true; };
     if use_substring {
         let i: i64 = 0;
-        while i < search_len { best.push(sub_out.substring + i); i = i + 1; };
+        while i < search_len { dg_push_i64(&best, sub_out.substring + i); i = i + 1; };
     } else {
         if strict_out.success {
             let i: i64 = 0;
-            while i < search_len { best.push(strict_out.strict[i]); i = i + 1; };
+            while i < search_len { dg_push_i64(&best, strict_out.strict[i]); i = i + 1; };
         } else {
             let i: i64 = 0;
-            while i < search_len { best.push(simple[i]); i = i + 1; };
+            while i < search_len { dg_push_i64(&best, simple[i]); i = i + 1; };
         };
     };
     let score: f64 = dg_fz_score_of(&best, search_len, target_len, next, strict_out.success, is_substring, sub_out.beginning);
@@ -4744,7 +4764,7 @@ fn dg_fz_is_neg(x: f64) -> bool {
 fn dg_fz_clone_i64s(values: &Vec<i64>) -> Vec<i64> {
     let out: Vec<i64> = Vec::new();
     let i: i64 = 0;
-    while i < len(values) { out.push(values[i]); i = i + 1; };
+    while i < len(values) { dg_push_i64(&out, values[i]); i = i + 1; };
     return out;
 }
 
@@ -4856,7 +4876,7 @@ fn dg_fz_heap_create() -> DgFzHeap {
     let scores: Vec<u64> = Vec::new();
     let indexes: Vec<i64> = Vec::new();
     let i: i64 = 0;
-    while i < 16 { scores.push(0); indexes.push(0); i = i + 1; };
+    while i < 16 { dg_push_u64(&scores, 0); dg_push_i64(&indexes, 0); i = i + 1; };
     return DgFzHeap { scores: scores, indexes: indexes, len: 0 };
 }
 
@@ -4902,7 +4922,7 @@ fn dg_fz_heap_add(heap: DgFzHeap, score: f64, index: i64) -> DgFzHeap {
     if len(heap.scores) <= heap.len {
         let capacity: i64 = len(heap.scores) * 2;
         if capacity < 16 { capacity = 16; };
-        while len(heap.scores) < capacity { heap.scores.push(0); heap.indexes.push(0); };
+        while len(heap.scores) < capacity { dg_push_u64(&heap.scores, 0); dg_push_i64(&heap.indexes, 0); };
     };
     let a: i64 = heap.len;
     heap.len = heap.len + 1;
@@ -4972,1303 +4992,1303 @@ struct DgFzTargetOut {
 struct DgAccentTable { keys: Vec<i64>, values: Vec<Str> }
 
 fn dg_accent_chunk_0(table: &DgAccentTable) {
-    table.keys.push(192);
-    table.values.push(dg_lit("A"));
-    table.keys.push(193);
-    table.values.push(dg_lit("A"));
-    table.keys.push(194);
-    table.values.push(dg_lit("A"));
-    table.keys.push(195);
-    table.values.push(dg_lit("A"));
-    table.keys.push(196);
-    table.values.push(dg_lit("A"));
-    table.keys.push(197);
-    table.values.push(dg_lit("A"));
-    table.keys.push(199);
-    table.values.push(dg_lit("C"));
-    table.keys.push(200);
-    table.values.push(dg_lit("E"));
-    table.keys.push(201);
-    table.values.push(dg_lit("E"));
-    table.keys.push(202);
-    table.values.push(dg_lit("E"));
-    table.keys.push(203);
-    table.values.push(dg_lit("E"));
-    table.keys.push(204);
-    table.values.push(dg_lit("I"));
-    table.keys.push(205);
-    table.values.push(dg_lit("I"));
-    table.keys.push(206);
-    table.values.push(dg_lit("I"));
-    table.keys.push(207);
-    table.values.push(dg_lit("I"));
-    table.keys.push(209);
-    table.values.push(dg_lit("N"));
-    table.keys.push(210);
-    table.values.push(dg_lit("O"));
-    table.keys.push(211);
-    table.values.push(dg_lit("O"));
-    table.keys.push(212);
-    table.values.push(dg_lit("O"));
-    table.keys.push(213);
-    table.values.push(dg_lit("O"));
-    table.keys.push(214);
-    table.values.push(dg_lit("O"));
-    table.keys.push(217);
-    table.values.push(dg_lit("U"));
-    table.keys.push(218);
-    table.values.push(dg_lit("U"));
-    table.keys.push(219);
-    table.values.push(dg_lit("U"));
+    dg_push_i64(&table.keys, 192);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 193);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 194);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 195);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 196);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 197);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 199);
+    dg_push_str(&table.values, dg_lit("C"));
+    dg_push_i64(&table.keys, 200);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 201);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 202);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 203);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 204);
+    dg_push_str(&table.values, dg_lit("I"));
+    dg_push_i64(&table.keys, 205);
+    dg_push_str(&table.values, dg_lit("I"));
+    dg_push_i64(&table.keys, 206);
+    dg_push_str(&table.values, dg_lit("I"));
+    dg_push_i64(&table.keys, 207);
+    dg_push_str(&table.values, dg_lit("I"));
+    dg_push_i64(&table.keys, 209);
+    dg_push_str(&table.values, dg_lit("N"));
+    dg_push_i64(&table.keys, 210);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 211);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 212);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 213);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 214);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 217);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 218);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 219);
+    dg_push_str(&table.values, dg_lit("U"));
 }
 
 fn dg_accent_chunk_1(table: &DgAccentTable) {
-    table.keys.push(220);
-    table.values.push(dg_lit("U"));
-    table.keys.push(221);
-    table.values.push(dg_lit("Y"));
-    table.keys.push(224);
-    table.values.push(dg_lit("a"));
-    table.keys.push(225);
-    table.values.push(dg_lit("a"));
-    table.keys.push(226);
-    table.values.push(dg_lit("a"));
-    table.keys.push(227);
-    table.values.push(dg_lit("a"));
-    table.keys.push(228);
-    table.values.push(dg_lit("a"));
-    table.keys.push(229);
-    table.values.push(dg_lit("a"));
-    table.keys.push(231);
-    table.values.push(dg_lit("c"));
-    table.keys.push(232);
-    table.values.push(dg_lit("e"));
-    table.keys.push(233);
-    table.values.push(dg_lit("e"));
-    table.keys.push(234);
-    table.values.push(dg_lit("e"));
-    table.keys.push(235);
-    table.values.push(dg_lit("e"));
-    table.keys.push(236);
-    table.values.push(dg_lit("i"));
-    table.keys.push(237);
-    table.values.push(dg_lit("i"));
-    table.keys.push(238);
-    table.values.push(dg_lit("i"));
-    table.keys.push(239);
-    table.values.push(dg_lit("i"));
-    table.keys.push(241);
-    table.values.push(dg_lit("n"));
-    table.keys.push(242);
-    table.values.push(dg_lit("o"));
-    table.keys.push(243);
-    table.values.push(dg_lit("o"));
-    table.keys.push(244);
-    table.values.push(dg_lit("o"));
-    table.keys.push(245);
-    table.values.push(dg_lit("o"));
-    table.keys.push(246);
-    table.values.push(dg_lit("o"));
-    table.keys.push(249);
-    table.values.push(dg_lit("u"));
+    dg_push_i64(&table.keys, 220);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 221);
+    dg_push_str(&table.values, dg_lit("Y"));
+    dg_push_i64(&table.keys, 224);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 225);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 226);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 227);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 228);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 229);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 231);
+    dg_push_str(&table.values, dg_lit("c"));
+    dg_push_i64(&table.keys, 232);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 233);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 234);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 235);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 236);
+    dg_push_str(&table.values, dg_lit("i"));
+    dg_push_i64(&table.keys, 237);
+    dg_push_str(&table.values, dg_lit("i"));
+    dg_push_i64(&table.keys, 238);
+    dg_push_str(&table.values, dg_lit("i"));
+    dg_push_i64(&table.keys, 239);
+    dg_push_str(&table.values, dg_lit("i"));
+    dg_push_i64(&table.keys, 241);
+    dg_push_str(&table.values, dg_lit("n"));
+    dg_push_i64(&table.keys, 242);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 243);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 244);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 245);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 246);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 249);
+    dg_push_str(&table.values, dg_lit("u"));
 }
 
 fn dg_accent_chunk_2(table: &DgAccentTable) {
-    table.keys.push(250);
-    table.values.push(dg_lit("u"));
-    table.keys.push(251);
-    table.values.push(dg_lit("u"));
-    table.keys.push(252);
-    table.values.push(dg_lit("u"));
-    table.keys.push(253);
-    table.values.push(dg_lit("y"));
-    table.keys.push(255);
-    table.values.push(dg_lit("y"));
-    table.keys.push(256);
-    table.values.push(dg_lit("A"));
-    table.keys.push(257);
-    table.values.push(dg_lit("a"));
-    table.keys.push(258);
-    table.values.push(dg_lit("A"));
-    table.keys.push(259);
-    table.values.push(dg_lit("a"));
-    table.keys.push(260);
-    table.values.push(dg_lit("A"));
-    table.keys.push(261);
-    table.values.push(dg_lit("a"));
-    table.keys.push(262);
-    table.values.push(dg_lit("C"));
-    table.keys.push(263);
-    table.values.push(dg_lit("c"));
-    table.keys.push(264);
-    table.values.push(dg_lit("C"));
-    table.keys.push(265);
-    table.values.push(dg_lit("c"));
-    table.keys.push(266);
-    table.values.push(dg_lit("C"));
-    table.keys.push(267);
-    table.values.push(dg_lit("c"));
-    table.keys.push(268);
-    table.values.push(dg_lit("C"));
-    table.keys.push(269);
-    table.values.push(dg_lit("c"));
-    table.keys.push(270);
-    table.values.push(dg_lit("D"));
-    table.keys.push(271);
-    table.values.push(dg_lit("d"));
-    table.keys.push(274);
-    table.values.push(dg_lit("E"));
-    table.keys.push(275);
-    table.values.push(dg_lit("e"));
-    table.keys.push(276);
-    table.values.push(dg_lit("E"));
+    dg_push_i64(&table.keys, 250);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 251);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 252);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 253);
+    dg_push_str(&table.values, dg_lit("y"));
+    dg_push_i64(&table.keys, 255);
+    dg_push_str(&table.values, dg_lit("y"));
+    dg_push_i64(&table.keys, 256);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 257);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 258);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 259);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 260);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 261);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 262);
+    dg_push_str(&table.values, dg_lit("C"));
+    dg_push_i64(&table.keys, 263);
+    dg_push_str(&table.values, dg_lit("c"));
+    dg_push_i64(&table.keys, 264);
+    dg_push_str(&table.values, dg_lit("C"));
+    dg_push_i64(&table.keys, 265);
+    dg_push_str(&table.values, dg_lit("c"));
+    dg_push_i64(&table.keys, 266);
+    dg_push_str(&table.values, dg_lit("C"));
+    dg_push_i64(&table.keys, 267);
+    dg_push_str(&table.values, dg_lit("c"));
+    dg_push_i64(&table.keys, 268);
+    dg_push_str(&table.values, dg_lit("C"));
+    dg_push_i64(&table.keys, 269);
+    dg_push_str(&table.values, dg_lit("c"));
+    dg_push_i64(&table.keys, 270);
+    dg_push_str(&table.values, dg_lit("D"));
+    dg_push_i64(&table.keys, 271);
+    dg_push_str(&table.values, dg_lit("d"));
+    dg_push_i64(&table.keys, 274);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 275);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 276);
+    dg_push_str(&table.values, dg_lit("E"));
 }
 
 fn dg_accent_chunk_3(table: &DgAccentTable) {
-    table.keys.push(277);
-    table.values.push(dg_lit("e"));
-    table.keys.push(278);
-    table.values.push(dg_lit("E"));
-    table.keys.push(279);
-    table.values.push(dg_lit("e"));
-    table.keys.push(280);
-    table.values.push(dg_lit("E"));
-    table.keys.push(281);
-    table.values.push(dg_lit("e"));
-    table.keys.push(282);
-    table.values.push(dg_lit("E"));
-    table.keys.push(283);
-    table.values.push(dg_lit("e"));
-    table.keys.push(284);
-    table.values.push(dg_lit("G"));
-    table.keys.push(285);
-    table.values.push(dg_lit("g"));
-    table.keys.push(286);
-    table.values.push(dg_lit("G"));
-    table.keys.push(287);
-    table.values.push(dg_lit("g"));
-    table.keys.push(288);
-    table.values.push(dg_lit("G"));
-    table.keys.push(289);
-    table.values.push(dg_lit("g"));
-    table.keys.push(290);
-    table.values.push(dg_lit("G"));
-    table.keys.push(291);
-    table.values.push(dg_lit("g"));
-    table.keys.push(292);
-    table.values.push(dg_lit("H"));
-    table.keys.push(293);
-    table.values.push(dg_lit("h"));
-    table.keys.push(296);
-    table.values.push(dg_lit("I"));
-    table.keys.push(297);
-    table.values.push(dg_lit("i"));
-    table.keys.push(298);
-    table.values.push(dg_lit("I"));
-    table.keys.push(299);
-    table.values.push(dg_lit("i"));
-    table.keys.push(300);
-    table.values.push(dg_lit("I"));
-    table.keys.push(301);
-    table.values.push(dg_lit("i"));
-    table.keys.push(302);
-    table.values.push(dg_lit("I"));
+    dg_push_i64(&table.keys, 277);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 278);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 279);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 280);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 281);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 282);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 283);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 284);
+    dg_push_str(&table.values, dg_lit("G"));
+    dg_push_i64(&table.keys, 285);
+    dg_push_str(&table.values, dg_lit("g"));
+    dg_push_i64(&table.keys, 286);
+    dg_push_str(&table.values, dg_lit("G"));
+    dg_push_i64(&table.keys, 287);
+    dg_push_str(&table.values, dg_lit("g"));
+    dg_push_i64(&table.keys, 288);
+    dg_push_str(&table.values, dg_lit("G"));
+    dg_push_i64(&table.keys, 289);
+    dg_push_str(&table.values, dg_lit("g"));
+    dg_push_i64(&table.keys, 290);
+    dg_push_str(&table.values, dg_lit("G"));
+    dg_push_i64(&table.keys, 291);
+    dg_push_str(&table.values, dg_lit("g"));
+    dg_push_i64(&table.keys, 292);
+    dg_push_str(&table.values, dg_lit("H"));
+    dg_push_i64(&table.keys, 293);
+    dg_push_str(&table.values, dg_lit("h"));
+    dg_push_i64(&table.keys, 296);
+    dg_push_str(&table.values, dg_lit("I"));
+    dg_push_i64(&table.keys, 297);
+    dg_push_str(&table.values, dg_lit("i"));
+    dg_push_i64(&table.keys, 298);
+    dg_push_str(&table.values, dg_lit("I"));
+    dg_push_i64(&table.keys, 299);
+    dg_push_str(&table.values, dg_lit("i"));
+    dg_push_i64(&table.keys, 300);
+    dg_push_str(&table.values, dg_lit("I"));
+    dg_push_i64(&table.keys, 301);
+    dg_push_str(&table.values, dg_lit("i"));
+    dg_push_i64(&table.keys, 302);
+    dg_push_str(&table.values, dg_lit("I"));
 }
 
 fn dg_accent_chunk_4(table: &DgAccentTable) {
-    table.keys.push(303);
-    table.values.push(dg_lit("i"));
-    table.keys.push(304);
-    table.values.push(dg_lit("I"));
-    table.keys.push(308);
-    table.values.push(dg_lit("J"));
-    table.keys.push(309);
-    table.values.push(dg_lit("j"));
-    table.keys.push(310);
-    table.values.push(dg_lit("K"));
-    table.keys.push(311);
-    table.values.push(dg_lit("k"));
-    table.keys.push(313);
-    table.values.push(dg_lit("L"));
-    table.keys.push(314);
-    table.values.push(dg_lit("l"));
-    table.keys.push(315);
-    table.values.push(dg_lit("L"));
-    table.keys.push(316);
-    table.values.push(dg_lit("l"));
-    table.keys.push(317);
-    table.values.push(dg_lit("L"));
-    table.keys.push(318);
-    table.values.push(dg_lit("l"));
-    table.keys.push(323);
-    table.values.push(dg_lit("N"));
-    table.keys.push(324);
-    table.values.push(dg_lit("n"));
-    table.keys.push(325);
-    table.values.push(dg_lit("N"));
-    table.keys.push(326);
-    table.values.push(dg_lit("n"));
-    table.keys.push(327);
-    table.values.push(dg_lit("N"));
-    table.keys.push(328);
-    table.values.push(dg_lit("n"));
-    table.keys.push(332);
-    table.values.push(dg_lit("O"));
-    table.keys.push(333);
-    table.values.push(dg_lit("o"));
-    table.keys.push(334);
-    table.values.push(dg_lit("O"));
-    table.keys.push(335);
-    table.values.push(dg_lit("o"));
-    table.keys.push(336);
-    table.values.push(dg_lit("O"));
-    table.keys.push(337);
-    table.values.push(dg_lit("o"));
+    dg_push_i64(&table.keys, 303);
+    dg_push_str(&table.values, dg_lit("i"));
+    dg_push_i64(&table.keys, 304);
+    dg_push_str(&table.values, dg_lit("I"));
+    dg_push_i64(&table.keys, 308);
+    dg_push_str(&table.values, dg_lit("J"));
+    dg_push_i64(&table.keys, 309);
+    dg_push_str(&table.values, dg_lit("j"));
+    dg_push_i64(&table.keys, 310);
+    dg_push_str(&table.values, dg_lit("K"));
+    dg_push_i64(&table.keys, 311);
+    dg_push_str(&table.values, dg_lit("k"));
+    dg_push_i64(&table.keys, 313);
+    dg_push_str(&table.values, dg_lit("L"));
+    dg_push_i64(&table.keys, 314);
+    dg_push_str(&table.values, dg_lit("l"));
+    dg_push_i64(&table.keys, 315);
+    dg_push_str(&table.values, dg_lit("L"));
+    dg_push_i64(&table.keys, 316);
+    dg_push_str(&table.values, dg_lit("l"));
+    dg_push_i64(&table.keys, 317);
+    dg_push_str(&table.values, dg_lit("L"));
+    dg_push_i64(&table.keys, 318);
+    dg_push_str(&table.values, dg_lit("l"));
+    dg_push_i64(&table.keys, 323);
+    dg_push_str(&table.values, dg_lit("N"));
+    dg_push_i64(&table.keys, 324);
+    dg_push_str(&table.values, dg_lit("n"));
+    dg_push_i64(&table.keys, 325);
+    dg_push_str(&table.values, dg_lit("N"));
+    dg_push_i64(&table.keys, 326);
+    dg_push_str(&table.values, dg_lit("n"));
+    dg_push_i64(&table.keys, 327);
+    dg_push_str(&table.values, dg_lit("N"));
+    dg_push_i64(&table.keys, 328);
+    dg_push_str(&table.values, dg_lit("n"));
+    dg_push_i64(&table.keys, 332);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 333);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 334);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 335);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 336);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 337);
+    dg_push_str(&table.values, dg_lit("o"));
 }
 
 fn dg_accent_chunk_5(table: &DgAccentTable) {
-    table.keys.push(340);
-    table.values.push(dg_lit("R"));
-    table.keys.push(341);
-    table.values.push(dg_lit("r"));
-    table.keys.push(342);
-    table.values.push(dg_lit("R"));
-    table.keys.push(343);
-    table.values.push(dg_lit("r"));
-    table.keys.push(344);
-    table.values.push(dg_lit("R"));
-    table.keys.push(345);
-    table.values.push(dg_lit("r"));
-    table.keys.push(346);
-    table.values.push(dg_lit("S"));
-    table.keys.push(347);
-    table.values.push(dg_lit("s"));
-    table.keys.push(348);
-    table.values.push(dg_lit("S"));
-    table.keys.push(349);
-    table.values.push(dg_lit("s"));
-    table.keys.push(350);
-    table.values.push(dg_lit("S"));
-    table.keys.push(351);
-    table.values.push(dg_lit("s"));
-    table.keys.push(352);
-    table.values.push(dg_lit("S"));
-    table.keys.push(353);
-    table.values.push(dg_lit("s"));
-    table.keys.push(354);
-    table.values.push(dg_lit("T"));
-    table.keys.push(355);
-    table.values.push(dg_lit("t"));
-    table.keys.push(356);
-    table.values.push(dg_lit("T"));
-    table.keys.push(357);
-    table.values.push(dg_lit("t"));
-    table.keys.push(360);
-    table.values.push(dg_lit("U"));
-    table.keys.push(361);
-    table.values.push(dg_lit("u"));
-    table.keys.push(362);
-    table.values.push(dg_lit("U"));
-    table.keys.push(363);
-    table.values.push(dg_lit("u"));
-    table.keys.push(364);
-    table.values.push(dg_lit("U"));
-    table.keys.push(365);
-    table.values.push(dg_lit("u"));
+    dg_push_i64(&table.keys, 340);
+    dg_push_str(&table.values, dg_lit("R"));
+    dg_push_i64(&table.keys, 341);
+    dg_push_str(&table.values, dg_lit("r"));
+    dg_push_i64(&table.keys, 342);
+    dg_push_str(&table.values, dg_lit("R"));
+    dg_push_i64(&table.keys, 343);
+    dg_push_str(&table.values, dg_lit("r"));
+    dg_push_i64(&table.keys, 344);
+    dg_push_str(&table.values, dg_lit("R"));
+    dg_push_i64(&table.keys, 345);
+    dg_push_str(&table.values, dg_lit("r"));
+    dg_push_i64(&table.keys, 346);
+    dg_push_str(&table.values, dg_lit("S"));
+    dg_push_i64(&table.keys, 347);
+    dg_push_str(&table.values, dg_lit("s"));
+    dg_push_i64(&table.keys, 348);
+    dg_push_str(&table.values, dg_lit("S"));
+    dg_push_i64(&table.keys, 349);
+    dg_push_str(&table.values, dg_lit("s"));
+    dg_push_i64(&table.keys, 350);
+    dg_push_str(&table.values, dg_lit("S"));
+    dg_push_i64(&table.keys, 351);
+    dg_push_str(&table.values, dg_lit("s"));
+    dg_push_i64(&table.keys, 352);
+    dg_push_str(&table.values, dg_lit("S"));
+    dg_push_i64(&table.keys, 353);
+    dg_push_str(&table.values, dg_lit("s"));
+    dg_push_i64(&table.keys, 354);
+    dg_push_str(&table.values, dg_lit("T"));
+    dg_push_i64(&table.keys, 355);
+    dg_push_str(&table.values, dg_lit("t"));
+    dg_push_i64(&table.keys, 356);
+    dg_push_str(&table.values, dg_lit("T"));
+    dg_push_i64(&table.keys, 357);
+    dg_push_str(&table.values, dg_lit("t"));
+    dg_push_i64(&table.keys, 360);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 361);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 362);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 363);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 364);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 365);
+    dg_push_str(&table.values, dg_lit("u"));
 }
 
 fn dg_accent_chunk_6(table: &DgAccentTable) {
-    table.keys.push(366);
-    table.values.push(dg_lit("U"));
-    table.keys.push(367);
-    table.values.push(dg_lit("u"));
-    table.keys.push(368);
-    table.values.push(dg_lit("U"));
-    table.keys.push(369);
-    table.values.push(dg_lit("u"));
-    table.keys.push(370);
-    table.values.push(dg_lit("U"));
-    table.keys.push(371);
-    table.values.push(dg_lit("u"));
-    table.keys.push(372);
-    table.values.push(dg_lit("W"));
-    table.keys.push(373);
-    table.values.push(dg_lit("w"));
-    table.keys.push(374);
-    table.values.push(dg_lit("Y"));
-    table.keys.push(375);
-    table.values.push(dg_lit("y"));
-    table.keys.push(376);
-    table.values.push(dg_lit("Y"));
-    table.keys.push(377);
-    table.values.push(dg_lit("Z"));
-    table.keys.push(378);
-    table.values.push(dg_lit("z"));
-    table.keys.push(379);
-    table.values.push(dg_lit("Z"));
-    table.keys.push(380);
-    table.values.push(dg_lit("z"));
-    table.keys.push(381);
-    table.values.push(dg_lit("Z"));
-    table.keys.push(382);
-    table.values.push(dg_lit("z"));
-    table.keys.push(416);
-    table.values.push(dg_lit("O"));
-    table.keys.push(417);
-    table.values.push(dg_lit("o"));
-    table.keys.push(431);
-    table.values.push(dg_lit("U"));
-    table.keys.push(432);
-    table.values.push(dg_lit("u"));
-    table.keys.push(461);
-    table.values.push(dg_lit("A"));
-    table.keys.push(462);
-    table.values.push(dg_lit("a"));
-    table.keys.push(463);
-    table.values.push(dg_lit("I"));
+    dg_push_i64(&table.keys, 366);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 367);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 368);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 369);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 370);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 371);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 372);
+    dg_push_str(&table.values, dg_lit("W"));
+    dg_push_i64(&table.keys, 373);
+    dg_push_str(&table.values, dg_lit("w"));
+    dg_push_i64(&table.keys, 374);
+    dg_push_str(&table.values, dg_lit("Y"));
+    dg_push_i64(&table.keys, 375);
+    dg_push_str(&table.values, dg_lit("y"));
+    dg_push_i64(&table.keys, 376);
+    dg_push_str(&table.values, dg_lit("Y"));
+    dg_push_i64(&table.keys, 377);
+    dg_push_str(&table.values, dg_lit("Z"));
+    dg_push_i64(&table.keys, 378);
+    dg_push_str(&table.values, dg_lit("z"));
+    dg_push_i64(&table.keys, 379);
+    dg_push_str(&table.values, dg_lit("Z"));
+    dg_push_i64(&table.keys, 380);
+    dg_push_str(&table.values, dg_lit("z"));
+    dg_push_i64(&table.keys, 381);
+    dg_push_str(&table.values, dg_lit("Z"));
+    dg_push_i64(&table.keys, 382);
+    dg_push_str(&table.values, dg_lit("z"));
+    dg_push_i64(&table.keys, 416);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 417);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 431);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 432);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 461);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 462);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 463);
+    dg_push_str(&table.values, dg_lit("I"));
 }
 
 fn dg_accent_chunk_7(table: &DgAccentTable) {
-    table.keys.push(464);
-    table.values.push(dg_lit("i"));
-    table.keys.push(465);
-    table.values.push(dg_lit("O"));
-    table.keys.push(466);
-    table.values.push(dg_lit("o"));
-    table.keys.push(467);
-    table.values.push(dg_lit("U"));
-    table.keys.push(468);
-    table.values.push(dg_lit("u"));
-    table.keys.push(469);
-    table.values.push(dg_lit("U"));
-    table.keys.push(470);
-    table.values.push(dg_lit("u"));
-    table.keys.push(471);
-    table.values.push(dg_lit("U"));
-    table.keys.push(472);
-    table.values.push(dg_lit("u"));
-    table.keys.push(473);
-    table.values.push(dg_lit("U"));
-    table.keys.push(474);
-    table.values.push(dg_lit("u"));
-    table.keys.push(475);
-    table.values.push(dg_lit("U"));
-    table.keys.push(476);
-    table.values.push(dg_lit("u"));
-    table.keys.push(478);
-    table.values.push(dg_lit("A"));
-    table.keys.push(479);
-    table.values.push(dg_lit("a"));
-    table.keys.push(480);
-    table.values.push(dg_lit("A"));
-    table.keys.push(481);
-    table.values.push(dg_lit("a"));
-    table.keys.push(482);
-    table.values.push(dg_lit("Æ"));
-    table.keys.push(483);
-    table.values.push(dg_lit("æ"));
-    table.keys.push(486);
-    table.values.push(dg_lit("G"));
-    table.keys.push(487);
-    table.values.push(dg_lit("g"));
-    table.keys.push(488);
-    table.values.push(dg_lit("K"));
-    table.keys.push(489);
-    table.values.push(dg_lit("k"));
-    table.keys.push(490);
-    table.values.push(dg_lit("O"));
+    dg_push_i64(&table.keys, 464);
+    dg_push_str(&table.values, dg_lit("i"));
+    dg_push_i64(&table.keys, 465);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 466);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 467);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 468);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 469);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 470);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 471);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 472);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 473);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 474);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 475);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 476);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 478);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 479);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 480);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 481);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 482);
+    dg_push_str(&table.values, dg_lit("Æ"));
+    dg_push_i64(&table.keys, 483);
+    dg_push_str(&table.values, dg_lit("æ"));
+    dg_push_i64(&table.keys, 486);
+    dg_push_str(&table.values, dg_lit("G"));
+    dg_push_i64(&table.keys, 487);
+    dg_push_str(&table.values, dg_lit("g"));
+    dg_push_i64(&table.keys, 488);
+    dg_push_str(&table.values, dg_lit("K"));
+    dg_push_i64(&table.keys, 489);
+    dg_push_str(&table.values, dg_lit("k"));
+    dg_push_i64(&table.keys, 490);
+    dg_push_str(&table.values, dg_lit("O"));
 }
 
 fn dg_accent_chunk_8(table: &DgAccentTable) {
-    table.keys.push(491);
-    table.values.push(dg_lit("o"));
-    table.keys.push(492);
-    table.values.push(dg_lit("O"));
-    table.keys.push(493);
-    table.values.push(dg_lit("o"));
-    table.keys.push(494);
-    table.values.push(dg_lit("Ʒ"));
-    table.keys.push(495);
-    table.values.push(dg_lit("ʒ"));
-    table.keys.push(496);
-    table.values.push(dg_lit("j"));
-    table.keys.push(500);
-    table.values.push(dg_lit("G"));
-    table.keys.push(501);
-    table.values.push(dg_lit("g"));
-    table.keys.push(504);
-    table.values.push(dg_lit("N"));
-    table.keys.push(505);
-    table.values.push(dg_lit("n"));
-    table.keys.push(506);
-    table.values.push(dg_lit("A"));
-    table.keys.push(507);
-    table.values.push(dg_lit("a"));
-    table.keys.push(508);
-    table.values.push(dg_lit("Æ"));
-    table.keys.push(509);
-    table.values.push(dg_lit("æ"));
-    table.keys.push(510);
-    table.values.push(dg_lit("Ø"));
-    table.keys.push(511);
-    table.values.push(dg_lit("ø"));
-    table.keys.push(512);
-    table.values.push(dg_lit("A"));
-    table.keys.push(513);
-    table.values.push(dg_lit("a"));
-    table.keys.push(514);
-    table.values.push(dg_lit("A"));
-    table.keys.push(515);
-    table.values.push(dg_lit("a"));
-    table.keys.push(516);
-    table.values.push(dg_lit("E"));
-    table.keys.push(517);
-    table.values.push(dg_lit("e"));
-    table.keys.push(518);
-    table.values.push(dg_lit("E"));
-    table.keys.push(519);
-    table.values.push(dg_lit("e"));
+    dg_push_i64(&table.keys, 491);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 492);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 493);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 494);
+    dg_push_str(&table.values, dg_lit("Ʒ"));
+    dg_push_i64(&table.keys, 495);
+    dg_push_str(&table.values, dg_lit("ʒ"));
+    dg_push_i64(&table.keys, 496);
+    dg_push_str(&table.values, dg_lit("j"));
+    dg_push_i64(&table.keys, 500);
+    dg_push_str(&table.values, dg_lit("G"));
+    dg_push_i64(&table.keys, 501);
+    dg_push_str(&table.values, dg_lit("g"));
+    dg_push_i64(&table.keys, 504);
+    dg_push_str(&table.values, dg_lit("N"));
+    dg_push_i64(&table.keys, 505);
+    dg_push_str(&table.values, dg_lit("n"));
+    dg_push_i64(&table.keys, 506);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 507);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 508);
+    dg_push_str(&table.values, dg_lit("Æ"));
+    dg_push_i64(&table.keys, 509);
+    dg_push_str(&table.values, dg_lit("æ"));
+    dg_push_i64(&table.keys, 510);
+    dg_push_str(&table.values, dg_lit("Ø"));
+    dg_push_i64(&table.keys, 511);
+    dg_push_str(&table.values, dg_lit("ø"));
+    dg_push_i64(&table.keys, 512);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 513);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 514);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 515);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 516);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 517);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 518);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 519);
+    dg_push_str(&table.values, dg_lit("e"));
 }
 
 fn dg_accent_chunk_9(table: &DgAccentTable) {
-    table.keys.push(520);
-    table.values.push(dg_lit("I"));
-    table.keys.push(521);
-    table.values.push(dg_lit("i"));
-    table.keys.push(522);
-    table.values.push(dg_lit("I"));
-    table.keys.push(523);
-    table.values.push(dg_lit("i"));
-    table.keys.push(524);
-    table.values.push(dg_lit("O"));
-    table.keys.push(525);
-    table.values.push(dg_lit("o"));
-    table.keys.push(526);
-    table.values.push(dg_lit("O"));
-    table.keys.push(527);
-    table.values.push(dg_lit("o"));
-    table.keys.push(528);
-    table.values.push(dg_lit("R"));
-    table.keys.push(529);
-    table.values.push(dg_lit("r"));
-    table.keys.push(530);
-    table.values.push(dg_lit("R"));
-    table.keys.push(531);
-    table.values.push(dg_lit("r"));
-    table.keys.push(532);
-    table.values.push(dg_lit("U"));
-    table.keys.push(533);
-    table.values.push(dg_lit("u"));
-    table.keys.push(534);
-    table.values.push(dg_lit("U"));
-    table.keys.push(535);
-    table.values.push(dg_lit("u"));
-    table.keys.push(536);
-    table.values.push(dg_lit("S"));
-    table.keys.push(537);
-    table.values.push(dg_lit("s"));
-    table.keys.push(538);
-    table.values.push(dg_lit("T"));
-    table.keys.push(539);
-    table.values.push(dg_lit("t"));
-    table.keys.push(542);
-    table.values.push(dg_lit("H"));
-    table.keys.push(543);
-    table.values.push(dg_lit("h"));
-    table.keys.push(550);
-    table.values.push(dg_lit("A"));
-    table.keys.push(551);
-    table.values.push(dg_lit("a"));
+    dg_push_i64(&table.keys, 520);
+    dg_push_str(&table.values, dg_lit("I"));
+    dg_push_i64(&table.keys, 521);
+    dg_push_str(&table.values, dg_lit("i"));
+    dg_push_i64(&table.keys, 522);
+    dg_push_str(&table.values, dg_lit("I"));
+    dg_push_i64(&table.keys, 523);
+    dg_push_str(&table.values, dg_lit("i"));
+    dg_push_i64(&table.keys, 524);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 525);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 526);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 527);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 528);
+    dg_push_str(&table.values, dg_lit("R"));
+    dg_push_i64(&table.keys, 529);
+    dg_push_str(&table.values, dg_lit("r"));
+    dg_push_i64(&table.keys, 530);
+    dg_push_str(&table.values, dg_lit("R"));
+    dg_push_i64(&table.keys, 531);
+    dg_push_str(&table.values, dg_lit("r"));
+    dg_push_i64(&table.keys, 532);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 533);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 534);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 535);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 536);
+    dg_push_str(&table.values, dg_lit("S"));
+    dg_push_i64(&table.keys, 537);
+    dg_push_str(&table.values, dg_lit("s"));
+    dg_push_i64(&table.keys, 538);
+    dg_push_str(&table.values, dg_lit("T"));
+    dg_push_i64(&table.keys, 539);
+    dg_push_str(&table.values, dg_lit("t"));
+    dg_push_i64(&table.keys, 542);
+    dg_push_str(&table.values, dg_lit("H"));
+    dg_push_i64(&table.keys, 543);
+    dg_push_str(&table.values, dg_lit("h"));
+    dg_push_i64(&table.keys, 550);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 551);
+    dg_push_str(&table.values, dg_lit("a"));
 }
 
 fn dg_accent_chunk_10(table: &DgAccentTable) {
-    table.keys.push(552);
-    table.values.push(dg_lit("E"));
-    table.keys.push(553);
-    table.values.push(dg_lit("e"));
-    table.keys.push(554);
-    table.values.push(dg_lit("O"));
-    table.keys.push(555);
-    table.values.push(dg_lit("o"));
-    table.keys.push(556);
-    table.values.push(dg_lit("O"));
-    table.keys.push(557);
-    table.values.push(dg_lit("o"));
-    table.keys.push(558);
-    table.values.push(dg_lit("O"));
-    table.keys.push(559);
-    table.values.push(dg_lit("o"));
-    table.keys.push(560);
-    table.values.push(dg_lit("O"));
-    table.keys.push(561);
-    table.values.push(dg_lit("o"));
-    table.keys.push(562);
-    table.values.push(dg_lit("Y"));
-    table.keys.push(563);
-    table.values.push(dg_lit("y"));
-    table.keys.push(768);
-    table.values.push(dg_lit(""));
-    table.keys.push(769);
-    table.values.push(dg_lit(""));
-    table.keys.push(770);
-    table.values.push(dg_lit(""));
-    table.keys.push(771);
-    table.values.push(dg_lit(""));
-    table.keys.push(772);
-    table.values.push(dg_lit(""));
-    table.keys.push(773);
-    table.values.push(dg_lit(""));
-    table.keys.push(774);
-    table.values.push(dg_lit(""));
-    table.keys.push(775);
-    table.values.push(dg_lit(""));
-    table.keys.push(776);
-    table.values.push(dg_lit(""));
-    table.keys.push(777);
-    table.values.push(dg_lit(""));
-    table.keys.push(778);
-    table.values.push(dg_lit(""));
-    table.keys.push(779);
-    table.values.push(dg_lit(""));
+    dg_push_i64(&table.keys, 552);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 553);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 554);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 555);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 556);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 557);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 558);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 559);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 560);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 561);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 562);
+    dg_push_str(&table.values, dg_lit("Y"));
+    dg_push_i64(&table.keys, 563);
+    dg_push_str(&table.values, dg_lit("y"));
+    dg_push_i64(&table.keys, 768);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 769);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 770);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 771);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 772);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 773);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 774);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 775);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 776);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 777);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 778);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 779);
+    dg_push_str(&table.values, dg_lit(""));
 }
 
 fn dg_accent_chunk_11(table: &DgAccentTable) {
-    table.keys.push(780);
-    table.values.push(dg_lit(""));
-    table.keys.push(781);
-    table.values.push(dg_lit(""));
-    table.keys.push(782);
-    table.values.push(dg_lit(""));
-    table.keys.push(783);
-    table.values.push(dg_lit(""));
-    table.keys.push(784);
-    table.values.push(dg_lit(""));
-    table.keys.push(785);
-    table.values.push(dg_lit(""));
-    table.keys.push(786);
-    table.values.push(dg_lit(""));
-    table.keys.push(787);
-    table.values.push(dg_lit(""));
-    table.keys.push(788);
-    table.values.push(dg_lit(""));
-    table.keys.push(789);
-    table.values.push(dg_lit(""));
-    table.keys.push(790);
-    table.values.push(dg_lit(""));
-    table.keys.push(791);
-    table.values.push(dg_lit(""));
-    table.keys.push(792);
-    table.values.push(dg_lit(""));
-    table.keys.push(793);
-    table.values.push(dg_lit(""));
-    table.keys.push(794);
-    table.values.push(dg_lit(""));
-    table.keys.push(795);
-    table.values.push(dg_lit(""));
-    table.keys.push(796);
-    table.values.push(dg_lit(""));
-    table.keys.push(797);
-    table.values.push(dg_lit(""));
-    table.keys.push(798);
-    table.values.push(dg_lit(""));
-    table.keys.push(799);
-    table.values.push(dg_lit(""));
-    table.keys.push(800);
-    table.values.push(dg_lit(""));
-    table.keys.push(801);
-    table.values.push(dg_lit(""));
-    table.keys.push(802);
-    table.values.push(dg_lit(""));
-    table.keys.push(803);
-    table.values.push(dg_lit(""));
+    dg_push_i64(&table.keys, 780);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 781);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 782);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 783);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 784);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 785);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 786);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 787);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 788);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 789);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 790);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 791);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 792);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 793);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 794);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 795);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 796);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 797);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 798);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 799);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 800);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 801);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 802);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 803);
+    dg_push_str(&table.values, dg_lit(""));
 }
 
 fn dg_accent_chunk_12(table: &DgAccentTable) {
-    table.keys.push(804);
-    table.values.push(dg_lit(""));
-    table.keys.push(805);
-    table.values.push(dg_lit(""));
-    table.keys.push(806);
-    table.values.push(dg_lit(""));
-    table.keys.push(807);
-    table.values.push(dg_lit(""));
-    table.keys.push(808);
-    table.values.push(dg_lit(""));
-    table.keys.push(809);
-    table.values.push(dg_lit(""));
-    table.keys.push(810);
-    table.values.push(dg_lit(""));
-    table.keys.push(811);
-    table.values.push(dg_lit(""));
-    table.keys.push(812);
-    table.values.push(dg_lit(""));
-    table.keys.push(813);
-    table.values.push(dg_lit(""));
-    table.keys.push(814);
-    table.values.push(dg_lit(""));
-    table.keys.push(815);
-    table.values.push(dg_lit(""));
-    table.keys.push(816);
-    table.values.push(dg_lit(""));
-    table.keys.push(817);
-    table.values.push(dg_lit(""));
-    table.keys.push(818);
-    table.values.push(dg_lit(""));
-    table.keys.push(819);
-    table.values.push(dg_lit(""));
-    table.keys.push(820);
-    table.values.push(dg_lit(""));
-    table.keys.push(821);
-    table.values.push(dg_lit(""));
-    table.keys.push(822);
-    table.values.push(dg_lit(""));
-    table.keys.push(823);
-    table.values.push(dg_lit(""));
-    table.keys.push(824);
-    table.values.push(dg_lit(""));
-    table.keys.push(825);
-    table.values.push(dg_lit(""));
-    table.keys.push(826);
-    table.values.push(dg_lit(""));
-    table.keys.push(827);
-    table.values.push(dg_lit(""));
+    dg_push_i64(&table.keys, 804);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 805);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 806);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 807);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 808);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 809);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 810);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 811);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 812);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 813);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 814);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 815);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 816);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 817);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 818);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 819);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 820);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 821);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 822);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 823);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 824);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 825);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 826);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 827);
+    dg_push_str(&table.values, dg_lit(""));
 }
 
 fn dg_accent_chunk_13(table: &DgAccentTable) {
-    table.keys.push(828);
-    table.values.push(dg_lit(""));
-    table.keys.push(829);
-    table.values.push(dg_lit(""));
-    table.keys.push(830);
-    table.values.push(dg_lit(""));
-    table.keys.push(831);
-    table.values.push(dg_lit(""));
-    table.keys.push(832);
-    table.values.push(dg_lit(""));
-    table.keys.push(833);
-    table.values.push(dg_lit(""));
-    table.keys.push(834);
-    table.values.push(dg_lit(""));
-    table.keys.push(835);
-    table.values.push(dg_lit(""));
-    table.keys.push(836);
-    table.values.push(dg_lit(""));
-    table.keys.push(837);
-    table.values.push(dg_lit(""));
-    table.keys.push(838);
-    table.values.push(dg_lit(""));
-    table.keys.push(839);
-    table.values.push(dg_lit(""));
-    table.keys.push(840);
-    table.values.push(dg_lit(""));
-    table.keys.push(841);
-    table.values.push(dg_lit(""));
-    table.keys.push(842);
-    table.values.push(dg_lit(""));
-    table.keys.push(843);
-    table.values.push(dg_lit(""));
-    table.keys.push(844);
-    table.values.push(dg_lit(""));
-    table.keys.push(845);
-    table.values.push(dg_lit(""));
-    table.keys.push(846);
-    table.values.push(dg_lit(""));
-    table.keys.push(847);
-    table.values.push(dg_lit(""));
-    table.keys.push(848);
-    table.values.push(dg_lit(""));
-    table.keys.push(849);
-    table.values.push(dg_lit(""));
-    table.keys.push(850);
-    table.values.push(dg_lit(""));
-    table.keys.push(851);
-    table.values.push(dg_lit(""));
+    dg_push_i64(&table.keys, 828);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 829);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 830);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 831);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 832);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 833);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 834);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 835);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 836);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 837);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 838);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 839);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 840);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 841);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 842);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 843);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 844);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 845);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 846);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 847);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 848);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 849);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 850);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 851);
+    dg_push_str(&table.values, dg_lit(""));
 }
 
 fn dg_accent_chunk_14(table: &DgAccentTable) {
-    table.keys.push(852);
-    table.values.push(dg_lit(""));
-    table.keys.push(853);
-    table.values.push(dg_lit(""));
-    table.keys.push(854);
-    table.values.push(dg_lit(""));
-    table.keys.push(855);
-    table.values.push(dg_lit(""));
-    table.keys.push(856);
-    table.values.push(dg_lit(""));
-    table.keys.push(857);
-    table.values.push(dg_lit(""));
-    table.keys.push(858);
-    table.values.push(dg_lit(""));
-    table.keys.push(859);
-    table.values.push(dg_lit(""));
-    table.keys.push(860);
-    table.values.push(dg_lit(""));
-    table.keys.push(861);
-    table.values.push(dg_lit(""));
-    table.keys.push(862);
-    table.values.push(dg_lit(""));
-    table.keys.push(863);
-    table.values.push(dg_lit(""));
-    table.keys.push(864);
-    table.values.push(dg_lit(""));
-    table.keys.push(865);
-    table.values.push(dg_lit(""));
-    table.keys.push(866);
-    table.values.push(dg_lit(""));
-    table.keys.push(867);
-    table.values.push(dg_lit(""));
-    table.keys.push(868);
-    table.values.push(dg_lit(""));
-    table.keys.push(869);
-    table.values.push(dg_lit(""));
-    table.keys.push(870);
-    table.values.push(dg_lit(""));
-    table.keys.push(871);
-    table.values.push(dg_lit(""));
-    table.keys.push(872);
-    table.values.push(dg_lit(""));
-    table.keys.push(873);
-    table.values.push(dg_lit(""));
-    table.keys.push(874);
-    table.values.push(dg_lit(""));
-    table.keys.push(875);
-    table.values.push(dg_lit(""));
+    dg_push_i64(&table.keys, 852);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 853);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 854);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 855);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 856);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 857);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 858);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 859);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 860);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 861);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 862);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 863);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 864);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 865);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 866);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 867);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 868);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 869);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 870);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 871);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 872);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 873);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 874);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 875);
+    dg_push_str(&table.values, dg_lit(""));
 }
 
 fn dg_accent_chunk_15(table: &DgAccentTable) {
-    table.keys.push(876);
-    table.values.push(dg_lit(""));
-    table.keys.push(877);
-    table.values.push(dg_lit(""));
-    table.keys.push(878);
-    table.values.push(dg_lit(""));
-    table.keys.push(879);
-    table.values.push(dg_lit(""));
-    table.keys.push(7680);
-    table.values.push(dg_lit("A"));
-    table.keys.push(7681);
-    table.values.push(dg_lit("a"));
-    table.keys.push(7682);
-    table.values.push(dg_lit("B"));
-    table.keys.push(7683);
-    table.values.push(dg_lit("b"));
-    table.keys.push(7684);
-    table.values.push(dg_lit("B"));
-    table.keys.push(7685);
-    table.values.push(dg_lit("b"));
-    table.keys.push(7686);
-    table.values.push(dg_lit("B"));
-    table.keys.push(7687);
-    table.values.push(dg_lit("b"));
-    table.keys.push(7688);
-    table.values.push(dg_lit("C"));
-    table.keys.push(7689);
-    table.values.push(dg_lit("c"));
-    table.keys.push(7690);
-    table.values.push(dg_lit("D"));
-    table.keys.push(7691);
-    table.values.push(dg_lit("d"));
-    table.keys.push(7692);
-    table.values.push(dg_lit("D"));
-    table.keys.push(7693);
-    table.values.push(dg_lit("d"));
-    table.keys.push(7694);
-    table.values.push(dg_lit("D"));
-    table.keys.push(7695);
-    table.values.push(dg_lit("d"));
-    table.keys.push(7696);
-    table.values.push(dg_lit("D"));
-    table.keys.push(7697);
-    table.values.push(dg_lit("d"));
-    table.keys.push(7698);
-    table.values.push(dg_lit("D"));
-    table.keys.push(7699);
-    table.values.push(dg_lit("d"));
+    dg_push_i64(&table.keys, 876);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 877);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 878);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 879);
+    dg_push_str(&table.values, dg_lit(""));
+    dg_push_i64(&table.keys, 7680);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 7681);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 7682);
+    dg_push_str(&table.values, dg_lit("B"));
+    dg_push_i64(&table.keys, 7683);
+    dg_push_str(&table.values, dg_lit("b"));
+    dg_push_i64(&table.keys, 7684);
+    dg_push_str(&table.values, dg_lit("B"));
+    dg_push_i64(&table.keys, 7685);
+    dg_push_str(&table.values, dg_lit("b"));
+    dg_push_i64(&table.keys, 7686);
+    dg_push_str(&table.values, dg_lit("B"));
+    dg_push_i64(&table.keys, 7687);
+    dg_push_str(&table.values, dg_lit("b"));
+    dg_push_i64(&table.keys, 7688);
+    dg_push_str(&table.values, dg_lit("C"));
+    dg_push_i64(&table.keys, 7689);
+    dg_push_str(&table.values, dg_lit("c"));
+    dg_push_i64(&table.keys, 7690);
+    dg_push_str(&table.values, dg_lit("D"));
+    dg_push_i64(&table.keys, 7691);
+    dg_push_str(&table.values, dg_lit("d"));
+    dg_push_i64(&table.keys, 7692);
+    dg_push_str(&table.values, dg_lit("D"));
+    dg_push_i64(&table.keys, 7693);
+    dg_push_str(&table.values, dg_lit("d"));
+    dg_push_i64(&table.keys, 7694);
+    dg_push_str(&table.values, dg_lit("D"));
+    dg_push_i64(&table.keys, 7695);
+    dg_push_str(&table.values, dg_lit("d"));
+    dg_push_i64(&table.keys, 7696);
+    dg_push_str(&table.values, dg_lit("D"));
+    dg_push_i64(&table.keys, 7697);
+    dg_push_str(&table.values, dg_lit("d"));
+    dg_push_i64(&table.keys, 7698);
+    dg_push_str(&table.values, dg_lit("D"));
+    dg_push_i64(&table.keys, 7699);
+    dg_push_str(&table.values, dg_lit("d"));
 }
 
 fn dg_accent_chunk_16(table: &DgAccentTable) {
-    table.keys.push(7700);
-    table.values.push(dg_lit("E"));
-    table.keys.push(7701);
-    table.values.push(dg_lit("e"));
-    table.keys.push(7702);
-    table.values.push(dg_lit("E"));
-    table.keys.push(7703);
-    table.values.push(dg_lit("e"));
-    table.keys.push(7704);
-    table.values.push(dg_lit("E"));
-    table.keys.push(7705);
-    table.values.push(dg_lit("e"));
-    table.keys.push(7706);
-    table.values.push(dg_lit("E"));
-    table.keys.push(7707);
-    table.values.push(dg_lit("e"));
-    table.keys.push(7708);
-    table.values.push(dg_lit("E"));
-    table.keys.push(7709);
-    table.values.push(dg_lit("e"));
-    table.keys.push(7710);
-    table.values.push(dg_lit("F"));
-    table.keys.push(7711);
-    table.values.push(dg_lit("f"));
-    table.keys.push(7712);
-    table.values.push(dg_lit("G"));
-    table.keys.push(7713);
-    table.values.push(dg_lit("g"));
-    table.keys.push(7714);
-    table.values.push(dg_lit("H"));
-    table.keys.push(7715);
-    table.values.push(dg_lit("h"));
-    table.keys.push(7716);
-    table.values.push(dg_lit("H"));
-    table.keys.push(7717);
-    table.values.push(dg_lit("h"));
-    table.keys.push(7718);
-    table.values.push(dg_lit("H"));
-    table.keys.push(7719);
-    table.values.push(dg_lit("h"));
-    table.keys.push(7720);
-    table.values.push(dg_lit("H"));
-    table.keys.push(7721);
-    table.values.push(dg_lit("h"));
-    table.keys.push(7722);
-    table.values.push(dg_lit("H"));
-    table.keys.push(7723);
-    table.values.push(dg_lit("h"));
+    dg_push_i64(&table.keys, 7700);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 7701);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 7702);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 7703);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 7704);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 7705);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 7706);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 7707);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 7708);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 7709);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 7710);
+    dg_push_str(&table.values, dg_lit("F"));
+    dg_push_i64(&table.keys, 7711);
+    dg_push_str(&table.values, dg_lit("f"));
+    dg_push_i64(&table.keys, 7712);
+    dg_push_str(&table.values, dg_lit("G"));
+    dg_push_i64(&table.keys, 7713);
+    dg_push_str(&table.values, dg_lit("g"));
+    dg_push_i64(&table.keys, 7714);
+    dg_push_str(&table.values, dg_lit("H"));
+    dg_push_i64(&table.keys, 7715);
+    dg_push_str(&table.values, dg_lit("h"));
+    dg_push_i64(&table.keys, 7716);
+    dg_push_str(&table.values, dg_lit("H"));
+    dg_push_i64(&table.keys, 7717);
+    dg_push_str(&table.values, dg_lit("h"));
+    dg_push_i64(&table.keys, 7718);
+    dg_push_str(&table.values, dg_lit("H"));
+    dg_push_i64(&table.keys, 7719);
+    dg_push_str(&table.values, dg_lit("h"));
+    dg_push_i64(&table.keys, 7720);
+    dg_push_str(&table.values, dg_lit("H"));
+    dg_push_i64(&table.keys, 7721);
+    dg_push_str(&table.values, dg_lit("h"));
+    dg_push_i64(&table.keys, 7722);
+    dg_push_str(&table.values, dg_lit("H"));
+    dg_push_i64(&table.keys, 7723);
+    dg_push_str(&table.values, dg_lit("h"));
 }
 
 fn dg_accent_chunk_17(table: &DgAccentTable) {
-    table.keys.push(7724);
-    table.values.push(dg_lit("I"));
-    table.keys.push(7725);
-    table.values.push(dg_lit("i"));
-    table.keys.push(7726);
-    table.values.push(dg_lit("I"));
-    table.keys.push(7727);
-    table.values.push(dg_lit("i"));
-    table.keys.push(7728);
-    table.values.push(dg_lit("K"));
-    table.keys.push(7729);
-    table.values.push(dg_lit("k"));
-    table.keys.push(7730);
-    table.values.push(dg_lit("K"));
-    table.keys.push(7731);
-    table.values.push(dg_lit("k"));
-    table.keys.push(7732);
-    table.values.push(dg_lit("K"));
-    table.keys.push(7733);
-    table.values.push(dg_lit("k"));
-    table.keys.push(7734);
-    table.values.push(dg_lit("L"));
-    table.keys.push(7735);
-    table.values.push(dg_lit("l"));
-    table.keys.push(7736);
-    table.values.push(dg_lit("L"));
-    table.keys.push(7737);
-    table.values.push(dg_lit("l"));
-    table.keys.push(7738);
-    table.values.push(dg_lit("L"));
-    table.keys.push(7739);
-    table.values.push(dg_lit("l"));
-    table.keys.push(7740);
-    table.values.push(dg_lit("L"));
-    table.keys.push(7741);
-    table.values.push(dg_lit("l"));
-    table.keys.push(7742);
-    table.values.push(dg_lit("M"));
-    table.keys.push(7743);
-    table.values.push(dg_lit("m"));
-    table.keys.push(7744);
-    table.values.push(dg_lit("M"));
-    table.keys.push(7745);
-    table.values.push(dg_lit("m"));
-    table.keys.push(7746);
-    table.values.push(dg_lit("M"));
-    table.keys.push(7747);
-    table.values.push(dg_lit("m"));
+    dg_push_i64(&table.keys, 7724);
+    dg_push_str(&table.values, dg_lit("I"));
+    dg_push_i64(&table.keys, 7725);
+    dg_push_str(&table.values, dg_lit("i"));
+    dg_push_i64(&table.keys, 7726);
+    dg_push_str(&table.values, dg_lit("I"));
+    dg_push_i64(&table.keys, 7727);
+    dg_push_str(&table.values, dg_lit("i"));
+    dg_push_i64(&table.keys, 7728);
+    dg_push_str(&table.values, dg_lit("K"));
+    dg_push_i64(&table.keys, 7729);
+    dg_push_str(&table.values, dg_lit("k"));
+    dg_push_i64(&table.keys, 7730);
+    dg_push_str(&table.values, dg_lit("K"));
+    dg_push_i64(&table.keys, 7731);
+    dg_push_str(&table.values, dg_lit("k"));
+    dg_push_i64(&table.keys, 7732);
+    dg_push_str(&table.values, dg_lit("K"));
+    dg_push_i64(&table.keys, 7733);
+    dg_push_str(&table.values, dg_lit("k"));
+    dg_push_i64(&table.keys, 7734);
+    dg_push_str(&table.values, dg_lit("L"));
+    dg_push_i64(&table.keys, 7735);
+    dg_push_str(&table.values, dg_lit("l"));
+    dg_push_i64(&table.keys, 7736);
+    dg_push_str(&table.values, dg_lit("L"));
+    dg_push_i64(&table.keys, 7737);
+    dg_push_str(&table.values, dg_lit("l"));
+    dg_push_i64(&table.keys, 7738);
+    dg_push_str(&table.values, dg_lit("L"));
+    dg_push_i64(&table.keys, 7739);
+    dg_push_str(&table.values, dg_lit("l"));
+    dg_push_i64(&table.keys, 7740);
+    dg_push_str(&table.values, dg_lit("L"));
+    dg_push_i64(&table.keys, 7741);
+    dg_push_str(&table.values, dg_lit("l"));
+    dg_push_i64(&table.keys, 7742);
+    dg_push_str(&table.values, dg_lit("M"));
+    dg_push_i64(&table.keys, 7743);
+    dg_push_str(&table.values, dg_lit("m"));
+    dg_push_i64(&table.keys, 7744);
+    dg_push_str(&table.values, dg_lit("M"));
+    dg_push_i64(&table.keys, 7745);
+    dg_push_str(&table.values, dg_lit("m"));
+    dg_push_i64(&table.keys, 7746);
+    dg_push_str(&table.values, dg_lit("M"));
+    dg_push_i64(&table.keys, 7747);
+    dg_push_str(&table.values, dg_lit("m"));
 }
 
 fn dg_accent_chunk_18(table: &DgAccentTable) {
-    table.keys.push(7748);
-    table.values.push(dg_lit("N"));
-    table.keys.push(7749);
-    table.values.push(dg_lit("n"));
-    table.keys.push(7750);
-    table.values.push(dg_lit("N"));
-    table.keys.push(7751);
-    table.values.push(dg_lit("n"));
-    table.keys.push(7752);
-    table.values.push(dg_lit("N"));
-    table.keys.push(7753);
-    table.values.push(dg_lit("n"));
-    table.keys.push(7754);
-    table.values.push(dg_lit("N"));
-    table.keys.push(7755);
-    table.values.push(dg_lit("n"));
-    table.keys.push(7756);
-    table.values.push(dg_lit("O"));
-    table.keys.push(7757);
-    table.values.push(dg_lit("o"));
-    table.keys.push(7758);
-    table.values.push(dg_lit("O"));
-    table.keys.push(7759);
-    table.values.push(dg_lit("o"));
-    table.keys.push(7760);
-    table.values.push(dg_lit("O"));
-    table.keys.push(7761);
-    table.values.push(dg_lit("o"));
-    table.keys.push(7762);
-    table.values.push(dg_lit("O"));
-    table.keys.push(7763);
-    table.values.push(dg_lit("o"));
-    table.keys.push(7764);
-    table.values.push(dg_lit("P"));
-    table.keys.push(7765);
-    table.values.push(dg_lit("p"));
-    table.keys.push(7766);
-    table.values.push(dg_lit("P"));
-    table.keys.push(7767);
-    table.values.push(dg_lit("p"));
-    table.keys.push(7768);
-    table.values.push(dg_lit("R"));
-    table.keys.push(7769);
-    table.values.push(dg_lit("r"));
-    table.keys.push(7770);
-    table.values.push(dg_lit("R"));
-    table.keys.push(7771);
-    table.values.push(dg_lit("r"));
+    dg_push_i64(&table.keys, 7748);
+    dg_push_str(&table.values, dg_lit("N"));
+    dg_push_i64(&table.keys, 7749);
+    dg_push_str(&table.values, dg_lit("n"));
+    dg_push_i64(&table.keys, 7750);
+    dg_push_str(&table.values, dg_lit("N"));
+    dg_push_i64(&table.keys, 7751);
+    dg_push_str(&table.values, dg_lit("n"));
+    dg_push_i64(&table.keys, 7752);
+    dg_push_str(&table.values, dg_lit("N"));
+    dg_push_i64(&table.keys, 7753);
+    dg_push_str(&table.values, dg_lit("n"));
+    dg_push_i64(&table.keys, 7754);
+    dg_push_str(&table.values, dg_lit("N"));
+    dg_push_i64(&table.keys, 7755);
+    dg_push_str(&table.values, dg_lit("n"));
+    dg_push_i64(&table.keys, 7756);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 7757);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 7758);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 7759);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 7760);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 7761);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 7762);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 7763);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 7764);
+    dg_push_str(&table.values, dg_lit("P"));
+    dg_push_i64(&table.keys, 7765);
+    dg_push_str(&table.values, dg_lit("p"));
+    dg_push_i64(&table.keys, 7766);
+    dg_push_str(&table.values, dg_lit("P"));
+    dg_push_i64(&table.keys, 7767);
+    dg_push_str(&table.values, dg_lit("p"));
+    dg_push_i64(&table.keys, 7768);
+    dg_push_str(&table.values, dg_lit("R"));
+    dg_push_i64(&table.keys, 7769);
+    dg_push_str(&table.values, dg_lit("r"));
+    dg_push_i64(&table.keys, 7770);
+    dg_push_str(&table.values, dg_lit("R"));
+    dg_push_i64(&table.keys, 7771);
+    dg_push_str(&table.values, dg_lit("r"));
 }
 
 fn dg_accent_chunk_19(table: &DgAccentTable) {
-    table.keys.push(7772);
-    table.values.push(dg_lit("R"));
-    table.keys.push(7773);
-    table.values.push(dg_lit("r"));
-    table.keys.push(7774);
-    table.values.push(dg_lit("R"));
-    table.keys.push(7775);
-    table.values.push(dg_lit("r"));
-    table.keys.push(7776);
-    table.values.push(dg_lit("S"));
-    table.keys.push(7777);
-    table.values.push(dg_lit("s"));
-    table.keys.push(7778);
-    table.values.push(dg_lit("S"));
-    table.keys.push(7779);
-    table.values.push(dg_lit("s"));
-    table.keys.push(7780);
-    table.values.push(dg_lit("S"));
-    table.keys.push(7781);
-    table.values.push(dg_lit("s"));
-    table.keys.push(7782);
-    table.values.push(dg_lit("S"));
-    table.keys.push(7783);
-    table.values.push(dg_lit("s"));
-    table.keys.push(7784);
-    table.values.push(dg_lit("S"));
-    table.keys.push(7785);
-    table.values.push(dg_lit("s"));
-    table.keys.push(7786);
-    table.values.push(dg_lit("T"));
-    table.keys.push(7787);
-    table.values.push(dg_lit("t"));
-    table.keys.push(7788);
-    table.values.push(dg_lit("T"));
-    table.keys.push(7789);
-    table.values.push(dg_lit("t"));
-    table.keys.push(7790);
-    table.values.push(dg_lit("T"));
-    table.keys.push(7791);
-    table.values.push(dg_lit("t"));
-    table.keys.push(7792);
-    table.values.push(dg_lit("T"));
-    table.keys.push(7793);
-    table.values.push(dg_lit("t"));
-    table.keys.push(7794);
-    table.values.push(dg_lit("U"));
-    table.keys.push(7795);
-    table.values.push(dg_lit("u"));
+    dg_push_i64(&table.keys, 7772);
+    dg_push_str(&table.values, dg_lit("R"));
+    dg_push_i64(&table.keys, 7773);
+    dg_push_str(&table.values, dg_lit("r"));
+    dg_push_i64(&table.keys, 7774);
+    dg_push_str(&table.values, dg_lit("R"));
+    dg_push_i64(&table.keys, 7775);
+    dg_push_str(&table.values, dg_lit("r"));
+    dg_push_i64(&table.keys, 7776);
+    dg_push_str(&table.values, dg_lit("S"));
+    dg_push_i64(&table.keys, 7777);
+    dg_push_str(&table.values, dg_lit("s"));
+    dg_push_i64(&table.keys, 7778);
+    dg_push_str(&table.values, dg_lit("S"));
+    dg_push_i64(&table.keys, 7779);
+    dg_push_str(&table.values, dg_lit("s"));
+    dg_push_i64(&table.keys, 7780);
+    dg_push_str(&table.values, dg_lit("S"));
+    dg_push_i64(&table.keys, 7781);
+    dg_push_str(&table.values, dg_lit("s"));
+    dg_push_i64(&table.keys, 7782);
+    dg_push_str(&table.values, dg_lit("S"));
+    dg_push_i64(&table.keys, 7783);
+    dg_push_str(&table.values, dg_lit("s"));
+    dg_push_i64(&table.keys, 7784);
+    dg_push_str(&table.values, dg_lit("S"));
+    dg_push_i64(&table.keys, 7785);
+    dg_push_str(&table.values, dg_lit("s"));
+    dg_push_i64(&table.keys, 7786);
+    dg_push_str(&table.values, dg_lit("T"));
+    dg_push_i64(&table.keys, 7787);
+    dg_push_str(&table.values, dg_lit("t"));
+    dg_push_i64(&table.keys, 7788);
+    dg_push_str(&table.values, dg_lit("T"));
+    dg_push_i64(&table.keys, 7789);
+    dg_push_str(&table.values, dg_lit("t"));
+    dg_push_i64(&table.keys, 7790);
+    dg_push_str(&table.values, dg_lit("T"));
+    dg_push_i64(&table.keys, 7791);
+    dg_push_str(&table.values, dg_lit("t"));
+    dg_push_i64(&table.keys, 7792);
+    dg_push_str(&table.values, dg_lit("T"));
+    dg_push_i64(&table.keys, 7793);
+    dg_push_str(&table.values, dg_lit("t"));
+    dg_push_i64(&table.keys, 7794);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 7795);
+    dg_push_str(&table.values, dg_lit("u"));
 }
 
 fn dg_accent_chunk_20(table: &DgAccentTable) {
-    table.keys.push(7796);
-    table.values.push(dg_lit("U"));
-    table.keys.push(7797);
-    table.values.push(dg_lit("u"));
-    table.keys.push(7798);
-    table.values.push(dg_lit("U"));
-    table.keys.push(7799);
-    table.values.push(dg_lit("u"));
-    table.keys.push(7800);
-    table.values.push(dg_lit("U"));
-    table.keys.push(7801);
-    table.values.push(dg_lit("u"));
-    table.keys.push(7802);
-    table.values.push(dg_lit("U"));
-    table.keys.push(7803);
-    table.values.push(dg_lit("u"));
-    table.keys.push(7804);
-    table.values.push(dg_lit("V"));
-    table.keys.push(7805);
-    table.values.push(dg_lit("v"));
-    table.keys.push(7806);
-    table.values.push(dg_lit("V"));
-    table.keys.push(7807);
-    table.values.push(dg_lit("v"));
-    table.keys.push(7808);
-    table.values.push(dg_lit("W"));
-    table.keys.push(7809);
-    table.values.push(dg_lit("w"));
-    table.keys.push(7810);
-    table.values.push(dg_lit("W"));
-    table.keys.push(7811);
-    table.values.push(dg_lit("w"));
-    table.keys.push(7812);
-    table.values.push(dg_lit("W"));
-    table.keys.push(7813);
-    table.values.push(dg_lit("w"));
-    table.keys.push(7814);
-    table.values.push(dg_lit("W"));
-    table.keys.push(7815);
-    table.values.push(dg_lit("w"));
-    table.keys.push(7816);
-    table.values.push(dg_lit("W"));
-    table.keys.push(7817);
-    table.values.push(dg_lit("w"));
-    table.keys.push(7818);
-    table.values.push(dg_lit("X"));
-    table.keys.push(7819);
-    table.values.push(dg_lit("x"));
+    dg_push_i64(&table.keys, 7796);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 7797);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 7798);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 7799);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 7800);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 7801);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 7802);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 7803);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 7804);
+    dg_push_str(&table.values, dg_lit("V"));
+    dg_push_i64(&table.keys, 7805);
+    dg_push_str(&table.values, dg_lit("v"));
+    dg_push_i64(&table.keys, 7806);
+    dg_push_str(&table.values, dg_lit("V"));
+    dg_push_i64(&table.keys, 7807);
+    dg_push_str(&table.values, dg_lit("v"));
+    dg_push_i64(&table.keys, 7808);
+    dg_push_str(&table.values, dg_lit("W"));
+    dg_push_i64(&table.keys, 7809);
+    dg_push_str(&table.values, dg_lit("w"));
+    dg_push_i64(&table.keys, 7810);
+    dg_push_str(&table.values, dg_lit("W"));
+    dg_push_i64(&table.keys, 7811);
+    dg_push_str(&table.values, dg_lit("w"));
+    dg_push_i64(&table.keys, 7812);
+    dg_push_str(&table.values, dg_lit("W"));
+    dg_push_i64(&table.keys, 7813);
+    dg_push_str(&table.values, dg_lit("w"));
+    dg_push_i64(&table.keys, 7814);
+    dg_push_str(&table.values, dg_lit("W"));
+    dg_push_i64(&table.keys, 7815);
+    dg_push_str(&table.values, dg_lit("w"));
+    dg_push_i64(&table.keys, 7816);
+    dg_push_str(&table.values, dg_lit("W"));
+    dg_push_i64(&table.keys, 7817);
+    dg_push_str(&table.values, dg_lit("w"));
+    dg_push_i64(&table.keys, 7818);
+    dg_push_str(&table.values, dg_lit("X"));
+    dg_push_i64(&table.keys, 7819);
+    dg_push_str(&table.values, dg_lit("x"));
 }
 
 fn dg_accent_chunk_21(table: &DgAccentTable) {
-    table.keys.push(7820);
-    table.values.push(dg_lit("X"));
-    table.keys.push(7821);
-    table.values.push(dg_lit("x"));
-    table.keys.push(7822);
-    table.values.push(dg_lit("Y"));
-    table.keys.push(7823);
-    table.values.push(dg_lit("y"));
-    table.keys.push(7824);
-    table.values.push(dg_lit("Z"));
-    table.keys.push(7825);
-    table.values.push(dg_lit("z"));
-    table.keys.push(7826);
-    table.values.push(dg_lit("Z"));
-    table.keys.push(7827);
-    table.values.push(dg_lit("z"));
-    table.keys.push(7828);
-    table.values.push(dg_lit("Z"));
-    table.keys.push(7829);
-    table.values.push(dg_lit("z"));
-    table.keys.push(7830);
-    table.values.push(dg_lit("h"));
-    table.keys.push(7831);
-    table.values.push(dg_lit("t"));
-    table.keys.push(7832);
-    table.values.push(dg_lit("w"));
-    table.keys.push(7833);
-    table.values.push(dg_lit("y"));
-    table.keys.push(7835);
-    table.values.push(dg_lit("ſ"));
-    table.keys.push(7840);
-    table.values.push(dg_lit("A"));
-    table.keys.push(7841);
-    table.values.push(dg_lit("a"));
-    table.keys.push(7842);
-    table.values.push(dg_lit("A"));
-    table.keys.push(7843);
-    table.values.push(dg_lit("a"));
-    table.keys.push(7844);
-    table.values.push(dg_lit("A"));
-    table.keys.push(7845);
-    table.values.push(dg_lit("a"));
-    table.keys.push(7846);
-    table.values.push(dg_lit("A"));
-    table.keys.push(7847);
-    table.values.push(dg_lit("a"));
-    table.keys.push(7848);
-    table.values.push(dg_lit("A"));
+    dg_push_i64(&table.keys, 7820);
+    dg_push_str(&table.values, dg_lit("X"));
+    dg_push_i64(&table.keys, 7821);
+    dg_push_str(&table.values, dg_lit("x"));
+    dg_push_i64(&table.keys, 7822);
+    dg_push_str(&table.values, dg_lit("Y"));
+    dg_push_i64(&table.keys, 7823);
+    dg_push_str(&table.values, dg_lit("y"));
+    dg_push_i64(&table.keys, 7824);
+    dg_push_str(&table.values, dg_lit("Z"));
+    dg_push_i64(&table.keys, 7825);
+    dg_push_str(&table.values, dg_lit("z"));
+    dg_push_i64(&table.keys, 7826);
+    dg_push_str(&table.values, dg_lit("Z"));
+    dg_push_i64(&table.keys, 7827);
+    dg_push_str(&table.values, dg_lit("z"));
+    dg_push_i64(&table.keys, 7828);
+    dg_push_str(&table.values, dg_lit("Z"));
+    dg_push_i64(&table.keys, 7829);
+    dg_push_str(&table.values, dg_lit("z"));
+    dg_push_i64(&table.keys, 7830);
+    dg_push_str(&table.values, dg_lit("h"));
+    dg_push_i64(&table.keys, 7831);
+    dg_push_str(&table.values, dg_lit("t"));
+    dg_push_i64(&table.keys, 7832);
+    dg_push_str(&table.values, dg_lit("w"));
+    dg_push_i64(&table.keys, 7833);
+    dg_push_str(&table.values, dg_lit("y"));
+    dg_push_i64(&table.keys, 7835);
+    dg_push_str(&table.values, dg_lit("ſ"));
+    dg_push_i64(&table.keys, 7840);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 7841);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 7842);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 7843);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 7844);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 7845);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 7846);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 7847);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 7848);
+    dg_push_str(&table.values, dg_lit("A"));
 }
 
 fn dg_accent_chunk_22(table: &DgAccentTable) {
-    table.keys.push(7849);
-    table.values.push(dg_lit("a"));
-    table.keys.push(7850);
-    table.values.push(dg_lit("A"));
-    table.keys.push(7851);
-    table.values.push(dg_lit("a"));
-    table.keys.push(7852);
-    table.values.push(dg_lit("A"));
-    table.keys.push(7853);
-    table.values.push(dg_lit("a"));
-    table.keys.push(7854);
-    table.values.push(dg_lit("A"));
-    table.keys.push(7855);
-    table.values.push(dg_lit("a"));
-    table.keys.push(7856);
-    table.values.push(dg_lit("A"));
-    table.keys.push(7857);
-    table.values.push(dg_lit("a"));
-    table.keys.push(7858);
-    table.values.push(dg_lit("A"));
-    table.keys.push(7859);
-    table.values.push(dg_lit("a"));
-    table.keys.push(7860);
-    table.values.push(dg_lit("A"));
-    table.keys.push(7861);
-    table.values.push(dg_lit("a"));
-    table.keys.push(7862);
-    table.values.push(dg_lit("A"));
-    table.keys.push(7863);
-    table.values.push(dg_lit("a"));
-    table.keys.push(7864);
-    table.values.push(dg_lit("E"));
-    table.keys.push(7865);
-    table.values.push(dg_lit("e"));
-    table.keys.push(7866);
-    table.values.push(dg_lit("E"));
-    table.keys.push(7867);
-    table.values.push(dg_lit("e"));
-    table.keys.push(7868);
-    table.values.push(dg_lit("E"));
-    table.keys.push(7869);
-    table.values.push(dg_lit("e"));
-    table.keys.push(7870);
-    table.values.push(dg_lit("E"));
-    table.keys.push(7871);
-    table.values.push(dg_lit("e"));
-    table.keys.push(7872);
-    table.values.push(dg_lit("E"));
+    dg_push_i64(&table.keys, 7849);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 7850);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 7851);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 7852);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 7853);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 7854);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 7855);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 7856);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 7857);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 7858);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 7859);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 7860);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 7861);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 7862);
+    dg_push_str(&table.values, dg_lit("A"));
+    dg_push_i64(&table.keys, 7863);
+    dg_push_str(&table.values, dg_lit("a"));
+    dg_push_i64(&table.keys, 7864);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 7865);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 7866);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 7867);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 7868);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 7869);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 7870);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 7871);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 7872);
+    dg_push_str(&table.values, dg_lit("E"));
 }
 
 fn dg_accent_chunk_23(table: &DgAccentTable) {
-    table.keys.push(7873);
-    table.values.push(dg_lit("e"));
-    table.keys.push(7874);
-    table.values.push(dg_lit("E"));
-    table.keys.push(7875);
-    table.values.push(dg_lit("e"));
-    table.keys.push(7876);
-    table.values.push(dg_lit("E"));
-    table.keys.push(7877);
-    table.values.push(dg_lit("e"));
-    table.keys.push(7878);
-    table.values.push(dg_lit("E"));
-    table.keys.push(7879);
-    table.values.push(dg_lit("e"));
-    table.keys.push(7880);
-    table.values.push(dg_lit("I"));
-    table.keys.push(7881);
-    table.values.push(dg_lit("i"));
-    table.keys.push(7882);
-    table.values.push(dg_lit("I"));
-    table.keys.push(7883);
-    table.values.push(dg_lit("i"));
-    table.keys.push(7884);
-    table.values.push(dg_lit("O"));
-    table.keys.push(7885);
-    table.values.push(dg_lit("o"));
-    table.keys.push(7886);
-    table.values.push(dg_lit("O"));
-    table.keys.push(7887);
-    table.values.push(dg_lit("o"));
-    table.keys.push(7888);
-    table.values.push(dg_lit("O"));
-    table.keys.push(7889);
-    table.values.push(dg_lit("o"));
-    table.keys.push(7890);
-    table.values.push(dg_lit("O"));
-    table.keys.push(7891);
-    table.values.push(dg_lit("o"));
-    table.keys.push(7892);
-    table.values.push(dg_lit("O"));
-    table.keys.push(7893);
-    table.values.push(dg_lit("o"));
-    table.keys.push(7894);
-    table.values.push(dg_lit("O"));
-    table.keys.push(7895);
-    table.values.push(dg_lit("o"));
-    table.keys.push(7896);
-    table.values.push(dg_lit("O"));
+    dg_push_i64(&table.keys, 7873);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 7874);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 7875);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 7876);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 7877);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 7878);
+    dg_push_str(&table.values, dg_lit("E"));
+    dg_push_i64(&table.keys, 7879);
+    dg_push_str(&table.values, dg_lit("e"));
+    dg_push_i64(&table.keys, 7880);
+    dg_push_str(&table.values, dg_lit("I"));
+    dg_push_i64(&table.keys, 7881);
+    dg_push_str(&table.values, dg_lit("i"));
+    dg_push_i64(&table.keys, 7882);
+    dg_push_str(&table.values, dg_lit("I"));
+    dg_push_i64(&table.keys, 7883);
+    dg_push_str(&table.values, dg_lit("i"));
+    dg_push_i64(&table.keys, 7884);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 7885);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 7886);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 7887);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 7888);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 7889);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 7890);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 7891);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 7892);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 7893);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 7894);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 7895);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 7896);
+    dg_push_str(&table.values, dg_lit("O"));
 }
 
 fn dg_accent_chunk_24(table: &DgAccentTable) {
-    table.keys.push(7897);
-    table.values.push(dg_lit("o"));
-    table.keys.push(7898);
-    table.values.push(dg_lit("O"));
-    table.keys.push(7899);
-    table.values.push(dg_lit("o"));
-    table.keys.push(7900);
-    table.values.push(dg_lit("O"));
-    table.keys.push(7901);
-    table.values.push(dg_lit("o"));
-    table.keys.push(7902);
-    table.values.push(dg_lit("O"));
-    table.keys.push(7903);
-    table.values.push(dg_lit("o"));
-    table.keys.push(7904);
-    table.values.push(dg_lit("O"));
-    table.keys.push(7905);
-    table.values.push(dg_lit("o"));
-    table.keys.push(7906);
-    table.values.push(dg_lit("O"));
-    table.keys.push(7907);
-    table.values.push(dg_lit("o"));
-    table.keys.push(7908);
-    table.values.push(dg_lit("U"));
-    table.keys.push(7909);
-    table.values.push(dg_lit("u"));
-    table.keys.push(7910);
-    table.values.push(dg_lit("U"));
-    table.keys.push(7911);
-    table.values.push(dg_lit("u"));
-    table.keys.push(7912);
-    table.values.push(dg_lit("U"));
-    table.keys.push(7913);
-    table.values.push(dg_lit("u"));
-    table.keys.push(7914);
-    table.values.push(dg_lit("U"));
-    table.keys.push(7915);
-    table.values.push(dg_lit("u"));
-    table.keys.push(7916);
-    table.values.push(dg_lit("U"));
-    table.keys.push(7917);
-    table.values.push(dg_lit("u"));
-    table.keys.push(7918);
-    table.values.push(dg_lit("U"));
-    table.keys.push(7919);
-    table.values.push(dg_lit("u"));
-    table.keys.push(7920);
-    table.values.push(dg_lit("U"));
+    dg_push_i64(&table.keys, 7897);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 7898);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 7899);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 7900);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 7901);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 7902);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 7903);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 7904);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 7905);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 7906);
+    dg_push_str(&table.values, dg_lit("O"));
+    dg_push_i64(&table.keys, 7907);
+    dg_push_str(&table.values, dg_lit("o"));
+    dg_push_i64(&table.keys, 7908);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 7909);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 7910);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 7911);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 7912);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 7913);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 7914);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 7915);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 7916);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 7917);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 7918);
+    dg_push_str(&table.values, dg_lit("U"));
+    dg_push_i64(&table.keys, 7919);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 7920);
+    dg_push_str(&table.values, dg_lit("U"));
 }
 
 fn dg_accent_chunk_25(table: &DgAccentTable) {
-    table.keys.push(7921);
-    table.values.push(dg_lit("u"));
-    table.keys.push(7922);
-    table.values.push(dg_lit("Y"));
-    table.keys.push(7923);
-    table.values.push(dg_lit("y"));
-    table.keys.push(7924);
-    table.values.push(dg_lit("Y"));
-    table.keys.push(7925);
-    table.values.push(dg_lit("y"));
-    table.keys.push(7926);
-    table.values.push(dg_lit("Y"));
-    table.keys.push(7927);
-    table.values.push(dg_lit("y"));
-    table.keys.push(7928);
-    table.values.push(dg_lit("Y"));
-    table.keys.push(7929);
-    table.values.push(dg_lit("y"));
-    table.keys.push(8490);
-    table.values.push(dg_lit("K"));
-    table.keys.push(8491);
-    table.values.push(dg_lit("A"));
+    dg_push_i64(&table.keys, 7921);
+    dg_push_str(&table.values, dg_lit("u"));
+    dg_push_i64(&table.keys, 7922);
+    dg_push_str(&table.values, dg_lit("Y"));
+    dg_push_i64(&table.keys, 7923);
+    dg_push_str(&table.values, dg_lit("y"));
+    dg_push_i64(&table.keys, 7924);
+    dg_push_str(&table.values, dg_lit("Y"));
+    dg_push_i64(&table.keys, 7925);
+    dg_push_str(&table.values, dg_lit("y"));
+    dg_push_i64(&table.keys, 7926);
+    dg_push_str(&table.values, dg_lit("Y"));
+    dg_push_i64(&table.keys, 7927);
+    dg_push_str(&table.values, dg_lit("y"));
+    dg_push_i64(&table.keys, 7928);
+    dg_push_str(&table.values, dg_lit("Y"));
+    dg_push_i64(&table.keys, 7929);
+    dg_push_str(&table.values, dg_lit("y"));
+    dg_push_i64(&table.keys, 8490);
+    dg_push_str(&table.values, dg_lit("K"));
+    dg_push_i64(&table.keys, 8491);
+    dg_push_str(&table.values, dg_lit("A"));
 }
 
 fn dg_accent_table() -> DgAccentTable {

@@ -6476,3 +6476,26 @@ Runner toolchain paths modernized and
 ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-tui_dialog-1. tui_dialog volume convergence (P2 face37)
+
+Next unconverged crate in the face18 re-ranking
+(407023 dump-sa lines; baseline a05da4f).
+Converged by the face4-14 push method: shared
+dg_push_*/h_push_* helpers at 1751 push sites
+(1529 src incl. 611 accent-table keys i64 pushes
++ 222 harness; 2 Vec<Vec<Option<Str>>> all_keys
+pushes left direct). Volume A/B (whole unit
+dump-sa, paired baseline a05da4f): before 407023
+lines / 15000132 B, after 190119 lines / 6912972
+B (-53.3% lines, -53.9% bytes). Fn-size over-5000
+0 -> 0, peak dg_mouse_plain_step 4535 (was
+h_geometry_state 4880). Oracle 1585 lines sha
+1f86862d, double-run identical. JS node --jitless
+at --fn-size-error 5000: 1585/1585,
+byte-identical to the before run, with the 1
+pre-existing diff line against the oracle (AD3
+JS-only 1-ulp note). Runner ORACLE_ONLY/
+SKIP_NATIVE modes added. Native leg not run
+locally (no bear SA build); pending xiaomao's
+serial rerun. WIP, not PASS.

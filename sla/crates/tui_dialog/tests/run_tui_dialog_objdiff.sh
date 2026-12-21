@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # tui_dialog object-mode differential. The oracle drives the
+# P2 face37 volume convergence: shared dg_push_*/
+# h_push_* helpers at 1751 push sites; dump-sa
+# 407023 -> 190119 lines (15000132 -> 6912972 B,
+# -53.3%/-53.9%), fn-size over5000 0 -> 0 peak
+# dg_mouse_plain_step 4535. Oracle 1585 lines sha
+# 1f86862d double-run identical; JS node --jitless
+# 1585/1585 byte-identical to before (1 pre-existing
+# diff line vs oracle). ORACLE_ONLY/SKIP_NATIVE
+# added; native pending bear SA rerun (WIP).
 # real lib/tui_dialog.ml with real lib/tui_theme.ml,
 # lib/tui_util.ml, lib/fuzzy.ml, lib/fuzzy_accents.ml,
 # lib/tui_keybind.ml and lib/json.ml under TZ=UTC0; Tui and
@@ -48,10 +57,12 @@ TZ=UTC0 timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/tui_dialog_ocaml.txt
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/tui_dialog_oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/tui_dialog_ocaml.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tui_dialog_harness.sla" \
   > "$WORK/unit.sa" 2> "$EVIDENCE/tui_dialog_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/tui_dialog_dump.err"; exit 1; }
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()
