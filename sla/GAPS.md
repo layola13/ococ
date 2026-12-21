@@ -4942,3 +4942,23 @@ float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
   (render exploded vs should not run, 2 hunks); not
   claimed 0-diff. Native leg pending xiaomao bear SA
   rerun (awaiting user release). WIP, not PASS.
+
+## AD8-oauth_exec-1. oe_parse_i64_text unified to Json.as_int
+
+- Construct: OeJ Num raw -> int (oe_int_of/oe_opt_int over
+  internal slots and JsonT-converted storage values);
+  lib face is Json.as_int (lib/json.ml:86-90, jint).
+- Repro: digit-accumulation parsed "1.5" as 15, "1e2" as 12,
+  ignored sign position/bounds; lib as_int gives None/100.
+- Fix: oe_as_int_text delegates to jsone_parse_number_bits
+  with bound-first check mirroring jsone_as_int (oe_jint
+  already exact); oe_int_of defaults None to 0 as before.
+  Oracle+harness xai_float_interval_expires scenario
+  (interval 1.5 -> default sleep, expires_in 600.5/3600.5
+  -> None), oracle total 805 -> 813 lines byte-identical
+  x2, dump-sa 966457, fn-size peak oe_oej_to_t 4977.
+- JS leg: node output truncated at 282/813 lines, prefix
+  0 diff (new scenario included); full JS not claimed
+  (AD5 segmented union was the prior full evidence).
+  Native leg pending xiaomao bear SA rerun (awaiting user
+  release). WIP, not PASS.

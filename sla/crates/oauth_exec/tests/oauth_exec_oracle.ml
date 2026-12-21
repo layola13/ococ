@@ -1102,6 +1102,24 @@ let section_device () =
    | Ok auth -> print_poll "poll_expired" auth
    | Error message -> out "auth" ("error(" ^ q message ^ ")"));
   print_logs script;
+  scenario "xai_float_interval_expires";
+  let script = fresh_script () in
+  queue_http script 200 []
+    "{\"device_code\":\"xdev2f\",\"user_code\":\"X-2F\",\"verification_uri\":\"https://auth.x.ai/activate\",\"interval\":1.5,\"expires_in\":600.5}";
+  queue_http script 400 [] "{\"error\":\"authorization_pending\"}";
+  queue_http script 200 []
+    "{\"access_token\":\"x-access-f\",\"refresh_token\":\"x-refresh-f\",\"expires_in\":3600.5}";
+  let env = make_env script in
+  (match
+     Oauth_exec.authorize env ~integration_id:"xai" ~method_id:"device"
+       ~answer:None
+   with
+   | Ok auth ->
+       out "auth" ("ok(" ^ auth_str auth ^ ")");
+       print_poll "poll_pending" auth;
+       print_poll "poll_success" auth
+   | Error message -> out "auth" ("error(" ^ q message ^ ")"));
+  print_logs script;
   let script = fresh_script () in
   queue_http script 200 []
     "{\"device_code\":\"xdev3\",\"user_code\":\"X-3\",\"verification_uri\":\"https://auth.x.ai/activate\"}";

@@ -1170,6 +1170,25 @@ fn h_device_xai() {
     h_print_logs(&poll.host);
 }
 
+fn h_device_xai_float() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = h_poll_blank();
+    h_scenario("xai_float_interval_expires");
+    host = h_host();
+    host = h_http(host, 200, "{\"device_code\":\"xdev2f\",\"user_code\":\"X-2F\",\"verification_uri\":\"https://auth.x.ai/activate\",\"interval\":1.5,\"expires_in\":600.5}");
+    host = h_http(host, 400, "{\"error\":\"authorization_pending\"}");
+    host = h_http(host, 200, "{\"access_token\":\"x-access-f\",\"refresh_token\":\"x-refresh-f\",\"expires_in\":3600.5}");
+    res = oe_authorize(host, h_s("xai"), h_s("device"), h_no_answer());
+    h_print_auth("auth", &res);
+    poll = h_print_poll("poll_pending", res.host, res.auth);
+    poll = h_print_poll("poll_success", poll.host, poll.auth);
+    h_print_logs(&poll.host);
+}
+
 fn h_device_xai2() {
     let host: OeHost = h_host();
     let res: OeAuthRes = OeAuthRes {
@@ -1184,6 +1203,7 @@ fn h_device_xai2() {
     res = oe_authorize(host, h_s("xai"), h_s("device"), h_no_answer());
     poll = h_print_poll("poll_expired", res.host, res.auth);
     h_print_logs(&poll.host);
+    h_device_xai_float();
     host = h_host();
     host = h_http(host, 200, "{\"device_code\":\"xdev3\",\"user_code\":\"X-3\",\"verification_uri\":\"https://auth.x.ai/activate\"}");
     host = h_http(host, 500, "{\"error\":\"server_error\",\"error_description\":\"try later\"}");

@@ -412,30 +412,41 @@ fn oe_bool_of(j: OeJ) -> bool {
     };
 }
 
-fn oe_parse_i64_text(s: Str) -> i64 {
-    let neg: bool = s.len > 0 && str_byte(s, 0) == 45;
-    let i: u64 = 0;
-    if neg { i = 1; };
-    let n: i64 = 0;
-    while i < s.len {
-        let b: i64 = str_byte(s, i);
-        if b >= 48 && b <= 57 { n = n * 10 + (b - 48); };
-        i = i + 1;
-    }
-    if neg { return 0 - n; };
-    return n;
+// Json.as_int over Number raw (lib/json.ml:86-90), AD8-oe-1:
+// exact float route via jsone_parse_number_bits, bound-first;
+// "1.5" is None (digit-accumulation gave 15), "1e2" is 100.
+fn oe_as_int_text(s: Str) -> Option<i64> {
+    let bits: Option<u64> = jsone_parse_number_bits(s);
+    return match bits {
+        Some(b) => {
+            let f: f64 = f64_from_bits(b);
+            let bound: f64 = 9007199254740992.0;
+            if f < bound && f > (0.0 - bound) {
+                let i: i64 = f as i64;
+                if (i as f64) == f { Some(i) } else { None }
+            } else {
+                None
+            }
+        },
+        None => { None }
+    };
 }
 
 fn oe_int_of(j: OeJ) -> i64 {
     return match j {
-        OeJ::Num(s) => { oe_parse_i64_text(s) },
+        OeJ::Num(s) => {
+            match oe_as_int_text(s) {
+                Some(n) => { n },
+                None => { 0 }
+            }
+        },
         _ => { 0 }
     };
 }
 
 fn oe_opt_int(j: OeJ) -> Option<i64> {
     return match j {
-        OeJ::Num(s) => { Some(oe_parse_i64_text(s)) },
+        OeJ::Num(s) => { oe_as_int_text(s) },
         _ => { None }
     };
 }
