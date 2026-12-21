@@ -237,4 +237,5 @@ members = [
   "tui",
   "tui_util",
   "tui_wiring",
+  "tui_screens",
 ]

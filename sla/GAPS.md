@@ -6355,3 +6355,88 @@ one continuation hop, Gemini network-drop resume, websocket
 explicit-transport on non-OpenAI routes, multi-attempt media
 recovery exhaustion, and provider-body scripted Failure
 raises. Partial coverage is not presented as complete.
+
+## AE8-tui_screens-1. fn-size raise 20000 (batch AE8)
+
+The harness section functions and TsData/TsDialogState
+by-value deep-copy glue exceed the default fn-size error
+threshold (max h_media_section 17045 instructions);
+run_tui_screens_objdiff.sh raises --fn-size-error to 20000
+for this crate only (tui_wiring precedent). The ported
+module functions themselves stay under the warn threshold
+except through imported-crate glue (json/tui_util/qr).
+
+## AE8-tui_screens-2. Dependency faces (batch AE8)
+
+Oracle compiles the real lib/tui_screens.ml + lib/json.ml +
+lib/tui_theme.ml + lib/tui_util.ml + lib/qr.ml +
+lib/tui_keybind.ml verbatim. Tui/Tui_dialog/Tui_dialogs/
+Worktree/Tui_feature/Stats_debug are scripted faces in
+tests/oracle_src/ extracted verbatim for the surface this
+module uses (item/state/panel constructors with exact
+defaults, group_order, Worktree dialog_options/
+abbreviate_home/contains/normalize_path, feature record
+shapes); dialog/panel rendering, filtering and stepping
+stay with those crates and are not re-verified here. The
+SLA side mirrors the faces (TsItem/TsDialogState/TsPanel/
+TsDialogOption/TsDiffFile/TsPluginEntry/TsStatsInput) and
+imports the json/tui_theme/tui_util/tui_keybind/qr crates
+for the real dependency logic (string width/truncate,
+truncate_file_path, theme style/default, keybind resolve,
+QR render). TsTheme is the slim face of the theme fields
+this module reads, extracted from TtTheme.
+
+## AE8-tui_screens-3. Host/closure injection (batch AE8)
+
+Unix.localtime (format_reset_time) is injected as a fixed
+UTC offset in minutes; timezone database/DST behavior
+stays with the host (differential covers UTC, CST-8, EST5,
+IST-5:30 via TZ putenv on the oracle side). Closure fields
+in the data record (experiments flag lookups,
+diff_branch_search) and the stash datetime callback are
+scripted lookup tables (first match wins; defaults match
+default_data). Float fields carry u64 IEEE-754 bits.
+
+## AE8-tui_screens-4. Numeric formatting/parsing limits (batch AE8)
+
+go_upsell_store_of_json's float_of_string_opt is a local
+decimal/hex parser: correctly rounded on the differential
+surface (short decimals, exponents, hex float, -0), but
+long-digit inputs that need exact big-integer rounding may
+differ by 1 ulp from OCaml. Printf "%.0f" in
+go_upsell_store_to_json (ts_format_f0) is exact for
+|n| < 2^53 (the millisecond-timestamp range); larger
+magnitudes use repeated division and may drift in the
+last digits. Media duration/timecode and pip/seek
+rounding use exact Float.round/floor/ceil semantics.
+
+## AE8-tui_screens-5. Faithful quirks and sort notes (batch AE8)
+
+scroll_step's trailing clamp pipe binds only to the None
+arm in the original, so returned offsets are unclamped
+(scroll_window clamps at render); ported faithfully and
+covered by the differential. Stable sorts are insertion
+sorts (comparators are total preorders on the covered
+surface). Worktree dialog_options' longest-containing-root
+pick takes the first longest root where the original's
+unstable List.sort by length may pick a different
+equal-length spelling of the same root; covered spellings
+agree. update_confirm with negative active raises
+Invalid_argument "List.nth" in the original, carried as a
+result flag; Qr encode failure in pair_lines/pair_panel
+likewise.
+
+## AE8-tui_screens-6. Verification state (batch AE8)
+
+Whole+object native differential 4776 lines, 0 diff
+(run_tui_screens_objdiff.sh): shared text helpers, open/
+worktrees/workspaces dialogs, highlights, pair (incl. QR
+lines and QR-too-long error), update (all states),
+experiments, stash, image, rich media model/geometry,
+shell output, error details, go upsell (incl. TZ offsets
+and JSON store), workspace changes/btw/goal/execute/
+export, toast queue/overlay/splice, and default_data +
+custom data full-field dumps (incl. 253-entry keybind
+resolve). Not covered: dialog/panel rendering internals
+(dependency crates), real timezone database, float parse
+beyond AE8-tui_screens-4.

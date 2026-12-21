@@ -1,0 +1,4 @@
+name = "tui_screens"
+deps = ["str_util", "float_bits_util", "json", "tui_theme", "tui_util", "tui_keybind", "qr"]
+entry = "src/tui_screens.sla"
+oracle = "lib/tui_screens.ml"
