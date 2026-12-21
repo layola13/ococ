@@ -5953,3 +5953,40 @@ unchanged. JS node at --fn-size-error 5000: 561/561
 0 diff, byte-identical to pre-change JS. Native leg not
 run locally (no bear SA build); pending xiaomao's serial
 rerun. WIP, not PASS.
+
+## P2-session-1. session volume convergence (P2 face15)
+
+Largest unconverged crate in the face15 re-ranking at
+8ef4fcc (161 crates, whole-unit dump-sa lines; acp
+1704004 skipped as Kit's, models_catalog 1032044 and
+catalog_fetch 914650 already converged): session
+913327, then free_models 893210, worktree_wire
+868826, sqlite_store 810033. Converged by the face9
+method: SeSession threaded by reference (&SeSession,
+in-place mutation, i64 return) through the src
+transition functions (se_set_cwd/se_touch/
+se_add_message/se_replace_message/se_switch_*/
+se_add_user/se_add_system/se_failure_idle/
+se_record_turn_failure/se_add_assistant/se_clear) and
+the harness scen_* chains (single st holder per
+scenario instead of st0..stN value copies);
+se_create becomes se_create_into(host, &params, &out)
+with params_* filling a caller-owned SeCreateParams
+via default_params_into (se_blank_session/
+blank_params seed the holders); se_push_field/
+push_field/push_json and se_info_tail take &Vec and
+push in place. Volume A/B (whole unit dump-sa, paired
+baseline 8ef4fcc): before 913327 lines / 33999103 B,
+push step 895450, session step 798738, after 305048
+lines / 10999433 B (-66.6% lines, -67.6% bytes);
+imported fe_*/json* volume untouched. Fn-size
+over-5000 0 -> 0, peak fe_requested_schema 4975
+(imported), no raise. Oracle 133 lines byte-identical
+x2 after the standing normalization
+(msg_*/ses_*/timestamps/directory) sha b59a88e3.
+JS node --jitless at --fn-size-error 5000: 133/133
+0 diff, byte-identical to pre-change JS. Runner
+modernized to the oracle + dump-sa + JS /
+SKIP_NATIVE pattern. Native leg not run locally (no
+bear SA build); pending xiaomao's serial rerun. WIP,
+not PASS.
