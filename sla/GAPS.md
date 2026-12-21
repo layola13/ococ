@@ -5972,3 +5972,14 @@ program and link whole+object native, 8 expected lines 0 diff.
 Queued/large/host-surface crates and merged fn-size limits remain
 for later AE11 sections. Local bear-sa is 6c6a162; bce7ff5
 full-differential rerun is xiaomao's queue call.
+
+## AE11-S3. Assembly link smoke covers third leaf group only (leaf-app-pty-03)
+
+ae11_s3.toml + ae11_s3_link_smoke.py assemble 7 leaf/pure-logic
+crates (app, web_shell_snapshot, web_bundle, completions,
+network_guard, tool_model_policy, pty_protocol; 9 files with
+transitive imports) into one program and link whole+object
+native, 8 expected lines 0 diff. Queued/large/host-surface
+crates and merged fn-size limits remain for later AE11
+sections. Local bear-sa is 6c6a162; bce7ff5 full-differential
+rerun is xiaomao's queue call.

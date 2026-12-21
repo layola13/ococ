@@ -1,0 +1,156 @@
+// AE11-S3 link-smoke main for group leaf-app-pty-03.
+// Appended verbatim by assemble.py after the prefixed crate
+// sources, so every crate symbol is referenced as <module>__<name>.
+// Exercises one real surface per crate and prints one line each;
+// ae11_s3_link_smoke.py compares stdout against ae11_s3.toml.
+
+fn ae11_i64s(v: i64) -> str_util__Str {
+    if v == 0 { return str_util__str_from_string("0"); };
+    let neg: bool = v < 0;
+    let n: i64 = v;
+    if neg { n = 0 - v; };
+    let digits: Vec<u8> = Vec::new();
+    while n > 0 {
+        digits.push((48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45 as u8); };
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_util__str_from_vec(out);
+}
+
+fn ae11_bool(b: bool) -> str_util__Str {
+    if b { return str_util__str_from_string("1"); };
+    return str_util__str_from_string("0");
+}
+
+fn ae11_line(a: str_util__Str, b: str_util__Str, c: str_util__Str,
+             d: str_util__Str, e: str_util__Str) {
+    let parts: Vec<str_util__Str> = Vec::new();
+    parts.push(a); parts.push(b); parts.push(c); parts.push(d); parts.push(e);
+    let out: str_util__Str = str_util__str_empty();
+    let i: i64 = 0;
+    while i < len(parts) {
+        if parts[i].len > 0 {
+            if out.len > 0 { out = str_util__str_cat(out, str_util__str_from_string(" ")); };
+            out = str_util__str_cat(out, parts[i]);
+        };
+        i = i + 1;
+    }
+    str_util__str_println(out);
+}
+
+fn ae11_s(s: string) -> str_util__Str { return str_util__str_from_string(s); }
+
+fn ae11_opt(o: Option<str_util__Str>) -> str_util__Str {
+    return match o {
+        Some(v) => { v },
+        None => { ae11_s("none") }
+    };
+}
+
+fn ae11_pair(a: str_util__Str, b: str_util__Str) -> str_util__Str {
+    return str_util__str_cat(str_util__str_cat(a, ae11_s("/")), b);
+}
+
+fn main() -> i64 {
+    // app: explicit metadata + all-default metadata user agents
+    let info: app__AppInfo = app__app_make(
+        Some(ae11_s("opencode")), Some(ae11_s("1.2.3")),
+        Some(ae11_s("stable")));
+    let dflt: app__AppInfo = app__app_make(None, None, None);
+    ae11_line(
+        ae11_s("ae11"), ae11_s("app"), app__app_useragent(info),
+        app__app_useragent(dflt), ae11_s(""));
+
+    // web_shell_snapshot: raw length + base64 payload length/prefix
+    let b64: str_util__Str =
+        web_shell_snapshot__web_shell_snapshot_gzip_base64();
+    ae11_line(
+        ae11_s("ae11"), ae11_s("web_shell_snapshot"),
+        ae11_i64s(web_shell_snapshot__web_shell_snapshot_raw_length()),
+        ae11_i64s(b64.len as i64),
+        str_util__str_sub(b64, 0, 8));
+
+    // web_bundle: total bytes, file count/content sum, first path
+    let files: Vec<web_bundle__WbFile> = web_bundle__wb_files();
+    let sum: i64 = 0;
+    let fi: i64 = 0;
+    while fi < len(files) {
+        sum = sum + (files[fi].content.len as i64);
+        fi = fi + 1;
+    }
+    ae11_line(
+        ae11_s("ae11"), ae11_s("web_bundle"),
+        ae11_i64s(web_bundle__wb_total_bytes()),
+        ae11_pair(ae11_i64s(len(files)), ae11_i64s(sum)),
+        files[0].path);
+
+    // completions: shell list, script presence, normalize aliases
+    let shells: Vec<str_util__Str> = completions__completions_shells();
+    let script: Option<str_util__Str> =
+        completions__completions_script(ae11_s("bash"));
+    let script_ok: bool = match script {
+        Some(v) => { v.len > 0 },
+        None => { false }
+    };
+    ae11_line(
+        ae11_s("ae11"), ae11_s("completions"),
+        ae11_pair(ae11_i64s(len(shells)), ae11_bool(script_ok)),
+        ae11_opt(completions__completions_normalize(ae11_s("pwsh"))),
+        ae11_opt(completions__completions_normalize(ae11_s("tcsh"))));
+
+    // network_guard: hostname parse, loopback check, refuse decision
+    let violations: Vec<str_util__Str> = Vec::new();
+    let refused: network_guard__GuardOutcome =
+        network_guard__network_guard_refuse(
+            violations, ae11_s("GET"), ae11_s("https://example.com/x"));
+    let allowed: network_guard__GuardOutcome =
+        network_guard__network_guard_refuse(
+            refused.violations, ae11_s("GET"),
+            ae11_s("http://127.0.0.1:9/x"));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("network_guard"),
+        network_guard__network_guard_hostname_of_url(
+            ae11_s("https://user@example.com:8443/x")),
+        ae11_bool(network_guard__network_guard_is_loopback_url(
+            ae11_s("http://127.0.0.1:9/x"))),
+        ae11_pair(
+            ae11_pair(ae11_bool(refused.refused),
+                      ae11_i64s(len(allowed.violations))),
+            ae11_bool(allowed.refused)));
+
+    // tool_model_policy: GPT model hides edit/write, no websearch
+    // and full codemode hide websearch/glob/grep/webfetch
+    let model: tool_model_policy__PolicyModel =
+        tool_model_policy__PolicyModel {
+            id: ae11_s("gpt-5"), model_id: ae11_s("GPT-5") };
+    let policy: tool_model_policy__PolicyResult =
+        tool_model_policy__policy_model_tools(Some(model), false, true);
+    ae11_line(
+        ae11_s("ae11"), ae11_s("tool_model_policy"),
+        ae11_pair(ae11_i64s(len(policy.hidden)),
+                  ae11_i64s(len(policy.direct))),
+        policy.hidden[0], policy.hidden[5]);
+
+    // pty_protocol: replay chunk, meta frame length, UTF-8 validity
+    let bad: Vec<u8> = Vec::new();
+    bad.push(255 as u8);
+    ae11_line(
+        ae11_s("ae11"), ae11_s("pty_protocol"),
+        ae11_pair(ae11_i64s(pty_protocol__pty_replay_chunk()),
+                  ae11_i64s(len(pty_protocol__pty_chunks(ae11_s("hello"))))),
+        ae11_i64s(pty_protocol__pty_meta_frame(42).len as i64),
+        ae11_pair(
+            ae11_bool(pty_protocol__pty_valid_utf8(ae11_s("hello"))),
+            ae11_bool(pty_protocol__pty_valid_utf8(
+                str_util__str_from_vec(bad)))));
+
+    str_util__str_println(str_util__str_from_string("ae11 leaf-app-pty-03 PASS"));
+    return 0;
+}

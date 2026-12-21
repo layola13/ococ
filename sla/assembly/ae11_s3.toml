@@ -1,0 +1,30 @@
+# AE11-S3 assembly manifest (plan B): whole-program link smoke,
+# third group leaf-app-pty-03. Baseline cat-sla-overwrite
+# 21355a1f619a602f7dbe3f0f31695091f41407a4 (parent S2 assembly).
+# Crates are assembled in listed order by assemble.py (symbol
+# isolation via <module>__ prefixes); crate sources unmodified.
+# S1/S2 crates appear only as transitive imports in the closure.
+group = "leaf-app-pty-03"
+baseline = "21355a1f619a602f7dbe3f0f31695091f41407a4"
+main = "ae11_s3_main.sla"
+crates = [
+  "app",
+  "web_shell_snapshot",
+  "web_bundle",
+  "completions",
+  "network_guard",
+  "tool_model_policy",
+  "pty_protocol",
+]
+# Exact native stdout of the smoke main (whole and object routes
+# must both match).
+expected = [
+  "ae11 app opencode/stable/1.2.3/opencode opencode/unknown/unknown/opencode",
+  "ae11 web_shell_snapshot 10152 3448 H4sIAAAA",
+  "ae11 web_bundle 37717 5/37717 assets/app.css",
+  "ae11 completions 6/1 powershell none",
+  "ae11 network_guard example.com 1 1/1/0",
+  "ae11 tool_model_policy 6/0 websearch write",
+  "ae11 pty_protocol 65536/1 14 1/0",
+  "ae11 leaf-app-pty-03 PASS",
+]
