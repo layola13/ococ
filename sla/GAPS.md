@@ -5100,3 +5100,34 @@ float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
   over 5000), node --jitless rc=0, JS 731/731 0 diff
   (sha256 6d77cde6 both sides). Native leg pending
   xiaomao bear SA rerun (awaiting user release), not PASS.
+
+## AD10-sqlite_store-2. Mainline residual split (b54055ab base)
+
+- Construct: cat-sla-overwrite b54055ab sqlite_store
+  (src 341299B) taken as base per xiaomao relay 76811;
+  census over5000=8 / over4000=31 (src 20 peak 4472,
+  harness 11 peak h_save_remove 44387) / over3500=41,
+  dump-sa 984189. Transplanted from the c8eae2f round:
+  AD8 float delegation (sq_float_of_string_opt ->
+  jsone_parse_number_bits), SqMsg -0.0 %.1f sign, oracle
+  + harness ad8_float/ad8_msg cases (oracle back to 821
+  lines, golden sha 5d898ebb), harness cwd pinned to
+  /tmp/sq_oracle_cwd (mainline hardcoded a foreign path),
+  and the representation slimming (SqPart.native,
+  SqMessage.metadata/files/fields, SqCredValue.metadata
+  -> canonical JSON text Option<Str>/Str; mainline
+  SqSession slimming + SqPackedMsg history and the
+  d8e769d sq_gm_ok payload fix kept). Mechanical
+  chained-section / wildcard-arm splits on top
+  (LIMIT 4000, then 3500). Pure mechanical extraction
+  without slimming re-inflates (measured over4000
+  31 -> 59, dump-sa 1.6M; SqMessage push copy ~5066).
+- Result: over5000=0, over4000=0, over3500=1
+  (h_mk_session_x1_b1 3818, SqSession literal floor),
+  dump-sa 805554. No fn-size raise.
+- Verification (SKIP_NATIVE=1, evidence
+  ~/workspace/v_extends/ococ-ad10/sqlite_store/residual):
+  oracle 821 lines byte-identical x2, build-js at the
+  default --fn-size-error 5000 guard, JS 821/821 0 diff.
+  Object-mode native leg pending xiaomao bear SA rerun
+  (awaiting user release), not PASS.
