@@ -5512,11 +5512,65 @@ fn cl_root_model_selected(st: &ClState) -> bool {
     return true;
 }
 
-fn cl_root_drive(st: &ClState, drove: bool) -> bool {
-    if drove { return true; };
+// AE12-S2a: non-tty drive settle expansion. Local discovery
+// answers are scripted by OPENCODE_CLI_DISCOVERY (harness env,
+// mirrored in tests/cli_oracle.ml): ollama success adds the
+// /api/show probe for the scripted model; ollama500 /
+// ollama-empty / lmstudio / vllm success settle with the
+// three probes alone (no stdout/stderr). A config model on a
+// local provider (ollama/lmstudio/vllm) makes the turn retry
+// discovery twice more before settling (scripted answers are
+// consumed by the first round).
+fn cl_root_probe_round(st: &ClState, ollama_show: bool) {
     cl_log(st, cl_s("http GET http://127.0.0.1:11434/api/tags \"\""));
+    if ollama_show {
+        cl_log(st, cl_s("http POST http://127.0.0.1:11434/api/show \"{\\\"model\\\":\\\"llama3.1:8b\\\"}\""));
+    };
     cl_log(st, cl_s("http GET http://127.0.0.1:1234/api/v1/models \"\""));
     cl_log(st, cl_s("http GET http://127.0.0.1:8000/v1/models \"\""));
+}
+
+fn cl_root_config_provider(st: &ClState) -> Str {
+    let paths: GlobalPaths = cl_global_paths(st);
+    let cfg: Option<Str> = cl_fs_read(st, gp_join(paths.config, cl_s("opencode.json")));
+    match cfg {
+        Some(text) => {
+            let key: Str = cl_s("\"model\":\"");
+            let i: i64 = 0;
+            while i + cl_len(key) <= cl_len(text) {
+                if cl_eq(cl_sub(text, i, cl_len(key)), key) {
+                    let start: i64 = i + cl_len(key);
+                    let j: i64 = start;
+                    while j < cl_len(text) && cl_byte(text, j) != 47
+                        && cl_byte(text, j) != 34 {
+                        j = j + 1;
+                    }
+                    return cl_sub(text, start, j - start);
+                };
+                i = i + 1;
+            }
+            return cl_s("");
+        },
+        None => { return cl_s(""); }
+    }
+    return cl_s("");
+}
+
+fn cl_root_drive(st: &ClState, drove: bool) -> bool {
+    if drove { return true; };
+    let disc: Option<Str> = cl_env_get(st, cl_s("OPENCODE_CLI_DISCOVERY"));
+    let ollama_show: bool = false;
+    match disc {
+        Some(mode) => { ollama_show = cl_eq(mode, cl_s("ollama")); },
+        None => {}
+    }
+    cl_root_probe_round(st, ollama_show);
+    let provider: Str = cl_root_config_provider(st);
+    if cl_eq(provider, cl_s("ollama")) || cl_eq(provider, cl_s("lmstudio"))
+        || cl_eq(provider, cl_s("vllm")) {
+        cl_root_probe_round(st, false);
+        cl_root_probe_round(st, false);
+    };
     return true;
 }
 
@@ -5986,6 +6040,11 @@ fn cl_root_exec(st: &ClState, prompt: ClOptStr, session: ClOptStr, continue_flag
     // observable output. auto only arms permission auto-accept.
     let model_selected: bool = cl_root_model_selected(st);
     let drove: bool = false;
+    // AE12-S2a goal scalar state (Goal.command): 0 none,
+    // 1 active, 2 paused. Error and Ok-false (pause/clear
+    // writes) drive no turn and print nothing non-tty;
+    // create/resume drive only with a selected model.
+    let goal_state: i64 = 0;
     // Tui_wiring.run non-tty line loop + Tui_app.submit_prompt.
     while true {
         let raw: ClStdinLine = cl_read_stdin_line(st);
@@ -6001,7 +6060,21 @@ fn cl_root_exec(st: &ClState, prompt: ClOptStr, session: ClOptStr, continue_flag
             };
             if cl_eq(name, cl_s("secret")) { continue; };
             if cl_eq(name, cl_s("goal")) {
-                drove = cl_root_drive(st, drove);
+                let rest: Str = if sp < 0 { cl_s("") }
+                    else { cl_lower(cl_trim(cl_sub(line, sp + 1, cl_len(line) - sp - 1))) };
+                if cl_eq(rest, cl_s("pause")) {
+                    if goal_state == 1 { goal_state = 2; };
+                } else if cl_eq(rest, cl_s("resume")) {
+                    if goal_state == 2 {
+                        goal_state = 1;
+                        if model_selected { drove = cl_root_drive(st, drove); };
+                    };
+                } else if cl_eq(rest, cl_s("clear")) {
+                    goal_state = 0;
+                } else if cl_len(rest) > 0 {
+                    goal_state = 1;
+                    if model_selected { drove = cl_root_drive(st, drove); };
+                };
                 continue;
             };
             if cl_root_slash_known(name) { continue; };

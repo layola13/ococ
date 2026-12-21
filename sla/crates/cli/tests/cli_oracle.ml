@@ -352,6 +352,42 @@ let run_case id =
      stdin file (reader reads it raw, EOF -> `End). *)
   if List.assoc_opt "OPENCODE_CLI_TTY" setup.Oracle_cases.env = Some "1"
   then Cliscript.is_tty := true;
+  (* AE12-S2a: root-drive cases script local discovery answers
+     via OPENCODE_CLI_DISCOVERY; absent key keeps the S1a
+     surface (no scripted response = failed poll). The SLA
+     harness mirrors the same env key in cl_root_drive. *)
+  (match List.assoc_opt "OPENCODE_CLI_DISCOVERY" setup.Oracle_cases.env with
+   | None -> ()
+   | Some mode ->
+       (* curl -fsSL shape: raw stdout is the body alone, and
+          an HTTP error status exits 22 with no body. *)
+       let script status body : Cliscript.http_script =
+         { raw = Some (if status >= 400 then "" else body); status;
+           headers = []; body;
+           exit_code = (if status >= 400 then 22 else 0);
+           stderr = ""; spawn_error = None }
+       in
+       let add method_ url status body =
+         Cliscript.http_scripts :=
+           !Cliscript.http_scripts @ [ ((method_, url), script status body) ]
+       in
+       (match mode with
+        | "ollama" ->
+            add "GET" "http://127.0.0.1:11434/api/tags" 200
+              "{\"models\":[{\"name\":\"llama3.1:8b\",\"model\":\"llama3.1:8b\",\"details\":{\"family\":\"llama\"}}]}";
+            add "POST" "http://127.0.0.1:11434/api/show" 200
+              "{\"capabilities\":[\"completion\",\"tools\"],\"model_info\":{\"llama.context_length\":131072},\"details\":{\"family\":\"llama\"}}"
+        | "ollama500" ->
+            add "GET" "http://127.0.0.1:11434/api/tags" 500 "boom"
+        | "ollama-empty" ->
+            add "GET" "http://127.0.0.1:11434/api/tags" 200 "{\"models\":[]}"
+        | "lmstudio" ->
+            add "GET" "http://127.0.0.1:1234/api/v1/models" 200
+              "{\"models\":[{\"type\":\"llm\",\"key\":\"qwen2.5-7b\",\"display_name\":\"Qwen2.5 7B\",\"architecture\":\"qwen2\",\"max_context_length\":32768,\"capabilities\":{\"trained_for_tool_use\":true,\"vision\":false}}]}"
+        | "vllm" ->
+            add "GET" "http://127.0.0.1:8000/v1/models" 200
+              "{\"data\":[{\"id\":\"meta-llama/Llama-3.1-8B\",\"owned_by\":\"vllm\",\"max_model_len\":131072}]}"
+        | _ -> ()));
   Oracle_cases.detail_lines := [];
   let cwd = Filename.concat fix_root setup.Oracle_cases.cwd_sub in
   mkdir_p cwd;

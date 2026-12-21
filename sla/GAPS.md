@@ -6470,3 +6470,34 @@ headers. Credential-shaped values are all fake.
   colors/cursor/per-frame bytes not compared, editing keys
   unmodeled (oracle decodes DEL/BS as printable). Native
   serial rerun decides PASS/score.
+
+## AE12-S2a cli root non-tty drive settle
+
+- Drive transport settle expansion over the S1a scripted
+  surface: local discovery answers scripted by harness env
+  OPENCODE_CLI_DISCOVERY (oracle http_scripts in
+  tests/cli_oracle.ml, SLA cl_root_probe_round mirror):
+  ollama success adds the /api/show probe for the scripted
+  model; ollama500 / ollama-empty / lmstudio / vllm success
+  settle with the three probes alone, no stdout/stderr. A
+  config model on a local provider (ollama case verified)
+  retries discovery twice more before settling; lmstudio
+  config case excluded (oracle turn retry does not settle
+  within the runner timeout), local-provider rounds for
+  lmstudio/vllm modeled by the same rule, unverified.
+- /goal scalar state machine (Goal.command): Error
+  (pause/clear/usage with no goal) and Ok-false (pause/clear
+  writes after create) drive no turn and print nothing
+  non-tty; create/resume drive only with a selected model
+  (nomodel+goal drives nothing). Objective length limit and
+  quoted-objective unquoting unmodeled.
+- Differential: cli harness 661 cases (15 new root-drive-*),
+  12569 canonical lines, oracle double-run byte-identical,
+  whole+object native 0 diff, fn-size peak 4976 < 5000
+  (peak fn cw_cmd_store untouched; new helpers
+  cl_root_probe_round / cl_root_config_provider split out),
+  SA_HEAP_BYTES=1900000000. Runner oracle timeout raised
+  280s -> 600s (oracle run 254s under load). Remote
+  server_endpoint success drive remains S2b; tty async
+  settle remains disclosed unmodeled. Native serial rerun
+  decides PASS/score.

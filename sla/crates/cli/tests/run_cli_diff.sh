@@ -32,10 +32,10 @@ AK2_EV="$WORK" timeout 280 python3 "$SCRIPT_DIR/build_oracle.py" > "$WORK/oracle
 tail -2 "$WORK/oracle_build.log"
 
 step "oracle run"
-timeout 280 "$OCAMLRUN" "$WORK/oracle-work/oracle" > "$WORK/oracle.txt" 2> "$WORK/oracle_err.log" \
+timeout 600 "$OCAMLRUN" "$WORK/oracle-work/oracle" > "$WORK/oracle.txt" 2> "$WORK/oracle_err.log" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$WORK/oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$WORK/oracle.txt")"
-timeout 280 "$OCAMLRUN" "$WORK/oracle-work/oracle" > "$WORK/oracle2.txt" 2> "$WORK/oracle_err2.log" \
+timeout 600 "$OCAMLRUN" "$WORK/oracle-work/oracle" > "$WORK/oracle2.txt" 2> "$WORK/oracle_err2.log" \
   || { echo "ORACLE RUN2 FAILED"; tail -5 "$WORK/oracle_err2.log"; exit 1; }
 cmp "$WORK/oracle.txt" "$WORK/oracle2.txt" || { echo "ORACLE DOUBLE-RUN DIFF"; exit 1; }
 step "oracle double-run byte-identical"

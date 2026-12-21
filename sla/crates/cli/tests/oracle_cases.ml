@@ -660,6 +660,21 @@ let setups : (string * setup) list = [
   ("root-tty-exit-noenter", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/exit"; cwd_sub = "cwd" });
   ("root-tty-empty-enter", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\r/exit\r"; cwd_sub = "cwd" });
   ("root-tty-space", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "a b\r"; cwd_sub = "cwd" });
+  ("root-drive-ollama", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_DISCOVERY", "ollama")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-drive-ollama500", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_DISCOVERY", "ollama500")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-drive-ollama-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_DISCOVERY", "ollama-empty")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-drive-lmstudio", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_DISCOVERY", "lmstudio")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-drive-vllm", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_DISCOVERY", "vllm")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-drive-config-ollama", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_DISCOVERY", "ollama")]; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.json", "{\"model\":\"ollama/llama3.1:8b\"}")]; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-drive-goal-pause-error", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal pause\n"; cwd_sub = "cwd" });
+  ("root-drive-goal-clear-error", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal clear\n"; cwd_sub = "cwd" });
+  ("root-drive-goal-usage", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal\n"; cwd_sub = "cwd" });
+  ("root-drive-goal-create-pause", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal do thing\n/goal pause\n"; cwd_sub = "cwd" });
+  ("root-drive-goal-create-clear-prompt", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal do thing\n/goal clear\nhello\n"; cwd_sub = "cwd" });
+  ("root-drive-goal-error-prompt", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal pause\nhello\n"; cwd_sub = "cwd" });
+  ("root-drive-nomodel-goal", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_DISABLE_FREE_MODELS", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal do thing\n"; cwd_sub = "cwd" });
+  ("root-drive-two-prompts-ollama", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_DISCOVERY", "ollama")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "one\ntwo\n"; cwd_sub = "cwd" });
+  ("root-drive-goal-resume", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal do thing\n/goal pause\n/goal resume\n"; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3512,6 +3527,51 @@ let bodies : (string * (unit -> int)) list = [
     Cli.run (Array.of_list ("opencode" :: []))
   );
   ("root-tty-space", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-drive-ollama", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-drive-ollama500", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-drive-ollama-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-drive-lmstudio", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-drive-vllm", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-drive-config-ollama", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-drive-goal-pause-error", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-drive-goal-clear-error", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-drive-goal-usage", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-drive-goal-create-pause", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-drive-goal-create-clear-prompt", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-drive-goal-error-prompt", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-drive-nomodel-goal", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-drive-two-prompts-ollama", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-drive-goal-resume", fun () ->
     Cli.run (Array.of_list ("opencode" :: []))
   );
 ]

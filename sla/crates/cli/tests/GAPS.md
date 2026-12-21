@@ -1,13 +1,13 @@
 # cli gaps
 
-- Differential: 646 cases, 12163 canonical lines, 0 diff
+- Differential: 661 cases, 12569 canonical lines, 0 diff
   (whole+object native, local bear-sa 6c6a162, heap
   SA_HEAP_BYTES=1900000000; oracle = real lib/cli.ml +
   247-module closure, 8 effect stubs in tests/oracle_src/,
   deterministic clock/rand patches in tests/build_oracle.py;
   driver forks+execs per case with exact env; oracle double-run
   byte-identical; fn-size peak 4976 < 5000). Runner:
-  tests/run_cli_diff.sh. AE12-S1a added the 25 root-* cases; AE12-S1b added the 26 root-tty-* cases. The Kit-era stub oracle (~170 *_stub.ml
+  tests/run_cli_diff.sh. AE12-S1a added the 25 root-* cases; AE12-S1b added the 26 root-tty-* cases; AE12-S2a added the 15 root-drive-* cases. The Kit-era stub oracle (~170 *_stub.ml
   files) and run_cli_objdiff.sh are superseded; stub files remain
   in tree unused.
 - Ported surface (src/cli.sla): all 54 help texts verbatim,
@@ -92,6 +92,20 @@
   printable keys, so backspace cases are excluded; other
   control bytes are ignored on the SLA side. Drive transport
   remains a later section.
+- AE12-S2a non-tty drive settle: discovery answers scripted
+  by OPENCODE_CLI_DISCOVERY case env (oracle http_scripts,
+  curl -fsSL shape: raw body, HTTP error exits 22; SLA
+  cl_root_probe_round mirror). ollama success adds the
+  /api/show probe; ollama500/ollama-empty/lmstudio/vllm
+  settle with three probes, no stdout/stderr. Config model
+  on ollama retries discovery twice more (scripted answers
+  consumed round one); lmstudio config case excluded (oracle
+  retry does not settle in runner timeout), lmstudio/vllm
+  local rounds modeled by same rule unverified. /goal scalar
+  state machine: Error and Ok-false drive nothing and print
+  nothing; create/resume drive only with a selected model.
+  Objective length limit / unquoting unmodeled. Runner oracle
+  timeout 280s -> 600s.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
   mirroring under the case FIX root; NO_PROXY merge and
   Pty.unsetenv in Cli.run are unobservable and skipped. Run JSON
