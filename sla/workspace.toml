@@ -235,4 +235,5 @@ members = [
   "stats_debug",
   "media_limit",
     "v1_migration",
+    "machine_link",
 ]

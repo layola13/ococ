@@ -191,6 +191,7 @@ enum MlErr {
     SysError(Str),
     UnixError(Str),
     ChannelError(i64, Str, Option<JsonT>),
+    DivByZero,
 }
 
 fn ml_err_refused() -> MlErr { return MlErr::Refused; }
@@ -1029,8 +1030,9 @@ fn ml_gcm_crypt(round_keys: &Vec<i64>, sbox: &Vec<i64>, nonce: Str, data: Str) -
             out.push((ml_byte(data, offset + j) ^ ml_byte(keystream, j)) as u8);
             j = j + 1;
         }
-        let value: i64 = (((counter[12] as i64) << 24) | ((counter[13] as i64) << 16)
-            | ((counter[14] as i64) << 8) | (counter[15] as i64) + 1) & 4294967295;
+        let cur: i64 = ((counter[12] as i64) << 24) | ((counter[13] as i64) << 16)
+            | ((counter[14] as i64) << 8) | (counter[15] as i64);
+        let value: i64 = (cur + 1) & 4294967295;
         let m: i64 = 0;
         while m < 4 {
             counter[12 + m] = ((value >> (24 - m * 8)) & 255) as u8;
@@ -1617,20 +1619,49 @@ fn ml_noise_protocol_name() -> Str { return ml_s("Noise_XX_25519_AESGCM_SHA256")
 // --- runtime (scripted faces: random stream, clock) ---
 
 struct MlRt {
-    rand_state: Vec<u64>,
-    now: Vec<i64>,
+    rand_state: u64,
+    now: i64,
+    carriers: Vec<MlCarrierState>,
+    hs_tasks: Vec<MlHsTask>,
+    stalled: i64,
+}
+
+fn ml_rt_seed_state() -> Vec<u64> {
+    let v: Vec<u64> = Vec::new();
+    v.push(11400714819323198485);
+    return v;
+}
+
+fn ml_rt_now_state() -> Vec<i64> {
+    let v: Vec<i64> = Vec::new();
+    v.push(1700000000000);
+    return v;
+}
+
+fn ml_rt_init_scalars(rt: &MlRt) {
+    rt.rand_state = 11400714819323198485;
+    rt.now = 1700000000000;
+    rt.stalled = 0;
+}
+
+fn ml_rt_blank() -> MlRt {
+    return MlRt {
+        rand_state: 0,
+        now: 0,
+        carriers: Vec::new(),
+        hs_tasks: Vec::new(),
+        stalled: 0,
+    };
 }
 
 fn ml_rt_new() -> MlRt {
-    let rand_state: Vec<u64> = Vec::new();
-    rand_state.push(11400714819323198485);
-    let now: Vec<i64> = Vec::new();
-    now.push(1700000000000);
-    return MlRt { rand_state: rand_state, now: now };
+    let rt: MlRt = ml_rt_blank();
+    ml_rt_init_scalars(&rt);
+    return rt;
 }
 
-fn ml_rt_set_now(rt: &MlRt, value: i64) { rt.now[0] = value; }
-fn ml_rt_now(rt: &MlRt) -> i64 { return rt.now[0]; }
+fn ml_rt_set_now(rt: &MlRt, value: i64) { rt.now = value; }
+fn ml_rt_now(rt: &MlRt) -> i64 { return rt.now; }
 
 // random_bytes face: deterministic xorshift64 stream (the
 // oracle reads /dev/urandom; every random-dependent output is
@@ -1639,11 +1670,11 @@ fn ml_random_bytes(rt: &MlRt, count: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < count {
-        let x: u64 = rt.rand_state[0];
+        let x: u64 = rt.rand_state;
         x = x ^ (x >> (12 as u64));
         x = x ^ (x << (25 as u64));
         x = x ^ (x >> (27 as u64));
-        rt.rand_state[0] = x;
+        rt.rand_state = x;
         let v: u64 = x * 2685821657736338717;
         out.push(((v >> (56 as u64)) & 255) as u8);
         i = i + 1;
@@ -1657,4 +1688,1834 @@ fn ml_x25519_generate(rt: &MlRt) -> Option<MlKeyPair> {
 
 fn ml_identity_generate(rt: &MlRt) -> Option<MlIdentity> {
     return ml_identity_of_seed(ml_random_bytes(rt, 32));
+}
+
+// --- Join (join.ts) ---
+
+struct MlJoinValue {
+    home: Str,
+    secret: Str,
+    expires: i64,
+    reach: Vec<JsonT>,
+}
+
+fn ml_join_reach_clone(reach: &Vec<JsonT>) -> Vec<JsonT> {
+    let out: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(reach) as i64 {
+        out.push(ml_json_clone(&reach[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ml_join_fields_head(fields: &Vec<JsonTField>, value: &MlJoinValue) {
+    fields.push(ml_jfield(ml_s("v"), JsonT::JNumber(ml_s("1"))));
+    fields.push(ml_jfield(ml_s("home"), JsonT::JString(ml_b64url_encode(value.home))));
+    fields.push(ml_jfield(ml_s("secret"), JsonT::JString(ml_b64url_encode(value.secret))));
+}
+
+fn ml_join_fields_tail(fields: &Vec<JsonTField>, value: &MlJoinValue) {
+    fields.push(ml_jfield(ml_s("expires"), JsonT::JNumber(ml_i64_str(value.expires))));
+    fields.push(ml_jfield(ml_s("reach"), JsonT::JArray(ml_join_reach_clone(&value.reach))));
+}
+
+fn ml_join_wire_fields(value: &MlJoinValue) -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    ml_join_fields_head(&fields, value);
+    ml_join_fields_tail(&fields, value);
+    return fields;
+}
+
+fn ml_join_encode(value: &MlJoinValue) -> Str {
+    let wire: JsonT = JsonT::JObject(ml_join_wire_fields(value));
+    return ml_cat(ml_join_prefix(), ml_b64url_encode(ml_json_to_string(&wire)));
+}
+
+fn ml_join_encoded_length(reach: Vec<JsonT>, expires: i64) -> i64 {
+    let value: MlJoinValue = MlJoinValue {
+        home: ml_repeat(0, 32),
+        secret: ml_repeat(0, 32),
+        expires: expires,
+        reach: reach,
+    };
+    return ml_len(ml_join_encode(&value));
+}
+
+fn ml_join_decode_reach_entry(entry: &JsonT) -> Option<JsonT> {
+    let type_field: Option<Str> = ml_string_field(entry, ml_s("type"));
+    match type_field {
+        Some(t) => {
+            if ml_eq(t, ml_s("url")) {
+                match ml_string_field(entry, ml_s("url")) {
+                    Some(_) => { return Some(ml_json_clone(entry)); },
+                    None => { return None; }
+                }
+            };
+            if ml_eq(t, ml_s("iroh")) { return Some(ml_json_clone(entry)); };
+        },
+        None => {}
+    }
+    return None;
+}
+
+fn ml_join_key(wire: &JsonT, name: Str) -> Option<Str> {
+    match ml_string_field(wire, name) {
+        Some(encoded) => {
+            match ml_b64url_decode(encoded) {
+                Some(raw) => {
+                    if ml_len(raw) == 32 { return Some(raw); };
+                },
+                None => {}
+            }
+        },
+        None => {}
+    }
+    return None;
+}
+
+fn ml_join_decode_wire(text: Str) -> Option<JsonT> {
+    if ml_len(text) > ml_join_max_length() { return None; };
+    if ml_len(text) < ml_len(ml_join_prefix()) { return None; };
+    if !ml_eq(ml_sub(text, 0, ml_len(ml_join_prefix())), ml_join_prefix()) { return None; };
+    let encoded: Str = ml_sub(text, ml_len(ml_join_prefix()), ml_len(text) - ml_len(ml_join_prefix()));
+    let bytes: Str = match ml_b64url_decode(encoded) {
+        Some(b) => { b },
+        None => { return None; }
+    };
+    if !ml_eq(ml_b64url_encode(bytes), encoded) { return None; };
+    return ml_json_parse(bytes);
+}
+
+fn ml_join_v_ok(wire: &JsonT) -> bool {
+    let v_ok: bool = false;
+    match ml_field(ml_s("v"), wire) {
+        Some(v) => {
+            match v {
+                JsonT::JNumber(raw) => { if ml_eq(raw, ml_s("1")) { v_ok = true; }; },
+                _ => {}
+            }
+        },
+        None => {}
+    }
+    return v_ok;
+}
+
+fn ml_join_reach_items(wire: &JsonT) -> Option<Vec<JsonT>> {
+    match ml_field(ml_s("reach"), wire) {
+        Some(j) => {
+            match j {
+                JsonT::JArray(items) => { return Some(items); },
+                _ => {}
+            }
+        },
+        None => {}
+    }
+    return None;
+}
+
+fn ml_join_reach_filter(items: &Vec<JsonT>) -> Vec<JsonT> {
+    let reach: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) as i64 {
+        match ml_join_decode_reach_entry(&items[i]) {
+            Some(entry) => { reach.push(entry); },
+            None => {}
+        }
+        i = i + 1;
+    }
+    return reach;
+}
+
+fn ml_join_expires(wire: &JsonT) -> Option<i64> {
+    let expires_json: JsonT = match ml_field(ml_s("expires"), wire) {
+        Some(j) => { j },
+        None => { return None; }
+    };
+    let expires: i64 = match ml_as_int(&expires_json) {
+        Some(e) => { e },
+        None => { return None; }
+    };
+    if expires < 0 { return None; };
+    return Some(expires);
+}
+
+fn ml_join_decode(text: Str) -> Option<MlJoinValue> {
+    let wire: JsonT = match ml_join_decode_wire(text) {
+        Some(j) => { j },
+        None => { return None; }
+    };
+    if !ml_join_v_ok(&wire) { return None; };
+    let home: Str = match ml_join_key(&wire, ml_s("home")) {
+        Some(h) => { h },
+        None => { return None; }
+    };
+    let secret: Str = match ml_join_key(&wire, ml_s("secret")) {
+        Some(s) => { s },
+        None => { return None; }
+    };
+    let expires: i64 = match ml_join_expires(&wire) {
+        Some(e) => { e },
+        None => { return None; }
+    };
+    let reach_items: Vec<JsonT> = match ml_join_reach_items(&wire) {
+        Some(items) => { items },
+        None => { return None; }
+    };
+    let reach: Vec<JsonT> = ml_join_reach_filter(&reach_items);
+    return Some(MlJoinValue { home: home, secret: secret, expires: expires, reach: reach });
+}
+
+// --- Noise_XX_25519_AESGCM_SHA256 ---
+
+enum MlNoiseFailure {
+    WrongStep,
+    BadMessage,
+    TooLong,
+    BadKey,
+    BadNonce,
+}
+
+struct MlCipherState {
+    key: Vec<Str>,
+    nonce: i64,
+    failed: i64,
+}
+
+fn ml_cipher_state(key: Option<Str>) -> MlCipherState {
+    let k: Vec<Str> = Vec::new();
+    match key {
+        Some(v) => { k.push(v); },
+        None => {}
+    }
+    return MlCipherState { key: k, nonce: 0, failed: 0 };
+}
+
+fn ml_cipher_state_full(key: Str, nonce: i64) -> MlCipherState {
+    let k: Vec<Str> = Vec::new();
+    k.push(key);
+    return MlCipherState { key: k, nonce: nonce, failed: 0 };
+}
+
+fn ml_nonce_bytes(n: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 12 { out.push(0); i = i + 1; }
+    let bits: u64 = n as u64;
+    let j: i64 = 0;
+    while j < 8 {
+        out[11 - j] = ((bits >> ((j * 8) as u64)) & 255) as u8;
+        j = j + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn ml_i64_succ(n: i64) -> i64 {
+    if n == 9223372036854775807 { return 0 - 9223372036854775807 - 1; };
+    return n + 1;
+}
+
+fn ml_noise_cipher_encrypt(state: &MlCipherState, ad: Str, plaintext: Str) -> Result<Str, MlNoiseFailure> {
+    if len(state.key) == 0 { return Ok(plaintext); };
+    if state.failed != 0 || state.nonce == 0 - 9223372036854775807 - 1 {
+        return Err(MlNoiseFailure::WrongStep);
+    };
+    if ml_len(plaintext) + ml_noise_tag_length() > ml_noise_max_message() {
+        state.failed = 1;
+        state.nonce = ml_i64_succ(state.nonce);
+        return Err(MlNoiseFailure::TooLong);
+    };
+    let out: Str = ml_aes_gcm_encrypt(state.key[0], ml_nonce_bytes(state.nonce), ad, plaintext);
+    state.nonce = ml_i64_succ(state.nonce);
+    return Ok(out);
+}
+
+fn ml_noise_cipher_decrypt(state: &MlCipherState, ad: Str, ciphertext: Str) -> Result<Str, MlNoiseFailure> {
+    if len(state.key) == 0 { return Ok(ciphertext); };
+    if state.failed != 0 || state.nonce == 0 - 9223372036854775807 - 1 {
+        return Err(MlNoiseFailure::WrongStep);
+    };
+    if ml_len(ciphertext) > ml_noise_max_message() {
+        state.failed = 1;
+        state.nonce = ml_i64_succ(state.nonce);
+        return Err(MlNoiseFailure::TooLong);
+    };
+    let result: Option<Str> = ml_aes_gcm_decrypt(state.key[0], ml_nonce_bytes(state.nonce), ad, ciphertext);
+    state.nonce = ml_i64_succ(state.nonce);
+    return match result {
+        Some(plaintext) => { Ok(plaintext) },
+        None => {
+            state.failed = 1;
+            Err(MlNoiseFailure::BadMessage)
+        }
+    };
+}
+
+fn ml_noise_cipher_rekey(state: &MlCipherState) {
+    if len(state.key) == 0 { return; };
+    let out: Str = ml_aes_gcm_encrypt(state.key[0], ml_nonce_bytes(0 - 1), ml_s(""), ml_repeat(0, 32));
+    state.key[0] = ml_sub(out, 0, 32);
+}
+
+struct MlTransport {
+    send_state: MlCipherState,
+    receive_state: MlCipherState,
+}
+
+fn ml_transport_encrypt(transport: &MlTransport, plaintext: Str) -> Result<Str, MlNoiseFailure> {
+    return ml_noise_cipher_encrypt(&transport.send_state, ml_s(""), plaintext);
+}
+
+fn ml_transport_decrypt(transport: &MlTransport, ciphertext: Str) -> Result<Str, MlNoiseFailure> {
+    return ml_noise_cipher_decrypt(&transport.receive_state, ml_s(""), ciphertext);
+}
+
+fn ml_transport_rekey_send(transport: &MlTransport) {
+    ml_noise_cipher_rekey(&transport.send_state);
+}
+
+fn ml_transport_rekey_receive(transport: &MlTransport) {
+    ml_noise_cipher_rekey(&transport.receive_state);
+}
+
+struct MlSnapshot {
+    send_key: Str,
+    send_nonce: i64,
+    receive_key: Str,
+    receive_nonce: i64,
+}
+
+fn ml_transport_snapshot(transport: &MlTransport) -> Result<MlSnapshot, MlNoiseFailure> {
+    if len(transport.send_state.key) == 0 || len(transport.receive_state.key) == 0 {
+        return Err(MlNoiseFailure::WrongStep);
+    };
+    if transport.send_state.failed != 0 || transport.receive_state.failed != 0 {
+        return Err(MlNoiseFailure::WrongStep);
+    };
+    if transport.send_state.nonce < 0 || transport.receive_state.nonce < 0 {
+        return Err(MlNoiseFailure::WrongStep);
+    };
+    return Ok(MlSnapshot {
+        send_key: transport.send_state.key[0],
+        send_nonce: transport.send_state.nonce,
+        receive_key: transport.receive_state.key[0],
+        receive_nonce: transport.receive_state.nonce,
+    });
+}
+
+fn ml_restore_transport(snapshot: &MlSnapshot) -> Result<MlTransport, MlNoiseFailure> {
+    if ml_len(snapshot.send_key) != 32 || ml_len(snapshot.receive_key) != 32 {
+        return Err(MlNoiseFailure::BadKey);
+    };
+    if snapshot.send_nonce < 0 || snapshot.receive_nonce < 0 {
+        return Err(MlNoiseFailure::BadNonce);
+    };
+    return Ok(MlTransport {
+        send_state: ml_cipher_state_full(snapshot.send_key, snapshot.send_nonce),
+        receive_state: ml_cipher_state_full(snapshot.receive_key, snapshot.receive_nonce),
+    });
+}
+
+fn ml_noise_hkdf(chaining_key: Str, input: Str) -> Vec<Str> {
+    let temp: Str = ml_hmac_sha256(chaining_key, input);
+    let output1: Str = ml_hmac_sha256(temp, ml_unhex1());
+    let output2: Str = ml_hmac_sha256(temp, ml_cat(output1, ml_unhex2()));
+    let out: Vec<Str> = Vec::new();
+    out.push(output1);
+    out.push(output2);
+    return out;
+}
+
+fn ml_unhex1() -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(1);
+    return str_from_vec(out);
+}
+
+fn ml_unhex2() -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(2);
+    return str_from_vec(out);
+}
+
+struct MlHandshake {
+    initiator: i64,
+    static_pair: MlKeyPair,
+    ephemeral: MlKeyPair,
+    h: Vec<Str>,
+    ck: Vec<Str>,
+    cipher: MlCipherState,
+    remote_ephemeral: Vec<Str>,
+    remote_static: Vec<Str>,
+    step: i64,
+    taken: i64,
+    failed: i64,
+}
+
+fn ml_handshake_create(rt: &MlRt, initiator: bool, prologue: Str, static_pair: MlKeyPair, ephemeral: Option<MlKeyPair>) -> Result<MlHandshake, MlNoiseFailure> {
+    let bad: bool = false;
+    if ml_len(static_pair.public_key) != 32 || ml_len(static_pair.private_key) != 32 { bad = true; };
+    match ephemeral {
+        Some(pair) => {
+            if ml_len(pair.public_key) != 32 || ml_len(pair.private_key) != 32 { bad = true; };
+        },
+        None => {}
+    }
+    if bad { return Err(MlNoiseFailure::BadKey); };
+    let eph: MlKeyPair = match ephemeral {
+        Some(pair) => { pair },
+        None => {
+            match ml_x25519_generate(rt) {
+                Some(pair) => { pair },
+                None => { return Err(MlNoiseFailure::BadKey); }
+            }
+        }
+    };
+    let name: Str = ml_noise_protocol_name();
+    let h0: Str = ml_cat(name, ml_repeat(0, 32 - ml_len(name)));
+    let h: Vec<Str> = Vec::new();
+    h.push(h0);
+    let ck: Vec<Str> = Vec::new();
+    ck.push(h0);
+    let hs: MlHandshake = MlHandshake {
+        initiator: ml_bool_i64(initiator),
+        static_pair: static_pair,
+        ephemeral: eph,
+        h: h,
+        ck: ck,
+        cipher: ml_cipher_state(None),
+        remote_ephemeral: Vec::new(),
+        remote_static: Vec::new(),
+        step: 0,
+        taken: 0,
+        failed: 0,
+    };
+    hs.h[0] = ml_sha256(ml_cat(hs.h[0], prologue));
+    return Ok(hs);
+}
+
+fn ml_bool_i64(b: bool) -> i64 {
+    if b { return 1; };
+    return 0;
+}
+
+fn ml_bool_vec(b: bool) -> Vec<i64> {
+    let v: Vec<i64> = Vec::new();
+    if b { v.push(1); } else { v.push(0); };
+    return v;
+}
+
+fn ml_i64_vec(n: i64) -> Vec<i64> {
+    let v: Vec<i64> = Vec::new();
+    v.push(n);
+    return v;
+}
+
+fn ml_noise_mix_hash(hs: &MlHandshake, data: Str) {
+    hs.h[0] = ml_sha256(ml_cat(hs.h[0], data));
+}
+
+fn ml_noise_mix_key(hs: &MlHandshake, input: Str) {
+    let outputs: Vec<Str> = ml_noise_hkdf(hs.ck[0], input);
+    hs.ck[0] = outputs[0];
+    if len(hs.cipher.key) == 0 { hs.cipher.key.push(outputs[1]); } else { hs.cipher.key[0] = outputs[1]; };
+    hs.cipher.nonce = 0;
+    hs.cipher.failed = 0;
+}
+
+fn ml_noise_encrypt_and_hash(hs: &MlHandshake, plaintext: Str) -> Result<Str, MlNoiseFailure> {
+    let result: Result<Str, MlNoiseFailure> = ml_noise_cipher_encrypt(&hs.cipher, hs.h[0], plaintext);
+    return match result {
+        Ok(ciphertext) => {
+            ml_noise_mix_hash(hs, ciphertext);
+            Ok(ciphertext)
+        },
+        Err(e) => { Err(e) }
+    };
+}
+
+fn ml_noise_decrypt_and_hash(hs: &MlHandshake, ciphertext: Str) -> Result<Str, MlNoiseFailure> {
+    let result: Result<Str, MlNoiseFailure> = ml_noise_cipher_decrypt(&hs.cipher, hs.h[0], ciphertext);
+    return match result {
+        Ok(plaintext) => {
+            ml_noise_mix_hash(hs, ciphertext);
+            Ok(plaintext)
+        },
+        Err(e) => { Err(e) }
+    };
+}
+
+fn ml_noise_mix_dh(hs: &MlHandshake, token: Str) -> Result<i64, MlNoiseFailure> {
+    let initiator: bool = hs.initiator != 0;
+    let local_kind: i64 = 0;
+    let remote_kind: i64 = 0;
+    if initiator {
+        local_kind = ml_byte(token, 0);
+        remote_kind = ml_byte(token, 1);
+    } else {
+        local_kind = ml_byte(token, 1);
+        remote_kind = ml_byte(token, 0);
+    };
+    let remote: Str = ml_s("");
+    let has_remote: bool = false;
+    if remote_kind == 101 {
+        if len(hs.remote_ephemeral) > 0 { remote = hs.remote_ephemeral[0]; has_remote = true; };
+    } else {
+        if len(hs.remote_static) > 0 { remote = hs.remote_static[0]; has_remote = true; };
+    };
+    if !has_remote { return Err(MlNoiseFailure::BadMessage); };
+    let local_priv: Str = ml_s("");
+    if local_kind == 101 { local_priv = hs.ephemeral.private_key; } else { local_priv = hs.static_pair.private_key; };
+    return match ml_x25519_shared(local_priv, remote) {
+        Some(shared) => {
+            ml_noise_mix_key(hs, shared);
+            Ok(0)
+        },
+        None => { Err(MlNoiseFailure::BadMessage) }
+    };
+}
+
+fn ml_noise_turn(hs: &MlHandshake, writing: bool) -> bool {
+    if hs.failed != 0 { return false; };
+    if hs.step >= 3 { return false; };
+    let step_even: bool = hs.step % 2 == 0;
+    let initiator: bool = hs.initiator != 0;
+    let expect: bool = initiator == writing;
+    return step_even == expect;
+}
+
+fn ml_noise_pattern(step: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if step == 0 {
+        out.push(ml_s("e"));
+    } else if step == 1 {
+        out.push(ml_s("e")); out.push(ml_s("ee")); out.push(ml_s("s")); out.push(ml_s("es"));
+    } else {
+        out.push(ml_s("s")); out.push(ml_s("se"));
+    };
+    return out;
+}
+
+fn ml_noise_write(hs: &MlHandshake, payload: Str) -> Result<Str, MlNoiseFailure> {
+    let result: Result<Str, MlNoiseFailure> = ml_noise_write_inner(hs, payload);
+    match result {
+        Err(_) => { hs.failed = 1; },
+        Ok(_) => {}
+    }
+    return result;
+}
+
+fn ml_noise_write_inner(hs: &MlHandshake, payload: Str) -> Result<Str, MlNoiseFailure> {
+    if !ml_noise_turn(hs, true) { return Err(MlNoiseFailure::WrongStep); };
+    let parts: Vec<Str> = Vec::new();
+    let tokens: Vec<Str> = ml_noise_pattern(hs.step);
+    let i: i64 = 0;
+    let encrypted_payload: Str = ml_s("");
+    let done: bool = false;
+    while i < len(tokens) as i64 && !done {
+        let token: Str = tokens[i];
+        if ml_eq(token, ml_s("e")) {
+            parts.push(hs.ephemeral.public_key);
+            ml_noise_mix_hash(hs, hs.ephemeral.public_key);
+        } else if ml_eq(token, ml_s("s")) {
+            match ml_noise_encrypt_and_hash(hs, hs.static_pair.public_key) {
+                Ok(encrypted) => { parts.push(encrypted); },
+                Err(e) => { return Err(e); }
+            }
+        } else {
+            match ml_noise_mix_dh(hs, token) {
+                Ok(_) => {},
+                Err(e) => { return Err(e); }
+            }
+        };
+        i = i + 1;
+    }
+    match ml_noise_encrypt_and_hash(hs, payload) {
+        Ok(v) => { encrypted_payload = v; },
+        Err(e) => { return Err(e); }
+    }
+    let message: Str = ml_s("");
+    let j: i64 = 0;
+    while j < len(parts) as i64 {
+        message = ml_cat(message, parts[j]);
+        j = j + 1;
+    }
+    message = ml_cat(message, encrypted_payload);
+    if ml_len(message) > ml_noise_max_message() { return Err(MlNoiseFailure::TooLong); };
+    hs.step = hs.step + 1;
+    return Ok(message);
+}
+
+fn ml_noise_read(hs: &MlHandshake, message: Str) -> Result<Str, MlNoiseFailure> {
+    let result: Result<Str, MlNoiseFailure> = ml_noise_read_inner(hs, message);
+    match result {
+        Err(_) => { hs.failed = 1; },
+        Ok(_) => {}
+    }
+    return result;
+}
+
+fn ml_noise_read_inner(hs: &MlHandshake, message: Str) -> Result<Str, MlNoiseFailure> {
+    if !ml_noise_turn(hs, false) { return Err(MlNoiseFailure::WrongStep); };
+    if ml_len(message) > ml_noise_max_message() { return Err(MlNoiseFailure::TooLong); };
+    let tokens: Vec<Str> = ml_noise_pattern(hs.step);
+    let offset: i64 = 0;
+    let i: i64 = 0;
+    while i < len(tokens) as i64 {
+        let token: Str = tokens[i];
+        if ml_eq(token, ml_s("e")) {
+            if ml_len(message) - offset < 32 { return Err(MlNoiseFailure::BadMessage); };
+            let remote: Str = ml_sub(message, offset, 32);
+            if len(hs.remote_ephemeral) == 0 { hs.remote_ephemeral.push(remote); } else { hs.remote_ephemeral[0] = remote; };
+            offset = offset + 32;
+            ml_noise_mix_hash(hs, remote);
+        } else if ml_eq(token, ml_s("s")) {
+            let length: i64 = 32;
+            if len(hs.cipher.key) > 0 { length = 32 + ml_noise_tag_length(); };
+            if ml_len(message) - offset < length { return Err(MlNoiseFailure::BadMessage); };
+            let encrypted: Str = ml_sub(message, offset, length);
+            offset = offset + length;
+            match ml_noise_decrypt_and_hash(hs, encrypted) {
+                Ok(remote) => {
+                    if len(hs.remote_static) == 0 { hs.remote_static.push(remote); } else { hs.remote_static[0] = remote; };
+                },
+                Err(e) => { return Err(e); }
+            }
+        } else {
+            match ml_noise_mix_dh(hs, token) {
+                Ok(_) => {},
+                Err(e) => { return Err(e); }
+            }
+        };
+        i = i + 1;
+    }
+    let payload: Result<Str, MlNoiseFailure> = ml_noise_decrypt_and_hash(hs, ml_sub(message, offset, ml_len(message) - offset));
+    return match payload {
+        Ok(v) => {
+            hs.step = hs.step + 1;
+            Ok(v)
+        },
+        Err(e) => { Err(e) }
+    };
+}
+
+fn ml_noise_remote_static(hs: &MlHandshake) -> Option<Str> {
+    if hs.failed != 0 { return None; };
+    if len(hs.remote_static) == 0 { return None; };
+    return Some(hs.remote_static[0]);
+}
+
+fn ml_noise_hash(hs: &MlHandshake) -> Option<Str> {
+    if hs.failed != 0 { return None; };
+    return Some(hs.h[0]);
+}
+
+fn ml_noise_split(hs: &MlHandshake) -> Result<MlTransport, MlNoiseFailure> {
+    let result: Result<MlTransport, MlNoiseFailure> = ml_noise_split_inner(hs);
+    match result {
+        Err(_) => { hs.failed = 1; },
+        Ok(_) => {}
+    }
+    return result;
+}
+
+fn ml_noise_split_inner(hs: &MlHandshake) -> Result<MlTransport, MlNoiseFailure> {
+    if hs.failed != 0 || hs.taken != 0 || hs.step < 3 {
+        return Err(MlNoiseFailure::WrongStep);
+    };
+    hs.taken = 1;
+    let outputs: Vec<Str> = ml_noise_hkdf(hs.ck[0], ml_s(""));
+    let initiator: bool = hs.initiator != 0;
+    let send_key: Str = outputs[1];
+    let receive_key: Str = outputs[0];
+    if initiator { send_key = outputs[0]; receive_key = outputs[1]; };
+    return Ok(MlTransport {
+        send_state: ml_cipher_state(Some(send_key)),
+        receive_state: ml_cipher_state(Some(receive_key)),
+    });
+}
+
+// --- carriers + cooperative pump ---
+
+struct MlCarrierState {
+    inbox: Vec<Str>,
+    head: i64,
+    peer: i64,
+    describe_kind: i64,
+    describe_json: Vec<Str>,
+    closed: i64,
+    kind: i64,
+    ws_idx: i64,
+    sent_log: Vec<Str>,
+}
+
+fn ml_carrier_new(rt: &MlRt) -> i64 {
+    let state: MlCarrierState = MlCarrierState {
+        inbox: Vec::new(),
+        head: 0,
+        peer: 0 - 1,
+        describe_kind: 0,
+        describe_json: Vec::new(),
+        closed: 0,
+        kind: 0,
+        ws_idx: 0 - 1,
+        sent_log: Vec::new(),
+    };
+    rt.carriers.push(state);
+    return (len(rt.carriers) as i64) - 1;
+}
+
+fn ml_carrier_pair(rt: &MlRt) -> Vec<i64> {
+    let a: i64 = ml_carrier_new(rt);
+    let b: i64 = ml_carrier_new(rt);
+    rt.carriers[a].peer = b;
+    rt.carriers[b].peer = a;
+    let out: Vec<i64> = Vec::new();
+    out.push(a);
+    out.push(b);
+    return out;
+}
+
+fn ml_carrier_inbox_len(rt: &MlRt, carrier: i64) -> i64 {
+    return (len(rt.carriers[carrier].inbox) as i64) - rt.carriers[carrier].head;
+}
+
+fn ml_carrier_pop(rt: &MlRt, carrier: i64) -> Option<Str> {
+    if ml_carrier_inbox_len(rt, carrier) <= 0 { return None; };
+    let idx: i64 = rt.carriers[carrier].head;
+    let msg: Str = rt.carriers[carrier].inbox[idx];
+    rt.carriers[carrier].head = idx + 1;
+    return Some(msg);
+}
+
+fn ml_carrier_peek_len(rt: &MlRt, carrier: i64) -> i64 {
+    if ml_carrier_inbox_len(rt, carrier) <= 0 { return 0 - 1; };
+    return ml_len(rt.carriers[carrier].inbox[rt.carriers[carrier].head]);
+}
+
+fn ml_carrier_send(rt: &MlRt, carrier: i64, message: Str) -> Result<i64, MlErr> {
+    rt.carriers[carrier].sent_log.push(message);
+    if rt.carriers[carrier].kind == 1 {
+        return ml_ws_carrier_send(rt, carrier, message);
+    };
+    let peer: i64 = rt.carriers[carrier].peer;
+    if peer >= 0 {
+        rt.carriers[peer].inbox.push(message);
+    };
+    return Ok(0);
+}
+
+// Scripted close of the send side: the peer drains its inbox,
+// then receive returns None (socket-close semantics).
+fn ml_carrier_close_send(rt: &MlRt, carrier: i64) {
+    let peer: i64 = rt.carriers[carrier].peer;
+    if peer >= 0 { rt.carriers[peer].closed = 1; };
+}
+
+fn ml_carrier_set_closed(rt: &MlRt, carrier: i64) {
+    rt.carriers[carrier].closed = 1;
+}
+
+fn ml_carrier_describe(rt: &MlRt, carrier: i64) -> Option<JsonT> {
+    let kind: i64 = rt.carriers[carrier].describe_kind;
+    if kind == 0 { return None; };
+    if kind == 1 {
+        let fields: Vec<JsonTField> = Vec::new();
+        fields.push(ml_jfield(ml_s("type"), JsonT::JString(ml_s("websocket"))));
+        return Some(JsonT::JObject(fields));
+    };
+    if len(rt.carriers[carrier].describe_json) > 0 {
+        return ml_json_parse(rt.carriers[carrier].describe_json[0]);
+    };
+    return None;
+}
+
+fn ml_pump(rt: &MlRt) -> bool {
+    let progress: bool = false;
+    let i: i64 = 0;
+    while i < len(rt.hs_tasks) as i64 {
+        if ml_hs_step(rt, i) { progress = true; };
+        i = i + 1;
+    }
+    if ml_pump_sessions(rt) { progress = true; };
+    if ml_pump_connections(rt) { progress = true; };
+    if ml_pump_workers(rt) { progress = true; };
+    return progress;
+}
+
+fn ml_carrier_receive(rt: &MlRt, carrier: i64) -> Option<Str> {
+    if rt.carriers[carrier].kind == 1 {
+        return ml_ws_carrier_receive(rt, carrier);
+    };
+    let guard: i64 = 0;
+    while guard < 100000 {
+        match ml_carrier_pop(rt, carrier) {
+            Some(msg) => { return Some(msg); },
+            None => {}
+        }
+        if rt.carriers[carrier].closed != 0 { return None; };
+        if !ml_pump(rt) {
+            rt.stalled = 1;
+            return None;
+        };
+        guard = guard + 1;
+    }
+    rt.stalled = 1;
+    return None;
+}
+
+fn ml_receive_exact(rt: &MlRt, carrier: i64, length: i64) -> Result<Str, MlErr> {
+    match ml_carrier_receive(rt, carrier) {
+        Some(message) => {
+            if ml_len(message) == length { return Ok(message); };
+        },
+        None => {}
+    }
+    return Err(MlErr::Refused);
+}
+
+// --- ciphers (frames.ts) ---
+
+struct MlCiphers {
+    transport: MlTransport,
+    interval: i64,
+    sent: i64,
+    received: i64,
+    hook_kind: i64,
+    hook_conn: i64,
+    hook_log: Vec<Str>,
+}
+
+fn ml_make_ciphers(transport: MlTransport, interval: i64, sent: i64, received: i64) -> MlCiphers {
+    return MlCiphers {
+        transport: transport,
+        interval: interval,
+        sent: sent,
+        received: received,
+        hook_kind: 0,
+        hook_conn: 0 - 1,
+        hook_log: Vec::new(),
+    };
+}
+
+fn ml_ciphers_default_interval() -> i64 { return ml_rekey_interval(); }
+
+// Hook dispatch: kind 1 = connection persist hook (Stage D),
+// kind 2 = record plaintext into hook_log, kind 3 = raise
+// (swallowed by the caller, mirroring try hook with _ -> ()).
+fn ml_ciphers_hook(rt: &MlRt, ciphers: &MlCiphers, encrypt: bool, plaintext: Str) {
+    let kind: i64 = ciphers.hook_kind;
+    if kind == 2 {
+        ciphers.hook_log.push(plaintext);
+    } else if kind == 1 {
+        ml_connection_persist_hook(rt, ciphers.hook_conn, encrypt, plaintext);
+    };
+}
+
+fn ml_cipher_encrypt(rt: &MlRt, ciphers: &MlCiphers, plaintext: Str) -> Result<Str, MlErr> {
+    let result: Result<Str, MlNoiseFailure> = ml_transport_encrypt(&ciphers.transport, plaintext);
+    return match result {
+        Ok(ciphertext) => {
+            ciphers.sent = ciphers.sent + 1;
+            if ciphers.interval == 0 { return Err(MlErr::DivByZero); };
+            let rem: i64 = ciphers.sent % ciphers.interval;
+            if rem == 0 { ml_transport_rekey_send(&ciphers.transport); };
+            ml_ciphers_hook(rt, ciphers, true, plaintext);
+            Ok(ciphertext)
+        },
+        Err(e) => { Err(ml_noise_err(e)) }
+    };
+}
+
+fn ml_cipher_decrypt(rt: &MlRt, ciphers: &MlCiphers, ciphertext: Str) -> Result<Str, MlErr> {
+    let result: Result<Str, MlNoiseFailure> = ml_transport_decrypt(&ciphers.transport, ciphertext);
+    return match result {
+        Ok(plaintext) => {
+            ciphers.received = ciphers.received + 1;
+            if ciphers.interval == 0 { return Err(MlErr::DivByZero); };
+            let rem: i64 = ciphers.received % ciphers.interval;
+            if rem == 0 { ml_transport_rekey_receive(&ciphers.transport); };
+            ml_ciphers_hook(rt, ciphers, false, plaintext);
+            Ok(plaintext)
+        },
+        Err(e) => { Err(ml_noise_err(e)) }
+    };
+}
+
+// Noise failures inside ciphers surface as the Noise failure
+// itself; frame code maps any Error to Refused. Carry the
+// failure through MlErr::Failure with a tag the harness maps
+// back; simpler: dedicated mapping below.
+fn ml_noise_err(e: MlNoiseFailure) -> MlErr {
+    return match e {
+        MlNoiseFailure::WrongStep => { MlErr::Failure(ml_s("noise:Wrong_step")) },
+        MlNoiseFailure::BadMessage => { MlErr::Failure(ml_s("noise:Bad_message")) },
+        MlNoiseFailure::TooLong => { MlErr::Failure(ml_s("noise:Too_long")) },
+        MlNoiseFailure::BadKey => { MlErr::Failure(ml_s("noise:Bad_key")) },
+        MlNoiseFailure::BadNonce => { MlErr::Failure(ml_s("noise:Bad_nonce")) }
+    };
+}
+
+fn ml_frame_continues(frame: Str) -> bool {
+    return ml_len(frame) > 0 && ml_byte(frame, 0) == 1;
+}
+
+fn ml_write_one_frame(rt: &MlRt, carrier: i64, ciphers: &MlCiphers, frame: Str) -> Result<i64, MlErr> {
+    match ml_cipher_encrypt(rt, ciphers, frame) {
+        Ok(ciphertext) => {
+            match ml_carrier_send(rt, carrier, ciphertext) {
+                Ok(_) => {},
+                Err(e) => { return Err(e); }
+            }
+        },
+        Err(_) => { return Err(MlErr::Refused); }
+    }
+    return Ok(0);
+}
+
+fn ml_write_frames(rt: &MlRt, carrier: i64, ciphers: &MlCiphers, message: Str) -> Result<i64, MlErr> {
+    if ml_len(message) > ml_max_message() { return Err(MlErr::Refused); };
+    let offset: i64 = 0;
+    let done: bool = false;
+    while !done {
+        let take: i64 = ml_min(ml_piece_length(), ml_len(message) - offset);
+        let final: bool = offset + ml_piece_length() >= ml_len(message);
+        let tag: Str = ml_repeat(0, 1);
+        if !final { tag = ml_repeat(1, 1); };
+        let frame: Str = ml_cat(tag, ml_sub(message, offset, take));
+        match ml_write_one_frame(rt, carrier, ciphers, frame) {
+            Ok(_) => {},
+            Err(e) => { return Err(e); }
+        }
+        if final { done = true; } else { offset = offset + ml_piece_length(); };
+    }
+    return Ok(0);
+}
+
+fn ml_read_one_frame(rt: &MlRt, carrier: i64, ciphers: &MlCiphers) -> Result<Str, MlErr> {
+    match ml_carrier_receive(rt, carrier) {
+        None => { return Err(MlErr::Closed); },
+        Some(ciphertext) => {
+            match ml_cipher_decrypt(rt, ciphers, ciphertext) {
+                Err(_) => { return Err(MlErr::Refused); },
+                Ok(frame) => { return Ok(frame); }
+            }
+        }
+    }
+    return Err(MlErr::Refused);
+}
+
+fn ml_frame_piece(frame: Str) -> Result<Str, MlErr> {
+    if ml_len(frame) == 0 { return Err(MlErr::Refused); };
+    let tag: i64 = ml_byte(frame, 0);
+    if tag != 0 && (tag != 1 || ml_len(frame) != ml_piece_length() + 1) {
+        return Err(MlErr::Refused);
+    };
+    return Ok(ml_sub(frame, 1, ml_len(frame) - 1));
+}
+
+fn ml_join_pieces(pieces: &Vec<Str>) -> Str {
+    let out: Str = ml_s("");
+    let i: i64 = 0;
+    while i < len(pieces) as i64 {
+        out = ml_cat(out, pieces[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ml_frames_accept(pieces: &Vec<Str>, frame: Str, size: i64) -> Result<i64, MlErr> {
+    let piece: Str = match ml_frame_piece(frame) {
+        Ok(p) => { p },
+        Err(e) => { return Err(e); }
+    };
+    let new_size: i64 = size + ml_len(piece);
+    if new_size > ml_max_message() { return Err(MlErr::Refused); };
+    pieces.push(piece);
+    if ml_byte(frame, 0) == 0 { return Ok(0 - 1); };
+    return Ok(new_size);
+}
+
+fn ml_read_frames_step(rt: &MlRt, carrier: i64, ciphers: &MlCiphers, pieces: &Vec<Str>, size: i64) -> Result<i64, MlErr> {
+    let frame: Str = match ml_read_one_frame(rt, carrier, ciphers) {
+        Ok(f) => { f },
+        Err(e) => { return Err(e); }
+    };
+    return ml_frames_accept(pieces, frame, size);
+}
+
+fn ml_read_frames(rt: &MlRt, carrier: i64, ciphers: &MlCiphers) -> Result<Str, MlErr> {
+    let pieces: Vec<Str> = Vec::new();
+    let size: i64 = 0;
+    let done: bool = false;
+    while !done {
+        match ml_read_frames_step(rt, carrier, ciphers, &pieces, size) {
+            Ok(next) => {
+                if next < 0 { done = true; } else { size = next; };
+            },
+            Err(e) => { return Err(e); }
+        }
+    }
+    return Ok(ml_join_pieces(&pieces));
+}
+
+// --- valid names / hello ---
+
+fn ml_valid_machine_name(name: Str) -> bool {
+    let len: i64 = ml_len(name);
+    if len < 2 || len > 63 { return false; };
+    if ml_eq(name, ml_s("local")) { return false; };
+    let first: i64 = ml_byte(name, 0);
+    if first < 97 || first > 122 { return false; };
+    let i: i64 = 0;
+    let ok: bool = true;
+    while i < len && ok {
+        let c: i64 = ml_byte(name, i);
+        let good: bool = (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45;
+        if !good { ok = false; };
+        i = i + 1;
+    }
+    return ok;
+}
+
+fn ml_welcome_name(machine: Str) -> Str {
+    if ml_valid_machine_name(machine) { return machine; };
+    let slug_bytes: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < ml_len(machine) {
+        let c0: i64 = ml_byte(machine, i);
+        let c: i64 = c0;
+        if c >= 65 && c <= 90 { c = c + 32; };
+        if (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45 {
+            slug_bytes.push(c as u8);
+        } else {
+            slug_bytes.push(45);
+        };
+        i = i + 1;
+    }
+    let slug: Str = str_from_vec(slug_bytes);
+    let candidate: Str = slug;
+    let starts_letter: bool = false;
+    if ml_len(slug) > 0 {
+        let f: i64 = ml_byte(slug, 0);
+        if f >= 97 && f <= 122 { starts_letter = true; };
+    };
+    if !starts_letter { candidate = ml_cat(ml_s("w-"), slug); };
+    if ml_len(candidate) > 63 { candidate = ml_sub(candidate, 0, 63); };
+    if ml_valid_machine_name(candidate) { return candidate; };
+    return ml_s("workspace");
+}
+
+enum MlRefusal {
+    ProtocolMismatch(i64, i64),
+    ProtocolError,
+}
+
+fn ml_refusal_mismatch_json(worker: i64, server: i64) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(ml_jfield(ml_s("type"), JsonT::JString(ml_s("protocol-mismatch"))));
+    fields.push(ml_jfield(ml_s("worker"), ml_json_int(worker)));
+    fields.push(ml_jfield(ml_s("server"), ml_json_int(server)));
+    return JsonT::JObject(fields);
+}
+
+fn ml_refusal_error_json() -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(ml_jfield(ml_s("type"), JsonT::JString(ml_s("protocol-error"))));
+    return JsonT::JObject(fields);
+}
+
+fn ml_refusal_json(refusal: MlRefusal) -> JsonT {
+    return match refusal {
+        MlRefusal::ProtocolMismatch(worker, server) => { ml_refusal_mismatch_json(worker, server) },
+        MlRefusal::ProtocolError => { ml_refusal_error_json() }
+    };
+}
+
+fn ml_describe_refusal(refusal: MlRefusal) -> Str {
+    return match refusal {
+        MlRefusal::ProtocolError => {
+            ml_s("worker sent a first message this server can't read; update opencode-worker on that machine")
+        },
+        MlRefusal::ProtocolMismatch(worker, server) => {
+            let update: Str = ml_s("update OpenCode on this server");
+            if worker < server { update = ml_s("update opencode-worker on that machine"); };
+            let p: Vec<Str> = Vec::new();
+            p.push(ml_s("worker speaks protocol "));
+            p.push(ml_i64_str(worker));
+            p.push(ml_s(", this server needs "));
+            p.push(ml_i64_str(server));
+            p.push(ml_s("; "));
+            p.push(update);
+            let out: Str = ml_s("");
+            let i: i64 = 0;
+            while i < len(p) as i64 { out = ml_cat(out, p[i]); i = i + 1; }
+            out
+        }
+    };
+}
+
+fn ml_valid_hello_home(home: Str) -> bool {
+    let len: i64 = ml_len(home);
+    if len > 0 && ml_byte(home, 0) == 47 { return true; };
+    if len >= 3 {
+        let c0: i64 = ml_byte(home, 0);
+        let letter: bool = (c0 >= 97 && c0 <= 122) || (c0 >= 65 && c0 <= 90);
+        if letter && ml_byte(home, 1) == 58 && (ml_byte(home, 2) == 92 || ml_byte(home, 2) == 47) {
+            return true;
+        };
+    };
+    if len >= 2 && ml_byte(home, 0) == 92 && ml_byte(home, 1) == 92 { return true; };
+    return false;
+}
+
+struct MlHello {
+    protocol: i64,
+    os: Str,
+    arch: Str,
+    home: Str,
+    shell: Option<Str>,
+    instance: Str,
+    version: Option<Str>,
+    capabilities: Vec<Str>,
+    raw: JsonT,
+}
+
+fn ml_hello_is_hello(json: &JsonT) -> bool {
+    let is_hello: bool = false;
+    match ml_string_field(json, ml_s("type")) {
+        Some(t) => { if ml_eq(t, ml_s("hello")) { is_hello = true; }; },
+        None => {}
+    }
+    return is_hello;
+}
+
+fn ml_hello_protocol(json: &JsonT) -> Result<i64, MlRefusal> {
+    let protocol_json: JsonT = match ml_field(ml_s("protocol"), json) {
+        Some(j) => { j },
+        None => { return Err(MlRefusal::ProtocolError); }
+    };
+    let protocol: i64 = match ml_as_int(&protocol_json) {
+        Some(p) => { p },
+        None => { return Err(MlRefusal::ProtocolError); }
+    };
+    if protocol < ml_protocol_min() || protocol > ml_protocol_max() {
+        return Err(MlRefusal::ProtocolMismatch(protocol, ml_protocol_max()));
+    };
+    return Ok(protocol);
+}
+
+fn ml_hello_str_field(json: &JsonT, name: Str) -> Result<Str, MlRefusal> {
+    match ml_string_field(json, name) {
+        Some(v) => { return Ok(v); },
+        None => {}
+    }
+    return Err(MlRefusal::ProtocolError);
+}
+
+fn ml_hello_processes_ok(json: &JsonT) -> bool {
+    let ok: bool = false;
+    match ml_field(ml_s("processes"), json) {
+        Some(j) => {
+            match j {
+                JsonT::JArray(_) => { ok = true; },
+                _ => {}
+            }
+        },
+        None => {}
+    }
+    return ok;
+}
+
+fn ml_hello_capabilities(json: &JsonT) -> Vec<Str> {
+    let capabilities: Vec<Str> = Vec::new();
+    match ml_field(ml_s("capabilities"), json) {
+        Some(j) => {
+            match j {
+                JsonT::JArray(items) => {
+                    let i: i64 = 0;
+                    while i < len(items) as i64 {
+                        match ml_json_clone(&items[i]) {
+                            JsonT::JString(s) => { capabilities.push(s); },
+                            _ => {}
+                        }
+                        i = i + 1;
+                    }
+                },
+                _ => {}
+            }
+        },
+        None => {}
+    }
+    return capabilities;
+}
+
+fn ml_hello_build(json: JsonT, protocol: i64, os: Str, arch: Str, home: Str, instance: Str) -> MlHello {
+    return MlHello {
+        protocol: protocol,
+        os: os,
+        arch: arch,
+        home: home,
+        shell: ml_string_field(&json, ml_s("shell")),
+        instance: instance,
+        version: ml_string_field(&json, ml_s("version")),
+        capabilities: ml_hello_capabilities(&json),
+        raw: json,
+    };
+}
+
+fn ml_hello_finish(json: JsonT, protocol: i64, os: Str, arch: Str) -> Result<MlHello, MlRefusal> {
+    let home: Str = match ml_hello_str_field(&json, ml_s("home")) {
+        Ok(v) => { v },
+        Err(e) => { return Err(e); }
+    };
+    let instance: Str = match ml_hello_str_field(&json, ml_s("instance")) {
+        Ok(v) => { v },
+        Err(e) => { return Err(e); }
+    };
+    if !ml_hello_processes_ok(&json) { return Err(MlRefusal::ProtocolError); };
+    if !ml_valid_hello_home(home) { return Err(MlRefusal::ProtocolError); };
+    return Ok(ml_hello_build(json, protocol, os, arch, home, instance));
+}
+
+fn ml_hello_from_json(json: JsonT) -> Result<MlHello, MlRefusal> {
+    let protocol: i64 = match ml_hello_protocol(&json) {
+        Ok(p) => { p },
+        Err(e) => { return Err(e); }
+    };
+    let os: Str = match ml_hello_str_field(&json, ml_s("os")) {
+        Ok(v) => { v },
+        Err(e) => { return Err(e); }
+    };
+    let arch: Str = match ml_hello_str_field(&json, ml_s("arch")) {
+        Ok(v) => { v },
+        Err(e) => { return Err(e); }
+    };
+    return ml_hello_finish(json, protocol, os, arch);
+}
+
+fn ml_parse_hello(bytes: Str) -> Result<MlHello, MlRefusal> {
+    let json: JsonT = match ml_json_parse(bytes) {
+        Some(j) => { j },
+        None => { return Err(MlRefusal::ProtocolError); }
+    };
+    if !ml_hello_is_hello(&json) { return Err(MlRefusal::ProtocolError); };
+    return ml_hello_from_json(json);
+}
+
+fn ml_hello_fields_head(fields: &Vec<JsonTField>, protocol: i64, os: Str, arch: Str, home: Str) {
+    fields.push(ml_jfield(ml_s("type"), JsonT::JString(ml_s("hello"))));
+    fields.push(ml_jfield(ml_s("protocol"), ml_json_int(protocol)));
+    fields.push(ml_jfield(ml_s("os"), JsonT::JString(os)));
+    fields.push(ml_jfield(ml_s("arch"), JsonT::JString(arch)));
+    fields.push(ml_jfield(ml_s("home"), JsonT::JString(home)));
+}
+
+fn ml_hello_fields_mid(fields: &Vec<JsonTField>, shell: Option<Str>, instance: Str, version: Option<Str>) {
+    match shell {
+        Some(s) => { fields.push(ml_jfield(ml_s("shell"), JsonT::JString(s))); },
+        None => {}
+    }
+    fields.push(ml_jfield(ml_s("instance"), JsonT::JString(instance)));
+    fields.push(ml_jfield(ml_s("processes"), JsonT::JArray(Vec::new())));
+    match version {
+        Some(v) => { fields.push(ml_jfield(ml_s("version"), JsonT::JString(v))); },
+        None => {}
+    }
+}
+
+fn ml_hello_caps_items(capabilities: &Vec<Str>) -> Vec<JsonT> {
+    let items: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(capabilities) as i64 {
+        items.push(JsonT::JString(capabilities[i]));
+        i = i + 1;
+    }
+    return items;
+}
+
+fn ml_hello_json(protocol: i64, os: Str, arch: Str, home: Str, shell: Option<Str>, instance: Str, version: Option<Str>, capabilities: Vec<Str>) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    ml_hello_fields_head(&fields, protocol, os, arch, home);
+    ml_hello_fields_mid(&fields, shell, instance, version);
+    if len(capabilities) > 0 {
+        fields.push(ml_jfield(ml_s("capabilities"), JsonT::JArray(ml_hello_caps_items(&capabilities))));
+    };
+    return JsonT::JObject(fields);
+}
+
+fn ml_uuid(rt: &MlRt) -> Str {
+    let bytes: Str = ml_random_bytes(rt, 16);
+    let out: Vec<u8> = Vec::new();
+    let digits: Str = ml_s("0123456789abcdef");
+    let i: i64 = 0;
+    while i < 16 {
+        if i == 4 || i == 6 || i == 8 || i == 10 { out.push(45); };
+        let c: i64 = ml_byte(bytes, i);
+        if i == 6 { c = (c & 15) | 64; };
+        if i == 8 { c = (c & 63) | 128; };
+        out.push(ml_byte(digits, c >> 4) as u8);
+        out.push(ml_byte(digits, c & 15) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+// --- link handshakes as cooperative tasks ---
+
+struct MlHsTask {
+    kind: i64,
+    stage: i64,
+    carrier: i64,
+    identity_seed: Str,
+    identity_pub: Str,
+    home: Str,
+    secret: Vec<Str>,
+    static_pub: Str,
+    static_priv: Str,
+    has_static: i64,
+    eph_pub: Str,
+    eph_priv: Str,
+    has_eph: i64,
+    rekey_interval: i64,
+    noise: MlHandshake,
+    has_noise: i64,
+    h_saved: Vec<Str>,
+    result_machine: Vec<Str>,
+    result_key: Vec<Str>,
+    ciphers: MlCiphers,
+    has_ciphers: i64,
+    done: i64,
+    err_code: i64,
+    auth_mode: i64,
+    auth_machine: Str,
+    auth_registry: i64,
+    auth_calls: Vec<Str>,
+}
+
+fn ml_handshake_dummy() -> MlHandshake {
+    return MlHandshake {
+        initiator: 0,
+        static_pair: MlKeyPair { public_key: ml_s(""), private_key: ml_s("") },
+        ephemeral: MlKeyPair { public_key: ml_s(""), private_key: ml_s("") },
+        h: Vec::new(),
+        ck: Vec::new(),
+        cipher: ml_cipher_state(None),
+        remote_ephemeral: Vec::new(),
+        remote_static: Vec::new(),
+        step: 0,
+        taken: 0,
+        failed: 0,
+    };
+}
+
+fn ml_ciphers_dummy() -> MlCiphers {
+    let transport: MlTransport = MlTransport {
+        send_state: ml_cipher_state(None),
+        receive_state: ml_cipher_state(None),
+    };
+    return ml_make_ciphers(transport, 0, 0, 0);
+}
+
+fn ml_hs_task_new(kind: i64, carrier: i64, identity: &MlIdentity) -> MlHsTask {
+    return MlHsTask {
+        kind: kind,
+        stage: 0,
+        carrier: carrier,
+        identity_seed: identity.seed,
+        identity_pub: identity.public_key,
+        home: ml_s(""),
+        secret: Vec::new(),
+        static_pub: ml_s(""),
+        static_priv: ml_s(""),
+        has_static: 0,
+        eph_pub: ml_s(""),
+        eph_priv: ml_s(""),
+        has_eph: 0,
+        rekey_interval: 0 - 1,
+        noise: ml_handshake_dummy(),
+        has_noise: 0,
+        h_saved: Vec::new(),
+        result_machine: Vec::new(),
+        result_key: Vec::new(),
+        ciphers: ml_ciphers_dummy(),
+        has_ciphers: 0,
+        done: 0,
+        err_code: 0,
+        auth_mode: 0,
+        auth_machine: ml_s(""),
+        auth_registry: 0 - 1,
+        auth_calls: Vec::new(),
+    };
+}
+
+fn ml_hs_spawn_accept(rt: &MlRt, carrier: i64, identity: &MlIdentity, auth_mode: i64, auth_machine: Str, auth_registry: i64, static_pair: Option<MlKeyPair>, ephemeral_pair: Option<MlKeyPair>, rekey_interval: i64) -> i64 {
+    let task: MlHsTask = ml_hs_task_new(0, carrier, identity);
+    task.auth_mode = auth_mode;
+    task.auth_machine = auth_machine;
+    task.auth_registry = auth_registry;
+    match static_pair {
+        Some(p) => {
+            task.static_pub = p.public_key;
+            task.static_priv = p.private_key;
+            task.has_static = 1;
+        },
+        None => {}
+    }
+    match ephemeral_pair {
+        Some(p) => {
+            task.eph_pub = p.public_key;
+            task.eph_priv = p.private_key;
+            task.has_eph = 1;
+        },
+        None => {}
+    }
+    task.rekey_interval = rekey_interval;
+    rt.hs_tasks.push(task);
+    return (len(rt.hs_tasks) as i64) - 1;
+}
+
+fn ml_hs_spawn_dial(rt: &MlRt, carrier: i64, home: Str, identity: &MlIdentity, secret: Option<Str>, static_pair: Option<MlKeyPair>, ephemeral_pair: Option<MlKeyPair>, rekey_interval: i64) -> i64 {
+    let task: MlHsTask = ml_hs_task_new(1, carrier, identity);
+    task.home = home;
+    match secret {
+        Some(s) => { task.secret.push(s); },
+        None => {}
+    }
+    match static_pair {
+        Some(p) => {
+            task.static_pub = p.public_key;
+            task.static_priv = p.private_key;
+            task.has_static = 1;
+        },
+        None => {}
+    }
+    match ephemeral_pair {
+        Some(p) => {
+            task.eph_pub = p.public_key;
+            task.eph_priv = p.private_key;
+            task.has_eph = 1;
+        },
+        None => {}
+    }
+    task.rekey_interval = rekey_interval;
+    rt.hs_tasks.push(task);
+    return (len(rt.hs_tasks) as i64) - 1;
+}
+
+fn ml_hs_err_code(err: MlErr) -> i64 {
+    return match err {
+        MlErr::Closed => { 2 },
+        _ => { 1 }
+    };
+}
+
+fn ml_hs_code_err(code: i64) -> MlErr {
+    if code == 2 { return MlErr::Closed; };
+    return MlErr::Refused;
+}
+
+fn ml_hs_fail(rt: &MlRt, idx: i64, err: MlErr) -> bool {
+    rt.hs_tasks[idx].done = 2;
+    rt.hs_tasks[idx].err_code = ml_hs_err_code(err);
+    return true;
+}
+
+fn ml_hs_noise_result_str(result: Result<Str, MlNoiseFailure>) -> Result<Str, MlErr> {
+    return match result {
+        Ok(v) => { Ok(v) },
+        Err(_) => { Err(MlErr::Refused) }
+    };
+}
+
+fn ml_hs_resolve_static(rt: &MlRt, idx: i64) -> Result<MlKeyPair, MlErr> {
+    if rt.hs_tasks[idx].has_static != 0 {
+        return Ok(MlKeyPair { public_key: rt.hs_tasks[idx].static_pub, private_key: rt.hs_tasks[idx].static_priv });
+    };
+    return match ml_x25519_generate(rt) {
+        Some(p) => { Ok(p) },
+        None => { Err(MlErr::Refused) }
+    };
+}
+
+fn ml_hs_ephemeral_opt(rt: &MlRt, idx: i64) -> Option<MlKeyPair> {
+    if rt.hs_tasks[idx].has_eph != 0 {
+        return Some(MlKeyPair { public_key: rt.hs_tasks[idx].eph_pub, private_key: rt.hs_tasks[idx].eph_priv });
+    };
+    return None;
+}
+
+fn ml_hs_step(rt: &MlRt, idx: i64) -> bool {
+    if rt.hs_tasks[idx].done != 0 { return false; };
+    if rt.hs_tasks[idx].kind == 0 {
+        return ml_hs_accept_step(rt, idx);
+    };
+    return ml_hs_dial_step(rt, idx);
+}
+
+fn ml_hs_accept_stage0(rt: &MlRt, idx: i64) -> bool {
+        let static_pair: MlKeyPair = match ml_hs_resolve_static(rt, idx) {
+            Ok(p) => { p },
+            Err(e) => { return ml_hs_fail(rt, idx, e); }
+        };
+        if rt.hs_tasks[idx].has_static == 0 {
+            rt.hs_tasks[idx].static_pub = static_pair.public_key;
+            rt.hs_tasks[idx].static_priv = static_pair.private_key;
+            rt.hs_tasks[idx].has_static = 1;
+        };
+        let eph: Option<MlKeyPair> = ml_hs_ephemeral_opt(rt, idx);
+        match ml_handshake_create(rt, false, ml_prologue(), static_pair, eph) {
+            Ok(hs) => {
+                rt.hs_tasks[idx].noise = hs;
+                rt.hs_tasks[idx].has_noise = 1;
+                rt.hs_tasks[idx].stage = 1;
+                return true;
+            },
+            Err(_) => { return ml_hs_fail(rt, idx, MlErr::Refused); }
+        }
+}
+
+fn ml_hs_accept_stage1(rt: &MlRt, idx: i64, carrier: i64) -> bool {
+        if ml_carrier_inbox_len(rt, carrier) <= 0 {
+            if rt.carriers[carrier].closed != 0 { return ml_hs_fail(rt, idx, MlErr::Refused); };
+            return false;
+        };
+        let msg: Str = match ml_receive_exact(rt, carrier, 32) {
+            Ok(m) => { m },
+            Err(e) => { return ml_hs_fail(rt, idx, e); }
+        };
+        match ml_hs_noise_result_str(ml_noise_read(&rt.hs_tasks[idx].noise, msg)) {
+            Ok(_) => {},
+            Err(e) => { return ml_hs_fail(rt, idx, e); }
+        }
+        let hash: Str = match ml_noise_hash(&rt.hs_tasks[idx].noise) {
+            Some(h) => { h },
+            None => { return ml_hs_fail(rt, idx, MlErr::Refused); }
+        };
+        let identity: MlIdentity = MlIdentity { seed: rt.hs_tasks[idx].identity_seed, public_key: rt.hs_tasks[idx].identity_pub };
+        let to_sign: Str = ml_cat3(ml_home_label(), rt.hs_tasks[idx].static_pub, hash);
+        let signature: Str = match ml_identity_sign(&identity, to_sign) {
+            Some(s) => {
+                if ml_len(s) != 64 { return ml_hs_fail(rt, idx, MlErr::Refused); };
+                s
+            },
+            None => { return ml_hs_fail(rt, idx, MlErr::Refused); }
+        };
+        let payload: Str = ml_cat(rt.hs_tasks[idx].identity_pub, signature);
+        match ml_hs_noise_result_str(ml_noise_write(&rt.hs_tasks[idx].noise, payload)) {
+            Ok(message) => {
+                match ml_carrier_send(rt, carrier, message) {
+                    Ok(_) => {},
+                    Err(e) => { return ml_hs_fail(rt, idx, e); }
+                }
+            },
+            Err(e) => { return ml_hs_fail(rt, idx, e); }
+        }
+        let h2: Str = match ml_noise_hash(&rt.hs_tasks[idx].noise) {
+            Some(h) => { h },
+            None => { return ml_hs_fail(rt, idx, MlErr::Refused); }
+        };
+        if len(rt.hs_tasks[idx].h_saved) == 0 { rt.hs_tasks[idx].h_saved.push(h2); } else { rt.hs_tasks[idx].h_saved[0] = h2; };
+        rt.hs_tasks[idx].stage = 2;
+        return true;
+}
+
+fn ml_hs_accept_stage2(rt: &MlRt, idx: i64, carrier: i64) -> bool {
+    if ml_carrier_inbox_len(rt, carrier) <= 0 {
+        if rt.carriers[carrier].closed != 0 { return ml_hs_fail(rt, idx, MlErr::Refused); };
+        return false;
+    };
+    let msg2: Str = match ml_receive_exact(rt, carrier, 193) {
+        Ok(m) => { m },
+        Err(e) => { return ml_hs_fail(rt, idx, e); }
+    };
+    let payload: Str = match ml_hs_noise_result_str(ml_noise_read(&rt.hs_tasks[idx].noise, msg2)) {
+        Ok(p) => { p },
+        Err(e) => { return ml_hs_fail(rt, idx, e); }
+    };
+    if ml_len(payload) != 129 { return ml_hs_fail(rt, idx, MlErr::Refused); };
+    let key: Str = ml_sub(payload, 0, 32);
+    let remote_static: Str = match ml_noise_remote_static(&rt.hs_tasks[idx].noise) {
+        Some(s) => { s },
+        None => { return ml_hs_fail(rt, idx, MlErr::Refused); }
+    };
+    let h2: Str = rt.hs_tasks[idx].h_saved[0];
+    let verify_msg: Str = ml_cat3(ml_machine_label(), remote_static, h2);
+    if !ml_identity_verify(key, verify_msg, ml_sub(payload, 32, 64)) {
+        return ml_hs_fail(rt, idx, MlErr::Refused);
+    };
+    let flag: i64 = ml_byte(payload, 96);
+    let secret: Str = ml_sub(payload, 97, 32);
+    if flag > 1 || (flag == 0 && !ml_eq(secret, ml_repeat(0, 32))) {
+        return ml_hs_fail(rt, idx, MlErr::Refused);
+    };
+    let has_secret: bool = flag == 1;
+    let machine: Str = match ml_hs_authenticate(rt, idx, key, has_secret, secret) {
+        Some(m) => { m },
+        None => { return ml_hs_fail(rt, idx, MlErr::Refused); }
+    };
+    let transport: MlTransport = match ml_noise_split(&rt.hs_tasks[idx].noise) {
+        Ok(t) => { t },
+        Err(_) => { return ml_hs_fail(rt, idx, MlErr::Refused); }
+    };
+    let interval: i64 = rt.hs_tasks[idx].rekey_interval;
+    let use_interval: i64 = ml_ciphers_default_interval();
+    if interval >= 0 { use_interval = interval; };
+    let ciphers: MlCiphers = ml_make_ciphers(transport, use_interval, 0, 0);
+    match ml_cipher_encrypt(rt, &ciphers, ml_welcome_name(machine)) {
+        Ok(welcome) => {
+            match ml_carrier_send(rt, carrier, welcome) {
+                Ok(_) => {},
+                Err(e) => { return ml_hs_fail(rt, idx, e); }
+            }
+        },
+        Err(_) => { return ml_hs_fail(rt, idx, MlErr::Refused); }
+    }
+    rt.hs_tasks[idx].ciphers = ciphers;
+    rt.hs_tasks[idx].has_ciphers = 1;
+    rt.hs_tasks[idx].result_machine.push(machine);
+    rt.hs_tasks[idx].result_key.push(key);
+    rt.hs_tasks[idx].done = 1;
+    return true;
+}
+
+fn ml_hs_accept_step(rt: &MlRt, idx: i64) -> bool {
+    let stage: i64 = rt.hs_tasks[idx].stage;
+    let carrier: i64 = rt.hs_tasks[idx].carrier;
+    if stage == 0 { return ml_hs_accept_stage0(rt, idx); };
+    if stage == 1 { return ml_hs_accept_stage1(rt, idx, carrier); };
+    return ml_hs_accept_stage2(rt, idx, carrier);
+}
+
+fn ml_hs_authenticate(rt: &MlRt, idx: i64, key: Str, has_secret: bool, secret: Str) -> Option<Str> {
+    let log: Str = ml_cat5(ml_s("key="), ml_hex_str(key), ml_s(" has="), ml_bool_str(has_secret), ml_cat(ml_s(" secret="), ml_hex_str(secret)));
+    rt.hs_tasks[idx].auth_calls.push(log);
+    let mode: i64 = rt.hs_tasks[idx].auth_mode;
+    if mode == 1 { return None; };
+    if mode == 2 {
+        return ml_registry_authenticate(rt, rt.hs_tasks[idx].auth_registry, key, has_secret, secret);
+    };
+    return Some(rt.hs_tasks[idx].auth_machine);
+}
+
+fn ml_hex_str(s: Str) -> Str {
+    let digits: Str = ml_s("0123456789abcdef");
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < ml_len(s) {
+        let b: i64 = ml_byte(s, i);
+        out.push(ml_byte(digits, b >> 4) as u8);
+        out.push(ml_byte(digits, b & 15) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn ml_bool_str(b: bool) -> Str { if b { return ml_s("1"); }; return ml_s("0"); }
+
+fn ml_hs_dial_stage0(rt: &MlRt, idx: i64, carrier: i64) -> bool {
+        let secret_bytes: Str = ml_repeat(0, 32);
+        if len(rt.hs_tasks[idx].secret) > 0 { secret_bytes = rt.hs_tasks[idx].secret[0]; };
+        if ml_len(rt.hs_tasks[idx].home) != 32 || ml_len(secret_bytes) != 32 {
+            return ml_hs_fail(rt, idx, MlErr::Refused);
+        };
+        let static_pair: MlKeyPair = match ml_hs_resolve_static(rt, idx) {
+            Ok(p) => { p },
+            Err(e) => { return ml_hs_fail(rt, idx, e); }
+        };
+        if rt.hs_tasks[idx].has_static == 0 {
+            rt.hs_tasks[idx].static_pub = static_pair.public_key;
+            rt.hs_tasks[idx].static_priv = static_pair.private_key;
+            rt.hs_tasks[idx].has_static = 1;
+        };
+        let eph: Option<MlKeyPair> = ml_hs_ephemeral_opt(rt, idx);
+        match ml_handshake_create(rt, true, ml_prologue(), static_pair, eph) {
+            Ok(hs) => {
+                rt.hs_tasks[idx].noise = hs;
+                rt.hs_tasks[idx].has_noise = 1;
+            },
+            Err(_) => { return ml_hs_fail(rt, idx, MlErr::Refused); }
+        }
+        match ml_hs_noise_result_str(ml_noise_write(&rt.hs_tasks[idx].noise, ml_s(""))) {
+            Ok(message) => {
+                match ml_carrier_send(rt, carrier, message) {
+                    Ok(_) => {},
+                    Err(e) => { return ml_hs_fail(rt, idx, e); }
+                }
+            },
+            Err(e) => { return ml_hs_fail(rt, idx, e); }
+        }
+        let h1: Str = match ml_noise_hash(&rt.hs_tasks[idx].noise) {
+            Some(h) => { h },
+            None => { return ml_hs_fail(rt, idx, MlErr::Refused); }
+        };
+        if len(rt.hs_tasks[idx].h_saved) == 0 { rt.hs_tasks[idx].h_saved.push(h1); } else { rt.hs_tasks[idx].h_saved[0] = h1; };
+        rt.hs_tasks[idx].stage = 1;
+        return true;
+}
+
+fn ml_hs_dial_stage1(rt: &MlRt, idx: i64, carrier: i64) -> bool {
+        if ml_carrier_inbox_len(rt, carrier) <= 0 {
+            if rt.carriers[carrier].closed != 0 { return ml_hs_fail(rt, idx, MlErr::Refused); };
+            return false;
+        };
+        let msg: Str = match ml_receive_exact(rt, carrier, 192) {
+            Ok(m) => { m },
+            Err(e) => { return ml_hs_fail(rt, idx, e); }
+        };
+        let payload: Str = match ml_hs_noise_result_str(ml_noise_read(&rt.hs_tasks[idx].noise, msg)) {
+            Ok(p) => { p },
+            Err(e) => { return ml_hs_fail(rt, idx, e); }
+        };
+        if ml_len(payload) != 96 { return ml_hs_fail(rt, idx, MlErr::Refused); };
+        let remote_static: Str = match ml_noise_remote_static(&rt.hs_tasks[idx].noise) {
+            Some(s) => { s },
+            None => { return ml_hs_fail(rt, idx, MlErr::Refused); }
+        };
+        let h1: Str = rt.hs_tasks[idx].h_saved[0];
+        let home: Str = rt.hs_tasks[idx].home;
+        let verify_msg: Str = ml_cat3(ml_home_label(), remote_static, h1);
+        if !ml_constant_time_equal(ml_sub(payload, 0, 32), home)
+            || !ml_identity_verify(home, verify_msg, ml_sub(payload, 32, 64)) {
+            return ml_hs_fail(rt, idx, MlErr::Refused);
+        };
+        let hash: Str = match ml_noise_hash(&rt.hs_tasks[idx].noise) {
+            Some(h) => { h },
+            None => { return ml_hs_fail(rt, idx, MlErr::Refused); }
+        };
+        let identity: MlIdentity = MlIdentity { seed: rt.hs_tasks[idx].identity_seed, public_key: rt.hs_tasks[idx].identity_pub };
+        let to_sign: Str = ml_cat3(ml_machine_label(), rt.hs_tasks[idx].static_pub, hash);
+        let signature: Str = match ml_identity_sign(&identity, to_sign) {
+            Some(s) => {
+                if ml_len(s) != 64 { return ml_hs_fail(rt, idx, MlErr::Refused); };
+                s
+            },
+            None => { return ml_hs_fail(rt, idx, MlErr::Refused); }
+        };
+        let secret_bytes: Str = ml_repeat(0, 32);
+        if len(rt.hs_tasks[idx].secret) > 0 { secret_bytes = rt.hs_tasks[idx].secret[0]; };
+        let flag: Str = ml_repeat(0, 1);
+        if len(rt.hs_tasks[idx].secret) > 0 { flag = ml_repeat(1, 1); };
+        let out_payload: Str = ml_cat4(rt.hs_tasks[idx].identity_pub, signature, flag, secret_bytes);
+        match ml_hs_noise_result_str(ml_noise_write(&rt.hs_tasks[idx].noise, out_payload)) {
+            Ok(message) => {
+                match ml_carrier_send(rt, carrier, message) {
+                    Ok(_) => {},
+                    Err(e) => { return ml_hs_fail(rt, idx, e); }
+                }
+            },
+            Err(e) => { return ml_hs_fail(rt, idx, e); }
+        }
+        let transport: MlTransport = match ml_noise_split(&rt.hs_tasks[idx].noise) {
+            Ok(t) => { t },
+            Err(_) => { return ml_hs_fail(rt, idx, MlErr::Refused); }
+        };
+        let interval: i64 = rt.hs_tasks[idx].rekey_interval;
+        let use_interval: i64 = ml_ciphers_default_interval();
+        if interval >= 0 { use_interval = interval; };
+        let ciphers: MlCiphers = ml_make_ciphers(transport, use_interval, 0, 0);
+        rt.hs_tasks[idx].ciphers = ciphers;
+        rt.hs_tasks[idx].has_ciphers = 1;
+        rt.hs_tasks[idx].stage = 2;
+        return true;
+}
+
+fn ml_hs_dial_stage2(rt: &MlRt, idx: i64, carrier: i64) -> bool {
+    if ml_carrier_inbox_len(rt, carrier) <= 0 {
+        if rt.carriers[carrier].closed != 0 { return ml_hs_fail(rt, idx, MlErr::Refused); };
+        return false;
+    };
+    let ciphertext: Str = match ml_carrier_pop(rt, carrier) {
+        Some(m) => { m },
+        None => { return false; }
+    };
+    let welcome: Str = match ml_cipher_decrypt(rt, &rt.hs_tasks[idx].ciphers, ciphertext) {
+        Ok(w) => { w },
+        Err(_) => { return ml_hs_fail(rt, idx, MlErr::Refused); }
+    };
+    if !ml_valid_machine_name(welcome) { return ml_hs_fail(rt, idx, MlErr::Refused); };
+    rt.hs_tasks[idx].result_machine.push(welcome);
+    rt.hs_tasks[idx].done = 1;
+    return true;
+}
+
+fn ml_hs_dial_step(rt: &MlRt, idx: i64) -> bool {
+    let stage: i64 = rt.hs_tasks[idx].stage;
+    let carrier: i64 = rt.hs_tasks[idx].carrier;
+    if stage == 0 { return ml_hs_dial_stage0(rt, idx, carrier); };
+    if stage == 1 { return ml_hs_dial_stage1(rt, idx, carrier); };
+    return ml_hs_dial_stage2(rt, idx, carrier);
+}
+
+fn ml_hs_drive(rt: &MlRt, idx: i64) -> Result<i64, MlErr> {
+    let guard: i64 = 0;
+    while rt.hs_tasks[idx].done == 0 && guard < 100000 {
+        let progress: bool = ml_hs_step(rt, idx);
+        if ml_pump(rt) { progress = true; };
+        if !progress {
+            rt.stalled = 1;
+            return Err(MlErr::Refused);
+        };
+        guard = guard + 1;
+    }
+    if rt.hs_tasks[idx].done == 1 { return Ok(idx); };
+    if rt.hs_tasks[idx].err_code != 0 { return Err(ml_hs_code_err(rt.hs_tasks[idx].err_code)); };
+    return Err(MlErr::Refused);
+}
+
+struct MlAcceptResult {
+    machine: Str,
+    key: Str,
+    task: i64,
+}
+
+fn ml_accept_handshake(rt: &MlRt, carrier: i64, identity: &MlIdentity, auth_mode: i64, auth_machine: Str, auth_registry: i64, static_pair: Option<MlKeyPair>, ephemeral_pair: Option<MlKeyPair>, rekey_interval: i64) -> Result<MlAcceptResult, MlErr> {
+    let idx: i64 = ml_hs_spawn_accept(rt, carrier, identity, auth_mode, auth_machine, auth_registry, static_pair, ephemeral_pair, rekey_interval);
+    match ml_hs_drive(rt, idx) {
+        Ok(_) => {
+            return Ok(MlAcceptResult {
+                machine: rt.hs_tasks[idx].result_machine[0],
+                key: rt.hs_tasks[idx].result_key[0],
+                task: idx,
+            });
+        },
+        Err(e) => { return Err(e); }
+    }
+    return Err(MlErr::Refused);
+}
+
+struct MlDialResult {
+    machine: Str,
+    task: i64,
+}
+
+fn ml_dial_handshake(rt: &MlRt, carrier: i64, home: Str, identity: &MlIdentity, secret: Option<Str>, static_pair: Option<MlKeyPair>, ephemeral_pair: Option<MlKeyPair>, rekey_interval: i64) -> Result<MlDialResult, MlErr> {
+    let idx: i64 = ml_hs_spawn_dial(rt, carrier, home, identity, secret, static_pair, ephemeral_pair, rekey_interval);
+    match ml_hs_drive(rt, idx) {
+        Ok(_) => {
+            return Ok(MlDialResult { machine: rt.hs_tasks[idx].result_machine[0], task: idx });
+        },
+        Err(e) => { return Err(e); }
+    }
+    return Err(MlErr::Refused);
+}
+
+// --- stage stubs (real implementations land in later stages) ---
+
+fn ml_pump_sessions(rt: &MlRt) -> bool { return false; }
+fn ml_pump_connections(rt: &MlRt) -> bool { return false; }
+fn ml_pump_workers(rt: &MlRt) -> bool { return false; }
+
+fn ml_connection_persist_hook(rt: &MlRt, conn: i64, encrypt: bool, plaintext: Str) {}
+
+fn ml_registry_authenticate(rt: &MlRt, registry: i64, key: Str, has_secret: bool, secret: Str) -> Option<Str> {
+    return None;
+}
+
+fn ml_ws_carrier_send(rt: &MlRt, carrier: i64, message: Str) -> Result<i64, MlErr> {
+    return Err(MlErr::Closed);
+}
+
+fn ml_ws_carrier_receive(rt: &MlRt, carrier: i64) -> Option<Str> {
+    return None;
 }
