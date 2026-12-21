@@ -341,6 +341,140 @@ fn h_fs_dump(st: &ClState) -> Vec<Str> {
     return out;
 }
 
+
+// AE12-S1b tty canonical normalization, mirroring
+// tests/cli_oracle.ml tty_normalize exactly (disclosed in
+// tests/GAPS.md).
+fn h_find_sub(s: Str, needle: Str, start: i64) -> i64 {
+    let i: i64 = start;
+    while i + cl_len(needle) <= cl_len(s) {
+        if cl_eq(cl_sub(s, i, cl_len(needle)), needle) { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn h_count_sub(s: Str, needle: Str) -> i64 {
+    let count: i64 = 0;
+    let i: i64 = h_find_sub(s, needle, 0);
+    while i >= 0 {
+        count = count + 1;
+        i = h_find_sub(s, needle, i + cl_len(needle));
+    }
+    return count;
+}
+
+fn h_strip_escapes(s: Str) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    let n: i64 = cl_len(s);
+    let i: i64 = 0;
+    let run: i64 = 0;
+    while i < n {
+        if cl_byte(s, i) == 27 && i + 1 < n {
+            if i > run { parts.push(cl_sub(s, run, i - run)); };
+            let d: i64 = cl_byte(s, i + 1);
+            if d == 91 {
+                i = i + 2;
+                while i < n && !(cl_byte(s, i) >= 64 && cl_byte(s, i) <= 126) {
+                    i = i + 1;
+                }
+                if i < n { i = i + 1; };
+            } else if d == 93 || d == 80 || d == 95 {
+                i = i + 2;
+                let done: bool = false;
+                while i < n && !done {
+                    if cl_byte(s, i) == 7 {
+                        i = i + 1;
+                        done = true;
+                    } else if cl_byte(s, i) == 27 && i + 1 < n
+                        && cl_byte(s, i + 1) == 92 {
+                        i = i + 2;
+                        done = true;
+                    } else {
+                        i = i + 1;
+                    };
+                }
+            } else {
+                i = i + 2;
+            };
+            parts.push(h_s("\n"));
+            run = i;
+        } else {
+            i = i + 1;
+        };
+    }
+    if n > run { parts.push(cl_sub(s, run, n - run)); };
+    return h_join_balanced(&parts);
+}
+
+fn h_collapse_ws(s: Str) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    let pending: bool = false;
+    let started: bool = false;
+    let i: i64 = 0;
+    while i < cl_len(s) {
+        let c: i64 = cl_byte(s, i);
+        if c == 32 || c == 9 || c == 13 {
+            if started { pending = true; };
+        } else {
+            if pending {
+                parts.push(h_s(" "));
+                pending = false;
+            };
+            parts.push(cl_sub(s, i, 1));
+            started = true;
+        };
+        i = i + 1;
+    }
+    return h_join_balanced(&parts);
+}
+
+fn h_tty_vis(s: Str) -> Vec<Str> {
+    let stripped: Str = h_strip_escapes(s);
+    let out: Vec<Str> = Vec::new();
+    let start: i64 = 0;
+    let i: i64 = 0;
+    while i <= cl_len(stripped) {
+        if i == cl_len(stripped) || cl_byte(stripped, i) == 10 {
+            let line: Str = h_collapse_ws(cl_sub(stripped, start, i - start));
+            if cl_starts_with(line, h_s("Ask anything")) {
+                line = h_s("Ask anything…");
+            } else if cl_starts_with(line, h_s("╹")) {
+                line = h_s("╹");
+            } else if cl_starts_with(line, h_s("┃ /")) {
+                let j: i64 = 5;
+                while j < cl_len(line) && cl_byte(line, j) != 32 {
+                    j = j + 1;
+                }
+                line = cl_sub(line, 0, j);
+            };
+            if cl_len(line) > 0 && !cl_strs_contains(&out, line) {
+                out.push(line);
+            };
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_tty_norm(s: Str) -> Str {
+    let esc: Str = h_char_str(27);
+    let hide: Str = cl_cat(esc, h_s("[?25l"));
+    let first: i64 = h_find_sub(s, hide, 0);
+    let enter: Str = if first < 0 { s } else { cl_sub(s, 0, first) };
+    let pop: Str = cl_cat3(esc, h_s("[<u"), cl_cat(esc, h_s("[<u")));
+    let last: i64 = h_find_sub(s, pop, 0);
+    let exit_seq: Str = if last < 0 { h_s("") }
+        else { cl_sub(s, last, cl_len(s) - last) };
+    let vis: Vec<Str> = h_tty_vis(s);
+    return cl_cat4(
+        cl_cat3(h_s("tty frames="), cl_i64_s(h_count_sub(s, hide)), h_s(" enter=")),
+        cl_quote(enter),
+        cl_cat3(h_s(" exit="), cl_quote(exit_seq), h_s(" vis=")),
+        cl_join_strs(&vis, h_s(" | ")));
+}
+
 fn h_run_case(id: Str, code: i64, st: &ClState, detail: &Vec<Str>) {
     str_print(cl_cat3(h_s("== "), id, h_s("\n")));
     str_print(cl_cat3(h_s("code "), cl_i64_s(code), h_s("\n")));
@@ -349,7 +483,12 @@ fn h_run_case(id: Str, code: i64, st: &ClState, detail: &Vec<Str>) {
         str_print(cl_cat(detail[i], h_s("\n")));
         i = i + 1;
     }
-    str_print(cl_cat3(h_s("stdout "), h_quote_big(h_norm(st.out)), h_s("\n")));
+    let stdout_text: Str = if st.stdin_tty {
+        h_tty_norm(h_norm(st.out))
+    } else {
+        h_norm(st.out)
+    };
+    str_print(cl_cat3(h_s("stdout "), h_quote_big(stdout_text), h_s("\n")));
     str_print(cl_cat3(h_s("stderr "), h_quote_big(h_norm(st.err)), h_s("\n")));
     str_print(cl_cat3(h_s("clog "), h_quote_big(h_norm(cl_join_strs(&st.log, h_s("\n")))), h_s("\n")));
     str_print(h_s("fs-begin\n"));
@@ -14088,6 +14227,591 @@ fn h_case_619() {
     let code: i64 = cl_run(&st, &argv);
     h_run_case(cl_s("root-goal"), code, &st, &detail);
 }
+fn h_case_620() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("/exit\r");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-exit"), code, &st, &detail);
+}
+
+fn h_case_621() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-eof"), code, &st, &detail);
+}
+
+fn h_case_622() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = h_char_str(3);
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-ctrlc"), code, &st, &detail);
+}
+
+fn h_case_623() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = h_char_str(4);
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-ctrld"), code, &st, &detail);
+}
+
+fn h_case_624() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("hello\r");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-prompt"), code, &st, &detail);
+}
+
+fn h_case_625() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("/help\r");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-help"), code, &st, &detail);
+}
+
+fn h_case_626() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("/bogus\r");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-unknown"), code, &st, &detail);
+}
+
+fn h_case_627() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("/exit\r");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("--prompt"));
+    argv.push(cl_s("hi there"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-prompt-flag"), code, &st, &detail);
+}
+
+fn h_case_628() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/share/opencode/opencode.db"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/share/opencode/opencode.db"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-db-dir"), code, &st, &detail);
+}
+
+fn h_case_629() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_FREE_MODELS"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("hello\r");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-nomodel"), code, &st, &detail);
+}
+
+fn h_case_630() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("/exit\r");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("--session"));
+    argv.push(cl_s("ses_abc123"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-session"), code, &st, &detail);
+}
+
+fn h_case_631() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd/sub"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd/sub"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("/exit\r");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("sub"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-dir"), code, &st, &detail);
+}
+
+fn h_case_632() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("/quit\r");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-quit"), code, &st, &detail);
+}
+
+fn h_case_633() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("/new\r/exit\r");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-new-exit"), code, &st, &detail);
+}
+
+fn h_case_634() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("/help\r/exit\r");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-help-exit"), code, &st, &detail);
+}
+
+fn h_case_635() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("hello\r/exit\r");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-prompt-exit"), code, &st, &detail);
+}
+
+fn h_case_636() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("/exit\r");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("--continue"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-continue"), code, &st, &detail);
+}
+
+fn h_case_637() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.config/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.config/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.config/opencode/opencode.json"), cl_s("{\"model\":\"acme/widget\"}"), false);
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("/exit\r");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-config-model"), code, &st, &detail);
+}
+
+fn h_case_638() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_cat(cl_s("abc"), h_char_str(3));
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-ctrlc-typed"), code, &st, &detail);
+}
+
+fn h_case_639() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("/goal do thing\r");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-goal"), code, &st, &detail);
+}
+
+fn h_case_640() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("/secret FOO\r/exit\r");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-secret"), code, &st, &detail);
+}
+
+fn h_case_641() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("abc");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-typed-eof"), code, &st, &detail);
+}
+
+fn h_case_642() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_cat(cl_s("abc"), h_char_str(4));
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-typed-ctrld"), code, &st, &detail);
+}
+
+fn h_case_643() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("/exit");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-exit-noenter"), code, &st, &detail);
+}
+
+fn h_case_644() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("\r/exit\r");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-empty-enter"), code, &st, &detail);
+}
+
+fn h_case_645() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_s("a b\r");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-space"), code, &st, &detail);
+}
 fn main() -> i64 {
     h_case_0();
     h_case_1();
@@ -14709,5 +15433,31 @@ fn main() -> i64 {
     h_case_617();
     h_case_618();
     h_case_619();
+    h_case_620();
+    h_case_621();
+    h_case_622();
+    h_case_623();
+    h_case_624();
+    h_case_625();
+    h_case_626();
+    h_case_627();
+    h_case_628();
+    h_case_629();
+    h_case_630();
+    h_case_631();
+    h_case_632();
+    h_case_633();
+    h_case_634();
+    h_case_635();
+    h_case_636();
+    h_case_637();
+    h_case_638();
+    h_case_639();
+    h_case_640();
+    h_case_641();
+    h_case_642();
+    h_case_643();
+    h_case_644();
+    h_case_645();
     return 0;
 }

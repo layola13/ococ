@@ -82,9 +82,15 @@ def assemble():
             src = src.replace(
                 'let utc_day () = utc_day_of_ms (Unix.gettimeofday () *. 1000.)',
                 'let utc_day () = utc_day_of_ms (Int64.to_float (Cliscript.tick ()))')
+        src = src.replace('Unix.isatty', 'Cliscript.isatty')
         open(os.path.join(WORK, base + '.ml'), 'w').write(src)
     for base in stubs:
-        shutil.copy(os.path.join(ORACLE_SRC, base + '.ml'), os.path.join(WORK, base + '.ml'))
+        if base == 'cliscript':
+            shutil.copy(os.path.join(ORACLE_SRC, base + '.ml'), os.path.join(WORK, base + '.ml'))
+        else:
+            src = open(os.path.join(ORACLE_SRC, base + '.ml')).read()
+            src = src.replace('Unix.isatty', 'Cliscript.isatty')
+            open(os.path.join(WORK, base + '.ml'), 'w').write(src)
     # oracle driver + cases
     for f in ['cli_oracle.ml', 'oracle_cases.ml']:
         p = os.path.join(REPO, 'sla/crates/cli/tests', f)

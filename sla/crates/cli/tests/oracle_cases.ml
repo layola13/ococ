@@ -634,6 +634,32 @@ let setups : (string * setup) list = [
   ("root-cd", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "cwd/sub"]; files = []; links = []; stdin = "/cd sub\nhello\n"; cwd_sub = "cwd" });
   ("root-secret", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/secret FOO\nhello\n"; cwd_sub = "cwd" });
   ("root-goal", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal do thing\n"; cwd_sub = "cwd" });
+  ("root-tty-exit", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-eof", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("root-tty-ctrlc", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\003"; cwd_sub = "cwd" });
+  ("root-tty-ctrld", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\004"; cwd_sub = "cwd" });
+  ("root-tty-prompt", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\r"; cwd_sub = "cwd" });
+  ("root-tty-help", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/help\r"; cwd_sub = "cwd" });
+  ("root-tty-unknown", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/bogus\r"; cwd_sub = "cwd" });
+  ("root-tty-prompt-flag", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-db-dir", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/share/opencode/opencode.db"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("root-tty-nomodel", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1"); ("OPENCODE_DISABLE_FREE_MODELS", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\r"; cwd_sub = "cwd" });
+  ("root-tty-session", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-dir", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "cwd/sub"; "home"; "tmp"]; files = []; links = []; stdin = "/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-quit", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/quit\r"; cwd_sub = "cwd" });
+  ("root-tty-new-exit", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/new\r/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-help-exit", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/help\r/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-prompt-exit", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\r/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-continue", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-config-model", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.json", "{\"model\":\"acme/widget\"}")]; links = []; stdin = "/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-ctrlc-typed", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "abc\003"; cwd_sub = "cwd" });
+  ("root-tty-goal", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal do thing\r"; cwd_sub = "cwd" });
+  ("root-tty-secret", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/secret FOO\r/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-typed-eof", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "abc"; cwd_sub = "cwd" });
+  ("root-tty-typed-ctrld", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "abc\004"; cwd_sub = "cwd" });
+  ("root-tty-exit-noenter", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/exit"; cwd_sub = "cwd" });
+  ("root-tty-empty-enter", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\r/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-space", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "a b\r"; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3408,6 +3434,84 @@ let bodies : (string * (unit -> int)) list = [
     Cli.run (Array.of_list ("opencode" :: []))
   );
   ("root-goal", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-exit", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-eof", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-ctrlc", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-ctrld", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-prompt", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-help", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-unknown", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-prompt-flag", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--prompt"; "hi there"]))
+  );
+  ("root-tty-db-dir", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-nomodel", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-session", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--session"; "ses_abc123"]))
+  );
+  ("root-tty-dir", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["sub"]))
+  );
+  ("root-tty-quit", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-new-exit", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-help-exit", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-prompt-exit", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-continue", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--continue"]))
+  );
+  ("root-tty-config-model", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-ctrlc-typed", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-goal", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-secret", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-typed-eof", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-typed-ctrld", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-exit-noenter", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-empty-enter", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-space", fun () ->
     Cli.run (Array.of_list ("opencode" :: []))
   );
 ]

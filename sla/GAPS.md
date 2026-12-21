@@ -6446,3 +6446,27 @@ headers. Credential-shaped values are all fake.
   sla/crates/cli/tests/GAPS.md (catalog decode artifacts,
   sqlite wal/shm sidecars, background persist-thread stderr
   report). Native serial rerun decides PASS/score.
+
+## AE12-S1b cli root tty execution
+
+- S1a tty POSTPARSE stub replaced by cl_root_tty_exec
+  keystroke-loop model: verbatim terminal enter/teardown
+  sequences, per-keystroke draws, home/session base visible
+  lines, input echo, pre-submit slash menu (Tui_slash
+  candidates + local filter_options mirror over the fuzzy
+  crate; importing tui_input whole would breach the fn-size
+  guard via ti_out 5056), Ctrl-C clear/exit, Ctrl-D/EOF exit,
+  /exit//quit//q submit exits, other submits continue with
+  menu closed and no drive probes. Oracle runs the real notty
+  TUI via scripted Cliscript.isatty (OPENCODE_CLI_TTY=1).
+  Deps gate restores stdin_pos past only consumed answers.
+- Differential: cli harness 646 cases (26 new root-tty-*),
+  12163 canonical lines, oracle double-run byte-identical,
+  whole+object native 0 diff, fn-size peak 4976 < 5000,
+  SA_HEAP_BYTES=1900000000. tty normalization disclosed in
+  sla/crates/cli/tests/GAPS.md: frames count + enter/exit
+  sequences verbatim + deduped visible lines (suggestion,
+  rule length, menu descriptions dropped); frame layout/
+  colors/cursor/per-frame bytes not compared, editing keys
+  unmodeled (oracle decodes DEL/BS as printable). Native
+  serial rerun decides PASS/score.

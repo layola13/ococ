@@ -1,13 +1,13 @@
 # cli gaps
 
-- Differential: 620 cases, 11459 canonical lines, 0 diff
+- Differential: 646 cases, 12163 canonical lines, 0 diff
   (whole+object native, local bear-sa 6c6a162, heap
   SA_HEAP_BYTES=1900000000; oracle = real lib/cli.ml +
-  242-module closure, 8 effect stubs in tests/oracle_src/,
+  247-module closure, 8 effect stubs in tests/oracle_src/,
   deterministic clock/rand patches in tests/build_oracle.py;
   driver forks+execs per case with exact env; oracle double-run
   byte-identical; fn-size peak 4976 < 5000). Runner:
-  tests/run_cli_diff.sh. AE12-S1a added the 25 root-* cases. The Kit-era stub oracle (~170 *_stub.ml
+  tests/run_cli_diff.sh. AE12-S1a added the 25 root-* cases; AE12-S1b added the 26 root-tty-* cases. The Kit-era stub oracle (~170 *_stub.ml
   files) and run_cli_objdiff.sh are superseded; stub files remain
   in tree unused.
 - Ported surface (src/cli.sla): all 54 help texts verbatim,
@@ -49,9 +49,7 @@
   Tui_app.submit_prompt dispatch over the Tui_slash registry
   names/aliases: blank lines skipped, exit/quit/q return 0,
   secret/known slash continue, goal drives, unknown slash
-  falls through to a prompt, EOF returns 0. tty stdin keeps
-  the POSTPARSE stub: notty full-screen frames are not modeled
-  and not claimed equivalent. Case env disables models fetch
+  falls through to a prompt, EOF returns 0. Case env disables models fetch
   and autoupdate (OPENCODE_DISABLE_MODELS_FETCH=1,
   OPENCODE_DISABLE_AUTOUPDATE=1). fs-dump normalization added
   on both sides, disclosed: bundled-catalog background decode
@@ -61,6 +59,39 @@
   timing vs process exit); a background persist thread's
   uncaught FOREIGN KEY report is stripped from canonical
   stderr for the same reason.
+- AE12-S1b root tty execution (cl_root_tty_exec): the S1a tty
+  POSTPARSE stub is replaced by a keystroke-loop model.
+  Oracle side: Cliscript.isatty scripted (OPENCODE_CLI_TTY=1
+  case env), so the real notty TUI runs against the scripted
+  terminal; stdin bytes are keystrokes. SLA side emits the
+  verbatim terminal enter/teardown escape sequences, one draw
+  per printable keystroke/submit/Ctrl-C-clear (hide-cursor
+  frame marker), the home/session base visible lines (logo,
+  Ask anything, Build/model/provider from config model or
+  preferred-free or none, cwd, hints, version on home;
+  New session/prompt on the --prompt session view), the input
+  echo, and the pre-submit slash menu (Tui_slash candidates,
+  home excludes session commands, local filter_options mirror
+  over the fuzzy crate: prefix/alias match doubles the score,
+  alias display replacement, top 10, No matching commands).
+  Ctrl-C clears nonempty input else exits, Ctrl-D/EOF exit 0,
+  submit of /exit//quit//q exits 0, other submits continue
+  with the menu closed and no drive probes (async drive does
+  not settle before EOF in the oracle). Deps gate no longer
+  consumes scripted stdin lines it does not prompt for.
+  tty canonical normalization, both sides, disclosed: stdout
+  reduces to frames=<hide-cursor count>, enter/exit escape
+  sequences verbatim (%S), and vis=<visible lines: escapes
+  stripped, whitespace collapsed, deduped in first-appearance
+  order, Ask-anything suggestion dropped (rand-selected),
+  logo rule truncated, menu rows reduced to the command
+  name>. Frame layout, colors, cursor motion, per-frame
+  bytes, menu descriptions and suggestion text are NOT
+  compared and not claimed equivalent. Editing keys are
+  unmodeled: the oracle scripted terminal decodes DEL/BS as
+  printable keys, so backspace cases are excluded; other
+  control bytes are ignored on the SLA side. Drive transport
+  remains a later section.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
   mirroring under the case FIX root; NO_PROXY merge and
   Pty.unsetenv in Cli.run are unobservable and skipped. Run JSON

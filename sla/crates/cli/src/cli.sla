@@ -26,6 +26,8 @@
 @import "../../service/src/service.sla";
 @import "../../stats_debug/src/stats_debug.sla";
 @import "../../machine/src/machine.sla";
+@import "../../tui_slash/src/tui_slash.sla";
+@import "../../fuzzy/src/fuzzy.sla";
 
 fn cl_s(s: string) -> Str {
     return str_from_string(s);
@@ -2021,16 +2023,29 @@ fn cl_flush_deps_gate(st: &ClState) -> ClFlow {
         answers: Vec::new(), answer_idx: 0, writes: Vec::new(),
         run_code: 1, run_creates: Vec::new(), ran: Vec::new(),
     };
+    // Scripted answers are pre-read for the gate prompt, but the
+    // gate only consumes a line when it actually prompts
+    // (missing deps + install manager); unconsumed keystrokes
+    // must remain for the command face (AE12-S1b tty loop), so
+    // restore stdin_pos past only the consumed answers.
+    let stdin_start: i64 = st.stdin_pos;
+    let answer_ends: Vec<i64> = Vec::new();
     let i: i64 = 0;
     while interactive && i < 64 {
         let line: ClStdinLine = cl_read_stdin_line(st);
         io.answers.push(DpAnswer { has: line.has, line: line.line });
+        answer_ends.push(st.stdin_pos);
         if !line.has { break; };
         i = i + 1;
     }
     let ge: DpGetenv = DpGetenv { mode: 1, table: cl_env_clone(st) };
     let path: Option<Str> = cl_env_get(st, cl_s("PATH"));
     let gate: DpCheck = dp_gate(path, Some(paths.bin), &ge, paths.state, interactive, &io, 1000);
+    if io.answer_idx > 0 && io.answer_idx <= answer_ends.len() as i64 {
+        st.stdin_pos = answer_ends[io.answer_idx - 1];
+    } else {
+        st.stdin_pos = stdin_start;
+    };
     let w: i64 = 0;
     while w < io.writes.len() as i64 {
         cl_eprint(st, io.writes[w]);
@@ -5454,8 +5469,7 @@ fn cl_cmd_machine(st: &ClState, args: &Vec<Str>) -> ClFlow {
 // ---- drive transport is scripted: the first submitted prompt
 // ---- runs local model discovery (three localhost probes in
 // ---- the canonical log) and settles with no stdout/stderr.
-// ---- tty stdin keeps the POSTPARSE stub: notty full-screen
-// ---- frames are not byte-differential (GAPS AE12-S1a).
+// ---- tty stdin runs the AE12-S1b tty face below.
 
 
 fn cl_contains_sub(s: Str, needle: Str) -> bool {
@@ -5539,13 +5553,419 @@ fn cl_root_slash_known(name: Str) -> bool {
     return cl_strs_contains(&names, name);
 }
 
+
+// ---- AE12-S1b: root tty execution. Same load_context injected
+// ---- surface and session/model scalar selection as the non-tty
+// ---- slice; the terminal face is modeled at visible-line
+// ---- level: the enter/teardown escape sequences are emitted
+// ---- verbatim, one draw per initial screen / keystroke /
+// ---- submit, slash-menu rows come from the real registry +
+// ---- fuzzy ranking (tui_slash completion options filtered by
+// ---- a local mirror of tui_input filter_options over the
+// ---- fuzzy crate; importing tui_input whole would breach
+// ---- the fn-size guard via ti_out), and the keystroke loop
+// ---- dispatches exit/quit/q, known slash, goal/secret and
+// ---- prompt submits (no drive output settles before EOF on
+// ---- the scripted transport). The differential canonicalizes
+// ---- the frame stream on both sides (enter + draw count +
+// ---- teardown + visible lines; layout/colors/cursor/frame
+// ---- bytes not compared) -- disclosed in tests/GAPS.md.
+// ---- Editing keys (backspace/delete/arrows) are not modeled:
+// ---- the oracle scripted terminal decodes raw DEL/BS bytes as
+// ---- printable keys, so those cases are excluded.
+
+fn cl_tty_enter() -> Str {
+    let e: Str = cl_char_str(27);
+    let parts: Vec<Str> = Vec::new();
+    parts.push(cl_cat(e, cl_s("[?1003h")));
+    parts.push(cl_cat(e, cl_s("[>3u")));
+    parts.push(cl_cat(e, cl_s("[?1016$p")));
+    parts.push(cl_cat(e, cl_s("[?2027$p")));
+    parts.push(cl_cat(e, cl_s("[?2031$p")));
+    parts.push(cl_cat(e, cl_s("[?1004$p")));
+    parts.push(cl_cat(e, cl_s("[?2004$p")));
+    parts.push(cl_cat(e, cl_s("[?2026$p")));
+    parts.push(cl_cat3(e, cl_s("P+q524742;5463"), cl_cat(e, cl_s("\\"))));
+    parts.push(cl_cat(e, cl_s("[>q")));
+    parts.push(cl_cat(e, cl_s("[?u")));
+    parts.push(cl_cat3(e, cl_s("_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA"), cl_cat(e, cl_s("\\"))));
+    parts.push(cl_cat(e, cl_s("[c")));
+    return cl_join_strs(&parts, cl_s(""));
+}
+
+fn cl_tty_exit() -> Str {
+    let e: Str = cl_char_str(27);
+    let parts: Vec<Str> = Vec::new();
+    parts.push(cl_cat(e, cl_s("[<u")));
+    parts.push(cl_cat(e, cl_s("[<u")));
+    parts.push(cl_cat(e, cl_s("[?1003l")));
+    parts.push(cl_cat(e, cl_s("[?1002l")));
+    parts.push(cl_cat(e, cl_s("[?1000l")));
+    parts.push(cl_cat(e, cl_s("[?1005l")));
+    parts.push(cl_cat(e, cl_s("[?1015l")));
+    parts.push(cl_cat(e, cl_s("[?1006l")));
+    parts.push(cl_cat(e, cl_s("[?2004l")));
+    parts.push(cl_cat(e, cl_s("[?1004l")));
+    parts.push(cl_cat(e, cl_s("[?2026l")));
+    parts.push(cl_cat(e, cl_s("[?1049l")));
+    parts.push(cl_cat(e, cl_s("[0 q")));
+    parts.push(cl_cat(e, cl_s("[?25h")));
+    parts.push(cl_cat(e, cl_s("[0m")));
+    return cl_join_strs(&parts, cl_s(""));
+}
+
+struct ClModelName {
+    has: bool,
+    name: Str,
+    provider: Str,
+}
+
+fn cl_root_config_model(st: &ClState) -> ClOptStr {
+    let paths: GlobalPaths = cl_global_paths(st);
+    let cfg: Option<Str> = cl_fs_read(st, gp_join(paths.config, cl_s("opencode.json")));
+    match cfg {
+        Some(text) => {
+            let key: Str = cl_s("\"model\"");
+            let i: i64 = 0;
+            while i + cl_len(key) <= cl_len(text) {
+                if cl_eq(cl_sub(text, i, cl_len(key)), key) {
+                    let colon: i64 = cl_index_opt(text, i + cl_len(key), 58);
+                    if colon < 0 { return ClOptStr { has: false, value: cl_s("") }; };
+                    let open_q: i64 = cl_index_opt(text, colon, 34);
+                    if open_q < 0 { return ClOptStr { has: false, value: cl_s("") }; };
+                    let close_q: i64 = cl_index_opt(text, open_q + 1, 34);
+                    if close_q < 0 { return ClOptStr { has: false, value: cl_s("") }; };
+                    return ClOptStr { has: true, value: cl_sub(text, open_q + 1, close_q - open_q - 1) };
+                };
+                i = i + 1;
+            }
+            return ClOptStr { has: false, value: cl_s("") };
+        },
+        None => { return ClOptStr { has: false, value: cl_s("") }; }
+    }
+    return ClOptStr { has: false, value: cl_s("") };
+}
+
+fn cl_root_model_name(st: &ClState) -> ClModelName {
+    let cfg: ClOptStr = cl_root_config_model(st);
+    if cfg.has && cl_len(cfg.value) > 0 {
+        let slash: i64 = -1;
+        let i: i64 = 0;
+        while i < cl_len(cfg.value) {
+            if cl_byte(cfg.value, i) == 47 { slash = i; };
+            i = i + 1;
+        }
+        if slash > 0 {
+            return ClModelName {
+                has: true,
+                name: cl_sub(cfg.value, slash + 1, cl_len(cfg.value) - slash - 1),
+                provider: cl_sub(cfg.value, 0, slash),
+            };
+        };
+        return ClModelName { has: true, name: cfg.value, provider: cl_s("") };
+    };
+    if cl_root_model_selected(st) {
+        return ClModelName { has: true, name: cl_s("big-pickle"), provider: cl_s("opencode") };
+    };
+    return ClModelName { has: false, name: cl_s(""), provider: cl_s("") };
+}
+
+fn cl_tty_base_lines(st: &ClState, in_session: bool, prompt_text: Str) -> Vec<Str> {
+    let lines: Vec<Str> = Vec::new();
+    if in_session {
+        lines.push(cl_s("New session"));
+        lines.push(cl_s("+"));
+        lines.push(cl_s("┃"));
+        lines.push(prompt_text);
+    } else {
+        lines.push(cl_s("▄"));
+        lines.push(cl_s("█▀▀█ █▀▀█ █▀▀█ █▀▀▄"));
+        lines.push(cl_s("█▀▀▀ █▀▀█ █▀▀█ █▀▀█"));
+        lines.push(cl_s("█"));
+        lines.push(cl_s("█ █"));
+        lines.push(cl_s("▀▀▀"));
+        lines.push(cl_s("▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀"));
+        lines.push(cl_s("▀▀"));
+        lines.push(cl_s("▀"));
+        lines.push(cl_s("▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀"));
+        lines.push(cl_s("┃"));
+        lines.push(cl_s("Ask anything… \"Fix a TODO in the codebase\""));
+    };
+    lines.push(cl_s("Build"));
+    let model: ClModelName = cl_root_model_name(st);
+    if model.has {
+        lines.push(cl_s("·"));
+        lines.push(model.name);
+        if cl_len(model.provider) > 0 {
+            lines.push(model.provider);
+        };
+    };
+    lines.push(cl_s("╹"));
+    lines.push(st.cwd);
+    lines.push(cl_s("shift+tab"));
+    lines.push(cl_s("agents"));
+    lines.push(cl_s("ctrl+p"));
+    lines.push(cl_s("commands"));
+    if !in_session {
+        lines.push(cl_s("2.5.1"));
+    };
+    return lines;
+}
+
+fn cl_tty_candidates(in_session: bool) -> Vec<TsCompletionOption> {
+    // Home filters session commands out of the full candidate
+    // list (Tui_app.candidates_for); equivalent subset here.
+    return ts_completion_options(
+        Vec::new(), Vec::new(), in_session, true, false, false, false);
+}
+
+fn cl_trim_end(s: Str) -> Str {
+    let hi: i64 = cl_len(s);
+    while hi > 0 {
+        let c: i64 = cl_byte(s, hi - 1);
+        if c == 32 || c == 9 { hi = hi - 1; } else { break; };
+    }
+    return cl_sub(s, 0, hi);
+}
+
+fn cl_digits_only(s: Str) -> bool {
+    if cl_len(s) == 0 { return false; };
+    let i: i64 = 0;
+    while i < cl_len(s) {
+        if !cl_is_digit(cl_byte(s, i)) { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+// Tui_util.strip_file_line_range base surface.
+fn cl_strip_file_line_range(input: Str) -> Str {
+    let hash: i64 = -1;
+    let i: i64 = 0;
+    while i < cl_len(input) {
+        if cl_byte(input, i) == 35 { hash = i; };
+        i = i + 1;
+    }
+    if hash <= 0 { return input; };
+    let tail: Str = cl_sub(input, hash + 1, cl_len(input) - hash - 1);
+    let dash: i64 = cl_index_opt(tail, 0, 45);
+    if dash < 0 {
+        if cl_digits_only(tail) { return cl_sub(input, 0, hash); };
+        return input;
+    };
+    let first: Str = cl_sub(tail, 0, dash);
+    let second: Str = cl_sub(tail, dash + 1, cl_len(tail) - dash - 1);
+    if cl_digits_only(first)
+        && (cl_len(second) == 0 || cl_digits_only(second)) {
+        return cl_sub(input, 0, hash);
+    };
+    return input;
+}
+
+fn cl_matched_alias(query: Str, opt: &TsCompletionOption) -> ClOptStr {
+    if cl_starts_with(opt.display, cl_cat(cl_s("/"), query)) {
+        return ClOptStr { has: false, value: cl_s("") };
+    };
+    let i: i64 = 0;
+    while i < opt.aliases.len() as i64 {
+        if cl_eq(opt.aliases[i], query) {
+            return ClOptStr { has: true, value: opt.aliases[i] };
+        };
+        i = i + 1;
+    }
+    i = 0;
+    while i < opt.aliases.len() as i64 {
+        if cl_starts_with(opt.aliases[i], query) {
+            return ClOptStr { has: true, value: opt.aliases[i] };
+        };
+        i = i + 1;
+    }
+    return ClOptStr { has: false, value: cl_s("") };
+}
+
+// Local mirror of Tui_input.filter_options Command mode:
+// fuzzysort go over (target, description, aliases joined),
+// threshold 0, limit 10, prefix/alias match doubles the score.
+// The fuzzy crate's fz_go score_fn kinds cannot double per
+// target, so run it uncapped with the identity kind and replay
+// its logged combined scores through the same heap with the
+// doubling applied (matched set and tie order identical).
+fn cl_tty_filter(query: Str, options: Vec<TsCompletionOption>)
+    -> Vec<TsCompletionOption> {
+    if cl_len(query) == 0 { return options; };
+    let search: Str = cl_strip_file_line_range(query);
+    let keys_list: Vec<Vec<FzKeyOpt>> = Vec::new();
+    let double_flags: Vec<bool> = Vec::new();
+    let i: i64 = 0;
+    while i < options.len() as i64 {
+        let opt: TsCompletionOption = options[i];
+        let raw_target: Str = if cl_starts_with(opt.display, cl_s("/")) {
+            opt.display
+        } else {
+            opt.value
+        };
+        let target: Str = cl_strip_file_line_range(cl_trim_end(raw_target));
+        let keys: Vec<FzKeyOpt> = Vec::new();
+        keys.push(fz_key(target));
+        match opt.description {
+            Some(desc) => { keys.push(fz_key(desc)); },
+            None => { keys.push(fz_no_key()); }
+        }
+        keys.push(fz_key(cl_join_strs(&opt.aliases, cl_s(" "))));
+        keys_list.push(keys);
+        let alias: ClOptStr = cl_matched_alias(query, &opt);
+        double_flags.push(
+            cl_starts_with(target, cl_cat(cl_s("/"), query)) || alias.has);
+        i = i + 1;
+    }
+    // fz_go threads its partial array across targets; the
+    // oracle Fuzzy.go allocates it fresh per target, so score
+    // each candidate with its own single-target fz_go call.
+    let heap: FzHeap = fz_heap_create();
+    i = 0;
+    while i < keys_list.len() as i64 {
+        let single: Vec<Vec<FzKeyOpt>> = Vec::new();
+        single.push(keys_list[i]);
+        let result: FzGoResult = fz_go(0.0, 4611686018427387903,
+            &single, 0, 0, search);
+        if result.calls.len() as i64 > 0 {
+            let total: f64 = fz_from_bits(result.calls[0].combined_bits);
+            if double_flags[i] { total = total * 2.0; };
+            if total != 0.0 && total == total {
+                let denorm: f64 = fz_denormalize(total);
+                if denorm >= fz_neg() {
+                    if heap.len < 10 {
+                        heap = fz_heap_add(heap, fz_bits(denorm), i);
+                    } else if denorm > fz_from_bits(heap.scores[0]) {
+                        heap.scores[0] = fz_bits(denorm);
+                        heap.indexes[0] = i;
+                        heap = fz_heap_sift(heap);
+                    };
+                };
+            };
+        };
+        i = i + 1;
+    }
+    let ranked: Vec<i64> = Vec::new();
+    i = 0;
+    while i < heap.len { ranked.push(0); i = i + 1; }
+    let slot: i64 = ranked.len() as i64 - 1;
+    while slot >= 0 {
+        let polled: FzHeapPoll = fz_heap_poll(heap);
+        heap = polled.heap;
+        if polled.has { ranked[slot] = polled.index; };
+        slot = slot - 1;
+    }
+    let out: Vec<TsCompletionOption> = Vec::new();
+    i = 0;
+    while i < ranked.len() as i64 {
+        let opt: TsCompletionOption = options[ranked[i]];
+        let alias: ClOptStr = cl_matched_alias(query, &opt);
+        if alias.has {
+            let shown: Str = cl_cat(cl_s("/"), alias.value);
+            let pad: i64 = cl_len(opt.display) - cl_len(shown);
+            if pad < 0 { pad = 0; };
+            let spaces: Str = cl_s("");
+            let j: i64 = 0;
+            while j < pad {
+                spaces = cl_cat(spaces, cl_s(" "));
+                j = j + 1;
+            }
+            opt.display = cl_cat(shown, spaces);
+        };
+        out.push(opt);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn cl_tty_menu_rows(candidates: Vec<TsCompletionOption>, query: Str)
+    -> Vec<Str> {
+    let ranked: Vec<TsCompletionOption> = cl_tty_filter(query, candidates);
+    let rows: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < ranked.len() as i64 && i < 10 {
+        rows.push(cl_cat(cl_s("┃ "), cl_trim(ranked[i].display)));
+        i = i + 1;
+    }
+    if rows.len() as i64 == 0 {
+        rows.push(cl_s("No matching commands"));
+    };
+    return rows;
+}
+
+fn cl_tty_draw(st: &ClState, base: &Vec<Str>, menu: &Vec<Str>, echo: Str) {
+    let lines: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < base.len() as i64 {
+        lines.push(base[i]);
+        i = i + 1;
+    }
+    i = 0;
+    while i < menu.len() as i64 {
+        lines.push(menu[i]);
+        i = i + 1;
+    }
+    if cl_len(echo) > 0 {
+        lines.push(echo);
+    };
+    cl_print(st, cl_cat3(cl_char_str(27), cl_s("[?25l"),
+        cl_cat(cl_join_strs(&lines, cl_s("\n")), cl_s("\n"))));
+}
+
+fn cl_root_tty_exec(st: &ClState, prompt: ClOptStr) -> ClFlow {
+    let in_session: bool = prompt.has && cl_len(cl_trim(prompt.value)) > 0;
+    let prompt_text: Str = if in_session { cl_trim(prompt.value) } else { cl_s("") };
+    let base: Vec<Str> = cl_tty_base_lines(st, in_session, prompt_text);
+    let candidates: Vec<TsCompletionOption> = cl_tty_candidates(in_session);
+    let no_menu: Vec<Str> = Vec::new();
+    cl_print(st, cl_tty_enter());
+    cl_tty_draw(st, &base, &no_menu, cl_s(""));
+    let input: Str = cl_s("");
+    let submitted: bool = false;
+    while st.stdin_pos < cl_len(st.stdin_data) {
+        let b: i64 = cl_byte(st.stdin_data, st.stdin_pos);
+        st.stdin_pos = st.stdin_pos + 1;
+        if b == 3 {
+            if cl_len(input) == 0 { break; };
+            input = cl_s("");
+            cl_tty_draw(st, &base, &no_menu, cl_s(""));
+            continue;
+        };
+        if b == 4 { break; };
+        if b == 13 || b == 10 {
+            let line: Str = cl_trim(input);
+            input = cl_s("");
+            submitted = true;
+            cl_tty_draw(st, &base, &no_menu, cl_s(""));
+            if cl_eq(line, cl_s("/exit")) || cl_eq(line, cl_s("/quit"))
+                || cl_eq(line, cl_s("/q")) {
+                break;
+            };
+            continue;
+        };
+        if b >= 32 && b != 127 {
+            input = cl_cat(input, cl_sub(st.stdin_data, st.stdin_pos - 1, 1));
+            let menu: Vec<Str> = no_menu;
+            if !submitted && cl_len(input) >= 1 && cl_byte(input, 0) == 47
+                && cl_index_opt(input, 0, 32) < 0
+                && cl_index_opt(input, 0, 9) < 0 {
+                menu = cl_tty_menu_rows(cl_tty_candidates(in_session),
+                    cl_sub(input, 1, cl_len(input) - 1));
+            };
+            cl_tty_draw(st, &base, &menu, input);
+            continue;
+        };
+        // other control bytes are not modeled (see header)
+    }
+    cl_print(st, cl_tty_exit());
+    return cl_flow_ok(0);
+}
+
 fn cl_root_exec(st: &ClState, prompt: ClOptStr, session: ClOptStr, continue_flag: bool, auto_flag: bool) -> ClFlow {
     // root_command: flush_deps_gate, then root_tui.
     let gate: ClFlow = cl_flush_deps_gate(st);
     if gate.kind != 0 { return gate; };
-    if st.stdin_tty {
-        return cl_post_parse(st, cl_s("root"));
-    };
     // load_context injected surface: store open.
     let paths: GlobalPaths = cl_global_paths(st);
     if cl_fs_is_dir(st, paths.db) {
@@ -5555,6 +5975,9 @@ fn cl_root_exec(st: &ClState, prompt: ClOptStr, session: ClOptStr, continue_flag
     };
     if !cl_fs_exists(st, paths.db) {
         cl_fs_add_file(st, paths.db, cl_s(""));
+    };
+    if st.stdin_tty {
+        return cl_root_tty_exec(st, prompt);
     };
     // Session selection (--session lookup/create, --continue
     // latest root, fresh otherwise) and a non-empty --prompt
