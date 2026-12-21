@@ -406,24 +406,8 @@ fn rp_json_clone(j: &Json) -> Json {
         Json::Int(v) => { Json::Int(v) },
         Json::Float(bits) => { Json::Float(bits) },
         Json::Text(s) => { Json::Text(s) },
-        Json::Arr(items) => {
-            let out: Vec<Json> = Vec::new();
-            let i: i64 = 0;
-            while i < len(items) {
-                out.push(rp_json_clone(&items[i]));
-                i = i + 1;
-            }
-            Json::Arr(out)
-        },
-        Json::Obj(fields) => {
-            let out: Vec<JsonField> = Vec::new();
-            let i: i64 = 0;
-            while i < len(fields) {
-                out.push(JsonField { key: fields[i].key, value: rp_json_clone(&fields[i].value) });
-                i = i + 1;
-            }
-            Json::Obj(out)
-        },
+        Json::Arr(items) => { Json::Arr(rp_json_items_clone(&items)) },
+        Json::Obj(fields) => { Json::Obj(rp_json_fields_clone(&fields)) },
     };
 }
 
