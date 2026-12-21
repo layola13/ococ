@@ -4685,22 +4685,24 @@ fn h_tickets_dump(label: Str, st: &SgState) {
 }
 
 fn h_btickets_dump(arena_a: &SgArenaA, label: Str, st: &SgState) {
+    // In-place insertion sort: rebuilding a fresh Vec per ticket
+    // deep-copies every binding O(n^2) times (n=2048 at S41.25).
+    // Same order: key moves left past strictly greater tickets only.
     let sorted: Vec<SgBrowserBinding> = Vec::new();
     let i: i64 = 0;
     while i < len(arena_a.browser_tickets) {
-        let pos: i64 = len(sorted) as i64;
-        let j: i64 = 0;
-        let placed: bool = false;
-        while j < len(sorted) && !placed {
-            if h_str_lt(arena_a.browser_tickets[i].ticket, sorted[j].ticket) { pos = j; placed = true; };
-            j = j + 1;
+        sorted.push(arena_a.browser_tickets[i]);
+        i = i + 1;
+    }
+    i = 1;
+    while i < len(sorted) {
+        let key: SgBrowserBinding = sorted[i];
+        let j: i64 = i - 1;
+        while j >= 0 && h_str_lt(key.ticket, sorted[j].ticket) {
+            sorted[j + 1] = sorted[j];
+            j = j - 1;
         }
-        let next: Vec<SgBrowserBinding> = Vec::new();
-        j = 0;
-        while j < pos { next.push(sorted[j]); j = j + 1; }
-        next.push(arena_a.browser_tickets[i]);
-        while j < len(sorted) { next.push(sorted[j]); j = j + 1; }
-        sorted = next;
+        sorted[j + 1] = key;
         i = i + 1;
     }
     h_line(sg_cat3(label, sg_s(" btickets="), sg_i64_str(len(sorted) as i64)));
