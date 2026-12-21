@@ -4698,3 +4698,31 @@ float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
   tool paths).
 - Native leg not run locally; pending xiaomao bear SA
   rerun. WIP, not PASS.
+
+## AD8-pty-1. pt_float_of_string_opt unified; fn-size split; JS leg state
+
+- Construct: Json.as_int/as_float over Number raw
+  (lib/json.ml:82-90) via pt_float_of_string_opt.
+- Repro: naive f64 accumulation 1 ulp off on 1e308,
+  2.5e-324 flushed to 0, -0 sign dropped, inf/nan/hex/
+  underscore grammar rejected, exponent loop unbounded.
+- Fix: delegate to jsone_parse_number_bits. Also split
+  every fn-size >5000 function in pty.sla (28 functions,
+  max pt_process_json_of_pipe 26880) and pty_harness.sla
+  (11 functions, max h_section_daemon_server 62950) by
+  chained sections; peak now pt_claim 4990, harness peak
+  4662, build-js --fn-size-error 5000 passes, no raise.
+  run_pty_objdiff.sh gains oracle-x2 + JS leg +
+  ORACLE_ONLY/SKIP_NATIVE; oracle cwd pinned to
+  /tmp/pt_oracle_cwd matching harness injection.
+- Verification: oracle 797 lines byte-identical x2
+  (oneshot.timeout line is timing-flaky between runs,
+  rerun until stable); dump-sa 1223671 lines. JS leg:
+  800 lines vs oracle 797, 29 diff lines, pre-existing
+  JS-vs-oracle divergence (spawn log counts, exited
+  status, read_frame rendering, oneshot request count);
+  JS output sha unchanged by the fn-size splits (golden
+  verified), so splits are semantics-preserving on JS;
+  the 29-line divergence is NOT fixed here and JS is not
+  claimed 0-diff. Native leg pending xiaomao bear SA
+  rerun decides. WIP, not PASS.

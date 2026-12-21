@@ -14,7 +14,7 @@
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/pty"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-ad3/pty}"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-ad8/pty}"
 HOME_TC="$HOME/workspace/toolchain/root/usr"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
@@ -49,21 +49,61 @@ timeout 120 "$OCAMLC" -thread -custom -I "$WORK" -o "$WORK/oracle" \
   "$WORK/pty_oracle.ml" "$WORK/pty_stub.o" \
   >> "$EVIDENCE/pty_oracle_build.log" 2>&1 \
   || { echo "ORACLE BUILD FAILED"; tail -20 "$EVIDENCE/pty_oracle_build.log"; exit 1; }
-mkdir -p "$WORK/cwd"
+mkdir -p /tmp/pt_oracle_cwd
 # Fixed environment/cwd: environment_with order and the
 # relative-cwd arm are pinned against these values; the SLA
 # harness injects the same env list and cwd into PtHost.
-(cd "$WORK/cwd" && timeout 120 env -i PATH=/usr/bin:/bin \
+(cd /tmp/pt_oracle_cwd && timeout 120 env -i PATH=/usr/bin:/bin \
   HOME=/home/test PTY_TEST=hello TERM=old B=orig "$WORK/oracle") \
   > "$EVIDENCE/pty_ocaml.txt" \
   2> "$EVIDENCE/pty_oracle_err.log" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/pty_oracle_err.log"; exit 1; }
-step "oracle lines: $(wc -l < "$EVIDENCE/pty_ocaml.txt")"
+cp "$EVIDENCE/pty_ocaml.txt" "$EVIDENCE/pty_ocaml1.txt"
+(cd /tmp/pt_oracle_cwd && timeout 120 env -i PATH=/usr/bin:/bin \
+  HOME=/home/test PTY_TEST=hello TERM=old B=orig "$WORK/oracle") \
+  > "$EVIDENCE/pty_ocaml2.txt" 2> "$EVIDENCE/pty_oracle_err2.log" \
+  || { echo "ORACLE RUN 2 FAILED"; tail -5 "$EVIDENCE/pty_oracle_err2.log"; exit 1; }
+diff -q "$EVIDENCE/pty_ocaml1.txt" "$EVIDENCE/pty_ocaml2.txt" > /dev/null \
+  || { echo "FAIL oracle not byte-identical x2"; exit 1; }
+step "oracle lines: $(wc -l < "$EVIDENCE/pty_ocaml.txt") (byte-identical x2)"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then
+  echo "ORACLE_ONLY: stopping after oracle leg (WIP, not PASS)"; exit 0
+fi
 
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/pty_harness.sla" \
   > "$WORK/unit.sa" 2> "$EVIDENCE/pty_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/pty_dump.err"; exit 1; }
+cp "$WORK/unit.sa" "$EVIDENCE/pty_unit.sa"
+step "unit lines: $(wc -l < "$WORK/unit.sa")"
+step "JS leg (build-js -> node)"
+(ulimit -s unlimited; timeout 600 "$SA" --fn-size-error "${FN_SIZE:-5000}" \
+   build-js "$WORK/unit.sa" -o "$EVIDENCE/pty_harness.mjs") \
+  2> "$EVIDENCE/pty_buildjs.err" \
+  || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/pty_buildjs.err"; exit 1; }
+timeout 600 node --jitless --stack-size=8000 --max-old-space-size=2048 \
+  "$EVIDENCE/pty_harness.mjs" > "$EVIDENCE/pty_js.txt" 2> "$EVIDENCE/pty_js.err"
+js_rc=$?
+js_lines=$(wc -l < "$EVIDENCE/pty_js.txt")
+oracle_lines=$(wc -l < "$EVIDENCE/pty_ocaml.txt")
+if [ "$js_rc" -eq 0 ] && [ "$js_lines" -eq "$oracle_lines" ]; then
+  if diff -u "$EVIDENCE/pty_ocaml.txt" "$EVIDENCE/pty_js.txt" > "$EVIDENCE/pty_js_diff.txt"; then
+    step "JS differential: $js_lines lines, 0 diff"
+  else
+    echo "FAIL JS differential"; head -60 "$EVIDENCE/pty_js_diff.txt"; exit 1
+  fi
+else
+  head -n "$js_lines" "$EVIDENCE/pty_ocaml.txt" > "$WORK/prefix.txt"
+  if diff -u "$WORK/prefix.txt" "$EVIDENCE/pty_js.txt" > "$EVIDENCE/pty_js_diff.txt"; then
+    step "JS differential: PREFIX $js_lines/$oracle_lines lines, 0 diff; node rc=$js_rc (WIP, not PASS)"
+  else
+    echo "FAIL JS differential (prefix)"; head -60 "$EVIDENCE/pty_js_diff.txt"; exit 1
+  fi
+fi
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then
+  echo "SKIP_NATIVE: oracle + dump-sa + JS verified; native pending bear SA rerun (WIP, not PASS)"
+  exit 0
+fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()
