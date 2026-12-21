@@ -7169,3 +7169,24 @@ run. Runner toolchain paths modernized and
 ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-flag_service-1. flag_service volume convergence (P2 face70)
+
+Next unconverged crate in the face18 re-ranking
+(195004 dump-sa lines; baseline 8be8799).
+Converged by the face4-14 push method: shared
+fs_push_*/h_push_* helpers at 99 push sites (65
+src + 34 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+8be8799): before 195004 lines / 6933870 B, after
+168321 lines / 5971515 B (-13.7% lines, -13.9%
+bytes). Fn-size over-5000 0 -> 0, peak
+jsonm_object_fields 3445 (was exps_push_obj
+4569). Oracle 39 lines sha 445a3425, double-run
+identical. JS node --jitless at --fn-size-error
+5000: 39/39, 0 diff vs oracle, byte-identical to
+the before run; part harnesses p1-p5 dump-sa
+rc0. Runner toolchain paths modernized and
+ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 # flag_service object-mode differential: OCaml oracle vs SLA port
+# P2 face70 volume convergence: shared fs_push_*/
+# h_push_* helpers at 99 push sites; dump-sa 195004
+# -> 168321 lines (6933870 -> 5971515 B,
+# -13.7%/-13.9%), fn-size over5000 0 -> 0 peak
+# jsonm_object_fields 3445. Oracle 39 lines sha
+# 445a3425 double-run identical; JS node --jitless
+# 39/39 0 diff byte-identical to before; part
+# harnesses p1-p5 dump-sa rc0. Runner paths
+# modernized + ORACLE_ONLY/SKIP_NATIVE; native
+# pending bear SA rerun (WIP, not PASS).
 # compiled natively (dump-sa -> bear build-asm --object + runtime
 # -> ld -> run). Seconds-level route; every step capped at 120s.
 # Exit 0 iff canonical outputs are identical.
@@ -8,10 +18,10 @@ set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/flag_service"
 EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-i-evidence-obj}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}"
 mkdir -p "$EVIDENCE"
@@ -31,12 +41,14 @@ CAML_LD_LIBRARY_PATH="$HOME_TC/lib/ocaml/stublibs:$HOME_TC/lib/ocaml" timeout 12
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/flag_service_ocaml_stderr.txt"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/flag_service_ocaml.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 : > "$EVIDENCE/flag_service_sla.txt"
 for part in p1 p2 p3 p4 p5; do
   step "part $part dump-sa"
   timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/flag_service_harness_${part}.sla" > "$WORK/fs_${part}.sa" 2> "$EVIDENCE/flag_service_dump_${part}.err" \
     || { echo "DUMP FAILED $part"; tail -5 "$EVIDENCE/flag_service_dump_${part}.err"; exit 1; }
-  python3 - "$WORK/fs_${part}.sa" "$WORK/fs_${part}_runtime.sa" <<'PY'
+  if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE part $part: dump-sa only"; continue; fi
+  python3 - "$WORK/fs_${part}.sa" "$WORK/fs_${part}_runtime.sa" <<'PY' 
 import re, sys
 src = open(sys.argv[1]).read()
 externs, seen = [], set()

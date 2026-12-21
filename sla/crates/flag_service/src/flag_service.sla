@@ -18,6 +18,13 @@
 @import "../../env_util/src/env_util.sla"
 @import "../../json/src/json.sla"
 
+// P2 face70: shared push helpers (volume convergence).
+fn fs_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn fs_push_envpair(v: &Vec<EnvPair>, x: EnvPair) { v.push(x); }
+fn fs_push_flagoverride(v: &Vec<FlagOverride>, x: FlagOverride) { v.push(x); }
+fn fs_push_flagentry(v: &Vec<FlagEntry>, x: FlagEntry) { v.push(x); }
+
+
 struct FlagState {
     enabled: bool,
     source: Str,
@@ -57,60 +64,60 @@ struct FsRegistryResult {
 
 fn flag_registry() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(str_from_string("todo"));
-    out.push(str_from_string("media_blob"));
-    out.push(str_from_string("session_asset"));
-    out.push(str_from_string("artifacts"));
-    out.push(str_from_string("console_watches"));
-    out.push(str_from_string("model_promotions"));
-    out.push(str_from_string("model_speeds"));
-    out.push(str_from_string("full_codemode"));
-    out.push(str_from_string("codemode_wait"));
-    out.push(str_from_string("subagent_join"));
-    out.push(str_from_string("codemode_repl"));
-    out.push(str_from_string("codemode_shell_timeout"));
-    out.push(str_from_string("codemode_agents"));
-    out.push(str_from_string("machines"));
-    out.push(str_from_string("home_memory"));
-    out.push(str_from_string("project_overlay"));
-    out.push(str_from_string("opencode_api"));
-    out.push(str_from_string("idle_compaction"));
-    out.push(str_from_string("compaction_jobs"));
-    out.push(str_from_string("sqlite_fts"));
-    out.push(str_from_string("portkey"));
-    out.push(str_from_string("bifrost"));
-    out.push(str_from_string("gateway_discovery"));
-    out.push(str_from_string("identity_status"));
-    out.push(str_from_string("browser_stream_tunnel"));
-    out.push(str_from_string("rich_media"));
-    out.push(str_from_string("mcp_apps"));
-    out.push(str_from_string("no_project"));
-    out.push(str_from_string("sidebar_multi_select"));
-    out.push(str_from_string("env_secrets"));
+    fs_push_str(&out, str_from_string("todo"));
+    fs_push_str(&out, str_from_string("media_blob"));
+    fs_push_str(&out, str_from_string("session_asset"));
+    fs_push_str(&out, str_from_string("artifacts"));
+    fs_push_str(&out, str_from_string("console_watches"));
+    fs_push_str(&out, str_from_string("model_promotions"));
+    fs_push_str(&out, str_from_string("model_speeds"));
+    fs_push_str(&out, str_from_string("full_codemode"));
+    fs_push_str(&out, str_from_string("codemode_wait"));
+    fs_push_str(&out, str_from_string("subagent_join"));
+    fs_push_str(&out, str_from_string("codemode_repl"));
+    fs_push_str(&out, str_from_string("codemode_shell_timeout"));
+    fs_push_str(&out, str_from_string("codemode_agents"));
+    fs_push_str(&out, str_from_string("machines"));
+    fs_push_str(&out, str_from_string("home_memory"));
+    fs_push_str(&out, str_from_string("project_overlay"));
+    fs_push_str(&out, str_from_string("opencode_api"));
+    fs_push_str(&out, str_from_string("idle_compaction"));
+    fs_push_str(&out, str_from_string("compaction_jobs"));
+    fs_push_str(&out, str_from_string("sqlite_fts"));
+    fs_push_str(&out, str_from_string("portkey"));
+    fs_push_str(&out, str_from_string("bifrost"));
+    fs_push_str(&out, str_from_string("gateway_discovery"));
+    fs_push_str(&out, str_from_string("identity_status"));
+    fs_push_str(&out, str_from_string("browser_stream_tunnel"));
+    fs_push_str(&out, str_from_string("rich_media"));
+    fs_push_str(&out, str_from_string("mcp_apps"));
+    fs_push_str(&out, str_from_string("no_project"));
+    fs_push_str(&out, str_from_string("sidebar_multi_select"));
+    fs_push_str(&out, str_from_string("env_secrets"));
     return out;
 }
 
 fn flag_ui() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(str_from_string("full_codemode"));
-    out.push(str_from_string("mcp_apps"));
-    out.push(str_from_string("env_secrets"));
+    fs_push_str(&out, str_from_string("full_codemode"));
+    fs_push_str(&out, str_from_string("mcp_apps"));
+    fs_push_str(&out, str_from_string("env_secrets"));
     return out;
 }
 
 fn flag_opt_in_only() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(str_from_string("todo"));
-    out.push(str_from_string("codemode_wait"));
-    out.push(str_from_string("env_secrets"));
-    out.push(str_from_string("model_speeds"));
-    out.push(str_from_string("idle_compaction"));
+    fs_push_str(&out, str_from_string("todo"));
+    fs_push_str(&out, str_from_string("codemode_wait"));
+    fs_push_str(&out, str_from_string("env_secrets"));
+    fs_push_str(&out, str_from_string("model_speeds"));
+    fs_push_str(&out, str_from_string("idle_compaction"));
     return out;
 }
 
 fn flag_local_only() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(str_from_string("opencode_api"));
+    fs_push_str(&out, str_from_string("opencode_api"));
     return out;
 }
 
@@ -151,7 +158,7 @@ fn flag_clone_env(env: &Vec<EnvPair>) -> Vec<EnvPair> {
     let out: Vec<EnvPair> = Vec::new();
     let i: i64 = 0;
     while i < len(env) {
-        out.push(env[i]);
+        fs_push_envpair(&out, env[i]);
         i = i + 1;
     }
     return out;
@@ -169,12 +176,12 @@ fn flag_parse_overrides(env: &Vec<EnvPair>) -> Vec<FlagOverride> {
         let item: Str = flag_trim(items[i]);
         if item.len != 0 {
             if str_byte(item, 0) == 45 {
-                parsed.push(FlagOverride {
+                fs_push_flagoverride(&parsed, FlagOverride {
                     key: str_sub(item, 1, item.len - 1),
                     value: false,
                 });
             } else {
-                parsed.push(FlagOverride { key: item, value: true });
+                fs_push_flagoverride(&parsed, FlagOverride { key: item, value: true });
             };
         };
         i = i + 1;
@@ -182,7 +189,7 @@ fn flag_parse_overrides(env: &Vec<EnvPair>) -> Vec<FlagOverride> {
     let out: Vec<FlagOverride> = Vec::new();
     let j: i64 = len(parsed) - 1;
     while j >= 0 {
-        out.push(parsed[j]);
+        fs_push_flagoverride(&out, parsed[j]);
         j = j - 1;
     }
     return out;
@@ -291,7 +298,7 @@ fn flag_resolve(
                 }
             };
         };
-        out.push(FlagEntry { key: key, state: state });
+        fs_push_flagentry(&out, FlagEntry { key: key, state: state });
         ki = ki + 1;
     }
     return out;
@@ -338,7 +345,7 @@ fn fs_refresh(service: FlagService, next: Vec<FlagEntry>) -> FsRefreshResult {
             Some(previous) => { previous.enabled != next[i].state.enabled },
             None => { false }
         };
-        if differs { changed.push(next[i].key); };
+        if differs { fs_push_str(&changed, next[i].key); };
         i = i + 1;
     }
     return FsRefreshResult {
@@ -388,21 +395,21 @@ fn fs_session_search_on_changes(changed: Vec<Str>, resolved: Vec<FlagEntry>) -> 
 fn fs_gated_tools_of_flags(flags: Vec<FlagEntry>) -> GatedTools {
     let full_codemode: bool = flag_enabled_in(&flags, str_from_string("full_codemode"));
     let registered: Vec<Str> = Vec::new();
-    registered.push(str_from_string("shell"));
-    registered.push(str_from_string("opencode_session_interrupt"));
+    fs_push_str(&registered, str_from_string("shell"));
+    fs_push_str(&registered, str_from_string("opencode_session_interrupt"));
     if flag_enabled_in(&flags, str_from_string("artifacts")) {
-        registered.push(str_from_string("opencode_artifact_create"));
+        fs_push_str(&registered, str_from_string("opencode_artifact_create"));
     };
     if flag_enabled_in(&flags, str_from_string("todo")) {
-        registered.push(str_from_string("todowrite"));
+        fs_push_str(&registered, str_from_string("todowrite"));
     };
     if full_codemode {
-        registered.push(str_from_string("cancel"));
+        fs_push_str(&registered, str_from_string("cancel"));
     };
-    registered.push(str_from_string("websearch"));
-    registered.push(str_from_string("generate_image"));
-    registered.push(str_from_string("generate_video"));
-    registered.push(str_from_string("automation"));
+    fs_push_str(&registered, str_from_string("websearch"));
+    fs_push_str(&registered, str_from_string("generate_image"));
+    fs_push_str(&registered, str_from_string("generate_video"));
+    fs_push_str(&registered, str_from_string("automation"));
     let direct: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(registered) {
@@ -413,7 +420,7 @@ fn fs_gated_tools_of_flags(flags: Vec<FlagEntry>) -> GatedTools {
             || str_equal(name, str_from_string("automation"))
             || (full_codemode && (str_equal(name, str_from_string("shell"))
                 || str_equal(name, str_from_string("websearch"))));
-        if !hidden { direct.push(name); };
+        if !hidden { fs_push_str(&direct, name); };
         i = i + 1;
     }
     return GatedTools { registered: registered, direct: direct };
@@ -421,16 +428,16 @@ fn fs_gated_tools_of_flags(flags: Vec<FlagEntry>) -> GatedTools {
 
 fn fs_gated_snapshot_keys() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(str_from_string("todo"));
-    out.push(str_from_string("artifacts"));
-    out.push(str_from_string("full_codemode"));
-    out.push(str_from_string("codemode_wait"));
-    out.push(str_from_string("env_secrets"));
-    out.push(str_from_string("sqlite_fts"));
-    out.push(str_from_string("machines"));
-    out.push(str_from_string("home_memory"));
-    out.push(str_from_string("project_overlay"));
-    out.push(str_from_string("opencode_api"));
+    fs_push_str(&out, str_from_string("todo"));
+    fs_push_str(&out, str_from_string("artifacts"));
+    fs_push_str(&out, str_from_string("full_codemode"));
+    fs_push_str(&out, str_from_string("codemode_wait"));
+    fs_push_str(&out, str_from_string("env_secrets"));
+    fs_push_str(&out, str_from_string("sqlite_fts"));
+    fs_push_str(&out, str_from_string("machines"));
+    fs_push_str(&out, str_from_string("home_memory"));
+    fs_push_str(&out, str_from_string("project_overlay"));
+    fs_push_str(&out, str_from_string("opencode_api"));
     return out;
 }
 
