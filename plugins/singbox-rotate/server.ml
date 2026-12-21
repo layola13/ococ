@@ -1805,8 +1805,10 @@ let retry_hook event =
             if steps >= n then None
             else
               let cand = List.nth state.tags ((pos + steps) mod n) in
-              if List.mem cand state.exhausted || not (alive cand) then
-                next_from pos (steps + 1)
+              if
+                List.mem cand state.exhausted || not (alive cand)
+                || Breaklimit_common.cooling shared cand
+              then next_from pos (steps + 1)
               else Some ((pos + steps) mod n, cand)
           in
           match next_from state.idx 1 with
@@ -1826,7 +1828,13 @@ let retry_hook event =
                   current_tag next_tag attempt;
                 (* Mirror into the shared state so the TUI's
                    /breaklimit-status shows the live selection. *)
-                let shared = Breaklimit_common.read_state () in
+                (* Persist both marks: the failed egress stays out of
+                   the next chain even after a restart. *)
+                let shared =
+                  Breaklimit_common.mark_cooling
+                    (Breaklimit_common.prune_cooldown shared)
+                    current_tag
+                in
                 Breaklimit_common.write_state
                   {
                     shared with
