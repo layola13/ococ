@@ -188,6 +188,7 @@ fn main() {
     main_conn();
     main_pty();
     main_persistent();
+    main_size();
 }
 
 fn conn_partial(c: PsConn) -> PsConn {
@@ -843,3 +844,25 @@ fn main_persistent_2() {
     str_print(str_from_string("]\n"));
 }
 
+
+fn size_case(i: i64, cols_raw: string, rows_raw: string) {
+    let info: JsonT = info_size(str_from_string(cols_raw), str_from_string(rows_raw));
+    let sz: PsControlCall = ps_size_of(info);
+    str_print(str_from_string("size"));
+    str_print(ps_int_to_string(i));
+    str_print(str_from_string("="));
+    str_print(ps_int_to_string(sz.cols));
+    str_print(str_from_string(","));
+    str_print(ps_int_to_string(sz.rows));
+    str_print(str_from_string("\n"));
+}
+
+fn main_size() {
+    size_case(0, "1.0", "1e2");
+    size_case(1, "0.5", "-0.0");
+    size_case(2, "4503599627370496.5", "4503599627370495.5");
+    size_case(3, "9007199254740991", "9007199254740992");
+    size_case(4, "9007199254740993", "9007199254740990.5");
+    size_case(5, "1e999", "-9007199254740991");
+    size_case(6, "-9007199254740992", "1e-999");
+}

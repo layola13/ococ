@@ -4831,3 +4831,28 @@ float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
   ocaml-sci-merge paths).
 - Native leg not run locally; pending xiaomao bear SA
   rerun. WIP, not PASS.
+
+## AD8-pty_socket-1. ps_as_int_raw unified to AD7 exact
+
+- Construct: Json.as_int over Number raw (lib/json.ml:86-90)
+  via ps_json_as_int, observed through size_of cols/rows
+  (defaults 80/24 on None).
+- Repro: decimal-exact integer evaluation diverged from
+  the float route: 4503599627370496.5 (2^52+0.5) rounds
+  to an integer in f64 so lib as_int is
+  Some(4503599627370496), decimal-exact gave None (default
+  80); same class at 9007199254740990.5.
+- Fix: delegate to jsone_parse_number_bits with bound-first
+  check mirroring jsone_as_int; local decimal helper body
+  deleted. Oracle+harness size section +7 cols/rows pairs
+  (1.0/1e2, 0.5/-0.0, 4503599627370496.5/
+  4503599627370495.5, 9007199254740991/9007199254740992,
+  9007199254740993/9007199254740990.5, 1e999/
+  -9007199254740991, -9007199254740992/1e-999), oracle
+  total 75 -> 82 lines byte-identical x2, JS leg 82/82
+  0 diff (build-js --fn-size-error 5000, fn-size peak
+  4774), dump-sa 293660 lines. run_pty_socket_objdiff.sh
+  rewritten to oracle-x2 + JS leg + ORACLE_ONLY/
+  SKIP_NATIVE (toolchain/root + ocaml-sci-merge paths).
+- Native leg not run locally; pending xiaomao bear SA
+  rerun. WIP, not PASS.

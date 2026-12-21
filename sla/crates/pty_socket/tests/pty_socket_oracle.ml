@@ -644,3 +644,33 @@ let () =
             (List.map
                (fun (c, r, d) -> Printf.sprintf "%d,%d,%s" c r (hex_of d))
                !Pty.Persistent.input_calls)))
+
+(* AD8 size_of boundary cases: lib size_of defaults 80/24 on
+   Json.as_int None (lib/pty_socket.ml size_of). *)
+let () =
+  List.iteri
+    (fun i (cols_raw, rows_raw) ->
+      let size =
+        Json.Object
+          [ ("cols", Json.Number cols_raw); ("rows", Json.Number rows_raw) ]
+      in
+      let cols =
+        Option.value
+          (Option.bind (Json.find "cols" size) Json.as_int)
+          ~default:80
+      in
+      let rows =
+        Option.value
+          (Option.bind (Json.find "rows" size) Json.as_int)
+          ~default:24
+      in
+      Printf.printf "size%d=%d,%d\n" i cols rows)
+    [
+      ("1.0", "1e2");
+      ("0.5", "-0.0");
+      ("4503599627370496.5", "4503599627370495.5");
+      ("9007199254740991", "9007199254740992");
+      ("9007199254740993", "9007199254740990.5");
+      ("1e999", "-9007199254740991");
+      ("-9007199254740992", "1e-999");
+    ]
