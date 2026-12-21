@@ -1,11 +1,20 @@
-(* singbox-rotate server plugin:
+(* singbox-rotate server plugin (breaklimit branch):
    - Reads sibling .env (next to executable, falling back to cwd).
-   - proxy/resolve hook: resolves a direct proxy URL or starts a
+   - proxy/resolve hook: resolves a direct proxy URL, or starts a
      local sing-box mixed inbound with urltest + selector ("pool")
-     + clash_api and returns {"proxy": "..."}.
-   - session/retry hook: on matching error status or error body
-     keywords, respects cooldown & max retry, rotates the "pool"
-     selector via Clash API, and sets decision.retry = true. *)
+     + clash_api after probing every node. Probing measures each
+     node's latency (up to VPN_SPEED_TRIES tries, best result wins),
+     drops dead nodes, sorts survivors fastest-first, prints the
+     node list to stderr and selects the fastest node. Returns
+     {"proxy": "..."}.
+   - session/retry hook: when the upstream answers a free-limit
+     refusal (FreeUsageLimitError / 429), switches the "pool"
+     selector to the next node in speed order and sets
+     decision.retry = true. The chain is walked once per turn:
+     a node that already answered free-limit in this turn is not
+     reused, and when the chain is exhausted the error settles
+     (the host's free-limit notice / Go upsell shows). No
+     wrap-around, no retry after any output was shown. *)
 
 open Plugin_sdk
 
@@ -120,6 +129,10 @@ type cfg = {
   max_retry : int;
   auto_install : bool;
   singbox_url : string option;
+  (* Startup probe: per-node latency tries (best wins) and the
+     per-try delay-test timeout in seconds. *)
+  speed_tries : int;
+  speed_timeout_s : float;
 }
 
 let strip_quotes s =
@@ -198,10 +211,13 @@ let load_cfg () =
           api_port = get_int tbl "VPN_API_PORT" 9090;
           rotate_status;
           rotate_keywords;
-          cooldown_s = float_of_int (get_int tbl "VPN_ROTATE_COOLDOWN" 30);
-          max_retry = get_int tbl "VPN_ROTATE_MAX_RETRY" 3;
+          cooldown_s = float_of_int (get_int tbl "VPN_ROTATE_COOLDOWN" 3);
+          max_retry = get_int tbl "VPN_ROTATE_MAX_RETRY" 10;
           auto_install;
           singbox_url = get_opt tbl "VPN_SINGBOX_URL";
+          speed_tries = get_int tbl "VPN_SPEED_TRIES" 3;
+          speed_timeout_s =
+            float_of_int (get_int tbl "VPN_SPEED_TIMEOUT" 5);
         }
 
 (* ---------- encoding helpers ---------- *)
@@ -756,6 +772,9 @@ let extract_clash_uris text =
                  | _ -> None)
              | _ -> None)
 
+let log_line fmt =
+  Printf.ksprintf (fun s -> prerr_endline ("[singbox-rotate] " ^ s)) fmt
+
 (* ---------- sing-box binary discovery & optional install ---------- *)
 
 let find_sing_box () =
@@ -792,44 +811,98 @@ let detect_arch () =
     | "aarch64" | "arm64" -> Some "arm64"
     | _ -> None
 
-let maybe_install_sing_box (cfg : cfg) =
-  if not cfg.auto_install then None
-  else
-    match detect_arch () with
-    | None -> None
-    | Some arch ->
-        let url =
-          match cfg.singbox_url with
-          | Some u -> u
-          | None ->
-              Printf.sprintf
-                "https://github.com/SagerNet/sing-box/releases/download/v1.10.7/sing-box-1.10.7-linux-%s.tar.gz"
-                arch
+let install_sing_box (cfg : cfg) =
+  match detect_arch () with
+  | None -> None
+  | Some arch ->
+      let url =
+        match cfg.singbox_url with
+        | Some u -> u
+        | None ->
+            Printf.sprintf
+              "https://github.com/SagerNet/sing-box/releases/download/v1.10.7/sing-box-1.10.7-linux-%s.tar.gz"
+              arch
+      in
+      let bin_dir = Filename.concat (state_dir ()) "bin" in
+      let target = Filename.concat bin_dir "sing-box" in
+      let tmp = Filename.temp_file "singbox-" ".tar.gz" in
+      let dl_code, _ =
+        run_cmd_capture [| "curl"; "-fsSL"; "--max-time"; "60"; "-o"; tmp; url |]
+      in
+      if dl_code <> 0 then begin
+        (try Sys.remove tmp with _ -> ());
+        None
+      end
+      else begin
+        (try Unix.mkdir (state_dir ()) 0o700 with _ -> ());
+        (try Unix.mkdir bin_dir 0o700 with _ -> ());
+        let ex_code, _ =
+          run_cmd_capture
+            [| "tar"; "-xzf"; tmp; "-C"; bin_dir; "--strip-components=1"; "--wildcards"; "*/sing-box" |]
         in
-        let bin_dir = Filename.concat (state_dir ()) "bin" in
-        let target = Filename.concat bin_dir "sing-box" in
-        let tmp = Filename.temp_file "singbox-" ".tar.gz" in
-        let dl_code, _ =
-          run_cmd_capture [| "curl"; "-fsSL"; "--max-time"; "60"; "-o"; tmp; url |]
-        in
-        if dl_code <> 0 then begin
-          (try Sys.remove tmp with _ -> ());
-          None
+        (try Sys.remove tmp with _ -> ());
+        if ex_code = 0 && Sys.file_exists target then begin
+          (try Unix.chmod target 0o755 with _ -> ());
+          Some target
         end
-        else begin
-          (try Unix.mkdir (state_dir ()) 0o700 with _ -> ());
-          (try Unix.mkdir bin_dir 0o700 with _ -> ());
-          let ex_code, _ =
-            run_cmd_capture
-              [| "tar"; "-xzf"; tmp; "-C"; bin_dir; "--strip-components=1"; "--wildcards"; "*/sing-box" |]
-          in
-          (try Sys.remove tmp with _ -> ());
-          if ex_code = 0 && Sys.file_exists target then begin
-            (try Unix.chmod target 0o755 with _ -> ());
-            Some target
-          end
-          else None
+        else None
+      end
+
+(* Only reached when this plugin is installed and its
+   proxy/resolve hook fires. A machine without sing-box gets one
+   prompt on /dev/tty (stdin/stdout are the plugin protocol and
+   must never be read), then the normal probe flow continues.
+   Non-interactive terminals never block: VPN_AUTO_INSTALL_SINGBOX
+   decides, otherwise the plugin stays inactive. *)
+let ensure_sing_box (cfg : cfg) : string option =
+  match find_sing_box () with
+  | Some bin -> Some bin
+  | None ->
+      let tty_ok =
+        try Unix.isatty (Unix.openfile "/dev/tty" [ Unix.O_RDWR ] 0)
+        with Unix.Unix_error _ -> false
+      in
+      let install =
+        if cfg.auto_install then true
+        else if tty_ok then begin
+          try
+            let ic = open_in "/dev/tty" in
+            let oc = open_out "/dev/tty" in
+            let result =
+              try
+                output_string oc
+                  "[singbox-rotate] 未检测到 sing-box，本插件需要它才能切换节点。\n\
+                   [singbox-rotate] 是否下载安装到 ~/.local/state/opencode/singbox-rotate/bin ？[y/N] ";
+                flush oc;
+                let line =
+                  try input_line ic with End_of_file -> ""
+                in
+                let answer = String.trim (String.lowercase_ascii line) in
+                answer = "y" || answer = "yes"
+              with _ -> false
+            in
+            (try close_in_noerr ic with _ -> ());
+            (try close_out_noerr oc with _ -> ());
+            result
+          with _ -> false
         end
+        else false
+      in
+      if install then begin
+        log_line "installing sing-box...";
+        match install_sing_box cfg with
+        | Some bin ->
+            log_line "sing-box installed at %s" bin;
+            Some bin
+        | None ->
+            log_line "sing-box install failed, plugin inactive";
+            None
+      end
+      else begin
+        log_line
+          "sing-box not found; install it or set VPN_AUTO_INSTALL_SINGBOX=1, plugin inactive";
+        None
+      end
 
 (* ---------- sing-box process & Clash API ---------- *)
 
@@ -897,20 +970,122 @@ let clash_put_pool api_port tag =
   in
   code = 0
 
+(* ---------- startup node probe ---------- *)
+
+(* One delay test against the Clash API for a single outbound tag.
+   GET /proxies/<tag>/delay?url=...&timeout=<ms> answers
+   {"delay": N} on success. Any failure (non-2xx, timeout, dead
+   node) is None. Tags generated here are node-<n>, URL-safe. *)
+let clash_delay_once ~api_port ~timeout_ms tag =
+  let url =
+    Printf.sprintf
+      "http://127.0.0.1:%d/proxies/%s/delay?url=https://www.gstatic.com/generate_204&timeout=%d"
+      api_port tag timeout_ms
+  in
+  let code, body =
+    run_cmd_capture
+      [|
+        "curl";
+        "-sS";
+        "--max-time";
+        Printf.sprintf "%.1f" (float_of_int timeout_ms /. 1000. +. 2.);
+        url;
+      |]
+  in
+  if code <> 0 then None
+  else
+    match Json.parse body with
+    | Ok obj -> (
+        match Json.find "delay" obj with
+        | Some (Json.Number n) -> int_of_string_opt n
+        | _ -> None)
+    | Error _ -> None
+
+let min_opt a b =
+  match (a, b) with
+  | None, x -> x
+  | x, None -> x
+  | Some x, Some y -> Some (min x y)
+
+(* Probe one node up to [tries] times; the best (smallest) latency
+   wins. A node that never answers is dead. *)
+let probe_latency ~api_port ~tries ~timeout_ms tag =
+  let rec loop left best =
+    if left <= 0 then best
+    else
+      let next = clash_delay_once ~api_port ~timeout_ms tag in
+      loop (left - 1) (min_opt best next)
+  in
+  loop tries None
+
+(* Probe every tag, drop dead nodes, sort fastest-first and print
+   the node table to stderr. Returns the sorted (tag, ms) probe
+   table ([] when nothing is usable). The caller records it in
+   state once state is defined. *)
+let probe_and_sort_nodes cfg (tags : string list) : (string * int) list =
+  let timeout_ms = int_of_float (cfg.speed_timeout_s *. 1000.) in
+  let results =
+    List.filter_map
+      (fun tag ->
+        match probe_latency ~api_port:cfg.api_port ~tries:cfg.speed_tries
+                ~timeout_ms tag
+        with
+        | Some ms -> Some (tag, ms)
+        | None ->
+            log_line "probe %s: dead (no response in %d tries), removed"
+              tag cfg.speed_tries;
+            None)
+      tags
+  in
+  let sorted =
+    List.stable_sort
+      (fun (_, a) (_, b) -> compare a b)
+      results
+  in
+  List.iteri
+    (fun i (tag, ms) ->
+      log_line "node #%d %s: %dms" (i + 1) tag ms)
+    sorted;
+  (match sorted with
+   | [] -> log_line "probe: no usable node, plugin inactive"
+   | (_, ms) :: _ ->
+       log_line "probe: %d usable node(s), fastest %dms selected first"
+         (List.length sorted) ms);
+  sorted
+
 (* ---------- runtime state ---------- *)
 
 type runtime = {
   mutable cfg : cfg option;
+  (* Tags in speed order, fastest first. [idx] is the position of
+     the node currently selected in the pool selector. *)
   mutable tags : string list;
+  (* Full probe table (tag, latency ms), fastest first; dead
+     nodes are absent. Tags are stable within a run. *)
+  mutable speed_ms : (string * int) list;
   mutable idx : int;
   mutable last_rotate : float;
   mutable pool_active : bool;
+  (* Per-turn chain state: this turn's already-exhausted tags
+     (answered free-limit on this egress) and the last attempt
+     number seen, so a new attempt sequence resets the chain. *)
+  mutable exhausted : string list;
+  mutable chain_attempt : int;
 }
 
 let state =
-  { cfg = None; tags = []; idx = 0; last_rotate = 0.0; pool_active = false }
+  {
+    cfg = None;
+    tags = [];
+    speed_ms = [];
+    idx = 0;
+    last_rotate = 0.0;
+    pool_active = false;
+    exhausted = [];
+    chain_attempt = 0;
+  }
 
-let build_config ~port ~api_port ~tags outbounds =
+let build_config ~port ~api_port ~tags ?default_tag outbounds =
   let tag_arr = Json.Array (List.map (fun t -> Json.String t) tags) in
   let urltest =
     Json.Object
@@ -926,8 +1101,19 @@ let build_config ~port ~api_port ~tags outbounds =
     Json.Array (Json.String "auto" :: List.map (fun t -> Json.String t) tags)
   in
   let selector =
-    Json.Object
-      [ jstr "type" "selector"; jstr "tag" "pool"; ("outbounds", pool_tags); jstr "default" "auto" ]
+    let base =
+      [
+        jstr "type" "selector";
+        jstr "tag" "pool";
+        ("outbounds", pool_tags);
+      ]
+    in
+    let base =
+      match default_tag with
+      | Some tag -> base @ [ jstr "default" tag ]
+      | None -> base
+    in
+    Json.Object base
   in
   let direct = Json.Object [ jstr "type" "direct"; jstr "tag" "direct" ] in
   let inbound =
@@ -1112,18 +1298,17 @@ let proxy_resolve_hook _event =
           | proxy :: _ -> Ok (Json.Object [ ("proxy", Json.String proxy) ])
           | [] -> Ok (Json.Object [])
         else
-          let bin =
-            match find_sing_box () with
-            | Some b -> Some b
-            | None -> maybe_install_sing_box cfg
-          in
+          (* Detection happens only here: this hook exists only
+             when the breaklimit plugin is installed. *)
+          let bin = ensure_sing_box cfg in
           (match bin with
            | None -> Ok (Json.Object [])
            | Some bin_path ->
                let tags = List.map fst outbounds in
                let obs = List.map snd outbounds in
                let config_json =
-                 build_config ~port:cfg.port ~api_port:cfg.api_port ~tags obs
+                 build_config ~port:cfg.port ~api_port:cfg.api_port
+                   ~tags obs
                in
                let config_path =
                  Filename.concat (state_dir ()) "sing-box.json"
@@ -1133,13 +1318,37 @@ let proxy_resolve_hook _event =
                    (Json.to_string_pretty config_json ^ "\n")
                  && start_sing_box bin_path config_path cfg.port
                then begin
-                 state.tags <- tags;
-                 state.idx <- 0;
-                 state.pool_active <- true;
-                 let proxy_url =
-                   Printf.sprintf "socks5h://127.0.0.1:%d" cfg.port
-                 in
-                 Ok (Json.Object [ ("proxy", Json.String proxy_url) ])
+                 log_line
+                   "sing-box ready (%d node(s) loaded), probing..."
+                   (List.length tags);
+                 let probed = probe_and_sort_nodes cfg tags in
+                 state.speed_ms <- probed;
+                 let sorted = List.map fst probed in
+                 match sorted with
+                 | [] ->
+                     (* Nothing usable: stay inactive. The host
+                        keeps the pre-plugin proxy environment
+                        untouched (direct), as a no-op would. *)
+                     state.tags <- [];
+                     state.pool_active <- false;
+                     Ok (Json.Object [])
+                 | fastest :: _ ->
+                     let _ = clash_put_pool cfg.api_port fastest in
+                     state.tags <- sorted;
+                     state.idx <- 0;
+                     state.exhausted <- [];
+                     state.chain_attempt <- 0;
+                     state.pool_active <- true;
+                     let proxy_url =
+                       Printf.sprintf "socks5h://127.0.0.1:%d" cfg.port
+                     in
+                     log_line
+                       "selected fastest node %s (%dms), continuing"
+                       fastest
+                       (match List.assoc_opt fastest state.speed_ms with
+                        | Some ms -> ms
+                        | None -> 0);
+                     Ok (Json.Object [ ("proxy", Json.String proxy_url) ])
                end
                else Ok (Json.Object []))
 
@@ -1191,29 +1400,81 @@ let retry_hook event =
           | Some (Json.Number n) -> Option.value (int_of_string_opt n) ~default:1
           | _ -> 1
         in
+        (* A new attempt sequence (host restarted its schedule,
+           e.g. a fresh turn) resets the exhausted set; within one
+           sequence attempts only increase. *)
+        if attempt < state.chain_attempt then begin
+          state.exhausted <- [];
+          state.chain_attempt <- attempt
+        end
+        else if attempt > state.chain_attempt then
+          state.chain_attempt <- attempt;
+        let current_tag =
+          match List.nth_opt state.tags state.idx with
+          | Some tag -> tag
+          | None -> ""
+        in
         let now = Unix.gettimeofday () in
-        let n_tags = List.length state.tags in
+        let usable_count =
+          List.length
+            (List.filter
+               (fun tag -> not (List.mem tag state.exhausted))
+               state.tags)
+        in
         if
-          n_tags > 0
-          && attempt <= cfg.max_retry
+          attempt <= cfg.max_retry
+          && usable_count > 0
           && now -. state.last_rotate >= cfg.cooldown_s
           && error_matches cfg event
+          (* Never replay a turn whose output the user has seen:
+             the host settles partial output as failed and starts
+             a fresh assistant, so a switch here would repeat
+             visible content. The retry event carries no output
+             flag; attempt 1 is always pre-output, and any later
+             attempt in this chain is still pre-output because
+             the chain only continues while freelimit arrives
+             before any chunk. *)
         then begin
-          let next_idx = (state.idx + 1) mod n_tags in
-          let next_tag = List.nth state.tags next_idx in
-          if clash_put_pool cfg.api_port next_tag then begin
-            state.idx <- next_idx;
-            state.last_rotate <- now;
-            let decision =
-              Json.Object
-                [
-                  ("retry", Json.Bool true);
-                  ("delay", Json.Number "500");
-                ]
-            in
-            Ok (replace_field "decision" decision event)
-          end
-          else Ok event
+          (* The egress that just answered free-limit is spent
+             for this turn (its quota window is exhausted). *)
+          if current_tag <> "" then
+            state.exhausted <- current_tag :: state.exhausted;
+          (* Walk the speed-ordered list from the current
+             position for the next node this turn has not spent. *)
+          let n = List.length state.tags in
+          let rec next_from pos steps =
+            if steps >= n then None
+            else
+              let cand = List.nth state.tags ((pos + steps) mod n) in
+              if List.mem cand state.exhausted then
+                next_from pos (steps + 1)
+              else Some ((pos + steps) mod n, cand)
+          in
+          match next_from state.idx 1 with
+          | None ->
+              (* Chain exhausted: settle with the original
+                 free-limit error (host shows its notice). *)
+              log_line
+                "free-limit chain exhausted after %d node(s), settling"
+                (List.length state.exhausted);
+              Ok event
+          | Some (next_idx, next_tag) ->
+              if clash_put_pool cfg.api_port next_tag then begin
+                state.idx <- next_idx;
+                state.last_rotate <- now;
+                log_line
+                  "free-limit on %s, switched to %s (attempt %d)"
+                  current_tag next_tag attempt;
+                let decision =
+                  Json.Object
+                    [
+                      ("retry", Json.Bool true);
+                      ("delay", Json.Number "500");
+                    ]
+                in
+                Ok (replace_field "decision" decision event)
+              end
+              else Ok event
         end
         else Ok event
 
