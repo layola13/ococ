@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 # video_generation object-mode differential (AD8): OCaml oracle (run
+# P2 face49 volume convergence: shared vg_push_*/
+# h_push_* helpers at 229 push sites (1 ambiguous
+# .blobs site left direct); dump-sa 305722 ->
+# 204521 lines (10964932 -> 7252117 B,
+# -33.1%/-33.9%), fn-size over5000 0 -> 0 peak
+# jsonm_object_fields 3445. Oracle 773 lines sha
+# 9f9babc9 (runner double-run byte-identical); JS
+# leg 774 lines with 15 pre-existing diff lines vs
+# oracle both before/after, byte-identical. Native
+# pending bear SA rerun (WIP, not PASS).
 # twice, byte-identical) vs SLA port via dump-sa -> build-js
 # -> node (JS leg) and, unless SKIP_NATIVE=1, dump-sa ->
 # build-asm --object + runtime -> ld -> run (native leg,

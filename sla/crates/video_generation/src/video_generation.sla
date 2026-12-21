@@ -49,6 +49,17 @@
 @import "../../float_bits_util/src/float_bits_util.sla"
 @import "../../json/src/json.sla"
 
+// P2 face49: shared push helpers (volume convergence).
+fn vg_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn vg_push_u32(v: &Vec<u32>, x: u32) { v.push(x); }
+fn vg_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn vg_push_fsentry(v: &Vec<VgFsEntry>, x: VgFsEntry) { v.push(x); }
+fn vg_push_kventry(v: &Vec<VgKvEntry>, x: VgKvEntry) { v.push(x); }
+fn vg_push_kvparsed(v: &Vec<VgKvParsed>, x: VgKvParsed) { v.push(x); }
+fn vg_push_blobrow(v: &Vec<VgBlobRow>, x: VgBlobRow) { v.push(x); }
+fn vg_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+
+
 // ---------- small string helpers ----------
 
 fn vg_s(s: string) -> Str { return str_from_string(s); }
@@ -69,13 +80,13 @@ fn vg_i64_str(x: i64) -> Str {
     let v: u64 = if neg { (0 - (x + 1)) as u64 + 1 } else { x as u64 };
     let out: Vec<u8> = Vec::new();
     while v > 0 {
-        out.push((48 + (v % 10)) as u8);
+        vg_push_u8(&out, (48 + (v % 10)) as u8);
         v = v / 10;
     }
-    if neg { out.push(45); };
+    if neg { vg_push_u8(&out, 45); };
     let rev: Vec<u8> = Vec::new();
     let i: i64 = len(out) - 1;
-    while i >= 0 { rev.push(out[i]); i = i - 1; }
+    while i >= 0 { vg_push_u8(&rev, out[i]); i = i - 1; }
     return str_from_vec(rev);
 }
 
@@ -84,7 +95,7 @@ fn vg_lowercase(s: Str) -> Str {
     let i: u64 = 0;
     while i < s.len {
         let c: i64 = str_byte(s, i);
-        if c >= 65 && c <= 90 { out.push((c + 32) as u8); } else { out.push(c as u8); };
+        if c >= 65 && c <= 90 { vg_push_u8(&out, (c + 32) as u8); } else { vg_push_u8(&out, c as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -135,7 +146,7 @@ fn vg_join(parts: Vec<Str>, sep: Str) -> Str {
 
 fn vgbn_zero() -> Vec<u32> {
     let b: Vec<u32> = Vec::new();
-    b.push(0);
+    vg_push_u32(&b, 0);
     return b;
 }
 
@@ -172,7 +183,7 @@ fn vgbn_mul_small(b: &Vec<u32>, m: u32) {
         i = i + 1;
     }
     while carry > 0 {
-        b.push((carry & 4294967295) as u32);
+        vg_push_u32(&b, (carry & 4294967295) as u32);
         carry = carry >> 32;
     }
 }
@@ -181,7 +192,7 @@ fn vgbn_add_small(b: &Vec<u32>, a: u32) {
     let carry: u64 = a as u64;
     let i: i64 = 0;
     while carry > 0 {
-        if i >= len(b) { b.push(0); };
+        if i >= len(b) { vg_push_u32(&b, 0); };
         let cur: u64 = (b[i] as u64) + carry;
         b[i] = (cur & 4294967295) as u32;
         carry = cur >> 32;
@@ -193,7 +204,7 @@ fn vgbn_copy(b: &Vec<u32>) -> Vec<u32> {
     let out: Vec<u32> = Vec::new();
     let i: i64 = 0;
     while i < len(b) {
-        out.push(b[i]);
+        vg_push_u32(&out, b[i]);
         i = i + 1;
     }
     return out;
@@ -206,18 +217,18 @@ fn vgbn_shl(b: &Vec<u32>, k: i64) -> Vec<u32> {
     let out: Vec<u32> = Vec::new();
     let i: i64 = 0;
     while i < limb_shift {
-        out.push(0);
+        vg_push_u32(&out, 0);
         i = i + 1;
     }
     let carry: u64 = 0;
     let j: i64 = 0;
     while j < len(b) {
         let cur: u64 = ((b[j] as u64) << bit_shift) | carry;
-        out.push((cur & 4294967295) as u32);
+        vg_push_u32(&out, (cur & 4294967295) as u32);
         carry = cur >> 32;
         j = j + 1;
     }
-    if carry > 0 { out.push(carry as u32); };
+    if carry > 0 { vg_push_u32(&out, carry as u32); };
     return out;
 }
 
@@ -357,8 +368,8 @@ fn vg_f64_parts(f: f64) -> VgParts {
 
 fn vgbn_from_u64(v: u64) -> Vec<u32> {
     let b: Vec<u32> = Vec::new();
-    b.push((v & 4294967295) as u32);
-    b.push((v >> 32) as u32);
+    vg_push_u32(&b, (v & 4294967295) as u32);
+    vg_push_u32(&b, (v >> 32) as u32);
     return b;
 }
 
@@ -368,7 +379,7 @@ fn vg_round_scaled_int(m: u64, e: i64, k: i64) -> i64 {
     if m == 0 { return 0; };
     let num: Vec<u32> = vgbn_from_u64(m);
     let den: Vec<u32> = Vec::new();
-    den.push(1);
+    vg_push_u32(&den, 1);
     let exp2: i64 = e + k;
     if k >= 0 {
         let p5: Vec<u32> = vgbn_pow5(k);
@@ -401,7 +412,7 @@ fn vg_round_scaled_int(m: u64, e: i64, k: i64) -> i64 {
 }
 fn vgbn_pow5(e: i64) -> Vec<u32> {
     let b: Vec<u32> = Vec::new();
-    b.push(1);
+    vg_push_u32(&b, 1);
     let i: i64 = 0;
     while i < e {
         vgbn_mul_small(&b, 5);
@@ -415,7 +426,7 @@ fn vgbn_mul_bn(a: &Vec<u32>, b: &Vec<u32>) {
     let total: i64 = len(a) + len(b);
     let z: i64 = 0;
     while z < total {
-        out.push(0);
+        vg_push_u32(&out, 0);
         z = z + 1;
     }
     let i: i64 = 0;
@@ -439,7 +450,7 @@ fn vgbn_mul_bn(a: &Vec<u32>, b: &Vec<u32>) {
     }
     let n: i64 = 0;
     while n < len(out) {
-        if n < len(a) { a[n] = out[n]; } else { a.push(out[n]); };
+        if n < len(a) { a[n] = out[n]; } else { vg_push_u32(&a, out[n]); };
         n = n + 1;
     }
 }
@@ -457,7 +468,7 @@ fn vg_digits6(m: i64) -> Str {
     let div: i64 = 100000;
     let v: i64 = m;
     while div >= 1 {
-        out.push((48 + v / div) as u8);
+        vg_push_u8(&out, (48 + v / div) as u8);
         v = v % div;
         div = div / 10;
     }
@@ -934,7 +945,7 @@ fn vg_decode_completed(json: &JsonT, model: Str, location: Str, created: i64) ->
                             let i: i64 = 0;
                             while i < len(items) {
                                 match items[i] {
-                                    JsonT::JString(id) => { blobs.push(id); },
+                                    JsonT::JString(id) => { vg_push_str(&blobs, id); },
                                     _ => {}
                                 };
                                 i = i + 1;
@@ -1131,15 +1142,15 @@ fn vg_format_video_message(status: &VgProgress) -> Option<Str> {
         let pos_bits: u64 = 0;
         match status.queue_position { Some(b) => { pos_bits = b; }, None => {} };
         let parts: Vec<Str> = Vec::new();
-        parts.push(vg_cat(vg_cat(vg_s("Queued (#"), vg_i64_str(vg_round_bits(pos_bits))), vg_s(")")));
+        vg_push_str(&parts, vg_cat(vg_cat(vg_s("Queued (#"), vg_i64_str(vg_round_bits(pos_bits))), vg_s(")")));
         if vg_opt_pos(status.queue_wait_seconds) {
             let wait_bits: u64 = 0;
             match status.queue_wait_seconds { Some(b) => { wait_bits = b; }, None => {} };
-            parts.push(vg_cat(vg_cat(vg_s("~"), vg_i64_str(vg_round_bits(wait_bits))), vg_s("s wait")));
+            vg_push_str(&parts, vg_cat(vg_cat(vg_s("~"), vg_i64_str(vg_round_bits(wait_bits))), vg_s("s wait")));
         };
         // String.concat " \xc2\xb7 " (space, U+00B7, space)
         let sep: Vec<u8> = Vec::new();
-        sep.push(32); sep.push(194); sep.push(183); sep.push(32);
+        vg_push_u8(&sep, 32); vg_push_u8(&sep, 194); vg_push_u8(&sep, 183); vg_push_u8(&sep, 32);
         return Some(vg_join(parts, str_from_vec(sep)));
     };
     if vg_is_refining(status) {
@@ -1158,7 +1169,7 @@ fn vg_format_video_message(status: &VgProgress) -> Option<Str> {
     let parts: Vec<Str> = Vec::new();
     match status.rendered_seconds {
         Some(bits) => {
-            parts.push(vg_cat(vg_i64_str(vg_round_bits(bits)), vg_s("s rendered")));
+            vg_push_str(&parts, vg_cat(vg_i64_str(vg_round_bits(bits)), vg_s("s rendered")));
         },
         None => {}
     };
@@ -1168,7 +1179,7 @@ fn vg_format_video_message(status: &VgProgress) -> Option<Str> {
     match status.window { Some(b) => { win_bits = b; }, None => { both_win = false; } };
     match status.total_windows { Some(b) => { twin_bits = b; }, None => { both_win = false; } };
     if both_win {
-        parts.push(vg_cat(
+        vg_push_str(&parts, vg_cat(
             vg_cat(vg_cat(vg_s("Window "), vg_i64_str(vg_round_bits(win_bits))), vg_s("/")),
             vg_i64_str(vg_round_bits(twin_bits))));
     };
@@ -1178,13 +1189,13 @@ fn vg_format_video_message(status: &VgProgress) -> Option<Str> {
     match status.step { Some(b) => { step_bits = b; }, None => { both_step = false; } };
     match status.total_steps { Some(b) => { tstep_bits = b; }, None => { both_step = false; } };
     if both_step && f64_from_bits(tstep_bits) > 0.0 {
-        parts.push(vg_cat(
+        vg_push_str(&parts, vg_cat(
             vg_cat(vg_cat(vg_s("Step "), vg_i64_str(vg_round_bits(step_bits))), vg_s("/")),
             vg_i64_str(vg_round_bits(tstep_bits))));
     };
     if len(parts) > 0 {
         let sep: Vec<u8> = Vec::new();
-        sep.push(32); sep.push(194); sep.push(183); sep.push(32);
+        vg_push_u8(&sep, 32); vg_push_u8(&sep, 194); vg_push_u8(&sep, 183); vg_push_u8(&sep, 32);
         return Some(vg_join(parts, str_from_vec(sep)));
     };
     return match status.phase {
@@ -1199,7 +1210,7 @@ fn vg_format_video_message(status: &VgProgress) -> Option<Str> {
                 let up: i64 = c;
                 if c >= 97 && c <= 122 { up = c - 32; };
                 let head: Vec<u8> = Vec::new();
-                head.push(up as u8);
+                vg_push_u8(&head, up as u8);
                 Some(vg_cat(str_from_vec(head), vg_sub(phase, 1, vg_len(phase) - 1)))
             }
         },
@@ -1465,7 +1476,7 @@ fn vg_make_service(blob_dir: Str, pid: i64, gettimeofday_bits: u64, rand: i64) -
 }
 
 fn vg_log(svc: &VgService, line: Str) {
-    svc.log.push(line);
+    vg_push_str(&svc.log, line);
 }
 
 fn vg_opt_str_log(v: Option<Str>) -> Str {
@@ -1504,7 +1515,7 @@ fn vg_fs_add(svc: &VgService, path: Str, kind: i64) {
     if idx >= 0 {
         svc.fs[idx].kind = kind;
     } else {
-        svc.fs.push(VgFsEntry { path: norm, kind: kind });
+        vg_push_fsentry(&svc.fs, VgFsEntry { path: norm, kind: kind });
     };
 }
 
@@ -1514,7 +1525,7 @@ fn vg_fs_remove(svc: &VgService, path: Str) {
         let kept: Vec<VgFsEntry> = Vec::new();
         let i: i64 = 0;
         while i < len(svc.fs) {
-            if i != idx { kept.push(svc.fs[i]); };
+            if i != idx { vg_push_fsentry(&kept, svc.fs[i]); };
             i = i + 1;
         }
         svc.fs = kept;
@@ -1592,7 +1603,7 @@ fn vg_kv_set(svc: &VgService, key: Str, raw: Str) {
     if idx >= 0 {
         svc.kv[idx].raw = raw;
     } else {
-        svc.kv.push(VgKvEntry { key: key, raw: raw });
+        vg_push_kventry(&svc.kv, VgKvEntry { key: key, raw: raw });
     };
 }
 
@@ -1603,7 +1614,7 @@ fn vg_kv_remove(svc: &VgService, key: Str) {
         let kept: Vec<VgKvEntry> = Vec::new();
         let i: i64 = 0;
         while i < len(svc.kv) {
-            if i != idx { kept.push(svc.kv[i]); };
+            if i != idx { vg_push_kventry(&kept, svc.kv[i]); };
             i = i + 1;
         }
         svc.kv = kept;
@@ -1648,7 +1659,7 @@ fn vg_kv_scan_all(svc: &VgService, limit_bits: u64, prefix: Str) -> Vec<VgKvPars
     let i: i64 = 0;
     while i < len(svc.kv) {
         if vg_starts(svc.kv[i].key, prefix) {
-            rows.push(svc.kv[i]);
+            vg_push_kventry(&rows, svc.kv[i]);
         };
         i = i + 1;
     }
@@ -1669,7 +1680,7 @@ fn vg_kv_scan_all(svc: &VgService, limit_bits: u64, prefix: Str) -> Vec<VgKvPars
     while j < len(rows) {
         match jsonm_parse(rows[j].raw) {
             Some(_) => {
-                out.push(VgKvParsed { key: rows[j].key, value: rows[j].raw });
+                vg_push_kvparsed(&out, VgKvParsed { key: rows[j].key, value: rows[j].raw });
                 if vg_len(keys_log) > 0 { keys_log = vg_cat(keys_log, vg_s(",")); };
                 keys_log = vg_cat(keys_log, rows[j].key);
             },
@@ -1698,7 +1709,7 @@ fn vg_lease_claim(svc: &VgService, key: Str, owner: Str, ttl: i64, now: i64) -> 
     let idx: i64 = vg_kv_index(svc, key);
     let claimed: bool = false;
     if idx < 0 {
-        svc.kv.push(VgKvEntry { key: key, raw: raw });
+        vg_push_kventry(&svc.kv, VgKvEntry { key: key, raw: raw });
         claimed = true;
     } else {
         match jsonm_parse(svc.kv[idx].raw) {
@@ -1766,8 +1777,8 @@ fn vg_sql_text(s: Str) -> Str {
         let c: i64 = str_byte(s, i);
         let hi: i64 = c >> 4;
         let lo: i64 = c & 15;
-        if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-        if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+        if hi < 10 { vg_push_u8(&out, (48 + hi) as u8); } else { vg_push_u8(&out, (87 + hi) as u8); };
+        if lo < 10 { vg_push_u8(&out, (48 + lo) as u8); } else { vg_push_u8(&out, (87 + lo) as u8); };
         i = i + 1;
     }
     return vg_cat(vg_cat(vg_s("CAST(x'"), str_from_vec(out)), vg_s("' AS TEXT)"));
@@ -1815,10 +1826,10 @@ fn vg_sql_exec_finish(svc: &VgService, sql: Str, key: Str, new_raw: Str) -> VgEx
             svc.kv[idx].raw = new_raw;
             let lines: Vec<Str> = Vec::new();
             if svc.exec_blank_lines {
-                lines.push(vg_s("  "));
+                vg_push_str(&lines, vg_s("  "));
                 vg_log(svc, vg_cat(vg_cat(vg_s("sql_exec "), sql), vg_s(" -> [blank]")));
             } else {
-                lines.push(key);
+                vg_push_str(&lines, key);
                 vg_log(svc, vg_cat(vg_cat(vg_s("sql_exec "), sql), vg_cat(vg_s(" -> ["), vg_cat(key, vg_s("]")))));
             };
             return VgExecResult { is_error: false, lines: lines };
@@ -1968,7 +1979,7 @@ fn vg_remove_blob(svc: &VgService, id: Str) {
     let kept: Vec<VgBlobRow> = Vec::new();
     let i: i64 = 0;
     while i < len(svc.blobs) {
-        if i != idx { kept.push(svc.blobs[i]); };
+        if i != idx { vg_push_blobrow(&kept, svc.blobs[i]); };
         i = i + 1;
     }
     svc.blobs = kept;
@@ -2246,7 +2257,7 @@ fn vg_check_completed(svc: &VgService, retry_delay_bits: u64, id: Str, job: &VgR
                 if retries_left > 0 && vg_retryable_reason(reason) {
                     if delay > 0.0 {
                         // Thread.delay delay (recorded only)
-                        svc.delays.push(f64_to_bits(delay));
+                        vg_push_u64(&svc.delays, f64_to_bits(delay));
                     };
                     retries_left = retries_left - 1;
                     delay = delay * 2.0;
@@ -2279,7 +2290,7 @@ fn vg_check_completed(svc: &VgService, retry_delay_bits: u64, id: Str, job: &VgR
                     let result: VgStrResult = vg_write_blob(
                         svc, running.session_id, name, Some(video.mime), video.bytes);
                     if result.ok {
-                        written.push(result.value);
+                        vg_push_str(&written, result.value);
                     } else {
                         failure = Some(result.value);
                     };
@@ -2318,7 +2329,7 @@ fn vg_checking_remove(svc: &VgService, id: Str) {
     let kept: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(svc.checking) {
-        if !str_equal(svc.checking[i], id) { kept.push(svc.checking[i]); };
+        if !str_equal(svc.checking[i], id) { vg_push_str(&kept, svc.checking[i]); };
         i = i + 1;
     }
     svc.checking = kept;
@@ -2344,7 +2355,7 @@ fn vg_tick(svc: &VgService, retry_delay_bits: u64, now: i64) {
                     vg_kv_remove(svc, key);
                 } else {
                     match record {
-                        VgRecord::VgRunning(_) => { running.push(id); },
+                        VgRecord::VgRunning(_) => { vg_push_str(&running, id); },
                         _ => {}
                     };
                 };
@@ -2363,7 +2374,7 @@ fn vg_tick(svc: &VgService, retry_delay_bits: u64, now: i64) {
             let id: Str = running[j];
             let fresh: bool = !vg_checking_contains(svc, id);
             if fresh {
-                svc.checking.push(id);
+                vg_push_str(&svc.checking, id);
                 vg_check(svc, retry_delay_bits, id, now);
                 vg_checking_remove(svc, id);
             };

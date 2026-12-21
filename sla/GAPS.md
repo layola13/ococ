@@ -6727,3 +6727,23 @@ byte-identical. JS leg via the crate runner: 2046
 lines, 0 diff, byte-identical to the before run.
 Native leg not run locally (no bear SA build);
 pending xiaomao's serial rerun. WIP, not PASS.
+
+## P2-video_generation-1. video_generation volume convergence (P2 face49)
+
+Next unconverged crate in the face18 re-ranking
+(305722 dump-sa lines; baseline 483f3b6).
+Converged by the face4-14 push method: shared
+vg_push_*/h_push_* helpers at 229 push sites (46
+src + 184 harness; 1 ambiguous .blobs site left
+direct). Volume A/B (whole unit dump-sa, paired
+baseline 483f3b6): before 305722 lines / 10964932
+B, after 204521 lines / 7252117 B (-33.1% lines,
+-33.9% bytes). Fn-size over-5000 0 -> 0, peak
+jsonm_object_fields 3445 (was h_decode_matrix_x28
+3882). Oracle 773 lines sha 9f9babc9, runner
+double-run byte-identical. JS leg via the crate
+runner: 774 lines with 15 pre-existing diff lines
+vs oracle both before and after, byte-identical
+to the before run. Native leg not run locally
+(no bear SA build); pending xiaomao's serial
+rerun. WIP, not PASS.
