@@ -943,38 +943,68 @@ let () =
     | Some view ->
         (match view with
          | Tui_app.Connect_accounts { integration_id = integration; dialog; deleting } ->
-             p "connect accounts %s del=%s items=%d title=%s" integration
+             p "connect accounts %s del=%s items=%d sel=%s title=%s" integration
                (Option.value deleting ~default:"none")
                (List.length (Tui_dialog.visible_options dialog))
+               (match Tui_dialog.selected_option dialog with
+                | Some item -> item.Tui_dialog.value
+                | None -> "add")
                (esc dialog.Tui_dialog.title)
          | Tui_app.Connect_methods { integration_id = integration; dialog } ->
-             p "connect methods %s items=%d title=%s" integration
+             p "connect methods %s items=%d sel=%s title=%s" integration
                (List.length (Tui_dialog.visible_options dialog))
+               (match Tui_dialog.selected_option dialog with
+                | Some item -> item.Tui_dialog.value
+                | None -> "add")
                (esc dialog.Tui_dialog.title)
          | Tui_app.Connect_key prompt ->
-             p "connect key %s title=%s err=%s" prompt.Tui_app.cp_integration
+             p "connect key %s title=%s err=%s text=%s cur=%d"
+               prompt.Tui_app.cp_integration
                (esc prompt.Tui_app.cp_title)
                (Option.value prompt.Tui_app.cp_error ~default:"none")
+               (esc prompt.Tui_app.cp_text) prompt.Tui_app.cp_cursor
          | Tui_app.Connect_oauth { integration_id = integration; title; attempt; message } ->
              p "connect oauth %s title=%s msg=%s attempt=%s" integration
                (esc title) (esc message)
                (match attempt with None -> "none" | Some a -> a.Connect.attempt_id)
          | Tui_app.Connect_oauth_code (prompt, attempt) ->
-             p "connect oauth_code %s title=%s att=%s" prompt.Tui_app.cp_integration
+             p "connect oauth_code %s title=%s att=%s text=%s cur=%d"
+               prompt.Tui_app.cp_integration
                (esc prompt.Tui_app.cp_title) attempt.Connect.attempt_id
+               (esc prompt.Tui_app.cp_text) prompt.Tui_app.cp_cursor
          | Tui_app.Connect_oauth_paste (prompt, attempt) ->
-             p "connect oauth_paste %s title=%s att=%s" prompt.Tui_app.cp_integration
+             p "connect oauth_paste %s title=%s att=%s text=%s cur=%d"
+               prompt.Tui_app.cp_integration
                (esc prompt.Tui_app.cp_title) attempt.Connect.attempt_id
+               (esc prompt.Tui_app.cp_text) prompt.Tui_app.cp_cursor
          | Tui_app.Connect_command { integration_id = integration; title; output; message } ->
              p "connect command %s title=%s out=%s msg=%s" integration
                (esc title) (esc output) (esc message)
+         | Tui_app.Connect_rename_account
+             { integration_id; credential_id; text; cursor } ->
+             p "connect rename %s cred=%s text=%s cur=%d" integration_id
+               credential_id (esc text) cursor
          | Tui_app.Connect_form form ->
              p "connect form %s %s title=%s fields=%d sel=%d text=%s cur=%d"
                form.Tui_app.cf_integration form.Tui_app.cf_method
                (esc form.Tui_app.cf_title)
                (List.length form.Tui_app.cf_fields)
                form.Tui_app.cf_selected (esc form.Tui_app.cf_text)
-               form.Tui_app.cf_cursor
+               form.Tui_app.cf_cursor;
+             p "formx ed=%d err=%s multi=%s filter=%s opened=%d opening=%d ans=%s done=%s cur=%s"
+               (b01 form.Tui_app.cf_editing)
+               (Option.value form.Tui_app.cf_error ~default:"none")
+               (String.concat "|" form.Tui_app.cf_multi)
+               (esc form.Tui_app.cf_filter)
+               (b01 form.Tui_app.cf_opened) (b01 form.Tui_app.cf_opening)
+               (String.concat ","
+                  (List.map
+                     (fun (k, v) -> k ^ "=" ^ Json.to_string v)
+                     form.Tui_app.cf_answers))
+               (String.concat "|" form.Tui_app.cf_done)
+               (match Tui_app.connect_form_current form with
+                | Some field -> field.Auth_login.key
+                | None -> "-")
          | _ -> p "connect other")
   in
   p "case goal_text";
@@ -2608,4 +2638,560 @@ sub";
     Unix.close fd;
     s5_si (Tui_input.Paste (Sys.getcwd () ^ "/big.mp4"));
     dump_toast ()
+    ;
+    (* ---- S5b: connect form/view step + mouse + feature steps ---- *)
+    let s5b_key key =
+      match !st.Tui_app.connect_view with
+      | Some view ->
+          let next, act = Tui_app.step_connect_view !st view key in
+          st := next;
+          dump_action act;
+          dump_connect !st
+      | None -> p "connect none"
+    in
+    let s5b_mouse kind x y =
+      match !st.Tui_app.connect_view with
+      | Some view ->
+          let next, act =
+            Tui_app.step_connect_mouse !st view kind ~x ~y
+          in
+          st := next;
+          dump_action act;
+          dump_connect !st;
+          p "footer_hover %s" (iopt !st.Tui_app.footer_hover)
+      | None -> p "connect none"
+    in
+    let s5b_fdialog () =
+      match !st.Tui_app.connect_view with
+      | Some (Tui_app.Connect_form form) -> (
+          match Tui_app.connect_form_current form with
+          | None -> p "fdialog none"
+          | Some field -> (
+              match Tui_app.connect_form_dialog !st form field with
+              | None -> p "fdialog none"
+              | Some dialog ->
+                  p "fdialog title=%s sel=%d filter=%s items=%s"
+                    (esc dialog.Tui_dialog.title)
+                    dialog.Tui_dialog.selected
+                    (esc dialog.Tui_dialog.filter)
+                    (String.concat ";"
+                       (List.map
+                          (fun (item : Tui_dialog.item) ->
+                            item.title ^ ":"
+                            ^ Option.value item.description ~default:"none"
+                            ^ ":"
+                            ^ string_of_int (b01 item.disabled))
+                          dialog.Tui_dialog.options))))
+      | _ -> p "fdialog none"
+    in
+    let s5b_fields =
+      [
+        Auth_login.form_field ~title:"Agree" ~required:true ~key:"agree"
+          "boolean";
+        Auth_login.form_field ~title:"Tags" ~custom:true ~min_items:1
+          ~max_items:2
+          ~options:[ ("a", "Alpha"); ("b", "Beta"); ("c", "Gamma") ]
+          ~key:"tags" "multiselect";
+        Auth_login.form_field ~title:"Verify" ~required:true
+          ~url:"https://example.com/verify" ~description:"Open the link"
+          ~key:"verify" "external";
+        Auth_login.form_field ~title:"Count" ~required:true ~minimum:0.0
+          ~maximum:10.0 ~key:"count" "number";
+        Auth_login.form_field ~title:"Color" ~custom:true ~min_length:2
+          ~options:[ ("x", "Xray"); ("y", "Yankee") ]
+          ~option_descriptions:[ ("x", "Ex desc") ] ~key:"color" "string";
+        Auth_login.form_field ~title:"Name" ~required:true ~min_length:3
+          ~key:"name" "string";
+      ]
+    in
+    let s5b_form_open () =
+      let form =
+        Tui_app.connect_form_init
+          {
+            Tui_app.cf_integration = "int2";
+            cf_method = "oauth1";
+            cf_title = "OAuth One";
+            cf_fields = s5b_fields;
+            cf_answers = [];
+            cf_done = [];
+            cf_selected = 0;
+            cf_editing = false;
+            cf_text = "";
+            cf_cursor = 0;
+            cf_error = None;
+            cf_opened = false;
+            cf_opening = false;
+            cf_multi = [];
+            cf_filter = "";
+          }
+      in
+      st := { !st with connect_view = Some (Tui_app.Connect_form form) };
+      dump_connect !st
+    in
+    st :=
+      {
+        !st with
+        integrations =
+          [
+            Connect.integration ~id:"int1" ~name:"Integration One"
+              ~methods:[] ~connections:[] ();
+            Connect.integration ~id:"int2" ~name:"Integration Two"
+              ~methods:
+                [
+                  Auth_login.Key_method { label = None; form = None };
+                  Auth_login.OAuth_method
+                    {
+                      id = "oauth1";
+                      label = "OAuth One";
+                      form =
+                        Some
+                          [
+                            Auth_login.form_field ~title:"Region"
+                              ~options:[ ("us", "US"); ("eu", "EU") ]
+                              ~key:"region" "string";
+                            Auth_login.form_field ~hidden:true
+                              ~default:(Json.String "sekrit") ~key:"token"
+                              "string";
+                          ];
+                    };
+                  Auth_login.Command_method
+                    { id = "cmd1"; label = "Run Cmd"; command = [ "true" ] };
+                ]
+              ~connections:
+                [
+                  Auth_models.Credential_connection
+                    {
+                      id = "cred1";
+                      label = "Cred One";
+                      method_name = "key";
+                      status = None;
+                      identity = None;
+                    };
+                ]
+              ();
+            Connect.integration ~id:"int3" ~name:"Integration Three"
+              ~methods:
+                [
+                  Auth_login.Key_method
+                    {
+                      label = None;
+                      form =
+                        Some
+                          [
+                            Auth_login.form_field ~hidden:true
+                              ~default:(Json.String "dv") ~key:"hidden1"
+                              "string";
+                          ];
+                    };
+                ]
+              ~connections:[] ();
+            Connect.integration ~id:"google-ai-plan" ~name:"Google AI Plan"
+              ~methods:[] ~connections:[] ();
+          ];
+      };
+    p "case s5b_form";
+    s5b_form_open ();
+    s5b_fdialog ();
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Up;
+    s5b_key (Tui_dialog.Char "n");
+    s5b_fdialog ();
+    s5b_key Tui_dialog.Enter;
+    s5b_fdialog ();
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Up;
+    s5b_key Tui_dialog.Enter;
+    s5b_key (Tui_dialog.Char "alp");
+    s5b_key Tui_dialog.Backspace;
+    s5b_key Tui_dialog.Backspace;
+    s5b_key Tui_dialog.Backspace;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Enter;
+    s5b_key (Tui_dialog.Char "delta");
+    s5b_key Tui_dialog.Escape;
+    s5b_form_open ();
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Enter;
+    s5b_key (Tui_dialog.Char "delta");
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Enter;
+    s5b_fdialog ();
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Enter;
+    st := Tui_app.set_connect_external_opened !st true;
+    dump_connect !st;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Enter;
+    s5b_key (Tui_dialog.Char "abc");
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Backspace;
+    s5b_key Tui_dialog.Backspace;
+    s5b_key Tui_dialog.Backspace;
+    s5b_key (Tui_dialog.Char "3");
+    s5b_key (Tui_dialog.Char ".5");
+    s5b_key Tui_dialog.Enter;
+    s5b_fdialog ();
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Enter;
+    s5b_key (Tui_dialog.Char "z");
+    s5b_key Tui_dialog.Enter;
+    s5b_key (Tui_dialog.Char "z");
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Enter;
+    s5b_key (Tui_dialog.Char "ab");
+    s5b_key (Tui_dialog.Char "c");
+    s5b_key Tui_dialog.Enter;
+    s5b_form_open ();
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Enter;
+    st := Tui_app.set_connect_external_opened !st true;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Enter;
+    s5b_key (Tui_dialog.Char "5");
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Escape;
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Escape;
+    s5b_key Tui_dialog.Up;
+    s5b_key Tui_dialog.Up;
+    s5b_key Tui_dialog.Enter;
+    s5b_key (Tui_dialog.Char "abc");
+    s5b_key Tui_dialog.Enter;
+    let s5b_choices2 =
+      Connect.choices
+        (List.filter
+           (fun (i : Connect.integration) -> i.id = "int2")
+           !st.Tui_app.integrations)
+    in
+    let next, act = Tui_app.open_connect_method !st (List.nth s5b_choices2 1) in
+    st := next;
+    dump_action act;
+    dump_connect !st;
+    s5b_fdialog ();
+    s5b_key Tui_dialog.Down;
+    s5b_key (Tui_dialog.Char "e");
+    s5b_key Tui_dialog.Enter;
+    let next, act = Tui_app.open_connect_method !st (List.nth s5b_choices2 1) in
+    st := next;
+    dump_action act;
+    s5b_key Tui_dialog.Escape;
+    p "case s5b_accounts";
+    let next, act = Tui_app.open_connect_integration !st "int2" in
+    st := next;
+    dump_action act;
+    dump_connect !st;
+    s5b_key Tui_dialog.Ctrl_d;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Ctrl_d;
+    s5b_key Tui_dialog.Up;
+    s5b_key Tui_dialog.Ctrl_d;
+    let next, act = Tui_app.open_connect_integration !st "int2" in
+    st := next;
+    dump_action act;
+    dump_connect !st;
+    s5b_key Tui_dialog.Ctrl_r;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Ctrl_r;
+    s5b_key (Tui_dialog.Char "X");
+    s5b_key Tui_dialog.Enter;
+    let next, act = Tui_app.open_connect_integration !st "int2" in
+    st := next;
+    dump_action act;
+    dump_connect !st;
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Escape;
+    let s5b_int2 =
+      List.find
+        (fun (i : Connect.integration) -> i.id = "int2")
+        !st.Tui_app.integrations
+    in
+    let next, act = Tui_app.open_connect_methods !st s5b_int2 in
+    st := next;
+    dump_action act;
+    dump_connect !st;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Enter;
+    s5b_key (Tui_dialog.Char "x");
+    s5b_key Tui_dialog.Escape;
+    let next, act = Tui_app.open_connect_methods !st s5b_int2 in
+    st := next;
+    dump_action act;
+    dump_connect !st;
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Enter;
+    s5b_key (Tui_dialog.Char "sk-123");
+    s5b_key Tui_dialog.Left;
+    s5b_key Tui_dialog.Backspace;
+    s5b_key Tui_dialog.Enter;
+    let next, act = Tui_app.open_connect_methods !st s5b_int2 in
+    st := next;
+    dump_action act;
+    s5b_key Tui_dialog.Enter;
+    s5b_key (Tui_dialog.Char "  spaced  ");
+    s5b_key Tui_dialog.Enter;
+    p "case s5b_oauth";
+    let s5b_oauth_open () =
+      let next, act =
+        Tui_app.open_connect_method_direct !st (List.nth s5b_choices2 1)
+      in
+      st := next;
+      dump_action act;
+      dump_connect !st
+    in
+    s5b_oauth_open ();
+    s5b_key (Tui_dialog.Char "c");
+    let s5b_attempt id mode paste : Connect.attempt =
+      {
+        Connect.attempt_id = id;
+        url = "https://x";
+        instructions = "do it";
+        notice = None;
+        mode;
+        paste;
+        expires_ms = 0;
+      }
+    in
+    st := Tui_app.set_connect_attempt !st (s5b_attempt "att1" `Auto false);
+    dump_connect !st;
+    s5b_key (Tui_dialog.Char "c");
+    s5b_key Tui_dialog.Enter;
+    s5b_key (Tui_dialog.Char "o");
+    upd (fun s ->
+        Tui_app.set_screens s
+          {
+            !st.Tui_app.screens with
+            experiments_config = [ ("new-designs", false) ];
+          });
+    s5b_key (Tui_dialog.Char "o");
+    s5b_key Tui_dialog.Enter;
+    upd (fun s ->
+        Tui_app.set_screens s
+          { !st.Tui_app.screens with experiments_config = [] });
+    s5b_oauth_open ();
+    st := Tui_app.set_connect_attempt !st (s5b_attempt "att2" `Code false);
+    dump_connect !st;
+    s5b_key Tui_dialog.Enter;
+    s5b_key (Tui_dialog.Char "123456");
+    s5b_key Tui_dialog.Enter;
+    s5b_oauth_open ();
+    st := Tui_app.set_connect_attempt !st (s5b_attempt "att3" `Auto true);
+    dump_connect !st;
+    s5b_key Tui_dialog.Enter;
+    s5b_key (Tui_dialog.Char "code9");
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Tab;
+    s5b_key Tui_dialog.Escape;
+    p "case s5b_mouse";
+    let s5b_row_y dialog visible_index =
+      let lay = Tui_dialog.layout ~width:80 ~height:24 dialog in
+      let rec walk y = function
+        | [] -> y
+        | Tui_dialog.Option_row (index, _) :: _ when index = visible_index ->
+            y
+        | entry :: rest -> walk (y + Tui_dialog.entry_height entry) rest
+      in
+      walk lay.Tui_dialog.list_y (Tui_dialog.entries dialog)
+    in
+    let s5b_row_x dialog =
+      let lay = Tui_dialog.layout ~width:80 ~height:24 dialog in
+      lay.Tui_dialog.box_x + Tui_dialog.dialog_inset + 1
+    in
+    let s5b_dialog () =
+      match !st.Tui_app.connect_view with
+      | Some (Tui_app.Connect_accounts { dialog; _ }) -> dialog
+      | Some (Tui_app.Connect_methods { dialog; _ }) -> dialog
+      | _ -> Tui_dialog.create ~kind:Tui_dialog.Commands ~title:"" ~title_placeholder:"" []
+    in
+    let next, act = Tui_app.open_connect_integration !st "int2" in
+    st := next;
+    dump_action act;
+    dump_connect !st;
+    s5b_mouse `Release (s5b_row_x (s5b_dialog ())) (s5b_row_y (s5b_dialog ()) 1);
+    let next, act = Tui_app.open_connect_integration !st "int2" in
+    st := next;
+    dump_action act;
+    dump_connect !st;
+    s5b_mouse `Release (s5b_row_x (s5b_dialog ())) (s5b_row_y (s5b_dialog ()) 0);
+    s5b_mouse (`Press (`Scroll `Down)) 40 12;
+    s5b_mouse `Release 0 0;
+    let next, act = Tui_app.open_connect_methods !st s5b_int2 in
+    st := next;
+    dump_action act;
+    s5b_key Tui_dialog.Enter;
+    s5b_key (Tui_dialog.Char "abc");
+    let s5b_lay = Tui_pixel.prompt_layout ~width:80 ~height:24 () in
+    s5b_mouse `Release (s5b_lay.Tui_pixel.prompt_button_x + 1)
+      s5b_lay.Tui_pixel.prompt_button_y;
+    let next, act = Tui_app.open_connect_methods !st s5b_int2 in
+    st := next;
+    dump_action act;
+    s5b_key Tui_dialog.Enter;
+    s5b_mouse `Release 0 0;
+    s5b_form_open ();
+    let s5b_form_dialog () =
+      match !st.Tui_app.connect_view with
+      | Some (Tui_app.Connect_form form) -> (
+          match Tui_app.connect_form_current form with
+          | Some field -> (
+              match Tui_app.connect_form_dialog !st form field with
+              | Some dialog -> dialog
+              | None -> s5b_dialog ())
+          | None -> s5b_dialog ())
+      | _ -> s5b_dialog ()
+    in
+    s5b_mouse `Release
+      (s5b_row_x (s5b_form_dialog ()))
+      (s5b_row_y (s5b_form_dialog ()) 1);
+    s5b_mouse `Release
+      (s5b_row_x (s5b_form_dialog ()))
+      (s5b_row_y (s5b_form_dialog ()) 0);
+    s5b_mouse (`Press (`Scroll `Down)) 40 12;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Enter;
+    s5b_key Tui_dialog.Enter;
+    st := Tui_app.set_connect_external_opened !st true;
+    s5b_key Tui_dialog.Down;
+    s5b_key Tui_dialog.Enter;
+    s5b_key (Tui_dialog.Char "5");
+    s5b_key Tui_dialog.Enter;
+    s5b_mouse `Release 14 12;
+    s5b_mouse `Release 14 9;
+    s5b_mouse `Release 14 11;
+    s5b_oauth_open ();
+    let s5b_att = s5b_attempt "att1" `Auto false in
+    st := Tui_app.set_connect_attempt !st s5b_att;
+    dump_connect !st;
+    let ( s5b_box_x,
+          _s5b_box_y,
+          _s5b_bw,
+          s5b_footer_x,
+          s5b_footer_y,
+          s5b_widths,
+          s5b_link_y,
+          _s5b_link_rows ) =
+      Tui_pixel.connect_oauth_geometry
+        ~theme:(Tui_app.tui !st).Tui.theme ~width:80 ~height:24
+        ~attempt:s5b_att
+        ~message:
+          (match !st.Tui_app.connect_view with
+           | Some (Tui_app.Connect_oauth { message; _ }) -> message
+           | _ -> "")
+    in
+    s5b_mouse `Release (s5b_footer_x + 1) s5b_footer_y;
+    s5b_mouse `Release
+      (s5b_footer_x + List.nth s5b_widths 0 + 2)
+      s5b_footer_y;
+    s5b_mouse `Release
+      (s5b_box_x + Tui_dialog.dialog_inset + 1)
+      s5b_link_y;
+    s5b_mouse `Release 0 0;
+    p "case s5b_feature";
+    p "upsell.subscribe+1 %s" (Tui_app.go_upsell_step_selected "subscribe" 1);
+    p "upsell.dismiss-1 %s" (Tui_app.go_upsell_step_selected "dismiss" (-1));
+    p "upsell.unknown+0 %s" (Tui_app.go_upsell_step_selected "unknown" 0);
+    let next, act = Tui_app.go_upsell_run !st "subscribe" in
+    st := next;
+    dump_action act;
+    p "panel.has %d" (b01 (!st.Tui_app.panel <> None));
+    p "panel.title %s"
+      (esc
+         (match !st.Tui_app.panel with
+          | Some (_, panel) -> panel.Tui_dialogs.title
+          | None -> ""));
+    let next, act = Tui_app.go_upsell_run !st "dismiss" in
+    st := next;
+    dump_action act;
+    p "dialog.has %d" (b01 (!st.Tui_app.dialog <> None));
+    let next, act = Tui_app.go_upsell_run !st "don't show again" in
+    st := next;
+    dump_action act;
+    let s5b_copy id instructions =
+      p "copy%d %s" id
+        (Tui_app.go_connect_copy_value
+           { Tui_screens.go_url = "https://go"; go_instructions = instructions })
+    in
+    s5b_copy 1 (Some "Use code ABCD-12345 now");
+    s5b_copy 2 (Some "no code here");
+    s5b_copy 3 (Some "ABC-1234 then WXYZ-98765");
+    s5b_copy 4 (Some "ABCD-123456");
+    s5b_copy 5 None;
+    let s5b_options =
+      ref
+        {
+          Tui_screens.export_format = Tui_screens.Export_markdown;
+          export_location = Tui_screens.Export_project;
+          export_thinking = true;
+          export_tools = false;
+          export_sanitize = false;
+          export_active = "";
+        }
+    in
+    p "rows.md %s" (String.concat "|" (Tui_app.export_rows !s5b_options));
+    p "legacy.md %s"
+      (String.concat "|" (Tui_app.export_legacy_order !s5b_options));
+    s5b_options := Tui_app.export_change !s5b_options "format";
+    p "rows.json %s" (String.concat "|" (Tui_app.export_rows !s5b_options));
+    p "legacy.json %s"
+      (String.concat "|" (Tui_app.export_legacy_order !s5b_options));
+    s5b_options := Tui_app.export_change !s5b_options "location";
+    s5b_options := Tui_app.export_change !s5b_options "sanitize";
+    s5b_options := Tui_app.export_change !s5b_options "thinking";
+    p "loc.temp %d"
+      (b01 (!s5b_options.Tui_screens.export_location = Tui_screens.Export_temp));
+    p "sanitize %d" (b01 !s5b_options.Tui_screens.export_sanitize);
+    p "thinking %d" (b01 !s5b_options.Tui_screens.export_thinking);
+    p "cycle.b+1 %s" (Tui_app.cycle_in [ "a"; "b"; "c" ] "b" 1);
+    p "cycle.c+1 %s" (Tui_app.cycle_in [ "a"; "b"; "c" ] "c" 1);
+    p "cycle.x+0 %s" (Tui_app.cycle_in [ "a"; "b"; "c" ] "x" 0);
+    p "cycle.empty %s" (Tui_app.cycle_in [] "z" 1);
+    let s5b_scroll vim key =
+      let next, act =
+        Tui_app.panel_scroll !st Tui_app.Highlights ~total:50
+          ~max_height:10 ~vim_keys:vim key
+      in
+      st := next;
+      act
+    in
+    dump_action (s5b_scroll true Tui_dialog.Down);
+    p "scroll %d" !st.Tui_app.screen_scroll;
+    p "panel.has %d" (b01 (!st.Tui_app.panel <> None));
+    ignore (s5b_scroll true (Tui_dialog.Char "j"));
+    p "scroll %d" !st.Tui_app.screen_scroll;
+    ignore (s5b_scroll true Tui_dialog.Page_down);
+    p "scroll %d" !st.Tui_app.screen_scroll;
+    ignore (s5b_scroll true Tui_dialog.End);
+    p "scroll %d" !st.Tui_app.screen_scroll;
+    ignore (s5b_scroll true Tui_dialog.Home);
+    p "scroll %d" !st.Tui_app.screen_scroll;
+    ignore (s5b_scroll true Tui_dialog.Up);
+    p "scroll %d" !st.Tui_app.screen_scroll;
+    ignore (s5b_scroll false (Tui_dialog.Char "j"));
+    p "scroll %d" !st.Tui_app.screen_scroll;
+    ignore (s5b_scroll true (Tui_dialog.Char "x"));
+    p "scroll %d" !st.Tui_app.screen_scroll
 

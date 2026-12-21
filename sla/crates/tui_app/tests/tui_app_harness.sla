@@ -865,6 +865,590 @@ fn h_s5a_cases(g: &TaGlobals, st: &TaState) {
     h_s5_step_input(g, st);
 }
 
+
+// ---- S5b: connect form/view step + mouse + feature steps ----
+
+fn h_dump_formx(st: &TaState) {
+    let form: &TaConnectForm = &(*st.connect_view).view.form;
+    let ans: Str = ta_s("");
+    let i: i64 = 0;
+    while i < len(form.cf_answers) {
+        if i > 0 { ans = ta_cat(ans, ta_s(",")); };
+        ans = ta_cat3(ans, ta_str_copy(form.cf_answers[i].key), ta_cat(ta_s("="), h_json_str(&form.cf_answers[i].value)));
+        i = i + 1;
+    }
+    let current: i64 = ta_connect_form_current(st, form);
+    let cur: Str = ta_s("-");
+    if current >= 0 { cur = ta_str_copy((*st.catalog).fields[current].key); };
+    h_p(ta_cat3(ta_s("formx ed="), ta_int_to_str(h_b01(form.cf_editing)), ta_cat3(ta_s(" err="), h_opt_str(form.cf_error), ta_cat3(ta_s(" multi="), h_join(&form.cf_multi, ta_s("|")), ta_cat3(ta_s(" filter="), h_esc(form.cf_filter), ta_cat3(ta_s(" opened="), ta_int_to_str(h_b01(form.cf_opened)), ta_cat3(ta_s(" opening="), ta_int_to_str(h_b01(form.cf_opening)), ta_cat3(ta_s(" ans="), ans, ta_cat3(ta_s(" done="), h_join(&form.cf_done, ta_s("|")), ta_cat(ta_s(" cur="), cur))))))))));
+}
+
+fn h_s5b_key(g: &TaGlobals, st: &TaState, key: TdKey) {
+    let cell: TaActionCell = TaActionCell { action: TaAction::TaContinue };
+    ta_step_connect_view(g, st, key, &cell);
+    h_dump_action(cell.action);
+    h_dump_connect(st);
+}
+
+fn h_s5b_mouse(g: &TaGlobals, st: &TaState, kind: TaMouseKind, x: i64, y: i64) {
+    let cell: TaActionCell = TaActionCell { action: TaAction::TaContinue };
+    ta_step_connect_mouse(g, st, kind, x, y, &cell);
+    h_dump_action(cell.action);
+    h_dump_connect(st);
+    h_kv(ta_s("footer_hover"), h_iopt(&(*st.scalars).footer_hover));
+}
+
+fn h_s5b_fdialog(st: &TaState) {
+    let form: &TaConnectForm = &(*st.connect_view).view.form;
+    let current: i64 = ta_connect_form_current(st, form);
+    if current < 0 {
+        h_p(ta_s("fdialog none"));
+        return;
+    };
+    let cell: TaDialogCell = TaDialogCell { has: false, dialog: td_state_blank() };
+    ta_connect_form_dialog_into(st, form, current, &cell);
+    if !cell.has {
+        h_p(ta_s("fdialog none"));
+        return;
+    };
+    let items: Str = ta_s("");
+    let i: i64 = 0;
+    while i < len(cell.dialog.options) {
+        if i > 0 { items = ta_cat(items, ta_s(";")); };
+        items = ta_cat3(items, ta_str_copy(cell.dialog.options[i].title), ta_cat3(ta_s(":"), h_opt_str(cell.dialog.options[i].description), ta_cat(ta_s(":"), ta_int_to_str(h_b01(cell.dialog.options[i].disabled)))));
+        i = i + 1;
+    }
+    h_p(ta_cat3(ta_s("fdialog title="), h_esc(cell.dialog.title), ta_cat3(ta_s(" sel="), ta_int_to_str(cell.dialog.selected), ta_cat3(ta_s(" filter="), h_esc(cell.dialog.filter), ta_cat(ta_s(" items="), items)))));
+}
+
+fn h_s5b_field_push(st: &TaState, key: Str, field_type: Str, title: Str) -> i64 {
+    (*st.catalog).fields.push(CnFormField { key: ta_s(""), field_type: ta_s(""), title: None, description: None, required: false, hidden: false, when_idx: Vec::new(), fmt: None, min_length: None, max_length: None, pattern: None, minimum: None, maximum: None, min_items: None, max_items: None, options_idx: Vec::new(), odesc_idx: Vec::new(), placeholder: None, custom: false, default_val: None, url: None });
+    let idx: i64 = len((*st.catalog).fields) - 1;
+    (*st.catalog).fields[idx].key = key;
+    (*st.catalog).fields[idx].field_type = field_type;
+    (*st.catalog).fields[idx].title = Some(title);
+    return idx;
+}
+
+fn h_s5b_pair(st: &TaState, first: Str, second: Str) -> i64 {
+    (*st.catalog).pairs.push(CnPair { first: first, second: second });
+    return len((*st.catalog).pairs) - 1;
+}
+
+fn h_s5b_field_bool(st: &TaState) {
+    let idx: i64 = h_s5b_field_push(st, ta_s("agree"), ta_s("boolean"), ta_s("Agree"));
+    (*st.catalog).fields[idx].required = true;
+}
+
+fn h_s5b_field_multi(st: &TaState) {
+    let idx: i64 = h_s5b_field_push(st, ta_s("tags"), ta_s("multiselect"), ta_s("Tags"));
+    (*st.catalog).fields[idx].custom = true;
+    (*st.catalog).fields[idx].min_items = Some(1);
+    (*st.catalog).fields[idx].max_items = Some(2);
+    let p1: i64 = h_s5b_pair(st, ta_s("a"), ta_s("Alpha"));
+    (*st.catalog).fields[idx].options_idx.push(p1);
+    let p2: i64 = h_s5b_pair(st, ta_s("b"), ta_s("Beta"));
+    (*st.catalog).fields[idx].options_idx.push(p2);
+    let p3: i64 = h_s5b_pair(st, ta_s("c"), ta_s("Gamma"));
+    (*st.catalog).fields[idx].options_idx.push(p3);
+}
+
+fn h_s5b_field_ext(st: &TaState) {
+    let idx: i64 = h_s5b_field_push(st, ta_s("verify"), ta_s("external"), ta_s("Verify"));
+    (*st.catalog).fields[idx].required = true;
+    (*st.catalog).fields[idx].url = Some(ta_s("https://example.com/verify"));
+    (*st.catalog).fields[idx].description = Some(ta_s("Open the link"));
+}
+
+fn h_s5b_fields1(st: &TaState) {
+    h_s5b_field_bool(st);
+    h_s5b_field_multi(st);
+    h_s5b_field_ext(st);
+}
+
+fn h_s5b_field_num(st: &TaState) {
+    let idx: i64 = h_s5b_field_push(st, ta_s("count"), ta_s("number"), ta_s("Count"));
+    (*st.catalog).fields[idx].required = true;
+    (*st.catalog).fields[idx].minimum = Some(f64_to_bits(0.0));
+    (*st.catalog).fields[idx].maximum = Some(f64_to_bits(10.0));
+}
+
+fn h_s5b_field_cust(st: &TaState) {
+    let idx: i64 = h_s5b_field_push(st, ta_s("color"), ta_s("string"), ta_s("Color"));
+    (*st.catalog).fields[idx].custom = true;
+    (*st.catalog).fields[idx].min_length = Some(2);
+    let p1: i64 = h_s5b_pair(st, ta_s("x"), ta_s("Xray"));
+    (*st.catalog).fields[idx].options_idx.push(p1);
+    let p2: i64 = h_s5b_pair(st, ta_s("y"), ta_s("Yankee"));
+    (*st.catalog).fields[idx].options_idx.push(p2);
+    let p3: i64 = h_s5b_pair(st, ta_s("x"), ta_s("Ex desc"));
+    (*st.catalog).fields[idx].odesc_idx.push(p3);
+}
+
+fn h_s5b_field_text(st: &TaState) {
+    let idx: i64 = h_s5b_field_push(st, ta_s("name"), ta_s("string"), ta_s("Name"));
+    (*st.catalog).fields[idx].required = true;
+    (*st.catalog).fields[idx].min_length = Some(3);
+}
+
+fn h_s5b_fields2(st: &TaState) {
+    h_s5b_field_num(st);
+    h_s5b_field_cust(st);
+    h_s5b_field_text(st);
+}
+
+fn h_s5b_form_open(st: &TaState) {
+    let fields: Vec<i64> = Vec::new();
+    fields.push(3);
+    fields.push(4);
+    fields.push(5);
+    fields.push(6);
+    fields.push(7);
+    fields.push(8);
+    let form: TaConnectForm = TaConnectForm {
+        cf_integration: ta_s("int2"), cf_method: ta_s("oauth1"),
+        cf_title: ta_s("OAuth One"), cf_fields: fields,
+        cf_answers: Vec::new(), cf_done: Vec::new(), cf_selected: 0,
+        cf_editing: false, cf_text: ta_s(""), cf_cursor: 0,
+        cf_error: None, cf_opened: false, cf_opening: false,
+        cf_multi: Vec::new(), cf_filter: ta_s(""),
+    };
+    ta_connect_form_init(st, &form);
+    let view: TaConnectView = ta_connect_view_new();
+    view.kind = 8;
+    view.integration = ta_s("int2");
+    view.form = form;
+    ta_set_connect_view(st, view);
+    h_dump_connect(st);
+}
+
+fn h_s5b_form(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case s5b_form"));
+    h_setup_catalog_usage(st);
+    h_s5b_fields1(st);
+    h_s5b_fields2(st);
+    h_s5b_form_open(st);
+    h_s5b_fdialog(st);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Up);
+    h_s5b_key(g, st, TdKey::Char(ta_s("n")));
+    h_s5b_fdialog(st);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_form_multi(g, st);
+}
+
+fn h_s5b_form_multi(g: &TaGlobals, st: &TaState) {
+    h_s5b_fdialog(st);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Up);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Char(ta_s("alp")));
+    h_s5b_key(g, st, TdKey::Backspace);
+    h_s5b_key(g, st, TdKey::Backspace);
+    h_s5b_key(g, st, TdKey::Backspace);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Char(ta_s("delta")));
+    h_s5b_key(g, st, TdKey::Escape);
+    h_s5b_form2(g, st);
+}
+
+fn h_s5b_form2(g: &TaGlobals, st: &TaState) {
+    h_s5b_form_open(st);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Char(ta_s("delta")));
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_form_ext(g, st);
+}
+
+fn h_s5b_form_ext(g: &TaGlobals, st: &TaState) {
+    h_s5b_fdialog(st);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Enter);
+    ta_set_connect_external_opened(st, true);
+    h_dump_connect(st);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_form_num(g, st);
+}
+
+fn h_s5b_form_num(g: &TaGlobals, st: &TaState) {
+    h_s5b_key(g, st, TdKey::Char(ta_s("abc")));
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Backspace);
+    h_s5b_key(g, st, TdKey::Backspace);
+    h_s5b_key(g, st, TdKey::Backspace);
+    h_s5b_key(g, st, TdKey::Char(ta_s("3")));
+    h_s5b_key(g, st, TdKey::Char(ta_s(".5")));
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_form_cust(g, st);
+}
+
+fn h_s5b_form_cust(g: &TaGlobals, st: &TaState) {
+    h_s5b_fdialog(st);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Char(ta_s("z")));
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Char(ta_s("z")));
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_form_text(g, st);
+}
+
+fn h_s5b_form_text(g: &TaGlobals, st: &TaState) {
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Char(ta_s("ab")));
+    h_s5b_key(g, st, TdKey::Char(ta_s("c")));
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_form3(g, st);
+}
+
+fn h_s5b_form3(g: &TaGlobals, st: &TaState) {
+    h_s5b_form_open(st);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Enter);
+    ta_set_connect_external_opened(st, true);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Char(ta_s("5")));
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_form3_cust(g, st);
+}
+
+fn h_s5b_form3_cust(g: &TaGlobals, st: &TaState) {
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Escape);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Escape);
+    h_s5b_key(g, st, TdKey::Up);
+    h_s5b_key(g, st, TdKey::Up);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Char(ta_s("abc")));
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_region(g, st);
+}
+
+fn h_s5b_region(g: &TaGlobals, st: &TaState) {
+    let idx: i64 = ta_connect_integration_idx(st, ta_s("int2"));
+    let members: Vec<i64> = cn_members(&(*st.catalog), idx);
+    let choices: Vec<CnChoice> = cn_choices(&(*st.catalog), &members);
+    h_dump_action(ta_open_connect_method(g, st, choices[1]));
+    h_dump_connect(st);
+    h_s5b_fdialog(st);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Char(ta_s("e")));
+    h_s5b_key(g, st, TdKey::Enter);
+    h_dump_action(ta_open_connect_method(g, st, choices[1]));
+    h_s5b_key(g, st, TdKey::Escape);
+}
+
+fn h_s5b_accounts(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case s5b_accounts"));
+    h_dump_action(ta_open_connect_integration(g, st, ta_s("int2")));
+    h_dump_connect(st);
+    h_s5b_key(g, st, TdKey::CtrlD);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::CtrlD);
+    h_s5b_key(g, st, TdKey::Up);
+    h_s5b_key(g, st, TdKey::CtrlD);
+    h_dump_action(ta_open_connect_integration(g, st, ta_s("int2")));
+    h_dump_connect(st);
+    h_s5b_key(g, st, TdKey::CtrlR);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::CtrlR);
+    h_s5b_key(g, st, TdKey::Char(ta_s("X")));
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_accounts2(g, st);
+}
+
+fn h_s5b_accounts2(g: &TaGlobals, st: &TaState) {
+    h_dump_action(ta_open_connect_integration(g, st, ta_s("int2")));
+    h_dump_connect(st);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Escape);
+    h_dump_action(ta_open_connect_methods(g, st, ta_connect_integration_idx(st, ta_s("int2")), None));
+    h_dump_connect(st);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Char(ta_s("x")));
+    h_s5b_key(g, st, TdKey::Escape);
+    h_s5b_key_view(g, st);
+}
+
+fn h_s5b_key_view(g: &TaGlobals, st: &TaState) {
+    h_dump_action(ta_open_connect_methods(g, st, ta_connect_integration_idx(st, ta_s("int2")), None));
+    h_dump_connect(st);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Char(ta_s("sk-123")));
+    h_s5b_key(g, st, TdKey::Left);
+    h_s5b_key(g, st, TdKey::Backspace);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_dump_action(ta_open_connect_methods(g, st, ta_connect_integration_idx(st, ta_s("int2")), None));
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Char(ta_s("  spaced  ")));
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_oauth(g, st);
+}
+
+fn h_s5b_attempt(id: Str, mode: CnAttemptMode, paste: bool) -> CnAttempt {
+    return CnAttempt { attempt_id: id, url: ta_s("https://x"), instructions: ta_s("do it"), notice: None, mode: mode, paste: paste, expires_ms: 0 };
+}
+
+fn h_s5b_oauth_open(g: &TaGlobals, st: &TaState) {
+    let idx: i64 = ta_connect_integration_idx(st, ta_s("int2"));
+    let members: Vec<i64> = cn_members(&(*st.catalog), idx);
+    let choices: Vec<CnChoice> = cn_choices(&(*st.catalog), &members);
+    h_dump_action(ta_open_connect_method_direct(st, choices[1]));
+    h_dump_connect(st);
+}
+
+fn h_s5b_oauth(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case s5b_oauth"));
+    h_s5b_oauth_open(g, st);
+    h_s5b_key(g, st, TdKey::Char(ta_s("c")));
+    ta_set_connect_attempt(st, h_s5b_attempt(ta_s("att1"), CnAttemptMode::Auto, false));
+    h_dump_connect(st);
+    h_s5b_key(g, st, TdKey::Char(ta_s("c")));
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Char(ta_s("o")));
+    (*st.screens).experiments_config.push(TscBoolPair { key: ta_s("new-designs"), value: false });
+    h_s5b_key(g, st, TdKey::Char(ta_s("o")));
+    h_s5b_key(g, st, TdKey::Enter);
+    (*st.screens).experiments_config = Vec::new();
+    h_s5b_oauth_code(g, st);
+}
+
+fn h_s5b_oauth_code(g: &TaGlobals, st: &TaState) {
+    h_s5b_oauth_open(g, st);
+    ta_set_connect_attempt(st, h_s5b_attempt(ta_s("att2"), CnAttemptMode::Code, false));
+    h_dump_connect(st);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Char(ta_s("123456")));
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_oauth_open(g, st);
+    ta_set_connect_attempt(st, h_s5b_attempt(ta_s("att3"), CnAttemptMode::Auto, true));
+    h_dump_connect(st);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Char(ta_s("code9")));
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Tab);
+    h_s5b_key(g, st, TdKey::Escape);
+}
+
+fn h_s5b_row_y(dialog: &TdState, visible_index: i64) -> i64 {
+    let lay: TdLayout = td_layout(80, 24, dialog);
+    let entries: Vec<TdEntry> = td_entries(dialog);
+    let y: i64 = lay.list_y;
+    let i: i64 = 0;
+    while i < len(entries) {
+        if entries[i].kind == 1 && entries[i].index == visible_index {
+            return y;
+        };
+        y = y + td_entry_height(&entries[i]);
+        i = i + 1;
+    }
+    return y;
+}
+
+fn h_s5b_row_x(dialog: &TdState) -> i64 {
+    let lay: TdLayout = td_layout(80, 24, dialog);
+    return lay.box_x + td_dialog_inset() + 1;
+}
+
+fn h_s5b_mouse_accounts(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case s5b_mouse"));
+    h_dump_action(ta_open_connect_integration(g, st, ta_s("int2")));
+    h_dump_connect(st);
+    let dialog: TdState = (*st.connect_view).view.dialog;
+    h_s5b_mouse(g, st, TaMouseKind::TaMouseRelease, h_s5b_row_x(&dialog), h_s5b_row_y(&dialog, 1));
+    h_dump_action(ta_open_connect_integration(g, st, ta_s("int2")));
+    h_dump_connect(st);
+    let dialog2: TdState = (*st.connect_view).view.dialog;
+    h_s5b_mouse(g, st, TaMouseKind::TaMouseRelease, h_s5b_row_x(&dialog2), h_s5b_row_y(&dialog2, 0));
+    h_s5b_mouse(g, st, TaMouseKind::TaMouseScrollDown, 40, 12);
+    h_s5b_mouse(g, st, TaMouseKind::TaMouseRelease, 0, 0);
+    h_s5b_mouse_key(g, st);
+}
+
+fn h_s5b_mouse_key(g: &TaGlobals, st: &TaState) {
+    h_dump_action(ta_open_connect_methods(g, st, ta_connect_integration_idx(st, ta_s("int2")), None));
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Char(ta_s("abc")));
+    let lay: TpPromptLayout = tp_prompt_layout(80, 24, false);
+    h_s5b_mouse(g, st, TaMouseKind::TaMouseRelease, lay.button_x + 1, lay.button_y);
+    h_dump_action(ta_open_connect_methods(g, st, ta_connect_integration_idx(st, ta_s("int2")), None));
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_mouse(g, st, TaMouseKind::TaMouseRelease, 0, 0);
+    h_s5b_mouse_form(g, st);
+}
+
+fn h_s5b_mouse_form(g: &TaGlobals, st: &TaState) {
+    h_s5b_form_open(st);
+    let cell: TaDialogCell = TaDialogCell { has: false, dialog: td_state_blank() };
+    let form: &TaConnectForm = &(*st.connect_view).view.form;
+    ta_connect_form_dialog_into(st, form, ta_connect_form_current(st, form), &cell);
+    h_s5b_mouse(g, st, TaMouseKind::TaMouseRelease, h_s5b_row_x(&cell.dialog), h_s5b_row_y(&cell.dialog, 1));
+    let cell2: TaDialogCell = TaDialogCell { has: false, dialog: td_state_blank() };
+    ta_connect_form_dialog_into(st, form, ta_connect_form_current(st, form), &cell2);
+    h_s5b_mouse(g, st, TaMouseKind::TaMouseRelease, h_s5b_row_x(&cell2.dialog), h_s5b_row_y(&cell2.dialog, 0));
+    h_s5b_mouse(g, st, TaMouseKind::TaMouseScrollDown, 40, 12);
+    h_s5b_mouse_form2(g, st);
+}
+
+fn h_s5b_mouse_form2(g: &TaGlobals, st: &TaState) {
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Enter);
+    ta_set_connect_external_opened(st, true);
+    h_s5b_key(g, st, TdKey::Down);
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_key(g, st, TdKey::Char(ta_s("5")));
+    h_s5b_key(g, st, TdKey::Enter);
+    h_s5b_mouse(g, st, TaMouseKind::TaMouseRelease, 14, 12);
+    h_s5b_mouse(g, st, TaMouseKind::TaMouseRelease, 14, 9);
+    h_s5b_mouse(g, st, TaMouseKind::TaMouseRelease, 14, 11);
+    h_s5b_mouse_oauth(g, st);
+}
+
+fn h_s5b_mouse_oauth(g: &TaGlobals, st: &TaState) {
+    h_s5b_oauth_open(g, st);
+    let attempt: CnAttempt = h_s5b_attempt(ta_s("att1"), CnAttemptMode::Auto, false);
+    ta_set_connect_attempt(st, attempt);
+    h_dump_connect(st);
+    let theme: TtTheme = ta_current_theme(st);
+    let env: TpEnv = ta_tp_env();
+    let geo: TpConnectGeometry = tp_connect_oauth_geometry(&env, &theme, 80, 24, attempt, ta_str_copy((*st.connect_view).view.text_a));
+    h_s5b_mouse(g, st, TaMouseKind::TaMouseRelease, geo.footer_x + 1, geo.footer_y);
+    h_s5b_mouse(g, st, TaMouseKind::TaMouseRelease, geo.footer_x + geo.widths[0] + 2, geo.footer_y);
+    h_s5b_mouse(g, st, TaMouseKind::TaMouseRelease, geo.box_x + td_dialog_inset() + 1, geo.link_y);
+    h_s5b_mouse(g, st, TaMouseKind::TaMouseRelease, 0, 0);
+}
+
+fn h_s5b_feature(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case s5b_feature"));
+    h_kv(ta_s("upsell.subscribe+1"), ta_go_upsell_step_selected(ta_s("subscribe"), 1));
+    h_kv(ta_s("upsell.dismiss-1"), ta_go_upsell_step_selected(ta_s("dismiss"), 0 - 1));
+    h_kv(ta_s("upsell.unknown+0"), ta_go_upsell_step_selected(ta_s("unknown"), 0));
+    let cell: TaActionCell = TaActionCell { action: TaAction::TaContinue };
+    ta_go_upsell_run(st, ta_s("subscribe"), &cell);
+    h_dump_action(cell.action);
+    h_kvi(ta_s("panel.has"), h_b01((*st.panel).has));
+    h_kv(ta_s("panel.title"), h_esc((*st.panel).panel.title));
+    let cell2: TaActionCell = TaActionCell { action: TaAction::TaContinue };
+    ta_go_upsell_run(st, ta_s("dismiss"), &cell2);
+    h_dump_action(cell2.action);
+    h_kvi(ta_s("dialog.has"), h_b01((*st.dialog).has));
+    let cell3: TaActionCell = TaActionCell { action: TaAction::TaContinue };
+    ta_go_upsell_run(st, ta_s("don't show again"), &cell3);
+    h_dump_action(cell3.action);
+    h_s5b_copy_value();
+    h_s5b_export();
+    h_s5b_scroll(g, st);
+}
+
+fn h_s5b_copy_value() {
+    let a1: TscGoUpsellAttempt = TscGoUpsellAttempt { go_url: ta_s("https://go"), go_instructions: Some(ta_s("Use code ABCD-12345 now")) };
+    h_kv(ta_s("copy1"), ta_go_connect_copy_value(&a1));
+    let a2: TscGoUpsellAttempt = TscGoUpsellAttempt { go_url: ta_s("https://go"), go_instructions: Some(ta_s("no code here")) };
+    h_kv(ta_s("copy2"), ta_go_connect_copy_value(&a2));
+    let a3: TscGoUpsellAttempt = TscGoUpsellAttempt { go_url: ta_s("https://go"), go_instructions: Some(ta_s("ABC-1234 then WXYZ-98765")) };
+    h_kv(ta_s("copy3"), ta_go_connect_copy_value(&a3));
+    let a4: TscGoUpsellAttempt = TscGoUpsellAttempt { go_url: ta_s("https://go"), go_instructions: Some(ta_s("ABCD-123456")) };
+    h_kv(ta_s("copy4"), ta_go_connect_copy_value(&a4));
+    let a5: TscGoUpsellAttempt = TscGoUpsellAttempt { go_url: ta_s("https://go"), go_instructions: None };
+    h_kv(ta_s("copy5"), ta_go_connect_copy_value(&a5));
+}
+
+fn h_s5b_export() {
+    let options: TscExportOptions = TscExportOptions {
+        export_format: TscExportFormat::TscExportMarkdown,
+        export_location: TscExportLocation::TscExportProject,
+        export_thinking: true, export_tools: false, export_sanitize: false,
+        export_active: ta_s(""),
+    };
+    let rows_md: Vec<Str> = ta_export_rows(&options);
+    h_kv(ta_s("rows.md"), h_join(&rows_md, ta_s("|")));
+    let legacy_md: Vec<Str> = ta_export_legacy_order(&options);
+    h_kv(ta_s("legacy.md"), h_join(&legacy_md, ta_s("|")));
+    ta_export_change(&options, ta_s("format"));
+    let rows_json: Vec<Str> = ta_export_rows(&options);
+    h_kv(ta_s("rows.json"), h_join(&rows_json, ta_s("|")));
+    let legacy_json: Vec<Str> = ta_export_legacy_order(&options);
+    h_kv(ta_s("legacy.json"), h_join(&legacy_json, ta_s("|")));
+    ta_export_change(&options, ta_s("location"));
+    ta_export_change(&options, ta_s("sanitize"));
+    ta_export_change(&options, ta_s("thinking"));
+    h_kvi(ta_s("loc.temp"), h_b01(match options.export_location { TscExportLocation::TscExportTemp => { true }, _ => { false } }));
+    h_kvi(ta_s("sanitize"), h_b01(options.export_sanitize));
+    h_kvi(ta_s("thinking"), h_b01(options.export_thinking));
+    let order: Vec<Str> = Vec::new();
+    order.push(ta_s("a"));
+    order.push(ta_s("b"));
+    order.push(ta_s("c"));
+    h_kv(ta_s("cycle.b+1"), ta_cycle_in(&order, ta_s("b"), 1));
+    h_kv(ta_s("cycle.c+1"), ta_cycle_in(&order, ta_s("c"), 1));
+    h_kv(ta_s("cycle.x+0"), ta_cycle_in(&order, ta_s("x"), 0));
+    let empty: Vec<Str> = Vec::new();
+    h_kv(ta_s("cycle.empty"), ta_cycle_in(&empty, ta_s("z"), 1));
+}
+
+fn h_s5b_scroll(g: &TaGlobals, st: &TaState) {
+    let cell: TaActionCell = TaActionCell { action: TaAction::TaContinue };
+    ta_panel_scroll(st, TaPanelKind::TaHighlights, 50, 10, true, TdKey::Down, &cell);
+    h_dump_action(cell.action);
+    cell.action = TaAction::TaContinue;
+    h_kvi(ta_s("scroll"), (*st.scalars).screen_scroll);
+    h_kvi(ta_s("panel.has"), h_b01((*st.panel).has));
+    ta_panel_scroll(st, TaPanelKind::TaHighlights, 50, 10, true, TdKey::Char(ta_s("j")), &cell);
+    h_kvi(ta_s("scroll"), (*st.scalars).screen_scroll);
+    ta_panel_scroll(st, TaPanelKind::TaHighlights, 50, 10, true, TdKey::PageDown, &cell);
+    h_kvi(ta_s("scroll"), (*st.scalars).screen_scroll);
+    ta_panel_scroll(st, TaPanelKind::TaHighlights, 50, 10, true, TdKey::End, &cell);
+    h_kvi(ta_s("scroll"), (*st.scalars).screen_scroll);
+    ta_panel_scroll(st, TaPanelKind::TaHighlights, 50, 10, true, TdKey::Home, &cell);
+    h_kvi(ta_s("scroll"), (*st.scalars).screen_scroll);
+    ta_panel_scroll(st, TaPanelKind::TaHighlights, 50, 10, true, TdKey::Up, &cell);
+    h_kvi(ta_s("scroll"), (*st.scalars).screen_scroll);
+    ta_panel_scroll(st, TaPanelKind::TaHighlights, 50, 10, false, TdKey::Char(ta_s("j")), &cell);
+    h_kvi(ta_s("scroll"), (*st.scalars).screen_scroll);
+    ta_panel_scroll(st, TaPanelKind::TaHighlights, 50, 10, true, TdKey::Char(ta_s("x")), &cell);
+    h_kvi(ta_s("scroll"), (*st.scalars).screen_scroll);
+}
+
+fn h_s5b_cases(g: &TaGlobals, st: &TaState) {
+    h_s5b_form(g, st);
+    h_s5b_accounts(g, st);
+    h_s5b_mouse_accounts(g, st);
+    h_s5b_feature(g, st);
+}
+
 fn main() {
     let g: TaGlobals = ta_globals_new(ta_host_empty());
     let st: TaState = h_setup(&g);
@@ -887,6 +1471,7 @@ fn main() {
     h_s4b_cases(&g, &st);
     h_s4c_cases(&g, &st);
     h_s5a_cases(&g, &st);
+    h_s5b_cases(&g, &st);
 }
 
 fn h_setup(g: &TaGlobals) -> TaState {
@@ -2059,15 +2644,15 @@ fn h_dump_connect(st: &TaState) {
     if !(*st.connect_view).has { h_p(ta_s("connect none")); return; };
     let view: TaConnectView = (*st.connect_view).view;
     if view.kind == 0 {
-        h_p(ta_cat3(ta_s("connect accounts "), view.integration, ta_cat3(ta_s(" del="), h_opt_str(view.deleting), ta_cat3(ta_s(" items="), ta_int_to_str(len(td_visible_options(&view.dialog))), ta_cat(ta_s(" title="), h_esc(view.dialog.title))))));
+        h_p(ta_cat3(ta_s("connect accounts "), view.integration, ta_cat3(ta_s(" del="), h_opt_str(view.deleting), ta_cat3(ta_s(" items="), ta_int_to_str(len(td_visible_options(&view.dialog))), ta_cat3(ta_s(" sel="), ta_connect_selected_value(&view.dialog), ta_cat(ta_s(" title="), h_esc(view.dialog.title)))))));
         return;
     };
     if view.kind == 1 {
-        h_p(ta_cat3(ta_s("connect methods "), view.integration, ta_cat3(ta_s(" items="), ta_int_to_str(len(td_visible_options(&view.dialog))), ta_cat(ta_s(" title="), h_esc(view.dialog.title)))));
+        h_p(ta_cat3(ta_s("connect methods "), view.integration, ta_cat3(ta_s(" items="), ta_int_to_str(len(td_visible_options(&view.dialog))), ta_cat3(ta_s(" sel="), ta_connect_selected_value(&view.dialog), ta_cat(ta_s(" title="), h_esc(view.dialog.title))))));
         return;
     };
     if view.kind == 2 {
-        h_p(ta_cat3(ta_s("connect key "), view.prompt.cp_integration, ta_cat3(ta_s(" title="), h_esc(view.prompt.cp_title), ta_cat(ta_s(" err="), h_opt_str(view.prompt.cp_error)))));
+        h_p(ta_cat3(ta_s("connect key "), view.prompt.cp_integration, ta_cat3(ta_s(" title="), h_esc(view.prompt.cp_title), ta_cat3(ta_s(" err="), h_opt_str(view.prompt.cp_error), ta_cat3(ta_s(" text="), h_esc(view.prompt.cp_text), ta_cat(ta_s(" cur="), ta_int_to_str(view.prompt.cp_cursor)))))));
         return;
     };
     if view.kind == 3 {
@@ -2085,7 +2670,7 @@ fn h_dump_connect(st: &TaState) {
             Some(a) => { att = ta_str_copy(a.attempt_id); },
             None => {}
         };
-        h_p(ta_cat3(ta_s("connect oauth_code "), view.prompt.cp_integration, ta_cat3(ta_s(" title="), h_esc(view.prompt.cp_title), ta_cat(ta_s(" att="), att))));
+        h_p(ta_cat3(ta_s("connect oauth_code "), view.prompt.cp_integration, ta_cat3(ta_s(" title="), h_esc(view.prompt.cp_title), ta_cat3(ta_s(" att="), att, ta_cat3(ta_s(" text="), h_esc(view.prompt.cp_text), ta_cat(ta_s(" cur="), ta_int_to_str(view.prompt.cp_cursor)))))));
         return;
     };
     if view.kind == 5 {
@@ -2094,15 +2679,20 @@ fn h_dump_connect(st: &TaState) {
             Some(a) => { att = ta_str_copy(a.attempt_id); },
             None => {}
         };
-        h_p(ta_cat3(ta_s("connect oauth_paste "), view.prompt.cp_integration, ta_cat3(ta_s(" title="), h_esc(view.prompt.cp_title), ta_cat(ta_s(" att="), att))));
+        h_p(ta_cat3(ta_s("connect oauth_paste "), view.prompt.cp_integration, ta_cat3(ta_s(" title="), h_esc(view.prompt.cp_title), ta_cat3(ta_s(" att="), att, ta_cat3(ta_s(" text="), h_esc(view.prompt.cp_text), ta_cat(ta_s(" cur="), ta_int_to_str(view.prompt.cp_cursor)))))));
         return;
     };
     if view.kind == 6 {
         h_p(ta_cat3(ta_s("connect command "), view.integration, ta_cat3(ta_s(" title="), h_esc(view.title), ta_cat3(ta_s(" out="), h_esc(view.text_a), ta_cat(ta_s(" msg="), h_esc(view.text_b))))));
         return;
     };
+    if view.kind == 7 {
+        h_p(ta_cat3(ta_s("connect rename "), view.integration, ta_cat3(ta_s(" cred="), view.text_a, ta_cat3(ta_s(" text="), h_esc(view.text_b), ta_cat(ta_s(" cur="), ta_int_to_str(view.cursor))))));
+        return;
+    };
     if view.kind == 8 {
         h_p(ta_cat3(ta_s("connect form "), view.form.cf_integration, ta_cat3(ta_s(" "), view.form.cf_method, ta_cat3(ta_s(" title="), h_esc(view.form.cf_title), ta_cat3(ta_s(" fields="), ta_int_to_str(len(view.form.cf_fields)), ta_cat3(ta_s(" sel="), ta_int_to_str(view.form.cf_selected), ta_cat3(ta_s(" text="), h_esc(view.form.cf_text), ta_cat(ta_s(" cur="), ta_int_to_str(view.form.cf_cursor)))))))));
+        h_dump_formx(st);
         return;
     };
     h_p(ta_s("connect other"));
@@ -2292,6 +2882,17 @@ fn h_json_str(v: &JsonT) -> Str {
         JsonT::JString(s) => { ta_cat3(ta_s("\""), ta_str_copy(s), ta_s("\"")) },
         JsonT::JBool(b) => { h_bool_str(b) },
         JsonT::JNull => { ta_s("null") },
+        JsonT::JNumber(s) => { ta_str_copy(s) },
+        JsonT::JArray(items) => {
+            let out: Str = ta_s("[");
+            let i: i64 = 0;
+            while i < len(items) {
+                if i > 0 { out = ta_cat(out, ta_s(",")); };
+                out = ta_cat(out, h_json_str(&items[i]));
+                i = i + 1;
+            }
+            ta_cat(out, ta_s("]"))
+        },
         _ => { ta_s("?") }
     };
 }

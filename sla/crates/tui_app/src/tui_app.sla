@@ -52,11 +52,10 @@
 @import "../../global_paths/src/global_paths.sla";
 @import "../../auth_models/src/auth_models.sla";
 @import "connect_local.sla";
+@import "tui_pixel_local.sla";
 @import "../../worktree/src/worktree.sla";
 @import "../../qr/src/qr.sla";
 
-extern "C" fn sa_math_exp(x: f64) -> f64;
-extern "C" fn sa_math_log(x: f64) -> f64;
 
 // ---- local mirrors of connect / mini_service / worktree /
 // auth_login data types used by the state scaffolding. The full
@@ -16251,3 +16250,1831 @@ fn ta_step_input_submit(g: &TaGlobals, st: &TaState, text: Str, mode: TiMode, ce
     }
 }
 
+
+// ---- S5b: connect form/view step + mouse + feature dialog steps ----
+
+enum TaMouseKind {
+    TaMouseDrag,
+    TaMousePressLeft,
+    TaMouseRelease,
+    TaMouseScrollUp,
+    TaMouseScrollDown,
+    TaMouseOther,
+}
+
+fn ta_td_is_escape(key: TdKey) -> bool {
+    return match key {
+        TdKey::Escape => { true },
+        TdKey::CtrlC => { true },
+        _ => { false }
+    };
+}
+
+fn ta_td_is_up(key: TdKey) -> bool {
+    return match key {
+        TdKey::Up => { true },
+        TdKey::CtrlP => { true },
+        _ => { false }
+    };
+}
+
+fn ta_td_is_down(key: TdKey) -> bool {
+    return match key {
+        TdKey::Down => { true },
+        TdKey::CtrlN => { true },
+        _ => { false }
+    };
+}
+
+fn ta_connect_prompt_edit(prompt: &TaConnectPrompt, key: TdKey) -> bool {
+    let text: Str = ta_str_copy(prompt.cp_text);
+    let cursor: i64 = prompt.cp_cursor;
+    if cursor < 0 { cursor = 0; };
+    if cursor > text.len { cursor = text.len; };
+    match key {
+        TdKey::Backspace => {
+            let before: Str = td_drop_last_char(ta_sub(text, 0, cursor));
+            prompt.cp_text = ta_cat(before, ta_sub(text, cursor, text.len - cursor));
+            prompt.cp_cursor = before.len;
+            return true;
+        },
+        TdKey::Left => {
+            let before: Str = td_drop_last_char(ta_sub(text, 0, cursor));
+            prompt.cp_cursor = before.len;
+            return true;
+        },
+        TdKey::Right => {
+            let rest: Str = ta_sub(text, cursor, text.len - cursor);
+            let step: i64 = 0;
+            if rest.len > 0 {
+                let head: Str = tul_truncate_width(rest, 1);
+                if head.len == 0 { step = 1; } else { step = head.len; };
+            };
+            prompt.cp_cursor = cursor + step;
+            return true;
+        },
+        TdKey::Home => { prompt.cp_cursor = 0; return true; },
+        TdKey::End => { prompt.cp_cursor = text.len; return true; },
+        TdKey::Char(chars) => {
+            prompt.cp_text = ta_cat3(ta_sub(text, 0, cursor), chars, ta_sub(text, cursor, text.len - cursor));
+            prompt.cp_cursor = cursor + chars.len;
+            return true;
+        },
+        _ => { return false; }
+    }
+    return false;
+}
+
+fn ta_form_field_label(st: &TaState, field_idx: i64) -> Str {
+    let field: CnFormField = (*st.catalog).fields[field_idx];
+    match field.title {
+        Some(title) => {
+            if title.len > 0 { return title; };
+        },
+        None => {}
+    };
+    if ta_eq(field.field_type, ta_s("external")) {
+        return match field.url {
+            Some(url) => { url },
+            None => { ta_str_copy(field.key) }
+        };
+    };
+    return ta_str_copy(field.key);
+}
+
+fn ta_form_filter_indices(titles: &Vec<Str>, filter: Str) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    if filter.len == 0 {
+        let i: i64 = 0;
+        while i < len(titles) { out.push(i); i = i + 1; }
+        return out;
+    };
+    let keys: Vec<Vec<FzKeyOpt>> = Vec::new();
+    let boost: Vec<bool> = Vec::new();
+    let i: i64 = 0;
+    while i < len(titles) {
+        let row: Vec<FzKeyOpt> = Vec::new();
+        row.push(fz_key(ta_str_copy(titles[i])));
+        keys.push(row);
+        boost.push(false);
+        i = i + 1;
+    }
+    return ti_fuzzy_go(0.0, len(titles), &keys, filter, &boost);
+}
+
+fn ta_form_options(st: &TaState, field_idx: i64) -> Vec<CnPair> {
+    let out: Vec<CnPair> = Vec::new();
+    let field: CnFormField = (*st.catalog).fields[field_idx];
+    let i: i64 = 0;
+    while i < len(field.options_idx) {
+        out.push((*st.catalog).pairs[field.options_idx[i]]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_form_option_desc(st: &TaState, field_idx: i64, value: Str) -> Option<Str> {
+    let field: CnFormField = (*st.catalog).fields[field_idx];
+    let i: i64 = 0;
+    while i < len(field.odesc_idx) {
+        let pair: CnPair = (*st.catalog).pairs[field.odesc_idx[i]];
+        if ta_eq(pair.first, value) { return Some(ta_str_copy(pair.second)); };
+        i = i + 1;
+    }
+    return None;
+}
+
+fn ta_form_visible_indices(form: &TaConnectForm, titles: &Vec<Str>) -> Vec<i64> {
+    return ta_form_filter_indices(titles, ta_str_copy(form.cf_filter));
+}
+
+fn ta_form_selected_index(form: &TaConnectForm, visible: &Vec<i64>) -> i64 {
+    if form.cf_selected >= 0 && form.cf_selected < len(visible) {
+        return visible[form.cf_selected];
+    };
+    return 0 - 1;
+}
+
+fn ta_form_move(form: &TaConnectForm, count: i64, delta: i64) {
+    if count == 0 {
+        form.cf_selected = 0;
+        return;
+    };
+    let next: i64 = form.cf_selected + delta;
+    next = next % count;
+    if next < 0 { next = next + count; };
+    form.cf_selected = next;
+}
+
+fn ta_form_filter_key(form: &TaConnectForm, key: TdKey) -> bool {
+    match key {
+        TdKey::Char(text) => {
+            form.cf_filter = ta_cat(ta_str_copy(form.cf_filter), text);
+            form.cf_selected = 0;
+            return true;
+        },
+        TdKey::Backspace => {
+            form.cf_filter = td_drop_last_char(ta_str_copy(form.cf_filter));
+            form.cf_selected = 0;
+            return true;
+        },
+        _ => { return false; }
+    }
+    return false;
+}
+
+fn ta_form_prompt_of(form: &TaConnectForm) -> TaConnectPrompt {
+    return TaConnectPrompt {
+        cp_integration: ta_str_copy(form.cf_integration),
+        cp_title: ta_str_copy(form.cf_title),
+        cp_error: ta_opt_str_copy(&form.cf_error),
+        cp_text: ta_str_copy(form.cf_text),
+        cp_cursor: form.cf_cursor,
+    };
+}
+
+fn ta_form_text_value(field_type: Str, text: Str) -> JsonT {
+    if ta_eq(field_type, ta_s("number")) || ta_eq(field_type, ta_s("integer")) {
+        let parsed: CnParse = cn_float_of_string(text);
+        if parsed.ok { return JsonT::JNumber(text); };
+        return JsonT::JString(text);
+    };
+    return JsonT::JString(text);
+}
+
+fn ta_form_prompt_value(st: &TaState, field_idx: i64, raw_text: Str) -> Option<JsonT> {
+    let field: CnFormField = (*st.catalog).fields[field_idx];
+    let text: Str = ta_trim(raw_text);
+    if text.len == 0 && !field.required { return None; };
+    return Some(ta_form_text_value(ta_str_copy(field.field_type), text));
+}
+
+fn ta_form_refresh_error(st: &TaState, form: &TaConnectForm, field_idx: i64, value: Option<JsonT>) {
+    let err_opt: Option<Str> = ta_opt_str_copy(&form.cf_error);
+    match err_opt {
+        Some(_) => {
+            match cn_form_validate_value(&(*st.catalog), field_idx, value) {
+                None => { form.cf_error = None; },
+                Some(_) => {}
+            };
+        },
+        None => {}
+    };
+}
+
+fn ta_answers_rev_copy(form: &TaConnectForm, answers: &Vec<TaAnswerPair>) {
+    let i: i64 = len(form.cf_answers) - 1;
+    while i >= 0 {
+        answers.push(form.cf_answers[i]);
+        i = i - 1;
+    }
+}
+
+fn ta_answers_push_default(st: &TaState, answers: &Vec<TaAnswerPair>, field_idx: i64) {
+    match (*st.catalog).fields[field_idx].default_val {
+        Some(v) => {
+            answers.push(TaAnswerPair { key: ta_str_copy((*st.catalog).fields[field_idx].key), value: v });
+        },
+        None => {}
+    };
+}
+
+fn ta_connect_finish_answers(st: &TaState, form: &TaConnectForm) -> Vec<TaAnswerPair> {
+    let fields: Vec<JsonTField> = ta_answers_fields(&form.cf_answers);
+    let plan: Vec<CnFormPlanItem> = cn_form_plan(&(*st.catalog), &form.cf_fields, &fields);
+    let answers: Vec<TaAnswerPair> = Vec::new();
+    ta_answers_rev_copy(form, &answers);
+    let j: i64 = 0;
+    while j < len(plan) {
+        match plan[j] {
+            CnFormPlanItem::Default(field_idx) => {
+                ta_answers_push_default(st, &answers, field_idx);
+            },
+            CnFormPlanItem::Ask(_) => {}
+        };
+        j = j + 1;
+    }
+    return answers;
+}
+
+fn ta_connect_finish_choice(st: &TaState, form: &TaConnectForm) -> Option<CnChoice> {
+    let integration_idx: i64 = ta_connect_integration_idx(st, ta_str_copy(form.cf_integration));
+    if integration_idx < 0 { return None; };
+    let members: Vec<i64> = cn_members(&(*st.catalog), integration_idx);
+    let choices: Vec<CnChoice> = cn_choices(&(*st.catalog), &members);
+    let k: i64 = 0;
+    while k < len(choices) {
+        if ta_eq(cn_method_value(&choices[k].meth), form.cf_method) {
+            return Some(choices[k]);
+        };
+        k = k + 1;
+    }
+    return None;
+}
+
+fn ta_act_form_answer(cell: &TaActionCell, integration: Str, method: Str, answers: Vec<TaAnswerPair>) {
+    cell.action = TaAction::TaConnectFormAnswer(integration, method, answers);
+}
+
+fn ta_connect_form_finish(g: &TaGlobals, st: &TaState, form: &TaConnectForm, cell: &TaActionCell) {
+    let answers: Vec<TaAnswerPair> = ta_connect_finish_answers(st, form);
+    match ta_connect_finish_choice(st, form) {
+        None => {
+            ta_close_connect(st);
+            ta_act_set_0(cell, 0, ta_s(""));
+        },
+        Some(choice) => {
+            let integration: Str = ta_str_copy(form.cf_integration);
+            let method: Str = ta_str_copy(form.cf_method);
+            let direct: TaAction = ta_open_connect_method_direct(st, choice);
+            ta_act_form_answer(cell, integration, method, answers);
+        }
+    };
+}
+
+fn ta_answer_push(answers: &Vec<TaAnswerPair>, pair: TaAnswerPair) {
+    answers.push(pair);
+}
+
+fn ta_form_cons_answer(form: &TaConnectForm, key: Str, value: JsonT) {
+    let answers: Vec<TaAnswerPair> = Vec::new();
+    ta_answer_push(&answers, TaAnswerPair { key: key, value: value });
+    let i: i64 = 0;
+    while i < len(form.cf_answers) {
+        ta_answer_push(&answers, form.cf_answers[i]);
+        i = i + 1;
+    }
+    form.cf_answers = answers;
+}
+
+fn ta_form_cons_done(form: &TaConnectForm, key: Str) {
+    let done: Vec<Str> = Vec::new();
+    done.push(key);
+    let i: i64 = 0;
+    while i < len(form.cf_done) {
+        done.push(ta_str_copy(form.cf_done[i]));
+        i = i + 1;
+    }
+    form.cf_done = done;
+}
+
+fn ta_connect_form_answer(g: &TaGlobals, st: &TaState, form: &TaConnectForm, value: Option<JsonT>, cell: &TaActionCell) {
+    let current: i64 = ta_connect_form_current(st, form);
+    if current < 0 {
+        ta_connect_form_finish(g, st, form, cell);
+        return;
+    };
+    let key: Str = ta_str_copy((*st.catalog).fields[current].key);
+    match value {
+        Some(v) => {
+            ta_form_cons_answer(form, ta_str_copy(key), v);
+        },
+        None => {}
+    };
+    ta_form_cons_done(form, key);
+    ta_connect_form_init(st, form);
+    if ta_connect_form_current(st, form) < 0 {
+        ta_connect_form_finish(g, st, form, cell);
+        return;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_form_choice_options(st: &TaState, field_idx: i64) -> Vec<CnPair> {
+    let out: Vec<CnPair> = Vec::new();
+    let field: CnFormField = (*st.catalog).fields[field_idx];
+    if ta_eq(field.field_type, ta_s("boolean")) {
+        let opts: Vec<CnBoolOpt> = cn_boolean_options(field.default_val);
+        let i: i64 = 0;
+        while i < len(opts) {
+            out.push(CnPair { first: ta_str_copy(opts[i].label), second: ta_s("") });
+            i = i + 1;
+        }
+        return out;
+    };
+    let pairs: Vec<CnPair> = ta_form_options(st, field_idx);
+    let i: i64 = 0;
+    while i < len(pairs) {
+        out.push(CnPair { first: ta_str_copy(pairs[i].second), second: ta_str_copy(pairs[i].first) });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_form_choice_value(st: &TaState, field_idx: i64, index: i64) -> JsonT {
+    let field: CnFormField = (*st.catalog).fields[field_idx];
+    if ta_eq(field.field_type, ta_s("boolean")) {
+        let opts: Vec<CnBoolOpt> = cn_boolean_options(field.default_val);
+        return JsonT::JBool(opts[index].value);
+    };
+    let pairs: Vec<CnPair> = ta_form_options(st, field_idx);
+    return JsonT::JString(ta_str_copy(pairs[index].first));
+}
+
+fn ta_form_titles(st: &TaState, field_idx: i64, form: &TaConnectForm) -> Vec<Str> {
+    let titles: Vec<Str> = Vec::new();
+    let field: CnFormField = (*st.catalog).fields[field_idx];
+    if ta_eq(field.field_type, ta_s("multiselect")) {
+        let pairs: Vec<CnPair> = ta_form_options(st, field_idx);
+        let i: i64 = 0;
+        while i < len(pairs) { titles.push(ta_str_copy(pairs[i].second)); i = i + 1; }
+        if field.custom { titles.push(cn_type_your_own_title()); };
+        titles.push(cn_continue_title());
+        return titles;
+    };
+    if ta_eq(field.field_type, ta_s("external")) {
+        titles.push(cn_open_link_title(form.cf_opened));
+        titles.push(cn_i_finished_title());
+        return titles;
+    };
+    let options: Vec<CnPair> = ta_form_choice_options(st, field_idx);
+    let i: i64 = 0;
+    while i < len(options) { titles.push(ta_str_copy(options[i].first)); i = i + 1; }
+    if field.custom { titles.push(cn_type_your_own_title()); };
+    if !field.required { titles.push(cn_skip_title()); };
+    return titles;
+}
+
+fn ta_step_form_choice_edit(g: &TaGlobals, st: &TaState, form: &TaConnectForm, field_idx: i64, key: TdKey, cell: &TaActionCell) {
+    match key {
+        TdKey::Enter => {
+            let text: Str = ta_trim(ta_str_copy(form.cf_text));
+            let value: Option<JsonT> = None;
+            if text.len > 0 { value = Some(JsonT::JString(text)); };
+            match cn_form_validate_value(&(*st.catalog), field_idx, value) {
+                Some(error) => {
+                    form.cf_error = Some(error);
+                    ta_act_set_0(cell, 0, ta_s(""));
+                },
+                None => { ta_connect_form_answer(g, st, form, value, cell); }
+            };
+            return;
+        },
+        _ => {}
+    };
+    let prompt: TaConnectPrompt = ta_form_prompt_of(form);
+    if ta_connect_prompt_edit(&prompt, key) {
+        let text: Str = ta_trim(ta_str_copy(prompt.cp_text));
+        let value: Option<JsonT> = None;
+        if text.len > 0 { value = Some(JsonT::JString(text)); };
+        ta_form_refresh_error(st, form, field_idx, value);
+        form.cf_text = ta_str_copy(prompt.cp_text);
+        form.cf_cursor = prompt.cp_cursor;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_step_form_choice(g: &TaGlobals, st: &TaState, form: &TaConnectForm, field_idx: i64, key: TdKey, cell: &TaActionCell) {
+    let field: CnFormField = (*st.catalog).fields[field_idx];
+    let options: Vec<CnPair> = ta_form_choice_options(st, field_idx);
+    let titles: Vec<Str> = ta_form_titles(st, field_idx, form);
+    let visible: Vec<i64> = ta_form_visible_indices(form, &titles);
+    let count: i64 = len(visible);
+    let selected_index: i64 = ta_form_selected_index(form, &visible);
+    if form.cf_editing {
+        ta_step_form_choice_edit(g, st, form, field_idx, key, cell);
+        return;
+    };
+    if ta_td_is_up(key) {
+        ta_form_move(form, count, 0 - 1);
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    if ta_td_is_down(key) {
+        ta_form_move(form, count, 1);
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    match key {
+        TdKey::Enter => {
+            if selected_index >= 0 && selected_index < len(options) {
+                ta_connect_form_answer(g, st, form, Some(ta_form_choice_value(st, field_idx, selected_index)), cell);
+                return;
+            };
+            if field.custom && selected_index == len(options) {
+                form.cf_editing = true;
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            };
+            if selected_index >= 0 {
+                ta_connect_form_answer(g, st, form, None, cell);
+                return;
+            };
+            ta_act_set_0(cell, 0, ta_s(""));
+            return;
+        },
+        _ => {}
+    };
+    let used: bool = ta_form_filter_key(form, key);
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_form_multi_value(form: &TaConnectForm) -> JsonT {
+    let items: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(form.cf_multi) {
+        items.push(JsonT::JString(ta_str_copy(form.cf_multi[i])));
+        i = i + 1;
+    }
+    return JsonT::JArray(items);
+}
+
+fn ta_form_multi_toggle(form: &TaConnectForm, value: Str) {
+    if ta_str_in(&form.cf_multi, value) {
+        let out: Vec<Str> = Vec::new();
+        let i: i64 = 0;
+        while i < len(form.cf_multi) {
+            if !ta_eq(form.cf_multi[i], value) { out.push(ta_str_copy(form.cf_multi[i])); };
+            i = i + 1;
+        }
+        form.cf_multi = out;
+        return;
+    };
+    form.cf_multi.push(ta_str_copy(value));
+}
+
+fn ta_step_form_multi_edit(st: &TaState, form: &TaConnectForm, key: TdKey, cell: &TaActionCell) {
+    match key {
+        TdKey::Enter => {
+            if form.cf_text.len == 0 {
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            };
+            if !ta_str_in(&form.cf_multi, form.cf_text) {
+                form.cf_multi.push(ta_str_copy(form.cf_text));
+            };
+            form.cf_editing = false;
+            form.cf_text = ta_s("");
+            form.cf_cursor = 0;
+            ta_act_set_0(cell, 0, ta_s(""));
+            return;
+        },
+        _ => {}
+    };
+    let prompt: TaConnectPrompt = ta_form_prompt_of(form);
+    if ta_connect_prompt_edit(&prompt, key) {
+        form.cf_text = ta_str_copy(prompt.cp_text);
+        form.cf_cursor = prompt.cp_cursor;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_step_form_multi(g: &TaGlobals, st: &TaState, form: &TaConnectForm, field_idx: i64, key: TdKey, cell: &TaActionCell) {
+    let field: CnFormField = (*st.catalog).fields[field_idx];
+    let options: Vec<CnPair> = ta_form_options(st, field_idx);
+    let titles: Vec<Str> = ta_form_titles(st, field_idx, form);
+    let visible: Vec<i64> = ta_form_visible_indices(form, &titles);
+    let count: i64 = len(visible);
+    let selected_index: i64 = ta_form_selected_index(form, &visible);
+    if form.cf_editing {
+        ta_step_form_multi_edit(st, form, key, cell);
+        return;
+    };
+    if ta_td_is_up(key) {
+        ta_form_move(form, count, 0 - 1);
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    if ta_td_is_down(key) {
+        ta_form_move(form, count, 1);
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    match key {
+        TdKey::Enter => {
+            if selected_index >= 0 && selected_index < len(options) {
+                let value: Str = ta_str_copy(options[selected_index].first);
+                let capped: bool = false;
+                if !ta_str_in(&form.cf_multi, value) {
+                    match field.max_items {
+                        Some(max) => {
+                            if len(form.cf_multi) >= max { capped = true; };
+                        },
+                        None => {}
+                    };
+                };
+                if !capped { ta_form_multi_toggle(form, value); };
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            };
+            if field.custom && selected_index == len(options) {
+                form.cf_editing = true;
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            };
+            if selected_index < 0 {
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            };
+            let value: JsonT = ta_form_multi_value(form);
+            match cn_form_validate_value(&(*st.catalog), field_idx, Some(value)) {
+                Some(_) => { ta_act_set_0(cell, 0, ta_s("")); },
+                None => { ta_connect_form_answer(g, st, form, Some(ta_form_multi_value(form)), cell); }
+            };
+            return;
+        },
+        _ => {}
+    };
+    let used: bool = ta_form_filter_key(form, key);
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_act_connect_open(cell: &TaActionCell, url: Str) {
+    cell.action = TaAction::TaConnectOauthOpen(url);
+}
+
+fn ta_step_form_external(g: &TaGlobals, st: &TaState, form: &TaConnectForm, field_idx: i64, key: TdKey, cell: &TaActionCell) {
+    let field: CnFormField = (*st.catalog).fields[field_idx];
+    let titles: Vec<Str> = ta_form_titles(st, field_idx, form);
+    let visible: Vec<i64> = ta_form_visible_indices(form, &titles);
+    let count: i64 = len(visible);
+    let selected_index: i64 = ta_form_selected_index(form, &visible);
+    if form.cf_opening {
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    if ta_td_is_up(key) {
+        ta_form_move(form, count, 0 - 1);
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    if ta_td_is_down(key) {
+        ta_form_move(form, count, 1);
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    match key {
+        TdKey::Enter => {
+            if selected_index == 0 {
+                form.cf_opening = true;
+                let url: Str = match field.url {
+                    Some(u) => { ta_str_copy(u) },
+                    None => { ta_s("") }
+                };
+                ta_act_connect_open(cell, url);
+                return;
+            };
+            if selected_index == 1 && form.cf_opened {
+                ta_connect_form_answer(g, st, form, Some(JsonT::JBool(true)), cell);
+                return;
+            };
+            ta_act_set_0(cell, 0, ta_s(""));
+            return;
+        },
+        _ => {}
+    };
+    let used: bool = ta_form_filter_key(form, key);
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_step_form_text(g: &TaGlobals, st: &TaState, form: &TaConnectForm, field_idx: i64, key: TdKey, cell: &TaActionCell) {
+    match key {
+        TdKey::Enter => {
+            let value: Option<JsonT> = ta_form_prompt_value(st, field_idx, ta_str_copy(form.cf_text));
+            match cn_form_validate_value(&(*st.catalog), field_idx, value) {
+                Some(error) => {
+                    form.cf_error = Some(error);
+                    ta_act_set_0(cell, 0, ta_s(""));
+                },
+                None => { ta_connect_form_answer(g, st, form, value, cell); }
+            };
+            return;
+        },
+        _ => {}
+    };
+    let prompt: TaConnectPrompt = ta_form_prompt_of(form);
+    if ta_connect_prompt_edit(&prompt, key) {
+        let value: Option<JsonT> = ta_form_prompt_value(st, field_idx, ta_str_copy(prompt.cp_text));
+        ta_form_refresh_error(st, form, field_idx, value);
+        form.cf_text = ta_str_copy(prompt.cp_text);
+        form.cf_cursor = prompt.cp_cursor;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_step_connect_form(g: &TaGlobals, st: &TaState, key: TdKey, cell: &TaActionCell) {
+    let form: &TaConnectForm = &(*st.connect_view).view.form;
+    let current: i64 = ta_connect_form_current(st, form);
+    if current < 0 {
+        ta_connect_form_finish(g, st, form, cell);
+        return;
+    };
+    let field: CnFormField = (*st.catalog).fields[current];
+    if ta_td_is_escape(key) {
+        if form.cf_editing && ta_eq(field.field_type, ta_s("multiselect")) {
+            ta_close_connect(st);
+        } else if form.cf_editing {
+            form.cf_editing = false;
+        } else {
+            ta_close_connect(st);
+        };
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    if ta_eq(field.field_type, ta_s("boolean"))
+        || (ta_eq(field.field_type, ta_s("string")) && len(field.options_idx) > 0) {
+        ta_step_form_choice(g, st, form, current, key, cell);
+        return;
+    };
+    if ta_eq(field.field_type, ta_s("multiselect")) {
+        ta_step_form_multi(g, st, form, current, key, cell);
+        return;
+    };
+    if ta_eq(field.field_type, ta_s("external")) {
+        ta_step_form_external(g, st, form, current, key, cell);
+        return;
+    };
+    ta_step_form_text(g, st, form, current, key, cell);
+}
+
+fn ta_nul_str(s: Str) -> Str {
+    let bytes: Vec<u8> = Vec::new();
+    bytes.push(0);
+    let i: i64 = 0;
+    while i < s.len {
+        bytes.push(str_byte(s, i) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(bytes);
+}
+
+fn ta_form_item(value: Str, title: Str, description: Option<Str>, disabled: bool) -> TdItem {
+    let item: TdItem = td_item_new(value, title);
+    item.description = description;
+    item.disabled = disabled;
+    return item;
+}
+
+fn ta_form_dialog_build(st: &TaState, form: &TaConnectForm, title: Str, options: Vec<TdItem>) -> TdState {
+    let theme: TtTheme = ta_current_theme(st);
+    let tui: TlTui = ta_tui(st);
+    let dialog: TdState = td_create(TdKind::Commands, title, ta_s("Search"), options, None);
+    dialog.theme = td_theme_view_of(&theme);
+    dialog.color_enabled = tui.color_enabled;
+    dialog.selected = form.cf_selected;
+    dialog.filter = ta_str_copy(form.cf_filter);
+    return dialog;
+}
+
+fn ta_form_dialog_bool_items(st: &TaState, field_idx: i64, options: &Vec<TdItem>) {
+    let field: CnFormField = (*st.catalog).fields[field_idx];
+    let opts: Vec<CnBoolOpt> = cn_boolean_options(field.default_val);
+    let i: i64 = 0;
+    while i < len(opts) {
+        let value: Str = ta_s("false");
+        if opts[i].value { value = ta_s("true"); };
+        options.push(ta_form_item(value, ta_str_copy(opts[i].label), None, false));
+        i = i + 1;
+    }
+}
+
+fn ta_form_dialog_str_items(st: &TaState, field_idx: i64, options: &Vec<TdItem>) {
+    let pairs: Vec<CnPair> = ta_form_options(st, field_idx);
+    let i: i64 = 0;
+    while i < len(pairs) {
+        options.push(ta_form_item(ta_str_copy(pairs[i].first), ta_str_copy(pairs[i].second), ta_form_option_desc(st, field_idx, ta_str_copy(pairs[i].first)), false));
+        i = i + 1;
+    }
+}
+
+fn ta_form_dialog_choice(st: &TaState, form: &TaConnectForm, field_idx: i64) -> TdState {
+    let field: CnFormField = (*st.catalog).fields[field_idx];
+    let options: Vec<TdItem> = Vec::new();
+    if ta_eq(field.field_type, ta_s("boolean")) {
+        ta_form_dialog_bool_items(st, field_idx, &options);
+    } else {
+        ta_form_dialog_str_items(st, field_idx, &options);
+    };
+    if !field.required {
+        options.push(ta_form_item(ta_s(""), cn_skip_title(), None, false));
+    };
+    return ta_form_dialog_build(st, form, ta_form_field_label(st, field_idx), options);
+}
+
+fn ta_form_dialog_multi_items(st: &TaState, form: &TaConnectForm, field_idx: i64, options: &Vec<TdItem>) {
+    let field: CnFormField = (*st.catalog).fields[field_idx];
+    let pairs: Vec<CnPair> = ta_form_options(st, field_idx);
+    let i: i64 = 0;
+    while i < len(pairs) {
+        let value: Str = ta_str_copy(pairs[i].first);
+        let mark: Str = ta_s(" ");
+        if ta_str_in(&form.cf_multi, value) { mark = ta_s("x"); };
+        let title: Str = ta_cat3(ta_s("["), mark, ta_cat3(ta_s("] "), ta_str_copy(pairs[i].second), ta_s("")));
+        let disabled: bool = false;
+        if !ta_str_in(&form.cf_multi, value) {
+            match field.max_items {
+                Some(max) => {
+                    if len(form.cf_multi) >= max { disabled = true; };
+                },
+                None => {}
+            };
+        };
+        options.push(ta_form_item(value, title, ta_form_option_desc(st, field_idx, ta_str_copy(pairs[i].first)), disabled));
+        i = i + 1;
+    }
+}
+
+fn ta_form_dialog_multi(st: &TaState, form: &TaConnectForm, field_idx: i64) -> TdState {
+    let field: CnFormField = (*st.catalog).fields[field_idx];
+    let invalid: Option<Str> = cn_form_validate_value(&(*st.catalog), field_idx, Some(ta_form_multi_value(form)));
+    let options: Vec<TdItem> = Vec::new();
+    ta_form_dialog_multi_items(st, form, field_idx, &options);
+    if field.custom {
+        options.push(ta_form_item(ta_nul_str(ta_s("custom")), cn_type_your_own_title(), None, false));
+    };
+    let invalid_some: bool = match invalid {
+        Some(_) => { true },
+        None => { false }
+    };
+    options.push(ta_form_item(ta_nul_str(ta_s("continue")), cn_continue_title(), invalid, invalid_some));
+    return ta_form_dialog_build(st, form, ta_form_field_label(st, field_idx), options);
+}
+
+fn ta_form_dialog_external(st: &TaState, form: &TaConnectForm, field_idx: i64) -> TdState {
+    let field: CnFormField = (*st.catalog).fields[field_idx];
+    let options: Vec<TdItem> = Vec::new();
+    options.push(ta_form_item(ta_s("open"), cn_open_link_title(form.cf_opened), ta_opt_str_copy(&field.url), false));
+    options.push(ta_form_item(ta_s("finished"), cn_i_finished_title(), ta_opt_str_copy(&field.description), !form.cf_opened));
+    return ta_form_dialog_build(st, form, ta_form_field_label(st, field_idx), options);
+}
+
+struct TaDialogCell {
+    has: bool,
+    dialog: TdState,
+}
+
+fn ta_connect_form_dialog_kind(st: &TaState, form: &TaConnectForm, field_idx: i64) -> i64 {
+    let field: CnFormField = (*st.catalog).fields[field_idx];
+    if (ta_eq(field.field_type, ta_s("boolean"))
+        || (ta_eq(field.field_type, ta_s("string")) && len(field.options_idx) > 0))
+        && !(field.custom && ta_eq(field.field_type, ta_s("string"))) {
+        return 0;
+    };
+    if ta_eq(field.field_type, ta_s("multiselect")) && !form.cf_editing {
+        return 1;
+    };
+    if ta_eq(field.field_type, ta_s("external")) {
+        return 2;
+    };
+    return 0 - 1;
+}
+
+fn ta_connect_form_dialog_into(st: &TaState, form: &TaConnectForm, field_idx: i64, cell: &TaDialogCell) {
+    let kind: i64 = ta_connect_form_dialog_kind(st, form, field_idx);
+    if kind == 0 {
+        cell.has = true;
+        cell.dialog = ta_form_dialog_choice(st, form, field_idx);
+        return;
+    };
+    if kind == 1 {
+        cell.has = true;
+        cell.dialog = ta_form_dialog_multi(st, form, field_idx);
+        return;
+    };
+    if kind == 2 {
+        cell.has = true;
+        cell.dialog = ta_form_dialog_external(st, form, field_idx);
+        return;
+    };
+    cell.has = false;
+}
+
+fn ta_connect_selected_value(dialog: &TdState) -> Str {
+    let selected: Option<TdItem> = td_selected_option(dialog);
+    return match selected {
+        Some(item) => { ta_str_copy(item.value) },
+        None => { ta_s("add") }
+    };
+}
+
+fn ta_connect_account_find(st: &TaState, integration_idx: i64, credential_id: Str) -> Option<CnAccount> {
+    let members: Vec<i64> = cn_members(&(*st.catalog), integration_idx);
+    let accounts: Vec<CnAccount> = cn_accounts(&(*st.catalog), &members);
+    let i: i64 = 0;
+    while i < len(accounts) {
+        if ta_eq(accounts[i].credential_id, credential_id) {
+            return Some(accounts[i]);
+        };
+        i = i + 1;
+    }
+    return None;
+}
+
+fn ta_connect_accounts_refresh(st: &TaState, integration_idx: i64, deleting: Option<Str>, selected: Str) {
+    if integration_idx < 0 {
+        ta_close_connect(st);
+        return;
+    };
+    let members: Vec<i64> = cn_members(&(*st.catalog), integration_idx);
+    let choices: Vec<CnChoice> = cn_choices(&(*st.catalog), &members);
+    let theme: TtTheme = ta_current_theme(st);
+    let tui: TlTui = ta_tui(st);
+    let d: CnDialog = cn_accounts_dialog(&(*st.catalog), &members, &choices, ta_new_designs(st), deleting, Some(selected), Some(ta_theme_copy(&theme)), Some(tui.color_enabled));
+    let view: TaConnectView = ta_connect_view_new();
+    view.kind = 0;
+    view.integration = ta_str_copy((*st.catalog).integrations[integration_idx].id);
+    view.dialog = ta_td_of_cn(&d, &theme);
+    view.deleting = deleting;
+    ta_set_connect_view(st, view);
+}
+
+fn ta_act_connect_delete(cell: &TaActionCell, credential_id: Str) {
+    cell.action = TaAction::TaConnectAccountDelete(credential_id);
+}
+
+fn ta_act_connect_activate(cell: &TaActionCell, credential_id: Str) {
+    cell.action = TaAction::TaConnectAccountActivate(credential_id);
+}
+
+fn ta_step_connect_accounts_ctrl_r(st: &TaState, integration_idx: i64, selected: Str, cell: &TaActionCell) {
+    let identity: Option<Str> = None;
+    let label: Str = ta_s("");
+    match ta_connect_account_find(st, integration_idx, ta_str_copy(selected)) {
+        Some(account) => {
+            identity = ta_opt_str_copy(&account.identity);
+            label = ta_str_copy(account.label);
+        },
+        None => {}
+    };
+    let has_identity: bool = match identity {
+        Some(_) => { true },
+        None => { false }
+    };
+    if ta_eq(selected, ta_s("add")) || has_identity {
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    let view: TaConnectView = ta_connect_view_new();
+    view.kind = 7;
+    view.integration = ta_str_copy((*st.connect_view).view.integration);
+    view.text_a = ta_str_copy(selected);
+    view.text_b = ta_str_copy(label);
+    view.cursor = label.len;
+    ta_set_connect_view(st, view);
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_step_connect_accounts_select(g: &TaGlobals, st: &TaState, integration_idx: i64, value: Str, cell: &TaActionCell) {
+    if ta_eq(value, ta_s("add")) {
+        if integration_idx < 0 {
+            ta_close_connect(st);
+            ta_act_set_0(cell, 0, ta_s(""));
+            return;
+        };
+        cell.action = ta_open_connect_methods(g, st, integration_idx, None);
+        return;
+    };
+    match ta_connect_account_find(st, integration_idx, ta_str_copy(value)) {
+        None => { ta_act_set_0(cell, 0, ta_s("")); },
+        Some(account) => {
+            match cn_account_select(&account) {
+                CnAccountAction::OpenStatusUrl(url) => { ta_act_connect_open(cell, url); },
+                CnAccountAction::Reconnect(member_id) => {
+                    if integration_idx < 0 {
+                        ta_act_set_0(cell, 0, ta_s(""));
+                        return;
+                    };
+                    let members: Vec<i64> = cn_members(&(*st.catalog), integration_idx);
+                    let all: Vec<CnChoice> = cn_choices(&(*st.catalog), &members);
+                    let choices: Vec<CnChoice> = Vec::new();
+                    let i: i64 = 0;
+                    while i < len(all) {
+                        if ta_eq(all[i].integration_id, member_id) { choices.push(all[i]); };
+                        i = i + 1;
+                    }
+                    cell.action = ta_open_connect_methods(g, st, integration_idx, Some(choices));
+                },
+                CnAccountAction::Activate(credential_id) => { ta_act_connect_activate(cell, credential_id); },
+                CnAccountAction::AlreadyActive => { ta_act_set_0(cell, 0, ta_s("")); }
+            };
+        }
+    };
+}
+
+fn ta_step_connect_accounts(g: &TaGlobals, st: &TaState, key: TdKey, cell: &TaActionCell) {
+    let integration_idx: i64 = ta_connect_integration_idx(st, ta_str_copy((*st.connect_view).view.integration));
+    let selected: Str = ta_connect_selected_value(&(*st.connect_view).view.dialog);
+    match key {
+        TdKey::CtrlR => {
+            ta_step_connect_accounts_ctrl_r(st, integration_idx, selected, cell);
+            return;
+        },
+        TdKey::CtrlD => {
+            if ta_eq(selected, ta_s("add")) {
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            };
+            let deleting: Option<Str> = ta_opt_str_copy(&(*st.connect_view).view.deleting);
+            let same: bool = match deleting {
+                Some(d) => { ta_eq(d, selected) },
+                None => { false }
+            };
+            if !same {
+                ta_connect_accounts_refresh(st, integration_idx, Some(ta_str_copy(selected)), ta_str_copy(selected));
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            };
+            ta_connect_accounts_refresh(st, integration_idx, None, ta_s("add"));
+            ta_act_connect_delete(cell, selected);
+            return;
+        },
+        _ => {}
+    };
+    let result: TdStepResult = td_step(&(*st.connect_view).view.dialog, key);
+    match result.action {
+        TdAction::Close => {
+            ta_close_connect(st);
+            ta_act_set_0(cell, 0, ta_s(""));
+        },
+        TdAction::Select(value) => {
+            ta_step_connect_accounts_select(g, st, integration_idx, value, cell);
+        },
+        TdAction::Continue => {
+            let next_selected: Str = match td_selected_option(&result.state) {
+                Some(item) => { ta_str_copy(item.value) },
+                None => { ta_str_copy(selected) }
+            };
+            ta_connect_accounts_refresh(st, integration_idx, None, next_selected);
+            ta_act_set_0(cell, 0, ta_s(""));
+        }
+    };
+}
+
+fn ta_step_connect_methods(g: &TaGlobals, st: &TaState, key: TdKey, cell: &TaActionCell) {
+    let integration_idx: i64 = ta_connect_integration_idx(st, ta_str_copy((*st.connect_view).view.integration));
+    let result: TdStepResult = td_step(&(*st.connect_view).view.dialog, key);
+    match result.action {
+        TdAction::Close => {
+            ta_close_connect(st);
+            ta_act_set_0(cell, 0, ta_s(""));
+        },
+        TdAction::Select(value) => {
+            if integration_idx < 0 {
+                ta_close_connect(st);
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            };
+            let members: Vec<i64> = cn_members(&(*st.catalog), integration_idx);
+            let choices: Vec<CnChoice> = cn_choices(&(*st.catalog), &members);
+            let found: i64 = 0 - 1;
+            let i: i64 = 0;
+            while i < len(choices) && found < 0 {
+                let key_value: Str = ta_cat3(ta_str_copy(choices[i].integration_id), ta_s("\n"), cn_method_value(&choices[i].meth));
+                if ta_eq(key_value, value) { found = i; };
+                i = i + 1;
+            }
+            if found < 0 {
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            };
+            cell.action = ta_open_connect_method(g, st, choices[found]);
+        },
+        TdAction::Continue => {
+            (*st.connect_view).view.dialog = result.state;
+            ta_act_set_0(cell, 0, ta_s(""));
+        }
+    };
+}
+
+fn ta_act_connect_key_submit(cell: &TaActionCell, integration: Str, key_value: Str) {
+    cell.action = TaAction::TaConnectKeySubmit(integration, key_value);
+}
+
+fn ta_act_connect_copy(cell: &TaActionCell, value: Str) {
+    cell.action = TaAction::TaConnectOauthCopy(value);
+}
+
+fn ta_act_connect_complete(cell: &TaActionCell, integration: Str, code: Str) {
+    cell.action = TaAction::TaConnectOauthComplete(integration, code);
+}
+
+fn ta_act_connect_rename(cell: &TaActionCell, credential_id: Str, label: Str) {
+    cell.action = TaAction::TaConnectAccountRename(credential_id, label);
+}
+
+fn ta_step_connect_key(st: &TaState, key: TdKey, cell: &TaActionCell) {
+    match key {
+        TdKey::Enter => {
+            match cn_key_submit(ta_str_copy((*st.connect_view).view.prompt.cp_text)) {
+                Some(key_value) => {
+                    ta_act_connect_key_submit(cell, ta_str_copy((*st.connect_view).view.prompt.cp_integration), key_value);
+                },
+                None => { ta_act_set_0(cell, 0, ta_s("")); }
+            };
+            return;
+        },
+        _ => {}
+    };
+    let prompt: TaConnectPrompt = (*st.connect_view).view.prompt;
+    let changed: bool = ta_connect_prompt_edit(&prompt, key);
+    if changed {
+        (*st.connect_view).view.prompt = prompt;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_step_connect_oauth(st: &TaState, key: TdKey, cell: &TaActionCell) {
+    let attempt: Option<CnAttempt> = (*st.connect_view).view.attempt;
+    match key {
+        TdKey::Enter => {
+            if ta_new_designs(st) {
+                match attempt {
+                    Some(a) => { ta_act_connect_open(cell, ta_str_copy(a.url)); return; },
+                    None => {}
+                };
+            };
+        },
+        TdKey::Char(text) => {
+            if ta_eq(text, ta_s("o")) && !ta_new_designs(st) {
+                match attempt {
+                    Some(a) => { ta_act_connect_open(cell, ta_str_copy(a.url)); return; },
+                    None => {}
+                };
+            };
+            if ta_eq(text, ta_s("c")) {
+                match attempt {
+                    Some(a) => { ta_act_connect_copy(cell, cn_copy_value(&a)); return; },
+                    None => {}
+                };
+            };
+        },
+        _ => {}
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_step_connect_oauth_code(st: &TaState, key: TdKey, cell: &TaActionCell) {
+    match key {
+        TdKey::Enter => {
+            match cn_code_submit(ta_str_copy((*st.connect_view).view.prompt.cp_text)) {
+                Some(code) => {
+                    ta_act_connect_complete(cell, ta_str_copy((*st.connect_view).view.prompt.cp_integration), code);
+                },
+                None => { ta_act_set_0(cell, 0, ta_s("")); }
+            };
+            return;
+        },
+        _ => {}
+    };
+    let prompt: TaConnectPrompt = (*st.connect_view).view.prompt;
+    let changed: bool = ta_connect_prompt_edit(&prompt, key);
+    if changed {
+        (*st.connect_view).view.prompt = prompt;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_step_connect_oauth_paste(st: &TaState, key: TdKey, cell: &TaActionCell) {
+    match key {
+        TdKey::Tab => {
+            match (*st.connect_view).view.attempt {
+                Some(a) => { ta_act_connect_copy(cell, ta_str_copy(a.url)); },
+                None => { ta_act_set_0(cell, 0, ta_s("")); }
+            };
+            return;
+        },
+        TdKey::Enter => {
+            match cn_paste_submit(ta_str_copy((*st.connect_view).view.prompt.cp_text)) {
+                CnPasteSubmit::Open => {
+                    match (*st.connect_view).view.attempt {
+                        Some(a) => { ta_act_connect_open(cell, ta_str_copy(a.url)); },
+                        None => { ta_act_set_0(cell, 0, ta_s("")); }
+                    };
+                },
+                CnPasteSubmit::Complete(code) => {
+                    ta_act_connect_complete(cell, ta_str_copy((*st.connect_view).view.prompt.cp_integration), code);
+                }
+            };
+            return;
+        },
+        _ => {}
+    };
+    let prompt: TaConnectPrompt = (*st.connect_view).view.prompt;
+    let changed: bool = ta_connect_prompt_edit(&prompt, key);
+    if changed {
+        (*st.connect_view).view.prompt = prompt;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_step_connect_rename(st: &TaState, key: TdKey, cell: &TaActionCell) {
+    match key {
+        TdKey::Enter => {
+            match cn_rename_label(ta_str_copy((*st.connect_view).view.text_b)) {
+                Some(label) => {
+                    let credential_id: Str = ta_str_copy((*st.connect_view).view.text_a);
+                    ta_close_connect(st);
+                    ta_act_connect_rename(cell, credential_id, label);
+                },
+                None => { ta_act_set_0(cell, 0, ta_s("")); }
+            };
+            return;
+        },
+        _ => {}
+    };
+    let prompt: TaConnectPrompt = TaConnectPrompt {
+        cp_integration: ta_str_copy((*st.connect_view).view.integration),
+        cp_title: cn_rename_title(),
+        cp_error: None,
+        cp_text: ta_str_copy((*st.connect_view).view.text_b),
+        cp_cursor: (*st.connect_view).view.cursor,
+    };
+    if ta_connect_prompt_edit(&prompt, key) {
+        (*st.connect_view).view.text_b = ta_str_copy(prompt.cp_text);
+        (*st.connect_view).view.cursor = prompt.cp_cursor;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_step_connect_view(g: &TaGlobals, st: &TaState, key: TdKey, cell: &TaActionCell) {
+    if !(*st.connect_view).has {
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    let kind: i64 = (*st.connect_view).view.kind;
+    if kind == 8 {
+        ta_step_connect_form(g, st, key, cell);
+        return;
+    };
+    if ta_td_is_escape(key) {
+        ta_close_connect(st);
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    if kind == 0 {
+        ta_step_connect_accounts(g, st, key, cell);
+        return;
+    };
+    if kind == 1 {
+        ta_step_connect_methods(g, st, key, cell);
+        return;
+    };
+    if kind == 2 {
+        ta_step_connect_key(st, key, cell);
+        return;
+    };
+    if kind == 3 {
+        ta_step_connect_oauth(st, key, cell);
+        return;
+    };
+    if kind == 4 {
+        ta_step_connect_oauth_code(st, key, cell);
+        return;
+    };
+    if kind == 5 {
+        ta_step_connect_oauth_paste(st, key, cell);
+        return;
+    };
+    if kind == 7 {
+        ta_step_connect_rename(st, key, cell);
+        return;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_mouse_td_kind(kind: TaMouseKind) -> Option<TdMouseKind> {
+    return match kind {
+        TaMouseKind::TaMouseDrag => { Some(TdMouseKind::Move) },
+        TaMouseKind::TaMousePressLeft => { Some(TdMouseKind::Down) },
+        TaMouseKind::TaMouseRelease => { Some(TdMouseKind::Up) },
+        _ => { None }
+    };
+}
+
+fn ta_mouse_is_release(kind: TaMouseKind) -> bool {
+    return match kind {
+        TaMouseKind::TaMouseRelease => { true },
+        _ => { false }
+    };
+}
+
+fn ta_mouse_scroll_delta(g: &TaGlobals, st: &TaState, kind: TaMouseKind) -> Option<i64> {
+    match kind {
+        TaMouseKind::TaMouseScrollDown => {
+            let result: TaScrollResult = ta_scroll_step(st, ta_now_sec(g), true);
+            return Some(result.delta);
+        },
+        TaMouseKind::TaMouseScrollUp => {
+            let result: TaScrollResult = ta_scroll_step(st, ta_now_sec(g), false);
+            return Some(result.delta);
+        },
+        _ => { return None; }
+    }
+    return None;
+}
+
+fn ta_connect_box_x(width: i64, bw: i64) -> i64 {
+    let x: i64 = (width - bw) / 2;
+    if x < 0 { return 0; };
+    return x;
+}
+
+fn ta_connect_box_y(height: i64) -> i64 {
+    return (height + 3) / 4;
+}
+
+fn ta_connect_backdrop_close(kind: TaMouseKind, x: i64, y: i64, box_x: i64, box_y: i64, bw: i64) -> bool {
+    if !ta_mouse_is_release(kind) { return false; };
+    let inset: i64 = td_dialog_inset();
+    if x < box_x || x >= box_x + bw || y < box_y { return true; };
+    if y == box_y + 1 && x >= box_x + bw - inset - 3 && x < box_x + bw - inset { return true; };
+    return false;
+}
+
+fn ta_connect_wrap_lines(inner: i64, text: Str) -> i64 {
+    let width: i64 = inner;
+    if width < 1 { width = 1; };
+    return td_wrap_line_count(width, text);
+}
+
+fn ta_description_height(parts: &Vec<i64>) -> i64 {
+    if len(parts) == 0 { return 0; };
+    let total: i64 = 0;
+    let i: i64 = 0;
+    while i < len(parts) {
+        total = total + parts[i];
+        i = i + 1;
+    }
+    return total + len(parts) - 1 + 1;
+}
+
+fn ta_connect_prompt_mouse(g: &TaGlobals, st: &TaState, kind: TaMouseKind, x: i64, y: i64, parts: &Vec<i64>, backdrop: bool, cell: &TaActionCell) {
+    let lay: TpPromptLayout = tp_prompt_layout(ta_width(st), ta_height(st), false);
+    let button_y: i64 = lay.button_y + ta_description_height(parts);
+    if ta_mouse_is_release(kind) && y == button_y && x >= lay.button_x && x < lay.button_x + lay.button_width {
+        ta_step_connect_view(g, st, TdKey::Enter, cell);
+        return;
+    };
+    if backdrop {
+        ta_close_connect(st);
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_step_connect_mouse_dialog(g: &TaGlobals, st: &TaState, kind: TaMouseKind, x: i64, y: i64, scroll_delta: Option<i64>, cell: &TaActionCell) {
+    let w: i64 = ta_width(st);
+    let h: i64 = ta_height(st);
+    (*st.scalars).footer_hover = td_footer_action_at(w, h, &(*st.connect_view).view.dialog, x, y);
+    match scroll_delta {
+        Some(delta) => {
+            (*st.connect_view).view.dialog = td_move(&(*st.connect_view).view.dialog, delta);
+            ta_act_set_0(cell, 0, ta_s(""));
+            return;
+        },
+        None => {}
+    };
+    let mouse_kind: Option<TdMouseKind> = ta_mouse_td_kind(kind);
+    match mouse_kind {
+        None => {
+            ta_act_set_0(cell, 0, ta_s(""));
+            return;
+        },
+        Some(mk) => {
+            let result: TdMouseResult = td_mouse_step(w, h, &(*st.connect_view).view.dialog, mk, x, y);
+            (*st.connect_view).view.dialog = result.state;
+            match result.action {
+                TdMouseAction::MContinue => { ta_act_set_0(cell, 0, ta_s("")); },
+                TdMouseAction::MClose => {
+                    ta_close_connect(st);
+                    ta_act_set_0(cell, 0, ta_s(""));
+                },
+                TdMouseAction::MSelect(_) => {
+                    ta_step_connect_view(g, st, TdKey::Enter, cell);
+                },
+                TdMouseAction::MFooter(index) => {
+                    ta_step_connect_mouse_footer(g, st, index, cell);
+                }
+            };
+        }
+    };
+}
+
+fn ta_step_connect_mouse_footer(g: &TaGlobals, st: &TaState, index: i64, cell: &TaActionCell) {
+    if index >= 0 && index < len((*st.connect_view).view.dialog.footer_actions) {
+        let key: Str = ta_str_copy((*st.connect_view).view.dialog.footer_actions[index].b);
+        if ta_eq(key, ta_s("ctrl+r")) {
+            ta_step_connect_view(g, st, TdKey::CtrlR, cell);
+            return;
+        };
+        if ta_eq(key, ta_s("ctrl+d")) {
+            ta_step_connect_view(g, st, TdKey::CtrlD, cell);
+            return;
+        };
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_tp_env() -> TpEnv {
+    return tp_env_new();
+}
+
+fn ta_step_connect_mouse_oauth(st: &TaState, kind: TaMouseKind, x: i64, y: i64, backdrop: bool, cell: &TaActionCell) {
+    let attempt_opt: Option<CnAttempt> = (*st.connect_view).view.attempt;
+    match attempt_opt {
+        None => {
+            if backdrop { ta_close_connect(st); };
+            ta_act_set_0(cell, 0, ta_s(""));
+            return;
+        },
+        Some(attempt) => {
+            let theme: TtTheme = ta_current_theme(st);
+            let env: TpEnv = ta_tp_env();
+            let w: i64 = ta_width(st);
+            let h: i64 = ta_height(st);
+            let message: Str = ta_str_copy((*st.connect_view).view.text_a);
+            let footer_hover: Option<i64> = tp_connect_oauth_footer_at(&env, &theme, w, h, attempt, ta_str_copy(message), x, y);
+            (*st.scalars).footer_hover = footer_hover;
+            if !ta_mouse_is_release(kind) {
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            };
+            match footer_hover {
+                Some(idx) => {
+                    if idx == 0 {
+                        ta_act_connect_copy(cell, cn_copy_value(&attempt));
+                    } else {
+                        ta_act_connect_open(cell, ta_str_copy(attempt.url));
+                    };
+                    return;
+                },
+                None => {}
+            };
+            if tp_connect_oauth_link_at(&env, &theme, w, h, attempt, message, x, y) {
+                ta_act_connect_open(cell, ta_str_copy(attempt.url));
+                return;
+            };
+            if backdrop { ta_close_connect(st); };
+            ta_act_set_0(cell, 0, ta_s(""));
+        }
+    };
+}
+
+fn ta_step_connect_mouse_form_dialog(g: &TaGlobals, st: &TaState, kind: TaMouseKind, x: i64, y: i64, scroll_delta: Option<i64>, dialog: TdState, cell: &TaActionCell) {
+    let w: i64 = ta_width(st);
+    let h: i64 = ta_height(st);
+    (*st.scalars).footer_hover = td_footer_action_at(w, h, &dialog, x, y);
+    match scroll_delta {
+        Some(delta) => {
+            let count: i64 = len(td_visible_options(&dialog));
+            let selected: i64 = (*st.connect_view).view.form.cf_selected + delta;
+            if selected > count - 1 { selected = count - 1; };
+            if selected < 0 { selected = 0; };
+            (*st.connect_view).view.form.cf_selected = selected;
+            ta_act_set_0(cell, 0, ta_s(""));
+            return;
+        },
+        None => {}
+    };
+    let mouse_kind: Option<TdMouseKind> = ta_mouse_td_kind(kind);
+    match mouse_kind {
+        None => { ta_act_set_0(cell, 0, ta_s("")); },
+        Some(mk) => {
+            let result: TdMouseResult = td_mouse_step(w, h, &dialog, mk, x, y);
+            (*st.connect_view).view.form.cf_selected = result.state.selected;
+            match result.action {
+                TdMouseAction::MContinue => { ta_act_set_0(cell, 0, ta_s("")); },
+                TdMouseAction::MClose => {
+                    ta_close_connect(st);
+                    ta_act_set_0(cell, 0, ta_s(""));
+                },
+                TdMouseAction::MSelect(_) => {
+                    ta_step_connect_form(g, st, TdKey::Enter, cell);
+                },
+                TdMouseAction::MFooter(_) => { ta_act_set_0(cell, 0, ta_s("")); }
+            };
+        }
+    };
+}
+
+fn ta_form_row_at(st: &TaState, field_idx: i64, x: i64, y: i64, box_x: i64, box_y: i64, bw: i64, inner: i64) -> Option<i64> {
+    let field: CnFormField = (*st.catalog).fields[field_idx];
+    let rows: Vec<CnPair> = ta_form_options(st, field_idx);
+    let inset: i64 = td_dialog_inset();
+    if x < box_x + inset || x >= box_x + bw - inset { return None; };
+    let body_y: i64 = box_y + 3;
+    match field.description {
+        Some(text) => { body_y = body_y + ta_connect_wrap_lines(inner, ta_str_copy(text)) + 1; },
+        None => {}
+    };
+    let custom_y: i64 = body_y;
+    if len(rows) > 0 {
+        custom_y = body_y + 2 * (len(rows) - 1) + 1;
+    };
+    if y >= body_y && y < custom_y && (y - body_y) % 2 == 0 {
+        return Some((y - body_y) / 2);
+    };
+    if y == custom_y { return Some(len(rows)); };
+    if !field.required && y == custom_y + 1 { return Some(len(rows) + 1); };
+    return None;
+}
+
+fn ta_step_connect_mouse_form_rows(g: &TaGlobals, st: &TaState, kind: TaMouseKind, x: i64, y: i64, field_idx: i64, box_x: i64, box_y: i64, bw: i64, inner: i64, backdrop: bool, cell: &TaActionCell) {
+    let field: CnFormField = (*st.catalog).fields[field_idx];
+    let rows: Vec<CnPair> = ta_form_options(st, field_idx);
+    let row_at: Option<i64> = ta_form_row_at(st, field_idx, x, y, box_x, box_y, bw, inner);
+    let is_press: bool = match kind {
+        TaMouseKind::TaMouseDrag => { true },
+        TaMouseKind::TaMousePressLeft => { true },
+        _ => { false }
+    };
+    if is_press {
+        match row_at {
+            Some(index) => {
+                (*st.connect_view).view.form.cf_selected = index;
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            },
+            None => {}
+        };
+    };
+    if ta_mouse_is_release(kind) {
+        match row_at {
+            Some(index) => {
+                (*st.connect_view).view.form.cf_selected = index;
+                if (*st.connect_view).view.form.cf_editing {
+                    if index == len(rows) {
+                        ta_step_connect_form(g, st, TdKey::Enter, cell);
+                    } else {
+                        (*st.connect_view).view.form.cf_editing = false;
+                        ta_act_set_0(cell, 0, ta_s(""));
+                    };
+                } else {
+                    ta_step_connect_form(g, st, TdKey::Enter, cell);
+                };
+                return;
+            },
+            None => {}
+        };
+    };
+    if backdrop {
+        if (*st.connect_view).view.form.cf_editing {
+            (*st.connect_view).view.form.cf_editing = false;
+        } else {
+            ta_close_connect(st);
+        };
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_step_connect_mouse_form(g: &TaGlobals, st: &TaState, kind: TaMouseKind, x: i64, y: i64, scroll_delta: Option<i64>, box_x: i64, box_y: i64, bw: i64, inner: i64, backdrop: bool, cell: &TaActionCell) {
+    let form: &TaConnectForm = &(*st.connect_view).view.form;
+    if form.cf_opening {
+        if backdrop { ta_close_connect(st); };
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    let current: i64 = ta_connect_form_current(st, form);
+    if current < 0 {
+        if backdrop { ta_close_connect(st); };
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    let dialog_cell: TaDialogCell = TaDialogCell { has: false, dialog: td_state_blank() };
+    ta_connect_form_dialog_into(st, form, current, &dialog_cell);
+    if dialog_cell.has {
+        ta_step_connect_mouse_form_dialog(g, st, kind, x, y, scroll_delta, dialog_cell.dialog, cell);
+        return;
+    };
+    let field: CnFormField = (*st.catalog).fields[current];
+    if ta_eq(field.field_type, ta_s("string")) && len(field.options_idx) > 0 && field.custom {
+        ta_step_connect_mouse_form_rows(g, st, kind, x, y, current, box_x, box_y, bw, inner, backdrop, cell);
+        return;
+    };
+    let parts: Vec<i64> = Vec::new();
+    match field.description {
+        Some(text) => { parts.push(ta_connect_wrap_lines(inner, ta_str_copy(text))); },
+        None => {}
+    };
+    let err_opt: Option<Str> = ta_opt_str_copy(&form.cf_error);
+    match err_opt {
+        Some(error) => { parts.push(ta_connect_wrap_lines(inner, ta_str_copy(error))); },
+        None => {}
+    };
+    ta_connect_prompt_mouse(g, st, kind, x, y, &parts, backdrop, cell);
+}
+
+fn ta_step_connect_mouse(g: &TaGlobals, st: &TaState, kind: TaMouseKind, x: i64, y: i64, cell: &TaActionCell) {
+    if !(*st.connect_view).has {
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    let w: i64 = ta_width(st);
+    let h: i64 = ta_height(st);
+    let scroll_delta: Option<i64> = ta_mouse_scroll_delta(g, st, kind);
+    let bw: i64 = tp_box_width(w, TpSize::Medium);
+    let box_x: i64 = ta_connect_box_x(w, bw);
+    let box_y: i64 = ta_connect_box_y(h);
+    let inner: i64 = bw - 2 * td_dialog_inset();
+    if inner < 0 { inner = 0; };
+    let backdrop: bool = ta_connect_backdrop_close(kind, x, y, box_x, box_y, bw);
+    let view_kind: i64 = (*st.connect_view).view.kind;
+    if view_kind == 0 || view_kind == 1 {
+        ta_step_connect_mouse_dialog(g, st, kind, x, y, scroll_delta, cell);
+        return;
+    };
+    if view_kind == 2 {
+        let parts: Vec<i64> = Vec::new();
+        let err_opt: Option<Str> = ta_opt_str_copy(&(*st.connect_view).view.prompt.cp_error);
+        match err_opt {
+            Some(error) => { parts.push(ta_connect_wrap_lines(inner, ta_str_copy(error))); },
+            None => {}
+        };
+        ta_connect_prompt_mouse(g, st, kind, x, y, &parts, backdrop, cell);
+        return;
+    };
+    if view_kind == 4 || view_kind == 5 {
+        let parts: Vec<i64> = Vec::new();
+        match (*st.connect_view).view.attempt {
+            Some(attempt) => {
+                parts.push(ta_connect_wrap_lines(inner, ta_str_copy(attempt.instructions)));
+                match attempt.notice {
+                    Some(notice) => { parts.push(ta_connect_wrap_lines(inner, ta_str_copy(notice))); },
+                    None => {}
+                };
+                parts.push(len(cn_link_rows(w, ta_str_copy(attempt.url))));
+                if view_kind == 5 {
+                    parts.push(ta_connect_wrap_lines(inner, cn_paste_waiting_text()));
+                };
+            },
+            None => {}
+        };
+        let err_opt: Option<Str> = ta_opt_str_copy(&(*st.connect_view).view.prompt.cp_error);
+        match err_opt {
+            Some(error) => { parts.push(ta_connect_wrap_lines(inner, ta_str_copy(error))); },
+            None => {}
+        };
+        ta_connect_prompt_mouse(g, st, kind, x, y, &parts, backdrop, cell);
+        return;
+    };
+    if view_kind == 7 {
+        let parts: Vec<i64> = Vec::new();
+        ta_connect_prompt_mouse(g, st, kind, x, y, &parts, backdrop, cell);
+        return;
+    };
+    if view_kind == 3 {
+        ta_step_connect_mouse_oauth(st, kind, x, y, backdrop, cell);
+        return;
+    };
+    if view_kind == 6 {
+        let large_bw: i64 = tp_box_width(w, TpSize::Large);
+        let large_x: i64 = ta_connect_box_x(w, large_bw);
+        if ta_connect_backdrop_close(kind, x, y, large_x, box_y, large_bw) {
+            ta_close_connect(st);
+        };
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    if view_kind == 8 {
+        ta_step_connect_mouse_form(g, st, kind, x, y, scroll_delta, box_x, box_y, bw, inner, backdrop, cell);
+        return;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_go_upsell_actions() -> Vec<Str> {
+    let actions: Vec<Str> = Vec::new();
+    actions.push(ta_s("don't show again"));
+    actions.push(ta_s("dismiss"));
+    actions.push(ta_s("subscribe"));
+    return actions;
+}
+
+fn ta_str_cycle_index(order: &Vec<Str>, current: Str, fallback: i64) -> i64 {
+    let i: i64 = 0;
+    while i < len(order) {
+        if ta_eq(order[i], current) { return i; };
+        i = i + 1;
+    }
+    return fallback;
+}
+
+fn ta_str_cycle_pick(order: &Vec<Str>, current: Str, index: i64, by: i64) -> Str {
+    let n: i64 = len(order);
+    if n == 0 { return current; };
+    let next: i64 = (index + by) % n;
+    if next < 0 { next = next + n; };
+    return ta_str_copy(order[next]);
+}
+
+fn ta_go_upsell_step_selected(selected: Str, by: i64) -> Str {
+    let actions: Vec<Str> = ta_go_upsell_actions();
+    let index: i64 = ta_str_cycle_index(&actions, selected, 2);
+    return ta_str_cycle_pick(&actions, selected, index, by);
+}
+
+fn ta_act_go_upsell(cell: &TaActionCell, action: Str) {
+    cell.action = TaAction::TaGoUpsellAction(action);
+}
+
+fn ta_go_upsell_run(st: &TaState, action: Str, cell: &TaActionCell) {
+    if ta_eq(action, ta_s("subscribe")) {
+        ta_open_go_upsell_connect(st, None);
+    } else {
+        ta_close_dialog(st);
+    };
+    ta_act_go_upsell(cell, action);
+}
+
+fn ta_is_code_char(b: i64) -> bool {
+    if b >= 65 && b <= 90 { return true; };
+    if b >= 48 && b <= 57 { return true; };
+    return false;
+}
+
+fn ta_go_code_run(text: Str, start: i64) -> i64 {
+    let j: i64 = start;
+    while j < text.len && ta_is_code_char(str_byte(text, j)) {
+        j = j + 1;
+    }
+    return j - start;
+}
+
+fn ta_go_upsell_has_code(instructions: Str) -> bool {
+    let n: i64 = instructions.len;
+    let i: i64 = 0;
+    while i < n {
+        if ta_is_code_char(str_byte(instructions, i)) {
+            let first: i64 = ta_go_code_run(instructions, i);
+            if first >= 4 && i + first < n && str_byte(instructions, i + first) == 45 {
+                let second: i64 = ta_go_code_run(instructions, i + first + 1);
+                if second >= 4 && second <= 5 { return true; };
+            };
+            i = i + first;
+        } else {
+            i = i + 1;
+        };
+    }
+    return false;
+}
+
+fn ta_go_connect_copy_value(attempt: &TscGoUpsellAttempt) -> Str {
+    match attempt.go_instructions {
+        Some(instructions) => {
+            if !ta_go_upsell_has_code(ta_str_copy(instructions)) {
+                return ta_str_copy(attempt.go_url);
+            };
+            let n: i64 = instructions.len;
+            let i: i64 = 0;
+            while i < n {
+                if ta_is_code_char(str_byte(instructions, i)) {
+                    let first: i64 = ta_go_code_run(ta_str_copy(instructions), i);
+                    if first >= 4 && i + first < n && str_byte(instructions, i + first) == 45 {
+                        let second: i64 = ta_go_code_run(ta_str_copy(instructions), i + first + 1);
+                        if second >= 4 && second <= 5 {
+                            return ta_sub(instructions, i, first + 1 + second);
+                        };
+                    };
+                    i = i + first;
+                } else {
+                    i = i + 1;
+                };
+            }
+            return ta_str_copy(attempt.go_url);
+        },
+        None => { return ta_str_copy(attempt.go_url); }
+    }
+    return ta_str_copy(attempt.go_url);
+}
+
+fn ta_export_rows(options: &TscExportOptions) -> Vec<Str> {
+    let rows: Vec<Str> = Vec::new();
+    rows.push(ta_s("format"));
+    rows.push(ta_s("location"));
+    match options.export_format {
+        TscExportFormat::TscExportMarkdown => {
+            rows.push(ta_s("thinking"));
+            rows.push(ta_s("tools"));
+        },
+        TscExportFormat::TscExportJson => {
+            rows.push(ta_s("sanitize"));
+        }
+    };
+    return rows;
+}
+
+fn ta_export_change(options: &TscExportOptions, row: Str) {
+    if ta_eq(row, ta_s("format")) {
+        match options.export_format {
+            TscExportFormat::TscExportMarkdown => { options.export_format = TscExportFormat::TscExportJson; },
+            TscExportFormat::TscExportJson => { options.export_format = TscExportFormat::TscExportMarkdown; }
+        };
+        return;
+    };
+    if ta_eq(row, ta_s("location")) {
+        match options.export_location {
+            TscExportLocation::TscExportProject => { options.export_location = TscExportLocation::TscExportTemp; },
+            TscExportLocation::TscExportTemp => { options.export_location = TscExportLocation::TscExportProject; }
+        };
+        return;
+    };
+    if ta_eq(row, ta_s("thinking")) {
+        options.export_thinking = !options.export_thinking;
+        return;
+    };
+    if ta_eq(row, ta_s("tools")) {
+        options.export_tools = !options.export_tools;
+        return;
+    };
+    if ta_eq(row, ta_s("sanitize")) {
+        options.export_sanitize = !options.export_sanitize;
+        return;
+    };
+}
+
+fn ta_export_legacy_order(options: &TscExportOptions) -> Vec<Str> {
+    let rows: Vec<Str> = Vec::new();
+    rows.push(ta_s("markdown"));
+    rows.push(ta_s("json"));
+    match options.export_format {
+        TscExportFormat::TscExportMarkdown => {
+            rows.push(ta_s("thinking"));
+            rows.push(ta_s("tools"));
+        },
+        TscExportFormat::TscExportJson => {
+            rows.push(ta_s("sanitize"));
+        }
+    };
+    rows.push(ta_s("copy"));
+    rows.push(ta_s("export"));
+    return rows;
+}
+
+fn ta_cycle_in(order: &Vec<Str>, current: Str, by: i64) -> Str {
+    let index: i64 = ta_str_cycle_index(order, ta_str_copy(current), 0);
+    return ta_str_cycle_pick(order, current, index, by);
+}
+
+fn ta_tsc_scroll_step(page: i64, vim_keys: bool, offset: i64, total: i64, max_height: i64, key: TdKey) -> Option<i64> {
+    let next: Option<i64> = None;
+    match key {
+        TdKey::Up => { next = Some(offset - 1); },
+        TdKey::Down => { next = Some(offset + 1); },
+        TdKey::Char(text) => {
+            if vim_keys && ta_eq(text, ta_s("k")) { next = Some(offset - 1); };
+            if vim_keys && ta_eq(text, ta_s("j")) { next = Some(offset + 1); };
+        },
+        TdKey::PageUp => { next = Some(offset - page); },
+        TdKey::PageDown => { next = Some(offset + page); },
+        TdKey::Home => { next = Some(0); },
+        TdKey::End => { next = Some(total); },
+        _ => {}
+    };
+    // Original: the clamp pipe binds to the last match arm only
+    // (None), so offsets are returned unclamped (bug-for-bug).
+    match next {
+        Some(value) => { return Some(value); },
+        None => { return None; }
+    }
+    return None;
+}
+
+fn ta_panel_scroll(st: &TaState, kind: TaPanelKind, total: i64, max_height: i64, vim_keys: bool, key: TdKey, cell: &TaActionCell) {
+    match ta_tsc_scroll_step(max_height, vim_keys, (*st.scalars).screen_scroll, total, max_height, key) {
+        Some(offset) => {
+            (*st.scalars).screen_scroll = offset;
+            ta_open_panel(st, kind);
+        },
+        None => {}
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
