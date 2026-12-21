@@ -4884,3 +4884,36 @@ float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
   ocaml-sci-merge paths).
 - Native leg not run locally; pending xiaomao bear SA
   rerun. WIP, not PASS.
+
+## AD8-acp-1. ac_json_as_int unified to AD7 exact; JS leg state
+
+- Construct: Json.as_int over Number raw (lib/json.ml:86-90)
+  via ac_json_as_int, observed through the elicitation
+  error code in ac_route_response (default -32603 on None).
+- Repro: integer-text-only parse (ac_int_of_string_opt)
+  gave None for 1.0/1e2 (lib: Some 1 / Some 100), so the
+  error code fell back to -32603.
+- Fix: delegate to jsone_parse_number_bits with bound-first
+  check mirroring jsone_as_int. Oracle+harness ai section
+  (first, so the JS leg reaches it) +14 code cases (1.0/
+  1e2/0.5/-0.0/4503599627370496.5/4503599627370495.5/
+  9007199254740991/9007199254740992/9007199254740993/
+  9007199254740990.5/1e999/-9007199254740991/
+  -9007199254740992/1e-999), oracle total 717 -> 731 lines
+  byte-identical x2 (TZ=UTC0), dump-sa 2219469 lines.
+  run_acp_objdiff.sh gains oracle-x2 + JS leg (segmented
+  report) + SKIP_NATIVE after the JS leg; EVIDENCE moves
+  to ococ-ad8/acp; native chunk build timeout 120 -> 3600.
+- Fn-size: crate guard stays at the AD4-acp-4 raise
+  (relay 74991, --fn-size-error 150000, peak
+  h_history_messages 119210, now 104 functions over 5000
+  with the ai helpers); the 5000 default guard is not met
+  and not claimed, no new raise.
+- JS leg: build-js now completes (AD4-acp-3 recorded OOM);
+  node output 634/731 lines, common prefix 621 lines
+  identical (ai section included, 14/14), then
+  pre-existing harness/oracle drift (replay.1 tool parts
+  truncated on JS, server.* vs srv.* scenario labels) and
+  PANIC code=32 in the server scenarios (node rc=160).
+  Not fixed here; JS is not claimed 0-diff. Native leg
+  pending xiaomao bear SA rerun decides. WIP, not PASS.

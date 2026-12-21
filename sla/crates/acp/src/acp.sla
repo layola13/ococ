@@ -6673,12 +6673,24 @@ fn ac_route_response(message: &JsonT, waiter_id: i64) -> Option<AcResult> {
         ac_s("elicitation failed"))));
 }
 fn ac_json_as_int(text: Str) -> Option<i64> {
-    // Json.as_int: float integer within 2^53.
-    let value: Option<i64> = ac_int_of_string_opt(text);
-    match value {
-        Some(n) => { return Some(n); }, None => {}
+    // Json.as_int (lib/json.ml:86-90): float integer within
+    // 2^53. AD8: delegate to the AD7 exact
+    // jsone_parse_number_bits (json crate) with bound-first
+    // check mirroring jsone_as_int; the previous
+    // integer-text-only parse gave None for 1.0 (lib: Some 1).
+    return match jsone_parse_number_bits(text) {
+        Some(b) => {
+            let f: f64 = f64_from_bits(b);
+            let bound: f64 = 9007199254740992.0;
+            if f < bound && f > (0.0 - bound) {
+                let i: i64 = f as i64;
+                if (i as f64) == f { Some(i) } else { None }
+            } else {
+                None
+            }
+        },
+        None => { None }
     };
-    return None;
 }
 fn ac_serve_stdio(server: AcServer, input_lines: Vec<Str>) -> Vec<JsonT> {
     server.request_client_mode = 2;

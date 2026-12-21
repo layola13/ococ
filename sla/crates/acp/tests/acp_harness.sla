@@ -2159,8 +2159,52 @@ fn h_run_tool() {
     h_replay_cases(&host);
 }
 fn main() {
+    h_ai_cases();
     h_run_pure();
     h_run_tool();
     h_server_scenarios();
     h_catalog_scenarios();
+}
+
+fn h_ai_case(i: i64, raw: string) {
+    let err_fields: Vec<JsonTField> = Vec::new();
+    err_fields.push(h_f("code", JsonT::JNumber(h_s(raw))));
+    err_fields.push(h_f("message", h_str("x")));
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(h_f("id", h_num(7)));
+    fields.push(h_f("error", h_obj(err_fields)));
+    let message: JsonT = h_obj(fields);
+    let routed: Option<AcResult> = ac_route_response(&message, 7);
+    match routed {
+        Some(result) => {
+            match result {
+                AcResult::Err(e) => {
+                    h_out_int(ac_cat(h_s("ai"), ac_i64_str(i)), e.code);
+                },
+                AcResult::Ok(_j) => {
+                    h_out_raw(ac_cat(h_s("ai"), ac_i64_str(i)), h_s("ok"));
+                }
+            }
+        },
+        None => {
+            h_out_raw(ac_cat(h_s("ai"), ac_i64_str(i)), h_s("none"));
+        }
+    }
+}
+
+fn h_ai_cases() {
+    h_ai_case(0, "1.0");
+    h_ai_case(1, "1e2");
+    h_ai_case(2, "0.5");
+    h_ai_case(3, "-0.0");
+    h_ai_case(4, "4503599627370496.5");
+    h_ai_case(5, "4503599627370495.5");
+    h_ai_case(6, "9007199254740991");
+    h_ai_case(7, "9007199254740992");
+    h_ai_case(8, "9007199254740993");
+    h_ai_case(9, "9007199254740990.5");
+    h_ai_case(10, "1e999");
+    h_ai_case(11, "-9007199254740991");
+    h_ai_case(12, "-9007199254740992");
+    h_ai_case(13, "1e-999");
 }

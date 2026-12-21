@@ -13,13 +13,17 @@
 # rework is deferred. The native leg and any self-check leg
 # (interp: SA --fn-size-error 150000 run acp_unit.sa with the
 # same SA_MAX_SOURCE_BYTES) must use exactly these limits, and
-# the rerun (bear SA) must apply the same raise. Native leg
-# has not been run yet (WIP, not PASS). ORACLE_ONLY=1 stops
-# after the oracle leg; SKIP_NATIVE=1 stops after dump-sa.
+# the rerun (bear SA) must apply the same raise. AD8 adds
+# oracle-x2 (byte-identical, TZ=UTC0) and a JS leg
+# (build-js -> node) at the same crate FN_SIZE_ERROR; the
+# 5000 default guard is NOT met by this crate (peak
+# ~119210, AD4-acp-4) and is not claimed. Native leg has
+# not been run yet (WIP, not PASS). ORACLE_ONLY=1 stops
+# after the oracle leg; SKIP_NATIVE=1 stops after JS leg.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/acp"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-ad4/acp}"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-ad8/acp}"
 HOME_TC="$HOME/workspace/toolchain/root/usr"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
@@ -59,10 +63,16 @@ timeout 120 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma 
   "$WORK/acp_oracle.ml" \
   > "$EVIDENCE/acp_oracle_build.log" 2>&1 \
   || { echo "ORACLE BUILD FAILED"; tail -20 "$EVIDENCE/acp_oracle_build.log"; exit 1; }
-TZ=UTC0 timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/acp_ocaml.txt" \
-  2> "$EVIDENCE/acp_oracle_err.log" \
-  || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/acp_oracle_err.log"; exit 1; }
-step "oracle lines: $(wc -l < "$EVIDENCE/acp_ocaml.txt")"
+for i in 1 2; do
+  TZ=UTC0 timeout 120 "$OCAMLRUN" "$WORK/oracle" \
+    > "$EVIDENCE/ocaml$i.txt" 2> "$EVIDENCE/oracle_err$i.log" \
+    || { echo "ORACLE RUN FAILED $i"; tail -5 "$EVIDENCE/oracle_err$i.log"; exit 1; }
+done
+cp "$EVIDENCE/ocaml1.txt" "$EVIDENCE/acp_ocaml.txt"
+diff -q "$EVIDENCE/ocaml1.txt" "$EVIDENCE/ocaml2.txt" > /dev/null \
+  || { echo "FAIL oracle not byte-identical x2"; exit 1; }
+step "oracle lines: $(wc -l < "$EVIDENCE/acp_ocaml.txt") (byte-identical x2)"
+[ -s "$EVIDENCE/acp_ocaml.txt" ] || { echo "ORACLE EMPTY"; exit 1; }
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then
   echo "ORACLE_ONLY: stopping after oracle leg (WIP, not PASS)"
   exit 0
@@ -73,8 +83,43 @@ timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/acp_harness.sla" \
   > "$EVIDENCE/acp_unit.sa" 2> "$EVIDENCE/acp_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/acp_dump.err"; exit 1; }
 step "unit lines: $(wc -l < "$EVIDENCE/acp_unit.sa")"
+step "JS leg (build-js -> node)"
+(ulimit -s unlimited; timeout 900 "$SA" --fn-size-warn 1 \
+   --fn-size-error "$FN_SIZE_ERROR" \
+   build-js "$EVIDENCE/acp_unit.sa" -o "$EVIDENCE/harness.mjs") \
+  2> "$EVIDENCE/buildjs.err" \
+  || { echo "BUILD-JS FAILED"; grep -v "fn-size-guard: warning" "$EVIDENCE/buildjs.err" | tail -5; exit 1; }
+peak=$(grep -o "has [0-9]* instructions" "$EVIDENCE/buildjs.err" \
+  | grep -o "[0-9]*" | sort -n | tail -1)
+over5000=$(grep -o "has [0-9]* instructions" "$EVIDENCE/buildjs.err" \
+  | grep -o "[0-9]*" | awk '$1 > 5000' | wc -l)
+step "fn-size peak: ${peak:-0} (crate guard $FN_SIZE_ERROR; $over5000 functions over 5000, AD4-acp-4)"
+timeout 900 node --jitless --stack-size=8000 --max-old-space-size=4096 \
+  "$EVIDENCE/harness.mjs" > "$EVIDENCE/js.txt" 2> "$EVIDENCE/js.err"
+js_rc=$?
+js_lines=$(wc -l < "$EVIDENCE/js.txt")
+oracle_lines=$(wc -l < "$EVIDENCE/acp_ocaml.txt")
+# Segmented JS report (AD8): this crate's harness/oracle
+# drift and the node PANIC in the server scenarios are
+# pre-existing WIP state (AD4-acp-3); report the common
+# prefix and diff size honestly, do not claim 0-diff, and
+# let the native leg decide.
+diff -u "$EVIDENCE/acp_ocaml.txt" "$EVIDENCE/js.txt" \
+  > "$EVIDENCE/js_diff.txt" || true
+prefix=$(python3 - "$EVIDENCE/acp_ocaml.txt" "$EVIDENCE/js.txt" <<'PYEOF2'
+import sys
+a=open(sys.argv[1]).read().splitlines()
+b=open(sys.argv[2]).read().splitlines()
+n=0
+for x,y in zip(a,b):
+    if x!=y: break
+    n+=1
+print(n)
+PYEOF2
+)
+step "JS differential: SEGMENTED prefix $prefix lines identical, js $js_lines/$oracle_lines lines, node rc=$js_rc, diff in js_diff.txt (WIP, not PASS)"
 if [ "${SKIP_NATIVE:-0}" = "1" ]; then
-  echo "SKIP_NATIVE: oracle + dump-sa verified; native leg pending bear SA rerun with --fn-size-error $FN_SIZE_ERROR SA_MAX_SOURCE_BYTES=$SA_MAX_SOURCE_BYTES (WIP, not PASS)"
+  echo "SKIP_NATIVE: oracle + dump-sa + JS segmented (see above); native leg pending bear SA rerun with --fn-size-error $FN_SIZE_ERROR SA_MAX_SOURCE_BYTES=$SA_MAX_SOURCE_BYTES (WIP, not PASS)"
   exit 0
 fi
 python3 - "$EVIDENCE/acp_unit.sa" "$WORK/runtime.sa" <<'PYEOF'
@@ -149,7 +194,7 @@ for ci, chunk in enumerate(chunks):
             out.append(re.sub(r'SLA_STR_(\d+)', r'SLA_STR_C%d_\1' % ci, line))
     open(os.path.join(outdir, 'chunk%d.sa' % ci), 'w').write('\n'.join(out)+'\n')
 PYEOF
-SA_NO_INLINE=1 timeout 120 "$SA" --fn-size-error "$FN_SIZE_ERROR" build-asm \
+SA_NO_INLINE=1 timeout "${BUILD_TIMEOUT:-3600}" "$SA" --fn-size-error "$FN_SIZE_ERROR" build-asm \
   "$WORK/chunks/chunk0.sa" "$WORK/chunks/chunk1.sa" \
   "$WORK/chunks/chunk2.sa" "$WORK/chunks/chunk3.sa" \
   "$WORK/chunks/chunk4.sa" "$WORK/chunks/chunk5.sa" \

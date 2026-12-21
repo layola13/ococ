@@ -96,6 +96,38 @@ let write_file path contents =
   output_string ch contents;
   close_out ch
 
+(* AD8 elicitation error-code boundary cases: lib reader
+   code = Json.as_int (field "code" error) default -32603
+   (lib/acp.ml reader closure). *)
+let () =
+  List.iteri
+    (fun i raw ->
+      let error =
+        Json.Object [ ("code", Json.Number raw); ("message", Json.String "x") ]
+      in
+      let code =
+        Option.value
+          (Option.bind (Json.find "code" error) Json.as_int)
+          ~default:(-32603)
+      in
+      Printf.printf "ai%d %d\n" i code)
+    [
+      "1.0";
+      "1e2";
+      "0.5";
+      "-0.0";
+      "4503599627370496.5";
+      "4503599627370495.5";
+      "9007199254740991";
+      "9007199254740992";
+      "9007199254740993";
+      "9007199254740990.5";
+      "1e999";
+      "-9007199254740991";
+      "-9007199254740992";
+      "1e-999";
+    ]
+
 let () =
   ignore (Sys.command ("rm -rf " ^ fixture ^ " && mkdir -p " ^ fixture ^ "/sub"));
   write_file (fixture ^ "/a.txt") "alpha\nbeta\ngamma\n";
@@ -1340,3 +1372,4 @@ let () =
   List.iteri (fun i line -> out_raw (Printf.sprintf "stdio.%d" i) (esc line)) output_lines;
   out_bool "stdio.request_client_cleared" (server.request_client = None);
   out_bool "stdio.background_cleared" (server.background_write = None)
+
