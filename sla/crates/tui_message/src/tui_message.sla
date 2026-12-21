@@ -39,6 +39,45 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 @import "../../message/src/message.sla"
+// Shared push helpers (P2 face7 volume convergence): the
+// Vec push + element-copy expansion lives once per element
+// type here instead of at every call site. Semantics
+// unchanged: v.push(x) with x passed by value.
+fn tm_push_json(v: &Vec<Json>, x: Json) -> void { v.push(x); }
+fn tm_push_jsonfield(v: &Vec<JsonField>, x: JsonField) -> void { v.push(x); }
+fn tm_push_str(v: &Vec<Str>, x: Str) -> void { v.push(x); }
+fn tm_push_tmbodyline(v: &Vec<TmBodyLine>, x: TmBodyLine) -> void { v.push(x); }
+fn tm_push_tmcachenode(v: &Vec<TmCacheNode>, x: TmCacheNode) -> void { v.push(x); }
+fn tm_push_tmchunksummary(v: &Vec<TmChunkSummary>, x: TmChunkSummary) -> void { v.push(x); }
+fn tm_push_tmcp(v: &Vec<TmCp>, x: TmCp) -> void { v.push(x); }
+fn tm_push_tmdiffrow(v: &Vec<TmDiffRow>, x: TmDiffRow) -> void { v.push(x); }
+fn tm_push_tmentry(v: &Vec<TmEntry>, x: TmEntry) -> void { v.push(x); }
+fn tm_push_tmentrypath(v: &Vec<TmEntryPath>, x: TmEntryPath) -> void { v.push(x); }
+fn tm_push_tmexeccall(v: &Vec<TmExecCall>, x: TmExecCall) -> void { v.push(x); }
+fn tm_push_tmfooterrow(v: &Vec<TmFooterRow>, x: TmFooterRow) -> void { v.push(x); }
+fn tm_push_tmhuestep(v: &Vec<TmHueStep>, x: TmHueStep) -> void { v.push(x); }
+fn tm_push_tmmessage(v: &Vec<TmMessage>, x: TmMessage) -> void { v.push(x); }
+fn tm_push_tmmetadatafile(v: &Vec<TmMetadataFile>, x: TmMetadataFile) -> void { v.push(x); }
+fn tm_push_tmmetric(v: &Vec<TmMetric>, x: TmMetric) -> void { v.push(x); }
+fn tm_push_tmmetricsentry(v: &Vec<TmMetricsEntry>, x: TmMetricsEntry) -> void { v.push(x); }
+fn tm_push_tmnode(v: &Vec<TmNode>, x: TmNode) -> void { v.push(x); }
+fn tm_push_tmpart(v: &Vec<TmPart>, x: TmPart) -> void { v.push(x); }
+fn tm_push_tmposgrapheme(v: &Vec<TmPosGrapheme>, x: TmPosGrapheme) -> void { v.push(x); }
+fn tm_push_tmrow(v: &Vec<TmRow>, x: TmRow) -> void { v.push(x); }
+fn tm_push_tmseg(v: &Vec<TmSeg>, x: TmSeg) -> void { v.push(x); }
+fn tm_push_tmsummary(v: &Vec<TmSummary>, x: TmSummary) -> void { v.push(x); }
+fn tm_push_tmsummaryrow(v: &Vec<TmSummaryRow>, x: TmSummaryRow) -> void { v.push(x); }
+fn tm_push_tmtaggedchunk(v: &Vec<TmTaggedChunk>, x: TmTaggedChunk) -> void { v.push(x); }
+fn tm_push_tmthought(v: &Vec<TmThought>, x: TmThought) -> void { v.push(x); }
+fn tm_push_tmtodo(v: &Vec<TmTodo>, x: TmTodo) -> void { v.push(x); }
+fn tm_push_tmtoolcontent(v: &Vec<TmToolContent>, x: TmToolContent) -> void { v.push(x); }
+fn tm_push_vec_str(v: &Vec<Vec<Str>>, x: Vec<Str>) -> void { v.push(x); }
+fn tm_push_vec_tmhuestep(v: &Vec<Vec<TmHueStep>>, x: Vec<TmHueStep>) -> void { v.push(x); }
+fn tm_push_vec_tmnode(v: &Vec<Vec<TmNode>>, x: Vec<TmNode>) -> void { v.push(x); }
+fn tm_push_bool(v: &Vec<bool>, x: bool) -> void { v.push(x); }
+fn tm_push_i64(v: &Vec<i64>, x: i64) -> void { v.push(x); }
+fn tm_push_u8(v: &Vec<u8>, x: u8) -> void { v.push(x); }
+
 // ---------- small helpers ----------
 
 fn tm_s(s: string) -> Str { return str_from_string(s); }
@@ -68,14 +107,14 @@ fn tm_i64_str(n: i64) -> Str {
     if neg { v = 0 - n; };
     let digits: Vec<u8> = Vec::new();
     while v > 0 {
-        digits.push((48 + (v % 10)) as u8);
+        tm_push_u8(&digits, (48 + (v % 10)) as u8);
         v = v / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { tm_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        tm_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -88,31 +127,31 @@ fn tm_str_list0() -> Vec<Str> {
 
 fn tm_str_list1(a: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(tm_s(a));
+    tm_push_str(&v, tm_s(a));
     return v;
 }
 
 fn tm_str_list2(a: string, b: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(tm_s(a));
-    v.push(tm_s(b));
+    tm_push_str(&v, tm_s(a));
+    tm_push_str(&v, tm_s(b));
     return v;
 }
 
 fn tm_str_list3(a: string, b: string, c: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(tm_s(a));
-    v.push(tm_s(b));
-    v.push(tm_s(c));
+    tm_push_str(&v, tm_s(a));
+    tm_push_str(&v, tm_s(b));
+    tm_push_str(&v, tm_s(c));
     return v;
 }
 
 fn tm_str_list4(a: string, b: string, c: string, d: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(tm_s(a));
-    v.push(tm_s(b));
-    v.push(tm_s(c));
-    v.push(tm_s(d));
+    tm_push_str(&v, tm_s(a));
+    tm_push_str(&v, tm_s(b));
+    tm_push_str(&v, tm_s(c));
+    tm_push_str(&v, tm_s(d));
     return v;
 }
 
@@ -120,7 +159,7 @@ fn tm_repeat(ch: i64, n: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < n {
-        out.push(ch as u8);
+        tm_push_u8(&out, ch as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -460,7 +499,7 @@ fn tm_of_hex(s: Str) -> Option<TmColor> {
     while i < nd {
         let d: i64 = tm_hex_digit(tm_byte_at(digits, i));
         if d < 0 { bad = true; };
-        vals.push(d);
+        tm_push_i64(&vals, d);
         i = i + 1;
     }
     if bad { return Option::None; };
@@ -509,9 +548,9 @@ fn tm_hue_get(scale: &Vec<TmHueStep>, step: i64) -> TmColorResult {
 
 fn tm_scale(hexes: Vec<Str>) -> Vec<TmHueStep> {
     let steps: Vec<i64> = Vec::new();
-    steps.push(100); steps.push(200); steps.push(300);
-    steps.push(400); steps.push(500); steps.push(600);
-    steps.push(700); steps.push(800); steps.push(900);
+    tm_push_i64(&steps, 100); tm_push_i64(&steps, 200); tm_push_i64(&steps, 300);
+    tm_push_i64(&steps, 400); tm_push_i64(&steps, 500); tm_push_i64(&steps, 600);
+    tm_push_i64(&steps, 700); tm_push_i64(&steps, 800); tm_push_i64(&steps, 900);
     let out: Vec<TmHueStep> = Vec::new();
     let i: i64 = 0;
     while i < len(hexes) {
@@ -520,7 +559,7 @@ fn tm_scale(hexes: Vec<Str>) -> Vec<TmHueStep> {
             Option::Some(v) => { c = v; },
             Option::None => {},
         };
-        out.push(TmHueStep { step: steps[i], color: c });
+        tm_push_tmhuestep(&out, TmHueStep { step: steps[i], color: c });
         i = i + 1;
     }
     return out;
@@ -530,16 +569,16 @@ fn tm_hex_list9(
     a: string, b: string, c: string, d: string, e: string,
     f: string, g: string, h: string, i: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(tm_s(a)); v.push(tm_s(b)); v.push(tm_s(c));
-    v.push(tm_s(d)); v.push(tm_s(e)); v.push(tm_s(f));
-    v.push(tm_s(g)); v.push(tm_s(h)); v.push(tm_s(i));
+    tm_push_str(&v, tm_s(a)); tm_push_str(&v, tm_s(b)); tm_push_str(&v, tm_s(c));
+    tm_push_str(&v, tm_s(d)); tm_push_str(&v, tm_s(e)); tm_push_str(&v, tm_s(f));
+    tm_push_str(&v, tm_s(g)); tm_push_str(&v, tm_s(h)); tm_push_str(&v, tm_s(i));
     return v;
 }
 
 // Theme face: only the tokens tui.ml reaches.
 fn tm_esc_char() -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(27 as u8);
+    tm_push_u8(&out, 27 as u8);
     return str_from_vec(out);
 }
 
@@ -554,21 +593,21 @@ fn tm_style(
     };
     let params: Vec<Str> = Vec::new();
     if bold {
-        params.push(tm_s("1"));
+        tm_push_str(&params, tm_s("1"));
     };
     if dim {
-        params.push(tm_s("2"));
+        tm_push_str(&params, tm_s("2"));
     };
     if italic {
-        params.push(tm_s("3"));
+        tm_push_str(&params, tm_s("3"));
     };
     if underline {
-        params.push(tm_s("4"));
+        tm_push_str(&params, tm_s("4"));
     };
     match fg {
         Option::Some(c) => {
             if c.a != 0 {
-                params.push(tm_cat3(
+                tm_push_str(&params, tm_cat3(
                     tm_s("38;2;"), tm_i64_str(tm_clamp_channel(c.r)),
                     tm_cat3(tm_s(";"), tm_i64_str(tm_clamp_channel(c.g)),
                         tm_cat3(tm_s(";"),
@@ -581,7 +620,7 @@ fn tm_style(
     match bg {
         Option::Some(c) => {
             if c.a != 0 {
-                params.push(tm_cat3(
+                tm_push_str(&params, tm_cat3(
                     tm_s("48;2;"), tm_i64_str(tm_clamp_channel(c.r)),
                     tm_cat3(tm_s(";"), tm_i64_str(tm_clamp_channel(c.g)),
                         tm_cat3(tm_s(";"),
@@ -711,9 +750,9 @@ fn tm_is_control(cp: i64) -> bool {
 
 fn tm_is_virama(cp: i64) -> bool {
     let v: Vec<i64> = Vec::new();
-    v.push(2381); v.push(2509); v.push(2637); v.push(2765); v.push(2881); v.push(3009); v.push(3149); v.push(3277); v.push(3381);
-    v.push(3405); v.push(4153); v.push(5953); v.push(5955); v.push(6981); v.push(43211); v.push(43395); v.push(43766); v.push(43777);
-    v.push(3769); v.push(3770); v.push(69817); v.push(70000); v.push(70003); v.push(70377); v.push(70512); v.push(70850); v.push(71103);
+    tm_push_i64(&v, 2381); tm_push_i64(&v, 2509); tm_push_i64(&v, 2637); tm_push_i64(&v, 2765); tm_push_i64(&v, 2881); tm_push_i64(&v, 3009); tm_push_i64(&v, 3149); tm_push_i64(&v, 3277); tm_push_i64(&v, 3381);
+    tm_push_i64(&v, 3405); tm_push_i64(&v, 4153); tm_push_i64(&v, 5953); tm_push_i64(&v, 5955); tm_push_i64(&v, 6981); tm_push_i64(&v, 43211); tm_push_i64(&v, 43395); tm_push_i64(&v, 43766); tm_push_i64(&v, 43777);
+    tm_push_i64(&v, 3769); tm_push_i64(&v, 3770); tm_push_i64(&v, 69817); tm_push_i64(&v, 70000); tm_push_i64(&v, 70003); tm_push_i64(&v, 70377); tm_push_i64(&v, 70512); tm_push_i64(&v, 70850); tm_push_i64(&v, 71103);
     let i: i64 = 0;
     while i < len(v) {
         if v[i] == cp {
@@ -786,12 +825,12 @@ fn tm_codepoints(s: Str) -> Vec<TmCp> {
         let text: Str = str_sub(s, i as u64, d.step as u64);
         if d.cp == 65533 && d.step == 1 && tm_byte(s, i) >= 128 {
             let buf: Vec<u8> = Vec::new();
-            buf.push(239 as u8);
-            buf.push(191 as u8);
-            buf.push(189 as u8);
+            tm_push_u8(&buf, 239 as u8);
+            tm_push_u8(&buf, 191 as u8);
+            tm_push_u8(&buf, 189 as u8);
             text = str_from_vec(buf);
         };
-        out.push(TmCp { cp: d.cp, text: text });
+        tm_push_tmcp(&out, TmCp { cp: d.cp, text: text });
         i = i + d.step;
     }
     return out;
@@ -882,7 +921,7 @@ fn tm_strip_ansi(s: Str) -> Str {
                 i = n;
             };
         } else {
-            buf.push(tm_byte(s, i) as u8);
+            tm_push_u8(&buf, tm_byte(s, i) as u8);
             i = i + 1;
         };
     }
@@ -977,14 +1016,14 @@ fn tm_graphemes(s: Str) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(cps) {
         if tm_break_before(&cps, i) && current.len > 0 {
-            clusters.push(current);
+            tm_push_str(&clusters, current);
             current = str_empty();
         };
         current = str_cat(current, cps[i].text);
         i = i + 1;
     }
     if current.len > 0 {
-        clusters.push(current);
+        tm_push_str(&clusters, current);
     };
     return clusters;
 }
@@ -1127,14 +1166,14 @@ fn tm_parse_ranges(s: Str) -> Vec<i64> {
     while i < (s.len as i64) {
         let c: i64 = tm_byte(s, i);
         if c == 44 {
-            v.push(cur);
+            tm_push_i64(&v, cur);
             cur = 0;
         } else {
             cur = cur * 10 + (c - 48);
         };
         i = i + 1;
     }
-    v.push(cur);
+    tm_push_i64(&v, cur);
     return v;
 }
 
@@ -1247,7 +1286,7 @@ fn tm_wrap_line(
     let pos: i64 = ls;
     let gi: i64 = 0;
     while gi < len(gs_raw) {
-        gs.push(TmPosGrapheme { pos: pos, g: gs_raw[gi] });
+        tm_push_tmposgrapheme(&gs, TmPosGrapheme { pos: pos, g: gs_raw[gi] });
         pos = pos + tm_len(gs_raw[gi]);
         gi = gi + 1;
     }
@@ -1258,7 +1297,7 @@ fn tm_wrap_line(
     let finished: bool = false;
     while !finished {
         if idx >= len(gs) {
-            rows.push(TmRow { start: row_start, stop: le });
+            tm_push_tmrow(&rows, TmRow { start: row_start, stop: le });
             finished = true;
         } else {
             let p: i64 = gs[idx].pos;
@@ -1266,12 +1305,12 @@ fn tm_wrap_line(
             let w: i64 = tm_grapheme_width(g);
             if row_w + w > width && p > row_start {
                 if last_break > row_start && last_break <= p {
-                    rows.push(TmRow { start: row_start, stop: last_break });
+                    tm_push_tmrow(&rows, TmRow { start: row_start, stop: last_break });
                     row_start = last_break;
                     row_w = tm_text_width(tm_slice(text, row_start, p));
                     last_break = row_start;
                 } else {
-                    rows.push(TmRow { start: row_start, stop: p });
+                    tm_push_tmrow(&rows, TmRow { start: row_start, stop: p });
                     row_start = p;
                     row_w = 0;
                     last_break = p;
@@ -1433,11 +1472,11 @@ fn tm_theme_build(dark: bool) -> TmTheme {
         green = tm_scale(tm_hex_list9("#1b2e1b", "#6d7e6d", "#99b099", "#62ec62", "#b8eab8", "#dafbda", "#eafdea", "#f6fff6", "#fbfffb"));
     };
     let categorical: Vec<Vec<TmHueStep>> = Vec::new();
-    categorical.push(blue);
-    categorical.push(purple);
-    categorical.push(green);
-    categorical.push(orange);
-    categorical.push(red);
+    tm_push_vec_tmhuestep(&categorical, blue);
+    tm_push_vec_tmhuestep(&categorical, purple);
+    tm_push_vec_tmhuestep(&categorical, green);
+    tm_push_vec_tmhuestep(&categorical, orange);
+    tm_push_vec_tmhuestep(&categorical, red);
     let raised: TmColor = tm_hue_at(&gray, 700);
     let diff: TmDiff = tm_diff_build(dark, raised);
     let syntax: TmSyntax = tm_syntax_build(dark);
@@ -1558,16 +1597,16 @@ fn tm_theme_light() -> TmTheme { return tm_theme_build(false); }
 // their scale by whole steps, clamped; others pass through.
 fn tm_shift(theme: &TmTheme, color: TmColor, amount: i64) -> TmColor {
     let scales: Vec<Vec<TmHueStep>> = Vec::new();
-    scales.push(theme.hue_gray);
-    scales.push(theme.hue_blue);
-    scales.push(theme.hue_orange);
-    scales.push(theme.hue_purple);
-    scales.push(theme.hue_red);
-    scales.push(theme.hue_green);
+    tm_push_vec_tmhuestep(&scales, theme.hue_gray);
+    tm_push_vec_tmhuestep(&scales, theme.hue_blue);
+    tm_push_vec_tmhuestep(&scales, theme.hue_orange);
+    tm_push_vec_tmhuestep(&scales, theme.hue_purple);
+    tm_push_vec_tmhuestep(&scales, theme.hue_red);
+    tm_push_vec_tmhuestep(&scales, theme.hue_green);
     let steps: Vec<i64> = Vec::new();
-    steps.push(100); steps.push(200); steps.push(300);
-    steps.push(400); steps.push(500); steps.push(600);
-    steps.push(700); steps.push(800); steps.push(900);
+    tm_push_i64(&steps, 100); tm_push_i64(&steps, 200); tm_push_i64(&steps, 300);
+    tm_push_i64(&steps, 400); tm_push_i64(&steps, 500); tm_push_i64(&steps, 600);
+    tm_push_i64(&steps, 700); tm_push_i64(&steps, 800); tm_push_i64(&steps, 900);
     let si: i64 = 0;
     while si < len(scales) {
         let scale: Vec<TmHueStep> = scales[si];
@@ -1604,6 +1643,351 @@ fn tm_styled(color: bool, fg: TmColor, text: Str) -> Str {
 }
 
 // ---------- Message face (lib/message.ml closure) ----------
+
+// ---------- packed-Str codec (P2 face7 slimming) ----------
+// Aggregate Json/JsonField fields of TmToolState/TmPart/
+// TmMessage and TmMessage.content / TmEntry.part are stored
+// as losslessly packed Str (length-prefixed, duplicate keys
+// and Float bit patterns preserved) instead of typed wide
+// values, so the wide-struct copy/literal expansion tree
+// collapses. Blank packed Str = None for option fields and
+// the empty list for list fields. Pack/unpack at the
+// boundary; semantics unchanged.
+
+fn tm_pk_byte(out: &Vec<u8>, b: i64) {
+    tm_push_u8(out, b as u8);
+}
+
+fn tm_pk_raw(out: &Vec<u8>, s: Str) {
+    let i: u64 = 0;
+    while i < s.len {
+        tm_push_u8(out, str_byte(s, i) as u8);
+        i = i + 1;
+    }
+}
+
+fn tm_pk_len(out: &Vec<u8>, n: u64) {
+    tm_pk_raw(out, tm_i64_str(n as i64));
+    tm_pk_byte(out, 58);
+}
+
+fn tm_pk_str(out: &Vec<u8>, s: Str) {
+    tm_pk_len(out, s.len);
+    tm_pk_raw(out, s);
+}
+
+fn tm_pk_i64(out: &Vec<u8>, n: i64) {
+    tm_pk_str(out, tm_i64_str(n));
+}
+
+fn tm_pk_bool(out: &Vec<u8>, b: bool) {
+    if b { tm_pk_byte(out, 84); } else { tm_pk_byte(out, 70); };
+}
+
+fn tm_pk_opt_i64(out: &Vec<u8>, v: Option<i64>) {
+    match v {
+        Option::Some(n) => {
+            tm_pk_byte(out, 83);
+            tm_pk_i64(out, n);
+        },
+        Option::None => { tm_pk_byte(out, 78); },
+    };
+}
+
+fn tm_pk_opt_str(out: &Vec<u8>, v: Option<Str>) {
+    match v {
+        Option::Some(s) => {
+            tm_pk_byte(out, 83);
+            tm_pk_str(out, s);
+        },
+        Option::None => { tm_pk_byte(out, 78); },
+    };
+}
+
+fn tm_pk_opt_bool(out: &Vec<u8>, v: Option<bool>) {
+    match v {
+        Option::Some(b) => {
+            tm_pk_byte(out, 83);
+            tm_pk_bool(out, b);
+        },
+        Option::None => { tm_pk_byte(out, 78); },
+    };
+}
+
+fn tm_pk_u64hex(out: &Vec<u8>, v: u64) {
+    let shift: i64 = 60;
+    while shift >= 0 {
+        let d: u64 = (v >> (shift as u64)) & 15;
+        if d < 10 {
+            tm_pk_byte(out, 48 + (d as i64));
+        } else {
+            tm_pk_byte(out, 87 + (d as i64));
+        };
+        shift = shift - 4;
+    }
+}
+
+fn tm_pk_json(out: &Vec<u8>, j: &Json) {
+    match j {
+        Json::Null => { tm_pk_byte(out, 78); },
+        Json::Bool(b) => {
+            if b { tm_pk_byte(out, 84); }
+            else { tm_pk_byte(out, 70); };
+        },
+        Json::Int(n) => {
+            tm_pk_byte(out, 73);
+            tm_pk_i64(out, n);
+        },
+        Json::Float(bits) => {
+            tm_pk_byte(out, 68);
+            tm_pk_u64hex(out, bits);
+        },
+        Json::Text(s) => {
+            tm_pk_byte(out, 83);
+            tm_pk_str(out, s);
+        },
+        Json::Arr(items) => {
+            tm_pk_byte(out, 65);
+            tm_pk_len(out, len(items) as u64);
+            let i: i64 = 0;
+            while i < len(items) {
+                tm_pk_json(out, &items[i]);
+                i = i + 1;
+            }
+        },
+        Json::Obj(fields) => {
+            tm_pk_byte(out, 79);
+            tm_pk_fields_body(out, &fields);
+        },
+    };
+}
+
+fn tm_pk_fields_body(out: &Vec<u8>, fields: &Vec<JsonField>) {
+    tm_pk_len(out, len(fields) as u64);
+    let i: i64 = 0;
+    while i < len(fields) {
+        tm_pk_str(out, fields[i].key);
+        tm_pk_json(out, &fields[i].value);
+        i = i + 1;
+    }
+}
+
+fn tm_pack_fields(fields: &Vec<JsonField>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    tm_pk_byte(&out, 79);
+    tm_pk_fields_body(&out, fields);
+    return str_from_vec(out);
+}
+
+fn tm_pack_opt_fields(v: &Option<Vec<JsonField>>) -> Str {
+    match v {
+        Option::Some(fields) => {
+            return tm_pack_fields(&fields);
+        },
+        Option::None => { return tm_s(""); },
+    };
+}
+
+fn tm_pack_json_list(items: &Vec<Json>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    tm_pk_byte(&out, 65);
+    tm_pk_len(&out, len(items) as u64);
+    let i: i64 = 0;
+    while i < len(items) {
+        tm_pk_json(&out, &items[i]);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn tm_pack_opt_json_list(v: &Option<Vec<Json>>) -> Str {
+    match v {
+        Option::Some(items) => {
+            return tm_pack_json_list(&items);
+        },
+        Option::None => { return tm_s(""); },
+    };
+}
+
+fn tm_pack_opt_json(v: &Option<Json>) -> Str {
+    match v {
+        Option::Some(j) => {
+            let out: Vec<u8> = Vec::new();
+            tm_pk_json(&out, &j);
+            return str_from_vec(out);
+        },
+        Option::None => { return tm_s(""); },
+    };
+}
+
+struct TmUnpack {
+    text: Str,
+    pos: u64,
+}
+
+fn tm_up_byte(h: &TmUnpack) -> i64 {
+    if h.pos >= h.text.len { return -1; };
+    let b: i64 = str_byte(h.text, h.pos);
+    h.pos = h.pos + 1;
+    return b;
+}
+
+fn tm_up_len(h: &TmUnpack) -> u64 {
+    let n: u64 = 0;
+    while h.pos < h.text.len {
+        let b: i64 = str_byte(h.text, h.pos);
+        h.pos = h.pos + 1;
+        if b == 58 { return n; };
+        n = n * 10 + (b - 48) as u64;
+    }
+    return n;
+}
+
+fn tm_up_bytes(h: &TmUnpack, n: u64) -> Str {
+    let s: Str = str_sub(h.text, h.pos, n);
+    h.pos = h.pos + n;
+    return s;
+}
+
+fn tm_up_str(h: &TmUnpack) -> Str {
+    return tm_up_bytes(h, tm_up_len(h));
+}
+
+fn tm_up_i64(h: &TmUnpack) -> i64 {
+    let s: Str = tm_up_str(h);
+    let neg: bool = false;
+    let i: u64 = 0;
+    if s.len > 0 && str_byte(s, 0) == 45 {
+        neg = true;
+        i = 1;
+    };
+    let n: i64 = 0;
+    while i < s.len {
+        n = n * 10 + (str_byte(s, i) - 48);
+        i = i + 1;
+    }
+    if neg { return 0 - n; };
+    return n;
+}
+
+fn tm_up_bool(h: &TmUnpack) -> bool {
+    return tm_up_byte(h) == 84;
+}
+
+fn tm_up_opt_i64(h: &TmUnpack) -> Option<i64> {
+    if tm_up_byte(h) == 83 {
+        return Option::Some(tm_up_i64(h));
+    };
+    return Option::None;
+}
+
+fn tm_up_opt_str(h: &TmUnpack) -> Option<Str> {
+    if tm_up_byte(h) == 83 {
+        return Option::Some(tm_up_str(h));
+    };
+    return Option::None;
+}
+
+fn tm_up_opt_bool(h: &TmUnpack) -> Option<bool> {
+    if tm_up_byte(h) == 83 {
+        return Option::Some(tm_up_bool(h));
+    };
+    return Option::None;
+}
+
+fn tm_up_u64hex(h: &TmUnpack) -> u64 {
+    let v: u64 = 0;
+    let i: i64 = 0;
+    while i < 16 {
+        let b: i64 = tm_up_byte(h);
+        let d: u64 = 0;
+        if b >= 48 && b <= 57 {
+            d = (b - 48) as u64;
+        } else {
+            d = (b - 87) as u64;
+        };
+        v = (v << 4) | d;
+        i = i + 1;
+    }
+    return v;
+}
+
+fn tm_up_json(h: &TmUnpack) -> Json {
+    let tag: i64 = tm_up_byte(h);
+    if tag == 84 { return Json::Bool(true); };
+    if tag == 70 { return Json::Bool(false); };
+    if tag == 73 { return Json::Int(tm_up_i64(h)); };
+    if tag == 68 { return Json::Float(tm_up_u64hex(h)); };
+    if tag == 83 { return Json::Text(tm_up_str(h)); };
+    if tag == 65 {
+        let count: u64 = tm_up_len(h);
+        let items: Vec<Json> = Vec::new();
+        let i: u64 = 0;
+        while i < count {
+            tm_push_json(&items, tm_up_json(h));
+            i = i + 1;
+        }
+        return Json::Arr(items);
+    };
+    if tag == 79 {
+        return Json::Obj(tm_up_fields_body(h));
+    };
+    return Json::Null;
+}
+
+fn tm_up_fields_body(h: &TmUnpack) -> Vec<JsonField> {
+    let count: u64 = tm_up_len(h);
+    let fields: Vec<JsonField> = Vec::new();
+    let i: u64 = 0;
+    while i < count {
+        let key: Str = tm_up_str(h);
+        let value: Json = tm_up_json(h);
+        tm_push_jsonfield(&fields,
+            JsonField { key: key, value: value });
+        i = i + 1;
+    }
+    return fields;
+}
+
+fn tm_unpack_fields(s: Str) -> Vec<JsonField> {
+    if s.len == 0 {
+        let empty: Vec<JsonField> = Vec::new();
+        return empty;
+    };
+    let h: TmUnpack = TmUnpack { text: s, pos: 0 };
+    tm_up_byte(&h);
+    return tm_up_fields_body(&h);
+}
+
+fn tm_unpack_opt_fields(s: Str) -> Option<Vec<JsonField>> {
+    if s.len == 0 { return Option::None; };
+    return Option::Some(tm_unpack_fields(s));
+}
+
+fn tm_unpack_json_list(s: Str) -> Vec<Json> {
+    let items: Vec<Json> = Vec::new();
+    if s.len == 0 { return items; };
+    let h: TmUnpack = TmUnpack { text: s, pos: 0 };
+    tm_up_byte(&h);
+    let count: u64 = tm_up_len(&h);
+    let i: u64 = 0;
+    while i < count {
+        tm_push_json(&items, tm_up_json(&h));
+        i = i + 1;
+    }
+    return items;
+}
+
+fn tm_unpack_opt_json_list(s: Str) -> Option<Vec<Json>> {
+    if s.len == 0 { return Option::None; };
+    return Option::Some(tm_unpack_json_list(s));
+}
+
+fn tm_unpack_opt_json(s: Str) -> Option<Json> {
+    if s.len == 0 { return Option::None; };
+    let h: TmUnpack = TmUnpack { text: s, pos: 0 };
+    return Option::Some(tm_up_json(&h));
+}
 
 struct TmError {
     type_: Str,
@@ -1650,23 +2034,21 @@ struct TmToolContent {
 struct TmToolState {
     kind: i64,
     input_str: Str,
-    input: Vec<JsonField>,
-    metadata: Vec<JsonField>,
+    input: Str,
+    metadata: Str,
     metadata_opt: bool,
-    data: Option<Json>,
+    data: Str,
     content: Vec<TmToolContent>,
     content_opt: bool,
     error: TmError,
 }
 
 fn tm_tool_state_empty() -> TmToolState {
-    let input: Vec<JsonField> = Vec::new();
-    let metadata: Vec<JsonField> = Vec::new();
     let content: Vec<TmToolContent> = Vec::new();
     return TmToolState {
-        kind: 0, input_str: tm_s(""), input: input,
-        metadata: metadata, metadata_opt: false,
-        data: Option::None, content: content, content_opt: false,
+        kind: 0, input_str: tm_s(""), input: tm_s(""),
+        metadata: tm_s(""), metadata_opt: false,
+        data: tm_s(""), content: content, content_opt: false,
         error: tm_error_empty(),
     };
 }
@@ -1676,7 +2058,7 @@ fn tm_tool_state_empty() -> TmToolState {
 struct TmPart {
     kind: i64,
     text: Str,
-    native: Option<Vec<JsonField>>,
+    native: Str,
     time_created: Option<i64>,
     time_completed: Option<i64>,
     provider: Str,
@@ -1694,7 +2076,7 @@ struct TmPart {
 
 fn tm_part_empty() -> TmPart {
     return TmPart {
-        kind: 0, text: tm_s(""), native: Option::None,
+        kind: 0, text: tm_s(""), native: tm_s(""),
         time_created: Option::None, time_completed: Option::None,
         provider: tm_s(""), part_id: Option::None,
         encrypted: Option::None, comp_text: Option::None,
@@ -1720,19 +2102,19 @@ struct TmRetry {
 struct TmMessage {
     kind: i64,
     id: Str,
-    metadata: Option<Vec<JsonField>>,
+    metadata: Str,
     time_created: i64,
     fingerprint: Str,
     text: Str,
-    files: Option<Vec<Json>>,
-    agents: Option<Vec<Json>>,
-    skills: Option<Vec<Json>>,
+    files: Str,
+    agents: Str,
+    skills: Str,
     agent: Str,
     model_id: Str,
     model_provider: Str,
     model_variant: Option<Str>,
     credential_id: Option<Str>,
-    content: Vec<TmPart>,
+    content: Str,
     finish: Option<Str>,
     cost: Option<u64>,
     tokens: Option<TmTokens>,
@@ -1753,7 +2135,7 @@ struct TmMessage {
     compaction_summary: Str,
     compaction_error: TmError,
     compaction_tokens: Option<TmTokens>,
-    compaction_native_messages: Option<Vec<Json>>,
+    compaction_native_messages: Str,
     location_directory: Str,
     location_workspace: Option<Str>,
     skill_id: Str,
@@ -1767,15 +2149,14 @@ struct TmMessage {
 }
 
 fn tm_message_empty() -> TmMessage {
-    let content: Vec<TmPart> = Vec::new();
     return TmMessage {
-        kind: 0, id: tm_s(""), metadata: Option::None,
+        kind: 0, id: tm_s(""), metadata: tm_s(""),
         time_created: 0, fingerprint: tm_s(""), text: tm_s(""),
-        files: Option::None, agents: Option::None,
-        skills: Option::None, agent: tm_s(""),
+        files: tm_s(""), agents: tm_s(""),
+        skills: tm_s(""), agent: tm_s(""),
         model_id: tm_s(""), model_provider: tm_s(""),
         model_variant: Option::None, credential_id: Option::None,
-        content: content, finish: Option::None,
+        content: tm_s(""), finish: Option::None,
         cost: Option::None, tokens: Option::None,
         error: Option::None, retry: Option::None,
         time_first_token: Option::None,
@@ -1788,7 +2169,7 @@ fn tm_message_empty() -> TmMessage {
         compaction_kind: 0, compaction_summary: tm_s(""),
         compaction_error: tm_error_empty(),
         compaction_tokens: Option::None,
-        compaction_native_messages: Option::None,
+        compaction_native_messages: tm_s(""),
         location_directory: tm_s(""),
         location_workspace: Option::None,
         skill_id: tm_s(""), skill_name: tm_s(""),
@@ -1797,6 +2178,174 @@ fn tm_message_empty() -> TmMessage {
         shell_output: Option::None,
         shell_time_completed: Option::None,
     };
+}
+
+
+// TmPart packed codec: TmMessage.content (Vec<TmPart>) and
+// TmEntry.part (Option<TmPart>) are packed Str; blank =
+// empty content / None part.
+fn tm_pk_error(out: &Vec<u8>, e: &TmError) {
+    tm_pk_str(out, e.type_);
+    tm_pk_str(out, e.message);
+    tm_pk_opt_i64(out, e.status);
+    tm_pk_opt_i64(out, e.retry_after_ms);
+}
+
+fn tm_up_error(h: &TmUnpack) -> TmError {
+    let type_: Str = tm_up_str(h);
+    let message: Str = tm_up_str(h);
+    let status: Option<i64> = tm_up_opt_i64(h);
+    let retry_after_ms: Option<i64> = tm_up_opt_i64(h);
+    return TmError {
+        type_: type_, message: message,
+        status: status, retry_after_ms: retry_after_ms,
+    };
+}
+
+fn tm_pk_tool_content(out: &Vec<u8>, c: &TmToolContent) {
+    tm_pk_i64(out, c.kind);
+    tm_pk_str(out, c.text);
+    tm_pk_str(out, c.uri);
+    tm_pk_str(out, c.mime);
+    tm_pk_opt_str(out, c.name);
+}
+
+fn tm_up_tool_content(h: &TmUnpack) -> TmToolContent {
+    let kind: i64 = tm_up_i64(h);
+    let text: Str = tm_up_str(h);
+    let uri: Str = tm_up_str(h);
+    let mime: Str = tm_up_str(h);
+    let name: Option<Str> = tm_up_opt_str(h);
+    return TmToolContent {
+        kind: kind, text: text, uri: uri, mime: mime, name: name,
+    };
+}
+
+fn tm_pk_tool_state(out: &Vec<u8>, st: &TmToolState) {
+    tm_pk_i64(out, st.kind);
+    tm_pk_str(out, st.input_str);
+    tm_pk_str(out, st.input);
+    tm_pk_str(out, st.metadata);
+    tm_pk_bool(out, st.metadata_opt);
+    tm_pk_str(out, st.data);
+    tm_pk_len(out, len(st.content) as u64);
+    let i: i64 = 0;
+    while i < len(st.content) {
+        tm_pk_tool_content(out, &st.content[i]);
+        i = i + 1;
+    }
+    tm_pk_bool(out, st.content_opt);
+    tm_pk_error(out, &st.error);
+}
+
+fn tm_up_tool_state(h: &TmUnpack) -> TmToolState {
+    let kind: i64 = tm_up_i64(h);
+    let input_str: Str = tm_up_str(h);
+    let input: Str = tm_up_str(h);
+    let metadata: Str = tm_up_str(h);
+    let metadata_opt: bool = tm_up_bool(h);
+    let data: Str = tm_up_str(h);
+    let count: u64 = tm_up_len(h);
+    let content: Vec<TmToolContent> = Vec::new();
+    let i: u64 = 0;
+    while i < count {
+        tm_push_tmtoolcontent(&content, tm_up_tool_content(h));
+        i = i + 1;
+    }
+    let content_opt: bool = tm_up_bool(h);
+    let error: TmError = tm_up_error(h);
+    return TmToolState {
+        kind: kind, input_str: input_str, input: input,
+        metadata: metadata, metadata_opt: metadata_opt,
+        data: data, content: content, content_opt: content_opt,
+        error: error,
+    };
+}
+
+fn tm_pk_part(out: &Vec<u8>, p: &TmPart) {
+    tm_pk_i64(out, p.kind);
+    tm_pk_str(out, p.text);
+    tm_pk_str(out, p.native);
+    tm_pk_opt_i64(out, p.time_created);
+    tm_pk_opt_i64(out, p.time_completed);
+    tm_pk_str(out, p.provider);
+    tm_pk_opt_str(out, p.part_id);
+    tm_pk_opt_str(out, p.encrypted);
+    tm_pk_opt_str(out, p.comp_text);
+    tm_pk_str(out, p.tool_id);
+    tm_pk_str(out, p.tool_name);
+    tm_pk_opt_bool(out, p.executed);
+    tm_pk_tool_state(out, &p.state);
+    tm_pk_i64(out, p.tool_time_created);
+    tm_pk_opt_i64(out, p.time_ran);
+    tm_pk_opt_i64(out, p.tool_time_completed);
+}
+
+fn tm_up_part(h: &TmUnpack) -> TmPart {
+    let kind: i64 = tm_up_i64(h);
+    let text: Str = tm_up_str(h);
+    let native: Str = tm_up_str(h);
+    let time_created: Option<i64> = tm_up_opt_i64(h);
+    let time_completed: Option<i64> = tm_up_opt_i64(h);
+    let provider: Str = tm_up_str(h);
+    let part_id: Option<Str> = tm_up_opt_str(h);
+    let encrypted: Option<Str> = tm_up_opt_str(h);
+    let comp_text: Option<Str> = tm_up_opt_str(h);
+    let tool_id: Str = tm_up_str(h);
+    let tool_name: Str = tm_up_str(h);
+    let executed: Option<bool> = tm_up_opt_bool(h);
+    let state: TmToolState = tm_up_tool_state(h);
+    let tool_time_created: i64 = tm_up_i64(h);
+    let time_ran: Option<i64> = tm_up_opt_i64(h);
+    let tool_time_completed: Option<i64> = tm_up_opt_i64(h);
+    return TmPart {
+        kind: kind, text: text, native: native,
+        time_created: time_created,
+        time_completed: time_completed,
+        provider: provider, part_id: part_id,
+        encrypted: encrypted, comp_text: comp_text,
+        tool_id: tool_id, tool_name: tool_name,
+        executed: executed, state: state,
+        tool_time_created: tool_time_created,
+        time_ran: time_ran,
+        tool_time_completed: tool_time_completed,
+    };
+}
+
+fn tm_pack_part(p: &TmPart) -> Str {
+    let out: Vec<u8> = Vec::new();
+    tm_pk_part(&out, p);
+    return str_from_vec(out);
+}
+
+fn tm_unpack_opt_part(s: Str) -> Option<TmPart> {
+    if s.len == 0 { return Option::None; };
+    let h: TmUnpack = TmUnpack { text: s, pos: 0 };
+    return Option::Some(tm_up_part(&h));
+}
+
+fn tm_pack_parts(parts: &Vec<TmPart>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    tm_pk_len(&out, len(parts) as u64);
+    let i: i64 = 0;
+    while i < len(parts) {
+        tm_pk_part(&out, &parts[i]);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn tm_unpack_parts(s: Str) -> Vec<TmPart> {
+    let parts: Vec<TmPart> = Vec::new();
+    if s.len == 0 { return parts; };
+    let h: TmUnpack = TmUnpack { text: s, pos: 0 };
+    let count: u64 = tm_up_len(&h);
+    let i: u64 = 0;
+    while i < count {
+        tm_push_tmpart(&parts, tm_up_part(&h));
+        i = i + 1;
+    }
+    return parts;
 }
 
 fn tm_message_id(m: &TmMessage) -> Str { return m.id; }
@@ -1881,7 +2430,7 @@ fn tm_cache_remove_at(cache: &TmCache, idx: i64) {
     let kept: Vec<TmCacheNode> = Vec::new();
     let i: i64 = 0;
     while i < len(cache.entries) {
-        if i != idx { kept.push(cache.entries[i]); };
+        if i != idx { tm_push_tmcachenode(&kept, cache.entries[i]); };
         i = i + 1;
     }
     cache.entries = kept;
@@ -1909,10 +2458,10 @@ fn tm_cache_put(cache: &TmCache, key: Str, node_in: TmCacheNode) {
         cache.entries[i] = node;
     } else {
         let entries: Vec<TmCacheNode> = Vec::new();
-        entries.push(node);
+        tm_push_tmcachenode(&entries, node);
         let j: i64 = 0;
         while j < len(cache.entries) {
-            entries.push(cache.entries[j]);
+            tm_push_tmcachenode(&entries, cache.entries[j]);
             j = j + 1;
         }
         cache.entries = entries;
@@ -1927,10 +2476,10 @@ fn tm_cache_put(cache: &TmCache, key: Str, node_in: TmCacheNode) {
             node2.ref_flag = false;
             tm_cache_remove_at(cache, tail);
             let entries2: Vec<TmCacheNode> = Vec::new();
-            entries2.push(node2);
+            tm_push_tmcachenode(&entries2, node2);
             let j: i64 = 0;
             while j < len(cache.entries) {
-                entries2.push(cache.entries[j]);
+                tm_push_tmcachenode(&entries2, cache.entries[j]);
                 j = j + 1;
             }
             cache.entries = entries2;
@@ -1959,7 +2508,7 @@ fn tm_cache_stats(cache: &TmCache) -> TmCacheStats {
 struct TmEntry {
     message: TmMessage,
     part_index: i64,
-    part: Option<TmPart>,
+    part: Str,
     footer: bool,
 }
 
@@ -1976,7 +2525,7 @@ struct TmNode {
 fn tm_entry_empty() -> TmEntry {
     return TmEntry {
         message: tm_message_empty(), part_index: -1,
-        part: Option::None, footer: false,
+        part: tm_s(""), footer: false,
     };
 }
 
@@ -2140,7 +2689,7 @@ fn tm_digits12(mi: i64) -> Str {
     let k: i64 = 0;
     while k < 12 {
         let d: i64 = v / div;
-        out.push((48 + d) as u8);
+        tm_push_u8(&out, (48 + d) as u8);
         v = v - d * div;
         div = div / 10;
         k = k + 1;
@@ -2207,8 +2756,8 @@ fn tm_format_g(sig: Str, e: i64) -> Str {
 fn tm_exp_digits(e: i64) -> Str {
     if e < 10 {
         let out: Vec<u8> = Vec::new();
-        out.push(48 as u8);
-        out.push((48 + e) as u8);
+        tm_push_u8(&out, 48 as u8);
+        tm_push_u8(&out, (48 + e) as u8);
         return str_from_vec(out);
     };
     return tm_i64_str(e);
@@ -2222,12 +2771,12 @@ fn tm_split_on_char(sep: i64, s: Str) -> Vec<Str> {
     let i: i64 = 0;
     while i < tm_len(s) {
         if tm_byte_at(s, i) == sep {
-            out.push(tm_slice(s, start, i));
+            tm_push_str(&out, tm_slice(s, start, i));
             start = i + 1;
         };
         i = i + 1;
     }
-    out.push(tm_slice(s, start, tm_len(s)));
+    tm_push_str(&out, tm_slice(s, start, tm_len(s)));
     return out;
 }
 
@@ -2235,7 +2784,7 @@ fn tm_lowercase(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < tm_len(s) {
-        out.push(tm_lower_byte(tm_byte_at(s, i)) as u8);
+        tm_push_u8(&out, tm_lower_byte(tm_byte_at(s, i)) as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -2268,9 +2817,9 @@ fn tm_str_list_of(a: string) -> Vec<Str> {
 fn tm_append_strs(a: &Vec<Str>, b: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
-    while i < len(a) { out.push(a[i]); i = i + 1; }
+    while i < len(a) { tm_push_str(&out, a[i]); i = i + 1; }
     i = 0;
-    while i < len(b) { out.push(b[i]); i = i + 1; }
+    while i < len(b) { tm_push_str(&out, b[i]); i = i + 1; }
     return out;
 }
 
@@ -2280,7 +2829,7 @@ fn tm_concat_strs(xss: &Vec<Vec<Str>>) -> Vec<Str> {
     while i < len(xss) {
         let inner: Vec<Str> = xss[i];
         let j: i64 = 0;
-        while j < len(inner) { out.push(inner[j]); j = j + 1; }
+        while j < len(inner) { tm_push_str(&out, inner[j]); j = j + 1; }
         i = i + 1;
     }
     return out;
@@ -2329,10 +2878,10 @@ fn tm_string_of_verbosity(v: i64) -> Str {
 
 fn tm_spinner_frames() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(tm_s("⠋")); v.push(tm_s("⠙")); v.push(tm_s("⠹"));
-    v.push(tm_s("⠸")); v.push(tm_s("⠼")); v.push(tm_s("⠴"));
-    v.push(tm_s("⠦")); v.push(tm_s("⠧")); v.push(tm_s("⠇"));
-    v.push(tm_s("⠏"));
+    tm_push_str(&v, tm_s("⠋")); tm_push_str(&v, tm_s("⠙")); tm_push_str(&v, tm_s("⠹"));
+    tm_push_str(&v, tm_s("⠸")); tm_push_str(&v, tm_s("⠼")); tm_push_str(&v, tm_s("⠴"));
+    tm_push_str(&v, tm_s("⠦")); tm_push_str(&v, tm_s("⠧")); tm_push_str(&v, tm_s("⠇"));
+    tm_push_str(&v, tm_s("⠏"));
     return v;
 }
 
@@ -2373,7 +2922,7 @@ fn tm_titlecase(s: Str) -> Str {
         if is_word && !word && c >= 97 && c <= 122 {
             shown = c - 32;
         };
-        out.push(shown as u8);
+        tm_push_u8(&out, shown as u8);
         word = is_word;
         i = i + 1;
     }
@@ -2476,10 +3025,11 @@ fn tm_hidden_reasoning(m: &TmMessage) -> bool {
             let reasoning: f64 = f64_from_bits(t.reasoning);
             if reasoning <= 0.0 { return false; };
             let streamed: i64 = 0;
+            let content: Vec<TmPart> = tm_unpack_parts(m.content);
             let i: i64 = 0;
-            while i < len(m.content) {
-                if m.content[i].kind == 1 {
-                    streamed = streamed + tm_len(m.content[i].text);
+            while i < len(content) {
+                if content[i].kind == 1 {
+                    streamed = streamed + tm_len(content[i].text);
                 };
                 i = i + 1;
             }
@@ -2620,7 +3170,7 @@ fn tm_metrics_replace(map: &Vec<TmMetric>, metric: TmMetric) {
         };
         i = i + 1;
     }
-    map.push(metric);
+    tm_push_tmmetric(&map, metric);
 }
 
 fn tm_metric_lookup(
@@ -2688,10 +3238,10 @@ fn tm_turn_metrics_map(
     host.metrics_single_shape = Option::Some(shape);
     host.metrics_single = map;
     let multi: Vec<TmMetricsEntry> = Vec::new();
-    multi.push(TmMetricsEntry { shape: shape, metrics: map });
+    tm_push_tmmetricsentry(&multi, TmMetricsEntry { shape: shape, metrics: map });
     let j: i64 = 0;
     while j < len(host.metrics_multi) && j < 7 {
-        multi.push(host.metrics_multi[j]);
+        tm_push_tmmetricsentry(&multi, host.metrics_multi[j]);
         j = j + 1;
     }
     host.metrics_multi = multi;
@@ -2703,16 +3253,16 @@ fn tm_turn_metrics_map(
 fn tm_split_long(width: i64, word: Str) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     if word.len == 0 {
-        out.push(tm_s(""));
+        tm_push_str(&out, tm_s(""));
         return out;
     };
     let s: Str = word;
     while tm_text_width(s) > width {
         let head: Str = tm_truncate(width, s);
-        out.push(head);
+        tm_push_str(&out, head);
         s = tm_slice(s, tm_len(head), tm_len(s));
     }
-    out.push(s);
+    tm_push_str(&out, s);
     return out;
 }
 
@@ -2724,7 +3274,7 @@ fn tm_wrap(width_in: i64, text: Str) -> Vec<Str> {
     while li < len(lines) {
         let line: Str = lines[li];
         if line.len == 0 {
-            out.push(tm_s(""));
+            tm_push_str(&out, tm_s(""));
         } else {
             let words: Vec<Str> = tm_split_on_char(32, line);
             let built: Vec<Str> = Vec::new();
@@ -2747,26 +3297,26 @@ fn tm_wrap(width_in: i64, text: Str) -> Vec<Str> {
                     current_w = candidate_w;
                 } else if word_w > width {
                     let chunks: Vec<Str> = tm_split_long(width, word);
-                    built.push(current);
+                    tm_push_str(&built, current);
                     let ci: i64 = 0;
                     while ci + 1 < len(chunks) {
-                        built.push(chunks[ci]);
+                        tm_push_str(&built, chunks[ci]);
                         ci = ci + 1;
                     }
                     current = chunks[len(chunks) - 1];
                     current_w = tm_text_width(current);
                 } else {
-                    built.push(current);
+                    tm_push_str(&built, current);
                     current = word;
                     current_w = word_w;
                 };
                 wi = wi + 1;
             }
-            built.push(current);
+            tm_push_str(&built, current);
             let bi: i64 = 0;
             while bi < len(built) {
                 if built[bi].len != 0 {
-                    out.push(built[bi]);
+                    tm_push_str(&out, built[bi]);
                 };
                 bi = bi + 1;
             }
@@ -3044,7 +3594,7 @@ fn tm_wrap_split_word(
                         buf = tm_cat(buf,
                             tm_cat(tm_esc_char(), tm_s("[0m")));
                     };
-                    chunks.push(buf);
+                    tm_push_str(&chunks, buf);
                     buf = str_empty();
                     buf_set = false;
                     chunk_w = 0;
@@ -3066,7 +3616,7 @@ fn tm_wrap_split_word(
         };
         si = si + 1;
     }
-    if buf_set { chunks.push(buf); };
+    if buf_set { tm_push_str(&chunks, buf); };
     return chunks;
 }
 
@@ -3106,10 +3656,10 @@ fn tm_wrap_process_word(
             s, width, first, segs);
         if len(chunks) > 0 {
             if !st.cur_set {
-                st.lines.push(chunks[0]);
+                tm_push_str(&st.lines, chunks[0]);
             } else {
                 st.cur = tm_cat3(st.cur, tm_s(" "), chunks[0]);
-                st.lines.push(st.cur);
+                tm_push_str(&st.lines, st.cur);
                 st.cur = str_empty();
                 st.cur_set = false;
                 st.cur_w = 0;
@@ -3120,7 +3670,7 @@ fn tm_wrap_process_word(
             } else {
                 let ci: i64 = 1;
                 while ci + 1 < len(chunks) {
-                    st.lines.push(chunks[ci]);
+                    tm_push_str(&st.lines, chunks[ci]);
                     ci = ci + 1;
                 }
                 st.cur = chunks[len(chunks) - 1];
@@ -3137,7 +3687,7 @@ fn tm_wrap_process_word(
             tm_sub(s, start, length));
         st.cur_w = st.cur_w + 1 + w;
     } else {
-        st.lines.push(st.cur);
+        tm_push_str(&st.lines, st.cur);
         st.cur = tm_sub(s, start, length);
         st.cur_set = true;
         st.cur_w = w;
@@ -3170,7 +3720,7 @@ fn tm_wrap_styled(width_in: i64, s: Str) -> Vec<Str> {
             if j < n { j = j + 1; } else { j = n; };
             if run_start >= 0 {
                 if i > run_start {
-                    segs.push(TmSeg {
+                    tm_push_tmseg(&segs, TmSeg {
                         is_sgr: false, off: run_start,
                         len: i - run_start, w: run_w,
                     });
@@ -3179,7 +3729,7 @@ fn tm_wrap_styled(width_in: i64, s: Str) -> Vec<Str> {
                 run_w = 0;
             };
             if len(segs) == 0 { word_start = i; };
-            segs.push(TmSeg {
+            tm_push_tmseg(&segs, TmSeg {
                 is_sgr: true, off: i, len: j - i, w: 0,
             });
             word_end = j;
@@ -3187,7 +3737,7 @@ fn tm_wrap_styled(width_in: i64, s: Str) -> Vec<Str> {
         } else if tm_byte_at(s, i) == 32 {
             if run_start >= 0 {
                 if i > run_start {
-                    segs.push(TmSeg {
+                    tm_push_tmseg(&segs, TmSeg {
                         is_sgr: false, off: run_start,
                         len: i - run_start, w: run_w,
                     });
@@ -3216,7 +3766,7 @@ fn tm_wrap_styled(width_in: i64, s: Str) -> Vec<Str> {
         };
     }
     if run_start >= 0 && n > run_start {
-        segs.push(TmSeg {
+        tm_push_tmseg(&segs, TmSeg {
             is_sgr: false, off: run_start,
             len: n - run_start, w: run_w,
         });
@@ -3227,10 +3777,10 @@ fn tm_wrap_styled(width_in: i64, s: Str) -> Vec<Str> {
     };
     if !st.saw_word {
         let out: Vec<Str> = Vec::new();
-        out.push(tm_s(""));
+        tm_push_str(&out, tm_s(""));
         return out;
     };
-    if st.cur_set { st.lines.push(st.cur); };
+    if st.cur_set { tm_push_str(&st.lines, st.cur); };
     return st.lines;
 }
 
@@ -3393,15 +3943,15 @@ struct TmEntity {
 
 fn tm_inline_entity_at(ctx: &TmInline, i: i64) -> TmEntity {
     let names: Vec<Str> = Vec::new();
-    names.push(tm_s("&nbsp;")); names.push(tm_s("&lt;"));
-    names.push(tm_s("&gt;")); names.push(tm_s("&amp;"));
-    names.push(tm_s("&quot;")); names.push(tm_s("&ensp;"));
-    names.push(tm_s("&emsp;"));
+    tm_push_str(&names, tm_s("&nbsp;")); tm_push_str(&names, tm_s("&lt;"));
+    tm_push_str(&names, tm_s("&gt;")); tm_push_str(&names, tm_s("&amp;"));
+    tm_push_str(&names, tm_s("&quot;")); tm_push_str(&names, tm_s("&ensp;"));
+    tm_push_str(&names, tm_s("&emsp;"));
     let reps: Vec<Str> = Vec::new();
-    reps.push(tm_s("")); reps.push(tm_s("<"));
-    reps.push(tm_s(">")); reps.push(tm_s("&"));
-    reps.push(tm_s("\"")); reps.push(tm_s(" "));
-    reps.push(tm_s(" "));
+    tm_push_str(&reps, tm_s("")); tm_push_str(&reps, tm_s("<"));
+    tm_push_str(&reps, tm_s(">")); tm_push_str(&reps, tm_s("&"));
+    tm_push_str(&reps, tm_s("\"")); tm_push_str(&reps, tm_s(" "));
+    tm_push_str(&reps, tm_s(" "));
     let n: i64 = tm_len(ctx.text);
     let k: i64 = 0;
     while k < len(names) {
@@ -3605,7 +4155,7 @@ fn tm_inline_render(ctx: &TmInline, start: i64, stop: i64) -> Str {
                     && tm_byte_at(text, after) == 58 {
                     full_ok = true;
                     let defmark: Vec<u8> = Vec::new();
-                    defmark.push(0 as u8);
+                    tm_push_u8(&defmark, 0 as u8);
                     lab2 = tm_cat(str_from_vec(defmark), tm_s("def"));
                     after2 = after;
                 } else if tm_trim(label).len != 0 {
@@ -4807,7 +5357,7 @@ fn tm_split_table_row(line: Str) -> Vec<Str> {
             in_code = !in_code;
             i = i + 1;
         } else if tm_byte_at(t, i) == 124 && !in_code {
-            cells.push(buf);
+            tm_push_str(&cells, buf);
             buf = str_empty();
             i = i + 1;
         } else {
@@ -4815,7 +5365,7 @@ fn tm_split_table_row(line: Str) -> Vec<Str> {
             i = i + 1;
         };
     }
-    cells.push(buf);
+    tm_push_str(&cells, buf);
     let start: i64 = 0;
     if len(cells) > 0 && tm_trim(cells[0]).len == 0
         && tm_starts_with(tm_s("|"), t) {
@@ -4830,7 +5380,7 @@ fn tm_split_table_row(line: Str) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let j: i64 = start;
     while j < stop {
-        out.push(tm_trim(cells[j]));
+        tm_push_str(&out, tm_trim(cells[j]));
         j = j + 1;
     }
     return out;
@@ -4864,11 +5414,11 @@ fn tm_table_delimiter(line: Str) -> Vec<i64> {
             j = j + 1;
         }
         if left && right {
-            out.push(1);
+            tm_push_i64(&out, 1);
         } else if right {
-            out.push(2);
+            tm_push_i64(&out, 2);
         } else {
-            out.push(0);
+            tm_push_i64(&out, 0);
         };
         i = i + 1;
     }
@@ -4880,9 +5430,9 @@ fn tm_table_normalize(cells: &Vec<Str>, cols: i64) -> Vec<Str> {
     let i: i64 = 0;
     while i < cols {
         if i < len(cells) {
-            out.push(cells[i]);
+            tm_push_str(&out, cells[i]);
         } else {
-            out.push(tm_s(""));
+            tm_push_str(&out, tm_s(""));
         };
         i = i + 1;
     }
@@ -4909,7 +5459,7 @@ fn tm_render_table(
     let rows: Vec<Vec<Str>> = Vec::new();
     let ri: i64 = 0;
     while ri < len(rows_in) {
-        rows.push(tm_table_normalize(&rows_in[ri], cols));
+        tm_push_vec_str(&rows, tm_table_normalize(&rows_in[ri], cols));
         ri = ri + 1;
     }
     let natural: Vec<i64> = Vec::new();
@@ -4926,7 +5476,7 @@ fn tm_render_table(
             if w > acc { acc = w; };
             rj = rj + 1;
         }
-        natural.push(acc);
+        tm_push_i64(&natural, acc);
         ci = ci + 1;
     }
     let borders: i64 = cols + 1;
@@ -4936,7 +5486,7 @@ fn tm_render_table(
     let natural_total: i64 = 0;
     ci = 0;
     while ci < cols {
-        inner.push(natural[ci] + 2);
+        tm_push_i64(&inner, natural[ci] + 2);
         natural_total = natural_total + natural[ci] + 2;
         ci = ci + 1;
     }
@@ -4982,21 +5532,21 @@ fn tm_render_table(
     };
     let border_fg: TmColor = theme.border_base;
     let out: Vec<Str> = Vec::new();
-    out.push(tm_table_border(color, border_fg, &inner,
+    tm_push_str(&out, tm_table_border(color, border_fg, &inner,
         tm_s("┌"), tm_s("┬"), tm_s("┐")));
     let header_lines: Vec<Str> = tm_table_row(color, theme, mode,
         base_fg, &inner, aligns, &header, true);
     out = tm_append_strs(&out, &header_lines);
     ri = 0;
     while ri < len(rows) {
-        out.push(tm_table_border(color, border_fg, &inner,
+        tm_push_str(&out, tm_table_border(color, border_fg, &inner,
             tm_s("├"), tm_s("┼"), tm_s("┤")));
         let row_lines: Vec<Str> = tm_table_row(color, theme, mode,
             base_fg, &inner, aligns, &rows[ri], false);
         out = tm_append_strs(&out, &row_lines);
         ri = ri + 1;
     }
-    out.push(tm_table_border(color, border_fg, &inner,
+    tm_push_str(&out, tm_table_border(color, border_fg, &inner,
         tm_s("└"), tm_s("┴"), tm_s("┘")));
     return out;
 }
@@ -5045,7 +5595,7 @@ fn tm_table_row(
         };
         let lines: Vec<Str> = tm_wrap_styled(content_w, rendered);
         if len(lines) > height { height = len(lines); };
-        wrapped.push(lines);
+        tm_push_vec_str(&wrapped, lines);
         i = i + 1;
     }
     let border: Str = tm_styled(color, theme.border_base,
@@ -5077,7 +5627,7 @@ fn tm_table_row(
             i = i + 1;
         }
         line = tm_cat(line, border);
-        out.push(line);
+        tm_push_str(&out, line);
         r = r + 1;
     }
     return out;
@@ -5248,7 +5798,7 @@ fn tm_para_segment_text(lines: &Vec<Str>) -> Str {
             && !(length >= 2 && tm_byte_at(t, length - 2) == 92) {
             t = tm_trim(tm_slice(t, 0, length - 1));
         };
-        if t.len != 0 { parts.push(t); };
+        if t.len != 0 { tm_push_str(&parts, t); };
         i = i + 1;
     }
     return tm_join(&parts, tm_s(" "));
@@ -5266,24 +5816,24 @@ fn tm_render_paragraph(
     let cur: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(lines) {
-        cur.push(lines[i]);
+        tm_push_str(&cur, lines[i]);
         if tm_hard_break(lines[i]) {
-            segments.push(cur);
+            tm_push_vec_str(&segments, cur);
             let empty: Vec<Str> = Vec::new();
             cur = empty;
         };
         i = i + 1;
     }
-    segments.push(cur);
+    tm_push_vec_str(&segments, cur);
     let out_lines: Vec<Str> = Vec::new();
     let texts: Vec<Str> = Vec::new();
     let si: i64 = 0;
     while si < len(segments) {
         let text: Str = tm_para_segment_text(&segments[si]);
         if text.len == 0 {
-            texts.push(text);
+            tm_push_str(&texts, text);
         } else {
-            texts.push(text);
+            tm_push_str(&texts, text);
             let cache_key: Str = tm_cat3(md.key_prefix,
                 tm_s("para|"), text);
             let idx: i64 = tm_cache_find(&host.md_cache, cache_key);
@@ -5310,7 +5860,7 @@ fn tm_render_paragraph(
     let kept: Vec<Str> = Vec::new();
     i = 0;
     while i < len(texts) {
-        if texts[i].len != 0 { kept.push(texts[i]); };
+        if texts[i].len != 0 { tm_push_str(&kept, texts[i]); };
         i = i + 1;
     }
     return TmParaRendered {
@@ -5392,7 +5942,7 @@ fn tm_md_go_line(
     if fence.ok {
         let rendered: Vec<Str> = Vec::new();
         if md.mode != 0 {
-            rendered.push(tm_styled(md.color,
+            tm_push_str(&rendered, tm_styled(md.color,
                 md.theme.markdown.code, line));
         };
         return tm_md_finish(host, md, st, line, cache_key, fence,
@@ -5400,7 +5950,7 @@ fn tm_md_go_line(
     };
     if t.len == 0 {
         let rendered: Vec<Str> = Vec::new();
-        rendered.push(tm_s(""));
+        tm_push_str(&rendered, tm_s(""));
         return tm_md_finish(host, md, st, line, cache_key, no_fence,
             true, false, tm_s(""), 0, rendered);
     };
@@ -5412,7 +5962,7 @@ fn tm_md_go_line(
     };
     if tm_is_hr(line) {
         let rendered: Vec<Str> = Vec::new();
-        rendered.push(tm_styled(md.color, md.base_fg,
+        tm_push_str(&rendered, tm_styled(md.color, md.base_fg,
             tm_repeat_str("─", md.width)));
         return tm_md_finish(host, md, st, line, cache_key, no_fence,
             false, false, tm_s(""), 0, rendered);
@@ -5440,7 +5990,7 @@ fn tm_md_go_line(
         let rendered: Vec<Str> = Vec::new();
         let i: i64 = 0;
         while i < len(wrapped) {
-            rendered.push(tm_cat(tm_styled(md.color,
+            tm_push_str(&rendered, tm_cat(tm_styled(md.color,
                 md.theme.markdown.block_quote, prefix), wrapped[i]));
             i = i + 1;
         }
@@ -5483,12 +6033,12 @@ fn tm_md_go_line(
         let i: i64 = 0;
         while i < len(wrapped) {
             if i == 0 {
-                rendered.push(tm_cat3(prefix,
+                tm_push_str(&rendered, tm_cat3(prefix,
                     tm_styled(md.color,
                         md.theme.markdown.list_item, marker),
                     tm_cat(task_text, wrapped[i])));
             } else {
-                rendered.push(tm_cat3(prefix,
+                tm_push_str(&rendered, tm_cat3(prefix,
                     tm_spaces(tm_text_width(marker) + task_w),
                     wrapped[i]));
             };
@@ -5500,7 +6050,7 @@ fn tm_md_go_line(
     if prev_blank && tm_starts_with(tm_s("    "), line)
         && t.len != 0 {
         let rendered: Vec<Str> = Vec::new();
-        rendered.push(tm_syntax_line(Option::None, md.color,
+        tm_push_str(&rendered, tm_syntax_line(Option::None, md.color,
             &md.theme, tm_truncate(md.width,
                 tm_slice(line, 4, tm_len(line)))));
         return tm_md_finish(host, md, st, line, cache_key, no_fence,
@@ -5559,7 +6109,7 @@ fn tm_markdown_lines(
         let line: Str = lines[idx];
         if st.html_has {
             if st.html_term.len == 0 && tm_trim(line).len == 0 {
-                acc.push(tm_s(""));
+                tm_push_str(&acc, tm_s(""));
                 st.html_has = false;
                 st.fence = TmFence {
                     ok: false, marker: 0, count: 0,
@@ -5571,7 +6121,7 @@ fn tm_markdown_lines(
             } else {
                 let rendered: Str = tm_styled(md.color, md.base_fg,
                     tm_truncate(md.width, line));
-                acc.push(rendered);
+                tm_push_str(&acc, rendered);
                 if st.html_term.len != 0
                     && tm_contains(tm_lowercase(line), st.html_term) {
                     st.html_has = false;
@@ -5583,7 +6133,7 @@ fn tm_markdown_lines(
         } else if st.fence.ok {
             if tm_fence_close(&st.fence, line) {
                 if md.mode != 0 {
-                    acc.push(tm_styled(md.color,
+                    tm_push_str(&acc, tm_styled(md.color,
                         md.theme.markdown.code, line));
                 };
                 st.fence = TmFence {
@@ -5593,7 +6143,7 @@ fn tm_markdown_lines(
                 st.prev_blank = false;
                 st.para_has = false;
             } else {
-                acc.push(tm_syntax_line(st.fence.lang, md.color,
+                tm_push_str(&acc, tm_syntax_line(st.fence.lang, md.color,
                     &md.theme, tm_truncate(md.width, line)));
                 st.prev_blank = false;
                 st.para_has = false;
@@ -5608,7 +6158,7 @@ fn tm_markdown_lines(
             };
             let rendered: Str = tm_styled(md.color, md.base_fg,
                 tm_truncate(md.width, line));
-            acc.push(rendered);
+            tm_push_str(&acc, rendered);
             if term.len != 0
                 && tm_contains(tm_lowercase(line), term) {
                 st.prev_blank = false;
@@ -5629,7 +6179,7 @@ fn tm_markdown_lines(
             let j: i64 = idx;
             while j < len(lines) && tm_is_para_line(lines[j])
                 && !tm_is_table_start(&lines, j) {
-                para.push(lines[j]);
+                tm_push_str(&para, lines[j]);
                 j = j + 1;
             }
             let rendered: TmParaRendered =
@@ -5658,7 +6208,7 @@ fn tm_markdown_lines(
                     && !tm_fence_open(lines[j]).ok
                     && !tm_heading_level(lines[j]).ok
                     && !tm_is_hr(lines[j]) {
-                    rows.push(tm_split_table_row(lines[j]));
+                    tm_push_vec_str(&rows, tm_split_table_row(lines[j]));
                     j = j + 1;
                 }
                 let header: Vec<Str> = tm_split_table_row(line);
@@ -5680,7 +6230,7 @@ fn tm_markdown_lines(
                                 len(acc) - st.para_count);
                             let k: i64 = 0;
                             while k < keep_n {
-                                kept.push(acc[k]);
+                                tm_push_str(&kept, acc[k]);
                                 k = k + 1;
                             }
                             acc = kept;
@@ -5763,7 +6313,7 @@ fn tm_parse_diff(patch: Str) -> Vec<TmDiffRow> {
             new_no = new_scan.start;
             old_left = old_scan.count;
             new_left = new_scan.count;
-            rows.push(TmDiffRow {
+            tm_push_tmdiffrow(&rows, TmDiffRow {
                 kind: 0, no_a: 0, no_b: 0, text: line,
             });
         } else if tm_starts_with(tm_s("+++ "), line)
@@ -5781,14 +6331,14 @@ fn tm_parse_diff(patch: Str) -> Vec<TmDiffRow> {
             || tm_starts_with(tm_s("\\ "), line) {
             i = i;
         } else if tm_starts_with(tm_s("+"), line) {
-            rows.push(TmDiffRow {
+            tm_push_tmdiffrow(&rows, TmDiffRow {
                 kind: 1, no_a: new_no, no_b: 0,
                 text: tm_slice(line, 1, tm_len(line)),
             });
             new_no = new_no + 1;
             new_left = new_left - 1;
         } else if tm_starts_with(tm_s("-"), line) {
-            rows.push(TmDiffRow {
+            tm_push_tmdiffrow(&rows, TmDiffRow {
                 kind: 2, no_a: old_no, no_b: 0,
                 text: tm_slice(line, 1, tm_len(line)),
             });
@@ -5801,7 +6351,7 @@ fn tm_parse_diff(patch: Str) -> Vec<TmDiffRow> {
             if tm_starts_with(tm_s(" "), line) {
                 text = tm_slice(line, 1, tm_len(line));
             };
-            rows.push(TmDiffRow {
+            tm_push_tmdiffrow(&rows, TmDiffRow {
                 kind: 3, no_a: old_no, no_b: new_no, text: text,
             });
             old_no = old_no + 1;
@@ -5838,11 +6388,11 @@ fn tm_diff_gutter(ctx: &TmDiffCtx, no: i64, bg: TmColor) -> Str {
 fn tm_diff_segments(ctx: &TmDiffCtx, avail: i64, text: Str) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     if avail <= 0 {
-        out.push(tm_s(""));
+        tm_push_str(&out, tm_s(""));
         return out;
     };
     if ctx.wrap == 1 {
-        out.push(tm_truncate(avail, text));
+        tm_push_str(&out, tm_truncate(avail, text));
         return out;
     };
     let rows: Vec<TmRow> = tm_wrap_rows(avail, text);
@@ -5853,7 +6403,7 @@ fn tm_diff_segments(ctx: &TmDiffCtx, avail: i64, text: Str) -> Vec<Str> {
         while length > 0 && tm_byte_at(seg, length - 1) == 32 {
             length = length - 1;
         }
-        out.push(tm_slice(seg, 0, length));
+        tm_push_str(&out, tm_slice(seg, 0, length));
         i = i + 1;
     }
     return out;
@@ -5875,7 +6425,7 @@ fn tm_diff_body(
             gutter_no = no;
             shown_sign = sign;
         };
-        out.push(tm_cat3(tm_diff_gutter(ctx, gutter_no, line_bg),
+        tm_push_str(&out, tm_cat3(tm_diff_gutter(ctx, gutter_no, line_bg),
             tm_style(ctx.color, Option::Some(sign_fg),
                 Option::Some(bg), false, false, false, false,
                 shown_sign),
@@ -5893,7 +6443,7 @@ fn tm_diff_unified_row(ctx: &TmDiffCtx, row: &TmDiffRow) -> Vec<Str> {
         let visible: Str = tm_truncate(ctx.width,
             tm_cat(tm_s(" "), row.text));
         let out: Vec<Str> = Vec::new();
-        out.push(tm_pad_to(ctx.width, visible, tm_style(ctx.color,
+        tm_push_str(&out, tm_pad_to(ctx.width, visible, tm_style(ctx.color,
             Option::Some(d.text_hunk_header),
             Option::Some(d.background_context), false, false, false,
             false, visible)));
@@ -5901,7 +6451,7 @@ fn tm_diff_unified_row(ctx: &TmDiffCtx, row: &TmDiffRow) -> Vec<Str> {
     };
     if row.kind == 4 {
         let out: Vec<Str> = Vec::new();
-        out.push(tm_styled(ctx.color, d.text_context,
+        tm_push_str(&out, tm_styled(ctx.color, d.text_context,
             tm_truncate(ctx.width, row.text)));
         return out;
     };
@@ -5937,7 +6487,7 @@ fn tm_diff_join_cells(
         let r: Str = empty;
         if i < len(left) { l = left[i]; };
         if i < len(right) { r = right[i]; };
-        out.push(tm_cat(l, r));
+        tm_push_str(&out, tm_cat(l, r));
         i = i + 1;
     }
     return out;
@@ -5965,7 +6515,7 @@ fn tm_diff_lines(
             };
         };
         if keep {
-            rows.push(row);
+            tm_push_tmdiffrow(&rows, row);
             if row.kind == 1 || row.kind == 2 {
                 if row.no_a > max_no { max_no = row.no_a; };
             } else if row.kind == 3 {
@@ -6001,9 +6551,9 @@ fn tm_diff_lines(
             while i < len(rows)
                 && (rows[i].kind == 1 || rows[i].kind == 2) {
                 if rows[i].kind == 2 {
-                    removed.push(rows[i]);
+                    tm_push_tmdiffrow(&removed, rows[i]);
                 } else {
-                    added.push(rows[i]);
+                    tm_push_tmdiffrow(&added, rows[i]);
                 };
                 i = i + 1;
             }
@@ -6019,7 +6569,7 @@ fn tm_diff_lines(
                         d.highlight_removed,
                         d.line_number_background_removed);
                 } else {
-                    left.push(empty);
+                    tm_push_str(&left, empty);
                 };
                 if k < len(added) {
                     right = tm_diff_body(&ctx, half, added[k].no_a,
@@ -6028,7 +6578,7 @@ fn tm_diff_lines(
                         d.highlight_added,
                         d.line_number_background_added);
                 } else {
-                    right.push(empty);
+                    tm_push_str(&right, empty);
                 };
                 let joined: Vec<Str> =
                     tm_diff_join_cells(&left, &right, empty);
@@ -6063,7 +6613,7 @@ fn tm_indent3(lines: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(lines) {
-        out.push(tm_cat(tm_s("   "), lines[i]));
+        tm_push_str(&out, tm_cat(tm_s("   "), lines[i]));
         i = i + 1;
     }
     return out;
@@ -6249,7 +6799,7 @@ fn tm_reasoning_part_lines(
     };
     if !open_ {
         let out: Vec<Str> = Vec::new();
-        out.push(header_line);
+        tm_push_str(&out, header_line);
         return out;
     };
     let body_pad: i64 = 1;
@@ -6259,11 +6809,11 @@ fn tm_reasoning_part_lines(
         markdown, Option::Some(theme.text_muted), body_width,
         content);
     let out: Vec<Str> = Vec::new();
-    out.push(header_line);
-    out.push(tm_s(""));
+    tm_push_str(&out, header_line);
+    tm_push_str(&out, tm_s(""));
     let i: i64 = 0;
     while i < len(body_lines) {
-        out.push(tm_cat3(tm_s("   "),
+        tm_push_str(&out, tm_cat3(tm_s("   "),
             tm_styled(color, border_fg, tm_s("┃")),
             tm_cat(tm_spaces(body_pad), body_lines[i])));
         i = i + 1;
@@ -6295,7 +6845,7 @@ fn tm_reasoning_group_lines(
         if parts[i].kind == 1 {
             let content: Str = tm_reasoning_content(parts[i].text);
             if content.len != 0 {
-                thoughts.push(TmThought {
+                tm_push_tmthought(&thoughts, TmThought {
                     content: content,
                     time_created: parts[i].time_created,
                     time_completed: parts[i].time_completed,
@@ -6357,7 +6907,7 @@ fn tm_reasoning_group_lines(
             },
             Option::None => {},
         };
-        out.push(tm_cat(tm_s("   "), tm_spinner_line(color, theme,
+        tm_push_str(&out, tm_cat(tm_s("   "), tm_spinner_line(color, theme,
             animations, frame, Option::Some(theme.text_base),
             label)));
         return out;
@@ -6377,7 +6927,7 @@ fn tm_reasoning_group_lines(
     if duration > 0 {
         label = tm_cat3(label, tm_s(" · "), tm_duration_ms(duration));
     };
-    out.push(tm_cat(tm_s("   "),
+    tm_push_str(&out, tm_cat(tm_s("   "),
         tm_styled(color, fg, tm_cat(tm_s("+ "), label))));
     return out;
 }
@@ -6428,7 +6978,7 @@ fn tm_tool_input(state: &TmToolState) -> Vec<JsonField> {
         let empty: Vec<JsonField> = Vec::new();
         return empty;
     };
-    return state.input;
+    return tm_unpack_fields(state.input);
 }
 
 fn tm_tool_metadata(state: &TmToolState) -> Vec<JsonField> {
@@ -6436,8 +6986,8 @@ fn tm_tool_metadata(state: &TmToolState) -> Vec<JsonField> {
         let empty: Vec<JsonField> = Vec::new();
         return empty;
     };
-    if state.kind == 1 { return state.metadata; };
-    if state.metadata_opt { return state.metadata; };
+    if state.kind == 1 { return tm_unpack_fields(state.metadata); };
+    if state.metadata_opt { return tm_unpack_fields(state.metadata); };
     let empty: Vec<JsonField> = Vec::new();
     return empty;
 }
@@ -6447,11 +6997,11 @@ fn tm_tool_content_text(content: &Vec<TmToolContent>) -> Str {
     let i: i64 = 0;
     while i < len(content) {
         if content[i].kind == 0 {
-            parts.push(content[i].text);
+            tm_push_str(&parts, content[i].text);
         } else {
             match content[i].name {
-                Option::Some(name) => { parts.push(name); },
-                Option::None => { parts.push(content[i].uri); },
+                Option::Some(name) => { tm_push_str(&parts, name); },
+                Option::None => { tm_push_str(&parts, content[i].uri); },
             };
         };
         i = i + 1;
@@ -6545,14 +7095,14 @@ fn tm_inline_tool_row(row: &TmInlineRow) -> Vec<Str> {
             Option::Some(fg), row.pending));
     };
     let out: Vec<Str> = Vec::new();
-    out.push(row_text);
+    tm_push_str(&out, row_text);
     if row.failed && row.error_expanded {
         match row.error {
             Option::Some(message) => {
                 let lines: Vec<Str> = tm_split_on_char(10, message);
                 let i: i64 = 0;
                 while i < len(lines) {
-                    out.push(tm_cat(tm_s("     "),
+                    tm_push_str(&out, tm_cat(tm_s("     "),
                         tm_styled(row.color, error_fg, lines[i])));
                     i = i + 1;
                 }
@@ -6577,7 +7127,7 @@ fn tm_block_tool_lines(
     let blank: Str = tm_block_line(color, theme, bg, inner,
         tm_s(""), tm_s(""));
     let out: Vec<Str> = Vec::new();
-    out.push(blank);
+    tm_push_str(&out, blank);
     match header {
         Option::Some(text) => {
             let fg: TmColor = theme.text_muted;
@@ -6586,7 +7136,7 @@ fn tm_block_tool_lines(
                 Option::None => {},
             };
             let shown: Str = tm_truncate(inner, text);
-            out.push(tm_block_line(color, theme, bg, inner, shown,
+            tm_push_str(&out, tm_block_line(color, theme, bg, inner, shown,
                 tm_style(color, Option::Some(fg), Option::Some(bg),
                     false, false, false, false, shown)));
         },
@@ -6594,11 +7144,11 @@ fn tm_block_tool_lines(
     };
     let i: i64 = 0;
     while i < len(body) {
-        out.push(tm_block_line(color, theme, bg, inner,
+        tm_push_str(&out, tm_block_line(color, theme, bg, inner,
             body[i].visible, body[i].rendered));
         i = i + 1;
     }
-    out.push(blank);
+    tm_push_str(&out, blank);
     return out;
 }
 
@@ -6625,7 +7175,7 @@ fn tm_plain_body(
     let out: Vec<TmBodyLine> = Vec::new();
     let i: i64 = 0;
     while i < len(lines) {
-        out.push(TmBodyLine {
+        tm_push_tmbodyline(&out, TmBodyLine {
             visible: lines[i],
             rendered: tm_styled(color, fg_value, lines[i]),
         });
@@ -6643,11 +7193,11 @@ fn tm_collapse_output(output: Str, max_lines: i64) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let suffix: Str = tm_s("s");
     if earlier == 1 { suffix = tm_s(""); };
-    out.push(tm_cat3(tm_s("("), tm_i64_str(earlier),
+    tm_push_str(&out, tm_cat3(tm_s("("), tm_i64_str(earlier),
         tm_cat3(tm_s(" earlier line"), suffix, tm_s(")"))));
     let i: i64 = earlier;
     while i < total {
-        out.push(lines[i]);
+        tm_push_str(&out, lines[i]);
         i = i + 1;
     }
     return out;
@@ -6678,7 +7228,7 @@ fn tm_metadata_files(metadata: &Vec<JsonField>) -> Vec<TmMetadataFile> {
                                             path = tm_json_string(
                                                 &fields, tm_s("path"));
                                         };
-                                        out.push(TmMetadataFile {
+                                        tm_push_tmmetadatafile(&out, TmMetadataFile {
                                             path: path, patch: patch,
                                         });
                                     },
@@ -6759,7 +7309,7 @@ fn tm_tool_shell(ctx: &TmToolCtx) -> Vec<Str> {
                     Option::Some(ctx.theme.text_base),
                     tm_s("Writing command…"));
             };
-            body.push(TmBodyLine {
+            tm_push_tmbodyline(&body, TmBodyLine {
                 visible: tm_s("Writing command…"),
                 rendered: rendered,
             });
@@ -6789,14 +7339,14 @@ fn tm_tool_shell(ctx: &TmToolCtx) -> Vec<Str> {
                         Option::Some(ctx.theme.text_base),
                         wrapped[i]);
                 };
-                body.push(TmBodyLine {
+                tm_push_tmbodyline(&body, TmBodyLine {
                     visible: wrapped[i], rendered: rendered,
                 });
                 i = i + 1;
             }
             let out: Str = tm_trim(ctx.output);
             if out.len != 0 {
-                body.push(TmBodyLine {
+                tm_push_tmbodyline(&body, TmBodyLine {
                     visible: tm_s(""), rendered: tm_s(""),
                 });
                 let collapsed: Vec<Str> = tm_collapse_output(out, 10);
@@ -6829,9 +7379,9 @@ fn tm_append_body(
     a: &Vec<TmBodyLine>, b: &Vec<TmBodyLine>) -> Vec<TmBodyLine> {
     let out: Vec<TmBodyLine> = Vec::new();
     let i: i64 = 0;
-    while i < len(a) { out.push(a[i]); i = i + 1; }
+    while i < len(a) { tm_push_tmbodyline(&out, a[i]); i = i + 1; }
     i = 0;
-    while i < len(b) { out.push(b[i]); i = i + 1; }
+    while i < len(b) { tm_push_tmbodyline(&out, b[i]); i = i + 1; }
     return out;
 }
 
@@ -6925,7 +7475,7 @@ fn tm_tool_write(ctx: &TmToolCtx) -> Vec<Str> {
         while i < len(lines) {
             let no: Str = tm_cat(tm_pad_left_i64(i + 1, 3),
                 tm_s(" "));
-            body.push(TmBodyLine {
+            tm_push_tmbodyline(&body, TmBodyLine {
                 visible: tm_cat(no, lines[i]),
                 rendered: tm_cat(
                     tm_styled(ctx.color, ctx.theme.text_muted, no),
@@ -6958,7 +7508,7 @@ fn tm_tool_diff_body(
     let body: Vec<TmBodyLine> = Vec::new();
     let i: i64 = 0;
     while i < len(diff) {
-        body.push(TmBodyLine {
+        tm_push_tmbodyline(&body, TmBodyLine {
             visible: tm_spaces(pad_width), rendered: diff[i],
         });
         i = i + 1;
@@ -7095,7 +7645,7 @@ fn tm_args_string(fields: &Vec<JsonField>, generic: bool) -> Str {
     while i < len(fields) {
         match tm_json_scalar_arg(fields[i].key, fields[i].value,
                 generic) {
-            Option::Some(arg) => { args.push(arg); },
+            Option::Some(arg) => { tm_push_str(&args, arg); },
             Option::None => {},
         };
         i = i + 1;
@@ -7160,7 +7710,7 @@ fn tm_tool_execute(ctx: &TmToolCtx) -> Vec<Str> {
                                                         },
                                                         Option::None => {},
                                                     };
-                                                    calls.push(TmExecCall {
+                                                    tm_push_tmexeccall(&calls, TmExecCall {
                                                         summary: tm_replace_all(tm_s("\n"), tm_s(" "), tm_cat(tool_name, args)),
                                                         status: st,
                                                     });
@@ -7191,7 +7741,7 @@ fn tm_tool_execute(ctx: &TmToolCtx) -> Vec<Str> {
             fg = ctx.theme.text_feedback_error.base;
             mark = tm_s("✗");
         };
-        call_rows.push(tm_cat(tm_s("   "), tm_styled(ctx.color, fg,
+        tm_push_str(&call_rows, tm_cat(tm_s("   "), tm_styled(ctx.color, fg,
             tm_cat3(mark, tm_s(" "),
                 tm_truncate(tm_max_i64(1, ctx.width - 5),
                     calls[i].summary)))));
@@ -7227,7 +7777,7 @@ fn tm_tool_execute(ctx: &TmToolCtx) -> Vec<Str> {
                                                         tm_json_number(&fields, tm_s("deletions"));
                                                     let block: Vec<Str> =
                                                         tm_exec_file_block(ctx, file_name, st, patch, additions, deletions);
-                                                    file_blocks.push(tm_s(""));
+                                                    tm_push_str(&file_blocks, tm_s(""));
                                                     file_blocks = tm_append_strs(&file_blocks, &block);
                                                 };
                                             },
@@ -7303,7 +7853,7 @@ fn tm_exec_file_block(
                 counts = tm_cat(counts, tm_s(" lines"));
             };
             let lines: Vec<Str> = Vec::new();
-            lines.push(counts);
+            tm_push_str(&lines, counts);
             body = tm_plain_body(ctx.color, &ctx.theme,
                 Option::None, &lines);
         };
@@ -7340,7 +7890,7 @@ fn tm_tool_todowrite(ctx: &TmToolCtx) -> Vec<Str> {
                                             },
                                             Option::None => {},
                                         };
-                                        todos.push(TmTodo {
+                                        tm_push_tmtodo(&todos, TmTodo {
                                             content: content,
                                             status: status,
                                         });
@@ -7386,7 +7936,7 @@ fn tm_tool_todowrite(ctx: &TmToolCtx) -> Vec<Str> {
             if str_equal(todos[i].status, tm_s("cancelled")) {
                 rendered = tm_strikethrough(ctx.color, rendered);
             };
-            body.push(TmBodyLine {
+            tm_push_tmbodyline(&body, TmBodyLine {
                 visible: label, rendered: rendered,
             });
             i = i + 1;
@@ -7421,7 +7971,7 @@ fn tm_tool_question(ctx: &TmToolCtx) -> Vec<Str> {
                             },
                             _ => {},
                         };
-                        questions.push(q);
+                        tm_push_str(&questions, q);
                         i = i + 1;
                     }
                 },
@@ -7446,17 +7996,17 @@ fn tm_tool_question(ctx: &TmToolCtx) -> Vec<Str> {
                                 while j < len(inner) {
                                     match inner[j] {
                                         Json::Text(s) => {
-                                            values.push(s);
+                                            tm_push_str(&values, s);
                                         },
                                         _ => {},
                                     };
                                     j = j + 1;
                                 }
                             },
-                            Json::Text(s) => { values.push(s); },
+                            Json::Text(s) => { tm_push_str(&values, s); },
                             _ => {},
                         };
-                        answers.push(values);
+                        tm_push_vec_str(&answers, values);
                         i = i + 1;
                     }
                 },
@@ -7467,18 +8017,18 @@ fn tm_tool_question(ctx: &TmToolCtx) -> Vec<Str> {
     };
     if has_answers {
         let body: Vec<TmBodyLine> = Vec::new();
-        body.push(TmBodyLine {
+        tm_push_tmbodyline(&body, TmBodyLine {
             visible: tm_s("# Questions"),
             rendered: tm_styled(ctx.color, ctx.theme.text_base,
                 tm_s("# Questions")),
         });
-        body.push(TmBodyLine {
+        tm_push_tmbodyline(&body, TmBodyLine {
             visible: tm_s(""), rendered: tm_s(""),
         });
         let i: i64 = 0;
         while i < len(questions) {
             if i > 0 {
-                body.push(TmBodyLine {
+                tm_push_tmbodyline(&body, TmBodyLine {
                     visible: tm_s(""), rendered: tm_s(""),
                 });
             };
@@ -7486,12 +8036,12 @@ fn tm_tool_question(ctx: &TmToolCtx) -> Vec<Str> {
             if i < len(answers) && len(answers[i]) > 0 {
                 answer = tm_join(&answers[i], tm_s(", "));
             };
-            body.push(TmBodyLine {
+            tm_push_tmbodyline(&body, TmBodyLine {
                 visible: questions[i],
                 rendered: tm_styled(ctx.color,
                     ctx.theme.text_muted, questions[i]),
             });
-            body.push(TmBodyLine {
+            tm_push_tmbodyline(&body, TmBodyLine {
                 visible: answer,
                 rendered: tm_styled(ctx.color,
                     ctx.theme.text_base, answer),
@@ -7510,40 +8060,9 @@ fn tm_tool_question(ctx: &TmToolCtx) -> Vec<Str> {
             tm_cat3(tm_s(" question"), suffix, tm_s(""))));
 }
 
-fn tm_tool_part_lines(
-    color: bool, theme: &TmTheme, animations: bool, frame: i64,
-    error_expanded: bool, diff_view_in: i64, diff_wrap: i64,
-    width: i64, part: &TmPart) -> Vec<Str> {
-    let empty: Vec<Str> = Vec::new();
-    if part.kind != 3 { return empty; };
-    let diff_view: i64 = diff_view_in;
-    if diff_view == 0 {
-        if width > 120 { diff_view = 2; } else { diff_view = 1; };
-    };
-    let input: Vec<JsonField> = tm_tool_input(&part.state);
-    let metadata: Vec<JsonField> = tm_tool_metadata(&part.state);
-    let status: Str = tm_tool_state_status(&part.state);
-    let error_message: Option<Str> = Option::None;
-    if part.state.kind == 3 {
-        error_message = Option::Some(part.state.error.message);
-    };
-    let denied: bool = false;
-    match error_message {
-        Option::Some(m) => { denied = tm_denied_error(m); },
-        Option::None => {},
-    };
-    let failed: bool = tm_opt_str_is_some(error_message)
-        && !denied;
-    let output: Str = tm_opt_str_or_empty(
-        tm_tool_output(&part.state));
-    let ctx: TmToolCtx = TmToolCtx {
-        color: color, theme: theme, animations: animations,
-        frame: frame, error_expanded: error_expanded,
-        diff_view: diff_view, diff_wrap: diff_wrap, width: width,
-        name: part.tool_name, input: input, metadata: metadata,
-        status: status, error_message: error_message,
-        failed: failed, denied: denied, output: output,
-    };
+fn tm_tool_dispatch(
+    ctx: &TmToolCtx, part: &TmPart,
+    status: Str) -> Vec<Str> {
     let display: Str = tm_tool_display(part.tool_name);
     if str_equal(display, tm_s("shell")) {
         return tm_tool_shell(&ctx);
@@ -7622,6 +8141,43 @@ fn tm_tool_part_lines(
         summary);
 }
 
+fn tm_tool_part_lines(
+    color: bool, theme: &TmTheme, animations: bool, frame: i64,
+    error_expanded: bool, diff_view_in: i64, diff_wrap: i64,
+    width: i64, part: &TmPart) -> Vec<Str> {
+    let empty: Vec<Str> = Vec::new();
+    if part.kind != 3 { return empty; };
+    let diff_view: i64 = diff_view_in;
+    if diff_view == 0 {
+        if width > 120 { diff_view = 2; } else { diff_view = 1; };
+    };
+    let input: Vec<JsonField> = tm_tool_input(&part.state);
+    let metadata: Vec<JsonField> = tm_tool_metadata(&part.state);
+    let status: Str = tm_tool_state_status(&part.state);
+    let error_message: Option<Str> = Option::None;
+    if part.state.kind == 3 {
+        error_message = Option::Some(part.state.error.message);
+    };
+    let denied: bool = false;
+    match error_message {
+        Option::Some(m) => { denied = tm_denied_error(m); },
+        Option::None => {},
+    };
+    let failed: bool = tm_opt_str_is_some(error_message)
+        && !denied;
+    let output: Str = tm_opt_str_or_empty(
+        tm_tool_output(&part.state));
+    let ctx: TmToolCtx = TmToolCtx {
+        color: color, theme: theme, animations: animations,
+        frame: frame, error_expanded: error_expanded,
+        diff_view: diff_view, diff_wrap: diff_wrap, width: width,
+        name: part.tool_name, input: input, metadata: metadata,
+        status: status, error_message: error_message,
+        failed: failed, denied: denied, output: output,
+    };
+    return tm_tool_dispatch(&ctx, part, status);
+}
+
 // ---------- whole messages (lib lines 4114-4657) ----------
 
 fn tm_chip(
@@ -7658,12 +8214,12 @@ fn tm_user_lines(
     let empty: Vec<Str> = Vec::new();
     if message.kind != 0 { return empty; };
     let files: Vec<Json> = Vec::new();
-    match message.files {
+    match tm_unpack_opt_json_list(message.files) {
         Option::Some(v) => { files = v; },
         Option::None => {},
     };
     let skills: Vec<Json> = Vec::new();
-    match message.skills {
+    match tm_unpack_opt_json_list(message.skills) {
         Option::Some(v) => { skills = v; },
         Option::None => {},
     };
@@ -7678,12 +8234,12 @@ fn tm_user_lines(
     let blank: Str = tm_user_line(color, theme, border_fg, bg,
         inner, tm_s(""), tm_s(""));
     let out: Vec<Str> = Vec::new();
-    out.push(blank);
+    tm_push_str(&out, blank);
     if tm_trim(message.text).len != 0 {
         let wrapped: Vec<Str> = tm_wrap(inner, message.text);
         let i: i64 = 0;
         while i < len(wrapped) {
-            out.push(tm_user_line(color, theme, border_fg, bg,
+            tm_push_str(&out, tm_user_line(color, theme, border_fg, bg,
                 inner, wrapped[i], tm_style(color,
                     Option::Some(theme.text_base), Option::Some(bg),
                     false, false, false, false, wrapped[i])));
@@ -7698,7 +8254,7 @@ fn tm_user_lines(
                     Option::Some(name) => {
                         let visible: Str = tm_cat3(
                             tm_s(" skill  "), name, tm_s(" "));
-                        out.push(tm_user_line(color, theme,
+                        tm_push_str(&out, tm_user_line(color, theme,
                             border_fg, bg, inner, visible,
                             tm_chip(color, theme, tm_s("skill"),
                                 name)));
@@ -7747,7 +8303,7 @@ fn tm_user_lines(
                         let visible: Str = tm_cat3(tm_s(" "),
                             label, tm_cat3(tm_s("  "), file_name,
                                 tm_s(" ")));
-                        out.push(tm_user_line(color, theme,
+                        tm_push_str(&out, tm_user_line(color, theme,
                             border_fg, bg, inner, visible,
                             tm_chip(color, theme, label, file_name)));
                     },
@@ -7758,7 +8314,7 @@ fn tm_user_lines(
         };
         i = i + 1;
     }
-    out.push(blank);
+    tm_push_str(&out, blank);
     return out;
 }
 
@@ -7796,9 +8352,9 @@ fn tm_assistant_footer_lines(
                     },
                     Option::None => {},
                 };
-                out.push(tm_cat(tm_s("   "),
+                tm_push_str(&out, tm_cat(tm_s("   "),
                     tm_styled(color, theme.text_muted, line1)));
-                out.push(tm_cat3(tm_s("   "),
+                tm_push_str(&out, tm_cat3(tm_s("   "),
                     tm_styled(color, theme.text_muted,
                         tm_s("Upgrade to OpenCode Go → ")),
                     tm_cat3(tm_styled(color, theme.text_base,
@@ -7807,16 +8363,16 @@ fn tm_assistant_footer_lines(
                             tm_s(" · Switch model → ")),
                         tm_styled(color, theme.text_base,
                             tm_s("/models")))));
-                out.push(tm_s(""));
+                tm_push_str(&out, tm_s(""));
             } else if !interrupted
                 && !tm_opt_retry_is_some(message.retry) {
                 let msg: Str = e.message;
                 if msg.len == 0 { msg = tm_s("Unknown error"); };
-                out.push(tm_cat(tm_s("   "),
+                tm_push_str(&out, tm_cat(tm_s("   "),
                     tm_styled(color,
                         theme.text_feedback_error.base,
                         tm_cat(tm_s("Error: "), msg))));
-                out.push(tm_s(""));
+                tm_push_str(&out, tm_s(""));
             };
         },
         Option::None => {},
@@ -7830,14 +8386,14 @@ fn tm_assistant_footer_lines(
                 when = tm_cat3(tm_s("Retrying in "),
                     tm_i64_str(seconds), tm_s("s"));
             };
-            out.push(tm_cat(tm_s("   "),
+            tm_push_str(&out, tm_cat(tm_s("   "),
                 tm_styled(color, theme.text_feedback_warning.base,
                     tm_cat3(tm_s("⚠ "), when,
                         tm_cat3(tm_s(" · attempt "),
                             tm_i64_str(retry.attempt),
                             tm_cat3(tm_s(" · "),
                                 retry.error.message, tm_s("")))))));
-            out.push(tm_s(""));
+            tm_push_str(&out, tm_s(""));
         },
         Option::None => {},
     };
@@ -7893,7 +8449,7 @@ fn tm_assistant_footer_lines(
         },
         Option::None => {},
     };
-    out.push(footer);
+    tm_push_str(&out, footer);
     return out;
 }
 
@@ -7929,27 +8485,22 @@ fn tm_opts_diff_wrap(opts: &TmOpts) -> i64 {
     };
 }
 
-fn tm_message_lines_flat(
-    host: &TmHost, opts: &TmOpts, message: &TmMessage) -> Vec<Str> {
-    let color: bool = opts.color;
-    let theme: TmTheme = opts.theme;
-    let width: i64 = opts.width;
-    if message.kind == 0 {
-        return tm_user_lines(color, &theme, opts.agent_index,
-            opts.pending, width, message);
-    };
-    if message.kind == 1 {
+fn tm_assistant_lines_flat(
+    host: &TmHost, opts: &TmOpts,
+    message: &TmMessage) -> Vec<Str> {
         let parts: Vec<Str> = Vec::new();
+        let content: Vec<TmPart> =
+            tm_unpack_parts(message.content);
         let index: i64 = 0;
-        while index < len(message.content) {
-            let part: TmPart = message.content[index];
+        while index < len(content) {
+            let part: TmPart = content[index];
             if part.kind == 1 && opts.thinking == 1
                 && !opts.expanded_reasoning {
                 let group: Vec<TmPart> = Vec::new();
                 let j: i64 = index;
-                while j < len(message.content)
-                    && message.content[j].kind == 1 {
-                    group.push(message.content[j]);
+                while j < len(content)
+                    && content[j].kind == 1 {
+                    tm_push_tmpart(&group, content[j]);
                     j = j + 1;
                 }
                 let key: Str = tm_reasoning_group_key(message.id,
@@ -7960,43 +8511,43 @@ fn tm_message_lines_flat(
                     let k: i64 = 0;
                     while k < len(group) {
                         let lines: Vec<Str> =
-                            tm_reasoning_part_lines(host, color,
-                                &theme, opts.thinking, true,
+                            tm_reasoning_part_lines(host, opts.color,
+                                &opts.theme, opts.thinking, true,
                                 opts.markdown, opts.animations,
                                 opts.frame, message.time_completed,
                                 Option::Some(message.time_created),
-                                width, &group[k]);
+                                opts.width, &group[k]);
                         parts = tm_append_strs(&parts, &lines);
                         k = k + 1;
                     }
                 } else {
                     let lines: Vec<Str> = tm_reasoning_group_lines(
-                        color, &theme, opts.animations, opts.frame,
+                        opts.color, &opts.theme, opts.animations, opts.frame,
                         message.time_completed,
-                        Option::Some(message.time_created), width,
+                        Option::Some(message.time_created), opts.width,
                         &group);
                     parts = tm_append_strs(&parts, &lines);
                 };
                 index = j;
             } else if part.kind == 0 {
-                let lines: Vec<Str> = tm_text_part_lines(host, color,
-                    &theme, opts.markdown, width, part.text);
+                let lines: Vec<Str> = tm_text_part_lines(host, opts.color,
+                    &opts.theme, opts.markdown, opts.width, part.text);
                 parts = tm_append_strs(&parts, &lines);
                 index = index + 1;
             } else if part.kind == 1 {
                 let lines: Vec<Str> = tm_reasoning_part_lines(host,
-                    color, &theme, opts.thinking,
+                    opts.color, &opts.theme, opts.thinking,
                     opts.expanded_reasoning, opts.markdown,
                     opts.animations, opts.frame,
                     message.time_completed,
-                    Option::Some(message.time_created), width, &part);
+                    Option::Some(message.time_created), opts.width, &part);
                 parts = tm_append_strs(&parts, &lines);
                 index = index + 1;
             } else if part.kind == 3 {
-                let lines: Vec<Str> = tm_tool_part_lines(color,
-                    &theme, opts.animations, opts.frame,
+                let lines: Vec<Str> = tm_tool_part_lines(opts.color,
+                    &opts.theme, opts.animations, opts.frame,
                     opts.error_expanded, tm_opts_diff_view(opts),
-                    tm_opts_diff_wrap(opts), width, &part);
+                    tm_opts_diff_wrap(opts), opts.width, &part);
                 parts = tm_append_strs(&parts, &lines);
                 index = index + 1;
             } else {
@@ -8024,16 +8575,20 @@ fn tm_message_lines_flat(
             Option::None => {},
         };
         if terminal || tm_opt_retry_is_some(message.retry) {
-            if len(parts) > 0 { parts.push(tm_s("")); };
+            if len(parts) > 0 { tm_push_str(&parts, tm_s("")); };
             let tps_value: Option<u64> = Option::None;
             if opts.tps { tps_value = opts.tokens_per_second; };
             let footer: Vec<Str> = tm_assistant_footer_lines(host,
-                color, &theme, opts.agent_index, opts.model_name,
-                duration, tps_value, opts.copy_icon, width, message);
+                opts.color, &opts.theme, opts.agent_index, opts.model_name,
+                duration, tps_value, opts.copy_icon, opts.width, message);
             return tm_append_strs(&parts, &footer);
         };
         return parts;
-    };
+    }
+
+fn tm_message_lines_flat_tail(
+    host: &TmHost, opts: &TmOpts,
+    message: &TmMessage) -> Vec<Str> {
     if message.kind == 4 {
         let text: Str = tm_cat(tm_s("Switched agent to "),
             tm_titlecase(message.agent));
@@ -8049,8 +8604,8 @@ fn tm_message_lines_flat(
             Option::None => {},
         };
         let out: Vec<Str> = Vec::new();
-        out.push(tm_cat(tm_s("   "),
-            tm_styled(color, theme.text_muted, text)));
+        tm_push_str(&out, tm_cat(tm_s("   "),
+            tm_styled(opts.color, opts.theme.text_muted, text)));
         return out;
     };
     if message.kind == 5 {
@@ -8077,8 +8632,8 @@ fn tm_message_lines_flat(
             };
         };
         let out: Vec<Str> = Vec::new();
-        out.push(tm_cat(tm_s("   "),
-            tm_styled(color, theme.text_muted, text)));
+        tm_push_str(&out, tm_cat(tm_s("   "),
+            tm_styled(opts.color, opts.theme.text_muted, text)));
         return out;
     };
     if message.kind == 2 {
@@ -8087,8 +8642,9 @@ fn tm_message_lines_flat(
             Option::Some(d) => { text = d; },
             Option::None => {},
         };
+        let theme: TmTheme = opts.theme;
         let row: TmInlineRow = TmInlineRow {
-            color: color, theme: theme, animations: true, frame: 0,
+            color: opts.color, theme: theme, animations: true, frame: 0,
             spinner: false, failed: false, denied: false,
             error: Option::None, error_expanded: false,
             icon: tm_s("◈"), pending: tm_s("Notice"),
@@ -8097,15 +8653,21 @@ fn tm_message_lines_flat(
         return tm_inline_tool_row(&row);
     };
     if message.kind == 3 {
-        return tm_synthetic_lines(color, &theme, width, message);
+        return tm_synthetic_lines(opts.color, &opts.theme, opts.width, message);
     };
+    return tm_message_lines_flat_tail_b(host, opts, message);
+}
+
+fn tm_message_lines_flat_tail_b(
+    host: &TmHost, opts: &TmOpts,
+    message: &TmMessage) -> Vec<Str> {
     if message.kind == 6 {
         let out: Vec<Str> = Vec::new();
         match message.error {
             Option::Some(e) => {
-                out.push(tm_cat(tm_s("   "),
-                    tm_styled(color,
-                        theme.text_feedback_error.base,
+                tm_push_str(&out, tm_cat(tm_s("   "),
+                    tm_styled(opts.color,
+                        opts.theme.text_feedback_error.base,
                         tm_cat(tm_s("Error: "), e.message))));
             },
             Option::None => {},
@@ -8114,15 +8676,16 @@ fn tm_message_lines_flat(
     };
     if message.kind == 8 {
         let out: Vec<Str> = Vec::new();
-        out.push(tm_cat3(tm_s("   "),
-            tm_styled(color, theme.text_muted, tm_s("↳ Moved to ")),
-            tm_styled(color, theme.text_feedback_info.base,
+        tm_push_str(&out, tm_cat3(tm_s("   "),
+            tm_styled(opts.color, opts.theme.text_muted, tm_s("↳ Moved to ")),
+            tm_styled(opts.color, opts.theme.text_feedback_info.base,
                 message.location_directory)));
         return out;
     };
     if message.kind == 9 {
+        let theme: TmTheme = opts.theme;
         let row: TmInlineRow = TmInlineRow {
-            color: color, theme: theme, animations: true, frame: 0,
+            color: opts.color, theme: theme, animations: true, frame: 0,
             spinner: false, failed: false, denied: false,
             error: Option::None, error_expanded: false,
             icon: tm_s("→"), pending: tm_s("Skill"),
@@ -8132,21 +8695,33 @@ fn tm_message_lines_flat(
         return tm_inline_tool_row(&row);
     };
     if message.kind == 10 {
-        return tm_shell_lines(color, &theme, opts, message);
+        return tm_shell_lines(opts.color, &opts.theme, opts, message);
     };
     if message.kind == 7 {
-        return tm_compaction_lines(host, color, &theme, width,
+        return tm_compaction_lines(host, opts.color, &opts.theme, opts.width,
             message);
     };
     let empty: Vec<Str> = Vec::new();
     return empty;
 }
 
+fn tm_message_lines_flat(
+    host: &TmHost, opts: &TmOpts, message: &TmMessage) -> Vec<Str> {
+    if message.kind == 0 {
+        return tm_user_lines(opts.color, &opts.theme,
+            opts.agent_index, opts.pending, opts.width, message);
+    };
+    if message.kind == 1 {
+        return tm_assistant_lines_flat(host, opts, message);
+    };
+    return tm_message_lines_flat_tail(host, opts, message);
+}
+
 fn tm_synthetic_lines(
     color: bool, theme: &TmTheme, width: i64,
     message: &TmMessage) -> Vec<Str> {
     let metadata: Vec<JsonField> = Vec::new();
-    match message.metadata {
+    match tm_unpack_opt_fields(message.metadata) {
         Option::Some(v) => { metadata = v; },
         Option::None => {},
     };
@@ -8210,7 +8785,7 @@ fn tm_synthetic_lines(
             let i: i64 = 0;
             while i < len(raw_lines) {
                 let t: Str = tm_trim(raw_lines[i]);
-                if t.len != 0 { kept.push(t); };
+                if t.len != 0 { tm_push_str(&kept, t); };
                 i = i + 1;
             }
             description = tm_join(&kept, tm_s(" "));
@@ -8229,7 +8804,7 @@ fn tm_synthetic_lines(
             fg = theme.text_feedback_warning.base;
         };
         let out: Vec<Str> = Vec::new();
-        out.push(tm_cat3(tm_s("   "),
+        tm_push_str(&out, tm_cat3(tm_s("   "),
             tm_styled(color, fg, heading),
             tm_styled(color, theme.text_muted, suffix)));
         return out;
@@ -8287,7 +8862,7 @@ fn tm_shell_lines(
                 opts.animations, opts.frame,
                 Option::Some(theme.text_base), wrapped[i]);
         };
-        body.push(TmBodyLine {
+        tm_push_tmbodyline(&body, TmBodyLine {
             visible: wrapped[i], rendered: rendered,
         });
         i = i + 1;
@@ -8299,7 +8874,7 @@ fn tm_shell_lines(
     };
     let out_trim: Str = tm_trim(out_text);
     if out_trim.len != 0 {
-        body.push(TmBodyLine {
+        tm_push_tmbodyline(&body, TmBodyLine {
             visible: tm_s(""), rendered: tm_s(""),
         });
         let collapsed: Vec<Str> = tm_collapse_output(out_trim, 10);
@@ -8310,7 +8885,7 @@ fn tm_shell_lines(
     match error {
         Option::Some(message_text) => {
             let lines: Vec<Str> = Vec::new();
-            lines.push(message_text);
+            tm_push_str(&lines, message_text);
             let plain: Vec<TmBodyLine> = tm_plain_body(color, theme,
                 Option::Some(theme.text_feedback_error.base),
                 &lines);
@@ -8330,8 +8905,7 @@ fn tm_compaction_lines(
     let label: Str = tm_s("Compaction");
     let summary: Str = message.compaction_summary;
     if message.compaction_kind == 1 {
-        if tm_opt_json_list_is_some(
-                message.compaction_native_messages) {
+        if message.compaction_native_messages.len != 0 {
             label = tm_s("Provider compaction");
         };
     } else if message.compaction_kind == 2 {
@@ -8384,9 +8958,9 @@ fn tm_compaction_lines(
                 tm_max_i64(0, width - side - center_w))));
     let trimmed: Str = tm_trim(summary);
     let out: Vec<Str> = Vec::new();
-    out.push(divider);
+    tm_push_str(&out, divider);
     if trimmed.len == 0 { return out; };
-    out.push(tm_s(""));
+    tm_push_str(&out, tm_s(""));
     let lines: Vec<Str> = tm_markdown_lines(host, color, theme, 0,
         Option::None, tm_max_i64(1, width - 3), trimmed);
     let indented: Vec<Str> = tm_indent3(&lines);
@@ -8406,13 +8980,15 @@ fn tm_reasoning_group_keys(messages: &Vec<TmMessage>) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(messages) {
         if messages[i].kind == 1 {
+            let content: Vec<TmPart> =
+                tm_unpack_parts(messages[i].content);
             let j: i64 = 0;
-            while j < len(messages[i].content) {
-                if messages[i].content[j].kind == 1 {
+            while j < len(content) {
+                if content[j].kind == 1 {
                     if tm_reasoning_content(
-                            messages[i].content[j].text).len != 0 {
+                            content[j].text).len != 0 {
                         if !prev_open {
-                            keys.push(tm_reasoning_group_key(
+                            tm_push_str(&keys, tm_reasoning_group_key(
                                 messages[i].id, j));
                             prev_open = true;
                         };
@@ -8440,7 +9016,7 @@ fn tm_exploration_tool(name: Str) -> bool {
 fn tm_instruction_paths(message: &TmMessage) -> Vec<Str> {
     let empty: Vec<Str> = Vec::new();
     if message.kind != 3 { return empty; };
-    match message.metadata {
+    match tm_unpack_opt_fields(message.metadata) {
         Option::Some(metadata) => {
             match tm_json_assoc(&metadata, tm_s("instruction")) {
                 Option::Some(v) => {
@@ -8457,7 +9033,7 @@ fn tm_instruction_paths(message: &TmMessage) -> Vec<Str> {
                                             while i < len(items) {
                                                 match items[i] {
                                                     Json::Text(s) => {
-                                                        out.push(s);
+                                                        tm_push_str(&out, s);
                                                     },
                                                     _ => {},
                                                 };
@@ -8490,16 +9066,16 @@ fn tm_part_group_path(verbosity: i64, part: &TmPart) -> Vec<i64> {
         return path;
     };
     if part.kind == 1 {
-        if verbosity == 0 { path.push(0); };
-        path.push(1);
+        if verbosity == 0 { tm_push_i64(&path, 0); };
+        tm_push_i64(&path, 1);
         return path;
     };
     if part.kind == 3 && tm_exploration_tool(part.tool_name) {
-        if verbosity == 0 { path.push(0); };
-        path.push(2);
+        if verbosity == 0 { tm_push_i64(&path, 0); };
+        tm_push_i64(&path, 2);
         return path;
     };
-    if verbosity == 0 { path.push(0); };
+    if verbosity == 0 { tm_push_i64(&path, 0); };
     return path;
 }
 
@@ -8508,16 +9084,14 @@ struct TmEntryPath {
     path: Vec<i64>,
 }
 
-fn tm_entries_of_messages(
-    verbosity: i64, messages: &Vec<TmMessage>) -> Vec<TmEntryPath> {
-    let entries: Vec<TmEntryPath> = Vec::new();
-    let i: i64 = 0;
-    while i < len(messages) {
-        let message: TmMessage = messages[i];
-        if message.kind == 1 {
+fn tm_entries_assistant(
+    entries: &Vec<TmEntryPath>, verbosity: i64,
+    messages: &Vec<TmMessage>, i: i64, message: &TmMessage) {
+            let content: Vec<TmPart> =
+                tm_unpack_parts(message.content);
             let j: i64 = 0;
-            while j < len(message.content) {
-                let part: TmPart = message.content[j];
+            while j < len(content) {
+                let part: TmPart = content[j];
                 let skip: bool = false;
                 if part.kind == 0 {
                     skip = tm_trim(part.text).len == 0;
@@ -8529,10 +9103,10 @@ fn tm_entries_of_messages(
                 if !skip {
                     let path: Vec<i64> =
                         tm_part_group_path(verbosity, &part);
-                    entries.push(TmEntryPath {
+                    tm_push_tmentrypath(&entries, TmEntryPath {
                         entry: TmEntry {
                             message: messages[i], part_index: j,
-                            part: Option::Some(part), footer: false,
+                            part: tm_pack_part(&part), footer: false,
                         },
                         path: path,
                     });
@@ -8552,14 +9126,23 @@ fn tm_entries_of_messages(
             };
             if terminal || tm_opt_retry_is_some(message.retry) {
                 let path: Vec<i64> = Vec::new();
-                entries.push(TmEntryPath {
+                tm_push_tmentrypath(&entries, TmEntryPath {
                     entry: TmEntry {
                         message: messages[i], part_index: -1,
-                        part: Option::None, footer: true,
+                        part: tm_s(""), footer: true,
                     },
                     path: path,
                 });
             };
+}
+
+fn tm_entries_of_message(
+    entries: &Vec<TmEntryPath>, verbosity: i64,
+    messages: &Vec<TmMessage>, i: i64) {
+        let message: TmMessage = messages[i];
+        if message.kind == 1 {
+            tm_entries_assistant(entries, verbosity, messages, i,
+                &message);
         } else if message.kind == 3 {
             let described: bool = false;
             match message.description {
@@ -8571,27 +9154,35 @@ fn tm_entries_of_messages(
             if described {
                 let path: Vec<i64> = Vec::new();
                 if len(tm_instruction_paths(&message)) > 0 {
-                    if verbosity == 0 { path.push(0); };
-                    path.push(3);
+                    if verbosity == 0 { tm_push_i64(&path, 0); };
+                    tm_push_i64(&path, 3);
                 };
-                entries.push(TmEntryPath {
+                tm_push_tmentrypath(&entries, TmEntryPath {
                     entry: TmEntry {
                         message: messages[i], part_index: -1,
-                        part: Option::None, footer: false,
+                        part: tm_s(""), footer: false,
                     },
                     path: path,
                 });
             };
         } else {
             let path: Vec<i64> = Vec::new();
-            entries.push(TmEntryPath {
+            tm_push_tmentrypath(&entries, TmEntryPath {
                 entry: TmEntry {
                     message: messages[i], part_index: -1,
-                    part: Option::None, footer: false,
+                    part: tm_s(""), footer: false,
                 },
                 path: path,
             });
         };
+}
+
+fn tm_entries_of_messages(
+    verbosity: i64, messages: &Vec<TmMessage>) -> Vec<TmEntryPath> {
+    let entries: Vec<TmEntryPath> = Vec::new();
+    let i: i64 = 0;
+    while i < len(messages) {
+        tm_entries_of_message(&entries, verbosity, messages, i);
         i = i + 1;
     }
     return entries;
@@ -8615,7 +9206,7 @@ fn tm_build_nodes(
     let i: i64 = 0;
     while i < len(entries) {
         if len(entries[i].path) == 0 {
-            nodes.push(tm_node_entry(entries[i].entry));
+            tm_push_tmnode(&nodes, tm_node_entry(entries[i].entry));
             i = i + 1;
         } else {
             let kind: i64 = entries[i].path[0];
@@ -8626,10 +9217,10 @@ fn tm_build_nodes(
                 let rest_path: Vec<i64> = Vec::new();
                 let k: i64 = 1;
                 while k < len(entries[j].path) {
-                    rest_path.push(entries[j].path[k]);
+                    tm_push_i64(&rest_path, entries[j].path[k]);
                     k = k + 1;
                 }
-                group.push(TmEntryPath {
+                tm_push_tmentrypath(&group, TmEntryPath {
                     entry: entries[j].entry, path: rest_path,
                 });
                 j = j + 1;
@@ -8642,7 +9233,7 @@ fn tm_build_nodes(
                 let k: i64 = 0;
                 while k < len(group) {
                     let done_: bool = false;
-                    match group[k].entry.part {
+                    match tm_unpack_opt_part(group[k].entry.part) {
                         Option::Some(part) => {
                             if part.kind == 1
                                 && tm_opt_i64_is_some(
@@ -8657,7 +9248,7 @@ fn tm_build_nodes(
                 }
                 completed = all_done;
             };
-            nodes.push(TmNode {
+            tm_push_tmnode(&nodes, TmNode {
                 kind: 1, entry: tm_entry_empty(), group_kind: kind,
                 children: children, completed: completed,
                 key: tm_group_key_of(level, kind, &entries[i].entry),
@@ -8671,7 +9262,7 @@ fn tm_build_nodes(
 fn tm_node_entries(node: &TmNode) -> Vec<TmEntry> {
     let out: Vec<TmEntry> = Vec::new();
     if node.kind == 0 {
-        out.push(node.entry);
+        tm_push_tmentry(&out, node.entry);
         return out;
     };
     let i: i64 = 0;
@@ -8679,7 +9270,7 @@ fn tm_node_entries(node: &TmNode) -> Vec<TmEntry> {
         let child: Vec<TmEntry> = tm_node_entries(&node.children[i]);
         let j: i64 = 0;
         while j < len(child) {
-            out.push(child[j]);
+            tm_push_tmentry(&out, child[j]);
             j = j + 1;
         }
         i = i + 1;
@@ -8742,7 +9333,7 @@ fn tm_render_entry(
             &opts.theme, opts.agent_index, opts.model_name, duration,
             tps_value, copy_icon, opts.width, &message);
     };
-    match entry.part {
+    match tm_unpack_opt_part(entry.part) {
         Option::Some(part) => {
             if part.kind == 0 {
                 return tm_text_part_lines(host, opts.color,
@@ -8815,11 +9406,11 @@ fn tm_activity_summary(
         let j: i64 = 0;
         while j < len(paths) {
             if !tm_str_mem(paths[j], &files) {
-                files.push(paths[j]);
+                tm_push_str(&files, paths[j]);
             };
             j = j + 1;
         }
-        match entries[i].part {
+        match tm_unpack_opt_part(entries[i].part) {
             Option::Some(part) => {
                 if part.kind == 1 {
                     let is_active: bool = !closed
@@ -8868,7 +9459,7 @@ fn tm_activity_summary(
                                                             match status {
                                                                 Option::Some(st) => {
                                                                     if !str_equal(st, tm_s("running")) {
-                                                                        calls.push(tn);
+                                                                        tm_push_str(&calls, tn);
                                                                     };
                                                                 },
                                                                 Option::None => {},
@@ -8923,15 +9514,15 @@ fn tm_activity_summary(
     let names: Vec<Str> = tm_str_list_of(
         "command edit thought read tool instruction");
     let counts: Vec<i64> = Vec::new();
-    counts.push(command); counts.push(edit); counts.push(thought);
-    counts.push(read); counts.push(tool); counts.push(len(files));
+    tm_push_i64(&counts, command); tm_push_i64(&counts, edit); tm_push_i64(&counts, thought);
+    tm_push_i64(&counts, read); tm_push_i64(&counts, tool); tm_push_i64(&counts, len(files));
     let parts: Vec<Str> = Vec::new();
     i = 0;
     while i < len(names) {
         if counts[i] > 0 {
             let suffix: Str = tm_s("s");
             if counts[i] == 1 { suffix = tm_s(""); };
-            parts.push(tm_cat3(tm_i64_str(counts[i]), tm_s(" "),
+            tm_push_str(&parts, tm_cat3(tm_i64_str(counts[i]), tm_s(" "),
                 tm_cat(names[i], suffix)));
         };
         i = i + 1;
@@ -8949,7 +9540,7 @@ fn tm_exploration_label(
     let counts: Vec<i64> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
-        match entries[i].part {
+        match tm_unpack_opt_part(entries[i].part) {
             Option::Some(part) => {
                 if part.kind == 3 {
                     let display: Str = tm_tool_display(part.tool_name);
@@ -8968,8 +9559,8 @@ fn tm_exploration_label(
                     if found >= 0 {
                         counts[found] = counts[found] + 1;
                     } else {
-                        names.push(label);
-                        counts.push(1);
+                        tm_push_str(&names, label);
+                        tm_push_i64(&counts, 1);
                     };
                 };
             },
@@ -8989,7 +9580,7 @@ fn tm_exploration_label(
                 shown = tm_cat(names[i], tm_s("s"));
             };
         };
-        parts.push(tm_cat3(tm_i64_str(counts[i]), tm_s(" "), shown));
+        tm_push_str(&parts, tm_cat3(tm_i64_str(counts[i]), tm_s(" "), shown));
         i = i + 1;
     }
     let head: Str = tm_s("Exploring: ");
@@ -9020,7 +9611,7 @@ fn tm_render_children(
         lines = tm_append_strs(&lines, &child.lines);
         let j: i64 = 0;
         while j < len(child.summaries) {
-            summaries.push(TmSummary {
+            tm_push_tmsummary(&summaries, TmSummary {
                 key: child.summaries[j].key,
                 offset: child.summaries[j].offset + offset,
             });
@@ -9031,30 +9622,19 @@ fn tm_render_children(
     return TmNodeRendered { lines: lines, summaries: summaries };
 }
 
-fn tm_render_node(
-    host: &TmHost, ctx: &TmRenderCtx, node: &TmNode) -> TmNodeRendered {
-    let opts: TmOpts = ctx.opts;
-    if node.kind == 0 {
-        let summaries: Vec<TmSummary> = Vec::new();
-        return TmNodeRendered {
-            lines: tm_render_entry(host, ctx, &node.entry),
-            summaries: summaries,
-        };
-    };
-    let entries: Vec<TmEntry> = tm_node_entries(node);
-    let expanded: bool = tm_group_expanded(ctx, node.group_kind,
-        node.key);
-    if node.group_kind == 1 {
-        if opts.thinking == 0 {
+fn tm_render_node_g1(
+    host: &TmHost, ctx: &TmRenderCtx, node: &TmNode,
+    entries: &Vec<TmEntry>, expanded: bool) -> TmNodeRendered {
+        if ctx.opts.thinking == 0 {
             return tm_render_children(host, ctx, &node.children);
         };
         let parts: Vec<TmPart> = Vec::new();
         let thoughts: i64 = 0;
         let i: i64 = 0;
         while i < len(entries) {
-            match entries[i].part {
+            match tm_unpack_opt_part(entries[i].part) {
                 Option::Some(part) => {
-                    parts.push(part);
+                    tm_push_tmpart(&parts, part);
                     if part.kind == 1
                         && tm_reasoning_content(part.text).len != 0 {
                         thoughts = thoughts + 1;
@@ -9075,11 +9655,11 @@ fn tm_render_node(
         if node.completed {
             message_completed = Option::Some(0);
         };
-        let header: Vec<Str> = tm_reasoning_group_lines(opts.color,
-            &opts.theme, opts.animations, opts.frame,
-            message_completed, Option::None, opts.width, &parts);
-        summaries.push(TmSummary { key: node.key, offset: 0 });
-        if !expanded && !opts.expanded_reasoning {
+        let header: Vec<Str> = tm_reasoning_group_lines(ctx.opts.color,
+            &ctx.opts.theme, ctx.opts.animations, ctx.opts.frame,
+            message_completed, Option::None, ctx.opts.width, &parts);
+        tm_push_tmsummary(&summaries, TmSummary { key: node.key, offset: 0 });
+        if !expanded && !ctx.opts.expanded_reasoning {
             return TmNodeRendered {
                 lines: header, summaries: summaries,
             };
@@ -9087,32 +9667,32 @@ fn tm_render_node(
         let swapped: Vec<Str> = Vec::new();
         i = 0;
         while i < len(header) {
-            swapped.push(tm_swap_plus(header[i]));
+            tm_push_str(&swapped, tm_swap_plus(header[i]));
             i = i + 1;
         }
         let lines: Vec<Str> = swapped;
         i = 0;
         while i < len(entries) {
-            match entries[i].part {
+            match tm_unpack_opt_part(entries[i].part) {
                 Option::Some(part) => {
                     if part.kind == 1 {
                         let content: Str =
                             tm_reasoning_content(part.text);
                         if content.len != 0 {
                             let border_fg: TmColor = tm_decrease(
-                                &opts.theme,
-                                opts.theme.background_base, 1);
-                            lines.push(tm_s(""));
+                                &ctx.opts.theme,
+                                ctx.opts.theme.background_base, 1);
+                            tm_push_str(&lines, tm_s(""));
                             let body: Vec<Str> =
-                                tm_markdown_lines(host, opts.color,
-                                    &opts.theme, opts.markdown,
-                                    Option::Some(opts.theme.text_muted),
-                                    tm_max_i64(1, opts.width - 8),
+                                tm_markdown_lines(host, ctx.opts.color,
+                                    &ctx.opts.theme, ctx.opts.markdown,
+                                    Option::Some(ctx.opts.theme.text_muted),
+                                    tm_max_i64(1, ctx.opts.width - 8),
                                     content);
                             let j: i64 = 0;
                             while j < len(body) {
-                                lines.push(tm_cat3(tm_s("      "),
-                                    tm_styled(opts.color, border_fg,
+                                tm_push_str(&lines, tm_cat3(tm_s("      "),
+                                    tm_styled(ctx.opts.color, border_fg,
                                         tm_s("┃")),
                                     tm_cat(tm_s(" "), body[j])));
                                 j = j + 1;
@@ -9127,13 +9707,16 @@ fn tm_render_node(
         return TmNodeRendered {
             lines: lines, summaries: summaries,
         };
-    };
-    if node.group_kind == 2 {
+    }
+
+fn tm_render_node_g2(
+    host: &TmHost, ctx: &TmRenderCtx, node: &TmNode,
+    entries: &Vec<TmEntry>, expanded: bool) -> TmNodeRendered {
         let tools: i64 = 0;
         let all_done: bool = true;
         let i: i64 = 0;
         while i < len(entries) {
-            match entries[i].part {
+            match tm_unpack_opt_part(entries[i].part) {
                 Option::Some(part) => {
                     if part.kind == 3 {
                         tools = tools + 1;
@@ -9154,28 +9737,29 @@ fn tm_render_node(
                 lines: lines, summaries: summaries,
             };
         };
-        if opts.grouping == 1 {
+        if ctx.opts.grouping == 1 {
             return tm_render_children(host, ctx, &node.children);
         };
         let done_: bool = node.completed || all_done;
         let label: Str = tm_exploration_label(&entries, done_);
         let icon: Str = tm_s("✱");
         if done_ { icon = tm_s("→"); };
+        let theme: TmTheme = ctx.opts.theme;
         let row: TmInlineRow = TmInlineRow {
-            color: opts.color, theme: opts.theme,
-            animations: opts.animations, frame: opts.frame,
+            color: ctx.opts.color, theme: theme,
+            animations: ctx.opts.animations, frame: ctx.opts.frame,
             spinner: !done_, failed: false, denied: false,
             error: Option::None, error_expanded: false, icon: icon,
             pending: label, complete: done_, label: label,
         };
         let row_lines: Vec<Str> = tm_inline_tool_row(&row);
-        summaries.push(TmSummary { key: node.key, offset: 0 });
+        tm_push_tmsummary(&summaries, TmSummary { key: node.key, offset: 0 });
         if expanded {
             let child: TmNodeRendered = tm_render_children(host,
                 ctx, &node.children);
             let j: i64 = 0;
             while j < len(child.summaries) {
-                summaries.push(TmSummary {
+                tm_push_tmsummary(&summaries, TmSummary {
                     key: child.summaries[j].key,
                     offset: child.summaries[j].offset
                         + len(row_lines),
@@ -9190,8 +9774,11 @@ fn tm_render_node(
         return TmNodeRendered {
             lines: row_lines, summaries: summaries,
         };
-    };
-    if node.group_kind == 3 {
+    }
+
+fn tm_render_node_g3(
+    host: &TmHost, ctx: &TmRenderCtx, node: &TmNode,
+    entries: &Vec<TmEntry>, expanded: bool) -> TmNodeRendered {
         let files: Vec<Str> = Vec::new();
         let i: i64 = 0;
         while i < len(entries) {
@@ -9200,7 +9787,7 @@ fn tm_render_node(
             let j: i64 = 0;
             while j < len(paths) {
                 if !tm_str_mem(paths[j], &files) {
-                    files.push(paths[j]);
+                    tm_push_str(&files, paths[j]);
                 };
                 j = j + 1;
             }
@@ -9213,8 +9800,9 @@ fn tm_render_node(
         if len(files) == 1 { noun = tm_s("file"); };
         let label: Str = tm_cat3(tm_s("Instructions: "),
             tm_i64_str(len(files)), tm_cat(tm_s(" "), noun));
+        let theme: TmTheme = ctx.opts.theme;
         let row: TmInlineRow = TmInlineRow {
-            color: opts.color, theme: opts.theme, animations: true,
+            color: ctx.opts.color, theme: theme, animations: true,
             frame: 0, spinner: false, failed: false, denied: false,
             error: Option::None, error_expanded: false,
             icon: tm_s("◈"), pending: tm_s(""), complete: true,
@@ -9222,13 +9810,13 @@ fn tm_render_node(
         };
         let row_lines: Vec<Str> = tm_inline_tool_row(&row);
         let summaries: Vec<TmSummary> = Vec::new();
-        summaries.push(TmSummary { key: node.key, offset: 0 });
+        tm_push_tmsummary(&summaries, TmSummary { key: node.key, offset: 0 });
         if expanded {
             let child: TmNodeRendered = tm_render_children(host,
                 ctx, &node.children);
             let j: i64 = 0;
             while j < len(child.summaries) {
-                summaries.push(TmSummary {
+                tm_push_tmsummary(&summaries, TmSummary {
                     key: child.summaries[j].key,
                     offset: child.summaries[j].offset
                         + len(row_lines),
@@ -9243,6 +9831,31 @@ fn tm_render_node(
         return TmNodeRendered {
             lines: row_lines, summaries: summaries,
         };
+    }
+
+fn tm_render_node(
+    host: &TmHost, ctx: &TmRenderCtx, node: &TmNode) -> TmNodeRendered {
+    if node.kind == 0 {
+        let summaries: Vec<TmSummary> = Vec::new();
+        return TmNodeRendered {
+            lines: tm_render_entry(host, ctx, &node.entry),
+            summaries: summaries,
+        };
+    };
+    let entries: Vec<TmEntry> = tm_node_entries(node);
+    let expanded: bool = tm_group_expanded(ctx, node.group_kind,
+        node.key);
+    if node.group_kind == 1 {
+        return tm_render_node_g1(host, ctx, node, &entries,
+            expanded);
+    };
+    if node.group_kind == 2 {
+        return tm_render_node_g2(host, ctx, node, &entries,
+            expanded);
+    };
+    if node.group_kind == 3 {
+        return tm_render_node_g3(host, ctx, node, &entries,
+            expanded);
     };
     // GActivity
     let activity: TmActivity = tm_activity_summary(&entries,
@@ -9256,16 +9869,17 @@ fn tm_render_node(
     };
     let icon: Str = tm_s("+");
     if expanded { icon = tm_s("−"); };
+    let theme: TmTheme = ctx.opts.theme;
     let row: TmInlineRow = TmInlineRow {
-        color: opts.color, theme: opts.theme,
-        animations: opts.animations, frame: opts.frame,
+        color: ctx.opts.color, theme: theme,
+        animations: ctx.opts.animations, frame: ctx.opts.frame,
         spinner: !expanded && activity.active, failed: false,
         denied: false, error: Option::None, error_expanded: false,
         icon: icon, pending: activity.label, complete: true,
         label: activity.label,
     };
     let row_lines: Vec<Str> = tm_inline_tool_row(&row);
-    summaries.push(TmSummary { key: node.key, offset: 0 });
+    tm_push_tmsummary(&summaries, TmSummary { key: node.key, offset: 0 });
     if !expanded {
         return TmNodeRendered {
             lines: row_lines, summaries: summaries,
@@ -9278,11 +9892,11 @@ fn tm_render_node(
             &node.children[i]);
         if len(child.lines) > 0 {
             let offset: i64 = len(lines) + 1;
-            lines.push(tm_s(""));
+            tm_push_str(&lines, tm_s(""));
             lines = tm_append_strs(&lines, &child.lines);
             let j: i64 = 0;
             while j < len(child.summaries) {
-                summaries.push(TmSummary {
+                tm_push_tmsummary(&summaries, TmSummary {
                     key: child.summaries[j].key,
                     offset: child.summaries[j].offset + offset,
                 });
@@ -9339,7 +9953,7 @@ fn tm_render_projection(
     let i: i64 = 0;
     while i < len(messages) {
         let empty: Vec<Str> = Vec::new();
-        chunks.push(empty);
+        tm_push_vec_str(&chunks, empty);
         i = i + 1;
     }
     let summaries: Vec<TmChunkSummary> = Vec::new();
@@ -9356,7 +9970,7 @@ fn tm_render_projection(
             let lines: Vec<Str> = rendered.lines;
             if first.footer && len(chunks[chunk_index]) > 0 {
                 let with_blank: Vec<Str> = Vec::new();
-                with_blank.push(tm_s(""));
+                tm_push_str(&with_blank, tm_s(""));
                 lines = tm_append_strs(&with_blank, &lines);
             };
             let offset: i64 = len(chunks[chunk_index]);
@@ -9364,7 +9978,7 @@ fn tm_render_projection(
                 &chunks[chunk_index], &lines);
             let j: i64 = 0;
             while j < len(rendered.summaries) {
-                summaries.push(TmChunkSummary {
+                tm_push_tmchunksummary(&summaries, TmChunkSummary {
                     key: rendered.summaries[j].key,
                     chunk_index: chunk_index,
                     offset: offset + rendered.summaries[j].offset,
@@ -9399,7 +10013,7 @@ fn tm_message_lines(
         Option::None => {},
     };
     let messages: Vec<TmMessage> = Vec::new();
-    messages.push(message);
+    tm_push_tmmessage(&messages, message);
     let ctx: TmRenderCtx = tm_make_render_ctx(host, opts, &messages);
     match opts.tokens_per_second {
         Option::Some(bits) => {
@@ -9441,7 +10055,7 @@ fn tm_group_summary_rows(
     let offset: i64 = 0;
     let i: i64 = 0;
     while i < len(projection.chunks) {
-        starts.push(offset);
+        tm_push_i64(&starts, offset);
         offset = offset + tm_chunk_height(&projection.chunks[i]);
         i = i + 1;
     }
@@ -9449,7 +10063,7 @@ fn tm_group_summary_rows(
     i = 0;
     while i < len(projection.summaries) {
         let summary: TmChunkSummary = projection.summaries[i];
-        rows.push(TmSummaryRow {
+        tm_push_tmsummaryrow(&rows, TmSummaryRow {
             key: summary.key,
             row: starts[summary.chunk_index] + summary.offset,
         });
@@ -9460,9 +10074,11 @@ fn tm_group_summary_rows(
 
 fn tm_message_static(message: &TmMessage) -> bool {
     if message.kind == 1 {
+        let content: Vec<TmPart> =
+            tm_unpack_parts(message.content);
         let i: i64 = 0;
-        while i < len(message.content) {
-            let part: TmPart = message.content[i];
+        while i < len(content) {
+            let part: TmPart = content[i];
             if part.kind == 3 {
                 if part.state.kind != 2 && part.state.kind != 3 {
                     return false;
@@ -9492,7 +10108,7 @@ fn tm_message_cache_id(message: &TmMessage) -> Str {
 
 fn tm_entry_signature(entry: &TmEntry) -> Str {
     let part_sig: Str = tm_s("message");
-    match entry.part {
+    match tm_unpack_opt_part(entry.part) {
         Option::Some(part) => {
             if part.kind == 3 {
                 part_sig = tm_cat3(tm_s("tool:"), part.tool_id,
@@ -9547,7 +10163,7 @@ fn tm_node_signature(node: &TmNode) -> Str {
     let sigs: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
-        sigs.push(tm_entry_signature(&entries[i]));
+        tm_push_str(&sigs, tm_entry_signature(&entries[i]));
         i = i + 1;
     }
     return tm_cat3(tm_s("group:"), kind_name,
@@ -9576,19 +10192,19 @@ fn tm_chunks_params(opts: &TmOpts) -> Str {
     let grouping_key: Str = tm_s("auto");
     if opts.grouping == 1 { grouping_key = tm_s("none"); };
     let fields: Vec<Str> = Vec::new();
-    fields.push(tm_i64_str(opts.width));
-    fields.push(tm_bool_str(opts.color));
-    fields.push(thinking_key);
-    fields.push(tm_bool_str(opts.tps));
-    fields.push(tm_bool_str(opts.expanded_reasoning));
-    fields.push(tm_join(&opts.expanded_groups, tm_s(",")));
-    fields.push(markdown_key);
-    fields.push(tm_bool_str(opts.animations));
-    fields.push(tm_i64_str(opts.agent_index));
-    fields.push(model_name);
-    fields.push(duration_key);
-    fields.push(tm_string_of_verbosity(opts.verbosity));
-    fields.push(grouping_key);
+    tm_push_str(&fields, tm_i64_str(opts.width));
+    tm_push_str(&fields, tm_bool_str(opts.color));
+    tm_push_str(&fields, thinking_key);
+    tm_push_str(&fields, tm_bool_str(opts.tps));
+    tm_push_str(&fields, tm_bool_str(opts.expanded_reasoning));
+    tm_push_str(&fields, tm_join(&opts.expanded_groups, tm_s(",")));
+    tm_push_str(&fields, markdown_key);
+    tm_push_str(&fields, tm_bool_str(opts.animations));
+    tm_push_str(&fields, tm_i64_str(opts.agent_index));
+    tm_push_str(&fields, model_name);
+    tm_push_str(&fields, duration_key);
+    tm_push_str(&fields, tm_string_of_verbosity(opts.verbosity));
+    tm_push_str(&fields, grouping_key);
     let params: Str = tm_join(&fields, tm_s("|"));
     let diff_view_key: Str = tm_s("auto");
     match opts.diff_view {
@@ -9644,9 +10260,9 @@ fn tm_build_projection_cache(
     while i < len(messages) {
         let empty_nodes: Vec<TmNode> = Vec::new();
         let empty_sigs: Vec<Str> = Vec::new();
-        chunk_nodes.push(empty_nodes);
-        chunk_signatures.push(empty_sigs);
-        chunk_static.push(true);
+        tm_push_vec_tmnode(&chunk_nodes, empty_nodes);
+        tm_push_vec_str(&chunk_signatures, empty_sigs);
+        tm_push_bool(&chunk_static, true);
         i = i + 1;
     }
     i = 0;
@@ -9654,7 +10270,7 @@ fn tm_build_projection_cache(
         if nodes[i].kind == 0 {
             let owner: i64 = tm_chunk_index_of(messages,
                 nodes[i].entry.message.id);
-            chunk_nodes[owner].push(nodes[i]);
+            tm_push_tmnode(&chunk_nodes[owner], nodes[i]);
             if !tm_message_static(&nodes[i].entry.message) {
                 chunk_static[owner] = false;
             };
@@ -9664,7 +10280,7 @@ fn tm_build_projection_cache(
             if len(node_entries) > 0 {
                 let owner: i64 = tm_chunk_index_of(messages,
                     node_entries[0].message.id);
-                chunk_nodes[owner].push(nodes[i]);
+                tm_push_tmnode(&chunk_nodes[owner], nodes[i]);
                 let signature: Str = tm_node_signature(&nodes[i]);
                 let statik: bool = true;
                 let touched: Vec<i64> = Vec::new();
@@ -9681,12 +10297,12 @@ fn tm_build_projection_cache(
                         if touched[k] == index { seen = true; };
                         k = k + 1;
                     }
-                    if !seen { touched.push(index); };
+                    if !seen { tm_push_i64(&touched, index); };
                     j = j + 1;
                 }
                 j = 0;
                 while j < len(touched) {
-                    chunk_signatures[touched[j]].push(signature);
+                    tm_push_str(&chunk_signatures[touched[j]], signature);
                     if !statik {
                         chunk_static[touched[j]] = false;
                     };
@@ -9699,7 +10315,7 @@ fn tm_build_projection_cache(
     let contexts: Vec<Str> = Vec::new();
     i = 0;
     while i < len(chunk_signatures) {
-        contexts.push(tm_join(&chunk_signatures[i], tm_s("|")));
+        tm_push_str(&contexts, tm_join(&chunk_signatures[i], tm_s("|")));
         i = i + 1;
     }
     host.proj_has = true;
@@ -9724,7 +10340,7 @@ fn tm_render_chunk(
             let node_lines: Vec<Str> = rendered.lines;
             if node_entries[0].footer && len(lines) > 0 {
                 let with_blank: Vec<Str> = Vec::new();
-                with_blank.push(tm_s(""));
+                tm_push_str(&with_blank, tm_s(""));
                 node_lines = tm_append_strs(&with_blank, &node_lines);
             };
             lines = tm_append_strs(&lines, &node_lines);
@@ -9818,7 +10434,7 @@ fn tm_message_chunks_tagged(
                 });
             };
         };
-        out.push(TmTaggedChunk {
+        tm_push_tmtaggedchunk(&out, TmTaggedChunk {
             message: messages[index], lines: lines,
         });
         index = index + 1;
@@ -9834,7 +10450,7 @@ fn tm_message_chunks(
     let out: Vec<Vec<Str>> = Vec::new();
     let i: i64 = 0;
     while i < len(tagged) {
-        out.push(tagged[i].lines);
+        tm_push_vec_str(&out, tagged[i].lines);
         i = i + 1;
     }
     return out;
@@ -9858,7 +10474,7 @@ fn tm_assistant_footer_rows(
     while i < len(chunks) {
         if chunks[i].message.kind == 1
             && len(chunks[i].lines) > 0 {
-            rows.push(TmFooterRow {
+            tm_push_tmfooterrow(&rows, TmFooterRow {
                 id: chunks[i].message.id,
                 row: start + len(chunks[i].lines) - 1,
             });
@@ -9879,7 +10495,7 @@ fn tm_render_messages(
     while i < len(chunks) {
         if len(chunks[i]) > 0 {
             out = tm_append_strs(&out, &chunks[i]);
-            out.push(tm_s(""));
+            tm_push_str(&out, tm_s(""));
         };
         i = i + 1;
     }
@@ -9928,12 +10544,12 @@ fn tm_render_messages_window(
             let visible: Vec<Str> = Vec::new();
             let j: i64 = skip;
             while j < len(chunks[i]) && len(visible) < take {
-                visible.push(chunks[i][j]);
+                tm_push_str(&visible, chunks[i][j]);
                 j = j + 1;
             }
             if skip + take > len(chunks[i])
                 && len(visible) < take {
-                visible.push(tm_s(""));
+                tm_push_str(&visible, tm_s(""));
             };
             out = tm_append_strs(&out, &visible);
             pos = pos + chunk_len;

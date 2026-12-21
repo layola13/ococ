@@ -5693,3 +5693,38 @@ oracle lines 398-466) rc0 69/69 0 diff; union 466/466
 0 diff, overlap lines 398-401 verified in both. Native leg not
 run locally (no bear SA build); pending xiaomao's rerun.
 WIP, not PASS.
+
+## P2-tui_message-1. tui_message volume convergence (face7)
+
+Second-largest unconverged crate by whole-unit dump-sa
+ranking (face6 top5). Same method as message/protocol/
+models_catalog faces, semantics intended unchanged.
+(1) Shared push helpers tm_push_* (Vec push + element-copy
+expansion once per element type, ~910 sites in src +
+harness). (2) Representation slimming: TmToolState
+input/metadata/data, TmPart.native, TmMessage
+metadata/files/agents/skills/compaction_native_messages
+become losslessly packed Str (tm_pack_*/tm_unpack_*,
+length-prefixed codec preserving duplicate keys and Json
+Float bit patterns; blank = None / empty list);
+TmMessage.content (Vec<TmPart>) and TmEntry.part
+(Option<TmPart>) likewise packed Str via the TmPart codec.
+Pack/unpack at the boundary only. (3) Mechanical arm/
+chained splitting (tm_render_node group arms,
+tm_message_lines_flat kind arms, tm_tool_dispatch,
+tm_entries_assistant, harness h_flat_cases/h_part3/h_part5
+segments) to fn-size <=5000. Volume A/B (whole unit
+dump-sa, paired local baseline at 93bbc10): before
+1866944 lines / 70514762 B, after 297106 lines /
+10962877 B (-84.1% lines, -84.5% bytes). Fn-size
+over-5000 31 -> 0, peak 4363 (h_part3_b), no raise.
+Oracle 2427 lines byte-identical x2 sha f22cf190
+(unchanged). JS node --jitless --stack-size=8000 at
+--fn-size-error 5000: whole run 2427 lines, byte-identical
+to the pre-change JS output; vs oracle the same 3
+pre-existing parse_diff lines differ before and after
+(parse_diff.1.3/.1.7/.2.2 added-line numbers A2/A10/A8 in
+oracle, A0 in JS; not introduced or fixed by this face,
+native leg will tell whether it is JS-only). Native leg
+not run locally (no bear SA build); pending xiaomao's
+rerun. WIP, not PASS.

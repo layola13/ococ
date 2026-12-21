@@ -74,7 +74,9 @@ if [ ! -f "$EVIDENCE/runtime_${rkey}.o" ]; then
 fi
 step "build-asm --object (8 chunks, jobs 4)"
 # The merge SA emit is quadratic in function size and this unit
-# is ~1.8M SA lines; a single build-asm exceeded 3600s wall
+# was ~1.8M SA lines (P2 face7 volume convergence:
+# 1866944 -> 297106 lines, fn-size over-5000 31 -> 0 peak
+# 4363, no raise); a single build-asm exceeded 3600s wall
 # under multi-worker CPU contention (batch AD wall, cf.
 # aisdk_native). Split the dumped unit into 8 function chunks
 # (consts renamed per chunk, cross-chunk calls as @extern) and

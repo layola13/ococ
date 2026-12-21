@@ -16,12 +16,12 @@ fn h_esc(s: Str) -> Str {
     while i < tm_len(s) {
         let c: i64 = tm_byte_at(s, i);
         if c >= 32 && c < 127 && c != 92 && c != 124 {
-            out.push(c as u8);
+            tm_push_u8(&out, c as u8);
         } else {
-            out.push(92 as u8);
-            out.push(120 as u8);
-            out.push(tm_byte_at(digits, c >> 4) as u8);
-            out.push(tm_byte_at(digits, c & 15) as u8);
+            tm_push_u8(&out, 92 as u8);
+            tm_push_u8(&out, 120 as u8);
+            tm_push_u8(&out, tm_byte_at(digits, c >> 4) as u8);
+            tm_push_u8(&out, tm_byte_at(digits, c & 15) as u8);
         };
         i = i + 1;
     }
@@ -72,7 +72,7 @@ fn h_tag(prefix: string, i: i64) -> Str {
 }
 fn h_chr(c: i64) -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(c as u8);
+    tm_push_u8(&out, c as u8);
     return str_from_vec(out);
 }
 
@@ -132,8 +132,8 @@ fn h_running(
     input: Vec<JsonField>, metadata: Vec<JsonField>) -> TmToolState {
     let state: TmToolState = tm_tool_state_empty();
     state.kind = 1;
-    state.input = input;
-    state.metadata = metadata;
+    state.input = tm_pack_fields(&input);
+    state.metadata = tm_pack_fields(&metadata);
     return state;
 }
 fn h_completed(
@@ -141,11 +141,11 @@ fn h_completed(
     metadata: Option<Vec<JsonField>>) -> TmToolState {
     let state: TmToolState = tm_tool_state_empty();
     state.kind = 2;
-    state.input = input;
+    state.input = tm_pack_fields(&input);
     state.content = content;
     match metadata {
         Option::Some(m) => {
-            state.metadata = m;
+            state.metadata = tm_pack_fields(&m);
             state.metadata_opt = true;
         },
         Option::None => {},
@@ -158,7 +158,7 @@ fn h_error_state(
     metadata: Option<Vec<JsonField>>) -> TmToolState {
     let state: TmToolState = tm_tool_state_empty();
     state.kind = 3;
-    state.input = input;
+    state.input = tm_pack_fields(&input);
     state.error = error;
     match content {
         Option::Some(c) => {
@@ -169,7 +169,7 @@ fn h_error_state(
     };
     match metadata {
         Option::Some(m) => {
-            state.metadata = m;
+            state.metadata = tm_pack_fields(&m);
             state.metadata_opt = true;
         },
         Option::None => {},
@@ -221,7 +221,7 @@ fn h_assistant(
     message.agent = h_s("build");
     message.model_id = h_s("gpt-x");
     message.model_provider = h_s("openai");
-    message.content = content;
+    message.content = tm_pack_parts(&content);
     return message;
 }
 
@@ -237,11 +237,11 @@ fn h_part1(host: &TmHost) {
     let theme: TmTheme = tm_theme_default();
     let light: TmTheme = tm_theme_light();
     let verbs: Vec<Str> = Vec::new();
-    verbs.push(h_s("low"));
-    verbs.push(h_s("medium"));
-    verbs.push(h_s("high"));
-    verbs.push(h_s("bogus"));
-    verbs.push(h_s(""));
+    tm_push_str(&verbs, h_s("low"));
+    tm_push_str(&verbs, h_s("medium"));
+    tm_push_str(&verbs, h_s("high"));
+    tm_push_str(&verbs, h_s("bogus"));
+    tm_push_str(&verbs, h_s(""));
     let i: i64 = 0;
     while i < len(verbs) {
         h_outs(tm_cat(h_s("verb_of."), verbs[i]),
@@ -252,13 +252,13 @@ fn h_part1(host: &TmHost) {
     h_outl(h_s("spinner_frames"), &frames);
     h_outi(h_s("spinner_interval"), tm_spinner_interval_ms());
     let frame_cases: Vec<i64> = Vec::new();
-    frame_cases.push(0);
-    frame_cases.push(1);
-    frame_cases.push(9);
-    frame_cases.push(10);
-    frame_cases.push(-1);
-    frame_cases.push(-11);
-    frame_cases.push(123);
+    tm_push_i64(&frame_cases, 0);
+    tm_push_i64(&frame_cases, 1);
+    tm_push_i64(&frame_cases, 9);
+    tm_push_i64(&frame_cases, 10);
+    tm_push_i64(&frame_cases, -1);
+    tm_push_i64(&frame_cases, -11);
+    tm_push_i64(&frame_cases, 123);
     i = 0;
     while i < len(frame_cases) {
         h_outs(h_tag("spinner_frame.", frame_cases[i]),
@@ -266,12 +266,12 @@ fn h_part1(host: &TmHost) {
         i = i + 1;
     }
     let titles: Vec<Str> = Vec::new();
-    titles.push(h_s("build agent"));
-    titles.push(h_s("gpt-5 codex"));
-    titles.push(h_s("a_b c"));
-    titles.push(h_s("123abc def"));
-    titles.push(h_s(""));
-    titles.push(h_s("HELLO world"));
+    tm_push_str(&titles, h_s("build agent"));
+    tm_push_str(&titles, h_s("gpt-5 codex"));
+    tm_push_str(&titles, h_s("a_b c"));
+    tm_push_str(&titles, h_s("123abc def"));
+    tm_push_str(&titles, h_s(""));
+    tm_push_str(&titles, h_s("HELLO world"));
     i = 0;
     while i < len(titles) {
         h_outs(tm_cat(h_s("titlecase."), h_esc(titles[i])),
@@ -279,21 +279,21 @@ fn h_part1(host: &TmHost) {
         i = i + 1;
     }
     let durations: Vec<i64> = Vec::new();
-    durations.push(0);
-    durations.push(1);
-    durations.push(999);
-    durations.push(1000);
-    durations.push(1500);
-    durations.push(59999);
-    durations.push(60000);
-    durations.push(61000);
-    durations.push(3599999);
-    durations.push(3600000);
-    durations.push(3661000);
-    durations.push(86399999);
-    durations.push(86400000);
-    durations.push(90061000);
-    durations.push(-5);
+    tm_push_i64(&durations, 0);
+    tm_push_i64(&durations, 1);
+    tm_push_i64(&durations, 999);
+    tm_push_i64(&durations, 1000);
+    tm_push_i64(&durations, 1500);
+    tm_push_i64(&durations, 59999);
+    tm_push_i64(&durations, 60000);
+    tm_push_i64(&durations, 61000);
+    tm_push_i64(&durations, 3599999);
+    tm_push_i64(&durations, 3600000);
+    tm_push_i64(&durations, 3661000);
+    tm_push_i64(&durations, 86399999);
+    tm_push_i64(&durations, 86400000);
+    tm_push_i64(&durations, 90061000);
+    tm_push_i64(&durations, -5);
     i = 0;
     while i < len(durations) {
         h_outs(h_tag("duration.", durations[i]),
@@ -331,12 +331,12 @@ fn h_part1(host: &TmHost) {
     h_outs(h_s("pad.1"), tm_pad_to(8, h_s("hi"), h_s("hi")));
     h_outs(h_s("pad.2"), tm_pad_to(2, h_s("hello"), h_s("hello")));
     let agent_cases: Vec<i64> = Vec::new();
-    agent_cases.push(0);
-    agent_cases.push(1);
-    agent_cases.push(4);
-    agent_cases.push(5);
-    agent_cases.push(-1);
-    agent_cases.push(12);
+    tm_push_i64(&agent_cases, 0);
+    tm_push_i64(&agent_cases, 1);
+    tm_push_i64(&agent_cases, 4);
+    tm_push_i64(&agent_cases, 5);
+    tm_push_i64(&agent_cases, -1);
+    tm_push_i64(&agent_cases, 12);
     i = 0;
     while i < len(agent_cases) {
         let c: TmColor = tm_agent_color(&theme, agent_cases[i]);
@@ -365,32 +365,32 @@ fn h_part1(host: &TmHost) {
     h_outi(h_s("knight_width"), tm_knight_rider_width());
     h_outi(h_s("knight_total"), tm_knight_rider_total_frames());
     let knight_cases: Vec<i64> = Vec::new();
-    knight_cases.push(0);
-    knight_cases.push(3);
-    knight_cases.push(7);
-    knight_cases.push(8);
-    knight_cases.push(12);
-    knight_cases.push(16);
-    knight_cases.push(17);
-    knight_cases.push(20);
-    knight_cases.push(23);
-    knight_cases.push(24);
-    knight_cases.push(40);
-    knight_cases.push(53);
-    knight_cases.push(54);
-    knight_cases.push(-1);
+    tm_push_i64(&knight_cases, 0);
+    tm_push_i64(&knight_cases, 3);
+    tm_push_i64(&knight_cases, 7);
+    tm_push_i64(&knight_cases, 8);
+    tm_push_i64(&knight_cases, 12);
+    tm_push_i64(&knight_cases, 16);
+    tm_push_i64(&knight_cases, 17);
+    tm_push_i64(&knight_cases, 20);
+    tm_push_i64(&knight_cases, 23);
+    tm_push_i64(&knight_cases, 24);
+    tm_push_i64(&knight_cases, 40);
+    tm_push_i64(&knight_cases, 53);
+    tm_push_i64(&knight_cases, 54);
+    tm_push_i64(&knight_cases, -1);
     i = 0;
     while i < len(knight_cases) {
         let f: i64 = knight_cases[i];
         let st: TmKnightState = tm_knight_rider_state(f);
         let state_parts: Vec<Str> = Vec::new();
-        state_parts.push(tm_i64_str(st.pos));
-        state_parts.push(h_b01(st.forward));
-        state_parts.push(h_b01(st.holding));
-        state_parts.push(tm_i64_str(st.hold_progress));
-        state_parts.push(tm_i64_str(st.hold_total));
-        state_parts.push(tm_i64_str(st.move_progress));
-        state_parts.push(tm_i64_str(st.move_total));
+        tm_push_str(&state_parts, tm_i64_str(st.pos));
+        tm_push_str(&state_parts, h_b01(st.forward));
+        tm_push_str(&state_parts, h_b01(st.holding));
+        tm_push_str(&state_parts, tm_i64_str(st.hold_progress));
+        tm_push_str(&state_parts, tm_i64_str(st.hold_total));
+        tm_push_str(&state_parts, tm_i64_str(st.move_progress));
+        tm_push_str(&state_parts, tm_i64_str(st.move_total));
         h_out(h_tag("knight_state.", f),
             tm_join(&state_parts, h_s(",")));
         let kp: TmKnightPos = tm_knight_rider_position(f);
@@ -443,24 +443,24 @@ fn h_part2(host: &TmHost) {
     let theme: TmTheme = tm_theme_default();
     let light: TmTheme = tm_theme_light();
     let cases: Vec<Str> = Vec::new();
-    cases.push(h_s("plain text here"));
-    cases.push(h_s("a **bold** and *italic* and ***both*** end"));
-    cases.push(h_s("use `code span` and ``tick ` inside`` done"));
-    cases.push(h_s("a [link label](https://example.com/x) here"));
-    cases.push(h_s("an ![alt text](img.png) image"));
-    cases.push(h_s("~~struck~~ and __strong__ _em_ a_b_c"));
-    cases.push(h_s("escape \\*star\\* and &amp; &lt;tag&gt; &nbsp;end"));
-    cases.push(h_s("visit https://example.com/path?q=1. or www.example.com/a, mail me@example.com now"));
-    cases.push(h_s("<https://auto.example.com> and <user@example.com> and <b>html</b>"));
-    cases.push(h_s("[ref link][id] and [shortcut] and [collapsed][] end"));
-    cases.push(h_s("[def]: https://example.com"));
-    cases.push(h_s("**bold *nested italic* text** tail"));
-    cases.push(h_s("unclosed **bold and `code"));
-    cases.push(h_s("a * b * c and 2 * 3"));
-    cases.push(h_s("title [x](url \"the title\") end"));
-    cases.push(h_s("code ` spaced ` end"));
-    cases.push(h_s("<!-- comment --> after"));
-    cases.push(h_s("ftp://files.example.com/x end"));
+    tm_push_str(&cases, h_s("plain text here"));
+    tm_push_str(&cases, h_s("a **bold** and *italic* and ***both*** end"));
+    tm_push_str(&cases, h_s("use `code span` and ``tick ` inside`` done"));
+    tm_push_str(&cases, h_s("a [link label](https://example.com/x) here"));
+    tm_push_str(&cases, h_s("an ![alt text](img.png) image"));
+    tm_push_str(&cases, h_s("~~struck~~ and __strong__ _em_ a_b_c"));
+    tm_push_str(&cases, h_s("escape \\*star\\* and &amp; &lt;tag&gt; &nbsp;end"));
+    tm_push_str(&cases, h_s("visit https://example.com/path?q=1. or www.example.com/a, mail me@example.com now"));
+    tm_push_str(&cases, h_s("<https://auto.example.com> and <user@example.com> and <b>html</b>"));
+    tm_push_str(&cases, h_s("[ref link][id] and [shortcut] and [collapsed][] end"));
+    tm_push_str(&cases, h_s("[def]: https://example.com"));
+    tm_push_str(&cases, h_s("**bold *nested italic* text** tail"));
+    tm_push_str(&cases, h_s("unclosed **bold and `code"));
+    tm_push_str(&cases, h_s("a * b * c and 2 * 3"));
+    tm_push_str(&cases, h_s("title [x](url \"the title\") end"));
+    tm_push_str(&cases, h_s("code ` spaced ` end"));
+    tm_push_str(&cases, h_s("<!-- comment --> after"));
+    tm_push_str(&cases, h_s("ftp://files.example.com/x end"));
     let i: i64 = 0;
     while i < len(cases) {
         h_outs(h_tag("inline.r.", i), tm_inline_markdown(false,
@@ -479,33 +479,33 @@ fn h_part2(host: &TmHost) {
         h_s("a **bold** [x](y)")));
 
     let langs: Vec<Str> = Vec::new();
-    langs.push(h_s("ts"));
-    langs.push(h_s("tsx"));
-    langs.push(h_s("js"));
-    langs.push(h_s("py"));
-    langs.push(h_s("sh"));
-    langs.push(h_s("yml"));
-    langs.push(h_s("jsonc"));
-    langs.push(h_s("md"));
-    langs.push(h_s("diff"));
-    langs.push(h_s("rs"));
-    langs.push(h_s("ml"));
-    langs.push(h_s("rb"));
-    langs.push(h_s("golang"));
-    langs.push(h_s("h"));
-    langs.push(h_s("c++"));
-    langs.push(h_s("cs"));
-    langs.push(h_s("kt"));
-    langs.push(h_s("svg"));
-    langs.push(h_s("scss"));
-    langs.push(h_s("postgres"));
-    langs.push(h_s("toml"));
-    langs.push(h_s("zig"));
-    langs.push(h_s("text"));
-    langs.push(h_s(""));
-    langs.push(h_s("unknownlang"));
-    langs.push(h_s("Python extra"));
-    langs.push(h_s("rust{linenos}"));
+    tm_push_str(&langs, h_s("ts"));
+    tm_push_str(&langs, h_s("tsx"));
+    tm_push_str(&langs, h_s("js"));
+    tm_push_str(&langs, h_s("py"));
+    tm_push_str(&langs, h_s("sh"));
+    tm_push_str(&langs, h_s("yml"));
+    tm_push_str(&langs, h_s("jsonc"));
+    tm_push_str(&langs, h_s("md"));
+    tm_push_str(&langs, h_s("diff"));
+    tm_push_str(&langs, h_s("rs"));
+    tm_push_str(&langs, h_s("ml"));
+    tm_push_str(&langs, h_s("rb"));
+    tm_push_str(&langs, h_s("golang"));
+    tm_push_str(&langs, h_s("h"));
+    tm_push_str(&langs, h_s("c++"));
+    tm_push_str(&langs, h_s("cs"));
+    tm_push_str(&langs, h_s("kt"));
+    tm_push_str(&langs, h_s("svg"));
+    tm_push_str(&langs, h_s("scss"));
+    tm_push_str(&langs, h_s("postgres"));
+    tm_push_str(&langs, h_s("toml"));
+    tm_push_str(&langs, h_s("zig"));
+    tm_push_str(&langs, h_s("text"));
+    tm_push_str(&langs, h_s(""));
+    tm_push_str(&langs, h_s("unknownlang"));
+    tm_push_str(&langs, h_s("Python extra"));
+    tm_push_str(&langs, h_s("rust{linenos}"));
     i = 0;
     while i < len(langs) {
         h_out(tm_cat(h_s("norm_lang."), h_esc(langs[i])),
@@ -516,17 +516,17 @@ fn h_part2(host: &TmHost) {
     h_out(h_s("norm_lang.none"),
         h_opt_s(tm_normalize_syntax_lang(Option::None)));
     let kw_langs: Vec<Str> = Vec::new();
-    kw_langs.push(h_s("python"));
-    kw_langs.push(h_s("bash"));
-    kw_langs.push(h_s("typescript"));
-    kw_langs.push(h_s("go"));
-    kw_langs.push(h_s("rust"));
-    kw_langs.push(h_s("ocaml"));
-    kw_langs.push(h_s("sql"));
-    kw_langs.push(h_s("ruby"));
-    kw_langs.push(h_s("lua"));
-    kw_langs.push(h_s("java"));
-    kw_langs.push(h_s("yaml"));
+    tm_push_str(&kw_langs, h_s("python"));
+    tm_push_str(&kw_langs, h_s("bash"));
+    tm_push_str(&kw_langs, h_s("typescript"));
+    tm_push_str(&kw_langs, h_s("go"));
+    tm_push_str(&kw_langs, h_s("rust"));
+    tm_push_str(&kw_langs, h_s("ocaml"));
+    tm_push_str(&kw_langs, h_s("sql"));
+    tm_push_str(&kw_langs, h_s("ruby"));
+    tm_push_str(&kw_langs, h_s("lua"));
+    tm_push_str(&kw_langs, h_s("java"));
+    tm_push_str(&kw_langs, h_s("yaml"));
     i = 0;
     while i < len(kw_langs) {
         let kws: Vec<Str> = tm_syntax_lang_keywords(
@@ -546,46 +546,46 @@ fn h_part2(host: &TmHost) {
     h_outl(h_s("syntax_constants"), &kws);
     let syn_langs: Vec<Str> = Vec::new();
     let syn_lines: Vec<Str> = Vec::new();
-    syn_langs.push(h_s("typescript"));
-    syn_lines.push(h_s("const x: number = foo(1, \"hi\"); // TODO fix"));
-    syn_langs.push(h_s("python"));
-    syn_lines.push(h_s("def foo(x): return x + 1  # comment"));
-    syn_langs.push(h_s("python"));
-    syn_lines.push(h_s("@decorator\nclass Foo: pass"));
-    syn_langs.push(h_s("ocaml"));
-    syn_lines.push(h_s("let x = Some 42 (* note *) in match x with"));
-    syn_langs.push(h_s("bash"));
-    syn_lines.push(h_s("echo $HOME/${USER} # hi"));
-    syn_langs.push(h_s("json"));
-    syn_lines.push(h_s("{\"key\": \"value\", \"n\": 1.5e3, \"b\": true}"));
-    syn_langs.push(h_s("diff"));
-    syn_lines.push(h_s("@@ -1,2 +1,2 @@"));
-    syn_langs.push(h_s("diff"));
-    syn_lines.push(h_s("+added line"));
-    syn_langs.push(h_s("diff"));
-    syn_lines.push(h_s("-removed line"));
-    syn_langs.push(h_s("diff"));
-    syn_lines.push(h_s(" context line"));
-    syn_langs.push(h_s("markdown"));
-    syn_lines.push(h_s("# Heading"));
-    syn_langs.push(h_s("markdown"));
-    syn_lines.push(h_s("> quote"));
-    syn_langs.push(h_s("rust"));
-    syn_lines.push(h_s("fn main() { let s = \"a\\n\"; println!(\"{}\", s); }"));
-    syn_langs.push(h_s("javascript"));
-    syn_lines.push(h_s("const t = `hi ${name} bye ${x + 1} end`;"));
-    syn_langs.push(h_s("html"));
-    syn_lines.push(h_s("<div class=\"box\">text</div>"));
-    syn_langs.push(h_s("sql"));
-    syn_lines.push(h_s("SELECT name FROM users WHERE id = 1 -- note"));
-    syn_langs.push(h_s("go"));
-    syn_lines.push(h_s("func main() { x := 0x1F }"));
-    syn_langs.push(h_s(""));
-    syn_lines.push(h_s("plain code block text"));
-    syn_langs.push(h_s("typescript"));
-    syn_lines.push(h_s("import { x } from \"./mod\"; export default x;"));
-    syn_langs.push(h_s("c"));
-    syn_lines.push(h_s("int main(void) { /* block */ return 0; }"));
+    tm_push_str(&syn_langs, h_s("typescript"));
+    tm_push_str(&syn_lines, h_s("const x: number = foo(1, \"hi\"); // TODO fix"));
+    tm_push_str(&syn_langs, h_s("python"));
+    tm_push_str(&syn_lines, h_s("def foo(x): return x + 1  # comment"));
+    tm_push_str(&syn_langs, h_s("python"));
+    tm_push_str(&syn_lines, h_s("@decorator\nclass Foo: pass"));
+    tm_push_str(&syn_langs, h_s("ocaml"));
+    tm_push_str(&syn_lines, h_s("let x = Some 42 (* note *) in match x with"));
+    tm_push_str(&syn_langs, h_s("bash"));
+    tm_push_str(&syn_lines, h_s("echo $HOME/${USER} # hi"));
+    tm_push_str(&syn_langs, h_s("json"));
+    tm_push_str(&syn_lines, h_s("{\"key\": \"value\", \"n\": 1.5e3, \"b\": true}"));
+    tm_push_str(&syn_langs, h_s("diff"));
+    tm_push_str(&syn_lines, h_s("@@ -1,2 +1,2 @@"));
+    tm_push_str(&syn_langs, h_s("diff"));
+    tm_push_str(&syn_lines, h_s("+added line"));
+    tm_push_str(&syn_langs, h_s("diff"));
+    tm_push_str(&syn_lines, h_s("-removed line"));
+    tm_push_str(&syn_langs, h_s("diff"));
+    tm_push_str(&syn_lines, h_s(" context line"));
+    tm_push_str(&syn_langs, h_s("markdown"));
+    tm_push_str(&syn_lines, h_s("# Heading"));
+    tm_push_str(&syn_langs, h_s("markdown"));
+    tm_push_str(&syn_lines, h_s("> quote"));
+    tm_push_str(&syn_langs, h_s("rust"));
+    tm_push_str(&syn_lines, h_s("fn main() { let s = \"a\\n\"; println!(\"{}\", s); }"));
+    tm_push_str(&syn_langs, h_s("javascript"));
+    tm_push_str(&syn_lines, h_s("const t = `hi ${name} bye ${x + 1} end`;"));
+    tm_push_str(&syn_langs, h_s("html"));
+    tm_push_str(&syn_lines, h_s("<div class=\"box\">text</div>"));
+    tm_push_str(&syn_langs, h_s("sql"));
+    tm_push_str(&syn_lines, h_s("SELECT name FROM users WHERE id = 1 -- note"));
+    tm_push_str(&syn_langs, h_s("go"));
+    tm_push_str(&syn_lines, h_s("func main() { x := 0x1F }"));
+    tm_push_str(&syn_langs, h_s(""));
+    tm_push_str(&syn_lines, h_s("plain code block text"));
+    tm_push_str(&syn_langs, h_s("typescript"));
+    tm_push_str(&syn_lines, h_s("import { x } from \"./mod\"; export default x;"));
+    tm_push_str(&syn_langs, h_s("c"));
+    tm_push_str(&syn_lines, h_s("int main(void) { /* block */ return 0; }"));
     i = 0;
     while i < len(syn_lines) {
         let lang: Option<Str> = Option::Some(syn_langs[i]);
@@ -598,14 +598,14 @@ fn h_part2(host: &TmHost) {
     }
 
     let heading_cases: Vec<Str> = Vec::new();
-    heading_cases.push(h_s("# Title"));
-    heading_cases.push(h_s("## Sub ##"));
-    heading_cases.push(h_s("   ### Deep"));
-    heading_cases.push(h_s("####### No"));
-    heading_cases.push(h_s("#NoSpace"));
-    heading_cases.push(h_s("plain"));
-    heading_cases.push(h_s("#"));
-    heading_cases.push(h_s("###### Six"));
+    tm_push_str(&heading_cases, h_s("# Title"));
+    tm_push_str(&heading_cases, h_s("## Sub ##"));
+    tm_push_str(&heading_cases, h_s("   ### Deep"));
+    tm_push_str(&heading_cases, h_s("####### No"));
+    tm_push_str(&heading_cases, h_s("#NoSpace"));
+    tm_push_str(&heading_cases, h_s("plain"));
+    tm_push_str(&heading_cases, h_s("#"));
+    tm_push_str(&heading_cases, h_s("###### Six"));
     i = 0;
     while i < len(heading_cases) {
         let heading: TmHeading = tm_heading_level(heading_cases[i]);
@@ -619,13 +619,13 @@ fn h_part2(host: &TmHost) {
         i = i + 1;
     }
     let hr_cases: Vec<Str> = Vec::new();
-    hr_cases.push(h_s("---"));
-    hr_cases.push(h_s("***"));
-    hr_cases.push(h_s("___"));
-    hr_cases.push(h_s("- - -"));
-    hr_cases.push(h_s("--"));
-    hr_cases.push(h_s("-*-"));
-    hr_cases.push(h_s("  ---  "));
+    tm_push_str(&hr_cases, h_s("---"));
+    tm_push_str(&hr_cases, h_s("***"));
+    tm_push_str(&hr_cases, h_s("___"));
+    tm_push_str(&hr_cases, h_s("- - -"));
+    tm_push_str(&hr_cases, h_s("--"));
+    tm_push_str(&hr_cases, h_s("-*-"));
+    tm_push_str(&hr_cases, h_s("  ---  "));
     i = 0;
     while i < len(hr_cases) {
         h_outb(tm_cat(h_s("hr."), h_esc(hr_cases[i])),
@@ -633,12 +633,12 @@ fn h_part2(host: &TmHost) {
         i = i + 1;
     }
     let setext_cases: Vec<Str> = Vec::new();
-    setext_cases.push(h_s("==="));
-    setext_cases.push(h_s("---"));
-    setext_cases.push(h_s("="));
-    setext_cases.push(h_s("-"));
-    setext_cases.push(h_s("=-"));
-    setext_cases.push(h_s(""));
+    tm_push_str(&setext_cases, h_s("==="));
+    tm_push_str(&setext_cases, h_s("---"));
+    tm_push_str(&setext_cases, h_s("="));
+    tm_push_str(&setext_cases, h_s("-"));
+    tm_push_str(&setext_cases, h_s("=-"));
+    tm_push_str(&setext_cases, h_s(""));
     i = 0;
     while i < len(setext_cases) {
         h_out(tm_cat(h_s("setext."), h_esc(setext_cases[i])),
@@ -646,14 +646,14 @@ fn h_part2(host: &TmHost) {
         i = i + 1;
     }
     let list_cases: Vec<Str> = Vec::new();
-    list_cases.push(h_s("- item"));
-    list_cases.push(h_s("  * star"));
-    list_cases.push(h_s("+ plus"));
-    list_cases.push(h_s("1. first"));
-    list_cases.push(h_s("12) twelfth"));
-    list_cases.push(h_s("1234567890. too many"));
-    list_cases.push(h_s("-no"));
-    list_cases.push(h_s("plain"));
+    tm_push_str(&list_cases, h_s("- item"));
+    tm_push_str(&list_cases, h_s("  * star"));
+    tm_push_str(&list_cases, h_s("+ plus"));
+    tm_push_str(&list_cases, h_s("1. first"));
+    tm_push_str(&list_cases, h_s("12) twelfth"));
+    tm_push_str(&list_cases, h_s("1234567890. too many"));
+    tm_push_str(&list_cases, h_s("-no"));
+    tm_push_str(&list_cases, h_s("plain"));
     i = 0;
     while i < len(list_cases) {
         let item: TmListItem = tm_list_item(list_cases[i]);
@@ -670,11 +670,11 @@ fn h_part2(host: &TmHost) {
         i = i + 1;
     }
     let row_cases: Vec<Str> = Vec::new();
-    row_cases.push(h_s("| a | b |"));
-    row_cases.push(h_s("a | b"));
-    row_cases.push(h_s("| `x|y` | z |"));
-    row_cases.push(h_s("| a \\| b | c |"));
-    row_cases.push(h_s("single"));
+    tm_push_str(&row_cases, h_s("| a | b |"));
+    tm_push_str(&row_cases, h_s("a | b"));
+    tm_push_str(&row_cases, h_s("| `x|y` | z |"));
+    tm_push_str(&row_cases, h_s("| a \\| b | c |"));
+    tm_push_str(&row_cases, h_s("single"));
     i = 0;
     while i < len(row_cases) {
         let cells: Vec<Str> = tm_split_table_row(row_cases[i]);
@@ -683,11 +683,11 @@ fn h_part2(host: &TmHost) {
         i = i + 1;
     }
     let delim_cases: Vec<Str> = Vec::new();
-    delim_cases.push(h_s("| --- | :---: | ---: |"));
-    delim_cases.push(h_s("--- | ---"));
-    delim_cases.push(h_s("| a | b |"));
-    delim_cases.push(h_s("nope"));
-    delim_cases.push(h_s("| :- |"));
+    tm_push_str(&delim_cases, h_s("| --- | :---: | ---: |"));
+    tm_push_str(&delim_cases, h_s("--- | ---"));
+    tm_push_str(&delim_cases, h_s("| a | b |"));
+    tm_push_str(&delim_cases, h_s("nope"));
+    tm_push_str(&delim_cases, h_s("| :- |"));
     i = 0;
     while i < len(delim_cases) {
         let aligns: Vec<i64> = tm_table_delimiter(delim_cases[i]);
@@ -697,11 +697,11 @@ fn h_part2(host: &TmHost) {
             let j: i64 = 0;
             while j < len(aligns) {
                 if aligns[j] == 1 {
-                    letters.push(h_s("C"));
+                    tm_push_str(&letters, h_s("C"));
                 } else if aligns[j] == 2 {
-                    letters.push(h_s("R"));
+                    tm_push_str(&letters, h_s("R"));
                 } else {
-                    letters.push(h_s("L"));
+                    tm_push_str(&letters, h_s("L"));
                 };
                 j = j + 1;
             }
@@ -712,65 +712,65 @@ fn h_part2(host: &TmHost) {
         i = i + 1;
     }
     let header1: Vec<Str> = Vec::new();
-    header1.push(h_s("Name"));
-    header1.push(h_s("Age"));
+    tm_push_str(&header1, h_s("Name"));
+    tm_push_str(&header1, h_s("Age"));
     let aligns1: Vec<i64> = Vec::new();
-    aligns1.push(0);
-    aligns1.push(2);
+    tm_push_i64(&aligns1, 0);
+    tm_push_i64(&aligns1, 2);
     let row_a: Vec<Str> = Vec::new();
-    row_a.push(h_s("alice"));
-    row_a.push(h_s("30"));
+    tm_push_str(&row_a, h_s("alice"));
+    tm_push_str(&row_a, h_s("30"));
     let row_b: Vec<Str> = Vec::new();
-    row_b.push(h_s("bo"));
-    row_b.push(h_s("4"));
+    tm_push_str(&row_b, h_s("bo"));
+    tm_push_str(&row_b, h_s("4"));
     let rows1: Vec<Vec<Str>> = Vec::new();
-    rows1.push(row_a);
-    rows1.push(row_b);
+    tm_push_vec_str(&rows1, row_a);
+    tm_push_vec_str(&rows1, row_b);
     let lines: Vec<Str> = tm_render_table(false, &theme, 0,
         theme.markdown.text, 40, &header1, &aligns1, &rows1);
     h_outl(h_s("table.1"), &lines);
     let header2: Vec<Str> = Vec::new();
-    header2.push(h_s("**Head**"));
-    header2.push(h_s("Mid"));
+    tm_push_str(&header2, h_s("**Head**"));
+    tm_push_str(&header2, h_s("Mid"));
     let aligns2: Vec<i64> = Vec::new();
-    aligns2.push(1);
-    aligns2.push(0);
+    tm_push_i64(&aligns2, 1);
+    tm_push_i64(&aligns2, 0);
     let row_c: Vec<Str> = Vec::new();
-    row_c.push(h_s("a longer cell here"));
-    row_c.push(h_s("x"));
+    tm_push_str(&row_c, h_s("a longer cell here"));
+    tm_push_str(&row_c, h_s("x"));
     let rows2: Vec<Vec<Str>> = Vec::new();
-    rows2.push(row_c);
+    tm_push_vec_str(&rows2, row_c);
     lines = tm_render_table(true, &theme, 0, theme.markdown.text,
         24, &header2, &aligns2, &rows2);
     h_outl(h_s("table.2"), &lines);
     let header3: Vec<Str> = Vec::new();
-    header3.push(h_s("A"));
+    tm_push_str(&header3, h_s("A"));
     let aligns3: Vec<i64> = Vec::new();
-    aligns3.push(0);
+    tm_push_i64(&aligns3, 0);
     let row_d: Vec<Str> = Vec::new();
-    row_d.push(h_s("only"));
+    tm_push_str(&row_d, h_s("only"));
     let row_e: Vec<Str> = Vec::new();
     let rows3: Vec<Vec<Str>> = Vec::new();
-    rows3.push(row_d);
-    rows3.push(row_e);
+    tm_push_vec_str(&rows3, row_d);
+    tm_push_vec_str(&rows3, row_e);
     lines = tm_render_table(false, &theme, 1, theme.markdown.text,
         60, &header3, &aligns3, &rows3);
     h_outl(h_s("table.3"), &lines);
 
     let md_cases: Vec<Str> = Vec::new();
-    md_cases.push(h_s("# Title\n\nHello **world**, this is a paragraph that wraps around the width nicely.\n\n- one\n- two [x] done\n- [ ] todo\n\n1. first\n2. second"));
-    md_cases.push(h_s("Para one line\ncontinued here.\n\n---\n\n> quoted **text**\n> more quote"));
-    md_cases.push(h_s("```typescript\nconst x = 1;\n// hi\n```\n\nafter"));
-    md_cases.push(h_s("~~~\nplain fence\n~~~"));
-    md_cases.push(h_s("| A | B |\n| --- | ---: |\n| 1 | 22 |\n| 333 | 4 |"));
-    md_cases.push(h_s("Setext Title\n============\n\nbody text"));
-    md_cases.push(h_s("    indented code\n\nnormal"));
-    md_cases.push(h_s("<div>\nhtml **not md**\n</div>\n\nafter"));
-    md_cases.push(h_s("hard break here  \nnext line\nsoft\nwrap"));
-    md_cases.push(h_s("## Sub\n\n- [x] checked\n- [ ] open\n  - nested item"));
-    md_cases.push(h_s(""));
-    md_cases.push(h_s("\n\n"));
-    md_cases.push(h_s("single"));
+    tm_push_str(&md_cases, h_s("# Title\n\nHello **world**, this is a paragraph that wraps around the width nicely.\n\n- one\n- two [x] done\n- [ ] todo\n\n1. first\n2. second"));
+    tm_push_str(&md_cases, h_s("Para one line\ncontinued here.\n\n---\n\n> quoted **text**\n> more quote"));
+    tm_push_str(&md_cases, h_s("```typescript\nconst x = 1;\n// hi\n```\n\nafter"));
+    tm_push_str(&md_cases, h_s("~~~\nplain fence\n~~~"));
+    tm_push_str(&md_cases, h_s("| A | B |\n| --- | ---: |\n| 1 | 22 |\n| 333 | 4 |"));
+    tm_push_str(&md_cases, h_s("Setext Title\n============\n\nbody text"));
+    tm_push_str(&md_cases, h_s("    indented code\n\nnormal"));
+    tm_push_str(&md_cases, h_s("<div>\nhtml **not md**\n</div>\n\nafter"));
+    tm_push_str(&md_cases, h_s("hard break here  \nnext line\nsoft\nwrap"));
+    tm_push_str(&md_cases, h_s("## Sub\n\n- [x] checked\n- [ ] open\n  - nested item"));
+    tm_push_str(&md_cases, h_s(""));
+    tm_push_str(&md_cases, h_s("\n\n"));
+    tm_push_str(&md_cases, h_s("single"));
     i = 0;
     while i < len(md_cases) {
         lines = tm_markdown_lines(host, false, &theme, 0,
@@ -816,7 +816,7 @@ fn h_diff_row_str(row: &TmDiffRow) -> Str {
 
 fn h_fields1(key: string, value: Json) -> Vec<JsonField> {
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(h_field(key, value));
+    tm_push_jsonfield(&fields, h_field(key, value));
     return fields;
 }
 fn h_no_fields() -> Vec<JsonField> {
@@ -831,14 +831,15 @@ fn h_some_fields(fields: Vec<JsonField>) -> Option<Vec<JsonField>> {
     return Option::Some(fields);
 }
 
-fn h_part3(host: &TmHost) {
+fn h_part3_a(host: &TmHost) {
+
     let theme: TmTheme = tm_theme_default();
     let patch1: Str = h_s("diff --git a/x b/x\nindex 123..456\n--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n context\n-old line\n+new line\n tail\n@@ -10,2 +10,2 @@\n-a\n+b\n");
     let rows: Vec<TmDiffRow> = tm_parse_diff(patch1);
     let described: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(rows) {
-        described.push(h_diff_row_str(&rows[i]));
+        tm_push_str(&described, h_diff_row_str(&rows[i]));
         i = i + 1;
     }
     h_outl(h_s("parse_diff.1"), &described);
@@ -847,7 +848,7 @@ fn h_part3(host: &TmHost) {
     described = Vec::new();
     i = 0;
     while i < len(rows2) {
-        described.push(h_diff_row_str(&rows2[i]));
+        tm_push_str(&described, h_diff_row_str(&rows2[i]));
         i = i + 1;
     }
     h_outl(h_s("parse_diff.2"), &described);
@@ -869,8 +870,8 @@ fn h_part3(host: &TmHost) {
     h_outl(h_s("diff_empty"), &lines);
 
     let ab: Vec<Str> = Vec::new();
-    ab.push(h_s("a"));
-    ab.push(h_s("b"));
+    tm_push_str(&ab, h_s("a"));
+    tm_push_str(&ab, h_s("b"));
     lines = tm_indent3(&ab);
     h_outl(h_s("indent3"), &lines);
     lines = tm_text_part_lines(host, false, &theme, 0, 40,
@@ -884,10 +885,10 @@ fn h_part3(host: &TmHost) {
     h_outs(h_s("reasoning_content.2"),
         tm_reasoning_content(h_s("  plain  ")));
     let summary_cases: Vec<Str> = Vec::new();
-    summary_cases.push(h_s("**Plan**\n\nbody here"));
-    summary_cases.push(h_s("**Plan**\nnot blank"));
-    summary_cases.push(h_s("no title body"));
-    summary_cases.push(h_s("**Multi word title**\r\n\r\nbody  \n"));
+    tm_push_str(&summary_cases, h_s("**Plan**\n\nbody here"));
+    tm_push_str(&summary_cases, h_s("**Plan**\nnot blank"));
+    tm_push_str(&summary_cases, h_s("no title body"));
+    tm_push_str(&summary_cases, h_s("**Multi word title**\r\n\r\nbody  \n"));
     i = 0;
     while i < len(summary_cases) {
         let summary: TmReasoningSummary = tm_reasoning_summary(
@@ -928,16 +929,16 @@ fn h_part3(host: &TmHost) {
         0, true, 0, Option::None, Option::None, 40, &textp);
     h_outl(h_s("reasoning_part.notreasoning"), &lines);
     let group: Vec<TmPart> = Vec::new();
-    group.push(h_reasoning("**First**\n\na", Option::Some(0),
+    tm_push_tmpart(&group, h_reasoning("**First**\n\na", Option::Some(0),
         Option::Some(1000)));
-    group.push(h_reasoning("**Second**\n\nb", Option::Some(1000),
+    tm_push_tmpart(&group, h_reasoning("**Second**\n\nb", Option::Some(1000),
         Option::Some(2500)));
-    group.push(h_text("ignored"));
+    tm_push_tmpart(&group, h_text("ignored"));
     lines = tm_reasoning_group_lines(false, &theme, true, 0,
         Option::None, Option::None, 40, &group);
     h_outl(h_s("reasoning_group.1"), &lines);
     let live_group: Vec<TmPart> = Vec::new();
-    live_group.push(h_reasoning("**Live**\n\npartial",
+    tm_push_tmpart(&live_group, h_reasoning("**Live**\n\npartial",
         Option::None, Option::None));
     lines = tm_reasoning_group_lines(false, &theme, true, 0,
         Option::None, Option::None, 40, &live_group);
@@ -950,11 +951,18 @@ fn h_part3(host: &TmHost) {
         Option::None, Option::None, 40, &group);
     h_outl(h_s("reasoning_group.color"), &lines);
 
+}
+
+fn h_part3_b(host: &TmHost) {
+    let theme: TmTheme = tm_theme_default();
+    let i: i64 = 0;
+    let described: Vec<Str> = Vec::new();
+    let lines: Vec<Str> = Vec::new();
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(h_field("s", h_jstr("v")));
-    fields.push(h_field("i", h_jint(3)));
-    fields.push(h_field("f", h_jfloat(1.5)));
-    fields.push(h_field("b", h_jbool(true)));
+    tm_push_jsonfield(&fields, h_field("s", h_jstr("v")));
+    tm_push_jsonfield(&fields, h_field("i", h_jint(3)));
+    tm_push_jsonfield(&fields, h_field("f", h_jfloat(1.5)));
+    tm_push_jsonfield(&fields, h_field("b", h_jbool(true)));
     h_out(h_s("json_string"),
         h_opt_s(tm_json_string(&fields, h_s("s"))));
     h_out(h_s("json_string.miss"),
@@ -987,9 +995,9 @@ fn h_part3(host: &TmHost) {
     h_out(h_s("tool_output.running"),
         h_opt_s(tm_tool_output(&st_run_empty)));
     let content3: Vec<TmToolContent> = Vec::new();
-    content3.push(h_tool_text("a"));
-    content3.push(h_tool_file("file:///x", Option::None));
-    content3.push(h_tool_file("file:///y",
+    tm_push_tmtoolcontent(&content3, h_tool_text("a"));
+    tm_push_tmtoolcontent(&content3, h_tool_file("file:///x", Option::None));
+    tm_push_tmtoolcontent(&content3, h_tool_file("file:///y",
         Option::Some(h_s("y.txt"))));
     let st_done_content: TmToolState = h_completed(h_no_fields(),
         content3, Option::None);
@@ -1000,11 +1008,11 @@ fn h_part3(host: &TmHost) {
     h_out(h_s("tool_output.error_none"),
         h_opt_s(tm_tool_output(&st_err_none)));
     let tool_names: Vec<Str> = Vec::new();
-    tool_names.push(h_s("bash"));
-    tool_names.push(h_s("task"));
-    tool_names.push(h_s("apply_patch"));
-    tool_names.push(h_s("read"));
-    tool_names.push(h_s("mystery"));
+    tm_push_str(&tool_names, h_s("bash"));
+    tm_push_str(&tool_names, h_s("task"));
+    tm_push_str(&tool_names, h_s("apply_patch"));
+    tm_push_str(&tool_names, h_s("read"));
+    tm_push_str(&tool_names, h_s("mystery"));
     i = 0;
     while i < len(tool_names) {
         h_outs(tm_cat(h_s("canonical."), tool_names[i]),
@@ -1038,18 +1046,18 @@ fn h_part3(host: &TmHost) {
     lines = tm_inline_tool_row(&row4);
     h_outl(h_s("inline_row.4"), &lines);
     let body1: Vec<TmBodyLine> = Vec::new();
-    body1.push(TmBodyLine {
+    tm_push_tmbodyline(&body1, TmBodyLine {
         visible: h_s("body"), rendered: h_s("body"),
     });
-    body1.push(TmBodyLine {
+    tm_push_tmbodyline(&body1, TmBodyLine {
         visible: h_s(""), rendered: h_s(""),
     });
     lines = tm_block_tool_lines(false, &theme, 30,
         Option::Some(h_s("# Title")), Option::None, &body1);
     h_outl(h_s("block_tool.1"), &lines);
     let plain_lines: Vec<Str> = Vec::new();
-    plain_lines.push(h_s("one"));
-    plain_lines.push(h_s("two"));
+    tm_push_str(&plain_lines, h_s("one"));
+    tm_push_str(&plain_lines, h_s("two"));
     let body2: Vec<TmBodyLine> = tm_plain_body(true, &theme,
         Option::None, &plain_lines);
     lines = tm_block_tool_lines(true, &theme, 30, Option::None,
@@ -1060,7 +1068,7 @@ fn h_part3(host: &TmHost) {
     let many: Vec<Str> = Vec::new();
     i = 0;
     while i < 15 {
-        many.push(tm_cat(h_s("line"), tm_i64_str(i)));
+        tm_push_str(&many, tm_cat(h_s("line"), tm_i64_str(i)));
         i = i + 1;
     }
     lines = tm_collapse_output(tm_join(&many, h_s("\n")), 5);
@@ -1069,32 +1077,38 @@ fn h_part3(host: &TmHost) {
     h_outl(h_s("collapse.3"), &lines);
     let file_items: Vec<Json> = Vec::new();
     let mf1: Vec<JsonField> = Vec::new();
-    mf1.push(h_field("relativePath", h_jstr("a.txt")));
-    mf1.push(h_field("patch", h_jstr("@@ -1 +1 @@")));
-    file_items.push(Json::Obj(mf1));
-    file_items.push(Json::Obj(
+    tm_push_jsonfield(&mf1, h_field("relativePath", h_jstr("a.txt")));
+    tm_push_jsonfield(&mf1, h_field("patch", h_jstr("@@ -1 +1 @@")));
+    tm_push_json(&file_items, Json::Obj(mf1));
+    tm_push_json(&file_items, Json::Obj(
         h_fields1("path", h_jstr("b.txt"))));
-    file_items.push(Json::Obj(
+    tm_push_json(&file_items, Json::Obj(
         h_fields1("patch", h_jstr("p2"))));
-    file_items.push(h_jstr("junk"));
+    tm_push_json(&file_items, h_jstr("junk"));
     let mf_meta: Vec<JsonField> = h_fields1("files",
         Json::Arr(file_items));
     let mf: Vec<TmMetadataFile> = tm_metadata_files(&mf_meta);
     described = Vec::new();
     i = 0;
     while i < len(mf) {
-        described.push(tm_cat3(h_opt_s(mf[i].path), h_s(":"),
+        tm_push_str(&described, tm_cat3(h_opt_s(mf[i].path), h_s(":"),
             h_esc(mf[i].patch)));
         i = i + 1;
     }
     h_outl(h_s("metadata_files"), &described);
 }
 
+fn h_part3(host: &TmHost) {
+    h_part3_a(host);
+    h_part3_b(host);
+}
+
+
 fn h_field_keys(fields: &Vec<JsonField>) -> Str {
     let keys: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        keys.push(fields[i].key);
+        tm_push_str(&keys, fields[i].key);
         i = i + 1;
     }
     return tm_join(&keys, h_s(","));
@@ -1120,229 +1134,229 @@ fn h_obj(fields: Vec<JsonField>) -> Json {
 fn h_arr(items: Vec<Json>) -> Json { return Json::Arr(items); }
 
 fn h_tool_cases(names: &Vec<Str>, parts: &Vec<TmPart>) {
-    names.push(h_s("shell_done"));
+    tm_push_str(&names, h_s("shell_done"));
     let content: Vec<TmToolContent> = Vec::new();
-    content.push(h_tool_text("file1\nfile2"));
-    parts.push(h_tool("tool1", "bash", h_completed(
+    tm_push_tmtoolcontent(&content, h_tool_text("file1\nfile2"));
+    tm_push_tmpart(&parts, h_tool("tool1", "bash", h_completed(
         h_fields1("command", h_jstr("ls -la")), content,
         Option::None)));
-    names.push(h_s("shell_running"));
+    tm_push_str(&names, h_s("shell_running"));
     let input: Vec<JsonField> = Vec::new();
-    input.push(h_field("command", h_jstr("make build")));
-    input.push(h_field("workdir", h_jstr("/tmp/x")));
-    parts.push(h_tool("tool1", "shell",
+    tm_push_jsonfield(&input, h_field("command", h_jstr("make build")));
+    tm_push_jsonfield(&input, h_field("workdir", h_jstr("/tmp/x")));
+    tm_push_tmpart(&parts, h_tool("tool1", "shell",
         h_running(input, h_no_fields())));
-    names.push(h_s("shell_streaming"));
-    parts.push(h_tool("tool1", "shell", h_streaming("{\"comm")));
-    names.push(h_s("shell_error"));
-    parts.push(h_tool("tool1", "shell", h_error_state(
+    tm_push_str(&names, h_s("shell_streaming"));
+    tm_push_tmpart(&parts, h_tool("tool1", "shell", h_streaming("{\"comm")));
+    tm_push_str(&names, h_s("shell_error"));
+    tm_push_tmpart(&parts, h_tool("tool1", "shell", h_error_state(
         h_fields1("command", h_jstr("false")),
         h_err("tool", "exit 1"), Option::None, Option::None)));
-    names.push(h_s("read"));
+    tm_push_str(&names, h_s("read"));
     input = Vec::new();
-    input.push(h_field("path", h_jstr("src/main.ml")));
-    input.push(h_field("offset", h_jint(10)));
-    input.push(h_field("limit", h_jint(5)));
-    parts.push(h_tool("tool1", "read", h_completed(input,
+    tm_push_jsonfield(&input, h_field("path", h_jstr("src/main.ml")));
+    tm_push_jsonfield(&input, h_field("offset", h_jint(10)));
+    tm_push_jsonfield(&input, h_field("limit", h_jint(5)));
+    tm_push_tmpart(&parts, h_tool("tool1", "read", h_completed(input,
         h_no_content(), Option::None)));
-    names.push(h_s("read_pending"));
-    parts.push(h_tool("tool1", "read",
+    tm_push_str(&names, h_s("read_pending"));
+    tm_push_tmpart(&parts, h_tool("tool1", "read",
         h_running(h_no_fields(), h_no_fields())));
-    names.push(h_s("glob"));
+    tm_push_str(&names, h_s("glob"));
     input = Vec::new();
-    input.push(h_field("pattern", h_jstr("*.ml")));
-    input.push(h_field("path", h_jstr("lib")));
-    parts.push(h_tool("tool1", "glob", h_completed(input,
+    tm_push_jsonfield(&input, h_field("pattern", h_jstr("*.ml")));
+    tm_push_jsonfield(&input, h_field("path", h_jstr("lib")));
+    tm_push_tmpart(&parts, h_tool("tool1", "glob", h_completed(input,
         h_no_content(),
         h_some_fields(h_fields1("count", h_jint(3))))));
-    names.push(h_s("grep"));
-    parts.push(h_tool("tool1", "grep", h_completed(
+    tm_push_str(&names, h_s("grep"));
+    tm_push_tmpart(&parts, h_tool("tool1", "grep", h_completed(
         h_fields1("pattern", h_jstr("foo")), h_no_content(),
         h_some_fields(h_fields1("matches", h_jint(1))))));
-    names.push(h_s("webfetch"));
-    parts.push(h_tool("tool1", "webfetch", h_completed(
+    tm_push_str(&names, h_s("webfetch"));
+    tm_push_tmpart(&parts, h_tool("tool1", "webfetch", h_completed(
         h_fields1("url", h_jstr("https://x.example")),
         h_no_content(), Option::None)));
-    names.push(h_s("websearch"));
-    parts.push(h_tool("tool1", "websearch", h_completed(
+    tm_push_str(&names, h_s("websearch"));
+    tm_push_tmpart(&parts, h_tool("tool1", "websearch", h_completed(
         h_fields1("query", h_jstr("ocaml")), h_no_content(),
         h_some_fields(h_fields1("provider", h_jstr("exa"))))));
-    names.push(h_s("write_done"));
+    tm_push_str(&names, h_s("write_done"));
     input = Vec::new();
-    input.push(h_field("path", h_jstr("a.txt")));
-    input.push(h_field("content", h_jstr("one\ntwo")));
-    parts.push(h_tool("tool1", "write", h_completed(input,
+    tm_push_jsonfield(&input, h_field("path", h_jstr("a.txt")));
+    tm_push_jsonfield(&input, h_field("content", h_jstr("one\ntwo")));
+    tm_push_tmpart(&parts, h_tool("tool1", "write", h_completed(input,
         h_no_content(), Option::None)));
-    names.push(h_s("write_pending"));
-    parts.push(h_tool("tool1", "write", h_running(
+    tm_push_str(&names, h_s("write_pending"));
+    tm_push_tmpart(&parts, h_tool("tool1", "write", h_running(
         h_fields1("path", h_jstr("a.txt")), h_no_fields())));
-    names.push(h_s("edit"));
-    parts.push(h_tool("tool1", "edit", h_completed(
+    tm_push_str(&names, h_s("edit"));
+    tm_push_tmpart(&parts, h_tool("tool1", "edit", h_completed(
         h_fields1("path", h_jstr("a.txt")), h_no_content(),
         h_some_fields(h_edit_files()))));
-    names.push(h_s("edit_preparing"));
-    parts.push(h_tool("tool1", "edit", h_running(
+    tm_push_str(&names, h_s("edit_preparing"));
+    tm_push_tmpart(&parts, h_tool("tool1", "edit", h_running(
         h_fields1("path", h_jstr("a.txt")), h_no_fields())));
-    names.push(h_s("patch"));
-    parts.push(h_tool("tool1", "apply_patch", h_completed(
+    tm_push_str(&names, h_s("patch"));
+    tm_push_tmpart(&parts, h_tool("tool1", "apply_patch", h_completed(
         h_no_fields(), h_no_content(),
         h_some_fields(h_patch_files()))));
-    names.push(h_s("patch_failed"));
-    parts.push(h_tool("tool1", "apply_patch", h_error_state(
+    tm_push_str(&names, h_s("patch_failed"));
+    tm_push_tmpart(&parts, h_tool("tool1", "apply_patch", h_error_state(
         h_no_fields(), h_err("tool", "nope"), Option::None,
         Option::None)));
-    names.push(h_s("subagent"));
+    tm_push_str(&names, h_s("subagent"));
     input = Vec::new();
-    input.push(h_field("description", h_jstr("explore code")));
-    input.push(h_field("agent", h_jstr("explore")));
-    parts.push(h_tool("tool1", "task", h_completed(input,
+    tm_push_jsonfield(&input, h_field("description", h_jstr("explore code")));
+    tm_push_jsonfield(&input, h_field("agent", h_jstr("explore")));
+    tm_push_tmpart(&parts, h_tool("tool1", "task", h_completed(input,
         h_no_content(), Option::None)));
-    names.push(h_s("subagent_continue"));
+    tm_push_str(&names, h_s("subagent_continue"));
     input = Vec::new();
-    input.push(h_field("description", h_jstr("more")));
-    input.push(h_field("sessionID", h_jstr("ses_1")));
-    parts.push(h_tool("tool1", "task",
+    tm_push_jsonfield(&input, h_field("description", h_jstr("more")));
+    tm_push_jsonfield(&input, h_field("sessionID", h_jstr("ses_1")));
+    tm_push_tmpart(&parts, h_tool("tool1", "task",
         h_running(input, h_no_fields())));
-    names.push(h_s("execute"));
-    parts.push(h_tool("tool1", "execute", h_completed(
+    tm_push_str(&names, h_s("execute"));
+    tm_push_tmpart(&parts, h_tool("tool1", "execute", h_completed(
         h_no_fields(), h_no_content(),
         h_some_fields(h_execute_meta()))));
-    names.push(h_s("todowrite"));
-    parts.push(h_tool("tool1", "todowrite", h_completed(
+    tm_push_str(&names, h_s("todowrite"));
+    tm_push_tmpart(&parts, h_tool("tool1", "todowrite", h_completed(
         h_todo_input(), h_no_content(), Option::None)));
-    names.push(h_s("todo_error"));
-    parts.push(h_tool("tool1", "todowrite", h_error_state(
+    tm_push_str(&names, h_s("todo_error"));
+    tm_push_tmpart(&parts, h_tool("tool1", "todowrite", h_error_state(
         h_no_fields(), h_err("tool", "x"), Option::None,
         Option::None)));
-    names.push(h_s("question_answered"));
-    parts.push(h_tool("tool1", "question", h_completed(
+    tm_push_str(&names, h_s("question_answered"));
+    tm_push_tmpart(&parts, h_tool("tool1", "question", h_completed(
         h_question_input(), h_no_content(),
         h_some_fields(h_answers_meta()))));
-    names.push(h_s("question_pending"));
-    parts.push(h_tool("tool1", "question", h_running(
+    tm_push_str(&names, h_s("question_pending"));
+    tm_push_tmpart(&parts, h_tool("tool1", "question", h_running(
         h_question_input1(), h_no_fields())));
-    names.push(h_s("skill"));
-    parts.push(h_tool("tool1", "skill", h_completed(
+    tm_push_str(&names, h_s("skill"));
+    tm_push_tmpart(&parts, h_tool("tool1", "skill", h_completed(
         h_fields1("id", h_jstr("sk1")), h_no_content(),
         h_some_fields(h_fields1("name", h_jstr("review"))))));
-    names.push(h_s("generic"));
+    tm_push_str(&names, h_s("generic"));
     input = Vec::new();
-    input.push(h_field("a", h_jstr("1")));
-    input.push(h_field("n", h_jint(2)));
-    input.push(h_field("f", h_jfloat(2.0)));
-    input.push(h_field("g", h_jfloat(2.5)));
-    input.push(h_field("b", h_jbool(false)));
-    input.push(h_field("obj", h_obj(h_no_fields())));
-    parts.push(h_tool("tool1", "mystery", h_completed(input,
+    tm_push_jsonfield(&input, h_field("a", h_jstr("1")));
+    tm_push_jsonfield(&input, h_field("n", h_jint(2)));
+    tm_push_jsonfield(&input, h_field("f", h_jfloat(2.0)));
+    tm_push_jsonfield(&input, h_field("g", h_jfloat(2.5)));
+    tm_push_jsonfield(&input, h_field("b", h_jbool(false)));
+    tm_push_jsonfield(&input, h_field("obj", h_obj(h_no_fields())));
+    tm_push_tmpart(&parts, h_tool("tool1", "mystery", h_completed(input,
         h_no_content(), Option::None)));
-    names.push(h_s("generic_running"));
-    parts.push(h_tool("tool1", "mystery", h_running(
+    tm_push_str(&names, h_s("generic_running"));
+    tm_push_tmpart(&parts, h_tool("tool1", "mystery", h_running(
         h_fields1("a", h_jstr("1")), h_no_fields())));
-    names.push(h_s("denied"));
-    parts.push(h_tool("tool1", "question", h_error_state(
+    tm_push_str(&names, h_s("denied"));
+    tm_push_tmpart(&parts, h_tool("tool1", "question", h_error_state(
         h_no_fields(), h_err("tool", "user dismissed"),
         Option::None, Option::None)));
 }
 
 fn h_edit_files() -> Vec<JsonField> {
     let file: Vec<JsonField> = Vec::new();
-    file.push(h_field("relativePath", h_jstr("a.txt")));
-    file.push(h_field("patch",
+    tm_push_jsonfield(&file, h_field("relativePath", h_jstr("a.txt")));
+    tm_push_jsonfield(&file, h_field("patch",
         h_jstr("@@ -1,2 +1,2 @@\n-old\n+new\n")));
     let items: Vec<Json> = Vec::new();
-    items.push(h_obj(file));
+    tm_push_json(&items, h_obj(file));
     return h_fields1("files", h_arr(items));
 }
 
 fn h_patch_files() -> Vec<JsonField> {
     let file_a: Vec<JsonField> = Vec::new();
-    file_a.push(h_field("path", h_jstr("a.txt")));
-    file_a.push(h_field("patch", h_jstr("@@ -1 +1 @@\n-a\n+b\n")));
+    tm_push_jsonfield(&file_a, h_field("path", h_jstr("a.txt")));
+    tm_push_jsonfield(&file_a, h_field("patch", h_jstr("@@ -1 +1 @@\n-a\n+b\n")));
     let file_b: Vec<JsonField> = Vec::new();
-    file_b.push(h_field("path", h_jstr("b.txt")));
-    file_b.push(h_field("patch", h_jstr("@@ -2 +2 @@\n-c\n+d\n")));
+    tm_push_jsonfield(&file_b, h_field("path", h_jstr("b.txt")));
+    tm_push_jsonfield(&file_b, h_field("patch", h_jstr("@@ -2 +2 @@\n-c\n+d\n")));
     let items: Vec<Json> = Vec::new();
-    items.push(h_obj(file_a));
-    items.push(h_obj(file_b));
+    tm_push_json(&items, h_obj(file_a));
+    tm_push_json(&items, h_obj(file_b));
     return h_fields1("files", h_arr(items));
 }
 
 fn h_execute_meta() -> Vec<JsonField> {
     let call_input: Vec<JsonField> = Vec::new();
-    call_input.push(h_field("path", h_jstr("a.txt")));
-    call_input.push(h_field("n", h_jint(2)));
-    call_input.push(h_field("f", h_jfloat(1.5)));
-    call_input.push(h_field("b", h_jbool(true)));
+    tm_push_jsonfield(&call_input, h_field("path", h_jstr("a.txt")));
+    tm_push_jsonfield(&call_input, h_field("n", h_jint(2)));
+    tm_push_jsonfield(&call_input, h_field("f", h_jfloat(1.5)));
+    tm_push_jsonfield(&call_input, h_field("b", h_jbool(true)));
     let call1: Vec<JsonField> = Vec::new();
-    call1.push(h_field("tool", h_jstr("read")));
-    call1.push(h_field("status", h_jstr("completed")));
-    call1.push(h_field("input", h_obj(call_input)));
+    tm_push_jsonfield(&call1, h_field("tool", h_jstr("read")));
+    tm_push_jsonfield(&call1, h_field("status", h_jstr("completed")));
+    tm_push_jsonfield(&call1, h_field("input", h_obj(call_input)));
     let call2: Vec<JsonField> = Vec::new();
-    call2.push(h_field("tool", h_jstr("shell")));
-    call2.push(h_field("status", h_jstr("error")));
+    tm_push_jsonfield(&call2, h_field("tool", h_jstr("shell")));
+    tm_push_jsonfield(&call2, h_field("status", h_jstr("error")));
     let calls: Vec<Json> = Vec::new();
-    calls.push(h_obj(call1));
-    calls.push(h_obj(call2));
+    tm_push_json(&calls, h_obj(call1));
+    tm_push_json(&calls, h_obj(call2));
     let file1: Vec<JsonField> = Vec::new();
-    file1.push(h_field("file", h_jstr("a.txt")));
-    file1.push(h_field("status", h_jstr("modified")));
-    file1.push(h_field("patch", h_jstr("@@ -1 +1 @@\n-a\n+b\n")));
+    tm_push_jsonfield(&file1, h_field("file", h_jstr("a.txt")));
+    tm_push_jsonfield(&file1, h_field("status", h_jstr("modified")));
+    tm_push_jsonfield(&file1, h_field("patch", h_jstr("@@ -1 +1 @@\n-a\n+b\n")));
     let file2: Vec<JsonField> = Vec::new();
-    file2.push(h_field("file", h_jstr("b.txt")));
-    file2.push(h_field("status", h_jstr("added")));
-    file2.push(h_field("additions", h_jint(3)));
-    file2.push(h_field("deletions", h_jint(1)));
+    tm_push_jsonfield(&file2, h_field("file", h_jstr("b.txt")));
+    tm_push_jsonfield(&file2, h_field("status", h_jstr("added")));
+    tm_push_jsonfield(&file2, h_field("additions", h_jint(3)));
+    tm_push_jsonfield(&file2, h_field("deletions", h_jint(1)));
     let file3: Vec<JsonField> = Vec::new();
-    file3.push(h_field("file", h_jstr("c.txt")));
-    file3.push(h_field("status", h_jstr("deleted")));
+    tm_push_jsonfield(&file3, h_field("file", h_jstr("c.txt")));
+    tm_push_jsonfield(&file3, h_field("status", h_jstr("deleted")));
     let files: Vec<Json> = Vec::new();
-    files.push(h_obj(file1));
-    files.push(h_obj(file2));
-    files.push(h_obj(file3));
+    tm_push_json(&files, h_obj(file1));
+    tm_push_json(&files, h_obj(file2));
+    tm_push_json(&files, h_obj(file3));
     let meta: Vec<JsonField> = Vec::new();
-    meta.push(h_field("toolCalls", h_arr(calls)));
-    meta.push(h_field("files", h_arr(files)));
+    tm_push_jsonfield(&meta, h_field("toolCalls", h_arr(calls)));
+    tm_push_jsonfield(&meta, h_field("files", h_arr(files)));
     return meta;
 }
 
 fn h_todo(content: string, status: string, has_status: bool) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(h_field("content", h_jstr(content)));
+    tm_push_jsonfield(&fields, h_field("content", h_jstr(content)));
     if has_status {
-        fields.push(h_field("status", h_jstr(status)));
+        tm_push_jsonfield(&fields, h_field("status", h_jstr(status)));
     };
     return h_obj(fields);
 }
 
 fn h_todo_input() -> Vec<JsonField> {
     let items: Vec<Json> = Vec::new();
-    items.push(h_todo("first", "completed", true));
-    items.push(h_todo("second", "in_progress", true));
-    items.push(h_todo("third", "cancelled", true));
-    items.push(h_todo("fourth", "", false));
+    tm_push_json(&items, h_todo("first", "completed", true));
+    tm_push_json(&items, h_todo("second", "in_progress", true));
+    tm_push_json(&items, h_todo("third", "cancelled", true));
+    tm_push_json(&items, h_todo("fourth", "", false));
     return h_fields1("todos", h_arr(items));
 }
 
 fn h_question_input() -> Vec<JsonField> {
     let items: Vec<Json> = Vec::new();
-    items.push(h_obj(h_fields1("question", h_jstr("Pick?"))));
-    items.push(h_obj(h_fields1("question", h_jstr("Why?"))));
+    tm_push_json(&items, h_obj(h_fields1("question", h_jstr("Pick?"))));
+    tm_push_json(&items, h_obj(h_fields1("question", h_jstr("Why?"))));
     return h_fields1("questions", h_arr(items));
 }
 
 fn h_question_input1() -> Vec<JsonField> {
     let items: Vec<Json> = Vec::new();
-    items.push(h_obj(h_fields1("question", h_jstr("Pick?"))));
+    tm_push_json(&items, h_obj(h_fields1("question", h_jstr("Pick?"))));
     return h_fields1("questions", h_arr(items));
 }
 
 fn h_answers_meta() -> Vec<JsonField> {
     let first: Vec<Json> = Vec::new();
-    first.push(h_jstr("yes"));
-    first.push(h_jstr("no"));
+    tm_push_json(&first, h_jstr("yes"));
+    tm_push_json(&first, h_jstr("no"));
     let items: Vec<Json> = Vec::new();
-    items.push(h_arr(first));
-    items.push(h_jstr("because"));
+    tm_push_json(&items, h_arr(first));
+    tm_push_json(&items, h_jstr("because"));
     return h_fields1("answers", h_arr(items));
 }
 
@@ -1381,94 +1395,105 @@ fn h_user1() -> TmMessage {
         "hello **world**\nsecond line");
     let files: Vec<Json> = Vec::new();
     let f1: Vec<JsonField> = Vec::new();
-    f1.push(h_field("mime", h_jstr("text/plain")));
-    f1.push(h_field("name", h_jstr("a.txt")));
-    files.push(h_obj(f1));
+    tm_push_jsonfield(&f1, h_field("mime", h_jstr("text/plain")));
+    tm_push_jsonfield(&f1, h_field("name", h_jstr("a.txt")));
+    tm_push_json(&files, h_obj(f1));
     let source: Vec<JsonField> = h_fields1("uri",
         h_jstr("file:///b.png"));
     let f2: Vec<JsonField> = Vec::new();
-    f2.push(h_field("mime", h_jstr("image/png")));
-    f2.push(h_field("source", h_obj(source)));
-    files.push(h_obj(f2));
+    tm_push_jsonfield(&f2, h_field("mime", h_jstr("image/png")));
+    tm_push_jsonfield(&f2, h_field("source", h_obj(source)));
+    tm_push_json(&files, h_obj(f2));
     let f3: Vec<JsonField> = Vec::new();
-    f3.push(h_field("mime", h_jstr("application/x-directory")));
-    f3.push(h_field("name", h_jstr("src")));
-    files.push(h_obj(f3));
-    message.files = Option::Some(files);
+    tm_push_jsonfield(&f3, h_field("mime", h_jstr("application/x-directory")));
+    tm_push_jsonfield(&f3, h_field("name", h_jstr("src")));
+    tm_push_json(&files, h_obj(f3));
+    message.files = tm_pack_json_list(&files);
     let skills: Vec<Json> = Vec::new();
-    skills.push(h_obj(h_fields1("name", h_jstr("review"))));
-    skills.push(h_obj(h_fields1("name", h_jstr("test"))));
-    message.skills = Option::Some(skills);
+    tm_push_json(&skills, h_obj(h_fields1("name", h_jstr("review"))));
+    tm_push_json(&skills, h_obj(h_fields1("name", h_jstr("test"))));
+    message.skills = tm_pack_json_list(&skills);
     return message;
 }
 
-fn h_flat_cases(names: &Vec<Str>, messages: &Vec<TmMessage>) {
-    names.push(h_s("user"));
-    messages.push(h_user1());
-    names.push(h_s("assistant"));
+fn h_flat_cases_a(names: &Vec<Str>, messages: &Vec<TmMessage>) {
+
+    tm_push_str(&names, h_s("user"));
+    tm_push_tmmessage(&messages, h_user1());
+    tm_push_str(&names, h_s("assistant"));
     let content: Vec<TmPart> = Vec::new();
-    content.push(h_reasoning("**Think**\n\nbody",
+    tm_push_tmpart(&content, h_reasoning("**Think**\n\nbody",
         Option::Some(1000), Option::Some(2000)));
-    content.push(h_text("answer **here**"));
-    content.push(h_tool("tool1", "read", h_completed(
+    tm_push_tmpart(&content, h_text("answer **here**"));
+    tm_push_tmpart(&content, h_tool("tool1", "read", h_completed(
         h_fields1("path", h_jstr("a.txt")), h_no_content(),
         Option::None)));
     let message: TmMessage = h_assistant("af", 1000, content);
     message.finish = Option::Some(h_s("stop"));
-    messages.push(message);
-    names.push(h_s("assistant_streaming"));
+    tm_push_tmmessage(&messages, message);
+    tm_push_str(&names, h_s("assistant_streaming"));
     let content2: Vec<TmPart> = Vec::new();
-    content2.push(h_reasoning("**Live**\n\npartial",
+    tm_push_tmpart(&content2, h_reasoning("**Live**\n\npartial",
         Option::None, Option::None));
-    content2.push(h_text("typing"));
-    messages.push(h_assistant("as", 1000, content2));
-    names.push(h_s("synthetic"));
+    tm_push_tmpart(&content2, h_text("typing"));
+    tm_push_tmmessage(&messages, h_assistant("as", 1000, content2));
+    tm_push_str(&names, h_s("synthetic"));
     message = h_msg(3, "syn1", 0);
     message.text = h_s("synthetic note");
-    messages.push(message);
-    names.push(h_s("synthetic_subagent"));
+    tm_push_tmmessage(&messages, message);
+    tm_push_str(&names, h_s("synthetic_subagent"));
     message = h_msg(3, "syn2", 0);
     message.text = h_s("sub result");
     message.description = Option::Some(h_s("did work"));
     let metadata: Vec<JsonField> = Vec::new();
-    metadata.push(h_field("source", h_jstr("subagent")));
-    metadata.push(h_field("agent", h_jstr("explore")));
-    metadata.push(h_field("model", h_jstr("gpt-x")));
-    metadata.push(h_field("state", h_jstr("completed")));
-    message.metadata = Option::Some(metadata);
-    messages.push(message);
-    names.push(h_s("synthetic_shell"));
+    tm_push_jsonfield(&metadata, h_field("source", h_jstr("subagent")));
+    tm_push_jsonfield(&metadata, h_field("agent", h_jstr("explore")));
+    tm_push_jsonfield(&metadata, h_field("model", h_jstr("gpt-x")));
+    tm_push_jsonfield(&metadata, h_field("state", h_jstr("completed")));
+    message.metadata = tm_pack_fields(&metadata);
+    tm_push_tmmessage(&messages, message);
+}
+
+fn h_flat_cases_b_a(names: &Vec<Str>, messages: &Vec<TmMessage>) {
+
+    let message: TmMessage = tm_message_empty();
+    let metadata: Vec<JsonField> = Vec::new();
+    tm_push_str(&names, h_s("synthetic_shell"));
     message = h_msg(3, "syn3", 0);
     message.text = h_s("shell out");
     metadata = Vec::new();
-    metadata.push(h_field("source", h_jstr("shell")));
-    metadata.push(h_field("command", h_jstr("ls")));
-    message.metadata = Option::Some(metadata);
-    messages.push(message);
-    names.push(h_s("synthetic_codemode"));
+    tm_push_jsonfield(&metadata, h_field("source", h_jstr("shell")));
+    tm_push_jsonfield(&metadata, h_field("command", h_jstr("ls")));
+    message.metadata = tm_pack_fields(&metadata);
+    tm_push_tmmessage(&messages, message);
+    tm_push_str(&names, h_s("synthetic_codemode"));
     message = h_msg(3, "syn4", 0);
     message.text = h_s("code out");
     metadata = Vec::new();
-    metadata.push(h_field("source", h_jstr("codemode")));
-    metadata.push(h_field("code", h_jstr("run()")));
-    message.metadata = Option::Some(metadata);
-    messages.push(message);
-    names.push(h_s("system"));
+    tm_push_jsonfield(&metadata, h_field("source", h_jstr("codemode")));
+    tm_push_jsonfield(&metadata, h_field("code", h_jstr("run()")));
+    message.metadata = tm_pack_fields(&metadata);
+    tm_push_tmmessage(&messages, message);
+    tm_push_str(&names, h_s("system"));
     message = h_msg(2, "sys1", 0);
     message.text = h_s("system prompt");
     message.description = Option::Some(h_s("sys desc"));
-    messages.push(message);
-    names.push(h_s("system_nodesc"));
+    tm_push_tmmessage(&messages, message);
+    tm_push_str(&names, h_s("system_nodesc"));
     message = h_msg(2, "sys2", 0);
     message.text = h_s("system prompt");
-    messages.push(message);
-    names.push(h_s("skill"));
+    tm_push_tmmessage(&messages, message);
+}
+
+fn h_flat_cases_b_b(names: &Vec<Str>, messages: &Vec<TmMessage>) {
+    let message: TmMessage = tm_message_empty();
+    tm_push_str(&names, h_s("skill"));
     message = h_msg(9, "sk1", 0);
     message.skill_id = h_s("review");
     message.skill_name = h_s("Review");
     message.text = h_s("skill body");
-    messages.push(message);
-    names.push(h_s("model_switched"));
+    tm_push_tmmessage(&messages, message);
+    tm_push_str(&names, h_s("model_switched"));
     message = h_msg(5, "ms1", 0);
     message.model_id = h_s("gpt-y");
     message.model_provider = h_s("openai");
@@ -1476,46 +1501,61 @@ fn h_flat_cases(names: &Vec<Str>, messages: &Vec<TmMessage>) {
     message.has_prev_model = true;
     message.prev_model_id = h_s("gpt-x");
     message.prev_model_provider = h_s("openai");
-    messages.push(message);
-    names.push(h_s("agent_switched"));
+    tm_push_tmmessage(&messages, message);
+    tm_push_str(&names, h_s("agent_switched"));
     message = h_msg(4, "ag1", 0);
     message.agent = h_s("plan");
     message.previous_agent = Option::Some(h_s("build"));
-    messages.push(message);
-    names.push(h_s("location_switched"));
+    tm_push_tmmessage(&messages, message);
+    tm_push_str(&names, h_s("location_switched"));
     message = h_msg(8, "loc1", 0);
     message.location_directory = h_s("/tmp/proj");
-    messages.push(message);
-    names.push(h_s("compaction_running"));
+    tm_push_tmmessage(&messages, message);
+}
+
+fn h_flat_cases_b(names: &Vec<Str>, messages: &Vec<TmMessage>) {
+    h_flat_cases_b_a(names, messages);
+    h_flat_cases_b_b(names, messages);
+}
+
+
+fn h_flat_cases_c_a(names: &Vec<Str>, messages: &Vec<TmMessage>) {
+
+    let message: TmMessage = tm_message_empty();
+    tm_push_str(&names, h_s("compaction_running"));
     message = h_msg(7, "c1", 0);
     message.compaction_reason = h_s("auto");
     message.compaction_kind = 0;
     message.compaction_summary = h_s("");
-    messages.push(message);
-    names.push(h_s("compaction_completed"));
+    tm_push_tmmessage(&messages, message);
+    tm_push_str(&names, h_s("compaction_completed"));
     message = h_msg(7, "c2", 0);
     message.compaction_reason = h_s("manual");
     message.compaction_kind = 1;
     message.compaction_summary = h_s("the summary");
     message.compaction_tokens = Option::Some(h_tokens(10.0, 5.0,
         0.0));
-    messages.push(message);
-    names.push(h_s("compaction_failed"));
+    tm_push_tmmessage(&messages, message);
+    tm_push_str(&names, h_s("compaction_failed"));
     message = h_msg(7, "c3", 0);
     message.compaction_reason = h_s("auto");
     message.compaction_kind = 2;
     message.compaction_error = h_err("api", "compact boom");
-    messages.push(message);
-    names.push(h_s("idle"));
+    tm_push_tmmessage(&messages, message);
+}
+
+fn h_flat_cases_c_b(names: &Vec<Str>, messages: &Vec<TmMessage>) {
+    let message: TmMessage = tm_message_empty();
+    tm_push_str(&names, h_s("idle"));
     message = h_msg(6, "i1", 0);
     message.outcome = h_s("completed");
-    messages.push(message);
-    names.push(h_s("idle_error"));
+    tm_push_tmmessage(&messages, message);
+    tm_push_str(&names, h_s("idle_error"));
     message = h_msg(6, "i2", 0);
     message.outcome = h_s("error");
     message.error = Option::Some(h_err("api", "idle boom"));
-    messages.push(message);
-    names.push(h_s("shell"));
+    tm_push_tmmessage(&messages, message);
+    tm_push_str(&names, h_s("shell"));
     message = h_msg(10, "sh1", 0);
     message.shell_id = h_s("shell_1");
     message.shell_command = h_s("ls -la");
@@ -1523,14 +1563,27 @@ fn h_flat_cases(names: &Vec<Str>, messages: &Vec<TmMessage>) {
     message.shell_exit = Option::Some(f64_to_bits(0.0));
     message.shell_output = Option::Some(h_s("a.txt\nb.txt"));
     message.shell_time_completed = Option::Some(2000);
-    messages.push(message);
-    names.push(h_s("shell_running"));
+    tm_push_tmmessage(&messages, message);
+    tm_push_str(&names, h_s("shell_running"));
     message = h_msg(10, "sh2", 0);
     message.shell_id = h_s("shell_2");
     message.shell_command = h_s("sleep 9");
     message.shell_status = h_s("running");
-    messages.push(message);
+    tm_push_tmmessage(&messages, message);
 }
+
+fn h_flat_cases_c(names: &Vec<Str>, messages: &Vec<TmMessage>) {
+    h_flat_cases_c_a(names, messages);
+    h_flat_cases_c_b(names, messages);
+}
+
+
+fn h_flat_cases(names: &Vec<Str>, messages: &Vec<TmMessage>) {
+    h_flat_cases_a(names, messages);
+    h_flat_cases_b(names, messages);
+    h_flat_cases_c(names, messages);
+}
+
 
 fn h_part4(host: &TmHost) {
     let theme: TmTheme = tm_theme_default();
@@ -1557,7 +1610,7 @@ fn h_part4(host: &TmHost) {
     lines = tm_user_lines(false, &theme, 0, false, 50, &not_user);
     h_outl(h_s("user.notuser"), &lines);
     let content: Vec<TmPart> = Vec::new();
-    content.push(h_text("hi"));
+    tm_push_tmpart(&content, h_text("hi"));
     let asst1: TmMessage = h_assistant("a1", 1000, content);
     asst1.finish = Option::Some(h_s("stop"));
     asst1.tokens = Option::Some(h_tokens(100.0, 50.0, 10.0));
@@ -1641,7 +1694,7 @@ fn h_part4(host: &TmHost) {
                 &messages[i]);
             h_outl(h_s("flat.thinking_show"), &lines);
             let opts2: TmOpts = h_opts(60, false);
-            opts2.expanded_groups.push(h_s("af:0"));
+            tm_push_str(&opts2.expanded_groups, h_s("af:0"));
             lines = tm_message_lines_flat(host, &opts2,
                 &messages[i]);
             h_outl(h_s("flat.expanded"), &lines);
@@ -1663,10 +1716,10 @@ fn h_part4(host: &TmHost) {
     h_outi(h_s("turn_input.4"), tm_turn_input_index(&hist, 6, true));
     h_outb(h_s("turn_legacy.hist"), tm_turn_legacy(&hist));
     let ids: Vec<Str> = Vec::new();
-    ids.push(h_s("ma1"));
-    ids.push(h_s("ma2"));
-    ids.push(h_s("ma3"));
-    ids.push(h_s("mu1"));
+    tm_push_str(&ids, h_s("ma1"));
+    tm_push_str(&ids, h_s("ma2"));
+    tm_push_str(&ids, h_s("ma3"));
+    tm_push_str(&ids, h_s("mu1"));
     i = 0;
     while i < len(ids) {
         let j: i64 = 0;
@@ -1706,45 +1759,46 @@ fn h_part4(host: &TmHost) {
 
 fn h_hist() -> Vec<TmMessage> {
     let hist: Vec<TmMessage> = Vec::new();
-    hist.push(h_user("mu1", 0, "first"));
+    tm_push_tmmessage(&hist, h_user("mu1", 0, "first"));
     let content: Vec<TmPart> = Vec::new();
-    content.push(h_text("a"));
+    tm_push_tmpart(&content, h_text("a"));
     let ma1: TmMessage = h_assistant("ma1", 500, content);
     ma1.finish = Option::Some(h_s("stop"));
     ma1.tokens = Option::Some(h_tokens(100.0, 60.0, 10.0));
     ma1.time_first_token = Option::Some(1000);
     ma1.time_streamed = Option::Some(3500);
     ma1.time_completed = Option::Some(4000);
-    hist.push(ma1);
-    hist.push(h_user("mu2", 5000, "second"));
+    tm_push_tmmessage(&hist, ma1);
+    tm_push_tmmessage(&hist, h_user("mu2", 5000, "second"));
     let content2: Vec<TmPart> = Vec::new();
-    content2.push(h_text("b"));
+    tm_push_tmpart(&content2, h_text("b"));
     let ma2: TmMessage = h_assistant("ma2", 6000, content2);
     ma2.tokens = Option::Some(h_tokens(50.0, 30.0, 0.0));
     ma2.time_streamed = Option::Some(8500);
     ma2.time_completed = Option::Some(9000);
-    hist.push(ma2);
+    tm_push_tmmessage(&hist, ma2);
     let ma3: TmMessage = h_assistant("ma3", 9500, Vec::new());
     ma3.error = Option::Some(h_err("api", "x"));
-    hist.push(ma3);
+    tm_push_tmmessage(&hist, ma3);
     let syn: TmMessage = h_msg(3, "msyn", 9600);
     syn.text = h_s("t");
-    syn.metadata = Option::Some(h_fields1("source",
-        h_jstr("subagent")));
-    hist.push(syn);
+    let syn_meta: Vec<JsonField> = h_fields1("source",
+        h_jstr("subagent"));
+    syn.metadata = tm_pack_fields(&syn_meta);
+    tm_push_tmmessage(&hist, syn);
     return hist;
 }
 
 fn h_legacy_hist() -> Vec<TmMessage> {
     let hist: Vec<TmMessage> = Vec::new();
-    hist.push(h_user("lu1", 0, "x"));
+    tm_push_tmmessage(&hist, h_user("lu1", 0, "x"));
     let content: Vec<TmPart> = Vec::new();
-    content.push(h_text("a"));
+    tm_push_tmpart(&content, h_text("a"));
     let la1: TmMessage = h_assistant("la1", 1000, content);
     la1.tokens = Option::Some(h_tokens(10.0, 20.0, 0.0));
     la1.time_streamed = Option::Some(2500);
     la1.time_completed = Option::Some(3000);
-    hist.push(la1);
+    tm_push_tmmessage(&hist, la1);
     return hist;
 }
 
@@ -1752,7 +1806,7 @@ fn h_metrics_lines(metrics: Vec<TmMetric>) -> Vec<Str> {
     let lines: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(metrics) {
-        lines.push(tm_cat3(metrics[i].id, h_s(":"),
+        tm_push_str(&lines, tm_cat3(metrics[i].id, h_s(":"),
             tm_cat3(h_opt_i(metrics[i].duration), h_s(":"),
                 h_opt_f(metrics[i].tps))));
         i = i + 1;
@@ -1794,7 +1848,7 @@ fn h_kind_name(kind: i64) -> Str {
 
 fn h_describe_entry(entry: &TmEntry) -> Str {
     let part_name: Str = h_s("none");
-    match entry.part {
+    match tm_unpack_opt_part(entry.part) {
         Option::Some(part) => {
             if part.kind == 0 {
                 part_name = h_s("text");
@@ -1821,7 +1875,7 @@ fn h_describe_node(node: &TmNode) -> Str {
     let children: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(node.children) {
-        children.push(h_describe_node(&node.children[i]));
+        tm_push_str(&children, h_describe_node(&node.children[i]));
         i = i + 1;
     }
     return tm_cat3(h_s("G("), h_kind_name(node.group_kind),
@@ -1833,52 +1887,54 @@ fn h_describe_node(node: &TmNode) -> Str {
 
 fn h_transcript() -> Vec<TmMessage> {
     let transcript: Vec<TmMessage> = Vec::new();
-    transcript.push(h_user("tu1", 0, "do the thing"));
+    tm_push_tmmessage(&transcript, h_user("tu1", 0, "do the thing"));
     let content: Vec<TmPart> = Vec::new();
-    content.push(h_reasoning("**Plan**\n\nsteps",
+    tm_push_tmpart(&content, h_reasoning("**Plan**\n\nsteps",
         Option::Some(1000), Option::Some(2000)));
-    content.push(h_tool("t1", "read", h_completed(
+    tm_push_tmpart(&content, h_tool("t1", "read", h_completed(
         h_fields1("path", h_jstr("a.txt")), h_no_content(),
         Option::None)));
-    content.push(h_tool("t2", "glob", h_completed(
+    tm_push_tmpart(&content, h_tool("t2", "glob", h_completed(
         h_fields1("pattern", h_jstr("*.ml")), h_no_content(),
         h_some_fields(h_fields1("count", h_jint(2))))));
     let shell_content: Vec<TmToolContent> = Vec::new();
-    shell_content.push(h_tool_text("out"));
-    content.push(h_tool("t3", "shell", h_completed(
+    tm_push_tmtoolcontent(&shell_content, h_tool_text("out"));
+    tm_push_tmpart(&content, h_tool("t3", "shell", h_completed(
         h_fields1("command", h_jstr("ls")), shell_content,
         Option::None)));
-    content.push(h_text("done **now**"));
+    tm_push_tmpart(&content, h_text("done **now**"));
     let ta1: TmMessage = h_assistant("ta1", 1000, content);
     ta1.finish = Option::Some(h_s("stop"));
     ta1.tokens = Option::Some(h_tokens(100.0, 40.0, 5.0));
     ta1.time_completed = Option::Some(5000);
-    transcript.push(ta1);
+    tm_push_tmmessage(&transcript, ta1);
     let instruction: TmMessage = h_msg(3, "inst1", 0);
     instruction.text = h_s("instructions");
     let paths: Vec<Json> = Vec::new();
-    paths.push(h_jstr("AGENTS.md"));
-    paths.push(h_jstr("docs/x.md"));
+    tm_push_json(&paths, h_jstr("AGENTS.md"));
+    tm_push_json(&paths, h_jstr("docs/x.md"));
     let inner: Vec<JsonField> = h_fields1("paths", h_arr(paths));
-    instruction.metadata = Option::Some(h_fields1("instruction",
-        h_obj(inner)));
-    transcript.push(instruction);
+    let inst_meta: Vec<JsonField> = h_fields1(
+        "instruction", h_obj(inner));
+    instruction.metadata = tm_pack_fields(&inst_meta);
+    tm_push_tmmessage(&transcript, instruction);
     let content2: Vec<TmPart> = Vec::new();
-    content2.push(h_tool("t4", "grep", h_running(
+    tm_push_tmpart(&content2, h_tool("t4", "grep", h_running(
         h_fields1("pattern", h_jstr("foo")), h_no_fields())));
-    content2.push(h_reasoning("**Live**\n\npartial",
+    tm_push_tmpart(&content2, h_reasoning("**Live**\n\npartial",
         Option::None, Option::None));
-    transcript.push(h_assistant("ta2", 6000, content2));
+    tm_push_tmmessage(&transcript, h_assistant("ta2", 6000, content2));
     return transcript;
 }
 
-fn h_part5(host: &TmHost) {
+fn h_part5_a(host: &TmHost) {
+
     let names: Vec<Str> = Vec::new();
-    names.push(h_s("read"));
-    names.push(h_s("Read"));
-    names.push(h_s("grep"));
-    names.push(h_s("bash"));
-    names.push(h_s("websearch"));
+    tm_push_str(&names, h_s("read"));
+    tm_push_str(&names, h_s("Read"));
+    tm_push_str(&names, h_s("grep"));
+    tm_push_str(&names, h_s("bash"));
+    tm_push_str(&names, h_s("websearch"));
     let i: i64 = 0;
     while i < len(names) {
         h_outb(tm_cat(h_s("exploration."), names[i]),
@@ -1893,25 +1949,25 @@ fn h_part5(host: &TmHost) {
     h_outl(h_s("instruction_paths.none"), &paths2);
     let part_names: Vec<Str> = Vec::new();
     let parts: Vec<TmPart> = Vec::new();
-    part_names.push(h_s("text"));
-    parts.push(h_text("hi"));
-    part_names.push(h_s("reasoning"));
-    parts.push(h_reasoning("**T**\n\nb", Option::None,
+    tm_push_str(&part_names, h_s("text"));
+    tm_push_tmpart(&parts, h_text("hi"));
+    tm_push_str(&part_names, h_s("reasoning"));
+    tm_push_tmpart(&parts, h_reasoning("**T**\n\nb", Option::None,
         Option::None));
-    part_names.push(h_s("read"));
-    parts.push(h_tool("tool1", "read",
+    tm_push_str(&part_names, h_s("read"));
+    tm_push_tmpart(&parts, h_tool("tool1", "read",
         h_running(h_no_fields(), h_no_fields())));
-    part_names.push(h_s("shell"));
-    parts.push(h_tool("tool1", "shell", h_completed(
+    tm_push_str(&part_names, h_s("shell"));
+    tm_push_tmpart(&parts, h_tool("tool1", "shell", h_completed(
         h_fields1("command", h_jstr("ls")), h_no_content(),
         Option::None)));
-    part_names.push(h_s("question"));
-    parts.push(h_tool("tool1", "question",
+    tm_push_str(&part_names, h_s("question"));
+    tm_push_tmpart(&parts, h_tool("tool1", "question",
         h_running(h_no_fields(), h_no_fields())));
     let vnames: Vec<Str> = Vec::new();
-    vnames.push(h_s("low"));
-    vnames.push(h_s("medium"));
-    vnames.push(h_s("high"));
+    tm_push_str(&vnames, h_s("low"));
+    tm_push_str(&vnames, h_s("medium"));
+    tm_push_str(&vnames, h_s("high"));
     i = 0;
     while i < len(parts) {
         let v: i64 = 0;
@@ -1920,7 +1976,7 @@ fn h_part5(host: &TmHost) {
             let kinds: Vec<Str> = Vec::new();
             let j: i64 = 0;
             while j < len(path) {
-                kinds.push(h_kind_name(path[j]));
+                tm_push_str(&kinds, h_kind_name(path[j]));
                 j = j + 1;
             }
             h_outl(tm_cat3(h_s("part_path."), part_names[i],
@@ -1943,10 +1999,10 @@ fn h_part5(host: &TmHost) {
             let kinds: Vec<Str> = Vec::new();
             let j: i64 = 0;
             while j < len(entries[i].path) {
-                kinds.push(h_kind_name(entries[i].path[j]));
+                tm_push_str(&kinds, h_kind_name(entries[i].path[j]));
                 j = j + 1;
             }
-            described.push(tm_cat3(
+            tm_push_str(&described, tm_cat3(
                 h_describe_entry(&entries[i].entry), h_s("|"),
                 tm_join(&kinds, h_s(","))));
             i = i + 1;
@@ -1956,7 +2012,7 @@ fn h_part5(host: &TmHost) {
         described = Vec::new();
         i = 0;
         while i < len(nodes) {
-            described.push(h_describe_node(&nodes[i]));
+            tm_push_str(&described, h_describe_node(&nodes[i]));
             i = i + 1;
         }
         h_outl(tm_cat(h_s("nodes."), vnames[v]), &described);
@@ -1967,7 +2023,7 @@ fn h_part5(host: &TmHost) {
                 tm_node_entries(&nodes[i]);
             let j: i64 = 0;
             while j < len(node_entries) {
-                described.push(h_describe_entry(&node_entries[j]));
+                tm_push_str(&described, h_describe_entry(&node_entries[j]));
                 j = j + 1;
             }
             i = i + 1;
@@ -1976,22 +2032,27 @@ fn h_part5(host: &TmHost) {
             &described);
         v = v + 1;
     }
+}
+
+fn h_part5_b(host: &TmHost) {
+    let transcript: Vec<TmMessage> = h_transcript();
+    let i: i64 = 0;
     let entry0: TmEntry = TmEntry {
         message: transcript[1], part_index: 2,
-        part: Option::None, footer: false,
+        part: h_s(""), footer: false,
     };
     let key_kinds: Vec<i64> = Vec::new();
-    key_kinds.push(1);
-    key_kinds.push(1);
-    key_kinds.push(0);
-    key_kinds.push(2);
-    key_kinds.push(3);
+    tm_push_i64(&key_kinds, 1);
+    tm_push_i64(&key_kinds, 1);
+    tm_push_i64(&key_kinds, 0);
+    tm_push_i64(&key_kinds, 2);
+    tm_push_i64(&key_kinds, 3);
     let key_levels: Vec<i64> = Vec::new();
-    key_levels.push(0);
-    key_levels.push(1);
-    key_levels.push(0);
-    key_levels.push(0);
-    key_levels.push(0);
+    tm_push_i64(&key_levels, 0);
+    tm_push_i64(&key_levels, 1);
+    tm_push_i64(&key_levels, 0);
+    tm_push_i64(&key_levels, 0);
+    tm_push_i64(&key_levels, 0);
     i = 0;
     while i < len(key_kinds) {
         h_outs(tm_cat3(h_s("group_key."),
@@ -2001,8 +2062,8 @@ fn h_part5(host: &TmHost) {
         i = i + 1;
     }
     let ctx_names: Vec<Str> = Vec::new();
-    ctx_names.push(h_s("low"));
-    ctx_names.push(h_s("high"));
+    tm_push_str(&ctx_names, h_s("low"));
+    tm_push_str(&ctx_names, h_s("high"));
     let c: i64 = 0;
     while c < 2 {
         let opts: TmOpts = h_opts(60, false);
@@ -2016,7 +2077,7 @@ fn h_part5(host: &TmHost) {
                 tm_group_expanded(&ctx, kind, h_s("some:key")));
             let opts2: TmOpts = h_opts(60, false);
             if c == 1 { opts2.verbosity = 2; };
-            opts2.expanded_groups.push(h_s("some:key"));
+            tm_push_str(&opts2.expanded_groups, h_s("some:key"));
             let ctx2: TmRenderCtx = tm_make_render_ctx(host,
                 opts2, &transcript);
             h_outb(tm_cat3(h_s("group_expanded_on."),
@@ -2031,14 +2092,15 @@ fn h_part5(host: &TmHost) {
         h_opts(60, false), &transcript);
     let footer_entry: TmEntry = TmEntry {
         message: transcript[1], part_index: -1,
-        part: Option::None, footer: true,
+        part: h_s(""), footer: true,
     };
     let lines: Vec<Str> = tm_render_entry(host, &ctx_low,
         &footer_entry);
     h_outl(h_s("render_entry.footer"), &lines);
+    let text_part: TmPart = h_text("done **now**");
     let text_entry: TmEntry = TmEntry {
         message: transcript[1], part_index: 4,
-        part: Option::Some(h_text("done **now**")), footer: false,
+        part: tm_pack_part(&text_part), footer: false,
     };
     lines = tm_render_entry(host, &ctx_low, &text_entry);
     h_outl(h_s("render_entry.text"), &lines);
@@ -2047,7 +2109,7 @@ fn h_part5(host: &TmHost) {
     let all_entries: Vec<TmEntry> = Vec::new();
     i = 0;
     while i < len(entries_low) {
-        all_entries.push(entries_low[i].entry);
+        tm_push_tmentry(&all_entries, entries_low[i].entry);
         i = i + 1;
     }
     let activity: TmActivity = tm_activity_summary(&all_entries,
@@ -2073,7 +2135,7 @@ fn h_part5(host: &TmHost) {
         let described: Vec<Str> = Vec::new();
         let j: i64 = 0;
         while j < len(rendered.summaries) {
-            described.push(tm_cat3(rendered.summaries[j].key,
+            tm_push_str(&described, tm_cat3(rendered.summaries[j].key,
                 h_s(":"), tm_i64_str(rendered.summaries[j].offset)));
             j = j + 1;
         }
@@ -2090,13 +2152,25 @@ fn h_part5(host: &TmHost) {
     let described: Vec<Str> = Vec::new();
     i = 0;
     while i < len(projection.summaries) {
-        described.push(tm_cat3(projection.summaries[i].key, h_s(":"),
+        tm_push_str(&described, tm_cat3(projection.summaries[i].key, h_s(":"),
             tm_cat3(tm_i64_str(projection.summaries[i].chunk_index),
                 h_s(":"),
                 tm_i64_str(projection.summaries[i].offset))));
         i = i + 1;
     }
     h_outl(h_s("projection_summaries"), &described);
+}
+
+fn h_part5_c(host: &TmHost) {
+    let transcript: Vec<TmMessage> = h_transcript();
+    let vnames: Vec<Str> = Vec::new();
+    tm_push_str(&vnames, h_s("low"));
+    tm_push_str(&vnames, h_s("medium"));
+    tm_push_str(&vnames, h_s("high"));
+    let described: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    let lines: Vec<Str> = Vec::new();
+    let v: i64 = 0;
     lines = tm_message_lines(host, h_opts(60, false),
         &transcript[1]);
     h_outl(h_s("message_lines.assistant"), &lines);
@@ -2111,16 +2185,16 @@ fn h_part5(host: &TmHost) {
     let empty_lines: Vec<Str> = Vec::new();
     h_outi(h_s("chunk_height.0"), tm_chunk_height(&empty_lines));
     let three: Vec<Str> = Vec::new();
-    three.push(h_s("a"));
-    three.push(h_s("b"));
-    three.push(h_s("c"));
+    tm_push_str(&three, h_s("a"));
+    tm_push_str(&three, h_s("b"));
+    tm_push_str(&three, h_s("c"));
     h_outi(h_s("chunk_height.3"), tm_chunk_height(&three));
     let summary_rows: Vec<TmSummaryRow> = tm_group_summary_rows(
         host, h_opts(60, false), &transcript);
     described = Vec::new();
     i = 0;
     while i < len(summary_rows) {
-        described.push(tm_cat3(summary_rows[i].key, h_s(":"),
+        tm_push_str(&described, tm_cat3(summary_rows[i].key, h_s(":"),
             tm_i64_str(summary_rows[i].row)));
         i = i + 1;
     }
@@ -2150,7 +2224,7 @@ fn h_part5(host: &TmHost) {
     lines = tm_concat_strs(&chunks);
     h_outl(h_s("chunks.grouping_none"), &lines);
     let expanded_opts: TmOpts = h_opts(60, false);
-    expanded_opts.expanded_groups.push(h_s("activity:ta1:0"));
+    tm_push_str(&expanded_opts.expanded_groups, h_s("activity:ta1:0"));
     chunks = tm_message_chunks(host, expanded_opts, &transcript);
     lines = tm_concat_strs(&chunks);
     h_outl(h_s("chunks.expanded"), &lines);
@@ -2175,7 +2249,7 @@ fn h_part5(host: &TmHost) {
     described = Vec::new();
     i = 0;
     while i < len(footer_rows) {
-        described.push(tm_cat3(footer_rows[i].id, h_s(":"),
+        tm_push_str(&described, tm_cat3(footer_rows[i].id, h_s(":"),
             tm_i64_str(footer_rows[i].row)));
         i = i + 1;
     }
@@ -2189,8 +2263,8 @@ fn h_part5(host: &TmHost) {
 
     let cache: TmCache = tm_cache_new(2, 100000);
     let two_lines: Vec<Str> = Vec::new();
-    two_lines.push(h_s("ab"));
-    two_lines.push(h_s("cde"));
+    tm_push_str(&two_lines, h_s("ab"));
+    tm_push_str(&two_lines, h_s("cde"));
     h_outi(h_s("lines_bytes"), tm_lines_bytes(&two_lines));
     h_cache_find(&cache, "cache.find.miss", "a");
     h_cache_put(&cache, "a", "1");
@@ -2214,7 +2288,7 @@ fn h_part5(host: &TmHost) {
     h_cache_find(&cache, "cache.find2.d", "d");
     let small: TmCache = tm_cache_new(100, 400);
     let big: Vec<Str> = Vec::new();
-    big.push(tm_repeat(120, 200));
+    tm_push_str(&big, tm_repeat(120, 200));
     tm_cache_put(&small, h_s("big"), TmCacheNode {
         key: h_s(""), size: 0, ref_flag: true, theme_id: 0,
         lines: big, fence: false, fingerprint: h_s(""),
@@ -2226,6 +2300,13 @@ fn h_part5(host: &TmHost) {
         tm_cat3(tm_i64_str(cache_stats.entries), h_s(","),
             tm_i64_str(cache_stats.bytes)));
 }
+
+fn h_part5(host: &TmHost) {
+    h_part5_a(host);
+    h_part5_b(host);
+    h_part5_c(host);
+}
+
 
 fn h_window(
     host: &TmHost, transcript: &Vec<TmMessage>, name: string,
@@ -2242,7 +2323,7 @@ fn h_window(
 
 fn h_cache_put(cache: &TmCache, key: string, line: string) {
     let lines: Vec<Str> = Vec::new();
-    lines.push(h_s(line));
+    tm_push_str(&lines, h_s(line));
     tm_cache_put(cache, h_s(key), TmCacheNode {
         key: h_s(""), size: 0, ref_flag: true, theme_id: 0,
         lines: lines, fence: false, fingerprint: h_s(""),
