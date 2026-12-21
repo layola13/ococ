@@ -4962,3 +4962,23 @@ float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
   (AD5 segmented union was the prior full evidence).
   Native leg pending xiaomao bear SA rerun (awaiting user
   release). WIP, not PASS.
+
+## AD8-ai_tool_stream-1. duplicate-key position is lib-original
+
+- Construct: Ai_core.parse_partial fallback object parse
+  (lib/ai_core.ml:394-396: (key,value) ::
+  List.remove_assoc key !fields, fields reversed at close)
+  vs strict Json.parse dedup (first position, last value).
+- Verdict: duplicate keys moving to the last position in
+  the partial fallback is the original semantics, not a
+  port divergence; no src change. Oracle+harness T31-T34
+  added (strict dup {"a":3,"b":2}, trailing-comma dup
+  same, triple partial dup {"b":2,"c":4,"a":5}, nested
+  partial dup), oracle 55 -> 59 lines byte-identical x2,
+  JS 59/59 0 diff, fn-size peak 4179, dump-sa 295729.
+  run_ai_tool_stream_diff.sh (stale toolchain paths,
+  interp leg) replaced by AD8-template
+  run_ai_tool_stream_objdiff.sh (oracle-x2 + JS leg +
+  ORACLE_ONLY/SKIP_NATIVE).
+- Native leg pending xiaomao bear SA rerun (awaiting user
+  release). WIP, not PASS.

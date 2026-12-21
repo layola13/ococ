@@ -272,6 +272,10 @@ fn sec_t2() {
     case_partial("T28", "[\"a\",\"b");
     case_partial("T29", "{\"a\":1} ");
     case_partial("T30", "  {\"a\" : 1 }  ");
+    case_partial("T31", "{\"a\":1,\"b\":2,\"a\":3}");
+    case_partial("T32", "{\"a\":1,\"b\":2,\"a\":3,}");
+    case_partial("T33", "{\"a\":1,\"b\":2,\"a\":3,\"c\":4,\"a\":5");
+    case_partial("T34", "{\"x\":{\"a\":1,\"b\":2,\"a\":3},\"y\":4");
 }
 
 fn main() {
