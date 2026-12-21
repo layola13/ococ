@@ -244,4 +244,5 @@ members = [
   "browser_tools",
   "claude_agent_proc",
   "codex_clean",
+  "claude_agent",
 ]

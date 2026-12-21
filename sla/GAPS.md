@@ -6271,3 +6271,19 @@ browser_tools desktop transport / execute-wait-show scripted
 success paths not oracle-covered; claude_agent_proc spawn
 exec-failure 127 path modelled only). Local bear-sa
 6c6a162; bce7ff5 rerun is xiaomao's queue call.
+
+AE11-S14-1 completion: claude_agent landed in the follow-up
+commit, 91 lines whole+object 0 diff (oracle e5af7620
+original + PRE stubs, double-run byte-identical), fn-size
+peak 4956 < 5000, heap 1900000000. Dependency faces are
+local ca_ mirrors (claude_agent_proc wire engine,
+provider_bedrock sha256 verbatim, provider_plugins,
+media_lowering attachments=[] and models_catalog
+claude_context_caps identity as in the PRE stubs, turn and
+message history shapes); host getenv/clock/uuid/filesystem/
+subprocess are injected scripts. Uncovered differential
+branches (account-rotation retries, parked tool
+continuation, prepare fork-to-disk, reverse-hook/MCP
+roundtrip, catalog load/save, interrupt drain timing) are
+ported but have no differential rows, disclosed in the
+crate header. S14-1 is now 6/6.

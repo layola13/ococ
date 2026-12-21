@@ -1,0 +1,4 @@
+[crate]
+name = "claude_agent"
+version = "0.1.0"
+entry = "src/claude_agent.sla"
