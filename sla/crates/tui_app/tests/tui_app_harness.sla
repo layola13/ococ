@@ -934,7 +934,27 @@ fn h_effect_str(effect: TaEffect) -> Str {
     return match effect {
         TaEffect::TaAgentSelected(a) => { ta_cat3(ta_s("agent:"), a, ta_s("")) },
         TaEffect::TaContinue => { ta_s("continue") },
-        TaEffect::TaVariantSelected(v) => { ta_cat3(ta_s("variant:"), h_sopt(&v), ta_s("")) }
+        TaEffect::TaVariantSelected(v) => { ta_cat3(ta_s("variant:"), h_sopt(&v), ta_s("")) },
+        TaEffect::TaExit => { ta_s("exit") },
+        TaEffect::TaCommand(c) => { ta_cat3(ta_s("command:"), c, ta_s("")) },
+        TaEffect::TaActivateSession(id) => { ta_cat3(ta_s("activate:"), id, ta_s("")) },
+        TaEffect::TaOpenUrl(u) => { ta_cat3(ta_s("url:"), u, ta_s("")) },
+        TaEffect::TaCopySelection(t) => { ta_cat3(ta_s("copy:"), h_esc(t), ta_s("")) },
+        TaEffect::TaSettingChanged(id, v) => { ta_cat3(ta_s("setting:"), id, ta_cat3(ta_s("="), h_setting_value(&v), ta_s(""))) },
+        TaEffect::TaSettingOpenPicker(id) => { ta_cat3(ta_s("picker:"), id, ta_s("")) },
+        TaEffect::TaPluginPanelClose => { ta_s("plugin_panel_close") },
+        TaEffect::TaSubmit(t) => { ta_cat3(ta_s("submit:"), h_esc(t), ta_s("")) },
+        TaEffect::TaOpenEditor(t) => { ta_cat3(ta_s("editor:"), h_esc(t), ta_s("")) },
+        TaEffect::TaConnectSelected(id) => { ta_cat3(ta_s("connect:"), id, ta_s("")) },
+        TaEffect::TaModelSelected(v) => { ta_cat3(ta_s("model:"), v, ta_s("")) }
+    };
+}
+
+fn h_setting_value(v: &TgSettingValue) -> Str {
+    return match v {
+        TgSettingValue::TgSBool(b) => { if b { ta_s("bool:true") } else { ta_s("bool:false") } },
+        TgSettingValue::TgSString(s) => { ta_cat3(ta_s("str:"), s, ta_s("")) },
+        TgSettingValue::TgSNumber(bits) => { ta_cat3(ta_s("num:"), ta_i64_s(bits as i64), ta_s("")) }
     };
 }
 
@@ -1061,6 +1081,7 @@ fn h_case_shell_job(g: &TaGlobals, st: &TaState) {
     h_dump_panel(st);
     h_case_s2c(g, st);
     h_case_s3a(g, st);
+    h_case_s3b(g, st);
     h_case_commit_revert(g, st);
 }
 
@@ -1403,7 +1424,7 @@ fn h_case_commit_revert(g: &TaGlobals, st: &TaState) {
     (*st.wa).sessions[ta_session_idx_of(st)].messages_rev = new_rev;
     let idx: i64 = ta_live_idx(st);
     (*st.lists_e).session_extras[idx].has_revert = true;
-    (*st.lists_e).session_extras[idx].revert.message_id = ta_s("msg_2");
+    (*st.lists_e).session_extras[idx].revert.message_id = ta_s("m2");
     ta_commit_staged_revert(g, st);
     let history: Vec<TlMessage> = ta_session_history(st);
     let texts: Vec<Str> = Vec::new();
@@ -1438,4 +1459,271 @@ fn tl_message_text(m: &TlMessage) -> Str {
         }
     }
     return ta_s("");
+}
+
+fn h_kvi_b(k: Str, b: bool) { h_kvi(k, h_b01(b)); }
+
+fn h_mode_name(mode: TtMode) -> Str {
+    return match mode { TtMode::Dark => { ta_s("dark") }, TtMode::Light => { ta_s("light") } };
+}
+
+fn h_split_lines(t: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let start: i64 = 0;
+    let i: i64 = 0;
+    while i < t.len {
+        if str_byte(t, i) == 10 {
+            out.push(ta_sub(t, start, i - start));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    out.push(ta_sub(t, start, t.len - start));
+    return out;
+}
+
+fn h_contains(text: Str, needle: Str) -> bool {
+    let i: i64 = 0;
+    while i + needle.len <= text.len {
+        if ta_eq(ta_sub(text, i, needle.len), needle) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn h_mask_copy(t: Str) -> Str {
+    let lines: Vec<Str> = h_split_lines(t);
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(lines) {
+        let line: Str = lines[i];
+        if line.len >= 12 && ta_eq(ta_sub(line, 0, 12), ta_s("**Created:**")) {
+            out.push(ta_s("**Created:** DATE"));
+        } else if line.len >= 12 && ta_eq(ta_sub(line, 0, 12), ta_s("**Updated:**")) {
+            out.push(ta_s("**Updated:** DATE"));
+        } else if line.len >= 2 && ta_eq(ta_sub(line, 0, 2), ta_s("# ")) && h_contains(line, ta_s("session - ")) {
+            out.push(ta_s("# TITLE"));
+        } else {
+            out.push(line);
+        };
+        i = i + 1;
+    }
+    return ta_join(&out, ta_s("\n"));
+}
+
+fn h_sid_name(id: Str) -> Str {
+    if ta_eq(id, ta_s("ses_aaa")) || ta_eq(id, ta_s("ses_bbb")) { return id; };
+    return ta_s("NEW");
+}
+
+fn h_dump_dispatch(st: &TaState) {
+    h_kv(ta_s("session"), h_sid_name(ta_session_id(st)));
+    h_kv(ta_s("history"), h_history_texts(st));
+    h_kvi(ta_s("queued"), len((*st.lists_c).queued));
+    h_kv(ta_s("input.text"), h_esc((*st.input).text));
+    let tabs: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.tabs).tabs) { tabs.push(h_sid_name((*st.tabs).tabs[i].session_id)); i = i + 1; }
+    h_kv(ta_s("tabs"), ta_join(&tabs, ta_s(",")));
+    h_kv(ta_s("tabs.active"), h_sid_name((*st.tabs).active));
+    h_dump_dialog(st);
+    h_dump_panel(st);
+    h_dump_toast(st);
+}
+
+fn h_dispatch(g: &TaGlobals, st: &TaState, command: Str) {
+    let effect: TaEffect = ta_dispatch_command(g, st, command);
+    match effect {
+        TaEffect::TaCopySelection(t) => {
+            h_kv(ta_s("effect"), ta_cat3(ta_s("copy:"), h_esc(h_mask_copy(t)), ta_s("")));
+        },
+        _ => { h_kv(ta_s("effect"), h_effect_str(effect)); }
+    };
+    h_dump_dispatch(st);
+}
+
+fn h_slash(g: &TaGlobals, st: &TaState, name: Str) {
+    let effect: TaEffect = ta_dispatch_slash(g, st, name);
+    h_kv(ta_s("effect"), h_effect_str(effect));
+    h_dump_dispatch(st);
+}
+
+fn h_set_input_text(st: &TaState, text: Str) {
+    (*st.input).text = ta_str_copy(text);
+    (*st.input).cursor = text.len;
+}
+
+fn h_setting_index(id: Str) -> i64 {
+    let settings: Vec<TgSetting> = tg_settings();
+    let i: i64 = 0;
+    while i < len(settings) {
+        if ta_eq(tg_setting_id(&settings[i]), id) { return i; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+fn h_change_setting(g: &TaGlobals, st: &TaState, id: Str, direction: i64) {
+    ta_open_dialog(g, st, TaDialogKind::TaSettings);
+    (*st.dialog).dialog.selected = 0;
+    (*st.dialog).dialog.filter = ta_s("");
+    let want: Str = ta_i64_s(h_setting_index(id));
+    let visible: Vec<TdItem> = td_visible_options(&(*st.dialog).dialog);
+    let sel: i64 = 0;
+    let i: i64 = 0;
+    while i < len(visible) {
+        if ta_eq(visible[i].value, want) { sel = i; };
+        i = i + 1;
+    }
+    (*st.dialog).dialog.selected = sel;
+    let effect: TaEffect = ta_change_setting(g, st, direction);
+    h_kv(ta_s("effect"), h_effect_str(effect));
+    h_kvi_b(ta_s("screens.thinking"), (*st.screens).session_thinking_show);
+    h_kvi_b(ta_s("screens.tps"), (*st.screens).session_tps);
+    h_kv(ta_s("screens.verbosity"), ta_str_copy((*st.screens).session_verbosity));
+    h_dump_dispatch(st);
+}
+
+fn h_case_s3b(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case dispatch"));
+    h_dispatch(g, st, ta_s("app.exit"));
+    h_dispatch(g, st, ta_s("app.debug"));
+    h_kvi_b(ta_s("debug_fps"), g.debug_fps_enabled);
+    h_dispatch(g, st, ta_s("app.console"));
+    h_dispatch(g, st, ta_s("docs.open"));
+    h_dispatch(g, st, ta_s("service.restart"));
+    h_dispatch(g, st, ta_s("location.reload"));
+    h_dispatch(g, st, ta_s("terminal.suspend"));
+    h_dispatch(g, st, ta_s("unknown.command"));
+    h_dispatch(g, st, ta_s("plugin.command:custom"));
+    h_dispatch(g, st, ta_s("setting:theme.name"));
+    h_kv(ta_s("settings_current"), h_sopt(&(*st.scalars).settings_current));
+    h_dispatch(g, st, ta_s("session.timeline"));
+    h_dispatch(g, st, ta_s("session.fork"));
+    h_dispatch(g, st, ta_s("session.compact"));
+    h_dispatch(g, st, ta_s("session.compact"));
+    h_dispatch(g, st, ta_s("session.undo"));
+    h_dispatch(g, st, ta_s("session.undo"));
+    h_dispatch(g, st, ta_s("session.redo"));
+    h_dispatch(g, st, ta_s("session.redo"));
+    h_dispatch(g, st, ta_s("messages.copy"));
+    h_dispatch(g, st, ta_s("session.copy.id"));
+    h_dispatch(g, st, ta_s("session.copy"));
+    h_dispatch(g, st, ta_s("session.messages_last_user"));
+    h_dispatch(g, st, ta_s("session.find"));
+    let flags: Vec<TscBoolPair> = Vec::new();
+    flags.push(TscBoolPair { key: ta_s("session-find"), value: true });
+    (*st.screens).experiments_flag_enabled = flags;
+    h_dispatch(g, st, ta_s("session.find"));
+    h_dispatch(g, st, ta_s("command.palette.show"));
+    h_dispatch(g, st, ta_s("model.list"));
+    h_dispatch(g, st, ta_s("agent.list"));
+    h_dispatch(g, st, ta_s("session.list"));
+    h_dispatch(g, st, ta_s("theme.switch"));
+    h_dispatch(g, st, ta_s("provider.connect"));
+    h_dispatch(g, st, ta_s("session.aside"));
+    h_dispatch(g, st, ta_s("variant.list"));
+    h_dispatch(g, st, ta_s("mcp.list"));
+    h_dispatch(g, st, ta_s("prompt.skills"));
+    h_dispatch(g, st, ta_s("opencode.settings"));
+    h_dispatch(g, st, ta_s("open.menu"));
+    h_dispatch(g, st, ta_s("session.move"));
+    h_dispatch(g, st, ta_s("opencode.highlights"));
+    h_dispatch(g, st, ta_s("opencode.update"));
+    h_dispatch(g, st, ta_s("server.pair"));
+    h_dispatch(g, st, ta_s("help.show"));
+    h_dispatch(g, st, ta_s("opencode.status"));
+    h_dispatch(g, st, ta_s("opencode.debug"));
+    h_dispatch(g, st, ta_s("usage.show"));
+    h_dispatch(g, st, ta_s("session.export"));
+    h_dispatch(g, st, ta_s("session.rename"));
+    h_kv(ta_s("rename_text"), h_esc((*st.scalars).rename_text));
+    h_dispatch(g, st, ta_s("theme.mode"));
+    h_kv(ta_s("theme_mode"), h_mode_name((*st.scalars).theme_mode));
+    h_dispatch(g, st, ta_s("session.sidebar.toggle"));
+    h_kvi_b(ta_s("sidebar.visible"), (*st.sidebar).visible);
+    h_dispatch(g, st, ta_s("pane.focus.right"));
+    h_kvi_b(ta_s("plugin_panel_focused"), (*st.scalars).plugin_panel_focused);
+    h_dispatch(g, st, ta_s("pane.focus.left"));
+    h_dispatch(g, st, ta_s("composer.toggle"));
+    h_kvi_b(ta_s("composer.open"), (*st.composer).open_);
+    h_dispatch(g, st, ta_s("session.child.first"));
+    h_dispatch(g, st, ta_s("session.parent"));
+    h_dispatch(g, st, ta_s("prompt.editor"));
+    h_dispatch(g, st, ta_s("app.toggle.diffwrap"));
+    h_dispatch(g, st, ta_s("app.toggle.diffwrap"));
+    h_dispatch(g, st, ta_s("session.toggle.scrollbar"));
+    h_kvi_b(ta_s("scrollbar"), (*st.screens).session_scrollbar);
+    h_dispatch(g, st, ta_s("session.toggle.thinking"));
+    h_dispatch(g, st, ta_s("session.toggle.exploration_grouping"));
+    h_dispatch(g, st, ta_s("session.verbosity.cycle"));
+    h_dispatch(g, st, ta_s("session.verbosity.cycle"));
+    h_dispatch(g, st, ta_s("session.page.up"));
+    h_kv(ta_s("offset"), h_iopt(&(*st.scalars).transcript_offset));
+    h_dispatch(g, st, ta_s("session.page.down"));
+    h_kv(ta_s("offset"), h_iopt(&(*st.scalars).transcript_offset));
+    h_dispatch(g, st, ta_s("session.line.up"));
+    h_kv(ta_s("offset"), h_iopt(&(*st.scalars).transcript_offset));
+    h_dispatch(g, st, ta_s("session.first"));
+    h_kv(ta_s("offset"), h_iopt(&(*st.scalars).transcript_offset));
+    h_dispatch(g, st, ta_s("session.last"));
+    h_kv(ta_s("offset"), h_iopt(&(*st.scalars).transcript_offset));
+    h_dispatch(g, st, ta_s("model.cycle_recent"));
+    h_dispatch(g, st, ta_s("agent.cycle"));
+    h_dispatch(g, st, ta_s("agent.cycle.reverse"));
+    h_dispatch(g, st, ta_s("variant.cycle"));
+    h_dispatch(g, st, ta_s("session.terminal"));
+    h_dispatch(g, st, ta_s("terminal.toggle"));
+    h_dispatch(g, st, ta_s("terminal.toggle"));
+    h_dispatch(g, st, ta_s("terminal.close"));
+    h_dispatch(g, st, ta_s("terminal.select"));
+    h_dispatch(g, st, ta_s("diff.open"));
+    let disabled: Vec<Str> = Vec::new();
+    disabled.push(ta_s("opencode.diff"));
+    (*st.lists_c).plugin_disabled = disabled;
+    h_dispatch(g, st, ta_s("diff.open"));
+    h_dispatch(g, st, ta_s("stats.open"));
+    h_dispatch(g, st, ta_s("plugins.list"));
+    h_dispatch(g, st, ta_s("session.queued_prompts"));
+    h_dispatch(g, st, ta_s("session.media.view"));
+    h_dispatch(g, st, ta_s("prompt.images.view"));
+    h_dispatch(g, st, ta_s("media.pip.toggle"));
+    h_dispatch(g, st, ta_s("media.pip.close"));
+    h_dispatch(g, st, ta_s("session.tab.close"));
+    h_dispatch(g, st, ta_s("session.tab.reopen"));
+    h_p(ta_s("case dispatch_queue"));
+    (*st.input) = ti_create((*st.input).width, false, Vec::new());
+    h_dispatch(g, st, ta_s("prompt.queue"));
+    h_set_input_text(st, ta_s("exit"));
+    h_dispatch(g, st, ta_s("prompt.queue"));
+    h_set_input_text(st, ta_s("/rename x"));
+    h_dispatch(g, st, ta_s("prompt.queue"));
+    h_set_input_text(st, ta_s("queued prompt"));
+    h_dispatch(g, st, ta_s("prompt.queue"));
+    h_kvi_b(ta_s("running"), ta_is_running(st));
+    h_set_input_text(st, ta_s("second queue"));
+    h_dispatch(g, st, ta_s("prompt.queue"));
+    g.server_cmd_mode = 1;
+    g.server_cmd_text = ta_s("expanded text");
+    h_set_input_text(st, ta_s("/custom arg"));
+    h_dispatch(g, st, ta_s("prompt.queue"));
+    g.server_cmd_mode = 3;
+    g.server_cmd_text = ta_s("boom");
+    h_set_input_text(st, ta_s("/custom arg"));
+    h_dispatch(g, st, ta_s("prompt.queue"));
+    g.server_cmd_mode = 0;
+    h_p(ta_s("case dispatch_slash"));
+    h_slash(g, st, ta_s("rename"));
+    h_slash(g, st, ta_s("login"));
+    h_slash(g, st, ta_s("nosuchcmd"));
+    h_p(ta_s("case dispatch_new"));
+    h_dispatch(g, st, ta_s("session.new"));
+    h_dispatch(g, st, ta_s("session.aside"));
+    h_p(ta_s("case change_setting"));
+    h_change_setting(g, st, ta_s("session.thinking"), 1);
+    h_change_setting(g, st, ta_s("session.thinking"), 1);
+    h_change_setting(g, st, ta_s("session.tps"), 1);
+    h_change_setting(g, st, ta_s("session.verbosity"), 1);
+    h_change_setting(g, st, ta_s("theme.name"), 0);
+    h_change_setting(g, st, ta_s("tabs.scope"), 1);
 }

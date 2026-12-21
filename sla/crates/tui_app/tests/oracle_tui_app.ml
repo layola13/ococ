@@ -867,8 +867,8 @@ let () =
   p "goal %d" (b01 (Tui_app.is_goal_command_text "/goalx"));
   p "goal %d" (b01 (Tui_app.is_goal_command_text "  /goal  "));
   p "case admit_user";
-  Tui_app.admit_user ~id:"m_new" !st "hello again";
-  Tui_app.admit_user ~id:"m_new" !st "duplicate";
+  Tui_app.admit_user ~id:"m_new" ~time_created:1767225600000L !st "hello again";
+  Tui_app.admit_user ~id:"m_new" ~time_created:1767225600000L !st "duplicate";
   p "history %s"
     (String.concat ","
        (List.map (fun m -> esc (Message.text_of m))
@@ -1030,6 +1030,274 @@ let () =
   st := st2;
   dump_action act;
   p "tui.model %s/%s" (Tui_app.tui !st).Tui.provider (Tui_app.tui !st).Tui.model;
+  p "case dispatch";
+  let mask_copy t =
+    String.split_on_char '\n' t
+    |> List.map (fun line ->
+           if String.length line >= 12 && String.sub line 0 12 = "**Created:**" then
+             "**Created:** DATE"
+           else if String.length line >= 12 && String.sub line 0 12 = "**Updated:**" then
+             "**Updated:** DATE"
+           else if String.length line >= 2 && String.sub line 0 2 = "# "
+                   && (let rec has i =
+                         i + 10 <= String.length line
+                         && (String.sub line i 10 = "session - " || has (i + 1))
+                       in
+                       has 0)
+           then "# TITLE"
+           else line)
+    |> String.concat "\n"
+  in
+  let effect_name act =
+    match act with
+    | Tui_app.Continue -> "continue"
+    | Tui_app.Exit -> "exit"
+    | Tui_app.Command c -> "command:" ^ c
+    | Tui_app.Activate_session id -> "activate:" ^ id
+    | Tui_app.Open_url u -> "url:" ^ u
+    | Tui_app.Copy_selection t -> "copy:" ^ esc (mask_copy t)
+    | Tui_app.Setting_changed (id, v) ->
+        "setting:" ^ id ^ "="
+        ^ (match v with
+           | Tui_dialogs.SBool b -> "bool:" ^ (if b then "true" else "false")
+           | Tui_dialogs.SString s -> "str:" ^ s
+           | Tui_dialogs.SNumber f -> "num:" ^ string_of_int (Int64.to_int (Int64.bits_of_float f)))
+    | Tui_app.Setting_open_picker id -> "picker:" ^ id
+    | Tui_app.Plugin_panel_close -> "plugin_panel_close"
+    | Tui_app.Submit t -> "submit:" ^ esc t
+    | Tui_app.Open_editor t -> "editor:" ^ esc t
+    | Tui_app.Connect_selected id -> "connect:" ^ id
+    | Tui_app.Model_selected v -> "model:" ^ v
+    | Tui_app.Agent_selected a -> "agent:" ^ a
+    | Tui_app.Variant_selected v -> "variant:" ^ sopt v
+    | _ -> "other"
+  in
+  let sid_name id =
+    if id = "ses_aaa" || id = "ses_bbb" then id else "NEW"
+  in
+  let dump_dispatch () =
+    p "session %s" (sid_name (Session.id (Tui_app.tui !st).Tui.session));
+    p "history %s"
+      (String.concat ","
+         (List.map (fun m -> esc (Message.text_of m))
+            (Session.history (Tui_app.tui !st).Tui.session)));
+    p "queued %d" (List.length !st.Tui_app.queued);
+    p "input.text %s" (esc !st.Tui_app.input.Tui_input.text);
+    p "tabs %s"
+      (String.concat ","
+         (List.map
+            (fun (t : Tui_sidebar.tab) -> sid_name t.Tui_sidebar.session_id)
+            !st.Tui_app.tabs.Tui_sidebar.tabs));
+    p "tabs.active %s" (sid_name !st.Tui_app.tabs.Tui_sidebar.active);
+    dump_dialog !st;
+    dump_panel !st;
+    dump_toast ()
+  in
+  let dispatch cmd =
+    let st2, act = Tui_app.dispatch_command !st cmd in
+    st := st2;
+    p "effect %s" (effect_name act);
+    dump_dispatch ()
+  in
+  dispatch "app.exit";
+  dispatch "app.debug";
+  p "debug_fps %d" (b01 !Tui_app.debug_fps_enabled);
+  dispatch "app.console";
+  dispatch "docs.open";
+  dispatch "service.restart";
+  dispatch "location.reload";
+  dispatch "terminal.suspend";
+  dispatch "unknown.command";
+  dispatch "plugin.command:custom";
+  dispatch "setting:theme.name";
+  p "settings_current %s" (sopt !st.Tui_app.settings_current);
+  dispatch "session.timeline";
+  dispatch "session.fork";
+  dispatch "session.compact";
+  dispatch "session.compact";
+  dispatch "session.undo";
+  dispatch "session.undo";
+  dispatch "session.redo";
+  dispatch "session.redo";
+  dispatch "messages.copy";
+  dispatch "session.copy.id";
+  dispatch "session.copy";
+  dispatch "session.messages_last_user";
+  dispatch "session.find";
+  st :=
+    { !st with
+      screens =
+        { !st.Tui_app.screens with
+          experiments_flag_enabled = (fun f -> f = "session-find") } };
+  dispatch "session.find";
+  dispatch "command.palette.show";
+  dispatch "model.list";
+  dispatch "agent.list";
+  dispatch "session.list";
+  dispatch "theme.switch";
+  dispatch "provider.connect";
+  dispatch "session.aside";
+  dispatch "variant.list";
+  dispatch "mcp.list";
+  dispatch "prompt.skills";
+  dispatch "opencode.settings";
+  dispatch "open.menu";
+  dispatch "session.move";
+  dispatch "opencode.highlights";
+  dispatch "opencode.update";
+  dispatch "server.pair";
+  dispatch "help.show";
+  dispatch "opencode.status";
+  dispatch "opencode.debug";
+  dispatch "usage.show";
+  dispatch "session.export";
+  dispatch "session.rename";
+  p "rename_text %s" (esc !st.Tui_app.rename_text);
+  dispatch "theme.mode";
+  p "theme_mode %s" (mode_name !st.Tui_app.theme_mode);
+  dispatch "session.sidebar.toggle";
+  p "sidebar.visible %d" (b01 !st.Tui_app.sidebar.Tui_sidebar.visible);
+  dispatch "pane.focus.right";
+  p "plugin_panel_focused %d" (b01 !st.Tui_app.plugin_panel_focused);
+  dispatch "pane.focus.left";
+  dispatch "composer.toggle";
+  p "composer.open %d" (b01 !st.Tui_app.composer.Tui_sidebar.open_);
+  dispatch "session.child.first";
+  dispatch "session.parent";
+  dispatch "prompt.editor";
+  dispatch "app.toggle.diffwrap";
+  dispatch "app.toggle.diffwrap";
+  dispatch "session.toggle.scrollbar";
+  p "scrollbar %d" (b01 !st.Tui_app.screens.session_scrollbar);
+  dispatch "session.toggle.thinking";
+  dispatch "session.toggle.exploration_grouping";
+  dispatch "session.verbosity.cycle";
+  dispatch "session.verbosity.cycle";
+  dispatch "session.page.up";
+  p "offset %s" (iopt !st.Tui_app.transcript_offset);
+  dispatch "session.page.down";
+  p "offset %s" (iopt !st.Tui_app.transcript_offset);
+  dispatch "session.line.up";
+  p "offset %s" (iopt !st.Tui_app.transcript_offset);
+  dispatch "session.first";
+  p "offset %s" (iopt !st.Tui_app.transcript_offset);
+  dispatch "session.last";
+  p "offset %s" (iopt !st.Tui_app.transcript_offset);
+  dispatch "model.cycle_recent";
+  dispatch "agent.cycle";
+  dispatch "agent.cycle.reverse";
+  dispatch "variant.cycle";
+  dispatch "session.terminal";
+  dispatch "terminal.toggle";
+  dispatch "terminal.toggle";
+  dispatch "terminal.close";
+  dispatch "terminal.select";
+  dispatch "diff.open";
+  st := { !st with plugin_disabled = [ "opencode.diff" ] };
+  dispatch "diff.open";
+  dispatch "stats.open";
+  dispatch "plugins.list";
+  dispatch "session.queued_prompts";
+  dispatch "session.media.view";
+  dispatch "prompt.images.view";
+  dispatch "media.pip.toggle";
+  dispatch "media.pip.close";
+  dispatch "session.tab.close";
+  dispatch "session.tab.reopen";
+  p "case dispatch_queue";
+  st :=
+    { !st with
+      input =
+        Tui_input.create ~width:!st.Tui_app.input.Tui_input.width () };
+  dispatch "prompt.queue";
+  st :=
+    { !st with
+      input =
+        { !st.Tui_app.input with text = "exit"; cursor = 4 } };
+  dispatch "prompt.queue";
+  st :=
+    { !st with
+      input =
+        { !st.Tui_app.input with text = "/rename x"; cursor = 9 } };
+  dispatch "prompt.queue";
+  st :=
+    { !st with
+      input =
+        { !st.Tui_app.input with text = "queued prompt"; cursor = 13 } };
+  dispatch "prompt.queue";
+  p "running %d" (b01 (Tui_app.is_running !st));
+  st :=
+    { !st with
+      input =
+        { !st.Tui_app.input with text = "second queue"; cursor = 12 } };
+  dispatch "prompt.queue";
+  Tui_app.server_command_hook :=
+    (fun ~session_id:_ ~name:_ ~args:_ -> Some (Ok (Some "expanded text")));
+  st :=
+    { !st with
+      input =
+        { !st.Tui_app.input with text = "/custom arg"; cursor = 11 } };
+  dispatch "prompt.queue";
+  Tui_app.server_command_hook :=
+    (fun ~session_id:_ ~name:_ ~args:_ -> Some (Error "boom"));
+  st :=
+    { !st with
+      input =
+        { !st.Tui_app.input with text = "/custom arg"; cursor = 11 } };
+  dispatch "prompt.queue";
+  Tui_app.server_command_hook :=
+    (fun ~session_id:_ ~name:_ ~args:_ -> None);
+  p "case dispatch_slash";
+  let slash name =
+    let st2, act = Tui_app.dispatch_slash !st name in
+    st := st2;
+    p "effect %s" (effect_name act);
+    dump_dispatch ()
+  in
+  slash "rename";
+  slash "login";
+  slash "nosuchcmd";
+  p "case dispatch_new";
+  dispatch "session.new";
+  dispatch "session.aside";
+  p "case change_setting";
+  let setting_index id =
+    let rec go i = function
+      | [] -> -1
+      | (s : Tui_dialogs.setting) :: rest ->
+          if Tui_dialogs.setting_id s = id then i else go (i + 1) rest
+    in
+    go 0 Tui_dialogs.settings
+  in
+  let change id direction =
+    st := Tui_app.open_dialog !st Tui_app.Settings;
+    let dialog =
+      { (snd (Option.get !st.Tui_app.dialog)) with
+        Tui_dialog.selected = 0;
+        filter = "" }
+    in
+    let items = Tui_dialog.visible_options dialog in
+    let rec find_sel i = function
+      | [] -> 0
+      | (it : Tui_dialog.item) :: rest ->
+          if it.Tui_dialog.value = string_of_int (setting_index id) then i
+          else find_sel (i + 1) rest
+    in
+    let dialog = { dialog with Tui_dialog.selected = find_sel 0 items } in
+    let st2, act = Tui_app.change_setting !st dialog direction in
+    st := st2;
+    p "effect %s" (effect_name act);
+    p "screens.thinking %d" (b01 !st.Tui_app.screens.session_thinking_show);
+    p "screens.tps %d" (b01 !st.Tui_app.screens.session_tps);
+    p "screens.verbosity %s" !st.Tui_app.screens.session_verbosity;
+    dump_dispatch ()
+  in
+  change "session.thinking" 1;
+  change "session.thinking" 1;
+  change "session.tps" 1;
+  change "session.verbosity" 1;
+  change "theme.name" 0;
+  change "tabs.scope" 1;
   p "case commit_staged_revert";
   let session = (Tui_app.tui !st).Tui.session in
   Session.add_message session (Message.user "first");
