@@ -1,21 +1,28 @@
 // Differential harness for ai_media_outcomes.
 @import "../src/ai_media_outcomes.sla"
 
+// P2 face58: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn h_push_jsone(v: &Vec<JsonE>, x: JsonE) { v.push(x); }
+
+
 fn esc(s: Str, _t: i64, _u: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            h_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92); out.push(92);
+            h_push_u8(&out, 92); h_push_u8(&out, 92);
         } else {
-            out.push(92); out.push(120);
+            h_push_u8(&out, 92); h_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -99,11 +106,11 @@ fn strs(items: Vec<Str>, _t: i64, _u: i64) -> Str {
 fn ev_list(a: string, b: string, c: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
     let av: Str = amo_lit(a);
-    if av.len != 0 { v.push(av); };
+    if av.len != 0 { h_push_str(&v, av); };
     let bv: Str = amo_lit(b);
-    if bv.len != 0 { v.push(bv); };
+    if bv.len != 0 { h_push_str(&v, bv); };
     let cv: Str = amo_lit(c);
-    if cv.len != 0 { v.push(cv); };
+    if cv.len != 0 { h_push_str(&v, cv); };
     return v;
 }
 
@@ -123,11 +130,11 @@ fn collect_case(label: string, modality: string, events: Vec<Str>) {
 
 fn payloads_case(label: string, body: Str) {
     let sizes: Vec<i64> = Vec::new();
-    sizes.push(1);
-    sizes.push(2);
-    sizes.push(3);
-    sizes.push(7);
-    sizes.push(1000);
+    h_push_i64(&sizes, 1);
+    h_push_i64(&sizes, 2);
+    h_push_i64(&sizes, 3);
+    h_push_i64(&sizes, 7);
+    h_push_i64(&sizes, 1000);
     let out: Str = amo_lit("");
     let i: i64 = 0;
     while i < len(sizes) {
@@ -181,8 +188,8 @@ fn main_checkpoint_cases() {
     line(amo_lit("checkpoint_empty"), opt_canon(amo_compaction_checkpoint(j("{\"output\":[]}")), 0));
     line(amo_lit("checkpoint_none"), opt_canon(amo_compaction_checkpoint(j("{}")), 0));
     let items: Vec<JsonE> = Vec::new();
-    items.push(j("{\"a\":1}"));
-    items.push(j("{\"b\":2}"));
+    h_push_jsone(&items, j("{\"a\":1}"));
+    h_push_jsone(&items, j("{\"b\":2}"));
     line(amo_lit("replay"), canon_arr(amo_replay_input(j("{\"type\":\"compaction\"}"), items), 0, 0));
     line(amo_lit("tool_result"), canon(amo_tool_result_item(amo_lit("call_1"), amo_lit("done")), 0));
 
@@ -263,7 +270,7 @@ fn main_image_cases() {
 
 fn bom_body() -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(239); v.push(187); v.push(191);
+    h_push_u8(&v, 239); h_push_u8(&v, 187); h_push_u8(&v, 191);
     return str_cat(str_from_vec(v), amo_lit("data: a\n\n"));
 }
 
@@ -325,9 +332,9 @@ fn trans_case(label: string, route: string, events: Vec<JsonE>) {
 
 fn evs(a: string, b: string, c: string) -> Vec<JsonE> {
     let v: Vec<JsonE> = Vec::new();
-    if amo_lit(format("{}", a)).len != 0 { v.push(j(a)); };
-    if amo_lit(format("{}", b)).len != 0 { v.push(j(b)); };
-    if amo_lit(format("{}", c)).len != 0 { v.push(j(c)); };
+    if amo_lit(format("{}", a)).len != 0 { h_push_jsone(&v, j(a)); };
+    if amo_lit(format("{}", b)).len != 0 { h_push_jsone(&v, j(b)); };
+    if amo_lit(format("{}", c)).len != 0 { h_push_jsone(&v, j(c)); };
     return v;
 }
 

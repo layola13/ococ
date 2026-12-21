@@ -20,6 +20,13 @@
 @import "../../json/src/json.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 
+// P2 face58: shared push helpers (volume convergence).
+fn amo_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn amo_push_jsonepair(v: &Vec<JsonEPair>, x: JsonEPair) { v.push(x); }
+fn amo_push_jsone(v: &Vec<JsonE>, x: JsonE) { v.push(x); }
+fn amo_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+
+
 fn amo_lit(s: string) -> Str { return str_from_string(s); }
 
 // ---------- JSON parsers (local, G14) ----------
@@ -76,19 +83,19 @@ fn amo_skip_ws(input: Str, pos: u64, jsonc: bool) -> AmoParse {
 
 fn amo_utf8_encode(out: Vec<u8>, code: i64) -> Vec<u8> {
     if code < 128 {
-        out.push(code as u8);
+        amo_push_u8(&out, code as u8);
     } else if code < 2048 {
-        out.push((192 | (code >> 6)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        amo_push_u8(&out, (192 | (code >> 6)) as u8);
+        amo_push_u8(&out, (128 | (code & 63)) as u8);
     } else if code < 65536 {
-        out.push((224 | (code >> 12)) as u8);
-        out.push((128 | ((code >> 6) & 63)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        amo_push_u8(&out, (224 | (code >> 12)) as u8);
+        amo_push_u8(&out, (128 | ((code >> 6) & 63)) as u8);
+        amo_push_u8(&out, (128 | (code & 63)) as u8);
     } else {
-        out.push((240 | (code >> 18)) as u8);
-        out.push((128 | ((code >> 12) & 63)) as u8);
-        out.push((128 | ((code >> 6) & 63)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        amo_push_u8(&out, (240 | (code >> 18)) as u8);
+        amo_push_u8(&out, (128 | ((code >> 12) & 63)) as u8);
+        amo_push_u8(&out, (128 | ((code >> 6) & 63)) as u8);
+        amo_push_u8(&out, (128 | (code & 63)) as u8);
     };
     return out;
 }
@@ -117,13 +124,13 @@ fn amo_i64_s(n: i64) -> Str {
     let t: u64 = if neg { (0 - n) as u64 } else { n as u64 };
     let v: Vec<u8> = Vec::new();
     while t > 0 {
-        v.push((48 + (t % 10)) as u8);
+        amo_push_u8(&v, (48 + (t % 10)) as u8);
         t = t / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45); };
+    if neg { amo_push_u8(&out, 45); };
     let i: i64 = len(v) - 1;
-    while i >= 0 { out.push(v[i]); i = i - 1; };
+    while i >= 0 { amo_push_u8(&out, v[i]); i = i - 1; };
     return str_from_vec(out);
 }
 
@@ -177,14 +184,14 @@ fn amo_escape_step(input: Str, p0: u64, out0: Vec<u8>, jsonc: bool) -> AmoStrSta
     let e: i64 = amo_at(input, p0 + 1);
     if e < 0 { return AmoStrState { out: out, pos: p0, ok: false }; };
     let p: u64 = p0 + 2;
-    if e == 34 { out.push(34); }
-    else if e == 92 { out.push(92); }
-    else if e == 47 { out.push(47); }
-    else if e == 98 { out.push(8); }
-    else if e == 102 { out.push(12); }
-    else if e == 110 { out.push(10); }
-    else if e == 114 { out.push(13); }
-    else if e == 116 { out.push(9); }
+    if e == 34 { amo_push_u8(&out, 34); }
+    else if e == 92 { amo_push_u8(&out, 92); }
+    else if e == 47 { amo_push_u8(&out, 47); }
+    else if e == 98 { amo_push_u8(&out, 8); }
+    else if e == 102 { amo_push_u8(&out, 12); }
+    else if e == 110 { amo_push_u8(&out, 10); }
+    else if e == 114 { amo_push_u8(&out, 13); }
+    else if e == 116 { amo_push_u8(&out, 9); }
     else if e == 117 { return amo_unicode_step(input, p, out, jsonc); }
     else { return AmoStrState { out: out, pos: p, ok: false }; };
     return AmoStrState { out: out, pos: p, ok: true };
@@ -208,7 +215,7 @@ fn amo_parse_string(input: Str, pos: u64, jsonc: bool) -> AmoParse {
             p = st.pos;
         } else {
             if jsonc && b < 32 { return amo_fail(p); };
-            out.push(b as u8);
+            amo_push_u8(&out, b as u8);
             p = p + 1;
         };
     }
@@ -354,7 +361,7 @@ fn amo_dedup_fields(fields: Vec<JsonEPair>) -> Vec<JsonEPair> {
         if found >= 0 {
             out[found] = JsonEPair { key: out[found].key, value: fields[i].value };
         } else {
-            out.push(fields[i]);
+            amo_push_jsonepair(&out, fields[i]);
         };
         i = i + 1;
     }
@@ -385,10 +392,7 @@ fn amo_parse_value(input: Str, pos: u64, jsonc: bool, depth: i64) -> AmoParse {
     return amo_parse_scalar(input, p, jsonc, b);
 }
 
-fn amo_push_json(items: Vec<JsonE>, value: JsonE) -> Vec<JsonE> {
-    items.push(value);
-    return items;
-}
+fn amo_push_json(items: &Vec<JsonE>, value: JsonE) { items.push(value); }
 
 fn amo_array_sep(input: Str, p0: u64, jsonc: bool) -> AmoObjSep {
     // p0 just past an element. state: 0 = comma, continue;
@@ -412,7 +416,7 @@ fn amo_array_sep(input: Str, p0: u64, jsonc: bool) -> AmoObjSep {
 fn amo_array_loop(input: Str, p0: u64, jsonc: bool, depth: i64, items0: Vec<JsonE>) -> AmoParse {
     let v: AmoParse = amo_parse_value(input, p0, jsonc, depth + 1);
     if !v.ok { return v; };
-    let items: Vec<JsonE> = amo_push_json(items0, v.value);
+    let items: Vec<JsonE> = items0; amo_push_json(&items, v.value);
     let sep: AmoObjSep = amo_array_sep(input, v.pos, jsonc);
     if sep.state == 2 { return amo_fail(sep.pos); };
     if sep.state == 1 {
@@ -440,10 +444,7 @@ struct AmoFieldStep {
     ok: bool,
 }
 
-fn amo_push_pair(fields: Vec<JsonEPair>, key: Str, value: JsonE) -> Vec<JsonEPair> {
-    fields.push(JsonEPair { key: key, value: value });
-    return fields;
-}
+fn amo_push_pair(fields: &Vec<JsonEPair>, key: Str, value: JsonE) { fields.push(JsonEPair { key: key, value: value }); }
 
 fn amo_field_fail(pos: u64) -> AmoFieldStep {
     return AmoFieldStep { key: amo_lit(""), value: JsonE::Null, pos: pos, ok: false };
@@ -503,7 +504,7 @@ fn amo_object_sep(input: Str, p0: u64, jsonc: bool) -> AmoObjSep {
 fn amo_object_loop(input: Str, p0: u64, jsonc: bool, depth: i64, fields0: Vec<JsonEPair>) -> AmoParse {
     let step: AmoFieldStep = amo_object_field(input, p0, jsonc, depth);
     if !step.ok { return amo_fail(step.pos); };
-    let fields: Vec<JsonEPair> = amo_push_pair(fields0, step.key, step.value);
+    let fields: Vec<JsonEPair> = fields0; amo_push_pair(&fields, step.key, step.value);
     let sep: AmoObjSep = amo_object_sep(input, step.pos, jsonc);
     if sep.state == 2 { return amo_fail(sep.pos); };
     if sep.state == 1 { return amo_obj_ok(fields, sep.pos + 1, jsonc); };
@@ -719,7 +720,7 @@ fn amo_arr_items(v: &JsonE) -> Vec<JsonE> {
     if n < 0 { return out; };
     let i: i64 = 0;
     while i < n {
-        out = amo_push_json(out, amo_arr_at(v, i));
+        amo_push_json(&out, amo_arr_at(v, i));
         i = i + 1;
     }
     return out;
@@ -807,10 +808,10 @@ fn amo_compaction_checkpoint(body: JsonE) -> Option<JsonE> {
 
 fn amo_replay_input(checkpoint: JsonE, items: Vec<JsonE>) -> Vec<JsonE> {
     let out: Vec<JsonE> = Vec::new();
-    out.push(checkpoint);
+    amo_push_jsone(&out, checkpoint);
     let i: i64 = 0;
     while i < len(items) {
-        out.push(items[i]);
+        amo_push_jsone(&out, items[i]);
         i = i + 1;
     }
     return out;
@@ -818,23 +819,23 @@ fn amo_replay_input(checkpoint: JsonE, items: Vec<JsonE>) -> Vec<JsonE> {
 
 fn amo_tool_result_item(id: Str, output: Str) -> JsonE {
     let fields: Vec<JsonEPair> = Vec::new();
-    fields.push(JsonEPair { key: amo_lit("type"), value: JsonE::Text(amo_lit("function_call_output")) });
-    fields.push(JsonEPair { key: amo_lit("call_id"), value: JsonE::Text(id) });
-    fields.push(JsonEPair { key: amo_lit("output"), value: JsonE::Text(output) });
+    amo_push_jsonepair(&fields, JsonEPair { key: amo_lit("type"), value: JsonE::Text(amo_lit("function_call_output")) });
+    amo_push_jsonepair(&fields, JsonEPair { key: amo_lit("call_id"), value: JsonE::Text(id) });
+    amo_push_jsonepair(&fields, JsonEPair { key: amo_lit("output"), value: JsonE::Text(output) });
     return JsonE::Obj(fields);
 }
 
 fn amo_chunk_bytes(bytes: Str, size: i64) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     if size <= 0 {
-        out.push(bytes);
+        amo_push_str(&out, bytes);
         return out;
     };
     let offset: u64 = 0;
     while offset < bytes.len {
         let remaining: u64 = bytes.len - offset;
         let take: u64 = if (size as u64) < remaining { size as u64 } else { remaining };
-        out.push(str_sub(bytes, offset, take));
+        amo_push_str(&out, str_sub(bytes, offset, take));
         offset = offset + take;
     }
     return out;
@@ -989,7 +990,7 @@ fn amo_sse_payloads(body: Str, include_done: bool) -> AmoFrame {
                             && !str_equal(data, amo_lit(": keepalive"))
                             && (!str_equal(data, amo_lit("[DONE]")) || include_done);
                         if emit {
-                            payloads.push(data);
+                            amo_push_str(&payloads, data);
                             if amo_default_terminal(data) { stopped = true; };
                         };
                     };
@@ -1004,7 +1005,7 @@ fn amo_sse_payloads(body: Str, include_done: bool) -> AmoFrame {
                         if str_equal(line, amo_lit("data")) {
                             data_bytes = data_bytes + 1;
                             if data_bytes > 67108864 { framing_error = true; };
-                            data_lines.push(amo_lit(""));
+                            amo_push_str(&data_lines, amo_lit(""));
                         } else if str_equal(line, amo_lit("event")) {
                             event_name = amo_lit("");
                         };
@@ -1019,7 +1020,7 @@ fn amo_sse_payloads(body: Str, include_done: bool) -> AmoFrame {
                         if str_equal(field, amo_lit("data")) {
                             data_bytes = data_bytes + (value.len as i64) + 1;
                             if data_bytes > 67108864 { framing_error = true; };
-                            data_lines.push(value);
+                            amo_push_str(&data_lines, value);
                         } else if str_equal(field, amo_lit("event")) {
                             event_name = value;
                         };
@@ -1058,7 +1059,7 @@ fn amo_sse_events(body: Str) -> Vec<JsonE> {
     let i: i64 = 0;
     while i < len(frame.payloads) {
         match amo_parse_jsonc(frame.payloads[i]) {
-            Some(json) => { out.push(json); },
+            Some(json) => { amo_push_jsone(&out, json); },
             None => {}
         };
         i = i + 1;
@@ -1113,10 +1114,7 @@ struct AmoImageState {
     problem: Str,
 }
 
-fn amo_push_image(images: Vec<AmoImage>, b64: Str, format: Str) -> Vec<AmoImage> {
-    images.push(AmoImage { b64: b64, format: format });
-    return images;
-}
+fn amo_push_image(images: &Vec<AmoImage>, b64: Str, format: Str) { images.push(AmoImage { b64: b64, format: format }); }
 
 fn amo_image_completed(event: JsonE, st: AmoImageState) -> AmoImageState {
     match amo_string_field(amo_lit("b64_json"), &event) {
@@ -1125,7 +1123,7 @@ fn amo_image_completed(event: JsonE, st: AmoImageState) -> AmoImageState {
                 Some(f) => { f },
                 None => { amo_lit("png") }
             };
-            st.images = amo_push_image(st.images, b64, format);
+            amo_push_image(&st.images, b64, format);
             match amo_field(amo_lit("usage"), &event) {
                 Some(u) => { st.usage = Some(u); },
                 None => {}
@@ -1230,7 +1228,7 @@ fn amo_lowercase_str(x: Str, _t: i64) -> Str {
     let li: u64 = 0;
     while li < x.len {
         let lb: u8 = str_byte(x, li);
-        if lb >= 65 && lb <= 90 { out.push(lb + 32); } else { out.push(lb); };
+        if lb >= 65 && lb <= 90 { amo_push_u8(&out, lb + 32); } else { amo_push_u8(&out, lb); };
         li = li + 1;
     }
     return str_from_vec(out);
