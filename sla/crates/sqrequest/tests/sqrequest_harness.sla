@@ -8,6 +8,15 @@
 // string the algorithm passes.
 @import "../src/sqrequest.sla"
 
+// P2 face42: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_fsentry(v: &Vec<SqFsEntry>, x: SqFsEntry) { v.push(x); }
+fn h_push_direntry(v: &Vec<SqDirEntry>, x: SqDirEntry) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_header(v: &Vec<SqHeader>, x: SqHeader) { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+
+
 fn hs(s: string) -> Str {
     return sq_s(s);
 }
@@ -23,10 +32,10 @@ fn h_esc(s: Str) -> Str {
             out = str_cat(out, hs("\\\\"));
         } else {
             let u: Vec<u8> = Vec::new();
-            u.push(92 as u8);
-            u.push(120 as u8);
-            u.push(sq_hex_digit(b >> 4));
-            u.push(sq_hex_digit(b & 15));
+            h_push_u8(&u, 92 as u8);
+            h_push_u8(&u, 120 as u8);
+            h_push_u8(&u, sq_hex_digit(b >> 4));
+            h_push_u8(&u, sq_hex_digit(b & 15));
             out = str_cat(out, str_from_vec(u));
         };
         i = i + 1;
@@ -59,13 +68,13 @@ fn h_octal(v: i64) -> Str {
     let digits: Vec<u8> = Vec::new();
     let n: i64 = v;
     while n > 0 {
-        digits.push((48 + (n & 7)) as u8);
+        h_push_u8(&digits, (48 + (n & 7)) as u8);
         n = n >> 3;
     }
     let out: Vec<u8> = Vec::new();
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        h_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -73,18 +82,18 @@ fn h_octal(v: i64) -> Str {
 
 fn h_bytes3(a: i64, b: i64, c: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(a as u8);
-    v.push(b as u8);
-    v.push(c as u8);
+    h_push_u8(&v, a as u8);
+    h_push_u8(&v, b as u8);
+    h_push_u8(&v, c as u8);
     return str_from_vec(v);
 }
 
 fn h_bytes4(a: i64, b: i64, c: i64, d: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(a as u8);
-    v.push(b as u8);
-    v.push(c as u8);
-    v.push(d as u8);
+    h_push_u8(&v, a as u8);
+    h_push_u8(&v, b as u8);
+    h_push_u8(&v, c as u8);
+    h_push_u8(&v, d as u8);
     return str_from_vec(v);
 }
 
@@ -121,24 +130,24 @@ fn h_state() -> SqState {
 }
 
 fn h_add_file(st: SqState, path: Str, kind: i64, perm: i64, chmod_fails: bool) -> SqState {
-    st.files.push(SqFsEntry { path: path, kind: kind, perm: perm, chmod_fails: chmod_fails });
+    h_push_fsentry(&st.files, SqFsEntry { path: path, kind: kind, perm: perm, chmod_fails: chmod_fails });
     return st;
 }
 
 fn h_add_dir(st: SqState, dir: Str, entries: Vec<Str>) -> SqState {
-    st.dirs.push(SqDirEntry { dir: dir, has_listing: true, entries: entries });
+    h_push_direntry(&st.dirs, SqDirEntry { dir: dir, has_listing: true, entries: entries });
     return st;
 }
 
 fn h_w_dir(st: SqState, extra: Vec<Str>) -> SqState {
     let es: Vec<Str> = Vec::new();
-    es.push(hs("oracle"));
-    es.push(hs("fix"));
-    es.push(hs("cwd"));
-    es.push(hs("xdg"));
+    h_push_str(&es, hs("oracle"));
+    h_push_str(&es, hs("fix"));
+    h_push_str(&es, hs("cwd"));
+    h_push_str(&es, hs("xdg"));
     let i: i64 = 0;
     while i < len(extra) {
-        es.push(extra[i]);
+        h_push_str(&es, extra[i]);
         i = i + 1;
     }
     return h_add_dir(st, hs("/w"), es);
@@ -201,7 +210,7 @@ fn h_remove_fact(st: SqState, path: Str) -> SqState {
     let i: i64 = 0;
     while i < len(st.files) {
         if !str_equal(st.files[i].path, path) {
-            kept.push(st.files[i]);
+            h_push_fsentry(&kept, st.files[i]);
         };
         i = i + 1;
     }
@@ -214,7 +223,7 @@ fn h_remove_fact(st: SqState, path: Str) -> SqState {
         let j: i64 = 0;
         while j < len(st.dirs[di].entries) {
             if !str_equal(st.dirs[di].entries[j], base) {
-                kept_e.push(st.dirs[di].entries[j]);
+                h_push_str(&kept_e, st.dirs[di].entries[j]);
             };
             j = j + 1;
         }
@@ -487,12 +496,12 @@ fn h_path_helpers() {
     h_dirname_case(hs("../occ"));
     h_dirname_case(hs("a/b/c"));
     let rels: Vec<Str> = Vec::new();
-    rels.push(hs(""));
-    rels.push(hs("/"));
-    rels.push(hs("a"));
-    rels.push(hs("/a"));
-    rels.push(hs("./a"));
-    rels.push(hs("../a"));
+    h_push_str(&rels, hs(""));
+    h_push_str(&rels, hs("/"));
+    h_push_str(&rels, hs("a"));
+    h_push_str(&rels, hs("/a"));
+    h_push_str(&rels, hs("./a"));
+    h_push_str(&rels, hs("../a"));
     let i: i64 = 0;
     while i < len(rels) {
         let out: Str = str_cat(hs("isrel|"), h_esc(rels[i]));
@@ -573,21 +582,21 @@ fn h_cands() {
     let d0: Vec<Str> = Vec::new();
     h_cands_case(hs("c1"), d0);
     let d1: Vec<Str> = Vec::new();
-    d1.push(hs("/a"));
+    h_push_str(&d1, hs("/a"));
     h_cands_case(hs("c2"), d1);
     let d2: Vec<Str> = Vec::new();
-    d2.push(hs("/a"));
-    d2.push(hs("/b/"));
+    h_push_str(&d2, hs("/a"));
+    h_push_str(&d2, hs("/b/"));
     h_cands_case(hs("c3"), d2);
     let d3: Vec<Str> = Vec::new();
-    d3.push(hs("."));
+    h_push_str(&d3, hs("."));
     h_cands_case(hs("c4"), d3);
 }
 
 fn h_str_vec2(a: Str, b: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(a);
-    v.push(b);
+    h_push_str(&v, a);
+    h_push_str(&v, b);
     return v;
 }
 
@@ -603,10 +612,10 @@ fn h_missmsgs() {
     h_missmsg_case(hs("m2"), h_str_vec2(hs("/a/sqrequest"), hs("/b/sqrequest")), e, e);
     h_missmsg_case(hs("m3"), e, h_str_vec2(hs("/p1"), hs(".")), e);
     let n1: Vec<Str> = Vec::new();
-    n1.push(hs("/x/sqrequest"));
+    h_push_str(&n1, hs("/x/sqrequest"));
     h_missmsg_case(hs("m4"), e, e, n1);
     let s1: Vec<Str> = Vec::new();
-    s1.push(hs("/a/sqrequest"));
+    h_push_str(&s1, hs("/a/sqrequest"));
     h_missmsg_case(hs("m5"), s1, h_str_vec2(hs("/p1"), hs("/p2")), h_str_vec2(hs("/n1"), hs("/n2")));
     h_line(str_cat(hs("engname|sq|"), sq_engine_name(SqEngine::SqEngineSqrequest(hs("/x/y")))));
     h_line(str_cat(hs("engname|curl|"), sq_engine_name(SqEngine::SqEngineCurl)));
@@ -647,18 +656,18 @@ fn h_hjsons() {
     let h1: Vec<SqHeader> = Vec::new();
     h_hjson_case(hs("h1"), h1);
     let h2: Vec<SqHeader> = Vec::new();
-    h2.push(h_header(hs("a"), hs("")));
+    h_push_header(&h2, h_header(hs("a"), hs("")));
     h_hjson_case(hs("h2"), h2);
     let h3: Vec<SqHeader> = Vec::new();
-    h3.push(h_header(hs("a"), hs("b")));
-    h3.push(h_header(hs("c"), hs("")));
-    h3.push(h_header(hs("d"), hs("e")));
+    h_push_header(&h3, h_header(hs("a"), hs("b")));
+    h_push_header(&h3, h_header(hs("c"), hs("")));
+    h_push_header(&h3, h_header(hs("d"), hs("e")));
     h_hjson_case(hs("h3"), h3);
     let h4: Vec<SqHeader> = Vec::new();
-    h4.push(h_header(hs("x\"y"), hs("v\\1")));
+    h_push_header(&h4, h_header(hs("x\"y"), hs("v\\1")));
     h_hjson_case(hs("h4"), h4);
     let h5: Vec<SqHeader> = Vec::new();
-    h5.push(h_header(hs(""), hs("v")));
+    h_push_header(&h5, h_header(hs(""), hs("v")));
     h_hjson_case(hs("h5"), h5);
 }
 
@@ -670,25 +679,25 @@ fn h_rframe_case(tag: Str, id: i64, url: Str, method: Str, headers: Vec<SqHeader
 
 fn h_rframes() {
     let h1: Vec<SqHeader> = Vec::new();
-    h1.push(h_header(hs("accept"), hs("text/html")));
-    h1.push(h_header(hs("x-empty"), hs("")));
+    h_push_header(&h1, h_header(hs("accept"), hs("text/html")));
+    h_push_header(&h1, h_header(hs("x-empty"), hs("")));
     h_rframe_case(hs("r1"), 1, hs("https://example.com/x?q=1"), hs("GET"), h1, hs(""));
     let h0: Vec<SqHeader> = Vec::new();
     h_rframe_case(hs("r2"), 0, hs("https://a.b/\"q\""), hs("POST"), h0, hs("hello\nworld"));
     let h3: Vec<SqHeader> = Vec::new();
-    h3.push(h_header(hs("a"), hs("b")));
-    h3.push(h_header(hs("a"), hs("c")));
+    h_push_header(&h3, h_header(hs("a"), hs("b")));
+    h_push_header(&h3, h_header(hs("a"), hs("c")));
     h_rframe_case(hs("r3"), -3, hs(""), hs(""), h3, h_bytes3(0, 255, 65));
     let h4: Vec<SqHeader> = Vec::new();
-    h4.push(h_header(hs("x\ty"), hs("v\n1")));
+    h_push_header(&h4, h_header(hs("x\ty"), hs("v\n1")));
     h_rframe_case(hs("r4"), 4611686018427387903, str_cat(hs("https://e/"), h_bytes3(195, 169, 47)), hs("PUT"), h4, hs("x"));
     let h5: Vec<SqHeader> = Vec::new();
-    h5.push(h_header(hs("only-empty"), hs("")));
+    h_push_header(&h5, h_header(hs("only-empty"), hs("")));
     h_rframe_case(hs("r5"), 42, hs("u"), hs("DELETE"), h5, hs(""));
     let ids: Vec<i64> = Vec::new();
-    ids.push(0);
-    ids.push(7);
-    ids.push(-1);
+    h_push_i64(&ids, 0);
+    h_push_i64(&ids, 7);
+    h_push_i64(&ids, -1);
     let i: i64 = 0;
     while i < len(ids) {
         let out: Str = str_cat(hs("cframe|"), sq_i64_str(ids[i]));
@@ -800,46 +809,46 @@ fn h_intopt_case(v: Str) {
 
 fn h_intopts() {
     let cases: Vec<Str> = Vec::new();
-    cases.push(hs("0"));
-    cases.push(hs("+5"));
-    cases.push(hs("-5"));
-    cases.push(hs(" 5"));
-    cases.push(hs("5 "));
-    cases.push(hs("0x1f"));
-    cases.push(hs("0X1F"));
-    cases.push(hs("0o17"));
-    cases.push(hs("0b101"));
-    cases.push(hs("1_000"));
-    cases.push(hs("1_"));
-    cases.push(hs("_1"));
-    cases.push(hs("0x_1f"));
-    cases.push(hs("0x1_f"));
-    cases.push(hs("4611686018427387903"));
-    cases.push(hs("4611686018427387904"));
-    cases.push(hs("-4611686018427387904"));
-    cases.push(hs("-4611686018427387905"));
-    cases.push(hs("0x3fffffffffffffff"));
-    cases.push(hs("0x4000000000000000"));
-    cases.push(hs("0x7fffffffffffffff"));
-    cases.push(hs("-0x7fffffffffffffff"));
-    cases.push(hs("0x8000000000000000"));
-    cases.push(hs("0xffffffffffffffff"));
-    cases.push(hs("00"));
-    cases.push(hs("0x"));
-    cases.push(hs("+0x10"));
-    cases.push(hs("-0b1"));
-    cases.push(hs("1e3"));
-    cases.push(hs("5.0"));
-    cases.push(hs(""));
-    cases.push(hs("+"));
-    cases.push(hs("0o8"));
-    cases.push(hs("0b2"));
-    cases.push(hs("1__2"));
-    cases.push(hs("-0"));
-    cases.push(hs("9223372036854775807"));
-    cases.push(hs("-0x4000000000000001"));
-    cases.push(hs("0o777777777777777777777"));
-    cases.push(hs("00000000000000000000000001"));
+    h_push_str(&cases, hs("0"));
+    h_push_str(&cases, hs("+5"));
+    h_push_str(&cases, hs("-5"));
+    h_push_str(&cases, hs(" 5"));
+    h_push_str(&cases, hs("5 "));
+    h_push_str(&cases, hs("0x1f"));
+    h_push_str(&cases, hs("0X1F"));
+    h_push_str(&cases, hs("0o17"));
+    h_push_str(&cases, hs("0b101"));
+    h_push_str(&cases, hs("1_000"));
+    h_push_str(&cases, hs("1_"));
+    h_push_str(&cases, hs("_1"));
+    h_push_str(&cases, hs("0x_1f"));
+    h_push_str(&cases, hs("0x1_f"));
+    h_push_str(&cases, hs("4611686018427387903"));
+    h_push_str(&cases, hs("4611686018427387904"));
+    h_push_str(&cases, hs("-4611686018427387904"));
+    h_push_str(&cases, hs("-4611686018427387905"));
+    h_push_str(&cases, hs("0x3fffffffffffffff"));
+    h_push_str(&cases, hs("0x4000000000000000"));
+    h_push_str(&cases, hs("0x7fffffffffffffff"));
+    h_push_str(&cases, hs("-0x7fffffffffffffff"));
+    h_push_str(&cases, hs("0x8000000000000000"));
+    h_push_str(&cases, hs("0xffffffffffffffff"));
+    h_push_str(&cases, hs("00"));
+    h_push_str(&cases, hs("0x"));
+    h_push_str(&cases, hs("+0x10"));
+    h_push_str(&cases, hs("-0b1"));
+    h_push_str(&cases, hs("1e3"));
+    h_push_str(&cases, hs("5.0"));
+    h_push_str(&cases, hs(""));
+    h_push_str(&cases, hs("+"));
+    h_push_str(&cases, hs("0o8"));
+    h_push_str(&cases, hs("0b2"));
+    h_push_str(&cases, hs("1__2"));
+    h_push_str(&cases, hs("-0"));
+    h_push_str(&cases, hs("9223372036854775807"));
+    h_push_str(&cases, hs("-0x4000000000000001"));
+    h_push_str(&cases, hs("0o777777777777777777777"));
+    h_push_str(&cases, hs("00000000000000000000000001"));
     let i: i64 = 0;
     while i < len(cases) {
         h_intopt_case(cases[i]);
@@ -931,13 +940,13 @@ fn h_dir_state_a(st: SqState) -> SqState {
     st = h_add_dir(st, hs("/w/fix/unit/d_empty"), e0);
     st = h_add_file(st, hs("/w/fix/unit/d_hit/sqrequest"), 1, 493, false);
     let e1: Vec<Str> = Vec::new();
-    e1.push(hs("sqrequest"));
+    h_push_str(&e1, hs("sqrequest"));
     st = h_add_dir(st, hs("/w/fix/unit/d_hit"), e1);
     st = h_add_file(st, hs("/w/fix/unit/d_order/sqrequest-linux-x64"), 1, 420, false);
     st = h_add_file(st, hs("/w/fix/unit/d_order/sqrequest-zzz"), 1, 493, false);
     let e2: Vec<Str> = Vec::new();
-    e2.push(hs("sqrequest-zzz"));
-    e2.push(hs("sqrequest-linux-x64"));
+    h_push_str(&e2, hs("sqrequest-zzz"));
+    h_push_str(&e2, hs("sqrequest-linux-x64"));
     st = h_add_dir(st, hs("/w/fix/unit/d_order"), e2);
     return st;
 }
@@ -947,13 +956,13 @@ fn h_dir_state_a2(st: SqState) -> SqState {
     st = h_add_file(st, hs("/w/fix/unit/d_sweep/sqrequest-bbb"), 1, 493, false);
     st = h_add_file(st, hs("/w/fix/unit/d_sweep/sqrequest-ccc"), 1, 493, false);
     let e3: Vec<Str> = Vec::new();
-    e3.push(hs("sqrequest-ccc"));
-    e3.push(hs("sqrequest-aaa"));
-    e3.push(hs("sqrequest-bbb"));
+    h_push_str(&e3, hs("sqrequest-ccc"));
+    h_push_str(&e3, hs("sqrequest-aaa"));
+    h_push_str(&e3, hs("sqrequest-bbb"));
     st = h_add_dir(st, hs("/w/fix/unit/d_sweep"), e3);
     st = h_add_file(st, hs("/w/fix/unit/d_exe/sqrequest.exe"), 1, 493, false);
     let e4: Vec<Str> = Vec::new();
-    e4.push(hs("sqrequest.exe"));
+    h_push_str(&e4, hs("sqrequest.exe"));
     st = h_add_dir(st, hs("/w/fix/unit/d_exe"), e4);
     return st;
 }
@@ -962,8 +971,8 @@ fn h_dir_state_a3(st: SqState) -> SqState {
     st = h_add_file(st, hs("/w/fix/unit/d_namedir/sqrequest"), 2, 493, false);
     st = h_add_file(st, hs("/w/fix/unit/d_namedir/sqrequest-linux-arm64"), 1, 493, false);
     let e5: Vec<Str> = Vec::new();
-    e5.push(hs("sqrequest"));
-    e5.push(hs("sqrequest-linux-arm64"));
+    h_push_str(&e5, hs("sqrequest"));
+    h_push_str(&e5, hs("sqrequest-linux-arm64"));
     st = h_add_dir(st, hs("/w/fix/unit/d_namedir"), e5);
     return st;
 }
@@ -971,17 +980,17 @@ fn h_dir_state_a3(st: SqState) -> SqState {
 fn h_dir_state_b(st: SqState) -> SqState {
     st = h_add_file(st, hs("/w/fix/unit/d_dash/sqrequest-"), 1, 493, false);
     let e6: Vec<Str> = Vec::new();
-    e6.push(hs("sqrequest-"));
+    h_push_str(&e6, hs("sqrequest-"));
     st = h_add_dir(st, hs("/w/fix/unit/d_dash"), e6);
     st = h_add_file(st, hs("/w/fix/unit/d_nexonly/sqrequest"), 1, 420, false);
     let e7: Vec<Str> = Vec::new();
-    e7.push(hs("sqrequest"));
+    h_push_str(&e7, hs("sqrequest"));
     st = h_add_dir(st, hs("/w/fix/unit/d_nexonly"), e7);
     st = h_add_file(st, hs("/w/fix/unit/d_nexsweep/sqrequest-zzz"), 1, 420, false);
     st = h_add_file(st, hs("/w/fix/unit/d_nexsweep/sqrequest-aaa"), 1, 384, false);
     let e8: Vec<Str> = Vec::new();
-    e8.push(hs("sqrequest-zzz"));
-    e8.push(hs("sqrequest-aaa"));
+    h_push_str(&e8, hs("sqrequest-zzz"));
+    h_push_str(&e8, hs("sqrequest-aaa"));
     st = h_add_dir(st, hs("/w/fix/unit/d_nexsweep"), e8);
     return st;
 }
@@ -991,16 +1000,16 @@ fn h_dir_state_c(st: SqState) -> SqState {
     st = h_add_file(st, hs("/w/fix/unit/d_armfirst/sqrequest-linux-arm64"), 1, 493, false);
     st = h_add_file(st, hs("/w/fix/unit/d_armfirst/sqrequest-linux-x64"), 1, 493, false);
     let e9: Vec<Str> = Vec::new();
-    e9.push(hs("sqrequest-linux-arm64"));
-    e9.push(hs("sqrequest-linux-x64"));
+    h_push_str(&e9, hs("sqrequest-linux-arm64"));
+    h_push_str(&e9, hs("sqrequest-linux-x64"));
     st = h_add_dir(st, hs("/w/fix/unit/d_armfirst"), e9);
     st = h_add_file(st, hs("/w/fix/unit/p1/sqrequest-aaa"), 1, 493, false);
     let e10: Vec<Str> = Vec::new();
-    e10.push(hs("sqrequest-aaa"));
+    h_push_str(&e10, hs("sqrequest-aaa"));
     st = h_add_dir(st, hs("/w/fix/unit/p1"), e10);
     st = h_add_file(st, hs("/w/fix/unit/p2/sqrequest"), 1, 493, false);
     let e11: Vec<Str> = Vec::new();
-    e11.push(hs("sqrequest"));
+    h_push_str(&e11, hs("sqrequest"));
     st = h_add_dir(st, hs("/w/fix/unit/p2"), e11);
     return st;
 }
@@ -1009,7 +1018,7 @@ fn h_dir_state() -> SqState {
     let st: SqState = h_dir_state_c(h_dir_state_b(h_dir_state_a3(h_dir_state_a2(h_dir_state_a(h_state())))));
     st = h_add_file(st, hs("./sqrequest"), 1, 493, false);
     let e12: Vec<Str> = Vec::new();
-    e12.push(hs("sqrequest"));
+    h_push_str(&e12, hs("sqrequest"));
     st = h_dot_dir(st, e12);
     return st;
 }
@@ -1063,7 +1072,7 @@ fn h_dir_units_c(st: SqState) -> SqState {
     st = h_findpath_case(st, hs("fp6"), true, hs("/w/fix/unit/d_missing:/w/fix/unit/p2"));
     st = h_add_file(st, hs("relbin/sqrequest"), 1, 493, false);
     let e13: Vec<Str> = Vec::new();
-    e13.push(hs("sqrequest"));
+    h_push_str(&e13, hs("sqrequest"));
     st = h_add_dir(st, hs("relbin"), e13);
     st = h_findpath_case(st, hs("fp7"), true, hs("relbin"));
     st = h_findpath_case(st, hs("fp8"), true, hs("/w/fix/unit/d_file:/w/fix/unit/p2"));
@@ -1128,7 +1137,7 @@ fn h_scen_c1() {
 fn h_scen_c2() {
     let st: SqState = h_state();
     let extra: Vec<Str> = Vec::new();
-    extra.push(hs("sqrequest"));
+    h_push_str(&extra, hs("sqrequest"));
     st = h_w_dir(st, extra);
     st = h_add_file(st, hs("/w/sqrequest"), 1, 493, false);
     st = h_set_path(st, hs("/w/fix/p1"));
@@ -1141,7 +1150,7 @@ fn h_scen_c2() {
 fn h_scen_c3() {
     let st: SqState = h_state();
     let extra: Vec<Str> = Vec::new();
-    extra.push(hs("sqrequest-linux-x64"));
+    h_push_str(&extra, hs("sqrequest-linux-x64"));
     st = h_w_dir(st, extra);
     st = h_add_file(st, hs("/w/sqrequest-linux-x64"), 1, 420, false);
     st = h_set_path(st, hs("/w/fix/p1"));
@@ -1157,11 +1166,11 @@ fn h_scen_c4() {
     let st: SqState = h_scen_base();
     st = h_add_file(st, hs("/w/fix/p1/sqrequest-aaa"), 1, 493, false);
     let e1: Vec<Str> = Vec::new();
-    e1.push(hs("sqrequest-aaa"));
+    h_push_str(&e1, hs("sqrequest-aaa"));
     st = h_add_dir(st, hs("/w/fix/p1"), e1);
     st = h_add_file(st, hs("/w/fix/p2/sqrequest"), 1, 493, false);
     let e2: Vec<Str> = Vec::new();
-    e2.push(hs("sqrequest"));
+    h_push_str(&e2, hs("sqrequest"));
     st = h_add_dir(st, hs("/w/fix/p2"), e2);
     st = h_set_path(st, hs("/w/fix/p1:/w/fix/p2"));
     st = h_print_find(sq_find(st));
@@ -1176,10 +1185,10 @@ fn h_scen_c5() {
     st = h_w_dir(st, e0);
     st = h_add_file(st, hs("./sqrequest"), 1, 493, false);
     let e1: Vec<Str> = Vec::new();
-    e1.push(hs("sqrequest"));
+    h_push_str(&e1, hs("sqrequest"));
     st = h_dot_dir(st, e1);
     let e2: Vec<Str> = Vec::new();
-    e2.push(hs("sqrequest"));
+    h_push_str(&e2, hs("sqrequest"));
     st = h_cwd_dir(st, e2);
     let e3: Vec<Str> = Vec::new();
     st = h_add_dir(st, hs("/w/fix/p1"), e3);
@@ -1191,7 +1200,7 @@ fn h_scen_c5() {
 fn h_scen_c6() {
     let st: SqState = h_state();
     let extra: Vec<Str> = Vec::new();
-    extra.push(hs("sqrequest"));
+    h_push_str(&extra, hs("sqrequest"));
     st = h_w_dir(st, extra);
     st = h_add_file(st, hs("/w/sqrequest"), 1, 493, false);
     st = h_add_file(st, hs("/w/fix/env/sq"), 1, 493, false);
@@ -1216,7 +1225,7 @@ fn h_scen_c7() {
 fn h_scen_c8() {
     let st: SqState = h_state();
     let extra: Vec<Str> = Vec::new();
-    extra.push(hs("sqrequest"));
+    h_push_str(&extra, hs("sqrequest"));
     st = h_w_dir(st, extra);
     st = h_add_file(st, hs("/w/sqrequest"), 1, 493, false);
     st = h_set_sq(st, hs("/w/fix/nope/sq"));
@@ -1251,7 +1260,7 @@ fn h_scen_c11() {
     let st: SqState = h_scen_base();
     st = h_add_file(st, hs("/w/fix/p1/sqrequest"), 1, 420, false);
     let e1: Vec<Str> = Vec::new();
-    e1.push(hs("sqrequest"));
+    h_push_str(&e1, hs("sqrequest"));
     st = h_add_dir(st, hs("/w/fix/p1"), e1);
     st = h_set_path(st, hs("/w/fix/p1"));
     st = h_print_find(sq_find(st));
@@ -1262,12 +1271,12 @@ fn h_scen_c11() {
 fn h_scen_c12() {
     let st: SqState = h_state();
     let extra: Vec<Str> = Vec::new();
-    extra.push(hs("sqrequest-linux-x64"));
+    h_push_str(&extra, hs("sqrequest-linux-x64"));
     st = h_w_dir(st, extra);
     st = h_add_file(st, hs("/w/sqrequest-linux-x64"), 1, 420, false);
     st = h_add_file(st, hs("/w/fix/p1/sqrequest"), 1, 493, false);
     let e1: Vec<Str> = Vec::new();
-    e1.push(hs("sqrequest"));
+    h_push_str(&e1, hs("sqrequest"));
     st = h_add_dir(st, hs("/w/fix/p1"), e1);
     st = h_set_path(st, hs("/w/fix/p1"));
     st = h_print_find(sq_find(st));
@@ -1278,7 +1287,7 @@ fn h_scen_c12() {
 fn h_scen_c13_a() -> SqState {
     let st: SqState = h_state();
     let extra: Vec<Str> = Vec::new();
-    extra.push(hs("sqrequest"));
+    h_push_str(&extra, hs("sqrequest"));
     st = h_w_dir(st, extra);
     st = h_add_file(st, hs("/w/sqrequest"), 1, 493, false);
     st = h_set_path(st, hs("/w/fix/p1"));
@@ -1329,7 +1338,7 @@ fn h_scen_c14() {
 fn h_scen_c15_a() -> SqState {
     let st: SqState = h_state();
     let extra: Vec<Str> = Vec::new();
-    extra.push(hs("sqrequest"));
+    h_push_str(&extra, hs("sqrequest"));
     st = h_w_dir(st, extra);
     st = h_add_file(st, hs("/w/sqrequest"), 1, 493, false);
     st = h_set_path(st, hs("/w/fix/p1"));
@@ -1369,7 +1378,7 @@ fn h_scen_c17() {
     let st: SqState = h_scen_base();
     st = h_add_file(st, hs("/w/fix/p1/sqrequest-zzz"), 2, 493, false);
     let e1: Vec<Str> = Vec::new();
-    e1.push(hs("sqrequest-zzz"));
+    h_push_str(&e1, hs("sqrequest-zzz"));
     st = h_add_dir(st, hs("/w/fix/p1"), e1);
     st = h_set_path(st, hs("/w/fix/p1"));
     st = h_set_debug(st, true);
@@ -1383,7 +1392,7 @@ fn h_scen_c17b() {
     st = h_add_file(st, hs("/proc/self/cmdline"), 1, 292, true);
     st = h_add_file(st, hs("/w/fix/p1/sqrequest-zzz"), 2, 493, false);
     let e1: Vec<Str> = Vec::new();
-    e1.push(hs("sqrequest-zzz"));
+    h_push_str(&e1, hs("sqrequest-zzz"));
     st = h_add_dir(st, hs("/w/fix/p1"), e1);
     st = h_set_sq(st, hs("/proc/self/cmdline"));
     st = h_set_path(st, hs("/w/fix/p1"));
@@ -1397,8 +1406,8 @@ fn h_scen_c17b() {
 fn h_scen_c18() {
     let st: SqState = h_state();
     let extra: Vec<Str> = Vec::new();
-    extra.push(hs("sqrequest"));
-    extra.push(hs("sqrequest-linux-arm64"));
+    h_push_str(&extra, hs("sqrequest"));
+    h_push_str(&extra, hs("sqrequest-linux-arm64"));
     st = h_w_dir(st, extra);
     st = h_add_file(st, hs("/w/sqrequest"), 2, 493, false);
     st = h_add_file(st, hs("/w/sqrequest-linux-arm64"), 1, 493, false);

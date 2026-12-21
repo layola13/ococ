@@ -43,6 +43,13 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../json/src/json.sla"
 
+// P2 face42: shared push helpers (volume convergence).
+fn sqp_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn sqp_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn sqp_push_bool(v: &Vec<bool>, x: bool) { v.push(x); }
+fn sqp_push_header(v: &Vec<SqHeader>, x: SqHeader) { v.push(x); }
+
+
 enum SqMode {
     SqModeAuto,
     SqModeSqrequestOnly,
@@ -153,14 +160,14 @@ fn sq_i64_str(v: i64) -> Str {
     };
     let digits: Vec<u8> = Vec::new();
     while mag > 0 {
-        digits.push((48 + ((mag % 10) as i64)) as u8);
+        sqp_push_u8(&digits, (48 + ((mag % 10) as i64)) as u8);
         mag = mag / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { sqp_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        sqp_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -203,7 +210,7 @@ fn sq_split_char(s: Str, byte: i64) -> Vec<Str> {
     let i: u64 = 0;
     while i <= s.len {
         if i == s.len || str_byte(s, i) == byte {
-            out.push(str_sub(s, start, i - start));
+            sq_push_str(&out, str_sub(s, start, i - start));
             start = i + 1;
         };
         i = i + 1;
@@ -235,7 +242,7 @@ fn sq_lowercase_ascii(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 65 && b <= 90 { b = b + 32; };
-        out.push(b as u8);
+        sqp_push_u8(&out, b as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -276,9 +283,9 @@ fn sq_path_dirs_of(has: bool, path: Str) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(parts) {
         if parts[i].len == 0 {
-            out.push(sq_s("."));
+            sq_push_str(&out, sq_s("."));
         } else {
-            out.push(parts[i]);
+            sq_push_str(&out, parts[i]);
         };
         i = i + 1;
     }
@@ -287,12 +294,12 @@ fn sq_path_dirs_of(has: bool, path: Str) -> Vec<Str> {
 
 fn sq_candidate_names() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(sq_s("sqrequest"));
-    out.push(sq_s("sqrequest-linux-x64"));
-    out.push(sq_s("sqrequest-linux-arm64"));
-    out.push(sq_s("sqrequest-darwin-x64"));
-    out.push(sq_s("sqrequest-darwin-arm64"));
-    out.push(sq_s("sqrequest.exe"));
+    sq_push_str(&out, sq_s("sqrequest"));
+    sq_push_str(&out, sq_s("sqrequest-linux-x64"));
+    sq_push_str(&out, sq_s("sqrequest-linux-arm64"));
+    sq_push_str(&out, sq_s("sqrequest-darwin-x64"));
+    sq_push_str(&out, sq_s("sqrequest-darwin-arm64"));
+    sq_push_str(&out, sq_s("sqrequest.exe"));
     return out;
 }
 
@@ -349,7 +356,7 @@ fn sq_normalize_absolute(path: Str) -> Str {
         } else if str_equal(part, sq_s("..")) {
             if n > 0 { n = n - 1; };
         } else {
-            if n < len(acc) { acc[n] = part; } else { acc.push(part); };
+            if n < len(acc) { acc[n] = part; } else { sq_push_str(&acc, part); };
             n = n + 1;
         };
         i = i + 1;
@@ -561,22 +568,22 @@ fn sq_exe_dirs_of(st: &SqState, proc_has: bool, proc_exe: Str, executable_name: 
     let names: Vec<Str> = Vec::new();
     let has_flags: Vec<bool> = Vec::new();
     if proc_has {
-        names.push(sq_strip_deleted_suffix(proc_exe));
-        has_flags.push(true);
+        sq_push_str(&names, sq_strip_deleted_suffix(proc_exe));
+        sqp_push_bool(&has_flags, true);
     } else {
-        names.push(str_empty());
-        has_flags.push(false);
+        sq_push_str(&names, str_empty());
+        sqp_push_bool(&has_flags, false);
     };
-    names.push(executable_name);
-    has_flags.push(true);
-    names.push(argv0);
-    has_flags.push(true);
+    sq_push_str(&names, executable_name);
+    sqp_push_bool(&has_flags, true);
+    sq_push_str(&names, argv0);
+    sqp_push_bool(&has_flags, true);
     let i: i64 = 0;
     while i < len(names) {
         if has_flags[i] {
             let r: SqOptStr = sq_exe_dir_of(st, cwd, path_has, path, names[i]);
             if r.has && !sq_str_vec_mem(&out, r.value) {
-                out.push(r.value);
+                sq_push_str(&out, r.value);
             };
         };
         i = i + 1;
@@ -595,7 +602,7 @@ fn sq_candidates_of(dirs: &Vec<Str>) -> Vec<Str> {
     while i < len(dirs) {
         let j: i64 = 0;
         while j < len(names) {
-            out.push(sq_concat(dirs[i], names[j]));
+            sq_push_str(&out, sq_concat(dirs[i], names[j]));
             j = j + 1;
         }
         i = i + 1;
@@ -706,13 +713,13 @@ fn sq_find_uncached_chmod_pass(st: SqState, dirs: &Vec<Str>, path_dirs: &Vec<Str
     let i: i64 = 0;
     while i < len(dirs) {
         let r: SqOptStr = sq_find_nonexec_in_dir(&st, dirs[i]);
-        if r.has { nonexec_candidates.push(r.value); };
+        if r.has { sq_push_str(&nonexec_candidates, r.value); };
         i = i + 1;
     }
     let j: i64 = 0;
     while j < len(path_dirs) {
         let r: SqOptStr = sq_find_nonexec_in_dir(&st, path_dirs[j]);
-        if r.has { nonexec_candidates.push(r.value); };
+        if r.has { sq_push_str(&nonexec_candidates, r.value); };
         j = j + 1;
     }
     let k: i64 = 0;
@@ -795,7 +802,7 @@ fn sq_find_uncached(st: SqState) -> SqStateOpt {
 
 fn sq_nul_str() -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(0 as u8);
+    sqp_push_u8(&v, 0 as u8);
     return str_from_vec(v);
 }
 
@@ -902,7 +909,7 @@ fn sq_hex_digit(n: i64) -> u8 {
 
 fn sq_char_str(b: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(b as u8);
+    sqp_push_u8(&v, b as u8);
     return str_from_vec(v);
 }
 
@@ -923,12 +930,12 @@ fn sq_json_escape(value: Str) -> Str {
             out = str_cat(out, sq_s("\\t"));
         } else if c < 32 {
             let u: Vec<u8> = Vec::new();
-            u.push(92 as u8);
-            u.push(117 as u8);
-            u.push(48 as u8);
-            u.push(48 as u8);
-            u.push(sq_hex_digit(c >> 4));
-            u.push(sq_hex_digit(c & 15));
+            sqp_push_u8(&u, 92 as u8);
+            sqp_push_u8(&u, 117 as u8);
+            sqp_push_u8(&u, 48 as u8);
+            sqp_push_u8(&u, 48 as u8);
+            sqp_push_u8(&u, sq_hex_digit(c >> 4));
+            sqp_push_u8(&u, sq_hex_digit(c & 15));
             out = str_cat(out, str_from_vec(u));
         } else {
             out = str_cat(out, sq_char_str(c));
@@ -1160,7 +1167,7 @@ fn sq_frame_headers_from_array(pairs: &Vec<JsonT>) -> Vec<SqHeader> {
                 _ => { sq_opt_none() }
             };
             if name.has && value.has {
-                out.push(SqHeader { name: name.value, value: value.value });
+                sqp_push_header(&out, SqHeader { name: name.value, value: value.value });
             };
         };
         i = i + 1;
@@ -1177,7 +1184,7 @@ fn sq_frame_headers_from_object(pairs: &Vec<JsonTField>) -> Vec<SqHeader> {
             _ => { sq_opt_none() }
         };
         if value.has {
-            out.push(SqHeader { name: pairs[i].key, value: value.value });
+            sqp_push_header(&out, SqHeader { name: pairs[i].key, value: value.value });
         };
         i = i + 1;
     }

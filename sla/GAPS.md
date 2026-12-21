@@ -6588,3 +6588,24 @@ modernized and ORACLE_ONLY/SKIP_NATIVE modes
 added. Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP, not
 PASS.
+
+## P2-sqrequest-1. sqrequest volume convergence (P2 face42)
+
+Next unconverged crate in the face18 re-ranking
+(345710 dump-sa lines; baseline 82862c1).
+Converged by the face4-14 push method: shared
+sqp_push_*/h_push_* helpers at 164 push sites (37
+src + 127 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+82862c1): before 345710 lines / 12770899 B, after
+332707 lines / 12276016 B (-3.8% lines, -3.9%
+bytes). Fn-size over-5000 0 -> 0, peak
+h_scen_c13_a 4704 (was h_dir_state_c 4968).
+Oracle 528 lines sha 826d3a9c, double-run
+identical. JS node --jitless at --fn-size-error
+5000: 528/528, 0 diff vs oracle, byte-identical
+to the before run. Runner toolchain paths
+modernized and ORACLE_ONLY/SKIP_NATIVE modes
+added. Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP, not
+PASS.
