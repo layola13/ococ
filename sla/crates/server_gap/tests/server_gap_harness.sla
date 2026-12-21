@@ -66,10 +66,10 @@ fn h_oi(o: Option<i64>) -> Str {
     return match o { None => { sg_s("-") }, Some(v) => { sg_i64_str(v) } };
 }
 
-fn h_jshow(j: &JsonT) -> Str { return h_esc(jsonm_to_string(j)); }
+fn h_jshow(j: &JsonT) -> Str { return h_esc(sg_json_stringify(j)); }
 
 fn h_jshow_cap(j: &JsonT) -> Str {
-    let s: Str = jsonm_to_string(j);
+    let s: Str = sg_json_stringify(j);
     if sg_len(s) <= 200 { return h_esc(s); };
     return sg_cat4(sg_s("jlen="), sg_i64_str(sg_len(s)), sg_cat(sg_s(" head="), h_esc(sg_sub(s, 0, 40))), sg_cat(sg_s(" tail="), h_esc(sg_sub(s, sg_len(s) - 20, 20))));
 }
@@ -1215,7 +1215,7 @@ fn h_s10b() {
     let sum: i64 = 0;
     let j: i64 = 0;
     while j < len(evs) {
-        sum = sum + sg_len(evs[j].type_) + sg_len(jsonm_to_string(&evs[j].data));
+        sum = sum + sg_len(evs[j].type_) + sg_len(sg_json_stringify(&evs[j].data));
         j = j + 1;
     }
     let first: Str = sg_s("-");
@@ -1288,7 +1288,7 @@ fn h_s11b() {
     let fh: Vec<JsonTField> = Vec::new();
     fh.push(sg_jfield(sg_s("v"), h_jnum(sg_s("3"))));
     let ho_obj: JsonT = h_jobj(fh);
-    st2.reg2.pty_handoff_json = jsonm_to_string(&ho_obj);
+    st2.reg2.pty_handoff_json = sg_json_stringify(&ho_obj);
     st2.reg2.pty_handoff_present = true;
     sg_persistent_registry(&rt2, &st2);
     h_regs(sg_s("S11.8"), &st2);
@@ -2127,7 +2127,7 @@ fn h_boundary_n() -> i64 {
     reach0.push(h_jstr(sg_s("")));
     wire_fields.push(sg_jfield(sg_s("reach"), JsonT::JArray(reach0)));
     let wire0: JsonT = JsonT::JObject(wire_fields);
-    let wirelen0: i64 = sg_len(jsonm_to_string(&wire0));
+    let wirelen0: i64 = sg_len(sg_json_stringify(&wire0));
     let lo: i64 = 0;
     let hi: i64 = 10000;
     while lo < hi {

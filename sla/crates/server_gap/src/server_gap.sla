@@ -213,7 +213,7 @@ fn sg_trim(s: Str) -> Str {
 fn sg_json_response(status: i64, value: JsonT) -> SgResponse {
     let headers: Vec<SgPair> = Vec::new();
     headers.push(sg_pair(sg_s("content-type"), sg_s("application/json")));
-    return SgResponse { status: status, headers: headers, body: jsonm_to_string(&value) };
+    return SgResponse { status: status, headers: headers, body: sg_json_stringify(&value) };
 }
 
 // --- state skeleton ---
@@ -1695,7 +1695,7 @@ fn sg_configure(rt: &SgRt, arena_a: &SgArenaA, sarena: &SgStateArena, args: SgCo
         match args.pty_handoff {
             Some(v) => {
                 sarena.state.reg2.pty_handoff_present = true;
-                sarena.state.reg2.pty_handoff_json = jsonm_to_string(&v);
+                sarena.state.reg2.pty_handoff_json = sg_json_stringify(&v);
             },
             None => {
                 sarena.state.reg2.pty_handoff_present = false;
@@ -2699,7 +2699,7 @@ fn sg_machine_not_found(name: Str) -> SgResponse {
     fields.push(sg_jfield(sg_s("machine"), JsonT::JString(name)));
     let name_json: JsonT = JsonT::JString(name);
     let message: Str = sg_cat3(
-        sg_s("No machine named "), jsonm_to_string(&name_json), sg_s("."));
+        sg_s("No machine named "), sg_json_stringify(&name_json), sg_s("."));
     return sg_error(sg_s("MachineNotFoundError"), fields, message);
 }
 
@@ -2768,7 +2768,7 @@ fn sg_ml_join_encode(home: Str, secret: Str, expires: i64, reach: Vec<JsonT>) ->
     let fields: Vec<JsonTField> = sg_ml_join_wire_head(home, secret, expires);
     fields.push(sg_jfield(sg_s("reach"), JsonT::JArray(reach)));
     let wire: JsonT = JsonT::JObject(fields);
-    return sg_cat(sg_s("ocjoin_"), sauth_base64url_encode(jsonm_to_string(&wire)));
+    return sg_cat(sg_s("ocjoin_"), sauth_base64url_encode(sg_json_stringify(&wire)));
 }
 
 // Serialized-length walk mirroring jsonm_write byte counts
@@ -2837,6 +2837,101 @@ fn sg_ml_join_encoded_length(reach: Vec<JsonT>, expires: i64) -> i64 {
     fields.push(sg_jfield(sg_s("reach"), JsonT::JArray(reach)));
     let wire: JsonT = JsonT::JObject(fields);
     return 7 + sg_b64url_len(sg_json_len(&wire));
+}
+
+// By-ref JSON writer, byte-identical to jsonm_to_string.
+// jsonm_write round-trips its Vec<u8> by value per byte
+// (jsonm_escape_byte), which deep-copies the buffer per
+// character: a 3KB string costs ~1.7GB of arena churn.
+// This writer pushes into a borrowed buffer instead.
+fn sg_jw_push_str(out: &Vec<u8>, s: Str) {
+    let i: u64 = 0;
+    while i < s.len {
+        out.push(str_byte(s, i) as u8);
+        i = i + 1;
+    }
+}
+
+fn sg_jw_escape(out: &Vec<u8>, s: Str) {
+    out.push(34);
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 34 {
+            out.push(92);
+            out.push(34);
+        } else if b == 92 {
+            out.push(92);
+            out.push(92);
+        } else if b == 10 {
+            out.push(92);
+            out.push(110);
+        } else if b == 13 {
+            out.push(92);
+            out.push(114);
+        } else if b == 9 {
+            out.push(92);
+            out.push(116);
+        } else if b == 8 {
+            out.push(92);
+            out.push(98);
+        } else if b == 12 {
+            out.push(92);
+            out.push(102);
+        } else if b < 32 {
+            out.push(92);
+            out.push(117);
+            out.push(48);
+            out.push(48);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
+            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+        } else {
+            out.push(b as u8);
+        };
+        i = i + 1;
+    }
+    out.push(34);
+}
+
+fn sg_jw_write(j: &JsonT, out: &Vec<u8>) {
+    match j {
+        JsonT::JNull => { sg_jw_push_str(out, sg_s("null")); },
+        JsonT::JBool(b) => {
+            if b { sg_jw_push_str(out, sg_s("true")); } else { sg_jw_push_str(out, sg_s("false")); };
+        },
+        JsonT::JNumber(raw) => { sg_jw_push_str(out, raw); },
+        JsonT::JString(v) => { sg_jw_escape(out, v); },
+        JsonT::JArray(items) => {
+            out.push(91);
+            let i: i64 = 0;
+            while i < len(items) {
+                if i > 0 { out.push(44); };
+                sg_jw_write(&items[i], out);
+                i = i + 1;
+            }
+            out.push(93);
+        },
+        JsonT::JObject(fs) => {
+            out.push(123);
+            let i: i64 = 0;
+            while i < len(fs) {
+                if i > 0 { out.push(44); };
+                sg_jw_escape(out, fs[i].key);
+                out.push(58);
+                sg_jw_write(&fs[i].value, out);
+                i = i + 1;
+            }
+            out.push(125);
+        }
+    };
+}
+
+fn sg_json_stringify(j: &JsonT) -> Str {
+    let out: Vec<u8> = Vec::new();
+    sg_jw_write(j, &out);
+    return str_from_vec(out);
 }
 
 fn sg_ml_entry_blank(name: Str) -> SgRegEntry {
@@ -3048,7 +3143,7 @@ fn sg_url_encode(s: Str) -> Str {
 
 fn sg_json_str_text(s: Str) -> Str {
     let v: JsonT = JsonT::JString(s);
-    return jsonm_to_string(&v);
+    return sg_json_stringify(&v);
 }
 
 fn sg_ellipsis() -> Str {
@@ -3571,12 +3666,12 @@ fn sg_set_policies(state: &SgState, policies: Vec<JsonT>) {
 }
 
 fn sg_set_flags(state: &SgState, flags: &JsonT) {
-    state.flags_json = jsonm_to_string(flags);
+    state.flags_json = sg_json_stringify(flags);
 }
 
 fn sg_set_migration_status(state: &SgState, status: &JsonT) {
     state.dbg.migration_status_present = true;
-    state.dbg.migration_status_json = jsonm_to_string(status);
+    state.dbg.migration_status_json = sg_json_stringify(status);
 }
 
 fn sg_item_id(item: &JsonT) -> Option<Str> {
@@ -3846,7 +3941,7 @@ fn sg_sql_int_opt(o: Option<i64>) -> Str {
 
 fn sg_sql_json_opt(o: Option<JsonT>) -> Str {
     return match o {
-        Some(v) => { sg_sql_text(jsonm_to_string(&v)) },
+        Some(v) => { sg_sql_text(sg_json_stringify(&v)) },
         None => { sg_s("NULL") }
     };
 }
@@ -4897,7 +4992,7 @@ fn sg_cred_create(rt: &SgRt, arena_b: &SgArenaB, integration_id: Str, label: Opt
         Some(v) => { v },
         None => { sg_s("-") }
     };
-    rt.g.cred_log.push(sg_cat(sg_cat3(sg_s("create "), integration_id, sg_s(" ")), sg_cat3(label_s, sg_s(" "), jsonm_to_string(value))));
+    rt.g.cred_log.push(sg_cat(sg_cat3(sg_s("create "), integration_id, sg_s(" ")), sg_cat3(label_s, sg_s(" "), sg_json_stringify(value))));
     if rt.g.cred_err_kind != 0 {
         return Err(SgDbRes { kind: rt.g.cred_err_kind, msg: rt.g.cred_err_msg });
     };
@@ -5000,7 +5095,7 @@ fn sg_kv_get(rt: &SgRt, arena_b: &SgArenaB, key: Str) -> Option<JsonT> {
 }
 
 fn sg_kv_set(rt: &SgRt, arena_b: &SgArenaB, key: Str, value: &JsonT) {
-    let text: Str = jsonm_to_string(value);
+    let text: Str = sg_json_stringify(value);
     rt.g.kv_log.push(sg_cat3(sg_s("set "), key, sg_cat(sg_s(" "), text)));
     let i: i64 = 0;
     while i < len(arena_b.kv_entries) {
@@ -5197,7 +5292,7 @@ fn sg_push_sessions_of(value: &JsonT) -> Vec<SgPairJson> {
                 JsonT::JObject(fields) => {
                     let i: i64 = 0;
                     while i < len(fields) {
-                        out.push(SgPairJson { k: fields[i].key, v_json: jsonm_to_string(&fields[i].value) });
+                        out.push(SgPairJson { k: fields[i].key, v_json: sg_json_stringify(&fields[i].value) });
                         i = i + 1;
                     }
                 },
@@ -5317,7 +5412,7 @@ fn sg_load_push_bells(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, state: 
 
 fn sg_load_push(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, state: &SgState) {
     match sg_kv_get(rt, arena_b, sg_s("push:settings")) {
-        Some(settings) => { state.pushg.push_settings_json = jsonm_to_string(&settings); },
+        Some(settings) => { state.pushg.push_settings_json = sg_json_stringify(&settings); },
         None => {}
     };
     sg_load_push_devices(rt, arena_a, arena_b, state);
@@ -6556,7 +6651,7 @@ fn sg_replay_from(proc: &SgProc, cursor: Option<i64>) -> SgReplay {
 
 fn sg_json_text(fields: Vec<JsonTField>) -> Str {
     let value: JsonT = JsonT::JObject(fields);
-    return jsonm_to_string(&value);
+    return sg_json_stringify(&value);
 }
 
 fn sg_meta_frame(cursor: i64) -> Str {
@@ -9950,7 +10045,7 @@ fn sg_mcp_attached_tools(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, stat
 fn sg_mcp_tools_call(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, client_id: i64, tool: Str, arguments_idx: i64) -> Result<SgMcpCall, Str> {
     let args_text: Str = sg_s("-");
     if arguments_idx >= 0 {
-        args_text = jsonm_to_string(&arena_a.data[arguments_idx]);
+        args_text = sg_json_stringify(&arena_a.data[arguments_idx]);
     };
     rt.f.mcp_log.push(sg_cat4(sg_s("call id="), sg_i64_str(client_id), sg_cat(sg_s(" timeout="), sg_i64_str(30000)), sg_cat(sg_s(" tool="), tool)));
     let last: i64 = (len(rt.f.mcp_log) as i64) - 1;
