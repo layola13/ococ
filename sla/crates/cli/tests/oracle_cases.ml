@@ -639,6 +639,8 @@ let setups : (string * setup) list = [
   ("ab7-session-delete", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-session-export", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-session-import", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/sess.json", "{}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-acp", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-acp-login", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3429,5 +3431,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-session-import", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "sess.json"]))
+  );
+  ("ab7-acp", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"]))
+  );
+  ("ab7-acp-login", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"; "--login"]))
   );
 ]

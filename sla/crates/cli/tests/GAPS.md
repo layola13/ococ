@@ -1,9 +1,9 @@
 # cli gaps
 
-- Differential: 625 cases, 11590 canonical lines, full
+- Differential: 627 cases, 11643 canonical lines, full
   0 diff with oracle at default CLI_FIX=/tmp/clifix
   (AB7-S1/S2/S3 added ab7-debug-config-empty/file,
-  ab7-debug-agents-empty/config, ab7-heap-dump-server/-dir, ab7-auth-list/-json/-env, ab7-auth-login-* (6), ab7-auth-logout/switch-* (4), ab7-auth-export/import-* (4), ab7-models/-config, ab7-session-* (5);
+  ab7-debug-agents-empty/config, ab7-heap-dump-server/-dir, ab7-auth-list/-json/-env, ab7-auth-login-* (6), ab7-auth-logout/switch-* (4), ab7-auth-export/import-* (4), ab7-models/-config, ab7-session-* (5), ab7-acp/-login;
   gate-* cases are host-tool dependent under other PATHs;
   native link needs split-asm chunks + SA_HEAP_BYTES 1.9GB
   on this VM)
@@ -59,7 +59,9 @@
   models; openai bundled catalog modeled locally, other
   providers catalog lists not yet modeled). AB7-S9
   ported session list/delete/export/import (empty session
-  store in scripted host). Remaining
+  store in scripted host). AB7-S10 ported acp (first-run
+  deps check + marker, --login auth path; stdio protocol
+  loop modeled as EOF). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
