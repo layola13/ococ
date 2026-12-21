@@ -6325,3 +6325,25 @@ modernized and ORACLE_ONLY/SKIP_NATIVE modes
 added. Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP, not
 PASS.
+
+## P2-form_present-1. form_present volume convergence (P2 face30)
+
+Next unconverged crate in the face18 re-ranking
+(480387 dump-sa lines; baseline 7f31fe4).
+Converged by the face4-14 push method: shared
+fpr_push_*/h_push_* helpers at 498 push sites (29
+src + 469 harness, no unresolved sites; prefix
+fpr_ avoids the existing fp_push_u64/fp_push_row
+names in the import closure). Volume A/B (whole
+unit dump-sa, paired baseline 7f31fe4): before
+480387 lines / 17643642 B, after 369380 lines /
+13412416 B (-23.1% lines, -24.0% bytes). Fn-size
+over-5000 0 -> 0, peak fe_requested_schema 4975
+unchanged. Oracle 445 lines sha 589029ed,
+double-run identical. JS node --jitless at
+--fn-size-error 5000: 445/445, 0 diff vs oracle,
+byte-identical to the before run. Runner
+toolchain paths/OCAMLLIB modernized and
+ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

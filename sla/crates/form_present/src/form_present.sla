@@ -19,6 +19,17 @@
 @import "../../form_elicitation/src/form_elicitation.sla"
 @import "form_present_tables.sla"
 
+// P2 face30: shared push helpers (volume convergence).
+fn fpr_push_cp(v: &Vec<FpCp>, x: FpCp) { v.push(x); }
+fn fpr_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn fpr_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn fpr_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+fn fpr_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn fpr_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn fpr_push_row(v: &Vec<FpRow>, x: FpRow) { v.push(x); }
+fn fpr_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+
+
 fn fp_lit(s: string) -> Str { return str_from_string(s); }
 fn fp_len(s: Str) -> i64 { return s.len as i64; }
 
@@ -134,7 +145,7 @@ fn fp_codepoints(s: Str) -> Vec<FpCp> {
     let i: i64 = 0;
     while i < fp_len(s) {
         let d: FpCp = fp_decode(s, i);
-        out.push(d);
+        fpr_push_cp(&out, d);
         i = i + d.step;
     }
     return out;
@@ -143,9 +154,9 @@ fn fp_codepoints(s: Str) -> Vec<FpCp> {
 fn fp_cp_text(s: Str, d: &FpCp) -> Str {
     if d.invalid {
         let v: Vec<u8> = Vec::new();
-        v.push(0xEF as u8);
-        v.push(0xBF as u8);
-        v.push(0xBD as u8);
+        fpr_push_u8(&v, 0xEF as u8);
+        fpr_push_u8(&v, 0xBF as u8);
+        fpr_push_u8(&v, 0xBD as u8);
         return str_from_vec(v);
     };
     return str_sub(s, d.start as u64, d.step as u64);
@@ -239,13 +250,13 @@ fn fp_graphemes(s: Str) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(cps) {
         if fp_break_before(&t, &cps, i) && fp_len(current) > 0 {
-            clusters.push(current);
+            fpr_push_str(&clusters, current);
             current = fp_lit("");
         };
         current = str_cat(current, fp_cp_text(s, &cps[i]));
         i = i + 1;
     }
-    if fp_len(current) > 0 { clusters.push(current); };
+    if fp_len(current) > 0 { fpr_push_str(&clusters, current); };
     return clusters;
 }
 
@@ -272,33 +283,33 @@ fn fp_big_divmod_small(v: &Vec<u64>, d: u64) -> Vec<u64> {
     let i: i64 = len(v) - 1;
     while i >= 0 {
         let cur: u64 = (rem << 32) | v[i];
-        q.push(cur / d);
+        fpr_push_u64(&q, cur / d);
         rem = cur % d;
         i = i - 1;
     }
     let out: Vec<u64> = Vec::new();
     let j: i64 = len(q) - 1;
     while j >= 0 {
-        out.push(q[j]);
+        fpr_push_u64(&out, q[j]);
         j = j - 1;
     }
-    out.push(rem);
+    fpr_push_u64(&out, rem);
     return out;
 }
 
 fn fp_big_digits_pos(m: u64, e: i64) -> FpDigits {
     let big: Vec<u64> = Vec::new();
-    big.push(m & 4294967295);
-    big.push(m >> 32);
+    fpr_push_u64(&big, m & 4294967295);
+    fpr_push_u64(&big, m >> 32);
     big = fe_big_shl(&big, e);
     let groups: Vec<i64> = Vec::new();
     while !fe_big_is_zero(&big) {
         let qr: Vec<u64> = fp_big_divmod_small(&big, 1000000000);
-        groups.push(qr[len(qr) - 1] as i64);
+        fpr_push_i64(&groups, qr[len(qr) - 1] as i64);
         let q: Vec<u64> = Vec::new();
         let i: i64 = 0;
         while i < len(qr) - 1 {
-            q.push(qr[i]);
+            fpr_push_u64(&q, qr[i]);
             i = i + 1;
         }
         big = fe_big_norm(q);
@@ -349,26 +360,26 @@ fn fp_big_sub_digit(p: &Vec<u64>, digit: i64, k: i64) -> Vec<u64> {
         let out: Vec<u64> = Vec::new();
         let i: i64 = 0;
         while i < len(p) {
-            out.push(p[i]);
+            fpr_push_u64(&out, p[i]);
             i = i + 1;
         }
         return out;
     };
     let dbig: Vec<u64> = Vec::new();
-    dbig.push(digit as u64);
+    fpr_push_u64(&dbig, digit as u64);
     let shifted: Vec<u64> = fe_big_shl(&dbig, k);
     return fe_big_sub(p, &shifted);
 }
 
 fn fp_big_rem(m: u64, intpart: u64, k: i64) -> Vec<u64> {
     let p: Vec<u64> = Vec::new();
-    p.push(m & 4294967295);
-    p.push(m >> 32);
+    fpr_push_u64(&p, m & 4294967295);
+    fpr_push_u64(&p, m >> 32);
     p = fe_big_norm(p);
     if intpart == 0 { return p; };
     let ibig: Vec<u64> = Vec::new();
-    ibig.push(intpart & 4294967295);
-    ibig.push(intpart >> 32);
+    fpr_push_u64(&ibig, intpart & 4294967295);
+    fpr_push_u64(&ibig, intpart >> 32);
     let inorm: Vec<u64> = fe_big_norm(ibig);
     let shifted: Vec<u64> = fe_big_shl(&inorm, k);
     return fe_big_sub(&p, &shifted);
@@ -567,7 +578,7 @@ fn fp_clone_answers(answers: &Vec<JsonTField>) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(answers) {
-        out.push(JsonTField { key: answers[i].key, value: json_t_clone(&answers[i].value) });
+        fpr_push_jsontfield(&out, JsonTField { key: answers[i].key, value: json_t_clone(&answers[i].value) });
         i = i + 1;
     }
     return out;
@@ -591,7 +602,7 @@ struct FpRow {
 }
 
 fn fp_push_row(rows: Vec<FpRow>, value: JsonT, label: Str, has_description: bool, description: Str) -> Vec<FpRow> {
-    rows.push(FpRow { value: value, label: label, has_description: has_description, description: description });
+    fpr_push_row(&rows, FpRow { value: value, label: label, has_description: has_description, description: description });
     return rows;
 }
 
@@ -645,11 +656,11 @@ fn fp_answer_idx(view: &FpView, key: Str) -> i64 {
 
 fn fp_set_answer(view: FpView, key: Str, value: JsonT) -> FpView {
     let answers: Vec<JsonTField> = Vec::new();
-    answers.push(JsonTField { key: key, value: value });
+    fpr_push_jsontfield(&answers, JsonTField { key: key, value: value });
     let i: i64 = 0;
     while i < len(view.answers) {
         if !str_equal(view.answers[i].key, key) {
-            answers.push(JsonTField { key: view.answers[i].key, value: json_t_clone(&view.answers[i].value) });
+            fpr_push_jsontfield(&answers, JsonTField { key: view.answers[i].key, value: json_t_clone(&view.answers[i].value) });
         };
         i = i + 1;
     }
@@ -733,7 +744,7 @@ fn fp_create_view(title: Str, fields: Vec<FpField>) -> FpView {
     let i: i64 = 0;
     while i < len(fields) {
         if fields[i].has_default {
-            answers.push(JsonTField { key: fields[i].key, value: fp_default_answer(&fields[i]) });
+            fpr_push_jsontfield(&answers, JsonTField { key: fields[i].key, value: fp_default_answer(&fields[i]) });
         };
         i = i + 1;
     }
@@ -808,7 +819,7 @@ fn fp_current_values(view: &FpView, field: &FpField) -> Vec<JsonT> {
             JsonT::JArray(items) => {
                 let i: i64 = 0;
                 while i < len(items) {
-                    values.push(json_t_clone(&items[i]));
+                    fpr_push_jsont(&values, json_t_clone(&items[i]));
                     i = i + 1;
                 }
             },
@@ -831,7 +842,7 @@ fn fp_values_without(values: &Vec<JsonT>, value: &JsonT) -> Vec<JsonT> {
     let out: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(values) {
-        if !fp_json_eq(&values[i], value) { out.push(json_t_clone(&values[i])); };
+        if !fp_json_eq(&values[i], value) { fpr_push_jsont(&out, json_t_clone(&values[i])); };
         i = i + 1;
     }
     return out;
@@ -841,10 +852,10 @@ fn fp_values_with(values: &Vec<JsonT>, value: JsonT) -> Vec<JsonT> {
     let out: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(values) {
-        out.push(json_t_clone(&values[i]));
+        fpr_push_jsont(&out, json_t_clone(&values[i]));
         i = i + 1;
     }
-    out.push(value);
+    fpr_push_jsont(&out, value);
     return out;
 }
 
@@ -1205,7 +1216,7 @@ fn fp_present(presenter: &FpPresenter) -> FpPresentResult {
     let answers: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(presenter.answers) {
-        answers.push(JsonTField { key: presenter.answers[i].key, value: json_t_clone(&presenter.answers[i].value) });
+        fpr_push_jsontfield(&answers, JsonTField { key: presenter.answers[i].key, value: json_t_clone(&presenter.answers[i].value) });
         i = i + 1;
     }
     return FpPresentResult { has: true, cancelled: false, answers: answers };
