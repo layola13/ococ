@@ -151,4 +151,5 @@ members = [
     "server_media",
     "tui_data",
     "mini_live",
+    "run_cmd",
 ]
