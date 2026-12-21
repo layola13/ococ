@@ -7,6 +7,11 @@
 // are parsed with jsonm_parse, the JsonT face of Json.parse.
 @import "../src/schema_contracts.sla"
 
+// P2 face56: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_eventdefinition(v: &Vec<ScEventDefinition>, x: ScEventDefinition) { v.push(x); }
+
+
 fn h_s(s: string) -> Str { return str_from_string(s); }
 
 fn h_hex_lower_digit(n: i64) -> u8 {
@@ -20,21 +25,21 @@ fn h_esc(s: Str) -> Str {
     while i < sc_len(s) {
         let c: i64 = sc_byte(s, i);
         if c == 34 {
-            out.push(92 as u8); out.push(34 as u8);
+            h_push_u8(&out, 92 as u8); h_push_u8(&out, 34 as u8);
         } else if c == 92 {
-            out.push(92 as u8); out.push(92 as u8);
+            h_push_u8(&out, 92 as u8); h_push_u8(&out, 92 as u8);
         } else if c == 10 {
-            out.push(92 as u8); out.push(110 as u8);
+            h_push_u8(&out, 92 as u8); h_push_u8(&out, 110 as u8);
         } else if c == 13 {
-            out.push(92 as u8); out.push(114 as u8);
+            h_push_u8(&out, 92 as u8); h_push_u8(&out, 114 as u8);
         } else if c == 9 {
-            out.push(92 as u8); out.push(116 as u8);
+            h_push_u8(&out, 92 as u8); h_push_u8(&out, 116 as u8);
         } else if c >= 32 && c <= 126 {
-            out.push(c as u8);
+            h_push_u8(&out, c as u8);
         } else {
-            out.push(92 as u8); out.push(120 as u8);
-            out.push(h_hex_lower_digit(c >> 4));
-            out.push(h_hex_lower_digit(c & 15));
+            h_push_u8(&out, 92 as u8); h_push_u8(&out, 120 as u8);
+            h_push_u8(&out, h_hex_lower_digit(c >> 4));
+            h_push_u8(&out, h_hex_lower_digit(c & 15));
         };
         i = i + 1;
     }
@@ -63,7 +68,7 @@ fn h_j(s: string) -> JsonT {
 fn h_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
 fn h_byte_str(b: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(b as u8);
+    h_push_u8(&v, b as u8);
     return str_from_vec(v);
 }
 fn h_bool(b: bool) -> Str {
@@ -87,7 +92,7 @@ fn h_hex16(bits: u64) -> Str {
     let shift: i64 = 60;
     while shift >= 0 {
         let nibble: i64 = ((bits >> (shift as u64)) & 15) as i64;
-        out.push(h_hex_lower_digit(nibble));
+        h_push_u8(&out, h_hex_lower_digit(nibble));
         shift = shift - 4;
     }
     return str_from_vec(out);
@@ -968,69 +973,69 @@ fn h_section_9() {
     let defs2_events01: Vec<ScEventDefinition> = Vec::new();
     h_out("events01_map", h_entries(sc_event_durable_map(defs2_events01)));
     let defs_events02: Vec<ScEventDefinition> = Vec::new();
-    defs_events02.push(sc_ephemeral_definition(h_s("a")));
+    h_push_eventdefinition(&defs_events02, sc_ephemeral_definition(h_s("a")));
     h_out("events02_latest", h_entries(sc_event_latest(defs_events02)));
     let defs2_events02: Vec<ScEventDefinition> = Vec::new();
-    defs2_events02.push(sc_ephemeral_definition(h_s("a")));
+    h_push_eventdefinition(&defs2_events02, sc_ephemeral_definition(h_s("a")));
     h_out("events02_map", h_entries(sc_event_durable_map(defs2_events02)));
     let defs_events03: Vec<ScEventDefinition> = Vec::new();
-    defs_events03.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    h_push_eventdefinition(&defs_events03, sc_durable_definition(h_s("a"), h_s("agg"), 1));
     h_out("events03_latest", h_entries(sc_event_latest(defs_events03)));
     let defs2_events03: Vec<ScEventDefinition> = Vec::new();
-    defs2_events03.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    h_push_eventdefinition(&defs2_events03, sc_durable_definition(h_s("a"), h_s("agg"), 1));
     h_out("events03_map", h_entries(sc_event_durable_map(defs2_events03)));
     let defs_events04: Vec<ScEventDefinition> = Vec::new();
-    defs_events04.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
-    defs_events04.push(sc_durable_definition(h_s("a"), h_s("agg"), 2));
-    defs_events04.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    h_push_eventdefinition(&defs_events04, sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    h_push_eventdefinition(&defs_events04, sc_durable_definition(h_s("a"), h_s("agg"), 2));
+    h_push_eventdefinition(&defs_events04, sc_durable_definition(h_s("a"), h_s("agg"), 1));
     h_out("events04_latest", h_entries(sc_event_latest(defs_events04)));
     let defs2_events04: Vec<ScEventDefinition> = Vec::new();
-    defs2_events04.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
-    defs2_events04.push(sc_durable_definition(h_s("a"), h_s("agg"), 2));
-    defs2_events04.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    h_push_eventdefinition(&defs2_events04, sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    h_push_eventdefinition(&defs2_events04, sc_durable_definition(h_s("a"), h_s("agg"), 2));
+    h_push_eventdefinition(&defs2_events04, sc_durable_definition(h_s("a"), h_s("agg"), 1));
     h_out("events04_map", h_entries(sc_event_durable_map(defs2_events04)));
     let defs_events05: Vec<ScEventDefinition> = Vec::new();
-    defs_events05.push(sc_durable_definition(h_s("a"), h_s("agg"), 2));
-    defs_events05.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    h_push_eventdefinition(&defs_events05, sc_durable_definition(h_s("a"), h_s("agg"), 2));
+    h_push_eventdefinition(&defs_events05, sc_durable_definition(h_s("a"), h_s("agg"), 1));
     h_out("events05_latest", h_entries(sc_event_latest(defs_events05)));
     let defs2_events05: Vec<ScEventDefinition> = Vec::new();
-    defs2_events05.push(sc_durable_definition(h_s("a"), h_s("agg"), 2));
-    defs2_events05.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    h_push_eventdefinition(&defs2_events05, sc_durable_definition(h_s("a"), h_s("agg"), 2));
+    h_push_eventdefinition(&defs2_events05, sc_durable_definition(h_s("a"), h_s("agg"), 1));
     h_out("events05_map", h_entries(sc_event_durable_map(defs2_events05)));
     let defs_events06: Vec<ScEventDefinition> = Vec::new();
-    defs_events06.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
-    defs_events06.push(sc_durable_definition(h_s("b"), h_s("agg"), 1));
-    defs_events06.push(sc_durable_definition(h_s("a"), h_s("agg2"), 3));
-    defs_events06.push(sc_ephemeral_definition(h_s("c")));
-    defs_events06.push(sc_durable_definition(h_s("b"), h_s("agg"), 1));
+    h_push_eventdefinition(&defs_events06, sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    h_push_eventdefinition(&defs_events06, sc_durable_definition(h_s("b"), h_s("agg"), 1));
+    h_push_eventdefinition(&defs_events06, sc_durable_definition(h_s("a"), h_s("agg2"), 3));
+    h_push_eventdefinition(&defs_events06, sc_ephemeral_definition(h_s("c")));
+    h_push_eventdefinition(&defs_events06, sc_durable_definition(h_s("b"), h_s("agg"), 1));
     h_out("events06_latest", h_entries(sc_event_latest(defs_events06)));
     let defs2_events06: Vec<ScEventDefinition> = Vec::new();
-    defs2_events06.push(sc_durable_definition(h_s("a"), h_s("agg"), 1));
-    defs2_events06.push(sc_durable_definition(h_s("b"), h_s("agg"), 1));
-    defs2_events06.push(sc_durable_definition(h_s("a"), h_s("agg2"), 3));
-    defs2_events06.push(sc_ephemeral_definition(h_s("c")));
-    defs2_events06.push(sc_durable_definition(h_s("b"), h_s("agg"), 1));
+    h_push_eventdefinition(&defs2_events06, sc_durable_definition(h_s("a"), h_s("agg"), 1));
+    h_push_eventdefinition(&defs2_events06, sc_durable_definition(h_s("b"), h_s("agg"), 1));
+    h_push_eventdefinition(&defs2_events06, sc_durable_definition(h_s("a"), h_s("agg2"), 3));
+    h_push_eventdefinition(&defs2_events06, sc_ephemeral_definition(h_s("c")));
+    h_push_eventdefinition(&defs2_events06, sc_durable_definition(h_s("b"), h_s("agg"), 1));
     h_out("events06_map", h_entries(sc_event_durable_map(defs2_events06)));
     let defs_events07: Vec<ScEventDefinition> = Vec::new();
-    defs_events07.push(sc_durable_definition(h_s("x.y"), h_s("agg"), 0));
-    defs_events07.push(sc_durable_definition(h_s("x.y"), h_s("agg"), -1));
-    defs_events07.push(sc_durable_definition(h_s("z"), h_s("a"), 100));
+    h_push_eventdefinition(&defs_events07, sc_durable_definition(h_s("x.y"), h_s("agg"), 0));
+    h_push_eventdefinition(&defs_events07, sc_durable_definition(h_s("x.y"), h_s("agg"), -1));
+    h_push_eventdefinition(&defs_events07, sc_durable_definition(h_s("z"), h_s("a"), 100));
     h_out("events07_latest", h_entries(sc_event_latest(defs_events07)));
     let defs2_events07: Vec<ScEventDefinition> = Vec::new();
-    defs2_events07.push(sc_durable_definition(h_s("x.y"), h_s("agg"), 0));
-    defs2_events07.push(sc_durable_definition(h_s("x.y"), h_s("agg"), -1));
-    defs2_events07.push(sc_durable_definition(h_s("z"), h_s("a"), 100));
+    h_push_eventdefinition(&defs2_events07, sc_durable_definition(h_s("x.y"), h_s("agg"), 0));
+    h_push_eventdefinition(&defs2_events07, sc_durable_definition(h_s("x.y"), h_s("agg"), -1));
+    h_push_eventdefinition(&defs2_events07, sc_durable_definition(h_s("z"), h_s("a"), 100));
     h_out("events07_map", h_entries(sc_event_durable_map(defs2_events07)));
 }
 
 fn h_section_10() {
     let defs_events08: Vec<ScEventDefinition> = Vec::new();
-    defs_events08.push(sc_durable_definition(h_s("a"), h_s(""), 1));
-    defs_events08.push(sc_durable_definition(h_s(""), h_s("agg"), 1));
+    h_push_eventdefinition(&defs_events08, sc_durable_definition(h_s("a"), h_s(""), 1));
+    h_push_eventdefinition(&defs_events08, sc_durable_definition(h_s(""), h_s("agg"), 1));
     h_out("events08_latest", h_entries(sc_event_latest(defs_events08)));
     let defs2_events08: Vec<ScEventDefinition> = Vec::new();
-    defs2_events08.push(sc_durable_definition(h_s("a"), h_s(""), 1));
-    defs2_events08.push(sc_durable_definition(h_s(""), h_s("agg"), 1));
+    h_push_eventdefinition(&defs2_events08, sc_durable_definition(h_s("a"), h_s(""), 1));
+    h_push_eventdefinition(&defs2_events08, sc_durable_definition(h_s(""), h_s("agg"), 1));
     h_out("events08_map", h_entries(sc_event_durable_map(defs2_events08)));
     h_out("eventinv01", sc_string_of_int(len(sc_event_inventory())));
     let jv_synced01: JsonT = sc_event_log_synced_encode(h_s("agg1"), None);

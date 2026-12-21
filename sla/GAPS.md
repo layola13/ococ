@@ -6868,3 +6868,28 @@ run. Runner toolchain paths modernized and
 ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-schema_contracts-1. schema_contracts volume convergence (P2 face56)
+
+Next unconverged crate in the face18 re-ranking
+(267173 dump-sa lines; baseline 2e4dc09).
+Converged by the face4-14 push method: shared
+sc_push_*/h_push_* helpers at 124 push sites (73
+src + 51 harness, no unresolved sites), plus a
+shared sc_ok_clone helper and decode-tail splits
+(session_error int/response/assemble chain,
+automation event, realtime auth) clearing the
+fn-size gate. Volume A/B (whole unit dump-sa,
+paired baseline 2e4dc09): before 267173 lines /
+9582016 B, after 250883 lines / 8969546 B (-6.1%
+lines, -6.4% bytes). Fn-size over-5000 8 -> 0,
+peak sc_step_failed_decode 4608 (was
+sc_session_error_decode 8206). Oracle 579 lines
+sha 3445b45c, double-run identical. JS node
+--jitless at --fn-size-error 5000: 579/579, 0
+diff vs oracle, byte-identical to the before run
+(before needed --fn-size-error 10000).
+ORACLE_ONLY/SKIP_NATIVE modes added to the
+runner. Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP, not
+PASS.

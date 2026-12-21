@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 # schema_contracts object-mode differential. The oracle drives
+# P2 face56 volume convergence: shared sc_push_*/
+# h_push_* helpers at 124 push sites + sc_ok_clone
+# helper + decode-tail splits; dump-sa 267173 ->
+# 250883 lines (9582016 -> 8969546 B, -6.1%/-6.4%),
+# fn-size over5000 8 -> 0 peak sc_step_failed_decode
+# 4608 (was sc_session_error_decode 8206). Oracle
+# 579 lines sha 3445b45c double-run identical; JS
+# node --jitless 579/579 0 diff byte-identical to
+# before. ORACLE_ONLY/SKIP_NATIVE added; native
+# pending bear SA rerun (WIP, not PASS).
 # the real lib/schema_contracts.ml + real lib/json.ml + real
 # lib/model_ref.ml; the only stub is message_stub.ml
 # (Message.Identifier.ascending fixed to the suffix the SLA
@@ -43,9 +53,11 @@ timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/schema_contracts_ocaml.txt" 
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/schema_contracts_oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/schema_contracts_ocaml.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/schema_contracts_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/schema_contracts_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/schema_contracts_dump.err"; exit 1; }
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()
