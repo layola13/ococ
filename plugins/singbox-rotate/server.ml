@@ -1,0 +1,1239 @@
+(* singbox-rotate server plugin:
+   - Reads sibling .env (next to executable, falling back to cwd).
+   - proxy/resolve hook: resolves a direct proxy URL or starts a
+     local sing-box mixed inbound with urltest + selector ("pool")
+     + clash_api and returns {"proxy": "..."}.
+   - session/retry hook: on matching error status or error body
+     keywords, respects cooldown & max retry, rotates the "pool"
+     selector via Clash API, and sets decision.retry = true. *)
+
+open Plugin_sdk
+
+(* ---------- string / list helpers ---------- *)
+
+let starts_with s prefix =
+  String.length s >= String.length prefix
+  && String.sub s 0 (String.length prefix) = prefix
+
+let contains_sub s sub =
+  let ls = String.length s and lsub = String.length sub in
+  if lsub = 0 then true
+  else if lsub > ls then false
+  else
+    let rec go i =
+      if i + lsub > ls then false
+      else if String.sub s i lsub = sub then true
+      else go (i + 1)
+    in
+    go 0
+
+let contains_ci s sub =
+  contains_sub (String.lowercase_ascii s) (String.lowercase_ascii sub)
+
+let split_multi sep_chars s =
+  let buf = Buffer.create 32 in
+  let acc = ref [] in
+  let flush () =
+    let item = String.trim (Buffer.contents buf) in
+    Buffer.clear buf;
+    if item <> "" then acc := item :: !acc
+  in
+  String.iter
+    (fun c -> if String.contains sep_chars c then flush () else Buffer.add_char buf c)
+    s;
+  flush ();
+  List.rev !acc
+
+let dedup_strings items =
+  let seen = Hashtbl.create 16 in
+  List.filter
+    (fun s ->
+      if Hashtbl.mem seen s then false
+      else begin
+        Hashtbl.add seen s ();
+        true
+      end)
+    items
+
+let read_file path =
+  try
+    let ic = open_in path in
+    Fun.protect
+      ~finally:(fun () -> close_in_noerr ic)
+      (fun () -> Some (In_channel.input_all ic))
+  with _ -> None
+
+let write_file_0600 path text =
+  try
+    let dir = Filename.dirname path in
+    let rec mkdir_p d =
+      if d = "" || d = "." || d = "/" then ()
+      else if Sys.file_exists d then ()
+      else begin
+        mkdir_p (Filename.dirname d);
+        try Unix.mkdir d 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+      end
+    in
+    mkdir_p dir;
+    let fd =
+      Unix.openfile path [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o600
+    in
+    Fun.protect
+      ~finally:(fun () -> Unix.close fd)
+      (fun () ->
+        (try Unix.fchmod fd 0o600 with _ -> ());
+        let rec write_all off =
+          if off < String.length text then
+            let n = Unix.write_substring fd text off (String.length text - off) in
+            write_all (off + n)
+        in
+        write_all 0);
+    true
+  with _ -> false
+
+let state_dir () =
+  let base =
+    match Sys.getenv_opt "XDG_STATE_HOME" with
+    | Some d when String.trim d <> "" -> String.trim d
+    | _ -> (
+        match Sys.getenv_opt "HOME" with
+        | Some h when String.trim h <> "" ->
+            Filename.concat (Filename.concat h ".local") "state"
+        | _ -> "/tmp")
+  in
+  Filename.concat (Filename.concat base "opencode") "singbox-rotate"
+
+let exe_dir () =
+  try Filename.dirname (Unix.realpath Sys.executable_name)
+  with _ -> Filename.dirname Sys.executable_name
+
+(* ---------- .env config ---------- *)
+
+type cfg = {
+  sub_urls : string list;
+  nodes : string list;
+  port : int;
+  api_port : int;
+  rotate_status : int list;
+  rotate_keywords : string list;
+  cooldown_s : float;
+  max_retry : int;
+  auto_install : bool;
+  singbox_url : string option;
+}
+
+let strip_quotes s =
+  let n = String.length s in
+  if n >= 2 && ((s.[0] = '"' && s.[n - 1] = '"') || (s.[0] = '\'' && s.[n - 1] = '\''))
+  then String.sub s 1 (n - 2)
+  else s
+
+let load_env_pairs () =
+  let candidates =
+    [ Filename.concat (exe_dir ()) ".env"; Filename.concat (Sys.getcwd ()) ".env" ]
+  in
+  match List.find_map read_file candidates with
+  | None -> None
+  | Some text ->
+      let tbl = Hashtbl.create 16 in
+      String.split_on_char '\n' text
+      |> List.iter (fun raw ->
+             let line = String.trim raw in
+             if line <> "" && line.[0] <> '#' then
+               match String.index_opt line '=' with
+               | None -> ()
+               | Some i ->
+                   let k = String.trim (String.sub line 0 i) in
+                   let v =
+                     String.trim (String.sub line (i + 1) (String.length line - i - 1))
+                     |> strip_quotes
+                   in
+                   if k <> "" then Hashtbl.replace tbl k v);
+      Some tbl
+
+let get_opt tbl k =
+  match Hashtbl.find_opt tbl k with
+  | Some v when String.trim v <> "" -> Some (String.trim v)
+  | _ -> None
+
+let get_int tbl k default =
+  match Option.bind (get_opt tbl k) int_of_string_opt with
+  | Some v when v > 0 -> v
+  | _ -> default
+
+let load_cfg () =
+  match load_env_pairs () with
+  | None -> None
+  | Some tbl ->
+      let sub_urls =
+        match get_opt tbl "VPN_SUB_URLS" with
+        | Some v -> split_multi ",;" v
+        | None -> []
+      in
+      let nodes =
+        match get_opt tbl "VPN_NODES" with
+        | Some v -> split_multi ",;\n" v
+        | None -> []
+      in
+      let rotate_status =
+        match get_opt tbl "VPN_ROTATE_STATUS" with
+        | Some v -> List.filter_map int_of_string_opt (split_multi ",;" v)
+        | None -> []
+      in
+      let rotate_keywords =
+        match get_opt tbl "VPN_ROTATE_KEYWORDS" with
+        | Some v -> split_multi ",;" v
+        | None -> []
+      in
+      let auto_install =
+        match get_opt tbl "VPN_AUTO_INSTALL_SINGBOX" with
+        | Some ("1" | "true" | "TRUE" | "yes") -> true
+        | _ -> false
+      in
+      Some
+        {
+          sub_urls;
+          nodes;
+          port = get_int tbl "VPN_PORT" 10808;
+          api_port = get_int tbl "VPN_API_PORT" 9090;
+          rotate_status;
+          rotate_keywords;
+          cooldown_s = float_of_int (get_int tbl "VPN_ROTATE_COOLDOWN" 30);
+          max_retry = get_int tbl "VPN_ROTATE_MAX_RETRY" 3;
+          auto_install;
+          singbox_url = get_opt tbl "VPN_SINGBOX_URL";
+        }
+
+(* ---------- encoding helpers ---------- *)
+
+let hex_val c =
+  match c with
+  | '0' .. '9' -> Char.code c - Char.code '0'
+  | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
+  | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
+  | _ -> -1
+
+let percent_decode s =
+  let buf = Buffer.create (String.length s) in
+  let rec go i =
+    if i < String.length s then
+      if
+        s.[i] = '%' && i + 2 < String.length s
+        && hex_val s.[i + 1] >= 0 && hex_val s.[i + 2] >= 0
+      then begin
+        Buffer.add_char buf (Char.chr (hex_val s.[i + 1] * 16 + hex_val s.[i + 2]));
+        go (i + 3)
+      end
+      else begin
+        Buffer.add_char buf s.[i];
+        go (i + 1)
+      end
+  in
+  go 0;
+  Buffer.contents buf
+
+let base64_decode s =
+  let value c =
+    match c with
+    | 'A' .. 'Z' -> Char.code c - Char.code 'A'
+    | 'a' .. 'z' -> Char.code c - Char.code 'a' + 26
+    | '0' .. '9' -> Char.code c - Char.code '0' + 52
+    | '+' | '-' -> 62
+    | '/' | '_' -> 63
+    | _ -> -1
+  in
+  let chars =
+    List.init (String.length s) (String.get s)
+    |> List.filter (fun c -> c <> ' ' && c <> '\n' && c <> '\r' && c <> '\t' && c <> '=')
+  in
+  if List.exists (fun c -> value c < 0) chars then None
+  else
+    let buf = Buffer.create (List.length chars * 3 / 4 + 3) in
+    let rec go = function
+      | a :: b :: c :: d :: rest ->
+          let n =
+            (value a lsl 18) lor (value b lsl 12) lor (value c lsl 6) lor value d
+          in
+          Buffer.add_char buf (Char.chr ((n lsr 16) land 0xff));
+          Buffer.add_char buf (Char.chr ((n lsr 8) land 0xff));
+          Buffer.add_char buf (Char.chr (n land 0xff));
+          go rest
+      | [ a; b; c ] ->
+          let n = (value a lsl 18) lor (value b lsl 12) lor (value c lsl 6) in
+          Buffer.add_char buf (Char.chr ((n lsr 16) land 0xff));
+          Buffer.add_char buf (Char.chr ((n lsr 8) land 0xff))
+      | [ a; b ] ->
+          let n = (value a lsl 18) lor (value b lsl 12) in
+          Buffer.add_char buf (Char.chr ((n lsr 16) land 0xff))
+      | _ -> ()
+    in
+    go chars;
+    Some (Buffer.contents buf)
+
+(* ---------- node parsing ---------- *)
+
+let bogus_keywords =
+  [
+    "剩余流量";
+    "到期";
+    "官网";
+    "套餐";
+    "网址";
+    "重置";
+    "expire";
+    "traffic";
+    "telegram";
+    "t.me/";
+  ]
+
+let is_bogus_label label =
+  List.exists (fun kw -> contains_ci label kw) bogus_keywords
+
+let is_direct_proxy_uri s =
+  let l = String.lowercase_ascii s in
+  starts_with l "http://" || starts_with l "https://"
+  || starts_with l "socks5://" || starts_with l "socks5h://"
+
+let scheme_of s =
+  match String.index_opt s ':' with
+  | Some i
+    when i + 2 < String.length s && s.[i + 1] = '/' && s.[i + 2] = '/' ->
+      Some (String.lowercase_ascii (String.sub s 0 i))
+  | _ -> None
+
+type parsed_url = {
+  userinfo : string;
+  host : string;
+  port : int;
+  query : (string * string) list;
+  fragment : string;
+}
+
+let parse_uri_body rest =
+  let rest, fragment =
+    match String.index_opt rest '#' with
+    | Some i ->
+        ( String.sub rest 0 i,
+          percent_decode (String.sub rest (i + 1) (String.length rest - i - 1)) )
+    | None -> (rest, "")
+  in
+  let authority, query_s =
+    match String.index_opt rest '?' with
+    | Some i ->
+        ( String.sub rest 0 i,
+          String.sub rest (i + 1) (String.length rest - i - 1) )
+    | None -> (rest, "")
+  in
+  let authority =
+    match String.index_opt authority '/' with
+    | Some i -> String.sub authority 0 i
+    | None -> authority
+  in
+  let query =
+    if query_s = "" then []
+    else
+      String.split_on_char '&' query_s
+      |> List.filter_map (fun pair ->
+             match String.index_opt pair '=' with
+             | Some i ->
+                 Some
+                   ( percent_decode (String.sub pair 0 i),
+                     percent_decode
+                       (String.sub pair (i + 1) (String.length pair - i - 1)) )
+             | None -> Some (percent_decode pair, ""))
+  in
+  match String.rindex_opt authority '@' with
+  | None -> None
+  | Some at -> (
+      let userinfo = percent_decode (String.sub authority 0 at) in
+      let hostport = String.sub authority (at + 1) (String.length authority - at - 1) in
+      let host, port_s =
+        if starts_with hostport "[" then
+          match String.index_opt hostport ']' with
+          | Some close
+            when close + 2 < String.length hostport && hostport.[close + 1] = ':' ->
+              ( String.sub hostport 1 (close - 1),
+                String.sub hostport (close + 2) (String.length hostport - close - 2) )
+          | _ -> ("", "")
+        else
+          match String.rindex_opt hostport ':' with
+          | Some i ->
+              ( String.sub hostport 0 i,
+                String.sub hostport (i + 1) (String.length hostport - i - 1) )
+          | None -> (hostport, "")
+      in
+      match int_of_string_opt port_s with
+      | Some port when host <> "" && port > 0 && port <= 65535 ->
+          Some { userinfo; host; port; query; fragment }
+      | _ -> None)
+
+let qget q k =
+  match List.assoc_opt k q with Some v when v <> "" -> Some v | _ -> None
+
+let jstr k v = (k, Json.String v)
+let jint k v = (k, Json.Number (string_of_int v))
+let jbool k v = (k, Json.Bool v)
+
+let tls_obj ?sni ?insecure ?fp ?(reality = None) enabled =
+  if not enabled then []
+  else
+    let fields = [ jbool "enabled" true ] in
+    let fields =
+      match sni with Some s when s <> "" -> jstr "server_name" s :: fields | _ -> fields
+    in
+    let fields =
+      match insecure with Some true -> jbool "insecure" true :: fields | _ -> fields
+    in
+    let fields =
+      match fp with
+      | Some f when f <> "" ->
+          ("utls", Json.Object [ jbool "enabled" true; jstr "fingerprint" f ]) :: fields
+      | _ -> fields
+    in
+    let fields =
+      match reality with Some r -> ("reality", r) :: fields | None -> fields
+    in
+    [ ("tls", Json.Object (List.rev fields)) ]
+
+let transport_of_query q =
+  match qget q "type" with
+  | Some "ws" ->
+      let raw_path = Option.value (qget q "path") ~default:"/" in
+      let path, ed =
+        match String.index_opt raw_path '?' with
+        | None -> (raw_path, None)
+        | Some i ->
+            let p = String.sub raw_path 0 i in
+            let qs = String.sub raw_path (i + 1) (String.length raw_path - i - 1) in
+            let ed =
+              String.split_on_char '&' qs
+              |> List.find_map (fun pair ->
+                     match String.index_opt pair '=' with
+                     | Some j when String.sub pair 0 j = "ed" ->
+                         int_of_string_opt
+                           (String.sub pair (j + 1) (String.length pair - j - 1))
+                     | _ -> None)
+            in
+            ((if p = "" then "/" else p), ed)
+      in
+      let fields = [ jstr "type" "ws"; jstr "path" path ] in
+      let fields =
+        match qget q "host" with
+        | Some h -> fields @ [ ("headers", Json.Object [ jstr "Host" h ]) ]
+        | None -> fields
+      in
+      let fields =
+        match ed with
+        | Some n when n > 0 ->
+            fields
+            @ [
+                jint "max_early_data" n;
+                jstr "early_data_header_name" "Sec-WebSocket-Protocol";
+              ]
+        | _ -> fields
+      in
+      [ ("transport", Json.Object fields) ]
+  | _ -> []
+
+let outbound_of_uri ~tag uri =
+  let uri = String.trim uri in
+  match scheme_of uri with
+  | None -> None
+  | Some scheme -> (
+      let rest = String.sub uri (String.length scheme + 3) (String.length uri - String.length scheme - 3) in
+      match scheme with
+      | "vless" -> (
+          match parse_uri_body rest with
+          | None -> None
+          | Some u ->
+              if is_bogus_label u.fragment then None
+              else
+                let security = Option.value (qget u.query "security") ~default:"none" in
+                let sni =
+                  match qget u.query "sni" with
+                  | Some _ as s -> s
+                  | None -> qget u.query "peer"
+                in
+                let reality =
+                  if security = "reality" then
+                    match qget u.query "pbk" with
+                    | Some pbk ->
+                        let rf = [ jbool "enabled" true; jstr "public_key" pbk ] in
+                        let rf =
+                          match qget u.query "sid" with
+                          | Some sid -> rf @ [ jstr "short_id" sid ]
+                          | None -> rf
+                        in
+                        Some (Json.Object rf)
+                    | None -> None
+                  else None
+                in
+                let tls_enabled = security = "tls" || security = "reality" in
+                let base =
+                  [
+                    jstr "type" "vless";
+                    jstr "tag" tag;
+                    jstr "server" u.host;
+                    jint "server_port" u.port;
+                    jstr "uuid" u.userinfo;
+                  ]
+                in
+                let base =
+                  match qget u.query "flow" with
+                  | Some flow -> base @ [ jstr "flow" flow ]
+                  | None -> base
+                in
+                let fp = qget u.query "fp" in
+                let base =
+                  base
+                  @ tls_obj ?sni ?fp ~reality tls_enabled
+                  @ transport_of_query u.query
+                in
+                Some (Json.Object base))
+      | "trojan" -> (
+          match parse_uri_body rest with
+          | None -> None
+          | Some u ->
+              if is_bogus_label u.fragment then None
+              else
+                let sni =
+                  match qget u.query "sni" with
+                  | Some _ as s -> s
+                  | None -> qget u.query "peer"
+                in
+                let insecure =
+                  match qget u.query "allowInsecure" with
+                  | Some ("1" | "true") -> Some true
+                  | _ -> None
+                in
+                Some
+                  (Json.Object
+                     ([
+                        jstr "type" "trojan";
+                        jstr "tag" tag;
+                        jstr "server" u.host;
+                        jint "server_port" u.port;
+                        jstr "password" u.userinfo;
+                      ]
+                     @ tls_obj ?sni ?insecure true)))
+      | "hysteria2" | "hy2" -> (
+          match parse_uri_body rest with
+          | None -> None
+          | Some u ->
+              if is_bogus_label u.fragment then None
+              else
+                let sni = qget u.query "sni" in
+                let insecure =
+                  match qget u.query "insecure" with
+                  | Some ("1" | "true") -> Some true
+                  | _ -> None
+                in
+                Some
+                  (Json.Object
+                     ([
+                        jstr "type" "hysteria2";
+                        jstr "tag" tag;
+                        jstr "server" u.host;
+                        jint "server_port" u.port;
+                        jstr "password" u.userinfo;
+                      ]
+                     @ tls_obj ?sni ?insecure true)))
+      | "ss" -> (
+          match parse_uri_body rest with
+          | None -> None
+          | Some u ->
+              if is_bogus_label u.fragment then None
+              else
+                let cred =
+                  match String.index_opt u.userinfo ':' with
+                  | Some _ -> Some u.userinfo
+                  | None -> base64_decode u.userinfo
+                in
+                match cred with
+                | None -> None
+                | Some c -> (
+                    match String.index_opt c ':' with
+                    | None -> None
+                    | Some i ->
+                        let method_ = String.sub c 0 i in
+                        let password = String.sub c (i + 1) (String.length c - i - 1) in
+                        Some
+                          (Json.Object
+                             [
+                               jstr "type" "shadowsocks";
+                               jstr "tag" tag;
+                               jstr "server" u.host;
+                               jint "server_port" u.port;
+                               jstr "method" method_;
+                               jstr "password" password;
+                             ])))
+      | "vmess" -> (
+          match base64_decode rest with
+          | None -> None
+          | Some decoded -> (
+              match Json.parse decoded with
+              | Ok obj ->
+                  let ps = Option.value (Json.find "ps" obj |> Option.map (function Json.String s -> s | _ -> "")) ~default:"" in
+                  if is_bogus_label ps then None
+                  else
+                    let str_field k =
+                      match Json.find k obj with
+                      | Some (Json.String s) when s <> "" -> Some s
+                      | _ -> None
+                    in
+                    let port =
+                      match Json.find "port" obj with
+                      | Some (Json.Number n) -> int_of_string_opt n
+                      | Some (Json.String s) -> int_of_string_opt s
+                      | _ -> None
+                    in
+                    (match (str_field "add", str_field "id", port) with
+                     | Some host, Some uuid, Some port when port > 0 ->
+                         let tls_enabled = str_field "tls" = Some "tls" in
+                         let sni = str_field "sni" in
+                         Some
+                           (Json.Object
+                              ([
+                                 jstr "type" "vmess";
+                                 jstr "tag" tag;
+                                 jstr "server" host;
+                                 jint "server_port" port;
+                                 jstr "uuid" uuid;
+                                 jstr "security" "auto";
+                               ]
+                              @ tls_obj ?sni tls_enabled))
+                     | _ -> None)
+              | Error _ -> None))
+      | _ -> None)
+
+(* ---------- subscription fetch & extraction ---------- *)
+
+let run_cmd_capture argv =
+  let r, w = Unix.pipe ~cloexec:true () in
+  let devnull = Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0 in
+  let pid =
+    try Unix.create_process argv.(0) argv devnull w w
+    with _ ->
+      Unix.close r;
+      Unix.close w;
+      Unix.close devnull;
+      -1
+  in
+  Unix.close devnull;
+  if pid < 0 then (127, "")
+  else begin
+    Unix.close w;
+    let buf = Buffer.create 4096 in
+    let tmp = Bytes.create 4096 in
+    let rec read_loop () =
+      match Unix.read r tmp 0 (Bytes.length tmp) with
+      | 0 -> ()
+      | n ->
+          Buffer.add_subbytes buf tmp 0 n;
+          read_loop ()
+      | exception Unix.Unix_error (Unix.EINTR, _, _) -> read_loop ()
+      | exception _ -> ()
+    in
+    read_loop ();
+    Unix.close r;
+    let code =
+      match snd (Unix.waitpid [] pid) with
+      | Unix.WEXITED c -> c
+      | _ -> 1
+    in
+    (code, Buffer.contents buf)
+  end
+
+let fetch_url url =
+  let code, body =
+    run_cmd_capture [| "curl"; "-fsSL"; "--max-time"; "15"; url |]
+  in
+  if code = 0 && String.trim body <> "" then Some body else None
+
+let extract_uris_from_text text =
+  let trimmed = String.trim text in
+  let candidates =
+    let lines = String.split_on_char '\n' trimmed |> List.map String.trim in
+    if List.exists (fun l -> scheme_of l <> None) lines then lines
+    else
+      match base64_decode trimmed with
+      | Some decoded ->
+          String.split_on_char '\n' decoded |> List.map String.trim
+      | None -> lines
+  in
+  List.filter
+    (fun l ->
+      match scheme_of l with
+      | Some ("vless" | "vmess" | "trojan" | "ss" | "hysteria2" | "hy2") -> true
+      | _ -> false)
+    candidates
+
+let extract_json_outbounds text =
+  match Json.parse text with
+  | Ok obj -> (
+      match Json.find "outbounds" obj with
+      | Some (Json.Array items) ->
+          List.filter_map
+            (function
+              | Json.Object fields as o -> (
+                  match List.assoc_opt "type" fields with
+                  | Some (Json.String ("direct" | "block" | "dns" | "selector" | "urltest")) ->
+                      None
+                  | Some (Json.String _) -> Some o
+                  | _ -> None)
+              | _ -> None)
+            items
+      | _ -> [])
+  | Error _ -> []
+
+let extract_clash_uris text =
+  (* Minimal extractor for single-line Clash YAML proxy entries:
+     - {name: ..., type: ss|trojan|vless|vmess|hysteria2, server: ..., port: ..., ...} *)
+  let parse_inline_map s =
+    match (String.index_opt s '{', String.rindex_opt s '}') with
+    | Some a, Some b when b > a ->
+        let inner = String.sub s (a + 1) (b - a - 1) in
+        String.split_on_char ',' inner
+        |> List.filter_map (fun pair ->
+               match String.index_opt pair ':' with
+               | Some i ->
+                   let k = String.trim (String.sub pair 0 i) in
+                   let v =
+                     String.trim (String.sub pair (i + 1) (String.length pair - i - 1))
+                     |> strip_quotes
+                   in
+                   Some (k, v)
+               | None -> None)
+    | _ -> []
+  in
+  String.split_on_char '\n' text
+  |> List.filter_map (fun raw ->
+         let l = String.trim raw in
+         if not (starts_with l "-" && contains_sub l "{") then None
+         else
+           let kv = parse_inline_map l in
+           let get k = List.assoc_opt k kv in
+           let name = Option.value (get "name") ~default:"" in
+           if is_bogus_label name then None
+           else
+             match (get "type", get "server", Option.bind (get "port") int_of_string_opt) with
+             | Some "trojan", Some server, Some port ->
+                 Option.map
+                   (fun pw ->
+                     Json.Object
+                       ([
+                          jstr "type" "trojan";
+                          jstr "server" server;
+                          jint "server_port" port;
+                          jstr "password" pw;
+                        ]
+                       @ tls_obj ?sni:(get "sni") true))
+                   (get "password")
+             | Some "vless", Some server, Some port ->
+                 Option.map
+                   (fun uuid ->
+                     Json.Object
+                       ([
+                          jstr "type" "vless";
+                          jstr "server" server;
+                          jint "server_port" port;
+                          jstr "uuid" uuid;
+                        ]
+                       @ tls_obj ?sni:(get "servername") (get "tls" = Some "true")))
+                   (get "uuid")
+             | Some "ss", Some server, Some port -> (
+                 match (get "cipher", get "password") with
+                 | Some cipher, Some pw ->
+                     Some
+                       (Json.Object
+                          [
+                            jstr "type" "shadowsocks";
+                            jstr "server" server;
+                            jint "server_port" port;
+                            jstr "method" cipher;
+                            jstr "password" pw;
+                          ])
+                 | _ -> None)
+             | _ -> None)
+
+(* ---------- sing-box binary discovery & optional install ---------- *)
+
+let find_sing_box () =
+  let candidates =
+    (match Sys.getenv_opt "SINGBOX_BIN" with
+     | Some p when p <> "" -> [ p ]
+     | _ -> [])
+    @ [ Filename.concat (exe_dir ()) "sing-box" ]
+    @ (match Sys.getenv_opt "PATH" with
+       | Some path ->
+           String.split_on_char ':' path
+           |> List.map (fun d -> if d = "" then "sing-box" else Filename.concat d "sing-box")
+       | None -> [])
+    @ [
+        "/usr/local/bin/sing-box";
+        "/usr/bin/sing-box";
+        Filename.concat (Filename.concat (state_dir ()) "bin") "sing-box";
+      ]
+  in
+  List.find_opt
+    (fun path ->
+      try
+        Unix.access path [ Unix.X_OK ];
+        true
+      with Unix.Unix_error _ -> false)
+    candidates
+
+let detect_arch () =
+  let code, out = run_cmd_capture [| "uname"; "-m" |] in
+  if code <> 0 then None
+  else
+    match String.trim out with
+    | "x86_64" | "amd64" -> Some "amd64"
+    | "aarch64" | "arm64" -> Some "arm64"
+    | _ -> None
+
+let maybe_install_sing_box (cfg : cfg) =
+  if not cfg.auto_install then None
+  else
+    match detect_arch () with
+    | None -> None
+    | Some arch ->
+        let url =
+          match cfg.singbox_url with
+          | Some u -> u
+          | None ->
+              Printf.sprintf
+                "https://github.com/SagerNet/sing-box/releases/download/v1.10.7/sing-box-1.10.7-linux-%s.tar.gz"
+                arch
+        in
+        let bin_dir = Filename.concat (state_dir ()) "bin" in
+        let target = Filename.concat bin_dir "sing-box" in
+        let tmp = Filename.temp_file "singbox-" ".tar.gz" in
+        let dl_code, _ =
+          run_cmd_capture [| "curl"; "-fsSL"; "--max-time"; "60"; "-o"; tmp; url |]
+        in
+        if dl_code <> 0 then begin
+          (try Sys.remove tmp with _ -> ());
+          None
+        end
+        else begin
+          (try Unix.mkdir (state_dir ()) 0o700 with _ -> ());
+          (try Unix.mkdir bin_dir 0o700 with _ -> ());
+          let ex_code, _ =
+            run_cmd_capture
+              [| "tar"; "-xzf"; tmp; "-C"; bin_dir; "--strip-components=1"; "--wildcards"; "*/sing-box" |]
+          in
+          (try Sys.remove tmp with _ -> ());
+          if ex_code = 0 && Sys.file_exists target then begin
+            (try Unix.chmod target 0o755 with _ -> ());
+            Some target
+          end
+          else None
+        end
+
+(* ---------- sing-box process & Clash API ---------- *)
+
+let port_listening port =
+  let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+  Fun.protect
+    ~finally:(fun () -> try Unix.close sock with _ -> ())
+    (fun () ->
+      Unix.set_nonblock sock;
+      try
+        Unix.connect sock (Unix.ADDR_INET (Unix.inet_addr_loopback, port));
+        true
+      with
+      | Unix.Unix_error (Unix.EINPROGRESS, _, _) -> (
+          match Unix.select [] [ sock ] [] 0.3 with
+          | _, _ :: _, _ -> Unix.getsockopt_error sock = None
+          | _ -> false)
+      | Unix.Unix_error _ -> false)
+
+let start_sing_box bin config_path port =
+  if port_listening port then true
+  else
+    let log_path = Filename.concat (state_dir ()) "sing-box.log" in
+    try
+      let log_fd =
+        Unix.openfile log_path [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND ] 0o600
+      in
+      let devnull = Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0 in
+      let pid =
+        Unix.create_process bin [| bin; "run"; "-c"; config_path |] devnull log_fd log_fd
+      in
+      Unix.close log_fd;
+      Unix.close devnull;
+      let rec wait tries =
+        if port_listening port then true
+        else if tries <= 0 then false
+        else
+          match Unix.waitpid [ Unix.WNOHANG ] pid with
+          | 0, _ ->
+              Unix.sleepf 0.1;
+              wait (tries - 1)
+          | _, _ -> false
+      in
+      wait 50
+    with _ -> false
+
+let clash_put_pool api_port tag =
+  let url = Printf.sprintf "http://127.0.0.1:%d/proxies/pool" api_port in
+  let body = Json.to_string (Json.Object [ ("name", Json.String tag) ]) in
+  let code, _ =
+    run_cmd_capture
+      [|
+        "curl";
+        "-fsS";
+        "--max-time";
+        "5";
+        "-X";
+        "PUT";
+        "-H";
+        "Content-Type: application/json";
+        "-d";
+        body;
+        url;
+      |]
+  in
+  code = 0
+
+(* ---------- runtime state ---------- *)
+
+type runtime = {
+  mutable cfg : cfg option;
+  mutable tags : string list;
+  mutable idx : int;
+  mutable last_rotate : float;
+  mutable pool_active : bool;
+}
+
+let state =
+  { cfg = None; tags = []; idx = 0; last_rotate = 0.0; pool_active = false }
+
+let build_config ~port ~api_port ~tags outbounds =
+  let tag_arr = Json.Array (List.map (fun t -> Json.String t) tags) in
+  let urltest =
+    Json.Object
+      [
+        jstr "type" "urltest";
+        jstr "tag" "auto";
+        ("outbounds", tag_arr);
+        jstr "url" "https://www.gstatic.com/generate_204";
+        jstr "interval" "5m";
+      ]
+  in
+  let pool_tags =
+    Json.Array (Json.String "auto" :: List.map (fun t -> Json.String t) tags)
+  in
+  let selector =
+    Json.Object
+      [ jstr "type" "selector"; jstr "tag" "pool"; ("outbounds", pool_tags); jstr "default" "auto" ]
+  in
+  let direct = Json.Object [ jstr "type" "direct"; jstr "tag" "direct" ] in
+  let inbound =
+    Json.Object
+      [
+        jstr "type" "mixed";
+        jstr "tag" "mixed-in";
+        jstr "listen" "127.0.0.1";
+        jint "listen_port" port;
+      ]
+  in
+  let clash_api =
+    Json.Object
+      [
+        jstr "external_controller" (Printf.sprintf "127.0.0.1:%d" api_port);
+      ]
+  in
+  Json.Object
+    [
+      ("log", Json.Object [ jstr "level" "warn" ]);
+      ("inbounds", Json.Array [ inbound ]);
+      ("outbounds", Json.Array (selector :: urltest :: direct :: outbounds));
+      ("route", Json.Object [ jstr "final" "pool" ]);
+      ("experimental", Json.Object [ ("clash_api", clash_api) ]);
+    ]
+
+let collect_outbounds (cfg : cfg) =
+  let raw_nodes = ref [] in
+  let direct_proxies = ref [] in
+  let add_uri uri =
+    if is_direct_proxy_uri uri then direct_proxies := uri :: !direct_proxies
+    else raw_nodes := uri :: !raw_nodes
+  in
+  List.iter add_uri cfg.nodes;
+  let extra_objs = ref [] in
+  List.iter
+    (fun url ->
+      match fetch_url url with
+      | None -> ()
+      | Some body ->
+          let uris = extract_uris_from_text body in
+          if uris <> [] then List.iter add_uri uris
+          else begin
+            let json_obs = extract_json_outbounds body in
+            if json_obs <> [] then extra_objs := !extra_objs @ json_obs
+            else extra_objs := !extra_objs @ extract_clash_uris body
+          end)
+    cfg.sub_urls;
+  let uris = dedup_strings (List.rev !raw_nodes) in
+  let tagged = ref [] in
+  let counter = ref 0 in
+  let next_tag () =
+    incr counter;
+    Printf.sprintf "node-%d" !counter
+  in
+  List.iter
+    (fun uri ->
+      let tag = next_tag () in
+      match outbound_of_uri ~tag uri with
+      | Some o -> tagged := (tag, o) :: !tagged
+      | None -> ())
+    uris;
+  List.iter
+    (function
+      | Json.Object fields ->
+          let tag = next_tag () in
+          let fields =
+            ("tag", Json.String tag)
+            :: List.filter (fun (k, _) -> k <> "tag") fields
+          in
+          tagged := (tag, Json.Object fields) :: !tagged
+      | _ -> ())
+    !extra_objs;
+  (List.rev !direct_proxies, List.rev !tagged)
+
+(* ---------- hooks ---------- *)
+
+let outbound_of_direct_proxy ~tag uri =
+  let uri = String.trim uri in
+  match scheme_of uri with
+  | Some (("http" | "https" | "socks5" | "socks5h") as scheme) ->
+      let rest =
+        String.sub uri (String.length scheme + 3)
+          (String.length uri - String.length scheme - 3)
+      in
+      let rest =
+        match String.index_opt rest '#' with
+        | Some i -> String.sub rest 0 i
+        | None -> rest
+      in
+      let rest =
+        match String.index_opt rest '/' with
+        | Some i -> String.sub rest 0 i
+        | None -> rest
+      in
+      let userinfo, hostport =
+        match String.rindex_opt rest '@' with
+        | Some at ->
+            ( Some (percent_decode (String.sub rest 0 at)),
+              String.sub rest (at + 1) (String.length rest - at - 1) )
+        | None -> (None, rest)
+      in
+      let host, port_s =
+        if starts_with hostport "[" then
+          match String.index_opt hostport ']' with
+          | Some close
+            when close + 2 < String.length hostport
+                 && hostport.[close + 1] = ':' ->
+              ( String.sub hostport 1 (close - 1),
+                String.sub hostport (close + 2)
+                  (String.length hostport - close - 2) )
+          | _ -> ("", "")
+        else
+          match String.rindex_opt hostport ':' with
+          | Some i ->
+              ( String.sub hostport 0 i,
+                String.sub hostport (i + 1) (String.length hostport - i - 1) )
+          | None -> (hostport, "")
+      in
+      (match int_of_string_opt port_s with
+       | Some port when host <> "" && port > 0 && port <= 65535 ->
+           let sb_type =
+             match scheme with
+             | "socks5" | "socks5h" -> "socks"
+             | _ -> "http"
+           in
+           let fields =
+             [
+               jstr "type" sb_type;
+               jstr "tag" tag;
+               jstr "server" host;
+               jint "server_port" port;
+             ]
+           in
+           let fields =
+             match userinfo with
+             | Some ui -> (
+                 match String.index_opt ui ':' with
+                 | Some c ->
+                     fields
+                     @ [
+                         jstr "username" (String.sub ui 0 c);
+                         jstr "password"
+                           (String.sub ui (c + 1) (String.length ui - c - 1));
+                       ]
+                 | None -> fields)
+             | None -> fields
+           in
+           let fields =
+             if scheme = "https" then fields @ tls_obj true else fields
+           in
+           Some (Json.Object fields)
+       | _ -> None)
+  | _ -> None
+
+let proxy_resolve_hook _event =
+  match load_cfg () with
+  | None -> Ok (Json.Object [])
+  | Some cfg ->
+      state.cfg <- Some cfg;
+      if cfg.sub_urls = [] && cfg.nodes = [] then Ok (Json.Object [])
+      else
+        let direct_proxies, outbounds = collect_outbounds cfg in
+        let direct_proxies = dedup_strings direct_proxies in
+        let outbounds =
+          if outbounds = [] && List.length direct_proxies = 1 then []
+          else
+            let counter = ref (List.length outbounds) in
+            let extra =
+              List.filter_map
+                (fun uri ->
+                  incr counter;
+                  let tag = Printf.sprintf "node-%d" !counter in
+                  Option.map (fun o -> (tag, o))
+                    (outbound_of_direct_proxy ~tag uri))
+                direct_proxies
+            in
+            outbounds @ extra
+        in
+        if outbounds = [] then
+          match direct_proxies with
+          | proxy :: _ -> Ok (Json.Object [ ("proxy", Json.String proxy) ])
+          | [] -> Ok (Json.Object [])
+        else
+          let bin =
+            match find_sing_box () with
+            | Some b -> Some b
+            | None -> maybe_install_sing_box cfg
+          in
+          (match bin with
+           | None -> Ok (Json.Object [])
+           | Some bin_path ->
+               let tags = List.map fst outbounds in
+               let obs = List.map snd outbounds in
+               let config_json =
+                 build_config ~port:cfg.port ~api_port:cfg.api_port ~tags obs
+               in
+               let config_path =
+                 Filename.concat (state_dir ()) "sing-box.json"
+               in
+               if
+                 write_file_0600 config_path
+                   (Json.to_string_pretty config_json ^ "\n")
+                 && start_sing_box bin_path config_path cfg.port
+               then begin
+                 state.tags <- tags;
+                 state.idx <- 0;
+                 state.pool_active <- true;
+                 let proxy_url =
+                   Printf.sprintf "socks5h://127.0.0.1:%d" cfg.port
+                 in
+                 Ok (Json.Object [ ("proxy", Json.String proxy_url) ])
+               end
+               else Ok (Json.Object []))
+
+let error_matches (cfg : cfg) event =
+  match Json.find "error" event with
+  | None -> false
+  | Some err ->
+      let status =
+        match Json.find "status" err with
+        | Some (Json.Number n) -> int_of_string_opt n
+        | _ -> None
+      in
+      let status_hit =
+        match status with
+        | Some s -> List.mem s cfg.rotate_status
+        | None -> false
+      in
+      let body_parts =
+        let str k obj =
+          match Json.find k obj with Some (Json.String s) -> s | _ -> ""
+        in
+        let resp_body =
+          match Json.find "response" err with
+          | Some r -> str "body" r
+          | None -> ""
+        in
+        [ str "type" err; str "message" err; resp_body ]
+      in
+      let haystack = String.concat "\n" body_parts in
+      let kw_hit =
+        cfg.rotate_keywords <> []
+        && List.exists (fun kw -> contains_ci haystack kw) cfg.rotate_keywords
+      in
+      status_hit || kw_hit
+
+let replace_field key value = function
+  | Json.Object fields ->
+      Json.Object ((key, value) :: List.filter (fun (k, _) -> k <> key) fields)
+  | other -> other
+
+let retry_hook event =
+  if not state.pool_active then Ok event
+  else
+    match state.cfg with
+    | None -> Ok event
+    | Some cfg ->
+        let attempt =
+          match Json.find "attempt" event with
+          | Some (Json.Number n) -> Option.value (int_of_string_opt n) ~default:1
+          | _ -> 1
+        in
+        let now = Unix.gettimeofday () in
+        let n_tags = List.length state.tags in
+        if
+          n_tags > 0
+          && attempt <= cfg.max_retry
+          && now -. state.last_rotate >= cfg.cooldown_s
+          && error_matches cfg event
+        then begin
+          let next_idx = (state.idx + 1) mod n_tags in
+          let next_tag = List.nth state.tags next_idx in
+          if clash_put_pool cfg.api_port next_tag then begin
+            state.idx <- next_idx;
+            state.last_rotate <- now;
+            let decision =
+              Json.Object
+                [
+                  ("retry", Json.Bool true);
+                  ("delay", Json.Number "500");
+                ]
+            in
+            Ok (replace_field "decision" decision event)
+          end
+          else Ok event
+        end
+        else Ok event
+
+let () =
+  serve_server
+    {
+      (default_server ~id:"singbox-rotate") with
+      hooks =
+        [
+          {
+            domain = "proxy";
+            name = "resolve";
+            provider_id = None;
+            run = proxy_resolve_hook;
+          };
+          {
+            domain = "session";
+            name = "retry";
+            provider_id = None;
+            run = retry_hook;
+          };
+        ];
+    }

@@ -3229,6 +3229,34 @@ let copilot_discovered :
     ref =
   ref None
 
+let proxy_cli_override = ref false
+let proxy_plugin_resolved = ref false
+
+let resolve_plugin_proxy = function
+  | Some wiring
+    when (not !proxy_cli_override)
+         && (not !proxy_plugin_resolved)
+         && Plugin_wiring.has_hook_point wiring ~domain:"proxy"
+              ~name:"resolve" ->
+      proxy_plugin_resolved := true;
+      (match
+         Plugin_wiring.trigger wiring ~domain:"proxy" ~name:"resolve"
+           (Json.Object [])
+       with
+       | Error message ->
+           Debug_log.logf "proxy/resolve hook error: %s" message
+       | Ok edited -> (
+           match Json.find "proxy" edited with
+           | Some (Json.String url) when String.trim url <> "" -> (
+               match Proxy_flag.apply_explicit (String.trim url) with
+               | Ok () ->
+                   Debug_log.logf "proxy/resolve applied plugin proxy"
+               | Error message ->
+                   Debug_log.logf "proxy/resolve ignored invalid proxy: %s"
+                     message)
+           | _ -> ()))
+  | _ -> ()
+
 let load_context ?(defer_plugins = false) ?(defer_catalog = false)
     ?(tolerate_config_defect = false) () =
   let paths = Global_paths.current () in
@@ -4962,6 +4990,7 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
     ctx.plugin_commands <- plugin_commands;
     ctx.plugin_default_model <- plugin_default_model;
     ctx.plugin_wiring <- plugin_wiring;
+    resolve_plugin_proxy plugin_wiring;
     integrations_activated := true
   in
   if defer_catalog then
@@ -30697,7 +30726,9 @@ let proxy_prepare argv =
           if informational args then Ok (Array.of_list (a0 :: args))
           else
             match Proxy_flag.apply mode with
-            | Ok () -> Ok (Array.of_list (a0 :: args))
+            | Ok () ->
+                proxy_cli_override := true;
+                Ok (Array.of_list (a0 :: args))
             | Error _ as e -> e)
 
 let rec run argv =

@@ -1248,6 +1248,7 @@ let hook_points =
     ("session", "experimental.idle");
     ("permission", "evaluate");
     ("push", "send");
+    ("proxy", "resolve");
     ("shell", "create.before");
     ("tool", "execute.before");
     ("tool", "execute.after");
