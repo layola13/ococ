@@ -1,4 +1,4 @@
-(* Oracle slice for server_gap Stages A+B+C+D: verbatim Stage A/B
+(* Oracle slice for server_gap Stages A+B+C+D+E+F: verbatim Stage A/B
    definitions from lib/server_gap.ml (state skeleton, event
    log, lazy registries, home identity, pair/machine family,
    make_state/configure/attach_db, envelopes/errors,
@@ -2293,3 +2293,757 @@ let () = load_persisted_hook := load_persisted
 
 
 (* Not-found tags/messages per group (errors.ts + handlers). *)
+
+(* --- Stage F seams: heap_dump's clock/pid/Gc/proc-status and
+   filesystem sources are scripted. Unix.time reads
+   now_seconds, Unix.getpid reads scripted_pid, Gc.quick_stat
+   reads scripted_gc_heap_words/scripted_gc_live_words,
+   Credential_chain.read_file answers from the face's scripted
+   map, and the snapshot write runs over the Stage D vfs:
+   vfs_open_excl mirrors Unix.openfile O_CREAT|O_EXCL|O_WRONLY
+   (EEXIST on any existing entry, ENOTDIR/ENOENT by parent),
+   vfs_write_fd appends to the entry, fchmod/close are logged.
+   browser_random_ticket draws 32 bytes from read_urandom
+   (short reads zero-pad, as in Stage A). The Mcp attach thread
+   is gated by the Mcp face (thread-scheduling seam). --- *)
+
+let scripted_gc_heap_words = ref 1000
+let scripted_gc_live_words = ref 400
+let heap_log : string list ref = ref []
+let vfs_next_fd = ref 100
+let vfs_fds : (int * string) list ref = ref []
+
+let vfs_open_excl path =
+  if path = "" then raise (Unix.Unix_error (Unix.ENOENT, "open", path));
+  let norm = vfs_normalize path in
+  if vfs_is_root norm || vfs_find_norm norm <> None then
+    raise (Unix.Unix_error (Unix.EEXIST, "open", path));
+  (match vfs_parent_state norm with
+   | `Dir -> ()
+   | `File -> raise (Unix.Unix_error (Unix.ENOTDIR, "open", path))
+   | `Missing -> raise (Unix.Unix_error (Unix.ENOENT, "open", path)));
+  vfs_entries :=
+    !vfs_entries @ [ { vpath = norm; vis_dir = false; vcontents = "" } ];
+  let fd = !vfs_next_fd in
+  incr vfs_next_fd;
+  vfs_fds := (fd, norm) :: !vfs_fds;
+  heap_log := !heap_log @ [ "open " ^ path ];
+  fd
+
+let vfs_fchmod fd mode =
+  heap_log := !heap_log @ [ Printf.sprintf "fchmod %d %d" fd mode ]
+
+let vfs_write_fd fd contents =
+  (match List.assoc_opt fd !vfs_fds with
+   | Some norm -> (
+       match vfs_find_norm norm with
+       | Some entry -> entry.vcontents <- entry.vcontents ^ contents
+       | None -> ())
+   | None -> ());
+  heap_log :=
+    !heap_log @ [ Printf.sprintf "write %d %d" fd (String.length contents) ]
+
+let vfs_close fd =
+  vfs_fds := List.filter (fun (other, _) -> other <> fd) !vfs_fds;
+  heap_log := !heap_log @ [ Printf.sprintf "close %d" fd ]
+
+(* --- Stage F slice: lib/server_gap.ml lines 2102-2804
+   (heap_dump, pty/persistent/shell handlers, browser tickets,
+   browser tunnel + MCP client connect, socket_connect),
+   verbatim except the seams above. --- *)
+
+let heap_dump state request =
+  let directory = Http_server.query_param request "directory" in
+  match directory with
+  | Some dir when dir = "" || dir.[0] <> '/' ->
+      invalid ~field:"directory" "directory must be an absolute path"
+  | _ ->
+      let directory =
+        Option.value directory ~default:(Global_paths.current ()).log
+      in
+      let now = now_seconds () in
+      let tm = Unix.gmtime now in
+      let ms = int_of_float ((now -. floor now) *. 1000.) in
+      let stamp =
+        Printf.sprintf "%04d-%02d-%02dT%02d%02d%02d%03dZ" (tm.tm_year + 1900)
+          (tm.tm_mon + 1) tm.tm_mday tm.tm_hour tm.tm_min tm.tm_sec ms
+      in
+      let pid = !scripted_pid in
+      let path =
+        Filename.concat directory
+          (Printf.sprintf "heap-%d-%s.heapsnapshot" pid stamp)
+      in
+      let rss =
+        match Credential_chain.read_file "/proc/self/status" with
+        | Some text ->
+            List.find_map
+              (fun line ->
+                if String.length line > 6 && String.sub line 0 6 = "VmRSS:"
+                then
+                  match
+                    String.split_on_char ' ' (String.trim line)
+                    |> List.filter (fun part -> part <> "")
+                  with
+                  | _ :: kb :: _ ->
+                      Option.map (fun kb -> kb * 1024) (int_of_string_opt kb)
+                  | _ -> None
+                else None)
+              (String.split_on_char '\n' text)
+        | None -> None
+      in
+      let word = Sys.word_size / 8 in
+      let heap_total = !scripted_gc_heap_words * word in
+      let heap_used = !scripted_gc_live_words * word in
+      (try
+         let rec mkdir_p dir =
+           if dir <> "/" && dir <> "." && not (vfs_exists dir) then begin
+             mkdir_p (Filename.dirname dir);
+             vfs_mkdir dir
+           end
+         in
+         mkdir_p directory;
+         let fd = vfs_open_excl path in
+         vfs_fchmod fd 0o600;
+         vfs_write_fd fd
+           (Printf.sprintf
+              "{\"pid\":%d,\"rss\":%d,\"heapTotal\":%d,\"heapUsed\":%d}\n" pid
+              (Option.value rss ~default:heap_total)
+              heap_total heap_used);
+         vfs_close fd;
+         ignore state;
+         json
+           (Json.Object
+              [
+                ("path", Json.String path);
+                ("pid", Json.Number (string_of_int pid));
+                ( "memory",
+                  Json.Object
+                    [
+                      ( "rss",
+                        Json.Number
+                          (string_of_int
+                             (Option.value rss ~default:heap_total)) );
+                      ("heapTotal", Json.Number (string_of_int heap_total));
+                      ("heapUsed", Json.Number (string_of_int heap_used));
+                      ("external", Json.Number "0");
+                      ("arrayBuffers", Json.Number "0");
+                    ] );
+              ])
+       with Unix.Unix_error (err, _, _) ->
+         error "UnknownError"
+           [ ("ref", Json.String (unknown_error_ref ())) ]
+           ("Failed to write heap snapshot: " ^ Unix.error_message err))
+
+
+(* --- pty / persistentPty / shell (handlers/{pty,persistent-pty,
+   shell}.ts over the real registries) --- *)
+
+let pty_not_found pty_id =
+  error "PtyNotFoundError"
+    [ ("ptyID", Json.String pty_id) ]
+    ("PTY session not found: " ^ pty_id)
+
+let shell_not_found id =
+  error "ShellNotFoundError"
+    [ ("id", Json.String id) ]
+    ("Shell command not found: " ^ id)
+
+let strings_field payload name =
+  match Json.find name payload with
+  | Some (Json.Array items) ->
+      List.filter_map (function Json.String s -> Some s | _ -> None) items
+  | _ -> []
+
+let env_field payload =
+  match Json.find "env" payload with
+  | Some (Json.Object fields) ->
+      List.filter_map
+        (fun (key, value) ->
+          match value with Json.String s -> Some (key, s) | _ -> None)
+        fields
+  | _ -> []
+
+let size_field payload =
+  match Json.find "size" payload with
+  | Some size -> (
+      match
+        ( Option.bind (Json.find "cols" size) Json.as_int,
+          Option.bind (Json.find "rows" size) Json.as_int )
+      with
+      | Some cols, Some rows when cols > 0 && rows > 0 -> Some (cols, rows)
+      | _ -> None)
+  | None -> None
+
+let connect_token state request ~pty_id ~scope ~message ~exists =
+  let header_ok =
+    Http_server.header request "x-opencode-ticket" = Some "1"
+    && Pty_socket.origin_allowed request
+  in
+  if not header_ok then forbidden message
+  else if not exists then pty_not_found pty_id
+  else
+    let token = Pty.Ticket.issue state.tickets scope in
+    location_data state (Pty.Ticket.json token)
+
+let pty_handler state request operation params =
+  let registry = pty_registry state in
+  let pty_id = Option.value (List.assoc_opt "ptyID" params) ~default:"" in
+  match operation with
+  | "pty.list" ->
+      Some
+        (location_data state
+           (Json.Array (List.map Pty.info_json (Pty.list registry))))
+  | "pty.create" -> (
+      match parse_body request with
+      | Error response -> Some response
+      | Ok payload -> (
+          match
+            Pty.create registry
+              {
+                Pty.command = string_field payload "command";
+                args = strings_field payload "args";
+                cwd = string_field payload "cwd";
+                title = string_field payload "title";
+                env = env_field payload;
+              }
+          with
+          | Ok info -> Some (location_data state (Pty.info_json info))
+          | Error message -> Some (unavailable "pty" message)))
+  | "pty.get" -> (
+      match Pty.get registry pty_id with
+      | Some info -> Some (location_data state (Pty.info_json info))
+      | None -> Some (pty_not_found pty_id))
+  | "pty.update" -> (
+      match parse_body request with
+      | Error response -> Some response
+      | Ok payload -> (
+          match
+            Pty.update registry pty_id
+              ~title:(string_field payload "title")
+              ~size:(size_field payload)
+          with
+          | Some info -> Some (location_data state (Pty.info_json info))
+          | None -> Some (pty_not_found pty_id)))
+  | "pty.remove" ->
+      if Pty.remove registry pty_id then Some no_content
+      else Some (pty_not_found pty_id)
+  | "pty.connectToken" ->
+      Some
+        (connect_token state request ~pty_id
+           ~scope:(Pty.Ticket.scope ~directory:state.directory pty_id)
+           ~message:"Invalid PTY connect token request"
+           ~exists:(Pty.get registry pty_id <> None))
+  | _ -> None
+
+let persistent_handler state request operation params =
+  let registry = persistent_registry state in
+  let pty_id = Option.value (List.assoc_opt "ptyID" params) ~default:"" in
+  let session_id =
+    Option.value (List.assoc_opt "sessionID" params) ~default:""
+  in
+  match operation with
+  | "experimental.persistentPty.read" -> (
+      match Http_server.query_param request "lines" with
+      | Some text
+        when (match int_of_string_opt text with
+              | Some lines -> lines < 1 || lines > 65535
+              | None -> true) ->
+          Some (invalid ~field:"lines" "lines must be an integer between 1 and 65535")
+      | lines ->
+          let lines = Option.bind lines int_of_string_opt in
+          Some
+            (data
+               (Option.value
+                  (Pty.Persistent.read registry ~session_id ~lines)
+                  ~default:Json.Null)))
+  | "experimental.persistentPty.list" ->
+      Some
+        (data
+           (Json.Array
+              (Pty.Persistent.list registry (Some session_id))))
+  | "experimental.persistentPty.create" -> (
+      match parse_body request with
+      | Error response -> Some response
+      | Ok payload -> (
+          let size = size_field payload in
+          match
+            Pty.Persistent.create registry ~session_id
+              {
+                Pty.Persistent.command = string_field payload "command";
+                args = strings_field payload "args";
+                cwd = string_field payload "cwd";
+                title =
+                  Option.value (string_field payload "title") ~default:"";
+                env = env_field payload;
+                cols = Option.map fst size;
+                rows = Option.map snd size;
+              }
+          with
+          | Ok info -> Some (data info)
+          | Error (`Invalid_cwd (_, message)) ->
+              Some (invalid ~kind:"invalid_cwd" ~field:"cwd" message)
+          | Error (`Unavailable message) ->
+              Some (unavailable "opencode-pty" message)))
+  | "experimental.persistentPty.shutdown" ->
+      Pty.Persistent.shutdown registry;
+      Some no_content
+  | "experimental.persistentPty.handoff" -> (
+      (* persistent-pty-handoff.ts: mark a Code Mode handoff in
+         flight whether or not a daemon exists, so running scripts
+         suspend for the next server instead of being interrupted;
+         a failed preparation clears the signal. Prepare the
+         daemon's ticket for the next server; {handoff: null} when
+         no daemon is running. *)
+      ignore (Codemode_exec.begin_handoff ());
+      match
+        try Ok (Pty.Persistent.handoff registry)
+        with Pty.Persistent.Daemon_error error -> Error error
+      with
+      | Ok (Some handoff) ->
+          Some (json (Json.Object [ ("handoff", handoff) ]))
+      | Ok None -> Some (json (Json.Object [ ("handoff", Json.Null) ]))
+      | Error error ->
+          Codemode_exec.clear_handoff ();
+          Some (unavailable "opencode-pty" error.message))
+  | "experimental.persistentPty.get" -> (
+      match Pty.Persistent.get registry pty_id with
+      | Some info -> Some (data info)
+      | None -> Some (pty_not_found pty_id))
+  | "experimental.persistentPty.update" -> (
+      match parse_body request with
+      | Error response -> Some response
+      | Ok payload -> (
+          let resized =
+            match size_field payload with
+            | Some (cols, rows) ->
+                Pty.Persistent.resize registry pty_id ~cols ~rows
+                  ~attachment_id:(string_field payload "attachmentID")
+            | None -> Pty.Persistent.get registry pty_id <> None
+          in
+          if not resized then Some (pty_not_found pty_id)
+          else
+            match Json.find "title" payload with
+            | None -> (
+                match Pty.Persistent.get registry pty_id with
+                | Some info -> Some (data info)
+                | None -> Some (pty_not_found pty_id))
+            | Some Json.Null -> (
+                match Pty.Persistent.rename registry pty_id None with
+                | Some info -> Some (data info)
+                | None -> Some (pty_not_found pty_id))
+            | Some (Json.String title) -> (
+                match Pty.Persistent.rename registry pty_id (Some title) with
+                | Some info -> Some (data info)
+                | None -> Some (pty_not_found pty_id))
+            | Some _ -> Some (invalid ~field:"title" "Expected string | null\n  at [\"title\"]")))
+  | "experimental.persistentPty.snapshot" -> (
+      match Pty.Persistent.snapshot registry pty_id with
+      | Some snapshot -> Some (data snapshot)
+      | None -> Some (pty_not_found pty_id))
+  | "experimental.persistentPty.remove" ->
+      if Pty.Persistent.remove registry pty_id then Some no_content
+      else Some (pty_not_found pty_id)
+  | "experimental.persistentPty.connectToken" ->
+      Some
+        (connect_token state request ~pty_id
+           ~scope:(Pty.Ticket.scope pty_id)
+           ~message:"Invalid persistent PTY connect token request"
+           ~exists:(Pty.Persistent.get registry pty_id <> None)
+        |> fun response ->
+        (* Persistent tokens use the {data} envelope, not Location. *)
+        match Json.parse response.Http_server.body with
+        | Ok body -> (
+            match Json.find "data" body with
+            | Some token -> data token
+            | None -> response)
+        | Error _ -> response)
+  | _ -> None
+
+let shell_handler state request operation params =
+  let registry = shell_registry state in
+  let id = Option.value (List.assoc_opt "id" params) ~default:"" in
+  match operation with
+  | "shell.list" ->
+      Some
+        (location_data state
+           (Json.Array
+              (List.map Shell_registry.info_json
+                 (Shell_registry.list registry))))
+  | "shell.create" -> (
+      match parse_body request with
+      | Error response -> Some response
+      | Ok payload -> (
+          match string_field payload "command" with
+          | None -> Some (invalid ~field:"command" "command is required")
+          | Some command -> (
+              match
+                Shell_registry.create registry
+                  {
+                    Shell_registry.command;
+                    cwd = string_field payload "cwd";
+                    timeout_ms =
+                      Option.bind (Json.find "timeout" payload) Json.as_int;
+                    metadata =
+                      Option.value (Json.find "metadata" payload)
+                        ~default:(Json.Object []);
+                  }
+              with
+              | Ok info ->
+                  Some (location_data state (Shell_registry.info_json info))
+              | Error message -> Some (unavailable "shell" message))))
+  | "shell.get" -> (
+      match Shell_registry.get registry id with
+      | Some info -> Some (location_data state (Shell_registry.info_json info))
+      | None -> Some (shell_not_found id))
+  | "shell.output" -> (
+      let int_param name =
+        Option.bind (Http_server.query_param request name) int_of_string_opt
+      in
+      match
+        Shell_registry.output registry id ~cursor:(int_param "cursor")
+          ~limit:(int_param "limit")
+      with
+      | Some output -> Some (location_data state output)
+      | None -> Some (shell_not_found id))
+  | "shell.remove" ->
+      ignore (Shell_registry.remove registry id);
+      Some no_content
+  | _ -> None
+
+(* --- WebSocket upgrade routes: browser tunnel + client MCP ---
+   handlers/experimental/browser-tunnel.ts and handlers/mcp.ts
+   mcp.client, taken over by the serve loop through socket_connect
+   (the plain-request handlers keep answering the empty-body
+   rejection statuses). *)
+
+let ws_directory state request =
+  match Http_server.query_param request "location[directory]" with
+  | Some directory when directory <> "" -> directory
+  | _ -> (
+      match Http_server.header request "x-opencode-directory" with
+      | Some directory when directory <> "" ->
+          Http_server.percent_decode directory
+      | _ -> state.directory)
+
+let browser_ticket_ttl_ms = 30_000
+let browser_max_pending_tickets = 2_048
+
+let browser_random_ticket () =
+  let bytes = Bytes.make 32 '\000' in
+  let raw = read_urandom 32 in
+  Bytes.blit_string raw 0 bytes 0 (String.length raw);
+  Websocket.base64_encode (Bytes.to_string bytes)
+  |> String.map (function '+' -> '-' | '/' -> '_' | c -> c)
+  |> fun text ->
+  let len = ref (String.length text) in
+  while !len > 0 && text.[!len - 1] = '=' do
+    decr len
+  done;
+  String.sub text 0 !len
+
+(* BrowserTunnelGateway.issueTicket: sweep expired, cap pending,
+   32 random bytes base64url, expiresIn/protocol/path answer. *)
+let issue_browser_ticket state ~session_id ~connection_id ~generation
+    ~directory ?workspace_id ~on_upgrade () =
+  let now = now_ms () in
+  Hashtbl.filter_map_inplace
+    (fun _ binding ->
+      if binding.expires_at > now then Some binding else None)
+    state.browser_tickets;
+  if Hashtbl.length state.browser_tickets >= browser_max_pending_tickets
+  then Error "Too many pending browser tunnel upgrade tickets."
+  else
+    let ticket = browser_random_ticket () in
+    Hashtbl.replace state.browser_tickets ticket
+      {
+        session_id;
+        connection_id;
+        generation;
+        directory;
+        workspace_id;
+        protocol = 1;
+        on_upgrade;
+        expires_at = now + browser_ticket_ttl_ms;
+      };
+    Ok
+      (Json.Object
+         [
+           ("ticket", Json.String ticket);
+           ( "expiresIn",
+             Json.Number (string_of_int (browser_ticket_ttl_ms / 1000)) );
+           ("protocol", Json.Number "1");
+           ("path", Json.String "/api/experimental/browser/tunnel");
+         ])
+
+let revoke_browser_attachment state ~session_id ~connection_id ~generation =
+  Hashtbl.filter_map_inplace
+    (fun _ binding ->
+      if
+        binding.session_id = session_id
+        && binding.connection_id = connection_id
+        && binding.generation = generation
+      then None
+      else Some binding)
+    state.browser_tickets
+
+(* consumeTicket: expired tickets are removed; a binding mismatch
+   leaves the ticket in place; success is atomic single-use. *)
+let consume_browser_ticket state ~ticket ~directory ~session_id
+    ~connection_id ~protocol =
+  match Hashtbl.find_opt state.browser_tickets ticket with
+  | None -> None
+  | Some binding ->
+      if binding.expires_at <= now_ms () then begin
+        Hashtbl.remove state.browser_tickets ticket;
+        None
+      end
+      else if
+        binding.session_id <> session_id
+        || binding.connection_id <> connection_id
+        || binding.protocol <> protocol
+        || binding.directory <> directory
+      then None
+      else begin
+        Hashtbl.remove state.browser_tickets ticket;
+        Some binding
+      end
+
+let ws_empty status = { Http_server.status; headers = []; body = "" }
+
+let connect_browser_tunnel state ~password request fd =
+  if not (Pty_socket.origin_allowed request) then Error (ws_empty 403)
+  else if
+    request.Http_server.method_ <> "GET"
+    || not (Machine_link.is_websocket_upgrade request)
+  then Error (ws_empty 400)
+  else if Http_server.query_param request "ticket" <> None then
+    Error (ws_empty 403)
+  else if
+    Http_server.header request "x-opencode-browser-ticket" = None
+    && password <> None
+    && not (Http_server.authorized ?password request)
+  then Error (Http_server.unauthorized request)
+  else
+    let header_or_query header query =
+      match Http_server.header request header with
+      | Some value -> Some (String.trim value)
+      | None ->
+          Option.map String.trim (Http_server.query_param request query)
+    in
+    let ticket =
+      Option.map String.trim
+        (Http_server.header request "x-opencode-browser-ticket")
+    in
+    let session_id =
+      header_or_query "x-opencode-browser-session" "sessionID"
+    in
+    let connection_id =
+      header_or_query "x-opencode-browser-connection" "connectionID"
+    in
+    let protocol =
+      Option.bind
+        (header_or_query "x-opencode-browser-protocol" "protocol")
+        int_of_string_opt
+    in
+    match (ticket, session_id, connection_id, protocol) with
+    | Some ticket, Some session_id, Some connection_id, Some 1
+      when ticket <> "" && session_id <> "" && connection_id <> "" -> (
+        match
+          consume_browser_ticket state ~ticket
+            ~directory:(ws_directory state request)
+            ~session_id ~connection_id ~protocol:1
+        with
+        | None -> Error (ws_empty 403)
+        | Some binding -> (
+            match Http_server.header request "sec-websocket-key" with
+            | None -> Error (ws_empty 400)
+            | Some key ->
+                Http_server.write_all fd (Websocket.handshake_response key);
+                let conn_ref = ref None in
+                let pending = ref [] in
+                let enqueue frame =
+                  match !conn_ref with
+                  | Some conn -> Pty_socket.queue conn frame
+                  | None -> pending := !pending @ [ frame ]
+                in
+                let socket =
+                  {
+                    send_binary =
+                      (fun data ->
+                        enqueue (Websocket.binary_frame data));
+                    close =
+                      (fun code reason ->
+                        match !conn_ref with
+                        | Some conn ->
+                            Pty_socket.queue_close conn code reason
+                        | None ->
+                            enqueue
+                              (Websocket.close_frame ~reason code));
+                    ping =
+                      (fun () ->
+                        enqueue (Websocket.encode_frame Websocket.Ping ""));
+                  }
+                in
+                let on_message = binding.on_upgrade socket in
+                let conn =
+                  Pty_socket.make ~fd ~detach:(fun () -> ())
+                    ~on_message ~tick:(fun () -> ()) ~keepalive:None
+                in
+                conn_ref := Some conn;
+                List.iter (Pty_socket.queue conn) !pending;
+                Ok conn))
+    | _ -> Error (ws_empty 403)
+
+(* mcp.client: origin check, ticket consume when present, server
+   auth otherwise, then attach the client-hosted MCP server. The
+   handshake runs on its own thread (the serve loop keeps reading
+   frames, buffered until the transport starts); a failed attach
+   closes 1011 "attach failed" unless the client already left. *)
+let connect_mcp_client state ~password request fd =
+  if not (Pty_socket.origin_allowed request) then Error (ws_empty 403)
+  else
+    let name =
+      Option.value (Http_server.query_param request "name") ~default:""
+    in
+    let directory = ws_directory state request in
+    let ticket = Http_server.query_param request "ticket" in
+    let ticket_ok =
+      match ticket with
+      | Some ticket ->
+          Pty.Ticket.consume state.tickets
+            {
+              Pty.Ticket.pty_id = None;
+              mcp_client = Some name;
+              directory = Some directory;
+              workspace_id = None;
+            }
+            ticket
+      | None -> false
+    in
+    if ticket <> None && not ticket_ok then Error (ws_empty 403)
+    else if
+      ticket = None
+      && password <> None
+      && not (Http_server.authorized ?password request)
+    then Error (Http_server.unauthorized request)
+    else if Http_server.query_param request "name" = None then
+      Error
+        (Http_server.json_response ~status:400
+           (Json.Object
+              [
+                ("_tag", Json.String "InvalidRequestError");
+                ( "message",
+                  Json.String "Missing key\n  at [\"name\"]" );
+                ("kind", Json.String "Query");
+              ]))
+    else
+      match Http_server.header request "sec-websocket-key" with
+      | None -> Error (ws_empty 400)
+      | Some key ->
+          Http_server.write_all fd (Websocket.handshake_response key);
+          let conn_ref = ref None in
+          let pending_frames = ref [] in
+          let buffered = ref [] in
+          let attach_ref = ref None in
+          let deliver_ref = ref None in
+          let disconnected = ref false in
+          let enqueue frame =
+            match !conn_ref with
+            | Some conn -> Pty_socket.queue conn frame
+            | None -> pending_frames := !pending_frames @ [ frame ]
+          in
+          let stack =
+            match Hashtbl.find_opt state.mcp_attached name with
+            | Some stack -> stack
+            | None ->
+                let stack = ref [] in
+                Hashtbl.replace state.mcp_attached name stack;
+                stack
+          in
+          let detach () =
+            disconnected := true;
+            match !attach_ref with
+            | Some attach ->
+                stack :=
+                  List.filter (fun other -> other != attach) !stack;
+                attach.Mcp.ended ()
+            | None -> ()
+          in
+          let conn =
+            Pty_socket.make ~fd ~detach
+              ~on_message:(fun text ->
+                match !deliver_ref with
+                | Some deliver -> deliver text
+                | None -> buffered := !buffered @ [ text ])
+              ~tick:(fun () -> ()) ~keepalive:None
+          in
+          conn_ref := Some conn;
+          List.iter (Pty_socket.queue conn) !pending_frames;
+          ignore
+            (Thread.create
+               (fun () ->
+                 match
+                   Mcp.attach_socket ~directory ~name
+                     ~timeout_ms:30_000
+                     ~on_transport:(fun deliver _ended ->
+                       deliver_ref := Some deliver;
+                       let frames = !buffered in
+                       buffered := [];
+                       List.iter deliver frames)
+                     ~send:(fun text ->
+                       enqueue (Websocket.text_frame text))
+                     ()
+                 with
+                 | Ok attach ->
+                     if !disconnected then attach.Mcp.ended ()
+                     else begin
+                       attach_ref := Some attach;
+                       stack := attach :: !stack
+                     end
+                 | Error _ ->
+                     if not !disconnected then
+                       Pty_socket.queue_close conn 1011 "attach failed")
+               ());
+          Ok conn
+
+(* Attached client MCP tools for [name]: most recent live attach
+   serves the name; internal, never listed as a server. *)
+let mcp_attached_tools state name =
+  match Hashtbl.find_opt state.mcp_attached name with
+  | Some ({ contents = attach :: _ }) -> attach.Mcp.client.Mcp.listed_tools
+  | _ -> []
+
+let mcp_attached_call state name ~tool ~arguments =
+  match Hashtbl.find_opt state.mcp_attached name with
+  | Some ({ contents = attach :: _ }) ->
+      Mcp.tools_call ~timeout_ms:30_000 attach.Mcp.client ~name:tool
+        ~arguments
+  | _ -> Error ("MCP server not found: " ^ name)
+
+(* Websocket connect entry for the serve loop. Returns the live
+   connection, or the HTTP response to send instead. *)
+let socket_connect state ~password request route params fd =
+  let pty_id = Option.value (List.assoc_opt "ptyID" params) ~default:"" in
+  match route.Protocol.operation with
+  | "pty.connect" ->
+      Some
+        (Pty_socket.connect_pty ~registry:(pty_registry state)
+           ~tickets:state.tickets ~password ~directory:state.directory
+           request pty_id fd)
+  | "experimental.persistentPty.connect" ->
+      Some
+        (Pty_socket.connect_persistent
+           ~registry:(persistent_registry state) ~tickets:state.tickets
+           ~password request pty_id fd)
+  | "experimental.browser.tunnel" ->
+      Some (connect_browser_tunnel state ~password request fd)
+  | "experimental.mcp.client" ->
+      Some (connect_mcp_client state ~password request fd)
+  | _ -> None
+
+(* --- fs / vcs / websearch / rpc / job / skill.file ---
+   handlers/{fs,vcs,websearch,rpc,job,skill}.ts over the location
+   directory. Location resolution mirrors server/src/location.ts:
+   location[directory] query, then x-opencode-directory header, then
+   the server default directory. *)
+

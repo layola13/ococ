@@ -3375,6 +3375,1476 @@ let s34 () =
        (match st3.db with Some db -> db.Sqlite_store.token | None -> -1));
   Sqlite_store.query_error := None
 
+
+(* --- Stage F helpers --- *)
+
+let set_clock_bits bits =
+  let t = Int64.float_of_bits bits in
+  scripted_now := t;
+  Pty.scripted_now := t;
+  Shell_registry.scripted_now := t;
+  Pty_socket.scripted_now := t
+
+let f_fresh () =
+  d_fresh ();
+  scripted_gc_heap_words := 1000;
+  scripted_gc_live_words := 400;
+  heap_log := [];
+  vfs_next_fd := 100;
+  vfs_fds := [];
+  Credential_chain.scripted_files := [];
+  Global_paths.scripted_log := "/gp/data/log";
+  Pty.scripted_rand_ints := [];
+  Pty.scripted_default_command := "/bin/sh";
+  Pty.scripted_spawn_error := None;
+  Pty.scripted_next_pid := 5000;
+  Pty.scripted_id_counter := 0;
+  Pty.scripted_cwd := "/cwd";
+  Pty.scripted_dirs := [ "/"; "/cwd" ];
+  Pty.scripted_env := [];
+  Pty.spawn_log := [];
+  Shell_registry.scripted_shell := "/bin/sh";
+  Shell_registry.scripted_next_pid := 7000;
+  Shell_registry.scripted_id_counter := 0;
+  Shell_registry.scripted_create_error := None;
+  Shell_registry.spawn_log := [];
+  Mcp.log := [];
+  Mcp.next_id := 0;
+  Mcp.gate_open := true;
+  Mcp.settled := true;
+  Mcp.scripted_tools := [];
+  Mcp.scripted_send_lines := [];
+  Mcp.scripted_attach_error := None;
+  Mcp.scripted_call :=
+    Ok
+      {
+        Mcp.is_error = false;
+        content = [];
+        blocks = [];
+        structured = None;
+        meta = None;
+      };
+  Codemode_exec.log := [];
+  Codemode_exec.scripted_begin_result := 0;
+  Http_server.written := [];
+  Http_server.scripted_write_error := None;
+  Http_server.server_port := None;
+  Http_server.cors_origins := [];
+  set_clock_bits 0x41d954fc40200000L
+
+let req_mqhb method_ query headers body : Http_server.request =
+  { method_; path = "/x"; query; headers; body }
+
+let req_mqh method_ query headers = req_mqhb method_ query headers ""
+
+let esc_cap s =
+  if String.length s <= 200 then esc s
+  else
+    Printf.sprintf "len=%d head=%s tail=%s" (String.length s)
+      (esc (String.sub s 0 40))
+      (esc (String.sub s (String.length s - 20) 20))
+
+let heap_log_dump label =
+  line (Printf.sprintf "%s heaplog=%d" label (List.length !heap_log));
+  List.iteri
+    (fun i e -> line (Printf.sprintf "%s hl%d %s" label i (esc e)))
+    !heap_log
+
+let tickets_dump label st =
+  let entries =
+    Hashtbl.fold (fun k v acc -> (k, v) :: acc) st.tickets.Pty.Ticket.tickets []
+  in
+  let entries = List.sort (fun (a, _) (b, _) -> compare a b) entries in
+  line (Printf.sprintf "%s tickets=%d" label (List.length entries));
+  List.iter
+    (fun (ticket, stored) ->
+      let sc = stored.Pty.Ticket.scope in
+      line
+        (Printf.sprintf
+           "%s tk %s pty=%s mcp=%s dir=%s ws=%s exp=%Lu" label (esc ticket)
+           (os_ sc.Pty.Ticket.pty_id) (os_ sc.Pty.Ticket.mcp_client)
+           (os_ sc.Pty.Ticket.directory) (os_ sc.Pty.Ticket.workspace_id)
+           (Int64.bits_of_float stored.Pty.Ticket.expires)))
+    entries
+
+let btickets_dump label st =
+  let entries =
+    Hashtbl.fold (fun k v acc -> (k, v) :: acc) st.browser_tickets []
+  in
+  let entries = List.sort (fun (a, _) (b, _) -> compare a b) entries in
+  line (Printf.sprintf "%s btickets=%d" label (List.length entries));
+  List.iter
+    (fun (ticket, b) ->
+      line
+        (Printf.sprintf "%s bt %s sess=%s conn=%s gen=%d dir=%s ws=%s proto=%d exp=%d"
+           label (esc ticket) (esc b.session_id) (esc b.connection_id)
+           b.generation (esc b.directory) (os_ b.workspace_id) b.protocol
+           b.expires_at))
+    entries
+
+let written_dump label =
+  line (Printf.sprintf "%s written=%d" label (List.length !Http_server.written));
+  List.iteri
+    (fun i (fd, bytes) ->
+      line (Printf.sprintf "%s w%d fd=%d %s" label i fd (hex bytes)))
+    !Http_server.written
+
+let codemode_dump label =
+  line
+    (Printf.sprintf "%s codemode=[%s]" label
+       (String.concat ";" !Codemode_exec.log))
+
+let pty_dump label st =
+  match st.pty with
+  | None -> line (label ^ " pty=none")
+  | Some registry ->
+      line
+        (Printf.sprintf "%s pty sessions=%d exit_order=[%s] polls=%d" label
+           (List.length registry.Pty.sessions)
+           (String.concat ";" registry.Pty.exit_order) registry.Pty.polls);
+      List.iter
+        (fun session ->
+          let proc = session.Pty.proc in
+          line
+            (Printf.sprintf
+               "%s ps %s cursor=%d buf=%s writes=[%s] resizes=[%s] kills=[%s] exit=%s closed=%s subs=%d"
+               label (jshow (Pty.info_json session.Pty.info)) proc.Pty.cursor
+               (esc_cap proc.Pty.buffer)
+               (String.concat ";" (List.map esc proc.Pty.writes))
+               (String.concat ";"
+                  (List.map
+                     (fun (c, r) -> Printf.sprintf "%dx%d" c r)
+                     proc.Pty.resizes))
+               (String.concat ";"
+                  (List.map string_of_int proc.Pty.kills))
+               (doi proc.Pty.exit_code) (b2s proc.Pty.closed)
+               (Hashtbl.length session.Pty.subscribers)))
+        registry.Pty.sessions
+
+let ppt_dump label st =
+  match st.persistent_pty with
+  | None -> line (label ^ " ppt=none")
+  | Some registry ->
+      let current =
+        Hashtbl.fold (fun k v acc -> (k, v) :: acc) registry.Pty.Persistent.current []
+      in
+      let current = List.sort (fun (a, _) (b, _) -> compare a b) current in
+      line
+        (Printf.sprintf "%s ppt terminals=%d next=%d current=[%s] polls=%d" label
+           (List.length registry.Pty.Persistent.terminals)
+           registry.Pty.Persistent.next_id
+           (String.concat ";"
+              (List.map (fun (k, v) -> esc k ^ "=" ^ esc v) current))
+           registry.Pty.Persistent.polls);
+      List.iter
+        (fun terminal ->
+          let proc = terminal.Pty.Persistent.proc in
+          line
+            (Printf.sprintf
+               "%s pt %s gen=%d ctrl=%s cursor=%d buf=%s lines=%d cur=%s col=%d writes=[%s] resizes=[%s] kills=[%s] exit=%s subs=%d"
+               label
+               (jshow (Pty.Persistent.info_json terminal))
+               terminal.Pty.Persistent.generation
+               (os_ terminal.Pty.Persistent.controller) proc.Pty.cursor
+               (esc_cap proc.Pty.buffer)
+               (List.length terminal.Pty.Persistent.lines)
+               (esc terminal.Pty.Persistent.current_line)
+               terminal.Pty.Persistent.column
+               (String.concat ";" (List.map esc proc.Pty.writes))
+               (String.concat ";"
+                  (List.map
+                     (fun (c, r) -> Printf.sprintf "%dx%d" c r)
+                     proc.Pty.resizes))
+               (String.concat ";"
+                  (List.map string_of_int proc.Pty.kills))
+               (doi proc.Pty.exit_code)
+               (List.length terminal.Pty.Persistent.subscribers)))
+        registry.Pty.Persistent.terminals
+
+let shell_dump label st =
+  match st.shell with
+  | None -> line (label ^ " shell=none")
+  | Some registry ->
+      line
+        (Printf.sprintf "%s shell runs=%d exit_order=[%s] log=[%s] polls=%d"
+           label
+           (List.length registry.Shell_registry.runs)
+           (String.concat ";" registry.Shell_registry.exit_order)
+           (String.concat ";" !(registry.Shell_registry.log))
+           registry.Shell_registry.polls);
+      List.iter
+        (fun run ->
+          line
+            (Printf.sprintf "%s sr %s wait=%s out=%s stop=%s deadline=%s killat=%s"
+               label
+               (jshow (Shell_registry.info_json run.Shell_registry.info))
+               (match run.Shell_registry.wait with
+                | Shell_registry.Running -> "run"
+                | Shell_registry.Exited code -> "exit" ^ string_of_int code
+                | Shell_registry.Signaled name -> "sig:" ^ name
+                | Shell_registry.Echild -> "echild")
+               (esc_cap run.Shell_registry.output_text)
+               (os_ run.Shell_registry.stop_reason)
+               (match run.Shell_registry.deadline with
+                | None -> "-"
+                | Some t -> Printf.sprintf "%Lu" (Int64.bits_of_float t))
+               (match run.Shell_registry.kill_at with
+                | None -> "-"
+                | Some t -> Printf.sprintf "%Lu" (Int64.bits_of_float t))))
+        registry.Shell_registry.runs
+
+let conn_dump label (conn : Pty_socket.connection) =
+  line
+    (Printf.sprintf "%s conn fd=%d out=%s closeq=%s closed=%s keep=%s" label
+       conn.Pty_socket.fd (hex conn.Pty_socket.out)
+       (b2s conn.Pty_socket.close_queued) (b2s conn.Pty_socket.closed)
+       (match conn.Pty_socket.keepalive with
+        | None -> "-"
+        | Some (frame, interval) ->
+            Printf.sprintf "%Lu:%s" (Int64.bits_of_float interval) (esc frame)))
+
+let conn_res_line label = function
+  | Error response -> resp_line (label ^ " err") response
+  | Ok conn -> conn_dump label conn
+
+let mcp_dump label st =
+  line (Printf.sprintf "%s mcplog=%d" label (List.length !Mcp.log));
+  List.iteri
+    (fun i e -> line (Printf.sprintf "%s ml%d %s" label i (esc e)))
+    !Mcp.log;
+  let names =
+    Hashtbl.fold (fun k _ acc -> k :: acc) st.mcp_attached []
+  in
+  let names = List.sort compare names in
+  line (Printf.sprintf "%s mcpnames=%d" label (List.length names));
+  List.iter
+    (fun name ->
+      let stack = Hashtbl.find st.mcp_attached name in
+      line
+        (Printf.sprintf "%s mn %s stack=[%s]" label (esc name)
+           (String.concat ";"
+              (List.map
+                 (fun attach ->
+                   Printf.sprintf "%d:%s:%s" attach.Mcp.client.Mcp.id
+                     (b2s attach.Mcp.client.Mcp.closed)
+                     (String.concat ","
+                        (List.map
+                           (fun tool -> tool.Mcp.name)
+                           attach.Mcp.client.Mcp.listed_tools)))
+                 !stack))))
+    names
+
+let mcp_settle () =
+  let rec go n =
+    if !Mcp.settled then ()
+    else if n <= 0 then failwith "mcp settle timeout"
+    else begin
+      Thread.delay 0.001;
+      go (n - 1)
+    end
+  in
+  go 10000
+
+(* The attach thread finishes its post-attach bookkeeping (stack
+   push / queue_close / ended) just after the face settles; wait
+   for that too. *)
+let mcp_settle_conn st name (conn : Pty_socket.connection) =
+  let id0 = !Mcp.next_id in
+  let rec wait_attach n =
+    if !Mcp.next_id > id0 && !Mcp.settled then ()
+    else if n <= 0 then failwith "mcp settle timeout"
+    else begin
+      Thread.delay 0.001;
+      wait_attach (n - 1)
+    end
+  in
+  wait_attach 10000;
+  let id = !Mcp.next_id in
+  let done_ () =
+    conn.Pty_socket.close_queued
+       || List.mem (Printf.sprintf "ended:%d" id) !Mcp.log
+       ||
+       match Hashtbl.find_opt st.mcp_attached name with
+       | Some stack ->
+           List.exists (fun attach -> attach.Mcp.client.Mcp.id = id) !stack
+       | None -> false
+  in
+  let rec go n =
+    if done_ () then ()
+    else if n <= 0 then failwith "mcp settle timeout"
+    else begin
+      Thread.delay 0.001;
+      go (n - 1)
+    end
+  in
+  go 10000
+
+let tool_json (tool : Mcp.tool) =
+  Printf.sprintf "%s/%s/%s/%s/%s/%s/%s/%s/%s" (esc tool.Mcp.server)
+    (esc tool.Mcp.name) (os_ tool.Mcp.title) (os_ tool.Mcp.description)
+    (jshow tool.Mcp.input_schema) (oj tool.Mcp.output_schema)
+    (oj tool.Mcp.annotations) (oj tool.Mcp.meta) (b2s tool.Mcp.codemode)
+
+let call_result_str = function
+  | Error message -> "err " ^ esc message
+  | Ok result ->
+      Printf.sprintf "ok iserr=%s content=[%s] blocks=[%s] structured=%s meta=%s"
+        (b2s result.Mcp.is_error)
+        (String.concat ";"
+           (List.map
+              (function
+                | Mcp.Text text -> "text:" ^ esc text
+                | Mcp.Media { data; mime_type; uri } ->
+                    Printf.sprintf "media:%s:%s:%s" (esc data)
+                      (esc mime_type) (os_ uri))
+              result.Mcp.content))
+        (String.concat ";" (List.map jshow result.Mcp.blocks))
+        (oj result.Mcp.structured) (oj result.Mcp.meta)
+
+let rand_ints_pattern count =
+  List.init count (fun i ->
+      let k = i / 31 and j = i mod 31 in
+      if j = 15 then (k lsr 8) land 3 else (k lsr (4 * (j mod 8))) land 15)
+
+let s35 () =
+  f_fresh ();
+  let st = d_state () in
+  resp_line "S35.1" (heap_dump st (req_qh [ ("directory", "") ] []));
+  resp_line "S35.2" (heap_dump st (req_qh [ ("directory", "relative") ] []));
+  resp_line "S35.3" (heap_dump st (req_qh [ ("directory", ".") ] []));
+  Credential_chain.scripted_files :=
+    [ ("/proc/self/status", "Name:\topencode\nVmRSS:\t  12345 kB\nThreads:\t3\n") ];
+  resp_line "S35.4" (heap_dump st (req_qh [ ("directory", "/heap") ] []));
+  fs_dump "S35.4";
+  heap_log_dump "S35.4";
+  resp_line "S35.5" (heap_dump st (req_qh [] []));
+  fs_dump "S35.5";
+  Credential_chain.scripted_files := [];
+  resp_line "S35.6" (heap_dump st (req_qh [ ("directory", "/h2") ] []));
+  Credential_chain.scripted_files :=
+    [ ("/proc/self/status", "VmPeak:\t 999 kB\nVmSize:\t 888 kB\n") ];
+  resp_line "S35.7" (heap_dump st (req_qh [ ("directory", "/h3") ] []));
+  Credential_chain.scripted_files :=
+    [ ("/proc/self/status", "VmRSS: abc kB\nVmRSS: 777 kB\n") ];
+  resp_line "S35.8" (heap_dump st (req_qh [ ("directory", "/h4") ] []));
+  Credential_chain.scripted_files :=
+    [ ("/proc/self/status", " VmRSS: 555 kB\nVmRSS:0 kB\n") ];
+  resp_line "S35.9" (heap_dump st (req_qh [ ("directory", "/h5") ] []));
+  Credential_chain.scripted_files :=
+    [ ("/proc/self/status", "VmRSS:\nVmRSS: 42\n") ];
+  resp_line "S35.10" (heap_dump st (req_qh [ ("directory", "/h6") ] []));
+  scripted_gc_heap_words := 0;
+  scripted_gc_live_words := 0;
+  resp_line "S35.11" (heap_dump st (req_qh [ ("directory", "/h7") ] []));
+  scripted_gc_heap_words := 1099511627776;
+  scripted_gc_live_words := 549755813888;
+  resp_line "S35.12" (heap_dump st (req_qh [ ("directory", "/h8") ] []));
+  scripted_gc_heap_words := 1000;
+  scripted_gc_live_words := 400;
+  let stamp_case label bits dir =
+    set_clock_bits bits;
+    resp_line label (heap_dump st (req_qh [ ("directory", dir) ] []))
+  in
+  stamp_case "S35.13" 0x0000000000000000L "/s0";
+  stamp_case "S35.14" 0xbfe0000000000000L "/s1";
+  stamp_case "S35.15" 0x41d977f240100000L "/s2";
+  stamp_case "S35.16" 0x41ee90cae0000000L "/s3";
+  stamp_case "S35.17" 0x41d954fc403ffe5dL "/s4";
+  stamp_case "S35.18" 0xc1e0754fd0000000L "/s5";
+  stamp_case "S35.19" 0x41d954fc40200000L "/s6";
+  set_clock_bits 0x41d954fc40200000L;
+  resp_line "S35.20" (heap_dump st (req_qh [ ("directory", "/") ] []));
+  resp_line "S35.21" (heap_dump st (req_qh [ ("directory", "/a/b/c") ] []));
+  resp_line "S35.22" (heap_dump st (req_qh [ ("directory", "/a/") ] []));
+  resp_line "S35.23" (heap_dump st (req_qh [ ("directory", "/a//b") ] []));
+  fs_dump "S35.23";
+  vfs_entries :=
+    !vfs_entries
+    @ [
+        {
+          vpath = "/heap/heap-4242-2023-11-14T221320500Z.heapsnapshot";
+          vis_dir = false;
+          vcontents = "old";
+        };
+      ];
+  scripted_rand_ints := [ 0; 1; 2; 3; 4; 5; 6; 7 ];
+  resp_line "S35.24" (heap_dump st (req_qh [ ("directory", "/heap") ] []));
+  heap_log_dump "S35.24";
+  scripted_rand_ints := [ 16; 0; 0; 0; 0; 0; 0; 0 ];
+  line
+    ("S35.25 "
+    ^ exn_str (fun () ->
+          resp (heap_dump st (req_qh [ ("directory", "/heap") ] []))));
+  vfs_entries :=
+    !vfs_entries @ [ { vpath = "/blocker"; vis_dir = false; vcontents = "x" } ];
+  scripted_rand_ints := [ 7; 7; 7; 7; 7; 7; 7; 7 ];
+  resp_line "S35.26"
+    (heap_dump st (req_qh [ ("directory", "/blocker/sub") ] []));
+  fs_dump "S35.26";
+  Global_paths.scripted_log := "rellog";
+  resp_line "S35.27" (heap_dump st (req_qh [] []));
+  fs_dump "S35.27"
+
+let s36 () =
+  f_fresh ();
+  let st = d_state () in
+  resp_line "S36.1" (pty_not_found "pty_1");
+  resp_line "S36.2" (pty_not_found "");
+  resp_line "S36.3" (shell_not_found "sh_9");
+  let sf label payload name =
+    line
+      (Printf.sprintf "%s [%s]" label
+         (String.concat ";" (List.map esc (strings_field payload name))))
+  in
+  sf "S36.4" (jo [ ("args", Json.Array [ js "a"; jn "1"; js "b"; Json.Null ]) ]) "args";
+  sf "S36.5" (jo []) "args";
+  sf "S36.6" (jo [ ("args", js "x") ]) "args";
+  sf "S36.7" (jo [ ("args", Json.Array []) ]) "args";
+  sf "S36.8" (jn "3") "args";
+  let ef label payload =
+    line
+      (Printf.sprintf "%s [%s]" label
+         (String.concat ";"
+            (List.map (fun (k, v) -> esc k ^ "=" ^ esc v) (env_field payload))))
+  in
+  ef "S36.9"
+    (jo
+       [
+         ( "env",
+           jo [ ("A", js "1"); ("B", jn "2"); ("C", js "3"); ("A", js "4") ] );
+       ]);
+  ef "S36.10" (jo [ ("env", Json.Array []) ]);
+  ef "S36.11" (jo []);
+  let zf label payload =
+    line
+      (Printf.sprintf "%s %s" label
+         (match size_field payload with
+          | None -> "-"
+          | Some (c, r) -> Printf.sprintf "%dx%d" c r))
+  in
+  zf "S36.12" (jo [ ("size", jo [ ("cols", jn "80"); ("rows", jn "24") ]) ]);
+  zf "S36.13" (jo [ ("size", jo [ ("cols", jn "0"); ("rows", jn "24") ]) ]);
+  zf "S36.14" (jo [ ("size", jo [ ("cols", jn "-3"); ("rows", jn "24") ]) ]);
+  zf "S36.15" (jo [ ("size", jo [ ("cols", jn "80.5"); ("rows", jn "24") ]) ]);
+  zf "S36.16" (jo [ ("size", jo [ ("cols", js "80"); ("rows", jn "24") ]) ]);
+  zf "S36.17" (jo [ ("size", jo [ ("rows", jn "24") ]) ]);
+  zf "S36.18" (jo [ ("size", jn "5") ]);
+  zf "S36.19" (jo [ ("size", jo [ ("cols", jn "1e2"); ("rows", jn "2E1") ]) ]);
+  zf "S36.20"
+    (jo [ ("size", jo [ ("cols", jn "9007199254740992"); ("rows", jn "1") ]) ]);
+  zf "S36.21"
+    (jo [ ("size", jo [ ("cols", jn "9007199254740991"); ("rows", jn "1") ]) ]);
+  zf "S36.22" (jo []);
+  let ticket_case label ttl =
+    let tickets = Pty.Ticket.make ~ttl_seconds:ttl () in
+    Pty.scripted_rand_ints := rand_ints_pattern 64;
+    let issued = Pty.Ticket.issue tickets (Pty.Ticket.scope "p1") in
+    line
+      (Printf.sprintf "%s issued=%s,%d json=%s count=%d" label (esc (fst issued))
+         (snd issued) (jshow (Pty.Ticket.json issued))
+         (Hashtbl.length tickets.Pty.Ticket.tickets))
+  in
+  ticket_case "S36.23" 60.;
+  ticket_case "S36.24" 0.4;
+  ticket_case "S36.25" 1.5;
+  ticket_case "S36.26" 2.5;
+  ticket_case "S36.27" 0.;
+  ticket_case "S36.28" (-5.);
+  let tickets = Pty.Ticket.make ~ttl_seconds:60. () in
+  Pty.scripted_rand_ints := rand_ints_pattern 64;
+  let t1, _ = Pty.Ticket.issue tickets (Pty.Ticket.scope ~directory:"/cwd" "p1") in
+  let ok29 =
+    Pty.Ticket.consume tickets (Pty.Ticket.scope ~directory:"/other" "p1") t1
+  in
+  line
+    (Printf.sprintf "S36.29 wrongdir=%s count=%d" (b2s ok29)
+       (Hashtbl.length tickets.Pty.Ticket.tickets));
+  let ok30 =
+    Pty.Ticket.consume tickets (Pty.Ticket.scope ~directory:"/cwd" "p1") t1
+  in
+  line
+    (Printf.sprintf "S36.30 right=%s count=%d" (b2s ok30)
+       (Hashtbl.length tickets.Pty.Ticket.tickets));
+  line
+    (Printf.sprintf "S36.31 again=%s"
+       (b2s
+          (Pty.Ticket.consume tickets (Pty.Ticket.scope ~directory:"/cwd" "p1") t1)));
+  Pty.scripted_rand_ints := rand_ints_pattern 64;
+  let t2, _ = Pty.Ticket.issue tickets (Pty.Ticket.scope "p2") in
+  set_clock_bits 0x41d954fc4f200000L;
+  let ok32 = Pty.Ticket.consume tickets (Pty.Ticket.scope "p2") t2 in
+  line
+    (Printf.sprintf "S36.32 at_expiry=%s count=%d" (b2s ok32)
+       (Hashtbl.length tickets.Pty.Ticket.tickets));
+  set_clock_bits 0x41d954fc40200000L;
+  let big = Pty.Ticket.make ~ttl_seconds:60. () in
+  Pty.scripted_rand_ints := rand_ints_pattern (31 * 10001);
+  for _ = 1 to 5000 do
+    ignore (Pty.Ticket.issue big (Pty.Ticket.scope "px"))
+  done;
+  set_clock_bits 0x41d954fc4f200000L;
+  for _ = 1 to 5000 do
+    ignore (Pty.Ticket.issue big (Pty.Ticket.scope "px"))
+  done;
+  set_clock_bits 0x41d954fc56a00000L;
+  ignore (Pty.Ticket.issue big (Pty.Ticket.scope "px"));
+  line
+    (Printf.sprintf "S36.33 swept_count=%d"
+       (Hashtbl.length big.Pty.Ticket.tickets));
+  set_clock_bits 0x41d954fc40200000L;
+  let ct label headers exists =
+    Pty.scripted_rand_ints := rand_ints_pattern 64;
+    resp_line label
+      (connect_token st (req_qh [] headers) ~pty_id:"p1"
+         ~scope:(Pty.Ticket.scope ~directory:"/cwd" "p1")
+         ~message:"Invalid PTY connect token request" ~exists)
+  in
+  ct "S36.34" [] true;
+  ct "S36.35" [ ("x-opencode-ticket", "0") ] true;
+  ct "S36.36"
+    [ ("x-opencode-ticket", "1"); ("origin", "https://evil.example"); ("host", "localhost:4096") ]
+    true;
+  ct "S36.37" [ ("x-opencode-ticket", "1") ] false;
+  ct "S36.38" [ ("x-opencode-ticket", "1") ] true;
+  tickets_dump "S36.38" st;
+  ct "S36.39"
+    [ ("x-opencode-ticket", "1"); ("origin", "http://localhost:4096") ]
+    true
+
+
+let s37 () =
+  f_fresh ();
+  let st = d_state () in
+  let call label op params request =
+    resp_opt_line label (pty_handler st request op params)
+  in
+  call "S37.1" "pty.list" [] (req_qh [] []);
+  call "S37.2" "pty.create" []
+    (req_mqhb "POST" [] []
+       "{\"command\":\"/bin/bash\",\"args\":[\"-i\"],\"cwd\":\"/work\",\"title\":\"Main\",\"env\":{\"A\":\"1\",\"B\":2}}");
+  pty_dump "S37.2" st;
+  evs_line "S37.2" (drain_events_with_id st);
+  call "S37.3" "pty.list" [] (req_qh [] []);
+  call "S37.4" "pty.get" [ ("ptyID", "pty_000001") ] (req_qh [] []);
+  call "S37.5" "pty.get" [ ("ptyID", "nope") ] (req_qh [] []);
+  call "S37.6" "pty.get" [] (req_qh [] []);
+  call "S37.7" "pty.create" [] (req_mqhb "POST" [] [] "{}");
+  call "S37.8" "pty.create" []
+    (req_mqhb "POST" [] [] "{\"command\":\"\",\"title\":\"\"}");
+  call "S37.9" "pty.create" []
+    (req_mqhb "POST" [] [] "{\"command\":\"/usr/bin/fish\",\"args\":[\"-x\"]}");
+  call "S37.10" "pty.create" [] (req_mqhb "POST" [] [] "{bad");
+  call "S37.11" "pty.create" [] (req_mqhb "POST" [] [] "[1]");
+  Pty.scripted_spawn_error := Some Unix.EACCES;
+  call "S37.12" "pty.create" [] (req_mqhb "POST" [] [] "{}");
+  Pty.scripted_spawn_error := None;
+  call "S37.13" "pty.update" [ ("ptyID", "pty_000001") ]
+    (req_mqhb "POST" [] [] "{\"title\":\"Renamed\",\"size\":{\"cols\":120,\"rows\":40}}");
+  call "S37.14" "pty.update" [ ("ptyID", "pty_000001") ]
+    (req_mqhb "POST" [] [] "{\"title\":\"\"}");
+  call "S37.15" "pty.update" [ ("ptyID", "pty_000001") ]
+    (req_mqhb "POST" [] [] "{\"size\":{\"cols\":0,\"rows\":40}}");
+  call "S37.16" "pty.update" [ ("ptyID", "nope") ]
+    (req_mqhb "POST" [] [] "{\"title\":\"X\"}");
+  pty_dump "S37.16" st;
+  evs_line "S37.16" (drain_events_with_id st);
+  let registry = pty_registry st in
+  Pty.queue_output registry "pty_000002" "hello\r\nworld";
+  Pty.queue_exit registry "pty_000002" 3;
+  call "S37.17" "pty.get" [ ("ptyID", "pty_000002") ] (req_qh [] []);
+  call "S37.18" "pty.update" [ ("ptyID", "pty_000002") ]
+    (req_mqhb "POST" [] [] "{\"size\":{\"cols\":99,\"rows\":9}}");
+  pty_dump "S37.18" st;
+  evs_line "S37.18" (drain_events_with_id st);
+  call "S37.19" "pty.remove" [ ("ptyID", "pty_000002") ] (req_qh [] []);
+  call "S37.20" "pty.remove" [ ("ptyID", "pty_000002") ] (req_qh [] []);
+  call "S37.21" "pty.remove" [ ("ptyID", "pty_000001") ] (req_qh [] []);
+  pty_dump "S37.21" st;
+  evs_line "S37.21" (drain_events_with_id st);
+  call "S37.22" "pty.connectToken" [ ("ptyID", "pty_000003") ] (req_qh [] []);
+  Pty.scripted_rand_ints := rand_ints_pattern 64;
+  call "S37.23" "pty.connectToken" [ ("ptyID", "pty_000003") ]
+    (req_qh [] [ ("x-opencode-ticket", "1") ]);
+  tickets_dump "S37.23" st;
+  call "S37.24" "pty.bogus" [] (req_qh [] []);
+  for i = 1 to 26 do
+    ignore
+      (pty_handler st (req_mqhb "POST" [] [] "{}") "pty.create" []);
+    let id = Printf.sprintf "pty_%06d" (4 + i) in
+    Pty.queue_exit registry id 0;
+    ignore (pty_handler st (req_qh [] []) "pty.list" [])
+  done;
+  call "S37.25" "pty.list" [] (req_qh [] []);
+  call "S37.26" "pty.get" [ ("ptyID", "pty_000005") ] (req_qh [] []);
+  pty_dump "S37.26" st
+
+let s38 () =
+  f_fresh ();
+  let st = d_state () in
+  let call label op params request =
+    resp_opt_line label (persistent_handler st request op params)
+  in
+  call "S38.1" "experimental.persistentPty.read" [ ("sessionID", "s1") ]
+    (req_qh [] []);
+  call "S38.2" "experimental.persistentPty.list" [ ("sessionID", "s1") ]
+    (req_qh [] []);
+  call "S38.3" "experimental.persistentPty.create" [ ("sessionID", "s1") ]
+    (req_mqhb "POST" [] [] "{\"cwd\":\"sub\"}");
+  call "S38.4" "experimental.persistentPty.create" [ ("sessionID", "s1") ]
+    (req_mqhb "POST" [] [] "{\"cwd\":\"/missing\"}");
+  Pty.scripted_dirs := [ "/"; "/cwd"; "/work" ];
+  call "S38.5" "experimental.persistentPty.create" [ ("sessionID", "s1") ]
+    (req_mqhb "POST" [] []
+       "{\"command\":\"/bin/zsh\",\"args\":[\"-l\"],\"cwd\":\"/work\",\"title\":\"T1\",\"size\":{\"cols\":100,\"rows\":30}}");
+  ppt_dump "S38.5" st;
+  evs_line "S38.5" (drain_events_with_id st);
+  call "S38.6" "experimental.persistentPty.read" [ ("sessionID", "s1") ]
+    (req_qh [] []);
+  call "S38.7" "experimental.persistentPty.create" [ ("sessionID", "s2") ]
+    (req_mqhb "POST" [] [] "{}");
+  call "S38.8" "experimental.persistentPty.list" [ ("sessionID", "s1") ]
+    (req_qh [] []);
+  call "S38.9" "experimental.persistentPty.list" [ ("sessionID", "s2") ]
+    (req_qh [] []);
+  call "S38.10" "experimental.persistentPty.list" [] (req_qh [] []);
+  call "S38.11" "experimental.persistentPty.get"
+    [ ("ptyID", "pty_persistent_1") ] (req_qh [] []);
+  call "S38.12" "experimental.persistentPty.get" [ ("ptyID", "nope") ]
+    (req_qh [] []);
+  Pty.scripted_spawn_error := Some Unix.ENOENT;
+  call "S38.13" "experimental.persistentPty.create" [ ("sessionID", "s1") ]
+    (req_mqhb "POST" [] [] "{}");
+  Pty.scripted_spawn_error := None;
+  call "S38.14" "experimental.persistentPty.create" [ ("sessionID", "s1") ]
+    (req_mqhb "POST" [] [] "{bad");
+  let registry = persistent_registry st in
+  Pty.Persistent.queue_output registry "pty_persistent_1"
+    "line1\nline2\r\npart";
+  call "S38.15" "experimental.persistentPty.update"
+    [ ("ptyID", "pty_persistent_1") ]
+    (req_mqhb "POST" [] [] "{\"size\":{\"cols\":100,\"rows\":30}}");
+  call "S38.16" "experimental.persistentPty.read" [ ("sessionID", "s1") ]
+    (req_qh [] []);
+  let read_lines label lines =
+    call label "experimental.persistentPty.read" [ ("sessionID", "s1") ]
+      (req_qh [ ("lines", lines) ] [])
+  in
+  read_lines "S38.17" "1";
+  read_lines "S38.18" "2";
+  read_lines "S38.19" "65535";
+  read_lines "S38.20" "0";
+  read_lines "S38.21" "65536";
+  read_lines "S38.22" "-5";
+  read_lines "S38.23" "abc";
+  read_lines "S38.24" "12x";
+  read_lines "S38.25" "0x10";
+  read_lines "S38.26" "1_0";
+  read_lines "S38.27" "+7";
+  read_lines "S38.28" " 7";
+  read_lines "S38.29" "";
+  Pty.Persistent.queue_output registry "pty_persistent_1"
+    "\x1b]2;ShellTitle\x07after\x1b[31mred\x1b[0m\ntab\there\x08X\rOVER\n";
+  call "S38.30" "experimental.persistentPty.read" [ ("sessionID", "s1") ]
+    (req_qh [ ("lines", "10") ] []);
+  ppt_dump "S38.30" st
+
+let s39 () =
+  f_fresh ();
+  let st = d_state () in
+  let call label op params request =
+    resp_opt_line label (persistent_handler st request op params)
+  in
+  call "S39.1" "experimental.persistentPty.create" [ ("sessionID", "s1") ]
+    (req_mqhb "POST" [] [] "{\"title\":\"ShellT\",\"size\":{\"cols\":10,\"rows\":3}}");
+  let registry = persistent_registry st in
+  Pty.Persistent.queue_output registry "pty_persistent_1"
+    "abc\ndef\nghi\njkl";
+  call "S39.2" "experimental.persistentPty.snapshot"
+    [ ("ptyID", "pty_persistent_1") ] (req_qh [] []);
+  call "S39.3" "experimental.persistentPty.snapshot" [ ("ptyID", "nope") ]
+    (req_qh [] []);
+  call "S39.4" "experimental.persistentPty.update"
+    [ ("ptyID", "pty_persistent_1") ]
+    (req_mqhb "POST" [] [] "{\"title\":\"UserT\"}");
+  call "S39.5" "experimental.persistentPty.update"
+    [ ("ptyID", "pty_persistent_1") ]
+    (req_mqhb "POST" [] [] "{\"title\":null}");
+  call "S39.6" "experimental.persistentPty.update"
+    [ ("ptyID", "pty_persistent_1") ]
+    (req_mqhb "POST" [] [] "{\"title\":5}");
+  call "S39.7" "experimental.persistentPty.update"
+    [ ("ptyID", "pty_persistent_1") ]
+    (req_mqhb "POST" [] [] "{\"size\":{\"cols\":20,\"rows\":4},\"title\":5}");
+  ppt_dump "S39.7" st;
+  call "S39.8" "experimental.persistentPty.update"
+    [ ("ptyID", "pty_persistent_1") ]
+    (req_mqhb "POST" [] [] "{\"size\":{\"cols\":20,\"rows\":4}}");
+  call "S39.9" "experimental.persistentPty.update" [ ("ptyID", "nope") ]
+    (req_mqhb "POST" [] [] "{\"size\":{\"cols\":20,\"rows\":4}}");
+  call "S39.10" "experimental.persistentPty.update" [ ("ptyID", "nope") ]
+    (req_mqhb "POST" [] [] "{}");
+  call "S39.11" "experimental.persistentPty.update"
+    [ ("ptyID", "pty_persistent_1") ]
+    (req_mqhb "POST" [] [] "{\"attachmentID\":\"a1\",\"size\":{\"cols\":21,\"rows\":5}}");
+  evs_line "S39.11" (drain_events_with_id st);
+  Pty.Persistent.queue_output registry "pty_persistent_1" "\xe2\x82\xac\xc3\xa9\n";
+  call "S39.12" "experimental.persistentPty.snapshot"
+    [ ("ptyID", "pty_persistent_1") ] (req_qh [] []);
+  call "S39.13" "experimental.persistentPty.connectToken"
+    [ ("ptyID", "pty_persistent_1") ] (req_qh [] []);
+  Pty.scripted_rand_ints := rand_ints_pattern 64;
+  call "S39.14" "experimental.persistentPty.connectToken"
+    [ ("ptyID", "pty_persistent_1") ]
+    (req_qh [] [ ("x-opencode-ticket", "1") ]);
+  tickets_dump "S39.14" st;
+  call "S39.15" "experimental.persistentPty.connectToken"
+    [ ("ptyID", "nope") ] (req_qh [] [ ("x-opencode-ticket", "1") ]);
+  call "S39.16" "experimental.persistentPty.handoff" [] (req_qh [] []);
+  codemode_dump "S39.16";
+  Pty.Persistent.scripted_handoff :=
+    Ok (Some (jo [ ("ticket", js "t9"); ("expiresAt", jn "1700003600000") ]));
+  call "S39.17" "experimental.persistentPty.handoff" [] (req_qh [] []);
+  codemode_dump "S39.17";
+  Pty.Persistent.scripted_handoff :=
+    Error { Pty.Persistent.kind = "connect"; message = "daemon down"; pid = None };
+  call "S39.18" "experimental.persistentPty.handoff" [] (req_qh [] []);
+  codemode_dump "S39.18";
+  Pty.Persistent.scripted_handoff := Ok None;
+  call "S39.19" "experimental.persistentPty.remove"
+    [ ("ptyID", "pty_persistent_1") ] (req_qh [] []);
+  call "S39.20" "experimental.persistentPty.remove"
+    [ ("ptyID", "pty_persistent_1") ] (req_qh [] []);
+  ppt_dump "S39.20" st;
+  evs_line "S39.20" (drain_events_with_id st);
+  call "S39.21" "experimental.persistentPty.create" [ ("sessionID", "s1") ]
+    (req_mqhb "POST" [] [] "{}");
+  call "S39.22" "experimental.persistentPty.create" [ ("sessionID", "s2") ]
+    (req_mqhb "POST" [] [] "{}");
+  call "S39.23" "experimental.persistentPty.shutdown" [] (req_qh [] []);
+  ppt_dump "S39.23" st;
+  call "S39.24" "experimental.persistentPty.read" [ ("sessionID", "s1") ]
+    (req_qh [] []);
+  call "S39.25" "experimental.persistentPty.bogus" [] (req_qh [] [])
+
+let s40 () =
+  f_fresh ();
+  let st = d_state () in
+  let call label op params request =
+    resp_opt_line label (shell_handler st request op params)
+  in
+  call "S40.1" "shell.list" [] (req_qh [] []);
+  call "S40.2" "shell.create" [] (req_mqhb "POST" [] [] "{}");
+  call "S40.3" "shell.create" [] (req_mqhb "POST" [] [] "{\"command\":5}");
+  call "S40.4" "shell.create" []
+    (req_mqhb "POST" [] []
+       "{\"command\":\"echo hi\",\"cwd\":\"/work\",\"timeout\":5000,\"metadata\":{\"a\":1}}");
+  shell_dump "S40.4" st;
+  evs_line "S40.4" (drain_events_with_id st);
+  call "S40.5" "shell.create" []
+    (req_mqhb "POST" [] [] "{\"command\":\"ls\",\"cwd\":\"rel\"}");
+  call "S40.6" "shell.create" [] (req_mqhb "POST" [] [] "{\"command\":\"pwd\"}");
+  call "S40.7" "shell.list" [] (req_qh [] []);
+  call "S40.8" "shell.get" [ ("id", "sh_000001") ] (req_qh [] []);
+  call "S40.9" "shell.get" [ ("id", "nope") ] (req_qh [] []);
+  Shell_registry.scripted_create_error := Some (`Unix Unix.EACCES);
+  call "S40.10" "shell.create" [] (req_mqhb "POST" [] [] "{\"command\":\"x\"}");
+  Shell_registry.scripted_create_error := Some (`Sys "disk gone");
+  call "S40.11" "shell.create" [] (req_mqhb "POST" [] [] "{\"command\":\"x\"}");
+  Shell_registry.scripted_create_error := None;
+  let registry = shell_registry st in
+  Shell_registry.set_output registry "sh_000001" "0123456789";
+  let out_case label query =
+    call label "shell.output" [ ("id", "sh_000001") ] (req_qh query [])
+  in
+  out_case "S40.12" [];
+  out_case "S40.13" [ ("cursor", "3"); ("limit", "4") ];
+  out_case "S40.14" [ ("cursor", "10") ];
+  out_case "S40.15" [ ("cursor", "99") ];
+  out_case "S40.16" [ ("cursor", "2"); ("limit", "0") ];
+  out_case "S40.17" [ ("cursor", "2"); ("limit", "-3") ];
+  out_case "S40.18" [ ("cursor", "-5"); ("limit", "3") ];
+  out_case "S40.19" [ ("cursor", "abc"); ("limit", "xyz") ];
+  Shell_registry.set_output registry "sh_000001" "a\xe2\x82\xacb\xc3\xa9c";
+  out_case "S40.20" [ ("cursor", "1"); ("limit", "2") ];
+  out_case "S40.21" [ ("cursor", "2"); ("limit", "10") ];
+  out_case "S40.22" [ ("cursor", "0"); ("limit", "1") ];
+  out_case "S40.23" [ ("cursor", "4"); ("limit", "1") ];
+  out_case "S40.24" [ ("cursor", "6"); ("limit", "10") ];
+  call "S40.25" "shell.output" [ ("id", "nope") ] (req_qh [] []);
+  Shell_registry.set_wait registry "sh_000001" (Shell_registry.Exited 3);
+  call "S40.26" "shell.get" [ ("id", "sh_000001") ] (req_qh [] []);
+  call "S40.27" "shell.list" [] (req_qh [] []);
+  shell_dump "S40.27" st;
+  evs_line "S40.27" (drain_events_with_id st);
+  Shell_registry.set_wait registry "sh_000002" (Shell_registry.Signaled "SIGKILL");
+  call "S40.28" "shell.get" [ ("id", "sh_000002") ] (req_qh [] []);
+  Shell_registry.set_wait registry "sh_000003" Shell_registry.Echild;
+  call "S40.29" "shell.get" [ ("id", "sh_000003") ] (req_qh [] []);
+  call "S40.30" "shell.create" []
+    (req_mqhb "POST" [] [] "{\"command\":\"sleep\",\"timeout\":1000}");
+  set_clock_bits 0x41d954fc40600000L;
+  call "S40.31" "shell.get" [ ("id", "sh_000006") ] (req_qh [] []);
+  shell_dump "S40.31" st;
+  set_clock_bits 0x41d954fc41200000L;
+  call "S40.32" "shell.get" [ ("id", "sh_000006") ] (req_qh [] []);
+  Shell_registry.set_wait registry "sh_000006" (Shell_registry.Exited 143);
+  call "S40.33" "shell.get" [ ("id", "sh_000006") ] (req_qh [] []);
+  shell_dump "S40.33" st;
+  evs_line "S40.33" (drain_events_with_id st);
+  set_clock_bits 0x41d954fc40200000L;
+  call "S40.34" "shell.create" [] (req_mqhb "POST" [] [] "{\"command\":\"run\"}");
+  call "S40.35" "shell.remove" [ ("id", "sh_000007") ] (req_qh [] []);
+  shell_dump "S40.35" st;
+  evs_line "S40.35" (drain_events_with_id st);
+  call "S40.36" "shell.remove" [ ("id", "sh_000001") ] (req_qh [] []);
+  call "S40.37" "shell.remove" [ ("id", "nope") ] (req_qh [] []);
+  shell_dump "S40.37" st;
+  for i = 1 to 26 do
+    ignore
+      (shell_handler st
+         (req_mqhb "POST" [] [] "{\"command\":\"x\"}")
+         "shell.create" []);
+    let id = Printf.sprintf "sh_%06d" (7 + i) in
+    Shell_registry.set_wait registry id (Shell_registry.Exited 0);
+    ignore (shell_handler st (req_qh [] []) "shell.list" [])
+  done;
+  call "S40.38" "shell.get" [ ("id", "sh_000008") ] (req_qh [] []);
+  call "S40.39" "shell.get" [ ("id", "sh_000033") ] (req_qh [] []);
+  shell_dump "S40.39" st;
+  call "S40.40" "shell.bogus" [] (req_qh [] [])
+
+
+let s41 () =
+  f_fresh ();
+  let st = d_state () in
+  let wd label query headers =
+    line (Printf.sprintf "%s dir=%s" label (esc (ws_directory st (req_qh query headers))))
+  in
+  wd "S41.1" [ ("location[directory]", "/query") ] [];
+  wd "S41.2" [ ("location[directory]", "") ] [ ("x-opencode-directory", "/hdr") ];
+  wd "S41.3" [] [ ("x-opencode-directory", "%2Fwork%20dir") ];
+  wd "S41.4" [] [ ("x-opencode-directory", "") ];
+  wd "S41.5" [] [];
+  wd "S41.6" [ ("location[directory]", "/q") ] [ ("x-opencode-directory", "/h") ];
+  let rt_case label stream =
+    set_stream stream false;
+    line (Printf.sprintf "%s ticket=%s" label (esc (browser_random_ticket ())))
+  in
+  rt_case "S41.7" (range_bytes 0 32);
+  rt_case "S41.8" (repeat_byte 0xfb 32);
+  rt_case "S41.9" (repeat_byte 0xff 32);
+  rt_case "S41.10" (range_bytes 200 10);
+  set_stream (range_bytes 0 32) true;
+  line
+    ("S41.11 "
+    ^ exn_str (fun () -> esc (browser_random_ticket ())));
+  set_stream (range_bytes 0 32) false;
+  let upgrade_log = ref [] in
+  let on_upgrade _socket =
+    upgrade_log := !upgrade_log @ [ "up" ];
+    fun _ -> ()
+  in
+  let issue label sess conn gen dir ws =
+    set_stream (range_bytes 0 32) false;
+    match
+      issue_browser_ticket st ~session_id:sess ~connection_id:conn
+        ~generation:gen ~directory:dir ?workspace_id:ws ~on_upgrade ()
+    with
+    | Ok json -> line (Printf.sprintf "%s ok %s" label (jshow json))
+    | Error message -> line (Printf.sprintf "%s err %s" label (esc message))
+  in
+  issue "S41.12" "s1" "c1" 1 "/cwd" None;
+  btickets_dump "S41.12" st;
+  issue "S41.13" "s1" "c2" 1 "/cwd" (Some "ws1");
+  btickets_dump "S41.13" st;
+  set_clock_bits 0x41d954fc47a00000L;
+  issue "S41.14" "s2" "c1" 1 "/cwd" None;
+  btickets_dump "S41.14" st;
+  set_clock_bits 0x41d954fc40200000L;
+  let consume label ticket dir sess conn proto =
+    match
+      consume_browser_ticket st ~ticket ~directory:dir ~session_id:sess
+        ~connection_id:conn ~protocol:proto
+    with
+    | None -> line (label ^ " none")
+    | Some b ->
+        line
+          (Printf.sprintf "%s some sess=%s conn=%s gen=%d dir=%s ws=%s proto=%d exp=%d"
+             label (esc b.session_id) (esc b.connection_id) b.generation
+             (esc b.directory) (os_ b.workspace_id) b.protocol b.expires_at)
+  in
+  let ticket_of json =
+    match Json.find "ticket" json with Some (Json.String t) -> t | _ -> "?"
+  in
+  set_stream (range_bytes 0 32) false;
+  let t1 =
+    match
+      issue_browser_ticket st ~session_id:"sa" ~connection_id:"ca"
+        ~generation:3 ~directory:"/d1" ~on_upgrade ()
+    with
+    | Ok json -> ticket_of json
+    | Error _ -> "?"
+  in
+  consume "S41.15" t1 "/d1" "sa" "ca" 2;
+  consume "S41.16" t1 "/d2" "sa" "ca" 1;
+  consume "S41.17" t1 "/d1" "sb" "ca" 1;
+  consume "S41.18" t1 "/d1" "sa" "cb" 1;
+  consume "S41.19" t1 "/d1" "sa" "ca" 1;
+  consume "S41.20" t1 "/d1" "sa" "ca" 1;
+  consume "S41.21" "nope" "/d1" "sa" "ca" 1;
+  set_stream (range_bytes 0 32) false;
+  let t2 =
+    match
+      issue_browser_ticket st ~session_id:"sa" ~connection_id:"ca"
+        ~generation:3 ~directory:"/d1" ~on_upgrade ()
+    with
+    | Ok json -> ticket_of json
+    | Error _ -> "?"
+  in
+  set_clock_bits 0x41d954fc47a00000L;
+  consume "S41.22" t2 "/d1" "sa" "ca" 1;
+  btickets_dump "S41.22" st;
+  set_clock_bits 0x41d954fc40200000L;
+  set_stream (range_bytes 0 32) false;
+  ignore
+    (issue_browser_ticket st ~session_id:"sx" ~connection_id:"cx"
+       ~generation:1 ~directory:"/d1" ~on_upgrade ());
+  set_stream (range_bytes 32 32) false;
+  ignore
+    (issue_browser_ticket st ~session_id:"sx" ~connection_id:"cy"
+       ~generation:1 ~directory:"/d1" ~on_upgrade ());
+  revoke_browser_attachment st ~session_id:"sx" ~connection_id:"cx"
+    ~generation:2;
+  btickets_dump "S41.23" st;
+  revoke_browser_attachment st ~session_id:"sx" ~connection_id:"cx"
+    ~generation:1;
+  btickets_dump "S41.24" st;
+  let big_stream = range_bytes 0 32 in
+  let stream = ref "" in
+  for i = 0 to 2048 do
+    stream :=
+      !stream
+      ^ String.init 32 (fun j ->
+            Char.chr
+              (if j < 4 then (i lsr (8 * j)) land 0xff else (i + j) land 0xff))
+  done;
+  ignore big_stream;
+  set_stream !stream false;
+  let last = ref "" in
+  for i = 1 to 2049 do
+    match
+      issue_browser_ticket st ~session_id:"cap" ~connection_id:"cap"
+        ~generation:i ~directory:"/d1" ~on_upgrade ()
+    with
+    | Ok json -> last := "ok " ^ ticket_of json
+    | Error message -> last := "err " ^ message
+  done;
+  line (Printf.sprintf "S41.25 last=%s" (esc !last));
+  btickets_dump "S41.25" st;
+  set_clock_bits 0x41d954fc47a00000L;
+  set_stream (range_bytes 0 32) false;
+  (match
+     issue_browser_ticket st ~session_id:"cap" ~connection_id:"cap"
+       ~generation:1 ~directory:"/d1" ~on_upgrade ()
+   with
+   | Ok json -> line (Printf.sprintf "S41.26 ok %s" (jshow json))
+   | Error message -> line (Printf.sprintf "S41.26 err %s" (esc message)));
+  btickets_dump "S41.26" st;
+  set_clock_bits 0x41d954fc40200000L
+
+let upgrade_headers key =
+  [
+    ("upgrade", "websocket");
+    ("connection", "Upgrade");
+    ("sec-websocket-key", key);
+  ]
+
+let s42 () =
+  f_fresh ();
+  let st = d_state () in
+  let sock_log = ref [] in
+  let saved_socket = ref None in
+  let on_upgrade socket =
+    saved_socket := Some socket;
+    socket.send_binary "hi";
+    socket.ping ();
+    socket.close 1000 "bye";
+    fun message -> sock_log := !sock_log @ [ "msg:" ^ message ]
+  in
+  let issue () =
+    set_stream (range_bytes 0 32) false;
+    match
+      issue_browser_ticket st ~session_id:"s1" ~connection_id:"c1"
+        ~generation:1 ~directory:"/cwd" ~on_upgrade ()
+    with
+    | Ok json -> (
+        match Json.find "ticket" json with
+        | Some (Json.String t) -> t
+        | _ -> "?")
+    | Error _ -> "?"
+  in
+  let connect label password request =
+    conn_res_line label (connect_browser_tunnel st ~password request 42)
+  in
+  let ticket = issue () in
+  let good_headers =
+    upgrade_headers "dGhlIHNhbXBsZSBub25jZQ=="
+    @ [
+        ("x-opencode-browser-ticket", ticket);
+        ("x-opencode-browser-session", "s1");
+        ("x-opencode-browser-connection", "c1");
+        ("x-opencode-browser-protocol", "1");
+      ]
+  in
+  connect "S42.1" None
+    (req_mqh "GET" []
+       (good_headers @ [ ("origin", "https://evil.example"); ("host", "localhost:4096") ]));
+  connect "S42.2" None (req_mqh "POST" [] good_headers);
+  connect "S42.3" None
+    (req_mqh "GET" []
+       [ ("x-opencode-browser-ticket", ticket); ("sec-websocket-key", "k") ]);
+  connect "S42.4" None (req_mqh "GET" [ ("ticket", ticket) ] good_headers);
+  connect "S42.5" (Some "pw") (req_mqh "GET" [] (upgrade_headers "k"));
+  connect "S42.6" (Some "pw")
+    (req_mqh "GET" []
+       (upgrade_headers "k" @ [ ("sec-fetch-mode", "cors") ]));
+  connect "S42.7" (Some "pw")
+    (req_mqh "GET" []
+       (upgrade_headers "k"
+       @ [ ("authorization", "Basic b3BlbmNvZGU6cHc=") ]));
+  connect "S42.8" (Some "pw")
+    (req_mqh "GET" [ ("auth_token", "b3BlbmNvZGU6cHc=") ] (upgrade_headers "k"));
+  connect "S42.9" None
+    (req_mqh "GET" []
+       (upgrade_headers "k" @ [ ("x-opencode-browser-ticket", ticket) ]));
+  connect "S42.10" None
+    (req_mqh "GET" []
+       (upgrade_headers "k"
+       @ [
+           ("x-opencode-browser-ticket", ticket);
+           ("x-opencode-browser-session", "s1");
+           ("x-opencode-browser-connection", "c1");
+           ("x-opencode-browser-protocol", "2");
+         ]));
+  connect "S42.11" None
+    (req_mqh "GET" []
+       (upgrade_headers "k"
+       @ [
+           ("x-opencode-browser-ticket", "  " ^ ticket ^ " ");
+           ("x-opencode-browser-session", "s1");
+           ("x-opencode-browser-connection", "c1");
+           ("x-opencode-browser-protocol", "1");
+         ]));
+  written_dump "S42.11";
+  btickets_dump "S42.11" st;
+  (match !saved_socket with
+   | Some socket ->
+       socket.send_binary "more";
+       socket.close 1001 "later"
+   | None -> ());
+  line (Printf.sprintf "S42.12 socklog=[%s]" (String.concat ";" !sock_log));
+  let ticket2 = issue () in
+  (match
+     connect_browser_tunnel st ~password:None
+       (req_mqh "GET"
+          [ ("sessionID", "s1"); ("connectionID", "c1"); ("protocol", "1") ]
+          (upgrade_headers "dGhlIHNhbXBsZSBub25jZQ=="
+          @ [ ("x-opencode-browser-ticket", ticket2) ]))
+       43
+   with
+   | Ok conn ->
+       conn.Pty_socket.on_message "inbound";
+       conn.Pty_socket.detach ();
+       conn_dump "S42.13" conn
+   | Error response -> resp_line "S42.13 err" response);
+  line (Printf.sprintf "S42.13 socklog=[%s]" (String.concat ";" !sock_log));
+  written_dump "S42.13";
+  let ticket3 = issue () in
+  Http_server.scripted_write_error := Some Unix.EPIPE;
+  line
+    ("S42.14 "
+    ^ exn_str (fun () ->
+          match
+            connect_browser_tunnel st ~password:None
+              (req_mqh "GET" []
+                 (upgrade_headers "k"
+                 @ [
+                     ("x-opencode-browser-ticket", ticket3);
+                     ("x-opencode-browser-session", "s1");
+                     ("x-opencode-browser-connection", "c1");
+                     ("x-opencode-browser-protocol", "1");
+                   ]))
+              44
+          with
+          | Ok _ -> "ok"
+          | Error _ -> "err"));
+  Http_server.scripted_write_error := None;
+  btickets_dump "S42.14" st;
+  let session_token =
+    match
+      Server_auth.issue_session
+        { Server_auth.password = Some "pw"; username = "opencode" }
+        ~now_ms:1700000000500
+    with
+    | Some token -> token
+    | None -> "?"
+  in
+  Http_server.server_port := Some 4096;
+  connect "S42.15" (Some "pw")
+    (req_mqh "GET" []
+       (upgrade_headers "k"
+       @ [ ("cookie", "other=1; opencode_session_4096=" ^ session_token) ]));
+  connect "S42.16" (Some "pw")
+    (req_mqh "GET" []
+       (upgrade_headers "k"
+       @ [ ("host", "localhost:4096"); ("cookie", "opencode_session_4096=bad.token") ]));
+  Http_server.server_port := None;
+  connect "S42.17" (Some "")
+    (req_mqh "GET" [] (upgrade_headers "k" @ [ ("x-opencode-browser-ticket", "") ]))
+
+let s43 () =
+  f_fresh ();
+  let st = d_state () in
+  let connect label password request fd =
+    conn_res_line label (connect_mcp_client st ~password request fd)
+  in
+  connect "S43.1" None
+    (req_mqh "GET" [ ("name", "srv") ]
+       [ ("origin", "https://evil.example"); ("host", "localhost:4096") ])
+    50;
+  connect "S43.2" None (req_mqh "GET" [ ("name", "srv"); ("ticket", "bad") ] []) 50;
+  connect "S43.3" None (req_mqh "GET" [ ("name", "srv"); ("ticket", "") ] []) 50;
+  connect "S43.4" (Some "pw") (req_mqh "GET" [ ("name", "srv") ] []) 50;
+  connect "S43.5" None (req_mqh "GET" [] []) 50;
+  connect "S43.6" None (req_mqh "GET" [ ("name", "srv") ] []) 50;
+  Pty.scripted_rand_ints := rand_ints_pattern 64;
+  let ticket, _ =
+    Pty.Ticket.issue st.tickets
+      {
+        Pty.Ticket.pty_id = None;
+        mcp_client = Some "srv";
+        directory = Some "/cwd";
+        workspace_id = None;
+      }
+  in
+  connect "S43.7" None
+    (req_mqh "GET" [ ("name", "other"); ("ticket", ticket) ] []) 50;
+  Mcp.gate_open := false;
+  Mcp.scripted_tools :=
+    [
+      {
+        Mcp.server = "srv";
+        name = "tool_a";
+        title = Some "A";
+        description = None;
+        input_schema = jo [ ("type", js "object") ];
+        output_schema = None;
+        annotations = None;
+        meta = None;
+        codemode = false;
+      };
+      {
+        Mcp.server = "srv";
+        name = "tool_b";
+        title = None;
+        description = Some "B";
+        input_schema = jo [];
+        output_schema = Some (jn "1");
+        annotations = None;
+        meta = Some (js "m");
+        codemode = true;
+      };
+    ];
+  Mcp.scripted_send_lines := [ "srv:hello" ];
+  (match
+     connect_mcp_client st ~password:None
+       (req_mqh "GET" [ ("name", "srv"); ("ticket", ticket) ]
+          (upgrade_headers "dGhlIHNhbXBsZSBub25jZQ=="))
+       51
+   with
+   | Error response -> resp_line "S43.8 err" response
+   | Ok conn ->
+       conn.Pty_socket.on_message "early1";
+       conn.Pty_socket.on_message "early2";
+       conn_dump "S43.8" conn;
+       Mcp.gate_open := true;
+       mcp_settle_conn st "srv" conn;
+       conn_dump "S43.9" conn;
+       conn.Pty_socket.on_message "late";
+       mcp_dump "S43.9" st;
+       line
+         (Printf.sprintf "S43.10 tools=[%s]"
+            (String.concat ";" (List.map tool_json (mcp_attached_tools st "srv"))));
+       Mcp.scripted_call :=
+         Ok
+           {
+             Mcp.is_error = false;
+             content = [ Mcp.Text "done"; Mcp.Media { data = "AA=="; mime_type = "image/png"; uri = None } ];
+             blocks = [ jo [ ("type", js "text") ] ];
+             structured = Some (jn "7");
+             meta = None;
+           };
+       line
+         (Printf.sprintf "S43.11 %s"
+            (call_result_str
+               (mcp_attached_call st "srv" ~tool:"tool_a"
+                  ~arguments:(Some (jo [ ("x", jn "1") ])))));
+       Mcp.scripted_call := Error "rpc exploded";
+       line
+         (Printf.sprintf "S43.12 %s"
+            (call_result_str
+               (mcp_attached_call st "srv" ~tool:"tool_b" ~arguments:None)));
+       mcp_dump "S43.12" st;
+       conn.Pty_socket.detach ();
+       mcp_dump "S43.13" st;
+       line
+         (Printf.sprintf "S43.14 tools=[%s] call=%s"
+            (String.concat ";" (List.map tool_json (mcp_attached_tools st "srv")))
+            (call_result_str
+               (mcp_attached_call st "srv" ~tool:"tool_a" ~arguments:None))));
+  line
+    (Printf.sprintf "S43.15 %s"
+       (call_result_str
+          (mcp_attached_call st "ghost" ~tool:"t" ~arguments:None)));
+  Mcp.gate_open := false;
+  Mcp.scripted_attach_error := Some "handshake failed";
+  (match
+     connect_mcp_client st ~password:None
+       (req_mqh "GET" [ ("name", "srv") ] (upgrade_headers "k"))
+       52
+   with
+   | Error response -> resp_line "S43.16 err" response
+   | Ok conn ->
+       Mcp.gate_open := true;
+       mcp_settle_conn st "srv" conn;
+       conn_dump "S43.16" conn;
+       mcp_dump "S43.16" st);
+  Mcp.scripted_attach_error := None;
+  Mcp.gate_open := false;
+  (match
+     connect_mcp_client st ~password:None
+       (req_mqh "GET" [ ("name", "srv") ] (upgrade_headers "k"))
+       53
+   with
+   | Error response -> resp_line "S43.17 err" response
+   | Ok conn ->
+       conn.Pty_socket.detach ();
+       Mcp.gate_open := true;
+       mcp_settle_conn st "srv" conn;
+       conn_dump "S43.17" conn;
+       mcp_dump "S43.17" st);
+  Mcp.scripted_tools :=
+    [
+      {
+        Mcp.server = "srv";
+        name = "tool_c";
+        title = None;
+        description = None;
+        input_schema = jo [];
+        output_schema = None;
+        annotations = None;
+        meta = None;
+        codemode = false;
+      };
+    ];
+  (match
+     connect_mcp_client st ~password:None
+       (req_mqh "GET" [ ("name", "srv") ] (upgrade_headers "k"))
+       54
+   with
+   | Error response -> resp_line "S43.18 err" response
+   | Ok conn1 ->
+       mcp_settle_conn st "srv" conn1;
+       (match
+          connect_mcp_client st ~password:None
+            (req_mqh "GET" [ ("name", "srv") ] (upgrade_headers "k"))
+            55
+        with
+        | Error response -> resp_line "S43.18 err2" response
+        | Ok conn2 ->
+            mcp_settle_conn st "srv" conn2;
+            mcp_dump "S43.18" st;
+            conn2.Pty_socket.detach ();
+            mcp_dump "S43.19" st;
+            conn1.Pty_socket.detach ();
+            mcp_dump "S43.20" st));
+  written_dump "S43.20"
+
+let s44 () =
+  f_fresh ();
+  let st = d_state () in
+  let route op = d_route op in
+  let sock label password request op params fd =
+    match socket_connect st ~password request (route op) params fd with
+    | None -> line (label ^ " none")
+    | Some result -> conn_res_line label result
+  in
+  sock "S44.1" None (req_mqh "GET" [] []) "bogus.op" [] 60;
+  sock "S44.2" None (req_mqh "GET" [] []) "pty.connect" [] 60;
+  ignore
+    (pty_handler st (req_mqhb "POST" [] [] "{\"command\":\"/bin/sh\"}")
+       "pty.create" []);
+  let registry = pty_registry st in
+  Pty.queue_output registry "pty_000001" "hello";
+  ignore (pty_handler st (req_qh [] []) "pty.list" []);
+  sock "S44.3" None
+    (req_mqh "GET" []
+       [ ("origin", "https://evil.example"); ("host", "localhost:4096") ])
+    "pty.connect" [ ("ptyID", "pty_000001") ] 60;
+  sock "S44.4" (Some "pw") (req_mqh "GET" [] []) "pty.connect"
+    [ ("ptyID", "pty_000001") ] 60;
+  sock "S44.5" None (req_mqh "GET" [] []) "pty.connect"
+    [ ("ptyID", "nope") ] 60;
+  Pty.scripted_rand_ints := rand_ints_pattern 64;
+  let ticket, _ =
+    Pty.Ticket.issue st.tickets (Pty.Ticket.scope ~directory:"/cwd" "pty_000001")
+  in
+  sock "S44.6" None
+    (req_mqh "GET" [ ("ticket", "bad") ] []) "pty.connect"
+    [ ("ptyID", "pty_000001") ] 60;
+  (match
+     socket_connect st ~password:None
+       (req_mqh "GET" [ ("ticket", ticket) ]
+          (upgrade_headers "dGhlIHNhbXBsZSBub25jZQ=="))
+       (route "pty.connect") [ ("ptyID", "pty_000001") ] 61
+   with
+   | Some (Ok conn) ->
+       conn_dump "S44.7" conn;
+       conn.Pty_socket.on_message "ls\n";
+       conn.Pty_socket.on_message "\xff\xfe";
+       Pty.queue_output registry "pty_000001" "more";
+       conn.Pty_socket.tick ();
+       conn_dump "S44.8" conn;
+       Pty.queue_exit registry "pty_000001" 0;
+       conn.Pty_socket.tick ();
+       conn_dump "S44.9" conn;
+       conn.Pty_socket.detach ();
+       pty_dump "S44.9" st
+   | Some (Error response) -> resp_line "S44.7 err" response
+   | None -> line "S44.7 none");
+  written_dump "S44.9";
+  sock "S44.10" None
+    (req_mqh "GET" [] (upgrade_headers "k")) "pty.connect"
+    [ ("ptyID", "pty_000001") ] 62;
+  ignore
+    (pty_handler st (req_mqhb "POST" [] [] "{\"command\":\"/bin/sh\"}")
+       "pty.create" []);
+  Pty.queue_output registry "pty_000002" "0123456789";
+  ignore (pty_handler st (req_qh [] []) "pty.list" []);
+  let cursor_case label cursor =
+    sock label None
+      (req_mqh "GET" [ ("cursor", cursor) ] (upgrade_headers "k"))
+      "pty.connect" [ ("ptyID", "pty_000002") ] 63
+  in
+  cursor_case "S44.11" "-1";
+  cursor_case "S44.12" "3";
+  cursor_case "S44.13" "abc";
+  cursor_case "S44.14" "-2";
+  ignore
+    (persistent_handler st (req_mqhb "POST" [] [] "{\"size\":{\"cols\":10,\"rows\":3}}")
+       "experimental.persistentPty.create" [ ("sessionID", "s1") ]);
+  let pregistry = persistent_registry st in
+  Pty.Persistent.queue_output pregistry "pty_persistent_1" "screen\n";
+  ignore
+    (persistent_handler st (req_qh [] []) "experimental.persistentPty.list"
+       [ ("sessionID", "s1") ]);
+  sock "S44.15" None
+    (req_mqh "GET" [ ("cursor", "x") ] (upgrade_headers "k"))
+    "experimental.persistentPty.connect" [ ("ptyID", "pty_persistent_1") ] 64;
+  sock "S44.16" None
+    (req_mqh "GET" [ ("cursor", "-1") ] (upgrade_headers "k"))
+    "experimental.persistentPty.connect" [ ("ptyID", "pty_persistent_1") ] 64;
+  Pty.scripted_rand_ints := rand_ints_pattern 64;
+  (match
+     socket_connect st ~password:None
+       (req_mqh "GET"
+          [ ("attachment_id", "att1") ]
+          (upgrade_headers "dGhlIHNhbXBsZSBub25jZQ=="))
+       (route "experimental.persistentPty.connect")
+       [ ("ptyID", "pty_persistent_1") ] 65
+   with
+   | Some (Ok conn) ->
+       conn_dump "S44.17" conn;
+       conn.Pty_socket.on_message "input-data";
+       Pty.Persistent.queue_output pregistry "pty_persistent_1" "live";
+       conn.Pty_socket.tick ();
+       conn_dump "S44.18" conn;
+       Pty.scripted_rand_ints := rand_ints_pattern 64;
+       (match
+          socket_connect st ~password:None
+            (req_mqh "GET"
+               [ ("attachment_id", "att2"); ("input_protocol", "1") ]
+               (upgrade_headers "k"))
+            (route "experimental.persistentPty.connect")
+            [ ("ptyID", "pty_persistent_1") ] 66
+        with
+        | Some (Ok conn2) ->
+            conn_dump "S44.19" conn2;
+            conn2.Pty_socket.on_message "\x01\x00\x14\x00\x04framed";
+            conn2.Pty_socket.on_message "\x00\x00\x1e\x00\x06";
+            conn2.Pty_socket.on_message "\x01\x00";
+            conn2.Pty_socket.on_message "\x02\x00\x14\x00\x04x";
+            conn2.Pty_socket.on_message "\x01\x00\x00\x00\x04x";
+            ppt_dump "S44.19" st;
+            conn_dump "S44.20" conn;
+            conn2.Pty_socket.detach ();
+            conn_dump "S44.21" conn;
+            conn.Pty_socket.detach ();
+            ppt_dump "S44.21" st
+        | Some (Error response) -> resp_line "S44.19 err" response
+        | None -> line "S44.19 none")
+   | Some (Error response) -> resp_line "S44.17 err" response
+   | None -> line "S44.17 none");
+  Pty.scripted_rand_ints := rand_ints_pattern 64;
+  (match
+     socket_connect st ~password:None
+       (req_mqh "GET"
+          [ ("attachment_id", "att3"); ("role", "observer") ]
+          (upgrade_headers "k"))
+       (route "experimental.persistentPty.connect")
+       [ ("ptyID", "pty_persistent_1") ] 67
+   with
+   | Some (Ok conn) ->
+       conn_dump "S44.22" conn;
+       conn.Pty_socket.on_message "obs-input";
+       ppt_dump "S44.22" st;
+       conn.Pty_socket.detach ()
+   | Some (Error response) -> resp_line "S44.22 err" response
+   | None -> line "S44.22 none");
+  Pty.scripted_rand_ints := rand_ints_pattern 64;
+  (match
+     socket_connect st ~password:None
+       (req_mqh "GET"
+          [ ("attachment_id", "att4"); ("takeover", "true") ]
+          (upgrade_headers "k"))
+       (route "experimental.persistentPty.connect")
+       [ ("ptyID", "pty_persistent_1") ] 68
+   with
+   | Some (Ok conn) ->
+       conn_dump "S44.23" conn;
+       Pty.Persistent.queue_output pregistry "pty_persistent_1"
+         "\x1b]0;NewTitle\x07";
+       conn.Pty_socket.tick ();
+       conn_dump "S44.24" conn;
+       Pty.Persistent.queue_exit pregistry "pty_persistent_1" 7;
+       conn.Pty_socket.tick ();
+       conn_dump "S44.25" conn;
+       ppt_dump "S44.25" st;
+       conn.Pty_socket.detach ()
+   | Some (Error response) -> resp_line "S44.23 err" response
+   | None -> line "S44.23 none");
+  Pty.scripted_rand_ints := rand_ints_pattern 64;
+  sock "S44.26" None
+    (req_mqh "GET" [] (upgrade_headers "k"))
+    "experimental.persistentPty.connect" [ ("ptyID", "nope") ] 69;
+  Pty.scripted_rand_ints := rand_ints_pattern 64;
+  sock "S44.27" None
+    (req_mqh "GET" [] (upgrade_headers "k"))
+    "experimental.persistentPty.connect" [ ("ptyID", "nope") ] 69;
+  written_dump "S44.27";
+  sock "S44.28" None (req_mqh "GET" [] []) "experimental.browser.tunnel" [] 70;
+  sock "S44.29" None (req_mqh "GET" [] []) "experimental.mcp.client" [] 71
+
 let () =
   s1 ();
   s2 ();
@@ -3414,4 +4884,14 @@ let () =
   s31 ();
   s32 ();
   s33 ();
-  s34 ()
+  s34 ();
+  s35 ();
+  s36 ();
+  s37 ();
+  s38 ();
+  s39 ();
+  s40 ();
+  s41 ();
+  s42 ();
+  s43 ();
+  s44 ()

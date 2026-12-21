@@ -1,6 +1,6 @@
 (* Face for Server_auth: config record, password_of,
-   base64url_encode, sign and issue_session verbatim from
-   lib/server_auth.ml. *)
+   base64url_encode, sign, issue_session, verify_session and
+   authorized verbatim from lib/server_auth.ml. *)
 
 let file_ticket_ttl_seconds = 60 * 60
 let session_key_label = "opencode-session-v1"
@@ -108,3 +108,19 @@ let verify_file_ticket ticket ~path config ~now_ms =
       with
       | Some expires -> expires * 1000 > now_ms
       | None -> false)
+
+let verify_session token config =
+  match password_of config with
+  | None -> false
+  | Some password ->
+      verify_signature token (fun stamp -> sign password stamp) <> None
+
+let authorized ~username ~password config =
+  match password_of config with
+  | None -> false
+  | Some expected ->
+      let user_ok = ct_equal username config.username in
+      let pass_ok =
+        equal_secret password expected || verify_session password config
+      in
+      user_ok && pass_ok

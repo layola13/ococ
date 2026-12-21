@@ -301,3 +301,23 @@ let remote_list connection path =
 let remote_read connection path =
   log_call ("read " ^ path);
   connection.read_result
+
+(* Stage F: is_websocket_upgrade verbatim from lib/machine_link.ml. *)
+
+let is_websocket_upgrade (request : Http_server.request) =
+  let contains_ci haystack needle =
+    let haystack = String.lowercase_ascii haystack in
+    let rec go i =
+      i + String.length needle <= String.length haystack
+      && (String.sub haystack i (String.length needle) = needle || go (i + 1))
+    in
+    go 0
+  in
+  request.method_ = "GET"
+  && (match Http_server.header request "upgrade" with
+      | Some value -> contains_ci value "websocket"
+      | None -> false)
+  && (match Http_server.header request "connection" with
+      | Some value -> contains_ci value "upgrade"
+      | None -> false)
+  && Http_server.header request "sec-websocket-key" <> None
