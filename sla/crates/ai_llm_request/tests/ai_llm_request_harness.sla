@@ -1,6 +1,12 @@
 // Differential harness for the ai_llm_request crate.
 @import "../src/ai_llm_request.sla"
 
+// P2 face54: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_toolentry(v: &Vec<LlmToolEntry>, x: LlmToolEntry) { v.push(x); }
+fn h_push_message(v: &Vec<LlmMessage>, x: LlmMessage) { v.push(x); }
+
+
 fn lit(s: string) -> Str {
     return str_from_string(s);
 }
@@ -11,17 +17,17 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            h_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -35,53 +41,53 @@ fn i64s(n: i64) -> Str {
 // Test-only compact JsonT printer mirroring Json.to_string
 // (escape_into semantics), used to canonicalize outputs.
 fn jesc_into(out: Vec<u8>, s: Str) -> Vec<u8> {
-    out.push(34);
+    h_push_u8(&out, 34);
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b == 34 {
-            out.push(92);
-            out.push(34);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 34);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 92);
         } else if b == 10 {
-            out.push(92);
-            out.push(110);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 110);
         } else if b == 13 {
-            out.push(92);
-            out.push(114);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 114);
         } else if b == 9 {
-            out.push(92);
-            out.push(116);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 116);
         } else if b == 8 {
-            out.push(92);
-            out.push(98);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 98);
         } else if b == 12 {
-            out.push(92);
-            out.push(102);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 102);
         } else if b < 32 {
-            out.push(92);
-            out.push(117);
-            out.push(48);
-            out.push(48);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 117);
+            h_push_u8(&out, 48);
+            h_push_u8(&out, 48);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         } else {
-            out.push(b as u8);
+            h_push_u8(&out, b as u8);
         };
         i = i + 1;
     }
-    out.push(34);
+    h_push_u8(&out, 34);
     return out;
 }
 
 fn jpush_str(out: Vec<u8>, s: Str) -> Vec<u8> {
     let i: u64 = 0;
     while i < s.len {
-        out.push(str_byte(s, i) as u8);
+        h_push_u8(&out, str_byte(s, i) as u8);
         i = i + 1;
     }
     return out;
@@ -101,28 +107,28 @@ fn jprint_into(out: Vec<u8>, v: JsonT) -> Vec<u8> {
 }
 
 fn jprint_array(out: Vec<u8>, items: Vec<JsonT>) -> Vec<u8> {
-    out.push(91);
+    h_push_u8(&out, 91);
     let i: i64 = 0;
     while i < len(items) {
-        if i > 0 { out.push(44); };
+        if i > 0 { h_push_u8(&out, 44); };
         out = jprint_into(out, items[i]);
         i = i + 1;
     }
-    out.push(93);
+    h_push_u8(&out, 93);
     return out;
 }
 
 fn jprint_object(out: Vec<u8>, fields: Vec<JsonTField>) -> Vec<u8> {
-    out.push(123);
+    h_push_u8(&out, 123);
     let i: i64 = 0;
     while i < len(fields) {
-        if i > 0 { out.push(44); };
+        if i > 0 { h_push_u8(&out, 44); };
         out = jesc_into(out, fields[i].key);
-        out.push(58);
+        h_push_u8(&out, 58);
         out = jprint_into(out, fields[i].value);
         i = i + 1;
     }
-    out.push(125);
+    h_push_u8(&out, 125);
     return out;
 }
 
@@ -159,7 +165,7 @@ fn entry_at_a(k: i64) -> LlmToolEntry {
 
 fn entry_at_b1a_tools() -> Vec<LlmToolEntry> {
     let tools: Vec<LlmToolEntry> = Vec::new();
-    tools.push(mk_tool("read", "r", empty_obj(), None));
+    h_push_toolentry(&tools, mk_tool("read", "r", empty_obj(), None));
     return tools;
 }
 
@@ -184,7 +190,7 @@ fn entry_at_b2_inner() -> Vec<LlmToolEntry> {
     let arr: Vec<JsonT> = Vec::new();
     arr = llm_jarr_push(arr, JsonT::JNumber(lit("1")));
     let inner_tools: Vec<LlmToolEntry> = Vec::new();
-    inner_tools.push(mk_tool("deep", "d", llm_jarr(arr), None));
+    h_push_toolentry(&inner_tools, mk_tool("deep", "d", llm_jarr(arr), None));
     return inner_tools;
 }
 
@@ -198,7 +204,7 @@ fn entry_at_b2_wrap() -> LlmToolEntry {
 
 fn entry_at_b2_outer_tools() -> Vec<LlmToolEntry> {
     let outer_tools: Vec<LlmToolEntry> = Vec::new();
-    outer_tools.push(entry_at_b2_wrap());
+    h_push_toolentry(&outer_tools, entry_at_b2_wrap());
     return outer_tools;
 }
 
@@ -224,7 +230,7 @@ fn all_entries() -> Vec<LlmToolEntry> {
     let out: Vec<LlmToolEntry> = Vec::new();
     let k: i64 = 0;
     while k < 6 {
-        out.push(entry_at(k));
+        h_push_toolentry(&out, entry_at(k));
         k = k + 1;
     }
     return out;
@@ -427,22 +433,22 @@ fn tc_input_at(k: i64) -> Str {
     if k == 9 { return lit("nl\nhere"); };
     if k == 10 {
         let v: Vec<u8> = Vec::new();
-        v.push(99);
-        v.push(116);
-        v.push(108);
-        v.push(1);
-        v.push(31);
-        v.push(127);
+        h_push_u8(&v, 99);
+        h_push_u8(&v, 116);
+        h_push_u8(&v, 108);
+        h_push_u8(&v, 1);
+        h_push_u8(&v, 31);
+        h_push_u8(&v, 127);
         return str_from_vec(v);
     };
     let v: Vec<u8> = Vec::new();
-    v.push(117);
-    v.push(116);
-    v.push(102);
-    v.push(56);
-    v.push(45);
-    v.push(195);
-    v.push(169);
+    h_push_u8(&v, 117);
+    h_push_u8(&v, 116);
+    h_push_u8(&v, 102);
+    h_push_u8(&v, 56);
+    h_push_u8(&v, 45);
+    h_push_u8(&v, 195);
+    h_push_u8(&v, 169);
     return str_from_vec(v);
 }
 
@@ -525,7 +531,7 @@ fn rq1() -> Str {
 
 fn rq2a(r: &LlmRequest) {
     let msgs: Vec<LlmMessage> = Vec::new();
-    msgs.push(ai_llm_assistant_message(lit("prev")));
+    h_push_message(&msgs, ai_llm_assistant_message(lit("prev")));
     llm_request_into_a(r, lit("m2"), lit("p2"), Some(lit("be nice")));
     llm_request_into_b(r, Some(lit("do it")), msgs);
     llm_request_into_c(r, all_entries(), Some(LlmToolChoice::Required));

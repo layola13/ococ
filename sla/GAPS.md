@@ -6828,3 +6828,22 @@ toolchain paths modernized and
 ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-ai_llm_request-1. ai_llm_request volume convergence (P2 face54)
+
+Next unconverged crate in the face18 re-ranking
+(282860 dump-sa lines; baseline dcb9f04).
+Converged by the face4-14 push method: shared
+llm_push_*/h_push_* helpers at 91 push sites (31
+src + 60 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+dcb9f04): before 282860 lines / 10123914 B, after
+268402 lines / 9584837 B (-5.1% lines, -5.3%
+bytes). Fn-size over-5000 0 -> 0, peak rq4 3958
+unchanged. Oracle 52 lines sha c7c6f3bc,
+double-run identical. JS node --jitless at
+--fn-size-error 5000: 52/52, 0 diff vs oracle,
+byte-identical to the before run. Runner
+toolchain paths modernized. Native leg not run
+locally (no bear SA build); pending xiaomao's
+serial rerun. WIP, not PASS.

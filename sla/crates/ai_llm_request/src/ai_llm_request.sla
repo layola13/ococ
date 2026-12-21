@@ -19,6 +19,15 @@
 @import "../../json/src/json.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 
+// P2 face54: shared push helpers (volume convergence).
+fn llm_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn llm_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn llm_push_toolentry(v: &Vec<LlmToolEntry>, x: LlmToolEntry) { v.push(x); }
+fn llm_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn llm_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn llm_push_message(v: &Vec<LlmMessage>, x: LlmMessage) { v.push(x); }
+
+
 struct LlmTool {
     name: Str,
     description: Str,
@@ -76,7 +85,7 @@ fn llm_jfield(key: string, value: JsonT) -> JsonTField {
 }
 
 fn llm_jpush(fields: Vec<JsonTField>, key: string, value: JsonT) -> Vec<JsonTField> {
-    fields.push(llm_jfield(key, value));
+    llm_push_jsontfield(&fields, llm_jfield(key, value));
     return fields;
 }
 
@@ -89,7 +98,7 @@ fn llm_jarr(items: Vec<JsonT>) -> JsonT {
 }
 
 fn llm_jarr_push(items: Vec<JsonT>, value: JsonT) -> Vec<JsonT> {
-    items.push(value);
+    llm_push_jsont(&items, value);
     return items;
 }
 
@@ -185,7 +194,7 @@ fn llm_tools_of_json(items: Vec<JsonT>) -> Vec<LlmToolEntry> {
     let out: Vec<LlmToolEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        out.push(ai_llm_tool_entry_of_json(items[i]));
+        llm_push_toolentry(&out, ai_llm_tool_entry_of_json(items[i]));
         i = i + 1;
     }
     return out;
@@ -284,14 +293,14 @@ fn ai_llm_tool_entry_of_json(json: JsonT) -> LlmToolEntry {
 
 fn ai_llm_generation_option_fields() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(str_from_string("maxTokens"));
-    out.push(str_from_string("temperature"));
-    out.push(str_from_string("topP"));
-    out.push(str_from_string("topK"));
-    out.push(str_from_string("frequencyPenalty"));
-    out.push(str_from_string("presencePenalty"));
-    out.push(str_from_string("seed"));
-    out.push(str_from_string("stop"));
+    llm_push_str(&out, str_from_string("maxTokens"));
+    llm_push_str(&out, str_from_string("temperature"));
+    llm_push_str(&out, str_from_string("topP"));
+    llm_push_str(&out, str_from_string("topK"));
+    llm_push_str(&out, str_from_string("frequencyPenalty"));
+    llm_push_str(&out, str_from_string("presencePenalty"));
+    llm_push_str(&out, str_from_string("seed"));
+    llm_push_str(&out, str_from_string("stop"));
     return out;
 }
 
@@ -299,39 +308,39 @@ fn ai_llm_generation_option_fields() -> Vec<Str> {
 // escapes and \ddd (decimal) for other non-printable bytes.
 fn llm_quote_s(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(34);
+    llm_push_u8(&out, 34);
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b == 34 {
-            out.push(92);
-            out.push(34);
+            llm_push_u8(&out, 92);
+            llm_push_u8(&out, 34);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            llm_push_u8(&out, 92);
+            llm_push_u8(&out, 92);
         } else if b == 10 {
-            out.push(92);
-            out.push(110);
+            llm_push_u8(&out, 92);
+            llm_push_u8(&out, 110);
         } else if b == 13 {
-            out.push(92);
-            out.push(114);
+            llm_push_u8(&out, 92);
+            llm_push_u8(&out, 114);
         } else if b == 9 {
-            out.push(92);
-            out.push(116);
+            llm_push_u8(&out, 92);
+            llm_push_u8(&out, 116);
         } else if b == 8 {
-            out.push(92);
-            out.push(98);
+            llm_push_u8(&out, 92);
+            llm_push_u8(&out, 98);
         } else if b >= 32 && b <= 126 {
-            out.push(b as u8);
+            llm_push_u8(&out, b as u8);
         } else {
-            out.push(92);
-            out.push((48 + b / 100) as u8);
-            out.push((48 + (b / 10) % 10) as u8);
-            out.push((48 + b % 10) as u8);
+            llm_push_u8(&out, 92);
+            llm_push_u8(&out, (48 + b / 100) as u8);
+            llm_push_u8(&out, (48 + (b / 10) % 10) as u8);
+            llm_push_u8(&out, (48 + b % 10) as u8);
         };
         i = i + 1;
     }
-    out.push(34);
+    llm_push_u8(&out, 34);
     return str_from_vec(out);
 }
 
@@ -457,7 +466,7 @@ fn llm_request_into_a(r: &LlmRequest, model_id: Str, provider: Str, system: Opti
 fn llm_request_into_b(r: &LlmRequest, prompt: Option<Str>, messages: Vec<LlmMessage>) {
     let msgs: Vec<LlmMessage> = messages;
     match prompt {
-        Some(text) => { msgs.push(ai_llm_user_message(text)); },
+        Some(text) => { llm_push_message(&msgs, ai_llm_user_message(text)); },
         None => {}
     }
     r.messages = msgs;
