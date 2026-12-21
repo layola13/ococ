@@ -706,6 +706,11 @@ fn qr_encode(text: Str) -> QrResult {
 
 fn qr_add_border(modules: &Vec<bool>, size: i64, border: i64) -> QrResult {
     let width: i64 = size + border * 2;
+    if width < 0 {
+        // OCaml Array.init raises Invalid_argument "Array.init"
+        // for a negative width (border cropping past empty).
+        return QrResult { ok: false, err: qr_lit("Array.init"), size: 0, modules: Vec::new() };
+    };
     let out: Vec<bool> = Vec::new();
     let y: i64 = 0;
     while y < width {
@@ -778,6 +783,9 @@ fn qr_render_svg(text: Str, border: i64, black_color: Str, white_color: Str) -> 
         return QrTextResult { ok: false, err: encoded.err, text: qr_lit("") };
     };
     let bordered: QrResult = qr_add_border(&encoded.modules, encoded.size, border);
+    if !bordered.ok {
+        return QrTextResult { ok: false, err: bordered.err, text: qr_lit("") };
+    };
     let width: i64 = bordered.size * 10;
     let svg: Str = qr_lit("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ");
     svg = str_cat(svg, qr_i64_str(width));
@@ -828,6 +836,9 @@ fn qr_render_unicode_compact(text: Str, border: i64) -> QrTextResult {
         return QrTextResult { ok: false, err: encoded.err, text: qr_lit("") };
     };
     let bordered: QrResult = qr_add_border(&encoded.modules, encoded.size, border);
+    if !bordered.ok {
+        return QrTextResult { ok: false, err: bordered.err, text: qr_lit("") };
+    };
     let size: i64 = bordered.size;
     let lines: i64 = (size + 1) / 2;
     let out: Str = qr_lit("");

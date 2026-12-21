@@ -1,11 +1,21 @@
 // Differential harness for qr: mirrors oracle_qr.ml and
-// prints the identical canonical trace (grid rows of #/.,
-// SVG text, unicode render lines).
+// prints the identical canonical trace. Sections are ordered
+// cheap-first (internals, small encodes, renders, medium,
+// large-version tail) so the JS leg covers the most lines
+// before its known large-encode timeout (GAPS P1-qr-1).
 
 @import "../src/qr.sla"
 
 fn h_lit(s: string) -> Str {
     return str_from_string(s);
+}
+
+fn h_num(prefix: Str, n: i64) -> Str {
+    return str_cat(prefix, qr_i64_str(n));
+}
+
+fn h_fnv(h: i64, byte: i64) -> i64 {
+    return ((h ^ byte) * 16777619) & 4294967295;
 }
 
 fn h_grid_canon(label: Str, size: i64, modules: &Vec<bool>) {
@@ -27,6 +37,29 @@ fn h_grid_canon(label: Str, size: i64, modules: &Vec<bool>) {
     }
 }
 
+fn h_digest_grid(label: Str, size: i64, modules: &Vec<bool>) {
+    let h: i64 = 2166136261;
+    let dark: i64 = 0;
+    let i: i64 = 0;
+    while i < len(modules) {
+        if modules[i] {
+            dark = dark + 1;
+            h = h_fnv(h, 1);
+        } else {
+            h = h_fnv(h, 0);
+        };
+        i = i + 1;
+    }
+    let line: Str = str_cat(h_lit("D "), label);
+    line = str_cat(line, h_lit(" size="));
+    line = str_cat(line, qr_i64_str(size));
+    line = str_cat(line, h_lit(" dark="));
+    line = str_cat(line, qr_i64_str(dark));
+    line = str_cat(line, h_lit(" fnv="));
+    line = str_cat(line, qr_i64_str(h));
+    str_println(line);
+}
+
 fn h_encode_step(label: Str, text: Str) {
     let r: QrResult = qr_encode(text);
     if r.ok {
@@ -36,11 +69,24 @@ fn h_encode_step(label: Str, text: Str) {
     };
 }
 
+fn h_encode_digest(label: Str, text: Str) {
+    let r: QrResult = qr_encode(text);
+    if r.ok {
+        h_digest_grid(label, r.size, &r.modules);
+    } else {
+        str_println(str_cat(str_cat(str_cat(h_lit("D "), label), h_lit(" err=")), r.err));
+    };
+}
+
 fn h_border_step(label: Str, text: Str, border: i64) {
     let r: QrResult = qr_encode(text);
     if r.ok {
         let bordered: QrResult = qr_add_border(&r.modules, r.size, border);
-        h_grid_canon(label, bordered.size, &bordered.modules);
+        if bordered.ok {
+            h_grid_canon(label, bordered.size, &bordered.modules);
+        } else {
+            str_println(str_cat(str_cat(str_cat(h_lit("E "), label), h_lit(" err=")), bordered.err));
+        };
     } else {
         str_println(str_cat(str_cat(str_cat(h_lit("E "), label), h_lit(" err=")), r.err));
     };
@@ -86,7 +132,592 @@ fn h_utf8() -> Str {
     return str_from_vec(out);
 }
 
-fn h_encodes_a() {
+fn h_all_bytes(reversed: bool) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 256 {
+        if reversed {
+            out.push((255 - i) as u8);
+        } else {
+            out.push(i as u8);
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_seq37(n: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < n {
+        out.push(((i * 37 + 11) & 255) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_quad(n: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < n {
+        out.push((65 + ((i * i + i) % 26)) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_alt(n: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < n {
+        if i % 2 == 0 {
+            out.push(170);
+        } else {
+            out.push(85);
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_single(byte: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(byte as u8);
+    return str_from_vec(out);
+}
+
+fn h_list_str(xs: &Vec<i64>) -> Str {
+    if len(xs) == 0 { return h_lit("-"); };
+    let line: Str = h_lit("");
+    let i: i64 = 0;
+    while i < len(xs) {
+        if i > 0 { line = str_cat(line, h_lit(",")); };
+        line = str_cat(line, qr_i64_str(xs[i]));
+        i = i + 1;
+    }
+    return line;
+}
+
+fn h_hex_digit(v: i64) -> i64 {
+    if v < 10 { return 48 + v; };
+    return 87 + v;
+}
+
+fn h_hex_str(xs: &Vec<i64>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < len(xs) {
+        out.push(h_hex_digit(xs[i] / 16) as u8);
+        out.push(h_hex_digit(xs[i] % 16) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_bytes_digest(label: Str, s: Str) {
+    let h: i64 = 2166136261;
+    let i: u64 = 0;
+    while i < s.len {
+        h = h_fnv(h, str_byte(s, i));
+        i = i + 1;
+    }
+    let line: Str = str_cat(h_lit("X "), label);
+    line = str_cat(line, h_lit(" len="));
+    line = str_cat(line, qr_i64_str(s.len as i64));
+    line = str_cat(line, h_lit(" fnv="));
+    line = str_cat(line, qr_i64_str(h));
+    str_println(line);
+}
+
+fn h_ints_digest(label: Str, xs: &Vec<i64>) {
+    let h: i64 = 2166136261;
+    let i: i64 = 0;
+    while i < len(xs) {
+        h = h_fnv(h, xs[i]);
+        i = i + 1;
+    }
+    let line: Str = str_cat(h_lit("X "), label);
+    line = str_cat(line, h_lit(" len="));
+    line = str_cat(line, qr_i64_str(len(xs)));
+    line = str_cat(line, h_lit(" fnv="));
+    line = str_cat(line, qr_i64_str(h));
+    str_println(line);
+}
+
+// ---- internals ----
+
+fn h_internals_tables() {
+    let v: i64 = 1;
+    while v <= 40 {
+        let line: Str = str_cat(h_lit("T v="), qr_i64_str(v));
+        line = str_cat(line, h_lit(" raw="));
+        line = str_cat(line, qr_i64_str(qr_raw_modules(v)));
+        line = str_cat(line, h_lit(" cap="));
+        line = str_cat(line, qr_i64_str(qr_data_capacity(v)));
+        line = str_cat(line, h_lit(" ecc="));
+        line = str_cat(line, qr_i64_str(qr_ecc_per_block(v)));
+        line = str_cat(line, h_lit(" blocks="));
+        line = str_cat(line, qr_i64_str(qr_blocks(v)));
+        line = str_cat(line, h_lit(" align="));
+        let positions: Vec<i64> = qr_alignment_positions(v, v * 4 + 17);
+        line = str_cat(line, h_list_str(&positions));
+        str_println(line);
+        v = v + 1;
+    }
+}
+
+fn h_internals_masks() {
+    let m: i64 = 0;
+    while m <= 7 {
+        let y: i64 = 0;
+        while y <= 17 {
+            let out: Vec<u8> = Vec::new();
+            let x: i64 = 0;
+            while x <= 17 {
+                if qr_mask(m, x, y) {
+                    out.push(35);
+                } else {
+                    out.push(46);
+                };
+                x = x + 1;
+            }
+            let line: Str = str_cat(h_lit("M mask="), qr_i64_str(m));
+            line = str_cat(line, h_lit(" y="));
+            line = str_cat(line, qr_i64_str(y));
+            line = str_cat(line, h_lit(" "));
+            line = str_cat(line, str_from_vec(out));
+            str_println(line);
+            y = y + 1;
+        }
+        m = m + 1;
+    }
+}
+
+fn h_bch_line(label: Str, value: i64) {
+    str_println(str_cat(str_cat(str_cat(h_lit("B "), label), h_lit(" ")), qr_i64_str(value)));
+}
+
+fn h_internals_bch() {
+    let m: i64 = 0;
+    while m <= 7 {
+        h_bch_line(h_num(h_lit("format-"), m), qr_bch((1 << 3) | m, 10, 0x537));
+        m = m + 1;
+    }
+    let v: i64 = 0;
+    while v <= 40 {
+        h_bch_line(h_num(h_lit("version-"), v), qr_bch(v, 12, 0x1f25));
+        v = v + 1;
+    }
+    h_bch_line(h_lit("generic-0-10-1335"), qr_bch(0, 10, 0x537));
+    h_bch_line(h_lit("generic-1-1-1"), qr_bch(1, 1, 1));
+    h_bch_line(h_lit("generic-255-8-285"), qr_bch(255, 8, 0x11d));
+    h_bch_line(h_lit("generic-31-10-1335"), qr_bch(31, 10, 0x537));
+    h_bch_line(h_lit("generic-40-12-7973"), qr_bch(40, 12, 0x1f25));
+    h_bch_line(h_lit("generic-12345-12-7973"), qr_bch(12345, 12, 0x1f25));
+}
+
+fn h_internals_multiply() {
+    let x: i64 = 0;
+    while x <= 255 {
+        let h: i64 = 2166136261;
+        let y: i64 = 0;
+        while y <= 255 {
+            h = h_fnv(h, qr_multiply(x, y));
+            y = y + 1;
+        }
+        let line: Str = str_cat(h_lit("X mul-"), qr_i64_str(x));
+        line = str_cat(line, h_lit(" len=256 fnv="));
+        line = str_cat(line, qr_i64_str(h));
+        str_println(line);
+        x = x + 1;
+    }
+}
+
+fn h_degree_at(i: i64) -> i64 {
+    if i == 0 { return 1; };
+    if i == 1 { return 2; };
+    if i == 2 { return 3; };
+    if i == 3 { return 7; };
+    if i == 4 { return 10; };
+    if i == 5 { return 15; };
+    if i == 6 { return 18; };
+    if i == 7 { return 20; };
+    if i == 8 { return 22; };
+    if i == 9 { return 24; };
+    if i == 10 { return 26; };
+    if i == 11 { return 28; };
+    return 30;
+}
+
+fn h_rs_data(kind: i64) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    if kind == 0 {
+        out.push(0);
+        return out;
+    };
+    if kind == 1 {
+        out.push(255);
+        return out;
+    };
+    let n: i64 = 50;
+    if kind == 2 { n = 16; };
+    if kind == 3 { n = 20; };
+    let i: i64 = 0;
+    while i < n {
+        if kind == 2 {
+            out.push(i);
+        } else if kind == 3 {
+            if i % 2 == 0 {
+                out.push(0xec);
+            } else {
+                out.push(0x11);
+            };
+        } else {
+            out.push((i * 37 + 11) & 255);
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_rs_label(kind: i64) -> Str {
+    if kind == 0 { return h_lit("zero"); };
+    if kind == 1 { return h_lit("ff"); };
+    if kind == 2 { return h_lit("seq16"); };
+    if kind == 3 { return h_lit("pads"); };
+    return h_lit("seq37");
+}
+
+fn h_internals_rs() {
+    let i: i64 = 0;
+    while i <= 12 {
+        let deg: i64 = h_degree_at(i);
+        let divisor: Vec<i64> = qr_rs_divisor(deg);
+        let line: Str = str_cat(h_lit("R divisor-"), qr_i64_str(deg));
+        line = str_cat(line, h_lit(" "));
+        line = str_cat(line, h_list_str(&divisor));
+        str_println(line);
+        i = i + 1;
+    }
+    let kind: i64 = 0;
+    while kind <= 4 {
+        let data: Vec<i64> = h_rs_data(kind);
+        let j: i64 = 0;
+        while j <= 2 {
+            let deg: i64 = 30;
+            if j == 0 { deg = 7; };
+            if j == 1 { deg = 18; };
+            let divisor: Vec<i64> = qr_rs_divisor(deg);
+            let rem: Vec<i64> = qr_rs_remainder(&data, &divisor);
+            let line: Str = str_cat(h_lit("R rem-"), h_rs_label(kind));
+            line = str_cat(line, h_lit("-"));
+            line = str_cat(line, qr_i64_str(deg));
+            line = str_cat(line, h_lit(" "));
+            line = str_cat(line, h_list_str(&rem));
+            str_println(line);
+            j = j + 1;
+        }
+        kind = kind + 1;
+    }
+}
+
+fn h_escape_repeat() -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 50 {
+        out.push(38); out.push(34); out.push(60); out.push(62);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_internals_escape() {
+    h_bytes_digest(h_lit("escape-all"), qr_escape_attribute(h_all_bytes(false)));
+    h_bytes_digest(h_lit("escape-rev"), qr_escape_attribute(h_all_bytes(true)));
+    h_bytes_digest(h_lit("escape-empty"), qr_escape_attribute(h_lit("")));
+    h_bytes_digest(h_lit("escape-repeat"), qr_escape_attribute(h_escape_repeat()));
+    h_bytes_digest(h_lit("escape-plain"), qr_escape_attribute(h_lit("rgb(1,2,3) #fff")));
+}
+
+fn h_spec_at(i: i64) -> Str {
+    if i == 0 { return h_lit(""); };
+    if i == 1 { return h_lit("#"); };
+    if i == 2 { return h_lit("."); };
+    if i == 3 { return h_lit("#####"); };
+    if i == 4 { return h_lit("....."); };
+    if i == 5 { return h_lit("######"); };
+    if i == 6 { return h_lit(".........."); };
+    if i == 7 { return h_lit("#####################"); };
+    if i == 8 { return h_lit("....................."); };
+    if i == 9 { return h_lit("#.#.#.#.#.#.#.#.#.#.#"); };
+    if i == 10 { return h_lit(".#.#.#.#.#.#.#.#.#.#."); };
+    if i == 11 { return h_lit("....#.#.###.#.#...."); };
+    if i == 12 { return h_lit("....#.#.###.#.#....#"); };
+    if i == 13 { return h_lit("#....#.#.###.#.#...."); };
+    if i == 14 { return h_lit("##########.........."); };
+    if i == 15 { return h_lit(".....#####.....#####"); };
+    if i == 16 { return h_lit("##..##..##..##..##.."); };
+    if i == 17 { return h_lit("....####....####...."); };
+    if i == 18 { return h_lit("#.###.#.###.#.###.#"); };
+    if i == 19 { return h_lit("....................#"); };
+    return h_lit("#....................");
+}
+
+fn h_spec_modules(spec: Str) -> Vec<bool> {
+    let out: Vec<bool> = Vec::new();
+    let i: u64 = 0;
+    while i < spec.len {
+        let b: i64 = str_byte(spec, i);
+        if b != 47 {
+            out.push(b == 35);
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_spec_size(spec: Str) -> i64 {
+    let i: u64 = 0;
+    while i < spec.len {
+        if str_byte(spec, i) == 47 {
+            return i as i64;
+        };
+        i = i + 1;
+    }
+    return spec.len as i64;
+}
+
+fn h_internals_line_penalty() {
+    let i: i64 = 0;
+    while i <= 20 {
+        let spec: Str = h_spec_at(i);
+        let grid: QrGrid = QrGrid { size: h_spec_size(spec), modules: h_spec_modules(spec), reserved: Vec::new() };
+        let line: Str = str_cat(h_lit("P line-"), spec);
+        line = str_cat(line, h_lit(" "));
+        line = str_cat(line, qr_i64_str(qr_line_penalty(&grid, true, 0)));
+        str_println(line);
+        i = i + 1;
+    }
+}
+
+fn h_pat11(i: i64) -> bool {
+    if i == 4 { return true; };
+    if i == 6 { return true; };
+    if i == 7 { return true; };
+    if i == 8 { return true; };
+    if i == 10 { return true; };
+    return false;
+}
+
+fn h_pattern_grid(kind: i64, size: i64) -> QrGrid {
+    let modules: Vec<bool> = Vec::new();
+    let y: i64 = 0;
+    while y < size {
+        let x: i64 = 0;
+        while x < size {
+            let dark: bool = false;
+            if kind == 0 { dark = true; };
+            if kind == 2 { dark = (x + y) % 2 == 0; };
+            if kind == 3 { dark = y % 2 == 0; };
+            if kind == 4 { dark = x % 3 == 0; };
+            if kind == 5 { dark = x < size / 2; };
+            if kind == 6 { dark = x == 0 || y == 0 || x == size - 1 || y == size - 1; };
+            if kind == 7 { dark = h_pat11(x % 11); };
+            modules.push(dark);
+            x = x + 1;
+        }
+        y = y + 1;
+    }
+    return QrGrid { size: size, modules: modules, reserved: Vec::new() };
+}
+
+fn h_internals_penalty() {
+    let kind: i64 = 0;
+    while kind <= 7 {
+        let j: i64 = 0;
+        while j <= 1 {
+            let size: i64 = 25;
+            if j == 0 { size = 21; };
+            let grid: QrGrid = h_pattern_grid(kind, size);
+            let line: Str = str_cat(h_lit("P grid-"), qr_i64_str(kind));
+            line = str_cat(line, h_lit("-"));
+            line = str_cat(line, qr_i64_str(size));
+            line = str_cat(line, h_lit(" "));
+            line = str_cat(line, qr_i64_str(qr_penalty(&grid)));
+            str_println(line);
+            j = j + 1;
+        }
+        kind = kind + 1;
+    }
+}
+
+fn h_codewords_step(label: Str, text: Str, v: i64) {
+    let data: Vec<i64> = qr_data_codewords(text, v);
+    let line: Str = str_cat(h_lit("C "), label);
+    line = str_cat(line, h_lit(" v="));
+    line = str_cat(line, qr_i64_str(v));
+    line = str_cat(line, h_lit(" "));
+    line = str_cat(line, h_hex_str(&data));
+    str_println(line);
+}
+
+fn h_ec_step(label: Str, text: Str, v: i64) {
+    let data: Vec<i64> = qr_add_error_correction(qr_data_codewords(text, v), v);
+    let full: Str = str_cat(label, h_lit("-v"));
+    full = str_cat(full, qr_i64_str(v));
+    h_ints_digest(str_cat(h_lit("ec-"), full), &data);
+}
+
+fn h_internals_codewords() {
+    h_codewords_step(h_lit("empty"), h_lit(""), 1);
+    h_codewords_step(h_lit("a"), h_lit("A"), 1);
+    h_codewords_step(h_lit("hello"), h_lit("HELLO WORLD"), 1);
+    h_codewords_step(h_lit("a16"), h_repeat(97, 16), 1);
+    h_codewords_step(h_lit("a17"), h_repeat(97, 17), 1);
+    h_codewords_step(h_lit("a32"), h_repeat(97, 32), 2);
+    h_codewords_step(h_lit("abc-v10"), h_lit("abc"), 10);
+    h_codewords_step(h_lit("b140"), h_repeat(98, 140), 7);
+    h_codewords_step(h_lit("c230"), h_repeat(99, 230), 9);
+    h_codewords_step(h_lit("c231"), h_repeat(99, 231), 10);
+    h_codewords_step(h_lit("seq100"), h_seq37(100), 8);
+    h_codewords_step(h_lit("all256"), h_all_bytes(false), 11);
+    h_codewords_step(h_lit("x-v40"), h_lit("x"), 40);
+    h_ec_step(h_lit("a"), h_lit("A"), 1);
+    h_ec_step(h_lit("a32"), h_repeat(97, 32), 2);
+    h_ec_step(h_lit("a134"), h_repeat(97, 134), 6);
+    h_ec_step(h_lit("b140"), h_repeat(98, 140), 7);
+    h_ec_step(h_lit("c230"), h_repeat(99, 230), 9);
+    h_ec_step(h_lit("c231"), h_repeat(99, 231), 10);
+}
+
+fn h_funcpattern_step(v: i64) {
+    let size: i64 = v * 4 + 17;
+    let grid: QrGrid = qr_draw_function_patterns(qr_empty_grid(size), v);
+    let h: i64 = 2166136261;
+    let dark: i64 = 0;
+    let i: i64 = 0;
+    while i < len(grid.modules) {
+        if grid.modules[i] {
+            dark = dark + 1;
+            h = h_fnv(h, 1);
+        } else {
+            h = h_fnv(h, 0);
+        };
+        i = i + 1;
+    }
+    i = 0;
+    while i < len(grid.reserved) {
+        if grid.reserved[i] {
+            h = h_fnv(h, 1);
+        } else {
+            h = h_fnv(h, 0);
+        };
+        i = i + 1;
+    }
+    let line: Str = str_cat(h_lit("D func-v"), qr_i64_str(v));
+    line = str_cat(line, h_lit(" size="));
+    line = str_cat(line, qr_i64_str(size));
+    line = str_cat(line, h_lit(" dark="));
+    line = str_cat(line, qr_i64_str(dark));
+    line = str_cat(line, h_lit(" fnv="));
+    line = str_cat(line, qr_i64_str(h));
+    str_println(line);
+}
+
+// ---- encodes ----
+
+fn h_vmax(v: i64) -> i64 {
+    if v == 1 { return 17; };
+    if v == 2 { return 32; };
+    if v == 3 { return 53; };
+    if v == 4 { return 78; };
+    if v == 5 { return 106; };
+    if v == 6 { return 134; };
+    if v == 7 { return 154; };
+    if v == 8 { return 192; };
+    if v == 9 { return 230; };
+    if v == 10 { return 271; };
+    if v == 11 { return 321; };
+    if v == 12 { return 367; };
+    if v == 13 { return 425; };
+    if v == 14 { return 458; };
+    if v == 15 { return 520; };
+    if v == 16 { return 586; };
+    if v == 17 { return 644; };
+    if v == 18 { return 718; };
+    if v == 19 { return 792; };
+    if v == 20 { return 858; };
+    if v == 21 { return 929; };
+    if v == 22 { return 1003; };
+    if v == 23 { return 1091; };
+    if v == 24 { return 1171; };
+    if v == 25 { return 1273; };
+    if v == 26 { return 1367; };
+    if v == 27 { return 1465; };
+    if v == 28 { return 1528; };
+    if v == 29 { return 1628; };
+    if v == 30 { return 1732; };
+    if v == 31 { return 1840; };
+    if v == 32 { return 1952; };
+    if v == 33 { return 2068; };
+    if v == 34 { return 2188; };
+    if v == 35 { return 2303; };
+    if v == 36 { return 2431; };
+    if v == 37 { return 2563; };
+    if v == 38 { return 2699; };
+    if v == 39 { return 2809; };
+    return 2953;
+}
+
+fn h_newlines() -> Str {
+    let out: Vec<u8> = Vec::new();
+    out = qr_append_str(out, h_lit("line1"));
+    out.push(10);
+    out = qr_append_str(out, h_lit("line2"));
+    out.push(13); out.push(10);
+    out = qr_append_str(out, h_lit("line3"));
+    out.push(9);
+    out = qr_append_str(out, h_lit("tab"));
+    return str_from_vec(out);
+}
+
+fn h_quotes() -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(34); out.push(39); out.push(92); out.push(60); out.push(62); out.push(38);
+    return str_from_vec(out);
+}
+
+fn h_emoji() -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 10 {
+        out.push(240); out.push(159); out.push(152); out.push(128);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_invalid_utf8() -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(255); out.push(254); out.push(253); out.push(128); out.push(129);
+    out = qr_append_str(out, h_lit("abc"));
+    return str_from_vec(out);
+}
+
+fn h_byte_at(i: i64) -> i64 {
+    if i == 0 { return 0; };
+    if i == 1 { return 9; };
+    if i == 2 { return 10; };
+    if i == 3 { return 13; };
+    if i == 4 { return 32; };
+    if i == 5 { return 34; };
+    if i == 6 { return 92; };
+    if i == 7 { return 127; };
+    if i == 8 { return 128; };
+    return 255;
+}
+
+fn h_encodes_small() {
     h_encode_step(h_lit("empty"), h_lit(""));
     h_encode_step(h_lit("a"), h_lit("A"));
     h_encode_step(h_lit("hello"), h_lit("HELLO WORLD"));
@@ -94,38 +725,239 @@ fn h_encodes_a() {
     h_encode_step(h_lit("utf8"), h_utf8());
     h_encode_step(h_lit("v1-max"), h_repeat(97, 17));
     h_encode_step(h_lit("v2-min"), h_repeat(97, 18));
-    h_encode_step(h_lit("v7"), h_repeat(98, 140));
-}
-
-fn h_encodes_b() {
-    h_encode_step(h_lit("v9-max"), h_repeat(99, 230));
-    h_encode_step(h_lit("v10-min"), h_repeat(99, 231));
-    h_encode_step(h_lit("mid-500"), h_repeat(100, 500));
-    h_encode_step(h_lit("mid-1000"), h_repeat(101, 1000));
-    h_encode_step(h_lit("v40-max"), h_repeat(102, 2953));
-    h_encode_step(h_lit("too-long"), h_repeat(102, 2954));
     h_encode_step(h_lit("digits"), h_lit("0123456789012345678901234567890123456789"));
     h_encode_step(h_lit("mixed-case"), h_lit("The Quick Brown Fox Jumps Over 13 Lazy Dogs!"));
+    h_encode_step(h_lit("mask1"), h_seq37(8));
+    h_encode_step(h_lit("mask2"), h_repeat(97, 2));
+    h_encode_step(h_lit("mask3"), h_seq37(2));
+    h_encode_step(h_lit("mask4"), h_quad(10));
+    h_encode_step(h_lit("mask5"), h_seq37(16));
+    h_encode_step(h_lit("mask6"), h_quad(2));
+    h_encode_step(h_lit("mask7"), h_repeat(48, 2));
+    let i: i64 = 0;
+    while i <= 9 {
+        let b: i64 = h_byte_at(i);
+        h_encode_step(h_num(h_lit("byte-"), b), h_single(b));
+        i = i + 1;
+    }
+    h_encode_step(h_lit("spaces"), h_repeat(32, 50));
+    h_encode_step(h_lit("newlines"), h_newlines());
+    h_encode_step(h_lit("quotes"), h_quotes());
+    h_encode_step(h_lit("emoji"), h_emoji());
+    h_encode_step(h_lit("invalid-utf8"), h_invalid_utf8());
+}
+
+fn h_ctrl_black() -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(97); out.push(9); out.push(98);
+    return str_from_vec(out);
+}
+
+fn h_ctrl_white() -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(99); out.push(10); out.push(100);
+    return str_from_vec(out);
+}
+
+fn h_utf8_black() -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(195); out.push(169); out.push(226); out.push(156); out.push(147);
+    return str_from_vec(out);
+}
+
+fn h_utf8_white() -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(240); out.push(159); out.push(152); out.push(128);
+    return str_from_vec(out);
 }
 
 fn h_renders() {
     h_border_step(h_lit("border-0"), h_lit("A"), 0);
     h_border_step(h_lit("border-1"), h_lit("A"), 1);
     h_border_step(h_lit("border-4"), h_lit("HELLO"), 4);
+    h_border_step(h_lit("border-2"), h_lit("HELLO"), 2);
+    h_border_step(h_lit("border-3"), h_lit(""), 3);
+    h_border_step(h_lit("border-8"), h_lit("A"), 8);
+    h_border_step(h_lit("border-neg1"), h_lit("A"), 0 - 1);
+    h_border_step(h_lit("border-neg9"), h_lit("A"), 0 - 9);
+    h_border_step(h_lit("border-neg10"), h_lit("A"), 0 - 10);
+    h_border_step(h_lit("border-neg11"), h_lit("A"), 0 - 11);
+    h_border_step(h_lit("border-neg100"), h_lit("A"), 0 - 100);
     h_svg_step(h_lit("svg-default"), h_lit("A"), 1, h_lit("black"), h_lit("white"));
+    h_svg_step(h_lit("svg-true-default"), h_lit("A"), 1, h_lit("black"), h_lit("white"));
     h_svg_step(h_lit("svg-border0"), h_lit("HELLO"), 0, h_lit("black"), h_lit("white"));
     h_svg_step(h_lit("svg-colors"), h_lit("x"), 2, h_lit("#111"), h_lit("#eee"));
     h_svg_step(h_lit("svg-escape"), h_lit("x"), 1, h_lit("a&\"<b>"), h_lit("w&\"<>"));
-    h_svg_step(h_lit("svg-err"), h_repeat(102, 2954), 1, h_lit("black"), h_lit("white"));
+    h_svg_step(h_lit("svg-empty-text"), h_lit(""), 1, h_lit("black"), h_lit("white"));
+    h_svg_step(h_lit("svg-empty-colors"), h_lit("A"), 1, h_lit(""), h_lit(""));
+    h_svg_step(h_lit("svg-border3"), h_lit("A"), 3, h_lit("red"), h_lit("blue"));
+    h_svg_step(h_lit("svg-neg1"), h_lit("A"), 0 - 1, h_lit("black"), h_lit("white"));
+    h_svg_step(h_lit("svg-neg10"), h_lit("A"), 0 - 10, h_lit("black"), h_lit("white"));
+    h_svg_step(h_lit("svg-neg11"), h_lit("A"), 0 - 11, h_lit("black"), h_lit("white"));
+    h_svg_step(h_lit("svg-ctrl-colors"), h_lit("A"), 1, h_ctrl_black(), h_ctrl_white());
+    h_svg_step(h_lit("svg-utf8-colors"), h_lit("A"), 1, h_utf8_black(), h_utf8_white());
+    h_svg_step(h_lit("svg-long-color"), h_lit("A"), 0, h_repeat(107, 200), h_repeat(119, 200));
     h_unicode_step(h_lit("uni-default"), h_lit("A"), 1);
+    h_unicode_step(h_lit("uni-true-default"), h_lit("A"), 1);
     h_unicode_step(h_lit("uni-border0"), h_lit("HELLO"), 0);
     h_unicode_step(h_lit("uni-border2"), h_lit("https://x.example"), 2);
+    h_unicode_step(h_lit("uni-empty"), h_lit(""), 1);
+    h_unicode_step(h_lit("uni-border3"), h_lit("A"), 3);
+    h_unicode_step(h_lit("uni-border5"), h_lit("A"), 5);
+    h_unicode_step(h_lit("uni-neg1"), h_lit("A"), 0 - 1);
+    h_unicode_step(h_lit("uni-neg9"), h_lit("A"), 0 - 9);
+    h_unicode_step(h_lit("uni-neg10"), h_lit("A"), 0 - 10);
+    h_unicode_step(h_lit("uni-neg11"), h_lit("A"), 0 - 11);
+}
+
+fn h_custom_border(label: Str, spec: Str, border: i64) {
+    let modules: Vec<bool> = h_spec_modules(spec);
+    let bordered: QrResult = qr_add_border(&modules, h_spec_size(spec), border);
+    if bordered.ok {
+        h_grid_canon(label, bordered.size, &bordered.modules);
+    } else {
+        str_println(str_cat(str_cat(str_cat(h_lit("E "), label), h_lit(" err=")), bordered.err));
+    };
+}
+
+fn h_custom_borders() {
+    h_custom_border(h_lit("custom-empty-0"), h_lit(""), 0);
+    h_custom_border(h_lit("custom-empty-1"), h_lit(""), 1);
+    h_custom_border(h_lit("custom-empty-3"), h_lit(""), 3);
+    h_custom_border(h_lit("custom-empty-neg1"), h_lit(""), 0 - 1);
+    h_custom_border(h_lit("custom-1-dark"), h_lit("#"), 0);
+    h_custom_border(h_lit("custom-1-dark-b2"), h_lit("#"), 2);
+    h_custom_border(h_lit("custom-1-light"), h_lit("."), 1);
+    h_custom_border(h_lit("custom-2-checker"), h_lit("#./.#"), 1);
+    h_custom_border(h_lit("custom-2-checker-neg1"), h_lit("#./.#"), 0 - 1);
+    h_custom_border(h_lit("custom-2-checker-neg2"), h_lit("#./.#"), 0 - 2);
+    h_custom_border(h_lit("custom-3-ring"), h_lit("###/#.#/###"), 0);
+    h_custom_border(h_lit("custom-3-ring-neg1"), h_lit("###/#.#/###"), 0 - 1);
+    h_custom_border(h_lit("custom-3-ring-neg2"), h_lit("###/#.#/###"), 0 - 2);
+    h_custom_border(h_lit("custom-5"), h_lit("#####/#...#/#.#.#/#...#/#####"), 2);
+    h_custom_border(h_lit("custom-5-neg2"), h_lit("#####/#...#/#.#.#/#...#/#####"), 0 - 2);
+}
+
+fn h_len_at(i: i64) -> i64 {
+    if i == 0 { return 0; };
+    if i == 1 { return 1; };
+    if i == 2 { return 15; };
+    if i == 3 { return 16; };
+    if i == 4 { return 17; };
+    if i == 5 { return 18; };
+    if i == 6 { return 31; };
+    if i == 7 { return 32; };
+    if i == 8 { return 33; };
+    if i == 9 { return 52; };
+    if i == 10 { return 53; };
+    if i == 11 { return 54; };
+    if i == 12 { return 77; };
+    if i == 13 { return 78; };
+    if i == 14 { return 79; };
+    if i == 15 { return 105; };
+    if i == 16 { return 106; };
+    if i == 17 { return 107; };
+    if i == 18 { return 133; };
+    if i == 19 { return 134; };
+    if i == 20 { return 135; };
+    if i == 21 { return 153; };
+    if i == 22 { return 154; };
+    if i == 23 { return 155; };
+    if i == 24 { return 191; };
+    if i == 25 { return 192; };
+    if i == 26 { return 193; };
+    if i == 27 { return 229; };
+    if i == 28 { return 230; };
+    if i == 29 { return 231; };
+    if i == 30 { return 270; };
+    if i == 31 { return 271; };
+    return 272;
+}
+
+fn h_escape_chars() -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(38); out.push(34); out.push(60); out.push(62);
+    return str_from_vec(out);
+}
+
+fn h_encodes_medium() {
+    h_encode_step(h_lit("v7"), h_repeat(98, 140));
+    h_encode_step(h_lit("v9-max"), h_repeat(99, 230));
+    h_encode_step(h_lit("v10-min"), h_repeat(99, 231));
+    h_encode_step(h_lit("zeros100"), h_repeat(0, 100));
+    h_encode_step(h_lit("ff100"), h_repeat(255, 100));
+    h_encode_step(h_lit("alt200"), h_alt(200));
+    h_encode_step(h_lit("seq37-200"), h_seq37(200));
+    h_encode_step(h_lit("quad200"), h_quad(200));
+    h_encode_step(h_lit("all256"), h_all_bytes(false));
+    h_encode_step(h_lit("all256-rev"), h_all_bytes(true));
+    let i: i64 = 0;
+    while i <= 32 {
+        let n: i64 = h_len_at(i);
+        h_encode_digest(h_num(h_lit("len-"), n), h_repeat(97, n));
+        i = i + 1;
+    }
+    let v: i64 = 2;
+    while v <= 12 {
+        if v != 9 {
+            h_encode_step(h_num(h_lit("vmax-"), v), h_repeat(97, h_vmax(v)));
+        };
+        v = v + 1;
+    }
+    v = 2;
+    while v <= 12 {
+        h_encode_digest(h_num(h_lit("vmin-"), v), h_repeat(97, h_vmax(v - 1) + 1));
+        v = v + 1;
+    }
+    h_svg_step(h_lit("svg-v7"), h_repeat(98, 140), 1, h_lit("black"), h_lit("white"));
+    h_svg_step(h_lit("svg-allbytes-color"), h_lit("A"), 1, h_all_bytes(false), h_escape_chars());
+    h_unicode_step(h_lit("uni-v7"), h_repeat(98, 140), 0);
+    h_border_step(h_lit("border-20"), h_lit("A"), 20);
+}
+
+fn h_encodes_tail() {
+    h_encode_step(h_lit("mid-500"), h_repeat(100, 500));
+    h_encode_step(h_lit("mid-1000"), h_repeat(101, 1000));
+    h_encode_step(h_lit("v40-max"), h_repeat(102, 2953));
+    h_encode_step(h_lit("too-long"), h_repeat(102, 2954));
+    let v: i64 = 13;
+    while v <= 39 {
+        h_encode_step(h_num(h_lit("vmax-"), v), h_repeat(97, h_vmax(v)));
+        v = v + 1;
+    }
+    v = 13;
+    while v <= 40 {
+        h_encode_digest(h_num(h_lit("vmin-"), v), h_repeat(97, h_vmax(v - 1) + 1));
+        v = v + 1;
+    }
+    h_funcpattern_step(32);
+    h_funcpattern_step(40);
+    h_encode_step(h_lit("too-long-3000"), h_repeat(102, 3000));
+    h_encode_step(h_lit("too-long-10000"), h_repeat(102, 10000));
+    h_svg_step(h_lit("svg-err"), h_repeat(102, 2954), 1, h_lit("black"), h_lit("white"));
     h_unicode_step(h_lit("uni-err"), h_repeat(102, 2954), 1);
+    h_border_step(h_lit("border-err"), h_repeat(102, 3000), 1);
 }
 
 fn main() {
-    h_encodes_a();
-    h_encodes_b();
+    h_internals_tables();
+    h_internals_masks();
+    h_internals_bch();
+    h_internals_multiply();
+    h_internals_rs();
+    h_internals_escape();
+    h_internals_line_penalty();
+    h_internals_penalty();
+    h_internals_codewords();
+    h_funcpattern_step(1);
+    h_funcpattern_step(2);
+    h_funcpattern_step(6);
+    h_funcpattern_step(7);
+    h_funcpattern_step(10);
+    h_encodes_small();
     h_renders();
+    h_custom_borders();
+    h_encodes_medium();
+    h_encodes_tail();
     str_println(h_lit("END"));
 }

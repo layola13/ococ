@@ -5371,3 +5371,52 @@ mid-write/fsync failures (ADnext-blob_store-2, modeled
 only), symlink targets, multi-hash reclaim fold order
 (ADnext-blob_store-3), sqlite_store real face
 (ADnext-blob_store-1).
+
+## P1-qr-1. Coverage expansion + negative-border divergence fixed
+
+Thin harness expanded (oracle/harness 865 -> 6480 lines):
+internals first (raw/capacity/ecc/blocks/alignment tables for
+all 40 versions, mask truth tables 18x18 per mask, BCH format
+and version values, GF multiply row digests for all 256 x,
+RS divisors/remainders, escape_attribute over all bytes,
+line_penalty/penalty on crafted lines/grids, data_codewords
+hex and add_error_correction digests, function-pattern
+digests v1/2/6/7/10/32/40), then small encodes (one winner
+per mask, special single bytes, spaces/newlines/quotes/emoji/
+invalid UTF-8), renders (border 0/2/3/4/8/20 and negative
+crop -1/-9/-10, true-default svg/unicode, empty text/colors,
+control/UTF-8/long/all-bytes colors, unicode borders
+0/1/2/3/5 and negative), custom add_border grids (empty,
+1x1, 2x2, 3x3, 5x5, negative crop to width 0/1), medium
+encodes (v7/v9-max/v10-min, zero/0xff/alternating/seq/quad
+patterns, all-256 and reversed, length-boundary digests,
+vmax full grids v2..12, vmin digests v2..12), and a
+large-version tail (500/1000/v40-max, vmax full grids
+v13..39, vmin digests v13..40, too-long 2954/3000/10000,
+svg/unicode/border errors). Divergence found and fixed:
+add_border with a negative resulting width (border cropping
+past empty, e.g. border -11 on a version-1 grid) raises
+Invalid_argument "Array.init" in OCaml; the port returned an
+empty grid and render_svg/render_unicode_compact produced
+garbled output. qr_add_border now returns the modeled error
+and both renderers propagate it. Runner gained
+ORACLE_ONLY/SKIP_NATIVE and a JS leg at --fn-size-error 5000
+(no raise; peak qr_ecc_per_block/qr_blocks 2907 pre-existing,
+over-5000 count 0). Oracle 6480 lines byte-identical x2 sha
+975b38c5, dump-sa 29383 lines. JS node --jitless prefix
+1515/6480 lines 0 diff (1512 on a first run; prefix length
+varies with load): the leg times out at 180s during the
+renders section (each encode is seconds under jitless SA JS;
+the pre-expansion harness already timed out at 504/865
+inside the version-40 encode), so sections are ordered
+cheap-first and the runner verifies the partial output is an
+exact byte prefix of the oracle trace. Native leg not run
+locally (no bear SA build); pending xiaomao's rerun. WIP,
+not PASS. Remaining uncovered: JS/native verification of
+the medium and tail sections (native rerun covers them;
+JS full run needs a much larger timeout), internal misuse
+outside the public surface (data_codewords text over
+capacity, version outside 1..40, ragged/non-square
+add_border input -- the flat Vec+size port shape cannot
+represent the last), huge positive borders (allocation
+failure class).
