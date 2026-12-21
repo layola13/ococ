@@ -485,10 +485,734 @@ fn print_scans() {
     }
 }
 
+
+// --- AD7 expanded coverage (ad7_ cases) ---
+fn ad7_hex_digit(b: i64) -> i64 {
+    if b >= 48 && b <= 57 { return b - 48; };
+    return b - 87;
+}
+
+fn ad7_hex(s: string) -> Str {
+    let t: Str = lit(s);
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i + 1 < t.len {
+        let hi: i64 = ad7_hex_digit(str_byte(t, i));
+        let lo: i64 = ad7_hex_digit(str_byte(t, i + 1));
+        out.push((hi * 16 + lo) as u8);
+        i = i + 2;
+    }
+    return str_from_vec(out);
+}
+
+fn ad7_path4(a: string, b: string, c: string, d: string) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(lit(a));
+    v.push(lit(b));
+    v.push(lit(c));
+    v.push(lit(d));
+    return v;
+}
+
+fn ad7_path5(a: string, b: string, c: string, d: string, e: string) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(lit(a));
+    v.push(lit(b));
+    v.push(lit(c));
+    v.push(lit(d));
+    v.push(lit(e));
+    return v;
+}
+
+fn ad7_obj1(k: Str, v: JsonT) -> JsonT {
+    let f: Vec<JsonTField> = Vec::new();
+    f.push(JsonTField { key: k, value: v });
+    return JsonT::JObject(f);
+}
+
+fn ad7_arr_push(v: Vec<JsonT>, x: JsonT) -> Vec<JsonT> {
+    v.push(x);
+    return v;
+}
+
+fn ad7_field_push(v: Vec<JsonTField>, k: Str, x: JsonT) -> Vec<JsonTField> {
+    v.push(JsonTField { key: k, value: x });
+    return v;
+}
+
+fn ad7_out(prefix: string, label: Str, body: Str) {
+    let line: Str = str_cat(lit(prefix), label);
+    line = str_cat(line, lit(" -> "));
+    str_println(str_cat(line, body));
+}
+
+fn ad7_m(label: Str, doc: Str, path: Vec<Str>, value: JsonT) {
+    let result: Option<Str> = jsonc_modify(doc, path, value);
+    ad7_out("ad7 M ", label, match result {
+        Option::Some(r) => { esc(r) },
+        Option::None => { lit("none") }
+    });
+}
+
+fn ad7_r(label: Str, doc: Str, path: Vec<Str>) {
+    let result: Option<Str> = jsonc_remove(doc, path);
+    ad7_out("ad7 R ", label, match result {
+        Option::Some(r) => { esc(r) },
+        Option::None => { lit("none") }
+    });
+}
+
+fn ad7_fmt(label: Str, depth: i64, value: JsonT) {
+    ad7_out("ad7 FMT ", label, esc(jsonc_format_value(depth, &value)));
+}
+
+// kind 0 = scan_string, 1 = skip_ws_comments.
+fn ad7_scan(kind: i64, label: Str, text: Str, at: i64) {
+    if kind == 0 {
+        let s: JsoncScanStr = jsonc_scan_string(text, at as u64);
+        if s.ok {
+            ad7_out("ad7 SS ", label, str_cat(esc(s.value), str_cat(lit("@"), idx_str(s.next as i64))));
+        } else {
+            ad7_out("ad7 SS ", label, lit("none"));
+        };
+    } else {
+        ad7_out("ad7 SK ", label, idx_str(jsonc_skip_ws_comments(text, at as u64) as i64));
+    };
+}
+
+fn ad7_sv(label: Str, text: Str, at: i64) {
+    ad7_out("ad7 SV ", label, idx_str(jsonc_scan_value(text, at as u64) as i64));
+}
+
+fn ad7_sp(label: Str, doc: Str, start: i64, key: Str) {
+    let span: JsoncSpan = jsonc_find_property_span(doc, start as u64, key);
+    if !span.walkable {
+        ad7_out("ad7 SP ", label, lit("none"));
+    } else if !span.present {
+        ad7_out("ad7 SP ", label, lit("absent"));
+    } else {
+        let body: Str = idx_str(span.key_start as i64);
+        body = str_cat(body, str_cat(lit(","), idx_str(span.value_start as i64)));
+        body = str_cat(body, str_cat(lit(","), idx_str(span.value_end as i64)));
+        ad7_out("ad7 SP ", label, body);
+    };
+}
+
+fn ad7_path_0() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(ad7_hex("636166c3a9"));
+    return v;
+}
+
+fn ad7_path_1() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(ad7_hex("e282ac"));
+    return v;
+}
+
+fn ad7_path_2() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(ad7_hex("61011f62"));
+    return v;
+}
+
+fn ad7_path_3() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(ad7_hex("610062"));
+    return v;
+}
+
+fn ad7_path_4() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(ad7_hex("610062"));
+    return v;
+}
+
+fn ad7_val_5() -> JsonT {
+    let t1: Vec<JsonT> = Vec::new();
+    t1 = ad7_arr_push(t1, jv_num("0.1"));
+    t1 = ad7_arr_push(t1, jv_num("0.2"));
+    t1 = ad7_arr_push(t1, jv_num("0.30000000000000004"));
+    return JsonT::JArray(t1);
+}
+
+fn ad7_val_6() -> JsonT {
+    let t1: Vec<JsonT> = Vec::new();
+    t1 = ad7_arr_push(t1, jv_obj1("x", jv_num("1")));
+    t1 = ad7_arr_push(t1, JsonT::JObject(Vec::new()));
+    t1 = ad7_arr_push(t1, JsonT::JArray(Vec::new()));
+    t1 = ad7_arr_push(t1, jv_arr1(jv_arr1(jv_num("2"))));
+    return JsonT::JArray(t1);
+}
+
+fn ad7_val_7() -> JsonT {
+    let t1: Vec<JsonTField> = Vec::new();
+    t1 = ad7_field_push(t1, lit("a\"b"), jv_num("1"));
+    t1 = ad7_field_push(t1, lit("c\\d"), jv_num("2"));
+    t1 = ad7_field_push(t1, lit("e\nf"), jv_num("3"));
+    return JsonT::JObject(t1);
+}
+
+fn ad7_val_8() -> JsonT {
+    let t1: Vec<JsonTField> = Vec::new();
+    let t2: Vec<JsonT> = Vec::new();
+    let t3: Vec<JsonTField> = Vec::new();
+    let t4: Vec<JsonT> = Vec::new();
+    t4 = ad7_arr_push(t4, JsonT::JNull);
+    t4 = ad7_arr_push(t4, JsonT::JBool(true));
+    t4 = ad7_arr_push(t4, JsonT::JBool(false));
+    t3 = ad7_field_push(t3, lit("b"), JsonT::JArray(t4));
+    t2 = ad7_arr_push(t2, JsonT::JObject(t3));
+    t1 = ad7_field_push(t1, lit("a"), JsonT::JArray(t2));
+    return JsonT::JObject(t1);
+}
+
+fn ad7_val_9() -> JsonT {
+    let t1: Vec<JsonT> = Vec::new();
+    t1 = ad7_arr_push(t1, jv_num("0.1"));
+    t1 = ad7_arr_push(t1, jv_num("1e100"));
+    t1 = ad7_arr_push(t1, jv_num("-0"));
+    t1 = ad7_arr_push(t1, jv_num("5e-324"));
+    return JsonT::JArray(t1);
+}
+
+fn ad7_val_10() -> JsonT {
+    let t1: Vec<JsonT> = Vec::new();
+    t1 = ad7_arr_push(t1, JsonT::JArray(Vec::new()));
+    t1 = ad7_arr_push(t1, JsonT::JObject(Vec::new()));
+    t1 = ad7_arr_push(t1, jv_arr1(JsonT::JObject(Vec::new())));
+    return JsonT::JArray(t1);
+}
+
+fn ad7_val_11() -> JsonT {
+    let t1: Vec<JsonTField> = Vec::new();
+    t1 = ad7_field_push(t1, lit("k0"), jv_num("0"));
+    t1 = ad7_field_push(t1, lit("k1"), jv_num("1"));
+    t1 = ad7_field_push(t1, lit("k2"), jv_num("2"));
+    t1 = ad7_field_push(t1, lit("k3"), jv_num("3"));
+    t1 = ad7_field_push(t1, lit("k4"), jv_num("4"));
+    t1 = ad7_field_push(t1, lit("k5"), jv_num("5"));
+    t1 = ad7_field_push(t1, lit("k6"), jv_num("6"));
+    t1 = ad7_field_push(t1, lit("k7"), jv_num("7"));
+    t1 = ad7_field_push(t1, lit("k8"), jv_num("8"));
+    t1 = ad7_field_push(t1, lit("k9"), jv_num("9"));
+    t1 = ad7_field_push(t1, lit("k10"), jv_num("10"));
+    t1 = ad7_field_push(t1, lit("k11"), jv_num("11"));
+    return JsonT::JObject(t1);
+}
+
+fn ad7_val_12() -> JsonT {
+    let t1: Vec<JsonT> = Vec::new();
+    t1 = ad7_arr_push(t1, JsonT::JBool(true));
+    t1 = ad7_arr_push(t1, JsonT::JBool(false));
+    t1 = ad7_arr_push(t1, JsonT::JNull);
+    return JsonT::JArray(t1);
+}
+
+fn ad7_cases_0() {
+    ad7_m(lit("c_line_eof"), lit("{\n  \"a\": 1\n} // tail"), path1("b"), jv_num("2"));
+    ad7_m(lit("c_line_before_close"), lit("{\n  \"a\": 1\n  // last\n}"), path1("b"), jv_num("2"));
+    ad7_m(lit("c_line_before_close_tc"), lit("{\n  \"a\": 1,\n  // last\n}"), path1("b"), jv_num("2"));
+    ad7_m(lit("c_block_key_colon"), lit("{\"a\" /*k*/ : 1}"), path1("a"), jv_num("9"));
+    ad7_m(lit("c_block_colon_val"), lit("{\"a\": /*v*/ 1}"), path1("a"), jv_num("9"));
+    ad7_m(lit("c_block_val_comma"), lit("{\"a\": 1 /*v*/, \"b\": 2}"), path1("a"), jv_num("9"));
+}
+
+fn ad7_cases_1() {
+    ad7_m(lit("c_block_after_comma"), lit("{\"a\": 1, /*v*/ \"b\": 2}"), path1("c"), jv_num("9"));
+    ad7_m(lit("c_nested_block"), lit("{\"a\": /* /* */ 1}"), path1("a"), jv_num("9"));
+    ad7_m(lit("c_block_quotes_braces"), lit("{\"a\": /* \" } ] , */ 1, \"b\": 2}"), path1("b"), jv_num("9"));
+    ad7_m(lit("c_line_braces"), lit("{\n  // } ] \" ,\n  \"a\": 1\n}"), path1("a"), jv_num("9"));
+    ad7_m(lit("c_only_multiline"), lit("{\n  /* one */\n  // two\n}"), path1("a"), jv_arr1(jv_num("1")));
+    ad7_m(lit("c_between_props_insert"), lit("{\n  \"a\": 1,\n  /* mid */\n  \"b\": 2\n}"), path1("c"), jv_num("3"));
+}
+
+fn ad7_cases_2() {
+    ad7_m(lit("c_tc_comment_close"), lit("{\n  \"a\": 1, /* tc */\n}"), path1("b"), jv_num("2"));
+    ad7_m(lit("c_before_doc_block"), lit("/* head */ {\"a\": 1}"), path1("b"), jv_num("2"));
+    ad7_m(lit("c_before_doc_line"), lit("// head\n{\"a\": 1}"), path1("b"), jv_num("2"));
+    ad7_m(lit("c_star_slash_in_line"), lit("{\n  // */ still comment\n  \"a\": 1\n}"), path1("b"), jv_num("2"));
+    ad7_m(lit("c_block_stars"), lit("{\"a\": /*** x ***/ 1}"), path1("a"), jv_num("9"));
+    ad7_m(lit("ws_tabs"), lit("{\n\t\"a\":\t1,\n\t\"b\": 2\n}"), path1("c"), jv_num("3"));
+}
+
+fn ad7_cases_3() {
+    ad7_m(lit("ws_crlf"), lit("{\r\n  \"a\": 1\r\n}"), path1("b"), jv_num("2"));
+    ad7_m(lit("ws_crlf_replace"), lit("{\r\n  \"a\": 1,\r\n  \"b\": 2\r\n}"), path1("a"), jv_arr1(jv_str("x")));
+    ad7_m(lit("ws_cr_only"), lit("{\r\"a\": 1\r}"), path1("b"), jv_num("2"));
+    ad7_m(lit("ws_formfeed"), ad7_hex("7b0c2261223a20317d"), path1("a"), jv_num("9"));
+    ad7_m(lit("ws_vtab"), ad7_hex("7b0b2261223a20317d"), path1("a"), jv_num("9"));
+    ad7_m(lit("ws_nbsp_before"), ad7_hex("c2a07b2261223a20317d"), path1("a"), jv_num("9"));
+}
+
+fn ad7_cases_4() {
+    ad7_m(lit("ws_bom_before"), ad7_hex("efbbbf7b2261223a20317d"), path1("a"), jv_num("9"));
+    ad7_m(lit("ws_many_blank_lines"), lit("{\n\n\n  \"a\": 1\n\n\n}"), path1("b"), jv_num("2"));
+    ad7_m(lit("ws_no_newline_insert"), lit("{\"a\":1,\"b\":2}"), path1("c"), jv_obj1("x", jv_num("1")));
+    ad7_m(lit("ws_space_before_close"), lit("{\"a\": 1   }"), path1("b"), jv_num("2"));
+    ad7_m(lit("ws_tab_before_close_tc"), lit("{\"a\": 1,\t}"), path1("b"), jv_num("2"));
+    ad7_m(lit("k_esc_quote"), lit("{\"a\\\"b\": 1}"), path1("a\"b"), jv_num("9"));
+}
+
+fn ad7_cases_5() {
+    ad7_m(lit("k_esc_quote_insert"), lit("{\"a\": 1}"), path1("x\"y"), jv_num("9"));
+    ad7_m(lit("k_esc_backslash"), lit("{\"a\\\\b\": 1}"), path1("a\\b"), jv_num("9"));
+    ad7_m(lit("k_esc_backslash_insert"), lit("{}"), path1("x\\y"), jv_num("9"));
+    ad7_m(lit("k_esc_n_decodes_n"), lit("{\"a\\nb\": 1}"), path1("anb"), jv_num("9"));
+    ad7_m(lit("k_esc_n_not_newline"), lit("{\"a\\nb\": 1}"), path1("a\nb"), jv_num("9"));
+    ad7_m(lit("k_esc_u_decodes_u"), lit("{\"\\u0061\": 1}"), path1("u0061"), jv_num("9"));
+}
+
+fn ad7_cases_6() {
+    ad7_m(lit("k_esc_u_not_a"), lit("{\"\\u0061\": 1}"), path1("a"), jv_num("9"));
+    ad7_m(lit("k_esc_slash"), lit("{\"a\\/b\": 1}"), path1("a/b"), jv_num("9"));
+    ad7_m(lit("k_esc_tab_decodes_t"), lit("{\"a\\tb\": 1}"), path1("atb"), jv_num("9"));
+    ad7_m(lit("k_empty"), lit("{\"\": 1}"), path1(""), jv_num("9"));
+    ad7_m(lit("k_empty_insert"), lit("{\"a\": 1}"), path1(""), jv_num("9"));
+    ad7_m(lit("k_space_dot"), lit("{\"a b.c\": 1}"), path1("a b.c"), jv_num("9"));
+}
+
+fn ad7_cases_7() {
+    ad7_m(lit("k_unicode"), ad7_hex("7b22636166c383c2a9223a20317d"), ad7_path_0(), jv_num("9"));
+    ad7_m(lit("k_unicode_insert"), lit("{}"), ad7_path_1(), jv_num("9"));
+    ad7_m(lit("k_newline_insert"), lit("{}"), path1("a\nb"), jv_num("9"));
+    ad7_m(lit("k_tab_insert"), lit("{}"), path1("a\tb"), jv_num("9"));
+    ad7_m(lit("k_ctrl_insert"), lit("{}"), ad7_path_2(), jv_num("9"));
+    ad7_m(lit("k_nul_insert"), lit("{}"), ad7_path_3(), jv_num("9"));
+}
+
+fn ad7_cases_8() {
+    ad7_m(lit("k_nul_in_doc"), ad7_hex("7b22610062223a20317d"), ad7_path_4(), jv_num("9"));
+    ad7_m(lit("k_dup_esc_plain"), lit("{\"a\": 1, \"\\u0061\": 2}"), path1("a"), jv_num("9"));
+    ad7_m(lit("k_dup_plain_esc_u"), lit("{\"\\u0061\": 1, \"a\": 2}"), path1("u0061"), jv_num("9"));
+    ad7_m(lit("dup_modify_last"), lit("{\"a\": 1, \"a\": 2, \"b\": 3}"), path1("a"), jv_num("9"));
+    ad7_m(lit("dup_modify_triple"), lit("{\"a\":1,\"a\":2,\"a\":3}"), path1("a"), jv_str("z"));
+    ad7_m(lit("dup_nested_obj_last"), lit("{\"a\": 1, \"a\": {\"b\": 2}}"), path2("a", "b"), jv_num("9"));
+}
+
+fn ad7_cases_9() {
+    ad7_m(lit("dup_nested_scalar_last"), lit("{\"a\": {\"b\": 1}, \"a\": 5}"), path2("a", "b"), jv_num("9"));
+    ad7_m(lit("dup_insert_after"), lit("{\"a\": 1, \"a\": 2}"), path1("b"), jv_num("9"));
+    ad7_m(lit("num_raw_0"), lit("{\"a\": 1}"), path1("a"), jv_num("0"));
+    ad7_m(lit("num_raw_1"), lit("{\"a\": 1}"), path1("a"), jv_num("-0"));
+    ad7_m(lit("num_raw_2"), lit("{\"a\": 1}"), path1("a"), jv_num("1.0"));
+    ad7_m(lit("num_raw_3"), lit("{\"a\": 1}"), path1("a"), jv_num("0.1"));
+}
+
+fn ad7_cases_10() {
+    ad7_m(lit("num_raw_4"), lit("{\"a\": 1}"), path1("a"), jv_num("0.30000000000000004"));
+    ad7_m(lit("num_raw_5"), lit("{\"a\": 1}"), path1("a"), jv_num("1e100"));
+    ad7_m(lit("num_raw_6"), lit("{\"a\": 1}"), path1("a"), jv_num("1E+9"));
+    ad7_m(lit("num_raw_7"), lit("{\"a\": 1}"), path1("a"), jv_num("1e-9"));
+    ad7_m(lit("num_raw_8"), lit("{\"a\": 1}"), path1("a"), jv_num("5e-324"));
+    ad7_m(lit("num_raw_9"), lit("{\"a\": 1}"), path1("a"), jv_num("1.7976931348623157e308"));
+}
+
+fn ad7_cases_11() {
+    ad7_m(lit("num_raw_10"), lit("{\"a\": 1}"), path1("a"), jv_num("123456789012345678901234567890"));
+    ad7_m(lit("num_raw_11"), lit("{\"a\": 1}"), path1("a"), jv_num("3.141592653589793238462643383279"));
+    ad7_m(lit("num_raw_12"), lit("{\"a\": 1}"), path1("a"), jv_num("-1.5E-10"));
+    ad7_m(lit("num_raw_13"), lit("{\"a\": 1}"), path1("a"), jv_num("100.00"));
+    ad7_m(lit("num_raw_14"), lit("{\"a\": 1}"), path1("a"), jv_num("0.000001"));
+    ad7_m(lit("num_raw_15"), lit("{\"a\": 1}"), path1("a"), jv_num("9007199254740993"));
+}
+
+fn ad7_cases_12() {
+    ad7_m(lit("num_insert_obj"), lit("{}"), path1("pi"), jv_obj1("v", jv_num("3.141592653589793")));
+    ad7_m(lit("num_insert_arr"), lit("{}"), path1("xs"), ad7_val_5());
+    ad7_m(lit("num_replace_float_doc"), lit("{\"a\": 1.50e+03, \"b\": 2}"), path1("a"), jv_num("2.5"));
+    ad7_m(lit("num_doc_scalar_e"), lit("{\"a\": 1e5}"), path1("a"), jv_str("v"));
+    ad7_m(lit("num_doc_scalar_negzero"), lit("{\"a\": -0}"), path1("a"), jv_str("v"));
+    ad7_m(lit("num_doc_scalar_dot"), lit("{\"a\": 1.}"), path1("a"), jv_str("v"));
+}
+
+fn ad7_cases_13() {
+    ad7_m(lit("num_doc_scalar_plus"), lit("{\"a\": +1}"), path1("a"), jv_str("v"));
+    ad7_m(lit("num_doc_scalar_hex"), lit("{\"a\": 0x10}"), path1("a"), jv_str("v"));
+    ad7_m(lit("num_raw_invalid_kept"), lit("{\"a\": 1}"), path1("a"), jv_num("1..2"));
+    ad7_m(lit("num_raw_empty_kept"), lit("{\"a\": 1}"), path1("a"), jv_num(""));
+    ad7_m(lit("s_empty"), lit("{\"a\": 1}"), path1("a"), jv_str(""));
+    ad7_m(lit("s_braces"), lit("{\"a\": 1}"), path1("a"), jv_str("}]\",:,[{"));
+}
+
+fn ad7_cases_14() {
+    ad7_m(lit("s_slash"), lit("{\"a\": 1}"), path1("a"), jv_str("a/b"));
+    ad7_m(lit("s_del"), lit("{\"a\": 1}"), path1("a"), JsonT::JString(ad7_hex("617f62")));
+    ad7_m(lit("s_all_bytes"), lit("{\"a\": 1}"), path1("a"), JsonT::JString(ad7_hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff")));
+    ad7_m(lit("s_ctrl_range"), lit("{\"a\": 1}"), path1("a"), JsonT::JString(ad7_hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")));
+    ad7_m(lit("s_emoji"), lit("{\"a\": 1}"), path1("a"), JsonT::JString(ad7_hex("f09f9880")));
+    ad7_m(lit("s_long"), lit("{}"), path1("a"), jv_str("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"));
+}
+
+fn ad7_cases_15() {
+    ad7_m(lit("s_doc_escapes_replace"), lit("{\"a\": \"\\u00e9\\n\\t\\\\\\\"\"}"), path1("a"), jv_str("v"));
+    ad7_m(lit("s_doc_raw_ctrl"), ad7_hex("7b2261223a2022780179222c202262223a20327d"), path1("b"), jv_num("9"));
+    ad7_m(lit("n_create_depth5"), lit("{}"), ad7_path5("a", "b", "c", "d", "e"), jv_num("1"));
+    ad7_m(lit("n_existing_depth5"), lit("{\"a\":{\"b\":{\"c\":{\"d\":{\"e\":1}}}}}"), ad7_path5("a", "b", "c", "d", "e"), jv_num("9"));
+    ad7_m(lit("n_create_at_depth3"), lit("{\"a\":{\"b\":{}}}"), ad7_path4("a", "b", "c", "d"), jv_arr1(jv_num("1")));
+    ad7_m(lit("n_inter_array"), lit("{\"a\": [1, 2]}"), path2("a", "b"), jv_num("9"));
+}
+
+fn ad7_cases_16() {
+    ad7_m(lit("n_inter_string"), lit("{\"a\": \"s\"}"), path3("a", "b", "c"), jv_num("9"));
+    ad7_m(lit("n_inter_bool"), lit("{\"a\": true}"), path2("a", "b"), jv_num("9"));
+    ad7_m(lit("n_inter_null"), lit("{\"a\": null}"), path2("a", "b"), jv_num("9"));
+    ad7_m(lit("n_inter_number_tc"), lit("{\"a\": 5,}"), path2("a", "b"), jv_num("9"));
+    ad7_m(lit("n_insert_nested_empty"), lit("{\"a\": {}}"), path2("a", "b"), jv_obj1("x", jv_num("1")));
+    ad7_m(lit("n_insert_nested_comment_empty"), lit("{\"a\": { /* c */ }}"), path2("a", "b"), jv_num("9"));
+}
+
+fn ad7_cases_17() {
+    ad7_m(lit("n_insert_nested_tc"), lit("{\n  \"a\": {\n    \"b\": 1,\n  }\n}"), path2("a", "c"), jv_num("9"));
+    ad7_m(lit("n_create_inter_tc_parent"), lit("{\n  \"a\": 1,\n}"), path2("x", "y"), jv_num("9"));
+    ad7_m(lit("n_create_inter_empty_parent"), lit("{}"), path3("x", "y", "z"), jv_arr1(jv_str("s")));
+    ad7_m(lit("n_same_segment_repeat"), lit("{\"a\": {\"a\": {\"a\": 1}}}"), path3("a", "a", "a"), jv_num("9"));
+    ad7_m(lit("n_deep_doc_replace_top"), lit("{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"), path1("a"), jv_num("9"));
+    ad7_m(lit("n_array_of_objects_value"), lit("{}"), path1("a"), ad7_val_6());
+}
+
+fn ad7_cases_18() {
+    ad7_m(lit("n_obj_dup_keys_value"), lit("{}"), path1("a"), jv_obj2("k", jv_num("1"), "k", jv_num("2")));
+    ad7_m(lit("n_obj_empty_key_value"), lit("{}"), path1("a"), jv_obj2("", jv_num("1"), "b", JsonT::JNull));
+    ad7_m(lit("n_obj_esc_keys_value"), lit("{}"), path1("a"), ad7_val_7());
+    ad7_m(lit("n_many_props_insert"), lit("{\"k0\":0,\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"k18\":18,\"k19\":19,\"k20\":20,\"k21\":21,\"k22\":22,\"k23\":23,\"k24\":24,\"k25\":25,\"k26\":26,\"k27\":27,\"k28\":28,\"k29\":29}"), path1("zz"), jv_num("9"));
+    ad7_m(lit("n_many_props_replace_mid"), lit("{\"k0\":0,\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"k18\":18,\"k19\":19,\"k20\":20,\"k21\":21,\"k22\":22,\"k23\":23,\"k24\":24,\"k25\":25,\"k26\":26,\"k27\":27,\"k28\":28,\"k29\":29}"), path1("k15"), jv_str("mid"));
+    ad7_m(lit("err_m_0"), lit("{"), path1("a"), jv_num("9"));
+}
+
+fn ad7_cases_19() {
+    ad7_m(lit("err_m_1"), lit("{\"a\""), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_2"), lit("{\"a\":"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_3"), lit("{\"a\":1"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_4"), lit("{\"a\":1,"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_5"), lit("{,"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_6"), lit("{\"a\":1,,\"b\":2}"), path1("a"), jv_num("9"));
+}
+
+fn ad7_cases_20() {
+    ad7_m(lit("err_m_7"), lit("{\"a\"::1}"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_8"), lit("{\"a\":1 \"b\":2}"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_9"), lit("{\"a\":1;\"b\":2}"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_10"), lit("[{\"a\":1}]"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_11"), lit("\"str\""), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_12"), lit("123"), path1("a"), jv_num("9"));
+}
+
+fn ad7_cases_21() {
+    ad7_m(lit("err_m_13"), lit("true"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_14"), lit("null"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_15"), lit("{\"a\":[1,2}"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_16"), lit("{\"a\":{]}"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_17"), lit("{\"a\":]}"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_18"), lit("{\"a\":}"), path1("a"), jv_num("9"));
+}
+
+fn ad7_cases_22() {
+    ad7_m(lit("err_m_19"), lit("{\"a\": ,}"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_20"), lit("{\"a\"  :  }"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_21"), lit("{\"a\": /*x*/}"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_22"), lit("{\"a\": //x\n}"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_23"), lit("}"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_24"), lit("{]"), path1("a"), jv_num("9"));
+}
+
+fn ad7_cases_23() {
+    ad7_m(lit("err_m_25"), lit("{\"a\":1}}"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_26"), lit("{\"a\":1} {\"b\":2}"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_27"), lit("/* unclosed {\"a\":1}"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_28"), lit("// only comment"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_29"), lit("{\"a\": \"unterminated}"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_30"), lit("{\"a\\\": 1}"), path1("a"), jv_num("9"));
+}
+
+fn ad7_cases_24() {
+    ad7_m(lit("err_m_31"), lit("{123: 1}"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_32"), lit("{\"a\":1, \"b\"}"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_33"), lit("{\"a\":1, \"b\":}"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_34"), lit("{\"a\":1, 2}"), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_35"), lit(""), path1("a"), jv_num("9"));
+    ad7_m(lit("err_m_insert_malformed"), lit("{\"a\":1 \"b\":2}"), path1("c"), jv_num("9"));
+}
+
+fn ad7_cases_25() {
+    ad7_m(lit("err_m_nested_malformed"), lit("{\"a\": {\"b\" 1}}"), path2("a", "c"), jv_num("9"));
+    ad7_m(lit("err_m_empty_path_obj"), lit("{\"a\":1}"), Vec::new(), jv_num("9"));
+    ad7_m(lit("x_insert_line_comment_close"), lit("{\n  \"a\": 1\n  //x}"), path1("b"), jv_num("2"));
+    ad7_m(lit("x_insert_line_comment_tc_close"), lit("{\n  \"a\": 1,\n  //x}"), path1("b"), jv_num("2"));
+    ad7_m(lit("x_insert_comment_no_newline"), lit("{\"a\": 1 /*x*/}"), path1("b"), jv_num("2"));
+    ad7_m(lit("x_modify_dup_comment"), lit("{\"a\": /*1*/ 1, \"a\": /*2*/ 2}"), path1("a"), jv_num("9"));
+}
+
+fn ad7_cases_26() {
+    ad7_m(lit("x_num_raw_007"), lit("{\"a\": 1}"), path1("a"), jv_num("007"));
+    ad7_m(lit("x_num_raw_plus_dot"), lit("{\"a\": 1}"), path1("a"), jv_num("+.5"));
+    ad7_m(lit("x_num_raw_1e"), lit("{\"a\": 1}"), path1("a"), jv_num("1e"));
+    ad7_m(lit("x_num_raw_nan"), lit("{\"a\": 1}"), path1("a"), jv_num("NaN"));
+    ad7_m(lit("x_num_raw_infinity"), lit("{\"a\": 1}"), path1("a"), jv_num("Infinity"));
+    ad7_m(lit("x_deep_value_obj"), lit("{}"), path1("a"), jv_obj1("a", jv_obj1("a", jv_obj1("a", jv_obj1("a", jv_num("1"))))));
+}
+
+fn ad7_cases_27() {
+    ad7_m(lit("x_long_key_insert"), lit("{}"), path1("kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"), jv_num("1"));
+    ad7_m(lit("x_long_key_doc"), lit("{\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\": 1}"), path1("kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"), jv_num("9"));
+    ad7_m(lit("x_replace_bool_null"), lit("{\"a\": false, \"b\": null}"), path1("b"), JsonT::JBool(true));
+    ad7_m(lit("x_insert_after_array_value_tc"), lit("{\"a\": [1, 2,],}"), path1("b"), jv_num("9"));
+    ad7_m(lit("x_nested_array_doc_value"), lit("{\"a\": [[[{\"b\": 1}]]], \"c\": 2}"), path1("c"), jv_num("9"));
+    ad7_r(lit("r_first_multi"), lit("{\n  \"a\": 1,\n  \"b\": 2,\n  \"c\": 3\n}"), path1("a"));
+}
+
+fn ad7_cases_28() {
+    ad7_r(lit("r_mid_multi"), lit("{\n  \"a\": 1,\n  \"b\": 2,\n  \"c\": 3\n}"), path1("b"));
+    ad7_r(lit("r_last_multi"), lit("{\n  \"a\": 1,\n  \"b\": 2,\n  \"c\": 3\n}"), path1("c"));
+    ad7_r(lit("r_only_multi"), lit("{\n  \"a\": 1\n}"), path1("a"));
+    ad7_r(lit("r_only_tc_multi"), lit("{\n  \"a\": 1,\n}"), path1("a"));
+    ad7_r(lit("r_last_tc_multi"), lit("{\n  \"a\": 1,\n  \"b\": 2,\n}"), path1("b"));
+    ad7_r(lit("r_first_same_line"), lit("{\"a\": 1, \"b\": 2, \"c\": 3}"), path1("a"));
+}
+
+fn ad7_cases_29() {
+    ad7_r(lit("r_mid_same_line"), lit("{\"a\": 1, \"b\": 2, \"c\": 3}"), path1("b"));
+    ad7_r(lit("r_last_same_line"), lit("{\"a\": 1, \"b\": 2, \"c\": 3}"), path1("c"));
+    ad7_r(lit("r_comment_after_comma_line"), lit("{\n  \"a\": 1, /* keep */\n  \"b\": 2\n}"), path1("a"));
+    ad7_r(lit("r_comment_own_line_before"), lit("{\n  /* keep */\n  \"a\": 1,\n  \"b\": 2\n}"), path1("a"));
+    ad7_r(lit("r_line_comment_after"), lit("{\n  \"a\": 1, // keep\n  \"b\": 2\n}"), path1("a"));
+    ad7_r(lit("r_comment_before_comma"), lit("{\"a\": 1 /*c*/, \"b\": 2}"), path1("a"));
+}
+
+fn ad7_cases_30() {
+    ad7_r(lit("r_comment_before_comma_last"), lit("{\"a\": 1, \"b\": 2 /*c*/}"), path1("b"));
+    ad7_r(lit("r_preceding_comma_comment"), lit("{\"a\": 1 /*c*/, \"b\": 2}"), path1("b"));
+    ad7_r(lit("r_crlf"), lit("{\r\n  \"a\": 1,\r\n  \"b\": 2\r\n}"), path1("a"));
+    ad7_r(lit("r_crlf_last"), lit("{\r\n  \"a\": 1,\r\n  \"b\": 2\r\n}"), path1("b"));
+    ad7_r(lit("r_tabs"), lit("{\n\t\"a\": 1,\n\t\"b\": 2\n}"), path1("a"));
+    ad7_r(lit("r_dup_last"), lit("{\"a\": 1, \"b\": 2, \"a\": 3}"), path1("a"));
+}
+
+fn ad7_cases_31() {
+    ad7_r(lit("r_dup_multi"), lit("{\n  \"a\": 1,\n  \"a\": 2\n}"), path1("a"));
+    ad7_r(lit("r_esc_key"), lit("{\"a\\\"b\": 1, \"c\": 2}"), path1("a\"b"));
+    ad7_r(lit("r_esc_n_key"), lit("{\"a\\nb\": 1, \"c\": 2}"), path1("anb"));
+    ad7_r(lit("r_empty_key"), lit("{\"\": 1, \"c\": 2}"), path1(""));
+    ad7_r(lit("r_nested"), lit("{\"a\": {\"b\": 1, \"c\": 2}}"), path2("a", "b"));
+    ad7_r(lit("r_nested_absent"), lit("{\"a\": {\"b\": 1}}"), path2("a", "zz"));
+}
+
+fn ad7_cases_32() {
+    ad7_r(lit("r_inter_array"), lit("{\"a\": [1]}"), path2("a", "b"));
+    ad7_r(lit("r_inter_string"), lit("{\"a\": \"s\"}"), path2("a", "b"));
+    ad7_r(lit("r_absent_top"), lit("{\"a\": 1}"), path1("zz"));
+    ad7_r(lit("r_value_object_multi"), lit("{\n  \"a\": {\n    \"x\": 1\n  },\n  \"b\": 2\n}"), path1("a"));
+    ad7_r(lit("r_value_array_multi"), lit("{\n  \"a\": [\n    1,\n    2\n  ],\n  \"b\": 2\n}"), path1("a"));
+    ad7_r(lit("r_value_string_braces"), lit("{\"a\": \"},\", \"b\": 2}"), path1("a"));
+}
+
+fn ad7_cases_33() {
+    ad7_r(lit("r_no_newline_eof"), lit("{\"a\": 1, \"b\": 2}"), path1("b"));
+    ad7_r(lit("r_trailing_ws_after"), lit("{\"a\": 1}   \n"), path1("a"));
+    ad7_r(lit("r_many_mid"), lit("{\"k0\":0,\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"k18\":18,\"k19\":19,\"k20\":20,\"k21\":21,\"k22\":22,\"k23\":23,\"k24\":24,\"k25\":25,\"k26\":26,\"k27\":27,\"k28\":28,\"k29\":29}"), path1("k15"));
+    ad7_r(lit("err_r_0"), lit("{"), path1("a"));
+    ad7_r(lit("err_r_1"), lit("{\"a\""), path1("a"));
+    ad7_r(lit("err_r_2"), lit("{\"a\":1"), path1("a"));
+}
+
+fn ad7_cases_34() {
+    ad7_r(lit("err_r_3"), lit("[]"), path1("a"));
+    ad7_r(lit("err_r_4"), lit("\"s\""), path1("a"));
+    ad7_r(lit("err_r_5"), lit("nope"), path1("a"));
+    ad7_r(lit("err_r_6"), lit(""), path1("a"));
+    ad7_r(lit("err_r_7"), lit("{\"a\":1 \"b\":2}"), path1("a"));
+    ad7_r(lit("err_r_8"), lit("{\"a\":}"), path1("a"));
+}
+
+fn ad7_cases_35() {
+    ad7_r(lit("err_r_9"), lit("{\"a\": ,}"), path1("a"));
+    ad7_r(lit("err_r_10"), lit("{,}"), path1("a"));
+    ad7_r(lit("err_r_11"), lit("{\"a\"::1}"), path1("a"));
+    ad7_r(lit("err_r_empty_path"), lit("{\"a\":1}"), Vec::new());
+    ad7_r(lit("err_r_nested_malformed"), lit("{\"a\": {\"b\" 1}}"), path2("a", "b"));
+    ad7_r(lit("x_remove_line_comment_comma_next"), lit("{\n  \"a\": 1 //x\n  , \"b\": 2\n}"), path1("a"));
+}
+
+fn ad7_cases_36() {
+    ad7_r(lit("x_remove_only_comments_around"), lit("{\n  /* before */\n  \"a\": 1\n  /* after */\n}"), path1("a"));
+    ad7_r(lit("x_remove_after_array_tc"), lit("{\"a\": [1, 2,], \"b\": 2}"), path1("b"));
+    ad7_r(lit("x_remove_line_comment_close"), lit("{\n  \"a\": 1,\n  \"b\": 2\n  //x\n}"), path1("b"));
+    ad7_fmt(lit("fmt_depth0_arr"), 0, jv_arr2(jv_num("1"), jv_str("x")));
+    ad7_fmt(lit("fmt_depth0_obj"), 0, jv_obj1("a", jv_num("1")));
+    ad7_fmt(lit("fmt_depth5_arr"), 5, jv_arr1(jv_arr1(jv_num("1"))));
+}
+
+fn ad7_cases_37() {
+    ad7_fmt(lit("fmt_depth6_obj"), 6, jv_obj1("a", jv_obj1("b", jv_num("1"))));
+    ad7_fmt(lit("fmt_depth10_scalar"), 10, jv_num("1.5"));
+    ad7_fmt(lit("fmt_nested_mix"), 2, ad7_val_8());
+    ad7_fmt(lit("fmt_all_bytes_str"), 1, JsonT::JString(ad7_hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff")));
+    ad7_fmt(lit("fmt_obj_all_byte_key"), 1, ad7_obj1(ad7_hex("0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"), jv_num("1")));
+    ad7_fmt(lit("fmt_num_raws"), 1, ad7_val_9());
+}
+
+fn ad7_cases_38() {
+    ad7_fmt(lit("fmt_empty_nested"), 3, ad7_val_10());
+    ad7_fmt(lit("fmt_many_fields"), 1, ad7_val_11());
+    ad7_fmt(lit("fmt_deep_arr"), 1, jv_arr1(jv_arr1(jv_arr1(jv_arr1(jv_arr1(jv_num("1")))))));
+    ad7_fmt(lit("fmt_bool_null"), 4, ad7_val_12());
+    ad7_fmt(lit("x_fmt_depth50_arr"), 50, jv_arr1(jv_num("1")));
+    ad7_fmt(lit("x_fmt_depth0_scalar"), 0, jv_str("s"));
+}
+
+fn ad7_cases_39() {
+    ad7_scan(0, lit("ss_0"), lit("\"a\\\"b\" rest"), 0);
+    ad7_scan(0, lit("ss_1"), lit("\"abc"), 0);
+    ad7_scan(0, lit("ss_2"), lit("\"\\\"\""), 0);
+    ad7_scan(0, lit("ss_3"), lit("\"\""), 0);
+    ad7_scan(0, lit("ss_4"), lit("\"a\\\\\""), 0);
+    ad7_scan(0, lit("ss_5"), lit("\"\\u00e9\""), 0);
+}
+
+fn ad7_cases_40() {
+    ad7_scan(0, lit("ss_6"), lit("x\"a\""), 1);
+    ad7_scan(0, lit("ss_7"), lit("\"a\""), 5);
+    ad7_scan(0, lit("ss_8"), lit("\"a\""), 3);
+    ad7_scan(0, lit("ss_9"), ad7_hex("22610062227a"), 0);
+    ad7_scan(0, lit("ss_10"), lit("\"\\"), 0);
+    ad7_scan(0, lit("ss_11"), lit("\""), 0);
+}
+
+fn ad7_cases_41() {
+    ad7_scan(1, lit("sk_0"), lit("/*a*/ /*b"), 0);
+    ad7_scan(1, lit("sk_1"), lit("//x"), 0);
+    ad7_scan(1, lit("sk_2"), lit("/x"), 0);
+    ad7_scan(1, lit("sk_3"), lit("/"), 0);
+    ad7_scan(1, lit("sk_4"), lit("/**/"), 0);
+    ad7_scan(1, lit("sk_5"), lit("/*/"), 0);
+}
+
+fn ad7_cases_42() {
+    ad7_scan(1, lit("sk_6"), lit("  \t\r\n x"), 0);
+    ad7_scan(1, lit("sk_7"), lit("/*a*/x"), 5);
+    ad7_scan(1, lit("sk_8"), lit("x /*a*/"), 1);
+    ad7_scan(1, lit("sk_9"), lit("//a\n//b\nx"), 0);
+    ad7_scan(1, lit("sk_10"), ad7_hex("0c2078"), 0);
+    ad7_scan(1, lit("sk_11"), lit("/*\n\n*/x"), 0);
+}
+
+fn ad7_cases_43() {
+    ad7_sv(lit("sv_0"), lit("[}"), 0);
+    ad7_sv(lit("sv_1"), lit("{]"), 0);
+    ad7_sv(lit("sv_2"), lit("[[[["), 0);
+    ad7_sv(lit("sv_3"), lit("1/2,"), 0);
+    ad7_sv(lit("sv_4"), lit("[1,/*x*/2]"), 0);
+    ad7_sv(lit("sv_5"), lit("[\"a\\\"b\",2]"), 0);
+}
+
+fn ad7_cases_44() {
+    ad7_sv(lit("sv_6"), lit("{\"a\":1}"), 0);
+    ad7_sv(lit("sv_7"), lit("\"s\","), 0);
+    ad7_sv(lit("sv_8"), lit("truex,"), 0);
+    ad7_sv(lit("sv_9"), lit("-,"), 0);
+    ad7_sv(lit("sv_10"), lit("[1,2]]"), 0);
+    ad7_sv(lit("sv_11"), lit("{\"a\":[1,2]}x"), 0);
+}
+
+fn ad7_cases_45() {
+    ad7_sv(lit("sv_12"), lit("/*c*/[1]"), 0);
+    ad7_sv(lit("sv_13"), lit("//c\n[1]"), 0);
+    ad7_sv(lit("sv_14"), lit("]"), 0);
+    ad7_sv(lit("sv_15"), lit("}"), 0);
+    ad7_sv(lit("sv_16"), lit(","), 0);
+    ad7_sv(lit("sv_17"), lit(""), 0);
+}
+
+fn ad7_cases_46() {
+    ad7_sv(lit("sv_18"), lit("   "), 0);
+    ad7_sv(lit("sv_19"), lit("[[]]"), 0);
+    ad7_sv(lit("sv_20"), lit("[{}]"), 0);
+    ad7_sv(lit("sv_21"), lit("{\"a\": \"}\", \"b\": 1}"), 0);
+    ad7_sv(lit("sv_22"), lit("123abc "), 0);
+    ad7_sv(lit("sv_23"), lit("nullx}"), 0);
+}
+
+fn ad7_cases_47() {
+    ad7_sv(lit("sv_off_1"), lit("xx [1,2] yy"), 3);
+    ad7_sv(lit("sv_off_2"), lit("{\"a\": [1,2]}"), 6);
+    ad7_sv(lit("sv_off_beyond"), lit("[1]"), 99);
+    ad7_sp(lit("sp_0"), lit("{\"a\":1,\"a\":2}"), 0, lit("a"));
+    ad7_sp(lit("sp_1"), lit("{\"a\":{\"b\":1}}"), 5, lit("b"));
+    ad7_sp(lit("sp_2"), lit("{\"a\":1}"), 0, lit("zz"));
+}
+
+fn ad7_cases_48() {
+    ad7_sp(lit("sp_3"), lit("[]"), 0, lit("a"));
+    ad7_sp(lit("sp_4"), lit("{\"a\\\"b\":1}"), 0, lit("a\"b"));
+    ad7_sp(lit("sp_5"), lit("{ /*c*/ \"a\" : /*v*/ 1 }"), 0, lit("a"));
+    ad7_sp(lit("sp_6"), lit("{\"a\":1}"), 99, lit("a"));
+    ad7_sp(lit("sp_7"), lit("{\"a\":1} trailing"), 0, lit("a"));
+    ad7_sp(lit("sp_8"), lit("{\"\":1}"), 0, lit(""));
+}
+
+fn ad7_cases_49() {
+    ad7_sp(lit("sp_9"), lit("{\"a\":}"), 0, lit("a"));
+    ad7_sp(lit("sp_comment_start"), lit("{\"a\": /*c*/ {\"b\": 1}}"), 6, lit("b"));
+}
+
+fn ad7_all() {
+    ad7_cases_0();
+    ad7_cases_1();
+    ad7_cases_2();
+    ad7_cases_3();
+    ad7_cases_4();
+    ad7_cases_5();
+    ad7_cases_6();
+    ad7_cases_7();
+    ad7_cases_8();
+    ad7_cases_9();
+    ad7_cases_10();
+    ad7_cases_11();
+    ad7_cases_12();
+    ad7_cases_13();
+    ad7_cases_14();
+    ad7_cases_15();
+    ad7_cases_16();
+    ad7_cases_17();
+    ad7_cases_18();
+    ad7_cases_19();
+    ad7_cases_20();
+    ad7_cases_21();
+    ad7_cases_22();
+    ad7_cases_23();
+    ad7_cases_24();
+    ad7_cases_25();
+    ad7_cases_26();
+    ad7_cases_27();
+    ad7_cases_28();
+    ad7_cases_29();
+    ad7_cases_30();
+    ad7_cases_31();
+    ad7_cases_32();
+    ad7_cases_33();
+    ad7_cases_34();
+    ad7_cases_35();
+    ad7_cases_36();
+    ad7_cases_37();
+    ad7_cases_38();
+    ad7_cases_39();
+    ad7_cases_40();
+    ad7_cases_41();
+    ad7_cases_42();
+    ad7_cases_43();
+    ad7_cases_44();
+    ad7_cases_45();
+    ad7_cases_46();
+    ad7_cases_47();
+    ad7_cases_48();
+    ad7_cases_49();
+}
+
 fn main() -> i32 {
     print_modify();
     print_remove();
     print_format();
     print_scans();
+    ad7_all();
     return 0;
 }

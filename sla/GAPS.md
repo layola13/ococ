@@ -4458,3 +4458,53 @@ pre-existing in free_models; no raise, guard passes;
 largest new harness fn h_ad6_dec_cases 4359). Native leg
 not run locally (no bear SA build); pending xiaomao's
 rerun. WIP, not PASS.
+
+## AD7-jsonc_edit-1. Oracle expansion, no divergence (batch AD7)
+
+296 ad7_ cases added in oracle/harness pairs (modify 167,
+remove 52, format_value 15, scan_string/skip/scan_value/
+find_property_span 62): comment placement (line/block,
+nested-looking block comments, quotes/braces inside comments,
+comment-only objects, trailing-comma+comment, comment
+tight against the closing brace), whitespace (tabs, CRLF,
+CR-only; form feed / vertical tab / NBSP / BOM are not
+whitespace and make the document unwalkable), escaped keys
+(scan_string's simple decoding pinned: `\n` in a key decodes
+to `n`, `\u0061` to `u0061`, `\/` to `/` -- the decoded form
+is what path segments must match), empty/unicode/control/
+NUL keys, duplicate keys (last occurrence wins for modify,
+remove, and intermediate traversal), number raw-text
+preservation (floats print exactly as constructed --
+0.1, 0.30000000000000004, 1e100, 5e-324,
+1.7976931348623157e308, -0, 007 -- and even invalid raws
+like `1..2`, `NaN`, and the empty raw pass through
+verbatim, matching lib/json.ml Json.Number), string values
+(all 256 byte values, control range, DEL, emoji, 500-byte),
+depth-5 path creation/traversal, non-object intermediate
+replacement (array/string/bool/null/number), malformed
+documents (truncated, missing comma -- still walkable,
+double comma, empty value spans `{"a":}` / `{"a": ,}`,
+unclosed comment, trailing garbage), remove line-pruning
+(first/middle/last/only, trailing comma, comment after
+comma / before comma / on its own line, CRLF, tabs), and
+scan probes at nonzero offsets. No SLA divergence found;
+crate src unchanged. Not probed (unreachable via modify,
+which always passes depth >= 1 and in-range indices):
+format_value at negative depth (OCaml indent raises
+Invalid_argument via String.make; the SLA indent loop
+yields "") and negative scan offsets.
+
+## AD7-jsonc_edit-2. Verification state; native pending
+
+Oracle 436 lines byte-identical x2 (pre-AD7 baseline 140).
+dump-sa 187579 SA lines. JS leg added to
+run_jsonc_edit_objdiff.sh (oracle x2, ORACLE_ONLY /
+SKIP_NATIVE, dump-sa -> build-js --fn-size-error 5000 ->
+node --jitless --stack-size=8000 --max-old-space-size=2048;
+toolchain defaults updated to ~/workspace/toolchain and
+ocaml-sci-merge): full run 436/436, 0 diff (pre-AD7
+segment 140 + AD7 segment 296). fn-size peak 4032
+(jv_value, pre-existing; largest new harness fn
+ad7_val_11 3957; no raise, guard passes). Native leg not
+run locally (no bear SA build); pending xiaomao's rerun.
+WIP, not PASS.
