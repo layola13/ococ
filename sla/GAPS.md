@@ -4403,4 +4403,58 @@ h_all_chat_c 4743, warnings only -> node --jitless
 0 diff in one segment. run_provider_alibaba_objdiff.sh
 gained the JS leg plus oracle-x2 and ORACLE_ONLY/
 SKIP_NATIVE stops. Native leg pending xiaomao's bear SA
+## AD6-catalog_fetch-1. Oracle expansion + scanf/decoded fixes
+
+AD6 round expands the catalog_fetch oracle 372 -> 595 lines
+(byte-identical x2): utc_day format + decoded-cache path
+sensitivity (payload/version/dir), base64 encode all-bytes /
+lengths 0..7 / 999-byte pattern and decode padding-in-middle,
+urlsafe rejection, non-canonical pad bits, whitespace-clean
+edges (VT/NUL/NBSP, line-trim vs internal pending), 4000-char
+decode, and base64 through bundled Raw_gzip_base64 (wrapped /
+invalid char / truncated / pad+extra+prefix blocks), compiled
+wrapped base, decode_base plain/wrapped/trailing, and kv
+load with wrapped/invalid/plain entry base; decoded-cache
+corruption (empty, magic-only/no-newline/trailing-space/CR/
+upper/suffix, truncated half/one, trailing garbage/second
+payload) and decoded_cache_shape_ok depth variants (int,
+string, int/pair list, provider block 9, models int, model
+block 21, capabilities block 9; harness JSON-modeled bodies
+with the same miss outcome per AD2), retention name
+boundaries (incl. a directory named *.marshal); evict
+boundaries (v1/v8 kept, meta/entry-only old keys, create
+idempotent, evict_cache both/entry/meta/neither, load evict
+meta/entry-only corrupt, kv empty value/key and filename
+collision "/" vs "_"); parse_http_response edges (below,
+header fold/colon/empty/no-space, redirect lowercase/
+no-terminator, etag duplicate/empty via curl_once); date
+boundaries via decode_compiled_snapshot ~today (lt/lte/gt/
+gte equality, combined range, unpadded/empty/year-10000/
+leap/year-boundary string compare) and invalid dateCosts
+shapes in bundled compiled. Three divergences found and
+fixed in the crate src: (1) Scanf %s may be empty, so
+"HTTP/ 200" is status 200, not 0; (2) Scanf %d accepts
+underscores between/after digits (2__0_0 = 200, leading or
+post-sign underscore fails) and overflow of the OCaml
+63-bit int is a Scan_failure (status 0; max/min exact);
+(3) Marshal.from_channel ignores trailing bytes after the
+decoded-cache payload, so the JSON-modeled decoded read now
+tolerates trailing content (decode_base/catalog_of_json_text
+still reject trailing garbage). Bundled-cache UTC-day
+rollover remains undiffed (AD2; oracle clock cannot move);
+utc_day itself is format/range-checked only.
+
+## AD6-catalog_fetch-2. Verification state; native pending
+
+Oracle 595 lines byte-identical x2 (pre-AD6 baseline 372,
+also byte-identical x2 and JS 372/372 0 diff). dump-sa
+1079068 SA lines. JS leg added to
+run_catalog_fetch_objdiff.sh (oracle x2, ORACLE_ONLY /
+SKIP_NATIVE, dump-sa -> build-js --fn-size-error 5000 ->
+node --jitless --stack-size=8000 --max-old-space-size=2048):
+full run 595/595, 0 diff (pre-AD6 segment 372 + AD6 segment
+223). fn-size peak 4918 (fm_refresh_same_digest_result,
+pre-existing in free_models; no raise, guard passes;
+largest new harness fn h_ad6_dec_cases 4359). Native leg
+not run locally (no bear SA build); pending xiaomao's
 rerun. WIP, not PASS.

@@ -1029,4 +1029,425 @@ let () =
   push_http 200 [] cat1;
   print_refresh "refresh-no-event" (CF.refresh ~now_ms:1000000. t);
   Printf.printf "EVENTS_FINAL %d\n" !events;
+  (* ---- AD6 expansion: utc_day / base64 / decoded shape /
+     evict / parse_http / date boundaries ---- *)
+  let ad6_num f =
+    if f = Float.floor f then string_of_int (int_of_float f)
+    else Printf.sprintf "%.15g" f
+  in
+  let ad6_cost catalog =
+    match catalog with
+    | (s : MC.snapshot) :: _ -> (
+        match s.models with
+        | (m : MC.model_info) :: _ -> (
+            match m.cost with
+            | (c : MC.cost) :: _ -> ad6_num c.input ^ "/" ^ ad6_num c.output
+            | [] -> "-")
+        | [] -> "-")
+    | [] -> "-"
+  in
+  let ad6_cat label = function
+    | Some catalog ->
+        Printf.printf "AD6CAT %s %s cost=%s\n" label
+          (if catalog = [] then "empty" else catalog_ids catalog)
+          (ad6_cost catalog)
+    | None -> Printf.printf "AD6CAT %s none\n" label
+  in
+  (* utc_day format + decoded-cache path sensitivity *)
+  let day = CF.utc_day () in
+  let digit i = day.[i] >= '0' && day.[i] <= '9' in
+  let month = int_of_string (String.sub day 5 2) in
+  let mday = int_of_string (String.sub day 8 2) in
+  let year = int_of_string (String.sub day 0 4) in
+  Printf.printf "AD6UTC len=%d dashes=%s digits=%s month_ok=%s day_ok=%s year_range=%s\n"
+    (String.length day)
+    (b01 (day.[4] = '-' && day.[7] = '-'))
+    (b01 (List.for_all digit [ 0; 1; 2; 3; 5; 6; 8; 9 ]))
+    (b01 (month >= 1 && month <= 12))
+    (b01 (mday >= 1 && mday <= 31))
+    (b01 (year >= 2020 && year <= 2998));
+  let cache_dir = fresh_case "c40" in
+  let opts = base_options cache_dir in
+  let path_a = CF.decoded_cache_path opts "payload" in
+  Printf.printf "AD6DECPATH same=%s diff_payload=%s diff_version=%s diff_dir_base=%s empty_payload=%s\n"
+    (b01 (path_a = CF.decoded_cache_path opts "payload"))
+    (b01 (path_a <> CF.decoded_cache_path opts "payload2"))
+    (b01 (path_a <> CF.decoded_cache_path { opts with app_version = "9.9" } "payload"))
+    (b01
+       (Filename.basename path_a
+        = Filename.basename
+            (CF.decoded_cache_path { opts with cache_dir = "elsewhere" } "payload")))
+    (b01 (path_a <> CF.decoded_cache_path opts ""));
+  (* base64 encode/decode boundaries *)
+  let all_bytes = String.init 256 Char.chr in
+  let enc_all = CF.base64_encode all_bytes in
+  Printf.printf "AD6B64ALL len=%d enc=%s rt=%s\n" (String.length enc_all)
+    enc_all
+    (b01 (CF.base64_decode enc_all = Some all_bytes));
+  for len = 0 to 7 do
+    let s = String.init len (fun i -> Char.chr (250 - i)) in
+    Printf.printf "AD6B64LEN %d %s rt=%s\n" len (CF.base64_encode s)
+      (b01 (CF.base64_decode (CF.base64_encode s) = Some s))
+  done;
+  let ad6_dec_cases =
+    [ "Zg==Zg=="; "Zm9v===="; "Zm=v"; "=Zm9"; "Z==v"; "Zm9vYg==Yg==";
+      "-_--"; "__8="; "-w=="; "Zh=="; "Zm9="; "Zm/="; "////"; "++++";
+      "+/+/"; "Zg==Z"; "Zg==Zg"; "Zg==Zg="; " \n\t\r\012 "; "\n";
+      "Zm9v \n Yg=="; "Zm9v\t\n\tYg=="; " Zm9v\r\n Yg== ";
+      "Zm9v \r Yg=="; "Zm\0119v"; "Zm9\000"; "\194\160Zm9";
+      "AB==\nCD=="; "Zm9v\n####"; "####\nZm9v"; "Zg==\nZg==";
+      "Zm9vYg==\n\n\n"; "  \n  Zg==  \n  " ]
+  in
+  List.iter
+    (fun s ->
+      Printf.printf "AD6B64DEC %s %s\n" (esc s)
+        (match CF.base64_decode s with
+         | Some back -> esc back
+         | None -> "none"))
+    ad6_dec_cases;
+  let big_a = String.make 4000 'A' in
+  (match CF.base64_decode big_a with
+   | Some back ->
+       Printf.printf "AD6B64BIG len=%d first=%d last=%d\n"
+         (String.length back) (Char.code back.[0])
+         (Char.code back.[String.length back - 1])
+   | None -> Printf.printf "AD6B64BIG none\n");
+  let pattern = String.init 999 (fun i -> Char.chr ((i * 37) mod 256)) in
+  let enc_pattern = CF.base64_encode pattern in
+  Printf.printf "AD6B64PAT len=%d head=%s tail=%s rt=%s\n"
+    (String.length enc_pattern) (String.sub enc_pattern 0 8)
+    (String.sub enc_pattern (String.length enc_pattern - 8) 8)
+    (b01 (CF.base64_decode enc_pattern = Some pattern));
+  (* base64 through bundled / compiled / decode_base / kv *)
+  let wrap_b64 s =
+    let buf = Buffer.create (String.length s + 64) in
+    Buffer.add_string buf "  ";
+    String.iteri
+      (fun i c ->
+        if i > 0 && i mod 16 = 0 then Buffer.add_string buf "\n  ";
+        Buffer.add_char buf c)
+      s;
+    Buffer.add_string buf " \n";
+    Buffer.contents buf
+  in
+  let replace_char s at c =
+    let bytes = Bytes.of_string s in
+    Bytes.set bytes at c;
+    Bytes.to_string bytes
+  in
+  ad6_cat "bundled-gz-wrapped"
+    (CF.decode_bundled (CF.Raw_gzip_base64 (wrap_b64 cat1_b64gz)));
+  print_gzip_log ();
+  ad6_cat "bundled-gz-invalid-char"
+    (CF.decode_bundled (CF.Raw_gzip_base64 (replace_char cat1_b64gz 10 '!')));
+  ad6_cat "bundled-gz-truncated"
+    (CF.decode_bundled
+       (CF.Raw_gzip_base64
+          (String.sub cat1_b64gz 0 (String.length cat1_b64gz - 8))));
+  ad6_cat "bundled-gz-pad-suffix"
+    (CF.decode_bundled (CF.Raw_gzip_base64 (cat1_b64gz ^ "====")));
+  ad6_cat "bundled-gz-extra-block"
+    (CF.decode_bundled (CF.Raw_gzip_base64 (cat1_b64gz ^ "QQ==")));
+  ad6_cat "bundled-gz-prefix-block"
+    (CF.decode_bundled (CF.Raw_gzip_base64 ("QQ==" ^ cat1_b64gz)));
+  ad6_cat "bundled-compiled-wrapped"
+    (CF.decode_bundled
+       (CF.Compiled { base = wrap_b64 compiled_base; date_costs = dc_json }));
+  let catalog_json = Json.to_string (MC.catalog_to_json catalog1) in
+  ad6_cat "decode-base-wrapped" (CF.decode_base (wrap_b64 compiled_base));
+  ad6_cat "decode-base-plain-ws"
+    (CF.decode_base ("  " ^ catalog_json ^ " \n"));
+  ad6_cat "decode-base-plain-trailing" (CF.decode_base (catalog_json ^ "x"));
+  ad6_cat "decode-base-b64-plainjson"
+    (CF.decode_base (CF.base64_encode catalog_json));
+  ad6_cat "decode-base-b64-gz-wrapped"
+    (CF.decode_base (wrap_b64 (CF.base64_encode ("GZ1:" ^ catalog_json))));
+  print_gzip_log ();
+  let kv_entry base =
+    Json.to_string
+      (MC.cache_entry_to_json
+         {
+           MC.meta =
+             {
+               MC.updated_at = 1000000.;
+               digest = Some "d40";
+               etag = None;
+               version = Some "1.0";
+             };
+           version = "1.0";
+           base;
+           date_costs = Json.Array [];
+         })
+  in
+  let t40 = CF.create opts in
+  ignore (CF.kv_set opts (CF.cache_key opts) (kv_entry (wrap_b64 compiled_base)));
+  ad6_cat "kv-load-wrapped-base" (CF.load_from_cache t40);
+  print_gzip_log ();
+  ignore (CF.kv_set opts (CF.cache_key opts) (kv_entry "####"));
+  ignore (CF.kv_set opts (CF.meta_key opts) {|{"updatedAt":5}|});
+  ad6_cat "kv-load-invalid-base" (CF.load_from_cache t40);
+  print_fs "cfwork/c40";
+  ignore (CF.kv_set opts (CF.cache_key opts) (kv_entry catalog_json));
+  ad6_cat "kv-load-plain-base" (CF.load_from_cache t40);
+  print_gzip_log ();
+  (* decoded-cache corruption / shape / truncation / trailing *)
+  let cache_dir = fresh_case "c41" in
+  let opts = base_options cache_dir in
+  let t = CF.create opts in
+  ignore
+    (CF.write_cache t ~now_ms:1000000. catalog1 ~etag:None ~digest:"d41");
+  let entry =
+    match CF.read_entry t with Some e -> e | None -> failwith "entry41"
+  in
+  let decoded_path = CF.decoded_cache_path opts entry.base in
+  let valid_content = read_file decoded_path in
+  let payload =
+    let at = String.index valid_content '\n' in
+    String.sub valid_content (at + 1) (String.length valid_content - at - 1)
+  in
+  let schema = CF.decoded_cache_schema in
+  let marshal_of v = schema ^ "\n" ^ Marshal.to_string v [] in
+  let model22_caps9 =
+    let model = Array.make 22 0 in
+    model.(11) <- Obj.magic (1, 2, 3, 4, 5, 6, 7, 8, 9);
+    model
+  in
+  let corrupt_cases =
+    [
+      ("empty-file", "");
+      ("only-newline", "\n");
+      ("magic-no-newline", schema);
+      ("magic-only", schema ^ "\n");
+      ("magic-trailing-space", schema ^ " \n" ^ payload);
+      ("magic-cr", schema ^ "\r\n" ^ payload);
+      ("magic-upper", String.uppercase_ascii schema ^ "\n" ^ payload);
+      ("magic-suffix", schema ^ "X\n" ^ payload);
+      ("truncated-half",
+       schema ^ "\n" ^ String.sub payload 0 (String.length payload / 2));
+      ("truncated-one",
+       schema ^ "\n" ^ String.sub payload 0 (String.length payload - 1));
+      ("trailing-garbage", valid_content ^ "xyz");
+      ("trailing-newline-garbage", valid_content ^ "\nxyz");
+      ("trailing-second", valid_content ^ payload);
+      ("shape-int", marshal_of 42);
+      ("shape-string", marshal_of "str");
+      ("shape-int-list", marshal_of [ 1; 2 ]);
+      ("shape-pair-list", marshal_of [ (1, 2) ]);
+      ("shape-provider9",
+       marshal_of [ ((1, 2, 3, 4, 5, 6, 7, 8, 9), [], []) ]);
+      ("shape-models-int",
+       marshal_of [ ((1, 2, 3, 4, 5, 6, 7, 8, 9, 10), 5, []) ]);
+      ("shape-model21",
+       marshal_of
+         [
+           ( (1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
+             [ Array.make 21 0 ],
+             [] );
+         ]);
+      ("shape-caps9",
+       marshal_of
+         [
+           ( (1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
+             [ model22_caps9 ],
+             [] );
+         ]);
+    ]
+  in
+  List.iter
+    (fun (label, content) ->
+      write_file decoded_path content;
+      ad6_cat ("decoded-read-" ^ label)
+        (CF.decoded_cache_read opts entry.base);
+      ad6_cat ("decoded-load-" ^ label) (CF.load_from_cache t);
+      print_gzip_log ())
+    corrupt_cases;
+  (* decoded retention name boundaries *)
+  List.iter
+    (fun name ->
+      write_file (Filename.concat cache_dir name) "old")
+    [
+      "catalog-decoded-.marshal";
+      "catalog-decoded-x.marshal";
+      "catalog-decoded-x.marshal.bak";
+      "xcatalog-decoded-x.marshal";
+      "catalog-decoded-x.MARSHAL";
+      "catalog-decoded-";
+      "catalog-decoded.marshal";
+      "other.marshal";
+    ];
+  mkdir_p (Filename.concat cache_dir "catalog-decoded-dir.marshal");
+  CF.decoded_cache_write opts entry.base catalog1;
+  print_fs "cfwork/c41";
+  (* evict boundaries *)
+  let cache_dir = fresh_case "c43" in
+  let opts = base_options cache_dir in
+  List.iter
+    (fun version ->
+      ignore (CF.kv_set opts ("models-dev:" ^ version ^ "catalog") "old");
+      ignore
+        (CF.kv_set opts ("models-dev:" ^ version ^ "catalog:meta") "oldmeta"))
+    [ "v1:"; "v8:" ];
+  ignore (CF.kv_set opts "models-dev:v2:catalog:meta" "meta-only");
+  ignore (CF.kv_set opts "models-dev:v3:catalog" "entry-only");
+  ignore (CF.kv_set opts "models-dev:catalog:extra" "extra");
+  ignore (CF.kv_set opts "unrelated" "keep");
+  let t43 = CF.create opts in
+  print_fs "cfwork/c43";
+  let _t43b = CF.create opts in
+  print_fs "cfwork/c43";
+  ignore t43;
+  let cache_dir = fresh_case "c44" in
+  let opts = base_options cache_dir in
+  let t44 = CF.create opts in
+  let evict_case label seed_entry seed_meta =
+    CF.evict_cache t44;
+    if seed_entry then
+      ignore (CF.kv_set opts (CF.cache_key opts) "entry");
+    if seed_meta then
+      ignore (CF.kv_set opts (CF.meta_key opts) "meta");
+    CF.evict_cache t44;
+    Printf.printf "AD6EVICT %s entry=%s meta=%s\n" label
+      (opt_s (CF.kv_get opts (CF.cache_key opts)))
+      (opt_s (CF.kv_get opts (CF.meta_key opts)))
+  in
+  evict_case "both" true true;
+  evict_case "entry-only" true false;
+  evict_case "meta-only" false true;
+  evict_case "neither" false false;
+  ignore (CF.kv_set opts (CF.meta_key opts) "not json");
+  ad6_cat "load-meta-only-corrupt" (CF.load_from_cache t44);
+  print_fs "cfwork/c44";
+  ignore (CF.kv_set opts (CF.cache_key opts) "not json");
+  ad6_cat "load-entry-only-corrupt" (CF.load_from_cache t44);
+  print_fs "cfwork/c44";
+  let empty_set = CF.kv_set opts "empty" "" in
+  Printf.printf "AD6KV empty-set=%s empty-get=%s\n" (b01 empty_set)
+    (esc (opt_s (CF.kv_get opts "empty")));
+  ignore (CF.kv_set opts "" "rootkey");
+  Printf.printf "AD6KV empty-key=%s\n" (opt_s (CF.kv_get opts ""));
+  ignore (CF.kv_set opts "/" "slash");
+  let collision_get = CF.kv_get opts "_" in
+  ignore (CF.kv_set opts "_" "underscore");
+  Printf.printf "AD6KV collision=%s after=%s\n" (opt_s collision_get)
+    (opt_s (CF.kv_get opts "/"));
+  (* parse_http_response edges *)
+  let ad6_parse_cases =
+    [
+      ("status-overflow", "HTTP/1.1 99999999999999999999999 X\r\n\r\nB");
+      ("status-max", "HTTP/1.1 4611686018427387903 X\r\n\r\nB");
+      ("status-max-plus", "HTTP/1.1 4611686018427387904 X\r\n\r\nB");
+      ("status-min", "HTTP/1.1 -4611686018427387904 X\r\n\r\nB");
+      ("status-min-minus", "HTTP/1.1 -4611686018427387905 X\r\n\r\nB");
+      ("status-underscore", "HTTP/1.1 2_00 X\r\n\r\nB");
+      ("status-underscore2", "HTTP/1.1 2__0_0 X\r\n\r\nB");
+      ("status-leading-underscore", "HTTP/1.1 _200 X\r\n\r\nB");
+      ("status-plus-underscore", "HTTP/1.1 +_200 X\r\n\r\nB");
+      ("status-empty-version", "HTTP/ 200 OK\r\nETag: e\r\n\r\nB");
+      ("status-tab-version", "HTTP/\t200 OK\r\n\r\nB");
+      ("status-200abc", "HTTP/1.1 200abc\r\n\r\nB");
+      ("status-hex", "HTTP/1.1 0x10 X\r\n\r\nB");
+      ("status-leading-zeros", "HTTP/1.1 000200 X\r\n\r\nB");
+      ("head-empty", "\r\n\r\nBODY");
+      ("only-term", "\r\n\r\n");
+      ("redirect-no-term", "HTTP/1.1 301 M\r\n\r\nHTTP/");
+      ("redirect-empty-body", "HTTP/1.1 301 M\r\n\r\nHTTP/1.1 200 OK\r\n\r\n");
+      ("redirect-lowercase", "HTTP/1.1 301 M\r\n\r\nhttp/1.1 200 OK\r\n\r\nB");
+      ("body-http-noslash", "HTTP/1.1 200 OK\r\n\r\nHTTPX\r\n\r\ninner");
+      ("header-fold", "HTTP/1.1 200 OK\r\nX: a\r\n b\r\nY: c\r\n\r\nB");
+      ("header-colon-value", "HTTP/1.1 200 OK\r\nX: a:b:c\r\n\r\nB");
+      ("header-empty-value", "HTTP/1.1 200 OK\r\nX:\r\nY: \r\n\r\nB");
+      ("header-no-space", "HTTP/1.1 200 OK\r\nETag:abc\r\n\r\nB");
+      ("header-space-name", "HTTP/1.1 200 OK\r\n ETag : abc \r\n\r\nB");
+      ("status-tab-sep", "HTTP/1.1\t200\tOK\r\n\r\nB");
+    ]
+  in
+  List.iter
+    (fun (label, raw) ->
+      match CF.parse_http_response raw with
+      | Some (status, headers, body) ->
+          Printf.printf "PARSE %s %d %s %s\n" label status
+            (String.concat ";"
+               (List.map (fun (k, v) -> k ^ "=" ^ v) headers))
+            (esc body)
+      | None -> Printf.printf "PARSE %s none\n" label)
+    ad6_parse_cases;
+  let cache_dir = fresh_case "c45" in
+  let t45 = CF.create (base_options cache_dir) in
+  Http_engine.push_ok
+    ~raw:"HTTP/1.1 200 OK\r\nETag: first\r\netag: second\r\n\r\nB"
+    ~stderr:"" ~status:(Unix.WEXITED 0);
+  print_curl "etag-dup" (CF.curl_once t45 ~url:"https://x.test/api" ~etag:None);
+  Http_engine.push_ok ~raw:"HTTP/1.1 200 OK\r\nETag:\r\n\r\nB" ~stderr:""
+    ~status:(Unix.WEXITED 0);
+  print_curl "etag-empty" (CF.curl_once t45 ~url:"https://x.test/api" ~etag:None);
+  print_http_log ();
+  (* date boundaries via decode_compiled_snapshot ~today *)
+  let dc_of_range range_json =
+    let text =
+      "[{\"providerID\":\"p1\",\"modelID\":\"m1\",\"cases\":[{\"date\":"
+      ^ range_json
+      ^ ",\"cost\":[{\"input\":11,\"output\":11}]},{\"cost\":[{\"input\":15,\"output\":15}]}]}]"
+    in
+    match Json.parse text with
+    | Ok value -> (
+        match MC.date_costs_of_json value with
+        | Some dcs -> dcs
+        | None -> [])
+    | Error _ -> []
+  in
+  let date_cases =
+    [
+      ("lt-before", {|{"lt":"2026-06-01"}|}, "2026-05-31");
+      ("lt-eq", {|{"lt":"2026-06-01"}|}, "2026-06-01");
+      ("lt-after", {|{"lt":"2026-06-01"}|}, "2026-06-02");
+      ("lte-eq", {|{"lte":"2026-06-01"}|}, "2026-06-01");
+      ("lte-after", {|{"lte":"2026-06-01"}|}, "2026-06-02");
+      ("gt-eq", {|{"gt":"2026-06-01"}|}, "2026-06-01");
+      ("gt-after", {|{"gt":"2026-06-01"}|}, "2026-06-02");
+      ("gte-eq", {|{"gte":"2026-06-01"}|}, "2026-06-01");
+      ("gte-before", {|{"gte":"2026-06-01"}|}, "2026-05-31");
+      ("range-inside", {|{"gte":"2026-06-01","lt":"2026-07-01"}|}, "2026-06-15");
+      ("range-low-eq", {|{"gte":"2026-06-01","lt":"2026-07-01"}|}, "2026-06-01");
+      ("range-high-eq", {|{"gte":"2026-06-01","lt":"2026-07-01"}|}, "2026-07-01");
+      ("lt-unpadded", {|{"lt":"2026-6-1"}|}, "2026-06-01");
+      ("today-empty", {|{"lt":"2026-06-01"}|}, "");
+      ("lt-year10000", {|{"lt":"10000-01-01"}|}, "9999-12-31");
+      ("leap-before", {|{"lt":"2024-02-29"}|}, "2024-02-28");
+      ("leap-eq", {|{"lt":"2024-02-29"}|}, "2024-02-29");
+      ("year-boundary", {|{"gte":"2027-01-01"}|}, "2026-12-31");
+      ("empty-range", {|{}|}, "2026-06-01");
+    ]
+  in
+  List.iter
+    (fun (label, range_json, today) ->
+      ad6_cat ("date-" ^ label)
+        (CF.decode_compiled_snapshot ~today
+           { MC.base = compiled_base; date_costs = dc_of_range range_json }))
+    date_cases;
+  print_gzip_log ();
+  (* invalid dateCosts shapes in bundled compiled *)
+  let dc_bad_cases =
+    [
+      ("dc-date-type",
+       {|[{"providerID":"p1","modelID":"m1","cases":[{"date":{"lt":5},"cost":[{"input":11,"output":11}]}]}]|});
+      ("dc-cost-missing-input",
+       {|[{"providerID":"p1","modelID":"m1","cases":[{"cost":[{"output":11}]}]}]|});
+      ("dc-no-provider",
+       {|[{"modelID":"m1","cases":[{"cost":[{"input":11,"output":11}]}]}]|});
+      ("dc-cases-not-array", {|[{"providerID":"p1","modelID":"m1","cases":{}}]|});
+      ("dc-empty-cases", {|[{"providerID":"p1","modelID":"m1","cases":[]}]|});
+      ("dc-unknown-model",
+       {|[{"providerID":"p1","modelID":"nope","cases":[{"cost":[{"input":11,"output":11}]}]}]|});
+    ]
+  in
+  List.iter
+    (fun (label, text) ->
+      let dc =
+        match Json.parse text with Ok v -> v | Error _ -> Json.Array []
+      in
+      ad6_cat label
+        (CF.decode_bundled
+           (CF.Compiled { base = compiled_base; date_costs = dc })))
+    dc_bad_cases;
+  print_gzip_log ();
   print_endline "DONE"
