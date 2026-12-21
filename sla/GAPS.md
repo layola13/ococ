@@ -5803,3 +5803,32 @@ objdiff has NOT run locally (no bear SA build here;
 script native leg written with the 7000 raise, 8-chunk
 object build) and is pending xiaomao's bear SA rerun.
 WIP, not PASS.
+
+## G394. tui_app S1: local mirror types for unported connect surface
+AJ2 tui_app S1 mirrors AuthStatus, CnIntegration, CnAttempt/
+CnAttemptMode, MsPermReply/MsPermDecision, WtDirEntry/
+WtSessionBinding/WtSelection, AlWhen/AlPair/AlFormField locally
+instead of importing connect/mini_service/worktree/auth_login
+(import closure size). S3-S5 must restore real imports and drop
+the mirrors.
+
+## G395. tui_app S1: compaction visibility via compaction_marks mirror
+TlMessage has only User/Assistant in the tui_live mirror, so
+compaction_queued_visible reads a compaction_marks mirror list
+instead of real Compaction messages. Revisit when tui_live gains
+compaction messages.
+
+## G396. tui_app S1: pa_load_history raised path ignored
+history load failure (OCaml exception) is not modelled; the
+mirror returns empty entries. Revisit with error-surface work.
+
+## G397. SLA: fn returning RefCell<T> is unsupported
+build-asm rejects `fn f() -> RefCell<T>` with CapabilityMismatch
+('@f' returns void but a destination register was given).
+Workaround (tool_namespace_wire precedent): wrapper struct
+{ cell: RefCell<T> } returned by a helper.
+
+## G398. SA backend: VIDX_MISS label dropped for &vec[i].field binding
+`let r: &Vec<T> = &v[i].field;` emits a VIDX br whose MISS block
+is missing (unknown label L_SLA_VIDX_MISS_*). Workaround: copy
+the vec out through a helper fn by value.
