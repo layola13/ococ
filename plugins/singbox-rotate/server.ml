@@ -1829,17 +1829,26 @@ let retry_hook event =
               | Some n -> n.alive
               | None -> false
           in
-          let rec next_from pos steps =
+          (* Two passes: first skip cooling nodes (a recent failure on
+             that egress), then accept them anyway if nothing else is
+             left -- cooling is a hint, not a hard block, or a handful
+             of failures would stall the chain entirely. Dead or spent
+             nodes are always skipped. *)
+          let rec next_from ~allow_cooling pos steps =
             if steps >= n then None
             else
               let cand = List.nth state.tags ((pos + steps) mod n) in
               if
                 List.mem cand state.exhausted || not (alive cand)
-                || Breaklimit_common.cooling shared cand
-              then next_from pos (steps + 1)
+                || ((not allow_cooling) && Breaklimit_common.cooling shared cand)
+              then next_from ~allow_cooling pos (steps + 1)
               else Some ((pos + steps) mod n, cand)
           in
-          match next_from state.idx 1 with
+          match
+            (match next_from ~allow_cooling:false state.idx 1 with
+             | Some _ as found -> found
+             | None -> next_from ~allow_cooling:true state.idx 1)
+          with
           | None ->
               (* Chain exhausted: settle with the original
                  free-limit error (host shows its notice). *)
