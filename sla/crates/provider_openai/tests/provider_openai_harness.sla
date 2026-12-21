@@ -5,6 +5,20 @@
 // mirrored here by PoPeScript).
 @import "../src/provider_openai.sla"
 
+// P2 face8: shared push helpers (see src).
+fn h_push_json(v: &Vec<Json>, x: Json) -> void { v.push(x); }
+fn h_push_jsonfield(v: &Vec<JsonField>, x: JsonField) -> void { v.push(x); }
+fn h_push_poheader(v: &Vec<PoHeader>, x: PoHeader) -> void { v.push(x); }
+fn h_push_pointhint(v: &Vec<PoIntHint>, x: PoIntHint) -> void { v.push(x); }
+fn h_push_pomessage(v: &Vec<PoMessage>, x: PoMessage) -> void { v.push(x); }
+fn h_push_pomsghint(v: &Vec<PoMsgHint>, x: PoMsgHint) -> void { v.push(x); }
+fn h_push_popart(v: &Vec<PoPart>, x: PoPart) -> void { v.push(x); }
+fn h_push_poreasoningpart(v: &Vec<PoReasoningPart>, x: PoReasoningPart) -> void { v.push(x); }
+fn h_push_potool(v: &Vec<PoTool>, x: PoTool) -> void { v.push(x); }
+fn h_push_potoolcall(v: &Vec<PoToolCall>, x: PoToolCall) -> void { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) -> void { v.push(x); }
+fn h_push_u8(v: &Vec<u8>, x: u8) -> void { v.push(x); }
+
 fn h_out(s: Str) { str_println(s); }
 fn h_c(a: Str, b: Str) -> Str { return str_cat(a, b); }
 fn h_b01(b: bool) -> Str { if b { return po_s("1"); }; return po_s("0"); }
@@ -60,9 +74,9 @@ fn h_err(e: &PoError) -> Str {
     return out;
 }
 
-fn h_native(native: &Option<Vec<JsonField>>) -> Str {
-    return match native {
-        Some(fields) => { let fs: Vec<JsonField> = fields; h_json(Json::Obj(fs)) },
+fn h_native(native: Str) -> Str {
+    return match po_unpack_opt_fields(native) {
+        Some(fields) => { h_json(Json::Obj(fields)) },
         None => { po_s("-") }
     };
 }
@@ -99,12 +113,12 @@ fn h_finish(f: &PoFinish) -> Str {
 
 fn h_event(e: &PoEvent) -> Str {
     if e.kind == 0 {
-        return h_c(h_c(po_s("text-start id="), e.id), h_c(po_s(" native="), h_native(&e.native)));
+        return h_c(h_c(po_s("text-start id="), e.id), h_c(po_s(" native="), h_native(e.native)));
     };
     if e.kind == 1 {
         let out: Str = h_c(h_c(po_s("text-delta id="), e.id), po_s(" text="));
         out = h_c(out, h_json(Json::Text(h_opt_s(e.text))));
-        return h_c(out, h_c(po_s(" native="), h_native(&e.native)));
+        return h_c(out, h_c(po_s(" native="), h_native(e.native)));
     };
     if e.kind == 2 {
         let out: Str = h_c(h_c(po_s("text-end id="), e.id), po_s(" text="));
@@ -112,15 +126,15 @@ fn h_event(e: &PoEvent) -> Str {
             Some(t) => { out = h_c(out, h_json(Json::Text(t))); },
             None => { out = h_c(out, po_s("-")); }
         }
-        return h_c(out, h_c(po_s(" native="), h_native(&e.native)));
+        return h_c(out, h_c(po_s(" native="), h_native(e.native)));
     };
     if e.kind == 3 {
-        return h_c(h_c(po_s("reasoning-start id="), e.id), h_c(po_s(" native="), h_native(&e.native)));
+        return h_c(h_c(po_s("reasoning-start id="), e.id), h_c(po_s(" native="), h_native(e.native)));
     };
     if e.kind == 4 {
         let out: Str = h_c(h_c(po_s("reasoning-delta id="), e.id), po_s(" text="));
         out = h_c(out, h_json(Json::Text(h_opt_s(e.text))));
-        return h_c(out, h_c(po_s(" native="), h_native(&e.native)));
+        return h_c(out, h_c(po_s(" native="), h_native(e.native)));
     };
     if e.kind == 5 {
         let out: Str = h_c(h_c(po_s("reasoning-end id="), e.id), po_s(" text="));
@@ -128,13 +142,13 @@ fn h_event(e: &PoEvent) -> Str {
             Some(t) => { out = h_c(out, h_json(Json::Text(t))); },
             None => { out = h_c(out, po_s("-")); }
         }
-        return h_c(out, h_c(po_s(" native="), h_native(&e.native)));
+        return h_c(out, h_c(po_s(" native="), h_native(e.native)));
     };
     if e.kind == 6 {
         let out: Str = h_c(h_c(po_s("tool-input-start id="), e.id), h_c(po_s(" name="), e.name));
         out = h_c(out, h_c(po_s(" ns="), h_opt_s(e.namespace)));
         out = h_c(out, h_c(po_s(" pe="), h_opt_b(e.provider_executed)));
-        return h_c(out, h_c(po_s(" native="), h_native(&e.native)));
+        return h_c(out, h_c(po_s(" native="), h_native(e.native)));
     };
     if e.kind == 7 {
         let out: Str = h_c(h_c(po_s("tool-input-delta id="), e.id), h_c(po_s(" name="), e.name));
@@ -145,7 +159,7 @@ fn h_event(e: &PoEvent) -> Str {
     if e.kind == 8 {
         let out: Str = h_c(h_c(po_s("tool-input-end id="), e.id), h_c(po_s(" name="), e.name));
         out = h_c(out, h_c(po_s(" ns="), h_opt_s(e.namespace)));
-        return h_c(out, h_c(po_s(" native="), h_native(&e.native)));
+        return h_c(out, h_c(po_s(" native="), h_native(e.native)));
     };
     if e.kind == 9 {
         let out: Str = h_c(h_c(po_s("tool-input-error id="), e.id), h_c(po_s(" name="), e.name));
@@ -156,9 +170,9 @@ fn h_event(e: &PoEvent) -> Str {
     if e.kind == 10 {
         let out: Str = h_c(h_c(po_s("tool-call id="), e.id), h_c(po_s(" name="), e.name));
         out = h_c(out, h_c(po_s(" ns="), h_opt_s(e.namespace)));
-        out = h_c(out, h_c(po_s(" input="), h_json(po_clone(&e.input))));
+        out = h_c(out, h_c(po_s(" input="), h_json(po_unpack_json(e.input))));
         out = h_c(out, h_c(po_s(" pe="), h_opt_b(e.provider_executed)));
-        return h_c(out, h_c(po_s(" native="), h_native(&e.native)));
+        return h_c(out, h_c(po_s(" native="), h_native(e.native)));
     };
     if e.kind == 11 {
         let out: Str = h_c(po_s("finish-event "), h_finish(&e.finish));
@@ -167,10 +181,10 @@ fn h_event(e: &PoEvent) -> Str {
             Some(u) => { out = h_c(out, h_usage(&u)); },
             None => { out = h_c(out, po_s("-")); }
         }
-        return h_c(out, h_c(po_s(" native="), h_native(&e.native)));
+        return h_c(out, h_c(po_s(" native="), h_native(e.native)));
     };
     if e.kind == 12 {
-        return h_c(po_s("raw "), h_json(po_clone(&e.input)));
+        return h_c(po_s("raw "), h_json(po_unpack_json(e.input)));
     };
     return po_s("other-event");
 }
@@ -192,7 +206,7 @@ fn h_raised(label: Str, result: PoJsonResult) {
     if result.raised {
         h_out(h_c(h_c(label, po_s(" raised ")), h_json(Json::Text(result.message))));
     } else {
-        h_out(h_c(h_c(label, po_s(" ok ")), h_json(result.value)));
+        h_out(h_c(h_c(label, po_s(" ok ")), h_json(po_unpack_json(result.value))));
     };
 }
 
@@ -204,17 +218,17 @@ fn h_int(i: i64) -> Json { return Json::Int(i); }
 fn h_schema() -> Json {
     let props: Vec<JsonField> = Vec::new();
     let input_schema: Vec<JsonField> = Vec::new();
-    input_schema.push(h_f("type", h_str("string")));
-    props.push(h_f("input", h_obj(input_schema)));
+    h_push_jsonfield(&input_schema, h_f("type", h_str("string")));
+    h_push_jsonfield(&props, h_f("input", h_obj(input_schema)));
     let timeout_schema: Vec<JsonField> = Vec::new();
-    timeout_schema.push(h_f("type", h_str("integer")));
-    props.push(h_f("timeout", h_obj(timeout_schema)));
+    h_push_jsonfield(&timeout_schema, h_f("type", h_str("integer")));
+    h_push_jsonfield(&props, h_f("timeout", h_obj(timeout_schema)));
     let required: Vec<Json> = Vec::new();
-    required.push(h_str("input"));
+    h_push_json(&required, h_str("input"));
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(h_f("type", h_str("object")));
-    fields.push(h_f("properties", h_obj(props)));
-    fields.push(h_f("required", Json::Arr(required)));
+    h_push_jsonfield(&fields, h_f("type", h_str("object")));
+    h_push_jsonfield(&fields, h_f("properties", h_obj(props)));
+    h_push_jsonfield(&fields, h_f("required", Json::Arr(required)));
     return h_obj(fields);
 }
 
@@ -223,7 +237,7 @@ fn h_plain_tool() -> PoTool {
     let no_native: Option<Json> = None;
     return PoTool {
         name: po_s("search"), description: po_s("Search things"),
-        input_schema: h_schema(), async_: no_async, native: no_native,
+        input_schema: po_pack_json_v(h_schema()), async_: no_async, native: po_pack_opt_json(&no_native),
         has_freeform: false, freeform: af_format_empty(),
     };
 }
@@ -233,7 +247,7 @@ fn h_freeform_tool() -> PoTool {
     let no_native: Option<Json> = None;
     return PoTool {
         name: po_s("patch"), description: po_s("Apply patch"),
-        input_schema: h_schema(), async_: no_async, native: no_native,
+        input_schema: po_pack_json_v(h_schema()), async_: no_async, native: po_pack_opt_json(&no_native),
         has_freeform: true,
         freeform: AfFormat { kind: 0, text: str_empty(), has_field: false, field: str_empty() },
     };
@@ -244,7 +258,7 @@ fn h_lark_tool() -> PoTool {
     let no_native: Option<Json> = None;
     return PoTool {
         name: po_s("grammar"), description: po_s("Grammar tool"),
-        input_schema: h_schema(), async_: no_async, native: no_native,
+        input_schema: po_pack_json_v(h_schema()), async_: no_async, native: po_pack_opt_json(&no_native),
         has_freeform: true,
         freeform: AfFormat { kind: 1, text: po_s("start: /.+/"), has_field: false, field: str_empty() },
     };
@@ -294,7 +308,7 @@ fn h_media_part(asset: PoAsset, filename: Option<Str>) -> PoPart {
     let no_native: Option<Json> = None;
     return PoPart {
         kind: 1, text: str_empty(), asset: asset, filename: filename,
-        native: no_native,
+        native: po_pack_opt_json(&no_native),
     };
 }
 
@@ -304,7 +318,7 @@ fn h_text_part(text: string) -> PoPart {
     return PoPart {
         kind: 0, text: po_s(text),
         asset: h_bytes_asset("", "application/octet-stream"),
-        filename: no_filename, native: no_native,
+        filename: no_filename, native: po_pack_opt_json(&no_native),
     };
 }
 
@@ -324,7 +338,7 @@ fn h_assistant(text: string, reasoning: Option<Str>, tool_calls: Vec<PoToolCall>
 
 fn h_call(id: string, name: string, input: Json) -> PoToolCall {
     let no_native: Option<Vec<JsonField>> = None;
-    return PoToolCall { id: po_s(id), name: po_s(name), input: input, native: no_native };
+    return PoToolCall { id: po_s(id), name: po_s(name), input: po_pack_json(&input), native: po_pack_opt_fields(&no_native) };
 }
 
 fn h_req(messages: Vec<PoMessage>) -> PoRequest {
@@ -333,19 +347,19 @@ fn h_req(messages: Vec<PoMessage>) -> PoRequest {
 
 fn h_msgs1(a: PoMessage) -> Vec<PoMessage> {
     let out: Vec<PoMessage> = Vec::new();
-    out.push(a);
+    h_push_pomessage(&out, a);
     return out;
 }
 
 fn h_msgs2(a: PoMessage, b: PoMessage) -> Vec<PoMessage> {
     let out: Vec<PoMessage> = Vec::new();
-    out.push(a); out.push(b);
+    h_push_pomessage(&out, a); h_push_pomessage(&out, b);
     return out;
 }
 
 fn h_msgs3(a: PoMessage, b: PoMessage, c: PoMessage) -> Vec<PoMessage> {
     let out: Vec<PoMessage> = Vec::new();
-    out.push(a); out.push(b); out.push(c);
+    h_push_pomessage(&out, a); h_push_pomessage(&out, b); h_push_pomessage(&out, c);
     return out;
 }
 
@@ -368,73 +382,73 @@ fn h_no_custom() -> Vec<AfCustomEntry> { return Vec::new(); }
 
 fn h_parts1(a: PoPart) -> Vec<PoPart> {
     let out: Vec<PoPart> = Vec::new();
-    out.push(a);
+    h_push_popart(&out, a);
     return out;
 }
 
 fn h_parts2(a: PoPart, b: PoPart) -> Vec<PoPart> {
     let out: Vec<PoPart> = Vec::new();
-    out.push(a); out.push(b);
+    h_push_popart(&out, a); h_push_popart(&out, b);
     return out;
 }
 
 fn h_parts3(a: PoPart, b: PoPart, c: PoPart) -> Vec<PoPart> {
     let out: Vec<PoPart> = Vec::new();
-    out.push(a); out.push(b); out.push(c);
+    h_push_popart(&out, a); h_push_popart(&out, b); h_push_popart(&out, c);
     return out;
 }
 
 fn h_tools1(a: PoTool) -> Vec<PoTool> {
     let out: Vec<PoTool> = Vec::new();
-    out.push(a);
+    h_push_potool(&out, a);
     return out;
 }
 
 fn h_tools2(a: PoTool, b: PoTool) -> Vec<PoTool> {
     let out: Vec<PoTool> = Vec::new();
-    out.push(a); out.push(b);
+    h_push_potool(&out, a); h_push_potool(&out, b);
     return out;
 }
 
 fn h_tools3(a: PoTool, b: PoTool, c: PoTool) -> Vec<PoTool> {
     let out: Vec<PoTool> = Vec::new();
-    out.push(a); out.push(b); out.push(c);
+    h_push_potool(&out, a); h_push_potool(&out, b); h_push_potool(&out, c);
     return out;
 }
 
 fn h_calls1(a: PoToolCall) -> Vec<PoToolCall> {
     let out: Vec<PoToolCall> = Vec::new();
-    out.push(a);
+    h_push_potoolcall(&out, a);
     return out;
 }
 
 fn h_calls2(a: PoToolCall, b: PoToolCall) -> Vec<PoToolCall> {
     let out: Vec<PoToolCall> = Vec::new();
-    out.push(a); out.push(b);
+    h_push_potoolcall(&out, a); h_push_potoolcall(&out, b);
     return out;
 }
 
 fn h_strs1(a: string) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(po_s(a));
+    h_push_str(&out, po_s(a));
     return out;
 }
 
 fn h_strs2(a: string, b: string) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(po_s(a)); out.push(po_s(b));
+    h_push_str(&out, po_s(a)); h_push_str(&out, po_s(b));
     return out;
 }
 
 fn h_fields1(a: JsonField) -> Vec<JsonField> {
     let out: Vec<JsonField> = Vec::new();
-    out.push(a);
+    h_push_jsonfield(&out, a);
     return out;
 }
 
 fn h_fields2(a: JsonField, b: JsonField) -> Vec<JsonField> {
     let out: Vec<JsonField> = Vec::new();
-    out.push(a); out.push(b);
+    h_push_jsonfield(&out, a); h_push_jsonfield(&out, b);
     return out;
 }
 
@@ -458,18 +472,18 @@ fn h_section1() {
     h_out(h_c(po_s("float-g "), h_json(Json::Float(f64_to_bits(123456.789)))));
     h_out(h_c(po_s("string-esc "), h_json(Json::Text(h_esc_string()))));
     let arr: Vec<Json> = Vec::new();
-    arr.push(h_int(1)); arr.push(h_str("x")); arr.push(Json::Null);
+    h_push_json(&arr, h_int(1)); h_push_json(&arr, h_str("x")); h_push_json(&arr, Json::Null);
     h_out(h_c(po_s("array "), h_json(Json::Arr(arr))));
     h_out(h_c(po_s("object "), h_json(h_obj(h_fields2(h_f("a", h_int(1)), h_f("b", Json::Arr(Vec::new())))))));
     let nested_inner: Json = h_obj(h_fields1(h_f("y", Json::Float(f64_to_bits(2.5)))));
     h_out(h_c(po_s("nested "), h_json(h_obj(h_fields1(h_f("x", nested_inner))))));
     h_out(po_s("== fields"));
     let sample_fields: Vec<JsonField> = Vec::new();
-    sample_fields.push(h_f("s", h_str("v")));
-    sample_fields.push(h_f("i", h_int(7)));
-    sample_fields.push(h_f("f", Json::Float(f64_to_bits(2.9))));
-    sample_fields.push(h_f("n", Json::Null));
-    sample_fields.push(h_f("s", h_str("second")));
+    h_push_jsonfield(&sample_fields, h_f("s", h_str("v")));
+    h_push_jsonfield(&sample_fields, h_f("i", h_int(7)));
+    h_push_jsonfield(&sample_fields, h_f("f", Json::Float(f64_to_bits(2.9))));
+    h_push_jsonfield(&sample_fields, h_f("n", Json::Null));
+    h_push_jsonfield(&sample_fields, h_f("s", h_str("second")));
     let sample: Json = h_obj(sample_fields);
     h_out(h_c(po_s("field-s "), h_opt_json(po_field(po_s("s"), &sample))));
     h_out(h_c(po_s("field-missing "), h_opt_json(po_field(po_s("zz"), &sample))));
@@ -492,7 +506,7 @@ fn h_section1() {
     h_convert(po_s("float-int"), Json::Float(f64_to_bits(4.0)));
     h_convert(po_s("string"), h_str("hi"));
     let carr: Vec<Json> = Vec::new();
-    carr.push(h_int(1)); carr.push(h_str("a"));
+    h_push_json(&carr, h_int(1)); h_push_json(&carr, h_str("a"));
     h_convert(po_s("array"), Json::Arr(carr));
     h_convert(po_s("object"), h_obj(h_fields1(h_f("k", Json::Float(f64_to_bits(0.25))))));
     h_message_of(po_s("num-int"), po_s("42"));
@@ -505,11 +519,11 @@ fn h_section1() {
     h_out(h_c(po_s("none "), h_header(po_native_header(no_native))));
     h_out(h_c(po_s("empty "), h_header(po_native_header(Some(Vec::new())))));
     let entries: Vec<JsonField> = Vec::new();
-    entries.push(h_f("openai", h_obj(h_fields1(h_f("itemId", h_str("i1"))))));
-    entries.push(h_f("other", h_obj(h_fields1(h_f("header", h_str("// @options: {}"))))));
+    h_push_jsonfield(&entries, h_f("openai", h_obj(h_fields1(h_f("itemId", h_str("i1"))))));
+    h_push_jsonfield(&entries, h_f("other", h_obj(h_fields1(h_f("header", h_str("// @options: {}"))))));
     h_out(h_c(po_s("found "), h_header(po_native_header(Some(entries)))));
     let entries2: Vec<JsonField> = Vec::new();
-    entries2.push(h_f("openai", h_obj(h_fields1(h_f("header", h_int(3))))));
+    h_push_jsonfield(&entries2, h_f("openai", h_obj(h_fields1(h_f("header", h_int(3))))));
     h_out(h_c(po_s("nonstring "), h_header(po_native_header(Some(entries2)))));
     h_out(po_s("== custom_tools"));
     h_customs(po_s("plain"), h_tools1(h_plain_tool()), h_strs1("text"));
@@ -596,11 +610,11 @@ fn h_audio(media_type: string) {
 
 fn h_esc_string() -> Str {
     let bytes: Vec<u8> = Vec::new();
-    bytes.push(97); bytes.push(34); bytes.push(98); bytes.push(92);
-    bytes.push(99); bytes.push(10); bytes.push(100); bytes.push(13);
-    bytes.push(101); bytes.push(9); bytes.push(102); bytes.push(8);
-    bytes.push(103); bytes.push(12); bytes.push(104); bytes.push(1);
-    bytes.push(105);
+    h_push_u8(&bytes, 97); h_push_u8(&bytes, 34); h_push_u8(&bytes, 98); h_push_u8(&bytes, 92);
+    h_push_u8(&bytes, 99); h_push_u8(&bytes, 10); h_push_u8(&bytes, 100); h_push_u8(&bytes, 13);
+    h_push_u8(&bytes, 101); h_push_u8(&bytes, 9); h_push_u8(&bytes, 102); h_push_u8(&bytes, 8);
+    h_push_u8(&bytes, 103); h_push_u8(&bytes, 12); h_push_u8(&bytes, 104); h_push_u8(&bytes, 1);
+    h_push_u8(&bytes, 105);
     return str_from_vec(bytes);
 }
 
@@ -646,8 +660,8 @@ fn h_section3() {
         h_assistant("", h_no_str(), h_calls1(h_call("c9", "patch", input3))), customs);
     let native_call: PoToolCall = h_call("c9", "patch", h_obj(h_fields1(h_f("input", h_str("raw")))));
     let native_entries: Vec<JsonField> = Vec::new();
-    native_entries.push(h_f("openai", h_obj(h_fields1(h_f("header", h_str("// @options: {\"timeout\":9}"))))));
-    native_call.native = Some(native_entries);
+    h_push_jsonfield(&native_entries, h_f("openai", h_obj(h_fields1(h_f("header", h_str("// @options: {\"timeout\":9}"))))));
+    native_call.native = po_pack_fields(&native_entries);
     let customs2: Vec<AfCustomEntry> = h_customs_of(h_tools1(h_freeform_tool()), h_strs1("text"));
     h_lower_custom("lm-assistant-custom-native",
         h_assistant("", h_no_str(), h_calls1(native_call)), customs2);
@@ -750,10 +764,11 @@ fn h_messages(label: string, with_marker: bool, message: PoMessage) {
     if result.raised {
         h_out(h_c(h_c(label_str, po_s(" raised ")), h_json(Json::Text(result.message))));
     } else {
-        h_out(h_c(h_c(label_str, po_s(" ok ")), po_i64_str(len(result.values))));
+        let result_values: Vec<Json> = po_unpack_json_list(result.values);
+        h_out(h_c(h_c(label_str, po_s(" ok ")), po_i64_str(len(result_values))));
         let i: i64 = 0;
-        while i < len(result.values) {
-            h_out(h_c(h_c(label_str, po_s(" item ")), h_json(po_clone(&result.values[i]))));
+        while i < len(result_values) {
+            h_out(h_c(h_c(label_str, po_s(" item ")), h_json(po_clone(&result_values[i]))));
             i = i + 1;
         }
     };
@@ -833,7 +848,7 @@ fn h_markers(label: string, request: PoRequest) {
     while i < len(markers.message_markers) {
         if i > 0 { out = h_c(out, po_s(",")); };
         out = h_c(out, po_i64_str(i));
-        out = h_c(out, h_c(po_s("="), h_opt_json(markers.message_markers[i])));
+        out = h_c(out, h_c(po_s("="), h_opt_json(po_unpack_opt_json(markers.message_markers[i]))));
         i = i + 1;
     }
     h_out(out);
@@ -841,7 +856,7 @@ fn h_markers(label: string, request: PoRequest) {
     i = 0;
     while i < len(markers.tool_markers) {
         if i > 0 { out2 = h_c(out2, po_s(",")); };
-        out2 = h_c(out2, h_opt_json(markers.tool_markers[i]));
+        out2 = h_c(out2, h_opt_json(po_unpack_opt_json(markers.tool_markers[i])));
         i = i + 1;
     }
     h_out(out2);
@@ -937,10 +952,10 @@ fn h_section4() {
     h_out(po_s("== cache placement/markers"));
     h_markers("cache-none", h_req(h_msgs2(h_msg(0, "sys"), h_msg(2, "hi"))));
     let messages: Vec<PoMessage> = Vec::new();
-    messages.push(h_msg(0, "sys"));
-    messages.push(h_msg(2, "hi"));
-    messages.push(h_assistant("a", h_no_str(), h_no_calls()));
-    messages.push(h_msg(2, "again"));
+    h_push_pomessage(&messages, h_msg(0, "sys"));
+    h_push_pomessage(&messages, h_msg(2, "hi"));
+    h_push_pomessage(&messages, h_assistant("a", h_no_str(), h_no_calls()));
+    h_push_pomessage(&messages, h_msg(2, "again"));
     let c1: PoRequest = h_req(messages);
     c1.tools = h_tools1(h_plain_tool());
     c1.cache_explicit = Some(po_explicit_all());
@@ -949,11 +964,11 @@ fn h_section4() {
     c2.tools = h_tools2(h_plain_tool(), h_freeform_tool());
     c2.cache_explicit = Some(po_explicit_all());
     let tool_hints: Vec<PoIntHint> = Vec::new();
-    tool_hints.push(PoIntHint { index: 0, hint: h_hint(Some(po_s("1h"))) });
+    h_push_pointhint(&tool_hints, PoIntHint { index: 0, hint: h_hint(Some(po_s("1h"))) });
     let system_hints: Vec<PoIntHint> = Vec::new();
-    system_hints.push(PoIntHint { index: 0, hint: h_hint(h_no_str()) });
+    h_push_pointhint(&system_hints, PoIntHint { index: 0, hint: h_hint(h_no_str()) });
     let message_hints: Vec<PoMsgHint> = Vec::new();
-    message_hints.push(PoMsgHint { index: 1, part: 0, hint: h_hint(Some(po_s("5m"))) });
+    h_push_pomsghint(&message_hints, PoMsgHint { index: 1, part: 0, hint: h_hint(Some(po_s("5m"))) });
     c2.cache_manual = PoManual {
         tool_hints: tool_hints, system_hints: system_hints,
         message_hints: message_hints,
@@ -988,13 +1003,13 @@ fn h_section4() {
     c7.tools = h_tools1(h_plain_tool());
     h_markers("cache-qwen", c7);
     let budget_messages: Vec<PoMessage> = Vec::new();
-    budget_messages.push(h_msg(0, "s1"));
-    budget_messages.push(h_msg(0, "s2"));
-    budget_messages.push(h_msg(2, "u1"));
-    budget_messages.push(h_assistant("a1", h_no_str(), h_no_calls()));
-    budget_messages.push(h_msg(2, "u2"));
-    budget_messages.push(h_assistant("a2", h_no_str(), h_no_calls()));
-    budget_messages.push(h_msg(2, "u3"));
+    h_push_pomessage(&budget_messages, h_msg(0, "s1"));
+    h_push_pomessage(&budget_messages, h_msg(0, "s2"));
+    h_push_pomessage(&budget_messages, h_msg(2, "u1"));
+    h_push_pomessage(&budget_messages, h_assistant("a1", h_no_str(), h_no_calls()));
+    h_push_pomessage(&budget_messages, h_msg(2, "u2"));
+    h_push_pomessage(&budget_messages, h_assistant("a2", h_no_str(), h_no_calls()));
+    h_push_pomessage(&budget_messages, h_msg(2, "u3"));
     let c8: PoRequest = h_req(budget_messages);
     c8.tools = h_tools3(h_plain_tool(), h_freeform_tool(), h_lark_tool());
     c8.cache = Some(h_policy_object(
@@ -1052,9 +1067,9 @@ fn h_section5() {
     r7.service_tier = Some(po_s("flex"));
     r7.verbosity = Some(po_s("low"));
     let metadata: Vec<JsonField> = Vec::new();
-    metadata.push(h_f("a", h_str("1")));
-    metadata.push(h_f("b", h_str("2")));
-    r7.metadata = Some(metadata);
+    h_push_jsonfield(&metadata, h_f("a", h_str("1")));
+    h_push_jsonfield(&metadata, h_f("b", h_str("2")));
+    r7.metadata = po_pack_fields(&metadata);
     r7.safety_identifier = Some(po_s("user-1"));
     r7.tools = h_tools1(h_plain_tool());
     r7.parallel_tool_calls = Some(false);
@@ -1196,8 +1211,8 @@ fn h_classify(label: string, script: PoPeScript, args: PoClassifyArgs) {
 fn h_section6() {
     h_out(po_s("== classify"));
     let headers: Vec<PoHeader> = Vec::new();
-    headers.push(PoHeader { name: po_s("X-Request-Id"), value: po_s("r1") });
-    headers.push(PoHeader { name: po_s("Retry-After"), value: po_s("2") });
+    h_push_poheader(&headers, PoHeader { name: po_s("X-Request-Id"), value: po_s("r1") });
+    h_push_poheader(&headers, PoHeader { name: po_s("Retry-After"), value: po_s("2") });
     h_classify("classify-full",
         PoPeScript { problem: po_s("rate-limit"), code: Some(po_s("rate_limit")), retry_after_ms: Some(1500) },
         PoClassifyArgs {
@@ -1225,7 +1240,7 @@ fn h_section6() {
     let framing: PoError = po_framing_error(po_s("SSE line exceeds 67108864 bytes"));
     h_out(h_c(po_s("framing-error "), h_err(&framing)));
     let headers2: Vec<PoHeader> = Vec::new();
-    headers2.push(PoHeader { name: po_s("Content-Type"), value: po_s("text/event-stream") });
+    h_push_poheader(&headers2, PoHeader { name: po_s("Content-Type"), value: po_s("text/event-stream") });
     let with_http: PoError = po_with_http(
         po_framing_error(po_s("bad frame")),
         po_s("https://api.openai.com/v1"), 502, &headers2);
@@ -1248,23 +1263,23 @@ fn h_section6() {
     h_usage_case("usage-null", Some(Json::Null));
     h_usage_case("usage-basic", Some(h_obj(h_fields3_usage())));
     let details_fields: Vec<JsonField> = Vec::new();
-    details_fields.push(h_f("prompt_tokens", h_int(100)));
-    details_fields.push(h_f("completion_tokens", h_int(20)));
-    details_fields.push(h_f("prompt_tokens_details", h_obj(h_fields2(
+    h_push_jsonfield(&details_fields, h_f("prompt_tokens", h_int(100)));
+    h_push_jsonfield(&details_fields, h_f("completion_tokens", h_int(20)));
+    h_push_jsonfield(&details_fields, h_f("prompt_tokens_details", h_obj(h_fields2(
         h_f("cached_tokens", h_int(30)), h_f("cache_write_tokens", h_int(10))))));
-    details_fields.push(h_f("completion_tokens_details", h_obj(h_fields1(
+    h_push_jsonfield(&details_fields, h_f("completion_tokens_details", h_obj(h_fields1(
         h_f("reasoning_tokens", h_int(5))))));
     h_usage_case("usage-details", Some(h_obj(details_fields)));
     let reasoning_fields: Vec<JsonField> = Vec::new();
-    reasoning_fields.push(h_f("prompt_tokens", h_int(100)));
-    reasoning_fields.push(h_f("completion_tokens", h_int(20)));
-    reasoning_fields.push(h_f("reasoning_tokens", h_int(5)));
-    reasoning_fields.push(h_f("total_tokens", h_int(125)));
+    h_push_jsonfield(&reasoning_fields, h_f("prompt_tokens", h_int(100)));
+    h_push_jsonfield(&reasoning_fields, h_f("completion_tokens", h_int(20)));
+    h_push_jsonfield(&reasoning_fields, h_f("reasoning_tokens", h_int(5)));
+    h_push_jsonfield(&reasoning_fields, h_f("total_tokens", h_int(125)));
     h_usage_case("usage-reasoning-in-total", Some(h_obj(reasoning_fields)));
     let fallback_fields: Vec<JsonField> = Vec::new();
-    fallback_fields.push(h_f("prompt_tokens", Json::Float(f64_to_bits(50.5))));
-    fallback_fields.push(h_f("prompt_cache_hit_tokens", h_int(10)));
-    fallback_fields.push(h_f("cache_created_input_tokens", h_int(4)));
+    h_push_jsonfield(&fallback_fields, h_f("prompt_tokens", Json::Float(f64_to_bits(50.5))));
+    h_push_jsonfield(&fallback_fields, h_f("prompt_cache_hit_tokens", h_int(10)));
+    h_push_jsonfield(&fallback_fields, h_f("cache_created_input_tokens", h_int(4)));
     h_usage_case("usage-fallbacks", Some(h_obj(fallback_fields)));
     h_usage_case("usage-cached-top", Some(h_obj(h_fields2(
         h_f("prompt_tokens", h_int(10)), h_f("cached_tokens", h_int(3))))));
@@ -1289,11 +1304,11 @@ fn h_section6() {
         h_f("reasoning_content", h_str("")), h_f("reasoning", h_str("fallback")))));
     h_reasoning("reasoning-none", h_obj(h_fields1(h_f("content", h_str("hi")))));
     let detail_items: Vec<Json> = Vec::new();
-    detail_items.push(h_obj(h_fields2(h_f("type", h_str("reasoning.text")), h_f("text", h_str("d1")))));
-    detail_items.push(h_obj(h_fields2(h_f("type", h_str("reasoning.summary")), h_f("summary", h_str("d2")))));
-    detail_items.push(h_obj(h_fields2(h_f("type", h_str("summary")), h_f("summary", h_str("d3")))));
-    detail_items.push(h_obj(h_fields2(h_f("type", h_str("other")), h_f("text", h_str("dx")))));
-    detail_items.push(h_obj(h_fields2(h_f("type", h_str("reasoning.text")), h_f("text", h_str("")))));
+    h_push_json(&detail_items, h_obj(h_fields2(h_f("type", h_str("reasoning.text")), h_f("text", h_str("d1")))));
+    h_push_json(&detail_items, h_obj(h_fields2(h_f("type", h_str("reasoning.summary")), h_f("summary", h_str("d2")))));
+    h_push_json(&detail_items, h_obj(h_fields2(h_f("type", h_str("summary")), h_f("summary", h_str("d3")))));
+    h_push_json(&detail_items, h_obj(h_fields2(h_f("type", h_str("other")), h_f("text", h_str("dx")))));
+    h_push_json(&detail_items, h_obj(h_fields2(h_f("type", h_str("reasoning.text")), h_f("text", h_str("")))));
     h_reasoning("reasoning-details", h_obj(h_fields2(
         h_f("reasoning_content", h_str("scalar")),
         h_f("reasoning_details", Json::Arr(detail_items)))));
@@ -1305,9 +1320,9 @@ fn h_section6() {
 
 fn h_fields3_usage() -> Vec<JsonField> {
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(h_f("prompt_tokens", h_int(100)));
-    fields.push(h_f("completion_tokens", h_int(20)));
-    fields.push(h_f("total_tokens", h_int(120)));
+    h_push_jsonfield(&fields, h_f("prompt_tokens", h_int(100)));
+    h_push_jsonfield(&fields, h_f("completion_tokens", h_int(20)));
+    h_push_jsonfield(&fields, h_f("total_tokens", h_int(120)));
     return fields;
 }
 
@@ -1358,25 +1373,25 @@ fn h_run_steps(label: string, require_finish_reason: bool, include_raw: bool, cu
 
 fn h_payloads1(a: string) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(po_s(a));
+    h_push_str(&out, po_s(a));
     return out;
 }
 
 fn h_payloads2(a: string, b: string) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(po_s(a)); out.push(po_s(b));
+    h_push_str(&out, po_s(a)); h_push_str(&out, po_s(b));
     return out;
 }
 
 fn h_payloads3(a: string, b: string, c: string) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(po_s(a)); out.push(po_s(b)); out.push(po_s(c));
+    h_push_str(&out, po_s(a)); h_push_str(&out, po_s(b)); h_push_str(&out, po_s(c));
     return out;
 }
 
 fn h_payloads4(a: string, b: string, c: string, d: string) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(po_s(a)); out.push(po_s(b)); out.push(po_s(c)); out.push(po_s(d));
+    h_push_str(&out, po_s(a)); h_push_str(&out, po_s(b)); h_push_str(&out, po_s(c)); h_push_str(&out, po_s(d));
     return out;
 }
 
@@ -1484,7 +1499,7 @@ fn h_section8() {
     h_sse("sse-multiline", po_s("data: {\"choices\":[{\"delta\":\ndata: {\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"));
     h_sse("sse-event-field", po_s("event: message\ndata: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\nid: 1\nretry: 100\ndata: [DONE]\n\n"));
     let bom_bytes: Vec<u8> = Vec::new();
-    bom_bytes.push(239); bom_bytes.push(187); bom_bytes.push(191);
+    h_push_u8(&bom_bytes, 239); h_push_u8(&bom_bytes, 187); h_push_u8(&bom_bytes, 191);
     h_sse("sse-bom", str_cat(str_from_vec(bom_bytes),
         po_s("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")));
     h_sse("sse-incomplete-tail", po_s("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]"));
@@ -1565,36 +1580,36 @@ fn h_section9a() {
 }
 fn h_section9a2() {
     let del_bytes: Vec<u8> = Vec::new();
-    del_bytes.push(97); del_bytes.push(127); del_bytes.push(98);
-    del_bytes.push(47); del_bytes.push(99);
+    h_push_u8(&del_bytes, 97); h_push_u8(&del_bytes, 127); h_push_u8(&del_bytes, 98);
+    h_push_u8(&del_bytes, 47); h_push_u8(&del_bytes, 99);
     h_xstr_bytes("xf-str-del", del_bytes);
     let utf_bytes: Vec<u8> = Vec::new();
-    utf_bytes.push(99); utf_bytes.push(97); utf_bytes.push(102);
-    utf_bytes.push(195); utf_bytes.push(169); utf_bytes.push(32);
-    utf_bytes.push(228); utf_bytes.push(184); utf_bytes.push(173);
+    h_push_u8(&utf_bytes, 99); h_push_u8(&utf_bytes, 97); h_push_u8(&utf_bytes, 102);
+    h_push_u8(&utf_bytes, 195); h_push_u8(&utf_bytes, 169); h_push_u8(&utf_bytes, 32);
+    h_push_u8(&utf_bytes, 228); h_push_u8(&utf_bytes, 184); h_push_u8(&utf_bytes, 173);
     h_xstr_bytes("xf-str-utf8", utf_bytes);
     h_xjson("xf-empty-obj", h_obj(Vec::new()));
     h_xjson("xf-empty-arr", Json::Arr(Vec::new()));
     let deep_inner: Vec<Json> = Vec::new();
-    deep_inner.push(h_obj(h_fields1(h_f("k", Json::Bool(false)))));
+    h_push_json(&deep_inner, h_obj(h_fields1(h_f("k", Json::Bool(false)))));
     let deep_mid: Vec<Json> = Vec::new();
-    deep_mid.push(Json::Arr(deep_inner));
+    h_push_json(&deep_mid, Json::Arr(deep_inner));
     let deep_outer: Vec<Json> = Vec::new();
-    deep_outer.push(Json::Arr(deep_mid));
+    h_push_json(&deep_outer, Json::Arr(deep_mid));
     h_xjson("xf-deep", Json::Arr(deep_outer));
 }
 fn h_xweird_a(fields: &Vec<JsonField>) {
-    fields.push(h_f("b", Json::Bool(true)));
+    h_push_jsonfield(&fields, h_f("b", Json::Bool(true)));
     let arr: Vec<Json> = Vec::new();
-    arr.push(h_int(1));
-    fields.push(h_f("a", Json::Arr(arr)));
-    fields.push(h_f("o", h_obj(h_fields1(h_f("x", h_int(2))))));
+    h_push_json(&arr, h_int(1));
+    h_push_jsonfield(&fields, h_f("a", Json::Arr(arr)));
+    h_push_jsonfield(&fields, h_f("o", h_obj(h_fields1(h_f("x", h_int(2))))));
 }
 fn h_xweird_b(fields: &Vec<JsonField>) {
-    fields.push(h_f("inf", Json::Float(f64_to_bits(1.0 / 0.0))));
-    fields.push(h_f("nan", Json::Float(f64_to_bits(0.0 / 0.0))));
-    fields.push(h_f("huge", Json::Float(f64_to_bits(1e30))));
-    fields.push(h_f("neghuge", Json::Float(f64_to_bits(-1e30))));
+    h_push_jsonfield(&fields, h_f("inf", Json::Float(f64_to_bits(1.0 / 0.0))));
+    h_push_jsonfield(&fields, h_f("nan", Json::Float(f64_to_bits(0.0 / 0.0))));
+    h_push_jsonfield(&fields, h_f("huge", Json::Float(f64_to_bits(1e30))));
+    h_push_jsonfield(&fields, h_f("neghuge", Json::Float(f64_to_bits(-1e30))));
 }
 fn h_xweird() -> Json {
     let fields: Vec<JsonField> = Vec::new();
@@ -1670,21 +1685,21 @@ fn h_xnh(label: string, entries: Option<Vec<JsonField>>) {
 fn h_section9d() {
     h_out(po_s("== x native_header edge"));
     let e1: Vec<JsonField> = Vec::new();
-    e1.push(h_f("a", h_str("x")));
-    e1.push(h_f("b", h_obj(h_fields1(h_f("header", h_str("h2"))))));
+    h_push_jsonfield(&e1, h_f("a", h_str("x")));
+    h_push_jsonfield(&e1, h_f("b", h_obj(h_fields1(h_f("header", h_str("h2"))))));
     h_xnh("xnh-second", Some(e1));
     let e2: Vec<JsonField> = Vec::new();
-    e2.push(h_f("a", h_obj(h_fields1(h_f("header", h_str(""))))));
+    h_push_jsonfield(&e2, h_f("a", h_obj(h_fields1(h_f("header", h_str(""))))));
     h_xnh("xnh-empty-header", Some(e2));
     h_section9d2();
 }
 fn h_section9d2() {
     let e3: Vec<JsonField> = Vec::new();
-    e3.push(h_f("a", h_obj(h_fields1(h_f("header", h_str("first"))))));
-    e3.push(h_f("b", h_obj(h_fields1(h_f("header", h_str("second"))))));
+    h_push_jsonfield(&e3, h_f("a", h_obj(h_fields1(h_f("header", h_str("first"))))));
+    h_push_jsonfield(&e3, h_f("b", h_obj(h_fields1(h_f("header", h_str("second"))))));
     h_xnh("xnh-first-wins", Some(e3));
     let e4: Vec<JsonField> = Vec::new();
-    e4.push(h_f("a", h_obj(h_fields1(h_f("header",
+    h_push_jsonfield(&e4, h_f("a", h_obj(h_fields1(h_f("header",
         h_obj(h_fields1(h_f("header", h_str("in")))))))));
     h_xnh("xnh-nested", Some(e4));
 }
@@ -1692,7 +1707,7 @@ fn h_xnative_tool() -> PoTool {
     let tool: PoTool = h_plain_tool();
     tool.name = po_s("hosted");
     tool.description = po_s("Hosted");
-    tool.native = Some(h_obj(h_fields1(h_f("openai",
+    tool.native = po_pack_json_v(h_obj(h_fields1(h_f("openai",
         h_obj(h_fields1(h_f("type", h_str("web_search"))))))));
     return tool;
 }
@@ -1775,18 +1790,18 @@ fn h_section9g() {
     h_out(h_c(po_s("xwrap-escaped "),
         h_json(Json::Text(po_wrap_system_update(po_s("&amp; &lt;x&gt;"))))));
     let wrap_bytes: Vec<u8> = Vec::new();
-    wrap_bytes.push(97); wrap_bytes.push(228); wrap_bytes.push(184);
-    wrap_bytes.push(173); wrap_bytes.push(98);
+    h_push_u8(&wrap_bytes, 97); h_push_u8(&wrap_bytes, 228); h_push_u8(&wrap_bytes, 184);
+    h_push_u8(&wrap_bytes, 173); h_push_u8(&wrap_bytes, 98);
     h_out(h_c(po_s("xwrap-utf8 "),
         h_json(Json::Text(po_wrap_system_update(str_from_vec(wrap_bytes))))));
 }
 fn h_xreasoning_parts() -> Vec<PoReasoningPart> {
     let parts: Vec<PoReasoningPart> = Vec::new();
     let no_native: Option<Vec<JsonField>> = None;
-    parts.push(PoReasoningPart { text: po_s("part1"), native: no_native });
+    h_push_poreasoningpart(&parts, PoReasoningPart { text: po_s("part1"), native: po_pack_opt_fields(&no_native) });
     let entries: Vec<JsonField> = Vec::new();
-    entries.push(h_f("openai", h_obj(Vec::new())));
-    parts.push(PoReasoningPart { text: po_s("part2"), native: Some(entries) });
+    h_push_jsonfield(&entries, h_f("openai", h_obj(Vec::new())));
+    h_push_poreasoningpart(&parts, PoReasoningPart { text: po_s("part2"), native: po_pack_fields(&entries) });
     return parts;
 }
 fn h_xassistant_parts() -> PoMessage {
@@ -1813,7 +1828,7 @@ fn h_section10a() {
     h_lower("xlm-call-null-input", h_assistant("", h_no_str(),
         h_calls1(h_call("c1", "search", Json::Null))));
     let arr: Vec<Json> = Vec::new();
-    arr.push(h_int(1));
+    h_push_json(&arr, h_int(1));
     h_lower("xlm-call-array-input", h_assistant("", h_no_str(),
         h_calls1(h_call("c1", "search", Json::Arr(arr)))));
     let customs: Vec<AfCustomEntry> = h_customs_of(h_tools1(h_freeform_tool()), h_strs1("text"));
@@ -1876,10 +1891,11 @@ fn h_xmessages(label: string, with_marker: bool, message: PoMessage) {
     if result.raised {
         h_out(h_c(h_c(label_str, po_s(" raised ")), h_json(Json::Text(result.message))));
     } else {
-        h_out(h_c(h_c(label_str, po_s(" ok ")), po_i64_str(len(result.values))));
+        let result_values: Vec<Json> = po_unpack_json_list(result.values);
+        h_out(h_c(h_c(label_str, po_s(" ok ")), po_i64_str(len(result_values))));
         let i: i64 = 0;
-        while i < len(result.values) {
-            h_out(h_c(h_c(label_str, po_s(" item ")), h_json(po_clone(&result.values[i]))));
+        while i < len(result_values) {
+            h_out(h_c(h_c(label_str, po_s(" item ")), h_json(po_clone(&result_values[i]))));
             i = i + 1;
         }
     };
@@ -1941,7 +1957,7 @@ fn h_section11b() {
     h_explicit("xexp-override-none", r1);
     let r2: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
     let targets: Vec<Str> = Vec::new();
-    targets.push(po_s("tools"));
+    h_push_str(&targets, po_s("tools"));
     r2.cache_explicit = Some(PoExplicit {
         kind: 2, targets: targets, max_breakpoints: Some(1) });
     h_explicit("xexp-override-targets", r2);
@@ -2024,12 +2040,12 @@ fn h_section11f() {
     h_xset_explicit_all(&c1);
     c1.tools = h_tools1(h_plain_tool());
     let tool_hints: Vec<PoIntHint> = Vec::new();
-    tool_hints.push(PoIntHint { index: 5, hint: h_hint(Some(po_s("1h"))) });
+    h_push_pointhint(&tool_hints, PoIntHint { index: 5, hint: h_hint(Some(po_s("1h"))) });
     let system_hints: Vec<PoIntHint> = Vec::new();
-    system_hints.push(PoIntHint { index: 3, hint: h_hint(h_no_str()) });
+    h_push_pointhint(&system_hints, PoIntHint { index: 3, hint: h_hint(h_no_str()) });
     let message_hints: Vec<PoMsgHint> = Vec::new();
-    message_hints.push(PoMsgHint { index: 9, part: 0, hint: h_hint(h_no_str()) });
-    message_hints.push(PoMsgHint { index: 1, part: 7, hint: h_hint(h_no_str()) });
+    h_push_pomsghint(&message_hints, PoMsgHint { index: 9, part: 0, hint: h_hint(h_no_str()) });
+    h_push_pomsghint(&message_hints, PoMsgHint { index: 1, part: 7, hint: h_hint(h_no_str()) });
     c1.cache_manual = PoManual {
         tool_hints: tool_hints, system_hints: system_hints,
         message_hints: message_hints };
@@ -2040,8 +2056,8 @@ fn h_section11f2() {
     let c2: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
     h_xset_explicit_all(&c2);
     let dup_hints: Vec<PoMsgHint> = Vec::new();
-    dup_hints.push(PoMsgHint { index: 0, part: 0, hint: h_hint(Some(po_s("first"))) });
-    dup_hints.push(PoMsgHint { index: 0, part: 0, hint: h_hint(Some(po_s("second"))) });
+    h_push_pomsghint(&dup_hints, PoMsgHint { index: 0, part: 0, hint: h_hint(Some(po_s("first"))) });
+    h_push_pomsghint(&dup_hints, PoMsgHint { index: 0, part: 0, hint: h_hint(Some(po_s("second"))) });
     c2.cache_manual = PoManual {
         tool_hints: Vec::new(), system_hints: Vec::new(),
         message_hints: dup_hints };
@@ -2052,8 +2068,8 @@ fn h_section11g() {
         h_assistant("a", Some(po_s("r")), h_no_calls())));
     h_xset_explicit_all(&c1);
     let hints: Vec<PoMsgHint> = Vec::new();
-    hints.push(PoMsgHint { index: 0, part: 0, hint: h_hint(Some(po_s("reason"))) });
-    hints.push(PoMsgHint { index: 0, part: 1, hint: h_hint(Some(po_s("text"))) });
+    h_push_pomsghint(&hints, PoMsgHint { index: 0, part: 0, hint: h_hint(Some(po_s("reason"))) });
+    h_push_pomsghint(&hints, PoMsgHint { index: 0, part: 1, hint: h_hint(Some(po_s("text"))) });
     c1.cache_manual = PoManual {
         tool_hints: Vec::new(), system_hints: Vec::new(),
         message_hints: hints };
@@ -2068,15 +2084,15 @@ fn h_section11g2() {
 }
 fn h_xtargets() -> Vec<Str> {
     let targets: Vec<Str> = Vec::new();
-    targets.push(po_s("system")); targets.push(po_s("messages"));
-    targets.push(po_s("tools"));
+    h_push_str(&targets, po_s("system")); h_push_str(&targets, po_s("messages"));
+    h_push_str(&targets, po_s("tools"));
     return targets;
 }
 fn h_section11h() {
     let c1: PoRequest = h_req(h_msgs2(h_msg(0, "sys"), h_msg(2, "hi")));
     c1.tools = h_tools2(h_plain_tool(), h_freeform_tool());
     let t1: Vec<Str> = Vec::new();
-    t1.push(po_s("tools"));
+    h_push_str(&t1, po_s("tools"));
     c1.cache_explicit = Some(PoExplicit {
         kind: 2, targets: t1, max_breakpoints: h_no_i64() });
     h_markers("xcache-targets-tools-only", c1);
@@ -2118,7 +2134,8 @@ fn h_section11i() {
     r3.stop = Some(Vec::new());
     h_body("xbody-stop-empty", r3);
     let r4: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
-    r4.metadata = Some(Vec::new());
+    let empty_metadata: Vec<JsonField> = Vec::new();
+    r4.metadata = po_pack_fields(&empty_metadata);
     h_body("xbody-metadata-empty", r4);
 }
 fn h_section11j() {
@@ -2188,7 +2205,7 @@ fn h_section11m() {
     let message: PoMessage = h_assistant("a", h_no_str(), h_no_calls());
     let parts: Vec<PoReasoningPart> = Vec::new();
     let no_native: Option<Vec<JsonField>> = None;
-    parts.push(PoReasoningPart { text: po_s("p1"), native: no_native });
+    h_push_poreasoningpart(&parts, PoReasoningPart { text: po_s("p1"), native: po_pack_opt_fields(&no_native) });
     message.reasoning_parts = parts;
     h_body("xbody-reasoning-parts", h_req(h_msgs1(message)));
     let r1: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
@@ -2217,7 +2234,7 @@ fn h_section12a() {
         problem: po_s("server"), code: h_no_str(), retry_after_ms: Some(250) };
     let args1: PoClassifyArgs = h_xclassify_args("m");
     let headers1: Vec<PoHeader> = Vec::new();
-    headers1.push(PoHeader { name: po_s("X-A"), value: po_s("1") });
+    h_push_poheader(&headers1, PoHeader { name: po_s("X-A"), value: po_s("1") });
     args1.headers = Some(headers1);
     args1.url = Some(po_s("https://x"));
     args1.cause = Some(po_s("c1"));
@@ -2237,7 +2254,7 @@ fn h_section12a2() {
     let args: PoClassifyArgs = h_xclassify_args("m");
     args.status = Some(429);
     let headers: Vec<PoHeader> = Vec::new();
-    headers.push(PoHeader { name: po_s("Retry-After"), value: po_s("9") });
+    h_push_poheader(&headers, PoHeader { name: po_s("Retry-After"), value: po_s("9") });
     args.headers = Some(headers);
     args.retry_after_ms = Some(9000);
     h_classify("xclassify-script-code", script, args);
@@ -2247,7 +2264,7 @@ fn h_section12a2() {
     bad.body = Some(po_s("rawbody"));
     bad.cause = Some(po_s("decode"));
     let headers2: Vec<PoHeader> = Vec::new();
-    headers2.push(PoHeader { name: po_s("X-B"), value: po_s("2") });
+    h_push_poheader(&headers2, PoHeader { name: po_s("X-B"), value: po_s("2") });
     let with_http: PoError = po_with_http(bad, po_s("https://x"), 502, &headers2);
     h_out(h_c(po_s("xwith-http-preserves "), h_err(&with_http)));
 }
@@ -2271,15 +2288,15 @@ fn h_section12b() {
     h_xfinish_reason("content-filter");
 }
 fn h_xusage_fields_b(fields: &Vec<JsonField>) {
-    fields.push(h_f("cache_created_input_tokens", h_int(4)));
-    fields.push(h_f("completion_tokens_details", h_int(3)));
-    fields.push(h_f("reasoning_tokens", h_int(6)));
+    h_push_jsonfield(&fields, h_f("cache_created_input_tokens", h_int(4)));
+    h_push_jsonfield(&fields, h_f("completion_tokens_details", h_int(3)));
+    h_push_jsonfield(&fields, h_f("reasoning_tokens", h_int(6)));
 }
 fn h_xusage_fields() -> Vec<JsonField> {
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(h_f("prompt_tokens", h_int(100)));
-    fields.push(h_f("prompt_tokens_details", h_str("x")));
-    fields.push(h_f("prompt_cache_hit_tokens", h_int(10)));
+    h_push_jsonfield(&fields, h_f("prompt_tokens", h_int(100)));
+    h_push_jsonfield(&fields, h_f("prompt_tokens_details", h_str("x")));
+    h_push_jsonfield(&fields, h_f("prompt_cache_hit_tokens", h_int(10)));
     h_xusage_fields_b(&fields);
     return fields;
 }
@@ -2291,15 +2308,15 @@ fn h_section12c() {
     h_usage_case("xusage-details-nonobj", Some(h_obj(h_xusage_fields())));
 }
 fn h_xusage_fallback_b(fields: &Vec<JsonField>) {
-    fields.push(h_f("completion_tokens_details", h_obj(Vec::new())));
-    fields.push(h_f("reasoning_tokens", h_int(6)));
+    h_push_jsonfield(&fields, h_f("completion_tokens_details", h_obj(Vec::new())));
+    h_push_jsonfield(&fields, h_f("reasoning_tokens", h_int(6)));
 }
 fn h_xusage_fallback_fields() -> Vec<JsonField> {
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(h_f("prompt_tokens", h_int(100)));
-    fields.push(h_f("prompt_tokens_details",
+    h_push_jsonfield(&fields, h_f("prompt_tokens", h_int(100)));
+    h_push_jsonfield(&fields, h_f("prompt_tokens_details",
         h_obj(h_fields1(h_f("other", h_int(1))))));
-    fields.push(h_f("prompt_cache_hit_tokens", h_int(10)));
+    h_push_jsonfield(&fields, h_f("prompt_cache_hit_tokens", h_int(10)));
     h_xusage_fallback_b(&fields);
     return fields;
 }
@@ -2309,10 +2326,10 @@ fn h_section12d() {
 }
 fn h_section12d1() {
     let fields2: Vec<JsonField> = Vec::new();
-    fields2.push(h_f("prompt_tokens", h_int(100)));
-    fields2.push(h_f("completion_tokens", h_int(20)));
-    fields2.push(h_f("reasoning_tokens", h_int(5)));
-    fields2.push(h_f("total_tokens", h_int(120)));
+    h_push_jsonfield(&fields2, h_f("prompt_tokens", h_int(100)));
+    h_push_jsonfield(&fields2, h_f("completion_tokens", h_int(20)));
+    h_push_jsonfield(&fields2, h_f("reasoning_tokens", h_int(5)));
+    h_push_jsonfield(&fields2, h_f("total_tokens", h_int(120)));
     h_usage_case("xusage-total-mismatch", Some(h_obj(fields2)));
     h_section12d2();
 }
@@ -2325,9 +2342,9 @@ fn h_section12d2() {
 }
 fn h_section12e() {
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(h_f("prompt_tokens", h_int(-10)));
-    fields.push(h_f("completion_tokens", h_int(-2)));
-    fields.push(h_f("cached_tokens", h_int(3)));
+    h_push_jsonfield(&fields, h_f("prompt_tokens", h_int(-10)));
+    h_push_jsonfield(&fields, h_f("completion_tokens", h_int(-2)));
+    h_push_jsonfield(&fields, h_f("cached_tokens", h_int(3)));
     h_usage_case("xusage-negative", Some(h_obj(fields)));
     h_usage_case("xusage-cost-zero", Some(h_obj(h_fields1(
         h_f("cost", Json::Float(f64_to_bits(0.0)))))));
@@ -2353,13 +2370,13 @@ fn h_section12g() {
     h_out(po_s("== x reasoning edge"));
     h_reasoning("xreasoning-nonobj", h_str("x"));
     let items: Vec<Json> = Vec::new();
-    items.push(h_str("junk"));
-    items.push(h_obj(h_fields1(h_f("text", h_str("notype")))));
-    items.push(h_obj(h_fields2(h_f("type", h_str("reasoning.text")),
+    h_push_json(&items, h_str("junk"));
+    h_push_json(&items, h_obj(h_fields1(h_f("text", h_str("notype")))));
+    h_push_json(&items, h_obj(h_fields2(h_f("type", h_str("reasoning.text")),
         h_f("text", h_int(3)))));
-    items.push(h_obj(h_fields2(h_f("type", h_str("reasoning.summary")),
+    h_push_json(&items, h_obj(h_fields2(h_f("type", h_str("reasoning.summary")),
         h_f("summary", h_str("")))));
-    items.push(h_obj(h_fields2(h_f("type", h_str("summary")),
+    h_push_json(&items, h_obj(h_fields2(h_f("type", h_str("summary")),
         h_f("summary", h_str("bare")))));
     h_xreasoning_items(items);
 }
@@ -2369,9 +2386,9 @@ fn h_xreasoning_items(items: Vec<Json>) {
 }
 fn h_section12h() {
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(h_f("reasoning_content", h_str("")));
-    fields.push(h_f("reasoning", h_str("")));
-    fields.push(h_f("reasoning_text", h_str("")));
+    h_push_jsonfield(&fields, h_f("reasoning_content", h_str("")));
+    h_push_jsonfield(&fields, h_f("reasoning", h_str("")));
+    h_push_jsonfield(&fields, h_f("reasoning_text", h_str("")));
     h_reasoning("xreasoning-all-empty", h_obj(fields));
     h_reasoning("xreasoning-nonstring", h_obj(h_fields2(
         h_f("reasoning_content", h_int(3)),
@@ -2379,8 +2396,8 @@ fn h_section12h() {
 }
 fn h_payloads5(a: string, b: string, c: string, d: string, e: string) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(po_s(a)); out.push(po_s(b)); out.push(po_s(c));
-    out.push(po_s(d)); out.push(po_s(e));
+    h_push_str(&out, po_s(a)); h_push_str(&out, po_s(b)); h_push_str(&out, po_s(c));
+    h_push_str(&out, po_s(d)); h_push_str(&out, po_s(e));
     return out;
 }
 fn h_xsteps_key(label: string, metadata_key: string,

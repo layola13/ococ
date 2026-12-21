@@ -10,8 +10,15 @@
 # AD12 coverage expansion: oracle 548 -> 1224 lines (json/media/
 # lower/detect/cache/body/classify/usage/reasoning/stream/sse
 # edges), JS leg verified 1224/1224 0 diff locally (node
-# --jitless). fn-size census 41 over 5000, peak h_section4
-# 103962 (pre-existing), so build-js/native raise to 110000.
+# --jitless). P2 face8 volume convergence: shared po_push_*/
+# h_push_* helpers (~519 sites), lossless packed-Str slimming
+# of Json aggregate fields (PoTool input_schema/native,
+# PoToolCall input/native, PoPart/PoReasoningPart native,
+# PoEvent input/native, PoRequest metadata, PoJsonResult
+# value, PoJsonListResult values, PoMarkers), mechanical
+# splitting; dump-sa 1459637 -> 742102 lines (-49.2%),
+# fn-size over5000 41 -> 0 peak 4851, no raise (110000 ->
+# 5000).
 # WIP: native build-asm not yet run locally (bear SA rerun by
 # xiaomao); this script must not be read as native PASS.
 # ORACLE_ONLY=1 stops after the oracle leg; SKIP_NATIVE=1 stops
@@ -103,7 +110,7 @@ cp "$EVIDENCE/provider_openai_unit.sa" "$WORK/unit.sa"
 step "unit lines: $(wc -l < "$EVIDENCE/provider_openai_unit.sa")"
 step "JS leg (dump-sa -> build-js -> node)"
 export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
-(ulimit -s unlimited; timeout 300 "$SA" --fn-size-error 110000 \
+(ulimit -s unlimited; timeout 300 "$SA" --fn-size-error 5000 \
   build-js "$EVIDENCE/provider_openai_unit.sa" \
   -o "$EVIDENCE/provider_openai_harness.mjs") \
   2> "$EVIDENCE/provider_openai_buildjs.err" \
@@ -143,13 +150,13 @@ PYEOF
 rkey=$(sha256sum "$WORK/runtime.sa" | cut -c1-16)
 if [ ! -f "$EVIDENCE/runtime_${rkey}.o" ]; then
   step "build runtime $rkey"
-  timeout 180 "$SA" --fn-size-error 110000 build-asm "$WORK/runtime.sa" --runtime -o "$WORK/runtime.s" 2> "$EVIDENCE/runtime_${rkey}.err" \
+  timeout 180 "$SA" --fn-size-error 5000 build-asm "$WORK/runtime.sa" --runtime -o "$WORK/runtime.s" 2> "$EVIDENCE/runtime_${rkey}.err" \
     && sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2000000000/' "$WORK/runtime.s" \
     && as -o "$EVIDENCE/runtime_${rkey}.o" "$WORK/runtime.s" \
     || { echo "RUNTIME BUILD FAILED"; tail -5 "$EVIDENCE/runtime_${rkey}.err"; exit 1; }
 fi
 step "build-asm --object"
-timeout 300 "$SA" --fn-size-error 110000 build-asm "$WORK/unit.sa" --object -o "$WORK/unit.s" 2> "$EVIDENCE/provider_openai_build.err" \
+timeout 300 "$SA" --fn-size-error 5000 build-asm "$WORK/unit.sa" --object -o "$WORK/unit.s" 2> "$EVIDENCE/provider_openai_build.err" \
   || { echo "BUILD FAILED"; tail -8 "$EVIDENCE/provider_openai_build.err"; exit 1; }
 as -o "$WORK/unit.o" "$WORK/unit.s" && ld -o "$WORK/unit.bin" "$WORK/unit.o" "$EVIDENCE/runtime_${rkey}.o" \
   || { echo "LINK FAILED"; exit 1; }

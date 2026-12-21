@@ -5728,3 +5728,35 @@ oracle, A0 in JS; not introduced or fixed by this face,
 native leg will tell whether it is JS-only). Native leg
 not run locally (no bear SA build); pending xiaomao's
 rerun. WIP, not PASS.
+
+## P2-provider_openai-1. provider_openai volume convergence (face8)
+
+Fourth in the face6 dump-sa ranking (acp skipped, Kit's).
+Same method as message/protocol/models_catalog/tui_message
+faces, semantics intended unchanged. (1) Shared push
+helpers po_push_*/h_push_* (Vec push + element-copy
+expansion once per element type, 519 sites in src +
+harness). (2) Representation slimming: Json aggregate
+fields become losslessly packed Str (po_pack_*/po_unpack_*,
+length-prefixed codec preserving duplicate keys and Json
+Float bit patterns; blank = None / empty list):
+PoTool.input_schema/native, PoToolCall.input/native,
+PoPart.native, PoReasoningPart.native, PoEvent.input/
+native, PoRequest.metadata, PoJsonResult.value,
+PoJsonListResult.values, PoCloseInfo.native, PoMarkers
+message/tool markers (Vec<Str>). Pack/unpack at the
+boundary only. (3) Mechanical splitting (po_marker_hint,
+po_text_part/po_content_part_or_text/po_content_is_arr,
+po_body_tool_choice/po_body_tail/po_body_tail2,
+po_invalid_event/po_step_dispatch, po_first_choice/
+po_delta_of/po_tool_calls_of) to fn-size <=5000. Volume
+A/B (whole unit dump-sa, paired local baseline at
+6785952): before 1459637 lines / 54544903 B, after
+742102 lines / 27362365 B (-49.2% lines, -49.8% bytes).
+Fn-size over-5000 41 -> 0, peak 4851 (af_decode_line,
+imported), runner --fn-size-error 110000 -> 5000, no
+raise. Oracle 1224 lines byte-identical x2 sha 10eabb4c
+(unchanged). JS node --jitless at --fn-size-error 5000:
+1224/1224 lines, 0 diff vs oracle, byte-identical to the
+pre-change JS output. Native leg not run locally (no
+bear SA build); pending xiaomao's rerun. WIP, not PASS.
