@@ -43,6 +43,17 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../json/src/json.sla"
 
+// P2 face35: shared push helpers (volume convergence).
+fn ss_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn ss_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn ss_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn ss_push_owner(v: &Vec<SsOwner>, x: SsOwner) { v.push(x); }
+fn ss_push_optlocation(v: &Vec<Option<SsLocation>>, x: Option<SsLocation>) { v.push(x); }
+fn ss_push_sub(v: &Vec<SsSub>, x: SsSub) { v.push(x); }
+fn ss_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn ss_push_pair(v: &Vec<SsPair>, x: SsPair) { v.push(x); }
+
+
 fn ss_s(s: string) -> Str {
     return str_from_string(s);
 }
@@ -54,14 +65,14 @@ fn ss_i64_str(v: i64) -> Str {
     if neg { n = 0 - v; };
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits.push((48 + (n % 10)) as u8);
+        ss_push_u8(&digits, (48 + (n % 10)) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { ss_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        ss_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -73,13 +84,13 @@ fn ss_hex_str(v: i64) -> Str {
     let digits: Vec<u8> = Vec::new();
     let n: i64 = v;
     while n > 0 {
-        digits.push(str_byte(hex, (n % 16) as u64) as u8);
+        ss_push_u8(&digits, str_byte(hex, (n % 16) as u64) as u8);
         n = n / 16;
     }
     let out: Vec<u8> = Vec::new();
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        ss_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -99,7 +110,7 @@ fn ss_lower(s: Str) -> Str {
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
-        if b >= 65 && b <= 90 { out.push((b + 32) as u8); } else { out.push(b as u8); };
+        if b >= 65 && b <= 90 { ss_push_u8(&out, (b + 32) as u8); } else { ss_push_u8(&out, b as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -174,17 +185,17 @@ fn ss_random_uuid(gen: SsGen) -> SsGenStr {
     let i: i64 = 0;
     while i < 36 {
         if i == 8 || i == 13 || i == 18 || i == 23 {
-            out.push(45 as u8);
+            ss_push_u8(&out, 45 as u8);
         } else if i == 14 {
-            out.push(52 as u8);
+            ss_push_u8(&out, 52 as u8);
         } else if i == 19 {
             let d: SsGenI64 = ss_draw(g, 4);
             g = d.gen;
-            out.push(str_byte(hex, (8 + d.value) as u64) as u8);
+            ss_push_u8(&out, str_byte(hex, (8 + d.value) as u64) as u8);
         } else {
             let d: SsGenI64 = ss_draw(g, 16);
             g = d.gen;
-            out.push(str_byte(hex, d.value as u64) as u8);
+            ss_push_u8(&out, str_byte(hex, d.value as u64) as u8);
         };
         i = i + 1;
     }
@@ -236,129 +247,129 @@ fn ss_error_to_string(e: &SsError) -> Str {
 // ---- Protocol.is_event_type mirror ----
 
 fn ss_types_chunk1(v: Vec<Str>) -> Vec<Str> {
-    v.push(ss_s("session.created"));
-    v.push(ss_s("session.agent.selected"));
-    v.push(ss_s("session.model.selected"));
-    v.push(ss_s("session.moved"));
-    v.push(ss_s("session.renamed"));
-    v.push(ss_s("session.metadata.updated"));
-    v.push(ss_s("session.permissions"));
-    v.push(ss_s("session.viewed"));
-    v.push(ss_s("session.archived"));
-    v.push(ss_s("session.unarchived"));
-    v.push(ss_s("session.message.content.updated"));
-    v.push(ss_s("session.usage.recorded"));
-    v.push(ss_s("session.usage.updated"));
-    v.push(ss_s("session.deleted"));
-    v.push(ss_s("session.forked"));
-    v.push(ss_s("session.inbox.delivered"));
-    v.push(ss_s("session.inbox.enqueued"));
-    v.push(ss_s("session.inbox.cancelled"));
-    v.push(ss_s("session.inbox.delivery.changed"));
-    v.push(ss_s("session.execution.started"));
-    v.push(ss_s("session.execution.succeeded"));
-    v.push(ss_s("session.execution.failed"));
-    v.push(ss_s("session.execution.interrupted"));
-    v.push(ss_s("session.instructions.updated"));
-    v.push(ss_s("session.synthetic"));
-    v.push(ss_s("session.skill.activated"));
-    v.push(ss_s("session.shell.started"));
-    v.push(ss_s("session.shell.ended"));
+    ss_push_str(&v, ss_s("session.created"));
+    ss_push_str(&v, ss_s("session.agent.selected"));
+    ss_push_str(&v, ss_s("session.model.selected"));
+    ss_push_str(&v, ss_s("session.moved"));
+    ss_push_str(&v, ss_s("session.renamed"));
+    ss_push_str(&v, ss_s("session.metadata.updated"));
+    ss_push_str(&v, ss_s("session.permissions"));
+    ss_push_str(&v, ss_s("session.viewed"));
+    ss_push_str(&v, ss_s("session.archived"));
+    ss_push_str(&v, ss_s("session.unarchived"));
+    ss_push_str(&v, ss_s("session.message.content.updated"));
+    ss_push_str(&v, ss_s("session.usage.recorded"));
+    ss_push_str(&v, ss_s("session.usage.updated"));
+    ss_push_str(&v, ss_s("session.deleted"));
+    ss_push_str(&v, ss_s("session.forked"));
+    ss_push_str(&v, ss_s("session.inbox.delivered"));
+    ss_push_str(&v, ss_s("session.inbox.enqueued"));
+    ss_push_str(&v, ss_s("session.inbox.cancelled"));
+    ss_push_str(&v, ss_s("session.inbox.delivery.changed"));
+    ss_push_str(&v, ss_s("session.execution.started"));
+    ss_push_str(&v, ss_s("session.execution.succeeded"));
+    ss_push_str(&v, ss_s("session.execution.failed"));
+    ss_push_str(&v, ss_s("session.execution.interrupted"));
+    ss_push_str(&v, ss_s("session.instructions.updated"));
+    ss_push_str(&v, ss_s("session.synthetic"));
+    ss_push_str(&v, ss_s("session.skill.activated"));
+    ss_push_str(&v, ss_s("session.shell.started"));
+    ss_push_str(&v, ss_s("session.shell.ended"));
     return v;
 }
 
 fn ss_types_chunk2(v: Vec<Str>) -> Vec<Str> {
-    v.push(ss_s("session.step.started"));
-    v.push(ss_s("session.step.first-token"));
-    v.push(ss_s("session.step.streamed"));
-    v.push(ss_s("session.step.ended"));
-    v.push(ss_s("session.step.failed"));
-    v.push(ss_s("session.text.started"));
-    v.push(ss_s("session.text.delta"));
-    v.push(ss_s("session.text.ended"));
-    v.push(ss_s("session.reasoning.started"));
-    v.push(ss_s("session.reasoning.delta"));
-    v.push(ss_s("session.reasoning.ended"));
-    v.push(ss_s("session.tool.input.started"));
-    v.push(ss_s("session.tool.input.delta"));
-    v.push(ss_s("session.tool.input.ended"));
-    v.push(ss_s("session.tool.called"));
-    v.push(ss_s("session.tool.durable"));
-    v.push(ss_s("session.tool.progress"));
-    v.push(ss_s("session.tool.success"));
-    v.push(ss_s("session.tool.failed"));
-    v.push(ss_s("session.retry.scheduled"));
-    v.push(ss_s("session.compaction.started"));
-    v.push(ss_s("session.compaction.delta"));
-    v.push(ss_s("session.compaction.ended"));
-    v.push(ss_s("session.compaction.failed"));
-    v.push(ss_s("session.revert.staged"));
-    v.push(ss_s("session.revert.cleared"));
-    v.push(ss_s("session.revert.committed"));
-    v.push(ss_s("server.connected"));
+    ss_push_str(&v, ss_s("session.step.started"));
+    ss_push_str(&v, ss_s("session.step.first-token"));
+    ss_push_str(&v, ss_s("session.step.streamed"));
+    ss_push_str(&v, ss_s("session.step.ended"));
+    ss_push_str(&v, ss_s("session.step.failed"));
+    ss_push_str(&v, ss_s("session.text.started"));
+    ss_push_str(&v, ss_s("session.text.delta"));
+    ss_push_str(&v, ss_s("session.text.ended"));
+    ss_push_str(&v, ss_s("session.reasoning.started"));
+    ss_push_str(&v, ss_s("session.reasoning.delta"));
+    ss_push_str(&v, ss_s("session.reasoning.ended"));
+    ss_push_str(&v, ss_s("session.tool.input.started"));
+    ss_push_str(&v, ss_s("session.tool.input.delta"));
+    ss_push_str(&v, ss_s("session.tool.input.ended"));
+    ss_push_str(&v, ss_s("session.tool.called"));
+    ss_push_str(&v, ss_s("session.tool.durable"));
+    ss_push_str(&v, ss_s("session.tool.progress"));
+    ss_push_str(&v, ss_s("session.tool.success"));
+    ss_push_str(&v, ss_s("session.tool.failed"));
+    ss_push_str(&v, ss_s("session.retry.scheduled"));
+    ss_push_str(&v, ss_s("session.compaction.started"));
+    ss_push_str(&v, ss_s("session.compaction.delta"));
+    ss_push_str(&v, ss_s("session.compaction.ended"));
+    ss_push_str(&v, ss_s("session.compaction.failed"));
+    ss_push_str(&v, ss_s("session.revert.staged"));
+    ss_push_str(&v, ss_s("session.revert.cleared"));
+    ss_push_str(&v, ss_s("session.revert.committed"));
+    ss_push_str(&v, ss_s("server.connected"));
     return v;
 }
 
 fn ss_types_chunk3(v: Vec<Str>) -> Vec<Str> {
-    v.push(ss_s("session.status"));
-    v.push(ss_s("session.idle"));
-    v.push(ss_s("permission.asked"));
-    v.push(ss_s("permission.replied"));
-    v.push(ss_s("form.created"));
-    v.push(ss_s("form.replied"));
-    v.push(ss_s("form.cancelled"));
-    v.push(ss_s("model.updated"));
-    v.push(ss_s("provider.updated"));
-    v.push(ss_s("agent.updated"));
-    v.push(ss_s("config.updated"));
-    v.push(ss_s("project.updated"));
-    v.push(ss_s("command.updated"));
-    v.push(ss_s("skill.updated"));
-    v.push(ss_s("plugin.updated"));
-    v.push(ss_s("filesystem.changed"));
-    v.push(ss_s("pty.created"));
-    v.push(ss_s("pty.updated"));
-    v.push(ss_s("pty.exited"));
-    v.push(ss_s("pty.deleted"));
-    v.push(ss_s("persistent-pty.added"));
-    v.push(ss_s("persistent-pty.removed"));
-    v.push(ss_s("persistent-pty.updated"));
-    v.push(ss_s("shell.created"));
-    v.push(ss_s("shell.exited"));
-    v.push(ss_s("shell.deleted"));
-    v.push(ss_s("credential.updated"));
-    v.push(ss_s("credential.switched"));
+    ss_push_str(&v, ss_s("session.status"));
+    ss_push_str(&v, ss_s("session.idle"));
+    ss_push_str(&v, ss_s("permission.asked"));
+    ss_push_str(&v, ss_s("permission.replied"));
+    ss_push_str(&v, ss_s("form.created"));
+    ss_push_str(&v, ss_s("form.replied"));
+    ss_push_str(&v, ss_s("form.cancelled"));
+    ss_push_str(&v, ss_s("model.updated"));
+    ss_push_str(&v, ss_s("provider.updated"));
+    ss_push_str(&v, ss_s("agent.updated"));
+    ss_push_str(&v, ss_s("config.updated"));
+    ss_push_str(&v, ss_s("project.updated"));
+    ss_push_str(&v, ss_s("command.updated"));
+    ss_push_str(&v, ss_s("skill.updated"));
+    ss_push_str(&v, ss_s("plugin.updated"));
+    ss_push_str(&v, ss_s("filesystem.changed"));
+    ss_push_str(&v, ss_s("pty.created"));
+    ss_push_str(&v, ss_s("pty.updated"));
+    ss_push_str(&v, ss_s("pty.exited"));
+    ss_push_str(&v, ss_s("pty.deleted"));
+    ss_push_str(&v, ss_s("persistent-pty.added"));
+    ss_push_str(&v, ss_s("persistent-pty.removed"));
+    ss_push_str(&v, ss_s("persistent-pty.updated"));
+    ss_push_str(&v, ss_s("shell.created"));
+    ss_push_str(&v, ss_s("shell.exited"));
+    ss_push_str(&v, ss_s("shell.deleted"));
+    ss_push_str(&v, ss_s("credential.updated"));
+    ss_push_str(&v, ss_s("credential.switched"));
     return v;
 }
 
 fn ss_types_chunk4(v: Vec<Str>) -> Vec<Str> {
-    v.push(ss_s("integration.updated"));
-    v.push(ss_s("reference.updated"));
-    v.push(ss_s("websearch.updated"));
-    v.push(ss_s("models-dev.refreshed"));
-    v.push(ss_s("location.shutdown"));
-    v.push(ss_s("tui.command.execute"));
-    v.push(ss_s("tui.prompt.append"));
-    v.push(ss_s("tui.session.select"));
-    v.push(ss_s("tui.toast.show"));
-    v.push(ss_s("installation.update-available"));
-    v.push(ss_s("installation.updated"));
-    v.push(ss_s("vcs.branch.updated"));
-    v.push(ss_s("mcp.status.changed"));
-    v.push(ss_s("mcp.resources.changed"));
-    v.push(ss_s("experimental.mcp.event"));
-    v.push(ss_s("experimental.job.updated"));
-    v.push(ss_s("experimental.push.updated"));
-    v.push(ss_s("artifact.updated"));
-    v.push(ss_s("env_secret.updated"));
-    v.push(ss_s("experimental.space.updated"));
-    v.push(ss_s("experimental.space.deleted"));
-    v.push(ss_s("experimental.space.resync"));
-    v.push(ss_s("session.asset.added"));
-    v.push(ss_s("session.asset.updated"));
-    v.push(ss_s("session.asset.removed"));
-    v.push(ss_s("worktree.updated"));
-    v.push(ss_s("worktree.resolved"));
+    ss_push_str(&v, ss_s("integration.updated"));
+    ss_push_str(&v, ss_s("reference.updated"));
+    ss_push_str(&v, ss_s("websearch.updated"));
+    ss_push_str(&v, ss_s("models-dev.refreshed"));
+    ss_push_str(&v, ss_s("location.shutdown"));
+    ss_push_str(&v, ss_s("tui.command.execute"));
+    ss_push_str(&v, ss_s("tui.prompt.append"));
+    ss_push_str(&v, ss_s("tui.session.select"));
+    ss_push_str(&v, ss_s("tui.toast.show"));
+    ss_push_str(&v, ss_s("installation.update-available"));
+    ss_push_str(&v, ss_s("installation.updated"));
+    ss_push_str(&v, ss_s("vcs.branch.updated"));
+    ss_push_str(&v, ss_s("mcp.status.changed"));
+    ss_push_str(&v, ss_s("mcp.resources.changed"));
+    ss_push_str(&v, ss_s("experimental.mcp.event"));
+    ss_push_str(&v, ss_s("experimental.job.updated"));
+    ss_push_str(&v, ss_s("experimental.push.updated"));
+    ss_push_str(&v, ss_s("artifact.updated"));
+    ss_push_str(&v, ss_s("env_secret.updated"));
+    ss_push_str(&v, ss_s("experimental.space.updated"));
+    ss_push_str(&v, ss_s("experimental.space.deleted"));
+    ss_push_str(&v, ss_s("experimental.space.resync"));
+    ss_push_str(&v, ss_s("session.asset.added"));
+    ss_push_str(&v, ss_s("session.asset.updated"));
+    ss_push_str(&v, ss_s("session.asset.removed"));
+    ss_push_str(&v, ss_s("worktree.updated"));
+    ss_push_str(&v, ss_s("worktree.resolved"));
     return v;
 }
 
@@ -384,7 +395,7 @@ fn ss_opt_field(name: Str, value: Option<JsonT>) -> Vec<JsonTField> {
     let done: bool = false;
     match value {
         Some(x) => {
-            if !done { v.push(JsonTField { key: name, value: x }); };
+            if !done { ss_push_jsontfield(&v, JsonTField { key: name, value: x }); };
         },
         None => {}
     }
@@ -394,7 +405,7 @@ fn ss_opt_field(name: Str, value: Option<JsonT>) -> Vec<JsonTField> {
 fn ss_append_fields(dst: Vec<JsonTField>, src: &Vec<JsonTField>) -> Vec<JsonTField> {
     let i: i64 = 0;
     while i < len(src) {
-        dst.push(JsonTField { key: src[i].key, value: json_t_clone(&src[i].value) });
+        ss_push_jsontfield(&dst, JsonTField { key: src[i].key, value: json_t_clone(&src[i].value) });
         i = i + 1;
     }
     return dst;
@@ -424,11 +435,11 @@ fn ss_make_head(gen: SsGen, id: Option<Str>, type_: Str) -> SsFieldsOut {
         None => {}
     }
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: ss_s("id"), value: JsonT::JString(id_text) });
+    ss_push_jsontfield(&fields, JsonTField { key: ss_s("id"), value: JsonT::JString(id_text) });
     if !str_equal(type_, ss_s("server.connected")) {
         let m: SsGenI64 = ss_now_ms(g);
         g = m.gen;
-        fields.push(JsonTField { key: ss_s("created"), value: JsonT::JNumber(ss_i64_str(m.value)) });
+        ss_push_jsontfield(&fields, JsonTField { key: ss_s("created"), value: JsonT::JNumber(ss_i64_str(m.value)) });
     };
     return SsFieldsOut { gen: g, fields: fields };
 }
@@ -436,14 +447,14 @@ fn ss_make_head(gen: SsGen, id: Option<Str>, type_: Str) -> SsFieldsOut {
 fn ss_make_mid(fields: Vec<JsonTField>, metadata: Option<JsonT>, type_: Str) -> Vec<JsonTField> {
     let f_meta: Vec<JsonTField> = ss_opt_field(ss_s("metadata"), metadata);
     let f2: Vec<JsonTField> = ss_append_fields(fields, &f_meta);
-    f2.push(JsonTField { key: ss_s("type"), value: JsonT::JString(type_) });
+    ss_push_jsontfield(&f2, JsonTField { key: ss_s("type"), value: JsonT::JString(type_) });
     return f2;
 }
 
 fn ss_make_end(fields: Vec<JsonTField>, location: Option<JsonT>, durable: Option<JsonT>, data: JsonT) -> Vec<JsonTField> {
     let f_loc: Vec<JsonTField> = ss_opt_field(ss_s("location"), location);
     let f3: Vec<JsonTField> = ss_append_fields(fields, &f_loc);
-    f3.push(JsonTField { key: ss_s("data"), value: data });
+    ss_push_jsontfield(&f3, JsonTField { key: ss_s("data"), value: data });
     let f_dur: Vec<JsonTField> = ss_opt_field(ss_s("durable"), durable);
     return ss_append_fields(f3, &f_dur);
 }
@@ -579,14 +590,14 @@ fn ss_owners_replace(owners: Vec<SsOwner>, session_id: Str, location: SsLocation
     let replaced: bool = false;
     while i < len(owners) {
         if str_equal(owners[i].session_id, session_id) && !replaced {
-            out.push(SsOwner { session_id: session_id, location: location });
+            ss_push_owner(&out, SsOwner { session_id: session_id, location: location });
             replaced = true;
         } else {
-            out.push(SsOwner { session_id: owners[i].session_id, location: SsLocation { directory: owners[i].location.directory, workspace_id: owners[i].location.workspace_id } });
+            ss_push_owner(&out, SsOwner { session_id: owners[i].session_id, location: SsLocation { directory: owners[i].location.directory, workspace_id: owners[i].location.workspace_id } });
         };
         i = i + 1;
     }
-    if !replaced { out.push(SsOwner { session_id: session_id, location: location }); };
+    if !replaced { ss_push_owner(&out, SsOwner { session_id: session_id, location: location }); };
     return out;
 }
 
@@ -595,7 +606,7 @@ fn ss_owners_remove(owners: Vec<SsOwner>, session_id: Str) -> Vec<SsOwner> {
     let i: i64 = 0;
     while i < len(owners) {
         if !str_equal(owners[i].session_id, session_id) {
-            out.push(SsOwner { session_id: owners[i].session_id, location: SsLocation { directory: owners[i].location.directory, workspace_id: owners[i].location.workspace_id } });
+            ss_push_owner(&out, SsOwner { session_id: owners[i].session_id, location: SsLocation { directory: owners[i].location.directory, workspace_id: owners[i].location.workspace_id } });
         };
         i = i + 1;
     }
@@ -612,14 +623,14 @@ fn ss_is_session_event(type_: Str) -> bool {
 
 fn ss_scopes1(scope: Option<SsLocation>) -> Vec<Option<SsLocation>> {
     let v: Vec<Option<SsLocation>> = Vec::new();
-    v.push(scope);
+    ss_push_optlocation(&v, scope);
     return v;
 }
 
 fn ss_scopes2(a: SsLocation, b: SsLocation) -> Vec<Option<SsLocation>> {
     let v: Vec<Option<SsLocation>> = Vec::new();
-    v.push(Some(a));
-    v.push(Some(b));
+    ss_push_optlocation(&v, Some(a));
+    ss_push_optlocation(&v, Some(b));
     return v;
 }
 
@@ -829,7 +840,7 @@ fn ss_sub_set(bus: SsBus, idx: i64, sub: SsSub) -> SsBus {
     let out: Vec<SsSub> = Vec::new();
     let i: i64 = 0;
     while i < len(bus.subs) {
-        if i == idx { out.push(ss_sub_clone(&sub)); } else { out.push(ss_sub_clone(&bus.subs[i])); };
+        if i == idx { ss_push_sub(&out, ss_sub_clone(&sub)); } else { ss_push_sub(&out, ss_sub_clone(&bus.subs[i])); };
         i = i + 1;
     }
     return SsBus { capacity: bus.capacity, encode_mode: bus.encode_mode, extensions: bus.extensions, routing: bus.routing, subs: out };
@@ -854,7 +865,7 @@ fn ss_fail_all(bus: SsBus, error: SsError) -> SsBus {
             if !s.has_failure { s.has_failure = true; s.failure = error; };
             s.removed = true;
         };
-        out.push(s);
+        ss_push_sub(&out, s);
         i = i + 1;
     }
     return SsBus { capacity: bus.capacity, encode_mode: bus.encode_mode, extensions: bus.extensions, routing: bus.routing, subs: out };
@@ -870,7 +881,7 @@ fn ss_offer(bus: SsBus, idx: i64, encoded: Str) -> SsBus {
         s.failure = ss_overflow_error(bus.capacity);
         return ss_sub_set(bus, idx, s);
     };
-    s.queue.push(encoded);
+    ss_push_str(&s.queue, encoded);
     return ss_sub_set(bus, idx, s);
 }
 
@@ -979,7 +990,7 @@ fn ss_publish_fanout(bus: SsBus, event: &JsonT, scopes: Vec<Option<SsLocation>>,
     let snapshot: Vec<i64> = Vec::new();
     let si: i64 = 0;
     while si < len(bus.subs) {
-        if !bus.subs[si].removed { snapshot.push(si); };
+        if !bus.subs[si].removed { ss_push_i64(&snapshot, si); };
         si = si + 1;
     }
     let state: SsFanState = SsFanState { bus: bus, has_enc: false, enc_text: ss_s(""), failed: false };
@@ -1035,10 +1046,10 @@ fn ss_subscribe_add(bus: SsBus, gen: SsGen, types: Option<Vec<Str>>, scope: Opti
     let subs2: Vec<SsSub> = Vec::new();
     let ci: i64 = 0;
     while ci < len(bus.subs) {
-        subs2.push(ss_sub_clone(&bus.subs[ci]));
+        ss_push_sub(&subs2, ss_sub_clone(&bus.subs[ci]));
         ci = ci + 1;
     }
-    subs2.push(sub);
+    ss_push_sub(&subs2, sub);
     let b: SsBus = SsBus { capacity: bus.capacity, encode_mode: bus.encode_mode, extensions: bus.extensions, routing: bus.routing, subs: subs2 };
     return SsSubOut { bus: b, gen: u.gen, idx: idx, id: u.text };
 }
@@ -1183,7 +1194,7 @@ fn ss_cors_headers(req: &SsRequest) -> Vec<SsPair> {
     let origin: Option<Str> = ss_header(req, ss_s("origin"));
     match origin {
         Some(o) => {
-            if ss_cors_origin_allowed(req, o) { out.push(SsPair { name: ss_s("access-control-allow-origin"), value: o }); };
+            if ss_cors_origin_allowed(req, o) { ss_push_pair(&out, SsPair { name: ss_s("access-control-allow-origin"), value: o }); };
         },
         None => {}
     }
@@ -1192,23 +1203,23 @@ fn ss_cors_headers(req: &SsRequest) -> Vec<SsPair> {
 
 fn ss_json_response(status: i64, value: JsonT) -> SsResponse {
     let headers: Vec<SsPair> = Vec::new();
-    headers.push(SsPair { name: ss_s("content-type"), value: ss_s("application/json") });
+    ss_push_pair(&headers, SsPair { name: ss_s("content-type"), value: ss_s("application/json") });
     return SsResponse { status: status, headers: headers, body: json_t_to_string(value) };
 }
 
 fn ss_sse_headers() -> Vec<SsPair> {
     let v: Vec<SsPair> = Vec::new();
-    v.push(SsPair { name: ss_s("content-type"), value: ss_s("text/event-stream") });
-    v.push(SsPair { name: ss_s("cache-control"), value: ss_s("no-cache, no-transform") });
-    v.push(SsPair { name: ss_s("x-accel-buffering"), value: ss_s("no") });
-    v.push(SsPair { name: ss_s("x-content-type-options"), value: ss_s("nosniff") });
+    ss_push_pair(&v, SsPair { name: ss_s("content-type"), value: ss_s("text/event-stream") });
+    ss_push_pair(&v, SsPair { name: ss_s("cache-control"), value: ss_s("no-cache, no-transform") });
+    ss_push_pair(&v, SsPair { name: ss_s("x-accel-buffering"), value: ss_s("no") });
+    ss_push_pair(&v, SsPair { name: ss_s("x-content-type-options"), value: ss_s("nosniff") });
     return v;
 }
 
 fn ss_append_pairs(dst: Vec<SsPair>, src: &Vec<SsPair>) -> Vec<SsPair> {
     let i: i64 = 0;
     while i < len(src) {
-        dst.push(SsPair { name: src[i].name, value: src[i].value });
+        ss_push_pair(&dst, SsPair { name: src[i].name, value: src[i].value });
         i = i + 1;
     }
     return dst;
@@ -1225,7 +1236,7 @@ fn ss_types_of_request(req: &SsRequest) -> SsTypesOut {
     let types: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(req.query) {
-        if str_equal(req.query[i].name, ss_s("types")) { types.push(req.query[i].value); };
+        if str_equal(req.query[i].name, ss_s("types")) { ss_push_str(&types, req.query[i].value); };
         i = i + 1;
     }
     return SsTypesOut { has: len(types) > 0, types: types };
@@ -1235,7 +1246,7 @@ fn ss_invalid_types(types: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(types) {
-        if str_equal(types[i], ss_s("server.connected")) || !ss_is_event_type(types[i]) { out.push(types[i]); };
+        if str_equal(types[i], ss_s("server.connected")) || !ss_is_event_type(types[i]) { ss_push_str(&out, types[i]); };
         i = i + 1;
     }
     return out;
@@ -1247,12 +1258,12 @@ fn ss_invalid_types_message() -> Str {
 
 fn ss_invalid_types_response(req: &SsRequest) -> SsResponse {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: ss_s("_tag"), value: JsonT::JString(ss_s("InvalidRequestError")) });
-    fields.push(JsonTField { key: ss_s("message"), value: JsonT::JString(ss_invalid_types_message()) });
-    fields.push(JsonTField { key: ss_s("kind"), value: JsonT::JString(ss_s("Query")) });
+    ss_push_jsontfield(&fields, JsonTField { key: ss_s("_tag"), value: JsonT::JString(ss_s("InvalidRequestError")) });
+    ss_push_jsontfield(&fields, JsonTField { key: ss_s("message"), value: JsonT::JString(ss_invalid_types_message()) });
+    ss_push_jsontfield(&fields, JsonTField { key: ss_s("kind"), value: JsonT::JString(ss_s("Query")) });
     let base: SsResponse = ss_json_response(400, JsonT::JObject(fields));
     let vary: Vec<SsPair> = Vec::new();
-    vary.push(SsPair { name: ss_s("vary"), value: ss_s("Origin, Accept-Encoding") });
+    ss_push_pair(&vary, SsPair { name: ss_s("vary"), value: ss_s("Origin, Accept-Encoding") });
     let h1: Vec<SsPair> = ss_append_pairs(base.headers, &vary);
     let cors: Vec<SsPair> = ss_cors_headers(req);
     let h2: Vec<SsPair> = ss_append_pairs(h1, &cors);
@@ -1263,7 +1274,7 @@ fn ss_invalid_types_response(req: &SsRequest) -> SsResponse {
 
 fn ss_connected_frame(gen: SsGen, sub_id: Str) -> SsGenStr {
     let data_fields: Vec<JsonTField> = Vec::new();
-    data_fields.push(JsonTField { key: ss_s("stream"), value: JsonT::JString(sub_id) });
+    ss_push_jsontfield(&data_fields, JsonTField { key: ss_s("stream"), value: JsonT::JString(sub_id) });
     let made: SsMakeOut = ss_make_event(gen, None, None, None, None, ss_s("server.connected"), JsonT::JObject(data_fields));
     return SsGenStr { gen: made.gen, text: ss_frame(made.event) };
 }
@@ -1271,7 +1282,7 @@ fn ss_connected_frame(gen: SsGen, sub_id: Str) -> SsGenStr {
 fn ss_response_head_for(req: &SsRequest, date: Str) -> Str {
     let headers: Vec<SsPair> = ss_sse_headers();
     let vary: Vec<SsPair> = Vec::new();
-    vary.push(SsPair { name: ss_s("vary"), value: ss_s("Origin") });
+    ss_push_pair(&vary, SsPair { name: ss_s("vary"), value: ss_s("Origin") });
     let h1: Vec<SsPair> = ss_append_pairs(headers, &vary);
     let cors: Vec<SsPair> = ss_cors_headers(req);
     let h2: Vec<SsPair> = ss_append_pairs(h1, &cors);

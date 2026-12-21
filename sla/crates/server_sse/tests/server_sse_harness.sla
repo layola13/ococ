@@ -5,6 +5,15 @@
 // checked by shape and normalized out of frame text.
 @import "../src/server_sse.sla"
 
+// P2 face35: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn h_push_extension(v: &Vec<SsExtension>, x: SsExtension) { v.push(x); }
+fn h_push_pair(v: &Vec<SsPair>, x: SsPair) { v.push(x); }
+
+
 fn hs(s: string) -> Str {
     return ss_s(s);
 }
@@ -15,13 +24,13 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b == 10 {
-            out.push(60 as u8); out.push(76 as u8); out.push(70 as u8); out.push(62 as u8);
+            h_push_u8(&out, 60 as u8); h_push_u8(&out, 76 as u8); h_push_u8(&out, 70 as u8); h_push_u8(&out, 62 as u8);
         } else if b == 13 {
-            out.push(60 as u8); out.push(67 as u8); out.push(82 as u8); out.push(62 as u8);
+            h_push_u8(&out, 60 as u8); h_push_u8(&out, 67 as u8); h_push_u8(&out, 82 as u8); h_push_u8(&out, 62 as u8);
         } else if b == 9 {
-            out.push(60 as u8); out.push(84 as u8); out.push(65 as u8); out.push(66 as u8); out.push(62 as u8);
+            h_push_u8(&out, 60 as u8); h_push_u8(&out, 84 as u8); h_push_u8(&out, 65 as u8); h_push_u8(&out, 66 as u8); h_push_u8(&out, 62 as u8);
         } else {
-            out.push(b as u8);
+            h_push_u8(&out, b as u8);
         };
         i = i + 1;
     }
@@ -54,12 +63,12 @@ fn replace_all(s: Str, needle: Str, repl: Str) -> Str {
         if matched {
             let j: u64 = 0;
             while j < repl.len {
-                out.push(str_byte(repl, j) as u8);
+                h_push_u8(&out, str_byte(repl, j) as u8);
                 j = j + 1;
             }
             i = i + needle.len;
         } else {
-            out.push(str_byte(s, i) as u8);
+            h_push_u8(&out, str_byte(s, i) as u8);
             i = i + 1;
         };
     }
@@ -99,14 +108,14 @@ fn jf(k: Str, v: JsonT) -> JsonTField {
 
 fn jobj1(a: JsonTField) -> JsonT {
     let f: Vec<JsonTField> = Vec::new();
-    f.push(a);
+    h_push_jsontfield(&f, a);
     return JsonT::JObject(f);
 }
 
 fn jobj2(a: JsonTField, b: JsonTField) -> JsonT {
     let f: Vec<JsonTField> = Vec::new();
-    f.push(a);
-    f.push(b);
+    h_push_jsontfield(&f, a);
+    h_push_jsontfield(&f, b);
     return JsonT::JObject(f);
 }
 
@@ -143,14 +152,14 @@ fn no_exts() -> Vec<SsExtension> {
 
 fn types_of(a: Str) -> Option<Vec<Str>> {
     let v: Vec<Str> = Vec::new();
-    v.push(a);
+    h_push_str(&v, a);
     return Some(v);
 }
 
 fn types_of2(a: Str, b: Str) -> Option<Vec<Str>> {
     let v: Vec<Str> = Vec::new();
-    v.push(a);
-    v.push(b);
+    h_push_str(&v, a);
+    h_push_str(&v, b);
     return Some(v);
 }
 
@@ -228,9 +237,9 @@ fn section_b(gen0: SsGen) -> SsGen {
     gen = m5.gen;
     pline(hs("mk-connected-full"), esc(ss_frame(m5.event)));
     let tricky: Vec<u8> = Vec::new();
-    tricky.push(97 as u8); tricky.push(34 as u8); tricky.push(98 as u8); tricky.push(10 as u8);
-    tricky.push(99 as u8); tricky.push(92 as u8); tricky.push(100 as u8); tricky.push(1 as u8);
-    tricky.push(101 as u8); tricky.push(9 as u8); tricky.push(102 as u8);
+    h_push_u8(&tricky, 97 as u8); h_push_u8(&tricky, 34 as u8); h_push_u8(&tricky, 98 as u8); h_push_u8(&tricky, 10 as u8);
+    h_push_u8(&tricky, 99 as u8); h_push_u8(&tricky, 92 as u8); h_push_u8(&tricky, 100 as u8); h_push_u8(&tricky, 1 as u8);
+    h_push_u8(&tricky, 101 as u8); h_push_u8(&tricky, 9 as u8); h_push_u8(&tricky, 102 as u8);
     let m6: SsMakeOut = ss_make_event(gen, Some(hs("evt_esc")), None, None, None, hs("session.text.delta"), jobj1(jf(hs("s"), JsonT::JString(str_from_vec(tricky)))));
     gen = m6.gen;
     pline(hs("mk-escapes"), esc(ss_frame(m6.event)));
@@ -599,9 +608,9 @@ fn section_i1_ev_a(gen0: SsGen) -> IEv1 {
     let gen: SsGen = gen0;
     let evs1: Vec<JsonT> = Vec::new();
     let x1: SsMakeOut = ev(gen, hs("evt_e1"), hs("session.created"), data_sid(hs("s1")));
-    gen = x1.gen; evs1.push(x1.event);
+    gen = x1.gen; h_push_jsont(&evs1, x1.event);
     let x2: SsMakeOut = ev(gen, hs("evt_e2"), hs("internal.thing"), jobj0());
-    gen = x2.gen; evs1.push(x2.event);
+    gen = x2.gen; h_push_jsont(&evs1, x2.event);
     return IEv1 { gen: gen, evs: evs1 };
 }
 
@@ -609,14 +618,14 @@ fn section_i1_ev_b(a: IEv1) -> IEv1 {
     let gen: SsGen = a.gen;
     let evs1: Vec<JsonT> = a.evs;
     let x3: SsMakeOut = ev(gen, hs("evt_e3"), hs("rpc.custom"), jobj0());
-    gen = x3.gen; evs1.push(x3.event);
+    gen = x3.gen; h_push_jsont(&evs1, x3.event);
     return IEv1 { gen: gen, evs: evs1 };
 }
 
 fn section_i1_assemble(gen: SsGen, evs1: Vec<JsonT>, evs2: Vec<JsonT>) -> IExts {
     let exts: Vec<SsExtension> = Vec::new();
-    exts.push(SsExtension { fail_open: false, events: evs1 });
-    exts.push(SsExtension { fail_open: true, events: evs2 });
+    h_push_extension(&exts, SsExtension { fail_open: false, events: evs1 });
+    h_push_extension(&exts, SsExtension { fail_open: true, events: evs2 });
     return IExts { gen: gen, exts: exts };
 }
 
@@ -625,7 +634,7 @@ fn section_i1_events(gen0: SsGen) -> IExts {
     let gen: SsGen = b.gen;
     let evs2: Vec<JsonT> = Vec::new();
     let x4: SsMakeOut = ev(gen, hs("evt_e4"), hs("session.created"), jobj0());
-    gen = x4.gen; evs2.push(x4.event);
+    gen = x4.gen; h_push_jsont(&evs2, x4.event);
     return section_i1_assemble(gen, b.evs, evs2);
 }
 
@@ -647,11 +656,11 @@ fn section_i2a(gen0: SsGen) -> SsGen {
     let i: i64 = 1;
     while i <= 4 {
         let x: SsMakeOut = ev(gen, str_cat(hs("evt_x"), ss_i64_str(i)), hs("session.created"), jobj0());
-        gen = x.gen; evs3.push(x.event);
+        gen = x.gen; h_push_jsont(&evs3, x.event);
         i = i + 1;
     }
     let exts3: Vec<SsExtension> = Vec::new();
-    exts3.push(SsExtension { fail_open: false, events: evs3 });
+    h_push_extension(&exts3, SsExtension { fail_open: false, events: evs3 });
     let st: HState = HState { bus: ss_create_bus(2, 0, exts3), gen: gen };
     let s3: HSub = sub_ev(st, None, None);
     st = s3.st;
@@ -664,11 +673,11 @@ fn section_i2b_events(gen0: SsGen) -> IExts {
     let gen: SsGen = gen0;
     let evs4: Vec<JsonT> = Vec::new();
     let y1: SsMakeOut = ev(gen, hs("evt_eb"), hs("rpc.boom"), jobj0());
-    gen = y1.gen; evs4.push(y1.event);
+    gen = y1.gen; h_push_jsont(&evs4, y1.event);
     let y2: SsMakeOut = ev(gen, hs("evt_ec"), hs("session.created"), jobj0());
-    gen = y2.gen; evs4.push(y2.event);
+    gen = y2.gen; h_push_jsont(&evs4, y2.event);
     let exts4: Vec<SsExtension> = Vec::new();
-    exts4.push(SsExtension { fail_open: false, events: evs4 });
+    h_push_extension(&exts4, SsExtension { fail_open: false, events: evs4 });
     return IExts { gen: gen, exts: exts4 };
 }
 
@@ -740,27 +749,27 @@ fn types_case(label: Str, query: Vec<SsPair>) {
 fn section_k() {
     types_case(hs("k empty"), Vec::new());
     let q1: Vec<SsPair> = Vec::new();
-    q1.push(pair(hs("types"), hs("session.created")));
+    h_push_pair(&q1, pair(hs("types"), hs("session.created")));
     types_case(hs("k one"), q1);
     let q2: Vec<SsPair> = Vec::new();
-    q2.push(pair(hs("types"), hs("a")));
-    q2.push(pair(hs("types"), hs("b")));
-    q2.push(pair(hs("x"), hs("1")));
-    q2.push(pair(hs("types"), hs("c")));
+    h_push_pair(&q2, pair(hs("types"), hs("a")));
+    h_push_pair(&q2, pair(hs("types"), hs("b")));
+    h_push_pair(&q2, pair(hs("x"), hs("1")));
+    h_push_pair(&q2, pair(hs("types"), hs("c")));
     types_case(hs("k multi"), q2);
     let q3: Vec<SsPair> = Vec::new();
-    q3.push(pair(hs("x"), hs("types")));
+    h_push_pair(&q3, pair(hs("x"), hs("types")));
     types_case(hs("k value-only"), q3);
     let q4: Vec<SsPair> = Vec::new();
-    q4.push(pair(hs("Types"), hs("session.created")));
+    h_push_pair(&q4, pair(hs("Types"), hs("session.created")));
     types_case(hs("k case"), q4);
     let cand: Vec<Str> = Vec::new();
-    cand.push(hs("session.created"));
-    cand.push(hs("server.connected"));
-    cand.push(hs("bogus"));
-    cand.push(hs("rpc.x"));
-    cand.push(hs("rpc."));
-    cand.push(hs("session.deleted"));
+    h_push_str(&cand, hs("session.created"));
+    h_push_str(&cand, hs("server.connected"));
+    h_push_str(&cand, hs("bogus"));
+    h_push_str(&cand, hs("rpc.x"));
+    h_push_str(&cand, hs("rpc."));
+    h_push_str(&cand, hs("session.deleted"));
     let inv: Vec<Str> = ss_invalid_types(&cand);
     let out: Str = hs("k invalid");
     let i: i64 = 0;
@@ -776,12 +785,12 @@ fn section_k() {
     print_headers(hs("k resp"), &r1.headers);
     pline(hs("k resp body"), esc(r1.body));
     let h2: Vec<SsPair> = Vec::new();
-    h2.push(pair(hs("origin"), hs("https://opencode.ai")));
+    h_push_pair(&h2, pair(hs("origin"), hs("https://opencode.ai")));
     let req2: SsRequest = req_with(Vec::new(), h2);
     let r2: SsResponse = ss_invalid_types_response(&req2);
     print_headers(hs("k resp-cors"), &r2.headers);
     let h3: Vec<SsPair> = Vec::new();
-    h3.push(pair(hs("origin"), hs("https://evil.example")));
+    h_push_pair(&h3, pair(hs("origin"), hs("https://evil.example")));
     let req3: SsRequest = req_with(Vec::new(), h3);
     let r3: SsResponse = ss_invalid_types_response(&req3);
     print_headers(hs("k resp-nocors"), &r3.headers);
@@ -795,34 +804,34 @@ fn section_l(gen0: SsGen) -> SsGen {
     let gen: SsGen = gen0;
     pline(hs("l head-default"), esc(ss_response_head(fixed_date())));
     let h1: Vec<SsPair> = Vec::new();
-    h1.push(pair(hs("origin"), hs("http://localhost:3000")));
+    h_push_pair(&h1, pair(hs("origin"), hs("http://localhost:3000")));
     head_case(hs("l head-localhost"), req_with(Vec::new(), h1));
     let h2: Vec<SsPair> = Vec::new();
-    h2.push(pair(hs("origin"), hs("https://sub.opencode.ai")));
+    h_push_pair(&h2, pair(hs("origin"), hs("https://sub.opencode.ai")));
     head_case(hs("l head-sub"), req_with(Vec::new(), h2));
     let h3: Vec<SsPair> = Vec::new();
-    h3.push(pair(hs("origin"), hs("https://opencode.ai.evil.com")));
+    h_push_pair(&h3, pair(hs("origin"), hs("https://opencode.ai.evil.com")));
     head_case(hs("l head-evil"), req_with(Vec::new(), h3));
     let h4: Vec<SsPair> = Vec::new();
-    h4.push(pair(hs("origin"), hs("oc://renderer")));
+    h_push_pair(&h4, pair(hs("origin"), hs("oc://renderer")));
     head_case(hs("l head-oc"), req_with(Vec::new(), h4));
     let h5: Vec<SsPair> = Vec::new();
-    h5.push(pair(hs("origin"), hs("tauri://localhost")));
+    h_push_pair(&h5, pair(hs("origin"), hs("tauri://localhost")));
     head_case(hs("l head-tauri"), req_with(Vec::new(), h5));
     let h6: Vec<SsPair> = Vec::new();
-    h6.push(pair(hs("origin"), hs("https://extra.example")));
+    h_push_pair(&h6, pair(hs("origin"), hs("https://extra.example")));
     let extras: Vec<Str> = Vec::new();
-    extras.push(hs("https://extra.example"));
+    h_push_str(&extras, hs("https://extra.example"));
     let req6: SsRequest = SsRequest { method_: hs("GET"), path: hs("/api/event"), query: Vec::new(), headers: h6, body: hs(""), cors_extra: extras };
     head_case(hs("l head-extra"), req6);
     let h7: Vec<SsPair> = Vec::new();
-    h7.push(pair(hs("Origin"), hs("https://opencode.ai")));
+    h_push_pair(&h7, pair(hs("Origin"), hs("https://opencode.ai")));
     head_case(hs("l head-case"), req_with(Vec::new(), h7));
     let h8: Vec<SsPair> = Vec::new();
-    h8.push(pair(hs("origin"), hs("https://a-b.c.opencode.ai")));
+    h_push_pair(&h8, pair(hs("origin"), hs("https://a-b.c.opencode.ai")));
     head_case(hs("l head-labels"), req_with(Vec::new(), h8));
     let h9: Vec<SsPair> = Vec::new();
-    h9.push(pair(hs("origin"), hs("https://UP.opencode.ai")));
+    h_push_pair(&h9, pair(hs("origin"), hs("https://UP.opencode.ai")));
     head_case(hs("l head-upper"), req_with(Vec::new(), h9));
     pline(hs("l chunk-empty"), esc(ss_chunk_frame(hs(""))));
     pline(hs("l chunk-abc"), esc(ss_chunk_frame(hs("abc"))));
@@ -830,7 +839,7 @@ fn section_l(gen0: SsGen) -> SsGen {
     let big: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < 255 {
-        big.push(97 as u8);
+        h_push_u8(&big, 97 as u8);
         i = i + 1;
     }
     pline(hs("l chunk-255"), esc(ss_chunk_frame(str_from_vec(big))));
