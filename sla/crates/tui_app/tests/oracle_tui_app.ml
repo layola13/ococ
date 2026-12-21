@@ -513,3 +513,318 @@ let () =
   upd (fun s -> Tui_app.close_dialog s);
   dump_dialog !st;
   p "panel %d" (b01 (!st.Tui_app.panel <> None))
+  ;
+  (* ---- S2b panels + openers ---- *)
+  let dump_panel st =
+    match st.Tui_app.panel with
+    | None -> p "panel none"
+    | Some (kind, panel) ->
+        p "panel.kind %s"
+          (match kind with
+           | Tui_app.Help -> "help" | Tui_app.Status -> "status"
+           | Tui_app.Debug -> "debug" | Tui_app.Usage -> "usage"
+           | Tui_app.Rename -> "rename" | Tui_app.Mcp_detail -> "mcp_detail"
+           | Tui_app.Highlights -> "highlights" | Tui_app.Pair -> "pair"
+           | Tui_app.Update -> "update" | Tui_app.Image_preview -> "image_preview"
+           | Tui_app.Shell_output -> "shell_output" | Tui_app.Error_details -> "error_details"
+           | Tui_app.Usage_model -> "usage_model" | Tui_app.Secret -> "secret"
+           | Tui_app.Go_upsell -> "go_upsell" | Tui_app.Go_upsell_connect -> "go_upsell_connect"
+           | Tui_app.Btw -> "btw" | Tui_app.Btw_prompt -> "btw_prompt"
+           | Tui_app.Worktree_name -> "worktree_name" | Tui_app.Goal_panel -> "goal_panel"
+           | Tui_app.Execute_panel -> "execute_panel" | Tui_app.Alert -> "alert"
+           | Tui_app.Export_options -> "export_options" | Tui_app.Export_result -> "export_result"
+           | Tui_app.Workspace_changes -> "workspace_changes" | Tui_app.Compact -> "compact"
+           | Tui_app.Diff -> "diff" | Tui_app.Plugins -> "plugins"
+           | Tui_app.Stats -> "stats" | Tui_app.Terminal -> "terminal"
+           | Tui_app.Open_new_worktree -> "open_new_worktree");
+        p "panel.title %s" (esc panel.Tui_dialogs.title);
+        p "panel.size %d"
+          (match panel.Tui_dialogs.size with
+           | Tui_dialog.Medium -> 0 | Tui_dialog.Large -> 1 | Tui_dialog.Xlarge -> 2);
+        p "panel.new_designs %d" (b01 panel.Tui_dialogs.new_designs);
+        p "panel.footer_secondary %d" panel.Tui_dialogs.footer_secondary;
+        List.iter (fun (a, b) -> p "panel.action %s|%s" a b) panel.Tui_dialogs.footer_actions;
+        List.iter (fun i -> p "panel.muted %d" i) panel.Tui_dialogs.muted_lines;
+        List.iter (fun line -> p "panel.line %s" (esc line)) panel.Tui_dialogs.lines
+  in
+  let open_panel_and_dump kind =
+    upd (fun s -> Tui_app.open_panel s kind);
+    dump_panel !st
+  in
+  p "case panel_setup";
+  upd (fun s ->
+      {
+        s with
+        Tui_app.rename_text = "new name";
+        secret_name = "API_KEY";
+        screens =
+          {
+            s.Tui_app.screens with
+            highlights_version = "2.5.1";
+            highlights_items =
+              [
+                { Tui_screens.highlight_title = "Faster startup";
+                  body = "The `tui` now starts in half the time for large projects everywhere" };
+                { Tui_screens.highlight_title = "New themes"; body = "Try `opencode` light" };
+              ];
+            pair_load =
+              Tui_screens.Pair_loaded
+                (Tui_screens.pair_info_of
+                   ~urls:[ "http://192.168.1.5:4096/"; "http://localhost:4096" ]
+                   ~code:"abc123" ~expires_in:600);
+            update_state = Tui_screens.Update_available_version "2.6.0";
+            images =
+              [
+                { Tui_screens.uri = "file:///tmp/a.png"; mention = Some "@a.png" };
+                { Tui_screens.uri = "file:///tmp/b.png"; mention = None };
+              ];
+            shell_view =
+              Some
+                {
+                  Tui_screens.shell_command = "make build";
+                  shell_status = Tui_screens.Shell_exited (Some 2);
+                  shell_output = Some "line one\n\027[31mred\027[0m text\r\nlast";
+                  shell_omitted = true;
+                  shell_error = None;
+                };
+            error_details =
+              Some
+                {
+                  Tui_screens.error_title = "Plugin failed";
+                  source = Some "/home/u/.config/opencode/plugin.ts";
+                  error = "boom happened\nsecond line here";
+                  context = Some "Plugin: demo";
+                  diagnostic_ref = Some "ref-123";
+                };
+            diff_lines = [ "src/a.ml | 2 +-"; " 1 file changed" ];
+            diff_files =
+              [
+                { Tui_feature.file = "src/a.ml"; patch = ""; additions = 1; deletions = 1; status = "modified" };
+                { Tui_feature.file = "src/sub/b.ml"; patch = ""; additions = 3; deletions = 0; status = "added" };
+              ];
+            plugin_lines = [ "demo-plugin active" ];
+            stats_lines = [ "tokens 1234" ];
+            terminal_lines = [ "term one" ];
+            plugin_entries =
+              [
+                { Tui_feature.key = "demo"; runtime = `Tui; internal = false;
+                  id = Some "demo"; target = "/home/u/plugins/demo"; status = "active";
+                  error = None; error_ref = None; version = Some "1.0"; outdated = false;
+                  updating = false; local = true; package_target = None };
+                { Tui_feature.key = "srv"; runtime = `Server; internal = false;
+                  id = None; target = "npm:srv-pkg"; status = "failed";
+                  error = Some "load failed"; error_ref = Some "err-9"; version = None;
+                  outdated = true; updating = false; local = false;
+                  package_target = Some "srv-pkg@2" };
+                { Tui_feature.key = "core"; runtime = `Tui; internal = true;
+                  id = Some "core"; target = "builtin"; status = "inactive";
+                  error = None; error_ref = None; version = None; outdated = false;
+                  updating = false; local = false; package_target = None };
+              ];
+          };
+      });
+  p "case panel_help"; open_panel_and_dump Tui_app.Help;
+  p "case panel_status"; open_panel_and_dump Tui_app.Status;
+  p "case panel_debug"; open_panel_and_dump Tui_app.Debug;
+  p "case panel_usage"; open_panel_and_dump Tui_app.Usage;
+  p "case panel_rename"; open_panel_and_dump Tui_app.Rename;
+  p "case panel_secret"; open_panel_and_dump Tui_app.Secret;
+  p "case panel_mcp_detail"; open_panel_and_dump Tui_app.Mcp_detail;
+  p "case panel_highlights"; open_panel_and_dump Tui_app.Highlights;
+  p "case panel_pair"; open_panel_and_dump Tui_app.Pair;
+  p "case panel_update"; open_panel_and_dump Tui_app.Update;
+  p "case panel_image"; open_panel_and_dump Tui_app.Image_preview;
+  p "case panel_shell"; open_panel_and_dump Tui_app.Shell_output;
+  p "case panel_error"; open_panel_and_dump Tui_app.Error_details;
+  p "case panel_usage_model"; open_panel_and_dump Tui_app.Usage_model;
+  p "case panel_diff"; open_panel_and_dump Tui_app.Diff;
+  p "diff_expanded %s"
+    (String.concat "," (List.map string_of_int !st.Tui_app.diff_expanded));
+  p "case panel_plugins"; open_panel_and_dump Tui_app.Plugins;
+  p "case panel_stats"; open_panel_and_dump Tui_app.Stats;
+  p "case panel_terminal"; open_panel_and_dump Tui_app.Terminal;
+  p "case panel_compact"; open_panel_and_dump Tui_app.Compact;
+  p "case open_go_upsell";
+  upd (fun s -> Tui_app.open_go_upsell s);
+  dump_panel !st;
+  p "go_selected %s" !st.Tui_app.go_selected;
+  p "case open_go_connect";
+  upd (fun s -> Tui_app.open_go_upsell_connect s);
+  dump_panel !st;
+  upd (fun s -> Tui_app.set_go_attempt s (Some { Tui_screens.go_url = "https://x"; go_instructions = None }));
+  open_panel_and_dump Tui_app.Go_upsell_connect;
+  p "case open_btw";
+  upd (fun s -> Tui_app.open_btw s ~question:"why?" ~answer:"because\nreasons");
+  dump_panel !st;
+  p "case open_btw_prompt";
+  upd (fun s -> Tui_app.open_btw_prompt s);
+  dump_panel !st;
+  p "case open_goal_none";
+  upd (fun s -> Tui_app.open_goal s None);
+  dump_panel !st;
+  dump_toast ();
+  p "case open_goal";
+  upd (fun s ->
+      Tui_app.open_goal s
+        (Some { Tui_screens.goal_objective = "ship it"; goal_status = Tui_screens.Goal_paused; goal_reason = None }));
+  dump_panel !st;
+  p "case open_execute";
+  upd (fun s -> Tui_app.open_execute s { Tui_screens.execute_code = None; execute_output = None; execute_status = "running step 2"; execute_failed = false; execute_completed = false });
+  dump_panel !st;
+  p "case open_alert";
+  upd (fun s -> Tui_app.open_alert s ~title:"Heads up" ~message:"something happened");
+  dump_panel !st;
+  p "case open_export";
+  upd (fun s -> Tui_app.open_export s);
+  dump_panel !st;
+  p "export_row %s" !st.Tui_app.export_row;
+  p "case open_export_result";
+  upd (fun s -> Tui_app.open_export_result s "/tmp/out.md");
+  dump_panel !st;
+  p "case open_workspace_changes";
+  upd (fun s ->
+      Tui_app.open_workspace_changes s
+        [ { Tui_screens.change_file = "a.ml"; change_status = "modified"; change_additions = 2; change_deletions = 1 } ]);
+  dump_panel !st;
+  p "wc_active %s" !st.Tui_app.workspace_changes_active;
+  p "case open_usage";
+  upd (fun s -> Tui_app.open_usage s);
+  dump_panel !st;
+  p "case panel_worktree_name"; open_panel_and_dump Tui_app.Worktree_name;
+  p "case panel_open_new_worktree";
+  upd (fun s -> { s with Tui_app.open_view_project = Some "proj1" });
+  open_panel_and_dump Tui_app.Open_new_worktree;
+  p "case cycle_agent";
+  upd (fun s ->
+      { s with Tui_app.agents = [ ("build", None); ("plan", None); ("explore", None) ] });
+  let cycle_dump label direction =
+    let st', effect = Tui_app.cycle_agent_dir !st direction in
+    st := st';
+    p "%s %s" label
+      (match effect with
+       | Tui_app.Agent_selected a -> "agent:" ^ a
+       | Tui_app.Continue -> "continue"
+       | Tui_app.Variant_selected _ -> "variant")
+  in
+  cycle_dump "cycle1" 1;
+  cycle_dump "cycle2" 1;
+  cycle_dump "cycle3" 1;
+  cycle_dump "cycle_rev" (-1);
+  upd (fun s ->
+      let tui = Tui_app.tui s in
+      { s with live = { s.Tui_app.live with app = { s.Tui_app.live.app with tui = { tui with Tui.agent = "hidden" } } } });
+  cycle_dump "cycle_hidden" 1;
+  cycle_dump "cycle_hidden_rev" (-1);
+  p "case cycle_variant";
+  upd (fun s -> { s with Tui_app.variants = [ "default"; "low"; "high" ]; variant_current = None });
+  let variant_dump label =
+    let st', effect = Tui_app.cycle_variant !st in
+    st := st';
+    p "%s %s" label
+      (match effect with
+       | Tui_app.Variant_selected v -> "variant:" ^ sopt v
+       | _ -> "other")
+  in
+  variant_dump "var1";
+  variant_dump "var2";
+  variant_dump "var3";
+  p "case fork_settled";
+  upd (fun s -> Tui_app.set_fork_pending s true);
+  p "fork_pending %d" (b01 !st.Tui_app.fork_pending);
+  upd (fun s -> Tui_app.fork_settled s ses2 ~restored_prompt:(Some "restored text"));
+  p "fork_pending %d" (b01 !st.Tui_app.fork_pending);
+  p "input.text %s" (esc !st.Tui_app.input.Tui_input.text);
+  p "input.cursor %d" !st.Tui_app.input.Tui_input.cursor;
+  dump_toast ();
+  p "case fork_failed";
+  upd (fun s -> Tui_app.fork_failed s "fork exploded");
+  dump_toast ();
+  p "case revert_settled";
+  upd (fun s -> { s with Tui_app.input = { s.Tui_app.input with Tui_input.text = "draft" } });
+  upd (fun s -> Tui_app.revert_settled s ~restored_prompt:(Some "old prompt"));
+  p "input.text %s" (esc !st.Tui_app.input.Tui_input.text);
+  p "input.mode %s"
+    (match !st.Tui_app.input.Tui_input.mode with Tui_input.Normal -> "normal" | _ -> "other");
+  p "case terminal_pane";
+  upd (fun s -> Tui_app.open_terminal_pane s ~title:"shell" ~cols:40 ~rows:10);
+  p "terminal_active %d" (b01 !st.Tui_app.terminal_active);
+  p "terminal_title %s" !st.Tui_app.terminal_title;
+  upd (fun s -> Tui_app.feed_terminal s "hello \027]0;my title\007world");
+  p "terminal_title %s" !st.Tui_app.terminal_title;
+  upd (fun s -> Tui_app.resize_terminal s ~cols:30 ~rows:8);
+  p "terminal_responses %s" (esc (Tui_app.drain_terminal_responses !st));
+  upd (fun s -> Tui_app.set_terminal_failure s "pty died");
+  p "terminal_failure %s" (sopt !st.Tui_app.terminal_failure);
+  upd (fun s -> Tui_app.close_terminal_pane s);
+  p "terminal_active %d" (b01 !st.Tui_app.terminal_active);
+  p "case plugins_dialog";
+  upd (fun s -> Tui_app.open_plugins_dialog s);
+  dump_dialog !st;
+  p "plugin_selected %d" !st.Tui_app.plugin_selected;
+  p "case plugins_entries";
+  List.iter
+    (fun (e : Tui_feature.plugin_entry) ->
+      p "plugin %s|%s|%s|%d" e.key e.status (match e.id with Some i -> i | None -> "-") (b01 e.updating))
+    (Tui_app.plugin_entries !st);
+  p "case plugins_rebuild";
+  upd (fun s -> Tui_app.set_plugin_updating s [ "srv" ]);
+  upd (fun s ->
+      match s.Tui_app.dialog with
+      | Some (_, d) -> Tui_app.rebuild_plugins_dialog s d
+      | None -> s);
+  dump_dialog !st;
+  p "case plugin_detail";
+  let srv_entry =
+    List.find (fun (e : Tui_feature.plugin_entry) -> e.key = "srv") (Tui_app.plugin_entries !st)
+  in
+  upd (fun s -> Tui_app.open_plugin_detail s srv_entry 1);
+  dump_panel !st;
+  p "case plugin_toggle_revert";
+  upd (fun s -> Tui_app.plugin_toggle_revert s "demo");
+  List.iter
+    (fun (e : Tui_feature.plugin_entry) -> p "plugin %s|%s" e.key e.status)
+    (Tui_app.plugin_entries !st);
+  p "case shell_output_job";
+  let fixture_path =
+    Filename.concat
+      (Option.value (Sys.getenv_opt "EVIDENCE")
+         ~default:"/home/hatch/workspace/goals/goal/hidden_files/ococ-port-aj2-evidence")
+      "shell_fixture.txt"
+  in
+  let oc = open_out fixture_path in
+  output_string oc "fixture line\nsecond line";
+  close_out oc;
+  let session_id = (Tui_app.tui !st).Tui.session.Session.id in
+  let job =
+    Background_jobs.register ~session_id ~kind:Background_jobs.Shell
+      ~command:"cat fixture" ~path:fixture_path ~id:"job1" ()
+  in
+  job.Background_jobs.status <- Background_jobs.Completed;
+  job.Background_jobs.notice_metadata := [ ("exit", Json.Number "3") ];
+  upd (fun s -> Tui_app.open_shell_output s "job1");
+  dump_panel !st;
+  upd (fun s -> Tui_app.open_shell_output s "missing-job");
+  dump_panel !st;
+  p "case commit_staged_revert";
+  let session = (Tui_app.tui !st).Tui.session in
+  Session.add_message session (Message.user "first");
+  Session.add_message session (Message.user "second");
+  Session.add_message session (Message.user "third");
+  let second_id =
+    match Session.history session with
+    | _ :: m :: _ -> Message.id m
+    | _ -> ""
+  in
+  session.Session.revert <-
+    Some
+      {
+        Session.messageID = second_id;
+        partID = None;
+        snapshot = None;
+        files = None;
+      };
+  Tui_app.commit_staged_revert session;
+  p "history %s"
+    (String.concat ","
+       (List.map (fun m -> esc (Message.text_of m)) (Session.history session)));
+  p "revert %d" (b01 (session.Session.revert <> None))

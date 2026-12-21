@@ -96,7 +96,7 @@ fn h_mk_session(id: Str, title: Option<Str>, agent: Option<Str>, model: Option<T
             location_dir: ta_s("/work"), location_ws: None,
             messages_rev: msgs_rev, time_updated: 0, time_created: 0,
         },
-        extra: TaSessionExtra { title: title, agent: agent, model: model },
+        extra: TaSessionExtra { title: title, agent: agent, model: model, has_revert: false, revert: ta_revert_blank() },
     };
 }
 
@@ -122,6 +122,7 @@ fn main() {
     h_case_tab_menu(&g, &st);
     h_case_composer_jobs(&g, &st);
     h_case_dialogs(&g, &st);
+    h_case_panels(&g, &st);
 }
 
 fn h_setup(g: &TaGlobals) -> TaState {
@@ -745,4 +746,382 @@ fn h_setup_stash(st: &TaState) {
     entries.push(TscStashEntry { stash_id: ta_s("stash1"), text: ta_s("old note"), timestamp_ms_bits: f64_to_bits(now_ms - 300000.0) });
     entries.push(TscStashEntry { stash_id: ta_s("stash2"), text: ta_s("multi\nline\nnote"), timestamp_ms_bits: f64_to_bits(now_ms - 7200000.0) });
     (*st.screens).stash_entries = entries;
+}
+
+fn h_panel_kind_name(kind: TaPanelKind) -> Str {
+    return match kind {
+        TaPanelKind::TaHelp => { ta_s("help") }, TaPanelKind::TaStatus => { ta_s("status") },
+        TaPanelKind::TaDebug => { ta_s("debug") }, TaPanelKind::TaUsage => { ta_s("usage") },
+        TaPanelKind::TaRename => { ta_s("rename") }, TaPanelKind::TaMcpDetail => { ta_s("mcp_detail") },
+        TaPanelKind::TaHighlights => { ta_s("highlights") }, TaPanelKind::TaPair => { ta_s("pair") },
+        TaPanelKind::TaUpdate => { ta_s("update") }, TaPanelKind::TaImagePreview => { ta_s("image_preview") },
+        TaPanelKind::TaShellOutput => { ta_s("shell_output") }, TaPanelKind::TaErrorDetails => { ta_s("error_details") },
+        TaPanelKind::TaUsageModel => { ta_s("usage_model") }, TaPanelKind::TaSecret => { ta_s("secret") },
+        TaPanelKind::TaGoUpsell => { ta_s("go_upsell") }, TaPanelKind::TaGoUpsellConnect => { ta_s("go_upsell_connect") },
+        TaPanelKind::TaBtw => { ta_s("btw") }, TaPanelKind::TaBtwPrompt => { ta_s("btw_prompt") },
+        TaPanelKind::TaWorktreeName => { ta_s("worktree_name") }, TaPanelKind::TaGoalPanel => { ta_s("goal_panel") },
+        TaPanelKind::TaExecutePanel => { ta_s("execute_panel") }, TaPanelKind::TaAlert => { ta_s("alert") },
+        TaPanelKind::TaExportOptions => { ta_s("export_options") }, TaPanelKind::TaExportResult => { ta_s("export_result") },
+        TaPanelKind::TaWorkspaceChanges => { ta_s("workspace_changes") }, TaPanelKind::TaCompact => { ta_s("compact") },
+        TaPanelKind::TaDiff => { ta_s("diff") }, TaPanelKind::TaPlugins => { ta_s("plugins") },
+        TaPanelKind::TaStats => { ta_s("stats") }, TaPanelKind::TaTerminal => { ta_s("terminal") },
+        TaPanelKind::TaOpenNewWorktree => { ta_s("open_new_worktree") }
+    };
+}
+
+fn h_dump_panel(st: &TaState) {
+    if !(*st.panel).has { h_p(ta_s("panel none")); return; };
+    let panel: TgPanel = (*st.panel).panel;
+    h_p(ta_cat3(ta_s("panel.kind "), h_panel_kind_name((*st.panel).kind), ta_s("")));
+    h_p(ta_cat3(ta_s("panel.title "), h_esc(panel.title), ta_s("")));
+    h_p(ta_cat3(ta_s("panel.size "), ta_int_to_str(panel.size), ta_s("")));
+    h_p(ta_cat3(ta_s("panel.new_designs "), ta_int_to_str(h_b01(panel.new_designs)), ta_s("")));
+    h_p(ta_cat3(ta_s("panel.footer_secondary "), ta_int_to_str(panel.footer_secondary), ta_s("")));
+    let i: i64 = 0;
+    while i < len(panel.footer_actions) {
+        h_p(ta_cat5(ta_s("panel.action "), panel.footer_actions[i].title, ta_s("|"), panel.footer_actions[i].key, ta_s("")));
+        i = i + 1;
+    }
+    let j: i64 = 0;
+    while j < len(panel.muted_lines) {
+        h_p(ta_cat3(ta_s("panel.muted "), ta_int_to_str(panel.muted_lines[j]), ta_s("")));
+        j = j + 1;
+    }
+    let k: i64 = 0;
+    while k < len(panel.lines) {
+        h_p(ta_cat3(ta_s("panel.line "), h_esc(panel.lines[k]), ta_s("")));
+        k = k + 1;
+    }
+}
+
+fn h_open_panel_dump(st: &TaState, kind: TaPanelKind) {
+    ta_open_panel(st, kind);
+    h_dump_panel(st);
+}
+
+fn h_case_panels(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case panel_setup"));
+    h_panel_setup(st);
+    h_p(ta_s("case panel_help")); h_open_panel_dump(st, TaPanelKind::TaHelp);
+    h_p(ta_s("case panel_status")); h_open_panel_dump(st, TaPanelKind::TaStatus);
+    h_p(ta_s("case panel_debug")); h_open_panel_dump(st, TaPanelKind::TaDebug);
+    h_p(ta_s("case panel_usage")); h_open_panel_dump(st, TaPanelKind::TaUsage);
+    h_p(ta_s("case panel_rename")); h_open_panel_dump(st, TaPanelKind::TaRename);
+    h_p(ta_s("case panel_secret")); h_open_panel_dump(st, TaPanelKind::TaSecret);
+    h_p(ta_s("case panel_mcp_detail")); h_open_panel_dump(st, TaPanelKind::TaMcpDetail);
+    h_p(ta_s("case panel_highlights")); h_open_panel_dump(st, TaPanelKind::TaHighlights);
+    h_p(ta_s("case panel_pair")); h_open_panel_dump(st, TaPanelKind::TaPair);
+    h_p(ta_s("case panel_update")); h_open_panel_dump(st, TaPanelKind::TaUpdate);
+    h_p(ta_s("case panel_image")); h_open_panel_dump(st, TaPanelKind::TaImagePreview);
+    h_p(ta_s("case panel_shell")); h_open_panel_dump(st, TaPanelKind::TaShellOutput);
+    h_p(ta_s("case panel_error")); h_open_panel_dump(st, TaPanelKind::TaErrorDetails);
+    h_p(ta_s("case panel_usage_model")); h_open_panel_dump(st, TaPanelKind::TaUsageModel);
+    h_p(ta_s("case panel_diff")); h_open_panel_dump(st, TaPanelKind::TaDiff);
+    h_p(ta_cat3(ta_s("diff_expanded "), h_ints_join(&(*st.lists_c).diff_expanded), ta_s("")));
+    h_p(ta_s("case panel_plugins")); h_open_panel_dump(st, TaPanelKind::TaPlugins);
+    h_p(ta_s("case panel_stats")); h_open_panel_dump(st, TaPanelKind::TaStats);
+    h_p(ta_s("case panel_terminal")); h_open_panel_dump(st, TaPanelKind::TaTerminal);
+    h_p(ta_s("case panel_compact")); h_open_panel_dump(st, TaPanelKind::TaCompact);
+    h_case_openers(g, st);
+}
+
+fn h_ints_join(list: &Vec<i64>) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(list) { parts.push(ta_int_to_str(list[i])); i = i + 1; }
+    return ta_join(&parts, ta_s(","));
+}
+
+fn h_panel_setup(st: &TaState) {
+    (*st.scalars).rename_text = ta_s("new name");
+    (*st.scalars).secret_name = ta_s("API_KEY");
+    (*st.screens).highlights_version = ta_s("2.5.1");
+    let highlights: Vec<TscHighlight> = Vec::new();
+    highlights.push(TscHighlight { highlight_title: ta_s("Faster startup"), body: ta_s("The `tui` now starts in half the time for large projects everywhere") });
+    highlights.push(TscHighlight { highlight_title: ta_s("New themes"), body: ta_s("Try `opencode` light") });
+    (*st.screens).highlights_items = highlights;
+    let urls: Vec<Str> = Vec::new();
+    urls.push(ta_s("http://192.168.1.5:4096/"));
+    urls.push(ta_s("http://localhost:4096"));
+    (*st.screens).pair_load = TscPairLoad::TscPairLoaded(tsc_pair_info_of(&urls, ta_s("abc123"), 600));
+    (*st.screens).update_state = TscUpdateState::TscUpdateAvailableVersion(ta_s("2.6.0"));
+    let images: Vec<TscImageItem> = Vec::new();
+    images.push(TscImageItem { uri: ta_s("file:///tmp/a.png"), mention: Some(ta_s("@a.png")) });
+    images.push(TscImageItem { uri: ta_s("file:///tmp/b.png"), mention: None });
+    (*st.screens).images = images;
+    (*st.screens).shell_view = Some(TscShellView {
+        shell_command: ta_s("make build"),
+        shell_status: TscShellStatus::TscShellExited(Some(2)),
+        shell_output: Some(h_shell_fixture_text()),
+        shell_omitted: true,
+        shell_error: None,
+    });
+    (*st.screens).error_details = Some(TscErrorDetails {
+        error_title: ta_s("Plugin failed"),
+        source: Some(ta_s("/home/u/.config/opencode/plugin.ts")),
+        error: ta_s("boom happened\nsecond line here"),
+        context: Some(ta_s("Plugin: demo")),
+        diagnostic_ref: Some(ta_s("ref-123")),
+    });
+    (*st.screens).diff_lines = ta_lines2(ta_s("src/a.ml | 2 +-"), ta_s(" 1 file changed"));
+    let diff_files: Vec<TfDiffFile> = Vec::new();
+    diff_files.push(TfDiffFile { file: ta_s("src/a.ml"), patch: ta_s(""), additions: 1, deletions: 1, status: ta_s("modified") });
+    diff_files.push(TfDiffFile { file: ta_s("src/sub/b.ml"), patch: ta_s(""), additions: 3, deletions: 0, status: ta_s("added") });
+    (*st.screens).diff_files = diff_files;
+    (*st.screens).plugin_lines = ta_lines1(ta_s("demo-plugin active"));
+    (*st.screens).stats_lines = ta_lines1(ta_s("tokens 1234"));
+    (*st.screens).terminal_lines = ta_lines1(ta_s("term one"));
+    let entries: Vec<TfPluginEntry> = Vec::new();
+    entries.push(TfPluginEntry { key: ta_s("demo"), is_tui: true, internal: false, has_id: true, id: ta_s("demo"), target: ta_s("/home/u/plugins/demo"), status: ta_s("active"), has_error: false, error: ta_s(""), has_error_ref: false, error_ref: ta_s(""), has_version: true, version: ta_s("1.0"), outdated: false, updating: false, local: true, has_package_target: false, package_target: ta_s("") });
+    entries.push(TfPluginEntry { key: ta_s("srv"), is_tui: false, internal: false, has_id: false, id: ta_s(""), target: ta_s("npm:srv-pkg"), status: ta_s("failed"), has_error: true, error: ta_s("load failed"), has_error_ref: true, error_ref: ta_s("err-9"), has_version: false, version: ta_s(""), outdated: true, updating: false, local: false, has_package_target: true, package_target: ta_s("srv-pkg@2") });
+    entries.push(TfPluginEntry { key: ta_s("core"), is_tui: true, internal: true, has_id: true, id: ta_s("core"), target: ta_s("builtin"), status: ta_s("inactive"), has_error: false, error: ta_s(""), has_error_ref: false, error_ref: ta_s(""), has_version: false, version: ta_s(""), outdated: false, updating: false, local: false, has_package_target: false, package_target: ta_s("") });
+    (*st.screens).plugin_entries = entries;
+}
+
+fn h_case_openers(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case open_go_upsell"));
+    ta_open_go_upsell(st, None);
+    h_dump_panel(st);
+    h_p(ta_cat3(ta_s("go_selected "), (*st.scalars).go_selected, ta_s("")));
+    h_p(ta_s("case open_go_connect"));
+    ta_open_go_upsell_connect(st, None);
+    h_dump_panel(st);
+    ta_set_go_attempt(st, Some(TscGoUpsellAttempt { go_url: ta_s("https://x"), go_instructions: None }));
+    h_open_panel_dump(st, TaPanelKind::TaGoUpsellConnect);
+    h_p(ta_s("case open_btw"));
+    ta_open_btw(st, ta_s("why?"), ta_s("because\nreasons"));
+    h_dump_panel(st);
+    h_p(ta_s("case open_btw_prompt"));
+    ta_open_btw_prompt(st);
+    h_dump_panel(st);
+    h_p(ta_s("case open_goal_none"));
+    ta_open_goal(g, st, None);
+    h_dump_panel(st);
+    h_dump_toast(st);
+    h_p(ta_s("case open_goal"));
+    ta_open_goal(g, st, Some(TscGoalView { goal_objective: ta_s("ship it"), goal_status: TscGoalStatus::TscGoalPaused, goal_reason: None }));
+    h_dump_panel(st);
+    h_p(ta_s("case open_execute"));
+    ta_open_execute(st, TscExecuteView { execute_code: None, execute_output: None, execute_status: ta_s("running step 2"), execute_failed: false, execute_completed: false });
+    h_dump_panel(st);
+    h_p(ta_s("case open_alert"));
+    ta_open_alert(st, ta_s("Heads up"), ta_s("something happened"));
+    h_dump_panel(st);
+    h_p(ta_s("case open_export"));
+    ta_open_export(st, true);
+    h_dump_panel(st);
+    h_p(ta_cat3(ta_s("export_row "), (*st.scalars).export_row, ta_s("")));
+    h_p(ta_s("case open_export_result"));
+    ta_open_export_result(st, ta_s("/tmp/out.md"));
+    h_dump_panel(st);
+    h_p(ta_s("case open_workspace_changes"));
+    let files: Vec<TscWorkspaceFileChange> = Vec::new();
+    files.push(TscWorkspaceFileChange { change_file: ta_s("a.ml"), change_status: ta_s("modified"), change_additions: 2, change_deletions: 1 });
+    ta_open_workspace_changes(st, None, None, None, files);
+    h_dump_panel(st);
+    h_p(ta_cat3(ta_s("wc_active "), (*st.scalars).workspace_changes_active, ta_s("")));
+    h_p(ta_s("case open_usage"));
+    ta_open_usage(g, st);
+    h_dump_panel(st);
+    h_p(ta_s("case panel_worktree_name")); h_open_panel_dump(st, TaPanelKind::TaWorktreeName);
+    h_p(ta_s("case panel_open_new_worktree"));
+    (*st.scalars).open_view_project = Some(ta_s("proj1"));
+    h_open_panel_dump(st, TaPanelKind::TaOpenNewWorktree);
+    h_case_cycle(g, st);
+}
+
+fn h_effect_str(effect: TaEffect) -> Str {
+    return match effect {
+        TaEffect::TaAgentSelected(a) => { ta_cat3(ta_s("agent:"), a, ta_s("")) },
+        TaEffect::TaContinue => { ta_s("continue") },
+        TaEffect::TaVariantSelected(v) => { ta_cat3(ta_s("variant:"), h_sopt(&v), ta_s("")) }
+    };
+}
+
+fn h_case_cycle(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case cycle_agent"));
+    let agents: Vec<TaStrOptPair> = Vec::new();
+    agents.push(TaStrOptPair { key: ta_s("build"), value: None });
+    agents.push(TaStrOptPair { key: ta_s("plan"), value: None });
+    agents.push(TaStrOptPair { key: ta_s("explore"), value: None });
+    (*st.lists_b).agents = agents;
+    h_p(ta_cat3(ta_s("cycle1 "), h_effect_str(ta_cycle_agent_dir(st, 1)), ta_s("")));
+    h_p(ta_cat3(ta_s("cycle2 "), h_effect_str(ta_cycle_agent_dir(st, 1)), ta_s("")));
+    h_p(ta_cat3(ta_s("cycle3 "), h_effect_str(ta_cycle_agent_dir(st, 1)), ta_s("")));
+    h_p(ta_cat3(ta_s("cycle_rev "), h_effect_str(ta_cycle_agent_dir(st, 0 - 1)), ta_s("")));
+    ta_set_agent(st, ta_s("hidden"));
+    h_p(ta_cat3(ta_s("cycle_hidden "), h_effect_str(ta_cycle_agent_dir(st, 1)), ta_s("")));
+    h_p(ta_cat3(ta_s("cycle_hidden_rev "), h_effect_str(ta_cycle_agent_dir(st, 0 - 1)), ta_s("")));
+    h_p(ta_s("case cycle_variant"));
+    (*st.lists_a).variants = ta_lines3(ta_s("default"), ta_s("low"), ta_s("high"));
+    (*st.scalars).variant_current = None;
+    h_p(ta_cat3(ta_s("var1 "), h_effect_str(ta_cycle_variant(st)), ta_s("")));
+    h_p(ta_cat3(ta_s("var2 "), h_effect_str(ta_cycle_variant(st)), ta_s("")));
+    h_p(ta_cat3(ta_s("var3 "), h_effect_str(ta_cycle_variant(st)), ta_s("")));
+    h_case_fork(g, st);
+}
+
+fn h_case_fork(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case fork_settled"));
+    ta_set_fork_pending(st, true);
+    h_p(ta_cat3(ta_s("fork_pending "), ta_int_to_str(h_b01((*st.scalars).fork_pending)), ta_s("")));
+    let ses2: TaSessionPair = h_mk_session(ta_s("ses_bbb"), Some(ta_s("Second")), Some(ta_s("build")), None, h_mk_msgs_rev());
+    ta_fork_settled(g, st, ses2.session, ses2.extra, Some(ta_s("restored text")));
+    h_p(ta_cat3(ta_s("fork_pending "), ta_int_to_str(h_b01((*st.scalars).fork_pending)), ta_s("")));
+    h_p(ta_cat3(ta_s("input.text "), h_esc((*st.input).text), ta_s("")));
+    h_p(ta_cat3(ta_s("input.cursor "), ta_int_to_str((*st.input).cursor), ta_s("")));
+    h_dump_toast(st);
+    h_p(ta_s("case fork_failed"));
+    ta_fork_failed(g, st, ta_s("fork exploded"));
+    h_dump_toast(st);
+    h_p(ta_s("case revert_settled"));
+    (*st.input).text = ta_s("draft");
+    ta_revert_settled(st, Some(ta_s("old prompt")));
+    h_p(ta_cat3(ta_s("input.text "), h_esc((*st.input).text), ta_s("")));
+    let mode_name: Str = ta_s("other");
+    match (*st.input).mode {
+        TiMode::TiNormal => { mode_name = ta_s("normal"); },
+        _ => {}
+    }
+    h_p(ta_cat3(ta_s("input.mode "), mode_name, ta_s("")));
+    h_case_terminal(g, st);
+}
+
+fn h_case_terminal(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case terminal_pane"));
+    ta_open_terminal_pane(st, ta_s("shell"), 40, 10);
+    h_p(ta_cat3(ta_s("terminal_active "), ta_int_to_str(h_b01((*st.scalars).terminal_active)), ta_s("")));
+    h_p(ta_cat3(ta_s("terminal_title "), (*st.scalars).terminal_title, ta_s("")));
+    ta_feed_terminal(st, h_terminal_feed_text());
+    h_p(ta_cat3(ta_s("terminal_title "), (*st.scalars).terminal_title, ta_s("")));
+    ta_resize_terminal(st, 30, 8);
+    h_p(ta_cat3(ta_s("terminal_responses "), h_esc(ta_drain_terminal_responses(st)), ta_s("")));
+    ta_set_terminal_failure(st, ta_s("pty died"));
+    h_p(ta_cat3(ta_s("terminal_failure "), h_sopt(&(*st.scalars).terminal_failure), ta_s("")));
+    ta_close_terminal_pane(st);
+    h_p(ta_cat3(ta_s("terminal_active "), ta_int_to_str(h_b01((*st.scalars).terminal_active)), ta_s("")));
+    h_case_plugins(g, st);
+}
+
+fn h_case_plugins(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case plugins_dialog"));
+    ta_open_plugins_dialog(g, st, None);
+    h_dump_dialog(st);
+    h_p(ta_cat3(ta_s("plugin_selected "), ta_int_to_str((*st.scalars).plugin_selected), ta_s("")));
+    h_p(ta_s("case plugins_entries"));
+    let entries: Vec<TfPluginEntry> = ta_plugin_entries(st);
+    let i: i64 = 0;
+    while i < len(entries) {
+        let id_str: Str = ta_s("-");
+        if entries[i].has_id { id_str = entries[i].id; };
+        h_p(ta_cat5(ta_cat3(ta_s("plugin "), entries[i].key, ta_s("|")), entries[i].status, ta_s("|"), id_str, ta_cat3(ta_s("|"), ta_int_to_str(h_b01(entries[i].updating)), ta_s(""))));
+        i = i + 1;
+    }
+    h_p(ta_s("case plugins_rebuild"));
+    ta_set_plugin_updating(st, ta_lines1(ta_s("srv")));
+    ta_rebuild_plugins_dialog(g, st, &(*st.dialog).dialog);
+    h_dump_dialog(st);
+    h_p(ta_s("case plugin_detail"));
+    let srv: TfPluginEntry = h_find_plugin(st, ta_s("srv"));
+    ta_open_plugin_detail(g, st, srv, 1);
+    h_dump_panel(st);
+    h_p(ta_s("case plugin_toggle_revert"));
+    ta_plugin_toggle_revert(st, ta_s("demo"));
+    let entries2: Vec<TfPluginEntry> = ta_plugin_entries(st);
+    let j: i64 = 0;
+    while j < len(entries2) {
+        h_p(ta_cat5(ta_s("plugin "), entries2[j].key, ta_s("|"), entries2[j].status, ta_s("")));
+        j = j + 1;
+    }
+    h_case_shell_job(g, st);
+}
+
+fn h_find_plugin(st: &TaState, key: Str) -> TfPluginEntry {
+    let entries: Vec<TfPluginEntry> = ta_plugin_entries(st);
+    let i: i64 = 0;
+    while i < len(entries) {
+        if ta_eq(entries[i].key, key) { return entries[i]; };
+        i = i + 1;
+    }
+    return entries[0];
+}
+
+fn h_case_shell_job(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case shell_output_job"));
+    let session_id: Str = ta_current_session_id(st);
+    let meta: Vec<BjMeta> = Vec::new();
+    meta.push(BjMeta { key: ta_s("exit"), value_text: ta_s("3") });
+    let reg: BjRegistry = g.host.bg_jobs;
+    let outcome: BjRegisterOutcome = bj_register(reg, session_id, 0, Some(ta_s("cat fixture")), Some(ta_s("/home/hatch/workspace/goals/goal/hidden_files/ococ-port-aj2-evidence/shell_fixture.txt")), None, Some(ta_s("job1")), false, Vec::new(), meta);
+    g.host.bg_jobs = outcome.registry;
+    h_set_job_completed(g, ta_s("job1"));
+    ta_open_shell_output(g, st, ta_s("job1"));
+    h_dump_panel(st);
+    ta_open_shell_output(g, st, ta_s("missing-job"));
+    h_dump_panel(st);
+    h_case_commit_revert(g, st);
+}
+
+fn h_set_job_completed(g: &TaGlobals, job_id: Str) {
+    let i: i64 = 0;
+    while i < len(g.host.bg_jobs.jobs) {
+        if ta_eq(g.host.bg_jobs.jobs[i].id, job_id) {
+            g.host.bg_jobs.jobs[i].status = 1;
+        };
+        i = i + 1;
+    }
+}
+
+fn h_shell_fixture_text() -> Str {
+    let bytes: Vec<u8> = Vec::new();
+    h_push_str_bytes(&bytes, ta_s("line one\n"));
+    bytes.push(27);
+    h_push_str_bytes(&bytes, ta_s("[31mred"));
+    bytes.push(27);
+    h_push_str_bytes(&bytes, ta_s("[0m text\r\nlast"));
+    return str_from_vec(bytes);
+}
+
+fn h_terminal_feed_text() -> Str {
+    let bytes: Vec<u8> = Vec::new();
+    h_push_str_bytes(&bytes, ta_s("hello "));
+    bytes.push(27);
+    h_push_str_bytes(&bytes, ta_s("]0;my title"));
+    bytes.push(7);
+    h_push_str_bytes(&bytes, ta_s("world"));
+    return str_from_vec(bytes);
+}
+
+fn h_push_str_bytes(bytes: &Vec<u8>, s: Str) {
+    let i: i64 = 0;
+    while i < s.len { bytes.push(str_byte(s, i as u64) as u8); i = i + 1; }
+}
+
+fn h_msg_text(m: &TlMessage) -> Str {
+    return match m {
+        TlMessage::User(u) => { u.text },
+        TlMessage::Assistant(_) => { ta_s("") }
+    };
+}
+
+fn h_case_commit_revert(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case commit_staged_revert"));
+    let new_rev: Vec<TlMessage> = Vec::new();
+    h_push_msg_user(&new_rev, ta_s("m3"), 3000, ta_s("third"));
+    h_push_msg_user(&new_rev, ta_s("m2"), 2000, ta_s("second"));
+    h_push_msg_user(&new_rev, ta_s("m1"), 1000, ta_s("first"));
+    let old_rev: Vec<TlMessage> = (*st.wa).sessions[ta_session_idx_of(st)].messages_rev;
+    let ri: i64 = 0;
+    while ri < len(old_rev) { new_rev.push(old_rev[ri]); ri = ri + 1; }
+    (*st.wa).sessions[ta_session_idx_of(st)].messages_rev = new_rev;
+    let idx: i64 = ta_live_idx(st);
+    (*st.lists_e).session_extras[idx].has_revert = true;
+    (*st.lists_e).session_extras[idx].revert.message_id = ta_s("msg_2");
+    ta_commit_staged_revert(g, st);
+    let history: Vec<TlMessage> = ta_session_history(st);
+    let texts: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(history) { texts.push(h_esc(h_msg_text(&history[i]))); i = i + 1; }
+    h_p(ta_cat3(ta_s("history "), ta_join(&texts, ta_s(",")), ta_s("")));
+    h_p(ta_cat3(ta_s("revert "), ta_int_to_str(h_b01((*st.lists_e).session_extras[idx].has_revert)), ta_s("")));
 }
