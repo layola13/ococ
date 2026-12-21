@@ -652,6 +652,7 @@ let setups : (string * setup) list = [
   ("ab7-mcp-list", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-plugin-list", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-machine-list", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-machine-add", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3481,5 +3482,8 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-machine-list", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["machine"; "list"]))
+  );
+  ("ab7-machine-add", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["machine"; "add"; "box1"]))
   );
 ]
