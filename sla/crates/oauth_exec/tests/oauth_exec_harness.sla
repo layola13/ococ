@@ -167,7 +167,7 @@ fn h_canon_t(j: &JsonT) -> Str {
 
 fn h_cred_str(c: &OeCred) -> Str {
     let kind: i64 = oe_cred_kind(c);
-    let metadata: OeJ = oe_fields_get(&c.fields, "metadata");
+    let metadata: OeJ = oe_packed_get(&c.fields, "metadata");
     let meta_str: Str = h_s("~");
     if !oe_is_null(&metadata) { meta_str = h_canon(metadata); };
     if kind == 0 {
@@ -224,7 +224,7 @@ fn h_normalize_dpop(proof: Str) -> Str {
                     let i: i64 = 0;
                     while i < len(fs) {
                         if str_equal(fs[i].key, h_s("jwk")) {
-                            fields = oe_push_jfield(fields,oe_jfield("jwk",
+                            oe_push_jfield(&fields,oe_jfield("jwk",
                                 oe_jstr(h_s("jwk"))));
                             match fs[i].value {
                                 JsonT::JObject(jwk) => {
@@ -260,7 +260,7 @@ fn h_normalize_dpop(proof: Str) -> Str {
                                 _ => {}
                             };
                         } else {
-                            fields = oe_push_jfield(fields,JsonTField {
+                            oe_push_jfield(&fields,JsonTField {
                                 key: fs[i].key,
                                 value: json_t_clone(&fs[i].value),
                             });
@@ -327,7 +327,7 @@ fn h_no_headers() -> Vec<OePair> {
 
 fn h_headers1(k: string, v: string) -> Vec<OePair> {
     let headers: Vec<OePair> = Vec::new();
-    headers = oe_push_pair(headers,oe_pair(k, h_s(v)));
+    oe_push_pair(&headers,oe_pair(k, h_s(v)));
     return headers;
 }
 
@@ -361,15 +361,15 @@ fn h_range_bytes(start: i64, count: i64) -> Str {
 
 fn h_answer1(k: string, v: string) -> Option<Vec<JsonTField>> {
     let fields: Vec<JsonTField> = Vec::new();
-    fields = oe_push_jfield(fields,oe_jfield(k, oe_jstr(h_s(v))));
+    oe_push_jfield(&fields,oe_jfield(k, oe_jstr(h_s(v))));
     return Some(fields);
 }
 
 fn h_answer2(k1: string, v1: string, k2: string,
         v2: string) -> Option<Vec<JsonTField>> {
     let fields: Vec<JsonTField> = Vec::new();
-    fields = oe_push_jfield(fields,oe_jfield(k1, oe_jstr(h_s(v1))));
-    fields = oe_push_jfield(fields,oe_jfield(k2, oe_jstr(h_s(v2))));
+    oe_push_jfield(&fields,oe_jfield(k1, oe_jstr(h_s(v1))));
+    oe_push_jfield(&fields,oe_jfield(k2, oe_jstr(h_s(v2))));
     return Some(fields);
 }
 
@@ -382,15 +382,15 @@ fn h_meta0() -> Vec<JsonTField> {
 
 fn h_meta1(k: string, v: string) -> Vec<JsonTField> {
     let fields: Vec<JsonTField> = Vec::new();
-    fields = oe_push_jfield(fields,oe_jfield(k, oe_jstr(h_s(v))));
+    oe_push_jfield(&fields,oe_jfield(k, oe_jstr(h_s(v))));
     return fields;
 }
 
 fn h_meta2(k1: string, v1: string, k2: string,
         v2: string) -> Vec<JsonTField> {
     let fields: Vec<JsonTField> = Vec::new();
-    fields = oe_push_jfield(fields,oe_jfield(k1, oe_jstr(h_s(v1))));
-    fields = oe_push_jfield(fields,oe_jfield(k2, oe_jstr(h_s(v2))));
+    oe_push_jfield(&fields,oe_jfield(k1, oe_jstr(h_s(v1))));
+    oe_push_jfield(&fields,oe_jfield(k2, oe_jstr(h_s(v2))));
     return fields;
 }
 
@@ -515,7 +515,7 @@ fn h_print_logs(host: &OeHost) {
     i = 0;
     while i < len(save_log) {
         let entry: OeJ = save_log[i];
-        let cred: OeCred = OeCred { fields: oe_obj_fields(oe_get(&entry, "cred")) };
+        let cred: OeCred = OeCred { fields: oe_pack_obj_fields(oe_get(&entry, "cred")) };
         let label: Str = h_cat3(h_s("save["), oe_i64_str(i), h_s("]"));
         let value: Str = h_cat3(h_s("("),
             h_q(oe_text(oe_get(&entry, "integration_id"))), h_s(","));
@@ -614,12 +614,12 @@ fn h_print_revoke(label: string, res: &OeRevokeImplRes) {
 }
 
 fn h_store_str(store: &OeStore) -> Str {
-    let rows: Vec<OeJ> = oe_items(oe_fields_get(&store.fields, "rows"));
+    let rows: Vec<OeJ> = oe_items(oe_packed_get(&store.fields, "rows"));
     // sort active asc, seq asc, id asc (insertion sort)
     let sorted: Vec<OeJ> = Vec::new();
     let i: i64 = 0;
     while i < len(rows) {
-        sorted = oe_push(sorted,oe_oej_clone(&rows[i]));
+        oe_push(&sorted,oe_oej_clone(&rows[i]));
         i = i + 1;
     }
     let a: i64 = 1;
@@ -644,7 +644,7 @@ fn h_store_str(store: &OeStore) -> Str {
     while i < len(sorted) {
         if i > 0 { out = h_cat(out, h_s(",")); };
         let entry: OeJ = sorted[i];
-        let cred: OeCred = OeCred { fields: oe_obj_fields(oe_get(&entry, "cred")) };
+        let cred: OeCred = OeCred { fields: oe_pack_obj_fields(oe_get(&entry, "cred")) };
         out = h_cat(out, h_cat3(h_s("entry(id="),
             h_q(oe_text(oe_get(&entry, "id"))), h_s(",integration=")));
         out = h_cat(out,
@@ -716,13 +716,13 @@ fn h_der_sig() -> Str {
 }
 fn h_dpop_meta() -> Vec<JsonTField> {
     let key_fields: Vec<JsonTField> = Vec::new();
-    key_fields = oe_push_jfield(key_fields,oe_jfield("kty", oe_jstr(h_s("EC"))));
-    key_fields = oe_push_jfield(key_fields,oe_jfield("crv", oe_jstr(h_s("P-256"))));
-    key_fields = oe_push_jfield(key_fields,oe_jfield("x", oe_jstr(h_ec_x())));
-    key_fields = oe_push_jfield(key_fields,oe_jfield("y", oe_jstr(h_ec_y())));
-    key_fields = oe_push_jfield(key_fields,oe_jfield("d", oe_jstr(h_ec_d())));
+    oe_push_jfield(&key_fields,oe_jfield("kty", oe_jstr(h_s("EC"))));
+    oe_push_jfield(&key_fields,oe_jfield("crv", oe_jstr(h_s("P-256"))));
+    oe_push_jfield(&key_fields,oe_jfield("x", oe_jstr(h_ec_x())));
+    oe_push_jfield(&key_fields,oe_jfield("y", oe_jstr(h_ec_y())));
+    oe_push_jfield(&key_fields,oe_jfield("d", oe_jstr(h_ec_d())));
     let fields: Vec<JsonTField> = Vec::new();
-    fields = oe_push_jfield(fields,oe_jfield("dpopKey", JsonT::JObject(key_fields)));
+    oe_push_jfield(&fields,oe_jfield("dpopKey", JsonT::JObject(key_fields)));
     return fields;
 }
 fn h_hex(s: Str) -> Str { return oe_hex_encode(s); }
@@ -741,8 +741,8 @@ fn h_section_unit() {
     h_out_s("url_encode", oe_url_encode(h_s("a b+c/d~e*f")));
     h_out_s("url_decode", oe_url_decode(h_s("a+b%2Bc%zz%2")));
     let form_fields: Vec<OePair> = Vec::new();
-    form_fields = oe_push_pair(form_fields,oe_pair("a b", h_s("c+d")));
-    form_fields = oe_push_pair(form_fields,oe_pair("x", h_s("y/z")));
+    oe_push_pair(&form_fields,oe_pair("a b", h_s("c+d")));
+    oe_push_pair(&form_fields,oe_pair("x", h_s("y/z")));
     h_out_s("form_encode", oe_form_encode(&form_fields));
     let qp: Vec<OePair> = oe_query_params(
         h_s("https://x/cb?a=1&b=two+words&c#frag=9"));
@@ -788,21 +788,21 @@ fn h_section_unit() {
     h_out_s("gitlab_grant_failure", oe_gitlab_grant_failure(
         h_s("invalid_grant: bad code"), h_s("custom-client-123456")));
     let poe_params: Vec<OePair> = Vec::new();
-    poe_params = oe_push_pair(poe_params,oe_pair("state", h_s("st")));
-    poe_params = oe_push_pair(poe_params,oe_pair("iss", h_s("https://evil.example")));
-    poe_params = oe_push_pair(poe_params,oe_pair("code", h_s("c")));
+    oe_push_pair(&poe_params,oe_pair("state", h_s("st")));
+    oe_push_pair(&poe_params,oe_pair("iss", h_s("https://evil.example")));
+    oe_push_pair(&poe_params,oe_pair("code", h_s("c")));
     h_out_o("poe_callback_issuer",
         oe_pp_poe_callback_error(&poe_params, h_s("st")));
     let poe_params2: Vec<OePair> = Vec::new();
-    poe_params2 = oe_push_pair(poe_params2,oe_pair("state", h_s("secretstate")));
-    poe_params2 = oe_push_pair(poe_params2,oe_pair("error", h_s("denied")));
-    poe_params2 = oe_push_pair(poe_params2,oe_pair("error_description",
+    oe_push_pair(&poe_params2,oe_pair("state", h_s("secretstate")));
+    oe_push_pair(&poe_params2,oe_pair("error", h_s("denied")));
+    oe_push_pair(&poe_params2,oe_pair("error_description",
         h_s("bad SECRETSTATE here")));
     h_out_o("poe_callback_state_echo",
         oe_pp_poe_callback_error(&poe_params2, h_s("secretstate")));
     let poe_params3: Vec<OePair> = Vec::new();
-    poe_params3 = oe_push_pair(poe_params3,oe_pair("state", h_s("st")));
-    poe_params3 = oe_push_pair(poe_params3,oe_pair("error", h_s("access_denied")));
+    oe_push_pair(&poe_params3,oe_pair("state", h_s("st")));
+    oe_push_pair(&poe_params3,oe_pair("error", h_s("access_denied")));
     h_out_b("poe_cancelled",
         oe_pp_poe_cancelled(&poe_params3, h_s("st")));
     h_print_expires("poe_expires_none",
@@ -849,9 +849,9 @@ fn h_section_unit() {
     if verify2.ok { h_out_s("console_verify_bad", verify2.value); }
     else { h_out_s("console_verify_bad", verify2.error); };
     let orgs: Vec<OePair> = Vec::new();
-    orgs = oe_push_pair(orgs,oe_pair("org-b", h_s("Beta")));
-    orgs = oe_push_pair(orgs,oe_pair("org-a", h_s("Alpha")));
-    orgs = oe_push_pair(orgs,oe_pair("org-c", h_s("Alpha")));
+    oe_push_pair(&orgs,oe_pair("org-b", h_s("Beta")));
+    oe_push_pair(&orgs,oe_pair("org-a", h_s("Alpha")));
+    oe_push_pair(&orgs,oe_pair("org-c", h_s("Alpha")));
     h_print_org("choose_org_sorted",
         oe_console_choose_org(None, &orgs));
     h_print_org("choose_org_missing",
@@ -1017,7 +1017,7 @@ fn h_print_org(label: string, res: OeOrgRes) {
         h_out(label, h_s("~"));
     } else {
         let pairs: Vec<OePair> = Vec::new();
-        pairs = oe_push_pair(pairs,oe_pair2(res.id, res.name));
+        oe_push_pair(&pairs,oe_pair2(res.id, res.name));
         h_out(label, h_pairs_str(&pairs));
     };
 }
@@ -1907,8 +1907,8 @@ fn h_browser_chatgpt1_2() {
     host = oe_host_seed_storage(host, "chatgpt-agent-host-id",
         &host_id_json);
     let expired_items: Vec<JsonT> = Vec::new();
-    expired_items = oe_push_jt(expired_items,oe_jstr(h_s("client-abc")));
-    expired_items = oe_push_jt(expired_items,oe_jstr(h_s("other")));
+    oe_push_jt(&expired_items,oe_jstr(h_s("client-abc")));
+    oe_push_jt(&expired_items,oe_jstr(h_s("other")));
     let expired_json: JsonT = JsonT::JArray(expired_items);
     host = oe_host_seed_storage(host, "chatgpt-expired-clients",
         &expired_json);
@@ -2034,7 +2034,7 @@ fn h_browser_chatgpt3() {
     host = oe_host_seed_storage(host, "chatgpt-agent-host-id",
         &host_id_json);
     let expired_items: Vec<JsonT> = Vec::new();
-    expired_items = oe_push_jt(expired_items,oe_jstr(h_s("client-abc")));
+    oe_push_jt(&expired_items,oe_jstr(h_s("client-abc")));
     let expired_json: JsonT = JsonT::JArray(expired_items);
     host = oe_host_seed_storage(host, "chatgpt-expired-clients",
         &expired_json);
@@ -3041,16 +3041,16 @@ fn h_command_host(argv: Vec<Str>, steps: Vec<OeJ>) -> OeHost {
 
 fn h_argv_sh(script: string) -> Vec<Str> {
     let argv: Vec<Str> = Vec::new();
-    argv = oe_push_str(argv,h_s("/bin/sh"));
-    argv = oe_push_str(argv,h_s("-c"));
-    argv = oe_push_str(argv,h_s(script));
+    oe_push_str(&argv,h_s("/bin/sh"));
+    oe_push_str(&argv,h_s("-c"));
+    oe_push_str(&argv,h_s(script));
     return argv;
 }
 
 fn h_steps1(stdout: string, stderr: string,
         exit_code: Option<i64>) -> Vec<OeJ> {
     let steps: Vec<OeJ> = Vec::new();
-    steps = oe_push(steps,oe_command_step(h_s(stdout), h_s(stderr), exit_code));
+    oe_push(&steps,oe_command_step(h_s(stdout), h_s(stderr), exit_code));
     return steps;
 }
 
@@ -3068,7 +3068,7 @@ fn h_executor_cmd1() {
         h_s("custom"), h_s("cmd"));
     h_print_command_connect("connect_empty", &connect);
     let blank_argv: Vec<Str> = Vec::new();
-    blank_argv = oe_push_str(blank_argv,h_s(""));
+    oe_push_str(&blank_argv,h_s(""));
     host = oe_host_set_command_of(connect.host, "custom", "cmd",
         Some(blank_argv));
     connect = oe_exec_command_connect(host, connect.exec,
@@ -3090,7 +3090,7 @@ fn h_executor_cmd1() {
     h_print_logs(&status.host);
     h_scenario("command_pending_cancel");
     let steps: Vec<OeJ> = Vec::new();
-    steps = oe_push(steps,oe_command_step(h_s(""), h_s("working..."), None));
+    oe_push(&steps,oe_command_step(h_s(""), h_s("working..."), None));
     host = h_command_host(
         h_argv_sh("printf 'working...' >&2; sleep 5; printf 'key'"),
         steps);
@@ -3131,7 +3131,7 @@ fn h_executor_cmd2() {
     h_command_run("status_empty_stdout",
         h_argv_sh("printf '  \\n'"), h_steps1("  \n", "", Some(0)));
     let argv: Vec<Str> = Vec::new();
-    argv = oe_push_str(argv,h_s("/nonexistent-xyz"));
+    oe_push_str(&argv,h_s("/nonexistent-xyz"));
     h_command_run("status_spawn_failure", argv,
         h_steps1("", "", Some(127)));
     h_scenario("command_save_error_expired_cancel_settled");
@@ -3152,7 +3152,7 @@ fn h_executor_cmd2() {
     h_print_command_status("status_save_error_again", &status);
     h_print_logs(&status.host);
     let steps: Vec<OeJ> = Vec::new();
-    steps = oe_push(steps,oe_command_step(h_s(""), h_s(""), None));
+    oe_push(&steps,oe_command_step(h_s(""), h_s(""), None));
     host = h_command_host(
         h_argv_sh("sleep 5; printf 'key'"), steps);
     exec = oe_exec_new();
@@ -3316,11 +3316,11 @@ fn h_refresh_console_chatgpt() {
         "{\"access_token\":\"ta2\",\"refresh_token\":\"tr2\",\"expires_in\":1800,\"scope\":\"openid profile\"}");
     host = h_http(host, 400, "{\"error\":\"invalid_grant\"}");
     let meta: Vec<JsonTField> = Vec::new();
-    meta = oe_push_jfield(meta, oe_jfield("server",
+    oe_push_jfield(&meta, oe_jfield("server",
         oe_jstr(h_s("https://console.example.com"))));
-    meta = oe_push_jfield(meta, oe_jfield("orgID",
+    oe_push_jfield(&meta, oe_jfield("orgID",
         oe_jstr(h_s("org-1"))));
-    meta = oe_push_jfield(meta, oe_jfield("orgName",
+    oe_push_jfield(&meta, oe_jfield("orgName",
         oe_jstr(h_s("Org One"))));
     let console_cred: OeCred =
         h_oauth("device", "cr1", "ca1", 0, true, &meta);
@@ -3363,15 +3363,15 @@ fn h_refresh_litellm_legacy(host: OeHost) {
         h_print_refresh("litellm_missing_sign", &res);
     host = res.host;
     let meta: Vec<JsonTField> = Vec::new();
-    meta = oe_push_jfield(meta, oe_jfield("clientID",
+    oe_push_jfield(&meta, oe_jfield("clientID",
         oe_jstr(h_s("lc1"))));
-    meta = oe_push_jfield(meta, oe_jfield("tokenEndpoint",
+    oe_push_jfield(&meta, oe_jfield("tokenEndpoint",
         oe_jstr(h_s("https://litellm.example.com/token"))));
-    meta = oe_push_jfield(meta, oe_jfield("revocationEndpoint",
+    oe_push_jfield(&meta, oe_jfield("revocationEndpoint",
         oe_jstr(h_s("https://litellm.example.com/revoke"))));
-    meta = oe_push_jfield(meta, oe_jfield("resource",
+    oe_push_jfield(&meta, oe_jfield("resource",
         oe_jstr(h_s("https://litellm.example.com"))));
-    meta = oe_push_jfield(meta, oe_jfield("baseURL",
+    oe_push_jfield(&meta, oe_jfield("baseURL",
         oe_jstr(h_s("https://litellm.example.com"))));
     let litellm_cred: OeCred =
         h_oauth("browser", "lr1", "la1", 0, true, &meta);

@@ -5887,3 +5887,33 @@ byte-identical x2 sha c7e2d538 unchanged. JS node
 byte-identical to the pre-change JS output. Native leg
 not run locally (no bear SA build); pending xiaomao's
 serial rerun. WIP, not PASS.
+
+## P2-oauth_exec-1. oauth_exec volume convergence (P2 face13)
+
+Next in the face10 ranking (970953 dump-sa lines at
+977296a). Converged by the face4-12 method: the oe_push*
+shared helpers (435 sites) take &Vec and push in place
+instead of threading Vec<OeJ>/Vec<OePair>/Vec<JsonTField>/
+Vec<Str> by value (push step 916035 lines); then
+OeHost/OeAuth/OeCred/OeExec/OeStore -- the state wrappers
+threaded by value through ~340 functions and embedded in
+every result struct -- store their flat alternating
+key/value fields as losslessly packed Str (length-prefixed
+codec, duplicate keys, Num raw text and Text bytes
+preserved; blank unpacks to empty), pack/unpack at the
+boundary via oe_pack_obj_fields / oe_unpack_fields /
+oe_packed_get(_s). Volume A/B (whole unit dump-sa, paired
+baseline 977296a): before 970953 lines / 36249077 B,
+after 394018 lines / 14453549 B (-59.4% lines, -60.1%
+bytes). Fn-size over-5000 0 -> 0, peak oe_oej_to_t 4979,
+no raise; runner already at --fn-size-error 5000. Oracle
+813 lines byte-identical x2 sha 13c16f58 unchanged. JS
+node --jitless at --fn-size-error 5000: whole run prefix
+241/813 exact before the runner's 300s node timeout;
+segmented by harness section, unit 94/94 + device 127/127
++ codeflow 110/110 0 diff and browser prefix 62/135 exact
+when this segment was closed out -- gateway/executor/
+refresh segments and the segmented union are still owed
+(evidence face13-oauth_exec/segments.sh reruns them).
+Native leg not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.
