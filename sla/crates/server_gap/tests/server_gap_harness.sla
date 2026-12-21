@@ -4723,9 +4723,7 @@ fn h_written_dump(arena_b: &SgArenaB, label: Str, rt: &SgRt) {
     h_line(sg_cat3(label, sg_s(" written="), sg_i64_str(len(arena_b.written) as i64)));
     let i: i64 = 0;
     while i < len(arena_b.written) {
-        h_line(sg_cat4(label, sg_s(" w"), sg_i64_str(i), sg_cat(sg_s(" fd="), sg_i64_str(arena_b.written[i].fd))));
-        let last: Str = sg_s("");
-        last = sg_cat3(label, sg_s(" w"), sg_i64_str(i));
+        let last: Str = sg_cat3(label, sg_s(" w"), sg_i64_str(i));
         last = sg_cat3(last, sg_s(" fd="), sg_i64_str(arena_b.written[i].fd));
         last = sg_cat3(last, sg_s(" "), h_hex(arena_b.written[i].text));
         h_line(last);
@@ -5327,6 +5325,63 @@ fn h_pty_call(label: Str, rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st:
     h_resp_opt(label, sg_pty_handler(rt, arena_a, arena_b, st, &req, op, &params));
 }
 
+fn h_mkbytes(codes: Vec<i64>) -> Str {
+    let bytes: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < len(codes) {
+        bytes.push(codes[i] as u8);
+        i = i + 1;
+    }
+    return str_from_vec(bytes);
+}
+
+fn h_codes1(a: i64) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    out.push(a);
+    return out;
+}
+
+fn h_cat_pairs(a: Vec<SgPair>, b: Vec<SgPair>) -> Vec<SgPair> {
+    let out: Vec<SgPair> = Vec::new();
+    let i: i64 = 0;
+    while i < len(a) { out.push(a[i]); i = i + 1; }
+    i = 0;
+    while i < len(b) { out.push(b[i]); i = i + 1; }
+    return out;
+}
+
+fn h_up_headers(key: Str) -> Vec<SgPair> {
+    return h_pairs3(sg_s("upgrade"), sg_s("websocket"), sg_s("connection"), sg_s("Upgrade"), sg_s("sec-websocket-key"), key);
+}
+
+fn h_evs_id(arena_a: &SgArenaA, label: Str, st: &SgState) {
+    h_evs(label, sg_drain_events_with_id(arena_a, st));
+}
+
+fn h_pty_quiet(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState, op: Str, params: Vec<SgPair>, request: SgRequest) {
+    let req: SgRequest = request;
+    match sg_pty_handler(rt, arena_a, arena_b, st, &req, op, &params) {
+        Ok(_) => { },
+        Err(_) => { }
+    };
+}
+
+fn h_ppt_quiet(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState, op: Str, params: Vec<SgPair>, request: SgRequest) {
+    let req: SgRequest = request;
+    match sg_persistent_handler(rt, arena_a, arena_b, st, &req, op, &params) {
+        Ok(_) => { },
+        Err(_) => { }
+    };
+}
+
+fn h_shell_quiet(rt: &SgRt, arena_a: &SgArenaA, st: &SgState, op: Str, params: Vec<SgPair>, request: SgRequest) {
+    let req: SgRequest = request;
+    match sg_shell_handler(rt, arena_a, st, &req, op, &params) {
+        Ok(_) => { },
+        Err(_) => { }
+    };
+}
+
 fn h_s37() {
     let sarena: SgStateArena = sg_state_arena_new();
     let rt: SgRt = h_rt_fresh(&sarena);
@@ -5334,70 +5389,73 @@ fn h_s37() {
     let arena_b: SgArenaB = sg_arena_b_new();
     let st: SgState = h_f_state(&rt);
     let params: Vec<SgPair> = Vec::new();
-    h_pty_call(sg_s("S37.1"), &rt, &arena_a, &arena_b, &st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{}")));
-    h_pty_dump(&arena_a, sg_s("S37.1"), &st);
-    h_pty_call(sg_s("S37.2"), &rt, &arena_a, &arena_b, &st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"/bin/bash\", \"args\":[\"-i\"], \"cwd\":\"/work\", \"title\":\"My Term\", \"env\":{\"A\":\"1\", \"B\":2}, \"size\":{\"cols\":120, \"rows\":40}}")));
+    h_pty_call(sg_s("S37.1"), &rt, &arena_a, &arena_b, &st, sg_s("pty.list"), params, h_req_qh(Vec::new(), Vec::new()));
+    h_pty_call(sg_s("S37.2"), &rt, &arena_a, &arena_b, &st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"/bin/bash\",\"args\":[\"-i\"],\"cwd\":\"/work\",\"title\":\"Main\",\"env\":{\"A\":\"1\",\"B\":2}}")));
     h_pty_dump(&arena_a, sg_s("S37.2"), &st);
-    h_pty_call(sg_s("S37.3"), &rt, &arena_a, &arena_b, &st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"\"}")));
-    h_pty_call(sg_s("S37.4"), &rt, &arena_a, &arena_b, &st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"/usr/bin/zsh\", \"args\":[]}")));
-    h_pty_call(sg_s("S37.5"), &rt, &arena_a, &arena_b, &st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"/bin/fish.exe\"}")));
-    h_pty_call(sg_s("S37.6"), &rt, &arena_a, &arena_b, &st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"python3\"}")));
-    h_pty_dump(&arena_a, sg_s("S37.6"), &st);
+    h_evs_id(&arena_a, sg_s("S37.2"), &st);
+    h_pty_call(sg_s("S37.3"), &rt, &arena_a, &arena_b, &st, sg_s("pty.list"), params, h_req_qh(Vec::new(), Vec::new()));
+    h_pty_call(sg_s("S37.4"), &rt, &arena_a, &arena_b, &st, sg_s("pty.get"), h_pairs1(sg_s("ptyID"), sg_s("pty_000001")), h_req_qh(Vec::new(), Vec::new()));
+    h_pty_call(sg_s("S37.5"), &rt, &arena_a, &arena_b, &st, sg_s("pty.get"), h_pairs1(sg_s("ptyID"), sg_s("nope")), h_req_qh(Vec::new(), Vec::new()));
+    h_pty_call(sg_s("S37.6"), &rt, &arena_a, &arena_b, &st, sg_s("pty.get"), params, h_req_qh(Vec::new(), Vec::new()));
     h_s37b(&rt, &arena_a, &arena_b, &st);
 }
 
 fn h_s37b(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
     let params: Vec<SgPair> = Vec::new();
-    rt.f.pty_spawn_err = 1;
-    h_pty_call(sg_s("S37.7"), rt, arena_a, arena_b, st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"/bin/bash\"}")));
+    h_pty_call(sg_s("S37.7"), rt, arena_a, arena_b, st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{}")));
+    h_pty_call(sg_s("S37.8"), rt, arena_a, arena_b, st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"\",\"title\":\"\"}")));
+    h_pty_call(sg_s("S37.9"), rt, arena_a, arena_b, st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"/usr/bin/fish\",\"args\":[\"-x\"]}")));
+    h_pty_call(sg_s("S37.10"), rt, arena_a, arena_b, st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{bad")));
+    h_pty_call(sg_s("S37.11"), rt, arena_a, arena_b, st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("[1]")));
+    rt.f.pty_spawn_err = 4;
+    h_pty_call(sg_s("S37.12"), rt, arena_a, arena_b, st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{}")));
     rt.f.pty_spawn_err = 0;
-    h_pty_call(sg_s("S37.8"), rt, arena_a, arena_b, st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"/bin/bash\"}")));
-    h_pty_dump(arena_a, sg_s("S37.8"), st);
-    h_pty_call(sg_s("S37.9"), rt, arena_a, arena_b, st, sg_s("pty.list"), params, h_req_qh(Vec::new(), Vec::new()));
-    h_pty_call(sg_s("S37.10"), rt, arena_a, arena_b, st, sg_s("pty.get"), h_pairs1(sg_s("ptyID"), sg_s("pty_000002")), h_req_qh(Vec::new(), Vec::new()));
-    h_pty_call(sg_s("S37.11"), rt, arena_a, arena_b, st, sg_s("pty.get"), h_pairs1(sg_s("ptyID"), sg_s("pty_999999")), h_req_qh(Vec::new(), Vec::new()));
-    h_pty_call(sg_s("S37.12"), rt, arena_a, arena_b, st, sg_s("pty.get"), params, h_req_qh(Vec::new(), Vec::new()));
-    h_pty_call(sg_s("S37.13"), rt, arena_a, arena_b, st, sg_s("pty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_000002")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"title\":\"Renamed\", \"size\":{\"cols\":100, \"rows\":30}}")));
-    h_pty_dump(arena_a, sg_s("S37.13"), st);
-    h_pty_call(sg_s("S37.14"), rt, arena_a, arena_b, st, sg_s("pty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_000002")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"title\":\"\"}")));
-    h_pty_call(sg_s("S37.15"), rt, arena_a, arena_b, st, sg_s("pty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_999999")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{}")));
-    h_pty_call(sg_s("S37.16"), rt, arena_a, arena_b, st, sg_s("pty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_000002")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"size\":{\"cols\":\"x\"}}")));
-    h_pty_call(sg_s("S37.17"), rt, arena_a, arena_b, st, sg_s("pty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_000002")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("not json")));
     h_s37c(rt, arena_a, arena_b, st);
 }
 
 fn h_s37c(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
     let params: Vec<SgPair> = Vec::new();
-    h_pty_call(sg_s("S37.18"), rt, arena_a, arena_b, st, sg_s("pty.remove"), h_pairs1(sg_s("ptyID"), sg_s("pty_000001")), h_req_mqhb(sg_s("DELETE"), Vec::new(), Vec::new(), sg_s("")));
-    h_pty_dump(arena_a, sg_s("S37.18"), st);
-    h_pty_call(sg_s("S37.19"), rt, arena_a, arena_b, st, sg_s("pty.remove"), h_pairs1(sg_s("ptyID"), sg_s("pty_000001")), h_req_mqhb(sg_s("DELETE"), Vec::new(), Vec::new(), sg_s("")));
-    h_pty_call(sg_s("S37.20"), rt, arena_a, arena_b, st, sg_s("pty.bogus"), params, h_req_qh(Vec::new(), Vec::new()));
-    h_pty_call(sg_s("S37.21"), rt, arena_a, arena_b, st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":5}")));
-    h_pty_call(sg_s("S37.22"), rt, arena_a, arena_b, st, sg_s("pty.connectToken"), h_pairs1(sg_s("ptyID"), sg_s("pty_000002")), h_req_qh(Vec::new(), Vec::new()));
-    h_set_pty_rand(rt, 100);
-    h_pty_call(sg_s("S37.23"), rt, arena_a, arena_b, st, sg_s("pty.connectToken"), h_pairs1(sg_s("ptyID"), sg_s("pty_000002")), h_req_qh(h_pairs1(sg_s("x-opencode-ticket"), sg_s("1")), Vec::new()));
-    h_tickets_dump(sg_s("S37.23"), st);
-    h_pty_call(sg_s("S37.24"), rt, arena_a, arena_b, st, sg_s("pty.connectToken"), h_pairs1(sg_s("ptyID"), sg_s("pty_999999")), h_req_qh(h_pairs1(sg_s("x-opencode-ticket"), sg_s("1")), Vec::new()));
+    h_pty_call(sg_s("S37.13"), rt, arena_a, arena_b, st, sg_s("pty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_000001")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"title\":\"Renamed\",\"size\":{\"cols\":120,\"rows\":40}}")));
+    h_pty_call(sg_s("S37.14"), rt, arena_a, arena_b, st, sg_s("pty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_000001")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"title\":\"\"}")));
+    h_pty_call(sg_s("S37.15"), rt, arena_a, arena_b, st, sg_s("pty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_000001")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"size\":{\"cols\":0,\"rows\":40}}")));
+    h_pty_call(sg_s("S37.16"), rt, arena_a, arena_b, st, sg_s("pty.update"), h_pairs1(sg_s("ptyID"), sg_s("nope")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"title\":\"X\"}")));
+    h_pty_dump(arena_a, sg_s("S37.16"), st);
+    h_evs_id(arena_a, sg_s("S37.16"), st);
+    sg_pty_queue_output(arena_a, st, sg_s("pty_000002"), sg_s("hello\r\nworld"));
     sg_pty_queue_exit(arena_a, st, sg_s("pty_000002"), 3);
-    h_pty_call(sg_s("S37.25"), rt, arena_a, arena_b, st, sg_s("pty.list"), params, h_req_qh(Vec::new(), Vec::new()));
-    h_pty_dump(arena_a, sg_s("S37.25"), st);
+    h_pty_call(sg_s("S37.17"), rt, arena_a, arena_b, st, sg_s("pty.get"), h_pairs1(sg_s("ptyID"), sg_s("pty_000002")), h_req_qh(Vec::new(), Vec::new()));
+    h_pty_call(sg_s("S37.18"), rt, arena_a, arena_b, st, sg_s("pty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_000002")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"size\":{\"cols\":99,\"rows\":9}}")));
+    h_pty_dump(arena_a, sg_s("S37.18"), st);
+    h_evs_id(arena_a, sg_s("S37.18"), st);
     h_s37d(rt, arena_a, arena_b, st);
 }
 
 fn h_s37d(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
     let params: Vec<SgPair> = Vec::new();
-    let i: i64 = 0;
-    while i < 26 {
-        let n: i64 = 5 + i;
-        let digits: Str = sg_i64_str(n);
-        let id: Str = sg_cat(sg_s("pty_"), digits);
-        id = sg_cat(sg_s("pty_0000"), digits);
-        if n >= 10 { id = sg_cat(sg_s("pty_0000"), digits); };
-        h_pty_call(sg_cat(sg_s("S37.26."), digits), rt, arena_a, arena_b, st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{}")));
-        sg_pty_queue_exit(arena_a, st, id, 0);
-        h_pty_call(sg_cat(sg_s("S37.26l."), digits), rt, arena_a, arena_b, st, sg_s("pty.list"), params, h_req_qh(Vec::new(), Vec::new()));
+    h_pty_call(sg_s("S37.19"), rt, arena_a, arena_b, st, sg_s("pty.remove"), h_pairs1(sg_s("ptyID"), sg_s("pty_000002")), h_req_qh(Vec::new(), Vec::new()));
+    h_pty_call(sg_s("S37.20"), rt, arena_a, arena_b, st, sg_s("pty.remove"), h_pairs1(sg_s("ptyID"), sg_s("pty_000002")), h_req_qh(Vec::new(), Vec::new()));
+    h_pty_call(sg_s("S37.21"), rt, arena_a, arena_b, st, sg_s("pty.remove"), h_pairs1(sg_s("ptyID"), sg_s("pty_000001")), h_req_qh(Vec::new(), Vec::new()));
+    h_pty_dump(arena_a, sg_s("S37.21"), st);
+    h_evs_id(arena_a, sg_s("S37.21"), st);
+    h_pty_call(sg_s("S37.22"), rt, arena_a, arena_b, st, sg_s("pty.connectToken"), h_pairs1(sg_s("ptyID"), sg_s("pty_000003")), h_req_qh(Vec::new(), Vec::new()));
+    h_set_pty_rand(rt, 64);
+    h_pty_call(sg_s("S37.23"), rt, arena_a, arena_b, st, sg_s("pty.connectToken"), h_pairs1(sg_s("ptyID"), sg_s("pty_000003")), h_req_qh(Vec::new(), h_pairs1(sg_s("x-opencode-ticket"), sg_s("1"))));
+    h_tickets_dump(sg_s("S37.23"), st);
+    h_pty_call(sg_s("S37.24"), rt, arena_a, arena_b, st, sg_s("pty.bogus"), params, h_req_qh(Vec::new(), Vec::new()));
+    h_s37e(rt, arena_a, arena_b, st);
+}
+
+fn h_s37e(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
+    let params: Vec<SgPair> = Vec::new();
+    let i: i64 = 1;
+    while i <= 26 {
+        h_pty_quiet(rt, arena_a, arena_b, st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{}")));
+        sg_pty_queue_exit(arena_a, st, sg_cat(sg_s("pty_"), sg_pad6(4 + i)), 0);
+        h_pty_quiet(rt, arena_a, arena_b, st, sg_s("pty.list"), params, h_req_qh(Vec::new(), Vec::new()));
         i = i + 1;
     }
+    h_pty_call(sg_s("S37.25"), rt, arena_a, arena_b, st, sg_s("pty.list"), params, h_req_qh(Vec::new(), Vec::new()));
+    h_pty_call(sg_s("S37.26"), rt, arena_a, arena_b, st, sg_s("pty.get"), h_pairs1(sg_s("ptyID"), sg_s("pty_000005")), h_req_qh(Vec::new(), Vec::new()));
     h_pty_dump(arena_a, sg_s("S37.26"), st);
 }
 
@@ -5412,63 +5470,73 @@ fn h_s38() {
     let arena_a: SgArenaA = sg_arena_a_new();
     let arena_b: SgArenaB = sg_arena_b_new();
     let st: SgState = h_f_state(&rt);
-    let params: Vec<SgPair> = Vec::new();
-    h_ppt_call(sg_s("S38.1"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{}")));
-    h_ppt_dump(&arena_a, sg_s("S38.1"), &st);
-    h_ppt_call(sg_s("S38.2"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"cwd\":\"/nope\"}")));
-    h_ppt_call(sg_s("S38.3"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"cwd\":\"sub\"}")));
-    h_ppt_call(sg_s("S38.4"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"cwd\":\"\", \"cols\":100, \"rows\":30, \"title\":\"T1\", \"sessionID\":\"s1\", \"command\":\"/bin/bash\", \"args\":[\"-i\"]}")));
-    h_ppt_dump(&arena_a, sg_s("S38.4"), &st);
-    h_ppt_call(sg_s("S38.5"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.read"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"sessionID\":\"s1\"}")));
-    h_ppt_call(sg_s("S38.6"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.list"), params, h_req_qh(Vec::new(), Vec::new()));
+    h_ppt_call(sg_s("S38.1"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.read"), h_pairs1(sg_s("sessionID"), sg_s("s1")), h_req_qh(Vec::new(), Vec::new()));
+    h_ppt_call(sg_s("S38.2"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.list"), h_pairs1(sg_s("sessionID"), sg_s("s1")), h_req_qh(Vec::new(), Vec::new()));
+    h_ppt_call(sg_s("S38.3"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.create"), h_pairs1(sg_s("sessionID"), sg_s("s1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"cwd\":\"sub\"}")));
+    h_ppt_call(sg_s("S38.4"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.create"), h_pairs1(sg_s("sessionID"), sg_s("s1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"cwd\":\"/missing\"}")));
+    rt.f.pty_dirs = sg_v_str();
+    rt.f.pty_dirs.push(sg_s("/"));
+    rt.f.pty_dirs.push(sg_s("/cwd"));
+    rt.f.pty_dirs.push(sg_s("/work"));
+    h_ppt_call(sg_s("S38.5"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.create"), h_pairs1(sg_s("sessionID"), sg_s("s1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"/bin/zsh\",\"args\":[\"-l\"],\"cwd\":\"/work\",\"title\":\"T1\",\"size\":{\"cols\":100,\"rows\":30}}")));
+    h_ppt_dump(&arena_a, sg_s("S38.5"), &st);
+    h_evs_id(&arena_a, sg_s("S38.5"), &st);
     h_s38b(&rt, &arena_a, &arena_b, &st);
 }
 
 fn h_s38b(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
     let params: Vec<SgPair> = Vec::new();
-    h_ppt_call(sg_s("S38.7"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.list"), h_pairs1(sg_s("sessionID"), sg_s("s1")), h_req_qh(Vec::new(), Vec::new()));
-    h_ppt_call(sg_s("S38.8"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.list"), h_pairs1(sg_s("sessionID"), sg_s("other")), h_req_qh(Vec::new(), Vec::new()));
-    h_ppt_call(sg_s("S38.9"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.get"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_2")), h_req_qh(Vec::new(), Vec::new()));
-    h_ppt_call(sg_s("S38.10"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.get"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_99")), h_req_qh(Vec::new(), Vec::new()));
+    h_ppt_call(sg_s("S38.6"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.read"), h_pairs1(sg_s("sessionID"), sg_s("s1")), h_req_qh(Vec::new(), Vec::new()));
+    h_ppt_call(sg_s("S38.7"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.create"), h_pairs1(sg_s("sessionID"), sg_s("s2")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{}")));
+    h_ppt_call(sg_s("S38.8"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.list"), h_pairs1(sg_s("sessionID"), sg_s("s1")), h_req_qh(Vec::new(), Vec::new()));
+    h_ppt_call(sg_s("S38.9"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.list"), h_pairs1(sg_s("sessionID"), sg_s("s2")), h_req_qh(Vec::new(), Vec::new()));
+    h_ppt_call(sg_s("S38.10"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.list"), params, h_req_qh(Vec::new(), Vec::new()));
+    h_ppt_call(sg_s("S38.11"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.get"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_qh(Vec::new(), Vec::new()));
+    h_ppt_call(sg_s("S38.12"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.get"), h_pairs1(sg_s("ptyID"), sg_s("nope")), h_req_qh(Vec::new(), Vec::new()));
     rt.f.pty_spawn_err = 1;
-    h_ppt_call(sg_s("S38.11"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{}")));
+    h_ppt_call(sg_s("S38.13"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.create"), h_pairs1(sg_s("sessionID"), sg_s("s1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{}")));
     rt.f.pty_spawn_err = 0;
-    sg_ppt_queue_output(arena_a, st, sg_s("pty_persistent_2"), sg_s("hello\nworld\n"));
-    h_ppt_call(sg_s("S38.12"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.read"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"sessionID\":\"s1\", \"count\":\"1\"}")));
-    h_ppt_dump(arena_a, sg_s("S38.12"), st);
-    h_ppt_call(sg_s("S38.13"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.read"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"sessionID\":\"s1\"}")));
+    h_ppt_call(sg_s("S38.14"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.create"), h_pairs1(sg_s("sessionID"), sg_s("s1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{bad")));
     h_s38c(rt, arena_a, arena_b, st);
 }
 
+fn h_s38_read_lines(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState, label: Str, lines: Str) {
+    h_ppt_call(label, rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.read"), h_pairs1(sg_s("sessionID"), sg_s("s1")), h_req_qh(h_pairs1(sg_s("lines"), lines), Vec::new()));
+}
+
 fn h_s38c(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
-    let params: Vec<SgPair> = Vec::new();
-    h_ppt_call(sg_s("S38.14"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.read"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"sessionID\":\"s1\", \"count\":\"0\"}")));
-    h_ppt_call(sg_s("S38.15"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.read"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"sessionID\":\"s1\", \"count\":\"-1\"}")));
-    h_ppt_call(sg_s("S38.16"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.read"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"sessionID\":\"s1\", \"count\":\"0x10\"}")));
-    h_ppt_call(sg_s("S38.17"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.read"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"sessionID\":\"s1\", \"count\":\"1_0\"}")));
-    h_ppt_call(sg_s("S38.18"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.read"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"sessionID\":\"s1\", \"count\":\" 7\"}")));
-    h_ppt_call(sg_s("S38.19"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.read"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"sessionID\":\"s1\", \"count\":\"+7\"}")));
-    h_ppt_call(sg_s("S38.20"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.read"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"sessionID\":\"s1\", \"count\":\"\"}")));
-    h_ppt_call(sg_s("S38.21"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.read"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"count\":\"1\"}")));
-    h_ppt_call(sg_s("S38.22"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.read"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"sessionID\":\"unknown\"}")));
+    sg_ppt_queue_output(arena_a, st, sg_s("pty_persistent_1"), sg_s("line1\nline2\r\npart"));
+    h_ppt_call(sg_s("S38.15"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"size\":{\"cols\":100,\"rows\":30}}")));
+    h_ppt_call(sg_s("S38.16"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.read"), h_pairs1(sg_s("sessionID"), sg_s("s1")), h_req_qh(Vec::new(), Vec::new()));
+    h_s38_read_lines(rt, arena_a, arena_b, st, sg_s("S38.17"), sg_s("1"));
+    h_s38_read_lines(rt, arena_a, arena_b, st, sg_s("S38.18"), sg_s("2"));
+    h_s38_read_lines(rt, arena_a, arena_b, st, sg_s("S38.19"), sg_s("65535"));
+    h_s38_read_lines(rt, arena_a, arena_b, st, sg_s("S38.20"), sg_s("0"));
+    h_s38_read_lines(rt, arena_a, arena_b, st, sg_s("S38.21"), sg_s("65536"));
+    h_s38_read_lines(rt, arena_a, arena_b, st, sg_s("S38.22"), sg_s("-5"));
+    h_s38_read_lines(rt, arena_a, arena_b, st, sg_s("S38.23"), sg_s("abc"));
     h_s38d(rt, arena_a, arena_b, st);
 }
 
 fn h_s38d_bytes() -> Str {
-    let bytes: Vec<u8> = Vec::new();
-    bytes.push(97); bytes.push(98); bytes.push(99); bytes.push(13); bytes.push(88); bytes.push(10);
-    bytes.push(97); bytes.push(9); bytes.push(98); bytes.push(8); bytes.push(99); bytes.push(10);
-    bytes.push(27); bytes.push(93); bytes.push(50); bytes.push(59); bytes.push(77); bytes.push(121); bytes.push(84); bytes.push(105); bytes.push(116); bytes.push(108); bytes.push(101); bytes.push(7); bytes.push(120); bytes.push(10);
-    bytes.push(27); bytes.push(91); bytes.push(51); bytes.push(49); bytes.push(109); bytes.push(114); bytes.push(101); bytes.push(100); bytes.push(27); bytes.push(91); bytes.push(48); bytes.push(109); bytes.push(10);
-    bytes.push(226); bytes.push(130); bytes.push(172); bytes.push(10);
-    return str_from_vec(bytes);
+    let codes: Vec<i64> = Vec::new();
+    codes.push(27); codes.push(93); codes.push(50); codes.push(59); codes.push(83); codes.push(104); codes.push(101); codes.push(108); codes.push(108); codes.push(84); codes.push(105); codes.push(116); codes.push(108); codes.push(101); codes.push(7);
+    codes.push(97); codes.push(102); codes.push(116); codes.push(101); codes.push(114);
+    codes.push(27); codes.push(91); codes.push(51); codes.push(49); codes.push(109); codes.push(114); codes.push(101); codes.push(100); codes.push(27); codes.push(91); codes.push(48); codes.push(109); codes.push(10);
+    codes.push(116); codes.push(97); codes.push(98); codes.push(9); codes.push(104); codes.push(101); codes.push(114); codes.push(101); codes.push(8); codes.push(88); codes.push(13); codes.push(79); codes.push(86); codes.push(69); codes.push(82); codes.push(10);
+    return h_mkbytes(codes);
 }
+
 fn h_s38d(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
-    let params: Vec<SgPair> = Vec::new();
-    sg_ppt_queue_output(arena_a, st, sg_s("pty_persistent_2"), h_s38d_bytes());
-    h_ppt_call(sg_s("S38.23"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.read"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"sessionID\":\"s1\"}")));
-    h_ppt_dump(arena_a, sg_s("S38.23"), st);
-    h_ppt_call(sg_s("S38.24"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.get"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_2")), h_req_qh(Vec::new(), Vec::new()));
+    h_s38_read_lines(rt, arena_a, arena_b, st, sg_s("S38.24"), sg_s("12x"));
+    h_s38_read_lines(rt, arena_a, arena_b, st, sg_s("S38.25"), sg_s("0x10"));
+    h_s38_read_lines(rt, arena_a, arena_b, st, sg_s("S38.26"), sg_s("1_0"));
+    h_s38_read_lines(rt, arena_a, arena_b, st, sg_s("S38.27"), sg_s("+7"));
+    h_s38_read_lines(rt, arena_a, arena_b, st, sg_s("S38.28"), sg_s(" 7"));
+    h_s38_read_lines(rt, arena_a, arena_b, st, sg_s("S38.29"), sg_s(""));
+    sg_ppt_queue_output(arena_a, st, sg_s("pty_persistent_1"), h_s38d_bytes());
+    h_s38_read_lines(rt, arena_a, arena_b, st, sg_s("S38.30"), sg_s("10"));
+    h_ppt_dump(arena_a, sg_s("S38.30"), st);
 }
 
 fn h_s39() {
@@ -5477,57 +5545,64 @@ fn h_s39() {
     let arena_a: SgArenaA = sg_arena_a_new();
     let arena_b: SgArenaB = sg_arena_b_new();
     let st: SgState = h_f_state(&rt);
-    let params: Vec<SgPair> = Vec::new();
-    h_ppt_call(sg_s("S39.0"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"sessionID\":\"s1\", \"rows\":3}")));
-    h_ppt_call(sg_s("S39.1"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.snapshot"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_qh(Vec::new(), Vec::new()));
-    sg_ppt_queue_output(&arena_a, &st, sg_s("pty_persistent_1"), sg_s("l1\nl2\nl3\nl4\n"));
+    h_ppt_call(sg_s("S39.1"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.create"), h_pairs1(sg_s("sessionID"), sg_s("s1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"title\":\"ShellT\",\"size\":{\"cols\":10,\"rows\":3}}")));
+    sg_ppt_queue_output(&arena_a, &st, sg_s("pty_persistent_1"), sg_s("abc\ndef\nghi\njkl"));
     h_ppt_call(sg_s("S39.2"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.snapshot"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_qh(Vec::new(), Vec::new()));
-    h_ppt_call(sg_s("S39.3"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.snapshot"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_99")), h_req_qh(Vec::new(), Vec::new()));
-    h_ppt_call(sg_s("S39.4"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"title\":\"New\"}")));
+    h_ppt_call(sg_s("S39.3"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.snapshot"), h_pairs1(sg_s("ptyID"), sg_s("nope")), h_req_qh(Vec::new(), Vec::new()));
+    h_ppt_call(sg_s("S39.4"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"title\":\"UserT\"}")));
     h_ppt_call(sg_s("S39.5"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"title\":null}")));
     h_ppt_call(sg_s("S39.6"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"title\":5}")));
-    h_ppt_call(sg_s("S39.7"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"size\":{\"cols\":90, \"rows\":10}, \"title\":5}")));
+    h_ppt_call(sg_s("S39.7"), &rt, &arena_a, &arena_b, &st, sg_s("experimental.persistentPty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"size\":{\"cols\":20,\"rows\":4},\"title\":5}")));
     h_ppt_dump(&arena_a, sg_s("S39.7"), &st);
     h_s39b(&rt, &arena_a, &arena_b, &st);
 }
 
 fn h_s39b(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
-    let params: Vec<SgPair> = Vec::new();
-    h_ppt_call(sg_s("S39.8"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_99")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"title\":\"X\"}")));
-    h_ppt_call(sg_s("S39.9"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{}")));
-    h_ppt_call(sg_s("S39.10"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"size\":{\"cols\":\"x\"}}")));
-    h_ppt_call(sg_s("S39.11"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"size\":{\"cols\":100, \"rows\":20}}")));
-    h_ppt_dump(arena_a, sg_s("S39.11"), st);
-    h_ppt_call(sg_s("S39.12"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("not json")));
+    h_ppt_call(sg_s("S39.8"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"size\":{\"cols\":20,\"rows\":4}}")));
+    h_ppt_call(sg_s("S39.9"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.update"), h_pairs1(sg_s("ptyID"), sg_s("nope")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"size\":{\"cols\":20,\"rows\":4}}")));
+    h_ppt_call(sg_s("S39.10"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.update"), h_pairs1(sg_s("ptyID"), sg_s("nope")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{}")));
+    h_ppt_call(sg_s("S39.11"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.update"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"attachmentID\":\"a1\",\"size\":{\"cols\":21,\"rows\":5}}")));
+    h_evs_id(arena_a, sg_s("S39.11"), st);
+    let codes: Vec<i64> = Vec::new();
+    codes.push(226); codes.push(130); codes.push(172); codes.push(195); codes.push(169); codes.push(10);
+    sg_ppt_queue_output(arena_a, st, sg_s("pty_persistent_1"), h_mkbytes(codes));
+    h_ppt_call(sg_s("S39.12"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.snapshot"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_qh(Vec::new(), Vec::new()));
     h_ppt_call(sg_s("S39.13"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.connectToken"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_qh(Vec::new(), Vec::new()));
-    h_set_pty_rand(rt, 100);
-    h_ppt_call(sg_s("S39.14"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.connectToken"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_qh(h_pairs1(sg_s("x-opencode-ticket"), sg_s("1")), Vec::new()));
+    h_set_pty_rand(rt, 64);
+    h_ppt_call(sg_s("S39.14"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.connectToken"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_qh(Vec::new(), h_pairs1(sg_s("x-opencode-ticket"), sg_s("1"))));
     h_tickets_dump(sg_s("S39.14"), st);
     h_s39c(rt, arena_a, arena_b, st);
 }
 
 fn h_s39c(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
     let params: Vec<SgPair> = Vec::new();
-    h_ppt_call(sg_s("S39.15"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.handoff"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"requestID\":\"r1\"}")));
-    h_codemode_dump(sg_s("S39.15"), rt);
-    rt.f.ppt_handoff_kind = 1;
-    rt.f.ppt_handoff_json_idx = sg_arena_push(arena_a, JsonT::JObject(h_fields1(sg_s("expiresAt"), h_jnum(sg_s("9999")))));
-    h_ppt_call(sg_s("S39.16"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.handoff"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"requestID\":\"r2\"}")));
+    h_ppt_call(sg_s("S39.15"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.connectToken"), h_pairs1(sg_s("ptyID"), sg_s("nope")), h_req_qh(Vec::new(), h_pairs1(sg_s("x-opencode-ticket"), sg_s("1"))));
+    h_ppt_call(sg_s("S39.16"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.handoff"), params, h_req_qh(Vec::new(), Vec::new()));
     h_codemode_dump(sg_s("S39.16"), rt);
+    rt.f.ppt_handoff_kind = 1;
+    rt.f.ppt_handoff_json_idx = sg_arena_push(arena_a, JsonT::JObject(h_fields2(sg_s("ticket"), h_jstr(sg_s("t9")), sg_s("expiresAt"), h_jnum(sg_s("1700003600000")))));
+    h_ppt_call(sg_s("S39.17"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.handoff"), params, h_req_qh(Vec::new(), Vec::new()));
+    h_codemode_dump(sg_s("S39.17"), rt);
     rt.f.ppt_handoff_kind = 2;
     rt.f.ppt_handoff_err_msg = sg_s("daemon down");
-    h_ppt_call(sg_s("S39.17"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.handoff"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"requestID\":\"r3\"}")));
-    h_codemode_dump(sg_s("S39.17"), rt);
-    rt.f.ppt_handoff_kind = 0;
-    h_ppt_call(sg_s("S39.18"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.handoff"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("not json")));
+    h_ppt_call(sg_s("S39.18"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.handoff"), params, h_req_qh(Vec::new(), Vec::new()));
     h_codemode_dump(sg_s("S39.18"), rt);
-    h_ppt_call(sg_s("S39.19"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.remove"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_mqhb(sg_s("DELETE"), Vec::new(), Vec::new(), sg_s("")));
-    h_ppt_dump(arena_a, sg_s("S39.19"), st);
-    h_ppt_call(sg_s("S39.20"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.remove"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_mqhb(sg_s("DELETE"), Vec::new(), Vec::new(), sg_s("")));
-    h_ppt_call(sg_s("S39.21"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.shutdown"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("")));
-    h_ppt_dump(arena_a, sg_s("S39.21"), st);
-    h_ppt_call(sg_s("S39.22"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.bogus"), params, h_req_qh(Vec::new(), Vec::new()));
-    h_ppt_call(sg_s("S39.23"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":5}")));
+    rt.f.ppt_handoff_kind = 0;
+    h_s39d(rt, arena_a, arena_b, st);
+}
+
+fn h_s39d(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
+    let params: Vec<SgPair> = Vec::new();
+    h_ppt_call(sg_s("S39.19"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.remove"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_qh(Vec::new(), Vec::new()));
+    h_ppt_call(sg_s("S39.20"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.remove"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), h_req_qh(Vec::new(), Vec::new()));
+    h_ppt_dump(arena_a, sg_s("S39.20"), st);
+    h_evs_id(arena_a, sg_s("S39.20"), st);
+    h_ppt_call(sg_s("S39.21"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.create"), h_pairs1(sg_s("sessionID"), sg_s("s1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{}")));
+    h_ppt_call(sg_s("S39.22"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.create"), h_pairs1(sg_s("sessionID"), sg_s("s2")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{}")));
+    h_ppt_call(sg_s("S39.23"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.shutdown"), params, h_req_qh(Vec::new(), Vec::new()));
+    h_ppt_dump(arena_a, sg_s("S39.23"), st);
+    h_ppt_call(sg_s("S39.24"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.read"), h_pairs1(sg_s("sessionID"), sg_s("s1")), h_req_qh(Vec::new(), Vec::new()));
+    h_ppt_call(sg_s("S39.25"), rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.bogus"), params, h_req_qh(Vec::new(), Vec::new()));
 }
 
 fn h_shell_call(label: Str, rt: &SgRt, arena_a: &SgArenaA, st: &SgState, op: Str, params: Vec<SgPair>, request: SgRequest) {
@@ -5539,104 +5614,779 @@ fn h_s40() {
     let sarena: SgStateArena = sg_state_arena_new();
     let rt: SgRt = h_rt_fresh(&sarena);
     let arena_a: SgArenaA = sg_arena_a_new();
-    let arena_b: SgArenaB = sg_arena_b_new();
     let st: SgState = h_f_state(&rt);
     let params: Vec<SgPair> = Vec::new();
-    h_shell_call(sg_s("S40.1"), &rt, &arena_a, &st, sg_s("experimental.shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"ls -la\"}")));
-    h_shell_dump(sg_s("S40.1"), &arena_a, &st);
-    h_shell_call(sg_s("S40.2"), &rt, &arena_a, &st, sg_s("experimental.shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"pwd\", \"cwd\":\"sub\", \"timeout\":5000, \"title\":\"Job\", \"description\":\"desc\", \"metadata\":{\"k\":1}}")));
-    h_shell_dump(sg_s("S40.2"), &arena_a, &st);
-    h_shell_call(sg_s("S40.3"), &rt, &arena_a, &st, sg_s("experimental.shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"\"}")));
-    rt.f.shell_create_err_kind = 1;
-    rt.f.shell_create_err_code = 4;
-    h_shell_call(sg_s("S40.4"), &rt, &arena_a, &st, sg_s("experimental.shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"x\"}")));
-    rt.f.shell_create_err_kind = 2;
-    rt.f.shell_create_err_msg = sg_s("fork failed");
-    h_shell_call(sg_s("S40.5"), &rt, &arena_a, &st, sg_s("experimental.shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"x\"}")));
-    rt.f.shell_create_err_kind = 0;
+    h_shell_call(sg_s("S40.1"), &rt, &arena_a, &st, sg_s("shell.list"), params, h_req_qh(Vec::new(), Vec::new()));
+    h_shell_call(sg_s("S40.2"), &rt, &arena_a, &st, sg_s("shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{}")));
+    h_shell_call(sg_s("S40.3"), &rt, &arena_a, &st, sg_s("shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":5}")));
+    h_shell_call(sg_s("S40.4"), &rt, &arena_a, &st, sg_s("shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"echo hi\",\"cwd\":\"/work\",\"timeout\":5000,\"metadata\":{\"a\":1}}")));
+    h_shell_dump(sg_s("S40.4"), &arena_a, &st);
+    h_evs_id(&arena_a, sg_s("S40.4"), &st);
+    h_shell_call(sg_s("S40.5"), &rt, &arena_a, &st, sg_s("shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"ls\",\"cwd\":\"rel\"}")));
+    h_shell_call(sg_s("S40.6"), &rt, &arena_a, &st, sg_s("shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"pwd\"}")));
+    h_shell_call(sg_s("S40.7"), &rt, &arena_a, &st, sg_s("shell.list"), params, h_req_qh(Vec::new(), Vec::new()));
+    h_shell_call(sg_s("S40.8"), &rt, &arena_a, &st, sg_s("shell.get"), h_pairs1(sg_s("id"), sg_s("sh_000001")), h_req_qh(Vec::new(), Vec::new()));
+    h_shell_call(sg_s("S40.9"), &rt, &arena_a, &st, sg_s("shell.get"), h_pairs1(sg_s("id"), sg_s("nope")), h_req_qh(Vec::new(), Vec::new()));
     h_s40b(&rt, &arena_a, &st);
 }
 
 fn h_s40b(rt: &SgRt, arena_a: &SgArenaA, st: &SgState) {
     let params: Vec<SgPair> = Vec::new();
-    h_shell_call(sg_s("S40.6"), rt, arena_a, st, sg_s("experimental.shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"sleep 10\", \"timeout\":1000}")));
-    h_shell_dump(sg_s("S40.6"), arena_a, st);
-    h_shell_call(sg_s("S40.7"), rt, arena_a, st, sg_s("experimental.shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"neg\", \"timeout\":-5}")));
-    sg_shell_set_output(arena_a, st, sg_s("sh_000001"), sg_s("hello world"));
-    h_shell_call(sg_s("S40.8"), rt, arena_a, st, sg_s("experimental.shell.output"), h_pairs1(sg_s("shellID"), sg_s("sh_000001")), h_req_qh(Vec::new(), Vec::new()));
-    h_shell_call(sg_s("S40.9"), rt, arena_a, st, sg_s("experimental.shell.output"), h_pairs1(sg_s("shellID"), sg_s("sh_000001")), h_req_qh(h_pairs1(sg_s("cursor"), sg_s("6")), Vec::new()));
-    h_shell_call(sg_s("S40.10"), rt, arena_a, st, sg_s("experimental.shell.output"), h_pairs1(sg_s("shellID"), sg_s("sh_000001")), h_req_qh(h_pairs2(sg_s("cursor"), sg_s("3"), sg_s("limit"), sg_s("4")), Vec::new()));
-    h_shell_call(sg_s("S40.11"), rt, arena_a, st, sg_s("experimental.shell.output"), h_pairs1(sg_s("shellID"), sg_s("sh_000001")), h_req_qh(h_pairs1(sg_s("cursor"), sg_s("99")), Vec::new()));
-    h_shell_call(sg_s("S40.12"), rt, arena_a, st, sg_s("experimental.shell.output"), h_pairs1(sg_s("shellID"), sg_s("sh_000001")), h_req_qh(h_pairs1(sg_s("cursor"), sg_s("-2")), Vec::new()));
-    h_shell_call(sg_s("S40.13"), rt, arena_a, st, sg_s("experimental.shell.output"), h_pairs1(sg_s("shellID"), sg_s("sh_000001")), h_req_qh(h_pairs2(sg_s("cursor"), sg_s("0"), sg_s("limit"), sg_s("0")), Vec::new()));
-    h_shell_call(sg_s("S40.14"), rt, arena_a, st, sg_s("experimental.shell.output"), h_pairs1(sg_s("shellID"), sg_s("sh_000001")), h_req_qh(h_pairs2(sg_s("cursor"), sg_s("2"), sg_s("limit"), sg_s("-3")), Vec::new()));
-    h_shell_call(sg_s("S40.15"), rt, arena_a, st, sg_s("experimental.shell.output"), h_pairs1(sg_s("shellID"), sg_s("sh_000001")), h_req_qh(h_pairs1(sg_s("cursor"), sg_s("abc")), Vec::new()));
+    rt.f.shell_create_err_kind = 1;
+    rt.f.shell_create_err_code = 4;
+    h_shell_call(sg_s("S40.10"), rt, arena_a, st, sg_s("shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"x\"}")));
+    rt.f.shell_create_err_kind = 2;
+    rt.f.shell_create_err_msg = sg_s("disk gone");
+    h_shell_call(sg_s("S40.11"), rt, arena_a, st, sg_s("shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"x\"}")));
+    rt.f.shell_create_err_kind = 0;
+    sg_shell_set_output(arena_a, st, sg_s("sh_000001"), sg_s("0123456789"));
+    h_shell_call(sg_s("S40.12"), rt, arena_a, st, sg_s("shell.output"), h_pairs1(sg_s("id"), sg_s("sh_000001")), h_req_qh(Vec::new(), Vec::new()));
+    h_shell_call(sg_s("S40.13"), rt, arena_a, st, sg_s("shell.output"), h_pairs1(sg_s("id"), sg_s("sh_000001")), h_req_qh(h_pairs2(sg_s("cursor"), sg_s("3"), sg_s("limit"), sg_s("4")), Vec::new()));
+    h_shell_call(sg_s("S40.14"), rt, arena_a, st, sg_s("shell.output"), h_pairs1(sg_s("id"), sg_s("sh_000001")), h_req_qh(h_pairs1(sg_s("cursor"), sg_s("10")), Vec::new()));
+    h_shell_call(sg_s("S40.15"), rt, arena_a, st, sg_s("shell.output"), h_pairs1(sg_s("id"), sg_s("sh_000001")), h_req_qh(h_pairs1(sg_s("cursor"), sg_s("99")), Vec::new()));
+    h_shell_call(sg_s("S40.16"), rt, arena_a, st, sg_s("shell.output"), h_pairs1(sg_s("id"), sg_s("sh_000001")), h_req_qh(h_pairs2(sg_s("cursor"), sg_s("2"), sg_s("limit"), sg_s("0")), Vec::new()));
+    h_shell_call(sg_s("S40.17"), rt, arena_a, st, sg_s("shell.output"), h_pairs1(sg_s("id"), sg_s("sh_000001")), h_req_qh(h_pairs2(sg_s("cursor"), sg_s("2"), sg_s("limit"), sg_s("-3")), Vec::new()));
+    h_shell_call(sg_s("S40.18"), rt, arena_a, st, sg_s("shell.output"), h_pairs1(sg_s("id"), sg_s("sh_000001")), h_req_qh(h_pairs2(sg_s("cursor"), sg_s("-5"), sg_s("limit"), sg_s("3")), Vec::new()));
+    h_shell_call(sg_s("S40.19"), rt, arena_a, st, sg_s("shell.output"), h_pairs1(sg_s("id"), sg_s("sh_000001")), h_req_qh(h_pairs2(sg_s("cursor"), sg_s("abc"), sg_s("limit"), sg_s("xyz")), Vec::new()));
     h_s40c(rt, arena_a, st);
 }
 
 fn h_s40c(rt: &SgRt, arena_a: &SgArenaA, st: &SgState) {
     let params: Vec<SgPair> = Vec::new();
-    let bytes: Vec<u8> = Vec::new();
-    bytes.push(97); bytes.push(226); bytes.push(130); bytes.push(172); bytes.push(98); bytes.push(226); bytes.push(130);
-    sg_shell_set_output(arena_a, st, sg_s("sh_000001"), str_from_vec(bytes));
-    h_shell_call(sg_s("S40.16"), rt, arena_a, st, sg_s("experimental.shell.output"), h_pairs1(sg_s("shellID"), sg_s("sh_000001")), h_req_qh(h_pairs2(sg_s("cursor"), sg_s("1"), sg_s("limit"), sg_s("1")), Vec::new()));
-    h_shell_call(sg_s("S40.17"), rt, arena_a, st, sg_s("experimental.shell.output"), h_pairs1(sg_s("shellID"), sg_s("sh_000001")), h_req_qh(h_pairs2(sg_s("cursor"), sg_s("2"), sg_s("limit"), sg_s("10")), Vec::new()));
-    h_shell_call(sg_s("S40.18"), rt, arena_a, st, sg_s("experimental.shell.output"), h_pairs1(sg_s("shellID"), sg_s("sh_999999")), h_req_qh(Vec::new(), Vec::new()));
-    h_shell_call(sg_s("S40.19"), rt, arena_a, st, sg_s("experimental.shell.get"), h_pairs1(sg_s("shellID"), sg_s("sh_000001")), h_req_qh(Vec::new(), Vec::new()));
-    h_shell_call(sg_s("S40.20"), rt, arena_a, st, sg_s("experimental.shell.list"), params, h_req_qh(Vec::new(), Vec::new()));
-    sg_shell_set_wait(arena_a, st, sg_s("sh_000001"), 1, 0, sg_s(""));
-    h_shell_call(sg_s("S40.21"), rt, arena_a, st, sg_s("experimental.shell.get"), h_pairs1(sg_s("shellID"), sg_s("sh_000001")), h_req_qh(Vec::new(), Vec::new()));
-    h_shell_dump(sg_s("S40.21"), arena_a, st);
-    sg_shell_set_wait(arena_a, st, sg_s("sh_000002"), 2, 0, sg_s("SIGKILL"));
-    h_shell_call(sg_s("S40.22"), rt, arena_a, st, sg_s("experimental.shell.list"), params, h_req_qh(Vec::new(), Vec::new()));
-    h_shell_dump(sg_s("S40.22"), arena_a, st);
+    let codes: Vec<i64> = Vec::new();
+    codes.push(97); codes.push(226); codes.push(130); codes.push(172); codes.push(98); codes.push(195); codes.push(169); codes.push(99);
+    sg_shell_set_output(arena_a, st, sg_s("sh_000001"), h_mkbytes(codes));
+    h_shell_call(sg_s("S40.20"), rt, arena_a, st, sg_s("shell.output"), h_pairs1(sg_s("id"), sg_s("sh_000001")), h_req_qh(h_pairs2(sg_s("cursor"), sg_s("1"), sg_s("limit"), sg_s("2")), Vec::new()));
+    h_shell_call(sg_s("S40.21"), rt, arena_a, st, sg_s("shell.output"), h_pairs1(sg_s("id"), sg_s("sh_000001")), h_req_qh(h_pairs2(sg_s("cursor"), sg_s("2"), sg_s("limit"), sg_s("10")), Vec::new()));
+    h_shell_call(sg_s("S40.22"), rt, arena_a, st, sg_s("shell.output"), h_pairs1(sg_s("id"), sg_s("sh_000001")), h_req_qh(h_pairs2(sg_s("cursor"), sg_s("0"), sg_s("limit"), sg_s("1")), Vec::new()));
+    h_shell_call(sg_s("S40.23"), rt, arena_a, st, sg_s("shell.output"), h_pairs1(sg_s("id"), sg_s("sh_000001")), h_req_qh(h_pairs2(sg_s("cursor"), sg_s("4"), sg_s("limit"), sg_s("1")), Vec::new()));
+    h_shell_call(sg_s("S40.24"), rt, arena_a, st, sg_s("shell.output"), h_pairs1(sg_s("id"), sg_s("sh_000001")), h_req_qh(h_pairs2(sg_s("cursor"), sg_s("6"), sg_s("limit"), sg_s("10")), Vec::new()));
+    h_shell_call(sg_s("S40.25"), rt, arena_a, st, sg_s("shell.output"), h_pairs1(sg_s("id"), sg_s("nope")), h_req_qh(Vec::new(), Vec::new()));
+    sg_shell_set_wait(arena_a, st, sg_s("sh_000001"), 1, 3, sg_s(""));
+    h_shell_call(sg_s("S40.26"), rt, arena_a, st, sg_s("shell.get"), h_pairs1(sg_s("id"), sg_s("sh_000001")), h_req_qh(Vec::new(), Vec::new()));
+    h_shell_call(sg_s("S40.27"), rt, arena_a, st, sg_s("shell.list"), params, h_req_qh(Vec::new(), Vec::new()));
+    h_shell_dump(sg_s("S40.27"), arena_a, st);
+    h_evs_id(arena_a, sg_s("S40.27"), st);
     h_s40d(rt, arena_a, st);
 }
 
 fn h_s40d(rt: &SgRt, arena_a: &SgArenaA, st: &SgState) {
     let params: Vec<SgPair> = Vec::new();
+    sg_shell_set_wait(arena_a, st, sg_s("sh_000002"), 2, 0, sg_s("SIGKILL"));
+    h_shell_call(sg_s("S40.28"), rt, arena_a, st, sg_s("shell.get"), h_pairs1(sg_s("id"), sg_s("sh_000002")), h_req_qh(Vec::new(), Vec::new()));
     sg_shell_set_wait(arena_a, st, sg_s("sh_000003"), 3, 0, sg_s(""));
-    h_shell_call(sg_s("S40.23"), rt, arena_a, st, sg_s("experimental.shell.get"), h_pairs1(sg_s("shellID"), sg_s("sh_000003")), h_req_qh(Vec::new(), Vec::new()));
-    h_shell_dump(sg_s("S40.23"), arena_a, st);
+    h_shell_call(sg_s("S40.29"), rt, arena_a, st, sg_s("shell.get"), h_pairs1(sg_s("id"), sg_s("sh_000003")), h_req_qh(Vec::new(), Vec::new()));
+    h_shell_call(sg_s("S40.30"), rt, arena_a, st, sg_s("shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"sleep\",\"timeout\":1000}")));
     h_set_clock(rt, 4744917124800053248);
-    h_shell_call(sg_s("S40.24"), rt, arena_a, st, sg_s("experimental.shell.get"), h_pairs1(sg_s("shellID"), sg_s("sh_000006")), h_req_qh(Vec::new(), Vec::new()));
-    h_shell_dump(sg_s("S40.24"), arena_a, st);
+    h_shell_call(sg_s("S40.31"), rt, arena_a, st, sg_s("shell.get"), h_pairs1(sg_s("id"), sg_s("sh_000006")), h_req_qh(Vec::new(), Vec::new()));
+    h_shell_dump(sg_s("S40.31"), arena_a, st);
     h_set_clock(rt, 4744917124812636160);
-    h_shell_call(sg_s("S40.25"), rt, arena_a, st, sg_s("experimental.shell.get"), h_pairs1(sg_s("shellID"), sg_s("sh_000006")), h_req_qh(Vec::new(), Vec::new()));
+    h_shell_call(sg_s("S40.32"), rt, arena_a, st, sg_s("shell.get"), h_pairs1(sg_s("id"), sg_s("sh_000006")), h_req_qh(Vec::new(), Vec::new()));
     sg_shell_set_wait(arena_a, st, sg_s("sh_000006"), 1, 143, sg_s(""));
-    h_shell_call(sg_s("S40.26"), rt, arena_a, st, sg_s("experimental.shell.get"), h_pairs1(sg_s("shellID"), sg_s("sh_000006")), h_req_qh(Vec::new(), Vec::new()));
-    h_shell_dump(sg_s("S40.26"), arena_a, st);
+    h_shell_call(sg_s("S40.33"), rt, arena_a, st, sg_s("shell.get"), h_pairs1(sg_s("id"), sg_s("sh_000006")), h_req_qh(Vec::new(), Vec::new()));
+    h_shell_dump(sg_s("S40.33"), arena_a, st);
+    h_evs_id(arena_a, sg_s("S40.33"), st);
     h_s40e(rt, arena_a, st);
 }
 
 fn h_s40e(rt: &SgRt, arena_a: &SgArenaA, st: &SgState) {
     let params: Vec<SgPair> = Vec::new();
     h_set_clock(rt, 4744917124795858944);
-    h_shell_call(sg_s("S40.27"), rt, arena_a, st, sg_s("experimental.shell.remove"), h_pairs1(sg_s("shellID"), sg_s("sh_000007")), h_req_mqhb(sg_s("DELETE"), Vec::new(), Vec::new(), sg_s("")));
-    h_shell_dump(sg_s("S40.27"), arena_a, st);
-    h_shell_call(sg_s("S40.28"), rt, arena_a, st, sg_s("experimental.shell.remove"), h_pairs1(sg_s("shellID"), sg_s("sh_000001")), h_req_mqhb(sg_s("DELETE"), Vec::new(), Vec::new(), sg_s("")));
-    h_shell_call(sg_s("S40.29"), rt, arena_a, st, sg_s("experimental.shell.remove"), h_pairs1(sg_s("shellID"), sg_s("sh_999999")), h_req_mqhb(sg_s("DELETE"), Vec::new(), Vec::new(), sg_s("")));
-    h_shell_dump(sg_s("S40.29"), arena_a, st);
-    h_shell_call(sg_s("S40.30"), rt, arena_a, st, sg_s("experimental.shell.bogus"), params, h_req_qh(Vec::new(), Vec::new()));
-    h_shell_call(sg_s("S40.31"), rt, arena_a, st, sg_s("experimental.shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":5}")));
-    h_shell_call(sg_s("S40.32"), rt, arena_a, st, sg_s("experimental.shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"x\", \"timeout\":\"5\"}")));
-    h_s40f(rt, arena_a, st);
-}
-
-fn h_s40f(rt: &SgRt, arena_a: &SgArenaA, st: &SgState) {
-    let params: Vec<SgPair> = Vec::new();
-    let i: i64 = 0;
-    while i < 26 {
-        let n: i64 = 8 + i;
-        let digits: Str = sg_i64_str(n);
-        let id: Str = sg_cat(sg_s("sh_0000"), digits);
-        if n >= 10 { id = sg_cat(sg_s("sh_0000"), digits); };
-        h_shell_call(sg_cat(sg_s("S40.33."), digits), rt, arena_a, st, sg_s("experimental.shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"x\"}")));
-        sg_shell_set_wait(arena_a, st, id, 1, 0, sg_s(""));
-        h_shell_call(sg_cat(sg_s("S40.33l."), digits), rt, arena_a, st, sg_s("experimental.shell.list"), params, h_req_qh(Vec::new(), Vec::new()));
+    h_shell_call(sg_s("S40.34"), rt, arena_a, st, sg_s("shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"run\"}")));
+    h_shell_call(sg_s("S40.35"), rt, arena_a, st, sg_s("shell.remove"), h_pairs1(sg_s("id"), sg_s("sh_000007")), h_req_qh(Vec::new(), Vec::new()));
+    h_shell_dump(sg_s("S40.35"), arena_a, st);
+    h_evs_id(arena_a, sg_s("S40.35"), st);
+    h_shell_call(sg_s("S40.36"), rt, arena_a, st, sg_s("shell.remove"), h_pairs1(sg_s("id"), sg_s("sh_000001")), h_req_qh(Vec::new(), Vec::new()));
+    h_shell_call(sg_s("S40.37"), rt, arena_a, st, sg_s("shell.remove"), h_pairs1(sg_s("id"), sg_s("nope")), h_req_qh(Vec::new(), Vec::new()));
+    h_shell_dump(sg_s("S40.37"), arena_a, st);
+    let i: i64 = 1;
+    while i <= 26 {
+        h_shell_quiet(rt, arena_a, st, sg_s("shell.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"x\"}")));
+        sg_shell_set_wait(arena_a, st, sg_cat(sg_s("sh_"), sg_pad6(7 + i)), 1, 0, sg_s(""));
+        h_shell_quiet(rt, arena_a, st, sg_s("shell.list"), params, h_req_qh(Vec::new(), Vec::new()));
         i = i + 1;
     }
-    h_shell_dump(sg_s("S40.33"), arena_a, st);
+    h_shell_call(sg_s("S40.38"), rt, arena_a, st, sg_s("shell.get"), h_pairs1(sg_s("id"), sg_s("sh_000008")), h_req_qh(Vec::new(), Vec::new()));
+    h_shell_call(sg_s("S40.39"), rt, arena_a, st, sg_s("shell.get"), h_pairs1(sg_s("id"), sg_s("sh_000033")), h_req_qh(Vec::new(), Vec::new()));
+    h_shell_dump(sg_s("S40.39"), arena_a, st);
+    h_shell_call(sg_s("S40.40"), rt, arena_a, st, sg_s("shell.bogus"), params, h_req_qh(Vec::new(), Vec::new()));
+}
+
+fn h_wd(st: &SgState, label: Str, query: Vec<SgPair>, headers: Vec<SgPair>) {
+    let req: SgRequest = h_req_qh(query, headers);
+    h_line(sg_cat3(label, sg_s(" dir="), h_esc(sg_ws_directory(st, &req))));
+}
+
+fn h_rt_case(rt: &SgRt, label: Str, stream: Str) {
+    h_set_stream(rt, stream, false);
+    match sg_browser_random_ticket(rt) {
+        Ok(ticket) => { h_line(sg_cat3(label, sg_s(" ticket="), h_esc(ticket))); },
+        Err(e) => { h_line(sg_cat3(label, sg_s(" "), h_exn_b(e))); }
+    };
+}
+
+fn h_ticket_of(json: &JsonT) -> Str {
+    return match json_find(sg_s("ticket"), json) {
+        Some(v) => {
+            match v {
+                JsonT::JString(t) => { t },
+                _ => { sg_s("?") }
+            }
+        },
+        None => { sg_s("?") }
+    };
+}
+
+fn h_bissue(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState, label: Str, sess: Str, conn: Str, gen: i64, dir: Str, ws: Option<Str>) -> Str {
+    h_set_stream(rt, h_range_bytes(0, 32), false);
+    let up_id: i64 = sg_browser_register_upgrade(rt, arena_b);
+    return match sg_issue_browser_ticket(rt, arena_a, st, sess, conn, gen, dir, ws, up_id) {
+        Ok(inner) => {
+            match inner {
+                Ok(json) => { h_line(sg_cat3(label, sg_s(" ok "), h_jshow(&json))); h_ticket_of(&json) },
+                Err(message) => { h_line(sg_cat3(label, sg_s(" err "), h_esc(message))); sg_s("?") }
+            }
+        },
+        Err(e) => { h_line(sg_cat3(label, sg_s(" "), h_exn_b(e))); sg_s("?") }
+    };
+}
+
+fn h_bissue_q(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState, sess: Str, conn: Str, gen: i64, dir: Str) -> Str {
+    let up_id: i64 = sg_browser_register_upgrade(rt, arena_b);
+    let none_s: Option<Str> = None;
+    return match sg_issue_browser_ticket(rt, arena_a, st, sess, conn, gen, dir, none_s, up_id) {
+        Ok(inner) => {
+            match inner {
+                Ok(json) => { h_ticket_of(&json) },
+                Err(_) => { sg_s("?") }
+            }
+        },
+        Err(_) => { sg_s("?") }
+    };
+}
+
+fn h_bconsume(rt: &SgRt, arena_a: &SgArenaA, st: &SgState, label: Str, ticket: Str, dir: Str, sess: Str, conn: Str, proto: i64) {
+    match sg_consume_browser_ticket(rt, arena_a, st, ticket, dir, sess, conn, proto) {
+        None => { h_line(sg_cat(label, sg_s(" none"))); },
+        Some(b) => {
+            let out: Str = sg_cat3(label, sg_s(" some sess="), h_esc(b.session_id));
+            out = sg_cat(out, sg_cat(sg_s(" conn="), h_esc(b.connection_id)));
+            out = sg_cat(out, sg_cat(sg_s(" gen="), sg_i64_str(b.generation)));
+            out = sg_cat(out, sg_cat(sg_s(" dir="), h_esc(b.directory)));
+            out = sg_cat(out, sg_cat(sg_s(" ws="), h_os(b.workspace_id)));
+            out = sg_cat(out, sg_cat(sg_s(" proto="), sg_i64_str(b.protocol)));
+            out = sg_cat(out, sg_cat(sg_s(" exp="), sg_i64_str(b.expires_at)));
+            h_line(out);
+        }
+    };
+}
+
+fn h_s41() {
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
+    let arena_a: SgArenaA = sg_arena_a_new();
+    let arena_b: SgArenaB = sg_arena_b_new();
+    let st: SgState = h_f_state(&rt);
+    h_wd(&st, sg_s("S41.1"), h_pairs1(sg_s("location[directory]"), sg_s("/query")), Vec::new());
+    h_wd(&st, sg_s("S41.2"), h_pairs1(sg_s("location[directory]"), sg_s("")), h_pairs1(sg_s("x-opencode-directory"), sg_s("/hdr")));
+    h_wd(&st, sg_s("S41.3"), Vec::new(), h_pairs1(sg_s("x-opencode-directory"), sg_s("%2Fwork%20dir")));
+    h_wd(&st, sg_s("S41.4"), Vec::new(), h_pairs1(sg_s("x-opencode-directory"), sg_s("")));
+    h_wd(&st, sg_s("S41.5"), Vec::new(), Vec::new());
+    h_wd(&st, sg_s("S41.6"), h_pairs1(sg_s("location[directory]"), sg_s("/q")), h_pairs1(sg_s("x-opencode-directory"), sg_s("/h")));
+    h_rt_case(&rt, sg_s("S41.7"), h_range_bytes(0, 32));
+    h_rt_case(&rt, sg_s("S41.8"), h_repeat_byte(251, 32));
+    h_rt_case(&rt, sg_s("S41.9"), h_repeat_byte(255, 32));
+    h_rt_case(&rt, sg_s("S41.10"), h_range_bytes(200, 10));
+    h_set_stream(&rt, h_range_bytes(0, 32), true);
+    match sg_browser_random_ticket(&rt) {
+        Ok(ticket) => { h_line(sg_cat3(sg_s("S41.11"), sg_s(" "), h_esc(ticket))); },
+        Err(e) => { h_line(sg_cat3(sg_s("S41.11"), sg_s(" "), h_exn_b(e))); }
+    };
+    h_set_stream(&rt, h_range_bytes(0, 32), false);
+    h_s41b(&rt, &arena_a, &arena_b, &st);
+}
+
+fn h_s41b(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
+    let none_s: Option<Str> = None;
+    h_bissue(rt, arena_a, arena_b, st, sg_s("S41.12"), sg_s("s1"), sg_s("c1"), 1, sg_s("/cwd"), none_s);
+    h_btickets_dump(arena_a, sg_s("S41.12"), st);
+    h_bissue(rt, arena_a, arena_b, st, sg_s("S41.13"), sg_s("s1"), sg_s("c2"), 1, sg_s("/cwd"), Some(sg_s("ws1")));
+    h_btickets_dump(arena_a, sg_s("S41.13"), st);
+    h_set_clock(rt, 4744917124921688064);
+    h_bissue(rt, arena_a, arena_b, st, sg_s("S41.14"), sg_s("s2"), sg_s("c1"), 1, sg_s("/cwd"), none_s);
+    h_btickets_dump(arena_a, sg_s("S41.14"), st);
+    h_set_clock(rt, 4744917124795858944);
+    h_set_stream(rt, h_range_bytes(0, 32), false);
+    let t1: Str = h_bissue_q(rt, arena_a, arena_b, st, sg_s("sa"), sg_s("ca"), 3, sg_s("/d1"));
+    h_bconsume(rt, arena_a, st, sg_s("S41.15"), t1, sg_s("/d1"), sg_s("sa"), sg_s("ca"), 2);
+    h_bconsume(rt, arena_a, st, sg_s("S41.16"), t1, sg_s("/d2"), sg_s("sa"), sg_s("ca"), 1);
+    h_bconsume(rt, arena_a, st, sg_s("S41.17"), t1, sg_s("/d1"), sg_s("sb"), sg_s("ca"), 1);
+    h_bconsume(rt, arena_a, st, sg_s("S41.18"), t1, sg_s("/d1"), sg_s("sa"), sg_s("cb"), 1);
+    h_bconsume(rt, arena_a, st, sg_s("S41.19"), t1, sg_s("/d1"), sg_s("sa"), sg_s("ca"), 1);
+    h_bconsume(rt, arena_a, st, sg_s("S41.20"), t1, sg_s("/d1"), sg_s("sa"), sg_s("ca"), 1);
+    h_bconsume(rt, arena_a, st, sg_s("S41.21"), sg_s("nope"), sg_s("/d1"), sg_s("sa"), sg_s("ca"), 1);
+    h_s41c(rt, arena_a, arena_b, st);
+}
+
+fn h_s41c(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
+    h_set_stream(rt, h_range_bytes(0, 32), false);
+    let t2: Str = h_bissue_q(rt, arena_a, arena_b, st, sg_s("sa"), sg_s("ca"), 3, sg_s("/d1"));
+    h_set_clock(rt, 4744917124921688064);
+    h_bconsume(rt, arena_a, st, sg_s("S41.22"), t2, sg_s("/d1"), sg_s("sa"), sg_s("ca"), 1);
+    h_btickets_dump(arena_a, sg_s("S41.22"), st);
+    h_set_clock(rt, 4744917124795858944);
+    h_set_stream(rt, h_range_bytes(0, 32), false);
+    h_bissue_q(rt, arena_a, arena_b, st, sg_s("sx"), sg_s("cx"), 1, sg_s("/d1"));
+    h_set_stream(rt, h_range_bytes(32, 32), false);
+    h_bissue_q(rt, arena_a, arena_b, st, sg_s("sx"), sg_s("cy"), 1, sg_s("/d1"));
+    sg_revoke_browser_attachment(arena_a, st, sg_s("sx"), sg_s("cx"), 2);
+    h_btickets_dump(arena_a, sg_s("S41.23"), st);
+    sg_revoke_browser_attachment(arena_a, st, sg_s("sx"), sg_s("cx"), 1);
+    h_btickets_dump(arena_a, sg_s("S41.24"), st);
+    h_s41d(rt, arena_a, arena_b, st);
+}
+
+fn h_s41_cap_stream() -> Str {
+    let bytes: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i <= 2048 {
+        let j: i64 = 0;
+        while j < 32 {
+            if j < 4 {
+                bytes.push(((i >> (8 * j)) & 255) as u8);
+            } else {
+                bytes.push(((i + j) & 255) as u8);
+            };
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return str_from_vec(bytes);
+}
+
+fn h_s41d(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
+    h_set_stream(rt, h_s41_cap_stream(), false);
+    let last: Str = sg_s("");
+    let i: i64 = 1;
+    while i <= 2049 {
+        let up_id: i64 = sg_browser_register_upgrade(rt, arena_b);
+        let none_s: Option<Str> = None;
+        match sg_issue_browser_ticket(rt, arena_a, st, sg_s("cap"), sg_s("cap"), i, sg_s("/d1"), none_s, up_id) {
+            Ok(inner) => {
+                match inner {
+                    Ok(json) => { last = sg_cat(sg_s("ok "), h_ticket_of(&json)); },
+                    Err(message) => { last = sg_cat(sg_s("err "), message); }
+                };
+            },
+            Err(e) => { last = h_exn_b(e); }
+        };
+        i = i + 1;
+    }
+    h_line(sg_cat3(sg_s("S41.25"), sg_s(" last="), h_esc(last)));
+    h_btickets_dump(arena_a, sg_s("S41.25"), st);
+    h_set_clock(rt, 4744917124921688064);
+    h_set_stream(rt, h_range_bytes(0, 32), false);
+    let up_id: i64 = sg_browser_register_upgrade(rt, arena_b);
+    let none_s: Option<Str> = None;
+    match sg_issue_browser_ticket(rt, arena_a, st, sg_s("cap"), sg_s("cap"), 1, sg_s("/d1"), none_s, up_id) {
+        Ok(inner) => {
+            match inner {
+                Ok(json) => { h_line(sg_cat3(sg_s("S41.26"), sg_s(" ok "), h_jshow(&json))); },
+                Err(message) => { h_line(sg_cat3(sg_s("S41.26"), sg_s(" err "), h_esc(message))); }
+            };
+        },
+        Err(e) => { h_line(sg_cat3(sg_s("S41.26"), sg_s(" "), h_exn_b(e))); }
+    };
+    h_btickets_dump(arena_a, sg_s("S41.26"), st);
+    h_set_clock(rt, 4744917124795858944);
+}
+
+fn h_conn_take(arena_b: &SgArenaB, label: Str, rt: &SgRt, res: Result<Result<i64, SgResponse>, SgErr>) -> i64 {
+    return match res {
+        Ok(inner) => {
+            match inner {
+                Ok(idx) => { idx },
+                Err(resp) => { h_resp_line(sg_cat(label, sg_s(" err")), resp); -1 }
+            }
+        },
+        Err(e) => { h_line(sg_cat3(label, sg_s(" "), h_exn_b(e))); -1 }
+    };
+}
+
+fn h_socklog_line(arena_b: &SgArenaB, label: Str) {
+    let parts: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(arena_b.browser_upgrades) {
+        let j: i64 = 0;
+        while j < len(arena_b.browser_upgrades[i].log) {
+            parts.push(arena_b.browser_upgrades[i].log[j]);
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    h_line(sg_cat4(label, sg_s(" socklog=["), sg_join_strs(&parts, sg_s(";")), sg_s("]")));
+}
+
+fn h_s42_issue(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) -> Str {
+    h_set_stream(rt, h_range_bytes(0, 32), false);
+    let up_id: i64 = sg_browser_register_upgrade(rt, arena_b);
+    let uidx: i64 = sg_browser_upgrade_find(rt, arena_b, up_id);
+    arena_b.browser_upgrades[uidx].pre_send_present = true;
+    arena_b.browser_upgrades[uidx].pre_send = sg_s("hi");
+    arena_b.browser_upgrades[uidx].pre_ping = true;
+    arena_b.browser_upgrades[uidx].pre_close_present = true;
+    arena_b.browser_upgrades[uidx].pre_close_code = 1000;
+    arena_b.browser_upgrades[uidx].pre_close_reason = sg_s("bye");
+    let none_s: Option<Str> = None;
+    return match sg_issue_browser_ticket(rt, arena_a, st, sg_s("s1"), sg_s("c1"), 1, sg_s("/cwd"), none_s, up_id) {
+        Ok(inner) => {
+            match inner {
+                Ok(json) => { h_ticket_of(&json) },
+                Err(_) => { sg_s("?") }
+            }
+        },
+        Err(_) => { sg_s("?") }
+    };
+}
+
+fn h_s42_connect(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState, label: Str, password: Option<Str>, request: SgRequest) {
+    let req: SgRequest = request;
+    h_conn_res(arena_a, arena_b, label, rt, sg_connect_browser_tunnel(rt, arena_a, arena_b, st, password, &req, 42));
+}
+
+fn h_s42_good(ticket: Str) -> Vec<SgPair> {
+    let tail: Vec<SgPair> = h_pairs4(sg_s("x-opencode-browser-ticket"), ticket, sg_s("x-opencode-browser-session"), sg_s("s1"), sg_s("x-opencode-browser-connection"), sg_s("c1"), sg_s("x-opencode-browser-protocol"), sg_s("1"));
+    return h_cat_pairs(h_up_headers(sg_s("dGhlIHNhbXBsZSBub25jZQ==")), tail);
+}
+
+fn h_s42() {
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
+    let arena_a: SgArenaA = sg_arena_a_new();
+    let arena_b: SgArenaB = sg_arena_b_new();
+    let st: SgState = h_f_state(&rt);
+    let none_s: Option<Str> = None;
+    let ticket: Str = h_s42_issue(&rt, &arena_a, &arena_b, &st);
+    let good: Vec<SgPair> = h_s42_good(ticket);
+    h_s42_connect(&rt, &arena_a, &arena_b, &st, sg_s("S42.1"), none_s, h_req_mqh(sg_s("GET"), Vec::new(), h_cat_pairs(good, h_pairs2(sg_s("origin"), sg_s("https://evil.example"), sg_s("host"), sg_s("localhost:4096")))));
+    h_s42_connect(&rt, &arena_a, &arena_b, &st, sg_s("S42.2"), none_s, h_req_mqh(sg_s("POST"), Vec::new(), good));
+    h_s42_connect(&rt, &arena_a, &arena_b, &st, sg_s("S42.3"), none_s, h_req_mqh(sg_s("GET"), Vec::new(), h_pairs2(sg_s("x-opencode-browser-ticket"), ticket, sg_s("sec-websocket-key"), sg_s("k"))));
+    h_s42_connect(&rt, &arena_a, &arena_b, &st, sg_s("S42.4"), none_s, h_req_mqh(sg_s("GET"), h_pairs1(sg_s("ticket"), ticket), good));
+    h_s42b(&rt, &arena_a, &arena_b, &st, ticket);
+}
+
+fn h_s42b(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState, ticket: Str) {
+    let none_s: Option<Str> = None;
+    let pw: Option<Str> = Some(sg_s("pw"));
+    h_s42_connect(rt, arena_a, arena_b, st, sg_s("S42.5"), pw, h_req_mqh(sg_s("GET"), Vec::new(), h_up_headers(sg_s("k"))));
+    h_s42_connect(rt, arena_a, arena_b, st, sg_s("S42.6"), pw, h_req_mqh(sg_s("GET"), Vec::new(), h_cat_pairs(h_up_headers(sg_s("k")), h_pairs1(sg_s("sec-fetch-mode"), sg_s("cors")))));
+    h_s42_connect(rt, arena_a, arena_b, st, sg_s("S42.7"), pw, h_req_mqh(sg_s("GET"), Vec::new(), h_cat_pairs(h_up_headers(sg_s("k")), h_pairs1(sg_s("authorization"), sg_s("Basic b3BlbmNvZGU6cHc=")))));
+    h_s42_connect(rt, arena_a, arena_b, st, sg_s("S42.8"), pw, h_req_mqh(sg_s("GET"), h_pairs1(sg_s("auth_token"), sg_s("b3BlbmNvZGU6cHc=")), h_up_headers(sg_s("k"))));
+    h_s42_connect(rt, arena_a, arena_b, st, sg_s("S42.9"), none_s, h_req_mqh(sg_s("GET"), Vec::new(), h_cat_pairs(h_up_headers(sg_s("k")), h_pairs1(sg_s("x-opencode-browser-ticket"), ticket))));
+    let tail2: Vec<SgPair> = h_pairs4(sg_s("x-opencode-browser-ticket"), ticket, sg_s("x-opencode-browser-session"), sg_s("s1"), sg_s("x-opencode-browser-connection"), sg_s("c1"), sg_s("x-opencode-browser-protocol"), sg_s("2"));
+    h_s42_connect(rt, arena_a, arena_b, st, sg_s("S42.10"), none_s, h_req_mqh(sg_s("GET"), Vec::new(), h_cat_pairs(h_up_headers(sg_s("k")), tail2)));
+    let spaced: Str = sg_cat3(sg_s("  "), ticket, sg_s(" "));
+    let tail1: Vec<SgPair> = h_pairs4(sg_s("x-opencode-browser-ticket"), spaced, sg_s("x-opencode-browser-session"), sg_s("s1"), sg_s("x-opencode-browser-connection"), sg_s("c1"), sg_s("x-opencode-browser-protocol"), sg_s("1"));
+    h_s42_connect(rt, arena_a, arena_b, st, sg_s("S42.11"), none_s, h_req_mqh(sg_s("GET"), Vec::new(), h_cat_pairs(h_up_headers(sg_s("k")), tail1)));
+    h_written_dump(arena_b, sg_s("S42.11"), rt);
+    h_btickets_dump(arena_a, sg_s("S42.11"), st);
+    h_s42c(rt, arena_a, arena_b, st);
+}
+
+fn h_s42c(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
+    let none_s: Option<Str> = None;
+    let up_id: i64 = arena_b.browser_upgrades[0].id;
+    sg_browser_socket_send_binary(rt, arena_b, up_id, sg_s("more"));
+    match sg_browser_socket_close(rt, arena_b, up_id, 1001, sg_s("later")) {
+        Ok(_) => { },
+        Err(_) => { }
+    };
+    h_socklog_line(arena_b, sg_s("S42.12"));
+    let ticket2: Str = h_s42_issue(rt, arena_a, arena_b, st);
+    let query: Vec<SgPair> = h_pairs3(sg_s("sessionID"), sg_s("s1"), sg_s("connectionID"), sg_s("c1"), sg_s("protocol"), sg_s("1"));
+    let headers: Vec<SgPair> = h_cat_pairs(h_up_headers(sg_s("dGhlIHNhbXBsZSBub25jZQ==")), h_pairs1(sg_s("x-opencode-browser-ticket"), ticket2));
+    let req: SgRequest = h_req_mqh(sg_s("GET"), query, headers);
+    let idx: i64 = h_conn_take(arena_b, sg_s("S42.13"), rt, sg_connect_browser_tunnel(rt, arena_a, arena_b, st, none_s, &req, 43));
+    if idx >= 0 {
+        sg_conn_on_message(rt, arena_a, arena_b, st, idx, sg_s("inbound"));
+        sg_conn_detach(rt, arena_a, arena_b, st, idx);
+        h_conn_dump(arena_b, sg_s("S42.13"), rt, idx);
+    };
+    h_socklog_line(arena_b, sg_s("S42.13"));
+    h_written_dump(arena_b, sg_s("S42.13"), rt);
+    h_s42d(rt, arena_a, arena_b, st);
+}
+
+fn h_s42d(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
+    let none_s: Option<Str> = None;
+    let ticket3: Str = h_s42_issue(rt, arena_a, arena_b, st);
+    rt.f.write_err = 5;
+    let tail: Vec<SgPair> = h_pairs4(sg_s("x-opencode-browser-ticket"), ticket3, sg_s("x-opencode-browser-session"), sg_s("s1"), sg_s("x-opencode-browser-connection"), sg_s("c1"), sg_s("x-opencode-browser-protocol"), sg_s("1"));
+    let req: SgRequest = h_req_mqh(sg_s("GET"), Vec::new(), h_cat_pairs(h_up_headers(sg_s("k")), tail));
+    match sg_connect_browser_tunnel(rt, arena_a, arena_b, st, none_s, &req, 44) {
+        Ok(inner) => {
+            match inner {
+                Ok(_) => { h_line(sg_s("S42.14 ok")); },
+                Err(_) => { h_line(sg_s("S42.14 err")); }
+            };
+        },
+        Err(e) => { h_line(sg_cat3(sg_s("S42.14"), sg_s(" "), h_exn_b(e))); }
+    };
+    rt.f.write_err = 0;
+    h_btickets_dump(arena_a, sg_s("S42.14"), st);
+    let session_token: Str = match sauth_issue_session(AuthConfig { password: Some(sg_s("pw")), username: sg_s("opencode") }, 1700000000500) {
+        Some(token) => { token },
+        None => { sg_s("?") }
+    };
+    rt.f.server_port_present = true;
+    rt.f.server_port = 4096;
+    let pw: Option<Str> = Some(sg_s("pw"));
+    let cookie: Str = sg_cat(sg_s("other=1; opencode_session_4096="), session_token);
+    h_s42_connect(rt, arena_a, arena_b, st, sg_s("S42.15"), pw, h_req_mqh(sg_s("GET"), Vec::new(), h_cat_pairs(h_up_headers(sg_s("k")), h_pairs1(sg_s("cookie"), cookie))));
+    h_s42_connect(rt, arena_a, arena_b, st, sg_s("S42.16"), pw, h_req_mqh(sg_s("GET"), Vec::new(), h_cat_pairs(h_up_headers(sg_s("k")), h_pairs2(sg_s("host"), sg_s("localhost:4096"), sg_s("cookie"), sg_s("opencode_session_4096=bad.token")))));
+    rt.f.server_port_present = false;
+    h_s42_connect(rt, arena_a, arena_b, st, sg_s("S42.17"), Some(sg_s("")), h_req_mqh(sg_s("GET"), Vec::new(), h_cat_pairs(h_up_headers(sg_s("k")), h_pairs1(sg_s("x-opencode-browser-ticket"), sg_s("")))));
+}
+
+fn h_mcp_connect(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState, label: Str, password: Option<Str>, request: SgRequest, fd: i64) {
+    let req: SgRequest = request;
+    h_conn_res(arena_a, arena_b, label, rt, sg_connect_mcp_client(rt, arena_a, arena_b, st, password, &req, fd));
+}
+
+fn h_mcp_tool(arena_a: &SgArenaA, server: Str, name: Str, title: Option<Str>, description: Option<Str>, input: JsonT, output_idx: i64, annotations_idx: i64, meta_idx: i64, codemode: bool) -> SgMcpTool {
+    return SgMcpTool {
+        server: server,
+        name: name,
+        title: title,
+        description: description,
+        input_schema_idx: sg_arena_push(arena_a, input),
+        output_schema_idx: output_idx,
+        annotations_idx: annotations_idx,
+        meta_idx: meta_idx,
+        codemode: codemode,
+    };
+}
+
+fn h_mcp_tools_line(arena_a: &SgArenaA, arena_b: &SgArenaB, rt: &SgRt, st: &SgState, label: Str, name: Str) {
+    let tools: Vec<SgMcpTool> = sg_mcp_attached_tools(rt, arena_a, arena_b, st, name);
+    let parts: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(tools) {
+        parts.push(h_tool_json(arena_a, tools[i]));
+        i = i + 1;
+    }
+    h_line(sg_cat4(label, sg_s(" tools=["), sg_join_strs(&parts, sg_s(";")), sg_s("]")));
+}
+
+fn h_mcp_call_line(arena_a: &SgArenaA, arena_b: &SgArenaB, rt: &SgRt, st: &SgState, label: Str, name: Str, tool: Str, arguments_idx: i64) {
+    h_line(sg_cat3(label, sg_s(" "), h_call_result_str(arena_a, sg_mcp_attached_call(rt, arena_b, arena_a, st, name, tool, arguments_idx))));
+}
+
+fn h_s43() {
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
+    let arena_a: SgArenaA = sg_arena_a_new();
+    let arena_b: SgArenaB = sg_arena_b_new();
+    let st: SgState = h_f_state(&rt);
+    let none_s: Option<Str> = None;
+    h_mcp_connect(&rt, &arena_a, &arena_b, &st, sg_s("S43.1"), none_s, h_req_mqh(sg_s("GET"), h_pairs1(sg_s("name"), sg_s("srv")), h_pairs2(sg_s("origin"), sg_s("https://evil.example"), sg_s("host"), sg_s("localhost:4096"))), 50);
+    h_mcp_connect(&rt, &arena_a, &arena_b, &st, sg_s("S43.2"), none_s, h_req_mqh(sg_s("GET"), h_pairs2(sg_s("name"), sg_s("srv"), sg_s("ticket"), sg_s("bad")), Vec::new()), 50);
+    h_mcp_connect(&rt, &arena_a, &arena_b, &st, sg_s("S43.3"), none_s, h_req_mqh(sg_s("GET"), h_pairs2(sg_s("name"), sg_s("srv"), sg_s("ticket"), sg_s("")), Vec::new()), 50);
+    h_mcp_connect(&rt, &arena_a, &arena_b, &st, sg_s("S43.4"), Some(sg_s("pw")), h_req_mqh(sg_s("GET"), h_pairs1(sg_s("name"), sg_s("srv")), Vec::new()), 50);
+    h_mcp_connect(&rt, &arena_a, &arena_b, &st, sg_s("S43.5"), none_s, h_req_mqh(sg_s("GET"), Vec::new(), Vec::new()), 50);
+    h_mcp_connect(&rt, &arena_a, &arena_b, &st, sg_s("S43.6"), none_s, h_req_mqh(sg_s("GET"), h_pairs1(sg_s("name"), sg_s("srv")), Vec::new()), 50);
+    h_s43b(&rt, &arena_a, &arena_b, &st);
+}
+
+fn h_s43b(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
+    let none_s: Option<Str> = None;
+    h_set_pty_rand(rt, 64);
+    let ticket: Str = match sg_ticket_issue(rt, &st.dbg.tickets, none_s, Some(sg_s("srv")), Some(sg_s("/cwd")), none_s) {
+        Ok(issue) => { issue.ticket },
+        Err(_) => { sg_s("?") }
+    };
+    h_mcp_connect(rt, arena_a, arena_b, st, sg_s("S43.7"), none_s, h_req_mqh(sg_s("GET"), h_pairs2(sg_s("name"), sg_s("other"), sg_s("ticket"), ticket), Vec::new()), 50);
+    rt.f.mcp_gate_open = false;
+    let out_idx: i64 = sg_arena_push(arena_a, h_jnum(sg_s("1")));
+    let meta_idx: i64 = sg_arena_push(arena_a, h_jstr(sg_s("m")));
+    arena_b.mcp_tools.push(h_mcp_tool(arena_a, sg_s("srv"), sg_s("tool_a"), Some(sg_s("A")), none_s, JsonT::JObject(h_fields1(sg_s("type"), h_jstr(sg_s("object")))), -1, -1, -1, false));
+    arena_b.mcp_tools.push(h_mcp_tool(arena_a, sg_s("srv"), sg_s("tool_b"), none_s, Some(sg_s("B")), JsonT::JObject(Vec::new()), out_idx, -1, meta_idx, true));
+    rt.f.mcp_send_lines.push(sg_s("srv:hello"));
+    let req: SgRequest = h_req_mqh(sg_s("GET"), h_pairs2(sg_s("name"), sg_s("srv"), sg_s("ticket"), ticket), h_up_headers(sg_s("dGhlIHNhbXBsZSBub25jZQ==")));
+    let idx: i64 = h_conn_take(arena_b, sg_s("S43.8"), rt, sg_connect_mcp_client(rt, arena_a, arena_b, st, none_s, &req, 51));
+    if idx >= 0 {
+        h_s43c(rt, arena_a, arena_b, st, idx);
+    };
+    h_mcp_call_line(arena_a, arena_b, rt, st, sg_s("S43.15"), sg_s("ghost"), sg_s("t"), -1);
+    h_s43d(rt, arena_a, arena_b, st);
+}
+
+fn h_s43c(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState, idx: i64) {
+    sg_conn_on_message(rt, arena_a, arena_b, st, idx, sg_s("early1"));
+    sg_conn_on_message(rt, arena_a, arena_b, st, idx, sg_s("early2"));
+    h_conn_dump(arena_b, sg_s("S43.8"), rt, idx);
+    rt.f.mcp_gate_open = true;
+    sg_mcp_pump(rt, arena_a, arena_b, st);
+    h_conn_dump(arena_b, sg_s("S43.9"), rt, idx);
+    sg_conn_on_message(rt, arena_a, arena_b, st, idx, sg_s("late"));
+    h_mcp_dump(arena_a, arena_b, sg_s("S43.9"), rt, st);
+    h_mcp_tools_line(arena_a, arena_b, rt, st, sg_s("S43.10"), sg_s("srv"));
+    let content: Vec<SgMcpContent> = Vec::new();
+    content.push(SgMcpContent { kind: 0, text: sg_s("done"), data: sg_s(""), mime: sg_s(""), uri: None });
+    content.push(SgMcpContent { kind: 1, text: sg_s(""), data: sg_s("AA=="), mime: sg_s("image/png"), uri: None });
+    let blocks: Vec<i64> = Vec::new();
+    blocks.push(sg_arena_push(arena_a, JsonT::JObject(h_fields1(sg_s("type"), h_jstr(sg_s("text"))))));
+    rt.f.mcp_call = SgMcpCall { is_error: false, content: content, blocks: blocks, structured_idx: sg_arena_push(arena_a, h_jnum(sg_s("7"))), meta_idx: -1 };
+    rt.f.mcp_call_err_present = false;
+    let args_idx: i64 = sg_arena_push(arena_a, JsonT::JObject(h_fields1(sg_s("x"), h_jnum(sg_s("1")))));
+    h_mcp_call_line(arena_a, arena_b, rt, st, sg_s("S43.11"), sg_s("srv"), sg_s("tool_a"), args_idx);
+    rt.f.mcp_call_err_present = true;
+    rt.f.mcp_call_err = sg_s("rpc exploded");
+    h_mcp_call_line(arena_a, arena_b, rt, st, sg_s("S43.12"), sg_s("srv"), sg_s("tool_b"), -1);
+    h_mcp_dump(arena_a, arena_b, sg_s("S43.12"), rt, st);
+    sg_conn_detach(rt, arena_a, arena_b, st, idx);
+    h_mcp_dump(arena_a, arena_b, sg_s("S43.13"), rt, st);
+    let tools: Vec<SgMcpTool> = sg_mcp_attached_tools(rt, arena_a, arena_b, st, sg_s("srv"));
+    let parts: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(tools) { parts.push(h_tool_json(arena_a, tools[i])); i = i + 1; }
+    let call: Str = h_call_result_str(arena_a, sg_mcp_attached_call(rt, arena_b, arena_a, st, sg_s("srv"), sg_s("tool_a"), -1));
+    h_line(sg_cat4(sg_s("S43.14"), sg_s(" tools=["), sg_join_strs(&parts, sg_s(";")), sg_cat(sg_s("] call="), call)));
+}
+
+fn h_s43d(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
+    let none_s: Option<Str> = None;
+    rt.f.mcp_gate_open = false;
+    rt.f.mcp_attach_err_present = true;
+    rt.f.mcp_attach_err = sg_s("handshake failed");
+    let req: SgRequest = h_req_mqh(sg_s("GET"), h_pairs1(sg_s("name"), sg_s("srv")), h_up_headers(sg_s("k")));
+    let idx: i64 = h_conn_take(arena_b, sg_s("S43.16"), rt, sg_connect_mcp_client(rt, arena_a, arena_b, st, none_s, &req, 52));
+    if idx >= 0 {
+        rt.f.mcp_gate_open = true;
+        sg_mcp_pump(rt, arena_a, arena_b, st);
+        h_conn_dump(arena_b, sg_s("S43.16"), rt, idx);
+        h_mcp_dump(arena_a, arena_b, sg_s("S43.16"), rt, st);
+    };
+    rt.f.mcp_attach_err_present = false;
+    rt.f.mcp_gate_open = false;
+    let req2: SgRequest = h_req_mqh(sg_s("GET"), h_pairs1(sg_s("name"), sg_s("srv")), h_up_headers(sg_s("k")));
+    let idx2: i64 = h_conn_take(arena_b, sg_s("S43.17"), rt, sg_connect_mcp_client(rt, arena_a, arena_b, st, none_s, &req2, 53));
+    if idx2 >= 0 {
+        sg_conn_detach(rt, arena_a, arena_b, st, idx2);
+        rt.f.mcp_gate_open = true;
+        sg_mcp_pump(rt, arena_a, arena_b, st);
+        h_conn_dump(arena_b, sg_s("S43.17"), rt, idx2);
+        h_mcp_dump(arena_a, arena_b, sg_s("S43.17"), rt, st);
+    };
+    h_s43e(rt, arena_a, arena_b, st);
+}
+
+fn h_s43e(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
+    let none_s: Option<Str> = None;
+    arena_b.mcp_tools = sg_v_mcptool();
+    arena_b.mcp_tools.push(h_mcp_tool(arena_a, sg_s("srv"), sg_s("tool_c"), none_s, none_s, JsonT::JObject(Vec::new()), -1, -1, -1, false));
+    let req: SgRequest = h_req_mqh(sg_s("GET"), h_pairs1(sg_s("name"), sg_s("srv")), h_up_headers(sg_s("k")));
+    let conn1: i64 = h_conn_take(arena_b, sg_s("S43.18"), rt, sg_connect_mcp_client(rt, arena_a, arena_b, st, none_s, &req, 54));
+    if conn1 >= 0 {
+        sg_mcp_pump(rt, arena_a, arena_b, st);
+        let req2: SgRequest = h_req_mqh(sg_s("GET"), h_pairs1(sg_s("name"), sg_s("srv")), h_up_headers(sg_s("k")));
+        let conn2: i64 = h_conn_take(arena_b, sg_s("S43.18 err2"), rt, sg_connect_mcp_client(rt, arena_a, arena_b, st, none_s, &req2, 55));
+        if conn2 >= 0 {
+            sg_mcp_pump(rt, arena_a, arena_b, st);
+            h_mcp_dump(arena_a, arena_b, sg_s("S43.18"), rt, st);
+            sg_conn_detach(rt, arena_a, arena_b, st, conn2);
+            h_mcp_dump(arena_a, arena_b, sg_s("S43.19"), rt, st);
+            sg_conn_detach(rt, arena_a, arena_b, st, conn1);
+            h_mcp_dump(arena_a, arena_b, sg_s("S43.20"), rt, st);
+        };
+    };
+    h_written_dump(arena_b, sg_s("S43.20"), rt);
+}
+
+fn h_sock(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState, label: Str, password: Option<Str>, request: SgRequest, op: Str, params: Vec<SgPair>, fd: i64) {
+    let req: SgRequest = request;
+    match sg_socket_connect(rt, arena_a, arena_b, st, password, &req, op, &params, fd) {
+        Ok(outer) => {
+            match outer {
+                None => { h_line(sg_cat(label, sg_s(" none"))); },
+                Some(inner) => {
+                    match inner {
+                        Ok(idx) => { h_conn_dump(arena_b, label, rt, idx); },
+                        Err(resp) => { h_resp_line(sg_cat(label, sg_s(" err")), resp); }
+                    };
+                }
+            };
+        },
+        Err(e) => { h_line(sg_cat3(label, sg_s(" "), h_exn_b(e))); }
+    };
+}
+
+fn h_sock_take(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState, label: Str, password: Option<Str>, request: SgRequest, op: Str, params: Vec<SgPair>, fd: i64) -> i64 {
+    let req: SgRequest = request;
+    return match sg_socket_connect(rt, arena_a, arena_b, st, password, &req, op, &params, fd) {
+        Ok(outer) => {
+            match outer {
+                None => { h_line(sg_cat(label, sg_s(" none"))); -1 },
+                Some(inner) => {
+                    match inner {
+                        Ok(idx) => { idx },
+                        Err(resp) => { h_resp_line(sg_cat(label, sg_s(" err")), resp); -1 }
+                    }
+                }
+            }
+        },
+        Err(e) => { h_line(sg_cat3(label, sg_s(" "), h_exn_b(e))); -1 }
+    };
+}
+
+fn h_s44() {
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
+    let arena_a: SgArenaA = sg_arena_a_new();
+    let arena_b: SgArenaB = sg_arena_b_new();
+    let st: SgState = h_f_state(&rt);
+    let none_s: Option<Str> = None;
+    let params: Vec<SgPair> = Vec::new();
+    h_sock(&rt, &arena_a, &arena_b, &st, sg_s("S44.1"), none_s, h_req_mqh(sg_s("GET"), Vec::new(), Vec::new()), sg_s("bogus.op"), params, 60);
+    h_sock(&rt, &arena_a, &arena_b, &st, sg_s("S44.2"), none_s, h_req_mqh(sg_s("GET"), Vec::new(), Vec::new()), sg_s("pty.connect"), params, 60);
+    h_pty_quiet(&rt, &arena_a, &arena_b, &st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"/bin/sh\"}")));
+    sg_pty_queue_output(&arena_a, &st, sg_s("pty_000001"), sg_s("hello"));
+    h_pty_quiet(&rt, &arena_a, &arena_b, &st, sg_s("pty.list"), params, h_req_qh(Vec::new(), Vec::new()));
+    h_sock(&rt, &arena_a, &arena_b, &st, sg_s("S44.3"), none_s, h_req_mqh(sg_s("GET"), Vec::new(), h_pairs2(sg_s("origin"), sg_s("https://evil.example"), sg_s("host"), sg_s("localhost:4096"))), sg_s("pty.connect"), h_pairs1(sg_s("ptyID"), sg_s("pty_000001")), 60);
+    h_sock(&rt, &arena_a, &arena_b, &st, sg_s("S44.4"), Some(sg_s("pw")), h_req_mqh(sg_s("GET"), Vec::new(), Vec::new()), sg_s("pty.connect"), h_pairs1(sg_s("ptyID"), sg_s("pty_000001")), 60);
+    h_sock(&rt, &arena_a, &arena_b, &st, sg_s("S44.5"), none_s, h_req_mqh(sg_s("GET"), Vec::new(), Vec::new()), sg_s("pty.connect"), h_pairs1(sg_s("ptyID"), sg_s("nope")), 60);
+    h_s44b(&rt, &arena_a, &arena_b, &st);
+}
+
+fn h_s44b(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
+    let none_s: Option<Str> = None;
+    h_set_pty_rand(rt, 64);
+    let ticket: Str = match sg_ticket_issue(rt, &st.dbg.tickets, Some(sg_s("pty_000001")), none_s, Some(sg_s("/cwd")), none_s) {
+        Ok(issue) => { issue.ticket },
+        Err(_) => { sg_s("?") }
+    };
+    h_sock(rt, arena_a, arena_b, st, sg_s("S44.6"), none_s, h_req_mqh(sg_s("GET"), h_pairs1(sg_s("ticket"), sg_s("bad")), Vec::new()), sg_s("pty.connect"), h_pairs1(sg_s("ptyID"), sg_s("pty_000001")), 60);
+    let idx: i64 = h_sock_take(rt, arena_a, arena_b, st, sg_s("S44.7"), none_s, h_req_mqh(sg_s("GET"), h_pairs1(sg_s("ticket"), ticket), h_up_headers(sg_s("dGhlIHNhbXBsZSBub25jZQ=="))), sg_s("pty.connect"), h_pairs1(sg_s("ptyID"), sg_s("pty_000001")), 61);
+    if idx >= 0 {
+        h_conn_dump(arena_b, sg_s("S44.7"), rt, idx);
+        sg_conn_on_message(rt, arena_a, arena_b, st, idx, sg_s("ls\n"));
+        let codes: Vec<i64> = Vec::new();
+        codes.push(255); codes.push(254);
+        sg_conn_on_message(rt, arena_a, arena_b, st, idx, h_mkbytes(codes));
+        sg_pty_queue_output(arena_a, st, sg_s("pty_000001"), sg_s("more"));
+        sg_conn_tick(rt, arena_a, arena_b, st, idx);
+        h_conn_dump(arena_b, sg_s("S44.8"), rt, idx);
+        sg_pty_queue_exit(arena_a, st, sg_s("pty_000001"), 0);
+        sg_conn_tick(rt, arena_a, arena_b, st, idx);
+        h_conn_dump(arena_b, sg_s("S44.9"), rt, idx);
+        sg_conn_detach(rt, arena_a, arena_b, st, idx);
+        h_pty_dump(arena_a, sg_s("S44.9"), st);
+    };
+    h_written_dump(arena_b, sg_s("S44.9"), rt);
+    h_s44c(rt, arena_a, arena_b, st);
+}
+
+fn h_s44_cursor(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState, label: Str, cursor: Str) {
+    let none_s: Option<Str> = None;
+    h_sock(rt, arena_a, arena_b, st, label, none_s, h_req_mqh(sg_s("GET"), h_pairs1(sg_s("cursor"), cursor), h_up_headers(sg_s("k"))), sg_s("pty.connect"), h_pairs1(sg_s("ptyID"), sg_s("pty_000002")), 63);
+}
+
+fn h_s44c(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
+    let none_s: Option<Str> = None;
+    let params: Vec<SgPair> = Vec::new();
+    h_sock(rt, arena_a, arena_b, st, sg_s("S44.10"), none_s, h_req_mqh(sg_s("GET"), Vec::new(), h_up_headers(sg_s("k"))), sg_s("pty.connect"), h_pairs1(sg_s("ptyID"), sg_s("pty_000001")), 62);
+    h_pty_quiet(rt, arena_a, arena_b, st, sg_s("pty.create"), params, h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"command\":\"/bin/sh\"}")));
+    sg_pty_queue_output(arena_a, st, sg_s("pty_000002"), sg_s("0123456789"));
+    h_pty_quiet(rt, arena_a, arena_b, st, sg_s("pty.list"), params, h_req_qh(Vec::new(), Vec::new()));
+    h_s44_cursor(rt, arena_a, arena_b, st, sg_s("S44.11"), sg_s("-1"));
+    h_s44_cursor(rt, arena_a, arena_b, st, sg_s("S44.12"), sg_s("3"));
+    h_s44_cursor(rt, arena_a, arena_b, st, sg_s("S44.13"), sg_s("abc"));
+    h_s44_cursor(rt, arena_a, arena_b, st, sg_s("S44.14"), sg_s("-2"));
+    h_ppt_quiet(rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.create"), h_pairs1(sg_s("sessionID"), sg_s("s1")), h_req_mqhb(sg_s("POST"), Vec::new(), Vec::new(), sg_s("{\"size\":{\"cols\":10,\"rows\":3}}")));
+    sg_ppt_queue_output(arena_a, st, sg_s("pty_persistent_1"), sg_s("screen\n"));
+    h_ppt_quiet(rt, arena_a, arena_b, st, sg_s("experimental.persistentPty.list"), h_pairs1(sg_s("sessionID"), sg_s("s1")), h_req_qh(Vec::new(), Vec::new()));
+    h_sock(rt, arena_a, arena_b, st, sg_s("S44.15"), none_s, h_req_mqh(sg_s("GET"), h_pairs1(sg_s("cursor"), sg_s("x")), h_up_headers(sg_s("k"))), sg_s("experimental.persistentPty.connect"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), 64);
+    h_sock(rt, arena_a, arena_b, st, sg_s("S44.16"), none_s, h_req_mqh(sg_s("GET"), h_pairs1(sg_s("cursor"), sg_s("-1")), h_up_headers(sg_s("k"))), sg_s("experimental.persistentPty.connect"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), 64);
+    h_s44d(rt, arena_a, arena_b, st);
+}
+
+fn h_s44d(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
+    let none_s: Option<Str> = None;
+    h_set_pty_rand(rt, 64);
+    let conn: i64 = h_sock_take(rt, arena_a, arena_b, st, sg_s("S44.17"), none_s, h_req_mqh(sg_s("GET"), h_pairs1(sg_s("attachment_id"), sg_s("att1")), h_up_headers(sg_s("dGhlIHNhbXBsZSBub25jZQ=="))), sg_s("experimental.persistentPty.connect"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), 65);
+    if conn >= 0 {
+        h_conn_dump(arena_b, sg_s("S44.17"), rt, conn);
+        sg_conn_on_message(rt, arena_a, arena_b, st, conn, sg_s("input-data"));
+        sg_ppt_queue_output(arena_a, st, sg_s("pty_persistent_1"), sg_s("live"));
+        sg_conn_tick(rt, arena_a, arena_b, st, conn);
+        h_conn_dump(arena_b, sg_s("S44.18"), rt, conn);
+        h_set_pty_rand(rt, 64);
+        let conn2: i64 = h_sock_take(rt, arena_a, arena_b, st, sg_s("S44.19"), none_s, h_req_mqh(sg_s("GET"), h_pairs2(sg_s("attachment_id"), sg_s("att2"), sg_s("input_protocol"), sg_s("1")), h_up_headers(sg_s("k"))), sg_s("experimental.persistentPty.connect"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), 66);
+        if conn2 >= 0 {
+            h_s44e(rt, arena_a, arena_b, st, conn, conn2);
+        };
+    };
+    h_s44f(rt, arena_a, arena_b, st);
+}
+
+fn h_s44e(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState, conn: i64, conn2: i64) {
+    h_conn_dump(arena_b, sg_s("S44.19"), rt, conn2);
+    let c1: Vec<i64> = Vec::new();
+    c1.push(1); c1.push(0); c1.push(20); c1.push(0); c1.push(4);
+    sg_conn_on_message(rt, arena_a, arena_b, st, conn2, sg_cat(h_mkbytes(c1), sg_s("framed")));
+    let c2: Vec<i64> = Vec::new();
+    c2.push(0); c2.push(0); c2.push(30); c2.push(0); c2.push(6);
+    sg_conn_on_message(rt, arena_a, arena_b, st, conn2, h_mkbytes(c2));
+    let c3: Vec<i64> = Vec::new();
+    c3.push(1); c3.push(0);
+    sg_conn_on_message(rt, arena_a, arena_b, st, conn2, h_mkbytes(c3));
+    let c4: Vec<i64> = Vec::new();
+    c4.push(2); c4.push(0); c4.push(20); c4.push(0); c4.push(4); c4.push(120);
+    sg_conn_on_message(rt, arena_a, arena_b, st, conn2, h_mkbytes(c4));
+    let c5: Vec<i64> = Vec::new();
+    c5.push(1); c5.push(0); c5.push(0); c5.push(0); c5.push(4); c5.push(120);
+    sg_conn_on_message(rt, arena_a, arena_b, st, conn2, h_mkbytes(c5));
+    h_ppt_dump(arena_a, sg_s("S44.19"), st);
+    h_conn_dump(arena_b, sg_s("S44.20"), rt, conn);
+    sg_conn_detach(rt, arena_a, arena_b, st, conn2);
+    h_conn_dump(arena_b, sg_s("S44.21"), rt, conn);
+    sg_conn_detach(rt, arena_a, arena_b, st, conn);
+    h_ppt_dump(arena_a, sg_s("S44.21"), st);
+}
+
+fn h_s44f(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState) {
+    let none_s: Option<Str> = None;
+    let params: Vec<SgPair> = Vec::new();
+    h_set_pty_rand(rt, 64);
+    let conn: i64 = h_sock_take(rt, arena_a, arena_b, st, sg_s("S44.22"), none_s, h_req_mqh(sg_s("GET"), h_pairs2(sg_s("attachment_id"), sg_s("att3"), sg_s("role"), sg_s("observer")), h_up_headers(sg_s("k"))), sg_s("experimental.persistentPty.connect"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), 67);
+    if conn >= 0 {
+        h_conn_dump(arena_b, sg_s("S44.22"), rt, conn);
+        sg_conn_on_message(rt, arena_a, arena_b, st, conn, sg_s("obs-input"));
+        h_ppt_dump(arena_a, sg_s("S44.22"), st);
+        sg_conn_detach(rt, arena_a, arena_b, st, conn);
+    };
+    h_set_pty_rand(rt, 64);
+    let conn4: i64 = h_sock_take(rt, arena_a, arena_b, st, sg_s("S44.23"), none_s, h_req_mqh(sg_s("GET"), h_pairs2(sg_s("attachment_id"), sg_s("att4"), sg_s("takeover"), sg_s("true")), h_up_headers(sg_s("k"))), sg_s("experimental.persistentPty.connect"), h_pairs1(sg_s("ptyID"), sg_s("pty_persistent_1")), 68);
+    if conn4 >= 0 {
+        h_conn_dump(arena_b, sg_s("S44.23"), rt, conn4);
+        let codes: Vec<i64> = Vec::new();
+        codes.push(27); codes.push(93); codes.push(48); codes.push(59); codes.push(78); codes.push(101); codes.push(119); codes.push(84); codes.push(105); codes.push(116); codes.push(108); codes.push(101); codes.push(7);
+        sg_ppt_queue_output(arena_a, st, sg_s("pty_persistent_1"), h_mkbytes(codes));
+        sg_conn_tick(rt, arena_a, arena_b, st, conn4);
+        h_conn_dump(arena_b, sg_s("S44.24"), rt, conn4);
+        sg_ppt_queue_exit(arena_a, st, sg_s("pty_persistent_1"), 7);
+        sg_conn_tick(rt, arena_a, arena_b, st, conn4);
+        h_conn_dump(arena_b, sg_s("S44.25"), rt, conn4);
+        h_ppt_dump(arena_a, sg_s("S44.25"), st);
+        sg_conn_detach(rt, arena_a, arena_b, st, conn4);
+    };
+    h_set_pty_rand(rt, 64);
+    h_sock(rt, arena_a, arena_b, st, sg_s("S44.26"), none_s, h_req_mqh(sg_s("GET"), Vec::new(), h_up_headers(sg_s("k"))), sg_s("experimental.persistentPty.connect"), h_pairs1(sg_s("ptyID"), sg_s("nope")), 69);
+    h_set_pty_rand(rt, 64);
+    h_sock(rt, arena_a, arena_b, st, sg_s("S44.27"), none_s, h_req_mqh(sg_s("GET"), Vec::new(), h_up_headers(sg_s("k"))), sg_s("experimental.persistentPty.connect"), h_pairs1(sg_s("ptyID"), sg_s("nope")), 69);
+    h_written_dump(arena_b, sg_s("S44.27"), rt);
+    h_sock(rt, arena_a, arena_b, st, sg_s("S44.28"), none_s, h_req_mqh(sg_s("GET"), Vec::new(), Vec::new()), sg_s("experimental.browser.tunnel"), params, 70);
+    h_sock(rt, arena_a, arena_b, st, sg_s("S44.29"), none_s, h_req_mqh(sg_s("GET"), Vec::new(), Vec::new()), sg_s("experimental.mcp.client"), params, 71);
 }
 
 fn main() {
@@ -5703,4 +6453,8 @@ fn main() {
     h_s38();
     h_s39();
     h_s40();
+    h_s41();
+    h_s42();
+    h_s43();
+    h_s44();
 }
