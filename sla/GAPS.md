@@ -6807,3 +6807,24 @@ JS leg via the crate runner: 82 lines, 0 diff,
 byte-identical to the before run. Native leg not
 run locally (no bear SA build); pending xiaomao's
 serial rerun. WIP, not PASS.
+
+## P2-drive_ui-1. drive_ui volume convergence (P2 face53)
+
+Next unconverged crate in the face18 re-ranking
+(286196 dump-sa lines; baseline 6f00bf8).
+Converged by the face4-14 push method: shared
+du_push_*/h_push_* helpers at 235 push sites (102
+src + 135 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+6f00bf8): before 286196 lines / 10262097 B, after
+247810 lines / 8830406 B (-13.4% lines, -14.0%
+bytes). Fn-size over-5000 1 -> 0, peak
+du_iter_value 4689 (was s23 8609). Oracle 161
+lines sha df1b9715, double-run identical. JS node
+--jitless at --fn-size-error 5000: 161/161, 0
+diff vs oracle, byte-identical to the before run
+(before needed --fn-size-error 10000). Runner
+toolchain paths modernized and
+ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

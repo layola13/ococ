@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
 # drive_ui object-mode differential: dump-sa -> bear build-asm --object
+# P2 face53 volume convergence: shared du_push_*/
+# h_push_* helpers at 235 push sites; dump-sa 286196
+# -> 247810 lines (10262097 -> 8830406 B,
+# -13.4%/-14.0%), fn-size over5000 1 -> 0 peak
+# du_iter_value 4689 (was s23 8609). Oracle 161
+# lines sha df1b9715 double-run identical; JS node
+# --jitless 161/161 0 diff byte-identical to before.
+# Runner paths modernized + ORACLE_ONLY/SKIP_NATIVE;
+# native pending bear SA rerun (WIP, not PASS).
 # + runtime -> ld -> native run. Every step capped at 120s.
 set -u
 CRATE="drive_ui"
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 EV="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-o-evidence}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLOPT="$HOME_TC/bin/ocamlopt.opt"
-TEST_SLA="$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe"
 export SA_STD_PATH="$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
@@ -38,6 +47,7 @@ done < "$WORK/oracle_sources.txt"
 timeout 120 "$WORK/oracle" > "$EV/${CRATE}_ocaml.txt" || { echo "ORACLE RUN FAILED"; exit 1; }
 step "oracle lines: $(wc -l < "$EV/${CRATE}_ocaml.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ] || [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE/ORACLE_ONLY: oracle only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 : > "$EV/${CRATE}_sla.txt"
 for part in drive_ui_harness1 drive_ui_harness2 drive_ui_harness3 drive_ui_harness4 drive_ui_harness5; do
   step "dump-sa $part"

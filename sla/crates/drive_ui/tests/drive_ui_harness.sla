@@ -1,5 +1,15 @@
 @import "../src/drive_ui.sla"
 
+// P2 face53: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_jsonepair(v: &Vec<JsonEPair>, x: JsonEPair) { v.push(x); }
+fn h_push_jsone(v: &Vec<JsonE>, x: JsonE) { v.push(x); }
+fn h_push_matchrule(v: &Vec<DuMatchRule>, x: DuMatchRule) { v.push(x); }
+fn h_push_execrule(v: &Vec<DuExecRule>, x: DuExecRule) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_read(v: &Vec<DuRead>, x: DuRead) { v.push(x); }
+
+
 fn line(label: Str, value: Str) {
     str_println(str_cat(str_cat(label, du_lit("=")), value));
 }
@@ -33,21 +43,21 @@ fn bytes_str(bytes: Vec<u8>) -> Str {
 
 fn bom_input() -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(239);
-    out.push(187);
-    out.push(191);
-    out.push(123);
-    out.push(125);
+    h_push_u8(&out, 239);
+    h_push_u8(&out, 187);
+    h_push_u8(&out, 191);
+    h_push_u8(&out, 123);
+    h_push_u8(&out, 125);
     return str_from_vec(out);
 }
 
 fn ctrl_input() -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(34);
-    out.push(97);
-    out.push(1);
-    out.push(98);
-    out.push(34);
+    h_push_u8(&out, 34);
+    h_push_u8(&out, 97);
+    h_push_u8(&out, 1);
+    h_push_u8(&out, 98);
+    h_push_u8(&out, 34);
     return str_from_vec(out);
 }
 
@@ -55,12 +65,12 @@ fn deep_input(depth: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < depth {
-        out.push(91);
+        h_push_u8(&out, 91);
         i = i + 1;
     }
     i = 0;
     while i < depth {
-        out.push(93);
+        h_push_u8(&out, 93);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -68,39 +78,39 @@ fn deep_input(depth: i64) -> Str {
 
 fn harness_capture(_t: i64) -> JsonE {
     let fields: Vec<JsonEPair> = Vec::new();
-    fields.push(JsonEPair { key: du_lit("cap"), value: JsonE::Number(du_lit("1")) });
+    h_push_jsonepair(&fields, JsonEPair { key: du_lit("cap"), value: JsonE::Number(du_lit("1")) });
     return JsonE::Obj(fields);
 }
 
 fn harness_state(_b: bool) -> JsonE {
     let fields: Vec<JsonEPair> = Vec::new();
-    fields.push(JsonEPair { key: du_lit("st"), value: JsonE::Bool(true) });
+    h_push_jsonepair(&fields, JsonEPair { key: du_lit("st"), value: JsonE::Bool(true) });
     return JsonE::Obj(fields);
 }
 
 fn harness_snapshot(_s: Str) -> JsonE {
     let items: Vec<JsonE> = Vec::new();
-    items.push(JsonE::Number(du_lit("1")));
-    items.push(JsonE::Number(du_lit("2")));
+    h_push_jsone(&items, JsonE::Number(du_lit("1")));
+    h_push_jsone(&items, JsonE::Number(du_lit("2")));
     return JsonE::Arr(items);
 }
 
 fn harness_matches() -> Vec<DuMatchRule> {
     let rules: Vec<DuMatchRule> = Vec::new();
-    rules.push(DuMatchRule { text: du_lit("hello"), result: true });
-    rules.push(DuMatchRule { text: du_lit("bye"), result: false });
+    h_push_matchrule(&rules, DuMatchRule { text: du_lit("hello"), result: true });
+    h_push_matchrule(&rules, DuMatchRule { text: du_lit("bye"), result: false });
     return rules;
 }
 
 fn harness_execute_a(rules: Vec<DuExecRule>) -> Vec<DuExecRule> {
-    rules.push(DuExecRule { method: du_lit("ui.type"), kind: DuExecKind::DuOkConst(du_lit("{\"typed\":true}")) });
-    rules.push(DuExecRule { method: du_lit("ui.press"), kind: DuExecKind::DuErr(du_lit("press failed")) });
+    h_push_execrule(&rules, DuExecRule { method: du_lit("ui.type"), kind: DuExecKind::DuOkConst(du_lit("{\"typed\":true}")) });
+    h_push_execrule(&rules, DuExecRule { method: du_lit("ui.press"), kind: DuExecKind::DuErr(du_lit("press failed")) });
     return rules;
 }
 
 fn harness_execute() -> Vec<DuExecRule> {
     let rules: Vec<DuExecRule> = harness_execute_a(Vec::new());
-    rules.push(DuExecRule { method: du_lit("ui.enter"), kind: DuExecKind::DuOkEchoParams });
+    h_push_execrule(&rules, DuExecRule { method: du_lit("ui.enter"), kind: DuExecKind::DuOkEchoParams });
     return rules;
 }
 
@@ -148,22 +158,22 @@ fn client_frame(fin: bool, opcode: i64, payload: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let b0: i64 = opcode;
     if fin { b0 = b0 + 128; };
-    out.push(b0 as u8);
+    h_push_u8(&out, b0 as u8);
     if payload.len < 126 {
-        out.push((128 + payload.len) as u8);
+        h_push_u8(&out, (128 + payload.len) as u8);
     } else {
-        out.push(254);
-        out.push((payload.len >> 8) as u8);
-        out.push((payload.len & 255) as u8);
+        h_push_u8(&out, 254);
+        h_push_u8(&out, (payload.len >> 8) as u8);
+        h_push_u8(&out, (payload.len & 255) as u8);
     };
-    out.push(1);
-    out.push(2);
-    out.push(3);
-    out.push(4);
+    h_push_u8(&out, 1);
+    h_push_u8(&out, 2);
+    h_push_u8(&out, 3);
+    h_push_u8(&out, 4);
     let i: u64 = 0;
     while i < payload.len {
         let mask: u64 = (i % 4) + 1;
-        out.push((str_byte(payload, i) ^ mask) as u8);
+        h_push_u8(&out, (str_byte(payload, i) ^ mask) as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -171,11 +181,11 @@ fn client_frame(fin: bool, opcode: i64, payload: Str) -> Str {
 
 fn unmasked_frame(payload: Str) -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(129);
-    out.push(payload.len as u8);
+    h_push_u8(&out, 129);
+    h_push_u8(&out, payload.len as u8);
     let i: u64 = 0;
     while i < payload.len {
-        out.push(str_byte(payload, i) as u8);
+        h_push_u8(&out, str_byte(payload, i) as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -192,18 +202,18 @@ fn escape_stream(s: Str) -> Str {
     while i < s.len {
         let c: u64 = str_byte(s, i);
         if c == 13 {
-            out.push(92);
-            out.push(114);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 114);
         } else if c == 10 {
-            out.push(92);
-            out.push(110);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 110);
         } else if c >= 32 && c < 127 {
-            out.push(c as u8);
+            h_push_u8(&out, c as u8);
         } else {
-            out.push(92);
-            out.push(120);
-            out.push(hex_lower((c >> 4) as i64));
-            out.push(hex_lower((c & 15) as i64));
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
+            h_push_u8(&out, hex_lower((c >> 4) as i64));
+            h_push_u8(&out, hex_lower((c & 15) as i64));
         };
         i = i + 1;
     }
@@ -384,7 +394,7 @@ fn s22(_d0: Vec<i64>, _d1: Str, _d2: Str, _d3: i64) -> i64 {
     parse_line("p64", du_lit("\"\\b\\f\\r\\t\""));
     parse_line("p65", du_lit("\"\\u0001\""));
     let fields: Vec<JsonEPair> = Vec::new();
-    fields.push(JsonEPair { key: du_lit("k\"y"), value: JsonE::Text(du_lit("v\\al\n")) });
+    h_push_jsonepair(&fields, JsonEPair { key: du_lit("k\"y"), value: JsonE::Text(du_lit("v\\al\n")) });
     let t01_value: JsonE = JsonE::Obj(fields);
     line(du_lit("t01"), du_to_string(&t01_value));
     return s23(None, du_lit("x"), du_lit("x"), 0);
@@ -392,23 +402,23 @@ fn s22(_d0: Vec<i64>, _d1: Str, _d2: Str, _d3: i64) -> i64 {
 
 fn s23(_d0: Option<Str>, _d1: Str, _d2: Str, _d3: i64) -> i64 {
     let inner: Vec<JsonE> = Vec::new();
-    inner.push(JsonE::Number(du_lit("1.50e+03")));
-    inner.push(JsonE::Bool(false));
-    inner.push(JsonE::Null);
+    h_push_jsone(&inner, JsonE::Number(du_lit("1.50e+03")));
+    h_push_jsone(&inner, JsonE::Bool(false));
+    h_push_jsone(&inner, JsonE::Null);
     let fields: Vec<JsonEPair> = Vec::new();
-    fields.push(JsonEPair { key: du_lit("arr"), value: JsonE::Arr(inner) });
-    fields.push(JsonEPair { key: du_lit("empty_obj"), value: JsonE::Obj(Vec::new()) });
-    fields.push(JsonEPair { key: du_lit("empty_arr"), value: JsonE::Arr(Vec::new()) });
+    h_push_jsonepair(&fields, JsonEPair { key: du_lit("arr"), value: JsonE::Arr(inner) });
+    h_push_jsonepair(&fields, JsonEPair { key: du_lit("empty_obj"), value: JsonE::Obj(Vec::new()) });
+    h_push_jsonepair(&fields, JsonEPair { key: du_lit("empty_arr"), value: JsonE::Arr(Vec::new()) });
     let t02_value: JsonE = JsonE::Obj(fields);
     line(du_lit("t02"), du_to_string(&t02_value));
     let ctrl: Vec<u8> = Vec::new();
-    ctrl.push(97);
-    ctrl.push(1);
-    ctrl.push(31);
-    ctrl.push(127);
-    ctrl.push(8);
-    ctrl.push(12);
-    ctrl.push(98);
+    h_push_u8(&ctrl, 97);
+    h_push_u8(&ctrl, 1);
+    h_push_u8(&ctrl, 31);
+    h_push_u8(&ctrl, 127);
+    h_push_u8(&ctrl, 8);
+    h_push_u8(&ctrl, 12);
+    h_push_u8(&ctrl, 98);
     let t03_value: JsonE = JsonE::Text(str_from_vec(ctrl));
     line(du_lit("t03"), du_to_string(&t03_value));
     return s24(0, Vec::new(), du_lit("x"), 0);
@@ -557,12 +567,12 @@ fn s43(_d0: Option<Str>, _d1: Vec<i64>, _d2: Vec<i64>, _d3: i64) -> i64 {
 fn s44(_d0: i64, _d1: Option<Str>, _d2: Vec<i64>, _d3: i64) -> i64 {
     endpoint_line("e25", "ws://127.0.0.1:/");
     let headers: Vec<Str> = Vec::new();
-    headers.push(du_lit("GET / HTTP/1.1"));
-    headers.push(du_lit("Host: x"));
-    headers.push(du_lit("Sec-WebSocket-Key: abc123"));
-    headers.push(du_lit("sec-websocket-key: second"));
-    headers.push(du_lit("X-Empty:"));
-    headers.push(du_lit("  Sec-WebSocket-Key  :  spaced  "));
+    h_push_str(&headers, du_lit("GET / HTTP/1.1"));
+    h_push_str(&headers, du_lit("Host: x"));
+    h_push_str(&headers, du_lit("Sec-WebSocket-Key: abc123"));
+    h_push_str(&headers, du_lit("sec-websocket-key: second"));
+    h_push_str(&headers, du_lit("X-Empty:"));
+    h_push_str(&headers, du_lit("  Sec-WebSocket-Key  :  spaced  "));
     header_line("h01", headers, "sec-websocket-key");
     return s45(headers, du_lit("x"), None, Vec::new(), 0);
 }
@@ -576,18 +586,18 @@ fn s45(headers: Vec<Str>, _d0: Str, _d1: Option<Str>, _d2: Vec<i64>, _d3: i64) -
 
 fn s46(_d0: Vec<i64>, _d1: Option<Str>, _d2: Vec<i64>, _d3: i64) -> i64 {
     let headers2: Vec<Str> = Vec::new();
-    headers2.push(du_lit("Key:value:with:colons"));
+    h_push_str(&headers2, du_lit("Key:value:with:colons"));
     header_line("h05", headers2, "key");
     let headers3: Vec<Str> = Vec::new();
     let vt_key: Vec<u8> = Vec::new();
-    vt_key.push(11);
-    vt_key.push(75);
-    vt_key.push(101);
-    vt_key.push(121);
-    vt_key.push(58);
-    vt_key.push(32);
-    vt_key.push(118);
-    headers3.push(str_from_vec(vt_key));
+    h_push_u8(&vt_key, 11);
+    h_push_u8(&vt_key, 75);
+    h_push_u8(&vt_key, 101);
+    h_push_u8(&vt_key, 121);
+    h_push_u8(&vt_key, 58);
+    h_push_u8(&vt_key, 32);
+    h_push_u8(&vt_key, 118);
+    h_push_str(&headers3, str_from_vec(vt_key));
     header_line("h06", headers3, "key");
     return s47(None, None, Vec::new(), 0);
 }
@@ -595,28 +605,28 @@ fn s46(_d0: Vec<i64>, _d1: Option<Str>, _d2: Vec<i64>, _d3: i64) -> i64 {
 fn s47(_d0: Option<Str>, _d1: Option<Str>, _d2: Vec<i64>, _d3: i64) -> i64 {
     let headers4: Vec<Str> = Vec::new();
     let ff_val: Vec<u8> = Vec::new();
-    ff_val.push(75);
-    ff_val.push(101);
-    ff_val.push(121);
-    ff_val.push(32);
-    ff_val.push(58);
-    ff_val.push(12);
-    ff_val.push(118);
-    ff_val.push(12);
-    headers4.push(str_from_vec(ff_val));
+    h_push_u8(&ff_val, 75);
+    h_push_u8(&ff_val, 101);
+    h_push_u8(&ff_val, 121);
+    h_push_u8(&ff_val, 32);
+    h_push_u8(&ff_val, 58);
+    h_push_u8(&ff_val, 12);
+    h_push_u8(&ff_val, 118);
+    h_push_u8(&ff_val, 12);
+    h_push_str(&headers4, str_from_vec(ff_val));
     header_line("h07", headers4, "key");
     let headers5: Vec<Str> = Vec::new();
-    headers5.push(du_lit("NoColon"));
-    headers5.push(du_lit("A: b"));
+    h_push_str(&headers5, du_lit("NoColon"));
+    h_push_str(&headers5, du_lit("A: b"));
     header_line("h08", headers5, "a");
     return s48(0, 0, None, 0);
 }
 
 fn s48(_d0: i64, _d1: i64, _d2: Option<Str>, _d3: i64) -> i64 {
     let chunks: Vec<DuRead> = Vec::new();
-    chunks.push(DuRead::DuData(hs_headers("dGhlIHNhbXBsZSBub25jZQ==")));
-    chunks.push(DuRead::DuData(client_frame(true, 1, du_lit("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ui.capture\"}"))));
-    chunks.push(DuRead::DuData(client_frame(true, 8, du_lit(""))));
+    h_push_read(&chunks, DuRead::DuData(hs_headers("dGhlIHNhbXBsZSBub25jZQ==")));
+    h_push_read(&chunks, DuRead::DuData(client_frame(true, 1, du_lit("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ui.capture\"}"))));
+    h_push_read(&chunks, DuRead::DuData(client_frame(true, 8, du_lit(""))));
     serve_line("v01", chunks);
     return s49(du_lit("x"), 0, None, 0);
 }
@@ -627,66 +637,66 @@ fn s49(_d0: Str, _d1: i64, _d2: Option<Str>, _d3: i64) -> i64 {
     let part2: Str = str_sub(headers, 20, headers.len - 20);
     part2 = str_cat(part2, client_frame(true, 1, du_lit("{\"id\":2,\"method\":\"ui.state\"}")));
     let chunks: Vec<DuRead> = Vec::new();
-    chunks.push(DuRead::DuData(part1));
-    chunks.push(DuRead::DuData(part2));
-    chunks.push(DuRead::DuEof);
+    h_push_read(&chunks, DuRead::DuData(part1));
+    h_push_read(&chunks, DuRead::DuData(part2));
+    h_push_read(&chunks, DuRead::DuEof);
     serve_line("v02", chunks);
     return s50(Vec::new(), 0, None, 0);
 }
 
 fn s50(_d0: Vec<i64>, _d1: i64, _d2: Option<Str>, _d3: i64) -> i64 {
     let chunks: Vec<DuRead> = Vec::new();
-    chunks.push(DuRead::DuData(du_lit("GET / HTTP/1.1\r\nHost: x\r\n\r\n")));
-    chunks.push(DuRead::DuEof);
+    h_push_read(&chunks, DuRead::DuData(du_lit("GET / HTTP/1.1\r\nHost: x\r\n\r\n")));
+    h_push_read(&chunks, DuRead::DuEof);
     serve_line("v03", chunks);
     let chunks2: Vec<DuRead> = Vec::new();
-    chunks2.push(DuRead::DuData(du_lit("GET / HTTP/1.1\r\nSec-WebSocket-Key: abc\r\n")));
-    chunks2.push(DuRead::DuEof);
+    h_push_read(&chunks2, DuRead::DuData(du_lit("GET / HTTP/1.1\r\nSec-WebSocket-Key: abc\r\n")));
+    h_push_read(&chunks2, DuRead::DuEof);
     serve_line("v04", chunks2);
     return s51(None, 0, None, 0);
 }
 
 fn s51(_d0: Option<Str>, _d1: i64, _d2: Option<Str>, _d3: i64) -> i64 {
     let chunks: Vec<DuRead> = Vec::new();
-    chunks.push(DuRead::DuData(hs_headers("abc")));
-    chunks.push(DuRead::DuData(client_frame(true, 9, du_lit("hi"))));
-    chunks.push(DuRead::DuData(client_frame(true, 8, du_lit(""))));
+    h_push_read(&chunks, DuRead::DuData(hs_headers("abc")));
+    h_push_read(&chunks, DuRead::DuData(client_frame(true, 9, du_lit("hi"))));
+    h_push_read(&chunks, DuRead::DuData(client_frame(true, 8, du_lit(""))));
     serve_line("v05", chunks);
     let chunks2: Vec<DuRead> = Vec::new();
-    chunks2.push(DuRead::DuData(hs_headers("abc")));
-    chunks2.push(DuRead::DuData(client_frame(false, 1, du_lit("{\"id\":6,"))));
-    chunks2.push(DuRead::DuData(client_frame(true, 0, du_lit("\"method\":\"ui.state\"}"))));
-    chunks2.push(DuRead::DuEof);
+    h_push_read(&chunks2, DuRead::DuData(hs_headers("abc")));
+    h_push_read(&chunks2, DuRead::DuData(client_frame(false, 1, du_lit("{\"id\":6,"))));
+    h_push_read(&chunks2, DuRead::DuData(client_frame(true, 0, du_lit("\"method\":\"ui.state\"}"))));
+    h_push_read(&chunks2, DuRead::DuEof);
     serve_line("v06", chunks2);
     return s52(0, du_lit("x"), None, 0);
 }
 
 fn s52(_d0: i64, _d1: Str, _d2: Option<Str>, _d3: i64) -> i64 {
     let chunks: Vec<DuRead> = Vec::new();
-    chunks.push(DuRead::DuData(hs_headers("abc")));
-    chunks.push(DuRead::DuData(unmasked_frame(du_lit("hello"))));
-    chunks.push(DuRead::DuEof);
+    h_push_read(&chunks, DuRead::DuData(hs_headers("abc")));
+    h_push_read(&chunks, DuRead::DuData(unmasked_frame(du_lit("hello"))));
+    h_push_read(&chunks, DuRead::DuEof);
     serve_line("v07", chunks);
     let chunks2: Vec<DuRead> = Vec::new();
-    chunks2.push(DuRead::DuData(hs_headers("abc")));
-    chunks2.push(DuRead::DuData(client_frame(true, 2, du_lit("{\"id\":8,\"method\":\"ui.snapshot\"}"))));
-    chunks2.push(DuRead::DuEof);
+    h_push_read(&chunks2, DuRead::DuData(hs_headers("abc")));
+    h_push_read(&chunks2, DuRead::DuData(client_frame(true, 2, du_lit("{\"id\":8,\"method\":\"ui.snapshot\"}"))));
+    h_push_read(&chunks2, DuRead::DuEof);
     serve_line("v08", chunks2);
     return s53(du_lit("x"), du_lit("x"), None, 0);
 }
 
 fn s53(_d0: Str, _d1: Str, _d2: Option<Str>, _d3: i64) -> i64 {
     let chunks: Vec<DuRead> = Vec::new();
-    chunks.push(DuRead::DuData(hs_headers("abc")));
-    chunks.push(DuRead::DuData(client_frame(true, 10, du_lit("pongdata"))));
-    chunks.push(DuRead::DuData(client_frame(true, 1, du_lit("{\"id\":9,\"method\":\"ui.state\"}"))));
-    chunks.push(DuRead::DuEof);
+    h_push_read(&chunks, DuRead::DuData(hs_headers("abc")));
+    h_push_read(&chunks, DuRead::DuData(client_frame(true, 10, du_lit("pongdata"))));
+    h_push_read(&chunks, DuRead::DuData(client_frame(true, 1, du_lit("{\"id\":9,\"method\":\"ui.state\"}"))));
+    h_push_read(&chunks, DuRead::DuEof);
     serve_line("v09", chunks);
     let both: Str = str_cat(client_frame(true, 1, du_lit("{\"id\":10,\"method\":\"ui.capture\"}")), client_frame(true, 1, du_lit("{\"id\":11,\"method\":\"ui.state\"}")));
     let chunks2: Vec<DuRead> = Vec::new();
-    chunks2.push(DuRead::DuData(hs_headers("abc")));
-    chunks2.push(DuRead::DuData(both));
-    chunks2.push(DuRead::DuEof);
+    h_push_read(&chunks2, DuRead::DuData(hs_headers("abc")));
+    h_push_read(&chunks2, DuRead::DuData(both));
+    h_push_read(&chunks2, DuRead::DuEof);
     serve_line("v10", chunks2);
     return s54(Vec::new(), du_lit("x"), None, 0);
 }
@@ -694,10 +704,10 @@ fn s53(_d0: Str, _d1: Str, _d2: Option<Str>, _d3: i64) -> i64 {
 fn s54(_d0: Vec<i64>, _d1: Str, _d2: Option<Str>, _d3: i64) -> i64 {
     let frame: Str = client_frame(true, 1, du_lit("{\"id\":12,\"method\":\"ui.capture\"}"));
     let chunks: Vec<DuRead> = Vec::new();
-    chunks.push(DuRead::DuData(hs_headers("abc")));
-    chunks.push(DuRead::DuData(str_sub(frame, 0, 5)));
-    chunks.push(DuRead::DuData(str_sub(frame, 5, frame.len - 5)));
-    chunks.push(DuRead::DuEof);
+    h_push_read(&chunks, DuRead::DuData(hs_headers("abc")));
+    h_push_read(&chunks, DuRead::DuData(str_sub(frame, 0, 5)));
+    h_push_read(&chunks, DuRead::DuData(str_sub(frame, 5, frame.len - 5)));
+    h_push_read(&chunks, DuRead::DuEof);
     serve_line("v11", chunks);
     return s55(None, du_lit("x"), None, 0);
 }
@@ -706,40 +716,40 @@ fn s55(_d0: Option<Str>, _d1: Str, _d2: Option<Str>, _d3: i64) -> i64 {
     let big: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < 70000 {
-        big.push(97);
+        h_push_u8(&big, 97);
         i = i + 1;
     }
     let chunks: Vec<DuRead> = Vec::new();
-    chunks.push(DuRead::DuData(str_from_vec(big)));
-    chunks.push(DuRead::DuEof);
+    h_push_read(&chunks, DuRead::DuData(str_from_vec(big)));
+    h_push_read(&chunks, DuRead::DuEof);
     serve_line("v12", chunks);
     return s56(0, Vec::new(), None, 0);
 }
 
 fn s56(_d0: i64, _d1: Vec<i64>, _d2: Option<Str>, _d3: i64) -> i64 {
     let chunks: Vec<DuRead> = Vec::new();
-    chunks.push(DuRead::DuData(du_lit("GET / HTTP/1.1\r\nSEC-WEBSOCKET-KEY: xyz\r\n\r\n")));
-    chunks.push(DuRead::DuData(client_frame(true, 8, du_lit(""))));
+    h_push_read(&chunks, DuRead::DuData(du_lit("GET / HTTP/1.1\r\nSEC-WEBSOCKET-KEY: xyz\r\n\r\n")));
+    h_push_read(&chunks, DuRead::DuData(client_frame(true, 8, du_lit(""))));
     serve_line("v13", chunks);
     let chunks2: Vec<DuRead> = Vec::new();
-    chunks2.push(DuRead::DuData(hs_headers("abc")));
-    chunks2.push(DuRead::DuData(client_frame(true, 1, du_lit("oops"))));
-    chunks2.push(DuRead::DuEof);
+    h_push_read(&chunks2, DuRead::DuData(hs_headers("abc")));
+    h_push_read(&chunks2, DuRead::DuData(client_frame(true, 1, du_lit("oops"))));
+    h_push_read(&chunks2, DuRead::DuEof);
     serve_line("v14", chunks2);
     return s57(du_lit("x"), Vec::new(), None, 0);
 }
 
 fn s57(_d0: Str, _d1: Vec<i64>, _d2: Option<Str>, _d3: i64) -> i64 {
     let chunks: Vec<DuRead> = Vec::new();
-    chunks.push(DuRead::DuData(hs_headers("abc")));
-    chunks.push(DuRead::DuData(client_frame(true, 0, du_lit("x"))));
-    chunks.push(DuRead::DuEof);
+    h_push_read(&chunks, DuRead::DuData(hs_headers("abc")));
+    h_push_read(&chunks, DuRead::DuData(client_frame(true, 0, du_lit("x"))));
+    h_push_read(&chunks, DuRead::DuEof);
     serve_line("v15", chunks);
     let chunks2: Vec<DuRead> = Vec::new();
-    chunks2.push(DuRead::DuData(hs_headers("abc")));
-    chunks2.push(DuRead::DuData(client_frame(true, 3, du_lit("zz"))));
-    chunks2.push(DuRead::DuData(client_frame(true, 1, du_lit("{\"id\":16,\"method\":\"ui.state\"}"))));
-    chunks2.push(DuRead::DuEof);
+    h_push_read(&chunks2, DuRead::DuData(hs_headers("abc")));
+    h_push_read(&chunks2, DuRead::DuData(client_frame(true, 3, du_lit("zz"))));
+    h_push_read(&chunks2, DuRead::DuData(client_frame(true, 1, du_lit("{\"id\":16,\"method\":\"ui.state\"}"))));
+    h_push_read(&chunks2, DuRead::DuEof);
     serve_line("v16", chunks2);
     return s58(Vec::new(), Vec::new(), None, 0);
 }
@@ -753,9 +763,9 @@ fn s58(_d0: Vec<i64>, _d1: Vec<i64>, _d2: Option<Str>, _d3: i64) -> i64 {
     }
     payload = str_cat(payload, du_lit("\"}}"));
     let chunks: Vec<DuRead> = Vec::new();
-    chunks.push(DuRead::DuData(hs_headers("abc")));
-    chunks.push(DuRead::DuData(client_frame(true, 1, payload)));
-    chunks.push(DuRead::DuEof);
+    h_push_read(&chunks, DuRead::DuData(hs_headers("abc")));
+    h_push_read(&chunks, DuRead::DuData(client_frame(true, 1, payload)));
+    h_push_read(&chunks, DuRead::DuEof);
     serve_line("v17", chunks);
     return s59(None, Vec::new(), None, 0);
 }
