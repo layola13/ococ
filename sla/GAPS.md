@@ -6194,3 +6194,24 @@ need a dedicated rewrite. That conversion (ti_step
 and would likely clear the fn-size raise. Native
 leg not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-skill_discovery-1. skill_discovery volume convergence (P2 face24)
+
+Next unconverged crate in the face18 re-ranking
+(570029 dump-sa lines at 2d526bc; baseline
+d91d247). Converged by the face4-14 push method:
+shared sd_push_*/h_push_* helpers at 343 push
+sites (35 src + 308 harness, no unresolved sites).
+Volume A/B (whole unit dump-sa, paired baseline
+d91d247): before 570029 lines / 21257262 B, after
+511293 lines / 19039879 B (-10.3% lines, -10.4%
+bytes). Fn-size over-5000 0 -> 0, peak sec_fs_b
+4546 (was sd_pull_memoized 4816). Oracle 4322
+lines sha bcd628ed, double-run identical. JS node
+--jitless at --fn-size-error 5000: 4322/4322, 0
+diff vs oracle, byte-identical to the before run.
+Runner toolchain paths modernized and
+ORACLE_ONLY/SKIP_NATIVE modes added (stale
+toolchain-ocaml-4.14.1 / sla-frontend paths).
+Native leg not run locally (no bear SA build);
+pending xiaomao's serial rerun. WIP, not PASS.

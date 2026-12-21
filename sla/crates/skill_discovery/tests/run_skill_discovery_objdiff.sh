@@ -29,14 +29,23 @@
 # (instructions_stub.ml, http_engine_stub.ml).
 #
 # Env: OCAMLC, TEST_SLA, SA, EVIDENCE.
+# P2 face24 volume convergence: shared sd_push_*/
+# h_push_* helpers at 343 push sites; dump-sa 570029
+# -> 511293 lines (21257262 -> 19039879 B,
+# -10.3%/-10.4%), fn-size over5000 0 -> 0 peak
+# sec_fs_b 4546. Oracle 4322 lines sha bcd628ed
+# double-run identical; JS node --jitless 4322/4322
+# 0 diff byte-identical to before. Runner paths
+# modernized + ORACLE_ONLY/SKIP_NATIVE modes; native
+# leg pending bear SA rerun (WIP, not PASS).
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/skill_discovery"
 EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-q-evidence/skill_discovery}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
@@ -90,9 +99,12 @@ step "run oracle"
 sed -i "s|$FIX|/fix|g" "$EVIDENCE/oracle.txt"
 step "oracle lines: $(wc -l < "$EVIDENCE/oracle.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
+
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/skill_discovery_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/dump.err" \
   || { echo "DUMP FAILED"; tail -20 "$EVIDENCE/dump.err"; exit 1; }
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()
