@@ -813,10 +813,30 @@ type pool_host = {
   queue_cond : Condition.t;
   mutable next_id : int;
   mutable dead : bool;
+  (* Proxy environment this host was spawned with. A plugin hook
+     (e.g. breaklimit's proxy/resolve) may set HTTP(S)_PROXY after
+     the host started; the host reads the proxy env at request time
+     from its own inherited environment, so a host whose snapshot
+     differs must be retired and respawned. *)
+  env_snapshot : string;
 }
 
 let pool_state : pool_host option ref = ref None
 let pool_state_mutex = Mutex.create ()
+
+(* The proxy-related environment a sqrequest host would inherit,
+   read at spawn and compared before reuse. Anything that changes
+   how a request is routed (proxy variables) invalidates the host. *)
+let proxy_env_snapshot () =
+  List.map
+    (fun name ->
+      name ^ "="
+      ^ Option.value (Sys.getenv_opt name) ~default:"")
+    [
+      "http_proxy"; "HTTP_PROXY"; "https_proxy"; "HTTPS_PROXY";
+      "all_proxy"; "ALL_PROXY"; "no_proxy"; "NO_PROXY";
+    ]
+  |> String.concat "\n"
 
 (* Enqueue one demultiplexed item and wake its consumer. Chunk
    items apply backpressure at [pool_queue_cap] queued bytes so a
@@ -1027,6 +1047,7 @@ let pool_start path =
       queue_cond = Condition.create ();
       next_id = 1;
       dead = false;
+      env_snapshot = proxy_env_snapshot ();
     }
   in
   ignore (Thread.create pool_reader host);
@@ -1036,11 +1057,16 @@ let pool_acquire path =
   Mutex.lock pool_state_mutex;
   let result =
     match !pool_state with
-    | Some host when (not host.dead) && host.path = path -> Some host
+    | Some host
+      when (not host.dead) && host.path = path
+           && host.env_snapshot = proxy_env_snapshot () ->
+        Some host
     | Some host ->
-        (* Engine path changed (or host dead): retire the old
-           host; its reader reaps it and fails pending entries,
-           whose pre-head requests replay one-shot. *)
+        (* Engine path changed, host dead, or the proxy environment
+           changed since the host was spawned (a plugin hook set
+           HTTP(S)_PROXY): retire the old host; its reader reaps it
+           and fails pending entries, whose pre-head requests replay
+           one-shot. *)
         pool_state := None;
         if not host.dead then
           (try Unix.kill host.pid Sys.sigkill with _ -> ());

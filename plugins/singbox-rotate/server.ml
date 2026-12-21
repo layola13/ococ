@@ -1484,7 +1484,24 @@ let proxy_resolve_hook _event =
                    end
                  else cfg.api_port
                in
-               let cfg = { cfg with api_port } in
+               (* Same for the mixed inbound: another instance already
+                  bound to cfg.port would make this sing-box exit
+                  ("listen tcp 127.0.0.1:PORT: bind: address already in
+                  use") and the proxy env would never be set. Reuse the
+                  port only when our own instance is answering on it. *)
+               let port =
+                 if port_listening cfg.port && api_port = cfg.api_port &&
+                    clash_is_ours cfg.api_port
+                 then cfg.port
+                 else if port_listening cfg.port then begin
+                   let port = free_port () in
+                   log_line "mixed port %d busy (not ours), using %d"
+                     cfg.port port;
+                   port
+                 end
+                 else cfg.port
+               in
+               let cfg = { cfg with api_port; port } in
                state.cfg <- Some cfg;
                let config_json =
                  build_config ~port:cfg.port ~api_port:cfg.api_port

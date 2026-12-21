@@ -91,8 +91,13 @@ probe, the plugin is a no-op (returns the event unchanged).
 
 ## Slash commands (tui part)
 
-- `/breaklimit-start`: enable interception; if sing-box is missing,
-  asks with a TUI confirm dialog (安装/取消) and installs on confirm.
+- `/breaklimit-start`: enable interception; installs sing-box after a
+  confirm dialog when missing, restarts it from the saved config and
+  re-probes.
+- `/breaklimit-kill`: kill every sing-box process and clear the node
+  table.
+- `/breaklimit-restart`: `/breaklimit-kill` + `/breaklimit-start` in
+  one step (clean full reset).
 - `/breaklimit-stop`: disable interception; free-limit errors settle
   as they would without the plugin.
 - `/breaklimit-next`: move to the next node in speed order (switches

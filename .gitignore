@@ -7,3 +7,8 @@ sqrequest/sqrequest
 *.cmi
 *.cmx
 *.o
+
+# local plugin runtime
+plugins/singbox-rotate/.env
+plugins/singbox-rotate/server
+plugins/singbox-rotate/tui

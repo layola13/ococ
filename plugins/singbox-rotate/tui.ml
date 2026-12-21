@@ -56,10 +56,125 @@ let record f =
   let state = Breaklimit_common.read_state () in
   Breaklimit_common.write_state (f state)
 
+(* Re-probe every node from the tui process (Clash API on the recorded
+   api_port), drop dead ones, re-measure the fastest few, sort by
+   speed order (latency, fastest first) and persist. This is the
+   "测速" button behind the status window and the tail of every
+   restart. *)
+let reprobe () =
+  let open Breaklimit_common in
+  let state = read_state () in
+  if state.nodes = [] then state
+  else
+    let timeout_ms = 5000 in
+    let probed =
+      List.filter_map
+        (fun (n : node) ->
+          match
+            clash_delay_once ~api_port:state.api_port ~timeout_ms n.tag
+          with
+          | Some ms -> Some { n with ms }
+          | None -> None)
+        state.nodes
+    in
+    let sorted =
+      List.stable_sort
+        (fun (a : node) b -> compare a.ms b.ms)
+        probed
+    in
+    let sorted =
+      List.mapi
+        (fun i (n : node) ->
+          if i < 5 then
+            {
+              n with
+              speed =
+                measure_speed ~port:state.port
+                  ~url:
+                    "https://speed.cloudflare.com/__down?bytes=1000000"
+                  ~timeout_s:3. n.tag state.api_port;
+            }
+          else n)
+        sorted
+    in
+    let current =
+      if List.exists (fun (n : node) -> n.tag = state.current) sorted then
+        state.current
+      else match sorted with n :: _ -> n.tag | [] -> ""
+    in
+    let current_ms =
+      match List.find_opt (fun (n : node) -> n.tag = current) sorted with
+      | Some n -> n.ms
+      | None -> 0
+    in
+    let updated = { state with nodes = sorted; current; current_ms } in
+    write_state updated;
+    updated
+
+(* Read the saved sing-box config's ports so a restart reuses them. *)
+let saved_ports () =
+  let path = Filename.concat (Breaklimit_common.state_dir ()) "sing-box.json" in
+  match Breaklimit_common.read_file path with
+  | None -> (None, None)
+  | Some text -> (
+      match Json.parse text with
+      | Error _ -> (None, None)
+      | Ok json ->
+          let port =
+            match Json.find "inbounds" json with
+            | Some (Json.Array (first :: _)) -> (
+                match Json.find "listen_port" first with
+                | Some v -> Json.as_int v
+                | None -> None)
+            | _ -> None
+          in
+          let api_port =
+            match Json.find "experimental" json with
+            | Some exp -> (
+                match Json.find "clash_api" exp with
+                | Some api -> (
+                    match Json.find "external_controller" api with
+                    | Some (Json.String addr) -> (
+                        match String.rindex_opt addr ':' with
+                        | Some i ->
+                            int_of_string_opt
+                              (String.sub addr (i + 1)
+                                 (String.length addr - i - 1))
+                        | None -> None)
+                    | _ -> None)
+                | None -> None)
+            | None -> None
+          in
+          (port, api_port))
+
+(* Restart sing-box from the saved config, re-probe the node table and
+   re-sort it. This is what /breaklimit-start does once the binary is
+   present, so a /breaklimit-kill followed by /breaklimit-start is a
+   clean full reset. *)
+let restart_and_reprobe () =
+  match Breaklimit_common.find_sing_box () with
+  | None -> "sing-box 未安装"
+  | Some bin -> (
+      let port, api_port = saved_ports () in
+      match (port, api_port) with
+      | Some port, Some api_port -> (
+          let config_path =
+            Filename.concat (Breaklimit_common.state_dir ()) "sing-box.json"
+          in
+          if
+            Breaklimit_common.start_sing_box_process bin config_path port
+              api_port
+          then
+            let state = reprobe () in
+            Printf.sprintf "sing-box 已重启 (:%d/api :%d)，%d 个节点" port
+              api_port (List.length state.Breaklimit_common.nodes)
+          else "sing-box 启动失败（见 sing-box.log）")
+      | _ -> "没有已保存的 sing-box 配置")
+
 let start_run _ =
   record (fun s -> { s with enabled = true; exhausted = [] });
   match Breaklimit_common.find_sing_box () with
-  | Some _ -> Ok [ "breaklimit: 已开启（sing-box 就绪）" ]
+  | Some _ -> Ok [ "breaklimit: 已开启 · " ^ restart_and_reprobe () ]
   | None ->
       if
         dialog_confirm ~title:"sing-box 未安装"
@@ -73,7 +188,7 @@ let start_run _ =
             Ok
               [
                 "breaklimit: 已开启，sing-box 安装于 " ^ bin
-                ^ "（本轮生效）";
+                ^ " · " ^ restart_and_reprobe ();
               ]
         | None -> Ok [ "breaklimit: 已开启，但 sing-box 安装失败" ]
       else Ok [ "breaklimit: 已开启；未安装 sing-box，本轮不切换" ]
@@ -86,6 +201,24 @@ let cmd_start =
     description = Some "Enable free-limit node rotation";
     slash_name = Some "breaklimit-start";
     run = start_run;
+  }
+
+let cmd_kill =
+  {
+    (default_tui_command ~key:"breaklimit.kill") with
+    id = Some "breaklimit.kill";
+    title = Some "Breaklimit kill";
+    description = Some "Kill all sing-box processes";
+    slash_name = Some "breaklimit-kill";
+    run =
+      (fun _ ->
+        let killed = Breaklimit_common.kill_sing_box () in
+        record (fun s ->
+            { s with nodes = []; current = ""; current_ms = 0; exhausted = [] });
+        Ok
+          [
+            Printf.sprintf "breaklimit: 已杀掉 %d 个 sing-box 进程" killed;
+          ]);
   }
 
 let cmd_stop =
@@ -293,6 +426,34 @@ let cmd_status =
         else Ok [ Breaklimit_common.status_text state ]);
   }
 
+(* /breaklimit-restart = /breaklimit-kill then /breaklimit-start:
+   kill every sing-box, clear the node table, then restart from the
+   saved config and re-probe. *)
+let cmd_restart =
+  {
+    (default_tui_command ~key:"breaklimit.restart") with
+    id = Some "breaklimit.restart";
+    title = Some "Breaklimit restart";
+    description = Some "Kill sing-box and start again (kill + start)";
+    slash_name = Some "breaklimit-restart";
+    run =
+      (fun _ ->
+        let killed = Breaklimit_common.kill_sing_box () in
+        record (fun s ->
+            { s with
+              enabled = true;
+              nodes = [];
+              current = "";
+              current_ms = 0;
+              exhausted = [];
+            });
+        Ok
+          [
+            Printf.sprintf "breaklimit: 已杀掉 %d 个 sing-box 进程 · %s"
+              killed (restart_and_reprobe ());
+          ]);
+  }
+
 let cmd_probe =
   {
     (default_tui_command ~key:"breaklimit.probe") with
@@ -310,7 +471,7 @@ let () =
   serve_tui
     {
       id = "singbox-rotate.tui";
-      commands = [ cmd_start; cmd_stop; cmd_next; cmd_status; cmd_probe ];
+      commands = [ cmd_start; cmd_kill; cmd_restart; cmd_stop; cmd_next; cmd_status; cmd_probe ];
       toasts = [];
       slots = [ "append:sidebar.content" ];
       slot_texts =

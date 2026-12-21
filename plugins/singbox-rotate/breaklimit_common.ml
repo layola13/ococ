@@ -441,3 +441,78 @@ let measure_speed ~port ~url ~timeout_s tag api_port =
     let elapsed = Unix.gettimeofday () -. started in
     if code <> 0 || elapsed <= 0. then 0
     else int_of_float (float_of_int (String.length body) /. elapsed)
+
+(* ---------- sing-box lifecycle (shared by tui and server) ---------- *)
+
+(* Kill every sing-box process this user runs. The plugin owns its
+   instance, and /breaklimit-kill is the explicit user request, so a
+   full sweep by name is intended here. Returns how many we signalled. *)
+let kill_sing_box () =
+  let code, out = run_cmd_capture [| "pgrep"; "-x"; "sing-box" |] in
+  if code <> 0 then 0
+  else
+    let pids =
+      String.split_on_char '\n' (String.trim out)
+      |> List.filter_map int_of_string_opt
+    in
+    List.iter
+      (fun pid -> try Unix.kill pid Sys.sigkill with Unix.Unix_error _ -> ())
+      pids;
+    (* Give the kernel a moment to reap the listeners. *)
+    let deadline = Unix.gettimeofday () +. 3. in
+    let still () =
+      List.exists
+        (fun pid ->
+          try Unix.kill pid 0; true with Unix.Unix_error _ -> false)
+        pids
+    in
+    while still () && Unix.gettimeofday () < deadline do
+      Unix.sleepf 0.05
+    done;
+    List.length pids
+
+let start_sing_box_process bin config_path port api_port =
+  let listening p =
+    let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+    Fun.protect
+      ~finally:(fun () -> try Unix.close sock with _ -> ())
+      (fun () ->
+        Unix.set_nonblock sock;
+        try
+          Unix.connect sock (Unix.ADDR_INET (Unix.inet_addr_loopback, p));
+          true
+        with
+        | Unix.Unix_error (Unix.EINPROGRESS, _, _) -> (
+            match Unix.select [] [ sock ] [] 0.3 with
+            | _, _ :: _, _ -> Unix.getsockopt_error sock = None
+            | _ -> false)
+        | Unix.Unix_error _ -> false)
+  in
+  if listening port && listening api_port then true
+  else
+    let log_path = Filename.concat (state_dir ()) "sing-box.log" in
+    try
+      let log_fd =
+        Unix.openfile log_path
+          [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND ]
+          0o600
+      in
+      let devnull = Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0 in
+      let pid =
+        Unix.create_process bin [| bin; "run"; "-c"; config_path |] devnull
+          log_fd log_fd
+      in
+      Unix.close log_fd;
+      Unix.close devnull;
+      let rec wait tries =
+        if listening port then true
+        else if tries <= 0 then false
+        else
+          match Unix.waitpid [ Unix.WNOHANG ] pid with
+          | 0, _ ->
+              Unix.sleepf 0.1;
+              wait (tries - 1)
+          | _, _ -> false
+      in
+      wait 50
+    with _ -> false
