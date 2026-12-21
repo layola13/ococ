@@ -1,0 +1,4 @@
+name = "mcp_wiring"
+deps = ["str_util", "float_bits_util", "json", "message", "credential", "shared_cache", "permission", "auth_login", "identity"]
+entry = "src/mcp_wiring.sla"
+oracle = "lib/mcp_wiring.ml (full surface: config decode/of_config, registry create/connect/pooling/saved listings/credential watcher, tool definitions/execute/execute_calls, mcp auth/logout, prompts/resources/catalog JSON, prompt commands, apps/skills/events, elicitation; oracle_src verbatim lib/mcp_wiring.ml, lib/json.ml, lib/mcp_resilience.ml; faces for Mcp/Mcp_remote scripted transports, Tool_loop, Credential, Permission, Sqlite_store/Kv, Session_deep, Provider_bedrock, Shared_cache, Auth_login, Identity, Oauth_refresh, Managed_policy, Instructions, Ai_freeform, Provider_openai, Config, Message)"
