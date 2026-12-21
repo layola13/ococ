@@ -1,0 +1,162 @@
+{
+ "machine": "htch-runtime",
+ "ts_cst": "2026-12-21 13:28",
+ "tool": "test_sla.exe --dump-sa (ocaml-sci-sla-59527 build)",
+ "total_crates": 274,
+ "rows": [
+  {
+   "crate": "tui_screens",
+   "src_bytes": 543,
+   "cold": {
+    "sec": 0.197,
+    "sa_bytes": 3911268,
+    "rc": 0
+   },
+   "warm": {
+    "sec": 0.198,
+    "sa_bytes": 3911268,
+    "rc": 0
+   }
+  },
+  {
+   "crate": "runner_multistep",
+   "src_bytes": 16479,
+   "cold": {
+    "sec": 0.033,
+    "sa_bytes": 353390,
+    "rc": 0
+   },
+   "warm": {
+    "sec": 0.064,
+    "sa_bytes": 353390,
+    "rc": 0
+   }
+  },
+  {
+   "crate": "ai_http_runtime",
+   "src_bytes": 50799,
+   "cold": {
+    "sec": 0.218,
+    "sa_bytes": 0,
+    "rc": 2
+   },
+   "warm": {
+    "sec": 0.204,
+    "sa_bytes": 0,
+    "rc": 2
+   }
+  },
+  {
+   "crate": "ai_loop",
+   "src_bytes": 117863,
+   "cold": {
+    "sec": 0.498,
+    "sa_bytes": 12638648,
+    "rc": 0
+   },
+   "warm": {
+    "sec": 0.487,
+    "sa_bytes": 12638648,
+    "rc": 0
+   }
+  },
+  {
+   "crate": "catalog_snapshot",
+   "src_bytes": 794949,
+   "cold": {
+    "sec": 0.095,
+    "sa_bytes": 853376,
+    "rc": 0
+   },
+   "warm": {
+    "sec": 0.079,
+    "sa_bytes": 853376,
+    "rc": 0
+   }
+  },
+  {
+   "crate": "server_handlers",
+   "src_bytes": 675620,
+   "cold": {
+    "sec": 2.035,
+    "sa_bytes": 21824966,
+    "rc": 0
+   },
+   "warm": {
+    "sec": 1.79,
+    "sa_bytes": 21824966,
+    "rc": 0
+   }
+  },
+  {
+   "crate": "provider_meta",
+   "src_bytes": 518728,
+   "cold": {
+    "sec": 1.191,
+    "sa_bytes": 0,
+    "rc": 2
+   },
+   "warm": {
+    "sec": 1.406,
+    "sa_bytes": 0,
+    "rc": 2
+   }
+  },
+  {
+   "crate": "json",
+   "src_bytes": 50434,
+   "cold": {
+    "sec": 0.218,
+    "sa_bytes": 3273480,
+    "rc": 0
+   },
+   "warm": {
+    "sec": 0.154,
+    "sa_bytes": 3273480,
+    "rc": 0
+   }
+  },
+  {
+   "crate": "cli",
+   "src_bytes": 253624,
+   "cold": {
+    "sec": 1.509,
+    "sa_bytes": 0,
+    "rc": 2
+   },
+   "warm": {
+    "sec": 1.481,
+    "sa_bytes": 0,
+    "rc": 2
+   }
+  },
+  {
+   "crate": "tui_app",
+   "src_bytes": 170586,
+   "cold": {
+    "sec": 3.167,
+    "sa_bytes": 0,
+    "rc": 2
+   },
+   "warm": {
+    "sec": 3.249,
+    "sa_bytes": 0,
+    "rc": 2
+   }
+  },
+  {
+   "crate": "runner_provider",
+   "src_bytes": 31899,
+   "cold": {
+    "sec": 0.244,
+    "sa_bytes": 4205855,
+    "rc": 0
+   },
+   "warm": {
+    "sec": 0.323,
+    "sa_bytes": 4205855,
+    "rc": 0
+   }
+  }
+ ]
+}

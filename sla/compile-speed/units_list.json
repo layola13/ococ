@@ -1,0 +1,1446 @@
+{
+ "machine": "htch-runtime",
+ "ts_cst": "2026-12-21 13:30",
+ "tool": "test_sla.exe --dump-sa per crate src (ocaml-sci-sla-59527 build)",
+ "total_units": 274,
+ "total_src_bytes": 25244160,
+ "sampled": 11,
+ "units": [
+  {
+   "crate": "acp",
+   "src": "sla/crates/acp/src/acp.sla",
+   "src_bytes": 283173
+  },
+  {
+   "crate": "agent",
+   "src": "sla/crates/agent/src/agent.sla",
+   "src_bytes": 105518
+  },
+  {
+   "crate": "ai_async_tools",
+   "src": "sla/crates/ai_async_tools/src/ai_async_tools.sla",
+   "src_bytes": 50534
+  },
+  {
+   "crate": "ai_core",
+   "src": "sla/crates/ai_core/src/ai_core.sla",
+   "src_bytes": 228649
+  },
+  {
+   "crate": "ai_executor",
+   "src": "sla/crates/ai_executor/src/ai_executor.sla",
+   "src_bytes": 118103
+  },
+  {
+   "crate": "ai_freeform",
+   "src": "sla/crates/ai_freeform/src/ai_freeform.sla",
+   "src_bytes": 64638
+  },
+  {
+   "crate": "ai_http_runtime",
+   "src": "sla/crates/ai_http_runtime/src/ai_http_runtime.sla",
+   "src_bytes": 50799,
+   "sample": {
+    "cold_sec": 0.218,
+    "warm_sec": 0.204,
+    "sa_bytes": 0,
+    "rc": 2
+   }
+  },
+  {
+   "crate": "ai_job_outcomes",
+   "src": "sla/crates/ai_job_outcomes/src/ai_job_outcomes.sla",
+   "src_bytes": 11427
+  },
+  {
+   "crate": "ai_llm_request",
+   "src": "sla/crates/ai_llm_request/src/ai_llm_request.sla",
+   "src_bytes": 16060
+  },
+  {
+   "crate": "ai_loop",
+   "src": "sla/crates/ai_loop/src/ai_loop.sla",
+   "src_bytes": 117863,
+   "sample": {
+    "cold_sec": 0.498,
+    "warm_sec": 0.487,
+    "sa_bytes": 12638648,
+    "rc": 0
+   }
+  },
+  {
+   "crate": "ai_media_jobs",
+   "src": "sla/crates/ai_media_jobs/src/ai_media_jobs.sla",
+   "src_bytes": 94188
+  },
+  {
+   "crate": "ai_media_outcomes",
+   "src": "sla/crates/ai_media_outcomes/src/ai_media_outcomes.sla",
+   "src_bytes": 45234
+  },
+  {
+   "crate": "ai_request_transport",
+   "src": "sla/crates/ai_request_transport/src/ai_request_transport.sla",
+   "src_bytes": 13340
+  },
+  {
+   "crate": "ai_speech",
+   "src": "sla/crates/ai_speech/src/ai_speech.sla",
+   "src_bytes": 44294
+  },
+  {
+   "crate": "ai_tool_stream",
+   "src": "sla/crates/ai_tool_stream/src/ai_tool_stream.sla",
+   "src_bytes": 36514
+  },
+  {
+   "crate": "aisdk_native",
+   "src": "sla/crates/aisdk_native/src/aisdk_native.sla",
+   "src_bytes": 84445
+  },
+  {
+   "crate": "api_with",
+   "src": "sla/crates/api_with/src/api_with.sla",
+   "src_bytes": 54337
+  },
+  {
+   "crate": "app",
+   "src": "sla/crates/app/src/app.sla",
+   "src_bytes": 1239
+  },
+  {
+   "crate": "artifact_provider",
+   "src": "sla/crates/artifact_provider/src/artifact_provider.sla",
+   "src_bytes": 40083
+  },
+  {
+   "crate": "auth_login",
+   "src": "sla/crates/auth_login/src/auth_login.sla",
+   "src_bytes": 113484
+  },
+  {
+   "crate": "auth_models",
+   "src": "sla/crates/auth_models/src/auth_models.sla",
+   "src_bytes": 18089
+  },
+  {
+   "crate": "background_jobs",
+   "src": "sla/crates/background_jobs/src/background_jobs.sla",
+   "src_bytes": 21618
+  },
+  {
+   "crate": "blob_store",
+   "src": "sla/crates/blob_store/src/blob_store.sla",
+   "src_bytes": 30800
+  },
+  {
+   "crate": "bun_path",
+   "src": "sla/crates/bun_path/src/bun_path.sla",
+   "src_bytes": 4454
+  },
+  {
+   "crate": "bus",
+   "src": "sla/crates/bus/src/bus.sla",
+   "src_bytes": 28842
+  },
+  {
+   "crate": "catalog_fetch",
+   "src": "sla/crates/catalog_fetch/src/catalog_fetch.sla",
+   "src_bytes": 75773
+  },
+  {
+   "crate": "catalog_snapshot",
+   "src": "sla/crates/catalog_snapshot/src/catalog_snapshot.sla",
+   "src_bytes": 794949,
+   "sample": {
+    "cold_sec": 0.095,
+    "warm_sec": 0.079,
+    "sa_bytes": 853376,
+    "rc": 0
+   }
+  },
+  {
+   "crate": "cli",
+   "src": "sla/crates/cli/src/cli.sla",
+   "src_bytes": 253624,
+   "sample": {
+    "cold_sec": 1.509,
+    "warm_sec": 1.481,
+    "sa_bytes": 0,
+    "rc": 2
+   }
+  },
+  {
+   "crate": "cli_wire",
+   "src": "sla/crates/cli_wire/src/cli_wire.sla",
+   "src_bytes": 220299
+  },
+  {
+   "crate": "codemode",
+   "src": "sla/crates/codemode/src/codemode.sla",
+   "src_bytes": 91206
+  },
+  {
+   "crate": "codemode_agents_wire",
+   "src": "sla/crates/codemode_agents_wire/src/codemode_agents_wire.sla",
+   "src_bytes": 103774
+  },
+  {
+   "crate": "codemode_exec",
+   "src": "sla/crates/codemode_exec/src/codemode_exec.sla",
+   "src_bytes": 1402
+  },
+  {
+   "crate": "codemode_fetch",
+   "src": "sla/crates/codemode_fetch/src/codemode_fetch.sla",
+   "src_bytes": 13189
+  },
+  {
+   "crate": "codemode_inventory",
+   "src": "sla/crates/codemode_inventory/src/codemode_inventory.sla",
+   "src_bytes": 3351
+  },
+  {
+   "crate": "codemode_ocaml",
+   "src": "sla/crates/codemode_ocaml/src/codemode_ocaml.sla",
+   "src_bytes": 113477
+  },
+  {
+   "crate": "codemode_path",
+   "src": "sla/crates/codemode_path/src/codemode_path.sla",
+   "src_bytes": 35948
+  },
+  {
+   "crate": "codemode_schema",
+   "src": "sla/crates/codemode_schema/src/codemode_schema.sla",
+   "src_bytes": 63681
+  },
+  {
+   "crate": "command_service",
+   "src": "sla/crates/command_service/src/command_service.sla",
+   "src_bytes": 6761
+  },
+  {
+   "crate": "compaction",
+   "src": "sla/crates/compaction/src/compaction.sla",
+   "src_bytes": 153833
+  },
+  {
+   "crate": "compaction_exec",
+   "src": "sla/crates/compaction_exec/src/compaction_exec.sla",
+   "src_bytes": 242468
+  },
+  {
+   "crate": "completions",
+   "src": "sla/crates/completions/src/completions.sla",
+   "src_bytes": 3237
+  },
+  {
+   "crate": "config",
+   "src": "sla/crates/config/src/config.sla",
+   "src_bytes": 140153
+  },
+  {
+   "crate": "config_discovery",
+   "src": "sla/crates/config_discovery/src/config_discovery.sla",
+   "src_bytes": 15325
+  },
+  {
+   "crate": "config_load",
+   "src": "sla/crates/config_load/src/config_load.sla",
+   "src_bytes": 322291
+  },
+  {
+   "crate": "config_model",
+   "src": "sla/crates/config_model/src/config_model.sla",
+   "src_bytes": 4815
+  },
+  {
+   "crate": "config_observers",
+   "src": "sla/crates/config_observers/src/config_observers.sla",
+   "src_bytes": 46954
+  },
+  {
+   "crate": "config_update",
+   "src": "sla/crates/config_update/src/config_update.sla",
+   "src_bytes": 38136
+  },
+  {
+   "crate": "config_watch",
+   "src": "sla/crates/config_watch/src/config_watch.sla",
+   "src_bytes": 13089
+  },
+  {
+   "crate": "config_wire",
+   "src": "sla/crates/config_wire/src/config_wire.sla",
+   "src_bytes": 36502
+  },
+  {
+   "crate": "connect",
+   "src": "sla/crates/connect/src/connect.sla",
+   "src_bytes": 187582
+  },
+  {
+   "crate": "connect_exec",
+   "src": "sla/crates/connect_exec/src/connect_exec.sla",
+   "src_bytes": 77179
+  },
+  {
+   "crate": "credential",
+   "src": "sla/crates/credential/src/credential.sla",
+   "src_bytes": 31350
+  },
+  {
+   "crate": "credential_chain",
+   "src": "sla/crates/credential_chain/src/credential_chain.sla",
+   "src_bytes": 74417
+  },
+  {
+   "crate": "debug_log",
+   "src": "sla/crates/debug_log/src/debug_log.sla",
+   "src_bytes": 12795
+  },
+  {
+   "crate": "decision",
+   "src": "sla/crates/decision/src/decision.sla",
+   "src_bytes": 93357
+  },
+  {
+   "crate": "deps",
+   "src": "sla/crates/deps/src/deps.sla",
+   "src_bytes": 22316
+  },
+  {
+   "crate": "drive_manifest",
+   "src": "sla/crates/drive_manifest/src/drive_manifest.sla",
+   "src_bytes": 13394
+  },
+  {
+   "crate": "drive_ui",
+   "src": "sla/crates/drive_ui/src/drive_ui.sla",
+   "src_bytes": 58122
+  },
+  {
+   "crate": "effort_updates",
+   "src": "sla/crates/effort_updates/src/effort_updates.sla",
+   "src_bytes": 33394
+  },
+  {
+   "crate": "embedding",
+   "src": "sla/crates/embedding/src/embedding.sla",
+   "src_bytes": 90024
+  },
+  {
+   "crate": "env_util",
+   "src": "sla/crates/env_util/src/env_util.sla",
+   "src_bytes": 1470
+  },
+  {
+   "crate": "error_summary",
+   "src": "sla/crates/error_summary/src/error_summary.sla",
+   "src_bytes": 5676
+  },
+  {
+   "crate": "event_logger",
+   "src": "sla/crates/event_logger/src/event_logger.sla",
+   "src_bytes": 7805
+  },
+  {
+   "crate": "file_access",
+   "src": "sla/crates/file_access/src/file_access.sla",
+   "src_bytes": 17764
+  },
+  {
+   "crate": "file_mutation",
+   "src": "sla/crates/file_mutation/src/file_mutation.sla",
+   "src_bytes": 8781
+  },
+  {
+   "crate": "filename_util",
+   "src": "sla/crates/filename_util/src/filename_util.sla",
+   "src_bytes": 2197
+  },
+  {
+   "crate": "flag_service",
+   "src": "sla/crates/flag_service/src/flag_service.sla",
+   "src_bytes": 15929
+  },
+  {
+   "crate": "float_bits_util",
+   "src": "sla/crates/float_bits_util/src/float_bits_util.sla",
+   "src_bytes": 2487
+  },
+  {
+   "crate": "form_elicitation",
+   "src": "sla/crates/form_elicitation/src/form_elicitation.sla",
+   "src_bytes": 50520
+  },
+  {
+   "crate": "form_present",
+   "src": "sla/crates/form_present/src/form_present.sla",
+   "src_bytes": 39227
+  },
+  {
+   "crate": "formatter",
+   "src": "sla/crates/formatter/src/formatter.sla",
+   "src_bytes": 59955
+  },
+  {
+   "crate": "free_models",
+   "src": "sla/crates/free_models/src/free_models.sla",
+   "src_bytes": 260109
+  },
+  {
+   "crate": "fs_search",
+   "src": "sla/crates/fs_search/src/fs_search.sla",
+   "src_bytes": 18804
+  },
+  {
+   "crate": "fs_util",
+   "src": "sla/crates/fs_util/src/fs_util.sla",
+   "src_bytes": 9342
+  },
+  {
+   "crate": "fuzzy",
+   "src": "sla/crates/fuzzy/src/fuzzy.sla",
+   "src_bytes": 44131
+  },
+  {
+   "crate": "fuzzy_accents",
+   "src": "sla/crates/fuzzy_accents/src/fuzzy_accents.sla",
+   "src_bytes": 2678
+  },
+  {
+   "crate": "generate_ops",
+   "src": "sla/crates/generate_ops/src/generate_ops.sla",
+   "src_bytes": 321429
+  },
+  {
+   "crate": "generation",
+   "src": "sla/crates/generation/src/generation.sla",
+   "src_bytes": 42466
+  },
+  {
+   "crate": "git_executable",
+   "src": "sla/crates/git_executable/src/git_executable.sla",
+   "src_bytes": 12331
+  },
+  {
+   "crate": "global_paths",
+   "src": "sla/crates/global_paths/src/global_paths.sla",
+   "src_bytes": 11726
+  },
+  {
+   "crate": "goal",
+   "src": "sla/crates/goal/src/goal.sla",
+   "src_bytes": 41044
+  },
+  {
+   "crate": "goal_wire",
+   "src": "sla/crates/goal_wire/src/goal_wire.sla",
+   "src_bytes": 75436
+  },
+  {
+   "crate": "handoff_signal",
+   "src": "sla/crates/handoff_signal/src/handoff_signal.sla",
+   "src_bytes": 4699
+  },
+  {
+   "crate": "http_engine",
+   "src": "sla/crates/http_engine/src/http_engine.sla",
+   "src_bytes": 31398
+  },
+  {
+   "crate": "http_server",
+   "src": "sla/crates/http_server/src/http_server.sla",
+   "src_bytes": 133307
+  },
+  {
+   "crate": "identity",
+   "src": "sla/crates/identity/src/identity.sla",
+   "src_bytes": 101909
+  },
+  {
+   "crate": "identity_wire",
+   "src": "sla/crates/identity_wire/src/identity_wire.sla",
+   "src_bytes": 19736
+  },
+  {
+   "crate": "image_resize",
+   "src": "sla/crates/image_resize/src/image_resize.sla",
+   "src_bytes": 29812
+  },
+  {
+   "crate": "instruction_builtins",
+   "src": "sla/crates/instruction_builtins/src/instruction_builtins.sla",
+   "src_bytes": 9870
+  },
+  {
+   "crate": "instructions",
+   "src": "sla/crates/instructions/src/instructions.sla",
+   "src_bytes": 168886
+  },
+  {
+   "crate": "js_subset",
+   "src": "sla/crates/js_subset/src/js_subset.sla",
+   "src_bytes": 81864
+  },
+  {
+   "crate": "json",
+   "src": "sla/crates/json/src/json.sla",
+   "src_bytes": 50434,
+   "sample": {
+    "cold_sec": 0.218,
+    "warm_sec": 0.154,
+    "sa_bytes": 3273480,
+    "rc": 0
+   }
+  },
+  {
+   "crate": "jsonc_edit",
+   "src": "sla/crates/jsonc_edit/src/jsonc_edit.sla",
+   "src_bytes": 22175
+  },
+  {
+   "crate": "keyed_mutex",
+   "src": "sla/crates/keyed_mutex/src/keyed_mutex.sla",
+   "src_bytes": 6932
+  },
+  {
+   "crate": "kv",
+   "src": "sla/crates/kv/src/kv.sla",
+   "src_bytes": 18792
+  },
+  {
+   "crate": "live_overlay",
+   "src": "sla/crates/live_overlay/src/live_overlay.sla",
+   "src_bytes": 24868
+  },
+  {
+   "crate": "location",
+   "src": "sla/crates/location/src/location.sla",
+   "src_bytes": 3367
+  },
+  {
+   "crate": "location_watcher_policy",
+   "src": "sla/crates/location_watcher_policy/src/location_watcher_policy.sla",
+   "src_bytes": 10135
+  },
+  {
+   "crate": "logging",
+   "src": "sla/crates/logging/src/logging.sla",
+   "src_bytes": 9523
+  },
+  {
+   "crate": "machine",
+   "src": "sla/crates/machine/src/machine.sla",
+   "src_bytes": 66390
+  },
+  {
+   "crate": "machine_iroh",
+   "src": "sla/crates/machine_iroh/src/machine_iroh.sla",
+   "src_bytes": 25747
+  },
+  {
+   "crate": "machine_link",
+   "src": "sla/crates/machine_link/src/machine_link.sla",
+   "src_bytes": 449958
+  },
+  {
+   "crate": "managed_policy",
+   "src": "sla/crates/managed_policy/src/managed_policy.sla",
+   "src_bytes": 23625
+  },
+  {
+   "crate": "mcp",
+   "src": "sla/crates/mcp/src/mcp.sla",
+   "src_bytes": 262871
+  },
+  {
+   "crate": "mcp_remote",
+   "src": "sla/crates/mcp_remote/src/mcp_remote.sla",
+   "src_bytes": 316055
+  },
+  {
+   "crate": "mcp_resilience",
+   "src": "sla/crates/mcp_resilience/src/mcp_resilience.sla",
+   "src_bytes": 35547
+  },
+  {
+   "crate": "mcp_skill",
+   "src": "sla/crates/mcp_skill/src/mcp_skill.sla",
+   "src_bytes": 43373
+  },
+  {
+   "crate": "mcp_wiring",
+   "src": "sla/crates/mcp_wiring/src/mcp_wiring.sla",
+   "src_bytes": 421771
+  },
+  {
+   "crate": "media_limit",
+   "src": "sla/crates/media_limit/src/media_limit.sla",
+   "src_bytes": 53658
+  },
+  {
+   "crate": "media_limit_wire",
+   "src": "sla/crates/media_limit_wire/src/media_limit_wire.sla",
+   "src_bytes": 19085
+  },
+  {
+   "crate": "media_lowering",
+   "src": "sla/crates/media_lowering/src/media_lowering.sla",
+   "src_bytes": 113413
+  },
+  {
+   "crate": "message",
+   "src": "sla/crates/message/src/message.sla",
+   "src_bytes": 1370
+  },
+  {
+   "crate": "message_json",
+   "src": "sla/crates/message_json/src/message_json.sla",
+   "src_bytes": 127491
+  },
+  {
+   "crate": "migrations",
+   "src": "sla/crates/migrations/src/migrations.sla",
+   "src_bytes": 139798
+  },
+  {
+   "crate": "mime",
+   "src": "sla/crates/mime/src/mime.sla",
+   "src_bytes": 27834
+  },
+  {
+   "crate": "mini",
+   "src": "sla/crates/mini/src/mini.sla",
+   "src_bytes": 103542
+  },
+  {
+   "crate": "mini_live",
+   "src": "sla/crates/mini_live/src/mini_live.sla",
+   "src_bytes": 115653
+  },
+  {
+   "crate": "mini_service",
+   "src": "sla/crates/mini_service/src/mini_service.sla",
+   "src_bytes": 166837
+  },
+  {
+   "crate": "model_preference",
+   "src": "sla/crates/model_preference/src/model_preference.sla",
+   "src_bytes": 9145
+  },
+  {
+   "crate": "model_ref",
+   "src": "sla/crates/model_ref/src/model_ref.sla",
+   "src_bytes": 3969
+  },
+  {
+   "crate": "models_catalog",
+   "src": "sla/crates/models_catalog/src/models_catalog.sla",
+   "src_bytes": 320619
+  },
+  {
+   "crate": "network_guard",
+   "src": "sla/crates/network_guard/src/network_guard.sla",
+   "src_bytes": 3309
+  },
+  {
+   "crate": "npm_config",
+   "src": "sla/crates/npm_config/src/npm_config.sla",
+   "src_bytes": 7471
+  },
+  {
+   "crate": "oauth_exec",
+   "src": "sla/crates/oauth_exec/src/oauth_exec.sla",
+   "src_bytes": 298900
+  },
+  {
+   "crate": "oauth_page",
+   "src": "sla/crates/oauth_page/src/oauth_page.sla",
+   "src_bytes": 23157
+  },
+  {
+   "crate": "oauth_refresh",
+   "src": "sla/crates/oauth_refresh/src/oauth_refresh.sla",
+   "src_bytes": 26048
+  },
+  {
+   "crate": "openapi",
+   "src": "sla/crates/openapi/src/openapi.sla",
+   "src_bytes": 37551
+  },
+  {
+   "crate": "openapi_snapshot",
+   "src": "sla/crates/openapi_snapshot/src/openapi_snapshot.sla",
+   "src_bytes": 998
+  },
+  {
+   "crate": "permission",
+   "src": "sla/crates/permission/src/permission.sla",
+   "src_bytes": 103777
+  },
+  {
+   "crate": "plugin",
+   "src": "sla/crates/plugin/src/plugin.sla",
+   "src_bytes": 80830
+  },
+  {
+   "crate": "plugin_js",
+   "src": "sla/crates/plugin_js/src/plugin_js.sla",
+   "src_bytes": 68376
+  },
+  {
+   "crate": "plugin_ocaml",
+   "src": "sla/crates/plugin_ocaml/src/plugin_ocaml.sla",
+   "src_bytes": 6787
+  },
+  {
+   "crate": "plugin_sdk",
+   "src": "sla/crates/plugin_sdk/src/plugin_sdk.sla",
+   "src_bytes": 81639
+  },
+  {
+   "crate": "plugin_transform",
+   "src": "sla/crates/plugin_transform/src/plugin_transform.sla",
+   "src_bytes": 137160
+  },
+  {
+   "crate": "plugin_wiring",
+   "src": "sla/crates/plugin_wiring/src/plugin_wiring.sla",
+   "src_bytes": 242940
+  },
+  {
+   "crate": "private_executable",
+   "src": "sla/crates/private_executable/src/private_executable.sla",
+   "src_bytes": 13474
+  },
+  {
+   "crate": "project_id",
+   "src": "sla/crates/project_id/src/project_id.sla",
+   "src_bytes": 12941
+  },
+  {
+   "crate": "prompt_attach",
+   "src": "sla/crates/prompt_attach/src/prompt_attach.sla",
+   "src_bytes": 81579
+  },
+  {
+   "crate": "protocol",
+   "src": "sla/crates/protocol/src/protocol.sla",
+   "src_bytes": 44673
+  },
+  {
+   "crate": "provider3_wire",
+   "src": "sla/crates/provider3_wire/src/provider3_wire.sla",
+   "src_bytes": 73520
+  },
+  {
+   "crate": "provider_alibaba",
+   "src": "sla/crates/provider_alibaba/src/provider_alibaba.sla",
+   "src_bytes": 159933
+  },
+  {
+   "crate": "provider_anthropic",
+   "src": "sla/crates/provider_anthropic/src/provider_anthropic.sla",
+   "src_bytes": 193262
+  },
+  {
+   "crate": "provider_bedrock",
+   "src": "sla/crates/provider_bedrock/src/provider_bedrock.sla",
+   "src_bytes": 240464
+  },
+  {
+   "crate": "provider_cohere",
+   "src": "sla/crates/provider_cohere/src/provider_cohere.sla",
+   "src_bytes": 149589
+  },
+  {
+   "crate": "provider_compact",
+   "src": "sla/crates/provider_compact/src/provider_compact.sla",
+   "src_bytes": 94012
+  },
+  {
+   "crate": "provider_env",
+   "src": "sla/crates/provider_env/src/provider_env.sla",
+   "src_bytes": 7480
+  },
+  {
+   "crate": "provider_error",
+   "src": "sla/crates/provider_error/src/provider_error.sla",
+   "src_bytes": 65331
+  },
+  {
+   "crate": "provider_gateway",
+   "src": "sla/crates/provider_gateway/src/provider_gateway.sla",
+   "src_bytes": 10178
+  },
+  {
+   "crate": "provider_gemini",
+   "src": "sla/crates/provider_gemini/src/provider_gemini.sla",
+   "src_bytes": 100890
+  },
+  {
+   "crate": "provider_google_inter",
+   "src": "sla/crates/provider_google_inter/src/provider_google_inter.sla",
+   "src_bytes": 352023
+  },
+  {
+   "crate": "provider_media",
+   "src": "sla/crates/provider_media/src/provider_media.sla",
+   "src_bytes": 220206
+  },
+  {
+   "crate": "provider_meta",
+   "src": "sla/crates/provider_meta/src/provider_meta.sla",
+   "src_bytes": 518728,
+   "sample": {
+    "cold_sec": 1.191,
+    "warm_sec": 1.406,
+    "sa_bytes": 0,
+    "rc": 2
+   }
+  },
+  {
+   "crate": "provider_mistral",
+   "src": "sla/crates/provider_mistral/src/provider_mistral.sla",
+   "src_bytes": 120037
+  },
+  {
+   "crate": "provider_openai",
+   "src": "sla/crates/provider_openai/src/provider_openai.sla",
+   "src_bytes": 185189
+  },
+  {
+   "crate": "provider_options_v1",
+   "src": "sla/crates/provider_options_v1/src/provider_options_v1.sla",
+   "src_bytes": 4460
+  },
+  {
+   "crate": "provider_packages",
+   "src": "sla/crates/provider_packages/src/provider_packages.sla",
+   "src_bytes": 11300
+  },
+  {
+   "crate": "provider_plugins",
+   "src": "sla/crates/provider_plugins/src/provider_plugins.sla",
+   "src_bytes": 69790
+  },
+  {
+   "crate": "provider_responses",
+   "src": "sla/crates/provider_responses/src/provider_responses.sla",
+   "src_bytes": 173358
+  },
+  {
+   "crate": "provider_transport",
+   "src": "sla/crates/provider_transport/src/provider_transport.sla",
+   "src_bytes": 118175
+  },
+  {
+   "crate": "provider_zai_venice",
+   "src": "sla/crates/provider_zai_venice/src/provider_zai_venice.sla",
+   "src_bytes": 102876
+  },
+  {
+   "crate": "pty",
+   "src": "sla/crates/pty/src/pty.sla",
+   "src_bytes": 387979
+  },
+  {
+   "crate": "pty_info",
+   "src": "sla/crates/pty_info/src/pty_info.sla",
+   "src_bytes": 5871
+  },
+  {
+   "crate": "pty_protocol",
+   "src": "sla/crates/pty_protocol/src/pty_protocol.sla",
+   "src_bytes": 3637
+  },
+  {
+   "crate": "pty_socket",
+   "src": "sla/crates/pty_socket/src/pty_socket.sla",
+   "src_bytes": 41378
+  },
+  {
+   "crate": "push_crypto",
+   "src": "sla/crates/push_crypto/src/push_crypto.sla",
+   "src_bytes": 25427
+  },
+  {
+   "crate": "push_sender",
+   "src": "sla/crates/push_sender/src/push_sender.sla",
+   "src_bytes": 60377
+  },
+  {
+   "crate": "qr",
+   "src": "sla/crates/qr/src/qr.sla",
+   "src_bytes": 26032
+  },
+  {
+   "crate": "reference",
+   "src": "sla/crates/reference/src/reference.sla",
+   "src_bytes": 16883
+  },
+  {
+   "crate": "release",
+   "src": "sla/crates/release/src/release.sla",
+   "src_bytes": 61544
+  },
+  {
+   "crate": "repository",
+   "src": "sla/crates/repository/src/repository.sla",
+   "src_bytes": 20339
+  },
+  {
+   "crate": "repository_cache",
+   "src": "sla/crates/repository_cache/src/repository_cache.sla",
+   "src_bytes": 18102
+  },
+  {
+   "crate": "responses_ws",
+   "src": "sla/crates/responses_ws/src/responses_ws.sla",
+   "src_bytes": 65022
+  },
+  {
+   "crate": "run_cmd",
+   "src": "sla/crates/run_cmd/src/run_cmd.sla",
+   "src_bytes": 174847
+  },
+  {
+   "crate": "runner_multistep",
+   "src": "sla/crates/runner_multistep/src/runner_multistep.sla",
+   "src_bytes": 16479,
+   "sample": {
+    "cold_sec": 0.033,
+    "warm_sec": 0.064,
+    "sa_bytes": 353390,
+    "rc": 0
+   }
+  },
+  {
+   "crate": "runner_provider",
+   "src": "sla/crates/runner_provider/src/runner_provider.sla",
+   "src_bytes": 31899,
+   "sample": {
+    "cold_sec": 0.244,
+    "warm_sec": 0.323,
+    "sa_bytes": 4205855,
+    "rc": 0
+   }
+  },
+  {
+   "crate": "runner_routing",
+   "src": "sla/crates/runner_routing/src/runner_routing.sla",
+   "src_bytes": 491211
+  },
+  {
+   "crate": "schema_contracts",
+   "src": "sla/crates/schema_contracts/src/schema_contracts.sla",
+   "src_bytes": 65269
+  },
+  {
+   "crate": "server9",
+   "src": "sla/crates/server9/src/server9.sla",
+   "src_bytes": 23496
+  },
+  {
+   "crate": "server_auth",
+   "src": "sla/crates/server_auth/src/server_auth.sla",
+   "src_bytes": 15138
+  },
+  {
+   "crate": "server_events",
+   "src": "sla/crates/server_events/src/server_events.sla",
+   "src_bytes": 591
+  },
+  {
+   "crate": "server_gap",
+   "src": "sla/crates/server_gap/src/server_gap.sla",
+   "src_bytes": 214152
+  },
+  {
+   "crate": "server_handlers",
+   "src": "sla/crates/server_handlers/src/server_handlers.sla",
+   "src_bytes": 675620,
+   "sample": {
+    "cold_sec": 2.035,
+    "warm_sec": 1.79,
+    "sa_bytes": 21824966,
+    "rc": 0
+   }
+  },
+  {
+   "crate": "server_media",
+   "src": "sla/crates/server_media/src/server_media.sla",
+   "src_bytes": 133430
+  },
+  {
+   "crate": "server_seed",
+   "src": "sla/crates/server_seed/src/server_seed.sla",
+   "src_bytes": 141541
+  },
+  {
+   "crate": "server_sse",
+   "src": "sla/crates/server_sse/src/server_sse.sla",
+   "src_bytes": 45968
+  },
+  {
+   "crate": "service",
+   "src": "sla/crates/service/src/service.sla",
+   "src_bytes": 211347
+  },
+  {
+   "crate": "session",
+   "src": "sla/crates/session/src/session.sla",
+   "src_bytes": 32282
+  },
+  {
+   "crate": "session_asset",
+   "src": "sla/crates/session_asset/src/session_asset.sla",
+   "src_bytes": 64569
+  },
+  {
+   "crate": "session_blob",
+   "src": "sla/crates/session_blob/src/session_blob.sla",
+   "src_bytes": 26045
+  },
+  {
+   "crate": "session_cmd",
+   "src": "sla/crates/session_cmd/src/session_cmd.sla",
+   "src_bytes": 121586
+  },
+  {
+   "crate": "session_deep",
+   "src": "sla/crates/session_deep/src/session_deep.sla",
+   "src_bytes": 131027
+  },
+  {
+   "crate": "session_environment",
+   "src": "sla/crates/session_environment/src/session_environment.sla",
+   "src_bytes": 8240
+  },
+  {
+   "crate": "session_execution",
+   "src": "sla/crates/session_execution/src/session_execution.sla",
+   "src_bytes": 8305
+  },
+  {
+   "crate": "session_runner",
+   "src": "sla/crates/session_runner/src/session_runner.sla",
+   "src_bytes": 47525
+  },
+  {
+   "crate": "session_search",
+   "src": "sla/crates/session_search/src/session_search.sla",
+   "src_bytes": 106988
+  },
+  {
+   "crate": "session_store",
+   "src": "sla/crates/session_store/src/session_store.sla",
+   "src_bytes": 67729
+  },
+  {
+   "crate": "session_usage",
+   "src": "sla/crates/session_usage/src/session_usage.sla",
+   "src_bytes": 15772
+  },
+  {
+   "crate": "session_view",
+   "src": "sla/crates/session_view/src/session_view.sla",
+   "src_bytes": 5764
+  },
+  {
+   "crate": "shared_cache",
+   "src": "sla/crates/shared_cache/src/shared_cache.sla",
+   "src_bytes": 11509
+  },
+  {
+   "crate": "shell_analysis",
+   "src": "sla/crates/shell_analysis/src/shell_analysis.sla",
+   "src_bytes": 166575
+  },
+  {
+   "crate": "shell_cleanup",
+   "src": "sla/crates/shell_cleanup/src/shell_cleanup.sla",
+   "src_bytes": 15333
+  },
+  {
+   "crate": "shell_registry",
+   "src": "sla/crates/shell_registry/src/shell_registry.sla",
+   "src_bytes": 39023
+  },
+  {
+   "crate": "shell_result",
+   "src": "sla/crates/shell_result/src/shell_result.sla",
+   "src_bytes": 20580
+  },
+  {
+   "crate": "shell_select",
+   "src": "sla/crates/shell_select/src/shell_select.sla",
+   "src_bytes": 17956
+  },
+  {
+   "crate": "simulated_provider",
+   "src": "sla/crates/simulated_provider/src/simulated_provider.sla",
+   "src_bytes": 74813
+  },
+  {
+   "crate": "skill_builtins",
+   "src": "sla/crates/skill_builtins/src/skill_builtins.sla",
+   "src_bytes": 114399
+  },
+  {
+   "crate": "skill_discovery",
+   "src": "sla/crates/skill_discovery/src/skill_discovery.sla",
+   "src_bytes": 68648
+  },
+  {
+   "crate": "snapshot",
+   "src": "sla/crates/snapshot/src/snapshot.sla",
+   "src_bytes": 70111
+  },
+  {
+   "crate": "sqlite_store",
+   "src": "sla/crates/sqlite_store/src/sqlite_store.sla",
+   "src_bytes": 303482
+  },
+  {
+   "crate": "sqrequest",
+   "src": "sla/crates/sqrequest/src/sqrequest.sla",
+   "src_bytes": 38028
+  },
+  {
+   "crate": "state_group",
+   "src": "sla/crates/state_group/src/state_group.sla",
+   "src_bytes": 13675
+  },
+  {
+   "crate": "stats_debug",
+   "src": "sla/crates/stats_debug/src/stats_debug.sla",
+   "src_bytes": 113627
+  },
+  {
+   "crate": "store_wiring",
+   "src": "sla/crates/store_wiring/src/store_wiring.sla",
+   "src_bytes": 172810
+  },
+  {
+   "crate": "str_util",
+   "src": "sla/crates/str_util/src/str_util.sla",
+   "src_bytes": 3573
+  },
+  {
+   "crate": "stream",
+   "src": "sla/crates/stream/src/stream.sla",
+   "src_bytes": 44113
+  },
+  {
+   "crate": "subscription_models",
+   "src": "sla/crates/subscription_models/src/subscription_models.sla",
+   "src_bytes": 79327
+  },
+  {
+   "crate": "system_prompt",
+   "src": "sla/crates/system_prompt/src/system_prompt.sla",
+   "src_bytes": 78828
+  },
+  {
+   "crate": "tool_bash",
+   "src": "sla/crates/tool_bash/src/tool_bash.sla",
+   "src_bytes": 135373
+  },
+  {
+   "crate": "tool_cd_classify",
+   "src": "sla/crates/tool_cd_classify/src/tool_cd_classify.sla",
+   "src_bytes": 56897
+  },
+  {
+   "crate": "tool_edit",
+   "src": "sla/crates/tool_edit/src/tool_edit.sla",
+   "src_bytes": 82248
+  },
+  {
+   "crate": "tool_glob",
+   "src": "sla/crates/tool_glob/src/tool_glob.sla",
+   "src_bytes": 19512
+  },
+  {
+   "crate": "tool_grep",
+   "src": "sla/crates/tool_grep/src/tool_grep.sla",
+   "src_bytes": 54598
+  },
+  {
+   "crate": "tool_hooks",
+   "src": "sla/crates/tool_hooks/src/tool_hooks.sla",
+   "src_bytes": 149426
+  },
+  {
+   "crate": "tool_loop",
+   "src": "sla/crates/tool_loop/src/tool_loop.sla",
+   "src_bytes": 323380
+  },
+  {
+   "crate": "tool_media",
+   "src": "sla/crates/tool_media/src/tool_media.sla",
+   "src_bytes": 31425
+  },
+  {
+   "crate": "tool_model_policy",
+   "src": "sla/crates/tool_model_policy/src/tool_model_policy.sla",
+   "src_bytes": 3263
+  },
+  {
+   "crate": "tool_namespace",
+   "src": "sla/crates/tool_namespace/src/tool_namespace.sla",
+   "src_bytes": 92807
+  },
+  {
+   "crate": "tool_namespace_wire",
+   "src": "sla/crates/tool_namespace_wire/src/tool_namespace_wire.sla",
+   "src_bytes": 324778
+  },
+  {
+   "crate": "tool_output",
+   "src": "sla/crates/tool_output/src/tool_output.sla",
+   "src_bytes": 43316
+  },
+  {
+   "crate": "tool_patch",
+   "src": "sla/crates/tool_patch/src/tool_patch.sla",
+   "src_bytes": 125044
+  },
+  {
+   "crate": "tool_read",
+   "src": "sla/crates/tool_read/src/tool_read.sla",
+   "src_bytes": 86402
+  },
+  {
+   "crate": "tool_schema_projection",
+   "src": "sla/crates/tool_schema_projection/src/tool_schema_projection.sla",
+   "src_bytes": 41359
+  },
+  {
+   "crate": "tool_task",
+   "src": "sla/crates/tool_task/src/tool_task.sla",
+   "src_bytes": 78441
+  },
+  {
+   "crate": "tool_updates",
+   "src": "sla/crates/tool_updates/src/tool_updates.sla",
+   "src_bytes": 10623
+  },
+  {
+   "crate": "tool_web",
+   "src": "sla/crates/tool_web/src/tool_web.sla",
+   "src_bytes": 164826
+  },
+  {
+   "crate": "tool_wire",
+   "src": "sla/crates/tool_wire/src/tool_wire.sla",
+   "src_bytes": 5907
+  },
+  {
+   "crate": "tui",
+   "src": "sla/crates/tui/src/tui.sla",
+   "src_bytes": 116206
+  },
+  {
+   "crate": "tui_app",
+   "src": "sla/crates/tui_app/src/tui_app.sla",
+   "src_bytes": 170586,
+   "sample": {
+    "cold_sec": 3.167,
+    "warm_sec": 3.249,
+    "sa_bytes": 0,
+    "rc": 2
+   }
+  },
+  {
+   "crate": "tui_data",
+   "src": "sla/crates/tui_data/src/tui_data.sla",
+   "src_bytes": 112892
+  },
+  {
+   "crate": "tui_dialog",
+   "src": "sla/crates/tui_dialog/src/tui_dialog.sla",
+   "src_bytes": 226365
+  },
+  {
+   "crate": "tui_dialogs",
+   "src": "sla/crates/tui_dialogs/src/tui_dialogs.sla",
+   "src_bytes": 113323
+  },
+  {
+   "crate": "tui_effects",
+   "src": "sla/crates/tui_effects/src/tui_effects.sla",
+   "src_bytes": 64420
+  },
+  {
+   "crate": "tui_feature",
+   "src": "sla/crates/tui_feature/src/tui_feature.sla",
+   "src_bytes": 153777
+  },
+  {
+   "crate": "tui_graphics",
+   "src": "sla/crates/tui_graphics/src/tui_graphics.sla",
+   "src_bytes": 13162
+  },
+  {
+   "crate": "tui_input",
+   "src": "sla/crates/tui_input/src/tui_input.sla",
+   "src_bytes": 185415
+  },
+  {
+   "crate": "tui_keybind",
+   "src": "sla/crates/tui_keybind/src/tui_keybind.sla",
+   "src_bytes": 48256
+  },
+  {
+   "crate": "tui_live",
+   "src": "sla/crates/tui_live/src/tui_live.sla",
+   "src_bytes": 212620
+  },
+  {
+   "crate": "tui_message",
+   "src": "sla/crates/tui_message/src/tui_message.sla",
+   "src_bytes": 392192
+  },
+  {
+   "crate": "tui_notty",
+   "src": "sla/crates/tui_notty/src/tui_notty.sla",
+   "src_bytes": 185612
+  },
+  {
+   "crate": "tui_pixel",
+   "src": "sla/crates/tui_pixel/src/tui_pixel.sla",
+   "src_bytes": 364744
+  },
+  {
+   "crate": "tui_plugin_js",
+   "src": "sla/crates/tui_plugin_js/src/tui_plugin_js.sla",
+   "src_bytes": 75008
+  },
+  {
+   "crate": "tui_screens",
+   "src": "sla/crates/tui_screens/src/tui_screens.sla",
+   "src_bytes": 543,
+   "sample": {
+    "cold_sec": 0.197,
+    "warm_sec": 0.198,
+    "sa_bytes": 3911268,
+    "rc": 0
+   }
+  },
+  {
+   "crate": "tui_sidebar",
+   "src": "sla/crates/tui_sidebar/src/tui_sidebar.sla",
+   "src_bytes": 864
+  },
+  {
+   "crate": "tui_slash",
+   "src": "sla/crates/tui_slash/src/tui_slash.sla",
+   "src_bytes": 23187
+  },
+  {
+   "crate": "tui_slot",
+   "src": "sla/crates/tui_slot/src/tui_slot.sla",
+   "src_bytes": 21881
+  },
+  {
+   "crate": "tui_theme",
+   "src": "sla/crates/tui_theme/src/tui_theme.sla",
+   "src_bytes": 37825
+  },
+  {
+   "crate": "tui_themes",
+   "src": "sla/crates/tui_themes/src/tui_themes.sla",
+   "src_bytes": 350814
+  },
+  {
+   "crate": "tui_util",
+   "src": "sla/crates/tui_util/src/tui_util.sla",
+   "src_bytes": 93674
+  },
+  {
+   "crate": "tui_wiring",
+   "src": "sla/crates/tui_wiring/src/tui_wiring.sla",
+   "src_bytes": 441896
+  },
+  {
+   "crate": "turn",
+   "src": "sla/crates/turn/src/turn.sla",
+   "src_bytes": 102759
+  },
+  {
+   "crate": "unicode_norm",
+   "src": "sla/crates/unicode_norm/src/unicode_norm.sla",
+   "src_bytes": 7573
+  },
+  {
+   "crate": "usage_limits",
+   "src": "sla/crates/usage_limits/src/usage_limits.sla",
+   "src_bytes": 34706
+  },
+  {
+   "crate": "v1_migration",
+   "src": "sla/crates/v1_migration/src/v1_migration.sla",
+   "src_bytes": 232888
+  },
+  {
+   "crate": "variant",
+   "src": "sla/crates/variant/src/variant.sla",
+   "src_bytes": 74172
+  },
+  {
+   "crate": "verbosity",
+   "src": "sla/crates/verbosity/src/verbosity.sla",
+   "src_bytes": 6291
+  },
+  {
+   "crate": "video_generation",
+   "src": "sla/crates/video_generation/src/video_generation.sla",
+   "src_bytes": 50951
+  },
+  {
+   "crate": "web_bundle",
+   "src": "sla/crates/web_bundle/src/web_bundle.sla",
+   "src_bytes": 41674
+  },
+  {
+   "crate": "web_shell_snapshot",
+   "src": "sla/crates/web_shell_snapshot/src/web_shell_snapshot.sla",
+   "src_bytes": 7085
+  },
+  {
+   "crate": "websocket",
+   "src": "sla/crates/websocket/src/websocket.sla",
+   "src_bytes": 13329
+  },
+  {
+   "crate": "wellknown",
+   "src": "sla/crates/wellknown/src/wellknown.sla",
+   "src_bytes": 57482
+  },
+  {
+   "crate": "which_util",
+   "src": "sla/crates/which_util/src/which_util.sla",
+   "src_bytes": 3291
+  },
+  {
+   "crate": "worktree",
+   "src": "sla/crates/worktree/src/worktree.sla",
+   "src_bytes": 83941
+  },
+  {
+   "crate": "worktree_wire",
+   "src": "sla/crates/worktree_wire/src/worktree_wire.sla",
+   "src_bytes": 172343
+  },
+  {
+   "crate": "x25519",
+   "src": "sla/crates/x25519/src/x25519.sla",
+   "src_bytes": 29899
+  }
+ ]
+}
