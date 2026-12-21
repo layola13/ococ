@@ -44,7 +44,7 @@ fn h_join(list: &Vec<Str>, sep: Str) -> Str {
 }
 
 fn h_dump_layout(st: &TaState) {
-    let l: TaLayout = ta_layout(st);
+    let l: TaLayout = ta_layout(&st);
     h_kvi(ta_s("layout.content"), l.content_width);
     h_kvi(ta_s("layout.sidebar"), l.sidebar_width);
     h_kvi(ta_s("layout.tabs_width"), l.tabs_width);
@@ -2444,6 +2444,556 @@ fn h_s6_tabs_status_dump(result: &TsbTabsState) {
     }
 }
 
+// ---- S7: step_term_event mouse/hover/resize cases ----
+
+fn h_s7_opt_pair(o: Option<TaMousePress>) -> Str {
+    return match o {
+        Some(p) => { ta_cat3(ta_int_to_str(p.x), ta_s(","), ta_int_to_str(p.y)) },
+        None => { ta_s("-") }
+    };
+}
+
+fn h_s7_sel_str(o: Option<TaSelection>) -> Str {
+    return match o {
+        Some(s) => { ta_cat3(ta_int_to_str(s.ax), ta_cat(ta_s(","), ta_int_to_str(s.ay)), ta_cat3(ta_s("-"), ta_int_to_str(s.bx), ta_cat(ta_s(","), ta_int_to_str(s.by)))) },
+        None => { ta_s("-") }
+    };
+}
+
+fn h_s7_digest(g: &TaGlobals, st: &TaState) {
+    let li: i64 = ta_live_idx(st);
+    h_kvi(ta_s("d.w"), ta_width(st));
+    h_kvi(ta_s("d.h"), ta_height(st));
+    h_kvi(ta_s("d.mouse_has"), h_b01((*st.wb).states[li].app.mouse_has));
+    h_kvi(ta_s("d.mouse_x"), (*st.wb).states[li].app.mouse_x);
+    h_kvi(ta_s("d.mouse_y"), (*st.wb).states[li].app.mouse_y);
+    h_kvi(ta_s("d.input_w"), (*st.input).width);
+    h_kv(ta_s("d.press"), h_s7_opt_pair((*st.scalars).mouse_press));
+    h_kv(ta_s("d.sel"), h_s7_sel_str((*st.scalars).text_selection));
+    h_kvi(ta_s("d.selecting"), h_b01((*st.scalars).text_selecting));
+    h_kvi(ta_s("d.behavior"), (*st.scalars).sel_behavior);
+    h_kv(ta_s("d.anchor_span"), h_s7_sel_str((*st.scalars).sel_anchor_span));
+    h_kv(ta_s("d.clip"), h_s7_opt_pair((*st.scalars).sel_clip));
+    let auto: Str = match (*st.scalars).sel_autoscroll {
+        Some(a) => { ta_cat3(ta_int_to_str(a.direction), ta_s(","), ta_int_to_str(a.x)) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("d.autoscroll"), auto);
+    let click: Str = match (*st.scalars).click_history {
+        Some(c) => { ta_cat3(ta_int_to_str(c.x), ta_cat(ta_s(","), ta_int_to_str(c.y)), ta_cat(ta_s(","), ta_int_to_str(c.count))) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("d.click"), click);
+    h_kv(ta_s("d.tab_hovered"), h_sopt(&(*st.scalars).tab_hovered));
+    h_kv(ta_s("d.tab_dragging"), h_sopt(&(*st.scalars).tab_dragging));
+    let prev: Str = match (*st.scalars).tab_preview {
+        Some(p) => { ta_cat3(p.id, ta_s(","), ta_int_to_str(p.index)) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("d.tab_preview"), prev);
+    h_kvi(ta_s("d.tab_did_drag"), h_b01((*st.scalars).tab_did_drag));
+    h_kvi(ta_s("d.marquee"), (*st.scalars).tab_marquee_offset);
+    let sbd: Str = match (*st.scalars).scrollbar_drag {
+        Some(v) => { ta_int_to_str(v) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("d.scrollbar_drag"), sbd);
+    let menu: Str = match (*st.scalars).tab_menu {
+        Some(m) => { ta_cat3(ta_int_to_str(m.x), ta_cat(ta_s(","), ta_int_to_str(m.y)), ta_cat3(ta_s(","), h_sopt(&m.session_id), ta_cat(ta_s(","), h_sopt_i(&m.index)))) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("d.tab_menu"), menu);
+    h_kv(ta_s("d.footer_hover"), h_sopt_i(&(*st.scalars).footer_hover));
+    h_kvi(ta_s("d.toast_hovered"), h_b01((*st.scalars).toast_hovered));
+    h_kvi(ta_s("d.toast_paused"), h_b01((*st.toast_queue).paused));
+    h_kvi(ta_s("d.toast_remaining"), (*st.toast_queue).remaining_ms);
+    let tcur: Str = match (*st.toast_queue).current {
+        Some(t) => { ta_cat3(h_esc(t.message), ta_s("|"), h_sopt(&t.action_label)) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("d.toast_current"), tcur);
+    h_kvi(ta_s("d.toast_queue_len"), len((*st.toast_queue).queue));
+    h_kvi(ta_s("d.update_hovered"), h_b01((*st.scalars).update_hovered));
+    h_kv(ta_s("d.go_selected"), (*st.scalars).go_selected);
+    h_kv(ta_s("d.ws_active"), (*st.scalars).workspace_changes_active);
+    h_kvi(ta_s("d.screen_scroll"), (*st.scalars).screen_scroll);
+    h_kvi(ta_s("d.dialog_has"), h_b01((*st.dialog).has));
+    if (*st.dialog).has {
+        h_kvi(ta_s("d.dialog_kind"), ta_dialog_kind_tag((*st.dialog).kind));
+        h_kvi(ta_s("d.dialog_sel"), (*st.dialog).dialog.selected);
+        h_kvi(ta_s("d.dialog_scroll"), (*st.dialog).dialog.scroll_offset);
+    };
+    h_kvi(ta_s("d.panel_has"), h_b01((*st.panel).has));
+    if (*st.panel).has {
+        h_kvi(ta_s("d.panel_kind"), ta_panel_kind_tag((*st.panel).kind));
+    };
+    h_kvi(ta_s("d.connect_has"), h_b01((*st.connect_view).has));
+    if (*st.connect_view).has {
+        h_kvi(ta_s("d.connect_kind"), (*st.connect_view).view.kind);
+    };
+    h_kvi(ta_s("d.phase"), (*st.wb).states[li].phase);
+    let perm: Str = match (*st.wb).states[li].permission {
+        Some(p) => { ta_cat3(ta_int_to_str(p.footer.selected), ta_s(","), ta_int_to_str(p.footer.stage)) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("d.perm"), perm);
+    h_kv(ta_s("d.perm_owner"), h_sopt(&(*st.scalars).permission_owner));
+    let off: Str = match (*st.scalars).transcript_offset {
+        Some(v) => { ta_int_to_str(v) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("d.offset"), off);
+    h_kv(ta_s("d.expanded"), h_join(&(*st.wb).states[li].expanded_reasoning_groups, ta_s(",")));
+    h_kvi(ta_s("d.mcp_open"), h_b01((*st.sidebar).mcp_open));
+    h_kvi(ta_s("d.todo_open"), h_b01((*st.sidebar).todo_open));
+    h_kvi(ta_s("d.onboarding"), h_b01((*st.sidebar).onboarding));
+    h_kvi(ta_s("d.sidebar_scroll"), (*st.sidebar).scroll);
+    let copied: Str = match (*st.scalars).copy_icon_copied {
+        Some(c) => { ta_str_copy(c.id) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("d.copied"), copied);
+    h_kvi(ta_s("d.update_dismissed"), h_b01((*st.scalars).update_dismissed));
+    h_kv(ta_s("d.rename_text"), h_esc((*st.scalars).rename_text));
+    h_kv(ta_s("d.steer_target"), h_sopt(&(*st.scalars).pending_steer_target));
+    h_kvi(ta_s("d.ws_recovery"), h_b01((*st.scalars).workspace_recovery));
+    h_kv(ta_s("d.ws_project"), (*st.screens).workspace_project_id);
+    h_kv(ta_s("d.ws_dir"), h_sopt(&(*st.screens).workspace_current_directory));
+    h_kv(ta_s("d.tabs_active"), (*st.tabs).active);
+    let order: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.tabs).tabs) {
+        order.push(ta_str_copy((*st.tabs).tabs[i].session_id));
+        i = i + 1;
+    }
+    h_kv(ta_s("d.tabs_order"), h_join(&order, ta_s(",")));
+    h_kvi(ta_s("d.closed_len"), len((*st.tabs).closed));
+    h_kvi(ta_s("d.queued_len"), len((*st.lists_c).queued));
+}
+
+fn h_sopt_i(o: &Option<i64>) -> Str {
+    return match o {
+        Some(v) => { ta_int_to_str(v) },
+        None => { ta_s("-") }
+    };
+}
+
+fn h_s7_step(g: &TaGlobals, st: &TaState, tag: Str, now: f64, ev: TaEvent) {
+    let cell: TaActionCell = TaActionCell { action: TaAction::TaContinue };
+    ta_step_term_event(g, st, now, false, ev, &cell);
+    h_p(ta_cat(ta_s("step "), tag));
+    h_dump_action(cell.action);
+    h_s7_digest(g, st);
+}
+
+fn h_s7_fresh(g: &TaGlobals) -> TaState {
+    g.console_open = false;
+    g.debug_fps_enabled = false;
+    (*g.vecs).console_lines = Vec::new();
+    return h_setup(g);
+}
+
+fn h_s7_session(g: &TaGlobals) -> TaState {
+    let st: TaState = h_s7_fresh(g);
+    h_s6_add_user(g, &st, ta_s("u1"), 1000, ta_s("hello there friend"));
+    h_s6_add_asst_stop(g, &st, ta_s("a1"), 2000, ta_s("hi back from the model"));
+    h_s6_add_user(g, &st, ta_s("u2"), 3000, ta_s("second prompt here"));
+    h_s6_add_asst_stop(g, &st, ta_s("a2"), 4000, ta_s("answer with a link https://example.com/path inside"));
+    return st;
+}
+
+fn h_s7_long_session(g: &TaGlobals) -> TaState {
+    let st: TaState = h_s7_fresh(g);
+    let i: i64 = 0;
+    while i < 12 {
+        h_s6_add_user(g, &st, ta_cat(ta_s("u"), ta_int_to_str(i)), 1000 + i * 1000, ta_cat(ta_s("prompt number "), ta_int_to_str(i)));
+        h_s6_add_asst_stop(g, &st, ta_cat(ta_s("a"), ta_int_to_str(i)), 1500 + i * 1000, ta_cat(ta_s("reply number "), ta_int_to_str(i)));
+        i = i + 1;
+    }
+    return st;
+}
+
+fn h_s7_resize_end(g: &TaGlobals) {
+    h_p(ta_s("case s7_resize_end"));
+    let st: TaState = h_s7_fresh(g);
+    h_s7_step(g, &st, ta_s("resize.40x10"), 1000.0, ta_resize_event(40, 10));
+    h_s7_step(g, &st, ta_s("resize.clamp"), 1000.0, ta_resize_event(1, 1));
+    h_s7_step(g, &st, ta_s("resize.back"), 1000.0, ta_resize_event(80, 24));
+    (*st.scalars).terminal_active = true;
+    h_s7_step(g, &st, ta_s("resize.term"), 1000.0, ta_resize_event(100, 30));
+    (*st.scalars).terminal_active = false;
+    h_s7_step(g, &st, ta_s("end"), 1000.0, ta_end_event());
+}
+
+fn h_s7_hover_stale(g: &TaGlobals, st: &TaState) {
+    (*st.scalars).mouse_press = Some(TaMousePress { x: 10, y: 5 });
+    (*st.scalars).text_selecting = true;
+    (*st.scalars).text_selection = Some(TaSelection { ax: 5, ay: 3, bx: 9, by: 3 });
+    h_s7_step(g, st, ta_s("hover.stale"), 1000.0, ta_hover_event(40, 5));
+}
+
+fn h_s7_hover_toast(g: &TaGlobals) {
+    let st2: TaState = h_s7_fresh(g);
+    ta_show_toast(g, &st2, true, 999.0, tsc_toast_make(None, 5000, Some(ta_s("open")), TscToastVariant::TscToastInfo, ta_s("hello toast")));
+    h_s7_step(g, &st2, ta_s("hover.toast"), 1000.0, ta_hover_event(70, 2));
+    h_s7_step(g, &st2, ta_s("hover.toast_off"), 1001.0, ta_hover_event(10, 10));
+}
+
+fn h_s7_hover(g: &TaGlobals) {
+    h_p(ta_s("case s7_hover"));
+    let st: TaState = h_s7_session(g);
+    h_s7_step(g, &st, ta_s("hover.transcript"), 1000.0, ta_hover_event(40, 5));
+    h_s7_step(g, &st, ta_s("hover.tab"), 1000.0, ta_hover_event(2, 2));
+    h_s7_hover_stale(g, &st);
+    h_s7_hover_toast(g);
+}
+
+fn h_s7_select(g: &TaGlobals) {
+    h_p(ta_s("case s7_select"));
+    let st: TaState = h_s7_session(g);
+    h_dump_lines(ta_s("sel.base"), ta_render_lines(g, &st, Some(false)));
+    h_s7_step(g, &st, ta_s("sel.press"), 1000.0, ta_mouse_event(1, 30, 3));
+    h_s7_step(g, &st, ta_s("sel.drag"), 1000.1, ta_mouse_event(0, 38, 3));
+    h_s7_step(g, &st, ta_s("sel.release"), 1000.2, ta_mouse_event(2, 38, 3));
+    h_s7_step(g, &st, ta_s("sel.press2"), 1001.0, ta_mouse_event(1, 30, 3));
+    h_s7_step(g, &st, ta_s("sel.release_click"), 1001.1, ta_mouse_event(2, 31, 3));
+    h_s7_step(g, &st, ta_s("sel.word_press"), 1002.0, ta_mouse_event(1, 32, 3));
+    h_s7_step(g, &st, ta_s("sel.word_press2"), 1002.2, ta_mouse_event(1, 32, 3));
+    h_s7_step(g, &st, ta_s("sel.word_drag"), 1002.3, ta_mouse_event(0, 45, 3));
+    h_s7_step(g, &st, ta_s("sel.word_release"), 1002.4, ta_mouse_event(2, 45, 3));
+    h_s7_step(g, &st, ta_s("sel.line_press"), 1003.0, ta_mouse_event(1, 32, 3));
+    h_s7_step(g, &st, ta_s("sel.line_press2"), 1003.2, ta_mouse_event(1, 32, 3));
+    h_s7_step(g, &st, ta_s("sel.line_press3"), 1003.4, ta_mouse_event(1, 32, 3));
+    h_s7_step(g, &st, ta_s("sel.line_release"), 1003.5, ta_mouse_event(2, 32, 3));
+    h_s7_step(g, &st, ta_s("sel.press_outside"), 1004.0, ta_mouse_event(1, 2, 10));
+    h_s7_step(g, &st, ta_s("sel.release_no_press"), 1005.0, ta_mouse_event(2, 40, 5));
+    h_s7_step(g, &st, ta_s("sel.drag_no_press"), 1005.1, ta_mouse_event(0, 40, 5));
+    h_s7_step(g, &st, ta_s("sel.autoscroll_press"), 1006.0, ta_mouse_event(1, 30, 10));
+    h_s7_step(g, &st, ta_s("sel.autoscroll_drag"), 1006.1, ta_mouse_event(0, 35, 23));
+    h_s7_step(g, &st, ta_s("sel.autoscroll_release"), 1006.2, ta_mouse_event(2, 35, 23));
+}
+
+fn h_s7_scrollbar(g: &TaGlobals) {
+    h_p(ta_s("case s7_scrollbar"));
+    let st: TaState = h_s7_long_session(g);
+    (*st.screens).session_scrollbar = true;
+    (*st.scalars).transcript_offset = Some(0);
+    h_dump_lines(ta_s("sb.base"), ta_render_lines(g, &st, Some(false)));
+    let layout: TaLayout = ta_layout(&st);
+    let track_x: i64 = layout.tabs_width + layout.content_width - 1;
+    h_s7_step(g, &st, ta_s("sb.press_track"), 1000.0, ta_mouse_event(1, track_x, 10));
+    h_s7_step(g, &st, ta_s("sb.drag"), 1000.1, ta_mouse_event(0, track_x, 15));
+    h_s7_step(g, &st, ta_s("sb.release"), 1000.2, ta_mouse_event(2, track_x, 15));
+    h_s7_step(g, &st, ta_s("sb.press_thumb"), 1001.0, ta_mouse_event(1, track_x, 16));
+    h_s7_step(g, &st, ta_s("sb.drag_top"), 1001.1, ta_mouse_event(0, track_x, 0));
+    h_s7_step(g, &st, ta_s("sb.release2"), 1001.2, ta_mouse_event(2, track_x, 0));
+    h_s7_step(g, &st, ta_s("sb.wheel_down"), 1002.0, ta_mouse_event(4, 40, 5));
+    h_s7_step(g, &st, ta_s("sb.wheel_up"), 1003.0, ta_mouse_event(3, 40, 5));
+}
+
+fn h_s7_tabs_setup(st: &TaState) {
+    (*st.tabs).tabs = Vec::new();
+    (*st.tabs).tabs.push(tsb_make_tab(Some(ta_s("First")), ta_s("ses_aaa")));
+    (*st.tabs).tabs.push(tsb_make_tab(Some(ta_s("Second")), ta_s("ses_b")));
+    (*st.tabs).tabs.push(tsb_make_tab(Some(ta_s("Third")), ta_s("ses_c")));
+    (*st.tabs).active = ta_s("ses_aaa");
+}
+
+fn h_s7_tabs_drag(g: &TaGlobals, st: &TaState) {
+    h_s7_step(g, st, ta_s("tabs.press_b"), 1000.0, ta_mouse_event(1, 3, 4));
+    h_s7_step(g, st, ta_s("tabs.release_b"), 1000.1, ta_mouse_event(2, 3, 4));
+    h_s7_step(g, st, ta_s("tabs.press_c"), 1001.0, ta_mouse_event(1, 3, 7));
+    h_s7_step(g, st, ta_s("tabs.drag_top"), 1001.1, ta_mouse_event(0, 3, 1));
+    h_s7_step(g, st, ta_s("tabs.release_drag"), 1001.2, ta_mouse_event(2, 3, 1));
+    h_s7_step(g, st, ta_s("tabs.hover_a"), 1002.0, ta_mouse_event(0, 3, 1));
+    let layout: TaLayout = ta_layout(st);
+    h_s7_step(g, st, ta_s("tabs.press_close"), 1003.0, ta_mouse_event(1, layout.tabs_width - 2, 1));
+    h_s7_step(g, st, ta_s("tabs.release_close"), 1003.1, ta_mouse_event(2, layout.tabs_width - 2, 1));
+}
+
+fn h_s7_tabs_menu(g: &TaGlobals, st: &TaState) {
+    h_s7_step(g, st, ta_s("tabs.right_menu"), 1004.0, ta_mouse_event(5, 3, 4));
+    h_s7_step(g, st, ta_s("tabs.menu_drag"), 1004.1, ta_mouse_event(0, 5, 6));
+    h_s7_step(g, st, ta_s("tabs.menu_release_out"), 1004.2, ta_mouse_event(2, 60, 20));
+    h_s7_step(g, st, ta_s("tabs.right_menu2"), 1005.0, ta_mouse_event(5, 3, 4));
+    h_s7_step(g, st, ta_s("tabs.menu_rename"), 1005.1, ta_mouse_event(2, 5, 6));
+    h_s7_step(g, st, ta_s("tabs.right_menu3"), 1006.0, ta_mouse_event(5, 3, 4));
+    h_s7_step(g, st, ta_s("tabs.menu_copy"), 1006.1, ta_mouse_event(2, 5, 7));
+    h_s7_step(g, st, ta_s("tabs.right_menu4"), 1007.0, ta_mouse_event(5, 3, 4));
+    h_s7_step(g, st, ta_s("tabs.menu_close_tab"), 1007.1, ta_mouse_event(2, 5, 8));
+    h_s7_step(g, st, ta_s("tabs.right_closed"), 1008.0, ta_mouse_event(5, 3, 10));
+}
+
+fn h_s7_tabs(g: &TaGlobals) {
+    h_p(ta_s("case s7_tabs"));
+    let st: TaState = h_s7_fresh(g);
+    h_s7_tabs_setup(&st);
+    h_dump_lines(ta_s("tabs.base"), ta_render_lines(g, &st, Some(false)));
+    h_s7_tabs_drag(g, &st);
+    h_s7_tabs_menu(g, &st);
+}
+
+fn h_s7_th_setup(st: &TaState) {
+    (*st.tabs).tabs = Vec::new();
+    (*st.tabs).tabs.push(tsb_make_tab(Some(ta_s("First")), ta_s("ses_aaa")));
+    (*st.tabs).tabs.push(tsb_make_tab(Some(ta_s("Second")), ta_s("ses_b")));
+    (*st.tabs).active = ta_s("ses_aaa");
+}
+
+fn h_s7_th_steps(g: &TaGlobals, st: &TaState, close_x: i64) {
+    h_s7_step(g, st, ta_s("th.press_b"), 1000.0, ta_mouse_event(1, 12, 0));
+    h_s7_step(g, st, ta_s("th.release_b"), 1000.1, ta_mouse_event(2, 12, 0));
+    h_s7_step(g, st, ta_s("th.hover"), 1001.0, ta_mouse_event(0, 3, 0));
+    h_s7_step(g, st, ta_s("th.press_close_a"), 1002.0, ta_mouse_event(1, close_x, 0));
+    h_s7_step(g, st, ta_s("th.release_close_a"), 1002.1, ta_mouse_event(2, close_x, 0));
+    h_s7_step(g, st, ta_s("th.press_plus"), 1003.0, ta_mouse_event(1, 30, 0));
+    h_s7_step(g, st, ta_s("th.release_plus"), 1003.1, ta_mouse_event(2, 30, 0));
+}
+
+fn h_s7_tabs_horizontal(g: &TaGlobals) {
+    h_p(ta_s("case s7_tabs_horizontal"));
+    let st: TaState = h_s6_setup_size(g, 40, 12);
+    h_s7_th_setup(&st);
+    h_dump_lines(ta_s("th.base"), ta_render_lines(g, &st, Some(false)));
+    let hit: TsbTabHit = tsb_tab_at_horizontal(40, &(*st.tabs), 10);
+    h_kvi(ta_s("th.hit_has"), h_b01(hit.has));
+    h_kvi(ta_s("th.hit_close"), hit.close_x);
+    h_s7_th_steps(g, &st, hit.close_x);
+}
+
+fn h_s7_permission(g: &TaGlobals) {
+    h_p(ta_s("case s7_permission"));
+    let st: TaState = h_s7_session(g);
+    h_s7_perm_setup(g, &st);
+    h_dump_lines(ta_s("perm.base"), ta_render_lines(g, &st, Some(false)));
+    h_s7_step(g, &st, ta_s("perm.drag"), 1000.0, ta_mouse_event(0, 30, 21));
+    h_s7_step(g, &st, ta_s("perm.press"), 1000.1, ta_mouse_event(1, 30, 21));
+    h_s7_step(g, &st, ta_s("perm.release"), 1000.2, ta_mouse_event(2, 30, 21));
+    h_s7_perm_reject(g, &st);
+}
+
+fn h_s7_perm_reject(g: &TaGlobals, st: &TaState) {
+    h_s7_perm_setup(g, st);
+    h_s7_step(g, st, ta_s("perm.drag_reject"), 1001.0, ta_mouse_event(0, 45, 21));
+    h_s7_step(g, st, ta_s("perm.press2"), 1001.1, ta_mouse_event(1, 45, 21));
+    h_s7_step(g, st, ta_s("perm.release_reject"), 1001.2, ta_mouse_event(2, 45, 21));
+}
+
+fn h_s7_perm_setup(g: &TaGlobals, st: &TaState) {
+    let li: i64 = ta_live_idx(st);
+    let request: TlPermRequest = TlPermRequest {
+        id: ta_s("req1"), session_id: ta_s("ses_aaa"), action: ta_s("bash"),
+        resources: Vec::new(), save: None, metadata: Vec::new(),
+        metadata_json_idx: 0 - 1, tool_input_idx: 0 - 1, files_idx: 0 - 1,
+    };
+    let footer: TlPermFooter = tl_permission_create(&request);
+    (*st.wb).states[li].permission = Some(TlPermission { request: request, footer: footer, expanded: false });
+    (*st.wb).states[li].phase = 1;
+    (*st.scalars).permission_owner = Some(ta_s("ses_aaa"));
+}
+
+fn h_s7_panels_rename(g: &TaGlobals, st: &TaState) {
+    (*st.scalars).rename_text = ta_s("New name");
+    (*st.scalars).rename_cursor = 8;
+    ta_open_panel(st, TaPanelKind::TaRename);
+    h_dump_lines(ta_s("ren.base"), ta_render_lines(g, st, Some(false)));
+    let lay: TpPromptLayout = tp_prompt_layout(80, 24, false);
+    h_s7_step(g, st, ta_s("ren.button"), 1000.0, ta_mouse_event(2, lay.button_x + 1, lay.button_y));
+    ta_open_panel(st, TaPanelKind::TaRename);
+    h_s7_step(g, st, ta_s("ren.backdrop"), 1001.0, ta_mouse_event(2, 1, 1));
+    (*st.scalars).rename_text = ta_s("   ");
+    ta_open_panel(st, TaPanelKind::TaRename);
+    h_s7_step(g, st, ta_s("ren.empty_button"), 1002.0, ta_mouse_event(2, lay.button_x + 1, lay.button_y));
+    h_s7_step(g, st, ta_s("ren.esc_label"), 1003.0, ta_mouse_event(2, lay.box_x + lay.box_width - 4, lay.box_y + 1));
+}
+
+fn h_s7_panels_go(g: &TaGlobals, st: &TaState) {
+    ta_open_panel(st, TaPanelKind::TaGoUpsell);
+    h_dump_lines(ta_s("go.base"), ta_render_lines(g, st, Some(false)));
+    h_s7_step(g, st, ta_s("go.drag_sub"), 1004.0, ta_mouse_event(0, 45, 15));
+    h_s7_step(g, st, ta_s("go.press_sub"), 1004.1, ta_mouse_event(1, 45, 15));
+    h_s7_step(g, st, ta_s("go.release_sub"), 1004.2, ta_mouse_event(2, 45, 15));
+}
+
+fn h_s7_panels_btw(g: &TaGlobals, st: &TaState) {
+    ta_open_panel(st, TaPanelKind::TaBtw);
+    (*st.scalars).btw_answer = ta_s("line one\nline two\nline three\nline four\nline five\nline six\nline seven\nline eight\nline nine\nline ten\nline eleven\nline twelve\nline thirteen\nline fourteen\nline fifteen\nline sixteen\nline seventeen\nline eighteen\nline nineteen\nline twenty");
+    ta_open_panel(st, TaPanelKind::TaBtw);
+    h_s7_step(g, st, ta_s("btw.wheel"), 1005.0, ta_mouse_event(4, 40, 10));
+    h_s7_step(g, st, ta_s("btw.wheel_up"), 1006.0, ta_mouse_event(3, 40, 10));
+    h_s7_step(g, st, ta_s("btw.backdrop"), 1007.0, ta_mouse_event(2, 1, 1));
+    ta_open_panel(st, TaPanelKind::TaHelp);
+    h_s7_step(g, st, ta_s("help.backdrop"), 1008.0, ta_mouse_event(2, 1, 1));
+    ta_open_panel(st, TaPanelKind::TaHelp);
+    h_s7_step(g, st, ta_s("help.inside"), 1009.0, ta_mouse_event(2, 40, 10));
+}
+
+fn h_s7_panels(g: &TaGlobals) {
+    h_p(ta_s("case s7_panels"));
+    let st: TaState = h_s7_session(g);
+    h_s7_panels_rename(g, &st);
+    h_s7_panels_go(g, &st);
+    h_s7_panels_btw(g, &st);
+}
+
+fn h_s7_dialog(g: &TaGlobals) {
+    h_p(ta_s("case s7_dialog"));
+    let st: TaState = h_s7_session(g);
+    ta_open_dialog(g, &st, TaDialogKind::TaModels);
+    h_dump_lines(ta_s("dlg.base"), ta_render_lines(g, &st, Some(false)));
+    h_s7_step(g, &st, ta_s("dlg.drag"), 1000.0, ta_mouse_event(0, 40, 12));
+    h_s7_step(g, &st, ta_s("dlg.wheel"), 1001.0, ta_mouse_event(4, 40, 12));
+    h_s7_step(g, &st, ta_s("dlg.press_item"), 1002.0, ta_mouse_event(1, 40, 12));
+    h_s7_step(g, &st, ta_s("dlg.release_item"), 1002.1, ta_mouse_event(2, 40, 12));
+    h_s7_dialog_b(g, &st);
+}
+
+fn h_s7_dialog_b(g: &TaGlobals, st: &TaState) {
+    ta_open_dialog(g, st, TaDialogKind::TaModels);
+    h_s7_step(g, st, ta_s("dlg.backdrop"), 1003.0, ta_mouse_event(2, 1, 1));
+    ta_open_dialog(g, st, TaDialogKind::TaModels);
+    h_s7_step(g, st, ta_s("dlg.footer_drag"), 1004.0, ta_mouse_event(0, 30, 20));
+}
+
+fn h_s7_none_wheel(g: &TaGlobals) {
+    let st: TaState = h_s7_long_session(g);
+    (*st.scalars).transcript_offset = Some(0);
+    h_s7_step(g, &st, ta_s("none.wheel_down"), 1000.0, ta_mouse_event(4, 40, 5));
+    h_s7_step(g, &st, ta_s("none.wheel_down2"), 1001.0, ta_mouse_event(4, 40, 5));
+    h_s7_step(g, &st, ta_s("none.wheel_up"), 1002.0, ta_mouse_event(3, 40, 5));
+}
+
+fn h_s7_none_link(g: &TaGlobals) {
+    let st2: TaState = h_s7_session(g);
+    h_dump_lines(ta_s("none.base"), ta_render_lines(g, &st2, Some(false)));
+    h_s7_step(g, &st2, ta_s("none.link_press"), 1000.0, ta_mouse_event(1, 40, 11));
+    h_s7_step(g, &st2, ta_s("none.link_release"), 1000.1, ta_mouse_event(2, 40, 11));
+    let lines: Vec<Str> = ta_render_lines(g, &st2, Some(false));
+    let copy_x: i64 = 0 - 1;
+    let copy_y: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(lines) {
+        let at: i64 = ta_contains_at(ta_str_copy(lines[i]), ta_ev_utf8(10697), 0);
+        if at >= 0 { copy_y = i; copy_x = tu_text_width(ta_sub(lines[i], 0, at)); };
+        i = i + 1;
+    }
+    h_kvi(ta_s("none.copy_x"), copy_x);
+    h_kvi(ta_s("none.copy_y"), copy_y);
+    h_s7_step(g, &st2, ta_s("none.copy_press"), 1001.0, ta_mouse_event(1, copy_x, copy_y));
+    h_s7_step(g, &st2, ta_s("none.copy_release"), 1001.1, ta_mouse_event(2, copy_x, copy_y));
+}
+
+fn h_s7_none_toast(g: &TaGlobals) {
+    let st3: TaState = h_s7_fresh(g);
+    ta_show_toast(g, &st3, true, 999.0, tsc_toast_make(None, 5000, Some(ta_s("open")), TscToastVariant::TscToastInfo, ta_s("toast msg")));
+    h_s7_step(g, &st3, ta_s("none.toast_press"), 1000.0, ta_mouse_event(1, 70, 2));
+    h_s7_step(g, &st3, ta_s("none.toast_release"), 1000.1, ta_mouse_event(2, 70, 2));
+    h_s7_step(g, &st3, ta_s("none.toast_drag_out"), 1001.0, ta_mouse_event(0, 10, 10));
+}
+
+fn h_s7_none(g: &TaGlobals) {
+    h_p(ta_s("case s7_none"));
+    h_s7_none_wheel(g);
+    h_s7_none_link(g);
+    h_s7_none_toast(g);
+}
+
+fn h_s7_sidebar(g: &TaGlobals) {
+    h_p(ta_s("case s7_sidebar"));
+    let st: TaState = h_s7_session(g);
+    h_s7_step(g, &st, ta_s("sb2.resize"), 999.0, ta_resize_event(160, 40));
+    h_s6_sidebar_setup(&st);
+    (*st.lists_a).mcp_servers.push(TgMcpServer { name: ta_s("alpha"), status: ta_s("connected"), error: None, integration_id: None });
+    (*st.lists_a).mcp_servers.push(TgMcpServer { name: ta_s("beta"), status: ta_s("failed"), error: Some(ta_s("down")), integration_id: None });
+    (*st.lists_a).mcp_servers.push(TgMcpServer { name: ta_s("gamma"), status: ta_s("connected"), error: None, integration_id: None });
+    (*st.lists_a).mcp_servers.push(TgMcpServer { name: ta_s("delta"), status: ta_s("connected"), error: None, integration_id: None });
+    h_dump_lines(ta_s("sb2.base"), ta_render_lines(g, &st, Some(false)));
+    h_s7_sidebar_steps(g, &st);
+}
+
+fn h_s7_sidebar_steps(g: &TaGlobals, st: &TaState) {
+    let layout: TaLayout = ta_layout(st);
+    let sx: i64 = layout.tabs_width + layout.content_width;
+    h_s7_step(g, st, ta_s("sb2.wheel"), 1000.0, ta_mouse_event(4, sx + 5, 10));
+    h_s7_step(g, st, ta_s("sb2.mcp_header_press"), 1001.0, ta_mouse_event(1, sx + 5, 12));
+    h_s7_step(g, st, ta_s("sb2.mcp_header_release"), 1001.1, ta_mouse_event(2, sx + 5, 12));
+    h_s7_step(g, st, ta_s("sb2.mcp_row_press"), 1002.0, ta_mouse_event(1, sx + 5, 13));
+    h_s7_step(g, st, ta_s("sb2.mcp_row_release"), 1002.1, ta_mouse_event(2, sx + 5, 13));
+    let lines: Vec<Str> = ta_render_lines(g, st, Some(false));
+    let gs_y: i64 = ta_find_row_contains(&lines, ta_s("Getting started"));
+    h_kvi(ta_s("sb2.gs_y"), gs_y);
+    h_s7_step(g, st, ta_s("sb2.dismiss_press"), 1003.0, ta_mouse_event(1, sx + layout.sidebar_width - 2, gs_y));
+    h_s7_step(g, st, ta_s("sb2.dismiss_release"), 1003.1, ta_mouse_event(2, sx + layout.sidebar_width - 2, gs_y));
+}
+
+fn h_s7_misc_goal(g: &TaGlobals) {
+    let st: TaState = h_s7_session(g);
+    (*st.wa).sessions[ta_session_idx(&st)].location_ws = Some(ta_s("ws1"));
+    (*st.scalars).goal_view = Some(TscGoalView { goal_objective: ta_s("Ship it"), goal_status: TscGoalStatus::TscGoalActive, goal_reason: None });
+    h_dump_lines(ta_s("misc.goal_base"), ta_render_lines(g, &st, Some(false)));
+    let lines: Vec<Str> = ta_render_lines(g, &st, Some(false));
+    let goal_y: i64 = ta_find_row_contains(&lines, ta_cat(ta_ev_utf8(9678), ta_s(" goal")));
+    h_kvi(ta_s("misc.goal_y"), goal_y);
+    h_s7_step(g, &st, ta_s("misc.goal_press"), 1000.0, ta_mouse_event(1, 30, goal_y));
+    h_s7_step(g, &st, ta_s("misc.goal_release"), 1000.1, ta_mouse_event(2, 30, goal_y));
+}
+
+fn h_s7_misc_steer(g: &TaGlobals) {
+    let st2: TaState = h_s7_session(g);
+    (*st2.lists_c).queued.push(TaPendingPrompt { pending_session_id: ta_s("ses_aaa"), pending_id: ta_s("p1"), pending_text: ta_s("pending steer text"), pending_files: Vec::new(), pending_mentions: Vec::new(), pending_delivery: TaDelivery::TaSteer, pending_admitted_at: 0 });
+    h_dump_lines(ta_s("misc.steer_base"), ta_render_lines(g, &st2, Some(false)));
+    let lines2: Vec<Str> = ta_render_lines(g, &st2, Some(false));
+    let steer_y: i64 = ta_find_row_contains(&lines2, ta_s("pending steer text"));
+    h_kvi(ta_s("misc.steer_y"), steer_y);
+    h_s7_step(g, &st2, ta_s("misc.steer_press"), 1001.0, ta_mouse_event(1, 30, steer_y));
+    h_s7_step(g, &st2, ta_s("misc.steer_release"), 1001.1, ta_mouse_event(2, 30, steer_y));
+}
+
+fn h_s7_misc_update(g: &TaGlobals) {
+    let st3: TaState = h_s7_fresh(g);
+    (*st3.tabs).tabs[0].draft = true;
+    (*st3.screens).update_state = TscUpdateState::TscUpdateAvailableVersion(ta_s("2.0.0"));
+    h_dump_lines(ta_s("misc.upd_base"), ta_render_lines(g, &st3, Some(false)));
+    let lines3: Vec<Str> = ta_render_lines(g, &st3, Some(false));
+    let upd_y: i64 = ta_find_row_contains(&lines3, ta_s("/update to install v2.0.0"));
+    h_kvi(ta_s("misc.upd_y"), upd_y);
+    h_s7_step(g, &st3, ta_s("misc.upd_press"), 1002.0, ta_mouse_event(1, 40, upd_y));
+    h_s7_step(g, &st3, ta_s("misc.upd_release"), 1002.1, ta_mouse_event(2, 40, upd_y));
+}
+
+fn h_s7_misc_inst(g: &TaGlobals) {
+    let st4: TaState = h_s7_fresh(g);
+    (*st4.tabs).tabs[0].draft = true;
+    (*st4.screens).update_state = TscUpdateState::TscUpdateInstalledVersion(ta_s("2.0.0"));
+    let lines4: Vec<Str> = ta_render_lines(g, &st4, Some(false));
+    let inst_y: i64 = ta_find_row_contains(&lines4, ta_s("/exit restart to use v2.0.0"));
+    h_s7_step(g, &st4, ta_s("misc.inst_press"), 1003.0, ta_mouse_event(1, 40, inst_y));
+    h_s7_step(g, &st4, ta_s("misc.inst_release"), 1003.1, ta_mouse_event(2, 40, inst_y));
+}
+
+fn h_s7_misc(g: &TaGlobals) {
+    h_p(ta_s("case s7_misc"));
+    h_s7_misc_goal(g);
+    h_s7_misc_steer(g);
+    h_s7_misc_update(g);
+    h_s7_misc_inst(g);
+}
+
+fn h_s7_cases(g: &TaGlobals) {
+    h_s7_resize_end(g);
+    h_s7_hover(g);
+    h_s7_select(g);
+    h_s7_scrollbar(g);
+    h_s7_tabs(g);
+    h_s7_tabs_horizontal(g);
+    h_s7_permission(g);
+    h_s7_panels(g);
+    h_s7_dialog(g);
+    h_s7_none(g);
+    h_s7_sidebar(g);
+    h_s7_misc(g);
+}
+
 fn h_s6_cases(g: &TaGlobals, st: &TaState) {
     g.console_open = false;
     g.debug_fps_enabled = false;
@@ -2490,6 +3040,7 @@ fn main() {
     h_s5b_cases(&g, &st);
     h_s5c_cases(&g, &st);
     h_s6_cases(&g, &st);
+    h_s7_cases(&g);
 }
 
 fn h_setup(g: &TaGlobals) -> TaState {
@@ -3613,6 +4164,15 @@ fn h_case_s2c(g: &TaGlobals, st: &TaState) {
 }
 
 
+
+fn h_perm_decision(d: MsPermDecision) -> Str {
+    return match d {
+        MsPermDecision::Once => { ta_s("once") },
+        MsPermDecision::Always => { ta_s("always") },
+        MsPermDecision::Reject => { ta_s("reject") }
+    };
+}
+
 fn h_dump_action(act: TaAction) {
     match act {
         TaAction::TaModelSelected(v) => { h_kv(ta_s("action model_selected"), v); },
@@ -3654,6 +4214,19 @@ fn h_dump_action(act: TaAction) {
         TaAction::TaWorkspaceSelected(sel) => {
             h_p(ta_cat3(ta_s("action workspace "), h_esc(sel.directory), ta_cat(ta_s(" "), ta_int_to_str(h_b01(sel.subdirectory)))));
         },
+        TaAction::TaPermissionReply(r) => { h_p(ta_cat3(ta_s("action permission_reply "), r.request_id, ta_cat(ta_s(" "), h_perm_decision(r.decision)))); },
+        TaAction::TaOpenUrl(u) => { h_kv(ta_s("action open_url"), u); },
+        TaAction::TaToastAction(l) => { h_kv(ta_s("action toast_action"), l); },
+        TaAction::TaSidebarMcpOpenChanged(open) => { h_p(ta_cat(ta_s("action sidebar_mcp "), ta_int_to_str(h_b01(open)))); },
+        TaAction::TaSidebarTodoOpenChanged(open) => { h_p(ta_cat(ta_s("action sidebar_todo "), ta_int_to_str(h_b01(open)))); },
+        TaAction::TaOnboardingDismiss => { h_p(ta_s("action onboarding_dismiss")); },
+        TaAction::TaWorkspaceChangesChoice(c) => { h_kv(ta_s("action ws_choice"), c); },
+        TaAction::TaWorkspaceChangesCancel => { h_p(ta_s("action ws_cancel")); },
+        TaAction::TaExportConfirm(opts, action) => { h_kv(ta_s("action export_confirm"), action); },
+        TaAction::TaGoConnectCancel => { h_p(ta_s("action go_connect_cancel")); },
+        TaAction::TaExportResultClose => { h_p(ta_s("action export_result_close")); },
+        TaAction::TaGoUpsellAction(a) => { h_kv(ta_s("action go_upsell"), a); },
+        TaAction::TaDebugCopy(t) => { h_kv(ta_s("action debug_copy"), t); },
         _ => { h_p(ta_s("action other")); }
     }
 }

@@ -37,33 +37,42 @@ TZ=UTC0 timeout 120 "$WORK/oracle" > "$EV/oracle.txt" 2> "$EV/oracle_err.log" \
   || { echo "ORACLE RUN FAILED"; tail -8 "$EV/oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EV/oracle.txt")"
 
-# ---- sla native (whole) ----
-step "dump-sa"
-timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tui_app_harness.sla" > "$WORK/unit.sa" 2> "$EV/dump.err" \
-  || { echo "DUMP FAILED"; tail -8 "$EV/dump.err"; exit 1; }
-step "build-asm whole"
-timeout 120 "$SA" build-asm "$WORK/unit.sa" -o "$WORK/unit.s" 2> "$EV/build.err" \
-  || { echo "BUILD FAILED"; tail -8 "$EV/build.err"; exit 1; }
-sed -i 's/\.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 1610612736/' "$WORK/unit.s"
-sed -i 's/cmp rdx, 268435456/cmp rdx, 1610612736/g' "$WORK/unit.s"
-# heap 512MB via .equ patch below: 2GB .bss breaks PC32 relocations in chunked link; S6 renders need >256MB arena
-# 217MB unit.s OOMs GNU as in this VM: split at function-label
-# boundaries, assemble chunks, link together (semantics unchanged).
-step "split asm"
-rm -rf "$WORK/chunks"; mkdir -p "$WORK/chunks"
-python3 "$CRATE/tests/split_asm.py" "$WORK/unit.s" "$WORK/chunks" 16 > "$EV/split.log" 2>&1 \
-  || { echo "SPLIT FAILED"; tail -8 "$EV/split.log"; exit 1; }
-OBJS=""
-for cs in "$WORK"/chunks/chunk*.s; do
-  co="${cs%.s}.o"
-  timeout 120 as --reduce-memory-overheads -o "$co" "$cs" 2> "$EV/as.err" \
-    || { echo "AS FAILED $cs"; tail -8 "$EV/as.err"; exit 1; }
-  OBJS="$OBJS $co"
-done
-ld -o "$WORK/unit.bin" $OBJS || { echo "LINK FAILED"; exit 1; }
-step "native run"
-(ulimit -s unlimited; timeout 120 "$WORK/unit.bin" > "$EV/sla.txt" 2> "$EV/run.err") \
-  || { echo "RUN FAILED"; tail -8 "$EV/run.err"; exit 1; }
+# ---- sla native (whole, two segments: SA arena is cumulative, so
+# S1-S6 and S7 run as separate binaries and outputs concatenate) ----
+build_segment() {
+  seg="$1"; harness="$2"; out="$3"
+  step "dump-sa $seg"
+  timeout 120 "$TEST_SLA" --dump-sa "$harness" > "$WORK/unit_$seg.sa" 2> "$EV/dump_$seg.err" \
+    || { echo "DUMP FAILED $seg"; tail -8 "$EV/dump_$seg.err"; exit 1; }
+  step "build-asm $seg"
+  timeout 120 "$SA" build-asm "$WORK/unit_$seg.sa" -o "$WORK/unit_$seg.s" 2> "$EV/build_$seg.err" \
+    || { echo "BUILD FAILED $seg"; tail -8 "$EV/build_$seg.err"; exit 1; }
+  sed -i 's/\.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 1610612736/' "$WORK/unit_$seg.s"
+  sed -i 's/cmp rdx, 268435456/cmp rdx, 1610612736/g' "$WORK/unit_$seg.s"
+  step "split asm $seg"
+  rm -rf "$WORK/chunks_$seg"; mkdir -p "$WORK/chunks_$seg"
+  python3 "$CRATE/tests/split_asm.py" "$WORK/unit_$seg.s" "$WORK/chunks_$seg" 16 > "$EV/split_$seg.log" 2>&1 \
+    || { echo "SPLIT FAILED $seg"; tail -8 "$EV/split_$seg.log"; exit 1; }
+  OBJS=""
+  for cs in "$WORK"/chunks_$seg/chunk*.s; do
+    co="${cs%.s}.o"
+    timeout 120 as --reduce-memory-overheads -o "$co" "$cs" 2> "$EV/as_$seg.err" \
+      || { echo "AS FAILED $cs"; tail -8 "$EV/as_$seg.err"; exit 1; }
+    OBJS="$OBJS $co"
+  done
+  ld -o "$WORK/unit_$seg.bin" $OBJS || { echo "LINK FAILED $seg"; exit 1; }
+  step "native run $seg"
+  (ulimit -s unlimited; timeout 120 "$WORK/unit_$seg.bin" > "$out" 2> "$EV/run_$seg.err") \
+    || { echo "RUN FAILED $seg"; tail -8 "$EV/run_$seg.err"; exit 1; }
+}
+python3 "$EV/segment_harness.py" "$CRATE/tests/tui_app_harness.sla" "$CRATE/tests" \
+  || { echo "SEGMENT GEN FAILED"; exit 1; }
+build_segment a "$CRATE/tests/harness_a.sla" "$EV/sla_a.txt"
+build_segment b1 "$CRATE/tests/harness_b1.sla" "$EV/sla_b1.txt"
+build_segment b2 "$CRATE/tests/harness_b2.sla" "$EV/sla_b2.txt"
+build_segment b3 "$CRATE/tests/harness_b3.sla" "$EV/sla_b3.txt"
+cat "$EV/sla_a.txt" "$EV/sla_b1.txt" "$EV/sla_b2.txt" "$EV/sla_b3.txt" > "$EV/sla.txt"
+rm -f "$CRATE/tests/harness_a.sla" "$CRATE/tests/harness_b1.sla" "$CRATE/tests/harness_b2.sla" "$CRATE/tests/harness_b3.sla"
 step "sla lines: $(wc -l < "$EV/sla.txt")"
 if diff -u "$EV/oracle.txt" "$EV/sla.txt" > "$EV/diff.txt"; then
   echo "PASS tui_app whole-mode differential: $(wc -l < "$EV/oracle.txt") lines, 0 diff" | tee "$EV/verdict.txt"

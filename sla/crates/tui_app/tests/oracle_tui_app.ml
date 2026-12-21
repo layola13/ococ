@@ -935,6 +935,21 @@ let () =
          | Worktree.Directory { directory; subdirectory } ->
              p "action workspace %s %d" (esc directory) (b01 subdirectory)
          | _ -> p "action workspace other")
+    | Tui_app.Permission_reply r ->
+        p "action permission_reply %s %s" r.Mini_service.request_id
+          (match r.Mini_service.decision with Permission.Once -> "once" | Permission.Always -> "always" | Permission.Reject -> "reject")
+    | Tui_app.Open_url u -> p "action open_url %s" u
+    | Tui_app.Toast_action l -> p "action toast_action %s" l
+    | Tui_app.Sidebar_mcp_open_changed open_ -> p "action sidebar_mcp %d" (b01 open_)
+    | Tui_app.Sidebar_todo_open_changed open_ -> p "action sidebar_todo %d" (b01 open_)
+    | Tui_app.Onboarding_dismiss -> p "action onboarding_dismiss"
+    | Tui_app.Workspace_changes_choice c -> p "action ws_choice %s" c
+    | Tui_app.Workspace_changes_cancel -> p "action ws_cancel"
+    | Tui_app.Export_confirm (_, a) -> p "action export_confirm %s" a
+    | Tui_app.Go_connect_cancel -> p "action go_connect_cancel"
+    | Tui_app.Export_result_close -> p "action export_result_close"
+    | Tui_app.Go_upsell_action a -> p "action go_upsell %s" a
+    | Tui_app.Debug_copy t -> p "action debug_copy %s" t
     | _ -> p "action other"
   in
   let dump_connect st =
@@ -4338,3 +4353,690 @@ sub";
         in
         p "tabstat %s %d %d" tab.session_id (b01 tab.busy) att)
       s6_result.Tui_sidebar.tabs
+    ;
+    (* ---- S7: step_term_event mouse/hover/resize ---- *)
+    let s7_panel_tag = function
+      | Tui_app.Help -> 0 | Tui_app.Status -> 1 | Tui_app.Debug -> 2
+      | Tui_app.Usage -> 3 | Tui_app.Rename -> 4 | Tui_app.Mcp_detail -> 5
+      | Tui_app.Highlights -> 6 | Tui_app.Pair -> 7 | Tui_app.Update -> 8
+      | Tui_app.Image_preview -> 9 | Tui_app.Shell_output -> 10
+      | Tui_app.Error_details -> 11 | Tui_app.Usage_model -> 12
+      | Tui_app.Secret -> 13 | Tui_app.Go_upsell -> 14
+      | Tui_app.Go_upsell_connect -> 15 | Tui_app.Btw -> 16
+      | Tui_app.Btw_prompt -> 17 | Tui_app.Worktree_name -> 18
+      | Tui_app.Goal_panel -> 19 | Tui_app.Execute_panel -> 20
+      | Tui_app.Alert -> 21 | Tui_app.Export_options -> 22
+      | Tui_app.Export_result -> 23 | Tui_app.Workspace_changes -> 24
+      | Tui_app.Compact -> 25 | Tui_app.Diff -> 26 | Tui_app.Plugins -> 27
+      | Tui_app.Stats -> 28 | Tui_app.Terminal -> 29
+      | Tui_app.Open_new_worktree -> 30
+    in
+    let s7_dialog_tag = function
+      | Tui_app.Palette -> 0 | Tui_app.Models -> 1 | Tui_app.Agents -> 2
+      | Tui_app.Sessions -> 3 | Tui_app.Themes -> 4 | Tui_app.Connect -> 5
+      | Tui_app.Variants -> 6 | Tui_app.Mcps -> 7 | Tui_app.Skills -> 8
+      | Tui_app.Settings -> 9 | Tui_app.Open -> 10 | Tui_app.Workspaces -> 11
+      | Tui_app.Experiments -> 12 | Tui_app.Stash -> 13
+      | Tui_app.Usage_select -> 14 | Tui_app.Timeline -> 15 | Tui_app.Fork -> 16
+      | Tui_app.Message_actions -> 17 | Tui_app.Diff_source -> 18
+      | Tui_app.Diff_base -> 19 | Tui_app.Queued_prompts -> 20
+      | Tui_app.Pending_steer -> 21 | Tui_app.Plugin_dialog -> 22
+      | Tui_app.Plugins_list -> 23
+    in
+    let s7_connect_tag = function
+      | Tui_app.Connect_accounts _ -> 0 | Tui_app.Connect_methods _ -> 1
+      | Tui_app.Connect_key _ -> 2 | Tui_app.Connect_oauth _ -> 3
+      | Tui_app.Connect_oauth_code _ -> 4 | Tui_app.Connect_oauth_paste _ -> 5
+      | Tui_app.Connect_command _ -> 6 | Tui_app.Connect_rename_account _ -> 7
+      | Tui_app.Connect_form _ -> 8
+    in
+    let s7_pair = function
+      | Some (x, y) -> Printf.sprintf "%d,%d" x y
+      | None -> "-"
+    in
+    let s7_sel = function
+      | Some ((ax, ay), (bx, by)) -> Printf.sprintf "%d,%d-%d,%d" ax ay bx by
+      | None -> "-"
+    in
+    let s7_digest st =
+      let live = st.Tui_app.live in
+      p "d.w %d" (Tui_app.width st);
+      p "d.h %d" (Tui_app.height st);
+      p "d.mouse_has %d" (b01 (live.Tui_live.app.Tui_notty.mouse <> None));
+      p "d.mouse_x %d"
+        (match live.Tui_live.app.Tui_notty.mouse with Some (x, _) -> x | None -> 0);
+      p "d.mouse_y %d"
+        (match live.Tui_live.app.Tui_notty.mouse with Some (_, y) -> y | None -> 0);
+      p "d.input_w %d" st.Tui_app.input.Tui_input.width;
+      p "d.press %s" (s7_pair st.Tui_app.mouse_press);
+      p "d.sel %s" (s7_sel st.Tui_app.text_selection);
+      p "d.selecting %d" (b01 st.Tui_app.text_selecting);
+      p "d.behavior %d"
+        (match st.Tui_app.sel_behavior with `Cell -> 0 | `Word -> 1 | `Line -> 2);
+      p "d.anchor_span %s" (s7_sel st.Tui_app.sel_anchor_span);
+      p "d.clip %s" (s7_pair st.Tui_app.sel_clip);
+      p "d.autoscroll %s"
+        (match st.Tui_app.sel_autoscroll with
+         | Some (dir, x, _) -> Printf.sprintf "%d,%d" dir x
+         | None -> "-");
+      p "d.click %s"
+        (match st.Tui_app.click_history with
+         | Some (_, x, y, n) -> Printf.sprintf "%d,%d,%d" x y n
+         | None -> "-");
+      p "d.tab_hovered %s" (sopt st.Tui_app.tab_hovered);
+      p "d.tab_dragging %s" (sopt st.Tui_app.tab_dragging);
+      p "d.tab_preview %s"
+        (match st.Tui_app.tab_preview with
+         | Some (id, at) -> Printf.sprintf "%s,%d" id at
+         | None -> "-");
+      p "d.tab_did_drag %d" (b01 st.Tui_app.tab_did_drag);
+      p "d.marquee %d" st.Tui_app.tab_marquee_offset;
+      p "d.scrollbar_drag %s" (iopt st.Tui_app.scrollbar_drag);
+      p "d.tab_menu %s"
+        (match st.Tui_app.tab_menu with
+         | Some (x, y, sid, _, idx) ->
+             Printf.sprintf "%d,%d,%s,%s" x y (sopt sid) (iopt idx)
+         | None -> "-");
+      p "d.footer_hover %s" (iopt st.Tui_app.footer_hover);
+      p "d.toast_hovered %d" (b01 st.Tui_app.toast_hovered);
+      p "d.toast_paused %d" (b01 st.Tui_app.toast_queue.Tui_screens.paused);
+      p "d.toast_remaining %d" st.Tui_app.toast_queue.Tui_screens.remaining_ms;
+      p "d.toast_current %s"
+        (match st.Tui_app.toast_queue.Tui_screens.current with
+         | Some t ->
+             Printf.sprintf "%s|%s" (esc t.Tui_screens.message)
+               (sopt t.Tui_screens.action_label)
+         | None -> "-");
+      p "d.toast_queue_len %d"
+        (List.length st.Tui_app.toast_queue.Tui_screens.queue);
+      p "d.update_hovered %d" (b01 st.Tui_app.update_hovered);
+      p "d.go_selected %s" st.Tui_app.go_selected;
+      p "d.ws_active %s" st.Tui_app.workspace_changes_active;
+      p "d.screen_scroll %d" st.Tui_app.screen_scroll;
+      p "d.dialog_has %d" (b01 (st.Tui_app.dialog <> None));
+      (match st.Tui_app.dialog with
+       | Some (kind, dialog) ->
+           p "d.dialog_kind %d" (s7_dialog_tag kind);
+           p "d.dialog_sel %d" dialog.Tui_dialog.selected;
+           p "d.dialog_scroll %d" dialog.Tui_dialog.scroll_offset
+       | None -> ());
+      p "d.panel_has %d" (b01 (st.Tui_app.panel <> None));
+      (match st.Tui_app.panel with
+       | Some (kind, _) -> p "d.panel_kind %d" (s7_panel_tag kind)
+       | None -> ());
+      p "d.connect_has %d" (b01 (st.Tui_app.connect_view <> None));
+      (match st.Tui_app.connect_view with
+       | Some view -> p "d.connect_kind %d" (s7_connect_tag view)
+       | None -> ());
+      p "d.phase %d"
+        (match live.Tui_live.phase with Tui_live.Idle -> 0 | Tui_live.Running -> 1);
+      p "d.perm %s"
+        (match live.Tui_live.permission with
+         | Some pf ->
+             let sel =
+               match pf.Tui_live.footer.Mini_service.selected with
+               | Mini_service.Once -> 0
+               | Mini_service.Always_option -> 1
+               | Mini_service.Reject_option -> 2
+               | Mini_service.Confirm -> 3
+               | Mini_service.Cancel -> 4
+             in
+             let stage =
+               match pf.Tui_live.footer.Mini_service.stage with
+               | Mini_service.Permission -> 0
+               | Mini_service.Always -> 1
+               | Mini_service.Reject_stage -> 2
+             in
+             Printf.sprintf "%d,%d" sel stage
+         | None -> "-");
+      p "d.perm_owner %s" (sopt st.Tui_app.permission_owner);
+      p "d.offset %s" (iopt st.Tui_app.transcript_offset);
+      p "d.expanded %s"
+        (String.concat "," live.Tui_live.expanded_reasoning_groups);
+      p "d.mcp_open %d" (b01 st.Tui_app.sidebar.Tui_sidebar.mcp_open);
+      p "d.todo_open %d" (b01 st.Tui_app.sidebar.Tui_sidebar.todo_open);
+      p "d.onboarding %d" (b01 st.Tui_app.sidebar.Tui_sidebar.onboarding);
+      p "d.sidebar_scroll %d" st.Tui_app.sidebar.Tui_sidebar.scroll;
+      p "d.copied %s"
+        (match st.Tui_app.copy_icon_copied with Some (id, _) -> id | None -> "-");
+      p "d.update_dismissed %d" (b01 st.Tui_app.update_dismissed);
+      p "d.rename_text %s" (esc st.Tui_app.rename_text);
+      p "d.steer_target %s" (sopt st.Tui_app.pending_steer_target);
+      p "d.ws_recovery %d" (b01 st.Tui_app.workspace_recovery);
+      p "d.ws_project %s" st.Tui_app.screens.Tui_screens.workspace_project_id;
+      p "d.ws_dir %s" (sopt st.Tui_app.screens.Tui_screens.workspace_current_directory);
+      p "d.tabs_active %s" st.Tui_app.tabs.Tui_sidebar.active;
+      p "d.tabs_order %s"
+        (String.concat ","
+           (List.map
+              (fun (t : Tui_sidebar.tab) -> t.Tui_sidebar.session_id)
+              st.Tui_app.tabs.Tui_sidebar.tabs));
+      p "d.closed_len %d" (List.length st.Tui_app.tabs.Tui_sidebar.closed);
+      p "d.queued_len %d" (List.length st.Tui_app.queued)
+    in
+    let s7_step tag now event =
+      let next, action = Tui_app.step_term_event ~now !st event in
+      st := next;
+      p "step %s" tag;
+      dump_action action;
+      s7_digest !st
+    in
+    let s7_asst_stop id t text =
+      match s6_asst id t text with
+      | Message.Assistant a -> Message.Assistant { a with finish = Some "stop" }
+      | other -> other
+    in
+    let s7_session () =
+      s6_ses_msgs
+        [
+          s6_user "u1" 1000L "hello there friend";
+          s7_asst_stop "a1" 2000L "hi back from the model";
+          s6_user "u2" 3000L "second prompt here";
+          s7_asst_stop "a2" 4000L "answer with a link https://example.com/path inside";
+        ]
+    in
+    let s7_long_session () =
+      let msgs =
+        List.concat
+          (List.init 12 (fun i ->
+               [
+                 s6_user (Printf.sprintf "u%d" i)
+                   (Int64.of_int (1000 + (i * 1000)))
+                   (Printf.sprintf "prompt number %d" i);
+                 s7_asst_stop (Printf.sprintf "a%d" i)
+                   (Int64.of_int (1500 + (i * 1000)))
+                   (Printf.sprintf "reply number %d" i);
+               ]))
+      in
+      s6_ses_msgs msgs
+    in
+    p "case s7_resize_end";
+    st := s6_fresh ();
+    s7_step "resize.40x10" 1000.0 (`Resize (40, 10));
+    s7_step "resize.clamp" 1000.0 (`Resize (1, 1));
+    s7_step "resize.back" 1000.0 (`Resize (80, 24));
+    st := { !st with terminal_active = true };
+    s7_step "resize.term" 1000.0 (`Resize (100, 30));
+    st := { !st with terminal_active = false };
+    s7_step "end" 1000.0 `End;
+    p "case s7_hover";
+    st := s7_session ();
+    s7_step "hover.transcript" 1000.0 (`Hover (40, 5));
+    s7_step "hover.tab" 1000.0 (`Hover (2, 2));
+    st :=
+      {
+        !st with
+        mouse_press = Some (10, 5);
+        text_selecting = true;
+        text_selection = Some ((5, 3), (9, 3));
+      };
+    s7_step "hover.stale" 1000.0 (`Hover (40, 5));
+    st := s6_fresh ();
+    st :=
+      Tui_app.show_toast ~now:999.0 !st
+        (Tui_screens.toast_make ~variant:Tui_screens.Toast_info
+           ~action_label:"open" "hello toast");
+    s7_step "hover.toast" 1000.0 (`Hover (70, 2));
+    s7_step "hover.toast_off" 1001.0 (`Hover (10, 10));
+    p "case s7_select";
+    st := s7_session ();
+    dump_lines "sel.base" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    s7_step "sel.press" 1000.0 (`Mouse (`Press `Left, (30, 3), []));
+    s7_step "sel.drag" 1000.1 (`Mouse (`Drag, (38, 3), []));
+    s7_step "sel.release" 1000.2 (`Mouse (`Release, (38, 3), []));
+    s7_step "sel.press2" 1001.0 (`Mouse (`Press `Left, (30, 3), []));
+    s7_step "sel.release_click" 1001.1 (`Mouse (`Release, (31, 3), []));
+    s7_step "sel.word_press" 1002.0 (`Mouse (`Press `Left, (32, 3), []));
+    s7_step "sel.word_press2" 1002.2 (`Mouse (`Press `Left, (32, 3), []));
+    s7_step "sel.word_drag" 1002.3 (`Mouse (`Drag, (45, 3), []));
+    s7_step "sel.word_release" 1002.4 (`Mouse (`Release, (45, 3), []));
+    s7_step "sel.line_press" 1003.0 (`Mouse (`Press `Left, (32, 3), []));
+    s7_step "sel.line_press2" 1003.2 (`Mouse (`Press `Left, (32, 3), []));
+    s7_step "sel.line_press3" 1003.4 (`Mouse (`Press `Left, (32, 3), []));
+    s7_step "sel.line_release" 1003.5 (`Mouse (`Release, (32, 3), []));
+    s7_step "sel.press_outside" 1004.0 (`Mouse (`Press `Left, (2, 10), []));
+    s7_step "sel.release_no_press" 1005.0 (`Mouse (`Release, (40, 5), []));
+    s7_step "sel.drag_no_press" 1005.1 (`Mouse (`Drag, (40, 5), []));
+    s7_step "sel.autoscroll_press" 1006.0 (`Mouse (`Press `Left, (30, 10), []));
+    s7_step "sel.autoscroll_drag" 1006.1 (`Mouse (`Drag, (35, 23), []));
+    s7_step "sel.autoscroll_release" 1006.2 (`Mouse (`Release, (35, 23), []));
+    p "case s7_scrollbar";
+    st := s7_long_session ();
+    st :=
+      {
+        !st with
+        screens = { !st.Tui_app.screens with session_scrollbar = true };
+        transcript_offset = Some 0;
+      };
+    dump_lines "sb.base" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    let s7_layout = Tui_app.layout !st in
+    let s7_track_x = s7_layout.Tui_app.tabs_width + s7_layout.Tui_app.content_width - 1 in
+    s7_step "sb.press_track" 1000.0 (`Mouse (`Press `Left, (s7_track_x, 10), []));
+    s7_step "sb.drag" 1000.1 (`Mouse (`Drag, (s7_track_x, 15), []));
+    s7_step "sb.release" 1000.2 (`Mouse (`Release, (s7_track_x, 15), []));
+    s7_step "sb.press_thumb" 1001.0 (`Mouse (`Press `Left, (s7_track_x, 16), []));
+    s7_step "sb.drag_top" 1001.1 (`Mouse (`Drag, (s7_track_x, 0), []));
+    s7_step "sb.release2" 1001.2 (`Mouse (`Release, (s7_track_x, 0), []));
+    s7_step "sb.wheel_down" 1002.0 (`Mouse (`Press (`Scroll `Down), (40, 5), []));
+    s7_step "sb.wheel_up" 1003.0 (`Mouse (`Press (`Scroll `Up), (40, 5), []));
+    p "case s7_tabs";
+    st := s6_fresh ();
+    st :=
+      {
+        !st with
+        tabs =
+          {
+            !st.Tui_app.tabs with
+            tabs =
+              [
+                Tui_sidebar.make_tab ~title:"First" "ses_aaa";
+                Tui_sidebar.make_tab ~title:"Second" "ses_b";
+                Tui_sidebar.make_tab ~title:"Third" "ses_c";
+              ];
+            active = "ses_aaa";
+          };
+      };
+    dump_lines "tabs.base" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    s7_step "tabs.press_b" 1000.0 (`Mouse (`Press `Left, (3, 4), []));
+    s7_step "tabs.release_b" 1000.1 (`Mouse (`Release, (3, 4), []));
+    s7_step "tabs.press_c" 1001.0 (`Mouse (`Press `Left, (3, 7), []));
+    s7_step "tabs.drag_top" 1001.1 (`Mouse (`Drag, (3, 1), []));
+    s7_step "tabs.release_drag" 1001.2 (`Mouse (`Release, (3, 1), []));
+    s7_step "tabs.hover_a" 1002.0 (`Mouse (`Drag, (3, 1), []));
+    let s7_layout2 = Tui_app.layout !st in
+    s7_step "tabs.press_close" 1003.0
+      (`Mouse (`Press `Left, (s7_layout2.Tui_app.tabs_width - 2, 1), []));
+    s7_step "tabs.release_close" 1003.1
+      (`Mouse (`Release, (s7_layout2.Tui_app.tabs_width - 2, 1), []));
+    s7_step "tabs.right_menu" 1004.0 (`Mouse (`Press `Right, (3, 4), []));
+    s7_step "tabs.menu_drag" 1004.1 (`Mouse (`Drag, (5, 6), []));
+    s7_step "tabs.menu_release_out" 1004.2 (`Mouse (`Release, (60, 20), []));
+    s7_step "tabs.right_menu2" 1005.0 (`Mouse (`Press `Right, (3, 4), []));
+    s7_step "tabs.menu_rename" 1005.1 (`Mouse (`Release, (5, 6), []));
+    s7_step "tabs.right_menu3" 1006.0 (`Mouse (`Press `Right, (3, 4), []));
+    s7_step "tabs.menu_copy" 1006.1 (`Mouse (`Release, (5, 7), []));
+    s7_step "tabs.right_menu4" 1007.0 (`Mouse (`Press `Right, (3, 4), []));
+    s7_step "tabs.menu_close_tab" 1007.1 (`Mouse (`Release, (5, 8), []));
+    s7_step "tabs.right_closed" 1008.0 (`Mouse (`Press `Right, (3, 10), []));
+    p "case s7_tabs_horizontal";
+    st := s6_fresh_wh 40 12;
+    st :=
+      {
+        !st with
+        tabs =
+          {
+            !st.Tui_app.tabs with
+            tabs =
+              [
+                Tui_sidebar.make_tab ~title:"First" "ses_aaa";
+                Tui_sidebar.make_tab ~title:"Second" "ses_b";
+              ];
+            active = "ses_aaa";
+          };
+      };
+    dump_lines "th.base" (Tui_app.render_lines ~color:false ~width:40 ~height:12 !st);
+    let s7_hit = Tui_sidebar.tab_at_horizontal ~width:40 !st.Tui_app.tabs 10 in
+    p "th.hit_has %d" (b01 (s7_hit <> None));
+    p "th.hit_close %d"
+      (match s7_hit with Some (_, _, cx) -> cx | None -> -1);
+    let s7_close_x = match s7_hit with Some (_, _, cx) -> cx | None -> -1 in
+    s7_step "th.press_b" 1000.0 (`Mouse (`Press `Left, (12, 0), []));
+    s7_step "th.release_b" 1000.1 (`Mouse (`Release, (12, 0), []));
+    s7_step "th.hover" 1001.0 (`Mouse (`Drag, (3, 0), []));
+    s7_step "th.press_close_a" 1002.0 (`Mouse (`Press `Left, (s7_close_x, 0), []));
+    s7_step "th.release_close_a" 1002.1 (`Mouse (`Release, (s7_close_x, 0), []));
+    s7_step "th.press_plus" 1003.0 (`Mouse (`Press `Left, (30, 0), []));
+    s7_step "th.release_plus" 1003.1 (`Mouse (`Release, (30, 0), []));
+    p "case s7_permission";
+    let s7_perm_setup () =
+      let request : Permission.request =
+        {
+          id = "req1";
+          session_id = "ses_aaa";
+          action = "bash";
+          resources = [];
+          save = None;
+          source = None;
+          message = None;
+          required = false;
+          metadata = [];
+          metadata_json = None;
+          tool_name = None;
+          tool_input = None;
+          scope = None;
+          files = None;
+        }
+      in
+      st :=
+        {
+          !st with
+          live =
+            {
+              !st.Tui_app.live with
+              Tui_live.phase = Tui_live.Running;
+              permission =
+                Some
+                  {
+                    Tui_live.request;
+                    footer = Mini_service.permission_create request;
+                    expanded = false;
+                  };
+            };
+          permission_owner = Some "ses_aaa";
+        }
+    in
+    st := s7_session ();
+    s7_perm_setup ();
+    dump_lines "perm.base" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    s7_step "perm.drag" 1000.0 (`Mouse (`Drag, (30, 21), []));
+    s7_step "perm.press" 1000.1 (`Mouse (`Press `Left, (30, 21), []));
+    s7_step "perm.release" 1000.2 (`Mouse (`Release, (30, 21), []));
+    s7_perm_setup ();
+    s7_step "perm.drag_reject" 1001.0 (`Mouse (`Drag, (45, 21), []));
+    s7_step "perm.press2" 1001.1 (`Mouse (`Press `Left, (45, 21), []));
+    s7_step "perm.release_reject" 1001.2 (`Mouse (`Release, (45, 21), []));
+    p "case s7_panels";
+    st := s7_session ();
+    st := { !st with rename_text = "New name"; rename_cursor = 8 };
+    st := Tui_app.open_panel !st Tui_app.Rename;
+    dump_lines "ren.base" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    let s7_lay = Tui_pixel.prompt_layout ~width:80 ~height:24 () in
+    s7_step "ren.button" 1000.0
+      (`Mouse
+         (`Release,
+          (s7_lay.Tui_pixel.prompt_button_x + 1, s7_lay.Tui_pixel.prompt_button_y),
+          []));
+    st := Tui_app.open_panel !st Tui_app.Rename;
+    s7_step "ren.backdrop" 1001.0 (`Mouse (`Release, (1, 1), []));
+    st := { !st with rename_text = "   " };
+    st := Tui_app.open_panel !st Tui_app.Rename;
+    s7_step "ren.empty_button" 1002.0
+      (`Mouse
+         (`Release,
+          (s7_lay.Tui_pixel.prompt_button_x + 1, s7_lay.Tui_pixel.prompt_button_y),
+          []));
+    s7_step "ren.esc_label" 1003.0
+      (`Mouse
+         (`Release,
+          (s7_lay.Tui_pixel.prompt_box_x + s7_lay.Tui_pixel.prompt_box_width - 4,
+           s7_lay.Tui_pixel.prompt_box_y + 1),
+          []));
+    st := Tui_app.open_panel !st Tui_app.Go_upsell;
+    dump_lines "go.base" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    s7_step "go.drag_sub" 1004.0 (`Mouse (`Drag, (45, 15), []));
+    s7_step "go.press_sub" 1004.1 (`Mouse (`Press `Left, (45, 15), []));
+    s7_step "go.release_sub" 1004.2 (`Mouse (`Release, (45, 15), []));
+    st :=
+      {
+        !st with
+        btw_answer =
+          "line one\nline two\nline three\nline four\nline five\nline six\nline seven\nline eight\nline nine\nline ten\nline eleven\nline twelve\nline thirteen\nline fourteen\nline fifteen\nline sixteen\nline seventeen\nline eighteen\nline nineteen\nline twenty";
+      };
+    st := Tui_app.open_panel !st Tui_app.Btw;
+    s7_step "btw.wheel" 1005.0 (`Mouse (`Press (`Scroll `Down), (40, 10), []));
+    s7_step "btw.wheel_up" 1006.0 (`Mouse (`Press (`Scroll `Up), (40, 10), []));
+    s7_step "btw.backdrop" 1007.0 (`Mouse (`Release, (1, 1), []));
+    st := Tui_app.open_panel !st Tui_app.Help;
+    s7_step "help.backdrop" 1008.0 (`Mouse (`Release, (1, 1), []));
+    st := Tui_app.open_panel !st Tui_app.Help;
+    s7_step "help.inside" 1009.0 (`Mouse (`Release, (40, 10), []));
+    p "case s7_dialog";
+    st := s7_session ();
+    st := Tui_app.open_dialog !st Tui_app.Models;
+    dump_lines "dlg.base" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    s7_step "dlg.drag" 1000.0 (`Mouse (`Drag, (40, 12), []));
+    s7_step "dlg.wheel" 1001.0 (`Mouse (`Press (`Scroll `Down), (40, 12), []));
+    s7_step "dlg.press_item" 1002.0 (`Mouse (`Press `Left, (40, 12), []));
+    s7_step "dlg.release_item" 1002.1 (`Mouse (`Release, (40, 12), []));
+    st := Tui_app.open_dialog !st Tui_app.Models;
+    s7_step "dlg.backdrop" 1003.0 (`Mouse (`Release, (1, 1), []));
+    st := Tui_app.open_dialog !st Tui_app.Models;
+    s7_step "dlg.footer_drag" 1004.0 (`Mouse (`Drag, (30, 20), []));
+    p "case s7_none";
+    st := s7_long_session ();
+    st := { !st with transcript_offset = Some 0 };
+    s7_step "none.wheel_down" 1000.0 (`Mouse (`Press (`Scroll `Down), (40, 5), []));
+    s7_step "none.wheel_down2" 1001.0 (`Mouse (`Press (`Scroll `Down), (40, 5), []));
+    s7_step "none.wheel_up" 1002.0 (`Mouse (`Press (`Scroll `Up), (40, 5), []));
+    st := s7_session ();
+    dump_lines "none.base" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    s7_step "none.link_press" 1000.0 (`Mouse (`Press `Left, (40, 11), []));
+    s7_step "none.link_release" 1000.1 (`Mouse (`Release, (40, 11), []));
+    let s7_lines = Tui_app.render_lines ~color:false ~width:80 ~height:24 !st in
+    let s7_copy_pos =
+      let needle = "\226\167\137" in
+      let ln = String.length needle in
+      let rec start line j =
+        if j + ln > String.length line then -1
+        else if String.sub line j ln = needle then j
+        else start line (j + 1)
+      in
+      let rec find i acc =
+        if i >= List.length s7_lines then acc
+        else
+          let line = List.nth s7_lines i in
+          let at = start line 0 in
+          find (i + 1)
+            (if at >= 0 then (Tui.text_width (String.sub line 0 at), i) else acc)
+      in
+      find 0 (-1, -1)
+    in
+    p "none.copy_x %d" (fst s7_copy_pos);
+    p "none.copy_y %d" (snd s7_copy_pos);
+    s7_step "none.copy_press" 1001.0
+      (`Mouse (`Press `Left, s7_copy_pos, []));
+    s7_step "none.copy_release" 1001.1
+      (`Mouse (`Release, s7_copy_pos, []));
+    st := s6_fresh ();
+    st :=
+      Tui_app.show_toast ~now:999.0 !st
+        (Tui_screens.toast_make ~variant:Tui_screens.Toast_info
+           ~action_label:"open" "toast msg");
+    s7_step "none.toast_press" 1000.0 (`Mouse (`Press `Left, (70, 2), []));
+    s7_step "none.toast_release" 1000.1 (`Mouse (`Release, (70, 2), []));
+    s7_step "none.toast_drag_out" 1001.0 (`Mouse (`Drag, (10, 10), []));
+    p "case s7_sidebar";
+    st := s7_session ();
+    s7_step "sb2.resize" 999.0 (`Resize (160, 40));
+    st :=
+      {
+        !st with
+        sidebar =
+          {
+            !st.Tui_app.sidebar with
+            title = "A very long session title that wraps around the box";
+            tokens = Some 1234567;
+            percent = Some 42;
+            cost = 12.345;
+            limit_left = Some 3.5;
+            limit_danger = true;
+            mcp =
+              [
+                { Tui_sidebar.name = "alpha"; status = Tui_sidebar.Connected };
+                { Tui_sidebar.name = "beta"; status = Tui_sidebar.Failed };
+                { Tui_sidebar.name = "gamma"; status = Tui_sidebar.Needs_auth };
+                { Tui_sidebar.name = "delta"; status = Tui_sidebar.Pending_mcp };
+              ];
+            mcp_open = false;
+            todos =
+              [
+                { Tui_sidebar.content = "write the code"; status = Tui_sidebar.Completed };
+                { Tui_sidebar.content = "run the tests and check the output carefully"; status = Tui_sidebar.In_progress };
+                { Tui_sidebar.content = "ship it"; status = Tui_sidebar.Pending };
+                { Tui_sidebar.content = "old idea"; status = Tui_sidebar.Cancelled };
+                { Tui_sidebar.content = "later"; status = Tui_sidebar.Pending };
+              ];
+            todo_open = false;
+            onboarding = true;
+            directory = Some "/work/proj:main";
+          };
+        mcp_servers =
+          [
+            { Tui_dialogs.name = "alpha"; status = "connected"; error = None; integration_id = None };
+            { Tui_dialogs.name = "beta"; status = "failed"; error = Some "down"; integration_id = None };
+            { Tui_dialogs.name = "gamma"; status = "connected"; error = None; integration_id = None };
+            { Tui_dialogs.name = "delta"; status = "connected"; error = None; integration_id = None };
+          ];
+      };
+    dump_lines "sb2.base" (Tui_app.render_lines ~color:false ~width:160 ~height:40 !st);
+    let s7_layout3 = Tui_app.layout !st in
+    let s7_sx = s7_layout3.Tui_app.tabs_width + s7_layout3.Tui_app.content_width in
+    s7_step "sb2.wheel" 1000.0 (`Mouse (`Press (`Scroll `Down), (s7_sx + 5, 10), []));
+    s7_step "sb2.mcp_header_press" 1001.0 (`Mouse (`Press `Left, (s7_sx + 5, 12), []));
+    s7_step "sb2.mcp_header_release" 1001.1 (`Mouse (`Release, (s7_sx + 5, 12), []));
+    s7_step "sb2.mcp_row_press" 1002.0 (`Mouse (`Press `Left, (s7_sx + 5, 13), []));
+    s7_step "sb2.mcp_row_release" 1002.1 (`Mouse (`Release, (s7_sx + 5, 13), []));
+    let s7_lines2 = Tui_app.render_lines ~color:false ~width:160 ~height:40 !st in
+    let s7_gs_y =
+      let rec find i =
+        if i >= List.length s7_lines2 then -1
+        else
+          let line = List.nth s7_lines2 i in
+          let needle = "Getting started" in
+          let ln = String.length needle in
+          let rec contains j =
+            j + ln <= String.length line
+            && (String.sub line j ln = needle || contains (j + 1))
+          in
+          if contains 0 then i else find (i + 1)
+      in
+      find 0
+    in
+    p "sb2.gs_y %d" s7_gs_y;
+    s7_step "sb2.dismiss_press" 1003.0
+      (`Mouse
+         (`Press `Left,
+          (s7_sx + s7_layout3.Tui_app.sidebar_width - 2, s7_gs_y),
+          []));
+    s7_step "sb2.dismiss_release" 1003.1
+      (`Mouse
+         (`Release,
+          (s7_sx + s7_layout3.Tui_app.sidebar_width - 2, s7_gs_y),
+          []));
+    let s7_zero_placeholder () =
+      let tui0 = { (Tui_app.tui !st) with Tui.placeholder_index = 0 } in
+      st :=
+        {
+          !st with
+          live =
+            {
+              !st.Tui_app.live with
+              Tui_live.app = { !st.Tui_app.live.Tui_live.app with tui = tui0 };
+            };
+        }
+    in
+    p "case s7_misc";
+    st := s7_session ();
+    (Tui_app.tui !st).Tui.session.Session.location <-
+      { Session.directory = "/work"; workspaceID = Some "ws1" };
+    st :=
+      {
+        !st with
+        goal_view =
+          Some
+            {
+              Tui_screens.goal_objective = "Ship it";
+              goal_status = Tui_screens.Goal_active;
+              goal_reason = None;
+            };
+      };
+    dump_lines "misc.goal_base" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    let s7_find_row needle lines =
+      let rec find i =
+        if i >= List.length lines then -1
+        else
+          let line = List.nth lines i in
+          let ln = String.length needle in
+          let rec contains j =
+            j + ln <= String.length line
+            && (String.sub line j ln = needle || contains (j + 1))
+          in
+          if contains 0 then i else find (i + 1)
+      in
+      find 0
+    in
+    let s7_goal_y =
+      s7_find_row "\226\151\142 goal"
+        (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st)
+    in
+    p "misc.goal_y %d" s7_goal_y;
+    s7_step "misc.goal_press" 1000.0 (`Mouse (`Press `Left, (30, s7_goal_y), []));
+    s7_step "misc.goal_release" 1000.1 (`Mouse (`Release, (30, s7_goal_y), []));
+    st := s7_session ();
+    st :=
+      {
+        !st with
+        queued =
+          [
+            {
+              Tui_app.pending_session_id = "ses_aaa";
+              pending_id = "p1";
+              pending_text = "pending steer text";
+              pending_files = [];
+              pending_mentions = [];
+              pending_delivery = Tui_app.Steer;
+              pending_admitted_at = 0L;
+            };
+          ];
+      };
+    dump_lines "misc.steer_base" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    let s7_steer_y =
+      s7_find_row "pending steer text"
+        (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st)
+    in
+    p "misc.steer_y %d" s7_steer_y;
+    s7_step "misc.steer_press" 1001.0 (`Mouse (`Press `Left, (30, s7_steer_y), []));
+    s7_step "misc.steer_release" 1001.1 (`Mouse (`Release, (30, s7_steer_y), []));
+    st := s6_fresh ();
+    s7_zero_placeholder ();
+    st :=
+      {
+        !st with
+        tabs =
+          {
+            !st.Tui_app.tabs with
+            tabs =
+              List.map
+                (fun (t : Tui_sidebar.tab) -> { t with draft = true })
+                !st.Tui_app.tabs.Tui_sidebar.tabs;
+          };
+        screens =
+          {
+            !st.Tui_app.screens with
+            update_state = Tui_screens.Update_available_version "2.0.0";
+          };
+      };
+    dump_lines "misc.upd_base" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    let s7_upd_y =
+      s7_find_row "/update to install v2.0.0"
+        (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st)
+    in
+    p "misc.upd_y %d" s7_upd_y;
+    s7_step "misc.upd_press" 1002.0 (`Mouse (`Press `Left, (40, s7_upd_y), []));
+    s7_step "misc.upd_release" 1002.1 (`Mouse (`Release, (40, s7_upd_y), []));
+    st := s6_fresh ();
+    s7_zero_placeholder ();
+    st :=
+      {
+        !st with
+        tabs =
+          {
+            !st.Tui_app.tabs with
+            tabs =
+              List.map
+                (fun (t : Tui_sidebar.tab) -> { t with draft = true })
+                !st.Tui_app.tabs.Tui_sidebar.tabs;
+          };
+        screens =
+          {
+            !st.Tui_app.screens with
+            update_state = Tui_screens.Update_installed_version "2.0.0";
+          };
+      };
+    let s7_inst_y =
+      s7_find_row "/exit restart to use v2.0.0"
+        (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st)
+    in
+    s7_step "misc.inst_press" 1003.0 (`Mouse (`Press `Left, (40, s7_inst_y), []));
+    s7_step "misc.inst_release" 1003.1 (`Mouse (`Release, (40, s7_inst_y), []))
+

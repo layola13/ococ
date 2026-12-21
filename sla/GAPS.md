@@ -5876,3 +5876,22 @@ the vec out through a helper fn by value.
   else 12-digit fixed trimmed; exponent ranges unhandled);
   (d) tool input/metadata read from turn_store fields by index,
   out-of-range treated as empty.
+- G415 (tui_app S7): step_term_event mouse/hover/resize slice
+  (lib 11231-13300 upper half; Key/Paste arms stubbed for S8).
+  Approximations to reconcile: (a) lib hover unchanged check uses
+  physical equality (dialog/panel/connect/permission/toast_queue
+  `==`); SLA compares fields and treats the dialog mouse path as
+  changed (lib rebuilds the dialog Some block there), restores a
+  snapshot incl. transcript_offset; connect-view internals and
+  Themes preview side effects are not restored/compared (lib
+  discards them when unchanged). (b) tab-menu hit geometry uses
+  tul_string_width for closed-tab titles (ASCII-equal; wide-char
+  titles may differ from lib Tui.text_width). (c) rename panel
+  uses tp_prompt_layout busy=false (lib default). (d) right-click
+  in connect/media maps to TaMouseOther (no PressRight variant in
+  the S6 TaMouseKind face). (e) ta_tm_group_summary_rows uses
+  tz=0 like the S6 chunk path. Differential runner now builds
+  four SLA segments (S1-S6, S7 in three parts) because the SA
+  arena is cumulative across a whole run; oracle pins
+  placeholder_index=0 for the home update cases (lib Tui.create
+  seeds it randomly).

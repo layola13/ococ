@@ -15980,25 +15980,19 @@ fn tsb_reopen_tab_by_id(stack: &Vec<TsbClosedTab>, tabs: &Vec<TsbTab>, session_i
     return TsbReopenOut { stack: kept, tabs: next, has_tabs: true, session_id: ta_str_copy(session_id), has_id: true };
 }
 
-fn ta_run_tab_menu_action(g: &TaGlobals, st: &TaState, index: i64, cell: &TaActionCell) {
-    match (*st.scalars).tab_menu {
-        None => { ta_act_set_0(cell, 0, ta_s("")); return; },
-        Some(menu) => {
-            let sid: Option<Str> = menu.session_id;
-            let title: Option<Str> = menu.title;
-            (*st.scalars).tab_menu = None;
-            match sid {
-                Some(id) => { ta_tab_menu_session(g, st, id, title, index, cell); return; },
-                None => { ta_tab_menu_closed(g, st, index, cell); return; }
-            }
-        }
-    }
+
+fn ta_open_rename_panel(st: &TaState) {
+    let color_enabled: bool = ta_color_enabled(st);
+    let panel: TgPanel = ta_panel_actions(ta_panel_new(&(*st.sidebar).theme, color_enabled, tg_rename_title(), ta_lines1(ta_str_copy((*st.scalars).rename_text))), ta_pactions1(ta_s("rename"), ta_s("enter")));
+    panel.new_designs = ta_new_designs(st);
+    (*st.panel) = TaPanelOpt { has: true, kind: TaPanelKind::TaRename, panel: panel };
+    (*st.dialog).has = false;
 }
 
-fn ta_tab_menu_session(g: &TaGlobals, st: &TaState, id: Str, title: Option<Str>, index: i64, cell: &TaActionCell) {
+fn ta_tab_menu_run_session(g: &TaGlobals, st: &TaState, id: Str, title: Option<Str>, index: i64, cell: &TaActionCell) {
     if index == 0 {
-        let effect: TaEffect = ta_dispatch_command(g, st, ta_s("session.new"));
-        ta_action_of_effect_into(&effect, cell);
+        ta_cmd_new_session(g, st);
+        cell.action = TaAction::TaContinue;
         return;
     };
     if index == 1 {
@@ -16006,7 +16000,7 @@ fn ta_tab_menu_session(g: &TaGlobals, st: &TaState, id: Str, title: Option<Str>,
         (*st.scalars).rename_target = Some(ta_str_copy(id));
         (*st.scalars).rename_text = ta_str_copy(text);
         (*st.scalars).rename_cursor = text.len;
-        ta_open_panel(st, TaPanelKind::TaRename);
+        ta_open_rename_panel(st);
         ta_act_set_0(cell, 0, ta_s(""));
         return;
     };
@@ -16023,6 +16017,45 @@ fn ta_tab_menu_session(g: &TaGlobals, st: &TaState, id: Str, title: Option<Str>,
     };
     ta_act_set_0(cell, 0, ta_s(""));
 }
+
+fn ta_tab_menu_run_closed(g: &TaGlobals, st: &TaState, index: i64, cell: &TaActionCell) {
+    if index <= 0 { ta_act_set_0(cell, 0, ta_s("")); return; };
+    let recent: Vec<TsbClosedTab> = Vec::new();
+    let i: i64 = len((*st.tabs).closed) - 1;
+    while i >= 0 && len(recent) < 10 {
+        if tsb_find_tab_index(&(*st.tabs).tabs, (*st.tabs).closed[i].tab.session_id) < 0 {
+            recent.push((*st.tabs).closed[i]);
+        };
+        i = i - 1;
+    }
+    if index - 1 >= len(recent) { ta_act_set_0(cell, 0, ta_s("")); return; };
+    let entry: TsbClosedTab = recent[index - 1];
+    let out: TsbReopenOut = tsb_reopen_tab_by_id(&(*st.tabs).closed, &(*st.tabs).tabs, entry.tab.session_id);
+    (*st.tabs).closed = out.stack;
+    if out.has_tabs && out.has_id {
+        (*st.tabs).tabs = out.tabs;
+        tsb_activate(&(*st.tabs), out.session_id);
+        ta_act_set_2(cell, 3, out.session_id);
+        return;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_run_tab_menu_action(g: &TaGlobals, st: &TaState, index: i64, cell: &TaActionCell) {
+    match (*st.scalars).tab_menu {
+        None => { ta_act_set_0(cell, 0, ta_s("")); return; },
+        Some(menu) => {
+            let sid: Option<Str> = menu.session_id;
+            let title: Option<Str> = menu.title;
+            (*st.scalars).tab_menu = None;
+            match sid {
+                Some(id) => { ta_tab_menu_run_session(g, st, id, title, index, cell); return; },
+                None => { ta_tab_menu_run_closed(g, st, index, cell); return; }
+            }
+        }
+    }
+}
+
 
 // ---- S5c: rendered lines (styled/prompt/autocomplete/slots/
 // form/queued/location/compaction/steer) ----
@@ -17168,28 +17201,6 @@ fn ta_steer_pending_lines(g: &TaGlobals, st: &TaState, color: Option<bool>, widt
 
 
 
-fn ta_tab_menu_closed(g: &TaGlobals, st: &TaState, index: i64, cell: &TaActionCell) {
-    if index <= 0 { ta_act_set_0(cell, 0, ta_s("")); return; };
-    let recent: Vec<TsbClosedTab> = Vec::new();
-    let i: i64 = len((*st.tabs).closed) - 1;
-    while i >= 0 && len(recent) < 10 {
-        if tsb_find_tab_index(&(*st.tabs).tabs, (*st.tabs).closed[i].tab.session_id) < 0 {
-            recent.push((*st.tabs).closed[i]);
-        };
-        i = i - 1;
-    }
-    if index - 1 >= len(recent) { ta_act_set_0(cell, 0, ta_s("")); return; };
-    let entry: TsbClosedTab = recent[index - 1];
-    let out: TsbReopenOut = tsb_reopen_tab_by_id(&(*st.tabs).closed, &(*st.tabs).tabs, entry.tab.session_id);
-    (*st.tabs).closed = out.stack;
-    if out.has_tabs && out.has_id {
-        (*st.tabs).tabs = out.tabs;
-        tsb_activate(&(*st.tabs), out.session_id);
-        ta_act_set_2(cell, 3, out.session_id);
-        return;
-    };
-    ta_act_set_0(cell, 0, ta_s(""));
-}
 
 fn ta_pa_files_of(input: &TiState) -> Vec<PaFileChip> {
     let out: Vec<PaFileChip> = Vec::new();
@@ -25999,6 +26010,7 @@ fn ta_tm_nodes_range(st: &TaState, theme: &TtTheme, ctx: &TaTmCtx, metrics: &Vec
 struct TaTmChunk {
     msg_idx: i64,
     lines: Vec<Str>,
+    summaries: Vec<TaTmSummaryRow>,
 }
 
 fn ta_tm_switch_model_at(st: &TaState, history: &Vec<TlMessage>, pos: i64, is_last: bool) -> TaTmSwitchModel {
@@ -26079,9 +26091,11 @@ fn ta_tm_chunks(st: &TaState, theme: &TtTheme, ctx: &TaTmCtx, history: &Vec<TlMe
     let entries: Vec<TaTmEntry> = ta_tm_entries(history, ctx.verbosity);
     let nodes: Vec<TaTmNodeOut> = ta_tm_nodes_range(st, theme, ctx, &metrics, history, &entries, 0, len(entries), 0, expanded_groups);
     let per_msg: Vec<Vec<Str>> = Vec::new();
+    let per_msg_summaries: Vec<Vec<TaTmSummaryRow>> = Vec::new();
     let i: i64 = 0;
     while i < len(history) {
         per_msg.push(Vec::new());
+        per_msg_summaries.push(Vec::new());
         i = i + 1;
     }
     let ni: i64 = 0;
@@ -26092,10 +26106,16 @@ fn ta_tm_chunks(st: &TaState, theme: &TtTheme, ctx: &TaTmCtx, history: &Vec<TlMe
             if entry.kind == 4 && len(per_msg[chunk_idx]) > 0 {
                 per_msg[chunk_idx].push(ta_s(""));
             };
+            let base: i64 = len(per_msg[chunk_idx]);
             let k: i64 = 0;
             while k < len(nodes[ni].lines) {
                 per_msg[chunk_idx].push(ta_str_copy(nodes[ni].lines[k]));
                 k = k + 1;
+            }
+            let s: i64 = 0;
+            while s < len(nodes[ni].summaries) {
+                per_msg_summaries[chunk_idx].push(TaTmSummaryRow { key: ta_str_copy(nodes[ni].summaries[s].key), offset: base + nodes[ni].summaries[s].offset });
+                s = s + 1;
             }
         };
         ni = ni + 1;
@@ -26114,13 +26134,13 @@ fn ta_tm_chunks(st: &TaState, theme: &TtTheme, ctx: &TaTmCtx, history: &Vec<TlMe
                     let line: Str = ta_tm_switch_line(st, theme, ctx, history, i, si == len(switches) - 1);
                     let slines: Vec<Str> = Vec::new();
                     slines.push(line);
-                    out.push(TaTmChunk { msg_idx: 0 - 1, lines: slines });
+                    out.push(TaTmChunk { msg_idx: 0 - 1, lines: slines, summaries: Vec::new() });
                 };
                 si = si + 1;
             }
         };
         if i < len(history) {
-            out.push(TaTmChunk { msg_idx: i, lines: per_msg[i] });
+            out.push(TaTmChunk { msg_idx: i, lines: per_msg[i], summaries: per_msg_summaries[i] });
         };
         i = i + 1;
     }
@@ -26263,6 +26283,2369 @@ fn ta_tm_body_window(g: &TaGlobals, st: &TaState, color: Option<bool>, width_in:
     return visible;
 }
 
+// ---- S7: step_term_event (Resize/End/Hover/Mouse) ----
+// TaEvent kind: 0 Key, 1 Mouse, 2 Resize, 3 End, 4 Hover, 5 Paste.
+// mouse_kind: 0 Drag, 1 PressLeft, 2 Release, 3 ScrollUp,
+// 4 ScrollDown, 5 PressRight, 6 Other.
+
+fn ta_mouse_event(mouse_kind: i64, x: i64, y: i64) -> TaEvent {
+    return TaEvent { kind: 1, key_kind: 0, cp: 0, mods: Vec::new(), mouse_kind: mouse_kind, button: 0, x: x, y: y, paste_start: false };
+}
+
+fn ta_resize_event(width: i64, height: i64) -> TaEvent {
+    return TaEvent { kind: 2, key_kind: 0, cp: 0, mods: Vec::new(), mouse_kind: 0, button: 0, x: width, y: height, paste_start: false };
+}
+
+fn ta_end_event() -> TaEvent {
+    return TaEvent { kind: 3, key_kind: 0, cp: 0, mods: Vec::new(), mouse_kind: 0, button: 0, x: 0, y: 0, paste_start: false };
+}
+
+fn ta_hover_event(x: i64, y: i64) -> TaEvent {
+    return TaEvent { kind: 4, key_kind: 0, cp: 0, mods: Vec::new(), mouse_kind: 0, button: 0, x: x, y: y, paste_start: false };
+}
+
+fn ta_paste_event(start: bool) -> TaEvent {
+    return TaEvent { kind: 5, key_kind: 0, cp: 0, mods: Vec::new(), mouse_kind: 0, button: 0, x: 0, y: 0, paste_start: start };
+}
+
+fn ta_mouse_kind_of(ev: TaEvent) -> TaMouseKind {
+    if ev.mouse_kind == 0 { return TaMouseKind::TaMouseDrag; };
+    if ev.mouse_kind == 1 { return TaMouseKind::TaMousePressLeft; };
+    if ev.mouse_kind == 2 { return TaMouseKind::TaMouseRelease; };
+    if ev.mouse_kind == 3 { return TaMouseKind::TaMouseScrollUp; };
+    if ev.mouse_kind == 4 { return TaMouseKind::TaMouseScrollDown; };
+    return TaMouseKind::TaMouseOther;
+}
+
+fn ta_panel_is(st: &TaState, kind: TaPanelKind) -> bool {
+    if !(*st.panel).has { return false; };
+    return ta_panel_kind_tag((*st.panel).kind) == ta_panel_kind_tag(kind);
+}
+
+fn ta_tp_size_of(size: i64) -> TpSize {
+    if size == 1 { return TpSize::Large; };
+    if size == 2 { return TpSize::Xlarge; };
+    return TpSize::Medium;
+}
+
+fn ta_ceil_div4(h: i64) -> i64 {
+    // int_of_float (Float.ceil (float_of_int h /. 4.0)) for h >= 0
+    return (h + 3) / 4;
+}
+
+fn ta_contains_at(line: Str, needle: Str, from: i64) -> i64 {
+    // byte-substring search like the lib String.sub scans
+    let ln: i64 = needle.len;
+    let ll: i64 = line.len;
+    let j: i64 = from;
+    while j + ln <= ll {
+        if ta_eq(ta_sub(line, j, ln), needle) { return j; };
+        j = j + 1;
+    }
+    return 0 - 1;
+}
+
+fn ta_find_row_contains(lines: &Vec<Str>, needle: Str) -> i64 {
+    let i: i64 = 0;
+    while i < len(lines) {
+        if ta_contains_at(ta_str_copy(lines[i]), needle, 0) >= 0 { return i; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+struct TsbTabHit {
+    has: bool,
+    index: i64,
+    session_id: Str,
+    title: Option<Str>,
+    draft: bool,
+    close_x: i64,
+}
+
+fn tsb_tab_hit_none() -> TsbTabHit {
+    return TsbTabHit { has: false, index: 0 - 1, session_id: ta_s(""), title: None, draft: false, close_x: 0 - 1 };
+}
+
+fn tsb_tab_at_vertical(width: i64, state: &TsbTabsState, y: i64) -> TsbTabHit {
+    let compact: bool = width < 12;
+    let head: i64 = 1;
+    let row_height: i64 = 2;
+    if compact { head = 3; row_height = 1; };
+    let rel: i64 = y - head;
+    if rel < 0 { return tsb_tab_hit_none(); };
+    let slot: i64 = rel / (row_height + 1);
+    let within: i64 = rel % (row_height + 1);
+    if within >= row_height { return tsb_tab_hit_none(); };
+    if slot < 0 || slot >= len(state.tabs) { return tsb_tab_hit_none(); };
+    let tab: TsbTab = state.tabs[slot];
+    return TsbTabHit { has: true, index: slot, session_id: ta_str_copy(tab.session_id), title: ta_opt_str_copy(&tab.title), draft: tab.draft, close_x: 0 - 1 };
+}
+
+fn tsb_tab_at_horizontal(width: i64, state: &TsbTabsState, x: i64) -> TsbTabHit {
+    let layout: TsbHorizontalLayout = tsb_horizontal_layout(width, state);
+    let rel: i64 = x - layout.hl_before_width;
+    if rel < 0 || layout.hl_count == 0 { return tsb_tab_hit_none(); };
+    let slot: i64 = rel / layout.hl_cell_width;
+    if slot >= layout.hl_count { return tsb_tab_hit_none(); };
+    let index: i64 = layout.hl_start + slot;
+    if index < 0 || index >= len(state.tabs) { return tsb_tab_hit_none(); };
+    let tab: TsbTab = state.tabs[index];
+    let close_x: i64 = layout.hl_before_width + (slot * layout.hl_cell_width) + layout.hl_cell_width - 2;
+    return TsbTabHit { has: true, index: index, session_id: ta_str_copy(tab.session_id), title: ta_opt_str_copy(&tab.title), draft: tab.draft, close_x: close_x };
+}
+
+fn tsb_add_at_horizontal(width: i64, state: &TsbTabsState, x: i64) -> bool {
+    let layout: TsbHorizontalLayout = tsb_horizontal_layout(width, state);
+    let i: i64 = 0;
+    while i < len(state.tabs) {
+        if state.tabs[i].draft { return false; };
+        i = i + 1;
+    }
+    let start: i64 = layout.hl_markers + (layout.hl_cell_width * layout.hl_count);
+    return x >= start && x < start + 3;
+}
+
+fn tsb_sidebar_hit(width: i64, height: i64, sb: &TsbSidebar, x: i64, y: i64) -> TsbSidebarHit {
+    if !sb.visible || x < 0 || x >= width || y < 0 || y >= height { return TsbSidebarHit::TsbHitNone; };
+    let onboarding: Vec<Str> = tsb_onboarding_lines(true, width, height, sb);
+    let footer_rows: i64 = len(onboarding);
+    match sb.directory {
+        Some(_) => {
+            if len(onboarding) == 0 { footer_rows = footer_rows + 1; } else { footer_rows = footer_rows + 2; };
+        },
+        None => {}
+    }
+    let tail: i64 = footer_rows + 2;
+    if footer_rows == 0 { tail = 1; };
+    let head: i64 = 2 + len(tsb_wrap_chars(ta_max(1, width - 8), ta_str_copy(sb.title)));
+    let body_height: i64 = ta_max(0, height - head - tail);
+    let row: i64 = y - head;
+    if row < 0 || row >= body_height { return TsbSidebarHit::TsbHitNone; };
+    let offset: i64 = tsb_clamp_sidebar_scroll(body_height, sb);
+    let target: i64 = offset + row;
+    // spans in render order: context, limit, mcp, todo (name: 0..3)
+    let counts: Vec<i64> = Vec::new();
+    counts.push(len(tsb_context_section(true, width, sb)));
+    counts.push(len(tsb_limit_section(true, width, sb)));
+    counts.push(len(tsb_mcp_section(true, width, sb)));
+    counts.push(len(tsb_todo_section(true, width, sb)));
+    let cursor: i64 = 0;
+    let s: i64 = 0;
+    while s < 4 {
+        let rows: i64 = counts[s];
+        if rows > 0 {
+            let start: i64 = cursor;
+            cursor = cursor + rows + 1;
+            if target >= start && target < start + rows {
+                if s == 2 {
+                    if target == start { return TsbSidebarHit::TsbHitMcpHeader; };
+                    let index: i64 = target - start - 1;
+                    if index >= 0 && index < len(sb.mcp) {
+                        return TsbSidebarHit::TsbHitMcpRow(ta_str_copy(sb.mcp[index].name));
+                    };
+                    return TsbSidebarHit::TsbHitNone;
+                };
+                if s == 3 {
+                    if target == start { return TsbSidebarHit::TsbHitTodoHeader; };
+                    return TsbSidebarHit::TsbHitNone;
+                };
+                return TsbSidebarHit::TsbHitNone;
+            };
+        };
+        s = s + 1;
+    }
+    return TsbSidebarHit::TsbHitNone;
+}
+
+fn tsb_scroll_sidebar(body_height: i64, delta: i64, sb: &TsbSidebar) {
+    sb.scroll = sb.scroll + delta;
+    sb.scroll = tsb_clamp_sidebar_scroll(body_height, sb);
+}
+
+fn tsc_toast_pause(queue: &TscToastQueue, now_ms: f64) {
+    match queue.current {
+        None => { return; },
+        Some(_) => {
+            if queue.paused { return; };
+            queue.paused = true;
+            let elapsed: i64 = ta_int_of_float(now_ms - f64_from_bits(queue.started_at_ms_bits));
+            queue.remaining_ms = ta_max(0, queue.remaining_ms - elapsed);
+            return;
+        }
+    }
+}
+
+fn tsc_toast_resume(queue: &TscToastQueue, now_ms: f64) {
+    match queue.current {
+        None => { return; },
+        Some(_) => {
+            if !queue.paused { return; };
+            queue.paused = false;
+            queue.started_at_ms_bits = f64_to_bits(now_ms);
+            return;
+        }
+    }
+}
+
+fn tsc_toast_activate(queue: &TscToastQueue, now_ms: f64) -> Option<Str> {
+    let action: Option<Str> = match queue.current {
+        Some(toast) => { ta_opt_str_copy(&toast.action_label) },
+        None => { None }
+    };
+    tsc_toast_dismiss(queue, now_ms);
+    return action;
+}
+
+fn tsc_goal_footer_label(status: TscGoalStatus) -> Str {
+    return match status {
+        TscGoalStatus::TscGoalActive => { ta_cat(ta_ev_utf8(9678), ta_s(" goal")) },
+        TscGoalStatus::TscGoalPaused => { ta_cat(ta_ev_utf8(9678), ta_s(" goal paused")) },
+        TscGoalStatus::TscGoalComplete => { ta_cat(ta_ev_utf8(9678), ta_s(" goal met")) }
+    };
+}
+
+fn tsc_btw_max_height(terminal_height: i64) -> i64 {
+    return ta_max(8, terminal_height * 60 / 100);
+}
+
+fn tsc_goal_max_height(terminal_height: i64) -> i64 {
+    return ta_max(3, ta_min(terminal_height * 60 / 100, terminal_height - ta_ceil_div4(terminal_height) - 8));
+}
+
+fn tsc_execute_max_height(terminal_height: i64) -> i64 {
+    return ta_max(3, terminal_height * 70 / 100 - 6);
+}
+
+struct TaUpdateNotif {
+    has: bool,
+    installed: bool,
+    version: Str,
+    remote: bool,
+}
+
+fn ta_update_notification_of_state(remote: bool, state: TscUpdateState) -> TaUpdateNotif {
+    return match state {
+        TscUpdateState::TscUpdateAvailableVersion(v) => { TaUpdateNotif { has: true, installed: false, version: v, remote: remote } },
+        TscUpdateState::TscUpdateInstalledVersion(v) => { TaUpdateNotif { has: true, installed: true, version: v, remote: remote } },
+        _ => { TaUpdateNotif { has: false, installed: false, version: ta_s(""), remote: remote } }
+    };
+}
+
+fn ta_update_notification_text(notif: TaUpdateNotif) -> Option<Str> {
+    if notif.remote {
+        if notif.installed { return None; };
+        return Some(ta_s("remote server update available"));
+    };
+    if notif.installed {
+        return Some(ta_cat(ta_s("/exit restart to use v"), notif.version));
+    };
+    return Some(ta_cat(ta_s("/update to install v"), notif.version));
+}
+
+fn ta_rename_submit(value: Str) -> Option<Str> {
+    let title: Str = ta_trim(value);
+    if ta_eq(title, ta_s("")) { return None; };
+    return Some(title);
+}
+
+struct TaToastBox {
+    has: bool,
+    x: i64,
+    y: i64,
+    w: i64,
+    h: i64,
+}
+
+fn ta_toast_box(st: &TaState, width: i64) -> TaToastBox {
+    let theme: TtTheme = ta_current_theme(st);
+    let overlay: TaToastOverlay = ta_tsc_toast_overlay(&theme, true, width, &(*st.toast_queue));
+    if !overlay.has { return TaToastBox { has: false, x: 0, y: 0, w: 0, h: 0 }; };
+    return TaToastBox { has: true, x: overlay.col, y: overlay.row, w: ta_min(60, width - 6), h: len(overlay.lines) };
+}
+
+fn ta_tm_group_summary_rows(st: &TaState, width: i64) -> Vec<TaTmSummaryRow> {
+    let theme: TtTheme = ta_current_theme(st);
+    let ctx: TaTmCtx = ta_tm_ctx_hist(st, Some(false), width, None, ta_diff_view_code(st), ta_diff_wrap_code(st), 0);
+    let history: Vec<TlMessage> = ta_session_history(st);
+    let expanded_groups: Vec<Str> = (*st.wb).states[ta_live_idx(st)].expanded_reasoning_groups;
+    let chunks: Vec<TaTmChunk> = ta_tm_chunks(st, &theme, &ctx, &history, &expanded_groups, true);
+    let out: Vec<TaTmSummaryRow> = Vec::new();
+    let start: i64 = 0;
+    let i: i64 = 0;
+    while i < len(chunks) {
+        let s: i64 = 0;
+        while s < len(chunks[i].summaries) {
+            out.push(TaTmSummaryRow { key: ta_str_copy(chunks[i].summaries[s].key), offset: start + chunks[i].summaries[s].offset });
+            s = s + 1;
+        }
+        start = start + ta_tm_chunk_height(&chunks[i].lines);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_assistant_text_by_id(st: &TaState, message_id: Str) -> Str {
+    let history: Vec<TlMessage> = ta_session_history(st);
+    let i: i64 = 0;
+    while i < len(history) {
+        if ta_eq(tl_message_id(&history[i]), message_id) {
+            return match history[i] {
+                TlMessage::Assistant(a) => {
+                    let parts: Vec<Str> = Vec::new();
+                    let k: i64 = 0;
+                    while k < len(a.content) {
+                        match a.content[k] {
+                            TnContent::Text(t) => { parts.push(ta_str_copy(t.text)); },
+                            _ => {}
+                        }
+                        k = k + 1;
+                    }
+                    ta_trim(ta_join_strs(&parts, ta_s("\n")))
+                },
+                TlMessage::User(_) => { ta_s("") }
+            };
+        };
+        i = i + 1;
+    }
+    return ta_s("");
+}
+
+fn ta_join_strs(parts: &Vec<Str>, sep: Str) -> Str {
+    let out: Str = ta_s("");
+    let i: i64 = 0;
+    while i < len(parts) {
+        if i > 0 { out = ta_cat(out, ta_str_copy(sep)); };
+        out = ta_cat(out, ta_str_copy(parts[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_session_id_of(st: &TaState) -> Str {
+    return ta_str_copy((*st.wa).sessions[ta_session_idx_of(st)].id);
+}
+
+fn ta_session_project_id(st: &TaState) -> Str {
+    return ta_str_copy((*st.wa).sessions[ta_session_idx_of(st)].project_id);
+}
+
+fn ta_step_key_stub(g: &TaGlobals, st: &TaState, now: f64, ev: TaEvent, cell: &TaActionCell) {
+    // TODO(S8): Key arm of step_term_event lands in S8.
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_key_ascii_event(cp: i64, ctrl: bool) -> TaEvent {
+    let mods: Vec<i64> = Vec::new();
+    if ctrl { mods.push(2); };
+    return TaEvent { kind: 0, key_kind: 0, cp: cp, mods: mods, mouse_kind: 0, button: 0, x: 0, y: 0, paste_start: false };
+}
+
+fn ta_key_enter_event() -> TaEvent {
+    return TaEvent { kind: 0, key_kind: 2, cp: 0, mods: Vec::new(), mouse_kind: 0, button: 0, x: 0, y: 0, paste_start: false };
+}
+
+
+fn ta_url_is_char(c: i64) -> bool {
+    return !(c == 32 || c == 9 || c == 10 || c == 13 || c == 60 || c == 62 || c == 34 || c == 39 || c == 96);
+}
+
+fn ta_url_is_trim(c: i64) -> bool {
+    return c == 41 || c == 44 || c == 46 || c == 59 || c == 58 || c == 33 || c == 63 || c == 93;
+}
+
+fn ta_link_at_lines(lines: &Vec<Str>, x: i64, y: i64) -> Option<Str> {
+    if y < 0 || y >= len(lines) { return None; };
+    let line: Str = lines[y];
+    let n: i64 = line.len;
+    let i: i64 = 0;
+    while i < n {
+        let is_https: bool = ta_tm_starts(ta_sub(line, i, ta_min(8, n - i)), ta_s("https://")) && i + 8 <= n;
+        let is_http: bool = ta_tm_starts(ta_sub(line, i, ta_min(7, n - i)), ta_s("http://")) && i + 7 <= n;
+        if is_https || is_http {
+            let raw_end: i64 = i;
+            while raw_end < n && ta_url_is_char(ta_byte(line, raw_end)) { raw_end = raw_end + 1; }
+            let stop: i64 = raw_end;
+            while stop > i && ta_url_is_trim(ta_byte(line, stop - 1)) { stop = stop - 1; }
+            let host_start: i64 = i + 7;
+            if is_https { host_start = i + 8; };
+            if stop > host_start {
+                let col_start: i64 = tu_text_width(ta_sub(line, 0, i));
+                let col_stop: i64 = col_start + tu_text_width(ta_sub(line, i, stop - i));
+                if x >= col_start && x < col_stop {
+                    return Some(ta_sub(line, i, stop - i));
+                };
+            };
+            i = raw_end;
+        } else {
+            i = i + 1;
+        };
+    }
+    return None;
+}
+
+// ---- S7 dispatcher ----
+
+fn ta_action_is_continue(cell: &TaActionCell) -> bool {
+    return match cell.action {
+        TaAction::TaContinue => { true },
+        _ => { false }
+    };
+}
+
+fn ta_opt_i64_eq(a: Option<i64>, b: Option<i64>) -> bool {
+    return match a {
+        Some(x) => {
+            match b {
+                Some(y) => { x == y },
+                None => { false }
+            }
+        },
+        None => {
+            match b {
+                Some(_) => { false },
+                None => { true }
+            }
+        }
+    };
+}
+
+fn ta_selection_eq(a: Option<TaSelection>, b: Option<TaSelection>) -> bool {
+    return match a {
+        Some(x) => {
+            match b {
+                Some(y) => { x.ax == y.ax && x.ay == y.ay && x.bx == y.bx && x.by == y.by },
+                None => { false }
+            }
+        },
+        None => {
+            match b {
+                Some(_) => { false },
+                None => { true }
+            }
+        }
+    };
+}
+
+
+fn tsc_toast_copy(toast: &TscToast) -> TscToast {
+    return TscToast { toast_title: ta_opt_str_copy(&toast.toast_title), message: ta_str_copy(toast.message), variant: toast.variant, duration_ms: toast.duration_ms, action_label: ta_opt_str_copy(&toast.action_label) };
+}
+
+fn tsc_toast_vec_clone(queue: &Vec<TscToast>) -> Vec<TscToast> {
+    let out: Vec<TscToast> = Vec::new();
+    let i: i64 = 0;
+    while i < len(queue) {
+        out.push(tsc_toast_copy(&queue[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+struct TaHoverSnap {
+    mouse_press: Option<TaMousePress>,
+    tab_dragging: Option<Str>,
+    tab_preview: Option<TaTabPreview>,
+    tab_did_drag: bool,
+    scrollbar_drag: Option<i64>,
+    sel_autoscroll: Option<TaSelAutoscroll>,
+    text_selecting: bool,
+    text_selection: Option<TaSelection>,
+    tab_hovered: Option<Str>,
+    tab_marquee_offset: i64,
+    footer_hover: Option<i64>,
+    toast_hovered: bool,
+    update_hovered: bool,
+    go_selected: Str,
+    workspace_changes_active: Str,
+    screen_scroll: i64,
+    tab_menu: Option<TaTabMenu>,
+    toast_current: Option<TscToast>,
+    toast_queue: Vec<TscToast>,
+    toast_paused: bool,
+    toast_remaining: i64,
+    toast_started_bits: u64,
+    dialog_has: bool,
+    dialog_kind: TaDialogKind,
+    dialog: TdState,
+    panel_has: bool,
+    panel_kind: TaPanelKind,
+    panel: TgPanel,
+    connect_has: bool,
+    connect_kind: i64,
+    perm_has: bool,
+    perm_selected: i64,
+    perm_stage: i64,
+    phase: i64,
+    transcript_offset: Option<i64>,
+    app_mouse_has: bool,
+    app_mouse_x: i64,
+    app_mouse_y: i64,
+}
+
+fn ta_hover_snap_blank() -> TaHoverSnap {
+    return TaHoverSnap {
+        mouse_press: None, tab_dragging: None, tab_preview: None, tab_did_drag: false,
+        scrollbar_drag: None, sel_autoscroll: None, text_selecting: false, text_selection: None,
+        tab_hovered: None, tab_marquee_offset: 0, footer_hover: None, toast_hovered: false,
+        update_hovered: false, go_selected: ta_s(""), workspace_changes_active: ta_s(""),
+        screen_scroll: 0, tab_menu: None, toast_current: None, toast_queue: Vec::new(),
+        toast_paused: false, toast_remaining: 0, toast_started_bits: f64_to_bits(0.0),
+        dialog_has: false, dialog_kind: TaDialogKind::TaPalette, dialog: td_state_blank(),
+        panel_has: false, panel_kind: TaPanelKind::TaHelp, panel: tg_make_panel(ta_s(""), Vec::new()),
+        connect_has: false, connect_kind: 0, perm_has: false, perm_selected: 0, perm_stage: 0,
+        phase: 0, transcript_offset: None, app_mouse_has: false, app_mouse_x: 0, app_mouse_y: 0,
+    };
+}
+
+fn ta_hover_snap_fill_a(st: &TaState, snap: &TaHoverSnap) {
+    snap.mouse_press = (*st.scalars).mouse_press;
+    snap.tab_dragging = ta_opt_str_copy(&(*st.scalars).tab_dragging);
+    snap.tab_preview = (*st.scalars).tab_preview;
+    snap.tab_did_drag = (*st.scalars).tab_did_drag;
+    snap.scrollbar_drag = (*st.scalars).scrollbar_drag;
+    snap.sel_autoscroll = (*st.scalars).sel_autoscroll;
+    snap.text_selecting = (*st.scalars).text_selecting;
+    snap.text_selection = (*st.scalars).text_selection;
+    snap.tab_hovered = ta_opt_str_copy(&(*st.scalars).tab_hovered);
+    snap.tab_marquee_offset = (*st.scalars).tab_marquee_offset;
+    snap.footer_hover = (*st.scalars).footer_hover;
+    snap.toast_hovered = (*st.scalars).toast_hovered;
+    snap.update_hovered = (*st.scalars).update_hovered;
+    snap.go_selected = ta_str_copy((*st.scalars).go_selected);
+    snap.workspace_changes_active = ta_str_copy((*st.scalars).workspace_changes_active);
+    snap.screen_scroll = (*st.scalars).screen_scroll;
+    snap.tab_menu = (*st.scalars).tab_menu;
+}
+
+fn ta_hover_snap_fill_b(st: &TaState, snap: &TaHoverSnap) {
+    snap.toast_current = (*st.toast_queue).current;
+    snap.toast_queue = tsc_toast_vec_clone(&(*st.toast_queue).queue);
+    snap.toast_paused = (*st.toast_queue).paused;
+    snap.toast_remaining = (*st.toast_queue).remaining_ms;
+    snap.toast_started_bits = (*st.toast_queue).started_at_ms_bits;
+    snap.dialog_has = (*st.dialog).has;
+    snap.dialog_kind = (*st.dialog).kind;
+    snap.dialog = td_state_clone(&(*st.dialog).dialog);
+    snap.panel_has = (*st.panel).has;
+    snap.panel_kind = (*st.panel).kind;
+    snap.panel = ta_panel_copy(st);
+    snap.connect_has = (*st.connect_view).has;
+    snap.connect_kind = (*st.connect_view).view.kind;
+}
+
+fn ta_hover_snap_fill_c(st: &TaState, snap: &TaHoverSnap) {
+    let li: i64 = ta_live_idx(st);
+    match (*st.wb).states[li].permission {
+        Some(p) => { snap.perm_has = true; snap.perm_selected = p.footer.selected; snap.perm_stage = p.footer.stage; },
+        None => {}
+    }
+    snap.phase = (*st.wb).states[li].phase;
+    snap.transcript_offset = (*st.scalars).transcript_offset;
+    snap.app_mouse_has = (*st.wb).states[li].app.mouse_has;
+    snap.app_mouse_x = (*st.wb).states[li].app.mouse_x;
+    snap.app_mouse_y = (*st.wb).states[li].app.mouse_y;
+}
+
+fn ta_hover_snap(st: &TaState) -> TaHoverSnap {
+    let snap: TaHoverSnap = ta_hover_snap_blank();
+    ta_hover_snap_fill_a(st, &snap);
+    ta_hover_snap_fill_b(st, &snap);
+    ta_hover_snap_fill_c(st, &snap);
+    return snap;
+}
+
+fn ta_hover_restore_a(st: &TaState, snap: &TaHoverSnap) {
+    (*st.scalars).mouse_press = snap.mouse_press;
+    (*st.scalars).tab_dragging = ta_opt_str_copy(&snap.tab_dragging);
+    (*st.scalars).tab_preview = snap.tab_preview;
+    (*st.scalars).tab_did_drag = snap.tab_did_drag;
+    (*st.scalars).scrollbar_drag = snap.scrollbar_drag;
+    (*st.scalars).sel_autoscroll = snap.sel_autoscroll;
+    (*st.scalars).text_selecting = snap.text_selecting;
+    (*st.scalars).text_selection = snap.text_selection;
+    (*st.scalars).tab_hovered = ta_opt_str_copy(&snap.tab_hovered);
+    (*st.scalars).tab_marquee_offset = snap.tab_marquee_offset;
+    (*st.scalars).footer_hover = snap.footer_hover;
+    (*st.scalars).toast_hovered = snap.toast_hovered;
+    (*st.scalars).update_hovered = snap.update_hovered;
+    (*st.scalars).go_selected = ta_str_copy(snap.go_selected);
+    (*st.scalars).workspace_changes_active = ta_str_copy(snap.workspace_changes_active);
+    (*st.scalars).screen_scroll = snap.screen_scroll;
+    (*st.scalars).tab_menu = snap.tab_menu;
+}
+
+fn ta_hover_restore_b(st: &TaState, snap: &TaHoverSnap) {
+    let li: i64 = ta_live_idx(st);
+    (*st.toast_queue).current = snap.toast_current;
+    (*st.toast_queue).queue = tsc_toast_vec_clone(&snap.toast_queue);
+    (*st.toast_queue).paused = snap.toast_paused;
+    (*st.toast_queue).remaining_ms = snap.toast_remaining;
+    (*st.toast_queue).started_at_ms_bits = snap.toast_started_bits;
+    (*st.dialog).has = snap.dialog_has;
+    (*st.dialog).kind = snap.dialog_kind;
+    (*st.dialog).dialog = td_state_clone(&snap.dialog);
+    (*st.panel).has = snap.panel_has;
+    (*st.panel).kind = snap.panel_kind;
+    (*st.panel).panel = snap.panel;
+    (*st.connect_view).has = snap.connect_has;
+    (*st.scalars).transcript_offset = snap.transcript_offset;
+    (*st.wb).states[li].app.mouse_has = snap.app_mouse_has;
+    (*st.wb).states[li].app.mouse_x = snap.app_mouse_x;
+    (*st.wb).states[li].app.mouse_y = snap.app_mouse_y;
+}
+
+fn ta_hover_restore(st: &TaState, snap: TaHoverSnap) {
+    ta_hover_restore_a(st, &snap);
+    ta_hover_restore_b(st, &snap);
+}
+
+// TODO(G415): field approximation of lib physical-equality hover check.
+fn ta_hover_unchanged(st: &TaState, snap: &TaHoverSnap, cell: &TaActionCell, x: i64, y: i64) -> bool {
+    let li: i64 = ta_live_idx(st);
+    if !ta_action_is_continue(cell) { return false; };
+    if !ta_opt_str_eq(&(*st.scalars).tab_hovered, &snap.tab_hovered) { return false; };
+    if !ta_opt_i64_eq((*st.scalars).footer_hover, snap.footer_hover) { return false; };
+    if (*st.scalars).toast_hovered != snap.toast_hovered { return false; };
+    if (*st.toast_queue).paused != snap.toast_paused { return false; };
+    if (*st.toast_queue).remaining_ms != snap.toast_remaining { return false; };
+    if (*st.toast_queue).started_at_ms_bits != snap.toast_started_bits { return false; };
+    if len((*st.toast_queue).queue) != len(snap.toast_queue) { return false; };
+    let cur_eq: bool = match (*st.toast_queue).current {
+        Some(t) => {
+            match snap.toast_current {
+                Some(u) => { ta_eq(t.message, u.message) && ta_opt_str_eq(&t.action_label, &u.action_label) },
+                None => { false }
+            }
+        },
+        None => {
+            match snap.toast_current {
+                Some(_) => { false },
+                None => { true }
+            }
+        }
+    };
+    if !cur_eq { return false; };
+    if (*st.scalars).update_hovered != snap.update_hovered { return false; };
+    if !ta_eq((*st.scalars).go_selected, snap.go_selected) { return false; };
+    if !ta_eq((*st.scalars).workspace_changes_active, snap.workspace_changes_active) { return false; };
+    if (*st.dialog).has != snap.dialog_has { return false; };
+    if snap.dialog_has {
+        if ta_dialog_kind_tag((*st.dialog).kind) != ta_dialog_kind_tag(snap.dialog_kind) { return false; };
+        if (*st.dialog).dialog.selected != snap.dialog.selected { return false; };
+        if (*st.dialog).dialog.scroll_offset != snap.dialog.scroll_offset { return false; };
+        if (*st.dialog).dialog.scroll_reveal != snap.dialog.scroll_reveal { return false; };
+        // lib rebuilds the dialog Some block on the dialog mouse
+        // path, so its physical-equality hover check sees a change
+        // whenever the dialog branch ran (not over the tab strip).
+        let dlayout: TaLayout = ta_layout_of(st, ta_width(st));
+        let over_tabs: bool = false;
+        if dlayout.tabs_horizontal {
+            over_tabs = y == 0;
+        } else {
+            over_tabs = x < dlayout.tabs_width;
+        };
+        if !over_tabs && !snap.connect_has && !snap.panel_has {
+            match snap.tab_menu {
+                Some(_) => {},
+                None => { return false; }
+            }
+        };
+    };
+    if (*st.panel).has != snap.panel_has { return false; };
+    if snap.panel_has {
+        if ta_panel_kind_tag((*st.panel).kind) != ta_panel_kind_tag(snap.panel_kind) { return false; };
+        if !ta_eq((*st.panel).panel.title, snap.panel.title) { return false; };
+        if len((*st.panel).panel.lines) != len(snap.panel.lines) { return false; };
+        if (*st.scalars).screen_scroll != snap.screen_scroll { return false; };
+    };
+    if (*st.connect_view).has != snap.connect_has { return false; };
+    if snap.connect_has && (*st.connect_view).view.kind != snap.connect_kind { return false; };
+    let perm_has: bool = false;
+    let perm_selected: i64 = 0;
+    let perm_stage: i64 = 0;
+    match (*st.wb).states[li].permission {
+        Some(p) => { perm_has = true; perm_selected = p.footer.selected; perm_stage = p.footer.stage; },
+        None => {}
+    }
+    if perm_has != snap.perm_has { return false; };
+    if perm_has && (perm_selected != snap.perm_selected || perm_stage != snap.perm_stage) { return false; };
+    if (*st.wb).states[li].phase != snap.phase { return false; };
+    if !ta_selection_eq((*st.scalars).text_selection, snap.text_selection) { return false; };
+    let menu_eq: bool = match (*st.scalars).tab_menu {
+        Some(m) => {
+            match snap.tab_menu {
+                Some(n) => { m.x == n.x && m.y == n.y && ta_opt_str_eq(&m.session_id, &n.session_id) && ta_opt_i64_eq(m.index, n.index) },
+                None => { false }
+            }
+        },
+        None => {
+            match snap.tab_menu {
+                Some(_) => { false },
+                None => { true }
+            }
+        }
+    };
+    if !menu_eq { return false; };
+    // sanitized drag fields equal the originals only when already clean
+    match snap.mouse_press {
+        Some(_) => { return false; },
+        None => {}
+    }
+    match snap.tab_dragging {
+        Some(_) => { return false; },
+        None => {}
+    }
+    match snap.scrollbar_drag {
+        Some(_) => { return false; },
+        None => {}
+    }
+    if snap.text_selecting { return false; };
+    match snap.sel_autoscroll {
+        Some(_) => { return false; },
+        None => {}
+    }
+    return true;
+}
+
+
+fn ta_step_resize(st: &TaState, width_in: i64, height_in: i64, cell: &TaActionCell) {
+    let clamped: TulIntPair = tul_clamp_terminal_size(width_in, height_in);
+    let w: i64 = clamped.a;
+    let h: i64 = clamped.b;
+    let li: i64 = ta_live_idx(st);
+    (*st.wb).states[li].app.width = ta_max(1, w);
+    (*st.wb).states[li].app.height = ta_max(1, h);
+    let content: i64 = ta_layout_of(st, ta_width(st)).content_width;
+    let inner: i64 = content;
+    if ta_is_home(st) { inner = ta_min(content, 75); };
+    (*st.input).width = ta_input_width_of(inner);
+    if (*st.scalars).terminal_active {
+        ta_resize_terminal(st, w, ta_max(1, h - 1));
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_step_hover(g: &TaGlobals, st: &TaState, now: f64, x: i64, y: i64, cell: &TaActionCell) {
+    let snap: TaHoverSnap = ta_hover_snap(st);
+    let was_selecting: bool = (*st.scalars).text_selecting;
+    (*st.scalars).mouse_press = None;
+    (*st.scalars).tab_dragging = None;
+    (*st.scalars).tab_preview = None;
+    (*st.scalars).tab_did_drag = false;
+    (*st.scalars).scrollbar_drag = None;
+    (*st.scalars).sel_autoscroll = None;
+    (*st.scalars).text_selecting = false;
+    if was_selecting { (*st.scalars).text_selection = None; };
+    let next_cell: TaActionCell = TaActionCell { action: TaAction::TaContinue };
+    ta_step_term_event(g, st, now, true, ta_mouse_event(0, x, y), &next_cell);
+    if ta_hover_unchanged(st, &snap, &next_cell, x, y) {
+        ta_hover_restore(st, snap);
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    cell.action = next_cell.action;
+}
+
+fn ta_step_term_event(g: &TaGlobals, st: &TaState, now: f64, hover: bool, ev: TaEvent, cell: &TaActionCell) {
+    if ev.kind == 2 {
+        ta_step_resize(st, ev.x, ev.y, cell);
+        return;
+    };
+    if ev.kind == 3 {
+        ta_act_set_0(cell, 1, ta_s(""));
+        return;
+    };
+    if ev.kind == 4 {
+        ta_step_hover(g, st, now, ev.x, ev.y, cell);
+        return;
+    };
+    if ev.kind == 5 {
+        // TODO(S8): Paste arm lands in S8.
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    if ev.kind == 0 {
+        ta_step_key_stub(g, st, now, ev, cell);
+        return;
+    };
+    if ev.kind == 1 {
+        ta_step_mouse(g, st, now, hover, ev, cell);
+        return;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+// ---- S7 mouse prologue + early branches ----
+
+struct TaScrollbarGeom {
+    has: bool,
+    track_x: i64,
+    strip: i64,
+    view: i64,
+    max_offset: i64,
+    start: i64,
+    thumb: i64,
+}
+
+struct TaMouseCtx {
+    w: i64,
+    h: i64,
+    plain_click: bool,
+    sel_ok: bool,
+    sel_lo: i64,
+    sel_hi: i64,
+    sel_dragging: bool,
+    autoscroll: Option<TaSelAutoscroll>,
+    scrollbar: TaScrollbarGeom,
+}
+
+fn ta_scrollbar_to(g: &TaGlobals, st: &TaState, geom: TaScrollbarGeom, grab: i64, y: i64) {
+    if !geom.has { return; };
+    let start: i64 = ta_max(0, ta_min(geom.view - geom.thumb, y - geom.strip - grab));
+    let offset: i64 = geom.max_offset;
+    if geom.view - geom.thumb > 0 {
+        offset = start * geom.max_offset / (geom.view - geom.thumb);
+    };
+    ta_set_transcript_offset(g, st, offset);
+}
+
+fn ta_mouse_press_left(g: &TaGlobals, st: &TaState, now: f64, x: i64, y: i64) {
+    let layout: TaLayout = ta_layout_of(st, ta_width(st));
+    let strip: i64 = 0;
+    if layout.tabs_horizontal { strip = 1; };
+    let metrics: TaMetrics = ta_transcript_metrics(g, st);
+    let in_transcript: bool = !(*st.dialog).has && !(*st.panel).has && !(*st.connect_view).has && !(*st.scalars).terminal_active && x >= layout.tabs_width && x < layout.tabs_width + layout.content_width && y >= strip && y < strip + metrics.view;
+    let on_diff: bool = ta_panel_is(st, TaPanelKind::TaDiff) && !(*st.connect_view).has && !(*st.scalars).terminal_active;
+    let on_dialog: bool = !(*st.panel).has && (*st.dialog).has && !(*st.connect_view).has && !(*st.scalars).terminal_active;
+    let clip_has: bool = false;
+    let clip_lo: i64 = 0;
+    let clip_hi: i64 = 0;
+    if in_transcript {
+        clip_has = true;
+        clip_lo = layout.tabs_width;
+        clip_hi = layout.tabs_width + layout.content_width;
+    } else if on_diff || on_dialog {
+        clip_has = true;
+        clip_lo = 0;
+        clip_hi = ta_width(st);
+    };
+    if !clip_has {
+        (*st.scalars).mouse_press = Some(TaMousePress { x: x, y: y });
+        (*st.scalars).text_selection = None;
+        (*st.scalars).click_history = None;
+        (*st.scalars).sel_behavior = 0;
+        (*st.scalars).sel_anchor_span = None;
+        (*st.scalars).sel_clip = None;
+        (*st.scalars).sel_autoscroll = None;
+        return;
+    };
+    let count: i64 = 1;
+    match (*st.scalars).click_history {
+        Some(hist) => {
+            if now - f64_from_bits(hist.time_bits) <= 0.5 && ta_abs(x - hist.x) <= 2 && ta_abs(y - hist.y) <= 1 {
+                if hist.count >= 3 { count = 1; } else { count = hist.count + 1; };
+            };
+        },
+        None => {}
+    }
+    let behavior: i64 = 0;
+    if count == 2 { behavior = 1; };
+    if count == 3 { behavior = 2; };
+    let span: Option<TaSelection> = None;
+    if behavior != 0 {
+        let lines: Vec<Str> = ta_render_lines(g, st, Some(false));
+        if behavior == 1 {
+            span = ta_word_span_at(&lines, x, y, clip_lo, clip_hi);
+        } else {
+            span = ta_line_span_at(&lines, y, clip_lo, clip_hi);
+        };
+    };
+    (*st.scalars).mouse_press = Some(TaMousePress { x: x, y: y });
+    (*st.scalars).click_history = Some(TaClickHistory { time_bits: f64_to_bits(now), x: x, y: y, count: count });
+    (*st.scalars).sel_behavior = behavior;
+    (*st.scalars).sel_anchor_span = span;
+    (*st.scalars).sel_clip = Some(TaMousePress { x: clip_lo, y: clip_hi });
+    (*st.scalars).sel_autoscroll = None;
+    (*st.scalars).text_selection = span;
+    (*st.scalars).text_selecting = match span {
+        Some(_) => { true },
+        None => { false }
+    };
+}
+
+fn ta_steer_click_hit(g: &TaGlobals, st: &TaState, x: i64, y: i64) -> Option<Str> {
+    let w: i64 = ta_width(st);
+    let h: i64 = ta_height(st);
+    let sid: Str = ta_session_id_of(st);
+    let lines: Vec<Str> = ta_render_lines(g, st, Some(false));
+    let i: i64 = 0;
+    while i < len((*st.lists_c).queued) {
+        let entry: TaPendingPrompt = (*st.lists_c).queued[i];
+        let is_steer: bool = match entry.pending_delivery {
+            TaDelivery::TaSteer => { true },
+            TaDelivery::TaQueue => { false }
+        };
+        if is_steer && ta_eq(entry.pending_session_id, sid) {
+            let text_lines: Vec<Str> = ta_tm_split_char(ta_str_copy(entry.pending_text), 10);
+            let first: Str = ta_s("");
+            if len(text_lines) > 0 { first = ta_trim(ta_str_copy(text_lines[0])); };
+            if !ta_eq(first, ta_s("")) {
+                let last: i64 = 0 - 1;
+                let r: i64 = 0;
+                while r < len(lines) {
+                    if ta_contains_at(ta_str_copy(lines[r]), ta_str_copy(first), 0) >= 0 { last = r; };
+                    r = r + 1;
+                }
+                if last >= 0 {
+                    let span: i64 = ta_max(1, len(text_lines));
+                    if y >= last && y < last + span + 1 {
+                        return Some(ta_str_copy(entry.pending_id));
+                    };
+                };
+            };
+        };
+        i = i + 1;
+    }
+    return None;
+}
+
+fn ta_goal_click(g: &TaGlobals, st: &TaState, x: i64, y: i64) -> bool {
+    match (*st.scalars).goal_view {
+        None => { return false; },
+        Some(goal) => {
+            let label: Str = tsc_goal_footer_label(goal.goal_status);
+            let lines: Vec<Str> = ta_render_lines(g, st, Some(false));
+            if y < 0 || y >= len(lines) { return false; };
+            let line: Str = lines[y];
+            let start: i64 = ta_contains_at(ta_str_copy(line), ta_str_copy(label), 0);
+            if start < 0 { return false; };
+            return x >= start && x < start + tu_text_width(label) + 2;
+        }
+    }
+    return false;
+}
+
+
+fn ta_tab_menu_run_session_by_code(g: &TaGlobals, st: &TaState, index: i64, cell: &TaActionCell) {
+    let id: Str = ta_s("");
+    let title: Option<Str> = None;
+    match (*st.scalars).tab_menu {
+        Some(menu) => {
+            match menu.session_id {
+                Some(sid) => { id = ta_str_copy(sid); },
+                None => {}
+            }
+            title = ta_opt_str_copy(&menu.title);
+        },
+        None => {}
+    };
+    (*st.scalars).tab_menu = None;
+    ta_tab_menu_run_session(g, st, id, title, index, cell);
+}
+
+fn ta_tab_menu_run_closed_by_code(g: &TaGlobals, st: &TaState, index: i64, cell: &TaActionCell) {
+    (*st.scalars).tab_menu = None;
+    ta_tab_menu_run_closed(g, st, index, cell);
+}
+
+fn ta_mouse_tab_menu_a(g: &TaGlobals, st: &TaState, kind: i64, x: i64, y: i64, plain_click: bool, cell: &TaActionCell) -> i64 {
+    let code: i64 = ta_mouse_tab_menu(g, st, kind, x, y, plain_click, cell);
+    if code >= 1 && code <= 4 {
+        ta_tab_menu_run_session_by_code(g, st, code - 1, cell);
+        return 0;
+    };
+    return code;
+}
+
+fn ta_mouse_tab_menu_b(g: &TaGlobals, st: &TaState, code: i64, cell: &TaActionCell) {
+    if code >= 101 {
+        ta_tab_menu_run_closed_by_code(g, st, code - 101, cell);
+    };
+}
+
+
+struct TaTabMenuHit {
+    has: bool,
+    inside: bool,
+    index: i64,
+    menu_run: bool,
+    session_menu: bool,
+}
+
+fn ta_tab_menu_hit(st: &TaState, x: i64, y: i64, out: &TaTabMenuHit) {
+    // Light geometry: same numbers as ta_tab_menu_geometry without
+    // materializing the actions vector (fn-size).
+    out.has = false;
+    out.inside = false;
+    out.index = 0;
+    out.menu_run = false;
+    out.session_menu = false;
+    let menu: TaTabMenu = match (*st.scalars).tab_menu {
+        Some(m) => { m },
+        None => { return; }
+    };
+    let w: i64 = ta_width(st);
+    let h: i64 = ta_height(st);
+    let acc: i64 = 20;
+    let count: i64 = 0;
+    let session_menu: bool = match menu.session_id {
+        Some(_) => { true },
+        None => { false }
+    };
+    out.session_menu = session_menu;
+    if session_menu {
+        count = 4;
+    } else {
+        acc = ta_max(acc, 22);
+        let recent: i64 = 0;
+        let i: i64 = len((*st.tabs).closed) - 1;
+        while i >= 0 && recent < 10 {
+            let entry: TsbClosedTab = (*st.tabs).closed[i];
+            if tsb_find_tab_index(&(*st.tabs).tabs, ta_str_copy(entry.tab.session_id)) < 0 {
+                let title: Str = match entry.tab.title {
+                    Some(t) => { ta_str_copy(t) },
+                    None => { ta_s("Untitled session") }
+                };
+                acc = ta_max(acc, ta_min(50, tul_string_width(title) + 2));
+                recent = recent + 1;
+            };
+            i = i - 1;
+        }
+        if recent == 0 {
+            acc = ta_max(acc, 25);
+            count = 2;
+        } else {
+            count = 1 + recent;
+        };
+    };
+    let menu_width: i64 = ta_min(w, acc);
+    let menu_height: i64 = ta_min(count, h);
+    let top: i64 = ta_max(0, ta_min(menu.y + 1, h - menu_height));
+    let left: i64 = ta_max(0, ta_min(menu.x, w - menu_width));
+    out.has = true;
+    out.inside = x >= left && x < left + menu_width && y >= top && y < top + menu_height;
+    out.index = y - top;
+    if out.inside && out.index >= 0 && out.index < count {
+        if session_menu {
+            out.menu_run = true;
+        } else if out.index >= 1 && count > 2 {
+            out.menu_run = true;
+        };
+    };
+}
+
+fn ta_mouse_tab_menu_release(g: &TaGlobals, st: &TaState, hit: TaTabMenuHit, plain_click: bool, cell: &TaActionCell) {
+    if hit.inside && hit.menu_run && plain_click {
+        ta_run_tab_menu_action(g, st, hit.index, cell);
+        return;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_mouse_tab_menu_kind(g: &TaGlobals, st: &TaState, kind: i64, hit: &TaTabMenuHit, plain_click: bool, cell: &TaActionCell) -> i64 {
+    if kind == 0 {
+        let selected: Option<i64> = None;
+        if hit.inside && hit.menu_run { selected = Some(hit.index); };
+        match (*st.scalars).tab_menu {
+            Some(menu) => {
+                (*st.scalars).tab_menu = Some(TaTabMenu { x: menu.x, y: menu.y, session_id: ta_opt_str_copy(&menu.session_id), title: ta_opt_str_copy(&menu.title), index: selected });
+            },
+            None => {}
+        }
+        ta_act_set_0(cell, 0, ta_s(""));
+        return 0;
+    };
+    if hit.inside && hit.menu_run && plain_click {
+        if hit.session_menu { return hit.index + 1; };
+        return hit.index + 101;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+    return 0;
+}
+
+fn ta_mouse_tab_menu(g: &TaGlobals, st: &TaState, kind: i64, x: i64, y: i64, plain_click: bool, cell: &TaActionCell) -> i64 {
+    let hit: TaTabMenuHit = TaTabMenuHit { has: false, inside: false, index: 0, menu_run: false, session_menu: false };
+    ta_tab_menu_hit(st, x, y, &hit);
+    if !hit.has {
+        (*st.scalars).tab_menu = None;
+        ta_act_set_0(cell, 0, ta_s(""));
+        return 0;
+    };
+    if kind == 5 {
+        (*st.scalars).tab_menu = None;
+        ta_act_set_0(cell, 0, ta_s(""));
+        return 0;
+    };
+    if kind == 1 && !hit.inside {
+        (*st.scalars).tab_menu = None;
+        ta_act_set_0(cell, 0, ta_s(""));
+        return 0;
+    };
+    if kind == 0 || kind == 2 {
+        return ta_mouse_tab_menu_kind(g, st, kind, &hit, plain_click, cell);
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+    return 0;
+}
+
+fn ta_mouse_tab_menu_open(st: &TaState, x: i64, y: i64, cell: &TaActionCell) {
+    let w: i64 = ta_width(st);
+    let layout: TaLayout = ta_layout_of(st, w);
+    let found: bool = false;
+    let sid: Option<Str> = None;
+    let title: Option<Str> = None;
+    if layout.tabs_horizontal && y == 0 {
+        let hit: TsbTabHit = tsb_tab_at_horizontal(w, &(*st.tabs), x);
+        if hit.has {
+            found = true;
+            if !hit.draft {
+                sid = Some(ta_str_copy(hit.session_id));
+                title = ta_opt_str_copy(&hit.title);
+            };
+        } else if tsb_add_at_horizontal(w, &(*st.tabs), x) {
+            found = true;
+        };
+    } else if !layout.tabs_horizontal && x < layout.tabs_width {
+        let hit: TsbTabHit = tsb_tab_at_vertical(layout.tabs_width, &(*st.tabs), y);
+        if hit.has {
+            found = true;
+            if !hit.draft {
+                sid = Some(ta_str_copy(hit.session_id));
+                title = ta_opt_str_copy(&hit.title);
+            };
+        };
+    };
+    if found {
+        (*st.scalars).tab_menu = Some(TaTabMenu { x: x, y: y, session_id: sid, title: title, index: None });
+        (*st.scalars).tab_dragging = None;
+        (*st.scalars).text_selection = None;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_mouse_selection_drag(g: &TaGlobals, st: &TaState, ctx: TaMouseCtx, x: i64, y: i64, cell: &TaActionCell) {
+    let anchor: TaMousePress = match (*st.scalars).mouse_press {
+        Some(p) => { p },
+        None => { TaMousePress { x: x, y: y } }
+    };
+    let selection: TaSelection = TaSelection { ax: anchor.x, ay: anchor.y, bx: x, by: y };
+    let behavior: i64 = (*st.scalars).sel_behavior;
+    match (*st.scalars).sel_anchor_span {
+        Some(span) => {
+            if behavior == 1 || behavior == 2 {
+                let lines: Vec<Str> = ta_render_lines(g, st, Some(false));
+                selection = ta_extend_span(&lines, behavior, span, x, y, ctx.sel_lo, ctx.sel_hi + 1);
+            };
+        },
+        None => {}
+    }
+    let clamped: TaSelection = ta_clamp_sel(st, ctx, selection);
+    (*st.scalars).text_selection = Some(clamped);
+    (*st.scalars).text_selecting = true;
+    (*st.scalars).sel_autoscroll = ctx.autoscroll;
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_clamp_sel(st: &TaState, ctx: TaMouseCtx, sel: TaSelection) -> TaSelection {
+    let h: i64 = ctx.h;
+    let strip: i64 = 0;
+    let layout: TaLayout = ta_layout_of(st, ctx.w);
+    if layout.tabs_horizontal { strip = 1; };
+    let bx: i64 = ta_max(ctx.sel_lo, ta_min(ctx.sel_hi, sel.bx));
+    let by: i64 = sel.by;
+    if (*st.dialog).has || ta_panel_is(st, TaPanelKind::TaDiff) {
+        by = ta_max(0, ta_min(h - 1, sel.by));
+    } else {
+        by = ta_max(strip, sel.by);
+    };
+    return TaSelection { ax: sel.ax, ay: sel.ay, bx: bx, by: by };
+}
+
+fn ta_mouse_selection_release(g: &TaGlobals, st: &TaState, ctx: TaMouseCtx, x: i64, y: i64, cell: &TaActionCell) {
+    let selection: Option<TaSelection> = None;
+    let behavior: i64 = (*st.scalars).sel_behavior;
+    match (*st.scalars).sel_anchor_span {
+        Some(span) => {
+            if behavior == 1 || behavior == 2 {
+                // mouse_press was already cleared on Release, so the
+                // lib guard (press = None || moved) always extends.
+                let lines: Vec<Str> = ta_render_lines(g, st, Some(false));
+                selection = Some(ta_extend_span(&lines, behavior, span, x, y, ctx.sel_lo, ctx.sel_hi + 1));
+            } else {
+                match (*st.scalars).text_selection {
+                    Some(cur) => { selection = Some(TaSelection { ax: cur.ax, ay: cur.ay, bx: x, by: y }); },
+                    None => {}
+                }
+            };
+        },
+        None => {
+            match (*st.scalars).text_selection {
+                Some(cur) => { selection = Some(TaSelection { ax: cur.ax, ay: cur.ay, bx: x, by: y }); },
+                None => {}
+            }
+        }
+    };
+    (*st.scalars).text_selection = selection;
+    (*st.scalars).text_selecting = false;
+    (*st.scalars).sel_autoscroll = None;
+    if ta_copy_on_select_enabled(st) {
+        match selection {
+            Some(sel) => {
+                let text: Str = ta_selection_copy_text(g, st, sel);
+                if ta_eq(text, ta_s("")) {
+                    ta_act_set_0(cell, 0, ta_s(""));
+                    return;
+                };
+                ta_show_toast(g, st, false, 0.0, tsc_toast_make(None, 5000, None, TscToastVariant::TscToastInfo, ta_s("Copied to clipboard")));
+                ta_act_set_4(cell, 5, text);
+                return;
+            },
+            None => {}
+        }
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_mouse_selection_right_copy(g: &TaGlobals, st: &TaState, cell: &TaActionCell) {
+    match (*st.scalars).text_selection {
+        Some(sel) => {
+            let text: Str = ta_selection_copy_text(g, st, sel);
+            if ta_eq(text, ta_s("")) {
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            };
+            ta_show_toast(g, st, false, 0.0, tsc_toast_make(None, 5000, None, TscToastVariant::TscToastInfo, ta_s("Copied to clipboard")));
+            ta_act_set_4(cell, 5, text);
+            return;
+        },
+        None => {}
+    }
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_mouse_permission(g: &TaGlobals, st: &TaState, now: f64, kind: i64, x: i64, y: i64, plain_click: bool, cell: &TaActionCell) {
+    let w: i64 = ta_width(st);
+    let h: i64 = ta_height(st);
+    let layout: TaLayout = ta_layout_of(st, w);
+    let pad: i64 = 2;
+    if layout.content_width < 44 { pad = 1; };
+    let inner: i64 = ta_max(1, layout.content_width - (2 * pad));
+    let li: i64 = ta_live_idx(st);
+    let box_lines: Vec<Str> = tl_permission_lines(&(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), li, Some(false), ta_diff_view_setting_str(st), ta_diff_wrap_code(st), inner);
+    let box_top: i64 = h - 1 - len(box_lines);
+    let actions_y: i64 = box_top + len(box_lines) - 2;
+    let box_x: i64 = layout.tabs_width + pad;
+    let option: Option<i64> = None;
+    if y == actions_y {
+        option = tl_permission_option_at(&(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), li, inner, x - box_x);
+    };
+    match option {
+        Some(opt) => {
+            if kind == 0 {
+                tl_permission_select(&(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), li, opt);
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            };
+            if kind == 2 && plain_click {
+                tl_permission_select(&(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), li, opt);
+                let apphost: TlAppHost = TlAppHost { script: Vec::new(), pos: 0 };
+                let action: TlAction = tl_step_term_event(&apphost, &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), li, now, tl_key(4, 77, tl_mods1(1)));
+                match action {
+                    TlAction::PermissionReply(reply) => {
+                        (*st.scalars).permission_owner = None;
+                        cell.action = TaAction::TaPermissionReply(ta_ms_perm_reply(reply));
+                        return;
+                    },
+                    _ => {}
+                }
+            };
+        },
+        None => {}
+    }
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_diff_view_setting_str(st: &TaState) -> Str {
+    return match ta_diff_view_of_setting(st) {
+        TmDiffView::TmUnified => { ta_s("unified") },
+        TmDiffView::TmSplit => { ta_s("split") },
+        TmDiffView::TmAuto => { ta_s("auto") }
+    };
+}
+
+fn ta_permission_mouse_hit(g: &TaGlobals, st: &TaState, kind: i64, x: i64, y: i64) -> bool {
+    if kind != 0 && kind != 2 { return false; };
+    let w: i64 = ta_width(st);
+    let h: i64 = ta_height(st);
+    let layout: TaLayout = ta_layout_of(st, w);
+    let pad: i64 = 2;
+    if layout.content_width < 44 { pad = 1; };
+    let inner: i64 = ta_max(1, layout.content_width - (2 * pad));
+    let li: i64 = ta_live_idx(st);
+    let box_lines: Vec<Str> = tl_permission_lines(&(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), li, Some(false), ta_diff_view_setting_str(st), ta_diff_wrap_code(st), inner);
+    let box_top: i64 = h - 1 - len(box_lines);
+    let actions_y: i64 = box_top + len(box_lines) - 2;
+    if y != actions_y { return false; };
+    return match tl_permission_option_at(&(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), li, inner, x - (layout.tabs_width + pad)) {
+        Some(_) => { true },
+        None => { false }
+    };
+}
+
+fn ta_ms_perm_reply(reply: TlPermReply) -> MsPermReply {
+    let decision: MsPermDecision = MsPermDecision::Once;
+    if reply.decision == 1 { decision = MsPermDecision::Always; };
+    if reply.decision == 2 { decision = MsPermDecision::Reject; };
+    return MsPermReply { session_id: ta_str_copy(reply.session_id), request_id: ta_str_copy(reply.request_id), decision: decision, message: ta_opt_str_copy(&reply.message) };
+}
+
+// ---- S7 tab rail/strip + panel/dialog/none dispatch ----
+
+fn ta_tab_index_of(tabs: &Vec<TsbTab>, session_id: Str) -> i64 {
+    let i: i64 = 0;
+    while i < len(tabs) {
+        if ta_eq(tabs[i].session_id, session_id) { return i; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+fn ta_mouse_tab_rail(g: &TaGlobals, st: &TaState, kind: i64, x: i64, y: i64, cell: &TaActionCell) {
+    let layout: TaLayout = ta_layout_of(st, ta_width(st));
+    let hit: TsbTabHit = tsb_tab_hit_none();
+    if x < layout.tabs_width {
+        hit = tsb_tab_at_vertical(layout.tabs_width, &(*st.tabs), y);
+    };
+    if kind == 1 {
+        if hit.has {
+            (*st.scalars).tab_dragging = Some(ta_str_copy(hit.session_id));
+            (*st.scalars).tab_did_drag = false;
+            (*st.scalars).tab_preview = None;
+        };
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    if kind == 0 {
+        match (*st.scalars).tab_dragging {
+            Some(source) => {
+                let target: i64 = 0;
+                let thit: TsbTabHit = tsb_tab_at_vertical(layout.tabs_width, &(*st.tabs), y);
+                if thit.has {
+                    target = thit.index;
+                } else if y <= 0 {
+                    target = 0;
+                } else {
+                    target = len((*st.tabs).tabs) - 1;
+                };
+                let ordered: Vec<TsbTab> = tsb_tabs_vec_clone(&(*st.tabs).tabs);
+                match (*st.scalars).tab_preview {
+                    Some(preview) => { ordered = tsb_move_tab_list(&(*st.tabs).tabs, ta_str_copy(preview.id), preview.index); },
+                    None => {}
+                }
+                let source_index: i64 = ta_tab_index_of(&ordered, ta_str_copy(source));
+                (*st.scalars).tab_did_drag = true;
+                if source_index != target {
+                    (*st.scalars).tab_preview = Some(TaTabPreview { id: ta_str_copy(source), index: target });
+                };
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            },
+            None => {
+                let hovered: Option<Str> = None;
+                if hit.has { hovered = Some(ta_str_copy(hit.session_id)); };
+                let same: bool = ta_opt_str_eq(&hovered, &(*st.scalars).tab_hovered);
+                (*st.scalars).tab_hovered = hovered;
+                if !same { (*st.scalars).tab_marquee_offset = 0; };
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            }
+        }
+    };
+    if kind == 2 {
+        match (*st.scalars).tab_dragging {
+            Some(source) => {
+                let close_hit: bool = false;
+                if !(*st.scalars).tab_did_drag && hit.has && ta_eq(hit.session_id, source) && x == layout.tabs_width - 2 {
+                    if layout.tabs_width >= 12 { close_hit = true; };
+                };
+                if close_hit {
+                    tsb_close_tab_by_id(&(*st.tabs), ta_str_copy(source));
+                    (*st.scalars).tab_hovered = None;
+                    (*st.scalars).tab_dragging = None;
+                    (*st.scalars).tab_preview = None;
+                    (*st.scalars).tab_did_drag = false;
+                    ta_act_set_2(cell, 2, ta_cat(ta_s("session.tab.closed:"), source));
+                    return;
+                };
+                match (*st.scalars).tab_preview {
+                    Some(preview) => {
+                        if ta_eq(preview.id, source) && (*st.scalars).tab_did_drag {
+                            (*st.tabs).tabs = tsb_move_tab_list(&(*st.tabs).tabs, ta_str_copy(preview.id), preview.index);
+                        };
+                    },
+                    None => {}
+                }
+                tsb_activate(&(*st.tabs), ta_str_copy(source));
+                (*st.scalars).tab_dragging = None;
+                (*st.scalars).tab_preview = None;
+                (*st.scalars).tab_did_drag = false;
+                ta_act_set_2(cell, 3, source);
+                return;
+            },
+            None => {}
+        }
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_mouse_tab_strip(g: &TaGlobals, st: &TaState, kind: i64, x: i64, y: i64, plain_click: bool, cell: &TaActionCell) {
+    let w: i64 = ta_width(st);
+    let hit: TsbTabHit = tsb_tab_hit_none();
+    if y == 0 { hit = tsb_tab_at_horizontal(w, &(*st.tabs), x); };
+    if kind == 1 && y == 0 {
+        if hit.has && x != hit.close_x {
+            (*st.scalars).tab_dragging = Some(ta_str_copy(hit.session_id));
+            (*st.scalars).tab_did_drag = false;
+            (*st.scalars).tab_preview = None;
+        };
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    if kind == 0 {
+        match (*st.scalars).tab_dragging {
+            Some(source) => {
+                let target: i64 = 0;
+                let thit: TsbTabHit = tsb_tab_at_horizontal(w, &(*st.tabs), x);
+                if thit.has {
+                    target = thit.index;
+                } else if x <= 0 {
+                    target = 0;
+                } else {
+                    target = len((*st.tabs).tabs) - 1;
+                };
+                let ordered: Vec<TsbTab> = tsb_tabs_vec_clone(&(*st.tabs).tabs);
+                match (*st.scalars).tab_preview {
+                    Some(preview) => { ordered = tsb_move_tab_list(&(*st.tabs).tabs, ta_str_copy(preview.id), preview.index); },
+                    None => {}
+                }
+                let source_index: i64 = ta_tab_index_of(&ordered, ta_str_copy(source));
+                (*st.scalars).tab_did_drag = true;
+                if source_index != target {
+                    (*st.scalars).tab_preview = Some(TaTabPreview { id: ta_str_copy(source), index: target });
+                };
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            },
+            None => {
+                let hovered: Option<Str> = None;
+                if hit.has { hovered = Some(ta_str_copy(hit.session_id)); };
+                let same: bool = ta_opt_str_eq(&hovered, &(*st.scalars).tab_hovered);
+                (*st.scalars).tab_hovered = hovered;
+                if !same { (*st.scalars).tab_marquee_offset = 0; };
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            }
+        }
+    };
+    if kind == 2 {
+        let dragging: Option<Str> = ta_opt_str_copy(&(*st.scalars).tab_dragging);
+        match dragging {
+            Some(source) => {
+                if (*st.scalars).tab_did_drag {
+                    match (*st.scalars).tab_preview {
+                        Some(preview) => {
+                            if ta_eq(preview.id, source) {
+                                (*st.tabs).tabs = tsb_move_tab_list(&(*st.tabs).tabs, ta_str_copy(preview.id), preview.index);
+                            };
+                        },
+                        None => {}
+                    }
+                    tsb_activate(&(*st.tabs), ta_str_copy(source));
+                    (*st.scalars).tab_dragging = None;
+                    (*st.scalars).tab_preview = None;
+                    (*st.scalars).tab_did_drag = false;
+                    ta_act_set_2(cell, 3, source);
+                    return;
+                };
+            },
+            None => {}
+        }
+        if plain_click && y == 0 {
+            if !hit.has {
+                if tsb_add_at_horizontal(w, &(*st.tabs), x) {
+                    ta_cmd_new_session(g, st);
+                    ta_act_set_0(cell, 0, ta_s(""));
+                    return;
+                };
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            };
+            if x == hit.close_x {
+                tsb_close_tab_by_id(&(*st.tabs), ta_str_copy(hit.session_id));
+                (*st.scalars).tab_hovered = None;
+                (*st.scalars).tab_dragging = None;
+                (*st.scalars).tab_preview = None;
+                ta_act_set_2(cell, 2, ta_cat(ta_s("session.tab.closed:"), hit.session_id));
+                return;
+            };
+            tsb_activate(&(*st.tabs), ta_str_copy(hit.session_id));
+            (*st.scalars).tab_dragging = None;
+            (*st.scalars).tab_preview = None;
+            ta_act_set_2(cell, 3, ta_str_copy(hit.session_id));
+            return;
+        };
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_mouse_rename_panel(g: &TaGlobals, st: &TaState, kind: i64, x: i64, y: i64, cell: &TaActionCell) {
+    let w: i64 = ta_width(st);
+    let h: i64 = ta_height(st);
+    if kind != 2 {
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    let lay: TpPromptLayout = tp_prompt_layout(w, h, false);
+    if y == lay.button_y && x >= lay.button_x && x < lay.button_x + lay.button_width {
+        let renamed: Option<Str> = ta_rename_submit(ta_str_copy((*st.scalars).rename_text));
+        match renamed {
+            Some(title) => {
+                ta_close_dialog(st);
+                cell.action = TaAction::TaRenameSubmit(ta_session_id_of(st), title);
+                return;
+            },
+            None => {
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            }
+        }
+    };
+    let inset: i64 = td_dialog_inset();
+    if x < lay.box_x || x >= lay.box_x + lay.box_width || y < lay.box_y || y >= lay.button_y + 2 || (y == lay.box_y + 1 && x >= lay.box_x + lay.box_width - inset - 3 && x < lay.box_x + lay.box_width - inset) {
+        ta_close_dialog(st);
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+struct TaFeatureButtons {
+    labels: Vec<Str>,
+    codes: Vec<i64>,
+    payloads: Vec<Str>,
+    cps: Vec<i64>,
+}
+
+fn ta_feature_buttons_a(st: &TaState, tag: i64, out: &TaFeatureButtons) {
+    if tag == ta_panel_kind_tag(TaPanelKind::TaGoUpsell) {
+        out.labels.push(ta_s("don't show again")); out.codes.push(1); out.payloads.push(ta_s("don't show again")); out.cps.push(0);
+        out.labels.push(ta_s("dismiss")); out.codes.push(1); out.payloads.push(ta_s("dismiss")); out.cps.push(0);
+        out.labels.push(ta_s("subscribe")); out.codes.push(1); out.payloads.push(ta_s("subscribe")); out.cps.push(0);
+    } else if tag == ta_panel_kind_tag(TaPanelKind::TaWorkspaceChanges) && !ta_new_designs(st) {
+        out.labels.push(ta_s("  no  ")); out.codes.push(2); out.payloads.push(ta_s("no")); out.cps.push(0);
+        out.labels.push(ta_s("  yes  ")); out.codes.push(2); out.payloads.push(ta_s("yes")); out.cps.push(0);
+    } else if tag == ta_panel_kind_tag(TaPanelKind::TaAlert) {
+        out.labels.push(ta_s("   ok   ")); out.codes.push(5); out.payloads.push(ta_s("")); out.cps.push(0);
+    } else if tag == ta_panel_kind_tag(TaPanelKind::TaExportOptions) && !ta_new_designs(st) {
+        out.labels.push(ta_s("Copy")); out.codes.push(3); out.payloads.push(ta_s("copy")); out.cps.push(0);
+        out.labels.push(ta_s("Export")); out.codes.push(3); out.payloads.push(ta_s("export")); out.cps.push(0);
+    };
+}
+
+fn ta_feature_buttons_b(tag: i64, out: &TaFeatureButtons) {
+    if tag == ta_panel_kind_tag(TaPanelKind::TaBtw) {
+        out.labels.push(ta_s("copy response")); out.codes.push(4); out.payloads.push(ta_s("")); out.cps.push(99);
+        out.labels.push(ta_cat(ta_ev_utf8(10003), ta_s(" copied"))); out.codes.push(4); out.payloads.push(ta_s("")); out.cps.push(99);
+    } else if tag == ta_panel_kind_tag(TaPanelKind::TaGoalPanel) {
+        out.labels.push(ta_s("pause")); out.codes.push(4); out.payloads.push(ta_s("")); out.cps.push(112);
+        out.labels.push(ta_s("resume")); out.codes.push(4); out.payloads.push(ta_s("")); out.cps.push(114);
+        out.labels.push(ta_s("clear")); out.codes.push(4); out.payloads.push(ta_s("")); out.cps.push(120);
+    } else if tag == ta_panel_kind_tag(TaPanelKind::TaExecutePanel) {
+        out.labels.push(ta_s("copy code")); out.codes.push(4); out.payloads.push(ta_s("")); out.cps.push(99);
+        out.labels.push(ta_s("copy output")); out.codes.push(4); out.payloads.push(ta_s("")); out.cps.push(111);
+    } else if tag == ta_panel_kind_tag(TaPanelKind::TaExportResult) {
+        out.labels.push(ta_s("copy path")); out.codes.push(4); out.payloads.push(ta_s("")); out.cps.push(99);
+    };
+}
+
+fn ta_feature_button_hit(lines: &Vec<Str>, buttons: &TaFeatureButtons, x: i64, y: i64) -> i64 {
+    let i: i64 = 0;
+    while i < len(buttons.labels) {
+        if ta_label_at(lines, ta_str_copy(buttons.labels[i]), x, y) { return i; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+fn ta_mouse_feature_hit(g: &TaGlobals, st: &TaState, now: f64, kind: i64, plain_click: bool, buttons: &TaFeatureButtons, hit: i64, cell: &TaActionCell) -> bool {
+    let code: i64 = buttons.codes[hit];
+    if kind == 0 && code == 1 {
+        (*st.scalars).go_selected = ta_str_copy(buttons.payloads[hit]);
+        ta_open_panel(st, TaPanelKind::TaGoUpsell);
+        ta_act_set_0(cell, 0, ta_s(""));
+        return true;
+    };
+    if kind == 0 && code == 2 {
+        (*st.scalars).workspace_changes_active = ta_str_copy(buttons.payloads[hit]);
+        ta_open_panel(st, TaPanelKind::TaWorkspaceChanges);
+        ta_act_set_0(cell, 0, ta_s(""));
+        return true;
+    };
+    if kind == 2 && plain_click && code == 1 {
+        (*st.scalars).go_selected = ta_str_copy(buttons.payloads[hit]);
+        ta_go_upsell_run(st, ta_str_copy(buttons.payloads[hit]), cell);
+        return true;
+    };
+    if kind == 2 && plain_click && code == 2 {
+        ta_close_dialog(st);
+        cell.action = TaAction::TaWorkspaceChangesChoice(ta_str_copy(buttons.payloads[hit]));
+        return true;
+    };
+    if kind == 2 && plain_click && code == 3 {
+        ta_close_dialog(st);
+        cell.action = TaAction::TaExportConfirm((*st.lists_e).export_options, ta_str_copy(buttons.payloads[hit]));
+        return true;
+    };
+    if kind == 2 && plain_click && code == 4 {
+        ta_step_term_event(g, st, now, false, ta_key_ascii_event(buttons.cps[hit], false), cell);
+        return true;
+    };
+    if kind == 2 && plain_click && code == 5 {
+        ta_step_term_event(g, st, now, false, ta_key_ascii_event(77, true), cell);
+        return true;
+    };
+    return false;
+}
+
+fn ta_mouse_feature_backdrop(st: &TaState, tag: i64, lines: &Vec<Str>, x: i64, y: i64, cell: &TaActionCell) {
+    let w: i64 = ta_width(st);
+    let h: i64 = ta_height(st);
+    let size: TpSize = TpSize::Medium;
+    if tag == ta_panel_kind_tag(TaPanelKind::TaBtw) { size = TpSize::Large; };
+    if tag == ta_panel_kind_tag(TaPanelKind::TaExecutePanel) { size = TpSize::Xlarge; };
+    let bw: i64 = tp_box_width(w, size);
+    let box_x: i64 = ta_max(0, (w - bw) / 2);
+    let box_y: i64 = ta_ceil_div4(h);
+    if tag == ta_panel_kind_tag(TaPanelKind::TaGoUpsell) && h < 22 { box_y = 0; };
+    let inset: i64 = td_dialog_inset();
+    if x < box_x || x >= box_x + bw || y < box_y || y >= box_y + 3 + len(lines) + 3 || (y == box_y + 1 && x >= box_x + bw - inset - 3 && x < box_x + bw - inset) {
+        ta_close_dialog(st);
+        if tag == ta_panel_kind_tag(TaPanelKind::TaWorkspaceChanges) {
+            cell.action = TaAction::TaWorkspaceChangesCancel;
+            return;
+        };
+        if tag == ta_panel_kind_tag(TaPanelKind::TaGoUpsellConnect) {
+            cell.action = TaAction::TaGoConnectCancel;
+            return;
+        };
+        if tag == ta_panel_kind_tag(TaPanelKind::TaExportResult) {
+            cell.action = TaAction::TaExportResultClose;
+            return;
+        };
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_mouse_feature_scroll(st: &TaState, now: f64, pkind: TaPanelKind, kind: i64, cell: &TaActionCell) {
+    let h: i64 = ta_height(st);
+    let tag: i64 = ta_panel_kind_tag(pkind);
+    let result: TaScrollResult = ta_scroll_step(st, now, kind == 4);
+    let total: i64 = 100000;
+    if tag == ta_panel_kind_tag(TaPanelKind::TaBtw) {
+        total = len(ta_tm_split_char(ta_str_copy((*st.scalars).btw_answer), 10));
+    };
+    if tag == ta_panel_kind_tag(TaPanelKind::TaWorkspaceChanges) {
+        total = len((*st.lists_c).workspace_changes);
+    };
+    let max_height: i64 = ta_min(len((*st.lists_c).workspace_changes), 8);
+    if tag == ta_panel_kind_tag(TaPanelKind::TaBtw) { max_height = tsc_btw_max_height(h); };
+    if tag == ta_panel_kind_tag(TaPanelKind::TaGoalPanel) { max_height = tsc_goal_max_height(h); };
+    if tag == ta_panel_kind_tag(TaPanelKind::TaExecutePanel) { max_height = tsc_execute_max_height(h); };
+    let offset: i64 = ta_max(0, ta_min((*st.scalars).screen_scroll + result.delta, ta_max(0, total - max_height)));
+    (*st.scalars).screen_scroll = offset;
+    ta_open_panel(st, pkind);
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_mouse_feature_panel(g: &TaGlobals, st: &TaState, now: f64, pkind: TaPanelKind, kind: i64, x: i64, y: i64, plain_click: bool, cell: &TaActionCell) {
+    let tag: i64 = ta_panel_kind_tag(pkind);
+    let scrollable: bool = tag == ta_panel_kind_tag(TaPanelKind::TaBtw) || tag == ta_panel_kind_tag(TaPanelKind::TaGoalPanel) || tag == ta_panel_kind_tag(TaPanelKind::TaExecutePanel) || tag == ta_panel_kind_tag(TaPanelKind::TaWorkspaceChanges);
+    if (kind == 3 || kind == 4) && scrollable {
+        ta_mouse_feature_scroll(st, now, pkind, kind, cell);
+        return;
+    };
+    if kind != 0 && kind != 2 {
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    let lines: Vec<Str> = ta_feature_panel_lines(st, pkind);
+    if plain_click {
+        let link_opt: Option<Str> = ta_link_at_lines(&lines, x, y);
+        match link_opt {
+            Some(url) => {
+                ta_act_set_4(cell, 4, url);
+                return;
+            },
+            None => {}
+        }
+    };
+    let buttons: TaFeatureButtons = TaFeatureButtons { labels: Vec::new(), codes: Vec::new(), payloads: Vec::new(), cps: Vec::new() };
+    ta_feature_buttons_a(st, tag, &buttons);
+    ta_feature_buttons_b(tag, &buttons);
+    let hit: i64 = ta_feature_button_hit(&lines, &buttons, x, y);
+    if hit >= 0 && ta_mouse_feature_hit(g, st, now, kind, plain_click, &buttons, hit, cell) {
+        return;
+    };
+    if kind == 2 {
+        ta_mouse_feature_backdrop(st, tag, &lines, x, y, cell);
+        return;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_mouse_generic_panel(st: &TaState, kind: i64, x: i64, y: i64, cell: &TaActionCell) {
+    let w: i64 = ta_width(st);
+    let h: i64 = ta_height(st);
+    let panel: TgPanel = ta_panel_copy(st);
+    let bw: i64 = tp_box_width(w, ta_tp_size_of(panel.size));
+    let box_x: i64 = ta_max(0, (w - bw) / 2);
+    let box_y: i64 = ta_ceil_div4(h);
+    let inset: i64 = td_dialog_inset();
+    let tail: i64 = 1;
+    if len(panel.footer_actions) > 0 { tail = 3; };
+    if kind == 2 && (x < box_x || x >= box_x + bw || y < box_y || y >= box_y + 3 + len(panel.lines) + tail || (y == box_y + 1 && x >= box_x + bw - inset - 3 && x < box_x + bw - inset)) {
+        ta_close_dialog(st);
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_mouse_dialog_footer(g: &TaGlobals, st: &TaState, now: f64, index: i64, cell: &TaActionCell) {
+    if index >= 0 && index < len((*st.dialog).dialog.footer_actions) {
+        let key: Str = ta_str_copy((*st.dialog).dialog.footer_actions[index].b);
+        if key.len > 5 && ta_eq(ta_sub(key, 0, 5), ta_s("ctrl+")) {
+            ta_step_term_event(g, st, now, false, ta_key_ascii_event(ta_byte_at(key, 5), true), cell);
+            return;
+        };
+        if ta_eq(key, ta_s("enter")) {
+            ta_step_term_event(g, st, now, false, ta_key_enter_event(), cell);
+            return;
+        };
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_mouse_dialog_step(g: &TaGlobals, st: &TaState, now: f64, mk: TdMouseKind, x: i64, y: i64, cell: &TaActionCell) {
+    let w: i64 = ta_width(st);
+    let h: i64 = ta_height(st);
+    let dialog_kind: TaDialogKind = (*st.dialog).kind;
+    let result: TdMouseResult = td_mouse_step(w, h, &(*st.dialog).dialog, mk, x, y);
+    match result.action {
+        TdMouseAction::MContinue => {
+            (*st.dialog).dialog = result.state;
+            ta_dialog_on_move(g, st);
+            ta_act_set_0(cell, 0, ta_s(""));
+            return;
+        },
+        TdMouseAction::MClose => {
+            ta_close_dialog(st);
+            ta_act_set_0(cell, 0, ta_s(""));
+            return;
+        },
+        TdMouseAction::MSelect(value) => {
+            (*st.dialog).dialog = result.state;
+            cell.action = ta_select_dialog(g, st, dialog_kind, value);
+            return;
+        },
+        TdMouseAction::MFooter(index) => {
+            (*st.dialog).dialog = result.state;
+            ta_mouse_dialog_footer(g, st, now, index, cell);
+            return;
+        }
+    }
+}
+
+fn ta_mouse_dialog(g: &TaGlobals, st: &TaState, now: f64, kind: i64, x: i64, y: i64, cell: &TaActionCell) {
+    let w: i64 = ta_width(st);
+    let h: i64 = ta_height(st);
+    (*st.scalars).footer_hover = td_footer_action_at(w, h, &(*st.dialog).dialog, x, y);
+    if kind == 3 || kind == 4 {
+        let result: TaScrollResult = ta_scroll_step(st, now, kind == 4);
+        (*st.dialog).dialog = td_wheel_step(w, h, &(*st.dialog).dialog, result.delta);
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    if kind == 0 {
+        ta_mouse_dialog_step(g, st, now, TdMouseKind::Move, x, y, cell);
+        return;
+    };
+    if kind == 1 {
+        ta_mouse_dialog_step(g, st, now, TdMouseKind::Down, x, y, cell);
+        return;
+    };
+    if kind == 2 {
+        ta_mouse_dialog_step(g, st, now, TdMouseKind::Up, x, y, cell);
+        return;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_byte_at(s: Str, i: i64) -> i64 {
+    if i < 0 || i >= s.len { return 0; };
+    return ta_byte(s, i);
+}
+
+// ---- S7 none/none mouse branch + main mouse step ----
+
+fn ta_mouse_toast_hover(st: &TaState, now: f64, kind: i64, x: i64, y: i64, cell: &TaActionCell) {
+    let w: i64 = ta_width(st);
+    let box: TaToastBox = ta_toast_box(st, w);
+    if box.has && x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h {
+        (*st.scalars).toast_hovered = true;
+        tsc_toast_pause(&(*st.toast_queue), now * 1000.0);
+        if kind == 2 {
+            let action: Option<Str> = tsc_toast_activate(&(*st.toast_queue), now * 1000.0);
+            (*st.scalars).toast_hovered = false;
+            match action {
+                Some(label) => {
+                    cell.action = TaAction::TaToastAction(label);
+                    return;
+                },
+                None => {}
+            }
+        };
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    (*st.scalars).toast_hovered = false;
+    tsc_toast_resume(&(*st.toast_queue), now * 1000.0);
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_mouse_none_scroll(g: &TaGlobals, st: &TaState, now: f64, kind: i64, x: i64, y: i64, cell: &TaActionCell) {
+    let w: i64 = ta_width(st);
+    let h: i64 = ta_height(st);
+    let result: TaScrollResult = ta_scroll_step(st, now, kind == 4);
+    let layout: TaLayout = ta_layout_of(st, w);
+    let sidebar_x: i64 = layout.tabs_width + layout.content_width;
+    if layout.sidebar_width > 0 && x >= sidebar_x && x < sidebar_x + layout.sidebar_width {
+        let strip: i64 = 0;
+        if layout.tabs_horizontal { strip = 1; };
+        let body_height: i64 = ta_max(1, h - strip);
+        tsb_scroll_sidebar(ta_max(0, body_height - 5), result.delta, &(*st.sidebar));
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    ta_move_transcript(g, st, result.delta);
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_mouse_none_sidebar(g: &TaGlobals, st: &TaState, x: i64, y: i64, cell: &TaActionCell) -> bool {
+    let w: i64 = ta_width(st);
+    let h: i64 = ta_height(st);
+    let layout: TaLayout = ta_layout_of(st, w);
+    let sidebar_hit: TsbSidebarHit = TsbSidebarHit::TsbHitNone;
+    if layout.sidebar_width > 0 {
+        let strip: i64 = 0;
+        if layout.tabs_horizontal { strip = 1; };
+        let body_height: i64 = ta_max(1, h - strip);
+        sidebar_hit = tsb_sidebar_hit(layout.sidebar_width, body_height, &(*st.sidebar), x - layout.tabs_width - layout.content_width, y - strip);
+    };
+    match sidebar_hit {
+        TsbSidebarHit::TsbHitMcpHeader => {
+            if len((*st.sidebar).mcp) > 2 {
+                (*st.sidebar).mcp_open = !(*st.sidebar).mcp_open;
+                cell.action = TaAction::TaSidebarMcpOpenChanged((*st.sidebar).mcp_open);
+                return true;
+            };
+            return false;
+        },
+        TsbSidebarHit::TsbHitTodoHeader => {
+            if len((*st.sidebar).todos) > 2 {
+                (*st.sidebar).todo_open = !(*st.sidebar).todo_open;
+                cell.action = TaAction::TaSidebarTodoOpenChanged((*st.sidebar).todo_open);
+                return true;
+            };
+            return false;
+        },
+        TsbSidebarHit::TsbHitMcpRow(name) => {
+            ta_mouse_none_mcp_row(g, st, name, cell);
+            return true;
+        },
+        TsbSidebarHit::TsbHitNone => { return false; }
+    }
+    return false;
+}
+
+fn ta_mouse_none_mcp_row(g: &TaGlobals, st: &TaState, name: Str, cell: &TaActionCell) {
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len((*st.lists_a).mcp_servers) {
+        if ta_eq((*st.lists_a).mcp_servers[i].name, name) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 && ta_eq((*st.lists_a).mcp_servers[found].status, ta_s("failed")) {
+        ta_open_dialog(g, st, TaDialogKind::TaMcps);
+        cell.action = ta_select_dialog(g, st, TaDialogKind::TaMcps, ta_str_copy(name));
+        return;
+    };
+    ta_open_dialog(g, st, TaDialogKind::TaMcps);
+    if found >= 0 && (*st.dialog).has {
+        (*st.dialog).dialog.selected = found;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_mouse_none_onboarding(g: &TaGlobals, st: &TaState, x: i64, y: i64, cell: &TaActionCell) -> bool {
+    let w: i64 = ta_width(st);
+    let h: i64 = ta_height(st);
+    let layout: TaLayout = ta_layout_of(st, w);
+    if layout.sidebar_width <= 0 || !(*st.sidebar).onboarding { return false; };
+    let strip: i64 = 0;
+    if layout.tabs_horizontal { strip = 1; };
+    let body_height: i64 = ta_max(1, h - strip);
+    let lines: Vec<Str> = tsb_render_sidebar(Some(false), layout.sidebar_width, body_height, &(*st.sidebar));
+    let sidebar_x: i64 = layout.tabs_width + layout.content_width;
+    let gs_row: i64 = ta_find_row_contains(&lines, ta_s("Getting started"));
+    if gs_row >= 0 && y == strip + gs_row && x >= sidebar_x + layout.sidebar_width - 5 && x < sidebar_x + layout.sidebar_width {
+        (*st.sidebar).onboarding = false;
+        cell.action = TaAction::TaOnboardingDismiss;
+        return true;
+    };
+    let cp_row: i64 = ta_find_row_contains(&lines, ta_s("Connect provider"));
+    if cp_row >= 0 && y == strip + cp_row && x >= sidebar_x && x < sidebar_x + layout.sidebar_width {
+        let effect: TaEffect = ta_dispatch_command(g, st, ta_s("provider.connect"));
+        ta_action_of_effect_into(&effect, cell);
+        return true;
+    };
+    return false;
+}
+
+fn ta_mouse_none_update(g: &TaGlobals, st: &TaState, y: i64) -> TaUpdateNotif {
+    let notif: TaUpdateNotif = TaUpdateNotif { has: false, installed: false, version: ta_s(""), remote: false };
+    let home: bool = len(ta_session_history(st)) == 0 && !ta_is_running(st);
+    if !home || (*st.scalars).update_dismissed || ta_str_list_mem(&(*st.lists_c).plugin_disabled, ta_s("opencode.home")) {
+        return notif;
+    };
+    let candidate: TaUpdateNotif = ta_update_notification_of_state((*st.screens).update_remote, (*st.screens).update_state);
+    if !candidate.has { return notif; };
+    let text_opt: Option<Str> = ta_update_notification_text(candidate);
+    match text_opt {
+        Some(text) => {
+            let lines: Vec<Str> = ta_render_lines(g, st, Some(false));
+            if ta_find_row_contains(&lines, text) == y { return candidate; };
+        },
+        None => {}
+    }
+    return notif;
+}
+
+fn ta_mouse_none_copy(g: &TaGlobals, st: &TaState, now: f64, x: i64, y: i64, cell: &TaActionCell) -> bool {
+    let hit: TaCopyHit = ta_copy_icon_hit(g, st, x, y);
+    if !hit.has { return false; };
+    let text: Str = ta_assistant_text_by_id(st, ta_str_copy(hit.id));
+    if ta_eq(text, ta_s("")) {
+        ta_show_toast(g, st, false, 0.0, tsc_toast_make(None, 5000, None, TscToastVariant::TscToastError, ta_s("No text content found in last assistant message")));
+        ta_act_set_0(cell, 0, ta_s(""));
+        return true;
+    };
+    (*st.scalars).copy_icon_copied = Some(TaCopyIconCopied { id: ta_str_copy(hit.id), expiry_bits: f64_to_bits(now + 2.0) });
+    (*st.scalars).text_selection = None;
+    ta_act_set_4(cell, 5, text);
+    return true;
+}
+
+fn ta_mouse_none_thought(g: &TaGlobals, st: &TaState, x: i64, y: i64, cell: &TaActionCell) -> bool {
+    let layout: TaLayout = ta_layout_of(st, ta_width(st));
+    let strip: i64 = 0;
+    if layout.tabs_horizontal { strip = 1; };
+    let metrics: TaMetrics = ta_transcript_metrics(g, st);
+    let history_row: i64 = metrics.offset + (y - strip) - 1;
+    let rows: Vec<TaTmSummaryRow> = ta_tm_group_summary_rows(st, ta_transcript_inner_width(st));
+    let key: Option<Str> = None;
+    let i: i64 = 0;
+    while i < len(rows) {
+        if rows[i].offset == history_row { key = Some(ta_str_copy(rows[i].key)); };
+        i = i + 1;
+    }
+    match key {
+        Some(k) => {
+            ta_toggle_expanded_group(st, k);
+            ta_act_set_0(cell, 0, ta_s(""));
+            return true;
+        },
+        None => { return false; }
+    }
+    return false;
+}
+
+fn ta_toggle_expanded_group(st: &TaState, k: Str) {
+    let li: i64 = ta_live_idx(st);
+    let groups: Vec<Str> = (*st.wb).states[li].expanded_reasoning_groups;
+    if ta_str_list_mem(&groups, ta_str_copy(k)) {
+        let kept: Vec<Str> = Vec::new();
+        let j: i64 = 0;
+        while j < len(groups) {
+            if !ta_eq(groups[j], k) { kept.push(ta_str_copy(groups[j])); };
+            j = j + 1;
+        }
+        (*st.wb).states[li].expanded_reasoning_groups = kept;
+        return;
+    };
+    let next: Vec<Str> = Vec::new();
+    next.push(ta_str_copy(k));
+    let j: i64 = 0;
+    while j < len(groups) {
+        next.push(ta_str_copy(groups[j]));
+        j = j + 1;
+    }
+    (*st.wb).states[li].expanded_reasoning_groups = next;
+}
+
+fn ta_mouse_none_link_toast(g: &TaGlobals, st: &TaState, now: f64, x: i64, y: i64, cell: &TaActionCell) {
+    let w: i64 = ta_width(st);
+    let lines: Vec<Str> = ta_render_lines(g, st, Some(false));
+    let link_opt: Option<Str> = ta_link_at_lines(&lines, x, y);
+    match link_opt {
+        Some(url) => {
+            ta_act_set_4(cell, 4, url);
+            return;
+        },
+        None => {}
+    }
+    let box: TaToastBox = ta_toast_box(st, w);
+    if box.has && x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h {
+        let action: Option<Str> = tsc_toast_activate(&(*st.toast_queue), now * 1000.0);
+        (*st.scalars).toast_hovered = false;
+        match action {
+            Some(label) => {
+                cell.action = TaAction::TaToastAction(label);
+                return;
+            },
+            None => {}
+        }
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_mouse_none_none(g: &TaGlobals, st: &TaState, now: f64, kind: i64, x: i64, y: i64, plain_click: bool, cell: &TaActionCell) {
+    if kind == 3 || kind == 4 {
+        ta_mouse_none_scroll(g, st, now, kind, x, y, cell);
+        return;
+    };
+    if !plain_click {
+        ta_mouse_toast_hover(st, now, kind, x, y, cell);
+        return;
+    };
+    if ta_mouse_none_sidebar(g, st, x, y, cell) { return; };
+    if ta_mouse_none_onboarding(g, st, x, y, cell) { return; };
+    let notif: TaUpdateNotif = ta_mouse_none_update(g, st, y);
+    if !notif.has {
+        if ta_mouse_none_copy(g, st, now, x, y, cell) { return; };
+        if ta_mouse_none_thought(g, st, x, y, cell) { return; };
+    };
+    if notif.has {
+        if notif.remote {
+            (*st.scalars).update_dismissed = true;
+            ta_act_set_0(cell, 0, ta_s(""));
+            return;
+        };
+        if notif.installed {
+            ta_act_set_0(cell, 1, ta_s(""));
+            return;
+        };
+        let effect: TaEffect = ta_dispatch_command(g, st, ta_s("opencode.update"));
+        ta_action_of_effect_into(&effect, cell);
+        return;
+    };
+    ta_mouse_none_link_toast(g, st, now, x, y, cell);
+}
+
+fn ta_str_list_mem(list: &Vec<Str>, value: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(list) {
+        if ta_eq(list[i], value) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ta_step_mouse(g: &TaGlobals, st: &TaState, now: f64, hover: bool, ev: TaEvent, cell: &TaActionCell) {
+    let kind: i64 = ev.mouse_kind;
+    let x: i64 = ev.x;
+    let y: i64 = ev.y;
+    if !hover && (kind == 0 || kind == 2) {
+        let clean: bool = true;
+        match (*st.scalars).mouse_press {
+            Some(_) => { clean = false; },
+            None => {}
+        }
+        match (*st.scalars).tab_dragging {
+            Some(_) => { clean = false; },
+            None => {}
+        }
+        match (*st.scalars).scrollbar_drag {
+            Some(_) => { clean = false; },
+            None => {}
+        }
+        if (*st.scalars).text_selecting { clean = false; };
+        if clean {
+            ta_step_term_event(g, st, now, false, ta_hover_event(x, y), cell);
+            return;
+        };
+    };
+    let mcell: TaMediaClickCell = ta_media_click_cell_new();
+    ta_media_mouse_click(g, st, ta_mouse_kind_of(ev), x, y, &mcell);
+    if mcell.has {
+        cell.action = mcell.cell.action;
+        return;
+    };
+    let li: i64 = ta_live_idx(st);
+    (*st.wb).states[li].app.mouse_has = true;
+    (*st.wb).states[li].app.mouse_x = x;
+    (*st.wb).states[li].app.mouse_y = y;
+    if kind == 1 {
+        ta_mouse_press_left(g, st, now, x, y);
+    };
+    if kind == 0 {
+        let dragging: bool = match (*st.scalars).tab_dragging {
+            Some(_) => { true },
+            None => { false }
+        };
+        if !dragging {
+            let layout: TaLayout = ta_layout_of(st, ta_width(st));
+            let over_tabs: bool = false;
+            if layout.tabs_horizontal {
+                over_tabs = y == 0;
+            } else {
+                over_tabs = x < layout.tabs_width;
+            };
+            if !over_tabs { (*st.scalars).tab_hovered = None; };
+        };
+    };
+    let plain_click: bool = false;
+    if kind == 2 {
+        match (*st.scalars).mouse_press {
+            Some(press) => {
+                plain_click = ta_abs(x - press.x) <= 2 && ta_abs(y - press.y) <= 1;
+            },
+            None => {}
+        };
+        (*st.scalars).mouse_press = None;
+    };
+    let w: i64 = ta_width(st);
+    let h: i64 = ta_height(st);
+    // scrollbar geometry
+    let geom: TaScrollbarGeom = TaScrollbarGeom { has: false, track_x: 0, strip: 0, view: 0, max_offset: 0, start: 0, thumb: 0 };
+    if (*st.screens).session_scrollbar && !(*st.dialog).has && !(*st.panel).has && !(*st.connect_view).has && !ta_is_home(st) {
+        let layout: TaLayout = ta_layout_of(st, w);
+        let metrics: TaMetrics = ta_transcript_metrics(g, st);
+        if metrics.total > metrics.view {
+            let strip: i64 = 0;
+            if layout.tabs_horizontal { strip = 1; };
+            let g2: TpGeom = tp_scrollbar_geometry(metrics.view, metrics.total, metrics.view, metrics.offset);
+            geom = TaScrollbarGeom { has: true, track_x: layout.tabs_width + layout.content_width - 1, strip: strip, view: metrics.view, max_offset: metrics.max_offset, start: g2.start, thumb: g2.thumb };
+        };
+    };
+    // selection context
+    let sel_surface: bool = !(*st.connect_view).has && !(*st.scalars).terminal_active && ((*st.dialog).has || !(*st.panel).has || ta_panel_is(st, TaPanelKind::TaDiff));
+    let sel_ok: bool = sel_surface && match (*st.scalars).scrollbar_drag {
+        Some(_) => { false },
+        None => { true }
+    } && match (*st.scalars).tab_dragging {
+        Some(_) => { false },
+        None => { true }
+    };
+    let sel_layout: TaLayout = ta_layout_of(st, w);
+    let sel_strip: i64 = 0;
+    if sel_layout.tabs_horizontal { sel_strip = 1; };
+    let sel_lo: i64 = sel_layout.tabs_width;
+    let sel_hi: i64 = sel_layout.tabs_width + sel_layout.content_width - 1;
+    match (*st.scalars).sel_clip {
+        Some(clip) => {
+            sel_lo = clip.x;
+            sel_hi = clip.y - 1;
+        },
+        None => {}
+    }
+    let sel_dragging: bool = false;
+    if sel_ok && kind == 0 {
+        match (*st.scalars).mouse_press {
+            Some(anchor) => {
+                let in_t: bool = anchor.x >= sel_lo && anchor.x <= sel_hi && ((*st.dialog).has || ta_panel_is(st, TaPanelKind::TaDiff) || anchor.y >= sel_strip);
+                let span_has: bool = match (*st.scalars).sel_anchor_span {
+                    Some(_) => { true },
+                    None => { false }
+                };
+                sel_dragging = in_t && (span_has || ta_abs(x - anchor.x) > 2 || ta_abs(y - anchor.y) > 1);
+            },
+            None => {}
+        }
+    };
+    let autoscroll: Option<TaSelAutoscroll> = (*st.scalars).sel_autoscroll;
+    if (sel_dragging || (sel_ok && kind == 0 && (*st.scalars).text_selecting)) && !(*st.dialog).has && !(*st.panel).has {
+        let metrics: TaMetrics = ta_transcript_metrics(g, st);
+        if y <= sel_strip {
+            autoscroll = Some(TaSelAutoscroll { direction: 0 - 1, x: x, at_bits: f64_to_bits(now - 0.05) });
+        } else if y >= sel_strip + metrics.view {
+            autoscroll = Some(TaSelAutoscroll { direction: 1, x: x, at_bits: f64_to_bits(now - 0.05) });
+        } else {
+            autoscroll = None;
+        };
+    };
+    let ctx: TaMouseCtx = TaMouseCtx { w: w, h: h, plain_click: plain_click, sel_ok: sel_ok, sel_lo: sel_lo, sel_hi: sel_hi, sel_dragging: sel_dragging, autoscroll: autoscroll, scrollbar: geom };
+    // goal click
+    if plain_click && !(*st.dialog).has && !(*st.panel).has && !(*st.connect_view).has && ta_goal_click(g, st, x, y) {
+        ta_open_goal(g, st, (*st.scalars).goal_view);
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    // tab menu
+    match (*st.scalars).tab_menu {
+        Some(_) => {
+            let tm_code: i64 = ta_mouse_tab_menu_a(g, st, kind, x, y, plain_click, cell);
+            ta_mouse_tab_menu_b(g, st, tm_code, cell);
+            return;
+        },
+        None => {}
+    }
+    // right-press tab menu
+    if kind == 5 && !(*st.dialog).has && !(*st.panel).has && !(*st.connect_view).has {
+        let layout: TaLayout = ta_layout_of(st, w);
+        let over: bool = false;
+        if layout.tabs_horizontal {
+            over = y == 0;
+        } else {
+            over = x < layout.tabs_width;
+        };
+        if over {
+            ta_mouse_tab_menu_open(st, x, y, cell);
+            return;
+        };
+    };
+    // location-missing button
+    if plain_click && !(*st.dialog).has && !(*st.panel).has && !(*st.connect_view).has {
+        let no_sel: bool = match (*st.scalars).text_selection {
+            Some(_) => { false },
+            None => { true }
+        };
+        if no_sel && y == h - 2 && !ta_visible_form(st).has && !ta_awaiting_visible_permission(st) {
+            let loc_opt: Option<Str> = ta_location_unavailable(g, st);
+            match loc_opt {
+                Some(loc) => {
+                    (*st.scalars).workspace_recovery = true;
+                    (*st.screens).workspace_project_id = ta_session_project_id(st);
+                    (*st.screens).workspace_current_directory = Some(loc);
+                    ta_open_dialog(g, st, TaDialogKind::TaWorkspaces);
+                    ta_act_set_0(cell, 0, ta_s(""));
+                    return;
+                },
+                None => {}
+            }
+        };
+        // steer row
+        if no_sel && !ta_is_home(st) {
+            let steer_opt: Option<Str> = ta_steer_click_hit(g, st, x, y);
+            match steer_opt {
+                Some(pid) => {
+                    (*st.scalars).pending_steer_target = Some(pid);
+                    ta_open_dialog(g, st, TaDialogKind::TaPendingSteer);
+                    ta_act_set_0(cell, 0, ta_s(""));
+                    return;
+                },
+                None => {}
+            }
+        };
+    };
+    if sel_dragging {
+        ta_mouse_selection_drag(g, st, ctx, x, y, cell);
+        return;
+    };
+    if sel_ok && kind == 2 && (*st.scalars).text_selecting {
+        ta_mouse_selection_release(g, st, ctx, x, y, cell);
+        return;
+    };
+    if sel_ok && kind == 5 && !ta_copy_on_select_enabled(st) {
+        let has_sel: bool = match (*st.scalars).text_selection {
+            Some(_) => { true },
+            None => { false }
+        };
+        if has_sel {
+            ta_mouse_selection_right_copy(g, st, cell);
+            return;
+        };
+    };
+    match (*st.scalars).scrollbar_drag {
+        Some(grab) => {
+            if kind == 0 {
+                ta_scrollbar_to(g, st, geom, grab, y);
+            };
+            if kind == 2 {
+                (*st.scalars).scrollbar_drag = None;
+            };
+            ta_act_set_0(cell, 0, ta_s(""));
+            return;
+        },
+        None => {}
+    }
+    if kind == 1 && geom.has && x == geom.track_x && y >= geom.strip && y < geom.strip + geom.view {
+        let grab: i64 = geom.thumb / 2;
+        if y >= geom.strip + geom.start && y < geom.strip + geom.start + geom.thumb {
+            grab = y - geom.strip - geom.start;
+        };
+        (*st.scalars).scrollbar_drag = Some(grab);
+        ta_scrollbar_to(g, st, geom, grab, y);
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    if ta_awaiting_visible_permission(st) && !ta_is_home(st) && !(*st.dialog).has && !(*st.panel).has && !(*st.connect_view).has && ta_permission_mouse_hit(g, st, kind, x, y) {
+        ta_mouse_permission(g, st, now, kind, x, y, plain_click, cell);
+        return;
+    };
+    ta_mouse_dispatch_late(g, st, now, ev, kind, x, y, plain_click, cell);
+}
+
+fn ta_mouse_dispatch_late(g: &TaGlobals, st: &TaState, now: f64, ev: TaEvent, kind: i64, x: i64, y: i64, plain_click: bool, cell: &TaActionCell) {
+    let w: i64 = ta_width(st);
+    let strip_layout: TaLayout = ta_layout_of(st, w);
+    let dragging: bool = match (*st.scalars).tab_dragging {
+        Some(_) => { true },
+        None => { false }
+    };
+    if strip_layout.tabs_width > 0 && !(*st.panel).has && !(*st.dialog).has && !(*st.connect_view).has && (x < strip_layout.tabs_width || dragging) {
+        ta_mouse_tab_rail(g, st, kind, x, y, cell);
+        return;
+    };
+    if strip_layout.tabs_horizontal && !(*st.panel).has && !(*st.dialog).has && !(*st.connect_view).has && (y == 0 || dragging) {
+        ta_mouse_tab_strip(g, st, kind, x, y, plain_click, cell);
+        return;
+    };
+    if (*st.connect_view).has {
+        ta_step_connect_mouse(g, st, ta_mouse_kind_of(ev), x, y, cell);
+        return;
+    };
+    if (*st.panel).has {
+        let pkind: TaPanelKind = (*st.panel).kind;
+        let tag: i64 = ta_panel_kind_tag(pkind);
+        if tag == ta_panel_kind_tag(TaPanelKind::TaRename) {
+            ta_mouse_rename_panel(g, st, kind, x, y, cell);
+            return;
+        };
+        if tag == ta_panel_kind_tag(TaPanelKind::TaGoUpsell) || tag == ta_panel_kind_tag(TaPanelKind::TaGoUpsellConnect) || tag == ta_panel_kind_tag(TaPanelKind::TaBtw) || tag == ta_panel_kind_tag(TaPanelKind::TaGoalPanel) || tag == ta_panel_kind_tag(TaPanelKind::TaExecutePanel) || tag == ta_panel_kind_tag(TaPanelKind::TaAlert) || tag == ta_panel_kind_tag(TaPanelKind::TaExportOptions) || tag == ta_panel_kind_tag(TaPanelKind::TaExportResult) || tag == ta_panel_kind_tag(TaPanelKind::TaWorkspaceChanges) {
+            ta_mouse_feature_panel(g, st, now, pkind, kind, x, y, plain_click, cell);
+            return;
+        };
+        if tag == ta_panel_kind_tag(TaPanelKind::TaDiff) {
+            ta_act_set_0(cell, 0, ta_s(""));
+            return;
+        };
+        ta_mouse_generic_panel(st, kind, x, y, cell);
+        return;
+    };
+    if (*st.dialog).has {
+        ta_mouse_dialog(g, st, now, kind, x, y, cell);
+        return;
+    };
+    ta_mouse_none_none(g, st, now, kind, x, y, plain_click, cell);
+}
 fn ta_content_session(g: &TaGlobals, st: &TaState, color: Option<bool>, width: i64, height: i64, autocomplete: &Vec<Str>, composer: &Vec<Str>, prompt: &Vec<Str>, prompt_footer: &Vec<Str>) -> Vec<Str> {
     let composer_top: Vec<Str> = ta_slot_compose(st, ta_s("session.composer.top"), Vec::new());
     let dock: Vec<Str> = ta_queued_dock_lines(st, color, width);
