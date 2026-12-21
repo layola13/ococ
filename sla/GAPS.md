@@ -5063,3 +5063,40 @@ float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
 - Remaining: whole-assembly context <5000 not verified
   locally; native pending xiaomao bear SA rerun
   (awaiting user release). WIP, not PASS.
+
+## AD11-acp-1. By-value state mutation loss; JS 731/731
+
+- Root cause (two faces of one copy-semantics bug): SLA
+  passes Vec and struct values by copy, so callee pushes
+  into a by-value Vec parameter and mutations through a
+  by-value AcServer were discarded on return.
+  ac_replay_tool(out: Vec<JsonT>) lost every tool part in
+  replay.1/replay_compact.1 (text/thought retained); the
+  same shape in ac_completed_diff_rebuild (patch-rebuild
+  diffs lost) and ac_collect_descendants (delete removed
+  nothing). All three now return the Vec. AcServer was
+  taken by value by 42 src functions: seeds, attached,
+  cancel/persist/steer logs, capabilities and dispatch
+  queues never persisted across calls, and session/new
+  panicked (PANIC code=32, index into the attached list
+  that the callee copy had appended to). All server
+  parameters are now &AcServer (src + harness).
+- Harness drift closed in the same round: server/cat/
+  plain/db/stdio scenarios rewritten to the oracle inputs,
+  labels and order (srv.* seed ses_seed2/ses_child1,
+  initialize capabilities, set_config 12 cases, steer via
+  _session/steering, direct ac_elicit/ac_request_permission
+  no-channel errors, line.* order, cat calls joined cwd
+  list, db fork over history_messages, stdio perm reply
+  JSON fixed). Harness clock moved ahead of seed
+  time_updated so list Desc ordering matches oracle
+  real-now creation times; cat.new_not_ready scripts
+  enough NotReady errors to cover the catalog poll.
+- Verification (SKIP_NATIVE=1, evidence
+  ~/workspace/v_extends/ococ-ad11/acp): oracle 731 lines
+  byte-identical x2, dump-sa 1699509 lines, build-js
+  --fn-size-error 150000 (AD4-acp-4 raise, not raised
+  further; peak h_history_messages 119210, 81 functions
+  over 5000), node --jitless rc=0, JS 731/731 0 diff
+  (sha256 6d77cde6 both sides). Native leg pending
+  xiaomao bear SA rerun (awaiting user release), not PASS.

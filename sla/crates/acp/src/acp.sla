@@ -4814,7 +4814,7 @@ fn ac_create_server(host: AcHost, version: Str, catalog: AcCatalog,
         stdio_input_idx: 0, stdio_inbox: Vec::new(),
     };
 }
-fn ac_next_id(server: AcServer, prefix: string) -> Str {
+fn ac_next_id(server: &AcServer, prefix: string) -> Str {
     server.host.id_counter = server.host.id_counter + 1;
     return ac_cat3(ac_s(prefix), ac_s("gen"),
                    ac_i64_str(server.host.id_counter));
@@ -4828,7 +4828,7 @@ fn ac_catalog_ready(catalog: AcCatalog) -> AcCatalogResult {
     };
     return AcCatalogResult::Ok(catalog);
 }
-fn ac_catalog_for_call(server: AcServer, cwd: Str) -> AcCatalogResult {
+fn ac_catalog_for_call(server: &AcServer, cwd: Str) -> AcCatalogResult {
     server.catalog_calls.push(cwd);
     if server.catalog_script_idx < len(server.catalog_script) {
         let result: AcCatalogResult =
@@ -4838,7 +4838,7 @@ fn ac_catalog_for_call(server: AcServer, cwd: Str) -> AcCatalogResult {
     };
     return AcCatalogResult::Ok(ac_clone_catalog(&server.catalog));
 }
-fn ac_load_catalog(server: AcServer, cwd: Str) -> AcCatalogResult {
+fn ac_load_catalog(server: &AcServer, cwd: Str) -> AcCatalogResult {
     if !server.catalog_for {
         return AcCatalogResult::Ok(ac_clone_catalog(&server.catalog));
     };
@@ -4873,7 +4873,7 @@ fn ac_load_catalog(server: AcServer, cwd: Str) -> AcCatalogResult {
     }
     return AcCatalogResult::Err(ac_from_unknown());
 }
-fn ac_get_catalog(server: AcServer, cwd: Str) -> AcCatalogResult {
+fn ac_get_catalog(server: &AcServer, cwd: Str) -> AcCatalogResult {
     if !server.catalog_for {
         return AcCatalogResult::Ok(ac_clone_catalog(&server.catalog));
     };
@@ -4896,7 +4896,7 @@ fn ac_get_catalog(server: AcServer, cwd: Str) -> AcCatalogResult {
         AcCatalogResult::Err(e) => { return AcCatalogResult::Err(e); }
     };
 }
-fn ac_reload_catalog(server: AcServer, cwd: Str) -> AcCatalogResult {
+fn ac_reload_catalog(server: &AcServer, cwd: Str) -> AcCatalogResult {
     if !server.catalog_for {
         return AcCatalogResult::Ok(ac_clone_catalog(&server.catalog));
     };
@@ -4934,7 +4934,7 @@ fn ac_reload_catalog(server: AcServer, cwd: Str) -> AcCatalogResult {
         }
     };
 }
-fn ac_elicit(server: AcServer, params: JsonT) -> AcResult {
+fn ac_elicit(server: &AcServer, params: JsonT) -> AcResult {
     if !server.capabilities.form_elicitation {
         return AcResult::Err(ac_internal_error0(
             ac_s("form elicitation not supported by client")));
@@ -4945,7 +4945,7 @@ fn ac_elicit(server: AcServer, params: JsonT) -> AcResult {
     };
     return ac_request_client(server, ac_s("elicitation/create"), params);
 }
-fn ac_emit_notification(server: AcServer, notification: JsonT) {
+fn ac_emit_notification(server: &AcServer, notification: JsonT) {
     if server.in_dispatch {
         if server.background_write {
             server.wire_log.push(notification);
@@ -4962,7 +4962,7 @@ fn ac_emit_notification(server: AcServer, notification: JsonT) {
         server.emit_log.push(notification);
     };
 }
-fn ac_emit_child_live(server: AcServer, root_session_id: Str,
+fn ac_emit_child_live(server: &AcServer, root_session_id: Str,
                       child: AcChildSession, event: AcChildEvent) {
     if server.capabilities.child_session_updates {
         let projected: AcChildEvent = event;
@@ -4979,7 +4979,7 @@ fn ac_emit_child_live(server: AcServer, root_session_id: Str,
             root_session_id, ac_child_project(child, event.update)));
     };
 }
-fn ac_emit_session_update(server: AcServer, session_id: Str,
+fn ac_emit_session_update(server: &AcServer, session_id: Str,
                           update: JsonT) {
     ac_emit_notification(server,
                          ac_update_notification(session_id, update));
@@ -4994,8 +4994,8 @@ fn ac_attached_index(server: &AcServer, session_id: Str) -> i64 {
     }
     return -1;
 }
-fn ac_emit_title_update(server: AcServer, session_id: Str, title: Str) {
-    if ac_attached_index(&server, session_id) >= 0 {
+fn ac_emit_title_update(server: &AcServer, session_id: Str, title: Str) {
+    if ac_attached_index(server, session_id) >= 0 {
         ac_emit_session_update(server, session_id,
             ac_session_info_update(Some(title), None));
     };
@@ -5024,7 +5024,7 @@ fn ac_permission_reply_of_response(response: &JsonT) -> i64 {
     };
 }
 enum AcReplyResult { Ok(i64), Err(AcRpcError) }
-fn ac_request_permission(server: AcServer, child: Option<AcChildSession>,
+fn ac_request_permission(server: &AcServer, child: Option<AcChildSession>,
                          cwd: Str, request: AcPermRequest) -> AcReplyResult {
     if server.request_client_mode == 0 {
         return AcReplyResult::Err(ac_internal_error0(
@@ -5047,14 +5047,14 @@ fn ac_session_index(server: &AcServer, session_id: Str) -> i64 {
     }
     return -1;
 }
-fn ac_attach(server: AcServer, session_id: Str, cwd: Str,
+fn ac_attach(server: &AcServer, session_id: Str, cwd: Str,
              additional: Vec<Str>) -> i64 {
     let attached: AcAttached = AcAttached {
         session_id: session_id, cwd: cwd,
         additional_directories: additional,
         prompted: false, cancelled: false,
     };
-    let idx: i64 = ac_attached_index(&server, session_id);
+    let idx: i64 = ac_attached_index(server, session_id);
     if idx >= 0 {
         server.attached[idx] = attached;
         return idx;
@@ -5304,7 +5304,7 @@ fn ac_config_options_of(server: &AcServer, attached_idx: i64,
     out.push(ac_obj(mode_fields));
     return out;
 }
-fn ac_queue_attach_updates(server: AcServer, attached_idx: i64,
+fn ac_queue_attach_updates(server: &AcServer, attached_idx: i64,
                            catalog: AcCatalog) {
     let session_id: Str = server.attached[attached_idx].session_id;
     let commands: Vec<AcPair> = Vec::new();
@@ -5358,7 +5358,7 @@ fn ac_additional_of(params: &JsonT) -> Vec<Str> {
     };
     return out;
 }
-fn ac_new_session_record(server: AcServer, id: Str, directory: Str,
+fn ac_new_session_record(server: &AcServer, id: Str, directory: Str,
                          parent_id: Option<Str>, agent: Option<Str>,
                          model: Option<AcModelRef>, title: Option<Str>,
                          project_id: Str, subpath: Option<Str>,
@@ -5375,7 +5375,7 @@ fn ac_new_session_record(server: AcServer, id: Str, directory: Str,
     };
 }
 enum AcStoreCreateResult { Ok(i64), Err(Str) }
-fn ac_store_create(server: AcServer, id: Option<Str>,
+fn ac_store_create(server: &AcServer, id: Option<Str>,
                    parent_id: Option<Str>, project_id: Option<Str>,
                    agent: Option<Str>, model: Option<AcModelRef>,
                    title: Option<Str>, directory: Option<Str>,
@@ -5385,12 +5385,12 @@ fn ac_store_create(server: AcServer, id: Option<Str>,
     let session_id: Str = match id {
         Some(id) => { id }, None => { ac_next_id(server, "ses_") }
     };
-    let existing: i64 = ac_session_index(&server, session_id);
+    let existing: i64 = ac_session_index(server, session_id);
     if existing >= 0 { return AcStoreCreateResult::Ok(existing); };
     let parent_idx: i64 = -1;
     match parent_id {
         Some(pid) => {
-            parent_idx = ac_session_index(&server, pid);
+            parent_idx = ac_session_index(server, pid);
             if parent_idx < 0 {
                 return AcStoreCreateResult::Err(pid);
             };
@@ -5437,7 +5437,7 @@ fn ac_store_create(server: AcServer, id: Option<Str>,
         final_subpath, final_metadata, final_permissions));
     return AcStoreCreateResult::Ok(len(server.sessions) - 1);
 }
-fn ac_new_session(server: AcServer, params: &JsonT) -> AcResult {
+fn ac_new_session(server: &AcServer, params: &JsonT) -> AcResult {
     let cwd: Str = match ac_string_field("cwd", params) {
         Some(c) => { c }, None => { ac_s("") }
     };
@@ -5472,7 +5472,7 @@ fn ac_new_session(server: AcServer, params: &JsonT) -> AcResult {
     let fields: Vec<JsonTField> = Vec::new();
     fields.push(ac_field("sessionId", ac_jstr(session_id)));
     fields.push(ac_field("configOptions",
-        ac_jarr(ac_config_options_of(&server, aidx, catalog))));
+        ac_jarr(ac_config_options_of(server, aidx, catalog))));
     return AcResult::Ok(ac_obj(fields));
 }
 struct AcExisting {
@@ -5480,7 +5480,7 @@ struct AcExisting {
     catalog: Option<AcCatalog>,
 }
 enum AcExistingResult { Ok(AcExisting), Err(AcRpcError) }
-fn ac_get_existing(server: AcServer, params: &JsonT,
+fn ac_get_existing(server: &AcServer, params: &JsonT,
                    attach_catalog: bool) -> AcExistingResult {
     let session_id: Str = match ac_string_field("sessionId", params) {
         Some(s) => { s }, None => { ac_s("") }
@@ -5503,12 +5503,12 @@ fn ac_get_existing(server: AcServer, params: &JsonT,
         return AcExistingResult::Err(ac_invalid_request(
             Some(ac_s("sessionID")), ac_s("Invalid session ID")));
     };
-    let sidx: i64 = ac_session_index(&server, session_id);
+    let sidx: i64 = ac_session_index(server, session_id);
     if sidx < 0 {
         return AcExistingResult::Err(ac_session_not_found(session_id));
     };
     let known_cwd: Str = server.sessions[sidx].directory;
-    let aidx: i64 = ac_attached_index(&server, session_id);
+    let aidx: i64 = ac_attached_index(server, session_id);
     if aidx >= 0 { known_cwd = server.attached[aidx].cwd; };
     if !ac_eq(ac_resolve_directory(known_cwd),
               ac_resolve_directory(cwd)) {
@@ -5530,7 +5530,7 @@ fn ac_get_existing(server: AcServer, params: &JsonT,
         AcCatalogResult::Err(e) => { return AcExistingResult::Err(e); }
     };
 }
-fn ac_load_session(server: AcServer, params: &JsonT) -> AcResult {
+fn ac_load_session(server: &AcServer, params: &JsonT) -> AcResult {
     let existing: AcExisting = match ac_get_existing(server, params, true) {
         AcExistingResult::Ok(e) => { e },
         AcExistingResult::Err(e) => { return AcResult::Err(e); }
@@ -5556,10 +5556,10 @@ fn ac_load_session(server: AcServer, params: &JsonT) -> AcResult {
     }
     ac_queue_attach_updates(server, aidx, catalog);
     let fields: Vec<JsonTField> = ac_fields1(ac_field("configOptions",
-        ac_jarr(ac_config_options_of(&server, aidx, catalog))));
+        ac_jarr(ac_config_options_of(server, aidx, catalog))));
     return AcResult::Ok(ac_obj(fields));
 }
-fn ac_sink_update(server: AcServer, update: JsonT) {
+fn ac_sink_update(server: &AcServer, update: JsonT) {
     // handle's emit: wrap in session/update for dispatch session.
     let notification: JsonT =
         ac_update_notification(server.dispatch_session_id, update);
@@ -5571,7 +5571,7 @@ fn ac_sink_update(server: AcServer, update: JsonT) {
         server.emit_log.push(notification);
     };
 }
-fn ac_resume_session(server: AcServer, params: &JsonT) -> AcResult {
+fn ac_resume_session(server: &AcServer, params: &JsonT) -> AcResult {
     let existing: AcExisting = match ac_get_existing(server, params, true) {
         AcExistingResult::Ok(e) => { e },
         AcExistingResult::Err(e) => { return AcResult::Err(e); }
@@ -5585,7 +5585,7 @@ fn ac_resume_session(server: AcServer, params: &JsonT) -> AcResult {
                               existing.additional);
     ac_queue_attach_updates(server, aidx, catalog);
     let fields: Vec<JsonTField> = ac_fields1(ac_field("configOptions",
-        ac_jarr(ac_config_options_of(&server, aidx, catalog))));
+        ac_jarr(ac_config_options_of(server, aidx, catalog))));
     return AcResult::Ok(ac_obj(fields));
 }
 fn ac_fork_title(title: Option<Str>) -> Option<Str> {
@@ -5641,7 +5641,7 @@ fn ac_is_settled(message: AcMessage) -> bool {
     };
     return true;
 }
-fn ac_fork_session(server: AcServer, params: &JsonT) -> AcResult {
+fn ac_fork_session(server: &AcServer, params: &JsonT) -> AcResult {
     let existing: AcExisting = match ac_get_existing(server, params, false) {
         AcExistingResult::Ok(e) => { e },
         AcExistingResult::Err(e) => { return AcResult::Err(e); }
@@ -5707,10 +5707,10 @@ fn ac_fork_session(server: AcServer, params: &JsonT) -> AcResult {
     let fields: Vec<JsonTField> = Vec::new();
     fields.push(ac_field("sessionId", ac_jstr(forked_id)));
     fields.push(ac_field("configOptions",
-        ac_jarr(ac_config_options_of(&server, aidx, catalog))));
+        ac_jarr(ac_config_options_of(server, aidx, catalog))));
     return AcResult::Ok(ac_obj(fields));
 }
-fn ac_session_add_message(server: AcServer, sidx: i64, message: AcMessage) {
+fn ac_session_add_message(server: &AcServer, sidx: i64, message: AcMessage) {
     let i: i64 = 0;
     let replaced: bool = false;
     while i < len(server.sessions[sidx].messages) {
@@ -5803,7 +5803,7 @@ fn ac_store_list(server: &AcServer, limit: i64) -> Vec<i64> {
     }
     return out;
 }
-fn ac_list_sessions(server: AcServer, params: &JsonT) -> AcResult {
+fn ac_list_sessions(server: &AcServer, params: &JsonT) -> AcResult {
     let cwd_filter: Option<Str> = ac_string_field("cwd", params);
     match cwd_filter {
         Some(cwd) => {
@@ -5814,7 +5814,7 @@ fn ac_list_sessions(server: AcServer, params: &JsonT) -> AcResult {
         },
         None => {}
     };
-    let order: Vec<i64> = ac_store_list(&server, 100);
+    let order: Vec<i64> = ac_store_list(server, 100);
     let sessions: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(order) {
@@ -5824,7 +5824,7 @@ fn ac_list_sessions(server: AcServer, params: &JsonT) -> AcResult {
             Some(cwd) => { ac_eq(session.directory, cwd) }
         };
         if include {
-            let aidx: i64 = ac_attached_index(&server, session.id);
+            let aidx: i64 = ac_attached_index(server, session.id);
             let cwd: Str = session.directory;
             let additional: Vec<Str> = Vec::new();
             if aidx >= 0 {
@@ -5887,10 +5887,10 @@ fn ac_title_fallback(session: AcSession) -> Str {
     };
     return ac_cat(prefix, ac_iso_of_ms(session.time_created));
 }
-fn ac_store_remove(server: AcServer, session_id: Str) {
-    if ac_session_index(&server, session_id) < 0 { return; };
+fn ac_store_remove(server: &AcServer, session_id: Str) {
+    if ac_session_index(server, session_id) < 0 { return; };
     let ids: Vec<Str> = Vec::new();
-    ids = ac_collect_descendants(&server, session_id, ids);
+    ids = ac_collect_descendants(server, session_id, ids);
     let keep: Vec<AcSession> = Vec::new();
     let i: i64 = 0;
     while i < len(server.sessions) {
@@ -5920,7 +5920,7 @@ fn ac_collect_descendants(server: &AcServer, id: Str,
     }
     return ids;
 }
-fn ac_delete_session(server: AcServer, params: &JsonT) -> AcResult {
+fn ac_delete_session(server: &AcServer, params: &JsonT) -> AcResult {
     let session_id: Str = match ac_string_field("sessionId", params) {
         Some(s) => { s }, None => { ac_s("") }
     };
@@ -5928,7 +5928,7 @@ fn ac_delete_session(server: AcServer, params: &JsonT) -> AcResult {
     ac_remove_attached(server, session_id);
     return AcResult::Ok(ac_obj(Vec::new()));
 }
-fn ac_remove_attached(server: AcServer, session_id: Str) {
+fn ac_remove_attached(server: &AcServer, session_id: Str) {
     let keep: Vec<AcAttached> = Vec::new();
     let i: i64 = 0;
     while i < len(server.attached) {
@@ -5939,15 +5939,15 @@ fn ac_remove_attached(server: AcServer, session_id: Str) {
     }
     server.attached = keep;
 }
-fn ac_close_session(server: AcServer, params: &JsonT) -> AcResult {
+fn ac_close_session(server: &AcServer, params: &JsonT) -> AcResult {
     let session_id: Str = match ac_string_field("sessionId", params) {
         Some(s) => { s }, None => { ac_s("") }
     };
-    let aidx: i64 = ac_attached_index(&server, session_id);
+    let aidx: i64 = ac_attached_index(server, session_id);
     if aidx >= 0 {
         server.attached[aidx].cancelled = true;
         server.cancel_log.push(session_id);
-        let sidx: i64 = ac_session_index(&server, session_id);
+        let sidx: i64 = ac_session_index(server, session_id);
         if !server.attached[aidx].prompted && sidx >= 0
             && len(server.sessions[sidx].messages) == 0 {
             ac_store_remove(server, session_id);
@@ -5956,11 +5956,11 @@ fn ac_close_session(server: AcServer, params: &JsonT) -> AcResult {
     ac_remove_attached(server, session_id);
     return AcResult::Ok(ac_obj(Vec::new()));
 }
-fn ac_set_mode(server: AcServer, params: &JsonT) -> AcResult {
+fn ac_set_mode(server: &AcServer, params: &JsonT) -> AcResult {
     let session_id: Str = match ac_string_field("sessionId", params) {
         Some(s) => { s }, None => { ac_s("") }
     };
-    let aidx: i64 = match ac_require_attached(&server, session_id) {
+    let aidx: i64 = match ac_require_attached(server, session_id) {
         AcAttachedResult::Ok(idx) => { idx },
         AcAttachedResult::Err(e) => { return AcResult::Err(e); }
     };
@@ -5987,7 +5987,7 @@ fn ac_set_mode(server: AcServer, params: &JsonT) -> AcResult {
     };
     return ac_set_mode_attempt(server, aidx, mode, catalog);
 }
-fn ac_set_mode_attempt(server: AcServer, aidx: i64, mode: Str,
+fn ac_set_mode_attempt(server: &AcServer, aidx: i64, mode: Str,
                        catalog: AcCatalog) -> AcResult {
     if len(catalog.modes) > 0 {
         let found: bool = false;
@@ -5999,7 +5999,7 @@ fn ac_set_mode_attempt(server: AcServer, aidx: i64, mode: Str,
         if !found { return AcResult::Err(ac_invalid_mode(mode)); };
     };
     let sidx: i64 = ac_session_index(
-        &server, server.attached[aidx].session_id);
+        server, server.attached[aidx].session_id);
     server.sessions[sidx].agent = Some(mode);
     server.persist_log.push(server.sessions[sidx].id);
     return AcResult::Ok(ac_obj(Vec::new()));
@@ -6040,14 +6040,14 @@ fn ac_split_first(value: Str) -> AcPair {
     };
     return AcPair { first: value, second: ac_s("") };
 }
-fn ac_set_config_attempt(server: AcServer, aidx: i64, config_id: Str,
+fn ac_set_config_attempt(server: &AcServer, aidx: i64, config_id: Str,
                          value: Str, catalog: AcCatalog) -> AcConfigAttempt {
     if !server.catalog_for && len(catalog.models) == 0
         && len(catalog.modes) == 0 {
         return ac_config_ok();
     };
     let sidx: i64 = ac_session_index(
-        &server, server.attached[aidx].session_id);
+        server, server.attached[aidx].session_id);
     if ac_eq(config_id, ac_s("model")) {
         let pair: AcPair = ac_split_first(value);
         let exact: i64 = ac_find_model(&catalog, pair.first, pair.second);
@@ -6147,11 +6147,11 @@ fn ac_set_config_attempt(server: AcServer, aidx: i64, config_id: Str,
     };
     return ac_config_err(false, ac_unknown_config_option(config_id));
 }
-fn ac_set_config_option(server: AcServer, params: &JsonT) -> AcResult {
+fn ac_set_config_option(server: &AcServer, params: &JsonT) -> AcResult {
     let session_id: Str = match ac_string_field("sessionId", params) {
         Some(s) => { s }, None => { ac_s("") }
     };
-    let aidx: i64 = match ac_require_attached(&server, session_id) {
+    let aidx: i64 = match ac_require_attached(server, session_id) {
         AcAttachedResult::Ok(idx) => { idx },
         AcAttachedResult::Err(e) => { return AcResult::Err(e); }
     };
@@ -6190,18 +6190,18 @@ fn ac_set_config_option(server: AcServer, params: &JsonT) -> AcResult {
     };
     return AcResult::Err(attempt.error);
 }
-fn ac_config_reply(server: AcServer, aidx: i64,
+fn ac_config_reply(server: &AcServer, aidx: i64,
                    catalog: AcCatalog) -> AcResult {
     server.persist_log.push(server.attached[aidx].session_id);
     let fields: Vec<JsonTField> = ac_fields1(ac_field("configOptions",
-        ac_jarr(ac_config_options_of(&server, aidx, catalog))));
+        ac_jarr(ac_config_options_of(server, aidx, catalog))));
     return AcResult::Ok(ac_obj(fields));
 }
-fn ac_prompt(server: AcServer, params: &JsonT) -> AcResult {
+fn ac_prompt(server: &AcServer, params: &JsonT) -> AcResult {
     let session_id: Str = match ac_string_field("sessionId", params) {
         Some(s) => { s }, None => { ac_s("") }
     };
-    let aidx: i64 = match ac_require_attached(&server, session_id) {
+    let aidx: i64 = match ac_require_attached(server, session_id) {
         AcAttachedResult::Ok(idx) => { idx },
         AcAttachedResult::Err(e) => { return AcResult::Err(e); }
     };
@@ -6258,7 +6258,7 @@ fn ac_prompt(server: AcServer, params: &JsonT) -> AcResult {
         AcResult::Err(e) => { return AcResult::Err(e); }
     };
 }
-fn ac_prompt_inner(server: AcServer, aidx: i64, session_id: Str,
+fn ac_prompt_inner(server: &AcServer, aidx: i64, session_id: Str,
                    blocks: &Vec<JsonT>) -> AcResult {
     match ac_get_catalog(server, server.attached[aidx].cwd) {
         AcCatalogResult::Ok(_) => {},
@@ -6271,7 +6271,7 @@ fn ac_prompt_inner(server: AcServer, aidx: i64, session_id: Str,
     };
     return ac_turn_dispatch(server, session_id, prepared);
 }
-fn ac_turn_dispatch(server: AcServer, session_id: Str,
+fn ac_turn_dispatch(server: &AcServer, session_id: Str,
                     prompt: AcPromptContent) -> AcResult {
     let action: i64 = 0;
     let i: i64 = 0;
@@ -6381,17 +6381,17 @@ fn ac_turn_dispatch(server: AcServer, session_id: Str,
     }));
     return AcResult::Ok(ac_obj(fields));
 }
-fn ac_cancel(server: AcServer, params: &JsonT) {
+fn ac_cancel(server: &AcServer, params: &JsonT) {
     let session_id: Str = match ac_string_field("sessionId", params) {
         Some(s) => { s }, None => { ac_s("") }
     };
-    let aidx: i64 = ac_attached_index(&server, session_id);
+    let aidx: i64 = ac_attached_index(server, session_id);
     if aidx >= 0 {
         server.attached[aidx].cancelled = true;
     };
     server.cancel_log.push(session_id);
 }
-fn ac_steer(server: AcServer, params: &JsonT) -> AcResult {
+fn ac_steer(server: &AcServer, params: &JsonT) -> AcResult {
     let session_id: Option<Str> = ac_string_field("sessionId", params);
     let blocks: Option<Vec<JsonT>> = ac_array_field("prompt", params);
     let sid: Str = match session_id {
@@ -6449,7 +6449,7 @@ fn ac_error_response(id: JsonT, error: AcRpcError) -> JsonT {
     fields.push(ac_field("error", ac_error_json(error)));
     return ac_obj(fields);
 }
-fn ac_dispatch(server: AcServer, method: Option<Str>,
+fn ac_dispatch(server: &AcServer, method: Option<Str>,
                params: &JsonT) -> AcResult {
     let name: Str = match method {
         Some(m) => { m }, None => { ac_s("") }
@@ -6507,7 +6507,7 @@ fn ac_dispatch(server: AcServer, method: Option<Str>,
         }
     };
 }
-fn ac_handle(server: AcServer, message: JsonT) -> Vec<JsonT> {
+fn ac_handle(server: &AcServer, message: JsonT) -> Vec<JsonT> {
     let id: Option<JsonT> = ac_json_field("id", &message);
     let method: Option<Str> = ac_string_field("method", &message);
     let params: JsonT = match ac_json_field("params", &message) {
@@ -6564,7 +6564,7 @@ fn ac_handle(server: AcServer, message: JsonT) -> Vec<JsonT> {
         }
     };
 }
-fn ac_handle_line(server: AcServer, line: Str) -> Vec<JsonT> {
+fn ac_handle_line(server: &AcServer, line: Str) -> Vec<JsonT> {
     let trimmed: Str = ac_trim(line);
     if ac_len(trimmed) == 0 { return Vec::new(); };
     match jsonm_parse(trimmed) {
@@ -6579,7 +6579,7 @@ fn ac_handle_line(server: AcServer, line: Str) -> Vec<JsonT> {
         }
     };
 }
-fn ac_request_client(server: AcServer, method: Str,
+fn ac_request_client(server: &AcServer, method: Str,
                      params: JsonT) -> AcResult {
     server.client_calls.push(method);
     if server.request_client_mode == 1 {
@@ -6696,7 +6696,7 @@ fn ac_json_as_int(text: Str) -> Option<i64> {
         None => { None }
     };
 }
-fn ac_serve_stdio(server: AcServer, input_lines: Vec<Str>) -> Vec<JsonT> {
+fn ac_serve_stdio(server: &AcServer, input_lines: Vec<Str>) -> Vec<JsonT> {
     server.request_client_mode = 2;
     server.background_write = true;
     server.stdio_input = input_lines;

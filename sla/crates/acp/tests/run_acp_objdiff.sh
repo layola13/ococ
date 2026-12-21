@@ -99,11 +99,11 @@ timeout 900 node --jitless --stack-size=8000 --max-old-space-size=4096 \
 js_rc=$?
 js_lines=$(wc -l < "$EVIDENCE/js.txt")
 oracle_lines=$(wc -l < "$EVIDENCE/acp_ocaml.txt")
-# Segmented JS report (AD8): this crate's harness/oracle
-# drift and the node PANIC in the server scenarios are
-# pre-existing WIP state (AD4-acp-3); report the common
-# prefix and diff size honestly, do not claim 0-diff, and
-# let the native leg decide.
+# JS report: AD11 aligned the harness server/cat/plain/db/
+# stdio scenarios with the oracle and fixed the by-value
+# state-mutation losses (GAPS AD11-acp-1); JS is 731/731
+# 0 diff. Report the common prefix and diff size honestly
+# and let the native leg decide PASS.
 diff -u "$EVIDENCE/acp_ocaml.txt" "$EVIDENCE/js.txt" \
   > "$EVIDENCE/js_diff.txt" || true
 prefix=$(python3 - "$EVIDENCE/acp_ocaml.txt" "$EVIDENCE/js.txt" <<'PYEOF2'
@@ -117,7 +117,7 @@ for x,y in zip(a,b):
 print(n)
 PYEOF2
 )
-step "JS differential: SEGMENTED prefix $prefix lines identical, js $js_lines/$oracle_lines lines, node rc=$js_rc, diff in js_diff.txt (WIP, not PASS)"
+step "JS differential: prefix $prefix lines identical, js $js_lines/$oracle_lines lines, node rc=$js_rc, diff in js_diff.txt (WIP, not PASS)"
 if [ "${SKIP_NATIVE:-0}" = "1" ]; then
   echo "SKIP_NATIVE: oracle + dump-sa + JS segmented (see above); native leg pending bear SA rerun with --fn-size-error $FN_SIZE_ERROR SA_MAX_SOURCE_BYTES=$SA_MAX_SOURCE_BYTES (WIP, not PASS)"
   exit 0

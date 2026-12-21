@@ -1643,6 +1643,11 @@ fn h_catalog_full() -> AcCatalog {
 fn h_make_server(catalog: AcCatalog, catalog_for: bool) -> AcServer {
     let server: AcServer =
         ac_create_server(h_host(), h_s("1.2.3"), catalog, catalog_for);
+    // Oracle sessions created during scenarios get real-now
+    // timestamps, newer than the seeded 1700000005000
+    // time_updated, so list (Desc by time_updated) puts them
+    // first; mirror that with a clock ahead of the seeds.
+    server.host.clock_ms = 1700000060000;
     server.poll_spacing_bits = f64_to_bits(0.001);
     server.poll_budget_bits = f64_to_bits(0.01);
     server.steer_accept_text = Some(h_s("steer-ok"));
@@ -1656,7 +1661,7 @@ fn h_make_server(catalog: AcCatalog, catalog_for: bool) -> AcServer {
     server.turn_rules = rules;
     return server;
 }
-fn h_seed(server: AcServer, id: string, directory: Str,
+fn h_seed(server: &AcServer, id: string, directory: Str,
           title: Option<Str>, parent_id: Option<Str>,
           agent: Option<Str>, model: Option<AcModelRef>,
           messages: Vec<AcMessage>) {
@@ -1678,7 +1683,7 @@ fn h_req(id: JsonT, method: string, params: JsonT) -> JsonT {
     fields.push(h_f("params", params));
     return h_obj(fields);
 }
-fn h_handle_out(name: Str, server: AcServer, message: JsonT) {
+fn h_handle_out(name: Str, server: &AcServer, message: JsonT) {
     h_out_jsons(name, ac_handle(server, message));
 }
 fn h_params1(name: string, value: JsonT) -> JsonT {
@@ -1691,83 +1696,77 @@ fn h_params2(n1: string, v1: JsonT, n2: string, v2: JsonT) -> JsonT {
     return h_obj(fields);
 }
 
-fn h_full_capabilities() -> JsonT {
-    let elicitation: Vec<JsonTField> = Vec::new();
-    elicitation.push(h_f("form", h_obj(Vec::new())));
-    let roots: Vec<JsonTField> = Vec::new();
-    roots.push(h_f("listChanged", JsonT::JBool(true)));
-    let fs_fields: Vec<JsonTField> = Vec::new();
-    fs_fields.push(h_f("readTextFile", JsonT::JBool(true)));
-    fs_fields.push(h_f("writeTextFile", JsonT::JBool(false)));
-    let terminal_fields: Vec<JsonTField> = Vec::new();
-    terminal_fields.push(h_f("output", JsonT::JBool(true)));
-    let fields: Vec<JsonTField> = Vec::new();
-    fields.push(h_f("elicitation", h_obj(elicitation)));
-    fields.push(h_f("roots", h_obj(roots)));
-    fields.push(h_f("fs", h_obj(fs_fields)));
-    fields.push(h_f("terminal", h_obj(terminal_fields)));
-    return h_obj(fields);
-}
-fn h_initialize_req(id: i64) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
-    fields.push(h_f("protocolVersion", h_num(1)));
-    fields.push(h_f("clientCapabilities", h_full_capabilities()));
-    return h_req(h_num(id), "initialize", h_obj(fields));
-}
 fn h_prompt_params(session_id: string, text: string) -> JsonT {
     return h_params2("sessionId", h_str(session_id),
                      "prompt", h_arr(h_vec1(h_text_block(text))));
 }
+fn h_vec2(a: JsonT, b: JsonT) -> Vec<JsonT> {
+    let v: Vec<JsonT> = Vec::new(); v.push(a); v.push(b); return v;
+}
+fn h_notif(method: string, params: JsonT) -> JsonT {
+    return h_params2("method", h_str(method), "params", params);
+}
 fn h_server_scenarios() {
     let server: AcServer = h_make_server(h_catalog_full(), false);
-    let seed_messages: Vec<AcMessage> = h_history_messages();
-    h_seed(server, "ses_seed1", h_fixture(), Some(h_s("Seeded")), None,
+    h_seed(&server, "ses_seed1", h_fixture(), Some(h_s("Seeded")), None,
            Some(h_s("build")), Some(AcModelRef {
-               id: h_s("m1"), provider_id: h_s("prov-a"), variant: None,
-           }), seed_messages);
-    h_seed(server, "ses_child1", h_fixture(), Some(h_s("Kid")),
+               id: h_s("m1"), provider_id: h_s("p1"), variant: None,
+           }), h_history_messages());
+    h_seed(&server, "ses_seed2", h_s("/elsewhere"), None, None, None,
+           None, Vec::new());
+    h_seed(&server, "ses_child1", h_fixture(), None,
            Some(h_s("ses_seed1")), None, None, Vec::new());
-    h_handle_out(h_s("server.initialize"), server, h_initialize_req(1));
-    h_handle_out(h_s("server.auth"), server,
-        h_req(h_num(2), "authenticate",
+    let meta: Vec<JsonTField> = Vec::new();
+    meta.push(h_f("opencode/child-session-updates",
+                  JsonT::JBool(true)));
+    let elicitation: Vec<JsonTField> = Vec::new();
+    elicitation.push(h_f("form", h_obj(Vec::new())));
+    let session_caps: Vec<JsonTField> = Vec::new();
+    session_caps.push(h_f("compaction", h_obj(Vec::new())));
+    let caps: Vec<JsonTField> = Vec::new();
+    caps.push(h_f("_meta", h_obj(meta)));
+    caps.push(h_f("elicitation", h_obj(elicitation)));
+    caps.push(h_f("session", h_obj(session_caps)));
+    h_handle_out(h_s("srv.initialize"), &server,
+        h_req(h_num(1), "initialize",
+              h_params1("clientCapabilities", h_obj(caps))));
+    h_handle_out(h_s("srv.auth_ok"), &server,
+        h_req(h_str("a1"), "authenticate",
               h_params1("methodId", h_str("opencode-login"))));
-    h_handle_out(h_s("server.unknown"), server,
-        h_req(h_num(3), "nope/method", h_obj(Vec::new())));
-    let no_method: Vec<JsonTField> = Vec::new();
-    no_method.push(h_f("id", h_num(4)));
-    h_handle_out(h_s("server.no_method"), server, h_obj(no_method));
-    let notif: Vec<JsonTField> = Vec::new();
-    notif.push(h_f("method", h_str("session/update")));
-    notif.push(h_f("params", h_obj(Vec::new())));
-    h_handle_out(h_s("server.notif_ignored"), server, h_obj(notif));
-    let cancel_notif: Vec<JsonTField> = Vec::new();
-    cancel_notif.push(h_f("method", h_str("session/cancel")));
-    cancel_notif.push(h_f("params",
-        h_params1("sessionId", h_str("ses_seed1"))));
-    h_handle_out(h_s("server.cancel_notif"), server, h_obj(cancel_notif));
+    h_handle_out(h_s("srv.auth_bad"), &server,
+        h_req(h_num(2), "authenticate",
+              h_params1("methodId", h_str("no"))));
+    h_handle_out(h_s("srv.unknown_method"), &server,
+        h_req(h_num(3), "session/nope", h_obj(Vec::new())));
+    h_handle_out(h_s("srv.no_method"), &server,
+        h_params2("id", h_num(4), "params", h_obj(Vec::new())));
+    h_handle_out(h_s("srv.notification_ignored"), &server,
+        h_notif("session/whatever", h_obj(Vec::new())));
+    h_handle_out(h_s("srv.cancel_notification"), &server,
+        h_notif("session/cancel",
+                h_params1("sessionId", h_str("ses_seed1"))));
+    h_out(h_s("srv.cancel_log"), ac_join(h_s(","), &server.cancel_log));
     let new_params: Vec<JsonTField> = Vec::new();
     new_params.push(h_f("cwd", h_str("/tmp/acp_fixture")));
     new_params.push(h_f("additionalDirectories",
-        h_arr(h_vec1(h_str("/tmp/acp_fixture/sub")))));
-    let mcp_fields: Vec<JsonTField> = Vec::new();
-    mcp_fields.push(h_f("type", h_str("http")));
-    mcp_fields.push(h_f("name", h_str("x")));
-    mcp_fields.push(h_f("url", h_str("http://e")));
-    new_params.push(h_f("mcpServers", h_arr(h_vec1(h_obj(mcp_fields)))));
-    h_handle_out(h_s("server.new"), server,
+        h_arr(h_vec2(h_str("/extra"), h_str("/extra/")))));
+    let mcp_http: Vec<JsonTField> = Vec::new();
+    mcp_http.push(h_f("type", h_str("http")));
+    mcp_http.push(h_f("url", h_str("https://e")));
+    new_params.push(h_f("mcpServers", h_arr(h_vec2(
+        h_params1("name", h_str("fs")), h_obj(mcp_http)))));
+    h_handle_out(h_s("srv.new"), &server,
         h_req(h_num(5), "session/new", h_obj(new_params)));
-    h_handle_out(h_s("server.new_bad_cwd"), server,
+    h_handle_out(h_s("srv.new_bad_cwd"), &server,
         h_req(h_num(6), "session/new",
-              h_params1("cwd", h_str("/nope"))));
+              h_params1("cwd", h_str("relative"))));
     let bad_mcp: Vec<JsonTField> = Vec::new();
     bad_mcp.push(h_f("cwd", h_str("/tmp/acp_fixture")));
-    let bad_server: Vec<JsonTField> = Vec::new();
-    bad_server.push(h_f("type", h_str("stdio")));
-    bad_server.push(h_f("name", h_str("y")));
-    bad_mcp.push(h_f("mcpServers", h_arr(h_vec1(h_obj(bad_server)))));
-    h_handle_out(h_s("server.new_bad_mcp"), server,
+    bad_mcp.push(h_f("mcpServers", h_arr(h_vec1(
+        h_params1("type", h_str("sse"))))));
+    h_handle_out(h_s("srv.new_bad_mcp"), &server,
         h_req(h_num(7), "session/new", h_obj(bad_mcp)));
-    h_server_scenarios2(server);
+    h_server_scenarios2(&server);
 }
 fn h_load_params(session_id: string) -> JsonT {
     return h_params2("sessionId", h_str(session_id),
@@ -1780,61 +1779,58 @@ fn h_list_params(cwd: Option<string>) -> JsonT {
     };
     return h_obj(fields);
 }
-fn h_server_scenarios2(server: AcServer) {
-    h_handle_out(h_s("server.load"), server,
+fn h_server_scenarios2(server: &AcServer) {
+    h_handle_out(h_s("srv.load"), server,
         h_req(h_num(8), "session/load", h_load_params("ses_seed1")));
-    h_handle_out(h_s("server.load_missing"), server,
+    h_handle_out(h_s("srv.load_missing"), server,
         h_req(h_num(9), "session/load", h_load_params("ses_nope")));
-    h_handle_out(h_s("server.load_bad_id"), server,
-        h_req(h_num(10), "session/load",
-              h_params2("sessionId", h_num(5),
-                        "cwd", h_str("/tmp/acp_fixture"))));
-    h_handle_out(h_s("server.load_mismatch"), server,
-        h_req(h_num(11), "session/load",
+    h_handle_out(h_s("srv.load_bad_id"), server,
+        h_req(h_num(10), "session/load", h_load_params("xyz")));
+    h_handle_out(h_s("srv.load_mismatch"), server,
+        h_req(h_num(11), "session/load", h_load_params("ses_seed2")));
+    h_handle_out(h_s("srv.resume"), server,
+        h_req(h_num(12), "session/resume",
               h_params2("sessionId", h_str("ses_seed1"),
-                        "cwd", h_str("/tmp/acp_fixture/sub"))));
-    h_handle_out(h_s("server.resume"), server,
-        h_req(h_num(12), "session/resume", h_load_params("ses_seed1")));
-    h_handle_out(h_s("server.list"), server,
+                        "cwd", h_str("/tmp/acp_fixture/"))));
+    h_handle_out(h_s("srv.list"), server,
         h_req(h_num(13), "session/list", h_list_params(None)));
-    h_handle_out(h_s("server.list_cwd"), server,
+    h_handle_out(h_s("srv.list_cwd"), server,
         h_req(h_num(14), "session/list",
               h_list_params(Some("/tmp/acp_fixture"))));
-    h_handle_out(h_s("server.list_bad_cwd"), server,
-        h_req(h_num(15), "session/list",
-              h_list_params(Some("/nope"))));
-    h_handle_out(h_s("server.set_mode"), server,
+    h_handle_out(h_s("srv.list_bad_cwd"), server,
+        h_req(h_num(15), "session/list", h_list_params(Some("rel"))));
+    h_handle_out(h_s("srv.set_mode"), server,
         h_req(h_num(16), "session/set_mode",
               h_params2("sessionId", h_str("ses_seed1"),
-                        "modeId", h_str("chat"))));
-    h_handle_out(h_s("server.set_mode_unknown"), server,
+                        "modeId", h_str("plan"))));
+    h_handle_out(h_s("srv.set_mode_bad"), server,
         h_req(h_num(17), "session/set_mode",
               h_params2("sessionId", h_str("ses_seed1"),
                         "modeId", h_str("nope"))));
-    h_handle_out(h_s("server.set_mode_missing"), server,
+    h_handle_out(h_s("srv.set_mode_missing"), server,
         h_req(h_num(18), "session/set_mode",
-              h_params2("sessionId", h_str("ses_nope"),
-                        "modeId", h_str("chat"))));
-    h_handle_out(h_s("server.set_mode_no_id"), server,
+              h_params1("sessionId", h_str("ses_seed1"))));
+    h_handle_out(h_s("srv.set_mode_unattached"), server,
         h_req(h_num(19), "session/set_mode",
-              h_params1("modeId", h_str("chat"))));
-    h_set_config(server, 20, "model", "prov-b/m2/high_x");
-    h_set_config(server, 21, "model", "prov-b/m2/bogus");
-    h_set_config(server, 22, "model", "prov-b/m2");
-    h_set_config(server, 23, "model", "prov-a/m0");
-    h_set_config(server, 24, "effort", "max");
-    h_set_config(server, 25, "effort", "bogus");
-    h_set_config(server, 26, "effort", "default");
-    h_set_config(server, 27, "mode", "plan");
-    h_set_config(server, 28, "mode", "bogus");
-    h_set_config(server, 29, "unknown_option", "x");
-    h_set_config(server, 30, "model", "badformat");
-    h_set_config(server, 31, "model", "prov-a/m1/default");
-    h_handle_out(h_s("server.set_config_nonstring"), server,
-        h_req(h_num(32), "session/set_config_option",
+              h_params2("sessionId", h_str("ses_seed2"),
+                        "modeId", h_str("plan"))));
+    h_set_config(server, 0, 20, "model", "prov-b/m2");
+    h_set_config(server, 1, 21, "effort", "high_x");
+    h_set_config(server, 2, 22, "effort", "default");
+    h_set_config(server, 3, 23, "model", "prov-a/m1/max");
+    h_set_config(server, 4, 24, "model", "prov-a/m1");
+    h_set_config(server, 5, 25, "model", "prov-a/m0");
+    h_set_config(server, 6, 26, "effort", "low");
+    h_set_config(server, 7, 27, "model", "nope/m");
+    h_set_config(server, 8, 28, "model", "prov-a/nope/variant");
+    h_set_config(server, 9, 29, "mode", "chat");
+    h_set_config(server, 10, 30, "mode", "nope");
+    h_set_config(server, 11, 31, "unknown_cfg", "x");
+    h_handle_out(h_s("srv.set_config_nonstring"), server,
+        h_req(h_num(40), "session/set_config_option",
               h_params3("sessionId", h_str("ses_seed1"),
-                        "configId", h_str("mode"),
-                        "value", h_num(5))));
+                        "configId", h_str("model"),
+                        "value", h_num(1))));
     h_server_scenarios3(server);
 }
 fn h_params3(n1: string, v1: JsonT, n2: string, v2: JsonT,
@@ -1845,78 +1841,82 @@ fn h_params3(n1: string, v1: JsonT, n2: string, v2: JsonT,
     fields.push(h_f(n3, v3));
     return h_obj(fields);
 }
-fn h_set_config(server: AcServer, id: i64, config_id: string,
-                value: string) {
-    let config_id_str: Str = h_s(config_id);
-    let value_str: Str = h_s(value);
-    h_handle_out(ac_cat3(h_s("server.set_config."),
-                         config_id_str, ac_cat(h_s("."), value_str)),
+fn h_set_config(server: &AcServer, idx: i64, id: i64,
+                config_id: string, value: string) {
+    h_handle_out(ac_cat(h_s("srv.set_config."), ac_i64_str(idx)),
         server, h_req(h_num(id), "session/set_config_option",
             h_params3("sessionId", h_str("ses_seed1"),
-                      "configId", JsonT::JString(config_id_str),
-                      "value", JsonT::JString(value_str))));
+                      "configId", h_str(config_id),
+                      "value", h_str(value))));
 }
-fn h_server_scenarios3(server: AcServer) {
-    h_handle_out(h_s("server.prompt_echo"), server,
-        h_req(h_num(40), "session/prompt",
-              h_prompt_params("ses_seed1", "echo me")));
-    h_handle_out(h_s("server.prompt_emit"), server,
+fn h_server_scenarios3(server: &AcServer) {
+    h_handle_out(h_s("srv.prompt_echo"), server,
         h_req(h_num(41), "session/prompt",
-              h_prompt_params("ses_seed1", "emit2")));
-    h_handle_out(h_s("server.prompt_fail"), server,
+              h_prompt_params("ses_seed1", "hello acp")));
+    h_handle_out(h_s("srv.prompt_emit"), server,
         h_req(h_num(42), "session/prompt",
-              h_prompt_params("ses_seed1", "fail")));
-    h_handle_out(h_s("server.prompt_cancel"), server,
+              h_prompt_params("ses_seed1", "emit2")));
+    h_handle_out(h_s("srv.prompt_fail"), server,
         h_req(h_num(43), "session/prompt",
-              h_prompt_params("ses_seed1", "cancelme")));
-    h_handle_out(h_s("server.prompt_child"), server,
+              h_prompt_params("ses_seed1", "fail")));
+    h_handle_out(h_s("srv.prompt_cancel"), server,
         h_req(h_num(44), "session/prompt",
-              h_prompt_params("ses_seed1", "child")));
-    h_handle_out(h_s("server.prompt_unattached"), server,
+              h_prompt_params("ses_seed1", "cancelme")));
+    h_handle_out(h_s("srv.prompt_child"), server,
         h_req(h_num(45), "session/prompt",
-              h_prompt_params("ses_nope", "hi")));
-    let bad_image: Vec<JsonTField> = Vec::new();
-    bad_image.push(h_f("type", h_str("image")));
-    h_handle_out(h_s("server.prompt_bad_image"), server,
+              h_prompt_params("ses_seed1", "child")));
+    h_handle_out(h_s("srv.prompt_unattached"), server,
         h_req(h_num(46), "session/prompt",
+              h_prompt_params("ses_seed2", "hi")));
+    h_handle_out(h_s("srv.prompt_bad_image"), server,
+        h_req(h_num(47), "session/prompt",
               h_params2("sessionId", h_str("ses_seed1"),
-                        "prompt", h_arr(h_vec1(h_obj(bad_image))))));
-    h_handle_out(h_s("server.steer_ok"), server,
-        h_req(h_num(47), "opencode/steer",
+                        "prompt", h_arr(h_vec1(
+                            h_params1("type", h_str("image")))))));
+    h_handle_out(h_s("srv.steer_ok"), server,
+        h_req(h_num(48), "_session/steering",
               h_prompt_params("ses_seed1", "steer-ok")));
-    h_handle_out(h_s("server.steer_no"), server,
-        h_req(h_num(48), "opencode/steer",
-              h_prompt_params("ses_seed1", "steer-no")));
-    h_handle_out(h_s("server.steer_bad"), server,
-        h_req(h_num(49), "opencode/steer",
-              h_params2("sessionId", h_str("ses_seed1"),
-                        "prompt", h_str("x"))));
-    h_handle_out(h_s("server.fork"), server,
-        h_req(h_num(50), "session/fork", h_load_params("ses_seed1")));
-    h_handle_out(h_s("server.list_after_fork"), server,
-        h_req(h_num(51), "session/list", h_list_params(None)));
-    h_handle_out(h_s("server.close"), server,
-        h_req(h_num(52), "session/close",
+    h_handle_out(h_s("srv.steer_no"), server,
+        h_req(h_num(49), "_session/steering",
+              h_prompt_params("ses_seed1", "later")));
+    h_handle_out(h_s("srv.steer_bad"), server,
+        h_req(h_num(50), "_session/steering",
               h_params1("sessionId", h_str("ses_seed1"))));
-    h_handle_out(h_s("server.close_again"), server,
+    h_out(h_s("srv.steer_log"), ac_join(h_s(","), &server.steer_log));
+    h_handle_out(h_s("srv.fork"), server,
+        h_req(h_num(51), "session/fork", h_load_params("ses_seed1")));
+    h_handle_out(h_s("srv.list_after_fork"), server,
+        h_req(h_num(52), "session/list", h_list_params(None)));
+    h_handle_out(h_s("srv.close"), server,
         h_req(h_num(53), "session/close",
               h_params1("sessionId", h_str("ses_seed1"))));
-    h_handle_out(h_s("server.delete_child"), server,
-        h_req(h_num(54), "session/delete",
-              h_params1("sessionId", h_str("ses_child1"))));
-    h_handle_out(h_s("server.delete_missing"), server,
+    h_handle_out(h_s("srv.close_again"), server,
+        h_req(h_num(54), "session/close",
+              h_params1("sessionId", h_str("ses_seed1"))));
+    h_handle_out(h_s("srv.delete_child"), server,
         h_req(h_num(55), "session/delete",
+              h_params1("sessionId", h_str("ses_child1"))));
+    h_handle_out(h_s("srv.delete_missing"), server,
+        h_req(h_num(56), "session/delete",
               h_params1("sessionId", h_str("ses_nope"))));
-    h_handle_out(h_s("server.list_final"), server,
-        h_req(h_num(56), "session/list", h_list_params(None)));
-    h_out(h_s("server.persist_log"), ac_join(h_s(","), &server.persist_log));
-    h_out(h_s("server.cancel_log"), ac_join(h_s(","), &server.cancel_log));
-    h_handle_out(h_s("server.elicit_no_channel"), server,
-        h_req(h_num(57), "session/prompt",
-              h_prompt_params("ses_seed1", "elicit")));
-    h_handle_out(h_s("server.perm_no_channel"), server,
-        h_req(h_num(58), "session/prompt",
-              h_prompt_params("ses_seed1", "perm")));
+    h_handle_out(h_s("srv.list_final"), server,
+        h_req(h_num(57), "session/list", h_list_params(None)));
+    h_out(h_s("srv.persist_log"),
+          ac_join(h_s(","), &server.persist_log));
+    h_out(h_s("srv.cancel_log_final"),
+          ac_join(h_s(","), &server.cancel_log));
+    h_out_result(h_s("srv.elicit_no_channel"),
+                 ac_elicit(server, h_obj(Vec::new())));
+    match ac_request_permission(server, None, h_fixture(),
+                                h_perm_req("read", Vec::new())) {
+        AcReplyResult::Ok(_reply) => {
+            h_out(h_s("srv.perm_no_channel"), h_s("ok"));
+        },
+        AcReplyResult::Err(e) => {
+            h_out_json(h_s("srv.perm_no_channel.err"),
+                       ac_error_json(e));
+        }
+    };
     h_perm_reply_cases(server);
     h_handle_line_cases(server);
 }
@@ -1938,7 +1938,7 @@ fn h_outcome_response(kind: string, option_id: Option<string>) -> JsonT {
     };
     return h_obj(ac_fields1(h_f("outcome", h_obj(outcome))));
 }
-fn h_perm_reply_cases(server: AcServer) {
+fn h_perm_reply_cases(server: &AcServer) {
     h_perm_reply_case("once",
         h_outcome_response("selected", Some("once")));
     h_perm_reply_case("always",
@@ -1949,13 +1949,14 @@ fn h_perm_reply_cases(server: AcServer) {
         h_outcome_response("cancelled", None));
     h_perm_reply_case("empty", h_obj(Vec::new()));
 }
-fn h_handle_line_cases(server: AcServer) {
-    h_out_jsons(h_s("line.ping"), ac_handle_line(server,
-        h_s("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"authenticate\",\"params\":{\"methodId\":\"opencode-login\"}}")));
-    h_out_jsons(h_s("line.bad"), ac_handle_line(server, h_s("{nope")));
-    h_out_jsons(h_s("line.array"), ac_handle_line(server, h_s("[1]")));
+fn h_handle_line_cases(server: &AcServer) {
     h_out_jsons(h_s("line.empty"), ac_handle_line(server, h_s("")));
     h_out_jsons(h_s("line.spaces"), ac_handle_line(server, h_s("   ")));
+    h_out_jsons(h_s("line.bad"), ac_handle_line(server, h_s("{nope")));
+    h_out_jsons(h_s("line.ok"), ac_handle_line(server,
+        h_s("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"authenticate\",\"params\":{\"methodId\":\"opencode-login\"}}")));
+    h_out_jsons(h_s("line.notification"), ac_handle_line(server,
+        h_s("{\"method\":\"session/cancel\",\"params\":{\"sessionId\":\"ses_x\"}}")));
 }
 
 fn h_catalog_empty() -> AcCatalog {
@@ -1965,57 +1966,62 @@ fn h_catalog_empty() -> AcCatalog {
         commands: Vec::new(), skills: Vec::new(),
     };
 }
-fn h_catalog_p9() -> AcCatalog {
-    let models: Vec<AcCatalogModel> = Vec::new();
-    models.push(AcCatalogModel {
-        provider_id: h_s("p9"), provider_name: h_s("P Nine"),
-        model_id: h_s("m9"), model_name: h_s("Model Nine"),
-        variants: Vec::new(),
-    });
-    return AcCatalog {
-        models: models, modes: Vec::new(),
-        default_model: Some(AcPair { first: h_s("p9"), second: h_s("m9") }),
-        default_mode: None, commands: Vec::new(), skills: Vec::new(),
-    };
-}
 fn h_catalog_scenarios() {
     let server: AcServer = h_make_server(h_catalog_full(), true);
+    let modes_only: AcCatalog = h_catalog_empty();
+    let full_for_modes: AcCatalog = h_catalog_full();
+    modes_only.modes = full_for_modes.modes;
+    let p9_catalog: AcCatalog = h_catalog_full();
+    let p9_models: Vec<AcCatalogModel> = Vec::new();
+    p9_models.push(AcCatalogModel {
+        provider_id: h_s("p9"), provider_name: h_s("P9"),
+        model_id: h_s("m9"), model_name: h_s("Nine"),
+        variants: Vec::new(),
+    });
+    p9_catalog.models = p9_models;
     let script: Vec<AcCatalogResult> = Vec::new();
-    script.push(AcCatalogResult::Ok(h_catalog_empty()));
+    script.push(AcCatalogResult::Ok(modes_only));
     script.push(AcCatalogResult::Ok(h_catalog_full()));
     script.push(AcCatalogResult::Err(
         ac_service_failure0(h_s("catalog down"))));
-    script.push(AcCatalogResult::Ok(h_catalog_p9()));
+    script.push(AcCatalogResult::Ok(p9_catalog));
     server.catalog_script = script;
-    let no_msgs1: Vec<AcMessage> = Vec::new();
-    h_seed(server, "ses_cat1", h_fixture(), Some(h_s("Cat")), None,
-           Some(h_s("build")), None, no_msgs1);
-    h_handle_out(h_s("catalog.new_poll"), server,
+    h_seed(&server, "ses_cat1", h_fixture(), None, None, None, None,
+           Vec::new());
+    h_handle_out(h_s("cat.new_poll"), &server,
         h_req(h_num(1), "session/new",
               h_params1("cwd", h_str("/tmp/acp_fixture"))));
-    h_out_int(h_s("catalog.calls_1"), len(server.catalog_calls));
-    h_handle_out(h_s("catalog.load_cached"), server,
+    h_out(h_s("cat.calls1"), ac_join(h_s(","), &server.catalog_calls));
+    h_handle_out(h_s("cat.load_cached"), &server,
         h_req(h_num(2), "session/load", h_load_params("ses_cat1")));
-    h_out_int(h_s("catalog.calls_2"), len(server.catalog_calls));
-    h_handle_out(h_s("catalog.set_mode_reload_fail"), server,
+    h_out(h_s("cat.calls2"), ac_join(h_s(","), &server.catalog_calls));
+    h_handle_out(h_s("cat.set_mode_reload_fail"), &server,
         h_req(h_num(3), "session/set_mode",
               h_params2("sessionId", h_str("ses_cat1"),
-                        "modeId", h_str("chat"))));
-    h_out_int(h_s("catalog.calls_3"), len(server.catalog_calls));
-    h_handle_out(h_s("catalog.set_config_reload"), server,
+                        "modeId", h_str("nope"))));
+    h_out(h_s("cat.calls3"), ac_join(h_s(","), &server.catalog_calls));
+    h_handle_out(h_s("cat.set_config_reload"), &server,
         h_req(h_num(4), "session/set_config_option",
               h_params3("sessionId", h_str("ses_cat1"),
                         "configId", h_str("model"),
                         "value", h_str("p9/m9"))));
-    h_out_int(h_s("catalog.calls_4"), len(server.catalog_calls));
+    h_out(h_s("cat.calls4"), ac_join(h_s(","), &server.catalog_calls));
     let down: AcServer = h_make_server(h_catalog_full(), true);
+    // Oracle catalog_for always errors NotReady; the poll
+    // retries until its budget expires, so script enough
+    // errors to cover every poll attempt.
     let down_script: Vec<AcCatalogResult> = Vec::new();
-    down_script.push(AcCatalogResult::Err(ac_catalog_not_ready(0)));
+    let di: i64 = 0;
+    while di < 100 {
+        down_script.push(
+            AcCatalogResult::Err(ac_catalog_not_ready(0)));
+        di = di + 1;
+    }
     down.catalog_script = down_script;
-    h_handle_out(h_s("catalog_not_ready.new"), down,
+    h_handle_out(h_s("cat.new_not_ready"), &down,
         h_req(h_num(1), "session/new",
               h_params1("cwd", h_str("/tmp/acp_fixture"))));
-    h_handle_out(h_s("catalog_not_ready.list_empty"), down,
+    h_handle_out(h_s("cat.list_empty"), &down,
         h_req(h_num(2), "session/list", h_list_params(None)));
     h_plain_scenarios();
 }
@@ -2025,24 +2031,23 @@ fn h_plain_scenarios() {
     cfg_script.push(h_params2("id", h_str("custom"),
                               "type", h_str("select")));
     server.config_options_script = cfg_script;
-    let no_msgs2: Vec<AcMessage> = Vec::new();
-    h_seed(server, "ses_plain", h_fixture(), None, None, None, None,
-           no_msgs2);
-    h_handle_out(h_s("plain.new"), server,
+    h_seed(&server, "ses_plain", h_fixture(), None, None, None, None,
+           Vec::new());
+    h_handle_out(h_s("plain.new"), &server,
         h_req(h_num(1), "session/new",
               h_params1("cwd", h_str("/tmp/acp_fixture"))));
-    h_handle_out(h_s("plain.load"), server,
+    h_handle_out(h_s("plain.load"), &server,
         h_req(h_num(2), "session/load", h_load_params("ses_plain")));
-    h_handle_out(h_s("plain.set_mode_any"), server,
+    h_handle_out(h_s("plain.set_mode_any"), &server,
         h_req(h_num(3), "session/set_mode",
               h_params2("sessionId", h_str("ses_plain"),
                         "modeId", h_str("anything"))));
-    h_handle_out(h_s("plain.set_config_any"), server,
+    h_handle_out(h_s("plain.set_config_any"), &server,
         h_req(h_num(4), "session/set_config_option",
               h_params3("sessionId", h_str("ses_plain"),
                         "configId", h_str("model"),
                         "value", h_str("x/y"))));
-    h_handle_out(h_s("plain.prompt"), server,
+    h_handle_out(h_s("plain.prompt"), &server,
         h_req(h_num(5), "session/prompt",
               h_prompt_params("ses_plain", "hi")));
     h_db_scenarios();
@@ -2055,49 +2060,46 @@ fn h_db_scenarios() {
         session_id: h_s("ses_db1"), message_id: h_s("msg_c1"), seq: 42,
     });
     server.db_seqs = seqs;
-    let user: AcMessage = h_message(0, "msg_u1");
-    user.text = h_s("first");
-    let compaction: AcMessage = h_message(7, "msg_c1");
-    compaction.reason = h_s("auto");
-    compaction.status = AcCompactionStatus::Completed(h_s("s"));
-    let messages: Vec<AcMessage> = Vec::new();
-    messages.push(user);
-    messages.push(compaction);
-    h_seed(server, "ses_db1", h_fixture(),
-           Some(h_s("Work (fork #2)")), None, None, None, messages);
-    h_handle_out(h_s("db.fork"), server,
+    h_seed(&server, "ses_db1", h_fixture(),
+           Some(h_s("Work (fork #2)")), None, None, None,
+           h_history_messages());
+    h_handle_out(h_s("db.fork"), &server,
         h_req(h_num(1), "session/fork", h_load_params("ses_db1")));
-    h_out(h_s("db.repl_log"), ac_join(h_s(","), &server.repl_log));
-    h_handle_out(h_s("db.list"), server,
+    h_out(h_s("db.repl_log"), ac_join(h_s(";"), &server.repl_log));
+    h_handle_out(h_s("db.list"), &server,
         h_req(h_num(2), "session/list", h_list_params(None)));
-    h_handle_out(h_s("db.new"), server,
+    h_handle_out(h_s("db.new"), &server,
         h_req(h_num(3), "session/new",
               h_params1("cwd", h_str("/tmp/acp_fixture"))));
-    h_handle_out(h_s("db.close_new"), server,
-        h_req(h_num(4), "session/close",
-              h_params1("sessionId", h_str("ses_gen1"))));
-    h_handle_out(h_s("db.list_after_close"), server,
+    // Oracle closes the newest session in the store (the one
+    // just created); the harness clock is fixed, so take the
+    // last-created record rather than sorting by time_updated.
+    let new_id: Str = server.sessions[len(server.sessions) - 1].id;
+    let close_params: Vec<JsonTField> = Vec::new();
+    close_params.push(h_f("sessionId", JsonT::JString(new_id)));
+    h_handle_out(h_s("db.close_new"), &server,
+        h_req(h_num(4), "session/close", h_obj(close_params)));
+    h_handle_out(h_s("db.list_after_close"), &server,
         h_req(h_num(5), "session/list", h_list_params(None)));
-    h_out(h_s("iso.1700000000123"), ac_iso_of_ms(1700000000123));
-    h_out(h_s("iso.zero"), ac_iso_of_ms(0));
-    h_out(h_s("iso.negative"), ac_iso_of_ms(0 - 1));
+    h_out_raw(h_s("db.iso"), ac_iso_of_ms(1700000000123));
+    h_out_raw(h_s("db.iso_epoch"), ac_iso_of_ms(0));
+    h_out_raw(h_s("db.iso_neg"), ac_iso_of_ms(0 - 1));
     h_stdio_scenarios();
 }
 fn h_stdio_scenarios() {
     let server: AcServer = h_make_server(h_catalog_full(), false);
-    let no_msgs3: Vec<AcMessage> = Vec::new();
-    h_seed(server, "ses_stdio", h_fixture(), None, None, None, None,
-           no_msgs3);
+    h_seed(&server, "ses_stdio", h_fixture(), None, None, None, None,
+           Vec::new());
     let input: Vec<Str> = Vec::new();
     input.push(h_s("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"clientCapabilities\":{\"elicitation\":{\"form\":{}}}}}"));
     input.push(h_s("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/load\",\"params\":{\"sessionId\":\"ses_stdio\",\"cwd\":\"/tmp/acp_fixture\"}}"));
     input.push(h_s("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"ses_stdio\",\"prompt\":[{\"type\":\"text\",\"text\":\"elicit\"}]}}"));
     input.push(h_s("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"action\":\"accept\"}}"));
     input.push(h_s("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"ses_stdio\",\"prompt\":[{\"type\":\"text\",\"text\":\"perm\"}]}}"));
-    input.push(h_s("{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"always\"}}}}"));
+    input.push(h_s("{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"always\"}}}"));
     input.push(h_s("{bad line"));
     input.push(h_s("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"authenticate\",\"params\":{\"methodId\":\"opencode-login\"}}"));
-    let wire: Vec<JsonT> = ac_serve_stdio(server, input);
+    let wire: Vec<JsonT> = ac_serve_stdio(&server, input);
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(wire) {
