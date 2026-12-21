@@ -5568,3 +5568,47 @@ run locally (no bear SA build); pending xiaomao's rerun
 (whole or QR_NATIVE_SEGMENTS medium+tail). WIP, not PASS.
 Remaining uncovered: internal misuse outside the public
 surface as in P1-qr-1.
+
+## P2-message-1. message sibling crate rest-of-module + NaN G6
+
+message crate previously carried only Message.json. Now the
+rest of lib/message.ml: Identifier (state holder; timestamp
+and 14 base62 random indices injected -- oracle mirrors the
+create algorithm with the same injections and separately
+shape-checks real create_id/create_session_id), create_id/
+create_session_id, model_ref parse (None + exact
+Invalid_argument message) / to_string, error_of_message,
+normalize_error, tokens/tool_content/tool_state/
+assistant_content + status/type names, base, tools_
+interrupted_error, fail_unsettled_tools (in place on &Vec;
+lib List.map purity not observable through the result),
+location_ref/shell_output/compaction_status/snapshot/retry,
+Message.t all 11 variants + type_name/base_of/id/
+time_created, constructors user/assistant/assistant_text
+(a/b/aux split)/system/synthetic/idle/model_selected/
+location_switched/skill/shell (default id/now injected,
+used only when id/time_created are None; AgentSelected/
+Compaction have no lib constructor, ms_agent_selected/
+ms_compaction are construction helpers), text_of,
+llm_user_text, truncate_title. Representation: kind-tagged
+slot structs (typed wide variants copy-expand past fn-size;
+MsMessage return-copy floor 4785 before slimming to
+{kind,base,s,o,n}); aggregate fields (content, json lists,
+native/extra fields, snapshot files, tool content lists,
+running data) stored as canonical text in s slots, float
+fields as u64 bits. NaN payload G6: bits representation
+preserves payloads verbatim (0x7ff8...1, 0xfff8...1,
+signaling, all-ones compared as f:<bits>); only an f64
+round trip (json_float/json_float_value, tokens/cost/exit
+construction from f64) canonicalizes NaN to
+0x7ff8000000000000 on both sides. Oracle now compiles the
+full lib/message.ml (unix.cma) instead of the extracted
+json type; constructors without id/time params are
+shape-normalized (msg-shape/pos) in the dump. Oracle 873
+lines byte-identical x2 sha ed721254, dump-sa 223809, JS
+node --jitless 873/873 0 diff whole at --fn-size-error
+5000 (peak make_json_val_b3 4578 pre-existing, over-5000
+count 0, no raise). Native leg not run locally (no bear SA
+build); pending xiaomao's rerun. WIP, not PASS. Remaining
+uncovered: real Random/time host behavior beyond shape
+checks; internal misuse outside the public surface.

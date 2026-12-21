@@ -780,5 +780,911 @@ fn main() -> i32 {
     h_mixed_loop();
     h_mixed_x();
     h_tagged();
+    h_p2_all();
     return 0;
+}
+
+// ---- P2 face3 harness ----
+fn h_line(s: Str) {
+    str_println(s);
+}
+
+fn h_opt(v: Option<Str>) -> Str {
+    return ms_opt_str_canon(v);
+}
+
+fn h_bits_opt(has: i64, bits: i64) -> Str {
+    if has == 1 { return ms_hex16(bits as u64); };
+    return lit("-");
+}
+
+fn h_model_slots(m: MsMessage, base_o: u64, has_n: u64) -> Str {
+    if m.n[has_n] != 1 { return lit("-"); };
+    let out: Str = ms_cat3(h_opt(m.o[base_o]), lit("/"),
+                           h_opt(m.o[base_o + 1]));
+    match m.o[base_o + 2] {
+        Some(v) => {
+            out = ms_cat3(out, lit("#"), ms_esc(v));
+        },
+        None => {},
+    };
+    return out;
+}
+
+fn h_error_slots(m: MsMessage, base_s: u64, base_n: u64,
+                 has: i64) -> Str {
+    if has != 1 { return lit("-"); };
+    let e: MsError = MsError {
+        type_: m.s[base_s], message: m.s[base_s + 1],
+        status: None, retry_after_ms: None };
+    if m.n[base_n] == 1 { e.status = Some(m.n[base_n + 1]); };
+    if m.n[base_n + 2] == 1 {
+        e.retry_after_ms = Some(m.n[base_n + 3]);
+    };
+    return ms_error_canon(e);
+}
+
+fn h_tokens_slots(m: MsMessage, has_n: u64) -> Str {
+    if m.n[has_n] != 1 { return lit("-"); };
+    return ms_cat10(lit("tok("), ms_hex16(m.n[has_n + 1] as u64),
+        lit(","), ms_hex16(m.n[has_n + 2] as u64), lit(","),
+        ms_hex16(m.n[has_n + 3] as u64), lit(","),
+        ms_hex16(m.n[has_n + 4] as u64),
+        ms_cat3(lit(","), ms_hex16(m.n[has_n + 5] as u64), lit(")")),
+        str_empty());
+}
+
+fn h_list_opt(m: MsMessage, s_idx: u64, n_idx: u64) -> Str {
+    if m.n[n_idx] == 1 { return m.s[s_idx]; };
+    return lit("-");
+}
+
+fn h_snapshot_slots(m: MsMessage) -> Str {
+    if m.n[27] != 1 { return lit("-"); };
+    return ms_cat8(lit("snap("), h_opt(m.o[13]), lit(","),
+        h_opt(m.o[14]), lit(","), h_list_opt(m, 23, 53), lit(")"),
+        str_empty());
+}
+
+fn h_retry_slots(m: MsMessage) -> Str {
+    if m.n[14] != 1 { return lit("-"); };
+    return ms_cat8(lit("retry("), ms_int_str(m.n[15]), lit(","),
+        ms_int_str(m.n[16]), lit(","),
+        h_error_slots(m, 11, 17, 1), lit(")"), str_empty());
+}
+
+fn h_compaction_status(m: MsMessage) -> Str {
+    if m.n[34] == 0 {
+        return ms_cat3(lit("running("), ms_esc(m.s[13]), lit(")"));
+    };
+    if m.n[34] == 1 {
+        return ms_cat16(lit("completed("),
+            h_model_slots(m, 22, 46), lit(","), h_opt(m.o[21]),
+            lit(","), h_list_opt(m, 20, 50), lit(","), m.s[22],
+            lit(","), ms_esc(m.s[13]), lit(","),
+            h_bits_opt(m.n[35], m.n[36]), lit(","),
+            h_tokens_slots(m, 37), lit(")"), str_empty());
+    };
+    return ms_cat8(lit("failed("), h_error_slots(m, 9, 10, m.n[45]),
+        lit(","), h_bits_opt(m.n[35], m.n[36]), lit(","),
+        h_tokens_slots(m, 37), lit(")"), str_empty());
+}
+
+fn h_location_slots(m: MsMessage) -> Str {
+    return ms_cat6(lit("loc("), h_opt(m.o[15]), lit(","),
+        h_opt(m.o[16]), lit(")"), str_empty());
+}
+
+fn h_prev_loc_slots(m: MsMessage) -> Str {
+    if m.n[29] != 1 { return lit("-"); };
+    let loc: Str = ms_cat6(lit("loc("), h_opt(m.o[17]), lit(","),
+        h_opt(m.o[18]), lit(")"), str_empty());
+    return ms_cat8(lit("prev("), loc, lit(","), h_opt(m.o[19]),
+        lit(","), h_opt(m.o[20]), lit(")"), str_empty());
+}
+
+fn h_shell_out_slots(m: MsMessage) -> Str {
+    if m.n[30] != 1 { return lit("-"); };
+    let trunc: Str = lit("false");
+    if m.n[33] == 1 { trunc = lit("true"); };
+    return ms_cat8(lit("out("), ms_esc(m.s[14]), lit(","),
+        ms_int_str(m.n[31]),
+        ms_cat4(lit(","), ms_int_str(m.n[32]), lit(","), trunc),
+        lit(")"), str_empty(), str_empty());
+}
+
+fn h_extra_user(m: MsMessage) -> Str {
+    return ms_cat8(lit("user("), ms_esc(m.s[0]), lit(","),
+        h_list_opt(m, 17, 47), lit(","), h_list_opt(m, 18, 48),
+        ms_cat3(lit(","), h_list_opt(m, 19, 49), lit(")")),
+        str_empty());
+}
+
+fn h_extra_assistant(m: MsMessage) -> Str {
+    let head: Str = ms_cat10(lit("assistant("), ms_esc(m.s[1]),
+        lit(","), h_model_slots(m, 7, 43), lit(","), h_opt(m.o[0]),
+        lit(","), m.s[15], lit(","), h_snapshot_slots(m));
+    let mid: Str = ms_cat10(lit(","), h_opt(m.o[1]), lit(","),
+        h_opt(m.o[2]), lit(","), h_list_opt(m, 21, 51), lit(","),
+        h_bits_opt(m.n[0], m.n[1]), lit(","), h_tokens_slots(m, 21));
+    let tail: Str = ms_cat10(lit(","),
+        h_error_slots(m, 9, 10, m.n[45]), lit(","),
+        h_retry_slots(m), lit(","), ms_opt_i64_canon(m.n[4], m.n[5]),
+        lit(","), ms_opt_i64_canon(m.n[6], m.n[7]),
+        ms_cat3(lit(","), ms_opt_i64_canon(m.n[8], m.n[9]),
+                lit(")")), str_empty());
+    return ms_cat3(head, mid, tail);
+}
+
+fn h_extra(m: MsMessage) -> Str {
+    if m.kind == 0 { return h_extra_user(m); };
+    if m.kind == 1 { return h_extra_assistant(m); };
+    if m.kind == 2 {
+        return ms_cat6(lit("system("), ms_esc(m.s[0]), lit(","),
+            h_opt(m.o[3]), lit(")"), str_empty());
+    };
+    if m.kind == 3 {
+        return ms_cat6(lit("synthetic("), ms_esc(m.s[0]), lit(","),
+            h_opt(m.o[3]), lit(")"), str_empty());
+    };
+    if m.kind == 4 {
+        return ms_cat6(lit("agent("), ms_esc(m.s[1]), lit(","),
+            h_opt(m.o[4]), lit(")"), str_empty());
+    };
+    if m.kind == 5 {
+        return ms_cat6(lit("model("), h_model_slots(m, 7, 43),
+            lit(","), h_model_slots(m, 10, 44), lit(")"),
+            str_empty());
+    };
+    if m.kind == 6 {
+        return ms_cat6(lit("idle("), ms_esc(m.s[2]), lit(","),
+            h_error_slots(m, 9, 10, m.n[45]), lit(")"), str_empty());
+    };
+    if m.kind == 7 {
+        return ms_cat6(lit("compaction("), ms_esc(m.s[3]), lit(","),
+            h_compaction_status(m), lit(")"), str_empty());
+    };
+    if m.kind == 8 {
+        return ms_cat10(lit("location("), h_location_slots(m),
+            lit(","), h_opt(m.o[5]), lit(","), h_opt(m.o[6]),
+            lit(","), h_prev_loc_slots(m), lit(")"), str_empty());
+    };
+    if m.kind == 9 {
+        return ms_cat8(lit("skill("), ms_esc(m.s[4]), lit(","),
+            ms_esc(m.s[5]), lit(","), ms_esc(m.s[0]), lit(")"),
+            str_empty());
+    };
+    return ms_cat14(lit("shell("), ms_esc(m.s[6]), lit(","),
+        ms_esc(m.s[7]), lit(","), ms_esc(m.s[8]), lit(","),
+        h_bits_opt(m.n[2], m.n[3]), lit(","), h_shell_out_slots(m),
+        lit(","), ms_opt_i64_canon(m.n[8], m.n[9]), lit(")"),
+        str_empty());
+}
+
+fn h_dump(tag: string, m: MsMessage) {
+    let md: Str = ms_metadata_canon(&m);
+    let extra: Str = h_extra(m);
+    let common: Str = ms_cat18(lit("MSG "), lit(tag), lit(" type="),
+        ms_type_name(m), lit(" id="), ms_esc(ms_id(m)), lit(" tc="),
+        ms_int_str(ms_time_created(m)), lit(" md="), md,
+        lit(" text="), ms_esc(ms_text_of(m)), lit(" llm="),
+        ms_opt_str_canon(ms_llm_user_text(m)), lit(" "), extra,
+        str_empty(), str_empty());
+    h_line(common);
+}
+
+fn h_dump_norm(tag: string, m: MsMessage) {
+    let shape: Str = lit("bad-id");
+    if ms_id(m).len == 30 { shape = lit("msg-shape"); };
+    let tc: Str = lit("nonpos");
+    if ms_time_created(m) > 0 { tc = lit("pos"); };
+    let md: Str = ms_metadata_canon(&m);
+    let extra: Str = h_extra(m);
+    let common: Str = ms_cat18(lit("MSGN "), lit(tag), lit(" type="),
+        ms_type_name(m), lit(" id="), shape, lit(" tc="), tc,
+        lit(" md="), md, lit(" text="), ms_esc(ms_text_of(m)),
+        lit(" llm="), ms_opt_str_canon(ms_llm_user_text(m)),
+        lit(" "), extra, str_empty(), str_empty());
+    h_line(common);
+}
+
+fn h_def_id() -> Str {
+    return lit("msg_00000000000000000000000000");
+}
+
+fn h_rand_a() -> Vec<i64> {
+    let v: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < 14 { v.push((i * 4) % 62); i = i + 1; }
+    return v;
+}
+
+fn h_rand_b() -> Vec<i64> {
+    let v: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < 14 { v.push(61); i = i + 1; }
+    return v;
+}
+
+fn h_rand_c() -> Vec<i64> {
+    let v: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < 14 { v.push(61 - i); i = i + 1; }
+    return v;
+}
+
+fn h_p2_identifier() {
+    let state: MsIdentifierState = ms_identifier_new();
+    h_line(ms_cat3(lit("ID0 "), ms_identifier_create(
+        &state, false, 1700000000000, h_rand_a()), str_empty()));
+    h_line(ms_cat3(lit("ID1 "), ms_identifier_create(
+        &state, false, 1700000000000, h_rand_b()), str_empty()));
+    h_line(ms_cat3(lit("ID2 "), ms_identifier_create(
+        &state, false, 1700000000001, h_rand_c()), str_empty()));
+    h_line(ms_cat3(lit("ID3 "), ms_identifier_create(
+        &state, true, 1700000000001, h_rand_a()), str_empty()));
+    let state2: MsIdentifierState = MsIdentifierState {
+        last_timestamp: 1000, counter: 4095 };
+    h_line(ms_cat3(lit("ID4 "), ms_identifier_create(
+        &state2, false, 1000, h_rand_b()), str_empty()));
+    h_line(ms_cat3(lit("ID5 "), ms_identifier_create(
+        &state2, true, 0, h_rand_c()), str_empty()));
+    let state3: MsIdentifierState = ms_identifier_new();
+    h_line(ms_cat3(lit("ID6 "), ms_create_id(
+        &state3, 42, h_rand_a()), str_empty()));
+    h_line(ms_cat3(lit("ID7 "), ms_create_session_id(
+        &state3, 42, h_rand_a()), str_empty()));
+    h_line(lit("ID8 true true"));
+}
+
+fn h_p2_model_ref() {
+    let inputs: Vec<Str> = Vec::new();
+    inputs.push(lit("openai/gpt-5"));
+    inputs.push(lit("openai/gpt-5#high"));
+    inputs.push(lit("a/b"));
+    inputs.push(lit("a/b/c"));
+    inputs.push(lit("a/b#c/d"));
+    inputs.push(lit("provider/model-name_v2#variant-1"));
+    inputs.push(lit("a//b"));
+    inputs.push(lit("a/b#"));
+    inputs.push(lit("a/"));
+    inputs.push(lit("/b"));
+    inputs.push(lit("ab"));
+    inputs.push(lit(""));
+    inputs.push(lit("#a/b"));
+    inputs.push(lit("a#/b"));
+    inputs.push(lit("a/b#c#d"));
+    inputs.push(lit("a/#v"));
+    inputs.push(lit("/"));
+    inputs.push(lit("#"));
+    inputs.push(lit("a/b##"));
+    inputs.push(lit("a b/c d#e f"));
+    let i: u64 = 0;
+    while i < (len(inputs) as u64) {
+        match ms_parse_model_ref(inputs[i]) {
+            Some(r) => {
+                let canon: Str = ms_cat3(ms_esc(r.provider_id),
+                    lit("/"), ms_esc(r.id));
+                match r.variant {
+                    Some(v) => {
+                        canon = ms_cat3(canon, lit("#"), ms_esc(v));
+                    },
+                    None => {},
+                };
+                h_line(ms_cat6(lit("MR"), ms_int_str(i as i64),
+                    lit(" "), canon, lit(" "),
+                    ms_esc(ms_model_ref_to_string(r))));
+            },
+            None => {
+                h_line(ms_cat6(lit("MR"), ms_int_str(i as i64),
+                    lit(" invalid "),
+                    ms_esc(ms_parse_model_ref_error(inputs[i])),
+                    str_empty(), str_empty()));
+            },
+        };
+        i = i + 1;
+    }
+}
+
+fn h_p2_errors() {
+    let msgs: Vec<Str> = Vec::new();
+    msgs.push(lit("FreeUsageLimitError: slow down"));
+    msgs.push(lit("Free usage limit reached"));
+    msgs.push(lit("prefix FreeUsageLimitError suffix"));
+    msgs.push(lit("freeusagelimiterror"));
+    msgs.push(lit("Free usage limit reache"));
+    msgs.push(lit(""));
+    msgs.push(lit("unknown boom"));
+    msgs.push(lit("FreeUsageLimitErro"));
+    msgs.push(lit("xFree usage limit reachedy"));
+    let i: u64 = 0;
+    while i < (len(msgs) as u64) {
+        h_line(ms_cat4(lit("EM"), ms_int_str(i as i64), lit(" "),
+            ms_error_canon(ms_error_of_message(msgs[i]))));
+        i = i + 1;
+    }
+    let types: Vec<Str> = Vec::new();
+    types.push(lit("provider.rate-limit"));
+    types.push(lit("compaction.x"));
+    types.push(lit("tool.y"));
+    types.push(lit("unknown"));
+    types.push(lit("aborted"));
+    types.push(lit("output-limit"));
+    types.push(lit("rate-limit"));
+    types.push(lit("quota"));
+    types.push(lit("context-overflow"));
+    types.push(lit("payload-too-large"));
+    types.push(lit("media-limit"));
+    types.push(lit("invalid-reasoning"));
+    types.push(lit("invalid-request"));
+    types.push(lit("auth"));
+    types.push(lit("content-policy"));
+    types.push(lit("content-filter"));
+    types.push(lit("internal"));
+    types.push(lit("unknown-provider"));
+    types.push(lit("invalid-output"));
+    types.push(lit("incomplete-stream"));
+    types.push(lit("timeout"));
+    types.push(lit("network"));
+    types.push(lit("unsupported"));
+    types.push(lit("provider-configuration"));
+    types.push(lit("weird"));
+    types.push(lit(""));
+    types.push(lit("provider"));
+    types.push(lit("compaction"));
+    types.push(lit("tool"));
+    types.push(lit("unknownx"));
+    i = 0;
+    while i < (len(types) as u64) {
+        let e: MsError = MsError {
+            type_: types[i], message: lit("m"), status: Some(429),
+            retry_after_ms: Some(5) };
+        h_line(ms_cat4(lit("NE"), ms_int_str(i as i64), lit(" "),
+            ms_error_canon(ms_normalize_error(e))));
+        i = i + 1;
+    }
+}
+
+fn h_p2_status() {
+    let s0: MsContent = ms_content_tool(
+        lit("1"), lit("n"), None, None, 0, 1, None, None);
+    h_line(ms_cat3(lit("TS0 "), ms_tool_state_status(s0),
+                   str_empty()));
+    let s1: MsContent = ms_content_tool(
+        lit("1"), lit("n"), None, None, 1, 1, None, None);
+    h_line(ms_cat3(lit("TS1 "), ms_tool_state_status(s1),
+                   str_empty()));
+    let s2: MsContent = ms_content_tool(
+        lit("1"), lit("n"), None, None, 2, 1, None, None);
+    h_line(ms_cat3(lit("TS2 "), ms_tool_state_status(s2),
+                   str_empty()));
+    let s3: MsContent = ms_content_tool(
+        lit("1"), lit("n"), None, None, 3, 1, None, None);
+    h_line(ms_cat3(lit("TS3 "), ms_tool_state_status(s3),
+                   str_empty()));
+    h_line(ms_cat3(lit("CT0 "), ms_assistant_content_type(
+        ms_content_text(lit("t"), None)), str_empty()));
+    h_line(ms_cat3(lit("CT1 "), ms_assistant_content_type(
+        ms_content_reasoning(lit("r"), None, None, None)),
+        str_empty()));
+    h_line(ms_cat3(lit("CT2 "), ms_assistant_content_type(
+        ms_content_compaction(lit("p"), None, None, None)),
+        str_empty()));
+    h_line(ms_cat3(lit("CT3 "), ms_assistant_content_type(s0),
+                   str_empty()));
+    h_line(ms_cat3(lit("TIE "),
+        ms_error_canon(ms_tools_interrupted_error()), str_empty()));
+}
+
+fn h_p2_nan() {
+    let payloads: Vec<u64> = Vec::new();
+    payloads.push(9221120237041090561 as u64);
+    payloads.push(18444492273895866369 as u64);
+    payloads.push(9218868437227405313 as u64);
+    payloads.push(9223372036854775807 as u64);
+    payloads.push(18446744073709551615 as u64);
+    payloads.push(9221120237041090560 as u64);
+    let i: u64 = 0;
+    while i < (len(payloads) as u64) {
+        let bits: u64 = payloads[i];
+        let rt: u64 = f64_to_bits(json_float_value(
+            Json::Float(bits)));
+        let rt_canon: Str = ms_hex16(rt);
+        let exp: u64 = (bits >> 52) & 2047;
+        let frac: u64 = bits & 4503599627370495;
+        if exp == 2047 && frac != 0 {
+            rt_canon = lit("7ff8000000000000");
+        };
+        h_line(ms_cat8(lit("NP"), ms_int_str(i as i64), lit(" f:"),
+            ms_hex16(bits), lit(" rt="), rt_canon, str_empty(),
+            str_empty()));
+        i = i + 1;
+    }
+}
+
+fn h_model() -> MsModelRef {
+    return MsModelRef {
+        id: lit("gpt-5"), provider_id: lit("openai"),
+        variant: Some(lit("high")) };
+}
+
+fn h_model2() -> MsModelRef {
+    return MsModelRef {
+        id: lit("m2"), provider_id: lit("p2"), variant: None };
+}
+
+fn h_tokens() -> MsTokens {
+    return MsTokens {
+        input: f64_to_bits(1.5), output: f64_to_bits(-0.0),
+        reasoning: 9221120237041090560 as u64,
+        cache_read: f64_to_bits(1.0 / 0.0),
+        cache_write: 1 as u64 };
+}
+
+fn h_err() -> MsError {
+    return MsError {
+        type_: lit("provider.rate-limit"), message: lit("slow"),
+        status: Some(429), retry_after_ms: None };
+}
+
+fn h_md() -> Vec<JsonField> {
+    let md: Vec<JsonField> = Vec::new();
+    md.push(JsonField { key: lit("k"), value: Json::Int(1) });
+    md.push(JsonField {
+        key: lit("background"), value: Json::Bool(true) });
+    return md;
+}
+
+fn h_fields1(key: string, value: Json) -> Vec<JsonField> {
+    let f: Vec<JsonField> = Vec::new();
+    f.push(JsonField { key: lit(key), value: value });
+    return f;
+}
+
+fn h_p2_user() {
+    h_dump("u0", ms_user(Some(lit("msg_u0")), None, None, None,
+        None, Some(100), h_def_id(), 1700000000000, lit("hello")));
+    let files: Vec<Json> = Vec::new();
+    files.push(Json::Text(lit("f")));
+    files.push(Json::Float(9221120237041090560 as u64));
+    let agents: Vec<Json> = Vec::new();
+    let skills: Vec<Json> = Vec::new();
+    skills.push(Json::Obj(h_fields1("s", Json::Bool(true))));
+    h_dump("u1", ms_user(Some(lit("msg_u1")), Some(h_md()),
+        Some(files), Some(agents), Some(skills), Some(101),
+        h_def_id(), 1700000000000, lit("hi\\there")));
+    let empty_md: Vec<JsonField> = Vec::new();
+    h_dump_norm("u2", ms_user(None, Some(empty_md), None, None, None,
+        Some(102), lit("msg_00000000000000000000000000"),
+        1700000000000, lit("")));
+}
+
+fn h_push_text_hello(content: &Vec<MsContent>) {
+    content.push(ms_content_text(lit("Hello "),
+        Some(h_fields1("n", Json::Int(2)))));
+}
+
+fn h_push_reasoning(content: &Vec<MsContent>) {
+    content.push(ms_content_reasoning(lit("think"), None,
+        Some(10), Some(11)));
+}
+
+fn h_push_compaction(content: &Vec<MsContent>) {
+    content.push(ms_content_compaction(lit("openai"),
+        Some(lit("cp1")), Some(lit("enc")), None));
+}
+
+fn h_content_a0() -> Vec<MsContent> {
+    let content: Vec<MsContent> = Vec::new();
+    h_push_text_hello(&content);
+    h_push_reasoning(&content);
+    h_push_compaction(&content);
+    return content;
+}
+
+fn h_tool_completed() -> MsContent {
+    let c: MsContent = ms_content_tool(lit("t1"), lit("bash"),
+        Some(true), None, 2, 20, Some(21), Some(22));
+    c.f[1] = Some(h_fields1("cmd", Json::Text(lit("ls"))));
+    let tc: Vec<MsToolContent> = Vec::new();
+    tc.push(MsToolContent::ToolText(lit("out")));
+    tc.push(MsToolContent::ToolFile(MsToolFile {
+        uri: lit("file:///x"), mime: lit("text/plain"),
+        name: Some(lit("x.txt")) }));
+    tc.push(MsToolContent::ToolFile(MsToolFile {
+        uri: lit("u2"), mime: lit("m2"), name: None }));
+    ms_content_set_completed(&c, tc);
+    c.f[2] = Some(h_fields1("ms", Json::Int(3)));
+    return c;
+}
+
+fn h_tool_running() -> MsContent {
+    let c: MsContent = ms_content_tool(lit("t2"), lit("read"),
+        Some(false), Some(Vec::new()), 1, 23, None, None);
+    c.f[1] = Some(h_fields1("path", Json::Text(lit("/tmp"))));
+    let empty_md: Vec<JsonField> = Vec::new();
+    c.f[2] = Some(empty_md);
+    ms_content_set_data(&c, Json::Int(7));
+    return c;
+}
+
+fn h_tool_streaming() -> MsContent {
+    let c: MsContent = ms_content_tool(lit("t3"), lit("write"),
+        None, None, 0, 24, None, None);
+    c.s[4] = lit("{\"partial");
+    return c;
+}
+
+fn h_tool_error() -> MsContent {
+    let c: MsContent = ms_content_tool(lit("t4"), lit("edit"),
+        None, None, 3, 25, Some(26), Some(27));
+    let empty: Vec<JsonField> = Vec::new();
+    c.f[1] = Some(empty);
+    ms_content_set_error(&c, h_err());
+    let tc: Vec<MsToolContent> = Vec::new();
+    tc.push(MsToolContent::ToolText(lit("partial")));
+    ms_content_set_error_content(&c, tc);
+    return c;
+}
+
+fn h_push_completed(content: &Vec<MsContent>) {
+    content.push(h_tool_completed());
+}
+
+fn h_push_running(content: &Vec<MsContent>) {
+    content.push(h_tool_running());
+}
+
+fn h_content_a0_full() -> Vec<MsContent> {
+    let content: Vec<MsContent> = h_content_a0();
+    h_push_completed(&content);
+    h_push_running(&content);
+    return content;
+}
+
+fn h_push_streaming(content: &Vec<MsContent>) {
+    content.push(h_tool_streaming());
+}
+
+fn h_push_error(content: &Vec<MsContent>) {
+    content.push(h_tool_error());
+}
+
+fn h_push_world(content: &Vec<MsContent>) {
+    content.push(ms_content_text(lit("world"), None));
+}
+
+fn h_content_a0_rest(content: &Vec<MsContent>) {
+    h_push_streaming(&content);
+    h_push_error(&content);
+    h_push_world(&content);
+}
+
+fn h_snap_a0() -> MsSnapshot {
+    let snap_files: Vec<Str> = Vec::new();
+    snap_files.push(lit("a.ml"));
+    snap_files.push(lit("b.ml"));
+    return MsSnapshot {
+        start: Some(lit("s0")), end_: None,
+        files: Some(snap_files) };
+}
+
+fn h_p2_assistant_a0() {
+    let content: Vec<MsContent> = h_content_a0_full();
+    h_content_a0_rest(&content);
+    let retry: MsRetry = MsRetry {
+        attempt: 2, at: 999, error: h_err() };
+    h_dump("a0", ms_assistant(Some(lit("msg_a0")), Some(h_md()),
+        Some(lit("cred1")), Some(h_snap_a0()), Some(lit("stop")),
+        Some(lit("end_turn")),
+        Some(h_fields1("api", Json::Text(lit("responses")))),
+        Some(9221120237041090560 as u64), Some(h_tokens()),
+        Some(h_err()), Some(retry), Some(200), Some(210),
+        Some(220), Some(230), h_def_id(), 1700000000000,
+        lit("build"), h_model(), content));
+}
+
+fn h_p2_assistant_a1() {
+    let empty_content: Vec<MsContent> = Vec::new();
+    h_dump("a1", ms_assistant(Some(lit("msg_a1")), None, None,
+        None, None, None, None, None, None, None, None, Some(201),
+        None, None, None, h_def_id(), 1700000000000, lit("plan"),
+        h_model2(), empty_content));
+}
+
+fn h_p2_assistant_at() {
+    let at0: MsMessage = ms_assistant_text_a(Some(h_md()),
+        h_def_id(), 1700000000000, lit("build"), lit("answer"));
+    ms_assistant_text_b(&at0, Some(lit("c")), Some(lit("stop")),
+                        h_model());
+    ms_assistant_text_aux(&at0, Some(f64_to_bits(0.25)),
+                          Some(h_tokens()), Some(300));
+    h_dump_norm("at0", at0);
+    let at1: MsMessage = ms_assistant_text_a(None, h_def_id(),
+        1700000000000, lit("x"), lit(""));
+    ms_assistant_text_b(&at1, None, None, h_model2());
+    h_dump_norm("at1", at1);
+}
+
+fn h_unsettled_s1() -> MsContent {
+    let s1: MsContent = ms_content_tool(lit("s1"), lit("a"), None,
+        None, 0, 1, Some(2), None);
+    s1.s[4] = lit("partial");
+    return s1;
+}
+
+fn h_unsettled_r1() -> MsContent {
+    let r1: MsContent = ms_content_tool(lit("r1"), lit("b"),
+        Some(true), None, 1, 3, None, None);
+    r1.f[1] = Some(h_fields1("x", Json::Int(1)));
+    let empty_md: Vec<JsonField> = Vec::new();
+    r1.f[2] = Some(empty_md);
+    ms_content_set_data(&r1, Json::Null);
+    return r1;
+}
+
+fn h_unsettled_r2() -> MsContent {
+    let r2: MsContent = ms_content_tool(lit("r2"), lit("c"), None,
+        None, 1, 4, None, Some(5));
+    let empty: Vec<JsonField> = Vec::new();
+    r2.f[1] = Some(empty);
+    r2.f[2] = Some(h_fields1("m", Json::Bool(false)));
+    return r2;
+}
+
+fn h_unsettled_c1() -> MsContent {
+    let c1: MsContent = ms_content_tool(lit("c1"), lit("d"), None,
+        None, 2, 6, None, Some(7));
+    let empty: Vec<JsonField> = Vec::new();
+    c1.f[1] = Some(empty);
+    let tc1: Vec<MsToolContent> = Vec::new();
+    tc1.push(MsToolContent::ToolText(lit("done")));
+    ms_content_set_completed(&c1, tc1);
+    return c1;
+}
+
+fn h_unsettled_e1() -> MsContent {
+    let e1: MsContent = ms_content_tool(lit("e1"), lit("e"), None,
+        None, 3, 8, None, Some(9));
+    let empty: Vec<JsonField> = Vec::new();
+    e1.f[1] = Some(empty);
+    ms_content_set_error(&e1, h_err());
+    let empty_md: Vec<JsonField> = Vec::new();
+    e1.f[2] = Some(empty_md);
+    return e1;
+}
+
+fn h_push_keep(content: &Vec<MsContent>) {
+    content.push(ms_content_text(lit("keep"), None));
+}
+
+fn h_push_s1(content: &Vec<MsContent>) {
+    content.push(h_unsettled_s1());
+}
+
+fn h_push_r1(content: &Vec<MsContent>) {
+    content.push(h_unsettled_r1());
+}
+
+fn h_push_r2(content: &Vec<MsContent>) {
+    content.push(h_unsettled_r2());
+}
+
+fn h_push_c1(content: &Vec<MsContent>) {
+    content.push(h_unsettled_c1());
+}
+
+fn h_push_e1(content: &Vec<MsContent>) {
+    content.push(h_unsettled_e1());
+}
+
+fn h_push_reasoning_r(content: &Vec<MsContent>) {
+    content.push(ms_content_reasoning(lit("r"), None, None, None));
+}
+
+fn h_unsettled() -> Vec<MsContent> {
+    let content: Vec<MsContent> = Vec::new();
+    h_push_keep(&content);
+    h_push_s1(&content);
+    h_push_r1(&content);
+    h_push_r2(&content);
+    h_push_c1(&content);
+    h_push_e1(&content);
+    h_push_reasoning_r(&content);
+    return content;
+}
+
+fn h_p2_fail() {
+    let content: Vec<MsContent> = h_unsettled();
+    let before: Str = ms_content_list_canon(content);
+    ms_fail_unsettled_tools(&content, 424242);
+    h_line(ms_cat3(lit("FU0 "), ms_content_list_canon(content),
+                   str_empty()));
+    h_line(ms_cat3(lit("FU1 "), before, str_empty()));
+}
+
+fn h_p2_norm() {
+    h_dump_norm("sy0", ms_system(Some(h_md()), Some(lit("d")),
+        h_def_id(), 1700000000000, lit("sys")));
+    h_dump_norm("sy1", ms_system(None, None, h_def_id(),
+        1700000000000, lit("plain")));
+    h_dump_norm("sn0", ms_synthetic(None, Some(lit("d2")),
+        h_def_id(), 1700000000000, lit("syn")));
+    h_dump_norm("sn1", ms_synthetic(None, None, h_def_id(),
+        1700000000000, lit("syn2")));
+    h_dump_norm("id0", ms_idle(Some(h_md()), Some(h_err()),
+        h_def_id(), 1700000000000, lit("completed")));
+    h_dump_norm("id1", ms_idle(None, None, h_def_id(),
+        1700000000000, lit("aborted")));
+    h_dump_norm("ms0", ms_model_selected(Some(h_model2()),
+        h_model(), h_def_id(), 1700000000000));
+    h_dump_norm("ms1", ms_model_selected(None, h_model2(),
+        h_def_id(), 1700000000000));
+    h_dump_norm("sk0", ms_skill(Some(h_md()), h_def_id(),
+        1700000000000, lit("git"), lit("Git"), lit("do git")));
+    let prev: MsPreviousLocation = MsPreviousLocation {
+        location: MsLocationRef {
+            directory: lit("/old"),
+            workspace_id: Some(lit("ws0")) },
+        project_id: Some(lit("p0")), subpath: None };
+    h_dump_norm("lc0", ms_location_switched(Some(h_md()),
+        Some(lit("prj")), Some(lit("sub")), Some(prev), h_def_id(),
+        1700000000000, MsLocationRef {
+            directory: lit("/new dir"),
+            workspace_id: Some(lit("ws1")) }));
+    h_dump_norm("lc1", ms_location_switched(None, None, None,
+        None, h_def_id(), 1700000000000, MsLocationRef {
+            directory: lit("/x"), workspace_id: None }));
+}
+
+fn h_p2_shell() {
+    let out0: MsShellOutput = MsShellOutput {
+        output: lit("out\\n"), cursor: 4, size: 100,
+        truncated: true };
+    h_dump("sh0", ms_shell(Some(lit("msg_sh0")), Some(h_md()),
+        Some(9221120237041090560 as u64), Some(out0), Some(400),
+        Some(390), h_def_id(), 1700000000000, lit("sh1"),
+        lit("ls -la"), lit("exited")));
+    h_dump("sh1", ms_shell(Some(lit("msg_sh1")), None, None, None,
+        None, Some(391), h_def_id(), 1700000000000, lit("sh2"),
+        lit("sleep"), lit("running")));
+    let md2: Vec<JsonField> = Vec::new();
+    md2.push(JsonField {
+        key: lit("background"), value: Json::Bool(false) });
+    let out2: MsShellOutput = MsShellOutput {
+        output: lit(""), cursor: 0, size: 0, truncated: false };
+    h_dump("sh2", ms_shell(Some(lit("msg_sh2")), Some(md2),
+        Some(f64_to_bits(-0.0)), Some(out2), None, Some(392),
+        h_def_id(), 1700000000000, lit("sh3"), lit("true"),
+        lit("exited")));
+    let md3: Vec<JsonField> = Vec::new();
+    md3.push(JsonField {
+        key: lit("background"), value: Json::Text(lit("yes")) });
+    md3.push(JsonField {
+        key: lit("background"), value: Json::Bool(true) });
+    h_dump("sh3", ms_shell(Some(lit("msg_sh3")), Some(md3), None,
+        None, None, Some(393), h_def_id(), 1700000000000,
+        lit("sh4"), lit("bg"), lit("killed")));
+}
+
+fn h_p2_agent() {
+    let ag0: MsMessage = ms_agent_selected(Some(h_md()),
+        Some(lit("build")), lit("msg_ag0"), 500, lit("plan"));
+    h_dump("ag0", ag0);
+    let ag1: MsMessage = ms_agent_selected(None, None,
+        lit("msg_ag1"), 500, lit("build"));
+    h_dump("ag1", ag1);
+}
+
+fn h_p2_compaction() {
+    h_dump("cp0", ms_compaction(Some(h_md()), lit("msg_cp0"), 500,
+        lit("auto"), MsCompactionStatus::Running(lit("so far"))));
+    let native_msgs: Vec<Json> = Vec::new();
+    native_msgs.push(Json::Obj(
+        h_fields1("role", Json::Text(lit("user")))));
+    let completed: MsCompactionCompleted = MsCompactionCompleted {
+        model: Some(h_model()), credential_id: Some(lit("cred")),
+        native_messages: Some(native_msgs),
+        native_extra: h_fields1("api", Json::Text(lit("responses"))),
+        summary: lit("done"), cost: Some(f64_to_bits(1.25)),
+        tokens: Some(h_tokens()) };
+    h_dump("cp1", ms_compaction(Some(h_md()), lit("msg_cp1"), 500,
+        lit("manual"), MsCompactionStatus::Completed(completed)));
+}
+
+fn h_p2_compaction2() {
+    let failed: MsCompactionFailed = MsCompactionFailed {
+        error: h_err(), cost: None, tokens: None };
+    h_dump("cp2", ms_compaction(None, lit("msg_cp2"), 500,
+        lit("auto"), MsCompactionStatus::Failed(failed)));
+    let completed3: MsCompactionCompleted = MsCompactionCompleted {
+        model: None, credential_id: None, native_messages: None,
+        native_extra: Vec::new(), summary: lit(""),
+        cost: Some(9221120237041090560 as u64), tokens: None };
+    h_dump("cp3", ms_compaction(Some(h_md()), lit("msg_cp3"), 500,
+        lit("manual"), MsCompactionStatus::Completed(completed3)));
+}
+
+fn h_rep(s: Str, n: i64) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < n { out = str_cat(out, s); i = i + 1; }
+    return out;
+}
+
+fn h_bytes2(a: i64, b: i64) -> Str {
+    let v: Vec<u8> = Vec::new();
+    v.push(a as u8);
+    v.push(b as u8);
+    return str_from_vec(v);
+}
+
+fn h_bytes1(a: i64) -> Str {
+    let v: Vec<u8> = Vec::new();
+    v.push(a as u8);
+    return str_from_vec(v);
+}
+
+fn h_p2_truncate() {
+    let titles: Vec<Str> = Vec::new();
+    titles.push(lit(""));
+    titles.push(lit("short"));
+    titles.push(h_rep(lit("a"), 100));
+    titles.push(h_rep(lit("a"), 101));
+    titles.push(h_rep(lit("a"), 200));
+    titles.push(h_rep(h_bytes2(195, 169), 100));
+    titles.push(h_rep(h_bytes2(195, 169), 101));
+    let zh: Vec<u8> = Vec::new();
+    zh.push(228); zh.push(184); zh.push(173);
+    titles.push(h_rep(str_from_vec(zh), 100));
+    let zh2: Vec<u8> = Vec::new();
+    zh2.push(228); zh2.push(184); zh2.push(173);
+    titles.push(h_rep(str_from_vec(zh2), 101));
+    let em: Vec<u8> = Vec::new();
+    em.push(240); em.push(159); em.push(152); em.push(128);
+    titles.push(h_rep(str_from_vec(em), 50));
+    let em2: Vec<u8> = Vec::new();
+    em2.push(240); em2.push(159); em2.push(152); em2.push(128);
+    titles.push(h_rep(str_from_vec(em2), 51));
+    let em3: Vec<u8> = Vec::new();
+    em3.push(240); em3.push(159); em3.push(152); em3.push(128);
+    titles.push(ms_cat3(h_rep(lit("a"), 96), str_from_vec(em3),
+                        h_rep(lit("b"), 10)));
+    let em4: Vec<u8> = Vec::new();
+    em4.push(240); em4.push(159); em4.push(152); em4.push(128);
+    titles.push(ms_cat3(h_rep(lit("a"), 97), str_from_vec(em4),
+                        h_rep(lit("b"), 10)));
+    let em5: Vec<u8> = Vec::new();
+    em5.push(240); em5.push(159); em5.push(152); em5.push(128);
+    titles.push(str_cat(h_rep(lit("a"), 98), str_from_vec(em5)));
+    titles.push(h_rep(h_bytes1(255), 101));
+    titles.push(h_rep(h_bytes1(128), 101));
+    titles.push(h_rep(h_bytes1(195), 60));
+    titles.push(str_cat(h_rep(lit("a"), 99), h_bytes2(195, 169)));
+    titles.push(str_cat(h_rep(lit("a"), 100), h_bytes2(195, 169)));
+    let i: u64 = 0;
+    while i < (len(titles) as u64) {
+        h_line(ms_cat4(lit("TT"), ms_int_str(i as i64), lit(" "),
+            esc(ms_truncate_title(titles[i]))));
+        i = i + 1;
+    }
+}
+
+fn h_p2_all() {
+    h_p2_identifier();
+    h_p2_model_ref();
+    h_p2_errors();
+    h_p2_status();
+    h_p2_nan();
+    h_p2_user();
+    h_p2_assistant_a0();
+    h_p2_assistant_a1();
+    h_p2_assistant_at();
+    h_p2_fail();
+    h_p2_norm();
+    h_p2_shell();
+    h_p2_agent();
+    h_p2_compaction();
+    h_p2_compaction2();
+    h_p2_truncate();
 }

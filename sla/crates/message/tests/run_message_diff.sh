@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # message object-mode differential. The oracle drives the
-# Message.json type extracted verbatim from lib/message.ml
-# (lines 64-71); the SLA harness mirrors the same values into
-# the message crate Json enum + json_float/json_float_value.
+# full lib/message.ml Message module; the SLA harness mirrors
+# the same values into the message crate (P2 face3: rest of
+# the module, NaN payload G6).
 # P1 expansion: int/float boundaries and sequences, raw
 # bit-pattern round trips, all-byte strings/keys, nesting,
 # wide and mixed shapes, constructor tags. Native build-asm
@@ -15,7 +15,7 @@
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/message"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p1/message}"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p2/message}"
 HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
@@ -30,16 +30,11 @@ t0=$(date +%s)
 step() { echo "[$(date +%T)] $1 (elapsed $(( $(date +%s) - t0 ))s)"; }
 
 step "build oracle"
-{
-  echo "(* json type extracted verbatim from lib/message.ml lines 64-71 *)"
-  sed -n '64,71p' "$REPO_ROOT/lib/message.ml"
-} > "$WORK/message.ml"
-grep -q "type json =" "$WORK/message.ml" || { echo "EXTRACT FAILED"; exit 1; }
-grep -q "Object of (string \* json) list" "$WORK/message.ml" \
-  || { echo "EXTRACT FAILED"; exit 1; }
+cp "$REPO_ROOT/lib/message.ml" "$WORK/message.ml"
+grep -q "let truncate_title" "$WORK/message.ml" || { echo "EXTRACT FAILED"; exit 1; }
 cp "$CRATE/tests/message_oracle.ml" "$WORK/"
 timeout 120 "$OCAMLC" -I "$WORK" -o "$WORK/oracle" \
-  "$WORK/message.ml" "$WORK/message_oracle.ml" \
+  unix.cma "$WORK/message.ml" "$WORK/message_oracle.ml" \
   > "$EVIDENCE/message_oracle_build.log" 2>&1 \
   || { echo "ORACLE BUILD FAILED"; tail -20 "$EVIDENCE/message_oracle_build.log"; exit 1; }
 timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/message_ocaml.txt" \

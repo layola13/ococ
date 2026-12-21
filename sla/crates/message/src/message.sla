@@ -44,3 +44,1367 @@ fn json_float_value(j: Json) -> f64 {
         _ => { 0.0 }
     };
 }
+
+// ---- P2 face3: the rest of lib/message.ml ----
+// Host surfaces (Unix.gettimeofday, Random) are injected:
+// Identifier state is an explicit holder, timestamp and the 14
+// base62 random indices are parameters; constructors take the
+// default id / now as parameters used only when the optional
+// id / time_created are None (Option.value default semantics:
+// the default is still computed by the caller, mirroring OCaml
+// eager evaluation). Float fields (tokens, cost, exit) are u64
+// f64 bits (G6): NaN payloads in bits are preserved verbatim;
+// only an f64 round trip (json_float/json_float_value)
+// canonicalizes NaN, as on the oracle side.
+
+struct MsIdentifierState {
+    last_timestamp: i64,
+    counter: i64,
+}
+
+fn ms_identifier_new() -> MsIdentifierState {
+    return MsIdentifierState { last_timestamp: 0, counter: 0 };
+}
+
+// Identifier.create ~descending with injected timestamp_ms and
+// 14 random indices in [0,62).
+fn ms_identifier_create(state: &MsIdentifierState, descending: bool,
+                        timestamp_ms: i64, random_idx: Vec<i64>) -> Str {
+    if timestamp_ms != state.last_timestamp {
+        state.last_timestamp = timestamp_ms;
+        state.counter = 0;
+    };
+    state.counter = state.counter + 1;
+    let current: u64 = ((timestamp_ms as u64) << 12) + (state.counter as u64);
+    let value: u64 = current;
+    if descending { value = current ^ (0 as u64 - 1); };
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 12 {
+        let byte_index: i64 = i / 2;
+        let shift: u64 = (40 - 8 * byte_index) as u64;
+        let byte: i64 = ((value >> shift) & 255) as i64;
+        let nibble: i64 = byte & 15;
+        if i % 2 == 0 { nibble = byte >> 4; };
+        if nibble < 10 {
+            out.push((48 + nibble) as u8);
+        } else {
+            out.push((87 + nibble) as u8);
+        };
+        i = i + 1;
+    }
+    let chars: Str = str_from_string(
+        "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
+    let j: u64 = 0;
+    while j < 14 {
+        out.push(str_byte(chars, random_idx[j] as u64) as u8);
+        j = j + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn ms_create_id(state: &MsIdentifierState, timestamp_ms: i64,
+                random_idx: Vec<i64>) -> Str {
+    return str_cat(str_from_string("msg_"),
+                   ms_identifier_create(state, false, timestamp_ms,
+                                        random_idx));
+}
+
+fn ms_create_session_id(state: &MsIdentifierState, timestamp_ms: i64,
+                        random_idx: Vec<i64>) -> Str {
+    return str_cat(str_from_string("ses_"),
+                   ms_identifier_create(state, true, timestamp_ms,
+                                        random_idx));
+}
+
+struct MsModelRef {
+    id: Str,
+    provider_id: Str,
+    variant: Option<Str>,
+}
+
+// parse_model_ref: None mirrors Invalid_argument with message
+// ms_parse_model_ref_error(input).
+fn ms_parse_model_ref_error(input: Str) -> Str {
+    return str_cat(str_from_string("Invalid model reference: "), input);
+}
+
+fn ms_parse_model_ref(input: Str) -> Option<MsModelRef> {
+    let slash: i64 = str_find_byte(input, 0, 47);
+    if slash <= 0 { return None; };
+    let provider_id: Str = str_sub(input, 0, slash as u64);
+    let rest: Str = str_sub(input, (slash + 1) as u64,
+                            input.len - (slash as u64) - 1);
+    let hash: i64 = str_find_byte(rest, 0, 35);
+    let id: Str = rest;
+    let variant: Option<Str> = None;
+    if hash >= 0 {
+        id = str_sub(rest, 0, hash as u64);
+        variant = Some(str_sub(rest, (hash + 1) as u64,
+                               rest.len - (hash as u64) - 1));
+    };
+    if id.len == 0 { return None; };
+    if str_contains_byte(provider_id, 35) { return None; };
+    match variant {
+        Some(v) => {
+            if v.len == 0 { return None; };
+            if str_contains_byte(v, 35) { return None; };
+        },
+        None => {}
+    };
+    return Some(MsModelRef {
+        id: id, provider_id: provider_id, variant: variant });
+}
+
+fn ms_model_ref_to_string(r: MsModelRef) -> Str {
+    let out: Str = str_cat(str_cat(r.provider_id,
+                                   str_from_string("/")), r.id);
+    match r.variant {
+        Some(v) => { out = str_cat(str_cat(out, str_from_string("#")), v); },
+        None => {}
+    };
+    return out;
+}
+
+struct MsError {
+    type_: Str,
+    message: Str,
+    status: Option<i64>,
+    retry_after_ms: Option<i64>,
+}
+
+fn ms_contains(hay: Str, needle: Str) -> bool {
+    let n: u64 = hay.len;
+    let m: u64 = needle.len;
+    let i: u64 = 0;
+    while i + m <= n {
+        if str_equal(str_sub(hay, i, m), needle) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ms_error_of_message(message: Str) -> MsError {
+    let type_: Str = str_from_string("unknown");
+    if ms_contains(message, str_from_string("FreeUsageLimitError"))
+        || ms_contains(message,
+                       str_from_string("Free usage limit reached")) {
+        type_ = str_from_string("provider.free-limit");
+    };
+    return MsError {
+        type_: type_, message: message, status: None,
+        retry_after_ms: None };
+}
+
+fn ms_starts_with(s: Str, prefix: Str) -> bool {
+    if s.len < prefix.len { return false; };
+    return str_equal(str_sub(s, 0, prefix.len), prefix);
+}
+
+fn ms_normalize_error(error: MsError) -> MsError {
+    let t: Str = error.type_;
+    if ms_starts_with(t, str_from_string("provider."))
+        || ms_starts_with(t, str_from_string("compaction."))
+        || ms_starts_with(t, str_from_string("tool."))
+        || str_equal(t, str_from_string("unknown"))
+        || str_equal(t, str_from_string("aborted"))
+        || str_equal(t, str_from_string("output-limit")) {
+        return error;
+    };
+    let type_: Str = str_cat(str_from_string("provider."), t);
+    if str_equal(t, str_from_string("rate-limit")) {
+        type_ = str_from_string("provider.rate-limit");
+    } else if str_equal(t, str_from_string("quota")) {
+        type_ = str_from_string("provider.quota");
+    } else if str_equal(t, str_from_string("context-overflow"))
+        || str_equal(t, str_from_string("payload-too-large"))
+        || str_equal(t, str_from_string("media-limit"))
+        || str_equal(t, str_from_string("invalid-reasoning"))
+        || str_equal(t, str_from_string("invalid-request")) {
+        type_ = str_from_string("provider.invalid-request");
+    } else if str_equal(t, str_from_string("auth")) {
+        type_ = str_from_string("provider.auth");
+    } else if str_equal(t, str_from_string("content-policy"))
+        || str_equal(t, str_from_string("content-filter")) {
+        type_ = str_from_string("provider.content-filter");
+    } else if str_equal(t, str_from_string("internal")) {
+        type_ = str_from_string("provider.internal");
+    } else if str_equal(t, str_from_string("unknown-provider")) {
+        type_ = str_from_string("provider.unknown");
+    } else if str_equal(t, str_from_string("invalid-output"))
+        || str_equal(t, str_from_string("incomplete-stream")) {
+        type_ = str_from_string("provider.invalid-output");
+    } else if str_equal(t, str_from_string("timeout"))
+        || str_equal(t, str_from_string("network")) {
+        type_ = str_from_string("provider.transport");
+    } else if str_equal(t, str_from_string("unsupported")) {
+        type_ = str_from_string("provider.unsupported-operation");
+    } else if str_equal(t, str_from_string("provider-configuration")) {
+        type_ = str_from_string("unknown");
+    };
+    return MsError {
+        type_: type_, message: error.message, status: error.status,
+        retry_after_ms: error.retry_after_ms };
+}
+
+struct MsTokens {
+    input: u64,
+    output: u64,
+    reasoning: u64,
+    cache_read: u64,
+    cache_write: u64,
+}
+
+enum MsToolContent {
+    ToolText(Str),
+    ToolFile(MsToolFile),
+}
+
+struct MsToolFile {
+    uri: Str,
+    mime: Str,
+    name: Option<Str>,
+}
+
+// AssistantContent / Message.t are kind-tagged structs with
+// Vec slots (typed wide variants copy-expand past fn-size).
+// MsContent kind: 0 Text, 1 Reasoning, 2 Compaction_part,
+// 3 Tool. s: 0 text, 1 provider, 2 tool id, 3 tool name,
+// 4 streaming input text, 5 state error type, 6 state error
+// message. o: 0 compaction id, 1 encrypted, 2 compaction text.
+// n: 0 state_kind (0 Streaming, 1 Running, 2 Completed,
+// 3 Error; -1 non-tool), 1 executed (-1/0/1), 2 tool
+// time_created, 3/4 time_ran has/val, 5/6 tool time_completed
+// has/val, 7/8 reasoning time_created has/val, 9/10 reasoning
+// time_completed has/val, 11/12 state error status has/val,
+// 13/14 state error retry has/val, 15 state error has.
+// f: 0 native, 1 state input, 2 state metadata (options).
+// tc: Completed content; tco: Error content option;
+// data: Running data option.
+struct MsContent {
+    kind: i64,
+    s: Vec<Str>,
+    o: Vec<Option<Str>>,
+    n: Vec<i64>,
+    f: Vec<Option<Vec<JsonField>>>,
+}
+
+fn ms_content_fill_s(c: &MsContent) {
+    let i: i64 = 0;
+    while i < 10 { c.s.push(str_empty()); i = i + 1; }
+}
+
+fn ms_content_fill_o(c: &MsContent) {
+    let i: i64 = 0;
+    while i < 3 {
+        let v: Option<Str> = None;
+        c.o.push(v);
+        i = i + 1;
+    }
+}
+
+fn ms_content_fill_n(c: &MsContent) {
+    let i: i64 = 0;
+    while i < 18 { c.n.push(0); i = i + 1; }
+    c.n[0] = -1;
+    c.n[1] = -1;
+}
+
+fn ms_content_fill_f(c: &MsContent) {
+    let i: i64 = 0;
+    while i < 3 {
+        let v: Option<Vec<JsonField>> = None;
+        c.f.push(v);
+        i = i + 1;
+    }
+}
+
+fn ms_content_blank(kind: i64) -> MsContent {
+    let c: MsContent = MsContent {
+        kind: kind, s: Vec::new(), o: Vec::new(), n: Vec::new(),
+        f: Vec::new() };
+    ms_content_fill_s(&c);
+    ms_content_fill_o(&c);
+    ms_content_fill_n(&c);
+    ms_content_fill_f(&c);
+    return c;
+}
+
+fn ms_content_text(text: Str,
+                   native: Option<Vec<JsonField>>) -> MsContent {
+    let c: MsContent = ms_content_blank(0);
+    c.s[0] = text;
+    c.f[0] = native;
+    return c;
+}
+
+fn ms_content_reasoning(text: Str, native: Option<Vec<JsonField>>,
+                        time_created: Option<i64>,
+                        time_completed: Option<i64>) -> MsContent {
+    let c: MsContent = ms_content_blank(1);
+    c.s[0] = text;
+    c.f[0] = native;
+    match time_created {
+        Some(v) => { c.n[7] = 1; c.n[8] = v; }, None => {},
+    };
+    match time_completed {
+        Some(v) => { c.n[9] = 1; c.n[10] = v; }, None => {},
+    };
+    return c;
+}
+
+fn ms_content_compaction(provider: Str, id: Option<Str>,
+                         encrypted: Option<Str>,
+                         text: Option<Str>) -> MsContent {
+    let c: MsContent = ms_content_blank(2);
+    c.s[1] = provider;
+    c.o[0] = id;
+    c.o[1] = encrypted;
+    c.o[2] = text;
+    return c;
+}
+
+fn ms_content_tool(id: Str, name: Str, executed: Option<bool>,
+                   native: Option<Vec<JsonField>>, state_kind: i64,
+                   time_created: i64, time_ran: Option<i64>,
+                   time_completed: Option<i64>) -> MsContent {
+    let c: MsContent = ms_content_blank(3);
+    c.s[2] = id;
+    c.s[3] = name;
+    match executed {
+        Some(b) => {
+            c.n[1] = 0;
+            if b { c.n[1] = 1; };
+        },
+        None => {},
+    };
+    c.f[0] = native;
+    c.n[0] = state_kind;
+    c.n[2] = time_created;
+    match time_ran {
+        Some(v) => { c.n[3] = 1; c.n[4] = v; }, None => {},
+    };
+    match time_completed {
+        Some(v) => { c.n[5] = 1; c.n[6] = v; }, None => {},
+    };
+    return c;
+}
+
+fn ms_tool_state_status(c: MsContent) -> Str {
+    if c.n[0] == 0 { return str_from_string("streaming"); };
+    if c.n[0] == 1 { return str_from_string("running"); };
+    if c.n[0] == 2 { return str_from_string("completed"); };
+    return str_from_string("error");
+}
+
+fn ms_assistant_content_type(c: MsContent) -> Str {
+    if c.kind == 0 { return str_from_string("text"); };
+    if c.kind == 1 { return str_from_string("reasoning"); };
+    if c.kind == 2 { return str_from_string("compaction"); };
+    return str_from_string("tool");
+}
+
+struct MsBase {
+    id: Str,
+    metadata: Option<Vec<JsonField>>,
+    time_created: i64,
+}
+
+fn ms_base(id: Option<Str>, metadata: Option<Vec<JsonField>>,
+           time_created: Option<i64>, default_id: Str,
+           default_now_ms: i64) -> MsBase {
+    let rid: Str = default_id;
+    match id { Some(v) => { rid = v; }, None => {} };
+    let rtc: i64 = default_now_ms;
+    match time_created { Some(v) => { rtc = v; }, None => {} };
+    return MsBase { id: rid, metadata: metadata, time_created: rtc };
+}
+
+fn ms_tools_interrupted_error() -> MsError {
+    return MsError {
+        type_: str_from_string("aborted"),
+        message: str_from_string("Tool execution interrupted"),
+        status: None, retry_after_ms: None };
+}
+
+fn ms_content_set_error(c: &MsContent, e: MsError) {
+    c.n[15] = 1;
+    c.s[5] = e.type_;
+    c.s[6] = e.message;
+    match e.status {
+        Some(v) => { c.n[11] = 1; c.n[12] = v; }, None => {},
+    };
+    match e.retry_after_ms {
+        Some(v) => { c.n[13] = 1; c.n[14] = v; }, None => {},
+    };
+}
+
+fn ms_fail_one(content: &Vec<MsContent>, i: u64, now_ms: i64) {
+    if content[i].kind != 3 { return; };
+    if content[i].n[0] == 0 {
+        content[i].n[0] = 3;
+        let empty: Vec<JsonField> = Vec::new();
+        content[i].f[1] = Some(empty);
+        let none_f: Option<Vec<JsonField>> = None;
+        content[i].f[2] = none_f;
+        content[i].n[16] = 0;
+        ms_content_set_error(&content[i],
+                             ms_tools_interrupted_error());
+        content[i].n[5] = 1;
+        content[i].n[6] = now_ms;
+    } else if content[i].n[0] == 1 {
+        content[i].n[0] = 3;
+        match content[i].f[2] {
+            Some(md) => {
+                if len(md) == 0 {
+                    let none_f: Option<Vec<JsonField>> = None;
+                    content[i].f[2] = none_f;
+                };
+            },
+            None => {},
+        };
+        content[i].n[16] = 0;
+        ms_content_set_error(&content[i],
+                             ms_tools_interrupted_error());
+        content[i].n[5] = 1;
+        content[i].n[6] = now_ms;
+    };
+}
+
+// In place on the caller's Vec (SLA by-value Vec mutation
+// would be lost); lib List.map purity is not observable
+// through the returned list, which is the same Vec.
+fn ms_fail_unsettled_tools(content: &Vec<MsContent>,
+                           now_ms: i64) {
+    let i: u64 = 0;
+    while i < (len(content) as u64) {
+        ms_fail_one(content, i, now_ms);
+        i = i + 1;
+    }
+}
+
+struct MsLocationRef {
+    directory: Str,
+    workspace_id: Option<Str>,
+}
+
+struct MsShellOutput {
+    output: Str,
+    cursor: i64,
+    size: i64,
+    truncated: bool,
+}
+
+enum MsCompactionStatus {
+    Running(Str),
+    Completed(MsCompactionCompleted),
+    Failed(MsCompactionFailed),
+}
+
+struct MsCompactionCompleted {
+    model: Option<MsModelRef>,
+    credential_id: Option<Str>,
+    native_messages: Option<Vec<Json>>,
+    native_extra: Vec<JsonField>,
+    summary: Str,
+    cost: Option<u64>,
+    tokens: Option<MsTokens>,
+}
+
+struct MsCompactionFailed {
+    error: MsError,
+    cost: Option<u64>,
+    tokens: Option<MsTokens>,
+}
+
+struct MsSnapshot {
+    start: Option<Str>,
+    end_: Option<Str>,
+    files: Option<Vec<Str>>,
+}
+
+struct MsRetry {
+    attempt: i64,
+    at: i64,
+    error: MsError,
+}
+
+struct MsPreviousLocation {
+    location: MsLocationRef,
+    project_id: Option<Str>,
+    subpath: Option<Str>,
+}
+
+// Canonical text encodings for aggregate fields stored in
+// message s slots (15 content, 17-20 json lists, 21 native
+// fields, 22 compaction native_extra, 23 snapshot files).
+fn ms_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 32 && b <= 126 && b != 92 {
+            out.push(b as u8);
+        } else if b == 92 {
+            out.push(92);
+            out.push(92);
+        } else {
+            out.push(92);
+            out.push(120);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 {
+                out.push((48 + hi) as u8);
+            } else {
+                out.push((87 + hi) as u8);
+            };
+            if lo < 10 {
+                out.push((48 + lo) as u8);
+            } else {
+                out.push((87 + lo) as u8);
+            };
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn ms_hex16(v: u64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let shift: i64 = 60;
+    while shift >= 0 {
+        let d: i64 = ((v >> (shift as u64)) & 15) as i64;
+        if d < 10 {
+            out.push((48 + d) as u8);
+        } else {
+            out.push((87 + d) as u8);
+        };
+        shift = shift - 4;
+    }
+    return str_from_vec(out);
+}
+
+fn ms_int_str(v: i64) -> Str {
+    return str_from_string(format("{}", v));
+}
+
+fn ms_cat3(a: Str, b: Str, c: Str) -> Str {
+    return str_cat(str_cat(a, b), c);
+}
+
+
+fn ms_cat4(a: Str, b: Str, c: Str, d: Str) -> Str {
+    let out: Str = str_cat(a, b);
+    out = str_cat(out, c);
+    return str_cat(out, d);
+}
+fn ms_cat6(a: Str, b: Str, c: Str, d: Str, e: Str, f: Str) -> Str {
+    let out: Str = ms_cat4(a, b, c, d);
+    out = str_cat(out, e);
+    return str_cat(out, f);
+}
+fn ms_cat8(a: Str, b: Str, c: Str, d: Str, e: Str, f: Str,
+            g: Str, h: Str) -> Str {
+    let out: Str = ms_cat6(a, b, c, d, e, f);
+    out = str_cat(out, g);
+    return str_cat(out, h);
+}
+fn ms_cat10(a: Str, b: Str, c: Str, d: Str, e: Str, f: Str,
+             g: Str, h: Str, i: Str, j: Str) -> Str {
+    let out: Str = ms_cat8(a, b, c, d, e, f, g, h);
+    out = str_cat(out, i);
+    return str_cat(out, j);
+}
+fn ms_cat12(a: Str, b: Str, c: Str, d: Str, e: Str, f: Str,
+             g: Str, h: Str, i: Str, j: Str, k: Str,
+             l: Str) -> Str {
+    let out: Str = ms_cat10(a, b, c, d, e, f, g, h, i, j);
+    out = str_cat(out, k);
+    return str_cat(out, l);
+}
+fn ms_cat14(a: Str, b: Str, c: Str, d: Str, e: Str, f: Str,
+             g: Str, h: Str, i: Str, j: Str, k: Str, l: Str,
+             m: Str, n: Str) -> Str {
+    let out: Str = ms_cat12(a, b, c, d, e, f, g, h, i, j, k, l);
+    out = str_cat(out, m);
+    return str_cat(out, n);
+}
+fn ms_cat16(a: Str, b: Str, c: Str, d: Str, e: Str, f: Str,
+             g: Str, h: Str, i: Str, j: Str, k: Str, l: Str,
+             m: Str, n: Str, o: Str, p: Str) -> Str {
+    let out: Str = ms_cat14(a, b, c, d, e, f, g, h, i, j, k, l,
+                             m, n);
+    out = str_cat(out, o);
+    return str_cat(out, p);
+}
+fn ms_cat18(a: Str, b: Str, c: Str, d: Str, e: Str, f: Str,
+             g: Str, h: Str, i: Str, j: Str, k: Str, l: Str,
+             m: Str, n: Str, o: Str, p: Str, q: Str,
+             r: Str) -> Str {
+    let out: Str = ms_cat16(a, b, c, d, e, f, g, h, i, j, k, l,
+                             m, n, o, p);
+    out = str_cat(out, q);
+    return str_cat(out, r);
+}
+
+fn ms_json_canon(j: Json) -> Str {
+    return match j {
+        Json::Null => { str_from_string("null") },
+        Json::Bool(b) => {
+            let r: Str = str_from_string("false");
+            if b { r = str_from_string("true"); };
+            r
+        },
+        Json::Int(v) => {
+            str_cat(str_from_string("i:"), ms_int_str(v))
+        },
+        Json::Float(bits) => {
+            str_cat(str_from_string("f:"), ms_hex16(bits))
+        },
+        Json::Text(t) => {
+            str_cat(str_from_string("s:"), ms_esc(t))
+        },
+        Json::Arr(items) => { ms_json_list_canon(items) },
+        Json::Obj(fields) => { ms_fields_canon(fields) }
+    };
+}
+
+fn ms_json_list_canon(items: Vec<Json>) -> Str {
+    let out: Str = str_from_string("[");
+    let i: u64 = 0;
+    while i < (len(items) as u64) {
+        if i > 0 { out = str_cat(out, str_from_string(",")); };
+        out = str_cat(out, ms_json_canon(items[i]));
+        i = i + 1;
+    }
+    return str_cat(out, str_from_string("]"));
+}
+
+fn ms_fields_canon(fields: Vec<JsonField>) -> Str {
+    let out: Str = str_from_string("{");
+    let i: u64 = 0;
+    while i < (len(fields) as u64) {
+        if i > 0 { out = str_cat(out, str_from_string(",")); };
+        out = str_cat(out, ms_cat3(ms_esc(fields[i].key),
+                                   str_from_string(":"),
+                                   ms_json_canon(fields[i].value)));
+        i = i + 1;
+    }
+    return str_cat(out, str_from_string("}"));
+}
+
+fn ms_str_list_canon(items: Vec<Str>) -> Str {
+    let out: Str = str_from_string("[");
+    let i: u64 = 0;
+    while i < (len(items) as u64) {
+        if i > 0 { out = str_cat(out, str_from_string(",")); };
+        out = str_cat(out, ms_esc(items[i]));
+        i = i + 1;
+    }
+    return str_cat(out, str_from_string("]"));
+}
+
+fn ms_opt_str_canon(v: Option<Str>) -> Str {
+    return match v {
+        Some(t) => { ms_esc(t) },
+        None => { str_from_string("-") }
+    };
+}
+
+fn ms_opt_i64_canon(has: i64, v: i64) -> Str {
+    if has == 1 { return ms_int_str(v); };
+    return str_from_string("-");
+}
+
+fn ms_opt_fields_canon(v: Option<Vec<JsonField>>) -> Str {
+    return match v {
+        Some(fields) => { ms_fields_canon(fields) },
+        None => { str_from_string("-") }
+    };
+}
+
+fn ms_error_canon(e: MsError) -> Str {
+    let status: Str = str_from_string("-");
+    match e.status {
+        Some(v) => { status = ms_int_str(v); }, None => {},
+    };
+    let retry: Str = str_from_string("-");
+    match e.retry_after_ms {
+        Some(v) => { retry = ms_int_str(v); }, None => {},
+    };
+    return ms_cat10(str_from_string("err("), ms_esc(e.type_),
+        str_from_string(","), ms_esc(e.message),
+        str_from_string(","), status, str_from_string(","),
+        retry, str_from_string(")"), str_empty());
+}
+
+fn ms_tool_content_canon(tc: MsToolContent) -> Str {
+    return match tc {
+        MsToolContent::ToolText(t) => {
+            ms_cat3(str_from_string("text("), ms_esc(t),
+                    str_from_string(")"))
+        },
+        MsToolContent::ToolFile(f) => {
+            ms_cat8(str_from_string("file("), ms_esc(f.uri),
+                str_from_string(","), ms_esc(f.mime),
+                str_from_string(","), ms_opt_str_canon(f.name),
+                str_from_string(")"), str_empty())
+        }
+    };
+}
+
+fn ms_tool_content_list_canon(items: Vec<MsToolContent>) -> Str {
+    let out: Str = str_from_string("[");
+    let i: u64 = 0;
+    while i < (len(items) as u64) {
+        if i > 0 { out = str_cat(out, str_from_string(",")); };
+        out = str_cat(out, ms_tool_content_canon(items[i]));
+        i = i + 1;
+    }
+    return str_cat(out, str_from_string("]"));
+}
+
+fn ms_content_state_canon(c: MsContent) -> Str {
+    if c.n[0] == 0 {
+        return ms_cat3(str_from_string("streaming("),
+                       ms_esc(c.s[4]), str_from_string(")"));
+    };
+    let input: Str = str_from_string("-");
+    match c.f[1] {
+        Some(fields) => { input = ms_fields_canon(fields); },
+        None => {},
+    };
+    if c.n[0] == 1 {
+        let data: Str = str_from_string("-");
+        if c.n[17] == 1 { data = c.s[9]; };
+        let metadata: Str = str_from_string("-");
+        match c.f[2] {
+            Some(fields) => { metadata = ms_fields_canon(fields); },
+            None => {},
+        };
+        return ms_cat8(str_from_string("running("), input,
+            str_from_string(","), metadata, str_from_string(","),
+            data, str_from_string(")"), str_empty());
+    };
+    if c.n[0] == 2 {
+        return ms_cat8(str_from_string("completed("), input,
+            str_from_string(","),
+            c.s[7],
+            str_from_string(","), ms_opt_fields_canon(c.f[2]),
+            str_from_string(")"), str_empty());
+    };
+    let err: MsError = MsError {
+        type_: c.s[5], message: c.s[6],
+        status: None, retry_after_ms: None };
+    if c.n[11] == 1 { err.status = Some(c.n[12]); };
+    if c.n[13] == 1 { err.retry_after_ms = Some(c.n[14]); };
+    let content: Str = str_from_string("-");
+    if c.n[16] == 1 { content = c.s[8]; };
+    return ms_cat10(str_from_string("error("), input,
+        str_from_string(","), ms_error_canon(err),
+        str_from_string(","), content, str_from_string(","),
+        ms_opt_fields_canon(c.f[2]), str_from_string(")"),
+        str_empty());
+}
+
+fn ms_content_canon(c: MsContent) -> Str {
+    if c.kind == 0 {
+        return ms_cat6(str_from_string("text("), ms_esc(c.s[0]),
+            str_from_string(","), ms_opt_fields_canon(c.f[0]),
+            str_from_string(")"), str_empty());
+    };
+    if c.kind == 1 {
+        return ms_cat10(str_from_string("reasoning("),
+            ms_esc(c.s[0]), str_from_string(","),
+            ms_opt_fields_canon(c.f[0]), str_from_string(","),
+            ms_opt_i64_canon(c.n[7], c.n[8]),
+            str_from_string(","),
+            ms_opt_i64_canon(c.n[9], c.n[10]),
+            str_from_string(")"), str_empty());
+    };
+    if c.kind == 2 {
+        return ms_cat10(str_from_string("compaction("),
+            ms_esc(c.s[1]), str_from_string(","),
+            ms_opt_str_canon(c.o[0]), str_from_string(","),
+            ms_opt_str_canon(c.o[1]), str_from_string(","),
+            ms_opt_str_canon(c.o[2]), str_from_string(")"),
+            str_empty());
+    };
+    let executed: Str = str_from_string("-");
+    if c.n[1] == 0 { executed = str_from_string("false"); };
+    if c.n[1] == 1 { executed = str_from_string("true"); };
+    return ms_cat18(str_from_string("tool("), ms_esc(c.s[2]),
+        str_from_string(","), ms_esc(c.s[3]),
+        str_from_string(","), executed, str_from_string(","),
+        ms_opt_fields_canon(c.f[0]), str_from_string(","),
+        ms_content_state_canon(c), str_from_string(","),
+        ms_int_str(c.n[2]), str_from_string(","),
+        ms_opt_i64_canon(c.n[3], c.n[4]), str_from_string(","),
+        ms_opt_i64_canon(c.n[5], c.n[6]), str_from_string(")"),
+        str_empty());
+}
+
+fn ms_content_list_canon(items: Vec<MsContent>) -> Str {
+    let out: Str = str_from_string("[");
+    let i: u64 = 0;
+    while i < (len(items) as u64) {
+        if i > 0 { out = str_cat(out, str_from_string(",")); };
+        out = str_cat(out, ms_content_canon(items[i]));
+        i = i + 1;
+    }
+    return str_cat(out, str_from_string("]"));
+}
+
+fn ms_encode_json_list(m: &MsMessage, s_idx: u64, n_idx: u64,
+                       v: Option<Vec<Json>>) {
+    match v {
+        Some(items) => {
+            m.n[n_idx] = 1;
+            m.s[s_idx] = ms_json_list_canon(items);
+        },
+        None => {},
+    };
+}
+
+
+fn ms_assistant_text_of(content: Vec<MsContent>) -> Str {
+    let out: Str = str_empty();
+    let i: u64 = 0;
+    while i < (len(content) as u64) {
+        if content[i].kind == 0 {
+            out = str_cat(out, content[i].s[0]);
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+// Message.t kind: 0 User, 1 Assistant, 2 System, 3 Synthetic,
+// 4 AgentSelected, 5 ModelSelected, 6 Idle, 7 Compaction,
+// 8 LocationSwitched, 9 Skill, 10 Shell. All record fields
+// live in slots (see ms_encode_* helpers):
+// s: 0 text, 1 agent, 2 outcome, 3 reason, 4 skill, 5 name,
+// 6 shell_id, 7 command, 8 status, 9 error type, 10 error
+// message, 11 retry error type, 12 retry error message,
+// 13 compaction summary, 14 shell output text.
+// o: 0 credential_id, 1 finish, 2 raw_finish, 3 description,
+// 4 previous agent, 5 project_id, 6 subpath, 7/8/9 model
+// provider/id/variant, 10/11/12 previous model, 13/14 snapshot
+// start/end, 15/16 location dir/workspace, 17/18/19/20
+// previous location dir/workspace/project/subpath,
+// 21 compaction credential, 22/23/24 compaction model.
+// n: 0/1 cost has/bits, 2/3 exit has/bits, 4/5 time_first_token,
+// 6/7 time_streamed, 8/9 time_completed, 10/11 error status,
+// 12/13 error retry, 14 retry has, 15 retry attempt, 16 retry
+// at, 17/18 retry error status, 19/20 retry error retry,
+// 21 tokens has, 22-26 token bits, 27 snapshot has, 28 location
+// has, 29 previous location has, 30 shell output has,
+// 31 shell cursor, 32 shell size, 33 shell truncated,
+// 34 compaction kind (-1/0/1/2), 35/36 compaction cost,
+// 37 compaction tokens has, 38-42 compaction token bits,
+// 43 model has, 44 previous model has, 45 error has,
+// 46 compaction model has.
+// jl: 0 files, 1 agents, 2 skills, 3 compaction native
+// messages. sl: 0 snapshot files.
+struct MsMessage {
+    kind: i64,
+    base: MsBase,
+    s: Vec<Str>,
+    o: Vec<Option<Str>>,
+    n: Vec<i64>,
+}
+
+fn ms_message_fill_s(m: &MsMessage) {
+    let i: i64 = 0;
+    while i < 24 { m.s.push(str_empty()); i = i + 1; }
+}
+
+fn ms_message_fill_o(m: &MsMessage) {
+    let i: i64 = 0;
+    while i < 25 {
+        let v: Option<Str> = None;
+        m.o.push(v);
+        i = i + 1;
+    }
+}
+
+fn ms_message_fill_n(m: &MsMessage) {
+    let i: i64 = 0;
+    while i < 54 { m.n.push(0); i = i + 1; }
+    m.n[34] = -1;
+}
+
+
+fn ms_message_blank(kind: i64, base: MsBase) -> MsMessage {
+    let m: MsMessage = MsMessage {
+        kind: kind, base: base, s: Vec::new(), o: Vec::new(),
+        n: Vec::new() };
+    ms_message_fill_s(&m);
+    ms_message_fill_o(&m);
+    ms_message_fill_n(&m);
+    return m;
+}
+
+fn ms_encode_model(m: &MsMessage, base_o: u64, has_n: u64,
+                   model: Option<MsModelRef>) {
+    match model {
+        Some(r) => {
+            m.n[has_n] = 1;
+            m.o[base_o] = Some(r.provider_id);
+            m.o[base_o + 1] = Some(r.id);
+            m.o[base_o + 2] = r.variant;
+        },
+        None => {},
+    };
+}
+
+fn ms_encode_error(m: &MsMessage, base_s: u64, base_n: u64,
+                   e: MsError) {
+    m.s[base_s] = e.type_;
+    m.s[base_s + 1] = e.message;
+    match e.status {
+        Some(v) => { m.n[base_n] = 1; m.n[base_n + 1] = v; },
+        None => {},
+    };
+    match e.retry_after_ms {
+        Some(v) => { m.n[base_n + 2] = 1; m.n[base_n + 3] = v; },
+        None => {},
+    };
+}
+
+fn ms_encode_tokens(m: &MsMessage, has_n: u64,
+                    tokens: Option<MsTokens>) {
+    match tokens {
+        Some(t) => {
+            m.n[has_n] = 1;
+            m.n[has_n + 1] = t.input as i64;
+            m.n[has_n + 2] = t.output as i64;
+            m.n[has_n + 3] = t.reasoning as i64;
+            m.n[has_n + 4] = t.cache_read as i64;
+            m.n[has_n + 5] = t.cache_write as i64;
+        },
+        None => {},
+    };
+}
+
+fn ms_encode_opt_i64(m: &MsMessage, has_n: u64, v: Option<i64>) {
+    match v {
+        Some(x) => { m.n[has_n] = 1; m.n[has_n + 1] = x; },
+        None => {},
+    };
+}
+
+fn ms_encode_opt_bits(m: &MsMessage, has_n: u64, v: Option<u64>) {
+    match v {
+        Some(x) => { m.n[has_n] = 1; m.n[has_n + 1] = x as i64; },
+        None => {},
+    };
+}
+
+fn ms_type_name(m: MsMessage) -> Str {
+    if m.kind == 0 { return str_from_string("user"); };
+    if m.kind == 1 { return str_from_string("assistant"); };
+    if m.kind == 2 { return str_from_string("system"); };
+    if m.kind == 3 { return str_from_string("synthetic"); };
+    if m.kind == 4 { return str_from_string("agent-switched"); };
+    if m.kind == 5 { return str_from_string("model-switched"); };
+    if m.kind == 6 { return str_from_string("idle"); };
+    if m.kind == 7 { return str_from_string("compaction"); };
+    if m.kind == 8 { return str_from_string("location-switched"); };
+    if m.kind == 9 { return str_from_string("skill"); };
+    return str_from_string("shell");
+}
+
+fn ms_base_of(m: MsMessage) -> MsBase {
+    return m.base;
+}
+
+fn ms_id(m: MsMessage) -> Str {
+    return m.base.id;
+}
+
+fn ms_time_created(m: MsMessage) -> i64 {
+    return m.base.time_created;
+}
+
+fn ms_user(id: Option<Str>, metadata: Option<Vec<JsonField>>,
+           files: Option<Vec<Json>>, agents: Option<Vec<Json>>,
+           skills: Option<Vec<Json>>, time_created: Option<i64>,
+           default_id: Str, default_now_ms: i64,
+           text: Str) -> MsMessage {
+    let m: MsMessage = ms_message_blank(0, ms_base(
+        id, metadata, time_created, default_id, default_now_ms));
+    m.s[0] = text;
+    ms_encode_json_list(&m, 17, 47, files);
+    ms_encode_json_list(&m, 18, 48, agents);
+    ms_encode_json_list(&m, 19, 49, skills);
+    return m;
+}
+
+fn ms_agent_selected(metadata: Option<Vec<JsonField>>,
+                     previous: Option<Str>, default_id: Str,
+                     default_now_ms: i64, agent: Str) -> MsMessage {
+    let m: MsMessage = ms_message_blank(4, ms_base(
+        None, metadata, None, default_id, default_now_ms));
+    m.s[1] = agent;
+    m.o[4] = previous;
+    return m;
+}
+
+fn ms_model_selected(previous: Option<MsModelRef>, model: MsModelRef,
+                     default_id: Str,
+                     default_now_ms: i64) -> MsMessage {
+    let m: MsMessage = ms_message_blank(5, ms_base(
+        None, None, None, default_id, default_now_ms));
+    ms_encode_model(&m, 7, 43, Some(model));
+    ms_encode_model(&m, 10, 44, previous);
+    return m;
+}
+
+fn ms_system(metadata: Option<Vec<JsonField>>,
+             description: Option<Str>, default_id: Str,
+             default_now_ms: i64, text: Str) -> MsMessage {
+    let m: MsMessage = ms_message_blank(2, ms_base(
+        None, metadata, None, default_id, default_now_ms));
+    m.s[0] = text;
+    m.o[3] = description;
+    return m;
+}
+
+fn ms_synthetic(metadata: Option<Vec<JsonField>>,
+                description: Option<Str>, default_id: Str,
+                default_now_ms: i64, text: Str) -> MsMessage {
+    let m: MsMessage = ms_message_blank(3, ms_base(
+        None, metadata, None, default_id, default_now_ms));
+    m.s[0] = text;
+    m.o[3] = description;
+    return m;
+}
+
+fn ms_compaction_encode_completed(m: &MsMessage,
+                                  c: MsCompactionCompleted) {
+    m.n[34] = 1;
+    ms_encode_model(m, 22, 46, c.model);
+    m.o[21] = c.credential_id;
+    ms_encode_json_list(m, 20, 50, c.native_messages);
+    m.n[52] = 1;
+    m.s[22] = ms_fields_canon(c.native_extra);
+    m.s[13] = c.summary;
+    ms_encode_opt_bits(m, 35, c.cost);
+    ms_encode_tokens(m, 37, c.tokens);
+}
+
+fn ms_compaction(metadata: Option<Vec<JsonField>>, default_id: Str,
+                 default_now_ms: i64, reason: Str,
+                 status: MsCompactionStatus) -> MsMessage {
+    let m: MsMessage = ms_message_blank(7, ms_base(
+        None, metadata, None, default_id, default_now_ms));
+    m.s[3] = reason;
+    match status {
+        MsCompactionStatus::Running(summary) => {
+            m.n[34] = 0;
+            m.s[13] = summary;
+        },
+        MsCompactionStatus::Completed(c) => {
+            ms_compaction_encode_completed(&m, c);
+        },
+        MsCompactionStatus::Failed(f) => {
+            m.n[34] = 2;
+            m.n[45] = 1;
+            ms_encode_error(&m, 9, 10, f.error);
+            ms_encode_opt_bits(&m, 35, f.cost);
+            ms_encode_tokens(&m, 37, f.tokens);
+        },
+    };
+    return m;
+}
+
+fn ms_assistant_encode_aux(m: &MsMessage,
+                           snapshot: Option<MsSnapshot>,
+                           error: Option<MsError>,
+                           retry: Option<MsRetry>) {
+    match snapshot {
+        Some(snap) => {
+            m.n[27] = 1;
+            m.o[13] = snap.start;
+            m.o[14] = snap.end_;
+            match snap.files {
+                Some(files) => {
+                    m.n[53] = 1;
+                    m.s[23] = ms_str_list_canon(files);
+                },
+                None => {},
+            };
+        },
+        None => {},
+    };
+    match error {
+        Some(e) => {
+            m.n[45] = 1;
+            ms_encode_error(m, 9, 10, e);
+        },
+        None => {},
+    };
+    match retry {
+        Some(r) => {
+            m.n[14] = 1;
+            m.n[15] = r.attempt;
+            m.n[16] = r.at;
+            ms_encode_error(m, 11, 17, r.error);
+        },
+        None => {},
+    };
+}
+
+fn ms_assistant(id: Option<Str>, metadata: Option<Vec<JsonField>>,
+                credential_id: Option<Str>,
+                snapshot: Option<MsSnapshot>, finish: Option<Str>,
+                raw_finish: Option<Str>,
+                native: Option<Vec<JsonField>>, cost: Option<u64>,
+                tokens: Option<MsTokens>, error: Option<MsError>,
+                retry: Option<MsRetry>, time_created: Option<i64>,
+                time_first_token: Option<i64>,
+                time_streamed: Option<i64>,
+                time_completed: Option<i64>, default_id: Str,
+                default_now_ms: i64, agent: Str, model: MsModelRef,
+                content: Vec<MsContent>) -> MsMessage {
+    let m: MsMessage = ms_message_blank(1, ms_base(
+        id, metadata, time_created, default_id, default_now_ms));
+    m.s[1] = agent;
+    ms_encode_model(&m, 7, 43, Some(model));
+    m.o[0] = credential_id;
+    m.s[15] = ms_content_list_canon(content);
+    m.s[16] = ms_assistant_text_of(content);
+    m.o[1] = finish;
+    m.o[2] = raw_finish;
+    match native {
+        Some(fields) => {
+            m.n[51] = 1;
+            m.s[21] = ms_fields_canon(fields);
+        },
+        None => {},
+    };
+    ms_encode_opt_bits(&m, 0, cost);
+    ms_encode_tokens(&m, 21, tokens);
+    ms_assistant_encode_aux(&m, snapshot, error, retry);
+    ms_encode_opt_i64(&m, 4, time_first_token);
+    ms_encode_opt_i64(&m, 6, time_streamed);
+    ms_encode_opt_i64(&m, 8, time_completed);
+    return m;
+}
+
+fn ms_assistant_text_a(metadata: Option<Vec<JsonField>>,
+                       default_id: Str, default_now_ms: i64,
+                       agent: Str, text: Str) -> MsMessage {
+    let m: MsMessage = ms_message_blank(1, ms_base(
+        None, metadata, None, default_id, default_now_ms));
+    m.s[1] = agent;
+    m.s[15] = ms_cat6(str_from_string("[text("), ms_esc(text),
+        str_from_string(",-)]"), str_empty(), str_empty(),
+        str_empty());
+    m.s[16] = text;
+    return m;
+}
+
+fn ms_assistant_text_b(m: &MsMessage, credential_id: Option<Str>,
+                       finish: Option<Str>, model: MsModelRef) {
+    ms_encode_model(m, 7, 43, Some(model));
+    m.o[0] = credential_id;
+    m.o[1] = finish;
+}
+
+fn ms_assistant_text_aux(m: &MsMessage, cost: Option<u64>,
+                         tokens: Option<MsTokens>,
+                         time_completed: Option<i64>) {
+    ms_encode_opt_bits(m, 0, cost);
+    ms_encode_tokens(m, 21, tokens);
+    ms_encode_opt_i64(m, 8, time_completed);
+}
+
+fn ms_idle(metadata: Option<Vec<JsonField>>, error: Option<MsError>,
+           default_id: Str, default_now_ms: i64,
+           outcome: Str) -> MsMessage {
+    let m: MsMessage = ms_message_blank(6, ms_base(
+        None, metadata, None, default_id, default_now_ms));
+    m.s[2] = outcome;
+    match error {
+        Some(e) => {
+            m.n[45] = 1;
+            ms_encode_error(&m, 9, 10, e);
+        },
+        None => {},
+    };
+    return m;
+}
+
+fn ms_location_switched(metadata: Option<Vec<JsonField>>,
+                        project_id: Option<Str>,
+                        subpath: Option<Str>,
+                        previous: Option<MsPreviousLocation>,
+                        default_id: Str, default_now_ms: i64,
+                        location: MsLocationRef) -> MsMessage {
+    let m: MsMessage = ms_message_blank(8, ms_base(
+        None, metadata, None, default_id, default_now_ms));
+    m.n[28] = 1;
+    m.o[15] = Some(location.directory);
+    m.o[16] = location.workspace_id;
+    m.o[5] = project_id;
+    m.o[6] = subpath;
+    match previous {
+        Some(p) => {
+            m.n[29] = 1;
+            m.o[17] = Some(p.location.directory);
+            m.o[18] = p.location.workspace_id;
+            m.o[19] = p.project_id;
+            m.o[20] = p.subpath;
+        },
+        None => {},
+    };
+    return m;
+}
+
+fn ms_skill(metadata: Option<Vec<JsonField>>, default_id: Str,
+            default_now_ms: i64, skill: Str, name: Str,
+            text: Str) -> MsMessage {
+    let m: MsMessage = ms_message_blank(9, ms_base(
+        None, metadata, None, default_id, default_now_ms));
+    m.s[4] = skill;
+    m.s[5] = name;
+    m.s[0] = text;
+    return m;
+}
+
+fn ms_shell(id: Option<Str>, metadata: Option<Vec<JsonField>>,
+            exit: Option<u64>, output: Option<MsShellOutput>,
+            time_completed: Option<i64>, time_created: Option<i64>,
+            default_id: Str, default_now_ms: i64, shell_id: Str,
+            command: Str, status: Str) -> MsMessage {
+    let m: MsMessage = ms_message_blank(10, ms_base(
+        id, metadata, time_created, default_id, default_now_ms));
+    m.s[6] = shell_id;
+    m.s[7] = command;
+    m.s[8] = status;
+    ms_encode_opt_bits(&m, 2, exit);
+    match output {
+        Some(o) => {
+            m.n[30] = 1;
+            m.s[14] = o.output;
+            m.n[31] = o.cursor;
+            m.n[32] = o.size;
+            if o.truncated { m.n[33] = 1; };
+        },
+        None => {},
+    };
+    ms_encode_opt_i64(&m, 8, time_completed);
+    return m;
+}
+
+
+fn ms_text_of(m: MsMessage) -> Str {
+    if m.kind == 0 || m.kind == 2 || m.kind == 3 || m.kind == 9 {
+        return m.s[0];
+    };
+    if m.kind == 1 {
+        return m.s[16];
+    };
+    return str_empty();
+}
+
+fn ms_shell_background(metadata: Option<Vec<JsonField>>) -> bool {
+    match metadata {
+        Some(fields) => {
+            let i: u64 = 0;
+            while i < (len(fields) as u64) {
+                if str_equal(fields[i].key,
+                             str_from_string("background")) {
+                    match fields[i].value {
+                        Json::Bool(b) => { return b; },
+                        _ => { return false; },
+                    };
+                };
+                i = i + 1;
+            }
+            return false;
+        },
+        None => { return false; },
+    };
+}
+
+fn ms_llm_user_text(m: MsMessage) -> Option<Str> {
+    if m.kind == 8 {
+        match m.o[15] {
+            Some(dir) => {
+                return Some(str_cat(str_cat(
+                    str_from_string(
+                        "The working directory has been changed to "),
+                    dir), str_from_string(".")));
+            },
+            None => { return None; },
+        };
+    };
+    if m.kind == 9 { return Some(m.s[0]); };
+    if m.kind == 10 {
+        if ms_shell_background(m.base.metadata) { return None; };
+        let out_text: Str = str_empty();
+        if m.n[30] == 1 { out_text = m.s[14]; };
+        return Some(str_cat(str_cat(str_cat(
+            str_from_string(
+                "The following shell command was executed by the user:\n\nCommand:\n"),
+            m.s[7]),
+            str_from_string("\n\nOutput:\n")), out_text));
+    };
+    return None;
+}
+
+fn ms_truncate_title(value: Str) -> Str {
+    let units: i64 = 0;
+    let cut: i64 = -1;
+    let i: u64 = 0;
+    let n: u64 = value.len;
+    while i < n {
+        let byte: i64 = str_byte(value, i);
+        let clen: u64 = 4;
+        let width: i64 = 2;
+        if byte < 128 {
+            clen = 1; width = 1;
+        } else if byte < 224 {
+            clen = 2; width = 1;
+        } else if byte < 240 {
+            clen = 3; width = 1;
+        };
+        if units + width > 97 && cut < 0 { cut = i as i64; };
+        units = units + width;
+        let step: u64 = clen;
+        if step > n - i { step = n - i; };
+        i = i + step;
+    }
+    if units <= 100 { return value; };
+    if cut >= 0 {
+        return str_cat(str_sub(value, 0, cut as u64),
+                       str_from_string("..."));
+    };
+    return str_cat(value, str_from_string("..."));
+}
+
+fn ms_metadata_canon(m: &MsMessage) -> Str {
+    return match m.base.metadata {
+        Some(fields) => { ms_fields_canon(fields) },
+        None => { str_from_string("-") }
+    };
+}
+
+fn ms_content_set_completed(c: &MsContent,
+                            items: Vec<MsToolContent>) {
+    c.s[7] = ms_tool_content_list_canon(items);
+}
+
+fn ms_content_set_error_content(c: &MsContent,
+                                items: Vec<MsToolContent>) {
+    c.n[16] = 1;
+    c.s[8] = ms_tool_content_list_canon(items);
+}
+
+fn ms_content_set_data(c: &MsContent, j: Json) {
+    c.n[17] = 1;
+    c.s[9] = ms_json_canon(j);
+}
