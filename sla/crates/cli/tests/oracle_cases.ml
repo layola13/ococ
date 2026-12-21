@@ -641,6 +641,10 @@ let setups : (string * setup) list = [
   ("ab7-session-import", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/sess.json", "{}")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-acp", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-acp-login", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-stats", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-stats-json", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-service-status", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-service-stop", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3437,5 +3441,17 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-acp-login", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["acp"; "--login"]))
+  );
+  ("ab7-stats", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"]))
+  );
+  ("ab7-stats-json", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--json"]))
+  );
+  ("ab7-service-status", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "status"]))
+  );
+  ("ab7-service-stop", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "stop"]))
   );
 ]
