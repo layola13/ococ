@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # ai_freeform object-mode differential. The oracle drives
+# P2 face27 volume convergence: shared af_push_*/
+# h_push_* helpers at 156 push sites; dump-sa 492838
+# -> 469498 lines (17971340 -> 17092253 B,
+# -4.7%/-4.9%), fn-size over5000 0 -> 0 peak
+# af_decode_line 4851. Oracle 2271 lines sha e40ad3d8
+# double-run identical; JS node --jitless 2271/2271
+# 0 diff byte-identical to before. Runner paths
+# modernized + ORACLE_ONLY/SKIP_NATIVE; native leg
+# pending bear SA rerun (WIP, not PASS).
 # the real lib/ai_freeform.ml with lib/json.ml and the
 # Ai_tool_stream face (lib/ai_tool_stream.ml over the
 # verbatim Ai_core partial-JSON extract, lib/ai_core.ml
@@ -8,10 +17,10 @@ set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/ai_freeform"
 EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-v-evidence/ai_freeform}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
@@ -35,9 +44,11 @@ timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/ai_freeform_ocaml.txt" 2> "$
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/ai_freeform_oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/ai_freeform_ocaml.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/ai_freeform_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/ai_freeform_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/ai_freeform_dump.err"; exit 1; }
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()

@@ -6259,3 +6259,23 @@ Runner toolchain paths modernized and
 ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-ai_freeform-1. ai_freeform volume convergence (P2 face27)
+
+Next unconverged crate in the face18 re-ranking
+(492838 dump-sa lines; baseline 7569d64).
+Converged by the face4-14 push method: shared
+af_push_*/h_push_* helpers at 156 push sites (39
+src + 117 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+7569d64): before 492838 lines / 17971340 B, after
+469498 lines / 17092253 B (-4.7% lines, -4.9%
+bytes). Fn-size over-5000 0 -> 0, peak
+af_decode_line 4851 unchanged. Oracle 2271 lines
+sha e40ad3d8, double-run identical. JS node
+--jitless at --fn-size-error 5000: 2271/2271, 0
+diff vs oracle, byte-identical to the before run.
+Runner toolchain paths modernized and
+ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

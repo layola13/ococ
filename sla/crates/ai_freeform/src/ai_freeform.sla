@@ -29,6 +29,16 @@
 @import "../../json/src/json.sla"
 @import "../../ai_tool_stream/src/ai_tool_stream.sla"
 
+// P2 face27: shared push helpers (volume convergence).
+fn af_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn af_push_u32(v: &Vec<u32>, x: u32) { v.push(x); }
+fn af_push_optionfield(v: &Vec<AfOptionField>, x: AfOptionField) { v.push(x); }
+fn af_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn af_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn af_push_stateentry(v: &Vec<AfStateEntry>, x: AfStateEntry) { v.push(x); }
+fn af_push_atevent(v: &Vec<AtEvent>, x: AtEvent) { v.push(x); }
+
+
 fn af_s(s: string) -> Str {
     return str_from_string(s);
 }
@@ -40,14 +50,14 @@ fn af_i64_str(v: i64) -> Str {
     if neg { n = 0 - v; };
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits.push((48 + (n % 10)) as u8);
+        af_push_u8(&digits, (48 + (n % 10)) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { af_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        af_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -55,7 +65,7 @@ fn af_i64_str(v: i64) -> Str {
 
 fn af_byte_str(b: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(b as u8);
+    af_push_u8(&v, b as u8);
     return str_from_vec(v);
 }
 
@@ -98,7 +108,7 @@ fn af_is_object(value: &JsonT) -> bool {
 
 fn afbn_zero() -> Vec<u32> {
     let b: Vec<u32> = Vec::new();
-    b.push(0);
+    af_push_u32(&b, 0);
     return b;
 }
 
@@ -135,7 +145,7 @@ fn afbn_mul_small(b: &Vec<u32>, m: u32) {
         i = i + 1;
     }
     while carry > 0 {
-        b.push((carry & 4294967295) as u32);
+        af_push_u32(&b, (carry & 4294967295) as u32);
         carry = carry >> 32;
     }
 }
@@ -144,7 +154,7 @@ fn afbn_add_small(b: &Vec<u32>, a: u32) {
     let carry: u64 = a as u64;
     let i: i64 = 0;
     while carry > 0 {
-        if i >= len(b) { b.push(0); };
+        if i >= len(b) { af_push_u32(&b, 0); };
         let cur: u64 = (b[i] as u64) + carry;
         b[i] = (cur & 4294967295) as u32;
         carry = cur >> 32;
@@ -156,7 +166,7 @@ fn afbn_copy(b: &Vec<u32>) -> Vec<u32> {
     let out: Vec<u32> = Vec::new();
     let i: i64 = 0;
     while i < len(b) {
-        out.push(b[i]);
+        af_push_u32(&out, b[i]);
         i = i + 1;
     }
     return out;
@@ -169,18 +179,18 @@ fn afbn_shl(b: &Vec<u32>, k: i64) -> Vec<u32> {
     let out: Vec<u32> = Vec::new();
     let i: i64 = 0;
     while i < limb_shift {
-        out.push(0);
+        af_push_u32(&out, 0);
         i = i + 1;
     }
     let carry: u32 = 0;
     let j: i64 = 0;
     while j < len(b) {
         let cur: u64 = ((b[j] as u64) << bit_shift) | (carry as u64);
-        out.push((cur & 4294967295) as u32);
+        af_push_u32(&out, (cur & 4294967295) as u32);
         carry = (cur >> 32) as u32;
         j = j + 1;
     }
-    if carry > 0 { out.push(carry); };
+    if carry > 0 { af_push_u32(&out, carry); };
     return out;
 }
 
@@ -320,8 +330,8 @@ fn af_f64_parts(f: f64) -> AfParts {
 
 fn afbn_from_u64(v: u64) -> Vec<u32> {
     let b: Vec<u32> = Vec::new();
-    b.push((v & 4294967295) as u32);
-    b.push((v >> 32) as u32);
+    af_push_u32(&b, (v & 4294967295) as u32);
+    af_push_u32(&b, (v >> 32) as u32);
     return b;
 }
 
@@ -331,7 +341,7 @@ fn af_round_scaled_int(m: u64, e: i64, k: i64) -> i64 {
     if m == 0 { return 0; };
     let num: Vec<u32> = afbn_from_u64(m);
     let den: Vec<u32> = Vec::new();
-    den.push(1);
+    af_push_u32(&den, 1);
     let exp2: i64 = e + k;
     if k >= 0 {
         let p5: Vec<u32> = afbn_pow5(k);
@@ -365,7 +375,7 @@ fn af_round_scaled_int(m: u64, e: i64, k: i64) -> i64 {
 
 fn afbn_pow5(e: i64) -> Vec<u32> {
     let b: Vec<u32> = Vec::new();
-    b.push(1);
+    af_push_u32(&b, 1);
     let i: i64 = 0;
     while i < e {
         afbn_mul_small(&b, 5);
@@ -546,7 +556,7 @@ fn af_float_bits_of_string(s: Str) -> AfParse {
         if exp2 > 10000 { return AfParse { ok: true, bits: sign_bits | 9218868437227405312 }; };
         if exp2 < -10000 { return AfParse { ok: true, bits: sign_bits }; };
         let one: Vec<u32> = Vec::new();
-        one.push(1);
+        af_push_u32(&one, 1);
         return AfParse { ok: true, bits: sign_bits | af_round_ratio(&mant, &one, exp2) };
     };
     let int_part: AfDigits = af_scan_decimal_digits(s, i);
@@ -581,7 +591,7 @@ fn af_float_bits_of_string(s: Str) -> AfParse {
         let p5: Vec<u32> = afbn_pow5(exp10);
         afbn_mul_bn(&num, &p5);
         let one: Vec<u32> = Vec::new();
-        one.push(1);
+        af_push_u32(&one, 1);
         return AfParse { ok: true, bits: sign_bits | af_round_ratio(&num, &one, exp10) };
     };
     if total_digits + exp10 < -330 {
@@ -595,7 +605,7 @@ fn afbn_add_bn(a: &Vec<u32>, b: &Vec<u32>) {
     let carry: u64 = 0;
     let i: i64 = 0;
     while i < len(b) || carry > 0 {
-        if i >= len(a) { a.push(0); };
+        if i >= len(a) { af_push_u32(&a, 0); };
         let bv: u64 = 0;
         if i < len(b) { bv = b[i] as u64; };
         let cur: u64 = (a[i] as u64) + bv + carry;
@@ -610,7 +620,7 @@ fn afbn_mul_bn(a: &Vec<u32>, b: &Vec<u32>) {
     let total: i64 = len(a) + len(b);
     let z: i64 = 0;
     while z < total {
-        out.push(0);
+        af_push_u32(&out, 0);
         z = z + 1;
     }
     let i: i64 = 0;
@@ -634,7 +644,7 @@ fn afbn_mul_bn(a: &Vec<u32>, b: &Vec<u32>) {
     }
     let n: i64 = 0;
     while n < len(out) {
-        if n < len(a) { a[n] = out[n]; } else { a.push(out[n]); };
+        if n < len(a) { a[n] = out[n]; } else { af_push_u32(&a, out[n]); };
         n = n + 1;
     }
 }
@@ -660,7 +670,7 @@ fn af_digits6(m: i64) -> Str {
     let div: i64 = 100000;
     let v: i64 = m;
     while div >= 1 {
-        out.push((48 + v / div) as u8);
+        af_push_u8(&out, (48 + v / div) as u8);
         v = v % div;
         div = div / 10;
     }
@@ -944,7 +954,7 @@ fn af_option_field_copy(f: &AfOptionField) -> AfOptionField {
 }
 
 fn af_push_field_copy(out: &Vec<AfOptionField>, f: &AfOptionField) {
-    out.push(af_option_field_copy(f));
+    af_push_optionfield(&out, af_option_field_copy(f));
 }
 
 fn af_options_copy(o: &AfOptions) -> AfOptions {
@@ -1063,7 +1073,7 @@ fn af_required_names(schema: &JsonT) -> Vec<Str> {
                     while i < len(items) {
                         let s: Option<Str> = af_json_as_string(&items[i]);
                         match s {
-                            Some(name) => { names.push(name); },
+                            Some(name) => { af_push_str(&names, name); },
                             None => { }
                         }
                         i = i + 1;
@@ -1350,7 +1360,7 @@ fn af_describe_example(fields: &Vec<AfOptionField>) -> Vec<AfOptionField> {
     let required: Vec<AfOptionField> = af_required_fields(fields);
     if len(required) > 0 { return required; };
     let picked: Vec<AfOptionField> = Vec::new();
-    picked.push(af_example_pick(fields));
+    af_push_optionfield(&picked, af_example_pick(fields));
     return picked;
 }
 
@@ -1479,12 +1489,12 @@ fn af_split_lines(text: Str) -> Vec<Str> {
     let i: u64 = 0;
     while i < text.len {
         if str_byte(text, i) == 10 {
-            lines.push(str_sub(text, start, i - start));
+            af_push_str(&lines, str_sub(text, start, i - start));
             start = i + 1;
         };
         i = i + 1;
     }
-    lines.push(str_sub(text, start, text.len - start));
+    af_push_str(&lines, str_sub(text, start, text.len - start));
     return lines;
 }
 
@@ -1604,7 +1614,7 @@ fn af_collect_fields(schema: &JsonT, field: Str, required: &Vec<Str>) -> Vec<AfO
     let i: i64 = 0;
     while i < len(props) {
         if str_equal(props[i].key, field) == false {
-            fields.push(AfOptionField {
+            af_push_optionfield(&fields, AfOptionField {
                 name: props[i].key,
                 schema: af_prop_schema(&props[i].value),
                 required: af_mem_str(props[i].key, required),
@@ -1621,7 +1631,7 @@ fn af_collect_rules(fields: &Vec<AfOptionField>) -> Vec<Str> {
     while i < len(fields) {
         let rule: Option<Str> = af_value_rule(&fields[i].schema);
         match rule {
-            Some(r) => { rules.push(r); },
+            Some(r) => { af_push_str(&rules, r); },
             None => { }
         }
         i = i + 1;
@@ -1723,7 +1733,7 @@ fn af_pick(fields: &Vec<AfOptionField>, input: &JsonT) -> JsonT {
         let found: Option<JsonT> = json_find(fields[i].name, input);
         match found {
             Some(value) => {
-                out.push(JsonTField { key: fields[i].name, value: value });
+                af_push_jsontfield(&out, JsonTField { key: fields[i].name, value: value });
             },
             None => { }
         }
@@ -1833,7 +1843,7 @@ fn af_parse_with_options(field: Str, raw: Str, stop: i64) -> AfParsed {
             let i: i64 = 0;
             while i < len(fields) {
                 if str_equal(fields[i].key, field) == false {
-                    entries.push(JsonTField {
+                    af_push_jsontfield(&entries, JsonTField {
                         key: fields[i].key,
                         value: json_t_clone(&fields[i].value),
                     });
@@ -1844,7 +1854,7 @@ fn af_parse_with_options(field: Str, raw: Str, stop: i64) -> AfParsed {
         _ => { }
     }
     let body: Str = str_sub(raw, (stop + 1) as u64, raw.len - (stop + 1) as u64);
-    entries.push(JsonTField { key: field, value: JsonT::JString(body) });
+    af_push_jsontfield(&entries, JsonTField { key: field, value: JsonT::JString(body) });
     let obj: JsonT = JsonT::JObject(entries);
     return AfParsed { input: af_encode(&obj), has_header: true, header: header };
 }
@@ -1863,7 +1873,7 @@ fn af_parse(has_custom: bool, custom: &AfCustom, raw: Str) -> AfParsed {
         return af_parse_with_options(field, raw, stop);
     };
     let entries: Vec<JsonTField> = Vec::new();
-    entries.push(JsonTField { key: field, value: JsonT::JString(raw) });
+    af_push_jsontfield(&entries, JsonTField { key: field, value: JsonT::JString(raw) });
     let obj: JsonT = JsonT::JObject(entries);
     return AfParsed { input: af_encode(&obj), has_header: false, header: str_empty() };
 }
@@ -1912,7 +1922,7 @@ fn af_filter_fields(fields: &Vec<JsonTField>, drop_key: Str) -> Vec<JsonTField> 
     let i: i64 = 0;
     while i < len(fields) {
         if str_equal(fields[i].key, drop_key) == false {
-            out.push(JsonTField {
+            af_push_jsontfield(&out, JsonTField {
                 key: fields[i].key,
                 value: json_t_clone(&fields[i].value),
             });
@@ -1937,9 +1947,9 @@ fn af_settle(pending: &AfPending, has_custom: bool, custom: &AfCustom, metadata_
     let native: Vec<JsonTField> = af_native_fields(pending);
     let existing: Vec<JsonTField> = af_assoc_object_fields(&native, metadata_key);
     let merged: Vec<JsonTField> = af_filter_fields(&existing, af_s("header"));
-    merged.push(JsonTField { key: af_s("header"), value: JsonT::JString(parsed.header) });
+    af_push_jsontfield(&merged, JsonTField { key: af_s("header"), value: JsonT::JString(parsed.header) });
     let next_native: Vec<JsonTField> = af_filter_fields(&native, metadata_key);
-    next_native.push(JsonTField { key: metadata_key, value: JsonT::JObject(merged) });
+    af_push_jsontfield(&next_native, JsonTField { key: metadata_key, value: JsonT::JObject(merged) });
     out.has_native = true;
     out.native = JsonT::JObject(next_native);
     return out;
@@ -2045,7 +2055,7 @@ fn af_entry_copy(e: &AfStateEntry) -> AfStateEntry {
 }
 
 fn af_push_entry_copy(out: &Vec<AfStateEntry>, e: &AfStateEntry) {
-    out.push(af_entry_copy(e));
+    af_push_stateentry(&out, af_entry_copy(e));
 }
 
 fn af_state_copy(state: &Vec<AfStateEntry>) -> Vec<AfStateEntry> {
@@ -2080,7 +2090,7 @@ fn af_close_key(out_state: &Vec<AfStateEntry>, events: &Vec<AtEvent>, customs: &
     let step: AfCloseStep = af_close_step(&pending, cidx >= 0, &custom, metadata_key, has_final, final);
     af_replace_entry(out_state, key, &step.entry);
     if step.has_event {
-        events.push(step.event);
+        af_push_atevent(&events, step.event);
     };
 }
 
@@ -2099,9 +2109,9 @@ fn af_close(state: &Vec<AfStateEntry>, keys: &Vec<Str>, customs: &Vec<AfCustomEn
 
 fn af_metadata(item_id: Str, custom: bool) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: af_s("itemId"), value: JsonT::JString(item_id) });
+    af_push_jsontfield(&fields, JsonTField { key: af_s("itemId"), value: JsonT::JString(item_id) });
     if custom {
-        fields.push(JsonTField { key: af_s("custom"), value: JsonT::JBool(true) });
+        af_push_jsontfield(&fields, JsonTField { key: af_s("custom"), value: JsonT::JBool(true) });
     };
     return JsonT::JObject(fields);
 }

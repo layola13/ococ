@@ -2,6 +2,16 @@
 // ai_freeform_oracle.ml line for line.
 @import "../src/ai_freeform.sla"
 
+// P2 face27: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn h_push_optionfield(v: &Vec<AfOptionField>, x: AfOptionField) { v.push(x); }
+fn h_push_stateentry(v: &Vec<AfStateEntry>, x: AfStateEntry) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_customentry(v: &Vec<AfCustomEntry>, x: AfCustomEntry) { v.push(x); }
+
+
 fn hs(s: string) -> Str {
     return af_s(s);
 }
@@ -17,15 +27,15 @@ fn hs_esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b == 92 {
-            out.push(92);
-            out.push(92);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 92);
         } else if b >= 32 && b < 127 {
-            out.push(b as u8);
+            h_push_u8(&out, b as u8);
         } else {
-            out.push(92);
-            out.push(120);
-            out.push(hs_hex_digit((b >> 4) as u64));
-            out.push(hs_hex_digit((b & 15) as u64));
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
+            h_push_u8(&out, hs_hex_digit((b >> 4) as u64));
+            h_push_u8(&out, hs_hex_digit((b & 15) as u64));
         };
         i = i + 1;
     }
@@ -36,7 +46,7 @@ fn hs_hex16(v: u64) -> Str {
     let out: Vec<u8> = Vec::new();
     let shift: i64 = 60;
     while shift >= 0 {
-        out.push(hs_hex_digit((v >> (shift as u64)) & 15));
+        h_push_u8(&out, hs_hex_digit((v >> (shift as u64)) & 15));
         shift = shift - 4;
     }
     return str_from_vec(out);
@@ -72,14 +82,14 @@ fn hs_cat3(a: Str, b: Str, c: Str) -> Str {
 
 fn hs_obj1(k1: string, v1: JsonT) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: af_s(k1), value: v1 });
+    h_push_jsontfield(&fields, JsonTField { key: af_s(k1), value: v1 });
     return JsonT::JObject(fields);
 }
 
 fn hs_obj2(k1: string, v1: JsonT, k2: string, v2: JsonT) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: af_s(k1), value: v1 });
-    fields.push(JsonTField { key: af_s(k2), value: v2 });
+    h_push_jsontfield(&fields, JsonTField { key: af_s(k1), value: v1 });
+    h_push_jsontfield(&fields, JsonTField { key: af_s(k2), value: v2 });
     return JsonT::JObject(fields);
 }
 
@@ -98,7 +108,7 @@ fn hs_field(name: string, schema: JsonT, required: bool) -> AfOptionField {
 
 
 fn hs_push_json(out: &Vec<JsonT>, v: JsonT) {
-    out.push(v);
+    h_push_jsont(&out, v);
 }
 
 fn hs_push_p(out: &Vec<JsonT>, s: string) {
@@ -106,7 +116,7 @@ fn hs_push_p(out: &Vec<JsonT>, s: string) {
 }
 
 fn hs_push_field(out: &Vec<AfOptionField>, name: string, schema: JsonT, required: bool) {
-    out.push(hs_field(name, schema, required));
+    h_push_optionfield(&out, hs_field(name, schema, required));
 }
 
 fn hs_entry(key: string, pend: AfPending) -> AfStateEntry {
@@ -114,7 +124,7 @@ fn hs_entry(key: string, pend: AfPending) -> AfStateEntry {
 }
 
 fn hs_push_entry(out: &Vec<AfStateEntry>, key: string, pend: AfPending) {
-    out.push(hs_entry(key, pend));
+    h_push_stateentry(&out, hs_entry(key, pend));
 }
 
 // ---- format_of_json ----
@@ -228,7 +238,7 @@ fn hs_prop_keys(schema: &JsonT) -> Vec<Str> {
     let keys: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(props) {
-        keys.push(props[i].key);
+        h_push_str(&keys, props[i].key);
         i = i + 1;
     }
     return keys;
@@ -480,22 +490,22 @@ fn hs_e9x() -> Str {
 
 fn hs_nsw_cases() -> Vec<Str> {
     let cases: Vec<Str> = Vec::new();
-    cases.push(hs("a"));
-    cases.push(hs("ab"));
-    cases.push(hs("// @options:"));
-    cases.push(hs("a/b"));
-    cases.push(hs("x]y"));
-    cases.push(hs("^$-"));
-    cases.push(hs("aaa"));
-    cases.push(hs("\\"));
-    cases.push(hs("/"));
-    cases.push(hs("a.c"));
-    cases.push(hs(""));
-    cases.push(hs("0123456789"));
-    cases.push(hs("a|b(c)[d]{e}*+?"));
-    cases.push(hs("aa"));
-    cases.push(hs("//"));
-    cases.push(hs_e9x());
+    h_push_str(&cases, hs("a"));
+    h_push_str(&cases, hs("ab"));
+    h_push_str(&cases, hs("// @options:"));
+    h_push_str(&cases, hs("a/b"));
+    h_push_str(&cases, hs("x]y"));
+    h_push_str(&cases, hs("^$-"));
+    h_push_str(&cases, hs("aaa"));
+    h_push_str(&cases, hs("\\"));
+    h_push_str(&cases, hs("/"));
+    h_push_str(&cases, hs("a.c"));
+    h_push_str(&cases, hs(""));
+    h_push_str(&cases, hs("0123456789"));
+    h_push_str(&cases, hs("a|b(c)[d]{e}*+?"));
+    h_push_str(&cases, hs("aa"));
+    h_push_str(&cases, hs("//"));
+    h_push_str(&cases, hs_e9x());
     return cases;
 }
 
@@ -539,12 +549,12 @@ fn hs_lg_fields(i: i64) -> Vec<AfOptionField> {
 fn hs_lg_rules(i: i64) -> Vec<Str> {
     let rules: Vec<Str> = Vec::new();
     if i == 2 || i == 12 || i == 25 || i == 27 {
-        rules.push(hs("(\"true\" | \"false\")"));
-        rules.push(hs("/\"x\"/"));
+        h_push_str(&rules, hs("(\"true\" | \"false\")"));
+        h_push_str(&rules, hs("/\"x\"/"));
         return rules;
     };
     if i == 22 || i == 23 || i == 24 { return rules; };
-    rules.push(hs("/[1-9][0-9]*/"));
+    h_push_str(&rules, hs("/[1-9][0-9]*/"));
     return rules;
 }
 
@@ -623,7 +633,7 @@ fn hs_nan_schema() -> JsonT {
     let timeout: JsonT = hs_obj2("type", JsonT::JString(hs("integer")), "minimum", JsonT::JNumber(hs("nan")));
     let props: JsonT = hs_obj2("cmd", cmd, "timeout", timeout);
     let req_items: Vec<JsonT> = Vec::new();
-    req_items.push(JsonT::JString(hs("cmd")));
+    h_push_jsont(&req_items, JsonT::JString(hs("cmd")));
     return hs_obj2("properties", props, "required", JsonT::JArray(req_items));
 }
 
@@ -664,13 +674,13 @@ fn hs_res_tool(i: i64) -> AfTool {
 
 fn hs_res_formats(i: i64) -> Vec<Str> {
     let formats: Vec<Str> = Vec::new();
-    if i == 1 { formats.push(hs("text")); };
-    if i == 2 { formats.push(hs("lark")); };
-    if i == 3 { formats.push(hs("regex")); };
-    if i == 4 { formats.push(hs("text")); formats.push(hs("lark")); };
-    if i == 5 { formats.push(hs("lark")); formats.push(hs("regex")); formats.push(hs("text")); };
-    if i == 6 { formats.push(hs("bogus")); };
-    if i == 7 { formats.push(hs("regex")); formats.push(hs("lark")); };
+    if i == 1 { h_push_str(&formats, hs("text")); };
+    if i == 2 { h_push_str(&formats, hs("lark")); };
+    if i == 3 { h_push_str(&formats, hs("regex")); };
+    if i == 4 { h_push_str(&formats, hs("text")); h_push_str(&formats, hs("lark")); };
+    if i == 5 { h_push_str(&formats, hs("lark")); h_push_str(&formats, hs("regex")); h_push_str(&formats, hs("text")); };
+    if i == 6 { h_push_str(&formats, hs("bogus")); };
+    if i == 7 { h_push_str(&formats, hs("regex")); h_push_str(&formats, hs("lark")); };
     return formats;
 }
 
@@ -881,31 +891,31 @@ fn hs_bom_text(with_space: bool) -> Str {
 
 fn hs_dec_cases() -> Vec<Str> {
     let cases: Vec<Str> = Vec::new();
-    cases.push(hs("// @options: {\"a\":1}"));
-    cases.push(hs("// @options:{}"));
-    cases.push(hs("// @options: [1]"));
-    cases.push(hs("// @options: x"));
-    cases.push(hs("// @options:"));
-    cases.push(hs("// @options: "));
-    cases.push(hs("// @options: {\"a\":1} trailing"));
-    cases.push(hs("// @options: {\"a\":1,}"));
-    cases.push(hs("// @options: {/*c*/\"a\":1}"));
-    cases.push(hs("// @options: {\"a\":1,\"a\":2}"));
-    cases.push(hs("xxxxxxxxxxxx{\"a\":1}"));
-    cases.push(hs("// @options:{\"a\":{\"b\":[1,2]}}"));
-    cases.push(hs("// @opt"));
-    cases.push(hs(""));
-    cases.push(hs("// @options"));
-    cases.push(hs("// @options: \"str\""));
-    cases.push(hs("// @options: null"));
-    cases.push(hs("// @options: {bad}"));
-    cases.push(hs_bom_text(true));
-    cases.push(hs_bom_text(false));
-    cases.push(hs("// @options: 42"));
-    cases.push(hs("// @options: {\"a\":1} "));
-    cases.push(hs("// @options: {\"a\":1}x"));
-    cases.push(hs("012345678901"));
-    cases.push(hs("0123456789012"));
+    h_push_str(&cases, hs("// @options: {\"a\":1}"));
+    h_push_str(&cases, hs("// @options:{}"));
+    h_push_str(&cases, hs("// @options: [1]"));
+    h_push_str(&cases, hs("// @options: x"));
+    h_push_str(&cases, hs("// @options:"));
+    h_push_str(&cases, hs("// @options: "));
+    h_push_str(&cases, hs("// @options: {\"a\":1} trailing"));
+    h_push_str(&cases, hs("// @options: {\"a\":1,}"));
+    h_push_str(&cases, hs("// @options: {/*c*/\"a\":1}"));
+    h_push_str(&cases, hs("// @options: {\"a\":1,\"a\":2}"));
+    h_push_str(&cases, hs("xxxxxxxxxxxx{\"a\":1}"));
+    h_push_str(&cases, hs("// @options:{\"a\":{\"b\":[1,2]}}"));
+    h_push_str(&cases, hs("// @opt"));
+    h_push_str(&cases, hs(""));
+    h_push_str(&cases, hs("// @options"));
+    h_push_str(&cases, hs("// @options: \"str\""));
+    h_push_str(&cases, hs("// @options: null"));
+    h_push_str(&cases, hs("// @options: {bad}"));
+    h_push_str(&cases, hs_bom_text(true));
+    h_push_str(&cases, hs_bom_text(false));
+    h_push_str(&cases, hs("// @options: 42"));
+    h_push_str(&cases, hs("// @options: {\"a\":1} "));
+    h_push_str(&cases, hs("// @options: {\"a\":1}x"));
+    h_push_str(&cases, hs("012345678901"));
+    h_push_str(&cases, hs("0123456789012"));
     return cases;
 }
 
@@ -1031,30 +1041,30 @@ fn hs_parse_custom(i: i64) -> AfCustom {
 
 fn hs_parse_raws() -> Vec<Str> {
     let raws: Vec<Str> = Vec::new();
-    raws.push(hs("// @options: {\"timeout\":5}\nls -la"));
-    raws.push(hs("// @options: {\"timeout\":5}\n"));
-    raws.push(hs("// @options: bad\nbody"));
-    raws.push(hs("// @options: [1]\nbody"));
-    raws.push(hs("// @options: {\"cmd\":\"x\",\"timeout\":5}\nbody"));
-    raws.push(hs("plain text"));
-    raws.push(hs("plain\nmultiline"));
-    raws.push(hs("// @options: {\"timeout\":5}"));
-    raws.push(hs("// @options:{\"timeout\":5}\nbody"));
-    raws.push(hs("// @options: {\"timeout\":5,}\nbody"));
-    raws.push(hs("// @options: {\"timeout\":5} \nbody"));
-    raws.push(hs("// @options: {\"timeout\":5}x\nbody"));
-    raws.push(hs(""));
-    raws.push(hs("\nbody"));
-    raws.push(hs("// @options:\nbody"));
-    raws.push(hs("// @options: {}\nbody"));
-    raws.push(hs("// @options: {\"a\":1,\"a\":2}\nbody"));
-    raws.push(hs("// @options: {\"timeout\":5}\nline1\nline2"));
-    raws.push(hs("// @options: {\"mode\":\"b\"}\nls"));
-    raws.push(hs("// @options: {\"timeout\":5}\r\nbody"));
-    raws.push(hs("//@options: {\"timeout\":5}\nbody"));
-    raws.push(hs(" // @options: {\"timeout\":5}\nbody"));
-    raws.push(hs("// @options: {\"cmd\":\"x\",\"cmd\":\"y\",\"timeout\":1}\nbody"));
-    raws.push(hs("// @options: {\"timeout\":5}\n// @options: {\"timeout\":6}\nbody"));
+    h_push_str(&raws, hs("// @options: {\"timeout\":5}\nls -la"));
+    h_push_str(&raws, hs("// @options: {\"timeout\":5}\n"));
+    h_push_str(&raws, hs("// @options: bad\nbody"));
+    h_push_str(&raws, hs("// @options: [1]\nbody"));
+    h_push_str(&raws, hs("// @options: {\"cmd\":\"x\",\"timeout\":5}\nbody"));
+    h_push_str(&raws, hs("plain text"));
+    h_push_str(&raws, hs("plain\nmultiline"));
+    h_push_str(&raws, hs("// @options: {\"timeout\":5}"));
+    h_push_str(&raws, hs("// @options:{\"timeout\":5}\nbody"));
+    h_push_str(&raws, hs("// @options: {\"timeout\":5,}\nbody"));
+    h_push_str(&raws, hs("// @options: {\"timeout\":5} \nbody"));
+    h_push_str(&raws, hs("// @options: {\"timeout\":5}x\nbody"));
+    h_push_str(&raws, hs(""));
+    h_push_str(&raws, hs("\nbody"));
+    h_push_str(&raws, hs("// @options:\nbody"));
+    h_push_str(&raws, hs("// @options: {}\nbody"));
+    h_push_str(&raws, hs("// @options: {\"a\":1,\"a\":2}\nbody"));
+    h_push_str(&raws, hs("// @options: {\"timeout\":5}\nline1\nline2"));
+    h_push_str(&raws, hs("// @options: {\"mode\":\"b\"}\nls"));
+    h_push_str(&raws, hs("// @options: {\"timeout\":5}\r\nbody"));
+    h_push_str(&raws, hs("//@options: {\"timeout\":5}\nbody"));
+    h_push_str(&raws, hs(" // @options: {\"timeout\":5}\nbody"));
+    h_push_str(&raws, hs("// @options: {\"cmd\":\"x\",\"cmd\":\"y\",\"timeout\":1}\nbody"));
+    h_push_str(&raws, hs("// @options: {\"timeout\":5}\n// @options: {\"timeout\":6}\nbody"));
     return raws;
 }
 
@@ -1121,17 +1131,17 @@ fn hs_ctrl_raw() -> Str {
 
 fn hs_stream_raws() -> Vec<Str> {
     let raws: Vec<Str> = Vec::new();
-    raws.push(hs(""));
-    raws.push(hs("abc"));
-    raws.push(hs("a\"b"));
-    raws.push(hs("a\\b"));
-    raws.push(hs("a\nb"));
-    raws.push(str_cat(af_byte_str(195), af_byte_str(169)));
-    raws.push(hs_ctrl_raw());
-    raws.push(hs("tab\there"));
-    raws.push(hs("x"));
-    raws.push(str_cat(af_byte_str(0), af_byte_str(127)));
-    raws.push(hs("a/b"));
+    h_push_str(&raws, hs(""));
+    h_push_str(&raws, hs("abc"));
+    h_push_str(&raws, hs("a\"b"));
+    h_push_str(&raws, hs("a\\b"));
+    h_push_str(&raws, hs("a\nb"));
+    h_push_str(&raws, str_cat(af_byte_str(195), af_byte_str(169)));
+    h_push_str(&raws, hs_ctrl_raw());
+    h_push_str(&raws, hs("tab\there"));
+    h_push_str(&raws, hs("x"));
+    h_push_str(&raws, str_cat(af_byte_str(0), af_byte_str(127)));
+    h_push_str(&raws, hs("a/b"));
     return raws;
 }
 
@@ -1199,9 +1209,9 @@ fn hs_settle_pending(i: i64) -> AfPending {
 
 fn hs_settle() {
     let raws: Vec<Str> = Vec::new();
-    raws.push(hs("// @options: {\"timeout\":5}\nls"));
-    raws.push(hs("ls"));
-    raws.push(hs("// @options: bad\nls"));
+    h_push_str(&raws, hs("// @options: {\"timeout\":5}\nls"));
+    h_push_str(&raws, hs("ls"));
+    h_push_str(&raws, hs("// @options: bad\nls"));
     let pi: i64 = 0;
     while pi < 5 {
         let pend: AfPending = hs_settle_pending(pi);
@@ -1268,16 +1278,16 @@ fn hs_close_state(i: i64) -> Vec<AfStateEntry> {
 fn hs_close_keys(i: i64) -> Vec<Str> {
     let keys: Vec<Str> = Vec::new();
     if i == 0 {
-        keys.push(hs("k1"));
-        keys.push(hs("k2"));
-        keys.push(hs("missing"));
+        h_push_str(&keys, hs("k1"));
+        h_push_str(&keys, hs("k2"));
+        h_push_str(&keys, hs("missing"));
     } else if i == 7 {
-        keys.push(hs("k"));
+        h_push_str(&keys, hs("k"));
     } else if i == 13 {
-        keys.push(hs("k1"));
-        keys.push(hs("k1"));
+        h_push_str(&keys, hs("k1"));
+        h_push_str(&keys, hs("k1"));
     } else {
-        keys.push(hs("k1"));
+        h_push_str(&keys, hs("k1"));
     };
     return keys;
 }
@@ -1297,7 +1307,7 @@ fn hs_close_final(i: i64) -> Str {
 
 fn hs_close() {
     let customs: Vec<AfCustomEntry> = Vec::new();
-    customs.push(AfCustomEntry { name: hs("run"), custom: hs_resolved(0, 5) });
+    h_push_customentry(&customs, AfCustomEntry { name: hs("run"), custom: hs_resolved(0, 5) });
     let i: i64 = 0;
     while i < 15 {
         let state: Vec<AfStateEntry> = hs_close_state(i);
