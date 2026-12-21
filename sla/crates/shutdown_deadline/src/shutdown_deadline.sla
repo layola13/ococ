@@ -1,0 +1,386 @@
+// Shutdown_deadline -- SLA port of lib/shutdown_deadline.ml
+// @181 baseline e5af7620 (127 lines): bounds
+// signal-initiated teardown (cli/src/shutdown-deadline.ts).
+// The first SIGTERM/SIGINT starts the countdown while
+// teardown runs, a second signal reports and exits at
+// once, and teardown that outlives the deadline reports
+// what it is stuck on, waits out the log flush, and exits
+// 1. SIGHUP is treated as SIGTERM only with a terminal
+// (nohup and the background service have none, and a
+// listener would override nohup's ignore). Releasing the
+// install before any signal removes the listeners; once
+// shutdown has started they stay, since the release can
+// run while a later finalizer is still stuck.
+//
+// Modeling surface (disclosed; behavior identical):
+//   - Service dependency: deadline_ms / log_flush_ms are
+//     Service.shutdown_deadline_ms / shutdown_log_flush_ms
+//     (10000 / 1500 @e5af7620), never re-declared in the
+//     original. The existing service crate is an older
+//     slice without those constants, so they are mirrored
+//     here as shd_default_deadline_ms /
+//     shd_default_log_flush_ms instead of importing that
+//     crate (which would pull the json chain and still not
+//     provide them). The oracle uses the s14pre Service
+//     stub (the two constants copied from lib/service.ml
+//     @e5af7620).
+//   - Tui_util dependency: report's "%.1fs" lines use the
+//     tui_util crate's tu_format_f1 (exact Printf %.1f over
+//     float_of_int ms /. 1000.), and tu_int_str for %d.
+//   - Host face is injected into ShdState: write / exit /
+//     pending callbacks become an event log (writes, exits,
+//     and a combined events list with "pending" call
+//     markers in call order) plus the scripted pending
+//     list, which is read at report time exactly as the
+//     original calls pending (). The default write (stderr
+//     + flush) and default exit (Unix._exit) are the
+//     default_write / default_exit flags: their events are
+//     labelled "stderr:" / "_exit:" instead of "write:" /
+//     "exit:", and process termination itself is not
+//     modelled (execution continues in the harness). The
+//     default pending (fun () -> []) is the
+//     default_pending flag: it leaves no "pending" event,
+//     as no callback is there to observe. The
+//     oracle covers the defaults for real in child
+//     processes (stderr text + exit status captured).
+//   - The countdown thread is modelled as armed state:
+//     note_signal First arms it, and shd_run_countdown
+//     executes the thread body deterministically (delay
+//     deadline_ms, report, delay log_flush_ms, exit 1),
+//     recording the two delay durations in delays; the
+//     two phases are also exposed separately
+//     (shd_run_countdown_deadline / _flush) so the host
+//     can observe the write before the log-flush exit,
+//     as the oracle does with a long log flush. The
+//     oracle runs the real thread with small deadlines and
+//     polls for the write/exit sequence; a second signal
+//     before the deadline does not cancel the thread, on
+//     either side. Thread scheduling / delay overshoot is
+//     not modelled.
+//   - Signal installation is an injected handler table
+//     (ShdInstall): old_term / old_int / old_hup are handler
+//     identity labels ("default" is the default action,
+//     "shutdown" / "shutdown-hup" are reserved for this
+//     module's handlers), isatty stdin/stdout are injected
+//     booleans, on_first calls are logged, and
+//     shd_dispatch delivers a signal through the table
+//     (SIGHUP forwards as SIGTERM only when hangup, i.e.
+//     stdin or stdout is a terminal; otherwise the
+//     previous SIGHUP handler stays installed). Release
+//     restores the old handlers only if shutdown has not
+//     started, and restores SIGHUP only when hangup. The
+//     oracle installs real handlers: non-tty in-process
+//     and in children (including SIGHUP default-kill and
+//     second-signal stderr/exit), tty in a pty child
+//     (stdin+stdout tty). The stdin-only / stdout-only
+//     tty combinations are not oracle-covered; the
+//     hangup = stdin || stdout logic is row-covered for
+//     neither and both.
+//   - Sys signal numbers are OCaml's abstract values on
+//     this platform (probed, OCaml 4.14.1 Linux):
+//     sigterm -11, sigint -6, sighup -4. on_first receives
+//     these values, as in the original.
+//   - Optional arguments are explicit: shd_create takes
+//     deadline/log_flush/pending/default flags;
+//     shd_create_injected and shd_create_default /
+//     shd_install_default cover the original's defaults.
+//   - Prefix shd_: sd_ is already taken by session_deep /
+//     skill_discovery / stats_debug (grep checked), so
+//     shd_ keeps this crate assemblable with them.
+@import "../../tui_util/src/tui_util.sla"
+
+fn shd_lit(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn shd_eq(a: Str, b: Str) -> bool {
+    return str_equal(a, b);
+}
+
+// Service.shutdown_deadline_ms / shutdown_log_flush_ms.
+fn shd_default_deadline_ms() -> i64 { return 10000; }
+fn shd_default_log_flush_ms() -> i64 { return 1500; }
+
+// OCaml Sys abstract signal numbers (Linux, 4.14.1).
+fn shd_sigterm() -> i64 { return 0 - 11; }
+fn shd_sigint() -> i64 { return 0 - 6; }
+fn shd_sighup() -> i64 { return 0 - 4; }
+
+// effect Duration.format for the deadline values reported.
+fn shd_format_duration(ms: i64) -> Str {
+    if ms % 1000 == 0 {
+        return str_cat(tu_int_str(ms / 1000), shd_lit("s"));
+    };
+    return str_cat(tu_int_str(ms), shd_lit("ms"));
+}
+
+struct ShdPendingItem {
+    label: Str,
+    ms: i64,
+}
+
+fn shd_report(reason: Str, pending: &Vec<ShdPendingItem>)
+    -> Str {
+    let out: Str = str_cat(reason,
+        shd_lit("; exiting. Still pending:"));
+    if len(pending) == 0 {
+        out = str_cat(out, shd_lit(
+            "\n  nothing tracked; the stuck finalizer is outside any LayerNode layer"));
+    } else {
+        let i: i64 = 0;
+        while i < len(pending) {
+            out = str_cat(out, shd_lit("\n  "));
+            out = str_cat(out, tu_format_f1(
+                (pending[i].ms as f64) / 1000.0));
+            out = str_cat(out, shd_lit("s  "));
+            out = str_cat(out, pending[i].label);
+            i = i + 1;
+        }
+    };
+    out = str_cat(out, shd_lit("\n"));
+    return out;
+}
+
+fn shd_signal_name(signum: i64) -> Str {
+    if signum == shd_sigterm() { return shd_lit("SIGTERM"); };
+    if signum == shd_sigint() { return shd_lit("SIGINT"); };
+    if signum == shd_sighup() { return shd_lit("SIGHUP"); };
+    return str_cat(shd_lit("signal "), tu_int_str(signum));
+}
+
+enum ShdSignalResult {
+    First,
+    Second,
+}
+
+// The original record t plus the injected host face.
+struct ShdState {
+    started: bool,
+    deadline_ms: i64,
+    log_flush_ms: i64,
+    pending: Vec<ShdPendingItem>,
+    writes: Vec<Str>,
+    exits: Vec<i64>,
+    events: Vec<Str>,
+    delays: Vec<i64>,
+    countdown_armed: bool,
+    countdown_wrote: bool,
+    countdown_done: bool,
+    default_write: bool,
+    default_exit: bool,
+    default_pending: bool,
+}
+
+fn shd_create(deadline_ms: i64, log_flush_ms: i64,
+        pending: Vec<ShdPendingItem>, default_write: bool,
+        default_exit: bool, default_pending: bool)
+    -> ShdState {
+    return ShdState {
+        started: false,
+        deadline_ms: deadline_ms,
+        log_flush_ms: log_flush_ms,
+        pending: pending,
+        writes: Vec::new(),
+        exits: Vec::new(),
+        events: Vec::new(),
+        delays: Vec::new(),
+        countdown_armed: false,
+        countdown_wrote: false,
+        countdown_done: false,
+        default_write: default_write,
+        default_exit: default_exit,
+        default_pending: default_pending,
+    };
+}
+
+// create with injected write/exit callbacks.
+fn shd_create_injected(deadline_ms: i64, log_flush_ms: i64,
+        pending: Vec<ShdPendingItem>) -> ShdState {
+    return shd_create(deadline_ms, log_flush_ms, pending,
+        false, false, false);
+}
+
+// create () with every default: Service constants, stderr
+// write, Unix._exit, empty pending.
+fn shd_create_default() -> ShdState {
+    return shd_create(shd_default_deadline_ms(),
+        shd_default_log_flush_ms(), Vec::new(), true, true,
+        true);
+}
+
+fn shd_write(state: &ShdState, text: Str) {
+    state.writes.push(text);
+    let prefix: Str = shd_lit("write:");
+    if state.default_write { prefix = shd_lit("stderr:"); };
+    state.events.push(str_cat(prefix, text));
+}
+
+fn shd_exit(state: &ShdState, code: i64) {
+    state.exits.push(code);
+    let prefix: Str = shd_lit("exit:");
+    if state.default_exit { prefix = shd_lit("_exit:"); };
+    state.events.push(str_cat(prefix, tu_int_str(code)));
+}
+
+// pending () call: logged, read at report time.
+fn shd_pending_call(state: &ShdState) -> Vec<ShdPendingItem> {
+    if !state.default_pending {
+        state.events.push(shd_lit("pending"));
+    };
+    let out: Vec<ShdPendingItem> = Vec::new();
+    let i: i64 = 0;
+    while i < len(state.pending) {
+        out.push(ShdPendingItem { label: state.pending[i].label,
+            ms: state.pending[i].ms });
+        i = i + 1;
+    }
+    return out;
+}
+
+// First signal: start the countdown thread (armed here).
+// Second signal: report and exit at once.
+fn shd_note_signal(state: &ShdState, signum: i64)
+    -> ShdSignalResult {
+    if state.started {
+        let reason: Str = str_cat(
+            str_cat(shd_lit("received "),
+                shd_signal_name(signum)),
+            shd_lit(" again during shutdown"));
+        let pending: Vec<ShdPendingItem> =
+            shd_pending_call(state);
+        shd_write(state, shd_report(reason, &pending));
+        shd_exit(state, 1);
+        return ShdSignalResult::Second;
+    };
+    state.started = true;
+    state.countdown_armed = true;
+    return ShdSignalResult::First;
+}
+
+// The countdown thread body, run deterministically by the
+// host in two phases: delay deadline + report, then delay
+// log flush + exit 1. Each returns false when its phase
+// is not pending.
+fn shd_run_countdown_deadline(state: &ShdState) -> bool {
+    if !state.countdown_armed || state.countdown_wrote {
+        return false;
+    };
+    state.countdown_wrote = true;
+    state.delays.push(state.deadline_ms);
+    let reason: Str = str_cat(
+        shd_lit("shutdown did not finish within "),
+        shd_format_duration(state.deadline_ms));
+    let pending: Vec<ShdPendingItem> = shd_pending_call(state);
+    shd_write(state, shd_report(reason, &pending));
+    return true;
+}
+
+fn shd_run_countdown_flush(state: &ShdState) -> bool {
+    if !state.countdown_wrote || state.countdown_done {
+        return false;
+    };
+    state.countdown_armed = false;
+    state.countdown_done = true;
+    state.delays.push(state.log_flush_ms);
+    shd_exit(state, 1);
+    return true;
+}
+
+fn shd_run_countdown(state: &ShdState) -> bool {
+    let wrote: bool = shd_run_countdown_deadline(state);
+    let flushed: bool = shd_run_countdown_flush(state);
+    return wrote || flushed;
+}
+
+// Install state: the created t, the hangup decision, and
+// the handler table (identity labels, see header).
+struct ShdInstall {
+    state: ShdState,
+    hangup: bool,
+    term_handler: Str,
+    int_handler: Str,
+    hup_handler: Str,
+    old_term: Str,
+    old_int: Str,
+    old_hup: Str,
+    events: Vec<Str>,
+}
+
+fn shd_install(deadline_ms: i64, log_flush_ms: i64,
+        isatty_stdin: bool, isatty_stdout: bool,
+        old_term: Str, old_int: Str, old_hup: Str)
+    -> ShdInstall {
+    let hangup: bool = isatty_stdin || isatty_stdout;
+    let hup_handler: Str = old_hup;
+    if hangup { hup_handler = shd_lit("shutdown-hup"); };
+    return ShdInstall {
+        state: shd_create(deadline_ms, log_flush_ms,
+            Vec::new(), true, true, true),
+        hangup: hangup,
+        term_handler: shd_lit("shutdown"),
+        int_handler: shd_lit("shutdown"),
+        hup_handler: hup_handler,
+        old_term: old_term,
+        old_int: old_int,
+        old_hup: old_hup,
+        events: Vec::new(),
+    };
+}
+
+fn shd_install_default(isatty_stdin: bool, isatty_stdout: bool,
+        old_term: Str, old_int: Str, old_hup: Str)
+    -> ShdInstall {
+    return shd_install(shd_default_deadline_ms(),
+        shd_default_log_flush_ms(), isatty_stdin, isatty_stdout,
+        old_term, old_int, old_hup);
+}
+
+// The release function returned by install.
+fn shd_release(inst: &ShdInstall) {
+    if !inst.state.started {
+        inst.term_handler = inst.old_term;
+        inst.int_handler = inst.old_int;
+        if inst.hangup {
+            inst.hup_handler = inst.old_hup;
+        };
+    };
+}
+
+// Deliver a signal through the handler table. The shutdown
+// handler runs on_first for the first signal (logged as
+// "on_first:<signum>"); SIGHUP forwards as SIGTERM.
+fn shd_dispatch(inst: &ShdInstall, signum: i64) {
+    let handler: Str = shd_lit("default");
+    if signum == shd_sigterm() {
+        handler = inst.term_handler;
+    } else if signum == shd_sigint() {
+        handler = inst.int_handler;
+    } else if signum == shd_sighup() {
+        handler = inst.hup_handler;
+    };
+    if shd_eq(handler, shd_lit("shutdown")) {
+        match shd_note_signal(&inst.state, signum) {
+            ShdSignalResult::First => {
+                inst.events.push(str_cat(shd_lit("on_first:"),
+                    tu_int_str(signum)));
+            },
+            ShdSignalResult::Second => {},
+        };
+    } else if shd_eq(handler, shd_lit("shutdown-hup")) {
+        match shd_note_signal(&inst.state, shd_sigterm()) {
+            ShdSignalResult::First => {
+                inst.events.push(str_cat(shd_lit("on_first:"),
+                    tu_int_str(shd_sigterm())));
+            },
+            ShdSignalResult::Second => {},
+        };
+    } else if shd_eq(handler, shd_lit("default")) {
+        inst.events.push(str_cat(shd_lit("default:"),
+            tu_int_str(signum)));
+    } else {
+        let event: Str = str_cat(shd_lit("old:"), handler);
+        event = str_cat(event, shd_lit(":"));
+        event = str_cat(event, tu_int_str(signum));
+        inst.events.push(event);
+    };
+}

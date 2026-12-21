@@ -255,4 +255,7 @@ members = [
   "gc_policy",
   "html_entities",
   "tui_program_status",
+  "context_usage",
+  "shutdown_deadline",
+  "tui_find",
 ]

@@ -1,0 +1,439 @@
+// Tui_find -- SLA port of lib/tui_find.ml @181 baseline
+// e5af7620 (155 lines): plain case-insensitive text find over
+// the loaded prompts, assistant text parts and compaction
+// summaries (routes/session/find.ts 2.6.6). Counts are what
+// markdown shows: the app layer supplies the shown count per
+// markdown part; a part with no shown count (user prompt,
+// source mode) counts its source. Case folding is ASCII;
+// non-ASCII bytes compare exactly (the original's giu regex
+// folds Unicode case).
+//
+// Modeling surface (disclosed; behavior identical):
+//   - Message dependency: the existing message crate carries
+//     only the Message.json type, not Message.t, so the
+//     message shapes this module reads are local mirrors
+//     (TfindMessage / TfindCompactionStatus / TfindContent)
+//     carrying exactly the fields tui_find inspects: variant,
+//     base.id, user text, compaction status summary/error
+//     (type_ + message), and assistant content where only
+//     Text(text) is distinguished (Reasoning /
+//     Compaction_part / Tool collapse to TfindContent::Other,
+//     and every non-User/Compaction/Assistant message to
+//     TfindMessage::Other). Fields the module never reads
+//     (files, agents, snapshot, native, cost, tokens, ...)
+//     are not carried. The oracle runs the verbatim original
+//     against the s14pre Message type stub (real type shapes
+//     copied from lib/message.ml @e5af7620).
+//   - The shown callback of matches_of_parts / matches is
+//     injected as a script host (TfindShownHost): a queue of
+//     Option<i64> answers consumed in call order (one call
+//     per part, only when the needle is Some, exactly as the
+//     original), plus a call log of "message_id/part_id".
+//     A script that runs out answers None (the oracle's
+//     shown function is the same list-backed script). The
+//     default shown (fun _ -> None) is an empty script.
+//   - trim is String.trim in full (bytes 9/10/12/13/32);
+//     pattern lowercases ASCII only (String.lowercase_ascii);
+//     ranges returns byte offsets, non-overlapping, and does
+//     NOT lowercase the needle (the original lowercases only
+//     the haystack, so an uppercase needle passed directly
+//     to ranges/count_in matches nothing -- row-covered).
+//   - Options stay Option<T>; (int * int) ranges become
+//     TfindRange; counts pairs become TfindCount, preserving
+//     first-occurrence order and the append-at-end rule.
+//   - Prefix tfind_: tf_ is already taken by tui_feature
+//     (grep checked), so tfind_ keeps this crate
+//     assemblable with it. Only dependency is str_util.
+@import "../../str_util/src/str_util.sla"
+
+fn tfind_lit(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn tfind_len(s: Str) -> i64 {
+    return s.len as i64;
+}
+
+fn tfind_byte(s: Str, i: i64) -> i64 {
+    return str_byte(s, i as u64);
+}
+
+fn tfind_sub(s: Str, start: i64, count: i64) -> Str {
+    return str_sub(s, start as u64, count as u64);
+}
+
+fn tfind_eq(a: Str, b: Str) -> bool {
+    return str_equal(a, b);
+}
+
+fn tfind_i64_str(v: i64) -> Str {
+    if v == 0 { return tfind_lit("0"); };
+    let neg: bool = v < 0;
+    let n: i64 = v;
+    if neg { n = 0 - v; };
+    let digits: Vec<u8> = Vec::new();
+    while n > 0 {
+        digits.push((48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45 as u8); };
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+// String.trim: bytes 9, 10, 12, 13, 32 at both ends.
+fn tfind_is_trim_byte(b: i64) -> bool {
+    return b == 9 || b == 10 || b == 12 || b == 13 || b == 32;
+}
+
+fn tfind_trim(s: Str) -> Str {
+    let lo: i64 = 0;
+    while lo < tfind_len(s) && tfind_is_trim_byte(tfind_byte(s, lo)) {
+        lo = lo + 1;
+    }
+    let hi: i64 = tfind_len(s);
+    while hi > lo && tfind_is_trim_byte(tfind_byte(s, hi - 1)) {
+        hi = hi - 1;
+    }
+    return tfind_sub(s, lo, hi - lo);
+}
+
+// String.lowercase_ascii: A-Z fold, every other byte exact.
+fn tfind_lowercase_ascii(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < tfind_len(s) {
+        let b: i64 = tfind_byte(s, i);
+        if b >= 65 && b <= 90 { b = b + 32; };
+        out.push(b as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+// ---- Message mirror types (fields tui_find reads) ----
+
+struct TfindError {
+    type_: Str,
+    message: Str,
+}
+
+enum TfindCompactionStatus {
+    Running(Str),
+    Completed(Str),
+    Failed(TfindError),
+}
+
+enum TfindContent {
+    Text(Str),
+    Other,
+}
+
+struct TfindUser {
+    id: Str,
+    text: Str,
+}
+
+struct TfindCompaction {
+    id: Str,
+    status: TfindCompactionStatus,
+}
+
+struct TfindAssistant {
+    id: Str,
+    content: Vec<TfindContent>,
+}
+
+struct TfindOther {
+    id: Str,
+}
+
+enum TfindMessage {
+    User(TfindUser),
+    Compaction(TfindCompaction),
+    Assistant(TfindAssistant),
+    Other(TfindOther),
+}
+
+// ---- tui_find types ----
+
+struct TfindPart {
+    message_id: Str,
+    part_id: Str,
+    text: Str,
+    markdown: bool,
+}
+
+struct TfindMatch {
+    message_id: Str,
+    part_id: Str,
+    occurrence: i64,
+}
+
+struct TfindRange {
+    start: i64,
+    stop: i64,
+}
+
+struct TfindCount {
+    message_id: Str,
+    count: i64,
+}
+
+// Injected shown callback: scripted answers + call log.
+struct TfindShownHost {
+    script: Vec<Option<i64>>,
+    cursor: i64,
+    calls: Vec<Str>,
+}
+
+fn tfind_shown_host(script: Vec<Option<i64>>) -> TfindShownHost {
+    return TfindShownHost { script: script, cursor: 0,
+        calls: Vec::new() };
+}
+
+fn tfind_shown_default() -> TfindShownHost {
+    return tfind_shown_host(Vec::new());
+}
+
+fn tfind_shown_call(host: &TfindShownHost, part: &TfindPart)
+    -> Option<i64> {
+    host.calls.push(str_cat(
+        str_cat(part.message_id, tfind_lit("/")), part.part_id));
+    if host.cursor < len(host.script) {
+        let answer: Option<i64> = host.script[host.cursor];
+        host.cursor = host.cursor + 1;
+        return answer;
+    };
+    return None;
+}
+
+// findParts: user prompt and compaction summary are the
+// "message" part; assistant text parts are "text:<ordinal>"
+// (ordinal counts text parts only). Compaction text is the
+// trimmed summary, or the error of a failed compaction that
+// was not cancelled. User text is NOT trimmed; assistant
+// text is trimmed but an empty result still yields a part.
+fn tfind_parts_of_messages(messages: &Vec<TfindMessage>)
+    -> Vec<TfindPart> {
+    let out: Vec<TfindPart> = Vec::new();
+    let mi: i64 = 0;
+    while mi < len(messages) {
+        match messages[mi] {
+            TfindMessage::User(user) => {
+                if tfind_len(user.text) != 0 {
+                    out.push(TfindPart {
+                        message_id: user.id,
+                        part_id: tfind_lit("message"),
+                        text: user.text,
+                        markdown: false,
+                    });
+                };
+            },
+            TfindMessage::Compaction(compaction) => {
+                let raw: Str = match compaction.status {
+                    TfindCompactionStatus::Running(summary) => {
+                        summary
+                    },
+                    TfindCompactionStatus::Completed(summary) => {
+                        summary
+                    },
+                    TfindCompactionStatus::Failed(error) => {
+                        if tfind_eq(error.type_,
+                                tfind_lit("aborted")) {
+                            str_empty()
+                        } else {
+                            error.message
+                        }
+                    },
+                };
+                let text: Str = tfind_trim(raw);
+                if tfind_len(text) != 0 {
+                    out.push(TfindPart {
+                        message_id: compaction.id,
+                        part_id: tfind_lit("message"),
+                        text: text,
+                        markdown: true,
+                    });
+                };
+            },
+            TfindMessage::Assistant(assistant) => {
+                let ordinal: i64 = 0;
+                let ci: i64 = 0;
+                while ci < len(assistant.content) {
+                    match assistant.content[ci] {
+                        TfindContent::Text(text) => {
+                            out.push(TfindPart {
+                                message_id: assistant.id,
+                                part_id: str_cat(
+                                    tfind_lit("text:"),
+                                    tfind_i64_str(ordinal)),
+                                text: tfind_trim(text),
+                                markdown: true,
+                            });
+                            ordinal = ordinal + 1;
+                        },
+                        TfindContent::Other => {},
+                    };
+                    ci = ci + 1;
+                }
+            },
+            TfindMessage::Other(_) => {},
+        };
+        mi = mi + 1;
+    }
+    return out;
+}
+
+// findPattern: surrounding whitespace ignored, empty query
+// is no pattern; returns the trimmed, ASCII-lowercased
+// needle.
+fn tfind_pattern(query: Str) -> Option<Str> {
+    let text: Str = tfind_trim(query);
+    if tfind_len(text) == 0 { return None; };
+    return Some(tfind_lowercase_ascii(text));
+}
+
+// findRanges: non-overlapping occurrences, byte offsets.
+// The needle is compared as given against the lowercased
+// haystack.
+fn tfind_ranges(text: Str, needle: Option<Str>)
+    -> Vec<TfindRange> {
+    let out: Vec<TfindRange> = Vec::new();
+    match needle {
+        None => { return out; },
+        Some(needle_text) => {
+            let haystack: Str = tfind_lowercase_ascii(text);
+            let n: i64 = tfind_len(haystack);
+            let m: i64 = tfind_len(needle_text);
+            if m == 0 || m > n { return out; };
+            let i: i64 = 0;
+            while i + m <= n {
+                if tfind_eq(tfind_sub(haystack, i, m),
+                        needle_text) {
+                    out.push(TfindRange { start: i,
+                        stop: i + m });
+                    i = i + m;
+                } else {
+                    i = i + 1;
+                };
+            }
+            return out;
+        },
+    };
+    return out;
+}
+
+fn tfind_count_in(text: Str, needle: Option<Str>) -> i64 {
+    return len(tfind_ranges(text, needle));
+}
+
+// findMatches: every part's occurrences in transcript
+// order, as many as shown says it displays (clamped at 0);
+// a part with no shown count counts its source. A None
+// needle matches nothing and never calls shown.
+fn tfind_matches_of_parts(host: &TfindShownHost,
+        parts: &Vec<TfindPart>, needle: Option<Str>)
+    -> Vec<TfindMatch> {
+    let out: Vec<TfindMatch> = Vec::new();
+    match needle {
+        None => { return out; },
+        Some(_) => {
+            let pi: i64 = 0;
+            while pi < len(parts) {
+                let part: TfindPart = parts[pi];
+                let count: i64 = 0;
+                match tfind_shown_call(host, &part) {
+                    Some(shown_count) => {
+                        if shown_count > 0 {
+                            count = shown_count;
+                        };
+                    },
+                    None => {
+                        count = len(tfind_ranges(part.text,
+                            needle));
+                    },
+                };
+                let occurrence: i64 = 0;
+                while occurrence < count {
+                    out.push(TfindMatch {
+                        message_id: part.message_id,
+                        part_id: part.part_id,
+                        occurrence: occurrence,
+                    });
+                    occurrence = occurrence + 1;
+                }
+                pi = pi + 1;
+            }
+            return out;
+        },
+    };
+    return out;
+}
+
+fn tfind_matches(host: &TfindShownHost,
+        messages: &Vec<TfindMessage>, query: Str)
+    -> Vec<TfindMatch> {
+    let parts: Vec<TfindPart> = tfind_parts_of_messages(messages);
+    return tfind_matches_of_parts(host, &parts,
+        tfind_pattern(query));
+}
+
+fn tfind_same_match(a: Option<TfindMatch>,
+        b: Option<TfindMatch>) -> bool {
+    match a {
+        Some(x) => {
+            match b {
+                Some(y) => {
+                    return tfind_eq(x.message_id, y.message_id)
+                        && tfind_eq(x.part_id, y.part_id)
+                        && x.occurrence == y.occurrence;
+                },
+                None => { return false; },
+            };
+        },
+        None => { return false; },
+    };
+    return false;
+}
+
+// Per-message match totals, first-occurrence order.
+fn tfind_counts(matches: &Vec<TfindMatch>) -> Vec<TfindCount> {
+    let acc: Vec<TfindCount> = Vec::new();
+    let mi: i64 = 0;
+    while mi < len(matches) {
+        let m: TfindMatch = matches[mi];
+        let found: i64 = 0 - 1;
+        let ai: i64 = 0;
+        while ai < len(acc) {
+            if found < 0 && tfind_eq(acc[ai].message_id,
+                    m.message_id) {
+                found = ai;
+            };
+            ai = ai + 1;
+        }
+        if found >= 0 {
+            let n: i64 = acc[found].count;
+            let aj: i64 = 0;
+            while aj < len(acc) {
+                if tfind_eq(acc[aj].message_id, m.message_id) {
+                    acc[aj] = TfindCount {
+                        message_id: acc[aj].message_id,
+                        count: n + 1,
+                    };
+                };
+                aj = aj + 1;
+            }
+        } else {
+            acc.push(TfindCount { message_id: m.message_id,
+                count: 1 });
+        };
+        mi = mi + 1;
+    }
+    return acc;
+}

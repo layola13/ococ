@@ -1,0 +1,4 @@
+name = "tui_find"
+deps = ["str_util"]
+entry = "src/tui_find.sla"
+oracle = "lib/tui_find.ml"

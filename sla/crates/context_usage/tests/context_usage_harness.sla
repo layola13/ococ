@@ -1,0 +1,604 @@
+// Differential harness for the context_usage crate.
+// Mirrors context_usage_oracle.ml line for line.
+@import "../src/context_usage.sla"
+
+fn hs(s: string) -> Str { return str_from_string(s); }
+
+fn h_line(label: string, value: Str) {
+    str_println(str_cat(str_cat(hs(label), hs("=")), value));
+}
+
+fn h_b(v: bool) -> Str {
+    if v { return hs("1"); };
+    return hs("0");
+}
+
+fn h_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < (s.len as i64) {
+        let byte: i64 = str_byte(s, i as u64);
+        if byte == 92 {
+            out.push(92 as u8);
+            out.push(92 as u8);
+        } else if byte == 10 {
+            out.push(92 as u8);
+            out.push(110 as u8);
+        } else if byte == 13 {
+            out.push(92 as u8);
+            out.push(114 as u8);
+        } else if byte == 9 {
+            out.push(92 as u8);
+            out.push(116 as u8);
+        } else if byte < 32 || byte >= 127 {
+            out.push(92 as u8);
+            out.push(120 as u8);
+            let hi: i64 = byte >> 4;
+            let lo: i64 = byte & 15;
+            if hi < 10 {
+                out.push((48 + hi) as u8);
+            } else {
+                out.push((87 + hi) as u8);
+            };
+            if lo < 10 {
+                out.push((48 + lo) as u8);
+            } else {
+                out.push((87 + lo) as u8);
+            };
+        } else {
+            out.push(byte as u8);
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_none_str() -> Option<Str> { return None; }
+fn h_none_tokens() -> Option<CtxuTokens> { return None; }
+fn h_none_i64() -> Option<i64> { return None; }
+fn h_nan() -> f64 { return 0.0 / 0.0; }
+fn h_inf() -> f64 { return 1.0 / 0.0; }
+fn h_neg_inf() -> f64 { return (0.0 - 1.0) / 0.0; }
+
+fn h_hex64(v: u64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let shift: i64 = 60;
+    while shift >= 0 {
+        let nib: i64 = ((v >> (shift as u64)) & 15) as i64;
+        if nib < 10 {
+            out.push((48 + nib) as u8);
+        } else {
+            out.push((87 + nib) as u8);
+        };
+        shift = shift - 4;
+    }
+    return str_from_vec(out);
+}
+
+fn h_bits(x: f64) -> Str { return h_hex64(f64_to_bits(x)); }
+
+fn h_tok(input: f64, output: f64, reasoning: f64,
+        cache_read: f64, cache_write: f64) -> CtxuTokens {
+    return ctxu_tokens(input, output, reasoning, cache_read,
+        cache_write);
+}
+
+fn h_model(provider: string, mid: string, variant: Option<Str>)
+    -> CtxuModelRef {
+    return CtxuModelRef { id: hs(mid), provider_id: hs(provider),
+        variant: variant };
+}
+
+fn h_asst(id: string, provider: string, mid: string,
+        variant: Option<Str>, tokens: Option<CtxuTokens>)
+    -> CtxuMessage {
+    return CtxuMessage::Assistant(CtxuAssistant { id: hs(id),
+        model: h_model(provider, mid, variant),
+        tokens: tokens });
+}
+
+fn h_comp(id: string, completed: bool) -> CtxuMessage {
+    return CtxuMessage::Compaction(CtxuCompaction { id: hs(id),
+        completed: completed });
+}
+
+fn h_other(id: string) -> CtxuMessage {
+    return CtxuMessage::Other(CtxuOther { id: hs(id) });
+}
+
+fn h_push_msg(messages: Vec<CtxuMessage>, message: CtxuMessage)
+    -> Vec<CtxuMessage> {
+    messages.push(message);
+    return messages;
+}
+
+fn h_push_sup(support: Vec<CtxuCacheSupport>, key: string,
+        value: bool) -> Vec<CtxuCacheSupport> {
+    support.push(CtxuCacheSupport { key: hs(key), value: value });
+    return support;
+}
+
+fn h_no_support() -> Vec<CtxuCacheSupport> { return Vec::new(); }
+
+fn h_opt_str(value: Option<Str>) -> Str {
+    match value {
+        Some(s) => { return str_cat(hs("some:"), h_esc(s)); },
+        None => { return hs("none"); },
+    };
+    return hs("none");
+}
+
+fn h_variant_str(value: Option<Str>) -> Str {
+    match value {
+        Some(s) => { return h_esc(s); },
+        None => { return hs("none"); },
+    };
+    return hs("none");
+}
+
+fn h_usage_str(usage: Option<CtxuUsage>) -> Str {
+    match usage {
+        None => { return hs("none"); },
+        Some(u) => {
+            let s: Str = tu_int_str(u.tokens);
+            s = str_cat(s, hs("/"));
+            s = str_cat(s, h_esc(ctxu_model_key(&u.model)));
+            s = str_cat(s, hs("/"));
+            s = str_cat(s, h_variant_str(u.model.variant));
+            s = str_cat(s, hs("/"));
+            s = str_cat(s, h_opt_str(u.cached_percent));
+            s = str_cat(s, hs("/"));
+            s = str_cat(s, h_b(u.cold_start));
+            s = str_cat(s, hs("/"));
+            s = str_cat(s, h_b(u.has_cache_support));
+            return s;
+        },
+    };
+    return hs("none");
+}
+
+fn h_usage(label: string, boundary: Option<Str>,
+        support: Vec<CtxuCacheSupport>,
+        messages: Vec<CtxuMessage>) {
+    h_line(label,
+        h_usage_str(ctxu_of_messages(boundary, &support,
+            &messages)));
+}
+
+fn h_last_str(source: Option<CtxuUsageSource>) -> Str {
+    match source {
+        None => { return hs("none"); },
+        Some(src) => {
+            let t: CtxuTokens = src.tokens;
+            let s: Str = h_hex64(t.input_bits);
+            s = str_cat(s, hs(","));
+            s = str_cat(s, h_hex64(t.output_bits));
+            s = str_cat(s, hs(","));
+            s = str_cat(s, h_hex64(t.reasoning_bits));
+            s = str_cat(s, hs(","));
+            s = str_cat(s, h_hex64(t.cache_read_bits));
+            s = str_cat(s, hs(","));
+            s = str_cat(s, h_hex64(t.cache_write_bits));
+            s = str_cat(s, hs("/"));
+            s = str_cat(s, h_esc(ctxu_model_key(&src.model)));
+            s = str_cat(s, hs("/"));
+            s = str_cat(s, h_variant_str(src.model.variant));
+            return s;
+        },
+    };
+    return hs("none");
+}
+
+fn h_last(label: string, boundary: Option<Str>,
+        messages: Vec<CtxuMessage>) {
+    h_line(label, h_last_str(
+        ctxu_last_assistant_with_usage(boundary, &messages)));
+}
+
+fn h_plain() -> CtxuTokens {
+    return h_tok(100.0, 50.0, 10.0, 0.0, 0.0);
+}
+
+fn h_one(message: CtxuMessage) -> Vec<CtxuMessage> {
+    let messages: Vec<CtxuMessage> = Vec::new();
+    return h_push_msg(messages, message);
+}
+
+fn h_cost(tier: Option<i64>, cache_read: f64,
+        cache_write: f64) -> CtxuCost {
+    return ctxu_cost(tier, 1.0, 2.0, cache_read, cache_write);
+}
+
+fn h_push_cost(costs: Vec<CtxuCost>, cost: CtxuCost)
+    -> Vec<CtxuCost> {
+    costs.push(cost);
+    return costs;
+}
+
+fn h_tiers(label: string, costs: Vec<CtxuCost>) {
+    h_line(label, h_b(ctxu_cost_tiers_price_cache(&costs)));
+}
+
+fn h_hit(label: string, input: f64, cache_read: f64,
+        cache_write: f64) {
+    h_line(label, h_opt_str(ctxu_cache_hit_percent(input,
+        cache_read, cache_write)));
+}
+
+fn h_pct(label: string, input: f64, read: f64, write: f64) {
+    h_usage(label, h_none_str(), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(input, 1.0, 0.0, read, write)))));
+}
+
+fn h_main1() {
+    let empty: Vec<CtxuMessage> = Vec::new();
+    h_usage("u_empty", h_none_str(), h_no_support(), empty);
+    let empty2: Vec<CtxuMessage> = Vec::new();
+    h_usage("u_empty_boundary", Some(hs("x")), h_no_support(),
+        empty2);
+    h_usage("u_single_no_cache", h_none_str(), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_plain()))));
+    h_usage("u_single_cache_read", h_none_str(), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(100.0, 50.0, 10.0, 25.0, 0.0)))));
+    h_usage("u_single_cache_write", h_none_str(), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", Some(hs("fast")),
+            Some(h_tok(100.0, 50.0, 10.0, 0.0, 25.0)))));
+    let sup1: Vec<CtxuCacheSupport> =
+        h_push_sup(h_no_support(), "prov/m1", true);
+    h_usage("u_cold_support", h_none_str(), sup1,
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_plain()))));
+    let sup2: Vec<CtxuCacheSupport> =
+        h_push_sup(h_no_support(), "prov/m1", false);
+    h_usage("u_support_false", h_none_str(), sup2,
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_plain()))));
+    let sup3: Vec<CtxuCacheSupport> = h_no_support();
+    sup3 = h_push_sup(sup3, "prov/other", true);
+    sup3 = h_push_sup(sup3, "x/m1", true);
+    h_usage("u_support_other_key", h_none_str(), sup3,
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_plain()))));
+}
+
+fn h_main2() {
+    let sup1: Vec<CtxuCacheSupport> = h_no_support();
+    sup1 = h_push_sup(sup1, "prov/m1", false);
+    sup1 = h_push_sup(sup1, "prov/m1", true);
+    h_usage("u_support_dup_false_first", h_none_str(), sup1,
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_plain()))));
+    let sup2: Vec<CtxuCacheSupport> = h_no_support();
+    sup2 = h_push_sup(sup2, "prov/m1", true);
+    sup2 = h_push_sup(sup2, "prov/m1", false);
+    h_usage("u_support_dup_true_first", h_none_str(), sup2,
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_plain()))));
+    let sup3: Vec<CtxuCacheSupport> =
+        h_push_sup(h_no_support(), "prov/m1#fast", true);
+    h_usage("u_support_variant_key", h_none_str(), sup3,
+        h_one(h_asst("a1", "prov", "m1", Some(hs("fast")),
+            Some(h_plain()))));
+    h_usage("u_no_tokens", h_none_str(), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            h_none_tokens())));
+    let m1: Vec<CtxuMessage> = Vec::new();
+    m1 = h_push_msg(m1, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_tok(10.0, 0.0, 0.0, 0.0, 0.0))));
+    m1 = h_push_msg(m1, h_asst("a2", "prov", "m2", h_none_str(),
+        Some(h_tok(20.0, 0.0, 0.0, 0.0, 0.0))));
+    h_usage("u_last_wins", h_none_str(), h_no_support(), m1);
+    let m2: Vec<CtxuMessage> = Vec::new();
+    m2 = h_push_msg(m2, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_tok(10.0, 0.0, 0.0, 0.0, 0.0))));
+    m2 = h_push_msg(m2, h_asst("a2", "prov", "m2", h_none_str(),
+        h_none_tokens()));
+    h_usage("u_last_no_tokens_skipped", h_none_str(),
+        h_no_support(), m2);
+}
+
+fn h_main3() {
+    let m1: Vec<CtxuMessage> = Vec::new();
+    m1 = h_push_msg(m1, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_tok(10.0, 0.0, 0.0, 5.0, 0.0))));
+    m1 = h_push_msg(m1, h_asst("a2", "prov", "m2", h_none_str(),
+        Some(h_plain())));
+    h_usage("u_any_cache_earlier", h_none_str(), h_no_support(),
+        m1);
+    let m2: Vec<CtxuMessage> = Vec::new();
+    m2 = h_push_msg(m2, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_plain())));
+    m2 = h_push_msg(m2, h_other("b1"));
+    m2 = h_push_msg(m2, h_asst("a2", "prov", "m2", h_none_str(),
+        Some(h_tok(10.0, 0.0, 0.0, 0.0, 5.0))));
+    h_usage("u_any_cache_after_boundary", Some(hs("b1")),
+        h_no_support(), m2);
+    let m3: Vec<CtxuMessage> = Vec::new();
+    m3 = h_push_msg(m3, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_tok(10.0, 0.0, 0.0, 5.0, 0.0))));
+    m3 = h_push_msg(m3, h_comp("c1", true));
+    m3 = h_push_msg(m3, h_asst("a2", "prov", "m2", h_none_str(),
+        Some(h_plain())));
+    h_usage("u_any_cache_before_compaction", h_none_str(),
+        h_no_support(), m3);
+    let m4: Vec<CtxuMessage> = Vec::new();
+    m4 = h_push_msg(m4, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_tok(10.0, 0.0, 0.0, h_nan(), 0.0))));
+    m4 = h_push_msg(m4, h_asst("a2", "prov", "m2", h_none_str(),
+        Some(h_plain())));
+    h_usage("u_any_cache_nan", h_none_str(), h_no_support(), m4);
+}
+
+fn h_main4() {
+    let m1: Vec<CtxuMessage> = Vec::new();
+    m1 = h_push_msg(m1, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_tok(10.0, 0.0, 0.0, 0.0, 0.0))));
+    m1 = h_push_msg(m1, h_asst("a2", "prov", "m2", h_none_str(),
+        Some(h_tok(20.0, 0.0, 0.0, 0.0, 0.0))));
+    h_usage("u_boundary_excludes", Some(hs("a2")),
+        h_no_support(), m1);
+    h_usage("u_boundary_first", Some(hs("a1")), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_plain()))));
+    h_usage("u_boundary_unknown", Some(hs("nope")),
+        h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_plain()))));
+    let m2: Vec<CtxuMessage> = Vec::new();
+    m2 = h_push_msg(m2, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_tok(10.0, 0.0, 0.0, 0.0, 0.0))));
+    m2 = h_push_msg(m2, h_other("dup"));
+    m2 = h_push_msg(m2, h_asst("a2", "prov", "m2", h_none_str(),
+        Some(h_tok(20.0, 0.0, 0.0, 0.0, 0.0))));
+    m2 = h_push_msg(m2, h_other("dup"));
+    h_usage("u_boundary_dup_id", Some(hs("dup")),
+        h_no_support(), m2);
+    let m3: Vec<CtxuMessage> = Vec::new();
+    m3 = h_push_msg(m3, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_plain())));
+    m3 = h_push_msg(m3, h_comp("c1", true));
+    m3 = h_push_msg(m3, h_asst("a2", "prov", "m2", h_none_str(),
+        Some(h_tok(20.0, 0.0, 0.0, 0.0, 0.0))));
+    h_usage("u_boundary_compaction", Some(hs("c1")),
+        h_no_support(), m3);
+}
+
+fn h_main5() {
+    let m1: Vec<CtxuMessage> = Vec::new();
+    m1 = h_push_msg(m1, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_tok(10.0, 0.0, 0.0, 0.0, 0.0))));
+    m1 = h_push_msg(m1, h_comp("c1", true));
+    h_usage("u_compaction_resets", h_none_str(), h_no_support(),
+        m1);
+    let m2: Vec<CtxuMessage> = Vec::new();
+    m2 = h_push_msg(m2, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_tok(10.0, 0.0, 0.0, 0.0, 0.0))));
+    m2 = h_push_msg(m2, h_comp("c1", true));
+    m2 = h_push_msg(m2, h_asst("a2", "prov", "m2", h_none_str(),
+        Some(h_tok(20.0, 0.0, 0.0, 0.0, 0.0))));
+    h_usage("u_compaction_then_assistant", h_none_str(),
+        h_no_support(), m2);
+    let m3: Vec<CtxuMessage> = Vec::new();
+    m3 = h_push_msg(m3, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_plain())));
+    m3 = h_push_msg(m3, h_comp("c1", false));
+    h_usage("u_compaction_running_no_reset", h_none_str(),
+        h_no_support(), m3);
+    let m4: Vec<CtxuMessage> = Vec::new();
+    m4 = h_push_msg(m4, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_plain())));
+    m4 = h_push_msg(m4, h_comp("c1", false));
+    h_usage("u_compaction_failed_no_reset", h_none_str(),
+        h_no_support(), m4);
+}
+
+fn h_main6() {
+    let m1: Vec<CtxuMessage> = Vec::new();
+    m1 = h_push_msg(m1, h_comp("c1", true));
+    m1 = h_push_msg(m1, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_tok(10.0, 0.0, 0.0, 0.0, 0.0))));
+    m1 = h_push_msg(m1, h_comp("c2", true));
+    m1 = h_push_msg(m1, h_asst("a2", "prov", "m2", h_none_str(),
+        Some(h_tok(20.0, 0.0, 0.0, 0.0, 0.0))));
+    h_usage("u_compaction_twice", h_none_str(), h_no_support(),
+        m1);
+    let m2: Vec<CtxuMessage> = Vec::new();
+    m2 = h_push_msg(m2, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_plain())));
+    m2 = h_push_msg(m2, h_other("b1"));
+    m2 = h_push_msg(m2, h_comp("c1", true));
+    m2 = h_push_msg(m2, h_asst("a2", "prov", "m2", h_none_str(),
+        Some(h_tok(20.0, 0.0, 0.0, 0.0, 0.0))));
+    h_usage("u_compaction_after_boundary", Some(hs("b1")),
+        h_no_support(), m2);
+    let m3: Vec<CtxuMessage> = Vec::new();
+    m3 = h_push_msg(m3, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_tok(10.0, 0.0, 0.0, 0.0, 0.0))));
+    m3 = h_push_msg(m3, h_comp("c1", true));
+    m3 = h_push_msg(m3, h_asst("a2", "prov", "m2", h_none_str(),
+        Some(h_tok(20.0, 0.0, 0.0, 0.0, 0.0))));
+    m3 = h_push_msg(m3, h_other("b1"));
+    h_usage("u_compaction_before_boundary_assistant",
+        Some(hs("b1")), h_no_support(), m3);
+}
+
+fn h_main7() {
+    h_usage("u_total_zero", h_none_str(), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(0.0, 0.0, 0.0, 0.0, 0.0)))));
+    h_usage("u_total_negative", h_none_str(), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(-5.0, 1.0, 0.0, 0.0, 0.0)))));
+    h_usage("u_total_frac_trunc", h_none_str(), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(1.9, 0.0, 0.0, 0.0, 0.0)))));
+    h_usage("u_total_frac_below_one", h_none_str(),
+        h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(0.999, 0.0, 0.0, 0.0, 0.0)))));
+    h_usage("u_total_neg_frac", h_none_str(), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(-0.5, 1.0, 0.0, 0.0, 0.0)))));
+    h_usage("u_total_exact_one", h_none_str(), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(0.5, 0.5, 0.0, 0.0, 0.0)))));
+    h_usage("u_total_nan", h_none_str(), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(h_nan(), 10.0, 0.0, 0.0, 0.0)))));
+    h_usage("u_total_inf", h_none_str(), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(h_inf(), 0.0, 0.0, 0.0, 0.0)))));
+}
+
+fn h_main8() {
+    h_usage("u_total_neg_inf", h_none_str(), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(h_neg_inf(), 0.0, 0.0, 0.0, 0.0)))));
+    h_usage("u_total_wrap_neg", h_none_str(), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(5e18, 0.0, 0.0, 0.0, 0.0)))));
+    h_usage("u_total_wrap_pos", h_none_str(), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(1e19, 0.0, 0.0, 0.0, 0.0)))));
+    h_usage("u_total_big", h_none_str(), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(4e18, 0.0, 0.0, 0.0, 0.0)))));
+    let sup: Vec<CtxuCacheSupport> =
+        h_push_sup(h_no_support(), "prov/m1", true);
+    h_usage("u_cold_write_only", h_none_str(), sup,
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(0.0, 10.0, 0.0, 0.0, 40.0)))));
+    let sup2: Vec<CtxuCacheSupport> =
+        h_push_sup(h_no_support(), "prov/m1", true);
+    h_usage("u_cold_no_prompt", h_none_str(), sup2,
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(0.0, 10.0, 0.0, 0.0, 0.0)))));
+    let sup3: Vec<CtxuCacheSupport> =
+        h_push_sup(h_no_support(), "prov/m1", true);
+    h_usage("u_cold_neg_input", h_none_str(), sup3,
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(-100.0, 200.0, 0.0, 0.0, 0.0)))));
+    let sup4: Vec<CtxuCacheSupport> =
+        h_push_sup(h_no_support(), "prov/m1", true);
+    h_usage("u_cold_neg_read", h_none_str(), sup4,
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(100.0, 0.0, 0.0, -5.0, 0.0)))));
+}
+
+fn h_main9() {
+    h_usage("u_not_cold_read_tiny", h_none_str(), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(100.0, 0.0, 0.0,
+                4.9406564584124654e-324, 0.0)))));
+    h_usage("u_percent_clamped", h_none_str(), h_no_support(),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_tok(-100.0, 0.0, 0.0, 50.0, -10.0)))));
+    h_pct("u_pct_99", 1.0, 99.0, 0.0);
+    h_pct("u_pct_99_8", 1.0, 990.0, 0.0);
+    h_pct("u_pct_99_9", 1.0, 9999.0, 0.0);
+    h_pct("u_pct_100", 0.0, 50.0, 0.0);
+    h_pct("u_pct_12_5", 175.0, 25.0, 0.0);
+    h_pct("u_pct_12_4", 219.0, 31.0, 0.0);
+    h_pct("u_pct_0_5", 199.0, 1.0, 0.0);
+    h_pct("u_pct_0_4", 249.0, 1.0, 0.0);
+}
+
+fn h_main10() {
+    let empty: Vec<CtxuMessage> = Vec::new();
+    h_last("last_empty", h_none_str(), empty);
+    h_last("last_single", h_none_str(),
+        h_one(h_asst("a1", "prov", "m1", Some(hs("v")),
+            Some(h_tok(1.5, 2.5, 3.5, 4.5, 5.5)))));
+    h_last("last_boundary_unknown", Some(hs("nope")),
+        h_one(h_asst("a1", "prov", "m1", h_none_str(),
+            Some(h_plain()))));
+    let m1: Vec<CtxuMessage> = Vec::new();
+    m1 = h_push_msg(m1, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_plain())));
+    m1 = h_push_msg(m1, h_comp("c1", true));
+    m1 = h_push_msg(m1, h_asst("a2", "prov", "m2", h_none_str(),
+        Some(h_tok(7.0, 8.0, 9.0, 10.0, 11.0))));
+    h_last("last_after_compaction", h_none_str(), m1);
+    let m2: Vec<CtxuMessage> = Vec::new();
+    m2 = h_push_msg(m2, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_tok(7.0, 8.0, 9.0, 10.0, 11.0))));
+    m2 = h_push_msg(m2, h_asst("a2", "prov", "m2", h_none_str(),
+        Some(h_plain())));
+    h_last("last_before_boundary", Some(hs("a2")), m2);
+    let m3: Vec<CtxuMessage> = Vec::new();
+    m3 = h_push_msg(m3, h_other("u1"));
+    m3 = h_push_msg(m3, h_other("s1"));
+    m3 = h_push_msg(m3, h_asst("a1", "prov", "m1", h_none_str(),
+        Some(h_plain())));
+    m3 = h_push_msg(m3, h_other("u2"));
+    h_last("last_other_messages", h_none_str(), m3);
+}
+
+fn h_main11() {
+    let k1: CtxuModelRef = h_model("prov", "m1", h_none_str());
+    h_line("key_plain", h_esc(ctxu_model_key(&k1)));
+    let k2: CtxuModelRef = h_model("prov", "m1", Some(hs("fast")));
+    h_line("key_variant_ignored", h_esc(ctxu_model_key(&k2)));
+    let k3: CtxuModelRef = h_model("a/b", "c/d", h_none_str());
+    h_line("key_slashes", h_esc(ctxu_model_key(&k3)));
+    let k4: CtxuModelRef = h_model("", "", h_none_str());
+    h_line("key_empty", h_esc(ctxu_model_key(&k4)));
+    let c0: Vec<CtxuCost> = Vec::new();
+    h_tiers("tiers_empty", c0);
+    h_tiers("tiers_zero",
+        h_push_cost(Vec::new(), h_cost(h_none_i64(), 0.0, 0.0)));
+    h_tiers("tiers_read",
+        h_push_cost(Vec::new(), h_cost(h_none_i64(), 0.5, 0.0)));
+    h_tiers("tiers_write",
+        h_push_cost(Vec::new(),
+            h_cost(Some(100 as i64), 0.0, 0.5)));
+    h_tiers("tiers_negative",
+        h_push_cost(Vec::new(), h_cost(h_none_i64(), -1.0, -2.0)));
+    h_tiers("tiers_nan",
+        h_push_cost(Vec::new(),
+            h_cost(h_none_i64(), h_nan(), h_nan())));
+}
+
+fn h_main12() {
+    h_tiers("tiers_tiny",
+        h_push_cost(Vec::new(),
+            h_cost(h_none_i64(), 4.9406564584124654e-324, 0.0)));
+    let c1: Vec<CtxuCost> = Vec::new();
+    c1 = h_push_cost(c1, h_cost(h_none_i64(), 0.0, 0.0));
+    c1 = h_push_cost(c1, h_cost(h_none_i64(), 0.0, 1.0));
+    h_tiers("tiers_second", c1);
+    h_tiers("tiers_inf",
+        h_push_cost(Vec::new(), h_cost(h_none_i64(), h_inf(), 0.0)));
+    h_hit("hit_zero_prompt", 0.0, 0.0, 0.0);
+    h_hit("hit_neg_all", -1.0, -2.0, -3.0);
+    h_hit("hit_half", 50.0, 50.0, 0.0);
+    h_hit("hit_99", 1.0, 99.0, 0.0);
+    h_hit("hit_99_95", 1.0, 1999.0, 0.0);
+    h_hit("hit_99_99", 1.0, 9999.0, 0.0);
+    h_hit("hit_100", 0.0, 10.0, 5.0);
+    h_hit("hit_round_tie", 175.0, 25.0, 0.0);
+    h_hit("hit_round_down", 219.0, 31.0, 0.0);
+    h_hit("hit_nan_read", 100.0, h_nan(), 0.0);
+    h_hit("hit_nan_input", h_nan(), 50.0, 0.0);
+    h_hit("hit_inf_read", 100.0, h_inf(), 0.0);
+    h_hit("hit_inf_input", h_inf(), 50.0, 0.0);
+    h_hit("hit_write_only", 0.0, 0.0, 10.0);
+}
+
+fn main() {
+    h_main1();
+    h_main2();
+    h_main3();
+    h_main4();
+    h_main5();
+    h_main6();
+    h_main7();
+    h_main8();
+    h_main9();
+    h_main10();
+    h_main11();
+    h_main12();
+}

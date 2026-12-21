@@ -1,0 +1,538 @@
+// Differential harness for the tui_find crate. Mirrors
+// tui_find_oracle.ml line for line: same messages (projected
+// onto the TfindMessage mirror), same shown scripts, same
+// escaping.
+@import "../src/tui_find.sla"
+
+fn hs(s: string) -> Str { return str_from_string(s); }
+
+fn h_line(label: string, value: Str) {
+    str_println(str_cat(str_cat(hs(label), hs("=")), value));
+}
+
+fn h_b(v: bool) -> Str {
+    if v { return hs("1"); };
+    return hs("0");
+}
+
+fn h_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < (s.len as i64) {
+        let byte: i64 = str_byte(s, i as u64);
+        if byte == 92 {
+            out.push(92 as u8);
+            out.push(92 as u8);
+        } else if byte == 10 {
+            out.push(92 as u8);
+            out.push(110 as u8);
+        } else if byte == 13 {
+            out.push(92 as u8);
+            out.push(114 as u8);
+        } else if byte == 9 {
+            out.push(92 as u8);
+            out.push(116 as u8);
+        } else if byte < 32 || byte >= 127 {
+            out.push(92 as u8);
+            out.push(120 as u8);
+            let hi: i64 = byte >> 4;
+            let lo: i64 = byte & 15;
+            if hi < 10 {
+                out.push((48 + hi) as u8);
+            } else {
+                out.push((87 + hi) as u8);
+            };
+            if lo < 10 {
+                out.push((48 + lo) as u8);
+            } else {
+                out.push((87 + lo) as u8);
+            };
+        } else {
+            out.push(byte as u8);
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_join(items: Vec<Str>) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { out = str_cat(out, hs(";")); };
+        out = str_cat(out, items[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+
+fn h_none_str() -> Option<Str> { return None; }
+fn h_none_i64() -> Option<i64> { return None; }
+fn h_none_match() -> Option<TfindMatch> { return None; }
+
+fn h_user(id: string, text: string) -> TfindMessage {
+    return TfindMessage::User(TfindUser { id: hs(id),
+        text: hs(text) });
+}
+
+fn h_compaction(id: string, status: TfindCompactionStatus)
+    -> TfindMessage {
+    return TfindMessage::Compaction(TfindCompaction {
+        id: hs(id), status: status });
+}
+
+fn h_running(summary: string) -> TfindCompactionStatus {
+    return TfindCompactionStatus::Running(hs(summary));
+}
+
+fn h_completed(summary: string) -> TfindCompactionStatus {
+    return TfindCompactionStatus::Completed(hs(summary));
+}
+
+fn h_failed(type_: string, message: string)
+    -> TfindCompactionStatus {
+    return TfindCompactionStatus::Failed(TfindError {
+        type_: hs(type_), message: hs(message) });
+}
+
+fn h_text(text: string) -> TfindContent {
+    return TfindContent::Text(hs(text));
+}
+
+
+fn h_push_text(content: Vec<TfindContent>, text: string)
+    -> Vec<TfindContent> {
+    content.push(h_text(text));
+    return content;
+}
+
+fn h_push_other(content: Vec<TfindContent>)
+    -> Vec<TfindContent> {
+    content.push(TfindContent::Other);
+    return content;
+}
+
+fn h_assistant(id: string, content: Vec<TfindContent>)
+    -> TfindMessage {
+    return TfindMessage::Assistant(TfindAssistant {
+        id: hs(id), content: content });
+}
+
+fn h_other(id: string) -> TfindMessage {
+    return TfindMessage::Other(TfindOther { id: hs(id) });
+}
+
+
+fn h_push_msg(messages: Vec<TfindMessage>, message: TfindMessage)
+    -> Vec<TfindMessage> {
+    messages.push(message);
+    return messages;
+}
+
+fn h_parts_str(parts: Vec<TfindPart>) -> Str {
+    let items: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(parts) {
+        let p: TfindPart = parts[i];
+        let s: Str = str_cat(h_esc(p.message_id), hs("/"));
+        s = str_cat(s, h_esc(p.part_id));
+        s = str_cat(s, hs("/"));
+        s = str_cat(s, h_b(p.markdown));
+        s = str_cat(s, hs("/"));
+        s = str_cat(s, h_esc(p.text));
+        items.push(s);
+        i = i + 1;
+    }
+    return h_join(items);
+}
+
+fn h_matches_str(matches: Vec<TfindMatch>) -> Str {
+    let items: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(matches) {
+        let m: TfindMatch = matches[i];
+        let s: Str = str_cat(h_esc(m.message_id), hs("/"));
+        s = str_cat(s, h_esc(m.part_id));
+        s = str_cat(s, hs("/"));
+        s = str_cat(s, tfind_i64_str(m.occurrence));
+        items.push(s);
+        i = i + 1;
+    }
+    return h_join(items);
+}
+
+fn h_ranges_str(ranges: Vec<TfindRange>) -> Str {
+    let items: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(ranges) {
+        items.push(str_cat(
+            str_cat(tfind_i64_str(ranges[i].start), hs("-")),
+            tfind_i64_str(ranges[i].stop)));
+        i = i + 1;
+    }
+    return h_join(items);
+}
+
+fn h_opt_str(value: Option<Str>) -> Str {
+    match value {
+        Some(s) => { return str_cat(hs("some:"), h_esc(s)); },
+        None => { return hs("none"); },
+    };
+    return hs("none");
+}
+
+fn h_parts(label: string, messages: Vec<TfindMessage>) {
+    h_line(label, h_parts_str(tfind_parts_of_messages(&messages)));
+}
+
+fn h_pattern(label: string, query: string) {
+    h_line(label, h_opt_str(tfind_pattern(hs(query))));
+}
+
+fn h_ranges(label: string, text: string, needle: Option<Str>) {
+    let t: Str = hs(text);
+    let value: Str = h_ranges_str(tfind_ranges(t, needle));
+    value = str_cat(value, hs("|"));
+    value = str_cat(value,
+        tfind_i64_str(tfind_count_in(t, needle)));
+    h_line(label, value);
+}
+
+fn h_mk_part(message_id: string, part_id: string, text: string,
+        markdown: bool) -> TfindPart {
+    return TfindPart { message_id: hs(message_id),
+        part_id: hs(part_id), text: hs(text), markdown: markdown };
+}
+
+fn h_mop(label: string, script: Vec<Option<i64>>,
+        parts: Vec<TfindPart>, needle: Option<Str>) {
+    let host: TfindShownHost = tfind_shown_host(script);
+    let matches: Vec<TfindMatch> =
+        tfind_matches_of_parts(&host, &parts, needle);
+    let value: Str = str_cat(h_matches_str(matches),
+        hs("|calls="));
+    value = str_cat(value, h_join(host.calls));
+    h_line(label, value);
+}
+
+fn h_matches(label: string, script: Vec<Option<i64>>,
+        messages: Vec<TfindMessage>, query: string) {
+    let host: TfindShownHost = tfind_shown_host(script);
+    let matches: Vec<TfindMatch> =
+        tfind_matches(&host, &messages, hs(query));
+    let value: Str = str_cat(h_matches_str(matches),
+        hs("|calls="));
+    value = str_cat(value, h_join(host.calls));
+    h_line(label, value);
+}
+
+fn h_mk_match(message_id: string, part_id: string,
+        occurrence: i64) -> TfindMatch {
+    return TfindMatch { message_id: hs(message_id),
+        part_id: hs(part_id), occurrence: occurrence };
+}
+
+fn h_same(label: string, x: Option<TfindMatch>,
+        y: Option<TfindMatch>) {
+    h_line(label, h_b(tfind_same_match(x, y)));
+}
+
+fn h_counts(label: string, matches: Vec<TfindMatch>) {
+    let counts: Vec<TfindCount> = tfind_counts(&matches);
+    let items: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(counts) {
+        items.push(str_cat(
+            str_cat(h_esc(counts[i].message_id), hs("=")),
+            tfind_i64_str(counts[i].count)));
+        i = i + 1;
+    }
+    h_line(label, h_join(items));
+}
+
+fn h_sample_parts() -> Vec<TfindPart> {
+    let parts: Vec<TfindPart> = Vec::new();
+    parts.push(h_mk_part("u1", "message", "needle needle", false));
+    parts.push(h_mk_part("a1", "text:0", "one needle", true));
+    parts.push(h_mk_part("a1", "text:1", "no hit", true));
+    return parts;
+}
+
+fn h_transcript() -> Vec<TfindMessage> {
+    let messages: Vec<TfindMessage> = Vec::new();
+    messages = h_push_msg(messages, h_user("u1", "Needle user needle"));
+    let content: Vec<TfindContent> = Vec::new();
+    content = h_push_text(content, "needle a");
+    content = h_push_other(content);
+    content = h_push_text(content, "NEEDLE b needle");
+    messages = h_push_msg(messages, h_assistant("a1", content));
+    messages = h_push_msg(messages, h_compaction("c1", h_completed("needle summary")));
+    messages = h_push_msg(messages, h_other("s1"));
+    return messages;
+}
+
+fn h_main1() {
+    // ---- parts_of_messages ----
+    let empty: Vec<TfindMessage> = Vec::new();
+    h_parts("parts_empty", empty);
+
+    let m1: Vec<TfindMessage> = Vec::new();
+    m1 = h_push_msg(m1, h_user("u1", "  Hello Needle  "));
+    h_parts("parts_user", m1);
+
+    let m2: Vec<TfindMessage> = Vec::new();
+    m2 = h_push_msg(m2, h_user("u1", ""));
+    m2 = h_push_msg(m2, h_user("u2", "x"));
+    h_parts("parts_user_empty", m2);
+
+    let m3: Vec<TfindMessage> = Vec::new();
+    m3 = h_push_msg(m3, h_user("u1", "   "));
+    h_parts("parts_user_spaces", m3);
+
+}
+
+fn h_main2() {
+    let m4: Vec<TfindMessage> = Vec::new();
+    m4 = h_push_msg(m4, h_compaction("c1", h_running("  sum needle\n")));
+    h_parts("parts_comp_running", m4);
+
+    let m5: Vec<TfindMessage> = Vec::new();
+    m5 = h_push_msg(m5, h_compaction("c1", h_completed("\tsum\t")));
+    h_parts("parts_comp_completed", m5);
+
+    let m6: Vec<TfindMessage> = Vec::new();
+    m6 = h_push_msg(m6, h_compaction("c1", h_completed("  \n ")));
+    h_parts("parts_comp_empty", m6);
+
+}
+
+fn h_main3() {
+    let m7: Vec<TfindMessage> = Vec::new();
+    m7 = h_push_msg(m7, h_compaction("c1",
+        h_failed("provider.x", "  boom needle ")));
+    h_parts("parts_comp_failed", m7);
+
+    let m8: Vec<TfindMessage> = Vec::new();
+    m8 = h_push_msg(m8, h_compaction("c1",
+        h_failed("aborted", "cancelled needle")));
+    h_parts("parts_comp_aborted", m8);
+
+    let m9: Vec<TfindMessage> = Vec::new();
+    m9 = h_push_msg(m9, h_compaction("c1",
+        h_failed("Aborted", "not cancelled")));
+    h_parts("parts_comp_aborted_case", m9);
+
+}
+
+fn h_main4() {
+    let m10: Vec<TfindMessage> = Vec::new();
+    m10 = h_push_msg(m10, h_compaction("c1",
+        h_failed(" aborted", "not cancelled")));
+    h_parts("parts_comp_aborted_space", m10);
+
+    let content1: Vec<TfindContent> = Vec::new();
+    content1 = h_push_text(content1, "  first needle ");
+    content1 = h_push_other(content1);
+    content1 = h_push_text(content1, "second");
+    content1 = h_push_other(content1);
+    content1 = h_push_other(content1);
+    content1 = h_push_text(content1, "   ");
+    content1 = h_push_text(content1, "third needle");
+    let m11: Vec<TfindMessage> = Vec::new();
+    m11 = h_push_msg(m11, h_assistant("a1", content1));
+    h_parts("parts_assistant", m11);
+
+}
+
+fn h_main5() {
+    let content2: Vec<TfindContent> = Vec::new();
+    content2 = h_push_other(content2);
+    content2 = h_push_other(content2);
+    let m12: Vec<TfindMessage> = Vec::new();
+    m12 = h_push_msg(m12, h_assistant("a1", content2));
+    h_parts("parts_assistant_none", m12);
+
+    let content3: Vec<TfindContent> = Vec::new();
+    let m13: Vec<TfindMessage> = Vec::new();
+    m13 = h_push_msg(m13, h_assistant("a1", content3));
+    h_parts("parts_assistant_empty", m13);
+
+    let m14: Vec<TfindMessage> = Vec::new();
+    m14 = h_push_msg(m14, h_other("s1"));
+    m14 = h_push_msg(m14, h_other("s2"));
+    m14 = h_push_msg(m14, h_other("i1"));
+    m14 = h_push_msg(m14, h_other("sh1"));
+    m14 = h_push_msg(m14, h_other("sk1"));
+    m14 = h_push_msg(m14, h_other("ag1"));
+    m14 = h_push_msg(m14, h_other("mo1"));
+    m14 = h_push_msg(m14, h_other("lo1"));
+    h_parts("parts_others", m14);
+
+    let m15: Vec<TfindMessage> = Vec::new();
+    m15 = h_push_msg(m15, h_user("u1", "needle user"));
+    let content4: Vec<TfindContent> = Vec::new();
+    content4 = h_push_text(content4, "needle a");
+    m15 = h_push_msg(m15, h_assistant("a1", content4));
+    m15 = h_push_msg(m15, h_compaction("c1", h_completed("needle c")));
+    m15 = h_push_msg(m15, h_user("u2", ""));
+    h_parts("parts_mixed", m15);
+
+}
+
+fn h_main6() {
+    // ---- pattern ----
+    h_pattern("pattern_empty", "");
+    h_pattern("pattern_spaces", "  \t\n\r ");
+    h_pattern("pattern_trim_lower", "  NeEdLe  ");
+    h_pattern("pattern_inner", "\tA B\tC\n");
+    h_pattern("pattern_non_ascii", "  ÉAéZ  ");
+    h_pattern("pattern_backslash", " A\\B ");
+
+    // ---- ranges / count_in ----
+    h_ranges("ranges_none", "needle needle", h_none_str());
+    h_ranges("ranges_empty_needle", "needle", Some(hs("")));
+    h_ranges("ranges_longer", "ab", Some(hs("abc")));
+    h_ranges("ranges_empty_text", "", Some(hs("a")));
+}
+
+fn h_main7() {
+    h_ranges("ranges_overlap_aaa", "aaa", Some(hs("aa")));
+    h_ranges("ranges_overlap_aaaa", "aaaa", Some(hs("aa")));
+    h_ranges("ranges_overlap_abab", "ababab", Some(hs("abab")));
+    h_ranges("ranges_case", "NeEdLe nEeDlE NEEDLE",
+        Some(hs("needle")));
+    h_ranges("ranges_upper_needle", "needle NEEDLE",
+        Some(hs("NEEDLE")));
+    h_ranges("ranges_mixed_needle", "needle", Some(hs("Needle")));
+    h_ranges("ranges_at_end", "xxneedle", Some(hs("needle")));
+    h_ranges("ranges_whole", "needle", Some(hs("needle")));
+    h_ranges("ranges_non_ascii", "É é É",
+        Some(hs("É")));
+    h_ranges("ranges_adjacent", "aXaXa", Some(hs("ax")));
+    h_ranges("ranges_newline", "a\nb\na\nb", Some(hs("a\nb")));
+
+}
+
+fn h_main8() {
+    // ---- matches_of_parts with scripted shown ----
+    let s0: Vec<Option<i64>> = Vec::new();
+    h_mop("mop_default_source", s0, h_sample_parts(),
+        Some(hs("needle")));
+
+    let s1: Vec<Option<i64>> = Vec::new();
+    s1.push(Some(1 as i64));
+    s1.push(Some(3 as i64));
+    s1.push(Some(0 as i64));
+    h_mop("mop_shown_counts", s1, h_sample_parts(),
+        Some(hs("needle")));
+
+    let s2: Vec<Option<i64>> = Vec::new();
+    s2.push(Some(0 as i64 - 2));
+    s2.push(Some(0 as i64 - 1));
+    s2.push(Some(2 as i64));
+    h_mop("mop_shown_negative", s2, h_sample_parts(),
+        Some(hs("needle")));
+
+}
+
+fn h_main9() {
+    let s3: Vec<Option<i64>> = Vec::new();
+    s3.push(h_none_i64());
+    s3.push(Some(5 as i64));
+    h_mop("mop_shown_mixed", s3, h_sample_parts(),
+        Some(hs("needle")));
+
+    let s4: Vec<Option<i64>> = Vec::new();
+    s4.push(Some(9 as i64));
+    s4.push(Some(9 as i64));
+    h_mop("mop_needle_none", s4, h_sample_parts(), h_none_str());
+
+    let s5: Vec<Option<i64>> = Vec::new();
+    s5.push(Some(9 as i64));
+    let no_parts: Vec<TfindPart> = Vec::new();
+    h_mop("mop_no_parts", s5, no_parts, Some(hs("needle")));
+
+    let s6: Vec<Option<i64>> = Vec::new();
+    s6.push(Some(4 as i64));
+    let one_part: Vec<TfindPart> = Vec::new();
+    one_part.push(h_mk_part("u1", "message", "x", false));
+    h_mop("mop_shown_over_source", s6, one_part,
+        Some(hs("needle")));
+
+}
+
+fn h_main10() {
+    // ---- matches over messages ----
+    let s7: Vec<Option<i64>> = Vec::new();
+    h_matches("matches_basic", s7, h_transcript(), " needle ");
+    let s8: Vec<Option<i64>> = Vec::new();
+    h_matches("matches_case_query", s8, h_transcript(), "NEEDLE");
+    let s9: Vec<Option<i64>> = Vec::new();
+    s9.push(Some(3 as i64));
+    h_matches("matches_empty_query", s9, h_transcript(), "   ");
+}
+
+fn h_main11() {
+    let s10: Vec<Option<i64>> = Vec::new();
+    s10.push(Some(1 as i64));
+    s10.push(h_none_i64());
+    s10.push(Some(0 as i64));
+    s10.push(Some(2 as i64));
+    h_matches("matches_shown", s10, h_transcript(), "needle");
+    let s11: Vec<Option<i64>> = Vec::new();
+    h_matches("matches_no_hit", s11, h_transcript(), "absent");
+
+}
+
+fn h_main12() {
+    // ---- same_match ----
+    h_same("same_both_none", h_none_match(), h_none_match());
+    h_same("same_left_none", h_none_match(),
+        Some(h_mk_match("a", "text:0", 0)));
+    h_same("same_right_none", Some(h_mk_match("a", "text:0", 0)),
+        h_none_match());
+    h_same("same_equal", Some(h_mk_match("a", "text:0", 1)),
+        Some(h_mk_match("a", "text:0", 1)));
+    h_same("same_diff_id", Some(h_mk_match("a", "text:0", 1)),
+        Some(h_mk_match("b", "text:0", 1)));
+    h_same("same_diff_part", Some(h_mk_match("a", "text:0", 1)),
+        Some(h_mk_match("a", "text:1", 1)));
+    h_same("same_diff_occ", Some(h_mk_match("a", "text:0", 1)),
+        Some(h_mk_match("a", "text:0", 2)));
+
+    // ---- counts ----
+    let c0: Vec<TfindMatch> = Vec::new();
+    h_counts("counts_empty", c0);
+    let c1: Vec<TfindMatch> = Vec::new();
+    c1.push(h_mk_match("a", "text:0", 0));
+    h_counts("counts_single", c1);
+}
+
+fn h_main13() {
+    let c2: Vec<TfindMatch> = Vec::new();
+    c2.push(h_mk_match("a", "text:0", 0));
+    c2.push(h_mk_match("b", "message", 0));
+    c2.push(h_mk_match("a", "text:1", 0));
+    c2.push(h_mk_match("c", "message", 0));
+    c2.push(h_mk_match("b", "message", 1));
+    c2.push(h_mk_match("a", "text:0", 1));
+    h_counts("counts_interleaved", c2);
+}
+
+
+fn main() {
+    h_main1();
+    h_main2();
+    h_main3();
+    h_main4();
+    h_main5();
+    h_main6();
+    h_main7();
+    h_main8();
+    h_main9();
+    h_main10();
+    h_main11();
+    h_main12();
+    h_main13();
+}

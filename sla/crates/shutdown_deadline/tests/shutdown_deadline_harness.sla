@@ -1,0 +1,428 @@
+// Differential harness for the shutdown_deadline crate.
+// Mirrors shutdown_deadline_oracle.ml line for line: the
+// countdown thread body runs via shd_run_countdown at the
+// point the oracle polls the real thread, signal delivery
+// goes through shd_dispatch, and the child-process rows
+// are derived from the injected write/exit/on_first logs.
+@import "../src/shutdown_deadline.sla"
+
+fn hs(s: string) -> Str { return str_from_string(s); }
+
+fn h_line(label: string, value: Str) {
+    str_println(str_cat(str_cat(hs(label), hs("=")), value));
+}
+
+fn h_b(v: bool) -> Str {
+    if v { return hs("1"); };
+    return hs("0");
+}
+
+fn h_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < (s.len as i64) {
+        let byte: i64 = str_byte(s, i as u64);
+        if byte == 92 {
+            out.push(92 as u8);
+            out.push(92 as u8);
+        } else if byte == 10 {
+            out.push(92 as u8);
+            out.push(110 as u8);
+        } else if byte == 13 {
+            out.push(92 as u8);
+            out.push(114 as u8);
+        } else if byte == 9 {
+            out.push(92 as u8);
+            out.push(116 as u8);
+        } else if byte < 32 || byte >= 127 {
+            out.push(92 as u8);
+            out.push(120 as u8);
+            let hi: i64 = byte >> 4;
+            let lo: i64 = byte & 15;
+            if hi < 10 {
+                out.push((48 + hi) as u8);
+            } else {
+                out.push((87 + hi) as u8);
+            };
+            if lo < 10 {
+                out.push((48 + lo) as u8);
+            } else {
+                out.push((87 + lo) as u8);
+            };
+        } else {
+            out.push(byte as u8);
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_join_esc(items: &Vec<Str>) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { out = str_cat(out, hs(";")); };
+        out = str_cat(out, h_esc(items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_join(items: &Vec<Str>) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { out = str_cat(out, hs(";")); };
+        out = str_cat(out, items[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_push_pend(pending: Vec<ShdPendingItem>, label: string,
+        ms: i64) -> Vec<ShdPendingItem> {
+    pending.push(ShdPendingItem { label: hs(label), ms: ms });
+    return pending;
+}
+
+fn h_pend0() -> Vec<ShdPendingItem> { return Vec::new(); }
+
+fn h_pend1(label: string, ms: i64) -> Vec<ShdPendingItem> {
+    return h_push_pend(h_pend0(), label, ms);
+}
+
+fn h_result(result: ShdSignalResult) -> Str {
+    match result {
+        ShdSignalResult::First => { return hs("First"); },
+        ShdSignalResult::Second => { return hs("Second"); },
+    };
+    return hs("?");
+}
+
+fn h_delays(state: &ShdState) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(state.delays) {
+        if i > 0 { out = str_cat(out, hs(";")); };
+        out = str_cat(out, tu_int_str(state.delays[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_fmt(label: string, ms: i64) {
+    h_line(label, shd_format_duration(ms));
+}
+
+fn h_sig(label: string, signum: i64) {
+    h_line(label, shd_signal_name(signum));
+}
+
+fn h_report(label: string, reason: string,
+        pending: Vec<ShdPendingItem>) {
+    h_line(label, h_esc(shd_report(hs(reason), &pending)));
+}
+
+fn h_main1() {
+    let constants: Str = tu_int_str(shd_default_deadline_ms());
+    constants = str_cat(constants, hs("/"));
+    constants = str_cat(constants,
+        tu_int_str(shd_default_log_flush_ms()));
+    h_line("constants", constants);
+    h_fmt("fmt_0", 0);
+    h_fmt("fmt_1", 1);
+    h_fmt("fmt_999", 999);
+    h_fmt("fmt_1000", 1000);
+    h_fmt("fmt_1500", 1500);
+    h_fmt("fmt_10000", 10000);
+    h_fmt("fmt_60000", 60000);
+    h_fmt("fmt_neg1000", 0 - 1000);
+    h_fmt("fmt_neg1500", 0 - 1500);
+    h_fmt("fmt_neg1", 0 - 1);
+    h_fmt("fmt_123456", 123456);
+}
+
+fn h_main2() {
+    h_sig("sig_term", shd_sigterm());
+    h_sig("sig_int", shd_sigint());
+    h_sig("sig_hup", shd_sighup());
+    h_sig("sig_kill", 0 - 7);
+    h_sig("sig_usr1", 0 - 12);
+    h_sig("sig_0", 0);
+    h_sig("sig_1", 1);
+    h_sig("sig_neg1", 0 - 1);
+    h_sig("sig_999", 999);
+    h_report("report_empty", "reason", h_pend0());
+    h_report("report_one", "reason", h_pend1("layer a", 1500));
+}
+
+fn h_main3() {
+    let pending: Vec<ShdPendingItem> = h_pend0();
+    pending = h_push_pend(pending, "a", 0);
+    pending = h_push_pend(pending, "b", 1);
+    pending = h_push_pend(pending, "c", 49);
+    pending = h_push_pend(pending, "d", 50);
+    pending = h_push_pend(pending, "e", 51);
+    pending = h_push_pend(pending, "f", 149);
+    pending = h_push_pend(pending, "g", 150);
+    pending = h_push_pend(pending, "h", 250);
+    pending = h_push_pend(pending, "i", 350);
+    pending = h_push_pend(pending, "j", 999);
+    pending = h_push_pend(pending, "k", 1000);
+    pending = h_push_pend(pending, "l", 1234);
+    pending = h_push_pend(pending, "m", 0 - 500);
+    pending = h_push_pend(pending, "n", 0 - 1234);
+    pending = h_push_pend(pending, "o", 3600000);
+    pending = h_push_pend(pending, "", 2000);
+    h_report("report_many", "stuck", pending);
+    h_report("report_newline_label", "r\neason",
+        h_pend1("la\nbel", 100));
+    let t0: ShdState = shd_create_default();
+    let value: Str = h_b(t0.started);
+    value = str_cat(value, hs("/"));
+    value = str_cat(value, tu_int_str(t0.deadline_ms));
+    value = str_cat(value, hs("/"));
+    value = str_cat(value, tu_int_str(t0.log_flush_ms));
+    h_line("create_default", value);
+    let t1: ShdState = shd_create_injected(123, 45, h_pend0());
+    let value1: Str = h_b(t1.started);
+    value1 = str_cat(value1, hs("/"));
+    value1 = str_cat(value1, tu_int_str(t1.deadline_ms));
+    value1 = str_cat(value1, hs("/"));
+    value1 = str_cat(value1, tu_int_str(t1.log_flush_ms));
+    h_line("create_custom", value1);
+}
+
+fn h_main4() {
+    let pending: Vec<ShdPendingItem> = h_pend0();
+    pending = h_push_pend(pending, "layer a", 2500);
+    pending = h_push_pend(pending, "layer b", 100);
+    let state: ShdState =
+        shd_create_injected(60000, 60000, pending);
+    let r1: ShdSignalResult =
+        shd_note_signal(&state, shd_sigterm());
+    let r2: ShdSignalResult =
+        shd_note_signal(&state, shd_sigint());
+    let r3: ShdSignalResult =
+        shd_note_signal(&state, shd_sighup());
+    let value: Str = h_result(r1);
+    value = str_cat(value, hs("/"));
+    value = str_cat(value, h_result(r2));
+    value = str_cat(value, hs("/"));
+    value = str_cat(value, h_result(r3));
+    value = str_cat(value, hs("/"));
+    value = str_cat(value, h_b(state.started));
+    value = str_cat(value, hs("|"));
+    value = str_cat(value, h_join_esc(&state.events));
+    h_line("note_second", value);
+}
+
+fn h_main5() {
+    let state: ShdState = shd_create_injected(30, 20,
+        h_pend1("slow layer", 3000));
+    let r1: ShdSignalResult =
+        shd_note_signal(&state, shd_sigterm());
+    let done: bool = shd_run_countdown(&state);
+    let value: Str = h_result(r1);
+    value = str_cat(value, hs("/"));
+    value = str_cat(value, h_b(done));
+    value = str_cat(value, hs("|"));
+    value = str_cat(value, h_join_esc(&state.events));
+    value = str_cat(value, hs("|delays="));
+    value = str_cat(value, h_delays(&state));
+    h_line("countdown", value);
+
+    let state2: ShdState = shd_create_injected(80, 10,
+        h_pend1("before", 100));
+    let ignored: ShdSignalResult =
+        shd_note_signal(&state2, shd_sigterm());
+    state2.pending = h_pend1("after", 200);
+    let done2: bool = shd_run_countdown(&state2);
+    let value2: Str = h_b(done2);
+    value2 = str_cat(value2, hs("|"));
+    value2 = str_cat(value2, h_join_esc(&state2.events));
+    h_line("countdown_pending_changed", value2);
+}
+
+fn h_main6() {
+    let state: ShdState =
+        shd_create_injected(60, 10, h_pend0());
+    let ignored: ShdSignalResult =
+        shd_note_signal(&state, shd_sigterm());
+    let r2: ShdSignalResult =
+        shd_note_signal(&state, shd_sigint());
+    let done: bool = shd_run_countdown(&state);
+    let value: Str = h_result(r2);
+    value = str_cat(value, hs("/"));
+    value = str_cat(value, h_b(done));
+    value = str_cat(value, hs("|"));
+    value = str_cat(value, h_join_esc(&state.events));
+    h_line("second_then_countdown", value);
+
+    let state2: ShdState =
+        shd_create_injected(60000, 60000, h_pend0());
+    let r1: ShdSignalResult =
+        shd_note_signal(&state2, shd_sigterm());
+    let value2: Str = h_result(r1);
+    value2 = str_cat(value2, hs("/"));
+    value2 = str_cat(value2, h_b(state2.started));
+    value2 = str_cat(value2, hs("|"));
+    value2 = str_cat(value2, h_join_esc(&state2.events));
+    h_line("countdown_not_yet", value2);
+}
+
+fn h_main7() {
+    let state: ShdState = shd_create_injected(30, 60000,
+        h_pend1("layer", 500));
+    let ignored: ShdSignalResult =
+        shd_note_signal(&state, shd_sigterm());
+    let wrote: bool = shd_run_countdown_deadline(&state);
+    let value: Str = h_b(wrote);
+    value = str_cat(value, hs("|"));
+    value = str_cat(value, h_join_esc(&state.events));
+    value = str_cat(value, hs("|delays="));
+    value = str_cat(value, h_delays(&state));
+    h_line("countdown_log_flush_pending", value);
+
+    let state2: ShdState = shd_create(30, 10, h_pend0(),
+        false, false, true);
+    let ignored2: ShdSignalResult =
+        shd_note_signal(&state2, shd_sigterm());
+    let done2: bool = shd_run_countdown(&state2);
+    let value2: Str = h_b(done2);
+    value2 = str_cat(value2, hs("|"));
+    value2 = str_cat(value2, h_join_esc(&state2.events));
+    h_line("countdown_default_pending", value2);
+
+    let state3: ShdState =
+        shd_create_injected(60000, 60000, h_pend0());
+    let r1: ShdSignalResult = shd_note_signal(&state3, 999);
+    let r2: ShdSignalResult = shd_note_signal(&state3, 999);
+    let value3: Str = h_result(r1);
+    value3 = str_cat(value3, hs("/"));
+    value3 = str_cat(value3, h_result(r2));
+    value3 = str_cat(value3, hs("|"));
+    value3 = str_cat(value3, h_join_esc(&state3.events));
+    h_line("note_unknown_signum", value3);
+}
+
+fn h_main8() {
+    let inst: ShdInstall = shd_install(60000, 60000,
+        false, false, hs("old-term"), hs("old-int"),
+        hs("default"));
+    shd_release(&inst);
+    shd_dispatch(&inst, shd_sigterm());
+    shd_dispatch(&inst, shd_sigint());
+    h_line("install_release_before", h_join(&inst.events));
+
+    let inst2: ShdInstall = shd_install(60000, 60000,
+        false, false, hs("default"), hs("default"),
+        hs("default"));
+    shd_dispatch(&inst2, shd_sigterm());
+    h_line("install_first_term", h_join(&inst2.events));
+
+    let inst3: ShdInstall = shd_install(60000, 60000,
+        false, false, hs("default"), hs("default"),
+        hs("default"));
+    shd_dispatch(&inst3, shd_sigint());
+    h_line("install_first_int", h_join(&inst3.events));
+}
+
+fn h_child_row(label: string, status: Str, stdout: Str,
+        stderr: Str) {
+    let value: Str = status;
+    value = str_cat(value, hs("|stdout="));
+    value = str_cat(value, h_esc(stdout));
+    value = str_cat(value, hs("|stderr="));
+    value = str_cat(value, h_esc(stderr));
+    h_line(label, value);
+}
+
+fn h_main9() {
+    let state: ShdState = shd_create(60000, 60000, h_pend0(),
+        true, true, true);
+    let ignored: ShdSignalResult =
+        shd_note_signal(&state, shd_sigterm());
+    let ignored2: ShdSignalResult =
+        shd_note_signal(&state, shd_sigint());
+    h_child_row("child_default_second",
+        str_cat(hs("exit:"), tu_int_str(state.exits[0])),
+        str_empty(), state.writes[0]);
+
+    let inst: ShdInstall = shd_install(60000, 60000,
+        false, false, hs("default"), hs("default"),
+        hs("default"));
+    shd_dispatch(&inst, shd_sigterm());
+    shd_release(&inst);
+    shd_dispatch(&inst, shd_sigint());
+    h_child_row("child_install_second",
+        str_cat(hs("exit:"),
+            tu_int_str(inst.state.exits[0])),
+        str_cat(h_join(&inst.events), hs("\n")),
+        inst.state.writes[0]);
+
+    let inst2: ShdInstall = shd_install(60000, 60000,
+        false, false, hs("default"), hs("default"),
+        hs("default"));
+    shd_dispatch(&inst2, shd_sighup());
+    // OCaml waitpid reports the abstract Sys signal number.
+    let status: Str = hs("survived");
+    if str_equal(inst2.events[0], hs("default:-4")) {
+        status = hs("signal:-4");
+    };
+    h_child_row("child_hup_default", status, str_empty(),
+        str_empty());
+}
+
+// "old:old-term:-11" -> "old:-11" (the tty child's record
+// format for a restored old handler).
+fn h_old_record(event: Str) -> Str {
+    let i: i64 = (event.len as i64) - 1;
+    while i >= 0 && str_byte(event, i as u64) != 58 {
+        i = i - 1;
+    }
+    return str_cat(hs("old:"),
+        str_sub(event, (i + 1) as u64,
+            event.len - (i as u64) - 1));
+}
+
+fn h_main10() {
+    let inst: ShdInstall = shd_install(60000, 60000,
+        true, true, hs("old-term"), hs("old-int"),
+        hs("old-hup"));
+    shd_release(&inst);
+    shd_dispatch(&inst, shd_sigterm());
+    shd_dispatch(&inst, shd_sigint());
+    shd_dispatch(&inst, shd_sighup());
+    let records: Vec<Str> = Vec::new();
+    records.push(h_old_record(inst.events[0]));
+    records.push(h_old_record(inst.events[1]));
+    records.push(h_old_record(inst.events[2]));
+    let inst2: ShdInstall = shd_install(60000, 60000,
+        true, true, hs("old-term"), hs("old-int"),
+        hs("old-hup"));
+    shd_dispatch(&inst2, shd_sighup());
+    records.push(inst2.events[0]);
+    let output: Str = str_cat(h_join(&records), hs("\n"));
+    shd_release(&inst2);
+    shd_dispatch(&inst2, shd_sighup());
+    output = str_cat(output, inst2.state.writes[0]);
+    let value: Str = str_cat(hs("exit:"),
+        tu_int_str(inst2.state.exits[0]));
+    value = str_cat(value, hs("|output="));
+    value = str_cat(value, h_esc(output));
+    h_line("child_tty", value);
+}
+
+fn main() {
+    h_main1();
+    h_main2();
+    h_main3();
+    h_main4();
+    h_main5();
+    h_main6();
+    h_main7();
+    h_main8();
+    h_main9();
+    h_main10();
+}

@@ -1,0 +1,413 @@
+// Context_usage -- SLA port of lib/context_usage.ml @181
+// baseline e5af7620 (128 lines): util/session.ts
+// contextUsage + client solid/usage.ts lastAssistantWithUsage
+// with the 2.6.4 cache fields the sidebar / footer render.
+//
+//   - The usage source is the last assistant message
+//     carrying tokens strictly after the last completed
+//     compaction and strictly before the revert boundary
+//     message; a boundary id that is not in the history
+//     yields no usage at all (first id match wins).
+//   - tokens = input + output + reasoning + cache.read +
+//     cache.write, through OCaml int_of_float (63-bit wrap);
+//     tokens <= 0 hides the usage.
+//   - hasCacheSupport: ANY assistant message in the whole
+//     history (boundary/compaction do not scope this check)
+//     reports cache read/write, OR the last assistant's
+//     model prices cache in any cost tier (cache_support
+//     maps "provider/model" to that tier check, first
+//     assoc match wins).
+//   - coldStart = support && promptTokens > 0 &&
+//     cache.read <= 0, promptTokens = input + cache.read +
+//     cache.write each clamped at 0. The cache percent is
+//     present only with support (the sidebar renders the
+//     cold-start row off cold_start with the percent
+//     present, "0"; the footer hides its cache extra on
+//     cold start instead).
+//
+// Modeling surface (disclosed; behavior identical):
+//   - Message dependency: the existing message crate carries
+//     only the Message.json type, not Message.t / tokens /
+//     model_ref, so the shapes this module reads are local
+//     mirrors: CtxuModelRef (id, provider_id, variant),
+//     CtxuTokens (the five float fields), and CtxuMessage
+//     (Assistant{id, model, tokens} / Compaction{id,
+//     completed} / Other{id}). Only the completed-vs-not
+//     distinction of compaction_status is read here, and
+//     every other message variant collapses to Other{id}
+//     (only Message.id is consulted). Fields the module
+//     never reads are not carried. The oracle runs the
+//     verbatim original against the s14pre Message type
+//     stub (real shapes copied from lib/message.ml
+//     @e5af7620).
+//   - Models_catalog dependency: cost_tiers_price_cache
+//     reads only Models_catalog.cost.cache_read/cache_write,
+//     so CtxuCost mirrors that record field for field
+//     (tier_size, input, output, cache_read, cache_write as
+//     f64) instead of importing the models_catalog crate:
+//     that crate's McCost stores bit patterns inside the
+//     full catalog arena, and importing it pulls the whole
+//     json/variant/catalog chain (measured: 1.7M-line SA,
+//     fn-size peak 4998 from an unrelated variant fn) for
+//     one record shape. The oracle uses the s14pre
+//     Models_catalog stub (real cost shape @e5af7620) with
+//     lib/json.ml verbatim for the stub's Json.t fields.
+//   - Tui_util dependency: the tui_util crate is an older
+//     slice without cache_hit_percent, so
+//     ctxu_cache_hit_percent is a local mirror of
+//     Tui_util.cache_hit_percent @e5af7620 (verbatim logic:
+//     clamp at 0 with OCaml max semantics, prompt <= 0 is
+//     None, raw in [99,100) prints %.1f of
+//     floor(raw*10)/10, otherwise string_of_int of
+//     int_of_float(Float.round raw)), built on the tui_util
+//     crate's tu_format_f1 (exact Printf %.1f) and
+//     tu_int_of_float (exact 63-bit int_of_float). The
+//     oracle checks it directly against the s14pre
+//     Tui_util stub, which is cache_hit_percent copied
+//     verbatim from lib/tui_util.ml @e5af7620. Float.round
+//     is exact here: raw >= 0 or NaN, ties go up, NaN/inf
+//     round through int_of_float to 0.
+//   - Optional arguments are explicit: boundary is
+//     Option<Str> (None = no boundary), cache_support is
+//     Vec<CtxuCacheSupport> ([] = the default). Options
+//     stay Option<T>.
+//   - Float record fields are u64 bit patterns
+//     (input_bits etc., the McCost / Message.Float
+//     convention; SLA has no f64 struct fields yet).
+//     Constructors ctxu_tokens / ctxu_cost take f64 values.
+//     f64_to_bits canonicalizes NaN payloads, which no
+//     branch here can observe (every NaN comparison and
+//     sum behaves the same).
+//   - Prefix ctxu_: cu_ is already taken by config_update
+//     (grep checked), so ctxu_ keeps this crate
+//     assemblable with it.
+@import "../../tui_util/src/tui_util.sla"
+
+fn ctxu_lit(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn ctxu_eq(a: Str, b: Str) -> bool {
+    return str_equal(a, b);
+}
+
+// OCaml max 0. x under the polymorphic compare total order:
+// NaN compares above every float, so max 0. nan = nan.
+fn ctxu_max0(x: f64) -> f64 {
+    if x != x { return x; };
+    if x > 0.0 { return x; };
+    return 0.0;
+}
+
+// ---- dependency mirror types ----
+
+struct CtxuModelRef {
+    id: Str,
+    provider_id: Str,
+    variant: Option<Str>,
+}
+
+struct CtxuTokens {
+    input_bits: u64,
+    output_bits: u64,
+    reasoning_bits: u64,
+    cache_read_bits: u64,
+    cache_write_bits: u64,
+}
+
+fn ctxu_tokens(input: f64, output: f64, reasoning: f64,
+        cache_read: f64, cache_write: f64) -> CtxuTokens {
+    return CtxuTokens { input_bits: f64_to_bits(input),
+        output_bits: f64_to_bits(output),
+        reasoning_bits: f64_to_bits(reasoning),
+        cache_read_bits: f64_to_bits(cache_read),
+        cache_write_bits: f64_to_bits(cache_write) };
+}
+
+struct CtxuAssistant {
+    id: Str,
+    model: CtxuModelRef,
+    tokens: Option<CtxuTokens>,
+}
+
+struct CtxuCompaction {
+    id: Str,
+    completed: bool,
+}
+
+struct CtxuOther {
+    id: Str,
+}
+
+enum CtxuMessage {
+    Assistant(CtxuAssistant),
+    Compaction(CtxuCompaction),
+    Other(CtxuOther),
+}
+
+// Models_catalog.cost mirror.
+struct CtxuCost {
+    tier_size: Option<i64>,
+    input_bits: u64,
+    output_bits: u64,
+    cache_read_bits: u64,
+    cache_write_bits: u64,
+}
+
+fn ctxu_cost(tier_size: Option<i64>, input: f64, output: f64,
+        cache_read: f64, cache_write: f64) -> CtxuCost {
+    return CtxuCost { tier_size: tier_size,
+        input_bits: f64_to_bits(input),
+        output_bits: f64_to_bits(output),
+        cache_read_bits: f64_to_bits(cache_read),
+        cache_write_bits: f64_to_bits(cache_write) };
+}
+
+struct CtxuCacheSupport {
+    key: Str,
+    value: bool,
+}
+
+// ---- context_usage types ----
+
+struct CtxuUsage {
+    tokens: i64,
+    model: CtxuModelRef,
+    cached_percent: Option<Str>,
+    cold_start: bool,
+    has_cache_support: bool,
+}
+
+struct CtxuUsageSource {
+    tokens: CtxuTokens,
+    model: CtxuModelRef,
+}
+
+fn ctxu_model_clone(model: &CtxuModelRef) -> CtxuModelRef {
+    return CtxuModelRef { id: model.id,
+        provider_id: model.provider_id, variant: model.variant };
+}
+
+fn ctxu_tokens_clone(tokens: &CtxuTokens) -> CtxuTokens {
+    return CtxuTokens { input_bits: tokens.input_bits,
+        output_bits: tokens.output_bits,
+        reasoning_bits: tokens.reasoning_bits,
+        cache_read_bits: tokens.cache_read_bits,
+        cache_write_bits: tokens.cache_write_bits };
+}
+
+fn ctxu_message_id(message: &CtxuMessage) -> Str {
+    match message {
+        CtxuMessage::Assistant(assistant) => {
+            return assistant.id;
+        },
+        CtxuMessage::Compaction(compaction) => {
+            return compaction.id;
+        },
+        CtxuMessage::Other(other) => { return other.id; },
+    };
+    return str_empty();
+}
+
+// The last assistant carrying tokens strictly after the
+// last completed compaction and strictly before the
+// boundary message; an unknown boundary id yields None.
+fn ctxu_last_assistant_with_usage(boundary: Option<Str>,
+        messages: &Vec<CtxuMessage>)
+    -> Option<CtxuUsageSource> {
+    let boundary_index: i64 = 0 - 1;
+    match boundary {
+        Some(boundary_id) => {
+            let i: i64 = 0;
+            while i < len(messages) && boundary_index < 0 {
+                if ctxu_eq(ctxu_message_id(&messages[i]),
+                        boundary_id) {
+                    boundary_index = i;
+                };
+                i = i + 1;
+            }
+            if boundary_index < 0 { return None; };
+        },
+        None => {},
+    };
+    let end_index: i64 = len(messages);
+    if boundary_index >= 0 { end_index = boundary_index; };
+    let compaction_index: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(messages) {
+        match messages[i] {
+            CtxuMessage::Compaction(compaction) => {
+                if compaction.completed && i < end_index {
+                    compaction_index = i;
+                };
+            },
+            _ => {},
+        };
+        i = i + 1;
+    }
+    let result: Option<CtxuUsageSource> = None;
+    let j: i64 = 0;
+    while j < len(messages) {
+        match messages[j] {
+            CtxuMessage::Assistant(assistant) => {
+                match assistant.tokens {
+                    Some(tokens) => {
+                        if j > compaction_index
+                                && j < end_index {
+                            result = Some(CtxuUsageSource {
+                                tokens: ctxu_tokens_clone(
+                                    &tokens),
+                                model: ctxu_model_clone(
+                                    &assistant.model),
+                            });
+                        };
+                    },
+                    None => {},
+                };
+            },
+            _ => {},
+        };
+        j = j + 1;
+    }
+    return result;
+}
+
+fn ctxu_model_key(model: &CtxuModelRef) -> Str {
+    return str_cat(str_cat(model.provider_id, ctxu_lit("/")),
+        model.id);
+}
+
+// Model cost-tier cache support: any tier prices cache
+// read or write. [costs] is Models_catalog.model_info.cost.
+fn ctxu_cost_tiers_price_cache(costs: &Vec<CtxuCost>) -> bool {
+    let i: i64 = 0;
+    while i < len(costs) {
+        if f64_from_bits(costs[i].cache_read_bits) > 0.0
+                || f64_from_bits(costs[i].cache_write_bits)
+                    > 0.0 {
+            return true;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
+// int_of_float(Float.round raw) for the cache percent:
+// raw is >= 0 or NaN here (clamped read / positive
+// prompt); ties round up, NaN/inf give 0 through
+// int_of_float, exactly as the original.
+fn ctxu_round_int(raw: f64) -> i64 {
+    if raw != raw { return 0; };
+    if raw > 1.7976931348623157e308 { return 0; };
+    if raw < 0.0 {
+        return 0 - ctxu_round_int(0.0 - raw);
+    };
+    let whole: i64 = tu_int_of_float(raw);
+    let frac: f64 = raw - (whole as f64);
+    if frac >= 0.5 { return whole + 1; };
+    return whole;
+}
+
+// Tui_util.cache_hit_percent mirror (see header).
+fn ctxu_cache_hit_percent(input: f64, cache_read: f64,
+        cache_write: f64) -> Option<Str> {
+    let read: f64 = ctxu_max0(cache_read);
+    let write: f64 = ctxu_max0(cache_write);
+    let clamped_input: f64 = ctxu_max0(input);
+    let prompt: f64 = clamped_input + read + write;
+    if prompt <= 0.0 { return None; };
+    let raw: f64 = read / prompt * 100.0;
+    if raw >= 99.0 && raw < 100.0 {
+        // Float.floor (raw *. 10.) /. 10. for raw in
+        // [99, 100): trunc to i64 is floor on this range.
+        let floored: f64 =
+            (tu_int_of_float(raw * 10.0) as f64) / 10.0;
+        return Some(tu_format_f1(floored));
+    };
+    return Some(tu_int_str(ctxu_round_int(raw)));
+}
+
+fn ctxu_of_messages(boundary: Option<Str>,
+        cache_support: &Vec<CtxuCacheSupport>,
+        messages: &Vec<CtxuMessage>) -> Option<CtxuUsage> {
+    match ctxu_last_assistant_with_usage(boundary, messages) {
+        None => { return None; },
+        Some(source) => {
+            let tokens: CtxuTokens = source.tokens;
+            let tok_input: f64 = f64_from_bits(tokens.input_bits);
+            let tok_cache_read: f64 =
+                f64_from_bits(tokens.cache_read_bits);
+            let tok_cache_write: f64 =
+                f64_from_bits(tokens.cache_write_bits);
+            let total: i64 = tu_int_of_float(
+                tok_input + f64_from_bits(tokens.output_bits)
+                    + f64_from_bits(tokens.reasoning_bits)
+                    + tok_cache_read + tok_cache_write);
+            if total <= 0 { return None; };
+            let any_cache: bool = false;
+            let i: i64 = 0;
+            while i < len(messages) {
+                match messages[i] {
+                    CtxuMessage::Assistant(assistant) => {
+                        match assistant.tokens {
+                            Some(usage) => {
+                                if f64_from_bits(
+                                            usage.cache_read_bits)
+                                        > 0.0
+                                        || f64_from_bits(
+                                            usage.cache_write_bits)
+                                            > 0.0 {
+                                    any_cache = true;
+                                };
+                            },
+                            None => {},
+                        };
+                    },
+                    _ => {},
+                };
+                i = i + 1;
+            }
+            let support_value: Option<bool> = None;
+            let k: i64 = 0;
+            let key: Str = ctxu_model_key(&source.model);
+            while k < len(cache_support) {
+                match support_value {
+                    Some(_) => {},
+                    None => {
+                        if ctxu_eq(cache_support[k].key, key) {
+                            support_value =
+                                Some(cache_support[k].value);
+                        };
+                    },
+                };
+                k = k + 1;
+            }
+            let assoc_support: bool = false;
+            match support_value {
+                Some(value) => { assoc_support = value; },
+                None => {},
+            };
+            let has_cache_support: bool =
+                any_cache || assoc_support;
+            let prompt_tokens: f64 = ctxu_max0(tok_input)
+                + ctxu_max0(tok_cache_read)
+                + ctxu_max0(tok_cache_write);
+            let cold_start: bool = has_cache_support
+                && prompt_tokens > 0.0
+                && tok_cache_read <= 0.0;
+            let cached_percent: Option<Str> = None;
+            if has_cache_support {
+                cached_percent = ctxu_cache_hit_percent(
+                    tok_input, tok_cache_read, tok_cache_write);
+            };
+            return Some(CtxuUsage {
+                tokens: total,
+                model: ctxu_model_clone(&source.model),
+                cached_percent: cached_percent,
+                cold_start: cold_start,
+                has_cache_support: has_cache_support,
+            });
+        },
+    };
+    return None;
+}

@@ -1,0 +1,4 @@
+name = "shutdown_deadline"
+deps = ["tui_util"]
+entry = "src/shutdown_deadline.sla"
+oracle = "lib/shutdown_deadline.ml"

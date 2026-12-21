@@ -6378,3 +6378,26 @@ tui_program_status injects the deliver callback as a
 script; clip models the bytes<3 Invalid_argument as a
 {value, raised} pair, disclosed. Local bear-sa 6c6a162;
 bce7ff5 rerun is xiaomao's serial queue call.
+
+AE11-S14-3 checkpoint 2 (6/8): context_usage,
+shutdown_deadline and tui_find landed; job_recovery and
+proxy_flag still follow. Verified whole+object 0 diff vs
+e5af7620 original oracle double-run byte-identical, heap
+1900000000: context_usage 89 lines (fn peak 1986),
+shutdown_deadline 42 (1986), tui_find 59 (2967).
+context_usage mirrors Message/tokens/model_ref and
+Models_catalog.cost locally (message crate is Json-face
+only, tui_util crate slice lacks cache_hit_percent,
+models_catalog import measured 1.7M SA lines with unrelated
+peak 4998); cache_hit_percent is a verbatim-logic local
+mirror over tui_util tu_format_f1/tu_int_of_float, float
+fields as u64 bit patterns. shutdown_deadline mirrors the
+Service shutdown constants locally, injects write/exit/
+pending as an event log (process termination itself not
+modelled), models the countdown thread as armed state plus
+two-phase run, signal install as injected handler table +
+isatty boolean; stdin-only/stdout-only tty combinations
+uncovered, disclosed. tui_find mirrors Message with only
+the fields this module reads and injects the shown
+callback as a script queue with call log. All disclosed in
+crate headers.
