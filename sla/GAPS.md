@@ -6690,3 +6690,22 @@ toolchain paths modernized and
 ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-mcp_resilience-1. mcp_resilience volume convergence (P2 face47)
+
+Next unconverged crate in the face18 re-ranking
+(307914 dump-sa lines; baseline ee9229a).
+Converged by the face4-14 push method: shared
+mr_push_*/h_push_* helpers at 54 push sites (7
+src + 47 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+ee9229a): before 307914 lines / 11078958 B, after
+301631 lines / 10841890 B (-2.0% lines, -2.1%
+bytes). Fn-size over-5000 0 -> 0, peak
+kv_append_entries 4405 (was mcp_decode_saved_tools
+4441). Oracle 106 lines sha 15195597, runner
+double-run byte-identical. JS leg via the crate
+runner: 106 lines, 0 diff, byte-identical to the
+before run. Native leg not run locally (no bear
+SA build); pending xiaomao's serial rerun. WIP,
+not PASS.

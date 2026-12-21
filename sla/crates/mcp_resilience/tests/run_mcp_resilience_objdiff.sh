@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
 # mcp_resilience object-mode differential (AD8): OCaml oracle (run
+# P2 face47 volume convergence: shared mr_push_*/
+# h_push_* helpers at 54 push sites; dump-sa 307914
+# -> 301631 lines (11078958 -> 10841890 B,
+# -2.0%/-2.1%), fn-size over5000 0 -> 0 peak
+# kv_append_entries 4405. Oracle 106 lines sha
+# 15195597 (runner double-run byte-identical); JS
+# leg via this runner 106 lines 0 diff byte-identical
+# to before. Native pending (WIP, not PASS).
 # twice, byte-identical) vs SLA port via dump-sa -> build-js
 # -> node (JS leg) and, unless SKIP_NATIVE=1, dump-sa ->
 # build-asm --object + runtime -> ld -> run (native leg,

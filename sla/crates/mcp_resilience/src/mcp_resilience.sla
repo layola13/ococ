@@ -31,6 +31,14 @@
 @import "../../shared_cache/src/sha256_util.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 
+// P2 face47: shared push helpers (volume convergence).
+fn mr_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn mr_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn mr_push_skillfile(v: &Vec<McpSkillFile>, x: McpSkillFile) { v.push(x); }
+fn mr_push_tool(v: &Vec<McpTool>, x: McpTool) { v.push(x); }
+fn mr_push_skill(v: &Vec<McpSkill>, x: McpSkill) { v.push(x); }
+
+
 // ---- Mcp dependency mirrors (lib/mcp.ml surfaces used here)
 
 // Mcp.tool mirror. Schema/annotations/meta JsonT values are
@@ -327,7 +335,7 @@ fn mcp_non_empty(o: Option<Vec<McpStrPair>>) -> JsonT {
                 let fields: Vec<JsonTField> = Vec::new();
                 let i: i64 = 0;
                 while i < len(pairs) {
-                    fields.push(JsonTField { key: pairs[i].key, value: JsonT::JString(pairs[i].value) });
+                    mr_push_jsontfield(&fields, JsonTField { key: pairs[i].key, value: JsonT::JString(pairs[i].value) });
                     i = i + 1;
                 }
                 out = JsonT::JObject(fields);
@@ -346,17 +354,17 @@ fn mcp_field(key: string, value: JsonT) -> JsonTField {
 // recursive deep copy (GAPS.md G9), so bulk field assembly
 // chains these instead of pushing inline.
 fn mcp_push_field(fields: Vec<JsonTField>, key: string, value: JsonT) -> Vec<JsonTField> {
-    fields.push(mcp_field(key, value));
+    mr_push_jsontfield(&fields, mcp_field(key, value));
     return fields;
 }
 
 fn mcp_push_field_str(fields: Vec<JsonTField>, key: Str, value: JsonT) -> Vec<JsonTField> {
-    fields.push(JsonTField { key: key, value: value });
+    mr_push_jsontfield(&fields, JsonTField { key: key, value: value });
     return fields;
 }
 
 fn mcp_push_json(items: Vec<JsonT>, value: JsonT) -> Vec<JsonT> {
-    items.push(value);
+    mr_push_jsont(&items, value);
     return items;
 }
 
@@ -760,7 +768,7 @@ fn mcp_decode_skill_files(items: Vec<JsonT>) -> Option<Vec<McpSkillFile>> {
             JsonT::JObject(file) => {
                 let fs: Vec<JsonTField> = file;
                 match mcp_decode_skill_file(&fs) {
-                    Some(entry) => { files.push(entry); },
+                    Some(entry) => { mr_push_skillfile(&files, entry); },
                     None => { bad = true; }
                 }
             },
@@ -903,7 +911,7 @@ fn mcp_decode_saved_tools(server: Str, fields: &Vec<JsonTField>) -> Option<McpRe
                     let i: i64 = 0;
                     while i < len(items) {
                         match mcp_tool_of_json(server, &items[i]) {
-                            Some(tool) => { tools.push(tool); },
+                            Some(tool) => { mr_push_tool(&tools, tool); },
                             None => { bad = true; }
                         }
                         i = i + 1;
@@ -917,7 +925,7 @@ fn mcp_decode_saved_tools(server: Str, fields: &Vec<JsonTField>) -> Option<McpRe
                                         let j: i64 = 0;
                                         while j < len(entries) {
                                             match mcp_decode_skill(entries[j]) {
-                                                Some(skill) => { skills.push(skill); },
+                                                Some(skill) => { mr_push_skill(&skills, skill); },
                                                 None => { skills = skills; }
                                             }
                                             j = j + 1;
