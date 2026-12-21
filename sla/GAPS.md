@@ -6123,3 +6123,32 @@ Queued/large/host-surface crates beyond this group remain
 for later AE11 sections. Local bear-sa is 6c6a162; bce7ff5
 full-differential rerun is xiaomao's queue call (S10 queues
 after S9).
+
+## AE11-S11. Assembly link smoke covers S10 + 7 layer-2 crates only (layer2-foundation-11)
+
+ae11_s11.toml + ae11_s11_link_smoke.py assemble the 63 S10 crates
+plus deps, background_jobs, tui_slot, tui_keybind, protocol,
+oauth_refresh, x25519 (70 crates, 77 files with transitive
+imports) into one program and link whole+object native, 71
+expected lines 0 diff; merged fn-size peak 4896
+(media_limit_wire__mlw_append_note_rest, unchanged from S10)
+under the 5000 error threshold, no limit raise. Whole/object
+runs patch SA_HEAP_BYTES to 1900000000 in the generated
+assembly (xiaomao 76927 caliber). Correction to the 76917
+proposal: tui_keybind and oauth_refresh @import the json
+crate, so json.sla joins the transitive file closure (77th
+file, source unmodified; json is not a listed crate and
+json.sla itself is untouched). That closure makes assemble.py
+take ~7 minutes locally, so the smoke script's assemble step
+timeout is 900s (was the 300s default). handoff_signal and
+oauth_refresh duplicate extern sa_time_unix_ms lines are
+dropped at assembly time as in S7-S10 (crate sources
+unmodified). Host surfaces of the new crates (deps tool
+probing/install, background job threads/polling, tui slot UI,
+keybind config IO, protocol server dispatch, oauth token
+endpoint/lock files, x25519 key generation) are exercised
+only through their pure/modelled cores in the smoke main.
+Queued/large/host-surface crates beyond this group remain
+for later AE11 sections. Local bear-sa is 6c6a162; bce7ff5
+full-differential rerun is xiaomao's queue call (S11 queues
+after S10).
