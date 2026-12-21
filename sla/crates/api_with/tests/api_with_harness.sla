@@ -195,22 +195,22 @@ fn h_jf(k: string, v: JsonT) -> JsonTField {
 
 fn h_jobj1(a: JsonTField) -> JsonT {
     let f: Vec<JsonTField> = Vec::new();
-    f = aw_push_field(f, a);
+    aw_push_field(&f, a);
     return JsonT::JObject(f);
 }
 
 fn h_jobj2(a: JsonTField, b: JsonTField) -> JsonT {
     let f: Vec<JsonTField> = Vec::new();
-    f = aw_push_field(f, a);
-    f = aw_push_field(f, b);
+    aw_push_field(&f, a);
+    aw_push_field(&f, b);
     return JsonT::JObject(f);
 }
 
 fn h_jobj3(a: JsonTField, b: JsonTField, c: JsonTField) -> JsonT {
     let f: Vec<JsonTField> = Vec::new();
-    f = aw_push_field(f, a);
-    f = aw_push_field(f, b);
-    f = aw_push_field(f, c);
+    aw_push_field(&f, a);
+    aw_push_field(&f, b);
+    aw_push_field(&f, c);
     return JsonT::JObject(f);
 }
 
@@ -221,8 +221,8 @@ fn h_jobj0() -> JsonT {
 
 fn h_jarr2(a: JsonT, b: JsonT) -> JsonT {
     let v: Vec<JsonT> = Vec::new();
-    v = aw_push_json(v, a);
-    v = aw_push_json(v, b);
+    aw_push_json(&v, a);
+    aw_push_json(&v, b);
     return JsonT::JArray(v);
 }
 
@@ -236,55 +236,52 @@ fn h_opair(k: string, v: Option<Str>) -> AwOptPair {
 
 fn h_pairs2(a: AwPair, b: AwPair) -> Vec<AwPair> {
     let v: Vec<AwPair> = Vec::new();
-    v = aw_push_pair(v, a);
-    v = aw_push_pair(v, b);
+    aw_push_pair(&v, a);
+    aw_push_pair(&v, b);
     return v;
 }
 
 fn h_pairs1(a: AwPair) -> Vec<AwPair> {
     let v: Vec<AwPair> = Vec::new();
-    v = aw_push_pair(v, a);
+    aw_push_pair(&v, a);
     return v;
 }
 
 fn h_opairs2(a: AwOptPair, b: AwOptPair) -> Vec<AwOptPair> {
     let v: Vec<AwOptPair> = Vec::new();
-    v = aw_push_opair(v, a);
-    v = aw_push_opair(v, b);
+    aw_push_opair(&v, a);
+    aw_push_opair(&v, b);
     return v;
 }
 
 fn h_opairs3(a: AwOptPair, b: AwOptPair, c: AwOptPair) -> Vec<AwOptPair> {
     let v: Vec<AwOptPair> = Vec::new();
-    v = aw_push_opair(v, a);
-    v = aw_push_opair(v, b);
-    v = aw_push_opair(v, c);
+    aw_push_opair(&v, a);
+    aw_push_opair(&v, b);
+    aw_push_opair(&v, c);
     return v;
 }
 
-fn aw_push_opair(v: Vec<AwOptPair>, item: AwOptPair) -> Vec<AwOptPair> {
-    v.push(item);
-    return v;
-}
+fn aw_push_opair(v: &Vec<AwOptPair>, item: AwOptPair) { v.push(item); }
 
 fn opts1(a: Option<JsonT>) -> Vec<Option<JsonT>> {
     let v: Vec<Option<JsonT>> = Vec::new();
-    v = aw_push_opt_json(v, a);
+    aw_push_opt_json(&v, a);
     return v;
 }
 
 fn opts2(a: Option<JsonT>, b: Option<JsonT>) -> Vec<Option<JsonT>> {
     let v: Vec<Option<JsonT>> = Vec::new();
-    v = aw_push_opt_json(v, a);
-    v = aw_push_opt_json(v, b);
+    aw_push_opt_json(&v, a);
+    aw_push_opt_json(&v, b);
     return v;
 }
 
 fn opts3(a: Option<JsonT>, b: Option<JsonT>, c: Option<JsonT>) -> Vec<Option<JsonT>> {
     let v: Vec<Option<JsonT>> = Vec::new();
-    v = aw_push_opt_json(v, a);
-    v = aw_push_opt_json(v, b);
-    v = aw_push_opt_json(v, c);
+    aw_push_opt_json(&v, a);
+    aw_push_opt_json(&v, b);
+    aw_push_opt_json(&v, c);
     return v;
 }
 
@@ -330,22 +327,22 @@ fn tns(name: string, tools: Vec<ToolEntry>) -> ToolEntry {
 
 fn entries1(a: ToolEntry) -> Vec<ToolEntry> {
     let v: Vec<ToolEntry> = Vec::new();
-    v = aw_push_entry(v, a);
+    aw_push_entry(&v, a);
     return v;
 }
 
 fn entries2(a: ToolEntry, b: ToolEntry) -> Vec<ToolEntry> {
     let v: Vec<ToolEntry> = Vec::new();
-    v = aw_push_entry(v, a);
-    v = aw_push_entry(v, b);
+    aw_push_entry(&v, a);
+    aw_push_entry(&v, b);
     return v;
 }
 
 fn entries3(a: ToolEntry, b: ToolEntry, c: ToolEntry) -> Vec<ToolEntry> {
     let v: Vec<ToolEntry> = Vec::new();
-    v = aw_push_entry(v, a);
-    v = aw_push_entry(v, b);
-    v = aw_push_entry(v, c);
+    aw_push_entry(&v, a);
+    aw_push_entry(&v, b);
+    aw_push_entry(&v, c);
     return v;
 }
 
@@ -542,7 +539,7 @@ fn tools_msg(add: Vec<ToolEntry>, remove: Vec<Str>, parts: Vec<AwPart>) -> AwMes
 
 fn strs1(a: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v = aw_push_str(v, hS(a));
+    aw_push_str(&v, hS(a));
     return v;
 }
 
@@ -804,9 +801,9 @@ fn sc_keys() {
     h_kv("key5", canon_key_result(aw_resolve_api_key(env, AwAuthSource::AwKeySource(hS("")), None)));
     h_kv("key6", canon_key_result(aw_resolve_api_key(env, AwAuthSource::AwKeySource(hS("<redacted>")), None)));
     let vars: Vec<Str> = Vec::new();
-    vars = aw_push_str(vars, hS("K1"));
-    vars = aw_push_str(vars, hS("K2"));
-    vars = aw_push_str(vars, hS("K3"));
+    aw_push_str(&vars, hS("K1"));
+    aw_push_str(&vars, hS("K2"));
+    aw_push_str(&vars, hS("K3"));
     h_kv("key7", canon_key_result(aw_resolve_api_key(env, AwAuthSource::AwEnvSource(vars), None)));
     h_kv("key8", canon_key_result(aw_resolve_api_key(env, AwAuthSource::AwEnvSource(strs0()), None)));
     h_kv("key9", canon_key_result(aw_resolve_api_key(env, AwAuthSource::AwKeylessSource, None)));
@@ -821,8 +818,8 @@ fn sc_escape() {
     h_kv("esc2", h_esc(aw_escape_system_update(hS(""))));
     h_kv("esc3", h_esc(aw_wrap_system_update(strs0())));
     let texts: Vec<Str> = Vec::new();
-    texts = aw_push_str(texts, hS("one"));
-    texts = aw_push_str(texts, hS("two <x>"));
+    aw_push_str(&texts, hS("one"));
+    aw_push_str(&texts, hS("two <x>"));
     h_kv("esc4", h_esc(aw_wrap_system_update(texts)));
 }
 

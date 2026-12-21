@@ -258,30 +258,15 @@ fn aw_str_eq(a: Str, b: Str) -> bool {
     return str_equal(a, b);
 }
 
-fn aw_push_pair(v: Vec<AwPair>, item: AwPair) -> Vec<AwPair> {
-    v.push(item);
-    return v;
-}
+fn aw_push_pair(v: &Vec<AwPair>, item: AwPair) { v.push(item); }
 
-fn aw_push_field(v: Vec<JsonTField>, item: JsonTField) -> Vec<JsonTField> {
-    v.push(item);
-    return v;
-}
+fn aw_push_field(v: &Vec<JsonTField>, item: JsonTField) { v.push(item); }
 
-fn aw_push_json(v: Vec<JsonT>, item: JsonT) -> Vec<JsonT> {
-    v.push(item);
-    return v;
-}
+fn aw_push_json(v: &Vec<JsonT>, item: JsonT) { v.push(item); }
 
-fn aw_push_str(v: Vec<Str>, item: Str) -> Vec<Str> {
-    v.push(item);
-    return v;
-}
+fn aw_push_str(v: &Vec<Str>, item: Str) { v.push(item); }
 
-fn aw_push_opt_json(v: Vec<Option<JsonT>>, item: Option<JsonT>) -> Vec<Option<JsonT>> {
-    v.push(item);
-    return v;
-}
+fn aw_push_opt_json(v: &Vec<Option<JsonT>>, item: Option<JsonT>) { v.push(item); }
 
 fn aw_str_mem(name: Str, names: &Vec<Str>) -> bool {
     let i: i64 = 0;
@@ -301,7 +286,7 @@ fn aw_remove_assoc_pairs(pairs: Vec<AwPair>, key: Str) -> Vec<AwPair> {
         if !dropped && aw_str_eq(pairs[i].key, key) {
             dropped = true;
         } else {
-            out = aw_push_pair(out, pairs[i]);
+            aw_push_pair(&out, pairs[i]);
         };
         i = i + 1;
     }
@@ -316,7 +301,7 @@ fn aw_remove_assoc_fields(fields: Vec<JsonTField>, key: Str) -> Vec<JsonTField> 
         if !dropped && aw_str_eq(fields[i].key, key) {
             dropped = true;
         } else {
-            out = aw_push_field(out, fields[i]);
+            aw_push_field(&out, fields[i]);
         };
         i = i + 1;
     }
@@ -338,7 +323,7 @@ fn aw_rev_pairs(pairs: Vec<AwPair>) -> Vec<AwPair> {
     let out: Vec<AwPair> = Vec::new();
     let i: i64 = len(pairs) - 1;
     while i >= 0 {
-        out = aw_push_pair(out, pairs[i]);
+        aw_push_pair(&out, pairs[i]);
         i = i - 1;
     }
     return out;
@@ -348,7 +333,7 @@ fn aw_rev_fields(fields: Vec<JsonTField>) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     let i: i64 = len(fields) - 1;
     while i >= 0 {
-        out = aw_push_field(out, fields[i]);
+        aw_push_field(&out, fields[i]);
         i = i - 1;
     }
     return out;
@@ -356,10 +341,10 @@ fn aw_rev_fields(fields: Vec<JsonTField>) -> Vec<JsonTField> {
 
 fn aw_prepend_pair(item: AwPair, rest: Vec<AwPair>) -> Vec<AwPair> {
     let out: Vec<AwPair> = Vec::new();
-    out = aw_push_pair(out, item);
+    aw_push_pair(&out, item);
     let i: i64 = 0;
     while i < len(rest) {
-        out = aw_push_pair(out, rest[i]);
+        aw_push_pair(&out, rest[i]);
         i = i + 1;
     }
     return out;
@@ -367,10 +352,10 @@ fn aw_prepend_pair(item: AwPair, rest: Vec<AwPair>) -> Vec<AwPair> {
 
 fn aw_prepend_field(item: JsonTField, rest: Vec<JsonTField>) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
-    out = aw_push_field(out, item);
+    aw_push_field(&out, item);
     let i: i64 = 0;
     while i < len(rest) {
-        out = aw_push_field(out, rest[i]);
+        aw_push_field(&out, rest[i]);
         i = i + 1;
     }
     return out;
@@ -381,7 +366,7 @@ fn aw_defined(pairs: Vec<AwOptPair>) -> Vec<AwPair> {
     let i: i64 = 0;
     while i < len(pairs) {
         match pairs[i].value {
-            Some(v) => { out = aw_push_pair(out, AwPair { key: pairs[i].key, value: v }); },
+            Some(v) => { aw_push_pair(&out, AwPair { key: pairs[i].key, value: v }); },
             None => {}
         };
         i = i + 1;
@@ -429,7 +414,7 @@ fn aw_clone_fields(fields: &Vec<JsonTField>) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        out = aw_push_field(out, fields[i]);
+        aw_push_field(&out, fields[i]);
         i = i + 1;
     }
     return out;
@@ -439,7 +424,7 @@ fn aw_clone_strs(v: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(v) {
-        out = aw_push_str(out, v[i]);
+        aw_push_str(&out, v[i]);
         i = i + 1;
     }
     return out;
@@ -449,7 +434,7 @@ fn aw_clone_pairs(v: &Vec<AwPair>) -> Vec<AwPair> {
     let out: Vec<AwPair> = Vec::new();
     let i: i64 = 0;
     while i < len(v) {
-        out = aw_push_pair(out, v[i]);
+        aw_push_pair(&out, v[i]);
         i = i + 1;
     }
     return out;
@@ -503,7 +488,7 @@ fn aw_merge_capabilities(layers: Vec<Option<JsonT>>) -> Option<JsonT> {
     let i: i64 = 0;
     while i < len(layers) {
         match layers[i] {
-            Some(j) => { defined = aw_push_json(defined, j); },
+            Some(j) => { aw_push_json(&defined, j); },
             None => {}
         };
         i = i + 1;
@@ -525,7 +510,7 @@ fn aw_defined_json(items: Vec<Option<JsonT>>) -> Vec<JsonT> {
     let i: i64 = 0;
     while i < len(items) {
         match items[i] {
-            Some(j) => { defined = aw_push_json(defined, j); },
+            Some(j) => { aw_push_json(&defined, j); },
             None => {}
         };
         i = i + 1;
@@ -543,8 +528,8 @@ fn aw_mjr_entry(fields: Vec<JsonTField>, entry: JsonTField) -> Vec<JsonTField> {
     };
     if deep {
         let pair: Vec<Option<JsonT>> = Vec::new();
-        pair = aw_push_opt_json(pair, existing);
-        pair = aw_push_opt_json(pair, Some(value));
+        aw_push_opt_json(&pair, existing);
+        aw_push_opt_json(&pair, Some(value));
         let merged: Option<JsonT> = aw_merge_json_records(pair);
         let mval: JsonT = match merged {
             Some(m) => { m },
@@ -588,7 +573,7 @@ fn aw_merge_request_options(items: Vec<Option<JsonT>>) -> Option<JsonT> {
     let i: i64 = 0;
     while i < len(items) {
         match items[i] {
-            Some(j) => { defined = aw_push_json(defined, j); },
+            Some(j) => { aw_push_json(&defined, j); },
             None => {}
         };
         i = i + 1;
@@ -597,7 +582,7 @@ fn aw_merge_request_options(items: Vec<Option<JsonT>>) -> Option<JsonT> {
     let k: i64 = 0;
     while k < len(defined) {
         let item_fields: Vec<JsonTField> = aw_obj_fields(&defined[k]);
-        native_items = aw_push_opt_json(native_items, aw_assoc_opt(&item_fields, aw_lit("native")));
+        aw_push_opt_json(&native_items, aw_assoc_opt(&item_fields, aw_lit("native")));
         k = k + 1;
     }
     let native: Option<JsonT> = aw_merge_native_options(native_items);
@@ -616,7 +601,7 @@ fn aw_merge_request_options(items: Vec<Option<JsonT>>) -> Option<JsonT> {
     }
     let merged: Vec<JsonTField> = aw_rev_fields(acc);
     match native {
-        Some(n) => { merged = aw_push_field(merged, JsonTField { key: aw_lit("native"), value: n }); },
+        Some(n) => { aw_push_field(&merged, JsonTField { key: aw_lit("native"), value: n }); },
         None => {}
     };
     if len(merged) == 0 { return None; };
@@ -649,8 +634,8 @@ fn aw_merge_compatibility(base: Option<JsonT>, next: Option<JsonT>) -> Option<Js
 // 2 compatibility.
 fn aw_opts2(base: Option<JsonT>, next: Option<JsonT>) -> Vec<Option<JsonT>> {
     let items: Vec<Option<JsonT>> = Vec::new();
-    items = aw_push_opt_json(items, base);
-    items = aw_push_opt_json(items, next);
+    aw_push_opt_json(&items, base);
+    aw_push_opt_json(&items, next);
     return items;
 }
 
@@ -703,7 +688,7 @@ fn aw_by_model_keys(value: &AwByModel) -> Vec<Str> {
     if value.is_table {
         let i: i64 = 0;
         while i < len(value.entries) {
-            out = aw_push_str(out, value.entries[i].model_id);
+            aw_push_str(&out, value.entries[i].model_id);
             i = i + 1;
         }
     };
@@ -728,7 +713,7 @@ fn aw_merge_by_model(mode: i64, base: Option<AwByModel>, next: Option<AwByModel>
                     let i: i64 = 0;
                     while i < len(nkeys) {
                         if !aw_str_mem(nkeys[i], &keys) {
-                            keys = aw_push_str(keys, nkeys[i]);
+                            aw_push_str(&keys, nkeys[i]);
                         };
                         i = i + 1;
                     }
@@ -765,7 +750,7 @@ fn aw_jsong_arr_to_t(items: &Vec<JsonG>) -> Vec<JsonT> {
     let out: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        out = aw_push_json(out, aw_jsong_to_t(&items[i]));
+        aw_push_json(&out, aw_jsong_to_t(&items[i]));
         i = i + 1;
     }
     return out;
@@ -775,7 +760,7 @@ fn aw_jsong_obj_to_t(fields: &Vec<JsonGField>) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        out = aw_push_field(out, JsonTField { key: fields[i].key, value: aw_jsong_to_t(&fields[i].value) });
+        aw_push_field(&out, JsonTField { key: fields[i].key, value: aw_jsong_to_t(&fields[i].value) });
         i = i + 1;
     }
     return out;
@@ -814,11 +799,11 @@ fn aw_t_obj_to_jsong(fields: &Vec<JsonTField>) -> Vec<JsonGField> {
 
 fn aw_entry_to_t(e: &ToolEntry) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields = aw_push_field(fields, JsonTField { key: aw_lit("ns"), value: JsonT::JBool(e.is_ns) });
-    fields = aw_push_field(fields, JsonTField { key: aw_lit("name"), value: JsonT::JString(e.name) });
-    fields = aw_push_field(fields, JsonTField { key: aw_lit("desc"), value: JsonT::JString(e.description) });
-    fields = aw_push_field(fields, JsonTField { key: aw_lit("schema"), value: aw_jsong_to_t(&e.schema) });
-    fields = aw_push_field(fields, JsonTField { key: aw_lit("tools"), value: JsonT::JArray(aw_entries_to_t(&e.tools)) });
+    aw_push_field(&fields, JsonTField { key: aw_lit("ns"), value: JsonT::JBool(e.is_ns) });
+    aw_push_field(&fields, JsonTField { key: aw_lit("name"), value: JsonT::JString(e.name) });
+    aw_push_field(&fields, JsonTField { key: aw_lit("desc"), value: JsonT::JString(e.description) });
+    aw_push_field(&fields, JsonTField { key: aw_lit("schema"), value: aw_jsong_to_t(&e.schema) });
+    aw_push_field(&fields, JsonTField { key: aw_lit("tools"), value: JsonT::JArray(aw_entries_to_t(&e.tools)) });
     return JsonT::JObject(fields);
 }
 
@@ -826,7 +811,7 @@ fn aw_entries_to_t(entries: &Vec<ToolEntry>) -> Vec<JsonT> {
     let out: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
-        out = aw_push_json(out, aw_entry_to_t(&entries[i]));
+        aw_push_json(&out, aw_entry_to_t(&entries[i]));
         i = i + 1;
     }
     return out;
@@ -841,7 +826,7 @@ fn aw_entries_encode(entries: &Vec<ToolEntry>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
-        out = aw_push_str(out, aw_entry_encode(&entries[i]));
+        aw_push_str(&out, aw_entry_encode(&entries[i]));
         i = i + 1;
     }
     return out;
@@ -899,7 +884,7 @@ fn aw_entries_from_t(j: &JsonT) -> Vec<ToolEntry> {
         JsonT::JArray(items) => {
             let i: i64 = 0;
             while i < len(items) {
-                out = aw_push_entry(out, aw_entry_from_t(&items[i]));
+                aw_push_entry(&out, aw_entry_from_t(&items[i]));
                 i = i + 1;
             }
         },
@@ -919,22 +904,19 @@ fn aw_entries_decode(texts: &Vec<Str>) -> Vec<ToolEntry> {
     let out: Vec<ToolEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(texts) {
-        out = aw_push_entry(out, aw_entry_decode(texts[i]));
+        aw_push_entry(&out, aw_entry_decode(texts[i]));
         i = i + 1;
     }
     return out;
 }
 
-fn aw_push_entry(v: Vec<ToolEntry>, item: ToolEntry) -> Vec<ToolEntry> {
-    v.push(item);
-    return v;
-}
+fn aw_push_entry(v: &Vec<ToolEntry>, item: ToolEntry) { v.push(item); }
 
 fn aw_clone_entries(entries: &Vec<ToolEntry>) -> Vec<ToolEntry> {
     let out: Vec<ToolEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
-        out = aw_push_entry(out, entries[i]);
+        aw_push_entry(&out, entries[i]);
         i = i + 1;
     }
     return out;
@@ -944,7 +926,7 @@ fn aw_entry_names(entries: &Vec<ToolEntry>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
-        out = aw_push_str(out, tool_entry_name(entries[i]));
+        aw_push_str(&out, tool_entry_name(entries[i]));
         i = i + 1;
     }
     return out;
@@ -964,7 +946,7 @@ fn aw_flat_names_into(entries: &Vec<ToolEntry>, prefix: Str, out: Vec<Str>) -> V
         if e.is_ns {
             out = aw_flat_names_into(&e.tools, joined, out);
         } else {
-            out = aw_push_str(out, joined);
+            aw_push_str(&out, joined);
         };
         i = i + 1;
     }
@@ -1036,7 +1018,7 @@ fn aw_plan_removed(tools: &Vec<ToolEntry>, change: &AwToolChanges, added: &Vec<S
     while ti < len(tools) {
         let nm: Str = tool_entry_name(tools[ti]);
         if aw_str_mem(nm, &change.remove) && !aw_str_mem(nm, added) {
-            removed = aw_push_entry(removed, tools[ti]);
+            aw_push_entry(&removed, tools[ti]);
         };
         ti = ti + 1;
     }
@@ -1046,14 +1028,14 @@ fn aw_plan_removed(tools: &Vec<ToolEntry>, change: &AwToolChanges, added: &Vec<S
 fn aw_plan_kinds(removed_nonempty: bool, withdrawn: bool, added: &Vec<Str>, declared: &Vec<Str>) -> Vec<Str> {
     let kinds: Vec<Str> = Vec::new();
     if removed_nonempty || withdrawn {
-        kinds = aw_push_str(kinds, aw_lit("remove"));
+        aw_push_str(&kinds, aw_lit("remove"));
     };
     let ai: i64 = 0;
     while ai < len(added) {
         if aw_str_mem(added[ai], declared) {
-            kinds = aw_push_str(kinds, aw_lit("replace"));
+            aw_push_str(&kinds, aw_lit("replace"));
         } else {
-            kinds = aw_push_str(kinds, aw_lit("add"));
+            aw_push_str(&kinds, aw_lit("add"));
         };
         ai = ai + 1;
     }
@@ -1120,7 +1102,7 @@ fn aw_plan_record(state: AwPlanState, index: i64, native: bool, next_tools: Vec<
     state.tools = next_tools;
     let dj: i64 = 0;
     while dj < len(added) {
-        state.declared = aw_push_str(state.declared, added[dj]);
+        aw_push_str(&state.declared, added[dj]);
         dj = dj + 1;
     }
     return state;
@@ -1581,7 +1563,7 @@ fn aw_normalize_tools(flat: &AwRequest) -> Vec<ToolEntry> {
     let tools: Vec<ToolEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(defs) {
-        tools = aw_push_entry(tools, ToolEntry {
+        aw_push_entry(&tools, ToolEntry {
             is_ns: false,
             name: defs[i].name,
             description: defs[i].description,
@@ -1601,7 +1583,7 @@ fn aw_normalize_message(msg: AwMessage) -> AwMessage {
     let pi: i64 = 0;
     while pi < len(msg.content) {
         match msg.content[pi] {
-            AwPart::AwText(t) => { texts = aw_push_str(texts, t); },
+            AwPart::AwText(t) => { aw_push_str(&texts, t); },
             _ => {}
         };
         pi = pi + 1;
@@ -1716,12 +1698,12 @@ fn aw_compile_body(req: &AwRequest) -> JsonT {
     let i: i64 = 0;
     while i < len(req.messages) {
         let fields: Vec<JsonTField> = Vec::new();
-        fields = aw_push_field(fields, JsonTField { key: aw_lit("role"), value: JsonT::JString(req.messages[i].role) });
-        msgs = aw_push_json(msgs, JsonT::JObject(fields));
+        aw_push_field(&fields, JsonTField { key: aw_lit("role"), value: JsonT::JString(req.messages[i].role) });
+        aw_push_json(&msgs, JsonT::JObject(fields));
         i = i + 1;
     }
     let body_fields: Vec<JsonTField> = Vec::new();
-    body_fields = aw_push_field(body_fields, JsonTField { key: aw_lit("messages"), value: JsonT::JArray(msgs) });
+    aw_push_field(&body_fields, JsonTField { key: aw_lit("messages"), value: JsonT::JArray(msgs) });
     return JsonT::JObject(body_fields);
 }
 

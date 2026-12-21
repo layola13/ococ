@@ -6347,3 +6347,27 @@ toolchain paths/OCAMLLIB modernized and
 ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-api_with-1. api_with volume convergence (P2 face31)
+
+Next unconverged crate in the face18 re-ranking
+(477430 dump-sa lines; baseline cecd6eb). The
+volume was the Vec-by-value aw_push_* helpers
+(pair/field/json/str/opt_json/entry/opair), each
+call copying the whole Vec. Converted all 7
+helpers to &Vec in place (84 call sites). A
+direct-push helper pass over the remaining 48
+.push sites was measured and reverted: helper
+overhead exceeded the saving (+569 lines).
+Volume A/B (whole unit dump-sa, paired baseline
+cecd6eb): before 477430 lines / 17401268 B, after
+446694 lines / 16253845 B (-6.4% lines, -6.6%
+bytes). Fn-size over-5000 0 -> 0, peak
+tool_push_entry 4831 (was entries3 4897). Oracle
+87 lines sha 9d7adda4, double-run identical. JS
+node --jitless at --fn-size-error 5000: 87/87, 0
+diff vs oracle, byte-identical to the before run.
+Runner toolchain paths modernized and
+ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.
