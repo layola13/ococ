@@ -150,4 +150,5 @@ members = [
     "responses_ws",
     "server_media",
     "tui_data",
+    "mini_live",
 ]
