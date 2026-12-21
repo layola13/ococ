@@ -115,10 +115,17 @@ struct SqModelRef {
 }
 
 // kind: 0 text, 1 reasoning, 2 compaction, 3 tool.
+// native holds canonical JSON object text (Option<Str>);
+// the only observation is re-serialization in
+// sq_part_to_json, byte-identical. This keeps the SqPart /
+// SqMessage / SqSession deep-copy expansion within the
+// fn-size guard (AD8 split round; see GAPS
+// AD8-sqlite_store-1). Same for SqMessage metadata/files/
+// fields and SqCredValue metadata below.
 struct SqPart {
     kind: i64,
     text: Str,
-    native: Option<Vec<SqMsgField>>,
+    native: Option<Str>,
     time_created: Option<i64>,
     time_completed: Option<i64>,
     provider: Str,
@@ -142,14 +149,14 @@ struct SqMessage {
     type_name: Str,
     time_created: i64,
     uid: i64,
-    metadata: Option<Vec<SqMsgField>>,
+    metadata: Option<Str>,
     refs: Vec<SqRef>,
     text: Str,
-    files: Option<Vec<SqMsgJson>>,
+    files: Option<Str>,
     agent: Str,
     model: SqModelRef,
     content: Vec<SqPart>,
-    fields: Vec<SqMsgField>,
+    fields: Str,
 }
 
 struct SqFork {
@@ -248,7 +255,7 @@ struct SqCredValue {
     refresh: Str,
     access: Str,
     expires: i64,
-    metadata: Option<Vec<JsonTField>>,
+    metadata: Option<Str>,
 }
 
 struct SqCredential {
@@ -2038,6 +2045,13 @@ fn sq_msg_json_to_string(v: SqMsgJson) -> Str {
     return str_from_vec(sq_msg_json_write(Vec::new(), v));
 }
 
+// Canonical JSON text (SqPart.native / SqMessage.metadata
+// / files / fields) back to a value for re-serialization.
+fn sq_msg_json_of_text(text: Str) -> SqMsgJson {
+    let parsed: SqMsgJsonRes = sq_msg_json_of_string(text);
+    return parsed.value;
+}
+
 fn sq_msg_json_number(raw: Str) -> SqMsgJson {
     let as_int: Option<i64> = sq_int_of_string_opt(raw);
     return match as_int {
@@ -2261,7 +2275,8 @@ fn sq_part_to_json(part: SqPart) -> SqMsgJson {
         fields.push(sq_msg_field("text", SqMsgJson::SqJString(part.text)));
         match part.native {
             Some(native) => {
-                fields.push(sq_msg_field("native", SqMsgJson::SqJObject(native)));
+                fields.push(sq_msg_field("native",
+                    sq_msg_json_of_text(native)));
             },
             None => {}
         };
@@ -2291,32 +2306,47 @@ fn sq_part_to_json_x1_b1(part: &SqPart, fields: &Vec<SqMsgField>) -> Option<SqMs
     fields.push(sq_msg_field("text", SqMsgJson::SqJString(part.text)));
     match part.native {
         Some(native) => {
-            fields.push(sq_msg_field("native", SqMsgJson::SqJObject(native)));
+            fields.push(sq_msg_field("native",
+                sq_msg_json_of_text(native)));
         },
         None => {}
     };
+    return sq_part_to_json_x1_b1_x1(part, fields);
+}
+
+fn sq_part_to_json_x1_b1_x1(part: &SqPart, fields: &Vec<SqMsgField>) -> Option<SqMsgJson> {
     let has_time: bool = false;
     match part.time_created { Some(_) => { has_time = true; }, None => {} };
     match part.time_completed { Some(_) => { has_time = true; }, None => {} };
     if has_time {
-        let time_fields: Vec<SqMsgField> = Vec::new();
-        match part.time_created {
-            Some(v) => {
-                time_fields.push(sq_msg_field("created", SqMsgJson::SqJInt(v)));
-            },
-            None => {}
-        };
-        match part.time_completed {
-            Some(v) => {
-                time_fields.push(sq_msg_field("completed", SqMsgJson::SqJInt(v)));
-            },
-            None => {}
-        };
-        fields.push(sq_msg_field("time", SqMsgJson::SqJObject(time_fields)));
+        sq_part_to_json_x1_b1_b1(part, fields);
     };
+    return sq_part_to_json_x1_b1_x2(fields);
+}
+
+fn sq_part_to_json_x1_b1_x2(fields: &Vec<SqMsgField>) -> Option<SqMsgJson> {
     return Some(SqMsgJson::SqJObject(fields));
     return None;
 }
+
+
+fn sq_part_to_json_x1_b1_b1(part: &SqPart, fields: &Vec<SqMsgField>) {
+    let time_fields: Vec<SqMsgField> = Vec::new();
+    match part.time_created {
+        Some(v) => {
+            time_fields.push(sq_msg_field("created", SqMsgJson::SqJInt(v)));
+        },
+        None => {}
+    };
+    match part.time_completed {
+        Some(v) => {
+            time_fields.push(sq_msg_field("completed", SqMsgJson::SqJInt(v)));
+        },
+        None => {}
+    };
+    fields.push(sq_msg_field("time", SqMsgJson::SqJObject(time_fields)));
+}
+
 
 
 fn sq_part_to_json_x1_x1(part: &SqPart, fields: &Vec<SqMsgField>) -> SqMsgJson {
@@ -2341,18 +2371,26 @@ fn sq_part_to_json_x2_x2(part: &SqPart, fields: &Vec<SqMsgField>) -> SqMsgJson {
 
 
 fn sq_part_to_json_x2_b1(part: &SqPart, fields: &Vec<SqMsgField>) -> Option<SqMsgJson> {
-    fields.push(sq_msg_field("type", SqMsgJson::SqJString(sq_s("compaction"))));
+    sq_part_to_json_x2_b1_b1(fields);
     fields.push(sq_msg_field("provider", SqMsgJson::SqJString(part.provider)));
     match part.part_id {
         Some(v) => { fields.push(sq_msg_field("id", SqMsgJson::SqJString(v))); },
         None => {}
     };
+    return sq_part_to_json_x2_b1_x1(part, fields);
+}
+
+fn sq_part_to_json_x2_b1_x1(part: &SqPart, fields: &Vec<SqMsgField>) -> Option<SqMsgJson> {
     match part.encrypted {
         Some(v) => {
             fields.push(sq_msg_field("encrypted", SqMsgJson::SqJString(v)));
         },
         None => {}
     };
+    return sq_part_to_json_x2_b1_x2(part, fields);
+}
+
+fn sq_part_to_json_x2_b1_x2(part: &SqPart, fields: &Vec<SqMsgField>) -> Option<SqMsgJson> {
     match part.part_text {
         Some(v) => { fields.push(sq_msg_field("text", SqMsgJson::SqJString(v))); },
         None => {}
@@ -2360,6 +2398,12 @@ fn sq_part_to_json_x2_b1(part: &SqPart, fields: &Vec<SqMsgField>) -> Option<SqMs
     return Some(SqMsgJson::SqJObject(fields));
     return None;
 }
+
+
+fn sq_part_to_json_x2_b1_b1(fields: &Vec<SqMsgField>) {
+    fields.push(sq_msg_field("type", SqMsgJson::SqJString(sq_s("compaction"))));
+}
+
 
 
 fn sq_part_to_json_x2_x1(part: &SqPart, fields: &Vec<SqMsgField>) -> SqMsgJson {
@@ -2432,7 +2476,8 @@ fn sq_msg_opt_record_x1_x1_a2(key_str: &Str, part: &SqPart, found: &Option<SqMsg
         return match v {
             SqMsgJson::SqJNull => { SqPartRes { ok: true, part: part, error: sq_s("") } },
             SqMsgJson::SqJObject(record) => {
-                part.native = Some(record);
+                part.native = Some(sq_msg_json_to_string(
+                    SqMsgJson::SqJObject(record)));
                 SqPartRes { ok: true, part: part, error: sq_s("") }
             },
             _ => {
@@ -2592,7 +2637,7 @@ fn sq_empty_message() -> SqMessage {
         agent: sq_s(""),
         model: sq_empty_model(),
         content: Vec::new(),
-        fields: Vec::new(),
+        fields: sq_s("{}"),
     };
 }
 
@@ -2601,7 +2646,8 @@ fn sq_message_to_json(message: SqMessage) -> SqMsgJson {
     fields.push(sq_msg_field("id", SqMsgJson::SqJString(message.id)));
     match message.metadata {
         Some(metadata) => {
-            fields.push(sq_msg_field("metadata", SqMsgJson::SqJObject(metadata)));
+            fields.push(sq_msg_field("metadata",
+                sq_msg_json_of_text(metadata)));
         },
         None => {}
     };
@@ -2636,7 +2682,8 @@ fn sq_message_to_json_x1_b1(message: &SqMessage, fields: &Vec<SqMsgField>) -> Op
     fields.push(sq_msg_field("text", SqMsgJson::SqJString(message.text)));
     match message.files {
         Some(files) => {
-            fields.push(sq_msg_field("files", SqMsgJson::SqJArray(files)));
+            fields.push(sq_msg_field("files",
+                sq_msg_json_of_text(files)));
         },
         None => {}
     };
@@ -2671,15 +2718,29 @@ fn sq_message_to_json_x2_b1(message: &SqMessage, fields: &Vec<SqMsgField>) -> Op
     fields.push(sq_msg_field("agent", SqMsgJson::SqJString(message.agent)));
     fields.push(sq_msg_field("model", sq_model_ref_to_json(message.model)));
     let parts: Vec<SqMsgJson> = Vec::new();
+    return sq_message_to_json_x2_b1_x1(message, fields, &parts);
+}
+
+fn sq_message_to_json_x2_b1_x1(message: &SqMessage, fields: &Vec<SqMsgField>, parts: &Vec<SqMsgJson>) -> Option<SqMsgJson> {
     let i: i64 = 0;
     while i < len(message.content) {
-        parts.push(sq_part_to_json(message.content[i]));
-        i = i + 1;
+        sq_message_to_json_x2_b1_i1(message, &parts, &i);
     }
+    return sq_message_to_json_x2_b1_x2(fields, &parts);
+}
+
+fn sq_message_to_json_x2_b1_x2(fields: &Vec<SqMsgField>, parts: &Vec<SqMsgJson>) -> Option<SqMsgJson> {
     fields.push(sq_msg_field("content", SqMsgJson::SqJArray(parts)));
     return Some(SqMsgJson::SqJObject(fields));
     return None;
 }
+
+
+fn sq_message_to_json_x2_b1_i1(message: &SqMessage, parts: &Vec<SqMsgJson>, i: &i64) {
+    parts.push(sq_part_to_json(message.content[i]));
+    i = i + 1;
+}
+
 
 
 fn sq_message_to_json_x2_x1(message: &SqMessage, fields: &Vec<SqMsgField>) -> SqMsgJson {
@@ -2689,9 +2750,13 @@ fn sq_message_to_json_x2_x1(message: &SqMessage, fields: &Vec<SqMsgField>) -> Sq
 
 fn sq_message_to_json_x3(message: &SqMessage, fields: &Vec<SqMsgField>) -> SqMsgJson {
     fields.push(sq_msg_field("type", SqMsgJson::SqJString(message.type_name)));
+    let extra: Vec<SqMsgField> = match sq_msg_json_of_text(message.fields) {
+        SqMsgJson::SqJObject(extra_fields) => { extra_fields },
+        _ => { Vec::new() }
+    };
     let i: i64 = 0;
-    while i < len(message.fields) {
-        fields.push(message.fields[i]);
+    while i < len(extra) {
+        fields.push(extra[i]);
         i = i + 1;
     }
     return sq_message_to_json_x4(&fields);
@@ -2844,7 +2909,8 @@ fn sq_message_of_json_x4_x1_b1(fields: &Vec<SqMsgField>, message: &SqMessage) ->
         Some(files_json) => {
             match files_json {
                 SqMsgJson::SqJArray(items) => {
-                    message.files = Some(items);
+                    message.files = Some(sq_msg_json_to_string(
+                        SqMsgJson::SqJArray(items)));
                 },
                 _ => {}
             };
@@ -2880,15 +2946,14 @@ fn sq_message_of_json_x5_x2(fields: &Vec<SqMsgField>, message: &SqMessage) -> Sq
 fn sq_message_of_json_x5_b1(v: &SqMsgJson, fields: &Vec<SqMsgField>, message: &SqMessage) -> Option<SqMessageOfJsonRes> {
     message.kind = 1;
     let agent_res: SqStrRes = sq_msg_required_str(fields, "agent");
+    let ctl_sq_message_of_json_x5_b1: Option<SqMessageOfJsonRes> = None;
     match agent_res {
-        SqStrRes::SqOkStr(s) => { message.agent = s; },
-        SqStrRes::SqErrStr(error) => {
-            return Some(SqMessageOfJsonRes {
-                ok: false,
-                message: message,
-                error: sq_error_to_string(error),
-            });
-        }
+        SqStrRes::SqOkStr(_) => { sq_message_of_json_x5_b1_a1(message, &agent_res); },
+        SqStrRes::SqErrStr(_) => { ctl_sq_message_of_json_x5_b1 = sq_message_of_json_x5_b1_a2(message, &agent_res); },
+    };
+    match ctl_sq_message_of_json_x5_b1 {
+        Some(r) => { return Some(r); },
+        None => {}
     };
     let model_found: Option<SqMsgJson> = sq_msg_find(fields, sq_s("model"));
     let model_json: SqMsgJson = match model_found {
@@ -2901,13 +2966,17 @@ fn sq_message_of_json_x5_b1(v: &SqMsgJson, fields: &Vec<SqMsgField>, message: &S
             });
         }
     };
+    return sq_message_of_json_x5_b1_x1(fields, message, &model_json);
+}
+
+fn sq_message_of_json_x5_b1_x1(fields: &Vec<SqMsgField>, message: &SqMessage, model_json: &SqMsgJson) -> Option<SqMessageOfJsonRes> {
     let model_res: SqModelRes = sq_model_ref_of_json(model_json);
     if !model_res.ok {
-        return Some(SqMessageOfJsonRes {
-            ok: false,
-            message: message,
-            error: model_res.error,
-        });
+        let ctl_sq_message_of_json_x5_b1_b1: Option<Option<SqMessageOfJsonRes>> = sq_message_of_json_x5_b1_b1(message, &model_res);
+        match ctl_sq_message_of_json_x5_b1_b1 {
+            Some(r) => { return r; },
+            None => {}
+        };
     };
     message.model = model_res.model;
     let content_found: Option<SqMsgJson> = sq_msg_find(fields, sq_s("content"));
@@ -2934,9 +3003,49 @@ fn sq_message_of_json_x5_b1(v: &SqMsgJson, fields: &Vec<SqMsgField>, message: &S
         },
         None => {}
     };
+    return sq_message_of_json_x5_b1_x2(message);
+}
+
+fn sq_message_of_json_x5_b1_x2(message: &SqMessage) -> Option<SqMessageOfJsonRes> {
     return Some(SqMessageOfJsonRes { ok: true, message: message, error: sq_s("") });
     return None;
 }
+
+
+fn sq_message_of_json_x5_b1_b1(message: &SqMessage, model_res: &SqModelRes) -> Option<Option<SqMessageOfJsonRes>> {
+    return Some(Some(SqMessageOfJsonRes {
+        ok: false,
+        message: message,
+        error: model_res.error,
+    }));
+    return None;
+}
+
+
+fn sq_message_of_json_x5_b1_a1(message: &SqMessage, agent_res: &SqStrRes) {
+    match agent_res {
+        SqStrRes::SqOkStr(s) => {
+    message.agent = s;
+        },
+        _ => {}
+    };
+}
+
+fn sq_message_of_json_x5_b1_a2(message: &SqMessage, agent_res: &SqStrRes) -> Option<SqMessageOfJsonRes> {
+    match agent_res {
+        SqStrRes::SqErrStr(error) => {
+        return Some(SqMessageOfJsonRes {
+            ok: false,
+            message: message,
+            error: sq_error_to_string(error),
+        });
+        return None;
+        },
+        _ => {}
+    };
+    return None;
+}
+
 
 
 fn sq_message_of_json_x5_x1(fields: &Vec<SqMsgField>, message: &SqMessage) -> SqMessageOfJsonRes {
@@ -2946,15 +3055,17 @@ fn sq_message_of_json_x5_x1(fields: &Vec<SqMsgField>, message: &SqMessage) -> Sq
 
 fn sq_message_of_json_x6(fields: &Vec<SqMsgField>, message: &SqMessage) -> SqMessageOfJsonRes {
     message.kind = 2;
+    let extra: Vec<SqMsgField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
         let name: Str = fields[i].key;
         if !sq_eq(name, sq_s("id")) && !sq_eq(name, sq_s("type"))
             && !sq_eq(name, sq_s("time")) && !sq_eq(name, sq_s("metadata")) {
-            message.fields.push(fields[i]);
+            extra.push(fields[i]);
         };
         i = i + 1;
     }
+    message.fields = sq_msg_json_to_string(SqMsgJson::SqJObject(extra));
     return sq_message_of_json_x7(&message);
 }
 
@@ -2965,13 +3076,14 @@ fn sq_message_of_json_x7(message: &SqMessage) -> SqMessageOfJsonRes {
 
 // ---------- Credential value codec ----------
 
-fn sq_cred_metadata_field(metadata: Option<Vec<JsonTField>>) -> Vec<JsonTField> {
+fn sq_cred_metadata_field(metadata: Option<Str>) -> Vec<JsonTField> {
     let fields: Vec<JsonTField> = Vec::new();
     match metadata {
-        Some(fields_in) => {
+        Some(text) => {
+            let parsed: SqJsonRes = sq_json_parse_res(text);
             fields.push(JsonTField {
                 key: sq_s("metadata"),
-                value: JsonT::JObject(fields_in),
+                value: parsed.value,
             });
         },
         None => {}
@@ -3007,14 +3119,15 @@ fn sq_cred_value_to_json_b1(value: &SqCredValue, fields: &Vec<JsonTField>) {
 
 fn sq_cred_value_to_json_b2(value: &SqCredValue, fields: &Vec<JsonTField>) {
     fields.push(JsonTField { key: sq_s("type"), value: JsonT::JString(sq_s("oauth")) });
-    fields.push(JsonTField {
-        key: sq_s("methodID"),
-        value: JsonT::JString(value.method_id),
-    });
+    sq_cred_value_to_json_b2_b1(value, fields);
     fields.push(JsonTField {
         key: sq_s("refresh"),
         value: JsonT::JString(value.refresh),
     });
+    sq_cred_value_to_json_b2_x1(value, fields);
+}
+
+fn sq_cred_value_to_json_b2_x1(value: &SqCredValue, fields: &Vec<JsonTField>) {
     fields.push(JsonTField {
         key: sq_s("access"),
         value: JsonT::JString(value.access),
@@ -3024,6 +3137,15 @@ fn sq_cred_value_to_json_b2(value: &SqCredValue, fields: &Vec<JsonTField>) {
         value: JsonT::JNumber(sq_i64_str(value.expires)),
     });
 }
+
+
+fn sq_cred_value_to_json_b2_b1(value: &SqCredValue, fields: &Vec<JsonTField>) {
+    fields.push(JsonTField {
+        key: sq_s("methodID"),
+        value: JsonT::JString(value.method_id),
+    });
+}
+
 
 fn sq_cred_value_to_json_b3(value: &SqCredValue, fields: &Vec<JsonTField>) {
     fields.push(JsonTField {
@@ -3096,7 +3218,7 @@ fn sq_cred_required_string(fields: Vec<JsonTField>, name: string) -> SqStrRes {
 
 struct SqMetadataRes {
     ok: bool,
-    metadata: Option<Vec<JsonTField>>,
+    metadata: Option<Str>,
     error: Str,
 }
 
@@ -3109,7 +3231,8 @@ fn sq_cred_optional_metadata(fields: Vec<JsonTField>) -> SqMetadataRes {
                 JsonT::JObject(metadata) => {
                     SqMetadataRes {
                         ok: true,
-                        metadata: Some(metadata),
+                        metadata: Some(sq_json_to_string(
+                            JsonT::JObject(metadata))),
                         error: sq_s(""),
                     }
                 },
@@ -3176,61 +3299,187 @@ fn sq_cred_value_of_json_x1_x2(fields: &Vec<JsonTField>, type_name: &Str, value:
 }
 
 
-fn sq_cred_value_of_json_x1_b1(fields: &Vec<JsonTField>, value: &SqCredValue) -> Option<SqCredValueRes> {
-    value.kind = 0;
-    let key_res: SqStrRes = sq_cred_required_string(fields, "key");
-    match key_res {
-        SqStrRes::SqOkStr(s) => { value.key = s; },
-        SqStrRes::SqErrStr(error) => {
-            return Some(SqCredValueRes {
-                ok: false,
-                value: value,
-                error: sq_error_to_string(error),
-            });
-        }
-    };
+fn sq_cred_configuration(fields: &Vec<JsonTField>, value: &SqCredValue) -> Option<SqCredValueRes> {
     let config_found: Option<JsonT> = sq_json_find(fields, sq_s("configuration"));
+    return match config_found {
+        None => { None },
+        Some(_) => { sq_cred_configuration_some(&config_found, value) },
+    };
+}
+
+fn sq_cred_configuration_some(config_found: &Option<JsonT>, value: &SqCredValue) -> Option<SqCredValueRes> {
     match config_found {
-        None => {},
         Some(configuration_json) => {
-            let configuration: Vec<JsonTField> = match configuration_json {
-                JsonT::JObject(configuration_fields) => {
-                    configuration_fields
+            return match configuration_json {
+                JsonT::JObject(_) => {
+                    sq_cred_configuration_merge(&configuration_json, value)
                 },
                 _ => {
-                    return Some(SqCredValueRes {
+                    Some(SqCredValueRes {
                         ok: false,
                         value: value,
                         error: sq_s("configuration must be an object"),
-                    });
-                }
+                    })
+                },
             };
-            let base: Vec<JsonTField> = match value.metadata {
-                Some(existing) => { existing },
-                None => { Vec::new() }
-            };
-            let merged: Vec<JsonTField> = Vec::new();
-            let i: i64 = 0;
-            while i < len(base) {
-                let present: Option<JsonT> =
-                    sq_json_find(configuration, base[i].key);
-                match present {
-                    Some(_) => {},
-                    None => { merged.push(base[i]); }
-                };
-                i = i + 1;
-            }
-            let j: i64 = 0;
-            while j < len(configuration) {
-                merged.push(configuration[j]);
-                j = j + 1;
-            }
-            value.metadata = Some(merged);
-        }
+        },
+        _ => {}
     };
+    panic(9904);
+}
+
+fn sq_cred_configuration_merge(configuration_json: &JsonT, value: &SqCredValue) -> Option<SqCredValueRes> {
+    match configuration_json {
+        JsonT::JObject(configuration) => {
+            let base: Vec<JsonTField> = sq_cred_metadata_base(value);
+            let merged: Vec<JsonTField> =
+                sq_cred_configuration_merged(&base, &configuration);
+            value.metadata = Some(sq_json_to_string(
+                JsonT::JObject(merged)));
+            return None;
+        },
+        _ => {}
+    };
+    panic(9904);
+}
+
+fn sq_cred_metadata_base(value: &SqCredValue) -> Vec<JsonTField> {
+    return match value.metadata {
+        Some(existing) => {
+            match sq_json_parse_res(existing).value {
+                JsonT::JObject(existing_fields) => { existing_fields },
+                _ => { Vec::new() }
+            }
+        },
+        None => { Vec::new() }
+    };
+}
+
+fn sq_cred_configuration_merged(base: &Vec<JsonTField>, configuration: &Vec<JsonTField>) -> Vec<JsonTField> {
+    let merged: Vec<JsonTField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(base) {
+        let present: Option<JsonT> =
+            sq_json_find(configuration, base[i].key);
+        match present {
+            Some(_) => {},
+            None => { merged.push(base[i]); }
+        };
+        i = i + 1;
+    }
+    let j: i64 = 0;
+    while j < len(configuration) {
+        merged.push(configuration[j]);
+        j = j + 1;
+    }
+    return merged;
+}
+
+fn sq_cred_value_of_json_x1_b1(fields: &Vec<JsonTField>, value: &SqCredValue) -> Option<SqCredValueRes> {
+    sq_cred_value_of_json_x1_b1_b4(value);
+    let key_res: SqStrRes = sq_cred_required_string(fields, "key");
+    let ctl_sq_cred_value_of_json_x1_b1: Option<SqCredValueRes> = None;
+    match key_res {
+        SqStrRes::SqOkStr(_) => { sq_cred_value_of_json_x1_b1_a3(value, &key_res); },
+        SqStrRes::SqErrStr(_) => { sq_cred_value_of_json_x1_b1_a4(value, &ctl_sq_cred_value_of_json_x1_b1, &key_res); },
+    };
+    match ctl_sq_cred_value_of_json_x1_b1 {
+        Some(r) => { return Some(r); },
+        None => {}
+    };
+    let config_signal: Option<SqCredValueRes> =
+        sq_cred_configuration(fields, value);
+    match config_signal {
+        Some(r) => { return Some(r); },
+        None => {}
+    };
+    return sq_cred_value_of_json_x1_b1_x4(value);
+}
+
+fn sq_cred_value_of_json_x1_b1_x4(value: &SqCredValue) -> Option<SqCredValueRes> {
+    return sq_cred_value_of_json_x1_b1_x3(value);
+}
+
+
+fn sq_cred_value_of_json_x1_b1_b4(value: &SqCredValue) {
+    sq_cred_value_of_json_x1_b1_b3(value);
+}
+
+
+fn sq_cred_value_of_json_x1_b1_x3(value: &SqCredValue) -> Option<SqCredValueRes> {
+    return sq_cred_value_of_json_x1_b1_x2(value);
+}
+
+
+fn sq_cred_value_of_json_x1_b1_b3(value: &SqCredValue) {
+    sq_cred_value_of_json_x1_b1_b2(value);
+}
+
+
+fn sq_cred_value_of_json_x1_b1_x2(value: &SqCredValue) -> Option<SqCredValueRes> {
+    return sq_cred_value_of_json_x1_b1_x1(value);
+}
+
+
+fn sq_cred_value_of_json_x1_b1_b2(value: &SqCredValue) {
+    sq_cred_value_of_json_x1_b1_b1(value);
+}
+
+
+fn sq_cred_value_of_json_x1_b1_a3(value: &SqCredValue, key_res: &SqStrRes) {
+    match key_res {
+        SqStrRes::SqOkStr(_) => {
+    sq_cred_value_of_json_x1_b1_a1(value, &key_res);
+        },
+        _ => {}
+    };
+}
+
+fn sq_cred_value_of_json_x1_b1_a4(value: &SqCredValue, ctl_sq_cred_value_of_json_x1_b1: &Option<SqCredValueRes>, key_res: &SqStrRes) {
+    match key_res {
+        SqStrRes::SqErrStr(_) => {
+    ctl_sq_cred_value_of_json_x1_b1 = sq_cred_value_of_json_x1_b1_a2(value, &key_res);
+        },
+        _ => {}
+    };
+}
+
+
+fn sq_cred_value_of_json_x1_b1_x1(value: &SqCredValue) -> Option<SqCredValueRes> {
     return Some(SqCredValueRes { ok: true, value: value, error: sq_s("") });
     return None;
 }
+
+
+fn sq_cred_value_of_json_x1_b1_b1(value: &SqCredValue) {
+    value.kind = 0;
+}
+
+
+fn sq_cred_value_of_json_x1_b1_a1(value: &SqCredValue, key_res: &SqStrRes) {
+    match key_res {
+        SqStrRes::SqOkStr(s) => {
+    value.key = s;
+        },
+        _ => {}
+    };
+}
+
+fn sq_cred_value_of_json_x1_b1_a2(value: &SqCredValue, key_res: &SqStrRes) -> Option<SqCredValueRes> {
+    match key_res {
+        SqStrRes::SqErrStr(error) => {
+        return Some(SqCredValueRes {
+            ok: false,
+            value: value,
+            error: sq_error_to_string(error),
+        });
+        return None;
+        },
+        _ => {}
+    };
+    return None;
+}
+
 
 
 fn sq_cred_value_of_json_x1_x1(fields: &Vec<JsonTField>, type_name: &Str, value: &SqCredValue) -> SqCredValueRes {
@@ -4141,53 +4390,90 @@ fn sq_revert_of_sql_x1_x1_a1(message_id: &Option<Str>) -> SqRevertOptRes {
     panic(9904);
 }
 
+fn sq_revert_files(fields: &Vec<JsonTField>) -> Option<Vec<JsonT>> {
+    let files_found: Option<JsonT> = sq_json_find(fields, sq_s("files"));
+    return match files_found {
+        Some(_) => { sq_revert_files_some(&files_found) },
+        None => { None },
+    };
+}
+
+fn sq_revert_files_some(files_found: &Option<JsonT>) -> Option<Vec<JsonT>> {
+    match files_found {
+        Some(files_json) => {
+            return match files_json {
+                JsonT::JArray(_) => {
+                    Some(sq_revert_files_map(&files_json))
+                },
+                _ => { None },
+            };
+        },
+        _ => {}
+    };
+    panic(9904);
+}
+
+fn sq_revert_files_map(files_json: &JsonT) -> Vec<JsonT> {
+    match files_json {
+        JsonT::JArray(items) => {
+            let mapped: Vec<JsonT> = Vec::new();
+            let i: i64 = 0;
+            while i < len(items) {
+                mapped.push(sq_revert_file_item(&items, i));
+                i = i + 1;
+            }
+            return mapped;
+        },
+        _ => {}
+    };
+    panic(9904);
+}
+
+fn sq_revert_file_item(items: &Vec<JsonT>, i: i64) -> JsonT {
+    return match items[i] {
+        JsonT::JObject(_) => { sq_revert_file_object(items, i) },
+        _ => { items[i] },
+    };
+}
+
+fn sq_revert_file_object(items: &Vec<JsonT>, i: i64) -> JsonT {
+    match items[i] {
+        JsonT::JObject(item_fields) => {
+            let has_path: Option<JsonT> =
+                sq_json_find(item_fields, sq_s("path"));
+            return match has_path {
+                Some(_) => {
+                    JsonT::JObject(sq_revert_file_rename(&item_fields))
+                },
+                None => { items[i] },
+            };
+        },
+        _ => {}
+    };
+    panic(9904);
+}
+
+fn sq_revert_file_rename(item_fields: &Vec<JsonTField>) -> Vec<JsonTField> {
+    let renamed: Vec<JsonTField> = Vec::new();
+    let j: i64 = 0;
+    while j < len(item_fields) {
+        if sq_eq(item_fields[j].key, sq_s("path")) {
+            renamed.push(JsonTField {
+                key: sq_s("file"),
+                value: item_fields[j].value,
+            });
+        } else {
+            renamed.push(item_fields[j]);
+        };
+        j = j + 1;
+    }
+    return renamed;
+}
+
 fn sq_revert_of_sql_x1_x1_a2(value: &Option<Str>, fields: &Vec<JsonTField>, message_id: &Option<Str>) -> SqRevertOptRes {
     match message_id {
         Some(message_id) => {
-        let files: Option<Vec<JsonT>> = None;
-        let files_found: Option<JsonT> = sq_json_find(fields, sq_s("files"));
-        match files_found {
-            Some(files_json) => {
-                match files_json {
-                    JsonT::JArray(items) => {
-                let mapped: Vec<JsonT> = Vec::new();
-                let i: i64 = 0;
-                while i < len(items) {
-                    match items[i] {
-                        JsonT::JObject(item_fields) => {
-                            let has_path: Option<JsonT> =
-                                sq_json_find(item_fields, sq_s("path"));
-                            match has_path {
-                                Some(_) => {
-                                    let renamed: Vec<JsonTField> = Vec::new();
-                                    let j: i64 = 0;
-                                    while j < len(item_fields) {
-                                        if sq_eq(item_fields[j].key, sq_s("path")) {
-                                            renamed.push(JsonTField {
-                                                key: sq_s("file"),
-                                                value: item_fields[j].value,
-                                            });
-                                        } else {
-                                            renamed.push(item_fields[j]);
-                                        };
-                                        j = j + 1;
-                                    }
-                                    mapped.push(JsonT::JObject(renamed));
-                                },
-                                None => { mapped.push(items[i]); }
-                            };
-                        },
-                        _ => { mapped.push(items[i]); }
-                    };
-                    i = i + 1;
-                }
-                files = Some(mapped);
-                    },
-                    _ => {}
-                };
-            },
-            None => {}
-        };
+        let files: Option<Vec<JsonT>> = sq_revert_files(fields);
         return SqRevertOptRes {
             ok: true,
             revert: Some(sq_json_to_string(sq_revert_json(SqRevert {
@@ -4201,8 +4487,28 @@ fn sq_revert_of_sql_x1_x1_a2(value: &Option<Str>, fields: &Vec<JsonTField>, mess
         },
         _ => {}
     };
+    return sq_revert_of_sql_x1_x1_a2_x4();
+}
+
+fn sq_revert_of_sql_x1_x1_a2_x4() -> SqRevertOptRes {
+    return sq_revert_of_sql_x1_x1_a2_x3();
+}
+
+
+fn sq_revert_of_sql_x1_x1_a2_x3() -> SqRevertOptRes {
+    return sq_revert_of_sql_x1_x1_a2_x2();
+}
+
+
+fn sq_revert_of_sql_x1_x1_a2_x2() -> SqRevertOptRes {
+    return sq_revert_of_sql_x1_x1_a2_x1();
+}
+
+
+fn sq_revert_of_sql_x1_x1_a2_x1() -> SqRevertOptRes {
     panic(9904);
 }
+
 
 
 
@@ -5600,22 +5906,15 @@ fn sq_decode_message_row_x5_b2(ordered_parts: &Vec<SqPart>, fields: &Vec<SqMsgFi
     let inline_items: Vec<SqMsgJson> = Vec::new();
     let content_found: Option<SqMsgJson> = sq_msg_find(fields, sq_s("content"));
     match content_found {
-        Some(content_json) => {
-            match content_json {
-                SqMsgJson::SqJArray(items) => {
-            let k: i64 = 0;
-            while k < len(items) {
-                inline_items.push(items[k]);
-                k = k + 1;
-            }
-                },
-                _ => {}
-            };
-        },
-        None => {}
+        Some(_) => { sq_decode_message_row_x5_b2_a1(&inline_items, &content_found); },
+        None => { sq_decode_message_row_x5_b2_a2(&content_found); },
     };
     let content: Vec<SqMsgJson> = Vec::new();
     let k: i64 = 0;
+    sq_decode_message_row_x5_b2_x1(ordered_parts, fields, merged, &inline_items, &content, k);
+}
+
+fn sq_decode_message_row_x5_b2_x1(ordered_parts: &Vec<SqPart>, fields: &Vec<SqMsgField>, merged: &Vec<SqMsgField>, inline_items: &Vec<SqMsgJson>, content: &Vec<SqMsgJson>, k: i64) {
     while k < len(ordered_parts) {
         content.push(sq_part_to_json(ordered_parts[k]));
         k = k + 1;
@@ -5625,15 +5924,53 @@ fn sq_decode_message_row_x5_b2(ordered_parts: &Vec<SqPart>, fields: &Vec<SqMsgFi
         content.push(inline_items[m]);
         m = m + 1;
     }
+    sq_decode_message_row_x5_b2_x2(fields, merged, &content);
+}
+
+fn sq_decode_message_row_x5_b2_x2(fields: &Vec<SqMsgField>, merged: &Vec<SqMsgField>, content: &Vec<SqMsgJson>) {
     merged.push(sq_msg_field("content", SqMsgJson::SqJArray(content)));
     let n: i64 = 0;
     while n < len(fields) {
-        if !sq_eq(fields[n].key, sq_s("content")) {
-            merged.push(fields[n]);
-        };
-        n = n + 1;
+        sq_decode_message_row_x5_b2_i1(fields, merged, &n);
     }
 }
+
+
+fn sq_decode_message_row_x5_b2_i1(fields: &Vec<SqMsgField>, merged: &Vec<SqMsgField>, n: &i64) {
+    if !sq_eq(fields[n].key, sq_s("content")) {
+        merged.push(fields[n]);
+    };
+    n = n + 1;
+}
+
+
+fn sq_decode_message_row_x5_b2_a1(inline_items: &Vec<SqMsgJson>, content_found: &Option<SqMsgJson>) {
+    match content_found {
+        Some(content_json) => {
+        match content_json {
+            SqMsgJson::SqJArray(items) => {
+        let k: i64 = 0;
+        while k < len(items) {
+            inline_items.push(items[k]);
+            k = k + 1;
+        }
+            },
+            _ => {}
+        };
+        },
+        _ => {}
+    };
+}
+
+fn sq_decode_message_row_x5_b2_a2(content_found: &Option<SqMsgJson>) {
+    match content_found {
+        None => {
+
+        },
+        _ => {}
+    };
+}
+
 
 
 fn sq_decode_message_row_x5_x1(id: &Str, type_name: &Str, merged: &Vec<SqMsgField>) -> SqMessageRes {
@@ -6258,40 +6595,108 @@ fn sq_get_message_x1_a1(result: &SqRowOptRes) -> SqGetMessageRes {
 fn sq_get_message_x1_a2(host: &SqHost, store: &SqStore, result: &SqRowOptRes) -> SqGetMessageRes {
     match result {
         SqRowOptRes::SqOkRowOpt(row) => {
-        return match row {
-            None => { SqGetMessageRes::SqOkGetMessage(None) },
-            Some(row) => {
-                let session_id: Option<Str> = None;
-                if len(row.fields) == 5 { session_id = row.fields[1]; };
-                match session_id {
-                    Some(session_id) => {
-                        let decoded: SqMessageRes =
-                            sq_decode_message_row(host, store, row);
-                        match decoded {
-                            SqMessageRes::SqOkMessage(message) => {
-                                SqGetMessageRes::SqOkGetMessage(Some(
-                                    SqSessionMessage {
-                                        session_id: session_id,
-                                        message: message,
-                                    }))
-                            },
-                            SqMessageRes::SqErrMessage(error) => {
-                                SqGetMessageRes::SqErrGetMessage(error)
-                            }
-                        }
-                    },
-                    None => {
-                        SqGetMessageRes::SqErrGetMessage(SqError::SqDecode(
-                            sq_s("bad session_message row")))
-                    }
-                }
-            }
-        };
+            return sq_get_message_row(host, store, &row);
+        },
+        _ => {}
+    };
+    return sq_get_message_x1_a2_x4();
+}
+
+fn sq_get_message_row(host: &SqHost, store: &SqStore, row: &Option<SqRow>) -> SqGetMessageRes {
+    return match row {
+        None => { SqGetMessageRes::SqOkGetMessage(None) },
+        Some(_) => { sq_get_message_row_some(host, store, row) },
+    };
+}
+
+fn sq_get_message_row_some(host: &SqHost, store: &SqStore, row: &Option<SqRow>) -> SqGetMessageRes {
+    match row {
+        Some(row) => {
+            let session_id: Option<Str> = None;
+            if len(row.fields) == 5 { session_id = row.fields[1]; };
+            return sq_get_message_session(host, store, &row, &session_id);
         },
         _ => {}
     };
     panic(9904);
 }
+
+fn sq_get_message_session(host: &SqHost, store: &SqStore, row: &SqRow, session_id: &Option<Str>) -> SqGetMessageRes {
+    return match session_id {
+        Some(_) => { sq_get_message_session_some(host, store, row, session_id) },
+        None => {
+            SqGetMessageRes::SqErrGetMessage(SqError::SqDecode(
+                sq_s("bad session_message row")))
+        },
+    };
+}
+
+fn sq_get_message_session_some(host: &SqHost, store: &SqStore, row: &SqRow, session_id: &Option<Str>) -> SqGetMessageRes {
+    match session_id {
+        Some(session_id) => {
+            let decoded: SqMessageRes =
+                sq_decode_message_row(host, store, row);
+            return sq_get_message_decoded(&session_id, &decoded);
+        },
+        _ => {}
+    };
+    panic(9904);
+}
+
+fn sq_get_message_decoded(session_id: &Str, decoded: &SqMessageRes) -> SqGetMessageRes {
+    return match decoded {
+        SqMessageRes::SqOkMessage(_) => {
+            sq_get_message_decoded_ok(session_id, decoded)
+        },
+        SqMessageRes::SqErrMessage(_) => {
+            sq_get_message_decoded_err(decoded)
+        },
+    };
+}
+
+fn sq_get_message_decoded_ok(session_id: &Str, decoded: &SqMessageRes) -> SqGetMessageRes {
+    match decoded {
+        SqMessageRes::SqOkMessage(message) => {
+            return SqGetMessageRes::SqOkGetMessage(Some(
+                SqSessionMessage {
+                    session_id: session_id,
+                    message: message,
+                }));
+        },
+        _ => {}
+    };
+    panic(9904);
+}
+
+fn sq_get_message_decoded_err(decoded: &SqMessageRes) -> SqGetMessageRes {
+    match decoded {
+        SqMessageRes::SqErrMessage(error) => {
+            return SqGetMessageRes::SqErrGetMessage(error);
+        },
+        _ => {}
+    };
+    panic(9904);
+}
+
+fn sq_get_message_x1_a2_x4() -> SqGetMessageRes {
+    return sq_get_message_x1_a2_x3();
+}
+
+
+fn sq_get_message_x1_a2_x3() -> SqGetMessageRes {
+    return sq_get_message_x1_a2_x2();
+}
+
+
+fn sq_get_message_x1_a2_x2() -> SqGetMessageRes {
+    return sq_get_message_x1_a2_x1();
+}
+
+
+fn sq_get_message_x1_a2_x1() -> SqGetMessageRes {
+    panic(9904);
+}
+
 
 
 
@@ -6900,49 +7305,138 @@ fn sq_get_session_x1_a1(result: &SqRowOptRes) -> SqSessionOptRes {
 fn sq_get_session_x1_a2(host: &SqHost, store: &SqStore, session_id: &Str, result: &SqRowOptRes) -> SqSessionOptRes {
     match result {
         SqRowOptRes::SqOkRowOpt(row) => {
-        return match row {
-            None => { SqSessionOptRes::SqOkSessionOpt(None) },
-            Some(row) => {
-                let session_res: SqSessionRes = sq_session_of_row(host, row);
-                match session_res {
-                    SqSessionRes::SqErrSession(error) => {
-                        SqSessionOptRes::SqErrSessionOpt(error)
-                    },
-                    SqSessionRes::SqOkSession(session) => {
-                        let history_res: SqMessageListRes = sq_messages(
-                            host, store, session_id, 0, None, None);
-                        match history_res {
-                            SqMessageListRes::SqErrMessages(error) => {
-                                SqSessionOptRes::SqErrSessionOpt(error)
-                            },
-                            SqMessageListRes::SqOkMessages(history) => {
-                                let rev: Vec<SqMessage> = Vec::new();
-                                let i: i64 = len(history) - 1;
-                                while i >= 0 {
-                                    rev.push(history[i]);
-                                    i = i - 1;
-                                }
-                                session.messages_rev = rev;
-                                sq_saved_clear_session(store, session_id);
-                                sq_saved_mark_session(store, session_id);
-                                let j: i64 = 0;
-                                while j < len(history) {
-                                    sq_saved_replace(store, session_id,
-                                        history[j], j);
-                                    j = j + 1;
-                                }
-                                SqSessionOptRes::SqOkSessionOpt(Some(session))
-                            }
-                        }
-                    }
-                }
-            }
-        };
+            return sq_get_session_row(host, store, session_id, &row);
+        },
+        _ => {}
+    };
+    return sq_get_session_x1_a2_x4();
+}
+
+fn sq_get_session_row(host: &SqHost, store: &SqStore, session_id: &Str, row: &Option<SqRow>) -> SqSessionOptRes {
+    return match row {
+        None => { SqSessionOptRes::SqOkSessionOpt(None) },
+        Some(_) => { sq_get_session_row_some(host, store, session_id, row) },
+    };
+}
+
+fn sq_get_session_row_some(host: &SqHost, store: &SqStore, session_id: &Str, row: &Option<SqRow>) -> SqSessionOptRes {
+    match row {
+        Some(row) => {
+            let session_res: SqSessionRes = sq_session_of_row(host, row);
+            return sq_get_session_res(host, store, session_id, &session_res);
         },
         _ => {}
     };
     panic(9904);
 }
+
+fn sq_get_session_res(host: &SqHost, store: &SqStore, session_id: &Str, session_res: &SqSessionRes) -> SqSessionOptRes {
+    return match session_res {
+        SqSessionRes::SqErrSession(_) => {
+            sq_get_session_res_err(session_res)
+        },
+        SqSessionRes::SqOkSession(_) => {
+            sq_get_session_res_ok(host, store, session_id, session_res)
+        },
+    };
+}
+
+fn sq_get_session_res_err(session_res: &SqSessionRes) -> SqSessionOptRes {
+    match session_res {
+        SqSessionRes::SqErrSession(error) => {
+            return SqSessionOptRes::SqErrSessionOpt(error);
+        },
+        _ => {}
+    };
+    panic(9904);
+}
+
+fn sq_get_session_res_ok(host: &SqHost, store: &SqStore, session_id: &Str, session_res: &SqSessionRes) -> SqSessionOptRes {
+    match session_res {
+        SqSessionRes::SqOkSession(session) => {
+            let history_res: SqMessageListRes = sq_messages(
+                host, store, session_id, 0, None, None);
+            return sq_get_session_history(store, session_id, &session,
+                &history_res);
+        },
+        _ => {}
+    };
+    panic(9904);
+}
+
+fn sq_get_session_history(store: &SqStore, session_id: &Str, session: &SqSession, history_res: &SqMessageListRes) -> SqSessionOptRes {
+    return match history_res {
+        SqMessageListRes::SqErrMessages(_) => {
+            sq_get_session_history_err(history_res)
+        },
+        SqMessageListRes::SqOkMessages(_) => {
+            sq_get_session_history_ok(store, session_id, session,
+                history_res)
+        },
+    };
+}
+
+fn sq_get_session_history_err(history_res: &SqMessageListRes) -> SqSessionOptRes {
+    match history_res {
+        SqMessageListRes::SqErrMessages(error) => {
+            return SqSessionOptRes::SqErrSessionOpt(error);
+        },
+        _ => {}
+    };
+    panic(9904);
+}
+
+fn sq_get_session_history_ok(store: &SqStore, session_id: &Str, session: &SqSession, history_res: &SqMessageListRes) -> SqSessionOptRes {
+    match history_res {
+        SqMessageListRes::SqOkMessages(history) => {
+            session.messages_rev = sq_get_session_rev(&history);
+            sq_saved_clear_session(store, session_id);
+            sq_saved_mark_session(store, session_id);
+            sq_get_session_mark(store, session_id, &history);
+            return SqSessionOptRes::SqOkSessionOpt(Some(session));
+        },
+        _ => {}
+    };
+    panic(9904);
+}
+
+fn sq_get_session_rev(history: &Vec<SqMessage>) -> Vec<SqMessage> {
+    let rev: Vec<SqMessage> = Vec::new();
+    let i: i64 = len(history) - 1;
+    while i >= 0 {
+        rev.push(history[i]);
+        i = i - 1;
+    }
+    return rev;
+}
+
+fn sq_get_session_mark(store: &SqStore, session_id: &Str, history: &Vec<SqMessage>) {
+    let j: i64 = 0;
+    while j < len(history) {
+        sq_saved_replace(store, session_id, history[j], j);
+        j = j + 1;
+    }
+}
+
+fn sq_get_session_x1_a2_x4() -> SqSessionOptRes {
+    return sq_get_session_x1_a2_x3();
+}
+
+
+fn sq_get_session_x1_a2_x3() -> SqSessionOptRes {
+    return sq_get_session_x1_a2_x2();
+}
+
+
+fn sq_get_session_x1_a2_x2() -> SqSessionOptRes {
+    return sq_get_session_x1_a2_x1();
+}
+
+
+fn sq_get_session_x1_a2_x1() -> SqSessionOptRes {
+    panic(9904);
+}
+
 
 
 
@@ -6972,25 +7466,71 @@ fn sq_get_session_metadata_x1_a1(result: &SqRowOptRes) -> SqSessionOptRes {
 fn sq_get_session_metadata_x1_a2(host: &SqHost, result: &SqRowOptRes) -> SqSessionOptRes {
     match result {
         SqRowOptRes::SqOkRowOpt(row) => {
-        return match row {
-            None => { SqSessionOptRes::SqOkSessionOpt(None) },
-            Some(row) => {
-                let session_res: SqSessionRes = sq_session_of_row(host, row);
-                match session_res {
-                    SqSessionRes::SqOkSession(session) => {
-                        SqSessionOptRes::SqOkSessionOpt(Some(session))
-                    },
-                    SqSessionRes::SqErrSession(error) => {
-                        SqSessionOptRes::SqErrSessionOpt(error)
-                    }
-                }
-            }
-        };
+            return sq_get_session_metadata_row(host, &row);
+        },
+        _ => {}
+    };
+    return sq_get_session_metadata_x1_a2_x4();
+}
+
+fn sq_get_session_metadata_row(host: &SqHost, row: &Option<SqRow>) -> SqSessionOptRes {
+    return match row {
+        None => { SqSessionOptRes::SqOkSessionOpt(None) },
+        Some(_) => { sq_get_session_metadata_row_some(host, row) },
+    };
+}
+
+fn sq_get_session_metadata_row_some(host: &SqHost, row: &Option<SqRow>) -> SqSessionOptRes {
+    match row {
+        Some(row) => {
+            let session_res: SqSessionRes = sq_session_of_row(host, row);
+            return sq_get_session_metadata_res(&session_res);
         },
         _ => {}
     };
     panic(9904);
 }
+
+fn sq_get_session_metadata_res(session_res: &SqSessionRes) -> SqSessionOptRes {
+    return match session_res {
+        SqSessionRes::SqOkSession(_) => {
+            sq_get_session_metadata_res_ok(session_res)
+        },
+        SqSessionRes::SqErrSession(_) => {
+            sq_get_session_res_err(session_res)
+        },
+    };
+}
+
+fn sq_get_session_metadata_res_ok(session_res: &SqSessionRes) -> SqSessionOptRes {
+    match session_res {
+        SqSessionRes::SqOkSession(session) => {
+            return SqSessionOptRes::SqOkSessionOpt(Some(session));
+        },
+        _ => {}
+    };
+    panic(9904);
+}
+
+fn sq_get_session_metadata_x1_a2_x4() -> SqSessionOptRes {
+    return sq_get_session_metadata_x1_a2_x3();
+}
+
+
+fn sq_get_session_metadata_x1_a2_x3() -> SqSessionOptRes {
+    return sq_get_session_metadata_x1_a2_x2();
+}
+
+
+fn sq_get_session_metadata_x1_a2_x2() -> SqSessionOptRes {
+    return sq_get_session_metadata_x1_a2_x1();
+}
+
+
+fn sq_get_session_metadata_x1_a2_x1() -> SqSessionOptRes {
+    panic(9904);
+}
+
 
 
 
@@ -7259,15 +7799,53 @@ fn sq_list_sessions_x5_x3(sessions: &Vec<SqSession>) -> SqSessionListRes {
 
 fn sq_list_sessions_x5_i1(host: &SqHost, rows: &Vec<SqRow>, sessions: &Vec<SqSession>, i: &i64) -> Option<SqSessionListRes> {
     let session_res: SqSessionRes = sq_session_of_row(host, rows[i]);
+    let ctl_sq_list_sessions_x5_i1: Option<SqSessionListRes> = None;
     match session_res {
-        SqSessionRes::SqOkSession(session) => { sessions.push(session); },
-        SqSessionRes::SqErrSession(error) => {
-            return Some(SqSessionListRes::SqErrSessions(error));
-        }
+        SqSessionRes::SqOkSession(_) => { sq_list_sessions_x5_i1_a1(sessions, &session_res); },
+        SqSessionRes::SqErrSession(_) => { ctl_sq_list_sessions_x5_i1 = sq_list_sessions_x5_i1_a2(&session_res); },
     };
-    i = i - 1;
+    return sq_list_sessions_x5_i1_x1(i, &ctl_sq_list_sessions_x5_i1);
+}
+
+fn sq_list_sessions_x5_i1_x1(i: &i64, ctl_sq_list_sessions_x5_i1: &Option<SqSessionListRes>) -> Option<SqSessionListRes> {
+    match ctl_sq_list_sessions_x5_i1 {
+        Some(r) => { return Some(r); },
+        None => {}
+    };
+    return sq_list_sessions_x5_i1_x2(i);
+}
+
+fn sq_list_sessions_x5_i1_x2(i: &i64) -> Option<SqSessionListRes> {
+    sq_list_sessions_x5_i1_b1(i);
     return None;
 }
+
+
+fn sq_list_sessions_x5_i1_b1(i: &i64) {
+    i = i - 1;
+}
+
+
+fn sq_list_sessions_x5_i1_a1(sessions: &Vec<SqSession>, session_res: &SqSessionRes) {
+    match session_res {
+        SqSessionRes::SqOkSession(session) => {
+    sessions.push(session);
+        },
+        _ => {}
+    };
+}
+
+fn sq_list_sessions_x5_i1_a2(session_res: &SqSessionRes) -> Option<SqSessionListRes> {
+    match session_res {
+        SqSessionRes::SqErrSession(error) => {
+        return Some(SqSessionListRes::SqErrSessions(error));
+        return None;
+        },
+        _ => {}
+    };
+    return None;
+}
+
 
 
 fn sq_list_sessions_x5_x1(sessions: &Vec<SqSession>) -> SqSessionListRes {

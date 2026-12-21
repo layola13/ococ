@@ -4726,3 +4726,34 @@ float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
   the 29-line divergence is NOT fixed here and JS is not
   claimed 0-diff. Native leg pending xiaomao bear SA
   rerun decides. WIP, not PASS.
+
+## AD8-sqlite_store-1. sq_float_of_string_opt unified; fn-size split; JS leg state
+
+- Construct: Json.as_int/as_float over Number raw
+  (lib/json.ml:82-90) via sq_float_of_string_opt.
+- Repro: naive f64 accumulation inexact, -0 sign dropped
+  in SqMsg float printing; 45 functions over the 5000
+  fn-size guard (peak sq_get_session_x1_a2 29659), many
+  at a ~5600 floor from SqSession/SqMessage value-copy
+  expansion (SqSessionRes 552 bytes; a pure forward
+  measured 3739, match+wrap+return ~5600).
+- Fix: delegate to jsone_parse_number_bits; SqMsg -0.0
+  printing keeps the lib %.1f sign. Representation
+  slimming (canonical JSON text, cf. SqSession
+  metadata/permissions/revert): SqPart.native,
+  SqMessage.metadata/files, SqCredValue.metadata become
+  Option<Str>, SqMessage.fields becomes Str; the only
+  observations are re-serialization, byte-identical.
+  SqMessage copy 2833 -> ~769, SqSession copy 3619 ->
+  ~1555. Then mechanical arm/statement/section
+  extraction plus hand wildcard-dispatch splits of the
+  last nested-match functions (get_session,
+  get_session_metadata, get_message, revert files
+  mapping, cred configuration merge). Peak now
+  h_pure_x3 4837, over5000: 0, build-js at the default
+  5000 guard passes, no raise.
+- Verification: oracle 821 lines byte-identical x2;
+  dump-sa 970867 lines. JS leg: 821/821 lines, 0 diff
+  vs oracle, golden sha 5d898ebb unchanged through the
+  slimming and splits. Native leg pending xiaomao bear
+  SA rerun decides. WIP, not PASS.

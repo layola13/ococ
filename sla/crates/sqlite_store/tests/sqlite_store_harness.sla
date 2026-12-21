@@ -1324,7 +1324,8 @@ fn h_oauth_value() -> SqCredValue {
     value.expires = 123;
     let metadata: Vec<JsonTField> = Vec::new();
     metadata.push(h_jfield("x", h_jnum("1")));
-    value.metadata = Some(metadata);
+    value.metadata = Some(sq_json_to_string(
+        JsonT::JObject(metadata)));
     return value;
 }
 
@@ -1869,7 +1870,8 @@ fn h_media_blob(host: &SqHost, store: &SqStore) {
     });
     let files: Vec<SqMsgJson> = Vec::new();
     files.push(SqMsgJson::SqJObject(file_fields));
-    user.files = Some(files);
+    user.files = Some(sq_msg_json_to_string(
+        SqMsgJson::SqJArray(files)));
     let refs: Vec<SqRef> = Vec::new();
     refs.push(SqRef {
         hash: h_hash("a"), mime: h_s("image/png"),
