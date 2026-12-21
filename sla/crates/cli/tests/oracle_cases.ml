@@ -645,6 +645,10 @@ let setups : (string * setup) list = [
   ("ab7-stats-json", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-service-status", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-service-stop", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-run-empty", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-run-empty-json", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-run-file-missing", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-run-server", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3453,5 +3457,17 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-service-stop", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["service"; "stop"]))
+  );
+  ("ab7-run-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"]))
+  );
+  ("ab7-run-empty-json", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--format"; "json"]))
+  );
+  ("ab7-run-file-missing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "-f"; "nope.txt"; "hello"]))
+  );
+  ("ab7-run-server", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "http://127.0.0.1:9"; "hello"]))
   );
 ]

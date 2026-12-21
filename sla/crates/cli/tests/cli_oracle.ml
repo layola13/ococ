@@ -30,8 +30,7 @@ let io_root = fix_root ^ "-io"
 
 let esc s = Printf.sprintf "%S" s
 
-let normalize_ts s =
-  let needle = "\"timestamp\":" in
+let normalize_ts_gen needle s =
   let nl = String.length needle in
   let buf = Buffer.create (String.length s) in
   let i = ref 0 in
@@ -47,6 +46,9 @@ let normalize_ts s =
     end
   done;
   Buffer.contents buf
+
+let normalize_ts s =
+  normalize_ts_gen "\"to\": " (normalize_ts_gen "\"timestamp\":" s)
 
 let normalize_debug s =
   let needle = "opencode-debug-" in

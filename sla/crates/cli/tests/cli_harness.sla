@@ -6,8 +6,7 @@
 
 fn h_s(s: string) -> Str { return str_from_string(s); }
 
-fn h_norm_ts(s: Str) -> Str {
-    let needle: Str = cl_cat3(h_char_str(34), h_s("timestamp"), cl_cat(h_char_str(34), h_s(":")));
+fn h_norm_ts_gen(s: Str, needle: Str) -> Str {
     let parts: Vec<Str> = Vec::new();
     let run_start: i64 = 0;
     let i: i64 = 0;
@@ -30,6 +29,12 @@ fn h_norm_ts(s: Str) -> Str {
         parts.push(cl_sub(s, run_start, cl_len(s) - run_start));
     };
     return h_join_balanced(&parts);
+}
+
+fn h_norm_ts(s: Str) -> Str {
+    let ts_needle: Str = cl_cat3(h_char_str(34), h_s("timestamp"), cl_cat(h_char_str(34), h_s(":")));
+    let to_needle: Str = cl_cat3(h_char_str(34), h_s("to"), cl_cat(h_char_str(34), h_s(": ")));
+    return h_norm_ts_gen(h_norm_ts_gen(s, ts_needle), to_needle);
 }
 
 fn h_norm_debug(s: Str) -> Str {
@@ -14298,6 +14303,83 @@ fn h_case_630() {
     h_run_case(cl_s("ab7-service-stop"), code, &st, &detail);
 }
 
+
+fn h_case_631() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("run"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-run-empty"), code, &st, &detail);
+}
+
+fn h_case_632() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("run"));
+    argv.push(cl_s("--format"));
+    argv.push(cl_s("json"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-run-empty-json"), code, &st, &detail);
+}
+
+fn h_case_633() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("run"));
+    argv.push(cl_s("-f"));
+    argv.push(cl_s("nope.txt"));
+    argv.push(cl_s("hello"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-run-file-missing"), code, &st, &detail);
+}
+
+fn h_case_634() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("run"));
+    argv.push(cl_s("--server"));
+    argv.push(cl_s("http://127.0.0.1:9"));
+    argv.push(cl_s("hello"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-run-server"), code, &st, &detail);
+}
+
 fn main() -> i64 {
     h_case_0();
     h_case_1();
@@ -14930,5 +15012,9 @@ fn main() -> i64 {
     h_case_628();
     h_case_629();
     h_case_630();
+    h_case_631();
+    h_case_632();
+    h_case_633();
+    h_case_634();
     return 0;
 }
