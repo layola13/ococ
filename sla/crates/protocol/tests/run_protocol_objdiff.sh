@@ -6,6 +6,10 @@
 # groups, census/dup counts, split/template edges, instantiate
 # + wrong-method per route, shadow probes, all event
 # predicates, error mutations, roundtrip per route, byte cases.
+# P2 residual: string_patterns regex matcher validated against
+# OCaml Str (JS patterns translated, str.cma linked), standard
+# route prefix-toggle + wrong-method (no-sibling and all-method)
+# cases.
 # ORACLE_ONLY=1 stops after the oracle leg; SKIP_NATIVE=1 stops
 # after oracle + dump-sa + JS (node --jitless) legs. JS leg
 # builds at --fn-size-error 5000 (no raise). Native leg pending
@@ -13,7 +17,7 @@
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/protocol"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p1/protocol}"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p2/protocol}"
 HOME_TC="$HOME/workspace/toolchain/root/usr"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
@@ -32,7 +36,7 @@ step "build oracle"
 cp "$CRATE/tests/oracle_src/protocol.ml" "$WORK/"
 cp "$CRATE/tests/oracle_protocol.ml" "$WORK/"
 timeout 120 "$OCAMLC" -I "$WORK" -o "$WORK/oracle" \
-  "$WORK/protocol.ml" "$WORK/oracle_protocol.ml" > "$EVIDENCE/protocol_oracle_build.log" 2>&1 \
+  str.cma "$WORK/protocol.ml" "$WORK/oracle_protocol.ml" > "$EVIDENCE/protocol_oracle_build.log" 2>&1 \
   || { echo "ORACLE BUILD FAILED"; tail -20 "$EVIDENCE/protocol_oracle_build.log"; exit 1; }
 timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/protocol_ocaml.txt" 2> "$EVIDENCE/protocol_oracle_err.log" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/protocol_oracle_err.log"; exit 1; }

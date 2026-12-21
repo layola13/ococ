@@ -622,14 +622,18 @@ fn pt_route_at(routes: &Vec<PtRoute>, i: i64) -> PtRoute {
     return PtRoute { group: r.group, method_: r.method_, operation: r.operation, path: r.path, experimental: r.experimental };
 }
 
-fn pt_find_operation(operation: Str) -> Option<PtRoute> {
-    let routes: Vec<PtRoute> = pt_routes();
+fn pt_find_operation_in(routes: &Vec<PtRoute>, operation: Str) -> Option<PtRoute> {
     let i: i64 = 0;
     while i < len(routes) {
-        if str_equal(routes[i].operation, operation) { return Some(pt_route_at(&routes, i)); };
+        if str_equal(routes[i].operation, operation) { return Some(pt_route_at(routes, i)); };
         i = i + 1;
     }
     return None;
+}
+
+fn pt_find_operation(operation: Str) -> Option<PtRoute> {
+    let routes: Vec<PtRoute> = pt_routes();
+    return pt_find_operation_in(&routes, operation);
 }
 
 fn pt_routes_in_group(group: Str) -> Vec<PtRoute> {
@@ -728,9 +732,8 @@ fn pt_strip_query(path: Str) -> Str {
     return path;
 }
 
-fn pt_match_route(method_: Str, path: Str) -> PtRouteMatch {
+fn pt_match_route_in(routes: &Vec<PtRoute>, method_: Str, path: Str) -> PtRouteMatch {
     let clean: Str = pt_strip_query(path);
-    let routes: Vec<PtRoute> = pt_routes();
     let i: i64 = 0;
     while i < len(routes) {
         if str_equal(routes[i].method_, method_) {
@@ -742,4 +745,166 @@ fn pt_match_route(method_: Str, path: Str) -> PtRouteMatch {
         i = i + 1;
     }
     return PtRouteMatch { matched: false, route_index: -1, params: Vec::new() };
+}
+
+fn pt_match_route(method_: Str, path: Str) -> PtRouteMatch {
+    let routes: Vec<PtRoute> = pt_routes();
+    return pt_match_route_in(&routes, method_, path);
+}
+
+// ---- string_patterns regex matcher ----
+// lib/protocol.ml only carries the pattern texts (OpenAPI schema
+// constraints); matching them is the consumer's job. These are
+// exact hand implementations of each pattern in pt_string_patterns
+// under JS RegExp semantics (anchored ^...$, $ is end-of-input,
+// [^...] includes newline/NUL/high bytes, byte-wise over the
+// string). Differentially validated against a real regex engine
+// (OCaml Str with the JS syntax translated) in the crate tests.
+
+fn pt_is_digit(b: i64) -> bool {
+    return b >= 48 && b <= 57;
+}
+
+fn pt_is_lower(b: i64) -> bool {
+    return b >= 97 && b <= 122;
+}
+
+fn pt_is_upper(b: i64) -> bool {
+    return b >= 65 && b <= 90;
+}
+
+fn pt_is_hex(b: i64) -> bool {
+    if pt_is_digit(b) { return true; };
+    if b >= 97 && b <= 102 { return true; };
+    if b >= 65 && b <= 70 { return true; };
+    return false;
+}
+
+fn pt_is_b64(b: i64) -> bool {
+    if pt_is_lower(b) || pt_is_upper(b) || pt_is_digit(b) { return true; };
+    return b == 43 || b == 47;
+}
+
+// ^[^/#]+/[^#]+(?:#[^#]+)?$
+fn pt_sp0_match(s: Str) -> bool {
+    let n: i64 = s.len as i64;
+    let i: i64 = 0;
+    while i < n && pt_byte(s, i) != 47 && pt_byte(s, i) != 35 {
+        i = i + 1;
+    }
+    if i == 0 || i >= n || pt_byte(s, i) != 47 { return false; };
+    let rest: i64 = i + 1;
+    let j: i64 = rest;
+    while j < n && pt_byte(s, j) != 35 {
+        j = j + 1;
+    }
+    if j == rest { return false; };
+    if j == n { return true; };
+    // s[j] == '#': need [^#]+ after it, to end of input.
+    if j + 1 >= n { return false; };
+    let k: i64 = j + 1;
+    while k < n {
+        if pt_byte(s, k) == 35 { return false; };
+        k = k + 1;
+    }
+    return true;
+}
+
+// ^[^/#]+$
+fn pt_sp1_match(s: Str) -> bool {
+    let n: i64 = s.len as i64;
+    if n == 0 { return false; };
+    let i: i64 = 0;
+    while i < n {
+        let b: i64 = pt_byte(s, i);
+        if b == 47 || b == 35 { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+// ^[^#]+$
+fn pt_sp2_match(s: Str) -> bool {
+    let n: i64 = s.len as i64;
+    if n == 0 { return false; };
+    let i: i64 = 0;
+    while i < n {
+        if pt_byte(s, i) == 35 { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+// ^#[0-9a-fA-F]{6}$
+fn pt_sp3_match(s: Str) -> bool {
+    if s.len as i64 != 7 { return false; };
+    if pt_byte(s, 0) != 35 { return false; };
+    let i: i64 = 1;
+    while i < 7 {
+        if !pt_is_hex(pt_byte(s, i)) { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+// ^[a-z0-9][a-z0-9._-]*$ (first_lower=false)
+// ^[a-z][a-z0-9._-]*$    (first_lower=true)
+fn pt_sp45_match(s: Str, first_lower: bool) -> bool {
+    let n: i64 = s.len as i64;
+    if n == 0 { return false; };
+    let b0: i64 = pt_byte(s, 0);
+    if first_lower {
+        if !pt_is_lower(b0) { return false; };
+    } else {
+        if !pt_is_lower(b0) && !pt_is_digit(b0) { return false; };
+    };
+    let i: i64 = 1;
+    while i < n {
+        let b: i64 = pt_byte(s, i);
+        if !pt_is_lower(b) && !pt_is_digit(b) && b != 46 && b != 95 && b != 45 { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+// ^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$
+fn pt_sp6_match(s: Str) -> bool {
+    let n: i64 = s.len as i64;
+    if n % 4 != 0 { return false; };
+    let pad: i64 = 0;
+    if n >= 1 && pt_byte(s, n - 1) == 61 { pad = 1; };
+    if n >= 2 && pt_byte(s, n - 2) == 61 {
+        if pad != 1 { return false; };
+        pad = 2;
+    };
+    if pad > 0 && n < 4 { return false; };
+    let i: i64 = 0;
+    while i < n - pad {
+        if !pt_is_b64(pt_byte(s, i)) { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn pt_string_pattern_match(index: i64, s: Str) -> bool {
+    if index == 0 { return pt_sp0_match(s); };
+    if index == 1 { return pt_sp1_match(s); };
+    if index == 2 { return pt_sp2_match(s); };
+    if index == 3 { return pt_sp3_match(s); };
+    if index == 4 { return pt_sp45_match(s, false); };
+    if index == 5 { return pt_sp45_match(s, true); };
+    if index == 6 { return pt_sp6_match(s); };
+    return false;
+}
+
+// Match by pattern text: only the seven carried patterns are
+// implemented; any other pattern text matches nothing.
+fn pt_string_pattern_match_pattern(pattern: Str, s: Str) -> bool {
+    let patterns: Vec<Str> = pt_string_patterns();
+    let i: i64 = 0;
+    while i < len(patterns) {
+        if str_equal(patterns[i], pattern) { return pt_string_pattern_match(i, s); };
+        i = i + 1;
+    }
+    return false;
 }

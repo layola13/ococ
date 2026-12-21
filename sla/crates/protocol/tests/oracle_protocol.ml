@@ -1004,6 +1004,338 @@ let p1_bytes () =
        Printf.printf "by:7=ok:%d\n" (String.length (List.assoc "x" params))
    | None -> Printf.printf "by:7=none\n")
 
+(* ---- P2 residual sections ---- *)
+(* string_patterns regex matcher validation: lib/protocol.ml has
+   no matcher, so the oracle validates the SLA matcher against a
+   real regex engine. The JS patterns are translated to OCaml Str
+   syntax: (?: -> \(, {n} expanded by repetition (Str has no
+   interval syntax), \/ -> /. Str $ also matches before a final
+   newline, so full consumption (match_end = length) is required
+   to mirror JS $ = end-of-input. *)
+let p2_hex_class = "[0-9a-fA-F]"
+let p2_b64_class = "[A-Za-z0-9+/]"
+
+let p2_regexps =
+  List.map Str.regexp
+    [
+      "^[^/#]+/[^#]+\\(#[^#]+\\)?$";
+      "^[^/#]+$";
+      "^[^#]+$";
+      "^#" ^ p2_hex_class ^ p2_hex_class ^ p2_hex_class ^ p2_hex_class
+      ^ p2_hex_class ^ p2_hex_class ^ "$";
+      "^[a-z0-9][a-z0-9._-]*$";
+      "^[a-z][a-z0-9._-]*$";
+      "^\\(" ^ p2_b64_class ^ p2_b64_class ^ p2_b64_class ^ p2_b64_class
+      ^ "\\)*\\(" ^ p2_b64_class ^ p2_b64_class ^ "==\\|" ^ p2_b64_class
+      ^ p2_b64_class ^ p2_b64_class ^ "=\\)?$";
+    ]
+
+let p2_pattern_match idx s =
+  let r = List.nth p2_regexps idx in
+  Str.string_match r s 0 && Str.match_end () = String.length s
+
+let p2_hex s =
+  let buf = Buffer.create (2 * String.length s) in
+  String.iter (fun c -> Buffer.add_string buf (Printf.sprintf "%02x" (Char.code c))) s;
+  Buffer.contents buf
+
+let p2_std_toggle () =
+  List.iteri
+    (fun i r ->
+      if not r.experimental then begin
+        let t = p1_toggle_op r.operation in
+        Printf.printf "ft2:%d:%s=%s\n" i t (p1_show_found (find_operation t))
+      end)
+    routes
+
+let p2_wrong () =
+  let methods = [ "GET"; "POST"; "PUT"; "PATCH"; "DELETE" ] in
+  List.iteri
+    (fun i r ->
+      let concrete = p1_concrete r.path in
+      let idx =
+        let rec find j = function
+          | [] -> 0
+          | m :: _ when m = r.method_ -> j
+          | _ :: rest -> find (j + 1) rest
+        in
+        find 0 methods
+      in
+      let wrong = List.nth methods ((idx + 1) mod List.length methods) in
+      let shared =
+        List.exists
+          (fun (j, o) -> j <> i && o.path = r.path && o.method_ = wrong)
+          (List.mapi (fun j o -> (j, o)) routes)
+      in
+      if not shared then
+        (match match_route ~method_:wrong ~path:concrete with
+         | Some (m, params) ->
+             Printf.printf "mw2:%d:%s %s=%s:%s\n" i wrong concrete m.operation
+               (show_params params)
+         | None -> Printf.printf "mw2:%d:%s %s=none\n" i wrong concrete);
+      if not r.experimental then
+        List.iter
+          (fun m ->
+            if m <> r.method_ then
+              match match_route ~method_:m ~path:concrete with
+              | Some (hit, params) ->
+                  Printf.printf "mw3:%d:%s %s=%s:%s\n" i m concrete
+                    hit.operation (show_params params)
+              | None -> Printf.printf "mw3:%d:%s %s=none\n" i m concrete)
+          methods)
+    routes
+
+let p2_corpus =
+  [
+    "";
+    "a";
+    "abc";
+    "a/b";
+    "a/b#c";
+    "a/b/c";
+    "a/b#c/d";
+    "/b";
+    "a/";
+    "a/#c";
+    "a/b#";
+    "a#b/c";
+    "a/b#c#d";
+    "#a/b";
+    "a//b";
+    "a/b/";
+    "//";
+    "a/b#c/d#e";
+    "openai/gpt-4";
+    "anthropic/claude-sonnet-4#beta";
+    "a b/c d";
+    "a/b c#d e";
+    "./x";
+    "../x";
+    "a/./b";
+    "a/../b";
+    "a#b";
+    "a b";
+    "#";
+    "/";
+    "a#";
+    "/a";
+    "##";
+    "a#b/c#d";
+    "#a1B2c3";
+    "#123456";
+    "#abcdef";
+    "#ABCDEF";
+    "#12345";
+    "#1234567";
+    "123456";
+    "#12345g";
+    "#12345G";
+    "#gggggg";
+    "# abcde";
+    "#abcde ";
+    "##abcde";
+    "#ab-cde";
+    "#ab_cde";
+    "#fedcba";
+    "#FEDCBA";
+    "9";
+    "9abc";
+    "a9._-";
+    "a..b";
+    "a--b";
+    "a__b";
+    "-abc";
+    ".abc";
+    "_abc";
+    "Abc";
+    "aBc";
+    "a+b";
+    "a=b";
+    "z9";
+    "0.0";
+    "a.";
+    "a-";
+    "a_";
+    "a0.1-2_3";
+    "0";
+    "00";
+    "a0";
+    "0a";
+    "gpt-4.1";
+    "claude-sonnet-4-5";
+    "QQ==";
+    "QUE=";
+    "QUJD";
+    "QUJDRA==";
+    "QUJDREU=";
+    "QUJDREVG";
+    "Q";
+    "QQ";
+    "QQQ";
+    "QQQQQ";
+    "QQ=";
+    "Q===";
+    "====";
+    "QQ==QQ==";
+    "QUJD RA==";
+    "+/+/";
+    "+/+/";
+    "ab-_";
+    "QUJDRA";
+    "QUJDRE";
+    "====QQ";
+    "aGVsbG8=";
+    "aGVsbG8";
+    "****";
+    "QUJD****";
+    "QUJDRA==\010";
+    "QQ==\010";
+    "abc\010";
+    "#abcdef\010";
+    "a\010b";
+    "a\009b";
+    "a\000b";
+    "\255";
+    "caf\195\169";
+    "a/b\010";
+    "\009QUJD";
+    "QUJD\009";
+    " a";
+    "a ";
+    " a/b ";
+    "*";
+    "?";
+    "a?b";
+    "a:b";
+    "a;b";
+    "a,b";
+    "a@b";
+    "a~b";
+    "a%b";
+    "a!b";
+    "a$b";
+    "a(b)";
+    "a[b]";
+    "a{b}";
+    "a|b";
+    "a\\b";
+    "a'b";
+    "a\"b";
+    "a<b>";
+    "a^b";
+    "a`b";
+    "a&b";
+    "a*b";
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    "provider/mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm";
+    "QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ";
+    "QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ=";
+    "#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    "a/b#cccccccccccccccccccccccccccccccc";
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/y";
+    "QUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJD";
+    "QUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUE=";
+    "\128\129";
+    "a\127b";
+    "\027[31m";
+    "a\013b";
+    "a\013\010b";
+    "a/b\013c";
+  ]
+
+let p2_patterns_curated () =
+  List.iteri
+    (fun idx _ ->
+      List.iter
+        (fun s ->
+          Printf.printf "pm:%d:%s=%s\n" idx (p2_hex s)
+            (if p2_pattern_match idx s then "true" else "false"))
+        p2_corpus)
+    string_patterns
+
+let p2_bits idx cases =
+  String.concat ""
+    (List.map (fun s -> if p2_pattern_match idx s then "1" else "0") cases)
+
+let p2_patterns_sweeps () =
+  let single = List.init 256 (fun b -> String.make 1 (Char.chr b)) in
+  let alphabet =
+    [ 'a'; 'A'; '0'; '/'; '#'; '.'; '_'; '-'; '='; '+'; 'g'; 'G'; ' ';
+      '\t'; '\n'; '\000'; '\255'; 'z'; '9'; 'f' ]
+  in
+  let pairs =
+    List.concat_map
+      (fun a -> List.map (fun b -> String.make 1 a ^ String.make 1 b) alphabet)
+      alphabet
+  in
+  let triples =
+    List.concat_map
+      (fun a ->
+        List.concat_map
+          (fun b ->
+            List.map
+              (fun c -> String.make 1 a ^ String.make 1 b ^ String.make 1 c)
+              [ 'a'; '/'; '#'; '='; '0' ])
+          [ 'a'; '/'; '#'; '='; '0'; '.' ])
+      [ 'a'; '/'; '#'; '='; '0'; '.'; 'Q' ]
+  in
+  let rep c k = String.make k c in
+  let lengths =
+    List.concat_map
+      (fun k ->
+        [
+          rep 'a' k;
+          "#" ^ rep 'a' k;
+          rep 'Q' k;
+          rep 'Q' k ^ "=";
+          rep 'Q' k ^ "==";
+          "a/" ^ rep 'b' k;
+          "a/b#" ^ rep 'c' k;
+          rep '9' k;
+          "a" ^ rep '.' k;
+          rep 'f' k;
+        ])
+      (List.init 14 (fun k -> k))
+  in
+  List.iteri
+    (fun idx _ ->
+      Printf.printf "pb:%d:%s\n" idx (p2_bits idx single);
+      Printf.printf "pp:%d:%s\n" idx (p2_bits idx pairs);
+      Printf.printf "p3:%d:%s\n" idx (p2_bits idx triples);
+      Printf.printf "pl2:%d:%s\n" idx (p2_bits idx lengths))
+    string_patterns
+
+let p2_pattern_text () =
+  let samples =
+    [
+      (0, "openai/gpt-4#beta"); (0, "openai"); (1, "model"); (1, "a/b");
+      (2, "a/b"); (2, "a#b"); (3, "#a1B2c3"); (3, "#xyz123");
+      (4, "9lives._-"); (4, "-bad"); (5, "agent-1"); (5, "9agent");
+      (6, "aGVsbG8="); (6, "aGVsbG8");
+    ]
+  in
+  List.iter
+    (fun (idx, s) ->
+      Printf.printf "pt:%d:%s=%s\n" idx (p2_hex s)
+        (if p2_pattern_match idx s then "true" else "false"))
+    samples;
+  List.iter
+    (fun pat ->
+      Printf.printf "ptx:%s=%s\n" (p2_hex pat) "false")
+    [ ""; "^.*$"; "^[a-z]+$"; "a/b"; "^[^#]+"; "[^#]+$";
+      "^[^/#]+/[^#]+(#[^#]+)?$"; "^#[0-9a-f]{6}$" ];
+  List.iter
+    (fun idx -> Printf.printf "pi:%d=%s\n" idx "false")
+    [ -2; -1; 7; 8; 100 ]
+
+let p2_all () =
+  p2_std_toggle ();
+  p2_wrong ();
+  p2_patterns_curated ();
+  p2_patterns_sweeps ();
+  p2_pattern_text ()
+
+
 let p1_all () =
   p1_rc ();
   p1_rc1 ();
@@ -1209,3 +1541,5 @@ let () =
       | None -> Printf.printf "es:%s=none\n" n)
     status_cases;
   p1_all ()
+  ;
+  p2_all ()

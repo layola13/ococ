@@ -5494,3 +5494,41 @@ same-path sibling exists (both trimmed for JS alloc budget,
 near cases covered by literal probes), string_patterns are
 dumped/length-checked but not regex-matched (no matcher in
 lib/protocol.ml).
+## P2-protocol-1. string_patterns matcher + standard-route residual
+
+Src now implements the string_patterns matching that
+lib/protocol.ml only carries as texts: pt_string_pattern_match
+(index) and pt_string_pattern_match_pattern (by pattern text;
+unknown pattern text matches nothing, out-of-range index false)
+are exact hand implementations of all seven patterns under JS
+RegExp semantics (anchored, $ = end-of-input, [^...] includes
+newline/NUL/high bytes, byte-wise). Oracle validates against a
+real regex engine: the JS patterns translated to OCaml Str
+((?: -> \(, {n} expanded by repetition since Str has no interval
+syntax, full-consumption check because Str $ also matches before
+a final newline); runner oracle build links str.cma. Validation:
+154-string curated corpus x7 patterns (1078 cases, 301 true /
+777 false; provider/model#variant, hex color, slug, base64
+padding shapes, newline/tab/NUL/high-byte, punctuation sweep,
+long strings), single-byte sweep 256x7, pair sweep 400x7,
+triple sweep 210x7, length families 140x7 (bitstring lines),
+pattern-text samples plus unknown-pattern and bad-index cases.
+P1 residual route cases closed: prefix-toggle find for all 116
+standard routes (all none: no standard operation is shadowed by
+an experimental.-prefixed namesake), wrong-method match_route
+where no same-path sibling exists for all 183 such routes (181
+none, 2 shadow hits: PUT persistent-pty shutdown/handoff land on
+persistentPty.update :ptyID), plus all four wrong methods for
+every standard route (464 cases, 48 sibling/template hits).
+Allocation: src gained pt_find_operation_in / pt_match_route_in
+(table-reusing variants; the originals delegate), and the
+harness find-all/match-all/mq sections now reuse one routes
+table instead of rebuilding per lookup, which pays for the new
+sections within the JS alloc budget. Oracle 4153 lines
+byte-identical x2 sha 3134166c, dump-sa 49578 lines, JS node
+--jitless 4153/4153 0 diff full at --fn-size-error 5000 (peak
+h_p2_sweep_cases 4133, over-5000 count 0, no raise). Native leg
+not run locally (no bear SA build); pending xiaomao's rerun.
+WIP, not PASS. Remaining uncovered: none known in this crate's
+src surface; matcher covers exactly the seven carried patterns,
+not arbitrary regex.
