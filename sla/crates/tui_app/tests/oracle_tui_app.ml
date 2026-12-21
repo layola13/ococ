@@ -65,6 +65,7 @@ let () =
   let ses1 = mk_session "ses_aaa" (Some "First") (Some "build") None [] in
   let tui = Tui.create ~agent:"build" ~directory:"/work" ses1 in
   let st = ref (Tui_app.create ~width:80 ~height:24 tui) in
+  let transport_result : (unit, string) result ref = ref (Ok ()) in
   let upd f = st := f !st in
   p "case create_default";
   dump_common !st;
@@ -1869,3 +1870,139 @@ sub";
           (fun (tab : Tui_sidebar.tab) ->
             Option.value tab.title ~default:"none")
           !st.Tui_app.tabs.Tui_sidebar.tabs));
+  ;
+    let history_texts () =
+    String.concat ","
+      (List.map (fun m -> esc (Message.text_of m))
+         (Session.history (Tui_app.tui !st).Tui.session))
+  in
+  p "case drive_basic";
+    let renders = ref 0 in
+    let settles = ref 0 in
+    let mk_transport events result _req on_event _ask =
+      List.iter on_event events;
+      result
+    in
+    let evs =
+      [
+        Turn.Text_delta { id = "t1"; text = "hello "; native = None };
+        Turn.Text_delta { id = "t1"; text = "world"; native = None };
+      ]
+    in
+    let poll_list = ref [] in
+    let poll_interrupt _live =
+      match !poll_list with
+      | [] -> false
+      | b :: rest ->
+          poll_list := rest;
+          b
+    in
+    let do_drive ?poll_event prompt =
+      let next, result =
+        Tui_app.drive
+          ~on_render:(fun _ -> incr renders)
+          ~on_settle:(fun _ -> incr settles)
+          ~poll_interrupt ?poll_event
+          ~transport:(mk_transport evs !transport_result)
+          !st prompt
+      in
+      st := next;
+      result
+    in
+    transport_result := Ok ();
+    renders := 0;
+    settles := 0;
+    (match do_drive "drive prompt" with
+     | Ok () -> p "drive.ok 1"
+     | Error e -> p "drive.ok 0\ndrive.err %s" (esc e));
+    p "drive.renders %d" !renders;
+    p "drive.settles %d" !settles;
+    p "history %s" (history_texts ());
+    p "running %d" (if Tui_app.is_running !st then 1 else 0);
+    p "case drive_interrupt";
+    poll_list := [ true ];
+    (match do_drive "drive prompt 2" with
+     | Ok () -> p "drive.ok 1"
+     | Error e -> p "drive.ok 0\ndrive.err %s" (esc e));
+    p "history %s" (history_texts ());
+    p "case drive_error";
+    transport_result := Error "boom";
+    poll_list := [];
+    (match do_drive "drive prompt 3" with
+     | Ok () -> p "drive.ok 1"
+     | Error e -> p "drive.ok 0\ndrive.err %s" (esc e));
+    p "history %s" (history_texts ());
+    p "case drive_poll_submit";
+    transport_result := Ok ();
+    let poll_actions = ref [ Tui_app.Submit "queued via poll"; Tui_app.Interrupt ] in
+    let armed = ref true in
+    let poll_event state =
+      if !armed then (
+        armed := false;
+        match !poll_actions with
+        | [] -> (state, Tui_app.Continue)
+        | a :: rest ->
+            poll_actions := rest;
+            armed := true;
+            (state, a))
+      else (state, Tui_app.Continue)
+    in
+    (match do_drive ~poll_event "drive prompt 4" with
+     | Ok () -> p "drive.ok 1"
+     | Error e -> p "drive.ok 0\ndrive.err %s" (esc e));
+    p "history %s" (history_texts ());
+    p "queued %d" (List.length !st.queued);
+    p "case drive_drain";
+    (match do_drive ~poll_event "drive prompt 5" with
+     | Ok () -> p "drive.ok 1"
+     | Error e -> p "drive.ok 0\ndrive.err %s" (esc e));
+    p "history %s" (history_texts ());
+    p "queued %d" (List.length !st.queued);
+    p "case drive_poll_activate";
+    let applied = ref 0 in
+    let poll_actions2 = ref [ Tui_app.Activate_session "ses_aaa" ] in
+    let armed2 = ref true in
+    let poll_event2 state =
+      if !armed2 then (
+        armed2 := false;
+        match !poll_actions2 with
+        | [] -> (state, Tui_app.Continue)
+        | a :: rest ->
+            poll_actions2 := rest;
+            armed2 := true;
+            (state, a))
+      else (state, Tui_app.Continue)
+    in
+    let on_pending_action action state =
+      incr applied;
+      match action with
+      | Tui_app.Activate_session id ->
+          if id = "ses_aaa" then Tui_app.switch_session state ses1
+          else if id = "ses_bbb" then Tui_app.switch_session state ses2
+          else state
+      | _ -> state
+    in
+    let next, result =
+      Tui_app.drive
+        ~on_render:(fun _ -> incr renders)
+        ~on_settle:(fun _ -> incr settles)
+        ~poll_interrupt ~poll_event:poll_event2 ~on_pending_action
+        ~transport:(mk_transport evs !transport_result)
+        !st "drive prompt 6"
+    in
+    st := next;
+    (match result with
+     | Ok () -> p "drive.ok 1"
+     | Error e -> p "drive.ok 0\ndrive.err %s" (esc e));
+    p "session %s" (Session.id (Tui_app.tui !st).Tui.session);
+    p "applied %d" !applied;
+    p "history %s" (history_texts ());
+    p "case drive_claimed";
+    let claim = Tui_app.drive_claim (Session.id (Tui_app.tui !st).Tui.session) in
+    (match do_drive "drive prompt 7" with
+     | Ok () -> p "drive.ok 1"
+     | Error e -> p "drive.ok 0\ndrive.err %s" (esc e));
+    (match claim with
+     | Some _ -> Tui_app.drive_release (Session.id (Tui_app.tui !st).Tui.session)
+     | None -> ());
+    p "history %s" (history_texts ())

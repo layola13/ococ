@@ -1321,48 +1321,146 @@ struct TaGoalMailboxEntry {
     goal: TscGoalView,
 }
 
+struct TaDriveGlobalsA {
+    drive_steps: Vec<TaDriveStep>,
+    drive_result_kind: i64,
+    drive_result_msg: Str,
+    drive_poll_actions: Vec<TaActionCell>,
+    drive_poll_pos: i64,
+    drive_poll_interrupt: Vec<bool>,
+    drive_poll_interrupt_pos: i64,
+    drive_has_poll_event: bool,
+}
+
+struct TaDriveGlobalsB {
+    drive_asks: Vec<TaAskReply>,
+    drive_ask_pos: i64,
+    drive_has_ask: bool,
+    drive_renders: i64,
+    drive_settles: Vec<Str>,
+    drive_applied: Vec<Str>,
+    drive_spawns: Vec<Str>,
+    drive_pending: Vec<TaActionCell>,
+}
+
+fn ta_drive_globals_a_new() -> TaDriveGlobalsA {
+    return TaDriveGlobalsA {
+        drive_steps: Vec::new(),
+        drive_result_kind: 0,
+        drive_result_msg: ta_s(""),
+        drive_poll_actions: Vec::new(),
+        drive_poll_pos: 0,
+        drive_poll_interrupt: Vec::new(),
+        drive_poll_interrupt_pos: 0,
+        drive_has_poll_event: false,
+    };
+}
+
+fn ta_drive_globals_b_new() -> TaDriveGlobalsB {
+    return TaDriveGlobalsB {
+        drive_asks: Vec::new(),
+        drive_ask_pos: 0,
+        drive_has_ask: false,
+        drive_renders: 0,
+        drive_settles: Vec::new(),
+        drive_applied: Vec::new(),
+        drive_spawns: Vec::new(),
+        drive_pending: Vec::new(),
+    };
+}
+
+struct TaGlobalsVecs {
+    console_lines: Vec<Str>,
+    goal_stash: Vec<TaGoalStash>,
+    goal_mailbox: Vec<TaGoalMailboxEntry>,
+    pending_updates: Vec<Str>,
+    drive_registry: Vec<TaDriveEntry>,
+    pending_admits: Vec<Str>,
+}
+
 struct TaGlobals {
     debug_fps_enabled: bool,
     fps_bits: u64,
     frame_ms_bits: u64,
     console_open: bool,
-    console_lines: Vec<Str>,
-    goal_stash: Vec<TaGoalStash>,
-    goal_mailbox: Vec<TaGoalMailboxEntry>,
     server_cmd_mode: i64,
-    pending_updates: Vec<Str>,
     goal_hook_mode: i64,
     goal_hook_text: Str,
-    drive_registry: Vec<TaDriveEntry>,
     ask_active: i64,
     thread_id: i64,
-    pending_admits: Vec<Str>,
-    tl_host: TlHost,
+    tl_host: RefCell<TlHost>,
+    drive_a: RefCell<TaDriveGlobalsA>,
+    drive_b: RefCell<TaDriveGlobalsB>,
+    vecs: RefCell<TaGlobalsVecs>,
     server_cmd_text: Str,
-    host: TaHost,
+    host: RefCell<TaHost>,
+}
+
+fn ta_globals_set_host(g: &TaGlobals, host: TaHost) {
+    (*g.host) = host;
+    (*g.tl_host) = tl_host_new(1767225600000, 1767225600.0);
+}
+
+fn ta_globals_drive_blank(g: &TaGlobals) {
+    (*g.drive_a).drive_steps = Vec::new();
+    (*g.drive_a).drive_result_kind = 0;
+    (*g.drive_a).drive_result_msg = ta_s("");
+    (*g.drive_a).drive_poll_actions = Vec::new();
+    (*g.drive_a).drive_poll_pos = 0;
+    (*g.drive_a).drive_poll_interrupt = Vec::new();
+    (*g.drive_a).drive_poll_interrupt_pos = 0;
+    (*g.drive_a).drive_has_poll_event = false;
+    (*g.drive_b).drive_asks = Vec::new();
+    (*g.drive_b).drive_ask_pos = 0;
+    (*g.drive_b).drive_has_ask = false;
+    (*g.drive_b).drive_renders = 0;
+    (*g.drive_b).drive_settles = Vec::new();
+    (*g.drive_b).drive_applied = Vec::new();
+    (*g.drive_b).drive_spawns = Vec::new();
+    (*g.drive_b).drive_pending = Vec::new();
+}
+
+fn ta_tl_host_cell() -> RefCell<TlHost> {
+    return RefCell::new(tl_host_new(0, 0.0));
+}
+
+fn ta_drive_a_cell() -> RefCell<TaDriveGlobalsA> {
+    return RefCell::new(TaDriveGlobalsA { drive_steps: Vec::new(), drive_result_kind: 0, drive_result_msg: ta_s(""), drive_poll_actions: Vec::new(), drive_poll_pos: 0, drive_poll_interrupt: Vec::new(), drive_poll_interrupt_pos: 0, drive_has_poll_event: false });
+}
+
+fn ta_drive_b_cell() -> RefCell<TaDriveGlobalsB> {
+    return RefCell::new(TaDriveGlobalsB { drive_asks: Vec::new(), drive_ask_pos: 0, drive_has_ask: false, drive_renders: 0, drive_settles: Vec::new(), drive_applied: Vec::new(), drive_spawns: Vec::new(), drive_pending: Vec::new() });
+}
+
+fn ta_vecs_cell() -> RefCell<TaGlobalsVecs> {
+    return RefCell::new(TaGlobalsVecs { console_lines: Vec::new(), goal_stash: Vec::new(), goal_mailbox: Vec::new(), pending_updates: Vec::new(), drive_registry: Vec::new(), pending_admits: Vec::new() });
+}
+
+fn ta_host_cell() -> RefCell<TaHost> {
+    return RefCell::new(ta_host_empty());
 }
 
 fn ta_globals_new(host: TaHost) -> TaGlobals {
-    return TaGlobals {
+    let g: TaGlobals = TaGlobals {
         debug_fps_enabled: host.debug_fps_env,
         fps_bits: f64_to_bits(0.0),
         frame_ms_bits: f64_to_bits(0.0),
         console_open: false,
-        console_lines: Vec::new(),
-        goal_stash: Vec::new(),
-        goal_mailbox: Vec::new(),
         server_cmd_mode: 0,
-        pending_updates: Vec::new(),
         goal_hook_mode: 0,
         goal_hook_text: ta_s(""),
-        drive_registry: Vec::new(),
         ask_active: 0,
         thread_id: 1,
-        pending_admits: Vec::new(),
-        tl_host: tl_host_new(1767225600000, 1767225600.0),
+        tl_host: ta_tl_host_cell(),
+        drive_a: ta_drive_a_cell(),
+        drive_b: ta_drive_b_cell(),
+        vecs: ta_vecs_cell(),
         server_cmd_text: ta_s(""),
-        host: host,
+        host: ta_host_cell(),
     };
+    ta_globals_drive_blank(&g);
+    ta_globals_set_host(&g, host);
+    return g;
 }
 
 // ---------- state ----------
@@ -1784,11 +1882,11 @@ fn ta_toggle_console(g: &TaGlobals) {
 fn ta_console_is_open(g: &TaGlobals) -> bool { return g.console_open; }
 
 fn ta_console_log(g: &TaGlobals, line: Str) {
-    let lines: Vec<Str> = ta_strs_copy(&g.console_lines);
+    let lines: Vec<Str> = ta_strs_copy(&(*g.vecs).console_lines);
     lines.push(ta_str_copy(line));
     let excess: i64 = len(lines) - 200;
     if excess <= 0 {
-        g.console_lines = lines;
+        (*g.vecs).console_lines = lines;
     } else {
         let kept: Vec<Str> = Vec::new();
         let i: i64 = excess;
@@ -1796,12 +1894,12 @@ fn ta_console_log(g: &TaGlobals, line: Str) {
             kept.push(lines[i]);
             i = i + 1;
         }
-        g.console_lines = kept;
+        (*g.vecs).console_lines = kept;
     };
 }
 
 fn ta_console_captured(g: &TaGlobals) -> Vec<Str> {
-    return ta_strs_copy(&g.console_lines);
+    return ta_strs_copy(&(*g.vecs).console_lines);
 }
 
 fn ta_stash_goal_submit(g: &TaGlobals, session_id: Str, files: Vec<TiFileChip>, mentions: Vec<TiMention>, delivery: TaDelivery) {
@@ -1811,20 +1909,20 @@ fn ta_stash_goal_submit(g: &TaGlobals, session_id: Str, files: Vec<TiFileChip>, 
         mentions: mentions, delivery: delivery,
     });
     let i: i64 = 0;
-    while i < len(g.goal_stash) {
-        if !ta_eq(g.goal_stash[i].session_id, session_id) {
-            kept.push(g.goal_stash[i]);
+    while i < len((*g.vecs).goal_stash) {
+        if !ta_eq((*g.vecs).goal_stash[i].session_id, session_id) {
+            kept.push((*g.vecs).goal_stash[i]);
         };
         i = i + 1;
     }
-    g.goal_stash = kept;
+    (*g.vecs).goal_stash = kept;
 }
 
 fn ta_take_goal_submit(g: &TaGlobals, session_id: Str) -> TaGoalStash {
     let i: i64 = 0;
     let found: i64 = 0 - 1;
-    while i < len(g.goal_stash) {
-        if ta_eq(g.goal_stash[i].session_id, session_id) { found = i; break; };
+    while i < len((*g.vecs).goal_stash) {
+        if ta_eq((*g.vecs).goal_stash[i].session_id, session_id) { found = i; break; };
         i = i + 1;
     }
     if found < 0 {
@@ -1833,16 +1931,16 @@ fn ta_take_goal_submit(g: &TaGlobals, session_id: Str) -> TaGoalStash {
             mentions: Vec::new(), delivery: TaDelivery::TaSteer,
         };
     };
-    let out: TaGoalStash = g.goal_stash[found];
+    let out: TaGoalStash = (*g.vecs).goal_stash[found];
     let kept: Vec<TaGoalStash> = Vec::new();
     i = 0;
-    while i < len(g.goal_stash) {
-        if !ta_eq(g.goal_stash[i].session_id, session_id) {
-            kept.push(g.goal_stash[i]);
+    while i < len((*g.vecs).goal_stash) {
+        if !ta_eq((*g.vecs).goal_stash[i].session_id, session_id) {
+            kept.push((*g.vecs).goal_stash[i]);
         };
         i = i + 1;
     }
-    g.goal_stash = kept;
+    (*g.vecs).goal_stash = kept;
     return out;
 }
 
@@ -1852,18 +1950,18 @@ fn ta_notify_goal_changed(g: &TaGlobals, session_id: Str, has_goal: bool, goal: 
         session_id: ta_str_copy(session_id), has_goal: has_goal, goal: goal,
     });
     let i: i64 = 0;
-    while i < len(g.goal_mailbox) {
-        if !ta_eq(g.goal_mailbox[i].session_id, session_id) {
-            kept.push(g.goal_mailbox[i]);
+    while i < len((*g.vecs).goal_mailbox) {
+        if !ta_eq((*g.vecs).goal_mailbox[i].session_id, session_id) {
+            kept.push((*g.vecs).goal_mailbox[i]);
         };
         i = i + 1;
     }
-    g.goal_mailbox = kept;
+    (*g.vecs).goal_mailbox = kept;
 }
 
 fn ta_take_goal_changed(g: &TaGlobals) -> Vec<TaGoalMailboxEntry> {
-    let pending: Vec<TaGoalMailboxEntry> = g.goal_mailbox;
-    g.goal_mailbox = Vec::new();
+    let pending: Vec<TaGoalMailboxEntry> = (*g.vecs).goal_mailbox;
+    (*g.vecs).goal_mailbox = Vec::new();
     return pending;
 }
 
@@ -3553,7 +3651,7 @@ fn ta_create_live(st: &TaState, session: TlSession, extra: TaSessionExtra, theme
 
 fn ta_create_input(g: &TaGlobals, st: &TaState, width: i64) {
     let paths: GlobalPaths = gp_current();
-    let hist_result: PaEntriesResult = pa_load_history(&g.host.pa_host, paths.state);
+    let hist_result: PaEntriesResult = pa_load_history(&(*g.host).pa_host, paths.state);
     let history: Vec<TiHistoryEntry> = ta_pa_history_convert(&hist_result.entries);
     (*st.input) = ti_create(ta_max(1, width - 3), false, history);
 }
@@ -3925,7 +4023,7 @@ fn ta_compute_location_unavailable(g: &TaGlobals, st: &TaState, session_idx: i64
         None => { }
     };
     if len((*st.wa).sessions[session_idx].messages_rev) == 0 { return None; };
-    if ta_strs_contains(&g.host.fs_dirs, directory) { return None; };
+    if ta_strs_contains(&(*g.host).fs_dirs, directory) { return None; };
     return Some(ta_str_copy(directory));
 }
 
@@ -4089,7 +4187,7 @@ fn ta_set_screens(st: &TaState, screens: TscData) {
 
 fn ta_show_toast(g: &TaGlobals, st: &TaState, has_now: bool, now: f64, toast: TscToast) {
     let now_ms: f64 = now;
-    if !has_now { now_ms = f64_from_bits(g.host.now_bits) * 1000.0; };
+    if !has_now { now_ms = f64_from_bits((*g.host).now_bits) * 1000.0; };
     let message: Str = ta_str_copy(toast.message);
     tsc_toast_show(&(*st.toast_queue), now_ms, toast);
     (*st.scalars).toast = Some(message);
@@ -4103,7 +4201,7 @@ fn ta_set_toast(g: &TaGlobals, st: &TaState, toast: Option<Str>) {
         },
         None => {
             (*st.scalars).toast = None;
-            tsc_toast_dismiss(&(*st.toast_queue), f64_from_bits(g.host.now_bits) * 1000.0);
+            tsc_toast_dismiss(&(*st.toast_queue), f64_from_bits((*g.host).now_bits) * 1000.0);
         }
     };
 }
@@ -4659,7 +4757,7 @@ struct TaLocalTime {
 
 fn ta_localtime_hm(g: &TaGlobals, ms: i64) -> TaLocalTime {
     let sec: i64 = ta_floor_div(ms, 1000);
-    let local: i64 = sec + g.host.tz_offset_min * 60;
+    let local: i64 = sec + (*g.host).tz_offset_min * 60;
     let days: i64 = ta_floor_div(local, 86400);
     let rem: i64 = local - days * 86400;
     return TaLocalTime { hour: rem / 3600, minute: (rem % 3600) / 60 };
@@ -4891,16 +4989,16 @@ fn ta_running_shell_jobs(g: &TaGlobals, st: &TaState) -> Vec<TaShellJobInfo> {
     let sid: Str = ta_session_id(st);
     let out: Vec<TaShellJobInfo> = Vec::new();
     let i: i64 = 0;
-    while i < len(g.host.bg_jobs.jobs) {
-        if ta_eq(g.host.bg_jobs.jobs[i].session_id, sid)
-            && g.host.bg_jobs.jobs[i].kind == 0
-            && g.host.bg_jobs.jobs[i].status == 0 {
+    while i < len((*g.host).bg_jobs.jobs) {
+        if ta_eq((*g.host).bg_jobs.jobs[i].session_id, sid)
+            && (*g.host).bg_jobs.jobs[i].kind == 0
+            && (*g.host).bg_jobs.jobs[i].status == 0 {
             let command: Option<Str> = None;
-            if i < len(g.host.bg_jobs.extras) {
-                command = ta_opt_str_copy(&g.host.bg_jobs.extras[i].command);
+            if i < len((*g.host).bg_jobs.extras) {
+                command = ta_opt_str_copy(&(*g.host).bg_jobs.extras[i].command);
             };
             out.push(TaShellJobInfo {
-                id: ta_str_copy(g.host.bg_jobs.jobs[i].id), command: command,
+                id: ta_str_copy((*g.host).bg_jobs.jobs[i].id), command: command,
             });
         };
         i = i + 1;
@@ -4916,10 +5014,10 @@ fn ta_running_script_jobs(g: &TaGlobals, st: &TaState) -> Vec<CeJobInfo> {
     };
     let sid: Str = ta_session_id(st);
     let i: i64 = 0;
-    while i < len(g.host.ce_jobs) {
-        if ta_eq(g.host.ce_jobs[i].session_id, sid)
-            && ta_eq(g.host.ce_jobs[i].status, ta_s("running")) {
-            out.push(g.host.ce_jobs[i]);
+    while i < len((*g.host).ce_jobs) {
+        if ta_eq((*g.host).ce_jobs[i].session_id, sid)
+            && ta_eq((*g.host).ce_jobs[i].status, ta_s("running")) {
+            out.push((*g.host).ce_jobs[i]);
         };
         i = i + 1;
     }
@@ -5010,7 +5108,7 @@ fn ta_script_label(st: &TaState, job: &CeJobInfo) -> Str {
 }
 
 fn ta_script_elapsed(g: &TaGlobals, job: &CeJobInfo) -> Str {
-    let now: f64 = f64_from_bits(g.host.now_bits);
+    let now: f64 = f64_from_bits((*g.host).now_bits);
     let started: f64 = f64_from_bits(job.started_at_bits);
     let ms: f64 = ta_f64_max(0.0, (now - started) * 1000.0);
     if ms < 60000.0 {
@@ -5331,7 +5429,7 @@ fn ta_f64_to_i64(x: f64) -> i64 {
 }
 
 fn ta_now_sec(g: &TaGlobals) -> f64 {
-    return f64_from_bits(g.host.now_bits);
+    return f64_from_bits((*g.host).now_bits);
 }
 
 fn ta_now_ms(g: &TaGlobals) -> f64 {
@@ -5339,7 +5437,7 @@ fn ta_now_ms(g: &TaGlobals) -> f64 {
 }
 
 fn ta_td_host(g: &TaGlobals) -> TdHost {
-    return td_host_new(ta_f64_to_i64(ta_now_ms(g)), ta_now_sec(g), g.host.tz_offset_min * 60);
+    return td_host_new(ta_f64_to_i64(ta_now_ms(g)), ta_now_sec(g), (*g.host).tz_offset_min * 60);
 }
 
 fn ta_tt_color(c: &TgColor) -> TtColor {
@@ -5662,7 +5760,7 @@ fn ta_open_dialog(g: &TaGlobals, st: &TaState, kind: TaDialogKind) {
     (*st.scalars).footer_hover = None;
     if ta_dialog_kind_eq(kind, TaDialogKind::TaDiffBase) {
         (*st.scalars).diff_base_status = 1;
-        (*st.scalars).diff_base_due = Some(TaDiffBaseDue { due_bits: g.host.now_bits, query: ta_s(""), immediate: true });
+        (*st.scalars).diff_base_due = Some(TaDiffBaseDue { due_bits: (*g.host).now_bits, query: ta_s(""), immediate: true });
     } else if ta_dialog_kind_eq(kind, TaDialogKind::TaSessions) {
         (*st.scalars).session_search_due_bits = Some(f64_to_bits(ta_now_sec(g) + 0.15));
     };
@@ -7753,9 +7851,10 @@ fn ta_parse_i64_opt(text: Str) -> Option<i64> {
 
 fn ta_open_shell_output(g: &TaGlobals, st: &TaState, job_id: Str) {
     let session_id: Str = ta_current_session_id(st);
-    let reg: BjRegistry = g.host.bg_jobs;
+    let host_ref: &TaHost = &(*g.host);
+    let reg: BjRegistry = host_ref.bg_jobs;
     let found: BjFindOutcome = bj_find(reg, session_id, job_id);
-    g.host.bg_jobs = found.registry;
+    (*g.host).bg_jobs = found.registry;
     match found.job {
         Some(job) => {
             if job.kind == 0 {
@@ -7773,9 +7872,10 @@ fn ta_open_shell_output(g: &TaGlobals, st: &TaState, job_id: Str) {
 
 fn ta_job_extra_of(g: &TaGlobals, job_id: Str, session_id: Str) -> BjJobExtra {
     let i: i64 = 0;
-    while i < len(g.host.bg_jobs.jobs) {
-        if ta_eq(g.host.bg_jobs.jobs[i].id, job_id) && ta_eq(g.host.bg_jobs.jobs[i].session_id, session_id) {
-            return g.host.bg_jobs.extras[i];
+    while i < len((*g.host).bg_jobs.jobs) {
+        if ta_eq((*g.host).bg_jobs.jobs[i].id, job_id) && ta_eq((*g.host).bg_jobs.jobs[i].session_id, session_id) {
+            let host_ref: &TaHost = &(*g.host);
+    return host_ref.bg_jobs.extras[i];
         };
         i = i + 1;
     }
@@ -8666,7 +8766,7 @@ fn ta_transcript_total_local(g: &TaGlobals, st: &TaState, width: i64, height: i6
         total = total + ta_chunk_height(ta_msg_line_count(st, &hm, width));
         i = i + 1;
     }
-    total = total + 2 * len((*st.lists_e).session_extras[ta_live_idx(st)].model_switch_at);
+    total = total + 2 * len((*st.lists_e).session_extras[ta_session_idx_of(st)].model_switch_at);
     let host: TlHost = tl_host_new(ta_now_ms(g) as i64, ta_now_ms(g));
     match tl_live_message(&host, &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st)) {
         Some(live) => { let lm: TlMessage = live; total = total + ta_chunk_height(ta_msg_line_count(st, &lm, width)); },
@@ -8682,8 +8782,8 @@ fn ta_message_line_offset(st: &TaState, message_id: Str) -> i64 {
     let i: i64 = 0;
     while i < len(history) {
         let sw: i64 = 0;
-        while sw < len((*st.lists_e).session_extras[ta_live_idx(st)].model_switch_at) {
-            if (*st.lists_e).session_extras[ta_live_idx(st)].model_switch_at[sw] == i { offset = offset + 2; };
+        while sw < len((*st.lists_e).session_extras[ta_session_idx_of(st)].model_switch_at) {
+            if (*st.lists_e).session_extras[ta_session_idx_of(st)].model_switch_at[sw] == i { offset = offset + 2; };
             sw = sw + 1;
         }
         if ta_eq(tl_message_id(&history[i]), message_id) { return offset; };
@@ -8859,8 +8959,8 @@ fn ta_is_goal_command_text(text: Str) -> bool {
 }
 
 fn ta_gen_msg_id(g: &TaGlobals) -> Str {
-    g.host.msg_counter = g.host.msg_counter + 1;
-    return ta_cat3(ta_s("msg_gen"), ta_i64_s(g.host.msg_counter), ta_s(""));
+    (*g.tl_host).msg_counter = (*g.tl_host).msg_counter + 1;
+    return ta_cat3(ta_s("msg_gen"), ta_i64_s((*g.tl_host).msg_counter), ta_s(""));
 }
 
 fn ta_session_replace_message(st: &TaState, sidx: i64, found: i64, message: TlMessage) {
@@ -8969,7 +9069,7 @@ fn ta_admit_pending(g: &TaGlobals, st: &TaState, mentions: Vec<TiMention>, deliv
         pending_delivery: delivery,
         pending_admitted_at: ta_now_ms(g) as i64,
     };
-    g.host.admit_log.push(ta_str_copy(entry.pending_id));
+    (*g.host).admit_log.push(ta_str_copy(entry.pending_id));
     (*st.lists_c).queued.push(entry);
     (*st.scalars).transcript_offset = None;
 }
@@ -9042,8 +9142,10 @@ fn ta_subagents_active_tab(g: &TaGlobals, st: &TaState, ids: &Vec<Str>, has_pare
     let sub_count: i64 = 0;
     let j: i64 = 0;
     while j < len(ids) {
-        let outcome: BjListOutcome = bj_list(g.host.bg_jobs, ids[j]);
-        g.host.bg_jobs = outcome.registry;
+        let host_ref: &TaHost = &(*g.host);
+        let reg2: BjRegistry = host_ref.bg_jobs;
+        let outcome: BjListOutcome = bj_list(reg2, ids[j]);
+        (*g.host).bg_jobs = outcome.registry;
         let k: i64 = 0;
         let running: bool = false;
         while k < len(outcome.jobs) {
@@ -10209,7 +10311,7 @@ fn ta_format_transcript(st: &TaState) -> Str {
 }
 
 fn ta_session_title_fallback(st: &TaState, session: &TlSession) -> Str {
-    match (*st.lists_e).session_extras[ta_live_idx(st)].title {
+    match (*st.lists_e).session_extras[ta_session_idx_of(st)].title {
         Some(t) => { return t; },
         None => {}
     };
@@ -10642,8 +10744,8 @@ fn ta_cmd_new_session(g: &TaGlobals, st: &TaState) {
 }
 
 fn ta_gen_session_id(g: &TaGlobals) -> Str {
-    g.host.msg_counter = g.host.msg_counter + 1;
-    let out: Str = str_cat(ta_s("ses_gen"), ta_i64_s(g.host.msg_counter));
+    (*g.host).msg_counter = (*g.host).msg_counter + 1;
+    let out: Str = str_cat(ta_s("ses_gen"), ta_i64_s((*g.host).msg_counter));
     return out;
 }
 
@@ -10709,7 +10811,7 @@ fn ta_dispatch_b2(g: &TaGlobals, st: &TaState, command: Str) -> TaEffect {
     if ta_eq(command, ta_s("session.rename")) {
         (*st.scalars).rename_target = None;
         let title: Str = ta_s("");
-        match (*st.lists_e).session_extras[ta_live_idx(st)].title {
+        match (*st.lists_e).session_extras[ta_session_idx_of(st)].title {
             Some(t) => { title = ta_str_copy(t); },
             None => {}
         };
@@ -10948,7 +11050,7 @@ fn ta_setting_side_effects(g: &TaGlobals, st: &TaState, setting: &TgSetting, val
 fn ta_tabs_scope_apply(g: &TaGlobals, st: &TaState, scope: Str) {
     let tui: TlTui = ta_tui(st);
     let directory: Str = ta_str_copy(tui.directory);
-    let stored: Vec<TsbTab> = tsb_load_stored_tabs(&g.host.env_pairs, scope, directory);
+    let stored: Vec<TsbTab> = tsb_load_stored_tabs(&(*g.host).env_pairs, scope, directory);
     let session_id: Str = ta_session_id(st);
     let tabs: Vec<TsbTab> = Vec::new();
     let found: bool = false;
@@ -10959,7 +11061,7 @@ fn ta_tabs_scope_apply(g: &TaGlobals, st: &TaState, scope: Str) {
         i = i + 1;
     }
     if !found {
-        let title: Option<Str> = ta_opt_str_copy(&(*st.lists_e).session_extras[ta_live_idx(st)].title);
+        let title: Option<Str> = ta_opt_str_copy(&(*st.lists_e).session_extras[ta_session_idx_of(st)].title);
         tabs.push(tsb_make_tab(title, session_id));
     };
     (*st.tabs).tabs = tabs;
@@ -11660,7 +11762,7 @@ fn ta_action_of_effect(effect: TaEffect) -> TaAction {
 }
 
 fn ta_pending_update(g: &TaGlobals, session_id: Str, pending_id: Str, delivery: Str) {
-    g.pending_updates.push(str_cat(str_cat(session_id, ta_s("|")), str_cat(pending_id, str_cat(ta_s("|"), delivery))));
+    (*g.vecs).pending_updates.push(str_cat(str_cat(session_id, ta_s("|")), str_cat(pending_id, str_cat(ta_s("|"), delivery))));
 }
 
 fn ta_action_is_unhandled(a: &TaAction) -> bool {
@@ -12620,9 +12722,9 @@ fn ta_submit_goal(g: &TaGlobals, st: &TaState, text: Str, args: Str, cell: &TaAc
 }
 
 fn ta_on_turn_event(g: &TaGlobals, st: &TaState, event: TnEvent) {
-    g.tl_host.now_ms = ta_now_ms(g) as i64;
-    g.tl_host.now_f_bits = f64_to_bits(ta_now_ms(g));
-    tl_on_turn_event(&g.tl_host, &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st), event);
+    (*g.tl_host).now_ms = ta_now_ms(g) as i64;
+    (*g.tl_host).now_f_bits = f64_to_bits(ta_now_ms(g));
+    tl_on_turn_event(&(*g.tl_host), &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st), event);
 }
 
 fn ta_request_permission(st: &TaState, request: TlPermRequest) {
@@ -12665,8 +12767,9 @@ fn ta_tick_shell(g: &TaGlobals, st: &TaState, now: f64) {
     let job_idx: i64 = ta_find_bg_job(g, session_id, job_id);
     if job_idx >= 0 {
         let extra: BjJobExtra = BjJobExtra { command: None, path: None, model: None, poll_script: Vec::new(), notice_metadata: Vec::new() };
-        if job_idx < len(g.host.bg_jobs.extras) { extra = g.host.bg_jobs.extras[job_idx]; };
-        (*st.screens).shell_view = Some(ta_shell_view_of_job(&g.host.bg_jobs.jobs[job_idx], &extra));
+        let host_ref: &TaHost = &(*g.host);
+    if job_idx < len(host_ref.bg_jobs.extras) { extra = host_ref.bg_jobs.extras[job_idx]; };
+        (*st.screens).shell_view = Some(ta_shell_view_of_job(&(*g.host).bg_jobs.jobs[job_idx], &extra));
     } else {
         let view: TscShellView = ta_screens_shell_view_or_default(st);
         view.shell_error = Some(ta_s("Shell output is no longer available."));
@@ -12678,8 +12781,8 @@ fn ta_tick_shell(g: &TaGlobals, st: &TaState, now: f64) {
 
 fn ta_find_bg_job(g: &TaGlobals, session_id: Str, job_id: Str) -> i64 {
     let i: i64 = 0;
-    while i < len(g.host.bg_jobs.jobs) {
-        if ta_eq(g.host.bg_jobs.jobs[i].session_id, session_id) && ta_eq(g.host.bg_jobs.jobs[i].id, job_id) {
+    while i < len((*g.host).bg_jobs.jobs) {
+        if ta_eq((*g.host).bg_jobs.jobs[i].session_id, session_id) && ta_eq((*g.host).bg_jobs.jobs[i].id, job_id) {
             return i;
         };
         i = i + 1;
@@ -13087,7 +13190,25 @@ fn ta_dequeue_into(g: &TaGlobals, st: &TaState, cell: &TaActionCell) {
     let entry_opt: Option<TaPendingPrompt> = ta_next_pending(st, 0 - 1, session_id);
     match entry_opt {
         Some(entry) => {
-            if ta_is_goal_command_text(entry.pending_text) {
+            let ptext: Str = entry.pending_text;
+            let psid: Str = entry.pending_session_id;
+            let pid: Str = entry.pending_id;
+            let pfiles: Vec<TiFileChip> = entry.pending_files;
+            let pmentions: Vec<TiMention> = entry.pending_mentions;
+            let pfiles2: Vec<TiFileChip> = entry.pending_files;
+            let pmentions2: Vec<TiMention> = entry.pending_mentions;
+            let pdel: TaDelivery = entry.pending_delivery;
+            let pat: i64 = entry.pending_admitted_at;
+            let ret_entry: TaPendingPrompt = TaPendingPrompt {
+                pending_session_id: psid,
+                pending_id: pid,
+                pending_text: ptext,
+                pending_files: pfiles2,
+                pending_mentions: pmentions2,
+                pending_delivery: pdel,
+                pending_admitted_at: pat,
+            };
+            if ta_is_goal_command_text(ptext) {
                 ta_stash_goal_submit(g, session_id, entry.pending_files, entry.pending_mentions, entry.pending_delivery);
             } else {
                 ta_admit_user(g, st, Some(ta_str_copy(entry.pending_id)), Some(entry.pending_admitted_at), entry.pending_text);
@@ -13102,56 +13223,56 @@ fn ta_dequeue_into(g: &TaGlobals, st: &TaState, cell: &TaActionCell) {
 }
 
 fn ta_finish_turn(g: &TaGlobals, st: &TaState) -> TaAction {
-    g.tl_host.now_ms = ta_now_ms(g) as i64;
-    g.tl_host.now_f_bits = f64_to_bits(ta_now_ms(g));
-    tl_finish_turn(&g.tl_host, &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st));
+    (*g.tl_host).now_ms = ta_now_ms(g) as i64;
+    (*g.tl_host).now_f_bits = f64_to_bits(ta_now_ms(g));
+    tl_finish_turn(&(*g.tl_host), &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st));
     return ta_dequeue(g, st);
 }
 
 fn ta_fail_turn(g: &TaGlobals, st: &TaState, message: Str) -> TaAction {
-    g.tl_host.now_ms = ta_now_ms(g) as i64;
-    g.tl_host.now_f_bits = f64_to_bits(ta_now_ms(g));
-    tl_fail_turn(&g.tl_host, &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st), message);
+    (*g.tl_host).now_ms = ta_now_ms(g) as i64;
+    (*g.tl_host).now_f_bits = f64_to_bits(ta_now_ms(g));
+    tl_fail_turn(&(*g.tl_host), &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st), message);
     return ta_dequeue(g, st);
 }
 
 fn ta_interrupt_turn(g: &TaGlobals, st: &TaState) -> TaAction {
-    g.tl_host.now_ms = ta_now_ms(g) as i64;
-    g.tl_host.now_f_bits = f64_to_bits(ta_now_ms(g));
-    tl_interrupt_turn(&g.tl_host, &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st));
+    (*g.tl_host).now_ms = ta_now_ms(g) as i64;
+    (*g.tl_host).now_f_bits = f64_to_bits(ta_now_ms(g));
+    tl_interrupt_turn(&(*g.tl_host), &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st));
     return ta_dequeue(g, st);
 }
 
 fn ta_drive_claim(g: &TaGlobals, session_id: Str) -> i64 {
     let i: i64 = 0;
-    while i < len(g.drive_registry) {
-        if ta_eq(g.drive_registry[i].session_id, session_id) {
-            if g.drive_registry[i].owner == g.thread_id {
-                g.drive_registry[i].depth = g.drive_registry[i].depth + 1;
+    while i < len((*g.vecs).drive_registry) {
+        if ta_eq((*g.vecs).drive_registry[i].session_id, session_id) {
+            if (*g.vecs).drive_registry[i].owner == g.thread_id {
+                (*g.vecs).drive_registry[i].depth = (*g.vecs).drive_registry[i].depth + 1;
                 return i;
             };
             return 0 - 1;
         };
         i = i + 1;
     }
-    g.drive_registry.push(TaDriveEntry { session_id: ta_str_copy(session_id), owner: g.thread_id, flag: false, depth: 1 });
-    return len(g.drive_registry) - 1;
+    (*g.vecs).drive_registry.push(TaDriveEntry { session_id: ta_str_copy(session_id), owner: g.thread_id, flag: false, depth: 1 });
+    return len((*g.vecs).drive_registry) - 1;
 }
 
 fn ta_drive_release(g: &TaGlobals, session_id: Str) {
     let i: i64 = 0;
-    while i < len(g.drive_registry) {
-        if ta_eq(g.drive_registry[i].session_id, session_id) {
-            if g.drive_registry[i].owner == g.thread_id {
-                g.drive_registry[i].depth = g.drive_registry[i].depth - 1;
-                if g.drive_registry[i].depth <= 0 {
+    while i < len((*g.vecs).drive_registry) {
+        if ta_eq((*g.vecs).drive_registry[i].session_id, session_id) {
+            if (*g.vecs).drive_registry[i].owner == g.thread_id {
+                (*g.vecs).drive_registry[i].depth = (*g.vecs).drive_registry[i].depth - 1;
+                if (*g.vecs).drive_registry[i].depth <= 0 {
                     let kept: Vec<TaDriveEntry> = Vec::new();
                     let j: i64 = 0;
-                    while j < len(g.drive_registry) {
-                        if j != i { kept.push(g.drive_registry[j]); };
+                    while j < len((*g.vecs).drive_registry) {
+                        if j != i { kept.push((*g.vecs).drive_registry[j]); };
                         j = j + 1;
                     }
-                    g.drive_registry = kept;
+                    (*g.vecs).drive_registry = kept;
                 };
             };
             return;
@@ -13162,9 +13283,9 @@ fn ta_drive_release(g: &TaGlobals, session_id: Str) {
 
 fn ta_drive_interrupt(g: &TaGlobals, session_id: Str) {
     let i: i64 = 0;
-    while i < len(g.drive_registry) {
-        if ta_eq(g.drive_registry[i].session_id, session_id) {
-            g.drive_registry[i].flag = true;
+    while i < len((*g.vecs).drive_registry) {
+        if ta_eq((*g.vecs).drive_registry[i].session_id, session_id) {
+            (*g.vecs).drive_registry[i].flag = true;
             return;
         };
         i = i + 1;
@@ -13173,8 +13294,8 @@ fn ta_drive_interrupt(g: &TaGlobals, session_id: Str) {
 
 fn ta_drive_running(g: &TaGlobals, session_id: Str) -> bool {
     let i: i64 = 0;
-    while i < len(g.drive_registry) {
-        if ta_eq(g.drive_registry[i].session_id, session_id) { return true; };
+    while i < len((*g.vecs).drive_registry) {
+        if ta_eq((*g.vecs).drive_registry[i].session_id, session_id) { return true; };
         i = i + 1;
     }
     return false;
@@ -13234,7 +13355,7 @@ fn ta_queue_submitted(g: &TaGlobals, st: &TaState, text: Str) {
         j = j + 1;
     }
     if exists { return; };
-    g.pending_admits.push(ta_str_copy(entry.pending_id));
+    (*g.vecs).pending_admits.push(ta_str_copy(entry.pending_id));
     (*st.lists_c).queued.push(entry);
 }
 
@@ -13253,3 +13374,411 @@ fn ta_env_valid_name(value: Str) -> bool {
     }
     return true;
 }
+
+// ---- S4c: drive_impl / drive (scripted transport, single-thread model) ----
+
+enum TaDriveStep {
+    TaEmit(TnEvent),
+    TaAsk(TlPermRequest),
+}
+
+struct TaAskReply {
+    decision: i64,
+    message: Option<Str>,
+}
+
+struct TaDriveResult {
+    ok: bool,
+    error: Str,
+}
+
+fn ta_drive_result_ok() -> TaDriveResult { return TaDriveResult { ok: true, error: ta_s("") }; }
+fn ta_drive_result_err(e: Str) -> TaDriveResult { return TaDriveResult { ok: false, error: e }; }
+
+fn ta_action_cell_of(a: TaAction) -> TaActionCell {
+    return TaActionCell { action: a };
+}
+
+fn ta_drive_push_current(st: &TaState) -> i64 {
+    (*st.wb).states.push((*st.wb).states[ta_live_idx(st)]);
+    return len((*st.wb).states) - 1;
+}
+
+fn ta_drive_si_for(g: &TaGlobals, st: &TaState, session_id: Str) -> i64 {
+    if ta_eq(ta_current_session_id(st), session_id) {
+        return ta_drive_push_current(st);
+    };
+    let i: i64 = 0;
+    while i < len((*st.lists_e).live_by_session) {
+        if ta_eq((*st.lists_e).live_by_session[i].key, session_id) {
+            (*st.wb).states.push((*st.lists_e).live_by_session[i].live);
+            return len((*st.wb).states) - 1;
+        };
+        i = i + 1;
+    }
+    let sidx: i64 = ta_find_session_idx(st, session_id);
+    let blank: TlStateInner = (*st.wb).states[ta_live_idx(st)];
+    blank.app.tui.session_idx = sidx;
+    (*st.wb).states.push(blank);
+    return len((*st.wb).states) - 1;
+}
+
+fn ta_live_copy_at(st: &TaState, drive_si: i64) -> TlStateInner {
+    return (*st.wb).states[drive_si];
+}
+
+fn ta_merge_live_stash(st: &TaState, session_id: Str, drive_si: i64) {
+    let out: Vec<TaLiveBySession> = Vec::new();
+    out.push(TaLiveBySession { key: ta_str_copy(session_id), live: ta_live_copy_at(st, drive_si) });
+    ta_merge_live_stash_rest(st, session_id, &out);
+}
+
+fn ta_merge_live_stash_rest(st: &TaState, session_id: Str, out: &Vec<TaLiveBySession>) {
+    let i: i64 = 0;
+    while i < len((*st.lists_e).live_by_session) {
+        if !ta_eq((*st.lists_e).live_by_session[i].key, session_id) {
+            out.push((*st.lists_e).live_by_session[i]);
+        };
+        i = i + 1;
+    }
+    (*st.lists_e).live_by_session = out;
+}
+
+fn ta_merge_live(g: &TaGlobals, st: &TaState, session_id: Str, drive_si: i64) {
+    ta_merge_live_stash(st, session_id, drive_si);
+    if ta_eq(ta_current_session_id(st), session_id) {
+        ta_merge_live_current(st, drive_si);
+    };
+}
+
+fn ta_merge_live_current(st: &TaState, drive_si: i64) {
+    let li: i64 = ta_live_idx(st);
+    if drive_si == li { return; };
+    let armed: Option<u64> = None;
+    if (*st.wb).states[drive_si].phase == 1 { armed = (*st.wb).states[li].armed_bits; };
+    let leader: i64 = (*st.wb).states[li].app.leader;
+    let pasting: bool = (*st.wb).states[li].app.pasting;
+    let mouse_has: bool = (*st.wb).states[li].app.mouse_has;
+    let mouse_x: i64 = (*st.wb).states[li].app.mouse_x;
+    let mouse_y: i64 = (*st.wb).states[li].app.mouse_y;
+    let width: i64 = (*st.wb).states[li].app.width;
+    let height: i64 = (*st.wb).states[li].app.height;
+    let agent: Str = (*st.wb).states[li].app.tui.agent;
+    let model: Str = (*st.wb).states[li].app.tui.model;
+    let provider: Str = (*st.wb).states[li].app.tui.provider;
+    let variant: Option<Str> = (*st.wb).states[li].app.tui.variant;
+    let model_label: Str = (*st.wb).states[li].app.tui.model_label;
+    let provider_label: Str = (*st.wb).states[li].app.tui.provider_label;
+    (*st.wb).states[li] = (*st.wb).states[drive_si];
+    (*st.wb).states[li].armed_bits = armed;
+    (*st.wb).states[li].app.leader = leader;
+    (*st.wb).states[li].app.pasting = pasting;
+    (*st.wb).states[li].app.mouse_has = mouse_has;
+    (*st.wb).states[li].app.mouse_x = mouse_x;
+    (*st.wb).states[li].app.mouse_y = mouse_y;
+    (*st.wb).states[li].app.width = width;
+    (*st.wb).states[li].app.height = height;
+    (*st.wb).states[li].app.tui.agent = agent;
+    (*st.wb).states[li].app.tui.model = model;
+    (*st.wb).states[li].app.tui.provider = provider;
+    (*st.wb).states[li].app.tui.variant = variant;
+    (*st.wb).states[li].app.tui.model_label = model_label;
+    (*st.wb).states[li].app.tui.provider_label = provider_label;
+}
+
+fn ta_drive_render(g: &TaGlobals, st: &TaState, session_id: Str, drive_si: i64) {
+    ta_merge_live(g, st, session_id, drive_si);
+    (*g.drive_b).drive_renders = (*g.drive_b).drive_renders + 1;
+}
+
+fn ta_drive_flag_set(g: &TaGlobals, session_id: Str) {
+    let i: i64 = 0;
+    while i < len((*g.vecs).drive_registry) {
+        if ta_eq((*g.vecs).drive_registry[i].session_id, session_id) { (*g.vecs).drive_registry[i].flag = true; };
+        i = i + 1;
+    }
+}
+
+fn ta_drive_flag(g: &TaGlobals, session_id: Str) -> bool {
+    let i: i64 = 0;
+    while i < len((*g.vecs).drive_registry) {
+        if ta_eq((*g.vecs).drive_registry[i].session_id, session_id) { return (*g.vecs).drive_registry[i].flag; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ta_drive_spawn_concurrent(g: &TaGlobals, st: &TaState, text: Str) {
+    let session_id: Str = ta_current_session_id(st);
+    if ta_drive_running(g, session_id) {
+        ta_queue_submitted(g, st, text);
+    } else {
+        (*g.drive_b).drive_spawns.push(ta_str_copy(text));
+        let saved_steps: Vec<TaDriveStep> = (*g.drive_a).drive_steps;
+        let saved_kind: i64 = (*g.drive_a).drive_result_kind;
+        let saved_msg: Str = (*g.drive_a).drive_result_msg;
+        (*g.drive_a).drive_steps = Vec::new();
+        (*g.drive_a).drive_result_kind = 0;
+        (*g.drive_a).drive_result_msg = ta_s("");
+        let _r: TaDriveResult = ta_drive_impl(g, st, session_id, text);
+        (*g.drive_a).drive_steps = saved_steps;
+        (*g.drive_a).drive_result_kind = saved_kind;
+        (*g.drive_a).drive_result_msg = saved_msg;
+    };
+}
+
+fn ta_drive_apply_action(g: &TaGlobals, st: &TaState, cell: &TaActionCell) {
+    match cell.action {
+        TaAction::TaActivateSession(id) => {
+            (*g.drive_b).drive_applied.push(ta_cat(ta_s("activate "), id));
+            let idx: i64 = ta_find_session_idx(st, id);
+            if idx >= 0 {
+                let session: TlSession = (*st.wa).sessions[idx];
+                let extra: TaSessionExtra = (*st.lists_e).session_extras[idx];
+                ta_switch_session(g, st, session, extra);
+            };
+        },
+        TaAction::TaShellCommand(text) => { (*g.drive_b).drive_applied.push(ta_cat(ta_s("shell "), text)); },
+        _ => { (*g.drive_b).drive_applied.push(ta_s("other")); }
+    }
+}
+
+fn ta_drive_poll_locked(g: &TaGlobals, st: &TaState, session_id: Str) -> bool {
+    if !(*g.drive_a).drive_has_poll_event {
+        if (*g.drive_a).drive_poll_interrupt_pos < len((*g.drive_a).drive_poll_interrupt) {
+            let v: bool = (*g.drive_a).drive_poll_interrupt[(*g.drive_a).drive_poll_interrupt_pos];
+            (*g.drive_a).drive_poll_interrupt_pos = (*g.drive_a).drive_poll_interrupt_pos + 1;
+            return v;
+        };
+        return ta_drive_flag(g, session_id);
+    };
+    if g.ask_active > 0 { return ta_drive_flag(g, session_id); };
+    if (*g.drive_a).drive_poll_pos >= len((*g.drive_a).drive_poll_actions) { return ta_drive_flag(g, session_id); };
+    let cell: TaActionCell = (*g.drive_a).drive_poll_actions[(*g.drive_a).drive_poll_pos];
+    (*g.drive_a).drive_poll_pos = (*g.drive_a).drive_poll_pos + 1;
+    ta_drive_poll_action(g, st, session_id, &cell);
+    return ta_drive_flag(g, session_id);
+}
+
+fn ta_drive_poll_action(g: &TaGlobals, st: &TaState, session_id: Str, cell: &TaActionCell) {
+    let current_id: Str = ta_current_session_id(st);
+    match cell.action {
+        TaAction::TaInterrupt => {
+            ta_drive_flag_set(g, current_id);
+            if ta_eq(current_id, session_id) { ta_drive_flag_set(g, session_id); };
+        },
+        TaAction::TaSubmit(text) => {
+            if !ta_eq(current_id, session_id) {
+                ta_drive_spawn_concurrent(g, st, text);
+            } else {
+                ta_queue_submitted(g, st, text);
+            };
+        },
+        TaAction::TaActivateSession(id) => { ta_drive_apply_action(g, st, cell); },
+        TaAction::TaShellCommand(text) => { ta_drive_apply_action(g, st, cell); },
+        TaAction::TaBackground => { ta_drive_background(g, st, current_id); },
+        TaAction::TaContinue => {},
+        TaAction::TaPermissionReply(reply) => {},
+        _ => { (*g.drive_b).drive_pending.push(ta_action_cell_of(cell.action)); }
+    }
+}
+
+fn ta_drive_background(g: &TaGlobals, st: &TaState, current_id: Str) {
+    let host_ref: &TaHost = &(*g.host);
+    let reg: BjRegistry = host_ref.bg_jobs;
+    let outcome: BjBackgroundOutcome = bj_background_all(reg, current_id);
+    (*g.host).bg_jobs = outcome.registry;
+    if len(outcome.backgrounded) > 0 {
+        let entry: TaPendingPrompt = TaPendingPrompt {
+            pending_session_id: ta_str_copy(current_id),
+            pending_id: ta_gen_msg_id(g),
+            pending_text: bj_background_synthetic_text(outcome.backgrounded),
+            pending_files: Vec::new(),
+            pending_mentions: Vec::new(),
+            pending_delivery: TaDelivery::TaSteer,
+            pending_admitted_at: ta_now_ms(g) as i64,
+        };
+        (*st.lists_c).queued.push(entry);
+    };
+}
+
+fn ta_drive_apply_pending(g: &TaGlobals, st: &TaState) {
+    let i: i64 = 0;
+    while i < len((*g.drive_b).drive_pending) {
+        ta_drive_apply_action(g, st, &(*g.drive_b).drive_pending[i]);
+        i = i + 1;
+    }
+    (*g.drive_b).drive_pending = Vec::new();
+    let current: Str = ta_current_session_id(st);
+    let j: i64 = 0;
+    while j < len((*st.lists_c).queued) {
+        if (*st.lists_c).queued[j].pending_session_id.len == 0 {
+            (*st.lists_c).queued[j].pending_session_id = ta_str_copy(current);
+        };
+        j = j + 1;
+    }
+}
+
+fn ta_drive_next_entry(g: &TaGlobals, st: &TaState, target_id: Str) -> Option<TaPendingPrompt> {
+    let tidx: i64 = ta_find_session_idx(st, target_id);
+    let entry_opt: Option<TaPendingPrompt> = ta_next_pending(st, tidx, target_id);
+    match entry_opt {
+        Some(entry) => {
+            let ptext: Str = entry.pending_text;
+            let psid: Str = entry.pending_session_id;
+            let pid: Str = entry.pending_id;
+            let pfiles: Vec<TiFileChip> = entry.pending_files;
+            let pmentions: Vec<TiMention> = entry.pending_mentions;
+            let pfiles2: Vec<TiFileChip> = entry.pending_files;
+            let pmentions2: Vec<TiMention> = entry.pending_mentions;
+            let pdel: TaDelivery = entry.pending_delivery;
+            let pat: i64 = entry.pending_admitted_at;
+            let ret_entry: TaPendingPrompt = TaPendingPrompt {
+                pending_session_id: psid,
+                pending_id: pid,
+                pending_text: ptext,
+                pending_files: pfiles2,
+                pending_mentions: pmentions2,
+                pending_delivery: pdel,
+                pending_admitted_at: pat,
+            };
+            if ta_is_goal_command_text(ptext) {
+                let delivery: TaDelivery = TaDelivery::TaQueue;
+                match pdel {
+                    TaDelivery::TaSteer => { delivery = TaDelivery::TaSteer; },
+                    TaDelivery::TaQueue => { delivery = TaDelivery::TaQueue; }
+                }
+                ta_stash_goal_submit(g, target_id, pfiles, pmentions, delivery);
+            } else {
+                let li: i64 = ta_live_idx(st);
+                let saved_idx: i64 = (*st.wb).states[li].app.tui.session_idx;
+                (*st.wb).states[li].app.tui.session_idx = tidx;
+                ta_admit_user(g, st, Some(pid), Some(pat), ptext);
+                (*st.wb).states[li].app.tui.session_idx = saved_idx;
+            };
+            return Some(ret_entry);
+        },
+        None => { return None; }
+    }
+    return None;
+}
+
+fn ta_drive_loop(g: &TaGlobals, st: &TaState, session_id: Str, drive_si: i64, prompt: Str) -> TaDriveResult {
+    (*g.tl_host).now_ms = ta_now_ms(g) as i64;
+    (*g.tl_host).now_f_bits = f64_to_bits(ta_now_ms(g));
+    tl_begin_turn(&(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), drive_si, ta_now_sec(g), prompt);
+    ta_drive_render(g, st, session_id, drive_si);
+    let interrupted: bool = false;
+    let idx: i64 = 0;
+    while idx < len((*g.drive_a).drive_steps) && !interrupted {
+        match (*g.drive_a).drive_steps[idx] {
+            TaDriveStep::TaEmit(event) => {
+                tl_on_turn_event(&(*g.tl_host), &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), drive_si, event);
+                ta_drive_render(g, st, session_id, drive_si);
+                if ta_drive_poll_locked(g, st, session_id) { interrupted = true; };
+            },
+            TaDriveStep::TaAsk(req) => {
+                tl_request_permission(&(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), drive_si, req);
+                ta_drive_render(g, st, session_id, drive_si);
+                ta_drive_ask(g, st, drive_si, req);
+                (*st.wb).states[drive_si].permission = None;
+                ta_drive_render(g, st, session_id, drive_si);
+            }
+        }
+        idx = idx + 1;
+    }
+    return ta_drive_settle(g, st, session_id, drive_si, interrupted);
+}
+
+fn ta_drive_ask(g: &TaGlobals, st: &TaState, drive_si: i64, req: TlPermRequest) {
+    if !(*g.drive_b).drive_has_ask { return; };
+    g.ask_active = g.ask_active + 1;
+    let reply: TaAskReply = TaAskReply { decision: 2, message: None };
+    if (*g.drive_b).drive_ask_pos < len((*g.drive_b).drive_asks) {
+        reply = (*g.drive_b).drive_asks[(*g.drive_b).drive_ask_pos];
+        (*g.drive_b).drive_ask_pos = (*g.drive_b).drive_ask_pos + 1;
+    };
+    let entry: Str = ta_cat3(req.id, ta_s("->"), ta_i64_s(reply.decision));
+    (*g.drive_b).drive_applied.push(entry);
+    g.ask_active = g.ask_active - 1;
+}
+
+fn ta_drive_settle(g: &TaGlobals, st: &TaState, session_id: Str, drive_si: i64, interrupted: bool) -> TaDriveResult {
+    (*g.drive_b).drive_settles.push(ta_str_copy(session_id));
+    if interrupted || (*g.drive_a).drive_result_kind == 2 {
+        tl_interrupt_turn(&(*g.tl_host), &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), drive_si);
+        ta_drive_render(g, st, session_id, drive_si);
+        return ta_drive_result_err(ta_s("interrupted"));
+    };
+    if (*g.drive_a).drive_result_kind == 1 {
+        let _e: Option<Str> = tl_fail_turn(&(*g.tl_host), &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), drive_si, (*g.drive_a).drive_result_msg);
+        ta_drive_render(g, st, session_id, drive_si);
+        return ta_drive_result_err((*g.drive_a).drive_result_msg);
+    };
+    let finished: Option<Str> = tl_finish_turn(&(*g.tl_host), &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), drive_si);
+    ta_drive_render(g, st, session_id, drive_si);
+    match finished {
+        Some(message) => { return ta_drive_result_err(message); },
+        None => { return ta_drive_result_ok(); }
+    }
+    return ta_drive_result_ok();
+}
+
+fn ta_drive_run(g: &TaGlobals, st: &TaState, session_id: Str, prompt: Str) -> TaDriveResult {
+    let claim: i64 = ta_drive_claim(g, session_id);
+    if claim < 0 { return ta_drive_result_ok(); };
+    ta_drive_flag_clear(g, session_id);
+    let drive_si: i64 = ta_drive_si_for(g, st, session_id);
+    let result: TaDriveResult = ta_drive_loop(g, st, session_id, drive_si, prompt);
+    let out: TaDriveResult = ta_drive_drain(g, st, session_id, drive_si, result);
+    ta_drive_release(g, session_id);
+    return out;
+}
+
+fn ta_drive_flag_clear(g: &TaGlobals, session_id: Str) {
+    let i: i64 = 0;
+    while i < len((*g.vecs).drive_registry) {
+        if ta_eq((*g.vecs).drive_registry[i].session_id, session_id) { (*g.vecs).drive_registry[i].flag = false; };
+        i = i + 1;
+    }
+}
+
+fn ta_drive_drain(g: &TaGlobals, st: &TaState, session_id: Str, drive_si: i64, result: TaDriveResult) -> TaDriveResult {
+    let entry_opt: Option<TaPendingPrompt> = ta_drive_next_entry(g, st, session_id);
+    match entry_opt {
+        Some(entry) => {
+            return ta_drive_loop_drain(g, st, session_id, drive_si, entry.pending_text);
+        },
+        None => {}
+    }
+    if len((*g.drive_b).drive_pending) > 0 {
+        ta_drive_apply_pending(g, st);
+        let current_id: Str = ta_current_session_id(st);
+        if !ta_eq(current_id, session_id) && !ta_drive_running(g, current_id) {
+            let e2: Option<TaPendingPrompt> = ta_drive_next_entry(g, st, current_id);
+            match e2 {
+                Some(entry) => {
+                    let csi: i64 = ta_drive_si_for(g, st, current_id);
+                    return ta_drive_loop_drain(g, st, current_id, csi, entry.pending_text);
+                },
+                None => {}
+            }
+        };
+    };
+    return result;
+}
+
+fn ta_drive_loop_drain(g: &TaGlobals, st: &TaState, session_id: Str, drive_si: i64, prompt: Str) -> TaDriveResult {
+    return ta_drive_run(g, st, session_id, prompt);
+}
+
+fn ta_drive_impl(g: &TaGlobals, st: &TaState, session_id: Str, prompt: Str) -> TaDriveResult {
+    (*g.drive_b).drive_pending = Vec::new();
+    return ta_drive_run(g, st, session_id, prompt);
+}
+
+fn ta_drive(g: &TaGlobals, st: &TaState, prompt: Str) -> TaDriveResult {
+    let session_id: Str = ta_current_session_id(st);
+    return ta_drive_impl(g, st, session_id, prompt);
+}
+

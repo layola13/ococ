@@ -105,6 +105,113 @@ struct TaSessionPair {
     extra: TaSessionExtra,
 }
 
+fn h_s4c_setup(g: &TaGlobals) {
+    (*g.drive_a).drive_steps = Vec::new();
+    (*g.drive_a).drive_steps.push(TaDriveStep::TaEmit(TnEvent::TextDelta(TnIdTextNative { id: ta_s("t1"), text: ta_s("hello "), native: 0 - 1 })));
+    h_s4c_setup2(g);
+    (*g.drive_a).drive_result_kind = 0;
+    (*g.drive_a).drive_has_poll_event = false;
+    (*g.drive_a).drive_poll_interrupt = Vec::new();
+    (*g.drive_a).drive_poll_interrupt_pos = 0;
+    (*g.drive_b).drive_renders = 0;
+    (*g.drive_b).drive_settles = Vec::new();
+}
+
+fn h_s4c_setup2(g: &TaGlobals) {
+    (*g.drive_a).drive_steps.push(TaDriveStep::TaEmit(TnEvent::TextDelta(TnIdTextNative { id: ta_s("t1"), text: ta_s("world"), native: 0 - 1 })));
+}
+
+fn h_s4c_cases(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case drive_basic"));
+    h_s4c_setup(g);
+    let r1: TaDriveResult = ta_drive(g, st, ta_s("drive prompt"));
+    h_kvi(ta_s("drive.ok"), h_b01(r1.ok));
+    if !r1.ok { h_kv(ta_s("drive.err"), r1.error); };
+    h_kvi(ta_s("drive.renders"), (*g.drive_b).drive_renders);
+    h_kvi(ta_s("drive.settles"), len((*g.drive_b).drive_settles));
+    h_kv(ta_s("history"), h_history_texts(st));
+    h_kvi(ta_s("running"), h_b01(ta_is_running(st)));
+    h_p(ta_s("case drive_interrupt"));
+    (*g.drive_a).drive_poll_interrupt.push(true);
+    let r2: TaDriveResult = ta_drive(g, st, ta_s("drive prompt 2"));
+    h_kvi(ta_s("drive.ok"), h_b01(r2.ok));
+    h_kv(ta_s("drive.err"), r2.error);
+    h_kv(ta_s("history"), h_history_texts(st));
+    h_s4c_cases_b(g, st);
+}
+
+fn h_s4c_poll_setup(g: &TaGlobals) {
+    (*g.drive_a).drive_has_poll_event = true;
+    (*g.drive_a).drive_poll_actions = Vec::new();
+    h_s4c_poll_setup1(g);
+    h_s4c_poll_setup2(g);
+    (*g.drive_a).drive_poll_pos = 0;
+}
+
+fn h_s4c_poll_setup1(g: &TaGlobals) {
+    (*g.drive_a).drive_poll_actions.push(ta_action_cell_of(TaAction::TaSubmit(ta_s("queued via poll"))));
+}
+
+fn h_s4c_poll_setup2(g: &TaGlobals) {
+    (*g.drive_a).drive_poll_actions.push(ta_action_cell_of(TaAction::TaInterrupt));
+}
+
+fn h_s4c_cases_b(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case drive_error"));
+    (*g.drive_a).drive_result_kind = 1;
+    (*g.drive_a).drive_result_msg = ta_s("boom");
+    (*g.drive_a).drive_poll_interrupt = Vec::new();
+    (*g.drive_a).drive_poll_interrupt_pos = 0;
+    let r3: TaDriveResult = ta_drive(g, st, ta_s("drive prompt 3"));
+    h_kvi(ta_s("drive.ok"), h_b01(r3.ok));
+    h_kv(ta_s("drive.err"), r3.error);
+    h_kv(ta_s("history"), h_history_texts(st));
+    h_p(ta_s("case drive_poll_submit"));
+    (*g.drive_a).drive_result_kind = 0;
+    h_s4c_poll_setup(g);
+    let r4: TaDriveResult = ta_drive(g, st, ta_s("drive prompt 4"));
+    h_kvi(ta_s("drive.ok"), h_b01(r4.ok));
+    h_kv(ta_s("drive.err"), r4.error);
+    h_kv(ta_s("history"), h_history_texts(st));
+    h_kvi(ta_s("queued"), len((*st.lists_c).queued));
+    h_s4c_cases_b2(g, st);
+}
+
+fn h_s4c_cases_b2(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case drive_drain"));
+    let r5: TaDriveResult = ta_drive(g, st, ta_s("drive prompt 5"));
+    h_kvi(ta_s("drive.ok"), h_b01(r5.ok));
+    if !r5.ok { h_kv(ta_s("drive.err"), r5.error); };
+    h_kv(ta_s("history"), h_history_texts(st));
+    h_kvi(ta_s("queued"), len((*st.lists_c).queued));
+    h_s4c_cases_c(g, st);
+}
+
+fn h_s4c_act_setup(g: &TaGlobals) {
+    (*g.drive_a).drive_poll_actions.push(ta_action_cell_of(TaAction::TaActivateSession(ta_s("ses_aaa"))));
+}
+
+fn h_s4c_cases_c(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case drive_poll_activate"));
+    (*g.drive_a).drive_poll_actions = Vec::new();
+    h_s4c_act_setup(g);
+    (*g.drive_a).drive_poll_pos = 0;
+    let r6: TaDriveResult = ta_drive(g, st, ta_s("drive prompt 6"));
+    h_kvi(ta_s("drive.ok"), h_b01(r6.ok));
+    if !r6.ok { h_kv(ta_s("drive.err"), r6.error); };
+    h_kv(ta_s("session"), ta_current_session_id(st));
+    h_kvi(ta_s("applied"), len((*g.drive_b).drive_applied));
+    h_kv(ta_s("history"), h_history_texts(st));
+    h_p(ta_s("case drive_claimed"));
+    let claim: i64 = ta_drive_claim(g, ta_current_session_id(st));
+    let r7: TaDriveResult = ta_drive(g, st, ta_s("drive prompt 7"));
+    h_kvi(ta_s("drive.ok"), h_b01(r7.ok));
+    if !r7.ok { h_kv(ta_s("drive.err"), r7.error); };
+    ta_drive_release(g, ta_current_session_id(st));
+    h_kv(ta_s("history"), h_history_texts(st));
+    (*g.drive_a).drive_has_poll_event = false;
+}
+
 fn main() {
     let g: TaGlobals = ta_globals_new(ta_host_empty());
     let st: TaState = h_setup(&g);
@@ -125,6 +232,7 @@ fn main() {
     h_case_panels(&g, &st);
     h_s4a_cases(&g, &st);
     h_s4b_cases(&g, &st);
+    h_s4c_cases(&g, &st);
 }
 
 fn h_setup(g: &TaGlobals) -> TaState {
@@ -356,13 +464,13 @@ fn h_case_tab_menu(g: &TaGlobals, st: &TaState) {
 
 fn h_case_composer_jobs(g: &TaGlobals, st: &TaState) {
     h_p(ta_s("case composer_jobs"));
-    g.host.bg_jobs.jobs.push(BjJob {
+    (*g.host).bg_jobs.jobs.push(BjJob {
         id: ta_s("job_1"), session_id: ta_s("ses_bbb"), kind: 0, status: 0,
         body: ta_s(""), quiet_cancelled: false, claimed: false,
         started_at_ms: 0, completed_at_ms: None, cancel_raises: false,
         cancel_calls: 0, poll_cursor: 0, poll_calls: 0,
     });
-    g.host.bg_jobs.extras.push(BjJobExtra {
+    (*g.host).bg_jobs.extras.push(BjJobExtra {
         command: Some(ta_s("sleep 10\necho hi")), path: None, model: None,
         poll_script: Vec::new(), notice_metadata: Vec::new(),
     });
@@ -649,7 +757,7 @@ fn h_mk_session_entry(id: Str, title: Str, directory: Str, project_id: Str, arch
 
 fn h_dialog_setup(g: &TaGlobals, st: &TaState) {
     h_p(ta_s("case dialog_setup"));
-    g.host.now_bits = f64_to_bits(1767225600.0);
+    (*g.host).now_bits = f64_to_bits(1767225600.0);
     h_setup_models(st);
     h_setup_agents_sessions(st);
     h_setup_variants_mcp(st);
@@ -1140,9 +1248,9 @@ fn h_case_shell_job(g: &TaGlobals, st: &TaState) {
     let session_id: Str = ta_current_session_id(st);
     let meta: Vec<BjMeta> = Vec::new();
     meta.push(BjMeta { key: ta_s("exit"), value_text: ta_s("3") });
-    let reg: BjRegistry = g.host.bg_jobs;
+    let reg: BjRegistry = (*g.host).bg_jobs;
     let outcome: BjRegisterOutcome = bj_register(reg, session_id, 0, Some(ta_s("cat fixture")), Some(ta_s("/home/hatch/workspace/goals/goal/hidden_files/ococ-port-aj2-evidence/shell_fixture.txt")), None, Some(ta_s("job1")), false, Vec::new(), meta);
-    g.host.bg_jobs = outcome.registry;
+    (*g.host).bg_jobs = outcome.registry;
     h_set_job_completed(g, ta_s("job1"));
     ta_open_shell_output(g, st, ta_s("job1"));
     h_dump_panel(st);
@@ -1156,9 +1264,9 @@ fn h_case_shell_job(g: &TaGlobals, st: &TaState) {
 
 fn h_set_job_completed(g: &TaGlobals, job_id: Str) {
     let i: i64 = 0;
-    while i < len(g.host.bg_jobs.jobs) {
-        if ta_eq(g.host.bg_jobs.jobs[i].id, job_id) {
-            g.host.bg_jobs.jobs[i].status = 1;
+    while i < len((*g.host).bg_jobs.jobs) {
+        if ta_eq((*g.host).bg_jobs.jobs[i].id, job_id) {
+            (*g.host).bg_jobs.jobs[i].status = 1;
         };
         i = i + 1;
     }
@@ -1538,8 +1646,8 @@ fn h_history_texts(st: &TaState) -> Str {
     let i: i64 = 0;
     while i <= len(history) {
         let sw: i64 = 0;
-        while sw < len((*st.lists_e).session_extras[ta_live_idx(st)].model_switch_at) {
-            if (*st.lists_e).session_extras[ta_live_idx(st)].model_switch_at[sw] == i {
+        while sw < len((*st.lists_e).session_extras[ta_session_idx_of(st)].model_switch_at) {
+            if (*st.lists_e).session_extras[ta_session_idx_of(st)].model_switch_at[sw] == i {
                 if !first { out = str_cat(out, ta_s(",")); };
                 first = false;
             };
@@ -1664,7 +1772,7 @@ fn h_case_s3a(g: &TaGlobals, st: &TaState) {
 }
 
 fn h_extra_variant(st: &TaState) -> Str {
-    match (*st.lists_e).session_extras[ta_live_idx(st)].model {
+    match (*st.lists_e).session_extras[ta_session_idx_of(st)].model {
         Some(m) => { return h_sopt_esc(&m.variant); },
         None => { return ta_s("nomodel"); }
     }
@@ -2181,7 +2289,7 @@ fn h_s4b_cases(g: &TaGlobals, st: &TaState) {
 fn h_drive_claim_dump(g: &TaGlobals, label: Str) {
     let idx: i64 = ta_drive_claim(g, ta_s("ses_aaa"));
     if idx >= 0 {
-        h_p(ta_cat3(label, ta_s(" some "), ta_int_to_str(h_b01(g.drive_registry[idx].flag))));
+        h_p(ta_cat3(label, ta_s(" some "), ta_int_to_str(h_b01((*g.vecs).drive_registry[idx].flag))));
     } else {
         h_p(ta_cat(label, ta_s(" none")));
     };
