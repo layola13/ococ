@@ -1,12 +1,22 @@
 #!/usr/bin/env bash
 # Differential run: OCaml lib/session_blob.ml vs SLA port.
+# P2 face64 volume convergence: shared sb_push_*/
+# h_push_* helpers at 123 push sites + sb_push_pair
+# -> &Vec in place; dump-sa 219584 -> 203882 lines
+# (7820671 -> 7252407 B, -7.1%/-7.3%), fn-size
+# over5000 0 -> 0 peak sb_externalize 4583. Oracle
+# 38 lines sha 80b650db double-run identical
+# (ORACLE_ONLY); JS node --jitless 38/38 0 diff
+# byte-identical to before. Runner paths
+# modernized + ORACLE_ONLY; native pending bear SA
+# rerun (WIP, not PASS).
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun}"
-export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-n}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -20,6 +30,7 @@ cp sla/crates/session_blob/tests/session_blob_oracle.ml "$WORK/"
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/message.ml" "$WORK/provider_bedrock.ml" "$WORK/mime.ml" "$WORK/session_blob.ml" "$WORK/session_blob_oracle.ml"
 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/session_blob_ocaml.txt"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 "$SLA_TEST_SLA" --run-file sla/crates/session_blob/tests/session_blob_harness.sla > "$EVIDENCE/session_blob_sla_raw.txt" 2> "$EVIDENCE/session_blob_sla_stderr.txt"
 python3 - "$EVIDENCE/session_blob_sla_raw.txt" "$EVIDENCE/session_blob_sla.txt" <<'PY'
 import sys

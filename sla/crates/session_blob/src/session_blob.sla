@@ -26,6 +26,19 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../json/src/json.sla"
 
+// P2 face64: shared push helpers (volume convergence).
+fn sb_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+fn sb_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn sb_push_blob(v: &Vec<SbBlob>, x: SbBlob) { v.push(x); }
+fn sb_push_jsonepair(v: &Vec<JsonEPair>, x: JsonEPair) { v.push(x); }
+fn sb_push_toolcontent(v: &Vec<SbToolContent>, x: SbToolContent) { v.push(x); }
+fn sb_push_jsone(v: &Vec<JsonE>, x: JsonE) { v.push(x); }
+fn sb_push_part(v: &Vec<SbPart>, x: SbPart) { v.push(x); }
+fn sb_push_ref(v: &Vec<SbRef>, x: SbRef) { v.push(x); }
+fn sb_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn sb_push_stageoutcome(v: &Vec<SbStageOutcome>, x: SbStageOutcome) { v.push(x); }
+
+
 // --- Provider_bedrock.sha256_hex face (pure SHA-256) ---
 
 fn sb_sha_rotr(x: u64, n: u64) -> u64 {
@@ -37,98 +50,98 @@ fn sb_sha_add(a: u64, b: u64) -> u64 {
 }
 
 fn sb_sha_k_0(k: Vec<u64>) -> Vec<u64> {
-    k.push(1116352408);
-    k.push(1899447441);
-    k.push(3049323471);
-    k.push(3921009573);
-    k.push(961987163);
-    k.push(1508970993);
-    k.push(2453635748);
-    k.push(2870763221);
+    sb_push_u64(&k, 1116352408);
+    sb_push_u64(&k, 1899447441);
+    sb_push_u64(&k, 3049323471);
+    sb_push_u64(&k, 3921009573);
+    sb_push_u64(&k, 961987163);
+    sb_push_u64(&k, 1508970993);
+    sb_push_u64(&k, 2453635748);
+    sb_push_u64(&k, 2870763221);
     return k;
 }
 
 fn sb_sha_k_1(k: Vec<u64>) -> Vec<u64> {
-    k.push(3624381080);
-    k.push(310598401);
-    k.push(607225278);
-    k.push(1426881987);
-    k.push(1925078388);
-    k.push(2162078206);
-    k.push(2614888103);
-    k.push(3248222580);
+    sb_push_u64(&k, 3624381080);
+    sb_push_u64(&k, 310598401);
+    sb_push_u64(&k, 607225278);
+    sb_push_u64(&k, 1426881987);
+    sb_push_u64(&k, 1925078388);
+    sb_push_u64(&k, 2162078206);
+    sb_push_u64(&k, 2614888103);
+    sb_push_u64(&k, 3248222580);
     return k;
 }
 
 fn sb_sha_k_2(k: Vec<u64>) -> Vec<u64> {
-    k.push(3835390401);
-    k.push(4022224774);
-    k.push(264347078);
-    k.push(604807628);
-    k.push(770255983);
-    k.push(1249150122);
-    k.push(1555081692);
-    k.push(1996064986);
+    sb_push_u64(&k, 3835390401);
+    sb_push_u64(&k, 4022224774);
+    sb_push_u64(&k, 264347078);
+    sb_push_u64(&k, 604807628);
+    sb_push_u64(&k, 770255983);
+    sb_push_u64(&k, 1249150122);
+    sb_push_u64(&k, 1555081692);
+    sb_push_u64(&k, 1996064986);
     return k;
 }
 
 fn sb_sha_k_3(k: Vec<u64>) -> Vec<u64> {
-    k.push(2554220882);
-    k.push(2821834349);
-    k.push(2952996808);
-    k.push(3210313671);
-    k.push(3336571891);
-    k.push(3584528711);
-    k.push(113926993);
-    k.push(338241895);
+    sb_push_u64(&k, 2554220882);
+    sb_push_u64(&k, 2821834349);
+    sb_push_u64(&k, 2952996808);
+    sb_push_u64(&k, 3210313671);
+    sb_push_u64(&k, 3336571891);
+    sb_push_u64(&k, 3584528711);
+    sb_push_u64(&k, 113926993);
+    sb_push_u64(&k, 338241895);
     return k;
 }
 
 fn sb_sha_k_4(k: Vec<u64>) -> Vec<u64> {
-    k.push(666307205);
-    k.push(773529912);
-    k.push(1294757372);
-    k.push(1396182291);
-    k.push(1695183700);
-    k.push(1986661051);
-    k.push(2177026350);
-    k.push(2456956037);
+    sb_push_u64(&k, 666307205);
+    sb_push_u64(&k, 773529912);
+    sb_push_u64(&k, 1294757372);
+    sb_push_u64(&k, 1396182291);
+    sb_push_u64(&k, 1695183700);
+    sb_push_u64(&k, 1986661051);
+    sb_push_u64(&k, 2177026350);
+    sb_push_u64(&k, 2456956037);
     return k;
 }
 
 fn sb_sha_k_5(k: Vec<u64>) -> Vec<u64> {
-    k.push(2730485921);
-    k.push(2820302411);
-    k.push(3259730800);
-    k.push(3345764771);
-    k.push(3516065817);
-    k.push(3600352804);
-    k.push(4094571909);
-    k.push(275423344);
+    sb_push_u64(&k, 2730485921);
+    sb_push_u64(&k, 2820302411);
+    sb_push_u64(&k, 3259730800);
+    sb_push_u64(&k, 3345764771);
+    sb_push_u64(&k, 3516065817);
+    sb_push_u64(&k, 3600352804);
+    sb_push_u64(&k, 4094571909);
+    sb_push_u64(&k, 275423344);
     return k;
 }
 
 fn sb_sha_k_6(k: Vec<u64>) -> Vec<u64> {
-    k.push(430227734);
-    k.push(506948616);
-    k.push(659060556);
-    k.push(883997877);
-    k.push(958139571);
-    k.push(1322822218);
-    k.push(1537002063);
-    k.push(1747873779);
+    sb_push_u64(&k, 430227734);
+    sb_push_u64(&k, 506948616);
+    sb_push_u64(&k, 659060556);
+    sb_push_u64(&k, 883997877);
+    sb_push_u64(&k, 958139571);
+    sb_push_u64(&k, 1322822218);
+    sb_push_u64(&k, 1537002063);
+    sb_push_u64(&k, 1747873779);
     return k;
 }
 
 fn sb_sha_k_7(k: Vec<u64>) -> Vec<u64> {
-    k.push(1955562222);
-    k.push(2024104815);
-    k.push(2227730452);
-    k.push(2361852424);
-    k.push(2428436474);
-    k.push(2756734187);
-    k.push(3204031479);
-    k.push(3329325298);
+    sb_push_u64(&k, 1955562222);
+    sb_push_u64(&k, 2024104815);
+    sb_push_u64(&k, 2227730452);
+    sb_push_u64(&k, 2361852424);
+    sb_push_u64(&k, 2428436474);
+    sb_push_u64(&k, 2756734187);
+    sb_push_u64(&k, 3204031479);
+    sb_push_u64(&k, 3329325298);
     return k;
 }
 
@@ -151,17 +164,17 @@ fn sb_sha_padded(text: Str) -> Vec<u8> {
     let padded: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < length {
-        padded.push(str_byte(text, i) as u8);
+        sb_push_u8(&padded, str_byte(text, i) as u8);
         i = i + 1;
     }
-    padded.push(128);
+    sb_push_u8(&padded, 128);
     while (len(padded) as u64) < padded_length - 8 {
-        padded.push(0);
+        sb_push_u8(&padded, 0);
     }
     let bit_length: u64 = length * 8;
     let j: i64 = 7;
     while j >= 0 {
-        padded.push(((bit_length >> ((j * 8) as u64)) & 255) as u8);
+        sb_push_u8(&padded, ((bit_length >> ((j * 8) as u64)) & 255) as u8);
         j = j - 1;
     }
     return padded;
@@ -179,13 +192,13 @@ fn sb_sha_schedule(padded: Vec<u8>, block: i64) -> Vec<u64> {
     let w: Vec<u64> = Vec::new();
     let i: i64 = 0;
     while i < 16 {
-        w.push(sb_sha_word(padded, block * 64 + i * 4));
+        sb_push_u64(&w, sb_sha_word(padded, block * 64 + i * 4));
         i = i + 1;
     }
     while i < 64 {
         let s0: u64 = sb_sha_rotr(w[i - 15], 7) ^ sb_sha_rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
         let s1: u64 = sb_sha_rotr(w[i - 2], 17) ^ sb_sha_rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
-        w.push(sb_sha_add(sb_sha_add(w[i - 16], s0), sb_sha_add(w[i - 7], s1)));
+        sb_push_u64(&w, sb_sha_add(sb_sha_add(w[i - 16], s0), sb_sha_add(w[i - 7], s1)));
         i = i + 1;
     }
     return w;
@@ -254,10 +267,10 @@ fn sb_sha_initial() -> SbShaState {
 }
 
 fn sb_sha_push_word_bytes(out: Vec<u8>, word: u64) -> Vec<u8> {
-    out.push(((word >> 24) & 255) as u8);
-    out.push(((word >> 16) & 255) as u8);
-    out.push(((word >> 8) & 255) as u8);
-    out.push((word & 255) as u8);
+    sb_push_u8(&out, ((word >> 24) & 255) as u8);
+    sb_push_u8(&out, ((word >> 16) & 255) as u8);
+    sb_push_u8(&out, ((word >> 8) & 255) as u8);
+    sb_push_u8(&out, (word & 255) as u8);
     return out;
 }
 
@@ -294,8 +307,8 @@ fn sb_sha_hex(text: Str) -> Str {
     let i: i64 = 0;
     while i < len(raw) {
         let b: u64 = raw[i] as u64;
-        out.push(sb_sha_hex_digit(b >> 4));
-        out.push(sb_sha_hex_digit(b & 15));
+        sb_push_u8(&out, sb_sha_hex_digit(b >> 4));
+        sb_push_u8(&out, sb_sha_hex_digit(b & 15));
         i = i + 1;
     }
     return str_from_vec(out);
@@ -423,12 +436,12 @@ fn sb_base64_decode(value: Str) -> Str {
         let b: u64 = sb_b64_value(str_byte(value, i + 1));
         let c: u64 = sb_b64_value(str_byte(value, i + 2));
         let d: u64 = sb_b64_value(str_byte(value, i + 3));
-        out.push(((a << 2) | (b >> 4)) as u8);
+        sb_push_u8(&out, ((a << 2) | (b >> 4)) as u8);
         if str_byte(value, i + 2) != 61 {
-            out.push((((b & 15) << 4) | (c >> 2)) as u8);
+            sb_push_u8(&out, (((b & 15) << 4) | (c >> 2)) as u8);
         };
         if str_byte(value, i + 3) != 61 {
-            out.push((((c & 3) << 6) | d) as u8);
+            sb_push_u8(&out, (((c & 3) << 6) | d) as u8);
         };
         i = i + 4;
     }
@@ -451,7 +464,7 @@ fn sb_take(pending: Vec<SbBlob>, bytes: Str, mime: Str, name: Option<Str>) -> Sb
         i = i + 1;
     }
     if !exists {
-        pending.push(SbBlob { hash: hash, bytes: bytes, mime: mime, name: name });
+        sb_push_blob(&pending, SbBlob { hash: hash, bytes: bytes, mime: mime, name: name });
     };
     return SbTake { uri: sb_ref_of_hash(hash), pending: pending };
 }
@@ -484,21 +497,18 @@ fn sb_obj_fields(file: &JsonE) -> Option<Vec<JsonEPair>> {
     return None;
 }
 
-fn sb_push_pair(out: Vec<JsonEPair>, pair: JsonEPair) -> Vec<JsonEPair> {
-    out.push(pair);
-    return out;
-}
+fn sb_push_pair(out: &Vec<JsonEPair>, pair: JsonEPair) { out.push(pair); }
 
 fn sb_file_ref_rewrite(fields: Vec<JsonEPair>, pending: Vec<SbBlob>, mime: Str, data: Str) -> SbFileRef {
     let name_o: Option<Str> = sb_string_field(&fields, "name");
     let taken: SbTake = sb_take(pending, sb_base64_decode(data), mime, name_o);
     let out: Vec<JsonEPair> = Vec::new();
-    out = sb_push_pair(out, JsonEPair { key: sb_lit("uri"), value: JsonE::Text(taken.uri) });
+    sb_push_pair(&out, JsonEPair { key: sb_lit("uri"), value: JsonE::Text(taken.uri) });
     let i: i64 = 0;
     while i < len(fields) {
         let fname: Str = fields[i].key;
         if !str_equal(fname, sb_lit("data")) && !str_equal(fname, sb_lit("uri")) {
-            out = sb_push_pair(out, JsonEPair { key: fname, value: fields[i].value });
+            sb_push_pair(&out, JsonEPair { key: fname, value: fields[i].value });
         };
         i = i + 1;
     }
@@ -601,7 +611,7 @@ fn sb_part_refs(pending: Vec<SbBlob>, part: SbPart) -> SbPartRefs {
     let i: i64 = 0;
     while i < len(part.tool.content) {
         let r: SbToolRef = sb_tool_ref(p, part.tool.content[i]);
-        items.push(r.item);
+        sb_push_toolcontent(&items, r.item);
         p = r.pending;
         i = i + 1;
     }
@@ -626,7 +636,7 @@ fn sb_split_user(message: SbMessage) -> SbSplit {
             let i: i64 = 0;
             while i < len(files) {
                 let r: SbFileRef = sb_file_ref(p, files[i]);
-                out.push(r.file);
+                sb_push_jsone(&out, r.file);
                 p = r.pending;
                 i = i + 1;
             }
@@ -648,7 +658,7 @@ fn sb_split_assistant(message: SbMessage) -> SbSplit {
     let i: i64 = 0;
     while i < len(message.content) {
         let r: SbPartRefs = sb_part_refs(p, message.content[i]);
-        out.push(r.part);
+        sb_push_part(&out, r.part);
         p = r.pending;
         i = i + 1;
     }
@@ -678,7 +688,7 @@ fn sb_add_ref(refs: Vec<SbRef>, uri: Str, mime: Str, name: Option<Str>) -> Vec<S
                 i = i + 1;
             }
             if !exists {
-                refs.push(SbRef { hash: hash, mime: mime, name: name });
+                sb_push_ref(&refs, SbRef { hash: hash, mime: mime, name: name });
             };
         },
         None => {},
@@ -744,7 +754,7 @@ fn sb_refs_of(message: SbMessage) -> Vec<SbRef> {
 
 fn sb_stage(facts: SbStageFacts, blob: SbBlob) -> SbStageOutcome {
     let actions: Vec<Str> = Vec::new();
-    actions.push(sb_lit("mkdir_p"));
+    sb_push_str(&actions, sb_lit("mkdir_p"));
     match facts.mkdir_error {
         Some(msg) => { return SbStageOutcome {
             ok: false, error: str_cat(msg, sb_lit("")), target_created: false, target_mode: -1,
@@ -753,17 +763,17 @@ fn sb_stage(facts: SbStageFacts, blob: SbBlob) -> SbStageOutcome {
         None => {},
     };
     if facts.target_exists {
-        actions.push(sb_lit("chmod_target_0400"));
+        sb_push_str(&actions, sb_lit("chmod_target_0400"));
         return SbStageOutcome {
             ok: true, error: sb_lit(""), target_created: false, target_mode: 256,
             part_left: false, actions: actions,
         };
     };
-    actions.push(str_cat(sb_lit("open_part:"), facts.part_name));
+    sb_push_str(&actions, str_cat(sb_lit("open_part:"), facts.part_name));
     match facts.open_error {
         Some(msg) => {
-            actions.push(sb_lit("cleanup_chmod_0600"));
-            actions.push(sb_lit("cleanup_remove"));
+            sb_push_str(&actions, sb_lit("cleanup_chmod_0600"));
+            sb_push_str(&actions, sb_lit("cleanup_remove"));
             return SbStageOutcome {
                 ok: false, error: str_cat(msg, sb_lit("")), target_created: false, target_mode: -1,
                 part_left: false, actions: actions,
@@ -771,12 +781,12 @@ fn sb_stage(facts: SbStageFacts, blob: SbBlob) -> SbStageOutcome {
         },
         None => {},
     };
-    actions.push(sb_lit("write"));
-    actions.push(sb_lit("fsync"));
+    sb_push_str(&actions, sb_lit("write"));
+    sb_push_str(&actions, sb_lit("fsync"));
     match facts.write_error {
         Some(msg) => {
-            actions.push(sb_lit("cleanup_chmod_0600"));
-            actions.push(sb_lit("cleanup_remove"));
+            sb_push_str(&actions, sb_lit("cleanup_chmod_0600"));
+            sb_push_str(&actions, sb_lit("cleanup_remove"));
             return SbStageOutcome {
                 ok: false, error: str_cat(msg, sb_lit("")), target_created: false, target_mode: -1,
                 part_left: false, actions: actions,
@@ -785,28 +795,28 @@ fn sb_stage(facts: SbStageFacts, blob: SbBlob) -> SbStageOutcome {
         None => {},
     };
     if facts.target_appears_after_write {
-        actions.push(sb_lit("cleanup_chmod_0600"));
-        actions.push(sb_lit("cleanup_remove"));
+        sb_push_str(&actions, sb_lit("cleanup_chmod_0600"));
+        sb_push_str(&actions, sb_lit("cleanup_remove"));
         return SbStageOutcome {
             ok: true, error: sb_lit(""), target_created: false, target_mode: 256,
             part_left: false, actions: actions,
         };
     };
-    actions.push(sb_lit("chmod_part_0400"));
-    actions.push(sb_lit("rename"));
+    sb_push_str(&actions, sb_lit("chmod_part_0400"));
+    sb_push_str(&actions, sb_lit("rename"));
     match facts.rename_error {
         Some(msg0) => {
             let msg: Str = str_cat(msg0, sb_lit(""));
             if facts.target_appears_after_write {
-                actions.push(sb_lit("cleanup_chmod_0600"));
-                actions.push(sb_lit("cleanup_remove"));
+                sb_push_str(&actions, sb_lit("cleanup_chmod_0600"));
+                sb_push_str(&actions, sb_lit("cleanup_remove"));
                 return SbStageOutcome {
                     ok: true, error: sb_lit(""), target_created: false, target_mode: 256,
                     part_left: false, actions: actions,
                 };
             };
-            actions.push(sb_lit("cleanup_chmod_0600"));
-            actions.push(sb_lit("cleanup_remove"));
+            sb_push_str(&actions, sb_lit("cleanup_chmod_0600"));
+            sb_push_str(&actions, sb_lit("cleanup_remove"));
             return SbStageOutcome {
                 ok: false, error: msg, target_created: false, target_mode: -1,
                 part_left: false, actions: actions,
@@ -831,7 +841,7 @@ fn sb_stage_all(facts_list: Vec<SbStageFacts>, blobs: Vec<SbBlob>) -> SbStageAll
     let i: i64 = 0;
     while i < len(blobs) {
         let outcome: SbStageOutcome = sb_stage(facts_list[i], blobs[i]);
-        outcomes.push(outcome);
+        sb_push_stageoutcome(&outcomes, outcome);
         if !outcome.ok {
             return SbStageAll { ok: false, error: outcome.error, outcomes: outcomes };
         };
@@ -844,7 +854,7 @@ fn sb_clone_blobs(blobs: &Vec<SbBlob>) -> Vec<SbBlob> {
     let out: Vec<SbBlob> = Vec::new();
     let i: i64 = 0;
     while i < len(blobs) {
-        out.push(SbBlob { hash: blobs[i].hash, bytes: blobs[i].bytes, mime: blobs[i].mime, name: blobs[i].name });
+        sb_push_blob(&out, SbBlob { hash: blobs[i].hash, bytes: blobs[i].bytes, mime: blobs[i].mime, name: blobs[i].name });
         i = i + 1;
     }
     return out;

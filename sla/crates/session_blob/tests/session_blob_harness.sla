@@ -3,23 +3,32 @@
 
 @import "../src/session_blob.sla"
 
+// P2 face64: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_jsone(v: &Vec<JsonE>, x: JsonE) { v.push(x); }
+fn h_push_toolcontent(v: &Vec<SbToolContent>, x: SbToolContent) { v.push(x); }
+fn h_push_part(v: &Vec<SbPart>, x: SbPart) { v.push(x); }
+fn h_push_blob(v: &Vec<SbBlob>, x: SbBlob) { v.push(x); }
+fn h_push_stagefacts(v: &Vec<SbStageFacts>, x: SbStageFacts) { v.push(x); }
+
+
 fn esc(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
         let b: u8 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b);
+            h_push_u8(&out, b);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
             let hi: u64 = (b >> 4) as u64;
             let lo: u64 = (b & 15) as u64;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -52,8 +61,8 @@ fn hex_of(s: Str, _t: i64, _u: i64) -> Str {
         let b: u64 = str_byte(s, i) as u64;
         let hi: u64 = b >> 4;
         let lo: u64 = b & 15;
-        if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-        if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+        if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+        if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -178,32 +187,32 @@ fn refs_case(label: string, message: SbMessage) {
 fn hex64(c: u8, _t: i64, _u: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
-    while i < 64 { out.push(c); i = i + 1; };
+    while i < 64 { h_push_u8(&out, c); i = i + 1; };
     return str_from_vec(out);
 }
 
 fn push_json(v: Vec<JsonE>, item: JsonE) -> Vec<JsonE> {
-    v.push(item);
+    h_push_jsone(&v, item);
     return v;
 }
 
 fn push_tc(v: Vec<SbToolContent>, item: SbToolContent) -> Vec<SbToolContent> {
-    v.push(item);
+    h_push_toolcontent(&v, item);
     return v;
 }
 
 fn push_part(v: Vec<SbPart>, item: SbPart) -> Vec<SbPart> {
-    v.push(item);
+    h_push_part(&v, item);
     return v;
 }
 
 fn push_blob(v: Vec<SbBlob>, item: SbBlob) -> Vec<SbBlob> {
-    v.push(item);
+    h_push_blob(&v, item);
     return v;
 }
 
 fn push_facts(v: Vec<SbStageFacts>, item: SbStageFacts) -> Vec<SbStageFacts> {
-    v.push(item);
+    h_push_stagefacts(&v, item);
     return v;
 }
 
@@ -213,54 +222,54 @@ fn pair(key: string, value: JsonE) -> JsonEPair {
 
 fn file_img() -> JsonE {
     let f: Vec<JsonEPair> = Vec::new();
-    f = sb_push_pair(f, pair("mime", JsonE::Text(sb_lit("image/png"))));
-    f = sb_push_pair(f, pair("data", JsonE::Text(sb_lit("aGVsbG8="))));
-    f = sb_push_pair(f, pair("name", JsonE::Text(sb_lit("a.png"))));
-    f = sb_push_pair(f, pair("extra", JsonE::Number(sb_lit("1"))));
+    sb_push_pair(&f, pair("mime", JsonE::Text(sb_lit("image/png"))));
+    sb_push_pair(&f, pair("data", JsonE::Text(sb_lit("aGVsbG8="))));
+    sb_push_pair(&f, pair("name", JsonE::Text(sb_lit("a.png"))));
+    sb_push_pair(&f, pair("extra", JsonE::Number(sb_lit("1"))));
     return JsonE::Obj(f);
 }
 
 fn file_text() -> JsonE {
     let f: Vec<JsonEPair> = Vec::new();
-    f = sb_push_pair(f, pair("mime", JsonE::Text(sb_lit("text/plain"))));
-    f = sb_push_pair(f, pair("data", JsonE::Text(sb_lit("aGk="))));
+    sb_push_pair(&f, pair("mime", JsonE::Text(sb_lit("text/plain"))));
+    sb_push_pair(&f, pair("data", JsonE::Text(sb_lit("aGk="))));
     return JsonE::Obj(f);
 }
 
 fn file_dir() -> JsonE {
     let f: Vec<JsonEPair> = Vec::new();
-    f = sb_push_pair(f, pair("mime", JsonE::Text(sb_lit("application/x-directory"))));
-    f = sb_push_pair(f, pair("data", JsonE::Text(sb_lit(""))));
+    sb_push_pair(&f, pair("mime", JsonE::Text(sb_lit("application/x-directory"))));
+    sb_push_pair(&f, pair("data", JsonE::Text(sb_lit(""))));
     return JsonE::Obj(f);
 }
 
 fn file_nomime() -> JsonE {
     let f: Vec<JsonEPair> = Vec::new();
-    f = sb_push_pair(f, pair("data", JsonE::Text(sb_lit("AA=="))));
+    sb_push_pair(&f, pair("data", JsonE::Text(sb_lit("AA=="))));
     return JsonE::Obj(f);
 }
 
 fn file_dup() -> JsonE {
     let f: Vec<JsonEPair> = Vec::new();
-    f = sb_push_pair(f, pair("mime", JsonE::Text(sb_lit("image/png"))));
-    f = sb_push_pair(f, pair("uri", JsonE::Text(sb_lit("old"))));
-    f = sb_push_pair(f, pair("data", JsonE::Text(sb_lit("aGVsbG8="))));
+    sb_push_pair(&f, pair("mime", JsonE::Text(sb_lit("image/png"))));
+    sb_push_pair(&f, pair("uri", JsonE::Text(sb_lit("old"))));
+    sb_push_pair(&f, pair("data", JsonE::Text(sb_lit("aGVsbG8="))));
     return JsonE::Obj(f);
 }
 
 fn file_mimenum() -> JsonE {
     let f: Vec<JsonEPair> = Vec::new();
-    f = sb_push_pair(f, pair("mime", JsonE::Number(sb_lit("3"))));
-    f = sb_push_pair(f, pair("data", JsonE::Text(sb_lit("AA=="))));
+    sb_push_pair(&f, pair("mime", JsonE::Number(sb_lit("3"))));
+    sb_push_pair(&f, pair("data", JsonE::Text(sb_lit("AA=="))));
     return JsonE::Obj(f);
 }
 
 fn file_ref(uri: Str, mime: string, name: Option<Str>) -> JsonE {
     let f: Vec<JsonEPair> = Vec::new();
-    f = sb_push_pair(f, pair("uri", JsonE::Text(uri)));
-    f = sb_push_pair(f, pair("mime", JsonE::Text(sb_lit(mime))));
+    sb_push_pair(&f, pair("uri", JsonE::Text(uri)));
+    sb_push_pair(&f, pair("mime", JsonE::Text(sb_lit(mime))));
     match name {
-        Some(n) => { f = sb_push_pair(f, pair("name", JsonE::Text(n))); },
+        Some(n) => { sb_push_pair(&f, pair("name", JsonE::Text(n))); },
         None => {},
     };
     return JsonE::Obj(f);
@@ -383,18 +392,18 @@ fn main_split_cases3() {
 
     // dedup order: b1, b2, b1 again
     let fb1: Vec<JsonEPair> = Vec::new();
-    fb1 = sb_push_pair(fb1, pair("mime", JsonE::Text(sb_lit("image/png"))));
-    fb1 = sb_push_pair(fb1, pair("data", JsonE::Text(sb_lit("QQ=="))));
+    sb_push_pair(&fb1, pair("mime", JsonE::Text(sb_lit("image/png"))));
+    sb_push_pair(&fb1, pair("data", JsonE::Text(sb_lit("QQ=="))));
     let fb2: Vec<JsonEPair> = Vec::new();
-    fb2 = sb_push_pair(fb2, pair("mime", JsonE::Text(sb_lit("image/jpeg"))));
-    fb2 = sb_push_pair(fb2, pair("data", JsonE::Text(sb_lit("QUE="))));
+    sb_push_pair(&fb2, pair("mime", JsonE::Text(sb_lit("image/jpeg"))));
+    sb_push_pair(&fb2, pair("data", JsonE::Text(sb_lit("QUE="))));
     let filesd: Vec<JsonE> = Vec::new();
     filesd = push_json(filesd, JsonE::Obj(fb1));
     filesd = push_json(filesd, JsonE::Obj(fb2));
     filesd = push_json(filesd, file_img());
     let fb1b: Vec<JsonEPair> = Vec::new();
-    fb1b = sb_push_pair(fb1b, pair("mime", JsonE::Text(sb_lit("image/png"))));
-    fb1b = sb_push_pair(fb1b, pair("data", JsonE::Text(sb_lit("QQ=="))));
+    sb_push_pair(&fb1b, pair("mime", JsonE::Text(sb_lit("image/png"))));
+    sb_push_pair(&fb1b, pair("data", JsonE::Text(sb_lit("QQ=="))));
     filesd = push_json(filesd, JsonE::Obj(fb1b));
     split_case("s_dedup_order", user_msg(filesd));
 
@@ -410,10 +419,10 @@ fn main_refs_cases() {
     fr = push_json(fr, file_ref(sb_lit("media:xyz"), "image/png", None));
     fr = push_json(fr, file_ref(str_cat(sb_lit("media:"), h1), "image/jpeg", None));
     let fnouri: Vec<JsonEPair> = Vec::new();
-    fnouri = sb_push_pair(fnouri, pair("mime", JsonE::Text(sb_lit("image/png"))));
+    sb_push_pair(&fnouri, pair("mime", JsonE::Text(sb_lit("image/png"))));
     fr = push_json(fr, JsonE::Obj(fnouri));
     let fnomime: Vec<JsonEPair> = Vec::new();
-    fnomime = sb_push_pair(fnomime, pair("uri", JsonE::Text(str_cat(sb_lit("media:"), h2))));
+    sb_push_pair(&fnomime, pair("uri", JsonE::Text(str_cat(sb_lit("media:"), h2))));
     fr = push_json(fr, JsonE::Obj(fnomime));
     fr = push_json(fr, JsonE::Text(sb_lit("str")));
     refs_case("r_user", user_msg(fr));
