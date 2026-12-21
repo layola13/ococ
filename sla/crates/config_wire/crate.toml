@@ -1,5 +1,5 @@
 name = "config_wire"
-deps = ["str_util", "private_executable"]
+deps = ["str_util", "private_executable", "json"]
 entry = "src/config_wire.sla"
 oracle = "lib/config_wire.ml"
 # Dependency faces ported inside the crate, since their home

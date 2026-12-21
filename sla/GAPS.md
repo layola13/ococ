@@ -4802,3 +4802,32 @@ float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
   (toolchain/root + ocaml-sci-merge paths).
 - Native leg not run locally; pending xiaomao bear SA
   rerun. WIP, not PASS.
+
+## AD8-config_wire-1. cw_as_int_digits unified to AD7 exact
+
+- Construct: Json.as_int over Number raw (lib/json.ml:86-90)
+  via cw_json_as_int (tool_output max_lines/max_bytes, image
+  limits, compaction buffer/keep).
+- Repro: decimal-exact digit evaluation diverged from the
+  float route: 4503599627370496.5 (2^52+0.5) rounds to an
+  integer in f64 so lib as_int is Some(4503599627370496),
+  decimal-exact gave None; same class at
+  9007199254740990.5 -> Some(9007199254740990).
+- Fix: import json crate (@import "../../json/src/json.sla",
+  crate.toml deps += json; name-collision check vs
+  config_wire/private_executable/server_auth/str_util:
+  none) and delegate to jsone_parse_number_bits with
+  bound-first check mirroring jsone_as_int; local
+  cw_as_int_digits deleted (renamed cw_as_int_raw). Oracle
+  ai section +12 cases (1.0/1e2/0.5/-0.0/
+  4503599627370496.5/4503599627370495.5/9007199254740993/
+  9007199254740990.5/1e999/-9007199254740991/
+  -9007199254740992/1e-999), oracle total 115 -> 127 lines
+  byte-identical x2 (fresh scratch root per run,
+  root-normalized), JS leg 127/127 0 diff (build-js
+  --fn-size-error 5000, fn-size peak 4859), dump-sa 196736
+  lines. run_config_wire_objdiff.sh added (oracle-x2 + JS
+  leg + ORACLE_ONLY/SKIP_NATIVE; toolchain/root +
+  ocaml-sci-merge paths).
+- Native leg not run locally; pending xiaomao bear SA
+  rerun. WIP, not PASS.
