@@ -1206,31 +1206,37 @@ enum RpToolState {
     Error(RpTsError),
 }
 
+fn rp_ts_running_clone(x: &RpTsRunning) -> RpTsRunning {
+    return RpTsRunning {
+        input: rp_json_fields_clone(&x.input),
+        metadata: rp_json_fields_clone(&x.metadata),
+        data: rp_opt_json_clone(&x.data),
+    };
+}
+
+fn rp_ts_completed_clone(x: &RpTsCompleted) -> RpTsCompleted {
+    return RpTsCompleted {
+        input: rp_json_fields_clone(&x.input),
+        content: rp_tool_contents_clone(&x.content),
+        metadata: rp_opt_fields_clone(&x.metadata),
+    };
+}
+
+fn rp_ts_error_clone(x: &RpTsError) -> RpTsError {
+    return RpTsError {
+        input: rp_json_fields_clone(&x.input),
+        error: rp_error_clone(&x.error),
+        content: rp_opt_tool_contents_clone(&x.content),
+        metadata: rp_opt_fields_clone(&x.metadata),
+    };
+}
+
 fn rp_tool_state_clone(s: &RpToolState) -> RpToolState {
     return match s {
         RpToolState::Streaming(x) => { RpToolState::Streaming(RpTsStreaming { input: x.input }) },
-        RpToolState::Running(x) => {
-            RpToolState::Running(RpTsRunning {
-                input: rp_json_fields_clone(&x.input),
-                metadata: rp_json_fields_clone(&x.metadata),
-                data: rp_opt_json_clone(&x.data),
-            })
-        },
-        RpToolState::Completed(x) => {
-            RpToolState::Completed(RpTsCompleted {
-                input: rp_json_fields_clone(&x.input),
-                content: rp_tool_contents_clone(&x.content),
-                metadata: rp_opt_fields_clone(&x.metadata),
-            })
-        },
-        RpToolState::Error(x) => {
-            RpToolState::Error(RpTsError {
-                input: rp_json_fields_clone(&x.input),
-                error: rp_error_clone(&x.error),
-                content: rp_opt_tool_contents_clone(&x.content),
-                metadata: rp_opt_fields_clone(&x.metadata),
-            })
-        },
+        RpToolState::Running(x) => { RpToolState::Running(rp_ts_running_clone(&x)) },
+        RpToolState::Completed(x) => { RpToolState::Completed(rp_ts_completed_clone(&x)) },
+        RpToolState::Error(x) => { RpToolState::Error(rp_ts_error_clone(&x)) },
     };
 }
 
