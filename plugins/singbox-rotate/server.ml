@@ -1792,7 +1792,15 @@ let retry_hook event =
           (* Walk the speed-ordered list from the current
              position for the next node this turn has not spent. *)
           let n = List.length state.tags in
-          let alive tag = List.mem tag state.alive_tags in
+          (* Fresh process: alive_tags is empty, so fall back to the
+             shared table (nodes marked unavailable are skipped). *)
+          let alive tag =
+            if state.alive_tags <> [] then List.mem tag state.alive_tags
+            else
+              match List.find_opt (fun (n : Breaklimit_common.node) -> n.tag = tag) shared.Breaklimit_common.nodes with
+              | Some n -> n.alive
+              | None -> false
+          in
           let rec next_from pos steps =
             if steps >= n then None
             else
