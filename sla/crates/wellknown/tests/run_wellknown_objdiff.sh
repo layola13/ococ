@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # wellknown object-mode differential (AD8): OCaml oracle (run
+# P2 face40 volume convergence: shared wkp_push_*/
+# h_push_* helpers at 76 push sites + wk_push_str
+# Vec-by-value -> &Vec in place; dump-sa 366876 ->
+# 345393 lines (13406364 -> 12600411 B,
+# -5.9%/-6.0%), fn-size over5000 0 -> 0 peak
+# wk_refresh 4921. Oracle 80 lines sha aa2bc26e
+# (runner double-run byte-identical); JS leg via
+# this runner PREFIX 25/80 0 diff both before/after
+# (pre-existing node crash). Native pending (WIP).
 # twice, byte-identical) vs SLA port via dump-sa -> build-js
 # -> node (JS leg) and, unless SKIP_NATIVE=1, dump-sa ->
 # build-asm --object + runtime -> ld -> run (native leg,

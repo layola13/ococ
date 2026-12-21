@@ -6545,3 +6545,25 @@ modernized and ORACLE_ONLY/SKIP_NATIVE modes
 added. Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP, not
 PASS.
+
+## P2-wellknown-1. wellknown volume convergence (P2 face40)
+
+Next unconverged crate in the face18 re-ranking
+(366876 dump-sa lines; baseline a288998).
+Converged by the face4-14 push method: shared
+wkp_push_*/h_push_* helpers at 76 push sites (55
+src + 21 harness, no unresolved sites), plus the
+existing Vec-by-value wk_push_str converted to
+&Vec in place (10 call sites). Volume A/B (whole
+unit dump-sa, paired baseline a288998): before
+366876 lines / 13406364 B, after 345393 lines /
+12600411 B (-5.9% lines, -6.0% bytes). Fn-size
+over-5000 0 -> 0, peak wk_refresh 4921 unchanged.
+Oracle 80 lines sha aa2bc26e, runner double-run
+byte-identical. JS leg via the crate runner:
+PREFIX 25/80 lines, 0 diff, both before and after
+(pre-existing node crash after 25 lines; remaining
+55 oracle lines JS-unverified, native rerun to
+judge). Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP, not
+PASS.

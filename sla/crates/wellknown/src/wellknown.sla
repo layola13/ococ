@@ -24,6 +24,17 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../json/src/json.sla"
 
+// P2 face40: shared push helpers (volume convergence).
+fn wkp_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn wkp_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn wkp_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn wkp_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn wkp_push_header(v: &Vec<WkHeader>, x: WkHeader) { v.push(x); }
+fn wkp_push_kv(v: &Vec<WkKv>, x: WkKv) { v.push(x); }
+fn wkp_push_entry(v: &Vec<WkEntry>, x: WkEntry) { v.push(x); }
+fn wkp_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+
+
 struct WkAuth {
     command: Vec<Str>,
     env: Str,
@@ -132,10 +143,7 @@ fn wk_str_eq(a: Str, b: Str) -> bool {
     return str_equal(a, b);
 }
 
-fn wk_push_str(v: Vec<Str>, item: Str) -> Vec<Str> {
-    v.push(item);
-    return v;
-}
+fn wk_push_str(v: &Vec<Str>, item: Str) { v.push(item); }
 
 fn wk_i64_str(n: i64) -> Str {
     if n == 0 { return wk_lit("0"); };
@@ -144,14 +152,14 @@ fn wk_i64_str(n: i64) -> Str {
     if neg { m = 0 - n; };
     let digits: Vec<u8> = Vec::new();
     while m > 0 {
-        digits.push((48 + (m % 10)) as u8);
+        wkp_push_u8(&digits, (48 + (m % 10)) as u8);
         m = m / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45); };
+    if neg { wkp_push_u8(&out, 45); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        wkp_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -306,30 +314,30 @@ fn wk_expect_char(p: WkParser, b: i64) -> WkParser {
 
 fn wk_char_str(b: i64) -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(b as u8);
+    wkp_push_u8(&out, b as u8);
     return str_from_vec(out);
 }
 
 fn wk_utf8_encode(out: Vec<u8>, code: i64) -> Vec<u8> {
     if code < 128 {
-        out.push(code as u8);
+        wkp_push_u8(&out, code as u8);
         return out;
     };
     if code < 2048 {
-        out.push((192 + (code >> 6)) as u8);
-        out.push((128 + (code & 63)) as u8);
+        wkp_push_u8(&out, (192 + (code >> 6)) as u8);
+        wkp_push_u8(&out, (128 + (code & 63)) as u8);
         return out;
     };
     if code < 65536 {
-        out.push((224 + (code >> 12)) as u8);
-        out.push((128 + ((code >> 6) & 63)) as u8);
-        out.push((128 + (code & 63)) as u8);
+        wkp_push_u8(&out, (224 + (code >> 12)) as u8);
+        wkp_push_u8(&out, (128 + ((code >> 6) & 63)) as u8);
+        wkp_push_u8(&out, (128 + (code & 63)) as u8);
         return out;
     };
-    out.push((240 + (code >> 18)) as u8);
-    out.push((128 + ((code >> 12) & 63)) as u8);
-    out.push((128 + ((code >> 6) & 63)) as u8);
-    out.push((128 + (code & 63)) as u8);
+    wkp_push_u8(&out, (240 + (code >> 18)) as u8);
+    wkp_push_u8(&out, (128 + ((code >> 12) & 63)) as u8);
+    wkp_push_u8(&out, (128 + ((code >> 6) & 63)) as u8);
+    wkp_push_u8(&out, (128 + (code & 63)) as u8);
     return out;
 }
 
@@ -395,14 +403,14 @@ fn wk_string_escape(p: WkParser, out: Vec<u8>) -> WkPStr {
     };
     let esc: i64 = wk_peek(p);
     p.pos = p.pos + 1;
-    if esc == 34 { out.push(34); return wk_string_loop(p, out); };
-    if esc == 92 { out.push(92); return wk_string_loop(p, out); };
-    if esc == 47 { out.push(47); return wk_string_loop(p, out); };
-    if esc == 98 { out.push(8); return wk_string_loop(p, out); };
-    if esc == 102 { out.push(12); return wk_string_loop(p, out); };
-    if esc == 110 { out.push(10); return wk_string_loop(p, out); };
-    if esc == 114 { out.push(13); return wk_string_loop(p, out); };
-    if esc == 116 { out.push(9); return wk_string_loop(p, out); };
+    if esc == 34 { wkp_push_u8(&out, 34); return wk_string_loop(p, out); };
+    if esc == 92 { wkp_push_u8(&out, 92); return wk_string_loop(p, out); };
+    if esc == 47 { wkp_push_u8(&out, 47); return wk_string_loop(p, out); };
+    if esc == 98 { wkp_push_u8(&out, 8); return wk_string_loop(p, out); };
+    if esc == 102 { wkp_push_u8(&out, 12); return wk_string_loop(p, out); };
+    if esc == 110 { wkp_push_u8(&out, 10); return wk_string_loop(p, out); };
+    if esc == 114 { wkp_push_u8(&out, 13); return wk_string_loop(p, out); };
+    if esc == 116 { wkp_push_u8(&out, 9); return wk_string_loop(p, out); };
     if esc == 117 { return wk_string_unicode(p, out); };
     return WkPStr { p: wk_fail(p, wk_lit("Invalid escape sequence")), value: wk_lit("") };
 }
@@ -415,7 +423,7 @@ fn wk_string_loop(p: WkParser, out: Vec<u8>) -> WkPStr {
     if p.pos > start {
         let i: u64 = start;
         while i < p.pos {
-            out.push(str_byte(p.input, i) as u8);
+            wkp_push_u8(&out, str_byte(p.input, i) as u8);
             i = i + 1;
         }
     };
@@ -517,7 +525,7 @@ fn wk_dedup_fields(fields: Vec<JsonTField>) -> Vec<JsonTField> {
         if found >= 0 {
             out[found] = JsonTField { key: fields[i].key, value: fields[i].value };
         } else {
-            out.push(fields[i]);
+            wkp_push_jsontfield(&out, fields[i]);
         };
         i = i + 1;
     }
@@ -573,7 +581,7 @@ fn wk_array_items(p: WkParser, depth: i64, acc: Vec<JsonT>) -> WkPValue {
     let v: WkPValue = wk_parse_value(p, depth + 1);
     p = v.p;
     if p.failed { return WkPValue { p: p, value: JsonT::JNull }; };
-    acc.push(v.value);
+    wkp_push_jsont(&acc, v.value);
     return wk_array_sep(p, depth, acc);
 }
 
@@ -654,7 +662,7 @@ fn wk_object_fields(p: WkParser, depth: i64, acc: Vec<JsonTField>) -> WkPValue {
     let f: WkPField = wk_object_field(p, depth);
     p = f.p;
     if p.failed { return WkPValue { p: p, value: JsonT::JNull }; };
-    acc.push(f.field);
+    wkp_push_jsontfield(&acc, f.field);
     return wk_object_sep(p, depth, acc);
 }
 
@@ -776,7 +784,7 @@ fn wk_strings_of_json(value: JsonT) -> Option<Vec<Str>> {
             let i: i64 = 0;
             while i < len(items) {
                 match items[i] {
-                    JsonT::JString(s) => { out = wk_push_str(out, s); },
+                    JsonT::JString(s) => { wk_push_str(&out, s); },
                     _ => { return None; }
                 };
                 i = i + 1;
@@ -857,7 +865,7 @@ fn wk_headers_of_json(remote_value: &JsonT) -> WkHeadersResult {
                     let i: i64 = 0;
                     while i < len(pairs) {
                         match pairs[i].value {
-                            JsonT::JString(v) => { out.push(WkHeader { key: pairs[i].key, value: v }); },
+                            JsonT::JString(v) => { wkp_push_header(&out, WkHeader { key: pairs[i].key, value: v }); },
                             _ => { return WkHeadersResult { ok: false, headers: None }; }
                         };
                         i = i + 1;
@@ -915,27 +923,27 @@ fn wk_auth_to_json(auth: &WkAuth) -> JsonT {
     let cmd: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(auth.command) {
-        cmd.push(JsonT::JString(auth.command[i]));
+        wkp_push_jsont(&cmd, JsonT::JString(auth.command[i]));
         i = i + 1;
     }
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: wk_lit("command"), value: JsonT::JArray(cmd) });
-    fields.push(JsonTField { key: wk_lit("env"), value: JsonT::JString(auth.env) });
+    wkp_push_jsontfield(&fields, JsonTField { key: wk_lit("command"), value: JsonT::JArray(cmd) });
+    wkp_push_jsontfield(&fields, JsonTField { key: wk_lit("env"), value: JsonT::JString(auth.env) });
     return JsonT::JObject(fields);
 }
 
 fn wk_remote_to_json(remote: &WkRemote) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: wk_lit("url"), value: JsonT::JString(remote.url) });
+    wkp_push_jsontfield(&fields, JsonTField { key: wk_lit("url"), value: JsonT::JString(remote.url) });
     match remote.headers {
         Some(headers) => {
             let pairs: Vec<JsonTField> = Vec::new();
             let i: i64 = 0;
             while i < len(headers) {
-                pairs.push(JsonTField { key: headers[i].key, value: JsonT::JString(headers[i].value) });
+                wkp_push_jsontfield(&pairs, JsonTField { key: headers[i].key, value: JsonT::JString(headers[i].value) });
                 i = i + 1;
             }
-            fields.push(JsonTField { key: wk_lit("headers"), value: JsonT::JObject(pairs) });
+            wkp_push_jsontfield(&fields, JsonTField { key: wk_lit("headers"), value: JsonT::JObject(pairs) });
         },
         None => {}
     };
@@ -945,18 +953,18 @@ fn wk_remote_to_json(remote: &WkRemote) -> JsonT {
 fn wk_manifest_to_json(manifest: &WkManifest) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
     match manifest.auth {
-        Some(auth) => { fields.push(JsonTField { key: wk_lit("auth"), value: wk_auth_to_json(&auth) }); },
+        Some(auth) => { wkp_push_jsontfield(&fields, JsonTField { key: wk_lit("auth"), value: wk_auth_to_json(&auth) }); },
         None => {}
     };
     match manifest.config_text {
         Some(text) => {
             let parsed: WkParseResult = wk_parse(text);
-            fields.push(JsonTField { key: wk_lit("config"), value: parsed.value });
+            wkp_push_jsontfield(&fields, JsonTField { key: wk_lit("config"), value: parsed.value });
         },
         None => {}
     };
     match manifest.remote {
-        Some(remote) => { fields.push(JsonTField { key: wk_lit("remote_config"), value: wk_remote_to_json(&remote) }); },
+        Some(remote) => { wkp_push_jsontfield(&fields, JsonTField { key: wk_lit("remote_config"), value: wk_remote_to_json(&remote) }); },
         None => {}
     };
     return JsonT::JObject(fields);
@@ -965,7 +973,7 @@ fn wk_manifest_to_json(manifest: &WkManifest) -> JsonT {
 // --- host env ---
 
 fn wk_log(env: WkEnv, entry: Str) -> WkEnv {
-    env.log = wk_push_str(env.log, entry);
+    wk_push_str(&env.log, entry);
     return env;
 }
 
@@ -1051,7 +1059,7 @@ fn wk_kv_set(env: WkEnv, key: Str, value: JsonT) -> WkEnv {
         };
         i = i + 1;
     }
-    env.kv.push(WkKv { key: key, value_text: text });
+    wkp_push_kv(&env.kv, WkKv { key: key, value_text: text });
     return env;
 }
 
@@ -1062,7 +1070,7 @@ fn wk_kv_remove(env: WkEnv, key: Str) -> WkEnv {
     let i: i64 = 0;
     while i < len(env.kv) {
         if !wk_str_eq(env.kv[i].key, key) {
-            kept.push(env.kv[i]);
+            wkp_push_kv(&kept, env.kv[i]);
         };
         i = i + 1;
     }
@@ -1122,7 +1130,7 @@ fn wk_fetch_json(env: WkEnv, url: Str, headers: Vec<WkHeader>, what: Str) -> WkF
 
 fn wk_accept_headers() -> Vec<WkHeader> {
     let headers: Vec<WkHeader> = Vec::new();
-    headers.push(WkHeader { key: wk_lit("accept"), value: wk_lit("application/json") });
+    wkp_push_header(&headers, WkHeader { key: wk_lit("accept"), value: wk_lit("application/json") });
     return headers;
 }
 
@@ -1172,11 +1180,11 @@ fn wk_substitute(env: &WkEnv, variables: &Vec<WkHeader>, value: Str) -> Str {
                 out = wk_append_str(out, replacement);
                 at = (close as u64) + 1;
             } else {
-                out.push(str_byte(value, at) as u8);
+                wkp_push_u8(&out, str_byte(value, at) as u8);
                 at = at + 1;
             };
         } else {
-            out.push(str_byte(value, at) as u8);
+            wkp_push_u8(&out, str_byte(value, at) as u8);
             at = at + 1;
         };
     }
@@ -1197,7 +1205,7 @@ fn wk_variable_value(env: &WkEnv, variables: &Vec<WkHeader>, name: Str) -> Str {
 fn wk_append_str(out: Vec<u8>, s: Str) -> Vec<u8> {
     let i: u64 = 0;
     while i < s.len {
-        out.push(str_byte(s, i) as u8);
+        wkp_push_u8(&out, str_byte(s, i) as u8);
         i = i + 1;
     }
     return out;
@@ -1217,7 +1225,7 @@ fn wk_resolve_remote(env: WkEnv, configs: Vec<Str>, remote: WkRemote, variables:
         Some(hs) => {
             let i: i64 = 0;
             while i < len(hs) {
-                headers.push(WkHeader { key: hs[i].key, value: wk_substitute(&env, variables, hs[i].value) });
+                wkp_push_header(&headers, WkHeader { key: hs[i].key, value: wk_substitute(&env, variables, hs[i].value) });
                 i = i + 1;
             }
         },
@@ -1235,14 +1243,14 @@ fn wk_resolve_remote(env: WkEnv, configs: Vec<Str>, remote: WkRemote, variables:
     match wk_json_find(&fetched.value, wk_lit("config")) {
         Some(cv) => {
             if wk_json_is_object(&cv) {
-                configs = wk_push_str(configs, jsonm_to_string(&cv));
+                wk_push_str(&configs, jsonm_to_string(&cv));
                 return WkResolveResult { env: env, ok: true, err: wk_lit(""), configs: configs };
             };
-            configs = wk_push_str(configs, jsonm_to_string(&fetched.value));
+            wk_push_str(&configs, jsonm_to_string(&fetched.value));
             return WkResolveResult { env: env, ok: true, err: wk_lit(""), configs: configs };
         },
         None => {
-            configs = wk_push_str(configs, jsonm_to_string(&fetched.value));
+            wk_push_str(&configs, jsonm_to_string(&fetched.value));
             return WkResolveResult { env: env, ok: true, err: wk_lit(""), configs: configs };
         }
     };
@@ -1252,7 +1260,7 @@ fn wk_resolve_remote(env: WkEnv, configs: Vec<Str>, remote: WkRemote, variables:
 fn wk_resolve_entry(env: WkEnv, entry: WkEntry, variables: &Vec<WkHeader>) -> WkResolveResult {
     let configs: Vec<Str> = Vec::new();
     match entry.manifest.config_text {
-        Some(text) => { configs = wk_push_str(configs, text); },
+        Some(text) => { wk_push_str(&configs, text); },
         None => {}
     };
     match entry.manifest.remote {
@@ -1281,7 +1289,7 @@ fn wk_strings_json(values: &Vec<Str>) -> JsonT {
     let items: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(values) {
-        items.push(JsonT::JString(values[i]));
+        wkp_push_jsont(&items, JsonT::JString(values[i]));
         i = i + 1;
     }
     return JsonT::JArray(items);
@@ -1364,7 +1372,7 @@ fn wk_clone_entries(entries: &Vec<WkEntry>) -> Vec<WkEntry> {
     let out: Vec<WkEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
-        out.push(entries[i]);
+        wkp_push_entry(&out, entries[i]);
         i = i + 1;
     }
     return out;
@@ -1386,7 +1394,7 @@ fn wk_entries_loop(env: WkEnv, cache: Vec<WkEntry>, origins: Vec<Str>, idx: i64,
     let origin: Str = origins[idx];
     let at: i64 = wk_cache_index(&cache, origin);
     if at >= 0 {
-        loaded.push(cache[at]);
+        wkp_push_entry(&loaded, cache[at]);
         return wk_entries_loop(env, cache, origins, idx + 1, loaded);
     };
     return wk_entries_load(env, cache, origins, idx, loaded);
@@ -1396,7 +1404,7 @@ fn wk_entries_load(env: WkEnv, cache: Vec<WkEntry>, origins: Vec<Str>, idx: i64,
     let loaded_one: WkLoadResult = wk_load_source(env, origins[idx]);
     env = loaded_one.env;
     if loaded_one.ok {
-        loaded.push(loaded_one.entry);
+        wkp_push_entry(&loaded, loaded_one.entry);
     };
     return wk_entries_loop(env, cache, origins, idx + 1, loaded);
 }
@@ -1420,7 +1428,7 @@ fn wk_snapshot(cache: &Vec<WkEntry>) -> Vec<WkEntry> {
     let order: Vec<i64> = Vec::new();
     let i: i64 = 0;
     while i < len(cache) {
-        order.push(i);
+        wkp_push_i64(&order, i);
         i = i + 1;
     }
     i = 1;
@@ -1437,7 +1445,7 @@ fn wk_snapshot(cache: &Vec<WkEntry>) -> Vec<WkEntry> {
     let out: Vec<WkEntry> = Vec::new();
     i = 0;
     while i < len(order) {
-        out.push(cache[order[i]]);
+        wkp_push_entry(&out, cache[order[i]]);
         i = i + 1;
     }
     return out;
@@ -1472,7 +1480,7 @@ fn wk_load_all(env: WkEnv, origins: Vec<Str>, idx: i64, loaded: Vec<WkEntry>) ->
     let one: WkLoadResult = wk_load_source(env, origins[idx]);
     env = one.env;
     if one.ok {
-        loaded.push(one.entry);
+        wkp_push_entry(&loaded, one.entry);
     };
     return wk_load_all(env, origins, idx + 1, loaded);
 }
@@ -1500,7 +1508,7 @@ fn wk_clone_manifest(manifest: &WkManifest) -> WkManifest {
             let cmd: Vec<Str> = Vec::new();
             let i: i64 = 0;
             while i < len(a.command) {
-                cmd = wk_push_str(cmd, a.command[i]);
+                wk_push_str(&cmd, a.command[i]);
                 i = i + 1;
             }
             Some(WkAuth { command: cmd, env: a.env })
@@ -1514,7 +1522,7 @@ fn wk_clone_manifest(manifest: &WkManifest) -> WkManifest {
                     let out: Vec<WkHeader> = Vec::new();
                     let i: i64 = 0;
                     while i < len(hs) {
-                        out.push(WkHeader { key: hs[i].key, value: hs[i].value });
+                        wkp_push_header(&out, WkHeader { key: hs[i].key, value: hs[i].value });
                         i = i + 1;
                     }
                     Some(out)
@@ -1538,7 +1546,7 @@ fn wk_cache_replace(cache: Vec<WkEntry>, entry: WkEntry) -> Vec<WkEntry> {
         cache[at] = entry;
         return cache;
     };
-    cache.push(entry);
+    wkp_push_entry(&cache, entry);
     return cache;
 }
 
@@ -1577,7 +1585,7 @@ fn wk_add_commit(service: WkService, origin: Str, entry: WkEntry) -> WkSvcEntry 
     service.env = origins.env;
     let next: Vec<Str> = origins.origins;
     if !wk_origins_mem(&next, origin) {
-        next = wk_push_str(next, origin);
+        wk_push_str(&next, origin);
     };
     service.env = wk_kv_set(service.env, wk_sources_key(), wk_strings_json(&next));
     service.cache = wk_cache_replace(service.cache, wk_clone_entry(&entry));
@@ -1593,7 +1601,7 @@ fn wk_remove(service: WkService, value: Str) -> WkService {
     let i: i64 = 0;
     while i < len(origins.origins) {
         if !wk_str_eq(origins.origins[i], origin) {
-            kept = wk_push_str(kept, origins.origins[i]);
+            wk_push_str(&kept, origins.origins[i]);
         };
         i = i + 1;
     }
@@ -1606,7 +1614,7 @@ fn wk_remove(service: WkService, value: Str) -> WkService {
         let j: i64 = 0;
         while j < len(service.cache) {
             if j != at {
-                next_cache.push(service.cache[j]);
+                wkp_push_entry(&next_cache, service.cache[j]);
             };
             j = j + 1;
         }
@@ -1621,7 +1629,7 @@ fn wk_configs_json(configs: &Vec<Str>) -> JsonT {
     let i: i64 = 0;
     while i < len(configs) {
         let parsed: WkParseResult = wk_parse(configs[i]);
-        items.push(parsed.value);
+        wkp_push_jsont(&items, parsed.value);
         i = i + 1;
     }
     return JsonT::JArray(items);
@@ -1649,7 +1657,7 @@ fn wk_cached_items(service: WkService, items: Vec<JsonT>) -> WkSvcCached {
         if !wk_json_is_object(&items[i]) {
             return WkSvcCached { service: service, configs: Vec::new() };
         };
-        out = wk_push_str(out, jsonm_to_string(&items[i]));
+        wk_push_str(&out, jsonm_to_string(&items[i]));
         i = i + 1;
     }
     return WkSvcCached { service: service, configs: out };

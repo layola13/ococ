@@ -7,6 +7,16 @@
 
 @import "../src/wellknown.sla"
 
+// P2 face40: shared push helpers (volume convergence).
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn h_push_header(v: &Vec<WkHeader>, x: WkHeader) { v.push(x); }
+fn h_push_httpscript(v: &Vec<WkHttpScript>, x: WkHttpScript) { v.push(x); }
+fn h_push_kv(v: &Vec<WkKv>, x: WkKv) { v.push(x); }
+fn h_push_httpresp(v: &Vec<WkHttpResp>, x: WkHttpResp) { v.push(x); }
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
+
 fn h_lit(s: string) -> Str {
     return str_from_string(s);
 }
@@ -34,7 +44,7 @@ fn h_headers_canon(headers: &Vec<WkHeader>) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(headers) {
-        parts.push(str_cat(str_cat(headers[i].key, h_lit("=")), headers[i].value));
+        h_push_str(&parts, str_cat(str_cat(headers[i].key, h_lit("=")), headers[i].value));
         i = i + 1;
     }
     return str_cat(str_cat(h_lit("["), h_join(&parts, h_lit(","))), h_lit("]"));
@@ -72,7 +82,7 @@ fn h_entries_canon(entries: &Vec<WkEntry>) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
-        parts.push(h_entry_canon(entries[i]));
+        h_push_str(&parts, h_entry_canon(entries[i]));
         i = i + 1;
     }
     return str_cat(str_cat(h_lit("["), h_join(&parts, h_lit(";"))), h_lit("]"));
@@ -86,7 +96,7 @@ fn h_kv_canon(env: &WkEnv) -> Str {
     let order: Vec<i64> = Vec::new();
     let i: i64 = 0;
     while i < len(env.kv) {
-        order.push(i);
+        h_push_i64(&order, i);
         i = i + 1;
     }
     i = 1;
@@ -104,7 +114,7 @@ fn h_kv_canon(env: &WkEnv) -> Str {
     i = 0;
     while i < len(order) {
         let parsed: WkParseResult = wk_parse(env.kv[order[i]].value_text);
-        parts.push(str_cat(str_cat(env.kv[order[i]].key, h_lit("=")), jsonm_to_string(&parsed.value)));
+        h_push_str(&parts, str_cat(str_cat(env.kv[order[i]].key, h_lit("=")), jsonm_to_string(&parsed.value)));
         i = i + 1;
     }
     return str_cat(str_cat(h_lit("["), h_join(&parts, h_lit(";"))), h_lit("]"));
@@ -147,8 +157,8 @@ fn h_bool_str(v: bool) -> Str {
 
 fn h_env() -> WkEnv {
     let vars: Vec<WkHeader> = Vec::new();
-    vars.push(WkHeader { key: h_lit("WK_TOKEN"), value: h_lit("tok-1") });
-    vars.push(WkHeader { key: h_lit("WK_HOST"), value: h_lit("envhost") });
+    h_push_header(&vars, WkHeader { key: h_lit("WK_TOKEN"), value: h_lit("tok-1") });
+    h_push_header(&vars, WkHeader { key: h_lit("WK_HOST"), value: h_lit("envhost") });
     return WkEnv { http: Vec::new(), kv: Vec::new(), env_vars: vars, publish_count: 0, log: Vec::new() };
 }
 
@@ -174,7 +184,7 @@ fn h_script(env: WkEnv, url: Str, responses: Vec<WkHttpResp>) -> WkEnv {
         env.http[at].idx = 0;
         return env;
     };
-    env.http.push(WkHttpScript { url: url, responses: responses, idx: 0 });
+    h_push_httpscript(&env.http, WkHttpScript { url: url, responses: responses, idx: 0 });
     return env;
 }
 
@@ -187,7 +197,7 @@ fn h_seed_kv(env: WkEnv, key: Str, value_text: Str) -> WkEnv {
         };
         i = i + 1;
     }
-    env.kv.push(WkKv { key: key, value_text: value_text });
+    h_push_kv(&env.kv, WkKv { key: key, value_text: value_text });
     return env;
 }
 
@@ -215,7 +225,7 @@ fn h_inspect_step(label: Str, env: WkEnv, origin: Str) {
 
 fn h_one(url: Str, resp: WkHttpResp) -> Vec<WkHttpResp> {
     let v: Vec<WkHttpResp> = Vec::new();
-    v.push(resp);
+    h_push_httpresp(&v, resp);
     return v;
 }
 
@@ -241,19 +251,19 @@ fn h_inspect_a() {
 
 fn h_bom_body() -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(239);
-    out.push(187);
-    out.push(191);
+    h_push_u8(&out, 239);
+    h_push_u8(&out, 187);
+    h_push_u8(&out, 191);
     return str_cat(str_from_vec(out), h_lit("{\"a\":1}"));
 }
 
 fn h_control_body() -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(34);
-    out.push(97);
-    out.push(1);
-    out.push(98);
-    out.push(34);
+    h_push_u8(&out, 34);
+    h_push_u8(&out, 97);
+    h_push_u8(&out, 1);
+    h_push_u8(&out, 98);
+    h_push_u8(&out, 34);
     return str_from_vec(out);
 }
 
@@ -261,13 +271,13 @@ fn h_deep_body() -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < 600 {
-        out.push(91);
+        h_push_u8(&out, 91);
         i = i + 1;
     }
-    out.push(49);
+    h_push_u8(&out, 49);
     i = 0;
     while i < 600 {
-        out.push(93);
+        h_push_u8(&out, 93);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -309,7 +319,7 @@ fn h_no_vars() -> Vec<WkHeader> {
 
 fn h_varhost() -> Vec<WkHeader> {
     let v: Vec<WkHeader> = Vec::new();
-    v.push(WkHeader { key: h_lit("WK_HOST"), value: h_lit("varhost") });
+    h_push_header(&v, WkHeader { key: h_lit("WK_HOST"), value: h_lit("varhost") });
     return v;
 }
 
