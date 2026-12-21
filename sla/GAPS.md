@@ -6009,3 +6009,22 @@ through their pure/modelled decision cores in the smoke main.
 Queued/large/host-surface crates beyond this group remain for
 later AE11 sections. Local bear-sa is 6c6a162; bce7ff5
 full-differential rerun is xiaomao's queue call.
+
+## AE11-S6. Assembly link smoke covers S5 + 7 layer-2 crates only (layer2-foundation-06)
+
+ae11_s6.toml + ae11_s6_link_smoke.py assemble the 28 S5 crates
+plus global_paths, project_id, managed_policy, state_group,
+shared_cache, logging, fuzzy (35 crates, 39 files with
+transitive imports incl. shared_cache's sha256_util.sla closure
+file) into one program and link whole+object native, 36
+expected lines 0 diff; merged fn-size peak 4859
+(managed_policy__mp_json_find) under the 5000 error threshold,
+no limit raise. Whole/object runs patch SA_HEAP_BYTES to
+2000000000 in the generated assembly (same heap patch as
+S1-S5). json stays its own layer, not mixed in. Host surfaces
+of the new crates (process env/passwd home, git directory
+resolve, real log file trim, platform case check) are
+exercised only through their pure/modelled cores in the smoke
+main. Queued/large/host-surface crates beyond this group
+remain for later AE11 sections. Local bear-sa is 6c6a162;
+bce7ff5 full-differential rerun is xiaomao's queue call.
