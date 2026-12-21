@@ -6152,3 +6152,32 @@ Queued/large/host-surface crates beyond this group remain
 for later AE11 sections. Local bear-sa is 6c6a162; bce7ff5
 full-differential rerun is xiaomao's queue call (S11 queues
 after S10).
+
+## AE11-S12. Assembly link smoke covers S11 + 7 layer-2 crates only (layer2-foundation-12)
+
+ae11_s12.toml + ae11_s12_link_smoke.py assemble the 70 S11 crates
+plus codemode_inventory, config_model, provider_options_v1,
+verbosity, pty_info, event_logger, npm_config (77 crates; all 7
+new crates @import the json crate already in the S11 transitive
+file closure, json.sla unmodified and not a listed crate;
+event_logger also imports sa_std/modstate.sai) into one program
+and link whole+object native, 78 expected lines 0 diff; merged
+fn-size peak reported by the smoke script under the 5000 error
+threshold, no limit raise. Whole/object runs patch
+SA_HEAP_BYTES to 1900000000 in the generated assembly (xiaomao
+77073 caliber); assemble step timeout 900s as in S11.
+handoff_signal/oauth_refresh duplicate extern sa_time_unix_ms
+lines are dropped at assembly time as in S7-S11 (crate sources
+unmodified). Host surfaces of the new crates (codemode tool
+execution, config file IO, provider request dispatch, verbosity
+plugin hooks, pty process control, event bus/log IO, .npmrc
+file reading) are exercised only through their pure/modelled
+cores in the smoke main; codemode_inventory,
+provider_options_v1 and pty_info use scalar surfaces there
+because constructing/matching their large Json aggregates in
+the smoke main inlines past the 5000 fn-size threshold
+(measured 7808-13051), while the scalar forms keep the merged
+peak at the S11 value. Queued/large/host-surface crates
+beyond this group remain for later AE11 sections. Local bear-sa
+is 6c6a162; bce7ff5 full-differential rerun is xiaomao's queue
+call (S12 queues after S11).

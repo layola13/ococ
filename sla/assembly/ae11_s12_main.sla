@@ -1,0 +1,1452 @@
+// AE11-S12 link-smoke main for group layer2-foundation-12
+// (S11 layer2-foundation-11 70 crates + codemode_inventory,
+// config_model, provider_options_v1, verbosity, pty_info,
+// event_logger, npm_config). Appended verbatim by assemble.py
+// after the prefixed crate sources, so every crate symbol
+// is referenced as <module>__<name>. Exercises one real
+// surface per crate (the exact S11 surfaces, plus
+// ae11_s12_surfaces for the 7 new crates) and prints one
+// line each; ae11_s12_link_smoke.py compares stdout against
+// ae11_s12.toml.
+
+fn ae11_i64s(v: i64) -> str_util__Str {
+    if v == 0 { return str_util__str_from_string("0"); };
+    let neg: bool = v < 0;
+    let n: i64 = v;
+    if neg { n = 0 - v; };
+    let digits: Vec<u8> = Vec::new();
+    while n > 0 {
+        digits.push((48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45 as u8); };
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_util__str_from_vec(out);
+}
+
+fn ae11_bool(b: bool) -> str_util__Str {
+    if b { return str_util__str_from_string("1"); };
+    return str_util__str_from_string("0");
+}
+
+fn ae11_line(a: str_util__Str, b: str_util__Str, c: str_util__Str,
+             d: str_util__Str, e: str_util__Str) {
+    let parts: Vec<str_util__Str> = Vec::new();
+    parts.push(a); parts.push(b); parts.push(c); parts.push(d); parts.push(e);
+    let out: str_util__Str = str_util__str_empty();
+    let i: i64 = 0;
+    while i < len(parts) {
+        if parts[i].len > 0 {
+            if out.len > 0 { out = str_util__str_cat(out, str_util__str_from_string(" ")); };
+            out = str_util__str_cat(out, parts[i]);
+        };
+        i = i + 1;
+    }
+    str_util__str_println(out);
+}
+
+fn ae11_s(s: string) -> str_util__Str { return str_util__str_from_string(s); }
+
+fn ae11_opt(o: Option<str_util__Str>) -> str_util__Str {
+    return match o {
+        Some(v) => { v },
+        None => { ae11_s("none") }
+    };
+}
+
+fn ae11_pair(a: str_util__Str, b: str_util__Str) -> str_util__Str {
+    return str_util__str_cat(str_util__str_cat(a, ae11_s("/")), b);
+}
+
+
+fn ae11_s5_surfaces_a() {
+    // fs_util: resolve normalization + recoverable/access-denied
+    // classification + ASCII lowercase
+    let nf: fs_util__FsFailure = fs_util__fs_failure_new(
+        ae11_s("NotFound"), None, ae11_s("stat"), ae11_s("/tmp/x"));
+    let denied: fs_util__FsFailure = fs_util__fs_failure_new(
+        ae11_s("Unknown"), Some(ae11_s("EPERM")), ae11_s("stat"),
+        ae11_s("/tmp/x"));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("fs_util"),
+        fs_util__fs_path_resolve_from(ae11_s("/tmp/x"),
+                                      ae11_s("../y/./z.txt")),
+        ae11_pair(ae11_bool(fs_util__fs_recoverable(nf)),
+                  ae11_bool(fs_util__fs_is_access_denied(denied))),
+        fs_util__fs_lowercase_ascii(ae11_s("AbC")));
+
+    // message: Json float bits + round-trip + object field
+    let jf: message__Json = message__json_float(2.5);
+    let jbits: i64 = -1;
+    match jf {
+        message__Json::Float(b) => { jbits = b as i64; },
+        _ => {}
+    }
+    let jrt: bool = float_bits_util__f64_to_bits(
+        message__json_float_value(jf)) == (jbits as u64);
+    let jfields: Vec<message__JsonField> = Vec::new();
+    jfields.push(message__JsonField {
+        key: ae11_s("k"), value: message__Json::Text(ae11_s("v")) });
+    let jobj: message__Json = message__Json::Obj(jfields);
+    let jcount: i64 = -1;
+    let jkey: str_util__Str = ae11_s("none");
+    match jobj {
+        message__Json::Obj(fs) => { jcount = len(fs); jkey = fs[0].key; },
+        _ => {}
+    }
+    ae11_line(
+        ae11_s("ae11"), ae11_s("message"), ae11_i64s(jbits),
+        ae11_pair(ae11_bool(jrt), ae11_i64s(jcount)), jkey);
+
+    // error_summary: cause chain entries, tag-over-name type,
+    // empty message omitted, JSON field order ends with code
+    let cause: error_summary__Error = error_summary__error_make(
+        Some(ae11_s("Inner")), None, Some(ae11_s("boom")),
+        Some(error_summary__ErrorCode::CodeString(ae11_s("E1"))),
+        None, None, true);
+    let outer: error_summary__Error = error_summary__error_make(
+        Some(ae11_s("Outer")), Some(ae11_s("OuterTag")),
+        Some(ae11_s("")), None, error_summary__error_errno(2.0),
+        Some(cause), true);
+    let entries: Vec<error_summary__Entry> =
+        error_summary__error_from(Some(outer));
+    let msg_none: bool = match entries[0].message {
+        Some(m) => { false },
+        None => { true }
+    };
+    let cause2: error_summary__Error = error_summary__error_make(
+        Some(ae11_s("Inner")), None, Some(ae11_s("boom")),
+        Some(error_summary__ErrorCode::CodeString(ae11_s("E1"))),
+        None, None, true);
+    let outer2: error_summary__Error = error_summary__error_make(
+        Some(ae11_s("Outer")), Some(ae11_s("OuterTag")),
+        Some(ae11_s("")), None, error_summary__error_errno(2.0),
+        Some(cause2), true);
+    let ejson: message__Json = error_summary__error_to_json(Some(outer2));
+    let last_key: str_util__Str = ae11_s("none");
+    match ejson {
+        message__Json::Arr(items) => {
+            match items[1] {
+                message__Json::Obj(fs) => {
+                    last_key = fs[len(fs) - 1].key;
+                },
+                _ => {}
+            }
+        },
+        _ => {}
+    }
+    ae11_line(
+        ae11_s("ae11"), ae11_s("error_summary"),
+        ae11_i64s(len(entries)),
+        ae11_pair(entries[0].type_, entries[1].type_),
+        ae11_pair(ae11_bool(msg_none), last_key));
+
+    // command_service: add/replace-in-place registry, get/list,
+    // execute lookup, not-found error tag
+    let svc: command_service__CommandService =
+        command_service__command_service_create();
+    svc = command_service__command_service_add(svc,
+        command_service__command_definition_new(
+            ae11_s("alpha"), Some(ae11_s("first")), 1));
+    svc = command_service__command_service_add(svc,
+        command_service__command_definition_new(
+            ae11_s("beta"), None, 2));
+    svc = command_service__command_service_add(svc,
+        command_service__command_definition_new(
+            ae11_s("alpha"), Some(ae11_s("replaced")), 3));
+    let lst: Vec<command_service__CommandInfo> =
+        command_service__command_service_list(svc);
+    let desc: str_util__Str = ae11_s("none");
+    match command_service__command_service_get(svc, ae11_s("alpha")) {
+        Some(info) => { desc = ae11_opt(info.description); },
+        None => {}
+    }
+    let exec_id: i64 = -1;
+    match command_service__command_service_execute_lookup(
+            svc, ae11_s("beta")) {
+        Ok(d) => { exec_id = d.execute_id; },
+        Err(e) => {}
+    }
+    ae11_line(
+        ae11_s("ae11"), ae11_s("command_service"),
+        ae11_pair(
+            ae11_pair(ae11_i64s(len(lst)),
+                      ae11_bool(command_service__command_service_has(
+                          svc, ae11_s("beta")))),
+            ae11_i64s(exec_id)),
+        desc,
+        command_service__command_error_tag(
+            command_service__command_not_found(ae11_s("gamma"))));
+
+}
+
+fn ae11_s5_surfaces_b() {
+    // file_mutation: lock acquire/reentrant/would-block, release
+    // still-held/released, sorted deduped lock keys
+    let lock: file_mutation__FileMutationLockState =
+        file_mutation__file_mutation_lock_state_new();
+    let a1: file_mutation__FileMutationAcquireResult =
+        file_mutation__file_mutation_acquire(lock, ae11_s("/tmp/x"), 1);
+    let a2: file_mutation__FileMutationAcquireResult =
+        file_mutation__file_mutation_acquire(a1.state, ae11_s("/tmp/x"), 1);
+    let a3: file_mutation__FileMutationAcquireResult =
+        file_mutation__file_mutation_acquire(a2.state, ae11_s("/tmp/x"), 2);
+    let r1: file_mutation__FileMutationReleaseResult =
+        file_mutation__file_mutation_release(a3.state, ae11_s("/tmp/x"), 1);
+    let r2: file_mutation__FileMutationReleaseResult =
+        file_mutation__file_mutation_release(r1.state, ae11_s("/tmp/x"), 1);
+    let s1: i64 = match a1.status {
+        file_mutation__FileMutationAcquireStatus::Acquired => { 0 },
+        file_mutation__FileMutationAcquireStatus::Reentrant => { 1 },
+        file_mutation__FileMutationAcquireStatus::WouldBlock => { 2 }
+    };
+    let s2: i64 = match a2.status {
+        file_mutation__FileMutationAcquireStatus::Acquired => { 0 },
+        file_mutation__FileMutationAcquireStatus::Reentrant => { 1 },
+        file_mutation__FileMutationAcquireStatus::WouldBlock => { 2 }
+    };
+    let s3: i64 = match a3.status {
+        file_mutation__FileMutationAcquireStatus::Acquired => { 0 },
+        file_mutation__FileMutationAcquireStatus::Reentrant => { 1 },
+        file_mutation__FileMutationAcquireStatus::WouldBlock => { 2 }
+    };
+    let t1: i64 = match r1.status {
+        file_mutation__FileMutationReleaseStatus::Released => { 0 },
+        file_mutation__FileMutationReleaseStatus::StillHeld => { 1 },
+        file_mutation__FileMutationReleaseStatus::InvalidRelease => { 2 }
+    };
+    let t2: i64 = match r2.status {
+        file_mutation__FileMutationReleaseStatus::Released => { 0 },
+        file_mutation__FileMutationReleaseStatus::StillHeld => { 1 },
+        file_mutation__FileMutationReleaseStatus::InvalidRelease => { 2 }
+    };
+    let paths: Vec<str_util__Str> = Vec::new();
+    paths.push(ae11_s("b.txt"));
+    paths.push(ae11_s("a.txt"));
+    paths.push(ae11_s("b.txt"));
+    let keys: Vec<str_util__Str> =
+        file_mutation__file_mutation_sorted_keys_from(
+            ae11_s("/tmp/x"), paths);
+    ae11_line(
+        ae11_s("ae11"), ae11_s("file_mutation"),
+        ae11_pair(ae11_pair(ae11_i64s(s1), ae11_i64s(s2)),
+                  ae11_i64s(s3)),
+        ae11_pair(ae11_pair(ae11_i64s(t1), ae11_i64s(t2)),
+                  ae11_i64s(len(keys))),
+        keys[0]);
+
+    // provider_env: known env names for google, lookup skips the
+    // empty value and hits the first truthy one
+    let names: Vec<str_util__Str> =
+        provider_env__provider_env_env_names(None, ae11_s("google"));
+    let penv: Vec<env_util__EnvPair> = Vec::new();
+    penv.push(env_util__env_pair("GOOGLE_API_KEY", ""));
+    penv.push(env_util__env_pair("GEMINI_API_KEY", "v9"));
+    let hit_name: str_util__Str = ae11_s("none");
+    let hit_val: str_util__Str = ae11_s("none");
+    match provider_env__provider_env_lookup(penv, names) {
+        Some(h) => { hit_name = h.name; hit_val = h.value; },
+        None => {}
+    }
+    ae11_line(
+        ae11_s("ae11"), ae11_s("provider_env"),
+        ae11_i64s(len(names)), names[0],
+        ae11_pair(hit_name, hit_val));
+
+    // location: bind decision local/persist + remote bind assembly
+    let lref: location__LocRef = location__LocRef {
+        directory: ae11_s("/tmp/x"), workspace_id: None };
+    let d1: location__LocBindDecision =
+        location__location_decision(true, true, lref);
+    let d2: location__LocBindDecision =
+        location__location_decision(true, false, lref);
+    let bound: location__LocT =
+        location__location_bind_remote(true, lref);
+    ae11_line(
+        ae11_s("ae11"), ae11_s("location"),
+        ae11_pair(ae11_pair(ae11_bool(d1.local), ae11_bool(d1.persist)),
+                  ae11_pair(ae11_bool(d2.local), ae11_bool(d2.persist))),
+        bound.project.id, bound.directory);
+}
+
+fn ae11_s6_surfaces_a() {
+    // global_paths: pure env-driven resolution (XDG data root,
+    // log dir under it, db path, entry name count)
+    let genv: Vec<env_util__EnvPair> = Vec::new();
+    genv.push(env_util__env_pair("HOME", "/home/x"));
+    genv.push(env_util__env_pair("XDG_DATA_HOME", "/data"));
+    let paths: global_paths__GlobalPaths =
+        global_paths__gp_of_env_from(genv, ae11_s("/work"),
+                                     ae11_s("/passwd"));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("global_paths"), paths.log,
+        ae11_i64s(len(global_paths__gp_names())),
+        ae11_opt(global_paths__gp_get(paths, ae11_s("db"))));
+
+    // project_id: remote normalization, sha1 of the normalized
+    // remote, cached-id trim
+    let norm: str_util__Str = ae11_opt(
+        project_id__pi_normalize_remote(
+            ae11_s("git@GitHub.com:layola13/ococ.git")));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("project_id"), norm,
+        project_id__pi_sha1_hex(norm),
+        ae11_opt(project_id__pi_cached_id(Some(ae11_s(" abc ")))));
+
+    // managed_policy: deny statement wins on wildcard resource,
+    // unmatched action allows, wildcard matcher itself
+    let stmts: Vec<managed_policy__MpStatement> = Vec::new();
+    stmts.push(managed_policy__MpStatement {
+        action: ae11_s("edit"), resource: ae11_s("src/*"),
+        effect: ae11_s("deny"), message: ae11_s("no") });
+    stmts.push(managed_policy__MpStatement {
+        action: ae11_s("bash"), resource: ae11_s("*"),
+        effect: ae11_s("allow"), message: ae11_s("") });
+    ae11_line(
+        ae11_s("ae11"), ae11_s("managed_policy"),
+        managed_policy__mp_decision(&stmts, ae11_s("edit"),
+                                    ae11_s("src/a.ml")),
+        managed_policy__mp_decision(&stmts, ae11_s("bash"),
+                                    ae11_s("ls")),
+        ae11_bool(managed_policy__mp_wildcard_match(
+            false, ae11_s("src/a.ml"), ae11_s("src/*"))));
+
+    // state_group: grouped add then set transforms replay over
+    // the initial value, notifications counted, membership held
+    let domains: Vec<state_group__SgDomain> = Vec::new();
+    domains.push(state_group__sg_create_domain(
+        ae11_s("cfg"), 10, false));
+    let grp: state_group__SgGroup = state_group__sg_group();
+    let reg1: state_group__SgRegister = state_group__sg_transform(
+        domains, grp, true, 0, state_group__sg_transform_add(5));
+    let v1: i64 = state_group__sg_get(reg1.domains[0]);
+    let reg2: state_group__SgRegister = state_group__sg_transform(
+        reg1.domains, reg1.g, true, 0,
+        state_group__sg_transform_set(3));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("state_group"),
+        ae11_pair(ae11_i64s(v1),
+                  ae11_i64s(state_group__sg_get(reg2.domains[0]))),
+        ae11_i64s(reg2.domains[0].notify_count),
+        ae11_bool(state_group__sg_group_has_domain(
+            reg2.g, ae11_s("cfg"))));
+}
+
+fn ae11_s6_surfaces_b() {
+    // shared_cache: sha256 fingerprint prefix, first get loads,
+    // second get is fresh from cache (one load call total)
+    let outcomes: Vec<shared_cache__ScExit> = Vec::new();
+    outcomes.push(shared_cache__sc_exit_success(ae11_s("v1")));
+    let got1: shared_cache__ScGetResult = shared_cache__sc_get(
+        shared_cache__sc_make(),
+        shared_cache__sc_default_args(ae11_s("k"), outcomes, 0));
+    let outcomes2: Vec<shared_cache__ScExit> = Vec::new();
+    outcomes2.push(shared_cache__sc_exit_success(ae11_s("v2")));
+    let got2: shared_cache__ScGetResult = shared_cache__sc_get(
+        got1.c,
+        shared_cache__sc_default_args(ae11_s("k"), outcomes2, 0));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("shared_cache"),
+        shared_cache__sc_fingerprint(ae11_s("secret")),
+        ae11_pair(got1.exit.value, got2.exit.value),
+        ae11_i64s(got2.c.load_calls));
+
+    // logging: local channel file name sanitized, multiline
+    // format drops empties and prefixes level, append with no
+    // sink goes to stderr and is kept in recent
+    let fmt: Vec<str_util__Str> = logging__log_format_lines(
+        logging__LogLevel::Warn, ae11_s("a\n\nb"));
+    let appended: logging__LogAppendResult = logging__log_info(
+        logging__log_state_new(), ae11_s("hello"));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("logging"),
+        logging__log_file_from(ae11_s("/var/log"), true,
+                               ae11_s("my chan!")),
+        ae11_pair(ae11_i64s(len(fmt)), fmt[1]),
+        ae11_pair(ae11_bool(appended.to_stderr),
+                  ae11_i64s(len(logging__log_recent(
+                      &appended.state)))));
+
+    // fuzzy: subsequence score present, absent pattern misses,
+    // locale compare ordering, accent removal
+    let hit: fuzzy__FzFloatOpt =
+        fuzzy__fz_single_score(ae11_s("fb"), ae11_s("foobar"));
+    let miss: fuzzy__FzFloatOpt =
+        fuzzy__fz_single_score(ae11_s("zz"), ae11_s("foobar"));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("fuzzy"),
+        ae11_pair(ae11_bool(hit.has), ae11_bool(miss.has)),
+        ae11_i64s(fuzzy__fz_locale_compare(ae11_s("a"), ae11_s("b"))),
+        fuzzy__fz_remove_accents(str_util__str_cat(
+            ae11_s("caf"), fuzzy__fz_encode_cp(233))));
+}
+
+fn ae11_s7_surfaces_a() {
+    // handoff_signal: injected clock, begin within ttl is
+    // active, at expiry instant no longer active, default ttl
+    let cell: handoff_signal__ClockCell =
+        handoff_signal__handoff_clock_cell_new(1000);
+    let sig: handoff_signal__HandoffSignal =
+        handoff_signal__handoff_make(
+            5000, handoff_signal__Clock::Cell(cell));
+    handoff_signal__handoff_begin(sig);
+    let active1: bool = handoff_signal__handoff_active(sig);
+    handoff_signal__handoff_clock_cell_set(cell, 6000);
+    ae11_line(
+        ae11_s("ae11"), ae11_s("handoff_signal"),
+        ae11_pair(ae11_bool(active1),
+                  ae11_bool(handoff_signal__handoff_active(sig))),
+        ae11_i64s(handoff_signal__handoff_ttl_ms()),
+        ae11_i64s(handoff_signal__handoff_now(sig)));
+
+    // instruction_builtins: JS Date.toDateString from explicit
+    // parts, load entries (date + environment), first entry key
+    let local: instruction_builtins__InstrLocal =
+        instruction_builtins__InstrLocal {
+            directory: ae11_s("/work"),
+            project_directory: ae11_s("/work"),
+            git: true, platform: ae11_s("linux"),
+            temporary: ae11_s("/tmp") };
+    let entries: Vec<instruction_builtins__InstrEntry> =
+        instruction_builtins__instr_load_with_parts(
+            None, 3, 5, 3, 126, local);
+    ae11_line(
+        ae11_s("ae11"), ae11_s("instruction_builtins"),
+        entries[0].value, ae11_i64s(len(entries)), entries[0].key);
+
+    // location_watcher_policy: registering a transform
+    // invalidates and notifies now, version bumps, listener
+    // snapshot holds the observed id
+    let changed: location_watcher_policy__LwpChanged =
+        location_watcher_policy__lwp_transform(
+            location_watcher_policy__lwp_create(), 7);
+    let snap: location_watcher_policy__LwpSnapOut =
+        location_watcher_policy__lwp_listeners_snapshot(
+            location_watcher_policy__lwp_observe(changed.policy, 3));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("location_watcher_policy"),
+        ae11_pair(ae11_bool(changed.notify_now),
+                  ae11_i64s(len(snap.listeners))),
+        ae11_i64s(snap.policy.version),
+        ae11_i64s(snap.listeners[0]));
+
+    // git_executable: darwin shim resolves through developer
+    // dirs to an existing candidate, linux falls back to git,
+    // posix normalize collapses dot-dot
+    let dirs: Vec<str_util__Str> = Vec::new();
+    dirs.push(ae11_s("/opt/dev"));
+    let existing: Vec<str_util__Str> = Vec::new();
+    existing.push(ae11_s("/opt/dev/usr/bin/git"));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("git_executable"),
+        git_executable__git_executable_with(
+            ae11_s("darwin"), Some(ae11_s("/usr/bin/git")),
+            Some(dirs), None, None, existing, ae11_s("/work")),
+        git_executable__git_executable_with(
+            ae11_s("linux"), None, None, None, None,
+            existing, ae11_s("/work")),
+        git_executable__git_posix_normalize(ae11_s("/a/b/../c")));
+}
+
+fn ae11_s7_surfaces_b() {
+    // session_environment: set snapshot, get it back, clear
+    // drops it (get returns None afterwards)
+    let env: session_environment__SessionEnv =
+        session_environment__session_env_create();
+    let vars: Vec<session_environment__VarPair> = Vec::new();
+    vars.push(session_environment__VarPair {
+        key: ae11_s("A"), value: ae11_s("1") });
+    vars.push(session_environment__VarPair {
+        key: ae11_s("B"), value: ae11_s("2") });
+    session_environment__session_env_set(env, ae11_s("s1"), vars);
+    let got: Vec<session_environment__VarPair> = match
+        session_environment__session_env_get(env, ae11_s("s1")) {
+        Some(v) => { v },
+        None => { Vec::new() }
+    };
+    session_environment__session_env_clear(env, ae11_s("s1"));
+    let cleared: bool = match
+        session_environment__session_env_get(env, ae11_s("s1")) {
+        Some(v) => { false },
+        None => { true }
+    };
+    ae11_line(
+        ae11_s("ae11"), ae11_s("session_environment"),
+        ae11_pair(ae11_i64s(len(got)), ae11_bool(cleared)),
+        got[1].key, got[1].value);
+
+    // session_execution: first claim owns the drain, a second
+    // owner is Busy, interrupt marks the active session
+    let state: session_execution__SeState =
+        session_execution__se_new();
+    let claim1: session_execution__SeClaim =
+        session_execution__se_claim_drain(&state, ae11_s("s1"), 7);
+    let claim2: session_execution__SeClaim =
+        session_execution__se_claim_drain(&state, ae11_s("s1"), 8);
+    ae11_line(
+        ae11_s("ae11"), ae11_s("session_execution"),
+        ae11_pair(session_execution__se_claim_name(claim1),
+                  session_execution__se_claim_name(claim2)),
+        ae11_bool(session_execution__se_interrupt(
+            &state, ae11_s("s1"))),
+        session_execution__se_active(&state)[0]);
+
+    // config_discovery: config file names, directories-up
+    // walk to root, normalize against explicit cwd
+    let names: Vec<str_util__Str> =
+        config_discovery__cd_names();
+    ae11_line(
+        ae11_s("ae11"), ae11_s("config_discovery"),
+        ae11_pair(ae11_i64s(len(names)),
+                  ae11_i64s(len(config_discovery__cd_directories_up_from(
+                      ae11_s("/work"), ae11_s("/a/b"))))),
+        names[0],
+        config_discovery__cd_normalize_from(
+            ae11_s("/work"), ae11_s("a/../b")));
+}
+
+
+fn ae11_s8_surfaces_a() {
+    // session_view: succeeded sets idle+outcome (unread),
+    // viewing at the idle watermark clears unread
+    let att: session_view__Attention =
+        session_view__session_view_execution_succeeded(
+            session_view__session_view_empty(100), 5000);
+    let viewed: session_view__Attention =
+        session_view__session_view_view(att, 5000);
+    let idle_v: i64 = match att.idle {
+        Some(v) => { v },
+        None => { -1 }
+    };
+    ae11_line(
+        ae11_s("ae11"), ae11_s("session_view"),
+        ae11_pair(
+            ae11_bool(session_view__session_view_unread(att)),
+            ae11_bool(session_view__session_view_unread(viewed))),
+        ae11_opt(att.outcome), ae11_i64s(idle_v));
+
+    // plugin_ocaml: JS extension classifies JsEntry even
+    // non-executable, bare executable is OcamlExecutable,
+    // pure resolve picks first base in the executable set
+    let kind1: str_util__Str = match
+        plugin_ocaml__plugin_classify_with(ae11_s("/p/index.TS"), false) {
+        plugin_ocaml__EntryKind::JsEntry => { ae11_s("js") },
+        plugin_ocaml__EntryKind::OcamlExecutable => { ae11_s("exec") },
+        plugin_ocaml__EntryKind::OcamlSource => { ae11_s("src") },
+        plugin_ocaml__EntryKind::Other => { ae11_s("other") }
+    };
+    let kind2: str_util__Str = match
+        plugin_ocaml__plugin_classify_with(ae11_s("/p/server"), true) {
+        plugin_ocaml__EntryKind::JsEntry => { ae11_s("js") },
+        plugin_ocaml__EntryKind::OcamlExecutable => { ae11_s("exec") },
+        plugin_ocaml__EntryKind::OcamlSource => { ae11_s("src") },
+        plugin_ocaml__EntryKind::Other => { ae11_s("other") }
+    };
+    let execs: Vec<str_util__Str> = Vec::new();
+    execs.push(ae11_s("/plug/plugin"));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("plugin_ocaml"),
+        ae11_pair(kind1, kind2),
+        ae11_opt(plugin_ocaml__plugin_resolve_entry_with(
+            ae11_s("/plug"), plugin_ocaml__plugin_server_bases(),
+            execs)),
+        ae11_s(""));
+
+    // tool_wire: overrides table count, first entry name,
+    // websearch description length for an explicit year
+    let entries: Vec<tool_wire__ToolWireEntry> =
+        tool_wire__tool_wire_overrides(2026);
+    ae11_line(
+        ae11_s("ae11"), ae11_s("tool_wire"),
+        ae11_i64s(len(entries)), entries[0].name,
+        ae11_i64s(tool_wire__tool_wire_websearch_description(2026).len
+            as i64));
+
+    // oauth_page: HTML escaping, success document length,
+    // detail trimming
+    ae11_line(
+        ae11_s("ae11"), ae11_s("oauth_page"),
+        oauth_page__oauth_escape_html(ae11_s("<a&\"b\">")),
+        ae11_i64s(oauth_page__oauth_success(
+            Some(ae11_s("GitHub")), true).len as i64),
+        oauth_page__oauth_trim_detail(ae11_s("  detail  ")));
+}
+
+fn ae11_s8_surfaces_b() {
+    // provider_packages: bundled table size, anthropic spec,
+    // alias resolution to the responses entry
+    let db: provider_packages__PpDb = provider_packages__pp_db();
+    let spec: provider_packages__PpSpec = match
+        provider_packages__pp_get(
+            &db, ae11_s("@opencode/ai/providers/anthropic")) {
+        Some(v) => { v },
+        None => { provider_packages__PpSpec {
+            provider: ae11_s("none"), api: ae11_s("none"), auth: -1 } }
+    };
+    let alias_api: str_util__Str = match
+        provider_packages__pp_get(
+            &db,
+            ae11_s("@opencode/ai/providers/openai-compatible-responses")) {
+        Some(v) => { v.api },
+        None => { ae11_s("none") }
+    };
+    ae11_line(
+        ae11_s("ae11"), ae11_s("provider_packages"),
+        ae11_i64s(len(provider_packages__pp_all(&db))),
+        ae11_pair(spec.provider,
+                  ae11_pair(spec.api, ae11_i64s(spec.auth))),
+        alias_api);
+
+    // tui_graphics: env protocol selection (kitty / sixel),
+    // base64 encode, 6x6x6 cube index of pure red
+    let env1: Vec<env_util__EnvPair> = Vec::new();
+    env1.push(env_util__env_pair("TERM", "xterm-kitty"));
+    let env2: Vec<env_util__EnvPair> = Vec::new();
+    env2.push(env_util__env_pair("TERM", "foot"));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("tui_graphics"),
+        ae11_pair(
+            tui_graphics__tui_graphics_protocol_name(
+                tui_graphics__tui_graphics_protocol_of_env(env1)),
+            tui_graphics__tui_graphics_protocol_name(
+                tui_graphics__tui_graphics_protocol_of_env(env2))),
+        tui_graphics__tui_graphics_base64_encode(ae11_s("hello")),
+        ae11_i64s(tui_graphics__tui_graphics_cube_index(255, 0, 0)));
+
+    // config_watch: keyed input path set from global+project
+    // roots, case-insensitive membership, ignored dir count
+    let project: Vec<config_discovery__CdProjectEntry> = Vec::new();
+    project.push(config_discovery__CdProjectEntry {
+        path: ae11_s("/work"), present: true });
+    let sources: config_discovery__CdSources =
+        config_discovery__CdSources {
+            system: None, global: Some(ae11_s("/cfg")),
+            explicit: None, direct: Vec::new(), project: project,
+            claude: Vec::new(), agents: Vec::new() };
+    let keyed: Vec<str_util__Str> =
+        config_watch__cw_inputs_paths_from(
+            ae11_s("/work"), &sources, Vec::new(), Vec::new());
+    ae11_line(
+        ae11_s("ae11"), ae11_s("config_watch"),
+        ae11_i64s(len(keyed)),
+        ae11_pair(
+            ae11_bool(config_watch__cw_inputs_contains_from(
+                ae11_s("/work"), &keyed,
+                ae11_s("/CFG/OPENCODE.JSON"))),
+            ae11_bool(config_watch__cw_inputs_contains_from(
+                ae11_s("/work"), &keyed,
+                ae11_s("/work/nope.json")))),
+        ae11_i64s(len(config_watch__cw_ignored_directories())));
+}
+
+
+fn ae11_s9_surfaces_a() {
+    // websocket: RFC6455 accept key, text frame size, opcode
+    ae11_line(
+        ae11_s("ae11"), ae11_s("websocket"),
+        websocket__ws_accept_key(ae11_s("dGhlIHNhbXBsZSBub25jZQ==")),
+        ae11_i64s(websocket__ws_text_frame(ae11_s("hello")).len as i64),
+        ae11_i64s(websocket__ws_int_of_opcode(
+            websocket__WsOpcode::WsText)));
+
+    // ai_request_transport: URL render + query encode, header
+    // overlay merge (case-insensitive), merged lookup
+    let qvals: Vec<str_util__Str> = Vec::new();
+    qvals.push(ae11_s("a b"));
+    let query: Vec<ai_request_transport__ArtQueryPair> = Vec::new();
+    query.push(ai_request_transport__ArtQueryPair {
+        key: ae11_s("q"), values: qvals });
+    let url: str_util__Str = match
+        ai_request_transport__art_render_url(
+            ae11_s("https://api.example.com/"), ae11_s("/v1/x"),
+            query) {
+        Ok(v) => { v },
+        Err(e) => { e }
+    };
+    let base_h: Vec<ai_request_transport__ArtHeader> = Vec::new();
+    base_h.push(ai_request_transport__ArtHeader {
+        key: ae11_s("X-A"), value: ae11_s("1") });
+    base_h.push(ai_request_transport__ArtHeader {
+        key: ae11_s("Content-Type"), value: ae11_s("text") });
+    let over_h: Vec<ai_request_transport__ArtHeader> = Vec::new();
+    over_h.push(ai_request_transport__ArtHeader {
+        key: ae11_s("x-a"), value: ae11_s("2") });
+    let merged: Vec<ai_request_transport__ArtHeader> =
+        ai_request_transport__art_merge_headers(base_h, over_h);
+    ae11_line(
+        ae11_s("ae11"), ae11_s("ai_request_transport"), url,
+        ae11_i64s(len(merged)),
+        ae11_opt(ai_request_transport__art_header(&merged,
+            ae11_s("X-A"))));
+
+    // session_usage: token mapping (float-bit fields), visible
+    // output = output - reasoning, cache-read passthrough
+    let usage: session_usage__Usage = session_usage__usage_empty();
+    usage.non_cached_input_tokens = Some(
+        float_bits_util__f64_to_bits(100.0));
+    usage.output_tokens = Some(float_bits_util__f64_to_bits(50.0));
+    usage.reasoning_tokens = Some(float_bits_util__f64_to_bits(20.0));
+    usage.cache_read_input_tokens = Some(
+        float_bits_util__f64_to_bits(10.0));
+    let toks: session_usage__MsgTokens =
+        session_usage__usage_tokens(usage);
+    ae11_line(
+        ae11_s("ae11"), ae11_s("session_usage"),
+        ae11_i64s(float_bits_util__f64_from_bits(toks.input) as i64),
+        ae11_i64s(session_usage__usage_visible_output_tokens(usage)
+            as i64),
+        ae11_i64s(float_bits_util__f64_from_bits(toks.cache_read)
+            as i64));
+
+    // shell_cleanup: output-file pattern, retention, directory
+    ae11_line(
+        ae11_s("ae11"), ae11_s("shell_cleanup"),
+        ae11_pair(
+            ae11_bool(shell_cleanup__shell_is_output_file(
+                ae11_s("sh_0123456789ab.out"))),
+            ae11_bool(shell_cleanup__shell_is_output_file(
+                ae11_s("sh_xyz.out")))),
+        ae11_i64s(shell_cleanup__shell_retention_seconds() as i64),
+        shell_cleanup__shell_directory());
+}
+
+fn ae11_s9_surfaces_b() {
+    // server_auth: sha256 hex prefix, constant-time equality,
+    // session cookie lifetime
+    let hash: str_util__Str =
+        server_auth__sauth_sha256_hex(ae11_s("abc"));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("server_auth"),
+        str_util__str_sub(hash, 0, 16),
+        ae11_pair(
+            ae11_bool(server_auth__sauth_ct_equal(
+                ae11_s("secret"), ae11_s("secret"))),
+            ae11_bool(server_auth__sauth_ct_equal(
+                ae11_s("secret"), ae11_s("secreu")))),
+        ae11_i64s(server_auth__sauth_session_cookie_seconds()));
+
+    // runner_multistep: noninteractive auto-accept vs required
+    // reject, trigger reason, surface name
+    let req1: runner_multistep__RmRequest =
+        runner_multistep__RmRequest {
+            id: ae11_s("r1"), session_id: ae11_s("s1"),
+            action: ae11_s("edit"), required: false };
+    let req2: runner_multistep__RmRequest =
+        runner_multistep__RmRequest {
+            id: ae11_s("r2"), session_id: ae11_s("s1"),
+            action: ae11_s("edit"), required: true };
+    let ans1: runner_multistep__RmAskResult =
+        runner_multistep__rm_noninteractive_reply(true, req1);
+    let ans2: runner_multistep__RmAskResult =
+        runner_multistep__rm_noninteractive_reply(true, req2);
+    let name1: str_util__Str = match ans1.reply {
+        runner_multistep__RmReply::Once => { ae11_s("once") },
+        runner_multistep__RmReply::Always => { ae11_s("always") },
+        runner_multistep__RmReply::Reject => { ae11_s("reject") }
+    };
+    let name2: str_util__Str = match ans2.reply {
+        runner_multistep__RmReply::Once => { ae11_s("once") },
+        runner_multistep__RmReply::Always => { ae11_s("always") },
+        runner_multistep__RmReply::Reject => { ae11_s("reject") }
+    };
+    ae11_line(
+        ae11_s("ae11"), ae11_s("runner_multistep"),
+        ae11_pair(name1, name2),
+        runner_multistep__rm_trigger_reason(
+            runner_multistep__RmTrigger::ManualTrigger),
+        runner_multistep__rm_surface_to_string(
+            runner_multistep__RmSurface::Tui));
+
+    // shell_select: basename/lowercase, fish incompatible but
+    // login, pwsh is PowerShell-class
+    ae11_line(
+        ae11_s("ae11"), ae11_s("shell_select"),
+        shell_select__ss_name(0, ae11_s("/bin/Bash")),
+        ae11_pair(
+            ae11_bool(shell_select__ss_compatible(
+                0, ae11_s("/usr/bin/fish"))),
+            ae11_bool(shell_select__ss_login(
+                0, ae11_s("/usr/bin/fish")))),
+        ae11_bool(shell_select__ss_ps(0, ae11_s("pwsh"))));
+}
+
+
+fn ae11_s10_surfaces_a() {
+    // private_executable: Filename.dirname/concat faces
+    // (empty dir yields the file, trailing slash not doubled)
+    ae11_line(
+        ae11_s("ae11"), ae11_s("private_executable"),
+        private_executable__pe_dirname(ae11_s("/tmp/x/tool")),
+        private_executable__pe_concat(ae11_s("/tmp/x/"),
+            ae11_s("tool")),
+        private_executable__pe_concat(ae11_s(""), ae11_s("tool")));
+
+    // skill_builtins: embedded api file table size + first
+    // two paths
+    ae11_line(
+        ae11_s("ae11"), ae11_s("skill_builtins"),
+        ae11_i64s(skill_builtins__sb_api_file_count()),
+        ae11_opt(skill_builtins__sb_api_path_at(0)),
+        ae11_opt(skill_builtins__sb_api_path_at(1)));
+
+    // file_access: lexical normalization, containment,
+    // relative path
+    ae11_line(
+        ae11_s("ae11"), ae11_s("file_access"),
+        file_access__fa_normalize_absolute(
+            ae11_s("/tmp/x/../y/./z.txt")),
+        ae11_pair(
+            ae11_bool(file_access__fa_contains(
+                ae11_s("/tmp/y"), ae11_s("/tmp/y/z.txt"))),
+            ae11_bool(file_access__fa_contains(
+                ae11_s("/tmp/y"), ae11_s("/tmp/other")))),
+        file_access__fa_relative(ae11_s("/tmp/y"),
+            ae11_s("/tmp/z/a")));
+
+    // repository: owner/repo parse label + github remote,
+    // URI component encoding
+    let repo_ref: repository__RepositoryReference = match
+        repository__repository_parse(ae11_s("layola13/ococ"),
+            None) {
+        Some(v) => { v },
+        None => { repository__repo_empty_reference() }
+    };
+    ae11_line(
+        ae11_s("ae11"), ae11_s("repository"),
+        repo_ref.label, repo_ref.remote,
+        repository__repository_encode_uri_component(
+            ae11_s("a b/c")));
+}
+
+fn ae11_s10_surfaces_b() {
+    // fs_search: basename/stem, directory closure of a file
+    // list, truthy env value
+    let files: Vec<str_util__Str> = Vec::new();
+    files.push(ae11_s("src/a.ml"));
+    files.push(ae11_s("src/sub/b.ml"));
+    files.push(ae11_s("top.ml"));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("fs_search"),
+        fs_search__fs_basename(ae11_s("/a/b/Main.ML")),
+        fs_search__fs_stem(
+            fs_search__fs_basename(ae11_s("/a/b/Main.ML"))),
+        ae11_pair(
+            ae11_i64s(len(fs_search__fs_directories_of(&files))),
+            ae11_bool(fs_search__fs_truthy(ae11_s("TRUE")))));
+
+    // media_limit_wire: route key, recovery cap, recoverable
+    // problem classification
+    ae11_line(
+        ae11_s("ae11"), ae11_s("media_limit_wire"),
+        media_limit_wire__media_limit_wire_route(
+            ae11_s("openai"), ae11_s("gpt-x"), ae11_s("")),
+        ae11_i64s(
+            media_limit_wire__media_limit_wire_max_media_recoveries()),
+        ae11_pair(
+            ae11_bool(media_limit_wire__media_limit_wire_recoverable(
+                ae11_s("media-limit"))),
+            ae11_bool(media_limit_wire__media_limit_wire_recoverable(
+                ae11_s("other")))));
+
+    // tui_slash: alias resolution (quit -> exit), slash-name
+    // membership, registry size
+    let quit_cmd: tui_slash__TsCommand = match
+        tui_slash__ts_resolve(ae11_s("quit")) {
+        Some(v) => { v },
+        None => { tui_slash__ts_registry()[0] }
+    };
+    ae11_line(
+        ae11_s("ae11"), ae11_s("tui_slash"),
+        quit_cmd.name,
+        ae11_pair(
+            ae11_bool(tui_slash__ts_is_slash_name(ae11_s("quit"))),
+            ae11_bool(tui_slash__ts_is_slash_name(ae11_s("nope")))),
+        ae11_i64s(len(tui_slash__ts_registry())));
+}
+
+fn ae11_hex_prefix(s: str_util__Str, n: i64) -> str_util__Str {
+    let out: Vec<u8> = Vec::new();
+    let hex: str_util__Str = ae11_s("0123456789abcdef");
+    let i: i64 = 0;
+    while i < n {
+        let b: i64 = str_util__str_byte(s, i as u64);
+        out.push(str_util__str_byte(hex, (b / 16) as u64) as u8);
+        out.push(str_util__str_byte(hex, (b % 16) as u64) as u8);
+        i = i + 1;
+    }
+    return str_util__str_from_vec(out);
+}
+
+fn ae11_unhex(h: string) -> str_util__Str {
+    let s: str_util__Str = ae11_s(h);
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i + 1 < s.len {
+        let hi: i64 = str_util__str_byte(s, i);
+        let lo: i64 = str_util__str_byte(s, i + 1);
+        let hv: i64 = hi - 48;
+        if hi >= 97 { hv = hi - 87; };
+        let lv: i64 = lo - 48;
+        if lo >= 97 { lv = lo - 87; };
+        out.push(((hv * 16) + lv) as u8);
+        i = i + 2;
+    }
+    return str_util__str_from_vec(out);
+}
+
+fn ae11_s11_surfaces_a() {
+    // deps: required/optional tables, package-name mapping
+    // (brew sqlite, rg -> ripgrep), yes-answer parsing
+    let required: Vec<deps__DpDep> = deps__dp_required_deps();
+    ae11_line(
+        ae11_s("ae11"), ae11_s("deps"),
+        ae11_pair(ae11_i64s(len(required)),
+                  ae11_i64s(len(deps__dp_optional_deps()))),
+        ae11_pair(
+            ae11_pair(required[0].name,
+                      deps__dp_package_name(
+                          deps__DpManager::DpBrew, ae11_s("sqlite3"))),
+            deps__dp_package_name(
+                deps__DpManager::DpApt, ae11_s("rg"))),
+        ae11_pair(
+            ae11_bool(deps__dp_yes_answer(Some(ae11_s(" Yes ")))),
+            ae11_bool(deps__dp_yes_answer(Some(ae11_s("no"))))));
+
+    // background_jobs: register a shell job (generated id),
+    // list it running, settle it completed
+    let reg: background_jobs__BjRegisterOutcome =
+        background_jobs__bj_register(
+            background_jobs__bj_create(), ae11_s("s1"),
+            background_jobs__bj_kind_shell(), None, None, None,
+            None, false, Vec::new(), Vec::new());
+    let listed: background_jobs__BjListOutcome =
+        background_jobs__bj_list(reg.registry, ae11_s("s1"));
+    let settled: background_jobs__BjRegistry =
+        background_jobs__bj_settle(
+            listed.registry, reg.job_id,
+            background_jobs__bj_status_completed(0), ae11_s("done"));
+    let found: background_jobs__BjFindOutcome =
+        background_jobs__bj_find(settled, ae11_s("s1"), reg.job_id);
+    let final_status: str_util__Str = ae11_s("none");
+    match found.job {
+        Some(job) => {
+            final_status =
+                background_jobs__bj_status_to_string(job.status);
+        },
+        None => {}
+    }
+    ae11_line(
+        ae11_s("ae11"), ae11_s("background_jobs"), reg.job_id,
+        ae11_i64s(len(listed.jobs)),
+        ae11_pair(
+            ae11_pair(
+                background_jobs__bj_kind_to_string(listed.jobs[0].kind),
+                background_jobs__bj_status_to_string(
+                    listed.jobs[0].status)),
+            final_status));
+
+    // tui_slot: mounted paths (session+sidebar), path depth,
+    // path validity (double dot rejected)
+    let mounted: Vec<str_util__Str> =
+        tui_slot__tui_mounted_paths(false, true);
+    ae11_line(
+        ae11_s("ae11"), ae11_s("tui_slot"),
+        ae11_i64s(len(mounted)), mounted[0],
+        ae11_pair(
+            ae11_i64s(tui_slot__tui_depth(
+                ae11_s("prompt.footer.status"))),
+            ae11_pair(
+                ae11_bool(tui_slot__tui_valid_path(ae11_s("a.b"))),
+                ae11_bool(tui_slot__tui_valid_path(
+                    ae11_s("a..b"))))));
+
+    // tui_keybind: definition table size + leader default,
+    // uppercase key normalization, leader expansion
+    let defs: Vec<tui_keybind__KbDef> =
+        tui_keybind__kb_definitions();
+    ae11_line(
+        ae11_s("ae11"), ae11_s("tui_keybind"),
+        ae11_i64s(len(defs)),
+        ae11_pair(defs[0].name, defs[0].default),
+        ae11_pair(tui_keybind__kb_normalize_key(ae11_s("A")),
+                  tui_keybind__kb_expand_leader(
+                      tui_keybind__kb_leader_default(),
+                      ae11_s("<leader>q"))));
+}
+
+fn ae11_s11_surfaces_b() {
+    // protocol: route/error table sizes, error status lookup,
+    // durable event type + its version
+    let status: i64 = -1;
+    match protocol__pt_error_status(ae11_s("SessionNotFoundError")) {
+        Some(v) => { status = v; },
+        None => {}
+    }
+    ae11_line(
+        ae11_s("ae11"), ae11_s("protocol"),
+        ae11_pair(ae11_i64s(len(protocol__pt_routes())),
+                  ae11_i64s(len(protocol__pt_errors()))),
+        ae11_i64s(status),
+        ae11_pair(
+            ae11_bool(protocol__pt_is_durable_event_type(
+                ae11_s("session.deleted"))),
+            ae11_i64s(protocol__pt_durable_version(
+                ae11_s("session.deleted")))));
+
+    // oauth_refresh: expiry margin boundary, lock filename
+    // sanitization, form encoding, invalid_grant detection
+    let cred: oauth_refresh__OrCredValue =
+        oauth_refresh__or_oauth(
+            ae11_s("m"), ae11_s("r"), ae11_s("a"), 301000,
+            false, Vec::new());
+    let cred2: oauth_refresh__OrCredValue =
+        oauth_refresh__or_oauth(
+            ae11_s("m"), ae11_s("r"), ae11_s("a"), 301001,
+            false, Vec::new());
+    ae11_line(
+        ae11_s("ae11"), ae11_s("oauth_refresh"),
+        ae11_pair(
+            ae11_bool(oauth_refresh__or_expiring(1000, &cred)),
+            ae11_bool(oauth_refresh__or_expiring(1000, &cred2))),
+        oauth_refresh__or_lock_filename(ae11_s("a/b c")),
+        ae11_pair(
+            oauth_refresh__or_form_encode_one(ae11_s("a b/c")),
+            ae11_bool(oauth_refresh__or_is_invalid_grant(
+                ae11_s("{\"error\":\"invalid_grant\"}")))));
+
+    // x25519: RFC 7748 Alice public key prefix, scalar
+    // clamping endpoints, base point shape
+    let alice: str_util__Str = ae11_unhex(
+        "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");
+    let clamped: Vec<i64> = x25519__x25519_clamp(alice);
+    let base: str_util__Str = x25519__x25519_base_point();
+    ae11_line(
+        ae11_s("ae11"), ae11_s("x25519"),
+        ae11_hex_prefix(
+            x25519__x25519_derive_public_key(alice), 8),
+        ae11_pair(ae11_i64s(clamped[0]), ae11_i64s(clamped[31])),
+        ae11_pair(ae11_i64s(base.len as i64),
+                  ae11_i64s(str_util__str_byte(base, 0))));
+}
+
+fn ae11_s12_codemode() {
+    // codemode_inventory: plain / execute-idempotent / durable
+    // registrations adapt to Plain / Idempotent / Durable shapes
+    let plain: codemode_inventory__CodemodeRegistration =
+        codemode_inventory__codemode_registration_plain(
+            ae11_s("a"), ae11_s("plain"));
+    let idem: codemode_inventory__CodemodeRegistration =
+        codemode_inventory__codemode_registration(
+            ae11_s("b"), ae11_s("idem"), None, true, false);
+    let durable: codemode_inventory__CodemodeRegistration =
+        codemode_inventory__codemode_registration(
+            ae11_s("c"), ae11_s("durable"), None, true, true);
+    ae11_line(
+        ae11_s("ae11"), ae11_s("codemode_inventory"),
+        ae11_pair(
+            ae11_bool(codemode_inventory__codemode_code_mode_idempotent(idem)),
+            ae11_bool(codemode_inventory__codemode_code_mode_idempotent(plain))),
+        ae11_opt(codemode_inventory__codemode_execute_tag(
+            codemode_inventory__codemode_adapt(idem))),
+        ae11_pair(
+            ae11_opt(codemode_inventory__codemode_execute_tag(
+                codemode_inventory__codemode_adapt(plain))),
+            ae11_opt(codemode_inventory__codemode_execute_tag(
+                codemode_inventory__codemode_adapt(durable)))));
+}
+
+fn ae11_s12_config_model() {
+    // config_model: short-string decode + invalid error text length
+    let sel_pair: str_util__Str = ae11_s("err");
+    let sel_variant: str_util__Str = ae11_s("err");
+    match config_model__config_model_decode(
+        json__JsonT::JString(ae11_s("openai/gpt-x#fast"))) {
+        Ok(sel) => {
+            sel_pair = ae11_pair(sel.provider_id, sel.model);
+            sel_variant = ae11_opt(sel.variant);
+        },
+        Err(e) => { sel_pair = e; }
+    }
+    let bad_len: i64 = 0;
+    match config_model__config_model_decode(
+        json__JsonT::JString(ae11_s("openai"))) {
+        Ok(sel) => { bad_len = -1; },
+        Err(e) => { bad_len = e.len as i64; }
+    }
+    ae11_line(
+        ae11_s("ae11"), ae11_s("config_model"),
+        sel_pair, sel_variant, ae11_i64s(bad_len));
+}
+
+fn ae11_s12_provider_options() {
+    // provider_options_v1: compatible key table + record check
+    let keys: Vec<str_util__Str> =
+        provider_options_v1__compatible_key_list();
+    ae11_line(
+        ae11_s("ae11"), ae11_s("provider_options_v1"),
+        ae11_pair(ae11_i64s(len(keys)),
+                  ae11_bool(provider_options_v1__provider_options_is_record(
+                      json__JVal::JNull))),
+        keys[0],
+        ae11_pair(
+            ae11_bool(provider_options_v1__is_compatible_key(
+                keys, ae11_s("timeout"))),
+            ae11_bool(provider_options_v1__is_compatible_key(
+                keys, ae11_s("custom")))));
+}
+
+fn ae11_s12_verbosity() {
+    // verbosity: gpt-5.2 direct defaults low; explicit
+    // textVerbosity null in options suppresses; gpt-6 supports,
+    // -chat never does
+    let verb_fields: Vec<json__JsonBField> = Vec::new();
+    verb_fields.push(json__JsonBField {
+        key: ae11_s("textVerbosity"), value: json__JsonB::Null });
+    ae11_line(
+        ae11_s("ae11"), ae11_s("verbosity"),
+        ae11_opt(verbosity__verbosity_default(
+            ae11_s("@opencode/ai/providers/openai"), ae11_s("gpt-5.2"),
+            None, None, None)),
+        ae11_opt(verbosity__verbosity_default(
+            ae11_s("@opencode/ai/providers/openai"), ae11_s("gpt-5.2"),
+            Some(json__JsonB::Obj(verb_fields)), None, None)),
+        ae11_pair(
+            ae11_bool(verbosity__verbosity_supports(ae11_s("gpt-6"))),
+            ae11_bool(verbosity__verbosity_supports(ae11_s("gpt-5-chat")))));
+}
+
+fn ae11_s12_pty_info() {
+    // pty_info: id/status validation + invalid decode error text
+    let err_len: i64 = 0;
+    match pty_info__pty_info_decode(json__JsonE::Null) {
+        Ok(info) => { err_len = -1; },
+        Err(e) => { err_len = e.len as i64; }
+    }
+    ae11_line(
+        ae11_s("ae11"), ae11_s("pty_info"),
+        ae11_pair(ae11_bool(pty_info__pi_id_ok(ae11_s("pty_1"))),
+                  ae11_bool(pty_info__pi_id_ok(ae11_s("x1")))),
+        ae11_pair(ae11_bool(pty_info__pi_status_ok(ae11_s("running"))),
+                  ae11_bool(pty_info__pi_status_ok(ae11_s("bogus")))),
+        ae11_i64s(err_len));
+}
+
+fn ae11_s12_event_logger() {
+    // event_logger: external listener + attached log sink;
+    // listed event delivers to both, unlisted only to external
+    let logger: event_logger__EventLogger =
+        event_logger__event_logger_create();
+    let listen_id: i64 = event_logger__event_logger_listen(logger, 7);
+    let attach_id: i64 = event_logger__event_logger_attach(logger);
+    let listed: Vec<event_logger__Delivery> =
+        event_logger__event_logger_publish(logger,
+            event_logger__LogEvent {
+                type_: ae11_s("agent.updated"), data: json__JsonB::Null });
+    let unlisted: Vec<event_logger__Delivery> =
+        event_logger__event_logger_publish(logger,
+            event_logger__LogEvent {
+                type_: ae11_s("unknown.type"), data: json__JsonB::Null });
+    ae11_line(
+        ae11_s("ae11"), ae11_s("event_logger"),
+        ae11_pair(ae11_i64s(len(listed)), ae11_i64s(len(unlisted))),
+        ae11_pair(
+            ae11_bool(event_logger__event_logger_is_logged(
+                ae11_s("config.updated"))),
+            ae11_bool(event_logger__event_logger_is_logged(
+                ae11_s("foo")))),
+        ae11_i64s(attach_id + listen_id - 7));
+}
+
+fn ae11_s12_npm_config() {
+    // npm_config: .npmrc parse (camel key, scoped key verbatim),
+    // registry trailing slash stripped
+    let npm_content: str_util__Str = ae11_s(
+        "registry=https://example.com/\nfoo-bar=true\n@acme:registry=https://acme.example\n");
+    let npm_entries: Vec<npm_config__NpmConfigEntry> =
+        npm_config__npm_config_parse(npm_content);
+    ae11_line(
+        ae11_s("ae11"), ae11_s("npm_config"),
+        ae11_i64s(len(npm_entries)),
+        npm_config__npm_config_registry_from_content(npm_content),
+        ae11_pair(npm_entries[1].key, npm_entries[2].key));
+}
+
+fn ae11_s12_surfaces_a() {
+    ae11_s12_codemode();
+    ae11_s12_config_model();
+    ae11_s12_provider_options();
+    ae11_s12_verbosity();
+}
+
+fn ae11_s12_surfaces_b() {
+    ae11_s12_pty_info();
+    ae11_s12_event_logger();
+    ae11_s12_npm_config();
+}
+
+fn main() -> i64 {
+    // str_util: cat + sub + equal
+    let hello: str_util__Str = str_util__str_cat(
+        str_util__str_from_string("hello"),
+        str_util__str_cat(str_util__str_from_string("-"),
+                          str_util__str_sub(str_util__str_from_string("world!"), 0, 5)));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("str_util"), hello,
+        ae11_bool(str_util__str_equal(hello, ae11_s("hello-world"))), ae11_s(""));
+
+    // float_bits_util: exact bits of 1.5 and round-trip
+    let bits: u64 = float_bits_util__f64_to_bits(1.5);
+    let rt: u64 = float_bits_util__f64_to_bits(float_bits_util__f64_from_bits(bits));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("float_bits_util"),
+        ae11_i64s(bits as i64), ae11_bool(rt == bits), ae11_s(""));
+
+    // filename_util: concat + dirname + split
+    let joined: str_util__Str = filename_util__filename_concat(
+        str_util__str_from_string("/tmp/x"), str_util__str_from_string("y.txt"));
+    let parts: Vec<str_util__Str> = filename_util__str_split_on_char(
+        47, str_util__str_from_string("a/b/c"));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("filename_util"), joined,
+        filename_util__filename_dirname(joined), ae11_i64s(len(parts)));
+
+    // env_util: assoc list (first match) + process env (script sets
+    // AE11_SMOKE=ok) + unset name
+    let env: Vec<env_util__EnvPair> = Vec::new();
+    env.push(env_util__env_pair("K1", "v1"));
+    env.push(env_util__env_pair("K1", "v2"));
+    let assoc: str_util__Str = str_util__str_from_string("none");
+    match env_util__env_assoc_opt(env, str_util__str_from_string("K1")) {
+        Some(v) => { assoc = v; },
+        None => {}
+    }
+    let proc: str_util__Str = str_util__str_from_string("none");
+    match env_util__sys_getenv_opt(str_util__str_from_string("AE11_SMOKE")) {
+        Some(v) => { proc = v; },
+        None => {}
+    }
+    let unset: str_util__Str = str_util__str_from_string("some");
+    match env_util__sys_getenv_opt(str_util__str_from_string("AE11_SMOKE_UNSET_XYZ")) {
+        Some(v) => { unset = v; },
+        None => { unset = str_util__str_from_string("none"); }
+    }
+    ae11_line(
+        ae11_s("ae11"), ae11_s("env_util"), assoc, proc, unset);
+
+    // model_ref: parse + to_string round-trip + invalid rejected
+    let parsed: str_util__Str = str_util__str_from_string("err");
+    match model_ref__model_ref_parse(str_util__str_from_string("openai/gpt-x#fast")) {
+        Ok(r) => { parsed = model_ref__model_ref_to_string(r); },
+        Err(e) => { parsed = e; }
+    }
+    let rejected: bool = false;
+    match model_ref__model_ref_parse(str_util__str_from_string("noslash")) {
+        Ok(r) => { rejected = false; },
+        Err(e) => { rejected = true; }
+    }
+    ae11_line(
+        ae11_s("ae11"), ae11_s("model_ref"), parsed, ae11_bool(rejected), ae11_s(""));
+
+    // fuzzy_accents: table count + fold of U+00C0 (A-grave) + miss
+    let keys: Vec<i64> = fuzzy_accents_tables__fa_fold_keys();
+    let vals: Vec<i64> = fuzzy_accents_tables__fa_fold_vals();
+    let fold: str_util__Str = str_util__str_from_string("none");
+    match fuzzy_accents__fa_fold_of(&keys, &vals, 192) {
+        Some(v) => { fold = v; },
+        None => {}
+    }
+    let miss: str_util__Str = str_util__str_from_string("some");
+    match fuzzy_accents__fa_fold_of(&keys, &vals, 65) {
+        Some(v) => { miss = v; },
+        None => { miss = str_util__str_from_string("none"); }
+    }
+    ae11_line(
+        ae11_s("ae11"), ae11_s("fuzzy_accents"),
+        ae11_i64s(fuzzy_accents__fa_fold_count(&keys)), fold, miss);
+
+    // tui_theme: hex round-trip + mode name
+    ae11_line(
+        ae11_s("ae11"), ae11_s("tui_theme"),
+        tui_theme__tt_to_hex(tui_theme__tt_hex(ae11_s("#1a2b3c"))),
+        tui_theme__tt_mode_to_string(tui_theme__TtMode::Dark), ae11_s(""));
+
+    // qr: encode short text, version-1 grid geometry
+    let enc: qr__QrResult = qr__qr_encode(ae11_s("HELLO"));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("qr"), ae11_bool(enc.ok),
+        ae11_i64s(enc.size), ae11_i64s(len(enc.modules)));
+
+    // unicode_norm: decompose U+00C0 -> A + combining grave,
+    // combining class of U+0300
+    let cps: Vec<i64> = Vec::new();
+    cps.push(192);
+    let dec: Vec<i64> = unicode_norm__unicode_norm_decompose(cps);
+    let d0: i64 = -1;
+    let d1: i64 = -1;
+    if len(dec) > 0 { d0 = dec[0]; };
+    if len(dec) > 1 { d1 = dec[1]; };
+    ae11_line(
+        ae11_s("ae11"), ae11_s("unicode_norm"), ae11_i64s(len(dec)),
+        ae11_i64s(d0 * 10000 + d1),
+        ae11_i64s(unicode_norm__unicode_norm_combining_class(768)));
+
+    // keyed_mutex: first acquire owns, second waiter queues
+    let km: keyed_mutex__KeyedMutex = keyed_mutex__keyed_mutex_make();
+    km = keyed_mutex__keyed_mutex_acquire_begin(km, ae11_s("k"), 1);
+    let step1: keyed_mutex__KmStep =
+        keyed_mutex__keyed_mutex_acquire_step(km, ae11_s("k"), 1);
+    km = keyed_mutex__keyed_mutex_acquire_begin(step1.t, ae11_s("k"), 2);
+    let step2: keyed_mutex__KmStep =
+        keyed_mutex__keyed_mutex_acquire_step(km, ae11_s("k"), 2);
+    ae11_line(
+        ae11_s("ae11"), ae11_s("keyed_mutex"), ae11_i64s(step1.outcome),
+        ae11_i64s(step2.outcome),
+        ae11_i64s(keyed_mutex__keyed_mutex_size(step2.t)));
+
+    // debug_log: secret redaction + timestamp formatting
+    ae11_line(
+        ae11_s("ae11"), ae11_s("debug_log"),
+        debug_log__dl_redact(ae11_s("token=abc123")),
+        debug_log__dl_timestamp(2026, 12, 21, 14, 44, 5), ae11_s(""));
+
+    // mime: extension lookup (case-insensitive) + essence strip
+    ae11_line(
+        ae11_s("ae11"), ae11_s("mime"),
+        ae11_opt(mime__mime_extension_media_type(ae11_s("photo.PNG"))),
+        mime__mime_essence(ae11_s("Application/PDF; name=a.pdf")),
+        ae11_opt(mime__mime_extension_media_type(ae11_s("photo.zzz"))));
+
+    // which_util: search string joins base and bin dir
+    ae11_line(
+        ae11_s("ae11"), ae11_s("which_util"),
+        which_util__which_search_string(ae11_s("/usr/bin"), Some(ae11_s("/opt/bin"))),
+        which_util__which_search_string(ae11_s(""), Some(ae11_s("/opt/bin"))),
+        which_util__which_search_string(ae11_s("/usr/bin"), None));
+
+    // bun_path: PATH split + home-relative dir
+    let dirs: Vec<str_util__Str> =
+        bun_path__bun_path_dirs(Some(ae11_s("/a:/b:/c")));
+    let under: Vec<str_util__Str> =
+        bun_path__bun_under(Some(ae11_s("/home/x")), ".bun/bin");
+    let under0: str_util__Str = ae11_s("none");
+    if len(under) > 0 { under0 = under[0]; };
+    ae11_line(
+        ae11_s("ae11"), ae11_s("bun_path"), ae11_i64s(len(dirs)),
+        dirs[1], under0);
+
+    // app: explicit metadata + all-default metadata user agents
+    let info: app__AppInfo = app__app_make(
+        Some(ae11_s("opencode")), Some(ae11_s("1.2.3")),
+        Some(ae11_s("stable")));
+    let dflt: app__AppInfo = app__app_make(None, None, None);
+    ae11_line(
+        ae11_s("ae11"), ae11_s("app"), app__app_useragent(info),
+        app__app_useragent(dflt), ae11_s(""));
+
+    // web_shell_snapshot: raw length + base64 payload length/prefix
+    let b64: str_util__Str =
+        web_shell_snapshot__web_shell_snapshot_gzip_base64();
+    ae11_line(
+        ae11_s("ae11"), ae11_s("web_shell_snapshot"),
+        ae11_i64s(web_shell_snapshot__web_shell_snapshot_raw_length()),
+        ae11_i64s(b64.len as i64),
+        str_util__str_sub(b64, 0, 8));
+
+    // web_bundle: total bytes, file count/content sum, first path
+    let files: Vec<web_bundle__WbFile> = web_bundle__wb_files();
+    let sum: i64 = 0;
+    let fi: i64 = 0;
+    while fi < len(files) {
+        sum = sum + (files[fi].content.len as i64);
+        fi = fi + 1;
+    }
+    ae11_line(
+        ae11_s("ae11"), ae11_s("web_bundle"),
+        ae11_i64s(web_bundle__wb_total_bytes()),
+        ae11_pair(ae11_i64s(len(files)), ae11_i64s(sum)),
+        files[0].path);
+
+    // completions: shell list, script presence, normalize aliases
+    let shells: Vec<str_util__Str> = completions__completions_shells();
+    let script: Option<str_util__Str> =
+        completions__completions_script(ae11_s("bash"));
+    let script_ok: bool = match script {
+        Some(v) => { v.len > 0 },
+        None => { false }
+    };
+    ae11_line(
+        ae11_s("ae11"), ae11_s("completions"),
+        ae11_pair(ae11_i64s(len(shells)), ae11_bool(script_ok)),
+        ae11_opt(completions__completions_normalize(ae11_s("pwsh"))),
+        ae11_opt(completions__completions_normalize(ae11_s("tcsh"))));
+
+    // network_guard: hostname parse, loopback check, refuse decision
+    let violations: Vec<str_util__Str> = Vec::new();
+    let refused: network_guard__GuardOutcome =
+        network_guard__network_guard_refuse(
+            violations, ae11_s("GET"), ae11_s("https://example.com/x"));
+    let allowed: network_guard__GuardOutcome =
+        network_guard__network_guard_refuse(
+            refused.violations, ae11_s("GET"),
+            ae11_s("http://127.0.0.1:9/x"));
+    ae11_line(
+        ae11_s("ae11"), ae11_s("network_guard"),
+        network_guard__network_guard_hostname_of_url(
+            ae11_s("https://user@example.com:8443/x")),
+        ae11_bool(network_guard__network_guard_is_loopback_url(
+            ae11_s("http://127.0.0.1:9/x"))),
+        ae11_pair(
+            ae11_pair(ae11_bool(refused.refused),
+                      ae11_i64s(len(allowed.violations))),
+            ae11_bool(allowed.refused)));
+
+    // tool_model_policy: GPT model hides edit/write, no websearch
+    // and full codemode hide websearch/glob/grep/webfetch
+    let model: tool_model_policy__PolicyModel =
+        tool_model_policy__PolicyModel {
+            id: ae11_s("gpt-5"), model_id: ae11_s("GPT-5") };
+    let policy: tool_model_policy__PolicyResult =
+        tool_model_policy__policy_model_tools(Some(model), false, true);
+    ae11_line(
+        ae11_s("ae11"), ae11_s("tool_model_policy"),
+        ae11_pair(ae11_i64s(len(policy.hidden)),
+                  ae11_i64s(len(policy.direct))),
+        policy.hidden[0], policy.hidden[5]);
+
+    // pty_protocol: replay chunk, meta frame length, UTF-8 validity
+    let bad: Vec<u8> = Vec::new();
+    bad.push(255 as u8);
+    ae11_line(
+        ae11_s("ae11"), ae11_s("pty_protocol"),
+        ae11_pair(ae11_i64s(pty_protocol__pty_replay_chunk()),
+                  ae11_i64s(len(pty_protocol__pty_chunks(ae11_s("hello"))))),
+        ae11_i64s(pty_protocol__pty_meta_frame(42).len as i64),
+        ae11_pair(
+            ae11_bool(pty_protocol__pty_valid_utf8(ae11_s("hello"))),
+            ae11_bool(pty_protocol__pty_valid_utf8(
+                str_util__str_from_vec(bad)))));
+
+    ae11_s5_surfaces_a();
+    ae11_s5_surfaces_b();
+    ae11_s6_surfaces_a();
+    ae11_s6_surfaces_b();
+    ae11_s7_surfaces_a();
+    ae11_s7_surfaces_b();
+    ae11_s8_surfaces_a();
+    ae11_s8_surfaces_b();
+    ae11_s9_surfaces_a();
+    ae11_s9_surfaces_b();
+    ae11_s10_surfaces_a();
+    ae11_s10_surfaces_b();
+    ae11_s11_surfaces_a();
+    ae11_s11_surfaces_b();
+    ae11_s12_surfaces_a();
+    ae11_s12_surfaces_b();
+    str_util__str_println(str_util__str_from_string("ae11 layer2-foundation-12 PASS"));
+    return 0;
+}
