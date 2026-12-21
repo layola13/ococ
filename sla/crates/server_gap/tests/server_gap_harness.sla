@@ -83,7 +83,8 @@ fn h_err(e: SgErr) -> Str {
         SgErr::EndOfFile => { sg_s("raise:End_of_file") },
         SgErr::SysError(m) => { sg_cat(sg_s("raise:Sys_error:"), h_esc(m)) },
         SgErr::InvalidArg(m) => { sg_cat(sg_s("raise:Invalid_argument:"), h_esc(m)) },
-        SgErr::Failure(m) => { sg_cat(sg_s("raise:Failure:"), h_esc(m)) }
+        SgErr::Failure(m) => { sg_cat(sg_s("raise:Failure:"), h_esc(m)) },
+        SgErr::UnixError(f) => { sg_cat(sg_s("raise:Unix_error:"), h_esc(f)) }
     };
 }
 
@@ -1030,6 +1031,677 @@ fn h_s9x() {
     h_line(sg_cat3(sg_s("S9.22 qry="), h_os(sg_query_param(&rq2, sg_s("K"))), sg_s("")));
 }
 
+fn h_exn_b(e: SgErr) -> Str {
+    return match e {
+        SgErr::EndOfFile => { sg_s("End_of_file") },
+        SgErr::SysError(m) => { sg_cat(sg_s("Sys_error "), h_esc(m)) },
+        SgErr::InvalidArg(m) => { sg_cat(sg_s("Invalid_argument "), h_esc(m)) },
+        SgErr::Failure(m) => { sg_cat(sg_s("Failure "), h_esc(m)) },
+        SgErr::UnixError(f) => { sg_cat(sg_s("unix_error EEXIST open "), h_esc(f)) }
+    };
+}
+
+fn h_evs(label: Str, evs: Vec<SgEventOut>) {
+    h_line(sg_cat3(label, sg_s(" n="), sg_i64_str(len(evs) as i64)));
+    let i: i64 = 0;
+    while i < len(evs) {
+        let out: Str = sg_cat4(label, sg_s(" ev"), sg_i64_str(i), sg_s(" type="));
+        out = sg_cat(out, h_esc(evs[i].type_));
+        out = sg_cat(out, sg_cat(sg_s(" data="), h_jshow(&evs[i].data)));
+        out = sg_cat(out, sg_cat(sg_s(" id="), h_os(evs[i].id)));
+        h_line(out);
+        i = i + 1;
+    }
+}
+
+fn h_s10() {
+    let rt: SgRt = h_rt_fresh();
+    let arena: SgArena = sg_arena_new();
+    let st: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
+    h_evs(sg_s("S10.1"), sg_drain_events_with_id(&arena, &st));
+    let f1: Vec<JsonTField> = Vec::new();
+    f1.push(sg_jfield(sg_s("x"), h_jnum(sg_s("1"))));
+    sg_record_event(&arena, &st, sg_s("a.b"), h_jobj(f1));
+    sg_record_event(&arena, &st, sg_s("c"), h_jstr(sg_s("hi")));
+    let f2: Vec<JsonTField> = Vec::new();
+    f2.push(sg_jfield(sg_s("k"), h_jnum(sg_s("1"))));
+    f2.push(sg_jfield(sg_s("k"), h_jnum(sg_s("2"))));
+    sg_record_event(&arena, &st, sg_s("dup"), h_jobj(f2));
+    h_line(sg_cat(sg_s("S10.2 events="), sg_i64_str(len(st.events) as i64)));
+    h_evs(sg_s("S10.3"), sg_drain_events(&arena, &st));
+    h_evs(sg_s("S10.4"), sg_drain_events_with_id(&arena, &st));
+    h_s10b();
+}
+
+fn h_s10b() {
+    let rt: SgRt = h_rt_fresh();
+    let arena: SgArena = sg_arena_new();
+    let st: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
+    let f3: Vec<JsonTField> = Vec::new();
+    sg_record_event_id(&arena, &st, sg_s("evt_1"), sg_s("shell.started"), h_jobj(f3));
+    sg_record_event(&arena, &st, sg_s("plain"), JsonT::JNull);
+    sg_record_event_id(&arena, &st, sg_s(""), sg_s("empty.id"), JsonT::JBool(true));
+    h_evs(sg_s("S10.5"), sg_drain_events_with_id(&arena, &st));
+    let i: i64 = 0;
+    while i < 50 {
+        sg_record_event(&arena, &st, sg_cat(sg_s("n"), sg_i64_str(i)), h_jnum(sg_i64_str(i * 7)));
+        i = i + 1;
+    }
+    let evs: Vec<SgEventOut> = sg_drain_events_with_id(&arena, &st);
+    let sum: i64 = 0;
+    let j: i64 = 0;
+    while j < len(evs) {
+        sum = sum + sg_len(evs[j].type_) + sg_len(jsonm_to_string(&evs[j].data));
+        j = j + 1;
+    }
+    let first: Str = sg_s("-");
+    if len(evs) > 0 { first = h_esc(evs[0].type_); };
+    let last: Str = sg_s("-");
+    if len(evs) > 0 { last = h_esc(evs[len(evs) - 1].type_); };
+    h_line(sg_cat4(sg_s("S10.6 n="), sg_i64_str(len(evs) as i64), sg_cat(sg_s(" sum="), sg_i64_str(sum)), sg_cat4(sg_s(" first="), first, sg_s(" last="), last)));
+    let arr: Vec<JsonT> = Vec::new();
+    arr.push(h_jnum(sg_s("1")));
+    arr.push(h_jstr(sg_s("z")));
+    sg_record_event(&arena, &st, sg_s("after"), h_jarr(arr));
+    h_evs(sg_s("S10.7"), sg_drain_events_with_id(&arena, &st));
+}
+
+fn h_regs(label: Str, state: &SgState) {
+    let pty: Str = sg_s("-");
+    if state.pty_present {
+        pty = sg_cat4(sg_s("polls="), sg_i64_str(state.pty_polls), sg_cat(sg_s(" dir="), h_esc(state.pty_dir)), sg_cat(sg_s(" scripted="), sg_i64_str(len(state.pty_scripted) as i64)));
+    };
+    let ppt: Str = sg_s("-");
+    if state.persistent_present {
+        let ho: Str = sg_s("-");
+        if state.persistent_handoff_present { ho = h_esc(state.persistent_handoff_json); };
+        ppt = sg_cat4(sg_s("polls="), sg_i64_str(state.persistent_polls), sg_cat(sg_s(" root="), h_esc(state.persistent_root)), sg_cat4(sg_s(" handoff="), ho, sg_s(" scripted="), sg_i64_str(len(state.persistent_scripted) as i64)));
+    };
+    let shell: Str = sg_s("-");
+    if state.shell_present {
+        shell = sg_cat4(sg_s("polls="), sg_i64_str(state.shell_polls), sg_cat(sg_s(" out="), h_esc(state.shell_output_dir)), sg_cat4(sg_s(" dir="), h_esc(state.shell_dir), sg_s(" scripted="), sg_i64_str(len(state.shell_scripted) as i64)));
+    };
+    h_line(sg_cat4(label, sg_cat3(sg_s(" pty=["), pty, sg_s("] ppt=[")), ppt, sg_cat4(sg_s("] shell=["), shell, sg_s("] events="), sg_i64_str(len(state.events) as i64))));
+}
+
+fn h_poll_ev(arena: &SgArena, t: Str, d: JsonT) -> SgPollEv {
+    return SgPollEv { type_: t, data_idx: sg_arena_push(arena, d) };
+}
+
+fn h_s11() {
+    let rt: SgRt = h_rt_fresh();
+    let arena: SgArena = sg_arena_new();
+    let st: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
+    sg_poll_registries(&st);
+    h_regs(sg_s("S11.1"), &st);
+    sg_pty_registry(&st);
+    h_regs(sg_s("S11.2"), &st);
+    let f1: Vec<JsonTField> = Vec::new();
+    f1.push(sg_jfield(sg_s("id"), h_jstr(sg_s("p1"))));
+    st.pty_scripted.push(h_poll_ev(&arena, sg_s("pty.open"), h_jobj(f1)));
+    sg_pty_registry(&st);
+    h_line(sg_cat(sg_s("S11.3 same_scripted="), sg_i64_str(len(st.pty_scripted) as i64)));
+    sg_poll_registries(&st);
+    h_regs(sg_s("S11.4"), &st);
+    h_evs(sg_s("S11.5"), sg_drain_events_with_id(&arena, &st));
+    st.pty_scripted.push(h_poll_ev(&arena, sg_s("pty.data"), h_jstr(sg_s("x"))));
+    st.pty_scripted.push(h_poll_ev(&arena, sg_s("pty.exit"), h_jnum(sg_s("0"))));
+    sg_poll_registries(&st);
+    sg_poll_registries(&st);
+    h_regs(sg_s("S11.6"), &st);
+    h_evs(sg_s("S11.7"), sg_drain_events_with_id(&arena, &st));
+    h_s11b();
+    h_s11c();
+}
+
+fn h_s11b() {
+    let rt2: SgRt = h_rt_fresh();
+    let arena2: SgArena = sg_arena_new();
+    let st2: SgState = sg_make_state(&rt2, None, false, None, None, sg_s(""));
+    let fh: Vec<JsonTField> = Vec::new();
+    fh.push(sg_jfield(sg_s("v"), h_jnum(sg_s("3"))));
+    let ho_obj: JsonT = h_jobj(fh);
+    st2.pty_handoff_json = jsonm_to_string(&ho_obj);
+    st2.pty_handoff_present = true;
+    sg_persistent_registry(&rt2, &st2);
+    h_regs(sg_s("S11.8"), &st2);
+    st2.persistent_scripted.push(h_poll_ev(&arena2, sg_s("ppt.up"), JsonT::JNull));
+    sg_poll_registries(&st2);
+    h_evs(sg_s("S11.9"), sg_drain_events_with_id(&arena2, &st2));
+    let rt3: SgRt = h_rt_fresh();
+    let st3: SgState = sg_make_state(&rt3, None, false, None, None, sg_s(""));
+    rt3.gp_state = sg_s("/gp/state/");
+    sg_persistent_registry(&rt3, &st3);
+    h_regs(sg_s("S11.10"), &st3);
+    let rt4: SgRt = h_rt_fresh();
+    let st4: SgState = sg_make_state(&rt4, None, false, None, None, sg_s(""));
+    sg_shell_registry(&rt4, &st4);
+    h_regs(sg_s("S11.11"), &st4);
+}
+
+fn h_s11c() {
+    let rt5: SgRt = h_rt_fresh();
+    let st5: SgState = sg_make_state(&rt5, None, false, None, None, sg_s(""));
+    st5.project_id = sg_s("proj1");
+    sg_shell_registry(&rt5, &st5);
+    h_regs(sg_s("S11.12"), &st5);
+    let rt6: SgRt = h_rt_fresh();
+    let arena6: SgArena = sg_arena_new();
+    let st6: SgState = sg_make_state(&rt6, None, false, None, None, sg_s(""));
+    rt6.gp_data = sg_s("/gp/data/");
+    st6.project_id = sg_s("p2");
+    sg_shell_registry(&rt6, &st6);
+    st6.shell_scripted.push(h_poll_ev(&arena6, sg_s("shell.done"), JsonT::JBool(false)));
+    sg_pty_registry(&st6);
+    sg_persistent_registry(&rt6, &st6);
+    st6.pty_scripted.push(h_poll_ev(&arena6, sg_s("pty.e"), h_jnum(sg_s("1"))));
+    st6.persistent_scripted.push(h_poll_ev(&arena6, sg_s("ppt.e"), h_jnum(sg_s("2"))));
+    sg_poll_registries(&st6);
+    h_regs(sg_s("S11.13"), &st6);
+    h_evs(sg_s("S11.14"), sg_drain_events_with_id(&arena6, &st6));
+}
+
+fn h_ident(label: Str, rt: &SgRt) {
+    let out: Str = match sg_load_home_identity(rt) {
+        Ok(id) => {
+            let mkdirs: Str = sg_s("");
+            let i: i64 = 0;
+            while i < len(rt.mkdir_record) {
+                if i > 0 { mkdirs = sg_cat(mkdirs, sg_s(";")); };
+                mkdirs = sg_cat(mkdirs, h_esc(rt.mkdir_record[i]));
+                i = i + 1;
+            }
+            let written: Str = sg_s("-");
+            if rt.home_key_written_present { written = h_hex(rt.home_key_written); };
+            sg_cat4(sg_s("seed="), h_hex(id.seed), sg_cat(sg_s(" pub="), h_hex(id.public_key)), sg_cat4(sg_s(" mkdir=["), mkdirs, sg_s("] written="), written))
+        },
+        Err(e) => { h_exn_b(e) }
+    };
+    h_line(sg_cat3(label, sg_s(" "), out));
+}
+
+fn h_reg(label: Str, state: &SgState) {
+    if !state.registry_present {
+        h_line(sg_cat(label, sg_s(" registry=-")));
+        return;
+    };
+    h_line(sg_cat4(label, sg_cat(sg_s(" registry db="), sg_i64_str(state.registry_db_token)),
+        sg_cat4(sg_s(" mode="), state.registry_relay_mode, sg_s(" conf="), sg_i64_str(state.registry_relay_configures)),
+        sg_cat4(sg_s(" listen="), sg_i64_str(state.registry_listen_calls), sg_cat(sg_s(" seed="), h_hex(state.registry_identity_seed)), sg_cat4(sg_s(" pub="), h_hex(state.registry_identity_public), sg_s(" entries="), sg_i64_str(len(state.registry_entries) as i64)))));
+}
+
+fn h_reg_quiet(rt: &SgRt, state: &SgState) {
+    match sg_registry_of(rt, state) {
+        Ok(_) => { },
+        Err(_) => { }
+    };
+}
+
+fn h_issue_quiet(rt: &SgRt, state: &SgState) {
+    match sg_pair_issue(rt, state) {
+        Ok(_) => { },
+        Err(_) => { }
+    };
+}
+
+fn h_reg_of(label: Str, rt: &SgRt, state: &SgState) {
+    let out: Str = match sg_registry_of(rt, state) {
+        Ok(_) => { sg_s("ok") },
+        Err(e) => { h_exn_b(e) }
+    };
+    h_line(sg_cat3(label, sg_s(" "), out));
+}
+
+fn h_s12() {
+    let rt: SgRt = h_rt_fresh();
+    rt.home_key_exists = true;
+    rt.home_key_contents = h_range_bytes(100, 32);
+    h_ident(sg_s("S12.1"), &rt);
+    let rt2: SgRt = h_rt_fresh();
+    rt2.home_key_exists = true;
+    rt2.home_key_contents = h_range_bytes(100, 31);
+    h_ident(sg_s("S12.2"), &rt2);
+    let rt3: SgRt = h_rt_fresh();
+    rt3.home_key_exists = true;
+    rt3.home_key_contents = h_range_bytes(100, 33);
+    h_ident(sg_s("S12.3"), &rt3);
+    h_s12b();
+    h_s12c();
+    h_s12d();
+}
+
+fn h_s12b() {
+    let rt4: SgRt = h_rt_fresh();
+    rt4.home_key_exists = true;
+    rt4.home_key_contents = sg_s("");
+    h_ident(sg_s("S12.4"), &rt4);
+    let rt5: SgRt = h_rt_fresh();
+    h_set_stream(&rt5, h_range_bytes(200, 40), false);
+    h_ident(sg_s("S12.5"), &rt5);
+    rt5.home_key_exists = true;
+    rt5.home_key_contents = rt5.home_key_written;
+    h_ident(sg_s("S12.6"), &rt5);
+    let rt6: SgRt = h_rt_fresh();
+    rt6.home_key_exists = true;
+    rt6.home_key_contents = h_range_bytes(100, 32);
+    rt6.identity_derive_ok = false;
+    h_ident(sg_s("S12.7"), &rt6);
+    let rt7: SgRt = h_rt_fresh();
+    h_set_stream(&rt7, h_range_bytes(0, 16), true);
+    h_ident(sg_s("S12.8"), &rt7);
+}
+
+fn h_s12c() {
+    let rt8: SgRt = h_rt_fresh();
+    h_set_stream(&rt8, h_range_bytes(0, 10), false);
+    h_ident(sg_s("S12.9"), &rt8);
+    let rt9: SgRt = h_rt_fresh();
+    h_set_stream(&rt9, h_range_bytes(0, 40), false);
+    rt9.home_key_create_fail = true;
+    h_ident(sg_s("S12.10"), &rt9);
+    let rt10: SgRt = h_rt_fresh();
+    rt10.gp_data = sg_s("/gp/data/");
+    rt10.home_key_exists = true;
+    rt10.home_key_contents = sg_s("short");
+    h_ident(sg_s("S12.11"), &rt10);
+    let rt11: SgRt = h_rt_fresh();
+    let st11: SgState = sg_make_state(&rt11, None, false, None, None, sg_s(""));
+    rt11.home_key_exists = true;
+    rt11.home_key_contents = h_range_bytes(100, 32);
+    h_reg_of(sg_s("S12.12"), &rt11, &st11);
+    h_reg(sg_s("S12.13"), &st11);
+    h_reg_quiet(&rt11, &st11);
+    h_reg(sg_s("S12.14"), &st11);
+}
+
+fn h_s12d() {
+    let rt12: SgRt = h_rt_fresh();
+    let st12: SgState = sg_make_state(&rt12, None, false, None, None, sg_s(""));
+    rt12.home_key_exists = true;
+    rt12.home_key_contents = h_range_bytes(100, 32);
+    sg_attach_db(&rt12, &st12, 7);
+    h_reg_quiet(&rt12, &st12);
+    h_reg(sg_s("S12.15"), &st12);
+    let rt13: SgRt = h_rt_fresh();
+    let st13: SgState = sg_make_state(&rt13, None, false, None, None, sg_s(""));
+    rt13.home_key_exists = true;
+    rt13.home_key_contents = h_range_bytes(100, 32);
+    st13.machine_relays_present = true;
+    st13.machine_relays.push(sg_s("r1"));
+    h_reg_quiet(&rt13, &st13);
+    h_reg(sg_s("S12.16"), &st13);
+    h_s12e();
+}
+
+fn h_s12e() {
+    let rt14: SgRt = h_rt_fresh();
+    let st14: SgState = sg_make_state(&rt14, None, false, None, None, sg_s(""));
+    rt14.home_key_exists = true;
+    rt14.home_key_contents = h_range_bytes(100, 32);
+    st14.machine_relays_present = true;
+    h_reg_quiet(&rt14, &st14);
+    h_reg(sg_s("S12.17"), &st14);
+    let rt15: SgRt = h_rt_fresh();
+    let st15: SgState = sg_make_state(&rt15, None, false, None, None, sg_s(""));
+    let face_id: SgIdentity = match sg_identity_of_seed(&rt15, h_range_bytes(50, 32)) {
+        Some(v) => { v },
+        None => { SgIdentity { seed: sg_s(""), public_key: sg_s("") } }
+    };
+    let face: SgRegFace = sg_reg_face_new(face_id.seed, face_id.public_key);
+    face.entries.push(h_entry(sg_s("solo"), true, false, false, sg_s(""), sg_s(""), None, -1, 0, 0, 0));
+    sg_set_registry(&st15, face);
+    h_reg(sg_s("S12.18"), &st15);
+    h_reg_quiet(&rt15, &st15);
+    h_reg(sg_s("S12.19"), &st15);
+    let rt16: SgRt = h_rt_fresh();
+    let st16: SgState = sg_make_state(&rt16, None, false, None, None, sg_s(""));
+    sg_attach_db(&rt16, &st16, 9);
+    let face2: SgRegFace = sg_reg_face_new(face_id.seed, face_id.public_key);
+    sg_set_registry(&st16, face2);
+    h_reg(sg_s("S12.20"), &st16);
+    let rt17: SgRt = h_rt_fresh();
+    let st17: SgState = sg_make_state(&rt17, None, false, None, None, sg_s(""));
+    rt17.home_key_exists = true;
+    rt17.home_key_contents = sg_s("tiny");
+    h_reg_of(sg_s("S12.21"), &rt17, &st17);
+    h_reg(sg_s("S12.22"), &st17);
+}
+
+fn h_entry(name: Str, key_present: bool, conn_present: bool, conn_alive: bool, os: Str, arch: Str, version: Option<Str>, describe_idx: i64, refused_kind: i64, refused_worker: i64, refused_server: i64) -> SgRegEntry {
+    return SgRegEntry {
+        name: name, key_present: key_present, conn_present: conn_present,
+        conn_alive: conn_alive, os: os, arch: arch, version: version,
+        describe_idx: describe_idx, refused_kind: refused_kind,
+        refused_worker: refused_worker, refused_server: refused_server,
+    };
+}
+
+fn h_pair_codes(label: Str, state: &SgState, codes: Vec<Str>) {
+    let parts: Str = sg_s("");
+    let i: i64 = 0;
+    while i < len(codes) {
+        if i > 0 { parts = sg_cat(parts, sg_s(";")); };
+        let found: Str = sg_s("-");
+        let j: i64 = 0;
+        while j < len(state.pair_codes) {
+            if sg_eq(state.pair_codes[j].code, codes[i]) {
+                found = sg_u64_str(state.pair_codes[j].expires_bits);
+            };
+            j = j + 1;
+        }
+        parts = sg_cat4(parts, h_esc(codes[i]), sg_s("="), found);
+        i = i + 1;
+    }
+    h_line(sg_cat4(label, sg_cat(sg_s(" codes="), sg_i64_str(len(state.pair_codes) as i64)), sg_cat(sg_s(" ["), parts), sg_s("]")));
+}
+
+fn h_pair_req(accept: Option<Str>) -> SgRequest {
+    let headers: Vec<SgPair> = Vec::new();
+    match accept {
+        Some(a) => { headers.push(sg_pair(sg_s("accept"), a)); },
+        None => { }
+    };
+    return h_req_qh(Vec::new(), headers);
+}
+
+fn h_params1(k: Str, v: Str) -> Vec<SgPair> {
+    let p: Vec<SgPair> = Vec::new();
+    p.push(sg_pair(k, v));
+    return p;
+}
+
+fn h_issue(label: Str, rt: &SgRt, state: &SgState) {
+    match sg_pair_issue(rt, state) {
+        Ok(r) => { h_resp_line(label, r); },
+        Err(e) => { h_line(sg_cat3(label, sg_s(" "), h_exn_b(e))); }
+    };
+}
+
+fn h_connect(label: Str, rt: &SgRt, state: &SgState, accept: Option<Str>, params: Vec<SgPair>) {
+    let req: SgRequest = h_pair_req(accept);
+    h_resp_line(label, sg_pair_connect(rt, state, &req, &params));
+}
+
+fn h_codes1(code: Str) -> Vec<Str> {
+    let codes: Vec<Str> = Vec::new();
+    codes.push(code);
+    return codes;
+}
+
+fn h_s13() {
+    let rt: SgRt = h_rt_fresh();
+    let st: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
+    st.pair_denied = Some(sg_s("nope"));
+    h_issue(sg_s("S13.1"), &rt, &st);
+    h_connect(sg_s("S13.2"), &rt, &st, Some(sg_s("text/html")), h_params1(sg_s("code"), sg_s("x")));
+    h_s13a2();
+    h_s13b();
+    h_s13c();
+    h_s13d();
+    h_s13e();
+}
+
+fn h_policy_pair_deny() -> JsonT {
+    let pol: Vec<JsonTField> = Vec::new();
+    pol.push(sg_jfield(sg_s("action"), h_jstr(sg_s("experimental.server.pair"))));
+    pol.push(sg_jfield(sg_s("resource"), h_jstr(sg_s("*"))));
+    pol.push(sg_jfield(sg_s("effect"), h_jstr(sg_s("deny"))));
+    pol.push(sg_jfield(sg_s("message"), h_jstr(sg_s("blocked"))));
+    return h_jobj(pol);
+}
+
+fn h_s13a2() {
+    let rt2: SgRt = h_rt_fresh();
+    let st2: SgState = sg_make_state(&rt2, None, false, None, None, sg_s(""));
+    st2.policies.push(h_policy_pair_deny());
+    h_issue(sg_s("S13.3"), &rt2, &st2);
+}
+
+fn h_s13b() {
+    let rt3: SgRt = h_rt_fresh();
+    let st3: SgState = sg_make_state(&rt3, None, false, None, None, sg_s(""));
+    st3.auth_password = Some(sg_s("pw"));
+    h_set_stream(&rt3, h_range_bytes(0, 64), false);
+    h_issue(sg_s("S13.4"), &rt3, &st3);
+    let code: Str = sauth_base64url_encode(h_range_bytes(0, 16));
+    h_pair_codes(sg_s("S13.5"), &st3, h_codes1(code));
+    h_connect(sg_s("S13.6"), &rt3, &st3, Some(sg_s("text/html,application/xhtml+xml")), h_params1(sg_s("code"), code));
+    h_pair_codes(sg_s("S13.7"), &st3, h_codes1(code));
+    h_connect(sg_s("S13.8"), &rt3, &st3, Some(sg_s("application/json")), h_params1(sg_s("code"), code));
+    h_pair_codes(sg_s("S13.9"), &st3, h_codes1(code));
+    h_connect(sg_s("S13.10"), &rt3, &st3, Some(sg_s("application/json")), h_params1(sg_s("code"), code));
+    h_connect(sg_s("S13.11"), &rt3, &st3, None, h_params1(sg_s("code"), sg_s("unknown")));
+    h_connect(sg_s("S13.12"), &rt3, &st3, None, Vec::new());
+    h_set_stream(&rt3, h_range_bytes(16, 32), false);
+    h_issue_quiet(&rt3, &st3);
+    let code2: Str = sauth_base64url_encode(h_range_bytes(16, 16));
+    let pdup: Vec<SgPair> = Vec::new();
+    pdup.push(sg_pair(sg_s("code"), sg_s("bad")));
+    pdup.push(sg_pair(sg_s("code"), code2));
+    h_connect(sg_s("S13.13"), &rt3, &st3, None, pdup);
+    h_pair_codes(sg_s("S13.14"), &st3, h_codes1(code2));
+    h_connect(sg_s("S13.15"), &rt3, &st3, None, h_params1(sg_s("code"), code2));
+}
+
+fn h_s13c() {
+    let code: Str = sauth_base64url_encode(h_range_bytes(0, 16));
+    let rt4: SgRt = h_rt_fresh();
+    let st4: SgState = sg_make_state(&rt4, None, false, None, None, sg_s(""));
+    st4.auth_password = Some(sg_s("pw"));
+    h_set_stream(&rt4, h_range_bytes(0, 64), false);
+    h_issue_quiet(&rt4, &st4);
+    rt4.now_bits = 4744917126058344448;
+    h_connect(sg_s("S13.16"), &rt4, &st4, None, h_params1(sg_s("code"), code));
+    h_pair_codes(sg_s("S13.17"), &st4, h_codes1(code));
+    let rt5: SgRt = h_rt_fresh();
+    let st5: SgState = sg_make_state(&rt5, None, false, None, None, sg_s(""));
+    st5.auth_password = Some(sg_s("pw"));
+    h_set_stream(&rt5, h_range_bytes(0, 64), false);
+    h_issue_quiet(&rt5, &st5);
+    rt5.now_bits = 4744917126054150144;
+    h_connect(sg_s("S13.18"), &rt5, &st5, None, h_params1(sg_s("code"), code));
+    let rt6: SgRt = h_rt_fresh();
+    let st6: SgState = sg_make_state(&rt6, None, false, None, None, sg_s(""));
+    st6.auth_password = Some(sg_s("pw"));
+    h_set_stream(&rt6, h_range_bytes(0, 64), false);
+    h_issue_quiet(&rt6, &st6);
+    rt6.now_bits = 4744917126052052992;
+    h_connect(sg_s("S13.19"), &rt6, &st6, None, h_params1(sg_s("code"), code));
+    let rt7: SgRt = h_rt_fresh();
+    let st7: SgState = sg_make_state(&rt7, None, false, None, None, sg_s(""));
+    h_set_stream(&rt7, h_range_bytes(0, 64), false);
+    h_issue_quiet(&rt7, &st7);
+    h_connect(sg_s("S13.20"), &rt7, &st7, None, h_params1(sg_s("code"), code));
+    h_pair_codes(sg_s("S13.21"), &st7, h_codes1(code));
+}
+
+fn h_s13d() {
+    let code: Str = sauth_base64url_encode(h_range_bytes(0, 16));
+    let rt8: SgRt = h_rt_fresh();
+    let st8: SgState = sg_make_state(&rt8, None, false, None, None, sg_s(""));
+    st8.auth_password = Some(sg_s(""));
+    h_set_stream(&rt8, h_range_bytes(0, 64), false);
+    h_issue_quiet(&rt8, &st8);
+    h_connect(sg_s("S13.22"), &rt8, &st8, None, h_params1(sg_s("code"), code));
+    let rt9: SgRt = h_rt_fresh();
+    let st9: SgState = sg_make_state(&rt9, None, false, None, None, sg_s(""));
+    st9.auth_password = Some(sg_s("pw"));
+    h_set_stream(&rt9, h_range_bytes(0, 64), false);
+    h_issue_quiet(&rt9, &st9);
+    h_connect(sg_s("S13.23"), &rt9, &st9, Some(sg_s("x text/html y")), h_params1(sg_s("code"), sg_s("a b&c")));
+    h_connect(sg_s("S13.24"), &rt9, &st9, Some(sg_s("TEXT/HTML")), h_params1(sg_s("code"), code));
+    let rt10: SgRt = h_rt_fresh();
+    let st10: SgState = sg_make_state(&rt10, None, false, None, None, sg_s(""));
+    st10.auth_password = Some(sg_s("pw"));
+    let i: i64 = 0;
+    while i < 1000 {
+        let exp: u64 = 4744917124753915904;
+        if i >= 400 { exp = 4744917128990162944; };
+        st10.pair_codes.push(SgPairCode { code: sg_cat(sg_s("c"), sg_i64_str(i)), expires_bits: exp });
+        i = i + 1;
+    }
+    h_set_stream(&rt10, h_range_bytes(0, 64), false);
+    h_issue(sg_s("S13.25"), &rt10, &st10);
+    let codes3: Vec<Str> = Vec::new();
+    codes3.push(sg_s("c0"));
+    codes3.push(sg_s("c399"));
+    codes3.push(sg_s("c400"));
+    codes3.push(sg_s("c999"));
+    h_pair_codes(sg_s("S13.26"), &st10, codes3);
+    h_connect(sg_s("S13.27"), &rt10, &st10, None, h_params1(sg_s("code"), sg_s("c0")));
+    h_connect(sg_s("S13.28"), &rt10, &st10, None, h_params1(sg_s("code"), sg_s("c999")));
+}
+
+fn h_s13e() {
+    let code: Str = sauth_base64url_encode(h_range_bytes(0, 16));
+    let rt11: SgRt = h_rt_fresh();
+    let st11: SgState = sg_make_state(&rt11, None, false, None, None, sg_s(""));
+    st11.auth_password = Some(sg_s("pw"));
+    let j: i64 = 0;
+    while j < 999 {
+        st11.pair_codes.push(SgPairCode { code: sg_cat(sg_s("c"), sg_i64_str(j)), expires_bits: 4744917124753915904 });
+        j = j + 1;
+    }
+    h_set_stream(&rt11, h_range_bytes(0, 64), false);
+    h_issue_quiet(&rt11, &st11);
+    h_pair_codes(sg_s("S13.29"), &st11, h_codes1(sg_s("c0")));
+    let rt12: SgRt = h_rt_fresh();
+    let st12: SgState = sg_make_state(&rt12, None, false, None, None, sg_s(""));
+    h_set_stream(&rt12, h_range_bytes(0, 64), false);
+    h_issue_quiet(&rt12, &st12);
+    rt12.now_bits = 4744917124837801984;
+    h_set_stream(&rt12, h_range_bytes(0, 64), false);
+    h_issue_quiet(&rt12, &st12);
+    h_pair_codes(sg_s("S13.30"), &st12, h_codes1(code));
+    let rt13: SgRt = h_rt_fresh();
+    let st13: SgState = sg_make_state(&rt13, None, false, None, None, sg_s(""));
+    h_set_stream(&rt13, h_range_bytes(0, 16), true);
+    h_issue(sg_s("S13.31"), &rt13, &st13);
+    let rt14: SgRt = h_rt_fresh();
+    let st14: SgState = sg_make_state(&rt14, None, false, None, None, sg_s(""));
+    h_set_stream(&rt14, h_range_bytes(0, 8), false);
+    h_issue(sg_s("S13.32"), &rt14, &st14);
+    h_line(sg_cat(sg_s("S13.33 ttl="), sg_i64_str(sg_pair_ttl_seconds())));
+}
+
+fn h_name_case(i: i64, name: Str) {
+    h_line(sg_cat4(sg_s("S14.1."), sg_i64_str(i), sg_cat(sg_s(" name="), h_esc(name)), sg_cat(sg_s(" valid="), h_b(sg_valid_machine_name(name)))));
+}
+
+fn h_repeat_str(s: Str, n: i64) -> Str {
+    let out: Str = sg_s("");
+    let i: i64 = 0;
+    while i < n { out = sg_cat(out, s); i = i + 1; }
+    return out;
+}
+
+fn h_s14() {
+    h_name_case(0, sg_s(""));
+    h_name_case(1, sg_s("a"));
+    h_name_case(2, sg_s("ab"));
+    h_name_case(3, sg_s("a1"));
+    h_name_case(4, sg_s("1a"));
+    h_name_case(5, sg_s("-a"));
+    h_name_case(6, sg_s("a-"));
+    h_name_case(7, sg_s("a-b"));
+    h_name_case(8, sg_s("a_b"));
+    h_name_case(9, sg_s("local"));
+    h_name_case(10, sg_s("Local"));
+    h_name_case(11, sg_s("loca"));
+    h_name_case(12, sg_s("locals"));
+    h_name_case(13, sg_s("aB"));
+    h_name_case(14, sg_s("AB"));
+    h_name_case(15, sg_s("z"));
+    h_name_case(16, sg_s("zz"));
+    h_name_case(17, h_repeat_str(sg_s("a"), 63));
+    h_name_case(18, h_repeat_str(sg_s("a"), 64));
+    h_name_case(19, sg_cat(sg_s("a"), h_repeat_str(sg_s("b"), 62)));
+    h_name_case(20, sg_cat(sg_s("a"), h_repeat_str(sg_s("b"), 63)));
+    h_name_case(21, sg_s("a b"));
+    h_name_case(22, sg_s("a.b"));
+    h_name_case(23, sg_s("a/b"));
+    let nb: Vec<u8> = Vec::new();
+    nb.push(195); nb.push(169); nb.push(120);
+    h_name_case(24, h_bytes(nb));
+    let nb2: Vec<u8> = Vec::new();
+    nb2.push(97); nb2.push(127);
+    h_name_case(25, h_bytes(nb2));
+    h_s14b();
+    h_s14c();
+}
+
+fn h_s14b() {
+    h_resp_line(sg_s("S14.2"), sg_machine_disabled());
+    h_resp_line(sg_s("S14.3"), sg_machine_not_found(sg_s("web-1")));
+    h_resp_line(sg_s("S14.4"), sg_machine_not_found(sg_s("a\"b")));
+    h_resp_line(sg_s("S14.5"), sg_machine_not_found(sg_s("a\\b")));
+    h_resp_line(sg_s("S14.6"), sg_machine_not_found(sg_s("a\nb")));
+    let nb: Vec<u8> = Vec::new();
+    nb.push(195); nb.push(169); nb.push(120);
+    h_resp_line(sg_s("S14.7"), sg_machine_not_found(h_bytes(nb)));
+    h_resp_line(sg_s("S14.8"), sg_machine_not_found(sg_s("")));
+    let m1: SgMachine = SgMachine { name: sg_s("m1"), paired: true, online: true };
+    let info1: JsonT = sg_machine_info(&m1);
+    h_line(sg_cat(sg_s("S14.9.0 info="), h_jshow(&info1)));
+    let m2: SgMachine = SgMachine { name: sg_s("m2"), paired: true, online: false };
+    let info2: JsonT = sg_machine_info(&m2);
+    h_line(sg_cat(sg_s("S14.9.1 info="), h_jshow(&info2)));
+    let m3: SgMachine = SgMachine { name: sg_s("m3"), paired: false, online: false };
+    let info3: JsonT = sg_machine_info(&m3);
+    h_line(sg_cat(sg_s("S14.9.2 info="), h_jshow(&info3)));
+    let m4: SgMachine = SgMachine { name: sg_s("m4"), paired: false, online: true };
+    let info4: JsonT = sg_machine_info(&m4);
+    h_line(sg_cat(sg_s("S14.9.3 info="), h_jshow(&info4)));
+}
+
+fn h_s14c() {
+    let rt: SgRt = h_rt_fresh();
+    let arena: SgArena = sg_arena_new();
+    let st: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
+    match sg_machine_list(&rt, &arena, &st) {
+        Ok(r) => { h_resp_line(sg_s("S14.10"), r); },
+        Err(e) => { h_line(sg_cat3(sg_s("S14.10"), sg_s(" "), h_exn_b(e))); }
+    };
+    let rt2: SgRt = h_rt_fresh();
+    let arena2: SgArena = sg_arena_new();
+    let st2: SgState = sg_make_state(&rt2, None, false, None, None, sg_s(""));
+    st2.machines_enabled = true;
+    rt2.home_key_exists = true;
+    rt2.home_key_contents = h_range_bytes(100, 32);
+    match sg_machine_list(&rt2, &arena2, &st2) {
+        Ok(r) => { h_resp_line(sg_s("S14.11"), r); },
+        Err(e) => { h_line(sg_cat3(sg_s("S14.11"), sg_s(" "), h_exn_b(e))); }
+    };
+    h_s14d(&rt2, &arena2, &st2);
+}
+
+fn h_s14d(rt2: &SgRt, arena2: &SgArena, st2: &SgState) {
+    let df: Vec<JsonTField> = Vec::new();
+    df.push(sg_jfield(sg_s("type"), h_jstr(sg_s("iroh"))));
+    df.push(sg_jfield(sg_s("rtt"), h_jnum(sg_s("5"))));
+    let desc_idx: i64 = sg_arena_push(arena2, h_jobj(df));
+    st2.registry_entries.push(h_entry(sg_s("zeta"), false, false, false, sg_s(""), sg_s(""), None, -1, 0, 0, 0));
+    st2.registry_entries.push(h_entry(sg_s("alpha"), true, true, true, sg_s("linux"), sg_s("x64"), Some(sg_s("1.2")), desc_idx, 0, 0, 0));
+    st2.registry_entries.push(h_entry(sg_s("mid"), true, true, true, sg_s("darwin"), sg_s("arm64"), None, -1, 0, 0, 0));
+    st2.registry_entries.push(h_entry(sg_s("beta"), true, true, false, sg_s("linux"), sg_s("x64"), None, -1, 1, 3, 5));
+    st2.registry_entries.push(h_entry(sg_s("gamma"), false, false, false, sg_s(""), sg_s(""), None, -1, 2, 0, 0));
+    st2.registry_entries.push(h_entry(sg_s("delta"), true, false, false, sg_s(""), sg_s(""), None, -1, 0, 0, 0));
+    h_s14e(rt2, arena2, st2);
+}
+
+fn h_s14e(rt2: &SgRt, arena2: &SgArena, st2: &SgState) {
+    st2.registry_entries.push(h_entry(sg_s("eps"), true, true, true, sg_s("win"), sg_s("x64"), Some(sg_s("2")), -1, 2, 0, 0));
+    st2.registry_entries.push(h_entry(sg_s("a-1"), false, false, false, sg_s(""), sg_s(""), None, -1, 0, 0, 0));
+    st2.registry_entries.push(h_entry(sg_s("a1"), false, false, false, sg_s(""), sg_s(""), None, -1, 0, 0, 0));
+    st2.registry_entries.push(h_entry(sg_s("aa"), false, false, false, sg_s(""), sg_s(""), None, -1, 0, 0, 0));
+    st2.registry_entries.push(h_entry(sg_s("a"), false, false, false, sg_s(""), sg_s(""), None, -1, 0, 0, 0));
+    match sg_machine_list(rt2, arena2, st2) {
+        Ok(r) => { h_resp_line(sg_s("S14.12"), r); },
+        Err(e) => { h_line(sg_cat3(sg_s("S14.12"), sg_s(" "), h_exn_b(e))); }
+    };
+    h_line(sg_cat(sg_s("S14.13 invite_ttl="), sg_i64_str(sg_invite_ttl_ms())));
+}
+
 fn main() {
     h_s1();
     h_s2();
@@ -1063,4 +1735,9 @@ fn main() {
     h_s8bx3();
     h_s9();
     h_s9x();
+    h_s10();
+    h_s11();
+    h_s12();
+    h_s13();
+    h_s14();
 }

@@ -1,7 +1,9 @@
 // Server_gap -- SLA port of lib/server_gap.ml (server gap
 // handlers: pair/connect, machine, and the remaining protocol
 // groups' envelopes). Stage A: helpers + error constructors +
-// state skeleton.
+// state skeleton. Stage B: event log + lazy registries + home
+// identity/registry faces + pair issue/connect + machine
+// name/info/list.
 //
 // Representation mappings (behavior identical):
 //   - OCaml string -> Str (str_util); int -> i64 (63-bit
@@ -32,6 +34,7 @@
 @import "../../float_bits_util/src/float_bits_util.sla";
 @import "../../json/src/json.sla";
 @import "../../protocol/src/protocol.sla";
+@import "../../server_auth/src/server_auth.sla";
 
 // --- small helpers ---
 
@@ -90,6 +93,9 @@ enum SgErr {
     SysError(Str),
     InvalidArg(Str),
     Failure(Str),
+    // Unix_error(EEXIST, "open", file) from the home-key create
+    // seam; payload is the file path.
+    UnixError(Str),
 }
 
 // --- HTTP face (lib/http_server.ml) ---
@@ -215,15 +221,71 @@ struct SgLoc {
     active_bits: u64,
 }
 
-// Stage A face: JsonT payloads are stored serialized (Str);
-// only counts/presence are observable in Stage A, and a
-// JsonT-typed field makes every SgState copy emit a deep
-// aggregate-copy fixup (FnSizeLimit). Later stages restore
-// JsonT payloads with split constructors.
+// Event log entry (string * Json.t * string option). The JsonT
+// payload lives in SgArena (data_idx), not in SgState: a
+// JsonT-typed field makes every SgState by-value copy emit a
+// deep aggregate-copy fixup past FnSizeLimit (Stage A lesson).
+// Arena storage keeps duplicate-key objects exact.
 struct SgEvent {
     type_: Str,
-    data_json: Str,
+    data_idx: i64,
     id: Option<Str>,
+}
+
+struct SgEventOut {
+    type_: Str,
+    data: JsonT,
+    id: Option<Str>,
+}
+
+struct SgPollEv {
+    type_: Str,
+    data_idx: i64,
+}
+
+struct SgArena {
+    data: Vec<JsonT>,
+}
+
+fn sg_arena_new() -> SgArena {
+    return SgArena { data: Vec::new() };
+}
+
+fn sg_arena_push(arena: &SgArena, value: JsonT) -> i64 {
+    arena.data.push(value);
+    return len(arena.data) as i64 - 1;
+}
+
+// Machine_link registry entry face (name, key presence,
+// connection hello/describe, refusal).
+struct SgRegEntry {
+    name: Str,
+    key_present: bool,
+    conn_present: bool,
+    conn_alive: bool,
+    os: Str,
+    arch: Str,
+    version: Option<Str>,
+    describe_idx: i64,
+    refused_kind: i64,
+    refused_worker: i64,
+    refused_server: i64,
+}
+
+struct SgIdentity {
+    seed: Str,
+    public_key: Str,
+}
+
+// A Machine_link registry value handed to set_registry.
+struct SgRegFace {
+    seed: Str,
+    public_key: Str,
+    entries: Vec<SgRegEntry>,
+    attached_db: i64,
+    relay_mode: Str,
+    configures: i64,
+    listen_calls: i64,
 }
 
 struct SgTickets {
@@ -313,11 +375,27 @@ struct SgState {
     registry_db_token: i64,
     registry_relay_mode: Str,
     registry_relay_configures: i64,
+    registry_identity_seed: Str,
+    registry_identity_public: Str,
+    registry_listen_calls: i64,
+    registry_entries: Vec<SgRegEntry>,
     handshakes: i64,
     events: Vec<SgEvent>,
     pty_present: bool,
+    pty_polls: i64,
+    pty_dir: Str,
+    pty_scripted: Vec<SgPollEv>,
     persistent_present: bool,
+    persistent_polls: i64,
+    persistent_root: Str,
+    persistent_handoff_present: bool,
+    persistent_handoff_json: Str,
+    persistent_scripted: Vec<SgPollEv>,
     shell_present: bool,
+    shell_polls: i64,
+    shell_output_dir: Str,
+    shell_dir: Str,
+    shell_scripted: Vec<SgPollEv>,
     tickets: SgTickets,
     migration_status_present: bool,
     db_token: i64,
@@ -376,6 +454,15 @@ struct SgRt {
     load_hook_last_db: i64,
     media_attach_calls: i64,
     media_attach_last_db: i64,
+    gp_data: Str,
+    gp_state: Str,
+    home_key_exists: bool,
+    home_key_contents: Str,
+    home_key_written_present: bool,
+    home_key_written: Str,
+    home_key_create_fail: bool,
+    identity_derive_ok: bool,
+    mkdir_record: Vec<Str>,
     default_state: SgState,
 }
 
@@ -487,6 +574,8 @@ fn sg_v_pairjson() -> Vec<SgPairJson> { return Vec::new(); }
 fn sg_v_browser() -> Vec<SgBrowserBinding> { return Vec::new(); }
 fn sg_v_pairi() -> Vec<SgPairI> { return Vec::new(); }
 fn sg_v_seen() -> Vec<SgSeen> { return Vec::new(); }
+fn sg_v_regentry() -> Vec<SgRegEntry> { return Vec::new(); }
+fn sg_v_pollev() -> Vec<SgPollEv> { return Vec::new(); }
 fn sg_push_settings_default() -> Str { return sg_s("{\"paused\":false}"); }
 fn sg_tickets_default() -> SgTickets {
     return SgTickets { count: 0, ttl_bits: 4633641066610819072, capacity: 10000 };
@@ -495,7 +584,22 @@ fn sg_guard_default() -> SgGuard {
     return SgGuard { generation: 0, leading: false };
 }
 
+fn sg_state_blank_b(state: &SgState) {
+    state.registry_entries = sg_v_regentry();
+    state.pty_scripted = sg_v_pollev();
+    state.persistent_scripted = sg_v_pollev();
+    state.shell_scripted = sg_v_pollev();
+    state.events = sg_v_event();
+    state.policies = sg_v_json();
+}
+
 fn sg_state_blank() -> SgState {
+    let state: SgState = sg_state_blank_a();
+    sg_state_blank_b(&state);
+    return state;
+}
+
+fn sg_state_blank_a() -> SgState {
     return SgState {
         auth_password: None,
         auth_username: sg_s("opencode"),
@@ -514,11 +618,27 @@ fn sg_state_blank() -> SgState {
         registry_db_token: -1,
         registry_relay_mode: sg_s("public"),
         registry_relay_configures: 0,
+        registry_identity_seed: sg_s(""),
+        registry_identity_public: sg_s(""),
+        registry_listen_calls: 0,
+        registry_entries: sg_v_regentry(),
         handshakes: 0,
         events: sg_v_event(),
         pty_present: false,
+        pty_polls: 0,
+        pty_dir: sg_s(""),
+        pty_scripted: sg_v_pollev(),
         persistent_present: false,
+        persistent_polls: 0,
+        persistent_root: sg_s(""),
+        persistent_handoff_present: false,
+        persistent_handoff_json: sg_s(""),
+        persistent_scripted: sg_v_pollev(),
         shell_present: false,
+        shell_polls: 0,
+        shell_output_dir: sg_s(""),
+        shell_dir: sg_s(""),
+        shell_scripted: sg_v_pollev(),
         tickets: sg_tickets_default(),
         migration_status_present: false,
         db_token: -1,
@@ -593,6 +713,15 @@ fn sg_rt_blank(cwd: Str, now_bits: u64, pid: i64, urandom: Str) -> SgRt {
         load_hook_last_db: -1,
         media_attach_calls: 0,
         media_attach_last_db: -1,
+        gp_data: sg_s("/gp/data"),
+        gp_state: sg_s("/gp/state"),
+        home_key_exists: false,
+        home_key_contents: sg_s(""),
+        home_key_written_present: false,
+        home_key_written: sg_s(""),
+        home_key_create_fail: false,
+        identity_derive_ok: true,
+        mkdir_record: Vec::new(),
         default_state: sg_state_blank(),
     };
 }
@@ -1215,3 +1344,524 @@ fn sg_pair_denied_message(state: &SgState) -> Option<Str> {
     };
     return out;
 }
+
+// --- Stage B: event log ---
+
+fn sg_record_event(arena: &SgArena, state: &SgState, type_: Str, data: JsonT) {
+    let idx: i64 = sg_arena_push(arena, data);
+    state.events.push(SgEvent { type_: type_, data_idx: idx, id: None });
+}
+
+fn sg_record_event_id(arena: &SgArena, state: &SgState, id: Str, type_: Str, data: JsonT) {
+    let idx: i64 = sg_arena_push(arena, data);
+    state.events.push(SgEvent { type_: type_, data_idx: idx, id: Some(id) });
+}
+
+fn sg_drain_events(arena: &SgArena, state: &SgState) -> Vec<SgEventOut> {
+    let out: Vec<SgEventOut> = Vec::new();
+    let i: i64 = 0;
+    while i < len(state.events) {
+        out.push(SgEventOut {
+            type_: state.events[i].type_,
+            data: arena.data[state.events[i].data_idx],
+            id: None,
+        });
+        i = i + 1;
+    }
+    state.events = sg_v_event();
+    return out;
+}
+
+fn sg_drain_events_with_id(arena: &SgArena, state: &SgState) -> Vec<SgEventOut> {
+    let out: Vec<SgEventOut> = Vec::new();
+    let i: i64 = 0;
+    while i < len(state.events) {
+        out.push(SgEventOut {
+            type_: state.events[i].type_,
+            data: arena.data[state.events[i].data_idx],
+            id: state.events[i].id,
+        });
+        i = i + 1;
+    }
+    state.events = sg_v_event();
+    return out;
+}
+
+// OCaml Filename.concat (Unix): empty dir yields file; a dir
+// ending in '/' concatenates directly, else dir ^ "/" ^ file
+// (an absolute file is not special-cased).
+fn sg_filename_concat(dir: Str, file: Str) -> Str {
+    if sg_len(dir) == 0 { return file; };
+    if sg_byte(dir, sg_len(dir) - 1) == 47 { return sg_cat(dir, file); };
+    return sg_cat3(dir, sg_s("/"), file);
+}
+
+// --- Stage B: lazy registries ---
+
+fn sg_pty_registry(state: &SgState) {
+    if !state.pty_present {
+        state.pty_present = true;
+        state.pty_dir = state.directory;
+    };
+}
+
+fn sg_persistent_registry(rt: &SgRt, state: &SgState) {
+    if !state.persistent_present {
+        state.persistent_present = true;
+        state.persistent_root = sg_filename_concat(rt.gp_state, sg_s("pty"));
+        state.persistent_handoff_present = state.pty_handoff_present;
+        state.persistent_handoff_json = state.pty_handoff_json;
+    };
+}
+
+fn sg_shell_registry(rt: &SgRt, state: &SgState) {
+    if !state.shell_present {
+        state.shell_present = true;
+        let leaf: Str = sg_s("global");
+        if !sg_eq(state.project_id, sg_s("")) { leaf = state.project_id; };
+        state.shell_output_dir = sg_filename_concat(
+            sg_filename_concat(rt.gp_data, sg_s("shell")), leaf);
+        state.shell_dir = state.directory;
+    };
+}
+
+fn sg_poll_registries(state: &SgState) {
+    if state.pty_present {
+        state.pty_polls = state.pty_polls + 1;
+        let i: i64 = 0;
+        while i < len(state.pty_scripted) {
+            state.events.push(SgEvent {
+                type_: state.pty_scripted[i].type_,
+                data_idx: state.pty_scripted[i].data_idx,
+                id: None,
+            });
+            i = i + 1;
+        }
+        state.pty_scripted = sg_v_pollev();
+    };
+    if state.persistent_present {
+        state.persistent_polls = state.persistent_polls + 1;
+        let i: i64 = 0;
+        while i < len(state.persistent_scripted) {
+            state.events.push(SgEvent {
+                type_: state.persistent_scripted[i].type_,
+                data_idx: state.persistent_scripted[i].data_idx,
+                id: None,
+            });
+            i = i + 1;
+        }
+        state.persistent_scripted = sg_v_pollev();
+    };
+    if state.shell_present {
+        state.shell_polls = state.shell_polls + 1;
+        let i: i64 = 0;
+        while i < len(state.shell_scripted) {
+            state.events.push(SgEvent {
+                type_: state.shell_scripted[i].type_,
+                data_idx: state.shell_scripted[i].data_idx,
+                id: None,
+            });
+            i = i + 1;
+        }
+        state.shell_scripted = sg_v_pollev();
+    };
+}
+
+// --- Stage B: home identity + registry faces ---
+
+fn sg_identity_of_seed(rt: &SgRt, seed: Str) -> Option<SgIdentity> {
+    if sg_len(seed) != 32 { return None; };
+    if !rt.identity_derive_ok { return None; };
+    return Some(SgIdentity { seed: seed, public_key: sauth_sha256_raw(seed) });
+}
+
+fn sg_home_key_invalid(file: Str, reason: Str) -> SgErr {
+    return SgErr::Failure(sg_cat4(
+        sg_s("Cannot use the home key at "), file,
+        sg_cat(sg_s(": "), reason),
+        sg_s(". Every paired machine trusts this key, so it is never replaced.")));
+}
+
+fn sg_load_home_identity(rt: &SgRt) -> Result<SgIdentity, SgErr> {
+    let dir: Str = sg_filename_concat(rt.gp_data, sg_s("machine"));
+    let file: Str = sg_filename_concat(dir, sg_s("home-key"));
+    let seed: Str = sg_s("");
+    if rt.home_key_exists {
+        if sg_len(rt.home_key_contents) != 32 {
+            return Err(sg_home_key_invalid(file, sg_cat(
+                sg_s("expected 32 bytes, found "),
+                sg_i64_str(sg_len(rt.home_key_contents)))));
+        };
+        seed = rt.home_key_contents;
+    } else {
+        rt.mkdir_record.push(dir);
+        seed = match sg_random_bytes(rt, 32) {
+            Ok(b) => { b },
+            Err(e) => { return Err(e); }
+        };
+        if rt.home_key_create_fail {
+            return Err(SgErr::UnixError(file));
+        };
+        rt.home_key_written_present = true;
+        rt.home_key_written = seed;
+    };
+    return match sg_identity_of_seed(rt, seed) {
+        Some(identity) => { Ok(identity) },
+        None => { Err(sg_home_key_invalid(file, sg_s("openssl could not derive the Ed25519 public key"))) }
+    };
+}
+
+fn sg_reg_face_new(seed: Str, public_key: Str) -> SgRegFace {
+    return SgRegFace {
+        seed: seed, public_key: public_key, entries: sg_v_regentry(),
+        attached_db: -1, relay_mode: sg_s("public"), configures: 0,
+        listen_calls: 0,
+    };
+}
+
+fn sg_registry_of(rt: &SgRt, state: &SgState) -> Result<i64, SgErr> {
+    if state.registry_present { return Ok(0); };
+    let identity: SgIdentity = match sg_load_home_identity(rt) {
+        Ok(v) => { v },
+        Err(e) => { return Err(e); }
+    };
+    state.registry_present = true;
+    state.registry_identity_seed = identity.seed;
+    state.registry_identity_public = identity.public_key;
+    state.registry_entries = sg_v_regentry();
+    if state.db_token >= 0 {
+        state.registry_db_token = state.db_token;
+    };
+    state.registry_relay_mode = sg_relay_mode(state.machine_relays_present, &state.machine_relays);
+    state.registry_relay_configures = state.registry_relay_configures + 1;
+    state.registry_listen_calls = state.registry_listen_calls + 1;
+    return Ok(0);
+}
+
+fn sg_set_registry(state: &SgState, face: SgRegFace) {
+    state.registry_present = true;
+    state.registry_identity_seed = face.seed;
+    state.registry_identity_public = face.public_key;
+    state.registry_entries = face.entries;
+    state.registry_db_token = face.attached_db;
+    state.registry_relay_mode = face.relay_mode;
+    state.registry_relay_configures = face.configures;
+    state.registry_listen_calls = face.listen_calls;
+    if state.db_token >= 0 {
+        state.registry_db_token = state.db_token;
+    };
+}
+
+// --- Stage B: machine list face (Machine_link.list_json) ---
+
+fn sg_str_compare(a: Str, b: Str) -> i64 {
+    let la: i64 = sg_len(a);
+    let lb: i64 = sg_len(b);
+    let n: i64 = la;
+    if lb < n { n = lb; };
+    let i: i64 = 0;
+    while i < n {
+        let ba: i64 = sg_byte(a, i);
+        let bb: i64 = sg_byte(b, i);
+        if ba != bb {
+            if ba < bb { return -1; };
+            return 1;
+        };
+        i = i + 1;
+    }
+    if la == lb { return 0; };
+    if la < lb { return -1; };
+    return 1;
+}
+
+fn sg_refusal_mismatch(entry: &SgRegEntry) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("type"), JsonT::JString(sg_s("protocol-mismatch"))));
+    fields.push(sg_jfield(sg_s("worker"), JsonT::JNumber(sg_i64_str(entry.refused_worker))));
+    fields.push(sg_jfield(sg_s("server"), JsonT::JNumber(sg_i64_str(entry.refused_server))));
+    return JsonT::JObject(fields);
+}
+
+fn sg_refusal_json(entry: &SgRegEntry) -> JsonT {
+    if entry.refused_kind == 1 {
+        return sg_refusal_mismatch(entry);
+    };
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("type"), JsonT::JString(sg_s("protocol-error"))));
+    return JsonT::JObject(fields);
+}
+
+fn sg_conn_json(arena: &SgArena, entry: &SgRegEntry) -> JsonT {
+    if entry.describe_idx >= 0 {
+        return arena.data[entry.describe_idx];
+    };
+    let cf: Vec<JsonTField> = Vec::new();
+    cf.push(sg_jfield(sg_s("type"), JsonT::JString(sg_s("websocket"))));
+    return JsonT::JObject(cf);
+}
+
+fn sg_status_online_base(entry: &SgRegEntry) -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("type"), JsonT::JString(sg_s("online"))));
+    fields.push(sg_jfield(sg_s("os"), JsonT::JString(entry.os)));
+    fields.push(sg_jfield(sg_s("arch"), JsonT::JString(entry.arch)));
+    return fields;
+}
+
+fn sg_status_online(arena: &SgArena, entry: &SgRegEntry) -> JsonT {
+    let fields: Vec<JsonTField> = sg_status_online_base(entry);
+    match entry.version {
+        Some(v) => { fields.push(sg_jfield(sg_s("version"), JsonT::JString(v))); },
+        None => { }
+    };
+    fields.push(sg_jfield(sg_s("connection"), sg_conn_json(arena, entry)));
+    return JsonT::JObject(fields);
+}
+
+fn sg_status_refused(entry: &SgRegEntry) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("type"), JsonT::JString(sg_s("incompatible"))));
+    fields.push(sg_jfield(sg_s("reason"), sg_refusal_json(entry)));
+    return JsonT::JObject(fields);
+}
+
+fn sg_status_plain(entry: &SgRegEntry) -> JsonT {
+    let t: Str = sg_s("unpaired");
+    if entry.key_present { t = sg_s("offline"); };
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("type"), JsonT::JString(t)));
+    return JsonT::JObject(fields);
+}
+
+fn sg_status_json(arena: &SgArena, entry: &SgRegEntry) -> JsonT {
+    if entry.conn_present && entry.conn_alive {
+        return sg_status_online(arena, entry);
+    };
+    if entry.refused_kind != 0 {
+        return sg_status_refused(entry);
+    };
+    return sg_status_plain(entry);
+}
+
+fn sg_sorted_entries(entries: &Vec<SgRegEntry>) -> Vec<SgRegEntry> {
+    let out: Vec<SgRegEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len(entries) {
+        let entry: SgRegEntry = entries[i];
+        let pos: i64 = len(out) as i64;
+        let j: i64 = 0;
+        let placed: bool = false;
+        while j < len(out) && !placed {
+            if sg_str_compare(entry.name, out[j].name) < 0 {
+                pos = j;
+                placed = true;
+            };
+            j = j + 1;
+        }
+        let next: Vec<SgRegEntry> = Vec::new();
+        let k: i64 = 0;
+        while k < pos { next.push(out[k]); k = k + 1; }
+        next.push(entry);
+        while k < len(out) { next.push(out[k]); k = k + 1; }
+        out = next;
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sg_list_json(arena: &SgArena, state: &SgState) -> JsonT {
+    let sorted: Vec<SgRegEntry> = sg_sorted_entries(&state.registry_entries);
+    let items: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(sorted) {
+        let fields: Vec<JsonTField> = Vec::new();
+        fields.push(sg_jfield(sg_s("id"), JsonT::JString(sorted[i].name)));
+        fields.push(sg_jfield(sg_s("status"), sg_status_json(arena, &sorted[i])));
+        items.push(JsonT::JObject(fields));
+        i = i + 1;
+    }
+    return JsonT::JArray(items);
+}
+
+// --- Stage B: pair issue/connect ---
+
+fn sg_add_bits(bits: u64, add: f64) -> u64 {
+    let exp: u64 = (bits >> (52 as u64)) & 2047;
+    let frac: u64 = bits & 4503599627370495;
+    if exp == 2047 && frac != 0 {
+        return bits | 2251799813685248;
+    };
+    let f: f64 = f64_from_bits(bits);
+    return f64_to_bits(f + add);
+}
+
+fn sg_pair_ttl_seconds() -> i64 { return 300; }
+
+fn sg_pair_issue(rt: &SgRt, state: &SgState) -> Result<SgResponse, SgErr> {
+    let denied: Option<Str> = sg_pair_denied_message(state);
+    match denied {
+        Some(message) => { return Ok(sg_forbidden(message)); },
+        None => { }
+    };
+    if len(state.pair_codes) >= 1000 {
+        let kept: Vec<SgPairCode> = Vec::new();
+        let now: f64 = f64_from_bits(rt.now_bits);
+        let i: i64 = 0;
+        while i < len(state.pair_codes) {
+            if f64_from_bits(state.pair_codes[i].expires_bits) > now {
+                kept.push(state.pair_codes[i]);
+            };
+            i = i + 1;
+        }
+        state.pair_codes = kept;
+    };
+    let bytes: Str = match sg_random_bytes(rt, 16) {
+        Ok(b) => { b },
+        Err(e) => { return Err(e); }
+    };
+    let code: Str = sauth_base64url_encode(bytes);
+    let expires_bits: u64 = sg_add_bits(rt.now_bits, 300.0);
+    let replaced: bool = false;
+    let i: i64 = 0;
+    while i < len(state.pair_codes) && !replaced {
+        if sg_eq(state.pair_codes[i].code, code) {
+            state.pair_codes[i].expires_bits = expires_bits;
+            replaced = true;
+        };
+        i = i + 1;
+    }
+    if !replaced {
+        state.pair_codes.push(SgPairCode { code: code, expires_bits: expires_bits });
+    };
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("code"), JsonT::JString(code)));
+    fields.push(sg_jfield(sg_s("expires_in"), JsonT::JNumber(sg_i64_str(sg_pair_ttl_seconds()))));
+    let none_i: Option<i64> = None;
+    return Ok(sg_json(none_i, JsonT::JObject(fields)));
+}
+
+fn sg_contains(hay: Str, needle: Str) -> bool {
+    let lh: i64 = sg_len(hay);
+    let ln: i64 = sg_len(needle);
+    let i: i64 = 0;
+    let found: bool = false;
+    while i + ln <= lh && !found {
+        if sg_eq(sg_sub(hay, i, ln), needle) { found = true; };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn sg_pair_connect(rt: &SgRt, state: &SgState, request: &SgRequest, params: &Vec<SgPair>) -> SgResponse {
+    let denied: Option<Str> = sg_pair_denied_message(state);
+    match denied {
+        Some(message) => { return sg_forbidden(message); },
+        None => { }
+    };
+    let code: Str = match sg_assoc(params, sg_s("code")) {
+        Some(c) => { c },
+        None => { sg_s("") }
+    };
+    let accept: Str = match sg_header(request, sg_s("accept")) {
+        Some(a) => { a },
+        None => { sg_s("") }
+    };
+    if sg_contains(accept, sg_s("text/html")) {
+        let headers: Vec<SgPair> = Vec::new();
+        headers.push(sg_pair(sg_s("location"), sg_cat(sg_s("/#pair="), code)));
+        headers.push(sg_pair(sg_s("cache-control"), sg_s("no-store")));
+        return SgResponse { status: 302, headers: headers, body: sg_s("") };
+    };
+    let valid: bool = false;
+    let found: bool = false;
+    let expires_bits: u64 = 0;
+    let kept: Vec<SgPairCode> = Vec::new();
+    let i: i64 = 0;
+    while i < len(state.pair_codes) {
+        if !found && sg_eq(state.pair_codes[i].code, code) {
+            found = true;
+            expires_bits = state.pair_codes[i].expires_bits;
+        } else {
+            kept.push(state.pair_codes[i]);
+        };
+        i = i + 1;
+    }
+    if found {
+        state.pair_codes = kept;
+        valid = f64_from_bits(expires_bits) > f64_from_bits(rt.now_bits);
+    };
+    let token: Option<Str> = None;
+    if valid {
+        token = sauth_issue_session(
+            AuthConfig { password: state.auth_password, username: state.auth_username },
+            sg_now_ms(rt));
+    };
+    return match token {
+        Some(t) => {
+            let fields: Vec<JsonTField> = Vec::new();
+            fields.push(sg_jfield(sg_s("token"), JsonT::JString(t)));
+            let none_i: Option<i64> = None;
+            sg_json(none_i, JsonT::JObject(fields))
+        },
+        None => { sg_unauthorized(sg_s("Pairing link expired or already used")) }
+    };
+}
+
+// --- Stage B: machine helpers ---
+
+fn sg_valid_machine_name(name: Str) -> bool {
+    let n: i64 = sg_len(name);
+    if n < 2 { return false; };
+    if n > 63 { return false; };
+    if sg_eq(name, sg_s("local")) { return false; };
+    let first: i64 = sg_byte(name, 0);
+    if first < 97 || first > 122 { return false; };
+    let i: i64 = 0;
+    let ok: bool = true;
+    while i < n && ok {
+        let c: i64 = sg_byte(name, i);
+        if !((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45) {
+            ok = false;
+        };
+        i = i + 1;
+    }
+    return ok;
+}
+
+fn sg_machine_disabled() -> SgResponse {
+    return sg_forbidden(sg_s("Machines are disabled; enable experimental.machines"));
+}
+
+fn sg_machine_not_found(name: Str) -> SgResponse {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("machine"), JsonT::JString(name)));
+    let name_json: JsonT = JsonT::JString(name);
+    let message: Str = sg_cat3(
+        sg_s("No machine named "), jsonm_to_string(&name_json), sg_s("."));
+    return sg_error(sg_s("MachineNotFoundError"), fields, message);
+}
+
+fn sg_machine_info(machine: &SgMachine) -> JsonT {
+    let t: Str = sg_s("unpaired");
+    if machine.online { t = sg_s("online"); } else if machine.paired { t = sg_s("offline"); };
+    let status_fields: Vec<JsonTField> = Vec::new();
+    status_fields.push(sg_jfield(sg_s("type"), JsonT::JString(t)));
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("id"), JsonT::JString(machine.name)));
+    fields.push(sg_jfield(sg_s("status"), JsonT::JObject(status_fields)));
+    return JsonT::JObject(fields);
+}
+
+fn sg_machine_list(rt: &SgRt, arena: &SgArena, state: &SgState) -> Result<SgResponse, SgErr> {
+    if !state.machines_enabled {
+        return Ok(sg_machine_disabled());
+    };
+    match sg_registry_of(rt, state) {
+        Ok(_) => { },
+        Err(e) => { return Err(e); }
+    };
+    let none_i: Option<i64> = None;
+    return Ok(sg_data(none_i, sg_list_json(arena, state)));
+}
+
+fn sg_invite_ttl_ms() -> i64 { return 5 * 60 * 1000; }

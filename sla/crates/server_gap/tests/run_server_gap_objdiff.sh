@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# server_gap Stage A object-mode differential. The oracle compiles
-# the verbatim Stage A slice of lib/server_gap.ml (oracle_src:
+# server_gap Stages A+B object-mode differential. The oracle compiles
+# the verbatim Stage A+B slice of lib/server_gap.ml (oracle_src:
 # json/protocol verbatim, http_server request/response/header/
 # query_param/percent_decode/trim/json_response verbatim, server9
 # guard/follow verbatim, permission wildcard verbatim, faces for
@@ -32,14 +32,14 @@ t0=$(date +%s)
 step() { echo "[$(date +%T)] $1 (elapsed $(( $(date +%s) - t0 ))s)"; }
 
 step "build oracle"
-for f in json server_auth sqlite_store machine_link machine_iroh pty shell_registry mcp oauth_exec push_sender server9 server_media http_server protocol permission server_gap; do
+for f in json provider_bedrock server_auth sqlite_store machine_link machine_iroh global_paths pty shell_registry mcp oauth_exec push_sender server9 server_media http_server protocol permission server_gap; do
   cp "$CRATE/tests/oracle_src/$f.ml" "$WORK/"
 done
 cp "$CRATE/tests/oracle_server_gap.ml" "$WORK/"
 timeout 300 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" \
   unix.cma threads.cma \
-  "$WORK/json.ml" "$WORK/server_auth.ml" "$WORK/sqlite_store.ml" "$WORK/machine_link.ml" \
-  "$WORK/machine_iroh.ml" "$WORK/pty.ml" "$WORK/shell_registry.ml" "$WORK/mcp.ml" \
+  "$WORK/json.ml" "$WORK/provider_bedrock.ml" "$WORK/server_auth.ml" "$WORK/sqlite_store.ml" "$WORK/machine_link.ml" \
+  "$WORK/machine_iroh.ml" "$WORK/global_paths.ml" "$WORK/pty.ml" "$WORK/shell_registry.ml" "$WORK/mcp.ml" \
   "$WORK/oauth_exec.ml" "$WORK/push_sender.ml" "$WORK/server9.ml" "$WORK/server_media.ml" \
   "$WORK/http_server.ml" "$WORK/protocol.ml" "$WORK/permission.ml" \
   "$WORK/server_gap.ml" "$WORK/oracle_server_gap.ml" > "$EVIDENCE/server_gap_oracle_build.log" 2>&1 \
@@ -86,9 +86,9 @@ step "native run"
 step "sla lines: $(wc -l < "$EVIDENCE/server_gap_sla.txt")"
 
 if diff -u "$EVIDENCE/server_gap_ocaml.txt" "$EVIDENCE/server_gap_sla.txt" > "$EVIDENCE/server_gap_diff.txt"; then
-  echo "PASS server_gap Stage A object-mode differential: $(wc -l < "$EVIDENCE/server_gap_ocaml.txt") lines, 0 diff" | tee "$EVIDENCE/server_gap_verdict.txt"
+  echo "PASS server_gap Stages A+B object-mode differential: $(wc -l < "$EVIDENCE/server_gap_ocaml.txt") lines, 0 diff" | tee "$EVIDENCE/server_gap_verdict.txt"
 else
-  echo "FAIL server_gap Stage A object-mode differential" | tee "$EVIDENCE/server_gap_verdict.txt"
+  echo "FAIL server_gap Stages A+B object-mode differential" | tee "$EVIDENCE/server_gap_verdict.txt"
   head -80 "$EVIDENCE/server_gap_diff.txt"
   exit 1
 fi

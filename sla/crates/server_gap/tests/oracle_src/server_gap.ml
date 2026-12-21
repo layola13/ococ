@@ -1,5 +1,6 @@
-(* Oracle slice for server_gap Stage A: verbatim Stage A
-   definitions from lib/server_gap.ml (state skeleton,
+(* Oracle slice for server_gap Stages A+B: verbatim Stage A/B
+   definitions from lib/server_gap.ml (state skeleton, event
+   log, lazy registries, home identity, pair/machine family,
    make_state/configure/attach_db, envelopes/errors,
    parse_body/string_field, policy helpers) with three
    documented seams replacing nondeterministic sources:
@@ -9,7 +10,8 @@
      zero-pad, as /dev/urandom never short-reads to 0);
    - Unix.gettimeofday reads scripted_now (float seconds)
      and Unix.getpid reads scripted_pid;
-   - Random.int pops scripted_rand_ints.
+   - Random.int pops scripted_rand_ints;
+   - the home-key file is scripted refs (see load_home_identity).
    Everything else is byte-for-byte the lib text. *)
 
 let scripted_urandom = ref "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f"
@@ -269,6 +271,78 @@ and automation_watch_update =
       truncated : bool;
     }
 
+let record_event state type_ data =
+  state.events <- state.events @ [ (type_, data, None) ]
+
+(* Bus publish with a caller-chosen event id (session.ts shell:
+   the started event id is the shell message id with msg_ swapped
+   to evt_, so the projector fold and clients agree on the
+   message identity). *)
+let record_event_id state ~id type_ data =
+  state.events <- state.events @ [ (type_, data, Some id) ]
+
+let drain_events state =
+  let events = state.events in
+  state.events <- [];
+  List.map (fun (type_, data, _) -> (type_, data)) events
+
+let drain_events_with_id state =
+  let events = state.events in
+  state.events <- [];
+  events
+
+let pty_registry state =
+  match state.pty with
+  | Some registry -> registry
+  | None ->
+      let registry =
+        Pty.make_registry ~on_event:(record_event state)
+          ~directory:state.directory ()
+      in
+      state.pty <- Some registry;
+      registry
+
+let persistent_registry state =
+  match state.persistent_pty with
+  | Some registry -> registry
+  | None ->
+      let registry =
+        Pty.Persistent.make ~on_event:(record_event state)
+          ~root:
+            (Filename.concat (Global_paths.current ()).Global_paths.state
+               "pty")
+          ?handoff:state.pty_handoff ()
+      in
+      state.persistent_pty <- Some registry;
+      registry
+
+let shell_registry state =
+  match state.shell with
+  | Some registry -> registry
+  | None ->
+      let output_dir =
+        Filename.concat
+          (Filename.concat (Global_paths.current ()).data
+             Shell_registry.directory_name)
+          (if state.project_id = "" then "global" else state.project_id)
+      in
+      let registry =
+        Shell_registry.make ~on_event:(record_event state) ~output_dir
+          ~directory:state.directory ()
+      in
+      state.shell <- Some registry;
+      registry
+
+let poll_registries state =
+  (match state.pty with Some registry -> Pty.poll registry | None -> ());
+  (match state.persistent_pty with
+   | Some registry -> Pty.Persistent.poll registry
+   | None -> ());
+  match state.shell with
+  | Some registry -> Shell_registry.poll registry
+  | None -> ()
+
+
 let make_state ?(password = None) ?(machines_enabled = false)
     ?pair_denied ?(directory = Sys.getcwd ()) ?(project_id = "") () =
   {
@@ -517,6 +591,77 @@ let random_bytes count =
   scripted_urandom_pos := !scripted_urandom_pos + count;
   Bytes.to_string bytes
 
+(* Home identity (machine/identity.ts): raw 32-byte seed at
+   <data>/machine/home-key, created owner-only, never replaced.
+   Stage B seam: the home-key file is scripted refs
+   (home_key_exists/home_key_contents; creation records
+   home_key_written, home_key_create_fail raises the O_EXCL
+   Unix_error). Everything else mirrors the lib text. *)
+
+let home_key_exists = ref false
+let home_key_contents = ref ""
+let home_key_written : string option ref = ref None
+let home_key_create_fail = ref false
+
+let load_home_identity () =
+  let paths = Global_paths.current () in
+  let dir = Filename.concat paths.Global_paths.data "machine" in
+  let file = Filename.concat dir "home-key" in
+  let invalid reason =
+    failwith
+      (Printf.sprintf
+         "Cannot use the home key at %s: %s. Every paired machine trusts \
+          this key, so it is never replaced."
+         file reason)
+  in
+  let seed =
+    if !home_key_exists then begin
+      let contents = !home_key_contents in
+      if String.length contents <> 32 then
+        invalid
+          (Printf.sprintf "expected 32 bytes, found %d"
+             (String.length contents));
+      contents
+    end
+    else begin
+      Global_paths.mkdir_p dir;
+      let seed = random_bytes 32 in
+      if !home_key_create_fail then
+        raise (Unix.Unix_error (Unix.EEXIST, "open", file));
+      home_key_written := Some seed;
+      seed
+    end
+  in
+  match Machine_link.identity_of_seed seed with
+  | Some identity -> identity
+  | None -> invalid "openssl could not derive the Ed25519 public key"
+
+let registry_of state =
+  match state.registry with
+  | Some registry -> registry
+  | None ->
+      let registry = Machine_link.make_registry (load_home_identity ()) in
+      (match state.db with
+       | Some db -> Machine_link.attach_db registry db
+       | None -> ());
+      (* handlers/machine.ts: Iroh.listen(enabled, {relays}) records
+         the relay mode on the registry; without a binding the home
+         logs once and links keep coming over WebSockets only. *)
+      Machine_link.configure_relays registry
+        (Machine_iroh.relay_mode_of ~offline:false state.machine_relays);
+      ignore
+        (Machine_iroh.listen registry ~admit:(fun _ -> true)
+           ~relays:state.machine_relays ());
+      state.registry <- Some registry;
+      registry
+
+let set_registry state registry =
+  (match state.db with
+   | Some db -> Machine_link.attach_db registry db
+   | None -> ());
+  state.registry <- Some registry
+
+
 let policy_statement state action resource =
   List.find_map
     (fun policy ->
@@ -549,3 +694,112 @@ let pair_denied_message state =
 (* --- server.pair / server.connect (pairing.ts: 16 random bytes
    base64url, 5 minute TTL, single use, capacity 1000) --- *)
 
+let pair_ttl_seconds = 300
+
+let pair_issue state =
+  match pair_denied_message state with
+  | Some message -> forbidden message
+  | None ->
+      if Hashtbl.length state.pair_codes >= 1000 then
+        (* Cache capacity: oldest entries expire first in the
+           original; drop expired, then refuse like a full cache. *)
+        Hashtbl.filter_map_inplace
+          (fun _ expires ->
+            if expires > now_seconds () then Some expires else None)
+          state.pair_codes;
+      let code =
+        Server_auth.base64url_encode (random_bytes 16)
+      in
+      Hashtbl.replace state.pair_codes code
+        (now_seconds () +. float_of_int pair_ttl_seconds);
+      json
+        (Json.Object
+           [
+             ("code", Json.String code);
+             ("expires_in", Json.Number (string_of_int pair_ttl_seconds));
+           ])
+
+let pair_connect state request params =
+  match pair_denied_message state with
+  | Some message -> forbidden message
+  | None -> (
+      let code = Option.value (List.assoc_opt "code" params) ~default:"" in
+      let accept =
+        Option.value (Http_server.header request "accept") ~default:""
+      in
+      let contains hay needle =
+        let lh = String.length hay and ln = String.length needle in
+        let rec go i =
+          i + ln <= lh && (String.sub hay i ln = needle || go (i + 1))
+        in
+        go 0
+      in
+      (* handlers/server.ts: browser navigations redirect to the web
+         app with the code in the fragment, without consuming it or
+         setting a cookie; JSON redemption consumes it once. *)
+      if contains accept "text/html" then
+        {
+          Http_server.status = 302;
+          headers =
+            [
+              ("location", "/#pair=" ^ code);
+              ("cache-control", "no-store");
+            ];
+          body = "";
+        }
+      else
+        let valid =
+          match Hashtbl.find_opt state.pair_codes code with
+          | Some expires ->
+              Hashtbl.remove state.pair_codes code;
+              expires > now_seconds ()
+          | None -> false
+        in
+        let token =
+          if valid then
+            Server_auth.issue_session state.auth ~now_ms:(now_ms ())
+          else None
+        in
+        match token with
+        | Some token -> json (Json.Object [ ("token", Json.String token) ])
+        | None -> unauthorized "Pairing link expired or already used")
+
+(* --- experimental.machine.* (handlers/machine.ts) --- *)
+
+let valid_machine_name name =
+  let len = String.length name in
+  len >= 2 && len <= 63 && name <> "local"
+  && name.[0] >= 'a' && name.[0] <= 'z'
+  && String.for_all
+       (fun c ->
+         (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c = '-')
+       name
+
+let machine_disabled () =
+  forbidden "Machines are disabled; enable experimental.machines"
+
+let machine_not_found name =
+  error "MachineNotFoundError"
+    [ ("machine", Json.String name) ]
+    (Printf.sprintf "No machine named %s." (Json.to_string (Json.String name)))
+
+let machine_info (machine : machine) =
+  Json.Object
+    [
+      ("id", Json.String machine.name);
+      ( "status",
+        Json.Object
+          [
+            ( "type",
+              Json.String
+                (if machine.online then "online"
+                 else if machine.paired then "offline"
+                 else "unpaired") );
+          ] );
+    ]
+
+let machine_list state =
+  if not state.machines_enabled then machine_disabled ()
+  else data (Machine_link.list_json (registry_of state))
+
+let invite_ttl_ms = 5 * 60 * 1000

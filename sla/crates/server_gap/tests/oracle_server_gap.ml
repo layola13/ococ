@@ -212,6 +212,14 @@ let fresh () =
   reset_counters ();
   install_hook ();
   skill_id := -1;
+  home_key_exists := false;
+  home_key_contents := "";
+  home_key_written := None;
+  home_key_create_fail := false;
+  Machine_link.derive_ok := true;
+  Global_paths.scripted_data := "/gp/data";
+  Global_paths.scripted_state := "/gp/state";
+  Global_paths.mkdir_record := [];
   let st = default_state in
   st.auth <- { Server_auth.password = None; username = "opencode" };
   st.machines_enabled <- false;
@@ -883,6 +891,447 @@ let s9 () =
   line ("S9.21 qry=" ^ os_ (Http_server.query_param rq2 "k"));
   line ("S9.22 qry=" ^ os_ (Http_server.query_param rq2 "K"))
 
+(* --- Stage B sections --- *)
+
+let exn_str f =
+  try f ()
+  with
+  | Failure m -> "Failure " ^ esc m
+  | Sys_error m -> "Sys_error " ^ esc m
+  | End_of_file -> "End_of_file"
+  | Invalid_argument m -> "Invalid_argument " ^ esc m
+  | Unix.Unix_error (e, fn, arg) ->
+      Printf.sprintf "unix_error %s %s %s"
+        (match e with Unix.EEXIST -> "EEXIST" | _ -> "OTHER")
+        fn (esc arg)
+
+let evs_line label evs =
+  line (Printf.sprintf "%s n=%d" label (List.length evs));
+  List.iteri
+    (fun i (t, d, id) ->
+      line
+        (Printf.sprintf "%s ev%d type=%s data=%s id=%s" label i (esc t)
+           (jshow d) (os_ id)))
+    evs
+
+let s10 () =
+  fresh ();
+  let st = default_state in
+  evs_line "S10.1" (drain_events_with_id st);
+  record_event st "a.b" (Json.Object [ ("x", Json.Number "1") ]);
+  record_event st "c" (Json.String "hi");
+  record_event st "dup" (Json.Object [ ("k", Json.Number "1"); ("k", Json.Number "2") ]);
+  line (Printf.sprintf "S10.2 events=%d" (List.length st.events));
+  evs_line "S10.3"
+    (List.map (fun (t, d) -> (t, d, None)) (drain_events st));
+  evs_line "S10.4" (drain_events_with_id st);
+  record_event_id st ~id:"evt_1" "shell.started" (Json.Object []);
+  record_event st "plain" Json.Null;
+  record_event_id st ~id:"" "empty.id" (Json.Bool true);
+  evs_line "S10.5" (drain_events_with_id st);
+  for i = 0 to 49 do
+    record_event st ("n" ^ string_of_int i) (Json.Number (string_of_int (i * 7)))
+  done;
+  let evs = drain_events_with_id st in
+  let checksum =
+    List.fold_left
+      (fun acc (t, d, _) -> acc + String.length t + String.length (Json.to_string d))
+      0 evs
+  in
+  line
+    (Printf.sprintf "S10.6 n=%d sum=%d first=%s last=%s" (List.length evs)
+       checksum
+       (match evs with (t, _, _) :: _ -> esc t | [] -> "-")
+       (match List.rev evs with (t, _, _) :: _ -> esc t | [] -> "-"));
+  record_event st "after" (Json.Array [ Json.Number "1"; Json.String "z" ]);
+  evs_line "S10.7" (drain_events_with_id st)
+
+let regs_line label (st : state) =
+  let pty =
+    match st.pty with
+    | None -> "-"
+    | Some r -> Printf.sprintf "polls=%d dir=%s scripted=%d" r.Pty.polls (esc r.Pty.directory) (List.length !(r.Pty.scripted))
+  in
+  let ppt =
+    match st.persistent_pty with
+    | None -> "-"
+    | Some r ->
+        Printf.sprintf "polls=%d root=%s handoff=%s scripted=%d" r.Pty.Persistent.polls
+          (esc r.Pty.Persistent.root) (oj r.Pty.Persistent.handoff)
+          (List.length !(r.Pty.Persistent.scripted))
+  in
+  let shell =
+    match st.shell with
+    | None -> "-"
+    | Some r ->
+        Printf.sprintf "polls=%d out=%s dir=%s scripted=%d" r.Shell_registry.polls
+          (esc r.Shell_registry.output_dir) (esc r.Shell_registry.directory)
+          (List.length !(r.Shell_registry.scripted))
+  in
+  line (Printf.sprintf "%s pty=[%s] ppt=[%s] shell=[%s] events=%d" label pty ppt shell (List.length st.events))
+
+let s11 () =
+  fresh ();
+  let st = default_state in
+  poll_registries st;
+  regs_line "S11.1" st;
+  let r1 = pty_registry st in
+  regs_line "S11.2" st;
+  r1.Pty.scripted := [ ("pty.open", Json.Object [ ("id", Json.String "p1") ]) ];
+  let r2 = pty_registry st in
+  line (Printf.sprintf "S11.3 same_scripted=%d" (List.length !(r2.Pty.scripted)));
+  poll_registries st;
+  regs_line "S11.4" st;
+  evs_line "S11.5" (drain_events_with_id st);
+  r1.Pty.scripted := [ ("pty.data", Json.String "x"); ("pty.exit", Json.Number "0") ];
+  poll_registries st;
+  poll_registries st;
+  regs_line "S11.6" st;
+  evs_line "S11.7" (drain_events_with_id st);
+  fresh ();
+  st.pty_handoff <- Some (Json.Object [ ("v", Json.Number "3") ]);
+  ignore (persistent_registry st);
+  regs_line "S11.8" st;
+  (match st.persistent_pty with
+   | Some r -> r.Pty.Persistent.scripted := [ ("ppt.up", Json.Null) ]
+   | None -> ());
+  poll_registries st;
+  evs_line "S11.9" (drain_events_with_id st);
+  fresh ();
+  Global_paths.scripted_state := "/gp/state/";
+  ignore (persistent_registry st);
+  regs_line "S11.10" st;
+  fresh ();
+  ignore (shell_registry st);
+  regs_line "S11.11" st;
+  fresh ();
+  st.project_id <- "proj1";
+  ignore (shell_registry st);
+  regs_line "S11.12" st;
+  fresh ();
+  Global_paths.scripted_data := "/gp/data/";
+  st.project_id <- "p2";
+  let sh = shell_registry st in
+  sh.Shell_registry.scripted := [ ("shell.done", Json.Bool false) ];
+  ignore (pty_registry st);
+  ignore (persistent_registry st);
+  (match st.pty with Some r -> r.Pty.scripted := [ ("pty.e", Json.Number "1") ] | None -> ());
+  (match st.persistent_pty with
+   | Some r -> r.Pty.Persistent.scripted := [ ("ppt.e", Json.Number "2") ]
+   | None -> ());
+  poll_registries st;
+  regs_line "S11.13" st;
+  evs_line "S11.14" (drain_events_with_id st)
+
+let ident_line label =
+  line
+    (label ^ " "
+    ^ exn_str (fun () ->
+          let id = load_home_identity () in
+          Printf.sprintf "seed=%s pub=%s mkdir=[%s] written=%s"
+            (hex id.Machine_link.seed) (hex id.Machine_link.public_key)
+            (String.concat ";" (List.map esc !Global_paths.mkdir_record))
+            (match !home_key_written with None -> "-" | Some w -> hex w)))
+
+let reg_line label (st : state) =
+  match st.registry with
+  | None -> line (label ^ " registry=-")
+  | Some r ->
+      line
+        (Printf.sprintf
+           "%s registry db=%d mode=%s conf=%d listen=%d seed=%s pub=%s entries=%d"
+           label r.Machine_link.attached_db
+           (match r.Machine_link.relay_mode with
+            | Machine_link.Custom_relays -> "custom"
+            | Machine_link.Public_relays -> "public")
+           r.Machine_link.relay_configures r.Machine_link.listen_calls
+           (hex r.Machine_link.identity.Machine_link.seed)
+           (hex r.Machine_link.identity.Machine_link.public_key)
+           (List.length r.Machine_link.entries))
+
+let s12 () =
+  fresh ();
+  home_key_exists := true;
+  home_key_contents := range_bytes 100 32;
+  ident_line "S12.1";
+  fresh ();
+  home_key_exists := true;
+  home_key_contents := range_bytes 100 31;
+  ident_line "S12.2";
+  fresh ();
+  home_key_exists := true;
+  home_key_contents := range_bytes 100 33;
+  ident_line "S12.3";
+  fresh ();
+  home_key_exists := true;
+  home_key_contents := "";
+  ident_line "S12.4";
+  fresh ();
+  set_stream (range_bytes 200 40) false;
+  ident_line "S12.5";
+  home_key_exists := true;
+  home_key_contents := (match !home_key_written with Some w -> w | None -> "");
+  ident_line "S12.6";
+  fresh ();
+  home_key_exists := true;
+  home_key_contents := range_bytes 100 32;
+  Machine_link.derive_ok := false;
+  ident_line "S12.7";
+  fresh ();
+  set_stream (range_bytes 0 16) true;
+  ident_line "S12.8";
+  fresh ();
+  set_stream (range_bytes 0 10) false;
+  ident_line "S12.9";
+  fresh ();
+  set_stream (range_bytes 0 40) false;
+  home_key_create_fail := true;
+  ident_line "S12.10";
+  fresh ();
+  Global_paths.scripted_data := "/gp/data/";
+  home_key_exists := true;
+  home_key_contents := "short";
+  ident_line "S12.11";
+  fresh ();
+  home_key_exists := true;
+  home_key_contents := range_bytes 100 32;
+  line ("S12.12 " ^ exn_str (fun () -> ignore (registry_of default_state); "ok"));
+  reg_line "S12.13" default_state;
+  ignore (registry_of default_state);
+  reg_line "S12.14" default_state;
+  fresh ();
+  home_key_exists := true;
+  home_key_contents := range_bytes 100 32;
+  attach_db default_state { Sqlite_store.token = 7 };
+  ignore (registry_of default_state);
+  reg_line "S12.15" default_state;
+  fresh ();
+  home_key_exists := true;
+  home_key_contents := range_bytes 100 32;
+  default_state.machine_relays <- Some [ "r1" ];
+  ignore (registry_of default_state);
+  reg_line "S12.16" default_state;
+  fresh ();
+  home_key_exists := true;
+  home_key_contents := range_bytes 100 32;
+  default_state.machine_relays <- Some [];
+  ignore (registry_of default_state);
+  reg_line "S12.17" default_state;
+  fresh ();
+  let face_id =
+    match Machine_link.identity_of_seed (range_bytes 50 32) with
+    | Some id -> id
+    | None -> assert false
+  in
+  let face_reg = Machine_link.make_registry face_id in
+  face_reg.Machine_link.entries <-
+    [ { Machine_link.name = "solo"; key = Some "k"; connection = None; refused = None } ];
+  set_registry default_state face_reg;
+  reg_line "S12.18" default_state;
+  ignore (registry_of default_state);
+  reg_line "S12.19" default_state;
+  fresh ();
+  attach_db default_state { Sqlite_store.token = 9 };
+  let face_reg2 = Machine_link.make_registry face_id in
+  set_registry default_state face_reg2;
+  reg_line "S12.20" default_state;
+  fresh ();
+  home_key_exists := true;
+  home_key_contents := "tiny";
+  line ("S12.21 " ^ exn_str (fun () -> ignore (registry_of default_state); "ok"));
+  reg_line "S12.22" default_state
+
+let pair_codes_line label (st : state) codes =
+  let parts =
+    List.map
+      (fun c ->
+        Printf.sprintf "%s=%s" (esc c)
+          (match Hashtbl.find_opt st.pair_codes c with
+           | None -> "-"
+           | Some e -> Printf.sprintf "%Lu" (Int64.bits_of_float e)))
+      codes
+  in
+  line
+    (Printf.sprintf "%s codes=%d [%s]" label (Hashtbl.length st.pair_codes)
+       (String.concat ";" parts))
+
+let pair_req accept =
+  req_qh [] (match accept with None -> [] | Some a -> [ ("accept", a) ])
+
+let s13 () =
+  fresh ();
+  let st = default_state in
+  st.pair_denied <- Some "nope";
+  resp_line "S13.1" (pair_issue st);
+  resp_line "S13.2" (pair_connect st (pair_req (Some "text/html")) [ ("code", "x") ]);
+  fresh ();
+  st.policies <-
+    [
+      Json.Object
+        [
+          ("action", Json.String "experimental.server.pair");
+          ("resource", Json.String "*");
+          ("effect", Json.String "deny");
+          ("message", Json.String "blocked");
+        ];
+    ];
+  resp_line "S13.3" (pair_issue st);
+  fresh ();
+  st.auth <- { Server_auth.password = Some "pw"; username = "opencode" };
+  set_stream (range_bytes 0 64) false;
+  let r = pair_issue st in
+  resp_line "S13.4" r;
+  let code = Server_auth.base64url_encode (range_bytes 0 16) in
+  pair_codes_line "S13.5" st [ code ];
+  resp_line "S13.6" (pair_connect st (pair_req (Some "text/html,application/xhtml+xml")) [ ("code", code) ]);
+  pair_codes_line "S13.7" st [ code ];
+  resp_line "S13.8" (pair_connect st (pair_req (Some "application/json")) [ ("code", code) ]);
+  pair_codes_line "S13.9" st [ code ];
+  resp_line "S13.10" (pair_connect st (pair_req (Some "application/json")) [ ("code", code) ]);
+  resp_line "S13.11" (pair_connect st (pair_req None) [ ("code", "unknown") ]);
+  resp_line "S13.12" (pair_connect st (pair_req None) []);
+  set_stream (range_bytes 16 32) false;
+  ignore (pair_issue st);
+  let code2 = Server_auth.base64url_encode (range_bytes 16 16) in
+  resp_line "S13.13" (pair_connect st (pair_req None) [ ("code", "bad"); ("code", code2) ]);
+  pair_codes_line "S13.14" st [ code2 ];
+  resp_line "S13.15" (pair_connect st (pair_req None) [ ("code", code2) ]);
+  fresh ();
+  st.auth <- { Server_auth.password = Some "pw"; username = "opencode" };
+  set_stream (range_bytes 0 64) false;
+  ignore (pair_issue st);
+  let code3 = Server_auth.base64url_encode (range_bytes 0 16) in
+  set_now_bits (Int64.bits_of_float (1700000000.5 +. 301.));
+  resp_line "S13.16" (pair_connect st (pair_req None) [ ("code", code3) ]);
+  pair_codes_line "S13.17" st [ code3 ];
+  fresh ();
+  st.auth <- { Server_auth.password = Some "pw"; username = "opencode" };
+  set_stream (range_bytes 0 64) false;
+  ignore (pair_issue st);
+  set_now_bits (Int64.bits_of_float (1700000000.5 +. 300.));
+  resp_line "S13.18" (pair_connect st (pair_req None) [ ("code", code3) ]);
+  fresh ();
+  st.auth <- { Server_auth.password = Some "pw"; username = "opencode" };
+  set_stream (range_bytes 0 64) false;
+  ignore (pair_issue st);
+  set_now_bits (Int64.bits_of_float (1700000000.5 +. 299.5));
+  resp_line "S13.19" (pair_connect st (pair_req None) [ ("code", code3) ]);
+  fresh ();
+  set_stream (range_bytes 0 64) false;
+  ignore (pair_issue st);
+  resp_line "S13.20" (pair_connect st (pair_req None) [ ("code", code3) ]);
+  pair_codes_line "S13.21" st [ code3 ];
+  fresh ();
+  st.auth <- { Server_auth.password = Some ""; username = "opencode" };
+  set_stream (range_bytes 0 64) false;
+  ignore (pair_issue st);
+  resp_line "S13.22" (pair_connect st (pair_req None) [ ("code", code3) ]);
+  fresh ();
+  st.auth <- { Server_auth.password = Some "pw"; username = "opencode" };
+  set_stream (range_bytes 0 64) false;
+  ignore (pair_issue st);
+  resp_line "S13.23" (pair_connect st (pair_req (Some "x text/html y")) [ ("code", "a b&c") ]);
+  resp_line "S13.24" (pair_connect st (pair_req (Some "TEXT/HTML")) [ ("code", code3) ]);
+  fresh ();
+  st.auth <- { Server_auth.password = Some "pw"; username = "opencode" };
+  for i = 0 to 999 do
+    Hashtbl.replace st.pair_codes ("c" ^ string_of_int i)
+      (if i < 400 then 1700000000.5 -. 10. else 1700000000.5 +. 1000.)
+  done;
+  set_stream (range_bytes 0 64) false;
+  resp_line "S13.25" (pair_issue st);
+  pair_codes_line "S13.26" st [ "c0"; "c399"; "c400"; "c999" ];
+  resp_line "S13.27" (pair_connect st (pair_req None) [ ("code", "c0") ]);
+  resp_line "S13.28" (pair_connect st (pair_req None) [ ("code", "c999") ]);
+  fresh ();
+  st.auth <- { Server_auth.password = Some "pw"; username = "opencode" };
+  for i = 0 to 998 do
+    Hashtbl.replace st.pair_codes ("c" ^ string_of_int i) (1700000000.5 -. 10.)
+  done;
+  set_stream (range_bytes 0 64) false;
+  ignore (pair_issue st);
+  pair_codes_line "S13.29" st [ "c0" ];
+  fresh ();
+  set_stream (range_bytes 0 64) false;
+  ignore (pair_issue st);
+  set_now_bits (Int64.bits_of_float (1700000000.5 +. 10.));
+  set_stream (range_bytes 0 64) false;
+  ignore (pair_issue st);
+  pair_codes_line "S13.30" st [ code3 ];
+  fresh ();
+  set_stream (range_bytes 0 16) true;
+  line ("S13.31 " ^ exn_str (fun () -> ignore (pair_issue st); "ok"));
+  fresh ();
+  set_stream (range_bytes 0 8) false;
+  line ("S13.32 " ^ exn_str (fun () -> ignore (pair_issue st); "ok"));
+  line (Printf.sprintf "S13.33 ttl=%d" pair_ttl_seconds)
+
+let s14 () =
+  let names =
+    [
+      ""; "a"; "ab"; "a1"; "1a"; "-a"; "a-"; "a-b"; "a_b"; "local"; "Local";
+      "loca"; "locals"; "aB"; "AB"; "z"; "zz"; String.make 63 'a';
+      String.make 64 'a'; "a" ^ String.make 62 'b'; "a" ^ String.make 63 'b';
+      "a b"; "a.b"; "a/b"; "\xc3\xa9x"; "a\x7f";
+    ]
+  in
+  List.iteri
+    (fun i n ->
+      line (Printf.sprintf "S14.1.%d name=%s valid=%s" i (esc n) (b2s (valid_machine_name n))))
+    names;
+  resp_line "S14.2" (machine_disabled ());
+  resp_line "S14.3" (machine_not_found "web-1");
+  resp_line "S14.4" (machine_not_found "a\"b");
+  resp_line "S14.5" (machine_not_found "a\\b");
+  resp_line "S14.6" (machine_not_found "a\nb");
+  resp_line "S14.7" (machine_not_found "\xc3\xa9x");
+  resp_line "S14.8" (machine_not_found "");
+  let infos =
+    [
+      { name = "m1"; paired = true; online = true };
+      { name = "m2"; paired = true; online = false };
+      { name = "m3"; paired = false; online = false };
+      { name = "m4"; paired = false; online = true };
+    ]
+  in
+  List.iteri
+    (fun i m -> line (Printf.sprintf "S14.9.%d info=%s" i (jshow (machine_info m))))
+    infos;
+  fresh ();
+  resp_line "S14.10" (machine_list default_state);
+  fresh ();
+  default_state.machines_enabled <- true;
+  home_key_exists := true;
+  home_key_contents := range_bytes 100 32;
+  resp_line "S14.11" (machine_list default_state);
+  let reg = registry_of default_state in
+  let entry name key connection refused : Machine_link.entry =
+    { Machine_link.name; key; connection; refused }
+  in
+  let conn alive os arch version describe : Machine_link.connection =
+    { Machine_link.alive; hello = { Machine_link.os; arch; version }; describe }
+  in
+  reg.Machine_link.entries <-
+    [
+      entry "zeta" None None None;
+      entry "alpha" (Some "k")
+        (Some (conn true "linux" "x64" (Some "1.2") (Some (Json.Object [ ("type", Json.String "iroh"); ("rtt", Json.Number "5") ]))))
+        None;
+      entry "mid" (Some "k") (Some (conn true "darwin" "arm64" None None)) None;
+      entry "beta" (Some "k") (Some (conn false "linux" "x64" None None))
+        (Some (Machine_link.Protocol_mismatch { worker = 3; server = 5 }));
+      entry "gamma" None None (Some Machine_link.Protocol_error);
+      entry "delta" (Some "k") None None;
+      entry "eps" (Some "k") (Some (conn true "win" "x64" (Some "2") None))
+        (Some Machine_link.Protocol_error);
+      entry "a-1" None None None;
+      entry "a1" None None None;
+      entry "aa" None None None;
+      entry "a" None None None;
+    ];
+  resp_line "S14.12" (machine_list default_state);
+  line (Printf.sprintf "S14.13 invite_ttl=%d" invite_ttl_ms)
+
 let () =
   s1 ();
   s2 ();
@@ -897,4 +1346,9 @@ let () =
   s7b ();
   s8 ();
   s8b ();
-  s9 ()
+  s9 ();
+  s10 ();
+  s11 ();
+  s12 ();
+  s13 ();
+  s14 ()

@@ -1,10 +1,45 @@
-(* Face for Pty: Ticket store shape and make verbatim from
-   lib/pty.ml; registry types are Stage B faces. *)
+(* Face for Pty (Stage B): Ticket store shape and make verbatim
+   from lib/pty.ml; registries record creation parameters and
+   poll counts, and poll flushes scripted events through the
+   stored on_event (the record_event wiring under test). *)
 
-type registry = { mutable polls : int }
+type registry = {
+  mutable polls : int;
+  directory : string;
+  on_event : string -> Json.t -> unit;
+  scripted : (string * Json.t) list ref;
+}
+
+let make_registry ?(on_event = fun _ _ -> ()) ~directory () =
+  { polls = 0; directory; on_event; scripted = ref [] }
+
+let poll registry =
+  registry.polls <- registry.polls + 1;
+  List.iter (fun (type_, data) -> registry.on_event type_ data) !(registry.scripted);
+  registry.scripted := []
 
 module Persistent = struct
-  type registry = { mutable polls : int }
+  type registry = {
+    mutable polls : int;
+    root : string;
+    handoff : Json.t option;
+    on_event : string -> Json.t -> unit;
+    scripted : (string * Json.t) list ref;
+  }
+
+  let make ?(on_event = fun _ _ -> ()) ?root ?handoff () =
+    {
+      polls = 0;
+      root = (match root with Some root -> root | None -> "");
+      handoff;
+      on_event;
+      scripted = ref [];
+    }
+
+  let poll registry =
+    registry.polls <- registry.polls + 1;
+    List.iter (fun (type_, data) -> registry.on_event type_ data) !(registry.scripted);
+    registry.scripted := []
 end
 
 module Ticket = struct
