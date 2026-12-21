@@ -129,6 +129,254 @@ let nest_mixed n =
   for _ = 1 to n do Buffer.add_string buf "}]" done;
   Buffer.contents buf
 
+(* AD12 expansion: structured parse error / error_to_string /
+   syntax_error_string / parse_exn (GAPS G20). *)
+let case_err tag input =
+  match Json.parse input with
+  | Ok v -> Printf.printf "%s Ok(%s)\n" tag (esc (Json.to_string v))
+  | Error e ->
+      Printf.printf "%s Err(%s|%d|%d|%d|%s|%s)\n" tag
+        (esc e.Json.message) e.Json.offset e.Json.line e.Json.column
+        (esc (Json.error_to_string e))
+        (esc (Json.syntax_error_string input e))
+
+let case_syn tag input offset =
+  let e = { Json.message = "x"; offset; line = 1; column = 1 } in
+  Printf.printf "%s %s\n" tag (esc (Json.syntax_error_string input e))
+
+let case_ets tag message line column =
+  let e = { Json.message; offset = 0; line; column } in
+  Printf.printf "%s %s\n" tag (esc (Json.error_to_string e))
+
+let case_exn tag input =
+  match Json.parse_exn input with
+  | v -> Printf.printf "%s Ok(%s)\n" tag (esc (Json.to_string v))
+  | exception Failure msg ->
+      Printf.printf "%s Failure(%s)\n" tag (esc msg)
+
+let ad12_cases () =
+  case_err "T0" "";
+  case_err "T1" " ";
+  case_err "T2" "\x0a\x0a";
+  case_err "T3" "\x09 \x0d\x0a";
+  case_err "T4" "\x0c";
+  case_err "T5" "\x0b1";
+  case_err "T6" "\x00";
+  case_err "T7" "\xef\xbb\xbf";
+  case_err "T8" "\xef\xbb\xbfx";
+  case_err "T9" "\xef\xbb\xbf\xef\xbb\xbf1";
+  case_err "T10" " \xef\xbb\xbf1";
+  case_err "T11" "\xc2\xa01";
+  case_err "T12" "/*";
+  case_err "T13" " /* x";
+  case_err "T14" "[1, /* x";
+  case_err "T15" "1 /* x";
+  case_err "T16" "/*\x0a\x0a x";
+  case_err "T17" "/**";
+  case_err "T18" "/*/";
+  case_err "T19" "{/*x*/";
+  case_err "T20" "[/*x*/";
+  case_err "T21" "//only";
+  case_err "T22" "//c\x0a";
+  case_err "T23" "/*a*/ /*b";
+  case_err "T24" "{\x0a/*x\x0ay*/\x0a\"a\":1";
+  case_err "T25" "/x";
+  case_err "T26" "/";
+  case_err "T27" "[1,/2]";
+  case_err "T28" "{\"a\":/*x*/}";
+  case_err "T29" "\"unterminated";
+  case_err "T30" "\"abc\\";
+  case_err "T31" "\"\\x\"";
+  case_err "T32" "\"a\\qb\"";
+  case_err "T33" "\"\\u00zz\"";
+  case_err "T34" "\"\\u041\"";
+  case_err "T35" "\"\\u\"";
+  case_err "T36" "\"\\u12\x0a34\"";
+  case_err "T37" "\"\x01\"";
+  case_err "T38" "\"a\x1fb\"";
+  case_err "T39" "\"tab\x09here\"";
+  case_err "T40" "\"nl\x0ahere\"";
+  case_err "T41" "\"\\ud83d\\uzzzz\"";
+  case_err "T42" "\"\\ud83d\\u12\"";
+  case_err "T43" "{\"bad\\x\":1}";
+  case_err "T44" "{\"unterminated:1}";
+  case_err "T45" "[\"ok\", \"bad\\y\"]";
+  case_err "T46" "\"\\'\"";
+  case_err "T47" "\"\\0\"";
+  case_err "T48" "{\x0a\"k\": \"v\\x\"\x0a}";
+  case_err "T49" "-";
+  case_err "T50" "-x";
+  case_err "T51" "- 1";
+  case_err "T52" "--1";
+  case_err "T53" "1.";
+  case_err "T54" "1.x";
+  case_err "T55" "1.e5";
+  case_err "T56" "1e";
+  case_err "T57" "1e+";
+  case_err "T58" "1e+x";
+  case_err "T59" "[1e]";
+  case_err "T60" "{\"a\":1.}";
+  case_err "T61" "[\x0a1,\x0a2.]\x0a";
+  case_err "T62" "-Infinity";
+  case_err "T63" "-.5";
+  case_err "T64" "1e-";
+  case_err "T65" "[0.]";
+  case_err "T66" "tru";
+  case_err "T67" "nulL";
+  case_err "T68" "fals";
+  case_err "T69" "t";
+  case_err "T70" "n";
+  case_err "T71" "[tru]";
+  case_err "T72" "{\"a\":nul}";
+  case_err "T73" "True";
+  case_err "T74" "TRUE";
+  case_err "T75" "nan";
+  case_err "T76" "nulll";
+  case_err "T77" "[falsee]";
+  case_err "T78" ".5";
+  case_err "T79" "+1";
+  case_err "T80" "NaN";
+  case_err "T81" "Infinity";
+  case_err "T82" "hello";
+  case_err "T83" "hello world";
+  case_err "T84" "[foo]";
+  case_err "T85" "{bar}";
+  case_err "T86" "yes";
+  case_err "T87" "_x";
+  case_err "T88" "$x";
+  case_err "T89" "@x";
+  case_err "T90" "#";
+  case_err "T91" "'single'";
+  case_err "T92" "\\";
+  case_err "T93" "|";
+  case_err "T94" "~1";
+  case_err "T95" "(1)";
+  case_err "T96" ";";
+  case_err "T97" "<tag>";
+  case_err "T98" "[\x0a@\x0a]";
+  case_err "T99" "\x09\x09@";
+  case_err "T100" "\x0a\x0a\x0a x";
+  case_err "T101" "[1 2]";
+  case_err "T102" "[1;2]";
+  case_err "T103" "[1,2";
+  case_err "T104" "[1,,2]";
+  case_err "T105" "[,]";
+  case_err "T106" "[,1]";
+  case_err "T107" "[1,}";
+  case_err "T108" "[[1,],}";
+  case_err "T109" "[1\x0a2]";
+  case_err "T110" "[1,\x0a\x0a x]";
+  case_err "T111" "[[[[";
+  case_err "T112" "[}";
+  case_err "T113" "[1]]";
+  case_err "T114" "[1,2]]";
+  case_err "T115" "[]]";
+  case_err "T116" "[1,2] trailing";
+  case_err "T117" "[\x0c2]";
+  case_err "T118" "[1,\x002]";
+  case_err "T119" "{a:1}";
+  case_err "T120" "{1:2}";
+  case_err "T121" "{,}";
+  case_err "T122" "{\"a\" 1}";
+  case_err "T123" "{\"a\":}";
+  case_err "T124" "{\"a\":1 \"b\":2}";
+  case_err "T125" "{\"a\":1,,}";
+  case_err "T126" "{\"a\"::1}";
+  case_err "T127" "{\"a\":1, \"b\"}";
+  case_err "T128" "{\"a\"}";
+  case_err "T129" "{\"a\":1,]}";
+  case_err "T130" "{\x0a \"a\": 1,\x0a \"b\": tru\x0a}";
+  case_err "T131" "{\x0d\x0a\"a\" 1}";
+  case_err "T132" "{\"a\";1}";
+  case_err "T133" "{]";
+  case_err "T134" "{\"a\":1}}";
+  case_err "T135" "{{}}";
+  case_err "T136" "{\"a\":1,,\"b\":2}";
+  case_err "T137" "{:1}";
+  case_err "T138" "{\"a\":1,/*x*/}";
+  case_err "T139" "{\x0a}";
+  case_err "T140" "{\"a\"\x0a:\x0a}";
+  case_err "T141" "{\"a\": [1, {\"b\": }]}";
+  case_err "T142" "1 2";
+  case_err "T143" "true false";
+  case_err "T144" "[][]";
+  case_err "T145" "{}x";
+  case_err "T146" "\"a\"b\"";
+  case_err "T147" "01";
+  case_err "T148" "0x10";
+  case_err "T149" "1a";
+  case_err "T150" "nullx";
+  case_err "T151" "truex";
+  case_err "T152" "1 //c\x0a x";
+  case_err "T153" "1 /*c*/ x";
+  case_err "T154" "42 43";
+  case_err "T155" "[1] [2]";
+  case_err "T156" "1\x0b";
+  case_err "T157" "1\x0c";
+  case_err "T158" "{\"a\":1,}";
+  case_err "T159" "[1,2,]";
+  case_err "T160" "/*c*/ [true, null]";
+  case_err "T161" "\"ok\"";
+  case_err "T162" "-0.5e+10";
+  case_syn "U0" "" 0;
+  case_syn "U1" "   " 0;
+  case_syn "U2" "\x0c\x0c" 1;
+  case_syn "U3" "\x0b" 0;
+  case_syn "U4" "}" 0;
+  case_syn "U5" " ]" 1;
+  case_syn "U6" ":" 0;
+  case_syn "U7" "," 0;
+  case_syn "U8" "{,}" 2;
+  case_syn "U9" "{\"a\":1,}" 7;
+  case_syn "U10" "{\"a\":1 , }" 9;
+  case_syn "U11" "{\"a\":1,\x0a}" 8;
+  case_syn "U12" "{\"a\":1 x}" 7;
+  case_syn "U13" "{abc}" 1;
+  case_syn "U14" "{abc:1}" 1;
+  case_syn "U15" "[foo bar]" 1;
+  case_syn "U16" "hello" 0;
+  case_syn "U17" "  hello" 2;
+  case_syn "U18" "hi5" 0;
+  case_syn "U19" "a_b" 0;
+  case_syn "U20" "\"unterminated" 0;
+  case_syn "U21" "\"a\" \"b" 4;
+  case_syn "U22" "\"a\\\"b" 0;
+  case_syn "U23" "\"a\\\\\" x" 6;
+  case_syn "U24" "123" 3;
+  case_syn "U25" "123" 99;
+  case_syn "U26" "@" 0;
+  case_syn "U27" "{\"a\":1}" 0;
+  case_syn "U28" "[1,2]" 3;
+  case_syn "U29" "true" 0;
+  case_syn "U30" "{ }" 2;
+  case_syn "U31" "[,]" 2;
+  case_syn "U32" "x" 5;
+  case_syn "U33" "\"\"" 1;
+  case_syn "U34" "'a'" 0;
+  case_syn "U35" "\\" 0;
+  case_syn "U36" "{\"a\"}" 4;
+  case_syn "U37" "  {abc}" 3;
+  case_syn "U38" "\xef\xbb\xbf{abc}" 3;
+  case_syn "U39" "{a:b}" 3;
+  case_syn "U40" "[1;2]" 2;
+  case_syn "U41" "{\x0c,}" 3;
+  case_syn "U42" "{,\x0c}" 2;
+  case_syn "U43" "Zebra9" 0;
+  case_syn "U44" "[1,}" 3;
+  case_ets "V0" "msg" (1) (1);
+  case_ets "V1" "" (2) (3);
+  case_ets "V2" "multi\x0aline" (10) (200);
+  case_ets "V3" "x" (0) (0);
+  case_ets "V4" "x" (-1) (-2);
+  case_ets "V5" "Expected ',' or ']'" (123) (4567);
+  case_exn "V6" "[1,2]";
+  case_exn "V7" "{\"a\":true}";
+  case_exn "V8" "tru";
+  case_exn "V9" "";
+  case_exn "V10" "[1 2]";
+  case_exn "V11" "{\"a\":1,}";
+  ()
+
 let () =
   case_parse "P71" "-0";
   case_parse "P72" "0e999";
@@ -356,6 +604,7 @@ let () =
   case_equal "S17" "5e-324" "4.9406564584124654e-324";
   case_equal "S18" "{\"x\":[1,{\"y\":\"z\"}]}" "{\"x\":[1.0,{\"y\":\"z\"}]}";
   case_equal "S19" "12345678901234567890" "12345678901234567891";
+  ad12_cases ();
   case_parse "P249" (nest_obj 100);
   case_parse "P254" (nest_mixed 256);
   case_parse "P250" (nest_obj 510);
@@ -364,4 +613,7 @@ let () =
   case_parse "P253" (nest 511);
   case_parse "P64" (nest 512);
   case_parse "P65" (nest 513);
-  case_parse "P255" (nest_mixed 257)
+  case_parse "P255" (nest_mixed 257);
+  case_err "TD0" (nest 514);
+  case_err "TD1" (nest_obj 513);
+  case_err "TD2" (nest_mixed 300)

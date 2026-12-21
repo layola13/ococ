@@ -1314,6 +1314,8 @@ struct JsonmParser {
     input: Str,
     pos: u64,
     failed: bool,
+    err_msg: Str,
+    err_off: u64,
 }
 
 struct JsonmValue {
@@ -1356,12 +1358,46 @@ fn jsonm_peek_is(p: JsonmParser, byte: i64) -> bool {
     return jsonm_byte(p, p.pos) == byte;
 }
 
+// AD12 (G20): structured parse error. OCaml raises Parse_error
+// at the first failure; the SLA parser threads the failure in
+// the parser state, so the first failure wins and later
+// unwinding must not overwrite message/offset.
+fn jsonm_fail_at_str(p: JsonmParser, off: u64, msg: Str) -> JsonmParser {
+    if p.failed == false {
+        p.failed = true;
+        p.err_msg = msg;
+        p.err_off = off;
+    };
+    return p;
+}
+
+fn jsonm_fail_at(p: JsonmParser, off: u64, msg: string) -> JsonmParser {
+    return jsonm_fail_at_str(p, off, str_from_string(msg));
+}
+
+fn jsonm_fail(p: JsonmParser, msg: string) -> JsonmParser {
+    return jsonm_fail_at(p, p.pos, msg);
+}
+
+fn jsonm_one_byte(c: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(c as u8);
+    return str_from_vec(out);
+}
+
+fn jsonm_fail_char(p: JsonmParser, prefix: string, c: i64, suffix: string) -> JsonmParser {
+    let msg: Str = str_cat(str_cat(str_from_string(prefix), jsonm_one_byte(c)),
+                           str_from_string(suffix));
+    return jsonm_fail_at_str(p, p.pos, msg);
+}
+
 fn jsonm_skip_block_comment(p: JsonmParser) -> JsonmParser {
+    let start: u64 = p.pos;
     p.pos = p.pos + 2;
     let closed: bool = false;
     while closed == false {
         if p.pos + 1 >= p.input.len {
-            p.failed = true;
+            p = jsonm_fail_at(p, start, "Unterminated comment");
             closed = true;
         } else if str_byte(p.input, p.pos) == 42 && str_byte(p.input, p.pos + 1) == 47 {
             p.pos = p.pos + 2;
@@ -1422,7 +1458,7 @@ fn jsonm_utf8_encode(out: Vec<u8>, code: i64) -> Vec<u8> {
 
 fn jsonm_hex4(p: JsonmParser) -> JsonmHex {
     if p.pos + 4 > p.input.len {
-        p.failed = true;
+        p = jsonm_fail(p, "Invalid unicode escape");
         return JsonmHex { p: p, value: 0 };
     };
     let value: i64 = 0;
@@ -1434,7 +1470,7 @@ fn jsonm_hex4(p: JsonmParser) -> JsonmHex {
         if c >= 97 && c <= 102 { digit = c - 97 + 10; };
         if c >= 65 && c <= 70 { digit = c - 65 + 10; };
         if digit < 0 {
-            p.failed = true;
+            p = jsonm_fail(p, "Invalid unicode escape");
             return JsonmHex { p: p, value: 0 };
         };
         value = value * 16 + digit;
@@ -1479,7 +1515,7 @@ fn jsonm_string_unicode(p: JsonmParser, out: Vec<u8>) -> JsonmStrValue {
 fn jsonm_string_escape(p: JsonmParser, out: Vec<u8>) -> JsonmStrValue {
     // p.pos is just past the backslash.
     if p.pos >= p.input.len {
-        p.failed = true;
+        p = jsonm_fail(p, "Unterminated string");
         return JsonmStrValue { p: p, value: str_from_vec(out) };
     };
     let esc: i64 = str_byte(p.input, p.pos);
@@ -1495,7 +1531,7 @@ fn jsonm_string_escape(p: JsonmParser, out: Vec<u8>) -> JsonmStrValue {
     else if esc == 117 {
         return jsonm_string_unicode(p, out);
     } else {
-        p.failed = true;
+        p = jsonm_fail(p, "Invalid escape sequence");
     };
     return JsonmStrValue { p: p, value: str_from_vec(out) };
 }
@@ -1525,7 +1561,7 @@ fn jsonm_string_run(p: JsonmParser, out: Vec<u8>) -> JsonmStrValue {
 
 fn jsonm_string(p: JsonmParser) -> JsonmStrValue {
     if jsonm_peek_is(p, 34) == false {
-        p.failed = true;
+        p = jsonm_fail(p, "Expected '\"'");
         return JsonmStrValue { p: p, value: str_from_string("") };
     };
     p.pos = p.pos + 1;
@@ -1541,7 +1577,7 @@ fn jsonm_string(p: JsonmParser) -> JsonmStrValue {
             i = i + 1;
         }
         if p.pos >= p.input.len {
-            p.failed = true;
+            p = jsonm_fail(p, "Unterminated string");
         } else if str_byte(p.input, p.pos) == 34 {
             p.pos = p.pos + 1;
             done = true;
@@ -1556,7 +1592,7 @@ fn jsonm_string(p: JsonmParser) -> JsonmStrValue {
                 j = j + 1;
             }
         } else {
-            p.failed = true;
+            p = jsonm_fail(p, "Control character in string");
         };
     }
     return JsonmStrValue { p: p, value: str_from_vec(out) };
@@ -1576,7 +1612,7 @@ fn jsonm_number_tail(p: JsonmParser) -> JsonmParser {
     if jsonm_peek_is(p, 46) {
         p.pos = p.pos + 1;
         if jsonm_digit_at(p, p.pos) == false {
-            p.failed = true;
+            p = jsonm_fail(p, "Invalid number");
             return p;
         };
         p = jsonm_scan_digits(p);
@@ -1588,7 +1624,7 @@ fn jsonm_number_tail(p: JsonmParser) -> JsonmParser {
             p.pos = p.pos + 1;
         };
         if jsonm_digit_at(p, p.pos) == false {
-            p.failed = true;
+            p = jsonm_fail(p, "Invalid number");
             return p;
         };
         p = jsonm_scan_digits(p);
@@ -1605,7 +1641,7 @@ fn jsonm_number(p: JsonmParser) -> JsonmValue {
     } else if b >= 49 && b <= 57 {
         p = jsonm_scan_digits(p);
     } else {
-        p.failed = true;
+        p = jsonm_fail_at(p, start, "Invalid number");
         return jsonm_value_of(p, JsonT::JNull);
     };
     p = jsonm_number_tail(p);
@@ -1616,6 +1652,7 @@ fn jsonm_number(p: JsonmParser) -> JsonmValue {
 }
 
 fn jsonm_literal(p: JsonmParser, word: Str, value: JsonT) -> JsonmValue {
+    let start: u64 = p.pos;
     let ok: bool = true;
     let i: u64 = 0;
     while i < word.len {
@@ -1628,7 +1665,8 @@ fn jsonm_literal(p: JsonmParser, word: Str, value: JsonT) -> JsonmValue {
         p.pos = p.pos + word.len;
         return JsonmValue { p: p, value: value };
     };
-    p.failed = true;
+    p = jsonm_fail_at_str(p, start,
+                          str_cat(str_from_string("Expected "), word));
     return JsonmValue { p: p, value: JsonT::JNull };
 }
 
@@ -1690,7 +1728,7 @@ fn jsonm_value_string(p: JsonmParser) -> JsonmValue {
 
 fn jsonm_value_scalar2(p: JsonmParser, b: i64) -> JsonmValue {
     if b == 45 || (b >= 48 && b <= 57) { return jsonm_number(p); };
-    p.failed = true;
+    p = jsonm_fail_char(p, "Unexpected character '", b, "'");
     return jsonm_value_of(p, JsonT::JNull);
 }
 
@@ -1702,14 +1740,14 @@ fn jsonm_value_scalar(p: JsonmParser, b: i64) -> JsonmValue {
 
 fn jsonm_value_head(p: JsonmParser, depth: i64) -> JsonmHead {
     if depth > 512 {
-        p.failed = true;
+        p = jsonm_fail(p, "Maximum JSON nesting depth exceeded");
         return JsonmHead { p: p, b: 0 - 1 };
     };
     p = jsonm_skip(p);
     if p.failed { return JsonmHead { p: p, b: 0 - 1 }; };
     let b: i64 = jsonm_byte(p, p.pos);
     if b < 0 {
-        p.failed = true;
+        p = jsonm_fail(p, "Unexpected end of input");
         return JsonmHead { p: p, b: 0 - 1 };
     };
     return JsonmHead { p: p, b: b };
@@ -1747,7 +1785,11 @@ fn jsonm_sep(p: JsonmParser, close_b: i64) -> JsonmSep {
         p.pos = p.pos + 1;
         return JsonmSep { p: p, done: true };
     };
-    p.failed = true;
+    if close_b == 93 {
+        p = jsonm_fail(p, "Expected ',' or ']'");
+    } else {
+        p = jsonm_fail(p, "Expected ',' or '}'");
+    };
     return JsonmSep { p: p, done: false };
 }
 
@@ -1785,7 +1827,7 @@ fn jsonm_array(p: JsonmParser, depth: i64) -> JsonmValue {
 fn jsonm_object_key(p: JsonmParser) -> JsonmStrValue {
     p = jsonm_skip(p);
     if jsonm_peek_is(p, 34) == false {
-        p.failed = true;
+        p = jsonm_fail(p, "Expected string key");
         return JsonmStrValue { p: p, value: str_from_string("") };
     };
     let kr: JsonmStrValue = jsonm_string(p);
@@ -1795,7 +1837,7 @@ fn jsonm_object_key(p: JsonmParser) -> JsonmStrValue {
     };
     p = jsonm_skip(p);
     if jsonm_peek_is(p, 58) == false {
-        p.failed = true;
+        p = jsonm_fail(p, "Expected ':'");
         return JsonmStrValue { p: p, value: str_from_string("") };
     };
     p.pos = p.pos + 1;
@@ -1865,24 +1907,223 @@ fn jsonm_object(p: JsonmParser, depth: i64) -> JsonmValue {
     return jsonm_object_fields(p, depth, fields);
 }
 
-fn jsonm_parse_tail_ok(p: JsonmParser, input_len: u64) -> bool {
-    if p.failed { return false; };
-    p = jsonm_skip(p);
-    if p.failed { return false; };
-    return p.pos == input_len;
+// --- Json error surface (lib/json.ml error / error_to_string /
+// syntax_error_string / parse_exn; AD12, GAPS G20) ---
+struct JsonError {
+    message: Str,
+    offset: i64,
+    line: i64,
+    column: i64,
 }
 
-fn jsonm_parse_finish(p: JsonmParser, value: JsonT, input_len: u64) -> Option<JsonT> {
-    if jsonm_parse_tail_ok(p, input_len) {
-        return Some(value);
+struct JsonParseResult {
+    ok: bool,
+    value: JsonT,
+    error: JsonError,
+}
+
+fn jsonm_error_of(p: JsonmParser) -> JsonError {
+    let off: u64 = p.err_off;
+    let limit: u64 = off;
+    if limit > p.input.len { limit = p.input.len; };
+    let line: i64 = 1;
+    let line_start: u64 = 0;
+    let i: u64 = 0;
+    while i < limit {
+        if str_byte(p.input, i) == 10 {
+            line = line + 1;
+            line_start = i + 1;
+        };
+        i = i + 1;
+    }
+    return JsonError {
+        message: p.err_msg,
+        offset: off as i64,
+        line: line,
+        column: (off - line_start) as i64 + 1,
     };
-    return None;
+}
+
+// Json.parse: Ok value / Error error. On ok the error field is
+// a dummy (empty message, offset 0, line/column 1).
+fn jsonm_parse_result(input: Str) -> JsonParseResult {
+    let p: JsonmParser = JsonmParser {
+        input: input, pos: 0, failed: false,
+        err_msg: str_from_string(""), err_off: 0,
+    };
+    let r: JsonmValue = jsonm_value(p, 0);
+    p = r.p;
+    if p.failed == false {
+        p = jsonm_skip(p);
+        if p.failed == false && p.pos != input.len {
+            p = jsonm_fail(p, "Unexpected trailing content");
+        };
+    };
+    if p.failed {
+        return JsonParseResult {
+            ok: false, value: JsonT::JNull, error: jsonm_error_of(p),
+        };
+    };
+    return JsonParseResult {
+        ok: true,
+        value: r.value,
+        error: JsonError {
+            message: str_from_string(""), offset: 0, line: 1, column: 1,
+        },
+    };
 }
 
 fn jsonm_parse(input: Str) -> Option<JsonT> {
-    let p: JsonmParser = JsonmParser { input: input, pos: 0, failed: false };
-    let r: JsonmValue = jsonm_value(p, 0);
-    return jsonm_parse_finish(r.p, r.value, input.len);
+    let r: JsonParseResult = jsonm_parse_result(input);
+    if r.ok { return Some(r.value); };
+    return None;
+}
+
+fn json_i64_str(n: i64) -> Str {
+    if n == 0 { return str_from_string("0"); };
+    let neg: bool = n < 0;
+    let m: i64 = n;
+    if neg { m = 0 - n; };
+    let rev: Vec<u8> = Vec::new();
+    while m > 0 {
+        rev.push((48 + m % 10) as u8);
+        m = m / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45); };
+    let i: i64 = len(rev) - 1;
+    while i >= 0 {
+        out.push(rev[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+// Json.error_to_string: "<message> at line <line> column <col>".
+fn json_error_to_string(e: JsonError) -> Str {
+    let s: Str = str_cat(e.message, str_from_string(" at line "));
+    s = str_cat(s, json_i64_str(e.line));
+    s = str_cat(s, str_from_string(" column "));
+    s = str_cat(s, json_i64_str(e.column));
+    return s;
+}
+
+// Json.parse_exn: value, or Failure(error_to_string error).
+// SLA panics carry no payload (fs_util convention), so the
+// exn form panics with a code; the verbatim Failure text is
+// json_error_to_string of the jsonm_parse_result error.
+fn jsonm_parse_exn(input: Str) -> JsonT {
+    let r: JsonParseResult = jsonm_parse_result(input);
+    if r.ok { return r.value; };
+    panic(9120);
+    return JsonT::JNull;
+}
+
+fn json_syn_is_trim(b: i64) -> bool {
+    // OCaml String.trim whitespace: space, form feed, LF, CR, tab.
+    return b == 32 || b == 12 || b == 10 || b == 13 || b == 9;
+}
+
+fn json_syn_trim_lo(text: Str) -> u64 {
+    let i: u64 = 0;
+    while i < text.len && json_syn_is_trim(str_byte(text, i)) {
+        i = i + 1;
+    }
+    return i;
+}
+
+fn json_syn_trim_hi(text: Str) -> u64 {
+    let i: u64 = text.len;
+    while i > 0 && json_syn_is_trim(str_byte(text, i - 1)) {
+        i = i - 1;
+    }
+    return i;
+}
+
+fn json_syn_odd_quotes(text: Str) -> bool {
+    let quotes: i64 = 0;
+    let i: u64 = 0;
+    while i < text.len {
+        if str_byte(text, i) == 34
+            && (i == 0 || str_byte(text, i - 1) != 92) {
+            quotes = quotes + 1;
+        };
+        i = i + 1;
+    }
+    return quotes % 2 == 1;
+}
+
+fn json_syn_alpha(b: i64) -> bool {
+    return (b >= 97 && b <= 122) || (b >= 65 && b <= 90);
+}
+
+fn json_syn_token(c: i64) -> Str {
+    return str_cat(str_cat(str_from_string("Unexpected token '"),
+                           jsonm_one_byte(c)),
+                   str_from_string("'"));
+}
+
+// c is one of } ] : , ; the }-after-comma class is Bun's
+// "Property name must be a string literal".
+fn json_syn_punct_detail(text: Str, off: u64, c: i64) -> Str {
+    if c == 125 && off > 0 {
+        let j: i64 = off as i64 - 1;
+        let scanning: bool = true;
+        while scanning && j >= 0 {
+            let b: i64 = str_byte(text, j as u64);
+            if b == 32 || b == 10 || b == 9 || b == 13 {
+                j = j - 1;
+            } else {
+                scanning = false;
+            };
+        }
+        if j >= 0 && str_byte(text, j as u64) == 44 {
+            return str_from_string("Property name must be a string literal");
+        };
+    };
+    return json_syn_token(c);
+}
+
+fn json_syn_ident_detail(text: Str, off: u64) -> Str {
+    let j: u64 = off;
+    while j < text.len && json_syn_alpha(str_byte(text, j)) {
+        j = j + 1;
+    }
+    // Printf %S of an all-alpha identifier is plain quoting.
+    let s: Str = str_cat(str_from_string("Unexpected identifier \""),
+                         str_sub(text, off, j - off));
+    return str_cat(s, str_from_string("\""));
+}
+
+fn json_syn_detail(text: Str, e: JsonError) -> Str {
+    let lo: u64 = json_syn_trim_lo(text);
+    let hi: u64 = json_syn_trim_hi(text);
+    if lo >= hi { return str_from_string("Unexpected EOF"); };
+    if json_syn_odd_quotes(text) {
+        return str_from_string("Unterminated string");
+    };
+    if e.offset < 0 || e.offset as u64 >= text.len {
+        return str_from_string("Unexpected EOF");
+    };
+    let off: u64 = e.offset as u64;
+    let c: i64 = str_byte(text, off);
+    if c == 125 || c == 93 || c == 58 || c == 44 {
+        return json_syn_punct_detail(text, off, c);
+    };
+    if str_byte(text, lo) == 123
+        && str_find_byte(str_sub(text, lo, hi - lo), 0, 58) < 0 {
+        return str_from_string("Expected '}'");
+    };
+    if json_syn_alpha(c) {
+        return json_syn_ident_detail(text, off);
+    };
+    return json_syn_token(c);
+}
+
+// Json.syntax_error_string (Bun JSON.parse SyntaxError wording).
+fn json_syntax_error_string(text: Str, e: JsonError) -> Str {
+    return str_cat(str_from_string("SyntaxError: JSON Parse error: "),
+                   json_syn_detail(text, e));
 }
 
 fn jsonm_hex_lower(n: i64) -> u8 {

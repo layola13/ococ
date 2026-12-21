@@ -133,6 +133,7 @@ fn main() {
     case_parse("P69", lit("[true,false,null,\"s\",1.5,{},[]]"));
     case_parse("P70", lit("{\"a\":1}/*tail*/"));
     ad7_jsonm();
+    ad12_jsonm();
     ad7_jsonm_deep();
 }
 
@@ -498,6 +499,330 @@ fn ad7_jsonm() {
     ad7_jsonm_9();
 }
 
+// AD12 expansion helpers + cases (mirror jsonm_oracle.ml):
+// structured parse error / error_to_string /
+// syntax_error_string / parse_exn (GAPS G20).
+fn case_err(tag: string, input: Str) {
+    let r: JsonParseResult = jsonm_parse_result(input);
+    let line: Str = str_cat(lit(tag), lit(" "));
+    if r.ok {
+        line = str_cat(str_cat(line, lit("Ok(")),
+                       str_cat(esc(jsonm_to_string(&r.value)), lit(")")));
+    } else {
+        line = str_cat(line, lit("Err("));
+        line = str_cat(line, esc(r.error.message));
+        line = str_cat(line, lit("|"));
+        line = str_cat(line, json_i64_str(r.error.offset));
+        line = str_cat(line, lit("|"));
+        line = str_cat(line, json_i64_str(r.error.line));
+        line = str_cat(line, lit("|"));
+        line = str_cat(line, json_i64_str(r.error.column));
+        line = str_cat(line, lit("|"));
+        line = str_cat(line, esc(json_error_to_string(r.error)));
+        line = str_cat(line, lit("|"));
+        line = str_cat(line, esc(json_syntax_error_string(input, r.error)));
+        line = str_cat(line, lit(")"));
+    };
+    str_println(line);
+}
+
+fn case_syn(tag: string, input: Str, offset: i64) {
+    let e: JsonError = JsonError {
+        message: lit("x"), offset: offset, line: 1, column: 1,
+    };
+    str_println(str_cat(str_cat(lit(tag), lit(" ")),
+                        esc(json_syntax_error_string(input, e))));
+}
+
+fn case_ets(tag: string, message: Str, line: i64, column: i64) {
+    let e: JsonError = JsonError {
+        message: message, offset: 0, line: line, column: column,
+    };
+    str_println(str_cat(str_cat(lit(tag), lit(" ")),
+                        esc(json_error_to_string(e))));
+}
+
+fn case_exn(tag: string, input: Str) {
+    let r: JsonParseResult = jsonm_parse_result(input);
+    let line: Str = str_cat(lit(tag), lit(" "));
+    if r.ok {
+        let v: JsonT = jsonm_parse_exn(input);
+        line = str_cat(str_cat(line, lit("Ok(")),
+                       str_cat(esc(jsonm_to_string(&v)), lit(")")));
+    } else {
+        line = str_cat(str_cat(line, lit("Failure(")),
+                       str_cat(esc(json_error_to_string(r.error)), lit(")")));
+    };
+    str_println(line);
+}
+
+fn ad12_jsonm_0() {
+    case_err("T0", lit(""));
+    case_err("T1", lit(" "));
+    case_err("T2", lit("\n\n"));
+    case_err("T3", lit("\t \r\n"));
+    case_err("T4", bytes_of("12"));
+    case_err("T5", bytes_of("11,49"));
+    case_err("T6", bytes_of("0"));
+    case_err("T7", bytes_of("239,187,191"));
+    case_err("T8", bytes_of("239,187,191,120"));
+    case_err("T9", bytes_of("239,187,191,239,187,191,49"));
+    case_err("T10", bytes_of("32,239,187,191,49"));
+    case_err("T11", bytes_of("194,160,49"));
+    case_err("T12", lit("/*"));
+    case_err("T13", lit(" /* x"));
+    case_err("T14", lit("[1, /* x"));
+    case_err("T15", lit("1 /* x"));
+    case_err("T16", lit("/*\n\n x"));
+    case_err("T17", lit("/**"));
+    case_err("T18", lit("/*/"));
+    case_err("T19", lit("{/*x*/"));
+}
+
+fn ad12_jsonm_1() {
+    case_err("T20", lit("[/*x*/"));
+    case_err("T21", lit("//only"));
+    case_err("T22", lit("//c\n"));
+    case_err("T23", lit("/*a*/ /*b"));
+    case_err("T24", lit("{\n/*x\ny*/\n\"a\":1"));
+    case_err("T25", lit("/x"));
+    case_err("T26", lit("/"));
+    case_err("T27", lit("[1,/2]"));
+    case_err("T28", lit("{\"a\":/*x*/}"));
+    case_err("T29", lit("\"unterminated"));
+    case_err("T30", lit("\"abc\\"));
+    case_err("T31", lit("\"\\x\""));
+    case_err("T32", lit("\"a\\qb\""));
+    case_err("T33", lit("\"\\u00zz\""));
+    case_err("T34", lit("\"\\u041\""));
+    case_err("T35", lit("\"\\u\""));
+    case_err("T36", lit("\"\\u12\n34\""));
+    case_err("T37", bytes_of("34,1,34"));
+    case_err("T38", bytes_of("34,97,31,98,34"));
+    case_err("T39", lit("\"tab\there\""));
+}
+
+fn ad12_jsonm_2() {
+    case_err("T40", lit("\"nl\nhere\""));
+    case_err("T41", lit("\"\\ud83d\\uzzzz\""));
+    case_err("T42", lit("\"\\ud83d\\u12\""));
+    case_err("T43", lit("{\"bad\\x\":1}"));
+    case_err("T44", lit("{\"unterminated:1}"));
+    case_err("T45", lit("[\"ok\", \"bad\\y\"]"));
+    case_err("T46", lit("\"\\'\""));
+    case_err("T47", lit("\"\\0\""));
+    case_err("T48", lit("{\n\"k\": \"v\\x\"\n}"));
+    case_err("T49", lit("-"));
+    case_err("T50", lit("-x"));
+    case_err("T51", lit("- 1"));
+    case_err("T52", lit("--1"));
+    case_err("T53", lit("1."));
+    case_err("T54", lit("1.x"));
+    case_err("T55", lit("1.e5"));
+    case_err("T56", lit("1e"));
+    case_err("T57", lit("1e+"));
+    case_err("T58", lit("1e+x"));
+    case_err("T59", lit("[1e]"));
+}
+
+fn ad12_jsonm_3() {
+    case_err("T60", lit("{\"a\":1.}"));
+    case_err("T61", lit("[\n1,\n2.]\n"));
+    case_err("T62", lit("-Infinity"));
+    case_err("T63", lit("-.5"));
+    case_err("T64", lit("1e-"));
+    case_err("T65", lit("[0.]"));
+    case_err("T66", lit("tru"));
+    case_err("T67", lit("nulL"));
+    case_err("T68", lit("fals"));
+    case_err("T69", lit("t"));
+    case_err("T70", lit("n"));
+    case_err("T71", lit("[tru]"));
+    case_err("T72", lit("{\"a\":nul}"));
+    case_err("T73", lit("True"));
+    case_err("T74", lit("TRUE"));
+    case_err("T75", lit("nan"));
+    case_err("T76", lit("nulll"));
+    case_err("T77", lit("[falsee]"));
+    case_err("T78", lit(".5"));
+    case_err("T79", lit("+1"));
+}
+
+fn ad12_jsonm_4() {
+    case_err("T80", lit("NaN"));
+    case_err("T81", lit("Infinity"));
+    case_err("T82", lit("hello"));
+    case_err("T83", lit("hello world"));
+    case_err("T84", lit("[foo]"));
+    case_err("T85", lit("{bar}"));
+    case_err("T86", lit("yes"));
+    case_err("T87", lit("_x"));
+    case_err("T88", lit("$x"));
+    case_err("T89", lit("@x"));
+    case_err("T90", lit("#"));
+    case_err("T91", lit("'single'"));
+    case_err("T92", lit("\\"));
+    case_err("T93", lit("|"));
+    case_err("T94", lit("~1"));
+    case_err("T95", lit("(1)"));
+    case_err("T96", lit(";"));
+    case_err("T97", lit("<tag>"));
+    case_err("T98", lit("[\n@\n]"));
+    case_err("T99", lit("\t\t@"));
+}
+
+fn ad12_jsonm_5() {
+    case_err("T100", lit("\n\n\n x"));
+    case_err("T101", lit("[1 2]"));
+    case_err("T102", lit("[1;2]"));
+    case_err("T103", lit("[1,2"));
+    case_err("T104", lit("[1,,2]"));
+    case_err("T105", lit("[,]"));
+    case_err("T106", lit("[,1]"));
+    case_err("T107", lit("[1,}"));
+    case_err("T108", lit("[[1,],}"));
+    case_err("T109", lit("[1\n2]"));
+    case_err("T110", lit("[1,\n\n x]"));
+    case_err("T111", lit("[[[["));
+    case_err("T112", lit("[}"));
+    case_err("T113", lit("[1]]"));
+    case_err("T114", lit("[1,2]]"));
+    case_err("T115", lit("[]]"));
+    case_err("T116", lit("[1,2] trailing"));
+    case_err("T117", bytes_of("91,12,50,93"));
+    case_err("T118", bytes_of("91,49,44,0,50,93"));
+    case_err("T119", lit("{a:1}"));
+}
+
+fn ad12_jsonm_6() {
+    case_err("T120", lit("{1:2}"));
+    case_err("T121", lit("{,}"));
+    case_err("T122", lit("{\"a\" 1}"));
+    case_err("T123", lit("{\"a\":}"));
+    case_err("T124", lit("{\"a\":1 \"b\":2}"));
+    case_err("T125", lit("{\"a\":1,,}"));
+    case_err("T126", lit("{\"a\"::1}"));
+    case_err("T127", lit("{\"a\":1, \"b\"}"));
+    case_err("T128", lit("{\"a\"}"));
+    case_err("T129", lit("{\"a\":1,]}"));
+    case_err("T130", lit("{\n \"a\": 1,\n \"b\": tru\n}"));
+    case_err("T131", lit("{\r\n\"a\" 1}"));
+    case_err("T132", lit("{\"a\";1}"));
+    case_err("T133", lit("{]"));
+    case_err("T134", lit("{\"a\":1}}"));
+    case_err("T135", lit("{{}}"));
+    case_err("T136", lit("{\"a\":1,,\"b\":2}"));
+    case_err("T137", lit("{:1}"));
+    case_err("T138", lit("{\"a\":1,/*x*/}"));
+    case_err("T139", lit("{\n}"));
+}
+
+fn ad12_jsonm_7() {
+    case_err("T140", lit("{\"a\"\n:\n}"));
+    case_err("T141", lit("{\"a\": [1, {\"b\": }]}"));
+    case_err("T142", lit("1 2"));
+    case_err("T143", lit("true false"));
+    case_err("T144", lit("[][]"));
+    case_err("T145", lit("{}x"));
+    case_err("T146", lit("\"a\"b\""));
+    case_err("T147", lit("01"));
+    case_err("T148", lit("0x10"));
+    case_err("T149", lit("1a"));
+    case_err("T150", lit("nullx"));
+    case_err("T151", lit("truex"));
+    case_err("T152", lit("1 //c\n x"));
+    case_err("T153", lit("1 /*c*/ x"));
+    case_err("T154", lit("42 43"));
+    case_err("T155", lit("[1] [2]"));
+    case_err("T156", bytes_of("49,11"));
+    case_err("T157", bytes_of("49,12"));
+    case_err("T158", lit("{\"a\":1,}"));
+    case_err("T159", lit("[1,2,]"));
+}
+
+fn ad12_jsonm_8() {
+    case_err("T160", lit("/*c*/ [true, null]"));
+    case_err("T161", lit("\"ok\""));
+    case_err("T162", lit("-0.5e+10"));
+    case_syn("U0", lit(""), 0);
+    case_syn("U1", lit("   "), 0);
+    case_syn("U2", bytes_of("12,12"), 1);
+    case_syn("U3", bytes_of("11"), 0);
+    case_syn("U4", lit("}"), 0);
+    case_syn("U5", lit(" ]"), 1);
+    case_syn("U6", lit(":"), 0);
+    case_syn("U7", lit(","), 0);
+    case_syn("U8", lit("{,}"), 2);
+    case_syn("U9", lit("{\"a\":1,}"), 7);
+    case_syn("U10", lit("{\"a\":1 , }"), 9);
+    case_syn("U11", lit("{\"a\":1,\n}"), 8);
+    case_syn("U12", lit("{\"a\":1 x}"), 7);
+    case_syn("U13", lit("{abc}"), 1);
+    case_syn("U14", lit("{abc:1}"), 1);
+    case_syn("U15", lit("[foo bar]"), 1);
+    case_syn("U16", lit("hello"), 0);
+}
+
+fn ad12_jsonm_9() {
+    case_syn("U17", lit("  hello"), 2);
+    case_syn("U18", lit("hi5"), 0);
+    case_syn("U19", lit("a_b"), 0);
+    case_syn("U20", lit("\"unterminated"), 0);
+    case_syn("U21", lit("\"a\" \"b"), 4);
+    case_syn("U22", lit("\"a\\\"b"), 0);
+    case_syn("U23", lit("\"a\\\\\" x"), 6);
+    case_syn("U24", lit("123"), 3);
+    case_syn("U25", lit("123"), 99);
+    case_syn("U26", lit("@"), 0);
+    case_syn("U27", lit("{\"a\":1}"), 0);
+    case_syn("U28", lit("[1,2]"), 3);
+    case_syn("U29", lit("true"), 0);
+    case_syn("U30", lit("{ }"), 2);
+    case_syn("U31", lit("[,]"), 2);
+    case_syn("U32", lit("x"), 5);
+    case_syn("U33", lit("\"\""), 1);
+    case_syn("U34", lit("'a'"), 0);
+    case_syn("U35", lit("\\"), 0);
+    case_syn("U36", lit("{\"a\"}"), 4);
+}
+
+fn ad12_jsonm_10() {
+    case_syn("U37", lit("  {abc}"), 3);
+    case_syn("U38", bytes_of("239,187,191,123,97,98,99,125"), 3);
+    case_syn("U39", lit("{a:b}"), 3);
+    case_syn("U40", lit("[1;2]"), 2);
+    case_syn("U41", bytes_of("123,12,44,125"), 3);
+    case_syn("U42", bytes_of("123,44,12,125"), 2);
+    case_syn("U43", lit("Zebra9"), 0);
+    case_syn("U44", lit("[1,}"), 3);
+    case_ets("V0", lit("msg"), 1, 1);
+    case_ets("V1", lit(""), 2, 3);
+    case_ets("V2", lit("multi\nline"), 10, 200);
+    case_ets("V3", lit("x"), 0, 0);
+    case_ets("V4", lit("x"), -1, -2);
+    case_ets("V5", lit("Expected ',' or ']'"), 123, 4567);
+    case_exn("V6", lit("[1,2]"));
+    case_exn("V7", lit("{\"a\":true}"));
+    case_exn("V8", lit("tru"));
+    case_exn("V9", lit(""));
+    case_exn("V10", lit("[1 2]"));
+    case_exn("V11", lit("{\"a\":1,}"));
+}
+
+fn ad12_jsonm() {
+    ad12_jsonm_0();
+    ad12_jsonm_1();
+    ad12_jsonm_2();
+    ad12_jsonm_3();
+    ad12_jsonm_4();
+    ad12_jsonm_5();
+    ad12_jsonm_6();
+    ad12_jsonm_7();
+    ad12_jsonm_8();
+    ad12_jsonm_9();
+    ad12_jsonm_10();
+}
+
 // Deep-nesting segment last: the JS leg stack-overflows
 // here (node --stack-size=8000, depth ~256+); the native
 // leg (unlimited stack) covers these lines.
@@ -511,4 +836,7 @@ fn ad7_jsonm_deep() {
     case_parse("P64", nest(512));
     case_parse("P65", nest(513));
     case_parse("P255", nest_mixed(257));
+    case_err("TD0", nest(514));
+    case_err("TD1", nest_obj(513));
+    case_err("TD2", nest_mixed(300));
 }

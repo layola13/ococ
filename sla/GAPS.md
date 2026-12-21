@@ -5185,3 +5185,44 @@ legs; the 20000 raise is gone). Oracle 561 lines
 byte-identical x2 (sha 4977d790), JS 561/561 0 diff
 at fn-size-error 5000, node rc=0. Native objdiff
 still pending xiaomao bear SA rerun; WIP, not PASS.
+
+## AD12-json-1. Structured parse error ported (G20 / AD7-json-2 closed for this crate)
+
+JsonmParser now threads err_msg/err_off (first failure wins,
+mirroring OCaml's Parse_error raise); every failure site sets
+the lib/json.ml message at the OCaml offset (fail_at sites:
+Unterminated comment at comment start, Invalid number at
+number start for the head class, Expected true/false/null at
+literal start, Invalid unicode escape at hex-digit start;
+fail sites at pos: Expected ':' / string key / ',' or ']' /
+',' or '}', Invalid number fraction/exponent, Invalid escape
+sequence past the escape char, Control character in string,
+Unterminated string, Unexpected character '<byte>',
+Unexpected end of input, Maximum JSON nesting depth exceeded
+before the whitespace skip, Unexpected trailing content).
+New surface: JsonError / JsonParseResult / jsonm_parse_result
+(Json.parse), json_error_to_string, json_syntax_error_string
+(Bun wording incl. String.trim form-feed class, odd-unescaped-
+quote scan, }-after-comma Property name class, identifier %S,
+Expected '}' brace-no-colon class), jsonm_parse_exn (value or
+panic(9120); SLA panics carry no payload, the verbatim
+Failure text is json_error_to_string of the result error).
+jsonm_parse is now defined via jsonm_parse_result, acceptance
+unchanged. Residuals: syntax_error_string with a negative
+offset raises Invalid_argument in OCaml, here it returns the
+Unexpected EOF detail (unreachable from Json.parse);
+"Expected '\"'" is unreachable via parse on both sides.
+Oracle jsonm 304 -> 527 lines byte-identical x2 (+163 T
+error-text, +45 U syntax direct, +12 V error_to_string/
+parse_exn, +3 TD depth-error in the deep segment); other
+five suites unchanged (45/11/25/222/29). JS leg at
+--fn-size-error 5000: five suites full 0 diff, jsonm prefix
+516/527 0 diff, remaining 11 native-only (the 8 pre-existing
+deep-nesting lines plus the 3 new TD depth lines; node
+RangeError in the deep segment as before). fn-size peak 4677
+(nested_items, pre-existing jval harness), jsonm peak 3443
+(jsonm_object_fields); no raise. dump-sa jsonm 145490 lines.
+Native leg not run locally (no bear SA build); pending
+xiaomao's rerun. WIP, not PASS. Other crates' jsonm clones
+still collapse errors to None (kv G20 instance unchanged);
+they can adopt jsonm_parse_result when their slice comes.
