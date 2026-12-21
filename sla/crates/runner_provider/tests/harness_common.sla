@@ -1,0 +1,1566 @@
+// Differential harness for runner_provider: mirrors oracle_main.ml
+// case by case. YEAR_PLACEHOLDER and FIXDIR_PLACEHOLDER are substituted
+// by the runner script before dump-sa.
+@import "../src/runner_provider.sla";
+
+fn h_print(line: Str) {
+    str_println(line);
+}
+
+fn h_esc(s: Str) -> Str {
+    let out: Str = rp_s("");
+    let hex: Str = rp_s("0123456789abcdef");
+    let i: i64 = 0;
+    while i < rp_len(s) {
+        let c: i64 = rp_byte(s, i);
+        if c == 92 {
+            out = str_cat(out, rp_s("\\\\"));
+        } else if c == 10 {
+            out = str_cat(out, rp_s("\\n"));
+        } else if c == 13 {
+            out = str_cat(out, rp_s("\\r"));
+        } else if c == 9 {
+            out = str_cat(out, rp_s("\\t"));
+        } else if c < 32 || c >= 127 {
+            out = str_cat(out, rp_s("\\x"));
+            out = str_cat(out, rp_byte_str(rp_byte(hex, c / 16)));
+            out = str_cat(out, rp_byte_str(rp_byte(hex, c % 16)));
+        } else {
+            out = str_cat(out, rp_byte_str(c));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_opt_s(v: &Option<Str>) -> Str {
+    match v {
+        Some(s) => { return h_esc(s); },
+        None => { return rp_s("-"); },
+    }
+    return rp_s("-");
+}
+
+fn h_opt_i(v: &Option<i64>) -> Str {
+    match v {
+        Some(i) => { return rp_i64_str(i); },
+        None => { return rp_s("-"); },
+    }
+    return rp_s("-");
+}
+
+fn h_opt_b(v: &Option<bool>) -> Str {
+    match v {
+        Some(b) => { if b { return rp_s("true"); }; return rp_s("false"); },
+        None => { return rp_s("-"); },
+    }
+    return rp_s("-");
+}
+
+fn h_bool(b: bool) -> Str {
+    if b { return rp_s("true"); }
+    return rp_s("false");
+}
+
+fn h_json(j: &Json) -> Str {
+    return h_esc(rp_po_json_to_string(j));
+}
+
+fn h_opt_json(v: &Option<Json>) -> Str {
+    let v2: Option<Json> = rp_opt_json_clone(v);
+    match v2 {
+        Some(j) => { return h_json(&j); },
+        None => { return rp_s("-"); },
+    }
+    return rp_s("-");
+}
+
+fn h_jsont(j: &JsonT) -> Str {
+    let mj: Json = rp_message_json_of_json(j);
+    return h_json(&mj);
+}
+
+fn h_opt_jsont(v: &Option<JsonT>) -> Str {
+    let v2: Option<JsonT> = rp_opt_jsont_clone(v);
+    match v2 {
+        Some(j) => { return h_jsont(&j); },
+        None => { return rp_s("-"); },
+    }
+    return rp_s("-");
+}
+
+fn h_pairs(pairs: &Vec<RpPair>) -> Str {
+    let out: Str = rp_s("");
+    let i: i64 = 0;
+    while i < len(pairs) {
+        if i > 0 { out = str_cat(out, rp_s(";")); };
+        out = str_cat(out, h_esc(pairs[i].key));
+        out = str_cat(out, rp_s("="));
+        out = str_cat(out, h_esc(pairs[i].value));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_native(v: &Option<Vec<JsonField>>) -> Str {
+    match v {
+        Some(fields) => {
+            let out: Str = rp_s("");
+            let i: i64 = 0;
+            while i < len(fields) {
+                if i > 0 { out = str_cat(out, rp_s(";")); };
+                out = str_cat(out, h_esc(fields[i].key));
+                out = str_cat(out, rp_s("="));
+                out = str_cat(out, h_json(&fields[i].value));
+                i = i + 1;
+            }
+            return out;
+        },
+        None => { return rp_s("-"); },
+    }
+    return rp_s("-");
+}
+
+fn h_opt_f(v: &Option<u64>) -> Str {
+    match v {
+        Some(bits) => {
+            let j: Json = Json::Float(bits);
+            return rp_po_json_to_string(&j);
+        },
+        None => { return rp_s("-"); },
+    }
+    return rp_s("-");
+}
+
+fn h_usage(v: &Option<RpUsage>) -> Str {
+    match v {
+        Some(u) => {
+            let out: Str = h_opt_f(&u.context_tokens);
+            out = str_cat(out, rp_s(","));
+            out = str_cat(out, h_opt_f(&u.input_tokens));
+            out = str_cat(out, rp_s(","));
+            out = str_cat(out, h_opt_f(&u.output_tokens));
+            out = str_cat(out, rp_s(","));
+            out = str_cat(out, h_opt_f(&u.non_cached_input_tokens));
+            out = str_cat(out, rp_s(","));
+            out = str_cat(out, h_opt_f(&u.cache_read_input_tokens));
+            out = str_cat(out, rp_s(","));
+            out = str_cat(out, h_opt_f(&u.cache_write_input_tokens));
+            out = str_cat(out, rp_s(","));
+            out = str_cat(out, h_opt_f(&u.reasoning_tokens));
+            out = str_cat(out, rp_s(","));
+            out = str_cat(out, h_opt_f(&u.total_tokens));
+            out = str_cat(out, rp_s(","));
+            out = str_cat(out, h_opt_f(&u.cost_usd));
+            out = str_cat(out, rp_s(","));
+            out = str_cat(out, h_opt_s(&u.cost_source));
+            return out;
+        },
+        None => { return rp_s("-"); },
+    }
+    return rp_s("-");
+}
+
+fn h_finish(fd: &RpFinishDetails) -> Str {
+    let reason: Str = match fd.reason {
+        RpFinishReason::Stop => { rp_s("stop") },
+        RpFinishReason::Length => { rp_s("length") },
+        RpFinishReason::ToolCalls => { rp_s("tool-calls") },
+        RpFinishReason::ContentFilter => { rp_s("content-filter") },
+        RpFinishReason::Error => { rp_s("error") },
+        RpFinishReason::Unknown => { rp_s("unknown") },
+    };
+    let out: Str = str_cat(reason, rp_s(","));
+    out = str_cat(out, h_opt_s(&fd.detail));
+    out = str_cat(out, rp_s(","));
+    out = str_cat(out, h_opt_s(&fd.raw));
+    return out;
+}
+
+fn h_event(e: &RpEvent) -> Str {
+    let e2: RpEvent = rp_event_clone(e);
+    match e2 {
+        RpEvent::StepStart(v) => {
+            return str_cat(rp_s("EV step_start "), rp_i64_str(v.index));
+        },
+        RpEvent::TextStart(v) => {
+            let out: Str = str_cat(rp_s("EV text_start "), h_esc(v.id));
+            return str_cat(str_cat(out, rp_s(" native=")), h_native(&v.native));
+        },
+        RpEvent::TextDelta(v) => {
+            let out: Str = str_cat(rp_s("EV text_delta "), h_esc(v.id));
+            out = str_cat(out, rp_s(" "));
+            out = str_cat(out, h_esc(v.text));
+            return str_cat(str_cat(out, rp_s(" native=")), h_native(&v.native));
+        },
+        RpEvent::TextEnd(v) => {
+            let out: Str = str_cat(rp_s("EV text_end "), h_esc(v.id));
+            out = str_cat(out, rp_s(" "));
+            out = str_cat(out, h_opt_s(&v.text));
+            return str_cat(str_cat(out, rp_s(" native=")), h_native(&v.native));
+        },
+        RpEvent::ReasoningStart(v) => {
+            let out: Str = str_cat(rp_s("EV reasoning_start "), h_esc(v.id));
+            return str_cat(str_cat(out, rp_s(" native=")), h_native(&v.native));
+        },
+        RpEvent::ReasoningDelta(v) => {
+            let out: Str = str_cat(rp_s("EV reasoning_delta "), h_esc(v.id));
+            out = str_cat(out, rp_s(" "));
+            out = str_cat(out, h_esc(v.text));
+            return str_cat(str_cat(out, rp_s(" native=")), h_native(&v.native));
+        },
+        RpEvent::ReasoningEnd(v) => {
+            let out: Str = str_cat(rp_s("EV reasoning_end "), h_esc(v.id));
+            out = str_cat(out, rp_s(" "));
+            out = str_cat(out, h_opt_s(&v.text));
+            return str_cat(str_cat(out, rp_s(" native=")), h_native(&v.native));
+        },
+        RpEvent::ToolInputStart(v) => {
+            let out: Str = str_cat(rp_s("EV ti_start "), h_esc(v.id));
+            out = str_cat(out, rp_s(" "));
+            out = str_cat(out, h_esc(v.name));
+            out = str_cat(out, rp_s(" ns="));
+            out = str_cat(out, h_opt_s(&v.namespace));
+            out = str_cat(out, rp_s(" pe="));
+            out = str_cat(out, h_opt_b(&v.provider_executed));
+            return str_cat(str_cat(out, rp_s(" native=")), h_native(&v.native));
+        },
+        RpEvent::ToolInputDelta(v) => {
+            let out: Str = str_cat(rp_s("EV ti_delta "), h_esc(v.id));
+            out = str_cat(out, rp_s(" "));
+            out = str_cat(out, h_esc(v.name));
+            out = str_cat(out, rp_s(" ns="));
+            out = str_cat(out, h_opt_s(&v.namespace));
+            out = str_cat(out, rp_s(" "));
+            return str_cat(out, h_esc(v.text));
+        },
+        RpEvent::ToolInputEnd(v) => {
+            let out: Str = str_cat(rp_s("EV ti_end "), h_esc(v.id));
+            out = str_cat(out, rp_s(" "));
+            out = str_cat(out, h_esc(v.name));
+            out = str_cat(out, rp_s(" ns="));
+            out = str_cat(out, h_opt_s(&v.namespace));
+            return str_cat(str_cat(out, rp_s(" native=")), h_native(&v.native));
+        },
+        RpEvent::ToolInputError(v) => {
+            let out: Str = str_cat(rp_s("EV ti_error "), h_esc(v.id));
+            out = str_cat(out, rp_s(" "));
+            out = str_cat(out, h_esc(v.name));
+            out = str_cat(out, rp_s(" ns="));
+            out = str_cat(out, h_opt_s(&v.namespace));
+            out = str_cat(out, rp_s(" "));
+            return str_cat(out, h_esc(v.raw));
+        },
+        RpEvent::ToolCall(v) => {
+            let out: Str = str_cat(rp_s("EV tool_call "), h_esc(v.id));
+            out = str_cat(out, rp_s(" "));
+            out = str_cat(out, h_esc(v.name));
+            out = str_cat(out, rp_s(" ns="));
+            out = str_cat(out, h_opt_s(&v.namespace));
+            out = str_cat(out, rp_s(" pe="));
+            out = str_cat(out, h_opt_b(&v.provider_executed));
+            out = str_cat(out, rp_s(" input="));
+            out = str_cat(out, h_json(&v.input));
+            return str_cat(str_cat(out, rp_s(" native=")), h_native(&v.native));
+        },
+        RpEvent::ToolResult(v) => {
+            let out: Str = str_cat(rp_s("EV tool_result "), h_esc(v.id));
+            out = str_cat(out, rp_s(" "));
+            out = str_cat(out, h_esc(v.name));
+            out = str_cat(out, rp_s(" ns="));
+            out = str_cat(out, h_opt_s(&v.namespace));
+            out = str_cat(out, rp_s(" pe="));
+            out = str_cat(out, h_opt_b(&v.provider_executed));
+            out = str_cat(out, rp_s(" result="));
+            out = str_cat(out, h_json(&v.result));
+            out = str_cat(out, rp_s(" native="));
+            out = str_cat(out, h_native(&v.native));
+            out = str_cat(out, rp_s(" meta="));
+            return str_cat(out, h_native(&v.metadata));
+        },
+        RpEvent::ToolProgress(v) => {
+            let out: Str = str_cat(rp_s("EV tool_progress "), h_esc(v.id));
+            out = str_cat(out, rp_s(" meta="));
+            let meta: Option<Vec<JsonField>> = Some(rp_json_fields_clone(&v.metadata));
+            return str_cat(out, h_native(&meta));
+        },
+        RpEvent::StepFinish(v) => {
+            let out: Str = str_cat(rp_s("EV step_finish "), rp_i64_str(v.index));
+            out = str_cat(out, rp_s(" finish="));
+            out = str_cat(out, h_finish(&v.finish));
+            out = str_cat(out, rp_s(" usage="));
+            out = str_cat(out, h_usage(&v.usage));
+            return str_cat(str_cat(out, rp_s(" native=")), h_native(&v.native));
+        },
+        RpEvent::Finish(v) => {
+            let out: Str = str_cat(rp_s("EV finish finish="), h_finish(&v.finish));
+            out = str_cat(out, rp_s(" usage="));
+            out = str_cat(out, h_usage(&v.usage));
+            return str_cat(str_cat(out, rp_s(" native=")), h_native(&v.native));
+        },
+        RpEvent::Compaction(v) => {
+            let out: Str = str_cat(rp_s("EV compaction "), h_esc(v.provider));
+            out = str_cat(out, rp_s(" "));
+            out = str_cat(out, h_opt_s(&v.id));
+            out = str_cat(out, rp_s(" repr="));
+            match v.representation {
+                RpCompactionRepr::Encrypted(s) => {
+                    return str_cat(out, str_cat(rp_s("enc:"), h_esc(s)));
+                },
+                RpCompactionRepr::Summary(s) => {
+                    return str_cat(out, str_cat(rp_s("sum:"), h_opt_s(&s)));
+                },
+            }
+        },
+        RpEvent::Raw(j) => {
+            return str_cat(rp_s("EV raw "), h_json(&j));
+        },
+    }
+    return rp_s("");
+}
+
+fn h_http(v: &Option<RpHttpContext>) -> Str {
+    match v {
+        Some(h) => {
+            let out: Str = str_cat(h_esc(h.url), rp_s("|"));
+            out = str_cat(out, rp_i64_str(h.status));
+            out = str_cat(out, rp_s("|"));
+            return str_cat(out, h_pairs(&h.headers));
+        },
+        None => { return rp_s("-"); },
+    }
+    return rp_s("-");
+}
+
+fn h_err(e: &RpProviderError) -> Str {
+    let out: Str = str_cat(rp_s("ERR type="), h_esc(e.error.type_));
+    out = str_cat(out, rp_s(" msg="));
+    out = str_cat(out, h_esc(e.error.message));
+    out = str_cat(out, rp_s(" status="));
+    out = str_cat(out, h_opt_i(&e.error.status));
+    out = str_cat(out, rp_s(" rafter="));
+    out = str_cat(out, h_opt_i(&e.error.retry_after_ms));
+    out = str_cat(out, rp_s(" retry="));
+    out = str_cat(out, h_bool(e.retryable));
+    out = str_cat(out, rp_s(" code="));
+    out = str_cat(out, h_opt_s(&e.code));
+    out = str_cat(out, rp_s(" body="));
+    out = str_cat(out, h_opt_s(&e.body));
+    out = str_cat(out, rp_s(" raw="));
+    out = str_cat(out, h_opt_s(&e.raw_message));
+    out = str_cat(out, rp_s(" delivery="));
+    out = str_cat(out, h_opt_s(&e.delivery));
+    out = str_cat(out, rp_s(" http="));
+    return str_cat(out, h_http(&e.http));
+}
+
+fn h_auth(a: &RpAuth) -> Str {
+    match a {
+        RpAuth::NoAuth => { return rp_s("none"); },
+        RpAuth::Bearer(v) => {
+            return str_cat(rp_s("bearer:"), h_esc(v.key));
+        },
+        RpAuth::Header(v) => {
+            let out: Str = str_cat(rp_s("header:"), h_esc(v.name));
+            return str_cat(str_cat(out, rp_s("=")), h_esc(v.key));
+        },
+        RpAuth::ApiKey(v) => {
+            let out: Str = str_cat(rp_s("apikey:"), h_esc(v.header));
+            out = str_cat(out, rp_s(":"));
+            out = str_cat(out, h_esc(v.prefix));
+            out = str_cat(out, rp_s(":"));
+            return str_cat(out, h_esc(v.key));
+        },
+    }
+    return rp_s("none");
+}
+
+fn h_source(a: &RpAuthSource) -> Str {
+    if a.kind == 0 { return str_cat(rp_s("stored:"), h_esc(a.value)); };
+    if a.kind == 1 { return str_cat(rp_s("env:"), h_esc(a.value)); };
+    if a.kind == 2 { return rp_s("configured"); };
+    if a.kind == 3 { return rp_s("keyless"); };
+    return str_cat(rp_s("identity:"), h_esc(a.value));
+}
+
+fn h_route(r: &RpRoute) -> Str {
+    match r {
+        RpRoute::OpenaiChat => { return rp_s("openai"); },
+        RpRoute::AnthropicMessages => { return rp_s("anthropic"); },
+        RpRoute::MistralChat => { return rp_s("mistral"); },
+        RpRoute::CohereChat => { return rp_s("cohere"); },
+        RpRoute::AlibabaChat => { return rp_s("alibaba_chat"); },
+        RpRoute::AlibabaMessages => { return rp_s("alibaba_messages"); },
+    }
+    return rp_s("openai");
+}
+
+fn h_timeouts(t: &RpTimeouts) -> Str {
+    let out: Str = str_cat(h_opt_i(&t.total_ms), rp_s(","));
+    out = str_cat(out, h_opt_i(&t.headers_ms));
+    out = str_cat(out, rp_s(","));
+    return str_cat(out, h_opt_i(&t.chunk_ms));
+}
+
+fn h_resolved(r: &RpResolved) -> Str {
+    let out: Str = str_cat(rp_s("RES provider="), h_esc(r.snapshot.provider.id));
+    out = str_cat(out, rp_s(" model="));
+    out = str_cat(out, h_esc(r.model.id));
+    out = str_cat(out, rp_s(" variant="));
+    match r.variant {
+        Some(v) => { out = str_cat(out, h_esc(v.id)); },
+        None => { out = str_cat(out, rp_s("-")); },
+    }
+    out = str_cat(out, rp_s(" package="));
+    out = str_cat(out, h_esc(r.package));
+    out = str_cat(out, rp_s(" route="));
+    out = str_cat(out, h_route(&r.route));
+    out = str_cat(out, rp_s(" base="));
+    out = str_cat(out, h_esc(r.base_url));
+    out = str_cat(out, rp_s(" url="));
+    out = str_cat(out, h_esc(r.url));
+    out = str_cat(out, rp_s(" auth="));
+    out = str_cat(out, h_auth(&r.auth));
+    out = str_cat(out, rp_s(" source="));
+    out = str_cat(out, h_source(&r.auth_source));
+    out = str_cat(out, rp_s(" cred="));
+    out = str_cat(out, h_opt_s(&r.credential_id));
+    out = str_cat(out, rp_s(" settings="));
+    out = str_cat(out, h_opt_jsont(&r.settings));
+    out = str_cat(out, rp_s(" headers="));
+    out = str_cat(out, h_pairs(&r.headers));
+    out = str_cat(out, rp_s(" overlay="));
+    out = str_cat(out, h_opt_jsont(&r.body_overlay));
+    out = str_cat(out, rp_s(" timeouts="));
+    return str_cat(out, h_timeouts(&r.timeouts));
+}
+
+fn h_prepared(p: &RpPrepared) -> Str {
+    let out: Str = str_cat(h_resolved(&p.resolved), rp_s("\nREQ url="));
+    out = str_cat(out, h_esc(p.request.url));
+    out = str_cat(out, rp_s(" body="));
+    out = str_cat(out, h_esc(p.request.body));
+    out = str_cat(out, rp_s(" headers="));
+    out = str_cat(out, h_pairs(&p.request.headers));
+    out = str_cat(out, rp_s(" auth="));
+    out = str_cat(out, h_auth(&p.request.auth));
+    out = str_cat(out, rp_s(" timeouts="));
+    out = str_cat(out, h_timeouts(&p.request.timeouts));
+    out = str_cat(out, rp_s(" curl="));
+    out = str_cat(out, h_esc(p.request.curl_path));
+    out = str_cat(out, rp_s(" method="));
+    out = str_cat(out, h_esc(p.request.method_));
+    out = str_cat(out, rp_s(" ct="));
+    out = str_cat(out, h_esc(p.request.content_type));
+    out = str_cat(out, rp_s(" enc="));
+    match p.request.encoding {
+        Some(enc) => {
+            if enc == 0 { out = str_cat(out, rp_s("zstd")); }
+            else if enc == 1 { out = str_cat(out, rp_s("gzip")); }
+            else if enc == 2 { out = str_cat(out, rp_s("none")); }
+            else { out = str_cat(out, rp_s("?")); };
+        },
+        None => { out = str_cat(out, rp_s("-")); },
+    }
+    return out;
+}
+
+fn h_freeform(v: &Option<AfFormat>) -> Str {
+    match v {
+        Some(f) => {
+            if f.kind == 1 {
+                let out: Str = str_cat(rp_s("lark:"), h_esc(f.text));
+                out = str_cat(out, rp_s(":"));
+                if f.has_field { return str_cat(out, h_esc(f.field)); };
+                return str_cat(out, rp_s("-"));
+            };
+            if f.kind == 2 {
+                let out: Str = str_cat(rp_s("regex:"), h_esc(f.text));
+                out = str_cat(out, rp_s(":"));
+                if f.has_field { return str_cat(out, h_esc(f.field)); };
+                return str_cat(out, rp_s("-"));
+            };
+            let out: Str = rp_s("text:");
+            if f.has_field { return str_cat(out, h_esc(f.field)); };
+            return str_cat(out, rp_s("-"));
+        },
+        None => { return rp_s("-"); },
+    }
+    return rp_s("-");
+}
+
+fn h_tool(t: &RpTool) -> Str {
+    let out: Str = str_cat(rp_s("T "), h_esc(t.name));
+    out = str_cat(out, rp_s("|"));
+    out = str_cat(out, h_esc(t.description));
+    out = str_cat(out, rp_s("|"));
+    out = str_cat(out, h_json(&t.input_schema));
+    out = str_cat(out, rp_s("|"));
+    out = str_cat(out, h_opt_b(&t.async_));
+    out = str_cat(out, rp_s("|"));
+    out = str_cat(out, h_opt_json(&t.native));
+    out = str_cat(out, rp_s("|"));
+    return str_cat(out, h_freeform(&t.freeform));
+}
+
+// ---------- builders ----------
+
+fn h_ses() -> Str {
+    let out: Str = rp_s("ses_");
+    let i: i64 = 0;
+    while i < 64 {
+        out = str_cat(out, rp_s("a"));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_ses_media() -> Str {
+    let out: Str = rp_s("ses_");
+    let i: i64 = 0;
+    while i < 64 {
+        out = str_cat(out, rp_s("b"));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_jparse(s: Str) -> JsonT {
+    match rp_jt_parse(s) {
+        Some(j) => { return j; },
+        None => { return JsonT::JNull; },
+    }
+    return JsonT::JNull;
+}
+
+fn h_mjparse(s: Str) -> Json {
+    let j: JsonT = h_jparse(s);
+    return rp_message_json_of_json(&j);
+}
+
+fn h_pair(k: Str, v: Str) -> RpPair {
+    return RpPair { key: k, value: v };
+}
+
+fn h_provider(id: Str, package: Str, settings: Option<JsonT>, identity: Option<Str>) -> RpProviderInfo {
+    return RpProviderInfo {
+        id: id, canonical: None, integration_id: None, name: id,
+        activation: RpActivation::Auto, package: package,
+        settings: settings, headers: None, body: None, identity: identity,
+    };
+}
+
+fn h_caps() -> RpCapabilities {
+    let input: Vec<Str> = Vec::new();
+    input.push(rp_s("text"));
+    input.push(rp_s("image"));
+    let output: Vec<Str> = Vec::new();
+    output.push(rp_s("text"));
+    return RpCapabilities {
+        tools: true, input: input, output: output, temperature: None,
+        reasoning_updates: None, reasoning_block_binding: None,
+        tools_async: None, tools_freeform: None, tools_updates: Vec::new(),
+        system_updates: None,
+    };
+}
+
+fn h_model(pid: Str, id: Str) -> RpModelInfo {
+    return RpModelInfo {
+        id: id, model_id: id, provider_id: pid, canonical: None,
+        type_: rp_s("chat"), family: None, name: id, package: None,
+        settings: None, headers: None, body: None, capabilities: h_caps(),
+        variants: Vec::new(), released: 0, cost: Vec::new(),
+        status: rp_s("active"), enabled: true, speed: None, promotion: None,
+        limit_context: 200000, limit_input: None, limit_output: 32000,
+    };
+}
+
+fn h_snapshot(provider: RpProviderInfo, models: Vec<RpModelInfo>) -> RpSnapshot {
+    return RpSnapshot { provider: provider, models: models, environment: Vec::new() };
+}
+
+fn h_mref(pid: Str, id: Str) -> RpMsgModelRef {
+    return RpMsgModelRef { id: id, provider_id: pid, variant: None };
+}
+
+fn h_mref_v(pid: Str, id: Str, variant: Str) -> RpMsgModelRef {
+    return RpMsgModelRef { id: id, provider_id: pid, variant: Some(variant) };
+}
+
+fn h_agent(model: Option<RpMsgModelRef>, settings: JsonT, headers: Vec<RpPair>, body: JsonT) -> RpAgent {
+    let mref: Option<RpModelRef> = match model {
+        Some(m) => { Some(RpModelRef { provider_id: m.provider_id, model_id: m.id, variant: rp_opt_str_clone(&m.variant) }) },
+        None => { None },
+    };
+    return RpAgent {
+        id: rp_s("build"), name: rp_s("build"), model: mref,
+        request: RpAgentRequest { settings: settings, headers: headers, body: body },
+        system: None,
+    };
+}
+
+fn h_agent_std(model: RpMsgModelRef) -> RpAgent {
+    return h_agent(Some(model), JsonT::JObject(Vec::new()), Vec::new(), JsonT::JObject(Vec::new()));
+}
+
+fn h_request(agent: RpAgent, model: RpMsgModelRef, system: Vec<Str>, history: Vec<RpMessage>, session_id: Str) -> RpRequest {
+    return RpRequest {
+        session_id: session_id, agent: agent, model: model, step: 0,
+        attempt: 0, last_step: false, system: system, history: history,
+    };
+}
+
+fn h_system_std() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(rp_s("You are helpful."));
+    return v;
+}
+
+fn h_base_config(catalog: Vec<RpSnapshot>) -> RpConfig {
+    let env: Vec<RpPair> = Vec::new();
+    env.push(h_pair(rp_s("SHELL"), rp_s("/bin/bash")));
+    let file_exists: Vec<Str> = Vec::new();
+    file_exists.push(rp_s("/bin/bash"));
+    return RpConfig {
+        catalog: catalog,
+        credentials: RpCredStore { rows: Vec::new(), next_seq: 0 },
+        env: env,
+        configured_model: None, recent_model: None, tools: Vec::new(),
+        request_kind: rp_s("primary"), output_cap: None, timeouts: None,
+        curl_path: rp_s("curl"), app_name: rp_s("opencode"),
+        app_version: rp_s("unknown"), app_channel: rp_s("unknown"),
+        project_id: None, parent_session_id: None, fork_session_id: None,
+        on_event_present: true,
+        oauth_present: false, oauth_results: Vec::new(),
+        credential_lock_dir: None,
+        persist_present: false, persist_ok: true, persist_error: rp_s(""),
+        identity_present: false, identity_tokens: Vec::new(),
+        identity_script: RpIdentityScript {
+            headers_ok: true, headers_has: false, headers: Vec::new(),
+            headers_error: rp_s(""), fill_ok: true, fill_headers: Vec::new(),
+            fill_error: rp_s(""),
+        },
+        attach_mode: 0, attach_paths: Vec::new(), file_exists: file_exists,
+        file_contents: Vec::new(), config_entries: Vec::new(),
+        data_dir: rp_s(""),
+        catalog_gates: RpGates {
+            machines: false, automations: true, artifacts: false,
+            session_search: false,
+        },
+        catalog_mode: rp_plain_mode(),
+        catalog_image: true, catalog_video: true,
+        catalog_artifact_description: None,
+        catalog_state_present: false, on_catalog_state_present: false,
+        catalog_state_on_change_present: false,
+        transport: RpTransportScript { info: None, chunks: Vec::new(), error: None },
+        shell_name: rp_s(""), os_name: rp_s("Linux"),
+        year: YEAR_PLACEHOLDER, now_ms: 0,
+    };
+}
+
+fn h_create(globals: &RpGlobals, base: &RpConfig, tools: &Vec<RpTool>) -> RpConfig {
+    let cfg: RpConfig = rp_config_clone(base);
+    cfg.tools = rp_tools_clone(tools);
+    return rp_create(globals, &cfg, true);
+}
+
+fn h_config_t(globals: &RpGlobals, catalog: Vec<RpSnapshot>, tools: &Vec<RpTool>) -> RpConfig {
+    let base: RpConfig = h_base_config(catalog);
+    return h_create(globals, &base, tools);
+}
+
+fn h_tools_once(globals: &RpGlobals) -> Vec<RpTool> {
+    let base: RpConfig = h_base_config(h_catalog_openai());
+    return rp_default_tools(&base, globals);
+}
+
+fn h_base() -> RpBase {
+    return RpBase { id: rp_s(""), metadata: None, time_created: 0 };
+}
+
+fn h_user(text: Str) -> RpMessage {
+    return RpMessage::User(RpMsgUser {
+        base: h_base(), text: text, files: None, agents: None, skills: None,
+    });
+}
+
+fn h_user_files(text: Str, files: Vec<Json>) -> RpMessage {
+    return RpMessage::User(RpMsgUser {
+        base: h_base(), text: text, files: Some(files), agents: None, skills: None,
+    });
+}
+
+fn h_hist_std(model: RpMsgModelRef) -> Vec<RpMessage> {
+    let hist: Vec<RpMessage> = Vec::new();
+    hist.push(h_user(rp_s("Hello")));
+    let content: Vec<RpAssistantContent> = Vec::new();
+    let sig_fields: Vec<JsonField> = Vec::new();
+    sig_fields.push(JsonField { key: rp_s("signature"), value: Json::Text(rp_s("sig123")) });
+    content.push(RpAssistantContent::Reasoning(RpAcReasoning {
+        text: rp_s("Let me think."), native: Some(sig_fields),
+        time_created: None, time_completed: None,
+    }));
+    content.push(RpAssistantContent::Text(RpAcText {
+        text: rp_s("Reading the file."), native: None,
+    }));
+    let input1: Vec<JsonField> = Vec::new();
+    input1.push(JsonField { key: rp_s("path"), value: Json::Text(rp_s("/tmp/x.txt")) });
+    let content1: Vec<RpToolContent> = Vec::new();
+    content1.push(RpToolContent::Text(RpToolText { text: rp_s("file body") }));
+    content.push(RpAssistantContent::Tool(RpAcTool {
+        id: rp_s("call1"), name: rp_s("read"), executed: None, native: None,
+        state: RpToolState::Completed(RpTsCompleted {
+            input: input1, content: content1, metadata: None,
+        }),
+        time_created: 0, time_ran: None, time_completed: None,
+    }));
+    let input2: Vec<JsonField> = Vec::new();
+    input2.push(JsonField { key: rp_s("command"), value: Json::Text(rp_s("ls")) });
+    content.push(RpAssistantContent::Tool(RpAcTool {
+        id: rp_s("call2"), name: rp_s("shell"), executed: None, native: None,
+        state: RpToolState::Error(RpTsError {
+            input: input2,
+            error: RpError {
+                type_: rp_s("tool.error"), message: rp_s("boom"),
+                status: None, retry_after_ms: None,
+            },
+            content: None, metadata: None,
+        }),
+        time_created: 0, time_ran: None, time_completed: None,
+    }));
+    hist.push(RpMessage::Assistant(RpMsgAssistant {
+        base: h_base(), agent: rp_s("build"), model: model,
+        credential_id: None, content: content, snapshot: None, finish: None,
+        raw_finish: None, native: None, cost: None, tokens: None, error: None,
+        retry: None, time_first_token: None, time_streamed: None,
+        time_completed: None,
+    }));
+    let files: Vec<Json> = Vec::new();
+    files.push(h_mjparse(rp_s("{\"mime\":\"image/png\",\"data\":\"aGVsbG8=\",\"name\":\"pic.png\"}")));
+    hist.push(h_user_files(rp_s("Look at this"), files));
+    hist.push(RpMessage::System(RpMsgSystem {
+        base: h_base(), text: rp_s("System note."), description: None,
+    }));
+    hist.push(RpMessage::Synthetic(RpMsgSystem {
+        base: h_base(), text: rp_s("Synthetic note."), description: None,
+    }));
+    hist.push(RpMessage::ModelSelected(RpMsgModelSelected {
+        base: h_base(),
+        model: RpMsgModelRef {
+            id: model.id, provider_id: model.provider_id, variant: Some(rp_s("high")),
+        },
+        previous: Some(model),
+    }));
+    hist.push(RpMessage::Skill(RpMsgSkill {
+        base: h_base(), skill: rp_s("s1"), name: rp_s("Skill One"),
+        text: rp_s("skill body text"),
+    }));
+    hist.push(RpMessage::Shell(RpMsgShell {
+        base: h_base(), shell_id: rp_s("sh1"), command: rp_s("ls -la"),
+        status: rp_s("exited"), exit: Some(0),
+        output: Some(RpShellOutput {
+            output: rp_s("ls out"), cursor: 0, size: 6, truncated: false,
+        }),
+        time_completed: None,
+    }));
+    hist.push(RpMessage::LocationSwitched(RpMsgLocationSwitched {
+        base: h_base(),
+        location: RpLocationRef { directory: rp_s("/work/dir"), workspace_id: None },
+        project_id: None, subpath: None, previous: None,
+    }));
+    return hist;
+}
+
+fn h_hist_simple() -> Vec<RpMessage> {
+    let v: Vec<RpMessage> = Vec::new();
+    v.push(h_user(rp_s("Hello there")));
+    return v;
+}
+
+fn h_hist_images(n: i64) -> Vec<RpMessage> {
+    let files: Vec<Json> = Vec::new();
+    let i: i64 = 0;
+    while i < n {
+        let s: Str = str_cat(rp_s("{\"mime\":\"image/png\",\"data\":\"aGVsbG8=\",\"name\":\"pic"), rp_i64_str(i));
+        s = str_cat(s, rp_s(".png\"}"));
+        files.push(h_mjparse(s));
+        i = i + 1;
+    }
+    let v: Vec<RpMessage> = Vec::new();
+    v.push(h_user_files(rp_s("images here"), files));
+    return v;
+}
+
+fn h_catalog_openai() -> Vec<RpSnapshot> {
+    let models: Vec<RpModelInfo> = Vec::new();
+    models.push(h_model(rp_s("openai"), rp_s("m1")));
+    let v: Vec<RpSnapshot> = Vec::new();
+    v.push(h_snapshot(h_provider(rp_s("openai"), rp_s("@opencode/ai/providers/openai/chat"), Some(h_jparse(rp_s("{\"apiKey\":\"sk-openai\"}"))), None), models));
+    return v;
+}
+
+fn h_catalog_anthropic() -> Vec<RpSnapshot> {
+    let models: Vec<RpModelInfo> = Vec::new();
+    models.push(h_model(rp_s("anthropic"), rp_s("m1")));
+    let v: Vec<RpSnapshot> = Vec::new();
+    v.push(h_snapshot(h_provider(rp_s("anthropic"), rp_s("@opencode/ai/providers/anthropic"), Some(h_jparse(rp_s("{\"apiKey\":\"sk-ant\"}"))), None), models));
+    return v;
+}
+
+fn h_catalog_mistral() -> Vec<RpSnapshot> {
+    let models: Vec<RpModelInfo> = Vec::new();
+    models.push(h_model(rp_s("mistral"), rp_s("m1")));
+    let v: Vec<RpSnapshot> = Vec::new();
+    v.push(h_snapshot(h_provider(rp_s("mistral"), rp_s("@opencode/ai/providers/mistral"), Some(h_jparse(rp_s("{\"apiKey\":\"sk-mistral\"}"))), None), models));
+    return v;
+}
+
+fn h_catalog_cohere() -> Vec<RpSnapshot> {
+    let models: Vec<RpModelInfo> = Vec::new();
+    models.push(h_model(rp_s("cohere"), rp_s("m1")));
+    let v: Vec<RpSnapshot> = Vec::new();
+    v.push(h_snapshot(h_provider(rp_s("cohere"), rp_s("@opencode/ai/providers/cohere"), Some(h_jparse(rp_s("{\"apiKey\":\"sk-cohere\"}"))), None), models));
+    return v;
+}
+
+fn h_catalog_alibaba_chat() -> Vec<RpSnapshot> {
+    let models: Vec<RpModelInfo> = Vec::new();
+    models.push(h_model(rp_s("alibaba"), rp_s("m1")));
+    let v: Vec<RpSnapshot> = Vec::new();
+    v.push(h_snapshot(h_provider(rp_s("alibaba"), rp_s("@opencode/ai/providers/alibaba/chat"), Some(h_jparse(rp_s("{\"apiKey\":\"sk-ali\",\"region\":\"ap-southeast-1\"}"))), None), models));
+    return v;
+}
+
+fn h_catalog_alibaba_messages() -> Vec<RpSnapshot> {
+    let models: Vec<RpModelInfo> = Vec::new();
+    models.push(h_model(rp_s("alibaba"), rp_s("m1")));
+    let v: Vec<RpSnapshot> = Vec::new();
+    v.push(h_snapshot(h_provider(rp_s("alibaba"), rp_s("@opencode/ai/providers/alibaba/messages"), Some(h_jparse(rp_s("{\"apiKey\":\"sk-ali\",\"region\":\"cn-beijing\"}"))), None), models));
+    return v;
+}
+
+fn h_resolve_case(globals: &RpGlobals, name: Str, cfg: &RpConfig, request: &RpRequest) {
+    h_print(str_cat(rp_s("CASE "), name));
+    let result: RpResolveResult = rp_resolve(cfg, globals, request);
+    if result.err.has_error {
+        h_print(h_err(&result.err.error));
+    } else {
+        h_print(h_resolved(&result.resolved));
+    };
+}
+
+fn h_prepare_case(globals: &RpGlobals, name: Str, cfg: &RpConfig, request: &RpRequest) {
+    h_print(str_cat(rp_s("CASE "), name));
+    let result: RpPrepareResult = rp_prepare(cfg, globals, request);
+    if result.err.has_error {
+        h_print(h_err(&result.err.error));
+    } else {
+        h_print(h_prepared(&result.prepared));
+    };
+}
+
+fn h_stream_case(globals: &RpGlobals, name: Str, cfg: &RpConfig, request: &RpRequest) {
+    h_print(str_cat(rp_s("CASE "), name));
+    let on_before: i64 = len(globals.on_event_log);
+    let cb_before: i64 = len(globals.callback_log);
+    let no_prepared: Option<RpPrepared> = None;
+    let result: RpStreamOut = rp_stream(cfg, globals, request, &no_prepared, false, true);
+    let on_count: i64 = len(globals.on_event_log) - on_before;
+    let cb_count: i64 = len(globals.callback_log) - cb_before;
+    if result.err.has_error {
+        let line: Str = str_cat(rp_s("STREAM err on="), rp_i64_str(on_count));
+        line = str_cat(line, rp_s(" cb="));
+        line = str_cat(line, rp_i64_str(cb_count));
+        h_print(line);
+        h_print(h_err(&result.err.error));
+    } else {
+        let line: Str = str_cat(rp_s("STREAM ok n="), rp_i64_str(len(result.events)));
+        line = str_cat(line, rp_s(" on="));
+        line = str_cat(line, rp_i64_str(on_count));
+        line = str_cat(line, rp_s(" cb="));
+        line = str_cat(line, rp_i64_str(cb_count));
+        h_print(line);
+        let i: i64 = 0;
+        while i < len(result.events) {
+            h_print(h_event(&result.events[i]));
+            i = i + 1;
+        }
+    };
+}
+
+fn h_script(chunks: Vec<Str>, error: Option<RpTransportError>) -> RpTransportScript {
+    let headers: Vec<RpPair> = Vec::new();
+    headers.push(h_pair(rp_s("content-type"), rp_s("text/event-stream")));
+    return RpTransportScript {
+        info: Some(RpResponseInfo { status: 200, headers: headers }),
+        chunks: chunks, error: error,
+    };
+}
+
+fn h_transport_error(message: Str, problem: Str, code: Option<Str>, retryable: bool) -> RpTransportError {
+    return RpTransportError {
+        message: message, problem: problem, status: None, code: code,
+        retry_after_ms: None, retryable: retryable, scope: None,
+        timeout_ms: None, headers: Vec::new(), body: None, http: None,
+        cause: None, delivery: None, operation: None,
+    };
+}
+
+// ---------- cases ----------
+
+fn h_cases_schemas() {
+    h_print(rp_s("CASE schemas"));
+    let schemas: Vec<RpSchemaEntry> = rp_tool_schemas();
+    let i: i64 = 0;
+    while i < len(schemas) {
+        let line: Str = str_cat(rp_s("S "), h_esc(schemas[i].name));
+        line = str_cat(line, rp_s(" "));
+        line = str_cat(line, h_json(&schemas[i].schema));
+        h_print(line);
+        i = i + 1;
+    }
+    let outputs: Vec<RpSchemaEntry> = rp_tool_output_schemas();
+    let j: i64 = 0;
+    while j < len(outputs) {
+        let line: Str = str_cat(rp_s("O "), h_esc(outputs[j].name));
+        line = str_cat(line, rp_s(" "));
+        line = str_cat(line, h_json(&outputs[j].schema));
+        h_print(line);
+        j = j + 1;
+    }
+}
+
+fn h_run_mt(globals: &RpGlobals, cfg: &RpConfig, name: Str, params: &RpModelToolsParams) {
+    h_print(str_cat(rp_s("CASE mt_"), name));
+    let tools: Vec<RpTool> = rp_model_tools(cfg, globals, params);
+    let i: i64 = 0;
+    while i < len(tools) {
+        h_print(h_tool(&tools[i]));
+        i = i + 1;
+    }
+}
+
+fn h_cases_mt_1(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let cfg: RpConfig = h_config_t(globals, h_catalog_openai(), tools);
+    let p0: RpModelToolsParams = rp_model_tools_defaults();
+    h_run_mt(globals, &cfg, rp_s("defaults"), &p0);
+    let p1: RpModelToolsParams = rp_model_tools_defaults();
+    p1.wait = true;
+    p1.todo_enabled = true;
+    p1.websearch = true;
+    p1.env_secrets = true;
+    p1.image = true;
+    p1.video = true;
+    p1.machines = true;
+    p1.decision = true;
+    h_run_mt(globals, &cfg, rp_s("flags"), &p1);
+}
+
+fn h_cases_mt_2(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let cfg: RpConfig = h_config_t(globals, h_catalog_openai(), tools);
+    let p2: RpModelToolsParams = rp_model_tools_defaults();
+    p2.execute_denied = true;
+    h_run_mt(globals, &cfg, rp_s("execute_denied"), &p2);
+}
+
+fn h_cases_mt_2b(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let cfg: RpConfig = h_config_t(globals, h_catalog_openai(), tools);
+    let p3: RpModelToolsParams = rp_model_tools_defaults();
+    p3.mode = RpMode { full: true, agents: true, repl: false, subagent: true };
+    p3.wait = true;
+    h_run_mt(globals, &cfg, rp_s("full"), &p3);
+}
+
+fn h_cases_mt_3(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let cfg: RpConfig = h_config_t(globals, h_catalog_openai(), tools);
+    let p4: RpModelToolsParams = rp_model_tools_defaults();
+    p4.hidden.push(rp_s("read"));
+    p4.hidden.push(rp_s("shell"));
+    p4.denied_actions.push(rp_s("edit"));
+    h_run_mt(globals, &cfg, rp_s("hidden_denied"), &p4);
+    let p5: RpModelToolsParams = rp_model_tools_defaults();
+    p5.simulated.push(RpSimulated {
+        name: rp_s("sim_tool"), description: rp_s("Simulated tool"),
+        input_schema: h_mjparse(rp_s("{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"string\"}},\"required\":[\"x\"]}")),
+        output_schema: Some(h_mjparse(rp_s("{\"type\":\"object\",\"properties\":{\"y\":{\"type\":\"number\"}}}"))),
+        permission: rp_s("sim"), codemode: true, catalog_path: rp_s("sim.tool"),
+    });
+    h_run_mt(globals, &cfg, rp_s("simulated"), &p5);
+}
+
+fn h_cases_mt_4(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let cfg: RpConfig = h_config_t(globals, h_catalog_openai(), tools);
+    let p6: RpModelToolsParams = rp_model_tools_defaults();
+    p6.execute_denied = true;
+    p6.simulated.push(RpSimulated {
+        name: rp_s("sim_tool"), description: rp_s("Simulated tool"),
+        input_schema: h_mjparse(rp_s("{\"type\":\"object\",\"properties\":{}}")),
+        output_schema: None,
+        permission: rp_s("sim"), codemode: true, catalog_path: rp_s("sim.tool"),
+    });
+    h_run_mt(globals, &cfg, rp_s("simulated_denied"), &p6);
+}
+
+fn h_cases_mt_4b(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let cfg: RpConfig = h_config_t(globals, h_catalog_openai(), tools);
+    let p7: RpModelToolsParams = rp_model_tools_defaults();
+    p7.structured_schema = Some(h_mjparse(rp_s("{\"type\":\"object\",\"properties\":{\"answer\":{\"type\":\"string\"}},\"required\":[\"answer\"]}")));
+    h_run_mt(globals, &cfg, rp_s("structured"), &p7);
+}
+
+fn h_cases_mt_5(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let cfg: RpConfig = h_config_t(globals, h_catalog_openai(), tools);
+    let p8: RpModelToolsParams = rp_model_tools_defaults();
+    p8.subagent_join = true;
+    p8.codemode_shell_timeout = true;
+    p8.shell_name = Some(rp_s("zsh"));
+    h_run_mt(globals, &cfg, rp_s("shell_join"), &p8);
+    let p9: RpModelToolsParams = rp_model_tools_defaults();
+    p9.delegate = false;
+    h_run_mt(globals, &cfg, rp_s("no_delegate"), &p9);
+}
+
+fn h_cases_resolve(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let cfg1: RpConfig = h_config_t(globals, h_catalog_openai(), tools);
+    let req1: RpRequest = h_request(h_agent_std(h_mref(rp_s("openai"), rp_s("m1"))), h_mref(rp_s("openai"), rp_s("m1")), h_system_std(), Vec::new(), h_ses());
+    h_resolve_case(globals, rp_s("res_openai"), &cfg1, &req1);
+    let models2: Vec<RpModelInfo> = Vec::new();
+    models2.push(h_model(rp_s("anthropic"), rp_s("m1")));
+    let cat2: Vec<RpSnapshot> = Vec::new();
+    cat2.push(h_snapshot(h_provider(rp_s("anthropic"), rp_s("@opencode/ai/providers/anthropic"), None, None), models2));
+    let base2: RpConfig = h_base_config(cat2);
+    base2.credentials.rows.push(RpCredStored {
+        entry: RpCredEntry {
+            id: rp_s("cred1"), integration_id: rp_s("anthropic"), label: rp_s(""),
+            active: true,
+            value: RpCredValue::Key(RpCredKey { key: rp_s("sk-stored"), metadata: None }),
+        },
+        seq: 0,
+    });
+    base2.credentials.next_seq = 1;
+    let cfg2: RpConfig = h_create(globals, &base2, tools);
+    let req2: RpRequest = h_request(h_agent_std(h_mref(rp_s("anthropic"), rp_s("m1"))), h_mref(rp_s("anthropic"), rp_s("m1")), h_system_std(), Vec::new(), h_ses());
+    h_resolve_case(globals, rp_s("res_anthropic_stored"), &cfg2, &req2);
+    let models3: Vec<RpModelInfo> = Vec::new();
+    models3.push(h_model(rp_s("mistral"), rp_s("m1")));
+    let cat3: Vec<RpSnapshot> = Vec::new();
+    cat3.push(h_snapshot(h_provider(rp_s("mistral"), rp_s("@opencode/ai/providers/mistral"), None, None), models3));
+    let base3: RpConfig = h_base_config(cat3);
+    base3.env.push(h_pair(rp_s("MISTRAL_API_KEY"), rp_s("sk-env")));
+    let cfg3: RpConfig = h_create(globals, &base3, tools);
+    let req3: RpRequest = h_request(h_agent_std(h_mref(rp_s("mistral"), rp_s("m1"))), h_mref(rp_s("mistral"), rp_s("m1")), h_system_std(), Vec::new(), h_ses());
+    h_resolve_case(globals, rp_s("res_mistral_env"), &cfg3, &req3);
+    let cfg4: RpConfig = h_config_t(globals, h_catalog_cohere(), tools);
+    let req4: RpRequest = h_request(h_agent_std(h_mref(rp_s("cohere"), rp_s("m1"))), h_mref(rp_s("cohere"), rp_s("m1")), h_system_std(), Vec::new(), h_ses());
+    h_resolve_case(globals, rp_s("res_cohere"), &cfg4, &req4);
+    let cfg5: RpConfig = h_config_t(globals, h_catalog_alibaba_chat(), tools);
+    let req5: RpRequest = h_request(h_agent_std(h_mref(rp_s("alibaba"), rp_s("m1"))), h_mref(rp_s("alibaba"), rp_s("m1")), h_system_std(), Vec::new(), h_ses());
+    h_resolve_case(globals, rp_s("res_alibaba_chat"), &cfg5, &req5);
+    let cfg6: RpConfig = h_config_t(globals, h_catalog_alibaba_messages(), tools);
+    h_resolve_case(globals, rp_s("res_alibaba_messages"), &cfg6, &req5);
+    let models7: Vec<RpModelInfo> = Vec::new();
+    models7.push(h_model(rp_s("azure"), rp_s("m1")));
+    let cat7: Vec<RpSnapshot> = Vec::new();
+    cat7.push(h_snapshot(h_provider(rp_s("azure"), rp_s("@opencode/ai/providers/azure/chat"), Some(h_jparse(rp_s("{\"apiKey\":\"sk-azure\",\"baseURL\":\"https://res.openai.azure.com\",\"apiVersion\":\"2024-02-01\"}"))), None), models7));
+    let cfg7: RpConfig = h_config_t(globals, cat7, tools);
+    let req7: RpRequest = h_request(h_agent_std(h_mref(rp_s("azure"), rp_s("m1"))), h_mref(rp_s("azure"), rp_s("m1")), h_system_std(), Vec::new(), h_ses());
+    h_resolve_case(globals, rp_s("res_azure"), &cfg7, &req7);
+    let free_model: RpModelInfo = h_model(rp_s("opencode"), rp_s("free1"));
+    free_model.cost.push(RpCost { tier_size: None, input: 0, output: 0, cache_read: 0, cache_write: 0 });
+    let models8: Vec<RpModelInfo> = Vec::new();
+    models8.push(free_model);
+    let cat8: Vec<RpSnapshot> = Vec::new();
+    cat8.push(h_snapshot(h_provider(rp_s("opencode"), rp_s("@opencode/ai/providers/opencode"), None, None), models8));
+    let cfg8: RpConfig = h_config_t(globals, cat8, tools);
+    let req8: RpRequest = h_request(h_agent_std(h_mref(rp_s("opencode"), rp_s("free1"))), h_mref(rp_s("opencode"), rp_s("free1")), h_system_std(), Vec::new(), h_ses());
+    h_resolve_case(globals, rp_s("res_opencode_free"), &cfg8, &req8);
+    let var_model: RpModelInfo = h_model(rp_s("openai"), rp_s("m1"));
+    var_model.variants.push(RpVariant {
+        id: rp_s("high"),
+        settings: Some(h_jparse(rp_s("{\"reasoningEffort\":\"high\"}"))),
+        headers: None, body: None,
+    });
+    let models9: Vec<RpModelInfo> = Vec::new();
+    models9.push(var_model);
+    let cat9: Vec<RpSnapshot> = Vec::new();
+    cat9.push(h_snapshot(h_provider(rp_s("openai"), rp_s("@opencode/ai/providers/openai/chat"), Some(h_jparse(rp_s("{\"apiKey\":\"sk-openai\"}"))), None), models9));
+    let cfg9: RpConfig = h_config_t(globals, cat9, tools);
+    let req9: RpRequest = h_request(h_agent_std(h_mref_v(rp_s("openai"), rp_s("m1"), rp_s("high"))), h_mref_v(rp_s("openai"), rp_s("m1"), rp_s("high")), h_system_std(), Vec::new(), h_ses());
+    h_resolve_case(globals, rp_s("res_variant"), &cfg9, &req9);
+    let req10: RpRequest = h_request(h_agent_std(h_mref(rp_s("openai"), rp_s("nope"))), h_mref(rp_s("openai"), rp_s("nope")), h_system_std(), Vec::new(), h_ses());
+    h_resolve_case(globals, rp_s("res_unavailable"), &cfg1, &req10);
+    let models11: Vec<RpModelInfo> = Vec::new();
+    models11.push(h_model(rp_s("openai"), rp_s("m1")));
+    let cat11: Vec<RpSnapshot> = Vec::new();
+    cat11.push(h_snapshot(h_provider(rp_s("openai"), rp_s("weird/pkg"), Some(h_jparse(rp_s("{\"apiKey\":\"sk\"}"))), None), models11));
+    let cfg11: RpConfig = h_config_t(globals, cat11, tools);
+    h_resolve_case(globals, rp_s("res_bad_package"), &cfg11, &req1);
+    let req12: RpRequest = h_request(h_agent_std(h_mref_v(rp_s("openai"), rp_s("m1"), rp_s("ultra"))), h_mref_v(rp_s("openai"), rp_s("m1"), rp_s("ultra")), h_system_std(), Vec::new(), h_ses());
+    h_resolve_case(globals, rp_s("res_bad_variant"), &cfg1, &req12);
+    let models13: Vec<RpModelInfo> = Vec::new();
+    models13.push(h_model(rp_s("openai"), rp_s("m1")));
+    let cat13: Vec<RpSnapshot> = Vec::new();
+    cat13.push(h_snapshot(h_provider(rp_s("openai"), rp_s("@opencode/ai/providers/openai/chat"), None, Some(rp_s("corp"))), models13));
+    let base13: RpConfig = h_base_config(cat13);
+    base13.identity_present = true;
+    base13.identity_tokens.push(h_pair(rp_s("corp"), rp_s("tok123")));
+    let cfg13: RpConfig = h_create(globals, &base13, tools);
+    h_resolve_case(globals, rp_s("res_identity"), &cfg13, &req1);
+    let models14: Vec<RpModelInfo> = Vec::new();
+    models14.push(h_model(rp_s("openai"), rp_s("m1")));
+    let cat14: Vec<RpSnapshot> = Vec::new();
+    cat14.push(h_snapshot(h_provider(rp_s("openai"), rp_s("@opencode/ai/providers/openai/chat"), None, None), models14));
+    let base14: RpConfig = h_base_config(cat14);
+    base14.credentials.rows.push(RpCredStored {
+        entry: RpCredEntry {
+            id: rp_s("cred2"), integration_id: rp_s("openai"), label: rp_s(""),
+            active: true,
+            value: RpCredValue::OAuth(RpCredOAuth {
+                method_id: rp_s("browser"), refresh: rp_s("r1"),
+                access: rp_s("old-token"), expires: 0, metadata: None,
+            }),
+        },
+        seq: 0,
+    });
+    base14.credentials.next_seq = 1;
+    base14.oauth_present = true;
+    base14.oauth_results.push(RpOauthResult {
+        id: rp_s("cred2"), kind: 0,
+        value: RpCredValue::OAuth(RpCredOAuth {
+            method_id: rp_s("browser"), refresh: rp_s("r2"),
+            access: rp_s("new-token"), expires: 999, metadata: None,
+        }),
+        error_message: rp_s(""),
+    });
+    base14.persist_present = true;
+    base14.persist_ok = true;
+    let cfg14: RpConfig = h_create(globals, &base14, tools);
+    h_resolve_case(globals, rp_s("res_oauth_refresh"), &cfg14, &req1);
+    let base15: RpConfig = h_base_config(cat14);
+    base15.credentials.rows.push(RpCredStored {
+        entry: RpCredEntry {
+            id: rp_s("cred2"), integration_id: rp_s("openai"), label: rp_s(""),
+            active: true,
+            value: RpCredValue::OAuth(RpCredOAuth {
+                method_id: rp_s("browser"), refresh: rp_s("r1"),
+                access: rp_s("old-token"), expires: 0, metadata: None,
+            }),
+        },
+        seq: 0,
+    });
+    base15.credentials.next_seq = 1;
+    base15.oauth_present = true;
+    base15.oauth_results.push(RpOauthResult {
+        id: rp_s("cred2"), kind: 0,
+        value: RpCredValue::OAuth(RpCredOAuth {
+            method_id: rp_s("browser"), refresh: rp_s("r2"),
+            access: rp_s("new-token"), expires: 999, metadata: None,
+        }),
+        error_message: rp_s(""),
+    });
+    base15.persist_present = true;
+    base15.persist_ok = false;
+    base15.persist_error = rp_s("disk full");
+    let cfg15: RpConfig = h_create(globals, &base15, tools);
+    h_resolve_case(globals, rp_s("res_oauth_persist_fail"), &cfg15, &req1);
+}
+
+fn h_std_request(pid: Str) -> RpRequest {
+    return h_request(
+        h_agent_std(h_mref(pid, rp_s("m1"))),
+        h_mref(pid, rp_s("m1")),
+        h_system_std(), h_hist_std(h_mref(pid, rp_s("m1"))), h_ses());
+}
+
+fn h_cases_prep_a(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let cfg_o: RpConfig = h_config_t(globals, h_catalog_openai(), tools);
+    let req_std_prep_openai: RpRequest = h_std_request(rp_s("openai"));
+    h_prepare_case(globals, rp_s("prep_openai"), &cfg_o, &req_std_prep_openai);
+    let cfg_a: RpConfig = h_config_t(globals, h_catalog_anthropic(), tools);
+    let req_std_prep_anthropic: RpRequest = h_std_request(rp_s("anthropic"));
+    h_prepare_case(globals, rp_s("prep_anthropic"), &cfg_a, &req_std_prep_anthropic);
+}
+
+fn h_cases_prep_a2(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let cfg_m: RpConfig = h_config_t(globals, h_catalog_mistral(), tools);
+    let req_std_prep_mistral: RpRequest = h_std_request(rp_s("mistral"));
+    h_prepare_case(globals, rp_s("prep_mistral"), &cfg_m, &req_std_prep_mistral);
+    let cfg_c: RpConfig = h_config_t(globals, h_catalog_cohere(), tools);
+    let req_std_prep_cohere: RpRequest = h_std_request(rp_s("cohere"));
+    h_prepare_case(globals, rp_s("prep_cohere"), &cfg_c, &req_std_prep_cohere);
+}
+
+fn h_cases_prep_a3(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let cfg_ac: RpConfig = h_config_t(globals, h_catalog_alibaba_chat(), tools);
+    let req_std_prep_alibaba_chat: RpRequest = h_std_request(rp_s("alibaba"));
+    h_prepare_case(globals, rp_s("prep_alibaba_chat"), &cfg_ac, &req_std_prep_alibaba_chat);
+    let cfg_am: RpConfig = h_config_t(globals, h_catalog_alibaba_messages(), tools);
+    let req_std_prep_alibaba_messages: RpRequest = h_std_request(rp_s("alibaba"));
+    h_prepare_case(globals, rp_s("prep_alibaba_messages"), &cfg_am, &req_std_prep_alibaba_messages);
+}
+
+fn h_cases_prep_b(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let cfg_o: RpConfig = h_config_t(globals, h_catalog_openai(), tools);
+    let cfg_a: RpConfig = h_config_t(globals, h_catalog_anthropic(), tools);
+    let cfg_m: RpConfig = h_config_t(globals, h_catalog_mistral(), tools);
+    let cfg_c: RpConfig = h_config_t(globals, h_catalog_cohere(), tools);
+    let req_gen: RpRequest = h_request(
+        h_agent(Some(h_mref(rp_s("openai"), rp_s("m1"))),
+            h_jparse(rp_s("{\"temperature\":0.5,\"topP\":0.9,\"maxTokens\":123,\"stop\":[\"END\"],\"seed\":7}")),
+            Vec::new(),
+            h_jparse(rp_s("{\"model\":\"evil\",\"stream\":false,\"customKey\":1}"))),
+        h_mref(rp_s("openai"), rp_s("m1")), h_system_std(), h_hist_simple(), h_ses());
+    h_prepare_case(globals, rp_s("prep_openai_gen"), &cfg_o, &req_gen);
+}
+
+fn h_cases_prep_b_think(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let cfg_a: RpConfig = h_config_t(globals, h_catalog_anthropic(), tools);
+    let req_think: RpRequest = h_request(
+        h_agent(Some(h_mref(rp_s("anthropic"), rp_s("m1"))),
+            h_jparse(rp_s("{\"thinking\":{\"type\":\"adaptive\"}}")),
+            Vec::new(), JsonT::JObject(Vec::new())),
+        h_mref(rp_s("anthropic"), rp_s("m1")), h_system_std(),
+        h_hist_std(h_mref(rp_s("anthropic"), rp_s("m1"))), h_ses());
+    h_prepare_case(globals, rp_s("prep_anthropic_thinking"), &cfg_a, &req_think);
+}
+
+fn h_cases_prep_b_budget(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let cfg_a: RpConfig = h_config_t(globals, h_catalog_anthropic(), tools);
+    let req_budget: RpRequest = h_request(
+        h_agent(Some(h_mref(rp_s("anthropic"), rp_s("m1"))),
+            h_jparse(rp_s("{\"thinking\":{\"type\":\"enabled\",\"budget_tokens\":2048}}")),
+            Vec::new(), JsonT::JObject(Vec::new())),
+        h_mref(rp_s("anthropic"), rp_s("m1")), h_system_std(), h_hist_simple(), h_ses());
+    h_prepare_case(globals, rp_s("prep_anthropic_thinking_budget"), &cfg_a, &req_budget);
+}
+
+fn h_cases_prep_b2(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let cfg_m: RpConfig = h_config_t(globals, h_catalog_mistral(), tools);
+    let cfg_a: RpConfig = h_config_t(globals, h_catalog_anthropic(), tools);
+    let req_mopts: RpRequest = h_request(
+        h_agent(Some(h_mref(rp_s("mistral"), rp_s("m1"))),
+            h_jparse(rp_s("{\"safePrompt\":true,\"documentImageLimit\":2.5,\"parallelToolCalls\":false,\"reasoningEffort\":\"high\",\"promptMode\":\"reasoning\",\"promptCacheKey\":\"k1\"}")),
+            Vec::new(), JsonT::JObject(Vec::new())),
+        h_mref(rp_s("mistral"), rp_s("m1")), h_system_std(), h_hist_simple(), h_ses());
+    h_prepare_case(globals, rp_s("prep_mistral_opts"), &cfg_m, &req_mopts);
+}
+
+fn h_cases_prep_b2_hosted(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let cfg_a: RpConfig = h_config_t(globals, h_catalog_anthropic(), tools);
+    let req_hosted_a: RpRequest = h_request(
+        h_agent(Some(h_mref(rp_s("anthropic"), rp_s("m1"))),
+            h_jparse(rp_s("{\"hostedTools\":[{\"type\":\"web_search_20250305\",\"name\":\"web_search\"}]}")),
+            Vec::new(), JsonT::JObject(Vec::new())),
+        h_mref(rp_s("anthropic"), rp_s("m1")), h_system_std(), h_hist_simple(), h_ses());
+    h_prepare_case(globals, rp_s("prep_anthropic_hosted"), &cfg_a, &req_hosted_a);
+}
+
+fn h_cases_prep_b3(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let cfg_o: RpConfig = h_config_t(globals, h_catalog_openai(), tools);
+    let cfg_c: RpConfig = h_config_t(globals, h_catalog_cohere(), tools);
+    let req_hosted_o: RpRequest = h_request(
+        h_agent(Some(h_mref(rp_s("openai"), rp_s("m1"))),
+            h_jparse(rp_s("{\"hostedTools\":[{\"type\":\"web_search\"}]}")),
+            Vec::new(), JsonT::JObject(Vec::new())),
+        h_mref(rp_s("openai"), rp_s("m1")), h_system_std(), h_hist_simple(), h_ses());
+    h_prepare_case(globals, rp_s("prep_openai_hosted_err"), &cfg_o, &req_hosted_o);
+}
+
+fn h_cases_prep_b3_hostedc(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let cfg_c: RpConfig = h_config_t(globals, h_catalog_cohere(), tools);
+    let req_hosted_c: RpRequest = h_request(
+        h_agent(Some(h_mref(rp_s("cohere"), rp_s("m1"))),
+            h_jparse(rp_s("{\"hostedTools\":[{\"type\":\"web_search\"}]}")),
+            Vec::new(), JsonT::JObject(Vec::new())),
+        h_mref(rp_s("cohere"), rp_s("m1")), h_system_std(), h_hist_simple(), h_ses());
+    h_prepare_case(globals, rp_s("prep_cohere_hosted_err"), &cfg_c, &req_hosted_c);
+}
+
+fn h_cases_prep_b3_fit(globals: &RpGlobals, tools: &Vec<RpTool>) {
+
+    let fit_model: RpModelInfo = h_model(rp_s("openai"), rp_s("m1"));
+    fit_model.limit_context = 2000;
+    fit_model.limit_output = 1000;
+    let fit_models: Vec<RpModelInfo> = Vec::new();
+    fit_models.push(fit_model);
+    let fit_cat: Vec<RpSnapshot> = Vec::new();
+    fit_cat.push(h_snapshot(h_provider(rp_s("openai"), rp_s("@opencode/ai/providers/openai/chat"), Some(h_jparse(rp_s("{\"apiKey\":\"sk-openai\"}"))), None), fit_models));
+    let cfg_fit: RpConfig = h_config_t(globals, fit_cat, tools);
+    let long_text: Str = rp_s("");
+    let li: i64 = 0;
+    while li < 4000 {
+        long_text = str_cat(long_text, rp_s("x"));
+        li = li + 1;
+    }
+    let fit_hist: Vec<RpMessage> = Vec::new();
+    fit_hist.push(h_user(long_text));
+    let req_fit: RpRequest = h_request(
+        h_agent_std(h_mref(rp_s("openai"), rp_s("m1"))),
+        h_mref(rp_s("openai"), rp_s("m1")), h_system_std(), fit_hist, h_ses());
+    h_prepare_case(globals, rp_s("prep_fitted"), &cfg_fit, &req_fit);
+}
+
+fn h_cases_prep_b3_title(globals: &RpGlobals, tools: &Vec<RpTool>) {
+
+    let base_title: RpConfig = h_base_config(h_catalog_openai());
+    base_title.request_kind = rp_s("title");
+    let cfg_title: RpConfig = h_create(globals, &base_title, tools);
+    let req_title: RpRequest = h_request(
+        h_agent_std(h_mref(rp_s("openai"), rp_s("m1"))),
+        h_mref(rp_s("openai"), rp_s("m1")), h_system_std(), h_hist_simple(), h_ses());
+    h_prepare_case(globals, rp_s("prep_title"), &cfg_title, &req_title);
+}
+
+fn h_cases_prep_b3_portkey(globals: &RpGlobals, tools: &Vec<RpTool>) {
+
+    let pk_models: Vec<RpModelInfo> = Vec::new();
+    pk_models.push(h_model(rp_s("portkey"), rp_s("m1")));
+    let pk_cat: Vec<RpSnapshot> = Vec::new();
+    pk_cat.push(h_snapshot(h_provider(rp_s("portkey"), rp_s("@opencode/ai/providers/openai-compatible"), Some(h_jparse(rp_s("{\"apiKey\":\"sk-pk\",\"baseURL\":\"https://api.portkey.ai/v1\"}"))), None), pk_models));
+    let cfg_pk: RpConfig = h_config_t(globals, pk_cat, tools);
+    let pk_headers: Vec<RpPair> = Vec::new();
+    pk_headers.push(h_pair(rp_s("Authorization"), rp_s("Bearer sk-gw")));
+    let req_pk: RpRequest = h_request(
+        h_agent(Some(h_mref(rp_s("portkey"), rp_s("m1"))), JsonT::JObject(Vec::new()), pk_headers, JsonT::JObject(Vec::new())),
+        h_mref(rp_s("portkey"), rp_s("m1")), h_system_std(), h_hist_simple(), h_ses());
+    h_prepare_case(globals, rp_s("prep_portkey"), &cfg_pk, &req_pk);
+}
+
+fn h_cases_attachment(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let hash: Str = rp_s("");
+    let i: i64 = 0;
+    while i < 64 {
+        hash = str_cat(hash, rp_s("c"));
+        i = i + 1;
+    }
+    let path: Str = str_cat(str_cat(rp_s("FIXDIR_PLACEHOLDER/blobs/"), hash), rp_s(""));
+    let file_json: Str = str_cat(rp_s("{\"mime\":\"image/png\",\"uri\":\"media:"), hash);
+    file_json = str_cat(file_json, rp_s("\",\"name\":\"blob.png\"}"));
+    let files: Vec<Json> = Vec::new();
+    files.push(h_mjparse(file_json));
+    let hist: Vec<RpMessage> = Vec::new();
+    hist.push(h_user_files(rp_s("blob please"), files));
+    let req: RpRequest = h_request(
+        h_agent_std(h_mref(rp_s("openai"), rp_s("m1"))),
+        h_mref(rp_s("openai"), rp_s("m1")), h_system_std(), hist, h_ses());
+    let base1: RpConfig = h_base_config(h_catalog_openai());
+    base1.attach_mode = 1;
+    base1.attach_paths.push(h_pair(hash, path));
+    base1.file_contents.push(h_pair(path, rp_s("hello-bytes")));
+    let cfg1: RpConfig = h_create(globals, &base1, tools);
+    h_prepare_case(globals, rp_s("prep_attach_scripted"), &cfg1, &req);
+    let base2: RpConfig = h_base_config(h_catalog_openai());
+    base2.env.push(h_pair(rp_s("XDG_DATA_HOME"), rp_s("FIXDIR_PLACEHOLDER/xdg")));
+    let entry_fields: Vec<JsonTField> = Vec::new();
+    let exp_fields: Vec<JsonTField> = Vec::new();
+    exp_fields.push(JsonTField { key: rp_s("media_blob"), value: JsonT::JBool(true) });
+    entry_fields.push(JsonTField { key: rp_s("experimental"), value: JsonT::JObject(exp_fields) });
+    base2.config_entries.push(JsonT::JObject(entry_fields));
+    let blob_path: Str = str_cat(rp_s("FIXDIR_PLACEHOLDER/xdg/opencode/blobs/"), hash);
+    base2.file_exists.push(blob_path);
+    base2.file_contents.push(h_pair(blob_path, rp_s("hello-bytes")));
+    let cfg2: RpConfig = h_create(globals, &base2, tools);
+    h_prepare_case(globals, rp_s("prep_attach_default"), &cfg2, &req);
+}
+
+fn h_cases_stream_1(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let chunks_o: Vec<Str> = Vec::new();
+    chunks_o.push(rp_s("data: {\"id\":\"chatcmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hel\"},\"finish_reason\":null}]}\n\n"));
+    chunks_o.push(rp_s("data: {\"id\":\"chatcmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"lo\"},\"finish_reason\":null}]}\n\n"));
+    chunks_o.push(rp_s("data: {\"id\":\"chatcmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call9\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"/tmp/y\\\"}\"}}]},\"finish_reason\":null}]}\n\n"));
+    chunks_o.push(rp_s("data: {\"id\":\"chatcmpl-1\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15}}\n\n"));
+    chunks_o.push(rp_s("data: [DONE]\n\n"));
+    let base_o: RpConfig = h_base_config(h_catalog_openai());
+    base_o.transport = h_script(chunks_o, None);
+    let cfg_o: RpConfig = h_create(globals, &base_o, tools);
+    let req_o: RpRequest = h_request(
+        h_agent_std(h_mref(rp_s("openai"), rp_s("m1"))),
+        h_mref(rp_s("openai"), rp_s("m1")), h_system_std(), h_hist_simple(), h_ses());
+    h_stream_case(globals, rp_s("stream_openai"), &cfg_o, &req_o);
+    let chunks_a: Vec<Str> = Vec::new();
+    chunks_a.push(rp_s("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg1\",\"model\":\"m1\",\"usage\":{\"input_tokens\":12,\"output_tokens\":1}}}\n\n"));
+    chunks_a.push(rp_s("event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"));
+    chunks_a.push(rp_s("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi there\"}}\n\n"));
+    chunks_a.push(rp_s("event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n"));
+    chunks_a.push(rp_s("event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":3}}\n\n"));
+    chunks_a.push(rp_s("event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"));
+    let base_a: RpConfig = h_base_config(h_catalog_anthropic());
+    base_a.transport = h_script(chunks_a, None);
+    let cfg_a: RpConfig = h_create(globals, &base_a, tools);
+    let req_a: RpRequest = h_request(
+        h_agent_std(h_mref(rp_s("anthropic"), rp_s("m1"))),
+        h_mref(rp_s("anthropic"), rp_s("m1")), h_system_std(), h_hist_simple(), h_ses());
+    h_stream_case(globals, rp_s("stream_anthropic"), &cfg_a, &req_a);
+}
+
+fn h_cases_stream_2(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let chunks_m: Vec<Str> = Vec::new();
+    chunks_m.push(rp_s("data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Bonjour\"},\"finish_reason\":null}]}\n\n"));
+    chunks_m.push(rp_s("data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":4,\"completion_tokens\":2,\"total_tokens\":6}}\n\n"));
+    chunks_m.push(rp_s("data: [DONE]\n\n"));
+    let base_m: RpConfig = h_base_config(h_catalog_mistral());
+    base_m.transport = h_script(chunks_m, None);
+    let cfg_m: RpConfig = h_create(globals, &base_m, tools);
+    let req_m: RpRequest = h_request(
+        h_agent_std(h_mref(rp_s("mistral"), rp_s("m1"))),
+        h_mref(rp_s("mistral"), rp_s("m1")), h_system_std(), h_hist_simple(), h_ses());
+    h_stream_case(globals, rp_s("stream_mistral"), &cfg_m, &req_m);
+    let chunks_c: Vec<Str> = Vec::new();
+    chunks_c.push(rp_s("data: {\"type\":\"message-start\",\"id\":\"co1\"}\n\n"));
+    chunks_c.push(rp_s("data: {\"type\":\"content-delta\",\"index\":0,\"delta\":{\"message\":{\"content\":{\"type\":\"text\",\"text\":\"Hola\"}}}}\n\n"));
+    chunks_c.push(rp_s("data: {\"type\":\"message-end\",\"delta\":{\"finish_reason\":\"COMPLETE\",\"usage\":{\"tokens\":{\"input_tokens\":3,\"output_tokens\":1}}}}\n\n"));
+    let base_c: RpConfig = h_base_config(h_catalog_cohere());
+    base_c.transport = h_script(chunks_c, None);
+    let cfg_c: RpConfig = h_create(globals, &base_c, tools);
+    let req_c: RpRequest = h_request(
+        h_agent_std(h_mref(rp_s("cohere"), rp_s("m1"))),
+        h_mref(rp_s("cohere"), rp_s("m1")), h_system_std(), h_hist_simple(), h_ses());
+    h_stream_case(globals, rp_s("stream_cohere"), &cfg_c, &req_c);
+}
+
+fn h_cases_stream_3(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    let req_o: RpRequest = h_request(
+        h_agent_std(h_mref(rp_s("openai"), rp_s("m1"))),
+        h_mref(rp_s("openai"), rp_s("m1")), h_system_std(), h_hist_simple(), h_ses());
+    let base_e: RpConfig = h_base_config(h_catalog_openai());
+    base_e.transport = h_script(Vec::new(), Some(h_transport_error(rp_s("conn reset"), rp_s("network"), Some(rp_s("ECONNRESET")), true)));
+    let cfg_e: RpConfig = h_create(globals, &base_e, tools);
+    h_stream_case(globals, rp_s("stream_transport_err"), &cfg_e, &req_o);
+    let media_models: Vec<RpModelInfo> = Vec::new();
+    media_models.push(h_model(rp_s("openai"), rp_s("gpt-media")));
+    let media_cat: Vec<RpSnapshot> = Vec::new();
+    media_cat.push(h_snapshot(h_provider(rp_s("openai"), rp_s("@opencode/ai/providers/openai/chat"), Some(h_jparse(rp_s("{\"apiKey\":\"sk-openai\"}"))), None), media_models));
+    let base_media: RpConfig = h_base_config(media_cat);
+    base_media.transport = h_script(Vec::new(), Some(h_transport_error(rp_s("max 1 image allowed"), rp_s("media-limit"), None, false)));
+    let cfg_media: RpConfig = h_create(globals, &base_media, tools);
+    let req_media: RpRequest = h_request(
+        h_agent_std(h_mref(rp_s("openai"), rp_s("gpt-media"))),
+        h_mref(rp_s("openai"), rp_s("gpt-media")), h_system_std(), h_hist_images(3), h_ses_media());
+    h_stream_case(globals, rp_s("stream_media_recovery"), &cfg_media, &req_media);
+    h_prepare_case(globals, rp_s("prep_media_after"), &cfg_media, &req_media);
+}
+
+fn h_err_case(name: Str, e: &RpTransportError) {
+    h_print(str_cat(rp_s("CASE "), name));
+    let out: RpProviderError = rp_error_of_transport(e);
+    h_print(h_err(&out));
+}
+
+fn h_cases_errors() {
+    let e1: RpTransportError = h_transport_error(rp_s("quota exceeded"), rp_s("quota"), None, true);
+    e1.status = Some(429);
+    e1.body = Some(rp_s("{\"type\":\"FreeUsageLimitError\"}"));
+    h_err_case(rp_s("err_free_limit"), &e1);
+    let e2: RpTransportError = h_transport_error(rp_s("budget"), rp_s("quota"), None, true);
+    e2.status = Some(429);
+    e2.body = Some(rp_s("{\"type\":\"BudgetLimitError\",\"coverage\":\"models\"}"));
+    h_err_case(rp_s("err_budget"), &e2);
+    let e3: RpTransportError = h_transport_error(rp_s("go limit"), rp_s("quota"), None, true);
+    e3.status = Some(429);
+    e3.body = Some(rp_s("{\"type\":\"GoUsageLimitError\",\"limitName\":\"weekly\"}"));
+    h_err_case(rp_s("err_go_limit"), &e3);
+    let e4: RpTransportError = h_transport_error(rp_s("connect failed"), rp_s("network"), Some(rp_s("ECONNREFUSED")), true);
+    e4.http = Some(RpHttpContext { url: rp_s("https://api.example.com/v1"), status: 0, headers: Vec::new() });
+    h_err_case(rp_s("err_unreachable"), &e4);
+    let e5: RpTransportError = h_transport_error(rp_s("tls failed"), rp_s("network"), Some(rp_s("CERT_HAS_EXPIRED")), true);
+    h_err_case(rp_s("err_cert"), &e5);
+    let e6: RpTransportError = h_transport_error(rp_s("limit"), rp_s("quota"), Some(rp_s("subscription_sharing_usage_limit_exceeded")), true);
+    h_err_case(rp_s("err_token_sharing"), &e6);
+    let e7: RpTransportError = h_transport_error(rp_s("forbidden"), rp_s("auth"), None, false);
+    e7.status = Some(403);
+    e7.body = Some(rp_s("{\"metadata\":{\"reason\":\"lapsed\",\"workspace\":\"wrk_1234567890abcdef\"}}"));
+    h_err_case(rp_s("err_go_refusal"), &e7);
+    h_print(rp_s("CASE err_google_429"));
+    let e8: RpTransportError = h_transport_error(rp_s("quota"), rp_s("quota"), None, true);
+    e8.status = Some(429);
+    e8.headers.push(h_pair(rp_s("retry-after"), rp_s("2.5")));
+    let out8: RpProviderError = rp_error_of_transport_for(rp_s("google-ai-plan"), &e8);
+    h_print(h_err(&out8));
+    h_print(rp_s("CASE err_google_403"));
+    let e9: RpTransportError = h_transport_error(rp_s("forbidden"), rp_s("quota"), None, true);
+    e9.status = Some(403);
+    let out9: RpProviderError = rp_error_of_transport_for(rp_s("google-ai-plan"), &e9);
+    h_print(h_err(&out9));
+}
+
+fn h_cases_optimize(globals: &RpGlobals, tools: &Vec<RpTool>) {
+    h_print(rp_s("CASE optimize_two_step"));
+    let base: RpConfig = h_base_config(h_catalog_anthropic());
+    base.catalog_state_present = true;
+    base.on_catalog_state_present = true;
+    base.catalog_state_on_change_present = true;
+    let cfg: RpConfig = h_create(globals, &base, tools);
+    let system: Vec<Str> = Vec::new();
+    system.push(rp_s("You are helpful."));
+    system.push(rp_s("Extra context."));
+    let req: RpRequest = h_request(
+        h_agent_std(h_mref(rp_s("anthropic"), rp_s("m1"))),
+        h_mref(rp_s("anthropic"), rp_s("m1")), system, h_hist_simple(), h_ses());
+    let r1: RpPrepareResult = rp_prepare(&cfg, globals, &req);
+    if r1.err.has_error {
+        h_print(h_err(&r1.err.error));
+    } else {
+        h_print(h_prepared(&r1.prepared));
+    };
+    let r2: RpPrepareResult = rp_prepare(&cfg, globals, &req);
+    if r2.err.has_error {
+        h_print(h_err(&r2.err.error));
+    } else {
+        h_print(h_prepared(&r2.prepared));
+    };
+    let i: i64 = 0;
+    while i < len(globals.catalog_state) {
+        let line: Str = str_cat(rp_s("STATE "), h_esc(globals.catalog_state[i].key));
+        line = str_cat(line, rp_s("="));
+        line = str_cat(line, h_jsont(&globals.catalog_state[i].value));
+        h_print(line);
+        i = i + 1;
+    }
+    let j: i64 = 0;
+    while j < len(globals.on_catalog_state_log) {
+        h_print(rp_s("ONSTATE"));
+        let k: i64 = 0;
+        while k < len(globals.on_catalog_state_log[j].entries) {
+            let line: Str = str_cat(rp_s("STATE "), h_esc(globals.on_catalog_state_log[j].entries[k].key));
+            line = str_cat(line, rp_s("="));
+            line = str_cat(line, h_jsont(&globals.on_catalog_state_log[j].entries[k].value));
+            h_print(line);
+            k = k + 1;
+        }
+        j = j + 1;
+    }
+    let c: i64 = 0;
+    while c < len(globals.catalog_change_log) {
+        let change: RpCatalogChangeLog = globals.catalog_change_log[c];
+        let line: Str = str_cat(rp_s("CHANGE initial="), h_bool(change.initial));
+        line = str_cat(line, rp_s(" text="));
+        line = str_cat(line, h_esc(change.text));
+        h_print(line);
+        let d: i64 = 0;
+        while d < len(change.delta) {
+            let dl: Str = str_cat(rp_s("D "), h_esc(change.delta[d].key));
+            dl = str_cat(dl, rp_s("="));
+            if change.delta[d].has {
+                dl = str_cat(dl, h_jsont(&change.delta[d].value));
+            } else {
+                dl = str_cat(dl, rp_s("-"));
+            };
+            h_print(dl);
+            d = d + 1;
+        }
+        let hd: i64 = 0;
+        while hd < len(change.hash_delta) {
+            let hl: Str = str_cat(rp_s("HD "), h_esc(change.hash_delta[hd].key));
+            hl = str_cat(hl, rp_s("="));
+            if change.hash_delta[hd].has {
+                hl = str_cat(hl, h_esc(change.hash_delta[hd].value));
+            } else {
+                hl = str_cat(hl, rp_s("-"));
+            };
+            h_print(hl);
+            hd = hd + 1;
+        }
+        c = c + 1;
+    }
+}
+

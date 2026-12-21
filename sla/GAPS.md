@@ -5972,3 +5972,110 @@ program and link whole+object native, 8 expected lines 0 diff.
 Queued/large/host-surface crates and merged fn-size limits remain
 for later AE11 sections. Local bear-sa is 6c6a162; bce7ff5
 full-differential rerun is xiaomao's queue call.
+## G404. scripted transport host (AH2 runner_provider)
+
+Provider_transport's real send path (curl subprocess, socket
+reads, header capture) is scripted: RpTransportScript carries
+the response info, the SSE chunk list and an optional
+transport error, and rp_send_sse drives the real Stream
+parser port and the per-protocol step parsers over those
+chunks. The oracle runs the same script through the real
+lib/stream.ml parser; framing, terminal and error
+conversion behavior is pinned by the differential. Request
+construction (make_request sanitization, auth application,
+timeouts, encoding) is ported for real; only the wire
+transfer itself is scripted.
+
+## G405. scripted host tables on RpConfig (AH2 runner_provider)
+
+Host lookups are injected as data on RpConfig instead of
+performing IO: getenv reads the env pair table; the identity
+service is a token table (get / headers / provider_headers
+outcomes scripted per identity); Sys.file_exists is a path
+list and blob contents a path->content table; OAuth refresh
+results, credential persistence outcomes and catalog-state
+persistence are scripted results plus append-only logs
+(on_event, stream callback, persist, catalog state/change).
+The oracle scripts the same surfaces through the real
+Credential store and stub identity/oauth modules.
+
+## G406. shell selection executable checks (AH2 runner_provider)
+
+Tool_bash.select_shell / Shell_select.environment probe the
+filesystem (is_file, which, realpath). rp_select_shell_name
+reproduces the selection order (SHELL env when compatible
+and present, else /bin/bash, else sh) against the scripted
+file_exists table (G405); path canonicalization beyond
+basename/lowercase/.exe stripping is not modeled because
+only the selected name is observable in tool descriptions.
+
+## G407. create ?tools modeling (AH2 runner_provider)
+
+Runner_provider.create's optional ?tools defaults to
+Lazy.force default_tools. rp_create takes a tools_given flag
+modeling the optional argument: when false it computes
+rp_default_tools itself, when true it keeps the tools the
+caller placed on the config (the differential harness
+computes default tools once per binary and passes them in,
+which is observationally identical because rp_default_tools
+is pure in the config).
+
+## G408. host cwd scripted (AH2 runner_provider)
+
+Global_paths.of_env reports the process home/cwd from the
+host. rgp_host_cwd is scripted to "/" and the data/cache/
+config/state directories derive from the env table
+(XDG_* / OPENCODE_TEST_HOME) exactly as lib/global_paths.ml
+does; only the OS-reported home fallback is replaced by the
+scripted value, and the differential pins XDG_DATA_HOME so
+the fallback is unobservable there.
+
+## G409. media-limit service state placement (AH2 runner_provider)
+
+Media_limit_wire's process-global service (learned per-route
+and per-session media caps) lives in RpGlobals
+(media_route_counts / media_sessions) threaded explicitly
+through rp_prepare / rp_stream, instead of a module-level
+ref. The learning rules (parse, next_cap, window halving,
+route sharing) are ported verbatim; only the state's home
+differs, which is unobservable within one config lifetime.
+
+## G410. catalog module globals in RpGlobals (AH2 runner_provider)
+
+runner_provider.ml's module refs (simulated_catalog_entries,
+catalog_hidden, catalog_local, catalog_denied_actions) and
+Copilot_auto's session-route table live in RpGlobals and are
+written by rp_model_tools / read by rp_optimize_system and
+rp_resolve exactly as the refs are; threading them
+explicitly keeps one globals value per differential binary
+instead of process-global mutable state.
+
+## G411. Empty_instruction_render as panic (AH2 runner_provider)
+
+Instructions.require_text raises Empty_instruction_render on
+an empty catalog render. rcm_require_text panics (9201)
+instead of raising a catchable exception; prepare catches
+only Failure on the OCaml side, so the raise propagates
+there too, and catalog renders are never empty for the
+registries this crate builds. The differential does not
+exercise the empty-render path.
+
+## G412. int_of_string overflow in media-limit parse (AH2 runner_provider)
+
+Media_limit.parse_media_count_limit calls int_of_string on
+captured digit strings, which raises Failure for
+out-of-range values. rp_parse_media_count_limit models an
+unparseable capture as no explicit max instead of raising;
+differential cases avoid digit strings near the 63-bit
+boundary, so the divergence is unobservable there.
+
+## G413. exception modeling beyond Failure (AH2 runner_provider)
+
+failwith surfaces as the raised field of RpFail (cf. G81)
+and rp_prepare converts it to provider.invalid-request
+exactly where OCaml catches Failure. Other OCaml exceptions
+are not distinguished: Media_lowering's status-2 raise (Pdf
+int_of_string, and Division_by_zero on the same path) maps
+to RpFail("int_of_string"), and prepare does not catch
+Division_by_zero on either side. Differential cases avoid
+inputs that raise non-Failure exceptions.

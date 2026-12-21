@@ -1,0 +1,8 @@
+@import "harness_common.sla";
+
+fn main() -> i64 {
+    let globals: RpGlobals = rp_globals_new();
+    let tools: Vec<RpTool> = h_tools_once(&globals);
+    h_cases_prep_b3(&globals, &tools);
+    return 0;
+}
