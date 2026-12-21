@@ -48,6 +48,11 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../json/src/json.sla"
 
+// P2 face68: shared push helpers (volume convergence).
+fn s9_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn s9_push_s9event(v: &Vec<S9Event>, x: S9Event) { v.push(x); }
+
+
 fn s9_lit(s: string) -> Str {
     return str_from_string(s);
 }
@@ -96,12 +101,12 @@ fn s9_split(s: Str, sep: i64) -> Vec<Str> {
     let i: u64 = 0;
     while i < s.len {
         if str_byte(s, i) == sep {
-            out.push(str_sub(s, start, i - start));
+            s9_push_str(&out, str_sub(s, start, i - start));
             start = i + 1;
         };
         i = i + 1;
     }
-    out.push(str_sub(s, start, s.len - start));
+    s9_push_str(&out, str_sub(s, start, s.len - start));
     return out;
 }
 
@@ -231,7 +236,7 @@ fn s9_pending_take_head(f: &S9Follow) {
 // follow_enqueue: returns true when the caller must start
 // the drain worker.
 fn s9_follow_enqueue(f: &S9Follow, event: S9Event) -> bool {
-    f.pending.push(event);
+    s9_push_s9event(&f.pending, event);
     let start: bool = !f.draining;
     if start { f.draining = true; };
     return start;
@@ -298,7 +303,7 @@ fn s9_retry_due(f: &S9Follow, now_ms: i64) -> bool {
 
 // unchecked := x :: unchecked (in-place shift right).
 fn s9_unchecked_prepend(f: &S9Follow, x: Str) {
-    f.unchecked.push(x);
+    s9_push_str(&f.unchecked, x);
     let i: i64 = len(f.unchecked) - 1;
     while i > 0 {
         f.unchecked[i] = f.unchecked[i - 1];
@@ -362,7 +367,7 @@ fn s9_unchecked_ids(f: &S9Follow) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(f.unchecked) {
-        out.push(f.unchecked[i]);
+        s9_push_str(&out, f.unchecked[i]);
         i = i + 1;
     }
     return out;
@@ -416,33 +421,33 @@ fn s9_stats_main_sql(from_ms: i64, to_ms: i64) -> Str {
 
 fn s9_static_asset_prefixes() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(s9_lit("_assets/"));
-    out.push(s9_lit("assets/"));
-    out.push(s9_lit("fonts/"));
-    out.push(s9_lit("i18n/"));
-    out.push(s9_lit("icons/"));
-    out.push(s9_lit("math/"));
-    out.push(s9_lit("snippets/"));
-    out.push(s9_lit("sounds/"));
-    out.push(s9_lit("spell/"));
+    s9_push_str(&out, s9_lit("_assets/"));
+    s9_push_str(&out, s9_lit("assets/"));
+    s9_push_str(&out, s9_lit("fonts/"));
+    s9_push_str(&out, s9_lit("i18n/"));
+    s9_push_str(&out, s9_lit("icons/"));
+    s9_push_str(&out, s9_lit("math/"));
+    s9_push_str(&out, s9_lit("snippets/"));
+    s9_push_str(&out, s9_lit("sounds/"));
+    s9_push_str(&out, s9_lit("spell/"));
     return out;
 }
 
 fn s9_static_asset_files() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(s9_lit("LICENSE"));
-    out.push(s9_lit("THIRD_PARTY_NOTICES.md"));
-    out.push(s9_lit("app.js"));
-    out.push(s9_lit("app_bg.wasm"));
-    out.push(s9_lit("boot.js"));
-    out.push(s9_lit("highlights.wasm"));
-    out.push(s9_lit("manifest.webmanifest"));
-    out.push(s9_lit("mermaid.wasm"));
-    out.push(s9_lit("spell.wasm"));
-    out.push(s9_lit("sw.js"));
-    out.push(s9_lit("themes.json"));
-    out.push(s9_lit("warm.js"));
-    out.push(s9_lit("favicon.ico"));
+    s9_push_str(&out, s9_lit("LICENSE"));
+    s9_push_str(&out, s9_lit("THIRD_PARTY_NOTICES.md"));
+    s9_push_str(&out, s9_lit("app.js"));
+    s9_push_str(&out, s9_lit("app_bg.wasm"));
+    s9_push_str(&out, s9_lit("boot.js"));
+    s9_push_str(&out, s9_lit("highlights.wasm"));
+    s9_push_str(&out, s9_lit("manifest.webmanifest"));
+    s9_push_str(&out, s9_lit("mermaid.wasm"));
+    s9_push_str(&out, s9_lit("spell.wasm"));
+    s9_push_str(&out, s9_lit("sw.js"));
+    s9_push_str(&out, s9_lit("themes.json"));
+    s9_push_str(&out, s9_lit("warm.js"));
+    s9_push_str(&out, s9_lit("favicon.ico"));
     return out;
 }
 
