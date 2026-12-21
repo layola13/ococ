@@ -344,6 +344,40 @@ fn sg_arena_b_new() -> SgArenaB {
     };
 }
 
+fn sg_arena_a_reset(arena_a: &SgArenaA) {
+    arena_a.ppt_terminals = sg_v_pptterminal();
+    arena_a.pty_sessions = sg_v_ptysession();
+    arena_a.shell_runs = sg_v_shellrun();
+    arena_a.browser_tickets = sg_v_browser();
+    arena_a.registry_entries = sg_v_regentry();
+    arena_a.data = sg_v_json();
+    arena_a.ppt_current = sg_v_pair();
+    arena_a.pair_codes = sg_v_paircode();
+    arena_a.opened_locations = sg_v_loc();
+}
+fn sg_arena_b_reset(arena_b: &SgArenaB) {
+    arena_b.conns = sg_v_conn();
+    arena_b.browser_upgrades = sg_v_upgrade();
+    arena_b.written = sg_v_written();
+    arena_b.mcp_clients = sg_v_mcpclient();
+    arena_b.mcp_tools = sg_v_mcptool();
+    arena_b.heap_fds = sg_v_heapfd();
+    arena_b.db_query_log = sg_v_dbquery();
+    arena_b.db_query_rows = sg_v_dbrow();
+    arena_b.fs = sg_v_fsentry();
+    arena_b.cred_entries = sg_v_credentry();
+    arena_b.kv_entries = sg_v_kventry();
+    arena_b.machines = sg_v_machine();
+    arena_b.push_devices = sg_v_pushdevice();
+    arena_b.mcp_stacks = sg_v_mcpstack();
+}
+
+fn sg_arena_b_reset_state(arena_b: &SgArenaB) {
+    arena_b.machines = sg_v_machine();
+    arena_b.push_devices = sg_v_pushdevice();
+    arena_b.mcp_stacks = sg_v_mcpstack();
+}
+
 fn sg_arena_push(arena_a: &SgArenaA, value: JsonT) -> i64 {
     arena_a.data.push(value);
     return len(arena_a.data) as i64 - 1;
@@ -896,6 +930,7 @@ struct SgState {
     asset_publish_present: bool,
     config_reload_present: bool,
     skill_provider_id: i64,
+    collections: Vec<SgCollection>,
     f: SgStateF,
     auto: SgStateAuto,
     pushg: SgStatePush,
@@ -1359,6 +1394,7 @@ fn sg_state_blank_a() -> SgState {
         asset_publish_present: false,
         config_reload_present: false,
         skill_provider_id: -1,
+        collections: sg_v_collection(),
         f: sg_state_f_blank(),
         auto: sg_state_auto_blank(),
         pushg: sg_state_push_blank(),
@@ -3486,22 +3522,22 @@ fn sg_machine_file(rt: &SgRt, arena_a: &SgArenaA, state: &SgState, request: &SgR
 fn sg_collection_idx(arena_a: &SgArenaA, state: &SgState, name: Str) -> i64 {
     let found: i64 = -1;
     let i: i64 = 0;
-    while i < len(arena_a.collections) && found < 0 {
-        if sg_eq(arena_a.collections[i].name, name) { found = i; };
+    while i < len(state.collections) && found < 0 {
+        if sg_eq(state.collections[i].name, name) { found = i; };
         i = i + 1;
     }
     if found >= 0 { return found; };
     let empty: Vec<i64> = Vec::new();
-    arena_a.collections.push(SgCollection { name: name, items: empty });
-    return len(arena_a.collections) as i64 - 1;
+    state.collections.push(SgCollection { name: name, items: empty });
+    return len(state.collections) as i64 - 1;
 }
 
 fn sg_collection_items(arena_a: &SgArenaA, state: &SgState, name: Str) -> Vec<JsonT> {
     let idx: i64 = sg_collection_idx(arena_a, state, name);
     let out: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
-    while i < len(arena_a.collections[idx].items) {
-        out.push(json_t_clone(&arena_a.data[arena_a.collections[idx].items[i]]));
+    while i < len(state.collections[idx].items) {
+        out.push(json_t_clone(&arena_a.data[state.collections[idx].items[i]]));
         i = i + 1;
     }
     return out;
@@ -3515,7 +3551,7 @@ fn sg_seed(arena_a: &SgArenaA, state: &SgState, name: Str, items: Vec<JsonT>) {
         stored.push(sg_arena_push(arena_a, json_t_clone(&items[i])));
         i = i + 1;
     }
-    arena_a.collections[idx].items = stored;
+    state.collections[idx].items = stored;
 }
 
 fn sg_skill_rows(arena_a: &SgArenaA, state: &SgState, request: &SgRequest) -> Vec<JsonT> {
@@ -3567,8 +3603,8 @@ fn sg_find_item_pos(arena_a: &SgArenaA, state: &SgState, name: Str, id: Str) -> 
     let idx: i64 = sg_collection_idx(arena_a, state, name);
     let found: i64 = -1;
     let i: i64 = 0;
-    while i < len(arena_a.collections[idx].items) && found < 0 {
-        if sg_item_id_eq(&arena_a.data[arena_a.collections[idx].items[i]], id) { found = i; };
+    while i < len(state.collections[idx].items) && found < 0 {
+        if sg_item_id_eq(&arena_a.data[state.collections[idx].items[i]], id) { found = i; };
         i = i + 1;
     }
     return found;
@@ -3578,7 +3614,7 @@ fn sg_find_item(arena_a: &SgArenaA, state: &SgState, name: Str, id: Str) -> Opti
     let idx: i64 = sg_collection_idx(arena_a, state, name);
     let pos: i64 = sg_find_item_pos(arena_a, state, name, id);
     if pos < 0 { return None; };
-    return Some(json_t_clone(&arena_a.data[arena_a.collections[idx].items[pos]]));
+    return Some(json_t_clone(&arena_a.data[state.collections[idx].items[pos]]));
 }
 
 // OCaml int counter: 63-bit wrap at 2^62 - 1.
@@ -5529,7 +5565,7 @@ fn sg_crud_create(arena_a: &SgArenaA, state: &SgState, request: &SgRequest, name
     let item: JsonT = sg_with_id(&payload, id);
     let idx: i64 = sg_collection_idx(arena_a, state, name);
     let stored: i64 = sg_arena_push(arena_a, json_t_clone(&item));
-    arena_a.collections[idx].items.push(stored);
+    state.collections[idx].items.push(stored);
     return sg_crud_wrap(state, wrap, item);
 }
 
@@ -5578,9 +5614,9 @@ fn sg_crud_update(rt: &SgRt, arena_a: &SgArenaA, state: &SgState, request: &SgRe
         let stored: i64 = sg_arena_push(arena_a, json_t_clone(&updated));
         let idx: i64 = sg_collection_idx(arena_a, state, name);
         let i: i64 = 0;
-        while i < len(arena_a.collections[idx].items) {
-            if sg_item_id_eq(&arena_a.data[arena_a.collections[idx].items[i]], id) {
-                arena_a.collections[idx].items[i] = stored;
+        while i < len(state.collections[idx].items) {
+            if sg_item_id_eq(&arena_a.data[state.collections[idx].items[i]], id) {
+                state.collections[idx].items[i] = stored;
             };
             i = i + 1;
         }
@@ -5608,13 +5644,13 @@ fn sg_crud_remove(rt: &SgRt, arena_a: &SgArenaA, state: &SgState, operation: Str
     let idx: i64 = sg_collection_idx(arena_a, state, name);
     let kept: Vec<i64> = Vec::new();
     let i: i64 = 0;
-    while i < len(arena_a.collections[idx].items) {
-        if !sg_item_id_eq(&arena_a.data[arena_a.collections[idx].items[i]], id) {
-            kept.push(arena_a.collections[idx].items[i]);
+    while i < len(state.collections[idx].items) {
+        if !sg_item_id_eq(&arena_a.data[state.collections[idx].items[i]], id) {
+            kept.push(state.collections[idx].items[i]);
         };
         i = i + 1;
     }
-    arena_a.collections[idx].items = kept;
+    state.collections[idx].items = kept;
     return Ok(sg_no_content());
 }
 
@@ -6273,18 +6309,34 @@ struct SgTicketIssue {
     expires_in: i64,
 }
 
+fn sg_ticket_remove_at(tickets: &SgTickets, idx: i64) {
+    let j: i64 = idx;
+    while j + 1 < len(tickets.entries) {
+        tickets.entries[j] = tickets.entries[j + 1];
+        j = j + 1;
+    }
+    tickets.entries.pop().unwrap();
+    tickets.count = len(tickets.entries) as i64;
+}
+
 fn sg_ticket_sweep(rt: &SgRt, tickets: &SgTickets) {
     let now: f64 = f64_from_bits(rt.now_bits);
-    let kept: Vec<SgTicketEntry> = Vec::new();
+    let n: i64 = len(tickets.entries) as i64;
+    let w: i64 = 0;
     let i: i64 = 0;
-    while i < len(tickets.entries) {
+    while i < n {
         if f64_from_bits(tickets.entries[i].expires_bits) > now {
-            kept.push(tickets.entries[i]);
+            if w != i { tickets.entries[w] = tickets.entries[i]; };
+            w = w + 1;
         };
         i = i + 1;
     }
-    tickets.entries = kept;
-    tickets.count = len(kept) as i64;
+    let k: i64 = w;
+    while k < n {
+        tickets.entries.pop().unwrap();
+        k = k + 1;
+    }
+    tickets.count = w;
 }
 
 fn sg_ticket_issue(rt: &SgRt, tickets: &SgTickets, pty_id: Option<Str>, mcp_client: Option<Str>, directory: Option<Str>, workspace_id: Option<Str>) -> Result<SgTicketIssue, SgErr> {
@@ -6298,13 +6350,14 @@ fn sg_ticket_issue(rt: &SgRt, tickets: &SgTickets, pty_id: Option<Str>, mcp_clie
     };
     let now: f64 = f64_from_bits(rt.now_bits);
     let ttl: f64 = f64_from_bits(tickets.ttl_bits);
-    let kept: Vec<SgTicketEntry> = Vec::new();
+    let dup: i64 = -1;
     let i: i64 = 0;
-    while i < len(tickets.entries) {
-        if !sg_eq(tickets.entries[i].ticket, ticket) { kept.push(tickets.entries[i]); };
+    while i < len(tickets.entries) && dup < 0 {
+        if sg_eq(tickets.entries[i].ticket, ticket) { dup = i; };
         i = i + 1;
     }
-    kept.push(SgTicketEntry {
+    if dup >= 0 { sg_ticket_remove_at(tickets, dup); };
+    tickets.entries.push(SgTicketEntry {
         ticket: ticket,
         pty_id: pty_id,
         mcp_client: mcp_client,
@@ -6312,8 +6365,7 @@ fn sg_ticket_issue(rt: &SgRt, tickets: &SgTickets, pty_id: Option<Str>, mcp_clie
         workspace_id: workspace_id,
         expires_bits: f64_to_bits(now + ttl),
     });
-    tickets.entries = kept;
-    tickets.count = len(kept) as i64;
+    tickets.count = len(tickets.entries) as i64;
     let expires_in: i64 = sg_int_of_float(sg_float_round(ttl));
     if expires_in < 1 { expires_in = 1; };
     return Ok(SgTicketIssue { ticket: ticket, expires_in: expires_in });
@@ -6330,14 +6382,7 @@ fn sg_ticket_consume(rt: &SgRt, tickets: &SgTickets, pty_id: Option<Str>, mcp_cl
     if found < 0 { return false; };
     if !sg_scope_eq(&tickets.entries[found], pty_id, mcp_client, directory, workspace_id) { return false; };
     if !(f64_from_bits(tickets.entries[found].expires_bits) > now) { return false; };
-    let kept: Vec<SgTicketEntry> = Vec::new();
-    i = 0;
-    while i < len(tickets.entries) {
-        if i != found { kept.push(tickets.entries[i]); };
-        i = i + 1;
-    }
-    tickets.entries = kept;
-    tickets.count = len(kept) as i64;
+    sg_ticket_remove_at(tickets, found);
     return true;
 }
 
@@ -8863,8 +8908,8 @@ fn sg_heap_write_snapshot(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, dir
         Err(e) => { return Err(e); }
     };
     sg_heap_fchmod(rt, fd, 384);
-    let body: Str = sg_cat4(sg_s("{\"pid\":"), sg_i64_str(pid), sg_s(", \"rss\":"), sg_i64_str(rss));
-    body = sg_cat4(body, sg_s(", \"heapTotal\":"), sg_i64_str(heap_total), sg_s(", \"heapUsed\":"));
+    let body: Str = sg_cat4(sg_s("{\"pid\":"), sg_i64_str(pid), sg_s(",\"rss\":"), sg_i64_str(rss));
+    body = sg_cat4(body, sg_s(",\"heapTotal\":"), sg_i64_str(heap_total), sg_s(",\"heapUsed\":"));
     body = sg_cat3(body, sg_i64_str(heap_used), sg_s("}\n"));
     sg_heap_write_fd(rt, arena_b, fd, body);
     sg_heap_close(rt, arena_b, fd);

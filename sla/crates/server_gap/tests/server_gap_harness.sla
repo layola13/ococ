@@ -130,13 +130,13 @@ fn h_state_a(arena_a: &SgArenaA, arena_b: &SgArenaB, state: &SgState) -> Str {
         if i > 0 { out = sg_cat(out, sg_s(";")); };
         out = sg_cat(out, h_esc(arena_a.opened_locations[i].dir));
         out = sg_cat(out, sg_cat(sg_s("@"), sg_u64_str(arena_a.opened_locations[i].created_bits)));
-        out = sg_cat(out, sg_cat(sg_s(", "), sg_u64_str(arena_a.opened_locations[i].active_bits)));
+        out = sg_cat(out, sg_cat(sg_s(","), sg_u64_str(arena_a.opened_locations[i].active_bits)));
         i = i + 1;
     }
     out = sg_cat(out, sg_s("]"));
     out = sg_cat(out, sg_cat(sg_s(" pair_codes="), sg_i64_str(len(arena_a.pair_codes) as i64)));
     out = sg_cat(out, sg_cat(sg_s(" machines_t="), sg_i64_str(len(arena_b.machines) as i64)));
-    out = sg_cat(out, sg_cat(sg_s(" collections="), sg_i64_str(len(arena_a.collections) as i64)));
+    out = sg_cat(out, sg_cat(sg_s(" collections="), sg_i64_str(len(state.collections) as i64)));
     out = sg_cat(out, sg_cat(sg_s(" counter="), sg_i64_str(state.counter)));
     out = sg_cat(out, sg_cat(sg_s(" policies="), sg_i64_str(len(state.reg.policies) as i64)));
     out = sg_cat(out, sg_cat(sg_s(" flags="), h_esc(state.flags_json)));
@@ -156,8 +156,8 @@ fn h_state_b(arena_a: &SgArenaA, arena_b: &SgArenaB, state: &SgState) -> Str {
     out = sg_cat(out, sg_cat(sg_s(" ppt="), h_b(state.reg2.persistent_present)));
     out = sg_cat(out, sg_cat(sg_s(" shell="), h_b(state.reg2.shell_present)));
     out = sg_cat(out, sg_cat(sg_s(" tickets="), sg_i64_str(state.dbg.tickets.count)));
-    out = sg_cat(out, sg_cat(sg_s(", "), sg_u64_str(state.dbg.tickets.ttl_bits)));
-    out = sg_cat(out, sg_cat(sg_s(", "), sg_i64_str(state.dbg.tickets.capacity)));
+    out = sg_cat(out, sg_cat(sg_s(","), sg_u64_str(state.dbg.tickets.ttl_bits)));
+    out = sg_cat(out, sg_cat(sg_s(","), sg_i64_str(state.dbg.tickets.capacity)));
     out = sg_cat(out, sg_cat(sg_s(" mig="), h_b(state.dbg.migration_status_present)));
     out = sg_cat(out, sg_cat(sg_s(" db="), sg_i64_str(state.dbg.db_token)));
     let relays: Str = sg_s("-");
@@ -206,7 +206,7 @@ fn h_state_c(arena_a: &SgArenaA, state: &SgState) -> Str {
     out = sg_cat(out, sg_cat(sg_s(" sagent="), h_b(state.auto.automation_session_agent_present)));
     out = sg_cat(out, sg_cat(sg_s(" dconf="), h_b(state.auto.automation_directory_config_present)));
     out = sg_cat(out, sg_cat(sg_s(" guard="), sg_i64_str(state.auto.automation_guard.generation)));
-    out = sg_cat(out, sg_cat(sg_s(", "), h_b(state.auto.automation_guard.leading)));
+    out = sg_cat(out, sg_cat(sg_s(","), h_b(state.auto.automation_guard.leading)));
     out = sg_cat(out, sg_cat(sg_s(" follows="), sg_i64_str(len(state.asset_follows) as i64)));
     out = sg_cat(out, sg_cat(sg_s(" flocks="), sg_i64_str(len(state.asset_follow_locks) as i64)));
     out = sg_cat(out, sg_cat(sg_s(" apub="), h_b(state.asset_publish_present)));
@@ -388,8 +388,16 @@ fn h_state_lines(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, label: Str, 
     h_line(sg_cat3(label, sg_s(".rt "), h_rt(rt)));
 }
 
-fn h_s4(arena_a: &SgArenaA, arena_b: &SgArenaB) {
+fn h_s4() {
+    let arena_a: SgArenaA = sg_arena_a_new();
+    let arena_b: SgArenaB = sg_arena_b_new();
+    h_s4_run(&arena_a, &arena_b);
+}
+
+fn h_s4_run(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     let sarena: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt: SgRt = h_rt_fresh(&sarena);
     h_set_stream(&rt, h_range_bytes(0, 64), false);
     let st1: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
@@ -414,12 +422,22 @@ fn h_resp_line(label: Str, r: SgResponse) {
     h_line(sg_cat3(label, sg_s(" "), h_resp(r)));
 }
 
-fn h_s5(arena_a: &SgArenaA, arena_b: &SgArenaB) {
+fn h_s5() {
+    let arena_a: SgArenaA = sg_arena_a_new();
+    let arena_b: SgArenaB = sg_arena_b_new();
+    h_s5_run(&arena_a, &arena_b);
+}
+
+fn h_s5_run(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     let sarena1: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt1: SgRt = h_rt_fresh(&sarena1);
     sg_configure(&rt1, arena_a, &sarena1, sg_configure_args_new());
     h_state_lines(&rt1, arena_a, arena_b, sg_s("S5.1"), &sarena1.state);
     let sarena2: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt2: SgRt = h_rt_fresh(&sarena2);
     sarena2.state.auth_username = sg_s("custom");
     let a2: SgConfigureArgs = sg_configure_args_new();
@@ -427,18 +445,24 @@ fn h_s5(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     sg_configure(&rt2, arena_a, &sarena2, a2);
     h_state_lines(&rt2, arena_a, arena_b, sg_s("S5.2"), &sarena2.state);
     let sarena3: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt3: SgRt = h_rt_fresh(&sarena3);
     let a3: SgConfigureArgs = sg_configure_args_new();
     a3.has_machines_enabled = true; a3.machines_enabled = true;
     sg_configure(&rt3, arena_a, &sarena3, a3);
     h_state_lines(&rt3, arena_a, arena_b, sg_s("S5.3"), &sarena3.state);
     let sarena4: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt4: SgRt = h_rt_fresh(&sarena4);
     let a4: SgConfigureArgs = sg_configure_args_new();
     a4.has_pair_denied = true; a4.pair_denied = sg_s("closed");
     sg_configure(&rt4, arena_a, &sarena4, a4);
     h_state_lines(&rt4, arena_a, arena_b, sg_s("S5.4"), &sarena4.state);
     let sarena5: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt5: SgRt = h_rt_fresh(&sarena5);
     let a5: SgConfigureArgs = sg_configure_args_new();
     a5.has_directory = true; a5.directory = sg_s("/work");
@@ -449,6 +473,8 @@ fn h_s5(arena_a: &SgArenaA, arena_b: &SgArenaB) {
 
 fn h_s5x(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     let sarena6: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt6: SgRt = h_rt_fresh(&sarena6);
     let a6: SgConfigureArgs = sg_configure_args_new();
     a6.has_directory = true; a6.directory = sg_s("/work");
@@ -460,12 +486,16 @@ fn h_s5x(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     sg_configure(&rt6, arena_a, &sarena6, a6b);
     h_state_lines(&rt6, arena_a, arena_b, sg_s("S5.6"), &sarena6.state);
     let sarena7: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt7: SgRt = h_rt_fresh(&sarena7);
     let a7: SgConfigureArgs = sg_configure_args_new();
     a7.has_project_id = true; a7.project_id = sg_s("proj");
     sg_configure(&rt7, arena_a, &sarena7, a7);
     h_state_lines(&rt7, arena_a, arena_b, sg_s("S5.7"), &sarena7.state);
     let sarena8: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt8: SgRt = h_rt_fresh(&sarena8);
     let a8: SgConfigureArgs = sg_configure_args_new();
     a8.has_db = true; a8.db_token = 7;
@@ -476,6 +506,8 @@ fn h_s5x(arena_a: &SgArenaA, arena_b: &SgArenaB) {
 
 fn h_s5x2(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     let sarena9: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt9: SgRt = h_rt_fresh(&sarena9);
     rt9.g.load_hook_record = true;
     let a9: SgConfigureArgs = sg_configure_args_new();
@@ -486,6 +518,8 @@ fn h_s5x2(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     sg_configure(&rt9, arena_a, &sarena9, a9b);
     h_state_lines(&rt9, arena_a, arena_b, sg_s("S5.9"), &sarena9.state);
     let sarena10: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt10: SgRt = h_rt_fresh(&sarena10);
     sarena10.state.reg.registry_present = true;
     let a10: SgConfigureArgs = sg_configure_args_new();
@@ -493,6 +527,8 @@ fn h_s5x2(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     sg_configure(&rt10, arena_a, &sarena10, a10);
     h_state_lines(&rt10, arena_a, arena_b, sg_s("S5.10"), &sarena10.state);
     let sarena11: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt11: SgRt = h_rt_fresh(&sarena11);
     sarena11.state.reg.registry_present = true;
     let a11: SgConfigureArgs = sg_configure_args_new();
@@ -502,8 +538,16 @@ fn h_s5x2(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     h_state_lines(&rt11, arena_a, arena_b, sg_s("S5.11"), &sarena11.state);
 }
 
-fn h_s5b(arena_a: &SgArenaA, arena_b: &SgArenaB) {
+fn h_s5b() {
+    let arena_a: SgArenaA = sg_arena_a_new();
+    let arena_b: SgArenaB = sg_arena_b_new();
+    h_s5b_run(&arena_a, &arena_b);
+}
+
+fn h_s5b_run(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     let sarena12: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt12: SgRt = h_rt_fresh(&sarena12);
     sarena12.state.reg.registry_present = true;
     let a12: SgConfigureArgs = sg_configure_args_new();
@@ -511,6 +555,8 @@ fn h_s5b(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     sg_configure(&rt12, arena_a, &sarena12, a12);
     h_state_lines(&rt12, arena_a, arena_b, sg_s("S5.12"), &sarena12.state);
     let sarena13: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt13: SgRt = h_rt_fresh(&sarena13);
     sarena13.state.reg.registry_present = true;
     let a13: SgConfigureArgs = sg_configure_args_new();
@@ -518,6 +564,8 @@ fn h_s5b(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     sg_configure(&rt13, arena_a, &sarena13, a13);
     h_state_lines(&rt13, arena_a, arena_b, sg_s("S5.13"), &sarena13.state);
     let sarena14: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt14: SgRt = h_rt_fresh(&sarena14);
     let a14: SgConfigureArgs = sg_configure_args_new();
     a14.has_machine_relays = true; a14.machine_relays_present = true;
@@ -529,6 +577,8 @@ fn h_s5b(arena_a: &SgArenaA, arena_b: &SgArenaB) {
 
 fn h_s5b2(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     let sarena15: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt15: SgRt = h_rt_fresh(&sarena15);
     let a15: SgConfigureArgs = sg_configure_args_new();
     a15.has_pty_handoff = true;
@@ -536,6 +586,8 @@ fn h_s5b2(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     sg_configure(&rt15, arena_a, &sarena15, a15);
     h_state_lines(&rt15, arena_a, arena_b, sg_s("S5.15"), &sarena15.state);
     let sarena16: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt16: SgRt = h_rt_fresh(&sarena16);
     let a16: SgConfigureArgs = sg_configure_args_new();
     a16.has_pty_handoff = true;
@@ -547,8 +599,16 @@ fn h_s5b2(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     h_state_lines(&rt16, arena_a, arena_b, sg_s("S5.16"), &sarena16.state);
 }
 
-fn h_s5c(arena_a: &SgArenaA, arena_b: &SgArenaB) {
+fn h_s5c() {
+    let arena_a: SgArenaA = sg_arena_a_new();
+    let arena_b: SgArenaB = sg_arena_b_new();
+    h_s5c_run(&arena_a, &arena_b);
+}
+
+fn h_s5c_run(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     let sarena17: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt17: SgRt = h_rt_fresh(&sarena17);
     sarena17.state.reg.registry_present = true;
     rt17.g.load_hook_record = true;
@@ -565,6 +625,8 @@ fn h_s5c(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     sg_configure(&rt17, arena_a, &sarena17, a17);
     h_state_lines(&rt17, arena_a, arena_b, sg_s("S5.17"), &sarena17.state);
     let sarena18: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt18: SgRt = h_rt_fresh(&sarena18);
     rt18.now_bits = 9221120237041090561;
     let a18: SgConfigureArgs = sg_configure_args_new();
@@ -572,6 +634,8 @@ fn h_s5c(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     sg_configure(&rt18, arena_a, &sarena18, a18);
     h_state_lines(&rt18, arena_a, arena_b, sg_s("S5.18"), &sarena18.state);
     let sarena19: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt19: SgRt = h_rt_fresh(&sarena19);
     rt19.now_bits = 9223372036854775808;
     let a19: SgConfigureArgs = sg_configure_args_new();
@@ -583,6 +647,8 @@ fn h_s5c(arena_a: &SgArenaA, arena_b: &SgArenaB) {
 
 fn h_s5c2(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     let sarena20: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt20: SgRt = h_rt_fresh(&sarena20);
     rt20.now_bits = 9218868437227405312;
     let a20: SgConfigureArgs = sg_configure_args_new();
@@ -590,6 +656,8 @@ fn h_s5c2(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     sg_configure(&rt20, arena_a, &sarena20, a20);
     h_state_lines(&rt20, arena_a, arena_b, sg_s("S5.20"), &sarena20.state);
     let sarena21: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt21: SgRt = h_rt_fresh(&sarena21);
     h_set_stream(&rt21, h_range_bytes(0, 64), false);
     rt21.urandom_pos = 16;
@@ -597,6 +665,8 @@ fn h_s5c2(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     sg_attach_db(&rt21, &st21, 3);
     h_state_lines(&rt21, arena_a, arena_b, sg_s("S5.21"), &st21);
     let sarena22: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt22: SgRt = h_rt_fresh(&sarena22);
     h_set_stream(&rt22, h_range_bytes(0, 64), false);
     rt22.urandom_pos = 16;
@@ -1317,18 +1387,26 @@ fn h_reg_of(arena_a: &SgArenaA, label: Str, rt: &SgRt, state: &SgState) {
     h_line(sg_cat3(label, sg_s(" "), out));
 }
 
-fn h_s12(arena_a: &SgArenaA) {
+fn h_s12() {
+    let arena_a: SgArenaA = sg_arena_a_new();
+    h_s12_run(&arena_a);
+}
+
+fn h_s12_run(arena_a: &SgArenaA) {
     let sarena: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt: SgRt = h_rt_fresh(&sarena);
     rt.g.home_key_exists = true;
     rt.g.home_key_contents = h_range_bytes(100, 32);
     h_ident(sg_s("S12.1"), &rt);
     let sarena2: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt2: SgRt = h_rt_fresh(&sarena2);
     rt2.g.home_key_exists = true;
     rt2.g.home_key_contents = h_range_bytes(100, 31);
     h_ident(sg_s("S12.2"), &rt2);
     let sarena3: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt3: SgRt = h_rt_fresh(&sarena3);
     rt3.g.home_key_exists = true;
     rt3.g.home_key_contents = h_range_bytes(100, 33);
@@ -1365,21 +1443,25 @@ fn h_s12b() {
 
 fn h_s12c(arena_a: &SgArenaA) {
     let sarena8: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt8: SgRt = h_rt_fresh(&sarena8);
     h_set_stream(&rt8, h_range_bytes(0, 10), false);
     h_ident(sg_s("S12.9"), &rt8);
     let sarena9: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt9: SgRt = h_rt_fresh(&sarena9);
     h_set_stream(&rt9, h_range_bytes(0, 40), false);
     rt9.g.home_key_create_fail = true;
     h_ident(sg_s("S12.10"), &rt9);
     let sarena10: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt10: SgRt = h_rt_fresh(&sarena10);
     rt10.g.gp_data = sg_s("/gp/data/");
     rt10.g.home_key_exists = true;
     rt10.g.home_key_contents = sg_s("short");
     h_ident(sg_s("S12.11"), &rt10);
     let sarena11: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt11: SgRt = h_rt_fresh(&sarena11);
     let st11: SgState = sg_make_state(&rt11, None, false, None, None, sg_s(""));
     rt11.g.home_key_exists = true;
@@ -1392,6 +1474,7 @@ fn h_s12c(arena_a: &SgArenaA) {
 
 fn h_s12d(arena_a: &SgArenaA) {
     let sarena12: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt12: SgRt = h_rt_fresh(&sarena12);
     let st12: SgState = sg_make_state(&rt12, None, false, None, None, sg_s(""));
     rt12.g.home_key_exists = true;
@@ -1400,6 +1483,7 @@ fn h_s12d(arena_a: &SgArenaA) {
     h_reg_quiet(&rt12, arena_a, &st12);
     h_reg(arena_a, sg_s("S12.15"), &st12);
     let sarena13: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt13: SgRt = h_rt_fresh(&sarena13);
     let st13: SgState = sg_make_state(&rt13, None, false, None, None, sg_s(""));
     rt13.g.home_key_exists = true;
@@ -1413,6 +1497,7 @@ fn h_s12d(arena_a: &SgArenaA) {
 
 fn h_s12e(arena_a: &SgArenaA) {
     let sarena14: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt14: SgRt = h_rt_fresh(&sarena14);
     let st14: SgState = sg_make_state(&rt14, None, false, None, None, sg_s(""));
     rt14.g.home_key_exists = true;
@@ -1421,6 +1506,7 @@ fn h_s12e(arena_a: &SgArenaA) {
     h_reg_quiet(&rt14, arena_a, &st14);
     h_reg(arena_a, sg_s("S12.17"), &st14);
     let sarena15: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt15: SgRt = h_rt_fresh(&sarena15);
     let st15: SgState = sg_make_state(&rt15, None, false, None, None, sg_s(""));
     let face_id: SgIdentity = match sg_identity_of_seed(&rt15, h_range_bytes(50, 32)) {
@@ -1438,6 +1524,7 @@ fn h_s12e(arena_a: &SgArenaA) {
 
 fn h_s12e2(arena_a: &SgArenaA, seed: Str, public_key: Str) {
     let sarena16: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt16: SgRt = h_rt_fresh(&sarena16);
     let st16: SgState = sg_make_state(&rt16, None, false, None, None, sg_s(""));
     sg_attach_db(&rt16, &st16, 9);
@@ -1445,6 +1532,7 @@ fn h_s12e2(arena_a: &SgArenaA, seed: Str, public_key: Str) {
     sg_set_registry(arena_a, &st16, face2);
     h_reg(arena_a, sg_s("S12.20"), &st16);
     let sarena17: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt17: SgRt = h_rt_fresh(&sarena17);
     let st17: SgState = sg_make_state(&rt17, None, false, None, None, sg_s(""));
     rt17.g.home_key_exists = true;
@@ -1521,8 +1609,14 @@ fn h_codes1(code: Str) -> Vec<Str> {
     return codes;
 }
 
-fn h_s13(arena_a: &SgArenaA) {
+fn h_s13() {
+    let arena_a: SgArenaA = sg_arena_a_new();
+    h_s13_run(&arena_a);
+}
+
+fn h_s13_run(arena_a: &SgArenaA) {
     let sarena: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt: SgRt = h_rt_fresh(&sarena);
     let st: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
     st.pair_denied = Some(sg_s("nope"));
@@ -1546,6 +1640,7 @@ fn h_policy_pair_deny() -> JsonT {
 
 fn h_s13a2(arena_a: &SgArenaA) {
     let sarena2: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt2: SgRt = h_rt_fresh(&sarena2);
     let st2: SgState = sg_make_state(&rt2, None, false, None, None, sg_s(""));
     st2.reg.policies.push(h_policy_pair_deny());
@@ -1554,6 +1649,7 @@ fn h_s13a2(arena_a: &SgArenaA) {
 
 fn h_s13b(arena_a: &SgArenaA) {
     let sarena3: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt3: SgRt = h_rt_fresh(&sarena3);
     let st3: SgState = sg_make_state(&rt3, None, false, None, None, sg_s(""));
     st3.auth_password = Some(sg_s("pw"));
@@ -1582,6 +1678,7 @@ fn h_s13b(arena_a: &SgArenaA) {
 fn h_s13c(arena_a: &SgArenaA) {
     let code: Str = sauth_base64url_encode(h_range_bytes(0, 16));
     let sarena4: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt4: SgRt = h_rt_fresh(&sarena4);
     let st4: SgState = sg_make_state(&rt4, None, false, None, None, sg_s(""));
     st4.auth_password = Some(sg_s("pw"));
@@ -1591,6 +1688,7 @@ fn h_s13c(arena_a: &SgArenaA) {
     h_connect(arena_a, sg_s("S13.16"), &rt4, &st4, None, h_params1(sg_s("code"), code));
     h_pair_codes(arena_a, sg_s("S13.17"), &st4, h_codes1(code));
     let sarena5: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt5: SgRt = h_rt_fresh(&sarena5);
     let st5: SgState = sg_make_state(&rt5, None, false, None, None, sg_s(""));
     st5.auth_password = Some(sg_s("pw"));
@@ -1603,6 +1701,7 @@ fn h_s13c(arena_a: &SgArenaA) {
 
 fn h_s13c2(arena_a: &SgArenaA, code: Str) {
     let sarena6: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt6: SgRt = h_rt_fresh(&sarena6);
     let st6: SgState = sg_make_state(&rt6, None, false, None, None, sg_s(""));
     st6.auth_password = Some(sg_s("pw"));
@@ -1611,6 +1710,7 @@ fn h_s13c2(arena_a: &SgArenaA, code: Str) {
     rt6.now_bits = 4744917126052052992;
     h_connect(arena_a, sg_s("S13.19"), &rt6, &st6, None, h_params1(sg_s("code"), code));
     let sarena7: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt7: SgRt = h_rt_fresh(&sarena7);
     let st7: SgState = sg_make_state(&rt7, None, false, None, None, sg_s(""));
     h_set_stream(&rt7, h_range_bytes(0, 64), false);
@@ -1622,6 +1722,7 @@ fn h_s13c2(arena_a: &SgArenaA, code: Str) {
 fn h_s13d(arena_a: &SgArenaA) {
     let code: Str = sauth_base64url_encode(h_range_bytes(0, 16));
     let sarena8: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt8: SgRt = h_rt_fresh(&sarena8);
     let st8: SgState = sg_make_state(&rt8, None, false, None, None, sg_s(""));
     st8.auth_password = Some(sg_s(""));
@@ -1629,6 +1730,7 @@ fn h_s13d(arena_a: &SgArenaA) {
     h_issue_quiet(&rt8, arena_a, &st8);
     h_connect(arena_a, sg_s("S13.22"), &rt8, &st8, None, h_params1(sg_s("code"), code));
     let sarena9: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt9: SgRt = h_rt_fresh(&sarena9);
     let st9: SgState = sg_make_state(&rt9, None, false, None, None, sg_s(""));
     st9.auth_password = Some(sg_s("pw"));
@@ -1637,6 +1739,7 @@ fn h_s13d(arena_a: &SgArenaA) {
     h_connect(arena_a, sg_s("S13.23"), &rt9, &st9, Some(sg_s("x text/html y")), h_params1(sg_s("code"), sg_s("a b&c")));
     h_connect(arena_a, sg_s("S13.24"), &rt9, &st9, Some(sg_s("TEXT/HTML")), h_params1(sg_s("code"), code));
     let sarena10: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt10: SgRt = h_rt_fresh(&sarena10);
     let st10: SgState = sg_make_state(&rt10, None, false, None, None, sg_s(""));
     st10.auth_password = Some(sg_s("pw"));
@@ -1662,6 +1765,7 @@ fn h_s13d(arena_a: &SgArenaA) {
 fn h_s13e(arena_a: &SgArenaA) {
     let code: Str = sauth_base64url_encode(h_range_bytes(0, 16));
     let sarena11: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt11: SgRt = h_rt_fresh(&sarena11);
     let st11: SgState = sg_make_state(&rt11, None, false, None, None, sg_s(""));
     st11.auth_password = Some(sg_s("pw"));
@@ -1674,6 +1778,7 @@ fn h_s13e(arena_a: &SgArenaA) {
     h_issue_quiet(&rt11, arena_a, &st11);
     h_pair_codes(arena_a, sg_s("S13.29"), &st11, h_codes1(sg_s("c0")));
     let sarena12: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt12: SgRt = h_rt_fresh(&sarena12);
     let st12: SgState = sg_make_state(&rt12, None, false, None, None, sg_s(""));
     h_set_stream(&rt12, h_range_bytes(0, 64), false);
@@ -1687,11 +1792,13 @@ fn h_s13e(arena_a: &SgArenaA) {
 
 fn h_s13e2(arena_a: &SgArenaA, code: Str) {
     let sarena13: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt13: SgRt = h_rt_fresh(&sarena13);
     let st13: SgState = sg_make_state(&rt13, None, false, None, None, sg_s(""));
     h_set_stream(&rt13, h_range_bytes(0, 16), true);
     h_issue(arena_a, sg_s("S13.31"), &rt13, &st13);
     let sarena14: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt14: SgRt = h_rt_fresh(&sarena14);
     let st14: SgState = sg_make_state(&rt14, None, false, None, None, sg_s(""));
     h_set_stream(&rt14, h_range_bytes(0, 8), false);
@@ -1710,7 +1817,12 @@ fn h_repeat_str(s: Str, n: i64) -> Str {
     return out;
 }
 
-fn h_s14(arena_a: &SgArenaA) {
+fn h_s14() {
+    let arena_a: SgArenaA = sg_arena_a_new();
+    h_s14_run(&arena_a);
+}
+
+fn h_s14_run(arena_a: &SgArenaA) {
     h_name_case(0, sg_s(""));
     h_name_case(1, sg_s("a"));
     h_name_case(2, sg_s("ab"));
@@ -1780,6 +1892,8 @@ fn h_s14c() {
         Err(e) => { h_line(sg_cat3(sg_s("S14.10"), sg_s(" "), h_exn_b(e))); }
     };
     let sarena2: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(&arena_a);
+    sg_arena_b_reset_state(&arena_b);
     let rt2: SgRt = h_rt_fresh(&sarena2);
     let arena2: SgArenaA = sg_arena_a_new();
     let st2: SgState = sg_make_state(&rt2, None, false, None, None, sg_s(""));
@@ -1876,7 +1990,7 @@ fn h_c_entries(arena_a: &SgArenaA, label: Str, st: &SgState) {
         out = sg_cat(out, sg_cat(sg_s(" conn="), conn_text));
         let inv_text: Str = sg_s("-");
         if e.inv_present {
-            inv_text = sg_cat4(h_esc(e.inv_digest), sg_s(", "), sg_i64_str(e.inv_expires), sg_cat(sg_s(", "), h_b(e.inv_replace)));
+            inv_text = sg_cat4(h_esc(e.inv_digest), sg_s(","), sg_i64_str(e.inv_expires), sg_cat(sg_s(","), h_b(e.inv_replace)));
         };
         out = sg_cat(out, sg_cat(sg_s(" inv="), inv_text));
         h_line(out);
@@ -1947,8 +2061,14 @@ fn h_c_conn_entry(name: Str, key_present: bool, alive: bool, home: Str) -> SgReg
     return e;
 }
 
-fn h_s15(arena_a: &SgArenaA) {
+fn h_s15() {
+    let arena_a: SgArenaA = sg_arena_a_new();
+    h_s15_run(&arena_a);
+}
+
+fn h_s15_run(arena_a: &SgArenaA) {
     let sarena: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt: SgRt = h_c_fresh(&sarena);
     let off: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
     h_add(arena_a, sg_s("S15.1"), &rt, &off, sg_s("{\"name\":\"web-1\"}"));
@@ -2071,8 +2191,14 @@ fn h_s15d(rt: &SgRt, arena_a: &SgArenaA, st: &SgState, n: i64) {
     rt.g.home_key_contents = h_range_bytes(100, 32);
 }
 
-fn h_s16(arena_a: &SgArenaA) {
+fn h_s16() {
+    let arena_a: SgArenaA = sg_arena_a_new();
+    h_s16_run(&arena_a);
+}
+
+fn h_s16_run(arena_a: &SgArenaA) {
     let sarena: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt: SgRt = h_c_fresh(&sarena);
     let off: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
     h_remove(arena_a, sg_s("S16.1"), &rt, &off, h_q1(sg_s("name"), sg_s("web-1")));
@@ -2154,8 +2280,14 @@ fn h_reply_ok() -> JsonT {
     return h_jobj(h_fields1(sg_s("ok"), JsonT::JBool(true)));
 }
 
-fn h_s17(arena_a: &SgArenaA) {
+fn h_s17() {
+    let arena_a: SgArenaA = sg_arena_a_new();
+    h_s17_run(&arena_a);
+}
+
+fn h_s17_run(arena_a: &SgArenaA) {
     let sarena: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt: SgRt = h_c_fresh(&sarena);
     let arena_a: SgArenaA = sg_arena_a_new();
     let arena_b: SgArenaB = sg_arena_b_new();
@@ -2234,7 +2366,7 @@ fn h_s17d(rt: &SgRt, arena_a: &SgArenaA, st: &SgState) {
 fn h_path_case(i: i64, p: Str) {
     let out: Str = sg_cat4(sg_s("S18.1."), sg_i64_str(i), sg_cat(sg_s(" p="), h_esc(p)), sg_s(" -> "));
     match sg_parse_machine_path(p) {
-        Some(mp) => { out = sg_cat3(out, h_esc(mp.machine), sg_cat(sg_s(", "), h_esc(mp.rest))); },
+        Some(mp) => { out = sg_cat3(out, h_esc(mp.machine), sg_cat(sg_s(","), h_esc(mp.rest))); },
         None => { out = sg_cat(out, sg_s("-")); }
     };
     h_line(out);
@@ -2325,8 +2457,14 @@ fn h_ticket(arena_a: &SgArenaA, label: Str, rt: &SgRt, st: &SgState, query: Vec<
     h_resp_line(label, sg_machine_file_ticket(rt, arena_a, st, &req));
 }
 
-fn h_s19(arena_a: &SgArenaA) {
+fn h_s19() {
+    let arena_a: SgArenaA = sg_arena_a_new();
+    h_s19_run(&arena_a);
+}
+
+fn h_s19_run(arena_a: &SgArenaA) {
     let sarena: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt: SgRt = h_c_fresh(&sarena);
     let off: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
     h_ticket(arena_a, sg_s("S19.1"), &rt, &off, h_q1(sg_s("path"), sg_s("web-1:/x")));
@@ -2396,8 +2534,14 @@ fn h_items_main() -> Vec<SgPair> {
     return items;
 }
 
-fn h_s20(arena_a: &SgArenaA) {
+fn h_s20() {
+    let arena_a: SgArenaA = sg_arena_a_new();
+    h_s20_run(&arena_a);
+}
+
+fn h_s20_run(arena_a: &SgArenaA) {
     let sarena: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
     let rt: SgRt = h_c_fresh(&sarena);
     let arena_a: SgArenaA = sg_arena_a_new();
     let arena_b: SgArenaB = sg_arena_b_new();
@@ -2575,8 +2719,8 @@ fn h_sort_strs(items: Vec<Str>) -> Vec<Str> {
 fn h_cols_dump(label: Str, arena_a: &SgArenaA, state: &SgState) {
     let names: Vec<Str> = Vec::new();
     let i: i64 = 0;
-    while i < len(arena_a.collections) {
-        names.push(arena_a.collections[i].name);
+    while i < len(state.collections) {
+        names.push(state.collections[i].name);
         i = i + 1;
     }
     let sorted: Vec<Str> = h_sort_strs(names);
@@ -2954,8 +3098,16 @@ fn h_s22c(rt: &SgRt, arena_a: &SgArenaA, st: &SgState) {
     h_er_case(sg_s("S22.48"), rt, st);
 }
 
-fn h_s23(arena_a: &SgArenaA, arena_b: &SgArenaB) {
+fn h_s23() {
+    let arena_a: SgArenaA = sg_arena_a_new();
+    let arena_b: SgArenaB = sg_arena_b_new();
+    h_s23_run(&arena_a, &arena_b);
+}
+
+fn h_s23_run(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     let sarena: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt: SgRt = h_rt_fresh(&sarena);
     h_fs_dump(arena_b, sg_s("S23.1"), &rt);
     sg_mkdir_p(&rt, arena_a, arena_b, sg_s("/a/b/c"));
@@ -3136,8 +3288,16 @@ fn h_persist_ok(rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st: &SgState,
     match res { Ok(_) => {}, Err(_) => {} };
 }
 
-fn h_s24(arena_a: &SgArenaA, arena_b: &SgArenaB) {
+fn h_s24() {
+    let arena_a: SgArenaA = sg_arena_a_new();
+    let arena_b: SgArenaB = sg_arena_b_new();
+    h_s24_run(&arena_a, &arena_b);
+}
+
+fn h_s24_run(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     let sarena: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt: SgRt = h_rt_fresh(&sarena);
     rt.now_bits = 4744917124795858944;
     let st: SgState = sg_make_state(&rt, None, false, None, Some(sg_s("/cwd")), sg_s("proj0"));
@@ -3843,8 +4003,14 @@ fn h_s30_rows_b(rt: &SgRt, arena_b: &SgArenaB, rows: Vec<SgDbRow>) {
     arena_b.db_query_rows = rows;
 }
 
-fn h_s30(arena_b: &SgArenaB) {
+fn h_s30() {
+    let arena_b: SgArenaB = sg_arena_b_new();
+    h_s30_run(&arena_b);
+}
+
+fn h_s30_run(arena_b: &SgArenaB) {
     let sarena: SgStateArena = sg_state_arena_new();
+    sg_arena_b_reset_state(arena_b);
     let rt: SgRt = h_rt_fresh(&sarena);
     let arena_a: SgArenaA = sg_arena_a_new();
     let arena_b: SgArenaB = sg_arena_b_new();
@@ -4206,8 +4372,16 @@ fn h_device1() -> SgPushDevice {
     return d;
 }
 
-fn h_s33(arena_a: &SgArenaA, arena_b: &SgArenaB) {
+fn h_s33() {
+    let arena_a: SgArenaA = sg_arena_a_new();
+    let arena_b: SgArenaB = sg_arena_b_new();
+    h_s33_run(&arena_a, &arena_b);
+}
+
+fn h_s33_run(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     let sarena: SgStateArena = sg_state_arena_new();
+    sg_arena_a_reset(arena_a);
+    sg_arena_b_reset_state(arena_b);
     let rt: SgRt = h_rt_fresh(&sarena);
     let st: SgState = h_d_state(&rt);
     let d1: SgPushDevice = h_device1();
@@ -4332,8 +4506,14 @@ fn h_load_line(label: Str, rt: &SgRt, arena_a: &SgArenaA, arena_b: &SgArenaB, st
     };
 }
 
-fn h_s34(arena_b: &SgArenaB) {
+fn h_s34() {
+    let arena_b: SgArenaB = sg_arena_b_new();
+    h_s34_run(&arena_b);
+}
+
+fn h_s34_run(arena_b: &SgArenaB) {
     let sarena: SgStateArena = sg_state_arena_new();
+    sg_arena_b_reset_state(arena_b);
     let rt: SgRt = h_rt_fresh(&sarena);
     let arena_a: SgArenaA = sg_arena_a_new();
     let arena_b: SgArenaB = sg_arena_b_new();
@@ -4769,7 +4949,7 @@ fn h_mcp_dump(arena_a: &SgArenaA, arena_b: &SgArenaB, label: Str, rt: &SgRt, st:
                 tool_names.push(arena_b.mcp_clients[cidx].tools[k].name);
                 k = k + 1;
             }
-            parts.push(sg_cat4(sg_i64_str(cid), sg_s(":"), h_b(arena_b.mcp_clients[cidx].closed), sg_cat(sg_s(":"), sg_join_strs(&tool_names, sg_s(", ")))));
+            parts.push(sg_cat4(sg_i64_str(cid), sg_s(":"), h_b(arena_b.mcp_clients[cidx].closed), sg_cat(sg_s(":"), sg_join_strs(&tool_names, sg_s(",")))));
             j = j + 1;
         }
         h_line(sg_cat4(label, sg_s(" mn "), h_esc(names[i]), sg_cat(sg_s(" stack=["), sg_cat(sg_join_strs(&parts, sg_s(";")), sg_s("]")))));
@@ -4998,7 +5178,7 @@ fn h_ticket_case(rt: &SgRt, label: Str, ttl_bits: u64) {
         Ok(issue) => {
             let json: JsonT = sg_ticket_json(issue);
             let out: Str = sg_cat3(label, sg_s(" issued="), h_esc(issue.ticket));
-            out = sg_cat3(out, sg_s(", "), sg_i64_str(issue.expires_in));
+            out = sg_cat3(out, sg_s(","), sg_i64_str(issue.expires_in));
             out = sg_cat3(out, sg_s(" json="), h_jshow(&json));
             out = sg_cat3(out, sg_s(" count="), sg_i64_str(tickets.count));
             h_line(out);
@@ -5459,14 +5639,14 @@ fn h_s40f(rt: &SgRt, arena_a: &SgArenaA, st: &SgState) {
     h_shell_dump(sg_s("S40.33"), arena_a, st);
 }
 
-fn main(arena_a: &SgArenaA, arena_b: &SgArenaB) {
+fn main() {
     h_s1();
     h_s2();
     h_s3();
-    h_s4(arena_a, arena_b);
-    h_s5(arena_a, arena_b);
-    h_s5b(arena_a, arena_b);
-    h_s5c(arena_a, arena_b);
+    h_s4();
+    h_s5();
+    h_s5b();
+    h_s5c();
     h_s6();
     h_s6w();
     h_s6v();
@@ -5494,29 +5674,29 @@ fn main(arena_a: &SgArenaA, arena_b: &SgArenaB) {
     h_s9x();
     h_s10();
     h_s11();
-    h_s12(arena_a);
-    h_s13(arena_a);
-    h_s14(arena_a);
-    h_s15(arena_a);
-    h_s16(arena_a);
-    h_s17(arena_a);
+    h_s12();
+    h_s13();
+    h_s14();
+    h_s15();
+    h_s16();
+    h_s17();
     h_s18();
-    h_s19(arena_a);
-    h_s20(arena_a);
+    h_s19();
+    h_s20();
     h_s21();
     h_s22();
-    h_s23(arena_a, arena_b);
-    h_s24(arena_a, arena_b);
+    h_s23();
+    h_s24();
     h_s25();
     h_s26();
     h_s27();
     h_s28();
     h_s29();
-    h_s30(arena_b);
+    h_s30();
     h_s31();
     h_s32();
-    h_s33(arena_a, arena_b);
-    h_s34(arena_b);
+    h_s33();
+    h_s34();
     h_s35();
     h_s36();
     h_s37();
