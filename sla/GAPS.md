@@ -6579,3 +6579,62 @@ AE8-tui_screens-3), dialog/panel rendering internals
 whose significant-digit count exceeds the kept-digit
 bound by enough to need more than the sticky argument
 above (no such case is known for binary64 rounding).
+
+## AE10-tui_sidebar-1. Harness expansion edge coverage
+
+AE10 added an ae10.* section to oracle+harness (8262 new
+differential lines, 23650 -> 31912 whole+object 0 diff):
+save_sidebar_open direct (default path for
+opencode.sidebar.mcp/todo, custom, empty, slash, space and
+unicode plugin names, true/false; custom deep path, toggle
+sequence, overwrite corrupt, blocked parent one and two
+levels deep, path-is-a-directory for save/load/dismiss/
+save_stored_tabs); money extremes (inf/-inf/nan/-0.0/1e15/
+123456789.123/-0.004/2.675/-2.675 plus 4.7e16 wrap and
+1e17 zero) and group_thousands at OCaml max/min_int and
+1e12; text samples (combining marks, ZWJ family/profession/
+flag sequences, skin tone, keycap, regional indicators,
+RTL Hebrew/Arabic, ANSI CSI/256/truecolor/OSC8, all-space,
+CRLF/CR, zero-width chars, NBSP) swept wrap/wrap_chars/
+truncate/pad/text_width at widths 2..12; sidebar
+context/limit with max/min tokens, percent 10000/-5, cost
+inf/nan/1e15, limit nan/-inf; 50-tab dedupe/move/cycle
+(incl. unread match, directions 0/+-7/50/51)/open/close/
+pin/rotate, closed history recorded to 60 (over the 25
+limit) with dup/reopen/reopen_by_id, history recorded to
+150 with back/forward, step sequence, rails/hlayout/hrail/
+tab_at/add_at at 50 tabs; marquee long unicode titles
+(wide, ZWJ, combining, RTL) offset sweep -3..cycle+5 at
+widths 5/10/20; storage corruption shapes (tabs file as
+number/string/bool/nested object/array-of-arrays, dup
+keys, BOM, trailing garbage, unicode/escaped/huge titles,
+60-tab file; onboarding/view corrupt contents incl. dup
+keys and wrong types) each loaded cwd+global and resaved;
+composer multiline-paste/unicode/ANSI/300-char entries
+rendered at widths 5..200, selection movement/clamping,
+selected -3/5/99, 30-entry walk to bottom, busy_tab
+extremes. The composer in lib/tui_sidebar.ml has no text
+input/cursor model, so paste/cursor coverage is entry
+content + selection movement, not an input field.
+
+Src fixes the new cases exposed (real semantics, oracle
+unchanged): tsb_money mirrors OCaml bytecode int_of_float
+(nan/inf and rounded cents >= 2^63 -> 0, cents in
+[2^62, 2^63) wrap negative, "%02d" pads only nonnegative
+remainders); tsb_group_thousands mirrors abs min_int
+overflow ("--4,611,..."); tsb_fs_mkdir refuses when the
+parent is a regular file (Unix.mkdir failure under a
+blocked parent two levels deep); tsb_fs_rename refuses
+file-onto-directory / directory-onto-file (save_stored_tabs
+onto a directory path leaves the tmp and loads empty).
+
+Still not covered: wrap/wrap_chars on short ANSI words --
+the real OCaml code raises Invalid_argument there
+(take_width appends the reset escape, so the hard-split
+head is longer than the word and String.sub goes negative;
+verified against the oracle build, e.g. wrap 2..4 and
+wrap_chars 5/8 on a short red/plain/green sample), so the
+ANSI samples use long segments; the SLA port shares the
+same head/tail arithmetic. Width-1 wide-grapheme wrap
+(AE8-tui_sidebar-3), real Global_paths env resolution and
+OS permission failure modes remain as before.

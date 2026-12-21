@@ -1195,6 +1195,496 @@ let section_composer () =
   out "composer_select_shell.action" (composer_action_s action);
   out_composer "composer_select_shell" next
 
+
+(* AE10 harness expansion: edge coverage on top of AE8. *)
+let section_ae10 () =
+  List.iter
+    (fun (name, amount) -> out ("ae10.money." ^ name) (money amount))
+    [
+      ("inf", infinity); ("neg_inf", neg_infinity); ("nan", nan);
+      ("neg_zero", -0.); ("1e15", 1e15); ("neg_1e15", -1e15);
+      ("123456789.123", 123456789.123); ("neg_0.004", -0.004);
+      ("2.675", 2.675); ("neg_2.675", -2.675);
+      ("4.7e16", 4.7e16); ("1e17", 1e17); ("neg_1e17", -1e17);
+    ];
+  List.iter
+    (fun n -> out (Printf.sprintf "ae10.group.%d" n) (group_thousands n))
+    [ 4611686018427387903; -4611686018427387904; 1000000000000;
+      -1000000000000; 999999999999; 1000000000001; -999; 100 ];
+  (* text samples: combining, ZWJ, RTL, ANSI (long segments:
+     short ANSI words crash the real wrap/wrap_chars, see
+     GAPS AE10-tui_sidebar-1), spaces, CRLF, zero-width;
+     widths 2..12 *)
+  let samples =
+    [
+      "café déjà vu naïve façade";
+      "á̂̃b ḉd é́́́f";
+      "👨‍👩‍👧‍👦 family 👩‍💻 coder 👨‍🚀 astronaut";
+      "🏳️‍🌈 flag 👍🏽 thumb 🏴‍☠️ pirate";
+      "שלום hello مرحبا world עולם";
+      "مرحبا بالعالم هذا نص طويل للاختبار";
+      "\027[31mredredredredredredredredredredredred\027[0m plainplainplainplainplainplainplainplain \027[1;32mgreengreengreengreengreengreengreengreen\027[0m endendendendendendendendendend";
+      "\027[38;5;196mcolor256color256color256color256color256color256\027[0m \027[48;2;10;20;30mbackgroundbackgroundbackgroundbackgroundbackground\027[0m";
+      "\027]8;;http://example.com\007linklinklinklinklinklinklinklink\027]8;;\007 texttexttexttexttexttexttexttext herehereherehereherehereherehere";
+      "            ";
+      "     a     b     c     ";
+      "line one\r\nline two is here\r\n\r\nfourth line";
+      "one\rtwo\rthree four five";
+      "a​b‌c‍d﻿e f⁠g h";
+      "hello​world foo​bar baz qux";
+      "世界 é 世界 é 世界 é";
+      "\t  indented\ttext  \t end here";
+      "a b c d e f g h";
+      "keycap 1️⃣ 2️⃣ #️⃣ done";
+      "🇺🇸 flag 🇯🇵 flag text";
+    ]
+  in
+  List.iteri
+    (fun i s ->
+      out_i (Printf.sprintf "ae10.text_width.%d" i) (text_width s);
+      for width = 2 to 12 do
+        out_lines (Printf.sprintf "ae10.wrap.%d.%d" i width) (wrap width s);
+        out_lines
+          (Printf.sprintf "ae10.wrap_chars.%d.%d" i width)
+          (wrap_chars width s);
+        out (Printf.sprintf "ae10.truncate.%d.%d" i width) (truncate width s);
+        out (Printf.sprintf "ae10.pad.%d.%d" i width) (pad width s)
+      done)
+    samples;
+  List.iter
+    (fun (name, s) ->
+      List.iter
+        (fun width ->
+          out_lines
+            (Printf.sprintf "ae10.sidebar.%s.context.%d" name width)
+            (context_section ~width s);
+          out_lines
+            (Printf.sprintf "ae10.sidebar.%s.limit.%d" name width)
+            (limit_section ~width s))
+        [ 20; 42; 72 ])
+    [
+      ( "extreme",
+        create_sidebar ~title:"Extreme" ~tokens:4611686018427387903
+          ~percent:10000 ~cost:infinity ~limit_left:nan () );
+      ( "extreme2",
+        create_sidebar ~tokens:(-4611686018427387904) ~percent:(-5)
+          ~cost:1e15 ~limit_left:neg_infinity ~limit_danger:true () );
+      ( "nan_cost",
+        create_sidebar ~cost:nan ~limit_left:1e15 () );
+    ];
+  let tabs50 = many_tabs 50 in
+  let tabs50_unread =
+    List.mapi
+      (fun i t -> if i mod 7 = 3 then { t with unread = Some Activity } else t)
+      tabs50
+  in
+  out_tabs "ae10.tabs50.dedupe"
+    (dedupe_tabs
+       (tabs50
+       @ List.map (fun t -> { t with title = Some "dup" }) (many_tabs 25)));
+  List.iter
+    (fun (id, index) ->
+      out_tabs
+        (Printf.sprintf "ae10.tabs50.move.%s.%d" id index)
+        (move_tab tabs50 id index))
+    [ ("t1", 49); ("t50", 0); ("t25", 25); ("t25", -10); ("t25", 1000);
+      ("missing", 10) ];
+  List.iter
+    (fun (tabs, label) ->
+      List.iter
+        (fun active ->
+          List.iter
+            (fun direction ->
+              let found = cycle_tab tabs active direction in
+              out
+                (Printf.sprintf "ae10.tabs50.cycle.%s.%s.%d" label active
+                   direction)
+                (match found with Some t -> t.session_id | None -> "-");
+              let found =
+                cycle_tab ~matches:(fun t -> t.unread <> None) tabs active
+                  direction
+              in
+              out
+                (Printf.sprintf "ae10.tabs50.cycle_unread.%s.%s.%d" label
+                   active direction)
+                (match found with Some t -> t.session_id | None -> "-"))
+            [ 1; -1; 0; 7; -7; 50; 51 ])
+        [ "t1"; "t25"; "t50"; "missing"; "" ])
+    [ (tabs50, "plain"); (tabs50_unread, "unread") ];
+  out_tabs "ae10.tabs50.open_new"
+    (open_tab tabs50 (make_tab ~title:"New" "t51"));
+  out_tabs "ae10.tabs50.open_existing"
+    (open_tab tabs50 (make_tab ~title:"Renamed" "t25"));
+  List.iter
+    (fun id ->
+      let tabs, next = close_tab tabs50 id in
+      out_tabs ("ae10.tabs50.close." ^ id) tabs;
+      out ("ae10.tabs50.close_next." ^ id) (Option.value next ~default:"-"))
+    [ "t1"; "t25"; "t50"; "missing" ];
+  out_tabs "ae10.tabs50.pin_t25" (pin_active tabs50 "t25");
+  out_tabs "ae10.tabs50.rotate_t50" (rotate_to_front tabs50 "t50");
+  out_tabs "ae10.tabs50.pin_missing" (pin_active tabs50 "missing");
+  let closed60 =
+    List.fold_left
+      (fun acc i -> record_closed acc (make_tab (Printf.sprintf "c%d" i)) i)
+      [] (List.init 60 (fun i -> i))
+  in
+  out_closed "ae10.closed60" closed60;
+  let closed60 = record_closed closed60 (make_tab ~title:"again" "c59") 5 in
+  out_closed "ae10.closed60.dup_newest" closed60;
+  let closed60 = record_closed closed60 (make_tab "c60") 60 in
+  out_closed "ae10.closed60.plus_one" closed60;
+  let closed, next, id = reopen_tab closed60 tabs50 in
+  out_closed "ae10.closed60.reopen.closed" closed;
+  (match next with
+   | Some tabs -> out_tabs "ae10.closed60.reopen.tabs" tabs
+   | None -> out "ae10.closed60.reopen.tabs" "-");
+  out "ae10.closed60.reopen.id" (Option.value id ~default:"-");
+  List.iter
+    (fun wanted ->
+      let closed, next, id = reopen_tab_by_id closed60 tabs50 wanted in
+      out_closed ("ae10.closed60.reopen_by_id." ^ wanted ^ ".closed") closed;
+      (match next with
+       | Some tabs ->
+           out_tabs ("ae10.closed60.reopen_by_id." ^ wanted ^ ".tabs") tabs
+       | None -> out ("ae10.closed60.reopen_by_id." ^ wanted ^ ".tabs") "-");
+      out ("ae10.closed60.reopen_by_id." ^ wanted ^ ".id")
+        (Option.value id ~default:"-"))
+    [ "c35"; "c36"; "c60"; "t1"; "missing" ];
+  let hist150 =
+    List.fold_left
+      (fun acc i -> record_history acc (Printf.sprintf "h%d" i))
+      empty_history (List.init 150 (fun i -> i))
+  in
+  out_history "ae10.history150" hist150;
+  let subset = List.init 10 (fun i -> make_tab (Printf.sprintf "h%d" (140 + i))) in
+  let h1, id1 = move_history hist150 subset (-1) in
+  out_history "ae10.history150.back" h1;
+  out "ae10.history150.back.id" (Option.value id1 ~default:"-");
+  let h2, id2 = move_history h1 subset 1 in
+  out_history "ae10.history150.forward" h2;
+  out "ae10.history150.forward.id" (Option.value id2 ~default:"-");
+  let state50 = create_tabs tabs50_unread "t25" in
+  let sequence =
+    [ Ctrl_tab; Ctrl_tab; Ctrl_shift_tab; Alt_shift_down; Alt_shift_up;
+      Leader_digit 9; Leader_digit 0; Leader_w; Ctrl_shift_t; Ctrl_i ]
+  in
+  let _ =
+    List.fold_left
+      (fun state (i, key) ->
+        let next, action = step_tabs state key in
+        out_action (Printf.sprintf "ae10.tabs50.sequence.%d" i) (next, action);
+        next)
+      state50
+      (List.mapi (fun i key -> (i, key)) sequence)
+  in
+  List.iter
+    (fun (width, height) ->
+      out_lines
+        (Printf.sprintf "ae10.tabs50.rail.%dx%d" width height)
+        (render_tabs ~width ~height state50))
+    [ (42, 60); (12, 60); (5, 60) ];
+  List.iter
+    (fun width ->
+      let layout = horizontal_layout ~width state50 in
+      out
+        (Printf.sprintf "ae10.tabs50.hlayout.%d" width)
+        (Printf.sprintf "%d,%d,%d,%d,%d,%d" layout.hl_start layout.hl_count
+           layout.hl_cell_width layout.hl_before_width layout.hl_after
+           layout.hl_markers);
+      out
+        (Printf.sprintf "ae10.tabs50.hrail.%d" width)
+        (render_tabs_horizontal ~width state50);
+      out
+        (Printf.sprintf "ae10.tabs50.hrail.hovered.%d" width)
+        (render_tabs_horizontal ~hovered:"t50" ~frame:2 ~marquee_offset:7
+           ~width state50);
+      List.iter
+        (fun x ->
+          let at = tab_at_horizontal ~width state50 x in
+          out
+            (Printf.sprintf "ae10.tabs50.tab_at_h.%d.%d" width x)
+            (match at with
+             | Some (index, tab, close_x) ->
+                 Printf.sprintf "%d:%s:%d" index tab.session_id close_x
+             | None -> "-");
+          out_b
+            (Printf.sprintf "ae10.tabs50.add_at_h.%d.%d" width x)
+            (add_at_horizontal ~width state50 x))
+        [ -1; 0; 1; 7; 15; 29; 30; 59; 60; 119; 120; 199; 200; 500 ])
+    [ 30; 60; 120; 200 ];
+  let marquee_titles =
+    [
+      "世界世界世界世界世界世界世界世界世界世界 session title";
+      "👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦 family session";
+      "cafécafécafécafécafécafécafécafé combining title";
+      "مرحبا بالعالم مرحبا بالعالم مرحبا بالعالم ";
+      "a very long plain session title that keeps going and going";
+    ]
+  in
+  List.iteri
+    (fun i title ->
+      out_i (Printf.sprintf "ae10.marquee_cycle.%d" i)
+        (marquee_cycle_width title);
+      List.iter
+        (fun width ->
+          out_b
+            (Printf.sprintf "ae10.marquee_overflows.%d.%d" i width)
+            (marquee_overflows title width);
+          for offset = -3 to marquee_cycle_width title + 5 do
+            out
+              (Printf.sprintf "ae10.marquee.%d.%d.%d" i width offset)
+              (marquee_text title width offset)
+          done)
+        [ 5; 10; 20 ])
+    marquee_titles;
+  ignore (Sys.command ("mkdir -p " ^ root ^ "/ae10"));
+  List.iter
+    (fun (name, content) ->
+      let path = root ^ "/ae10/tabs_" ^ name ^ ".json" in
+      write_file path content;
+      out_tabs ("ae10.storage.tabs." ^ name ^ ".cwd")
+        (load_stored_tabs ~path ~directory:"/proj" ());
+      out_tabs ("ae10.storage.tabs." ^ name ^ ".global")
+        (load_stored_tabs ~path ~scope:"global" ~directory:"/proj" ());
+      save_stored_tabs ~path ~directory:"/proj" [ make_tab "fresh" ];
+      out_file ("ae10.storage.tabs." ^ name ^ ".resaved") path)
+    [
+      ("number", "12345");
+      ("string", "\"hello\"");
+      ("bool_true", "true");
+      ("bool_false", "false");
+      ("empty_obj", "{}");
+      ("array_of_arrays", "[[{\"sessionID\":\"x\"}]]");
+      ("tabs_null", "{\"tabs\":null}");
+      ("tabs_number", "{\"tabs\":42}");
+      ("tabs_string", "{\"tabs\":\"nope\"}");
+      ("tabs_nested_obj", "{\"tabs\":{\"nested\":[{\"sessionID\":\"x\"}]}}");
+      ("global_string", "{\"global\":\"nope\"}");
+      ("global_tabs_string", "{\"global\":{\"tabs\":\"nope\"}}");
+      ("global_null_cwd_null", "{\"global\":null,\"cwd\":null}");
+      ("cwd_string", "{\"cwd\":\"nope\"}");
+      ("cwd_entry_string", "{\"cwd\":{\"/proj\":\"nope\"}}");
+      ("cwd_tabs_obj", "{\"cwd\":{\"/proj\":{\"tabs\":{\"a\":1}}}}");
+      ("deep_nest", "{\"a\":{\"b\":{\"c\":[1,2,{\"sessionID\":\"x\"}]}}}");
+      ("bad_items2", "{\"cwd\":{\"/proj\":{\"tabs\":[null,42,[],{\"sessionID\":null},{\"sessionID\":\"ok\",\"title\":null},{\"sessionID\":\"ok2\",\"title\":\"\"}]}}}");
+      ("trailing_garbage", "[{\"sessionID\":\"x\"}] trailing");
+      ("dup_keys", "{\"tabs\":[{\"sessionID\":\"first\"}],\"tabs\":[{\"sessionID\":\"second\"}]}");
+      ("unicode_id", "[{\"sessionID\":\"\\u4e16\\u754c\",\"title\":\"caf\\u00e9 \\ud83d\\ude00\"}]");
+      ("escaped_title", "[{\"sessionID\":\"esc\",\"title\":\"a\\\"b\\\\c\\nd\\te\"}]");
+      ("whitespace_doc", "  \n\t [ { \"sessionID\" : \"ws\" , \"title\" : \"spaced\" } ] \n ");
+      ("huge_title", "[{\"sessionID\":\"big\",\"title\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}]");
+      ("many_tabs_file", "[{\"sessionID\":\"f0\",\"title\":\"File 0\"},{\"sessionID\":\"f1\",\"title\":\"File 1\"},{\"sessionID\":\"f2\",\"title\":\"File 2\"},{\"sessionID\":\"f3\",\"title\":\"File 3\"},{\"sessionID\":\"f4\",\"title\":\"File 4\"},{\"sessionID\":\"f5\",\"title\":\"File 5\"},{\"sessionID\":\"f6\",\"title\":\"File 6\"},{\"sessionID\":\"f7\",\"title\":\"File 7\"},{\"sessionID\":\"f8\",\"title\":\"File 8\"},{\"sessionID\":\"f9\",\"title\":\"File 9\"},{\"sessionID\":\"f10\",\"title\":\"File 10\"},{\"sessionID\":\"f11\",\"title\":\"File 11\"},{\"sessionID\":\"f12\",\"title\":\"File 12\"},{\"sessionID\":\"f13\",\"title\":\"File 13\"},{\"sessionID\":\"f14\",\"title\":\"File 14\"},{\"sessionID\":\"f15\",\"title\":\"File 15\"},{\"sessionID\":\"f16\",\"title\":\"File 16\"},{\"sessionID\":\"f17\",\"title\":\"File 17\"},{\"sessionID\":\"f18\",\"title\":\"File 18\"},{\"sessionID\":\"f19\",\"title\":\"File 19\"},{\"sessionID\":\"f20\",\"title\":\"File 20\"},{\"sessionID\":\"f21\",\"title\":\"File 21\"},{\"sessionID\":\"f22\",\"title\":\"File 22\"},{\"sessionID\":\"f23\",\"title\":\"File 23\"},{\"sessionID\":\"f24\",\"title\":\"File 24\"},{\"sessionID\":\"f25\",\"title\":\"File 25\"},{\"sessionID\":\"f26\",\"title\":\"File 26\"},{\"sessionID\":\"f27\",\"title\":\"File 27\"},{\"sessionID\":\"f28\",\"title\":\"File 28\"},{\"sessionID\":\"f29\",\"title\":\"File 29\"},{\"sessionID\":\"f30\",\"title\":\"File 30\"},{\"sessionID\":\"f31\",\"title\":\"File 31\"},{\"sessionID\":\"f32\",\"title\":\"File 32\"},{\"sessionID\":\"f33\",\"title\":\"File 33\"},{\"sessionID\":\"f34\",\"title\":\"File 34\"},{\"sessionID\":\"f35\",\"title\":\"File 35\"},{\"sessionID\":\"f36\",\"title\":\"File 36\"},{\"sessionID\":\"f37\",\"title\":\"File 37\"},{\"sessionID\":\"f38\",\"title\":\"File 38\"},{\"sessionID\":\"f39\",\"title\":\"File 39\"},{\"sessionID\":\"f40\",\"title\":\"File 40\"},{\"sessionID\":\"f41\",\"title\":\"File 41\"},{\"sessionID\":\"f42\",\"title\":\"File 42\"},{\"sessionID\":\"f43\",\"title\":\"File 43\"},{\"sessionID\":\"f44\",\"title\":\"File 44\"},{\"sessionID\":\"f45\",\"title\":\"File 45\"},{\"sessionID\":\"f46\",\"title\":\"File 46\"},{\"sessionID\":\"f47\",\"title\":\"File 47\"},{\"sessionID\":\"f48\",\"title\":\"File 48\"},{\"sessionID\":\"f49\",\"title\":\"File 49\"},{\"sessionID\":\"f50\",\"title\":\"File 50\"},{\"sessionID\":\"f51\",\"title\":\"File 51\"},{\"sessionID\":\"f52\",\"title\":\"File 52\"},{\"sessionID\":\"f53\",\"title\":\"File 53\"},{\"sessionID\":\"f54\",\"title\":\"File 54\"},{\"sessionID\":\"f55\",\"title\":\"File 55\"},{\"sessionID\":\"f56\",\"title\":\"File 56\"},{\"sessionID\":\"f57\",\"title\":\"File 57\"},{\"sessionID\":\"f58\",\"title\":\"File 58\"},{\"sessionID\":\"f59\",\"title\":\"File 59\"}]");
+    ];
+  let bom_path = root ^ "/ae10/tabs_bom.json" in
+  write_file bom_path "\239\187\191[{\"sessionID\":\"bom\"}]";
+  out_tabs "ae10.storage.tabs.bom.cwd"
+    (load_stored_tabs ~path:bom_path ~directory:"/proj" ());
+  save_stored_tabs ~path:bom_path ~directory:"/proj" [ make_tab "fresh" ];
+  out_file "ae10.storage.tabs.bom.resaved" bom_path;
+  List.iter
+    (fun (name, content) ->
+      let path = root ^ "/ae10/onboarding_" ^ name ^ ".json" in
+      write_file path content;
+      out_b ("ae10.storage.onboarding." ^ name)
+        (onboarding_dismissed ~path ()))
+    [
+      ("array", "[]");
+      ("number", "42");
+      ("string", "\"yes\"");
+      ("dismissed_string", "{\"dismissed\":\"true\"}");
+      ("dismissed_one", "{\"dismissed\":1}");
+      ("dismissed_null", "{\"dismissed\":null}");
+      ("other_key", "{\"other\":true}");
+      ("dup_true_false", "{\"dismissed\":true,\"dismissed\":false}");
+      ("dup_false_true", "{\"dismissed\":false,\"dismissed\":true}");
+      ("spaced_true", "  {\"dismissed\":true}  ");
+      ("trailing", "{\"dismissed\":true}garbage");
+      ("nested", "{\"dismissed\":{\"dismissed\":true}}");
+    ];
+  List.iter
+    (fun (name, content) ->
+      let path = root ^ "/ae10/view_" ^ name ^ ".json" in
+      write_file path content;
+      out_b ("ae10.storage.view." ^ name)
+        (load_sidebar_open ~path "any.plugin"))
+    [
+      ("open_zero", "{\"open\":0}");
+      ("open_one", "{\"open\":1}");
+      ("open_null", "{\"open\":null}");
+      ("open_array", "{\"open\":[]}");
+      ("open_obj", "{\"open\":{}}");
+      ("doc_false", "false");
+      ("doc_true", "true");
+      ("doc_array", "[]");
+      ("doc_number", "0");
+      ("dup_false_true", "{\"open\":false,\"open\":true}");
+      ("dup_true_false", "{\"open\":true,\"open\":false}");
+      ("other_key", "{\"closed\":true}");
+      ("trailing", "{\"open\":false}xyz");
+    ];
+  List.iter
+    (fun (name, plugin, open_) ->
+      save_sidebar_open plugin open_;
+      out_file ("ae10.save_sidebar_open.default." ^ name ^ ".file")
+        (sidebar_view_path plugin);
+      out_b ("ae10.save_sidebar_open.default." ^ name ^ ".load")
+        (load_sidebar_open plugin))
+    [
+      ("mcp_closed", "opencode.sidebar.mcp", false);
+      ("mcp_open", "opencode.sidebar.mcp", true);
+      ("todo_open", "opencode.sidebar.todo", true);
+      ("todo_closed", "opencode.sidebar.todo", false);
+      ("custom_closed", "custom.plugin", false);
+      ("empty_open", "", true);
+      ("slash_closed", "a/b", false);
+      ("space_open", "with space", true);
+      ("unicode_closed", "\230\143\146\228\187\182.x", false);
+    ];
+  out_b "ae10.save_sidebar_open.default.mcp_cross" (load_mcp_open ());
+  out_b "ae10.save_sidebar_open.default.todo_cross" (load_todo_open ());
+  let deep = root ^ "/ae10/deep/deeper/view.json" in
+  save_sidebar_open ~path:deep "custom.plugin" false;
+  out_file "ae10.save_sidebar_open.deep.file" deep;
+  out_b "ae10.save_sidebar_open.deep.load"
+    (load_sidebar_open ~path:deep "custom.plugin");
+  save_sidebar_open ~path:deep "custom.plugin" true;
+  out_file "ae10.save_sidebar_open.deep.file2" deep;
+  out_b "ae10.save_sidebar_open.deep.load2"
+    (load_sidebar_open ~path:deep "custom.plugin");
+  let corrupt_view = root ^ "/ae10/corrupt_view.json" in
+  write_file corrupt_view "garbage{{{";
+  save_sidebar_open ~path:corrupt_view "p" false;
+  out_file "ae10.save_sidebar_open.overwrite_corrupt.file" corrupt_view;
+  out_b "ae10.save_sidebar_open.overwrite_corrupt.load"
+    (load_sidebar_open ~path:corrupt_view "p");
+  let toggle_view = root ^ "/ae10/toggle_view.json" in
+  List.iteri
+    (fun i open_ ->
+      save_sidebar_open ~path:toggle_view "p" open_;
+      out_file (Printf.sprintf "ae10.save_sidebar_open.toggle.%d.file" i)
+        toggle_view;
+      out_b (Printf.sprintf "ae10.save_sidebar_open.toggle.%d.load" i)
+        (load_sidebar_open ~path:toggle_view "p"))
+    [ true; false; true; true; false ];
+  let blocker = root ^ "/ae10/blocker" in
+  write_file blocker "x";
+  save_sidebar_open ~path:(blocker ^ "/view.json") "p" false;
+  out_b "ae10.save_sidebar_open.blocked.exists"
+    (Sys.file_exists (blocker ^ "/view.json"));
+  out_b "ae10.save_sidebar_open.blocked.load"
+    (load_sidebar_open ~path:(blocker ^ "/view.json") "p");
+  save_sidebar_open ~path:(blocker ^ "/sub/view.json") "p" true;
+  out_b "ae10.save_sidebar_open.blocked_deep.exists"
+    (Sys.file_exists (blocker ^ "/sub/view.json"));
+  let dir_path = root ^ "/ae10/a_directory" in
+  ignore (Sys.command ("mkdir -p " ^ dir_path));
+  save_sidebar_open ~path:dir_path "p" false;
+  out_b "ae10.save_sidebar_open.dir_path.is_dir" (Sys.is_directory dir_path);
+  out_b "ae10.save_sidebar_open.dir_path.load"
+    (load_sidebar_open ~path:dir_path "p");
+  dismiss_onboarding ~path:dir_path ();
+  out_b "ae10.storage.dismiss_dir_path.load"
+    (onboarding_dismissed ~path:dir_path ());
+  save_stored_tabs ~path:dir_path ~directory:"/proj" [ make_tab "x" ];
+  out_tabs "ae10.storage.save_tabs_dir_path.load"
+    (load_stored_tabs ~path:dir_path ~directory:"/proj" ());
+  List.iter
+    (fun (scripts, subagents, shells) ->
+      out
+        (Printf.sprintf "ae10.busy_tab.%d.%d.%d" scripts subagents shells)
+        (composer_tab_s (busy_tab ~scripts ~subagents ~shells)))
+    [ (100, 0, 0); (0, 100, 0); (0, 0, 100); (-1, -1, -1); (0, -5, 3);
+      (-5, 0, 3) ];
+  let ae10_entries =
+    [
+      (Subagents, [ "line one\nline two\nline three"; "café agent 世界你好"; "👨‍👩‍👧‍👦 family agent"; ""; "   " ]);
+      (Shell, [ "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"; "\027[31merror output\027[0m something failed"; "שלום مرحبا shell"; "paste\nrow 0\nrow 1\nrow 2\nrow 3\nrow 4\nrow 5\nrow 6\nrow 7\nrow 8\nrow 9" ]);
+      (Scripts, [ "a​b‌c script"; "tab\there" ]);
+      (Terminals, [ "世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界" ]);
+    ]
+  in
+  let ae10_ids =
+    [ (Subagents, [ "a1" ]); (Shell, [ "s1"; "s2"; "s3"; "s4"; "s5" ]) ]
+  in
+  let big =
+    create_composer ~open_:true
+      ~registered:[ Subagents; Shell; Scripts; Terminals ]
+      ~entries:ae10_entries ~entry_ids:ae10_ids ()
+  in
+  out_composer "ae10.composer.big" big;
+  List.iter
+    (fun width ->
+      out_lines
+        (Printf.sprintf "ae10.composer.big.render.%d" width)
+        (render_composer ~width big);
+      out_lines
+        (Printf.sprintf "ae10.composer.big.render_nocolor.%d" width)
+        (render_composer ~color:false ~width big))
+    [ 5; 10; 20; 42; 80; 120; 200 ];
+  let keys =
+    [ Down; Down; Down; Down; Down; Down; Up; Up; Return; Ctrl_d;
+      Right; Down; Down; Down; Down; Return; Right; Down; Return;
+      Right; Down; Down; Return; Left; Left; Left; Left; Up; Return ]
+  in
+  let _ =
+    List.fold_left
+      (fun c (i, key) ->
+        let next, action = step_composer c key in
+        out (Printf.sprintf "ae10.composer.sequence.%d.action" i)
+          (composer_action_s action);
+        out (Printf.sprintf "ae10.composer.sequence.%d.active" i)
+          (composer_tab_s next.active_tab);
+        out_i (Printf.sprintf "ae10.composer.sequence.%d.selected" i)
+          next.selected;
+        out_lines
+          (Printf.sprintf "ae10.composer.sequence.%d.render" i)
+          (render_composer ~width:42 next);
+        next)
+      big
+      (List.mapi (fun i key -> (i, key)) keys)
+  in
+  List.iter
+    (fun selected ->
+      let c = { big with selected } in
+      List.iter
+        (fun (name, key) ->
+          let next, action = step_composer c key in
+          out
+            (Printf.sprintf "ae10.composer.selected_%d.%s.action" selected
+               name)
+            (composer_action_s action);
+          out_i
+            (Printf.sprintf "ae10.composer.selected_%d.%s.selected" selected
+               name)
+            next.selected)
+        [ ("down", Down); ("up", Up); ("return", Return);
+          ("ctrl_d", Ctrl_d) ])
+    [ -3; 5; 99 ];
+  let many_entries =
+    List.init 30 (fun i -> Printf.sprintf "command number %d --flag" i)
+  in
+  let many =
+    create_composer ~open_:true ~registered:[ Shell ] ~default_tab:Shell
+      ~entries:[ (Shell, many_entries) ] ()
+  in
+  List.iter
+    (fun width ->
+      out_lines
+        (Printf.sprintf "ae10.composer.many.render.%d" width)
+        (render_composer ~width many))
+    [ 20; 42; 80 ];
+  let _ =
+    List.fold_left
+      (fun c i ->
+        let next, _ = step_composer c Down in
+        out_i (Printf.sprintf "ae10.composer.many.down.%d" i) next.selected;
+        next)
+      many
+      (List.init 35 (fun i -> i))
+  in
+  ()
+
 let () =
   section_layout ();
   section_text ();
@@ -1203,4 +1693,5 @@ let () =
   section_rails ();
   section_storage ();
   section_composer ();
+  section_ae10 ();
   Printf.printf "done|1\n"

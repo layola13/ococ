@@ -178,7 +178,13 @@ fn tsb_wrap_chars(width: i64, s: Str) -> Vec<Str> {
 }
 
 fn tsb_group_thousands(n: i64) -> Str {
+    // OCaml int is 63-bit: abs min_int overflows back to
+    // min_int, so string_of_int (abs n) keeps its '-' and the
+    // sign prefix doubles ("--4,611,..."). Mirror that.
     let s: Str = tsb_i64_s(tsb_abs(n));
+    if n == 0 - 4611686018427387904 {
+        s = tsb_s("-4611686018427387904");
+    };
     let slen: i64 = tsb_len(s);
     let out: Str = tsb_s("");
     if n < 0 { out = tsb_cat(out, tsb_s("-")); };
@@ -204,10 +210,26 @@ fn tsb_float_round_nonneg(x: f64) -> f64 {
 fn tsb_money(amount: f64) -> Str {
     let abs_amount: f64 = amount;
     if abs_amount < 0.0 { abs_amount = 0.0 - abs_amount; };
-    let cents: i64 = tsb_float_round_nonneg(abs_amount * 100.0) as i64;
+    // Mirror OCaml bytecode int_of_float (Float.round (abs *. 100.)):
+    // nan/inf and rounded cents >= 2^63 convert to 0; cents in
+    // [2^62, 2^63) wrap to negative 63-bit ints.
+    let scaled: f64 = abs_amount * 100.0;
+    let cents: i64 = 0;
+    if scaled < 9223372036854775808.0 {
+        let rounded: f64 = tsb_float_round_nonneg(scaled);
+        if rounded < 9223372036854775808.0 {
+            cents = rounded as i64;
+            if cents >= 4611686018427387904 {
+                cents = cents - 4611686018427387904
+                    - 4611686018427387904;
+            };
+        };
+    };
     let rem: i64 = tsb_mod(cents, 100);
     let rem_s: Str = tsb_i64_s(rem);
-    if rem < 10 { rem_s = tsb_cat(tsb_s("0"), rem_s); };
+    // Printf "%02d": zero-pad only nonnegative remainders
+    // (a wrapped negative cents gives e.g. "-8", not "0-8").
+    if rem >= 0 && rem < 10 { rem_s = tsb_cat(tsb_s("0"), rem_s); };
     let sign: Str = tsb_s("");
     if amount < 0.0 { sign = tsb_s("-"); };
     return tsb_cat(sign, tsb_cat3(tsb_s("$"),
@@ -1040,12 +1062,30 @@ fn tsb_fs_write(w: &Vec<TsbWorld>, path: Str, content: Str) -> bool {
 
 fn tsb_fs_mkdir(w: &Vec<TsbWorld>, path: Str) {
     if tsb_fs_exists(w, path) { return; };
+    // Unix.mkdir fails (caught by mkdir_p) when the parent is
+    // missing or is a regular file, e.g. save under a blocked
+    // parent two levels deep.
+    let parent: Str = tsb_dirname(path);
+    if !tsb_eq(parent, tsb_s(".")) && !tsb_eq(parent, tsb_s("/")) {
+        let parent_index: i64 = tsb_fs_index(w, parent);
+        if parent_index < 0 || !w[0].files[parent_index].is_dir {
+            return;
+        };
+    };
     w[0].files.push(TsbFile { path: path, content: tsb_s(""), is_dir: true });
 }
 
 fn tsb_fs_rename(w: &Vec<TsbWorld>, src: Str, dst: Str) -> bool {
     let i: i64 = tsb_fs_index(w, src);
     if i < 0 { return false; };
+    // Unix.rename fails when dst exists with the other kind
+    // (file onto directory or vice versa); the tmp file is
+    // left behind, as in the real save_stored_tabs.
+    let dst_index: i64 = tsb_fs_index(w, dst);
+    if dst_index >= 0 && dst_index != i
+        && w[0].files[dst_index].is_dir != w[0].files[i].is_dir {
+        return false;
+    };
     let content: Str = w[0].files[i].content;
     let is_dir: bool = w[0].files[i].is_dir;
     let kept: Vec<TsbFile> = Vec::new();
