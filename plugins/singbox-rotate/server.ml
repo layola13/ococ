@@ -1652,6 +1652,7 @@ let proxy_resolve_hook _event =
                           current = fastest.tag;
                           current_ms = fastest.ms;
                           exhausted = [];
+                          index = 1;
                           api_port = cfg.api_port;
                           port = cfg.port;
                         });
@@ -1827,6 +1828,7 @@ let retry_hook event =
                        | Some ms -> ms
                        | None -> 0);
                     exhausted = state.exhausted;
+                    index = next_idx + 1;
                     api_port = cfg.api_port;
                     port = cfg.port;
                   };

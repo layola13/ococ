@@ -85,6 +85,9 @@ type state = {
   exhausted : string list;
   api_port : int;
   port : int;
+  (* 1-based position of the current node in the speed-ordered table:
+     the TUI composer marker shows br-<index>. 0 = none. *)
+  index : int;
 }
 
 let default_state =
@@ -96,6 +99,7 @@ let default_state =
     exhausted = [];
     api_port = 9090;
     port = 10808;
+    index = 0;
   }
 
 let read_state () =
@@ -176,6 +180,7 @@ let read_state () =
             exhausted;
             api_port = num "api_port" default_state.api_port;
             port = num "port" default_state.port;
+            index = num "index" 0;
           })
 
 let write_state (state : state) =
@@ -228,6 +233,7 @@ let write_state (state : state) =
                  (List.map (fun s -> Json.String s) state.exhausted) );
              ("api_port", Json.Number (string_of_int state.api_port));
              ("port", Json.Number (string_of_int state.port));
+             ("index", Json.Number (string_of_int state.index));
              ("updated", Json.Number (string_of_int now_ms));
            ])
       ^ "\n"

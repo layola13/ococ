@@ -56,6 +56,15 @@ let record f =
   let state = Breaklimit_common.read_state () in
   Breaklimit_common.write_state (f state)
 
+(* 1-based position of [tag] in the speed-ordered table (br-N). *)
+let br_index nodes tag =
+  let rec go i = function
+    | [] -> 0
+    | (n : Breaklimit_common.node) :: _ when n.tag = tag -> i + 1
+    | _ :: rest -> go (i + 1) rest
+  in
+  go 0 nodes
+
 (* Re-probe every node from the tui process (Clash API on the recorded
    api_port), mark dead ones alive = false (never dropped), re-measure
    the fastest few, sort usable-by-latency first and persist. This is
@@ -337,14 +346,17 @@ let cmd_next =
              (* Really move the selector, not just the display. *)
              if next.tag <> "" then
                ignore (clash_put_pool ~api_port:state.api_port next.tag);
+             let exhausted =
+               if state.current = "" then state.exhausted
+               else state.current :: state.exhausted
+             in
              write_state
                {
                  state with
                  current = next.tag;
                  current_ms = next.ms;
-                 exhausted =
-                   (if state.current = "" then state.exhausted
-                    else state.current :: state.exhausted);
+                 exhausted;
+                 index = br_index nodes next.tag;
                });
         Ok [ status_text (read_state ()) ]);
   }
@@ -504,18 +516,30 @@ let cmd_probe =
         end);
   }
 
+(* Composer marker: br-<N> for the node in use, right after the
+   thinking/variant indicator area (prompt.footer.status is the
+   inline status slot of the prompt footer row). Only shown while
+   breaklimit is enabled and a node is selected. *)
+let marker_text () =
+  let state = Breaklimit_common.read_state () in
+  if (not state.Breaklimit_common.enabled) || state.index <= 0 then ""
+  else Printf.sprintf "br-%d" state.index
+
 let () =
   serve_tui
     {
       id = "singbox-rotate.tui";
       commands = [ cmd_start; cmd_kill; cmd_restart; cmd_stop; cmd_next; cmd_status; cmd_probe ];
       toasts = [];
-      slots = [ "append:sidebar.content" ];
+      slots = [ "append:sidebar.content"; "append:prompt.footer.status" ];
       slot_texts =
         [
           ( "append",
             "sidebar.content",
             "breaklimit: /breaklimit-start · /breaklimit-next · /breaklimit-status · /breaklimit-stop" );
+          ( "append",
+            "prompt.footer.status",
+            marker_text () );
         ];
       on_cleanup = (fun () -> ());
     }
