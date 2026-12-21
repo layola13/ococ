@@ -6440,3 +6440,73 @@ custom data full-field dumps (incl. 253-entry keybind
 resolve). Not covered: dialog/panel rendering internals
 (dependency crates), real timezone database, float parse
 beyond AE8-tui_screens-4.
+
+## AE8-tui_sidebar-1. Representation / host face
+
+lib/tui_sidebar.ml (1820 lines) ported to
+sla/crates/tui_sidebar (tsb_ prefix). The Tui_theme.t record
+is not embedded in the sidebar/tabs_state/composer
+aggregates; renderers take &TtTheme (tui_theme crate)
+explicitly, and the ?color override is a has_color/color
+pair. Enum/option fields are i64 codes / has_* pairs, float
+fields (cost, limit_left) carry u64 IEEE-754 bits, tuple
+returns are result structs. Text width/truncate/pad and
+truncate_file_path reuse the tui_util crate port of the
+exact Tui_util functions lib/tui.ml delegates to; styling
+reuses tt_style; JSON parse/print/find/as_string reuse the
+json crate JsonT face (jsonm_parse/json_t_to_string), not
+lib/json.ml directly. Filesystem + env are an injected
+TsbWorld table (state dir + path/content/is_dir rows):
+Global_paths.of_env is modelled as the injected state dir
+only (real env/XDG resolution is not ported), mkdir_p /
+atomic tmp+rename / open_out failure modes (missing or
+non-directory parent) are modelled; permission errors and
+other OS failure modes are not. The oracle compiles the
+real lib/tui_sidebar.ml + lib/json.ml + lib/tui_theme.ml +
+lib/tui_util.ml verbatim against oracle_src faces (Tui text
+helpers verbatim from lib/tui.ml, Global_paths state dir
+from TSB_STATE) with storage cases on real files under
+/tmp/ae8-tsb mirrored by the world table. Section row
+counts for hit-test/scroll-clamp are computed without
+materialising styled lines (tsb_*_count), mirroring the
+section builders' lengths.
+
+## AE8-tui_sidebar-2. fn-size raise 20000, heap 2GB
+
+tsb_save_stored_tabs is 15950 instructions (JsonT deep-copy
+glue at every assoc/clone site), over the 5000 guard;
+run_tui_sidebar_objdiff.sh raises --fn-size-error to 20000
+for this crate only, pending a split round. The native
+harness also needs SA_HEAP_BYTES 2000000000 (arena, no GC;
+23650 differential lines of styled rendering), the same
+raise many crates already carry.
+
+## AE8-tui_sidebar-3. wrap/wrap_chars width 1 wide grapheme
+
+The real OCaml wrap/wrap_chars never terminate at width 1
+on a wide grapheme (truncate 1 returns "", so the tail
+reprocesses forever; verified against the oracle build).
+The SLA port mirrors the same loop and shares the
+non-termination. The differential therefore excludes
+width-1 wrap/wrap_chars (truncate/pad at width 1 are
+covered) and render widths below 10 for the unicode-title
+variant (title wrap width max(1, width-8)).
+
+## AE8-tui_sidebar-4. Verification state
+
+whole+object differential 23650 lines, 0 diff
+(run_tui_sidebar_objdiff.sh): layout clamps, text
+wrap/truncate/pad grids, group_thousands/money, all
+sidebar sections + render variants (21 sidebars x widths/
+heights, color on/off, dark/light), scroll/toggle, hit-test
+grids, drop_last_cell, tab markers/dedupe/detail/open/
+close/record/reopen/move/cycle/history/pin/rotate, step_tabs
+keys + sequences + drain, vertical/horizontal rails,
+marquee, horizontal layout + tab_at/add_at sweeps,
+hover_marquee, step_sidebar, storage save/load both scopes
++ legacy shapes + corrupt files + onboarding/view files +
+blocked-parent saves, composer create/hints/keys/sequence/
+render variants. Not covered: the width-1 wide-grapheme
+wrap above, real Global_paths env resolution, OS
+permission failure modes, and lib/tui.ml surface beyond
+text_width/truncate/pad (not used by tui_sidebar).
