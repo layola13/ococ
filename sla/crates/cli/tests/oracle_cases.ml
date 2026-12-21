@@ -685,6 +685,88 @@ let setups : (string * setup) list = [
   ("ab7-machine-update-opts", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-machine-update-server", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-machine-update-https", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("root-eof", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("root-blank", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\n\n   \n"; cwd_sub = "cwd" });
+  ("root-exit", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/exit\nhello\n"; cwd_sub = "cwd" });
+  ("root-quit", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/quit\n"; cwd_sub = "cwd" });
+  ("root-prompt", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello world\n"; cwd_sub = "cwd" });
+  ("root-prompt-exit", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n/exit\n"; cwd_sub = "cwd" });
+  ("root-prompt-flag", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("root-prompt-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("root-continue", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("root-session", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("root-session-prompt", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/exit\n"; cwd_sub = "cwd" });
+  ("root-dir", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "cwd/sub"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("root-auto", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-slash-help", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/help\n"; cwd_sub = "cwd" });
+  ("root-slash-unknown", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/boguscmd\n"; cwd_sub = "cwd" });
+  ("root-slash-new", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/new\nhello\n"; cwd_sub = "cwd" });
+  ("root-slash-clear", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/clear\nhello\n"; cwd_sub = "cwd" });
+  ("root-two-prompts", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "one\ntwo\n"; cwd_sub = "cwd" });
+  ("root-help-then-prompt", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/help\nhello\n"; cwd_sub = "cwd" });
+  ("root-nomodel", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_DISABLE_FREE_MODELS", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-db-dir", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/share/opencode/opencode.db"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("root-config-model", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.json", "{\"model\":\"acme/widget\"}")]; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-cd", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "cwd/sub"]; files = []; links = []; stdin = "/cd sub\nhello\n"; cwd_sub = "cwd" });
+  ("root-secret", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/secret FOO\nhello\n"; cwd_sub = "cwd" });
+  ("root-goal", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal do thing\n"; cwd_sub = "cwd" });
+  ("root-tty-exit", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-eof", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("root-tty-ctrlc", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\003"; cwd_sub = "cwd" });
+  ("root-tty-ctrld", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\004"; cwd_sub = "cwd" });
+  ("root-tty-prompt", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\r"; cwd_sub = "cwd" });
+  ("root-tty-help", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/help\r"; cwd_sub = "cwd" });
+  ("root-tty-unknown", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/bogus\r"; cwd_sub = "cwd" });
+  ("root-tty-prompt-flag", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-db-dir", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/share/opencode/opencode.db"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("root-tty-nomodel", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1"); ("OPENCODE_DISABLE_FREE_MODELS", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\r"; cwd_sub = "cwd" });
+  ("root-tty-session", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-dir", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "cwd/sub"; "home"; "tmp"]; files = []; links = []; stdin = "/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-quit", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/quit\r"; cwd_sub = "cwd" });
+  ("root-tty-new-exit", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/new\r/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-help-exit", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/help\r/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-prompt-exit", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\r/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-continue", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-config-model", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.json", "{\"model\":\"acme/widget\"}")]; links = []; stdin = "/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-ctrlc-typed", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "abc\003"; cwd_sub = "cwd" });
+  ("root-tty-goal", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal do thing\r"; cwd_sub = "cwd" });
+  ("root-tty-secret", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/secret FOO\r/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-typed-eof", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "abc"; cwd_sub = "cwd" });
+  ("root-tty-typed-ctrld", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "abc\004"; cwd_sub = "cwd" });
+  ("root-tty-exit-noenter", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/exit"; cwd_sub = "cwd" });
+  ("root-tty-empty-enter", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\r/exit\r"; cwd_sub = "cwd" });
+  ("root-tty-space", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "a b\r"; cwd_sub = "cwd" });
+  ("root-drive-ollama", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_DISCOVERY", "ollama")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-drive-ollama500", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_DISCOVERY", "ollama500")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-drive-ollama-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_DISCOVERY", "ollama-empty")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-drive-lmstudio", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_DISCOVERY", "lmstudio")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-drive-vllm", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_DISCOVERY", "vllm")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-drive-config-ollama", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_DISCOVERY", "ollama")]; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.json", "{\"model\":\"ollama/llama3.1:8b\"}")]; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-drive-goal-pause-error", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal pause\n"; cwd_sub = "cwd" });
+  ("root-drive-goal-clear-error", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal clear\n"; cwd_sub = "cwd" });
+  ("root-drive-goal-usage", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal\n"; cwd_sub = "cwd" });
+  ("root-drive-goal-create-pause", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal do thing\n/goal pause\n"; cwd_sub = "cwd" });
+  ("root-drive-goal-create-clear-prompt", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal do thing\n/goal clear\nhello\n"; cwd_sub = "cwd" });
+  ("root-drive-goal-error-prompt", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal pause\nhello\n"; cwd_sub = "cwd" });
+  ("root-drive-nomodel-goal", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_DISABLE_FREE_MODELS", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal do thing\n"; cwd_sub = "cwd" });
+  ("root-drive-two-prompts-ollama", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_DISCOVERY", "ollama")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "one\ntwo\n"; cwd_sub = "cwd" });
+  ("root-drive-goal-resume", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal do thing\n/goal pause\n/goal resume\n"; cwd_sub = "cwd" });
+  ("root-remote-exit", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/exit\n"; cwd_sub = "cwd" });
+  ("root-remote-prompt-existing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "prompt-existing")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-prompt-create", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "prompt-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-two-prompts", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "two-prompts")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "one\ntwo\n"; cwd_sub = "cwd" });
+  ("root-remote-session-prompt", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "session-prompt")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-nomodel-prompt", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "nomodel-prompt"); ("OPENCODE_DISABLE_FREE_MODELS", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-idle-error", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "idle-error")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-idle-cancelled", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "idle-cancelled")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-prompt-500", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "prompt-500")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-ensure-create-500", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "ensure-create-500")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-seed-rows-continue", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "seed-rows-continue")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-poll-retry", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "poll-retry")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-health-noversion", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "health-noversion")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("root-remote-health-401", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "health-401")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("root-remote-goal", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "goal")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal do thing\n"; cwd_sub = "cwd" });
+  ("root-remote-auth", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "auth"); ("OPENCODE_PASSWORD", "scripted-password")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3613,5 +3695,53 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-machine-update-https", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["machine"; "update"; "box1"; "--server"; "https://example.com"]))
+  );
+  ("root-remote-exit", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-prompt-existing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-prompt-create", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-two-prompts", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-session-prompt", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"; "--session"; "ses_remote00000000000000000001"]))
+  );
+  ("root-remote-nomodel-prompt", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-idle-error", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-idle-cancelled", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-prompt-500", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-ensure-create-500", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-seed-rows-continue", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"; "--continue"]))
+  );
+  ("root-remote-poll-retry", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-health-noversion", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-health-401", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-goal", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-auth", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
   );
 ]

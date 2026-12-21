@@ -6079,3 +6079,396 @@ int_of_string, and Division_by_zero on the same path) maps
 to RpFail("int_of_string"), and prepare does not catch
 Division_by_zero on either side. Differential cases avoid
 inputs that raise non-Failure exceptions.
+## AE11-S12. Assembly link smoke covers S11 + 7 layer-2 crates only (layer2-foundation-12)
+
+ae11_s12.toml + ae11_s12_link_smoke.py assemble the 70 S11 crates
+plus codemode_inventory, config_model, provider_options_v1,
+verbosity, pty_info, event_logger, npm_config (77 crates; all 7
+new crates @import the json crate already in the S11 transitive
+file closure, json.sla unmodified and not a listed crate;
+event_logger also imports sa_std/modstate.sai) into one program
+and link whole+object native, 78 expected lines 0 diff; merged
+fn-size peak reported by the smoke script under the 5000 error
+threshold, no limit raise. Whole/object runs patch
+SA_HEAP_BYTES to 1900000000 in the generated assembly (xiaomao
+77073 caliber); assemble step timeout 900s as in S11.
+handoff_signal/oauth_refresh duplicate extern sa_time_unix_ms
+lines are dropped at assembly time as in S7-S11 (crate sources
+unmodified). Host surfaces of the new crates (codemode tool
+execution, config file IO, provider request dispatch, verbosity
+plugin hooks, pty process control, event bus/log IO, .npmrc
+file reading) are exercised only through their pure/modelled
+cores in the smoke main; codemode_inventory,
+provider_options_v1 and pty_info use scalar surfaces there
+because constructing/matching their large Json aggregates in
+the smoke main inlines past the 5000 fn-size threshold
+(measured 7808-13051), while the scalar forms keep the merged
+peak at the S11 value. Queued/large/host-surface crates
+beyond this group remain for later AE11 sections. Local bear-sa
+is 6c6a162; bce7ff5 full-differential rerun is xiaomao's queue
+call (S12 queues after S11).
+
+## AE11-S13. Assembly link smoke covers S12 + 7 layer-2 crates only (layer2-foundation-13)
+
+ae11_s13.toml + ae11_s13_link_smoke.py assemble the 77 S12 crates
+plus model_preference, ai_job_outcomes, tool_updates,
+provider_gateway, drive_manifest, codemode_fetch, flag_service
+(84 crates; all 7 new crates @import the json crate already in
+the S11/S12 transitive file closure, json.sla unmodified and
+not a listed crate; non-json deps str_util/filename_util/
+env_util already listed) into one program and link whole+object
+native, 85 expected lines 0 diff; merged fn-size peak reported
+by the smoke script under the 5000 error threshold, no limit
+raise. Whole/object runs patch SA_HEAP_BYTES to 1900000000 in
+the generated assembly (xiaomao 77141 caliber); assemble step
+timeout 900s as in S11/S12. handoff_signal/oauth_refresh
+duplicate extern sa_time_unix_ms lines are dropped at assembly
+time as in S7-S12 (crate sources unmodified). Host surfaces of
+the new crates (model preference file load/save, provider job
+polling, tool dispatch, gateway requests, drive manifest file
+reading, codemode fetch transport, flag config/env IO) are
+exercised only through their pure/modelled cores in the smoke
+main, using scalar surfaces to avoid the large-Json-aggregate
+fn-size inlining measured in S12 (tool_updates flatten/names
+surface measured 8476 in the smoke main, replaced by
+define/entry-name/join-name scalar surface, peak back to the
+S10-S12 value). Queued/large/host-surface
+crates beyond this group remain for later AE11 sections. Local
+bear-sa is 6c6a162; bce7ff5 full-differential rerun is
+xiaomao's queue call (S13 queues after S12).
+
+## AE11-S14-PRE. 181 new modules inventoried, none ported yet
+
+ae11_s14pre_inventory.md reconciles the 21 modules lib/ gained
+at the 181 baseline e5af7620 against cat-sla-overwrite
+a807495d: covered 0 / uncovered 21 / thin-shell 0 (14,493 lib
+lines; no same-name or covering crate). ae11_s14pre_oracle/
+holds the oracle row set (116 rows + PASS, expected.txt):
+original modules extracted verbatim from git, real json.ml and
+global_paths.ml, minimal dependency stubs with real type
+shapes and verbatim pure extracts (sha256, Claude_agent tool
+names, cache_hit_percent, Service constants, video_path, sql
+literals); inert stubs where the real module has side effects
+the rows must not depend on (Sqlite_store exec/query Error,
+Media_lowering attachments [], claude_context_caps identity,
+Background_jobs in-memory, Pty.unsetenv no-op, gc_policy malloc
+externals inert C). Fixed env HOME/XDG + OPENCODE_MEM=64;
+double-run byte-identical. ae11_s14pre.toml +
+ae11_s14pre_main.sla + ae11_s14pre_link_smoke.py are the
+whole+object harness skeleton: placeholder line per module
+carrying its expected oracle row count, 22 lines 0 diff,
+fn-size peak 129 < 5000, heap SA_HEAP_BYTES=1900000000. This
+is preinstall only: no SLA port of the 21 modules exists, host
+surfaces (browser attach/RPC transport, claude subprocess,
+sing-box start, session lock files, frontend renderer spawn,
+memprof/GC actuation, sqlite persistence) are not exercised
+beyond the pure oracle surfaces listed in the inventory. Real
+implementation waits for the 181 increment list. Local bear-sa
+is 6c6a162; bce7ff5 rerun is xiaomao's queue call (S13 queues
+ahead: AH2 rerun58 verdict -> AD12 -> S13; queue order
+unchanged by this section).
+
+## AE11-S14-1 (checkpoint, partial). First 6 of 21 uncovered 181 modules
+
+Xiaomao 77464 assigned the first 6 uncovered modules in
+inventory order: browser_connection, browser_rpc,
+browser_tools, claude_agent, claude_agent_proc, codex_clean.
+This checkpoint lands 5 verified crates; claude_agent is
+PARTIAL and not yet landed (src/harness/oracle drafted
+locally, no runner verdict yet) -- it follows in the next
+commit of this section, honestly not counted here.
+
+Verified whole+object native 0 diff vs original-module
+oracle (git e5af7620 verbatim, double-run byte-identical),
+heap SA_HEAP_BYTES=1900000000, fn-size peak < 5000:
+browser_connection 78 lines (peak 4173), browser_rpc 341
+(4597), browser_tools 48 (4963), claude_agent_proc 129
+(4882), codex_clean 101 (1425). Each crate header discloses
+its modelled host surfaces and local dependency mirrors
+(browser_tools mirrors browser_connection/browser_rpc faces
+and injects per-operation schema data; claude_agent_proc
+mirrors Provider_plugins.Claude_agent; browser_connection
+publish/grant/revoke, fd effects, connect and tunnel IO are
+injected scripts; codex_clean timezone offset is injected,
+no tz rule library). Known uncovered branches are listed
+in each crate header (e.g. browser_rpc MB-scale base64
+decode-limit branches transcribed but not run;
+browser_tools desktop transport / execute-wait-show scripted
+success paths not oracle-covered; claude_agent_proc spawn
+exec-failure 127 path modelled only). Local bear-sa
+6c6a162; bce7ff5 rerun is xiaomao's queue call.
+
+AE11-S14-1 completion: claude_agent landed in the follow-up
+commit, 91 lines whole+object 0 diff (oracle e5af7620
+original + PRE stubs, double-run byte-identical), fn-size
+peak 4956 < 5000, heap 1900000000. Dependency faces are
+local ca_ mirrors (claude_agent_proc wire engine,
+provider_bedrock sha256 verbatim, provider_plugins,
+media_lowering attachments=[] and models_catalog
+claude_context_caps identity as in the PRE stubs, turn and
+message history shapes); host getenv/clock/uuid/filesystem/
+subprocess are injected scripts. Uncovered differential
+branches (account-rotation retries, parked tool
+continuation, prepare fork-to-disk, reverse-hook/MCP
+roundtrip, catalog load/save, interrupt drain timing) are
+ported but have no differential rows, disclosed in the
+crate header. S14-1 is now 6/6.
+
+## AE11-S14-2 (checkpoint, partial). Next 7 uncovered 181 modules
+
+Xiaomao 77778 approved startup_target, hashcons_obj,
+prompt_guard, memdiag, session_claim, port_owner,
+frontend_plugin (1069 lib lines) on a9aba23c. This checkpoint
+lands the first 3 verified crates; memdiag/session_claim/
+port_owner/frontend_plugin follow in later commits of this
+section, honestly not counted here.
+
+Verified whole+object native 0 diff vs original-module oracle
+(git e5af7620 verbatim, double-run byte-identical), heap
+SA_HEAP_BYTES=1900000000, fn-size peak < 5000:
+startup_target 214 lines (peak 489), hashcons_obj 81 (743),
+prompt_guard 58 (4072). hashcons_obj Obj physical sharing is
+an explicit node-table model (canonical id = physical
+identity, origin/token disclosed in crate header); real
+heap/GC/Marshal and mutable-block sharing hazards are not
+modelled. prompt_guard uses the Json crate (json.sla
+unmodified). Local bear-sa 6c6a162; bce7ff5 rerun is
+xiaomao's serial queue call.
+
+AE11-S14-2 checkpoint 2 (5/7): memdiag and session_claim
+landed; port_owner/frontend_plugin still follow. Verified
+whole+object 0 diff vs e5af7620 original oracle double-run
+byte-identical, heap 1900000000: memdiag 69 lines (fn peak
+3626), session_claim 56 lines (peak 2508). memdiag host
+surfaces are injected (site frames, live track/untrack,
+dump clock/heap/file, start env/rate, tick cadence); true
+memprof sampling and the background thread are not run
+(nondeterministic), disclosed in crate header; oracle runs
+the original words_mb/on_dumper/dump_memprof/start faces
+directly. session_claim injects FS/foreign-lock/clock/pid/
+kill scripts over the Global_paths crate; oracle runs the
+original with real flock (foreign child holder, SIGUSR1
+interrupt) under a temp HOME/XDG; pid-write-failure and
+mkdir EEXIST race branches are modelled without oracle rows,
+disclosed.
+
+AE11-S14-2 completion (7/7): port_owner and frontend_plugin
+landed, section complete. Verified whole+object 0 diff vs
+e5af7620 original oracle double-run byte-identical, heap
+1900000000: port_owner 93 lines (fn peak 1828),
+frontend_plugin 79 lines (peak 4922). port_owner
+run_capture/describe host surface is injected (PowHost argv
+scripts); oracle runs the original against fake lsof/ps on
+PATH. reserved_range overflow: original int_of_string
+raises Failure, SLA caps at 2^62 without raising (no oracle
+row, would crash the row set), disclosed in crate header.
+frontend_plugin process/filesystem surface is injected
+(FepTransport scripts); oracle spawns a fake renderer and
+byte-compares sent NDJSON lines. Json parse uses the json
+crate jsonm_parse (json.sla unmodified); serialization is a
+local fep_json_to_string mirror because the json crate
+serializers lack WTF-8 surrogate escaping and invalid-UTF8
+replacement, verified by differential rows. Mutex and the
+stderr drain thread are not modelled (no observable surface
+in single-threaded order), disclosed. Remaining 8 uncovered
+181 modules (context_usage, gc_policy, html_entities,
+job_recovery, proxy_flag, shutdown_deadline, tui_find,
+tui_program_status) wait for S14-3+ assignment.
+
+## AE11-S14-3 (checkpoint, partial). Last 8 uncovered 181 modules
+
+Xiaomao 77878 approved context_usage, gc_policy,
+html_entities, job_recovery, proxy_flag, shutdown_deadline,
+tui_find, tui_program_status on 2d77530e; Muse 77896
+ordered immediate checkpoint-by-checkpoint start. This
+checkpoint lands gc_policy, html_entities and
+tui_program_status; the other 5 follow in later commits of
+this section, honestly not counted here.
+
+Verified whole+object native 0 diff vs original-module
+oracle (git e5af7620 verbatim, double-run byte-identical),
+heap SA_HEAP_BYTES=1900000000, fn-size peak < 5000:
+gc_policy 448 lines (peak 3166), html_entities 2148
+(2903), tui_program_status 389 (4995, provider_bedrock
+pb_req_shell). gc_policy host surfaces are injected
+(argv/env/meminfo/clock/Gc fields/malloc script results);
+malloc C stub is inert with a call log so tune/trim are
+observable; MemTotal <1GiB branch, Scanf failure variants
+unreached by the oracle on this host, reclaim compared by
+delta bucket and trace lines by shape, disclosed in crate
+header. html_entities transcribes all 2125 table entries
+as packed literals; lookup scans in table order with
+String.compare early stop, result-equal to the original
+binary search; differential covers every entry. 
+tui_program_status injects the deliver callback as a
+script; clip models the bytes<3 Invalid_argument as a
+{value, raised} pair, disclosed. Local bear-sa 6c6a162;
+bce7ff5 rerun is xiaomao's serial queue call.
+
+AE11-S14-3 checkpoint 2 (6/8): context_usage,
+shutdown_deadline and tui_find landed; job_recovery and
+proxy_flag still follow. Verified whole+object 0 diff vs
+e5af7620 original oracle double-run byte-identical, heap
+1900000000: context_usage 89 lines (fn peak 1986),
+shutdown_deadline 42 (1986), tui_find 59 (2967).
+context_usage mirrors Message/tokens/model_ref and
+Models_catalog.cost locally (message crate is Json-face
+only, tui_util crate slice lacks cache_hit_percent,
+models_catalog import measured 1.7M SA lines with unrelated
+peak 4998); cache_hit_percent is a verbatim-logic local
+mirror over tui_util tu_format_f1/tu_int_of_float, float
+fields as u64 bit patterns. shutdown_deadline mirrors the
+Service shutdown constants locally, injects write/exit/
+pending as an event log (process termination itself not
+modelled), models the countdown thread as armed state plus
+two-phase run, signal install as injected handler table +
+isatty boolean; stdin-only/stdout-only tty combinations
+uncovered, disclosed. tui_find mirrors Message with only
+the fields this module reads and injects the shown
+callback as a script queue with call log. All disclosed in
+crate headers.
+
+AE11-S14-3 completion (8/8): job_recovery and proxy_flag
+landed; section complete, all 21 uncovered 181 modules now
+have crates (S14-1 6 + S14-2 7 + S14-3 8). Verified
+whole+object 0 diff vs e5af7620 original oracle double-run
+byte-identical, heap 1900000000: job_recovery 257 lines
+(fn peak 4668), proxy_flag 237 (4982). job_recovery reuses
+json/background_jobs crates with a local full Json
+escape/to_string mirror (json crate lacks WTF-8 lone
+surrogate and invalid-UTF8 WHATWG replacement), JrWorld
+side table for notification_id, injected Message clock
+queue, Sqlite_store exec/query script queue with log
+(default Error as the s14pre stub; real sqlite execution
+not modelled, SQL text byte-compared), video_path local
+mirror, track thread inlined with scripted effect codes
+for concurrent cancel/claim/quiet/settle and raise
+propagation. proxy_flag reuses json/global_paths with a
+local Json to_string/pretty mirror; oracle Pty stub uses a
+real C unsetenv plus isatty override (deviating from the
+s14pre no-op so env changes are observable), host surface
+fully injected (env/fs/stdin/stderr/listening/DNS/
+free_port/sing-box start scripts), tcp_connectable covers
+dotted IPv4 + DNS table only, prompt_node echo-off arm
+modelled without row coverage, all disclosed in crate
+headers. Credential-shaped values are all fake.
+
+## AE12-S1a cli root non-tty execution
+
+- cl_cmd_root tail rewired from POSTPARSE to cl_root_exec:
+  flush_deps_gate, load_context host-injected surface
+  (scripted-fs config empty/model-key, scripted db file store,
+  db-is-directory handler_die surface), session/prompt/
+  continue scalar selection, model-selection scalar surface
+  (config model / preferred free / OPENCODE_DISABLE_FREE_MODELS),
+  stdin non-tty line loop with Tui_slash dispatch and scripted
+  drive transport (three localhost discovery probes on first
+  submitted prompt). tty stdin remains the POSTPARSE stub;
+  notty frames not modeled, not claimed equivalent.
+- Differential: cli harness 620 cases (25 new root-*),
+  11459 canonical lines, oracle double-run byte-identical,
+  whole+object native 0 diff, fn-size peak 4976 < 5000,
+  SA_HEAP_BYTES=1900000000. Normalization disclosed in
+  sla/crates/cli/tests/GAPS.md (catalog decode artifacts,
+  sqlite wal/shm sidecars, background persist-thread stderr
+  report). Native serial rerun decides PASS/score.
+
+## AE12-S1b cli root tty execution
+
+- S1a tty POSTPARSE stub replaced by cl_root_tty_exec
+  keystroke-loop model: verbatim terminal enter/teardown
+  sequences, per-keystroke draws, home/session base visible
+  lines, input echo, pre-submit slash menu (Tui_slash
+  candidates + local filter_options mirror over the fuzzy
+  crate; importing tui_input whole would breach the fn-size
+  guard via ti_out 5056), Ctrl-C clear/exit, Ctrl-D/EOF exit,
+  /exit//quit//q submit exits, other submits continue with
+  menu closed and no drive probes. Oracle runs the real notty
+  TUI via scripted Cliscript.isatty (OPENCODE_CLI_TTY=1).
+  Deps gate restores stdin_pos past only consumed answers.
+- Differential: cli harness 646 cases (26 new root-tty-*),
+  12163 canonical lines, oracle double-run byte-identical,
+  whole+object native 0 diff, fn-size peak 4976 < 5000,
+  SA_HEAP_BYTES=1900000000. tty normalization disclosed in
+  sla/crates/cli/tests/GAPS.md: frames count + enter/exit
+  sequences verbatim + deduped visible lines (suggestion,
+  rule length, menu descriptions dropped); frame layout/
+  colors/cursor/per-frame bytes not compared, editing keys
+  unmodeled (oracle decodes DEL/BS as printable). Native
+  serial rerun decides PASS/score.
+
+## AE12-S2a cli root non-tty drive settle
+
+- Drive transport settle expansion over the S1a scripted
+  surface: local discovery answers scripted by harness env
+  OPENCODE_CLI_DISCOVERY (oracle http_scripts in
+  tests/cli_oracle.ml, SLA cl_root_probe_round mirror):
+  ollama success adds the /api/show probe for the scripted
+  model; ollama500 / ollama-empty / lmstudio / vllm success
+  settle with the three probes alone, no stdout/stderr. A
+  config model on a local provider (ollama case verified)
+  retries discovery twice more before settling; lmstudio
+  config case excluded (oracle turn retry does not settle
+  within the runner timeout), local-provider rounds for
+  lmstudio/vllm modeled by the same rule, unverified.
+- /goal scalar state machine (Goal.command): Error
+  (pause/clear/usage with no goal) and Ok-false (pause/clear
+  writes after create) drive no turn and print nothing
+  non-tty; create/resume drive only with a selected model
+  (nomodel+goal drives nothing). Objective length limit and
+  quoted-objective unquoting unmodeled.
+- Differential: cli harness 661 cases (15 new root-drive-*),
+  12569 canonical lines, oracle double-run byte-identical,
+  whole+object native 0 diff, fn-size peak 4976 < 5000
+  (peak fn cw_cmd_store untouched; new helpers
+  cl_root_probe_round / cl_root_config_provider split out),
+  SA_HEAP_BYTES=1900000000. Runner oracle timeout raised
+  280s -> 600s (oracle run 254s under load). Remote
+  server_endpoint success drive remains S2b; tty async
+  settle remains disclosed unmodeled. Native serial rerun
+  decides PASS/score.
+
+## AE12-S2b cli root remote server_endpoint success
+
+- Remote drive over the S1a/S2a scripted surface: answers
+  scripted by harness env OPENCODE_CLI_REMOTE against fake
+  https://remote.test:4096 (oracle http_scripts queue in
+  tests/cli_oracle.ml, SLA cl_remote_drive mirror; no
+  DNS/real network). Health GET /api/info (version success,
+  no-version and 401 named-error frames), seed GET
+  /api/session?limit=100 (empty; one seed row + --continue
+  selects it), per-prompt ensure_remote (existing 200;
+  404 -> POST /api/session create payload
+  id/location/agent/model; create-500), POST .../prompt
+  steer payload (prompt-500), poll GET .../message until
+  idle (succeeded, error.message, cancelled, poll-500
+  retry). Transport errors print nothing non-tty, loop
+  continues (probed).
+- Probes (78526): poll script body echoes the prompt
+  message id via %MSGID% template substitution in
+  Cliscript (captured from the prompt POST body; script
+  keys match generated ses_/msg_ ids normalized to
+  ses_ID/msg_ID); auth password header never reaches the
+  canonical log (OPENCODE_PASSWORD case clog identical to
+  no-password); /goal create drives remote with verbatim
+  "/goal ..." text. Nomodel prompt drives nothing
+  (info+seed only), so create-payload model omission is
+  unobservable.
+- Canonical normalization, both sides, disclosed: ses_/
+  msg_ + 26 base62 chars reduce to ses_ID/msg_ID
+  (tick/rand-sequence dependent generated ids). Excluded:
+  http:// real-socket health face (https script face
+  covers the same resolve logic), tty remote async settle
+  (S1b disclosure stands), poll 600s timeout real wait,
+  seed-row tty rendering, assistant text emit (non-tty
+  state only, not claimed equivalent).
+- Differential: cli harness 677 cases (16 new
+  root-remote-*), 12997 canonical lines, oracle double-run
+  byte-identical, whole+object native 0 diff, fn-size peak
+  4976 < 5000 (peak fn cw_cmd_store untouched; remote logic
+  in new helpers cl_remote_encode / cl_remote_log /
+  cl_remote_session_id / cl_remote_drive, cl_cmd_root only
+  adds the scripted-health branch), SA_HEAP_BYTES=1900000000.
+  Submission carries cli_closure.txt + oracle_src stubs so
+  the branch tree is self-contained. Native serial rerun
+  decides PASS/score.

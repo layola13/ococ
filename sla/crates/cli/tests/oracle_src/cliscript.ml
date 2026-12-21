@@ -102,6 +102,11 @@ let read_stdin_byte () =
     Some c
   end
 
+(* AE12-S2b: last prompt message id captured from a scripted
+   POST .../prompt body, for %MSGID% template substitution in
+   poll script bodies (the poll after-filter keys on it). *)
+let last_msg_id = ref ""
+
 (* pty script: output bytes a spawned pty child emits *)
 let pty_output = ref ""
 let pty_pid_counter = ref 10000
@@ -122,7 +127,8 @@ let reset () =
   is_tty := false;
   pty_output := "";
   pty_pid_counter := 10000;
-  pty_inputs := []
+  pty_inputs := [];
+  last_msg_id := ""
 
 (* S2: http raw/exit scripting + simulated provider script *)
 
@@ -138,13 +144,67 @@ type http_script = {
 
 let http_scripts : ((string * string) * http_script) list ref = ref []
 
+(* AE12-S2b: script keys match URLs with generated ses_/msg_
+   ids (26 base62 chars) normalized to ses_ID/msg_ID, so a
+   script can name /api/session/ses_ID/... before the id is
+   generated. Script bodies may carry %MSGID%, replaced by
+   the message id captured from the prompt POST body. *)
+let normalize_id_url url =
+  let n = String.length url in
+  let buf = Buffer.create n in
+  let is_id_char c =
+    (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z')
+    || (c >= 'a' && c <= 'z')
+  in
+  let rec go i =
+    if i >= n then ()
+    else if
+      i + 30 <= n
+      && (String.sub url i 4 = "ses_" || String.sub url i 4 = "msg_")
+      && (let rec all j = j >= i + 30 || (is_id_char url.[j] && all (j + 1)) in
+          all (i + 4))
+    then begin
+      Buffer.add_string buf (String.sub url i 4 ^ "ID");
+      go (i + 30)
+    end
+    else begin
+      Buffer.add_char buf url.[i];
+      go (i + 1)
+    end
+  in
+  go 0;
+  Buffer.contents buf
+
+let subst_msgid text =
+  let needle = "%MSGID%" in
+  let nl = String.length needle in
+  let buf = Buffer.create (String.length text) in
+  let rec go i =
+    if i >= String.length text then ()
+    else if i + nl <= String.length text && String.sub text i nl = needle
+    then begin
+      Buffer.add_string buf !last_msg_id;
+      go (i + nl)
+    end
+    else begin
+      Buffer.add_char buf text.[i];
+      go (i + 1)
+    end
+  in
+  go 0;
+  Buffer.contents buf
+
 let http_script_of ~method_ ~url =
+  let url = normalize_id_url url in
   let rec go acc = function
     | [] -> None
     | ((m, u), script) :: rest ->
         if m = method_ && u = url then begin
           http_scripts := List.rev acc @ rest;
-          Some script
+          Some
+            { script with
+              raw = Option.map subst_msgid script.raw;
+              body = subst_msgid script.body }
         end
         else go (((m, u), script) :: acc) rest
   in
@@ -153,6 +213,20 @@ let http_script_of ~method_ ~url =
 let quote s = Printf.sprintf "%S" s
 
 let http_log_call ~method_ ~url ~body =
+  (match body with
+   | Some text ->
+       let needle = "\"id\":\"msg_" in
+       let nl = String.length needle in
+       let rec find i =
+         if i + nl > String.length text then None
+         else if String.sub text i nl = needle then Some (i + nl - 4)
+         else find (i + 1)
+       in
+       (match find 0 with
+        | Some start when start + 30 <= String.length text ->
+            last_msg_id := String.sub text start 30
+        | _ -> ())
+   | None -> ());
   log
     (Printf.sprintf "http %s %s %s" method_ url
        (quote (Option.value body ~default:"")))

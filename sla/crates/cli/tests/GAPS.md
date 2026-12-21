@@ -125,6 +125,111 @@
   (TUI start remains POSTPARSE). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
+  case set excludes them, except the AE12-S1a root slice below.
+  Context loading (lib/cli.ml 2294-13105) and the remaining
+  command execution bodies remain unported.
+- AE12-S1a root non-tty execution (cl_root_exec): cl_cmd_root
+  tail now runs flush_deps_gate + the root execution model.
+  Host-injected surface: config discovery/load is scripted-fs
+  only (empty config, or an opencode.json carrying a "model"
+  key selects a model; otherwise preferred-free unless
+  OPENCODE_DISABLE_FREE_MODELS=1/true; recent/connected
+  selection unmodeled), the sqlite store is the scripted db
+  file (db path a directory -> the handler_die cannot-open
+  surface, root-db-dir), session/prompt/continue selection and
+  --prompt add_user persist only into that db file, and the
+  drive transport is scripted: the first submitted prompt
+  emits the three localhost discovery probes in the canonical
+  log and settles with no stdout/stderr (later prompts add
+  nothing). stdin line loop mirrors Tui_wiring.run non-tty +
+  Tui_app.submit_prompt dispatch over the Tui_slash registry
+  names/aliases: blank lines skipped, exit/quit/q return 0,
+  secret/known slash continue, goal drives, unknown slash
+  falls through to a prompt, EOF returns 0. Case env disables models fetch
+  and autoupdate (OPENCODE_DISABLE_MODELS_FETCH=1,
+  OPENCODE_DISABLE_AUTOUPDATE=1). fs-dump normalization added
+  on both sides, disclosed: bundled-catalog background decode
+  artifacts (tmp/catalog-fetch-*.tmp,
+  home/.cache/opencode/catalog-decoded-*.marshal) and sqlite
+  wal/shm sidecars are dropped (presence is thread/checkpoint
+  timing vs process exit); a background persist thread's
+  uncaught FOREIGN KEY report is stripped from canonical
+  stderr for the same reason.
+- AE12-S1b root tty execution (cl_root_tty_exec): the S1a tty
+  POSTPARSE stub is replaced by a keystroke-loop model.
+  Oracle side: Cliscript.isatty scripted (OPENCODE_CLI_TTY=1
+  case env), so the real notty TUI runs against the scripted
+  terminal; stdin bytes are keystrokes. SLA side emits the
+  verbatim terminal enter/teardown escape sequences, one draw
+  per printable keystroke/submit/Ctrl-C-clear (hide-cursor
+  frame marker), the home/session base visible lines (logo,
+  Ask anything, Build/model/provider from config model or
+  preferred-free or none, cwd, hints, version on home;
+  New session/prompt on the --prompt session view), the input
+  echo, and the pre-submit slash menu (Tui_slash candidates,
+  home excludes session commands, local filter_options mirror
+  over the fuzzy crate: prefix/alias match doubles the score,
+  alias display replacement, top 10, No matching commands).
+  Ctrl-C clears nonempty input else exits, Ctrl-D/EOF exit 0,
+  submit of /exit//quit//q exits 0, other submits continue
+  with the menu closed and no drive probes (async drive does
+  not settle before EOF in the oracle). Deps gate no longer
+  consumes scripted stdin lines it does not prompt for.
+  tty canonical normalization, both sides, disclosed: stdout
+  reduces to frames=<hide-cursor count>, enter/exit escape
+  sequences verbatim (%S), and vis=<visible lines: escapes
+  stripped, whitespace collapsed, deduped in first-appearance
+  order, Ask-anything suggestion dropped (rand-selected),
+  logo rule truncated, menu rows reduced to the command
+  name>. Frame layout, colors, cursor motion, per-frame
+  bytes, menu descriptions and suggestion text are NOT
+  compared and not claimed equivalent. Editing keys are
+  unmodeled: the oracle scripted terminal decodes DEL/BS as
+  printable keys, so backspace cases are excluded; other
+  control bytes are ignored on the SLA side. Drive transport
+  remains a later section.
+- AE12-S2a non-tty drive settle: discovery answers scripted
+  by OPENCODE_CLI_DISCOVERY case env (oracle http_scripts,
+  curl -fsSL shape: raw body, HTTP error exits 22; SLA
+  cl_root_probe_round mirror). ollama success adds the
+  /api/show probe; ollama500/ollama-empty/lmstudio/vllm
+  settle with three probes, no stdout/stderr. Config model
+  on ollama retries discovery twice more (scripted answers
+  consumed round one); lmstudio config case excluded (oracle
+  retry does not settle in runner timeout), lmstudio/vllm
+  local rounds modeled by same rule unverified. /goal scalar
+  state machine: Error and Ok-false drive nothing and print
+  nothing; create/resume drive only with a selected model.
+  Objective length limit / unquoting unmodeled. Runner oracle
+  timeout 280s -> 600s.
+- AE12-S2b remote server_endpoint success surface: scripted
+  by OPENCODE_CLI_REMOTE case env against the fake
+  https://remote.test:4096 (oracle http_scripts queue, SLA
+  cl_remote_drive mirror). Health GET /api/info (version /
+  no-version / 401 named-error frames), seed GET
+  /api/session?limit=100 (empty and one seed row +
+  --continue), per-prompt ensure_remote (existing 200,
+  create on 404 with id/location/agent/model payload,
+  create-500), POST .../prompt (steer payload, prompt-500),
+  poll GET .../message (assistant+idle succeeded, idle
+  error.message, idle cancelled, poll 500 retry). Probes:
+  poll script body echoes the prompt message id via %MSGID%
+  template substitution in Cliscript (captured from the
+  prompt POST body; script keys match generated ses_/msg_
+  ids normalized to ses_ID/msg_ID); auth password header
+  never reaches the canonical log (OPENCODE_PASSWORD case
+  clog identical); /goal create drives the remote transport
+  with the verbatim "/goal ..." text. Nomodel prompt drives
+  nothing (info+seed only, probed), so create-payload model
+  omission is unobservable. Transport errors print nothing
+  non-tty and the loop continues. Canonical normalization,
+  both sides, disclosed: ses_/msg_ + 26 base62 chars reduce
+  to ses_ID/msg_ID (tick/rand-sequence dependent ids).
+  Excluded: http:// real-socket health face (https script
+  face covers the same resolve logic), tty remote async
+  settle (S1b disclosure stands), poll 600s timeout real
+  wait, seed-row tty rendering, assistant text emit
+  (non-tty state only, not claimed equivalent).
 - Host model: ClState scripted env/fs/clock/rand with real-fs
   mirroring under the case FIX root; NO_PROXY merge and
   Pty.unsetenv in Cli.run are unobservable and skipped. Run JSON
