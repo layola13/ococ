@@ -6019,3 +6019,27 @@ SKIP_NATIVE pattern (JS leg reports the known crash
 and checks the prefix). Native leg not run locally
 (no bear SA build); pending xiaomao's serial rerun.
 WIP, not PASS.
+
+## P2-worktree_wire-1. worktree_wire volume convergence (P2 face17)
+
+Next in the face15 re-ranking (868826 dump-sa lines at
+1fcd5f1). Two steps: (1) shared ww_push_*/h_push_*
+helpers at 1402 push sites (1342 src + 60 harness),
+868826 -> 751636 lines; (2) state holders threaded by
+reference in place: WwEnv (94 by-value params),
+WwService, WwWiring, WwStore, WwSettings all become
+&Ww* with i64 returns, Out carriers drop their
+env/service/wiring/store fields, harness HStep/
+HNameStep chains mutate in place. Volume A/B (whole
+unit dump-sa, paired baseline 1fcd5f1): before 868826
+lines / 32734629 B, after 269261 lines / 9730969 B
+(-69.0% lines, -70.3% bytes). Fn-size over-5000
+0 -> 0, peak ww_dialog_key 3541 (was
+ww_remove_recursive 4998), no raise. Oracle 209 lines
+byte-identical x2 sha 0a2badca unchanged. JS node
+--jitless at --fn-size-error 5000: 209/209 0 diff,
+byte-identical to the pre-change JS output. Runner
+modernized to the oracle + dump-sa + JS /
+SKIP_NATIVE pattern. Native leg not run locally (no
+bear SA build); pending xiaomao's serial rerun. WIP,
+not PASS.
