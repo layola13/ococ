@@ -364,80 +364,78 @@ let cmd_next =
 (* Non-blocking dialog.show: fire and forget, the host presents
    it after the dispatch completes. Used for the status window so
    the pretty table is not squashed into a toast line. *)
-let dialog_show ~title ~message =
+(* Blocking dialog.select: the host renders a real scrollable,
+   searchable list (DialogSelect) and answers dialog_result with the
+   chosen option index. This is the native panel, so long node lists
+   scroll instead of overflowing. *)
+let dialog_select ~title ~options ~current =
   incr dialog_seq;
+  let seq = !dialog_seq in
   emit
     (Json.Object
        [
          ("type", Json.String "dialog");
-         ("seq", Json.Number (string_of_int !dialog_seq));
-         ("kind", Json.String "show");
+         ("seq", Json.Number (string_of_int seq));
+         ("kind", Json.String "select");
          ("title", Json.String title);
-         ("message", Json.String message);
-         ("size", Json.String "large");
-       ])
+         ("placeholder", Json.String "搜索节点");
+         ("currentIndex", Json.Number (string_of_int current));
+         ( "options",
+           Json.Array
+             (List.map
+                (fun (title, description) ->
+                  Json.Object
+                    ([ ("title", Json.String title) ]
+                    @
+                    match description with
+                    | Some d ->
+                        [ ("description", Json.String d) ]
+                    | None -> []))
+                options) );
+       ]);
+  let rec await () =
+    match input_line stdin with
+    | exception End_of_file -> None
+    | line -> (
+        match Json.parse line with
+        | Ok json
+          when Json.find "type" json = Some (Json.String "dialog_result")
+               && Json.find "seq" json
+                  = Some (Json.Number (string_of_int seq)) -> (
+            match Json.find "value" json with
+            | Some (Json.Number n) -> int_of_string_opt n
+            | _ -> None)
+        | Ok _ -> await ()
+        | Error _ -> await ())
+  in
+  await ()
 
-(* Aligned table for the status window. Rows are string lists and
-   column widths are computed from the data (fe_width counts CJK
-   as 2) so group names never skew the layout. *)
-let status_table (state : Breaklimit_common.state) =
-  let open Breaklimit_common in
-  if not state.enabled then
-    "breaklimit: off\n\n/breaklimit-start 开启节点轮询"
-  else
-    let header = [ "#"; "节点"; "分组"; "类型"; "地址"; "延迟"; "速度"; "" ] in
-    let rows =
-      List.mapi
-        (fun i (n : node) ->
-          let status =
-            if n.tag = state.current then "▶ 使用中"
-            else if List.mem n.tag state.exhausted then "✕ 本轮用尽"
-            else ""
-          in
-          [
-            string_of_int (i + 1);
-            (if n.name = "" then n.tag else n.name);
-            ((if n.group = "" then "-" else n.group)
-             ^ if n.region = "" then "" else "(" ^ n.region ^ ")");
-            (if n.transport = "" || n.transport = "tcp" then n.kind
-             else n.kind ^ "/" ^ n.transport);
-            endpoint n;
-            (if not n.alive then "不可用"
-             else if n.ms > 0 then Printf.sprintf "%dms" n.ms
-             else "未测速");
-            pretty_speed n.speed;
-            status;
-          ])
-        state.nodes
-    in
-    let all = header :: rows in
-    let width col =
-      List.fold_left
-        (fun acc row -> max acc (fe_width (List.nth row col)))
-        0 all
-    in
-    let widths = List.init (List.length header) width in
-    let line row =
-      let cells =
-        List.mapi (fun c cell -> fe_pad (List.nth widths c) cell) row
-      in
-      String.concat "  " cells
-    in
-    let rule =
-      String.concat "  "
-        (List.map (fun w -> String.concat "" (List.init w (fun _ -> "─"))) widths)
-    in
-    String.concat "\n"
-      ([
-         Printf.sprintf "当前节点：%s (%dms)   节点数：%d   本轮已用尽：%d"
-           (if state.current = "" then "无" else state.current)
-           state.current_ms (List.length state.nodes)
-           (List.length state.exhausted);
-         "";
-         line header;
-         rule;
-       ]
-      @ List.map line rows)
+(* One line per node for the select panel: status mark, name, group,
+   type/transport, address, latency, speed. *)
+let node_option (state : Breaklimit_common.state) (n : Breaklimit_common.node) =
+  let mark =
+    if n.tag = state.current then "▶ "
+    else if not n.alive then "✕ "
+    else if List.mem n.tag state.exhausted then "· "
+    else "  "
+  in
+  let kind =
+    if n.transport = "" || n.transport = "tcp" then n.kind
+    else n.kind ^ "/" ^ n.transport
+  in
+  let latency =
+    if not n.alive then "不可用"
+    else if n.ms > 0 then Printf.sprintf "%dms" n.ms
+    else "未测速"
+  in
+  ( mark ^ (if n.name = "" then n.tag else n.name),
+    Some
+      (Printf.sprintf "%s · %s · %s · %s · %s"
+         (if n.group = "" then "-" else n.group)
+         (if n.region = "" then "-" else n.region)
+         kind (Breaklimit_common.endpoint n) latency
+      ^ (if n.speed > 0 then " · " ^ Breaklimit_common.pretty_speed n.speed
+         else "")) )
 
 let cmd_status =
   {
@@ -448,19 +446,61 @@ let cmd_status =
     slash_name = Some "breaklimit-status";
     run =
       (fun _ ->
-        let state = Breaklimit_common.read_state () in
-        let again =
-          dialog_confirm ~size:"large" ~title:"breaklimit 节点状态"
-            ~message:(status_table state)
-            ~confirm_label:"测速" ~cancel_label:"关闭" ()
-        in
-        if again then begin
-          let updated = reprobe () in
-          dialog_show ~title:"breaklimit 节点状态（已重新测速）"
-            ~message:(status_table updated);
-          Ok [ Breaklimit_common.status_text updated ]
-        end
-        else Ok [ Breaklimit_common.status_text state ]);
+        let open Breaklimit_common in
+        let state = read_state () in
+        if state.nodes = [] then
+          Ok [ "breaklimit: 节点表为空，先 /breaklimit-restart 拉取节点" ]
+        else begin
+          let options =
+            ("测速并重排（保留死节点）", Some "重新探测所有节点并按延迟排序")
+            :: List.map (node_option state) state.nodes
+          in
+          let current =
+            let rec find i = function
+              | [] -> 0
+              | (n : node) :: _ when n.tag = state.current -> i + 1
+              | _ :: rest -> find (i + 1) rest
+            in
+            find 0 state.nodes
+          in
+          match dialog_select ~title:"breaklimit 节点" ~options ~current with
+          | Some 0 ->
+              let updated = reprobe () in
+              Ok
+                [
+                  Printf.sprintf "breaklimit: 已重新测速，%d 个节点（%d 可用）"
+                    (List.length updated.nodes)
+                    (List.length
+                       (List.filter (fun (n : node) -> n.alive) updated.nodes));
+                ]
+          | Some choice -> (
+              match List.nth_opt state.nodes (choice - 1) with
+              | Some target ->
+                  if target.tag <> "" then
+                    ignore (clash_put_pool ~api_port:state.api_port target.tag);
+                  let index =
+                    let rec find i = function
+                      | [] -> 0
+                      | (n : node) :: _ when n.tag = target.tag -> i + 1
+                      | _ :: rest -> find (i + 1) rest
+                    in
+                    find 0 state.nodes
+                  in
+                  write_state
+                    {
+                      state with
+                      current = target.tag;
+                      current_ms = target.ms;
+                      index;
+                    };
+                  Ok
+                    [
+                      Printf.sprintf "breaklimit: 已切换到 %s (%dms)"
+                        target.name target.ms;
+                    ]
+              | None -> Ok [ "breaklimit: 未选择" ])
+          | None -> Ok [ "breaklimit: 已取消" ]
+        end);
   }
 
 (* /breaklimit-restart = /breaklimit-kill then /breaklimit-start:

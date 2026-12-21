@@ -88,6 +88,16 @@ type state = {
   (* 1-based position of the current node in the speed-ordered table:
      the TUI composer marker shows br-<index>. 0 = none. *)
   index : int;
+  (* Nodes that failed recently (free-limit or dead), tag -> epoch
+     seconds of the failure. Persisted so a restart does not retry
+     them first; entries older than [cooldown_s] are ignored. *)
+  cooldown : (string * int) list;
+  (* Seconds a cooldown entry stays effective. *)
+  cooldown_s : int;
+  (* Session that owns [exhausted]: a new conversation starts with a
+     clean chain, so a node spent in the previous one is not skipped
+     while it may be perfectly usable. *)
+  chain_session : string;
 }
 
 let default_state =
@@ -100,6 +110,9 @@ let default_state =
     api_port = 9090;
     port = 10808;
     index = 0;
+    cooldown = [];
+    cooldown_s = 600;
+    chain_session = "";
   }
 
 let read_state () =
@@ -181,6 +194,26 @@ let read_state () =
             api_port = num "api_port" default_state.api_port;
             port = num "port" default_state.port;
             index = num "index" 0;
+            cooldown =
+              (match Json.find "cooldown" json with
+               | Some (Json.Array items) ->
+                   List.filter_map
+                     (function
+                       | Json.Object fields -> (
+                           match
+                             ( List.assoc_opt "tag" fields,
+                               List.assoc_opt "until" fields )
+                           with
+                           | Some (Json.String tag), Some (Json.Number n) ->
+                               Option.map
+                                 (fun until -> (tag, until))
+                                 (int_of_string_opt n)
+                           | _ -> None)
+                       | _ -> None)
+                     items
+               | _ -> []);
+            cooldown_s = num "cooldown_s" 600;
+            chain_session = str "chain_session";
           })
 
 let write_state (state : state) =
@@ -234,6 +267,18 @@ let write_state (state : state) =
              ("api_port", Json.Number (string_of_int state.api_port));
              ("port", Json.Number (string_of_int state.port));
              ("index", Json.Number (string_of_int state.index));
+             ( "cooldown",
+               Json.Array
+                 (List.map
+                    (fun (tag, until) ->
+                      Json.Object
+                        [
+                          ("tag", Json.String tag);
+                          ("until", Json.Number (string_of_int until));
+                        ])
+                    state.cooldown) );
+             ("cooldown_s", Json.Number (string_of_int state.cooldown_s));
+             ("chain_session", Json.String state.chain_session);
              ("updated", Json.Number (string_of_int now_ms));
            ])
       ^ "\n"
@@ -247,6 +292,31 @@ let write_state (state : state) =
     write_all 0;
     Unix.close fd
   with _ -> ()
+
+(* A node is cooling down when a persisted failure entry is still
+   inside the window; expired entries are ignored (and pruned on the
+   next write). *)
+let cooling (state : state) tag =
+  let now = int_of_float (Unix.gettimeofday ()) in
+  match List.assoc_opt tag state.cooldown with
+  | Some until -> until > now
+  | None -> false
+
+let mark_cooling (state : state) tag =
+  let now = int_of_float (Unix.gettimeofday ()) in
+  let until = now + state.cooldown_s in
+  {
+    state with
+    cooldown =
+      (tag, until) :: List.remove_assoc tag state.cooldown;
+  }
+
+let prune_cooldown (state : state) =
+  let now = int_of_float (Unix.gettimeofday ()) in
+  {
+    state with
+    cooldown = List.filter (fun (_, until) -> until > now) state.cooldown;
+  }
 
 let status_text (state : state) =
   if not state.enabled then
