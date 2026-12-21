@@ -81,6 +81,7 @@ fn h_err(e: MlErr) -> Str {
         MlErr::InvalidArg(m) => { ml_cat(ml_s("raise:Invalid_argument:"), h_esc(m)) },
         MlErr::SysError(m) => { ml_cat(ml_s("raise:Sys_error:"), h_esc(m)) },
         MlErr::UnixError(m) => { ml_cat(ml_s("raise:Unix_error:"), h_esc(m)) },
+        MlErr::DivByZero => { ml_s("raise:Division_by_zero") },
         MlErr::ChannelError(code, message, fs_error) => {
             let fs: Str = match fs_error {
                 None => { ml_s("-") },
@@ -276,7 +277,18 @@ fn h_pattern(n: i64, seed: i64) -> Str {
     return str_from_vec(out);
 }
 
-fn h_repeat(byte: i64, n: i64) -> Str { return ml_repeat(byte, n); }
+fn h_repeat(byte: i64, n: i64) -> Str {
+    // Oracle String.make allocates once; byte-by-byte Vec pushes for
+    // the 167MB D2.write_toolarge input exhaust the SA heap arena.
+    // Build by doubling concat instead (identical bytes).
+    if n <= 4096 { return ml_repeat(byte, n); };
+    let chunk: Str = ml_repeat(byte, 4096);
+    let out: Str = chunk;
+    while ml_len(out) < n {
+        out = ml_cat(out, out);
+    }
+    return ml_sub(out, 0, n);
+}
 
 fn h_join(parts: Vec<Str>) -> Str {
     let out: Str = ml_s("");
@@ -931,8 +943,1621 @@ fn h_rand_len(rt: &MlRt, n: i64) {
     h_line(h_join(p));
 }
 
+// ================= B: Join =================
+
+fn h_nfail(e: MlNoiseFailure) -> Str {
+    return match e {
+        MlNoiseFailure::WrongStep => { ml_s("Wrong_step") },
+        MlNoiseFailure::BadMessage => { ml_s("Bad_message") },
+        MlNoiseFailure::TooLong => { ml_s("Too_long") },
+        MlNoiseFailure::BadKey => { ml_s("Bad_key") },
+        MlNoiseFailure::BadNonce => { ml_s("Bad_nonce") }
+    };
+}
+
+fn h_nres(r: Result<Str, MlNoiseFailure>) -> Str {
+    return match r {
+        Ok(v) => { ml_cat(ml_s("ok:"), h_hex(v)) },
+        Err(e) => { ml_cat(ml_s("err:"), h_nfail(e)) }
+    };
+}
+
+fn h_noise_name(e: MlErr) -> Str {
+    return match e {
+        MlErr::Failure(m) => {
+            if ml_starts_with(ml_s("noise:"), m) { ml_sub(m, 6, ml_len(m) - 6) }
+            else { ml_s("Bad_message") }
+        },
+        _ => { ml_s("Bad_message") }
+    };
+}
+
+fn h_cres_hex(r: Result<Str, MlErr>) -> Str {
+    return match r {
+        Ok(v) => { ml_cat(ml_s("ok:"), h_hex(v)) },
+        Err(e) => { ml_cat(ml_s("err:"), h_noise_name(e)) }
+    };
+}
+
+fn h_cres_raw(r: Result<Str, MlErr>) -> Str {
+    return match r {
+        Ok(v) => { ml_cat(ml_s("ok:"), v) },
+        Err(e) => { ml_cat(ml_s("err:"), h_noise_name(e)) }
+    };
+}
+
+fn h_outcome_str(r: Result<Str, MlErr>) -> Str {
+    return match r {
+        Ok(v) => { v },
+        Err(e) => { h_err(e) }
+    };
+}
+
+fn h_outcome_unit(r: Result<i64, MlErr>) -> Str {
+    return match r {
+        Ok(_) => { ml_s("ok") },
+        Err(e) => { h_err(e) }
+    };
+}
+
+fn h_fixed_pair(seed: i64) -> MlKeyPair {
+    return match ml_x25519_key_pair(h_pattern(32, seed)) {
+        Some(p) => { p },
+        None => { MlKeyPair { public_key: ml_s(""), private_key: ml_s("") } }
+    };
+}
+
+fn h_identity(seed: i64) -> MlIdentity {
+    return match ml_identity_of_seed(h_pattern(32, seed)) {
+        Some(id) => { id },
+        None => { MlIdentity { seed: ml_s(""), public_key: ml_s("") } }
+    };
+}
+
+fn h_create(rt: &MlRt, initiator: bool, static_pair: MlKeyPair, ephemeral: Option<MlKeyPair>) -> MlHandshake {
+    return match ml_handshake_create(rt, initiator, ml_prologue(), static_pair, ephemeral) {
+        Ok(h) => { h },
+        Err(_) => {
+            match ml_handshake_create(rt, initiator, ml_prologue(), h_fixed_pair(51), Some(h_fixed_pair(52))) {
+                Ok(h) => { h },
+                Err(_) => { h_create(rt, initiator, h_fixed_pair(51), Some(h_fixed_pair(52))) }
+            }
+        }
+    };
+}
+
+fn h_create_res(rt: &MlRt, initiator: bool, static_pair: MlKeyPair, ephemeral: Option<MlKeyPair>) -> Result<MlHandshake, MlNoiseFailure> {
+    return ml_handshake_create(rt, initiator, ml_prologue(), static_pair, ephemeral);
+}
+
+fn h_vec_oh(v: &Vec<Str>) -> Str {
+    if len(v) == 0 { return ml_s("-"); };
+    return h_hex(v[0]);
+}
+
+fn h_reach_clone(reach: &Vec<JsonT>) -> Vec<JsonT> {
+    let out: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(reach) as i64 {
+        out.push(ml_json_clone(&reach[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_fields_clone(fields: &Vec<JsonTField>) -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) as i64 {
+        out.push(JsonTField { key: fields[i].key, value: ml_json_clone(&fields[i].value) });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_fields_replace(fields: &Vec<JsonTField>, key: Str, value: JsonT) -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) as i64 {
+        if ml_eq(fields[i].key, key) {
+            out.push(JsonTField { key: fields[i].key, value: ml_json_clone(&value) });
+        } else {
+            out.push(JsonTField { key: fields[i].key, value: ml_json_clone(&fields[i].value) });
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_fields_drop(fields: &Vec<JsonTField>, key: Str) -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) as i64 {
+        if !ml_eq(fields[i].key, key) {
+            out.push(JsonTField { key: fields[i].key, value: ml_json_clone(&fields[i].value) });
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_fields_push(fields: &Vec<JsonTField>, key: Str, value: JsonT) -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = h_fields_clone(fields);
+    out.push(JsonTField { key: key, value: value });
+    return out;
+}
+
+fn h_fields_prepend(fields: &Vec<JsonTField>, key: Str, value: JsonT) -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = Vec::new();
+    out.push(JsonTField { key: key, value: value });
+    let i: i64 = 0;
+    while i < len(fields) as i64 {
+        out.push(JsonTField { key: fields[i].key, value: ml_json_clone(&fields[i].value) });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_obj(fields: Vec<JsonTField>) -> JsonT { return JsonT::JObject(fields); }
+
+fn h_jstr(s: string) -> JsonT { return JsonT::JString(ml_s(s)); }
+fn h_jnum(s: string) -> JsonT { return JsonT::JNumber(ml_s(s)); }
+
+fn h_join_show(c: &HCanon, name: Str, text: Str) {
+    match ml_join_decode(text) {
+        None => { h_line(ml_cat(name, ml_s(" -"))); },
+        Some(v) => {
+            let p: Vec<Str> = Vec::new();
+            p.push(name);
+            p.push(ml_s(" home="));
+            p.push(h_hex(v.home));
+            p.push(ml_s(" secret="));
+            p.push(h_hex(v.secret));
+            p.push(h_kvi(" expires=", v.expires));
+            p.push(ml_s(" reach="));
+            let reach_arr: JsonT = JsonT::JArray(h_reach_clone(&v.reach));
+            p.push(h_jshow_c(c, &reach_arr));
+            h_line(h_join(p));
+        }
+    }
+}
+
+fn h_reach_url() -> JsonT {
+    let f: Vec<JsonTField> = Vec::new();
+    f.push(ml_jfield(ml_s("type"), h_jstr("url")));
+    f.push(ml_jfield(ml_s("url"), h_jstr("ws://127.0.0.1:4096/x")));
+    return JsonT::JObject(f);
+}
+
+fn h_reach_iroh() -> JsonT {
+    let f: Vec<JsonTField> = Vec::new();
+    f.push(ml_jfield(ml_s("type"), h_jstr("iroh")));
+    f.push(ml_jfield(ml_s("id"), h_jstr("abc")));
+    return JsonT::JObject(f);
+}
+
+fn h_b1_case(c: &HCanon, i: i64, expires: i64, reach: Vec<JsonT>) {
+    let home: Str = h_pattern(32, 21);
+    let secret: Str = h_pattern(32, 22);
+    let v: MlJoinValue = MlJoinValue { home: home, secret: secret, expires: expires, reach: h_reach_clone(&reach) };
+    let text: Str = ml_join_encode(&v);
+    let p: Vec<Str> = Vec::new();
+    p.push(h_kvi("B1.encode ", i));
+    p.push(ml_s(" "));
+    p.push(h_esc(text));
+    h_line(h_join(p));
+    let p2: Vec<Str> = Vec::new();
+    p2.push(h_kvi("B1.enclen ", i));
+    p2.push(h_kvi(" ", ml_join_encoded_length(h_reach_clone(&reach), expires)));
+    p2.push(h_kvi(" ", ml_len(text)));
+    h_line(h_join(p2));
+    h_join_show(c, h_kvi("B1.decode ", i), text);
+}
+
+fn h_b1a(c: &HCanon) {
+    let r0: Vec<JsonT> = Vec::new();
+    h_b1_case(c, 0, 1700000000000, r0);
+    let r1: Vec<JsonT> = Vec::new();
+    h_b1_case(c, 1, 0, r1);
+}
+
+fn h_b1b(c: &HCanon) {
+    let r2: Vec<JsonT> = Vec::new();
+    r2.push(h_reach_url());
+    h_b1_case(c, 2, 1, r2);
+    let r3: Vec<JsonT> = Vec::new();
+    r3.push(h_reach_url());
+    r3.push(h_reach_iroh());
+    h_b1_case(c, 3, 9999999999999, r3);
+}
+
+fn h_b1c(c: &HCanon) {
+    let r4: Vec<JsonT> = Vec::new();
+    r4.push(h_jstr("junk"));
+    h_b1_case(c, 4, 42, r4);
+    let r5: Vec<JsonT> = Vec::new();
+    let f5: Vec<JsonTField> = Vec::new();
+    f5.push(ml_jfield(ml_s("type"), h_jstr("url")));
+    r5.push(JsonT::JObject(f5));
+    h_b1_case(c, 5, 42, r5);
+}
+
+fn h_b1d1(c: &HCanon) {
+    let r6: Vec<JsonT> = Vec::new();
+    let f6: Vec<JsonTField> = Vec::new();
+    f6.push(ml_jfield(ml_s("type"), h_jstr("other")));
+    f6.push(ml_jfield(ml_s("url"), h_jstr("u")));
+    r6.push(JsonT::JObject(f6));
+    h_b1_case(c, 6, 42, r6);
+}
+
+fn h_b1d2(c: &HCanon) {
+    let r7: Vec<JsonT> = Vec::new();
+    let f7: Vec<JsonTField> = Vec::new();
+    f7.push(ml_jfield(ml_s("type"), h_jstr("url")));
+    f7.push(ml_jfield(ml_s("url"), h_jnum("3")));
+    r7.push(JsonT::JObject(f7));
+    h_b1_case(c, 7, 42, r7);
+}
+
+fn h_b1d(c: &HCanon) {
+    h_b1d1(c);
+    h_b1d2(c);
+}
+
+fn h_b1e1(c: &HCanon) {
+    let r8: Vec<JsonT> = Vec::new();
+    r8.push(h_reach_iroh());
+    r8.push(h_reach_url());
+    r8.push(JsonT::JNull);
+    r8.push(h_jnum("1"));
+    h_b1_case(c, 8, 42, r8);
+}
+
+fn h_b1e2(c: &HCanon) {
+    let r9: Vec<JsonT> = Vec::new();
+    let f9: Vec<JsonTField> = Vec::new();
+    f9.push(ml_jfield(ml_s("type"), h_jnum("1")));
+    r9.push(JsonT::JObject(f9));
+    h_b1_case(c, 9, 42, r9);
+}
+
+fn h_b1e(c: &HCanon) {
+    h_b1e1(c);
+    h_b1e2(c);
+}
+
+fn h_b1(c: &HCanon) {
+    h_b1a(c);
+    h_b1b(c);
+    h_b1c(c);
+    h_b1d(c);
+    h_b1e(c);
+}
+
+fn h_b2(c: &HCanon) {
+    let home: Str = h_pattern(32, 21);
+    let secret: Str = h_pattern(32, 22);
+    let reach: Vec<JsonT> = Vec::new();
+    reach.push(h_reach_url());
+    let gv: MlJoinValue = MlJoinValue { home: home, secret: secret, expires: 1700000000000, reach: reach };
+    let good: Str = ml_join_encode(&gv);
+    let junk: Vec<Str> = Vec::new();
+    junk.push(ml_s(""));
+    junk.push(ml_s("ocjoin_"));
+    junk.push(ml_s("ocjoin"));
+    junk.push(ml_cat(ml_s("x"), good));
+    junk.push(ml_cat(good, ml_s("A")));
+    junk.push(ml_sub(good, 0, ml_len(good) - 1));
+    junk.push(ml_cat(ml_s("ocjoin_"), h_repeat(65, 4089)));
+    junk.push(ml_cat(ml_s("ocjoin_"), h_repeat(65, 4090)));
+    junk.push(ml_s("ocjoin_####"));
+    junk.push(ml_s("ocjoin_Zg=="));
+    junk.push(ml_cat(ml_s("ocjoin_"), ml_b64url_encode(ml_s("not json"))));
+    junk.push(ml_cat(ml_s("ocjoin_"), ml_b64url_encode(ml_s("{}"))));
+    junk.push(ml_cat(ml_s("ocjoin_"), ml_b64url_encode(ml_s("[]"))));
+    junk.push(ml_cat(ml_s("ocjoin_"), ml_b64url_encode(ml_s("{\"v\":1}"))));
+    let i: i64 = 0;
+    while i < len(junk) as i64 {
+        h_join_show(c, h_kvi("B2.junk ", i), junk[i]);
+        i = i + 1;
+    }
+}
+
+fn h_join_fields_head(f: &Vec<JsonTField>, home: Str, secret: Str) {
+    f.push(ml_jfield(ml_s("v"), h_jnum("1")));
+    f.push(ml_jfield(ml_s("home"), JsonT::JString(ml_b64url_encode(home))));
+    f.push(ml_jfield(ml_s("secret"), JsonT::JString(ml_b64url_encode(secret))));
+}
+
+fn h_join_fields_tail(f: &Vec<JsonTField>) {
+    f.push(ml_jfield(ml_s("expires"), h_jnum("1700000000000")));
+    let reach: Vec<JsonT> = Vec::new();
+    reach.push(h_reach_url());
+    f.push(ml_jfield(ml_s("reach"), JsonT::JArray(reach)));
+}
+
+fn h_join_base_fields(home: Str, secret: Str) -> Vec<JsonTField> {
+    let f: Vec<JsonTField> = Vec::new();
+    h_join_fields_head(&f, home, secret);
+    h_join_fields_tail(&f);
+    return f;
+}
+
+fn h_craft(fields: Vec<JsonTField>) -> Str {
+    let wire: JsonT = JsonT::JObject(fields);
+    return ml_cat(ml_s("ocjoin_"), ml_b64url_encode(ml_json_to_string(&wire)));
+}
+
+fn h_b2_variants(c: &HCanon) {
+    let home: Str = h_pattern(32, 21);
+    let secret: Str = h_pattern(32, 22);
+    let base: Vec<JsonTField> = h_join_base_fields(home, secret);
+    h_join_show(c, ml_s("B2.v2"), h_craft(h_fields_replace(&base, ml_s("v"), h_jnum("2"))));
+    h_join_show(c, ml_s("B2.vstr"), h_craft(h_fields_replace(&base, ml_s("v"), h_jstr("1"))));
+    h_join_show(c, ml_s("B2.vfloat"), h_craft(h_fields_replace(&base, ml_s("v"), h_jnum("1.0"))));
+    h_join_show(c, ml_s("B2.nov"), h_craft(h_fields_drop(&base, ml_s("v"))));
+    h_join_show(c, ml_s("B2.home31"), h_craft(h_fields_replace(&base, ml_s("home"), JsonT::JString(ml_b64url_encode(h_repeat(97, 31))))));
+    h_join_show(c, ml_s("B2.home33"), h_craft(h_fields_replace(&base, ml_s("home"), JsonT::JString(ml_b64url_encode(h_repeat(97, 33))))));
+    h_join_show(c, ml_s("B2.homebadb64"), h_craft(h_fields_replace(&base, ml_s("home"), h_jstr("####"))));
+    h_join_show(c, ml_s("B2.homenum"), h_craft(h_fields_replace(&base, ml_s("home"), h_jnum("3"))));
+    h_join_show(c, ml_s("B2.expneg"), h_craft(h_fields_replace(&base, ml_s("expires"), h_jnum("-1"))));
+    h_join_show(c, ml_s("B2.expfrac"), h_craft(h_fields_replace(&base, ml_s("expires"), h_jnum("1.5"))));
+    h_join_show(c, ml_s("B2.expstr"), h_craft(h_fields_replace(&base, ml_s("expires"), h_jstr("1700000000000"))));
+    h_join_show(c, ml_s("B2.expe3"), h_craft(h_fields_replace(&base, ml_s("expires"), h_jnum("1e3"))));
+    h_join_show(c, ml_s("B2.expneg0"), h_craft(h_fields_replace(&base, ml_s("expires"), h_jnum("-0"))));
+    h_join_show(c, ml_s("B2.expbig"), h_craft(h_fields_replace(&base, ml_s("expires"), h_jnum("9007199254740993"))));
+    h_join_show(c, ml_s("B2.expmax"), h_craft(h_fields_replace(&base, ml_s("expires"), h_jnum("9007199254740991"))));
+    let empty_obj: Vec<JsonTField> = Vec::new();
+    h_join_show(c, ml_s("B2.reachobj"), h_craft(h_fields_replace(&base, ml_s("reach"), JsonT::JObject(empty_obj))));
+    h_join_show(c, ml_s("B2.noreach"), h_craft(h_fields_drop(&base, ml_s("reach"))));
+    h_join_show(c, ml_s("B2.extra"), h_craft(h_fields_push(&base, ml_s("zzz"), JsonT::JBool(true))));
+    h_join_show(c, ml_s("B2.dupv"), h_craft(h_fields_prepend(&base, ml_s("v"), h_jnum("2"))));
+    let raw_obj: JsonT = JsonT::JObject(h_fields_clone(&base));
+    let raw: Str = ml_json_to_string(&raw_obj);
+    let enc: Str = ml_b64url_encode(raw);
+    let last_byte: i64 = ml_byte(enc, ml_len(enc) - 1);
+    let repl: Str = ml_s("A");
+    if last_byte == 65 { repl = ml_s("B"); };
+    let mutated: Str = ml_cat(ml_sub(enc, 0, ml_len(enc) - 1), repl);
+    h_join_show(c, ml_s("B2.mutated"), ml_cat(ml_s("ocjoin_"), mutated));
+}
+
+fn h_b3() {
+    let exps: Vec<i64> = Vec::new();
+    exps.push(0); exps.push(9); exps.push(10); exps.push(99); exps.push(100);
+    exps.push(999999999); exps.push(1000000000); exps.push(1700000000000);
+    let i: i64 = 0;
+    while i < len(exps) as i64 {
+        let empty: Vec<JsonT> = Vec::new();
+        let p: Vec<Str> = Vec::new();
+        p.push(h_kvi("B3.enclen ", exps[i]));
+        p.push(h_kvi(" ", ml_join_encoded_length(empty, exps[i])));
+        h_line(h_join(p));
+        i = i + 1;
+    }
+}
+
+// ================= C: Noise =================
+
+
+fn h_set_nonce(st: &MlCipherState, n: i64) { st.nonce = n; }
+fn h_set_hook(c: &MlCiphers, kind: i64) { c.hook_kind = kind; }
+fn h_set_send_nonce(t: &MlTransport, n: i64) { t.send_state.nonce = n; }
+fn h_set_carrier_kind(rt: &MlRt, carrier: i64, kind: i64) { rt.carriers[carrier].kind = kind; }
+fn h_snap(sk: Str, sn: i64, rk: Str, rn: i64) -> MlSnapshot {
+    return MlSnapshot { send_key: sk, send_nonce: sn, receive_key: rk, receive_nonce: rn };
+}
+
+fn h_state_line(name: string, st: &MlCipherState) {
+    let p: Vec<Str> = Vec::new();
+    p.push(ml_s(name));
+    p.push(h_kvi(" nonce=", st.nonce));
+    p.push(ml_s(" failed="));
+    p.push(h_b(st.failed != 0));
+    h_line(h_join(p));
+}
+
+fn h_c1() {
+    let key: Str = h_pattern(32, 31);
+    let st: MlCipherState = ml_cipher_state(None);
+    h_line(ml_cat(ml_s("C1.nokey_enc "), h_nres(ml_noise_cipher_encrypt(&st, ml_s("ad"), ml_s("hello")))));
+    h_line(ml_cat(ml_s("C1.nokey_dec "), h_nres(ml_noise_cipher_decrypt(&st, ml_s("ad"), ml_s("hello")))));
+    h_state_line("C1.nokey_state", &st);
+    ml_noise_cipher_rekey(&st);
+    h_line(ml_cat(ml_s("C1.nokey_rekey "), h_nres(ml_noise_cipher_encrypt(&st, ml_s(""), ml_s("x")))));
+    let st2: MlCipherState = ml_cipher_state(Some(key));
+    let ct1: Result<Str, MlNoiseFailure> = ml_noise_cipher_encrypt(&st2, ml_s("ad"), ml_s("hello"));
+    h_line(ml_cat(ml_s("C1.enc1 "), h_nres(ct1)));
+    h_line(ml_cat(ml_s("C1.enc2 "), h_nres(ml_noise_cipher_encrypt(&st2, ml_s("ad"), ml_s("hello")))));
+    h_state_line("C1.state", &st2);
+    let st3: MlCipherState = ml_cipher_state(Some(key));
+    match ct1 {
+        Ok(ct) => { h_line(ml_cat(ml_s("C1.dec1 "), h_nres(ml_noise_cipher_decrypt(&st3, ml_s("ad"), ct)))); },
+        Err(_) => {}
+    }
+    let ct1s: Str = match ct1 { Ok(ct) => { ct }, Err(_) => { ml_s("") } };
+    let st_badad: MlCipherState = ml_cipher_state(Some(key));
+    h_line(ml_cat(ml_s("C1.dec_badad "), h_nres(ml_noise_cipher_decrypt(&st_badad, ml_s("ae"), ct1s))));
+    let st4: MlCipherState = ml_cipher_state(Some(key));
+    h_line(ml_cat(ml_s("C1.dec_garbage "), h_nres(ml_noise_cipher_decrypt(&st4, ml_s(""), h_repeat(7, 20)))));
+    let p: Vec<Str> = Vec::new();
+    p.push(ml_s("C1.after_fail"));
+    p.push(h_kvi(" nonce=", st4.nonce));
+    p.push(ml_s(" failed="));
+    p.push(h_b(st4.failed != 0));
+    p.push(ml_s(" enc="));
+    p.push(h_nres(ml_noise_cipher_encrypt(&st4, ml_s(""), ml_s("x"))));
+    h_line(h_join(p));
+    let st5: MlCipherState = ml_cipher_state(Some(key));
+    h_line(ml_cat(ml_s("C1.enc_max "), h_nres(ml_noise_cipher_encrypt(&st5, ml_s(""), h_repeat(97, 65519)))));
+    let st6: MlCipherState = ml_cipher_state(Some(key));
+    h_line(ml_cat(ml_s("C1.enc_toolong "), h_nres(ml_noise_cipher_encrypt(&st6, ml_s(""), h_repeat(97, 65520)))));
+    let p6: Vec<Str> = Vec::new();
+    p6.push(ml_s("C1.toolong_state"));
+    p6.push(h_kvi(" nonce=", st6.nonce));
+    p6.push(ml_s(" failed="));
+    p6.push(h_b(st6.failed != 0));
+    p6.push(ml_s(" next="));
+    p6.push(h_nres(ml_noise_cipher_encrypt(&st6, ml_s(""), ml_s("x"))));
+    h_line(h_join(p6));
+    let st7: MlCipherState = ml_cipher_state(Some(key));
+    h_line(ml_cat(ml_s("C1.dec_toolong "), h_nres(ml_noise_cipher_decrypt(&st7, ml_s(""), h_repeat(97, 65536)))));
+    h_state_line("C1.dec_toolong_state", &st7);
+    let st8: MlCipherState = ml_cipher_state(Some(key));
+    h_line(ml_cat(ml_s("C1.dec_maxlen "), h_nres(ml_noise_cipher_decrypt(&st8, ml_s(""), h_repeat(97, 65535)))));
+}
+
+fn h_c1_nonces() {
+    let key: Str = h_pattern(32, 31);
+    let st9: MlCipherState = ml_cipher_state(Some(key));
+    h_set_nonce(&st9, 0 - 9223372036854775807 - 1);
+    h_line(ml_cat(ml_s("C1.nonce_min "), h_nres(ml_noise_cipher_encrypt(&st9, ml_s(""), ml_s("x")))));
+    let st10: MlCipherState = ml_cipher_state(Some(key));
+    h_set_nonce(&st10, 9223372036854775807);
+    h_line(ml_cat(ml_s("C1.nonce_max "), h_nres(ml_noise_cipher_encrypt(&st10, ml_s(""), ml_s("x")))));
+    let p: Vec<Str> = Vec::new();
+    p.push(ml_s("C1.nonce_max_state"));
+    p.push(h_kvi(" nonce=", st10.nonce));
+    p.push(ml_s(" next="));
+    p.push(h_nres(ml_noise_cipher_encrypt(&st10, ml_s(""), ml_s("x"))));
+    h_line(h_join(p));
+    let st11: MlCipherState = ml_cipher_state(Some(key));
+    h_set_nonce(&st11, 0 - 2);
+    h_line(ml_cat(ml_s("C1.nonce_neg2 "), h_nres(ml_noise_cipher_encrypt(&st11, ml_s(""), ml_s("x")))));
+    h_line(h_kvi("C1.nonce_neg2_state nonce=", st11.nonce));
+    let st12: MlCipherState = ml_cipher_state(Some(key));
+    match ml_noise_cipher_encrypt(&st12, ml_s(""), ml_s("before")) { Ok(_) => {}, Err(_) => {} }
+    ml_noise_cipher_rekey(&st12);
+    // Oracle Printf evaluates the encrypt argument before reading
+    // st12.nonce, so the printed nonce is post-encrypt. Mirror it.
+    let enc12: Str = h_nres(ml_noise_cipher_encrypt(&st12, ml_s(""), ml_s("after")));
+    let p12: Vec<Str> = Vec::new();
+    p12.push(ml_s("C1.rekey key="));
+    p12.push(h_vec_oh(&st12.key));
+    p12.push(h_kvi(" nonce=", st12.nonce));
+    p12.push(ml_s(" enc="));
+    p12.push(enc12);
+    h_line(h_join(p12));
+}
+
+fn h_c2() {
+    let o: Vec<Str> = ml_noise_hkdf(h_pattern(32, 1), h_pattern(32, 2));
+    let p: Vec<Str> = Vec::new();
+    p.push(ml_s("C2.hkdf "));
+    p.push(h_hex(o[0]));
+    p.push(ml_s(" "));
+    p.push(h_hex(o[1]));
+    h_line(h_join(p));
+    let o2: Vec<Str> = ml_noise_hkdf(ml_s(""), ml_s(""));
+    let p2: Vec<Str> = Vec::new();
+    p2.push(ml_s("C2.hkdf_empty "));
+    p2.push(h_hex(o2[0]));
+    p2.push(ml_s(" "));
+    p2.push(h_hex(o2[1]));
+    h_line(h_join(p2));
+}
+
+fn h_snap_ok() -> MlSnapshot {
+    return MlSnapshot {
+        send_key: h_pattern(32, 41), send_nonce: 5,
+        receive_key: h_pattern(32, 42), receive_nonce: 7,
+    };
+}
+
+fn h_restore_case(name: string, snap: MlSnapshot) {
+    let suffix: Str = match ml_restore_transport(&snap) {
+        Ok(_) => { ml_s(" ok") },
+        Err(e) => { ml_cat(ml_s(" err:"), h_nfail(e)) }
+    };
+    h_line(ml_cat(ml_s(name), suffix));
+}
+
+fn h_snapshot_line(name: string, t: &MlTransport) {
+    let name_str: Str = ml_s(format("{}", name));
+    match ml_transport_snapshot(t) {
+        Ok(snap) => {
+            let p: Vec<Str> = Vec::new();
+            p.push(name_str);
+            p.push(ml_s(" sk="));
+            p.push(h_hex(snap.send_key));
+            p.push(h_kvi(" sn=", snap.send_nonce));
+            p.push(ml_s(" rk="));
+            p.push(h_hex(snap.receive_key));
+            p.push(h_kvi(" rn=", snap.receive_nonce));
+            h_line(h_join(p));
+        },
+        Err(e) => { h_line(ml_cat(ml_s(name), ml_cat(ml_s(" err:"), h_nfail(e)))); }
+    }
+}
+
+fn h_restore_ok(snap: &MlSnapshot) -> MlTransport {
+    return match ml_restore_transport(snap) {
+        Ok(t) => { t },
+        Err(_) => {
+            MlTransport {
+                send_state: ml_cipher_state(None),
+                receive_state: ml_cipher_state(None),
+            }
+        }
+    };
+}
+
+fn h_c3() {
+    let key: Str = h_pattern(32, 31);
+    let snap_ok: MlSnapshot = h_snap_ok();
+    match ml_restore_transport(&snap_ok) {
+        Err(e) => { h_line(ml_cat(ml_s("C3.restore_ok err:"), h_nfail(e))); },
+        Ok(transport) => {
+            h_line(ml_cat(ml_s("C3.restore_enc "), h_nres(ml_transport_encrypt(&transport, ml_s("ping")))));
+            h_snapshot_line("C3.snapshot", &transport);
+        }
+    }
+    h_restore_case("C3.restore_badsk", h_snap(h_repeat(97, 31), 5, h_pattern(32, 42), 7));
+    h_restore_case("C3.restore_badrk", h_snap(h_pattern(32, 41), 5, h_repeat(97, 33), 7));
+    h_restore_case("C3.restore_negsn", h_snap(h_pattern(32, 41), 0 - 1, h_pattern(32, 42), 7));
+    h_restore_case("C3.restore_negrn", h_snap(h_pattern(32, 41), 5, h_pattern(32, 42), 0 - 5));
+    h_restore_case("C3.restore_maxn", h_snap(h_pattern(32, 41), 9223372036854775807, h_pattern(32, 42), 7));
+    let t_failed: MlTransport = h_restore_ok(&snap_ok);
+    match ml_transport_decrypt(&t_failed, h_repeat(3, 20)) { Ok(_) => {}, Err(_) => {} }
+    match ml_transport_snapshot(&t_failed) {
+        Ok(_) => { h_line(ml_s("C3.snapshot_failed ok")); },
+        Err(e) => { h_line(ml_cat(ml_s("C3.snapshot_failed err:"), h_nfail(e))); }
+    }
+    let t_neg: MlTransport = h_restore_ok(&snap_ok);
+    h_set_send_nonce(&t_neg, 0 - 1);
+    match ml_transport_snapshot(&t_neg) {
+        Ok(_) => { h_line(ml_s("C3.snapshot_negnonce ok")); },
+        Err(e) => { h_line(ml_cat(ml_s("C3.snapshot_negnonce err:"), h_nfail(e))); }
+    }
+    let t_nokey: MlTransport = MlTransport {
+        send_state: ml_cipher_state(None),
+        receive_state: ml_cipher_state(Some(key)),
+    };
+    match ml_transport_snapshot(&t_nokey) {
+        Ok(_) => { h_line(ml_s("C3.snapshot_nokey ok")); },
+        Err(e) => { h_line(ml_cat(ml_s("C3.snapshot_nokey err:"), h_nfail(e))); }
+    }
+    let ta: MlTransport = h_restore_ok(&snap_ok);
+    ml_transport_rekey_send(&ta);
+    ml_transport_rekey_receive(&ta);
+    match ml_transport_snapshot(&ta) {
+        Ok(snap) => {
+            let p: Vec<Str> = Vec::new();
+            p.push(ml_s("C3.rekeyed sk="));
+            p.push(h_hex(snap.send_key));
+            p.push(ml_s(" rk="));
+            p.push(h_hex(snap.receive_key));
+            h_line(h_join(p));
+        },
+        Err(e) => { h_line(ml_cat(ml_s("C3.rekeyed err:"), h_nfail(e))); }
+    }
+}
+
+fn h_write_ok(hs: &MlHandshake, payload: Str) -> Str {
+    return match ml_noise_write(hs, payload) {
+        Ok(m) => { m },
+        Err(_) => { ml_s("") }
+    };
+}
+
+fn h_c4(rt: &MlRt) {
+    let i_static: MlKeyPair = h_fixed_pair(51);
+    let i_eph: MlKeyPair = h_fixed_pair(52);
+    let r_static: MlKeyPair = h_fixed_pair(53);
+    let r_eph: MlKeyPair = h_fixed_pair(54);
+    let hs_i: MlHandshake = h_create(rt, true, i_static, Some(i_eph));
+    let hs_r: MlHandshake = h_create(rt, false, r_static, Some(r_eph));
+    h_line(ml_cat(ml_s("C4.hash_i0 "), h_oh(ml_noise_hash(&hs_i))));
+    h_line(ml_cat(ml_s("C4.hash_r0 "), h_oh(ml_noise_hash(&hs_r))));
+    h_line(ml_cat(ml_s("C4.read_first_i "), h_nres(ml_noise_read(&hs_i, ml_s("x")))));
+    h_line(ml_cat(ml_s("C4.write_first_r "), h_nres(ml_noise_write(&hs_r, ml_s("x")))));
+    let hs_i2: MlHandshake = h_create(rt, true, i_static, Some(i_eph));
+    let hs_r2: MlHandshake = h_create(rt, false, r_static, Some(r_eph));
+    h_line(ml_cat(ml_s("C4.msg1 "), h_nres(ml_noise_write(&hs_i2, ml_s("payload-one")))));
+    h_line(ml_cat(ml_s("C4.write_twice "), h_nres(ml_noise_write(&hs_i2, ml_s("again")))));
+    let hs_i3: MlHandshake = h_create(rt, true, i_static, Some(i_eph));
+    let msg1: Str = h_write_ok(&hs_i3, ml_s("payload-one"));
+    h_line(ml_cat(ml_s("C4.msg1b "), h_hex(msg1)));
+    h_line(ml_cat(ml_s("C4.read1 "), h_nres(ml_noise_read(&hs_r2, msg1))));
+    h_line(ml_cat(ml_s("C4.remote_eph_r "), h_vec_oh(&hs_r2.remote_ephemeral)));
+    h_line(ml_cat(ml_s("C4.hash_r1 "), h_oh(ml_noise_hash(&hs_r2))));
+    let msg2r: Result<Str, MlNoiseFailure> = ml_noise_write(&hs_r2, ml_s("payload-two"));
+    h_line(ml_cat(ml_s("C4.msg2 "), h_nres(msg2r)));
+    let msg2: Str = match msg2r { Ok(m) => { m }, Err(_) => { ml_s("") } };
+    h_line(ml_cat(ml_s("C4.read2 "), h_nres(ml_noise_read(&hs_i3, msg2))));
+    h_line(ml_cat(ml_s("C4.remote_static_i "), h_oh(ml_noise_remote_static(&hs_i3))));
+    h_line(ml_cat(ml_s("C4.hash_i2 "), h_oh(ml_noise_hash(&hs_i3))));
+    let msg3r: Result<Str, MlNoiseFailure> = ml_noise_write(&hs_i3, ml_s("payload-three"));
+    h_line(ml_cat(ml_s("C4.msg3 "), h_nres(msg3r)));
+    let msg3: Str = match msg3r { Ok(m) => { m }, Err(_) => { ml_s("") } };
+    h_line(ml_cat(ml_s("C4.read3 "), h_nres(ml_noise_read(&hs_r2, msg3))));
+    h_line(ml_cat(ml_s("C4.remote_static_r "), h_oh(ml_noise_remote_static(&hs_r2))));
+    h_line(ml_cat(ml_s("C4.hash_r3 "), h_oh(ml_noise_hash(&hs_r2))));
+    h_line(ml_cat(ml_s("C4.hash_i3 "), h_oh(ml_noise_hash(&hs_i3))));
+    h_c4_split(&hs_i3, &hs_r2);
+}
+
+fn h_c4_split(hs_i: &MlHandshake, hs_r: &MlHandshake) {
+    let si: Result<MlTransport, MlNoiseFailure> = ml_noise_split(hs_i);
+    let sr: Result<MlTransport, MlNoiseFailure> = ml_noise_split(hs_r);
+    match si {
+        Ok(ti) => {
+            match sr {
+                Ok(tr) => {
+                    h_line(ml_s("C4.split_ok 1"));
+                    let ct: Result<Str, MlNoiseFailure> = ml_transport_encrypt(&ti, ml_s("transport-hello"));
+                    h_line(ml_cat(ml_s("C4.tenc "), h_nres(ct)));
+                    match ct {
+                        Ok(c) => { h_line(ml_cat(ml_s("C4.tdec "), h_nres(ml_transport_decrypt(&tr, c)))); },
+                        Err(_) => {}
+                    }
+                    let ct2: Result<Str, MlNoiseFailure> = ml_transport_encrypt(&tr, ml_s("reply"));
+                    match ct2 {
+                        Ok(c) => { h_line(ml_cat(ml_s("C4.tdec2 "), h_nres(ml_transport_decrypt(&ti, c)))); },
+                        Err(_) => {}
+                    }
+                },
+                Err(_) => { h_line(ml_s("C4.split_ok 0")); }
+            }
+        },
+        Err(_) => { h_line(ml_s("C4.split_ok 0")); }
+    }
+    match ml_noise_split(hs_i) {
+        Ok(_) => { h_line(ml_s("C4.split_twice ok")); },
+        Err(e) => { h_line(ml_cat(ml_s("C4.split_twice err:"), h_nfail(e))); }
+    }
+    h_line(ml_cat(ml_s("C4.write_after "), h_nres(ml_noise_write(hs_i, ml_s("late")))));
+    h_line(ml_cat(ml_s("C4.read_after "), h_nres(ml_noise_read(hs_r, ml_s("late")))));
+}
+
+fn h_xor_byte(s: Str, idx: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < ml_len(s) {
+        let b: i64 = ml_byte(s, i);
+        if i == idx { out.push((b ^ 1) as u8); } else { out.push(b as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_c5(rt: &MlRt) {
+    let i_static: MlKeyPair = h_fixed_pair(51);
+    let i_eph: MlKeyPair = h_fixed_pair(52);
+    let r_static: MlKeyPair = h_fixed_pair(53);
+    let r_eph: MlKeyPair = h_fixed_pair(54);
+    let bad_static: MlKeyPair = MlKeyPair { public_key: i_static.public_key, private_key: h_repeat(97, 31) };
+    match h_create_res(rt, true, bad_static, Some(i_eph)) {
+        Ok(_) => { h_line(ml_s("C5.create_badstatic ok")); },
+        Err(e) => { h_line(ml_cat(ml_s("C5.create_badstatic err:"), h_nfail(e))); }
+    }
+    let bad_eph: MlKeyPair = MlKeyPair { public_key: h_repeat(97, 33), private_key: i_eph.private_key };
+    match h_create_res(rt, true, i_static, Some(bad_eph)) {
+        Ok(_) => { h_line(ml_s("C5.create_badeph ok")); },
+        Err(e) => { h_line(ml_cat(ml_s("C5.create_badeph err:"), h_nfail(e))); }
+    }
+    match h_create_res(rt, true, i_static, None) {
+        Ok(hs) => {
+            match ml_noise_write(&hs, ml_s("")) {
+                Ok(m) => { h_line(h_kvi("C5.create_noeph len=", ml_len(m))); },
+                Err(e) => { h_line(ml_cat(ml_s("C5.create_noeph err:"), h_nfail(e))); }
+            }
+        },
+        Err(e) => { h_line(ml_cat(ml_s("C5.create_noeph err:"), h_nfail(e))); }
+    }
+    let hs_early: MlHandshake = h_create(rt, true, i_static, Some(i_eph));
+    match ml_noise_split(&hs_early) {
+        Ok(_) => { h_line(ml_s("C5.split_early ok")); },
+        Err(e) => { h_line(ml_cat(ml_s("C5.split_early err:"), h_nfail(e))); }
+    }
+    h_line(ml_cat(ml_s("C5.hash_after_fail "), h_oh(ml_noise_hash(&hs_early))));
+    h_line(ml_cat(ml_s("C5.remote_static_after_fail "), h_oh(ml_noise_remote_static(&hs_early))));
+    let fr1: MlHandshake = h_create(rt, false, r_static, Some(r_eph));
+    h_line(ml_cat(ml_s("C5.read_trunc31 "), h_nres(ml_noise_read(&fr1, h_repeat(97, 31)))));
+    let fr2: MlHandshake = h_create(rt, false, r_static, Some(r_eph));
+    h_line(ml_cat(ml_s("C5.read_empty "), h_nres(ml_noise_read(&fr2, ml_s("")))));
+    let fr3: MlHandshake = h_create(rt, false, r_static, Some(r_eph));
+    h_line(ml_cat(ml_s("C5.read_oversize "), h_nres(ml_noise_read(&fr3, h_repeat(97, 65536)))));
+    let fr4: MlHandshake = h_create(rt, false, r_static, Some(r_eph));
+    h_line(ml_cat(ml_s("C5.read_maxsize "), h_nres(ml_noise_read(&fr4, h_repeat(97, 65535)))));
+    h_c5_rest(rt);
+}
+
+fn h_c5_rest(rt: &MlRt) {
+    let i_static: MlKeyPair = h_fixed_pair(51);
+    let i_eph: MlKeyPair = h_fixed_pair(52);
+    let r_static: MlKeyPair = h_fixed_pair(53);
+    let r_eph: MlKeyPair = h_fixed_pair(54);
+    let hs_i2: MlHandshake = h_create(rt, true, i_static, Some(i_eph));
+    let m1: Str = h_write_ok(&hs_i2, ml_s(""));
+    let hs_r2: MlHandshake = h_create(rt, false, r_static, Some(r_eph));
+    match ml_noise_read(&hs_r2, m1) { Ok(_) => {}, Err(_) => {} }
+    let m2: Str = h_write_ok(&hs_r2, ml_s(""));
+    let m2_bad: Str = h_xor_byte(m2, 40);
+    let fi1: MlHandshake = h_create(rt, true, i_static, Some(i_eph));
+    h_line(ml_cat(ml_s("C5.read_badmsg2 "), h_nres(ml_noise_read(&fi1, m2_bad))));
+    let fi2: MlHandshake = h_create(rt, true, i_static, Some(i_eph));
+    h_line(ml_cat(ml_s("C5.read_truncmsg2 "), h_nres(ml_noise_read(&fi2, ml_sub(m2, 0, ml_len(m2) - 1)))));
+    let hs_r3: MlHandshake = h_create(rt, false, r_static, Some(r_eph));
+    h_line(ml_cat(ml_s("C5.read_zero_e "), h_nres(ml_noise_read(&hs_r3, h_repeat(0, 32)))));
+    h_line(ml_cat(ml_s("C5.write_after_zero_e "), h_nres(ml_noise_write(&hs_r3, ml_s("")))));
+    let fi3: MlHandshake = h_create(rt, true, i_static, Some(i_eph));
+    h_line(ml_cat(ml_s("C5.write_max "), h_nres(ml_noise_write(&fi3, h_repeat(97, 65503)))));
+    let fi4: MlHandshake = h_create(rt, true, i_static, Some(i_eph));
+    h_line(ml_cat(ml_s("C5.write_toolong "), h_nres(ml_noise_write(&fi4, h_repeat(97, 65504)))));
+    let hi: MlHandshake = h_create(rt, true, i_static, Some(i_eph));
+    let hr: MlHandshake = h_create(rt, false, r_static, Some(r_eph));
+    let em1: Str = h_write_ok(&hi, ml_s(""));
+    match ml_noise_read(&hr, em1) { Ok(_) => {}, Err(_) => {} }
+    let em2: Str = h_write_ok(&hr, ml_s(""));
+    match ml_noise_read(&hi, em2) { Ok(_) => {}, Err(_) => {} }
+    let em3: Str = h_write_ok(&hi, ml_s(""));
+    h_line(ml_cat(ml_s("C5.empty_run "), h_nres(ml_noise_read(&hr, em3))));
+    let eq: bool = match ml_noise_hash(&hi) {
+        Some(a) => {
+            match ml_noise_hash(&hr) {
+                Some(b) => { ml_eq(a, b) },
+                None => { false }
+            }
+        },
+        None => {
+            match ml_noise_hash(&hr) {
+                Some(_) => { false },
+                None => { true }
+            }
+        }
+    };
+    h_line(ml_cat(ml_s("C5.empty_hash_eq "), h_b(eq)));
+}
+
+// ================= D: carriers, ciphers, frames =================
+
+fn h_frame_ciphers(interval: i64, send_seed: i64, recv_seed: i64) -> MlCiphers {
+    let snap: MlSnapshot = MlSnapshot {
+        send_key: h_pattern(32, send_seed), send_nonce: 0,
+        receive_key: h_pattern(32, recv_seed), receive_nonce: 0,
+    };
+    let t: MlTransport = h_restore_ok(&snap);
+    return ml_make_ciphers(t, interval, 0, 0);
+}
+
+fn h_sent_hex(rt: &MlRt, carrier: i64) -> Str {
+    let out: Str = ml_s("");
+    let i: i64 = 0;
+    while i < len(rt.carriers[carrier].sent_log) as i64 {
+        if i > 0 { out = ml_cat(out, ml_s(",")); };
+        out = ml_cat(out, h_hex(rt.carriers[carrier].sent_log[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_cipher_outcome(r: Result<Str, MlErr>) -> Str {
+    return match r {
+        Ok(v) => { ml_cat(ml_s("ok:"), h_hex(v)) },
+        Err(e) => {
+            match e {
+                MlErr::DivByZero => { h_err(e) },
+                _ => { ml_cat(ml_s("err:"), h_noise_name(e)) }
+            }
+        }
+    };
+}
+
+fn h_d1() {
+    let rt: MlRt = ml_rt_new();
+    let ca: MlCiphers = h_frame_ciphers(2, 61, 62);
+    let cb: MlCiphers = h_frame_ciphers(2, 62, 61);
+    h_set_hook(&ca, 2);
+    h_set_hook(&cb, 2);
+    let messages: Vec<Str> = Vec::new();
+    messages.push(ml_s("one")); messages.push(ml_s("two")); messages.push(ml_s("three"));
+    messages.push(ml_s("four")); messages.push(ml_s("five"));
+    let i: i64 = 0;
+    while i < len(messages) as i64 {
+        match ml_cipher_encrypt(&rt, &ca, messages[i]) {
+            Err(e) => {
+                let p: Vec<Str> = Vec::new();
+                p.push(h_kvi("D1.enc ", i));
+                p.push(ml_s(" err:"));
+                p.push(h_noise_name(e));
+                h_line(h_join(p));
+            },
+            Ok(ct) => {
+                let p: Vec<Str> = Vec::new();
+                p.push(h_kvi("D1.enc ", i));
+                p.push(ml_s(" "));
+                p.push(h_hex(ct));
+                h_line(h_join(p));
+                let p2: Vec<Str> = Vec::new();
+                p2.push(h_kvi("D1.dec ", i));
+                p2.push(ml_s(" "));
+                p2.push(h_cres_raw(ml_cipher_decrypt(&rt, &cb, ct)));
+                h_line(h_join(p2));
+            }
+        }
+        i = i + 1;
+    }
+    let pc: Vec<Str> = Vec::new();
+    pc.push(h_kvi("D1.counts sent=", ca.sent));
+    pc.push(h_kvi(" received=", cb.received));
+    h_line(h_join(pc));
+    let hooks: Str = ml_s("");
+    let j: i64 = 0;
+    while j < len(ca.hook_log) as i64 {
+        if j > 0 { hooks = ml_cat(hooks, ml_s(",")); };
+        hooks = ml_cat(hooks, ml_cat(ml_s("enc:"), ca.hook_log[j]));
+        if j < len(cb.hook_log) as i64 {
+            hooks = ml_cat(hooks, ml_cat(ml_s(",dec:"), cb.hook_log[j]));
+        };
+        j = j + 1;
+    }
+    h_line(ml_cat(ml_s("D1.hooks "), hooks));
+    let ca2: MlCiphers = h_frame_ciphers(ml_ciphers_default_interval(), 61, 62);
+    h_set_hook(&ca2, 3);
+    h_line(ml_cat(ml_s("D1.hook_raise "), h_cres_hex(ml_cipher_encrypt(&rt, &ca2, ml_s("x")))));
+    let ca0: MlCiphers = h_frame_ciphers(0, 61, 62);
+    h_line(ml_cat(ml_s("D1.interval0 "), h_cipher_outcome(ml_cipher_encrypt(&rt, &ca0, ml_s("x")))));
+    let can: MlCiphers = h_frame_ciphers(0 - 2, 61, 62);
+    let cbn: MlCiphers = h_frame_ciphers(0 - 2, 62, 61);
+    let ok_count: i64 = 0;
+    let k: i64 = 0;
+    while k < 4 {
+        match ml_cipher_encrypt(&rt, &can, ml_s("m")) {
+            Ok(ct) => {
+                match ml_cipher_decrypt(&rt, &cbn, ct) {
+                    Ok(_) => { ok_count = ok_count + 1; },
+                    Err(_) => {}
+                }
+            },
+            Err(_) => {}
+        }
+        k = k + 1;
+    }
+    h_line(h_kvi("D1.interval_neg ok=", ok_count));
+    let ce: MlCiphers = h_frame_ciphers(ml_ciphers_default_interval(), 61, 62);
+    h_line(ml_cat(ml_s("D1.dec_err "), h_cres_raw(ml_cipher_decrypt(&rt, &ce, h_repeat(5, 20)))));
+    h_line(h_kvi("D1.dec_err_received ", ce.received));
+}
+
+fn h_read_outcome(r: Result<Str, MlErr>) -> Str {
+    return match r {
+        Ok(v) => { ml_cat(ml_s("ok:"), h_hex(v)) },
+        Err(e) => { h_err(e) }
+    };
+}
+
+fn h_roundtrip(name: string, size: i64) {
+    let rt: MlRt = ml_rt_new();
+    let ca: MlCiphers = h_frame_ciphers(ml_ciphers_default_interval(), 61, 62);
+    let cb: MlCiphers = h_frame_ciphers(ml_ciphers_default_interval(), 62, 61);
+    let pair: Vec<i64> = ml_carrier_pair(&rt);
+    let qa: i64 = pair[0];
+    let qb: i64 = pair[1];
+    let msg: Str = h_pattern(size, 71);
+    let w: Str = h_outcome_unit(ml_write_frames(&rt, qa, &ca, msg));
+    let r: Str = h_read_outcome(ml_read_frames(&rt, qb, &cb));
+    let p: Vec<Str> = Vec::new();
+    p.push(ml_s("D2."));
+    p.push(ml_s(name));
+    p.push(ml_s(" write="));
+    p.push(w);
+    p.push(ml_s(" read="));
+    p.push(r);
+    p.push(ml_s(" wire="));
+    p.push(h_sent_hex(&rt, qa));
+    h_line(h_join(p));
+}
+
+fn h_d2() {
+    h_roundtrip("empty", 0);
+    h_roundtrip("one", 1);
+    h_roundtrip("piece", ml_piece_length());
+    h_roundtrip("piece_plus", ml_piece_length() + 1);
+    h_roundtrip("two_pieces", 2 * ml_piece_length());
+    h_roundtrip("big", 200000);
+    let rt: MlRt = ml_rt_new();
+    let ca: MlCiphers = h_frame_ciphers(ml_ciphers_default_interval(), 61, 62);
+    let pair: Vec<i64> = ml_carrier_pair(&rt);
+    let qa: i64 = pair[0];
+    h_line(ml_cat(ml_s("D2.write_toolarge "), h_outcome_unit(ml_write_frames(&rt, qa, &ca, h_repeat(97, ml_max_message() + 1)))));
+    h_line(h_kvi("D2.write_toolarge_sent ", len(rt.carriers[qa].sent_log) as i64));
+    h_line(ml_cat(ml_s("D2.continues_empty "), h_b(ml_frame_continues(ml_s("")))));
+    h_line(ml_cat(ml_s("D2.continues_0 "), h_b(ml_frame_continues(h_repeat(0, 1)))));
+    h_line(ml_cat(ml_s("D2.continues_1 "), h_b(ml_frame_continues(ml_cat(h_repeat(1, 1), ml_s("x"))))));
+    h_line(ml_cat(ml_s("D2.continues_2 "), h_b(ml_frame_continues(h_repeat(2, 1)))));
+}
+
+fn h_read_crafted(name: string, frames: Vec<Str>) {
+    let rt: MlRt = ml_rt_new();
+    let ca: MlCiphers = h_frame_ciphers(ml_ciphers_default_interval(), 61, 62);
+    let cb: MlCiphers = h_frame_ciphers(ml_ciphers_default_interval(), 62, 61);
+    let pair: Vec<i64> = ml_carrier_pair(&rt);
+    let qa: i64 = pair[0];
+    let qb: i64 = pair[1];
+    let i: i64 = 0;
+    while i < len(frames) as i64 {
+        match ml_cipher_encrypt(&rt, &ca, frames[i]) {
+            Ok(ct) => {
+                match ml_carrier_send(&rt, qa, ct) { Ok(_) => {}, Err(_) => {} }
+            },
+            Err(_) => {}
+        }
+        i = i + 1;
+    }
+    ml_carrier_set_closed(&rt, qb);
+    let p: Vec<Str> = Vec::new();
+    p.push(ml_s("D3."));
+    p.push(ml_s(name));
+    p.push(ml_s(" "));
+    p.push(h_read_outcome(ml_read_frames(&rt, qb, &cb)));
+    h_line(h_join(p));
+}
+
+fn h_d3() {
+    let f1: Vec<Str> = Vec::new();
+    f1.push(ml_s(""));
+    h_read_crafted("empty_frame", f1);
+    let f2: Vec<Str> = Vec::new();
+    f2.push(ml_cat(h_repeat(2, 1), ml_s("x")));
+    h_read_crafted("tag2", f2);
+    let f3: Vec<Str> = Vec::new();
+    f3.push(ml_cat(h_repeat(1, 1), ml_s("x")));
+    h_read_crafted("tag1_short", f3);
+    let f4: Vec<Str> = Vec::new();
+    f4.push(ml_cat(h_repeat(1, 1), h_repeat(112, ml_piece_length())));
+    f4.push(ml_cat(h_repeat(0, 1), ml_s("end")));
+    h_read_crafted("tag1_exact", f4);
+    let f5: Vec<Str> = Vec::new();
+    f5.push(ml_cat(h_repeat(1, 1), h_repeat(112, ml_piece_length() + 1)));
+    h_read_crafted("tag1_over", f5);
+    let f6: Vec<Str> = Vec::new();
+    f6.push(h_repeat(0, 1));
+    h_read_crafted("tag0_only", f6);
+    let rt: MlRt = ml_rt_new();
+    let cb: MlCiphers = h_frame_ciphers(ml_ciphers_default_interval(), 62, 61);
+    let pair: Vec<i64> = ml_carrier_pair(&rt);
+    let qb: i64 = pair[1];
+    ml_carrier_set_closed(&rt, qb);
+    h_line(ml_cat(ml_s("D3.closed "), h_read_outcome(ml_read_frames(&rt, qb, &cb))));
+    let rt2: MlRt = ml_rt_new();
+    let cb2: MlCiphers = h_frame_ciphers(ml_ciphers_default_interval(), 62, 61);
+    let pair2: Vec<i64> = ml_carrier_pair(&rt2);
+    let qa3: i64 = pair2[0];
+    let qb3: i64 = pair2[1];
+    match ml_carrier_send(&rt2, qa3, h_repeat(9, 30)) { Ok(_) => {}, Err(_) => {} }
+    h_line(ml_cat(ml_s("D3.badct "), h_read_outcome(ml_read_frames(&rt2, qb3, &cb2))));
+    let rt3: MlRt = ml_rt_new();
+    let ca4: MlCiphers = h_frame_ciphers(ml_ciphers_default_interval(), 61, 62);
+    let pair3: Vec<i64> = ml_carrier_pair(&rt3);
+    let qf: i64 = pair3[0];
+    h_set_carrier_kind(&rt3, qf, 1);
+    h_line(ml_cat(ml_s("D3.write_send_fail "), h_outcome_unit(ml_write_frames(&rt3, qf, &ca4, ml_s("hello")))));
+    let rt4: MlRt = ml_rt_new();
+    let ce2: MlCiphers = h_frame_ciphers(ml_ciphers_default_interval(), 61, 62);
+    match ml_cipher_decrypt(&rt4, &ce2, h_repeat(1, 20)) { Ok(_) => {}, Err(_) => {} }
+    let pair4: Vec<i64> = ml_carrier_pair(&rt4);
+    let qa5: i64 = pair4[0];
+    h_line(ml_cat(ml_s("D3.write_cipher_fail "), h_outcome_unit(ml_write_frames(&rt4, qa5, &ce2, ml_s("hello")))));
+}
+
+fn h_exact_outcome(r: Result<Str, MlErr>) -> Str {
+    return match r {
+        Ok(v) => { h_hex(v) },
+        Err(e) => { h_err(e) }
+    };
+}
+
+fn h_d4() {
+    let rt: MlRt = ml_rt_new();
+    let pair: Vec<i64> = ml_carrier_pair(&rt);
+    let qa: i64 = pair[0];
+    let qb: i64 = pair[1];
+    match ml_carrier_send(&rt, qa, ml_s("abc")) { Ok(_) => {}, Err(_) => {} }
+    h_line(ml_cat(ml_s("D4.exact_ok "), h_exact_outcome(ml_receive_exact(&rt, qb, 3))));
+    match ml_carrier_send(&rt, qa, ml_s("abcd")) { Ok(_) => {}, Err(_) => {} }
+    h_line(ml_cat(ml_s("D4.exact_long "), h_exact_outcome(ml_receive_exact(&rt, qb, 3))));
+    ml_carrier_set_closed(&rt, qb);
+    h_line(ml_cat(ml_s("D4.exact_none "), h_exact_outcome(ml_receive_exact(&rt, qb, 3))));
+}
+
+// ================= E: handshakes =================
+
+struct HRun {
+    dial: Str,
+    accept: Str,
+    auth: Str,
+    wire_dial: Str,
+    wire_accept: Str,
+}
+
+fn h_task_done(rt: &MlRt, idx: i64) -> bool {
+    return rt.hs_tasks[idx].done != 0;
+}
+
+fn h_drive_both(rt: &MlRt, qa: i64, qb: i64, a_idx: i64, d_idx: i64) {
+    let closed: bool = false;
+    let guard: i64 = 0;
+    while guard < 100000 {
+        if h_task_done(rt, a_idx) && h_task_done(rt, d_idx) { return; };
+        if !ml_pump(rt) {
+            if !closed {
+                ml_carrier_set_closed(rt, qa);
+                ml_carrier_set_closed(rt, qb);
+                closed = true;
+            } else {
+                return;
+            };
+        };
+        guard = guard + 1;
+    }
+}
+
+fn h_dial_str(rt: &MlRt, idx: i64) -> Str {
+    if rt.hs_tasks[idx].done == 1 {
+        return ml_cat(ml_s("ok machine="), rt.hs_tasks[idx].result_machine[0]);
+    };
+    if rt.hs_tasks[idx].err_code != 0 { return h_err(ml_hs_code_err(rt.hs_tasks[idx].err_code)); };
+    return h_err(MlErr::Refused);
+}
+
+fn h_accept_str(rt: &MlRt, idx: i64) -> Str {
+    if rt.hs_tasks[idx].done == 1 {
+        let p: Vec<Str> = Vec::new();
+        p.push(ml_s("ok machine="));
+        p.push(rt.hs_tasks[idx].result_machine[0]);
+        p.push(ml_s(" key="));
+        p.push(h_hex(rt.hs_tasks[idx].result_key[0]));
+        return h_join(p);
+    };
+    if rt.hs_tasks[idx].err_code != 0 { return h_err(ml_hs_code_err(rt.hs_tasks[idx].err_code)); };
+    return h_err(MlErr::Refused);
+}
+
+fn h_accept_str_short(rt: &MlRt, idx: i64) -> Str {
+    if rt.hs_tasks[idx].done == 1 {
+        return ml_cat(ml_s("ok "), rt.hs_tasks[idx].result_machine[0]);
+    };
+    if rt.hs_tasks[idx].err_code != 0 { return h_err(ml_hs_code_err(rt.hs_tasks[idx].err_code)); };
+    return h_err(MlErr::Refused);
+}
+
+fn h_dial_str_short(rt: &MlRt, idx: i64) -> Str {
+    if rt.hs_tasks[idx].done == 1 {
+        return ml_cat(ml_s("ok "), rt.hs_tasks[idx].result_machine[0]);
+    };
+    if rt.hs_tasks[idx].err_code != 0 { return h_err(ml_hs_code_err(rt.hs_tasks[idx].err_code)); };
+    return h_err(MlErr::Refused);
+}
+
+fn h_auth_str(rt: &MlRt, idx: i64) -> Str {
+    let out: Str = ml_s("");
+    let i: i64 = 0;
+    while i < len(rt.hs_tasks[idx].auth_calls) as i64 {
+        if i > 0 { out = ml_cat(out, ml_s(";")); };
+        out = ml_cat(out, rt.hs_tasks[idx].auth_calls[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_run_handshake(secret: Option<Str>, home: Str, auth_mode: i64, auth_machine: Str, interval: i64, dial_identity: &MlIdentity) -> HRun {
+    let rt: MlRt = ml_rt_new();
+    let pair: Vec<i64> = ml_carrier_pair(&rt);
+    let qa: i64 = pair[0];
+    let qb: i64 = pair[1];
+    let home_id: MlIdentity = h_identity(81);
+    let a_idx: i64 = ml_hs_spawn_accept(&rt, qb, &home_id, auth_mode, auth_machine, 0 - 1, Some(h_fixed_pair(53)), Some(h_fixed_pair(54)), interval);
+    let d_idx: i64 = ml_hs_spawn_dial(&rt, qa, home, dial_identity, secret, Some(h_fixed_pair(51)), Some(h_fixed_pair(52)), interval);
+    h_drive_both(&rt, qa, qb, a_idx, d_idx);
+    return HRun {
+        dial: h_dial_str(&rt, d_idx),
+        accept: h_accept_str(&rt, a_idx),
+        auth: h_auth_str(&rt, a_idx),
+        wire_dial: h_sent_hex(&rt, qa),
+        wire_accept: h_sent_hex(&rt, qb),
+    };
+}
+
+fn h_e1() {
+    let worker: MlIdentity = h_identity(82);
+    let home_id: MlIdentity = h_identity(81);
+    let r: HRun = h_run_handshake(None, home_id.public_key, 0, ml_s("gpu"), 0 - 1, &worker);
+    h_line(ml_cat(ml_s("E1.dial "), r.dial));
+    h_line(ml_cat(ml_s("E1.accept "), r.accept));
+    h_line(ml_cat(ml_s("E1.auth "), r.auth));
+    h_line(ml_cat(ml_s("E1.wire_dial "), r.wire_dial));
+    h_line(ml_cat(ml_s("E1.wire_accept "), r.wire_accept));
+}
+
+fn h_e1_frames() {
+    let rt: MlRt = ml_rt_new();
+    let pair: Vec<i64> = ml_carrier_pair(&rt);
+    let qa: i64 = pair[0];
+    let qb: i64 = pair[1];
+    let home_id: MlIdentity = h_identity(81);
+    let worker: MlIdentity = h_identity(82);
+    let a_idx: i64 = ml_hs_spawn_accept(&rt, qb, &home_id, 0, ml_s("gpu"), 0 - 1, Some(h_fixed_pair(53)), Some(h_fixed_pair(54)), 0 - 1);
+    let d_idx: i64 = ml_hs_spawn_dial(&rt, qa, home_id.public_key, &worker, None, Some(h_fixed_pair(51)), Some(h_fixed_pair(52)), 0 - 1);
+    h_drive_both(&rt, qa, qb, a_idx, d_idx);
+    if rt.hs_tasks[a_idx].done == 1 && rt.hs_tasks[d_idx].done == 1 {
+        match ml_write_frames(&rt, qa, &rt.hs_tasks[d_idx].ciphers, ml_s("after-handshake")) { Ok(_) => {}, Err(_) => {} }
+        h_line(ml_cat(ml_s("E1.frames "), h_outcome_str(ml_read_frames(&rt, qb, &rt.hs_tasks[a_idx].ciphers))));
+        match ml_write_frames(&rt, qb, &rt.hs_tasks[a_idx].ciphers, ml_s("reply-frames")) { Ok(_) => {}, Err(_) => {} }
+        h_line(ml_cat(ml_s("E1.frames_back "), h_outcome_str(ml_read_frames(&rt, qa, &rt.hs_tasks[d_idx].ciphers))));
+    } else {
+        h_line(ml_s("E1.frames missing"));
+    };
+}
+
+fn h_e2_e3() {
+    let worker: MlIdentity = h_identity(82);
+    let home_id: MlIdentity = h_identity(81);
+    let secret: Str = h_pattern(32, 84);
+    let r: HRun = h_run_handshake(Some(secret), home_id.public_key, 0, ml_s("gpu"), 0 - 1, &worker);
+    h_line(ml_cat(ml_s("E2.dial "), r.dial));
+    h_line(ml_cat(ml_s("E2.accept "), r.accept));
+    h_line(ml_cat(ml_s("E2.auth "), r.auth));
+    let r3: HRun = h_run_handshake(None, home_id.public_key, 1, ml_s("gpu"), 0 - 1, &worker);
+    h_line(ml_cat(ml_s("E3.dial "), r3.dial));
+    h_line(ml_cat(ml_s("E3.accept "), r3.accept));
+    h_line(ml_cat(ml_s("E3.auth "), r3.auth));
+}
+
+fn h_e4() {
+    let rt: MlRt = ml_rt_new();
+    let pair: Vec<i64> = ml_carrier_pair(&rt);
+    let qa: i64 = pair[0];
+    let qb: i64 = pair[1];
+    let home_id: MlIdentity = h_identity(81);
+    let worker: MlIdentity = h_identity(82);
+    let other: MlIdentity = h_identity(83);
+    let a_idx: i64 = ml_hs_spawn_accept(&rt, qb, &home_id, 0, ml_s("gpu"), 0 - 1, Some(h_fixed_pair(53)), Some(h_fixed_pair(54)), 0 - 1);
+    let d_idx: i64 = ml_hs_spawn_dial(&rt, qa, other.public_key, &worker, None, Some(h_fixed_pair(51)), Some(h_fixed_pair(52)), 0 - 1);
+    let guard: i64 = 0;
+    while guard < 100000 && !h_task_done(&rt, d_idx) {
+        if !ml_pump(&rt) { guard = 100000; } else { guard = guard + 1; };
+    }
+    let d: Str = h_dial_str_short(&rt, d_idx);
+    match ml_carrier_send(&rt, qa, h_repeat(0, 193)) { Ok(_) => {}, Err(_) => {} }
+    h_drive_both(&rt, qa, qb, a_idx, d_idx);
+    h_line(ml_cat(ml_s("E4.dial "), d));
+    h_line(ml_cat(ml_s("E4.accept "), h_accept_str_short(&rt, a_idx)));
+}
+
+fn h_e5_e6() {
+    let worker: MlIdentity = h_identity(82);
+    let home_id: MlIdentity = h_identity(81);
+    let r: HRun = h_run_handshake(None, h_repeat(97, 31), 0, ml_s("gpu"), 0 - 1, &worker);
+    h_line(ml_cat(ml_s("E5.dial_badhome "), r.dial));
+    h_line(ml_cat(ml_s("E5.accept_badhome "), r.accept));
+    h_line(ml_cat(ml_s("E5.wire_badhome "), r.wire_dial));
+    let r2: HRun = h_run_handshake(Some(h_repeat(97, 31)), home_id.public_key, 0, ml_s("gpu"), 0 - 1, &worker);
+    h_line(ml_cat(ml_s("E5.dial_badsecret "), r2.dial));
+    h_line(ml_cat(ml_s("E5.accept_badsecret "), r2.accept));
+    h_line(ml_cat(ml_s("E5.wire_badsecret "), r2.wire_dial));
+    let r3: HRun = h_run_handshake(None, home_id.public_key, 0, ml_s("BAD NAME!"), 0 - 1, &worker);
+    h_line(ml_cat(ml_s("E6.dial "), r3.dial));
+    h_line(ml_cat(ml_s("E6.accept "), r3.accept));
+    let r4: HRun = h_run_handshake(None, home_id.public_key, 0, ml_s(""), 0 - 1, &worker);
+    h_line(ml_cat(ml_s("E6.dial_empty "), r4.dial));
+    h_line(ml_cat(ml_s("E6.accept_empty "), r4.accept));
+}
+
+fn h_e7() {
+    let rt: MlRt = ml_rt_new();
+    let pair: Vec<i64> = ml_carrier_pair(&rt);
+    let qa: i64 = pair[0];
+    let qb: i64 = pair[1];
+    let home_id: MlIdentity = h_identity(81);
+    let worker: MlIdentity = h_identity(82);
+    let a_idx: i64 = ml_hs_spawn_accept(&rt, qb, &home_id, 0, ml_s("gpu"), 0 - 1, Some(h_fixed_pair(53)), Some(h_fixed_pair(54)), 1);
+    let d_idx: i64 = ml_hs_spawn_dial(&rt, qa, home_id.public_key, &worker, None, Some(h_fixed_pair(51)), Some(h_fixed_pair(52)), 1);
+    h_drive_both(&rt, qa, qb, a_idx, d_idx);
+    if rt.hs_tasks[a_idx].done == 1 && rt.hs_tasks[d_idx].done == 1 {
+        match ml_write_frames(&rt, qa, &rt.hs_tasks[d_idx].ciphers, ml_s("r1")) { Ok(_) => {}, Err(_) => {} }
+        match ml_write_frames(&rt, qa, &rt.hs_tasks[d_idx].ciphers, ml_s("r2")) { Ok(_) => {}, Err(_) => {} }
+        h_line(ml_cat(ml_s("E7.frames1 "), h_outcome_str(ml_read_frames(&rt, qb, &rt.hs_tasks[a_idx].ciphers))));
+        h_line(ml_cat(ml_s("E7.frames2 "), h_outcome_str(ml_read_frames(&rt, qb, &rt.hs_tasks[a_idx].ciphers))));
+    } else {
+        h_line(ml_s("E7.frames missing"));
+    };
+}
+
+fn h_sign_with(identity: &MlIdentity, hash: Str) -> Str {
+    let msg: Str = ml_cat3(ml_machine_label(), h_fixed_pair(51).public_key, hash);
+    return match ml_identity_sign(identity, msg) {
+        Some(s) => { s },
+        None => { ml_s("") }
+    };
+}
+
+fn h_manual_dial(name: string, kind: i64) {
+    let rt: MlRt = ml_rt_new();
+    let pair: Vec<i64> = ml_carrier_pair(&rt);
+    let qa: i64 = pair[0];
+    let qb: i64 = pair[1];
+    let home_id: MlIdentity = h_identity(81);
+    let worker: MlIdentity = h_identity(82);
+    let other: MlIdentity = h_identity(83);
+    let a_idx: i64 = ml_hs_spawn_accept(&rt, qb, &home_id, 0, ml_s("gpu"), 0 - 1, Some(h_fixed_pair(53)), Some(h_fixed_pair(54)), 0 - 1);
+    let hs: MlHandshake = h_create(&rt, true, h_fixed_pair(51), Some(h_fixed_pair(52)));
+    let msg1: Str = h_write_ok(&hs, ml_s(""));
+    match ml_carrier_send(&rt, qa, msg1) { Ok(_) => {}, Err(_) => {} }
+    let guard: i64 = 0;
+    while guard < 100000 && ml_carrier_inbox_len(&rt, qa) <= 0 {
+        if !ml_pump(&rt) { guard = 100000; } else { guard = guard + 1; };
+    }
+    let msg2: Str = match ml_carrier_pop(&rt, qa) {
+        Some(m) => { m },
+        None => { ml_s("") }
+    };
+    match ml_noise_read(&hs, msg2) { Ok(_) => {}, Err(_) => {} }
+    let hash: Str = match ml_noise_hash(&hs) {
+        Some(h) => { h },
+        None => { ml_s("") }
+    };
+    if kind == 4 {
+        match ml_carrier_send(&rt, qa, h_repeat(0, 192)) { Ok(_) => {}, Err(_) => {} }
+    } else {
+        let payload: Str = ml_s("");
+        if kind == 0 {
+            payload = ml_cat4(worker.public_key, h_sign_with(&worker, hash), h_repeat(2, 1), h_repeat(0, 32));
+        } else if kind == 1 {
+            payload = ml_cat4(worker.public_key, h_sign_with(&worker, hash), h_repeat(0, 1), h_pattern(32, 85));
+        } else if kind == 2 {
+            payload = ml_cat4(worker.public_key, h_sign_with(&other, hash), h_repeat(0, 1), h_repeat(0, 32));
+        } else {
+            payload = ml_s("short");
+        };
+        match ml_noise_write(&hs, payload) {
+            Ok(m) => {
+                match ml_carrier_send(&rt, qa, m) { Ok(_) => {}, Err(_) => {} }
+            },
+            Err(_) => {}
+        }
+    };
+    let closed: bool = false;
+    let guard2: i64 = 0;
+    while guard2 < 100000 && !h_task_done(&rt, a_idx) {
+        if !ml_pump(&rt) {
+            if !closed {
+                ml_carrier_set_closed(&rt, qb);
+                closed = true;
+            } else {
+                guard2 = 100000;
+            };
+        } else {
+            guard2 = guard2 + 1;
+        };
+    }
+    let p: Vec<Str> = Vec::new();
+    p.push(ml_s("E8."));
+    p.push(ml_s(name));
+    p.push(ml_s(" "));
+    p.push(h_accept_str_short(&rt, a_idx));
+    h_line(h_join(p));
+}
+
+fn h_e8() {
+    h_manual_dial("flag2", 0);
+    h_manual_dial("flag0_secret", 1);
+    h_manual_dial("badsig", 2);
+    h_manual_dial("short_payload", 3);
+    h_manual_dial("short_msg3", 4);
+    let rt: MlRt = ml_rt_new();
+    let pair: Vec<i64> = ml_carrier_pair(&rt);
+    let qa: i64 = pair[0];
+    let qb: i64 = pair[1];
+    let home_id: MlIdentity = h_identity(81);
+    let a_idx: i64 = ml_hs_spawn_accept(&rt, qb, &home_id, 0, ml_s("gpu"), 0 - 1, Some(h_fixed_pair(53)), Some(h_fixed_pair(54)), 0 - 1);
+    match ml_carrier_send(&rt, qa, h_repeat(97, 31)) { Ok(_) => {}, Err(_) => {} }
+    let guard: i64 = 0;
+    while guard < 100000 && !h_task_done(&rt, a_idx) {
+        if !ml_pump(&rt) { guard = 100000; } else { guard = guard + 1; };
+    }
+    h_line(ml_cat(ml_s("E8.short_msg1 "), h_accept_str_short(&rt, a_idx)));
+    let rt2: MlRt = ml_rt_new();
+    let pair2: Vec<i64> = ml_carrier_pair(&rt2);
+    let qa2: i64 = pair2[0];
+    let qb2: i64 = pair2[1];
+    let a2_idx: i64 = ml_hs_spawn_accept(&rt2, qb2, &home_id, 0, ml_s("gpu"), 0 - 1, Some(h_fixed_pair(53)), Some(h_fixed_pair(54)), 0 - 1);
+    match ml_carrier_send(&rt2, qa2, h_repeat(0, 32)) { Ok(_) => {}, Err(_) => {} }
+    let guard2: i64 = 0;
+    while guard2 < 100000 && !h_task_done(&rt2, a2_idx) {
+        if !ml_pump(&rt2) { guard2 = 100000; } else { guard2 = guard2 + 1; };
+    }
+    h_line(ml_cat(ml_s("E8.zero_msg1 "), h_accept_str_short(&rt2, a2_idx)));
+}
+
+// ================= F: names, hello, uuid, int_field =================
+
+fn h_f1() {
+    let names: Vec<Str> = Vec::new();
+    names.push(ml_s("gpu")); names.push(ml_s("g")); names.push(ml_s(""));
+    names.push(ml_s("local")); names.push(ml_s("local1")); names.push(ml_s("GPU"));
+    names.push(ml_s("1gpu")); names.push(ml_s("-gpu")); names.push(ml_s("gpu-"));
+    names.push(ml_s("gpu-box-1")); names.push(ml_s("gpu_box")); names.push(ml_s("gpu box"));
+    names.push(h_repeat(97, 63)); names.push(h_repeat(97, 64));
+    names.push(ml_s("a0")); names.push(ml_s("z9-")); names.push(ml_s("gpu."));
+    names.push(ml_cat3(ml_s("g"), h_unhex("c3a9"), ml_s("pu")));
+    let i: i64 = 0;
+    while i < len(names) as i64 {
+        let p: Vec<Str> = Vec::new();
+        p.push(h_kvi("F1.valid ", i));
+        p.push(ml_s(" "));
+        p.push(h_b(ml_valid_machine_name(names[i])));
+        p.push(ml_s(" welcome="));
+        p.push(h_esc(ml_welcome_name(names[i])));
+        h_line(h_join(p));
+        i = i + 1;
+    }
+    let welcomes: Vec<Str> = Vec::new();
+    welcomes.push(ml_s("BAD NAME!")); welcomes.push(ml_s("")); welcomes.push(ml_s("!!!"));
+    welcomes.push(ml_s("123")); welcomes.push(ml_s("-x")); welcomes.push(ml_s("Local"));
+    welcomes.push(ml_s("local")); welcomes.push(h_repeat(65, 100));
+    welcomes.push(ml_s("a b c")); welcomes.push(h_unhex("c3a9c3a9"));
+    welcomes.push(ml_s("ok-name")); welcomes.push(ml_s("9lives")); welcomes.push(ml_s("x"));
+    let j: i64 = 0;
+    while j < len(welcomes) as i64 {
+        let p: Vec<Str> = Vec::new();
+        p.push(h_kvi("F1.welcome ", j));
+        p.push(ml_s(" "));
+        p.push(h_esc(ml_welcome_name(welcomes[j])));
+        h_line(h_join(p));
+        j = j + 1;
+    }
+}
+
+fn h_uuid_shape(u: Str) -> bool {
+    if ml_len(u) != 36 { return false; };
+    if ml_byte(u, 8) != 45 || ml_byte(u, 13) != 45 || ml_byte(u, 18) != 45 || ml_byte(u, 23) != 45 {
+        return false;
+    };
+    if ml_byte(u, 14) != 52 { return false; };
+    let b19: i64 = ml_byte(u, 19);
+    return b19 == 56 || b19 == 57 || b19 == 97 || b19 == 98;
+}
+
+fn h_f2(rt: &MlRt, c: &HCanon) {
+    let u: Str = ml_uuid(rt);
+    let p: Vec<Str> = Vec::new();
+    p.push(ml_s("F2.uuid "));
+    p.push(h_cuuid(c, u));
+    p.push(ml_s(" shape="));
+    p.push(h_b(h_uuid_shape(u)));
+    h_line(h_join(p));
+    h_line(ml_cat(ml_s("F2.uuid2 "), h_cuuid(c, ml_uuid(rt))));
+}
+
+fn h_f3() {
+    let caps2: Vec<Str> = Vec::new();
+    caps2.push(ml_s("mux")); caps2.push(ml_s("bulk"));
+    let j1: JsonT = ml_hello_json(4, ml_s("linux"), ml_s("x64"), ml_s("/home/u"), Some(ml_s("/bin/sh")), ml_s("inst-1"), Some(ml_s("0.2.0")), caps2);
+    h_line(ml_cat(ml_s("F3.hello_full "), h_esc(ml_json_to_string(&j1))));
+    let caps0: Vec<Str> = Vec::new();
+    let j2: JsonT = ml_hello_json(4, ml_s("linux"), ml_s("x64"), ml_s("/home/u"), None, ml_s("inst-1"), None, caps0);
+    h_line(ml_cat(ml_s("F3.hello_min "), h_esc(ml_json_to_string(&j2))));
+    let caps1: Vec<Str> = Vec::new();
+    caps1.push(ml_s("mux"));
+    let j3: JsonT = ml_hello_json(4, ml_s("linux"), ml_s("x64"), ml_s("/home/u"), None, ml_s("inst-1"), None, caps1);
+    h_line(ml_cat(ml_s("F3.hello_caps "), h_esc(ml_json_to_string(&j3))));
+}
+
+fn h_show_hello(name: string, bytes: Str) {
+    let name_str: Str = ml_s(format("{}", name));
+    match ml_parse_hello(bytes) {
+        Ok(h) => {
+            let shell_s: Str = match h.shell { Some(s) => { s }, None => { ml_s("-") } };
+            let version_s: Str = match h.version { Some(s) => { s }, None => { ml_s("-") } };
+            let caps: Str = ml_s("");
+            let i: i64 = 0;
+            while i < len(h.capabilities) as i64 {
+                if i > 0 { caps = ml_cat(caps, ml_s(",")); };
+                caps = ml_cat(caps, h.capabilities[i]);
+                i = i + 1;
+            }
+            let p: Vec<Str> = Vec::new();
+            p.push(ml_s("F4."));
+            p.push(name_str);
+            p.push(h_kvi(" ok protocol=", h.protocol));
+            p.push(ml_s(" os=")); p.push(h.os);
+            p.push(ml_s(" arch=")); p.push(h.arch);
+            p.push(ml_s(" home=")); p.push(h.home);
+            p.push(ml_s(" shell=")); p.push(shell_s);
+            p.push(ml_s(" instance=")); p.push(h.instance);
+            p.push(ml_s(" version=")); p.push(version_s);
+            p.push(ml_s(" caps=")); p.push(caps);
+            h_line(h_join(p));
+        },
+        Err(r) => {
+            match r {
+                MlRefusal::ProtocolMismatch(worker, server) => {
+                    let p: Vec<Str> = Vec::new();
+                    p.push(ml_s("F4."));
+                    p.push(ml_s(format("{}", name)));
+                    p.push(h_kvi(" mismatch worker=", worker));
+                    p.push(h_kvi(" server=", server));
+                    h_line(h_join(p));
+                },
+                MlRefusal::ProtocolError => {
+                    h_line(ml_cat3(ml_s("F4."), ml_s(name), ml_s(" error")));
+                }
+            }
+        }
+    }
+}
+
+fn h_hello_fields_head(f: &Vec<JsonTField>) {
+    f.push(ml_jfield(ml_s("type"), h_jstr("hello")));
+    f.push(ml_jfield(ml_s("protocol"), h_jnum("4")));
+    f.push(ml_jfield(ml_s("os"), h_jstr("linux")));
+    f.push(ml_jfield(ml_s("arch"), h_jstr("x64")));
+}
+
+fn h_hello_fields_tail(f: &Vec<JsonTField>) {
+    f.push(ml_jfield(ml_s("home"), h_jstr("/home/u")));
+    f.push(ml_jfield(ml_s("instance"), h_jstr("inst-1")));
+    let procs: Vec<JsonT> = Vec::new();
+    f.push(ml_jfield(ml_s("processes"), JsonT::JArray(procs)));
+}
+
+fn h_hello_base() -> Vec<JsonTField> {
+    let f: Vec<JsonTField> = Vec::new();
+    h_hello_fields_head(&f);
+    h_hello_fields_tail(&f);
+    return f;
+}
+
+fn h_hello_obj(fields: Vec<JsonTField>) -> Str {
+    let obj: JsonT = JsonT::JObject(fields);
+    return ml_json_to_string(&obj);
+}
+
+fn h_f4a(base: &Vec<JsonTField>) {
+    h_show_hello("base", h_hello_obj(h_fields_clone(&base)));
+    h_show_hello("p3", h_hello_obj(h_fields_replace(&base, ml_s("protocol"), h_jnum("3"))));
+    h_show_hello("p2", h_hello_obj(h_fields_replace(&base, ml_s("protocol"), h_jnum("2"))));
+    h_show_hello("p5", h_hello_obj(h_fields_replace(&base, ml_s("protocol"), h_jnum("5"))));
+    h_show_hello("pstr", h_hello_obj(h_fields_replace(&base, ml_s("protocol"), h_jstr("3"))));
+    h_show_hello("pfrac", h_hello_obj(h_fields_replace(&base, ml_s("protocol"), h_jnum("3.5"))));
+    h_show_hello("pe1", h_hello_obj(h_fields_replace(&base, ml_s("protocol"), h_jnum("1e1"))));
+    h_show_hello("pneg", h_hello_obj(h_fields_replace(&base, ml_s("protocol"), h_jnum("-1"))));
+    h_show_hello("badtype", h_hello_obj(h_fields_replace(&base, ml_s("type"), h_jstr("bye"))));
+    h_show_hello("notype", h_hello_obj(h_fields_drop(&base, ml_s("type"))));
+}
+
+fn h_f4b1(base: &Vec<JsonTField>) {
+    h_show_hello("noos", h_hello_obj(h_fields_drop(&base, ml_s("os"))));
+    h_show_hello("noprocesses", h_hello_obj(h_fields_drop(&base, ml_s("processes"))));
+    let empty_obj: Vec<JsonTField> = Vec::new();
+    h_show_hello("procobj", h_hello_obj(h_fields_replace(&base, ml_s("processes"), JsonT::JObject(empty_obj))));
+}
+
+fn h_full_caps() -> Vec<JsonT> {
+    let caps: Vec<JsonT> = Vec::new();
+    caps.push(h_jstr("mux")); caps.push(h_jnum("3")); caps.push(h_jstr("bulk")); caps.push(JsonT::JNull);
+    return caps;
+}
+
+fn h_full_fields(base: &Vec<JsonTField>) -> Vec<JsonTField> {
+    let full: Vec<JsonTField> = h_fields_clone(base);
+    full.push(ml_jfield(ml_s("shell"), h_jstr("/bin/bash")));
+    full.push(ml_jfield(ml_s("version"), h_jstr("0.2.0")));
+    full.push(ml_jfield(ml_s("capabilities"), JsonT::JArray(h_full_caps())));
+    return full;
+}
+
+fn h_f4_full(base: &Vec<JsonTField>) {
+    h_show_hello("full", h_hello_obj(h_full_fields(base)));
+}
+
+fn h_f4b2(base: &Vec<JsonTField>) {
+    h_show_hello("caps_notarray", h_hello_obj(h_fields_push(&base, ml_s("capabilities"), h_jstr("mux"))));
+    h_show_hello("shell_num", h_hello_obj(h_fields_push(&base, ml_s("shell"), h_jnum("3"))));
+    h_show_hello("badjson", ml_s("{oops"));
+    h_show_hello("array", ml_s("[]"));
+    h_show_hello("empty", ml_s(""));
+    h_show_hello("home_rel", h_hello_obj(h_fields_replace(&base, ml_s("home"), h_jstr("home/u"))));
+    h_show_hello("home_win", h_hello_obj(h_fields_replace(&base, ml_s("home"), h_jstr("C:\\Users\\u"))));
+    h_show_hello("home_unc", h_hello_obj(h_fields_replace(&base, ml_s("home"), h_jstr("\\\\server\\share"))));
+
+
+}
+
+fn h_f4b(base: &Vec<JsonTField>) {
+    h_f4b1(base);
+    h_f4_full(base);
+    h_f4b2(base);
+}
+fn h_f4() {
+    let base: Vec<JsonTField> = h_hello_base();
+    h_f4a(&base);
+    h_f4b(&base);
+}
+fn h_f5() {
+    let homes: Vec<Str> = Vec::new();
+    homes.push(ml_s("/")); homes.push(ml_s("/home/u")); homes.push(ml_s(""));
+    homes.push(ml_s("C:\\")); homes.push(ml_s("C:/")); homes.push(ml_s("c:\\x"));
+    homes.push(ml_s("C:")); homes.push(ml_s("1:\\")); homes.push(ml_s("\\\\srv"));
+    homes.push(ml_s("\\x")); homes.push(ml_s("Z:/")); homes.push(ml_s("ab:\\"));
+    homes.push(ml_s("C:x\\")); homes.push(ml_s("C\\")); homes.push(ml_s("//double"));
+    let i: i64 = 0;
+    while i < len(homes) as i64 {
+        let p: Vec<Str> = Vec::new();
+        p.push(h_kvi("F5.home ", i));
+        p.push(ml_s(" "));
+        p.push(h_b(ml_valid_hello_home(homes[i])));
+        h_line(h_join(p));
+        i = i + 1;
+    }
+}
+
+fn h_f6(c: &HCanon) {
+    let rj1: JsonT = ml_refusal_json(MlRefusal::ProtocolMismatch(2, 4));
+    h_line(ml_cat(ml_s("F6.refusal_mismatch "), h_jshow_c(c, &rj1)));
+    let rj2: JsonT = ml_refusal_json(MlRefusal::ProtocolError);
+    h_line(ml_cat(ml_s("F6.refusal_error "), h_jshow_c(c, &rj2)));
+    h_line(ml_cat(ml_s("F6.describe_low "), h_esc(ml_describe_refusal(MlRefusal::ProtocolMismatch(2, 4)))));
+    h_line(ml_cat(ml_s("F6.describe_high "), h_esc(ml_describe_refusal(MlRefusal::ProtocolMismatch(5, 4)))));
+    h_line(ml_cat(ml_s("F6.describe_eq "), h_esc(ml_describe_refusal(MlRefusal::ProtocolMismatch(4, 4)))));
+    h_line(ml_cat(ml_s("F6.describe_error "), h_esc(ml_describe_refusal(MlRefusal::ProtocolError))));
+}
+
+fn h_int_case(name: string, value: JsonT) {
+    let f: Vec<JsonTField> = Vec::new();
+    f.push(ml_jfield(ml_s("x"), value));
+    let obj: JsonT = JsonT::JObject(f);
+    let p: Vec<Str> = Vec::new();
+    p.push(ml_s("F7.int "));
+    p.push(ml_s(name));
+    p.push(ml_s(" "));
+    p.push(h_oi(ml_int_field(&obj, ml_s("x"))));
+    h_line(h_join(p));
+}
+
+fn h_f7() {
+    h_int_case("n", h_jnum("42"));
+    h_int_case("neg", h_jnum("-7"));
+    h_int_case("frac", h_jnum("2.5"));
+    h_int_case("e3", h_jnum("1e3"));
+    h_int_case("neg0", h_jnum("-0"));
+    h_int_case("big", h_jnum("9007199254740991"));
+    h_int_case("toobig", h_jnum("9007199254740992"));
+    h_int_case("str", h_jstr("42"));
+    h_int_case("bool", JsonT::JBool(true));
+    h_int_case("null", JsonT::JNull);
+    let arr: Vec<JsonT> = Vec::new();
+    h_int_case("arr", JsonT::JArray(arr));
+    let ef: Vec<JsonTField> = Vec::new();
+    let obj: JsonT = JsonT::JObject(ef);
+    h_line(ml_cat(ml_s("F7.int_missing "), h_oi(ml_int_field(&obj, ml_s("x")))));
+}
+
 fn main() {
     let rt: MlRt = ml_rt_new();
+    let canon: HCanon = h_canon_new();
     h_a1();
     h_a2();
     h_a3();
@@ -942,4 +2567,32 @@ fn main() {
     h_a10();
     h_a11();
     h_a12(&rt);
+    h_b1(&canon);
+    h_b2(&canon);
+    h_b2_variants(&canon);
+    h_b3();
+    h_c1();
+    h_c1_nonces();
+    h_c2();
+    h_c3();
+    h_c4(&rt);
+    h_c5(&rt);
+    h_d1();
+    h_d2();
+    h_d3();
+    h_d4();
+    h_e1();
+    h_e1_frames();
+    h_e2_e3();
+    h_e4();
+    h_e5_e6();
+    h_e7();
+    h_e8();
+    h_f1();
+    h_f2(&rt, &canon);
+    h_f3();
+    h_f4();
+    h_f5();
+    h_f6(&canon);
+    h_f7();
 }

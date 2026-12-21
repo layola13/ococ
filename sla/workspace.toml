@@ -186,4 +186,5 @@ members = [
     "tui_screens",
     "provider_anthropic",
     "provider_google_inter",
+    "machine_link",
 ]

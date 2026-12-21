@@ -76,6 +76,10 @@ step "build-asm --object"
 timeout 300 "$SA" build-asm "$WORK/unit.sa" --object -o "$WORK/unit.s" 2> "$EVIDENCE/machine_link_build.err" \
   || { echo "BUILD FAILED"; tail -8 "$EVIDENCE/machine_link_build.err"; exit 1; }
 sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2000000000/' "$WORK/unit.s"
+# unit.s inlines the heap bound as a literal cmp at every allocation
+# site; the .equ sed alone is a no-op for the bound (mcp_wiring root
+# cause, run5 heap-exhausted at 256MiB). Rewrite the literal too.
+sed -i 's/cmp rdx, 268435456/cmp rdx, 2000000000/g' "$WORK/unit.s"
 as -o "$WORK/unit.o" "$WORK/unit.s" && ld -o "$WORK/unit.bin" "$WORK/unit.o" "$EVIDENCE/runtime_${rkey}.o" \
   || { echo "LINK FAILED"; exit 1; }
 step "native run"
@@ -97,6 +101,7 @@ step "whole-program leg"
 whole_note=""
 if timeout 300 "$SA" build-asm "$WORK/unit.sa" -o "$WORK/unit_whole.s" 2> "$EVIDENCE/machine_link_whole_build.err"; then
   sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2000000000/' "$WORK/unit_whole.s"
+  sed -i 's/cmp rdx, 268435456/cmp rdx, 2000000000/g' "$WORK/unit_whole.s"
   if as -o "$WORK/unit_whole.o" "$WORK/unit_whole.s" 2>> "$EVIDENCE/machine_link_whole_build.err" \
      && ld -o "$WORK/unit_whole.bin" "$WORK/unit_whole.o" 2>> "$EVIDENCE/machine_link_whole_build.err"; then
     if (ulimit -s unlimited; timeout 600 "$WORK/unit_whole.bin" > "$EVIDENCE/machine_link_whole.txt" 2> "$EVIDENCE/machine_link_whole_run.err"); then
