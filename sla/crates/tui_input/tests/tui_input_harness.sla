@@ -5,6 +5,25 @@
 // process, temp file) are scripted into TiEditorHost.
 @import "../src/tui_input.sla"
 
+fn h_push_optstr(v: &Vec<Option<Str>>, x: Option<Str>) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_cp(v: &Vec<TiCp>, x: TiCp) { v.push(x); }
+fn h_push_filechip(v: &Vec<TiFileChip>, x: TiFileChip) { v.push(x); }
+fn h_push_fzkeyout(v: &Vec<TiFzKeyOut>, x: TiFzKeyOut) { v.push(x); }
+fn h_push_fzkeys(v: &Vec<TiFzKeys>, x: TiFzKeys) { v.push(x); }
+fn h_push_fzword(v: &Vec<TiFzWord>, x: TiFzWord) { v.push(x); }
+fn h_push_historyentry(v: &Vec<TiHistoryEntry>, x: TiHistoryEntry) { v.push(x); }
+fn h_push_mention(v: &Vec<TiMention>, x: TiMention) { v.push(x); }
+fn h_push_option(v: &Vec<TiOption>, x: TiOption) { v.push(x); }
+fn h_push_pasted(v: &Vec<TiPasted>, x: TiPasted) { v.push(x); }
+fn h_push_posgrapheme(v: &Vec<TiPosGrapheme>, x: TiPosGrapheme) { v.push(x); }
+fn h_push_row(v: &Vec<TiRow>, x: TiRow) { v.push(x); }
+fn h_push_snapshot(v: &Vec<TiSnapshot>, x: TiSnapshot) { v.push(x); }
+fn h_push_bool(v: &Vec<bool>, x: bool) { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn h_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
 fn h_s(s: string) -> Str { return str_from_string(s); }
 
 fn h_esc(s: Str) -> Str {
@@ -13,17 +32,17 @@ fn h_esc(s: Str) -> Str {
     let i: i64 = 0;
     while i < ti_len(s) {
         let c: i64 = ti_byte(s, i);
-        if c == 34 { out.push(92 as u8); out.push(34 as u8); }
-        else if c == 92 { out.push(92 as u8); out.push(92 as u8); }
-        else if c == 10 { out.push(92 as u8); out.push(110 as u8); }
-        else if c == 13 { out.push(92 as u8); out.push(114 as u8); }
-        else if c == 9 { out.push(92 as u8); out.push(116 as u8); }
-        else if c >= 32 && c <= 126 { out.push(c as u8); }
+        if c == 34 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 34 as u8); }
+        else if c == 92 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 92 as u8); }
+        else if c == 10 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 110 as u8); }
+        else if c == 13 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 114 as u8); }
+        else if c == 9 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 116 as u8); }
+        else if c >= 32 && c <= 126 { h_push_u8(&out, c as u8); }
         else {
-            out.push(92 as u8);
-            out.push(120 as u8);
-            out.push(ti_byte(digits, c >> 4) as u8);
-            out.push(ti_byte(digits, c & 15) as u8);
+            h_push_u8(&out, 92 as u8);
+            h_push_u8(&out, 120 as u8);
+            h_push_u8(&out, ti_byte(digits, c >> 4) as u8);
+            h_push_u8(&out, ti_byte(digits, c & 15) as u8);
         };
         i = i + 1;
     }
@@ -65,13 +84,13 @@ fn h_u64_str(v: u64) -> Str {
     let digits: Vec<u8> = Vec::new();
     let n: u64 = v;
     while n > 0 {
-        digits.push((48 + (n % 10)) as u8);
+        h_push_u8(&digits, (48 + (n % 10)) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        h_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -88,7 +107,7 @@ fn h_unhex(hex: string) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i + 1 < ti_len(s) {
-        out.push((h_hex_digit(ti_byte(s, i)) * 16
+        h_push_u8(&out, (h_hex_digit(ti_byte(s, i)) * 16
             + h_hex_digit(ti_byte(s, i + 1))) as u8);
         i = i + 2;
     }
@@ -335,69 +354,69 @@ fn h_no_aliases() -> Vec<Str> { return Vec::new(); }
 
 fn h_aliases1(a: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(h_s(a));
+    h_push_str(&v, h_s(a));
     return v;
 }
 
 fn h_aliases2(a: string, b: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(h_s(a));
-    v.push(h_s(b));
+    h_push_str(&v, h_s(a));
+    h_push_str(&v, h_s(b));
     return v;
 }
 
 fn h_candidates() -> TiCandidates {
     let files: Vec<TiOption> = Vec::new();
-    files.push(h_opt(ti_none_str(), false, h_no_aliases(), false, false,
+    h_push_option(&files, h_opt(ti_none_str(), false, h_no_aliases(), false, false,
         ti_none_str(), 0, h_s("src/main.ml"), h_s("src/main.ml")));
-    files.push(h_opt(ti_none_str(), false, h_no_aliases(), false, false,
+    h_push_option(&files, h_opt(ti_none_str(), false, h_no_aliases(), false, false,
         ti_none_str(), 0, h_s("src/util.ml"), h_s("src/util.ml")));
-    files.push(h_opt(ti_none_str(), true, h_no_aliases(), false, false,
+    h_push_option(&files, h_opt(ti_none_str(), true, h_no_aliases(), false, false,
         ti_none_str(), 0, h_s("src/"), h_s("src/")));
-    files.push(h_opt(ti_none_str(), false, h_no_aliases(), false, false,
+    h_push_option(&files, h_opt(ti_none_str(), false, h_no_aliases(), false, false,
         ti_none_str(), 0, h_s("README.md"), h_s("README.md")));
-    files.push(h_opt(ti_none_str(), false, h_no_aliases(), false, false,
+    h_push_option(&files, h_opt(ti_none_str(), false, h_no_aliases(), false, false,
         ti_none_str(), 0, h_s("docs/guide.md"), h_s("docs/guide.md")));
-    files.push(h_opt(ti_none_str(), false, h_no_aliases(), false, false,
+    h_push_option(&files, h_opt(ti_none_str(), false, h_no_aliases(), false, false,
         ti_none_str(), 3, h_s("libref/alpha.txt"), h_s("libref/alpha.txt")));
-    files.push(h_opt(ti_none_str(), false, h_no_aliases(), false, false,
+    h_push_option(&files, h_opt(ti_none_str(), false, h_no_aliases(), false, false,
         ti_none_str(), 3, h_s("libref/sub/beta.txt"),
         h_s("libref/sub/beta.txt")));
-    files.push(h_opt(ti_none_str(), false, h_no_aliases(), false, false,
+    h_push_option(&files, h_opt(ti_none_str(), false, h_no_aliases(), false, false,
         ti_none_str(), 3, h_s("libref/sub/gamma.md"),
         h_s("libref/sub/gamma.md")));
-    files.push(h_opt(ti_none_str(), true, h_no_aliases(), false, false,
+    h_push_option(&files, h_opt(ti_none_str(), true, h_no_aliases(), false, false,
         ti_none_str(), 3, h_s("libref/sub/"), h_s("libref/sub/")));
     let agents: Vec<TiOption> = Vec::new();
-    agents.push(h_opt(ti_none_str(), false, h_no_aliases(), false, false,
+    h_push_option(&agents, h_opt(ti_none_str(), false, h_no_aliases(), false, false,
         ti_none_str(), 1, h_s("@reviewer"), h_s("reviewer")));
-    agents.push(h_opt(ti_none_str(), false, h_no_aliases(), false, false,
+    h_push_option(&agents, h_opt(ti_none_str(), false, h_no_aliases(), false, false,
         ti_none_str(), 1, h_s("@builder"), h_s("builder")));
     let skills: Vec<TiOption> = Vec::new();
-    skills.push(h_opt(ti_none_str(), false, h_no_aliases(), false, false,
+    h_push_option(&skills, h_opt(ti_none_str(), false, h_no_aliases(), false, false,
         ti_none_str(), 2, h_s("@lint"), h_s("lint")));
-    skills.push(h_opt(ti_none_str(), false, h_no_aliases(), false, false,
+    h_push_option(&skills, h_opt(ti_none_str(), false, h_no_aliases(), false, false,
         ti_none_str(), 2, h_s("@test-runner"), h_s("test-runner")));
     let references: Vec<TiOption> = Vec::new();
-    references.push(h_opt(ti_none_str(), false, h_no_aliases(), false, false,
+    h_push_option(&references, h_opt(ti_none_str(), false, h_no_aliases(), false, false,
         ti_none_str(), 3, h_s("@libref"), h_s("libref")));
-    references.push(h_opt(ti_none_str(), false, h_no_aliases(), false, false,
+    h_push_option(&references, h_opt(ti_none_str(), false, h_no_aliases(), false, false,
         ti_none_str(), 3, h_s("@docsref"), h_s("docsref")));
     let commands: Vec<TiOption> = Vec::new();
-    commands.push(h_opt(Option::Some(h_s("Show help")), false, h_aliases1("h"),
+    h_push_option(&commands, h_opt(Option::Some(h_s("Show help")), false, h_aliases1("h"),
         false, false, ti_none_str(), 4, h_s("/help"), h_s("help")));
-    commands.push(h_opt(Option::Some(h_s("Open editor")), false,
+    h_push_option(&commands, h_opt(Option::Some(h_s("Open editor")), false,
         h_no_aliases(), false, false, ti_none_str(), 4, h_s("/editor"),
         h_s("editor")));
-    commands.push(h_opt(Option::Some(h_s("Run shell command")), false,
+    h_push_option(&commands, h_opt(Option::Some(h_s("Run shell command")), false,
         h_no_aliases(), false, true, ti_none_str(), 4, h_s("/shell"),
         h_s("shell")));
-    commands.push(h_opt(Option::Some(h_s("Queue a task")), false,
+    h_push_option(&commands, h_opt(Option::Some(h_s("Queue a task")), false,
         h_aliases1("q"), true, false, ti_none_str(), 4, h_s("/queue"),
         h_s("queue")));
-    commands.push(h_opt(ti_none_str(), false, h_no_aliases(), false, false,
+    h_push_option(&commands, h_opt(ti_none_str(), false, h_no_aliases(), false, false,
         Option::Some(h_s("plugin.zap")), 4, h_s("/zap"), h_s("zap")));
-    commands.push(h_opt(Option::Some(h_s("Clear the session")), false,
+    h_push_option(&commands, h_opt(Option::Some(h_s("Clear the session")), false,
         h_aliases2("cls", "c"), false, false, ti_none_str(), 4, h_s("/clear"),
         h_s("clear")));
     return TiCandidates {
@@ -483,10 +502,10 @@ fn h_sec_utf8() {
     h_sample("skin", h_unhex("f09f918df09f8fbd2e"));
     h_sample("mixed", h_unhex("61e4b8ad62cc81f09f9880"));
     let cps: Vec<i64> = Vec::new();
-    cps.push(9); cps.push(32); cps.push(10); cps.push(13); cps.push(4352);
-    cps.push(11904); cps.push(44032); cps.push(63744); cps.push(65072);
-    cps.push(65280); cps.push(131072); cps.push(97); cps.push(95);
-    cps.push(128); cps.push(45); cps.push(57);
+    h_push_i64(&cps, 9); h_push_i64(&cps, 32); h_push_i64(&cps, 10); h_push_i64(&cps, 13); h_push_i64(&cps, 4352);
+    h_push_i64(&cps, 11904); h_push_i64(&cps, 44032); h_push_i64(&cps, 63744); h_push_i64(&cps, 65072);
+    h_push_i64(&cps, 65280); h_push_i64(&cps, 131072); h_push_i64(&cps, 97); h_push_i64(&cps, 95);
+    h_push_i64(&cps, 128); h_push_i64(&cps, 45); h_push_i64(&cps, 57);
     let i: i64 = 0;
     while i < len(cps) {
         let cp: i64 = cps[i];
@@ -516,8 +535,8 @@ fn h_geo(name: string, width: i64, text: Str) {
         i = i + 1;
     }
     let cursors: Vec<i64> = Vec::new();
-    cursors.push(0); cursors.push(1); cursors.push(3);
-    cursors.push(ti_len(text) / 2); cursors.push(ti_len(text));
+    h_push_i64(&cursors, 0); h_push_i64(&cursors, 1); h_push_i64(&cursors, 3);
+    h_push_i64(&cursors, ti_len(text) / 2); h_push_i64(&cursors, ti_len(text));
     i = 0;
     while i < len(cursors) {
         let cursor: i64 = cursors[i];
@@ -561,14 +580,14 @@ fn h_sec_geo() {
 fn h_chip_state() -> TiState {
     let s: TiState = h_of_text(h_s("aa [Pasted ~3 lines] bb @file cc"));
     s.cursor = 3;
-    s.pasted.push(TiPasted {
+    h_push_pasted(&s.pasted, TiPasted {
         text: h_s("x\ny\nz"), label: h_s("[Pasted ~3 lines]"),
         start: 3, stop: 20,
     });
-    s.mentions.push(TiMention {
+    h_push_mention(&s.mentions, TiMention {
         kind: 0, name: h_s("file"), start: 24, stop: 29, text: h_s("@file"),
     });
-    s.files.push(TiFileChip {
+    h_push_filechip(&s.files, TiFileChip {
         uri: h_s("file:///img.png"), name: Option::Some(h_s("img.png")),
         path: ti_none_str(), label: h_s("[Image 1]"), start: 30, stop: 39,
     });
@@ -578,12 +597,12 @@ fn h_chip_state() -> TiState {
 fn h_sec_edit() {
     let cases: Vec<i64> = Vec::new();
     // flattened (a,b,len,start,stop) x6
-    cases.push(2); cases.push(4); cases.push(1); cases.push(0); cases.push(2);
-    cases.push(2); cases.push(4); cases.push(1); cases.push(4); cases.push(6);
-    cases.push(2); cases.push(4); cases.push(3); cases.push(3); cases.push(5);
-    cases.push(0); cases.push(0); cases.push(2); cases.push(0); cases.push(3);
-    cases.push(5); cases.push(5); cases.push(0); cases.push(5); cases.push(8);
-    cases.push(1); cases.push(3); cases.push(0); cases.push(3); cases.push(3);
+    h_push_i64(&cases, 2); h_push_i64(&cases, 4); h_push_i64(&cases, 1); h_push_i64(&cases, 0); h_push_i64(&cases, 2);
+    h_push_i64(&cases, 2); h_push_i64(&cases, 4); h_push_i64(&cases, 1); h_push_i64(&cases, 4); h_push_i64(&cases, 6);
+    h_push_i64(&cases, 2); h_push_i64(&cases, 4); h_push_i64(&cases, 3); h_push_i64(&cases, 3); h_push_i64(&cases, 5);
+    h_push_i64(&cases, 0); h_push_i64(&cases, 0); h_push_i64(&cases, 2); h_push_i64(&cases, 0); h_push_i64(&cases, 3);
+    h_push_i64(&cases, 5); h_push_i64(&cases, 5); h_push_i64(&cases, 0); h_push_i64(&cases, 5); h_push_i64(&cases, 8);
+    h_push_i64(&cases, 1); h_push_i64(&cases, 3); h_push_i64(&cases, 0); h_push_i64(&cases, 3); h_push_i64(&cases, 3);
     let i: i64 = 0;
     while i < 6 {
         let adj: TiAdjust = ti_adjust_range(
@@ -665,9 +684,9 @@ fn h_sec_word() {
     let text: Str = ti_cat(
         h_s("foo bar_baz  qux!! end "), ti_cat(h_unhex("e4b8ade69687"), h_s(" x")));
     let idxs: Vec<i64> = Vec::new();
-    idxs.push(0); idxs.push(2); idxs.push(3); idxs.push(4); idxs.push(11);
-    idxs.push(13); idxs.push(16); idxs.push(18); idxs.push(19); idxs.push(24);
-    idxs.push(25); idxs.push(31); idxs.push(ti_len(text));
+    h_push_i64(&idxs, 0); h_push_i64(&idxs, 2); h_push_i64(&idxs, 3); h_push_i64(&idxs, 4); h_push_i64(&idxs, 11);
+    h_push_i64(&idxs, 13); h_push_i64(&idxs, 16); h_push_i64(&idxs, 18); h_push_i64(&idxs, 19); h_push_i64(&idxs, 24);
+    h_push_i64(&idxs, 25); h_push_i64(&idxs, 31); h_push_i64(&idxs, ti_len(text));
     let i: i64 = 0;
     while i < len(idxs) {
         h_out_int(
@@ -698,9 +717,9 @@ fn h_dump_move(name_in: string, s: TiState, dir: i64) {
 
 fn h_hist_state() -> TiState {
     let s: TiState = h_of_text(h_s("draft text"));
-    s.history.push(h_entry(h_s("old1"), 0));
-    s.history.push(h_entry(h_s("old2"), 1));
-    s.history.push(h_entry(h_s("old3"), 0));
+    h_push_historyentry(&s.history, h_entry(h_s("old1"), 0));
+    h_push_historyentry(&s.history, h_entry(h_s("old2"), 1));
+    h_push_historyentry(&s.history, h_entry(h_s("old3"), 0));
     return s;
 }
 
@@ -763,7 +782,7 @@ fn h_sec_history() {
     first_row.cursor = 3;
     h_dump_state_v(h_s("history_previous_first_row"), ti_history_previous(first_row));
     let recall: TiState = h_of_text_w(5, h_s(""));
-    recall.history.push(h_entry(h_s("recalled"), 0));
+    h_push_historyentry(&recall.history, h_entry(h_s("recalled"), 0));
     h_dump_state_v(h_s("history_previous_recall"), ti_history_previous(recall));
     h_dump_state_v(
         h_s("history_previous_no_history"), ti_history_previous(h_of_text(h_s(""))));
@@ -774,7 +793,7 @@ fn h_sec_history() {
     last_row.cursor = 18;
     h_dump_state_v(h_s("history_next_last_row"), ti_history_next(last_row));
     let next_draft: TiState = h_of_text(h_s("old3"));
-    next_draft.history.push(h_entry(h_s("old3"), 0));
+    h_push_historyentry(&next_draft.history, h_entry(h_s("old3"), 0));
     next_draft.history_index = -1;
     next_draft.draft = Option::Some(h_entry(h_s("drafty"), 0));
     h_dump_state_v(h_s("history_next_to_draft"), ti_history_next(next_draft));
@@ -795,30 +814,30 @@ fn h_folded() -> TiState {
 
 fn h_sec_paste() {
     let strips: Vec<Str> = Vec::new();
-    strips.push(h_s("plain"));
-    strips.push(h_unhex("1b5b33316d7265641b5b306d"));
-    strips.push(h_unhex("1b5b313b3248706f73"));
-    strips.push(h_unhex("1b5d383b3b687474703a2f2f78076c696e6b1b5d383b3b07"));
-    strips.push(h_unhex("1b5d303b7469746c651b5c72657374"));
-    strips.push(h_unhex("1b507a2472671b5c6166746572"));
-    strips.push(h_unhex("1b284263686172736574"));
-    strips.push(h_unhex("1b3d6b6579706164"));
-    strips.push(h_unhex("611b"));
-    strips.push(h_unhex("1b5b3331"));
-    strips.push(h_unhex("1b58737472696e671b5c656e64"));
-    strips.push(h_unhex("1b5e706d1b5c656e64"));
-    strips.push(h_unhex("1b5f6170631b5c656e64"));
+    h_push_str(&strips, h_s("plain"));
+    h_push_str(&strips, h_unhex("1b5b33316d7265641b5b306d"));
+    h_push_str(&strips, h_unhex("1b5b313b3248706f73"));
+    h_push_str(&strips, h_unhex("1b5d383b3b687474703a2f2f78076c696e6b1b5d383b3b07"));
+    h_push_str(&strips, h_unhex("1b5d303b7469746c651b5c72657374"));
+    h_push_str(&strips, h_unhex("1b507a2472671b5c6166746572"));
+    h_push_str(&strips, h_unhex("1b284263686172736574"));
+    h_push_str(&strips, h_unhex("1b3d6b6579706164"));
+    h_push_str(&strips, h_unhex("611b"));
+    h_push_str(&strips, h_unhex("1b5b3331"));
+    h_push_str(&strips, h_unhex("1b58737472696e671b5c656e64"));
+    h_push_str(&strips, h_unhex("1b5e706d1b5c656e64"));
+    h_push_str(&strips, h_unhex("1b5f6170631b5c656e64"));
     let i: i64 = 0;
     while i < len(strips) {
         h_out(h_at(h_s("strip_ansi"), i), ti_strip_ansi(strips[i]));
         i = i + 1;
     }
     let newlines: Vec<Str> = Vec::new();
-    newlines.push(h_s("a\r\nb"));
-    newlines.push(h_s("a\rb"));
-    newlines.push(h_s("a\nb"));
-    newlines.push(h_s("\r\n\r\n"));
-    newlines.push(h_s("trailing\r"));
+    h_push_str(&newlines, h_s("a\r\nb"));
+    h_push_str(&newlines, h_s("a\rb"));
+    h_push_str(&newlines, h_s("a\nb"));
+    h_push_str(&newlines, h_s("\r\n\r\n"));
+    h_push_str(&newlines, h_s("trailing\r"));
     i = 0;
     while i < len(newlines) {
         h_out(
@@ -827,10 +846,10 @@ fn h_sec_paste() {
         i = i + 1;
     }
     let counts: Vec<Str> = Vec::new();
-    counts.push(h_s(""));
-    counts.push(h_s("one"));
-    counts.push(h_s("a\nb"));
-    counts.push(h_s("a\nb\nc\n"));
+    h_push_str(&counts, h_s(""));
+    h_push_str(&counts, h_s("one"));
+    h_push_str(&counts, h_s("a\nb"));
+    h_push_str(&counts, h_s("a\nb\nc\n"));
     i = 0;
     while i < len(counts) {
         h_out_int(h_at(h_s("count_lines"), i), ti_count_lines(counts[i]));
@@ -887,18 +906,18 @@ fn h_sec_paste() {
     h_out(h_s("expanded_text_folded"), ti_expanded_text(&folded));
     let expanded: TiState =
         h_of_text(h_s("x [Pasted ~2 lines] y [Pasted ~2 lines] z"));
-    expanded.pasted.push(TiPasted {
+    h_push_pasted(&expanded.pasted, TiPasted {
         text: h_s("SECOND"), label: h_s("[Pasted ~2 lines]"),
         start: 24, stop: 42,
     });
-    expanded.pasted.push(TiPasted {
+    h_push_pasted(&expanded.pasted, TiPasted {
         text: h_s("FIRST"), label: h_s("[Pasted ~2 lines]"),
         start: 2, stop: 20,
     });
-    expanded.pasted.push(TiPasted {
+    h_push_pasted(&expanded.pasted, TiPasted {
         text: h_s("OOR"), label: h_s("o"), start: 100, stop: 200,
     });
-    expanded.pasted.push(TiPasted {
+    h_push_pasted(&expanded.pasted, TiPasted {
         text: h_s("NEG"), label: h_s("n"), start: -5, stop: 3,
     });
     h_out(h_s("expanded_text_multi"), ti_expanded_text(&expanded));
@@ -908,23 +927,23 @@ fn h_sec_paste() {
 fn h_sec_triggers() {
     let texts: Vec<Str> = Vec::new();
     let cursors: Vec<i64> = Vec::new();
-    texts.push(h_s("@file")); cursors.push(5);
-    texts.push(h_s("hi @fi")); cursors.push(6);
-    texts.push(h_s("hi@fi")); cursors.push(5);
-    texts.push(h_s("@a b")); cursors.push(4);
-    texts.push(h_s("@")); cursors.push(1);
-    texts.push(h_s("no trigger")); cursors.push(10);
-    texts.push(h_s("/help")); cursors.push(5);
-    texts.push(h_s(" /help")); cursors.push(6);
-    texts.push(h_s("a/help")); cursors.push(6);
-    texts.push(h_s("/a/b")); cursors.push(4);
-    texts.push(h_s("/help me")); cursors.push(8);
-    texts.push(h_s("/")); cursors.push(1);
-    texts.push(h_s("x /cmd arg")); cursors.push(6);
-    texts.push(h_s("@a@b")); cursors.push(4);
-    texts.push(h_s("")); cursors.push(0);
-    texts.push(h_s("hi @")); cursors.push(4);
-    texts.push(h_s("/a /b")); cursors.push(5);
+    h_push_str(&texts, h_s("@file")); h_push_i64(&cursors, 5);
+    h_push_str(&texts, h_s("hi @fi")); h_push_i64(&cursors, 6);
+    h_push_str(&texts, h_s("hi@fi")); h_push_i64(&cursors, 5);
+    h_push_str(&texts, h_s("@a b")); h_push_i64(&cursors, 4);
+    h_push_str(&texts, h_s("@")); h_push_i64(&cursors, 1);
+    h_push_str(&texts, h_s("no trigger")); h_push_i64(&cursors, 10);
+    h_push_str(&texts, h_s("/help")); h_push_i64(&cursors, 5);
+    h_push_str(&texts, h_s(" /help")); h_push_i64(&cursors, 6);
+    h_push_str(&texts, h_s("a/help")); h_push_i64(&cursors, 6);
+    h_push_str(&texts, h_s("/a/b")); h_push_i64(&cursors, 4);
+    h_push_str(&texts, h_s("/help me")); h_push_i64(&cursors, 8);
+    h_push_str(&texts, h_s("/")); h_push_i64(&cursors, 1);
+    h_push_str(&texts, h_s("x /cmd arg")); h_push_i64(&cursors, 6);
+    h_push_str(&texts, h_s("@a@b")); h_push_i64(&cursors, 4);
+    h_push_str(&texts, h_s("")); h_push_i64(&cursors, 0);
+    h_push_str(&texts, h_s("hi @")); h_push_i64(&cursors, 4);
+    h_push_str(&texts, h_s("/a /b")); h_push_i64(&cursors, 5);
     let i: i64 = 0;
     while i < len(texts) {
         h_out_opt_int(
@@ -942,18 +961,18 @@ fn h_sec_triggers() {
 fn h_sec_fuzzy() {
     let queries: Vec<Str> = Vec::new();
     let targets: Vec<Str> = Vec::new();
-    queries.push(h_s("help")); targets.push(h_s("help"));
-    queries.push(h_s("hlp")); targets.push(h_s("help"));
-    queries.push(h_s("xyz")); targets.push(h_s("help"));
-    queries.push(h_s("")); targets.push(h_s("help"));
-    queries.push(h_s("help")); targets.push(h_s(""));
-    queries.push(h_s("cafe")); targets.push(h_unhex("636166c3a9"));
-    queries.push(h_s("main")); targets.push(h_s("src/main.ml"));
-    queries.push(h_s("src main")); targets.push(h_s("src/main.ml"));
-    queries.push(h_s("MAIN")); targets.push(h_s("src/main.ml"));
-    queries.push(h_s("util")); targets.push(h_s("src/util.ml"));
-    queries.push(h_s("a b")); targets.push(h_s("alpha beta"));
-    queries.push(h_s("ab")); targets.push(h_s("aXXb"));
+    h_push_str(&queries, h_s("help")); h_push_str(&targets, h_s("help"));
+    h_push_str(&queries, h_s("hlp")); h_push_str(&targets, h_s("help"));
+    h_push_str(&queries, h_s("xyz")); h_push_str(&targets, h_s("help"));
+    h_push_str(&queries, h_s("")); h_push_str(&targets, h_s("help"));
+    h_push_str(&queries, h_s("help")); h_push_str(&targets, h_s(""));
+    h_push_str(&queries, h_s("cafe")); h_push_str(&targets, h_unhex("636166c3a9"));
+    h_push_str(&queries, h_s("main")); h_push_str(&targets, h_s("src/main.ml"));
+    h_push_str(&queries, h_s("src main")); h_push_str(&targets, h_s("src/main.ml"));
+    h_push_str(&queries, h_s("MAIN")); h_push_str(&targets, h_s("src/main.ml"));
+    h_push_str(&queries, h_s("util")); h_push_str(&targets, h_s("src/util.ml"));
+    h_push_str(&queries, h_s("a b")); h_push_str(&targets, h_s("alpha beta"));
+    h_push_str(&queries, h_s("ab")); h_push_str(&targets, h_s("aXXb"));
     let i: i64 = 0;
     while i < len(queries) {
         let score: TiScore = ti_fuzzy_score(queries[i], targets[i]);
@@ -967,11 +986,11 @@ fn h_sec_fuzzy() {
         i = i + 1;
     }
     let trims: Vec<Str> = Vec::new();
-    trims.push(h_s("abc  "));
-    trims.push(h_s("abc\t"));
-    trims.push(h_s("abc"));
-    trims.push(h_s("  "));
-    trims.push(h_s("a b "));
+    h_push_str(&trims, h_s("abc  "));
+    h_push_str(&trims, h_s("abc\t"));
+    h_push_str(&trims, h_s("abc"));
+    h_push_str(&trims, h_s("  "));
+    h_push_str(&trims, h_s("a b "));
     i = 0;
     while i < len(trims) {
         h_out(h_at(h_s("trim_end"), i), ti_trim_end(trims[i]));
@@ -1009,13 +1028,13 @@ fn h_sec_fuzzy() {
         h_s("filter_reference_linerange"), ti_filter_options(
             0, h_s("main#10-20"), ti_clone_options(&cand.files)));
     let bases: Vec<Str> = Vec::new();
-    bases.push(h_s("main#10"));
-    bases.push(h_s("main#"));
-    bases.push(h_s("main"));
-    bases.push(h_s("#"));
-    bases.push(h_s("a#b"));
-    bases.push(h_s("main#10-"));
-    bases.push(h_s("main#10-5"));
+    h_push_str(&bases, h_s("main#10"));
+    h_push_str(&bases, h_s("main#"));
+    h_push_str(&bases, h_s("main"));
+    h_push_str(&bases, h_s("#"));
+    h_push_str(&bases, h_s("a#b"));
+    h_push_str(&bases, h_s("main#10-"));
+    h_push_str(&bases, h_s("main#10-5"));
     i = 0;
     while i < len(bases) {
         h_out(h_at(h_s("mention_search_base"), i), ti_mention_search_base(bases[i]));
@@ -1033,7 +1052,7 @@ fn h_sec_fuzzy() {
         let num: Str = ti_i64_str(i);
         if i < 10 { num = ti_cat(h_s("0"), num); };
         let name: Str = ti_cat3(h_s("file"), num, h_s(".txt"));
-        many.push(h_opt(
+        h_push_option(&many, h_opt(
             ti_none_str(), false, h_no_aliases(), false, false, ti_none_str(),
             0, name, name));
         i = i + 1;
@@ -1043,12 +1062,12 @@ fn h_sec_fuzzy() {
     h_dump_options_v(
         h_s("rank_files_query_cap"), ti_rank_files(h_s("file"), ti_clone_options(&many)));
     let ranges: Vec<Str> = Vec::new();
-    ranges.push(h_s("main#10"));
-    ranges.push(h_s("main#10-20"));
-    ranges.push(h_s("main#10-"));
-    ranges.push(h_s("main#10-10"));
-    ranges.push(h_s("main"));
-    ranges.push(h_s("main#x"));
+    h_push_str(&ranges, h_s("main#10"));
+    h_push_str(&ranges, h_s("main#10-20"));
+    h_push_str(&ranges, h_s("main#10-"));
+    h_push_str(&ranges, h_s("main#10-10"));
+    h_push_str(&ranges, h_s("main"));
+    h_push_str(&ranges, h_s("main#x"));
     i = 0;
     while i < len(ranges) {
         h_dump_options_v(
@@ -1065,15 +1084,15 @@ fn h_sec_fuzzy() {
 
 fn h_sec_parse_range() {
     let queries: Vec<Str> = Vec::new();
-    queries.push(h_s("main#10"));
-    queries.push(h_s("main#10-20"));
-    queries.push(h_s("main#10-"));
-    queries.push(h_s("main#20-10"));
-    queries.push(h_s("#10"));
-    queries.push(h_s("main#"));
-    queries.push(h_s("main#1-2-3"));
-    queries.push(h_s("main#99999999999999999999999"));
-    queries.push(h_s("a#b#5"));
+    h_push_str(&queries, h_s("main#10"));
+    h_push_str(&queries, h_s("main#10-20"));
+    h_push_str(&queries, h_s("main#10-"));
+    h_push_str(&queries, h_s("main#20-10"));
+    h_push_str(&queries, h_s("#10"));
+    h_push_str(&queries, h_s("main#"));
+    h_push_str(&queries, h_s("main#1-2-3"));
+    h_push_str(&queries, h_s("main#99999999999999999999999"));
+    h_push_str(&queries, h_s("a#b#5"));
     let i: i64 = 0;
     while i < len(queries) {
         let r: TiLineRange = ti_parse_file_line_range(queries[i]);
@@ -1265,7 +1284,7 @@ fn h_sec_select() {
             h_opt(ti_none_str(), false, h_no_aliases(), false, false,
                 ti_none_str(), 1, h_s("@reviewer"), h_s("reviewer"))));
     let skill_dup: TiState = ti_clone_state(&sel_base);
-    skill_dup.mentions.push(TiMention {
+    h_push_mention(&skill_dup.mentions, TiMention {
         kind: 2, name: h_s("lint"), start: 0, stop: 5, text: h_s("@lint"),
     });
     h_dump_step_v(
@@ -1274,7 +1293,7 @@ fn h_sec_select() {
             h_opt(ti_none_str(), false, h_no_aliases(), false, false,
                 ti_none_str(), 2, h_s("@lint"), h_s("lint"))));
     let agent_dup: TiState = ti_clone_state(&sel_base);
-    agent_dup.mentions.push(TiMention {
+    h_push_mention(&agent_dup.mentions, TiMention {
         kind: 1, name: h_s("reviewer"), start: 0, stop: 9,
         text: h_s("@reviewer"),
     });
@@ -1284,7 +1303,7 @@ fn h_sec_select() {
             h_opt(ti_none_str(), false, h_no_aliases(), false, false,
                 ti_none_str(), 1, h_s("@reviewer"), h_s("reviewer"))));
     let file_move: TiState = ti_clone_state(&sel_base);
-    file_move.mentions.push(TiMention {
+    h_push_mention(&file_move.mentions, TiMention {
         kind: 0, name: h_s("src/main.ml"), start: 0, stop: 12,
         text: h_s("@src/main.ml"),
     });
@@ -1324,7 +1343,7 @@ fn h_sec_select() {
         h_s("autocomplete_complete_file"), ti_autocomplete_complete(h_ref_state(0)));
     let backslash: TiState = h_of_text(h_s("@sr"));
     let bs_options: Vec<TiOption> = Vec::new();
-    bs_options.push(h_opt(
+    h_push_option(&bs_options, h_opt(
         ti_none_str(), true, h_no_aliases(), false, false, ti_none_str(),
         0, h_s("src\\"), h_s("src\\")));
     backslash.autocomplete = Option::Some(TiAutocomplete {
@@ -1400,13 +1419,13 @@ fn h_sec_editor() {
         ti_editor_command(
             Option::Some(h_s("code --wait")), Option::Some(h_s(""))));
     let contents: Vec<Str> = Vec::new();
-    contents.push(h_s("hello\n"));
-    contents.push(h_s("hello\r\n"));
-    contents.push(h_s("a\nb\n"));
-    contents.push(h_s("hello"));
-    contents.push(h_s("\n"));
-    contents.push(h_s("a\rb\n"));
-    contents.push(h_s(""));
+    h_push_str(&contents, h_s("hello\n"));
+    h_push_str(&contents, h_s("hello\r\n"));
+    h_push_str(&contents, h_s("a\nb\n"));
+    h_push_str(&contents, h_s("hello"));
+    h_push_str(&contents, h_s("\n"));
+    h_push_str(&contents, h_s("a\rb\n"));
+    h_push_str(&contents, h_s(""));
     let i: i64 = 0;
     while i < len(contents) {
         h_out(
@@ -1415,13 +1434,13 @@ fn h_sec_editor() {
         i = i + 1;
     }
     let base: TiState = h_of_text(h_s("hi @file and @agent"));
-    base.mentions.push(TiMention {
+    h_push_mention(&base.mentions, TiMention {
         kind: 0, name: h_s("file"), start: 3, stop: 8, text: h_s("@file"),
     });
-    base.mentions.push(TiMention {
+    h_push_mention(&base.mentions, TiMention {
         kind: 1, name: h_s("agent"), start: 13, stop: 19, text: h_s("@agent"),
     });
-    base.pasted.push(TiPasted {
+    h_push_pasted(&base.pasted, TiPasted {
         text: h_s("P"), label: h_s("[Pasted ~1 lines]"), start: 0, stop: 2,
     });
     h_dump_state_v(
@@ -1506,12 +1525,12 @@ fn h_sec_submit() {
         h_s("clear_19"), ti_clear_prompt(h_of_text(ti_repeat(97, 19))));
     h_dump_state_v(h_s("clear_pasted"), ti_clear_prompt(h_folded()));
     let skill_only: TiState = h_of_text(h_s("@lint"));
-    skill_only.mentions.push(TiMention {
+    h_push_mention(&skill_only.mentions, TiMention {
         kind: 2, name: h_s("lint"), start: 0, stop: 5, text: h_s("@lint"),
     });
     h_dump_state_v(h_s("clear_skill_only"), ti_clear_prompt(skill_only));
     let agent: TiState = h_of_text(h_s("@reviewer"));
-    agent.mentions.push(TiMention {
+    h_push_mention(&agent.mentions, TiMention {
         kind: 1, name: h_s("reviewer"), start: 0, stop: 9,
         text: h_s("@reviewer"),
     });
@@ -1522,7 +1541,7 @@ fn h_sec_submit() {
         h_s("clear_shell_keeps_mode"), ti_clear_prompt(clear_shell));
     let reset: TiState = h_folded();
     reset.mode = 1;
-    reset.history.push(h_entry(h_s("h"), 0));
+    h_push_historyentry(&reset.history, h_entry(h_s("h"), 0));
     reset.history_index = -1;
     h_dump_state_v(h_s("reset_composer"), ti_reset_composer(reset));
 }
@@ -1531,7 +1550,7 @@ fn h_sec_submit() {
 fn h_step_base() -> TiState {
     let s: TiState = h_of_text_w(5, h_s("hello world foo"));
     s.cursor = 8;
-    s.history.push(h_entry(h_s("old cmd"), 0));
+    h_push_historyentry(&s.history, h_entry(h_s("old cmd"), 0));
     return s;
 }
 
@@ -1547,49 +1566,49 @@ fn h_sec_step_keys() {
     let base: TiState = h_step_base();
     let names: Vec<Str> = Vec::new();
     let kinds: Vec<i64> = Vec::new();
-    names.push(h_s("enter")); kinds.push(1);
-    names.push(h_s("newline")); kinds.push(2);
-    names.push(h_s("left")); kinds.push(3);
-    names.push(h_s("right")); kinds.push(4);
-    names.push(h_s("up")); kinds.push(5);
-    names.push(h_s("down")); kinds.push(6);
-    names.push(h_s("select_left")); kinds.push(7);
-    names.push(h_s("select_right")); kinds.push(8);
-    names.push(h_s("select_up")); kinds.push(9);
-    names.push(h_s("select_down")); kinds.push(10);
-    names.push(h_s("line_home")); kinds.push(11);
-    names.push(h_s("line_end")); kinds.push(12);
-    names.push(h_s("select_line_home")); kinds.push(13);
-    names.push(h_s("select_line_end")); kinds.push(14);
-    names.push(h_s("visual_line_home")); kinds.push(15);
-    names.push(h_s("visual_line_end")); kinds.push(16);
-    names.push(h_s("select_visual_line_home")); kinds.push(17);
-    names.push(h_s("select_visual_line_end")); kinds.push(18);
-    names.push(h_s("buffer_home")); kinds.push(19);
-    names.push(h_s("buffer_end")); kinds.push(20);
-    names.push(h_s("select_buffer_home")); kinds.push(21);
-    names.push(h_s("select_buffer_end")); kinds.push(22);
-    names.push(h_s("select_all")); kinds.push(23);
-    names.push(h_s("word_forward")); kinds.push(24);
-    names.push(h_s("word_backward")); kinds.push(25);
-    names.push(h_s("select_word_forward")); kinds.push(26);
-    names.push(h_s("select_word_backward")); kinds.push(27);
-    names.push(h_s("backspace")); kinds.push(28);
-    names.push(h_s("delete")); kinds.push(29);
-    names.push(h_s("delete_line")); kinds.push(30);
-    names.push(h_s("delete_to_line_end")); kinds.push(31);
-    names.push(h_s("delete_to_line_start")); kinds.push(32);
-    names.push(h_s("delete_word_forward")); kinds.push(33);
-    names.push(h_s("delete_word_backward")); kinds.push(34);
-    names.push(h_s("undo")); kinds.push(35);
-    names.push(h_s("redo")); kinds.push(36);
-    names.push(h_s("tab")); kinds.push(37);
-    names.push(h_s("ctrl_p")); kinds.push(38);
-    names.push(h_s("ctrl_n")); kinds.push(39);
-    names.push(h_s("escape")); kinds.push(40);
-    names.push(h_s("ctrl_c")); kinds.push(41);
-    names.push(h_s("editor")); kinds.push(43);
-    names.push(h_s("other")); kinds.push(44);
+    h_push_str(&names, h_s("enter")); h_push_i64(&kinds, 1);
+    h_push_str(&names, h_s("newline")); h_push_i64(&kinds, 2);
+    h_push_str(&names, h_s("left")); h_push_i64(&kinds, 3);
+    h_push_str(&names, h_s("right")); h_push_i64(&kinds, 4);
+    h_push_str(&names, h_s("up")); h_push_i64(&kinds, 5);
+    h_push_str(&names, h_s("down")); h_push_i64(&kinds, 6);
+    h_push_str(&names, h_s("select_left")); h_push_i64(&kinds, 7);
+    h_push_str(&names, h_s("select_right")); h_push_i64(&kinds, 8);
+    h_push_str(&names, h_s("select_up")); h_push_i64(&kinds, 9);
+    h_push_str(&names, h_s("select_down")); h_push_i64(&kinds, 10);
+    h_push_str(&names, h_s("line_home")); h_push_i64(&kinds, 11);
+    h_push_str(&names, h_s("line_end")); h_push_i64(&kinds, 12);
+    h_push_str(&names, h_s("select_line_home")); h_push_i64(&kinds, 13);
+    h_push_str(&names, h_s("select_line_end")); h_push_i64(&kinds, 14);
+    h_push_str(&names, h_s("visual_line_home")); h_push_i64(&kinds, 15);
+    h_push_str(&names, h_s("visual_line_end")); h_push_i64(&kinds, 16);
+    h_push_str(&names, h_s("select_visual_line_home")); h_push_i64(&kinds, 17);
+    h_push_str(&names, h_s("select_visual_line_end")); h_push_i64(&kinds, 18);
+    h_push_str(&names, h_s("buffer_home")); h_push_i64(&kinds, 19);
+    h_push_str(&names, h_s("buffer_end")); h_push_i64(&kinds, 20);
+    h_push_str(&names, h_s("select_buffer_home")); h_push_i64(&kinds, 21);
+    h_push_str(&names, h_s("select_buffer_end")); h_push_i64(&kinds, 22);
+    h_push_str(&names, h_s("select_all")); h_push_i64(&kinds, 23);
+    h_push_str(&names, h_s("word_forward")); h_push_i64(&kinds, 24);
+    h_push_str(&names, h_s("word_backward")); h_push_i64(&kinds, 25);
+    h_push_str(&names, h_s("select_word_forward")); h_push_i64(&kinds, 26);
+    h_push_str(&names, h_s("select_word_backward")); h_push_i64(&kinds, 27);
+    h_push_str(&names, h_s("backspace")); h_push_i64(&kinds, 28);
+    h_push_str(&names, h_s("delete")); h_push_i64(&kinds, 29);
+    h_push_str(&names, h_s("delete_line")); h_push_i64(&kinds, 30);
+    h_push_str(&names, h_s("delete_to_line_end")); h_push_i64(&kinds, 31);
+    h_push_str(&names, h_s("delete_to_line_start")); h_push_i64(&kinds, 32);
+    h_push_str(&names, h_s("delete_word_forward")); h_push_i64(&kinds, 33);
+    h_push_str(&names, h_s("delete_word_backward")); h_push_i64(&kinds, 34);
+    h_push_str(&names, h_s("undo")); h_push_i64(&kinds, 35);
+    h_push_str(&names, h_s("redo")); h_push_i64(&kinds, 36);
+    h_push_str(&names, h_s("tab")); h_push_i64(&kinds, 37);
+    h_push_str(&names, h_s("ctrl_p")); h_push_i64(&kinds, 38);
+    h_push_str(&names, h_s("ctrl_n")); h_push_i64(&kinds, 39);
+    h_push_str(&names, h_s("escape")); h_push_i64(&kinds, 40);
+    h_push_str(&names, h_s("ctrl_c")); h_push_i64(&kinds, 41);
+    h_push_str(&names, h_s("editor")); h_push_i64(&kinds, 43);
+    h_push_str(&names, h_s("other")); h_push_i64(&kinds, 44);
     let i: i64 = 0;
     while i < len(names) {
         h_dump_step_v(
@@ -1677,15 +1696,15 @@ fn h_sec_step_ac() {
     let open_cmd: TiState = h_open_cmd();
     let names: Vec<Str> = Vec::new();
     let kinds: Vec<i64> = Vec::new();
-    names.push(h_s("up")); kinds.push(5);
-    names.push(h_s("down")); kinds.push(6);
-    names.push(h_s("ctrl_p")); kinds.push(38);
-    names.push(h_s("ctrl_n")); kinds.push(39);
-    names.push(h_s("escape")); kinds.push(40);
-    names.push(h_s("enter")); kinds.push(1);
-    names.push(h_s("tab")); kinds.push(37);
-    names.push(h_s("ctrl_c")); kinds.push(41);
-    names.push(h_s("left")); kinds.push(3);
+    h_push_str(&names, h_s("up")); h_push_i64(&kinds, 5);
+    h_push_str(&names, h_s("down")); h_push_i64(&kinds, 6);
+    h_push_str(&names, h_s("ctrl_p")); h_push_i64(&kinds, 38);
+    h_push_str(&names, h_s("ctrl_n")); h_push_i64(&kinds, 39);
+    h_push_str(&names, h_s("escape")); h_push_i64(&kinds, 40);
+    h_push_str(&names, h_s("enter")); h_push_i64(&kinds, 1);
+    h_push_str(&names, h_s("tab")); h_push_i64(&kinds, 37);
+    h_push_str(&names, h_s("ctrl_c")); h_push_i64(&kinds, 41);
+    h_push_str(&names, h_s("left")); h_push_i64(&kinds, 3);
     let i: i64 = 0;
     while i < len(names) {
         h_dump_step_v(

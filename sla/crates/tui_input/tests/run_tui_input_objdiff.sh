@@ -13,6 +13,17 @@
 # sla/GAPS.md AD3-tui_input-4). Without the raise the native
 # leg fails FnSizeLimitExceeded (rerun3 BUILD FAILED).
 # Native leg pending bear SA rerun (WIP, not PASS).
+# P2 face23 volume convergence: shared ti_push_*/
+# h_push_* helpers at 1712 push sites; dump-sa 579560
+# -> 420351 lines (21681089 -> 15665043 B,
+# -27.5%/-27.7%), fn-size over5000 23 -> 20 peak
+# ti_step 107006 (150000 crate raise unchanged).
+# Oracle 8172 lines sha e887ee75. JS node --jitless
+# at --fn-size-error 150000 crashes after 372 lines
+# both before and after, prefix byte-identical and
+# 0 diff vs oracle prefix. TiState clone-on-write
+# in-place conversion attempted and reverted (harness
+# dump patterns); next lever if deeper wanted.
 set -u
 FN_SIZE_ERROR="${FN_SIZE_ERROR:-150000}"
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"

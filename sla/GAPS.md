@@ -6165,3 +6165,32 @@ dump-sa + JS / SKIP_NATIVE pattern (stale toolchain
 path before). Native leg not run locally (no bear
 SA build); pending xiaomao's serial rerun. WIP, not
 PASS.
+
+## P2-tui_input-1. tui_input volume convergence (P2 face23)
+
+Next unconverged crate in the face18 re-ranking
+(579560 dump-sa lines at 33b69a8). Converged by the
+face4-14 push method: shared ti_push_*/h_push_*
+helpers at 1712 push sites (1364 src + 348 harness,
+incl. 611 table.keys i64 accent-table pushes; no
+unresolved sites). Volume A/B (whole unit dump-sa,
+paired baseline 33b69a8): before 579560 lines /
+21681089 B, after 420351 lines / 15665043 B (-27.5%
+lines, -27.7% bytes). Fn-size over-5000 23 -> 20,
+peak ti_step 107006; the AD3 crate raise to 150000
+(relay 74991) is unchanged and still required.
+Oracle 8172 lines sha e887ee75 unchanged. JS node
+--jitless at --fn-size-error 150000 crashes (stack)
+after 372 lines both before and after the change,
+prefix byte-identical and 0 diff vs the oracle
+prefix; the remaining 7800 oracle lines are
+JS-unverified (pre-existing crash, native rerun to
+judge). A TiState clone-on-write -> &TiState
+in-place conversion was attempted and reverted:
+the src side converts cleanly, but the harness
+h_dump_state_v/h_dump_step_v clone-temp patterns
+need a dedicated rewrite. That conversion (ti_step
+107006 is TiState copy expansion) is the next lever
+and would likely clear the fn-size raise. Native
+leg not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.
