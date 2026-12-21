@@ -123,6 +123,7 @@ fn main() {
     h_case_composer_jobs(&g, &st);
     h_case_dialogs(&g, &st);
     h_case_panels(&g, &st);
+    h_s4a_cases(&g, &st);
 }
 
 fn h_setup(g: &TaGlobals) -> TaState {
@@ -659,6 +660,7 @@ fn h_setup_models(st: &TaState) {
     let models: Vec<TdModelEntry> = Vec::new();
     models.push(TdModelEntry { provider_id: ta_s("opencode"), provider_name: ta_s("OpenCode"), model_id: ta_s("free-1"), name: ta_s("Free One"), favorite: false, free: true, detail_text: None, recent_rank: None, favorite_rank: None });
     models.push(TdModelEntry { provider_id: ta_s("prov"), provider_name: ta_s("Provider"), model_id: ta_s("mod1"), name: ta_s("Model One"), favorite: true, free: false, detail_text: Some(ta_s("200k ctx")), recent_rank: Some(0), favorite_rank: Some(0) });
+    models.push(TdModelEntry { provider_id: ta_s("google-ai-plan"), provider_name: ta_s("Google AI Plan"), model_id: ta_s("gemini-4-hydrogen"), name: ta_s("Gemini 4 Hydrogen"), favorite: false, free: false, detail_text: None, recent_rank: None, favorite_rank: None });
     models.push(TdModelEntry { provider_id: ta_s("opencode-go"), provider_name: ta_s("OpenCode Go"), model_id: ta_s("go-1"), name: ta_s("Go One"), favorite: false, free: false, detail_text: None, recent_rank: Some(1), favorite_rank: None });
     ta_set_models(st, models);
 }
@@ -685,6 +687,10 @@ fn h_setup_variants_mcp(st: &TaState) {
     mv_list.push(ta_s("high"));
     mv_list.push(ta_s("low"));
     mv.push(TaStrListPair { key: ta_s("prov/mod1"), value: mv_list });
+    let gemini_list: Vec<Str> = Vec::new();
+    gemini_list.push(ta_s("high"));
+    gemini_list.push(ta_s("low"));
+    mv.push(TaStrListPair { key: ta_s("google-ai-plan/gemini-4-hydrogen"), value: gemini_list });
     (*st.lists_a).model_variants = mv;
     let servers: Vec<TgMcpServer> = Vec::new();
     servers.push(TgMcpServer { name: ta_s("srv1"), status: ta_s("connected"), error: None, integration_id: None });
@@ -698,8 +704,70 @@ fn h_setup_variants_mcp(st: &TaState) {
 fn h_setup_catalog_usage(st: &TaState) {
     let catalog: CnCatalog = cn_cat_new();
     catalog.integrations.push(CnIntegration { id: ta_s("int1"), name: ta_s("Integration One"), metadata_source: None, method_idx: Vec::new(), conn_idx: Vec::new(), experimental_status: None });
+    h_setup_catalog_fields(&catalog);
+    h_setup_catalog_int2(&catalog);
+    h_setup_catalog_int3(&catalog);
     ta_set_catalog(st, catalog);
     (*st.lists_a).usage_view = TgUsageView::TgUsageLimitsView(TgUsageLimits { description: ta_s("Limits"), rows: Vec::new() });
+}
+
+fn h_setup_catalog_fields(catalog: &CnCatalog) {
+    catalog.methods.push(CnMethod::Key(CnKeyMethod { label: None, form: None }));
+    catalog.fields.push(CnFormField { key: ta_s("region"), field_type: ta_s("string"), title: Some(ta_s("Region")), description: None, required: false, hidden: false, when_idx: Vec::new(), fmt: None, min_length: None, max_length: None, pattern: None, minimum: None, maximum: None, min_items: None, max_items: None, options_idx: Vec::new(), odesc_idx: Vec::new(), placeholder: None, custom: false, default_val: None, url: None });
+    h_setup_catalog_region_options(catalog);
+    h_setup_catalog_token_field(catalog);
+}
+
+fn h_setup_catalog_region_options(catalog: &CnCatalog) {
+    catalog.fields[0].options_idx.push(0);
+    catalog.fields[0].options_idx.push(1);
+    catalog.pairs.push(CnPair { first: ta_s("us"), second: ta_s("US") });
+    catalog.pairs.push(CnPair { first: ta_s("eu"), second: ta_s("EU") });
+}
+
+fn h_setup_catalog_token_field(catalog: &CnCatalog) {
+    catalog.fields.push(CnFormField { key: ta_s("token"), field_type: ta_s("string"), title: None, description: None, required: false, hidden: true, when_idx: Vec::new(), fmt: None, min_length: None, max_length: None, pattern: None, minimum: None, maximum: None, min_items: None, max_items: None, options_idx: Vec::new(), odesc_idx: Vec::new(), placeholder: None, custom: false, default_val: Some(JsonT::JString(ta_s("sekrit"))), url: None });
+}
+
+fn h_setup_catalog_int2(catalog: &CnCatalog) {
+    let oauth_form: Vec<i64> = Vec::new();
+    oauth_form.push(0);
+    oauth_form.push(1);
+    catalog.methods.push(CnMethod::OAuth(CnOAuthMethod { id: ta_s("oauth1"), label: ta_s("OAuth One"), form: Some(oauth_form) }));
+    let cmd: Vec<Str> = Vec::new();
+    cmd.push(ta_s("true"));
+    catalog.methods.push(CnMethod::Command(CnCommandMethod { id: ta_s("cmd1"), label: ta_s("Run Cmd"), command: cmd }));
+    catalog.conns.push(AuthConnection::Credential(AuthCredConn { id: ta_s("cred1"), label: ta_s("Cred One"), method_name: ta_s("key"), status: None, identity: None }));
+    let int2_methods: Vec<i64> = Vec::new();
+    int2_methods.push(0);
+    int2_methods.push(1);
+    int2_methods.push(2);
+    let int2_conns: Vec<i64> = Vec::new();
+    int2_conns.push(0);
+    catalog.integrations.push(CnIntegration { id: ta_s("int2"), name: ta_s("Integration Two"), metadata_source: None, method_idx: int2_methods, conn_idx: int2_conns, experimental_status: None });
+}
+
+fn h_setup_catalog_int3(catalog: &CnCatalog) {
+    catalog.fields.push(CnFormField { key: ta_s("hidden1"), field_type: ta_s("string"), title: None, description: None, required: false, hidden: true, when_idx: Vec::new(), fmt: None, min_length: None, max_length: None, pattern: None, minimum: None, maximum: None, min_items: None, max_items: None, options_idx: Vec::new(), odesc_idx: Vec::new(), placeholder: None, custom: false, default_val: Some(JsonT::JString(ta_s("dv"))), url: None });
+    let int3_form: Vec<i64> = Vec::new();
+    int3_form.push(2);
+    h_setup_catalog_int3_method(catalog, int3_form);
+    let int3_methods: Vec<i64> = Vec::new();
+    int3_methods.push(3);
+    h_setup_catalog_int3_integration(catalog, int3_methods);
+    h_setup_catalog_google(catalog);
+}
+
+fn h_setup_catalog_int3_method(catalog: &CnCatalog, int3_form: Vec<i64>) {
+    catalog.methods.push(CnMethod::Key(CnKeyMethod { label: None, form: Some(int3_form) }));
+}
+
+fn h_setup_catalog_int3_integration(catalog: &CnCatalog, int3_methods: Vec<i64>) {
+    catalog.integrations.push(CnIntegration { id: ta_s("int3"), name: ta_s("Integration Three"), metadata_source: None, method_idx: int3_methods, conn_idx: Vec::new(), experimental_status: None });
+}
+
+fn h_setup_catalog_google(catalog: &CnCatalog) {
+    catalog.integrations.push(CnIntegration { id: ta_s("google-ai-plan"), name: ta_s("Google AI Plan"), metadata_source: None, method_idx: Vec::new(), conn_idx: Vec::new(), experimental_status: None });
 }
 
 fn h_setup_screens(st: &TaState) {
@@ -1183,8 +1251,279 @@ fn h_dump_action(act: TaAction) {
     match act {
         TaAction::TaModelSelected(v) => { h_kv(ta_s("action model_selected"), v); },
         TaAction::TaContinue => { h_p(ta_s("action continue")); },
+        TaAction::TaCommand(c) => { h_kv(ta_s("action command"), h_esc(c)); },
+        TaAction::TaActivateSession(id) => { h_kv(ta_s("action activate"), id); },
+        TaAction::TaAgentSelected(a) => { h_kv(ta_s("action agent"), a); },
+        TaAction::TaVariantSelected(v) => { h_kv(ta_s("action variant"), h_opt_str(v)); },
+        TaAction::TaConnectSelected(id) => { h_kv(ta_s("action connect_selected"), id); },
+        TaAction::TaConnectMethodSelected(id, m) => { h_p(ta_cat3(ta_s("action connect_method "), id, ta_cat(ta_s(" "), h_esc(m)))); },
+        TaAction::TaConnectFormAnswer(id, m, answers) => {
+            let out: Str = ta_cat3(ta_s("action form_answer "), id, ta_cat(ta_s(" "), h_esc(m)));
+            out = ta_cat(out, ta_s(" "));
+            let i: i64 = 0;
+            while i < len(answers) {
+                if i > 0 { out = ta_cat(out, ta_s(",")); };
+                out = ta_cat3(out, ta_str_copy(answers[i].key), ta_cat(ta_s("="), h_json_str(&answers[i].value)));
+                i = i + 1;
+            }
+            h_p(out);
+        },
+        TaAction::TaMcpSignIn(id) => { h_kv(ta_s("action mcp_sign_in"), id); },
+        TaAction::TaSkillSelected(s) => { h_kv(ta_s("action skill"), s); },
+        TaAction::TaStashSelected(s) => { h_kv(ta_s("action stash"), s); },
+        TaAction::TaExperimentChanged(id, on) => { h_p(ta_cat3(ta_s("action experiment "), id, ta_cat(ta_s(" "), ta_int_to_str(h_b01(on))))); },
+        TaAction::TaOpenSelected(target) => {
+            match target {
+                TscOpenTarget::TscOpenSession(id) => { h_kv(ta_s("action open_session"), id); },
+                TscOpenTarget::TscOpenProject(dir, pid) => { h_p(ta_cat3(ta_s("action open_project "), h_esc(dir), ta_cat(ta_s(" "), h_opt_str(pid)))); }
+            };
+        },
+        TaAction::TaWorkspaceSelected(sel) => {
+            h_p(ta_cat3(ta_s("action workspace "), h_esc(sel.directory), ta_cat(ta_s(" "), ta_int_to_str(h_b01(sel.subdirectory)))));
+        },
         _ => { h_p(ta_s("action other")); }
     }
+}
+
+fn h_dump_connect(st: &TaState) {
+    if !(*st.connect_view).has { h_p(ta_s("connect none")); return; };
+    let view: TaConnectView = (*st.connect_view).view;
+    if view.kind == 0 {
+        h_p(ta_cat3(ta_s("connect accounts "), view.integration, ta_cat3(ta_s(" del="), h_opt_str(view.deleting), ta_cat3(ta_s(" items="), ta_int_to_str(len(td_visible_options(&view.dialog))), ta_cat(ta_s(" title="), h_esc(view.dialog.title))))));
+        return;
+    };
+    if view.kind == 1 {
+        h_p(ta_cat3(ta_s("connect methods "), view.integration, ta_cat3(ta_s(" items="), ta_int_to_str(len(td_visible_options(&view.dialog))), ta_cat(ta_s(" title="), h_esc(view.dialog.title)))));
+        return;
+    };
+    if view.kind == 2 {
+        h_p(ta_cat3(ta_s("connect key "), view.prompt.cp_integration, ta_cat3(ta_s(" title="), h_esc(view.prompt.cp_title), ta_cat(ta_s(" err="), h_opt_str(view.prompt.cp_error)))));
+        return;
+    };
+    if view.kind == 3 {
+        let att: Str = ta_s("none");
+        match view.attempt {
+            Some(a) => { att = ta_str_copy(a.attempt_id); },
+            None => {}
+        };
+        h_p(ta_cat3(ta_s("connect oauth "), view.integration, ta_cat3(ta_s(" title="), h_esc(view.title), ta_cat3(ta_s(" msg="), h_esc(view.text_a), ta_cat(ta_s(" attempt="), att)))));
+        return;
+    };
+    if view.kind == 4 {
+        let att: Str = ta_s("none");
+        match view.attempt {
+            Some(a) => { att = ta_str_copy(a.attempt_id); },
+            None => {}
+        };
+        h_p(ta_cat3(ta_s("connect oauth_code "), view.prompt.cp_integration, ta_cat3(ta_s(" title="), h_esc(view.prompt.cp_title), ta_cat(ta_s(" att="), att))));
+        return;
+    };
+    if view.kind == 5 {
+        let att: Str = ta_s("none");
+        match view.attempt {
+            Some(a) => { att = ta_str_copy(a.attempt_id); },
+            None => {}
+        };
+        h_p(ta_cat3(ta_s("connect oauth_paste "), view.prompt.cp_integration, ta_cat3(ta_s(" title="), h_esc(view.prompt.cp_title), ta_cat(ta_s(" att="), att))));
+        return;
+    };
+    if view.kind == 6 {
+        h_p(ta_cat3(ta_s("connect command "), view.integration, ta_cat3(ta_s(" title="), h_esc(view.title), ta_cat3(ta_s(" out="), h_esc(view.text_a), ta_cat(ta_s(" msg="), h_esc(view.text_b))))));
+        return;
+    };
+    if view.kind == 8 {
+        h_p(ta_cat3(ta_s("connect form "), view.form.cf_integration, ta_cat3(ta_s(" "), view.form.cf_method, ta_cat3(ta_s(" title="), h_esc(view.form.cf_title), ta_cat3(ta_s(" fields="), ta_int_to_str(len(view.form.cf_fields)), ta_cat3(ta_s(" sel="), ta_int_to_str(view.form.cf_selected), ta_cat3(ta_s(" text="), h_esc(view.form.cf_text), ta_cat(ta_s(" cur="), ta_int_to_str(view.form.cf_cursor)))))))));
+        return;
+    };
+    h_p(ta_s("connect other"));
+}
+
+fn h_sel(g: &TaGlobals, st: &TaState, kind: TaDialogKind, value: Str) {
+    let act: TaAction = ta_select_dialog(g, st, kind, value);
+    h_dump_action(act);
+    h_dump_dialog(st);
+    if (*st.panel).has {
+        h_kv(ta_s("panel"), h_esc((*st.panel).panel.title));
+    } else {
+        h_p(ta_s("panel none"));
+    };
+    h_dump_connect(st);
+}
+
+fn h_s4a_cases(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case connect_integration"));
+    (*st.dialog).has = false;
+    h_dump_action(ta_open_connect_integration(g, st, ta_s("int2")));
+    h_dump_connect(st);
+    h_p(ta_s("case connect_accounts_select"));
+    h_dump_action(ta_open_connect_methods(g, st, ta_connect_integration_idx(st, ta_s("int2")), None));
+    h_dump_connect(st);
+    h_p(ta_s("case connect_method_key"));
+    let int2_idx: i64 = ta_connect_integration_idx(st, ta_s("int2"));
+    let members: Vec<i64> = cn_members(&(*st.catalog), int2_idx);
+    let choices: Vec<CnChoice> = cn_choices(&(*st.catalog), &members);
+    h_dump_action(ta_open_connect_method(g, st, choices[0]));
+    h_dump_connect(st);
+    h_p(ta_s("case connect_method_oauth_form"));
+    h_dump_action(ta_open_connect_method(g, st, choices[1]));
+    h_dump_connect(st);
+    h_p(ta_s("case connect_method_command"));
+    h_dump_action(ta_open_connect_method(g, st, choices[2]));
+    h_dump_connect(st);
+    ta_set_connect_command_output(st, ta_s("cmd out"), ta_s("cmd msg"));
+    h_dump_connect(st);
+    h_p(ta_s("case connect_instant_form"));
+    h_dump_action(ta_open_connect_integration(g, st, ta_s("int3")));
+    h_dump_connect(st);
+    h_p(ta_s("case connect_missing"));
+    h_dump_action(ta_open_connect_integration(g, st, ta_s("nope")));
+    h_p(ta_s("case connect_attempt"));
+    h_dump_action(ta_open_connect_method_direct(st, choices[1]));
+    h_dump_connect(st);
+    let attempt: CnAttempt = CnAttempt { attempt_id: ta_s("att1"), url: ta_s("https://x"), instructions: ta_s("do it"), notice: None, mode: CnAttemptMode::Auto, paste: false, expires_ms: 0 };
+    ta_set_connect_attempt(st, attempt);
+    h_dump_connect(st);
+    let attempt_code: CnAttempt = CnAttempt { attempt_id: ta_s("att2"), url: ta_s("https://x"), instructions: ta_s("do it"), notice: None, mode: CnAttemptMode::Code, paste: false, expires_ms: 0 };
+    ta_set_connect_attempt(st, attempt_code);
+    h_dump_connect(st);
+    ta_set_connect_error(st, ta_s("bad code"));
+    h_dump_connect(st);
+    h_p(ta_s("case select_dialog"));
+    ta_open_dialog(g, st, TaDialogKind::TaPalette);
+    h_sel(g, st, TaDialogKind::TaPalette, ta_s("session:ses_aaa"));
+    ta_open_dialog(g, st, TaDialogKind::TaPalette);
+    h_sel(g, st, TaDialogKind::TaPalette, ta_s("session.new"));
+    ta_open_dialog(g, st, TaDialogKind::TaModels);
+    h_sel(g, st, TaDialogKind::TaModels, ta_s("prov/mod1"));
+    let tui: TlTui = ta_tui(st);
+    h_p(ta_cat3(ta_s("tui.model "), tui.provider, ta_cat3(ta_s("/"), tui.model, ta_cat3(ta_s(" var="), h_opt_str(tui.variant), ta_cat(ta_s(" label="), h_esc(tui.model_label))))));
+    h_sel(g, st, TaDialogKind::TaVariants, ta_s("high"));
+    ta_open_dialog(g, st, TaDialogKind::TaAgents);
+    h_sel(g, st, TaDialogKind::TaAgents, ta_s("build"));
+    ta_open_dialog(g, st, TaDialogKind::TaSessions);
+    h_sel(g, st, TaDialogKind::TaSessions, ta_s("ses_bbb"));
+    ta_open_dialog(g, st, TaDialogKind::TaTimeline);
+    h_sel(g, st, TaDialogKind::TaTimeline, ta_s("m2"));
+    h_sel(g, st, TaDialogKind::TaMessageActions, ta_s("message.copy"));
+    ta_open_dialog(g, st, TaDialogKind::TaFork);
+    h_sel(g, st, TaDialogKind::TaFork, ta_s("m1"));
+    ta_open_dialog(g, st, TaDialogKind::TaDiffBase);
+    h_sel(g, st, TaDialogKind::TaDiffBase, ta_s("main"));
+    h_kv(ta_s("diff.base"), h_opt_str((*st.screens).diff_base));
+    ta_open_dialog(g, st, TaDialogKind::TaDiffSource);
+    h_sel(g, st, TaDialogKind::TaDiffSource, ta_s("base"));
+    ta_open_dialog(g, st, TaDialogKind::TaDiffSource);
+    h_sel(g, st, TaDialogKind::TaDiffSource, ta_s("working"));
+    ta_open_dialog(g, st, TaDialogKind::TaThemes);
+    h_sel(g, st, TaDialogKind::TaThemes, ta_s("tokyonight"));
+    ta_open_dialog(g, st, TaDialogKind::TaConnect);
+    h_sel(g, st, TaDialogKind::TaConnect, ta_s("int2"));
+    ta_open_dialog(g, st, TaDialogKind::TaMcps);
+    h_sel(g, st, TaDialogKind::TaMcps, ta_s("srv1"));
+    h_sel(g, st, TaDialogKind::TaMcps, ta_s("srv2"));
+    ta_open_dialog(g, st, TaDialogKind::TaSkills);
+    h_sel(g, st, TaDialogKind::TaSkills, ta_s("skill1"));
+    ta_open_dialog(g, st, TaDialogKind::TaOpen);
+    h_sel(g, st, TaDialogKind::TaOpen, ta_s("session:ses_ddd"));
+    h_sel(g, st, TaDialogKind::TaOpen, ta_s("project:proj1
+/work"));
+    h_sel(g, st, TaDialogKind::TaOpen, ta_s("bogus"));
+    ta_open_dialog(g, st, TaDialogKind::TaWorkspaces);
+    h_sel(g, st, TaDialogKind::TaWorkspaces, ta_s("/work/sub
+sub"));
+    h_sel(g, st, TaDialogKind::TaWorkspaces, ta_s("nonsense"));
+    ta_open_dialog(g, st, TaDialogKind::TaExperiments);
+    h_sel(g, st, TaDialogKind::TaExperiments, ta_s("new-designs"));
+    let exp_out: Str = ta_s("");
+    let i: i64 = 0;
+    while i < len((*st.screens).experiments_config) {
+        if i > 0 { exp_out = ta_cat(exp_out, ta_s(",")); };
+        exp_out = ta_cat3(exp_out, ta_str_copy((*st.screens).experiments_config[i].key), ta_cat(ta_s("="), h_bool_str((*st.screens).experiments_config[i].value)));
+        i = i + 1;
+    }
+    h_kv(ta_s("exp.config"), exp_out);
+    h_sel(g, st, TaDialogKind::TaExperiments, ta_s("rich_media"));
+    ta_open_dialog(g, st, TaDialogKind::TaStash);
+    h_sel(g, st, TaDialogKind::TaStash, ta_s("stash1"));
+    ta_open_dialog(g, st, TaDialogKind::TaUsageSelect);
+    h_sel(g, st, TaDialogKind::TaUsageSelect, ta_s("go:plan"));
+    h_sel(g, st, TaDialogKind::TaUsageSelect, ta_s("mod-x"));
+    ta_open_dialog(g, st, TaDialogKind::TaSettings);
+    h_sel(g, st, TaDialogKind::TaSettings, ta_s("1"));
+    h_p(ta_s("case select_queued"));
+    ta_admit_pending(g, st, Vec::new(), TaDelivery::TaQueue, ta_s("queued one"), Vec::new());
+    ta_admit_pending(g, st, Vec::new(), TaDelivery::TaQueue, ta_s("queued two"), Vec::new());
+    ta_open_dialog(g, st, TaDialogKind::TaQueuedPrompts);
+    h_sel(g, st, TaDialogKind::TaQueuedPrompts, ta_s("1"));
+    let deliveries: Str = ta_s("");
+    let j: i64 = 0;
+    while j < len((*st.lists_c).queued) {
+        if j > 0 { deliveries = ta_cat(deliveries, ta_s(",")); };
+        match (*st.lists_c).queued[j].pending_delivery {
+            TaDelivery::TaSteer => { deliveries = ta_cat(deliveries, ta_s("steer")); },
+            TaDelivery::TaQueue => { deliveries = ta_cat(deliveries, ta_s("queue")); }
+        };
+        j = j + 1;
+    }
+    h_kv(ta_s("queued deliveries"), deliveries);
+    h_p(ta_s("case select_pending_steer"));
+    let target_id: Str = ta_s("");
+    if len((*st.lists_c).queued) > 0 { target_id = ta_str_copy((*st.lists_c).queued[0].pending_id); };
+    (*st.scalars).pending_steer_target = Some(ta_str_copy(target_id));
+    h_sel(g, st, TaDialogKind::TaPendingSteer, ta_s("queue"));
+    (*st.scalars).pending_steer_target = Some(ta_str_copy(target_id));
+    h_sel(g, st, TaDialogKind::TaPendingSteer, ta_s("cancel"));
+    h_kvi(ta_s("queued"), len((*st.lists_c).queued));
+    (*st.scalars).pending_steer_target = None;
+    h_sel(g, st, TaDialogKind::TaPendingSteer, ta_s("cancel"));
+    h_p(ta_s("case select_plugins"));
+    h_setup_plugins(st);
+    ta_open_dialog(g, st, TaDialogKind::TaPluginsList);
+    h_sel(g, st, TaDialogKind::TaPluginsList, ta_s("plug1"));
+    h_kv(ta_s("plugin.disabled"), h_join(&(*st.lists_c).plugin_disabled, ta_s(",")));
+    ta_open_dialog(g, st, TaDialogKind::TaPluginsList);
+    h_sel(g, st, TaDialogKind::TaPluginsList, ta_s("plug2"));
+    h_p(ta_s("case open_after_sign_in"));
+    ta_open_after_sign_in(g, st, ta_s("google-ai-plan"));
+    let tui2: TlTui = ta_tui(st);
+    h_p(ta_cat3(ta_s("tui.model "), tui2.provider, ta_cat3(ta_s("/"), tui2.model, ta_cat(ta_s(" var="), h_opt_str(tui2.variant)))));
+    h_dump_dialog(st);
+    ta_open_after_sign_in(g, st, ta_s("int2"));
+    h_dump_dialog(st);
+    let has_discover: i64 = 0;
+    match (*st.scalars).model_discover_until_bits {
+        Some(_) => { has_discover = 1; },
+        None => {}
+    };
+    h_kvi(ta_s("discover"), has_discover);
+}
+
+fn h_opt_str(v: Option<Str>) -> Str {
+    return match v {
+        Some(s) => { ta_str_copy(s) },
+        None => { ta_s("none") }
+    };
+}
+
+fn h_bool_str(b: bool) -> Str {
+    if b { return ta_s("true"); };
+    return ta_s("false");
+}
+
+fn h_setup_plugins(st: &TaState) {
+    let entries: Vec<TfPluginEntry> = Vec::new();
+    entries.push(TfPluginEntry { key: ta_s("plug1"), is_tui: true, internal: false, has_id: true, id: ta_s("plug1"), target: ta_s("plug1"), status: ta_s("active"), has_error: false, error: ta_s(""), has_error_ref: false, error_ref: ta_s(""), has_version: true, version: ta_s("1.0"), outdated: false, updating: false, local: false, has_package_target: false, package_target: ta_s("") });
+    entries.push(TfPluginEntry { key: ta_s("plug2"), is_tui: false, internal: false, has_id: false, id: ta_s(""), target: ta_s("plug2"), status: ta_s("failed"), has_error: true, error: ta_s("boom"), has_error_ref: false, error_ref: ta_s(""), has_version: false, version: ta_s(""), outdated: false, updating: false, local: false, has_package_target: false, package_target: ta_s("") });
+    (*st.screens).plugin_entries = entries;
+}
+
+fn h_json_str(v: &JsonT) -> Str {
+    return match *v {
+        JsonT::JString(s) => { ta_cat3(ta_s("\""), ta_str_copy(s), ta_s("\"")) },
+        JsonT::JBool(b) => { h_bool_str(b) },
+        JsonT::JNull => { ta_s("null") },
+        _ => { ta_s("?") }
+    };
 }
 
 fn h_history_texts(st: &TaState) -> Str {

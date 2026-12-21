@@ -914,7 +914,7 @@ struct TaConnectForm {
     cf_integration: Str,
     cf_method: Str,
     cf_title: Str,
-    cf_fields: Vec<AlFormField>,
+    cf_fields: Vec<i64>,
     cf_answers: Vec<TaAnswerPair>,
     cf_done: Vec<Str>,
     cf_selected: i64,
@@ -1330,6 +1330,7 @@ struct TaGlobals {
     goal_stash: Vec<TaGoalStash>,
     goal_mailbox: Vec<TaGoalMailboxEntry>,
     server_cmd_mode: i64,
+    pending_updates: Vec<Str>,
     server_cmd_text: Str,
     host: TaHost,
 }
@@ -1344,6 +1345,7 @@ fn ta_globals_new(host: TaHost) -> TaGlobals {
         goal_stash: Vec::new(),
         goal_mailbox: Vec::new(),
         server_cmd_mode: 0,
+        pending_updates: Vec::new(),
         server_cmd_text: ta_s(""),
         host: host,
     };
@@ -11174,4 +11176,1137 @@ fn tsb_tabs_of_json(json: &JsonT) -> Vec<TsbTab> {
         _ => {}
     };
     return tsb_dedupe_tabs(&out);
+}
+
+// ---- S4a: connect views + select_dialog + open_after_sign_in ----
+
+fn ta_connect_integration_idx(st: &TaState, id: Str) -> i64 {
+    let i: i64 = 0;
+    while i < len((*st.catalog).integrations) {
+        if ta_eq((*st.catalog).integrations[i].id, id) { return i; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+fn ta_close_connect(st: &TaState) {
+    (*st.connect_view).has = false;
+}
+
+fn ta_set_connect_view(st: &TaState, view: TaConnectView) {
+    (*st.connect_view).has = true;
+    (*st.connect_view).view = view;
+}
+
+fn ta_connect_view_new() -> TaConnectView {
+    return TaConnectView {
+        kind: 0, integration: ta_s(""), dialog: td_state_blank(), deleting: None,
+        prompt: TaConnectPrompt { cp_integration: ta_s(""), cp_title: ta_s(""), cp_error: None, cp_text: ta_s(""), cp_cursor: 0 },
+        title: ta_s(""), attempt: None, text_a: ta_s(""), text_b: ta_s(""), text_c: ta_s(""), cursor: 0,
+        form: ta_connect_form_blank(),
+    };
+}
+
+
+fn ta_set_connect_attempt(st: &TaState, attempt: CnAttempt) {
+    if !(*st.connect_view).has { return; };
+    if (*st.connect_view).view.kind != 3 { return; };
+    let prompt: TaConnectPrompt = TaConnectPrompt {
+        cp_integration: ta_str_copy((*st.connect_view).view.integration),
+        cp_title: ta_str_copy((*st.connect_view).view.title),
+        cp_error: None, cp_text: ta_s(""), cp_cursor: 0,
+    };
+    let view: TaConnectView = (*st.connect_view).view;
+    let is_code: bool = false;
+    match attempt.mode {
+        CnAttemptMode::Code => { is_code = true; },
+        _ => {}
+    };
+    if is_code {
+        view.kind = 4;
+        view.prompt = prompt;
+        view.attempt = Some(attempt);
+    } else if attempt.paste {
+        view.kind = 5;
+        view.prompt = prompt;
+        view.attempt = Some(attempt);
+    } else {
+        view.attempt = Some(attempt);
+        view.text_a = cn_waiting_authorization();
+    };
+    ta_set_connect_view(st, view);
+}
+
+fn ta_set_connect_command_output(st: &TaState, output: Str, message: Str) {
+    if !(*st.connect_view).has { return; };
+    if (*st.connect_view).view.kind != 6 { return; };
+    (*st.connect_view).view.text_a = output;
+    (*st.connect_view).view.text_b = message;
+}
+
+fn ta_set_connect_external_opened(st: &TaState, opened: bool) {
+    if !(*st.connect_view).has { return; };
+    if (*st.connect_view).view.kind != 8 { return; };
+    (*st.connect_view).view.form.cf_opened = (*st.connect_view).view.form.cf_opened || opened;
+    (*st.connect_view).view.form.cf_opening = false;
+}
+
+fn ta_set_connect_error(st: &TaState, error: Str) {
+    if !(*st.connect_view).has { return; };
+    let kind: i64 = (*st.connect_view).view.kind;
+    if kind == 2 || kind == 4 || kind == 5 {
+        (*st.connect_view).view.prompt.cp_error = Some(error);
+    };
+}
+
+fn ta_answers_fields(answers: &Vec<TaAnswerPair>) -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(answers) {
+        out.push(JsonTField { key: ta_str_copy(answers[i].key), value: answers[i].value });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_connect_form_current(st: &TaState, form: &TaConnectForm) -> i64 {
+    let fields: Vec<JsonTField> = ta_answers_fields(&form.cf_answers);
+    let plan: Vec<CnFormPlanItem> = cn_form_plan(&(*st.catalog), &form.cf_fields, &fields);
+    let i: i64 = 0;
+    while i < len(plan) {
+        match plan[i] {
+            CnFormPlanItem::Ask(field_idx) => {
+                let key: Str = (*st.catalog).fields[field_idx].key;
+                if !ta_str_in(&form.cf_done, key) { return field_idx; };
+            },
+            CnFormPlanItem::Default(_) => {}
+        };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+
+fn ta_connect_form_init(st: &TaState, form: &TaConnectForm) {
+    let current: i64 = ta_connect_form_current(st, form);
+    if current < 0 { return; };
+    let field: CnFormField = (*st.catalog).fields[current];
+    let text: Str = ta_s("");
+    if ta_eq(field.field_type, ta_s("string")) && len(field.options_idx) > 0 && field.custom {
+        text = cn_form_custom_initial(&(*st.catalog), current);
+    } else {
+        text = cn_form_text_initial(&field);
+    };
+    form.cf_selected = cn_form_selected_initial(&(*st.catalog), current);
+    form.cf_editing = false;
+    form.cf_text = ta_str_copy(text);
+    form.cf_cursor = text.len;
+    form.cf_error = None;
+    form.cf_opened = false;
+    form.cf_opening = false;
+    form.cf_multi = cn_form_multi_initial(&field);
+    form.cf_filter = ta_s("");
+}
+
+fn ta_method_form(meth: &CnMethod) -> Option<Vec<i64>> {
+    return match meth {
+        CnMethod::Key(k) => { cn_clone_opt_i64s(&k.form) },
+        CnMethod::OAuth(o) => { cn_clone_opt_i64s(&o.form) },
+        CnMethod::External(e) => { cn_clone_opt_i64s(&e.form) },
+        _ => { None }
+    };
+}
+
+fn ta_connect_plan_has_ask(plan: &Vec<CnFormPlanItem>) -> bool {
+    let i: i64 = 0;
+    while i < len(plan) {
+        match plan[i] {
+            CnFormPlanItem::Ask(_) => { return true; },
+            CnFormPlanItem::Default(_) => {}
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ta_connect_instant_answers(st: &TaState, plan: &Vec<CnFormPlanItem>) -> Vec<TaAnswerPair> {
+    let answers: Vec<TaAnswerPair> = Vec::new();
+    let j: i64 = 0;
+    while j < len(plan) {
+        match plan[j] {
+            CnFormPlanItem::Default(field_idx) => {
+                match (*st.catalog).fields[field_idx].default_val {
+                    Some(v) => {
+                        answers.push(TaAnswerPair { key: ta_str_copy((*st.catalog).fields[field_idx].key), value: v });
+                    },
+                    None => {}
+                };
+            },
+            CnFormPlanItem::Ask(_) => {}
+        };
+        j = j + 1;
+    }
+    return answers;
+}
+
+fn ta_open_connect_method_form(st: &TaState, choice: CnChoice, fields: Vec<i64>) -> TaAction {
+    let empty_answers: Vec<JsonTField> = Vec::new();
+    let plan: Vec<CnFormPlanItem> = cn_form_plan(&(*st.catalog), &fields, &empty_answers);
+    if !ta_connect_plan_has_ask(&plan) {
+        let answers: Vec<TaAnswerPair> = ta_connect_instant_answers(st, &plan);
+        let direct: TaAction = ta_open_connect_method_direct(st, choice);
+        return TaAction::TaConnectFormAnswer(ta_str_copy(choice.integration_id), cn_method_value(&choice.meth), answers);
+    };
+    return ta_open_connect_form(st, choice, fields);
+}
+
+fn ta_open_connect_method(g: &TaGlobals, st: &TaState, choice: CnChoice) -> TaAction {
+    let form_opt: Option<Vec<i64>> = ta_method_form(&choice.meth);
+    match form_opt {
+        Some(fields) => {
+            if len(fields) > 0 {
+                return ta_open_connect_method_form(st, choice, fields);
+            };
+            return ta_open_connect_method_direct(st, choice);
+        },
+        None => { return ta_open_connect_method_direct(st, choice); }
+    }
+    return TaAction::TaContinue;
+}
+
+fn ta_open_connect_form(st: &TaState, choice: CnChoice, fields: Vec<i64>) -> TaAction {
+    let title: Str = ta_s("");
+    let is_key: bool = false;
+    match choice.meth {
+        CnMethod::Key(_) => { is_key = true; },
+        _ => {}
+    };
+    if is_key {
+        let idx: i64 = ta_connect_integration_idx(st, choice.integration_id);
+        title = cn_key_title(&(*st.catalog).integrations[idx], &choice.meth);
+    } else {
+        title = cn_method_title(&choice.meth);
+    };
+    let form: TaConnectForm = TaConnectForm {
+        cf_integration: ta_str_copy(choice.integration_id),
+        cf_method: cn_method_value(&choice.meth),
+        cf_title: title,
+        cf_fields: fields,
+        cf_answers: Vec::new(),
+        cf_done: Vec::new(),
+        cf_selected: 0,
+        cf_editing: false,
+        cf_text: ta_s(""),
+        cf_cursor: 0,
+        cf_error: None,
+        cf_opened: false,
+        cf_opening: false,
+        cf_multi: Vec::new(),
+        cf_filter: ta_s(""),
+    };
+    ta_connect_form_init(st, &form);
+    let view: TaConnectView = ta_connect_view_new();
+    view.kind = 8;
+    view.integration = ta_str_copy(choice.integration_id);
+    view.form = form;
+    ta_set_connect_view(st, view);
+    return TaAction::TaContinue;
+}
+
+fn ta_open_connect_method_direct(st: &TaState, choice: CnChoice) -> TaAction {
+    let title: Str = cn_method_title(&choice.meth);
+    let view: TaConnectView = ta_connect_view_new();
+    view.integration = ta_str_copy(choice.integration_id);
+    view.title = ta_str_copy(title);
+    let message: Option<Str> = None;
+    match choice.meth {
+        CnMethod::Key(_) => {
+            let idx: i64 = ta_connect_integration_idx(st, choice.integration_id);
+            view.kind = 2;
+            view.prompt = TaConnectPrompt {
+                cp_integration: ta_str_copy(choice.integration_id),
+                cp_title: cn_key_title(&(*st.catalog).integrations[idx], &choice.meth),
+                cp_error: None, cp_text: ta_s(""), cp_cursor: 0,
+            };
+        },
+        CnMethod::Command(_) => {
+            view.kind = 6;
+            view.text_a = ta_s("");
+            view.text_b = cn_starting_command();
+            message = Some(cn_method_value(&choice.meth));
+        },
+        CnMethod::External(_) => {
+            view.kind = 3;
+            view.attempt = None;
+            view.text_a = cn_connecting_external();
+            message = Some(cn_method_value(&choice.meth));
+        },
+        _ => {
+            view.kind = 3;
+            view.attempt = None;
+            view.text_a = cn_starting_authorization();
+            message = Some(cn_method_value(&choice.meth));
+        }
+    };
+    ta_set_connect_view(st, view);
+    match message {
+        Some(method_value) => {
+            return TaAction::TaConnectMethodSelected(ta_str_copy(choice.integration_id), method_value);
+        },
+        None => { return TaAction::TaContinue; }
+    }
+    return TaAction::TaContinue;
+}
+
+fn ta_open_connect_accounts(st: &TaState, integration_idx: i64) {
+    let members: Vec<i64> = cn_members(&(*st.catalog), integration_idx);
+    let choices: Vec<CnChoice> = cn_choices(&(*st.catalog), &members);
+    let theme: TtTheme = ta_current_theme(st);
+    let tui: TlTui = ta_tui(st);
+    let d: CnDialog = cn_accounts_dialog(&(*st.catalog), &members, &choices, ta_new_designs(st), None, None, Some(ta_theme_copy(&theme)), Some(tui.color_enabled));
+    let view: TaConnectView = ta_connect_view_new();
+    view.kind = 0;
+    view.integration = ta_str_copy((*st.catalog).integrations[integration_idx].id);
+    view.dialog = ta_td_of_cn(&d, &theme);
+    view.deleting = None;
+    ta_set_connect_view(st, view);
+}
+
+fn ta_connect_choices_of(st: &TaState, integration_idx: i64, choices_in: Option<Vec<CnChoice>>) -> Vec<CnChoice> {
+    let choices: Vec<CnChoice> = Vec::new();
+    match choices_in {
+        Some(cs) => {
+            let i: i64 = 0;
+            while i < len(cs) { choices.push(cs[i]); i = i + 1; }
+        },
+        None => {
+            let members: Vec<i64> = cn_members(&(*st.catalog), integration_idx);
+            let cs: Vec<CnChoice> = cn_choices(&(*st.catalog), &members);
+            let i: i64 = 0;
+            while i < len(cs) { choices.push(cs[i]); i = i + 1; }
+        }
+    };
+    return choices;
+}
+
+fn ta_open_connect_methods_dialog(st: &TaState, integration_idx: i64, choices: &Vec<CnChoice>) {
+    let theme: TtTheme = ta_current_theme(st);
+    let tui: TlTui = ta_tui(st);
+    let d: CnDialog = cn_method_dialog(ta_str_copy((*st.catalog).integrations[integration_idx].name), choices, ta_new_designs(st), Some(ta_theme_copy(&theme)), Some(tui.color_enabled));
+    let view: TaConnectView = ta_connect_view_new();
+    view.kind = 1;
+    view.integration = ta_str_copy((*st.catalog).integrations[integration_idx].id);
+    view.dialog = ta_td_of_cn(&d, &theme);
+    ta_set_connect_view(st, view);
+}
+
+fn ta_open_connect_methods(g: &TaGlobals, st: &TaState, integration_idx: i64, choices_in: Option<Vec<CnChoice>>) -> TaAction {
+    let choices: Vec<CnChoice> = ta_connect_choices_of(st, integration_idx, choices_in);
+    if len(choices) == 1 {
+        return ta_open_connect_method(g, st, choices[0]);
+    };
+    ta_open_connect_methods_dialog(st, integration_idx, &choices);
+    return TaAction::TaContinue;
+}
+
+fn ta_open_connect_integration(g: &TaGlobals, st: &TaState, integration_id: Str) -> TaAction {
+    let idx: i64 = ta_connect_integration_idx(st, integration_id);
+    if idx < 0 { return TaAction::TaConnectSelected(ta_str_copy(integration_id)); };
+    let members: Vec<i64> = cn_members(&(*st.catalog), idx);
+    let has_credentials: bool = false;
+    let i: i64 = 0;
+    while i < len(members) {
+        if len(cn_credential_connections(&(*st.catalog), members[i])) > 0 { has_credentials = true; };
+        i = i + 1;
+    }
+    if has_credentials {
+        ta_open_connect_accounts(st, idx);
+        return TaAction::TaContinue;
+    };
+    return ta_open_connect_methods(g, st, idx, None);
+}
+
+fn ta_open_connect_auto(g: &TaGlobals, st: &TaState, integration_id: Str) -> TaAction {
+    let idx: i64 = ta_connect_integration_idx(st, integration_id);
+    if idx < 0 { return TaAction::TaConnectSelected(ta_str_copy(integration_id)); };
+    return ta_open_connect_integration(g, st, integration_id);
+}
+
+fn ta_effect_tag(effect: &TaEffect) -> i64 {
+    return match effect {
+        TaEffect::TaContinue => { 0 },
+        TaEffect::TaExit => { 1 },
+        TaEffect::TaCommand(_) => { 2 },
+        TaEffect::TaActivateSession(_) => { 3 },
+        TaEffect::TaOpenUrl(_) => { 4 },
+        TaEffect::TaCopySelection(_) => { 5 },
+        TaEffect::TaSettingChanged(_, _) => { 6 },
+        TaEffect::TaSettingOpenPicker(_) => { 7 },
+        TaEffect::TaPluginPanelClose => { 8 },
+        TaEffect::TaSubmit(_) => { 9 },
+        TaEffect::TaOpenEditor(_) => { 10 },
+        TaEffect::TaConnectSelected(_) => { 11 },
+        TaEffect::TaModelSelected(_) => { 12 },
+        TaEffect::TaAgentSelected(_) => { 13 },
+        TaEffect::TaVariantSelected(_) => { 14 }
+    };
+}
+
+fn ta_effect_str(effect: &TaEffect) -> Str {
+    return match effect {
+        TaEffect::TaCommand(c) => { ta_str_copy(c) },
+        TaEffect::TaActivateSession(id) => { ta_str_copy(id) },
+        TaEffect::TaOpenUrl(u) => { ta_str_copy(u) },
+        TaEffect::TaCopySelection(t) => { ta_str_copy(t) },
+        TaEffect::TaSettingChanged(id, _) => { ta_str_copy(id) },
+        TaEffect::TaSettingOpenPicker(id) => { ta_str_copy(id) },
+        TaEffect::TaSubmit(t) => { ta_str_copy(t) },
+        TaEffect::TaOpenEditor(t) => { ta_str_copy(t) },
+        TaEffect::TaConnectSelected(id) => { ta_str_copy(id) },
+        TaEffect::TaModelSelected(v) => { ta_str_copy(v) },
+        TaEffect::TaAgentSelected(a) => { ta_str_copy(a) },
+        _ => { ta_s("") }
+    };
+}
+
+struct TaActionCell {
+    action: TaAction,
+}
+
+fn ta_act_set_0(cell: &TaActionCell, tag: i64, text: Str) {
+    if tag == 0 { cell.action = TaAction::TaContinue; return; };
+    cell.action = TaAction::TaExit;
+}
+
+fn ta_act_set_2(cell: &TaActionCell, tag: i64, text: Str) {
+    if tag == 2 { cell.action = TaAction::TaCommand(text); return; };
+    cell.action = TaAction::TaActivateSession(text);
+}
+
+fn ta_act_set_4(cell: &TaActionCell, tag: i64, text: Str) {
+    if tag == 4 { cell.action = TaAction::TaOpenUrl(text); return; };
+    cell.action = TaAction::TaCopySelection(text);
+}
+
+fn ta_act_set_7(cell: &TaActionCell, tag: i64, text: Str) {
+    if tag == 7 { cell.action = TaAction::TaSettingOpenPicker(text); return; };
+    cell.action = TaAction::TaPluginPanelClose;
+}
+
+fn ta_act_set_9(cell: &TaActionCell, tag: i64, text: Str) {
+    if tag == 9 { cell.action = TaAction::TaSubmit(text); return; };
+    cell.action = TaAction::TaOpenEditor(text);
+}
+
+fn ta_act_set_11(cell: &TaActionCell, tag: i64, text: Str) {
+    if tag == 11 { cell.action = TaAction::TaConnectSelected(text); return; };
+    cell.action = TaAction::TaModelSelected(text);
+}
+
+fn ta_act_set_13(cell: &TaActionCell, tag: i64, text: Str) {
+    cell.action = TaAction::TaAgentSelected(text);
+}
+
+fn ta_action_of_effect_setting(effect: &TaEffect, cell: &TaActionCell) {
+    match effect {
+        TaEffect::TaSettingChanged(id, v) => { cell.action = TaAction::TaSettingChanged(ta_str_copy(id), v); return; },
+        _ => { cell.action = TaAction::TaContinue; return; }
+    };
+}
+
+fn ta_action_of_effect_variant(effect: &TaEffect, cell: &TaActionCell) {
+    match effect {
+        TaEffect::TaVariantSelected(v) => { cell.action = TaAction::TaVariantSelected(ta_opt_str_copy(&v)); return; },
+        _ => { cell.action = TaAction::TaContinue; return; }
+    };
+}
+
+fn ta_action_of_effect_special(effect: &TaEffect, cell: &TaActionCell, tag: i64) {
+    if tag == 6 { ta_action_of_effect_setting(effect, cell); return; };
+    ta_action_of_effect_variant(effect, cell);
+}
+
+fn ta_action_of_effect_into(effect: &TaEffect, cell: &TaActionCell) {
+    let tag: i64 = ta_effect_tag(effect);
+    if tag == 6 || tag == 14 { ta_action_of_effect_special(effect, cell, tag); return; };
+    let text: Str = ta_effect_str(effect);
+    if tag < 2 { ta_act_set_0(cell, tag, text); return; };
+    if tag < 4 { ta_act_set_2(cell, tag, text); return; };
+    if tag < 6 { ta_act_set_4(cell, tag, text); return; };
+    if tag < 9 { ta_act_set_7(cell, tag, text); return; };
+    if tag < 11 { ta_act_set_9(cell, tag, text); return; };
+    if tag < 13 { ta_act_set_11(cell, tag, text); return; };
+    ta_act_set_13(cell, tag, text);
+}
+
+fn ta_action_of_effect(effect: TaEffect) -> TaAction {
+    let cell: TaActionCell = TaActionCell { action: TaAction::TaContinue };
+    ta_action_of_effect_into(&effect, &cell);
+    return cell.action;
+}
+
+fn ta_pending_update(g: &TaGlobals, session_id: Str, pending_id: Str, delivery: Str) {
+    g.pending_updates.push(str_cat(str_cat(session_id, ta_s("|")), str_cat(pending_id, str_cat(ta_s("|"), delivery))));
+}
+
+fn ta_action_is_unhandled(a: &TaAction) -> bool {
+    match a {
+        TaAction::TaCommand(tag) => { return ta_eq(tag, ta_unhandled_tag()); },
+        _ => { return false; }
+    }
+    return false;
+}
+
+
+fn ta_select_dialog(g: &TaGlobals, st: &TaState, kind: TaDialogKind, value: Str) -> TaAction {
+    let prior_has: bool = (*st.dialog).has;
+    let prior_kind: TaDialogKind = (*st.dialog).kind;
+    let prior_dialog: TdState = (*st.dialog).dialog;
+    ta_close_dialog(st);
+    let cell: TaActionCell = TaActionCell { action: TaAction::TaCommand(ta_unhandled_tag()) };
+    ta_select_a_into(g, st, kind, value, prior_has, prior_kind, &prior_dialog, &cell);
+    if ta_action_is_unhandled(&cell.action) {
+        ta_select_b_into(g, st, kind, value, &cell);
+    };
+    return cell.action;
+}
+
+fn ta_select_unhandled() -> TaAction {
+    return TaAction::TaCommand(ta_unhandled_tag());
+}
+
+fn ta_kind_is(kind: TaDialogKind, other: TaDialogKind) -> bool {
+    return ta_dialog_kind_tag(kind) == ta_dialog_kind_tag(other);
+}
+
+fn ta_select_a_into(g: &TaGlobals, st: &TaState, kind: TaDialogKind, value: Str, prior_has: bool, prior_kind: TaDialogKind, prior_dialog: &TdState, cell: &TaActionCell) {
+    if ta_kind_is(kind, TaDialogKind::TaPluginsList) {
+        ta_select_plugins_into(g, st, value, prior_has, prior_kind, prior_dialog, cell);
+        return;
+    };
+    if ta_kind_is(kind, TaDialogKind::TaPluginDialog) { cell.action = TaAction::TaContinue; return; };
+    if ta_kind_is(kind, TaDialogKind::TaQueuedPrompts) {
+        ta_select_queued_into(g, st, value, cell);
+        return;
+    };
+    if ta_kind_is(kind, TaDialogKind::TaPendingSteer) {
+        ta_select_pending_steer_into(g, st, value, cell);
+        return;
+    };
+    ta_select_a2_into(g, st, kind, value, cell);
+}
+
+fn ta_select_a2_into(g: &TaGlobals, st: &TaState, kind: TaDialogKind, value: Str, cell: &TaActionCell) {
+    if ta_kind_is(kind, TaDialogKind::TaPalette) {
+        ta_select_palette_into(g, st, value, cell);
+        return;
+    };
+    if ta_kind_is(kind, TaDialogKind::TaModels) {
+        ta_select_models_into(g, st, value, cell);
+        return;
+    };
+    if ta_kind_is(kind, TaDialogKind::TaAgents) {
+        ta_set_agent(st, value);
+        ta_sync_agent_color(st);
+        cell.action = TaAction::TaAgentSelected(ta_str_copy(value));
+        return;
+    };
+    if ta_kind_is(kind, TaDialogKind::TaSessions) {
+        tsb_activate(&(*st.tabs), value);
+        (*st.scalars).session_to_delete = None;
+        cell.action = TaAction::TaActivateSession(ta_str_copy(value));
+        return;
+    };
+    ta_select_a3_into(g, st, kind, value, cell);
+}
+
+fn ta_select_palette_into(g: &TaGlobals, st: &TaState, value: Str, cell: &TaActionCell) {
+    if value.len > 8 && ta_eq(ta_sub(value, 0, 8), ta_s("session:")) {
+        let id: Str = ta_sub(value, 8, value.len - 8);
+        tsb_activate(&(*st.tabs), id);
+        cell.action = TaAction::TaActivateSession(id);
+        return;
+    };
+    let effect: TaEffect = ta_dispatch_command(g, st, value);
+    ta_action_of_effect_into(&effect, cell);
+}
+
+fn ta_select_a3_into(g: &TaGlobals, st: &TaState, kind: TaDialogKind, value: Str, cell: &TaActionCell) {
+    if ta_kind_is(kind, TaDialogKind::TaTimeline) {
+        ta_jump_to_message(g, st, value);
+        (*st.scalars).message_target = Some(ta_str_copy(value));
+        ta_open_dialog(g, st, TaDialogKind::TaMessageActions);
+        cell.action = TaAction::TaContinue;
+        return;
+    };
+    if ta_kind_is(kind, TaDialogKind::TaFork) {
+        (*st.scalars).fork_pending = true;
+        if value.len == 0 { cell.action = TaAction::TaCommand(ta_s("session.fork")); return; };
+        cell.action = TaAction::TaCommand(str_cat(ta_s("session.fork:"), value));
+        return;
+    };
+    ta_select_a4_into(g, st, kind, value, cell);
+}
+
+fn ta_select_a4_into(g: &TaGlobals, st: &TaState, kind: TaDialogKind, value: Str, cell: &TaActionCell) {
+    if ta_kind_is(kind, TaDialogKind::TaDiffBase) {
+        (*st.screens).diff_base = Some(ta_str_copy(value));
+        ta_diff_reset(st);
+        ta_open_panel(st, TaPanelKind::TaDiff);
+        cell.action = TaAction::TaCommand(str_cat(ta_s("diff.base:"), value));
+        return;
+    };
+    if ta_kind_is(kind, TaDialogKind::TaDiffSource) {
+        if ta_eq(value, ta_s("base")) {
+            ta_open_dialog(g, st, TaDialogKind::TaDiffBase);
+            cell.action = TaAction::TaContinue;
+            return;
+        };
+        (*st.screens).diff_source = ta_str_copy(value);
+        ta_diff_reset(st);
+        ta_open_panel(st, TaPanelKind::TaDiff);
+        cell.action = TaAction::TaCommand(str_cat(ta_s("diff.source:"), value));
+        return;
+    };
+    if ta_kind_is(kind, TaDialogKind::TaMessageActions) {
+        ta_select_message_actions_into(g, st, value, cell);
+        return;
+    };
+}
+
+fn ta_select_message_actions_into(g: &TaGlobals, st: &TaState, value: Str, cell: &TaActionCell) {
+    let target: Str = ta_s("");
+    match (*st.scalars).message_target {
+        Some(t) => { target = ta_str_copy(t); },
+        None => {}
+    };
+    if ta_eq(value, ta_s("message.jump")) {
+        ta_jump_to_message(g, st, target);
+        cell.action = TaAction::TaContinue;
+        return;
+    };
+    if ta_eq(value, ta_s("session.fork")) {
+        (*st.scalars).fork_pending = true;
+        cell.action = TaAction::TaCommand(str_cat(ta_s("session.fork:"), target));
+        return;
+    };
+    ta_select_message_actions2_into(value, target, cell);
+}
+
+fn ta_select_message_actions2_into(value: Str, target: Str, cell: &TaActionCell) {
+    if ta_eq(value, ta_s("session.revert")) {
+        cell.action = TaAction::TaCommand(str_cat(ta_s("session.revert:"), target));
+        return;
+    };
+    if ta_eq(value, ta_s("message.copy")) {
+        cell.action = TaAction::TaCommand(str_cat(ta_s("message.copy:"), target));
+        return;
+    };
+    cell.action = TaAction::TaCommand(str_cat(str_cat(value, ta_s(":")), target));
+}
+
+fn ta_diff_reset(st: &TaState) {
+    (*st.scalars).diff_selected = None;
+    (*st.scalars).diff_scroll = 0;
+    (*st.lists_c).diff_reviewed = Vec::new();
+    (*st.scalars).diff_hunk = None;
+}
+
+fn ta_select_plugins_into(g: &TaGlobals, st: &TaState, value: Str, prior_has: bool, prior_kind: TaDialogKind, prior_dialog: &TdState, cell: &TaActionCell) {
+    let entries: Vec<TfPluginEntry> = ta_plugin_entries(st);
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(entries) {
+        if ta_eq(entries[i].key, value) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 {
+        let entry: TfPluginEntry = entries[found];
+        let is_tui: bool = entry.is_tui;
+        let has_id: bool = entry.has_id;
+        let entry_id: Str = ta_str_copy(entry.id);
+        if is_tui && has_id {
+            if ta_plugin_disabled(st, entry_id) {
+                let kept: Vec<Str> = Vec::new();
+                let j: i64 = 0;
+                while j < len((*st.lists_c).plugin_disabled) {
+                    if !ta_eq((*st.lists_c).plugin_disabled[j], entry_id) { kept.push((*st.lists_c).plugin_disabled[j]); };
+                    j = j + 1;
+                }
+                (*st.lists_c).plugin_disabled = kept;
+            } else {
+                let next: Vec<Str> = Vec::new();
+                next.push(ta_str_copy(entry_id));
+                let j: i64 = 0;
+                while j < len((*st.lists_c).plugin_disabled) { next.push((*st.lists_c).plugin_disabled[j]); j = j + 1; }
+                (*st.lists_c).plugin_disabled = next;
+            };
+            if prior_has && ta_kind_is(prior_kind, TaDialogKind::TaPluginsList) {
+                ta_rebuild_plugins_dialog(g, st, prior_dialog);
+            } else {
+                ta_open_plugins_dialog(g, st, None);
+            };
+            cell.action = TaAction::TaCommand(str_cat(ta_s("plugins.toggle:"), entry_id)); return;
+        };
+        let has_error: bool = entry.has_error;
+        if has_error {
+            let visible: Vec<TfPluginEntry> = ta_visible_plugin_entries(st);
+            let index: i64 = 0;
+            let k: i64 = 0;
+            while k < len(visible) {
+                if ta_eq(visible[k].key, entry.key) { index = k; };
+                k = k + 1;
+            }
+            ta_open_plugin_detail(g, st, entry, index);
+            cell.action = TaAction::TaContinue; return;
+        };
+    };
+    ta_open_plugins_dialog(g, st, None);
+    cell.action = TaAction::TaContinue; return;
+}
+
+fn ta_select_queued_into(g: &TaGlobals, st: &TaState, value: Str, cell: &TaActionCell) {
+    let parsed: Option<i64> = ta_parse_i64_opt(value);
+    match parsed {
+        Some(index) => {
+            if index < 0 || index >= len((*st.lists_c).queued) { cell.action = TaAction::TaContinue; return; };
+            let entry: TaPendingPrompt = (*st.lists_c).queued[index];
+            ta_pending_update(g, entry.pending_session_id, entry.pending_id, ta_s("steer"));
+            (*st.lists_c).queued[index].pending_delivery = TaDelivery::TaSteer;
+            cell.action = TaAction::TaContinue; return;
+        },
+        None => { cell.action = TaAction::TaContinue; return; }
+    }
+    cell.action = TaAction::TaContinue; return;
+}
+
+fn ta_select_pending_steer_into(g: &TaGlobals, st: &TaState, value: Str, cell: &TaActionCell) {
+    let target: Option<Str> = ta_opt_str_copy(&(*st.scalars).pending_steer_target);
+    match target {
+        Some(pending_id) => {
+            ta_select_pending_steer_found(g, st, value, pending_id, cell);
+            return;
+        },
+        None => { cell.action = TaAction::TaContinue; return; }
+    }
+    cell.action = TaAction::TaContinue;
+}
+
+fn ta_select_pending_steer_found(g: &TaGlobals, st: &TaState, value: Str, pending_id: Str, cell: &TaActionCell) {
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len((*st.lists_c).queued) {
+        if ta_eq((*st.lists_c).queued[i].pending_id, pending_id) { found = i; };
+        i = i + 1;
+    }
+    if found < 0 {
+        (*st.scalars).pending_steer_target = None;
+        cell.action = TaAction::TaContinue;
+        return;
+    };
+    (*st.scalars).pending_steer_target = None;
+    ta_select_pending_steer_apply(g, st, value, pending_id, found, cell);
+}
+
+fn ta_select_pending_steer_apply(g: &TaGlobals, st: &TaState, value: Str, pending_id: Str, found: i64, cell: &TaActionCell) {
+    let entry: TaPendingPrompt = (*st.lists_c).queued[found];
+    if ta_eq(value, ta_s("queue")) {
+        ta_pending_update(g, entry.pending_session_id, entry.pending_id, ta_s("queue"));
+        (*st.lists_c).queued[found].pending_delivery = TaDelivery::TaQueue;
+        cell.action = TaAction::TaContinue;
+        return;
+    };
+    if ta_eq(value, ta_s("cancel")) {
+        ta_pending_update(g, entry.pending_session_id, entry.pending_id, ta_s("cancel"));
+        ta_remove_pending(st, pending_id);
+        cell.action = TaAction::TaContinue;
+        return;
+    };
+    cell.action = TaAction::TaContinue;
+}
+
+fn ta_remove_pending(st: &TaState, pending_id: Str) {
+    let kept: Vec<TaPendingPrompt> = Vec::new();
+    let j: i64 = 0;
+    while j < len((*st.lists_c).queued) {
+        if !ta_eq((*st.lists_c).queued[j].pending_id, pending_id) { kept.push((*st.lists_c).queued[j]); };
+        j = j + 1;
+    }
+    (*st.lists_c).queued = kept;
+}
+
+fn ta_select_models_into(g: &TaGlobals, st: &TaState, value: Str, cell: &TaActionCell) {
+    let provider: Str = ta_s("");
+    let model: Str = ta_str_copy(value);
+    let slash: i64 = ta_index_opt(value, 47);
+    if slash >= 0 {
+        provider = ta_sub(value, 0, slash);
+        model = ta_sub(value, slash + 1, value.len - slash - 1);
+    };
+    let entry_idx: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len((*st.lists_b).models) {
+        if ta_eq((*st.lists_b).models[i].provider_id, provider) && ta_eq((*st.lists_b).models[i].model_id, model) {
+            entry_idx = i;
+        };
+        i = i + 1;
+    }
+    let variants: Vec<Str> = ta_model_variants_of(st, value);
+    let variant: Option<Str> = None;
+    let idx: i64 = ta_live_idx(st);
+    let old_provider: Str = ta_str_copy((*st.wb).states[idx].app.tui.provider);
+    let old_model: Str = ta_str_copy((*st.wb).states[idx].app.tui.model);
+    (*st.wb).states[idx].app.tui.provider = ta_str_copy(provider);
+    (*st.wb).states[idx].app.tui.model = ta_str_copy(model);
+    (*st.wb).states[idx].app.tui.variant = None;
+    if entry_idx >= 0 {
+        (*st.wb).states[idx].app.tui.model_label = ta_str_copy((*st.lists_b).models[entry_idx].name);
+        (*st.wb).states[idx].app.tui.provider_label = ta_str_copy((*st.lists_b).models[entry_idx].provider_name);
+    } else {
+        if !(ta_eq(old_provider, provider) && ta_eq(old_model, model)) {
+            (*st.wb).states[idx].app.tui.model_label = ta_s("");
+        };
+        if !ta_eq(old_provider, provider) {
+            (*st.wb).states[idx].app.tui.provider_label = ta_s("");
+        };
+    };
+    (*st.lists_a).variants = variants;
+    (*st.scalars).variant_current = None;
+    if len(variants) > 0 {
+        ta_open_dialog(g, st, TaDialogKind::TaVariants);
+    };
+    cell.action = TaAction::TaModelSelected(ta_str_copy(value)); return;
+}
+
+fn ta_model_variants_of(st: &TaState, value: Str) -> Vec<Str> {
+    let i: i64 = 0;
+    while i < len((*st.lists_a).model_variants) {
+        if ta_eq((*st.lists_a).model_variants[i].key, value) {
+            return ta_strs_copy(&(*st.lists_a).model_variants[i].value);
+        };
+        i = i + 1;
+    }
+    return Vec::new();
+}
+
+fn ta_select_b_into(g: &TaGlobals, st: &TaState, kind: TaDialogKind, value: Str, cell: &TaActionCell) {
+    if ta_kind_is(kind, TaDialogKind::TaThemes) {
+        cell.action = ta_set_theme(st, value);
+        if (*st.scalars).themes_return_settings {
+            (*st.scalars).themes_return_settings = false;
+            ta_open_dialog(g, st, TaDialogKind::TaSettings);
+        };
+        return;
+    };
+    if ta_kind_is(kind, TaDialogKind::TaConnect) {
+        cell.action = ta_open_connect_integration(g, st, value);
+        return;
+    };
+    if ta_kind_is(kind, TaDialogKind::TaVariants) {
+        let variant: Option<Str> = tg_variant_value(value);
+        ta_set_variant(st, variant);
+        cell.action = TaAction::TaVariantSelected(variant);
+        return;
+    };
+    if ta_kind_is(kind, TaDialogKind::TaMcps) {
+        ta_select_mcps_into(g, st, value, cell);
+        return;
+    };
+    ta_select_b2_into(g, st, kind, value, cell);
+}
+
+fn ta_select_b2_into(g: &TaGlobals, st: &TaState, kind: TaDialogKind, value: Str, cell: &TaActionCell) {
+    if ta_kind_is(kind, TaDialogKind::TaSkills) {
+        cell.action = TaAction::TaSkillSelected(ta_str_copy(value));
+        return;
+    };
+    if ta_kind_is(kind, TaDialogKind::TaOpen) {
+        match tsc_open_decode_target(value) {
+            Some(target) => { cell.action = TaAction::TaOpenSelected(target); return; },
+            None => { cell.action = TaAction::TaContinue; return; }
+        };
+    };
+    ta_select_b3_into(g, st, kind, value, cell);
+}
+
+fn ta_select_b3_into(g: &TaGlobals, st: &TaState, kind: TaDialogKind, value: Str, cell: &TaActionCell) {
+    if ta_kind_is(kind, TaDialogKind::TaWorkspaces) {
+        match tsc_workspace_decode(value) {
+            Some(selection) => { cell.action = TaAction::TaWorkspaceSelected(selection); return; },
+            None => { cell.action = TaAction::TaContinue; return; }
+        };
+    };
+    if ta_kind_is(kind, TaDialogKind::TaExperiments) {
+        ta_select_experiments_into(g, st, value, cell);
+        return;
+    };
+    if ta_kind_is(kind, TaDialogKind::TaStash) {
+        cell.action = TaAction::TaStashSelected(ta_str_copy(value));
+        return;
+    };
+    if ta_kind_is(kind, TaDialogKind::TaUsageSelect) {
+        ta_select_usage_into(g, st, value, cell);
+        return;
+    };
+    ta_select_b4_into(g, st, kind, value, cell);
+}
+
+fn ta_select_b4_into(g: &TaGlobals, st: &TaState, kind: TaDialogKind, value: Str, cell: &TaActionCell) {
+    if ta_kind_is(kind, TaDialogKind::TaSettings) {
+        ta_select_settings_into(g, st, value, cell);
+        return;
+    };
+    cell.action = TaAction::TaContinue;
+}
+
+fn ta_select_usage_into(g: &TaGlobals, st: &TaState, value: Str, cell: &TaActionCell) {
+    if value.len >= 3 && ta_eq(ta_sub(value, 0, 3), ta_s("go:")) {
+        ta_open_dialog(g, st, TaDialogKind::TaUsageSelect);
+        cell.action = TaAction::TaContinue;
+        return;
+    };
+    let has_detail: bool = false;
+    match (*st.scalars).usage_model {
+        Some(_) => { has_detail = true; },
+        None => {}
+    };
+    if !has_detail {
+        (*st.scalars).usage_model = Some(TgUsageModelDetail {
+            model_name: ta_str_copy(value), left: None, resets: None,
+            short: false, reached: false, limits: Vec::new(),
+        });
+    };
+    ta_open_panel(st, TaPanelKind::TaUsageModel);
+    cell.action = TaAction::TaContinue;
+}
+
+fn ta_select_mcps_into(g: &TaGlobals, st: &TaState, value: Str, cell: &TaActionCell) {
+    let sel: TgMcpSelect = tg_mcp_select(&(*st.lists_a).mcp_servers, value);
+    match sel {
+        TgMcpSelect::TgMcpSignIn(integration) => {
+            cell.action = TaAction::TaMcpSignIn(integration); return;
+        },
+        TgMcpSelect::TgMcpDetail(server) => {
+            let detail: TaMcpDetail = ta_mcp_error_detail(&server);
+            let theme: TtTheme = ta_current_theme(st);
+            let tui: TlTui = ta_tui(st);
+            let body: Str = str_cat(str_cat(detail.error, ta_s("\n")), detail.context);
+            let lines: Vec<Str> = ta_split_lines(body);
+            (*st.panel).has = true;
+            (*st.panel).kind = TaPanelKind::TaMcpDetail;
+            (*st.panel).panel = tg_make_panel(detail.title, lines);
+            cell.action = TaAction::TaContinue; return;
+        },
+        TgMcpSelect::TgMcpNothing => {
+            ta_open_dialog(g, st, TaDialogKind::TaMcps);
+            cell.action = TaAction::TaContinue; return;
+        }
+    }
+    cell.action = TaAction::TaContinue; return;
+}
+
+struct TaMcpDetail {
+    title: Str,
+    error: Str,
+    context: Str,
+}
+
+fn ta_mcp_error_detail(server: &TgMcpServer) -> TaMcpDetail {
+    let error: Str = ta_s("Unknown MCP connection error");
+    match server.error {
+        Some(e) => { error = ta_str_copy(e); },
+        None => {}
+    };
+    let context: Str = str_cat(ta_s("Status: "), server.status);
+    context = str_cat(context, ta_s("\nConfiguration: mcp.servers."));
+    context = str_cat(context, server.name);
+    match server.integration_id {
+        Some(integration) => {
+            context = str_cat(context, ta_s("\nIntegration: "));
+            context = str_cat(context, integration);
+        },
+        None => {}
+    };
+    return TaMcpDetail {
+        title: str_cat(ta_s("MCP server: "), server.name),
+        error: error,
+        context: context,
+    };
+}
+
+fn ta_split_lines(t: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let start: i64 = 0;
+    let i: i64 = 0;
+    while i < t.len {
+        if str_byte(t, i) == 10 {
+            out.push(ta_sub(t, start, i - start));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    out.push(ta_sub(t, start, t.len - start));
+    return out;
+}
+
+fn tsc_open_decode_target(value: Str) -> Option<TscOpenTarget> {
+    if value.len >= 8 && ta_eq(ta_sub(value, 0, 8), ta_s("session:")) {
+        return Some(TscOpenTarget::TscOpenSession(ta_sub(value, 8, value.len - 8)));
+    };
+    if value.len >= 8 && ta_eq(ta_sub(value, 0, 8), ta_s("project:")) {
+        let rest: Str = ta_sub(value, 8, value.len - 8);
+        let nl: i64 = ta_index_opt(rest, 10);
+        if nl < 0 { return None; };
+        let project_id: Str = ta_sub(rest, 0, nl);
+        let pid: Option<Str> = None;
+        if project_id.len > 0 { pid = Some(project_id); };
+        return Some(TscOpenTarget::TscOpenProject(ta_sub(rest, nl + 1, rest.len - nl - 1), pid));
+    };
+    return None;
+}
+
+fn tsc_workspace_decode(value: Str) -> Option<WtSelection> {
+    let nl: i64 = ta_rindex_opt(value, 10);
+    if nl < 0 { return None; };
+    let directory: Str = ta_sub(value, 0, nl);
+    let kind: Str = ta_sub(value, nl + 1, value.len - nl - 1);
+    return Some(WtSelection { is_new: false, directory: directory, subdirectory: ta_eq(kind, ta_s("sub")), name: ta_s("") });
+}
+
+fn ta_rindex_opt(text: Str, byte: i64) -> i64 {
+    let i: i64 = text.len - 1;
+    while i >= 0 {
+        if str_byte(text, i) == byte { return i; };
+        i = i - 1;
+    }
+    return 0 - 1;
+}
+
+fn ta_select_experiments_into(g: &TaGlobals, st: &TaState, value: Str, cell: &TaActionCell) {
+    let defs: Vec<TscExperimentDef> = tsc_experiments();
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(defs) {
+        if ta_eq(defs[i].id, value) { found = i; };
+        i = i + 1;
+    }
+    if found < 0 { cell.action = TaAction::TaContinue; return; };
+    ta_select_experiment_apply(g, st, defs[found], cell);
+}
+
+fn ta_select_experiment_apply(g: &TaGlobals, st: &TaState, experiment: TscExperimentDef, cell: &TaActionCell) {
+    if (*st.scalars).experiments_saving {
+        ta_reopen_dialog(g, st, TaDialogKind::TaExperiments);
+        cell.action = TaAction::TaContinue;
+        return;
+    };
+    let env_locked: bool = false;
+    match experiment.flag {
+        Some(flag) => {
+            if ta_bool_pair_get(&(*st.screens).experiments_flag_source_env, flag) { env_locked = true; };
+        },
+        None => {}
+    };
+    if env_locked {
+        let message: Str = str_cat(str_cat(ta_s("OPENCODE_FLAGS sets "), experiment.title), ta_s(", so this setting cannot change it"));
+        ta_show_toast(g, st, false, 0.0, tsc_toast_make(None, 5000, None, TscToastVariant::TscToastWarning, message));
+        ta_open_dialog(g, st, TaDialogKind::TaExperiments);
+        cell.action = TaAction::TaContinue;
+        return;
+    };
+    ta_select_experiment_toggle(g, st, experiment, cell);
+}
+
+fn ta_select_experiment_toggle(g: &TaGlobals, st: &TaState, experiment: TscExperimentDef, cell: &TaActionCell) {
+    let enabled: bool = ta_experiment_enabled(st, &experiment);
+    let next: bool = !enabled;
+    let config: Vec<TscBoolPair> = Vec::new();
+    config.push(TscBoolPair { key: ta_str_copy(experiment.id), value: next });
+    let j: i64 = 0;
+    while j < len((*st.screens).experiments_config) {
+        if !ta_eq((*st.screens).experiments_config[j].key, experiment.id) {
+            config.push((*st.screens).experiments_config[j]);
+        };
+        j = j + 1;
+    }
+    (*st.screens).experiments_config = config;
+    ta_reopen_dialog(g, st, TaDialogKind::TaExperiments);
+    cell.action = TaAction::TaExperimentChanged(ta_str_copy(experiment.id), next);
+}
+
+fn ta_bool_pair_get(pairs: &Vec<TscBoolPair>, key: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(pairs) {
+        if ta_eq(pairs[i].key, key) { return pairs[i].value; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ta_experiment_enabled(st: &TaState, experiment: &TscExperimentDef) -> bool {
+    match experiment.flag {
+        Some(flag) => { return ta_bool_pair_get(&(*st.screens).experiments_flag_enabled, flag); },
+        None => {}
+    };
+    let i: i64 = 0;
+    while i < len((*st.screens).experiments_config) {
+        if ta_eq((*st.screens).experiments_config[i].key, experiment.id) {
+            return (*st.screens).experiments_config[i].value;
+        };
+        i = i + 1;
+    }
+    return experiment.default_on;
+}
+
+fn ta_select_settings_into(g: &TaGlobals, st: &TaState, value: Str, cell: &TaActionCell) {
+    let parsed: Option<i64> = ta_parse_i64_opt(value);
+    match parsed {
+        Some(index) => {
+            let settings: Vec<TgSetting> = tg_settings();
+            if index < 0 || index >= len(settings) { cell.action = TaAction::TaContinue; return; };
+            ta_open_dialog(g, st, TaDialogKind::TaSettings);
+            if !(*st.dialog).has { cell.action = TaAction::TaContinue; return; };
+            let visible: Vec<TdItem> = td_visible_options(&(*st.dialog).dialog);
+            let position: i64 = index;
+            let i: i64 = 0;
+            while i < len(visible) {
+                if ta_eq(visible[i].value, value) { position = i; };
+                i = i + 1;
+            }
+            (*st.dialog).dialog.selected = position;
+            let effect: TaEffect = ta_change_setting(g, st, 0);
+            ta_action_of_effect_into(&effect, cell);
+            return;
+        },
+        None => { cell.action = TaAction::TaContinue; return; }
+    }
+    cell.action = TaAction::TaContinue; return;
+}
+
+fn ta_open_after_sign_in(g: &TaGlobals, st: &TaState, integration_id: Str) {
+    let preset: bool = false;
+    if ta_eq(integration_id, ta_s("google-ai-plan")) {
+        let i: i64 = 0;
+        while i < len((*st.lists_b).models) {
+            if ta_eq((*st.lists_b).models[i].provider_id, integration_id)
+                && ta_eq((*st.lists_b).models[i].model_id, ta_s("gemini-4-hydrogen")) {
+                preset = true;
+            };
+            i = i + 1;
+        }
+    };
+    if preset {
+        (*st.scalars).model_integration = Some(ta_str_copy(integration_id));
+        let value: Str = str_cat(integration_id, ta_s("/gemini-4-hydrogen"));
+        ta_select_dialog(g, st, TaDialogKind::TaModels, value);
+        let variants: Vec<Str> = ta_model_variants_of(st, value);
+        if ta_str_in(&variants, ta_s("high")) {
+            ta_set_variant(st, Some(ta_s("high")));
+        };
+        (*st.dialog).has = false;
+        return;
+    };
+    (*st.scalars).model_integration = Some(ta_str_copy(integration_id));
+    (*st.scalars).model_discover_until_bits = Some(f64_to_bits(ta_now_sec(g) + 10.0));
+    ta_open_dialog(g, st, TaDialogKind::TaModels);
 }

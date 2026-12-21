@@ -363,6 +363,10 @@ let () =
               model_id = "mod1"; name = "Model One"; favorite = true;
               free = false; detail_text = Some "200k ctx"; recent_rank = Some 0;
               favorite_rank = Some 0 };
+            { Tui_dialog.provider_id = "google-ai-plan";
+              provider_name = "Google AI Plan"; model_id = "gemini-4-hydrogen";
+              name = "Gemini 4 Hydrogen"; favorite = false; free = false;
+              detail_text = None; recent_rank = None; favorite_rank = None };
             { Tui_dialog.provider_id = "opencode-go"; provider_name = "OpenCode Go";
               model_id = "go-1"; name = "Go One"; favorite = false;
               free = false; detail_text = None; recent_rank = Some 1;
@@ -380,7 +384,9 @@ let () =
               ~created_ms:1690000000000L ~updated_ms:1690003600000L () ];
         variants = [ "high"; "low" ];
         variant_current = Some "high";
-        model_variants = [ ("prov/mod1", [ "high"; "low" ]) ];
+        model_variants =
+          [ ("prov/mod1", [ "high"; "low" ]);
+            ("google-ai-plan/gemini-4-hydrogen", [ "high"; "low" ]) ];
         mcp_servers =
           [ { Tui_dialogs.name = "srv1"; status = "connected"; error = None;
               integration_id = None };
@@ -389,6 +395,36 @@ let () =
         mcp_loading = [ "srv2" ];
         integrations =
           [ Connect.integration ~id:"int1" ~name:"Integration One"
+              ~methods:[] ~connections:[] ();
+            Connect.integration ~id:"int2" ~name:"Integration Two"
+              ~methods:
+                [ Auth_login.Key_method { label = None; form = None };
+                  Auth_login.OAuth_method
+                    { id = "oauth1"; label = "OAuth One";
+                      form =
+                        Some
+                          [ Auth_login.form_field ~title:"Region"
+                              ~options:[ ("us", "US"); ("eu", "EU") ]
+                              ~key:"region" "string";
+                            Auth_login.form_field ~hidden:true
+                              ~default:(Json.String "sekrit") ~key:"token" "string" ] };
+                  Auth_login.Command_method
+                    { id = "cmd1"; label = "Run Cmd"; command = [ "true" ] } ]
+              ~connections:
+                [ Auth_models.Credential_connection
+                    { id = "cred1"; label = "Cred One"; method_name = "key";
+                      status = None; identity = None } ]
+              ();
+            Connect.integration ~id:"int3" ~name:"Integration Three"
+              ~methods:
+                [ Auth_login.Key_method
+                    { label = None;
+                      form =
+                        Some
+                          [ Auth_login.form_field ~hidden:true
+                              ~default:(Json.String "dv") ~key:"hidden1" "string" ] } ]
+              ~connections:[] ();
+            Connect.integration ~id:"google-ai-plan" ~name:"Google AI Plan"
               ~methods:[] ~connections:[] () ];
         usage_view =
           Tui_dialogs.Usage_limits_view
@@ -858,7 +894,77 @@ let () =
     match act with
     | Tui_app.Model_selected v -> p "action model_selected %s" v
     | Tui_app.Continue -> p "action continue"
+    | Tui_app.Command c -> p "action command %s" (esc c)
+    | Tui_app.Activate_session id -> p "action activate %s" id
+    | Tui_app.Agent_selected a -> p "action agent %s" a
+    | Tui_app.Variant_selected v ->
+        p "action variant %s" (Option.value v ~default:"none")
+    | Tui_app.Connect_selected id -> p "action connect_selected %s" id
+    | Tui_app.Connect_method_selected (id, m) ->
+        p "action connect_method %s %s" id (esc m)
+    | Tui_app.Connect_form_answer (id, m, answers) ->
+        p "action form_answer %s %s %s" id (esc m)
+          (String.concat ","
+             (List.map
+                (fun (k, v) -> k ^ "=" ^ Json.to_string v)
+                answers))
+    | Tui_app.Mcp_sign_in id -> p "action mcp_sign_in %s" id
+    | Tui_app.Skill_selected s -> p "action skill %s" s
+    | Tui_app.Stash_selected s -> p "action stash %s" s
+    | Tui_app.Experiment_changed (id, on) ->
+        p "action experiment %s %d" id (b01 on)
+    | Tui_app.Open_selected target ->
+        (match target with
+         | Tui_screens.Open_session id -> p "action open_session %s" id
+         | Tui_screens.Open_project { directory; project_id } ->
+             p "action open_project %s %s" (esc directory)
+               (Option.value project_id ~default:"none"))
+    | Tui_app.Workspace_selected sel ->
+        (match sel with
+         | Worktree.Directory { directory; subdirectory } ->
+             p "action workspace %s %d" (esc directory) (b01 subdirectory)
+         | _ -> p "action workspace other")
     | _ -> p "action other"
+  in
+  let dump_connect st =
+    match st.Tui_app.connect_view with
+    | None -> p "connect none"
+    | Some view ->
+        (match view with
+         | Tui_app.Connect_accounts { integration_id = integration; dialog; deleting } ->
+             p "connect accounts %s del=%s items=%d title=%s" integration
+               (Option.value deleting ~default:"none")
+               (List.length (Tui_dialog.visible_options dialog))
+               (esc dialog.Tui_dialog.title)
+         | Tui_app.Connect_methods { integration_id = integration; dialog } ->
+             p "connect methods %s items=%d title=%s" integration
+               (List.length (Tui_dialog.visible_options dialog))
+               (esc dialog.Tui_dialog.title)
+         | Tui_app.Connect_key prompt ->
+             p "connect key %s title=%s err=%s" prompt.Tui_app.cp_integration
+               (esc prompt.Tui_app.cp_title)
+               (Option.value prompt.Tui_app.cp_error ~default:"none")
+         | Tui_app.Connect_oauth { integration_id = integration; title; attempt; message } ->
+             p "connect oauth %s title=%s msg=%s attempt=%s" integration
+               (esc title) (esc message)
+               (match attempt with None -> "none" | Some a -> a.Connect.attempt_id)
+         | Tui_app.Connect_oauth_code (prompt, attempt) ->
+             p "connect oauth_code %s title=%s att=%s" prompt.Tui_app.cp_integration
+               (esc prompt.Tui_app.cp_title) attempt.Connect.attempt_id
+         | Tui_app.Connect_oauth_paste (prompt, attempt) ->
+             p "connect oauth_paste %s title=%s att=%s" prompt.Tui_app.cp_integration
+               (esc prompt.Tui_app.cp_title) attempt.Connect.attempt_id
+         | Tui_app.Connect_command { integration_id = integration; title; output; message } ->
+             p "connect command %s title=%s out=%s msg=%s" integration
+               (esc title) (esc output) (esc message)
+         | Tui_app.Connect_form form ->
+             p "connect form %s %s title=%s fields=%d sel=%d text=%s cur=%d"
+               form.Tui_app.cf_integration form.Tui_app.cf_method
+               (esc form.Tui_app.cf_title)
+               (List.length form.Tui_app.cf_fields)
+               form.Tui_app.cf_selected (esc form.Tui_app.cf_text)
+               form.Tui_app.cf_cursor
+         | _ -> p "connect other")
   in
   p "case goal_text";
   p "goal %d" (b01 (Tui_app.is_goal_command_text "/goal"));
@@ -1320,4 +1426,203 @@ let () =
   p "history %s"
     (String.concat ","
        (List.map (fun m -> esc (Message.text_of m)) (Session.history session)));
-  p "revert %d" (b01 (session.Session.revert <> None))
+  p "revert %d" (b01 (session.Session.revert <> None));
+  p "case connect_integration";
+  st := { !st with dialog = None };
+  let st2, act = Tui_app.open_connect_integration !st "int2" in
+  st := st2;
+  dump_action act;
+  dump_connect !st;
+  p "case connect_accounts_select";
+  let int2 =
+    List.find (fun i -> i.Connect.id = "int2") !st.Tui_app.integrations
+  in
+  let st2, act = Tui_app.open_connect_methods !st int2 in
+  st := st2;
+  dump_action act;
+  dump_connect !st;
+  p "case connect_method_key";
+  let choice =
+    List.hd
+      (Connect.choices
+         (List.filter (fun i -> i.Connect.id = "int2") !st.Tui_app.integrations))
+  in
+  let st2, act = Tui_app.open_connect_method !st choice in
+  st := st2;
+  dump_action act;
+  dump_connect !st;
+  p "case connect_method_oauth_form";
+  let choices =
+    Connect.choices
+      (List.filter (fun i -> i.Connect.id = "int2") !st.Tui_app.integrations)
+  in
+  let oauth_choice = List.nth choices 1 in
+  let st2, act = Tui_app.open_connect_method !st oauth_choice in
+  st := st2;
+  dump_action act;
+  dump_connect !st;
+  p "case connect_method_command";
+  let cmd_choice = List.nth choices 2 in
+  let st2, act = Tui_app.open_connect_method !st cmd_choice in
+  st := st2;
+  dump_action act;
+  dump_connect !st;
+  st := Tui_app.set_connect_command_output !st ~output:"cmd out" ~message:"cmd msg";
+  dump_connect !st;
+  p "case connect_instant_form";
+  let st2, act = Tui_app.open_connect_integration !st "int3" in
+  st := st2;
+  dump_action act;
+  dump_connect !st;
+  p "case connect_missing";
+  let st2, act = Tui_app.open_connect_integration !st "nope" in
+  st := st2;
+  dump_action act;
+  p "case connect_attempt";
+  let oauth_direct = List.nth choices 1 in
+  let st2, act = Tui_app.open_connect_method_direct !st oauth_direct in
+  st := st2;
+  dump_action act;
+  dump_connect !st;
+  let attempt =
+    { Connect.attempt_id = "att1"; url = "https://x"; instructions = "do it";
+      notice = None; mode = `Auto; paste = false; expires_ms = 0 }
+  in
+  st := Tui_app.set_connect_attempt !st attempt;
+  dump_connect !st;
+  let attempt_code = { attempt with Connect.mode = `Code; attempt_id = "att2" } in
+  st := Tui_app.set_connect_attempt !st attempt_code;
+  dump_connect !st;
+  st := Tui_app.set_connect_error !st "bad code";
+  dump_connect !st;
+  p "case select_dialog";
+  let sel kind value =
+    let st2, act = Tui_app.select_dialog !st kind value in
+    st := st2;
+    dump_action act;
+    dump_dialog !st;
+    (match !st.Tui_app.panel with
+     | None -> p "panel none"
+     | Some (_, panel) -> p "panel %s" (esc panel.Tui_dialogs.title));
+    dump_connect !st
+  in
+  st := Tui_app.open_dialog !st Tui_app.Palette;
+  sel Tui_app.Palette "session:ses_aaa";
+  st := Tui_app.open_dialog !st Tui_app.Palette;
+  sel Tui_app.Palette "session.new";
+  st := Tui_app.open_dialog !st Tui_app.Models;
+  sel Tui_app.Models "prov/mod1";
+  p "tui.model %s/%s var=%s label=%s" (Tui_app.tui !st).Tui.provider
+    (Tui_app.tui !st).Tui.model
+    (Option.value (Tui_app.tui !st).Tui.variant ~default:"none")
+    (esc (Tui_app.tui !st).Tui.model_label);
+  sel Tui_app.Variants "high";
+  st := Tui_app.open_dialog !st Tui_app.Agents;
+  sel Tui_app.Agents "build";
+  st := Tui_app.open_dialog !st Tui_app.Sessions;
+  sel Tui_app.Sessions "ses_bbb";
+  st := Tui_app.open_dialog !st Tui_app.Timeline;
+  sel Tui_app.Timeline "m2";
+  sel Tui_app.Message_actions "message.copy";
+  st := Tui_app.open_dialog !st Tui_app.Fork;
+  sel Tui_app.Fork "m1";
+  st := Tui_app.open_dialog !st Tui_app.Diff_base;
+  sel Tui_app.Diff_base "main";
+  p "diff.base %s" (Option.value !st.Tui_app.screens.Tui_screens.diff_base ~default:"none");
+  st := Tui_app.open_dialog !st Tui_app.Diff_source;
+  sel Tui_app.Diff_source "base";
+  st := Tui_app.open_dialog !st Tui_app.Diff_source;
+  sel Tui_app.Diff_source "working";
+  st := Tui_app.open_dialog !st Tui_app.Themes;
+  sel Tui_app.Themes "tokyonight";
+  st := Tui_app.open_dialog !st Tui_app.Connect;
+  sel Tui_app.Connect "int2";
+  st := Tui_app.open_dialog !st Tui_app.Mcps;
+  sel Tui_app.Mcps "srv1";
+  sel Tui_app.Mcps "srv2";
+  st := Tui_app.open_dialog !st Tui_app.Skills;
+  sel Tui_app.Skills "skill1";
+  st := Tui_app.open_dialog !st Tui_app.Open;
+  sel Tui_app.Open "session:ses_ddd";
+  sel Tui_app.Open "project:proj1
+/work";
+  sel Tui_app.Open "bogus";
+  st := Tui_app.open_dialog !st Tui_app.Workspaces;
+  sel Tui_app.Workspaces "/work/sub
+sub";
+  sel Tui_app.Workspaces "nonsense";
+  st := Tui_app.open_dialog !st Tui_app.Experiments;
+  sel Tui_app.Experiments "new-designs";
+  p "exp.config %s"
+    (String.concat ","
+       (List.map (fun (k, v) -> k ^ "=" ^ string_of_bool v)
+          !st.Tui_app.screens.Tui_screens.experiments_config));
+  sel Tui_app.Experiments "rich_media";
+  st := Tui_app.open_dialog !st Tui_app.Stash;
+  sel Tui_app.Stash "stash1";
+  st := Tui_app.open_dialog !st Tui_app.Usage_select;
+  sel Tui_app.Usage_select "go:plan";
+  sel Tui_app.Usage_select "mod-x";
+  st := Tui_app.open_dialog !st Tui_app.Settings;
+  sel Tui_app.Settings "1";
+  p "case select_queued";
+  st :=
+    Tui_app.admit_pending !st ~delivery:Tui_app.Queue ~text:"queued one"
+      ~files:[];
+  st :=
+    Tui_app.admit_pending !st ~delivery:Tui_app.Queue ~text:"queued two"
+      ~files:[];
+  st := Tui_app.open_dialog !st Tui_app.Queued_prompts;
+  sel Tui_app.Queued_prompts "1";
+  p "queued deliveries %s"
+    (String.concat ","
+       (List.map
+          (fun e ->
+            match e.Tui_app.pending_delivery with
+            | Tui_app.Steer -> "steer"
+            | Tui_app.Queue -> "queue")
+          !st.Tui_app.queued));
+  p "case select_pending_steer";
+  let target_id =
+    match !st.Tui_app.queued with e :: _ -> e.Tui_app.pending_id | [] -> ""
+  in
+  st := { !st with pending_steer_target = Some target_id };
+  sel Tui_app.Pending_steer "queue";
+  st := { !st with pending_steer_target = Some target_id };
+  sel Tui_app.Pending_steer "cancel";
+  p "queued %d" (List.length !st.Tui_app.queued);
+  st := { !st with pending_steer_target = None };
+  sel Tui_app.Pending_steer "cancel";
+  p "case select_plugins";
+  st :=
+    { !st with
+      screens =
+        { !st.Tui_app.screens with
+          Tui_screens.plugin_entries =
+            [ { Tui_feature.key = "plug1"; runtime = `Tui; internal = false;
+                id = Some "plug1"; target = "plug1"; status = "active";
+                error = None; error_ref = None; version = Some "1.0";
+                outdated = false; updating = false; local = false;
+                package_target = None };
+              { Tui_feature.key = "plug2"; runtime = `Server;
+                internal = false; id = None; target = "plug2";
+                status = "failed"; error = Some "boom"; error_ref = None;
+                version = None; outdated = false; updating = false;
+                local = false; package_target = None } ] } };
+  st := Tui_app.open_dialog !st Tui_app.Plugins_list;
+  sel Tui_app.Plugins_list "plug1";
+  p "plugin.disabled %s" (String.concat "," !st.Tui_app.plugin_disabled);
+  st := Tui_app.open_dialog !st Tui_app.Plugins_list;
+  sel Tui_app.Plugins_list "plug2";
+  p "case open_after_sign_in";
+  st := Tui_app.open_after_sign_in !st "google-ai-plan";
+  p "tui.model %s/%s var=%s" (Tui_app.tui !st).Tui.provider
+    (Tui_app.tui !st).Tui.model
+    (Option.value (Tui_app.tui !st).Tui.variant ~default:"none");
+  dump_dialog !st;
+  st := Tui_app.open_after_sign_in !st "int2";
+  dump_dialog !st;
+  p "discover %d"
+    (match !st.Tui_app.model_discover_until with
+     | Some _ -> 1
+     | None -> 0);
