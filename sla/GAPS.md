@@ -6303,3 +6303,25 @@ Runner toolchain paths modernized and
 ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-provider3_wire-1. provider3_wire volume convergence (P2 face29)
+
+Next unconverged crate in the face18 re-ranking
+(487557 dump-sa lines; baseline 4ffdfe9).
+Converged by the face4-14 push method: shared
+pw_push_*/h_push_* helpers at 108 push sites (94
+src + 14 harness, no unresolved sites; one
+out-variable type ambiguity fixed by hand).
+Volume A/B (whole unit dump-sa, paired baseline
+4ffdfe9): before 487557 lines / 17797456 B, after
+431415 lines / 15696963 B (-11.5% lines, -11.8%
+bytes). Fn-size over-5000 0 -> 0, peak
+pw_push_tool 4813 (was pw_object_root_not_null
+4905). Oracle 382 lines sha 4ad9e049, double-run
+identical. JS node --jitless at --fn-size-error
+5000: 382/382, 0 diff vs oracle, byte-identical
+to the before run. Runner toolchain paths
+modernized and ORACLE_ONLY/SKIP_NATIVE modes
+added. Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP, not
+PASS.

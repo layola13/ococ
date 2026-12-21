@@ -6,6 +6,13 @@
 // failwith sites print as RAISED <message> on both sides.
 @import "../src/provider3_wire.sla";
 
+// P2 face29: shared push helpers (volume convergence).
+fn h_push_json(v: &Vec<Json>, x: Json) { v.push(x); }
+fn h_push_jsonfield(v: &Vec<JsonField>, x: JsonField) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_message(v: &Vec<PwMessage>, x: PwMessage) { v.push(x); }
+
+
 fn h_case(label: Str) -> void {
     str_println(str_cat(pw_s("== "), label));
 }
@@ -208,22 +215,22 @@ fn h_cases_j1() {
 
 fn h_j08_inner() -> Vec<Json> {
     let inner: Vec<Json> = Vec::new();
-    inner.push(Json::Int(1));
-    inner.push(json_float(2.5));
-    inner.push(Json::Null);
+    h_push_json(&inner, Json::Int(1));
+    h_push_json(&inner, json_float(2.5));
+    h_push_json(&inner, Json::Null);
     return inner;
 }
 
 fn h_j08_b() -> Json {
     let bfields: Vec<JsonField> = Vec::new();
-    bfields.push(JsonField { key: pw_s("c"), value: Json::Bool(false) });
+    h_push_jsonfield(&bfields, JsonField { key: pw_s("c"), value: Json::Bool(false) });
     return Json::Obj(bfields);
 }
 
 fn h_j08_value() -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(JsonField { key: pw_s("a"), value: Json::Arr(h_j08_inner()) });
-    fields.push(JsonField { key: pw_s("b"), value: h_j08_b() });
+    h_push_jsonfield(&fields, JsonField { key: pw_s("a"), value: Json::Arr(h_j08_inner()) });
+    h_push_jsonfield(&fields, JsonField { key: pw_s("b"), value: h_j08_b() });
     return Json::Obj(fields);
 }
 
@@ -342,7 +349,7 @@ fn h_app(label: Str, route: i64, body: Str, hosted: Vec<Str>) -> void {
     let hosted_json: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(hosted) {
-        hosted_json.push(h_msg(hosted[i]));
+        h_push_json(&hosted_json, h_msg(hosted[i]));
         i = i + 1;
     }
     str_println(h_show_msg(pw_append_hosted(route, h_msg(body), hosted_json)));
@@ -350,7 +357,7 @@ fn h_app(label: Str, route: i64, body: Str, hosted: Vec<Str>) -> void {
 
 fn h_strs1(a: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(a);
+    h_push_str(&v, a);
     return v;
 }
 
@@ -398,9 +405,9 @@ fn h_cases_e1() {
     h_marker(pw_s("e10"), pw_msg_selected(h_ref(pw_s("gpt-6"), pw_s("openai"), Some(pw_s("low"))), Some(h_ref(pw_s("gpt-6"), pw_s("openai"), Some(pw_s("turbo"))))), cur);
     h_case(pw_s("e11"));
     let history: Vec<PwMessage> = Vec::new();
-    history.push(pw_msg_other());
-    history.push(pw_msg_selected(h_ref(pw_s("gpt-6"), pw_s("openai"), Some(pw_s("low"))), Some(h_ref(pw_s("gpt-6"), pw_s("openai"), None))));
-    history.push(pw_msg_selected(h_ref(pw_s("gpt-6"), pw_s("openai"), Some(pw_s("high"))), Some(h_ref(pw_s("gpt-6"), pw_s("openai"), Some(pw_s("low"))))));
+    h_push_message(&history, pw_msg_other());
+    h_push_message(&history, pw_msg_selected(h_ref(pw_s("gpt-6"), pw_s("openai"), Some(pw_s("low"))), Some(h_ref(pw_s("gpt-6"), pw_s("openai"), None))));
+    h_push_message(&history, pw_msg_selected(h_ref(pw_s("gpt-6"), pw_s("openai"), Some(pw_s("high"))), Some(h_ref(pw_s("gpt-6"), pw_s("openai"), Some(pw_s("low"))))));
     let markers: Vec<PwEffortMarker> = pw_effort_markers(history, cur);
     let out: Str = pw_s("[");
     let i: i64 = 0;
@@ -414,8 +421,8 @@ fn h_cases_e1() {
 
 fn h_hist2() -> Vec<PwMessage> {
     let history: Vec<PwMessage> = Vec::new();
-    history.push(pw_msg_selected(h_ref(pw_s("m"), pw_s("p"), Some(pw_s("low"))), Some(h_ref(pw_s("m"), pw_s("p"), None))));
-    history.push(pw_msg_selected(h_ref(pw_s("m"), pw_s("p"), Some(pw_s("high"))), Some(h_ref(pw_s("m"), pw_s("p"), Some(pw_s("low"))))));
+    h_push_message(&history, pw_msg_selected(h_ref(pw_s("m"), pw_s("p"), Some(pw_s("low"))), Some(h_ref(pw_s("m"), pw_s("p"), None))));
+    h_push_message(&history, pw_msg_selected(h_ref(pw_s("m"), pw_s("p"), Some(pw_s("high"))), Some(h_ref(pw_s("m"), pw_s("p"), Some(pw_s("low"))))));
     return history;
 }
 
@@ -554,7 +561,7 @@ fn h_validate(label: Str, kind: i64, hosted: Vec<Str>) -> void {
     let hosted_json: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(hosted) {
-        hosted_json.push(h_msg(hosted[i]));
+        h_push_json(&hosted_json, h_msg(hosted[i]));
         i = i + 1;
     }
     h_show_tools_out(pw_validate_hosted(kind, pw_s("gpt-6"), None, None, hosted_json));
