@@ -6510,3 +6510,19 @@ render variants. Not covered: the width-1 wide-grapheme
 wrap above, real Global_paths env resolution, OS
 permission failure modes, and lib/tui.ml surface beyond
 text_width/truncate/pad (not used by tui_sidebar).
+
+## AE9b-effort_updates-1. Float %g printing local exact implementation
+
+json_to_string Float now uses crate-local eu_g6 (exact
+decimal expansion, digit Vec rebuilt per multiply, no
+in-place index writes) instead of the
+form_elicitation/shell_result fe_g6/sr_g6 chain: the
+bce7ff5 full differential printed function_call_output
+inner {"f":2.5} as {"f":2} (1364 lines, 1 red), while the
+thin harness had no 2.5 case. Local whole+object
+differential now 89 lines 0 diff including json5-json17
+(2.5/-2.5/0.5/2.0/123456/1234567/0.0001/0.00001/1e20/
+pi/999999.5/0.125/-0.0) and resp_float
+(function_call_output inner {"f":2.5}), verified with the
+local bear-sa 6c6a162 binary (bce7ff5 not present locally);
+the bce7ff5 full-differential rerun is the acceptance gate.

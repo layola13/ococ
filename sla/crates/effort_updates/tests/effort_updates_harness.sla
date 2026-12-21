@@ -408,6 +408,34 @@ fn h_part4() {
     h_p(h_lit("json3"), eu_json_to_string(&j3));
     let j4: Json = json_float(1000000.0);
     h_p(h_lit("json4"), eu_json_to_string(&j4));
+    let f5: Vec<JsonField> = Vec::new();
+    f5.push(eu_f(h_lit("f"), json_float(2.5)));
+    let j5: Json = Json::Obj(f5);
+    h_p(h_lit("json5"), eu_json_to_string(&j5));
+    let j_json6: Json = json_float(-2.5);
+    h_p(h_lit("json6"), eu_json_to_string(&j_json6));
+    let j_json7: Json = json_float(0.5);
+    h_p(h_lit("json7"), eu_json_to_string(&j_json7));
+    let j_json8: Json = json_float(2.0);
+    h_p(h_lit("json8"), eu_json_to_string(&j_json8));
+    let j_json9: Json = json_float(123456.0);
+    h_p(h_lit("json9"), eu_json_to_string(&j_json9));
+    let j_json10: Json = json_float(1234567.0);
+    h_p(h_lit("json10"), eu_json_to_string(&j_json10));
+    let j_json11: Json = json_float(0.0001);
+    h_p(h_lit("json11"), eu_json_to_string(&j_json11));
+    let j_json12: Json = json_float(0.00001);
+    h_p(h_lit("json12"), eu_json_to_string(&j_json12));
+    let j_json13: Json = json_float(100000000000000000000.0);
+    h_p(h_lit("json13"), eu_json_to_string(&j_json13));
+    let j_json14: Json = json_float(3.14159265358979);
+    h_p(h_lit("json14"), eu_json_to_string(&j_json14));
+    let j_json15: Json = json_float(999999.5);
+    h_p(h_lit("json15"), eu_json_to_string(&j_json15));
+    let j_json16: Json = json_float(0.125);
+    h_p(h_lit("json16"), eu_json_to_string(&j_json16));
+    let j_json17: Json = json_float(-0.0);
+    h_p(h_lit("json17"), eu_json_to_string(&j_json17));
 }
 
 fn h_anth(label: Str, r: EuRequest) {
@@ -571,6 +599,12 @@ fn h_p8_case5() {
     let rq6: EuRequest = h_req(h_lit("gpt-6"), 3, h_resp_msgs());
     h_resp(h_lit("trigger1"), eu_compact_trigger_input(&rq6));
     h_resp(h_lit("endpoint1"), eu_compact_endpoint_input(&rq6));
+    let ff: Vec<JsonField> = Vec::new();
+    ff.push(eu_f(h_lit("f"), json_float(2.5)));
+    let vf: Vec<EuMessage> = Vec::new();
+    vf.push(eu_msg_tool_result(h_lit("t1"), h_lit("read"), Json::Obj(ff)));
+    let rq7: EuRequest = h_req(h_lit("gpt-6"), 3, vf);
+    h_resp(h_lit("resp_float"), eu_compile_responses(&rq7));
 }
 
 fn h_p8_case6() {

@@ -404,12 +404,155 @@ fn eu_escape_s(s: Str) -> Str {
     return str_cat(out, eu_lit("\""));
 }
 
+// OCaml Printf "%g" (glibc), exact: decompose the f64 into
+// m * 2^e, expand to exact decimal digits (base-10 digit Vec,
+// rebuilt each multiply -- no in-place index writes), round
+// half-to-even at 6 significant digits, then format per %g
+// rules (scientific iff exp10 < -4 || exp10 >= 6, trailing
+// zeros stripped). Local to this crate so json_to_string does
+// not depend on the form_elicitation/shell_result g6 chain
+// (AE9b: bce7ff5 full differential printed Float 2.5 as "2").
+fn eu_g6_mul_small(digits: Vec<i64>, n: i64) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    let carry: i64 = 0;
+    let i: i64 = 0;
+    while i < len(digits) {
+        let cur: i64 = digits[i] * n + carry;
+        out.push(cur % 10);
+        carry = cur / 10;
+        i = i + 1;
+    }
+    while carry > 0 {
+        out.push(carry % 10);
+        carry = carry / 10;
+    }
+    return out;
+}
+
+fn eu_g6_digits_str(digits: &Vec<i64>) -> Str {
+    let out: Str = eu_lit("");
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out = str_cat(out, str_from_string(format("{}", digits[i])));
+        i = i - 1;
+    }
+    return out;
+}
+
+fn eu_g6_strip(s: Str) -> Str {
+    let hi: i64 = eu_len(s);
+    while hi > 0 && eu_byte(s, hi - 1) == 48 { hi = hi - 1; };
+    if hi > 0 && eu_byte(s, hi - 1) == 46 { hi = hi - 1; };
+    return str_sub(s, 0, hi as u64);
+}
+
+fn eu_g6_format(digits: Str, exp10: i64) -> Str {
+    if exp10 < -4 || exp10 >= 6 {
+        let mant: Str = eu_g6_strip(str_cat(str_cat(str_sub(digits, 0, 1), eu_lit(".")), str_sub(digits, 1, digits.len - 1)));
+        let esign: Str = if exp10 < 0 { eu_lit("-") } else { eu_lit("+") };
+        let ea: i64 = if exp10 < 0 { 0 - exp10 } else { exp10 };
+        let edigits: Str = str_from_string(format("{}", ea));
+        if eu_len(edigits) < 2 { edigits = str_cat(eu_lit("0"), edigits); };
+        return str_cat(str_cat(mant, eu_lit("e")), str_cat(esign, edigits));
+    };
+    if exp10 >= 0 {
+        let int_part: Str = str_sub(digits, 0, (exp10 + 1) as u64);
+        let frac_part: Str = eu_lit("");
+        if digits.len > (exp10 + 1) as u64 {
+            frac_part = eu_g6_strip(str_sub(digits, (exp10 + 1) as u64, digits.len - (exp10 + 1) as u64));
+        };
+        if frac_part.len == 0 { return int_part; };
+        return str_cat(str_cat(int_part, eu_lit(".")), frac_part);
+    };
+    let zeros: Str = eu_lit("");
+    let i: i64 = 0;
+    while i < (0 - exp10 - 1) { zeros = str_cat(zeros, eu_lit("0")); i = i + 1; };
+    let frac_part: Str = eu_g6_strip(digits);
+    return str_cat(str_cat(eu_lit("0."), zeros), frac_part);
+}
+
+fn eu_g6(bits: u64) -> Str {
+    let sign: bool = (bits >> 63) == 1;
+    let exp_bits: u64 = (bits >> 52) & 2047;
+    let mantissa: u64 = bits & 4503599627370495;
+    if exp_bits == 2047 {
+        if mantissa != 0 {
+            if sign { return eu_lit("-nan"); };
+            return eu_lit("nan");
+        };
+        if sign { return eu_lit("-inf"); };
+        return eu_lit("inf");
+    };
+    if exp_bits == 0 && mantissa == 0 {
+        if sign { return eu_lit("-0"); };
+        return eu_lit("0");
+    };
+    let m: u64 = mantissa;
+    let e: i64 = 0;
+    if exp_bits == 0 {
+        e = -1074;
+    } else {
+        m = mantissa | 4503599627370496;
+        e = (exp_bits as i64) - 1075;
+    };
+    let digits: Vec<i64> = Vec::new();
+    let mm: u64 = m;
+    while mm > 0 {
+        digits.push((mm % 10) as i64);
+        mm = mm / 10;
+    }
+    if e >= 0 {
+        let i: i64 = 0;
+        while i < e { digits = eu_g6_mul_small(digits, 2); i = i + 1; };
+    } else {
+        let i: i64 = 0;
+        while i < (0 - e) { digits = eu_g6_mul_small(digits, 5); i = i + 1; };
+    };
+    let dstr: Str = eu_g6_digits_str(&digits);
+    let exp10: i64 = eu_len(dstr) - 1;
+    if e < 0 { exp10 = exp10 + e; };
+    let keep: Str = dstr;
+    if eu_len(dstr) > 6 {
+        keep = str_sub(dstr, 0, 6);
+        let first_rest: i64 = eu_byte(dstr, 6);
+        let sticky: bool = false;
+        let i: i64 = 7;
+        while i < eu_len(dstr) {
+            if eu_byte(dstr, i) != 48 { sticky = true; };
+            i = i + 1;
+        }
+        let up: bool = false;
+        if first_rest > 53 { up = true; };
+        if first_rest == 53 && sticky { up = true; };
+        if first_rest == 53 && !sticky && (eu_byte(keep, 5) % 2) == 1 { up = true; };
+        if up {
+            let n: i64 = 0;
+            let j: i64 = 0;
+            while j < 6 {
+                n = n * 10 + (eu_byte(keep, j) - 48);
+                j = j + 1;
+            }
+            n = n + 1;
+            if n >= 1000000 {
+                keep = eu_lit("100000");
+                exp10 = exp10 + 1;
+            } else {
+                keep = str_from_string(format("{}", n));
+                while eu_len(keep) < 6 { keep = str_cat(eu_lit("0"), keep); };
+            };
+        };
+    };
+    let body: Str = eu_g6_format(keep, exp10);
+    if sign { return str_cat(eu_lit("-"), body); };
+    return body;
+}
+
 fn eu_json_to_string(j: &Json) -> Str {
     return match j {
         Json::Null => { eu_lit("null") },
         Json::Bool(b) => { if b { eu_lit("true") } else { eu_lit("false") } },
         Json::Int(i) => { str_from_string(format("{}", i)) },
-        Json::Float(bits) => { fe_g6(bits) },
+        Json::Float(bits) => { eu_g6(bits) },
         Json::Text(s) => { eu_escape_s(s) },
         Json::Arr(items) => {
             let out: Str = eu_lit("[");

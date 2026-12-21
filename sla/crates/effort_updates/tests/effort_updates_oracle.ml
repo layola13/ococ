@@ -185,6 +185,20 @@ let () =
   p "json2" (Effort_updates.json_to_string (Message.Float 0.0000123));
   p "json3" (Effort_updates.json_to_string (Message.String "caf\xc3\xa9 \x01"));
   p "json4" (Effort_updates.json_to_string (Message.Float 1000000.0));
+  p "json5"
+    (Effort_updates.json_to_string (Message.Object [ ("f", Message.Float 2.5) ]));
+  p "json6" (Effort_updates.json_to_string (Message.Float (-2.5)));
+  p "json7" (Effort_updates.json_to_string (Message.Float 0.5));
+  p "json8" (Effort_updates.json_to_string (Message.Float 2.0));
+  p "json9" (Effort_updates.json_to_string (Message.Float 123456.0));
+  p "json10" (Effort_updates.json_to_string (Message.Float 1234567.0));
+  p "json11" (Effort_updates.json_to_string (Message.Float 0.0001));
+  p "json12" (Effort_updates.json_to_string (Message.Float 0.00001));
+  p "json13" (Effort_updates.json_to_string (Message.Float 100000000000000000000.0));
+  p "json14" (Effort_updates.json_to_string (Message.Float 3.14159265358979));
+  p "json15" (Effort_updates.json_to_string (Message.Float 999999.5));
+  p "json16" (Effort_updates.json_to_string (Message.Float 0.125));
+  p "json17" (Effort_updates.json_to_string (Message.Float (-0.0)));
   (* anthropic compile *)
   let anth label r =
     let messages, oc = Effort_updates.compile_anthropic r in
@@ -288,6 +302,16 @@ let () =
   in
   endpoint "endpoint1"
     (req ~model_id:"gpt-6" ~protocol:Effort_updates.Openai_responses resp_msgs);
+  resp "resp_float"
+    (req ~model_id:"gpt-6" ~protocol:Effort_updates.Openai_responses
+       [
+         Effort_updates.Tool_result
+           {
+             id = "t1";
+             name = "read";
+             result = Message.Object [ ("f", Message.Float 2.5) ];
+           };
+       ]);
   (* wrapped *)
   p "wrapped_apis"
     (String.concat "," (List.map (fun (a, b) -> a ^ ":" ^ b) Effort_updates.wrapped_apis));
