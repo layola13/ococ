@@ -286,6 +286,12 @@ fn h_decode_matrix() {
     h_created_case("created_nan_raw", JsonT::JNumber(vg_s("nan")));
     h_created_case("created_plus_raw", JsonT::JNumber(vg_s("+42")));
     h_created_case("created_bad_raw", JsonT::JNumber(vg_s("12x")));
+    h_created_case("created_plus_space_raw", JsonT::JNumber(vg_s("+ 42")));
+    h_created_case("created_neg_nan_raw", JsonT::JNumber(vg_s("-nan")));
+    h_created_case("created_nan_payload_raw", JsonT::JNumber(vg_s("nan(1)")));
+    h_created_case("created_hex_raw", JsonT::JNumber(vg_s("0x1p6")));
+    h_created_case("created_underscore_raw", JsonT::JNumber(vg_s("1_000")));
+    h_created_case("created_lead_space_raw", JsonT::JNumber(vg_s(" 42")));
     h_created_case("created_string", JsonT::JString(vg_s("1000000")));
     f = Vec::new();
     f.push(h_field("status", JsonT::JString(vg_s("error"))));

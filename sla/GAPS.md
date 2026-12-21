@@ -4917,3 +4917,28 @@ float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
   PANIC code=32 in the server scenarios (node rc=160).
   Not fixed here; JS is not claimed 0-diff. Native leg
   pending xiaomao bear SA rerun decides. WIP, not PASS.
+
+## AD8-video_generation-1. vg_float_of_string_opt unified to AD7 exact; fn-size/JS state
+
+- Construct: Json.as_float over Number raw (lib/json.ml:82-84)
+  via vg_float_of_string_opt (created/finished decode int,
+  lease until compare).
+- Repro: local sign-strip wrapper dropped the -nan sign,
+  rejected nan(payload)/hex/underscore forms, and accepted
+  "+ 42" (sign stripped, then leading-whitespace parse);
+  lib float_of_string_opt rejects sign-space.
+- Fix: delegate directly to jsone_parse_number_bits.
+  Oracle+harness created +6 cases (+ 42/-nan/nan(1)/0x1p6/
+  1_000/lead-space), oracle total 767 -> 773 lines
+  byte-identical x2, created cases identical on JS.
+  run_video_generation_objdiff.sh rewritten to oracle-x2 +
+  JS leg + ORACLE_ONLY/SKIP_NATIVE (AD8 template).
+- Fn-size: vg_encode split per arm (21007 -> arms under
+  5000), but 18 functions remain over 5000 pre-existing
+  (peak h_records 125107 harness, vg_decode 76872,
+  vg_public_job 26893); default guard not met, not
+  claimed, no raise. JS leg at FN_SIZE=200000: 773 lines,
+  diff only in the pre-existing callback-raise face
+  (render exploded vs should not run, 2 hunks); not
+  claimed 0-diff. Native leg pending xiaomao bear SA
+  rerun (awaiting user release). WIP, not PASS.

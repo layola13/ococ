@@ -208,6 +208,36 @@ let decode_cases =
         [ ("status", Json.String "running"); ("remote", Json.String "r");
           ("model", model1); ("location", loc1);
           ("created", Json.Number "12x") ] );
+    ( "created_plus_space_raw",
+      obj
+        [ ("status", Json.String "running"); ("remote", Json.String "r");
+          ("model", model1); ("location", loc1);
+          ("created", Json.Number "+ 42") ] );
+    ( "created_neg_nan_raw",
+      obj
+        [ ("status", Json.String "running"); ("remote", Json.String "r");
+          ("model", model1); ("location", loc1);
+          ("created", Json.Number "-nan") ] );
+    ( "created_nan_payload_raw",
+      obj
+        [ ("status", Json.String "running"); ("remote", Json.String "r");
+          ("model", model1); ("location", loc1);
+          ("created", Json.Number "nan(1)") ] );
+    ( "created_hex_raw",
+      obj
+        [ ("status", Json.String "running"); ("remote", Json.String "r");
+          ("model", model1); ("location", loc1);
+          ("created", Json.Number "0x1p6") ] );
+    ( "created_underscore_raw",
+      obj
+        [ ("status", Json.String "running"); ("remote", Json.String "r");
+          ("model", model1); ("location", loc1);
+          ("created", Json.Number "1_000") ] );
+    ( "created_lead_space_raw",
+      obj
+        [ ("status", Json.String "running"); ("remote", Json.String "r");
+          ("model", model1); ("location", loc1);
+          ("created", Json.Number " 42") ] );
     ( "created_string",
       obj
         [ ("status", Json.String "running"); ("remote", Json.String "r");

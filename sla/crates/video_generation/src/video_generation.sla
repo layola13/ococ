@@ -619,36 +619,12 @@ fn vg_float_round(x: f64) -> f64 {
     return out;
 }
 
-// float_of_string_opt, as bits: the json crate decimal parser
-// plus the sign/nan/inf/infinity faces it does not cover.
-// Hex-float and underscore forms are not modeled (GAPS entry);
-// Json.Number source text from lib/json.ml's parser never
-// carries them.
+// float_of_string_opt, as bits: delegate to the json crate's
+// exact AD7 parser (sign of -nan preserved, nan(payload), hex
+// and underscore forms, leading whitespace; "+ 1" rejected --
+// sign must touch the digits/word). AD8-vg-1.
 fn vg_float_of_string_opt(raw: Str) -> Option<u64> {
-    let s: Str = raw;
-    let neg: bool = false;
-    if vg_len(s) > 0 && vg_byte(s, 0) == 43 {
-        s = vg_sub(s, 1, vg_len(s) - 1);
-    } else if vg_len(s) > 0 && vg_byte(s, 0) == 45 {
-        neg = true;
-        s = vg_sub(s, 1, vg_len(s) - 1);
-    };
-    let low: Str = vg_lowercase(s);
-    if str_equal(low, vg_s("nan")) {
-        // OCaml float_of_string "nan" is the canonical quiet
-        // NaN; the sign is dropped for "-nan" too (glibc
-        // strtod keeps it, OCaml's parser does not reach it
-        // for the bare word -- verified in the oracle cases).
-        return Some(9221120237041090560);
-    };
-    if str_equal(low, vg_s("inf")) || str_equal(low, vg_s("infinity")) {
-        if neg { return Some(18442240474082181120); };
-        return Some(9218868437227405312);
-    };
-    if neg {
-        return jsone_parse_number_bits(vg_cat(vg_s("-"), s));
-    };
-    return jsone_parse_number_bits(s);
+    return jsone_parse_number_bits(raw);
 }
 
 // Json.as_float, as bits (lib/json.ml:82-84).
@@ -846,53 +822,73 @@ fn vg_encode_fields(fields: Vec<JsonTField>, model: JsonT, location: JsonT, crea
     return fields;
 }
 
+fn vg_encode_running_opts(fields: Vec<JsonTField>, r: &VgRunningRec) -> Vec<JsonTField> {
+    match r.session_id {
+        Some(id) => {
+            fields.push(JsonTField { key: vg_s("sessionID"), value: JsonT::JString(id) });
+        },
+        None => {}
+    };
+    match r.name {
+        Some(name) => {
+            fields.push(JsonTField { key: vg_s("name"), value: JsonT::JString(name) });
+        },
+        None => {}
+    };
+    return fields;
+}
+
+fn vg_encode_running(r: &VgRunningRec) -> JsonT {
+let fields: Vec<JsonTField> = Vec::new();
+fields.push(JsonTField { key: vg_s("status"), value: JsonT::JString(vg_s("running")) });
+fields.push(JsonTField { key: vg_s("remote"), value: JsonT::JString(r.remote) });
+fields = vg_encode_running_opts(fields, r);
+JsonT::JObject(vg_encode_fields(fields, json_t_clone(&r.model), json_t_clone(&r.location), r.created))
+}
+
+fn vg_blobs_json(r: &VgCompletedRec) -> JsonT {
+    let items: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(r.blobs) {
+        items.push(JsonT::JString(r.blobs[i]));
+        i = i + 1;
+    }
+    return JsonT::JArray(items);
+}
+
+fn vg_encode_completed(r: &VgCompletedRec) -> JsonT {
+let fields: Vec<JsonTField> = Vec::new();
+fields.push(JsonTField { key: vg_s("status"), value: JsonT::JString(vg_s("completed")) });
+fields.push(JsonTField { key: vg_s("blobs"), value: vg_blobs_json(r) });
+fields.push(JsonTField {
+    key: vg_s("finished"),
+    value: JsonT::JNumber(vg_i64_str(r.finished)),
+});
+JsonT::JObject(vg_encode_fields(fields, json_t_clone(&r.model), json_t_clone(&r.location), r.created))
+}
+
+fn vg_encode_error_fields(fields: Vec<JsonTField>, r: &VgErrorRec) -> Vec<JsonTField> {
+    fields.push(JsonTField { key: vg_s("reason"), value: JsonT::JString(r.reason) });
+    fields.push(JsonTField { key: vg_s("error"), value: JsonT::JString(r.error) });
+    return fields;
+}
+
+fn vg_encode_error(r: &VgErrorRec) -> JsonT {
+let fields: Vec<JsonTField> = Vec::new();
+fields.push(JsonTField { key: vg_s("status"), value: JsonT::JString(vg_s("error")) });
+fields = vg_encode_error_fields(fields, r);
+fields.push(JsonTField {
+    key: vg_s("finished"),
+    value: JsonT::JNumber(vg_i64_str(r.finished)),
+});
+JsonT::JObject(vg_encode_fields(fields, json_t_clone(&r.model), json_t_clone(&r.location), r.created))
+}
+
 fn vg_encode(record: &VgRecord) -> JsonT {
     return match record {
-        VgRecord::VgRunning(r) => {
-            let fields: Vec<JsonTField> = Vec::new();
-            fields.push(JsonTField { key: vg_s("status"), value: JsonT::JString(vg_s("running")) });
-            fields.push(JsonTField { key: vg_s("remote"), value: JsonT::JString(r.remote) });
-            match r.session_id {
-                Some(id) => {
-                    fields.push(JsonTField { key: vg_s("sessionID"), value: JsonT::JString(id) });
-                },
-                None => {}
-            };
-            match r.name {
-                Some(name) => {
-                    fields.push(JsonTField { key: vg_s("name"), value: JsonT::JString(name) });
-                },
-                None => {}
-            };
-            JsonT::JObject(vg_encode_fields(fields, json_t_clone(&r.model), json_t_clone(&r.location), r.created))
-        },
-        VgRecord::VgCompleted(r) => {
-            let fields: Vec<JsonTField> = Vec::new();
-            fields.push(JsonTField { key: vg_s("status"), value: JsonT::JString(vg_s("completed")) });
-            let items: Vec<JsonT> = Vec::new();
-            let i: i64 = 0;
-            while i < len(r.blobs) {
-                items.push(JsonT::JString(r.blobs[i]));
-                i = i + 1;
-            }
-            fields.push(JsonTField { key: vg_s("blobs"), value: JsonT::JArray(items) });
-            fields.push(JsonTField {
-                key: vg_s("finished"),
-                value: JsonT::JNumber(vg_i64_str(r.finished)),
-            });
-            JsonT::JObject(vg_encode_fields(fields, json_t_clone(&r.model), json_t_clone(&r.location), r.created))
-        },
-        VgRecord::VgErrorRecord(r) => {
-            let fields: Vec<JsonTField> = Vec::new();
-            fields.push(JsonTField { key: vg_s("status"), value: JsonT::JString(vg_s("error")) });
-            fields.push(JsonTField { key: vg_s("reason"), value: JsonT::JString(r.reason) });
-            fields.push(JsonTField { key: vg_s("error"), value: JsonT::JString(r.error) });
-            fields.push(JsonTField {
-                key: vg_s("finished"),
-                value: JsonT::JNumber(vg_i64_str(r.finished)),
-            });
-            JsonT::JObject(vg_encode_fields(fields, json_t_clone(&r.model), json_t_clone(&r.location), r.created))
-        }
+        VgRecord::VgRunning(r) => { vg_encode_running(&r) },
+        VgRecord::VgCompleted(r) => { vg_encode_completed(&r) },
+        VgRecord::VgErrorRecord(r) => { vg_encode_error(&r) }
     };
 }
 
