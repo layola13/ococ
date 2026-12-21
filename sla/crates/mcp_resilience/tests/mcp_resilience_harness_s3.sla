@@ -410,6 +410,18 @@ fn skill_cases_b() {
     skill_case(14, "{\"uri\":\"s://15\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[]}");
     skill_case(15, "\"str\"");
     skill_case(16, "42");
+    skill_case(17, "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":1.0}]}");
+    skill_case(18, "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":1e2}]}");
+    skill_case(19, "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":0.5}]}");
+    skill_case(20, "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":-0.0}]}");
+    skill_case(21, "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":4503599627370496.5}]}");
+    skill_case(22, "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":4503599627370495.5}]}");
+    skill_case(23, "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":9007199254740993}]}");
+    skill_case(24, "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":9007199254740990.5}]}");
+    skill_case(25, "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":1e999}]}");
+    skill_case(26, "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":-9007199254740991}]}");
+    skill_case(27, "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":-9007199254740992}]}");
+    skill_case(28, "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":1e-999}]}");
 }
 
 fn tool_case(i: i64, text: string) {

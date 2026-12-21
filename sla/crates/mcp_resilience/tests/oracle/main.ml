@@ -283,6 +283,18 @@ let () =
       "{\"uri\":\"s://15\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[]}";
       "\"str\"";
       "42";
+      "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":1.0}]}";
+      "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":1e2}]}";
+      "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":0.5}]}";
+      "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":-0.0}]}";
+      "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":4503599627370496.5}]}";
+      "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":4503599627370495.5}]}";
+      "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":9007199254740993}]}";
+      "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":9007199254740990.5}]}";
+      "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":1e999}]}";
+      "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":-9007199254740991}]}";
+      "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":-9007199254740992}]}";
+      "{\"uri\":\"s://x\",\"frontmatter\":{\"name\":\"n\",\"description\":\"d\"},\"resources\":[{\"uri\":\"f\",\"digest\":\"d\",\"size\":1e-999}]}";
     ]
   in
   List.iteri

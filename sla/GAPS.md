@@ -4779,3 +4779,26 @@ float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
   (toolchain/root + ocaml-sci-merge paths).
 - Native leg not run locally; pending xiaomao bear SA
   rerun. WIP, not PASS.
+
+## AD8-mcp_resilience-1. mcp_number_as_int unified to AD7 exact
+
+- Construct: Json.as_int over Number raw (lib/json.ml:86-90)
+  via mcp_number_as_int, observed through decode_skill file
+  size (unclamped).
+- Repro: naive f64 accumulation inexact on long mantissas;
+  i64 cast ran before the |f| < 2^53 range check.
+- Fix: delegate to jsone_parse_number_bits with bound-first
+  check mirroring jsone_as_int; local McpNumParse/
+  mcp_num_digits deleted. Oracle skill section +12 size
+  cases (1.0/1e2/0.5/-0.0/4503599627370496.5 ->
+  4503599627370496/4503599627370495.5 -> None/
+  9007199254740993 -> None/9007199254740990.5 ->
+  9007199254740990/1e999/-9007199254740991/
+  -9007199254740992/1e-999 -> 0), oracle total 94 -> 106
+  lines byte-identical x2, JS leg 106/106 0 diff (build-js
+  --fn-size-error 5000, fn-size peak 4439), dump-sa 303418
+  lines. run_mcp_resilience_objdiff.sh rewritten to
+  oracle-x2 + JS leg + ORACLE_ONLY/SKIP_NATIVE
+  (toolchain/root + ocaml-sci-merge paths).
+- Native leg not run locally; pending xiaomao bear SA
+  rerun. WIP, not PASS.
