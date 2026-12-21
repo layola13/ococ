@@ -321,18 +321,9 @@ fn h_session_text(session: SqSession) -> Str {
                     fork.boundary_message_id))
         }
     };
-    let metadata_text: Str = match session.metadata {
-        None => { h_s("<none>") },
-        Some(fields) => { sq_json_to_string(JsonT::JObject(fields)) }
-    };
-    let permissions_text: Str = match session.permissions {
-        None => { h_s("<none>") },
-        Some(json) => { sq_json_to_string(json) }
-    };
-    let revert_text: Str = match session.revert {
-        None => { h_s("<none>") },
-        Some(revert) => { sq_json_to_string(sq_revert_json(revert)) }
-    };
+    let metadata_text: Str = h_opt_text(session.metadata);
+    let permissions_text: Str = h_opt_text(session.permissions);
+    let revert_text: Str = h_opt_text(session.revert);
     let history: Vec<SqMessage> = sq_session_history(session);
     let history_parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
@@ -385,6 +376,10 @@ fn h_res_session(name: string, result: SqSessionRes) {
 
 fn h_res_session_opt(name: string, result: SqSessionOptRes) {
     let name_str: Str = h_s(name);
+    h_res_session_opt_x1(&result, &name_str);
+}
+
+fn h_res_session_opt_x1(result: &SqSessionOptRes, name_str: &Str) {
     match result {
         SqSessionOptRes::SqOkSessionOpt(session) => {
             match session {
@@ -400,6 +395,7 @@ fn h_res_session_opt(name: string, result: SqSessionOptRes) {
         }
     };
 }
+
 
 fn h_credential_text(entry: SqCredential) -> Str {
     return sq_cat3(entry.id, h_s("|"),
@@ -560,6 +556,10 @@ fn h_session_row(id: string) -> SqRow {
     fields.push(h_none());
     fields.push(h_some("{\"k\":1}"));
     fields.push(h_some("1.5"));
+    return h_session_row_x1(&fields);
+}
+
+fn h_session_row_x1(fields: &Vec<Option<Str>>) -> SqRow {
     fields.push(h_some("10"));
     fields.push(h_some("20"));
     fields.push(h_some("30"));
@@ -579,8 +579,13 @@ fn h_session_row(id: string) -> SqRow {
     fields.push(h_some("2300"));
     fields.push(h_none());
     fields.push(h_none());
+    return h_session_row_x2(&fields);
+}
+
+fn h_session_row_x2(fields: &Vec<Option<Str>>) -> SqRow {
     return SqRow { fields: fields };
 }
+
 
 fn h_rows1(row: SqRow) -> Vec<SqRow> {
     let rows: Vec<SqRow> = Vec::new();
@@ -706,6 +711,10 @@ fn h_pure(host: &SqHost) {
     } else {
         h_out(h_s("decode_row_bad"), sq_cat(h_s("exn:"), bad_row.error));
     };
+    h_pure_x1(host);
+}
+
+fn h_pure_x1(host: &SqHost) {
     let lines: Vec<Str> = Vec::new();
     lines.push(h_s(""));
     lines.push(h_s("N"));
@@ -759,6 +768,10 @@ fn h_pure(host: &SqHost) {
     wt_paths.push(h_s("/abs"));
     wt_paths.push(h_s("C:/win"));
     wt_paths.push(h_s("c:/win"));
+    h_pure_x2(host, &wt_paths);
+}
+
+fn h_pure_x2(host: &SqHost, wt_paths: &Vec<Str>) {
     wt_paths.push(h_s("rel"));
     wt_paths.push(h_s(""));
     wt_paths.push(h_s("C:win"));
@@ -816,6 +829,10 @@ fn h_pure(host: &SqHost) {
     } else {
         h_out(h_s("hash_map_of_json_text_bad"), h_s("none"));
     };
+    h_pure_x3(host);
+}
+
+fn h_pure_x3(host: &SqHost) {
     let pairs: Vec<SqPair> = Vec::new();
     pairs.push(SqPair { key: h_s("a"), value: h_s("h1") });
     pairs.push(SqPair { key: h_s("b"), value: h_s("h2") });
@@ -857,8 +874,88 @@ fn h_pure(host: &SqHost) {
     h_out(h_s("stats_number_none"), h_bits(sq_stats_number(number_row, 5)));
     h_out(h_s("stats_number_bad"),
         h_bits(sq_stats_number(SqRow { fields: h_fields1(h_some("x")) }, 0)));
+    // AD8: float boundary cases + SqMsg -0.0 printing.
+    let ad8_floats: Vec<Str> = Vec::new();
+    ad8_floats.push(h_s("1e308"));
+    ad8_floats.push(h_s("1.7976931348623157e308"));
+    ad8_floats.push(h_s("5e-324"));
+    ad8_floats.push(h_s("2.5e-324"));
+    ad8_floats.push(h_s("2.4703282292062327e-324"));
+    ad8_floats.push(h_s("-0"));
+    ad8_floats.push(h_s("-0.0"));
+    ad8_floats.push(h_s("0.0"));
+    ad8_floats.push(h_s("-nan"));
+    ad8_floats.push(h_s("nan"));
+    h_pure_x4(host, &ad8_floats);
+}
+
+fn h_pure_x4(host: &SqHost, ad8_floats: &Vec<Str>) {
+    ad8_floats.push(h_s("nan(1)"));
+    ad8_floats.push(h_s("nan(123)"));
+    ad8_floats.push(h_s("inf"));
+    ad8_floats.push(h_s("-inf"));
+    ad8_floats.push(h_s("infinity"));
+    ad8_floats.push(h_s("+1.5"));
+    ad8_floats.push(h_s(" 1.5 "));
+    ad8_floats.push(h_s("0x1.fffffffffffffp1023"));
+    ad8_floats.push(h_s("0x1p-1074"));
+    ad8_floats.push(h_s("0x1.8p1"));
+    ad8_floats.push(h_s("1_000.5"));
+    ad8_floats.push(h_s("1e1_0"));
+    ad8_floats.push(h_s("1_0"));
+    ad8_floats.push(h_s("9007199254740993"));
+    ad8_floats.push(h_s("0.1"));
+    ad8_floats.push(h_s("1e999"));
+    ad8_floats.push(h_s("1e-999"));
+    ad8_floats.push(h_s(""));
+    ad8_floats.push(h_s("1.5x"));
+    ad8_floats.push(h_s("1e"));
+    ad8_floats.push(h_s("."));
+    ad8_floats.push(h_s("nan()"));
+    ad8_floats.push(h_s("0x"));
+    ad8_floats.push(h_s("1__2"));
+    ad8_floats.push(h_s("_1"));
+    ad8_floats.push(h_s("1_"));
+    ad8_floats.push(h_s("infinit"));
+    ad8_floats.push(h_s("+ 1"));
+    ad8_floats.push(h_s("1.5e+"));
+    ad8_floats.push(h_s("0b1"));
+    let af: i64 = 0;
+    while af < len(ad8_floats) {
+        h_out(sq_cat(h_s("ad8_float "), h_esc(ad8_floats[af])),
+            h_bits(sq_stats_number(
+                SqRow { fields: h_fields1(Some(ad8_floats[af])) }, 0)));
+        af = af + 1;
+    }
+    let ad8_msgs: Vec<Str> = Vec::new();
+    ad8_msgs.push(h_s("-0.0"));
+    ad8_msgs.push(h_s("0.0"));
+    ad8_msgs.push(h_s("-0"));
+    ad8_msgs.push(h_s("0"));
+    ad8_msgs.push(h_s("-1.0"));
+    ad8_msgs.push(h_s("999999999999999.0"));
+    ad8_msgs.push(h_s("-999999999999999.0"));
+    ad8_msgs.push(h_s("{\"a\":-0.0}"));
+    ad8_msgs.push(h_s("[-0.0,0.0]"));
+    let am: i64 = 0;
+    while am < len(ad8_msgs) {
+        let parsed: SqMsgJsonRes = sq_msg_json_of_string(ad8_msgs[am]);
+        if parsed.ok {
+            h_out(sq_cat(h_s("ad8_msg "), h_esc(ad8_msgs[am])),
+                sq_msg_json_to_string(parsed.value));
+        } else {
+            h_out(sq_cat(h_s("ad8_msg "), h_esc(ad8_msgs[am])),
+                sq_cat(h_s("err:"), parsed.error));
+        };
+        am = am + 1;
+    }
+    h_pure_x5(host);
+}
+
+fn h_pure_x5(host: &SqHost) {
     h_drain(host);
 }
+
 
 fn h_lifecycle(host: &SqHost) {
     h_section("lifecycle");
@@ -1237,9 +1334,17 @@ fn h_mk_session() -> SqSession {
     let perm_fields: Vec<JsonTField> = Vec::new();
     perm_fields.push(h_jfield("permission", JsonT::JString(h_s("edit"))));
     let permissions: Vec<JsonT> = Vec::new();
+    return h_mk_session_x1(&metadata, &perm_fields, &permissions);
+}
+
+fn h_mk_session_x1(metadata: &Vec<JsonTField>, perm_fields: &Vec<JsonTField>, permissions: &Vec<JsonT>) -> SqSession {
     permissions.push(JsonT::JObject(perm_fields));
     let revert_file_fields: Vec<JsonTField> = Vec::new();
     revert_file_fields.push(h_jfield("file", JsonT::JString(h_s("f.txt"))));
+    return h_mk_session_x1_x1(metadata, permissions, &revert_file_fields);
+}
+
+fn h_mk_session_x1_x1(metadata: &Vec<JsonTField>, permissions: &Vec<JsonT>, revert_file_fields: &Vec<JsonTField>) -> SqSession {
     let revert_files: Vec<JsonT> = Vec::new();
     revert_files.push(JsonT::JObject(revert_file_fields));
     return SqSession {
@@ -1267,14 +1372,14 @@ fn h_mk_session() -> SqSession {
             directory: h_s("/work"), workspace_id: Some(h_s("ws1")),
         },
         subpath: Some(h_s("sub")),
-        metadata: Some(metadata),
-        permissions: Some(JsonT::JArray(permissions)),
-        revert: Some(SqRevert {
+        metadata: Some(sq_json_to_string(JsonT::JObject(metadata))),
+        permissions: Some(sq_json_to_string(JsonT::JArray(permissions))),
+        revert: Some(sq_json_to_string(sq_revert_json(SqRevert {
             message_id: h_s("msg8"),
             part_id: Some(h_s("p1")),
             snapshot: Some(h_s("snap")),
             files: Some(revert_files),
-        }),
+        }))),
         time_created: 1000,
         time_updated: 2000,
         time_busy: Some(2100),
@@ -1284,6 +1389,8 @@ fn h_mk_session() -> SqSession {
         messages_rev: Vec::new(),
     };
 }
+
+
 
 fn h_session_row_variant(index: i64, value: Option<Str>) -> SqRow {
     let row: SqRow = h_session_row("ses1");
@@ -1534,6 +1641,10 @@ fn h_message_crud_append(host: &SqHost, store: &SqStore, user: SqMessage, assist
     let draft1: SqDraft = h_draft("slot1", 1, "tool");
     draft1.name = Some(h_s("/x/y/pic.png"));
     draft1.call_id = Some(h_s("call1"));
+    h_message_crud_append_x1(host, store, &user, &assistant, &draft1);
+}
+
+fn h_message_crud_append_x1(host: &SqHost, store: &SqStore, user: &SqMessage, assistant: &SqMessage, draft1: &SqDraft) {
     draft1.hash = Some(h_hash("a"));
     draft1.bytes = Some(7);
     draft1.text = Some(h_s("cap"));
@@ -1551,6 +1662,10 @@ fn h_message_crud_append(host: &SqHost, store: &SqStore, user: SqMessage, assist
     h_q_empty(host);
     h_res_int("append_assistant",
         sq_append_message(host, store, h_s("ses1"), assistant));
+    h_message_crud_append_x2(host, store, &user);
+}
+
+fn h_message_crud_append_x2(host: &SqHost, store: &SqStore, user: &SqMessage) {
     h_drain(host);
     h_q1(host, SqRow { fields: h_fields1(h_some("1")) });
     h_q_empty(host);
@@ -1558,6 +1673,7 @@ fn h_message_crud_append(host: &SqHost, store: &SqStore, user: SqMessage, assist
         sq_append_message(host, store, h_s("ses1"), user));
     h_drain(host);
 }
+
 
 fn h_message_crud_read(host: &SqHost, store: &SqStore) {
     h_q1(host, SqRow { fields: h_fields1(h_some("1")) });
@@ -1596,6 +1712,10 @@ fn h_message_crud_read(host: &SqHost, store: &SqStore) {
     h_drain(host);
     h_q1(host, h_msg_row("msg1", "ses1", "user", "0",
         "{\"time\":{\"created\":1000},\"text\":\"hello\"}"));
+    h_message_crud_read_x1(host, store);
+}
+
+fn h_message_crud_read_x1(host: &SqHost, store: &SqStore) {
     h_q_empty(host);
     match sq_get_message(host, store, h_s("msg1")) {
         SqGetMessageRes::SqOkGetMessage(found) => {
@@ -1637,6 +1757,10 @@ fn h_message_crud_read(host: &SqHost, store: &SqStore) {
                 sq_cat(h_s("err:"), h_err_text(error)));
         }
     };
+    h_message_crud_read_x2(host, store);
+}
+
+fn h_message_crud_read_x2(host: &SqHost, store: &SqStore) {
     h_drain(host);
     h_q1(host, SqRow { fields: h_fields1(h_some("1")) });
     h_q1(host, h_msg_row("msgX", "ses1", "user", "0", "{bad"));
@@ -1658,6 +1782,7 @@ fn h_message_crud_read(host: &SqHost, store: &SqStore) {
         sq_messages(host, store, h_s("ses1"), 1, None, None));
     h_drain(host);
 }
+
 
 fn h_message_crud_update(host: &SqHost, store: &SqStore, user: SqMessage, assistant: SqMessage) {
     h_q_empty(host);
@@ -2063,58 +2188,117 @@ fn h_save_remove(host: &SqHost, store: &SqStore) {
     let m1: SqMessage = h_user_msg(4, "msg1", 1000, "hello");
     let content2: Vec<SqPart> = Vec::new();
     content2.push(h_text_part("hi"));
+    h_save_remove_x1(host, store, &session, &m1, &content2);
+}
+
+fn h_save_remove_x1(host: &SqHost, store: &SqStore, session: &SqSession, m1: &SqMessage, content2: &Vec<SqPart>) {
     let m2: SqMessage = h_assistant_msg(5, "msg2", 2000, content2);
     let rev1: Vec<SqMessage> = Vec::new();
     rev1.push(m2); rev1.push(m1);
+    h_save_remove_x1_x1(host, store, session, m1, &m2, &rev1);
+}
+
+fn h_save_remove_x1_x1(host: &SqHost, store: &SqStore, session: &SqSession, m1: &SqMessage, m2: &SqMessage, rev1: &Vec<SqMessage>) {
     session.messages_rev = rev1;
     h_set_drafts2(host, h_no_drafts(), h_no_drafts());
+    h_save_remove_x2(host, store, &session, &m1, &m2);
+}
+
+
+fn h_save_remove_x2(host: &SqHost, store: &SqStore, session: &SqSession, m1: &SqMessage, m2: &SqMessage) {
     h_q1(host, SqRow { fields: h_fields1(h_some("1")) });
     h_q_empty(host);
     h_q1(host, SqRow { fields: h_fields1(Some(h_hash("b"))) });
     h_q1(host, SqRow { fields: h_f2(h_some("/work"), h_none()) });
     h_q1(host, SqRow { fields: h_f2(h_some("/work"), h_none()) });
+    h_save_remove_x3(host, store, &session, &m1, &m2);
+}
+
+fn h_save_remove_x3(host: &SqHost, store: &SqStore, session: &SqSession, m1: &SqMessage, m2: &SqMessage) {
     h_q_empty(host);
     h_q_empty(host);
     h_q1(host, SqRow { fields: h_fields1(h_some("1")) });
     h_q_empty(host);
     h_res_session("save_session_first",
         sq_save_session(host, store, Some(h_location()), session));
+    h_save_remove_x4(host, store, &session, &m1, &m2);
+}
+
+fn h_save_remove_x4(host: &SqHost, store: &SqStore, session: &SqSession, m1: &SqMessage, m2: &SqMessage) {
     h_drain(host);
     h_q1(host, SqRow { fields: h_fields1(h_some("1")) });
     h_q_empty(host);
     h_res_session("save_session_unchanged",
         sq_save_session(host, store, Some(h_location()), session));
+    h_save_remove_x5(host, store, &session, &m1, &m2);
+}
+
+fn h_save_remove_x5(host: &SqHost, store: &SqStore, session: &SqSession, m1: &SqMessage, m2: &SqMessage) {
     h_drain(host);
     let rev2: Vec<SqMessage> = Vec::new();
     rev2.push(m1); rev2.push(m2);
+    h_save_remove_x5_x1(host, store, session, &rev2);
+}
+
+fn h_save_remove_x5_x1(host: &SqHost, store: &SqStore, session: &SqSession, rev2: &Vec<SqMessage>) {
     session.messages_rev = rev2;
     h_q1(host, SqRow { fields: h_fields1(h_some("1")) });
+    h_save_remove_x6(host, store, &session);
+}
+
+
+fn h_save_remove_x6(host: &SqHost, store: &SqStore, session: &SqSession) {
     h_q_empty(host);
     h_q_empty(host);
     h_res_session("save_session_reorder",
         sq_save_session(host, store, Some(h_location()), session));
     h_drain(host);
+    h_save_remove_x7(host, store, &session);
+}
+
+fn h_save_remove_x7(host: &SqHost, store: &SqStore, session: &SqSession) {
     let content2b: Vec<SqPart> = Vec::new();
     content2b.push(h_text_part("hi2"));
     let m2b: SqMessage = h_assistant_msg(6, "msg2", 2000, content2b);
     let m3: SqMessage = h_user_msg(7, "msg3", 3000, "third");
     let rev3: Vec<SqMessage> = Vec::new();
+    h_save_remove_x8(host, store, &session, &m2b, &m3, &rev3);
+}
+
+fn h_save_remove_x8(host: &SqHost, store: &SqStore, session: &SqSession, m2b: &SqMessage, m3: &SqMessage, rev3: &Vec<SqMessage>) {
     rev3.push(m3); rev3.push(m2b);
     session.messages_rev = rev3;
     h_set_drafts2(host, h_no_drafts(), h_no_drafts());
+    h_save_remove_x8_x1(host, store, session);
+}
+
+fn h_save_remove_x8_x1(host: &SqHost, store: &SqStore, session: &SqSession) {
     h_q1(host, SqRow { fields: h_fields1(h_some("1")) });
     h_q_empty(host);
+    h_save_remove_x9(host, store, &session);
+}
+
+
+fn h_save_remove_x9(host: &SqHost, store: &SqStore, session: &SqSession) {
     h_q_empty(host);
     h_q1(host, SqRow { fields: h_f2(h_some("/work"), h_none()) });
     h_q1(host, SqRow { fields: h_f2(h_some("/work"), h_none()) });
     h_q_empty(host);
     h_res_session("save_session_changed",
         sq_save_session(host, store, Some(h_location()), session));
+    h_save_remove_x10(host, store);
+}
+
+fn h_save_remove_x10(host: &SqHost, store: &SqStore) {
     h_drain(host);
     h_q1(host, h_session_row("ses1"));
     h_q1(host, SqRow { fields: h_fields1(h_some("1")) });
     h_q1(host, h_msg_row("msg1", "ses1", "user", "0",
         "{\"time\":{\"created\":1000},\"text\":\"hello\"}"));
+    h_save_remove_x11(host, store);
+}
+
+fn h_save_remove_x11(host: &SqHost, store: &SqStore) {
     h_q_empty(host);
     match sq_get_session(host, store, h_s("ses1")) {
         SqSessionOptRes::SqOkSessionOpt(loaded) => {
@@ -2135,37 +2319,62 @@ fn h_save_remove(host: &SqHost, store: &SqStore) {
                 sq_cat(h_s("err:"), h_err_text(error)));
         }
     };
+    h_save_remove_x12(host, store);
+}
+
+fn h_save_remove_x12(host: &SqHost, store: &SqStore) {
     h_drain(host);
     h_q1(host, SqRow { fields: h_fields1(h_some("1")) });
     h_q_rows(host, h_rows3(
         SqRow { fields: h_fields1(h_some("child1")) },
         SqRow { fields: h_fields1(h_some("child2")) },
         SqRow { fields: h_fields1(h_none()) }));
+    h_save_remove_x13(host, store);
+}
+
+fn h_save_remove_x13(host: &SqHost, store: &SqStore) {
     h_q1(host, SqRow { fields: h_fields1(Some(h_hash("b"))) });
     h_q_empty(host);
     h_q1(host, SqRow { fields: h_fields1(Some(h_hash("c"))) });
     h_q_empty(host);
     h_q_empty(host);
+    h_save_remove_x14(host, store);
+}
+
+fn h_save_remove_x14(host: &SqHost, store: &SqStore) {
     h_q_empty(host);
     h_q1(host, SqRow { fields: h_fields1(h_some("1")) });
     h_q_empty(host);
     h_q_empty(host);
     h_q1(host, SqRow { fields: h_fields1(h_some("1")) });
+    h_save_remove_x15(host, store);
+}
+
+fn h_save_remove_x15(host: &SqHost, store: &SqStore) {
     h_q_empty(host);
     let remove_result: SqUnitRes =
         sq_remove_session(host, store, h_s("ses1"));
     h_flush_repl(host);
     h_res_unit("remove_session", remove_result);
+    h_save_remove_x16(host, store);
+}
+
+fn h_save_remove_x16(host: &SqHost, store: &SqStore) {
     h_drain(host);
     h_q_empty(host);
     h_res_unit("remove_session_missing",
         sq_remove_session(host, store, h_s("ghost")));
     h_drain(host);
+    h_save_remove_x17(host, store);
+}
+
+fn h_save_remove_x17(host: &SqHost, store: &SqStore) {
     h_q_empty(host);
     h_res_unit("delete_session_alias",
         sq_delete_session(host, store, h_s("ghost")));
     h_drain(host);
 }
+
 
 fn h_credential_read(host: &SqHost, store: &SqStore) {
     h_q_rows(host, h_rows3(
@@ -2676,6 +2885,10 @@ fn h_instruction_state(host: &SqHost, store: &SqStore) {
     h_q_empty(host);
     let save_fields: Vec<JsonTField> = Vec::new();
     save_fields.push(h_jfield("b", h_jnum("2")));
+    h_instruction_state_x1(host, store, &save_fields);
+}
+
+fn h_instruction_state_x1(host: &SqHost, store: &SqStore, save_fields: &Vec<JsonTField>) {
     save_fields.push(h_jfield("a", h_jnum("1")));
     let arr_items: Vec<JsonT> = Vec::new();
     arr_items.push(h_jnum("1"));
@@ -2686,6 +2899,10 @@ fn h_instruction_state(host: &SqHost, store: &SqStore) {
     save_values.push(SqJsonPair {
         key: h_s("arr"), value: JsonT::JArray(arr_items),
     });
+    h_instruction_state_x1_x1(host, store, &save_values);
+}
+
+fn h_instruction_state_x1_x1(host: &SqHost, store: &SqStore, save_values: &Vec<SqJsonPair>) {
     sq_instruction_values_save(host, store, h_s("ses1"), save_values);
     h_out(h_s("instruction_values_save"), h_s("done"));
     h_drain(host);
@@ -2696,11 +2913,20 @@ fn h_instruction_state(host: &SqHost, store: &SqStore) {
     h_q1(host, SqRow { fields: h_f4(h_some("5"), h_some("10"),
         h_some("{\"core\":\"h1\",\"old\":\"h0\"}"),
         h_some("{\"core\":\"h9\"}")) });
+    h_instruction_state_x1_x2(host, store);
+}
+
+fn h_instruction_state_x1_x2(host: &SqHost, store: &SqStore) {
     h_instruction_at_out("instruction_at_before",
         sq_instruction_at(host, store, h_s("ses1"), 3), false);
     h_drain(host);
     h_q1(host, SqRow { fields: h_f4(h_some("5"), h_some("10"),
         h_some("{\"core\":\"h1\"}"), h_some("{\"core\":\"h9\"}")) });
+    h_instruction_state_x2(host, store);
+}
+
+
+fn h_instruction_state_x2(host: &SqHost, store: &SqStore) {
     h_instruction_at_out("instruction_at_through",
         sq_instruction_at(host, store, h_s("ses1"), 10), true);
     h_drain(host);
@@ -2726,6 +2952,10 @@ fn h_instruction_state(host: &SqHost, store: &SqStore) {
     h_q1(host, SqRow { fields: h_fields1(h_some("{\"core\":\"h9\"}")) });
     h_q1(host, SqRow { fields: h_f4(h_some("5"), h_some("10"),
         h_some("{\"core\":\"h1\"}"), h_some("{\"core\":\"h9\"}")) });
+    h_instruction_state_x3(host, store);
+}
+
+fn h_instruction_state_x3(host: &SqHost, store: &SqStore) {
     h_q_empty(host);
     sq_instruction_fork_seed(host, store, h_s("ses1"), h_s("ses2"), 10);
     h_out(h_s("instruction_fork_seed"), h_s("done"));
@@ -2749,6 +2979,7 @@ fn h_instruction_state(host: &SqHost, store: &SqStore) {
         sq_instruction_advance_epoch_current(host, store, h_s("ses1")));
     h_drain(host);
 }
+
 
 fn h_bits_list(values: Vec<u64>) -> Str {
     let parts: Vec<Str> = Vec::new();
@@ -2821,6 +3052,10 @@ fn h_stats(host: &SqHost, store: &SqStore) {
         },
         None => { h_out(h_s("stats_main"), h_s("none")); }
     };
+    h_stats_x1(host, store);
+}
+
+fn h_stats_x1(host: &SqHost, store: &SqStore) {
     h_drain(host);
     h_q1(host, SqRow { fields: h_fields1(h_some("1")) });
     match sq_stats_main_usage(host, store, h_two_strs("ses1", "ses2"),
@@ -2870,6 +3105,10 @@ fn h_stats(host: &SqHost, store: &SqStore) {
     model_fields2.push(h_some("1"));
     model_fields2.push(h_some("1"));
     model_fields2.push(h_some("2"));
+    h_stats_x2(host, store, &model_rows, &model_fields2);
+}
+
+fn h_stats_x2(host: &SqHost, store: &SqStore, model_rows: &Vec<SqRow>, model_fields2: &Vec<Option<Str>>) {
     model_fields2.push(h_some("0"));
     model_fields2.push(h_some("0"));
     model_fields2.push(h_some("0"));
@@ -2938,15 +3177,20 @@ fn h_stats(host: &SqHost, store: &SqStore) {
         },
         None => { h_out(h_s("stats_tools"), h_s("none")); }
     };
+    h_stats_x3(host, store);
+}
+
+fn h_stats_x3(host: &SqHost, store: &SqStore) {
     h_drain(host);
     h_out_bool(h_s("stats_sessions_present_empty"),
         sq_stats_sessions_present(host, store, Vec::new()));
     h_drain(host);
 }
 
+
 fn main() {
     let host: SqHost = sq_host_new();
-    host.cwd = h_s("/home/hatch/workspace/ococ-ad4-mcp-split");
+    host.cwd = h_s("/tmp/sq_oracle_cwd");
     host.home = Some(h_s("/home/hatch"));
     host.temp_dir = h_s("/tmp");
     host.now_ms = 1700000000000;

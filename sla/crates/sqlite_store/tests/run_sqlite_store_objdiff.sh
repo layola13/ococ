@@ -13,7 +13,7 @@
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/sqlite_store"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-ad4/sqlite_store}"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-ad8/sqlite_store}"
 # Tool locations are machine-specific: env override wins, the
 # defaults probe the known layouts (tui_input lesson: do not
 # hard-code one machine's toolchain/ocaml-sci paths).
@@ -89,14 +89,26 @@ timeout 180 "$OCAMLC" -thread -custom -I "$WORK" -o "$WORK/oracle" \
   || { echo "ORACLE BUILD FAILED"; tail -20 "$EVIDENCE/sqlite_store_oracle_build.log"; exit 1; }
 # Fake sqlite3 CLI + queue/log in WORK; oracle root under
 # /tmp/sq_oracle_root is reset by the oracle itself.
-SQ_FAKE_BIN="$WORK/fake_sqlite3.py" \
-SQ_FAKE_LOG="$WORK/sq_fake.log" \
-SQ_FAKE_QUEUE="$WORK/sq_fake.queue" \
-timeout 180 "$WORK/oracle" \
-  > "$EVIDENCE/sqlite_store_ocaml.txt" \
-  2> "$EVIDENCE/sqlite_store_oracle_err.log" \
+# Oracle cwd pinned to /tmp/sq_oracle_cwd, matching the
+# harness SqHost.cwd injection (Sys.getcwd() fallback).
+mkdir -p /tmp/sq_oracle_cwd
+run_oracle() { # $1 = output, $2 = err log
+  (cd /tmp/sq_oracle_cwd && SQ_FAKE_BIN="$WORK/fake_sqlite3.py" \
+    SQ_FAKE_LOG="$WORK/sq_fake.log" \
+    SQ_FAKE_QUEUE="$WORK/sq_fake.queue" \
+    timeout 180 "$WORK/oracle") > "$1" 2> "$2"
+}
+run_oracle "$EVIDENCE/sqlite_store_ocaml.txt" \
+  "$EVIDENCE/sqlite_store_oracle_err.log" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/sqlite_store_oracle_err.log"; exit 1; }
-step "oracle lines: $(wc -l < "$EVIDENCE/sqlite_store_ocaml.txt")"
+cp "$EVIDENCE/sqlite_store_ocaml.txt" "$EVIDENCE/sqlite_store_ocaml1.txt"
+run_oracle "$EVIDENCE/sqlite_store_ocaml2.txt" \
+  "$EVIDENCE/sqlite_store_oracle_err2.log" \
+  || { echo "ORACLE RUN 2 FAILED"; tail -5 "$EVIDENCE/sqlite_store_oracle_err2.log"; exit 1; }
+diff -q "$EVIDENCE/sqlite_store_ocaml1.txt" \
+  "$EVIDENCE/sqlite_store_ocaml2.txt" > /dev/null \
+  || { echo "FAIL oracle not byte-identical x2"; exit 1; }
+step "oracle lines: $(wc -l < "$EVIDENCE/sqlite_store_ocaml.txt") (byte-identical x2)"
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then
   echo "ORACLE_ONLY: stopping after oracle leg (WIP, not PASS)"
   exit 0
@@ -110,10 +122,10 @@ timeout 180 "$TEST_SLA" --dump-sa "$CRATE/tests/sqlite_store_harness.sla" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/sqlite_store_dump.err"; exit 1; }
 step "unit lines: $(wc -l < "$EVIDENCE/sqlite_store_unit.sa")"
 step "JS leg (dump-sa -> build-js -> node)"
-# build-js needs the fn-size raise below and an unlimited
-# stack on this unit size (plain run stack-overflows).
+# build-js at the fn-size 5000 guard (AD8 split round;
+# no raise) and an unlimited stack on this unit size.
 export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
-(ulimit -s unlimited; timeout 300 "$SA" --fn-size-error ${FN_SIZE:-70000} \
+(ulimit -s unlimited; timeout 300 "$SA" --fn-size-error ${FN_SIZE:-5000} \
   build-js "$EVIDENCE/sqlite_store_unit.sa" \
   -o "$EVIDENCE/sqlite_store_harness.mjs") \
   2> "$EVIDENCE/sqlite_store_buildjs.err" \
@@ -141,8 +153,8 @@ if [ "${SKIP_NATIVE:-0}" = "1" ]; then
 fi
 
 # ---- native leg: written, pending bear SA rerun (WIP) ----
-# fn-size raise pending xiaomao ruling (see sla/GAPS.md
-# AD4-sqlite_store-*); SA must point at bear SA for native leg.
+# fn-size 5000 guard, no raise (AD8); SA must point at bear
+# SA for the native leg.
 export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
 python3 - "$EVIDENCE/sqlite_store_unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
@@ -161,7 +173,7 @@ PYEOF
 rkey=$(sha256sum "$WORK/runtime.sa" | cut -c1-16)
 if [ ! -f "$EVIDENCE/runtime_${rkey}.o" ]; then
   step "build runtime $rkey"
-  timeout 180 "$SA" --fn-size-error ${FN_SIZE:-70000} build-asm \
+  timeout 180 "$SA" --fn-size-error ${FN_SIZE:-5000} build-asm \
     "$WORK/runtime.sa" --runtime -o "$WORK/runtime.s" \
     2> "$EVIDENCE/runtime_${rkey}.err" \
     && sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2000000000/' "$WORK/runtime.s" \
@@ -214,7 +226,7 @@ for ci, chunk in enumerate(chunks):
             out.append(re.sub(r'SLA_STR_(\d+)', r'SLA_STR_C%d_\1' % ci, line))
     open(os.path.join(outdir, 'chunk%d.sa' % ci), 'w').write('\n'.join(out)+'\n')
 PYEOF
-SA_NO_INLINE=1 timeout 3600 "$SA" --fn-size-error ${FN_SIZE:-70000} build-asm \
+SA_NO_INLINE=1 timeout 3600 "$SA" --fn-size-error ${FN_SIZE:-5000} build-asm \
   "$WORK/chunks/chunk0.sa" "$WORK/chunks/chunk1.sa" \
   "$WORK/chunks/chunk2.sa" "$WORK/chunks/chunk3.sa" \
   "$WORK/chunks/chunk4.sa" "$WORK/chunks/chunk5.sa" \

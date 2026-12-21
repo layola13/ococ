@@ -489,6 +489,21 @@ let pure () =
   out "stats_number" (bits (Sqlite_store.stats_number [ some "1.5"; none ] 0));
   out "stats_number_none" (bits (Sqlite_store.stats_number [ some "1.5" ] 5));
   out "stats_number_bad" (bits (Sqlite_store.stats_number [ some "x" ] 0));
+  (* AD8: float_of_string_opt boundary cases via stats_number
+     (bits; malformed defaults to +0) and Message_json Float
+     printing (-0.0 keeps its sign). *)
+  List.iter
+    (fun raw ->
+      out ("ad8_float " ^ esc raw)
+        (bits (Sqlite_store.stats_number [ some raw ] 0)))
+    [ "1e308"; "1.7976931348623157e308"; "5e-324"; "2.5e-324"; "2.4703282292062327e-324"; "-0"; "-0.0"; "0.0"; "-nan"; "nan"; "nan(1)"; "nan(123)"; "inf"; "-inf"; "infinity"; "+1.5"; " 1.5 "; "0x1.fffffffffffffp1023"; "0x1p-1074"; "0x1.8p1"; "1_000.5"; "1e1_0"; "1_0"; "9007199254740993"; "0.1"; "1e999"; "1e-999"; ""; "1.5x"; "1e"; "."; "nan()"; "0x"; "1__2"; "_1"; "1_"; "infinit"; "+ 1"; "1.5e+"; "0b1" ];
+  List.iter
+    (fun text ->
+      out ("ad8_msg " ^ esc text)
+        (match Message_json.json_of_string text with
+         | Ok value -> Message_json.json_to_string value
+         | Error e -> "err:" ^ e))
+    [ "-0.0"; "0.0"; "-0"; "0"; "-1.0"; "999999999999999.0"; "-999999999999999.0"; "{\"a\":-0.0}"; "[-0.0,0.0]" ];
   drain ()
 
 let lifecycle () =
