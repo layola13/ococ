@@ -11,6 +11,20 @@
 # Native build-asm is pending bear SA release: this script
 # is written and oracle/dump-sa verified, but the native leg
 # has not been run (WIP, not PASS).
+# P2 face10 volume convergence: shared pt_push_*/h_push_*
+# helpers (779 sites) and fields/life/out/screen/pty/
+# pipe_fields/processes chain builders take &Vec and mutate
+# in place instead of threading Vec<JsonTField>/Vec<JsonT>
+# by value through ~100 split functions; dump-sa 1228150
+# -> 672921 lines (45778237 -> 24837471 B, -45.2%/-45.8%),
+# fn-size over5000 0 -> 0 peak 4982, no raise. Oracle 797
+# byte-identical x2 sha d5be2964 unchanged (one observed
+# oneshot.timeout timing-race flip in an early baseline
+# run, stable in repeat runs). JS node --jitless 800 lines
+# byte-identical to pre-change JS; vs oracle the same
+# pre-existing fork remains (27 diff lines, JS 800 vs
+# oracle 797), NOT 0 diff. SKIP_NATIVE=1 stops after
+# oracle + dump-sa + JS (runner exits 1 on that fork).
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/pty"

@@ -59,6 +59,27 @@
 @import "../../websocket/src/websocket.sla"
 
 // ---------- small helpers ----------
+// P2 face10: shared push helpers (element-copy expansion once).
+fn pt_push_i64(v: &Vec<i64>, x: i64) -> void { v.push(x); }
+fn pt_push_jsont(v: &Vec<JsonT>, x: JsonT) -> void { v.push(x); }
+fn pt_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) -> void { v.push(x); }
+fn pt_push_ptconn(v: &Vec<PtConn>, x: PtConn) -> void { v.push(x); }
+fn pt_push_ptcurrententry(v: &Vec<PtCurrentEntry>, x: PtCurrentEntry) -> void { v.push(x); }
+fn pt_push_ptfsentry(v: &Vec<PtFsEntry>, x: PtFsEntry) -> void { v.push(x); }
+fn pt_push_ptinfo(v: &Vec<PtInfo>, x: PtInfo) -> void { v.push(x); }
+fn pt_push_ptpair(v: &Vec<PtPair>, x: PtPair) -> void { v.push(x); }
+fn pt_push_ptpersistentsubscriber(v: &Vec<PtPersistentSubscriber>, x: PtPersistentSubscriber) -> void { v.push(x); }
+fn pt_push_ptpipeprocess(v: &Vec<PtPipeProcess>, x: PtPipeProcess) -> void { v.push(x); }
+fn pt_push_ptprocevent(v: &Vec<PtProcEvent>, x: PtProcEvent) -> void { v.push(x); }
+fn pt_push_ptprochost(v: &Vec<PtProcHost>, x: PtProcHost) -> void { v.push(x); }
+fn pt_push_ptsession(v: &Vec<PtSession>, x: PtSession) -> void { v.push(x); }
+fn pt_push_ptsubscriber(v: &Vec<PtSubscriber>, x: PtSubscriber) -> void { v.push(x); }
+fn pt_push_ptterminal(v: &Vec<PtTerminal>, x: PtTerminal) -> void { v.push(x); }
+fn pt_push_ptticketstored(v: &Vec<PtTicketStored>, x: PtTicketStored) -> void { v.push(x); }
+fn pt_push_ptwaiter(v: &Vec<PtWaiter>, x: PtWaiter) -> void { v.push(x); }
+fn pt_push_str(v: &Vec<Str>, x: Str) -> void { v.push(x); }
+fn pt_push_u8(v: &Vec<u8>, x: u8) -> void { v.push(x); }
+fn pt_push_ptevent(v: &Vec<PtEvent>, x: PtEvent) -> void { v.push(x); }
 
 fn pt_s(s: string) -> Str { return str_from_string(s); }
 fn pt_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
@@ -74,7 +95,7 @@ fn pt_slice(s: Str, start: i64, stop: i64) -> Str {
 }
 fn pt_byte_str(c: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(c as u8);
+    pt_push_u8(&v, c as u8);
     return str_from_vec(v);
 }
 fn pt_eq(a: Str, b: Str) -> bool { return str_equal(a, b); }
@@ -104,7 +125,7 @@ fn pt_lower(s: Str) -> Str {
     while i < pt_len(s) {
         let c: i64 = pt_byte_i(s, i);
         if c >= 65 && c <= 90 { c = c + 32; };
-        out.push(c as u8);
+        pt_push_u8(&out, c as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -116,14 +137,14 @@ fn pt_i64_str(v: i64) -> Str {
     if neg { n = (0 - v) as u64; } else { n = v as u64; };
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits.push((48 + (n % 10) as i64) as u8);
+        pt_push_u8(&digits, (48 + (n % 10) as i64) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { pt_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        pt_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -133,13 +154,13 @@ fn pt_u64_str(v: u64) -> Str {
     let n: u64 = v;
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits.push((48 + (n % 10) as i64) as u8);
+        pt_push_u8(&digits, (48 + (n % 10) as i64) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        pt_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -194,7 +215,7 @@ fn pt_int_of_string_opt(s: Str) -> Option<i64> {
 fn pt_clone_strs(v: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
-    while i < len(v) { out.push(v[i]); i = i + 1; }
+    while i < len(v) { pt_push_str(&out, v[i]); i = i + 1; }
     return out;
 }
 fn pt_strs_contains(v: &Vec<Str>, s: Str) -> bool {
@@ -268,7 +289,7 @@ fn pt_base64_decode(s: Str) -> Option<Str> {
     let i: i64 = 0;
     while i < pt_len(s) {
         let c: i64 = pt_byte_i(s, i);
-        if c != 61 && c != 10 && c != 13 && c != 32 { clean.push(c as u8); };
+        if c != 61 && c != 10 && c != 13 && c != 32 { pt_push_u8(&clean, c as u8); };
         i = i + 1;
     }
     let text: Str = str_from_vec(clean);
@@ -283,7 +304,7 @@ fn pt_base64_decode(s: Str) -> Option<Str> {
         bits = bits + 6;
         if bits >= 8 {
             bits = bits - 8;
-            out.push(((acc >> bits) & 255) as u8);
+            pt_push_u8(&out, ((acc >> bits) & 255) as u8);
         };
         j = j + 1;
     }
@@ -539,7 +560,7 @@ fn pt_host_new() -> PtHost {
         listener_log: Vec::new(),
     };
 }
-fn pt_log(host: &PtHost, entry: Str) { host.log.push(entry); }
+fn pt_log(host: &PtHost, entry: Str) { pt_push_str(&host.log, entry); }
 fn pt_now_ms(host: &PtHost) -> i64 { return host.clock_ms; }
 fn pt_gettimeofday(host: &PtHost) -> f64 {
     return (host.clock_ms as f64) / 1000.0;
@@ -583,13 +604,13 @@ fn pt_setenv(host: &PtHost, name: Str, value: Str) {
         };
         i = i + 1;
     }
-    host.env.push(PtPair { key: name, value: value });
+    pt_push_ptpair(&host.env, PtPair { key: name, value: value });
 }
 fn pt_unsetenv(host: &PtHost, name: Str) {
     let kept: Vec<PtPair> = Vec::new();
     let i: i64 = 0;
     while i < len(host.env) {
-        if !pt_eq(host.env[i].key, name) { kept.push(host.env[i]); };
+        if !pt_eq(host.env[i].key, name) { pt_push_ptpair(&kept, host.env[i]); };
         i = i + 1;
     }
     host.env = kept;
@@ -599,7 +620,7 @@ fn pt_environment(host: &PtHost) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(host.env) {
-        out.push(pt_cat3(host.env[i].key, pt_s("="), host.env[i].value));
+        pt_push_str(&out, pt_cat3(host.env[i].key, pt_s("="), host.env[i].value));
         i = i + 1;
     }
     return out;
@@ -627,7 +648,7 @@ fn pt_fs_put(host: &PtHost, path: Str, kind: i64, content: Str,
     let entry: PtFsEntry = PtFsEntry {
         path: path, kind: kind, content: content, mode: mode, exec: exec,
     };
-    if i >= 0 { host.fs[i] = entry; } else { host.fs.push(entry); };
+    if i >= 0 { host.fs[i] = entry; } else { pt_push_ptfsentry(&host.fs, entry); };
 }
 fn pt_fs_remove(host: &PtHost, path: Str) -> bool {
     let i: i64 = pt_fs_index(host, path);
@@ -649,7 +670,7 @@ fn pt_access_x(host: &PtHost, path: Str) -> bool {
     return host.fs[i].exec;
 }
 fn pt_kill(host: &PtHost, pid: i64, signal: i64) -> bool {
-    host.kill_log.push(pt_cat3(pt_i64_str(pid), pt_s(":"),
+    pt_push_str(&host.kill_log, pt_cat3(pt_i64_str(pid), pt_s(":"),
         pt_i64_str(signal)));
     let i: i64 = 0;
     while i < len(host.kill_fail) {
@@ -678,7 +699,7 @@ fn pt_proc_host_index(host: &PtHost, pid: i64) -> i64 {
 fn pt_proc_host_ensure(host: &PtHost, pid: i64) -> i64 {
     let i: i64 = pt_proc_host_index(host, pid);
     if i >= 0 { return i; };
-    host.procs.push(PtProcHost {
+    pt_push_ptprochost(&host.procs, PtProcHost {
         pid: pid,
         read_steps: Vec::new(),
         read_pos: 0,
@@ -780,24 +801,24 @@ fn pt_p_expect(p: PtP, c: i64) -> PtP {
 
 fn pt_utf8_push(out: Vec<u8>, code: i64) -> Vec<u8> {
     if code < 128 {
-        out.push(code as u8);
+        pt_push_u8(&out, code as u8);
         return out;
     };
     if code < 2048 {
-        out.push((192 | (code >> 6)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        pt_push_u8(&out, (192 | (code >> 6)) as u8);
+        pt_push_u8(&out, (128 | (code & 63)) as u8);
         return out;
     };
     if code < 65536 {
-        out.push((224 | (code >> 12)) as u8);
-        out.push((128 | ((code >> 6) & 63)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        pt_push_u8(&out, (224 | (code >> 12)) as u8);
+        pt_push_u8(&out, (128 | ((code >> 6) & 63)) as u8);
+        pt_push_u8(&out, (128 | (code & 63)) as u8);
         return out;
     };
-    out.push((240 | (code >> 18)) as u8);
-    out.push((128 | ((code >> 12) & 63)) as u8);
-    out.push((128 | ((code >> 6) & 63)) as u8);
-    out.push((128 | (code & 63)) as u8);
+    pt_push_u8(&out, (240 | (code >> 18)) as u8);
+    pt_push_u8(&out, (128 | ((code >> 12) & 63)) as u8);
+    pt_push_u8(&out, (128 | ((code >> 6) & 63)) as u8);
+    pt_push_u8(&out, (128 | (code & 63)) as u8);
     return out;
 }
 
@@ -828,14 +849,14 @@ fn pt_p_string_escape(p: PtP, out: Vec<u8>) -> PtPStr {
     let esc: i64 = pt_byte(q.input, q.pos);
     q.pos = q.pos + 1;
     let buf: Vec<u8> = out;
-    if esc == 34 { buf.push(34 as u8); return PtPStr { p: q, value: str_from_vec(buf) }; };
-    if esc == 92 { buf.push(92 as u8); return PtPStr { p: q, value: str_from_vec(buf) }; };
-    if esc == 47 { buf.push(47 as u8); return PtPStr { p: q, value: str_from_vec(buf) }; };
-    if esc == 98 { buf.push(8 as u8); return PtPStr { p: q, value: str_from_vec(buf) }; };
-    if esc == 102 { buf.push(12 as u8); return PtPStr { p: q, value: str_from_vec(buf) }; };
-    if esc == 110 { buf.push(10 as u8); return PtPStr { p: q, value: str_from_vec(buf) }; };
-    if esc == 114 { buf.push(13 as u8); return PtPStr { p: q, value: str_from_vec(buf) }; };
-    if esc == 116 { buf.push(9 as u8); return PtPStr { p: q, value: str_from_vec(buf) }; };
+    if esc == 34 { pt_push_u8(&buf, 34 as u8); return PtPStr { p: q, value: str_from_vec(buf) }; };
+    if esc == 92 { pt_push_u8(&buf, 92 as u8); return PtPStr { p: q, value: str_from_vec(buf) }; };
+    if esc == 47 { pt_push_u8(&buf, 47 as u8); return PtPStr { p: q, value: str_from_vec(buf) }; };
+    if esc == 98 { pt_push_u8(&buf, 8 as u8); return PtPStr { p: q, value: str_from_vec(buf) }; };
+    if esc == 102 { pt_push_u8(&buf, 12 as u8); return PtPStr { p: q, value: str_from_vec(buf) }; };
+    if esc == 110 { pt_push_u8(&buf, 10 as u8); return PtPStr { p: q, value: str_from_vec(buf) }; };
+    if esc == 114 { pt_push_u8(&buf, 13 as u8); return PtPStr { p: q, value: str_from_vec(buf) }; };
+    if esc == 116 { pt_push_u8(&buf, 9 as u8); return PtPStr { p: q, value: str_from_vec(buf) }; };
     if esc == 117 {
         let h1: PtPHex = pt_p_hex4(q);
         if h1.p.failed { return PtPStr { p: h1.p, value: pt_s("") }; };
@@ -894,7 +915,7 @@ fn pt_p_string(p: PtP) -> PtPStr {
             } else {
                 let buf: Vec<u8> = Vec::new();
                 let i: u64 = 0;
-                while i < out.len { buf.push(pt_byte(out, i) as u8); i = i + 1; };
+                while i < out.len { pt_push_u8(&buf, pt_byte(out, i) as u8); i = i + 1; };
                 let r: PtPStr = pt_p_string_escape(q, buf);
                 q = r.p;
                 if !q.failed { out = r.value; };
@@ -968,7 +989,7 @@ fn pt_dedup_fields(fields: Vec<JsonTField>) -> Vec<JsonTField> {
         if found >= 0 {
             out[found] = JsonTField { key: key, value: json_t_clone(&fields[i].value) };
         } else {
-            out.push(JsonTField { key: key, value: json_t_clone(&fields[i].value) });
+            pt_push_jsontfield(&out, JsonTField { key: key, value: json_t_clone(&fields[i].value) });
         };
         i = i + 1;
     }
@@ -1033,7 +1054,7 @@ fn pt_p_array_sep(q0: PtP) -> PtPSep {
 fn pt_p_array_items(q0: PtP, depth: i64, items: Vec<JsonT>) -> PtPVal {
     let r: PtPVal = pt_p_value(q0, depth + 1);
     if r.p.failed { return PtPVal { p: r.p, value: JsonT::JArray(items) }; };
-    items.push(r.value);
+    pt_push_jsont(&items, r.value);
     let sep: PtPSep = pt_p_array_sep(r.p);
     if sep.done || sep.p.failed {
         return PtPVal { p: sep.p, value: JsonT::JArray(items) };
@@ -1105,7 +1126,7 @@ fn pt_p_object_field(q0: PtP, depth: i64) -> PtPField {
 fn pt_p_object_fields(q0: PtP, depth: i64, fields: Vec<JsonTField>) -> PtPVal {
     let fr: PtPField = pt_p_object_field(q0, depth);
     if fr.p.failed { return PtPVal { p: fr.p, value: JsonT::JObject(fields) }; };
-    fields.push(fr.field);
+    pt_push_jsontfield(&fields, fr.field);
     let sep: PtPSep = pt_p_object_sep(fr.p);
     if sep.done || sep.p.failed {
         return PtPVal { p: sep.p, value: JsonT::JObject(pt_dedup_fields(fields)) };
@@ -1256,7 +1277,7 @@ fn pt_str_array(items: &Vec<Str>) -> JsonT {
     let out: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        out.push(JsonT::JString(items[i]));
+        pt_push_jsont(&out, JsonT::JString(items[i]));
         i = i + 1;
     }
     return JsonT::JArray(out);
@@ -1265,7 +1286,7 @@ fn pt_env_json(env: &Vec<PtPair>) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(env) {
-        fields.push(JsonTField {
+        pt_push_jsontfield(&fields, JsonTField {
             key: env[i].key,
             value: JsonT::JString(env[i].value),
         });
@@ -1276,7 +1297,7 @@ fn pt_env_json(env: &Vec<PtPair>) -> JsonT {
 fn pt_clone_pairs(v: &Vec<PtPair>) -> Vec<PtPair> {
     let out: Vec<PtPair> = Vec::new();
     let i: i64 = 0;
-    while i < len(v) { out.push(v[i]); i = i + 1; }
+    while i < len(v) { pt_push_ptpair(&out, v[i]); i = i + 1; }
     return out;
 }
 fn pt_pairs_equal(a: &Vec<PtPair>, b: &Vec<PtPair>) -> bool {
@@ -1337,13 +1358,13 @@ fn pt_random_uuid(host: &PtHost) -> Str {
     let i: i64 = 0;
     while i < 36 {
         if i == 8 || i == 13 || i == 18 || i == 23 {
-            out.push(45 as u8);
+            pt_push_u8(&out, 45 as u8);
         } else if i == 14 {
-            out.push(52 as u8);
+            pt_push_u8(&out, 52 as u8);
         } else if i == 19 {
-            out.push(pt_byte_i(hex, 8 + pt_random_int(host, 4)) as u8);
+            pt_push_u8(&out, pt_byte_i(hex, 8 + pt_random_int(host, 4)) as u8);
         } else {
-            out.push(pt_byte_i(hex, pt_random_int(host, 16)) as u8);
+            pt_push_u8(&out, pt_byte_i(hex, pt_random_int(host, 16)) as u8);
         };
         i = i + 1;
     }
@@ -1368,10 +1389,10 @@ fn pt_env_merge(base: Vec<PtPair>, overrides: &Vec<PtPair>) -> Vec<PtPair> {
     let i: i64 = 0;
     while i < len(overrides) {
         let kept: Vec<PtPair> = Vec::new();
-        kept.push(overrides[i]);
+        pt_push_ptpair(&kept, overrides[i]);
         let j: i64 = 0;
         while j < len(acc) {
-            if !pt_eq(acc[j].key, overrides[i].key) { kept.push(acc[j]); };
+            if !pt_eq(acc[j].key, overrides[i].key) { pt_push_ptpair(&kept, acc[j]); };
             j = j + 1;
         }
         acc = kept;
@@ -1386,7 +1407,7 @@ fn pt_environment_with(host: &PtHost, overrides: &Vec<PtPair>) -> Vec<Str> {
     while i < len(entries) {
         let eq: i64 = pt_index_byte(entries[i], 61);
         if eq >= 0 {
-            base.push(PtPair {
+            pt_push_ptpair(&base, PtPair {
                 key: pt_sub(entries[i], 0, eq),
                 value: pt_slice(entries[i], eq + 1, pt_len(entries[i])),
             });
@@ -1395,13 +1416,13 @@ fn pt_environment_with(host: &PtHost, overrides: &Vec<PtPair>) -> Vec<Str> {
     }
     let merged: Vec<PtPair> = pt_env_merge(base, overrides);
     let forced: Vec<PtPair> = Vec::new();
-    forced.push(PtPair { key: pt_s("TERM"), value: pt_s("xterm-256color") });
-    forced.push(PtPair { key: pt_s("OPENCODE_TERMINAL"), value: pt_s("1") });
+    pt_push_ptpair(&forced, PtPair { key: pt_s("TERM"), value: pt_s("xterm-256color") });
+    pt_push_ptpair(&forced, PtPair { key: pt_s("OPENCODE_TERMINAL"), value: pt_s("1") });
     merged = pt_env_merge(merged, &forced);
     let out: Vec<Str> = Vec::new();
     let j: i64 = 0;
     while j < len(merged) {
-        out.push(pt_cat3(merged[j].key, pt_s("="), merged[j].value));
+        pt_push_str(&out, pt_cat3(merged[j].key, pt_s("="), merged[j].value));
         j = j + 1;
     }
     return out;
@@ -1437,11 +1458,11 @@ fn pt_blank_proc() -> PtProc {
 fn pt_spawn(host: &PtHost, command: Str, args: &Vec<Str>, cwd: Str,
     env: &Vec<PtPair>, cols: i64, rows: i64) -> PtSpawnResult {
     let argv: Vec<Str> = Vec::new();
-    argv.push(command);
+    pt_push_str(&argv, command);
     let i: i64 = 0;
-    while i < len(args) { argv.push(args[i]); i = i + 1; }
+    while i < len(args) { pt_push_str(&argv, args[i]); i = i + 1; }
     let env_list: Vec<Str> = pt_environment_with(host, env);
-    host.spawn_log.push(pt_cat3(
+    pt_push_str(&host.spawn_log, pt_cat3(
         pt_cat3(pt_s("argv="), pt_join(pt_byte_str(31), &argv), pt_s(" env=")),
         pt_join(pt_byte_str(31), &env_list),
         pt_cat3(pt_s(" cwd="), cwd,
@@ -1537,7 +1558,7 @@ fn pt_write_proc(host: &PtHost, proc: &PtProc, data: Str) {
                 };
                 if take < 0 { take = 0; };
                 let entry2: PtProcHost = host.procs[idx];
-                entry2.write_log.push(pt_sub(data, offset, take));
+                pt_push_str(&entry2.write_log, pt_sub(data, offset, take));
                 host.procs[idx] = entry2;
                 offset = offset + take;
                 if take == 0 { failed = true; };
@@ -1550,7 +1571,7 @@ fn pt_resize_proc(host: &PtHost, proc: &PtProc, cols: i64, rows: i64) {
         let idx: i64 = pt_proc_host_ensure(host, proc.pid);
         let entry: PtProcHost = host.procs[idx];
         if !entry.resize_fail {
-            entry.resize_log.push(pt_cat3(pt_i64_str(cols), pt_s("x"),
+            pt_push_str(&entry.resize_log, pt_cat3(pt_i64_str(cols), pt_s("x"),
                 pt_i64_str(rows)));
             host.procs[idx] = entry;
         };
@@ -1582,7 +1603,7 @@ fn pt_poll_drain(host: &PtHost, proc: &PtProc,
             if pt_len(data) > 65536 { data = pt_sub(data, 0, 65536); };
             let start: i64 = proc.cursor;
             proc.cursor = proc.cursor + pt_len(data);
-            events.push(PtProcEvent {
+            pt_push_ptprocevent(&events, PtProcEvent {
                 kind: 0,
                 start: start,
                 end_: proc.cursor,
@@ -1633,7 +1654,7 @@ fn pt_poll_proc(host: &PtHost, proc: &PtProc) -> Vec<PtProcEvent> {
             if step.kind == 2 { code = 128 + step.code; };
             proc.exit_code = Some(code);
             if !proc.eof { events = pt_poll_drain(host, proc, events); };
-            events.push(PtProcEvent {
+            pt_push_ptprocevent(&events, PtProcEvent {
                 kind: 1,
                 start: 0,
                 end_: 0,
@@ -1643,7 +1664,7 @@ fn pt_poll_proc(host: &PtHost, proc: &PtProc) -> Vec<PtProcEvent> {
         } else if step.kind == 4 {
             if proc.eof {
                 proc.exit_code = Some(0);
-                events.push(PtProcEvent {
+                pt_push_ptprocevent(&events, PtProcEvent {
                     kind: 1,
                     start: 0,
                     end_: 0,
@@ -1694,7 +1715,7 @@ fn pt_replay_from(proc: &PtProc, cursor: Option<i64>) -> PtReplay {
 }
 fn pt_meta_frame(cursor: i64) -> Str {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jnum_field("cursor", cursor));
+    pt_push_jsontfield(&fields, pt_jnum_field("cursor", cursor));
     return pt_cat(pt_byte_str(0),
         pt_json_to_string(JsonT::JObject(fields)));
 }
@@ -1704,7 +1725,7 @@ fn pt_chunks(data: Str) -> Vec<Str> {
     while offset < pt_len(data) {
         let take: i64 = pt_replay_chunk();
         if take > pt_len(data) - offset { take = pt_len(data) - offset; };
-        out.push(pt_sub(data, offset, take));
+        pt_push_str(&out, pt_sub(data, offset, take));
         offset = offset + take;
     }
     return out;
@@ -1814,7 +1835,7 @@ fn pt_ticket_issue(host: &PtHost, store: &PtTicketStore,
         let i: i64 = 0;
         while i < len(store.tickets) {
             if f64_from_bits(store.tickets[i].expires_bits) > now {
-                kept.push(store.tickets[i]);
+                pt_push_ptticketstored(&kept, store.tickets[i]);
             };
             i = i + 1;
         }
@@ -1838,7 +1859,7 @@ fn pt_ticket_issue(host: &PtHost, store: &PtTicketStore,
         i = i + 1;
     }
     if !replaced {
-        store.tickets.push(PtTicketStored {
+        pt_push_ptticketstored(&store.tickets, PtTicketStored {
             ticket: ticket,
             scope: scope,
             expires_bits: f64_to_bits(expires),
@@ -1869,7 +1890,7 @@ fn pt_ticket_consume(host: &PtHost, store: &PtTicketStore,
                 let kept: Vec<PtTicketStored> = Vec::new();
                 let j: i64 = 0;
                 while j < len(store.tickets) {
-                    if j != i { kept.push(store.tickets[j]); };
+                    if j != i { pt_push_ptticketstored(&kept, store.tickets[j]); };
                     j = j + 1;
                 }
                 store.tickets = kept;
@@ -1883,8 +1904,8 @@ fn pt_ticket_consume(host: &PtHost, store: &PtTicketStore,
 }
 fn pt_ticket_json(issue: &PtTicketIssue) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("ticket", issue.ticket));
-    fields.push(pt_jnum_field("expires_in", issue.expires_in));
+    pt_push_jsontfield(&fields, pt_jstr_field("ticket", issue.ticket));
+    pt_push_jsontfield(&fields, pt_jnum_field("expires_in", issue.expires_in));
     return JsonT::JObject(fields);
 }
 
@@ -1900,24 +1921,23 @@ struct PtInfo {
     pid: i64,
     exit_code: Option<i64>,
 }
-fn pt_info_json_a(fields: Vec<JsonTField>, info: &PtInfo) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("id", info.id));
-    fields.push(pt_jstr_field("title", info.title));
-    fields.push(pt_jstr_field("command", info.command));
-    return fields;
+fn pt_info_json_a(fields: &Vec<JsonTField>, info: &PtInfo) {
+    pt_push_jsontfield(&fields, pt_jstr_field("id", info.id));
+    pt_push_jsontfield(&fields, pt_jstr_field("title", info.title));
+    pt_push_jsontfield(&fields, pt_jstr_field("command", info.command));
 }
-fn pt_info_json_b(fields: Vec<JsonTField>, info: &PtInfo) -> Vec<JsonTField> {
-    fields.push(pt_jfield("args", pt_str_array(&info.args)));
-    fields.push(pt_jstr_field("cwd", info.cwd));
-    fields.push(pt_jstr_field("status", info.status));
-    return fields;
+fn pt_info_json_b(fields: &Vec<JsonTField>, info: &PtInfo) {
+    pt_push_jsontfield(&fields, pt_jfield("args", pt_str_array(&info.args)));
+    pt_push_jsontfield(&fields, pt_jstr_field("cwd", info.cwd));
+    pt_push_jsontfield(&fields, pt_jstr_field("status", info.status));
 }
 fn pt_info_json(info: &PtInfo) -> JsonT {
-    let fields: Vec<JsonTField> = pt_info_json_b(
-        pt_info_json_a(Vec::new(), info), info);
-    fields.push(pt_jnum_field("pid", info.pid));
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_info_json_a(&fields, info);
+    pt_info_json_b(&fields, info);
+    pt_push_jsontfield(&fields, pt_jnum_field("pid", info.pid));
     match info.exit_code {
-        Some(code) => { fields.push(pt_jnum_field("exitCode", code)); },
+        Some(code) => { pt_push_jsontfield(&fields, pt_jnum_field("exitCode", code)); },
         None => { }
     };
     return JsonT::JObject(fields);
@@ -2000,14 +2020,14 @@ fn pt_remove_session(host: &PtHost, reg: &PtRegistry, id: Str) {
     let kept: Vec<PtSession> = Vec::new();
     let i: i64 = 0;
     while i < len(reg.sessions) {
-        if !pt_eq(reg.sessions[i].info.id, id) { kept.push(reg.sessions[i]); };
+        if !pt_eq(reg.sessions[i].info.id, id) { pt_push_ptsession(&kept, reg.sessions[i]); };
         i = i + 1;
     }
     reg.sessions = kept;
     let order: Vec<Str> = Vec::new();
     let j: i64 = 0;
     while j < len(reg.exit_order) {
-        if !pt_eq(reg.exit_order[j], id) { order.push(reg.exit_order[j]); };
+        if !pt_eq(reg.exit_order[j], id) { pt_push_str(&order, reg.exit_order[j]); };
         j = j + 1;
     }
     reg.exit_order = order;
@@ -2015,12 +2035,12 @@ fn pt_remove_session(host: &PtHost, reg: &PtRegistry, id: Str) {
     // no longer in the registry; run them on a scratch registry
     // holding only it (notify_end logs are identical).
     let scratch: PtRegistry = pt_make_registry(reg.directory);
-    scratch.sessions.push(removed);
+    pt_push_ptsession(&scratch.sessions, removed);
     pt_teardown(host, &scratch, 0);
     let proc: PtProc = scratch.sessions[0].proc;
     pt_close_proc(host, &proc);
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("id", id));
+    pt_push_jsontfield(&fields, pt_jstr_field("id", id));
     pt_on_event(host, pt_s("pty.deleted"), JsonT::JObject(fields));
 }
 fn pt_poll_session_data(host: &PtHost, reg: &PtRegistry, id: Str,
@@ -2033,15 +2053,15 @@ fn pt_poll_session_data(host: &PtHost, reg: &PtRegistry, id: Str,
     while i < len(session.subscribers) {
         let sub: PtSubscriber = session.subscribers[i];
         if !sub.active {
-            sub.pending.push(chunk);
-            kept.push(sub);
+            pt_push_str(&sub.pending, chunk);
+            pt_push_ptsubscriber(&kept, sub);
         } else if sub.fail_on_data {
             // dead subscriber removed
         } else {
             pt_log(host, pt_cat3(pt_s("on_data:"), id,
                 pt_cat3(pt_s(":"), pt_i64_str(sub.token),
                     pt_cat(pt_s(":"), chunk))));
-            kept.push(sub);
+            pt_push_ptsubscriber(&kept, sub);
         };
         i = i + 1;
     }
@@ -2058,10 +2078,10 @@ fn pt_poll_session_exit(host: &PtHost, reg: &PtRegistry, id: Str,
     session.info.exit_code = Some(code);
     reg.sessions[idx] = session;
     pt_notify_end(host, reg, idx, Some(code));
-    reg.exit_order.push(id);
+    pt_push_str(&reg.exit_order, id);
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("id", id));
-    fields.push(pt_jnum_field("exitCode", code));
+    pt_push_jsontfield(&fields, pt_jstr_field("id", id));
+    pt_push_jsontfield(&fields, pt_jnum_field("exitCode", code));
     pt_on_event(host, pt_s("pty.exited"), JsonT::JObject(fields));
     while len(reg.exit_order) > pt_exited_limit() {
         let oldest: Str = reg.exit_order[0];
@@ -2090,7 +2110,7 @@ fn pt_poll(host: &PtHost, reg: &PtRegistry) {
     let ids: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(reg.sessions) {
-        ids.push(reg.sessions[i].info.id);
+        pt_push_str(&ids, reg.sessions[i].info.id);
         i = i + 1;
     }
     let j: i64 = 0;
@@ -2104,7 +2124,7 @@ fn pt_list(host: &PtHost, reg: &PtRegistry) -> Vec<PtInfo> {
     let out: Vec<PtInfo> = Vec::new();
     let i: i64 = 0;
     while i < len(reg.sessions) {
-        out.push(reg.sessions[i].info);
+        pt_push_ptinfo(&out, reg.sessions[i].info);
         i = i + 1;
     }
     return out;
@@ -2157,7 +2177,7 @@ fn pt_create(host: &PtHost, reg: &PtRegistry,
         None => { pt_default_command(host) }
     };
     let args: Vec<Str> = pt_clone_strs(&input.args);
-    if pt_login_shell(command) { args.push(pt_s("-l")); };
+    if pt_login_shell(command) { pt_push_str(&args, pt_s("-l")); };
     let cwd: Str = match input.cwd {
         Some(c) => {
             if pt_len(c) > 0 { c } else { reg.directory }
@@ -2196,14 +2216,14 @@ fn pt_create(host: &PtHost, reg: &PtRegistry,
         exit_code: None,
     };
     let info_json: JsonT = pt_info_json(&info);
-    reg.sessions.push(PtSession {
+    pt_push_ptsession(&reg.sessions, PtSession {
         info: info,
         proc: spawned.proc,
         subscribers: Vec::new(),
         next_token: 0,
     });
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jfield("info", info_json));
+    pt_push_jsontfield(&fields, pt_jfield("info", info_json));
     pt_on_event(host, pt_s("pty.created"), JsonT::JObject(fields));
     return PtCreateResult { ok: true, info: reg.sessions[len(reg.sessions) - 1].info, error: pt_s("") };
 }
@@ -2235,7 +2255,7 @@ fn pt_update(host: &PtHost, reg: &PtRegistry, id: Str,
     };
     reg.sessions[idx] = session;
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jfield("info", pt_info_json(&session.info)));
+    pt_push_jsontfield(&fields, pt_jfield("info", pt_info_json(&session.info)));
     pt_on_event(host, pt_s("pty.updated"), JsonT::JObject(fields));
     return Some(session.info);
 }
@@ -2286,7 +2306,7 @@ fn pt_attach(host: &PtHost, reg: &PtRegistry, id: Str,
     let session: PtSession = reg.sessions[idx];
     let token: i64 = session.next_token;
     session.next_token = token + 1;
-    session.subscribers.push(PtSubscriber {
+    pt_push_ptsubscriber(&session.subscribers, PtSubscriber {
         token: token,
         active: false,
         detached: false,
@@ -2364,7 +2384,7 @@ fn pt_attachment_activate(host: &PtHost, reg: &PtRegistry,
                     let k: i64 = 0;
                     while k < len(session.subscribers) {
                         if session.subscribers[k].token != att.token {
-                            kept.push(session.subscribers[k]);
+                            pt_push_ptsubscriber(&kept, session.subscribers[k]);
                         };
                         k = k + 1;
                     }
@@ -2393,7 +2413,7 @@ fn pt_attachment_detach(host: &PtHost, reg: &PtRegistry,
             sub.ended_set = false;
             sub.ended = None;
         } else {
-            kept.push(sub);
+            pt_push_ptsubscriber(&kept, sub);
         };
         i = i + 1;
     }
@@ -2404,7 +2424,7 @@ fn pt_shutdown(host: &PtHost, reg: &PtRegistry) {
     let ids: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(reg.sessions) {
-        ids.push(reg.sessions[i].info.id);
+        pt_push_str(&ids, reg.sessions[i].info.id);
         i = i + 1;
     }
     let j: i64 = 0;
@@ -2656,7 +2676,7 @@ fn pt_current_set(reg: &PtPersistentRegistry, session_id: Str, id: Str) {
         };
         i = i + 1;
     }
-    reg.current.push(PtCurrentEntry {
+    pt_push_ptcurrententry(&reg.current, PtCurrentEntry {
         session_id: session_id,
         terminal_id: id,
     });
@@ -2666,7 +2686,7 @@ fn pt_current_remove(reg: &PtPersistentRegistry, session_id: Str) {
     let i: i64 = 0;
     while i < len(reg.current) {
         if !pt_eq(reg.current[i].session_id, session_id) {
-            kept.push(reg.current[i]);
+            pt_push_ptcurrententry(&kept, reg.current[i]);
         };
         i = i + 1;
     }
@@ -2714,74 +2734,66 @@ fn pt_foreground_process(host: &PtHost, terminal: &PtTerminal)
         None => { terminal.foreground }
     };
 }
-fn pt_persistent_info_a(fields: Vec<JsonTField>, terminal: &PtTerminal) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("id", terminal.id));
-    fields.push(pt_jstr_field("title", pt_title_of(terminal)));
-    fields.push(pt_jstr_field("command", terminal.command));
-    return fields;
+fn pt_persistent_info_a(fields: &Vec<JsonTField>, terminal: &PtTerminal) {
+    pt_push_jsontfield(&fields, pt_jstr_field("id", terminal.id));
+    pt_push_jsontfield(&fields, pt_jstr_field("title", pt_title_of(terminal)));
+    pt_push_jsontfield(&fields, pt_jstr_field("command", terminal.command));
 }
-fn pt_persistent_info_b1(fields: Vec<JsonTField>, terminal: &PtTerminal) -> Vec<JsonTField> {
-    fields.push(pt_jfield("args", pt_str_array(&terminal.args)));
-    fields.push(pt_jstr_field("cwd", terminal.cwd));
-    return fields;
+fn pt_persistent_info_b1(fields: &Vec<JsonTField>, terminal: &PtTerminal) {
+    pt_push_jsontfield(&fields, pt_jfield("args", pt_str_array(&terminal.args)));
+    pt_push_jsontfield(&fields, pt_jstr_field("cwd", terminal.cwd));
 }
-fn pt_persistent_info_b(fields: Vec<JsonTField>, terminal: &PtTerminal, status: Str) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("status", status));
-    fields.push(pt_jnum_field("pid", terminal.proc.pid));
+fn pt_persistent_info_b(fields: &Vec<JsonTField>, terminal: &PtTerminal, status: Str) {
+    pt_push_jsontfield(&fields, pt_jstr_field("status", status));
+    pt_push_jsontfield(&fields, pt_jnum_field("pid", terminal.proc.pid));
     match terminal.proc.exit_code {
-        Some(code) => { fields.push(pt_jnum_field("exitCode", code)); },
+        Some(code) => { pt_push_jsontfield(&fields, pt_jnum_field("exitCode", code)); },
         None => { }
     };
-    return fields;
 }
-fn pt_persistent_info_c1(fields: Vec<JsonTField>, terminal: &PtTerminal) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("sessionID", terminal.session_id));
+fn pt_persistent_info_c1(fields: &Vec<JsonTField>, terminal: &PtTerminal) {
+    pt_push_jsontfield(&fields, pt_jstr_field("sessionID", terminal.session_id));
     match terminal.user_title {
-        Some(t) => { fields.push(pt_jstr_field("userTitle", t)); },
-        None => { fields.push(pt_jfield("userTitle", JsonT::JNull)); }
+        Some(t) => { pt_push_jsontfield(&fields, pt_jstr_field("userTitle", t)); },
+        None => { pt_push_jsontfield(&fields, pt_jfield("userTitle", JsonT::JNull)); }
     };
-    return fields;
 }
-fn pt_persistent_info_c(fields: Vec<JsonTField>, host: &PtHost, terminal: &PtTerminal) -> Vec<JsonTField> {
+fn pt_persistent_info_c(fields: &Vec<JsonTField>, host: &PtHost, terminal: &PtTerminal) {
     match pt_foreground_process(host, terminal) {
         Some(name) => {
-            fields.push(pt_jstr_field("foregroundProcess", name));
+            pt_push_jsontfield(&fields, pt_jstr_field("foregroundProcess", name));
         },
         None => {
-            fields.push(pt_jfield("foregroundProcess", JsonT::JNull));
+            pt_push_jsontfield(&fields, pt_jfield("foregroundProcess", JsonT::JNull));
         }
     };
-    return fields;
 }
-fn pt_persistent_info_d1(fields: Vec<JsonTField>, terminal: &PtTerminal) -> Vec<JsonTField> {
+fn pt_persistent_info_d1(fields: &Vec<JsonTField>, terminal: &PtTerminal) {
     let size: Vec<JsonTField> = Vec::new();
-    size.push(pt_jnum_field("cols", terminal.cols));
-    size.push(pt_jnum_field("rows", terminal.rows));
-    fields.push(pt_jfield("size", JsonT::JObject(size)));
-    return fields;
+    pt_push_jsontfield(&size, pt_jnum_field("cols", terminal.cols));
+    pt_push_jsontfield(&size, pt_jnum_field("rows", terminal.rows));
+    pt_push_jsontfield(&fields, pt_jfield("size", JsonT::JObject(size)));
 }
-fn pt_persistent_info_d(fields: Vec<JsonTField>, terminal: &PtTerminal) -> Vec<JsonTField> {
+fn pt_persistent_info_d(fields: &Vec<JsonTField>, terminal: &PtTerminal) {
     let output: Vec<JsonTField> = Vec::new();
-    output.push(pt_jnum_field("head",
+    pt_push_jsontfield(&output, pt_jnum_field("head",
         terminal.proc.cursor - pt_len(terminal.proc.buffer)));
-    output.push(pt_jnum_field("tail", terminal.proc.cursor));
-    fields.push(pt_jfield("output", JsonT::JObject(output)));
-    return fields;
+    pt_push_jsontfield(&output, pt_jnum_field("tail", terminal.proc.cursor));
+    pt_push_jsontfield(&fields, pt_jfield("output", JsonT::JObject(output)));
 }
 fn pt_persistent_info_json(host: &PtHost, terminal: &PtTerminal) -> JsonT {
     let status: Str = match terminal.proc.exit_code {
         Some(_) => { pt_s("exited") },
         None => { pt_s("running") }
     };
-    let fields: Vec<JsonTField> = pt_persistent_info_d(
-        pt_persistent_info_d1(pt_persistent_info_c(
-            pt_persistent_info_c1(pt_persistent_info_b(
-                pt_persistent_info_b1(
-                    pt_persistent_info_a(Vec::new(), terminal),
-                    terminal),
-                terminal, status), terminal),
-            host, terminal), terminal),
-        terminal);
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_persistent_info_a(&fields, terminal);
+    pt_persistent_info_b1(&fields, terminal);
+    pt_persistent_info_b(&fields, terminal, status);
+    pt_persistent_info_c1(&fields, terminal);
+    pt_persistent_info_c(&fields, host, terminal);
+    pt_persistent_info_d1(&fields, terminal);
+    pt_persistent_info_d(&fields, terminal);
     return JsonT::JObject(fields);
 }
 fn pt_deliver_event(host: &PtHost, terminal_id: Str,
@@ -2810,10 +2822,10 @@ fn pt_emit(host: &PtHost, reg: &PtPersistentRegistry, terminal_id: Str,
         if sub.detached {
             // dropped
         } else if !sub.active {
-            sub.pending.push(event);
-            kept.push(sub);
+            pt_push_ptevent(&sub.pending, event);
+            pt_push_ptpersistentsubscriber(&kept, sub);
         } else if pt_deliver_event(host, terminal_id, &sub, &event) {
-            kept.push(sub);
+            pt_push_ptpersistentsubscriber(&kept, sub);
         };
         i = i + 1;
     }
@@ -2888,12 +2900,12 @@ fn pt_feed(host: &PtHost, reg: &PtPersistentRegistry, terminal_id: Str,
         } else if c == 27 {
             i = i + 2;
         } else if c == 10 {
-            terminal.lines.push(terminal.current_line);
+            pt_push_str(&terminal.lines, terminal.current_line);
             if len(terminal.lines) > 10000 {
                 let kept: Vec<Str> = Vec::new();
                 let k: i64 = 1000;
                 while k < len(terminal.lines) {
-                    kept.push(terminal.lines[k]);
+                    pt_push_str(&kept, terminal.lines[k]);
                     k = k + 1;
                 }
                 terminal.lines = kept;
@@ -2916,7 +2928,7 @@ fn pt_feed(host: &PtHost, reg: &PtPersistentRegistry, terminal_id: Str,
             let spaces: i64 = 8 - (terminal.column % 8);
             let pad: Vec<u8> = Vec::new();
             let k: i64 = 0;
-            while k < spaces { pad.push(32 as u8); k = k + 1; }
+            while k < spaces { pt_push_u8(&pad, 32 as u8); k = k + 1; }
             terminal.current_line = pt_cat(terminal.current_line,
                 str_from_vec(pad));
             terminal.column = terminal.column + spaces;
@@ -2935,7 +2947,7 @@ fn pt_feed(host: &PtHost, reg: &PtPersistentRegistry, terminal_id: Str,
                 let pad: Vec<u8> = Vec::new();
                 let k: i64 = 0;
                 while k < terminal.column - pt_len(line) {
-                    pad.push(32 as u8);
+                    pt_push_u8(&pad, 32 as u8);
                     k = k + 1;
                 }
                 terminal.current_line = pt_cat3(line, str_from_vec(pad),
@@ -2959,17 +2971,17 @@ fn pt_feed(host: &PtHost, reg: &PtPersistentRegistry, terminal_id: Str,
 }
 fn pt_screen_lines(terminal: &PtTerminal, count: i64) -> Vec<Str> {
     let all: Vec<Str> = pt_clone_strs(&terminal.lines);
-    all.push(terminal.current_line);
+    pt_push_str(&all, terminal.current_line);
     let total: i64 = len(all);
     let kept: Vec<Str> = Vec::new();
     if total <= count {
         let i: i64 = 0;
-        while i < total { kept.push(all[i]); i = i + 1; }
+        while i < total { pt_push_str(&kept, all[i]); i = i + 1; }
     } else {
         let i: i64 = total - count;
-        while i < total { kept.push(all[i]); i = i + 1; }
+        while i < total { pt_push_str(&kept, all[i]); i = i + 1; }
     };
-    while len(kept) < count { kept.push(pt_s("")); }
+    while len(kept) < count { pt_push_str(&kept, pt_s("")); }
     return kept;
 }
 fn pt_remove_terminal(host: &PtHost, reg: &PtPersistentRegistry,
@@ -2981,7 +2993,7 @@ fn pt_remove_terminal(host: &PtHost, reg: &PtPersistentRegistry,
     let i: i64 = 0;
     while i < len(reg.terminals) {
         if !pt_eq(reg.terminals[i].id, terminal_id) {
-            kept.push(reg.terminals[i]);
+            pt_push_ptterminal(&kept, reg.terminals[i]);
         };
         i = i + 1;
     }
@@ -3026,8 +3038,8 @@ fn pt_remove_terminal_subs(host: &PtHost, terminal: &PtTerminal, terminal_id: St
 }
 fn pt_remove_terminal_publish(host: &PtHost, session_id: Str, terminal_id: Str) {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("sessionID", session_id));
-    fields.push(pt_jstr_field("ptyID", terminal_id));
+    pt_push_jsontfield(&fields, pt_jstr_field("sessionID", session_id));
+    pt_push_jsontfield(&fields, pt_jstr_field("ptyID", terminal_id));
     pt_on_event(host, pt_s("persistent-pty.removed"),
         JsonT::JObject(fields));
 }
@@ -3085,7 +3097,7 @@ fn pt_poll_local(host: &PtHost, reg: &PtPersistentRegistry) {
     let ids: Vec<Str> = Vec::new();
     let i: i64 = len(reg.terminals) - 1;
     while i >= 0 {
-        ids.push(reg.terminals[i].id);
+        pt_push_str(&ids, reg.terminals[i].id);
         i = i - 1;
     }
     let j: i64 = 0;
@@ -3106,7 +3118,7 @@ fn pt_list_local(host: &PtHost, reg: &PtPersistentRegistry,
         };
         if keep {
             let terminal: PtTerminal = reg.terminals[i];
-            out.push(pt_persistent_info_json(host, &terminal));
+            pt_push_jsont(&out, pt_persistent_info_json(host, &terminal));
         };
         i = i + 1;
     }
@@ -3174,8 +3186,8 @@ fn pt_create_local_terminal(host: &PtHost, nid: i64, session_id: Str,
 }
 fn pt_create_local_publish(host: &PtHost, session_id: Str, info: &JsonT) {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("sessionID", session_id));
-    fields.push(pt_jfield("terminal", json_t_clone(info)));
+    pt_push_jsontfield(&fields, pt_jstr_field("sessionID", session_id));
+    pt_push_jsontfield(&fields, pt_jfield("terminal", json_t_clone(info)));
     pt_on_event(host, pt_s("persistent-pty.added"), JsonT::JObject(fields));
 }
 fn pt_create_local(host: &PtHost, reg: &PtPersistentRegistry,
@@ -3220,7 +3232,7 @@ fn pt_create_local(host: &PtHost, reg: &PtPersistentRegistry,
         }
     };
     let terminal: PtTerminal = pt_create_local_terminal(host, nid, session_id, input, command, cwd, spawned, cols, rows);
-    reg.terminals.push(terminal);
+    pt_push_ptterminal(&reg.terminals, terminal);
     let info: JsonT = pt_persistent_info_json(host, &terminal);
     pt_create_local_publish(host, session_id, &info);
     return PtPersistentCreateResult {
@@ -3311,31 +3323,30 @@ fn pt_rename_local(host: &PtHost, reg: &PtPersistentRegistry, id: Str,
     reg.terminals[idx] = terminal;
     let info: JsonT = pt_persistent_info_json(host, &terminal);
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("sessionID", terminal.session_id));
-    fields.push(pt_jfield("terminal", json_t_clone(&info)));
+    pt_push_jsontfield(&fields, pt_jstr_field("sessionID", terminal.session_id));
+    pt_push_jsontfield(&fields, pt_jfield("terminal", json_t_clone(&info)));
     pt_on_event(host, pt_s("persistent-pty.updated"),
         JsonT::JObject(fields));
     return Some(info);
 }
 fn pt_snapshot_fields_a(host: &PtHost, terminal: &PtTerminal, lines: &Vec<Str>) -> Vec<JsonTField> {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jfield("info", pt_persistent_info_json(host, terminal)));
-    fields.push(pt_jstr_field("text", pt_join(pt_s("\n"), lines)));
+    pt_push_jsontfield(&fields, pt_jfield("info", pt_persistent_info_json(host, terminal)));
+    pt_push_jsontfield(&fields, pt_jstr_field("text", pt_join(pt_s("\n"), lines)));
     return fields;
 }
 fn pt_cursor_fields(terminal: &PtTerminal) -> Vec<JsonTField> {
     let cursor: Vec<JsonTField> = Vec::new();
-    cursor.push(pt_jnum_field("x", pt_len(terminal.current_line)));
+    pt_push_jsontfield(&cursor, pt_jnum_field("x", pt_len(terminal.current_line)));
     let y: i64 = len(terminal.lines);
     if y > terminal.rows - 1 { y = terminal.rows - 1; };
-    cursor.push(pt_jnum_field("y", y));
+    pt_push_jsontfield(&cursor, pt_jnum_field("y", y));
     return cursor;
 }
-fn pt_snapshot_fields_b(fields: Vec<JsonTField>, terminal: &PtTerminal) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("checkpoint",
+fn pt_snapshot_fields_b(fields: &Vec<JsonTField>, terminal: &PtTerminal) {
+    pt_push_jsontfield(&fields, pt_jstr_field("checkpoint",
         pt_base64_encode(terminal.proc.buffer)));
-    fields.push(pt_jfield("cursor", JsonT::JObject(pt_cursor_fields(terminal))));
-    return fields;
+    pt_push_jsontfield(&fields, pt_jfield("cursor", JsonT::JObject(pt_cursor_fields(terminal))));
 }
 fn pt_snapshot_local(host: &PtHost, reg: &PtPersistentRegistry, id: Str)
     -> Option<JsonT> {
@@ -3344,40 +3355,39 @@ fn pt_snapshot_local(host: &PtHost, reg: &PtPersistentRegistry, id: Str)
     if idx < 0 { return None; };
     let terminal: PtTerminal = reg.terminals[idx];
     let lines: Vec<Str> = pt_screen_lines(&terminal, terminal.rows);
-    let fields: Vec<JsonTField> = pt_snapshot_fields_b(
-        pt_snapshot_fields_a(host, &terminal, &lines), &terminal);
+    let fields: Vec<JsonTField> = pt_snapshot_fields_a(host, &terminal, &lines);
+    pt_snapshot_fields_b(&fields, &terminal);
     return Some(JsonT::JObject(fields));
 }
 fn pt_read_fields_a(host: &PtHost, terminal: &PtTerminal) -> Vec<JsonTField> {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("ptyID", terminal.id));
-    fields.push(pt_jstr_field("title", pt_title_of(terminal)));
-    fields.push(pt_jstr_field("cwd", terminal.cwd));
-    return pt_read_foreground(fields, host, terminal);
+    pt_push_jsontfield(&fields, pt_jstr_field("ptyID", terminal.id));
+    pt_push_jsontfield(&fields, pt_jstr_field("title", pt_title_of(terminal)));
+    pt_push_jsontfield(&fields, pt_jstr_field("cwd", terminal.cwd));
+    pt_read_foreground(&fields, host, terminal);
+    return fields;
 }
-fn pt_read_foreground(fields: Vec<JsonTField>, host: &PtHost, terminal: &PtTerminal) -> Vec<JsonTField> {
+fn pt_read_foreground(fields: &Vec<JsonTField>, host: &PtHost, terminal: &PtTerminal) {
     match pt_foreground_process(host, terminal) {
         Some(name) => {
-            fields.push(pt_jstr_field("foregroundProcess", name));
+            pt_push_jsontfield(&fields, pt_jstr_field("foregroundProcess", name));
         },
         None => {
-            fields.push(pt_jfield("foregroundProcess", JsonT::JNull));
+            pt_push_jsontfield(&fields, pt_jfield("foregroundProcess", JsonT::JNull));
         }
     };
-    return fields;
 }
 fn pt_read_screen(terminal: &PtTerminal, rows: &Vec<Str>) -> Vec<JsonTField> {
     let screen: Vec<JsonTField> = Vec::new();
-    screen.push(pt_jstr_field("text", pt_join(pt_s("\n"), rows)));
-    screen.push(pt_jnum_field("cols", terminal.cols));
-    screen.push(pt_jnum_field("rows", terminal.rows));
+    pt_push_jsontfield(&screen, pt_jstr_field("text", pt_join(pt_s("\n"), rows)));
+    pt_push_jsontfield(&screen, pt_jnum_field("cols", terminal.cols));
+    pt_push_jsontfield(&screen, pt_jnum_field("rows", terminal.rows));
     return screen;
 }
-fn pt_read_fields_b(fields: Vec<JsonTField>, terminal: &PtTerminal, rows: &Vec<Str>) -> Vec<JsonTField> {
+fn pt_read_fields_b(fields: &Vec<JsonTField>, terminal: &PtTerminal, rows: &Vec<Str>) {
     let screen: Vec<JsonTField> = pt_read_screen(terminal, rows);
-    screen.push(pt_jfield("cursor", JsonT::JObject(pt_cursor_fields(terminal))));
-    fields.push(pt_jfield("screen", JsonT::JObject(screen)));
-    return fields;
+    pt_push_jsontfield(&screen, pt_jfield("cursor", JsonT::JObject(pt_cursor_fields(terminal))));
+    pt_push_jsontfield(&fields, pt_jfield("screen", JsonT::JObject(screen)));
 }
 fn pt_read_local(host: &PtHost, reg: &PtPersistentRegistry,
     session_id: Str, lines: Option<i64>) -> Option<JsonT> {
@@ -3395,8 +3405,8 @@ fn pt_read_local(host: &PtHost, reg: &PtPersistentRegistry,
     let terminal: PtTerminal = reg.terminals[idx];
     let count: i64 = pt_opt_int_or(lines, terminal.rows);
     let rows: Vec<Str> = pt_screen_lines(&terminal, count);
-    let fields: Vec<JsonTField> = pt_read_fields_b(
-        pt_read_fields_a(host, &terminal), &terminal, &rows);
+    let fields: Vec<JsonTField> = pt_read_fields_a(host, &terminal);
+    pt_read_fields_b(&fields, &terminal, &rows);
     return Some(JsonT::JObject(fields));
 }
 fn pt_remove_local(host: &PtHost, reg: &PtPersistentRegistry, id: Str)
@@ -3410,7 +3420,7 @@ fn pt_shutdown_local(host: &PtHost, reg: &PtPersistentRegistry) {
     let ids: Vec<Str> = Vec::new();
     let i: i64 = len(reg.terminals) - 1;
     while i >= 0 {
-        ids.push(reg.terminals[i].id);
+        pt_push_str(&ids, reg.terminals[i].id);
         i = i - 1;
     }
     let j: i64 = 0;
@@ -3427,7 +3437,7 @@ fn pt_remove_session_local(host: &PtHost, reg: &PtPersistentRegistry,
     let i: i64 = 0;
     while i < len(reg.terminals) {
         if pt_eq(reg.terminals[i].session_id, session_id) {
-            ids.push(reg.terminals[i].id);
+            pt_push_str(&ids, reg.terminals[i].id);
         };
         i = i + 1;
     }
@@ -3566,7 +3576,7 @@ fn pt_attach_local(host: &PtHost, reg: &PtPersistentRegistry, id: Str,
     };
     let sub_id: i64 = reg.next_sub_id;
     reg.next_sub_id = sub_id + 1;
-    terminal.subscribers.push(pt_attach_subscriber(sub_id,
+    pt_push_ptpersistentsubscriber(&terminal.subscribers, pt_attach_subscriber(sub_id,
         attachment_id, granted, fail_on_event, fail_on_end, conn_id));
     reg.terminals[idx] = terminal;
     if granted == 0 {
@@ -3642,7 +3652,7 @@ fn pt_persistent_attachment_detach(host: &PtHost,
             sub.detached = true;
             sub.pending = Vec::new();
         } else {
-            kept.push(sub);
+            pt_push_ptpersistentsubscriber(&kept, sub);
         };
         i = i + 1;
     }
@@ -3677,7 +3687,7 @@ fn pt_conn_index(host: &PtHost, conn_id: i64) -> i64 {
 fn pt_conn_new(host: &PtHost, path: Str, script: PtConnScript) -> i64 {
     let id: i64 = host.next_conn;
     host.next_conn = id + 1;
-    host.conns.push(PtConn {
+    pt_push_ptconn(&host.conns, PtConn {
         id: id,
         path: path,
         read_steps: script.read_steps,
@@ -3754,7 +3764,7 @@ fn pt_conn_write(host: &PtHost, conn_id: i64, bytes: Str) -> PtUnitResult {
         let take: i64 = step.n;
         if take > pt_len(bytes) - offset { take = pt_len(bytes) - offset; };
         let conn2: PtConn = host.conns[idx];
-        conn2.outbox.push(pt_sub(bytes, offset, take));
+        pt_push_str(&conn2.outbox, pt_sub(bytes, offset, take));
         host.conns[idx] = conn2;
         offset = offset + take;
         if take == 0 {
@@ -3791,8 +3801,8 @@ fn pt_random_token(host: &PtHost) -> Str {
     let i: i64 = 0;
     while i < 32 {
         let byte: i64 = pt_urandom_byte(host);
-        out.push(pt_byte_i(hex, byte >> 4) as u8);
-        out.push(pt_byte_i(hex, byte & 15) as u8);
+        pt_push_u8(&out, pt_byte_i(hex, byte >> 4) as u8);
+        pt_push_u8(&out, pt_byte_i(hex, byte & 15) as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -3876,10 +3886,10 @@ fn pt_encode_frame(payload: Str) -> PtStrResult {
     };
     let length: i64 = pt_len(payload);
     let header: Vec<u8> = Vec::new();
-    header.push(((length >> 24) & 255) as u8);
-    header.push(((length >> 16) & 255) as u8);
-    header.push(((length >> 8) & 255) as u8);
-    header.push((length & 255) as u8);
+    pt_push_u8(&header, ((length >> 24) & 255) as u8);
+    pt_push_u8(&header, ((length >> 16) & 255) as u8);
+    pt_push_u8(&header, ((length >> 8) & 255) as u8);
+    pt_push_u8(&header, (length & 255) as u8);
     return PtStrResult {
         ok: true,
         value: pt_cat(str_from_vec(header), payload),
@@ -3888,8 +3898,8 @@ fn pt_encode_frame(payload: Str) -> PtStrResult {
 }
 fn pt_encode_envelope(token: Str, request: JsonT) -> PtStrResult {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("token", token));
-    fields.push(pt_jfield("request", request));
+    pt_push_jsontfield(&fields, pt_jstr_field("token", token));
+    pt_push_jsontfield(&fields, pt_jfield("request", request));
     return pt_encode_frame(pt_json_to_string(JsonT::JObject(fields)));
 }
 fn pt_read_frame(host: &PtHost, conn_id: i64) -> PtOptStrResult {
@@ -4114,7 +4124,7 @@ fn pt_discover_in(host: &PtHost, directory: Str) -> PtRegistrationResult {
     let fi: i64 = 0;
     while fi < len(feature_items) {
         match feature_items[fi] {
-            JsonT::JString(s) => { features.push(s); },
+            JsonT::JString(s) => { pt_push_str(&features, s); },
             _ => { }
         };
         fi = fi + 1;
@@ -4143,7 +4153,7 @@ fn pt_discover_in(host: &PtHost, directory: Str) -> PtRegistrationResult {
         };
     };
     let ping_fields: Vec<JsonTField> = Vec::new();
-    ping_fields.push(pt_jstr_field("op", pt_s("ping")));
+    pt_push_jsontfield(&ping_fields, pt_jstr_field("op", pt_s("ping")));
     let response: PtJsonResult = pt_one_shot(host, &registration,
         JsonT::JObject(ping_fields));
     if !response.ok {
@@ -4253,10 +4263,10 @@ fn pt_claim(host: &PtHost, reg: &PtPersistentRegistry,
     };
     let conn_id: i64 = connected.conn_id;
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("op", pt_s("own")));
-    fields.push(pt_jstr_field("instance_id", registration.instance_id));
+    pt_push_jsontfield(&fields, pt_jstr_field("op", pt_s("own")));
+    pt_push_jsontfield(&fields, pt_jstr_field("instance_id", registration.instance_id));
     match ticket {
-        Some(t) => { fields.push(pt_jstr_field("ticket", t)); },
+        Some(t) => { pt_push_jsontfield(&fields, pt_jstr_field("ticket", t)); },
         None => { }
     };
     let encoded: PtStrResult = pt_encode_envelope(registration.token,
@@ -4376,7 +4386,7 @@ fn pt_find_on_path(host: &PtHost, program: Str) -> Option<Str> {
 fn pt_spawn_binary(host: &PtHost, reg: &PtPersistentRegistry,
     with_daemon_env: bool, binary: Str) -> PtIntResult {
     let transport: PtTransport = pt_transport_of(reg);
-    host.exec_log.push(pt_cat3(pt_s("create_process:"), binary,
+    pt_push_str(&host.exec_log, pt_cat3(pt_s("create_process:"), binary,
         pt_cat3(pt_s(" daemon --runtime-dir "), transport.root,
             pt_cat3(pt_s(" --name "), transport.dir_id,
                 pt_cat(pt_s(" env_child="),
@@ -4455,7 +4465,7 @@ fn pt_spawn_daemon_child(host: &PtHost, reg: &PtPersistentRegistry)
     // a fork outcome plus an exec-log entry (the daemon side is
     // pt_serve_daemon, driven separately).
     let transport: PtTransport = pt_transport_of(reg);
-    host.exec_log.push(pt_cat3(pt_s("fork_daemon:"), transport.root,
+    pt_push_str(&host.exec_log, pt_cat3(pt_s("fork_daemon:"), transport.root,
         pt_cat(pt_s(":"), transport.dir_id)));
     if host.fork_pos < len(host.fork_steps) {
         let step: PtSpawnStep = host.fork_steps[host.fork_pos];
@@ -4489,7 +4499,7 @@ fn pt_spawn_daemon(host: &PtHost, reg: &PtPersistentRegistry)
         };
     };
     let child_pid: i64 = child.value;
-    host.thread_log.push(pt_cat(pt_s("reaper:"),
+    pt_push_str(&host.thread_log, pt_cat(pt_s("reaper:"),
         pt_i64_str(child_pid)));
     let deadline_ms: i64 = pt_now_ms(host) + 5000;
     let last_set: bool = false;
@@ -4587,7 +4597,7 @@ fn pt_start_daemon(host: &PtHost, reg: &PtPersistentRegistry)
     };
     let message: Str = pt_s("");
     if first.exn.kind == 0 { message = first.exn.daemon.message; };
-    host.stderr_log.push(pt_cat(
+    pt_push_str(&host.stderr_log, pt_cat(
         pt_s("Starting opencode-pty in a fresh runtime directory: "),
         message));
     pt_abandon(host, reg);
@@ -4752,7 +4762,7 @@ fn pt_transport_shutdown_wait(host: &PtHost, reg: &PtPersistentRegistry,
 fn pt_transport_shutdown(host: &PtHost, reg: &PtPersistentRegistry)
     -> PtOptJsonResult {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("op", pt_s("shutdown")));
+    pt_push_jsontfield(&fields, pt_jstr_field("op", pt_s("shutdown")));
     let response: PtOptJsonResult = pt_request_if_running(host, reg,
         JsonT::JObject(fields));
     if !response.ok { return response; };
@@ -4775,18 +4785,18 @@ fn pt_transport_shutdown(host: &PtHost, reg: &PtPersistentRegistry)
     };
 }
 fn pt_transport_handoff_ticket(out: &Vec<JsonTField>, response: &PtJsonResult) {
-    out.push(pt_jstr_field("ticket",
+    pt_push_jsontfield(&out, pt_jstr_field("ticket",
         pt_opt_str_or(pt_jstr(&response.value, pt_s("ticket")), pt_s(""))));
-    out.push(pt_jnum_field("expiresAt",
+    pt_push_jsontfield(&out, pt_jnum_field("expiresAt",
         pt_opt_int_or(pt_jint(&response.value, pt_s("expires_at")), 0)));
 }
 fn pt_transport_handoff_out(transport: &PtTransport,
     registration: &PtRegistration, response: &PtJsonResult)
     -> PtOptJsonResult {
     let out: Vec<JsonTField> = Vec::new();
-    out.push(pt_jstr_field("directory",
+    pt_push_jsontfield(&out, pt_jstr_field("directory",
         pt_concat(transport.root, transport.dir_id)));
-    out.push(pt_jstr_field("instanceID", registration.instance_id));
+    pt_push_jsontfield(&out, pt_jstr_field("instanceID", registration.instance_id));
     pt_transport_handoff_ticket(&out, response);
     return PtOptJsonResult {
         ok: true,
@@ -4798,7 +4808,7 @@ fn pt_transport_handoff_out(transport: &PtTransport,
 fn pt_transport_handoff_exchange(host: &PtHost, reg: &PtPersistentRegistry,
     transport: &PtTransport) -> PtJsonResult {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("op", pt_s("prepare_handoff")));
+    pt_push_jsontfield(&fields, pt_jstr_field("op", pt_s("prepare_handoff")));
     let response: PtJsonResult = pt_owner_exchange(host, reg,
         transport.owner_conn, JsonT::JObject(fields));
     if !response.ok {
@@ -4868,77 +4878,72 @@ fn pt_json_string_items(json: &JsonT, name: Str) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(items) {
         match items[i] {
-            JsonT::JString(s) => { out.push(s); },
+            JsonT::JString(s) => { pt_push_str(&out, s); },
             _ => { }
         };
         i = i + 1;
     }
     return out;
 }
-fn pt_info_of_process_a(fields: Vec<JsonTField>, process: &JsonT, pty: &JsonT) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("id", pt_cat(pt_s("pty_persistent_"),
+fn pt_info_of_process_a(fields: &Vec<JsonTField>, process: &JsonT, pty: &JsonT) {
+    pt_push_jsontfield(&fields, pt_jstr_field("id", pt_cat(pt_s("pty_persistent_"),
         pt_i64_str(pt_opt_int_or(pt_jint(process, pt_s("id")), 0)))));
-    fields.push(pt_jstr_field("title",
+    pt_push_jsontfield(&fields, pt_jstr_field("title",
         pt_opt_str_or(pt_jstr(pty, pt_s("title")), pt_s(""))));
-    return fields;
 }
-fn pt_info_of_process_b(fields: Vec<JsonTField>, process: &JsonT, command: &Vec<Str>) -> Vec<JsonTField> {
+fn pt_info_of_process_b(fields: &Vec<JsonTField>, process: &JsonT, command: &Vec<Str>) {
     let head: Str = pt_s("");
     let rest: Vec<Str> = Vec::new();
     if len(command) > 0 {
         head = command[0];
         let i: i64 = 1;
-        while i < len(command) { rest.push(command[i]); i = i + 1; }
+        while i < len(command) { pt_push_str(&rest, command[i]); i = i + 1; }
     };
-    fields.push(pt_jstr_field("command", head));
-    fields.push(pt_jfield("args", pt_str_array(&rest)));
-    fields.push(pt_jstr_field("cwd",
+    pt_push_jsontfield(&fields, pt_jstr_field("command", head));
+    pt_push_jsontfield(&fields, pt_jfield("args", pt_str_array(&rest)));
+    pt_push_jsontfield(&fields, pt_jstr_field("cwd",
         pt_opt_str_or(pt_jstr(process, pt_s("cwd")), pt_s(""))));
-    return fields;
 }
-fn pt_info_of_process_c(fields: Vec<JsonTField>, process: &JsonT, lifecycle: &JsonT, status: Str) -> Vec<JsonTField> {
+fn pt_info_of_process_c(fields: &Vec<JsonTField>, process: &JsonT, lifecycle: &JsonT, status: Str) {
     let out_status: Str = pt_s("exited");
     if pt_eq(status, pt_s("running")) { out_status = pt_s("running"); };
-    fields.push(pt_jstr_field("status", out_status));
-    fields.push(pt_jnum_field("pid",
+    pt_push_jsontfield(&fields, pt_jstr_field("status", out_status));
+    pt_push_jsontfield(&fields, pt_jnum_field("pid",
         pt_opt_int_or(pt_jint(process, pt_s("pid")), 0)));
     if pt_eq(status, pt_s("exited")) {
         match pt_jint(lifecycle, pt_s("exit_code")) {
             Some(code) => {
-                fields.push(pt_jnum_field("exitCode", code));
+                pt_push_jsontfield(&fields, pt_jnum_field("exitCode", code));
             },
             None => { }
         };
     };
-    return fields;
 }
-fn pt_info_of_process_d(fields: Vec<JsonTField>, process: &JsonT, pty: &JsonT) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("sessionID",
+fn pt_info_of_process_d(fields: &Vec<JsonTField>, process: &JsonT, pty: &JsonT) {
+    pt_push_jsontfield(&fields, pt_jstr_field("sessionID",
         pt_opt_str_or(pt_jstr(process, pt_s("group_id")), pt_s(""))));
-    fields.push(pt_jfield("userTitle",
+    pt_push_jsontfield(&fields, pt_jfield("userTitle",
         pt_opt_json_or(json_find(pt_s("user_title"), pty), JsonT::JNull)));
-    fields.push(pt_jfield("foregroundProcess",
+    pt_push_jsontfield(&fields, pt_jfield("foregroundProcess",
         pt_opt_json_or(json_find(pt_s("foreground_process"), pty),
             JsonT::JNull)));
-    return fields;
 }
-fn pt_info_of_process_e(fields: Vec<JsonTField>, process: &JsonT, pty: &JsonT) -> Vec<JsonTField> {
+fn pt_info_of_process_e(fields: &Vec<JsonTField>, process: &JsonT, pty: &JsonT) {
     let size: Vec<JsonTField> = Vec::new();
-    size.push(pt_jnum_field("cols",
+    pt_push_jsontfield(&size, pt_jnum_field("cols",
         pt_opt_int_or(pt_jint(pty, pt_s("cols")), 80)));
-    size.push(pt_jnum_field("rows",
+    pt_push_jsontfield(&size, pt_jnum_field("rows",
         pt_opt_int_or(pt_jint(pty, pt_s("rows")), 24)));
-    fields.push(pt_jfield("size", JsonT::JObject(size)));
-    return pt_info_of_process_f(fields, process);
+    pt_push_jsontfield(&fields, pt_jfield("size", JsonT::JObject(size)));
+    pt_info_of_process_f(fields, process);
 }
-fn pt_info_of_process_f(fields: Vec<JsonTField>, process: &JsonT) -> Vec<JsonTField> {
+fn pt_info_of_process_f(fields: &Vec<JsonTField>, process: &JsonT) {
     let output: Vec<JsonTField> = Vec::new();
-    output.push(pt_jnum_field("head",
+    pt_push_jsontfield(&output, pt_jnum_field("head",
         pt_opt_int_or(pt_jint(process, pt_s("output_head")), 0)));
-    output.push(pt_jnum_field("tail",
+    pt_push_jsontfield(&output, pt_jnum_field("tail",
         pt_opt_int_or(pt_jint(process, pt_s("output_tail")), 0)));
-    fields.push(pt_jfield("output", JsonT::JObject(output)));
-    return fields;
+    pt_push_jsontfield(&fields, pt_jfield("output", JsonT::JObject(output)));
 }
 fn pt_info_of_process(process: &JsonT) -> JsonT {
     let pty: JsonT = pt_opt_json_or(json_find(pt_s("pty"), process),
@@ -4948,98 +4953,89 @@ fn pt_info_of_process(process: &JsonT) -> JsonT {
         json_find(pt_s("lifecycle"), process), JsonT::JNull);
     let status: Str = pt_opt_str_or(pt_jstr(&lifecycle, pt_s("status")),
         pt_s("running"));
-    let fields: Vec<JsonTField> = pt_info_of_process_e(
-        pt_info_of_process_d(
-            pt_info_of_process_c(
-                pt_info_of_process_b(
-                    pt_info_of_process_a(Vec::new(), process, &pty),
-                    process, &command),
-                process, &lifecycle, status),
-            process, &pty),
-        process, &pty);
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_info_of_process_a(&fields, process, &pty);
+    pt_info_of_process_b(&fields, process, &command);
+    pt_info_of_process_c(&fields, process, &lifecycle, status);
+    pt_info_of_process_d(&fields, process, &pty);
+    pt_info_of_process_e(&fields, process, &pty);
     return JsonT::JObject(fields);
 }
-fn pt_pipe_info_a(fields: Vec<JsonTField>, process: &JsonT) -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("id",
+fn pt_pipe_info_a(fields: &Vec<JsonTField>, process: &JsonT) {
+    pt_push_jsontfield(&fields, pt_jnum_field("id",
         pt_opt_int_or(pt_jint(process, pt_s("id")), 0)));
     match pt_jint(process, pt_s("pid")) {
-        Some(pid) => { fields.push(pt_jnum_field("pid", pid)); },
+        Some(pid) => { pt_push_jsontfield(&fields, pt_jnum_field("pid", pid)); },
         None => { }
     };
-    fields.push(pt_jfield("command",
+    pt_push_jsontfield(&fields, pt_jfield("command",
         pt_opt_json_or(json_find(pt_s("command"), process),
             JsonT::JArray(Vec::new()))));
-    return fields;
 }
-fn pt_pipe_info_b(fields: Vec<JsonTField>, process: &JsonT) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("cwd",
+fn pt_pipe_info_b(fields: &Vec<JsonTField>, process: &JsonT) {
+    pt_push_jsontfield(&fields, pt_jstr_field("cwd",
         pt_opt_str_or(pt_jstr(process, pt_s("cwd")), pt_s(""))));
-    fields.push(pt_jstr_field("groupID",
+    pt_push_jsontfield(&fields, pt_jstr_field("groupID",
         pt_opt_str_or(pt_jstr(process, pt_s("group_id")), pt_s(""))));
-    return fields;
 }
 fn pt_pipe_life(lifecycle: &JsonT) -> Vec<JsonTField> {
     let life: Vec<JsonTField> = Vec::new();
-    life.push(pt_jstr_field("status",
+    pt_push_jsontfield(&life, pt_jstr_field("status",
         pt_opt_str_or(pt_jstr(lifecycle, pt_s("status")),
             pt_s("running"))));
     match pt_jint(lifecycle, pt_s("exit_code")) {
-        Some(code) => { life.push(pt_jnum_field("exitCode", code)); },
+        Some(code) => { pt_push_jsontfield(&life, pt_jnum_field("exitCode", code)); },
         None => { }
     };
     match pt_jstr(lifecycle, pt_s("signal")) {
-        Some(signal) => { life.push(pt_jstr_field("signal", signal)); },
+        Some(signal) => { pt_push_jsontfield(&life, pt_jstr_field("signal", signal)); },
         None => { }
     };
     match pt_jstr(lifecycle, pt_s("message")) {
-        Some(message) => { life.push(pt_jstr_field("message", message)); },
+        Some(message) => { pt_push_jsontfield(&life, pt_jstr_field("message", message)); },
         None => { }
     };
     return life;
 }
-fn pt_pipe_info_c(fields: Vec<JsonTField>, process: &JsonT, pipe: &JsonT, lifecycle: &JsonT) -> Vec<JsonTField> {
-    fields.push(pt_jfield("lifecycle", JsonT::JObject(pt_pipe_life(lifecycle))));
-    fields.push(pt_jnum_field("outputTail",
+fn pt_pipe_info_c(fields: &Vec<JsonTField>, process: &JsonT, pipe: &JsonT, lifecycle: &JsonT) {
+    pt_push_jsontfield(&fields, pt_jfield("lifecycle", JsonT::JObject(pt_pipe_life(lifecycle))));
+    pt_push_jsontfield(&fields, pt_jnum_field("outputTail",
         pt_opt_int_or(pt_jint(process, pt_s("output_tail")), 0)));
-    fields.push(pt_jnum_field("outputLines",
+    pt_push_jsontfield(&fields, pt_jnum_field("outputLines",
         pt_opt_int_or(pt_jint(pipe, pt_s("output_lines")), 0)));
-    return fields;
 }
-fn pt_pipe_info_d(fields: Vec<JsonTField>, process: &JsonT, pipe: &JsonT) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("outputPath",
+fn pt_pipe_info_d(fields: &Vec<JsonTField>, process: &JsonT, pipe: &JsonT) {
+    pt_push_jsontfield(&fields, pt_jstr_field("outputPath",
         pt_opt_str_or(pt_jstr(pipe, pt_s("output_path")), pt_s(""))));
     match pt_jstr(pipe, pt_s("output_error")) {
         Some(error) => {
-            fields.push(pt_jstr_field("outputError", error));
+            pt_push_jsontfield(&fields, pt_jstr_field("outputError", error));
         },
         None => { }
     };
-    fields.push(pt_jfield("metadata",
+    pt_push_jsontfield(&fields, pt_jfield("metadata",
         pt_opt_json_or(json_find(pt_s("metadata"), pipe),
             JsonT::JObject(Vec::new()))));
-    return fields;
 }
-fn pt_pipe_info_e(fields: Vec<JsonTField>, process: &JsonT) -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("startedAt",
+fn pt_pipe_info_e(fields: &Vec<JsonTField>, process: &JsonT) {
+    pt_push_jsontfield(&fields, pt_jnum_field("startedAt",
         pt_opt_int_or(pt_jint(process, pt_s("started_at")), 0)));
     match pt_jint(process, pt_s("exited_at")) {
-        Some(at) => { fields.push(pt_jnum_field("exitedAt", at)); },
+        Some(at) => { pt_push_jsontfield(&fields, pt_jnum_field("exitedAt", at)); },
         None => { }
     };
-    return fields;
 }
 fn pt_pipe_info_of_process(process: &JsonT) -> JsonT {
     let pipe: JsonT = pt_opt_json_or(json_find(pt_s("pipe"), process),
         JsonT::JNull);
     let lifecycle: JsonT = pt_opt_json_or(
         json_find(pt_s("lifecycle"), process), JsonT::JNull);
-    let fields: Vec<JsonTField> = pt_pipe_info_e(
-        pt_pipe_info_d(
-            pt_pipe_info_c(
-                pt_pipe_info_b(pt_pipe_info_a(Vec::new(), process), process),
-                process, &pipe, &lifecycle),
-            process, &pipe),
-        process);
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_pipe_info_a(&fields, process);
+    pt_pipe_info_b(&fields, process);
+    pt_pipe_info_c(&fields, process, &pipe, &lifecycle);
+    pt_pipe_info_d(&fields, process, &pipe);
+    pt_pipe_info_e(&fields, process);
     return JsonT::JObject(fields);
 }
 
@@ -5161,17 +5157,17 @@ fn pt_create_pipe_local(host: &PtHost, reg: &PtPersistentRegistry,
     // fork + setsid + chdir + dup2 + execve, modeled as a fork
     // outcome with the exec argv/env recorded.
     let argv: Vec<Str> = Vec::new();
-    argv.push(input.program);
+    pt_push_str(&argv, input.program);
     let i: i64 = 0;
-    while i < len(input.args) { argv.push(input.args[i]); i = i + 1; }
+    while i < len(input.args) { pt_push_str(&argv, input.args[i]); i = i + 1; }
     let env_list: Vec<Str> = Vec::new();
     let j: i64 = 0;
     while j < len(input.env) {
-        env_list.push(pt_cat3(input.env[j].key, pt_s("="),
+        pt_push_str(&env_list, pt_cat3(input.env[j].key, pt_s("="),
             input.env[j].value));
         j = j + 1;
     }
-    host.exec_log.push(pt_cat3(pt_s("fork_pipe:"), program,
+    pt_push_str(&host.exec_log, pt_cat3(pt_s("fork_pipe:"), program,
         pt_cat3(pt_s(" argv="), pt_join(pt_byte_str(31), &argv),
             pt_cat3(pt_s(" env="), pt_join(pt_byte_str(31), &env_list),
                 pt_cat(pt_s(" cwd="), input.cwd)))));
@@ -5208,10 +5204,10 @@ fn pt_create_pipe_local(host: &PtHost, reg: &PtPersistentRegistry,
         }
     };
     let command: Vec<Str> = Vec::new();
-    command.push(input.program);
+    pt_push_str(&command, input.program);
     let k: i64 = 0;
-    while k < len(input.args) { command.push(input.args[k]); k = k + 1; }
-    reg.pipes.push(PtPipeProcess {
+    while k < len(input.args) { pt_push_str(&command, input.args[k]); k = k + 1; }
+    pt_push_ptpipeprocess(&reg.pipes, PtPipeProcess {
         pipe_id: pipe_id,
         pipe_pid: Some(pid),
         pipe_command: command,
@@ -5285,7 +5281,7 @@ fn pt_poll_pipes(host: &PtHost, reg: &PtPersistentRegistry) {
     let ids: Vec<i64> = Vec::new();
     let i: i64 = 0;
     while i < len(reg.pipes) {
-        ids.push(reg.pipes[i].pipe_id);
+        pt_push_i64(&ids, reg.pipes[i].pipe_id);
         i = i + 1;
     }
     let j: i64 = 0;
@@ -5334,260 +5330,223 @@ fn pt_poll_pipes(host: &PtHost, reg: &PtPersistentRegistry) {
         j = j + 1;
     }
 }
-fn pt_process_json_of_pipe_a(fields: Vec<JsonTField>, pipe: &PtPipeProcess) -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("id", pipe.pipe_id));
-    fields.push(pt_jstr_field("mode", pt_s("pipe")));
-    return fields;
+fn pt_process_json_of_pipe_a(fields: &Vec<JsonTField>, pipe: &PtPipeProcess) {
+    pt_push_jsontfield(&fields, pt_jnum_field("id", pipe.pipe_id));
+    pt_push_jsontfield(&fields, pt_jstr_field("mode", pt_s("pipe")));
 }
-fn pt_process_json_of_pipe_b(fields: Vec<JsonTField>, pipe: &PtPipeProcess) -> Vec<JsonTField> {
+fn pt_process_json_of_pipe_b(fields: &Vec<JsonTField>, pipe: &PtPipeProcess) {
     match pipe.pipe_pid {
-        Some(pid) => { fields.push(pt_jnum_field("pid", pid)); },
-        None => { fields.push(pt_jfield("pid", JsonT::JNull)); }
+        Some(pid) => { pt_push_jsontfield(&fields, pt_jnum_field("pid", pid)); },
+        None => { pt_push_jsontfield(&fields, pt_jfield("pid", JsonT::JNull)); }
     };
-    return fields;
 }
-fn pt_process_json_of_pipe_c(fields: Vec<JsonTField>, pipe: &PtPipeProcess) -> Vec<JsonTField> {
-    fields.push(pt_jfield("command", pt_str_array(&pipe.pipe_command)));
-    fields.push(pt_jstr_field("cwd", pipe.pipe_cwd));
-    return fields;
+fn pt_process_json_of_pipe_c(fields: &Vec<JsonTField>, pipe: &PtPipeProcess) {
+    pt_push_jsontfield(&fields, pt_jfield("command", pt_str_array(&pipe.pipe_command)));
+    pt_push_jsontfield(&fields, pt_jstr_field("cwd", pipe.pipe_cwd));
 }
-fn pt_process_json_of_pipe_life_a(life: Vec<JsonTField>, pipe: &PtPipeProcess) -> Vec<JsonTField> {
+fn pt_process_json_of_pipe_life_a(life: &Vec<JsonTField>, pipe: &PtPipeProcess) {
     if pt_eq(pipe.lifecycle, pt_s("exited")) {
-        life.push(pt_jstr_field("status", pt_s("exited")));
+        pt_push_jsontfield(&life, pt_jstr_field("status", pt_s("exited")));
     } else if pt_eq(pipe.lifecycle, pt_s("failed")) {
-        life.push(pt_jstr_field("status", pt_s("failed")));
+        pt_push_jsontfield(&life, pt_jstr_field("status", pt_s("failed")));
     } else {
-        life.push(pt_jstr_field("status", pt_s("running")));
+        pt_push_jsontfield(&life, pt_jstr_field("status", pt_s("running")));
     };
-    return life;
 }
-fn pt_process_json_of_pipe_life_b(life: Vec<JsonTField>, pipe: &PtPipeProcess) -> Vec<JsonTField> {
+fn pt_process_json_of_pipe_life_b(life: &Vec<JsonTField>, pipe: &PtPipeProcess) {
     if pt_eq(pipe.lifecycle, pt_s("exited")) {
         match pipe.pipe_exit_code {
-            Some(code) => { life.push(pt_jnum_field("exit_code", code)); },
-            None => { life.push(pt_jfield("exit_code", JsonT::JNull)); }
+            Some(code) => { pt_push_jsontfield(&life, pt_jnum_field("exit_code", code)); },
+            None => { pt_push_jsontfield(&life, pt_jfield("exit_code", JsonT::JNull)); }
         };
     } else if pt_eq(pipe.lifecycle, pt_s("failed")) {
-        life.push(pt_jstr_field("message",
+        pt_push_jsontfield(&life, pt_jstr_field("message",
             pt_opt_str_or(pipe.fail_message, pt_s(""))));
     };
-    return life;
 }
-fn pt_process_json_of_pipe_life_c(life: Vec<JsonTField>, pipe: &PtPipeProcess) -> Vec<JsonTField> {
+fn pt_process_json_of_pipe_life_c(life: &Vec<JsonTField>, pipe: &PtPipeProcess) {
     if pt_eq(pipe.lifecycle, pt_s("exited")) {
         match pipe.pipe_signal {
             Some(signal) => {
-                life.push(pt_jstr_field("signal", signal));
+                pt_push_jsontfield(&life, pt_jstr_field("signal", signal));
             },
             None => { }
         };
     };
-    return life;
 }
-fn pt_process_json_of_pipe_d(fields: Vec<JsonTField>, pipe: &PtPipeProcess) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("group_id", pipe.group_id));
-    let life: Vec<JsonTField> = pt_process_json_of_pipe_life_c(
-        pt_process_json_of_pipe_life_b(
-            pt_process_json_of_pipe_life_a(Vec::new(), pipe), pipe), pipe);
-    fields.push(pt_jfield("lifecycle", JsonT::JObject(life)));
-    return fields;
+fn pt_process_json_of_pipe_d(fields: &Vec<JsonTField>, pipe: &PtPipeProcess) {
+    pt_push_jsontfield(&fields, pt_jstr_field("group_id", pipe.group_id));
+    let life: Vec<JsonTField> = Vec::new();
+    pt_process_json_of_pipe_life_a(&life, pipe);
+    pt_process_json_of_pipe_life_b(&life, pipe);
+    pt_process_json_of_pipe_life_c(&life, pipe);
+    pt_push_jsontfield(&fields, pt_jfield("lifecycle", JsonT::JObject(life)));
 }
-fn pt_process_json_of_pipe_e(fields: Vec<JsonTField>, pipe: &PtPipeProcess) -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("output_head", 0));
-    fields.push(pt_jnum_field("output_tail", pipe.output_tail));
-    return fields;
+fn pt_process_json_of_pipe_e(fields: &Vec<JsonTField>, pipe: &PtPipeProcess) {
+    pt_push_jsontfield(&fields, pt_jnum_field("output_head", 0));
+    pt_push_jsontfield(&fields, pt_jnum_field("output_tail", pipe.output_tail));
 }
-fn pt_process_json_of_pipe_f(fields: Vec<JsonTField>, pipe: &PtPipeProcess) -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("started_at", pipe.pipe_started_at));
+fn pt_process_json_of_pipe_f(fields: &Vec<JsonTField>, pipe: &PtPipeProcess) {
+    pt_push_jsontfield(&fields, pt_jnum_field("started_at", pipe.pipe_started_at));
     match pipe.pipe_exited_at {
-        Some(at) => { fields.push(pt_jnum_field("exited_at", at)); },
-        None => { fields.push(pt_jfield("exited_at", JsonT::JNull)); }
+        Some(at) => { pt_push_jsontfield(&fields, pt_jnum_field("exited_at", at)); },
+        None => { pt_push_jsontfield(&fields, pt_jfield("exited_at", JsonT::JNull)); }
     };
-    return fields;
 }
-fn pt_process_json_of_pipe_pipe_a(pipe_fields: Vec<JsonTField>, pipe: &PtPipeProcess) -> Vec<JsonTField> {
-    pipe_fields.push(pt_jstr_field("output_path", pipe.output_path));
-    pipe_fields.push(pt_jnum_field("output_lines", pipe.output_lines));
-    return pipe_fields;
+fn pt_process_json_of_pipe_pipe_a(pipe_fields: &Vec<JsonTField>, pipe: &PtPipeProcess) {
+    pt_push_jsontfield(&pipe_fields, pt_jstr_field("output_path", pipe.output_path));
+    pt_push_jsontfield(&pipe_fields, pt_jnum_field("output_lines", pipe.output_lines));
 }
-fn pt_process_json_of_pipe_pipe_b(pipe_fields: Vec<JsonTField>, pipe: &PtPipeProcess) -> Vec<JsonTField> {
+fn pt_process_json_of_pipe_pipe_b(pipe_fields: &Vec<JsonTField>, pipe: &PtPipeProcess) {
     match pipe.output_error {
         Some(error) => {
-            pipe_fields.push(pt_jstr_field("output_error", error));
+            pt_push_jsontfield(&pipe_fields, pt_jstr_field("output_error", error));
         },
         None => { }
     };
-    pipe_fields.push(pt_jfield("metadata", json_t_clone(&pipe.metadata)));
-    return pipe_fields;
+    pt_push_jsontfield(&pipe_fields, pt_jfield("metadata", json_t_clone(&pipe.metadata)));
 }
-fn pt_process_json_of_pipe_g(fields: Vec<JsonTField>, pipe: &PtPipeProcess) -> Vec<JsonTField> {
-    let pipe_fields: Vec<JsonTField> = pt_process_json_of_pipe_pipe_b(
-        pt_process_json_of_pipe_pipe_a(Vec::new(), pipe), pipe);
-    fields.push(pt_jfield("pipe", JsonT::JObject(pipe_fields)));
-    return fields;
+fn pt_process_json_of_pipe_g(fields: &Vec<JsonTField>, pipe: &PtPipeProcess) {
+    let pipe_fields: Vec<JsonTField> = Vec::new();
+    pt_process_json_of_pipe_pipe_a(&pipe_fields, pipe);
+    pt_process_json_of_pipe_pipe_b(&pipe_fields, pipe);
+    pt_push_jsontfield(&fields, pt_jfield("pipe", JsonT::JObject(pipe_fields)));
 }
 fn pt_process_json_of_pipe(pipe: &PtPipeProcess) -> JsonT {
-    let fields: Vec<JsonTField> = pt_process_json_of_pipe_g(
-        pt_process_json_of_pipe_f(
-            pt_process_json_of_pipe_e(
-                pt_process_json_of_pipe_d(
-                    pt_process_json_of_pipe_c(
-                        pt_process_json_of_pipe_b(
-                            pt_process_json_of_pipe_a(Vec::new(), pipe), pipe),
-                        pipe),
-                    pipe),
-                pipe),
-            pipe),
-        pipe);
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_process_json_of_pipe_a(&fields, pipe);
+    pt_process_json_of_pipe_b(&fields, pipe);
+    pt_process_json_of_pipe_c(&fields, pipe);
+    pt_process_json_of_pipe_d(&fields, pipe);
+    pt_process_json_of_pipe_e(&fields, pipe);
+    pt_process_json_of_pipe_f(&fields, pipe);
+    pt_process_json_of_pipe_g(&fields, pipe);
     return JsonT::JObject(fields);
 }
-fn pt_process_json_of_terminal_a(fields: Vec<JsonTField>, terminal: &PtTerminal) -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("id", terminal.numeric_id));
-    fields.push(pt_jstr_field("mode", pt_s("pty")));
-    return fields;
+fn pt_process_json_of_terminal_a(fields: &Vec<JsonTField>, terminal: &PtTerminal) {
+    pt_push_jsontfield(&fields, pt_jnum_field("id", terminal.numeric_id));
+    pt_push_jsontfield(&fields, pt_jstr_field("mode", pt_s("pty")));
 }
-fn pt_process_json_of_terminal_b(fields: Vec<JsonTField>, terminal: &PtTerminal) -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("pid", terminal.proc.pid));
+fn pt_process_json_of_terminal_b(fields: &Vec<JsonTField>, terminal: &PtTerminal) {
+    pt_push_jsontfield(&fields, pt_jnum_field("pid", terminal.proc.pid));
     let command: Vec<Str> = Vec::new();
-    command.push(terminal.command);
+    pt_push_str(&command, terminal.command);
     let i: i64 = 0;
     while i < len(terminal.args) {
-        command.push(terminal.args[i]);
+        pt_push_str(&command, terminal.args[i]);
         i = i + 1;
     }
-    fields.push(pt_jfield("command", pt_str_array(&command)));
-    return fields;
+    pt_push_jsontfield(&fields, pt_jfield("command", pt_str_array(&command)));
 }
-fn pt_process_json_of_terminal_c(fields: Vec<JsonTField>, terminal: &PtTerminal) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("cwd", terminal.cwd));
-    fields.push(pt_jstr_field("group_id", terminal.session_id));
-    return fields;
+fn pt_process_json_of_terminal_c(fields: &Vec<JsonTField>, terminal: &PtTerminal) {
+    pt_push_jsontfield(&fields, pt_jstr_field("cwd", terminal.cwd));
+    pt_push_jsontfield(&fields, pt_jstr_field("group_id", terminal.session_id));
 }
 fn pt_process_json_of_terminal_life(terminal: &PtTerminal) -> Vec<JsonTField> {
     let life: Vec<JsonTField> = Vec::new();
     match terminal.proc.exit_code {
         Some(code) => {
-            life.push(pt_jstr_field("status", pt_s("exited")));
-            life.push(pt_jnum_field("exit_code", code));
+            pt_push_jsontfield(&life, pt_jstr_field("status", pt_s("exited")));
+            pt_push_jsontfield(&life, pt_jnum_field("exit_code", code));
         },
         None => {
-            life.push(pt_jstr_field("status", pt_s("running")));
+            pt_push_jsontfield(&life, pt_jstr_field("status", pt_s("running")));
         }
     };
     return life;
 }
-fn pt_process_json_of_terminal_d(fields: Vec<JsonTField>, terminal: &PtTerminal) -> Vec<JsonTField> {
-    fields.push(pt_jfield("lifecycle",
+fn pt_process_json_of_terminal_d(fields: &Vec<JsonTField>, terminal: &PtTerminal) {
+    pt_push_jsontfield(&fields, pt_jfield("lifecycle",
         JsonT::JObject(pt_process_json_of_terminal_life(terminal))));
-    fields.push(pt_jnum_field("output_head",
+    pt_push_jsontfield(&fields, pt_jnum_field("output_head",
         terminal.proc.cursor - pt_len(terminal.proc.buffer)));
-    return fields;
 }
-fn pt_process_json_of_terminal_e(fields: Vec<JsonTField>, terminal: &PtTerminal) -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("output_tail", terminal.proc.cursor));
-    fields.push(pt_jnum_field("started_at", terminal.started_at));
-    return fields;
+fn pt_process_json_of_terminal_e(fields: &Vec<JsonTField>, terminal: &PtTerminal) {
+    pt_push_jsontfield(&fields, pt_jnum_field("output_tail", terminal.proc.cursor));
+    pt_push_jsontfield(&fields, pt_jnum_field("started_at", terminal.started_at));
 }
-fn pt_process_json_of_terminal_f(fields: Vec<JsonTField>, terminal: &PtTerminal) -> Vec<JsonTField> {
+fn pt_process_json_of_terminal_f(fields: &Vec<JsonTField>, terminal: &PtTerminal) {
     match terminal.exited_at {
-        Some(at) => { fields.push(pt_jnum_field("exited_at", at)); },
-        None => { fields.push(pt_jfield("exited_at", JsonT::JNull)); }
+        Some(at) => { pt_push_jsontfield(&fields, pt_jnum_field("exited_at", at)); },
+        None => { pt_push_jsontfield(&fields, pt_jfield("exited_at", JsonT::JNull)); }
     };
-    return fields;
 }
-fn pt_process_json_of_terminal_pty_a(pty: Vec<JsonTField>, terminal: &PtTerminal) -> Vec<JsonTField> {
-    pty.push(pt_jstr_field("title", pt_title_of(terminal)));
+fn pt_process_json_of_terminal_pty_a(pty: &Vec<JsonTField>, terminal: &PtTerminal) {
+    pt_push_jsontfield(&pty, pt_jstr_field("title", pt_title_of(terminal)));
     match terminal.user_title {
-        Some(t) => { pty.push(pt_jstr_field("user_title", t)); },
-        None => { pty.push(pt_jfield("user_title", JsonT::JNull)); }
+        Some(t) => { pt_push_jsontfield(&pty, pt_jstr_field("user_title", t)); },
+        None => { pt_push_jsontfield(&pty, pt_jfield("user_title", JsonT::JNull)); }
     };
-    return pty;
 }
-fn pt_process_json_of_terminal_pty_b(pty: Vec<JsonTField>, host: &PtHost, terminal: &PtTerminal) -> Vec<JsonTField> {
+fn pt_process_json_of_terminal_pty_b(pty: &Vec<JsonTField>, host: &PtHost, terminal: &PtTerminal) {
     match pt_foreground_process(host, terminal) {
         Some(name) => {
-            pty.push(pt_jstr_field("foreground_process", name));
+            pt_push_jsontfield(&pty, pt_jstr_field("foreground_process", name));
         },
         None => {
-            pty.push(pt_jfield("foreground_process", JsonT::JNull));
+            pt_push_jsontfield(&pty, pt_jfield("foreground_process", JsonT::JNull));
         }
     };
-    return pty;
 }
-fn pt_process_json_of_terminal_pty_c(pty: Vec<JsonTField>, terminal: &PtTerminal) -> Vec<JsonTField> {
-    pty.push(pt_jnum_field("cols", terminal.cols));
-    pty.push(pt_jnum_field("rows", terminal.rows));
-    return pty;
+fn pt_process_json_of_terminal_pty_c(pty: &Vec<JsonTField>, terminal: &PtTerminal) {
+    pt_push_jsontfield(&pty, pt_jnum_field("cols", terminal.cols));
+    pt_push_jsontfield(&pty, pt_jnum_field("rows", terminal.rows));
 }
-fn pt_process_json_of_terminal_g(fields: Vec<JsonTField>, host: &PtHost, terminal: &PtTerminal) -> Vec<JsonTField> {
-    let pty: Vec<JsonTField> = pt_process_json_of_terminal_pty_c(
-        pt_process_json_of_terminal_pty_b(
-            pt_process_json_of_terminal_pty_a(Vec::new(), terminal),
-            host, terminal),
-        terminal);
-    fields.push(pt_jfield("pty", JsonT::JObject(pty)));
-    return fields;
+fn pt_process_json_of_terminal_g(fields: &Vec<JsonTField>, host: &PtHost, terminal: &PtTerminal) {
+    let pty: Vec<JsonTField> = Vec::new();
+    pt_process_json_of_terminal_pty_a(&pty, terminal);
+    pt_process_json_of_terminal_pty_b(&pty, host, terminal);
+    pt_process_json_of_terminal_pty_c(&pty, terminal);
+    pt_push_jsontfield(&fields, pt_jfield("pty", JsonT::JObject(pty)));
 }
 fn pt_process_json_of_terminal(host: &PtHost, terminal: &PtTerminal)
     -> JsonT {
-    let fields: Vec<JsonTField> = pt_process_json_of_terminal_g(
-        pt_process_json_of_terminal_f(
-            pt_process_json_of_terminal_e(
-                pt_process_json_of_terminal_d(
-                    pt_process_json_of_terminal_c(
-                        pt_process_json_of_terminal_b(
-                            pt_process_json_of_terminal_a(Vec::new(), terminal),
-                            terminal),
-                        terminal),
-                    terminal),
-                terminal),
-            terminal),
-        host, terminal);
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_process_json_of_terminal_a(&fields, terminal);
+    pt_process_json_of_terminal_b(&fields, terminal);
+    pt_process_json_of_terminal_c(&fields, terminal);
+    pt_process_json_of_terminal_d(&fields, terminal);
+    pt_process_json_of_terminal_e(&fields, terminal);
+    pt_process_json_of_terminal_f(&fields, terminal);
+    pt_process_json_of_terminal_g(&fields, host, terminal);
     return JsonT::JObject(fields);
 }
-fn pt_exited_json_of_pipe_a(fields: Vec<JsonTField>) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("type", pt_s("exited")));
-    return fields;
+fn pt_exited_json_of_pipe_a(fields: &Vec<JsonTField>) {
+    pt_push_jsontfield(&fields, pt_jstr_field("type", pt_s("exited")));
 }
-fn pt_exited_json_of_pipe_b(fields: Vec<JsonTField>, pipe: &PtPipeProcess) -> Vec<JsonTField> {
+fn pt_exited_json_of_pipe_b(fields: &Vec<JsonTField>, pipe: &PtPipeProcess) {
     match pipe.pipe_exit_code {
-        Some(code) => { fields.push(pt_jnum_field("exit_code", code)); },
-        None => { fields.push(pt_jfield("exit_code", JsonT::JNull)); }
+        Some(code) => { pt_push_jsontfield(&fields, pt_jnum_field("exit_code", code)); },
+        None => { pt_push_jsontfield(&fields, pt_jfield("exit_code", JsonT::JNull)); }
     };
-    return fields;
 }
-fn pt_exited_json_of_pipe_c(fields: Vec<JsonTField>, pipe: &PtPipeProcess) -> Vec<JsonTField> {
+fn pt_exited_json_of_pipe_c(fields: &Vec<JsonTField>, pipe: &PtPipeProcess) {
     match pipe.pipe_signal {
-        Some(signal) => { fields.push(pt_jstr_field("signal", signal)); },
+        Some(signal) => { pt_push_jsontfield(&fields, pt_jstr_field("signal", signal)); },
         None => { }
     };
-    fields.push(pt_jnum_field("final_offset", pipe.output_tail));
-    return fields;
+    pt_push_jsontfield(&fields, pt_jnum_field("final_offset", pipe.output_tail));
 }
-fn pt_exited_json_of_pipe_d(fields: Vec<JsonTField>, pipe: &PtPipeProcess) -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("output_lines", pipe.output_lines));
+fn pt_exited_json_of_pipe_d(fields: &Vec<JsonTField>, pipe: &PtPipeProcess) {
+    pt_push_jsontfield(&fields, pt_jnum_field("output_lines", pipe.output_lines));
     match pipe.output_error {
         Some(error) => {
-            fields.push(pt_jstr_field("output_error", error));
+            pt_push_jsontfield(&fields, pt_jstr_field("output_error", error));
         },
         None => { }
     };
-    return fields;
 }
-fn pt_exited_json_of_pipe_e(fields: Vec<JsonTField>, host: &PtHost, pipe: &PtPipeProcess) -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("exited_at",
+fn pt_exited_json_of_pipe_e(fields: &Vec<JsonTField>, host: &PtHost, pipe: &PtPipeProcess) {
+    pt_push_jsontfield(&fields, pt_jnum_field("exited_at",
         pt_opt_int_or(pipe.pipe_exited_at, pt_now_ms(host))));
-    return fields;
 }
 fn pt_exited_json_of_pipe(host: &PtHost, pipe: &PtPipeProcess) -> JsonT {
-    let fields: Vec<JsonTField> = pt_exited_json_of_pipe_e(
-        pt_exited_json_of_pipe_d(
-            pt_exited_json_of_pipe_c(
-                pt_exited_json_of_pipe_b(
-                    pt_exited_json_of_pipe_a(Vec::new()), pipe),
-                pipe),
-            pipe),
-        host, pipe);
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_exited_json_of_pipe_a(&fields);
+    pt_exited_json_of_pipe_b(&fields, pipe);
+    pt_exited_json_of_pipe_c(&fields, pipe);
+    pt_exited_json_of_pipe_d(&fields, pipe);
+    pt_exited_json_of_pipe_e(&fields, host, pipe);
     return JsonT::JObject(fields);
 }
 
@@ -5634,12 +5593,12 @@ fn pt_make_handoff_claim(host: &PtHost, reg: &PtPersistentRegistry,
 }
 fn pt_make_handoff_discard(host: &PtHost, reg: &PtPersistentRegistry,
     found_set: bool, found: &PtRegistration, failure: Str) {
-    host.stderr_log.push(pt_cat(
+    pt_push_str(&host.stderr_log, pt_cat(
         pt_s("Discarding PTY restart handoff; persistent terminals will start fresh: "),
         failure));
     if found_set {
         let fields: Vec<JsonTField> = Vec::new();
-        fields.push(pt_jstr_field("op", pt_s("shutdown")));
+        pt_push_jsontfield(&fields, pt_jstr_field("op", pt_s("shutdown")));
         pt_one_shot(host, found, JsonT::JObject(fields));
     };
     pt_abandon(host, reg);
@@ -5706,8 +5665,8 @@ fn pt_persistent_poll(host: &PtHost, reg: &PtPersistentRegistry) {
 fn pt_daemon_lookup_request(host: &PtHost, reg: &PtPersistentRegistry,
     numeric_id: i64) -> PtOptJsonResult {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("op", pt_s("get")));
-    fields.push(pt_jnum_field("id", numeric_id));
+    pt_push_jsontfield(&fields, pt_jstr_field("op", pt_s("get")));
+    pt_push_jsontfield(&fields, pt_jnum_field("id", numeric_id));
     return pt_request_if_running(host, reg, JsonT::JObject(fields));
 }
 fn pt_daemon_lookup_process(resp: JsonT) -> Option<JsonT> {
@@ -5738,8 +5697,8 @@ fn pt_daemon_lookup(host: &PtHost, reg: &PtPersistentRegistry,
     return pt_daemon_lookup_result(
         pt_daemon_lookup_request(host, reg, numeric_id));
 }
-fn pt_persistent_list_collect(out: Vec<JsonT>, items: &Vec<JsonT>,
-    session_id: Option<Str>) -> Vec<JsonT> {
+fn pt_persistent_list_collect(out: &Vec<JsonT>, items: &Vec<JsonT>,
+    session_id: Option<Str>) {
     let i: i64 = 0;
     while i < len(items) {
         let process: JsonT = items[i];
@@ -5757,11 +5716,10 @@ fn pt_persistent_list_collect(out: Vec<JsonT>, items: &Vec<JsonT>,
             }
         };
         if mode_ok && session_ok {
-            out.push(pt_info_of_process(&process));
+            pt_push_jsont(&out, pt_info_of_process(&process));
         };
         i = i + 1;
     }
-    return out;
 }
 fn pt_persistent_list(host: &PtHost, reg: &PtPersistentRegistry,
     session_id: Option<Str>) -> Vec<JsonT> {
@@ -5770,8 +5728,8 @@ fn pt_persistent_list(host: &PtHost, reg: &PtPersistentRegistry,
         Some(_) => { }
     };
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("op", pt_s("list")));
-    fields.push(pt_jstr_field("mode", pt_s("pty")));
+    pt_push_jsontfield(&fields, pt_jstr_field("op", pt_s("list")));
+    pt_push_jsontfield(&fields, pt_jstr_field("mode", pt_s("pty")));
     let response: PtOptJsonResult = pt_request_if_running(host, reg,
         JsonT::JObject(fields));
     let out: Vec<JsonT> = Vec::new();
@@ -5782,7 +5740,8 @@ fn pt_persistent_list(host: &PtHost, reg: &PtPersistentRegistry,
     };
     let processes: Option<JsonT> = json_find(pt_s("processes"), &resp);
     let items: Vec<JsonT> = pt_opt_array_items(processes);
-    return pt_persistent_list_collect(out, &items, session_id);
+    pt_persistent_list_collect(&out, &items, session_id);
+    return out;
 }
 fn pt_persistent_get(host: &PtHost, reg: &PtPersistentRegistry, id: Str)
     -> Option<JsonT> {
@@ -5815,41 +5774,37 @@ fn pt_persistent_create_error(kind: i64, cwd: Str, message: Str)
         message: message,
     };
 }
-fn pt_persistent_create_fields_a(fields: Vec<JsonTField>, command: Str) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("op", pt_s("create_pty")));
-    fields.push(pt_jstr_field("program", command));
-    return fields;
+fn pt_persistent_create_fields_a(fields: &Vec<JsonTField>, command: Str) {
+    pt_push_jsontfield(&fields, pt_jstr_field("op", pt_s("create_pty")));
+    pt_push_jsontfield(&fields, pt_jstr_field("program", command));
 }
-fn pt_persistent_create_fields_b(fields: Vec<JsonTField>,
-    input: &PtPersistentCreateInput, cwd: Str) -> Vec<JsonTField> {
-    fields.push(pt_jfield("args", pt_str_array(&input.args)));
-    fields.push(pt_jstr_field("cwd", cwd));
-    return fields;
+fn pt_persistent_create_fields_b(fields: &Vec<JsonTField>,
+    input: &PtPersistentCreateInput, cwd: Str) {
+    pt_push_jsontfield(&fields, pt_jfield("args", pt_str_array(&input.args)));
+    pt_push_jsontfield(&fields, pt_jstr_field("cwd", cwd));
 }
-fn pt_persistent_create_fields_c(fields: Vec<JsonTField>,
-    input: &PtPersistentCreateInput, session_id: Str) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("title", input.title));
-    fields.push(pt_jstr_field("group_id", session_id));
-    return fields;
+fn pt_persistent_create_fields_c(fields: &Vec<JsonTField>,
+    input: &PtPersistentCreateInput, session_id: Str) {
+    pt_push_jsontfield(&fields, pt_jstr_field("title", input.title));
+    pt_push_jsontfield(&fields, pt_jstr_field("group_id", session_id));
 }
-fn pt_persistent_create_fields_d(fields: Vec<JsonTField>,
-    input: &PtPersistentCreateInput) -> Vec<JsonTField> {
-    fields.push(pt_jfield("env", pt_env_json(&input.env)));
-    fields.push(pt_jnum_field("cols", pt_opt_int_or(input.cols, 80)));
-    return fields;
+fn pt_persistent_create_fields_d(fields: &Vec<JsonTField>,
+    input: &PtPersistentCreateInput) {
+    pt_push_jsontfield(&fields, pt_jfield("env", pt_env_json(&input.env)));
+    pt_push_jsontfield(&fields, pt_jnum_field("cols", pt_opt_int_or(input.cols, 80)));
 }
-fn pt_persistent_create_request(fields: Vec<JsonTField>, host: &PtHost,
+fn pt_persistent_create_request(fields: &Vec<JsonTField>, host: &PtHost,
     reg: &PtPersistentRegistry,
     input: &PtPersistentCreateInput) -> PtJsonResult {
-    fields.push(pt_jnum_field("rows", pt_opt_int_or(input.rows, 24)));
-    return pt_request_daemon(host, reg, true, JsonT::JObject(fields));
+    pt_push_jsontfield(&fields, pt_jnum_field("rows", pt_opt_int_or(input.rows, 24)));
+    return pt_request_daemon(host, reg, true, JsonT::JObject(json_t_clone_fields(fields)));
 }
 fn pt_persistent_create_created(host: &PtHost, session_id: Str, cwd: Str,
     p: &JsonT) -> PtPersistentCreateResult {
     let info: JsonT = pt_info_of_process(p);
     let event_fields: Vec<JsonTField> = Vec::new();
-    event_fields.push(pt_jstr_field("sessionID", session_id));
-    event_fields.push(pt_jfield("terminal",
+    pt_push_jsontfield(&event_fields, pt_jstr_field("sessionID", session_id));
+    pt_push_jsontfield(&event_fields, pt_jfield("terminal",
         json_t_clone(&info)));
     pt_on_event(host, pt_s("persistent-pty.added"),
         JsonT::JObject(event_fields));
@@ -5904,15 +5859,13 @@ fn pt_persistent_create(host: &PtHost, reg: &PtPersistentRegistry,
         },
         None => { pt_default_command(host) }
     };
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_persistent_create_fields_a(&fields, command);
+    pt_persistent_create_fields_b(&fields, input, cwd);
+    pt_persistent_create_fields_c(&fields, input, session_id);
+    pt_persistent_create_fields_d(&fields, input);
     let response: PtJsonResult = pt_persistent_create_request(
-        pt_persistent_create_fields_d(
-            pt_persistent_create_fields_c(
-                pt_persistent_create_fields_b(
-                    pt_persistent_create_fields_a(Vec::new(), command),
-                    input, cwd),
-                input, session_id),
-            input),
-        host, reg, input);
+        &fields, host, reg, input);
     if !response.ok {
         return pt_persistent_create_error(2, cwd,
             pt_exn_message(&response.exn));
@@ -5931,10 +5884,10 @@ fn pt_daemon_command(host: &PtHost, reg: &PtPersistentRegistry, id: Str,
         None => { return false; }
     };
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("op", op));
-    fields.push(pt_jnum_field("id", numeric_id));
+    pt_push_jsontfield(&fields, pt_jstr_field("op", op));
+    pt_push_jsontfield(&fields, pt_jnum_field("id", numeric_id));
     let i: i64 = 0;
-    while i < len(body) { fields.push(body[i]); i = i + 1; }
+    while i < len(body) { pt_push_jsontfield(&fields, body[i]); i = i + 1; }
     let response: PtJsonResult = pt_request_daemon(host, reg, false,
         JsonT::JObject(fields));
     if !response.ok { return false; };
@@ -5957,13 +5910,13 @@ fn pt_persistent_resize(host: &PtHost, reg: &PtPersistentRegistry,
     };
     let body: Vec<JsonTField> = Vec::new();
     match attachment_id {
-        Some(a) => { body.push(pt_jstr_field("attachment_id", a)); },
+        Some(a) => { pt_push_jsontfield(&body, pt_jstr_field("attachment_id", a)); },
         None => {
-            body.push(pt_jfield("attachment_id", JsonT::JNull));
+            pt_push_jsontfield(&body, pt_jfield("attachment_id", JsonT::JNull));
         }
     };
-    body.push(pt_jnum_field("cols", cols));
-    body.push(pt_jnum_field("rows", rows));
+    pt_push_jsontfield(&body, pt_jnum_field("cols", cols));
+    pt_push_jsontfield(&body, pt_jnum_field("rows", rows));
     return pt_daemon_command(host, reg, id, pt_s("resize"), body);
 }
 fn pt_persistent_control(host: &PtHost, reg: &PtPersistentRegistry,
@@ -5976,9 +5929,9 @@ fn pt_persistent_control(host: &PtHost, reg: &PtPersistentRegistry,
         Some(_) => { }
     };
     let body: Vec<JsonTField> = Vec::new();
-    body.push(pt_jstr_field("attachment_id", attachment_id));
-    body.push(pt_jnum_field("cols", cols));
-    body.push(pt_jnum_field("rows", rows));
+    pt_push_jsontfield(&body, pt_jstr_field("attachment_id", attachment_id));
+    pt_push_jsontfield(&body, pt_jnum_field("cols", cols));
+    pt_push_jsontfield(&body, pt_jnum_field("rows", rows));
     return pt_daemon_command(host, reg, id, pt_s("control"), body);
 }
 fn pt_persistent_input(host: &PtHost, reg: &PtPersistentRegistry,
@@ -5991,32 +5944,31 @@ fn pt_persistent_input(host: &PtHost, reg: &PtPersistentRegistry,
         Some(_) => { }
     };
     let body: Vec<JsonTField> = Vec::new();
-    body.push(pt_jstr_field("attachment_id", attachment_id));
-    body.push(pt_jnum_field("cols", cols));
-    body.push(pt_jnum_field("rows", rows));
-    body.push(pt_jstr_field("data_base64", pt_base64_encode(data)));
+    pt_push_jsontfield(&body, pt_jstr_field("attachment_id", attachment_id));
+    pt_push_jsontfield(&body, pt_jnum_field("cols", cols));
+    pt_push_jsontfield(&body, pt_jnum_field("rows", rows));
+    pt_push_jsontfield(&body, pt_jstr_field("data_base64", pt_base64_encode(data)));
     return pt_daemon_command(host, reg, id, pt_s("input"), body);
 }
-fn pt_persistent_rename_fields_a(fields: Vec<JsonTField>, numeric_id: i64) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("op", pt_s("rename")));
-    fields.push(pt_jnum_field("id", numeric_id));
-    return fields;
+fn pt_persistent_rename_fields_a(fields: &Vec<JsonTField>, numeric_id: i64) {
+    pt_push_jsontfield(&fields, pt_jstr_field("op", pt_s("rename")));
+    pt_push_jsontfield(&fields, pt_jnum_field("id", numeric_id));
 }
-fn pt_persistent_rename_request(fields: Vec<JsonTField>, host: &PtHost,
+fn pt_persistent_rename_request(fields: &Vec<JsonTField>, host: &PtHost,
     reg: &PtPersistentRegistry, title: Option<Str>) -> PtJsonResult {
     match title {
-        Some(t) => { fields.push(pt_jstr_field("title", t)); },
-        None => { fields.push(pt_jfield("title", JsonT::JNull)); }
+        Some(t) => { pt_push_jsontfield(&fields, pt_jstr_field("title", t)); },
+        None => { pt_push_jsontfield(&fields, pt_jfield("title", JsonT::JNull)); }
     };
-    return pt_request_daemon(host, reg, false, JsonT::JObject(fields));
+    return pt_request_daemon(host, reg, false, JsonT::JObject(json_t_clone_fields(fields)));
 }
 fn pt_persistent_rename_publish(host: &PtHost, before_json: &JsonT,
     info_json: &JsonT) {
     let event_fields: Vec<JsonTField> = Vec::new();
-    event_fields.push(pt_jstr_field("sessionID",
+    pt_push_jsontfield(&event_fields, pt_jstr_field("sessionID",
         pt_opt_str_or(pt_jstr(before_json, pt_s("sessionID")),
             pt_s(""))));
-    event_fields.push(pt_jfield("terminal",
+    pt_push_jsontfield(&event_fields, pt_jfield("terminal",
         json_t_clone(info_json)));
     pt_on_event(host, pt_s("persistent-pty.updated"),
         JsonT::JObject(event_fields));
@@ -6047,9 +5999,10 @@ fn pt_persistent_rename(host: &PtHost, reg: &PtPersistentRegistry,
         Some(n) => { n },
         None => { return None; }
     };
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_persistent_rename_fields_a(&fields, numeric_id);
     let response: PtJsonResult = pt_persistent_rename_request(
-        pt_persistent_rename_fields_a(Vec::new(), numeric_id),
-        host, reg, title);
+        &fields, host, reg, title);
     if !response.ok { return None; };
     let is_ok: bool = match pt_jstr(&response.value, pt_s("type")) {
         Some(t) => { pt_eq(t, pt_s("ok")) },
@@ -6061,37 +6014,35 @@ fn pt_persistent_rename(host: &PtHost, reg: &PtPersistentRegistry,
 fn pt_persistent_snapshot_request(host: &PtHost, reg: &PtPersistentRegistry,
     numeric_id: i64) -> PtJsonResult {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("op", pt_s("snapshot")));
-    fields.push(pt_jnum_field("id", numeric_id));
+    pt_push_jsontfield(&fields, pt_jstr_field("op", pt_s("snapshot")));
+    pt_push_jsontfield(&fields, pt_jnum_field("id", numeric_id));
     return pt_request_daemon(host, reg, false, JsonT::JObject(fields));
 }
-fn pt_persistent_snapshot_out_a(out: Vec<JsonTField>, p: &JsonT,
-    response: &PtJsonResult) -> Vec<JsonTField> {
-    out.push(pt_jfield("info", pt_info_of_process(p)));
-    out.push(pt_jstr_field("text",
+fn pt_persistent_snapshot_out_a(out: &Vec<JsonTField>, p: &JsonT,
+    response: &PtJsonResult) {
+    pt_push_jsontfield(&out, pt_jfield("info", pt_info_of_process(p)));
+    pt_push_jsontfield(&out, pt_jstr_field("text",
         pt_opt_str_or(pt_jstr(&response.value, pt_s("text")),
             pt_s(""))));
-    return out;
 }
 fn pt_persistent_snapshot_cursor(response: &PtJsonResult)
     -> Vec<JsonTField> {
     let cursor: Vec<JsonTField> = Vec::new();
-    cursor.push(pt_jnum_field("x",
+    pt_push_jsontfield(&cursor, pt_jnum_field("x",
         pt_opt_int_or(pt_jint(&response.value, pt_s("cursor_x")),
             0)));
-    cursor.push(pt_jnum_field("y",
+    pt_push_jsontfield(&cursor, pt_jnum_field("y",
         pt_opt_int_or(pt_jint(&response.value, pt_s("cursor_y")),
             0)));
     return cursor;
 }
-fn pt_persistent_snapshot_out_b(out: Vec<JsonTField>,
-    response: &PtJsonResult) -> Vec<JsonTField> {
-    out.push(pt_jstr_field("checkpoint",
+fn pt_persistent_snapshot_out_b(out: &Vec<JsonTField>,
+    response: &PtJsonResult) {
+    pt_push_jsontfield(&out, pt_jstr_field("checkpoint",
         pt_opt_str_or(pt_jstr(&response.value,
             pt_s("checkpoint_base64")), pt_s(""))));
-    out.push(pt_jfield("cursor",
+    pt_push_jsontfield(&out, pt_jfield("cursor",
         JsonT::JObject(pt_persistent_snapshot_cursor(response))));
-    return out;
 }
 fn pt_persistent_snapshot_finish(response: &PtJsonResult)
     -> Option<JsonT> {
@@ -6104,9 +6055,9 @@ fn pt_persistent_snapshot_finish(response: &PtJsonResult)
         &response.value);
     return match process {
         Some(p) => {
-            let out: Vec<JsonTField> = pt_persistent_snapshot_out_b(
-                pt_persistent_snapshot_out_a(Vec::new(), &p, response),
-                response);
+            let out: Vec<JsonTField> = Vec::new();
+            pt_persistent_snapshot_out_a(&out, &p, response);
+            pt_persistent_snapshot_out_b(&out, response);
             Some(JsonT::JObject(out))
         },
         None => { None }
@@ -6158,68 +6109,62 @@ fn pt_persistent_read_unready(reg: &PtPersistentRegistry, session_id: Str,
     };
     if same { pt_current_remove(reg, session_id); };
 }
-fn pt_persistent_read_fields_a(fields: Vec<JsonTField>, nid: i64) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("op", pt_s("read_rows")));
-    fields.push(pt_jnum_field("id", nid));
-    return fields;
+fn pt_persistent_read_fields_a(fields: &Vec<JsonTField>, nid: i64) {
+    pt_push_jsontfield(&fields, pt_jstr_field("op", pt_s("read_rows")));
+    pt_push_jsontfield(&fields, pt_jnum_field("id", nid));
 }
-fn pt_persistent_read_request(fields: Vec<JsonTField>, host: &PtHost,
+fn pt_persistent_read_request(fields: &Vec<JsonTField>, host: &PtHost,
     reg: &PtPersistentRegistry, lines: Option<i64>) -> PtJsonResult {
     match lines {
-        Some(n) => { fields.push(pt_jnum_field("rows", n)); },
+        Some(n) => { pt_push_jsontfield(&fields, pt_jnum_field("rows", n)); },
         None => { }
     };
-    return pt_request_daemon(host, reg, false, JsonT::JObject(fields));
+    return pt_request_daemon(host, reg, false, JsonT::JObject(json_t_clone_fields(fields)));
 }
-fn pt_persistent_read_out_a(out: Vec<JsonTField>, id: Str,
-    info_json: &JsonT) -> Vec<JsonTField> {
-    out.push(pt_jstr_field("ptyID", id));
-    out.push(pt_jstr_field("title",
+fn pt_persistent_read_out_a(out: &Vec<JsonTField>, id: Str,
+    info_json: &JsonT) {
+    pt_push_jsontfield(&out, pt_jstr_field("ptyID", id));
+    pt_push_jsontfield(&out, pt_jstr_field("title",
         pt_opt_str_or(pt_jstr(info_json, pt_s("title")),
             pt_s(""))));
-    return out;
 }
-fn pt_persistent_read_out_b(out: Vec<JsonTField>,
-    info_json: &JsonT) -> Vec<JsonTField> {
-    out.push(pt_jstr_field("cwd",
+fn pt_persistent_read_out_b(out: &Vec<JsonTField>,
+    info_json: &JsonT) {
+    pt_push_jsontfield(&out, pt_jstr_field("cwd",
         pt_opt_str_or(pt_jstr(info_json, pt_s("cwd")), pt_s(""))));
-    out.push(pt_jfield("foregroundProcess",
+    pt_push_jsontfield(&out, pt_jfield("foregroundProcess",
         pt_opt_json_or(json_find(pt_s("foregroundProcess"),
             info_json), JsonT::JNull)));
-    return out;
 }
 fn pt_persistent_read_cursor(response: &PtJsonResult) -> Vec<JsonTField> {
     let cursor: Vec<JsonTField> = Vec::new();
-    cursor.push(pt_jnum_field("x",
+    pt_push_jsontfield(&cursor, pt_jnum_field("x",
         pt_opt_int_or(pt_jint(&response.value, pt_s("cursor_x")),
             0)));
-    cursor.push(pt_jnum_field("y",
+    pt_push_jsontfield(&cursor, pt_jnum_field("y",
         pt_opt_int_or(pt_jint(&response.value, pt_s("cursor_y")),
             0)));
     return cursor;
 }
-fn pt_persistent_read_screen_a(screen: Vec<JsonTField>, rows: &Vec<Str>,
-    size: &JsonT) -> Vec<JsonTField> {
-    screen.push(pt_jstr_field("text", pt_join(pt_s("\n"), rows)));
-    screen.push(pt_jnum_field("cols",
+fn pt_persistent_read_screen_a(screen: &Vec<JsonTField>, rows: &Vec<Str>,
+    size: &JsonT) {
+    pt_push_jsontfield(&screen, pt_jstr_field("text", pt_join(pt_s("\n"), rows)));
+    pt_push_jsontfield(&screen, pt_jnum_field("cols",
         pt_opt_int_or(pt_jint(size, pt_s("cols")), 80)));
-    return screen;
 }
-fn pt_persistent_read_screen_b(screen: Vec<JsonTField>, size: &JsonT,
-    response: &PtJsonResult) -> Vec<JsonTField> {
-    screen.push(pt_jnum_field("rows",
+fn pt_persistent_read_screen_b(screen: &Vec<JsonTField>, size: &JsonT,
+    response: &PtJsonResult) {
+    pt_push_jsontfield(&screen, pt_jnum_field("rows",
         pt_opt_int_or(pt_jint(size, pt_s("rows")), 24)));
-    screen.push(pt_jfield("cursor",
+    pt_push_jsontfield(&screen, pt_jfield("cursor",
         JsonT::JObject(pt_persistent_read_cursor(response))));
-    return screen;
 }
-fn pt_persistent_read_out_c(out: Vec<JsonTField>, rows: &Vec<Str>,
-    size: &JsonT, response: &PtJsonResult) -> Vec<JsonTField> {
-    let screen: Vec<JsonTField> = pt_persistent_read_screen_b(
-        pt_persistent_read_screen_a(Vec::new(), rows, size),
-        size, response);
-    out.push(pt_jfield("screen", JsonT::JObject(screen)));
-    return out;
+fn pt_persistent_read_out_c(out: &Vec<JsonTField>, rows: &Vec<Str>,
+    size: &JsonT, response: &PtJsonResult) {
+    let screen: Vec<JsonTField> = Vec::new();
+    pt_persistent_read_screen_a(&screen, rows, size);
+    pt_persistent_read_screen_b(&screen, size, response);
+    pt_push_jsontfield(&out, pt_jfield("screen", JsonT::JObject(screen)));
 }
 fn pt_persistent_read_build(id: Str, response: &PtJsonResult, p: &JsonT)
     -> JsonT {
@@ -6228,11 +6173,10 @@ fn pt_persistent_read_build(id: Str, response: &PtJsonResult, p: &JsonT)
         json_find(pt_s("size"), &info_json), JsonT::JNull);
     let rows: Vec<Str> = pt_json_string_items(&response.value,
         pt_s("lines"));
-    let out: Vec<JsonTField> = pt_persistent_read_out_c(
-        pt_persistent_read_out_b(
-            pt_persistent_read_out_a(Vec::new(), id, &info_json),
-            &info_json),
-        &rows, &size, response);
+    let out: Vec<JsonTField> = Vec::new();
+    pt_persistent_read_out_a(&out, id, &info_json);
+    pt_persistent_read_out_b(&out, &info_json);
+    pt_persistent_read_out_c(&out, &rows, &size, response);
     return JsonT::JObject(out);
 }
 fn pt_persistent_read_finish(id: Str, response: &PtJsonResult)
@@ -6270,22 +6214,24 @@ fn pt_persistent_read(host: &PtHost, reg: &PtPersistentRegistry,
         return None;
     };
     let nid: i64 = pt_opt_int_or(numeric_id, 0);
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_persistent_read_fields_a(&fields, nid);
     let response: PtJsonResult = pt_persistent_read_request(
-        pt_persistent_read_fields_a(Vec::new(), nid), host, reg, lines);
+        &fields, host, reg, lines);
     if !response.ok { return None; };
     return pt_persistent_read_finish(id, &response);
 }
 fn pt_persistent_remove_request(host: &PtHost, reg: &PtPersistentRegistry,
     numeric_id: i64) -> PtJsonResult {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("op", pt_s("terminate")));
-    fields.push(pt_jnum_field("id", numeric_id));
+    pt_push_jsontfield(&fields, pt_jstr_field("op", pt_s("terminate")));
+    pt_push_jsontfield(&fields, pt_jnum_field("id", numeric_id));
     return pt_request_daemon(host, reg, false, JsonT::JObject(fields));
 }
 fn pt_persistent_remove_publish(host: &PtHost, session_id: Str, id: Str) {
     let event_fields: Vec<JsonTField> = Vec::new();
-    event_fields.push(pt_jstr_field("sessionID", session_id));
-    event_fields.push(pt_jstr_field("ptyID", id));
+    pt_push_jsontfield(&event_fields, pt_jstr_field("sessionID", session_id));
+    pt_push_jsontfield(&event_fields, pt_jstr_field("ptyID", id));
     pt_on_event(host, pt_s("persistent-pty.removed"),
         JsonT::JObject(event_fields));
 }
@@ -6418,22 +6364,19 @@ fn pt_persistent_attach_ready(info: Option<JsonT>,
         None => { false }
     };
 }
-fn pt_persistent_attach_fields_a(fields: Vec<JsonTField>, nid: i64) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("op", pt_s("subscribe")));
-    fields.push(pt_jnum_field("id", nid));
-    return fields;
+fn pt_persistent_attach_fields_a(fields: &Vec<JsonTField>, nid: i64) {
+    pt_push_jsontfield(&fields, pt_jstr_field("op", pt_s("subscribe")));
+    pt_push_jsontfield(&fields, pt_jnum_field("id", nid));
 }
-fn pt_persistent_attach_fields_b(fields: Vec<JsonTField>, cursor: i64,
-    attachment_id: Str) -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("offset", cursor));
-    fields.push(pt_jstr_field("attachment_id", attachment_id));
-    return fields;
+fn pt_persistent_attach_fields_b(fields: &Vec<JsonTField>, cursor: i64,
+    attachment_id: Str) {
+    pt_push_jsontfield(&fields, pt_jnum_field("offset", cursor));
+    pt_push_jsontfield(&fields, pt_jstr_field("attachment_id", attachment_id));
 }
-fn pt_persistent_attach_fields_c(fields: Vec<JsonTField>, role: i64,
-    takeover: bool) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("role", pt_role_string(role)));
-    fields.push(pt_jfield("takeover", JsonT::JBool(takeover)));
-    return fields;
+fn pt_persistent_attach_fields_c(fields: &Vec<JsonTField>, role: i64,
+    takeover: bool) {
+    pt_push_jsontfield(&fields, pt_jstr_field("role", pt_role_string(role)));
+    pt_push_jsontfield(&fields, pt_jfield("takeover", JsonT::JBool(takeover)));
 }
 fn pt_persistent_attach_frame(host: &PtHost, conn_id: i64)
     -> PtJsonResult {
@@ -6580,11 +6523,10 @@ fn pt_persistent_attach(host: &PtHost, reg: &PtPersistentRegistry,
         return pt_persistent_attach_error();
     };
     let conn_id: i64 = conn.conn_id;
-    let fields: Vec<JsonTField> = pt_persistent_attach_fields_c(
-        pt_persistent_attach_fields_b(
-            pt_persistent_attach_fields_a(Vec::new(), nid),
-            cursor, attachment_id),
-        role, takeover);
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_persistent_attach_fields_a(&fields, nid);
+    pt_persistent_attach_fields_b(&fields, cursor, attachment_id);
+    pt_persistent_attach_fields_c(&fields, role, takeover);
     let encoded: PtStrResult = pt_encode_envelope(registration.token,
         JsonT::JObject(fields));
     let initial: PtJsonResult = pt_persistent_attach_check(
@@ -6703,7 +6645,7 @@ fn pt_pump_daemon_attachment(host: &PtHost,
                                         pt_cat(pt_s(":"),
                                             pt_event_log_text(&event)))));
                             } else if pt_eq(ty, pt_s("exited")) {
-                                host.thread_log.push(pt_cat(
+                                pt_push_str(&host.thread_log, pt_cat(
                                     pt_s("remove:"), att.terminal_id));
                                 let event: PtEvent = pt_blank_event(2);
                                 event.exit_code = pt_jint(&event_json,
@@ -6775,30 +6717,27 @@ fn pt_create_pipe_local_result(host: &PtHost, reg: &PtPersistentRegistry,
         message: pt_s(""),
     };
 }
-fn pt_create_pipe_fields_a(fields: Vec<JsonTField>,
-    input: &PtPipeCreateInput) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("op", pt_s("create_pipe")));
-    fields.push(pt_jstr_field("program", input.program));
-    return fields;
+fn pt_create_pipe_fields_a(fields: &Vec<JsonTField>,
+    input: &PtPipeCreateInput) {
+    pt_push_jsontfield(&fields, pt_jstr_field("op", pt_s("create_pipe")));
+    pt_push_jsontfield(&fields, pt_jstr_field("program", input.program));
 }
-fn pt_create_pipe_fields_b(fields: Vec<JsonTField>,
-    input: &PtPipeCreateInput) -> Vec<JsonTField> {
-    fields.push(pt_jfield("args", pt_str_array(&input.args)));
-    fields.push(pt_jstr_field("cwd", input.cwd));
-    return fields;
+fn pt_create_pipe_fields_b(fields: &Vec<JsonTField>,
+    input: &PtPipeCreateInput) {
+    pt_push_jsontfield(&fields, pt_jfield("args", pt_str_array(&input.args)));
+    pt_push_jsontfield(&fields, pt_jstr_field("cwd", input.cwd));
 }
-fn pt_create_pipe_fields_c(fields: Vec<JsonTField>,
-    input: &PtPipeCreateInput) -> Vec<JsonTField> {
-    fields.push(pt_jfield("env", pt_env_json(&input.env)));
-    fields.push(pt_jstr_field("group_id", input.group_id));
-    return fields;
+fn pt_create_pipe_fields_c(fields: &Vec<JsonTField>,
+    input: &PtPipeCreateInput) {
+    pt_push_jsontfield(&fields, pt_jfield("env", pt_env_json(&input.env)));
+    pt_push_jsontfield(&fields, pt_jstr_field("group_id", input.group_id));
 }
-fn pt_create_pipe_request(fields: Vec<JsonTField>, host: &PtHost,
+fn pt_create_pipe_request(fields: &Vec<JsonTField>, host: &PtHost,
     reg: &PtPersistentRegistry, input: &PtPipeCreateInput)
     -> PtJsonResult {
-    fields.push(pt_jstr_field("output_path", input.output_path));
-    fields.push(pt_jfield("metadata", json_t_clone(&input.metadata)));
-    return pt_request_daemon(host, reg, true, JsonT::JObject(fields));
+    pt_push_jsontfield(&fields, pt_jstr_field("output_path", input.output_path));
+    pt_push_jsontfield(&fields, pt_jfield("metadata", json_t_clone(&input.metadata)));
+    return pt_request_daemon(host, reg, true, JsonT::JObject(json_t_clone_fields(fields)));
 }
 fn pt_create_pipe_finish(response: &PtJsonResult) -> PtPipeResult {
     let is_created: bool = match pt_jstr(&response.value, pt_s("type")) {
@@ -6841,12 +6780,12 @@ fn pt_create_pipe(host: &PtHost, reg: &PtPersistentRegistry,
         },
         Some(_) => { }
     };
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_create_pipe_fields_a(&fields, input);
+    pt_create_pipe_fields_b(&fields, input);
+    pt_create_pipe_fields_c(&fields, input);
     let response: PtJsonResult = pt_create_pipe_request(
-        pt_create_pipe_fields_c(
-            pt_create_pipe_fields_b(
-                pt_create_pipe_fields_a(Vec::new(), input), input),
-            input),
-        host, reg, input);
+        &fields, host, reg, input);
     if !response.ok { return pt_pipe_error(&response.exn); };
     return pt_create_pipe_finish(&response);
 }
@@ -6906,8 +6845,8 @@ fn pt_wait_pipe_exchange(host: &PtHost, conn_id: i64,
 }
 fn pt_wait_pipe_encode(token: Str, pipe_id: i64) -> PtStrResult {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("op", pt_s("wait")));
-    fields.push(pt_jnum_field("id", pipe_id));
+    pt_push_jsontfield(&fields, pt_jstr_field("op", pt_s("wait")));
+    pt_push_jsontfield(&fields, pt_jnum_field("id", pipe_id));
     return pt_encode_envelope(token, JsonT::JObject(fields));
 }
 fn pt_wait_pipe_conn_timeout(host: &PtHost, conn_id: i64) {
@@ -7086,14 +7025,12 @@ fn pt_signal_pipe_local(host: &PtHost, reg: &PtPersistentRegistry,
     };
     return pt_pipe_ok();
 }
-fn pt_signal_pipe_fields_a(fields: Vec<JsonTField>, pipe_id: i64) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("op", pt_s("signal")));
-    fields.push(pt_jnum_field("id", pipe_id));
-    return fields;
+fn pt_signal_pipe_fields_a(fields: &Vec<JsonTField>, pipe_id: i64) {
+    pt_push_jsontfield(&fields, pt_jstr_field("op", pt_s("signal")));
+    pt_push_jsontfield(&fields, pt_jnum_field("id", pipe_id));
 }
-fn pt_signal_pipe_fields_b(fields: Vec<JsonTField>, signal: Str) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("signal", signal));
-    return fields;
+fn pt_signal_pipe_fields_b(fields: &Vec<JsonTField>, signal: Str) {
+    pt_push_jsontfield(&fields, pt_jstr_field("signal", signal));
 }
 fn pt_signal_pipe(host: &PtHost, reg: &PtPersistentRegistry,
     pipe_id: i64, signal: Str) -> PtPipeResult {
@@ -7103,8 +7040,9 @@ fn pt_signal_pipe(host: &PtHost, reg: &PtPersistentRegistry,
         },
         Some(_) => { }
     };
-    let fields: Vec<JsonTField> = pt_signal_pipe_fields_b(
-        pt_signal_pipe_fields_a(Vec::new(), pipe_id), signal);
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_signal_pipe_fields_a(&fields, pipe_id);
+    pt_signal_pipe_fields_b(&fields, signal);
     return pt_pipe_command(host, reg, JsonT::JObject(fields));
 }
 fn pt_set_pipe_metadata_local(reg: &PtPersistentRegistry, pipe_id: i64,
@@ -7118,15 +7056,13 @@ fn pt_set_pipe_metadata_local(reg: &PtPersistentRegistry, pipe_id: i64,
     reg.pipes[idx] = pipe;
     return pt_pipe_ok();
 }
-fn pt_set_pipe_metadata_fields_a(fields: Vec<JsonTField>, pipe_id: i64) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("op", pt_s("set_metadata")));
-    fields.push(pt_jnum_field("id", pipe_id));
-    return fields;
+fn pt_set_pipe_metadata_fields_a(fields: &Vec<JsonTField>, pipe_id: i64) {
+    pt_push_jsontfield(&fields, pt_jstr_field("op", pt_s("set_metadata")));
+    pt_push_jsontfield(&fields, pt_jnum_field("id", pipe_id));
 }
-fn pt_set_pipe_metadata_fields_b(fields: Vec<JsonTField>,
-    metadata: JsonT) -> Vec<JsonTField> {
-    fields.push(pt_jfield("metadata", metadata));
-    return fields;
+fn pt_set_pipe_metadata_fields_b(fields: &Vec<JsonTField>,
+    metadata: JsonT) {
+    pt_push_jsontfield(&fields, pt_jfield("metadata", metadata));
 }
 fn pt_set_pipe_metadata(host: &PtHost, reg: &PtPersistentRegistry,
     pipe_id: i64, metadata: JsonT) -> PtPipeResult {
@@ -7136,8 +7072,9 @@ fn pt_set_pipe_metadata(host: &PtHost, reg: &PtPersistentRegistry,
         },
         Some(_) => { }
     };
-    let fields: Vec<JsonTField> = pt_set_pipe_metadata_fields_b(
-        pt_set_pipe_metadata_fields_a(Vec::new(), pipe_id), metadata);
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_set_pipe_metadata_fields_a(&fields, pipe_id);
+    pt_set_pipe_metadata_fields_b(&fields, metadata);
     return pt_pipe_command(host, reg, JsonT::JObject(fields));
 }
 fn pt_terminate_pipe_kill(host: &PtHost, pipe: &PtPipeProcess) {
@@ -7158,7 +7095,7 @@ fn pt_terminate_pipe_kept(reg: &PtPersistentRegistry, pipe_id: i64)
     let i: i64 = 0;
     while i < len(reg.pipes) {
         if reg.pipes[i].pipe_id != pipe_id {
-            kept.push(reg.pipes[i]);
+            pt_push_ptpipeprocess(&kept, reg.pipes[i]);
         };
         i = i + 1;
     }
@@ -7184,8 +7121,8 @@ fn pt_terminate_pipe(host: &PtHost, reg: &PtPersistentRegistry,
         Some(_) => { }
     };
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("op", pt_s("terminate")));
-    fields.push(pt_jnum_field("id", pipe_id));
+    pt_push_jsontfield(&fields, pt_jstr_field("op", pt_s("terminate")));
+    pt_push_jsontfield(&fields, pt_jnum_field("id", pipe_id));
     return pt_pipe_command(host, reg, JsonT::JObject(fields));
 }
 struct PtPipeListResult {
@@ -7201,7 +7138,7 @@ fn pt_list_pipes_local(host: &PtHost, reg: &PtPersistentRegistry)
     while i < len(reg.pipes) {
         let pipe: PtPipeProcess = reg.pipes[i];
         let process_json: JsonT = pt_process_json_of_pipe(&pipe);
-        out.push(pt_pipe_info_of_process(&process_json));
+        pt_push_jsont(&out, pt_pipe_info_of_process(&process_json));
         i = i + 1;
     }
     return PtPipeListResult {
@@ -7213,18 +7150,16 @@ fn pt_list_pipes_local(host: &PtHost, reg: &PtPersistentRegistry)
 fn pt_list_pipes_request(host: &PtHost, reg: &PtPersistentRegistry)
     -> PtOptJsonResult {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("op", pt_s("list")));
-    fields.push(pt_jstr_field("mode", pt_s("pipe")));
+    pt_push_jsontfield(&fields, pt_jstr_field("op", pt_s("list")));
+    pt_push_jsontfield(&fields, pt_jstr_field("mode", pt_s("pipe")));
     return pt_request_if_running(host, reg, JsonT::JObject(fields));
 }
-fn pt_list_pipes_collect(out: Vec<JsonT>, items: &Vec<JsonT>)
-    -> Vec<JsonT> {
+fn pt_list_pipes_collect(out: &Vec<JsonT>, items: &Vec<JsonT>) {
     let i: i64 = 0;
     while i < len(items) {
-        out.push(pt_pipe_info_of_process(&items[i]));
+        pt_push_jsont(&out, pt_pipe_info_of_process(&items[i]));
         i = i + 1;
     }
-    return out;
 }
 fn pt_list_pipes_finish(resp: JsonT) -> PtPipeListResult {
     let processes: Option<JsonT> = json_find(pt_s("processes"), &resp);
@@ -7246,7 +7181,8 @@ fn pt_list_pipes_finish(resp: JsonT) -> PtPipeListResult {
         };
     };
     let items: Vec<JsonT> = pt_opt_array_items(processes);
-    let out: Vec<JsonT> = pt_list_pipes_collect(Vec::new(), &items);
+    let out: Vec<JsonT> = Vec::new();
+    pt_list_pipes_collect(&out, &items);
     return PtPipeListResult {
         kind: 0,
         infos: out,
@@ -7337,13 +7273,13 @@ fn pt_daemon_reply(host: &PtHost, conn_id: i64, json: JsonT) {
 }
 fn pt_daemon_error_reply(message: Str) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("type", pt_s("error")));
-    fields.push(pt_jstr_field("message", message));
+    pt_push_jsontfield(&fields, pt_jstr_field("type", pt_s("error")));
+    pt_push_jsontfield(&fields, pt_jstr_field("message", message));
     return JsonT::JObject(fields);
 }
 fn pt_daemon_ok() -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("type", pt_s("ok")));
+    pt_push_jsontfield(&fields, pt_jstr_field("type", pt_s("ok")));
     return JsonT::JObject(fields);
 }
 fn pt_env_of_json(json: Option<JsonT>) -> Vec<PtPair> {
@@ -7353,7 +7289,7 @@ fn pt_env_of_json(json: Option<JsonT>) -> Vec<PtPair> {
     while i < len(fields) {
         match fields[i].value {
             JsonT::JString(v) => {
-                out.push(PtPair { key: fields[i].key, value: v });
+                pt_push_ptpair(&out, PtPair { key: fields[i].key, value: v });
             },
             _ => { }
         };
@@ -7367,7 +7303,7 @@ fn pt_strings_of_json(json: Option<JsonT>) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(items) {
         match items[i] {
-            JsonT::JString(s) => { out.push(s); },
+            JsonT::JString(s) => { pt_push_str(&out, s); },
             _ => { }
         };
         i = i + 1;
@@ -7377,15 +7313,15 @@ fn pt_strings_of_json(json: Option<JsonT>) -> Vec<Str> {
 // subscribe send_event (pty.ml:3683-3751)
 fn pt_daemon_send_event_data(host: &PtHost, conn_id: i64, event: &PtEvent) {
     let frame: Vec<u8> = Vec::new();
-    frame.push(0 as u8);
+    pt_push_u8(&frame, 0 as u8);
     let i: i64 = 0;
     while i < 8 {
-        frame.push(((event.start >> (56 - 8 * i)) & 255) as u8);
+        pt_push_u8(&frame, ((event.start >> (56 - 8 * i)) & 255) as u8);
         i = i + 1;
     }
     let j: i64 = 0;
     while j < 8 {
-        frame.push(((event.end_ >> (56 - 8 * j)) & 255) as u8);
+        pt_push_u8(&frame, ((event.end_ >> (56 - 8 * j)) & 255) as u8);
         j = j + 1;
     }
     let payload: Str = pt_cat(str_from_vec(frame), event.data);
@@ -7394,71 +7330,62 @@ fn pt_daemon_send_event_data(host: &PtHost, conn_id: i64, event: &PtEvent) {
         pt_write_all(host, conn_id, encoded.value);
     };
 }
-fn pt_daemon_send_event_resized_a(fields: Vec<JsonTField>, event: &PtEvent) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("type", pt_s("resized")));
-    fields.push(pt_jnum_field("cols", event.cols));
-    return fields;
+fn pt_daemon_send_event_resized_a(fields: &Vec<JsonTField>, event: &PtEvent) {
+    pt_push_jsontfield(&fields, pt_jstr_field("type", pt_s("resized")));
+    pt_push_jsontfield(&fields, pt_jnum_field("cols", event.cols));
 }
-fn pt_daemon_send_event_resized_b(fields: Vec<JsonTField>, event: &PtEvent) -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("rows", event.rows));
-    fields.push(pt_jnum_field("generation", event.generation));
-    return fields;
+fn pt_daemon_send_event_resized_b(fields: &Vec<JsonTField>, event: &PtEvent) {
+    pt_push_jsontfield(&fields, pt_jnum_field("rows", event.rows));
+    pt_push_jsontfield(&fields, pt_jnum_field("generation", event.generation));
 }
-fn pt_daemon_send_event_resized_c(fields: Vec<JsonTField>, event: &PtEvent) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("checkpoint_base64",
+fn pt_daemon_send_event_resized_c(fields: &Vec<JsonTField>, event: &PtEvent) {
+    pt_push_jsontfield(&fields, pt_jstr_field("checkpoint_base64",
         pt_base64_encode(event.checkpoint)));
-    return fields;
 }
-fn pt_daemon_send_event_exited_a(fields: Vec<JsonTField>, event: &PtEvent) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("type", pt_s("exited")));
+fn pt_daemon_send_event_exited_a(fields: &Vec<JsonTField>, event: &PtEvent) {
+    pt_push_jsontfield(&fields, pt_jstr_field("type", pt_s("exited")));
     match event.exit_code {
         Some(code) => {
-            fields.push(pt_jnum_field("exit_code", code));
+            pt_push_jsontfield(&fields, pt_jnum_field("exit_code", code));
         },
         None => {
-            fields.push(pt_jfield("exit_code", JsonT::JNull));
+            pt_push_jsontfield(&fields, pt_jfield("exit_code", JsonT::JNull));
         }
     };
-    return fields;
 }
-fn pt_daemon_send_event_exited_b(fields: Vec<JsonTField>, host: &PtHost, event: &PtEvent) -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("final_offset", event.final_offset));
-    fields.push(pt_jnum_field("exited_at", pt_now_ms(host)));
-    return fields;
+fn pt_daemon_send_event_exited_b(fields: &Vec<JsonTField>, host: &PtHost, event: &PtEvent) {
+    pt_push_jsontfield(&fields, pt_jnum_field("final_offset", event.final_offset));
+    pt_push_jsontfield(&fields, pt_jnum_field("exited_at", pt_now_ms(host)));
 }
-fn pt_daemon_send_event_controller_a(fields: Vec<JsonTField>, event: &PtEvent) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("type", pt_s("controller_changed")));
+fn pt_daemon_send_event_controller_a(fields: &Vec<JsonTField>, event: &PtEvent) {
+    pt_push_jsontfield(&fields, pt_jstr_field("type", pt_s("controller_changed")));
     match event.attachment_id {
         Some(a) => {
-            fields.push(pt_jstr_field("attachment_id", a));
+            pt_push_jsontfield(&fields, pt_jstr_field("attachment_id", a));
         },
         None => {
-            fields.push(pt_jfield("attachment_id", JsonT::JNull));
+            pt_push_jsontfield(&fields, pt_jfield("attachment_id", JsonT::JNull));
         }
     };
-    return fields;
 }
-fn pt_daemon_send_event_controller_b(fields: Vec<JsonTField>, event: &PtEvent) -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("generation", event.generation));
-    return fields;
+fn pt_daemon_send_event_controller_b(fields: &Vec<JsonTField>, event: &PtEvent) {
+    pt_push_jsontfield(&fields, pt_jnum_field("generation", event.generation));
 }
-fn pt_daemon_send_event_title(fields: Vec<JsonTField>, event: &PtEvent) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("type", pt_s("title_changed")));
-    fields.push(pt_jstr_field("title", event.title));
-    return fields;
+fn pt_daemon_send_event_title(fields: &Vec<JsonTField>, event: &PtEvent) {
+    pt_push_jsontfield(&fields, pt_jstr_field("type", pt_s("title_changed")));
+    pt_push_jsontfield(&fields, pt_jstr_field("title", event.title));
 }
-fn pt_daemon_send_event_foreground(fields: Vec<JsonTField>, event: &PtEvent) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("type",
+fn pt_daemon_send_event_foreground(fields: &Vec<JsonTField>, event: &PtEvent) {
+    pt_push_jsontfield(&fields, pt_jstr_field("type",
         pt_s("foreground_process_changed")));
     match event.foreground {
         Some(name) => {
-            fields.push(pt_jstr_field("process", name));
+            pt_push_jsontfield(&fields, pt_jstr_field("process", name));
         },
         None => {
-            fields.push(pt_jfield("process", JsonT::JNull));
+            pt_push_jsontfield(&fields, pt_jfield("process", JsonT::JNull));
         }
     };
-    return fields;
 }
 fn pt_daemon_send_event(host: &PtHost, conn_id: i64, event: &PtEvent) {
     if event.kind == 0 {
@@ -7467,20 +7394,24 @@ fn pt_daemon_send_event(host: &PtHost, conn_id: i64, event: &PtEvent) {
     };
     let fields: Vec<JsonTField> = Vec::new();
     if event.kind == 1 {
-        fields = pt_daemon_send_event_resized_c(
-            pt_daemon_send_event_resized_b(
-                pt_daemon_send_event_resized_a(fields, event), event),
-            event);
+        fields = fields;
+        pt_daemon_send_event_resized_a(&fields, event);
+        pt_daemon_send_event_resized_b(&fields, event);
+        pt_daemon_send_event_resized_c(&fields, event);
     } else if event.kind == 2 {
-        fields = pt_daemon_send_event_exited_b(
-            pt_daemon_send_event_exited_a(fields, event), host, event);
+        fields = fields;
+        pt_daemon_send_event_exited_a(&fields, event);
+        pt_daemon_send_event_exited_b(&fields, host, event);
     } else if event.kind == 3 {
-        fields = pt_daemon_send_event_controller_b(
-            pt_daemon_send_event_controller_a(fields, event), event);
+        fields = fields;
+        pt_daemon_send_event_controller_a(&fields, event);
+        pt_daemon_send_event_controller_b(&fields, event);
     } else if event.kind == 4 {
-        fields = pt_daemon_send_event_title(fields, event);
+        fields = fields;
+        pt_daemon_send_event_title(&fields, event);
     } else {
-        fields = pt_daemon_send_event_foreground(fields, event);
+        fields = fields;
+        pt_daemon_send_event_foreground(&fields, event);
     };
     pt_daemon_reply(host, conn_id, JsonT::JObject(fields));
 }
@@ -7499,30 +7430,28 @@ fn pt_daemon_not_found(numeric_id: i64) -> JsonT {
     return pt_daemon_error_reply(pt_cat3(pt_s("terminal "),
         pt_i64_str(numeric_id), pt_s(" not found")));
 }
-fn pt_daemon_handle_list_terminals(processes: Vec<JsonT>, host: &PtHost,
-    state: &PtDaemonState) -> Vec<JsonT> {
+fn pt_daemon_handle_list_terminals(processes: &Vec<JsonT>, host: &PtHost,
+    state: &PtDaemonState) {
     let i: i64 = 0;
     while i < len(state.registry.terminals) {
         let terminal: PtTerminal = state.registry.terminals[i];
-        processes.push(pt_process_json_of_terminal(host, &terminal));
+        pt_push_jsont(&processes, pt_process_json_of_terminal(host, &terminal));
         i = i + 1;
     }
-    return processes;
 }
-fn pt_daemon_handle_list_pipes(processes: Vec<JsonT>,
-    state: &PtDaemonState) -> Vec<JsonT> {
+fn pt_daemon_handle_list_pipes(processes: &Vec<JsonT>,
+    state: &PtDaemonState) {
     let i: i64 = 0;
     while i < len(state.registry.pipes) {
         let pipe: PtPipeProcess = state.registry.pipes[i];
-        processes.push(pt_process_json_of_pipe(&pipe));
+        pt_push_jsont(&processes, pt_process_json_of_pipe(&pipe));
         i = i + 1;
     }
-    return processes;
 }
-fn pt_daemon_handle_list_reply(processes: Vec<JsonT>) -> JsonT {
+fn pt_daemon_handle_list_reply(processes: &Vec<JsonT>) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("type", pt_s("processes")));
-    fields.push(pt_jfield("processes", JsonT::JArray(processes)));
+    pt_push_jsontfield(&fields, pt_jstr_field("type", pt_s("processes")));
+    pt_push_jsontfield(&fields, pt_jfield("processes", JsonT::JArray(json_t_clone_items(processes))));
     return JsonT::JObject(fields);
 }
 fn pt_daemon_handle_list(host: &PtHost, state: &PtDaemonState,
@@ -7532,27 +7461,27 @@ fn pt_daemon_handle_list(host: &PtHost, state: &PtDaemonState,
     let mode: Str = pt_opt_str_or(pt_jstr(request, pt_s("mode")), pt_s(""));
     let processes: Vec<JsonT> = Vec::new();
     if pt_eq(mode, pt_s("pty")) {
-        processes = pt_daemon_handle_list_terminals(processes, host, state);
+        pt_daemon_handle_list_terminals(&processes, host, state);
     };
     if pt_eq(mode, pt_s("pipe")) {
-        processes = pt_daemon_handle_list_pipes(processes, state);
+        pt_daemon_handle_list_pipes(&processes, state);
     };
-    return pt_daemon_handle_list_reply(processes);
+    return pt_daemon_handle_list_reply(&processes);
 }
 fn pt_daemon_handle_get_terminal(host: &PtHost, state: &PtDaemonState,
     tidx: i64) -> JsonT {
     let terminal: PtTerminal = state.registry.terminals[tidx];
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("type", pt_s("process")));
-    fields.push(pt_jfield("process",
+    pt_push_jsontfield(&fields, pt_jstr_field("type", pt_s("process")));
+    pt_push_jsontfield(&fields, pt_jfield("process",
         pt_process_json_of_terminal(host, &terminal)));
     return JsonT::JObject(fields);
 }
 fn pt_daemon_handle_get_pipe(state: &PtDaemonState, pidx: i64) -> JsonT {
     let pipe: PtPipeProcess = state.registry.pipes[pidx];
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("type", pt_s("process")));
-    fields.push(pt_jfield("process", pt_process_json_of_pipe(&pipe)));
+    pt_push_jsontfield(&fields, pt_jstr_field("type", pt_s("process")));
+    pt_push_jsontfield(&fields, pt_jfield("process", pt_process_json_of_pipe(&pipe)));
     return JsonT::JObject(fields);
 }
 fn pt_daemon_handle_get(host: &PtHost, state: &PtDaemonState,
@@ -7593,8 +7522,8 @@ fn pt_daemon_handle_create_pty(host: &PtHost, state: &PtDaemonState,
     if tidx < 0 { return pt_daemon_not_found(numeric_id); };
     let terminal: PtTerminal = state.registry.terminals[tidx];
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("type", pt_s("created")));
-    fields.push(pt_jfield("process",
+    pt_push_jsontfield(&fields, pt_jstr_field("type", pt_s("created")));
+    pt_push_jsontfield(&fields, pt_jfield("process",
         pt_process_json_of_terminal(host, &terminal)));
     return JsonT::JObject(fields);
 }
@@ -7627,8 +7556,8 @@ fn pt_daemon_handle_create_pipe(host: &PtHost, state: &PtDaemonState,
     let pidx: i64 = pt_find_pipe(&state.registry, created.pipe_id);
     let pipe: PtPipeProcess = state.registry.pipes[pidx];
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(pt_jstr_field("type", pt_s("created")));
-    fields.push(pt_jfield("process", pt_process_json_of_pipe(&pipe)));
+    pt_push_jsontfield(&fields, pt_jstr_field("type", pt_s("created")));
+    pt_push_jsontfield(&fields, pt_jfield("process", pt_process_json_of_pipe(&pipe)));
     return JsonT::JObject(fields);
 }
 fn pt_daemon_handle_terminal_command(host: &PtHost,
@@ -7678,28 +7607,23 @@ fn pt_daemon_handle_rename(host: &PtHost, state: &PtDaemonState,
         state.registry.terminals[tidx].id, title);
     return pt_daemon_ok();
 }
-fn pt_daemon_handle_snapshot_a(fields: Vec<JsonTField>, host: &PtHost,
-    terminal: &PtTerminal) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("type", pt_s("snapshot")));
-    fields.push(pt_jfield("process",
+fn pt_daemon_handle_snapshot_a(fields: &Vec<JsonTField>, host: &PtHost,
+    terminal: &PtTerminal) {
+    pt_push_jsontfield(&fields, pt_jstr_field("type", pt_s("snapshot")));
+    pt_push_jsontfield(&fields, pt_jfield("process",
         pt_process_json_of_terminal(host, terminal)));
-    return fields;
 }
-fn pt_daemon_handle_snapshot_b(fields: Vec<JsonTField>, snap: &JsonT)
-    -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("text",
+fn pt_daemon_handle_snapshot_b(fields: &Vec<JsonTField>, snap: &JsonT) {
+    pt_push_jsontfield(&fields, pt_jstr_field("text",
         pt_opt_str_or(pt_jstr(snap, pt_s("text")), pt_s(""))));
-    fields.push(pt_jstr_field("checkpoint_base64",
+    pt_push_jsontfield(&fields, pt_jstr_field("checkpoint_base64",
         pt_opt_str_or(pt_jstr(snap, pt_s("checkpoint")), pt_s(""))));
-    return fields;
 }
-fn pt_daemon_handle_snapshot_c(fields: Vec<JsonTField>, cursor: &JsonT)
-    -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("cursor_x",
+fn pt_daemon_handle_snapshot_c(fields: &Vec<JsonTField>, cursor: &JsonT) {
+    pt_push_jsontfield(&fields, pt_jnum_field("cursor_x",
         pt_opt_int_or(pt_jint(cursor, pt_s("x")), 0)));
-    fields.push(pt_jnum_field("cursor_y",
+    pt_push_jsontfield(&fields, pt_jnum_field("cursor_y",
         pt_opt_int_or(pt_jint(cursor, pt_s("y")), 0)));
-    return fields;
 }
 fn pt_daemon_handle_snapshot(host: &PtHost, state: &PtDaemonState,
     numeric_id: i64) -> JsonT {
@@ -7716,32 +7640,28 @@ fn pt_daemon_handle_snapshot(host: &PtHost, state: &PtDaemonState,
     let terminal: PtTerminal = state.registry.terminals[tidx2];
     let cursor: JsonT = pt_opt_json_or(json_find(pt_s("cursor"), &snap),
         JsonT::JNull);
-    let fields: Vec<JsonTField> = pt_daemon_handle_snapshot_c(
-        pt_daemon_handle_snapshot_b(
-            pt_daemon_handle_snapshot_a(Vec::new(), host, &terminal),
-            &snap),
-        &cursor);
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_daemon_handle_snapshot_a(&fields, host, &terminal);
+    pt_daemon_handle_snapshot_b(&fields, &snap);
+    pt_daemon_handle_snapshot_c(&fields, &cursor);
     return JsonT::JObject(fields);
 }
-fn pt_daemon_handle_read_rows_a(fields: Vec<JsonTField>, host: &PtHost,
-    terminal: &PtTerminal) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("type", pt_s("rows")));
-    fields.push(pt_jfield("process",
+fn pt_daemon_handle_read_rows_a(fields: &Vec<JsonTField>, host: &PtHost,
+    terminal: &PtTerminal) {
+    pt_push_jsontfield(&fields, pt_jstr_field("type", pt_s("rows")));
+    pt_push_jsontfield(&fields, pt_jfield("process",
         pt_process_json_of_terminal(host, terminal)));
-    return fields;
 }
-fn pt_daemon_handle_read_rows_b(fields: Vec<JsonTField>,
-    terminal: &PtTerminal, lines: &Vec<Str>) -> Vec<JsonTField> {
-    fields.push(pt_jfield("lines", pt_str_array(lines)));
-    fields.push(pt_jnum_field("cursor_x", pt_len(terminal.current_line)));
-    return fields;
+fn pt_daemon_handle_read_rows_b(fields: &Vec<JsonTField>,
+    terminal: &PtTerminal, lines: &Vec<Str>) {
+    pt_push_jsontfield(&fields, pt_jfield("lines", pt_str_array(lines)));
+    pt_push_jsontfield(&fields, pt_jnum_field("cursor_x", pt_len(terminal.current_line)));
 }
-fn pt_daemon_handle_read_rows_c(fields: Vec<JsonTField>,
-    terminal: &PtTerminal) -> Vec<JsonTField> {
+fn pt_daemon_handle_read_rows_c(fields: &Vec<JsonTField>,
+    terminal: &PtTerminal) {
     let y: i64 = len(terminal.lines);
     if y > terminal.rows - 1 { y = terminal.rows - 1; };
-    fields.push(pt_jnum_field("cursor_y", y));
-    return fields;
+    pt_push_jsontfield(&fields, pt_jnum_field("cursor_y", y));
 }
 fn pt_daemon_handle_read_rows(host: &PtHost, state: &PtDaemonState,
     numeric_id: i64, request: &JsonT) -> JsonT {
@@ -7753,11 +7673,10 @@ fn pt_daemon_handle_read_rows(host: &PtHost, state: &PtDaemonState,
     let count: i64 = pt_opt_int_or(pt_jint(request, pt_s("rows")),
         terminal.rows);
     let lines: Vec<Str> = pt_screen_lines(&terminal, count);
-    let fields: Vec<JsonTField> = pt_daemon_handle_read_rows_c(
-        pt_daemon_handle_read_rows_b(
-            pt_daemon_handle_read_rows_a(Vec::new(), host, &terminal),
-            &terminal, &lines),
-        &terminal);
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_daemon_handle_read_rows_a(&fields, host, &terminal);
+    pt_daemon_handle_read_rows_b(&fields, &terminal, &lines);
+    pt_daemon_handle_read_rows_c(&fields, &terminal);
     return JsonT::JObject(fields);
 }
 fn pt_daemon_handle_terminate_waiters(state: &PtDaemonState,
@@ -7767,9 +7686,9 @@ fn pt_daemon_handle_terminate_waiters(state: &PtDaemonState,
     let j: i64 = 0;
     while j < len(state.waiters) {
         if state.waiters[j].pipe_id == numeric_id {
-            waiters.push(state.waiters[j]);
+            pt_push_ptwaiter(&waiters, state.waiters[j]);
         } else {
-            rest.push(state.waiters[j]);
+            pt_push_ptwaiter(&rest, state.waiters[j]);
         };
         j = j + 1;
     }
@@ -7875,10 +7794,10 @@ fn pt_daemon_handle_wait(host: &PtHost, state: &PtDaemonState,
         };
     };
     let waiters: Vec<PtWaiter> = Vec::new();
-    waiters.push(PtWaiter { pipe_id: numeric_id, conn_id: conn_id });
+    pt_push_ptwaiter(&waiters, PtWaiter { pipe_id: numeric_id, conn_id: conn_id });
     let i: i64 = 0;
     while i < len(state.waiters) {
-        waiters.push(state.waiters[i]);
+        pt_push_ptwaiter(&waiters, state.waiters[i]);
         i = i + 1;
     }
     state.waiters = waiters;
@@ -7911,36 +7830,31 @@ fn pt_daemon_handle_keep_open_result() -> PtDaemonHandleResult {
         keep_open: true,
     };
 }
-fn pt_daemon_handle_subscribe_a(fields: Vec<JsonTField>, host: &PtHost,
-    terminal: &PtTerminal) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("type", pt_s("attached")));
-    fields.push(pt_jfield("process",
+fn pt_daemon_handle_subscribe_a(fields: &Vec<JsonTField>, host: &PtHost,
+    terminal: &PtTerminal) {
+    pt_push_jsontfield(&fields, pt_jstr_field("type", pt_s("attached")));
+    pt_push_jsontfield(&fields, pt_jfield("process",
         pt_process_json_of_terminal(host, terminal)));
-    return fields;
 }
-fn pt_daemon_handle_subscribe_b(fields: Vec<JsonTField>,
-    att: &PtPersistentAttachment) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("role", pt_role_string(att.role)));
-    fields.push(pt_jnum_field("generation", att.generation));
-    return fields;
+fn pt_daemon_handle_subscribe_b(fields: &Vec<JsonTField>,
+    att: &PtPersistentAttachment) {
+    pt_push_jsontfield(&fields, pt_jstr_field("role", pt_role_string(att.role)));
+    pt_push_jsontfield(&fields, pt_jnum_field("generation", att.generation));
 }
-fn pt_daemon_handle_subscribe_c(fields: Vec<JsonTField>,
-    att: &PtPersistentAttachment) -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("requested_offset", att.replay_requested));
-    fields.push(pt_jnum_field("available_offset", att.replay_available));
-    return fields;
+fn pt_daemon_handle_subscribe_c(fields: &Vec<JsonTField>,
+    att: &PtPersistentAttachment) {
+    pt_push_jsontfield(&fields, pt_jnum_field("requested_offset", att.replay_requested));
+    pt_push_jsontfield(&fields, pt_jnum_field("available_offset", att.replay_available));
 }
-fn pt_daemon_handle_subscribe_d(fields: Vec<JsonTField>,
-    att: &PtPersistentAttachment) -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("end_offset", att.replay_end));
-    fields.push(pt_jfield("truncated", JsonT::JBool(att.replay_truncated)));
-    return fields;
+fn pt_daemon_handle_subscribe_d(fields: &Vec<JsonTField>,
+    att: &PtPersistentAttachment) {
+    pt_push_jsontfield(&fields, pt_jnum_field("end_offset", att.replay_end));
+    pt_push_jsontfield(&fields, pt_jfield("truncated", JsonT::JBool(att.replay_truncated)));
 }
-fn pt_daemon_handle_subscribe_e(fields: Vec<JsonTField>,
-    att: &PtPersistentAttachment) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("replay_base64",
+fn pt_daemon_handle_subscribe_e(fields: &Vec<JsonTField>,
+    att: &PtPersistentAttachment) {
+    pt_push_jsontfield(&fields, pt_jstr_field("replay_base64",
         pt_base64_encode(att.replay_data)));
-    return fields;
 }
 fn pt_daemon_handle_subscribe(host: &PtHost, state: &PtDaemonState,
     conn_id: i64, numeric_id: i64, request: &JsonT)
@@ -7969,18 +7883,15 @@ fn pt_daemon_handle_subscribe(host: &PtHost, state: &PtDaemonState,
     let att: PtPersistentAttachment = attached.attachment;
     let tidx2: i64 = pt_daemon_terminal_index(state, numeric_id);
     let terminal: PtTerminal = state.registry.terminals[tidx2];
-    let fields: Vec<JsonTField> = pt_daemon_handle_subscribe_e(
-        pt_daemon_handle_subscribe_d(
-            pt_daemon_handle_subscribe_c(
-                pt_daemon_handle_subscribe_b(
-                    pt_daemon_handle_subscribe_a(Vec::new(), host, &terminal),
-                    &att),
-                &att),
-            &att),
-        &att);
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_daemon_handle_subscribe_a(&fields, host, &terminal);
+    pt_daemon_handle_subscribe_b(&fields, &att);
+    pt_daemon_handle_subscribe_c(&fields, &att);
+    pt_daemon_handle_subscribe_d(&fields, &att);
+    pt_daemon_handle_subscribe_e(&fields, &att);
     pt_daemon_reply(host, conn_id, JsonT::JObject(fields));
     pt_subscriber_activate(host, &state.registry, terminal_id, att.sub_id);
-    host.thread_log.push(pt_cat3(pt_s("drain:"), terminal_id,
+    pt_push_str(&host.thread_log, pt_cat3(pt_s("drain:"), terminal_id,
         pt_cat(pt_s(":"), pt_i64_str(conn_id))));
     return pt_daemon_handle_keep_open_result();
 }
@@ -8023,24 +7934,22 @@ fn pt_daemon_handle_reply_result(reply: JsonT) -> PtDaemonHandleResult {
         keep_open: false,
     };
 }
-fn pt_daemon_handle_ping_a(fields: Vec<JsonTField>, state: &PtDaemonState) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("type", pt_s("pong")));
-    fields.push(pt_jstr_field("instance_id", state.instance_id));
-    return fields;
+fn pt_daemon_handle_ping_a(fields: &Vec<JsonTField>, state: &PtDaemonState) {
+    pt_push_jsontfield(&fields, pt_jstr_field("type", pt_s("pong")));
+    pt_push_jsontfield(&fields, pt_jstr_field("instance_id", state.instance_id));
 }
-fn pt_daemon_handle_ping_b(fields: Vec<JsonTField>, host: &PtHost) -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("pid", host.self_pid));
-    fields.push(pt_jnum_field("protocol", pt_protocol_version()));
-    return fields;
+fn pt_daemon_handle_ping_b(fields: &Vec<JsonTField>, host: &PtHost) {
+    pt_push_jsontfield(&fields, pt_jnum_field("pid", host.self_pid));
+    pt_push_jsontfield(&fields, pt_jnum_field("protocol", pt_protocol_version()));
 }
-fn pt_daemon_handle_ping_c(fields: Vec<JsonTField>) -> Vec<JsonTField> {
-    fields.push(pt_jfield("features", JsonT::JArray(Vec::new())));
-    return fields;
+fn pt_daemon_handle_ping_c(fields: &Vec<JsonTField>) {
+    pt_push_jsontfield(&fields, pt_jfield("features", JsonT::JArray(Vec::new())));
 }
 fn pt_daemon_handle_ping(host: &PtHost, state: &PtDaemonState) -> JsonT {
-    let fields: Vec<JsonTField> = pt_daemon_handle_ping_c(
-        pt_daemon_handle_ping_b(
-            pt_daemon_handle_ping_a(Vec::new(), state), host));
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_daemon_handle_ping_a(&fields, state);
+    pt_daemon_handle_ping_b(&fields, host);
+    pt_daemon_handle_ping_c(&fields);
     return JsonT::JObject(fields);
 }
 fn pt_daemon_handle_inner_a(host: &PtHost, state: &PtDaemonState,
@@ -8090,14 +7999,12 @@ fn pt_daemon_handle_inner_b(host: &PtHost, state: &PtDaemonState,
     };
     return pt_daemon_handle_reply_result(reply);
 }
-fn pt_daemon_handle_handoff_a(fields: Vec<JsonTField>, ticket: Str) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("type", pt_s("handoff")));
-    fields.push(pt_jstr_field("ticket", ticket));
-    return fields;
+fn pt_daemon_handle_handoff_a(fields: &Vec<JsonTField>, ticket: Str) {
+    pt_push_jsontfield(&fields, pt_jstr_field("type", pt_s("handoff")));
+    pt_push_jsontfield(&fields, pt_jstr_field("ticket", ticket));
 }
-fn pt_daemon_handle_handoff_b(fields: Vec<JsonTField>, expires_at: i64) -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("expires_at", expires_at));
-    return fields;
+fn pt_daemon_handle_handoff_b(fields: &Vec<JsonTField>, expires_at: i64) {
+    pt_push_jsontfield(&fields, pt_jnum_field("expires_at", expires_at));
 }
 fn pt_daemon_handle_prepare_handoff(host: &PtHost, state: &PtDaemonState,
     conn_id: i64) -> JsonT {
@@ -8109,8 +8016,9 @@ fn pt_daemon_handle_prepare_handoff(host: &PtHost, state: &PtDaemonState,
     state.ticket_set = true;
     state.ticket = ticket;
     state.ticket_expires = expires_at;
-    let fields: Vec<JsonTField> = pt_daemon_handle_handoff_b(
-        pt_daemon_handle_handoff_a(Vec::new(), ticket), expires_at);
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_daemon_handle_handoff_a(&fields, ticket);
+    pt_daemon_handle_handoff_b(&fields, expires_at);
     return JsonT::JObject(fields);
 }
 fn pt_daemon_handle_inner_c(host: &PtHost, state: &PtDaemonState,
@@ -8132,7 +8040,7 @@ fn pt_daemon_handle_inner_c(host: &PtHost, state: &PtDaemonState,
         reply = pt_daemon_handle_prepare_handoff(host, state, conn_id);
     } else if pt_eq(op, pt_s("shutdown")) {
         pt_daemon_reply(host, conn_id, pt_daemon_ok());
-        host.thread_log.push(pt_s("daemon_stop"));
+        pt_push_str(&host.thread_log, pt_s("daemon_stop"));
         state.pending_stop = true;
         reply_set = false;
     } else {
@@ -8249,7 +8157,7 @@ fn pt_daemon_serve_connection(host: &PtHost, state: &PtDaemonState,
                                 state.ticket_set = false;
                                 is_owner = true;
                                 let fields: Vec<JsonTField> = Vec::new();
-                                fields.push(pt_jstr_field("type",
+                                pt_push_jsontfield(&fields, pt_jstr_field("type",
                                     pt_s("owned")));
                                 pt_daemon_reply(host, conn_id,
                                     JsonT::JObject(fields));
@@ -8275,7 +8183,7 @@ fn pt_daemon_serve_connection(host: &PtHost, state: &PtDaemonState,
     if is_owner && state.owner_conn == conn_id {
         state.owner_conn = -1;
         if state.ticket_set && pt_now_ms(host) < state.ticket_expires {
-            host.thread_log.push(pt_cat(pt_s("owner_wait:"),
+            pt_push_str(&host.thread_log, pt_cat(pt_s("owner_wait:"),
                 pt_i64_str(state.ticket_expires)));
             state.owner_wait_expires = state.ticket_expires;
         } else {
@@ -8312,7 +8220,7 @@ fn pt_daemon_poll_tick(host: &PtHost, state: &PtDaemonState)
             pt_s("running")) {
             is_ready = true;
         };
-        if is_ready { ready.push(waiter); } else { rest.push(waiter); };
+        if is_ready { pt_push_ptwaiter(&ready, waiter); } else { pt_push_ptwaiter(&rest, waiter); };
         i = i + 1;
     }
     state.waiters = rest;
@@ -8370,37 +8278,32 @@ fn pt_serve_daemon_state(host: &PtHost, directory: Str, socket_path: Str)
         owner_wait_expires: 0,
     };
 }
-fn pt_serve_daemon_fields_a(fields: Vec<JsonTField>, host: &PtHost,
-    state: &PtDaemonState) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("instance_id", state.instance_id));
-    fields.push(pt_jnum_field("pid", host.self_pid));
-    return fields;
+fn pt_serve_daemon_fields_a(fields: &Vec<JsonTField>, host: &PtHost,
+    state: &PtDaemonState) {
+    pt_push_jsontfield(&fields, pt_jstr_field("instance_id", state.instance_id));
+    pt_push_jsontfield(&fields, pt_jnum_field("pid", host.self_pid));
 }
-fn pt_serve_daemon_fields_b(fields: Vec<JsonTField>, socket_path: Str)
-    -> Vec<JsonTField> {
-    fields.push(pt_jnum_field("protocol", pt_protocol_version()));
-    fields.push(pt_jstr_field("socket", socket_path));
-    return fields;
+fn pt_serve_daemon_fields_b(fields: &Vec<JsonTField>, socket_path: Str) {
+    pt_push_jsontfield(&fields, pt_jnum_field("protocol", pt_protocol_version()));
+    pt_push_jsontfield(&fields, pt_jstr_field("socket", socket_path));
 }
-fn pt_serve_daemon_fields_c(fields: Vec<JsonTField>,
-    state: &PtDaemonState) -> Vec<JsonTField> {
-    fields.push(pt_jstr_field("token", state.token));
-    fields.push(pt_jfield("features", JsonT::JArray(Vec::new())));
-    return fields;
+fn pt_serve_daemon_fields_c(fields: &Vec<JsonTField>,
+    state: &PtDaemonState) {
+    pt_push_jsontfield(&fields, pt_jstr_field("token", state.token));
+    pt_push_jsontfield(&fields, pt_jfield("features", JsonT::JArray(Vec::new())));
 }
 fn pt_serve_daemon_publish(host: &PtHost, state: &PtDaemonState,
     directory: Str, socket_path: Str) {
-    host.listener_log.push(pt_cat3(pt_s("bind:"), socket_path,
+    pt_push_str(&host.listener_log, pt_cat3(pt_s("bind:"), socket_path,
         pt_s(" listen:64")));
     pt_fs_put(host, socket_path, 3, pt_s(""), 448, false);
-    let fields: Vec<JsonTField> = pt_serve_daemon_fields_c(
-        pt_serve_daemon_fields_b(
-            pt_serve_daemon_fields_a(Vec::new(), host, state),
-            socket_path),
-        state);
+    let fields: Vec<JsonTField> = Vec::new();
+    pt_serve_daemon_fields_a(&fields, host, state);
+    pt_serve_daemon_fields_b(&fields, socket_path);
+    pt_serve_daemon_fields_c(&fields, state);
     pt_fs_put(host, pt_concat(directory, pt_s("service.json")), 0,
         pt_json_to_string(JsonT::JObject(fields)), 384, false);
-    host.thread_log.push(pt_s("daemon_poll"));
+    pt_push_str(&host.thread_log, pt_s("daemon_poll"));
 }
 fn pt_serve_daemon_accept_loop(host: &PtHost, state: &PtDaemonState)
     -> PtUnitResult {

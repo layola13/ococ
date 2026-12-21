@@ -5789,3 +5789,34 @@ JS node --jitless --stack-size=8000 at --fn-size-error
 5000: 372/372 lines, 0 diff vs oracle, byte-identical to
 the pre-change JS output. Native leg not run locally (no
 bear SA build); pending xiaomao's rerun. WIP, not PASS.
+
+## P2-pty-1. pty volume convergence (P2 face10)
+
+Ranking at ab46092 (165 crates, whole-unit dump-sa lines,
+excluding acp=Kit and already-converged faces): pty
+1228150, mcp_remote 1203962, catalog_fetch 1091879,
+oauth_exec 970953, mcp 950697. pty converged by the
+face4-9 method: shared pt_push_*/h_push_* helpers (779
+push sites, element-copy expansion once) and the
+fields/life/out/screen/pty/pipe_fields/processes JSON
+chain builders (~100 split functions) now take &Vec and
+mutate in place instead of threading Vec<JsonTField> /
+Vec<JsonT> by value through nested calls; the four
+*_request assemblers take &Vec<JsonTField> and clone via
+json_t_clone_fields at the JObject boundary. Volume A/B
+(whole unit dump-sa, paired baseline ab46092): before
+1228150 lines / 45778237 B, after 672921 lines /
+24837471 B (-45.2% lines, -45.8% bytes). Fn-size
+over-5000 0 -> 0, peak 4992 -> 4982, no raise. Oracle
+797 lines byte-identical x2 sha d5be2964 unchanged (one
+early baseline run flipped oneshot.timeout on a timing
+race; repeat runs stable). JS node --jitless at
+--fn-size-error 5000: 800 lines, byte-identical to the
+pre-change JS output; against the oracle the same
+pre-existing fork remains (27 diff lines, JS 800 vs
+oracle 797: spawn-log counts, exited_unwatched status,
+wire.read_frame option wrapping, oneshot request count,
+dr.handoff option wrapping, etc.), not introduced or
+fixed by this face, NOT 0 diff. Native leg not run
+locally (no bear SA build); pending xiaomao's serial
+rerun. WIP, not PASS.
