@@ -90,7 +90,7 @@ fn repo_parts(input: Str) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(raw) {
         let item: Str = repo_trim_git_suffix(repo_trim(raw[i]));
-        if !str_equal(item, str_empty()) { out.push(item); };
+        if !str_equal(item, str_empty()) { ref_push_str(&out, item); };
         i = i + 1;
     }
     return out;
@@ -148,7 +148,7 @@ fn repo_lowercase(text: Str) -> Str {
     let i: u64 = 0;
     while i < text.len {
         let b: i64 = str_byte(text, i);
-        if b >= 65 && b <= 90 { out.push((b + 32) as u8); } else { out.push(b as u8); };
+        if b >= 65 && b <= 90 { ref_push_u8(&out, (b + 32) as u8); } else { ref_push_u8(&out, b as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -159,7 +159,7 @@ fn repo_clean_segments(segments: Vec<Str>) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(segments) {
         let s: Str = repo_trim_git_suffix(segments[i]);
-        if !str_equal(s, str_empty()) { out.push(s); };
+        if !str_equal(s, str_empty()) { ref_push_str(&out, s); };
         i = i + 1;
     }
     return out;
@@ -244,13 +244,13 @@ fn repo_percent_decode(text: Str) -> Str {
             let hi: i64 = repo_hex_val(str_byte(text, i + 1));
             let lo: i64 = repo_hex_val(str_byte(text, i + 2));
             if hi >= 0 && lo >= 0 {
-                out.push(((hi * 16) + lo) as u8);
+                ref_push_u8(&out, ((hi * 16) + lo) as u8);
                 i = i + 3;
                 decoded = true;
             };
         };
         if !decoded {
-            out.push(str_byte(text, i) as u8);
+            ref_push_u8(&out, str_byte(text, i) as u8);
             i = i + 1;
         };
     }
@@ -266,7 +266,7 @@ fn repo_build_file(url_path: Str, remote: Str) -> Option<RepoRef> {
         let by_back: Vec<Str> = str_split_on_char(92, by_slash[i]);
         let j: i64 = 0;
         while j < len(by_back) {
-            if !str_equal(by_back[j], str_empty()) { segments.push(by_back[j]); };
+            if !str_equal(by_back[j], str_empty()) { ref_push_str(&segments, by_back[j]); };
             j = j + 1;
         }
         i = i + 1;
@@ -275,7 +275,7 @@ fn repo_build_file(url_path: Str, remote: Str) -> Option<RepoRef> {
     let stripped: Vec<Str> = Vec::new();
     let k: i64 = 0;
     while k < len(segments) {
-        stripped.push(repo_strip_suffix(str_from_string(":"), segments[k]));
+        ref_push_str(&stripped, repo_strip_suffix(str_from_string(":"), segments[k]));
         k = k + 1;
     }
     return Some(RepoRef {
@@ -352,7 +352,7 @@ fn repo_parse_direct(cleaned: Str, github_base: Option<Str>) -> Option<RepoRef> 
         let rest: Vec<Str> = Vec::new();
         let i: i64 = 1;
         while i < len(direct) {
-            rest.push(direct[i]);
+            ref_push_str(&rest, direct[i]);
             i = i + 1;
         }
         return repo_build_remote(RepoBuildRemoteIn {
@@ -547,9 +547,9 @@ fn repo_uri_unreserved(b: i64) -> bool {
 fn repo_hex_upper(b: i64) -> Str {
     let digits: Str = str_from_string("0123456789ABCDEF");
     let out: Vec<u8> = Vec::new();
-    out.push(37);
-    out.push(str_byte(digits, ((b >> 4) & 15) as u64) as u8);
-    out.push(str_byte(digits, (b & 15) as u64) as u8);
+    ref_push_u8(&out, 37);
+    ref_push_u8(&out, str_byte(digits, ((b >> 4) & 15) as u64) as u8);
+    ref_push_u8(&out, str_byte(digits, (b & 15) as u64) as u8);
     return str_from_vec(out);
 }
 
@@ -560,7 +560,7 @@ fn repo_encode_uri_component(text: Str) -> Str {
         let b: i64 = str_byte(text, i);
         if repo_uri_unreserved(b) {
             let single: Vec<u8> = Vec::new();
-            single.push(b as u8);
+            ref_push_u8(&single, b as u8);
             out = str_cat(out, str_from_vec(single));
         } else {
             out = str_cat(out, repo_hex_upper(b));

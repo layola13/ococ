@@ -28,6 +28,17 @@
 @import "../../json/src/json.sla"
 @import "repository_surface.sla"
 
+// P2 face71: shared push helpers (volume convergence).
+fn ref_push_info(v: &Vec<RefInfo>, x: RefInfo) { v.push(x); }
+fn ref_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn ref_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn ref_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn ref_push_namedsource(v: &Vec<RefNamedSource>, x: RefNamedSource) { v.push(x); }
+fn ref_push_ensurecall(v: &Vec<RefEnsureCall>, x: RefEnsureCall) { v.push(x); }
+fn ref_push_transform(v: &Vec<RefTransform>, x: RefTransform) { v.push(x); }
+fn ref_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+
+
 struct RefLocalSource {
     path: Str,
     description: Option<Str>,
@@ -132,7 +143,7 @@ fn ref_list_of(repos: Str, github_base: Option<Str>, sources: &Vec<RefNamedSourc
     let i: i64 = 0;
     while i < len(sources) {
         match ref_info_of(repos, github_base, sources[i]) {
-            Some(info) => { out.push(info); },
+            Some(info) => { ref_push_info(&out, info); },
             None => { out = out; }
         }
         i = i + 1;
@@ -145,7 +156,7 @@ fn ref_field(key: string, value: JsonT) -> JsonTField {
 }
 
 fn ref_push_field(fields: Vec<JsonTField>, key: string, value: JsonT) -> Vec<JsonTField> {
-    fields.push(ref_field(key, value));
+    ref_push_jsontfield(&fields, ref_field(key, value));
     return fields;
 }
 
@@ -184,7 +195,7 @@ fn ref_source_to_json(source: RefSource) -> JsonT {
 }
 
 fn ref_push_json(items: Vec<JsonT>, value: JsonT) -> Vec<JsonT> {
-    items.push(value);
+    ref_push_jsont(&items, value);
     return items;
 }
 
@@ -209,38 +220,38 @@ fn ref_infos_to_json(infos: Vec<RefInfo>) -> JsonT {
 // ---- JsonT printer (lib/json.ml Json.to_string + escape_into)
 
 fn ref_json_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
-    out.push(34);
+    ref_push_u8(&out, 34);
     let i: u64 = 0;
     while i < s.len {
         let c: i64 = str_byte(s, i);
-        if c == 34 { out.push(92); out.push(34); }
-        else if c == 92 { out.push(92); out.push(92); }
-        else if c == 10 { out.push(92); out.push(110); }
-        else if c == 13 { out.push(92); out.push(114); }
-        else if c == 9 { out.push(92); out.push(116); }
-        else if c == 8 { out.push(92); out.push(98); }
-        else if c == 12 { out.push(92); out.push(102); }
+        if c == 34 { ref_push_u8(&out, 92); ref_push_u8(&out, 34); }
+        else if c == 92 { ref_push_u8(&out, 92); ref_push_u8(&out, 92); }
+        else if c == 10 { ref_push_u8(&out, 92); ref_push_u8(&out, 110); }
+        else if c == 13 { ref_push_u8(&out, 92); ref_push_u8(&out, 114); }
+        else if c == 9 { ref_push_u8(&out, 92); ref_push_u8(&out, 116); }
+        else if c == 8 { ref_push_u8(&out, 92); ref_push_u8(&out, 98); }
+        else if c == 12 { ref_push_u8(&out, 92); ref_push_u8(&out, 102); }
         else if c < 32 {
-            out.push(92);
-            out.push(117);
-            out.push(48);
-            out.push(48);
+            ref_push_u8(&out, 92);
+            ref_push_u8(&out, 117);
+            ref_push_u8(&out, 48);
+            ref_push_u8(&out, 48);
             let hi: i64 = c >> 4;
             let lo: i64 = c & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { ref_push_u8(&out, (48 + hi) as u8); } else { ref_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { ref_push_u8(&out, (48 + lo) as u8); } else { ref_push_u8(&out, (87 + lo) as u8); };
         }
-        else { out.push(c as u8); };
+        else { ref_push_u8(&out, c as u8); };
         i = i + 1;
     }
-    out.push(34);
+    ref_push_u8(&out, 34);
     return out;
 }
 
 fn ref_json_push_str(out: Vec<u8>, s: Str) -> Vec<u8> {
     let i: u64 = 0;
     while i < s.len {
-        out.push(str_byte(s, i) as u8);
+        ref_push_u8(&out, str_byte(s, i) as u8);
         i = i + 1;
     }
     return out;
@@ -263,28 +274,28 @@ fn ref_json_write_bool(out: Vec<u8>, b: bool) -> Vec<u8> {
 }
 
 fn ref_json_write_array(out: Vec<u8>, items: Vec<JsonT>) -> Vec<u8> {
-    out.push(91);
+    ref_push_u8(&out, 91);
     let i: i64 = 0;
     while i < len(items) {
-        if i > 0 { out.push(44); };
+        if i > 0 { ref_push_u8(&out, 44); };
         out = ref_json_write(out, items[i]);
         i = i + 1;
     }
-    out.push(93);
+    ref_push_u8(&out, 93);
     return out;
 }
 
 fn ref_json_write_object(out: Vec<u8>, fields: Vec<JsonTField>) -> Vec<u8> {
-    out.push(123);
+    ref_push_u8(&out, 123);
     let i: i64 = 0;
     while i < len(fields) {
-        if i > 0 { out.push(44); };
+        if i > 0 { ref_push_u8(&out, 44); };
         out = ref_json_escape_into(out, fields[i].key);
-        out.push(58);
+        ref_push_u8(&out, 58);
         out = ref_json_write(out, fields[i].value);
         i = i + 1;
     }
-    out.push(125);
+    ref_push_u8(&out, 125);
     return out;
 }
 
@@ -307,15 +318,15 @@ fn ref_editor_add(sources: Vec<RefNamedSource>, name: Str, source: RefSource) ->
         let j: i64 = 0;
         while j < len(sources) {
             if str_equal(sources[j].name, name) {
-                out.push(RefNamedSource { name: sources[j].name, source: source });
+                ref_push_namedsource(&out, RefNamedSource { name: sources[j].name, source: source });
             } else {
-                out.push(sources[j]);
+                ref_push_namedsource(&out, sources[j]);
             };
             j = j + 1;
         }
         return out;
     };
-    sources.push(RefNamedSource { name: name, source: source });
+    ref_push_namedsource(&sources, RefNamedSource { name: name, source: source });
     return sources;
 }
 
@@ -323,7 +334,7 @@ fn ref_editor_remove(sources: Vec<RefNamedSource>, name: Str) -> Vec<RefNamedSou
     let out: Vec<RefNamedSource> = Vec::new();
     let i: i64 = 0;
     while i < len(sources) {
-        if !str_equal(sources[i].name, name) { out.push(sources[i]); };
+        if !str_equal(sources[i].name, name) { ref_push_namedsource(&out, sources[i]); };
         i = i + 1;
     }
     return out;
@@ -462,7 +473,7 @@ fn ref_refresh_one(service: &RefService, info: RefInfo) {
         RefSource::Git(git) => {
             match repo_parse_remote(git.repository, service.github_base) {
                 Ok(reference) => {
-                    service.ensure_log.push(RefEnsureCall {
+                    ref_push_ensurecall(&service.ensure_log, RefEnsureCall {
                         host: reference.host,
                         path: reference.path,
                         remote: reference.remote,
@@ -508,7 +519,7 @@ fn ref_changed(service: &RefService) {
 fn ref_transform(service: &RefService, ops: Vec<RefEditorOp>) -> i64 {
     let id: i64 = service.next_transform_id;
     service.next_transform_id = id + 1;
-    service.transforms.push(RefTransform { id: id, ops: ops });
+    ref_push_transform(&service.transforms, RefTransform { id: id, ops: ops });
     ref_changed(service);
     return id;
 }
@@ -521,7 +532,7 @@ fn ref_unregister(service: &RefService, id: i64) {
         if service.transforms[i].id == id {
             removed = true;
         } else {
-            kept.push(service.transforms[i]);
+            ref_push_transform(&kept, service.transforms[i]);
         };
         i = i + 1;
     }

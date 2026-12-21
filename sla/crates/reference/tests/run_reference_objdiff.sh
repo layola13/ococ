@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 # reference object-mode differential: OCaml oracle vs SLA port compiled
+# P2 face71 volume convergence: shared ref_push_*/
+# h_push_* helpers at 75 push sites; dump-sa 189199
+# -> 179194 lines (6692620 -> 6340315 B,
+# -5.3%/-5.3%), fn-size over5000 0 -> 0 peak
+# jsonm_object_fields 3445. Oracle 144 lines sha
+# 2e4ef5b1 double-run identical; JS node --jitless
+# 144/144 0 diff byte-identical to before; part
+# harnesses dump-sa rc0. Runner paths modernized +
+# ORACLE_ONLY/SKIP_NATIVE; native pending bear SA
+# rerun (WIP, not PASS).
 # natively (dump-sa -> bear build-asm --object + runtime -> ld -> run).
 # Seconds-level route per user rule 2026-12-20: every step capped
 # at 120s; a step with no progress in 120s is killed and diagnosed.
@@ -9,10 +19,10 @@ set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/reference"
 EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-l-evidence}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
@@ -30,13 +40,15 @@ timeout 120 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma 
 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/reference_ocaml.txt" 2> "$EVIDENCE/reference_exn_evidence.txt"
 step "oracle lines: $(wc -l < "$EVIDENCE/reference_ocaml.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 obj_run() {
   # $1 = harness file name under tests/, $2 = output txt, $3 = tag
   local harness="$1" out="$2" tag="$3"
   step "dump-sa $tag"
   timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/$harness" > "$WORK/$tag.sa" 2> "$EVIDENCE/reference_obj_${tag}_dump.err" \
     || { echo "DUMP FAILED $tag"; tail -5 "$EVIDENCE/reference_obj_${tag}_dump.err"; return 1; }
-  python3 - "$WORK/$tag.sa" "$WORK/${tag}_runtime.sa" <<'PYEOF'
+  if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE $tag: dump-sa only"; return 0; fi
+  python3 - "$WORK/$tag.sa" "$WORK/${tag}_runtime.sa" <<'PYEOF' 
 import re, sys
 src = open(sys.argv[1]).read()
 externs, seen = [], set()
