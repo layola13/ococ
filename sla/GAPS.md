@@ -5848,3 +5848,31 @@ the vec out through a helper fn by value.
 - G411 (tui_app S5a): two local mirrors await merge-time reconciliation with the upstream crates: (1) fuzzy_local.sla is a copy of the fuzzy crate without its sa_math_* extern declarations (fuzzy and tui_live both declare sa_math_pow, which duplicates at link); tui_app imports the local copy. (2) TaEvent is a local mirror of the tui_notty event shape (the tui_notty crate's tn_ prefix collides with the turn crate's tn_ symbols); S7 step_term_event must reconcile with the real tui_notty event type.
 - G412 (tui_app S5b): Tui_screens.scroll_step in the original ends its match with `|> Option.map clamp`, which binds to the last arm (None) only, so the clamp is dead and offsets return unclamped (End yields total, Up from 0 yields -1). tui_app replicates this bug-for-bug in ta_tsc_scroll_step; the tui_screens crate mirror of scroll_step should be cross-checked at merge/repair time, since a clamped mirror would diverge on End/Up-past-0.
 - G413 (tui_app S5c): steer_pending_lines needs Tui_message.user_lines, but the tui_message crate is not in this clone base; tui_app carries a local Tm mirror (ta_tm_user_lines/ta_tm_wrap/ta_tm_chip) reproducing the user-message slice 1:1. At merge, reconcile with the landed tui_message crate and drop the mirror if its face matches. Likewise ta_metadata_line/ta_metadata_segments/ta_placeholder_text/ta_titlecase are local mirrors over TlTui of the tui crate helpers (the wb tui is TlTui, not TuiState).
+- G414 (tui_app S6): render/panel slice carries local mirrors of the
+  Tui_sidebar render face (tsb_render_sidebar/tabs/tabs_horizontal/
+  composer + sections), the Tui_message diff/knight/interrupt render
+  face (ta_tm_*), the Tui footer/logo face over TlTui, and the
+  Tui_screens toast/media render face (ta_tsc_*), because the wb tui
+  is TlTui and the sidebar/message/screens crates are not in this
+  clone base's import closure for tui_app. diff_body's 8MB patch
+  render cache is skipped (output-identical; only recompute cost).
+  At merge, reconcile each mirror with the landed tui_sidebar /
+  tui_message / tui / tui_screens crates and drop the local copies
+  whose faces match. ta_media_mouse_click uses an out-cell
+  (TaMediaClickCell) instead of returning TaAction by value
+  (fn-size); S7 must thread the cell through step_term_event.
+  S6 round 2 (real transcript rendering, ta_tm_* in tui_app.sla):
+  message/chunk/window rendering is a full port of lib/tui_message.ml
+  (markdown block+inline, syntax highlighting, tool part lines,
+  grouping, footer, metrics), replacing the tui_live descriptor face
+  for transcript bodies. Approximations to reconcile at merge:
+  (a) ModelSelected switch lines rebuild prev/new model from the
+  neighbouring assistant messages and session_extras.model (the
+  position-only model_switch_at record does not store the previous
+  model); (b) the lib markdown line cache is skipped (behaviourally
+  equal except the setext-after-indented-code cache-hit quirk);
+  (c) %.1f formatting (tok/s) uses floor(x*10+0.5) rounding and
+  string_of_float for tool args is approximated (integer -> "N.",
+  else 12-digit fixed trimmed; exponent ranges unhandled);
+  (d) tool input/metadata read from turn_store fields by index,
+  out-of-range treated as empty.

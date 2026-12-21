@@ -1772,6 +1772,699 @@ fn h_s5c_cases(g: &TaGlobals, st: &TaState) {
     h_s5c_misc(st);
 }
 
+fn h_s6_patch(lines: Vec<Str>) -> Str {
+    let s: Str = ta_join(&lines, ta_byte_str(10));
+    return ta_cat(s, ta_byte_str(10));
+}
+
+fn h_s6_one(tag: Str, line: Str) {
+    let lines: Vec<Str> = Vec::new();
+    lines.push(line);
+    h_dump_lines(tag, lines);
+}
+
+fn h_s6_setup_size(g: &TaGlobals, width: i64, height: i64) -> TaState {
+    let ses1: TaSessionPair = h_mk_session(ta_s("ses_aaa"), Some(ta_s("First")), Some(ta_s("build")), None, Vec::new());
+    let tui: TlTui = tl_tui_blank();
+    tui.agent = ta_s("build");
+    tui.directory = ta_s("/work");
+    let default_theme: TtTheme = tt_default();
+    let core: TaCreateCore = TaCreateCore {
+        width: width, height: height,
+        session: ses1.session, session_extra: ses1.extra,
+        tui: tui,
+    };
+    let st: TaState = ta_create_a();
+    h_setup_create(g, &st, core, &default_theme);
+    return st;
+}
+
+fn h_s6_render_sized(g: &TaGlobals, tag: Str, width: i64, height: i64) {
+    let st: TaState = h_s6_setup_size(g, width, height);
+    h_dump_lines(tag, ta_render_lines(g, &st, Some(false)));
+}
+
+fn h_s6_render(g: &TaGlobals) {
+    h_p(ta_s("case s6_render"));
+    let st: TaState = h_setup(g);
+    h_dump_lines(ta_s("r80.nc"), ta_render_lines(g, &st, Some(false)));
+    h_dump_lines(ta_s("r80"), ta_render_lines(g, &st, None));
+    h_s6_render_sized(g, ta_s("r160.nc"), 160, 40);
+    h_s6_render_sized(g, ta_s("r30.nc"), 30, 10);
+}
+
+fn h_s6_sidebar_setup(st: &TaState) {
+    (*st.sidebar).title = ta_s("A very long session title that wraps around the box");
+    (*st.sidebar).tokens = Some(1234567);
+    (*st.sidebar).percent = Some(42);
+    (*st.sidebar).cost_bits = f64_to_bits(12.345);
+    (*st.sidebar).limit_left_bits = Some(f64_to_bits(3.5));
+    (*st.sidebar).limit_danger = true;
+    let mcp: Vec<TsbMcpServer> = Vec::new();
+    mcp.push(TsbMcpServer { name: ta_s("alpha"), status: TsbMcpStatus::TsbConnected });
+    mcp.push(TsbMcpServer { name: ta_s("beta"), status: TsbMcpStatus::TsbFailed });
+    mcp.push(TsbMcpServer { name: ta_s("gamma"), status: TsbMcpStatus::TsbNeedsAuth });
+    mcp.push(TsbMcpServer { name: ta_s("delta"), status: TsbMcpStatus::TsbPendingMcp });
+    (*st.sidebar).mcp = mcp;
+    (*st.sidebar).mcp_open = false;
+    let todos: Vec<TsbTodo> = Vec::new();
+    todos.push(TsbTodo { content: ta_s("write the code"), status: TsbTodoStatus::TsbCompleted });
+    todos.push(TsbTodo { content: ta_s("run the tests and check the output carefully"), status: TsbTodoStatus::TsbInProgress });
+    todos.push(TsbTodo { content: ta_s("ship it"), status: TsbTodoStatus::TsbPending });
+    todos.push(TsbTodo { content: ta_s("old idea"), status: TsbTodoStatus::TsbCancelled });
+    todos.push(TsbTodo { content: ta_s("later"), status: TsbTodoStatus::TsbPending });
+    (*st.sidebar).todos = todos;
+    (*st.sidebar).todo_open = false;
+    (*st.sidebar).onboarding = true;
+    (*st.sidebar).directory = Some(ta_s("/work/proj:main"));
+}
+
+fn h_s6_sidebar(g: &TaGlobals) {
+    h_p(ta_s("case s6_sidebar"));
+    let st: TaState = h_setup(g);
+    h_s6_sidebar_setup(&st);
+    h_dump_lines(ta_s("sb.nc"), tsb_render_sidebar(Some(false), 42, 30, &(*st.sidebar)));
+    h_dump_lines(ta_s("sb"), tsb_render_sidebar(None, 42, 30, &(*st.sidebar)));
+    h_dump_lines(ta_s("sb.narrow"), tsb_render_sidebar(Some(false), 20, 12, &(*st.sidebar)));
+    (*st.sidebar).mcp_open = true;
+    (*st.sidebar).todo_open = true;
+    (*st.sidebar).scroll = 5;
+    h_dump_lines(ta_s("sb.scroll"), tsb_render_sidebar(Some(false), 42, 14, &(*st.sidebar)));
+    (*st.sidebar).visible = false;
+    h_dump_lines(ta_s("sb.hidden"), tsb_render_sidebar(Some(false), 42, 6, &(*st.sidebar)));
+}
+
+fn h_s6_tabs_setup(st: &TaState) -> TsbTabsState {
+    let tabs_state: TsbTabsState = tsb_tabs_clone(&(*st.tabs));
+    let tabs: Vec<TsbTab> = Vec::new();
+    tabs.push(TsbTab { session_id: ta_s("ses_a"), title: Some(ta_s("Alpha")), detail: ta_s("proj [main]"), unread: None, busy: true, attention: None, draft: false });
+    tabs.push(TsbTab { session_id: ta_s("ses_b"), title: Some(ta_s("Beta long title here")), detail: ta_s("other"), unread: Some(TsbUnread::TsbActivity), busy: false, attention: None, draft: false });
+    tabs_state.tabs = tabs;
+    return tabs_state;
+}
+
+fn h_s6_tabs_setup2(tabs_state: &TsbTabsState) {
+    tabs_state.tabs.push(TsbTab { session_id: ta_s("ses_c"), title: None, detail: ta_s(""), unread: Some(TsbUnread::TsbErrorUnread), busy: false, attention: Some(TsbAttention::TsbAttentionPermission), draft: false });
+    tabs_state.tabs.push(TsbTab { session_id: ta_s("ses_d"), title: Some(ta_s("Draft")), detail: ta_s(""), unread: None, busy: false, attention: None, draft: true });
+    tabs_state.active = ta_s("ses_a");
+}
+
+fn h_s6_tabs_v(tabs_state: &TsbTabsState, hovered: &Option<Str>) {
+    h_dump_lines(ta_s("tabs.nc"), tsb_render_tabs(Some(false), hovered, 3, 42, 20, tabs_state));
+    h_dump_lines(ta_s("tabs"), tsb_render_tabs(None, hovered, 3, 42, 20, tabs_state));
+    h_dump_lines(ta_s("tabs.compact"), tsb_render_tabs(Some(false), hovered, 3, 12, 10, tabs_state));
+}
+
+fn h_s6_tabs_h(tabs_state: &TsbTabsState, hovered: &Option<Str>) {
+    h_dump_lines(ta_s("tabsh.nc"), tsb_render_tabs_horizontal(Some(false), hovered, 3, 7, 80, tabs_state));
+    h_dump_lines(ta_s("tabsh.40"), tsb_render_tabs_horizontal(Some(false), hovered, 3, 0, 40, tabs_state));
+    let no_hover: Option<Str> = None;
+    h_dump_lines(ta_s("tabsh.nohover"), tsb_render_tabs_horizontal(Some(false), &no_hover, 0, 0, 80, tabs_state));
+}
+
+fn h_s6_tabs(g: &TaGlobals) {
+    h_p(ta_s("case s6_tabs"));
+    let st: TaState = h_setup(g);
+    let tabs_state: TsbTabsState = h_s6_tabs_setup(&st);
+    h_s6_tabs_setup2(&tabs_state);
+    let hovered: Option<Str> = Some(ta_s("ses_b"));
+    h_s6_tabs_v(&tabs_state, &hovered);
+    h_s6_tabs_h(&tabs_state, &hovered);
+}
+
+fn h_s6_composer(g: &TaGlobals) {
+    h_p(ta_s("case s6_composer"));
+    let st: TaState = h_setup(g);
+    (*st.composer).open_ = true;
+    let registered: Vec<TsbComposerTabId> = Vec::new();
+    registered.push(TsbComposerTabId::TsbSubagents);
+    registered.push(TsbComposerTabId::TsbShell);
+    registered.push(TsbComposerTabId::TsbScripts);
+    (*st.composer).registered = registered;
+    (*st.composer).active_tab = TsbComposerTabId::TsbShell;
+    let shell_entries: Vec<Str> = Vec::new();
+    shell_entries.push(ta_s("ls -la"));
+    shell_entries.push(ta_s("git status"));
+    let entries: Vec<TsbComposerEntries> = Vec::new();
+    entries.push(TsbComposerEntries { tab: TsbComposerTabId::TsbShell, entries: shell_entries });
+    (*st.composer).entries = entries;
+    (*st.composer).selected = 1;
+    h_dump_lines(ta_s("comp.nc"), tsb_render_composer(Some(false), 60, &(*st.composer)));
+    h_dump_lines(ta_s("comp"), tsb_render_composer(None, 60, &(*st.composer)));
+    h_dump_lines(ta_s("comp.narrow"), tsb_render_composer(Some(false), 30, &(*st.composer)));
+    (*st.composer).open_ = false;
+    h_dump_lines(ta_s("comp.closed"), tsb_render_composer(Some(false), 60, &(*st.composer)));
+}
+
+fn h_s6_diff_a(theme: &TtTheme) {
+    let p1_lines: Vec<Str> = Vec::new();
+    p1_lines.push(ta_s("@@ -1,3 +1,3 @@"));
+    p1_lines.push(ta_s(" context"));
+    p1_lines.push(ta_s("-old line"));
+    p1_lines.push(ta_s("+new line"));
+    p1_lines.push(ta_s(" tail"));
+    let p1: Str = h_s6_patch(p1_lines);
+    h_dump_lines(ta_s("d1.nc"), ta_tm_diff_lines(false, theme, TmDiffView::TmUnified, TmDiffWrap::TmWrapWord, 40, ta_str_copy(p1)));
+    h_dump_lines(ta_s("d1"), ta_tm_diff_lines(true, theme, TmDiffView::TmUnified, TmDiffWrap::TmWrapWord, 40, ta_str_copy(p1)));
+    h_dump_lines(ta_s("d1.split"), ta_tm_diff_lines(false, theme, TmDiffView::TmSplit, TmDiffWrap::TmWrapWord, 60, ta_str_copy(p1)));
+    h_dump_lines(ta_s("d1.auto130"), ta_tm_diff_lines(false, theme, TmDiffView::TmAuto, TmDiffWrap::TmWrapWord, 130, ta_str_copy(p1)));
+}
+
+fn h_s6_diff_b(theme: &TtTheme) {
+    let p2_lines: Vec<Str> = Vec::new();
+    p2_lines.push(ta_s("diff --git a/x b/x"));
+    p2_lines.push(ta_s("--- a/x"));
+    p2_lines.push(ta_s("+++ b/x"));
+    p2_lines.push(ta_s("@@ -1 +1 @@"));
+    p2_lines.push(ta_s("-a"));
+    p2_lines.push(ta_s("+b"));
+    p2_lines.push(ta_s("@@ -10,2 +10,2 @@ func"));
+    p2_lines.push(ta_s("-removed one"));
+    p2_lines.push(ta_s("-removed two"));
+    p2_lines.push(ta_s("+added one"));
+    let p2: Str = h_s6_patch(p2_lines);
+    h_dump_lines(ta_s("d2.nc"), ta_tm_diff_lines(false, theme, TmDiffView::TmUnified, TmDiffWrap::TmWrapWord, 40, ta_str_copy(p2)));
+    h_dump_lines(ta_s("d2.split"), ta_tm_diff_lines(false, theme, TmDiffView::TmSplit, TmDiffWrap::TmWrapWord, 80, ta_str_copy(p2)));
+    let p3_lines: Vec<Str> = Vec::new();
+    p3_lines.push(ta_s("@@ -1,1 +1,1 @@"));
+    p3_lines.push(ta_s("-this is a very long removed line that should wrap somewhere"));
+    p3_lines.push(ta_s("+this is a very long added line that should wrap somewhere too"));
+    let p3: Str = h_s6_patch(p3_lines);
+    h_dump_lines(ta_s("d3.wrap"), ta_tm_diff_lines(false, theme, TmDiffView::TmUnified, TmDiffWrap::TmWrapWord, 24, ta_str_copy(p3)));
+    h_dump_lines(ta_s("d3.none"), ta_tm_diff_lines(false, theme, TmDiffView::TmUnified, TmDiffWrap::TmWrapNone, 24, ta_str_copy(p3)));
+    h_dump_lines(ta_s("d.empty"), ta_tm_diff_lines(false, theme, TmDiffView::TmUnified, TmDiffWrap::TmWrapWord, 40, ta_s("")));
+}
+
+fn h_s6_diff(g: &TaGlobals) {
+    h_p(ta_s("case s6_diff"));
+    let st: TaState = h_setup(g);
+    let theme: TtTheme = ta_current_theme(&st);
+    h_s6_diff_a(&theme);
+    h_s6_diff_b(&theme);
+}
+
+fn h_s6_footer(g: &TaGlobals, st: &TaState) {
+    h_s6_one(ta_s("foot.80"), ta_footer_line(g, st, Some(false), 80));
+    h_s6_one(ta_s("foot.80c"), ta_footer_line(g, st, None, 80));
+    h_s6_one(ta_s("foot.30"), ta_footer_line(g, st, Some(false), 30));
+    h_s6_one(ta_s("foot.44"), ta_footer_line(g, st, Some(false), 44));
+    (*st.wb).states[ta_live_idx(st)].app.tui.mode = 1;
+    h_s6_one(ta_s("foot.shell"), ta_footer_line(g, st, Some(false), 80));
+    h_s6_one(ta_s("foot.shell30"), ta_footer_line(g, st, Some(false), 30));
+    (*st.wb).states[ta_live_idx(st)].app.tui.mode = 0;
+    let content: Vec<TnContent> = Vec::new();
+    content.push(TnContent::Text(TnTextPart { text: ta_s("done"), native: 0 - 1 }));
+    let msg: TlMessage = TlMessage::Assistant(TlAssistant {
+        id: ta_s("m_tok"), time_created: 1000, agent: ta_s("build"),
+        model: TlModelRef { provider_id: ta_s("prov"), id: ta_s("mod1"), variant: None },
+        content: content, finish: None, raw_finish: None, cost: None,
+        tokens: Some(MsgTokens { input: f64_to_bits(1000.0), output: f64_to_bits(500.0), reasoning: f64_to_bits(250.0), cache_read: f64_to_bits(100.0), cache_write: f64_to_bits(50.0) }),
+        error: None, time_first_token: None, time_streamed: None, time_completed: Some(2000),
+    });
+    ta_session_add_message(g, st, msg);
+    (*st.wb).states[ta_live_idx(st)].app.tui.context_limit = Some(200000);
+    h_s6_one(ta_s("foot.use"), ta_footer_line(g, st, Some(false), 80));
+    h_s6_one(ta_s("foot.use30"), ta_footer_line(g, st, Some(false), 30));
+}
+
+fn h_s6_logo(st: &TaState) {
+    let theme: TtTheme = ta_current_theme(st);
+    h_dump_lines(ta_s("logo.80"), ta_logo_block(st, Some(false), 80, 24, &theme));
+    h_dump_lines(ta_s("logo.80c"), ta_logo_block(st, None, 80, 24, &theme));
+    h_dump_lines(ta_s("logo.30"), ta_logo_block(st, Some(false), 30, 20, &theme));
+    h_dump_lines(ta_s("logo.20"), ta_logo_block(st, Some(false), 20, 8, &theme));
+    h_dump_lines(ta_s("logo.44"), ta_logo_block(st, Some(false), 44, 12, &theme));
+    let i: i64 = 0;
+    while i < 4 {
+        h_s6_one(ta_cat(ta_s("logoline."), ta_int_to_str(i)), ta_logo_line(st, None, 60, &theme, i));
+        i = i + 1;
+    }
+}
+
+fn h_s6_footer_logo(g: &TaGlobals) {
+    h_p(ta_s("case s6_footer_logo"));
+    let st: TaState = h_setup(g);
+    h_s6_footer(g, &st);
+    h_s6_logo(&st);
+}
+
+fn h_s6_panels_diff(st: &TaState) {
+    let p1_lines: Vec<Str> = Vec::new();
+    p1_lines.push(ta_s("@@ -1,3 +1,3 @@"));
+    p1_lines.push(ta_s(" context"));
+    p1_lines.push(ta_s("-old line"));
+    p1_lines.push(ta_s("+new line"));
+    let p1: Str = h_s6_patch(p1_lines);
+    let p2_lines: Vec<Str> = Vec::new();
+    p2_lines.push(ta_s("@@ -1 +1 @@"));
+    p2_lines.push(ta_s("-a"));
+    p2_lines.push(ta_s("+b"));
+    let p2: Str = h_s6_patch(p2_lines);
+    let files: Vec<TfDiffFile> = Vec::new();
+    files.push(TfDiffFile { file: ta_s("src/a.ml"), patch: p1, additions: 3, deletions: 2, status: ta_s("modified") });
+    files.push(TfDiffFile { file: ta_s("src/b.ml"), patch: p2, additions: 1, deletions: 0, status: ta_s("added") });
+    (*st.screens).diff_files = files;
+    (*st.scalars).diff_tree = true;
+    (*st.scalars).diff_selected = Some(0);
+    h_dump_lines(ta_s("diffpanel"), ta_diff_panel_lines(st, 100, 20));
+    h_dump_lines(ta_s("diffpanel.compact"), ta_diff_panel_lines(st, 50, 12));
+    (*st.scalars).diff_help = true;
+    h_dump_lines(ta_s("diffpanel.help"), ta_diff_panel_lines(st, 80, 20));
+    (*st.scalars).diff_help = false;
+    (*st.screens).diff_loading = true;
+    h_dump_lines(ta_s("diffpanel.loading"), ta_diff_panel_lines(st, 80, 12));
+    (*st.screens).diff_loading = false;
+}
+
+fn h_s6_panels_plugins(st: &TaState) {
+    let entries: Vec<TfPluginEntry> = Vec::new();
+    entries.push(TfPluginEntry { key: ta_s("k1"), is_tui: false, internal: false, has_id: true, id: ta_s("plug-a"), target: ta_s("npm:plug-a"), status: ta_s("active"), has_error: false, error: ta_s(""), has_error_ref: false, error_ref: ta_s(""), has_version: true, version: ta_s("1.2.3"), outdated: true, updating: false, local: false, has_package_target: true, package_target: ta_s("npm:plug-a") });
+    entries.push(TfPluginEntry { key: ta_s("k2"), is_tui: true, internal: false, has_id: false, id: ta_s(""), target: ta_s("file:///tmp/plug-b"), status: ta_s("failed"), has_error: true, error: ta_s("kaboom"), has_error_ref: false, error_ref: ta_s(""), has_version: false, version: ta_s(""), outdated: false, updating: false, local: true, has_package_target: false, package_target: ta_s("") });
+    (*st.screens).plugin_entries = entries;
+    (*st.scalars).plugin_selected = 1;
+    h_dump_lines(ta_s("plugins"), ta_plugins_panel_lines(st, 80, 20));
+    (*st.scalars).plugin_detail = Some((*st.screens).plugin_entries[1]);
+    h_dump_lines(ta_s("plugins.detail"), ta_plugins_panel_lines(st, 80, 20));
+    (*st.scalars).plugin_detail = None;
+}
+
+fn h_s6_panels_rest(g: &TaGlobals, st: &TaState) {
+    let stats_lines: Vec<Str> = Vec::new();
+    stats_lines.push(ta_s("alpha line"));
+    stats_lines.push(ta_s("beta line"));
+    (*st.screens).stats_lines = stats_lines;
+    h_dump_lines(ta_s("stats.lines"), ta_stats_panel_lines(g, st, 80, 20));
+    (*st.screens).stats_lines = Vec::new();
+    let usage_lines: Vec<Str> = Vec::new();
+    usage_lines.push(ta_s("usage one"));
+    (*st.lists_a).usage_lines = usage_lines;
+    h_dump_lines(ta_s("stats.usage"), ta_stats_panel_lines(g, st, 80, 20));
+    (*st.lists_a).usage_lines = Vec::new();
+    h_dump_lines(ta_s("stats.empty"), ta_stats_panel_lines(g, st, 80, 20));
+    (*st.lists_d).terminal_entries.push(TaStrPair { key: ta_s("t1"), value: ta_s("shell one") });
+    (*st.lists_d).terminal_entries.push(TaStrPair { key: ta_s("t2"), value: ta_s("shell two") });
+    (*st.scalars).screen_scroll = 1;
+    h_dump_lines(ta_s("terminal"), ta_terminal_panel_lines(st, 60, 12));
+    (*st.scalars).terminal_title = ta_s("My term");
+    (*st.scalars).terminal_failure = Some(ta_s("boom happened"));
+    h_dump_lines(ta_s("termpane"), ta_terminal_pane_lines(st, 60, 12));
+    h_dump_lines(ta_s("fork"), ta_fork_pending_lines(40, 10));
+}
+
+fn h_s6_panels(g: &TaGlobals) {
+    h_p(ta_s("case s6_panels"));
+    let st: TaState = h_setup(g);
+    h_s6_panels_diff(&st);
+    h_s6_panels_plugins(&st);
+    h_s6_panels_rest(g, &st);
+}
+
+fn h_s6_feature(g: &TaGlobals) {
+    h_p(ta_s("case s6_feature"));
+    let st: TaState = h_s6_setup_size(g, 40, 14);
+    h_dump_lines(ta_s("feat.go"), ta_feature_panel_lines(&st, TaPanelKind::TaGoUpsell));
+    (*st.scalars).go_attempt = Some(TscGoUpsellAttempt { go_url: ta_s("https://go"), go_instructions: Some(ta_s("Use code ABCD-12345")) });
+    h_dump_lines(ta_s("feat.goconnect"), ta_feature_panel_lines(&st, TaPanelKind::TaGoUpsellConnect));
+    (*st.scalars).btw_question = ta_s("what is this?");
+    (*st.scalars).btw_answer = ta_s("a test answer");
+    (*st.scalars).btw_copied = true;
+    h_dump_lines(ta_s("feat.btw"), ta_feature_panel_lines(&st, TaPanelKind::TaBtw));
+    h_dump_lines(ta_s("feat.goal.none"), ta_feature_panel_lines(&st, TaPanelKind::TaGoalPanel));
+    (*st.scalars).goal_view = Some(TscGoalView { goal_objective: ta_s("Ship the thing"), goal_status: TscGoalStatus::TscGoalPaused, goal_reason: Some(ta_s("waiting on review")) });
+    h_dump_lines(ta_s("feat.goal"), ta_feature_panel_lines(&st, TaPanelKind::TaGoalPanel));
+    (*st.scalars).execute_view = Some(TscExecuteView { execute_code: Some(ta_s("print(1)")), execute_output: Some(ta_s("1")), execute_status: ta_s("done"), execute_failed: false, execute_completed: true });
+    (*st.scalars).execute_copied = Some(TscExecuteCopy::TscExecuteCopyOutput);
+    h_dump_lines(ta_s("feat.execute"), ta_feature_panel_lines(&st, TaPanelKind::TaExecutePanel));
+    (*st.scalars).alert_title = ta_s("Heads up");
+    (*st.scalars).alert_message = ta_s("Something happened");
+    h_dump_lines(ta_s("feat.alert"), ta_feature_panel_lines(&st, TaPanelKind::TaAlert));
+    h_dump_lines(ta_s("feat.export"), ta_feature_panel_lines(&st, TaPanelKind::TaExportOptions));
+    (*st.scalars).export_path = ta_s("/tmp/out.md");
+    (*st.scalars).export_copied = true;
+    h_dump_lines(ta_s("feat.exportresult"), ta_feature_panel_lines(&st, TaPanelKind::TaExportResult));
+    (*st.lists_c).workspace_changes.push(TscWorkspaceFileChange { change_file: ta_s("src/a.ml"), change_status: ta_s("modified"), change_additions: 3, change_deletions: 1 });
+    (*st.scalars).workspace_changes_title = Some(ta_s("Move changes?"));
+    h_dump_lines(ta_s("feat.workspace"), ta_feature_panel_lines(&st, TaPanelKind::TaWorkspaceChanges));
+    h_dump_lines(ta_s("feat.other"), ta_feature_panel_lines(&st, TaPanelKind::TaHelp));
+}
+
+fn h_s6_add_user(g: &TaGlobals, st: &TaState, id: Str, t: i64, text: Str) {
+    ta_session_add_message(g, st, TlMessage::User(TlUser { id: id, time_created: t, text: text }));
+}
+
+fn h_s6_add_asst(g: &TaGlobals, st: &TaState, id: Str, t: i64, text: Str) {
+    let content: Vec<TnContent> = Vec::new();
+    content.push(TnContent::Text(TnTextPart { text: text, native: 0 - 1 }));
+    ta_session_add_message(g, st, TlMessage::Assistant(TlAssistant {
+        id: id, time_created: t, agent: ta_s("build"),
+        model: TlModelRef { provider_id: ta_s("prov"), id: ta_s("mod1"), variant: None },
+        content: content, finish: None, raw_finish: None, cost: None, tokens: None,
+        error: None, time_first_token: None, time_streamed: None, time_completed: Some(t + 1000),
+    }));
+}
+
+fn h_s6_add_asst_stop(g: &TaGlobals, st: &TaState, id: Str, t: i64, text: Str) {
+    let content: Vec<TnContent> = Vec::new();
+    content.push(TnContent::Text(TnTextPart { text: text, native: 0 - 1 }));
+    ta_session_add_message(g, st, TlMessage::Assistant(TlAssistant {
+        id: id, time_created: t, agent: ta_s("build"),
+        model: TlModelRef { provider_id: ta_s("prov"), id: ta_s("mod1"), variant: None },
+        content: content, finish: Some(ta_s("stop")), raw_finish: None, cost: None, tokens: None,
+        error: None, time_first_token: None, time_streamed: None, time_completed: Some(t + 1000),
+    }));
+}
+
+fn h_s6_content_session(g: &TaGlobals, st: &TaState) {
+    h_s6_add_user(g, st, ta_s("u1"), 1000, ta_s("hello there"));
+    h_s6_add_asst(g, st, ta_s("a1"), 2000, ta_s("hi back"));
+    h_dump_lines(ta_s("content.nc"), ta_content_lines(g, st, Some(false), 80, 24));
+    h_dump_lines(ta_s("content"), ta_content_lines(g, st, None, 80, 24));
+    (*st.scalars).transcript_offset = Some(0);
+    h_dump_lines(ta_s("content.top"), ta_content_lines(g, st, Some(false), 80, 24));
+    (*st.scalars).transcript_offset = None;
+    (*st.scalars).goal_view = Some(TscGoalView { goal_objective: ta_s("Ship it"), goal_status: TscGoalStatus::TscGoalActive, goal_reason: None });
+    h_dump_lines(ta_s("content.goal"), ta_content_lines(g, st, Some(false), 80, 24));
+    (*st.scalars).goal_view = Some(TscGoalView { goal_objective: ta_s("Ship it"), goal_status: TscGoalStatus::TscGoalPaused, goal_reason: None });
+    h_dump_lines(ta_s("content.goalpaused"), ta_content_lines(g, st, Some(false), 80, 24));
+    (*st.scalars).goal_view = Some(TscGoalView { goal_objective: ta_s("Ship it"), goal_status: TscGoalStatus::TscGoalComplete, goal_reason: None });
+    h_dump_lines(ta_s("content.goaldone"), ta_content_lines(g, st, Some(false), 80, 24));
+    (*st.scalars).goal_view = None;
+}
+
+fn h_s6_content_home(g: &TaGlobals) {
+    let home: TaState = h_setup(g);
+    (*home.screens).update_state = TscUpdateState::TscUpdateAvailableVersion(ta_s("2.0.0"));
+    h_dump_lines(ta_s("home.update"), ta_content_lines(g, &home, Some(false), 80, 24));
+    (*home.screens).update_state = TscUpdateState::TscUpdateInstalledVersion(ta_s("2.0.0"));
+    h_dump_lines(ta_s("home.installed"), ta_content_lines(g, &home, Some(false), 80, 24));
+    (*home.lists_a).mcp_servers.push(TgMcpServer { name: ta_s("alpha"), status: ta_s("connected"), error: None, integration_id: None });
+    (*home.lists_a).mcp_servers.push(TgMcpServer { name: ta_s("beta"), status: ta_s("connected"), error: None, integration_id: None });
+    (*home.lists_a).mcp_servers.push(TgMcpServer { name: ta_s("gamma"), status: ta_s("failed"), error: Some(ta_s("down")), integration_id: None });
+    h_dump_lines(ta_s("home.mcp"), ta_content_lines(g, &home, Some(false), 80, 24));
+}
+
+fn h_s6_content(g: &TaGlobals) {
+    h_p(ta_s("case s6_content"));
+    let st: TaState = h_setup(g);
+    h_s6_content_session(g, &st);
+    h_s6_content_home(g);
+}
+
+fn h_s6_render_base_a(g: &TaGlobals, st: &TaState) {
+    (*st.scalars).fork_pending = true;
+    h_dump_lines(ta_s("base.fork"), ta_render_lines(g, st, Some(false)));
+    (*st.scalars).fork_pending = false;
+    (*st.scalars).terminal_active = true;
+    (*st.scalars).terminal_title = ta_s("My term");
+    (*st.scalars).terminal_failure = Some(ta_s("boom happened"));
+    h_dump_lines(ta_s("base.term"), ta_render_lines(g, st, Some(false)));
+    (*st.scalars).terminal_active = false;
+    (*st.scalars).terminal_failure = None;
+    let p1_lines: Vec<Str> = Vec::new();
+    p1_lines.push(ta_s("@@ -1 +1 @@"));
+    p1_lines.push(ta_s("-a"));
+    p1_lines.push(ta_s("+b"));
+    (*st.screens).diff_files.push(TfDiffFile { file: ta_s("src/a.ml"), patch: h_s6_patch(p1_lines), additions: 1, deletions: 1, status: ta_s("modified") });
+    ta_open_panel(st, TaPanelKind::TaDiff);
+    (*st.toast_queue).current = Some(TscToast { toast_title: Some(ta_s("Note")), message: ta_s("saved ok"), variant: TscToastVariant::TscToastSuccess, duration_ms: 5000, action_label: Some(ta_s("Undo")) });
+    (*st.toast_queue).queue.push(TscToast { toast_title: None, message: ta_s("second"), variant: TscToastVariant::TscToastInfo, duration_ms: 5000, action_label: None });
+    h_dump_lines(ta_s("base.difftoast"), ta_render_lines(g, st, Some(false)));
+    ta_open_panel(st, TaPanelKind::TaPlugins);
+    h_dump_lines(ta_s("base.plugins"), ta_render_lines(g, st, Some(false)));
+    ta_close_dialog(st);
+    ta_open_dialog(g, st, TaDialogKind::TaPalette);
+    h_dump_lines(ta_s("base.dialog"), ta_render_lines(g, st, Some(false)));
+    h_dump_lines(ta_s("base.dialogc"), ta_render_lines(g, st, None));
+    ta_close_dialog(st);
+}
+
+fn h_s6_render_base_b(g: &TaGlobals, st: &TaState) {
+    let tabs_state: TsbTabsState = tsb_tabs_clone(&(*st.tabs));
+    tabs_state.tabs = Vec::new();
+    tabs_state.tabs.push(TsbTab { session_id: ta_s("ses_a"), title: Some(ta_s("Alpha")), detail: ta_s(""), unread: None, busy: false, attention: None, draft: false });
+    tabs_state.tabs.push(TsbTab { session_id: ta_s("ses_b"), title: Some(ta_s("Beta")), detail: ta_s(""), unread: None, busy: false, attention: None, draft: false });
+    tabs_state.active = ta_s("ses_a");
+    (*st.tabs) = tabs_state;
+    (*st.scalars).tab_menu = Some(TaTabMenu { x: 10, y: 2, session_id: Some(ta_s("ses_a")), title: Some(ta_s("Alpha")), index: Some(0) });
+    h_dump_lines(ta_s("base.tabmenu"), ta_render_lines(g, st, Some(false)));
+    (*st.scalars).tab_menu = None;
+    (*st.scalars).text_selection = Some(TaSelection { ax: 2, ay: 1, bx: 20, by: 3 });
+    h_dump_lines(ta_s("base.selection"), ta_render_lines(g, st, None));
+    (*st.scalars).sel_clip = Some(TaMousePress { x: 0, y: 40 });
+    h_dump_lines(ta_s("base.selclip"), ta_render_lines(g, st, None));
+    (*st.scalars).text_selection = None;
+    (*st.scalars).sel_clip = None;
+    g.console_open = true;
+    (*g.vecs).console_lines.push(ta_s("log one"));
+    (*g.vecs).console_lines.push(ta_s("log two"));
+    g.debug_fps_enabled = true;
+    g.fps_bits = f64_to_bits(59.94);
+    g.frame_ms_bits = f64_to_bits(16.7);
+    h_dump_lines(ta_s("base.consolefps"), ta_render_lines(g, st, Some(false)));
+    g.console_open = false;
+    g.debug_fps_enabled = false;
+    (*g.vecs).console_lines = Vec::new();
+}
+
+fn h_s6_base_pluginpanel(g: &TaGlobals) {
+    let st160: TaState = h_s6_setup_size(g, 160, 30);
+    (*st160.screens).plugin_panel = Some(TscPanelTarget { plugin: ta_s("p1"), name: ta_s("Panel One"), presentation: ta_s("panel") });
+    let texts: Vec<TscSlotText> = Vec::new();
+    texts.push(TscSlotText { placement: ta_s("append"), path: ta_s("session.panel"), text: ta_s("PANEL-LINE") });
+    (*st160.screens).plugin_slot_texts = texts;
+    h_dump_lines(ta_s("base.pluginpanel"), ta_render_lines(g, &st160, Some(false)));
+}
+
+fn h_s6_base_sidebarclaim(g: &TaGlobals) {
+    let st160b: TaState = h_s6_setup_size(g, 160, 30);
+    let texts2: Vec<TscSlotText> = Vec::new();
+    texts2.push(TscSlotText { placement: ta_s("append"), path: ta_s("sidebar.content"), text: ta_s("CLAIM-ROW") });
+    texts2.push(TscSlotText { placement: ta_s("append"), path: ta_s("sidebar.footer"), text: ta_s("FOOT-ROW") });
+    (*st160b.screens).plugin_slot_texts = texts2;
+    h_dump_lines(ta_s("base.sidebarclaim"), ta_render_lines(g, &st160b, Some(false)));
+}
+
+fn h_s6_base_appclaim(g: &TaGlobals) {
+    let st80: TaState = h_setup(g);
+    let texts3: Vec<TscSlotText> = Vec::new();
+    texts3.push(TscSlotText { placement: ta_s("append"), path: ta_s("app"), text: ta_s("APP-ROW") });
+    (*st80.screens).plugin_slot_texts = texts3;
+    h_dump_lines(ta_s("base.appclaim"), ta_render_lines(g, &st80, Some(false)));
+}
+
+fn h_s6_render_base_c(g: &TaGlobals) {
+    h_s6_base_pluginpanel(g);
+    h_s6_base_sidebarclaim(g);
+    h_s6_base_appclaim(g);
+}
+
+fn h_s6_render_base(g: &TaGlobals) {
+    h_p(ta_s("case s6_render_base"));
+    let st: TaState = h_setup(g);
+    h_s6_render_base_a(g, &st);
+    h_s6_render_base_b(g, &st);
+    h_s6_render_base_c(g);
+}
+
+fn h_s6_selection_copy(g: &TaGlobals) {
+    h_p(ta_s("case s6_selection_copy"));
+    let st: TaState = h_setup(g);
+    let i: i64 = 0;
+    while i < 4 {
+        h_s6_add_user(g, &st, ta_cat(ta_s("u"), ta_int_to_str(i)), 1000 + i * 1000, ta_cat(ta_s("user msg "), ta_int_to_str(i)));
+        h_s6_add_asst(g, &st, ta_cat(ta_s("a"), ta_int_to_str(i)), 1500 + i * 1000, ta_cat(ta_s("asst msg "), ta_int_to_str(i)));
+        i = i + 1;
+    }
+    h_kv(ta_s("selcopy.on"), h_esc2(ta_selection_copy_text(g, &st, TaSelection { ax: 0, ay: 0, bx: 10, by: 2 })));
+    h_kv(ta_s("selcopy.off"), h_esc2(ta_selection_copy_text(g, &st, TaSelection { ax: 0, ay: 0 - 4, bx: 10, by: 1 })));
+    ta_open_dialog(g, &st, TaDialogKind::TaPalette);
+    h_kv(ta_s("selcopy.dialog"), h_esc2(ta_selection_copy_text(g, &st, TaSelection { ax: 0, ay: 0, bx: 10, by: 2 })));
+    ta_close_dialog(&st);
+}
+
+fn h_s6_label_copy(g: &TaGlobals) {
+    h_p(ta_s("case s6_label_copy"));
+    let lines: Vec<Str> = Vec::new();
+    lines.push(ta_s("hello world hello"));
+    lines.push(ta_s("aaa bbb"));
+    h_kvi(ta_s("label.1"), h_b01(ta_label_at(&lines, ta_s("hello"), 1, 0)));
+    h_kvi(ta_s("label.2"), h_b01(ta_label_at(&lines, ta_s("hello"), 12, 0)));
+    h_kvi(ta_s("label.3"), h_b01(ta_label_at(&lines, ta_s("hello"), 6, 0)));
+    h_kvi(ta_s("label.4"), h_b01(ta_label_at(&lines, ta_s("hello"), 0, 5)));
+    h_kvi(ta_s("label.5"), h_b01(ta_label_at(&lines, ta_s("aa"), 2, 1)));
+    let st: TaState = h_setup(g);
+    h_s6_add_user(g, &st, ta_s("u1"), 1000, ta_s("question"));
+    h_s6_add_asst_stop(g, &st, ta_s("a1"), 2000, ta_s("answer text"));
+    let rendered: Vec<Str> = ta_render_lines(g, &st, Some(false));
+    let glyph: Str = ta_ev_utf8(10697);
+    let found_y: i64 = 0 - 1;
+    let found_x: i64 = 0;
+    let y: i64 = 0;
+    while y < len(rendered) && found_y < 0 {
+        let x: i64 = 0;
+        while x < 80 && found_y < 0 {
+            if ta_glyph_at(rendered[y], glyph, x) {
+                found_y = y;
+                found_x = x;
+            };
+            x = x + 1;
+        }
+        y = y + 1;
+    }
+    h_kvi(ta_s("copy.found_y"), found_y);
+    if found_y >= 0 {
+        let hit: TaCopyHit = ta_copy_icon_hit(g, &st, found_x, found_y);
+        h_kvi(ta_s("copy.has"), h_b01(hit.has));
+        h_kv(ta_s("copy.id"), hit.id);
+    } else {
+        h_kvi(ta_s("copy.has"), 0);
+        h_kv(ta_s("copy.id"), ta_s("-"));
+    };
+}
+
+fn h_s6_media_dump(tag: Str, cell: &TaMediaClickCell, st: &TaState) {
+    h_kvi(ta_cat(tag, ta_s(".has")), h_b01(cell.has));
+    h_dump_action(cell.cell.action);
+    h_kvi(ta_cat(tag, ta_s(".playing")), h_b01((*st.scalars).media_playing));
+    h_kvi(ta_cat(tag, ta_s(".viewer")), h_b01((*st.scalars).media_viewer));
+    h_kvi(ta_cat(tag, ta_s(".index")), (*st.scalars).image_index);
+    h_kvi(ta_cat(tag, ta_s(".pip_playing")), h_b01((*st.scalars).pip_playing));
+    let pip_has: bool = match (*st.scalars).pip_item { Some(_) => { true }, None => { false } };
+    h_kvi(ta_cat(tag, ta_s(".pip_has")), h_b01(pip_has));
+}
+
+fn h_s6_media_viewer(g: &TaGlobals) {
+    let st: TaState = h_setup(g);
+    (*st.lists_c).media_items.push(TscMediaItem { media_id: ta_s("m1"), kind: TscMediaKind::TscMediaVideo, mime: ta_s("video/mp4"), uri: ta_s("file:///tmp/clip.mp4"), name: Some(ta_s("clip.mp4")), path: Some(ta_s("/tmp/clip.mp4")), source: None, mention: None });
+    (*st.lists_c).media_items.push(TscMediaItem { media_id: ta_s("m2"), kind: TscMediaKind::TscMediaImage, mime: ta_s("image/png"), uri: ta_s("file:///tmp/pic.png"), name: Some(ta_s("pic.png")), path: Some(ta_s("/tmp/pic.png")), source: None, mention: None });
+    ta_open_panel(&st, TaPanelKind::TaImagePreview);
+    (*st.scalars).media_viewer = true;
+    (*st.scalars).image_index = 0;
+    (*st.scalars).media_playing = false;
+    (*st.scalars).mouse_press = Some(TaMousePress { x: 40, y: 10 });
+    let cell: TaMediaClickCell = ta_media_click_cell_new();
+    ta_media_mouse_click(g, &st, TaMouseKind::TaMouseRelease, 40, 10, &cell);
+    h_s6_media_dump(ta_s("media.stage"), &cell, &st);
+    (*st.scalars).mouse_press = Some(TaMousePress { x: 42, y: 20 });
+    let cell2: TaMediaClickCell = ta_media_click_cell_new();
+    ta_media_mouse_click(g, &st, TaMouseKind::TaMouseRelease, 42, 20, &cell2);
+    h_s6_media_dump(ta_s("media.film"), &cell2, &st);
+    (*st.scalars).mouse_press = Some(TaMousePress { x: 79, y: 1 });
+    let cell3: TaMediaClickCell = ta_media_click_cell_new();
+    ta_media_mouse_click(g, &st, TaMouseKind::TaMouseRelease, 79, 1, &cell3);
+    h_s6_media_dump(ta_s("media.close"), &cell3, &st);
+}
+
+fn h_s6_media_pip(g: &TaGlobals) {
+    let st2: TaState = h_setup(g);
+    (*st2.scalars).pip_item = Some(TscMediaItem { media_id: ta_s("m1"), kind: TscMediaKind::TscMediaVideo, mime: ta_s("video/mp4"), uri: ta_s("file:///tmp/clip.mp4"), name: Some(ta_s("clip.mp4")), path: Some(ta_s("/tmp/clip.mp4")), source: None, mention: None });
+    (*st2.scalars).mouse_press = Some(TaMousePress { x: 60, y: 10 });
+    let cell4: TaMediaClickCell = ta_media_click_cell_new();
+    ta_media_mouse_click(g, &st2, TaMouseKind::TaMouseRelease, 60, 10, &cell4);
+    h_s6_media_dump(ta_s("media.pipstage"), &cell4, &st2);
+    (*st2.scalars).mouse_press = Some(TaMousePress { x: 74, y: 6 });
+    let cell5: TaMediaClickCell = ta_media_click_cell_new();
+    ta_media_mouse_click(g, &st2, TaMouseKind::TaMouseRelease, 74, 6, &cell5);
+    h_s6_media_dump(ta_s("media.pipexpand"), &cell5, &st2);
+    (*st2.scalars).mouse_press = Some(TaMousePress { x: 10, y: 10 });
+    let cell6: TaMediaClickCell = ta_media_click_cell_new();
+    ta_media_mouse_click(g, &st2, TaMouseKind::TaMouseRelease, 30, 30, &cell6);
+    h_s6_media_dump(ta_s("media.none"), &cell6, &st2);
+    let press_x: i64 = match (*st2.scalars).mouse_press { Some(p) => { p.x }, None => { 0 - 1 } };
+    h_kvi(ta_s("media.press_x"), press_x);
+}
+
+fn h_s6_media(g: &TaGlobals) {
+    h_p(ta_s("case s6_media"));
+    h_s6_media_viewer(g);
+    h_s6_media_pip(g);
+}
+
+fn h_s6_knight(g: &TaGlobals) {
+    h_p(ta_s("case s6_knight"));
+    let st: TaState = h_setup(g);
+    let theme: TtTheme = ta_current_theme(&st);
+    let frames: Vec<i64> = Vec::new();
+    frames.push(0);
+    frames.push(4);
+    frames.push(8);
+    frames.push(12);
+    frames.push(20);
+    frames.push(30);
+    frames.push(53);
+    let i: i64 = 0;
+    while i < len(frames) {
+        h_s6_one(ta_cat(ta_s("knight."), ta_int_to_str(frames[i])), ta_knight_rider_line(true, &theme, true, frames[i], None));
+        i = i + 1;
+    }
+    h_s6_one(ta_s("knight.nc"), ta_knight_rider_line(false, &theme, true, 4, None));
+    h_s6_one(ta_s("knight.noanim"), ta_knight_rider_line(true, &theme, false, 4, None));
+    h_s6_one(ta_s("interrupt.armed"), ta_interrupt_hint(true, &theme, true));
+    h_s6_one(ta_s("interrupt.plain"), ta_interrupt_hint(true, &theme, false));
+    h_s6_one(ta_s("interrupt.nc"), ta_interrupt_hint(false, &theme, true));
+}
+
+fn h_s6_tabs_status_setup(st: &TaState) -> TsbTabsState {
+    let tabs_state: TsbTabsState = tsb_tabs_clone(&(*st.tabs));
+    tabs_state.tabs = Vec::new();
+    tabs_state.tabs.push(TsbTab { session_id: ta_s("ses_aaa"), title: Some(ta_s("First")), detail: ta_s(""), unread: None, busy: false, attention: None, draft: false });
+    tabs_state.tabs.push(TsbTab { session_id: ta_s("ses_b"), title: Some(ta_s("Beta")), detail: ta_s(""), unread: None, busy: false, attention: None, draft: false });
+    tabs_state.tabs.push(TsbTab { session_id: ta_s("ses_c"), title: Some(ta_s("Gamma")), detail: ta_s(""), unread: None, busy: false, attention: None, draft: false });
+    tabs_state.active = ta_s("ses_aaa");
+    (*st.wb).states[ta_live_idx(&st)].phase = 1;
+    let resources: Vec<Str> = Vec::new();
+    resources.push(ta_s("x"));
+    (*st.wb).states[ta_live_idx(&st)].permission = Some(TlPermission {
+        request: TlPermRequest { id: ta_s("r1"), session_id: ta_s("ses_b"), action: ta_s("edit"), resources: resources, save: None, metadata: Vec::new(), metadata_json_idx: 0 - 1, tool_input_idx: 0 - 1, files_idx: 0 - 1 },
+        footer: TlPermFooter { request_id: ta_s("r1"), session_id: ta_s("ses_b"), stage: 0, selected: 0, message: ta_s(""), submitting: false, can_always: true },
+        expanded: false,
+    });
+    (*st.scalars).permission_owner = Some(ta_s("ses_b"));
+    (*st.form).has = true;
+    (*st.scalars).form_owner = Some(ta_s("ses_c"));
+    return tabs_state;
+}
+
+fn h_s6_tabs_status_dump(result: &TsbTabsState) {
+    let i: i64 = 0;
+    while i < len(result.tabs) {
+        let att: i64 = 0;
+        match result.tabs[i].attention {
+            Some(a) => {
+                let aa: TsbAttention = a;
+                match aa {
+                    TsbAttention::TsbAttentionPermission => { att = 1; },
+                    TsbAttention::TsbAttentionQuestion => { att = 2; }
+                }
+            },
+            None => {}
+        }
+        h_p(ta_cat3(ta_s("tabstat "), result.tabs[i].session_id, ta_cat3(ta_s(" "), ta_int_to_str(h_b01(result.tabs[i].busy)), ta_cat(ta_s(" "), ta_int_to_str(att)))));
+        i = i + 1;
+    }
+}
+
+fn h_s6_cases(g: &TaGlobals, st: &TaState) {
+    g.console_open = false;
+    g.debug_fps_enabled = false;
+    (*g.vecs).console_lines = Vec::new();
+    h_s6_render(g);
+    h_s6_sidebar(g);
+    h_s6_tabs(g);
+    h_s6_composer(g);
+    h_s6_diff(g);
+    h_s6_footer_logo(g);
+    h_s6_panels(g);
+    h_s6_feature(g);
+    h_s6_content(g);
+    h_s6_render_base(g);
+    h_s6_selection_copy(g);
+    h_s6_label_copy(g);
+    h_s6_media(g);
+    h_s6_knight(g);
+    h_s6_tabs_status(g);
+}
+
 fn main() {
     let g: TaGlobals = ta_globals_new(ta_host_empty());
     let st: TaState = h_setup(&g);
@@ -1796,6 +2489,7 @@ fn main() {
     h_s5a_cases(&g, &st);
     h_s5b_cases(&g, &st);
     h_s5c_cases(&g, &st);
+    h_s6_cases(&g, &st);
 }
 
 fn h_setup(g: &TaGlobals) -> TaState {
@@ -3435,7 +4129,7 @@ fn h_s3a_gallery_tool() -> TnContent {
 
 fn h_s3a_gallery_message(g: &TaGlobals, st: &TaState) {
     let content: Vec<TnContent> = Vec::new();
-    content.push(TnContent::Text(TnTextPart { text: ta_s("see /home/hatch/workspace/goals/goal/hidden_files/ococ-port-aj2-evidence/clip.mp4 now"), native: 0 }));
+    content.push(TnContent::Text(TnTextPart { text: ta_s("see /home/hatch/workspace/goals/goal/hidden_files/ococ-port-aj2-evidence/clip.mp4 now"), native: 0 - 1 }));
     content.push(h_s3a_gallery_tool());
     let msg: TlMessage = TlMessage::Assistant(TlAssistant {
         id: ta_s("m_vid"), time_created: 1700000004000, agent: ta_s("build"),
@@ -4037,4 +4731,11 @@ fn h_tabs_title_str(st: &TaState) -> Str {
         i = i + 1;
     }
     return out;
+}
+fn h_s6_tabs_status(g: &TaGlobals) {
+    h_p(ta_s("case s6_tabs_status"));
+    let st: TaState = h_setup(g);
+    let tabs_state: TsbTabsState = h_s6_tabs_status_setup(&st);
+    let result: TsbTabsState = ta_tabs_with_status(g, &st, &tabs_state);
+    h_s6_tabs_status_dump(&result);
 }

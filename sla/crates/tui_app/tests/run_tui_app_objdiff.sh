@@ -44,7 +44,9 @@ timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tui_app_harness.sla" > "$WORK/un
 step "build-asm whole"
 timeout 120 "$SA" build-asm "$WORK/unit.sa" -o "$WORK/unit.s" 2> "$EV/build.err" \
   || { echo "BUILD FAILED"; tail -8 "$EV/build.err"; exit 1; }
-# heap stays 256MB: 2GB .bss breaks PC32 relocations in chunked link
+sed -i 's/\.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 1610612736/' "$WORK/unit.s"
+sed -i 's/cmp rdx, 268435456/cmp rdx, 1610612736/g' "$WORK/unit.s"
+# heap 512MB via .equ patch below: 2GB .bss breaks PC32 relocations in chunked link; S6 renders need >256MB arena
 # 217MB unit.s OOMs GNU as in this VM: split at function-label
 # boundaries, assemble chunks, link together (semantics unchanged).
 step "split asm"

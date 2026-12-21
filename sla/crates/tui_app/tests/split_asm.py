@@ -55,7 +55,7 @@ for c in range(nchunks):
     labels = [name for (ln, name) in text_labels if bounds[c] <= ln < bounds[c + 1]]
     path = os.path.join(outdir, f'chunk{c}.s')
     fh = open(path, 'w')
-    fh.write('    .intel_syntax noprefix\n    .equ SA_HEAP_BYTES, 1073741824\n    .text\n')
+    fh.write('    .intel_syntax noprefix\n    .equ SA_HEAP_BYTES, 1610612736\n    .text\n')
     for name in labels:
         fh.write(f'    .globl {name}\n')
     if c == 0:

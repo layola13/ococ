@@ -3558,4 +3558,783 @@ sub";
     dump_lines "comp.nc"
       (Tui_app.compaction_queued_lines ~color:false ~width:40 !st);
     st := { !st with compaction_queued = None }
-
+    ;
+    (* ---- S6: render/panels ---- *)
+    let s6_fresh () =
+      Tui_app.debug_fps_enabled := false;
+      Tui_app.console_open := false;
+      Tui_app.console_lines := [];
+      Tui_app.create ~width:80 ~height:24
+        (Tui.create ~agent:"build" ~directory:"/work" (mk_session "ses_aaa" (Some "First") (Some "build") None []))
+    in
+    p "case s6_render";
+    st := s6_fresh ();
+    dump_lines "r80.nc" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    dump_lines "r80" (Tui_app.render_lines ~width:80 ~height:24 !st);
+    let s6_fresh_wh w h =
+      Tui_app.create ~width:w ~height:h
+        (Tui.create ~agent:"build" ~directory:"/work" (mk_session "ses_aaa" (Some "First") (Some "build") None []))
+    in
+    st := s6_fresh_wh 160 40;
+    dump_lines "r160.nc" (Tui_app.render_lines ~color:false ~width:160 ~height:40 !st);
+    st := s6_fresh_wh 30 10;
+    dump_lines "r30.nc" (Tui_app.render_lines ~color:false ~width:30 ~height:10 !st);
+    p "case s6_sidebar";
+    st := s6_fresh ();
+    st :=
+      {
+        !st with
+        sidebar =
+          {
+            !st.Tui_app.sidebar with
+            title = "A very long session title that wraps around the box";
+            tokens = Some 1234567;
+            percent = Some 42;
+            cost = 12.345;
+            limit_left = Some 3.5;
+            limit_danger = true;
+            mcp =
+              [
+                { Tui_sidebar.name = "alpha"; status = Tui_sidebar.Connected };
+                { Tui_sidebar.name = "beta"; status = Tui_sidebar.Failed };
+                { Tui_sidebar.name = "gamma"; status = Tui_sidebar.Needs_auth };
+                { Tui_sidebar.name = "delta"; status = Tui_sidebar.Pending_mcp };
+              ];
+            mcp_open = false;
+            todos =
+              [
+                { Tui_sidebar.content = "write the code"; status = Tui_sidebar.Completed };
+                { Tui_sidebar.content = "run the tests and check the output carefully"; status = Tui_sidebar.In_progress };
+                { Tui_sidebar.content = "ship it"; status = Tui_sidebar.Pending };
+                { Tui_sidebar.content = "old idea"; status = Tui_sidebar.Cancelled };
+                { Tui_sidebar.content = "later"; status = Tui_sidebar.Pending };
+              ];
+            todo_open = false;
+            onboarding = true;
+            directory = Some "/work/proj:main";
+          };
+      };
+    dump_lines "sb.nc" (Tui_sidebar.render_sidebar ~color:false ~width:42 ~height:30 !st.Tui_app.sidebar);
+    dump_lines "sb" (Tui_sidebar.render_sidebar ~width:42 ~height:30 !st.Tui_app.sidebar);
+    dump_lines "sb.narrow" (Tui_sidebar.render_sidebar ~color:false ~width:20 ~height:12 !st.Tui_app.sidebar);
+    st :=
+      {
+        !st with
+        sidebar =
+          { !st.Tui_app.sidebar with mcp_open = true; todo_open = true; scroll = 5 };
+      };
+    dump_lines "sb.scroll" (Tui_sidebar.render_sidebar ~color:false ~width:42 ~height:14 !st.Tui_app.sidebar);
+    st := { !st with sidebar = { !st.Tui_app.sidebar with visible = false } };
+    dump_lines "sb.hidden" (Tui_sidebar.render_sidebar ~color:false ~width:42 ~height:6 !st.Tui_app.sidebar);
+    p "case s6_tabs";
+    st := s6_fresh ();
+    st :=
+      {
+        !st with
+        tabs =
+          {
+            !st.Tui_app.tabs with
+            tabs =
+              [
+                Tui_sidebar.make_tab ~title:"Alpha" ~detail:"proj [main]" ~busy:true "ses_a";
+                Tui_sidebar.make_tab ~title:"Beta long title here" ~detail:"other" ~unread:Tui_sidebar.Activity "ses_b";
+                Tui_sidebar.make_tab ~detail:"" ~unread:Tui_sidebar.Error_unread ~attention:Tui_sidebar.Attention_permission "ses_c";
+                Tui_sidebar.make_tab ~title:"Draft" ~draft:true "ses_d";
+              ];
+            active = "ses_a";
+          };
+      };
+    dump_lines "tabs.nc" (Tui_sidebar.render_tabs ~color:false ~hovered:"ses_b" ~frame:3 ~width:42 ~height:20 !st.Tui_app.tabs);
+    dump_lines "tabs" (Tui_sidebar.render_tabs ~hovered:"ses_b" ~frame:3 ~width:42 ~height:20 !st.Tui_app.tabs);
+    dump_lines "tabs.compact" (Tui_sidebar.render_tabs ~color:false ~hovered:"ses_b" ~frame:3 ~width:12 ~height:10 !st.Tui_app.tabs);
+    dump_lines "tabsh.nc" [ Tui_sidebar.render_tabs_horizontal ~color:false ~hovered:"ses_b" ~frame:3 ~marquee_offset:7 ~width:80 !st.Tui_app.tabs ];
+    dump_lines "tabsh.40" [ Tui_sidebar.render_tabs_horizontal ~color:false ~hovered:"ses_b" ~frame:3 ~marquee_offset:0 ~width:40 !st.Tui_app.tabs ];
+    dump_lines "tabsh.nohover" [ Tui_sidebar.render_tabs_horizontal ~color:false ~frame:0 ~marquee_offset:0 ~width:80 !st.Tui_app.tabs ];
+    p "case s6_composer";
+    st := s6_fresh ();
+    st :=
+      {
+        !st with
+        composer =
+          {
+            !st.Tui_app.composer with
+            open_ = true;
+            registered = [ Tui_sidebar.Subagents; Tui_sidebar.Shell; Tui_sidebar.Scripts ];
+            active_tab = Tui_sidebar.Shell;
+            entries = [ (Tui_sidebar.Shell, [ "ls -la"; "git status" ]) ];
+            selected = 1;
+          };
+      };
+    dump_lines "comp.nc" (Tui_sidebar.render_composer ~color:false ~width:60 !st.Tui_app.composer);
+    dump_lines "comp" (Tui_sidebar.render_composer ~width:60 !st.Tui_app.composer);
+    dump_lines "comp.narrow" (Tui_sidebar.render_composer ~color:false ~width:30 !st.Tui_app.composer);
+    st := { !st with composer = { !st.Tui_app.composer with open_ = false } };
+    dump_lines "comp.closed" (Tui_sidebar.render_composer ~color:false ~width:60 !st.Tui_app.composer);
+    p "case s6_diff";
+    st := s6_fresh ();
+    let s6_theme = (Tui_app.tui !st).Tui.theme in
+    let s6_p1 = "@@ -1,3 +1,3 @@\n context\n-old line\n+new line\n tail\n" in
+    dump_lines "d1.nc" (Tui_message.diff_lines ~color:false ~theme:s6_theme ~width:40 s6_p1);
+    dump_lines "d1" (Tui_message.diff_lines ~theme:s6_theme ~width:40 s6_p1);
+    dump_lines "d1.split" (Tui_message.diff_lines ~color:false ~theme:s6_theme ~view:Tui_message.Split ~width:60 s6_p1);
+    dump_lines "d1.auto130" (Tui_message.diff_lines ~color:false ~theme:s6_theme ~view:Tui_message.Auto ~width:130 s6_p1);
+    let s6_p2 = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n@@ -10,2 +10,2 @@ func\n-removed one\n-removed two\n+added one\n" in
+    dump_lines "d2.nc" (Tui_message.diff_lines ~color:false ~theme:s6_theme ~width:40 s6_p2);
+    dump_lines "d2.split" (Tui_message.diff_lines ~color:false ~theme:s6_theme ~view:Tui_message.Split ~width:80 s6_p2);
+    let s6_p3 = "@@ -1,1 +1,1 @@\n-this is a very long removed line that should wrap somewhere\n+this is a very long added line that should wrap somewhere too\n" in
+    dump_lines "d3.wrap" (Tui_message.diff_lines ~color:false ~theme:s6_theme ~width:24 s6_p3);
+    dump_lines "d3.none" (Tui_message.diff_lines ~color:false ~theme:s6_theme ~wrap:Tui_message.Wrap_none ~width:24 s6_p3);
+    dump_lines "d.empty" (Tui_message.diff_lines ~color:false ~theme:s6_theme ~width:40 "");
+    p "case s6_footer_logo";
+    st := s6_fresh ();
+    let s6_tui = Tui_app.tui !st in
+    dump_lines "foot.80" [ Tui.footer_line ~color:false ~width:80 s6_tui ];
+    dump_lines "foot.80c" [ Tui.footer_line ~width:80 s6_tui ];
+    dump_lines "foot.30" [ Tui.footer_line ~color:false ~width:30 s6_tui ];
+    dump_lines "foot.44" [ Tui.footer_line ~color:false ~width:44 s6_tui ];
+    let s6_shell = { s6_tui with Tui.mode = Tui.Shell } in
+    dump_lines "foot.shell" [ Tui.footer_line ~color:false ~width:80 s6_shell ];
+    dump_lines "foot.shell30" [ Tui.footer_line ~color:false ~width:30 s6_shell ];
+    let s6_tok_msg =
+      Message.Assistant
+        {
+          base = { Message.id = "m_tok"; metadata = None; time_created = 1000L };
+          agent = "build";
+          model = { Message.id = "mod1"; providerID = "prov"; variant = None };
+          credentialID = None;
+          content = [ Message.Text { text = "done"; native = None } ];
+          snapshot = None;
+          finish = None;
+          rawFinish = None;
+          native = None;
+          cost = None;
+          tokens =
+            Some
+              {
+                Message.input = 1000.;
+                output = 500.;
+                reasoning = 250.;
+                cache_read = 100.;
+                cache_write = 50.;
+              };
+          error = None;
+          retry = None;
+          time_first_token = None;
+          time_streamed = None;
+          time_completed = Some 2000L;
+        }
+    in
+    let s6_ses2 = mk_session "ses_bbb" (Some "Second") (Some "build") None [ s6_tok_msg ] in
+    let s6_st2 = ref (Tui_app.create ~width:80 ~height:24 (Tui.create ~agent:"build" ~directory:"/work" s6_ses2)) in
+    s6_st2 :=
+      Tui_app.set_model_labels !s6_st2 ~provider:"prov" ~model:"mod1"
+        ~model_label:"Model One" ~provider_label:"Provider"
+        ~context_limit:(Some 200000);
+    dump_lines "foot.use" [ Tui.footer_line ~color:false ~width:80 (Tui_app.tui !s6_st2) ];
+    dump_lines "foot.use30" [ Tui.footer_line ~color:false ~width:30 (Tui_app.tui !s6_st2) ];
+    dump_lines "logo.80" (Tui.logo_block ~color:false ~width:80 ~height:24 s6_tui);
+    dump_lines "logo.80c" (Tui.logo_block ~width:80 ~height:24 s6_tui);
+    dump_lines "logo.30" (Tui.logo_block ~color:false ~width:30 ~height:20 s6_tui);
+    dump_lines "logo.20" (Tui.logo_block ~color:false ~width:20 ~height:8 s6_tui);
+    dump_lines "logo.44" (Tui.logo_block ~color:false ~width:44 ~height:12 s6_tui);
+    List.iter
+      (fun i -> dump_lines (Printf.sprintf "logoline.%d" i) [ Tui.logo_line ~width:60 s6_tui i ])
+      [ 0; 1; 2; 3 ];
+    p "case s6_panels";
+    st := s6_fresh ();
+    st :=
+      {
+        !st with
+        screens =
+          {
+            !st.Tui_app.screens with
+            diff_files =
+              [
+                { Tui_feature.file = "src/a.ml"; patch = s6_p1; additions = 3; deletions = 2; status = "modified" };
+                { Tui_feature.file = "src/b.ml"; patch = "@@ -1 +1 @@\n-a\n+b\n"; additions = 1; deletions = 0; status = "added" };
+              ];
+          };
+        diff_tree = true;
+        diff_selected = Some 0;
+      };
+    dump_lines "diffpanel" (Tui_app.diff_panel_lines ~width:100 ~height:20 !st);
+    dump_lines "diffpanel.compact" (Tui_app.diff_panel_lines ~width:50 ~height:12 !st);
+    st := { !st with diff_help = true };
+    dump_lines "diffpanel.help" (Tui_app.diff_panel_lines ~width:80 ~height:20 !st);
+    st :=
+      {
+        !st with
+        diff_help = false;
+        screens = { !st.Tui_app.screens with diff_loading = true };
+      };
+    dump_lines "diffpanel.loading" (Tui_app.diff_panel_lines ~width:80 ~height:12 !st);
+    st := { !st with screens = { !st.Tui_app.screens with diff_loading = false } };
+    let s6_plug_a : Tui_feature.plugin_entry =
+      {
+        key = "k1";
+        runtime = `Server;
+        internal = false;
+        id = Some "plug-a";
+        target = "npm:plug-a";
+        status = "active";
+        error = None;
+        error_ref = None;
+        version = Some "1.2.3";
+        outdated = true;
+        updating = false;
+        local = false;
+        package_target = Some "npm:plug-a";
+      }
+    in
+    let s6_plug_b : Tui_feature.plugin_entry =
+      {
+        key = "k2";
+        runtime = `Tui;
+        internal = false;
+        id = None;
+        target = "file:///tmp/plug-b";
+        status = "failed";
+        error = Some "kaboom";
+        error_ref = None;
+        version = None;
+        outdated = false;
+        updating = false;
+        local = true;
+        package_target = None;
+      }
+    in
+    st :=
+      {
+        !st with
+        screens = { !st.Tui_app.screens with plugin_entries = [ s6_plug_a; s6_plug_b ] };
+        plugin_selected = 1;
+      };
+    dump_lines "plugins" (Tui_app.plugins_panel_lines ~width:80 ~height:20 !st);
+    st := { !st with plugin_detail = Some s6_plug_b };
+    dump_lines "plugins.detail" (Tui_app.plugins_panel_lines ~width:80 ~height:20 !st);
+    st := { !st with plugin_detail = None };
+    st := { !st with screens = { !st.Tui_app.screens with stats_lines = [ "alpha line"; "beta line" ] } };
+    dump_lines "stats.lines" (Tui_app.stats_panel_lines ~width:80 ~height:20 !st);
+    st :=
+      {
+        !st with
+        screens = { !st.Tui_app.screens with stats_lines = [] };
+        usage_lines = [ "usage one" ];
+      };
+    dump_lines "stats.usage" (Tui_app.stats_panel_lines ~width:80 ~height:20 !st);
+    st := { !st with usage_lines = [] };
+    dump_lines "stats.empty" (Tui_app.stats_panel_lines ~width:80 ~height:20 !st);
+    st := Tui_app.set_terminal_entries !st [ ("t1", "shell one"); ("t2", "shell two") ];
+    st := { !st with screen_scroll = 1 };
+    dump_lines "terminal" (Tui_app.terminal_panel_lines ~width:60 ~height:12 !st);
+    st := { !st with terminal_title = "My term"; terminal_failure = Some "boom happened" };
+    dump_lines "termpane" (Tui_app.terminal_pane_lines ~width:60 ~height:12 !st);
+    dump_lines "fork" (Tui_app.fork_pending_lines ~width:40 ~height:10 !st);
+    p "case s6_feature";
+    st :=
+      Tui_app.create ~width:40 ~height:14
+        (Tui.create ~agent:"build" ~directory:"/work" (mk_session "ses_aaa" (Some "First") (Some "build") None []));
+    dump_lines "feat.go" (Tui_app.feature_panel_lines !st Tui_app.Go_upsell);
+    st :=
+      {
+        !st with
+        go_attempt =
+          Some
+            { Tui_screens.go_url = "https://go"; go_instructions = Some "Use code ABCD-12345" };
+      };
+    dump_lines "feat.goconnect" (Tui_app.feature_panel_lines !st Tui_app.Go_upsell_connect);
+    st :=
+      {
+        !st with
+        btw_question = "what is this?";
+        btw_answer = "a test answer";
+        btw_copied = true;
+      };
+    dump_lines "feat.btw" (Tui_app.feature_panel_lines !st Tui_app.Btw);
+    dump_lines "feat.goal.none" (Tui_app.feature_panel_lines !st Tui_app.Goal_panel);
+    st :=
+      {
+        !st with
+        goal_view =
+          Some
+            {
+              Tui_screens.goal_objective = "Ship the thing";
+              goal_status = Tui_screens.Goal_paused;
+              goal_reason = Some "waiting on review";
+            };
+      };
+    dump_lines "feat.goal" (Tui_app.feature_panel_lines !st Tui_app.Goal_panel);
+    st :=
+      {
+        !st with
+        execute_view =
+          Some
+            {
+              Tui_screens.execute_code = Some "print(1)";
+              execute_output = Some "1";
+              execute_status = "done";
+              execute_failed = false;
+              execute_completed = true;
+            };
+        execute_copied = Some Tui_screens.Execute_copy_output;
+      };
+    dump_lines "feat.execute" (Tui_app.feature_panel_lines !st Tui_app.Execute_panel);
+    st := { !st with alert_title = "Heads up"; alert_message = "Something happened" };
+    dump_lines "feat.alert" (Tui_app.feature_panel_lines !st Tui_app.Alert);
+    dump_lines "feat.export" (Tui_app.feature_panel_lines !st Tui_app.Export_options);
+    st := { !st with export_path = "/tmp/out.md"; export_copied = true };
+    dump_lines "feat.exportresult" (Tui_app.feature_panel_lines !st Tui_app.Export_result);
+    st :=
+      {
+        !st with
+        workspace_changes =
+          [
+            {
+              Tui_screens.change_file = "src/a.ml";
+              change_status = "modified";
+              change_additions = 3;
+              change_deletions = 1;
+            };
+          ];
+        workspace_changes_title = Some "Move changes?";
+      };
+    dump_lines "feat.workspace" (Tui_app.feature_panel_lines !st Tui_app.Workspace_changes);
+    dump_lines "feat.other" (Tui_app.feature_panel_lines !st Tui_app.Help)
+    ;
+    p "case s6_content";
+    st := s6_fresh ();
+    let s6_user id t text =
+      Message.User
+        { base = { Message.id; metadata = None; time_created = t }; text; files = None; agents = None; skills = None }
+    in
+    let s6_asst id t text =
+      Message.Assistant
+        {
+          base = { Message.id; metadata = None; time_created = t };
+          agent = "build";
+          model = { Message.id = "mod1"; providerID = "prov"; variant = None };
+          credentialID = None;
+          content = [ Message.Text { text; native = None } ];
+          snapshot = None;
+          finish = None;
+          rawFinish = None;
+          native = None;
+          cost = None;
+          tokens = None;
+          error = None;
+          retry = None;
+          time_first_token = None;
+          time_streamed = None;
+          time_completed = Some (Int64.add t 1000L);
+        }
+    in
+    let s6_ses_msgs msgs =
+      Tui_app.create ~width:80 ~height:24
+        (Tui.create ~agent:"build" ~directory:"/work"
+           (mk_session "ses_aaa" (Some "First") (Some "build") None msgs))
+    in
+    st := s6_ses_msgs [ s6_user "u1" 1000L "hello there"; s6_asst "a1" 2000L "hi back" ];
+    dump_lines "content.nc" (Tui_app.content_lines ~color:false ~width:80 ~height:24 !st);
+    dump_lines "content" (Tui_app.content_lines ~width:80 ~height:24 !st);
+    st := { !st with transcript_offset = Some 0 };
+    dump_lines "content.top" (Tui_app.content_lines ~color:false ~width:80 ~height:24 !st);
+    st := { !st with transcript_offset = None };
+    st :=
+      {
+        !st with
+        goal_view =
+          Some
+            {
+              Tui_screens.goal_objective = "Ship it";
+              goal_status = Tui_screens.Goal_active;
+              goal_reason = None;
+            };
+      };
+    dump_lines "content.goal" (Tui_app.content_lines ~color:false ~width:80 ~height:24 !st);
+    st :=
+      {
+        !st with
+        goal_view =
+          Some
+            {
+              Tui_screens.goal_objective = "Ship it";
+              goal_status = Tui_screens.Goal_paused;
+              goal_reason = None;
+            };
+      };
+    dump_lines "content.goalpaused" (Tui_app.content_lines ~color:false ~width:80 ~height:24 !st);
+    st :=
+      {
+        !st with
+        goal_view =
+          Some
+            {
+              Tui_screens.goal_objective = "Ship it";
+              goal_status = Tui_screens.Goal_complete;
+              goal_reason = None;
+            };
+      };
+    dump_lines "content.goaldone" (Tui_app.content_lines ~color:false ~width:80 ~height:24 !st);
+    st := { !st with goal_view = None };
+    st := s6_fresh ();
+    st :=
+      {
+        !st with
+        screens =
+          { !st.Tui_app.screens with update_state = Tui_screens.Update_available_version "2.0.0" };
+      };
+    dump_lines "home.update" (Tui_app.content_lines ~color:false ~width:80 ~height:24 !st);
+    st :=
+      {
+        !st with
+        screens =
+          { !st.Tui_app.screens with update_state = Tui_screens.Update_installed_version "2.0.0" };
+      };
+    dump_lines "home.installed" (Tui_app.content_lines ~color:false ~width:80 ~height:24 !st);
+    st :=
+      {
+        !st with
+        mcp_servers =
+          [
+            { Tui_dialogs.name = "alpha"; status = "connected"; error = None; integration_id = None };
+            { Tui_dialogs.name = "beta"; status = "connected"; error = None; integration_id = None };
+            { Tui_dialogs.name = "gamma"; status = "failed"; error = Some "down"; integration_id = None };
+          ];
+      };
+    dump_lines "home.mcp" (Tui_app.content_lines ~color:false ~width:80 ~height:24 !st);
+    p "case s6_render_base";
+    st := s6_fresh ();
+    st := { !st with fork_pending = true };
+    dump_lines "base.fork" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    st :=
+      {
+        !st with
+        fork_pending = false;
+        terminal_active = true;
+        terminal_title = "My term";
+        terminal_failure = Some "boom happened";
+      };
+    dump_lines "base.term" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    st := { !st with terminal_active = false; terminal_failure = None };
+    st :=
+      {
+        !st with
+        screens =
+          {
+            !st.Tui_app.screens with
+            diff_files =
+              [
+                {
+                  Tui_feature.file = "src/a.ml";
+                  patch = "@@ -1 +1 @@\n-a\n+b\n";
+                  additions = 1;
+                  deletions = 1;
+                  status = "modified";
+                };
+              ];
+          };
+      };
+    st := Tui_app.open_panel !st Tui_app.Diff;
+    st :=
+      {
+        !st with
+        toast_queue =
+          {
+            Tui_screens.toast_empty with
+            current =
+              Some
+                (Tui_screens.toast_make ~title:"Note" ~action_label:"Undo"
+                   ~variant:Tui_screens.Toast_success "saved ok");
+            queue =
+              [ Tui_screens.toast_make ~variant:Tui_screens.Toast_info "second" ];
+          };
+      };
+    dump_lines "base.difftoast" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    st := Tui_app.open_panel !st Tui_app.Plugins;
+    dump_lines "base.plugins" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    st := Tui_app.close_dialog !st;
+    st := Tui_app.open_dialog !st Tui_app.Palette;
+    dump_lines "base.dialog" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    dump_lines "base.dialogc" (Tui_app.render_lines ~width:80 ~height:24 !st);
+    st := Tui_app.close_dialog !st;
+    st :=
+      {
+        !st with
+        tabs =
+          {
+            !st.Tui_app.tabs with
+            tabs =
+              [
+                Tui_sidebar.make_tab ~title:"Alpha" "ses_a";
+                Tui_sidebar.make_tab ~title:"Beta" "ses_b";
+              ];
+            active = "ses_a";
+          };
+        tab_menu = Some (10, 2, Some "ses_a", Some "Alpha", Some 0);
+      };
+    dump_lines "base.tabmenu" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    st := { !st with tab_menu = None; text_selection = Some ((2, 1), (20, 3)) };
+    dump_lines "base.selection" (Tui_app.render_lines ~width:80 ~height:24 !st);
+    st := { !st with sel_clip = Some (0, 40) };
+    dump_lines "base.selclip" (Tui_app.render_lines ~width:80 ~height:24 !st);
+    st := { !st with text_selection = None; sel_clip = None };
+    Tui_app.console_open := true;
+    Tui_app.console_lines := [ "log one"; "log two" ];
+    Tui_app.debug_fps_enabled := true;
+    Tui_app.set_frame_stats ~fps:59.94 ~frame_ms:16.7;
+    dump_lines "base.consolefps" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    Tui_app.console_open := false;
+    Tui_app.debug_fps_enabled := false;
+    Tui_app.console_lines := [];
+    st :=
+      Tui_app.create ~width:160 ~height:30
+        (Tui.create ~agent:"build" ~directory:"/work"
+           (mk_session "ses_aaa" (Some "First") (Some "build") None []));
+    st :=
+      {
+        !st with
+        screens =
+          {
+            !st.Tui_app.screens with
+            plugin_panel = Some ("p1", "Panel One", "panel");
+            plugin_slot_texts = [ ("append", "session.panel", "PANEL-LINE") ];
+          };
+      };
+    dump_lines "base.pluginpanel" (Tui_app.render_lines ~color:false ~width:160 ~height:30 !st);
+    st :=
+      Tui_app.create ~width:160 ~height:30
+        (Tui.create ~agent:"build" ~directory:"/work"
+           (mk_session "ses_aaa" (Some "First") (Some "build") None []));
+    st :=
+      {
+        !st with
+        screens =
+          {
+            !st.Tui_app.screens with
+            plugin_slot_texts =
+              [
+                ("append", "sidebar.content", "CLAIM-ROW");
+                ("append", "sidebar.footer", "FOOT-ROW");
+              ];
+          };
+      };
+    dump_lines "base.sidebarclaim" (Tui_app.render_lines ~color:false ~width:160 ~height:30 !st);
+    st := s6_fresh ();
+    st :=
+      {
+        !st with
+        screens =
+          {
+            !st.Tui_app.screens with
+            plugin_slot_texts = [ ("append", "app", "APP-ROW") ];
+          };
+      };
+    dump_lines "base.appclaim" (Tui_app.render_lines ~color:false ~width:80 ~height:24 !st);
+    p "case s6_selection_copy";
+    st :=
+      s6_ses_msgs
+        [
+          s6_user "u0" 1000L "user msg 0";
+          s6_asst "a0" 1500L "asst msg 0";
+          s6_user "u1" 2000L "user msg 1";
+          s6_asst "a1" 2500L "asst msg 1";
+          s6_user "u2" 3000L "user msg 2";
+          s6_asst "a2" 3500L "asst msg 2";
+          s6_user "u3" 4000L "user msg 3";
+          s6_asst "a3" 4500L "asst msg 3";
+        ];
+    p "selcopy.on %s" (esc2 (Tui_app.selection_copy_text !st ((0, 0), (10, 2))));
+    p "selcopy.off %s" (esc2 (Tui_app.selection_copy_text !st ((0, -4), (10, 1))));
+    st := Tui_app.open_dialog !st Tui_app.Palette;
+    p "selcopy.dialog %s" (esc2 (Tui_app.selection_copy_text !st ((0, 0), (10, 2))));
+    st := Tui_app.close_dialog !st;
+    p "case s6_label_copy";
+    let s6_lines = [ "hello world hello"; "aaa bbb" ] in
+    p "label.1 %d" (b01 (Tui_app.label_at s6_lines "hello" ~x:1 ~y:0));
+    p "label.2 %d" (b01 (Tui_app.label_at s6_lines "hello" ~x:12 ~y:0));
+    p "label.3 %d" (b01 (Tui_app.label_at s6_lines "hello" ~x:6 ~y:0));
+    p "label.4 %d" (b01 (Tui_app.label_at s6_lines "hello" ~x:0 ~y:5));
+    p "label.5 %d" (b01 (Tui_app.label_at s6_lines "aa" ~x:2 ~y:1));
+    st :=
+      s6_ses_msgs
+        [
+          s6_user "u1" 1000L "question";
+          (match s6_asst "a1" 2000L "answer text" with
+           | Message.Assistant a ->
+               Message.Assistant { a with finish = Some "stop" }
+           | m -> m);
+        ];
+    let s6_rendered = Tui_app.render_lines ~color:false ~width:80 ~height:24 !st in
+    let s6_glyph = "\u{29c9}" in
+    let s6_find_glyph lines =
+      let rec search_line line i =
+        let n = String.length line and m = String.length s6_glyph in
+        if i + m > n then None
+        else if String.sub line i m = s6_glyph then
+          Some (Tui.text_width (String.sub line 0 i))
+        else search_line line (i + 1)
+      in
+      let rec go y = function
+        | [] -> None
+        | line :: rest -> (
+            match search_line line 0 with
+            | Some col -> Some (col, y)
+            | None -> go (y + 1) rest)
+      in
+      go 0 lines
+    in
+    (match s6_find_glyph s6_rendered with
+     | None ->
+         p "copy.found_y -1";
+         p "copy.has 0";
+         p "copy.id -"
+     | Some (col, row) ->
+         p "copy.found_y %d" row;
+         (match Tui_app.copy_icon_hit !st ~x:col ~y:row with
+          | Some msg ->
+              p "copy.has 1";
+              p "copy.id %s" (Message.id msg)
+          | None ->
+              p "copy.has 0";
+              p "copy.id -"));
+    p "case s6_media";
+    st := s6_fresh ();
+    let s6_video =
+      Tui_screens.media_make ~id:"m1" ~kind:Tui_screens.Media_video
+        ~mime:"video/mp4" ~name:"clip.mp4" ~path:"/tmp/clip.mp4"
+        "file:///tmp/clip.mp4"
+    in
+    let s6_image =
+      Tui_screens.media_make ~id:"m2" ~kind:Tui_screens.Media_image
+        ~mime:"image/png" ~name:"pic.png" ~path:"/tmp/pic.png"
+        "file:///tmp/pic.png"
+    in
+    st := { !st with media_items = [ s6_video; s6_image ] };
+    st := Tui_app.open_panel !st Tui_app.Image_preview;
+    st := { !st with media_viewer = true; image_index = 0; media_playing = false };
+    let s6_media_dump tag st act =
+      p "%s.has 1" tag;
+      dump_action act;
+      p "%s.playing %d" tag (b01 st.Tui_app.media_playing);
+      p "%s.viewer %d" tag (b01 st.Tui_app.media_viewer);
+      p "%s.index %d" tag st.Tui_app.image_index;
+      p "%s.pip_playing %d" tag (b01 st.Tui_app.pip_playing);
+      p "%s.pip_has %d" tag (b01 (st.Tui_app.pip_item <> None))
+    in
+    let s6_click x y =
+      st := { !st with mouse_press = Some (x, y) };
+      match Tui_app.media_mouse_click !st `Release x y with
+      | Some (next, act) ->
+          st := next;
+          Some act
+      | None -> None
+    in
+    (match s6_click 40 10 with
+     | Some act -> s6_media_dump "media.stage" !st act
+     | None -> p "media.stage.has 0");
+    (match s6_click 42 20 with
+     | Some act -> s6_media_dump "media.film" !st act
+     | None -> p "media.film.has 0");
+    (match s6_click 79 1 with
+     | Some act -> s6_media_dump "media.close" !st act
+     | None -> p "media.close.has 0");
+    st := s6_fresh ();
+    st := { !st with pip_item = Some s6_video };
+    (match s6_click 60 10 with
+     | Some act -> s6_media_dump "media.pipstage" !st act
+     | None -> p "media.pipstage.has 0");
+    (match s6_click 74 6 with
+     | Some act -> s6_media_dump "media.pipexpand" !st act
+     | None -> p "media.pipexpand.has 0");
+    st := { !st with mouse_press = Some (10, 10) };
+    (match Tui_app.media_mouse_click !st `Release 30 30 with
+     | Some (next, act) ->
+         st := next;
+         s6_media_dump "media.none" !st act
+     | None ->
+         p "media.none.has 0";
+         dump_action Tui_app.Continue;
+         p "media.none.playing %d" (b01 !st.Tui_app.media_playing);
+         p "media.none.viewer %d" (b01 !st.Tui_app.media_viewer);
+         p "media.none.index %d" !st.Tui_app.image_index;
+         p "media.none.pip_playing %d" (b01 !st.Tui_app.pip_playing);
+         p "media.none.pip_has %d" (b01 (!st.Tui_app.pip_item <> None)));
+    p "media.press_x %d"
+      (match !st.Tui_app.mouse_press with Some (x, _) -> x | None -> -1);
+    p "case s6_knight";
+    st := s6_fresh ();
+    let s6_theme2 = (Tui_app.tui !st).Tui.theme in
+    List.iter
+      (fun f ->
+        dump_lines
+          (Printf.sprintf "knight.%d" f)
+          [ Tui_message.knight_rider_line ~theme:s6_theme2 ~frame:f () ])
+      [ 0; 4; 8; 12; 20; 30; 53 ];
+    dump_lines "knight.nc" [ Tui_message.knight_rider_line ~color:false ~theme:s6_theme2 ~frame:4 () ];
+    dump_lines "knight.noanim" [ Tui_message.knight_rider_line ~theme:s6_theme2 ~animations:false ~frame:4 () ];
+    dump_lines "interrupt.armed" [ Tui_message.interrupt_hint ~theme:s6_theme2 ~armed:true () ];
+    dump_lines "interrupt.plain" [ Tui_message.interrupt_hint ~theme:s6_theme2 ~armed:false () ];
+    dump_lines "interrupt.nc" [ Tui_message.interrupt_hint ~color:false ~theme:s6_theme2 ~armed:true () ];
+    p "case s6_tabs_status";
+    st := s6_fresh ();
+    let s6_req : Permission.request =
+      {
+        id = "r1";
+        session_id = "ses_b";
+        action = "edit";
+        resources = [ "x" ];
+        save = None;
+        source = None;
+        message = None;
+        required = false;
+        metadata = [];
+        metadata_json = None;
+        tool_name = None;
+        tool_input = None;
+        scope = None;
+        files = None;
+      }
+    in
+    st :=
+      {
+        !st with
+        live =
+          {
+            !st.Tui_app.live with
+            Tui_live.phase = Tui_live.Running;
+            permission =
+              Some
+                {
+                  Tui_live.request = s6_req;
+                  footer = Mini_service.permission_create s6_req;
+                  expanded = false;
+                };
+          };
+        permission_owner = Some "ses_b";
+        form_prompt =
+          Some (Form_present.create_view ~title:"Survey" ~fields:s5c_fields);
+        form_owner = Some "ses_c";
+      };
+    let s6_tabs_state =
+      {
+        !st.Tui_app.tabs with
+        tabs =
+          [
+            Tui_sidebar.make_tab ~title:"First" "ses_aaa";
+            Tui_sidebar.make_tab ~title:"Beta" "ses_b";
+            Tui_sidebar.make_tab ~title:"Gamma" "ses_c";
+          ];
+        active = "ses_aaa";
+      }
+    in
+    let s6_result = Tui_app.tabs_with_status !st s6_tabs_state in
+    List.iter
+      (fun (tab : Tui_sidebar.tab) ->
+        let att =
+          match tab.attention with
+          | Some Tui_sidebar.Attention_permission -> 1
+          | Some Tui_sidebar.Attention_question -> 2
+          | None -> 0
+        in
+        p "tabstat %s %d %d" tab.session_id (b01 tab.busy) att)
+      s6_result.Tui_sidebar.tabs
