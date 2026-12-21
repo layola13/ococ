@@ -1347,7 +1347,25 @@ fn h_mk_session_x1(metadata: &Vec<JsonTField>, perm_fields: &Vec<JsonTField>, pe
 fn h_mk_session_x1_x1(metadata: &Vec<JsonTField>, permissions: &Vec<JsonT>, revert_file_fields: &Vec<JsonTField>) -> SqSession {
     let revert_files: Vec<JsonT> = Vec::new();
     revert_files.push(JsonT::JObject(revert_file_fields));
-    return SqSession {
+    return h_mk_session_x1_x1_x1(metadata, permissions, &revert_files);
+}
+
+fn h_mk_session_x1_x1_x1(metadata: &Vec<JsonTField>, permissions: &Vec<JsonT>, revert_files: &Vec<JsonT>) -> SqSession {
+    let ctl_h_mk_session_x1_x1_b1: Option<SqSession> = h_mk_session_x1_x1_b1(metadata, permissions, &revert_files);
+    match ctl_h_mk_session_x1_x1_b1 {
+        Some(r) => { return r; },
+        None => {}
+    };
+    return h_mk_session_x1_x1_x2();
+}
+
+fn h_mk_session_x1_x1_x2() -> SqSession {
+    panic(9903);
+}
+
+
+fn h_mk_session_x1_x1_b1(metadata: &Vec<JsonTField>, permissions: &Vec<JsonT>, revert_files: &Vec<JsonT>) -> Option<SqSession> {
+    return Some(SqSession {
         id: h_s("ses1"),
         parent_id: Some(h_s("parent1")),
         fork: Some(SqFork {
@@ -1387,8 +1405,10 @@ fn h_mk_session_x1_x1(metadata: &Vec<JsonTField>, permissions: &Vec<JsonT>, reve
         time_viewed: Some(2200),
         time_archived: Some(2300),
         messages_rev: Vec::new(),
-    };
+    });
+    return None;
 }
+
 
 
 
@@ -2193,10 +2213,28 @@ fn h_save_remove(host: &SqHost, store: &SqStore) {
 
 fn h_save_remove_x1(host: &SqHost, store: &SqStore, session: &SqSession, m1: &SqMessage, content2: &Vec<SqPart>) {
     let m2: SqMessage = h_assistant_msg(5, "msg2", 2000, content2);
+    h_save_remove_x1_x2(host, store, session, m1, &m2);
+}
+
+fn h_save_remove_x1_x2(host: &SqHost, store: &SqStore, session: &SqSession, m1: &SqMessage, m2: &SqMessage) {
     let rev1: Vec<SqMessage> = Vec::new();
-    rev1.push(m2); rev1.push(m1);
+    h_save_remove_x1_x3(host, store, session, m1, &m2, &rev1);
+}
+
+fn h_save_remove_x1_x3(host: &SqHost, store: &SqStore, session: &SqSession, m1: &SqMessage, m2: &SqMessage, rev1: &Vec<SqMessage>) {
+    h_save_remove_x1_b1(m1, &m2, &rev1);
+    h_save_remove_x1_x4(host, store, session, m1, &m2, &rev1);
+}
+
+fn h_save_remove_x1_x4(host: &SqHost, store: &SqStore, session: &SqSession, m1: &SqMessage, m2: &SqMessage, rev1: &Vec<SqMessage>) {
     h_save_remove_x1_x1(host, store, session, m1, &m2, &rev1);
 }
+
+
+fn h_save_remove_x1_b1(m1: &SqMessage, m2: &SqMessage, rev1: &Vec<SqMessage>) {
+    rev1.push(m2); rev1.push(m1);
+}
+
 
 fn h_save_remove_x1_x1(host: &SqHost, store: &SqStore, session: &SqSession, m1: &SqMessage, m2: &SqMessage, rev1: &Vec<SqMessage>) {
     session.messages_rev = rev1;
@@ -2234,11 +2272,29 @@ fn h_save_remove_x4(host: &SqHost, store: &SqStore, session: &SqSession, m1: &Sq
 }
 
 fn h_save_remove_x5(host: &SqHost, store: &SqStore, session: &SqSession, m1: &SqMessage, m2: &SqMessage) {
-    h_drain(host);
+    h_save_remove_x5_b1(host);
+    h_save_remove_x5_x2(host, store, session, m1, m2);
+}
+
+fn h_save_remove_x5_x2(host: &SqHost, store: &SqStore, session: &SqSession, m1: &SqMessage, m2: &SqMessage) {
     let rev2: Vec<SqMessage> = Vec::new();
+    h_save_remove_x5_x3(host, store, session, m1, m2, &rev2);
+}
+
+fn h_save_remove_x5_x3(host: &SqHost, store: &SqStore, session: &SqSession, m1: &SqMessage, m2: &SqMessage, rev2: &Vec<SqMessage>) {
     rev2.push(m1); rev2.push(m2);
+    h_save_remove_x5_x4(host, store, session, &rev2);
+}
+
+fn h_save_remove_x5_x4(host: &SqHost, store: &SqStore, session: &SqSession, rev2: &Vec<SqMessage>) {
     h_save_remove_x5_x1(host, store, session, &rev2);
 }
+
+
+fn h_save_remove_x5_b1(host: &SqHost) {
+    h_drain(host);
+}
+
 
 fn h_save_remove_x5_x1(host: &SqHost, store: &SqStore, session: &SqSession, rev2: &Vec<SqMessage>) {
     session.messages_rev = rev2;
@@ -2266,11 +2322,29 @@ fn h_save_remove_x7(host: &SqHost, store: &SqStore, session: &SqSession) {
 }
 
 fn h_save_remove_x8(host: &SqHost, store: &SqStore, session: &SqSession, m2b: &SqMessage, m3: &SqMessage, rev3: &Vec<SqMessage>) {
-    rev3.push(m3); rev3.push(m2b);
+    h_save_remove_x8_b1(m2b, m3, rev3);
+    h_save_remove_x8_x2(host, store, session, rev3);
+}
+
+fn h_save_remove_x8_x2(host: &SqHost, store: &SqStore, session: &SqSession, rev3: &Vec<SqMessage>) {
     session.messages_rev = rev3;
+    h_save_remove_x8_x3(host, store, session);
+}
+
+fn h_save_remove_x8_x3(host: &SqHost, store: &SqStore, session: &SqSession) {
     h_set_drafts2(host, h_no_drafts(), h_no_drafts());
+    h_save_remove_x8_x4(host, store, session);
+}
+
+fn h_save_remove_x8_x4(host: &SqHost, store: &SqStore, session: &SqSession) {
     h_save_remove_x8_x1(host, store, session);
 }
+
+
+fn h_save_remove_x8_b1(m2b: &SqMessage, m3: &SqMessage, rev3: &Vec<SqMessage>) {
+    rev3.push(m3); rev3.push(m2b);
+}
+
 
 fn h_save_remove_x8_x1(host: &SqHost, store: &SqStore, session: &SqSession) {
     h_q1(host, SqRow { fields: h_fields1(h_some("1")) });
@@ -2891,16 +2965,34 @@ fn h_instruction_state(host: &SqHost, store: &SqStore) {
 fn h_instruction_state_x1(host: &SqHost, store: &SqStore, save_fields: &Vec<JsonTField>) {
     save_fields.push(h_jfield("a", h_jnum("1")));
     let arr_items: Vec<JsonT> = Vec::new();
+    h_instruction_state_x1_x3(host, store, save_fields, &arr_items);
+}
+
+fn h_instruction_state_x1_x3(host: &SqHost, store: &SqStore, save_fields: &Vec<JsonTField>, arr_items: &Vec<JsonT>) {
     arr_items.push(h_jnum("1"));
     let save_values: Vec<SqJsonPair> = Vec::new();
-    save_values.push(SqJsonPair {
-        key: h_s("core"), value: JsonT::JObject(save_fields),
-    });
+    h_instruction_state_x1_x4(host, store, save_fields, &arr_items, &save_values);
+}
+
+fn h_instruction_state_x1_x4(host: &SqHost, store: &SqStore, save_fields: &Vec<JsonTField>, arr_items: &Vec<JsonT>, save_values: &Vec<SqJsonPair>) {
+    h_instruction_state_x1_b1(save_fields, &save_values);
     save_values.push(SqJsonPair {
         key: h_s("arr"), value: JsonT::JArray(arr_items),
     });
+    h_instruction_state_x1_x5(host, store, &save_values);
+}
+
+fn h_instruction_state_x1_x5(host: &SqHost, store: &SqStore, save_values: &Vec<SqJsonPair>) {
     h_instruction_state_x1_x1(host, store, &save_values);
 }
+
+
+fn h_instruction_state_x1_b1(save_fields: &Vec<JsonTField>, save_values: &Vec<SqJsonPair>) {
+    save_values.push(SqJsonPair {
+        key: h_s("core"), value: JsonT::JObject(save_fields),
+    });
+}
+
 
 fn h_instruction_state_x1_x1(host: &SqHost, store: &SqStore, save_values: &Vec<SqJsonPair>) {
     sq_instruction_values_save(host, store, h_s("ses1"), save_values);
