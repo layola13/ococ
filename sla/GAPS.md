@@ -4757,3 +4757,25 @@ float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
   vs oracle, golden sha 5d898ebb unchanged through the
   slimming and splits. Native leg pending xiaomao bear
   SA rerun decides. WIP, not PASS.
+
+## AD8-identity_wire-1. iw_number_as_int unified to AD7 exact
+
+- Construct: Json.as_int over Number raw (lib/json.ml:86-90)
+  via iw_number_as_int, observed through callback_port
+  (clamped 1..65535 in iw_callback_port).
+- Repro: naive f64 accumulation inexact on long mantissas;
+  i64 cast ran before the |f| < 2^53 range check.
+- Fix: delegate to jsone_parse_number_bits with bound-first
+  check mirroring jsone_as_int; local IwNumParse/iw_num_digits
+  deleted. Oracle info section +14 callback_port cases
+  (1.0/1e2/0.5/-0.0/4503599627370496.5/9007199254740991/
+  9007199254740992/9007199254740993/1e999/-9007199254740991/
+  65535.0/6.5535e4/-1.0/1e-999; values past the port clamp
+  observe as None), oracle total 59 -> 73 lines
+  byte-identical x2, JS leg 73/73 0 diff (build-js
+  --fn-size-error 5000, fn-size peak reg_case3/reg_case5
+  4826), dump-sa 330304 lines. run_identity_wire_objdiff.sh
+  rewritten to oracle-x2 + JS leg + ORACLE_ONLY/SKIP_NATIVE
+  (toolchain/root + ocaml-sci-merge paths).
+- Native leg not run locally; pending xiaomao bear SA
+  rerun. WIP, not PASS.

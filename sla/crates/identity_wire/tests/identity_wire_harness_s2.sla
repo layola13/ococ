@@ -173,6 +173,20 @@ fn info_cases_b() {
     info_case(19, "[]");
     info_case(20, "\"str\"");
     info_case(21, "42");
+    info_case(22, "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":1.0}");
+    info_case(23, "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":1e2}");
+    info_case(24, "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":0.5}");
+    info_case(25, "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":-0.0}");
+    info_case(26, "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":4503599627370496.5}");
+    info_case(27, "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":9007199254740991}");
+    info_case(28, "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":9007199254740992}");
+    info_case(29, "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":9007199254740993}");
+    info_case(30, "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":1e999}");
+    info_case(31, "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":-9007199254740991}");
+    info_case(32, "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":65535.0}");
+    info_case(33, "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":6.5535e4}");
+    info_case(34, "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":-1.0}");
+    info_case(35, "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":1e-999}");
 }
 
 fn named_json(id: string, text: string) -> IwNamedJson {

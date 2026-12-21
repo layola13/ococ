@@ -138,6 +138,20 @@ let () =
       "[]";
       "\"str\"";
       "42";
+      "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":1.0}";
+      "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":1e2}";
+      "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":0.5}";
+      "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":-0.0}";
+      "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":4503599627370496.5}";
+      "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":9007199254740991}";
+      "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":9007199254740992}";
+      "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":9007199254740993}";
+      "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":1e999}";
+      "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":-9007199254740991}";
+      "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":65535.0}";
+      "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":6.5535e4}";
+      "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":-1.0}";
+      "{\"type\":\"oidc\",\"name\":\"i\",\"issuer\":\"i\",\"client_id\":\"c\",\"callback_port\":1e-999}";
     ]
   in
   List.iteri
