@@ -182,7 +182,7 @@ fn print_w(i: i64, x: f64) {
     let line: Str = lit("W");
     line = str_cat(line, idx_str(i));
     line = str_cat(line, lit(" bits="));
-    line = str_cat(line, hex16(f64_to_bits(json_float_value(v))));
+    line = str_cat(line, hex16(f64_to_bits(json_float_value(&v))));
     str_println(line);
 }
 
@@ -342,7 +342,7 @@ fn h_floats() {
         let j: Json = Json::Float(v[k]);
         let body: Str = json_canon(&j);
         body = str_cat(body, lit(" val="));
-        body = str_cat(body, hex16(f64_to_bits(json_float_value(j))));
+        body = str_cat(body, hex16(f64_to_bits(json_float_value(&j))));
         emit(lab("F", k), body);
         k = k + 1;
     }
@@ -419,10 +419,11 @@ fn h_raws() {
     while k < len(sign) {
         let bits: u64 = ((sign[k] as u64) << (63 as u64))
             | ((biased[k] as u64) << (52 as u64)) | (frac[k] as u64);
-        let j: Json = json_float(json_float_value(Json::Float(bits)));
+        let jf: Json = Json::Float(bits);
+        let j: Json = json_float(json_float_value(&jf));
         let body: Str = json_canon(&j);
         body = str_cat(body, lit(" val="));
-        body = str_cat(body, hex16(f64_to_bits(json_float_value(j))));
+        body = str_cat(body, hex16(f64_to_bits(json_float_value(&j))));
         emit(lab("R", k), body);
         k = k + 1;
     }
@@ -736,7 +737,7 @@ fn h_tagged_one(k: i64, j: Json) {
     body = str_cat(body, lit(" "));
     body = str_cat(body, json_canon(&j));
     body = str_cat(body, lit(" val="));
-    body = str_cat(body, hex16(f64_to_bits(json_float_value(j))));
+    body = str_cat(body, hex16(f64_to_bits(json_float_value(&j))));
     emit(lab("T", k), body);
 }
 
@@ -798,7 +799,7 @@ fn h_bits_opt(has: i64, bits: i64) -> Str {
     return lit("-");
 }
 
-fn h_model_slots(m: MsMessage, base_o: u64, has_n: u64) -> Str {
+fn h_model_slots(m: &MsMessage, base_o: u64, has_n: u64) -> Str {
     if m.n[has_n] != 1 { return lit("-"); };
     let out: Str = ms_cat3(h_opt(m.o[base_o]), lit("/"),
                            h_opt(m.o[base_o + 1]));
@@ -811,7 +812,7 @@ fn h_model_slots(m: MsMessage, base_o: u64, has_n: u64) -> Str {
     return out;
 }
 
-fn h_error_slots(m: MsMessage, base_s: u64, base_n: u64,
+fn h_error_slots(m: &MsMessage, base_s: u64, base_n: u64,
                  has: i64) -> Str {
     if has != 1 { return lit("-"); };
     let e: MsError = MsError {
@@ -821,10 +822,10 @@ fn h_error_slots(m: MsMessage, base_s: u64, base_n: u64,
     if m.n[base_n + 2] == 1 {
         e.retry_after_ms = Some(m.n[base_n + 3]);
     };
-    return ms_error_canon(e);
+    return ms_error_canon(&e);
 }
 
-fn h_tokens_slots(m: MsMessage, has_n: u64) -> Str {
+fn h_tokens_slots(m: &MsMessage, has_n: u64) -> Str {
     if m.n[has_n] != 1 { return lit("-"); };
     return ms_cat10(lit("tok("), ms_hex16(m.n[has_n + 1] as u64),
         lit(","), ms_hex16(m.n[has_n + 2] as u64), lit(","),
@@ -834,26 +835,26 @@ fn h_tokens_slots(m: MsMessage, has_n: u64) -> Str {
         str_empty());
 }
 
-fn h_list_opt(m: MsMessage, s_idx: u64, n_idx: u64) -> Str {
+fn h_list_opt(m: &MsMessage, s_idx: u64, n_idx: u64) -> Str {
     if m.n[n_idx] == 1 { return m.s[s_idx]; };
     return lit("-");
 }
 
-fn h_snapshot_slots(m: MsMessage) -> Str {
+fn h_snapshot_slots(m: &MsMessage) -> Str {
     if m.n[27] != 1 { return lit("-"); };
     return ms_cat8(lit("snap("), h_opt(m.o[13]), lit(","),
         h_opt(m.o[14]), lit(","), h_list_opt(m, 23, 53), lit(")"),
         str_empty());
 }
 
-fn h_retry_slots(m: MsMessage) -> Str {
+fn h_retry_slots(m: &MsMessage) -> Str {
     if m.n[14] != 1 { return lit("-"); };
     return ms_cat8(lit("retry("), ms_int_str(m.n[15]), lit(","),
         ms_int_str(m.n[16]), lit(","),
         h_error_slots(m, 11, 17, 1), lit(")"), str_empty());
 }
 
-fn h_compaction_status(m: MsMessage) -> Str {
+fn h_compaction_status(m: &MsMessage) -> Str {
     if m.n[34] == 0 {
         return ms_cat3(lit("running("), ms_esc(m.s[13]), lit(")"));
     };
@@ -870,12 +871,12 @@ fn h_compaction_status(m: MsMessage) -> Str {
         h_tokens_slots(m, 37), lit(")"), str_empty());
 }
 
-fn h_location_slots(m: MsMessage) -> Str {
+fn h_location_slots(m: &MsMessage) -> Str {
     return ms_cat6(lit("loc("), h_opt(m.o[15]), lit(","),
         h_opt(m.o[16]), lit(")"), str_empty());
 }
 
-fn h_prev_loc_slots(m: MsMessage) -> Str {
+fn h_prev_loc_slots(m: &MsMessage) -> Str {
     if m.n[29] != 1 { return lit("-"); };
     let loc: Str = ms_cat6(lit("loc("), h_opt(m.o[17]), lit(","),
         h_opt(m.o[18]), lit(")"), str_empty());
@@ -883,7 +884,7 @@ fn h_prev_loc_slots(m: MsMessage) -> Str {
         lit(","), h_opt(m.o[20]), lit(")"), str_empty());
 }
 
-fn h_shell_out_slots(m: MsMessage) -> Str {
+fn h_shell_out_slots(m: &MsMessage) -> Str {
     if m.n[30] != 1 { return lit("-"); };
     let trunc: Str = lit("false");
     if m.n[33] == 1 { trunc = lit("true"); };
@@ -893,14 +894,14 @@ fn h_shell_out_slots(m: MsMessage) -> Str {
         lit(")"), str_empty(), str_empty());
 }
 
-fn h_extra_user(m: MsMessage) -> Str {
+fn h_extra_user(m: &MsMessage) -> Str {
     return ms_cat8(lit("user("), ms_esc(m.s[0]), lit(","),
         h_list_opt(m, 17, 47), lit(","), h_list_opt(m, 18, 48),
         ms_cat3(lit(","), h_list_opt(m, 19, 49), lit(")")),
         str_empty());
 }
 
-fn h_extra_assistant(m: MsMessage) -> Str {
+fn h_extra_assistant(m: &MsMessage) -> Str {
     let head: Str = ms_cat10(lit("assistant("), ms_esc(m.s[1]),
         lit(","), h_model_slots(m, 7, 43), lit(","), h_opt(m.o[0]),
         lit(","), m.s[15], lit(","), h_snapshot_slots(m));
@@ -916,7 +917,7 @@ fn h_extra_assistant(m: MsMessage) -> Str {
     return ms_cat3(head, mid, tail);
 }
 
-fn h_extra(m: MsMessage) -> Str {
+fn h_extra(m: &MsMessage) -> Str {
     if m.kind == 0 { return h_extra_user(m); };
     if m.kind == 1 { return h_extra_assistant(m); };
     if m.kind == 2 {
@@ -961,8 +962,8 @@ fn h_extra(m: MsMessage) -> Str {
         str_empty());
 }
 
-fn h_dump(tag: string, m: MsMessage) {
-    let md: Str = ms_metadata_canon(&m);
+fn h_dump(tag: string, m: &MsMessage) {
+    let md: Str = ms_metadata_canon(m);
     let extra: Str = h_extra(m);
     let common: Str = ms_cat18(lit("MSG "), lit(tag), lit(" type="),
         ms_type_name(m), lit(" id="), ms_esc(ms_id(m)), lit(" tc="),
@@ -973,12 +974,12 @@ fn h_dump(tag: string, m: MsMessage) {
     h_line(common);
 }
 
-fn h_dump_norm(tag: string, m: MsMessage) {
+fn h_dump_norm(tag: string, m: &MsMessage) {
     let shape: Str = lit("bad-id");
     if ms_id(m).len == 30 { shape = lit("msg-shape"); };
     let tc: Str = lit("nonpos");
     if ms_time_created(m) > 0 { tc = lit("pos"); };
-    let md: Str = ms_metadata_canon(&m);
+    let md: Str = ms_metadata_canon(m);
     let extra: Str = h_extra(m);
     let common: Str = ms_cat18(lit("MSGN "), lit(tag), lit(" type="),
         ms_type_name(m), lit(" id="), shape, lit(" tc="), tc,
@@ -1073,7 +1074,7 @@ fn h_p2_model_ref() {
                 };
                 h_line(ms_cat6(lit("MR"), ms_int_str(i as i64),
                     lit(" "), canon, lit(" "),
-                    ms_esc(ms_model_ref_to_string(r))));
+                    ms_esc(ms_model_ref_to_string(&r))));
             },
             None => {
                 h_line(ms_cat6(lit("MR"), ms_int_str(i as i64),
@@ -1099,8 +1100,9 @@ fn h_p2_errors() {
     msgs.push(lit("xFree usage limit reachedy"));
     let i: u64 = 0;
     while i < (len(msgs) as u64) {
+        let emsg: MsError = ms_error_of_message(msgs[i]);
         h_line(ms_cat4(lit("EM"), ms_int_str(i as i64), lit(" "),
-            ms_error_canon(ms_error_of_message(msgs[i]))));
+            ms_error_canon(&emsg)));
         i = i + 1;
     }
     let types: Vec<Str> = Vec::new();
@@ -1139,41 +1141,47 @@ fn h_p2_errors() {
         let e: MsError = MsError {
             type_: types[i], message: lit("m"), status: Some(429),
             retry_after_ms: Some(5) };
+        let ne: MsError = ms_normalize_error(&e);
         h_line(ms_cat4(lit("NE"), ms_int_str(i as i64), lit(" "),
-            ms_error_canon(ms_normalize_error(e))));
+            ms_error_canon(&ne)));
         i = i + 1;
     }
 }
 
 fn h_p2_status() {
+    let no_md: Option<Vec<JsonField>> = None;
     let s0: MsContent = ms_content_tool(
-        lit("1"), lit("n"), None, None, 0, 1, None, None);
-    h_line(ms_cat3(lit("TS0 "), ms_tool_state_status(s0),
+        lit("1"), lit("n"), None, &no_md, 0, 1, None, None);
+    h_line(ms_cat3(lit("TS0 "), ms_tool_state_status(&s0),
                    str_empty()));
     let s1: MsContent = ms_content_tool(
-        lit("1"), lit("n"), None, None, 1, 1, None, None);
-    h_line(ms_cat3(lit("TS1 "), ms_tool_state_status(s1),
+        lit("1"), lit("n"), None, &no_md, 1, 1, None, None);
+    h_line(ms_cat3(lit("TS1 "), ms_tool_state_status(&s1),
                    str_empty()));
     let s2: MsContent = ms_content_tool(
-        lit("1"), lit("n"), None, None, 2, 1, None, None);
-    h_line(ms_cat3(lit("TS2 "), ms_tool_state_status(s2),
+        lit("1"), lit("n"), None, &no_md, 2, 1, None, None);
+    h_line(ms_cat3(lit("TS2 "), ms_tool_state_status(&s2),
                    str_empty()));
     let s3: MsContent = ms_content_tool(
-        lit("1"), lit("n"), None, None, 3, 1, None, None);
-    h_line(ms_cat3(lit("TS3 "), ms_tool_state_status(s3),
+        lit("1"), lit("n"), None, &no_md, 3, 1, None, None);
+    h_line(ms_cat3(lit("TS3 "), ms_tool_state_status(&s3),
                    str_empty()));
-    h_line(ms_cat3(lit("CT0 "), ms_assistant_content_type(
-        ms_content_text(lit("t"), None)), str_empty()));
-    h_line(ms_cat3(lit("CT1 "), ms_assistant_content_type(
-        ms_content_reasoning(lit("r"), None, None, None)),
-        str_empty()));
-    h_line(ms_cat3(lit("CT2 "), ms_assistant_content_type(
-        ms_content_compaction(lit("p"), None, None, None)),
-        str_empty()));
-    h_line(ms_cat3(lit("CT3 "), ms_assistant_content_type(s0),
+    let ct0: MsContent = ms_content_text(lit("t"), &no_md);
+    h_line(ms_cat3(lit("CT0 "), ms_assistant_content_type(&ct0),
                    str_empty()));
+    let ct1: MsContent = ms_content_reasoning(lit("r"), &no_md, None,
+                                              None);
+    h_line(ms_cat3(lit("CT1 "), ms_assistant_content_type(&ct1),
+                   str_empty()));
+    let ct2: MsContent = ms_content_compaction(lit("p"), None, None,
+                                               None);
+    h_line(ms_cat3(lit("CT2 "), ms_assistant_content_type(&ct2),
+                   str_empty()));
+    h_line(ms_cat3(lit("CT3 "), ms_assistant_content_type(&s0),
+                   str_empty()));
+    let tie: MsError = ms_tools_interrupted_error();
     h_line(ms_cat3(lit("TIE "),
-        ms_error_canon(ms_tools_interrupted_error()), str_empty()));
+        ms_error_canon(&tie), str_empty()));
 }
 
 fn h_p2_nan() {
@@ -1187,8 +1195,8 @@ fn h_p2_nan() {
     let i: u64 = 0;
     while i < (len(payloads) as u64) {
         let bits: u64 = payloads[i];
-        let rt: u64 = f64_to_bits(json_float_value(
-            Json::Float(bits)));
+        let jf: Json = Json::Float(bits);
+        let rt: u64 = f64_to_bits(json_float_value(&jf));
         let rt_canon: Str = ms_hex16(rt);
         let exp: u64 = (bits >> 52) & 2047;
         let frac: u64 = bits & 4503599627370495;
@@ -1242,30 +1250,44 @@ fn h_fields1(key: string, value: Json) -> Vec<JsonField> {
 }
 
 fn h_p2_user() {
-    h_dump("u0", ms_user(Some(lit("msg_u0")), None, None, None,
-        None, Some(100), h_def_id(), 1700000000000, lit("hello")));
+    let no_md: Option<Vec<JsonField>> = None;
+    let no_json: Option<Vec<Json>> = None;
+    let msg_u0: MsMessage = ms_user(Some(lit("msg_u0")), &no_md, &no_json,
+        &no_json, &no_json, Some(100), h_def_id(), 1700000000000,
+        lit("hello"));
+    h_dump("u0", &msg_u0);
     let files: Vec<Json> = Vec::new();
     files.push(Json::Text(lit("f")));
     files.push(Json::Float(9221120237041090560 as u64));
     let agents: Vec<Json> = Vec::new();
     let skills: Vec<Json> = Vec::new();
     skills.push(Json::Obj(h_fields1("s", Json::Bool(true))));
-    h_dump("u1", ms_user(Some(lit("msg_u1")), Some(h_md()),
-        Some(files), Some(agents), Some(skills), Some(101),
-        h_def_id(), 1700000000000, lit("hi\\there")));
+    let md1: Option<Vec<JsonField>> = Some(h_md());
+    let files_o: Option<Vec<Json>> = Some(files);
+    let agents_o: Option<Vec<Json>> = Some(agents);
+    let skills_o: Option<Vec<Json>> = Some(skills);
+    let msg_u1: MsMessage = ms_user(Some(lit("msg_u1")), &md1,
+        &files_o, &agents_o, &skills_o, Some(101),
+        h_def_id(), 1700000000000, lit("hi\\there"));
+    h_dump("u1", &msg_u1);
     let empty_md: Vec<JsonField> = Vec::new();
-    h_dump_norm("u2", ms_user(None, Some(empty_md), None, None, None,
+    let md2: Option<Vec<JsonField>> = Some(empty_md);
+    let msg_u2: MsMessage = ms_user(None, &md2, &no_json, &no_json,
+        &no_json,
         Some(102), lit("msg_00000000000000000000000000"),
-        1700000000000, lit("")));
+        1700000000000, lit(""));
+    h_dump_norm("u2", &msg_u2);
 }
 
 fn h_push_text_hello(content: &Vec<MsContent>) {
-    content.push(ms_content_text(lit("Hello "),
-        Some(h_fields1("n", Json::Int(2)))));
+    let native: Option<Vec<JsonField>> =
+        Some(h_fields1("n", Json::Int(2)));
+    content.push(ms_content_text(lit("Hello "), &native));
 }
 
 fn h_push_reasoning(content: &Vec<MsContent>) {
-    content.push(ms_content_reasoning(lit("think"), None,
+    let no_md: Option<Vec<JsonField>> = None;
+    content.push(ms_content_reasoning(lit("think"), &no_md,
         Some(10), Some(11)));
 }
 
@@ -1283,8 +1305,9 @@ fn h_content_a0() -> Vec<MsContent> {
 }
 
 fn h_tool_completed() -> MsContent {
+    let no_md: Option<Vec<JsonField>> = None;
     let c: MsContent = ms_content_tool(lit("t1"), lit("bash"),
-        Some(true), None, 2, 20, Some(21), Some(22));
+        Some(true), &no_md, 2, 20, Some(21), Some(22));
     c.f[1] = Some(h_fields1("cmd", Json::Text(lit("ls"))));
     let tc: Vec<MsToolContent> = Vec::new();
     tc.push(MsToolContent::ToolText(lit("out")));
@@ -1293,37 +1316,42 @@ fn h_tool_completed() -> MsContent {
         name: Some(lit("x.txt")) }));
     tc.push(MsToolContent::ToolFile(MsToolFile {
         uri: lit("u2"), mime: lit("m2"), name: None }));
-    ms_content_set_completed(&c, tc);
+    ms_content_set_completed(&c, &tc);
     c.f[2] = Some(h_fields1("ms", Json::Int(3)));
     return c;
 }
 
 fn h_tool_running() -> MsContent {
+    let native: Option<Vec<JsonField>> = Some(Vec::new());
     let c: MsContent = ms_content_tool(lit("t2"), lit("read"),
-        Some(false), Some(Vec::new()), 1, 23, None, None);
+        Some(false), &native, 1, 23, None, None);
     c.f[1] = Some(h_fields1("path", Json::Text(lit("/tmp"))));
     let empty_md: Vec<JsonField> = Vec::new();
     c.f[2] = Some(empty_md);
-    ms_content_set_data(&c, Json::Int(7));
+    let data7: Json = Json::Int(7);
+    ms_content_set_data(&c, &data7);
     return c;
 }
 
 fn h_tool_streaming() -> MsContent {
+    let no_md: Option<Vec<JsonField>> = None;
     let c: MsContent = ms_content_tool(lit("t3"), lit("write"),
-        None, None, 0, 24, None, None);
+        None, &no_md, 0, 24, None, None);
     c.s[4] = lit("{\"partial");
     return c;
 }
 
 fn h_tool_error() -> MsContent {
+    let no_md: Option<Vec<JsonField>> = None;
     let c: MsContent = ms_content_tool(lit("t4"), lit("edit"),
-        None, None, 3, 25, Some(26), Some(27));
+        None, &no_md, 3, 25, Some(26), Some(27));
     let empty: Vec<JsonField> = Vec::new();
     c.f[1] = Some(empty);
-    ms_content_set_error(&c, h_err());
+    let herr: MsError = h_err();
+    ms_content_set_error(&c, &herr);
     let tc: Vec<MsToolContent> = Vec::new();
     tc.push(MsToolContent::ToolText(lit("partial")));
-    ms_content_set_error_content(&c, tc);
+    ms_content_set_error_content(&c, &tc);
     return c;
 }
 
@@ -1351,7 +1379,8 @@ fn h_push_error(content: &Vec<MsContent>) {
 }
 
 fn h_push_world(content: &Vec<MsContent>) {
-    content.push(ms_content_text(lit("world"), None));
+    let no_md: Option<Vec<JsonField>> = None;
+    content.push(ms_content_text(lit("world"), &no_md));
 }
 
 fn h_content_a0_rest(content: &Vec<MsContent>) {
@@ -1374,58 +1403,82 @@ fn h_p2_assistant_a0() {
     h_content_a0_rest(&content);
     let retry: MsRetry = MsRetry {
         attempt: 2, at: 999, error: h_err() };
-    h_dump("a0", ms_assistant(Some(lit("msg_a0")), Some(h_md()),
-        Some(lit("cred1")), Some(h_snap_a0()), Some(lit("stop")),
-        Some(lit("end_turn")),
-        Some(h_fields1("api", Json::Text(lit("responses")))),
-        Some(9221120237041090560 as u64), Some(h_tokens()),
-        Some(h_err()), Some(retry), Some(200), Some(210),
+    let md: Option<Vec<JsonField>> = Some(h_md());
+    let snap: Option<MsSnapshot> = Some(h_snap_a0());
+    let native: Option<Vec<JsonField>> =
+        Some(h_fields1("api", Json::Text(lit("responses"))));
+    let tokens: Option<MsTokens> = Some(h_tokens());
+    let err: Option<MsError> = Some(h_err());
+    let retry_o: Option<MsRetry> = Some(retry);
+    let model: MsModelRef = h_model();
+    let msg_a0: MsMessage = ms_assistant(Some(lit("msg_a0")), &md,
+        Some(lit("cred1")), &snap, Some(lit("stop")),
+        Some(lit("end_turn")), &native,
+        Some(9221120237041090560 as u64), &tokens,
+        &err, &retry_o, Some(200), Some(210),
         Some(220), Some(230), h_def_id(), 1700000000000,
-        lit("build"), h_model(), content));
+        lit("build"), &model, &content);
+    h_dump("a0", &msg_a0);
 }
 
 fn h_p2_assistant_a1() {
     let empty_content: Vec<MsContent> = Vec::new();
-    h_dump("a1", ms_assistant(Some(lit("msg_a1")), None, None,
-        None, None, None, None, None, None, None, None, Some(201),
-        None, None, None, h_def_id(), 1700000000000, lit("plan"),
-        h_model2(), empty_content));
+    let no_md: Option<Vec<JsonField>> = None;
+    let no_snap: Option<MsSnapshot> = None;
+    let no_tokens: Option<MsTokens> = None;
+    let no_err: Option<MsError> = None;
+    let no_retry: Option<MsRetry> = None;
+    let model: MsModelRef = h_model2();
+    let msg_a1: MsMessage = ms_assistant(Some(lit("msg_a1")), &no_md, None,
+        &no_snap, None, None, &no_md, None, &no_tokens, &no_err,
+        &no_retry, Some(201), None, None, None, h_def_id(),
+        1700000000000, lit("plan"), &model, &empty_content);
+    h_dump("a1", &msg_a1);
 }
 
 fn h_p2_assistant_at() {
-    let at0: MsMessage = ms_assistant_text_a(Some(h_md()),
+    let md: Option<Vec<JsonField>> = Some(h_md());
+    let at0: MsMessage = ms_assistant_text_a(&md,
         h_def_id(), 1700000000000, lit("build"), lit("answer"));
+    let model0: MsModelRef = h_model();
     ms_assistant_text_b(&at0, Some(lit("c")), Some(lit("stop")),
-                        h_model());
+                        &model0);
+    let tokens: Option<MsTokens> = Some(h_tokens());
     ms_assistant_text_aux(&at0, Some(f64_to_bits(0.25)),
-                          Some(h_tokens()), Some(300));
-    h_dump_norm("at0", at0);
-    let at1: MsMessage = ms_assistant_text_a(None, h_def_id(),
+                          &tokens, Some(300));
+    h_dump_norm("at0", &at0);
+    let no_md: Option<Vec<JsonField>> = None;
+    let at1: MsMessage = ms_assistant_text_a(&no_md, h_def_id(),
         1700000000000, lit("x"), lit(""));
-    ms_assistant_text_b(&at1, None, None, h_model2());
-    h_dump_norm("at1", at1);
+    let model1: MsModelRef = h_model2();
+    ms_assistant_text_b(&at1, None, None, &model1);
+    h_dump_norm("at1", &at1);
 }
 
 fn h_unsettled_s1() -> MsContent {
+    let no_md: Option<Vec<JsonField>> = None;
     let s1: MsContent = ms_content_tool(lit("s1"), lit("a"), None,
-        None, 0, 1, Some(2), None);
+        &no_md, 0, 1, Some(2), None);
     s1.s[4] = lit("partial");
     return s1;
 }
 
 fn h_unsettled_r1() -> MsContent {
+    let no_md: Option<Vec<JsonField>> = None;
     let r1: MsContent = ms_content_tool(lit("r1"), lit("b"),
-        Some(true), None, 1, 3, None, None);
+        Some(true), &no_md, 1, 3, None, None);
     r1.f[1] = Some(h_fields1("x", Json::Int(1)));
     let empty_md: Vec<JsonField> = Vec::new();
     r1.f[2] = Some(empty_md);
-    ms_content_set_data(&r1, Json::Null);
+    let data_null: Json = Json::Null;
+    ms_content_set_data(&r1, &data_null);
     return r1;
 }
 
 fn h_unsettled_r2() -> MsContent {
+    let no_md: Option<Vec<JsonField>> = None;
     let r2: MsContent = ms_content_tool(lit("r2"), lit("c"), None,
-        None, 1, 4, None, Some(5));
+        &no_md, 1, 4, None, Some(5));
     let empty: Vec<JsonField> = Vec::new();
     r2.f[1] = Some(empty);
     r2.f[2] = Some(h_fields1("m", Json::Bool(false)));
@@ -1433,29 +1486,33 @@ fn h_unsettled_r2() -> MsContent {
 }
 
 fn h_unsettled_c1() -> MsContent {
+    let no_md: Option<Vec<JsonField>> = None;
     let c1: MsContent = ms_content_tool(lit("c1"), lit("d"), None,
-        None, 2, 6, None, Some(7));
+        &no_md, 2, 6, None, Some(7));
     let empty: Vec<JsonField> = Vec::new();
     c1.f[1] = Some(empty);
     let tc1: Vec<MsToolContent> = Vec::new();
     tc1.push(MsToolContent::ToolText(lit("done")));
-    ms_content_set_completed(&c1, tc1);
+    ms_content_set_completed(&c1, &tc1);
     return c1;
 }
 
 fn h_unsettled_e1() -> MsContent {
+    let no_md: Option<Vec<JsonField>> = None;
     let e1: MsContent = ms_content_tool(lit("e1"), lit("e"), None,
-        None, 3, 8, None, Some(9));
+        &no_md, 3, 8, None, Some(9));
     let empty: Vec<JsonField> = Vec::new();
     e1.f[1] = Some(empty);
-    ms_content_set_error(&e1, h_err());
+    let herr: MsError = h_err();
+    ms_content_set_error(&e1, &herr);
     let empty_md: Vec<JsonField> = Vec::new();
     e1.f[2] = Some(empty_md);
     return e1;
 }
 
 fn h_push_keep(content: &Vec<MsContent>) {
-    content.push(ms_content_text(lit("keep"), None));
+    let no_md: Option<Vec<JsonField>> = None;
+    content.push(ms_content_text(lit("keep"), &no_md));
 }
 
 fn h_push_s1(content: &Vec<MsContent>) {
@@ -1479,7 +1536,8 @@ fn h_push_e1(content: &Vec<MsContent>) {
 }
 
 fn h_push_reasoning_r(content: &Vec<MsContent>) {
-    content.push(ms_content_reasoning(lit("r"), None, None, None));
+    let no_md: Option<Vec<JsonField>> = None;
+    content.push(ms_content_reasoning(lit("r"), &no_md, None, None));
 }
 
 fn h_unsettled() -> Vec<MsContent> {
@@ -1496,89 +1554,130 @@ fn h_unsettled() -> Vec<MsContent> {
 
 fn h_p2_fail() {
     let content: Vec<MsContent> = h_unsettled();
-    let before: Str = ms_content_list_canon(content);
+    let before: Str = ms_content_list_canon(&content);
     ms_fail_unsettled_tools(&content, 424242);
-    h_line(ms_cat3(lit("FU0 "), ms_content_list_canon(content),
+    h_line(ms_cat3(lit("FU0 "), ms_content_list_canon(&content),
                    str_empty()));
     h_line(ms_cat3(lit("FU1 "), before, str_empty()));
 }
 
 fn h_p2_norm() {
-    h_dump_norm("sy0", ms_system(Some(h_md()), Some(lit("d")),
-        h_def_id(), 1700000000000, lit("sys")));
-    h_dump_norm("sy1", ms_system(None, None, h_def_id(),
-        1700000000000, lit("plain")));
-    h_dump_norm("sn0", ms_synthetic(None, Some(lit("d2")),
-        h_def_id(), 1700000000000, lit("syn")));
-    h_dump_norm("sn1", ms_synthetic(None, None, h_def_id(),
-        1700000000000, lit("syn2")));
-    h_dump_norm("id0", ms_idle(Some(h_md()), Some(h_err()),
-        h_def_id(), 1700000000000, lit("completed")));
-    h_dump_norm("id1", ms_idle(None, None, h_def_id(),
-        1700000000000, lit("aborted")));
-    h_dump_norm("ms0", ms_model_selected(Some(h_model2()),
-        h_model(), h_def_id(), 1700000000000));
-    h_dump_norm("ms1", ms_model_selected(None, h_model2(),
-        h_def_id(), 1700000000000));
-    h_dump_norm("sk0", ms_skill(Some(h_md()), h_def_id(),
-        1700000000000, lit("git"), lit("Git"), lit("do git")));
+    let md: Option<Vec<JsonField>> = Some(h_md());
+    let no_md: Option<Vec<JsonField>> = None;
+    let msg_sy0: MsMessage = ms_system(&md, Some(lit("d")),
+        h_def_id(), 1700000000000, lit("sys"));
+    h_dump_norm("sy0", &msg_sy0);
+    let msg_sy1: MsMessage = ms_system(&no_md, None, h_def_id(),
+        1700000000000, lit("plain"));
+    h_dump_norm("sy1", &msg_sy1);
+    let msg_sn0: MsMessage = ms_synthetic(&no_md, Some(lit("d2")),
+        h_def_id(), 1700000000000, lit("syn"));
+    h_dump_norm("sn0", &msg_sn0);
+    let msg_sn1: MsMessage = ms_synthetic(&no_md, None, h_def_id(),
+        1700000000000, lit("syn2"));
+    h_dump_norm("sn1", &msg_sn1);
+    let err: Option<MsError> = Some(h_err());
+    let msg_id0: MsMessage = ms_idle(&md, &err,
+        h_def_id(), 1700000000000, lit("completed"));
+    h_dump_norm("id0", &msg_id0);
+    let no_err: Option<MsError> = None;
+    let msg_id1: MsMessage = ms_idle(&no_md, &no_err, h_def_id(),
+        1700000000000, lit("aborted"));
+    h_dump_norm("id1", &msg_id1);
+    let prev_model: Option<MsModelRef> = Some(h_model2());
+    let model: MsModelRef = h_model();
+    let msg_ms0: MsMessage = ms_model_selected(&prev_model,
+        &model, h_def_id(), 1700000000000);
+    h_dump_norm("ms0", &msg_ms0);
+    let no_prev_model: Option<MsModelRef> = None;
+    let model2: MsModelRef = h_model2();
+    let msg_ms1: MsMessage = ms_model_selected(&no_prev_model, &model2,
+        h_def_id(), 1700000000000);
+    h_dump_norm("ms1", &msg_ms1);
+    let msg_sk0: MsMessage = ms_skill(&md, h_def_id(),
+        1700000000000, lit("git"), lit("Git"), lit("do git"));
+    h_dump_norm("sk0", &msg_sk0);
     let prev: MsPreviousLocation = MsPreviousLocation {
         location: MsLocationRef {
             directory: lit("/old"),
             workspace_id: Some(lit("ws0")) },
         project_id: Some(lit("p0")), subpath: None };
-    h_dump_norm("lc0", ms_location_switched(Some(h_md()),
-        Some(lit("prj")), Some(lit("sub")), Some(prev), h_def_id(),
-        1700000000000, MsLocationRef {
-            directory: lit("/new dir"),
-            workspace_id: Some(lit("ws1")) }));
-    h_dump_norm("lc1", ms_location_switched(None, None, None,
-        None, h_def_id(), 1700000000000, MsLocationRef {
-            directory: lit("/x"), workspace_id: None }));
+    let prev_o: Option<MsPreviousLocation> = Some(prev);
+    let loc0: MsLocationRef = MsLocationRef {
+        directory: lit("/new dir"),
+        workspace_id: Some(lit("ws1")) };
+    let msg_lc0: MsMessage = ms_location_switched(&md,
+        Some(lit("prj")), Some(lit("sub")), &prev_o, h_def_id(),
+        1700000000000, &loc0);
+    h_dump_norm("lc0", &msg_lc0);
+    let no_prev: Option<MsPreviousLocation> = None;
+    let loc1: MsLocationRef = MsLocationRef {
+        directory: lit("/x"), workspace_id: None };
+    let msg_lc1: MsMessage = ms_location_switched(&no_md, None, None,
+        &no_prev, h_def_id(), 1700000000000, &loc1);
+    h_dump_norm("lc1", &msg_lc1);
 }
 
 fn h_p2_shell() {
     let out0: MsShellOutput = MsShellOutput {
         output: lit("out\\n"), cursor: 4, size: 100,
         truncated: true };
-    h_dump("sh0", ms_shell(Some(lit("msg_sh0")), Some(h_md()),
-        Some(9221120237041090560 as u64), Some(out0), Some(400),
+    let md0: Option<Vec<JsonField>> = Some(h_md());
+    let out0_o: Option<MsShellOutput> = Some(out0);
+    let msg_sh0: MsMessage = ms_shell(Some(lit("msg_sh0")), &md0,
+        Some(9221120237041090560 as u64), &out0_o, Some(400),
         Some(390), h_def_id(), 1700000000000, lit("sh1"),
-        lit("ls -la"), lit("exited")));
-    h_dump("sh1", ms_shell(Some(lit("msg_sh1")), None, None, None,
+        lit("ls -la"), lit("exited"));
+    h_dump("sh0", &msg_sh0);
+    let no_md: Option<Vec<JsonField>> = None;
+    let no_out: Option<MsShellOutput> = None;
+    let msg_sh1: MsMessage = ms_shell(Some(lit("msg_sh1")), &no_md, None,
+        &no_out,
         None, Some(391), h_def_id(), 1700000000000, lit("sh2"),
-        lit("sleep"), lit("running")));
+        lit("sleep"), lit("running"));
+    h_dump("sh1", &msg_sh1);
     let md2: Vec<JsonField> = Vec::new();
     md2.push(JsonField {
         key: lit("background"), value: Json::Bool(false) });
     let out2: MsShellOutput = MsShellOutput {
         output: lit(""), cursor: 0, size: 0, truncated: false };
-    h_dump("sh2", ms_shell(Some(lit("msg_sh2")), Some(md2),
-        Some(f64_to_bits(-0.0)), Some(out2), None, Some(392),
+    let md2_o: Option<Vec<JsonField>> = Some(md2);
+    let out2_o: Option<MsShellOutput> = Some(out2);
+    let msg_sh2: MsMessage = ms_shell(Some(lit("msg_sh2")), &md2_o,
+        Some(f64_to_bits(-0.0)), &out2_o, None, Some(392),
         h_def_id(), 1700000000000, lit("sh3"), lit("true"),
-        lit("exited")));
+        lit("exited"));
+    h_dump("sh2", &msg_sh2);
     let md3: Vec<JsonField> = Vec::new();
     md3.push(JsonField {
         key: lit("background"), value: Json::Text(lit("yes")) });
     md3.push(JsonField {
         key: lit("background"), value: Json::Bool(true) });
-    h_dump("sh3", ms_shell(Some(lit("msg_sh3")), Some(md3), None,
-        None, None, Some(393), h_def_id(), 1700000000000,
-        lit("sh4"), lit("bg"), lit("killed")));
+    let md3_o: Option<Vec<JsonField>> = Some(md3);
+    let msg_sh3: MsMessage = ms_shell(Some(lit("msg_sh3")), &md3_o, None,
+        &no_out, None, Some(393), h_def_id(), 1700000000000,
+        lit("sh4"), lit("bg"), lit("killed"));
+    h_dump("sh3", &msg_sh3);
 }
 
 fn h_p2_agent() {
-    let ag0: MsMessage = ms_agent_selected(Some(h_md()),
+    let md: Option<Vec<JsonField>> = Some(h_md());
+    let ag0: MsMessage = ms_agent_selected(&md,
         Some(lit("build")), lit("msg_ag0"), 500, lit("plan"));
-    h_dump("ag0", ag0);
-    let ag1: MsMessage = ms_agent_selected(None, None,
+    h_dump("ag0", &ag0);
+    let no_md: Option<Vec<JsonField>> = None;
+    let ag1: MsMessage = ms_agent_selected(&no_md, None,
         lit("msg_ag1"), 500, lit("build"));
-    h_dump("ag1", ag1);
+    h_dump("ag1", &ag1);
 }
 
 fn h_p2_compaction() {
-    h_dump("cp0", ms_compaction(Some(h_md()), lit("msg_cp0"), 500,
-        lit("auto"), MsCompactionStatus::Running(lit("so far"))));
+    let md: Option<Vec<JsonField>> = Some(h_md());
+    let status0: MsCompactionStatus =
+        MsCompactionStatus::Running(lit("so far"));
+    let msg_cp0: MsMessage = ms_compaction(&md, lit("msg_cp0"), 500,
+        lit("auto"), &status0);
+    h_dump("cp0", &msg_cp0);
     let native_msgs: Vec<Json> = Vec::new();
     native_msgs.push(Json::Obj(
         h_fields1("role", Json::Text(lit("user")))));
@@ -1588,21 +1687,32 @@ fn h_p2_compaction() {
         native_extra: h_fields1("api", Json::Text(lit("responses"))),
         summary: lit("done"), cost: Some(f64_to_bits(1.25)),
         tokens: Some(h_tokens()) };
-    h_dump("cp1", ms_compaction(Some(h_md()), lit("msg_cp1"), 500,
-        lit("manual"), MsCompactionStatus::Completed(completed)));
+    let status1: MsCompactionStatus =
+        MsCompactionStatus::Completed(completed);
+    let msg_cp1: MsMessage = ms_compaction(&md, lit("msg_cp1"), 500,
+        lit("manual"), &status1);
+    h_dump("cp1", &msg_cp1);
 }
 
 fn h_p2_compaction2() {
     let failed: MsCompactionFailed = MsCompactionFailed {
         error: h_err(), cost: None, tokens: None };
-    h_dump("cp2", ms_compaction(None, lit("msg_cp2"), 500,
-        lit("auto"), MsCompactionStatus::Failed(failed)));
+    let no_md: Option<Vec<JsonField>> = None;
+    let status2: MsCompactionStatus =
+        MsCompactionStatus::Failed(failed);
+    let msg_cp2: MsMessage = ms_compaction(&no_md, lit("msg_cp2"), 500,
+        lit("auto"), &status2);
+    h_dump("cp2", &msg_cp2);
     let completed3: MsCompactionCompleted = MsCompactionCompleted {
         model: None, credential_id: None, native_messages: None,
         native_extra: Vec::new(), summary: lit(""),
         cost: Some(9221120237041090560 as u64), tokens: None };
-    h_dump("cp3", ms_compaction(Some(h_md()), lit("msg_cp3"), 500,
-        lit("manual"), MsCompactionStatus::Completed(completed3)));
+    let md3: Option<Vec<JsonField>> = Some(h_md());
+    let status3: MsCompactionStatus =
+        MsCompactionStatus::Completed(completed3);
+    let msg_cp3: MsMessage = ms_compaction(&md3, lit("msg_cp3"), 500,
+        lit("manual"), &status3);
+    h_dump("cp3", &msg_cp3);
 }
 
 fn h_rep(s: Str, n: i64) -> Str {

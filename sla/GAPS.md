@@ -5612,3 +5612,23 @@ count 0, no raise). Native leg not run locally (no bear SA
 build); pending xiaomao's rerun. WIP, not PASS. Remaining
 uncovered: real Random/time host behavior beyond shape
 checks; internal misuse outside the public surface.
+
+## P2-message-2. message deepcopy volume pilot (face4)
+
+Pilot only, message crate only, semantics unchanged.
+Shared deepcopy helpers ms_json_deepcopy /
+ms_fields_deepcopy / ms_opt_fields_deepcopy: aggregate
+parameters (Json/JsonField lists, metadata/native options,
+content/message/error/model/snapshot/retry/location/shell
+aggregates) are now taken by reference (state-holder copy
+elimination -- no per-call-site deepcopy expansion); the
+one stored copy (base metadata, content native) is made
+once in the shared helper. Canon/read/encode helpers and
+the harness dump/slot chain likewise take references.
+Volume A/B (whole unit dump-sa): before 223809 lines /
+8023174 B, after 206820 lines / 7408875 B (-16989 lines,
+-7.6%). Oracle 873 lines byte-identical x2 sha ed721254
+(unchanged), JS node --jitless 873/873 0 diff whole at
+--fn-size-error 5000 (peak h_p2_shell 4592, over-5000
+count 0, no raise). Native leg not run locally (no bear
+SA build); pending xiaomao's rerun. WIP, not PASS.
