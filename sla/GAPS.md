@@ -6257,3 +6257,101 @@ volcengine video routes, files redirect credential
 stripping beyond the video download case, voice oauth and
 opencode-hosted connect paths beyond the models list, and
 >64MiB SSE framing errors (AE7-generate_ops-6).
+## AE7-runner_routing-1. fn-size/heap/source-size raises (AE7 runner_routing)
+
+The differential runner raises the bear fn-size guard
+(--fn-size-error 200000), the SA heap arena (2,000,000,000
+bytes; the RrVal/RrWorld by-value deep-copy glue exhausts the
+256 MiB default after ~54 cases) and SA_MAX_SOURCE_BYTES
+(268435456) for this crate only. The port itself is a single
+~11.5k-line SLA file; no semantic change follows from the
+raises.
+
+## AE7-runner_routing-2. scripted dependency faces (AE7 runner_routing)
+
+runner_routing's own logic (routing, resolve for all 21
+routes, secret/identity handling, Bedrock/Cloudflare/Vertex
+resolution, history lowering, body construction, prepare,
+streaming wrappers and dispatch, media recovery, native
+compaction) is ported for real. Its dependencies are modeled
+as injected/scripted faces on both sides of the differential:
+provider request bodies and stream parsers (OpenAI, Responses,
+Gemini, Anthropic, Mistral, Bedrock, Alibaba, Meta, Google
+Interactions, Venice), transport send_sse/send_stream/
+stream_openai/stream_anthropic and the Responses websocket,
+Runner_provider selection/identity/credential-value/history
+lowering/legacy prepare+stream faces, classify/retryable,
+credential chains (AWS/Google ADC), media lowering/limit,
+compaction window, verbosity default, async enablement,
+request-encoding compression, Provider3 project_tools/
+validate_hosted/effort_plan, and the compact service. Pure
+dependency helpers are implemented with real semantics where
+practical (package normalization, merges, generation options,
+cache policy/affinity/key clamping, endpoint substitution,
+timeouts, Vertex/Bedrock auth and URL resolution, Alibaba
+placement, Provider3 sanitizer/native/append-hosted/effort
+override, terminal predicates, provider-env lookup, Google
+quota rewrite); scripted faces log their full arguments and
+pull results from named queues, so call order, arguments and
+result handling are pinned, but provider-internal wire
+encoding/parsing is not reimplemented here (those are their
+own crates).
+
+## AE7-runner_routing-3. simplified record faces (AE7 runner_routing)
+
+Message, Agent, Credential, Media, Turn, Models_catalog and
+the Runner_provider config/request/resolved records are
+reduced to the fields runner_routing reads or sets, with the
+real field names. Message.json and Json.t share one dynamic
+value type in SLA (Json numbers keep their raw text, Message
+floats keep their bits). A literal JSON `null` scripted
+body/payload is indistinguishable from a parse failure on the
+SLA side (both are the null value); cases avoid it. Agent
+request settings/body fixtures are JSON objects, so the
+merged settings/body_overlay are objects; a Json.Null agent
+settings (which would null out the merge) is not modeled
+distinctly from absent.
+
+## AE7-runner_routing-4. host injection: env/fs/clock (AE7 runner_routing)
+
+Environment, filesystem and clock are injected tables in the
+SLA world. The oracle reads the real filesystem for the AWS
+shared-credentials fixture (a file the driver writes into the
+work directory, at the same relative path the SLA fs table
+holds) and a stub Unix.gmtime over the injected clock stamp
+for SigV4 datetime; no real network, credential store or
+wall clock is touched. Failure exceptions from body
+construction surface as a raised flag/message on the SLA
+result instead of an actual raise; prepare maps them to
+provider.invalid-request exactly as the real code does.
+
+## AE7-runner_routing-5. float parse/format limits (AE7 runner_routing)
+
+The local float helpers do not accept every OCaml
+float_of_string spelling (leading +, hex floats, inf/nan
+spellings) and the %g formatter is not bignum-exact for all
+values; generation-option numbers in the differential stay
+within the covered spellings. sla/crates/json is untouched,
+per instructions; JSON parse/print reuse it.
+
+## AE7-runner_routing-6. coverage limits (AE7 runner_routing)
+
+113 differential cases cover route/package/model selection
+for every route, resolve (env/stored/OAuth/external/identity/
+keyless/variant/substitution/timeouts/header merge) and the
+Bedrock/Cloudflare/Vertex resolution families, body
+construction for every route family over a rich history,
+prepare (legacy, SigV4 sign/compress, credential chains,
+Vertex ADC, Cloudflare auth-header stripping, media window),
+streaming (SSE info-attach/step-error body fill, Responses
+finished/incomplete, websocket done/fallback/failed, Gemini
+continuation/no-token, Bedrock frames, Vertex messages,
+Google continuation/invalid event, Venice, Cloudflare
+reasoning capture/decorate, transport-stream routes, media
+recovery, legacy) and native compaction
+(trigger/endpoint/error/unsupported/Azure). Not covered:
+Google stored-owner reconnect-budget exhaustion paths beyond
+one continuation hop, Gemini network-drop resume, websocket
+explicit-transport on non-OpenAI routes, multi-attempt media
+recovery exhaustion, and provider-body scripted Failure
+raises. Partial coverage is not presented as complete.

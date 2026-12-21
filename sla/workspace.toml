@@ -103,6 +103,7 @@ members = [
   "tui_keybind",
   "shell_registry",
   "runner_multistep",
+  "runner_routing",
   "file_access",
   "config_update",
   "deps",
