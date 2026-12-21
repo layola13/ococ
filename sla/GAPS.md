@@ -6629,3 +6629,23 @@ crate runner: 73 lines, 0 diff, byte-identical
 to the before run. Native leg not run locally
 (no bear SA build); pending xiaomao's serial
 rerun. WIP, not PASS.
+
+## P2-prompt_attach-1. prompt_attach volume convergence (P2 face44)
+
+Next unconverged crate in the face18 re-ranking
+(331714 dump-sa lines; baseline 2632cdc).
+Converged by the face4-14 push method: shared
+pa_push_*/h_push_* helpers at 290 push sites (117
+src + 184 harness; 11 ambiguous .files sites left
+direct). Volume A/B (whole unit dump-sa, paired
+baseline 2632cdc): before 331714 lines / 12024431
+B, after 248010 lines / 8870973 B (-25.2% lines,
+-26.2% bytes). Fn-size over-5000 0 -> 0, peak
+ms_json_deepcopy 3866 (was h_history_fs2 4784).
+Oracle 365 lines sha cfea4c78, double-run
+identical. JS node --jitless at --fn-size-error
+5000: 365/365, 0 diff vs oracle, byte-identical
+to the before run. ORACLE_ONLY/SKIP_NATIVE modes
+added to the runner. Native leg not run locally
+(no bear SA build); pending xiaomao's serial
+rerun. WIP, not PASS.

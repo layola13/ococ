@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 # prompt_attach object-mode differential. The oracle drives the
+# P2 face44 volume convergence: shared pa_push_*/
+# h_push_* helpers at 290 push sites (11 ambiguous
+# .files sites left direct); dump-sa 331714 ->
+# 248010 lines (12024431 -> 8870973 B,
+# -25.2%/-26.2%), fn-size over5000 0 -> 0 peak
+# ms_json_deepcopy 3866. Oracle 365 lines sha
+# cfea4c78 double-run identical; JS node --jitless
+# 365/365 0 diff byte-identical to before.
+# ORACLE_ONLY/SKIP_NATIVE added; native pending
+# bear SA rerun (WIP, not PASS).
 # real lib/prompt_attach.ml + real lib/json.ml against a real
 # directory tree (/tmp/pa_attach_root) and real clipboard helper
 # scripts; unported dependencies are verbatim closure stubs
@@ -50,10 +60,12 @@ env -i OCAMLLIB="$OCAMLLIB" \
   || { echo "ORACLE UNSET RUN FAILED"; tail -5 "$EVIDENCE/prompt_attach_oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/prompt_attach_ocaml.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/prompt_attach_harness.sla" \
   > "$WORK/unit.sa" 2> "$EVIDENCE/prompt_attach_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/prompt_attach_dump.err"; exit 1; }
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()

@@ -6,6 +6,19 @@
 // run_capture outcomes, last-scripted-wins per argv).
 @import "../src/prompt_attach.sla"
 
+// P2 face44: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_fsentry(v: &Vec<PaFsEntry>, x: PaFsEntry) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_filechip(v: &Vec<PaFileChip>, x: PaFileChip) { v.push(x); }
+fn h_push_pasted(v: &Vec<PaPasted>, x: PaPasted) { v.push(x); }
+fn h_push_mention(v: &Vec<PaMention>, x: PaMention) { v.push(x); }
+fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn h_push_historyentry(v: &Vec<PaHistoryEntry>, x: PaHistoryEntry) { v.push(x); }
+fn h_push_clipcmd(v: &Vec<PaClipCmd>, x: PaClipCmd) { v.push(x); }
+
+
 fn h_s(s: string) -> Str { return str_from_string(s); }
 fn h_root() -> Str { return h_s("/tmp/pa_attach_root"); }
 fn h_now() -> i64 { return 1767225600; }
@@ -21,7 +34,7 @@ fn h_unhex(hex: string) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i + 1 < pa_len(s) {
-        out.push((h_hex_digit(pa_byte(s, i)) * 16
+        h_push_u8(&out, (h_hex_digit(pa_byte(s, i)) * 16
             + h_hex_digit(pa_byte(s, i + 1))) as u8);
         i = i + 2;
     }
@@ -34,21 +47,21 @@ fn h_esc(s: Str) -> Str {
     while i < pa_len(s) {
         let c: i64 = pa_byte(s, i);
         if c == 34 {
-            out.push(92 as u8); out.push(34 as u8);
+            h_push_u8(&out, 92 as u8); h_push_u8(&out, 34 as u8);
         } else if c == 92 {
-            out.push(92 as u8); out.push(92 as u8);
+            h_push_u8(&out, 92 as u8); h_push_u8(&out, 92 as u8);
         } else if c == 10 {
-            out.push(92 as u8); out.push(110 as u8);
+            h_push_u8(&out, 92 as u8); h_push_u8(&out, 110 as u8);
         } else if c == 13 {
-            out.push(92 as u8); out.push(114 as u8);
+            h_push_u8(&out, 92 as u8); h_push_u8(&out, 114 as u8);
         } else if c == 9 {
-            out.push(92 as u8); out.push(116 as u8);
+            h_push_u8(&out, 92 as u8); h_push_u8(&out, 116 as u8);
         } else if c >= 32 && c <= 126 {
-            out.push(c as u8);
+            h_push_u8(&out, c as u8);
         } else {
-            out.push(92 as u8); out.push(120 as u8);
-            out.push(pa_hex_upper_digit(c >> 4) as u8);
-            out.push(pa_hex_upper_digit(c & 15) as u8);
+            h_push_u8(&out, 92 as u8); h_push_u8(&out, 120 as u8);
+            h_push_u8(&out, pa_hex_upper_digit(c >> 4) as u8);
+            h_push_u8(&out, pa_hex_upper_digit(c & 15) as u8);
         };
         i = i + 1;
     }
@@ -62,13 +75,13 @@ fn h_lower_hex_esc(s: Str) -> Str {
     while i < pa_len(s) {
         let c: i64 = pa_byte(s, i);
         if c == 92 && i + 3 < pa_len(s) && pa_byte(s, i + 1) == 120 {
-            out.push(c as u8);
-            out.push(120 as u8);
-            out.push(pa_lower_byte(pa_byte(s, i + 2)) as u8);
-            out.push(pa_lower_byte(pa_byte(s, i + 3)) as u8);
+            h_push_u8(&out, c as u8);
+            h_push_u8(&out, 120 as u8);
+            h_push_u8(&out, pa_lower_byte(pa_byte(s, i + 2)) as u8);
+            h_push_u8(&out, pa_lower_byte(pa_byte(s, i + 3)) as u8);
             i = i + 4;
         } else {
-            out.push(c as u8);
+            h_push_u8(&out, c as u8);
             i = i + 1;
         };
     }
@@ -311,7 +324,7 @@ fn h_join_msg(items: &Vec<Json>) -> Str {
 // --- host setup helpers ---
 
 fn h_add(host: &PaHost, path: Str, kind: i64, content: Str, size: i64) {
-    host.files.push(PaFsEntry {
+    h_push_fsentry(&host.files, PaFsEntry {
         path: path, kind: kind, content: content, size: size,
         mtime: host.now, readable: true, writable: true,
     });
@@ -342,7 +355,7 @@ fn h_set_age(host: &PaHost, path: Str, age: i64) {
 }
 
 fn h_script(host: &PaHost, argv: string, ok: bool, data: Str) {
-    host.clip.push(PaClipCmd { argv: h_s(argv), ok: ok, data: data });
+    h_push_clipcmd(&host.clip, PaClipCmd { argv: h_s(argv), ok: ok, data: data });
 }
 
 fn h_str_cmp(a: Str, b: Str) -> i64 {
@@ -370,7 +383,7 @@ fn h_dump_fs(host: &PaHost, name: string, dir: Str) {
         let e: PaFsEntry = host.files[i];
         if e.kind >= 0 && (str_equal(e.path, dir)
             || pa_starts(e.path, pa_cat(dir, h_s("/")))) {
-            entries.push(e);
+            h_push_fsentry(&entries, e);
         };
         i = i + 1;
     }
@@ -442,27 +455,27 @@ fn h_pure1(host: &PaHost) {
     h_out_int(h_s("const_max_bytes"), pa_max_local_attachment_bytes());
     h_out_int(h_s("const_max_filepaths"), pa_max_pasted_filepaths());
     let mimes: Vec<Str> = Vec::new();
-    mimes.push(h_s("a.png")); mimes.push(h_s("a.PNG"));
-    mimes.push(h_s("a.JpEg")); mimes.push(h_s("a.jpg"));
-    mimes.push(h_s("a.gif")); mimes.push(h_s("a.webp"));
-    mimes.push(h_s("a.avif")); mimes.push(h_s("a.svg"));
-    mimes.push(h_s("a.pdf")); mimes.push(h_s("a.mp4"));
-    mimes.push(h_s("a.mov")); mimes.push(h_s("a.m4v"));
-    mimes.push(h_s("a.txt")); mimes.push(h_s("noext"));
-    mimes.push(h_s(".png")); mimes.push(h_s("a."));
-    mimes.push(h_s("dir.x/file")); mimes.push(h_s("a.png.bak"));
-    mimes.push(h_s("")); mimes.push(h_s("a.tar.png"));
-    mimes.push(h_s("x.PDF "));
+    h_push_str(&mimes, h_s("a.png")); h_push_str(&mimes, h_s("a.PNG"));
+    h_push_str(&mimes, h_s("a.JpEg")); h_push_str(&mimes, h_s("a.jpg"));
+    h_push_str(&mimes, h_s("a.gif")); h_push_str(&mimes, h_s("a.webp"));
+    h_push_str(&mimes, h_s("a.avif")); h_push_str(&mimes, h_s("a.svg"));
+    h_push_str(&mimes, h_s("a.pdf")); h_push_str(&mimes, h_s("a.mp4"));
+    h_push_str(&mimes, h_s("a.mov")); h_push_str(&mimes, h_s("a.m4v"));
+    h_push_str(&mimes, h_s("a.txt")); h_push_str(&mimes, h_s("noext"));
+    h_push_str(&mimes, h_s(".png")); h_push_str(&mimes, h_s("a."));
+    h_push_str(&mimes, h_s("dir.x/file")); h_push_str(&mimes, h_s("a.png.bak"));
+    h_push_str(&mimes, h_s("")); h_push_str(&mimes, h_s("a.tar.png"));
+    h_push_str(&mimes, h_s("x.PDF "));
     let i: i64 = 0;
     while i < len(mimes) {
         h_out_opt(h_name("mime_", i), pa_mime_of_path(mimes[i]));
         i = i + 1;
     }
     let b64s: Vec<Str> = Vec::new();
-    b64s.push(h_s("")); b64s.push(h_s("f")); b64s.push(h_s("fo"));
-    b64s.push(h_s("foo")); b64s.push(h_s("foob")); b64s.push(h_s("fooba"));
-    b64s.push(h_s("foobar")); b64s.push(h_unhex("89504e470d0a1a0a"));
-    b64s.push(h_unhex("fffefd0001"));
+    h_push_str(&b64s, h_s("")); h_push_str(&b64s, h_s("f")); h_push_str(&b64s, h_s("fo"));
+    h_push_str(&b64s, h_s("foo")); h_push_str(&b64s, h_s("foob")); h_push_str(&b64s, h_s("fooba"));
+    h_push_str(&b64s, h_s("foobar")); h_push_str(&b64s, h_unhex("89504e470d0a1a0a"));
+    h_push_str(&b64s, h_unhex("fffefd0001"));
     i = 0;
     while i < len(b64s) {
         h_out(h_name("b64_", i), pa_base64(b64s[i]));
@@ -473,19 +486,19 @@ fn h_pure1(host: &PaHost) {
 fn h_pure1b(host: &PaHost) {
     let i: i64 = 0;
     let urls: Vec<Str> = Vec::new();
-    urls.push(h_s("/abs/path.png")); urls.push(h_s("rel/path.png"));
-    urls.push(h_s("a b#c?.png")); urls.push(h_s("")); urls.push(h_s("."));
-    urls.push(pa_cat3(h_s("/uni/"), h_unhex("c3a9"), h_s(".png")));
-    urls.push(h_s("/a~b-c_d.e/f")); urls.push(h_s("back\\slash.png"));
-    urls.push(h_s("/pct%20.png")); urls.push(h_s("/quote'.png"));
+    h_push_str(&urls, h_s("/abs/path.png")); h_push_str(&urls, h_s("rel/path.png"));
+    h_push_str(&urls, h_s("a b#c?.png")); h_push_str(&urls, h_s("")); h_push_str(&urls, h_s("."));
+    h_push_str(&urls, pa_cat3(h_s("/uni/"), h_unhex("c3a9"), h_s(".png")));
+    h_push_str(&urls, h_s("/a~b-c_d.e/f")); h_push_str(&urls, h_s("back\\slash.png"));
+    h_push_str(&urls, h_s("/pct%20.png")); h_push_str(&urls, h_s("/quote'.png"));
     i = 0;
     while i < len(urls) {
         h_out(h_name("fileurl_", i), pa_file_url_of_path(host, urls[i]));
         i = i + 1;
     }
     let abss: Vec<Str> = Vec::new();
-    abss.push(h_s("/abs/x")); abss.push(h_s("rel/x")); abss.push(h_s(""));
-    abss.push(h_s(".")); abss.push(h_s("./x")); abss.push(h_s("../x"));
+    h_push_str(&abss, h_s("/abs/x")); h_push_str(&abss, h_s("rel/x")); h_push_str(&abss, h_s(""));
+    h_push_str(&abss, h_s(".")); h_push_str(&abss, h_s("./x")); h_push_str(&abss, h_s("../x"));
     i = 0;
     while i < len(abss) {
         h_out(h_name("abspath_", i), pa_absolute_path(host, abss[i]));
@@ -496,31 +509,31 @@ fn h_pure1b(host: &PaHost) {
 fn h_pure2(host: &PaHost) {
     let i: i64 = 0;
     let norms: Vec<Str> = Vec::new();
-    norms.push(h_s("/plain/path.png"));
-    norms.push(h_s("'/quoted/path.png'"));
-    norms.push(h_s("\"/dq/path.png\""));
-    norms.push(h_s("''/multi.png''"));
-    norms.push(h_s("'mixed.png\""));
-    norms.push(h_s("file:///a/b%20c.png"));
-    norms.push(h_s("file://localhost/a/b.png"));
-    norms.push(h_s("file://localhostx/a.png"));
-    norms.push(h_s("file:///a%2fb.png"));
-    norms.push(h_s("file:///a%5Cb.png"));
-    norms.push(h_s("file:///a%zz.png"));
-    norms.push(h_s("file:///a%2"));
-    norms.push(h_s("file:///a%"));
-    norms.push(h_s("file://relative.png"));
-    norms.push(h_s("C:\\Users\\x\\a.png"));
-    norms.push(h_s("d:/work/a.png"));
-    norms.push(h_s("Z:\\a.png"));
-    norms.push(h_s("1:\\notdrive.png"));
-    norms.push(h_s("C:rel.png"));
-    norms.push(h_s("/a\\ b/c\\'d.png"));
-    norms.push(h_s("trailing\\"));
-    norms.push(h_s("\\\\server\\share.png"));
-    norms.push(h_s("file:///caf%C3%A9.png"));
-    norms.push(h_s("'file:///q%20.png'"));
-    norms.push(h_s(""));
+    h_push_str(&norms, h_s("/plain/path.png"));
+    h_push_str(&norms, h_s("'/quoted/path.png'"));
+    h_push_str(&norms, h_s("\"/dq/path.png\""));
+    h_push_str(&norms, h_s("''/multi.png''"));
+    h_push_str(&norms, h_s("'mixed.png\""));
+    h_push_str(&norms, h_s("file:///a/b%20c.png"));
+    h_push_str(&norms, h_s("file://localhost/a/b.png"));
+    h_push_str(&norms, h_s("file://localhostx/a.png"));
+    h_push_str(&norms, h_s("file:///a%2fb.png"));
+    h_push_str(&norms, h_s("file:///a%5Cb.png"));
+    h_push_str(&norms, h_s("file:///a%zz.png"));
+    h_push_str(&norms, h_s("file:///a%2"));
+    h_push_str(&norms, h_s("file:///a%"));
+    h_push_str(&norms, h_s("file://relative.png"));
+    h_push_str(&norms, h_s("C:\\Users\\x\\a.png"));
+    h_push_str(&norms, h_s("d:/work/a.png"));
+    h_push_str(&norms, h_s("Z:\\a.png"));
+    h_push_str(&norms, h_s("1:\\notdrive.png"));
+    h_push_str(&norms, h_s("C:rel.png"));
+    h_push_str(&norms, h_s("/a\\ b/c\\'d.png"));
+    h_push_str(&norms, h_s("trailing\\"));
+    h_push_str(&norms, h_s("\\\\server\\share.png"));
+    h_push_str(&norms, h_s("file:///caf%C3%A9.png"));
+    h_push_str(&norms, h_s("'file:///q%20.png'"));
+    h_push_str(&norms, h_s(""));
     i = 0;
     while i < len(norms) {
         h_out(h_name("norm_", i), pa_normalize_filepath(norms[i]));
@@ -531,25 +544,25 @@ fn h_pure2(host: &PaHost) {
 fn h_pure2b(host: &PaHost) {
     let i: i64 = 0;
     let parses: Vec<Str> = Vec::new();
-    parses.push(h_s("/a.png"));
-    parses.push(h_s("/a.png /b.jpg"));
-    parses.push(h_s("  /a.png\t/b.jpg\n/c.gif  "));
-    parses.push(h_s("'/a b.png' /c.png"));
-    parses.push(h_s("\"/a b.png\" \"/c d.png\""));
-    parses.push(h_s("/a\\ b.png"));
-    parses.push(h_s("\"a\\\"b.png\""));
-    parses.push(h_s("'a\\'b.png'"));
-    parses.push(h_s("'unterminated"));
-    parses.push(h_s("\"unterminated"));
-    parses.push(h_s(""));
-    parses.push(h_s("   "));
-    parses.push(h_s("''"));
-    parses.push(h_s("'' /a.png"));
-    parses.push(h_s("a''b.png"));
-    parses.push(h_s("file:///a%20b.png /c.png"));
-    parses.push(h_s("C:\\a.png D:\\b.png"));
-    parses.push(h_s("/a.png\r/b.png"));
-    parses.push(h_s("\\/a.png"));
+    h_push_str(&parses, h_s("/a.png"));
+    h_push_str(&parses, h_s("/a.png /b.jpg"));
+    h_push_str(&parses, h_s("  /a.png\t/b.jpg\n/c.gif  "));
+    h_push_str(&parses, h_s("'/a b.png' /c.png"));
+    h_push_str(&parses, h_s("\"/a b.png\" \"/c d.png\""));
+    h_push_str(&parses, h_s("/a\\ b.png"));
+    h_push_str(&parses, h_s("\"a\\\"b.png\""));
+    h_push_str(&parses, h_s("'a\\'b.png'"));
+    h_push_str(&parses, h_s("'unterminated"));
+    h_push_str(&parses, h_s("\"unterminated"));
+    h_push_str(&parses, h_s(""));
+    h_push_str(&parses, h_s("   "));
+    h_push_str(&parses, h_s("''"));
+    h_push_str(&parses, h_s("'' /a.png"));
+    h_push_str(&parses, h_s("a''b.png"));
+    h_push_str(&parses, h_s("file:///a%20b.png /c.png"));
+    h_push_str(&parses, h_s("C:\\a.png D:\\b.png"));
+    h_push_str(&parses, h_s("/a.png\r/b.png"));
+    h_push_str(&parses, h_s("\\/a.png"));
     i = 0;
     while i < len(parses) {
         let parts: Vec<Str> = pa_parse_filepaths(parses[i]);
@@ -584,17 +597,17 @@ fn h_pure3(host: &PaHost) {
     let i: i64 = 0;
     h_labels(host);
     let imgmimes: Vec<Str> = Vec::new();
-    imgmimes.push(pa_cat(h_unhex("89504e470d0a1a0a"), h_s("rest")));
-    imgmimes.push(h_unhex("89504e47"));
-    imgmimes.push(h_unhex("ffd8ffe0"));
-    imgmimes.push(h_unhex("ffd8"));
-    imgmimes.push(h_s("GIF89a"));
-    imgmimes.push(h_s("GIF8"));
-    imgmimes.push(pa_cat3(h_s("RIFF"), h_unhex("00000000"), h_s("WEBP")));
-    imgmimes.push(pa_cat3(h_s("RIFF"), h_unhex("00000000"), h_s("WAVE")));
-    imgmimes.push(h_s("RIFF"));
-    imgmimes.push(h_s(""));
-    imgmimes.push(h_s("plain text"));
+    h_push_str(&imgmimes, pa_cat(h_unhex("89504e470d0a1a0a"), h_s("rest")));
+    h_push_str(&imgmimes, h_unhex("89504e47"));
+    h_push_str(&imgmimes, h_unhex("ffd8ffe0"));
+    h_push_str(&imgmimes, h_unhex("ffd8"));
+    h_push_str(&imgmimes, h_s("GIF89a"));
+    h_push_str(&imgmimes, h_s("GIF8"));
+    h_push_str(&imgmimes, pa_cat3(h_s("RIFF"), h_unhex("00000000"), h_s("WEBP")));
+    h_push_str(&imgmimes, pa_cat3(h_s("RIFF"), h_unhex("00000000"), h_s("WAVE")));
+    h_push_str(&imgmimes, h_s("RIFF"));
+    h_push_str(&imgmimes, h_s(""));
+    h_push_str(&imgmimes, h_s("plain text"));
     i = 0;
     while i < len(imgmimes) {
         h_out_opt(h_name("imgmime_", i), pa_image_mime_of_bytes(imgmimes[i]));
@@ -605,33 +618,33 @@ fn h_pure3(host: &PaHost) {
 fn h_pure3b(host: &PaHost) {
     let i: i64 = 0;
     let keptexts: Vec<Str> = Vec::new();
-    keptexts.push(h_s("image/png")); keptexts.push(h_s("image/jpeg"));
-    keptexts.push(h_s("IMAGE/JPEG")); keptexts.push(h_s("video/mp4"));
-    keptexts.push(h_s("application/pdf")); keptexts.push(h_s("image/svg+xml"));
-    keptexts.push(h_s("video/x-m4v")); keptexts.push(h_s("video/quicktime"));
-    keptexts.push(h_s("image/avif")); keptexts.push(h_s("image/webp"));
-    keptexts.push(h_s("image/gif")); keptexts.push(h_s("video/unknown+codec"));
-    keptexts.push(h_s("audio/mpeg")); keptexts.push(h_s("noslash"));
-    keptexts.push(h_s("video/")); keptexts.push(h_s("image/x.icon"));
-    keptexts.push(h_s("text/plain;charset=utf-8")); keptexts.push(h_s(""));
+    h_push_str(&keptexts, h_s("image/png")); h_push_str(&keptexts, h_s("image/jpeg"));
+    h_push_str(&keptexts, h_s("IMAGE/JPEG")); h_push_str(&keptexts, h_s("video/mp4"));
+    h_push_str(&keptexts, h_s("application/pdf")); h_push_str(&keptexts, h_s("image/svg+xml"));
+    h_push_str(&keptexts, h_s("video/x-m4v")); h_push_str(&keptexts, h_s("video/quicktime"));
+    h_push_str(&keptexts, h_s("image/avif")); h_push_str(&keptexts, h_s("image/webp"));
+    h_push_str(&keptexts, h_s("image/gif")); h_push_str(&keptexts, h_s("video/unknown+codec"));
+    h_push_str(&keptexts, h_s("audio/mpeg")); h_push_str(&keptexts, h_s("noslash"));
+    h_push_str(&keptexts, h_s("video/")); h_push_str(&keptexts, h_s("image/x.icon"));
+    h_push_str(&keptexts, h_s("text/plain;charset=utf-8")); h_push_str(&keptexts, h_s(""));
     i = 0;
     while i < len(keptexts) {
         h_out(h_name("keptext_", i), pa_kept_extension(keptexts[i]));
         i = i + 1;
     }
     let datauris: Vec<Str> = Vec::new();
-    datauris.push(h_s("data:image/png;base64,AA=="));
-    datauris.push(h_s("data:video/mp4;base64,BB"));
-    datauris.push(h_s("data:application/pdf;base64,CC"));
-    datauris.push(h_s("data:image/png,DD"));
-    datauris.push(h_s("data:image/png;charset=utf-8;base64,EE"));
-    datauris.push(h_s("DATA:image/png;base64,FF"));
-    datauris.push(h_s("data:image/;base64,GG"));
-    datauris.push(h_s("data:video/;base64,HH"));
-    datauris.push(h_s("data:image/png;base64,"));
-    datauris.push(h_s("data:image/png;base64"));
-    datauris.push(h_s("https://x/y.png"));
-    datauris.push(h_s(""));
+    h_push_str(&datauris, h_s("data:image/png;base64,AA=="));
+    h_push_str(&datauris, h_s("data:video/mp4;base64,BB"));
+    h_push_str(&datauris, h_s("data:application/pdf;base64,CC"));
+    h_push_str(&datauris, h_s("data:image/png,DD"));
+    h_push_str(&datauris, h_s("data:image/png;charset=utf-8;base64,EE"));
+    h_push_str(&datauris, h_s("DATA:image/png;base64,FF"));
+    h_push_str(&datauris, h_s("data:image/;base64,GG"));
+    h_push_str(&datauris, h_s("data:video/;base64,HH"));
+    h_push_str(&datauris, h_s("data:image/png;base64,"));
+    h_push_str(&datauris, h_s("data:image/png;base64"));
+    h_push_str(&datauris, h_s("https://x/y.png"));
+    h_push_str(&datauris, h_s(""));
     i = 0;
     while i < len(datauris) {
         match pa_data_media_uri(datauris[i]) {
@@ -664,7 +677,7 @@ fn h_chips(labels: &Vec<Str>) -> Vec<PaFileChip> {
     let out: Vec<PaFileChip> = Vec::new();
     let i: i64 = 0;
     while i < len(labels) {
-        out.push(PaFileChip {
+        h_push_filechip(&out, PaFileChip {
             uri: h_s("data:image/png;base64,AA=="), name: None, path: None,
             label: labels[i], start: 0, stop: 1,
         });
@@ -682,32 +695,32 @@ fn h_labels(host: &PaHost) {
     let none: Vec<Str> = Vec::new();
     h_label_case(0, &none, "data:image/png;base64,AA==");
     let l1: Vec<Str> = Vec::new();
-    l1.push(h_s("[Image 1]")); l1.push(h_s("[Image 3]"));
+    h_push_str(&l1, h_s("[Image 1]")); h_push_str(&l1, h_s("[Image 3]"));
     h_label_case(1, &l1, "data:image/png;base64,AA==");
     let l2: Vec<Str> = Vec::new();
-    l2.push(h_s("[Image 2]")); l2.push(h_s("[PDF 9]"));
+    h_push_str(&l2, h_s("[Image 2]")); h_push_str(&l2, h_s("[PDF 9]"));
     h_label_case(2, &l2, "data:application/pdf;base64,AA==");
     h_label_case(3, &none, "data:application/pdf");
     let l4: Vec<Str> = Vec::new();
-    l4.push(h_s("[Video 4]"));
+    h_push_str(&l4, h_s("[Video 4]"));
     h_label_case(4, &l4, "data:video/mp4;base64,AA==");
     h_label_case(5, &none, "file:///a/b.MP4");
     h_label_case(6, &none, "file:///a/b.mov?x=1");
     h_label_case(7, &none, "FILE:///a/b.m4v");
     h_label_case(8, &none, "data:text/plain;base64,AA==");
     let l9: Vec<Str> = Vec::new();
-    l9.push(h_s("[Image x]")); l9.push(h_s("[Image ]"));
-    l9.push(h_s("[Image 0x10]")); l9.push(h_s("[Image -5]"));
+    h_push_str(&l9, h_s("[Image x]")); h_push_str(&l9, h_s("[Image ]"));
+    h_push_str(&l9, h_s("[Image 0x10]")); h_push_str(&l9, h_s("[Image -5]"));
     h_label_case(9, &l9, "data:image/gif;base64,AA==");
     let l10: Vec<Str> = Vec::new();
-    l10.push(h_s("[Image 4611686018427387903]"));
+    h_push_str(&l10, h_s("[Image 4611686018427387903]"));
     h_label_case(10, &l10, "data:image/png;base64,AA==");
     let l11: Vec<Str> = Vec::new();
-    l11.push(h_s("[Image 1")); l11.push(h_s("Image 7]"));
-    l11.push(h_s("[image 8]"));
+    h_push_str(&l11, h_s("[Image 1")); h_push_str(&l11, h_s("Image 7]"));
+    h_push_str(&l11, h_s("[image 8]"));
     h_label_case(11, &l11, "data:image/png;base64,AA==");
     let l12: Vec<Str> = Vec::new();
-    l12.push(h_s("[PDF 1]")); l12.push(h_s("[PDF 2]"));
+    h_push_str(&l12, h_s("[PDF 1]")); h_push_str(&l12, h_s("[PDF 2]"));
     h_label_case(12, &l12, "data:application/pdf;charset=x;base64,AA==");
 }
 
@@ -1101,14 +1114,14 @@ fn h_history_json1(host: &PaHost) {
         mode: PaMode::PaShell,
         pasted: Vec::new(), mentions: Vec::new(), files: Vec::new(),
     };
-    full.pasted.push(PaPasted {
+    h_push_pasted(&full.pasted, PaPasted {
         text: h_s("pasted \"text\"\nline2"), label: h_s("[Pasted ~2 lines]"),
         start: 3, stop: 20,
     });
-    full.mentions.push(h_mention(PaMentionKind::PaMkAgent, "builder", 0, 8, "@builder"));
-    full.mentions.push(h_mention(PaMentionKind::PaMkSkill, "review", 9, 16, "@review"));
-    full.mentions.push(h_mention(PaMentionKind::PaMkFile, "src/main.ml", 17, 29, "@src/main.ml"));
-    full.mentions.push(h_mention(PaMentionKind::PaMkReference, "docs/spec.md", 30, 43, "@docs/spec.md"));
+    h_push_mention(&full.mentions, h_mention(PaMentionKind::PaMkAgent, "builder", 0, 8, "@builder"));
+    h_push_mention(&full.mentions, h_mention(PaMentionKind::PaMkSkill, "review", 9, 16, "@review"));
+    h_push_mention(&full.mentions, h_mention(PaMentionKind::PaMkFile, "src/main.ml", 17, 29, "@src/main.ml"));
+    h_push_mention(&full.mentions, h_mention(PaMentionKind::PaMkReference, "docs/spec.md", 30, 43, "@docs/spec.md"));
     full.files.push(h_chip(h_s("data:image/png;base64,AA=="),
         Some(h_s("a.png")), Some(h_s("/tmp/a.png")), "[Image 1]", 44, 53));
     full.files.push(h_chip(h_s("file:///tmp/b.mp4"),
@@ -1126,22 +1139,22 @@ fn h_history_json1(host: &PaHost) {
 fn h_history_json2(host: &PaHost) {
 
     let cases: Vec<Str> = Vec::new();
-    cases.push(h_s("{\"text\":\"hi\",\"pasted\":[]}"));
-    cases.push(h_s("{\"text\":\"hi\"}"));
-    cases.push(h_s("{\"pasted\":[]}"));
-    cases.push(h_s("{\"text\":5,\"pasted\":[]}"));
-    cases.push(h_s("{\"text\":\"hi\",\"pasted\":[{\"text\":\"p\",\"source\":{\"start\":1,\"end\":4,\"text\":\"[P]\"}},{\"bad\":1},{\"text\":\"q\"}]}"));
-    cases.push(h_s("{\"text\":\"hi\",\"pasted\":[],\"files\":[{\"uri\":\"data:image/png;base64,AA\",\"mention\":{\"start\":0,\"end\":9,\"text\":\"[Image 1]\"},\"name\":\"a.png\",\"path\":\"/tmp/a.png\"},{\"uri\":\"file:///x.mp4\"},{\"nouri\":1}]}"));
-    cases.push(h_s("{\"text\":\"hi\",\"pasted\":[],\"files\":[{\"uri\":\"file:///src/main.ml\",\"mention\":{\"start\":0,\"end\":12,\"text\":\"@src/main.ml\"},\"name\":\"src/main.ml\"},{\"uri\":\"file:///y\",\"mention\":{\"start\":13,\"end\":15,\"text\":\"@y\"}}]}"));
-    cases.push(h_s("{\"text\":\"hi\",\"pasted\":[],\"agents\":[{\"name\":\"builder\",\"mention\":{\"start\":0,\"end\":8,\"text\":\"@builder\"}}],\"skills\":[{\"id\":\"review\",\"mention\":{\"start\":9,\"end\":16,\"text\":\"@review\"}}],\"mode\":\"shell\"}"));
-    cases.push(h_s("{\"text\":\"hi\",\"pasted\":[],\"mode\":\"other\"}"));
-    cases.push(h_s("{\"text\":\"hi\",\"pasted\":[{\"text\":\"p\",\"source\":{\"start\":1.5,\"end\":4,\"text\":\"[P]\"}}]}"));
-    cases.push(h_s("{\"text\":\"hi\",\"pasted\":[],\"files\":[{\"uri\":\"u\",\"mention\":{\"start\":\"3\",\"end\":9,\"text\":\"[Image 1]\"}}]}"));
-    cases.push(h_s("{\"text\":\"first\",\"text\":\"second\",\"pasted\":[]}"));
-    cases.push(h_s("{\"text\":\"hi\",\"pasted\":[],\"files\":\"nope\",\"agents\":{}}"));
-    cases.push(h_s("{\"text\":\"hi\",\"pasted\":[],\"agents\":[{\"mention\":{\"start\":0,\"end\":1,\"text\":\"@x\"}},{\"name\":\"y\"}]}"));
-    cases.push(h_s("[1,2,3]"));
-    cases.push(h_s("\"just a string\""));
+    h_push_str(&cases, h_s("{\"text\":\"hi\",\"pasted\":[]}"));
+    h_push_str(&cases, h_s("{\"text\":\"hi\"}"));
+    h_push_str(&cases, h_s("{\"pasted\":[]}"));
+    h_push_str(&cases, h_s("{\"text\":5,\"pasted\":[]}"));
+    h_push_str(&cases, h_s("{\"text\":\"hi\",\"pasted\":[{\"text\":\"p\",\"source\":{\"start\":1,\"end\":4,\"text\":\"[P]\"}},{\"bad\":1},{\"text\":\"q\"}]}"));
+    h_push_str(&cases, h_s("{\"text\":\"hi\",\"pasted\":[],\"files\":[{\"uri\":\"data:image/png;base64,AA\",\"mention\":{\"start\":0,\"end\":9,\"text\":\"[Image 1]\"},\"name\":\"a.png\",\"path\":\"/tmp/a.png\"},{\"uri\":\"file:///x.mp4\"},{\"nouri\":1}]}"));
+    h_push_str(&cases, h_s("{\"text\":\"hi\",\"pasted\":[],\"files\":[{\"uri\":\"file:///src/main.ml\",\"mention\":{\"start\":0,\"end\":12,\"text\":\"@src/main.ml\"},\"name\":\"src/main.ml\"},{\"uri\":\"file:///y\",\"mention\":{\"start\":13,\"end\":15,\"text\":\"@y\"}}]}"));
+    h_push_str(&cases, h_s("{\"text\":\"hi\",\"pasted\":[],\"agents\":[{\"name\":\"builder\",\"mention\":{\"start\":0,\"end\":8,\"text\":\"@builder\"}}],\"skills\":[{\"id\":\"review\",\"mention\":{\"start\":9,\"end\":16,\"text\":\"@review\"}}],\"mode\":\"shell\"}"));
+    h_push_str(&cases, h_s("{\"text\":\"hi\",\"pasted\":[],\"mode\":\"other\"}"));
+    h_push_str(&cases, h_s("{\"text\":\"hi\",\"pasted\":[{\"text\":\"p\",\"source\":{\"start\":1.5,\"end\":4,\"text\":\"[P]\"}}]}"));
+    h_push_str(&cases, h_s("{\"text\":\"hi\",\"pasted\":[],\"files\":[{\"uri\":\"u\",\"mention\":{\"start\":\"3\",\"end\":9,\"text\":\"[Image 1]\"}}]}"));
+    h_push_str(&cases, h_s("{\"text\":\"first\",\"text\":\"second\",\"pasted\":[]}"));
+    h_push_str(&cases, h_s("{\"text\":\"hi\",\"pasted\":[],\"files\":\"nope\",\"agents\":{}}"));
+    h_push_str(&cases, h_s("{\"text\":\"hi\",\"pasted\":[],\"agents\":[{\"mention\":{\"start\":0,\"end\":1,\"text\":\"@x\"}},{\"name\":\"y\"}]}"));
+    h_push_str(&cases, h_s("[1,2,3]"));
+    h_push_str(&cases, h_s("\"just a string\""));
     let i: i64 = 0;
     while i < len(cases) {
         match jsonm_parse(cases[i]) {
@@ -1164,34 +1177,34 @@ fn h_history_json2(host: &PaHost) {
 
 fn h_entry_num_src(raw: Str) -> JsonT {
     let src_fields: Vec<JsonTField> = Vec::new();
-    src_fields.push(pa_jfield("start", JsonT::JNumber(raw)));
-    src_fields.push(pa_jfield("end", JsonT::JNumber(h_s("9"))));
-    src_fields.push(pa_jfield("text", pa_jstr(h_s("[P]"))));
+    h_push_jsontfield(&src_fields, pa_jfield("start", JsonT::JNumber(raw)));
+    h_push_jsontfield(&src_fields, pa_jfield("end", JsonT::JNumber(h_s("9"))));
+    h_push_jsontfield(&src_fields, pa_jfield("text", pa_jstr(h_s("[P]"))));
     return JsonT::JObject(src_fields);
 }
 
 fn h_entry_num_item(raw: Str) -> JsonT {
     let item_fields: Vec<JsonTField> = Vec::new();
-    item_fields.push(pa_jfield("text", pa_jstr(h_s("p"))));
-    item_fields.push(pa_jfield("source", h_entry_num_src(raw)));
+    h_push_jsontfield(&item_fields, pa_jfield("text", pa_jstr(h_s("p"))));
+    h_push_jsontfield(&item_fields, pa_jfield("source", h_entry_num_src(raw)));
     return JsonT::JObject(item_fields);
 }
 
 fn h_entry_num_json(raw: Str) -> JsonT {
     let items: Vec<JsonT> = Vec::new();
-    items.push(h_entry_num_item(raw));
+    h_push_jsont(&items, h_entry_num_item(raw));
     let top: Vec<JsonTField> = Vec::new();
-    top.push(pa_jfield("text", pa_jstr(h_s("n"))));
-    top.push(pa_jfield("pasted", JsonT::JArray(items)));
+    h_push_jsontfield(&top, pa_jfield("text", pa_jstr(h_s("n"))));
+    h_push_jsontfield(&top, pa_jfield("pasted", JsonT::JArray(items)));
     return JsonT::JObject(top);
 }
 
 fn h_history_json3(host: &PaHost) {
     let raws: Vec<Str> = Vec::new();
-    raws.push(h_s("0x10")); raws.push(h_s("0o17")); raws.push(h_s("1_000"));
-    raws.push(h_s("+5")); raws.push(h_s("4611686018427387903"));
-    raws.push(h_s("4611686018427387904")); raws.push(h_s("0x4000000000000000"));
-    raws.push(h_s("1e3")); raws.push(h_s(""));
+    h_push_str(&raws, h_s("0x10")); h_push_str(&raws, h_s("0o17")); h_push_str(&raws, h_s("1_000"));
+    h_push_str(&raws, h_s("+5")); h_push_str(&raws, h_s("4611686018427387903"));
+    h_push_str(&raws, h_s("4611686018427387904")); h_push_str(&raws, h_s("0x4000000000000000"));
+    h_push_str(&raws, h_s("1e3")); h_push_str(&raws, h_s(""));
     let i: i64 = 0;
     while i < len(raws) {
         let json: JsonT = h_entry_num_json(raws[i]);
@@ -1277,7 +1290,7 @@ fn h_history_fs1(host: &PaHost) {
         pa_append_history(host, st2, &empty_entries, e1));
     h_dump_fs(host, "append_fs1", st2);
     let one: Vec<PaHistoryEntry> = Vec::new();
-    one.push(e1);
+    h_push_historyentry(&one, e1);
     h_out_entries_result("append_dup",
         pa_append_history(host, st2, &one, e1));
     h_dump_fs(host, "append_fs2", st2);
@@ -1288,7 +1301,7 @@ fn h_history_fs1(host: &PaHost) {
     e_img.files.push(h_chip(h_s("data:image/png;base64,UE5HREFUQQ=="),
         None, None, "[Image 1]", 0, 9));
     let two: Vec<PaHistoryEntry> = Vec::new();
-    two.push(e1); two.push(e2);
+    h_push_historyentry(&two, e1); h_push_historyentry(&two, e2);
     h_out_entries_result("append_image",
         pa_append_history(host, st2, &two, e_img));
     h_dump_fs(host, "append_fs4", st2);
@@ -1303,9 +1316,9 @@ fn h_history_fs2(host: &PaHost) {
     };
     let empty_entries: Vec<PaHistoryEntry> = Vec::new();
     let one: Vec<PaHistoryEntry> = Vec::new();
-    one.push(e1);
+    h_push_historyentry(&one, e1);
     let two: Vec<PaHistoryEntry> = Vec::new();
-    two.push(e1); two.push(e2);
+    h_push_historyentry(&two, e1); h_push_historyentry(&two, e2);
     let st3: Str = pa_cat(r, h_s("/hist3"));
     h_add_dir(host, st3);
     h_add_dir(host, pa_cat(st3, h_s("/prompt-media")));
@@ -1314,7 +1327,7 @@ fn h_history_fs2(host: &PaHost) {
     let fifty: Vec<PaHistoryEntry> = Vec::new();
     let i: i64 = 0;
     while i < 50 {
-        fifty.push(h_entry(pa_cat(h_s("e"), pa_i64_str(i))));
+        h_push_historyentry(&fifty, h_entry(pa_cat(h_s("e"), pa_i64_str(i))));
         i = i + 1;
     }
     h_out_entries_result("append_trim",
@@ -1331,9 +1344,9 @@ fn h_history_fs3(host: &PaHost) {
     };
     let empty_entries: Vec<PaHistoryEntry> = Vec::new();
     let one: Vec<PaHistoryEntry> = Vec::new();
-    one.push(e1);
+    h_push_historyentry(&one, e1);
     let two: Vec<PaHistoryEntry> = Vec::new();
-    two.push(e1); two.push(e2);
+    h_push_historyentry(&two, e1); h_push_historyentry(&two, e2);
     let st4: Str = pa_cat(r, h_s("/hist4"));
     h_add_dir(host, st4);
     h_add_dir(host, pa_cat(st4, h_s("/prompt-history.jsonl")));
@@ -1393,15 +1406,15 @@ fn h_payloads(host: &PaHost) {
     let empty_files: Vec<PaFileChip> = Vec::new();
     h_files_json(host, "files_json_empty", &empty_files);
     let mixed: Vec<PaFileChip> = Vec::new();
-    mixed.push(h_chip(h_s("data:image/png;base64,AA=="),
+    h_push_filechip(&mixed, h_chip(h_s("data:image/png;base64,AA=="),
         Some(h_s("a.png")), None, "[Image 1]", 0, 9));
-    mixed.push(h_chip(pa_cat3(h_s("file://"), r, h_s("/pay/no.png")), None,
+    h_push_filechip(&mixed, h_chip(pa_cat3(h_s("file://"), r, h_s("/pay/no.png")), None,
         Some(pa_cat(r, h_s("/pay/no.png"))), "[Image 2]", 10, 19));
-    mixed.push(h_chip(pa_cat3(h_s("file://"), r, h_s("/pay/b.mp4")), None,
+    h_push_filechip(&mixed, h_chip(pa_cat3(h_s("file://"), r, h_s("/pay/b.mp4")), None,
         Some(pa_cat(r, h_s("/pay/b.mp4"))), "[Video 1]", 20, 29));
     h_files_json(host, "files_json_mixed", &mixed);
     let dropped: Vec<PaFileChip> = Vec::new();
-    dropped.push(h_chip(pa_cat3(h_s("file://"), r, h_s("/pay/no.png")), None,
+    h_push_filechip(&dropped, h_chip(pa_cat3(h_s("file://"), r, h_s("/pay/no.png")), None,
         Some(pa_cat(r, h_s("/pay/no.png"))), "[Image 1]", 0, 9));
     h_files_json(host, "files_json_alldropped", &dropped);
 }
@@ -1409,11 +1422,11 @@ fn h_payloads(host: &PaHost) {
 fn h_payloads2(host: &PaHost) {
     let r: Str = h_root();
     let mentions: Vec<PaMention> = Vec::new();
-    mentions.push(h_mention(PaMentionKind::PaMkAgent, "builder", 0, 8, "@builder"));
-    mentions.push(h_mention(PaMentionKind::PaMkSkill, "review", 9, 16, "@review"));
-    mentions.push(h_mention(PaMentionKind::PaMkFile, "src/main.ml", 17, 29, "@src/main.ml"));
-    mentions.push(h_mention(PaMentionKind::PaMkReference, "/abs/spec.md", 30, 43, "@/abs/spec.md"));
-    mentions.push(h_mention(PaMentionKind::PaMkAgent, "tester", 44, 51, "@tester"));
+    h_push_mention(&mentions, h_mention(PaMentionKind::PaMkAgent, "builder", 0, 8, "@builder"));
+    h_push_mention(&mentions, h_mention(PaMentionKind::PaMkSkill, "review", 9, 16, "@review"));
+    h_push_mention(&mentions, h_mention(PaMentionKind::PaMkFile, "src/main.ml", 17, 29, "@src/main.ml"));
+    h_push_mention(&mentions, h_mention(PaMentionKind::PaMkReference, "/abs/spec.md", 30, 43, "@/abs/spec.md"));
+    h_push_mention(&mentions, h_mention(PaMentionKind::PaMkAgent, "tester", 44, 51, "@tester"));
     let agents: Vec<Json> = pa_agents_json(&mentions);
     h_out_raw(h_s("agents_json"), pa_cat3(h_s("["), h_join_msg(&agents), h_s("]")));
     let skills: Vec<Json> = pa_skills_json(&mentions);
