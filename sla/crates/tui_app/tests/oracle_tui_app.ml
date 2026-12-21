@@ -910,6 +910,9 @@ let () =
                 (fun (k, v) -> k ^ "=" ^ Json.to_string v)
                 answers))
     | Tui_app.Submit t -> p "action submit %s" (esc t)
+    | Tui_app.Shell_command t -> p "action shell %s" (esc t)
+    | Tui_app.Copy_selection t -> p "action copy_selection %s" t
+    | Tui_app.Exit -> p "action exit"
     | Tui_app.Secret_remove n -> p "action secret_remove %s" n
     | Tui_app.Connect_prompt_warning -> p "action connect_prompt_warning"
     | Tui_app.Rename_submit (id, title) ->
@@ -2006,3 +2009,603 @@ sub";
      | Some _ -> Tui_app.drive_release (Session.id (Tui_app.tui !st).Tui.session)
      | None -> ());
     p "history %s" (history_texts ())
+    ;
+    (* ---- S5a: input step / key mapping / tabs / step_input ---- *)
+    let s5_opt ?desc ?(dir = false) ?(aliases = []) ?(queueable = false)
+        ?(takes = false) ?cmdid kind display value =
+      Tui_input.completion_option ?description:desc ~is_directory:dir ~aliases
+        ~queueable ~takes_arguments:takes ?command_id:cmdid ~kind ~display
+        value
+    in
+    let s5_cands =
+      {
+        Tui_input.commands =
+          [
+            s5_opt ~desc:"show help" ~aliases:[ "h" ] Tui_input.OCommand
+              "/help" "help";
+            s5_opt ~desc:"list sessions" Tui_input.OCommand "/sessions"
+              "sessions";
+            s5_opt ~cmdid:"session.compact" Tui_input.OCommand "/compact"
+              "compact";
+            s5_opt ~queueable:true Tui_input.OCommand "/share" "share";
+            s5_opt ~takes:true Tui_input.OCommand "/review" "review";
+          ];
+        files =
+          [
+            s5_opt Tui_input.OFile "src/main.ml" "src/main.ml";
+            s5_opt Tui_input.OFile "src/util.ml" "src/util.ml";
+            s5_opt Tui_input.OFile "README.md" "README.md";
+            s5_opt ~dir:true Tui_input.OFile "docs" "docs";
+            s5_opt Tui_input.OFile "docs/guide.md" "docs/guide.md";
+            s5_opt Tui_input.OReference "handbook/intro.md"
+              "handbook/intro.md";
+            s5_opt ~dir:true Tui_input.OReference "handbook/deep"
+              "handbook/deep";
+            s5_opt Tui_input.OReference "handbook/deep/nested.md"
+              "handbook/deep/nested.md";
+            s5_opt Tui_input.OReference "handbook/deep/other.txt"
+              "handbook/deep/other.txt";
+          ];
+        agents =
+          [
+            s5_opt Tui_input.OAgent "@build" "build";
+            s5_opt Tui_input.OAgent "@plan" "plan";
+          ];
+        skills = [ s5_opt Tui_input.OSkill "@deploy" "deploy" ];
+        references =
+          [
+            s5_opt Tui_input.OReference "@handbook" "handbook";
+            s5_opt Tui_input.OReference "@api" "api";
+          ];
+      }
+    in
+    let s5_mode = function
+      | Tui_input.Normal -> "normal"
+      | Tui_input.Shell -> "shell"
+    in
+    let s5_dump inp =
+      p "in.text %s" (esc inp.Tui_input.text);
+      p "in.cursor %d" inp.Tui_input.cursor;
+      p "in.anchor %s" (iopt inp.Tui_input.anchor);
+      p "in.mode %s" (s5_mode inp.Tui_input.mode);
+      p "in.hist_idx %d" inp.Tui_input.history_index;
+      p "in.hist %d %s" (List.length inp.Tui_input.history)
+        (String.concat "|"
+           (List.map
+              (fun (e : Tui_input.history_entry) -> esc e.text)
+              inp.Tui_input.history));
+      p "in.pasted %d %s" (List.length inp.Tui_input.pasted)
+        (String.concat "|"
+           (List.map (fun (x : Tui_input.pasted) -> x.label)
+              inp.Tui_input.pasted));
+      p "in.mentions %d %s" (List.length inp.Tui_input.mentions)
+        (String.concat "|"
+           (List.map
+              (fun (m : Tui_input.mention) ->
+                Printf.sprintf "%s:%d-%d" m.name m.start m.stop)
+              inp.Tui_input.mentions));
+      p "in.files %d %s" (List.length inp.Tui_input.files)
+        (String.concat "|"
+           (List.map
+              (fun (f : Tui_input.file_chip) ->
+                f.label ^ "(" ^ Option.value f.name ~default:"-" ^ ")")
+              inp.Tui_input.files));
+      p "in.undo %d" (List.length inp.Tui_input.undo);
+      p "in.redo %d" (List.length inp.Tui_input.redo);
+      p "in.ac %s"
+        (match inp.Tui_input.autocomplete with
+         | None -> "none"
+         | Some ac ->
+             (match ac.Tui_input.mode with
+              | Tui_input.Command -> "command"
+              | Tui_input.Reference -> "reference")
+             ^ "/" ^ esc ac.Tui_input.query ^ "/"
+             ^ string_of_int ac.Tui_input.selected ^ "/"
+             ^ String.concat "|"
+                 (List.map
+                    (fun (o : Tui_input.completion_option) -> o.display)
+                    ac.Tui_input.options))
+    in
+    let s5_tia = function
+      | Tui_input.Continue -> p "tia continue"
+      | Tui_input.Exit -> p "tia exit"
+      | Tui_input.Open_editor t -> p "tia editor %s" (esc t)
+      | Tui_input.Run_command n -> p "tia run %s" n
+      | Tui_input.Submit { text; mode; files } ->
+          p "tia submit %s %s %d" (esc text) (s5_mode mode)
+            (List.length files)
+    in
+    let s5_do inp key =
+      let next, act = Tui_input.step_with_candidates !inp s5_cands key in
+      inp := next;
+      s5_tia act;
+      s5_dump !inp
+    in
+    p "case s5_edit";
+    let inp = ref (Tui_input.create ~width:20 ()) in
+    s5_do inp (Tui_input.Char "hello");
+    s5_do inp (Tui_input.Char " world");
+    s5_do inp Tui_input.Left;
+    s5_do inp Tui_input.Word_backward;
+    s5_do inp Tui_input.Select_word_forward;
+    s5_do inp Tui_input.Backspace;
+    s5_do inp Tui_input.Undo;
+    s5_do inp Tui_input.Redo;
+    s5_do inp Tui_input.Line_home;
+    s5_do inp Tui_input.Delete_to_line_end;
+    s5_do inp Tui_input.Undo;
+    s5_do inp Tui_input.Buffer_end;
+    s5_do inp Tui_input.Newline;
+    s5_do inp (Tui_input.Char "second line");
+    s5_do inp Tui_input.Newline;
+    s5_do inp (Tui_input.Char "third");
+    s5_do inp Tui_input.Up;
+    s5_do inp Tui_input.Select_up;
+    s5_do inp Tui_input.Delete_line;
+    s5_do inp Tui_input.Select_all;
+    s5_do inp (Tui_input.Char "x");
+    s5_do inp Tui_input.Editor;
+    p "case s5_paste";
+    let inp = ref (Tui_input.create ~width:20 ()) in
+    s5_do inp (Tui_input.Paste "a\nb\nc\nd");
+    s5_do inp (Tui_input.Paste "a\nb\nc\nd");
+    s5_do inp Tui_input.Enter;
+    s5_do inp (Tui_input.Char "!");
+    s5_do inp (Tui_input.Char "ls -la");
+    s5_do inp Tui_input.Enter;
+    s5_do inp (Tui_input.Char "exit");
+    s5_do inp Tui_input.Enter;
+    s5_do inp (Tui_input.Char "a long prompt text here");
+    s5_do inp Tui_input.Ctrl_c;
+    p "case s5_history";
+    let s5_entry text : Tui_input.history_entry =
+      { text; mode = Tui_input.Normal; pasted = []; mentions = []; files = [] }
+    in
+    let inp =
+      ref
+        (Tui_input.create ~width:20
+           ~history:[ s5_entry "first"; s5_entry "second" ] ())
+    in
+    s5_do inp Tui_input.Up;
+    s5_do inp Tui_input.Up;
+    s5_do inp Tui_input.Down;
+    s5_do inp Tui_input.Down;
+    s5_do inp Tui_input.Down;
+    s5_do inp (Tui_input.Char "draftx");
+    s5_do inp Tui_input.Up;
+    s5_do inp Tui_input.Up;
+    s5_do inp Tui_input.Down;
+    s5_do inp Tui_input.Down;
+    p "case s5_ac_command";
+    let inp = ref (Tui_input.create ~width:20 ()) in
+    s5_do inp (Tui_input.Char "/");
+    s5_do inp (Tui_input.Char "h");
+    s5_do inp Tui_input.Down;
+    s5_do inp Tui_input.Enter;
+    let inp = ref (Tui_input.create ~width:20 ()) in
+    s5_do inp (Tui_input.Char "/sh");
+    s5_do inp Tui_input.Enter;
+    let inp = ref (Tui_input.create ~width:20 ()) in
+    s5_do inp (Tui_input.Char "/rev");
+    s5_do inp Tui_input.Enter;
+    p "case s5_ac_reference";
+    let inp = ref (Tui_input.create ~width:20 ()) in
+    s5_do inp (Tui_input.Char "@");
+    s5_do inp (Tui_input.Char "dep");
+    s5_do inp Tui_input.Enter;
+    s5_do inp (Tui_input.Char "@");
+    s5_do inp (Tui_input.Char "dep");
+    s5_do inp Tui_input.Enter;
+    let inp = ref (Tui_input.create ~width:20 ()) in
+    s5_do inp (Tui_input.Char "@handbook");
+    s5_do inp (Tui_input.Char "/");
+    s5_do inp Tui_input.Enter;
+    let inp = ref (Tui_input.create ~width:20 ()) in
+    s5_do inp (Tui_input.Char "@handbook/");
+    s5_do inp Tui_input.Down;
+    s5_do inp Tui_input.Tab;
+    s5_do inp (Tui_input.Char "n");
+    let inp = ref (Tui_input.create ~width:20 ()) in
+    s5_do inp (Tui_input.Char "@main#3");
+    s5_do inp Tui_input.Escape;
+    s5_do inp (Tui_input.Char "x");
+    let inp = ref (Tui_input.create ~width:20 ()) in
+    s5_do inp (Tui_input.Char "/he");
+    s5_do inp Tui_input.Ctrl_c;
+    p "case s5_keys";
+    let s5_tikey_name = function
+      | Tui_input.Char s -> "char:" ^ esc s
+      | Tui_input.Paste s -> "paste:" ^ esc s
+      | Tui_input.Enter -> "enter"
+      | Tui_input.Newline -> "newline"
+      | Tui_input.Left -> "left"
+      | Tui_input.Right -> "right"
+      | Tui_input.Up -> "up"
+      | Tui_input.Down -> "down"
+      | Tui_input.Select_left -> "select_left"
+      | Tui_input.Select_right -> "select_right"
+      | Tui_input.Select_up -> "select_up"
+      | Tui_input.Select_down -> "select_down"
+      | Tui_input.Line_home -> "line_home"
+      | Tui_input.Line_end -> "line_end"
+      | Tui_input.Select_line_home -> "select_line_home"
+      | Tui_input.Select_line_end -> "select_line_end"
+      | Tui_input.Visual_line_home -> "visual_line_home"
+      | Tui_input.Visual_line_end -> "visual_line_end"
+      | Tui_input.Select_visual_line_home -> "select_visual_line_home"
+      | Tui_input.Select_visual_line_end -> "select_visual_line_end"
+      | Tui_input.Buffer_home -> "buffer_home"
+      | Tui_input.Buffer_end -> "buffer_end"
+      | Tui_input.Select_buffer_home -> "select_buffer_home"
+      | Tui_input.Select_buffer_end -> "select_buffer_end"
+      | Tui_input.Select_all -> "select_all"
+      | Tui_input.Word_forward -> "word_forward"
+      | Tui_input.Word_backward -> "word_backward"
+      | Tui_input.Select_word_forward -> "select_word_forward"
+      | Tui_input.Select_word_backward -> "select_word_backward"
+      | Tui_input.Backspace -> "backspace"
+      | Tui_input.Delete -> "delete"
+      | Tui_input.Delete_line -> "delete_line"
+      | Tui_input.Delete_to_line_end -> "delete_to_line_end"
+      | Tui_input.Delete_to_line_start -> "delete_to_line_start"
+      | Tui_input.Delete_word_forward -> "delete_word_forward"
+      | Tui_input.Delete_word_backward -> "delete_word_backward"
+      | Tui_input.Undo -> "undo"
+      | Tui_input.Redo -> "redo"
+      | Tui_input.Tab -> "tab"
+      | Tui_input.Ctrl_p -> "ctrl_p"
+      | Tui_input.Ctrl_n -> "ctrl_n"
+      | Tui_input.Escape -> "escape"
+      | Tui_input.Ctrl_c -> "ctrl_c"
+      | Tui_input.Editor -> "editor"
+      | Tui_input.Other -> "other"
+    in
+    let s5_comp_name = function
+      | Tui_sidebar.Left -> "left"
+      | Tui_sidebar.Right -> "right"
+      | Tui_sidebar.Up -> "up"
+      | Tui_sidebar.Down -> "down"
+      | Tui_sidebar.Return -> "return"
+      | Tui_sidebar.Ctrl_d -> "ctrl_d"
+      | Tui_sidebar.Composer_escape -> "escape"
+      | Tui_sidebar.Composer_ctrl_c -> "ctrl_c"
+      | Tui_sidebar.Other_composer_key -> "other"
+    in
+    let s5_tab_name = function
+      | None -> "none"
+      | Some k ->
+          (match k with
+           | Tui_sidebar.Leader_b -> "leader_b"
+           | Tui_sidebar.Leader_w -> "leader_w"
+           | Tui_sidebar.Leader_digit n -> "digit" ^ string_of_int n
+           | Tui_sidebar.Ctrl_tab -> "ctrl_tab"
+           | Tui_sidebar.Ctrl_shift_tab -> "ctrl_shift_tab"
+           | Tui_sidebar.Alt_down -> "alt_down"
+           | Tui_sidebar.Alt_up -> "alt_up"
+           | Tui_sidebar.Alt_shift_down -> "alt_shift_down"
+           | Tui_sidebar.Alt_shift_up -> "alt_shift_up"
+           | Tui_sidebar.Ctrl_shift_t -> "ctrl_shift_t"
+           | Tui_sidebar.Ctrl_i -> "ctrl_i"
+           | Tui_sidebar.Escape -> "escape"
+           | Tui_sidebar.Ctrl_c -> "ctrl_c"
+           | Tui_sidebar.Other_key -> "other")
+    in
+    let s5_ev label ev =
+      p "ev %s key=%s comp=%s tab=%s str=%s" label
+        (s5_tikey_name (Tui_app.input_key_of_event ev))
+        (s5_comp_name (Tui_app.composer_key_of_event ev))
+        (s5_tab_name (Tui_app.tab_key_of_event ev))
+        (sopt (Tui_app.event_key_string ev))
+    in
+    s5_ev "a_ctrl_shift" (`Key (`ASCII 'a', [ `Ctrl; `Shift ]));
+    s5_ev "f_meta" (`Key (`ASCII 'f', [ `Meta ]));
+    s5_ev "minus_ctrl" (`Key (`ASCII '-', [ `Ctrl ]));
+    s5_ev "m_ctrl" (`Key (`ASCII 'm', [ `Ctrl ]));
+    s5_ev "enter" (`Key (`Enter, []));
+    s5_ev "escape" (`Key (`Escape, []));
+    s5_ev "escape_shift" (`Key (`Escape, [ `Shift ]));
+    s5_ev "backspace_meta" (`Key (`Backspace, [ `Meta ]));
+    s5_ev "left_meta_shift" (`Key (`Arrow `Left, [ `Meta; `Shift ]));
+    s5_ev "up" (`Key (`Arrow `Up, []));
+    s5_ev "tab_ctrl" (`Key (`Tab, [ `Ctrl ]));
+    s5_ev "digit3_ctrl" (`Key (`ASCII '3', [ `Ctrl ]));
+    s5_ev "i_ctrl" (`Key (`ASCII 'i', [ `Ctrl ]));
+    s5_ev "t_ctrl_shift" (`Key (`ASCII 't', [ `Ctrl; `Shift ]));
+    s5_ev "uchar233" (`Key (`Uchar (Uchar.of_int 233), []));
+    s5_ev "space" (`Key (`ASCII ' ', []));
+    s5_ev "A_shift" (`Key (`ASCII 'A', [ `Shift ]));
+    s5_ev "f5" (`Key (`Function 5, []));
+    s5_ev "pagedown" (`Key (`Page `Down, []));
+    s5_ev "home_shift" (`Key (`Home, [ `Shift ]));
+    s5_ev "delete_ctrl" (`Key (`Delete, [ `Ctrl ]));
+    s5_ev "ctrl_d" (`Key (`ASCII 'd', [ `Ctrl ]));
+    s5_ev "ctrl_c" (`Key (`ASCII 'c', [ `Ctrl ]));
+    p "case s5_bound";
+    let evp = `Key (`ASCII 'p', [ `Ctrl ]) in
+    p "bound.palette %d" (b01 (Tui_app.bound !st "command.palette.show" evp));
+    p "formnav.ctrlp %d" (b01 (Tui_app.form_navigation_key !st evp));
+    let evx = `Key (`ASCII 'x', [ `Ctrl ]) in
+    p "bound.leader %d" (b01 (Tui_app.bound !st "leader" evx));
+    p "formnav.ctrlx %d" (b01 (Tui_app.form_navigation_key !st evx));
+    let evg = `Key (`ASCII 'g', [ `Ctrl ]) in
+    let s5_plugin_dump ev =
+      p "mode %s" (Tui_app.current_input_mode !st);
+      p "plugin %s"
+        (match Tui_app.plugin_command_for_key !st ev with
+         | Some c -> c.Tui_dialog.id
+         | None -> "-")
+    in
+    s5_plugin_dump evg;
+    let s5_plugin id mode prio : Tui_dialog.command =
+      {
+        Tui_dialog.id;
+        title = "Plugin";
+        group = "Plugin";
+        description = None;
+        shortcut = "ctrl+g";
+        suggested = false;
+        palette = false;
+        enabled = true;
+        bind_disabled = false;
+        layer_mode = mode;
+        layer_priority = prio;
+        layer_enabled = true;
+        layer_target_active = true;
+        key_only = false;
+      }
+    in
+    st :=
+      {
+        !st with
+        commands =
+          !st.Tui_app.commands
+          @ [
+              s5_plugin "plugin.act" "global" 5;
+              s5_plugin "plugin.base" "base" 9;
+              s5_plugin "plugin.modal" "modal" 20;
+              s5_plugin "plugin.ac" "autocomplete" 30;
+            ];
+      };
+    s5_plugin_dump evg;
+    st := Tui_app.open_dialog !st Tui_app.Palette;
+    s5_plugin_dump evg;
+    st := Tui_app.close_dialog !st;
+    st :=
+      {
+        !st with
+        input =
+          {
+            !st.Tui_app.input with
+            autocomplete =
+              Some
+                {
+                  Tui_input.mode = Tui_input.Reference;
+                  index = 0;
+                  query = "";
+                  options = [];
+                  selected = 0;
+                };
+          };
+      };
+    s5_plugin_dump evg;
+    st :=
+      { !st with input = { !st.Tui_app.input with autocomplete = None } };
+    p "case s5_tabs";
+    let s5_tabs_dump () =
+      p "tabs %s"
+        (String.concat "|"
+           (List.map
+              (fun (t : Tui_sidebar.tab) -> t.session_id)
+              !st.Tui_app.tabs.Tui_sidebar.tabs));
+      p "tabs.active %s" !st.Tui_app.tabs.Tui_sidebar.active;
+      p "tabs.closed %s"
+        (String.concat "|"
+           (List.map
+              (fun (e : Tui_sidebar.closed_tab) -> e.tab.session_id)
+              !st.Tui_app.tabs.Tui_sidebar.closed));
+      p "tabs.hist %s"
+        (String.concat "|" !st.Tui_app.tabs.Tui_sidebar.history.entries);
+      p "tabs.hist_idx %d" !st.Tui_app.tabs.Tui_sidebar.history.index
+    in
+    let s5_tabkey key =
+      let next, act = Tui_app.step_tabs_key !st key in
+      st := next;
+      dump_action act;
+      s5_tabs_dump ()
+    in
+    let s5_ts =
+      {
+        (Tui_sidebar.create_tabs
+           [
+             Tui_sidebar.make_tab ~title:"First" "ses_aaa";
+             Tui_sidebar.make_tab ~title:"Second" "ses_bbb";
+             Tui_sidebar.make_tab ~title:"Third"
+               ~unread:Tui_sidebar.Activity "ses_ccc";
+           ]
+           "ses_aaa")
+        with
+        closed =
+          [
+            {
+              Tui_sidebar.tab =
+                Tui_sidebar.make_tab ~title:"Old" "ses_old";
+              index = 0;
+            };
+          ];
+        history = { Tui_sidebar.entries = [ "ses_aaa" ]; index = 0 };
+      }
+    in
+    st := { !st with tabs = s5_ts };
+    s5_tabkey Tui_sidebar.Ctrl_tab;
+    s5_tabkey Tui_sidebar.Alt_shift_down;
+    s5_tabkey (Tui_sidebar.Leader_digit 1);
+    s5_tabkey Tui_sidebar.Leader_w;
+    s5_tabkey Tui_sidebar.Ctrl_shift_t;
+    s5_tabkey Tui_sidebar.Ctrl_i;
+    s5_tabkey Tui_sidebar.Ctrl_shift_tab;
+    p "case s5_tab_menu";
+    let s5_menu_run index =
+      let next, act = Tui_app.run_tab_menu_action !st index in
+      st := next;
+      dump_action act
+    in
+    st :=
+      {
+        !st with
+        tab_menu = Some (0, 0, Some "ses_bbb", Some "Second", None);
+      };
+    s5_menu_run 1;
+    p "panel.has %d" (b01 (!st.Tui_app.panel <> None));
+    p "rename.text %s" !st.Tui_app.rename_text;
+    p "rename.cursor %d" !st.Tui_app.rename_cursor;
+    st := Tui_app.close_dialog !st;
+    st :=
+      {
+        !st with
+        tab_menu = Some (0, 0, Some "ses_bbb", Some "Second", None);
+      };
+    s5_menu_run 2;
+    dump_toast ();
+    st :=
+      {
+        !st with
+        tab_menu = Some (0, 0, Some "ses_bbb", Some "Second", None);
+      };
+    s5_menu_run 3;
+    s5_tabs_dump ();
+    st :=
+      {
+        !st with
+        tab_menu = Some (0, 0, Some "ses_aaa", Some "First", None);
+      };
+    s5_menu_run 0;
+    p "dialog.has %d" (b01 (!st.Tui_app.dialog <> None));
+    st := Tui_app.close_dialog !st;
+    let s5_ts2 =
+      {
+        (Tui_sidebar.create_tabs
+           [
+             Tui_sidebar.make_tab ~title:"First" "ses_aaa";
+             Tui_sidebar.make_tab ~title:"Second" "ses_bbb";
+           ]
+           "ses_aaa")
+        with
+        closed =
+          [
+            {
+              Tui_sidebar.tab =
+                Tui_sidebar.make_tab ~title:"Old1" "ses_old1";
+              index = 0;
+            };
+            {
+              Tui_sidebar.tab =
+                Tui_sidebar.make_tab ~title:"Old2" "ses_old2";
+              index = 1;
+            };
+          ];
+      }
+    in
+    st := { !st with tabs = s5_ts2; tab_menu = Some (0, 0, None, None, None) };
+    s5_menu_run 1;
+    s5_tabs_dump ();
+    st := { !st with tab_menu = Some (0, 0, None, None, None) };
+    s5_menu_run 5;
+    s5_tabs_dump ();
+    p "case s5_step_input";
+    upd (fun s ->
+        Tui_app.set_model_labels s ~provider:"prov" ~model:"mod1"
+          ~model_label:"Model One" ~provider_label:"Provider"
+          ~context_limit:None);
+    upd (fun s -> Tui_app.set_candidates s s5_cands);
+    st := { !st with input = Tui_input.create ~width:77 () };
+    let s5_si key =
+      let next, act = Tui_app.step_input !st key in
+      st := next;
+      dump_action act;
+      s5_dump !st.Tui_app.input
+    in
+    s5_si (Tui_input.Paste "plain paste");
+    s5_si (Tui_input.Char " hello submit");
+    s5_si Tui_input.Enter;
+    p "history %s" (history_texts ());
+    s5_si (Tui_input.Char "!");
+    s5_si (Tui_input.Char "ls");
+    s5_si Tui_input.Enter;
+    s5_si (Tui_input.Char "/compact");
+    s5_si Tui_input.Enter;
+    p "case s5_steer";
+    let next, act = Tui_app.interrupt_turn !st in
+    st := next;
+    dump_action act;
+    st := { !st with input = Tui_input.create ~width:77 () };
+    let updates = ref [] in
+    Tui_app.pending_update_hook :=
+      (fun sid pid d ->
+        updates :=
+          !updates
+          @ [
+              Printf.sprintf "CUR|%s|%s" pid
+                (match d with
+                 | `Steer -> "steer"
+                 | `Queue -> "queue"
+                 | `Cancel -> "cancel");
+            ]);
+    st :=
+      {
+        !st with
+        queued =
+          !st.Tui_app.queued
+          @ [
+              {
+                Tui_app.pending_session_id =
+                  Session.id (Tui_app.tui !st).Tui.session;
+                pending_id = "pend1";
+                pending_text = "queued prompt";
+                pending_files = [];
+                pending_mentions = [];
+                pending_delivery = Tui_app.Queue;
+                pending_admitted_at = 0L;
+              };
+            ];
+      };
+    s5_si Tui_input.Enter;
+    p "queued.count %d" (List.length !st.Tui_app.queued);
+    p "queued.delivery %s"
+      (match
+         (List.nth !st.Tui_app.queued (List.length !st.Tui_app.queued - 1))
+           .Tui_app.pending_delivery
+       with
+       | Tui_app.Steer -> "steer"
+       | Tui_app.Queue -> "queue");
+    p "pending.updates %s" (String.concat "|" !updates);
+    p "case s5_clipboard";
+    st := { !st with input = Tui_input.create ~width:77 () };
+    let next, act =
+      Tui_app.apply_clipboard !st (Prompt_attach.Image ("image/png", "aGVsbG8="))
+    in
+    st := next;
+    dump_action act;
+    s5_dump !st.Tui_app.input;
+    let write_file name content =
+      let oc = open_out_bin name in
+      output_string oc content;
+      close_out oc
+    in
+    write_file "s5pic.png" "PNGDATA";
+    write_file "icon.svg" "<svg>hi</svg>";
+    s5_si (Tui_input.Paste (Sys.getcwd () ^ "/s5pic.png"));
+    s5_si (Tui_input.Paste (Sys.getcwd () ^ "/icon.svg"));
+    upd (fun s ->
+        Tui_app.set_screens s
+          {
+            !st.Tui_app.screens with
+            experiments_flag_enabled = (fun n -> n = "rich_media");
+          });
+    let fd =
+      Unix.openfile "big.mp4" [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o644
+    in
+    Unix.ftruncate fd 40000000;
+    Unix.close fd;
+    s5_si (Tui_input.Paste (Sys.getcwd () ^ "/big.mp4"));
+    dump_toast ()
+

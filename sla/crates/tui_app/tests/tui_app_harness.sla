@@ -212,6 +212,659 @@ fn h_s4c_cases_c(g: &TaGlobals, st: &TaState) {
     (*g.drive_a).drive_has_poll_event = false;
 }
 
+
+// ---- S5a: input step / key mapping / tabs / step_input ----
+
+fn h_s5_opt(display: Str, value: Str, desc: Option<Str>, kind: TiOptionKind, is_dir: bool, aliases: Vec<Str>, queueable: bool, takes: bool, cmdid: Option<Str>) -> TiCompletionOption {
+    return TiCompletionOption {
+        display: display, value: value, description: desc, kind: kind,
+        is_directory: is_dir, aliases: aliases, queueable: queueable,
+        takes_arguments: takes, command_id: cmdid,
+    };
+}
+
+fn h_s5_alias1(a: Str) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(a);
+    return v;
+}
+
+fn h_s5_cands() -> TiCandidates {
+    let c: TiCandidates = ti_no_candidates();
+    h_s5_cands_cmds(&c);
+    h_s5_cands_files(&c);
+    h_s5_cands_refs(&c);
+    return c;
+}
+
+fn h_s5_cands_cmds(c: &TiCandidates) {
+    c.commands.push(h_s5_opt(ta_s("/help"), ta_s("help"), Some(ta_s("show help")), TiOptionKind::TiOCommand, false, h_s5_alias1(ta_s("h")), false, false, None));
+    c.commands.push(h_s5_opt(ta_s("/sessions"), ta_s("sessions"), Some(ta_s("list sessions")), TiOptionKind::TiOCommand, false, Vec::new(), false, false, None));
+    c.commands.push(h_s5_opt(ta_s("/compact"), ta_s("compact"), None, TiOptionKind::TiOCommand, false, Vec::new(), false, false, Some(ta_s("session.compact"))));
+    c.commands.push(h_s5_opt(ta_s("/share"), ta_s("share"), None, TiOptionKind::TiOCommand, false, Vec::new(), true, false, None));
+    c.commands.push(h_s5_opt(ta_s("/review"), ta_s("review"), None, TiOptionKind::TiOCommand, false, Vec::new(), false, true, None));
+}
+
+fn h_s5_cands_files(c: &TiCandidates) {
+    h_s5_cands_files1(c);
+    h_s5_cands_files2(c);
+}
+
+fn h_s5_cands_files1(c: &TiCandidates) {
+    c.files.push(h_s5_opt(ta_s("src/main.ml"), ta_s("src/main.ml"), None, TiOptionKind::TiOFile, false, Vec::new(), false, false, None));
+    c.files.push(h_s5_opt(ta_s("src/util.ml"), ta_s("src/util.ml"), None, TiOptionKind::TiOFile, false, Vec::new(), false, false, None));
+    c.files.push(h_s5_opt(ta_s("README.md"), ta_s("README.md"), None, TiOptionKind::TiOFile, false, Vec::new(), false, false, None));
+    c.files.push(h_s5_opt(ta_s("docs"), ta_s("docs"), None, TiOptionKind::TiOFile, true, Vec::new(), false, false, None));
+    c.files.push(h_s5_opt(ta_s("docs/guide.md"), ta_s("docs/guide.md"), None, TiOptionKind::TiOFile, false, Vec::new(), false, false, None));
+}
+
+fn h_s5_cands_files2(c: &TiCandidates) {
+    c.files.push(h_s5_opt(ta_s("handbook/intro.md"), ta_s("handbook/intro.md"), None, TiOptionKind::TiOReference, false, Vec::new(), false, false, None));
+    c.files.push(h_s5_opt(ta_s("handbook/deep"), ta_s("handbook/deep"), None, TiOptionKind::TiOReference, true, Vec::new(), false, false, None));
+    c.files.push(h_s5_opt(ta_s("handbook/deep/nested.md"), ta_s("handbook/deep/nested.md"), None, TiOptionKind::TiOReference, false, Vec::new(), false, false, None));
+    c.files.push(h_s5_opt(ta_s("handbook/deep/other.txt"), ta_s("handbook/deep/other.txt"), None, TiOptionKind::TiOReference, false, Vec::new(), false, false, None));
+}
+
+fn h_s5_cands_refs(c: &TiCandidates) {
+    c.skills.push(h_s5_opt(ta_s("@deploy"), ta_s("deploy"), None, TiOptionKind::TiOSkill, false, Vec::new(), false, false, None));
+    c.agents.push(h_s5_opt(ta_s("@build"), ta_s("build"), None, TiOptionKind::TiOAgent, false, Vec::new(), false, false, None));
+    c.agents.push(h_s5_opt(ta_s("@plan"), ta_s("plan"), None, TiOptionKind::TiOAgent, false, Vec::new(), false, false, None));
+    c.references.push(h_s5_opt(ta_s("@handbook"), ta_s("handbook"), None, TiOptionKind::TiOReference, false, Vec::new(), false, false, None));
+    c.references.push(h_s5_opt(ta_s("@api"), ta_s("api"), None, TiOptionKind::TiOReference, false, Vec::new(), false, false, None));
+}
+
+fn h_s5_mode_name(m: TiMode) -> Str {
+    return match m {
+        TiMode::TiNormal => { ta_s("normal") },
+        TiMode::TiShell => { ta_s("shell") }
+    };
+}
+
+fn h_s5_ac_str(input: &TiState) -> Str {
+    match input.autocomplete {
+        None => { return ta_s("none"); },
+        Some(ac) => {
+            let mode: Str = match ac.mode {
+                TiAutocompleteMode::TiCommand => { ta_s("command") },
+                TiAutocompleteMode::TiReference => { ta_s("reference") }
+            };
+            let opts: Str = ta_s("");
+            let i: i64 = 0;
+            while i < len(ac.options) {
+                if i > 0 { opts = ta_cat(opts, ta_s("|")); };
+                opts = ta_cat(opts, ta_str_copy(ac.options[i].display));
+                i = i + 1;
+            }
+            return ta_cat3(mode, ta_cat(ta_s("/"), h_esc(ac.query)), ta_cat3(ta_s("/"), ta_int_to_str(ac.selected), ta_cat(ta_s("/"), opts)));
+        }
+    }
+    return ta_s("none");
+}
+
+fn h_s5_dump(input: &TiState) {
+    h_kv(ta_s("in.text"), h_esc(input.text));
+    h_kvi(ta_s("in.cursor"), input.cursor);
+    h_kv(ta_s("in.anchor"), h_iopt(&input.anchor));
+    h_kv(ta_s("in.mode"), h_s5_mode_name(input.mode));
+    h_kvi(ta_s("in.hist_idx"), input.history_index);
+    let hist: Str = ta_s("");
+    let i: i64 = 0;
+    while i < len(input.history) {
+        if i > 0 { hist = ta_cat(hist, ta_s("|")); };
+        hist = ta_cat(hist, h_esc(input.history[i].text));
+        i = i + 1;
+    }
+    h_p(ta_cat3(ta_s("in.hist "), ta_int_to_str(len(input.history)), ta_cat(ta_s(" "), hist)));
+    let pasted: Str = ta_s("");
+    i = 0;
+    while i < len(input.pasted) {
+        if i > 0 { pasted = ta_cat(pasted, ta_s("|")); };
+        pasted = ta_cat(pasted, ta_str_copy(input.pasted[i].label));
+        i = i + 1;
+    }
+    h_p(ta_cat3(ta_s("in.pasted "), ta_int_to_str(len(input.pasted)), ta_cat(ta_s(" "), pasted)));
+    let mentions: Str = ta_s("");
+    i = 0;
+    while i < len(input.mentions) {
+        if i > 0 { mentions = ta_cat(mentions, ta_s("|")); };
+        mentions = ta_cat3(mentions, ta_str_copy(input.mentions[i].name), ta_cat3(ta_s(":"), ta_int_to_str(input.mentions[i].start), ta_cat(ta_s("-"), ta_int_to_str(input.mentions[i].stop))));
+        i = i + 1;
+    }
+    h_p(ta_cat3(ta_s("in.mentions "), ta_int_to_str(len(input.mentions)), ta_cat(ta_s(" "), mentions)));
+    let files: Str = ta_s("");
+    i = 0;
+    while i < len(input.files) {
+        if i > 0 { files = ta_cat(files, ta_s("|")); };
+        let nm: Option<Str> = input.files[i].name;
+        let name: Str = match nm { Some(n) => { ta_str_copy(n) }, None => { ta_s("-") } };
+        files = ta_cat3(files, ta_str_copy(input.files[i].label), ta_cat3(ta_s("("), name, ta_s(")")));
+        i = i + 1;
+    }
+    h_p(ta_cat3(ta_s("in.files "), ta_int_to_str(len(input.files)), ta_cat(ta_s(" "), files)));
+    h_kvi(ta_s("in.undo"), len(input.undo));
+    h_kvi(ta_s("in.redo"), len(input.redo));
+    h_kv(ta_s("in.ac"), h_s5_ac_str(input));
+}
+
+fn h_s5_tia(a: TiAction) {
+    match a {
+        TiAction::TiContinue => { h_p(ta_s("tia continue")); },
+        TiAction::TiExit => { h_p(ta_s("tia exit")); },
+        TiAction::TiOpenEditor(t) => { h_kv(ta_s("tia editor"), h_esc(t)); },
+        TiAction::TiRunCommand(n) => { h_kv(ta_s("tia run"), n); },
+        TiAction::TiSubmit(t, m, files) => {
+            h_p(ta_cat3(ta_s("tia submit "), h_esc(t), ta_cat3(ta_s(" "), h_s5_mode_name(m), ta_cat(ta_s(" "), ta_int_to_str(len(files))))));
+        }
+    }
+}
+
+fn h_s5_do(input: &TiState, key: TiKey) {
+    let cands: TiCandidates = h_s5_cands();
+    let a: TiAction = ti_step_with_candidates(input, cands, key);
+    h_s5_tia(a);
+    h_s5_dump(input);
+}
+
+fn h_s5_edit() {
+    h_p(ta_s("case s5_edit"));
+    let input: TiState = ti_create(20, false, Vec::new());
+    h_s5_do(&input, TiKey::TiChar(ta_s("hello")));
+    h_s5_do(&input, TiKey::TiChar(ta_s(" world")));
+    h_s5_do(&input, TiKey::TiLeft);
+    h_s5_do(&input, TiKey::TiWordBackward);
+    h_s5_do(&input, TiKey::TiSelectWordForward);
+    h_s5_do(&input, TiKey::TiBackspace);
+    h_s5_do(&input, TiKey::TiUndo);
+    h_s5_do(&input, TiKey::TiRedo);
+    h_s5_do(&input, TiKey::TiLineHome);
+    h_s5_do(&input, TiKey::TiDeleteToLineEnd);
+    h_s5_do(&input, TiKey::TiUndo);
+    h_s5_edit2(&input);
+}
+
+fn h_s5_edit2(input: &TiState) {
+    h_s5_do(input, TiKey::TiBufferEnd);
+    h_s5_do(input, TiKey::TiNewline);
+    h_s5_do(input, TiKey::TiChar(ta_s("second line")));
+    h_s5_do(input, TiKey::TiNewline);
+    h_s5_do(input, TiKey::TiChar(ta_s("third")));
+    h_s5_do(input, TiKey::TiUp);
+    h_s5_do(input, TiKey::TiSelectUp);
+    h_s5_do(input, TiKey::TiDeleteLine);
+    h_s5_do(input, TiKey::TiSelectAll);
+    h_s5_do(input, TiKey::TiChar(ta_s("x")));
+    h_s5_do(input, TiKey::TiEditor);
+}
+
+fn h_s5_paste() {
+    h_p(ta_s("case s5_paste"));
+    let input: TiState = ti_create(20, false, Vec::new());
+    h_s5_do(&input, TiKey::TiPaste(ta_s("a\nb\nc\nd")));
+    h_s5_do(&input, TiKey::TiPaste(ta_s("a\nb\nc\nd")));
+    h_s5_do(&input, TiKey::TiEnter);
+    h_s5_do(&input, TiKey::TiChar(ta_s("!")));
+    h_s5_do(&input, TiKey::TiChar(ta_s("ls -la")));
+    h_s5_do(&input, TiKey::TiEnter);
+    h_s5_do(&input, TiKey::TiChar(ta_s("exit")));
+    h_s5_do(&input, TiKey::TiEnter);
+    h_s5_do(&input, TiKey::TiChar(ta_s("a long prompt text here")));
+    h_s5_do(&input, TiKey::TiCtrlC);
+}
+
+fn h_s5_entry(text: Str) -> TiHistoryEntry {
+    return TiHistoryEntry { text: text, mode: TiMode::TiNormal, pasted: Vec::new(), mentions: Vec::new(), files: Vec::new() };
+}
+
+fn h_s5_history() {
+    h_p(ta_s("case s5_history"));
+    let hist: Vec<TiHistoryEntry> = Vec::new();
+    hist.push(h_s5_entry(ta_s("first")));
+    hist.push(h_s5_entry(ta_s("second")));
+    let input: TiState = ti_create(20, false, hist);
+    h_s5_do(&input, TiKey::TiUp);
+    h_s5_do(&input, TiKey::TiUp);
+    h_s5_do(&input, TiKey::TiDown);
+    h_s5_do(&input, TiKey::TiDown);
+    h_s5_do(&input, TiKey::TiDown);
+    h_s5_do(&input, TiKey::TiChar(ta_s("draftx")));
+    h_s5_do(&input, TiKey::TiUp);
+    h_s5_do(&input, TiKey::TiUp);
+    h_s5_do(&input, TiKey::TiDown);
+    h_s5_do(&input, TiKey::TiDown);
+}
+
+fn h_s5_ac() {
+    h_p(ta_s("case s5_ac_command"));
+    let input: TiState = ti_create(20, false, Vec::new());
+    h_s5_do(&input, TiKey::TiChar(ta_s("/")));
+    h_s5_do(&input, TiKey::TiChar(ta_s("h")));
+    h_s5_do(&input, TiKey::TiDown);
+    h_s5_do(&input, TiKey::TiEnter);
+    h_s5_ac2();
+}
+
+fn h_s5_ac2() {
+    let input: TiState = ti_create(20, false, Vec::new());
+    h_s5_do(&input, TiKey::TiChar(ta_s("/sh")));
+    h_s5_do(&input, TiKey::TiEnter);
+    let input2: TiState = ti_create(20, false, Vec::new());
+    h_s5_do(&input2, TiKey::TiChar(ta_s("/rev")));
+    h_s5_do(&input2, TiKey::TiEnter);
+    h_s5_ac3();
+}
+
+fn h_s5_ac3() {
+    h_p(ta_s("case s5_ac_reference"));
+    let input: TiState = ti_create(20, false, Vec::new());
+    h_s5_do(&input, TiKey::TiChar(ta_s("@")));
+    h_s5_do(&input, TiKey::TiChar(ta_s("dep")));
+    h_s5_do(&input, TiKey::TiEnter);
+    h_s5_do(&input, TiKey::TiChar(ta_s("@")));
+    h_s5_do(&input, TiKey::TiChar(ta_s("dep")));
+    h_s5_do(&input, TiKey::TiEnter);
+    h_s5_ac4();
+}
+
+fn h_s5_ac4() {
+    let input: TiState = ti_create(20, false, Vec::new());
+    h_s5_do(&input, TiKey::TiChar(ta_s("@handbook")));
+    h_s5_do(&input, TiKey::TiChar(ta_s("/")));
+    h_s5_do(&input, TiKey::TiEnter);
+    let input2: TiState = ti_create(20, false, Vec::new());
+    h_s5_do(&input2, TiKey::TiChar(ta_s("@handbook/")));
+    h_s5_do(&input2, TiKey::TiDown);
+    h_s5_do(&input2, TiKey::TiTab);
+    h_s5_do(&input2, TiKey::TiChar(ta_s("n")));
+    h_s5_ac5();
+}
+
+fn h_s5_ac5() {
+    let input: TiState = ti_create(20, false, Vec::new());
+    h_s5_do(&input, TiKey::TiChar(ta_s("@main#3")));
+    h_s5_do(&input, TiKey::TiEscape);
+    h_s5_do(&input, TiKey::TiChar(ta_s("x")));
+    let input2: TiState = ti_create(20, false, Vec::new());
+    h_s5_do(&input2, TiKey::TiChar(ta_s("/he")));
+    h_s5_do(&input2, TiKey::TiCtrlC);
+}
+
+fn h_mods0() -> Vec<i64> { return Vec::new(); }
+
+fn h_mods1(a: i64) -> Vec<i64> {
+    let v: Vec<i64> = Vec::new();
+    v.push(a);
+    return v;
+}
+
+fn h_mods2(a: i64, b: i64) -> Vec<i64> {
+    let v: Vec<i64> = h_mods1(a);
+    v.push(b);
+    return v;
+}
+
+fn h_s5_tikey_name(k: TiKey) -> Str {
+    match k {
+        TiKey::TiChar(s) => { return ta_cat(ta_s("char:"), h_esc(s)); },
+        TiKey::TiPaste(s) => { return ta_cat(ta_s("paste:"), h_esc(s)); },
+        TiKey::TiEnter => { return ta_s("enter"); },
+        TiKey::TiNewline => { return ta_s("newline"); },
+        TiKey::TiLeft => { return ta_s("left"); },
+        TiKey::TiRight => { return ta_s("right"); },
+        TiKey::TiUp => { return ta_s("up"); },
+        TiKey::TiDown => { return ta_s("down"); },
+        TiKey::TiSelectLeft => { return ta_s("select_left"); },
+        TiKey::TiSelectRight => { return ta_s("select_right"); },
+        TiKey::TiSelectUp => { return ta_s("select_up"); },
+        TiKey::TiSelectDown => { return ta_s("select_down"); },
+        TiKey::TiLineHome => { return ta_s("line_home"); },
+        TiKey::TiLineEnd => { return ta_s("line_end"); },
+        TiKey::TiSelectLineHome => { return ta_s("select_line_home"); },
+        TiKey::TiSelectLineEnd => { return ta_s("select_line_end"); },
+        TiKey::TiVisualLineHome => { return ta_s("visual_line_home"); },
+        TiKey::TiVisualLineEnd => { return ta_s("visual_line_end"); },
+        TiKey::TiSelectVisualLineHome => { return ta_s("select_visual_line_home"); },
+        TiKey::TiSelectVisualLineEnd => { return ta_s("select_visual_line_end"); },
+        TiKey::TiBufferHome => { return ta_s("buffer_home"); },
+        TiKey::TiBufferEnd => { return ta_s("buffer_end"); },
+        TiKey::TiSelectBufferHome => { return ta_s("select_buffer_home"); },
+        TiKey::TiSelectBufferEnd => { return ta_s("select_buffer_end"); },
+        TiKey::TiSelectAll => { return ta_s("select_all"); },
+        TiKey::TiWordForward => { return ta_s("word_forward"); },
+        TiKey::TiWordBackward => { return ta_s("word_backward"); },
+        TiKey::TiSelectWordForward => { return ta_s("select_word_forward"); },
+        TiKey::TiSelectWordBackward => { return ta_s("select_word_backward"); },
+        TiKey::TiBackspace => { return ta_s("backspace"); },
+        TiKey::TiDelete => { return ta_s("delete"); },
+        TiKey::TiDeleteLine => { return ta_s("delete_line"); },
+        TiKey::TiDeleteToLineEnd => { return ta_s("delete_to_line_end"); },
+        TiKey::TiDeleteToLineStart => { return ta_s("delete_to_line_start"); },
+        TiKey::TiDeleteWordForward => { return ta_s("delete_word_forward"); },
+        TiKey::TiDeleteWordBackward => { return ta_s("delete_word_backward"); },
+        TiKey::TiUndo => { return ta_s("undo"); },
+        TiKey::TiRedo => { return ta_s("redo"); },
+        TiKey::TiTab => { return ta_s("tab"); },
+        TiKey::TiCtrlP => { return ta_s("ctrl_p"); },
+        TiKey::TiCtrlN => { return ta_s("ctrl_n"); },
+        TiKey::TiEscape => { return ta_s("escape"); },
+        TiKey::TiCtrlC => { return ta_s("ctrl_c"); },
+        TiKey::TiEditor => { return ta_s("editor"); },
+        TiKey::TiOther => { return ta_s("other"); }
+    }
+    return ta_s("other");
+}
+
+fn h_s5_comp_name(k: TsbComposerKey) -> Str {
+    return match k {
+        TsbComposerKey::TsbCLeft => { ta_s("left") },
+        TsbComposerKey::TsbCRight => { ta_s("right") },
+        TsbComposerKey::TsbCUp => { ta_s("up") },
+        TsbComposerKey::TsbCDown => { ta_s("down") },
+        TsbComposerKey::TsbCReturn => { ta_s("return") },
+        TsbComposerKey::TsbCCtrlD => { ta_s("ctrl_d") },
+        TsbComposerKey::TsbCComposerEscape => { ta_s("escape") },
+        TsbComposerKey::TsbCComposerCtrlC => { ta_s("ctrl_c") },
+        TsbComposerKey::TsbCOtherComposerKey => { ta_s("other") }
+    };
+}
+
+fn h_s5_tab_name(k: Option<TsbKey>) -> Str {
+    match k {
+        None => { return ta_s("none"); },
+        Some(key) => {
+            return match key {
+                TsbKey::TsbLeaderB => { ta_s("leader_b") },
+                TsbKey::TsbLeaderW => { ta_s("leader_w") },
+                TsbKey::TsbLeaderDigit(n) => { ta_cat(ta_s("digit"), ta_int_to_str(n)) },
+                TsbKey::TsbCtrlTab => { ta_s("ctrl_tab") },
+                TsbKey::TsbCtrlShiftTab => { ta_s("ctrl_shift_tab") },
+                TsbKey::TsbAltDown => { ta_s("alt_down") },
+                TsbKey::TsbAltUp => { ta_s("alt_up") },
+                TsbKey::TsbAltShiftDown => { ta_s("alt_shift_down") },
+                TsbKey::TsbAltShiftUp => { ta_s("alt_shift_up") },
+                TsbKey::TsbCtrlShiftT => { ta_s("ctrl_shift_t") },
+                TsbKey::TsbCtrlI => { ta_s("ctrl_i") },
+                TsbKey::TsbEscape => { ta_s("escape") },
+                TsbKey::TsbCtrlC => { ta_s("ctrl_c") },
+                TsbKey::TsbOtherKey => { ta_s("other") }
+            };
+        }
+    }
+    return ta_s("none");
+}
+
+fn h_s5_ev(label: Str, ev: TaEvent) {
+    let k: TiKey = ta_input_key_of_event(ev);
+    let ck: TsbComposerKey = ta_composer_key_of_event(ev);
+    let tk: Option<TsbKey> = ta_tab_key_of_event(ev);
+    let ks: Option<Str> = ta_event_key_string(ev);
+    h_p(ta_cat3(ta_s("ev "), label, ta_cat3(ta_s(" key="), h_s5_tikey_name(k), ta_cat3(ta_s(" comp="), h_s5_comp_name(ck), ta_cat3(ta_s(" tab="), h_s5_tab_name(tk), ta_cat(ta_s(" str="), h_sopt(&ks)))))));
+}
+
+fn h_s5_keys() {
+    h_p(ta_s("case s5_keys"));
+    h_s5_ev(ta_s("a_ctrl_shift"), ta_key_event(0, 97, h_mods2(2, 0)));
+    h_s5_ev(ta_s("f_meta"), ta_key_event(0, 102, h_mods1(1)));
+    h_s5_ev(ta_s("minus_ctrl"), ta_key_event(0, 45, h_mods1(2)));
+    h_s5_ev(ta_s("m_ctrl"), ta_key_event(0, 109, h_mods1(2)));
+    h_s5_ev(ta_s("enter"), ta_key_event(2, 0, h_mods0()));
+    h_s5_ev(ta_s("escape"), ta_key_event(4, 0, h_mods0()));
+    h_s5_ev(ta_s("escape_shift"), ta_key_event(4, 0, h_mods1(0)));
+    h_s5_ev(ta_s("backspace_meta"), ta_key_event(5, 0, h_mods1(1)));
+    h_s5_ev(ta_s("left_meta_shift"), ta_key_event(10, 2, h_mods2(1, 0)));
+    h_s5_ev(ta_s("up"), ta_key_event(10, 0, h_mods0()));
+    h_s5_keys2();
+}
+
+fn h_s5_keys2() {
+    h_s5_ev(ta_s("tab_ctrl"), ta_key_event(3, 0, h_mods1(2)));
+    h_s5_ev(ta_s("digit3_ctrl"), ta_key_event(0, 51, h_mods1(2)));
+    h_s5_ev(ta_s("i_ctrl"), ta_key_event(0, 105, h_mods1(2)));
+    h_s5_ev(ta_s("t_ctrl_shift"), ta_key_event(0, 116, h_mods2(2, 0)));
+    h_s5_ev(ta_s("uchar233"), ta_key_event(1, 233, h_mods0()));
+    h_s5_ev(ta_s("space"), ta_key_event(0, 32, h_mods0()));
+    h_s5_ev(ta_s("A_shift"), ta_key_event(0, 65, h_mods1(0)));
+    h_s5_ev(ta_s("f5"), ta_key_event(12, 5, h_mods0()));
+    h_s5_ev(ta_s("pagedown"), ta_key_event(11, 1, h_mods0()));
+    h_s5_ev(ta_s("home_shift"), ta_key_event(8, 0, h_mods1(0)));
+    h_s5_ev(ta_s("delete_ctrl"), ta_key_event(7, 0, h_mods1(2)));
+    h_s5_ev(ta_s("ctrl_d"), ta_key_event(0, 100, h_mods1(2)));
+    h_s5_ev(ta_s("ctrl_c"), ta_key_event(0, 99, h_mods1(2)));
+}
+
+fn h_s5_plugin_dump(st: &TaState, ev: TaEvent) {
+    h_kv(ta_s("mode"), ta_current_input_mode(st));
+    let cmd: Option<TdCommand> = ta_plugin_command_for_key(st, ev);
+    match cmd {
+        Some(c) => { h_kv(ta_s("plugin"), c.id); },
+        None => { h_kv(ta_s("plugin"), ta_s("-")); }
+    }
+}
+
+fn h_s5_plugin_push(st: &TaState, id: Str, mode: Str, prio: i64) {
+    let cmd: TdCommand = td_make_command(None, id, ta_s("Plugin"), ta_s("Plugin"), ta_s("ctrl+g"), false, false);
+    cmd.layer_mode = mode;
+    cmd.layer_priority = prio;
+    (*st.lists_b).commands.push(cmd);
+}
+
+fn h_s5_bound(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case s5_bound"));
+    let evp: TaEvent = ta_key_event(0, 112, h_mods1(2));
+    h_kvi(ta_s("bound.palette"), h_b01(ta_bound(st, ta_s("command.palette.show"), evp)));
+    h_kvi(ta_s("formnav.ctrlp"), h_b01(ta_form_navigation_key(st, evp)));
+    let evx: TaEvent = ta_key_event(0, 120, h_mods1(2));
+    h_kvi(ta_s("bound.leader"), h_b01(ta_bound(st, ta_s("leader"), evx)));
+    h_kvi(ta_s("formnav.ctrlx"), h_b01(ta_form_navigation_key(st, evx)));
+    let evg: TaEvent = ta_key_event(0, 103, h_mods1(2));
+    h_s5_plugin_dump(st, evg);
+    h_s5_plugin_push(st, ta_s("plugin.act"), ta_s("global"), 5);
+    h_s5_plugin_push(st, ta_s("plugin.base"), ta_s("base"), 9);
+    h_s5_plugin_push(st, ta_s("plugin.modal"), ta_s("modal"), 20);
+    h_s5_plugin_push(st, ta_s("plugin.ac"), ta_s("autocomplete"), 30);
+    h_s5_plugin_dump(st, evg);
+    ta_open_dialog(g, st, TaDialogKind::TaPalette);
+    h_s5_plugin_dump(st, evg);
+    ta_close_dialog(st);
+    (*st.input).autocomplete = Some(TiAutocomplete { mode: TiAutocompleteMode::TiReference, index: 0, query: ta_s(""), options: Vec::new(), selected: 0 });
+    h_s5_plugin_dump(st, evg);
+    (*st.input).autocomplete = None;
+}
+
+fn h_s5_tabs_dump(st: &TaState) {
+    let ids: Str = ta_s("");
+    let i: i64 = 0;
+    while i < len((*st.tabs).tabs) {
+        if i > 0 { ids = ta_cat(ids, ta_s("|")); };
+        ids = ta_cat(ids, ta_str_copy((*st.tabs).tabs[i].session_id));
+        i = i + 1;
+    }
+    h_kv(ta_s("tabs"), ids);
+    h_kv(ta_s("tabs.active"), (*st.tabs).active);
+    let closed: Str = ta_s("");
+    i = 0;
+    while i < len((*st.tabs).closed) {
+        if i > 0 { closed = ta_cat(closed, ta_s("|")); };
+        closed = ta_cat(closed, ta_str_copy((*st.tabs).closed[i].tab.session_id));
+        i = i + 1;
+    }
+    h_kv(ta_s("tabs.closed"), closed);
+    h_kv(ta_s("tabs.hist"), h_join(&(*st.tabs).history.entries, ta_s("|")));
+    h_kvi(ta_s("tabs.hist_idx"), (*st.tabs).history.index);
+}
+
+fn h_s5_tabkey(g: &TaGlobals, st: &TaState, key: TsbKey) {
+    let cell: TaActionCell = TaActionCell { action: TaAction::TaContinue };
+    ta_step_tabs_key(g, st, key, &cell);
+    h_dump_action(cell.action);
+    h_s5_tabs_dump(st);
+}
+
+fn h_s5_tabs(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case s5_tabs"));
+    (*st.tabs).tabs = Vec::new();
+    (*st.tabs).tabs.push(tsb_make_tab(Some(ta_s("First")), ta_s("ses_aaa")));
+    (*st.tabs).tabs.push(tsb_make_tab(Some(ta_s("Second")), ta_s("ses_bbb")));
+    let t3: TsbTab = tsb_make_tab(Some(ta_s("Third")), ta_s("ses_ccc"));
+    t3.unread = Some(TsbUnread::TsbActivity);
+    (*st.tabs).tabs.push(t3);
+    (*st.tabs).active = ta_s("ses_aaa");
+    (*st.tabs).closed = Vec::new();
+    (*st.tabs).closed.push(TsbClosedTab { tab: tsb_make_tab(Some(ta_s("Old")), ta_s("ses_old")), index: 0 });
+    (*st.tabs).history.entries = Vec::new();
+    (*st.tabs).history.entries.push(ta_s("ses_aaa"));
+    (*st.tabs).history.index = 0;
+    h_s5_tabkey(g, st, TsbKey::TsbCtrlTab);
+    h_s5_tabkey(g, st, TsbKey::TsbAltShiftDown);
+    h_s5_tabkey(g, st, TsbKey::TsbLeaderDigit(1));
+    h_s5_tabkey(g, st, TsbKey::TsbLeaderW);
+    h_s5_tabkey(g, st, TsbKey::TsbCtrlShiftT);
+    h_s5_tabkey(g, st, TsbKey::TsbCtrlI);
+    h_s5_tabkey(g, st, TsbKey::TsbCtrlShiftTab);
+    h_s5_tabmenu(g, st);
+}
+
+fn h_s5_menu_set(st: &TaState, sid: Option<Str>, title: Option<Str>) {
+    (*st.scalars).tab_menu = Some(TaTabMenu { x: 0, y: 0, session_id: sid, title: title, index: None });
+}
+
+fn h_s5_menu_run(g: &TaGlobals, st: &TaState, index: i64) {
+    let cell: TaActionCell = TaActionCell { action: TaAction::TaContinue };
+    ta_run_tab_menu_action(g, st, index, &cell);
+    h_dump_action(cell.action);
+}
+
+fn h_s5_tabmenu(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case s5_tab_menu"));
+    h_s5_menu_set(st, Some(ta_s("ses_bbb")), Some(ta_s("Second")));
+    h_s5_menu_run(g, st, 1);
+    h_kvi(ta_s("panel.has"), h_b01((*st.panel).has));
+    h_kv(ta_s("rename.text"), (*st.scalars).rename_text);
+    h_kvi(ta_s("rename.cursor"), (*st.scalars).rename_cursor);
+    ta_close_dialog(st);
+    h_s5_menu_set(st, Some(ta_s("ses_bbb")), Some(ta_s("Second")));
+    h_s5_menu_run(g, st, 2);
+    h_dump_toast(st);
+    h_s5_menu_set(st, Some(ta_s("ses_bbb")), Some(ta_s("Second")));
+    h_s5_menu_run(g, st, 3);
+    h_s5_tabs_dump(st);
+    h_s5_menu_set(st, Some(ta_s("ses_aaa")), Some(ta_s("First")));
+    h_s5_menu_run(g, st, 0);
+    h_kvi(ta_s("dialog.has"), h_b01((*st.dialog).has));
+    ta_close_dialog(st);
+    h_s5_tabmenu_closed(g, st);
+}
+
+fn h_s5_tabmenu_closed(g: &TaGlobals, st: &TaState) {
+    (*st.tabs).tabs = Vec::new();
+    (*st.tabs).tabs.push(tsb_make_tab(Some(ta_s("First")), ta_s("ses_aaa")));
+    (*st.tabs).tabs.push(tsb_make_tab(Some(ta_s("Second")), ta_s("ses_bbb")));
+    (*st.tabs).active = ta_s("ses_aaa");
+    (*st.tabs).history.entries = Vec::new();
+    (*st.tabs).history.index = 0 - 1;
+    (*st.tabs).closed = Vec::new();
+    (*st.tabs).closed.push(TsbClosedTab { tab: tsb_make_tab(Some(ta_s("Old1")), ta_s("ses_old1")), index: 0 });
+    (*st.tabs).closed.push(TsbClosedTab { tab: tsb_make_tab(Some(ta_s("Old2")), ta_s("ses_old2")), index: 1 });
+    h_s5_menu_set(st, None, None);
+    h_s5_menu_run(g, st, 1);
+    h_s5_tabs_dump(st);
+    h_s5_menu_set(st, None, None);
+    h_s5_menu_run(g, st, 5);
+    h_s5_tabs_dump(st);
+}
+
+fn h_s5_si(g: &TaGlobals, st: &TaState, key: TiKey) {
+    let cell: TaActionCell = TaActionCell { action: TaAction::TaContinue };
+    ta_step_input(g, st, key, &cell);
+    h_dump_action(cell.action);
+    h_s5_dump(&(*st.input));
+}
+
+fn h_s5_step_input(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case s5_step_input"));
+    ta_set_model_labels(st, ta_s("prov"), ta_s("mod1"), ta_s("Model One"), ta_s("Provider"), None);
+    ta_set_candidates(st, h_s5_cands());
+    (*st.input) = ti_create(77, false, Vec::new());
+    h_s5_si(g, st, TiKey::TiPaste(ta_s("plain paste")));
+    h_s5_si(g, st, TiKey::TiChar(ta_s(" hello submit")));
+    h_s5_si(g, st, TiKey::TiEnter);
+    h_kv(ta_s("history"), h_history_texts(st));
+    h_s5_si(g, st, TiKey::TiChar(ta_s("!")));
+    h_s5_si(g, st, TiKey::TiChar(ta_s("ls")));
+    h_s5_si(g, st, TiKey::TiEnter);
+    h_s5_si(g, st, TiKey::TiChar(ta_s("/compact")));
+    h_s5_si(g, st, TiKey::TiEnter);
+    h_s5_si_steer(g, st);
+    h_s5_si_clip(g, st);
+}
+
+fn h_s5_si_steer(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case s5_steer"));
+    h_dump_action(ta_interrupt_turn(g, st));
+    (*st.input) = ti_create(77, false, Vec::new());
+    (*st.lists_c).queued.push(TaPendingPrompt {
+        pending_session_id: ta_current_session_id(st), pending_id: ta_s("pend1"),
+        pending_text: ta_s("queued prompt"), pending_files: Vec::new(),
+        pending_mentions: Vec::new(), pending_delivery: TaDelivery::TaQueue,
+        pending_admitted_at: 0,
+    });
+    (*g.vecs).pending_updates = Vec::new();
+    h_s5_si(g, st, TiKey::TiEnter);
+    h_kvi(ta_s("queued.count"), len((*st.lists_c).queued));
+    let d: Str = match (*st.lists_c).queued[len((*st.lists_c).queued) - 1].pending_delivery {
+        TaDelivery::TaSteer => { ta_s("steer") },
+        TaDelivery::TaQueue => { ta_s("queue") }
+    };
+    h_kv(ta_s("queued.delivery"), d);
+    h_kv(ta_s("pending.updates"), h_s5_updates_norm(g));
+}
+
+fn h_s5_updates_norm(g: &TaGlobals) -> Str {
+    let out: Str = ta_s("");
+    let i: i64 = 0;
+    while i < len((*g.vecs).pending_updates) {
+        if i > 0 { out = ta_cat(out, ta_s("|")); };
+        let e: Str = (*g.vecs).pending_updates[i];
+        let bar: i64 = 0;
+        while bar < e.len && str_byte(e, bar) != 124 { bar = bar + 1; }
+        out = ta_cat3(out, ta_s("CUR"), ta_sub(e, bar, e.len - bar));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_s5_si_clip(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case s5_clipboard"));
+    (*st.input) = ti_create(77, false, Vec::new());
+    let cell: TaActionCell = TaActionCell { action: TaAction::TaContinue };
+    ta_apply_clipboard(g, st, PaClipboard::PaImage(ta_s("image/png"), ta_s("aGVsbG8=")), &cell);
+    h_dump_action(cell.action);
+    h_s5_dump(&(*st.input));
+    (*g.host).pa_host.cwd = ta_s("/work");
+    (*g.host).pa_host.files.push(PaFsEntry { path: ta_s("/work/s5pic.png"), kind: 0, content: ta_s("PNGDATA"), size: 7, mtime: 0, readable: true, writable: true });
+    (*g.host).pa_host.files.push(PaFsEntry { path: ta_s("/work/icon.svg"), kind: 0, content: ta_s("<svg>hi</svg>"), size: 13, mtime: 0, readable: true, writable: true });
+    h_s5_si(g, st, TiKey::TiPaste(ta_s("/work/s5pic.png")));
+    h_s5_si(g, st, TiKey::TiPaste(ta_s("/work/icon.svg")));
+    h_s5_si_video(g, st);
+}
+
+fn h_s5_si_video(g: &TaGlobals, st: &TaState) {
+    (*st.screens).experiments_flag_enabled.push(TscBoolPair { key: ta_s("rich_media"), value: true });
+    (*g.host).pa_host.files.push(PaFsEntry { path: ta_s("/home/hatch/workspace/goals/goal/hidden_files/ococ-port-f/big.mp4"), kind: 0, content: ta_s(""), size: 40000000, mtime: 0, readable: true, writable: true });
+    h_s5_si(g, st, TiKey::TiPaste(ta_s("/home/hatch/workspace/goals/goal/hidden_files/ococ-port-f/big.mp4")));
+    h_dump_toast(st);
+}
+
+fn h_s5a_cases(g: &TaGlobals, st: &TaState) {
+    h_s5_edit();
+    h_s5_paste();
+    h_s5_history();
+    h_s5_ac();
+    h_s5_keys();
+    h_s5_bound(g, st);
+    h_s5_tabs(g, st);
+    h_s5_step_input(g, st);
+}
+
 fn main() {
     let g: TaGlobals = ta_globals_new(ta_host_empty());
     let st: TaState = h_setup(&g);
@@ -233,6 +886,7 @@ fn main() {
     h_s4a_cases(&g, &st);
     h_s4b_cases(&g, &st);
     h_s4c_cases(&g, &st);
+    h_s5a_cases(&g, &st);
 }
 
 fn h_setup(g: &TaGlobals) -> TaState {
@@ -1378,6 +2032,9 @@ fn h_dump_action(act: TaAction) {
             h_p(out);
         },
         TaAction::TaSubmit(t) => { h_kv(ta_s("action submit"), h_esc(t)); },
+        TaAction::TaShellCommand(t) => { h_kv(ta_s("action shell"), h_esc(t)); },
+        TaAction::TaCopySelection(t) => { h_kv(ta_s("action copy_selection"), t); },
+        TaAction::TaExit => { h_p(ta_s("action exit")); },
         TaAction::TaSecretRemove(n) => { h_kv(ta_s("action secret_remove"), n); },
         TaAction::TaConnectPromptWarning => { h_p(ta_s("action connect_prompt_warning")); },
         TaAction::TaRenameSubmit(id, title) => { h_p(ta_cat3(ta_s("action rename_submit CUR"), ta_s(" "), h_esc(title))); },

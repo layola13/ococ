@@ -44,6 +44,7 @@
 @import "../../tui_slash/src/tui_slash.sla";
 @import "../../global_paths/src/global_paths.sla";
 @import "../../tui_keybind/src/tui_keybind.sla";
+@import "fuzzy_local.sla";
 @import "../../prompt_attach/src/prompt_attach.sla";
 @import "../../tui_effects/src/tui_effects.sla";
 @import "../../tui_slash/src/tui_slash.sla";
@@ -9033,7 +9034,7 @@ fn ta_norm_variant(v: &Option<Str>) -> Str {
 fn ta_commit_model_selection(g: &TaGlobals, st: &TaState) {
     let tui: TlTui = ta_tui(st);
     if ta_eq(tui.provider, ta_s("")) || ta_eq(tui.model, ta_s("")) { return; };
-    let idx: i64 = ta_live_idx(st);
+    let idx: i64 = ta_session_idx_of(st);
     let same: bool = false;
     match (*st.lists_e).session_extras[idx].model {
         Some(cur) => {
@@ -13780,5 +13781,2473 @@ fn ta_drive_impl(g: &TaGlobals, st: &TaState, session_id: Str, prompt: Str) -> T
 fn ta_drive(g: &TaGlobals, st: &TaState, prompt: Str) -> TaDriveResult {
     let session_id: Str = ta_current_session_id(st);
     return ta_drive_impl(g, st, session_id, prompt);
+}
+
+
+// ---- S5a: Tui_input step mirror + key mapping + step_input ----
+
+fn ti_cp_len(s: Str, i: i64) -> i64 {
+    let c: i64 = str_byte(s, i as u64);
+    if c < 128 { return 1; };
+    if c < 224 { return 2; };
+    if c < 240 { return 3; };
+    return 4;
+}
+
+fn ti_cp_at(s: Str, i: i64) -> i64 {
+    let c: i64 = str_byte(s, i as u64);
+    if c < 128 { return c; };
+    if c < 224 { return ((c & 31) << 6) | (str_byte(s, (i + 1) as u64) & 63); };
+    if c < 240 { return ((c & 15) << 12) | ((str_byte(s, (i + 1) as u64) & 63) << 6) | (str_byte(s, (i + 2) as u64) & 63); };
+    return ((c & 7) << 18) | ((str_byte(s, (i + 1) as u64) & 63) << 12) | ((str_byte(s, (i + 2) as u64) & 63) << 6) | (str_byte(s, (i + 3) as u64) & 63);
+}
+
+fn ti_next_cp(s: Str, i: i64) -> i64 {
+    let n: i64 = i + ti_cp_len(s, i);
+    if n > s.len { return s.len; };
+    return n;
+}
+
+fn ti_prev_cp(s: Str, i: i64) -> i64 {
+    let j: i64 = i - 1;
+    while j > 0 && (str_byte(s, j as u64) & 192) == 128 { j = j - 1; }
+    return j;
+}
+
+fn ti_prev_grapheme(s: Str, i: i64) -> i64 {
+    let pos: i64 = i;
+    if pos > s.len { pos = s.len; };
+    if pos < 0 { pos = 0; };
+    if pos == 0 { return 0; };
+    let gs: Vec<Str> = tul_graphemes(ta_sub(s, 0, pos));
+    if len(gs) == 0 { return 0; };
+    return pos - gs[len(gs) - 1].len;
+}
+
+fn ti_next_grapheme(s: Str, i: i64) -> i64 {
+    let pos: i64 = i;
+    if pos > s.len { pos = s.len; };
+    if pos < 0 { pos = 0; };
+    if pos >= s.len { return s.len; };
+    let gs: Vec<Str> = tul_graphemes(ta_sub(s, pos, s.len - pos));
+    if len(gs) == 0 { return s.len; };
+    return pos + gs[0].len;
+}
+
+fn ti_utf16_length(s: Str) -> i64 {
+    let acc: i64 = 0;
+    let i: i64 = 0;
+    while i < s.len {
+        if ti_cp_at(s, i) >= 65536 { acc = acc + 2; } else { acc = acc + 1; };
+        i = ti_next_cp(s, i);
+    }
+    return acc;
+}
+
+fn ti_cp_width(cp: i64) -> i64 {
+    if cp == 9 { return 1; };
+    if (cp >= 4352 && cp <= 4447) || (cp >= 11904 && cp <= 42191) || (cp >= 44032 && cp <= 55203)
+        || (cp >= 63744 && cp <= 64255) || (cp >= 65072 && cp <= 65103)
+        || (cp >= 65280 && cp <= 65376) || (cp >= 131072 && cp <= 196605) { return 2; };
+    return 1;
+}
+
+fn ti_text_width_range(s: Str, a: i64, b: i64) -> i64 {
+    let acc: i64 = 0;
+    let i: i64 = a;
+    while i < b { acc = acc + ti_cp_width(ti_cp_at(s, i)); i = ti_next_cp(s, i); }
+    return acc;
+}
+
+fn ti_is_space_cp(cp: i64) -> bool { return cp == 32 || cp == 9 || cp == 10 || cp == 13; }
+
+fn ti_is_word_cp(cp: i64) -> bool {
+    return (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 95 || cp >= 128;
+}
+
+fn ti_line_start(s: Str, i: i64) -> i64 {
+    let j: i64 = i;
+    while j > 0 && str_byte(s, (j - 1) as u64) != 10 { j = j - 1; }
+    return j;
+}
+
+fn ti_line_end(s: Str, i: i64) -> i64 {
+    let j: i64 = i;
+    while j < s.len && str_byte(s, j as u64) != 10 { j = j + 1; }
+    return j;
+}
+
+fn ti_visual_rows(input: &TiState) -> Vec<TulIntPair> {
+    return tul_wrap_rows(input.width, input.text);
+}
+
+fn ti_visual_row_index(input: &TiState, cursor: i64) -> i64 {
+    let pair: TulIntPair = tul_wrap_cursor(input.width, input.text, cursor);
+    return pair.a;
+}
+
+fn ti_visual_row(input: &TiState, cursor: i64) -> TulIntPair {
+    let rows: Vec<TulIntPair> = ti_visual_rows(input);
+    let index: i64 = ti_visual_row_index(input, cursor);
+    if index >= 0 && index < len(rows) { return rows[index]; };
+    return TulIntPair { a: input.text.len, b: input.text.len };
+}
+
+fn ti_visual_col(input: &TiState, cursor: i64) -> i64 {
+    let row: TulIntPair = ti_visual_row(input, cursor);
+    return ti_text_width_range(input.text, row.a, cursor);
+}
+
+fn ti_offset_at_visual_col(input: &TiState, row_start: i64, row_end: i64, col: i64) -> i64 {
+    let i: i64 = row_start;
+    let acc: i64 = 0;
+    while i < row_end && acc < col {
+        let w: i64 = ti_cp_width(ti_cp_at(input.text, i));
+        if acc + w > col { return i; };
+        acc = acc + w;
+        i = ti_next_cp(input.text, i);
+    }
+    return i;
+}
+
+struct TiRangeOpt {
+    has: bool,
+    a: i64,
+    b: i64,
+}
+
+fn ti_adjust_range(a: i64, b: i64, len_ins: i64, start: i64, stop: i64) -> TiRangeOpt {
+    if stop <= a { return TiRangeOpt { has: true, a: start, b: stop }; };
+    if start >= b {
+        let shift: i64 = len_ins - (b - a);
+        return TiRangeOpt { has: true, a: start + shift, b: stop + shift };
+    };
+    return TiRangeOpt { has: false, a: 0, b: 0 };
+}
+
+fn ti_selection_range(input: &TiState) -> TiRangeOpt {
+    match input.anchor {
+        Some(anchor) => {
+            if anchor == input.cursor { return TiRangeOpt { has: false, a: 0, b: 0 }; };
+            if anchor < input.cursor { return TiRangeOpt { has: true, a: anchor, b: input.cursor }; };
+            return TiRangeOpt { has: true, a: input.cursor, b: anchor };
+        },
+        None => { return TiRangeOpt { has: false, a: 0, b: 0 }; }
+    }
+    return TiRangeOpt { has: false, a: 0, b: 0 };
+}
+
+fn ti_pasted_copy(v: &Vec<TiPasted>) -> Vec<TiPasted> {
+    let out: Vec<TiPasted> = Vec::new();
+    let i: i64 = 0;
+    while i < len(v) { out.push(v[i]); i = i + 1; }
+    return out;
+}
+
+fn ti_mentions_copy(v: &Vec<TiMention>) -> Vec<TiMention> {
+    let out: Vec<TiMention> = Vec::new();
+    let i: i64 = 0;
+    while i < len(v) { out.push(v[i]); i = i + 1; }
+    return out;
+}
+
+fn ti_files_copy(v: &Vec<TiFileChip>) -> Vec<TiFileChip> {
+    let out: Vec<TiFileChip> = Vec::new();
+    let i: i64 = 0;
+    while i < len(v) { out.push(v[i]); i = i + 1; }
+    return out;
+}
+
+fn ti_snapshot_of(input: &TiState) -> TiSnapshot {
+    return TiSnapshot {
+        snap_text: ta_str_copy(input.text), snap_cursor: input.cursor,
+        snap_pasted: ti_pasted_copy(&input.pasted),
+        snap_mentions: ti_mentions_copy(&input.mentions),
+        snap_files: ti_files_copy(&input.files),
+    };
+}
+
+fn ti_adjust_pasted(input: &TiState, a: i64, b: i64, len_ins: i64) {
+    let out: Vec<TiPasted> = Vec::new();
+    let i: i64 = 0;
+    while i < len(input.pasted) {
+        let r: TiRangeOpt = ti_adjust_range(a, b, len_ins, input.pasted[i].start, input.pasted[i].stop);
+        if r.has {
+            let p: TiPasted = input.pasted[i];
+            p.start = r.a;
+            p.stop = r.b;
+            out.push(p);
+        };
+        i = i + 1;
+    }
+    input.pasted = out;
+}
+
+fn ti_adjust_mentions(input: &TiState, a: i64, b: i64, len_ins: i64) {
+    let out: Vec<TiMention> = Vec::new();
+    let i: i64 = 0;
+    while i < len(input.mentions) {
+        let r: TiRangeOpt = ti_adjust_range(a, b, len_ins, input.mentions[i].start, input.mentions[i].stop);
+        if r.has {
+            let m: TiMention = input.mentions[i];
+            m.start = r.a;
+            m.stop = r.b;
+            out.push(m);
+        };
+        i = i + 1;
+    }
+    input.mentions = out;
+}
+
+fn ti_adjust_files(input: &TiState, a: i64, b: i64, len_ins: i64) {
+    let out: Vec<TiFileChip> = Vec::new();
+    let i: i64 = 0;
+    while i < len(input.files) {
+        let r: TiRangeOpt = ti_adjust_range(a, b, len_ins, input.files[i].start, input.files[i].stop);
+        if r.has {
+            let f: TiFileChip = input.files[i];
+            f.start = r.a;
+            f.stop = r.b;
+            out.push(f);
+        };
+        i = i + 1;
+    }
+    input.files = out;
+}
+
+fn ti_replace(input: &TiState, a: i64, b: i64, insert: Str) {
+    let snap: TiSnapshot = ti_snapshot_of(input);
+    let text: Str = ta_cat3(ta_sub(input.text, 0, a), insert, ta_sub(input.text, b, input.text.len - b));
+    ti_adjust_pasted(input, a, b, insert.len);
+    ti_adjust_mentions(input, a, b, insert.len);
+    ti_adjust_files(input, a, b, insert.len);
+    input.text = text;
+    input.cursor = a + insert.len;
+    input.anchor = None;
+    let undo: Vec<TiSnapshot> = Vec::new();
+    undo.push(snap);
+    let i: i64 = 0;
+    while i < len(input.undo) { undo.push(input.undo[i]); i = i + 1; }
+    input.undo = undo;
+    input.redo = Vec::new();
+    input.goal_col = None;
+}
+
+fn ti_insert_text(input: &TiState, insert: Str) {
+    let r: TiRangeOpt = ti_selection_range(input);
+    if r.has { ti_replace(input, r.a, r.b, insert); return; };
+    ti_replace(input, input.cursor, input.cursor, insert);
+}
+
+fn ti_delete_range(input: &TiState, a: i64, b: i64) {
+    if a == b { return; };
+    ti_replace(input, a, b, ta_s(""));
+}
+
+fn ti_word_forward(s: Str, i: i64) -> i64 {
+    let j: i64 = i;
+    while j < s.len && ti_is_space_cp(ti_cp_at(s, j)) { j = ti_next_cp(s, j); }
+    if j >= s.len { return s.len; };
+    if ti_is_word_cp(ti_cp_at(s, j)) {
+        while j < s.len && ti_is_word_cp(ti_cp_at(s, j)) { j = ti_next_cp(s, j); }
+        return j;
+    };
+    while j < s.len && !ti_is_space_cp(ti_cp_at(s, j)) && !ti_is_word_cp(ti_cp_at(s, j)) { j = ti_next_cp(s, j); }
+    return j;
+}
+
+fn ti_word_backward(s: Str, i: i64) -> i64 {
+    let j: i64 = i;
+    while j > 0 && ti_is_space_cp(ti_cp_at(s, ti_prev_cp(s, j))) { j = ti_prev_cp(s, j); }
+    if j <= 0 { return 0; };
+    if ti_is_word_cp(ti_cp_at(s, ti_prev_cp(s, j))) {
+        while j > 0 && ti_is_word_cp(ti_cp_at(s, ti_prev_cp(s, j))) { j = ti_prev_cp(s, j); }
+        return j;
+    };
+    while j > 0 {
+        let cp: i64 = ti_cp_at(s, ti_prev_cp(s, j));
+        if ti_is_space_cp(cp) || ti_is_word_cp(cp) { return j; };
+        j = ti_prev_cp(s, j);
+    }
+    return j;
+}
+
+fn ti_entry_eq(a: &TiHistoryEntry, b: &TiHistoryEntry) -> bool {
+    if !ta_eq(a.text, b.text) { return false; };
+    let same_mode: bool = match a.mode {
+        TiMode::TiNormal => { match b.mode { TiMode::TiNormal => { true }, _ => { false } } },
+        TiMode::TiShell => { match b.mode { TiMode::TiShell => { true }, _ => { false } } }
+    };
+    if !same_mode { return false; };
+    if len(a.pasted) != len(b.pasted) || len(a.mentions) != len(b.mentions) || len(a.files) != len(b.files) { return false; };
+    let i: i64 = 0;
+    while i < len(a.pasted) {
+        if !ta_eq(a.pasted[i].text, b.pasted[i].text) || !ta_eq(a.pasted[i].label, b.pasted[i].label) || a.pasted[i].start != b.pasted[i].start || a.pasted[i].stop != b.pasted[i].stop { return false; };
+        i = i + 1;
+    }
+    let j: i64 = 0;
+    while j < len(a.mentions) {
+        if !ta_eq(a.mentions[j].name, b.mentions[j].name) || a.mentions[j].start != b.mentions[j].start || a.mentions[j].stop != b.mentions[j].stop || !ta_eq(a.mentions[j].text, b.mentions[j].text) { return false; };
+        j = j + 1;
+    }
+    let k: i64 = 0;
+    while k < len(a.files) {
+        if !ta_eq(a.files[k].uri, b.files[k].uri) || !ta_eq(a.files[k].label, b.files[k].label) || a.files[k].start != b.files[k].start || a.files[k].stop != b.files[k].stop { return false; };
+        k = k + 1;
+    }
+    return true;
+}
+
+fn ti_append_history(input: &TiState, entry: TiHistoryEntry) {
+    let duplicate: bool = false;
+    if len(input.history) > 0 {
+        duplicate = ti_entry_eq(&input.history[len(input.history) - 1], &entry);
+    };
+    if duplicate {
+        input.history_index = 0;
+        input.draft = None;
+        return;
+    };
+    input.history.push(entry);
+    let excess: i64 = len(input.history) - 50;
+    if excess > 0 {
+        let kept: Vec<TiHistoryEntry> = Vec::new();
+        let i: i64 = excess;
+        while i < len(input.history) { kept.push(input.history[i]); i = i + 1; }
+        input.history = kept;
+    };
+    input.history_index = 0;
+    input.draft = None;
+}
+
+struct TiHistoryMove {
+    has: bool,
+    entry: TiHistoryEntry,
+}
+
+fn ti_history_entry_blank() -> TiHistoryEntry {
+    return TiHistoryEntry { text: ta_s(""), mode: TiMode::TiNormal, pasted: Vec::new(), mentions: Vec::new(), files: Vec::new() };
+}
+
+fn ti_history_move(input: &TiState, direction: i64) -> TiHistoryMove {
+    let next: i64 = input.history_index + direction;
+    let hlen: i64 = len(input.history);
+    if next < 0 - hlen || next > 0 || input.history_index < 0 - hlen {
+        return TiHistoryMove { has: false, entry: ti_history_entry_blank() };
+    };
+    if input.history_index < 0 && input.text.len > 0 {
+        let shown: TiHistoryEntry = input.history[hlen + input.history_index];
+        if !ta_eq(shown.text, input.text) {
+            return TiHistoryMove { has: false, entry: ti_history_entry_blank() };
+        };
+    };
+    if input.history_index == 0 {
+        input.draft = Some(TiHistoryEntry {
+            text: ta_str_copy(input.text), mode: input.mode,
+            pasted: ti_pasted_copy(&input.pasted),
+            mentions: ti_mentions_copy(&input.mentions),
+            files: ti_files_copy(&input.files),
+        });
+    };
+    if next != 0 {
+        let entry: TiHistoryEntry = input.history[hlen + next];
+        input.history_index = next;
+        return TiHistoryMove { has: true, entry: entry };
+    };
+    match input.draft {
+        Some(entry) => {
+            input.history_index = 0;
+            input.draft = None;
+            return TiHistoryMove { has: true, entry: entry };
+        },
+        None => { return TiHistoryMove { has: false, entry: ti_history_entry_blank() }; }
+    }
+    return TiHistoryMove { has: false, entry: ti_history_entry_blank() };
+}
+
+fn ti_apply_history_entry(input: &TiState, entry: TiHistoryEntry, cursor_at_end: bool) {
+    let text_len: i64 = entry.text.len;
+    input.text = entry.text;
+    input.mode = entry.mode;
+    input.pasted = entry.pasted;
+    input.mentions = entry.mentions;
+    input.files = entry.files;
+    if cursor_at_end { input.cursor = text_len; } else { input.cursor = 0; };
+    input.anchor = None;
+    input.autocomplete = None;
+    input.goal_col = None;
+}
+
+fn ti_history_previous(input: &TiState) {
+    if input.cursor != 0 {
+        let index: i64 = ti_visual_row_index(input, input.cursor);
+        if index == 0 {
+            input.cursor = 0;
+            input.anchor = None;
+            return;
+        };
+        let col: i64 = match input.goal_col {
+            Some(c) => { c },
+            None => { ti_visual_col(input, input.cursor) }
+        };
+        let rows: Vec<TulIntPair> = ti_visual_rows(input);
+        let row: TulIntPair = rows[index - 1];
+        input.cursor = ti_offset_at_visual_col(input, row.a, row.b, col);
+        input.anchor = None;
+        input.goal_col = Some(col);
+        return;
+    };
+    let mv: TiHistoryMove = ti_history_move(input, 0 - 1);
+    if mv.has { ti_apply_history_entry(input, mv.entry, false); };
+}
+
+fn ti_history_next(input: &TiState) {
+    let tlen: i64 = input.text.len;
+    if input.cursor != tlen {
+        let rows: Vec<TulIntPair> = ti_visual_rows(input);
+        let index: i64 = ti_visual_row_index(input, input.cursor);
+        if index >= len(rows) - 1 {
+            input.cursor = tlen;
+            input.anchor = None;
+            return;
+        };
+        let col: i64 = match input.goal_col {
+            Some(c) => { c },
+            None => { ti_visual_col(input, input.cursor) }
+        };
+        let row: TulIntPair = rows[index + 1];
+        input.cursor = ti_offset_at_visual_col(input, row.a, row.b, col);
+        input.anchor = None;
+        input.goal_col = Some(col);
+        return;
+    };
+    let mv: TiHistoryMove = ti_history_move(input, 1);
+    if mv.has { ti_apply_history_entry(input, mv.entry, true); };
+}
+
+fn ti_strip_ansi(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let n: i64 = s.len;
+    let i: i64 = 0;
+    while i < n {
+        let c: i64 = str_byte(s, i as u64);
+        if c == 27 && i + 1 < n && str_byte(s, (i + 1) as u64) == 91 {
+            let j: i64 = i + 2;
+            while j < n {
+                let cj: i64 = str_byte(s, j as u64);
+                if cj >= 64 && cj <= 126 { j = j + 1; i = j; j = n + 1; } else { j = j + 1; };
+            }
+            if i < n && j == n { i = n; };
+        } else if c == 27 && i + 1 < n && (str_byte(s, (i + 1) as u64) == 80 || str_byte(s, (i + 1) as u64) == 88 || str_byte(s, (i + 1) as u64) == 94 || str_byte(s, (i + 1) as u64) == 95) {
+            let j: i64 = i + 2;
+            let done: bool = false;
+            while j < n && !done {
+                if str_byte(s, j as u64) == 27 && j + 1 < n && str_byte(s, (j + 1) as u64) == 92 { j = j + 2; done = true; } else { j = j + 1; };
+            }
+            i = j;
+        } else if c == 27 && i + 1 < n && str_byte(s, (i + 1) as u64) == 93 {
+            let j: i64 = i + 2;
+            let done: bool = false;
+            while j < n && !done {
+                if str_byte(s, j as u64) == 7 { j = j + 1; done = true; }
+                else if str_byte(s, j as u64) == 27 && j + 1 < n && str_byte(s, (j + 1) as u64) == 92 { j = j + 2; done = true; }
+                else { j = j + 1; };
+            }
+            i = j;
+        } else if c == 27 {
+            let j: i64 = i + 1;
+            while j < n && str_byte(s, j as u64) >= 32 && str_byte(s, j as u64) <= 47 { j = j + 1; }
+            if j < n && str_byte(s, j as u64) >= 48 && str_byte(s, j as u64) <= 126 { i = j + 1; } else { i = j; };
+        } else {
+            out.push(c as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn ti_normalize_newlines(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < s.len {
+        if str_byte(s, i as u64) == 13 {
+            out.push(10);
+            if i + 1 < s.len && str_byte(s, (i + 1) as u64) == 10 { i = i + 2; } else { i = i + 1; };
+        } else {
+            out.push(str_byte(s, i as u64) as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn ti_count_lines(s: Str) -> i64 {
+    let acc: i64 = 1;
+    let i: i64 = 0;
+    while i < s.len { if str_byte(s, i as u64) == 10 { acc = acc + 1; }; i = i + 1; }
+    return acc;
+}
+
+fn ti_paste(input: &TiState, raw: Str) {
+    let normalized: Str = ti_normalize_newlines(ti_strip_ansi(raw));
+    let content: Str = ta_trim(normalized);
+    let line_count: i64 = ti_count_lines(content);
+    if (line_count >= 3 || ti_utf16_length(content) > 150) && !input.paste_full {
+        ti_paste_fold(input, content, line_count);
+        return;
+    };
+    ti_insert_text(input, normalized);
+}
+
+fn ti_paste_fold(input: &TiState, content: Str, line_count: i64) {
+    let adj: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(input.pasted) {
+        if (input.pasted[i].stop == input.cursor || input.pasted[i].stop + 1 == input.cursor) && ta_eq(input.pasted[i].text, content) { adj = i; };
+        i = i + 1;
+    }
+    if adj >= 0 {
+        let p: TiPasted = input.pasted[adj];
+        ti_delete_range(input, p.start, p.stop);
+        input.cursor = p.start;
+        ti_insert_text(input, p.text);
+        return;
+    };
+    let label: Str = ta_cat3(ta_s("[Pasted ~"), ta_i64_s(line_count), ta_s(" lines]"));
+    let r: TiRangeOpt = ti_selection_range(input);
+    let start: i64 = input.cursor;
+    if r.has { start = r.a; };
+    ti_insert_text(input, ta_cat(label, ta_s(" ")));
+    input.pasted.push(TiPasted { text: content, label: label, start: start, stop: start + label.len });
+}
+
+fn ti_insert_file_chip(input: &TiState, uri: Str, name: Option<Str>, path: Option<Str>, label: Str) {
+    let r: TiRangeOpt = ti_selection_range(input);
+    let start: i64 = input.cursor;
+    if r.has { start = r.a; };
+    ti_insert_text(input, ta_cat(label, ta_s(" ")));
+    input.files.push(TiFileChip { uri: uri, name: name, path: path, label: label, start: start, stop: start + label.len });
+}
+
+fn ti_insert_pasted_chip(input: &TiState, text: Str, label: Str) {
+    let r: TiRangeOpt = ti_selection_range(input);
+    let start: i64 = input.cursor;
+    if r.has { start = r.a; };
+    ti_insert_text(input, ta_cat(label, ta_s(" ")));
+    input.pasted.push(TiPasted { text: text, label: label, start: start, stop: start + label.len });
+}
+
+fn ti_is_ws_byte(c: i64) -> bool { return c == 32 || c == 9 || c == 10 || c == 13; }
+
+fn ti_span_has_ws(s: Str, a: i64, b: i64) -> bool {
+    let i: i64 = a;
+    while i < b { if ti_is_ws_byte(str_byte(s, i as u64)) { return true; }; i = i + 1; }
+    return false;
+}
+
+fn ti_mention_trigger(text: Str, cursor: i64) -> i64 {
+    let i: i64 = cursor - 1;
+    let found: i64 = 0 - 1;
+    while i >= 0 && found < 0 {
+        if str_byte(text, i as u64) == 64 { found = i; };
+        i = i - 1;
+    }
+    if found < 0 { return 0 - 1; };
+    let before_ok: bool = found == 0 || ti_is_ws_byte(str_byte(text, (found - 1) as u64));
+    if before_ok && !ti_span_has_ws(text, found, cursor) { return found; };
+    return 0 - 1;
+}
+
+fn ti_slash_trigger(text: Str, cursor: i64) -> i64 {
+    let i: i64 = cursor - 1;
+    while i >= 0 {
+        if str_byte(text, i as u64) != 47 {
+            i = i - 1;
+        } else {
+            let before_ok: bool = i == 0 || ti_is_ws_byte(str_byte(text, (i - 1) as u64));
+            if !before_ok {
+                i = i - 1;
+            } else {
+                let inner: bool = false;
+                if cursor - i > 1 {
+                    let j: i64 = i + 1;
+                    while j < cursor { if str_byte(text, j as u64) == 47 { inner = true; }; j = j + 1; }
+                };
+                if ti_span_has_ws(text, i, cursor) || inner { return 0 - 1; };
+                return i;
+            };
+        };
+    }
+    return 0 - 1;
+}
+
+fn ti_trim_end(s: Str) -> Str {
+    let i: i64 = s.len;
+    while i > 0 && (str_byte(s, (i - 1) as u64) == 32 || str_byte(s, (i - 1) as u64) == 9) { i = i - 1; }
+    return ta_sub(s, 0, i);
+}
+
+fn ti_starts_with(prefix: Str, s: Str) -> bool {
+    return s.len >= prefix.len && ta_eq(ta_sub(s, 0, prefix.len), prefix);
+}
+
+fn ti_matched_alias(query: Str, opt: &TiCompletionOption) -> Option<Str> {
+    if ti_starts_with(ta_cat(ta_s("/"), query), opt.display) { return None; };
+    let i: i64 = 0;
+    while i < len(opt.aliases) {
+        if ta_eq(opt.aliases[i], query) { return Some(opt.aliases[i]); };
+        i = i + 1;
+    }
+    let j: i64 = 0;
+    while j < len(opt.aliases) {
+        if ti_starts_with(query, opt.aliases[j]) { return Some(opt.aliases[j]); };
+        j = j + 1;
+    }
+    return None;
+}
+
+fn ti_opt_target(mode: TiAutocompleteMode, opt: &TiCompletionOption) -> Str {
+    let prefix: Str = match mode {
+        TiAutocompleteMode::TiReference => { ta_s("@") },
+        TiAutocompleteMode::TiCommand => { ta_s("/") }
+    };
+    let base: Str = opt.value;
+    if ti_starts_with(prefix, opt.display) { base = opt.display; };
+    return tul_strip_file_line_range(ti_trim_end(base));
+}
+
+fn ti_fuzzy_go(threshold: f64, limit: i64, keys: &Vec<Vec<FzKeyOpt>>, search_text: Str, boost: &Vec<bool>) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    if search_text.len == 0 { return out; };
+    let search: FzSearch = fz_prepare_search(search_text);
+    let threshold_denorm: f64 = fz_denormalize(threshold);
+    let heap: FzHeap = fz_heap_create();
+    let partial: Vec<u64> = Vec::new();
+    let best: Vec<u64> = Vec::new();
+    let z: i64 = 0;
+    while z < len(search.spaces) { partial.push(fz_neg_bits()); best.push(fz_neg_bits()); z = z + 1; }
+    let index: i64 = 0;
+    while index < len(keys) {
+        let fout: TiFuzzyOut = ti_fuzzy_one(&search, &keys[index], index, partial, &best, heap, threshold_denorm, limit, boost[index]);
+        heap = fout.heap;
+        partial = fout.partial;
+        index = index + 1;
+    }
+    let out2: Vec<i64> = Vec::new();
+    let s: i64 = 0;
+    while s < heap.len { out2.push(0); s = s + 1; }
+    let slot: i64 = len(out2) - 1;
+    while slot >= 0 {
+        let polled: FzHeapPoll = fz_heap_poll(heap);
+        heap = polled.heap;
+        if polled.has { out2[slot] = polled.index; };
+        slot = slot - 1;
+    }
+    return out2;
+}
+
+fn ti_spaces(n: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < n { out.push(32); i = i + 1; }
+    return str_from_vec(out);
+}
+
+struct TiFuzzyOut {
+    heap: FzHeap,
+    partial: Vec<u64>,
+}
+
+fn ti_fuzzy_one(search: &FzSearch, target_keys: &Vec<FzKeyOpt>, index: i64, partial: Vec<u64>, best: &Vec<u64>, heap: FzHeap, threshold_denorm: f64, limit: i64, boost: bool) -> TiFuzzyOut {
+    let prepared: Vec<FzPrepared> = Vec::new();
+    let prepared_has: Vec<bool> = Vec::new();
+    let bitflags: i64 = 0;
+    let k: i64 = 0;
+    while k < len(target_keys) {
+        if target_keys[k].has && target_keys[k].key.len > 0 {
+            let p: FzPrepared = fz_prepare(target_keys[k].key);
+            bitflags = bitflags | p.bitflags;
+            prepared.push(p);
+            prepared_has.push(true);
+        } else {
+            prepared.push(FzPrepared { lower: Vec::new(), bitflags: 0, next: Vec::new() });
+            prepared_has.push(false);
+        };
+        k = k + 1;
+    }
+    if (search.bitflags & bitflags) != search.bitflags { return TiFuzzyOut { heap: heap, partial: partial }; };
+    let z: i64 = 0;
+    while z < len(best) { best[z] = fz_neg_bits(); z = z + 1; }
+    let results: Vec<u64> = Vec::new();
+    let k2: i64 = 0;
+    while k2 < len(prepared) { results.push(fz_neg_bits()); k2 = k2 + 1; }
+    let cur: Vec<u64> = partial;
+    let k3: i64 = 0;
+    while k3 < len(prepared) {
+        if prepared_has[k3] {
+            let res: FzAlgoOut = fz_algorithm(search, &prepared[k3], false, search.contains_space, cur);
+            cur = res.partial;
+            if res.has {
+                results[k3] = res.score_bits;
+                if search.contains_space { ti_fuzzy_best_update(best, &cur); };
+            };
+        };
+        k3 = k3 + 1;
+    }
+    let matched: bool = ti_fuzzy_matched(search, best, &results);
+    if !matched { return TiFuzzyOut { heap: heap, partial: cur }; };
+    let combined: f64 = ti_fuzzy_combined(search, best, &results);
+    let total: f64 = fz_normalize(combined);
+    if boost { total = total * 2.0; };
+    if total == 0.0 || total != total { return TiFuzzyOut { heap: heap, partial: cur }; };
+    let denorm: f64 = fz_denormalize(total);
+    if denorm < threshold_denorm { return TiFuzzyOut { heap: heap, partial: cur }; };
+    if heap.len < limit {
+        return TiFuzzyOut { heap: fz_heap_add(heap, f64_to_bits(denorm), index), partial: cur };
+    };
+    if limit > 0 && denorm > fz_from_bits(heap.scores[0]) {
+        heap.scores[0] = f64_to_bits(denorm);
+        heap.indexes[0] = index;
+        return TiFuzzyOut { heap: fz_heap_sift(heap), partial: cur };
+    };
+    return TiFuzzyOut { heap: heap, partial: cur };
+}
+
+fn ti_fuzzy_best_update(best: &Vec<u64>, partial: &Vec<u64>) {
+    let i: i64 = 0;
+    while i < len(best) {
+        let p: f64 = fz_from_bits(partial[i]);
+        let b: f64 = fz_from_bits(best[i]);
+        if p > 0.0 - 1000.0 && !fz_is_neg(b) {
+            let tmp: f64 = (b + p) / 4.0;
+            if tmp > b { best[i] = f64_to_bits(tmp); b = tmp; };
+        };
+        if p > b { best[i] = partial[i]; };
+        i = i + 1;
+    }
+}
+
+fn ti_fuzzy_matched(search: &FzSearch, best: &Vec<u64>, results: &Vec<u64>) -> bool {
+    if search.contains_space {
+        let i: i64 = 0;
+        while i < len(best) { if fz_is_neg(fz_from_bits(best[i])) { return false; }; i = i + 1; }
+        return true;
+    };
+    let i: i64 = 0;
+    while i < len(results) { if !fz_is_neg(fz_from_bits(results[i])) { return true; }; i = i + 1; }
+    return false;
+}
+
+fn ti_fuzzy_combined(search: &FzSearch, best: &Vec<u64>, results: &Vec<u64>) -> f64 {
+    if search.contains_space {
+        let total: f64 = 0.0;
+        let i: i64 = 0;
+        while i < len(best) { total = total + fz_from_bits(best[i]); i = i + 1; }
+        return total;
+    };
+    let combined: f64 = fz_neg();
+    let i: i64 = 0;
+    while i < len(results) {
+        let result: f64 = fz_from_bits(results[i]);
+        let bonus: f64 = combined;
+        if result > 0.0 - 1000.0 && !fz_is_neg(combined) {
+            let avg: f64 = (combined + result) / 4.0;
+            if avg > combined { bonus = avg; };
+        };
+        if result > bonus { combined = result; } else { combined = bonus; };
+        i = i + 1;
+    }
+    return combined;
+}
+
+fn ti_filter_options(mode: TiAutocompleteMode, query: Str, options: &Vec<TiCompletionOption>) -> Vec<TiCompletionOption> {
+    let out: Vec<TiCompletionOption> = Vec::new();
+    if query.len == 0 {
+        let i: i64 = 0;
+        while i < len(options) { out.push(options[i]); i = i + 1; }
+        return out;
+    };
+    let threshold: f64 = match mode {
+        TiAutocompleteMode::TiReference => { 0.5 },
+        TiAutocompleteMode::TiCommand => { 0.0 }
+    };
+    let prefix: Str = match mode {
+        TiAutocompleteMode::TiReference => { ta_s("@") },
+        TiAutocompleteMode::TiCommand => { ta_s("/") }
+    };
+    let search: Str = tul_strip_file_line_range(query);
+    let keys: Vec<Vec<FzKeyOpt>> = Vec::new();
+    let boost: Vec<bool> = Vec::new();
+    let i: i64 = 0;
+    while i < len(options) {
+        ti_filter_keys(mode, prefix, query, &options[i], &keys, &boost);
+        i = i + 1;
+    }
+    let indexes: Vec<i64> = ti_fuzzy_go(threshold, 10, &keys, search, &boost);
+    let j: i64 = 0;
+    while j < len(indexes) {
+        ti_filter_push(query, &options[indexes[j]], &out);
+        j = j + 1;
+    }
+    return out;
+}
+
+fn ti_filter_keys(mode: TiAutocompleteMode, prefix: Str, query: Str, opt: &TiCompletionOption, keys: &Vec<Vec<FzKeyOpt>>, boost: &Vec<bool>) {
+    let row: Vec<FzKeyOpt> = Vec::new();
+    row.push(fz_key(ti_opt_target(mode, opt)));
+    match mode {
+        TiAutocompleteMode::TiCommand => {
+            match opt.description {
+                Some(d) => { row.push(fz_key(d)); },
+                None => { row.push(fz_no_key()); }
+            }
+        },
+        TiAutocompleteMode::TiReference => { row.push(fz_no_key()); }
+    }
+    row.push(fz_key(ta_join(&opt.aliases, ta_s(" "))));
+    keys.push(row);
+    let b: bool = ti_starts_with(ta_cat(prefix, query), ti_opt_target(mode, opt));
+    let alias_opt: Option<Str> = ti_matched_alias(query, opt);
+    match alias_opt {
+        Some(_) => { b = true; },
+        None => {}
+    }
+    boost.push(b);
+}
+
+fn ti_filter_push(query: Str, opt: &TiCompletionOption, out: &Vec<TiCompletionOption>) {
+    let alias_opt: Option<Str> = ti_matched_alias(query, opt);
+    match alias_opt {
+        Some(alias) => {
+            let shown: Str = ta_cat(ta_s("/"), alias);
+            let pad: i64 = opt.display.len - shown.len;
+            if pad < 0 { pad = 0; };
+            let copy: TiCompletionOption = opt;
+            copy.display = ta_cat(shown, ti_spaces(pad));
+            out.push(copy);
+        },
+        None => { out.push(opt); }
+    }
+}
+
+fn ti_mention_search_base(query: Str) -> Str {
+    let base: Str = tul_strip_file_line_range(query);
+    if base.len > 1 && str_byte(base, (base.len - 1) as u64) == 35 {
+        return ta_sub(base, 0, base.len - 1);
+    };
+    return base;
+}
+
+fn ti_rank_files(query: Str, files: &Vec<TiCompletionOption>) -> Vec<TiCompletionOption> {
+    let project: Vec<TiCompletionOption> = Vec::new();
+    let i: i64 = 0;
+    while i < len(files) {
+        match files[i].kind {
+            TiOptionKind::TiOReference => {},
+            _ => { project.push(files[i]); }
+        }
+        i = i + 1;
+    }
+    let base: Str = ti_mention_search_base(query);
+    let out: Vec<TiCompletionOption> = Vec::new();
+    if base.len == 0 {
+        let j: i64 = 0;
+        while j < len(project) && j < 20 { out.push(project[j]); j = j + 1; }
+        return out;
+    };
+    let keys: Vec<Vec<FzKeyOpt>> = Vec::new();
+    let boost: Vec<bool> = Vec::new();
+    let k: i64 = 0;
+    while k < len(project) {
+        let row: Vec<FzKeyOpt> = Vec::new();
+        row.push(fz_key(project[k].value));
+        keys.push(row);
+        boost.push(false);
+        k = k + 1;
+    }
+    let indexes: Vec<i64> = ti_fuzzy_go(0.0, 20, &keys, base, &boost);
+    let m: i64 = 0;
+    while m < len(indexes) { out.push(project[indexes[m]]); m = m + 1; }
+    return out;
+}
+
+fn ti_with_line_range(query: Str, options: &Vec<TiCompletionOption>) -> Vec<TiCompletionOption> {
+    let parsed: TulFileLineRange = tul_parse_file_line_range(query);
+    let out: Vec<TiCompletionOption> = Vec::new();
+    match parsed.line_range {
+        None => {
+            let i: i64 = 0;
+            while i < len(options) { out.push(options[i]); i = i + 1; }
+            return out;
+        },
+        Some(range) => {
+            let suffix: Str = ta_cat(ta_s("#"), ta_i64_s(range.start));
+            match range.end_ {
+                None => { suffix = ta_cat(suffix, ta_s("-")); },
+                Some(e) => {
+                    if e != range.start { suffix = ta_cat3(suffix, ta_s("-"), ta_i64_s(e)); };
+                }
+            }
+            let i: i64 = 0;
+            while i < len(options) {
+                if options[i].is_directory {
+                    out.push(options[i]);
+                } else {
+                    let copy: TiCompletionOption = options[i];
+                    copy.value = ta_cat(copy.value, suffix);
+                    copy.display = ta_cat(copy.display, suffix);
+                    out.push(copy);
+                };
+                i = i + 1;
+            }
+            return out;
+        }
+    }
+    return out;
+}
+
+fn ti_take_options(n: i64, options: &Vec<TiCompletionOption>) -> Vec<TiCompletionOption> {
+    let out: Vec<TiCompletionOption> = Vec::new();
+    let i: i64 = 0;
+    while i < len(options) && i < n { out.push(options[i]); i = i + 1; }
+    return out;
+}
+
+
+fn ti_options_command(candidates: &TiCandidates, query: Str) -> Vec<TiCompletionOption> {
+    let commands: Vec<TiCompletionOption> = Vec::new();
+    let i: i64 = 0;
+    while i < len(candidates.commands) { commands.push(candidates.commands[i]); i = i + 1; }
+    ti_sort_options(&commands);
+    if query.len == 0 { return commands; };
+    let filtered: Vec<TiCompletionOption> = ti_filter_options(TiAutocompleteMode::TiCommand, query, &commands);
+    return ti_take_options(10, &filtered);
+}
+
+fn ti_sort_options(options: &Vec<TiCompletionOption>) {
+    let i: i64 = 1;
+    while i < len(options) {
+        let j: i64 = i;
+        while j > 0 && ta_str_cmp(options[j - 1].display, options[j].display) > 0 {
+            let tmp: TiCompletionOption = options[j - 1];
+            options[j - 1] = options[j];
+            options[j] = tmp;
+            j = j - 1;
+        }
+        i = i + 1;
+    }
+}
+
+fn ti_str_contains(hay: Str, needle: Str) -> bool {
+    if needle.len == 0 { return true; };
+    let i: i64 = 0;
+    while i + needle.len <= hay.len {
+        if ta_eq(ta_sub(hay, i, needle.len), needle) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ti_last_slash(s: Str) -> i64 {
+    let i: i64 = s.len - 1;
+    while i >= 0 { if str_byte(s, i as u64) == 47 { return i; }; i = i - 1; }
+    return 0 - 1;
+}
+
+fn ti_options_reference(candidates: &TiCandidates, query: Str) -> Vec<TiCompletionOption> {
+    let base: Str = ti_mention_search_base(query);
+    let exact: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(candidates.references) {
+        if ta_eq(candidates.references[i].value, base) { exact = i; };
+        i = i + 1;
+    }
+    if exact >= 0 {
+        let out: Vec<TiCompletionOption> = Vec::new();
+        out.push(candidates.references[exact]);
+        return out;
+    };
+    let nested: i64 = ti_nested_reference(candidates, base);
+    if nested >= 0 {
+        return ti_options_nested(candidates, query, base, candidates.references[nested]);
+    };
+    let non_file: Vec<TiCompletionOption> = Vec::new();
+    let a: i64 = 0;
+    while a < len(candidates.skills) { non_file.push(candidates.skills[a]); a = a + 1; }
+    let b: i64 = 0;
+    while b < len(candidates.references) { non_file.push(candidates.references[b]); b = b + 1; }
+    let c: i64 = 0;
+    while c < len(candidates.agents) { non_file.push(candidates.agents[c]); c = c + 1; }
+    let ranked: Vec<TiCompletionOption> = ti_rank_files(query, &candidates.files);
+    let files: Vec<TiCompletionOption> = ti_with_line_range(query, &ranked);
+    if query.len == 0 {
+        let f: i64 = 0;
+        while f < len(files) { non_file.push(files[f]); f = f + 1; }
+        return non_file;
+    };
+    let filtered: Vec<TiCompletionOption> = ti_filter_options(TiAutocompleteMode::TiReference, query, &non_file);
+    let g: i64 = 0;
+    while g < len(files) { filtered.push(files[g]); g = g + 1; }
+    return ti_take_options(10, &filtered);
+}
+
+fn ti_nested_reference(candidates: &TiCandidates, base: Str) -> i64 {
+    let best: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(candidates.references) {
+        if ti_starts_with(ta_cat(candidates.references[i].value, ta_s("/")), base) {
+            if best < 0 || candidates.references[i].value.len > candidates.references[best].value.len { best = i; };
+        };
+        i = i + 1;
+    }
+    return best;
+}
+
+fn ti_options_nested(candidates: &TiCandidates, query: Str, base: Str, reference: TiCompletionOption) -> Vec<TiCompletionOption> {
+    let subquery: Str = ta_sub(base, reference.value.len + 1, base.len - reference.value.len - 1);
+    let slash: i64 = ti_last_slash(subquery);
+    let dir: Str = ta_s("");
+    let leaf: Str = subquery;
+    if slash >= 0 {
+        dir = ta_sub(subquery, 0, slash);
+        leaf = ta_sub(subquery, slash + 1, subquery.len - slash - 1);
+    };
+    leaf = ta_lower(leaf);
+    let out: Vec<TiCompletionOption> = Vec::new();
+    let i: i64 = 0;
+    while i < len(candidates.files) {
+        if ti_nested_match(&candidates.files[i], reference.value, dir, leaf) { out.push(candidates.files[i]); };
+        i = i + 1;
+    }
+    let taken: Vec<TiCompletionOption> = ti_take_options(20, &out);
+    return ti_with_line_range(query, &taken);
+}
+
+fn ti_nested_match(opt: &TiCompletionOption, ref_value: Str, dir: Str, leaf: Str) -> bool {
+    match opt.kind {
+        TiOptionKind::TiOReference => {},
+        _ => { return false; }
+    }
+    if !ti_starts_with(ta_cat(ref_value, ta_s("/")), opt.value) { return false; };
+    let rest: Str = ta_sub(opt.value, ref_value.len + 1, opt.value.len - ref_value.len - 1);
+    if rest.len > 0 && str_byte(rest, (rest.len - 1) as u64) == 47 { rest = ta_sub(rest, 0, rest.len - 1); };
+    let slash: i64 = ti_last_slash(rest);
+    let parent: Str = ta_s("");
+    let name: Str = rest;
+    if slash >= 0 {
+        parent = ta_sub(rest, 0, slash);
+        name = ta_sub(rest, slash + 1, rest.len - slash - 1);
+    };
+    if !ta_eq(parent, dir) { return false; };
+    if leaf.len == 0 { return true; };
+    return ti_str_contains(ta_lower(name), leaf);
+}
+
+fn ti_options_for(candidates: &TiCandidates, mode: TiAutocompleteMode, query: Str) -> Vec<TiCompletionOption> {
+    match mode {
+        TiAutocompleteMode::TiCommand => { return ti_options_command(candidates, query); },
+        TiAutocompleteMode::TiReference => { return ti_options_reference(candidates, query); }
+    }
+    return Vec::new();
+}
+
+fn ti_refresh_autocomplete(input: &TiState, candidates: TiCandidates) {
+    match input.dismissed {
+        Some(d) => {
+            if ta_eq(d, input.text) {
+                input.autocomplete = None;
+                return;
+            };
+        },
+        None => {}
+    }
+    input.dismissed = None;
+    match input.autocomplete {
+        Some(ac) => {
+            if input.cursor <= ac.index || ti_span_has_ws(input.text, ac.index, input.cursor) {
+                input.autocomplete = None;
+                return;
+            };
+            let query: Str = ta_sub(input.text, ac.index + 1, input.cursor - ac.index - 1);
+            let options: Vec<TiCompletionOption> = ti_options_for(&candidates, ac.mode, query);
+            input.autocomplete = Some(TiAutocomplete { mode: ac.mode, index: ac.index, query: query, options: options, selected: 0 });
+            return;
+        },
+        None => {}
+    }
+    if input.cursor == 0 { input.autocomplete = None; return; };
+    let slash: i64 = ti_slash_trigger(input.text, input.cursor);
+    if slash == 0 {
+        let query: Str = ta_sub(input.text, 1, input.cursor - 1);
+        let options: Vec<TiCompletionOption> = ti_options_for(&candidates, TiAutocompleteMode::TiCommand, query);
+        input.autocomplete = Some(TiAutocomplete { mode: TiAutocompleteMode::TiCommand, index: 0, query: query, options: options, selected: 0 });
+        return;
+    };
+    let mention: i64 = ti_mention_trigger(input.text, input.cursor);
+    if mention < 0 { input.autocomplete = None; return; };
+    let query2: Str = ta_sub(input.text, mention + 1, input.cursor - mention - 1);
+    let options2: Vec<TiCompletionOption> = ti_options_for(&candidates, TiAutocompleteMode::TiReference, query2);
+    input.autocomplete = Some(TiAutocomplete { mode: TiAutocompleteMode::TiReference, index: mention, query: query2, options: options2, selected: 0 });
+}
+
+fn ti_autocomplete_move(input: &TiState, direction: i64) {
+    match input.autocomplete {
+        Some(ac) => {
+            let count: i64 = len(ac.options);
+            if count == 0 { return; };
+            let selected: i64 = ((ac.selected + direction) % count + count) % count;
+            input.autocomplete = Some(TiAutocomplete { mode: ac.mode, index: ac.index, query: ac.query, options: ac.options, selected: selected });
+        },
+        None => {}
+    }
+}
+
+fn ti_mention_kind(kind: TiOptionKind) -> TiMentionKind {
+    return match kind {
+        TiOptionKind::TiOFile => { TiMentionKind::TiFile },
+        TiOptionKind::TiOAgent => { TiMentionKind::TiAgent },
+        TiOptionKind::TiOSkill => { TiMentionKind::TiSkill },
+        TiOptionKind::TiOReference => { TiMentionKind::TiReference },
+        TiOptionKind::TiOCommand => { TiMentionKind::TiFile }
+    };
+}
+
+fn ti_select_reference(input: &TiState, ac: TiAutocomplete, opt: TiCompletionOption) -> TiAction {
+    let is_skill: bool = match opt.kind { TiOptionKind::TiOSkill => { true }, _ => { false } };
+    if is_skill {
+        let i: i64 = 0;
+        let exists: bool = false;
+        while i < len(input.mentions) {
+            match input.mentions[i].kind {
+                TiMentionKind::TiSkill => { if ta_eq(input.mentions[i].name, opt.value) { exists = true; }; },
+                _ => {}
+            }
+            i = i + 1;
+        }
+        if exists {
+            input.autocomplete = None;
+            return TiAction::TiContinue;
+        };
+    };
+    let needs_space: bool = input.cursor >= input.text.len || str_byte(input.text, input.cursor as u64) != 32;
+    let shown: Str = ta_cat(ta_s("@"), opt.value);
+    let insert: Str = shown;
+    if needs_space { insert = ta_cat(shown, ta_s(" ")); };
+    ti_replace(input, ac.index, input.cursor, insert);
+    let mention: TiMention = TiMention {
+        kind: ti_mention_kind(opt.kind), name: opt.value,
+        start: ac.index, stop: ac.index + shown.len, text: shown,
+    };
+    ti_select_reference_mentions(input, opt.kind, opt.value, mention);
+    input.autocomplete = None;
+    return TiAction::TiContinue;
+}
+
+fn ti_select_reference_mentions(input: &TiState, kind: TiOptionKind, value: Str, mention: TiMention) {
+    let is_file: bool = match kind {
+        TiOptionKind::TiOFile => { true },
+        TiOptionKind::TiOReference => { true },
+        _ => { false }
+    };
+    if !is_file {
+        input.mentions.push(mention);
+        return;
+    };
+    let moved: bool = false;
+    let i: i64 = 0;
+    while i < len(input.mentions) {
+        if !moved {
+            let mk: bool = match input.mentions[i].kind {
+                TiMentionKind::TiFile => { true },
+                TiMentionKind::TiReference => { true },
+                _ => { false }
+            };
+            if mk && ta_eq(input.mentions[i].name, value) {
+                input.mentions[i] = mention;
+                moved = true;
+            };
+        };
+        i = i + 1;
+    }
+    if !moved { input.mentions.push(mention); };
+}
+
+fn ti_insert_slash(input: &TiState, name: Str) {
+    ti_replace(input, 0, input.cursor, ta_cat3(ta_s("/"), name, ta_s(" ")));
+    input.autocomplete = None;
+}
+
+fn ti_autocomplete_select(input: &TiState) -> TiAction {
+    match input.autocomplete {
+        None => { return TiAction::TiContinue; },
+        Some(ac) => {
+            if ac.selected < 0 || ac.selected >= len(ac.options) { return TiAction::TiContinue; };
+            let opt: TiCompletionOption = ac.options[ac.selected];
+            match ac.mode {
+                TiAutocompleteMode::TiReference => { return ti_select_reference(input, ac, opt); },
+                TiAutocompleteMode::TiCommand => {
+                    if opt.queueable || opt.takes_arguments {
+                        ti_insert_slash(input, opt.value);
+                        return TiAction::TiContinue;
+                    };
+                    ti_delete_range(input, ac.index, input.cursor);
+                    input.autocomplete = None;
+                    let cmd: Str = opt.value;
+                    match opt.command_id { Some(cid) => { cmd = cid; }, None => {} }
+                    return TiAction::TiRunCommand(cmd);
+                }
+            }
+        }
+    }
+    return TiAction::TiContinue;
+}
+
+fn ti_autocomplete_complete(input: &TiState) -> TiAction {
+    match input.autocomplete {
+        Some(ac) => {
+            if ac.selected >= 0 && ac.selected < len(ac.options) {
+                let opt: TiCompletionOption = ac.options[ac.selected];
+                let is_ref: bool = match ac.mode { TiAutocompleteMode::TiReference => { true }, _ => { false } };
+                if opt.is_directory && is_ref {
+                    let path: Str = opt.value;
+                    if path.len > 0 && str_byte(path, (path.len - 1) as u64) == 47 {
+                        path = opt.value;
+                    } else if path.len > 0 && str_byte(path, (path.len - 1) as u64) == 92 {
+                        path = ta_cat(ta_sub(opt.value, 0, opt.value.len - 1), ta_s("/"));
+                    } else {
+                        path = ta_cat(opt.value, ta_s("/"));
+                    };
+                    ti_replace(input, ac.index, input.cursor, ta_cat(ta_s("@"), path));
+                    input.autocomplete = Some(TiAutocomplete { mode: ac.mode, index: ac.index, query: ac.query, options: ac.options, selected: 0 });
+                    return TiAction::TiContinue;
+                };
+            };
+            return ti_autocomplete_select(input);
+        },
+        None => { return TiAction::TiContinue; }
+    }
+    return TiAction::TiContinue;
+}
+
+fn ti_autocomplete_hide(input: &TiState, remove_token: bool) {
+    match input.autocomplete {
+        Some(ac) => {
+            let is_cmd: bool = match ac.mode { TiAutocompleteMode::TiCommand => { true }, _ => { false } };
+            if remove_token && is_cmd {
+                ti_delete_range(input, ac.index, input.cursor);
+            };
+            input.autocomplete = None;
+            input.dismissed = Some(input.text);
+        },
+        None => {}
+    }
+}
+
+fn ti_reset_composer(input: &TiState) {
+    input.text = ta_s("");
+    input.cursor = 0;
+    input.anchor = None;
+    input.pasted = Vec::new();
+    input.mentions = Vec::new();
+    input.files = Vec::new();
+    input.history_index = 0;
+    input.draft = None;
+    input.autocomplete = None;
+    input.goal_col = None;
+}
+
+fn ti_submit(input: &TiState) -> TiAction {
+    match input.autocomplete {
+        Some(_) => { return TiAction::TiContinue; },
+        None => {}
+    }
+    let trimmed: Str = ta_trim(input.text);
+    if trimmed.len == 0 { return TiAction::TiContinue; };
+    if ta_eq(trimmed, ta_s("exit")) || ta_eq(trimmed, ta_s("quit")) || ta_eq(trimmed, ta_s(":q")) {
+        return TiAction::TiExit;
+    };
+    let text: Str = ti_expanded_text(input);
+    let mode: TiMode = input.mode;
+    let files: Vec<TiFileChip> = ti_files_copy(&input.files);
+    let entry: TiHistoryEntry = TiHistoryEntry {
+        text: ta_str_copy(input.text), mode: mode,
+        pasted: ti_pasted_copy(&input.pasted),
+        mentions: ti_mentions_copy(&input.mentions),
+        files: ti_files_copy(&input.files),
+    };
+    ti_append_history(input, entry);
+    ti_reset_composer(input);
+    input.mode = TiMode::TiNormal;
+    return TiAction::TiSubmit(text, mode, files);
+}
+
+fn ti_clear_prompt(input: &TiState) {
+    let keep: bool = ti_utf16_length(ta_trim(input.text)) >= 20 || len(input.pasted) > 0 || len(input.files) > 0;
+    let i: i64 = 0;
+    while i < len(input.mentions) {
+        match input.mentions[i].kind {
+            TiMentionKind::TiFile => { keep = true; },
+            TiMentionKind::TiAgent => { keep = true; },
+            TiMentionKind::TiReference => { keep = true; },
+            TiMentionKind::TiSkill => {}
+        }
+        i = i + 1;
+    }
+    if keep {
+        ti_append_history(input, TiHistoryEntry {
+            text: ta_str_copy(input.text), mode: input.mode,
+            pasted: ti_pasted_copy(&input.pasted),
+            mentions: ti_mentions_copy(&input.mentions),
+            files: ti_files_copy(&input.files),
+        });
+    };
+    ti_reset_composer(input);
+}
+
+fn ti_move_to(input: &TiState, cursor: i64, selecting: bool) {
+    if selecting {
+        match input.anchor {
+            Some(_) => {},
+            None => { input.anchor = Some(input.cursor); }
+        }
+    } else {
+        input.anchor = None;
+    };
+    input.cursor = cursor;
+    input.goal_col = None;
+}
+
+fn ti_step(input: &TiState, key: TiKey) -> TiAction {
+    match input.autocomplete {
+        Some(_) => {
+            let act: TiAction = ti_step_autocomplete(input, key);
+            match act {
+                TiAction::TiContinue => { return act; },
+                _ => { return act; }
+            }
+        },
+        None => {}
+    }
+    return ti_step_main(input, key);
+}
+
+fn ti_step_autocomplete(input: &TiState, key: TiKey) -> TiAction {
+    match key {
+        TiKey::TiUp => { ti_autocomplete_move(input, 0 - 1); return TiAction::TiContinue; },
+        TiKey::TiCtrlP => { ti_autocomplete_move(input, 0 - 1); return TiAction::TiContinue; },
+        TiKey::TiDown => { ti_autocomplete_move(input, 1); return TiAction::TiContinue; },
+        TiKey::TiCtrlN => { ti_autocomplete_move(input, 1); return TiAction::TiContinue; },
+        TiKey::TiEscape => { ti_autocomplete_hide(input, false); return TiAction::TiContinue; },
+        TiKey::TiEnter => { return ti_autocomplete_select(input); },
+        TiKey::TiTab => { return ti_autocomplete_complete(input); },
+        TiKey::TiCtrlC => { ti_autocomplete_hide(input, true); return TiAction::TiContinue; },
+        _ => { return ti_step_main(input, key); }
+    }
+    return TiAction::TiContinue;
+}
+
+fn ti_step_main(input: &TiState, key: TiKey) -> TiAction {
+    match key {
+        TiKey::TiChar(text) => { return ti_step_char(input, text); },
+        TiKey::TiPaste(text) => { ti_paste(input, text); return TiAction::TiContinue; },
+        TiKey::TiEnter => { return ti_submit(input); },
+        TiKey::TiNewline => { ti_insert_text(input, ta_s("\n")); return TiAction::TiContinue; },
+        TiKey::TiEditor => { return TiAction::TiOpenEditor(ti_expanded_text(input)); },
+        TiKey::TiEscape => { return ti_step_escape(input); },
+        TiKey::TiCtrlC => { return ti_step_ctrl_c(input); },
+        _ => { return ti_step_move(input, key); }
+    }
+    return TiAction::TiContinue;
+}
+
+fn ti_step_char(input: &TiState, text: Str) -> TiAction {
+    let is_normal: bool = match input.mode { TiMode::TiNormal => { true }, _ => { false } };
+    if ta_eq(text, ta_s("!")) && input.text.len == 0 && input.cursor == 0 && is_normal {
+        input.mode = TiMode::TiShell;
+        return TiAction::TiContinue;
+    };
+    ti_insert_text(input, text);
+    return TiAction::TiContinue;
+}
+
+fn ti_step_escape(input: &TiState) -> TiAction {
+    match input.mode {
+        TiMode::TiShell => { input.mode = TiMode::TiNormal; },
+        TiMode::TiNormal => {}
+    }
+    return TiAction::TiContinue;
+}
+
+fn ti_step_ctrl_c(input: &TiState) -> TiAction {
+    let is_shell: bool = match input.mode { TiMode::TiShell => { true }, _ => { false } };
+    if is_shell && input.text.len == 0 {
+        input.mode = TiMode::TiNormal;
+        return TiAction::TiContinue;
+    };
+    if input.text.len > 0 { ti_clear_prompt(input); };
+    return TiAction::TiContinue;
+}
+
+fn ti_step_move(input: &TiState, key: TiKey) -> TiAction {
+    match key {
+        TiKey::TiLeft => { ti_move_left(input); return TiAction::TiContinue; },
+        TiKey::TiRight => { ti_move_right(input); return TiAction::TiContinue; },
+        TiKey::TiSelectLeft => {
+            let pos: i64 = 0;
+            if input.cursor > 0 { pos = ti_prev_grapheme(input.text, input.cursor); };
+            ti_move_to(input, pos, true);
+            return TiAction::TiContinue;
+        },
+        TiKey::TiSelectRight => {
+            let pos: i64 = input.cursor;
+            if input.cursor < input.text.len { pos = ti_next_grapheme(input.text, input.cursor); };
+            ti_move_to(input, pos, true);
+            return TiAction::TiContinue;
+        },
+        TiKey::TiUp => { ti_history_previous(input); return TiAction::TiContinue; },
+        TiKey::TiDown => { ti_history_next(input); return TiAction::TiContinue; },
+        TiKey::TiSelectUp => { ti_select_up(input); return TiAction::TiContinue; },
+        TiKey::TiSelectDown => { ti_select_down(input); return TiAction::TiContinue; },
+        _ => { return ti_step_move2(input, key); }
+    }
+    return TiAction::TiContinue;
+}
+
+fn ti_move_left(input: &TiState) {
+    let r: TiRangeOpt = ti_selection_range(input);
+    if r.has { ti_move_to(input, r.a, false); return; };
+    let pos: i64 = 0;
+    if input.cursor > 0 { pos = ti_prev_grapheme(input.text, input.cursor); };
+    ti_move_to(input, pos, false);
+}
+
+fn ti_move_right(input: &TiState) {
+    let r: TiRangeOpt = ti_selection_range(input);
+    if r.has { ti_move_to(input, r.b, false); return; };
+    let pos: i64 = input.cursor;
+    if input.cursor < input.text.len { pos = ti_next_grapheme(input.text, input.cursor); };
+    ti_move_to(input, pos, false);
+}
+
+fn ti_select_up(input: &TiState) {
+    let index: i64 = ti_visual_row_index(input, input.cursor);
+    if index == 0 { ti_move_to(input, 0, true); return; };
+    let col: i64 = match input.goal_col {
+        Some(c) => { c },
+        None => { ti_visual_col(input, input.cursor) }
+    };
+    let rows: Vec<TulIntPair> = ti_visual_rows(input);
+    let row: TulIntPair = rows[index - 1];
+    ti_move_to(input, ti_offset_at_visual_col(input, row.a, row.b, col), true);
+    input.goal_col = Some(col);
+}
+
+fn ti_select_down(input: &TiState) {
+    let rows: Vec<TulIntPair> = ti_visual_rows(input);
+    let index: i64 = ti_visual_row_index(input, input.cursor);
+    if index >= len(rows) - 1 { ti_move_to(input, input.text.len, true); return; };
+    let col: i64 = match input.goal_col {
+        Some(c) => { c },
+        None => { ti_visual_col(input, input.cursor) }
+    };
+    let row: TulIntPair = rows[index + 1];
+    ti_move_to(input, ti_offset_at_visual_col(input, row.a, row.b, col), true);
+    input.goal_col = Some(col);
+}
+
+fn ti_step_move2(input: &TiState, key: TiKey) -> TiAction {
+    match key {
+        TiKey::TiLineHome => { ti_move_to(input, ti_line_start(input.text, input.cursor), false); return TiAction::TiContinue; },
+        TiKey::TiLineEnd => { ti_move_to(input, ti_line_end(input.text, input.cursor), false); return TiAction::TiContinue; },
+        TiKey::TiSelectLineHome => { ti_move_to(input, ti_line_start(input.text, input.cursor), true); return TiAction::TiContinue; },
+        TiKey::TiSelectLineEnd => { ti_move_to(input, ti_line_end(input.text, input.cursor), true); return TiAction::TiContinue; },
+        TiKey::TiVisualLineHome => { let row: TulIntPair = ti_visual_row(input, input.cursor); ti_move_to(input, row.a, false); return TiAction::TiContinue; },
+        TiKey::TiVisualLineEnd => { let row: TulIntPair = ti_visual_row(input, input.cursor); ti_move_to(input, row.b, false); return TiAction::TiContinue; },
+        TiKey::TiSelectVisualLineHome => { let row: TulIntPair = ti_visual_row(input, input.cursor); ti_move_to(input, row.a, true); return TiAction::TiContinue; },
+        TiKey::TiSelectVisualLineEnd => { let row: TulIntPair = ti_visual_row(input, input.cursor); ti_move_to(input, row.b, true); return TiAction::TiContinue; },
+        TiKey::TiBufferHome => { ti_move_to(input, 0, false); return TiAction::TiContinue; },
+        TiKey::TiBufferEnd => { ti_move_to(input, input.text.len, false); return TiAction::TiContinue; },
+        TiKey::TiSelectBufferHome => { ti_move_to(input, 0, true); return TiAction::TiContinue; },
+        TiKey::TiSelectBufferEnd => { ti_move_to(input, input.text.len, true); return TiAction::TiContinue; },
+        TiKey::TiSelectAll => { input.anchor = Some(0); input.cursor = input.text.len; return TiAction::TiContinue; },
+        TiKey::TiWordForward => { ti_move_to(input, ti_word_forward(input.text, input.cursor), false); return TiAction::TiContinue; },
+        TiKey::TiWordBackward => { ti_move_to(input, ti_word_backward(input.text, input.cursor), false); return TiAction::TiContinue; },
+        TiKey::TiSelectWordForward => { ti_move_to(input, ti_word_forward(input.text, input.cursor), true); return TiAction::TiContinue; },
+        TiKey::TiSelectWordBackward => { ti_move_to(input, ti_word_backward(input.text, input.cursor), true); return TiAction::TiContinue; },
+        _ => { return ti_step_edit(input, key); }
+    }
+    return TiAction::TiContinue;
+}
+
+fn ti_step_edit(input: &TiState, key: TiKey) -> TiAction {
+    match key {
+        TiKey::TiBackspace => { ti_backspace(input); return TiAction::TiContinue; },
+        TiKey::TiDelete => { ti_delete(input); return TiAction::TiContinue; },
+        TiKey::TiDeleteLine => { ti_delete_line(input); return TiAction::TiContinue; },
+        TiKey::TiDeleteToLineEnd => { ti_delete_range(input, input.cursor, ti_line_end(input.text, input.cursor)); return TiAction::TiContinue; },
+        TiKey::TiDeleteToLineStart => { ti_delete_range(input, ti_line_start(input.text, input.cursor), input.cursor); return TiAction::TiContinue; },
+        TiKey::TiDeleteWordForward => { ti_delete_range(input, input.cursor, ti_word_forward(input.text, input.cursor)); return TiAction::TiContinue; },
+        TiKey::TiDeleteWordBackward => { ti_delete_range(input, ti_word_backward(input.text, input.cursor), input.cursor); return TiAction::TiContinue; },
+        TiKey::TiUndo => { ti_undo(input); return TiAction::TiContinue; },
+        TiKey::TiRedo => { ti_redo(input); return TiAction::TiContinue; },
+        _ => { return TiAction::TiContinue; }
+    }
+    return TiAction::TiContinue;
+}
+
+fn ti_backspace(input: &TiState) {
+    let is_shell: bool = match input.mode { TiMode::TiShell => { true }, _ => { false } };
+    let r: TiRangeOpt = ti_selection_range(input);
+    if is_shell && input.cursor == 0 && !r.has {
+        input.mode = TiMode::TiNormal;
+        return;
+    };
+    if r.has { ti_delete_range(input, r.a, r.b); return; };
+    if input.cursor > 0 {
+        ti_delete_range(input, ti_prev_grapheme(input.text, input.cursor), input.cursor);
+    };
+}
+
+fn ti_delete(input: &TiState) {
+    let r: TiRangeOpt = ti_selection_range(input);
+    if r.has { ti_delete_range(input, r.a, r.b); return; };
+    if input.cursor < input.text.len {
+        ti_delete_range(input, input.cursor, ti_next_grapheme(input.text, input.cursor));
+    };
+}
+
+fn ti_delete_line(input: &TiState) {
+    let a: i64 = ti_line_start(input.text, input.cursor);
+    let b: i64 = ti_line_end(input.text, input.cursor);
+    if b < input.text.len { b = b + 1; };
+    if b == input.text.len && a > 0 { a = a - 1; };
+    ti_delete_range(input, a, b);
+}
+
+fn ti_undo(input: &TiState) {
+    if len(input.undo) == 0 { return; };
+    let snap: TiSnapshot = input.undo[0];
+    let rest: Vec<TiSnapshot> = Vec::new();
+    let i: i64 = 1;
+    while i < len(input.undo) { rest.push(input.undo[i]); i = i + 1; }
+    let redo: Vec<TiSnapshot> = Vec::new();
+    redo.push(ti_snapshot_of(input));
+    let j: i64 = 0;
+    while j < len(input.redo) { redo.push(input.redo[j]); j = j + 1; }
+    input.text = snap.snap_text;
+    input.cursor = snap.snap_cursor;
+    input.pasted = snap.snap_pasted;
+    input.mentions = snap.snap_mentions;
+    input.files = snap.snap_files;
+    input.anchor = None;
+    input.undo = rest;
+    input.redo = redo;
+    input.autocomplete = None;
+}
+
+fn ti_redo(input: &TiState) {
+    if len(input.redo) == 0 { return; };
+    let snap: TiSnapshot = input.redo[0];
+    let rest: Vec<TiSnapshot> = Vec::new();
+    let i: i64 = 1;
+    while i < len(input.redo) { rest.push(input.redo[i]); i = i + 1; }
+    let undo: Vec<TiSnapshot> = Vec::new();
+    undo.push(ti_snapshot_of(input));
+    let j: i64 = 0;
+    while j < len(input.undo) { undo.push(input.undo[j]); j = j + 1; }
+    input.text = snap.snap_text;
+    input.cursor = snap.snap_cursor;
+    input.pasted = snap.snap_pasted;
+    input.mentions = snap.snap_mentions;
+    input.files = snap.snap_files;
+    input.anchor = None;
+    input.redo = rest;
+    input.undo = undo;
+    input.autocomplete = None;
+}
+
+fn ti_step_with_candidates(input: &TiState, candidates: TiCandidates, key: TiKey) -> TiAction {
+    let action: TiAction = ti_step(input, key);
+    let refresh: bool = match key {
+        TiKey::TiChar(_) => { true },
+        TiKey::TiBackspace => { true },
+        TiKey::TiDelete => { true },
+        TiKey::TiDeleteWordBackward => { true },
+        TiKey::TiDeleteWordForward => { true },
+        TiKey::TiDeleteLine => { true },
+        TiKey::TiDeleteToLineEnd => { true },
+        TiKey::TiDeleteToLineStart => { true },
+        TiKey::TiNewline => { true },
+        TiKey::TiPaste(_) => { true },
+        _ => { false }
+    };
+    if refresh { ti_refresh_autocomplete(input, candidates); };
+    return action;
+}
+
+
+// Local mirror of Tui_notty.event (TODO(G394)): importing the
+// tui_notty crate collides tn_s with the turn crate in this
+// closure; S7 will reconcile the event type with the real crate.
+struct TaEvent {
+    kind: i64,
+    key_kind: i64,
+    cp: i64,
+    mods: Vec<i64>,
+    mouse_kind: i64,
+    button: i64,
+    x: i64,
+    y: i64,
+    paste_start: bool,
+}
+
+fn ta_key_event(key_kind: i64, cp: i64, mods: Vec<i64>) -> TaEvent {
+    return TaEvent { kind: 0, key_kind: key_kind, cp: cp, mods: mods, mouse_kind: 0, button: 0, x: 0, y: 0, paste_start: false };
+}
+
+fn ta_ev_has(ev: TaEvent, m: i64) -> bool {
+    let i: i64 = 0;
+    while i < len(ev.mods) {
+        if ev.mods[i] == m { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ta_ev_is_return(ev: TaEvent) -> bool {
+    if ev.kind != 0 { return false; };
+    if ev.key_kind != 0 { return false; };
+    if ev.cp != 77 && ev.cp != 109 { return false; };
+    if len(ev.mods) != 1 { return false; };
+    return ev.mods[0] == 2;
+}
+
+fn ta_ev_is_newline(ev: TaEvent) -> bool {
+    if ev.kind != 0 { return false; };
+    return ev.key_kind == 2;
+}
+
+fn ta_ev_is_ctrl(ev: TaEvent, letter: i64) -> bool {
+    if ev.kind != 0 { return false; };
+    if ev.key_kind != 0 { return false; };
+    if !ta_ev_has(ev, 2) { return false; };
+    let c: i64 = ev.cp;
+    if c >= 65 && c <= 90 { c = c + 32; };
+    return c == letter;
+}
+
+fn ta_ev_byte_str(c: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(c as u8);
+    return str_from_vec(out);
+}
+
+fn ta_ev_utf8(cp: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    if cp < 128 {
+        out.push(cp as u8);
+    } else if cp < 2048 {
+        out.push((192 | (cp >> 6)) as u8);
+        out.push((128 | (cp & 63)) as u8);
+    } else if cp < 65536 {
+        out.push((224 | (cp >> 12)) as u8);
+        out.push((128 | ((cp >> 6) & 63)) as u8);
+        out.push((128 | (cp & 63)) as u8);
+    } else {
+        out.push((240 | (cp >> 18)) as u8);
+        out.push((128 | ((cp >> 12) & 63)) as u8);
+        out.push((128 | ((cp >> 6) & 63)) as u8);
+        out.push((128 | (cp & 63)) as u8);
+    };
+    return str_from_vec(out);
+}
+
+fn ta_ev_text(ev: TaEvent) -> Option<Str> {
+    if ev.kind != 0 { return None; };
+    if ta_ev_has(ev, 2) { return None; };
+    if ta_ev_has(ev, 1) { return None; };
+    if ev.key_kind == 0 { return Some(ta_ev_byte_str(ev.cp)); };
+    if ev.key_kind == 1 { return Some(ta_ev_utf8(ev.cp)); };
+    return None;
+}
+
+fn ta_input_key_of_event(ev: TaEvent) -> TiKey {
+    if ev.kind == 0 && ev.key_kind == 0 {
+        let c: i64 = ev.cp;
+        if c >= 65 && c <= 90 { c = c + 32; };
+        let ctrl: bool = ta_ev_has(ev, 2);
+        let meta: bool = ta_ev_has(ev, 1);
+        let shift: bool = ta_ev_has(ev, 0);
+        if c == 97 && ctrl && shift { return TiKey::TiSelectLineHome; };
+        if c == 101 && ctrl && shift { return TiKey::TiSelectLineEnd; };
+        if c == 100 && ctrl && shift { return TiKey::TiDeleteLine; };
+        if c == 97 && meta && shift { return TiKey::TiSelectVisualLineHome; };
+        if c == 101 && meta && shift { return TiKey::TiSelectVisualLineEnd; };
+        if c == 102 && meta && shift { return TiKey::TiSelectWordForward; };
+        if c == 98 && meta && shift { return TiKey::TiSelectWordBackward; };
+        if c == 102 && meta { return TiKey::TiWordForward; };
+        if c == 98 && meta { return TiKey::TiWordBackward; };
+        if c == 100 && meta { return TiKey::TiDeleteWordForward; };
+        if c == 97 && meta { return TiKey::TiVisualLineHome; };
+        if c == 101 && meta { return TiKey::TiVisualLineEnd; };
+        if c == 45 && ctrl { return TiKey::TiUndo; };
+        if c == 46 && ctrl { return TiKey::TiRedo; };
+    };
+    if ta_ev_is_return(ev) { return TiKey::TiEnter; };
+    if ta_ev_is_newline(ev) { return TiKey::TiNewline; };
+    if ta_ev_is_ctrl(ev, 99) { return TiKey::TiCtrlC; };
+    if ta_ev_is_ctrl(ev, 112) { return TiKey::TiCtrlP; };
+    if ta_ev_is_ctrl(ev, 110) { return TiKey::TiCtrlN; };
+    if ta_ev_is_ctrl(ev, 97) { return TiKey::TiLineHome; };
+    if ta_ev_is_ctrl(ev, 101) { return TiKey::TiLineEnd; };
+    if ta_ev_is_ctrl(ev, 107) { return TiKey::TiDeleteToLineEnd; };
+    if ta_ev_is_ctrl(ev, 117) { return TiKey::TiDeleteToLineStart; };
+    if ta_ev_is_ctrl(ev, 119) { return TiKey::TiDeleteWordBackward; };
+    if ta_ev_is_ctrl(ev, 98) { return TiKey::TiLeft; };
+    if ta_ev_is_ctrl(ev, 102) { return TiKey::TiRight; };
+    if ta_ev_is_ctrl(ev, 100) { return TiKey::TiDelete; };
+    return ta_input_key_rest(ev);
+}
+
+fn ta_input_key_rest(ev: TaEvent) -> TiKey {
+    if ev.kind != 0 { return TiKey::TiOther; };
+    if ev.key_kind == 4 && len(ev.mods) == 0 { return TiKey::TiEscape; };
+    if ev.key_kind == 5 {
+        if ta_ev_has(ev, 1) || ta_ev_has(ev, 2) { return TiKey::TiDeleteWordBackward; };
+        return TiKey::TiBackspace;
+    };
+    if ev.key_kind == 7 {
+        if ta_ev_has(ev, 1) || ta_ev_has(ev, 2) { return TiKey::TiDeleteWordForward; };
+        return TiKey::TiDelete;
+    };
+    if ev.key_kind == 3 { return TiKey::TiTab; };
+    if ev.key_kind == 8 {
+        if ta_ev_has(ev, 0) { return TiKey::TiSelectBufferHome; };
+        return TiKey::TiLineHome;
+    };
+    if ev.key_kind == 9 {
+        if ta_ev_has(ev, 0) { return TiKey::TiSelectBufferEnd; };
+        return TiKey::TiLineEnd;
+    };
+    if ev.key_kind == 10 { return ta_input_arrow_key(ev); };
+    let text_opt: Option<Str> = ta_ev_text(ev);
+    match text_opt {
+        Some(text) => { return TiKey::TiChar(text); },
+        None => { return TiKey::TiOther; }
+    }
+    return TiKey::TiOther;
+}
+
+fn ta_input_arrow_key(ev: TaEvent) -> TiKey {
+    let meta: bool = ta_ev_has(ev, 1);
+    let ctrl: bool = ta_ev_has(ev, 2);
+    let shift: bool = ta_ev_has(ev, 0);
+    if ev.cp == 2 {
+        if meta && shift { return TiKey::TiSelectWordBackward; };
+        if meta || ctrl { return TiKey::TiWordBackward; };
+        if shift { return TiKey::TiSelectLeft; };
+        return TiKey::TiLeft;
+    };
+    if ev.cp == 3 {
+        if meta && shift { return TiKey::TiSelectWordForward; };
+        if meta || ctrl { return TiKey::TiWordForward; };
+        if shift { return TiKey::TiSelectRight; };
+        return TiKey::TiRight;
+    };
+    if ev.cp == 0 {
+        if shift { return TiKey::TiSelectUp; };
+        return TiKey::TiUp;
+    };
+    if shift { return TiKey::TiSelectDown; };
+    return TiKey::TiDown;
+}
+
+fn ta_composer_key_of_event(ev: TaEvent) -> TsbComposerKey {
+    if ta_ev_is_return(ev) { return TsbComposerKey::TsbCReturn; };
+    if ta_ev_is_ctrl(ev, 100) { return TsbComposerKey::TsbCCtrlD; };
+    if ta_ev_is_ctrl(ev, 99) { return TsbComposerKey::TsbCComposerCtrlC; };
+    if ev.kind == 0 && ev.key_kind == 4 && len(ev.mods) == 0 { return TsbComposerKey::TsbCComposerEscape; };
+    if ev.kind == 0 && ev.key_kind == 10 {
+        if ev.cp == 2 { return TsbComposerKey::TsbCLeft; };
+        if ev.cp == 3 { return TsbComposerKey::TsbCRight; };
+        if ev.cp == 0 { return TsbComposerKey::TsbCUp; };
+        return TsbComposerKey::TsbCDown;
+    };
+    return TsbComposerKey::TsbCOtherComposerKey;
+}
+
+fn ta_tab_key_of_event(ev: TaEvent) -> Option<TsbKey> {
+    if ev.kind != 0 { return None; };
+    if ev.key_kind == 3 && ta_ev_has(ev, 2) {
+        if ta_ev_has(ev, 0) { return Some(TsbKey::TsbCtrlShiftTab); };
+        return Some(TsbKey::TsbCtrlTab);
+    };
+    if ev.key_kind == 10 && ev.cp == 1 && ta_ev_has(ev, 1) {
+        if ta_ev_has(ev, 0) { return Some(TsbKey::TsbAltShiftDown); };
+        return Some(TsbKey::TsbAltDown);
+    };
+    if ev.key_kind == 10 && ev.cp == 0 && ta_ev_has(ev, 1) {
+        if ta_ev_has(ev, 0) { return Some(TsbKey::TsbAltShiftUp); };
+        return Some(TsbKey::TsbAltUp);
+    };
+    if ev.key_kind == 0 && ta_ev_has(ev, 2) && ev.cp >= 48 && ev.cp <= 57 {
+        let n: i64 = ev.cp - 48;
+        if n == 0 { n = 10; };
+        return Some(TsbKey::TsbLeaderDigit(n));
+    };
+    if ev.key_kind == 0 && (ev.cp == 105 || ev.cp == 73) && ta_ev_has(ev, 2) && !ta_ev_has(ev, 1) {
+        return Some(TsbKey::TsbCtrlI);
+    };
+    if ta_ev_is_ctrl(ev, 116) && ev.key_kind == 0 && ta_ev_has(ev, 0) {
+        return Some(TsbKey::TsbCtrlShiftT);
+    };
+    return None;
+}
+
+fn ta_mods_prefix(ev: TaEvent) -> Str {
+    let out: Str = ta_s("");
+    if ta_ev_has(ev, 2) { out = ta_cat(out, ta_s("ctrl+")); };
+    if ta_ev_has(ev, 1) { out = ta_cat(out, ta_s("alt+")); };
+    if ta_ev_has(ev, 0) { out = ta_cat(out, ta_s("shift+")); };
+    return out;
+}
+
+fn ta_event_key_string(ev: TaEvent) -> Option<Str> {
+    if ev.kind != 0 { return None; };
+    if ev.key_kind == 0 && (ev.cp == 77 || ev.cp == 109) && ta_ev_has(ev, 2) && !ta_ev_has(ev, 1) {
+        return Some(ta_s("return"));
+    };
+    if ev.key_kind == 0 { return Some(ta_event_key_ascii(ev)); };
+    if ev.key_kind == 1 { return Some(ta_cat(ta_mods_prefix(ev), ta_ev_utf8(ev.cp))); };
+    let name: Str = ta_event_key_name(ev);
+    if name.len == 0 { return None; };
+    return Some(ta_cat(ta_mods_prefix(ev), name));
+}
+
+fn ta_event_key_ascii(ev: TaEvent) -> Str {
+    let base: Str = ta_s("");
+    if ev.cp == 32 {
+        base = ta_s("space");
+    } else if ta_ev_has(ev, 2) || ta_ev_has(ev, 1) {
+        let c: i64 = ev.cp;
+        if c >= 65 && c <= 90 { c = c + 32; };
+        base = ta_ev_byte_str(c);
+    } else {
+        base = ta_ev_byte_str(ev.cp);
+    };
+    let prefix: Str = ta_s("");
+    if ta_ev_has(ev, 2) { prefix = ta_cat(prefix, ta_s("ctrl+")); };
+    if ta_ev_has(ev, 1) { prefix = ta_cat(prefix, ta_s("alt+")); };
+    if ta_ev_has(ev, 0) && (ta_ev_has(ev, 2) || ta_ev_has(ev, 1)) { prefix = ta_cat(prefix, ta_s("shift+")); };
+    return ta_cat(prefix, base);
+}
+
+fn ta_event_key_name(ev: TaEvent) -> Str {
+    if ev.key_kind == 2 { return ta_s("return"); };
+    if ev.key_kind == 4 { return ta_s("escape"); };
+    if ev.key_kind == 3 { return ta_s("tab"); };
+    if ev.key_kind == 5 { return ta_s("backspace"); };
+    if ev.key_kind == 7 { return ta_s("delete"); };
+    if ev.key_kind == 8 { return ta_s("home"); };
+    if ev.key_kind == 9 { return ta_s("end"); };
+    if ev.key_kind == 11 && ev.cp == 0 { return ta_s("pageup"); };
+    if ev.key_kind == 11 && ev.cp == 1 { return ta_s("pagedown"); };
+    if ev.key_kind == 10 && ev.cp == 0 { return ta_s("up"); };
+    if ev.key_kind == 10 && ev.cp == 1 { return ta_s("down"); };
+    if ev.key_kind == 10 && ev.cp == 2 { return ta_s("left"); };
+    if ev.key_kind == 10 && ev.cp == 3 { return ta_s("right"); };
+    if ev.key_kind == 12 { return ta_cat(ta_s("f"), ta_i64_s(ev.cp)); };
+    return ta_s("");
+}
+
+fn ta_bound(st: &TaState, name: Str, ev: TaEvent) -> bool {
+    let key_opt: Option<Str> = ta_event_key_string(ev);
+    match key_opt {
+        Some(key) => { return kb_matches(&(*st.screens).keybinds, name, key) != 0; },
+        None => { return false; }
+    }
+    return false;
+}
+
+fn ta_form_navigation_key(st: &TaState, ev: TaEvent) -> bool {
+    if ta_leader_pending(st) { return true; };
+    if ta_bound(st, ta_s("leader"), ev) { return true; };
+    let names: Vec<Str> = ta_form_nav_names();
+    let i: i64 = 0;
+    while i < len(names) {
+        if ta_bound(st, names[i], ev) { return true; };
+        i = i + 1;
+    }
+    let tabs: Vec<Str> = ta_form_tab_names();
+    let j: i64 = 0;
+    while j < len(tabs) {
+        if ta_bound(st, tabs[j], ev) { return true; };
+        j = j + 1;
+    }
+    return false;
+}
+
+fn ta_form_nav_names() -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    out.push(ta_s("command.palette.show"));
+    out.push(ta_s("session.list"));
+    out.push(ta_s("session.new"));
+    out.push(ta_s("open.menu"));
+    out.push(ta_s("session.page.up"));
+    out.push(ta_s("session.page.down"));
+    out.push(ta_s("session.line.up"));
+    out.push(ta_s("session.line.down"));
+    out.push(ta_s("session.half.page.up"));
+    out.push(ta_s("session.half.page.down"));
+    out.push(ta_s("session.first"));
+    out.push(ta_s("session.last"));
+    out.push(ta_s("model.cycle_recent"));
+    out.push(ta_s("model.cycle_recent_reverse"));
+    out.push(ta_s("model.cycle_favorite"));
+    out.push(ta_s("model.cycle_favorite_reverse"));
+    return out;
+}
+
+fn ta_form_tab_names() -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    out.push(ta_s("session.tab.next"));
+    out.push(ta_s("session.tab.previous"));
+    out.push(ta_s("session.tab.next_unread"));
+    out.push(ta_s("session.tab.previous_unread"));
+    out.push(ta_s("session.tab.history.back"));
+    out.push(ta_s("session.tab.history.forward"));
+    let i: i64 = 1;
+    while i <= 10 {
+        out.push(ta_cat(ta_s("session.tab.select."), ta_i64_s(i)));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_current_input_mode(st: &TaState) -> Str {
+    let has_dialog: bool = (*st.dialog).has;
+    let has_panel: bool = (*st.panel).has;
+    let has_connect: bool = (*st.connect_view).has;
+    if has_dialog || has_panel || has_connect { return ta_s("modal"); };
+    match (*st.input).autocomplete {
+        Some(_) => { return ta_s("autocomplete"); },
+        None => { return ta_s("base"); }
+    }
+    return ta_s("base");
+}
+
+fn ta_plugin_command_for_key(st: &TaState, ev: TaEvent) -> Option<TdCommand> {
+    let key_opt: Option<Str> = ta_event_key_string(ev);
+    match key_opt {
+        None => { return None; },
+        Some(key) => {
+            let mode: Str = ta_current_input_mode(st);
+            let best: i64 = 0 - 1;
+            let i: i64 = 0;
+            while i < len((*st.lists_b).commands) {
+                if ta_plugin_command_matches(st, &(*st.lists_b).commands[i], mode, key) {
+                    if best < 0 || (*st.lists_b).commands[i].layer_priority > (*st.lists_b).commands[best].layer_priority {
+                        best = i;
+                    };
+                };
+                i = i + 1;
+            }
+            if best < 0 { return None; };
+            return Some((*st.lists_b).commands[best]);
+        }
+    }
+    return None;
+}
+
+fn ta_plugin_command_matches(st: &TaState, c: &TdCommand, mode: Str, key: Str) -> bool {
+    if !c.enabled || !c.layer_enabled || !c.layer_target_active { return false; };
+    if !ta_eq(c.layer_mode, ta_s("global")) && !ta_eq(c.layer_mode, mode) { return false; };
+    let defaults: Vec<TdCommand> = td_default_commands();
+    let i: i64 = 0;
+    while i < len(defaults) {
+        if ta_eq(defaults[i].id, c.id) && !defaults[i].key_only { return false; };
+        i = i + 1;
+    }
+    let configured: Vec<Str> = kb_keys_for(&(*st.screens).keybinds, c.id);
+    if c.key_only {
+        return ta_key_in(configured, key);
+    };
+    if c.bind_disabled { return false; };
+    if len(configured) > 0 { return ta_key_in(configured, key); };
+    return c.shortcut.len > 0 && kb_key_equal(c.shortcut, key) != 0;
+}
+
+fn ta_key_in(keys: Vec<Str>, key: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(keys) {
+        if kb_key_equal(keys[i], key) != 0 { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn tsb_cycle_tab(tabs: &Vec<TsbTab>, active: Str, direction: i64, unread_only: bool) -> i64 {
+    let n: i64 = len(tabs);
+    if n == 0 { return 0 - 1; };
+    let index: i64 = tsb_find_tab_index(tabs, active);
+    let start: i64 = index;
+    if index < 0 {
+        if direction > 0 { start = 0 - 1; } else { start = 0; };
+    };
+    let offset: i64 = 1;
+    while offset <= n {
+        let idx: i64 = ((start + direction * offset) % n + n) % n;
+        let has_unread: bool = match tabs[idx].unread { Some(_) => { true }, None => { false } };
+        if !unread_only || has_unread { return idx; };
+        offset = offset + 1;
+    }
+    return 0 - 1;
+}
+
+fn tsb_activate_cyclic(state: &TsbTabsState, session_id: Str) -> TsbTabAction {
+    if tsb_find_tab_index(&state.tabs, session_id) < 0 { return TsbTabAction::TsbNoTabAction; };
+    state.tabs = tsb_rotate_to_front(&state.tabs, session_id);
+    state.active = ta_str_copy(session_id);
+    state.history = tsb_record_history(&state.history, session_id);
+    return TsbTabAction::TsbActivate(ta_str_copy(session_id));
+}
+
+fn tsb_move_history(state: &TsbTabsState, direction: i64) -> Option<Str> {
+    let entries: Vec<Str> = state.history.entries;
+    let idx: i64 = state.history.index;
+    if direction < 0 {
+        let i: i64 = idx - 1;
+        while i >= 0 {
+            if tsb_find_tab_index(&state.tabs, entries[i]) >= 0 {
+                state.history.index = i;
+                return Some(entries[i]);
+            };
+            i = i - 1;
+        }
+        return None;
+    };
+    let i: i64 = idx + 1;
+    while i < len(entries) {
+        if tsb_find_tab_index(&state.tabs, entries[i]) >= 0 {
+            state.history.index = i;
+            return Some(entries[i]);
+        };
+        i = i + 1;
+    }
+    return None;
+}
+
+struct TsbReopenOut {
+    stack: Vec<TsbClosedTab>,
+    tabs: Vec<TsbTab>,
+    has_tabs: bool,
+    session_id: Str,
+    has_id: bool,
+}
+
+fn tsb_reopen_tab(stack: &Vec<TsbClosedTab>, tabs: &Vec<TsbTab>) -> TsbReopenOut {
+    let i: i64 = len(stack) - 1;
+    while i >= 0 {
+        let entry: TsbClosedTab = stack[i];
+        if tsb_find_tab_index(tabs, entry.tab.session_id) < 0 {
+            let at: i64 = entry.index;
+            if at > len(tabs) { at = len(tabs); };
+            let next: Vec<TsbTab> = Vec::new();
+            let j: i64 = 0;
+            while j < at { next.push(tabs[j]); j = j + 1; }
+            next.push(entry.tab);
+            while j < len(tabs) { next.push(tabs[j]); j = j + 1; }
+            let rest: Vec<TsbClosedTab> = Vec::new();
+            let k: i64 = i - 1;
+            while k >= 0 { rest.push(stack[k]); k = k - 1; }
+            let rev_rest: Vec<TsbClosedTab> = Vec::new();
+            let m: i64 = len(rest) - 1;
+            while m >= 0 { rev_rest.push(rest[m]); m = m - 1; }
+            return TsbReopenOut { stack: rev_rest, tabs: next, has_tabs: true, session_id: entry.tab.session_id, has_id: true };
+        };
+        i = i - 1;
+    }
+    let copy: Vec<TsbClosedTab> = Vec::new();
+    let q: i64 = 0;
+    while q < len(stack) { copy.push(stack[q]); q = q + 1; }
+    return TsbReopenOut { stack: copy, tabs: Vec::new(), has_tabs: false, session_id: ta_s(""), has_id: false };
+}
+
+fn tsb_step_tabs_key(state: &TsbTabsState, key: TsbKey) -> TsbTabAction {
+    match key {
+        TsbKey::TsbCtrlTab => { return tsb_cycle_action(state, 1, false); },
+        TsbKey::TsbAltDown => { return tsb_cycle_action(state, 1, false); },
+        TsbKey::TsbCtrlShiftTab => { return tsb_cycle_action(state, 0 - 1, false); },
+        TsbKey::TsbAltUp => { return tsb_cycle_action(state, 0 - 1, false); },
+        TsbKey::TsbAltShiftDown => { return tsb_cycle_action(state, 1, true); },
+        TsbKey::TsbAltShiftUp => { return tsb_cycle_action(state, 0 - 1, true); },
+        TsbKey::TsbLeaderDigit(n) => {
+            if n >= 1 && n - 1 < len(state.tabs) {
+                return tsb_activate(state, state.tabs[n - 1].session_id);
+            };
+            return TsbTabAction::TsbNoTabAction;
+        },
+        TsbKey::TsbLeaderW => { return tsb_step_tabs(state, true); },
+        TsbKey::TsbCtrlShiftT => { return tsb_reopen_action(state); },
+        TsbKey::TsbCtrlI => {
+            match tsb_move_history(state, 1) {
+                Some(id) => {
+                    state.active = ta_str_copy(id);
+                    return TsbTabAction::TsbActivate(id);
+                },
+                None => { return TsbTabAction::TsbNoTabAction; }
+            }
+        },
+        _ => { return TsbTabAction::TsbNoTabAction; }
+    }
+    return TsbTabAction::TsbNoTabAction;
+}
+
+fn tsb_cycle_action(state: &TsbTabsState, direction: i64, unread_only: bool) -> TsbTabAction {
+    let idx: i64 = tsb_cycle_tab(&state.tabs, state.active, direction, unread_only);
+    if idx < 0 { return TsbTabAction::TsbNoTabAction; };
+    return tsb_activate_cyclic(state, state.tabs[idx].session_id);
+}
+
+fn tsb_reopen_action(state: &TsbTabsState) -> TsbTabAction {
+    let out: TsbReopenOut = tsb_reopen_tab(&state.closed, &state.tabs);
+    state.closed = out.stack;
+    if out.has_tabs && out.has_id {
+        state.tabs = out.tabs;
+        tsb_activate(state, out.session_id);
+        return TsbTabAction::TsbReopened(out.session_id);
+    };
+    return TsbTabAction::TsbNoTabAction;
+}
+
+fn ta_step_tabs_key(g: &TaGlobals, st: &TaState, key: TsbKey, cell: &TaActionCell) {
+    let action: TsbTabAction = tsb_step_tabs_key(&(*st.tabs), key);
+    match action {
+        TsbTabAction::TsbActivate(id) => { ta_act_set_2(cell, 3, id); },
+        TsbTabAction::TsbReopened(id) => { ta_act_set_2(cell, 3, id); },
+        TsbTabAction::TsbClosed(id) => { ta_act_set_2(cell, 2, ta_cat(ta_s("session.tab.closed:"), id)); },
+        TsbTabAction::TsbNoTabAction => { ta_act_set_0(cell, 0, ta_s("")); }
+    }
+}
+
+fn tsb_close_tab_by_id(state: &TsbTabsState, session_id: Str) -> TsbTabAction {
+    let index: i64 = tsb_find_tab_index(&state.tabs, session_id);
+    if index < 0 { return TsbTabAction::TsbNoTabAction; };
+    let tab: TsbTab = state.tabs[index];
+    let out: TsbCloseOut = tsb_close_tab(&state.tabs, session_id);
+    state.tabs = out.tabs;
+    state.closed = tsb_record_closed(&state.closed, tab, index);
+    if ta_eq(state.active, session_id) {
+        match out.next {
+            Some(n) => { state.active = ta_str_copy(n); },
+            None => { state.active = ta_s(""); }
+        }
+    };
+    return TsbTabAction::TsbClosed(ta_str_copy(session_id));
+}
+
+fn tsb_reopen_tab_by_id(stack: &Vec<TsbClosedTab>, tabs: &Vec<TsbTab>, session_id: Str) -> TsbReopenOut {
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(stack) {
+        if found < 0 && ta_eq(stack[i].tab.session_id, session_id) { found = i; };
+        i = i + 1;
+    }
+    if found < 0 {
+        let copy: Vec<TsbClosedTab> = Vec::new();
+        let q: i64 = 0;
+        while q < len(stack) { copy.push(stack[q]); q = q + 1; }
+        return TsbReopenOut { stack: copy, tabs: Vec::new(), has_tabs: false, session_id: ta_s(""), has_id: false };
+    };
+    let entry: TsbClosedTab = stack[found];
+    let kept: Vec<TsbClosedTab> = Vec::new();
+    let j: i64 = 0;
+    while j < len(stack) {
+        if !ta_eq(stack[j].tab.session_id, session_id) { kept.push(stack[j]); };
+        j = j + 1;
+    }
+    if tsb_find_tab_index(tabs, session_id) >= 0 {
+        return TsbReopenOut { stack: kept, tabs: Vec::new(), has_tabs: false, session_id: ta_s(""), has_id: false };
+    };
+    let at: i64 = entry.index;
+    if at > len(tabs) { at = len(tabs); };
+    let next: Vec<TsbTab> = Vec::new();
+    let a: i64 = 0;
+    while a < at { next.push(tabs[a]); a = a + 1; }
+    next.push(entry.tab);
+    while a < len(tabs) { next.push(tabs[a]); a = a + 1; }
+    return TsbReopenOut { stack: kept, tabs: next, has_tabs: true, session_id: ta_str_copy(session_id), has_id: true };
+}
+
+fn ta_run_tab_menu_action(g: &TaGlobals, st: &TaState, index: i64, cell: &TaActionCell) {
+    match (*st.scalars).tab_menu {
+        None => { ta_act_set_0(cell, 0, ta_s("")); return; },
+        Some(menu) => {
+            let sid: Option<Str> = menu.session_id;
+            let title: Option<Str> = menu.title;
+            (*st.scalars).tab_menu = None;
+            match sid {
+                Some(id) => { ta_tab_menu_session(g, st, id, title, index, cell); return; },
+                None => { ta_tab_menu_closed(g, st, index, cell); return; }
+            }
+        }
+    }
+}
+
+fn ta_tab_menu_session(g: &TaGlobals, st: &TaState, id: Str, title: Option<Str>, index: i64, cell: &TaActionCell) {
+    if index == 0 {
+        let effect: TaEffect = ta_dispatch_command(g, st, ta_s("session.new"));
+        ta_action_of_effect_into(&effect, cell);
+        return;
+    };
+    if index == 1 {
+        let text: Str = match title { Some(t) => { ta_str_copy(t) }, None => { ta_s("") } };
+        (*st.scalars).rename_target = Some(ta_str_copy(id));
+        (*st.scalars).rename_text = ta_str_copy(text);
+        (*st.scalars).rename_cursor = text.len;
+        ta_open_panel(st, TaPanelKind::TaRename);
+        ta_act_set_0(cell, 0, ta_s(""));
+        return;
+    };
+    if index == 2 {
+        ta_show_toast(g, st, false, 0.0, tsc_toast_make(None, 5000, None, TscToastVariant::TscToastInfo, ta_s("Session ID copied to clipboard")));
+        ta_act_set_4(cell, 5, id);
+        return;
+    };
+    if index == 3 {
+        tsb_close_tab_by_id(&(*st.tabs), id);
+        (*st.scalars).tab_hovered = None;
+        ta_act_set_2(cell, 2, ta_cat(ta_s("session.tab.closed:"), id));
+        return;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_tab_menu_closed(g: &TaGlobals, st: &TaState, index: i64, cell: &TaActionCell) {
+    if index <= 0 { ta_act_set_0(cell, 0, ta_s("")); return; };
+    let recent: Vec<TsbClosedTab> = Vec::new();
+    let i: i64 = len((*st.tabs).closed) - 1;
+    while i >= 0 && len(recent) < 10 {
+        if tsb_find_tab_index(&(*st.tabs).tabs, (*st.tabs).closed[i].tab.session_id) < 0 {
+            recent.push((*st.tabs).closed[i]);
+        };
+        i = i - 1;
+    }
+    if index - 1 >= len(recent) { ta_act_set_0(cell, 0, ta_s("")); return; };
+    let entry: TsbClosedTab = recent[index - 1];
+    let out: TsbReopenOut = tsb_reopen_tab_by_id(&(*st.tabs).closed, &(*st.tabs).tabs, entry.tab.session_id);
+    (*st.tabs).closed = out.stack;
+    if out.has_tabs && out.has_id {
+        (*st.tabs).tabs = out.tabs;
+        tsb_activate(&(*st.tabs), out.session_id);
+        ta_act_set_2(cell, 3, out.session_id);
+        return;
+    };
+    ta_act_set_0(cell, 0, ta_s(""));
+}
+
+fn ta_pa_files_of(input: &TiState) -> Vec<PaFileChip> {
+    let out: Vec<PaFileChip> = Vec::new();
+    let i: i64 = 0;
+    while i < len(input.files) {
+        out.push(PaFileChip {
+            uri: ta_str_copy(input.files[i].uri),
+            name: ta_opt_str_copy(&input.files[i].name),
+            path: ta_opt_str_copy(&input.files[i].path),
+            label: ta_str_copy(input.files[i].label),
+            start: input.files[i].start,
+            stop: input.files[i].stop,
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_apply_paste_text(g: &TaGlobals, st: &TaState, text: Str, cell: &TaActionCell) {
+    let video: bool = ta_experiments_flag(st, ta_s("rich_media"));
+    let resolved: Option<Vec<PaAttachment>> = pa_resolve_pasted(&(*g.host).pa_host, video, text);
+    match resolved {
+        None => {
+            if video {
+                let oversized: Option<Str> = pa_oversized_video(&(*g.host).pa_host, text);
+                match oversized {
+                    Some(file) => {
+                        ta_show_toast(g, st, false, 0.0, tsc_toast_make(None, 5000, None, TscToastVariant::TscToastWarning, ta_cat(ta_basename(file), ta_s(" is over the attachment size limit, so its path was pasted as text"))));
+                    },
+                    None => {}
+                }
+            };
+            let ignored: TiAction = ti_step_with_candidates(&(*st.input), ta_candidates_for(st), TiKey::TiPaste(text));
+            ta_sync_input(st);
+            ta_act_set_0(cell, 0, ta_s(""));
+            return;
+        },
+        Some(atts) => {
+            ta_apply_attachments(st, &atts);
+            ta_sync_input(st);
+            ta_act_set_0(cell, 0, ta_s(""));
+            return;
+        }
+    }
+}
+
+fn ta_apply_attachments(st: &TaState, atts: &Vec<PaAttachment>) {
+    let i: i64 = 0;
+    while i < len(atts) {
+        match atts[i] {
+            PaAttachment::PaSvgText(content, filename) => {
+                ti_insert_pasted_chip(&(*st.input), content, ta_cat3(ta_s("[SVG: "), filename, ta_s("]")));
+            },
+            PaAttachment::PaFileData(uri, filename, path) => {
+                let files: Vec<PaFileChip> = ta_pa_files_of(&(*st.input));
+                let label_opt: Option<Str> = pa_label_for(&files, uri);
+                match label_opt {
+                    Some(label) => {
+                        ti_insert_file_chip(&(*st.input), uri, Some(filename), Some(path), label);
+                    },
+                    None => {}
+                }
+            }
+        }
+        i = i + 1;
+    }
+}
+
+fn ta_apply_clipboard(g: &TaGlobals, st: &TaState, content: PaClipboard, cell: &TaActionCell) {
+    match content {
+        PaClipboard::PaImage(mime, data) => {
+            let uri: Str = ta_cat3(ta_cat(ta_s("data:"), mime), ta_s(";base64,"), data);
+            let files: Vec<PaFileChip> = ta_pa_files_of(&(*st.input));
+            let label_opt: Option<Str> = pa_label_for(&files, uri);
+            match label_opt {
+                Some(label) => {
+                    ti_insert_file_chip(&(*st.input), uri, Some(ta_s("clipboard")), None, label);
+                    ta_sync_input(st);
+                },
+                None => {}
+            }
+            ta_act_set_0(cell, 0, ta_s(""));
+            return;
+        },
+        PaClipboard::PaText(text) => {
+            ta_apply_paste_text(g, st, text, cell);
+            return;
+        }
+    }
+}
+
+fn ta_ti_pa_mention_kind(k: TiMentionKind) -> PaMentionKind {
+    return match k {
+        TiMentionKind::TiFile => { PaMentionKind::PaMkFile },
+        TiMentionKind::TiAgent => { PaMentionKind::PaMkAgent },
+        TiMentionKind::TiSkill => { PaMentionKind::PaMkSkill },
+        TiMentionKind::TiReference => { PaMentionKind::PaMkReference }
+    };
+}
+
+fn ta_ti_pa_entry(e: &TiHistoryEntry) -> PaHistoryEntry {
+    let pasted: Vec<PaPasted> = Vec::new();
+    let i: i64 = 0;
+    while i < len(e.pasted) {
+        pasted.push(PaPasted {
+            text: ta_str_copy(e.pasted[i].text), label: ta_str_copy(e.pasted[i].label),
+            start: e.pasted[i].start, stop: e.pasted[i].stop,
+        });
+        i = i + 1;
+    }
+    let mentions: Vec<PaMention> = Vec::new();
+    i = 0;
+    while i < len(e.mentions) {
+        mentions.push(PaMention {
+            kind: ta_ti_pa_mention_kind(e.mentions[i].kind),
+            name: ta_str_copy(e.mentions[i].name),
+            start: e.mentions[i].start, stop: e.mentions[i].stop,
+            text: ta_str_copy(e.mentions[i].text),
+        });
+        i = i + 1;
+    }
+    let files: Vec<PaFileChip> = Vec::new();
+    i = 0;
+    while i < len(e.files) {
+        files.push(PaFileChip {
+            uri: ta_str_copy(e.files[i].uri),
+            name: ta_opt_str_copy(&e.files[i].name),
+            path: ta_opt_str_copy(&e.files[i].path),
+            label: ta_str_copy(e.files[i].label),
+            start: e.files[i].start, stop: e.files[i].stop,
+        });
+        i = i + 1;
+    }
+    return PaHistoryEntry {
+        text: ta_str_copy(e.text),
+        mode: match e.mode {
+            TiMode::TiNormal => { PaMode::PaNormal },
+            TiMode::TiShell => { PaMode::PaShell }
+        },
+        pasted: pasted, mentions: mentions, files: files,
+    };
+}
+
+fn ta_act_set_shell(cell: &TaActionCell, text: Str) {
+    cell.action = TaAction::TaShellCommand(text);
+}
+
+fn ta_step_input(g: &TaGlobals, st: &TaState, key: TiKey, cell: &TaActionCell) {
+    match key {
+        TiKey::TiPaste(text) => {
+            ta_apply_paste_text(g, st, text, cell);
+            return;
+        },
+        _ => {}
+    }
+    let is_enter: bool = match key { TiKey::TiEnter => { true }, _ => { false } };
+    if is_enter && ta_trim((*st.input).text).len == 0 {
+        let no_ac: bool = match (*st.input).autocomplete { None => { true }, Some(_) => { false } };
+        if no_ac {
+            let queued: Vec<TaIndexedPending> = ta_queued_for_current(st);
+            if len(queued) > 0 {
+                let first: TaIndexedPending = queued[0];
+                ta_pending_update(g, first.entry.pending_session_id, first.entry.pending_id, ta_s("steer"));
+                (*st.lists_c).queued[first.index].pending_delivery = TaDelivery::TaSteer;
+                ta_act_set_0(cell, 0, ta_s(""));
+                return;
+            };
+        };
+    };
+    let action: TiAction = ti_step_with_candidates(&(*st.input), ta_candidates_for(st), key);
+    ta_sync_input(st);
+    match action {
+        TiAction::TiContinue => { ta_act_set_0(cell, 0, ta_s("")); return; },
+        TiAction::TiExit => { ta_act_set_0(cell, 1, ta_s("")); return; },
+        TiAction::TiOpenEditor(text) => { ta_act_set_9(cell, 10, text); return; },
+        TiAction::TiRunCommand(name) => {
+            let effect: TaEffect = ta_dispatch_slash(g, st, name);
+            ta_action_of_effect_into(&effect, cell);
+            return;
+        },
+        TiAction::TiSubmit(text, mode, files) => {
+            ta_step_input_submit(g, st, text, mode, cell);
+            return;
+        }
+    }
+}
+
+fn ta_step_input_submit(g: &TaGlobals, st: &TaState, text: Str, mode: TiMode, cell: &TaActionCell) {
+    let n: i64 = len((*st.input).history);
+    if n > 0 {
+        let entries: Vec<PaHistoryEntry> = Vec::new();
+        let i: i64 = 0;
+        while i < n - 1 {
+            entries.push(ta_ti_pa_entry(&(*st.input).history[i]));
+            i = i + 1;
+        }
+        let entry: PaHistoryEntry = ta_ti_pa_entry(&(*st.input).history[n - 1]);
+        let paths: GlobalPaths = gp_current();
+        let ignored: PaEntriesResult = pa_append_history(&(*g.host).pa_host, paths.state, &entries, entry);
+    };
+    match mode {
+        TiMode::TiShell => { ta_act_set_shell(cell, text); return; },
+        TiMode::TiNormal => { ta_submit_prompt_into(g, st, text, cell); return; }
+    }
 }
 
