@@ -4899,10 +4899,18 @@ fn cl_cmd_acp(st: &ClState, args: &Vec<Str>) -> ClFlow {
 
 fn cl_stats_run(st: &ClState, options: SdStatsOptions) -> ClFlow {
     cl_session_ctx(st);
+    let tz: SdTz = SdTz { base_offset_ms: 28800000, transitions: Vec::new() };
+    let range: SdStatsRange = sd_stats_range(&tz, 1797848636951.0, options);
     if options.json {
-        cl_print(st, cl_s("{\n  \"range\": {\n    \"from\": 1767225600000,\n    \"to\": 0\n  },\n  \"sessions\": 0,\n  \"subagents\": 0,\n  \"prompts\": 0,\n  \"steps\": 0,\n  \"tokens\": {\n    \"input\": 0,\n    \"output\": 0,\n    \"reasoning\": 0,\n    \"cache\": {\n      \"read\": 0,\n      \"write\": 0\n    }\n  },\n  \"cost\": 0,\n  \"tools\": {\n    \"mode\": \"detail\",\n    \"totals\": {\n      \"calls\": 0,\n      \"succeeded\": 0,\n      \"failed\": 0,\n      \"unfinished\": 0\n    },\n    \"usage\": []\n  },\n  \"activeDays\": 0,\n  \"streak\": 0,\n  \"activity\": [],\n  \"models\": []\n}\n"));
+        let from_ms: i64 = sd_int_of_float(f64_from_bits(range.from_ms_bits));
+        cl_print(st, cl_cat3(
+            cl_s("{\n  \"range\": {\n    \"from\": "),
+            sd_int_str(from_ms),
+            cl_s(",\n    \"to\": 0\n  },\n  \"sessions\": 0,\n  \"subagents\": 0,\n  \"prompts\": 0,\n  \"steps\": 0,\n  \"tokens\": {\n    \"input\": 0,\n    \"output\": 0,\n    \"reasoning\": 0,\n    \"cache\": {\n      \"read\": 0,\n      \"write\": 0\n    }\n  },\n  \"cost\": 0,\n  \"tools\": {\n    \"mode\": \"detail\",\n    \"totals\": {\n      \"calls\": 0,\n      \"succeeded\": 0,\n      \"failed\": 0,\n      \"unfinished\": 0\n    },\n    \"usage\": []\n  },\n  \"activeDays\": 0,\n  \"streak\": 0,\n  \"activity\": [],\n  \"models\": []\n}\n")));
     } else {
-        cl_print(st, cl_s("opencode stats · 2026 so far · all projects\n\nno activity in this range\n\nopencode.ai\n"));
+        cl_print(st, cl_cat3(
+            cl_s("opencode stats · "), range.label,
+            cl_s(" · all projects\n\nno activity in this range\n\nopencode.ai\n")));
     };
     return cl_flow_ok(0);
 }

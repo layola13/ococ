@@ -48,7 +48,8 @@ let normalize_ts_gen needle s =
   Buffer.contents buf
 
 let normalize_ts s =
-  normalize_ts_gen "\"to\": " (normalize_ts_gen "\"timestamp\":" s)
+  normalize_ts_gen "\"from\": "
+    (normalize_ts_gen "\"to\": " (normalize_ts_gen "\"timestamp\":" s))
 
 let normalize_debug s =
   let needle = "opencode-debug-" in

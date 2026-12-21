@@ -34,7 +34,8 @@ fn h_norm_ts_gen(s: Str, needle: Str) -> Str {
 fn h_norm_ts(s: Str) -> Str {
     let ts_needle: Str = cl_cat3(h_char_str(34), h_s("timestamp"), cl_cat(h_char_str(34), h_s(":")));
     let to_needle: Str = cl_cat3(h_char_str(34), h_s("to"), cl_cat(h_char_str(34), h_s(": ")));
-    return h_norm_ts_gen(h_norm_ts_gen(s, ts_needle), to_needle);
+    let from_needle: Str = cl_cat3(h_char_str(34), h_s("from"), cl_cat(h_char_str(34), h_s(": ")));
+    return h_norm_ts_gen(h_norm_ts_gen(h_norm_ts_gen(s, ts_needle), to_needle), from_needle);
 }
 
 fn h_norm_debug(s: Str) -> Str {
