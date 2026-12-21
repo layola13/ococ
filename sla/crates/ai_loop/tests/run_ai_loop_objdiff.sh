@@ -7,6 +7,19 @@
 # functions ai_loop calls; SLA carries them as local
 # helpers). Closures (declarable/placeable/execute/
 # to_model_output/output_valid/until/map f) are scripted
+# P2 face19 volume convergence: al_push_* helpers
+# (Vec<T> by value -> Vec<T>) converted to &Vec<T>
+# in place at 210 call sites, harness e/m/l Vec chains
+# collapsed to single-holder pushes; dump-sa 667924
+# -> 605691 lines (24490626 -> 22145657 B,
+# -9.3%/-9.6%), fn-size over5000 0 -> 0 peak
+# al_map_adds 4989, no raise. Oracle 136 lines sha
+# ffeabc46. JS 136/136 0 diff, byte-identical to the
+# pre-change JS output (node OOM-on-exit after
+# printing on this VM, both before and after).
+# Remaining volume is JsonG value copies (~4288 SA
+# lines per wrapper copy); &JsonG/out-param or
+# canonical-text slimming is the next lever.
 # host modes mirrored on both sides; no network/clock/
 # randomness. ORACLE_ONLY=1 stops after the oracle leg;
 # SKIP_NATIVE=1 stops after oracle + dump-sa + JS. Native

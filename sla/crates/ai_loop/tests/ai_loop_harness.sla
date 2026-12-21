@@ -383,24 +383,24 @@ fn h_entries2(a: ToolEntry, b: ToolEntry) -> Vec<ToolEntry> {
     return tool_push_entry(tool_push_entry(Vec::new(), a), b);
 }
 
-fn h_strs1(a: string) -> Vec<Str> { return al_push_str(Vec::new(), h_s(a)); }
+fn h_strs1(a: string) -> Vec<Str> { let v: Vec<Str> = Vec::new(); al_push_str(&v, h_s(a)); return v; }
 
 fn h_strs2(a: string, b: string) -> Vec<Str> {
-    return al_push_str(al_push_str(Vec::new(), h_s(a)), h_s(b));
+    let v: Vec<Str> = Vec::new(); al_push_str(&v, h_s(a)); al_push_str(&v, h_s(b)); return v;
 }
 
 fn h_strs3(a: string, b: string, c: string) -> Vec<Str> {
-    return al_push_str(h_strs2(a, b), h_s(c));
+    let v: Vec<Str> = h_strs2(a, b); al_push_str(&v, h_s(c)); return v;
 }
 
-fn h_msgs1(a: AlMessage) -> Vec<AlMessage> { return al_push_msg(Vec::new(), a); }
+fn h_msgs1(a: AlMessage) -> Vec<AlMessage> { let v: Vec<AlMessage> = Vec::new(); al_push_msg(&v, a); return v; }
 
 fn h_msgs2(a: AlMessage, b: AlMessage) -> Vec<AlMessage> {
-    return al_push_msg(al_push_msg(Vec::new(), a), b);
+    let v: Vec<AlMessage> = Vec::new(); al_push_msg(&v, a); al_push_msg(&v, b); return v;
 }
 
 fn h_msgs3(a: AlMessage, b: AlMessage, c: AlMessage) -> Vec<AlMessage> {
-    return al_push_msg(h_msgs2(a, b), c);
+    let v: Vec<AlMessage> = h_msgs2(a, b); al_push_msg(&v, c); return v;
 }
 
 fn h_indices1(a: i64) -> Vec<i64> {
@@ -416,11 +416,11 @@ fn h_call_simple(id: string, name: string, input: JsonG) -> AlToolCall {
 fn h_bits_of(x: f64) -> Option<u64> { return Some(f64_to_bits(x)); }
 
 fn h_meter1(k: string, v: Option<u64>) -> Vec<AlMeterEntry> {
-    return al_push_meter(Vec::new(), AlMeterEntry { key: h_s(k), value: v });
+    let out: Vec<AlMeterEntry> = Vec::new(); al_push_meter(&out, AlMeterEntry { key: h_s(k), value: v }); return out;
 }
 
 fn h_meter2(k1: string, v1: Option<u64>, k2: string, v2: Option<u64>) -> Vec<AlMeterEntry> {
-    return al_push_meter(h_meter1(k1, v1), AlMeterEntry { key: h_s(k2), value: v2 });
+    let out: Vec<AlMeterEntry> = h_meter1(k1, v1); al_push_meter(&out, AlMeterEntry { key: h_s(k2), value: v2 }); return out;
 }
 
 fn h_usage1() -> AlUsage {
@@ -461,7 +461,7 @@ fn h_initial() -> AlRequest {
 }
 
 fn h_push_part(v: Vec<JsonG>, p: JsonG) -> Vec<JsonG> {
-    return al_push_json(v, p);
+    al_push_json(&v, p); return v;
 }
 
 fn h_push_invalid(v: Vec<AlToolInputError>, e: AlToolInputError) -> Vec<AlToolInputError> {
@@ -563,7 +563,7 @@ fn h_sc_pending_with_invalid_empty() {
 }
 
 fn h_sc_pending_with_invalid() {
-    let one: Vec<AlToolCall> = al_push_call(Vec::new(), h_call_simple("z1", "zeta", h_jobj0()));
+    let one: Vec<AlToolCall> = Vec::new(); al_push_call(&one, h_call_simple("z1", "zeta", h_jobj0()));
     let parts: Vec<JsonG> = h_push_part(Vec::new(), al_part_text(h_s("a")));
     h_out("pending.with_invalid", h_msg(al_with_invalid_calls(al_assistant(parts), one)));
 }
@@ -577,12 +577,12 @@ fn h_dispatch_results() -> Vec<AlDispatchResult> {
     let out: Vec<AlDispatchResult> = Vec::new();
     let i: i64 = 0;
     while i < 4 {
-        let ev: Vec<JsonG> = al_push_json(Vec::new(), h_jstr("ev"));
+        let ev: Vec<JsonG> = Vec::new(); al_push_json(&ev, h_jstr("ev"));
         let num: Str = h_s("0");
         if i == 1 { num = h_s("1"); };
         if i == 2 { num = h_s("2"); };
         if i == 3 { num = h_s("3"); };
-        out = al_push_dispatch(out, al_dispatch_make(h_jobj1("r", JsonG::Number(num)), ev));
+        al_push_dispatch(&out, al_dispatch_make(h_jobj1("r", JsonG::Number(num)), ev));
         i = i + 1;
     }
     return out;
@@ -616,12 +616,12 @@ fn h_sc_add_counts_left_none() { h_out("usage.add_counts_left_none", h_ometer(al
 fn h_sc_add_counts_right_none() { h_out("usage.add_counts_right_none", h_ometer(al_add_counts(Some(h_meter1("a", None)), h_none_meter()))); }
 
 fn h_sc_add_counts_merge() {
-    let l1: Vec<AlMeterEntry> = al_push_meter(Vec::new(), AlMeterEntry { key: h_s("a"), value: h_bits_of(1.0) });
-    let l2: Vec<AlMeterEntry> = al_push_meter(l1, AlMeterEntry { key: h_s("b"), value: None });
-    let left: Vec<AlMeterEntry> = al_push_meter(l2, AlMeterEntry { key: h_s("a"), value: h_bits_of(99.0) });
-    let r1: Vec<AlMeterEntry> = al_push_meter(Vec::new(), AlMeterEntry { key: h_s("b"), value: h_bits_of(2.0) });
-    let r2: Vec<AlMeterEntry> = al_push_meter(r1, AlMeterEntry { key: h_s("c"), value: None });
-    let right: Vec<AlMeterEntry> = al_push_meter(r2, AlMeterEntry { key: h_s("a"), value: None });
+    let l1: Vec<AlMeterEntry> = Vec::new(); al_push_meter(&l1, AlMeterEntry { key: h_s("a"), value: h_bits_of(1.0) });
+    al_push_meter(&l1, AlMeterEntry { key: h_s("b"), value: None });
+    let left: Vec<AlMeterEntry> = l1; al_push_meter(&left, AlMeterEntry { key: h_s("a"), value: h_bits_of(99.0) });
+    let r1: Vec<AlMeterEntry> = Vec::new(); al_push_meter(&r1, AlMeterEntry { key: h_s("b"), value: h_bits_of(2.0) });
+    let r2: Vec<AlMeterEntry> = r1; al_push_meter(&r2, AlMeterEntry { key: h_s("c"), value: None });
+    let right: Vec<AlMeterEntry> = r2; al_push_meter(&right, AlMeterEntry { key: h_s("a"), value: None });
     h_out("usage.add_counts_merge", h_ometer(al_add_counts(Some(left), Some(right))));
 }
 
@@ -685,10 +685,10 @@ fn h_collect_dump(r: AlCollectResult) -> Str {
     };
 }
 
-fn h_ev1(a: AlEvent) -> Vec<AlEvent> { return al_push_event(Vec::new(), a); }
-fn h_ev2(a: AlEvent, b: AlEvent) -> Vec<AlEvent> { return al_push_event(h_ev1(a), b); }
-fn h_ev3(a: AlEvent, b: AlEvent, c: AlEvent) -> Vec<AlEvent> { return al_push_event(h_ev2(a, b), c); }
-fn h_ev4(a: AlEvent, b: AlEvent, c: AlEvent, d: AlEvent) -> Vec<AlEvent> { return al_push_event(h_ev3(a, b, c), d); }
+fn h_ev1(a: AlEvent) -> Vec<AlEvent> { let v: Vec<AlEvent> = Vec::new(); al_push_event(&v, a); return v; }
+fn h_ev2(a: AlEvent, b: AlEvent) -> Vec<AlEvent> { let v: Vec<AlEvent> = h_ev1(a); al_push_event(&v, b); return v; }
+fn h_ev3(a: AlEvent, b: AlEvent, c: AlEvent) -> Vec<AlEvent> { let v: Vec<AlEvent> = h_ev2(a, b); al_push_event(&v, c); return v; }
+fn h_ev4(a: AlEvent, b: AlEvent, c: AlEvent, d: AlEvent) -> Vec<AlEvent> { let v: Vec<AlEvent> = h_ev3(a, b, c); al_push_event(&v, d); return v; }
 
 fn h_sc_collect_empty() { h_out("collect.empty", h_collect_dump(al_collect(Vec::new()))); }
 fn h_sc_collect_finish_only() { h_out("collect.finish_only", h_collect_dump(al_collect(h_ev1(al_event_finish(h_s("stop"), Some(h_usage1())))))); }
@@ -700,32 +700,32 @@ fn h_sc_collect_text_finish() {
 
 fn h_sc_collect_two_steps() {
     let e1: Vec<AlEvent> = h_ev3(al_event_step_start(), al_event_text(h_s("first")), al_event_call(h_call_simple("c1", "alpha", h_jobj1("x", h_jnum("1")))));
-    let e2: Vec<AlEvent> = al_push_event(e1, al_event_step_finish(h_s("tool-calls"), Some(h_usage1())));
-    let e3: Vec<AlEvent> = al_push_event(e2, al_result_event_make(h_s("c1"), h_s("alpha"), None, h_jobj2("type", h_jstr("json"), "value", h_jnum("42")), None));
-    let e4: Vec<AlEvent> = al_push_event(e3, al_event_step_start());
-    let e5: Vec<AlEvent> = al_push_event(e4, al_event_text(h_s("second")));
-    let e6: Vec<AlEvent> = al_push_event(e5, al_event_step_finish(h_s("stop"), Some(h_usage2())));
-    let e7: Vec<AlEvent> = al_push_event(e6, al_event_finish(h_s("stop"), Some(h_usage2())));
-    h_out("collect.two_steps", h_collect_dump(al_collect(e7)));
+    al_push_event(&e1, al_event_step_finish(h_s("tool-calls"), Some(h_usage1())));
+    al_push_event(&e1, al_result_event_make(h_s("c1"), h_s("alpha"), None, h_jobj2("type", h_jstr("json"), "value", h_jnum("42")), None));
+    al_push_event(&e1, al_event_step_start());
+    al_push_event(&e1, al_event_text(h_s("second")));
+    al_push_event(&e1, al_event_step_finish(h_s("stop"), Some(h_usage2())));
+    al_push_event(&e1, al_event_finish(h_s("stop"), Some(h_usage2())));
+    h_out("collect.two_steps", h_collect_dump(al_collect(e1)));
 }
 
 fn h_sc_collect_invalid_match() {
     let e1: Vec<AlEvent> = h_ev3(al_event_step_start(), al_event_text(h_s("try")), al_event_input_error(AlToolInputError { id: h_s("bad1"), name: h_s("alpha"), namespace: None, raw: h_s("{x") }));
-    let e2: Vec<AlEvent> = al_push_event(e1, al_event_step_finish(h_s("tool-calls"), h_none_usage()));
-    let e3: Vec<AlEvent> = al_push_event(e2, al_result_event_make(h_s("bad1"), h_s("alpha"), None, h_jobj2("type", h_jstr("error"), "value", h_jstr("bad")), Some(h_jstr("nat"))));
-    let e4: Vec<AlEvent> = al_push_event(e3, al_result_event_make(h_s("other"), h_s("beta"), Some(h_s("ns")), h_jstr("r"), None));
-    let e5: Vec<AlEvent> = al_push_event(e4, al_event_step_start());
-    let e6: Vec<AlEvent> = al_push_event(e5, al_event_text(h_s("done")));
-    let e7: Vec<AlEvent> = al_push_event(e6, al_event_finish(h_s("stop"), h_none_usage()));
-    h_out("collect.invalid_match", h_collect_dump(al_collect(e7)));
+    al_push_event(&e1, al_event_step_finish(h_s("tool-calls"), h_none_usage()));
+    al_push_event(&e1, al_result_event_make(h_s("bad1"), h_s("alpha"), None, h_jobj2("type", h_jstr("error"), "value", h_jstr("bad")), Some(h_jstr("nat"))));
+    al_push_event(&e1, al_result_event_make(h_s("other"), h_s("beta"), Some(h_s("ns")), h_jstr("r"), None));
+    al_push_event(&e1, al_event_step_start());
+    al_push_event(&e1, al_event_text(h_s("done")));
+    al_push_event(&e1, al_event_finish(h_s("stop"), h_none_usage()));
+    h_out("collect.invalid_match", h_collect_dump(al_collect(e1)));
 }
 
 fn h_sc_collect_result_not_between() {
     let e1: Vec<AlEvent> = h_ev2(al_event_step_start(), al_result_event_make(h_s("c9"), h_s("alpha"), None, h_jstr("ignored"), None));
-    let e2: Vec<AlEvent> = al_push_event(e1, al_event_other());
-    let e3: Vec<AlEvent> = al_push_event(e2, al_event_text(h_s("kept")));
-    let e4: Vec<AlEvent> = al_push_event(e3, al_event_finish(h_s("length"), h_none_usage()));
-    h_out("collect.result_not_between", h_collect_dump(al_collect(e4)));
+    al_push_event(&e1, al_event_other());
+    al_push_event(&e1, al_event_text(h_s("kept")));
+    al_push_event(&e1, al_event_finish(h_s("length"), h_none_usage()));
+    h_out("collect.result_not_between", h_collect_dump(al_collect(e1)));
 }
 
 fn h_sc_collect_no_finish() {
@@ -740,10 +740,10 @@ fn h_sc_collect_finish_between() {
 
 fn h_sc_collect_other_and_order() {
     let e1: Vec<AlEvent> = h_ev3(al_event_other(), al_event_text(h_s("1")), al_event_call(h_call_simple("c1", "alpha", JsonG::Null)));
-    let e2: Vec<AlEvent> = al_push_event(e1, al_event_text(h_s("2")));
-    let e3: Vec<AlEvent> = al_push_event(e2, al_event_input_error(AlToolInputError { id: h_s("b"), name: h_s("beta"), namespace: Some(h_s("ns")), raw: h_s("?") }));
-    let e4: Vec<AlEvent> = al_push_event(e3, al_event_finish(h_s("stop"), h_none_usage()));
-    h_out("collect.other_and_order", h_collect_dump(al_collect(e4)));
+    al_push_event(&e1, al_event_text(h_s("2")));
+    al_push_event(&e1, al_event_input_error(AlToolInputError { id: h_s("b"), name: h_s("beta"), namespace: Some(h_s("ns")), raw: h_s("?") }));
+    al_push_event(&e1, al_event_finish(h_s("stop"), h_none_usage()));
+    h_out("collect.other_and_order", h_collect_dump(al_collect(e1)));
 }
 
 // ---- scenarios: plan ----
@@ -775,10 +775,10 @@ fn h_sc_plan_remove_readd() { h_out("plan.remove_and_readd", h_req(al_plan(h_bas
 fn h_sc_plan_cut_middle() {
     let m1: Vec<AlMessage> = h_msgs2(al_user(h_s("hi")), al_tools_message(h_entries1(h_def("gamma")), Vec::new()));
     let ok_parts: Vec<JsonG> = h_push_part(Vec::new(), al_part_text(h_s("ok")));
-    let m2: Vec<AlMessage> = al_push_msg(m1, al_assistant(ok_parts));
-    let m3: Vec<AlMessage> = al_push_msg(m2, al_tools_message(Vec::new(), h_strs1("beta")));
-    let m4: Vec<AlMessage> = al_push_msg(m3, al_user(h_s("next")));
-    h_out("plan.cut_middle", h_req(al_plan(h_base(m4), h_strs1("remove"))));
+    al_push_msg(&m1, al_assistant(ok_parts));
+    al_push_msg(&m1, al_tools_message(Vec::new(), h_strs1("beta")));
+    al_push_msg(&m1, al_user(h_s("next")));
+    h_out("plan.cut_middle", h_req(al_plan(h_base(m1), h_strs1("remove"))));
 }
 
 fn h_sc_plan_all_native() { h_out("plan.all_native", h_req(al_plan(h_base(h_msgs3(al_user(h_s("hi")), al_tools_message(h_entries1(h_def("gamma")), Vec::new()), al_tools_message(Vec::new(), h_strs1("alpha")))), h_strs2("add", "remove")))); }
@@ -962,8 +962,8 @@ fn h_content_value() -> JsonG {
     file_fields.push(JsonGField { key: h_s("type"), value: h_jstr("file") });
     file_fields.push(JsonGField { key: h_s("uri"), value: h_jstr("file:///x") });
     file_fields.push(JsonGField { key: h_s("mime"), value: h_jstr("text/plain") });
-    let items: Vec<JsonG> = al_push_json(Vec::new(), h_jobj2("type", h_jstr("text"), "text", h_jstr("hi")));
-    let items2: Vec<JsonG> = al_push_json(items, JsonG::Obj(file_fields));
+    let items: Vec<JsonG> = Vec::new(); al_push_json(&items, h_jobj2("type", h_jstr("text"), "text", h_jstr("hi")));
+    let items2: Vec<JsonG> = items; al_push_json(&items2, JsonG::Obj(file_fields));
     return h_jobj2("type", h_jstr("content"), "value", JsonG::Arr(items2));
 }
 
@@ -973,7 +973,7 @@ fn h_sc_loop_proj_content() {
 }
 
 fn h_sc_loop_proj_content_invalid() {
-    let items: Vec<JsonG> = al_push_json(Vec::new(), h_jobj1("type", h_jstr("text")));
+    let items: Vec<JsonG> = Vec::new(); al_push_json(&items, h_jobj1("type", h_jstr("text")));
     let tool: AlLoopTool = al_loop_tool(h_s("alpha"), None, 0, JsonG::Null, h_s(""), 1, h_jobj2("type", h_jstr("content"), "value", JsonG::Arr(items)), 0);
     h_out("loop.proj_content_invalid", h_outcome_dump(al_run_loop(h_initial(), h_tools1(tool), h_two_steps_call(), 0, 0, h_s(""))));
 }
@@ -1038,12 +1038,12 @@ fn h_sc_trv_json() { h_trv("trv.json", h_jobj2("type", h_jstr("json"), "value", 
 fn h_sc_trv_text_no_value() { h_trv("trv.text_no_value", h_jobj1("type", h_jstr("text"))); }
 
 fn h_sc_trv_content_ok() {
-    let items: Vec<JsonG> = al_push_json(Vec::new(), h_jobj2("type", h_jstr("text"), "text", h_jstr("x")));
+    let items: Vec<JsonG> = Vec::new(); al_push_json(&items, h_jobj2("type", h_jstr("text"), "text", h_jstr("x")));
     h_trv("trv.content_ok", h_jobj2("type", h_jstr("content"), "value", JsonG::Arr(items)));
 }
 
 fn h_sc_trv_content_bad() {
-    let items: Vec<JsonG> = al_push_json(Vec::new(), h_jstr("x"));
+    let items: Vec<JsonG> = Vec::new(); al_push_json(&items, h_jstr("x"));
     h_trv("trv.content_bad", h_jobj2("type", h_jstr("content"), "value", JsonG::Arr(items)));
 }
 

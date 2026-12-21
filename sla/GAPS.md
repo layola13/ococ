@@ -6069,3 +6069,31 @@ SqSessionRes/SqSessionOptRes returns and matches,
 convergence is wanted. Native leg not run locally
 (no bear SA build); pending xiaomao's serial rerun.
 WIP, not PASS.
+
+## P2-ai_loop-1. ai_loop volume convergence (P2 face19)
+
+Largest unconverged crate in the face18 re-ranking
+(667924 dump-sa lines at 2d526bc; acp is Kit's,
+models_catalog/provider_openai/catalog_fetch/
+sqlite_store/free_models/pty already converged).
+The al_push_* helpers took Vec<T> by value and
+returned Vec<T>, copying the whole vector (of JsonG
+wrappers) at every one of 210 call sites; converted
+to &Vec<T> in place, and harness e/m/l Vec chains
+(let e2 = e1; push...) collapsed to single-holder
+pushes. Volume A/B (whole unit dump-sa, paired
+baseline 2d526bc): before 667924 lines / 24490626 B,
+after 605691 lines / 22145657 B (-9.3% lines, -9.6%
+bytes); imported tool_*/json* volume untouched.
+Fn-size over-5000 0 -> 0, peak al_map_adds 4989, no
+raise. Oracle 136 lines sha ffeabc46 unchanged. JS
+136/136 0 diff, byte-identical to the pre-change JS
+output (node OOM-on-exit after printing on this VM,
+both before and after; runner tolerates). Remaining
+volume is JsonG value copies (~4288 SA lines per
+AlMessage/AlEvent wrapper copy program, 493 JsonG
+mentions in src); &JsonG params/out-params or
+canonical-text slimming of the wrappers is the next
+lever if deeper convergence is wanted. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.
