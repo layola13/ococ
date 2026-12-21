@@ -57,9 +57,9 @@ let record f =
   Breaklimit_common.write_state (f state)
 
 (* Re-probe every node from the tui process (Clash API on the recorded
-   api_port), drop dead ones, re-measure the fastest few, sort by
-   speed order (latency, fastest first) and persist. This is the
-   "测速" button behind the status window and the tail of every
+   api_port), mark dead ones alive = false (never dropped), re-measure
+   the fastest few, sort usable-by-latency first and persist. This is
+   the "测速" button behind the status window and the tail of every
    restart. *)
 let reprobe () =
   let open Breaklimit_common in
@@ -67,25 +67,34 @@ let reprobe () =
   if state.nodes = [] then state
   else
     let timeout_ms = 5000 in
+    (* Every node stays in the table: a failed probe marks it
+       alive = false instead of dropping it (the table is never
+       cleared). *)
     let probed =
-      List.filter_map
+      List.map
         (fun (n : node) ->
           match
             clash_delay_once ~api_port:state.api_port ~timeout_ms n.tag
           with
-          | Some ms -> Some { n with ms }
-          | None -> None)
+          | Some ms -> { n with ms; alive = true }
+          | None -> { n with alive = false })
         state.nodes
     in
+    (* Usable nodes first, fastest first; dead ones trail by name. *)
     let sorted =
       List.stable_sort
-        (fun (a : node) b -> compare a.ms b.ms)
+        (fun (a : node) b ->
+          match (a.alive, b.alive) with
+          | true, true -> compare a.ms b.ms
+          | true, false -> -1
+          | false, true -> 1
+          | false, false -> compare a.tag b.tag)
         probed
     in
     let sorted =
       List.mapi
         (fun i (n : node) ->
-          if i < 5 then
+          if i < 5 && n.alive then
             {
               n with
               speed =
@@ -147,6 +156,67 @@ let saved_ports () =
           in
           (port, api_port))
 
+(* Node identity table from the saved sing-box config, so a restart
+   after /breaklimit-kill (which clears the state table) can still
+   re-probe: tags are node-<n> and identical to the ones the server
+   assigns, and each outbound carries its address/type/port. *)
+let nodes_from_config () =
+  let path = Filename.concat (Breaklimit_common.state_dir ()) "sing-box.json" in
+  match Breaklimit_common.read_file path with
+  | None -> []
+  | Some text -> (
+      match Json.parse text with
+      | Error _ -> []
+      | Ok json -> (
+          match Json.find "outbounds" json with
+          | Some (Json.Array outbounds) ->
+              List.filter_map
+                (function
+                  | Json.Object fields ->
+                      let get name =
+                        match List.assoc_opt name fields with
+                        | Some (Json.String s) -> s
+                        | _ -> ""
+                      in
+                      let tag = get "tag" in
+                      let kind = get "type" in
+                      if
+                        tag = "" || kind = ""
+                        || List.mem kind
+                             [ "selector"; "urltest"; "direct"; "block"; "dns" ]
+                      then None
+                      else
+                        let port =
+                          match List.assoc_opt "server_port" fields with
+                          | Some (Json.Number n) ->
+                              Option.value (int_of_string_opt n) ~default:0
+                          | _ -> 0
+                        in
+                        let transport =
+                          match List.assoc_opt "transport" fields with
+                          | Some t -> (
+                              match Json.find "type" t with
+                              | Some (Json.String s) -> s
+                              | _ -> "tcp")
+                          | None -> "tcp"
+                        in
+                        Some
+                          {
+                            Breaklimit_common.tag;
+                            name = (get "server" ^ ":" ^ string_of_int port);
+                            host = get "server";
+                            kind;
+                            port;
+                            transport;
+                            group = "本机";
+                            ms = 0;
+                            speed = 0;
+                            alive = true;
+                          }
+                  | _ -> None)
+                outbounds
+          | _ -> []))
+
 (* Restart sing-box from the saved config, re-probe the node table and
    re-sort it. This is what /breaklimit-start does once the binary is
    present, so a /breaklimit-kill followed by /breaklimit-start is a
@@ -164,10 +234,17 @@ let restart_and_reprobe () =
           if
             Breaklimit_common.start_sing_box_process bin config_path port
               api_port
-          then
+          then begin
+            (* Rebuild the identity table when the state file lost it
+               (kill cleared it): the config knows every node. *)
+            let state = Breaklimit_common.read_state () in
+            if state.Breaklimit_common.nodes = [] then
+              Breaklimit_common.write_state
+                { state with Breaklimit_common.nodes = nodes_from_config () };
             let state = reprobe () in
             Printf.sprintf "sing-box 已重启 (:%d/api :%d)，%d 个节点" port
               api_port (List.length state.Breaklimit_common.nodes)
+          end
           else "sing-box 启动失败（见 sing-box.log）")
       | _ -> "没有已保存的 sing-box 配置")
 
@@ -213,8 +290,6 @@ let cmd_kill =
     run =
       (fun _ ->
         let killed = Breaklimit_common.kill_sing_box () in
-        record (fun s ->
-            { s with nodes = []; current = ""; current_ms = 0; exhausted = [] });
         Ok
           [
             Printf.sprintf "breaklimit: 已杀掉 %d 个 sing-box 进程" killed;
@@ -313,7 +388,9 @@ let status_table (state : Breaklimit_common.state) =
             (if n.transport = "" || n.transport = "tcp" then n.kind
              else n.kind ^ "/" ^ n.transport);
             endpoint n;
-            (if n.ms > 0 then Printf.sprintf "%dms" n.ms else "未测速");
+            (if not n.alive then "不可用"
+             else if n.ms > 0 then Printf.sprintf "%dms" n.ms
+             else "未测速");
             pretty_speed n.speed;
             status;
           ])
@@ -347,60 +424,6 @@ let status_table (state : Breaklimit_common.state) =
          rule;
        ]
       @ List.map line rows)
-
-(* Re-probe every node from the tui process (Clash API on the recorded
-   api_port), drop dead ones, re-measure the fastest few, sort by
-   speed order (latency, fastest first) and persist. This is the
-   "测速" button behind the status window. *)
-let reprobe () =
-  let open Breaklimit_common in
-  let state = read_state () in
-  if state.nodes = [] then state
-  else
-    let timeout_ms = 5000 in
-    let probed =
-      List.filter_map
-        (fun (n : node) ->
-          match
-            clash_delay_once ~api_port:state.api_port ~timeout_ms n.tag
-          with
-          | Some ms -> Some { n with ms }
-          | None -> None)
-        state.nodes
-    in
-    let sorted =
-      List.stable_sort
-        (fun (a : node) b -> compare a.ms b.ms)
-        probed
-    in
-    let sorted =
-      List.mapi
-        (fun i (n : node) ->
-          if i < 5 then
-            {
-              n with
-              speed =
-                measure_speed ~port:state.port
-                  ~url:
-                    "https://speed.cloudflare.com/__down?bytes=1000000"
-                  ~timeout_s:3. n.tag state.api_port;
-            }
-          else n)
-        sorted
-    in
-    let current =
-      if List.exists (fun (n : node) -> n.tag = state.current) sorted then
-        state.current
-      else match sorted with n :: _ -> n.tag | [] -> ""
-    in
-    let current_ms =
-      match List.find_opt (fun (n : node) -> n.tag = current) sorted with
-      | Some n -> n.ms
-      | None -> 0
-    in
-    let updated = { state with nodes = sorted; current; current_ms } in
-    write_state updated;
-    updated
 
 let cmd_status =
   {
@@ -439,10 +462,13 @@ let cmd_restart =
     run =
       (fun _ ->
         let killed = Breaklimit_common.kill_sing_box () in
+        (* Keep the node identity table (tags do not change across a
+           restart) and let the re-probe refresh latency/speed; only
+           the runtime marks are reset. Clearing nodes here would
+           make reprobe return early on an empty table. *)
         record (fun s ->
             { s with
               enabled = true;
-              nodes = [];
               current = "";
               current_ms = 0;
               exhausted = [];
@@ -459,12 +485,21 @@ let cmd_probe =
     (default_tui_command ~key:"breaklimit.probe") with
     id = Some "breaklimit.probe";
     title = Some "Breaklimit probe";
-    description = Some "Clear node table so the next turn re-probes";
+    description = Some "Re-measure every node (never clears the table)";
     slash_name = Some "breaklimit-probe";
     run =
       (fun _ ->
-        record (fun s -> { s with nodes = []; current = ""; current_ms = 0 });
-        Ok [ "breaklimit: 已重置节点表，下一轮重新测速" ]);
+        let state = Breaklimit_common.read_state () in
+        if state.Breaklimit_common.nodes = [] then
+          Ok [ "breaklimit: 节点表为空，先 /breaklimit-restart 拉取节点" ]
+        else begin
+          let updated = reprobe () in
+          Ok
+            [
+              Printf.sprintf "breaklimit: 已重新测速，%d 个节点"
+                (List.length updated.Breaklimit_common.nodes);
+            ]
+        end);
   }
 
 let () =

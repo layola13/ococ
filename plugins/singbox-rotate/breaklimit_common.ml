@@ -44,10 +44,11 @@ type node = {
   group : string; (* subscription group, e.g. 订阅分组1 *)
   ms : int; (* latency *)
   speed : int; (* bytes per second, 0 = not measured *)
+  alive : bool; (* last probe answered; dead nodes stay listed *)
 }
 
 let empty_node ~tag =
-  { tag; name = tag; host = ""; kind = ""; port = 0; transport = ""; group = ""; ms = 0; speed = 0 }
+  { tag; name = tag; host = ""; kind = ""; port = 0; transport = ""; group = ""; ms = 0; speed = 0; alive = true }
 
 let pretty_speed bps =
   if bps <= 0 then "-"
@@ -59,16 +60,20 @@ let endpoint (n : node) =
   else Printf.sprintf "%s:%d" n.host n.port
 
 let node_line ~current i (n : node) =
-  let mark = if n.tag = current then "▶" else " " in
+  let mark =
+    if n.tag = current then "▶" else if not n.alive then "✕" else " "
+  in
   let kind =
     if n.kind = "" then ""
     else if n.transport = "" || n.transport = "tcp" then n.kind
     else n.kind ^ "/" ^ n.transport
   in
-  Printf.sprintf "  #%d %s %s [%s] %s %s %dms %s" (i + 1) mark
+  Printf.sprintf "  #%d %s %s [%s] %s %s %s %s" (i + 1) mark
     (if n.name = "" then n.tag else n.name)
     (if n.group = "" then "-" else n.group)
-    kind (endpoint n) n.ms (pretty_speed n.speed)
+    kind (endpoint n)
+    (if n.alive then Printf.sprintf "%dms" n.ms else "不可用")
+    (pretty_speed n.speed)
 
 
 type state = {
@@ -141,6 +146,10 @@ let read_state () =
                               group = s "group";
                               ms = n "ms";
                               speed = n "speed";
+                              alive =
+                                (match List.assoc_opt "alive" fields with
+                                 | Some (Json.Bool b) -> b
+                                 | _ -> true);
                             }
                     | _ -> None)
                   items
@@ -192,6 +201,7 @@ let write_state (state : state) =
                ("group", Json.String n.group);
                ("ms", Json.Number (string_of_int n.ms));
                ("speed", Json.Number (string_of_int n.speed));
+               ("alive", Json.Bool n.alive);
              ])
          state.nodes)
   in

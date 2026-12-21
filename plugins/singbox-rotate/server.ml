@@ -1050,23 +1050,32 @@ let measure_speed = Breaklimit_common.measure_speed
 let probe_and_sort_nodes cfg (meta : Breaklimit_common.node list) :
     Breaklimit_common.node list =
   let timeout_ms = int_of_float (cfg.speed_timeout_s *. 1000.) in
+  (* Every node stays in the table: a failed probe marks it
+     alive = false instead of dropping it (the table is never
+     cleared). *)
   let results =
-    List.filter_map
+    List.map
       (fun (node : Breaklimit_common.node) ->
         match
           probe_latency ~api_port:cfg.api_port ~tries:cfg.speed_tries
             ~timeout_ms node.tag
         with
-        | Some ms -> Some { node with ms }
+        | Some ms -> { node with ms; alive = true }
         | None ->
-            log_line "probe %s (%s): dead (no response in %d tries), removed"
+            log_line "probe %s (%s): dead (no response in %d tries)"
               node.name node.tag cfg.speed_tries;
-            None)
+            { node with alive = false })
       meta
   in
+  (* Usable nodes first, fastest first; dead ones trail by name. *)
   let sorted =
     List.stable_sort
-      (fun (a : Breaklimit_common.node) b -> compare a.ms b.ms)
+      (fun (a : Breaklimit_common.node) b ->
+        match (a.alive, b.alive) with
+        | true, true -> compare a.ms b.ms
+        | true, false -> -1
+        | false, true -> 1
+        | false, false -> compare a.tag b.tag)
       results
   in
   (* Throughput only where it informs the order the user sees:
@@ -1105,6 +1114,8 @@ type runtime = {
   (* Full probe table (tag, latency ms), fastest first; dead
      nodes are absent. Tags are stable within a run. *)
   mutable speed_ms : (string * int) list;
+  (* Tags whose last probe answered; the switch chain skips the rest. *)
+  mutable alive_tags : string list;
   mutable idx : int;
   mutable last_rotate : float;
   mutable pool_active : bool;
@@ -1120,6 +1131,7 @@ let state =
     cfg = None;
     tags = [];
     speed_ms = [];
+    alive_tags = [];
     idx = 0;
     last_rotate = 0.0;
     pool_active = false;
@@ -1252,6 +1264,7 @@ let node_meta_of_outbound ~tag ~name ~group (outbound : Json.t) =
     group;
     ms = 0;
     speed = 0;
+    alive = true;
   }
 
 let collect_outbounds (cfg : cfg) =
@@ -1523,15 +1536,20 @@ let proxy_resolve_hook _event =
                    List.map
                      (fun (n : Breaklimit_common.node) -> (n.tag, n.ms))
                      probed;
-                 match probed with
-                 | [] ->
-                     (* Nothing usable: stay inactive. The host
-                        keeps the pre-plugin proxy environment
-                        untouched (direct), as a no-op would. *)
+                 state.alive_tags <-
+                   List.filter_map
+                     (fun (n : Breaklimit_common.node) ->
+                       if n.alive then Some n.tag else None)
+                     probed;
+                 match List.find_opt (fun (n : Breaklimit_common.node) -> n.alive) probed with
+                 | None ->
+                     (* Nothing usable right now: stay inactive
+                        and keep the previous node table (the
+                        table is never cleared). *)
                      state.tags <- [];
                      state.pool_active <- false;
                      Ok (Json.Object [])
-                 | (fastest : Breaklimit_common.node) :: _ ->
+                 | Some fastest ->
                      let _ = clash_put_pool cfg.api_port fastest.tag in
                      state.tags <- List.map (fun (n : Breaklimit_common.node) -> n.tag) probed;
                      state.idx <- 0;
@@ -1656,11 +1674,12 @@ let retry_hook event =
           (* Walk the speed-ordered list from the current
              position for the next node this turn has not spent. *)
           let n = List.length state.tags in
+          let alive tag = List.mem tag state.alive_tags in
           let rec next_from pos steps =
             if steps >= n then None
             else
               let cand = List.nth state.tags ((pos + steps) mod n) in
-              if List.mem cand state.exhausted then
+              if List.mem cand state.exhausted || not (alive cand) then
                 next_from pos (steps + 1)
               else Some ((pos + steps) mod n, cand)
           in
