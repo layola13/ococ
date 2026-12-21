@@ -85,17 +85,17 @@ fn h_normalize_ports(s: Str) -> Str {
     return out;
 }
 
-// JsonG canon with dpopKey coordinate normalization,
+// OeJ canon with dpopKey coordinate normalization,
 // mirroring oracle canon/canon_dpop_key.
-fn h_canon(j: JsonG) -> Str {
+fn h_canon(j: OeJ) -> Str {
     return match j {
-        JsonG::Null => { h_s("null") },
-        JsonG::Bool(b) => { h_bool(b) },
-        JsonG::Number(n) => { h_cat(h_s("num:"), n) },
-        JsonG::Text(s) => {
+        OeJ::Null => { h_s("null") },
+        OeJ::Bool(b) => { h_bool(b) },
+        OeJ::Num(n) => { h_cat(h_s("num:"), n) },
+        OeJ::Text(s) => {
             h_cat3(h_s("str:"), h_q(s), h_s(""))
         },
-        JsonG::Arr(items) => {
+        OeJ::Arr(items) => {
             let out: Str = h_s("[");
             let i: i64 = 0;
             while i < len(items) {
@@ -105,55 +105,55 @@ fn h_canon(j: JsonG) -> Str {
             }
             h_cat(out, h_s("]"))
         },
-        JsonG::Obj(fields) => {
+        OeJ::Obj(fields) => {
             let out: Str = h_s("{");
             let i: i64 = 0;
-            while i < len(fields) {
+            while i + 1 < len(fields) {
                 if i > 0 { out = h_cat(out, h_s(",")); };
-                out = h_cat(out, jsong_esc(fields[i].key));
+                out = h_cat(out, jsong_esc(oe_text(fields[i])));
                 out = h_cat(out, h_s(":"));
-                if str_equal(fields[i].key, h_s("dpopKey")) {
-                    out = h_cat(out, h_canon_dpop_key(fields[i].value));
+                if str_equal(oe_text(fields[i]), h_s("dpopKey")) {
+                    out = h_cat(out, h_canon_dpop_key(fields[i + 1]));
                 } else {
-                    out = h_cat(out, h_canon(fields[i].value));
+                    out = h_cat(out, h_canon(fields[i + 1]));
                 };
-                i = i + 1;
+                i = i + 2;
             }
             h_cat(out, h_s("}"))
         }
     };
 }
 
-fn h_canon_dpop_key(j: JsonG) -> Str {
+fn h_canon_dpop_key(j: OeJ) -> Str {
     return match j {
-        JsonG::Obj(fields) => {
+        OeJ::Obj(fields) => {
             let out: Str = h_s("{");
             let i: i64 = 0;
-            while i < len(fields) {
+            while i + 1 < len(fields) {
                 if i > 0 { out = h_cat(out, h_s(",")); };
-                out = h_cat(out, jsong_esc(fields[i].key));
+                out = h_cat(out, jsong_esc(oe_text(fields[i])));
                 out = h_cat(out, h_s(":"));
                 let is_coord: bool =
-                    str_equal(fields[i].key, h_s("x"))
-                    || str_equal(fields[i].key, h_s("y"))
-                    || str_equal(fields[i].key, h_s("d"));
+                    str_equal(oe_text(fields[i]), h_s("x"))
+                    || str_equal(oe_text(fields[i]), h_s("y"))
+                    || str_equal(oe_text(fields[i]), h_s("d"));
                 if is_coord {
-                    let v: JsonG = fields[i].value;
+                    let v: OeJ = fields[i + 1];
                     match v {
-                        JsonG::Text(s) => {
+                        OeJ::Text(s) => {
                             out = h_cat(out, h_cat3(h_s("str:"),
                                 h_q(h_cat(h_s("len:"),
                                     oe_i64_str(s.len as i64))),
                                 h_s("")));
                         },
                         _ => {
-                            out = h_cat(out, h_canon(fields[i].value));
+                            out = h_cat(out, h_canon(fields[i + 1]));
                         }
                     };
                 } else {
-                    out = h_cat(out, h_canon(fields[i].value));
+                    out = h_cat(out, h_canon(fields[i + 1]));
                 };
-                i = i + 1;
+                i = i + 2;
             }
             h_cat(out, h_s("}"))
         },
@@ -162,12 +162,12 @@ fn h_canon_dpop_key(j: JsonG) -> Str {
 }
 
 fn h_canon_t(j: &JsonT) -> Str {
-    return h_canon(oe_jsont_to_g(j));
+    return h_canon(oe_jsont_to_j(j));
 }
 
 fn h_cred_str(c: &OeCred) -> Str {
     let kind: i64 = oe_cred_kind(c);
-    let metadata: JsonG = oe_get(&c.json, "metadata");
+    let metadata: OeJ = oe_fields_get(&c.fields, "metadata");
     let meta_str: Str = h_s("~");
     if !oe_is_null(&metadata) { meta_str = h_canon(metadata); };
     if kind == 0 {
@@ -224,7 +224,7 @@ fn h_normalize_dpop(proof: Str) -> Str {
                     let i: i64 = 0;
                     while i < len(fs) {
                         if str_equal(fs[i].key, h_s("jwk")) {
-                            fields.push(oe_jfield("jwk",
+                            fields = oe_push_jfield(fields,oe_jfield("jwk",
                                 oe_jstr(h_s("jwk"))));
                             match fs[i].value {
                                 JsonT::JObject(jwk) => {
@@ -260,7 +260,7 @@ fn h_normalize_dpop(proof: Str) -> Str {
                                 _ => {}
                             };
                         } else {
-                            fields.push(JsonTField {
+                            fields = oe_push_jfield(fields,JsonTField {
                                 key: fs[i].key,
                                 value: json_t_clone(&fs[i].value),
                             });
@@ -309,6 +309,12 @@ fn h_headers_str(headers: &Vec<OePair>) -> Str {
 
 // --- host / scenario builders ---
 
+fn h_poll_blank() -> OePollRes {
+    let host: OeHost = h_host();
+    let auth: OeAuth = oe_auth_blank();
+    return oe_poll_none(&host, &auth);
+}
+
 fn h_host() -> OeHost {
     let host: OeHost = oe_host_new(h_s("opencode-test/1.0"));
     return oe_host_set_now(host, 1000000);
@@ -321,7 +327,7 @@ fn h_no_headers() -> Vec<OePair> {
 
 fn h_headers1(k: string, v: string) -> Vec<OePair> {
     let headers: Vec<OePair> = Vec::new();
-    headers.push(oe_pair(k, h_s(v)));
+    headers = oe_push_pair(headers,oe_pair(k, h_s(v)));
     return headers;
 }
 
@@ -355,15 +361,15 @@ fn h_range_bytes(start: i64, count: i64) -> Str {
 
 fn h_answer1(k: string, v: string) -> Option<Vec<JsonTField>> {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(oe_jfield(k, oe_jstr(h_s(v))));
+    fields = oe_push_jfield(fields,oe_jfield(k, oe_jstr(h_s(v))));
     return Some(fields);
 }
 
 fn h_answer2(k1: string, v1: string, k2: string,
         v2: string) -> Option<Vec<JsonTField>> {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(oe_jfield(k1, oe_jstr(h_s(v1))));
-    fields.push(oe_jfield(k2, oe_jstr(h_s(v2))));
+    fields = oe_push_jfield(fields,oe_jfield(k1, oe_jstr(h_s(v1))));
+    fields = oe_push_jfield(fields,oe_jfield(k2, oe_jstr(h_s(v2))));
     return Some(fields);
 }
 
@@ -376,15 +382,15 @@ fn h_meta0() -> Vec<JsonTField> {
 
 fn h_meta1(k: string, v: string) -> Vec<JsonTField> {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(oe_jfield(k, oe_jstr(h_s(v))));
+    fields = oe_push_jfield(fields,oe_jfield(k, oe_jstr(h_s(v))));
     return fields;
 }
 
 fn h_meta2(k1: string, v1: string, k2: string,
         v2: string) -> Vec<JsonTField> {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(oe_jfield(k1, oe_jstr(h_s(v1))));
-    fields.push(oe_jfield(k2, oe_jstr(h_s(v2))));
+    fields = oe_push_jfield(fields,oe_jfield(k1, oe_jstr(h_s(v1))));
+    fields = oe_push_jfield(fields,oe_jfield(k2, oe_jstr(h_s(v2))));
     return fields;
 }
 
@@ -476,10 +482,10 @@ fn h_print_submit(label: string, host: OeHost, auth: OeAuth,
 }
 
 fn h_print_logs(host: &OeHost) {
-    let http_log: Vec<JsonG> = oe_items(oe_host_get(host, "http_log"));
+    let http_log: Vec<OeJ> = oe_items(oe_host_get(host, "http_log"));
     let i: i64 = 0;
     while i < len(http_log) {
-        let entry: JsonG = http_log[i];
+        let entry: OeJ = http_log[i];
         let headers: Vec<OePair> =
             oe_json_pairs(oe_get(&entry, "headers"));
         let label: Str = h_cat3(h_s("http["), oe_i64_str(i), h_s("]"));
@@ -495,7 +501,7 @@ fn h_print_logs(host: &OeHost) {
         str_println(h_cat3(label, h_s("="), value));
         i = i + 1;
     }
-    let sleeps: Vec<JsonG> = oe_items(oe_host_get(host, "sleep_log"));
+    let sleeps: Vec<OeJ> = oe_items(oe_host_get(host, "sleep_log"));
     let sleep_str: Str = h_s("[");
     i = 0;
     while i < len(sleeps) {
@@ -505,11 +511,11 @@ fn h_print_logs(host: &OeHost) {
         i = i + 1;
     }
     h_out("sleeps", h_cat(sleep_str, h_s("]")));
-    let save_log: Vec<JsonG> = oe_items(oe_host_get(host, "save_log"));
+    let save_log: Vec<OeJ> = oe_items(oe_host_get(host, "save_log"));
     i = 0;
     while i < len(save_log) {
-        let entry: JsonG = save_log[i];
-        let cred: OeCred = OeCred { json: oe_get(&entry, "cred") };
+        let entry: OeJ = save_log[i];
+        let cred: OeCred = OeCred { fields: oe_obj_fields(oe_get(&entry, "cred")) };
         let label: Str = h_cat3(h_s("save["), oe_i64_str(i), h_s("]"));
         let value: Str = h_cat3(h_s("("),
             h_q(oe_text(oe_get(&entry, "integration_id"))), h_s(","));
@@ -521,11 +527,11 @@ fn h_print_logs(host: &OeHost) {
         str_println(h_cat3(label, h_s("="), value));
         i = i + 1;
     }
-    let storage_log: Vec<JsonG> =
+    let storage_log: Vec<OeJ> =
         oe_items(oe_host_get(host, "storage_log"));
     i = 0;
     while i < len(storage_log) {
-        let entry: JsonG = storage_log[i];
+        let entry: OeJ = storage_log[i];
         let label: Str = h_cat3(h_s("storage_set["),
             oe_i64_str(i), h_s("]"));
         let value: Str = h_cat3(h_s("("),
@@ -535,11 +541,11 @@ fn h_print_logs(host: &OeHost) {
         str_println(h_cat3(label, h_s("="), value));
         i = i + 1;
     }
-    let respond_log: Vec<JsonG> =
+    let respond_log: Vec<OeJ> =
         oe_items(oe_host_get(host, "respond_log"));
     i = 0;
     while i < len(respond_log) {
-        let entry: JsonG = respond_log[i];
+        let entry: OeJ = respond_log[i];
         let body: Str = oe_text(oe_get(&entry, "body"));
         let label: Str = h_cat3(h_s("respond["),
             oe_i64_str(i), h_s("]"));
@@ -555,10 +561,10 @@ fn h_print_logs(host: &OeHost) {
         str_println(h_cat3(label, h_s("="), value));
         i = i + 1;
     }
-    let curl_log: Vec<JsonG> = oe_items(oe_host_get(host, "curl_log"));
+    let curl_log: Vec<OeJ> = oe_items(oe_host_get(host, "curl_log"));
     i = 0;
     while i < len(curl_log) {
-        let entry: JsonG = curl_log[i];
+        let entry: OeJ = curl_log[i];
         let headers: Vec<OePair> =
             oe_json_pairs(oe_get(&entry, "headers"));
         let argv: Vec<Str> = oe_json_strs(oe_get(&entry, "argv"));
@@ -608,23 +614,23 @@ fn h_print_revoke(label: string, res: &OeRevokeImplRes) {
 }
 
 fn h_store_str(store: &OeStore) -> Str {
-    let rows: Vec<JsonG> = oe_items(oe_get(&store.json, "rows"));
+    let rows: Vec<OeJ> = oe_items(oe_fields_get(&store.fields, "rows"));
     // sort active asc, seq asc, id asc (insertion sort)
-    let sorted: Vec<JsonG> = Vec::new();
+    let sorted: Vec<OeJ> = Vec::new();
     let i: i64 = 0;
     while i < len(rows) {
-        sorted.push(oe_jsong_clone(&rows[i]));
+        sorted = oe_push(sorted,oe_oej_clone(&rows[i]));
         i = i + 1;
     }
     let a: i64 = 1;
     while a < len(sorted) {
-        let cur: JsonG = sorted[a];
+        let cur: OeJ = sorted[a];
         let b: i64 = a - 1;
         let shifting: bool = true;
         while b >= 0 && shifting {
             let cmp: i64 = h_store_cmp(&sorted[b], &cur);
             if cmp > 0 {
-                sorted[b + 1] = oe_jsong_clone(&sorted[b]);
+                sorted[b + 1] = oe_oej_clone(&sorted[b]);
                 b = b - 1;
             } else {
                 shifting = false;
@@ -637,8 +643,8 @@ fn h_store_str(store: &OeStore) -> Str {
     i = 0;
     while i < len(sorted) {
         if i > 0 { out = h_cat(out, h_s(",")); };
-        let entry: JsonG = sorted[i];
-        let cred: OeCred = OeCred { json: oe_get(&entry, "cred") };
+        let entry: OeJ = sorted[i];
+        let cred: OeCred = OeCred { fields: oe_obj_fields(oe_get(&entry, "cred")) };
         out = h_cat(out, h_cat3(h_s("entry(id="),
             h_q(oe_text(oe_get(&entry, "id"))), h_s(",integration=")));
         out = h_cat(out,
@@ -656,7 +662,7 @@ fn h_store_str(store: &OeStore) -> Str {
     return h_cat(out, h_s("]"));
 }
 
-fn h_store_cmp(a: &JsonG, b: &JsonG) -> i64 {
+fn h_store_cmp(a: &OeJ, b: &OeJ) -> i64 {
     let a_active: bool = oe_bool_of(oe_get(a, "active"));
     let b_active: bool = oe_bool_of(oe_get(b, "active"));
     if !a_active && b_active { return -1; };
@@ -710,13 +716,13 @@ fn h_der_sig() -> Str {
 }
 fn h_dpop_meta() -> Vec<JsonTField> {
     let key_fields: Vec<JsonTField> = Vec::new();
-    key_fields.push(oe_jfield("kty", oe_jstr(h_s("EC"))));
-    key_fields.push(oe_jfield("crv", oe_jstr(h_s("P-256"))));
-    key_fields.push(oe_jfield("x", oe_jstr(h_ec_x())));
-    key_fields.push(oe_jfield("y", oe_jstr(h_ec_y())));
-    key_fields.push(oe_jfield("d", oe_jstr(h_ec_d())));
+    key_fields = oe_push_jfield(key_fields,oe_jfield("kty", oe_jstr(h_s("EC"))));
+    key_fields = oe_push_jfield(key_fields,oe_jfield("crv", oe_jstr(h_s("P-256"))));
+    key_fields = oe_push_jfield(key_fields,oe_jfield("x", oe_jstr(h_ec_x())));
+    key_fields = oe_push_jfield(key_fields,oe_jfield("y", oe_jstr(h_ec_y())));
+    key_fields = oe_push_jfield(key_fields,oe_jfield("d", oe_jstr(h_ec_d())));
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(oe_jfield("dpopKey", JsonT::JObject(key_fields)));
+    fields = oe_push_jfield(fields,oe_jfield("dpopKey", JsonT::JObject(key_fields)));
     return fields;
 }
 fn h_hex(s: Str) -> Str { return oe_hex_encode(s); }
@@ -735,8 +741,8 @@ fn h_section_unit() {
     h_out_s("url_encode", oe_url_encode(h_s("a b+c/d~e*f")));
     h_out_s("url_decode", oe_url_decode(h_s("a+b%2Bc%zz%2")));
     let form_fields: Vec<OePair> = Vec::new();
-    form_fields.push(oe_pair("a b", h_s("c+d")));
-    form_fields.push(oe_pair("x", h_s("y/z")));
+    form_fields = oe_push_pair(form_fields,oe_pair("a b", h_s("c+d")));
+    form_fields = oe_push_pair(form_fields,oe_pair("x", h_s("y/z")));
     h_out_s("form_encode", oe_form_encode(&form_fields));
     let qp: Vec<OePair> = oe_query_params(
         h_s("https://x/cb?a=1&b=two+words&c#frag=9"));
@@ -782,21 +788,21 @@ fn h_section_unit() {
     h_out_s("gitlab_grant_failure", oe_gitlab_grant_failure(
         h_s("invalid_grant: bad code"), h_s("custom-client-123456")));
     let poe_params: Vec<OePair> = Vec::new();
-    poe_params.push(oe_pair("state", h_s("st")));
-    poe_params.push(oe_pair("iss", h_s("https://evil.example")));
-    poe_params.push(oe_pair("code", h_s("c")));
+    poe_params = oe_push_pair(poe_params,oe_pair("state", h_s("st")));
+    poe_params = oe_push_pair(poe_params,oe_pair("iss", h_s("https://evil.example")));
+    poe_params = oe_push_pair(poe_params,oe_pair("code", h_s("c")));
     h_out_o("poe_callback_issuer",
         oe_pp_poe_callback_error(&poe_params, h_s("st")));
     let poe_params2: Vec<OePair> = Vec::new();
-    poe_params2.push(oe_pair("state", h_s("secretstate")));
-    poe_params2.push(oe_pair("error", h_s("denied")));
-    poe_params2.push(oe_pair("error_description",
+    poe_params2 = oe_push_pair(poe_params2,oe_pair("state", h_s("secretstate")));
+    poe_params2 = oe_push_pair(poe_params2,oe_pair("error", h_s("denied")));
+    poe_params2 = oe_push_pair(poe_params2,oe_pair("error_description",
         h_s("bad SECRETSTATE here")));
     h_out_o("poe_callback_state_echo",
         oe_pp_poe_callback_error(&poe_params2, h_s("secretstate")));
     let poe_params3: Vec<OePair> = Vec::new();
-    poe_params3.push(oe_pair("state", h_s("st")));
-    poe_params3.push(oe_pair("error", h_s("access_denied")));
+    poe_params3 = oe_push_pair(poe_params3,oe_pair("state", h_s("st")));
+    poe_params3 = oe_push_pair(poe_params3,oe_pair("error", h_s("access_denied")));
     h_out_b("poe_cancelled",
         oe_pp_poe_cancelled(&poe_params3, h_s("st")));
     h_print_expires("poe_expires_none",
@@ -843,9 +849,9 @@ fn h_section_unit() {
     if verify2.ok { h_out_s("console_verify_bad", verify2.value); }
     else { h_out_s("console_verify_bad", verify2.error); };
     let orgs: Vec<OePair> = Vec::new();
-    orgs.push(oe_pair("org-b", h_s("Beta")));
-    orgs.push(oe_pair("org-a", h_s("Alpha")));
-    orgs.push(oe_pair("org-c", h_s("Alpha")));
+    orgs = oe_push_pair(orgs,oe_pair("org-b", h_s("Beta")));
+    orgs = oe_push_pair(orgs,oe_pair("org-a", h_s("Alpha")));
+    orgs = oe_push_pair(orgs,oe_pair("org-c", h_s("Alpha")));
     h_print_org("choose_org_sorted",
         oe_console_choose_org(None, &orgs));
     h_print_org("choose_org_missing",
@@ -1011,7 +1017,7 @@ fn h_print_org(label: string, res: OeOrgRes) {
         h_out(label, h_s("~"));
     } else {
         let pairs: Vec<OePair> = Vec::new();
-        pairs.push(oe_pair2(res.id, res.name));
+        pairs = oe_push_pair(pairs,oe_pair2(res.id, res.name));
         h_out(label, h_pairs_str(&pairs));
     };
 }
@@ -1068,6 +1074,16 @@ fn h_device_copilot() {
         h_no_answer());
     h_print_auth("auth_transport", &res);
     h_print_logs(&res.host);
+    h_device_copilot_2();
+    h_device_copilot_3();
+}
+
+fn h_device_copilot_2() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
     h_scenario("copilot_pending_slow_success_enterprise");
     host = h_host();
     host = h_http(host, 200, "{\"verification_uri\":\"https://ghe.example.com/login/device\",\"user_code\":\"ABCD-1234\",\"device_code\":\"dev-code-1\",\"interval\":5}");
@@ -1094,6 +1110,15 @@ fn h_device_copilot() {
     h_print_auth("auth", &res);
     poll = h_print_poll("poll", res.host, res.auth);
     h_print_logs(&poll.host);
+}
+
+fn h_device_copilot_3() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = h_poll_blank();
     h_scenario("copilot_user_failure_success");
     host = h_host();
     host = h_http(host, 200, "{\"verification_uri\":\"https://github.com/login/device\",\"user_code\":\"WXYZ\",\"device_code\":\"dev3\"}");
@@ -1119,7 +1144,7 @@ fn h_device_xai() {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
     };
-    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let poll: OePollRes = h_poll_blank();
     h_scenario("xai_authorize_failures");
     host = h_host();
     host = h_http(host, 400, "bad request body");
@@ -1151,7 +1176,7 @@ fn h_device_xai2() {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
     };
-    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let poll: OePollRes = h_poll_blank();
     h_scenario("xai_expired_other_success");
     host = h_host();
     host = h_http(host, 200, "{\"device_code\":\"xdev2\",\"user_code\":\"X-2\",\"verification_uri\":\"https://auth.x.ai/activate\",\"interval\":1,\"expires_in\":60}");
@@ -1165,6 +1190,17 @@ fn h_device_xai2() {
     res = oe_authorize(host, h_s("xai"), h_s("device"), h_no_answer());
     poll = h_print_poll("poll_other", res.host, res.auth);
     h_print_logs(&poll.host);
+    h_device_xai2_2();
+    h_device_xai2_3();
+}
+
+fn h_device_xai2_2() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = h_poll_blank();
     host = h_host();
     host = h_http(host, 200, "{\"device_code\":\"xdev4\",\"user_code\":\"X-4\",\"verification_uri\":\"https://auth.x.ai/activate\",\"interval\":3,\"expires_in\":900}");
     host = h_http(host, 200, "{\"access_token\":\"x-access\",\"refresh_token\":\"x-refresh\",\"expires_in\":3600}");
@@ -1179,6 +1215,15 @@ fn h_device_xai2() {
     res = oe_authorize(host, h_s("xai"), h_s("device"), h_no_answer());
     poll = h_print_poll("poll_missing_access", res.host, res.auth);
     h_print_logs(&poll.host);
+}
+
+fn h_device_xai2_3() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = h_poll_blank();
     host = h_host();
     host = h_http(host, 200, "{\"device_code\":\"xdev6\",\"user_code\":\"X-6\",\"verification_uri\":\"https://auth.x.ai/activate\"}");
     host = h_http(host, 200, "{\"access_token\":\"a\",\"expires_in\":0}");
@@ -1201,7 +1246,7 @@ fn h_device_headless() {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
     };
-    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let poll: OePollRes = h_poll_blank();
     h_scenario("openai_headless_failures");
     host = h_host();
     host = h_http(host, 500, "boom");
@@ -1240,7 +1285,7 @@ fn h_device_headless2() {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
     };
-    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let poll: OePollRes = h_poll_blank();
     h_scenario("openai_headless_poll_failures");
     host = h_host();
     host = h_http(host, 200, "{\"device_auth_id\":\"da2\",\"user_code\":\"UC2\",\"interval\":\"1\"}");
@@ -1259,6 +1304,16 @@ fn h_device_headless2() {
         h_no_answer());
     poll = h_print_poll("poll_exchange_failed", res.host, res.auth);
     h_print_logs(&poll.host);
+    h_device_headless2_2();
+}
+
+fn h_device_headless2_2() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = h_poll_blank();
     host = h_host();
     host = h_http(host, 200, "{\"device_auth_id\":\"da4\",\"user_code\":\"UC4\"}");
     host = h_http(host, 200, "{\"authorization_code\":\"code4\",\"code_verifier\":\"ver4\"}");
@@ -1285,7 +1340,7 @@ fn h_codeflow_gitlab1() {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
     };
-    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let poll: OePollRes = h_poll_blank();
     h_scenario("gitlab_authorize_failures");
     host = h_host();
     res = oe_authorize(host, h_s("gitlab"), h_s("pkce"),
@@ -1330,7 +1385,7 @@ fn h_codeflow_gitlab2() {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
     };
-    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let poll: OePollRes = h_poll_blank();
     h_scenario("gitlab_state_error_duplicate");
     host = h_host();
     host = h_random(host, "gitlab-state-0123456789abcdef");
@@ -1352,6 +1407,17 @@ fn h_codeflow_gitlab2() {
     poll = h_print_poll("poll_error", host, res.auth);
     host = poll.host;
     h_print_logs(&host);
+    h_codeflow_gitlab2_2();
+}
+
+fn h_codeflow_gitlab2_2() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = h_poll_blank();
+    let state: Str = h_s("");
     host = h_host();
     host = h_random(host, "gitlab-state-0123456789abcdef");
     host = h_random(host, "gitlab-verifier-0123456789abcdefghijklmnopqr");
@@ -1373,7 +1439,7 @@ fn h_codeflow_gitlab3() {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
     };
-    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let poll: OePollRes = h_poll_blank();
     let submit: OeSubmitRes = OeSubmitRes {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
@@ -1392,6 +1458,23 @@ fn h_codeflow_gitlab3() {
     poll = h_print_poll("poll", submit.host, submit.auth);
     host = poll.host;
     h_print_logs(&host);
+    h_codeflow_gitlab3_2();
+    h_codeflow_gitlab3_3();
+}
+
+fn h_codeflow_gitlab3_2() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = h_poll_blank();
+    let submit: OeSubmitRes = OeSubmitRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let state: Str = h_s("");
+    let auth: OeAuth = oe_auth_blank();
     host = h_host();
     host = h_random(host, "gitlab-state-0123456789abcdef");
     host = h_random(host, "gitlab-verifier-0123456789abcdefghijklmnopqr");
@@ -1404,6 +1487,21 @@ fn h_codeflow_gitlab3() {
     poll = h_print_poll("poll", submit.host, submit.auth);
     host = poll.host;
     h_print_logs(&host);
+}
+
+fn h_codeflow_gitlab3_3() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = h_poll_blank();
+    let submit: OeSubmitRes = OeSubmitRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let state: Str = h_s("");
+    let auth: OeAuth = oe_auth_blank();
     host = h_host();
     host = h_random(host, "gitlab-state-0123456789abcdef");
     host = h_random(host, "gitlab-verifier-0123456789abcdefghijklmnopqr");
@@ -1425,7 +1523,7 @@ fn h_codeflow_gitlab3() {
 
 fn h_codeflow_gitlab4() {
     let host: OeHost = h_host();
-    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let poll: OePollRes = h_poll_blank();
     let res: OeAuthRes = OeAuthRes {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
@@ -1452,6 +1550,22 @@ fn h_codeflow_gitlab4() {
     poll = h_print_poll("poll", submit.host, submit.auth);
     host = poll.host;
     h_print_logs(&host);
+    h_codeflow_gitlab4_2();
+}
+
+fn h_codeflow_gitlab4_2() {
+    let host: OeHost = h_host();
+    let poll: OePollRes = h_poll_blank();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let submit: OeSubmitRes = OeSubmitRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let state: Str = h_s("");
+    let auth: OeAuth = oe_auth_blank();
     host = h_host();
     host = h_random(host, "gitlab-state-0123456789abcdef");
     host = h_random(host, "gitlab-verifier-0123456789abcdefghijklmnopqr");
@@ -1473,7 +1587,7 @@ fn h_codeflow_poe1() {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
     };
-    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let poll: OePollRes = h_poll_blank();
     h_scenario("poe_callback_success");
     host = h_host();
     host = h_random(host, "poe-state-0123456789abcdef");
@@ -1488,6 +1602,17 @@ fn h_codeflow_poe1() {
     poll = h_print_poll("poll", host, res.auth);
     host = poll.host;
     h_print_logs(&host);
+    h_codeflow_poe1_2();
+}
+
+fn h_codeflow_poe1_2() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = h_poll_blank();
+    let state: Str = h_s("");
     h_scenario("poe_callback_failures");
     host = h_host();
     host = h_random(host, "poe-state-0123456789abcdef");
@@ -1515,7 +1640,7 @@ fn h_codeflow_poe1() {
 
 fn h_poe_exchange(label: string, status: i64, body: string) {
     let host: OeHost = h_host();
-    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let poll: OePollRes = h_poll_blank();
     host = h_random(host, "poe-state-0123456789abcdef");
     host = h_random(host, "poe-verifier-0123456789abcdefghijklmnopqrstuv");
     host = h_http(host, status, body);
@@ -1551,7 +1676,7 @@ fn h_codeflow_snow1() {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
     };
-    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let poll: OePollRes = h_poll_blank();
     let submit: OeSubmitRes = OeSubmitRes {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
@@ -1575,6 +1700,21 @@ fn h_codeflow_snow1() {
     poll = h_print_poll("poll", host, res.auth);
     host = poll.host;
     h_print_logs(&host);
+    h_codeflow_snow1_2();
+}
+
+fn h_codeflow_snow1_2() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = h_poll_blank();
+    let submit: OeSubmitRes = OeSubmitRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let state: Str = h_s("");
     host = h_host();
     host = h_random(host, "snow-state-0123456789abcdef");
     host = h_random(host, "snow-verifier-0123456789abcdefghijklmnopqrstu");
@@ -1598,7 +1738,7 @@ fn h_codeflow_snow2() {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
     };
-    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let poll: OePollRes = h_poll_blank();
     let submit: OeSubmitRes = OeSubmitRes {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
@@ -1618,6 +1758,22 @@ fn h_codeflow_snow2() {
     poll = h_print_poll("poll_duplicate", host, res.auth);
     host = poll.host;
     h_print_logs(&host);
+    h_codeflow_snow2_2();
+    h_codeflow_snow2_3();
+}
+
+fn h_codeflow_snow2_2() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = h_poll_blank();
+    let submit: OeSubmitRes = OeSubmitRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let state: Str = h_s("");
     host = h_host();
     host = h_random(host, "snow-state-0123456789abcdef");
     host = h_random(host, "snow-verifier-0123456789abcdefghijklmnopqrstu");
@@ -1632,6 +1788,21 @@ fn h_codeflow_snow2() {
     poll = h_print_poll("poll", submit.host, submit.auth);
     host = poll.host;
     h_print_logs(&host);
+}
+
+fn h_codeflow_snow2_3() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = h_poll_blank();
+    let submit: OeSubmitRes = OeSubmitRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let state: Str = h_s("");
+    let auth: OeAuth = oe_auth_blank();
     host = h_host();
     host = h_random(host, "snow-state-0123456789abcdef");
     host = h_random(host, "snow-verifier-0123456789abcdefghijklmnopqrstu");
@@ -1674,7 +1845,7 @@ fn h_browser_chatgpt1() {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
     };
-    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let poll: OePollRes = h_poll_blank();
     h_scenario("chatgpt_fresh_success");
     host = h_host();
     host = h_random(host, "0123456789abcdef");
@@ -1697,14 +1868,27 @@ fn h_browser_chatgpt1() {
     poll = h_print_poll("poll", host, res.auth);
     host = poll.host;
     h_print_logs(&host);
+    h_browser_chatgpt1_2();
+}
+
+fn h_browser_chatgpt1_2() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = h_poll_blank();
+    let body: Str = h_s("");
+    let no_headers: Vec<OePair> = h_no_headers();
+    let state: Str = h_s("");
     h_scenario("chatgpt_reconnect_success");
     host = h_host();
     let host_id_json: JsonT = oe_jstr(h_s("urn:uuid:seeded-host"));
     host = oe_host_seed_storage(host, "chatgpt-agent-host-id",
         &host_id_json);
     let expired_items: Vec<JsonT> = Vec::new();
-    expired_items.push(oe_jstr(h_s("client-abc")));
-    expired_items.push(oe_jstr(h_s("other")));
+    expired_items = oe_push_jt(expired_items,oe_jstr(h_s("client-abc")));
+    expired_items = oe_push_jt(expired_items,oe_jstr(h_s("other")));
     let expired_json: JsonT = JsonT::JArray(expired_items);
     host = oe_host_seed_storage(host, "chatgpt-expired-clients",
         &expired_json);
@@ -1830,7 +2014,7 @@ fn h_browser_chatgpt3() {
     host = oe_host_seed_storage(host, "chatgpt-agent-host-id",
         &host_id_json);
     let expired_items: Vec<JsonT> = Vec::new();
-    expired_items.push(oe_jstr(h_s("client-abc")));
+    expired_items = oe_push_jt(expired_items,oe_jstr(h_s("client-abc")));
     let expired_json: JsonT = JsonT::JArray(expired_items);
     host = oe_host_seed_storage(host, "chatgpt-expired-clients",
         &expired_json);
@@ -1861,7 +2045,7 @@ fn h_browser_openai1() {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
     };
-    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let poll: OePollRes = h_poll_blank();
     h_scenario("openai_browser_success");
     host = h_host();
     host = h_random(host, "browser-verifier-0123456789abcdefghijklmnop");
@@ -1912,7 +2096,7 @@ fn h_browser_openai2() {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
     };
-    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let poll: OePollRes = h_poll_blank();
     let submit: OeSubmitRes = OeSubmitRes {
         host: h_host(), auth: oe_auth_blank(), ok: false,
         error: h_s(""),
@@ -1933,6 +2117,23 @@ fn h_browser_openai2() {
         submit.auth);
     host = poll.host;
     h_print_logs(&host);
+    h_browser_openai2_2();
+    h_browser_openai2_3();
+}
+
+fn h_browser_openai2_2() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = h_poll_blank();
+    let submit: OeSubmitRes = OeSubmitRes {
+        host: h_host(), auth: oe_auth_blank(), ok: false,
+        error: h_s(""),
+    };
+    let state: Str = h_s("");
+    let auth: OeAuth = oe_auth_blank();
     host = h_host();
     host = h_random(host, "browser-verifier-0123456789abcdefghijklmnop");
     host = h_random(host, "browser-state-0123456789abcdef");
@@ -1958,6 +2159,19 @@ fn h_browser_openai2() {
         h_no_answer());
     h_print_auth("auth_retry", &res);
     h_print_logs(&res.host);
+}
+
+fn h_browser_openai2_3() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = h_poll_blank();
+    let submit: OeSubmitRes = OeSubmitRes {
+        host: h_host(), auth: oe_auth_blank(), ok: false,
+        error: h_s(""),
+    };
     host = h_host();
     host = oe_host_queue_listen_inuse(host);
     host = oe_host_queue_listen_inuse(host);
@@ -2303,7 +2517,7 @@ fn h_gateway_do1() {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
     };
-    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let poll: OePollRes = h_poll_blank();
     h_scenario("digitalocean_inuse_success");
     host = h_host();
     host = oe_host_queue_listen_inuse(host);
@@ -2383,7 +2597,7 @@ fn h_gateway_console1() {
         host: h_host(), ok: false, auth: oe_auth_blank(),
         error: h_s(""),
     };
-    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let poll: OePollRes = h_poll_blank();
     h_scenario("console_authorize_failures");
     host = h_host();
     res = oe_authorize(host, h_s("opencode"), h_s("device"),
@@ -2408,6 +2622,16 @@ fn h_gateway_console1() {
         h_no_answer());
     h_print_auth("auth_verification_bad", &res);
     h_print_logs(&res.host);
+    h_gateway_console1_2();
+}
+
+fn h_gateway_console1_2() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = h_poll_blank();
     h_scenario("console_poll_gating");
     host = h_host();
     host = h_http(host, 200, "{\"device_code\":\"dc1\",\"user_code\":\"UC1\",\"verification_uri_complete\":\"device?code=1\",\"interval\":5,\"expires_in\":600}");
@@ -2423,6 +2647,11 @@ fn h_gateway_console1() {
     let now: i64 = oe_now(&poll.host) + 5000;
     host = oe_host_set_now(poll.host, now);
     poll = h_print_poll("poll_pending", host, auth);
+    h_gateway_console1_3(host, poll, auth);
+}
+
+fn h_gateway_console1_3(host: OeHost, poll: OePollRes, auth: OeAuth) {
+    let now: i64 = 0;
     auth = poll.auth;
     now = oe_now(&poll.host) + 5000;
     host = oe_host_set_now(poll.host, now);
@@ -2643,6 +2872,27 @@ fn h_executor2() {
         h_s("github-copilot"), attempt_id);
     h_print_status("status_after_expired", &status);
     h_print_logs(&status.host);
+    h_executor2_2();
+    h_executor2_3();
+    h_executor2_4();
+    h_executor2_5();
+}
+
+fn h_executor2_2() {
+    let host: OeHost = h_host();
+    let exec: OeExec = oe_exec_new();
+    let connect: OeConnectRes = OeConnectRes {
+        host: h_host(), exec: oe_exec_new(), ok: false,
+        attempt: oe_attempt_blank(), error: h_s(""),
+    };
+    let status: OeStatusRes = OeStatusRes {
+        host: h_host(), exec: oe_exec_new(), ok: false, status: 0,
+        error: h_s(""),
+    };
+    let complete: OeCompleteRes = OeCompleteRes {
+        host: h_host(), exec: oe_exec_new(), ok: false, error: h_s(""),
+    };
+    let attempt_id: Str = h_s("");
     h_scenario("save_error_failed_outcome");
     host = h_host();
     host = oe_host_queue_save_error(host, h_s("disk full"));
@@ -2660,6 +2910,23 @@ fn h_executor2() {
         h_s("github-copilot"), attempt_id);
     h_print_status("status_again", &status);
     h_print_logs(&status.host);
+}
+
+fn h_executor2_3() {
+    let host: OeHost = h_host();
+    let exec: OeExec = oe_exec_new();
+    let connect: OeConnectRes = OeConnectRes {
+        host: h_host(), exec: oe_exec_new(), ok: false,
+        attempt: oe_attempt_blank(), error: h_s(""),
+    };
+    let status: OeStatusRes = OeStatusRes {
+        host: h_host(), exec: oe_exec_new(), ok: false, status: 0,
+        error: h_s(""),
+    };
+    let complete: OeCompleteRes = OeCompleteRes {
+        host: h_host(), exec: oe_exec_new(), ok: false, error: h_s(""),
+    };
+    let attempt_id: Str = h_s("");
     host = h_host();
     host = h_http(host, 200, "{\"verification_uri\":\"https://github.com/login/device\",\"user_code\":\"UC\",\"device_code\":\"dc\",\"interval\":1}");
     host = h_http(host, 200, "{\"error\":\"access_denied\"}");
@@ -2674,6 +2941,23 @@ fn h_executor2() {
         h_s("github-copilot"), attempt_id);
     h_print_status("status_failed_again", &status);
     h_print_logs(&status.host);
+}
+
+fn h_executor2_4() {
+    let host: OeHost = h_host();
+    let exec: OeExec = oe_exec_new();
+    let connect: OeConnectRes = OeConnectRes {
+        host: h_host(), exec: oe_exec_new(), ok: false,
+        attempt: oe_attempt_blank(), error: h_s(""),
+    };
+    let status: OeStatusRes = OeStatusRes {
+        host: h_host(), exec: oe_exec_new(), ok: false, status: 0,
+        error: h_s(""),
+    };
+    let complete: OeCompleteRes = OeCompleteRes {
+        host: h_host(), exec: oe_exec_new(), ok: false, error: h_s(""),
+    };
+    let attempt_id: Str = h_s("");
     h_scenario("paste_complete_cancel");
     host = h_host();
     host = h_random(host, "gitlab-state-0123456789abcdef");
@@ -2697,6 +2981,23 @@ fn h_executor2() {
         h_s("gitlab"), attempt_id, h_s("whatever"));
     h_print_complete("complete_already", &complete);
     h_print_logs(&complete.host);
+}
+
+fn h_executor2_5() {
+    let host: OeHost = h_host();
+    let exec: OeExec = oe_exec_new();
+    let connect: OeConnectRes = OeConnectRes {
+        host: h_host(), exec: oe_exec_new(), ok: false,
+        attempt: oe_attempt_blank(), error: h_s(""),
+    };
+    let status: OeStatusRes = OeStatusRes {
+        host: h_host(), exec: oe_exec_new(), ok: false, status: 0,
+        error: h_s(""),
+    };
+    let complete: OeCompleteRes = OeCompleteRes {
+        host: h_host(), exec: oe_exec_new(), ok: false, error: h_s(""),
+    };
+    let attempt_id: Str = h_s("");
     host = h_host();
     host = h_random(host, "gitlab-state-0123456789abcdef");
     host = h_random(host, "gitlab-verifier-0123456789abcdefghijklmnopqr");
@@ -2711,7 +3012,7 @@ fn h_executor2() {
     h_print_logs(&status.host);
 }
 
-fn h_command_host(argv: Vec<Str>, steps: Vec<JsonG>) -> OeHost {
+fn h_command_host(argv: Vec<Str>, steps: Vec<OeJ>) -> OeHost {
     let host: OeHost = h_host();
     host = oe_host_set_command_of(host, "custom", "cmd", Some(argv));
     host = oe_host_queue_command(host, steps);
@@ -2720,16 +3021,16 @@ fn h_command_host(argv: Vec<Str>, steps: Vec<JsonG>) -> OeHost {
 
 fn h_argv_sh(script: string) -> Vec<Str> {
     let argv: Vec<Str> = Vec::new();
-    argv.push(h_s("/bin/sh"));
-    argv.push(h_s("-c"));
-    argv.push(h_s(script));
+    argv = oe_push_str(argv,h_s("/bin/sh"));
+    argv = oe_push_str(argv,h_s("-c"));
+    argv = oe_push_str(argv,h_s(script));
     return argv;
 }
 
 fn h_steps1(stdout: string, stderr: string,
-        exit_code: Option<i64>) -> Vec<JsonG> {
-    let steps: Vec<JsonG> = Vec::new();
-    steps.push(oe_command_step(h_s(stdout), h_s(stderr), exit_code));
+        exit_code: Option<i64>) -> Vec<OeJ> {
+    let steps: Vec<OeJ> = Vec::new();
+    steps = oe_push(steps,oe_command_step(h_s(stdout), h_s(stderr), exit_code));
     return steps;
 }
 
@@ -2747,7 +3048,7 @@ fn h_executor_cmd1() {
         h_s("custom"), h_s("cmd"));
     h_print_command_connect("connect_empty", &connect);
     let blank_argv: Vec<Str> = Vec::new();
-    blank_argv.push(h_s(""));
+    blank_argv = oe_push_str(blank_argv,h_s(""));
     host = oe_host_set_command_of(connect.host, "custom", "cmd",
         Some(blank_argv));
     connect = oe_exec_command_connect(host, connect.exec,
@@ -2768,8 +3069,8 @@ fn h_executor_cmd1() {
     h_print_command_status("status", &status);
     h_print_logs(&status.host);
     h_scenario("command_pending_cancel");
-    let steps: Vec<JsonG> = Vec::new();
-    steps.push(oe_command_step(h_s(""), h_s("working..."), None));
+    let steps: Vec<OeJ> = Vec::new();
+    steps = oe_push(steps,oe_command_step(h_s(""), h_s("working..."), None));
     host = h_command_host(
         h_argv_sh("printf 'working...' >&2; sleep 5; printf 'key'"),
         steps);
@@ -2788,7 +3089,7 @@ fn h_executor_cmd1() {
     h_print_logs(&status.host);
 }
 
-fn h_command_run(label: string, argv: Vec<Str>, steps: Vec<JsonG>) {
+fn h_command_run(label: string, argv: Vec<Str>, steps: Vec<OeJ>) {
     let host: OeHost = h_command_host(argv, steps);
     let exec: OeExec = oe_exec_new();
     let connect: OeCommandConnectRes = oe_exec_command_connect(host,
@@ -2810,7 +3111,7 @@ fn h_executor_cmd2() {
     h_command_run("status_empty_stdout",
         h_argv_sh("printf '  \\n'"), h_steps1("  \n", "", Some(0)));
     let argv: Vec<Str> = Vec::new();
-    argv.push(h_s("/nonexistent-xyz"));
+    argv = oe_push_str(argv,h_s("/nonexistent-xyz"));
     h_command_run("status_spawn_failure", argv,
         h_steps1("", "", Some(127)));
     h_scenario("command_save_error_expired_cancel_settled");
@@ -2830,8 +3131,8 @@ fn h_executor_cmd2() {
         h_s("custom"), attempt_id);
     h_print_command_status("status_save_error_again", &status);
     h_print_logs(&status.host);
-    let steps: Vec<JsonG> = Vec::new();
-    steps.push(oe_command_step(h_s(""), h_s(""), None));
+    let steps: Vec<OeJ> = Vec::new();
+    steps = oe_push(steps,oe_command_step(h_s(""), h_s(""), None));
     host = h_command_host(
         h_argv_sh("sleep 5; printf 'key'"), steps);
     exec = oe_exec_new();
@@ -2872,6 +3173,438 @@ fn h_section_executor() {
     h_executor_cmd2();
 }
 
+
+// --- refresh / revoke / resolve / remove / curl ---
+
+fn h_print_resolve(label: string, res: &OeResolveRes) {
+    if !res.ok {
+        h_out(label, h_cat3(h_s("error("), h_q(res.error), h_s(")")));
+    } else if !res.has_value {
+        h_out(label, h_s("ok(~)"));
+    } else {
+        h_out(label, h_cat3(h_s("ok("), h_cred_str(&res.cred),
+            h_s(")")));
+    };
+}
+
+fn h_print_curl(label: string, res: &OeHttpRes) {
+    if !res.ok {
+        h_out(label, h_cat3(h_s("error("), h_q(res.error), h_s(")")));
+    } else {
+        let value: Str = h_cat3(h_s("ok(status="),
+            oe_i64_str(res.status), h_s(",headers="));
+        value = h_cat(value, h_headers_str(&res.headers));
+        value = h_cat(value, h_s(",body="));
+        value = h_cat(value, h_q(res.body));
+        h_out(label, h_cat(value, h_s(")")));
+    };
+}
+
+fn h_refresh_dispatch_none() {
+    h_scenario("refresh_dispatch_none");
+    let host: OeHost = h_host();
+    let meta: Vec<JsonTField> = h_meta0();
+    let cred: OeCred = h_oauth("device", "r1", "a1", 0, false, &meta);
+    let res: OeImplRes = oe_refresh_impl(host, h_s("custom"), &cred);
+        h_print_refresh("unknown_integration", &res);
+    host = res.host;
+    let key_cred: OeCred = h_key_cred("k1");
+    res = oe_refresh_impl(host, h_s("xai"), &key_cred);
+        h_print_refresh("key_cred", &res);
+    host = res.host;
+    let wrong: OeCred = h_oauth("pkce", "r1", "a1", 0, false, &meta);
+    res = oe_refresh_impl(host, h_s("xai"), &wrong);
+        h_print_refresh("wrong_method", &res);
+    host = res.host;
+    let poe_fresh: OeCred =
+        h_oauth("browser", "r1", "a1", 2000000, false, &meta);
+    res = oe_refresh_impl(host, h_s("poe"), &poe_fresh);
+        h_print_refresh("poe_fresh", &res);
+    host = res.host;
+    let poe_expired: OeCred =
+        h_oauth("browser", "r1", "a1", 500000, false, &meta);
+    res = oe_refresh_impl(host, h_s("poe"), &poe_expired);
+        h_print_refresh("poe_expired", &res);
+    host = res.host;
+    host = oe_host_set_getenv(host, "SNOWFLAKE_CORTEX_TOKEN",
+        h_s("env-token"));
+    let snow_meta: Vec<JsonTField> = h_meta1("account", "acct1");
+    let snow: OeCred =
+        h_oauth("browser", "r1", "a1", 0, true, &snow_meta);
+    res = oe_refresh_impl(host, h_s("snowflake-cortex"), &snow);
+        h_print_refresh("snowflake_env_token", &res);
+    host = res.host;
+    h_print_logs(&host);
+}
+
+fn h_refresh_xai() {
+    h_scenario("refresh_xai");
+    let host: OeHost = h_host();
+    host = h_http(host, 200,
+        "{\"access_token\":\"a2\",\"refresh_token\":\"r2\",\"expires_in\":7200}");
+    host = h_http(host, 200, "{\"access_token\":\"a3\"}");
+    host = h_http(host, 400, "bad grant");
+    host = h_http(host, 200, "{\"refresh_token\":\"r4\"}");
+    let meta: Vec<JsonTField> = h_meta0();
+    let cred: OeCred = h_oauth("device", "r1", "a1", 0, false, &meta);
+    let res: OeImplRes = oe_refresh_impl(host, h_s("xai"), &cred);
+        h_print_refresh("ok", &res);
+    host = res.host;
+    res = oe_refresh_impl(host, h_s("xai"), &cred);
+        h_print_refresh("keep_refresh", &res);
+    host = res.host;
+    res = oe_refresh_impl(host, h_s("xai"), &cred);
+        h_print_refresh("http_error", &res);
+    host = res.host;
+    res = oe_refresh_impl(host, h_s("xai"), &cred);
+        h_print_refresh("missing_access", &res);
+    host = res.host;
+    h_print_logs(&host);
+}
+
+fn h_refresh_gitlab() {
+    h_scenario("refresh_gitlab");
+    let host: OeHost = h_host();
+    host = h_http(host, 200,
+        "{\"access_token\":\"ga2\",\"refresh_token\":\"gr2\",\"expires_in\":3600}");
+    host = h_http(host, 400,
+        "{\"error\":\"invalid_grant\",\"error_description\":\"token revoked\"}");
+    let meta: Vec<JsonTField> = h_meta2("instanceUrl",
+        "https://gitlab.example.com", "clientID", "client-1234567890");
+    let cred: OeCred = h_oauth("pkce", "gr1", "ga1", 0, true, &meta);
+    let res: OeImplRes = oe_refresh_impl(host, h_s("gitlab"), &cred);
+        h_print_refresh("ok", &res);
+    host = res.host;
+    res = oe_refresh_impl(host, h_s("gitlab"), &cred);
+        h_print_refresh("cache_hit", &res);
+    host = res.host;
+    let cred2: OeCred =
+        h_oauth("pkce", "gr-other", "ga1", 0, true, &meta);
+    res = oe_refresh_impl(host, h_s("gitlab"), &cred2);
+        h_print_refresh("invalid_grant", &res);
+    host = res.host;
+    h_print_logs(&host);
+}
+
+fn h_refresh_console_chatgpt() {
+    h_scenario("refresh_console_chatgpt_litellm_legacy");
+    let host: OeHost = h_host();
+    host = h_http(host, 200,
+        "{\"access_token\":\"ca2\",\"refresh_token\":\"cr2\",\"expires_in\":3600,\"org_id\":\"org-9\"}");
+    host = h_http(host, 400, "{\"error\":\"invalid_grant\"}");
+    host = h_http(host, 200,
+        "{\"access_token\":\"ta2\",\"refresh_token\":\"tr2\",\"expires_in\":1800,\"scope\":\"openid profile\"}");
+    host = h_http(host, 400, "{\"error\":\"invalid_grant\"}");
+    let meta: Vec<JsonTField> = Vec::new();
+    meta = oe_push_jfield(meta, oe_jfield("server",
+        oe_jstr(h_s("https://console.example.com"))));
+    meta = oe_push_jfield(meta, oe_jfield("orgID",
+        oe_jstr(h_s("org-1"))));
+    meta = oe_push_jfield(meta, oe_jfield("orgName",
+        oe_jstr(h_s("Org One"))));
+    let console_cred: OeCred =
+        h_oauth("device", "cr1", "ca1", 0, true, &meta);
+    let res: OeImplRes =
+        oe_refresh_impl(host, h_s("opencode"), &console_cred);
+        h_print_refresh("console_ok", &res);
+    host = res.host;
+    res = oe_refresh_impl(host, h_s("opencode"), &console_cred);
+        h_print_refresh("console_signed_out", &res);
+    host = res.host;
+    let meta0: Vec<JsonTField> = h_meta0();
+    let no_client: OeCred = h_oauth("chatgpt-token-sharing",
+        "tr1", "ta1", 0, false, &meta0);
+    res = oe_refresh_impl(host, h_s("openai"), &no_client);
+        h_print_refresh("chatgpt_no_client", &res);
+    host = res.host;
+    let cmeta: Vec<JsonTField> =
+        h_meta2("clientID", "client-abc", "email", "u@example.com");
+    let chatgpt_cred: OeCred = h_oauth("chatgpt-token-sharing",
+        "tr1", "ta1", 0, true, &cmeta);
+    res = oe_refresh_impl(host, h_s("openai"), &chatgpt_cred);
+        h_print_refresh("chatgpt_ok", &res);
+    host = res.host;
+    res = oe_refresh_impl(host, h_s("openai"), &chatgpt_cred);
+        h_print_refresh("chatgpt_expired", &res);
+    host = res.host;
+    h_refresh_litellm_legacy(host);
+}
+
+fn h_refresh_litellm_legacy(host: OeHost) {
+    host = h_http(host, 200,
+        "{\"access_token\":\"la2\",\"refresh_token\":\"lr2\",\"expires_in\":900,\"user_id\":\"u1\",\"team_id\":\"t1\"}");
+    host = h_http(host, 200,
+        "{\"access_token\":\"oa2\",\"refresh_token\":\"or2\",\"expires_in\":3600}");
+    let meta0: Vec<JsonTField> = h_meta0();
+    let missing: OeCred =
+        h_oauth("browser", "lr1", "la1", 0, false, &meta0);
+    let res: OeImplRes =
+        oe_refresh_impl(host, h_s("litellm"), &missing);
+        h_print_refresh("litellm_missing_sign", &res);
+    host = res.host;
+    let meta: Vec<JsonTField> = Vec::new();
+    meta = oe_push_jfield(meta, oe_jfield("clientID",
+        oe_jstr(h_s("lc1"))));
+    meta = oe_push_jfield(meta, oe_jfield("tokenEndpoint",
+        oe_jstr(h_s("https://litellm.example.com/token"))));
+    meta = oe_push_jfield(meta, oe_jfield("revocationEndpoint",
+        oe_jstr(h_s("https://litellm.example.com/revoke"))));
+    meta = oe_push_jfield(meta, oe_jfield("resource",
+        oe_jstr(h_s("https://litellm.example.com"))));
+    meta = oe_push_jfield(meta, oe_jfield("baseURL",
+        oe_jstr(h_s("https://litellm.example.com"))));
+    let litellm_cred: OeCred =
+        h_oauth("browser", "lr1", "la1", 0, true, &meta);
+    res = oe_refresh_impl(host, h_s("litellm"), &litellm_cred);
+        h_print_refresh("litellm_ok", &res);
+    host = res.host;
+    let ometa: Vec<JsonTField> = h_meta1("accountID", "acct-1");
+    let legacy: OeCred =
+        h_oauth("chatgpt-browser", "or1", "oa1", 0, true, &ometa);
+    res = oe_refresh_impl(host, h_s("openai"), &legacy);
+        h_print_refresh("openai_legacy_ok", &res);
+    host = res.host;
+    h_print_logs(&host);
+}
+
+fn h_revoke_dispatch() {
+    h_scenario("revoke_dispatch");
+    let host: OeHost = h_host();
+    host = h_http(host, 200, "");
+    host = h_http(host, 500, "nope");
+    host = h_http(host, 200, "");
+    host = h_http(host, 200, "");
+    host = h_http(host, 400, "");
+    host = h_http(host, 200, "");
+    host = h_http(host, 200, "");
+    let meta0: Vec<JsonTField> = h_meta0();
+    let cred: OeCred = h_oauth("device", "r1", "a1", 0, false, &meta0);
+    let res: OeRevokeImplRes =
+        oe_revoke_impl(host, h_s("custom"), &cred);
+        h_print_revoke("unknown_integration", &res);
+    host = res.host;
+    res = oe_revoke_impl(host, h_s("xai"), &cred);
+        h_print_revoke("xai_ok", &res);
+    host = res.host;
+    let browser: OeCred =
+        h_oauth("browser", "r1", "a1", 0, false, &meta0);
+    res = oe_revoke_impl(host, h_s("xai"), &browser);
+        h_print_revoke("xai_fail", &res);
+    host = res.host;
+    let gmeta: Vec<JsonTField> =
+        h_meta1("instanceUrl", "https://gitlab.example.com");
+    let gitlab: OeCred = h_oauth("pkce", "gr1", "ga1", 0, true, &gmeta);
+    res = oe_revoke_impl(host, h_s("gitlab"), &gitlab);
+        h_print_revoke("gitlab_ok", &res);
+    host = res.host;
+    let google: OeCred =
+        h_oauth("google", "gr1", "ga1", 0, false, &meta0);
+    res = oe_revoke_impl(host, h_s("google-ai-plan"), &google);
+        h_print_revoke("google_ok", &res);
+    host = res.host;
+    res = oe_revoke_impl(host, h_s("google-ai-plan"), &google);
+        h_print_revoke("google_fail", &res);
+    host = res.host;
+    h_revoke_dispatch_2(host);
+}
+
+fn h_revoke_dispatch_2(host: OeHost) {
+    let meta0: Vec<JsonTField> = h_meta0();
+    let digitalocean: OeCred =
+        h_oauth("browser", "dr1", "da1", 0, false, &meta0);
+    let res: OeRevokeImplRes =
+        oe_revoke_impl(host, h_s("digitalocean"), &digitalocean);
+        h_print_revoke("digitalocean_ok", &res);
+    host = res.host;
+    let cmeta: Vec<JsonTField> =
+        h_meta1("server", "https://console.example.com");
+    let console_cred: OeCred =
+        h_oauth("device", "cr1", "ca1", 0, true, &cmeta);
+    res = oe_revoke_impl(host, h_s("opencode"), &console_cred);
+        h_print_revoke("console_ok", &res);
+    host = res.host;
+    let litellm: OeCred =
+        h_oauth("browser", "lr1", "la1", 0, false, &meta0);
+    res = oe_revoke_impl(host, h_s("litellm"), &litellm);
+        h_print_revoke("litellm_no_sign", &res);
+    host = res.host;
+    let chatgpt: OeCred = h_oauth("chatgpt-token-sharing",
+        "tr1", "ta1", 0, false, &meta0);
+    res = oe_revoke_impl(host, h_s("openai"), &chatgpt);
+        h_print_revoke("chatgpt_no_client", &res);
+    host = res.host;
+    h_print_logs(&host);
+}
+
+fn h_resolve_credential() {
+    h_scenario("resolve_credential");
+    let host: OeHost = h_host();
+    host = h_http(host, 200,
+        "{\"access_token\":\"a2\",\"refresh_token\":\"r2\",\"expires_in\":7200}");
+    host = h_http(host, 400, "bad grant");
+    let store: OeStore = oe_store_new();
+    let meta0: Vec<JsonTField> = h_meta0();
+    let key_cred: OeCred = h_key_cred("k1");
+    store = oe_store_add(store, h_s("id-key"), h_s("custom"),
+        h_s("default"), true, &key_cred);
+    let fresh: OeCred =
+        h_oauth("device", "rf", "af", 9000000, false, &meta0);
+    store = oe_store_add(store, h_s("id-fresh"), h_s("xai"),
+        h_s("default"), true, &fresh);
+    let expiring: OeCred =
+        h_oauth("device", "r1", "a1", 1000000, false, &meta0);
+    store = oe_store_add(store, h_s("id-expiring"), h_s("xai"),
+        h_s("work"), false, &expiring);
+    let unregistered: OeCred =
+        h_oauth("device", "r9", "a9", 1000000, false, &meta0);
+    store = oe_store_add(store, h_s("id-unregistered"),
+        h_s("github-copilot"), h_s("default"), true, &unregistered);
+    let res: OeResolveRes =
+        oe_resolve_credential(host, store, h_s("id-nope"), false);
+        h_print_resolve("missing", &res);
+    host = res.host;
+    store = res.store;
+    res = oe_resolve_credential(host, store, h_s("id-key"), false);
+        h_print_resolve("key", &res);
+    host = res.host;
+    store = res.store;
+    res = oe_resolve_credential(host, store, h_s("id-fresh"), false);
+        h_print_resolve("fresh", &res);
+    host = res.host;
+    store = res.store;
+    res = oe_resolve_credential(host, store,
+        h_s("id-unregistered"), false);
+        h_print_resolve("unregistered", &res);
+    host = res.host;
+    store = res.store;
+    res = oe_resolve_credential(host, store, h_s("id-expiring"),
+        false);
+        h_print_resolve("refreshed", &res);
+    host = res.host;
+    store = res.store;
+    h_out("store", h_store_str(&store));
+    h_resolve_credential_2(host, store);
+}
+
+fn h_resolve_credential_2(host: OeHost, store: OeStore) {
+    let meta0: Vec<JsonTField> = h_meta0();
+    let expiring2: OeCred =
+        h_oauth("browser", "r3", "a3", 1000000, false, &meta0);
+    store = oe_store_add(store, h_s("id-expiring2"), h_s("xai"),
+        h_s("other"), false, &expiring2);
+    let res: OeResolveRes =
+        oe_resolve_credential(host, store, h_s("id-expiring2"), false);
+        h_print_resolve("refresh_error", &res);
+    host = res.host;
+    store = res.store;
+    h_out("store", h_store_str(&store));
+    h_print_logs(&host);
+}
+
+fn h_remove_credential() {
+    h_scenario("remove_credential");
+    let host: OeHost = h_host();
+    host = h_http(host, 200, "");
+    let store: OeStore = oe_store_new();
+    let meta0: Vec<JsonTField> = h_meta0();
+    let cred_a: OeCred =
+        h_oauth("device", "ra", "aa", 0, false, &meta0);
+    store = oe_store_add(store, h_s("id-a"), h_s("xai"),
+        h_s("first"), true, &cred_a);
+    let cred_b: OeCred =
+        h_oauth("device", "rb", "ab", 0, false, &meta0);
+    store = oe_store_add(store, h_s("id-b"), h_s("xai"),
+        h_s("second"), false, &cred_b);
+    let key_cred: OeCred = h_key_cred("k1");
+    store = oe_store_add(store, h_s("id-key"), h_s("custom"),
+        h_s("default"), true, &key_cred);
+    let res: OeRemoveRes =
+        oe_remove_credential(host, store, h_s("id-a"));
+        h_out("removed_active", h_bool(res.removed));
+    host = res.host;
+    store = res.store;
+    h_out("store", h_store_str(&store));
+    res = oe_remove_credential(host, store, h_s("id-nope"));
+        h_out("removed_missing", h_bool(res.removed));
+    host = res.host;
+    store = res.store;
+    res = oe_remove_credential(host, store, h_s("id-key"));
+        h_out("removed_key", h_bool(res.removed));
+    host = res.host;
+    store = res.store;
+    h_out("store", h_store_str(&store));
+    h_print_logs(&host);
+}
+
+fn h_curl_transport() {
+    h_scenario("curl_transport");
+    let host: OeHost = h_host();
+    host = oe_host_queue_curl(host, 0,
+        h_s("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-Test:  spaced value \r\n\r\n{\"ok\":true}"));
+    host = oe_host_queue_curl(host, 0,
+        h_s("HTTP/1.1 204 No Content\r\n\r\n"));
+    host = oe_host_queue_curl(host, 0,
+        h_s("HTTP/1.1 201 Created\r\nContent-Length: 5\r\n\r\nhello"));
+    host = oe_host_queue_curl(host, 0,
+        h_s("HTTP/1.1 200 Connection established\r\n\r\nHTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\n\r\nmissing"));
+    host = oe_host_queue_curl(host, 7, h_s("curl: (7) failed"));
+    host = oe_host_queue_curl_error(host);
+    host = oe_host_queue_curl(host, 0,
+        h_s("HTTP/1.1 abc Weird\r\nNoColonLine\r\nX-A:1\r\n: novalue\r\n\r\nbody-text"));
+    let headers: Vec<OePair> = h_headers1("Accept", "application/json");
+    let res: OeHttpRes = oe_curl_transport(host, h_s("GET"),
+        h_s("https://api.example.com/items"), &headers, h_s(""));
+        h_print_curl("get_ok", &res);
+    host = res.host;
+    let none: Vec<OePair> = h_no_headers();
+    res = oe_curl_transport(host, h_s("POST"),
+        h_s("https://api.example.com/items"), &none, h_s(""));
+        h_print_curl("post_empty", &res);
+    host = res.host;
+    let json_headers: Vec<OePair> =
+        h_headers1("Content-Type", "application/json");
+    res = oe_curl_transport(host, h_s("post"),
+        h_s("https://api.example.com/items"), &json_headers,
+        h_s("{\"name\":\"x\"}"));
+        h_print_curl("post_body", &res);
+    host = res.host;
+    res = oe_curl_transport(host, h_s("GET"),
+        h_s("https://api.example.com/missing"), &none, h_s(""));
+        h_print_curl("proxy_block", &res);
+    host = res.host;
+    h_curl_transport_2(host);
+}
+
+fn h_curl_transport_2(host: OeHost) {
+    let none: Vec<OePair> = h_no_headers();
+    let res: OeHttpRes = oe_curl_transport(host, h_s("GET"),
+        h_s("https://api.example.com/down"), &none, h_s(""));
+        h_print_curl("exit_nonzero", &res);
+    host = res.host;
+    res = oe_curl_transport(host, h_s("DELETE"),
+        h_s("https://api.example.com/items/1"), &none, h_s(""));
+        h_print_curl("engine_error", &res);
+    host = res.host;
+    res = oe_curl_transport(host, h_s("PUT"),
+        h_s("https://api.example.com/items/2"), &none,
+        h_s("payload"));
+        h_print_curl("weird_status", &res);
+    host = res.host;
+    h_print_logs(&host);
+}
+
+fn h_section_refresh() {
+    h_section("refresh");
+    h_refresh_dispatch_none();
+    h_refresh_xai();
+    h_refresh_gitlab();
+    h_refresh_console_chatgpt();
+    h_revoke_dispatch();
+    h_resolve_credential();
+    h_remove_credential();
+    h_curl_transport();
+}
+
 fn main() {
     h_section_unit();
     h_section_device();
@@ -2879,4 +3612,5 @@ fn main() {
     h_section_browser();
     h_section_gateway();
     h_section_executor();
+    h_section_refresh();
 }

@@ -4269,8 +4269,11 @@ unique refresh tokens).
 ## AD4-oauth_exec-2. Representation / copy expansion
 
 Wide/stateful records (host, authorization, credential,
-executor, store) are single-slot JsonG wrappers to avoid
-wide-struct value-copy fn-size/heap blowup; Json.t is
+executor, store) are flat-fields wrappers: a Vec<OeJ> of
+alternating key/value slots over the local flat OeJ type
+(Obj = flat key/value Vec, no field-struct layer; AD5
+split round replaced the single-slot JsonG wrappers,
+json.sla unchanged); Json.t is
 JsonT (json.sla unchanged, local oe_as_int/oe_as_float
 helpers over jsone_parse_number_bits), f64 expires
 arithmetic via IEEE bits, authorization closures become
@@ -4280,42 +4283,60 @@ near 9e15) wraps in the oracle but not in SLA i64; the
 harness uses a non-overflow boundary value, the overflow
 divergence itself is not modeled.
 
-## AD4-oauth_exec-3. fn-size raise 40000
+## AD4-oauth_exec-3. fn-size split round (AD5, relay 75695)
 
-131 functions over 5000 body lines in the dumped unit
-(2245366 lines, 668 functions), max oe_poll_xai 36678
-body lines, then h_executor2 36433, h_browser_openai2
-34740, oe_poll_copilot 32609, oe_resolve_credential
-31584, oe_poll_console 31532. Crate-level
---fn-size-error 40000 in run_oauth_exec_objdiff.sh,
-pending xiaomao ruling (raise vs split round),
-acp/mcp_remote precedent. Harness sections are
-chain-split (unit/device/codeflow/browser/gateway/
-executor) to stay under the raise.
+Xiaomao rejected the crate-level --fn-size-error 40000
+raise; the split round brought every function under the
+default 5000 guard (no raise anywhere in the objdiff
+script). Measured copy costs (SA body lines): JsonG
+wrapper copy ~5947, flat OeJ wrapper ~3487, Vec<OeJ>
+fields wrapper ~1597, Vec<JsonTField> push ~1100/push vs
+~390 via oe_push_jfield helper, many-return cleanup
+duplication ~3.4x vs single-exit. Changes: JsonG ->
+local flat OeJ + Vec<OeJ> fields wrappers (131 -> 55
+over), Vec push of aggregate elements routed through
+oe_push/oe_push_jfield/oe_push_pair/oe_push_jt/
+oe_push_str helpers (55 -> 45), result constructors take
+&host/&auth with shallow fields copy inside, then the
+remaining 45 functions (32 oe_* + 13 harness) split by
+chain sections / extracted branch tails / single-exit
+(45 -> 0). Final dumped unit 955665 lines, 807
+functions, max oe_oej_to_t 4979 body lines, then
+oe_authorize 4968, oe_google_refresh_with_key 4898;
+oe_poll_xai 36678 -> 1353. build-js with
+--fn-size-error 5000 passes the guard (warnings only).
 
 ## AD4-oauth_exec-4. Verification state; native pending
 
-Stopped mid-batch on the anti-collision closing order
-(Kit delivered the same module). Oracle 707 lines
-byte-identical x2 (sections unit/device/codeflow/
-browser/gateway/executor mirrored in the harness);
-dump-sa unit 2245366 lines. JS differential NOT
-completed: node --jitless --stack-size=8000 reached
-425/707 lines before the run was killed (script timeout
-300s at 339 lines, extended run killed at 425), prefix
-0 diff except 2 google token lines exposing a truncated
-google_client_secret in the SLA port (first 17 of 35
-chars), fixed after the run and not re-verified in JS;
-node with JIT OOM-killed at 169/707, prefix 0 diff.
-Refresh/revoke, resolve/remove and curl_transport are
-ported in the SLA crate but their oracle/harness
-sections were not yet written when stopped, so they are
-uncovered by the differential; also uncovered: real
-socket partial-read/timing/close behavior, double-poll
-after loopback close, resolve file-lock exclusion/
-re-entrancy/changed-meanwhile, ephemeral bind failure,
-command scheduling timing (final outcome only, plus one
+Oracle 805 lines byte-identical x2 (sections unit/
+device/codeflow/browser/gateway/executor/refresh; the
+refresh section added in the AD5 round covers
+refresh_impl/revoke_impl dispatch, per-provider refresh
+(xai/gitlab cache+invalid_grant/console/chatgpt/
+litellm/openai-legacy/poe/snowflake env-token),
+revoke (xai/gitlab/google/digitalocean/console/
+litellm/chatgpt), resolve_credential (missing/key/
+fresh/unregistered/refreshed+store update/refresh
+error), remove_credential (active replacement/missing/
+key) and curl_transport (argv shapes, proxy CONNECT
+block skip, exit-nonzero, engine error, header/status
+parsing edges)). The 9384467 secret-scanning split had
+broken three oracle Printf.sprintf format concatenations
+(oracle did not build); fixed by plain string
+concatenation. JS differential segmented (node
+--jitless --stack-size=8000; full run prefix 457/805
+0 diff at the 900s timeout, including the google token
+lines -- google_client_secret truncation fix
+re-verified 0 diff), then per-section harness variants
+post-split: unit+device+codeflow 323/323, browser
+135/135, gateway 163/163, executor 86/86, refresh
+98/98; union 805/805, all 0 diff. Still uncovered: real socket partial-read/
+timing/close behavior, double-poll after loopback
+close, resolve file-lock exclusion/re-entrancy/
+changed-meanwhile, ephemeral bind failure, command
+scheduling timing (final outcome only, plus one
 controlled pending-message case), real curl engine
 (argv/response parsing only, engine stubbed). Native
-leg written (40000 raise, 8-chunk object build) and
-pending xiaomao's bear SA rerun. WIP, not PASS.
+leg written (default fn-size 5000, 8-chunk object
+build) and pending xiaomao's bear SA rerun. WIP, not
+PASS.

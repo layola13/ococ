@@ -2042,9 +2042,10 @@ let section_browser () =
        let nonce = param_of_url auth.url "nonce" in
        let id_token =
          jwt_of_claims
-           (Printf.sprintf
-              "{\"iss\":\"https://accounts.google.com\",\"aud\":\"680186431664-n77kagmc2shlutibutg718v" ^ "dv027dpl1.apps.googleusercontent.com\",\"nonce\":\"%s\",\"exp\":2000000000,\"email\":\"user@example.com\",\"sub\":\"sub-1\"}"
-              nonce)
+           ("{\"iss\":\"https://accounts.google.com\",\"aud\":\"680186431664-n77kagmc2shlutibutg718v"
+            ^ "dv027dpl1.apps.googleusercontent.com\",\"nonce\":\""
+            ^ nonce
+            ^ "\",\"exp\":2000000000,\"email\":\"user@example.com\",\"sub\":\"sub-1\"}")
        in
        queue_http script 200 [ ("dpop-nonce", "nonce-1") ]
          (Printf.sprintf
@@ -2098,9 +2099,9 @@ let section_browser () =
   google_submit "submit_missing_refresh" (fun nonce ->
       let id_token =
         jwt_of_claims
-          (Printf.sprintf
-             "{\"iss\":\"https://accounts.google.com\",\"aud\":\"680186431664-n77kagmc2shlutibutg718v" ^ "dv027dpl1.apps.googleusercontent.com\",\"nonce\":\"%s\",\"exp\":2000000000}"
-             nonce)
+          ("{\"iss\":\"https://accounts.google.com\",\"aud\":\"680186431664-n77kagmc2shlutibutg718v"
+           ^ "dv027dpl1.apps.googleusercontent.com\",\"nonce\":\""
+           ^ nonce ^ "\",\"exp\":2000000000}")
       in
       Some
         ( 200,
@@ -2114,9 +2115,9 @@ let section_browser () =
   google_submit "submit_scope_missing" (fun nonce ->
       let id_token =
         jwt_of_claims
-          (Printf.sprintf
-             "{\"iss\":\"https://accounts.google.com\",\"aud\":\"680186431664-n77kagmc2shlutibutg718v" ^ "dv027dpl1.apps.googleusercontent.com\",\"nonce\":\"%s\",\"exp\":2000000000}"
-             nonce)
+          ("{\"iss\":\"https://accounts.google.com\",\"aud\":\"680186431664-n77kagmc2shlutibutg718v"
+           ^ "dv027dpl1.apps.googleusercontent.com\",\"nonce\":\""
+           ^ nonce ^ "\",\"exp\":2000000000}")
       in
       Some
         ( 200,
@@ -2936,10 +2937,312 @@ let section_executor () =
    | Error message -> out "connect" ("error(" ^ q message ^ ")"));
   print_logs script
 
+
+(* --- refresh / revoke / resolve / remove / curl --- *)
+
+let section_refresh () =
+  section "refresh";
+  scenario "refresh_dispatch_none";
+  let script = fresh_script () in
+  let env = make_env script in
+  print_refresh "unknown_integration"
+    (Oauth_exec.refresh_impl env ~integration_id:"custom"
+       (oauth_cred "device" "r1" "a1" 0 None));
+  print_refresh "key_cred"
+    (Oauth_exec.refresh_impl env ~integration_id:"xai"
+       (Credential.Key { key = "k1"; metadata = None }));
+  print_refresh "wrong_method"
+    (Oauth_exec.refresh_impl env ~integration_id:"xai"
+       (oauth_cred "pkce" "r1" "a1" 0 None));
+  print_refresh "poe_fresh"
+    (Oauth_exec.refresh_impl env ~integration_id:"poe"
+       (oauth_cred "browser" "r1" "a1" 2000000 None));
+  print_refresh "poe_expired"
+    (Oauth_exec.refresh_impl env ~integration_id:"poe"
+       (oauth_cred "browser" "r1" "a1" 500000 None));
+  script.getenv_table := [ ("SNOWFLAKE_CORTEX_TOKEN", "env-token") ];
+  print_refresh "snowflake_env_token"
+    (Oauth_exec.refresh_impl env ~integration_id:"snowflake-cortex"
+       (oauth_cred "browser" "r1" "a1" 0
+          (meta [ ("account", js "acct1") ])));
+  print_logs script;
+  scenario "refresh_xai";
+  let script = fresh_script () in
+  queue_http script 200 []
+    "{\"access_token\":\"a2\",\"refresh_token\":\"r2\",\"expires_in\":7200}";
+  queue_http script 200 [] "{\"access_token\":\"a3\"}";
+  queue_http script 400 [] "bad grant";
+  queue_http script 200 [] "{\"refresh_token\":\"r4\"}";
+  let env = make_env script in
+  let cred = oauth_cred "device" "r1" "a1" 0 None in
+  print_refresh "ok"
+    (Oauth_exec.refresh_impl env ~integration_id:"xai" cred);
+  print_refresh "keep_refresh"
+    (Oauth_exec.refresh_impl env ~integration_id:"xai" cred);
+  print_refresh "http_error"
+    (Oauth_exec.refresh_impl env ~integration_id:"xai" cred);
+  print_refresh "missing_access"
+    (Oauth_exec.refresh_impl env ~integration_id:"xai" cred);
+  print_logs script;
+  scenario "refresh_gitlab";
+  let script = fresh_script () in
+  queue_http script 200 []
+    "{\"access_token\":\"ga2\",\"refresh_token\":\"gr2\",\"expires_in\":3600}";
+  queue_http script 400 []
+    "{\"error\":\"invalid_grant\",\"error_description\":\"token revoked\"}";
+  let env = make_env script in
+  let cred =
+    oauth_cred "pkce" "gr1" "ga1" 0
+      (meta
+         [
+           ("instanceUrl", js "https://gitlab.example.com");
+           ("clientID", js "client-1234567890");
+         ])
+  in
+  print_refresh "ok"
+    (Oauth_exec.refresh_impl env ~integration_id:"gitlab" cred);
+  print_refresh "cache_hit"
+    (Oauth_exec.refresh_impl env ~integration_id:"gitlab" cred);
+  let cred2 =
+    oauth_cred "pkce" "gr-other" "ga1" 0
+      (meta
+         [
+           ("instanceUrl", js "https://gitlab.example.com");
+           ("clientID", js "client-1234567890");
+         ])
+  in
+  print_refresh "invalid_grant"
+    (Oauth_exec.refresh_impl env ~integration_id:"gitlab" cred2);
+  print_logs script;
+  scenario "refresh_console_chatgpt_litellm_legacy";
+  let script = fresh_script () in
+  queue_http script 200 []
+    "{\"access_token\":\"ca2\",\"refresh_token\":\"cr2\",\"expires_in\":3600,\"org_id\":\"org-9\"}";
+  queue_http script 400 [] "{\"error\":\"invalid_grant\"}";
+  queue_http script 200 []
+    "{\"access_token\":\"ta2\",\"refresh_token\":\"tr2\",\"expires_in\":1800,\"scope\":\"openid profile\"}";
+  queue_http script 400 [] "{\"error\":\"invalid_grant\"}";
+  queue_http script 200 []
+    "{\"access_token\":\"la2\",\"refresh_token\":\"lr2\",\"expires_in\":900,\"user_id\":\"u1\",\"team_id\":\"t1\"}";
+  queue_http script 200 []
+    "{\"access_token\":\"oa2\",\"refresh_token\":\"or2\",\"expires_in\":3600}";
+  let env = make_env script in
+  let console_cred =
+    oauth_cred "device" "cr1" "ca1" 0
+      (meta
+         [
+           ("server", js "https://console.example.com");
+           ("orgID", js "org-1");
+           ("orgName", js "Org One");
+         ])
+  in
+  print_refresh "console_ok"
+    (Oauth_exec.refresh_impl env ~integration_id:"opencode" console_cred);
+  print_refresh "console_signed_out"
+    (Oauth_exec.refresh_impl env ~integration_id:"opencode" console_cred);
+  print_refresh "chatgpt_no_client"
+    (Oauth_exec.refresh_impl env ~integration_id:"openai"
+       (oauth_cred "chatgpt-token-sharing" "tr1" "ta1" 0 None));
+  let chatgpt_cred =
+    oauth_cred "chatgpt-token-sharing" "tr1" "ta1" 0
+      (meta [ ("clientID", js "client-abc"); ("email", js "u@example.com") ])
+  in
+  print_refresh "chatgpt_ok"
+    (Oauth_exec.refresh_impl env ~integration_id:"openai" chatgpt_cred);
+  print_refresh "chatgpt_expired"
+    (Oauth_exec.refresh_impl env ~integration_id:"openai" chatgpt_cred);
+  print_refresh "litellm_missing_sign"
+    (Oauth_exec.refresh_impl env ~integration_id:"litellm"
+       (oauth_cred "browser" "lr1" "la1" 0 None));
+  let litellm_cred =
+    oauth_cred "browser" "lr1" "la1" 0
+      (meta
+         [
+           ("clientID", js "lc1");
+           ("tokenEndpoint", js "https://litellm.example.com/token");
+           ("revocationEndpoint", js "https://litellm.example.com/revoke");
+           ("resource", js "https://litellm.example.com");
+           ("baseURL", js "https://litellm.example.com");
+         ])
+  in
+  print_refresh "litellm_ok"
+    (Oauth_exec.refresh_impl env ~integration_id:"litellm" litellm_cred);
+  print_refresh "openai_legacy_ok"
+    (Oauth_exec.refresh_impl env ~integration_id:"openai"
+       (oauth_cred "chatgpt-browser" "or1" "oa1" 0
+          (meta [ ("accountID", js "acct-1") ])));
+  print_logs script;
+  scenario "revoke_dispatch";
+  let script = fresh_script () in
+  queue_http script 200 [] "";
+  queue_http script 500 [] "nope";
+  queue_http script 200 [] "";
+  queue_http script 200 [] "";
+  queue_http script 400 [] "";
+  queue_http script 200 [] "";
+  queue_http script 200 [] "";
+  let env = make_env script in
+  print_revoke "unknown_integration"
+    (Oauth_exec.revoke_impl env ~integration_id:"custom"
+       (oauth_cred "device" "r1" "a1" 0 None));
+  print_revoke "xai_ok"
+    (Oauth_exec.revoke_impl env ~integration_id:"xai"
+       (oauth_cred "device" "r1" "a1" 0 None));
+  print_revoke "xai_fail"
+    (Oauth_exec.revoke_impl env ~integration_id:"xai"
+       (oauth_cred "browser" "r1" "a1" 0 None));
+  print_revoke "gitlab_ok"
+    (Oauth_exec.revoke_impl env ~integration_id:"gitlab"
+       (oauth_cred "pkce" "gr1" "ga1" 0
+          (meta [ ("instanceUrl", js "https://gitlab.example.com") ])));
+  print_revoke "google_ok"
+    (Oauth_exec.revoke_impl env ~integration_id:"google-ai-plan"
+       (oauth_cred "google" "gr1" "ga1" 0 None));
+  print_revoke "google_fail"
+    (Oauth_exec.revoke_impl env ~integration_id:"google-ai-plan"
+       (oauth_cred "google" "gr1" "ga1" 0 None));
+  print_revoke "digitalocean_ok"
+    (Oauth_exec.revoke_impl env ~integration_id:"digitalocean"
+       (oauth_cred "browser" "dr1" "da1" 0 None));
+  print_revoke "console_ok"
+    (Oauth_exec.revoke_impl env ~integration_id:"opencode"
+       (oauth_cred "device" "cr1" "ca1" 0
+          (meta [ ("server", js "https://console.example.com") ])));
+  print_revoke "litellm_no_sign"
+    (Oauth_exec.revoke_impl env ~integration_id:"litellm"
+       (oauth_cred "browser" "lr1" "la1" 0 None));
+  print_revoke "chatgpt_no_client"
+    (Oauth_exec.revoke_impl env ~integration_id:"openai"
+       (oauth_cred "chatgpt-token-sharing" "tr1" "ta1" 0 None));
+  print_logs script;
+  scenario "resolve_credential";
+  let script = fresh_script () in
+  queue_http script 200 []
+    "{\"access_token\":\"a2\",\"refresh_token\":\"r2\",\"expires_in\":7200}";
+  queue_http script 400 [] "bad grant";
+  let env = make_env script in
+  let store = Credential.create_store () in
+  add_entry store "id-key" "custom" "default" true
+    (Credential.Key { key = "k1"; metadata = None });
+  add_entry store "id-fresh" "xai" "default" true
+    (oauth_cred "device" "rf" "af" 9000000 None);
+  add_entry store "id-expiring" "xai" "work" false
+    (oauth_cred "device" "r1" "a1" 1000000 None);
+  add_entry store "id-unregistered" "github-copilot" "default" true
+    (oauth_cred "device" "r9" "a9" 1000000 None);
+  print_resolve "missing"
+    (Oauth_exec.resolve_credential env store ~id:"id-nope" ());
+  print_resolve "key"
+    (Oauth_exec.resolve_credential env store ~id:"id-key" ());
+  print_resolve "fresh"
+    (Oauth_exec.resolve_credential env store ~id:"id-fresh" ());
+  print_resolve "unregistered"
+    (Oauth_exec.resolve_credential env store ~id:"id-unregistered" ());
+  print_resolve "refreshed"
+    (Oauth_exec.resolve_credential env store ~id:"id-expiring" ());
+  out "store" (store_str store);
+  add_entry store "id-expiring2" "xai" "other" false
+    (oauth_cred "browser" "r3" "a3" 1000000 None);
+  print_resolve "refresh_error"
+    (Oauth_exec.resolve_credential env store ~id:"id-expiring2" ());
+  out "store" (store_str store);
+  print_logs script;
+  scenario "remove_credential";
+  let script = fresh_script () in
+  queue_http script 200 [] "";
+  let env = make_env script in
+  let store = Credential.create_store () in
+  add_entry store "id-a" "xai" "first" true
+    (oauth_cred "device" "ra" "aa" 0 None);
+  add_entry store "id-b" "xai" "second" false
+    (oauth_cred "device" "rb" "ab" 0 None);
+  add_entry store "id-key" "custom" "default" true
+    (Credential.Key { key = "k1"; metadata = None });
+  out_b "removed_active"
+    (Oauth_exec.remove_credential env store ~id:"id-a");
+  out "store" (store_str store);
+  out_b "removed_missing"
+    (Oauth_exec.remove_credential env store ~id:"id-nope");
+  out_b "removed_key"
+    (Oauth_exec.remove_credential env store ~id:"id-key");
+  out "store" (store_str store);
+  print_logs script;
+  scenario "curl_transport";
+  let script = fresh_script () in
+  queue_curl 0
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-Test:  spaced value \r\n\r\n{\"ok\":true}";
+  queue_curl 0 "HTTP/1.1 204 No Content\r\n\r\n";
+  queue_curl 0
+    "HTTP/1.1 201 Created\r\nContent-Length: 5\r\n\r\nhello";
+  queue_curl 0
+    "HTTP/1.1 200 Connection established\r\n\r\nHTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\n\r\nmissing";
+  queue_curl 7 "curl: (7) failed";
+  queue_curl_error ();
+  queue_curl 0
+    "HTTP/1.1 abc Weird\r\nNoColonLine\r\nX-A:1\r\n: novalue\r\n\r\nbody-text";
+  print_curl "get_ok"
+    (Oauth_exec.curl_transport
+       {
+         Oauth_exec.meth = "GET";
+         url = "https://api.example.com/items";
+         headers = [ ("Accept", "application/json") ];
+         body = "";
+       });
+  print_curl "post_empty"
+    (Oauth_exec.curl_transport
+       {
+         Oauth_exec.meth = "POST";
+         url = "https://api.example.com/items";
+         headers = [];
+         body = "";
+       });
+  print_curl "post_body"
+    (Oauth_exec.curl_transport
+       {
+         Oauth_exec.meth = "post";
+         url = "https://api.example.com/items";
+         headers = [ ("Content-Type", "application/json") ];
+         body = "{\"name\":\"x\"}";
+       });
+  print_curl "proxy_block"
+    (Oauth_exec.curl_transport
+       {
+         Oauth_exec.meth = "GET";
+         url = "https://api.example.com/missing";
+         headers = [];
+         body = "";
+       });
+  print_curl "exit_nonzero"
+    (Oauth_exec.curl_transport
+       {
+         Oauth_exec.meth = "GET";
+         url = "https://api.example.com/down";
+         headers = [];
+         body = "";
+       });
+  print_curl "engine_error"
+    (Oauth_exec.curl_transport
+       {
+         Oauth_exec.meth = "DELETE";
+         url = "https://api.example.com/items/1";
+         headers = [];
+         body = "";
+       });
+  print_curl "weird_status"
+    (Oauth_exec.curl_transport
+       {
+         Oauth_exec.meth = "PUT";
+         url = "https://api.example.com/items/2";
+         headers = [];
+         body = "payload";
+       });
+  print_logs script
+
 let () =
   section_unit ();
   section_device ();
   section_codeflow ();
   section_browser ();
   section_gateway ();
-  section_executor ()
+  section_executor ();
+  section_refresh ()
