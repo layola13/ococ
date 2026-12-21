@@ -95,9 +95,21 @@ probe, the plugin is a no-op (returns the event unchanged).
   asks with a TUI confirm dialog (安装/取消) and installs on confirm.
 - `/breaklimit-stop`: disable interception; free-limit errors settle
   as they would without the plugin.
-- `/breaklimit-next`: move to the next node in speed order.
-- `/breaklimit-status`: current node, latency, node count, spent count.
+- `/breaklimit-next`: move to the next node in speed order (switches
+  the real selector through the Clash API).
+- `/breaklimit-status`: opens a status window with every node's real
+  identity (name, subscription group, type/transport, port, latency,
+  speed) plus current-node and spent marks; its 测速 button re-probes
+  every node, drops dead ones, re-measures the fastest few and
+  re-sorts by latency.
 - `/breaklimit-probe`: clear the node table so the next turn re-probes.
+
+Node identity comes from the parsed outbounds: the name is the node
+link fragment (or host:port), the group is the subscription column.
+`VPN_SUB_GROUPS` names each subscription in order (default
+订阅分组1, 订阅分组2, ...); single nodes from `VPN_NODES` show as
+本地节点. Throughput is sampled for the fastest `VPN_SPEEDTEST_TOP`
+nodes only, so startup stays short.
 
 The tui and server parts share state through
 `$XDG_STATE_HOME/opencode/singbox-rotate/breaklimit.json` (0600);

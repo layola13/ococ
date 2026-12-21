@@ -14,8 +14,15 @@ open Plugin_sdk
 
 let dialog_seq = ref 0
 
-let dialog_confirm ~title ~message ~confirm_label ~cancel_label =
+let dialog_confirm ~title ~message ~confirm_label ~cancel_label ?size () =
   incr dialog_seq;
+  (match size with
+   | Some size ->
+       emit
+         (Json.Object
+            [ ("type", Json.String "dialog_set");
+              ("size", Json.String size) ])
+   | None -> ());
   let seq = !dialog_seq in
   emit
     (Json.Object
@@ -59,7 +66,7 @@ let start_run _ =
           ~message:
             "breaklimit 需要 sing-box 才能切换节点。现在下载安装到 \
              ~/.local/state/opencode/singbox-rotate/bin ？"
-          ~confirm_label:"安装" ~cancel_label:"取消"
+          ~confirm_label:"安装" ~cancel_label:"取消" ()
       then
         match Breaklimit_common.install_sing_box () with
         | Some bin ->
@@ -133,6 +140,135 @@ let cmd_next =
         Ok [ status_text (read_state ()) ]);
   }
 
+(* Non-blocking dialog.show: fire and forget, the host presents
+   it after the dispatch completes. Used for the status window so
+   the pretty table is not squashed into a toast line. *)
+let dialog_show ~title ~message =
+  incr dialog_seq;
+  emit
+    (Json.Object
+       [
+         ("type", Json.String "dialog");
+         ("seq", Json.Number (string_of_int !dialog_seq));
+         ("kind", Json.String "show");
+         ("title", Json.String title);
+         ("message", Json.String message);
+         ("size", Json.String "large");
+       ])
+
+(* Aligned table for the status window. Rows are string lists and
+   column widths are computed from the data (fe_width counts CJK
+   as 2) so group names never skew the layout. *)
+let status_table (state : Breaklimit_common.state) =
+  let open Breaklimit_common in
+  if not state.enabled then
+    "breaklimit: off\n\n/breaklimit-start 开启节点轮询"
+  else
+    let header = [ "#"; "节点"; "分组"; "类型"; "端口"; "延迟"; "速度"; "" ] in
+    let rows =
+      List.mapi
+        (fun i (n : node) ->
+          let status =
+            if n.tag = state.current then "▶ 使用中"
+            else if List.mem n.tag state.exhausted then "✕ 本轮用尽"
+            else ""
+          in
+          [
+            string_of_int (i + 1);
+            (if n.name = "" then n.tag else n.name);
+            (if n.group = "" then "-" else n.group);
+            (if n.transport = "" || n.transport = "tcp" then n.kind
+             else n.kind ^ "/" ^ n.transport);
+            string_of_int n.port;
+            Printf.sprintf "%dms" n.ms;
+            pretty_speed n.speed;
+            status;
+          ])
+        state.nodes
+    in
+    let all = header :: rows in
+    let width col =
+      List.fold_left
+        (fun acc row -> max acc (fe_width (List.nth row col)))
+        0 all
+    in
+    let widths = List.init (List.length header) width in
+    let line row =
+      let cells =
+        List.mapi (fun c cell -> fe_pad (List.nth widths c) cell) row
+      in
+      String.concat "  " cells
+    in
+    let rule =
+      String.concat "  "
+        (List.map (fun w -> String.concat "" (List.init w (fun _ -> "─"))) widths)
+    in
+    String.concat "\n"
+      ([
+         Printf.sprintf "当前节点：%s (%dms)   节点数：%d   本轮已用尽：%d"
+           (if state.current = "" then "无" else state.current)
+           state.current_ms (List.length state.nodes)
+           (List.length state.exhausted);
+         "";
+         line header;
+         rule;
+       ]
+      @ List.map line rows)
+
+(* Re-probe every node from the tui process (Clash API on the recorded
+   api_port), drop dead ones, re-measure the fastest few, sort by
+   speed order (latency, fastest first) and persist. This is the
+   "测速" button behind the status window. *)
+let reprobe () =
+  let open Breaklimit_common in
+  let state = read_state () in
+  if state.nodes = [] then state
+  else
+    let timeout_ms = 5000 in
+    let probed =
+      List.filter_map
+        (fun (n : node) ->
+          match
+            clash_delay_once ~api_port:state.api_port ~timeout_ms n.tag
+          with
+          | Some ms -> Some { n with ms }
+          | None -> None)
+        state.nodes
+    in
+    let sorted =
+      List.stable_sort
+        (fun (a : node) b -> compare a.ms b.ms)
+        probed
+    in
+    let sorted =
+      List.mapi
+        (fun i (n : node) ->
+          if i < 5 then
+            {
+              n with
+              speed =
+                measure_speed ~port:state.port
+                  ~url:
+                    "https://speed.cloudflare.com/__down?bytes=1000000"
+                  ~timeout_s:3. n.tag state.api_port;
+            }
+          else n)
+        sorted
+    in
+    let current =
+      if List.exists (fun (n : node) -> n.tag = state.current) sorted then
+        state.current
+      else match sorted with n :: _ -> n.tag | [] -> ""
+    in
+    let current_ms =
+      match List.find_opt (fun (n : node) -> n.tag = current) sorted with
+      | Some n -> n.ms
+      | None -> 0
+    in
+    let updated = { state with nodes = sorted; current; current_ms } in
+    write_state updated;
+    updated
+
 let cmd_status =
   {
     (default_tui_command ~key:"breaklimit.status") with
@@ -142,7 +278,19 @@ let cmd_status =
     slash_name = Some "breaklimit-status";
     run =
       (fun _ ->
-        Ok [ Breaklimit_common.status_text (Breaklimit_common.read_state ()) ]);
+        let state = Breaklimit_common.read_state () in
+        let again =
+          dialog_confirm ~size:"large" ~title:"breaklimit 节点状态"
+            ~message:(status_table state)
+            ~confirm_label:"测速" ~cancel_label:"关闭" ()
+        in
+        if again then begin
+          let updated = reprobe () in
+          dialog_show ~title:"breaklimit 节点状态（已重新测速）"
+            ~message:(status_table updated);
+          Ok [ Breaklimit_common.status_text updated ]
+        end
+        else Ok [ Breaklimit_common.status_text state ]);
   }
 
 let cmd_probe =

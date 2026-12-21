@@ -34,7 +34,37 @@ let read_file path =
       (fun () -> Some (In_channel.input_all ic))
   with _ -> None
 
-type node = { tag : string; ms : int }
+type node = {
+  tag : string;
+  name : string;
+  kind : string; (* vless, vmess, trojan, shadowsocks, hysteria2, http, socks *)
+  port : int;
+  transport : string; (* tcp, ws, grpc, http, ... *)
+  group : string; (* subscription group, e.g. 订阅分组1 *)
+  ms : int; (* latency *)
+  speed : int; (* bytes per second, 0 = not measured *)
+}
+
+let empty_node ~tag =
+  { tag; name = tag; kind = ""; port = 0; transport = ""; group = ""; ms = 0; speed = 0 }
+
+let pretty_speed bps =
+  if bps <= 0 then "-"
+  else if bps >= 1_000_000 then Printf.sprintf "%.1fMB/s" (float_of_int bps /. 1e6)
+  else Printf.sprintf "%dKB/s" (bps / 1024)
+
+let node_line ~current i (n : node) =
+  let mark = if n.tag = current then "▶" else " " in
+  let kind =
+    if n.kind = "" then ""
+    else if n.transport = "" || n.transport = "tcp" then n.kind
+    else n.kind ^ "/" ^ n.transport
+  in
+  Printf.sprintf "  #%d %s %s [%s] %s :%d %dms %s" (i + 1) mark
+    (if n.name = "" then n.tag else n.name)
+    (if n.group = "" then "-" else n.group)
+    kind n.port n.ms (pretty_speed n.speed)
+
 
 type state = {
   enabled : bool;
@@ -80,19 +110,32 @@ let read_state () =
             | Some (Json.Array items) ->
                 List.filter_map
                   (function
-                    | Json.Object fields -> (
-                        match
-                          ( List.assoc_opt "tag" fields,
-                            List.assoc_opt "ms" fields )
-                        with
-                        | Some (Json.String tag), Some (Json.Number n) ->
-                            Some
-                              {
-                                tag;
-                                ms = Option.value (int_of_string_opt n)
-                                       ~default:0;
-                              }
-                        | _ -> None)
+                    | Json.Object fields ->
+                        let s name =
+                          match List.assoc_opt name fields with
+                          | Some (Json.String v) -> v
+                          | _ -> ""
+                        in
+                        let n name =
+                          match List.assoc_opt name fields with
+                          | Some (Json.Number v) ->
+                              Option.value (int_of_string_opt v) ~default:0
+                          | _ -> 0
+                        in
+                        let tag = s "tag" in
+                        if tag = "" then None
+                        else
+                          Some
+                            {
+                              tag;
+                              name = (let v = s "name" in if v = "" then tag else v);
+                              kind = s "kind";
+                              port = n "port";
+                              transport = s "transport";
+                              group = s "group";
+                              ms = n "ms";
+                              speed = n "speed";
+                            }
                     | _ -> None)
                   items
             | _ -> []
@@ -135,7 +178,13 @@ let write_state (state : state) =
            Json.Object
              [
                ("tag", Json.String n.tag);
+               ("name", Json.String n.name);
+               ("kind", Json.String n.kind);
+               ("port", Json.Number (string_of_int n.port));
+               ("transport", Json.String n.transport);
+               ("group", Json.String n.group);
                ("ms", Json.Number (string_of_int n.ms));
+               ("speed", Json.Number (string_of_int n.speed));
              ])
          state.nodes)
   in
@@ -186,11 +235,8 @@ let status_text (state : state) =
     let node_lines =
       List.mapi
         (fun i (n : node) ->
-          let marks =
-            (if n.tag = state.current then " ▶使用中" else "")
-            ^ if List.mem n.tag state.exhausted then " ✕本轮已用尽" else ""
-          in
-          Printf.sprintf "  #%d %s %dms%s" (i + 1) n.tag n.ms marks)
+          node_line ~current:state.current i n
+          ^ if List.mem n.tag state.exhausted then " ✕本轮已用尽" else "")
         state.nodes
     in
     String.concat "\n" (header :: node_lines)
@@ -364,3 +410,27 @@ let clash_put_pool ~api_port tag =
       |]
   in
   code = 0
+
+(* Throughput sample for one node, through the mixed inbound while
+   [tag] is selected: download a bounded URL with curl and divide
+   bytes by elapsed time. Returns bytes/second (0 on failure). *)
+let measure_speed ~port ~url ~timeout_s tag api_port =
+  if not (clash_put_pool ~api_port tag) then 0
+  else
+    let proxy = Printf.sprintf "http://127.0.0.1:%d" port in
+    let started = Unix.gettimeofday () in
+    let code, body =
+      run_cmd_capture
+        [|
+          "curl";
+          "-sS";
+          "--max-time";
+          Printf.sprintf "%.1f" timeout_s;
+          "--proxy";
+          proxy;
+          url;
+        |]
+    in
+    let elapsed = Unix.gettimeofday () -. started in
+    if code <> 0 || elapsed <= 0. then 0
+    else int_of_float (float_of_int (String.length body) /. elapsed)

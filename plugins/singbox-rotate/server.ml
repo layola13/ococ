@@ -121,6 +121,10 @@ let exe_dir () =
 type cfg = {
   sub_urls : string list;
   nodes : string list;
+  (* Subscription column for the status table: one group name per
+     subscription URL (VPN_SUB_GROUPS, comma separated, in order),
+     defaulting to 订阅分组1, 订阅分组2, ... when unset. *)
+  sub_groups : string list;
   port : int;
   api_port : int;
   rotate_status : int list;
@@ -133,6 +137,11 @@ type cfg = {
      per-try delay-test timeout in seconds. *)
   speed_tries : int;
   speed_timeout_s : float;
+  (* Throughput sample through the mixed proxy for the N fastest
+     nodes only (0 disables), bounded by [speedtest_timeout_s]. *)
+  speedtest_top : int;
+  speedtest_url : string;
+  speedtest_timeout_s : float;
 }
 
 let strip_quotes s =
@@ -203,10 +212,16 @@ let load_cfg () =
         | Some ("1" | "true" | "TRUE" | "yes") -> true
         | _ -> false
       in
+      let sub_groups =
+        match get_opt tbl "VPN_SUB_GROUPS" with
+        | Some v -> split_multi ",;" v
+        | None -> []
+      in
       Some
         {
           sub_urls;
           nodes;
+          sub_groups;
           port = get_int tbl "VPN_PORT" 10808;
           api_port = get_int tbl "VPN_API_PORT" 9090;
           rotate_status;
@@ -218,6 +233,13 @@ let load_cfg () =
           speed_tries = get_int tbl "VPN_SPEED_TRIES" 3;
           speed_timeout_s =
             float_of_int (get_int tbl "VPN_SPEED_TIMEOUT" 5);
+          speedtest_top = get_int tbl "VPN_SPEEDTEST_TOP" 5;
+          speedtest_url =
+            Option.value (get_opt tbl "VPN_SPEEDTEST_URL")
+              ~default:
+                "https://speed.cloudflare.com/__down?bytes=1000000";
+          speedtest_timeout_s =
+            float_of_int (get_int tbl "VPN_SPEEDTEST_TIMEOUT" 3);
         }
 
 (* ---------- encoding helpers ---------- *)
@@ -989,39 +1011,62 @@ let probe_latency ~api_port ~tries ~timeout_ms tag =
   in
   loop tries None
 
-(* Probe every tag, drop dead nodes, sort fastest-first and print
-   the node table to stderr. Returns the sorted (tag, ms) probe
-   table ([] when nothing is usable). The caller records it in
-   state once state is defined. *)
-let probe_and_sort_nodes cfg (tags : string list) : (string * int) list =
+(* Throughput sample: shared with the tui part
+   (Breaklimit_common.measure_speed), so /breaklimit-status's
+   测速 button and the startup probe agree. *)
+let measure_speed = Breaklimit_common.measure_speed
+
+(* Probe every node, drop dead ones, sort fastest-first and print
+   the table to stderr. [meta] carries each tag's real identity
+   (name/kind/port/transport/group); latency is filled in here and
+   the speed sample runs for the fastest [speedtest_top] nodes.
+   Returns the sorted node list ([] when nothing is usable). *)
+let probe_and_sort_nodes cfg (meta : Breaklimit_common.node list) :
+    Breaklimit_common.node list =
   let timeout_ms = int_of_float (cfg.speed_timeout_s *. 1000.) in
   let results =
     List.filter_map
-      (fun tag ->
-        match probe_latency ~api_port:cfg.api_port ~tries:cfg.speed_tries
-                ~timeout_ms tag
+      (fun (node : Breaklimit_common.node) ->
+        match
+          probe_latency ~api_port:cfg.api_port ~tries:cfg.speed_tries
+            ~timeout_ms node.tag
         with
-        | Some ms -> Some (tag, ms)
+        | Some ms -> Some { node with ms }
         | None ->
-            log_line "probe %s: dead (no response in %d tries), removed"
-              tag cfg.speed_tries;
+            log_line "probe %s (%s): dead (no response in %d tries), removed"
+              node.name node.tag cfg.speed_tries;
             None)
-      tags
+      meta
   in
   let sorted =
     List.stable_sort
-      (fun (_, a) (_, b) -> compare a b)
+      (fun (a : Breaklimit_common.node) b -> compare a.ms b.ms)
       results
   in
+  (* Throughput only where it informs the order the user sees:
+     the fastest few. The rest keep speed = 0 ("-"). *)
+  let sorted =
+    List.mapi
+      (fun i (node : Breaklimit_common.node) ->
+        if i < cfg.speedtest_top then
+          {
+            node with
+            speed =
+              measure_speed ~port:cfg.port ~url:cfg.speedtest_url
+                ~timeout_s:cfg.speedtest_timeout_s node.tag cfg.api_port;
+          }
+        else node)
+      sorted
+  in
   List.iteri
-    (fun i (tag, ms) ->
-      log_line "node #%d %s: %dms" (i + 1) tag ms)
+    (fun i (n : Breaklimit_common.node) ->
+      log_line "%s" (Breaklimit_common.node_line ~current:"" i n))
     sorted;
   (match sorted with
    | [] -> log_line "probe: no usable node, plugin inactive"
-   | (_, ms) :: _ ->
-       log_line "probe: %d usable node(s), fastest %dms selected first"
-         (List.length sorted) ms);
+   | (n : Breaklimit_common.node) :: _ ->
+       log_line "probe: %d usable node(s), fastest %s %dms selected first"
+         (List.length sorted) n.name n.ms);
   sorted
 
 (* ---------- runtime state ---------- *)
@@ -1111,54 +1156,156 @@ let build_config ~port ~api_port ~tags ?default_tag outbounds =
       ("experimental", Json.Object [ ("clash_api", clash_api) ]);
     ]
 
+(* Human name of a node URI: the #fragment when present (percent
+   decoded), else the host:port. Never echoes credentials. *)
+let node_name_of_uri uri =
+  let fragment =
+    match String.index_opt uri '#' with
+    | Some i -> String.sub uri (i + 1) (String.length uri - i - 1)
+    | None -> ""
+  in
+  if fragment <> "" then
+    (try percent_decode fragment with _ -> fragment)
+  else
+    match scheme_of uri with
+    | Some scheme ->
+        let rest =
+          String.sub uri (String.length scheme + 3)
+            (String.length uri - String.length scheme - 3)
+        in
+        let authority =
+          match String.index_opt rest '/' with
+          | Some i -> String.sub rest 0 i
+          | None -> rest
+        in
+        let hostport =
+          match String.rindex_opt authority '@' with
+          | Some at ->
+              String.sub authority (at + 1) (String.length authority - at - 1)
+          | None -> authority
+        in
+        if hostport = "" then scheme else hostport
+    | None -> uri
+
+let string_field_of obj key =
+  match Json.find key obj with Some (Json.String s) -> Some s | _ -> None
+
+let int_field_of obj key =
+  match Json.find key obj with
+  | Some (Json.Number n) -> int_of_string_opt n
+  | _ -> None
+
+(* Metadata for the status table, read back from the generated
+   outbound object (type/port/transport are already there). *)
+let node_meta_of_outbound ~tag ~name ~group (outbound : Json.t) =
+  let kind =
+    Option.value (string_field_of outbound "type") ~default:""
+  in
+  let port =
+    Option.value (int_field_of outbound "server_port") ~default:0
+  in
+  let transport =
+    match Json.find "transport" outbound with
+    | Some transport -> (
+        match string_field_of transport "type" with
+        | Some t -> t
+        | None -> "tcp")
+    | None -> "tcp"
+  in
+  {
+    Breaklimit_common.tag = tag;
+    name;
+    kind;
+    port;
+    transport;
+    group;
+    ms = 0;
+    speed = 0;
+  }
+
 let collect_outbounds (cfg : cfg) =
   let raw_nodes = ref [] in
   let direct_proxies = ref [] in
-  let add_uri uri =
+  (* (uri, group) so each node carries its subscription group. *)
+  let add_uri group uri =
     if is_direct_proxy_uri uri then direct_proxies := uri :: !direct_proxies
-    else raw_nodes := uri :: !raw_nodes
+    else raw_nodes := (uri, group) :: !raw_nodes
   in
-  List.iter add_uri cfg.nodes;
+  List.iter (add_uri "本地节点") cfg.nodes;
   let extra_objs = ref [] in
-  List.iter
-    (fun url ->
+  List.iteri
+    (fun index url ->
+      let group =
+        match List.nth_opt cfg.sub_groups index with
+        | Some g -> g
+        | None -> Printf.sprintf "订阅分组%d" (index + 1)
+      in
       match fetch_url url with
       | None -> ()
       | Some body ->
           let uris = extract_uris_from_text body in
-          if uris <> [] then List.iter add_uri uris
+          if uris <> [] then List.iter (add_uri group) uris
           else begin
             let json_obs = extract_json_outbounds body in
-            if json_obs <> [] then extra_objs := !extra_objs @ json_obs
-            else extra_objs := !extra_objs @ extract_clash_uris body
+            if json_obs <> [] then
+              extra_objs :=
+                !extra_objs @ List.map (fun o -> (o, group)) json_obs
+            else
+              extra_objs :=
+                !extra_objs
+                @ List.map (fun o -> (o, group)) (extract_clash_uris body)
           end)
     cfg.sub_urls;
-  let uris = dedup_strings (List.rev !raw_nodes) in
+  let seen = Hashtbl.create 32 in
+  let uris =
+    List.filter
+      (fun (uri, _) ->
+        if Hashtbl.mem seen uri then false
+        else begin
+          Hashtbl.add seen uri ();
+          true
+        end)
+      (List.rev !raw_nodes)
+  in
   let tagged = ref [] in
+  let meta = ref [] in
   let counter = ref 0 in
   let next_tag () =
     incr counter;
     Printf.sprintf "node-%d" !counter
   in
   List.iter
-    (fun uri ->
+    (fun (uri, group) ->
       let tag = next_tag () in
       match outbound_of_uri ~tag uri with
-      | Some o -> tagged := (tag, o) :: !tagged
+      | Some o ->
+          tagged := (tag, o) :: !tagged;
+          meta :=
+            node_meta_of_outbound ~tag ~name:(node_name_of_uri uri) ~group o
+            :: !meta
       | None -> ())
     uris;
   List.iter
-    (function
+    (fun (obj, group) ->
+      match obj with
       | Json.Object fields ->
           let tag = next_tag () in
           let fields =
             ("tag", Json.String tag)
             :: List.filter (fun (k, _) -> k <> "tag") fields
           in
-          tagged := (tag, Json.Object fields) :: !tagged
+          let outbound = Json.Object fields in
+          tagged := (tag, outbound) :: !tagged;
+          meta :=
+            node_meta_of_outbound ~tag
+              ~name:
+                (Option.value (string_field_of outbound "server")
+                   ~default:tag)
+              ~group outbound
+            :: !meta
       | _ -> ())
     !extra_objs;
-  (List.rev !direct_proxies, List.rev !tagged)
+  (List.rev !direct_proxies, List.rev !tagged, List.rev !meta)
 
 (* ---------- hooks ---------- *)
 
@@ -1247,7 +1394,7 @@ let proxy_resolve_hook _event =
       state.cfg <- Some cfg;
       if cfg.sub_urls = [] && cfg.nodes = [] then Ok (Json.Object [])
       else
-        let direct_proxies, outbounds = collect_outbounds cfg in
+        let direct_proxies, outbounds, meta = collect_outbounds cfg in
         let direct_proxies = dedup_strings direct_proxies in
         let outbounds =
           if outbounds = [] && List.length direct_proxies = 1 then []
@@ -1292,10 +1439,12 @@ let proxy_resolve_hook _event =
                  log_line
                    "sing-box ready (%d node(s) loaded), probing..."
                    (List.length tags);
-                 let probed = probe_and_sort_nodes cfg tags in
-                 state.speed_ms <- probed;
-                 let sorted = List.map fst probed in
-                 match sorted with
+                 let probed = probe_and_sort_nodes cfg meta in
+                 state.speed_ms <-
+                   List.map
+                     (fun (n : Breaklimit_common.node) -> (n.tag, n.ms))
+                     probed;
+                 match probed with
                  | [] ->
                      (* Nothing usable: stay inactive. The host
                         keeps the pre-plugin proxy environment
@@ -1303,9 +1452,9 @@ let proxy_resolve_hook _event =
                      state.tags <- [];
                      state.pool_active <- false;
                      Ok (Json.Object [])
-                 | fastest :: _ ->
-                     let _ = clash_put_pool cfg.api_port fastest in
-                     state.tags <- sorted;
+                 | (fastest : Breaklimit_common.node) :: _ ->
+                     let _ = clash_put_pool cfg.api_port fastest.tag in
+                     state.tags <- List.map (fun (n : Breaklimit_common.node) -> n.tag) probed;
                      state.idx <- 0;
                      state.exhausted <- [];
                      state.chain_attempt <- 0;
@@ -1316,16 +1465,9 @@ let proxy_resolve_hook _event =
                       Breaklimit_common.write_state
                         {
                           shared with
-                          Breaklimit_common.nodes =
-                            List.map
-                              (fun (tag, ms) ->
-                                { Breaklimit_common.tag; ms })
-                              probed;
-                          current = fastest;
-                          current_ms =
-                            (match List.assoc_opt fastest state.speed_ms with
-                             | Some ms -> ms
-                             | None -> 0);
+                          Breaklimit_common.nodes = probed;
+                          current = fastest.tag;
+                          current_ms = fastest.ms;
                           exhausted = [];
                           api_port = cfg.api_port;
                           port = cfg.port;
@@ -1334,11 +1476,8 @@ let proxy_resolve_hook _event =
                        Printf.sprintf "socks5h://127.0.0.1:%d" cfg.port
                      in
                      log_line
-                       "selected fastest node %s (%dms), continuing"
-                       fastest
-                       (match List.assoc_opt fastest state.speed_ms with
-                        | Some ms -> ms
-                        | None -> 0);
+                       "selected fastest node %s (%s, %dms), continuing"
+                       fastest.name fastest.tag fastest.ms;
                      Ok (Json.Object [ ("proxy", Json.String proxy_url) ])
                end
                else Ok (Json.Object []))
