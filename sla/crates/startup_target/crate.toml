@@ -1,0 +1,4 @@
+name = "startup_target"
+deps = []
+entry = "src/startup_target.sla"
+oracle = "lib/startup_target.ml"

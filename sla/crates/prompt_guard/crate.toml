@@ -1,0 +1,4 @@
+name = "prompt_guard"
+deps = ["json"]
+entry = "src/prompt_guard.sla"
+oracle = "lib/prompt_guard.ml"

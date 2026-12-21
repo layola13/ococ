@@ -1,0 +1,710 @@
+// Differential harness for the hashcons_obj crate. Mirrors
+// hashcons_obj_oracle.ml line for line over the explicit
+// node model: arena blocks are the input heap, canonical ids
+// plus origin are physical identity. The 4 PRE rows
+// (ae11_s14pre oracle row set) come first verbatim.
+@import "../src/hashcons_obj.sla"
+
+fn hs(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn h_line(label: string, value: Str) {
+    str_println(str_cat(str_cat(hs(label), hs("=")), value));
+}
+
+fn h_b(v: bool) -> Str {
+    if v { return hs("1"); };
+    return hs("0");
+}
+
+fn h_i64(v: i64) -> Str {
+    if v == 0 { return hs("0"); };
+    let neg: bool = v < 0;
+    let n: i64 = v;
+    if neg { n = 0 - v; };
+    let digits: Vec<u8> = Vec::new();
+    while n > 0 {
+        digits.push((48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45 as u8); };
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_phys(label: string, sharer: &HoSharer, a: HoVal, b: HoVal) {
+    h_line(label, h_b(ho_phys_equal(&*sharer, a, b)));
+}
+
+// ---- value builders (arena = input heap) ----
+fn f0() -> Vec<HoVal> {
+    return Vec::new();
+}
+
+fn f1(a: HoVal) -> Vec<HoVal> {
+    let v: Vec<HoVal> = Vec::new();
+    v.push(a);
+    return v;
+}
+
+fn f2(a: HoVal, b: HoVal) -> Vec<HoVal> {
+    let v: Vec<HoVal> = Vec::new();
+    v.push(a);
+    v.push(b);
+    return v;
+}
+
+fn f3(a: HoVal, b: HoVal, c: HoVal) -> Vec<HoVal> {
+    let v: Vec<HoVal> = Vec::new();
+    v.push(a);
+    v.push(b);
+    v.push(c);
+    return v;
+}
+
+fn pair(arena: &HoArena, a: HoVal, b: HoVal) -> HoVal {
+    return ho_block(&*arena, 0, f2(a, b));
+}
+
+fn triple(arena: &HoArena, a: HoVal, b: HoVal, c: HoVal) -> HoVal {
+    return ho_block(&*arena, 0, f3(a, b, c));
+}
+
+fn str_v(arena: &HoArena, s: string) -> HoVal {
+    return ho_string(&*arena, hs(s));
+}
+
+fn int_v(v: i64) -> HoVal {
+    return ho_int(v);
+}
+
+fn nil_v() -> HoVal {
+    return ho_int(0);
+}
+
+fn cons(arena: &HoArena, head: HoVal, tail: HoVal) -> HoVal {
+    return ho_block(&*arena, 0, f2(head, tail));
+}
+
+fn list1(arena: &HoArena, a: HoVal) -> HoVal {
+    return cons(&*arena, a, nil_v());
+}
+
+fn list2(arena: &HoArena, a: HoVal, b: HoVal) -> HoVal {
+    return cons(&*arena, a, list1(&*arena, b));
+}
+
+fn list3(arena: &HoArena, a: HoVal, b: HoVal, c: HoVal) -> HoVal {
+    return cons(&*arena, a, list2(&*arena, b, c));
+}
+
+fn ints2(arena: &HoArena, a: i64, b: i64) -> HoVal {
+    return list2(&*arena, int_v(a), int_v(b));
+}
+
+fn ints3(arena: &HoArena, a: i64, b: i64, c: i64) -> HoVal {
+    return list3(&*arena, int_v(a), int_v(b), int_v(c));
+}
+
+fn some_v(arena: &HoArena, a: HoVal) -> HoVal {
+    return ho_block(&*arena, 0, f1(a));
+}
+
+fn float_v(arena: &HoArena, bits: u64) -> HoVal {
+    return ho_float(&*arena, bits);
+}
+
+fn bits_1_5() -> u64 { return 4609434218613702656; }
+fn bits_2_5() -> u64 { return 4612811918334230528; }
+fn bits_nan() -> u64 { return 9221120237041090560; }
+fn bits_neg_zero() -> u64 { return 9223372036854775808; }
+fn bits_inf() -> u64 { return 9218868437227405312; }
+
+fn farr2(arena: &HoArena, a: u64, b: u64) -> HoVal {
+    let bits: Vec<u64> = Vec::new();
+    bits.push(a);
+    bits.push(b);
+    return ho_float_array(&*arena, bits);
+}
+
+fn farr1(arena: &HoArena, a: u64) -> HoVal {
+    let bits: Vec<u64> = Vec::new();
+    bits.push(a);
+    return ho_float_array(&*arena, bits);
+}
+
+// share with a fresh sharer, keeping it for identity checks
+struct HRes {
+    sharer: HoSharer,
+    value: HoVal,
+}
+
+fn h_share(arena: &HoArena, v: HoVal) -> HRes {
+    let sharer: HoSharer = ho_sharer_default();
+    let value: HoVal = ho_share(&sharer, &*arena, v);
+    return HRes { sharer: sharer, value: value };
+}
+
+fn fst(sharer: &HoSharer, arena: &HoArena, v: HoVal) -> HoVal {
+    return ho_field(&*sharer, &*arena, v, 0);
+}
+
+fn snd(sharer: &HoSharer, arena: &HoArena, v: HoVal) -> HoVal {
+    return ho_field(&*sharer, &*arena, v, 1);
+}
+
+// Structural equality of the PRE shared value against
+// [("a",[1;2]);("a",[1;2])] in the model: list of two pairs
+// of string "a" and int list [1;2].
+fn h_pre_eq(sharer: &HoSharer, arena: &HoArena, v: HoVal) -> bool {
+    let ok: bool = true;
+    let i: i64 = 0;
+    let cell: HoVal = v;
+    while i < 2 {
+        let item: HoVal = ho_field(&*sharer, &*arena, cell, 0);
+        let s: Str = ho_string_content(&*sharer, &*arena,
+            ho_field(&*sharer, &*arena, item, 0));
+        if !str_equal(s, hs("a")) { ok = false; };
+        let lst: HoVal = ho_field(&*sharer, &*arena, item, 1);
+        match ho_field(&*sharer, &*arena, lst, 0) {
+            HoVal::HoInt(n) => { if n != 1 { ok = false; }; },
+            _ => { ok = false; }
+        }
+        let tail: HoVal = ho_field(&*sharer, &*arena, lst, 1);
+        match ho_field(&*sharer, &*arena, tail, 0) {
+            HoVal::HoInt(n) => { if n != 2 { ok = false; }; },
+            _ => { ok = false; }
+        }
+        cell = ho_field(&*sharer, &*arena, cell, 1);
+        i = i + 1;
+    }
+    match cell {
+        HoVal::HoInt(n) => { if n != 0 { ok = false; }; },
+        _ => { ok = false; }
+    }
+    return ok;
+}
+
+fn h_pre(arena: &HoArena) {
+    let item1: HoVal = pair(&*arena, str_v(&*arena, "a"), ints2(&*arena, 1, 2));
+    let item2: HoVal = pair(&*arena, str_v(&*arena, "a"), ints2(&*arena, 1, 2));
+    let shared: HRes = h_share(&*arena, list2(&*arena, item1, item2));
+    h_line("hashcons_obj.share_eq",
+        h_b(h_pre_eq(&shared.sharer, &*arena, shared.value)));
+    let x: HoVal = fst(&shared.sharer, &*arena, shared.value);
+    let y: HoVal = fst(&shared.sharer, &*arena,
+        snd(&shared.sharer, &*arena, shared.value));
+    h_phys("hashcons_obj.share_physical", &shared.sharer, x, y);
+    let sharer: HoSharer = ho_sharer_default();
+    let s1: HoVal = ho_share_with(&sharer, &*arena, str_v(&*arena, "abcd"));
+    let s2: HoVal = ho_share_with(&sharer, &*arena, str_v(&*arena, "abcd"));
+    let content: Str = ho_string_content(&sharer, &*arena, s1);
+    h_line("hashcons_obj.sharer_string",
+        str_cat(str_cat(content, hs("/")),
+            h_b(ho_phys_equal(&sharer, s1, s2))));
+    match ho_share_fresh(&*arena, int_v(42)) {
+        HoVal::HoInt(n) => {
+            h_line("hashcons_obj.share_int", h_i64(n));
+        },
+        _ => { h_line("hashcons_obj.share_int", hs("?")); }
+    }
+}
+
+fn h_immediates(arena: &HoArena) {
+    match ho_share_fresh(&*arena, int_v(0 - 7)) {
+        HoVal::HoInt(n) => { h_line("share_neg_int", h_i64(n)); },
+        _ => { h_line("share_neg_int", hs("?")); }
+    }
+    // max_int on 64-bit OCaml
+    let max_int: i64 = 4611686018427387903;
+    match ho_share_fresh(&*arena, int_v(max_int)) {
+        HoVal::HoInt(n) => {
+            h_line("share_max_int", h_b(n == max_int));
+        },
+        _ => { h_line("share_max_int", hs("?")); }
+    }
+    // true = immediate 1, 'z' = 122, () = [] = None = 0
+    match ho_share_fresh(&*arena, int_v(1)) {
+        HoVal::HoInt(n) => { h_line("share_bool", h_b(n == 1)); },
+        _ => { h_line("share_bool", hs("?")); }
+    }
+    match ho_share_fresh(&*arena, int_v(122)) {
+        HoVal::HoInt(n) => {
+            let bytes: Vec<u8> = Vec::new();
+            bytes.push(n as u8);
+            h_line("share_char", str_from_vec(bytes));
+        },
+        _ => { h_line("share_char", hs("?")); }
+    }
+    match ho_share_fresh(&*arena, int_v(0)) {
+        HoVal::HoInt(n) => {
+            if n == 0 { h_line("share_unit", hs("unit")); };
+            if n != 0 { h_line("share_unit", hs("?")); };
+        },
+        _ => { h_line("share_unit", hs("?")); }
+    }
+    match ho_share_fresh(&*arena, nil_v()) {
+        HoVal::HoInt(n) => {
+            if n == 0 { h_line("share_empty_list", hs("[]")); };
+            if n != 0 { h_line("share_empty_list", hs("?")); };
+        },
+        _ => { h_line("share_empty_list", hs("?")); }
+    }
+    match ho_share_fresh(&*arena, int_v(0)) {
+        HoVal::HoInt(n) => {
+            if n == 0 { h_line("share_none", hs("None")); };
+            if n != 0 { h_line("share_none", hs("?")); };
+        },
+        _ => { h_line("share_none", hs("?")); }
+    }
+}
+
+fn h_strings(arena: &HoArena) {
+    let r: HRes = h_share(&*arena,
+        pair(&*arena, str_v(&*arena, "abcd"), str_v(&*arena, "abcd")));
+    h_phys("string_merge", &r.sharer,
+        fst(&r.sharer, &*arena, r.value), snd(&r.sharer, &*arena, r.value));
+    h_line("string_content",
+        ho_string_content(&r.sharer, &*arena,
+            fst(&r.sharer, &*arena, r.value)));
+    let r2: HRes = h_share(&*arena,
+        pair(&*arena, str_v(&*arena, ""), str_v(&*arena, "")));
+    h_phys("string_empty_merge", &r2.sharer,
+        fst(&r2.sharer, &*arena, r2.value),
+        snd(&r2.sharer, &*arena, r2.value));
+    let nul: Vec<u8> = Vec::new();
+    nul.push(97 as u8);
+    nul.push(0 as u8);
+    nul.push(98 as u8);
+    let nul_str: Str = str_from_vec(nul);
+    let r3: HRes = h_share(&*arena,
+        pair(&*arena, ho_string(&*arena, nul_str),
+            ho_string(&*arena, nul_str)));
+    h_phys("string_nul_merge", &r3.sharer,
+        fst(&r3.sharer, &*arena, r3.value),
+        snd(&r3.sharer, &*arena, r3.value));
+    h_line("string_nul_len",
+        h_i64(ho_string_content(&r3.sharer, &*arena,
+            fst(&r3.sharer, &*arena, r3.value)).len as i64));
+    let r4: HRes = h_share(&*arena,
+        pair(&*arena, str_v(&*arena, "ab"), str_v(&*arena, "ac")));
+    h_phys("string_distinct_no_merge", &r4.sharer,
+        fst(&r4.sharer, &*arena, r4.value),
+        snd(&r4.sharer, &*arena, r4.value));
+    let single: HoVal = str_v(&*arena, "unique-string");
+    let r5: HRes = h_share(&*arena, single);
+    h_phys("string_identity_first", &r5.sharer, r5.value, single);
+    // Bytes blocks carry string_tag and merge identically.
+    let r6: HRes = h_share(&*arena,
+        pair(&*arena, str_v(&*arena, "ab"), str_v(&*arena, "ab")));
+    h_phys("bytes_merge", &r6.sharer,
+        fst(&r6.sharer, &*arena, r6.value),
+        snd(&r6.sharer, &*arena, r6.value));
+}
+
+fn h_floats(arena: &HoArena) {
+    let r: HRes = h_share(&*arena,
+        pair(&*arena, float_v(&*arena, bits_1_5()),
+            float_v(&*arena, bits_1_5())));
+    h_phys("float_merge", &r.sharer,
+        fst(&r.sharer, &*arena, r.value), snd(&r.sharer, &*arena, r.value));
+    let r2: HRes = h_share(&*arena,
+        pair(&*arena, float_v(&*arena, bits_nan()),
+            float_v(&*arena, bits_nan())));
+    h_phys("float_nan_merge", &r2.sharer,
+        fst(&r2.sharer, &*arena, r2.value),
+        snd(&r2.sharer, &*arena, r2.value));
+    let r3: HRes = h_share(&*arena,
+        pair(&*arena, float_v(&*arena, bits_neg_zero()),
+            float_v(&*arena, 0)));
+    h_phys("float_negzero_merge", &r3.sharer,
+        fst(&r3.sharer, &*arena, r3.value),
+        snd(&r3.sharer, &*arena, r3.value));
+    let r4: HRes = h_share(&*arena,
+        pair(&*arena, float_v(&*arena, bits_1_5()),
+            float_v(&*arena, bits_2_5())));
+    h_phys("float_distinct_no_merge", &r4.sharer,
+        fst(&r4.sharer, &*arena, r4.value),
+        snd(&r4.sharer, &*arena, r4.value));
+    let r5: HRes = h_share(&*arena,
+        pair(&*arena, float_v(&*arena, bits_inf()),
+            float_v(&*arena, bits_inf())));
+    h_phys("float_inf_merge", &r5.sharer,
+        fst(&r5.sharer, &*arena, r5.value),
+        snd(&r5.sharer, &*arena, r5.value));
+    let r6: HRes = h_share(&*arena,
+        pair(&*arena, farr2(&*arena, bits_1_5(), bits_2_5()),
+            farr2(&*arena, bits_1_5(), bits_2_5())));
+    h_phys("float_array_merge", &r6.sharer,
+        fst(&r6.sharer, &*arena, r6.value),
+        snd(&r6.sharer, &*arena, r6.value));
+    let r7: HRes = h_share(&*arena,
+        pair(&*arena, farr2(&*arena, bits_nan(), bits_neg_zero()),
+            farr2(&*arena, bits_nan(), 0)));
+    h_phys("float_array_nan_zero_merge", &r7.sharer,
+        fst(&r7.sharer, &*arena, r7.value),
+        snd(&r7.sharer, &*arena, r7.value));
+    let r8: HRes = h_share(&*arena,
+        pair(&*arena, farr1(&*arena, bits_1_5()),
+            farr2(&*arena, bits_1_5(), bits_1_5())));
+    h_phys("float_array_len_no_merge", &r8.sharer,
+        fst(&r8.sharer, &*arena, r8.value),
+        snd(&r8.sharer, &*arena, r8.value));
+}
+
+fn h_blocks(arena: &HoArena) {
+    let r: HRes = h_share(&*arena,
+        pair(&*arena, pair(&*arena, int_v(1), int_v(2)),
+            pair(&*arena, int_v(1), int_v(2))));
+    h_phys("tuple_merge", &r.sharer,
+        fst(&r.sharer, &*arena, r.value), snd(&r.sharer, &*arena, r.value));
+    // record {rx=1;ry=2} is also tag 0, size 2
+    let r2: HRes = h_share(&*arena,
+        pair(&*arena, pair(&*arena, int_v(1), int_v(2)),
+            ho_block(&*arena, 0, f2(int_v(1), int_v(2)))));
+    h_phys("record_tuple_cross_merge", &r2.sharer,
+        fst(&r2.sharer, &*arena, r2.value),
+        snd(&r2.sharer, &*arena, r2.value));
+    let r3: HRes = h_share(&*arena,
+        pair(&*arena, ho_block(&*arena, 0, f1(int_v(1))),
+            ho_block(&*arena, 1, f1(int_v(1)))));
+    h_phys("variant_tag_no_merge", &r3.sharer,
+        fst(&r3.sharer, &*arena, r3.value),
+        snd(&r3.sharer, &*arena, r3.value));
+    let r4: HRes = h_share(&*arena,
+        pair(&*arena, ho_block(&*arena, 1, f1(int_v(3))),
+            ho_block(&*arena, 1, f1(int_v(3)))));
+    h_phys("variant_same_merge", &r4.sharer,
+        fst(&r4.sharer, &*arena, r4.value),
+        snd(&r4.sharer, &*arena, r4.value));
+    let r5: HRes = h_share(&*arena,
+        pair(&*arena, pair(&*arena, int_v(1), int_v(2)),
+            triple(&*arena, int_v(1), int_v(2), int_v(3))));
+    h_phys("size_no_merge", &r5.sharer,
+        fst(&r5.sharer, &*arena, r5.value),
+        snd(&r5.sharer, &*arena, r5.value));
+    let r6: HRes = h_share(&*arena,
+        pair(&*arena, pair(&*arena, int_v(1), int_v(2)),
+            pair(&*arena, int_v(1), int_v(3))));
+    h_phys("field_diff_no_merge", &r6.sharer,
+        fst(&r6.sharer, &*arena, r6.value),
+        snd(&r6.sharer, &*arena, r6.value));
+    let r7: HRes = h_share(&*arena,
+        pair(&*arena, ints3(&*arena, 1, 2, 3), ints3(&*arena, 1, 2, 3)));
+    h_phys("list_merge", &r7.sharer,
+        fst(&r7.sharer, &*arena, r7.value),
+        snd(&r7.sharer, &*arena, r7.value));
+    h_phys("list_tail_merge", &r7.sharer,
+        snd(&r7.sharer, &*arena, fst(&r7.sharer, &*arena, r7.value)),
+        snd(&r7.sharer, &*arena, snd(&r7.sharer, &*arena, r7.value)));
+    let r8: HRes = h_share(&*arena,
+        pair(&*arena, some_v(&*arena, str_v(&*arena, "x")),
+            some_v(&*arena, str_v(&*arena, "x"))));
+    h_phys("option_merge", &r8.sharer,
+        fst(&r8.sharer, &*arena, r8.value),
+        snd(&r8.sharer, &*arena, r8.value));
+}
+
+fn h_nested(arena: &HoArena) {
+    let r: HRes = h_share(&*arena,
+        pair(&*arena,
+            pair(&*arena, str_v(&*arena, "a"), ints2(&*arena, 1, 2)),
+            pair(&*arena, str_v(&*arena, "a"), ints2(&*arena, 1, 2))));
+    h_phys("nested_merge", &r.sharer,
+        fst(&r.sharer, &*arena, r.value), snd(&r.sharer, &*arena, r.value));
+    h_phys("nested_string_merge", &r.sharer,
+        fst(&r.sharer, &*arena, fst(&r.sharer, &*arena, r.value)),
+        fst(&r.sharer, &*arena, snd(&r.sharer, &*arena, r.value)));
+    h_phys("nested_list_merge", &r.sharer,
+        snd(&r.sharer, &*arena, fst(&r.sharer, &*arena, r.value)),
+        snd(&r.sharer, &*arena, snd(&r.sharer, &*arena, r.value)));
+    let r2: HRes = h_share(&*arena,
+        pair(&*arena,
+            pair(&*arena, str_v(&*arena, "a"), ints2(&*arena, 1, 2)),
+            pair(&*arena, str_v(&*arena, "a"), ints2(&*arena, 1, 3))));
+    h_phys("deep_leaf_diff_no_merge", &r2.sharer,
+        fst(&r2.sharer, &*arena, r2.value),
+        snd(&r2.sharer, &*arena, r2.value));
+    h_phys("deep_leaf_diff_string_still_merge", &r2.sharer,
+        fst(&r2.sharer, &*arena, fst(&r2.sharer, &*arena, r2.value)),
+        fst(&r2.sharer, &*arena, snd(&r2.sharer, &*arena, r2.value)));
+    let r3: HRes = h_share(&*arena,
+        pair(&*arena, ho_block(&*arena, 0, f0()),
+            ho_block(&*arena, 0, f0())));
+    h_phys("size0_merge", &r3.sharer,
+        fst(&r3.sharer, &*arena, r3.value),
+        snd(&r3.sharer, &*arena, r3.value));
+    let r4: HRes = h_share(&*arena,
+        pair(&*arena, ho_block(&*arena, 0, f0()),
+            ho_block(&*arena, 1, f0())));
+    h_phys("size0_tag_no_merge", &r4.sharer,
+        fst(&r4.sharer, &*arena, r4.value),
+        snd(&r4.sharer, &*arena, r4.value));
+}
+
+// chain 100 leaf = 100 :: 99 :: ... :: 1 :: [leaf]
+fn chain(arena: &HoArena, leaf: i64) -> HoVal {
+    let cell: HoVal = list1(&*arena, int_v(leaf));
+    let n: i64 = 1;
+    while n <= 100 {
+        cell = cons(&*arena, int_v(n), cell);
+        n = n + 1;
+    }
+    return cell;
+}
+
+fn h_chain(arena: &HoArena) {
+    let r: HRes = h_share(&*arena,
+        pair(&*arena, chain(&*arena, 7), chain(&*arena, 7)));
+    h_phys("deep_chain_merge", &r.sharer,
+        fst(&r.sharer, &*arena, r.value), snd(&r.sharer, &*arena, r.value));
+    let r2: HRes = h_share(&*arena,
+        pair(&*arena, chain(&*arena, 7), chain(&*arena, 8)));
+    h_phys("deep_chain_leaf_no_merge", &r2.sharer,
+        fst(&r2.sharer, &*arena, r2.value),
+        snd(&r2.sharer, &*arena, r2.value));
+}
+
+fn tagged(arena: &HoArena, tag: i64, captured: i64) -> HoVal {
+    return ho_block(&*arena, tag, f1(int_v(captured)));
+}
+
+fn h_passthrough(arena: &HoArena) {
+    let closure1: HoVal = tagged(&*arena, ho_tag_closure(), 1);
+    let r: HRes = h_share(&*arena, closure1);
+    h_phys("closure_identity", &r.sharer, r.value, closure1);
+    let r2: HRes = h_share(&*arena,
+        pair(&*arena, tagged(&*arena, ho_tag_closure(), 1),
+            tagged(&*arena, ho_tag_closure(), 1)));
+    h_phys("closure_no_merge", &r2.sharer,
+        fst(&r2.sharer, &*arena, r2.value),
+        snd(&r2.sharer, &*arena, r2.value));
+    let r3: HRes = h_share(&*arena,
+        pair(&*arena, pair(&*arena, closure1, int_v(1)),
+            pair(&*arena, closure1, int_v(1))));
+    h_phys("closure_in_tuple_merge", &r3.sharer,
+        fst(&r3.sharer, &*arena, r3.value),
+        snd(&r3.sharer, &*arena, r3.value));
+    let r4: HRes = h_share(&*arena,
+        pair(&*arena,
+            pair(&*arena, tagged(&*arena, ho_tag_closure(), 1), int_v(1)),
+            pair(&*arena, tagged(&*arena, ho_tag_closure(), 1), int_v(1))));
+    h_phys("closure_in_tuple_no_merge", &r4.sharer,
+        fst(&r4.sharer, &*arena, r4.value),
+        snd(&r4.sharer, &*arena, r4.value));
+    let infix1: HoVal = tagged(&*arena, ho_tag_infix(), 0);
+    let r5: HRes = h_share(&*arena, infix1);
+    h_phys("infix_identity", &r5.sharer, r5.value, infix1);
+    h_line("infix_tag",
+        h_i64(ho_tag_of(&r5.sharer, &*arena, infix1)));
+    let r6: HRes = h_share(&*arena,
+        pair(&*arena, pair(&*arena, infix1, int_v(1)),
+            pair(&*arena, infix1, int_v(1))));
+    h_phys("infix_in_tuple_merge", &r6.sharer,
+        fst(&r6.sharer, &*arena, r6.value),
+        snd(&r6.sharer, &*arena, r6.value));
+    let obj1: HoVal = tagged(&*arena, ho_tag_object(), 1);
+    let r7: HRes = h_share(&*arena, obj1);
+    h_phys("object_identity", &r7.sharer, r7.value, obj1);
+    let r8: HRes = h_share(&*arena,
+        pair(&*arena, tagged(&*arena, ho_tag_object(), 1),
+            tagged(&*arena, ho_tag_object(), 1)));
+    h_phys("object_no_merge", &r8.sharer,
+        fst(&r8.sharer, &*arena, r8.value),
+        snd(&r8.sharer, &*arena, r8.value));
+}
+
+fn h_passthrough2(arena: &HoArena) {
+    let lazy1: HoVal = tagged(&*arena, ho_tag_lazy(), 1);
+    let r: HRes = h_share(&*arena, lazy1);
+    h_phys("lazy_identity", &r.sharer, r.value, lazy1);
+    let r2: HRes = h_share(&*arena,
+        pair(&*arena, tagged(&*arena, ho_tag_lazy(), 1),
+            tagged(&*arena, ho_tag_lazy(), 1)));
+    h_phys("lazy_no_merge", &r2.sharer,
+        fst(&r2.sharer, &*arena, r2.value),
+        snd(&r2.sharer, &*arena, r2.value));
+    let r3: HRes = h_share(&*arena,
+        pair(&*arena, pair(&*arena, lazy1, int_v(1)),
+            pair(&*arena, lazy1, int_v(1))));
+    h_phys("lazy_in_tuple_merge", &r3.sharer,
+        fst(&r3.sharer, &*arena, r3.value),
+        snd(&r3.sharer, &*arena, r3.value));
+    let forward1: HoVal = tagged(&*arena, ho_tag_forward(), 6);
+    let sh_tmp: HoSharer = ho_sharer_default();
+    h_line("forward_tag",
+        h_i64(ho_tag_of(&sh_tmp, &*arena, forward1)));
+    let r4: HRes = h_share(&*arena, forward1);
+    h_phys("forward_identity", &r4.sharer, r4.value, forward1);
+    let forward2: HoVal = tagged(&*arena, ho_tag_forward(), 6);
+    let r5: HRes = h_share(&*arena, pair(&*arena, forward1, forward2));
+    h_phys("forward_no_merge", &r5.sharer,
+        fst(&r5.sharer, &*arena, r5.value),
+        snd(&r5.sharer, &*arena, r5.value));
+    let abstract1: HoVal = tagged(&*arena, ho_tag_abstract(), 42);
+    let r6: HRes = h_share(&*arena, abstract1);
+    h_phys("abstract_identity", &r6.sharer, r6.value, abstract1);
+    let r7: HRes = h_share(&*arena,
+        pair(&*arena, tagged(&*arena, ho_tag_abstract(), 42),
+            tagged(&*arena, ho_tag_abstract(), 42)));
+    h_phys("abstract_no_merge", &r7.sharer,
+        fst(&r7.sharer, &*arena, r7.value),
+        snd(&r7.sharer, &*arena, r7.value));
+    let custom1: HoVal = tagged(&*arena, ho_tag_custom(), 0);
+    let r8: HRes = h_share(&*arena, custom1);
+    h_phys("custom_identity", &r8.sharer, r8.value, custom1);
+    let r9: HRes = h_share(&*arena,
+        pair(&*arena, tagged(&*arena, ho_tag_custom(), 0),
+            tagged(&*arena, ho_tag_custom(), 0)));
+    h_phys("custom_no_merge", &r9.sharer,
+        fst(&r9.sharer, &*arena, r9.value),
+        snd(&r9.sharer, &*arena, r9.value));
+    // equal int64 payloads: structural equality holds in the
+    // oracle; the model records the same captured value in
+    // both custom blocks' field.
+    let custom_eq: bool = false;
+    match fst(&r9.sharer, &*arena,
+        fst(&r9.sharer, &*arena, r9.value)) {
+        HoVal::HoInt(x) => {
+            match fst(&r9.sharer, &*arena,
+                snd(&r9.sharer, &*arena, r9.value)) {
+                HoVal::HoInt(y) => { custom_eq = x == y; },
+                _ => {}
+            }
+        },
+        _ => {}
+    }
+    h_line("custom_eq", h_b(custom_eq));
+    let r10: HRes = h_share(&*arena,
+        pair(&*arena,
+            pair(&*arena, tagged(&*arena, ho_tag_custom(), 0), int_v(1)),
+            pair(&*arena, tagged(&*arena, ho_tag_custom(), 0), int_v(1))));
+    h_phys("custom_in_tuple_no_merge", &r10.sharer,
+        fst(&r10.sharer, &*arena, r10.value),
+        snd(&r10.sharer, &*arena, r10.value));
+}
+
+fn h_sharer(arena: &HoArena) {
+    let sh: HoSharer = ho_sharer_new_token(65536, 1);
+    let t1: HoVal = ho_share_with(&sh, &*arena,
+        pair(&*arena, str_v(&*arena, "k"), int_v(1)));
+    let t2: HoVal = ho_share_with(&sh, &*arena,
+        pair(&*arena, str_v(&*arena, "k"), int_v(1)));
+    h_phys("sharer_cross_call_merge", &sh, t1, t2);
+    let sh_other: HoSharer = ho_sharer_new_token(65536, 2);
+    let t3: HoVal = ho_share_with(&sh_other, &*arena,
+        pair(&*arena, str_v(&*arena, "k"), int_v(1)));
+    h_line("different_sharer_no_merge",
+        h_b(ho_phys_equal2(&sh, t1, &sh_other, t3)));
+    let fresh: HRes = h_share(&*arena,
+        pair(&*arena, str_v(&*arena, "k"), int_v(1)));
+    h_line("share_fresh_no_merge",
+        h_b(ho_phys_equal2(&sh, t1, &fresh.sharer, fresh.value)));
+    let sh_small: HoSharer = ho_sharer_new(1);
+    let u1: HoVal = ho_share_with(&sh_small, &*arena, str_v(&*arena, "s"));
+    let u2: HoVal = ho_share_with(&sh_small, &*arena, str_v(&*arena, "s"));
+    h_phys("sharer_size_1", &sh_small, u1, u2);
+    let sh_zero: HoSharer = ho_sharer_new(0);
+    let u3: HoVal = ho_share_with(&sh_zero, &*arena, str_v(&*arena, "s"));
+    let u4: HoVal = ho_share_with(&sh_zero, &*arena, str_v(&*arena, "s"));
+    h_phys("sharer_size_0", &sh_zero, u3, u4);
+    let sh_neg: HoSharer = ho_sharer_new(0 - 5);
+    let u5: HoVal = ho_share_with(&sh_neg, &*arena, str_v(&*arena, "s"));
+    let u6: HoVal = ho_share_with(&sh_neg, &*arena, str_v(&*arena, "s"));
+    h_phys("sharer_size_negative", &sh_neg, u5, u6);
+    let once: HRes = h_share(&*arena,
+        pair(&*arena, str_v(&*arena, "i"), list1(&*arena, int_v(1))));
+    let twice: HRes = h_share(&*arena, once.value);
+    h_phys("share_idempotent", &once.sharer, twice.value, once.value);
+    let sh_idem: HoSharer = ho_sharer_default();
+    let v1: HoVal = ho_share_with(&sh_idem, &*arena,
+        pair(&*arena, str_v(&*arena, "i"), int_v(2)));
+    let v2: HoVal = ho_share_with(&sh_idem, &*arena, v1);
+    h_phys("sharer_reshare_identity", &sh_idem, v2, v1);
+}
+
+fn h_mutation(arena: &HoArena) {
+    let orig_fst: HoVal =
+        pair(&*arena, str_v(&*arena, "a"), list1(&*arena, int_v(1)));
+    let orig: HoVal = pair(&*arena, orig_fst,
+        pair(&*arena, str_v(&*arena, "a"), list1(&*arena, int_v(1))));
+    let shared: HRes = h_share(&*arena, orig);
+    h_phys("input_children_not_merged", &shared.sharer,
+        fst(&shared.sharer, &*arena, orig),
+        snd(&shared.sharer, &*arena, orig));
+    h_phys("shared_children_merged", &shared.sharer,
+        fst(&shared.sharer, &*arena, shared.value),
+        snd(&shared.sharer, &*arena, shared.value));
+    h_phys("unchanged_first_is_itself", &shared.sharer,
+        fst(&shared.sharer, &*arena, shared.value), orig_fst);
+    h_phys("changed_outer_is_copy", &shared.sharer,
+        shared.value, orig);
+    let tuple_ints: HoVal = pair(&*arena, int_v(3), int_v(4));
+    let r: HRes = h_share(&*arena, tuple_ints);
+    h_phys("unchanged_tuple_identity", &r.sharer, r.value, tuple_ints);
+    let pre: HRes = h_share(&*arena, str_v(&*arena, "preshared"));
+    let with_shared: HRes = h_share(&*arena,
+        pair(&*arena, pre.value, str_v(&*arena, "preshared")));
+    h_phys("preshared_child_merge", &with_shared.sharer,
+        fst(&with_shared.sharer, &*arena, with_shared.value),
+        snd(&with_shared.sharer, &*arena, with_shared.value));
+}
+
+fn h_catalog(arena: &HoArena) {
+    let items: Vec<HoVal> = Vec::new();
+    items.push(pair(&*arena, int_v(1), int_v(2)));
+    items.push(pair(&*arena, int_v(1), int_v(2)));
+    items.push(pair(&*arena, int_v(1), int_v(2)));
+    items.push(pair(&*arena, int_v(3), int_v(4)));
+    let lst: HoVal = nil_v();
+    let i: i64 = len(items) - 1;
+    while i >= 0 {
+        lst = cons(&*arena, items[i], lst);
+        i = i - 1;
+    }
+    let r: HRes = h_share(&*arena, lst);
+    let a: HoVal = fst(&r.sharer, &*arena, r.value);
+    let rest1: HoVal = snd(&r.sharer, &*arena, r.value);
+    let c: HoVal = fst(&r.sharer, &*arena, rest1);
+    let rest2: HoVal = snd(&r.sharer, &*arena, rest1);
+    let d: HoVal = fst(&r.sharer, &*arena, rest2);
+    let e: HoVal = fst(&r.sharer, &*arena,
+        snd(&r.sharer, &*arena, rest2));
+    let out: Str = h_b(ho_phys_equal(&r.sharer, a, c));
+    out = str_cat(out, h_b(ho_phys_equal(&r.sharer, c, d)));
+    out = str_cat(out, h_b(ho_phys_equal(&r.sharer, a, e)));
+    // catalog = [a;c;d;e] structural: a = (1,2), e = (3,4)
+    let structural: bool = true;
+    match fst(&r.sharer, &*arena, a) {
+        HoVal::HoInt(n) => { if n != 1 { structural = false; }; },
+        _ => { structural = false; }
+    }
+    match snd(&r.sharer, &*arena, e) {
+        HoVal::HoInt(n) => { if n != 4 { structural = false; }; },
+        _ => { structural = false; }
+    }
+    out = str_cat(out, h_b(structural));
+    h_line("catalog_repeats", out);
+}
+
+fn main() {
+    let arena: HoArena = ho_arena_new();
+    h_pre(&arena);
+    h_immediates(&arena);
+    h_strings(&arena);
+    h_floats(&arena);
+    h_blocks(&arena);
+    h_nested(&arena);
+    h_chain(&arena);
+    h_passthrough(&arena);
+    h_passthrough2(&arena);
+    h_sharer(&arena);
+    h_mutation(&arena);
+    h_catalog(&arena);
+}

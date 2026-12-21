@@ -245,4 +245,7 @@ members = [
   "claude_agent_proc",
   "codex_clean",
   "claude_agent",
+  "startup_target",
+  "hashcons_obj",
+  "prompt_guard",
 ]

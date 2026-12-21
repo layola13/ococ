@@ -1,0 +1,168 @@
+// Differential harness for the startup_target crate. Mirrors
+// startup_target_oracle.ml line for line: the 6 PRE rows
+// (ae11_s14pre oracle row set) verbatim, then the full
+// resolve combination grid and should_continue /
+// initially_resolving grids, generated in the same order.
+@import "../src/startup_target.sla"
+
+fn hs(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn h_line(label: Str, value: Str) {
+    str_println(str_cat(str_cat(label, hs("=")), value));
+}
+
+fn h_b(v: bool) -> Str {
+    if v { return hs("1"); };
+    return hs("0");
+}
+
+fn h_i64(v: i64) -> Str {
+    if v == 0 { return hs("0"); };
+    let digits: Vec<u8> = Vec::new();
+    let n: i64 = v;
+    while n > 0 {
+        digits.push((48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_mode(m: StuPromptMode) -> Str {
+    return match m {
+        StuPromptMode::StuAutoSubmit => { hs("auto") },
+        StuPromptMode::StuUnsent => { hs("unsent") },
+        StuPromptMode::StuNoPrompt => { hs("none") },
+    };
+}
+
+fn h_target(t: StuTarget) -> Str {
+    return match t {
+        StuTarget::StuExistingSession(id) => {
+            str_cat(hs("existing:"), id)
+        },
+        StuTarget::StuNewSessionId(id) => {
+            str_cat(hs("new:"), id)
+        },
+        StuTarget::StuContinuedSession(id) => {
+            str_cat(hs("continued:"), id)
+        },
+        StuTarget::StuHome => { hs("home") },
+    };
+}
+
+fn h_resolution(r: StuResolution) -> Str {
+    return str_cat(str_cat(h_target(r.target), hs("/")),
+        h_mode(r.prompt_mode));
+}
+
+// Grid axes (index -> option value), shared with the oracle:
+// session: 0 None, 1 Some "", 2 Some "ses_1", 3 Some "ses_2"
+// continued: 0 None, 1 Some "", 2 Some "ses_9"
+// prompt: 0 None, 1 Some "", 2 Some "hi", 3 Some " "
+fn h_session(i: i64) -> Str {
+    if i == 2 { return hs("ses_1"); };
+    if i == 3 { return hs("ses_2"); };
+    return str_empty();
+}
+
+fn h_continued(i: i64) -> Str {
+    if i == 2 { return hs("ses_9"); };
+    return str_empty();
+}
+
+fn h_prompt(i: i64) -> Str {
+    if i == 2 { return hs("hi"); };
+    if i == 3 { return hs(" "); };
+    return str_empty();
+}
+
+fn h_grid_row(si: i64, ex: i64, ct: i64, ci: i64, pi: i64) {
+    let r: StuResolution = stu_resolve(
+        si != 0, h_session(si), ex == 1, ct == 1,
+        ci != 0, h_continued(ci), pi != 0, h_prompt(pi));
+    let label: Str = hs("r");
+    label = str_cat(label, h_i64(si));
+    label = str_cat(label, h_i64(ex));
+    label = str_cat(label, h_i64(ct));
+    label = str_cat(label, h_i64(ci));
+    label = str_cat(label, h_i64(pi));
+    h_line(label, h_resolution(r));
+}
+
+fn h_grid() {
+    let si: i64 = 0;
+    while si < 4 {
+        let ex: i64 = 0;
+        while ex < 2 {
+            let ct: i64 = 0;
+            while ct < 2 {
+                let ci: i64 = 0;
+                while ci < 3 {
+                    let pi: i64 = 0;
+                    while pi < 4 {
+                        h_grid_row(si, ex, ct, ci, pi);
+                        pi = pi + 1;
+                    }
+                    ci = ci + 1;
+                }
+                ct = ct + 1;
+            }
+            ex = ex + 1;
+        }
+        si = si + 1;
+    }
+}
+
+fn h_pre() {
+    h_line(hs("startup_target.session_existing"),
+        h_resolution(stu_resolve(true, hs("ses_1"), true, true,
+            true, hs("ses_2"), true, hs("hi"))));
+    h_line(hs("startup_target.session_missing"),
+        h_resolution(stu_resolve(true, hs("ses_1"), false, false,
+            false, str_empty(), false, str_empty())));
+    h_line(hs("startup_target.home_prompt"),
+        h_resolution(stu_resolve(false, str_empty(), false, false,
+            false, str_empty(), true, hs("hi"))));
+    h_line(hs("startup_target.continued"),
+        h_resolution(stu_resolve(false, str_empty(), false, true,
+            true, hs("ses_9"), true, str_empty())));
+    h_line(hs("startup_target.continue_home_unsent"),
+        h_resolution(stu_resolve(false, str_empty(), false, true,
+            false, str_empty(), true, hs("hi"))));
+    let sc: Str = h_b(stu_should_continue(true, false));
+    sc = str_cat(sc, h_b(stu_should_continue(true, true)));
+    sc = str_cat(sc, h_b(stu_initially_resolving(false, false)));
+    h_line(hs("startup_target.should_continue"), sc);
+}
+
+fn h_flags() {
+    let ct: i64 = 0;
+    while ct < 2 {
+        let si: i64 = 0;
+        while si < 4 {
+            let label: Str = str_cat(hs("sc"), h_i64(ct));
+            label = str_cat(label, h_i64(si));
+            h_line(label, h_b(stu_should_continue(ct == 1, si != 0)));
+            let label2: Str = str_cat(hs("ir"), h_i64(ct));
+            label2 = str_cat(label2, h_i64(si));
+            h_line(label2,
+                h_b(stu_initially_resolving(ct == 1, si != 0)));
+            si = si + 1;
+        }
+        ct = ct + 1;
+    }
+}
+
+fn main() {
+    h_pre();
+    h_flags();
+    h_grid();
+}

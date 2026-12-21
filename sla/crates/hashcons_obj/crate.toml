@@ -1,0 +1,4 @@
+name = "hashcons_obj"
+deps = []
+entry = "src/hashcons_obj.sla"
+oracle = "lib/hashcons_obj.ml"

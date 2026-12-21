@@ -1,0 +1,101 @@
+// Startup_target -- SLA port of lib/startup_target.ml @181
+// baseline e5af7620 (58 lines): startup --continue/--session
+// resolving flow. Pure logic, no host surface.
+//
+// Modeling surface (disclosed; behavior identical):
+//   - OCaml `string option` arguments become a has_* flag plus
+//     a Str value (ignored when the flag is false), the same
+//     Option lowering other crates use. `Some ""` is distinct
+//     from None exactly as in the original: an empty session id
+//     is still an explicit session, an empty prompt counts as
+//     no prompt (has_prompt = text <> "").
+//   - prompt_mode / target / resolution keep their variant
+//     shapes as StuPromptMode / StuTarget / StuResolution.
+//   - Prefix stu_ (st_ is taken by the stream crate; checked
+//     by grep over sla/crates/*/src).
+@import "../../str_util/src/str_util.sla"
+
+enum StuPromptMode {
+    StuAutoSubmit,
+    StuUnsent,
+    StuNoPrompt,
+}
+
+enum StuTarget {
+    StuExistingSession(Str),
+    StuNewSessionId(Str),
+    StuContinuedSession(Str),
+    StuHome,
+}
+
+struct StuResolution {
+    target: StuTarget,
+    prompt_mode: StuPromptMode,
+}
+
+// should_continue ~continue_ ~session_id =
+//   continue_ && session_id = None
+fn stu_should_continue(continue_: bool, has_session_id: bool) -> bool {
+    return continue_ && !has_session_id;
+}
+
+// initially_resolving is should_continue (root has no --fork).
+fn stu_initially_resolving(continue_: bool, has_session_id: bool) -> bool {
+    return stu_should_continue(continue_, has_session_id);
+}
+
+// resolve ~session_id ~session_exists ~continue_ ~continued_id
+//   ~prompt, branch for branch:
+//   - explicit session id wins over --continue; existing opens
+//     it, missing becomes the new-session id; prompt auto-
+//     submits iff non-empty.
+//   - no session, no --continue: home, prompt auto-submits iff
+//     non-empty.
+//   - --continue with a continued id: that session, prompt
+//     auto-submits iff non-empty.
+//   - --continue resolving to home: prompt is carried unsent
+//     iff non-empty, else no prompt.
+fn stu_resolve(
+    has_session_id: bool,
+    session_id: Str,
+    session_exists: bool,
+    continue_: bool,
+    has_continued_id: bool,
+    continued_id: Str,
+    has_prompt: bool,
+    prompt: Str,
+) -> StuResolution {
+    let has_text: bool = has_prompt && prompt.len != 0;
+    let auto: StuPromptMode = StuPromptMode::StuNoPrompt;
+    if has_text { auto = StuPromptMode::StuAutoSubmit; };
+    if has_session_id {
+        if session_exists {
+            return StuResolution {
+                target: StuTarget::StuExistingSession(session_id),
+                prompt_mode: auto,
+            };
+        };
+        return StuResolution {
+            target: StuTarget::StuNewSessionId(session_id),
+            prompt_mode: auto,
+        };
+    };
+    if !continue_ {
+        return StuResolution {
+            target: StuTarget::StuHome,
+            prompt_mode: auto,
+        };
+    };
+    if has_continued_id {
+        return StuResolution {
+            target: StuTarget::StuContinuedSession(continued_id),
+            prompt_mode: auto,
+        };
+    };
+    let mode: StuPromptMode = StuPromptMode::StuNoPrompt;
+    if has_text { mode = StuPromptMode::StuUnsent; };
+    return StuResolution {
+        target: StuTarget::StuHome,
+        prompt_mode: mode,
+    };
+}

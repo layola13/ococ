@@ -6287,3 +6287,24 @@ continuation, prepare fork-to-disk, reverse-hook/MCP
 roundtrip, catalog load/save, interrupt drain timing) are
 ported but have no differential rows, disclosed in the
 crate header. S14-1 is now 6/6.
+
+## AE11-S14-2 (checkpoint, partial). Next 7 uncovered 181 modules
+
+Xiaomao 77778 approved startup_target, hashcons_obj,
+prompt_guard, memdiag, session_claim, port_owner,
+frontend_plugin (1069 lib lines) on a9aba23c. This checkpoint
+lands the first 3 verified crates; memdiag/session_claim/
+port_owner/frontend_plugin follow in later commits of this
+section, honestly not counted here.
+
+Verified whole+object native 0 diff vs original-module oracle
+(git e5af7620 verbatim, double-run byte-identical), heap
+SA_HEAP_BYTES=1900000000, fn-size peak < 5000:
+startup_target 214 lines (peak 489), hashcons_obj 81 (743),
+prompt_guard 58 (4072). hashcons_obj Obj physical sharing is
+an explicit node-table model (canonical id = physical
+identity, origin/token disclosed in crate header); real
+heap/GC/Marshal and mutable-block sharing hazards are not
+modelled. prompt_guard uses the Json crate (json.sla
+unmodified). Local bear-sa 6c6a162; bce7ff5 rerun is
+xiaomao's serial queue call.

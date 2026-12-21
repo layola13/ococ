@@ -1,0 +1,184 @@
+// Prompt_guard -- SLA port of lib/prompt_guard.ml @181
+// baseline e5af7620 (43 lines): the session/context hook must
+// not rewrite the system prompt or tool descriptions; a plugin
+// returning the event unchanged is allowed, any rewrite is
+// rejected with error_message. Depends on the Json crate
+// (JsonT face of lib/json.ml).
+//
+// Modeling surface (disclosed; behavior identical):
+//   - `string list` system -> Vec<Str>; `(string * string)
+//     list` tools -> Vec<PgrTool> (name, description), order
+//     preserved; list equality is order-sensitive pairwise
+//     byte equality, as OCaml `=` on lists of strings/pairs.
+//   - `(unit, string) result` -> PgrResult (PgrOk for Ok (),
+//     PgrErr(message) for Error message).
+//   - Json.find is the Json crate's json_find: first field
+//     with a byte-equal key wins (List.find_map in
+//     lib/json.ml), non-object -> None. Duplicate keys in the
+//     edited object / tool objects therefore take the first
+//     occurrence, exactly as the original.
+//   - edited_system / edited_tools keep the original shape:
+//     None when the field is missing or not an array, else
+//     Some of the filtered list (non-string system parts and
+//     tool items without string name+description drop out).
+//     Validation is edited_system = Some system &&
+//     edited_tools = Some tools, so a missing field never
+//     equals even an empty expected list.
+//   - Prefix pgr_ (pg_ is taken by provider_gemini; checked
+//     by grep over sla/crates/*/src).
+@import "../../str_util/src/str_util.sla"
+@import "../../json/src/json.sla"
+
+struct PgrTool {
+    name: Str,
+    description: Str,
+}
+
+enum PgrResult {
+    PgrOk,
+    PgrErr(Str),
+}
+
+fn pgr_error_message() -> Str {
+    return str_from_string(
+        "session/context hook must not rewrite the system prompt or tool descriptions: the free-model gateway judges prompt shape and rejects modified prompts with 429 FreeUsageLimitError");
+}
+
+// match Json.find "system" edited with
+// | Some (Json.Array items) -> Some (filter_map string items)
+// | _ -> None
+fn pgr_edited_system(edited: &JsonT) -> Option<Vec<Str>> {
+    let found: Option<JsonT> = json_find(str_from_string("system"), edited);
+    return match found {
+        Some(value) => {
+            match value {
+                JsonT::JArray(items) => {
+                    let out: Vec<Str> = Vec::new();
+                    let i: i64 = 0;
+                    while i < len(items) {
+                        match items[i] {
+                            JsonT::JString(part) => {
+                                out.push(part);
+                            },
+                            _ => {}
+                        }
+                        i = i + 1;
+                    }
+                    Some(out)
+                },
+                _ => { None }
+            }
+        },
+        None => { None }
+    };
+}
+
+// One tools item: Some (name, description) iff both fields
+// are present strings (first occurrence wins via json_find).
+fn pgr_tool_of(item: &JsonT) -> Option<PgrTool> {
+    let name: Option<JsonT> = json_find(str_from_string("name"), item);
+    let desc: Option<JsonT> =
+        json_find(str_from_string("description"), item);
+    let out: Option<PgrTool> = None;
+    match name {
+        Some(nv) => {
+            match nv {
+                JsonT::JString(n) => {
+                    match desc {
+                        Some(dv) => {
+                            match dv {
+                                JsonT::JString(d) => {
+                                    out = Some(PgrTool {
+                                        name: n,
+                                        description: d,
+                                    });
+                                },
+                                _ => {}
+                            }
+                        },
+                        None => {}
+                    }
+                },
+                _ => {}
+            }
+        },
+        None => {}
+    }
+    return out;
+}
+
+// match Json.find "tools" edited with
+// | Some (Json.Array items) -> Some (filter_map tool_of items)
+// | _ -> None
+fn pgr_edited_tools(edited: &JsonT) -> Option<Vec<PgrTool>> {
+    let found: Option<JsonT> = json_find(str_from_string("tools"), edited);
+    return match found {
+        Some(value) => {
+            match value {
+                JsonT::JArray(items) => {
+                    let out: Vec<PgrTool> = Vec::new();
+                    let i: i64 = 0;
+                    while i < len(items) {
+                        match pgr_tool_of(&items[i]) {
+                            Some(tool) => { out.push(tool); },
+                            None => {}
+                        }
+                        i = i + 1;
+                    }
+                    Some(out)
+                },
+                _ => { None }
+            }
+        },
+        None => { None }
+    };
+}
+
+fn pgr_system_equal(a: &Vec<Str>, b: &Vec<Str>) -> bool {
+    if len(a) != len(b) { return false; };
+    let i: i64 = 0;
+    while i < len(a) {
+        if !str_equal(a[i], b[i]) { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn pgr_tools_equal(a: &Vec<PgrTool>, b: &Vec<PgrTool>) -> bool {
+    if len(a) != len(b) { return false; };
+    let i: i64 = 0;
+    while i < len(a) {
+        if !str_equal(a[i].name, b[i].name) { return false; };
+        if !str_equal(a[i].description, b[i].description) {
+            return false;
+        };
+        i = i + 1;
+    }
+    return true;
+}
+
+// validate ~system ~tools edited =
+//   if edited_system = Some system && edited_tools = Some tools
+//   then Ok () else Error error_message
+fn pgr_validate(
+    system: Vec<Str>,
+    tools: Vec<PgrTool>,
+    edited: &JsonT,
+) -> PgrResult {
+    let system_ok: bool = false;
+    match pgr_edited_system(edited) {
+        Some(parts) => {
+            system_ok = pgr_system_equal(&parts, &system);
+        },
+        None => {}
+    }
+    let tools_ok: bool = false;
+    match pgr_edited_tools(edited) {
+        Some(items) => {
+            tools_ok = pgr_tools_equal(&items, &tools);
+        },
+        None => {}
+    }
+    if system_ok && tools_ok { return PgrResult::PgrOk; };
+    return PgrResult::PgrErr(pgr_error_message());
+}

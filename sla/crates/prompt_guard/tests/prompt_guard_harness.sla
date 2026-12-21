@@ -1,0 +1,441 @@
+// Differential harness for the prompt_guard crate. Mirrors
+// prompt_guard_oracle.ml line for line: the 5 PRE rows
+// (ae11_s14pre oracle row set) verbatim, then validate branch
+// coverage. JsonT values are built through small helpers so
+// no single function inlines a large aggregate construction.
+@import "../src/prompt_guard.sla"
+
+fn hs(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn h_line(label: string, value: Str) {
+    str_println(str_cat(str_cat(hs(label), hs("=")), value));
+}
+
+fn h_result(r: PgrResult) -> Str {
+    return match r {
+        PgrResult::PgrOk => { hs("ok:unit") },
+        PgrResult::PgrErr(message) => {
+            str_cat(hs("err:"), message)
+        },
+    };
+}
+
+fn h_check(
+    label: string,
+    system: Vec<Str>,
+    tools: Vec<PgrTool>,
+    edited: JsonT,
+) {
+    h_line(label, h_result(pgr_validate(system, tools, &edited)));
+}
+
+// ---- small JsonT builders ----
+fn j_str(s: string) -> JsonT {
+    return JsonT::JString(hs(s));
+}
+
+fn j_num(s: string) -> JsonT {
+    return JsonT::JNumber(hs(s));
+}
+
+fn j_bool(v: bool) -> JsonT {
+    return JsonT::JBool(v);
+}
+
+fn j_null() -> JsonT {
+    return JsonT::JNull;
+}
+
+fn j_field(key: string, value: JsonT) -> JsonTField {
+    return JsonTField { key: hs(key), value: value };
+}
+
+fn j_arr(items: Vec<JsonT>) -> JsonT {
+    return JsonT::JArray(items);
+}
+
+fn j_obj(fields: Vec<JsonTField>) -> JsonT {
+    return JsonT::JObject(fields);
+}
+
+fn j_items0() -> Vec<JsonT> {
+    return Vec::new();
+}
+
+fn j_push(items: Vec<JsonT>, item: JsonT) -> Vec<JsonT> {
+    items.push(item);
+    return items;
+}
+
+fn j_fpush(fields: Vec<JsonTField>, field: JsonTField) -> Vec<JsonTField> {
+    fields.push(field);
+    return fields;
+}
+
+fn j_items1(a: JsonT) -> Vec<JsonT> {
+    let v: Vec<JsonT> = Vec::new();
+    v.push(a);
+    return v;
+}
+
+fn j_items2(a: JsonT, b: JsonT) -> Vec<JsonT> {
+    let v: Vec<JsonT> = Vec::new();
+    v.push(a);
+    v.push(b);
+    return v;
+}
+
+fn j_items3(a: JsonT, b: JsonT, c: JsonT) -> Vec<JsonT> {
+    let v: Vec<JsonT> = Vec::new();
+    v.push(a);
+    v.push(b);
+    v.push(c);
+    return v;
+}
+
+fn j_fields0() -> Vec<JsonTField> {
+    return Vec::new();
+}
+
+fn j_fields1(a: JsonTField) -> Vec<JsonTField> {
+    let v: Vec<JsonTField> = Vec::new();
+    v.push(a);
+    return v;
+}
+
+fn j_fields2(a: JsonTField, b: JsonTField) -> Vec<JsonTField> {
+    let v: Vec<JsonTField> = Vec::new();
+    v.push(a);
+    v.push(b);
+    return v;
+}
+
+fn j_fields3(
+    a: JsonTField,
+    b: JsonTField,
+    c: JsonTField,
+) -> Vec<JsonTField> {
+    let v: Vec<JsonTField> = Vec::new();
+    v.push(a);
+    v.push(b);
+    v.push(c);
+    return v;
+}
+
+// ---- expected system / tools builders ----
+fn sys0() -> Vec<Str> {
+    return Vec::new();
+}
+
+fn sys1(a: string) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(hs(a));
+    return v;
+}
+
+fn sys2(a: string, b: string) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(hs(a));
+    v.push(hs(b));
+    return v;
+}
+
+fn sys5(
+    a: string,
+    b: string,
+    c: string,
+    d: string,
+    e: string,
+) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(hs(a));
+    v.push(hs(b));
+    v.push(hs(c));
+    v.push(hs(d));
+    v.push(hs(e));
+    return v;
+}
+
+fn tool(name: string, description: string) -> PgrTool {
+    return PgrTool { name: hs(name), description: hs(description) };
+}
+
+fn tools0() -> Vec<PgrTool> {
+    return Vec::new();
+}
+
+fn tools1(a: PgrTool) -> Vec<PgrTool> {
+    let v: Vec<PgrTool> = Vec::new();
+    v.push(a);
+    return v;
+}
+
+fn tools2(a: PgrTool, b: PgrTool) -> Vec<PgrTool> {
+    let v: Vec<PgrTool> = Vec::new();
+    v.push(a);
+    v.push(b);
+    return v;
+}
+
+fn read_tool() -> PgrTool {
+    return tool("read", "Read a file");
+}
+
+fn edit_tool() -> PgrTool {
+    return tool("edit", "Edit a file");
+}
+
+// ---- edited-value builders ----
+fn sys_arr(parts: Vec<Str>) -> JsonT {
+    let items: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(parts) {
+        items.push(JsonT::JString(parts[i]));
+        i = i + 1;
+    }
+    return j_arr(items);
+}
+
+fn tool_obj(t: PgrTool) -> JsonT {
+    return j_obj(j_fields2(
+        j_field("name", JsonT::JString(t.name)),
+        j_field("description", JsonT::JString(t.description))));
+}
+
+fn tools_arr(tools: Vec<PgrTool>) -> JsonT {
+    let items: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(tools) {
+        items.push(tool_obj(tools[i]));
+        i = i + 1;
+    }
+    return j_arr(items);
+}
+
+fn edited(system: Vec<Str>, tools: Vec<PgrTool>) -> JsonT {
+    return j_obj(j_fields2(
+        j_field("system", sys_arr(system)),
+        j_field("tools", tools_arr(tools))));
+}
+
+fn edited_raw(system: JsonT, tools: JsonT) -> JsonT {
+    return j_obj(j_fields2(
+        j_field("system", system),
+        j_field("tools", tools)));
+}
+
+fn h_pre() {
+    h_check("prompt_guard.same", sys2("sys a", "sys b"),
+        tools2(read_tool(), edit_tool()),
+        edited(sys2("sys a", "sys b"),
+            tools2(read_tool(), edit_tool())));
+    h_check("prompt_guard.system_changed", sys1("sys a"),
+        tools2(read_tool(), edit_tool()),
+        edited(sys1("sys rewritten"),
+            tools2(read_tool(), edit_tool())));
+    h_check("prompt_guard.tool_changed", sys1("sys a"),
+        tools2(read_tool(), edit_tool()),
+        edited(sys1("sys a"),
+            tools1(tool("read", "Read everything"))));
+    h_check("prompt_guard.missing_fields", sys0(), tools0(),
+        j_obj(j_fields0()));
+    h_line("prompt_guard.error_message", pgr_error_message());
+}
+
+fn h_shape() {
+    h_check("empty_ok", sys0(), tools0(), edited(sys0(), tools0()));
+    h_check("empty_system_tools_ok", sys0(), tools1(read_tool()),
+        edited(sys0(), tools1(read_tool())));
+    h_check("system_only_ok", sys1("a"), tools0(),
+        edited(sys1("a"), tools0()));
+    h_check("system_order", sys2("a", "b"), tools1(read_tool()),
+        edited(sys2("b", "a"), tools1(read_tool())));
+    h_check("tools_order", sys1("a"),
+        tools2(read_tool(), edit_tool()),
+        edited(sys1("a"), tools2(edit_tool(), read_tool())));
+    h_check("system_extra", sys1("a"), tools0(),
+        edited(sys2("a", "b"), tools0()));
+    h_check("system_missing_elem", sys2("a", "b"), tools0(),
+        edited(sys1("a"), tools0()));
+    h_check("tools_extra", sys0(), tools1(read_tool()),
+        edited(sys0(), tools2(read_tool(), edit_tool())));
+    h_check("tools_missing_elem", sys0(),
+        tools2(read_tool(), edit_tool()),
+        edited(sys0(), tools1(read_tool())));
+    h_check("system_dup_elem", sys2("a", "a"), tools0(),
+        edited(sys2("a", "a"), tools0()));
+    h_check("tools_dup_elem", sys0(),
+        tools2(read_tool(), read_tool()),
+        edited(sys0(), tools2(read_tool(), read_tool())));
+}
+
+fn h_missing() {
+    h_check("missing_system", sys0(), tools0(),
+        j_obj(j_fields1(j_field("tools", tools_arr(tools0())))));
+    h_check("missing_tools", sys0(), tools0(),
+        j_obj(j_fields1(j_field("system", sys_arr(sys0())))));
+    h_check("system_nonarray_string", sys1("a"), tools0(),
+        edited_raw(j_str("a"), tools_arr(tools0())));
+    h_check("system_nonarray_null", sys0(), tools0(),
+        edited_raw(j_null(), tools_arr(tools0())));
+    h_check("tools_nonarray_object", sys0(), tools0(),
+        edited_raw(sys_arr(sys0()), j_obj(j_fields0())));
+    h_check("tools_nonarray_number", sys0(), tools0(),
+        edited_raw(sys_arr(sys0()), j_num("3")));
+    h_check("edited_array", sys0(), tools0(), j_arr(j_items0()));
+    h_check("edited_null", sys0(), tools0(), j_null());
+    h_check("edited_string", sys0(), tools0(), j_str("x"));
+    h_check("edited_bool", sys0(), tools0(), j_bool(true));
+    h_check("edited_number", sys0(), tools0(), j_num("1"));
+    h_check("system_key_case", sys0(), tools0(),
+        j_obj(j_fields2(j_field("System", sys_arr(sys0())),
+            j_field("tools", tools_arr(tools0())))));
+    h_check("tools_key_case", sys0(), tools0(),
+        j_obj(j_fields2(j_field("system", sys_arr(sys0())),
+            j_field("Tools", tools_arr(tools0())))));
+}
+
+fn h_system_filter() {
+    let mixed: Vec<JsonT> = Vec::new();
+    mixed = j_push(mixed, j_str("a"));
+    mixed = j_push(mixed, j_num("1"));
+    mixed = j_push(mixed, j_bool(true));
+    mixed = j_push(mixed, j_null());
+    mixed = j_push(mixed, j_arr(j_items1(j_str("x"))));
+    mixed = j_push(mixed,
+        j_obj(j_fields1(j_field("k", j_str("v")))));
+    mixed = j_push(mixed, j_str("b"));
+    h_check("system_filter_mixed", sys2("a", "b"), tools0(),
+        edited_raw(j_arr(mixed), tools_arr(tools0())));
+    h_check("system_filter_all", sys0(), tools0(),
+        edited_raw(
+            j_arr(j_items3(j_num("1"), j_bool(false), j_null())),
+            tools_arr(tools0())));
+    h_check("system_filter_number_not_string", sys1("1"), tools0(),
+        edited_raw(j_arr(j_items1(j_num("1"))), tools_arr(tools0())));
+    h_check("system_filter_bool_not_string", sys1("true"), tools0(),
+        edited_raw(j_arr(j_items1(j_bool(true))),
+            tools_arr(tools0())));
+}
+
+fn h_tool_filter() {
+    h_check("tool_missing_desc_filtered", sys0(), tools1(read_tool()),
+        edited_raw(sys_arr(sys0()),
+            j_arr(j_items2(tool_obj(read_tool()),
+                j_obj(j_fields1(j_field("name", j_str("edit"))))))));
+    h_check("tool_missing_name_filtered", sys0(), tools1(read_tool()),
+        edited_raw(sys_arr(sys0()),
+            j_arr(j_items2(
+                j_obj(j_fields1(
+                    j_field("description", j_str("Edit a file")))),
+                tool_obj(read_tool())))));
+    h_check("tool_name_nonstring_filtered", sys0(), tools0(),
+        edited_raw(sys_arr(sys0()),
+            j_arr(j_items1(j_obj(j_fields2(
+                j_field("name", j_num("1")),
+                j_field("description", j_str("d"))))))));
+    h_check("tool_desc_nonstring_filtered", sys0(), tools0(),
+        edited_raw(sys_arr(sys0()),
+            j_arr(j_items1(j_obj(j_fields2(
+                j_field("name", j_str("read")),
+                j_field("description", j_null())))))));
+    h_check("tool_nonobject_filtered", sys0(), tools1(read_tool()),
+        edited_raw(sys_arr(sys0()),
+            j_arr(j_push(j_push(j_push(j_push(
+                j_items1(j_str("read")), j_num("2")), j_null()),
+                j_arr(j_items0())), tool_obj(read_tool())))));
+    h_check("tool_extra_fields_ok", sys0(), tools1(read_tool()),
+        edited_raw(sys_arr(sys0()),
+            j_arr(j_items1(j_obj(j_fields3(
+                j_field("name", j_str("read")),
+                j_field("description", j_str("Read a file")),
+                j_field("input_schema", j_obj(j_fields0()))))))));
+    h_check("tool_swapped_values", sys0(), tools1(read_tool()),
+        edited(sys0(), tools1(tool("Read a file", "read"))));
+    h_check("tool_name_case", sys0(), tools1(read_tool()),
+        edited(sys0(), tools1(tool("Read", "Read a file"))));
+    h_check("tool_desc_empty_vs_full", sys0(),
+        tools1(tool("read", "")),
+        edited(sys0(), tools1(read_tool())));
+}
+
+fn h_dup() {
+    h_check("dup_system_first_good", sys1("a"), tools0(),
+        j_obj(j_fields3(
+            j_field("system", sys_arr(sys1("a"))),
+            j_field("system", sys_arr(sys1("b"))),
+            j_field("tools", tools_arr(tools0())))));
+    h_check("dup_system_first_bad", sys1("a"), tools0(),
+        j_obj(j_fields3(
+            j_field("system", sys_arr(sys1("b"))),
+            j_field("system", sys_arr(sys1("a"))),
+            j_field("tools", tools_arr(tools0())))));
+    h_check("dup_tools_first_good", sys0(), tools1(read_tool()),
+        j_obj(j_fields3(
+            j_field("system", sys_arr(sys0())),
+            j_field("tools", tools_arr(tools1(read_tool()))),
+            j_field("tools", tools_arr(tools0())))));
+    h_check("dup_tools_first_bad", sys0(), tools1(read_tool()),
+        j_obj(j_fields3(
+            j_field("system", sys_arr(sys0())),
+            j_field("tools", tools_arr(tools0())),
+            j_field("tools", tools_arr(tools1(read_tool()))))));
+    h_check("dup_name_first_good", sys0(), tools1(read_tool()),
+        edited_raw(sys_arr(sys0()),
+            j_arr(j_items1(j_obj(j_fields3(
+                j_field("name", j_str("read")),
+                j_field("name", j_str("edit")),
+                j_field("description", j_str("Read a file"))))))));
+    h_check("dup_desc_first_bad", sys0(), tools1(read_tool()),
+        edited_raw(sys_arr(sys0()),
+            j_arr(j_items1(j_obj(j_fields3(
+                j_field("name", j_str("read")),
+                j_field("description", j_str("changed")),
+                j_field("description", j_str("Read a file"))))))));
+}
+
+fn h_content() {
+    h_check("fields_reversed_ok", sys1("a"), tools1(read_tool()),
+        j_obj(j_fields2(
+            j_field("tools", tools_arr(tools1(read_tool()))),
+            j_field("system", sys_arr(sys1("a"))))));
+    h_check("extra_top_fields_ok", sys1("a"), tools0(),
+        j_obj(j_fpush(j_fpush(j_fpush(
+            j_fields1(j_field("model", j_str("m"))),
+            j_field("system", sys_arr(sys1("a")))),
+            j_field("tools", tools_arr(tools0()))),
+            j_field("temperature", j_num("0")))));
+    h_check("empty_strings_ok", sys1(""), tools1(tool("", "")),
+        edited(sys1(""), tools1(tool("", ""))));
+    h_check("empty_vs_missing_elem", sys1(""), tools0(),
+        edited(sys0(), tools0()));
+    h_check("unicode_ok", sys1("café —"),
+        tools1(tool("t", "dé")),
+        edited(sys1("café —"),
+            tools1(tool("t", "dé"))));
+    h_check("unicode_diff", sys1("café"), tools0(),
+        edited(sys1("cafe"), tools0()));
+    h_check("newline_tab_ok", sys1("a\nb\tc"), tools0(),
+        edited(sys1("a\nb\tc"), tools0()));
+    h_check("long_system_ok", sys5("s1", "s2", "s3", "s4", "s5"),
+        tools2(read_tool(), edit_tool()),
+        edited(sys5("s1", "s2", "s3", "s4", "s5"),
+            tools2(read_tool(), edit_tool())));
+    h_check("long_system_last_diff",
+        sys5("s1", "s2", "s3", "s4", "s5"), tools0(),
+        edited(sys5("s1", "s2", "s3", "s4", "sX"), tools0()));
+    h_check("both_wrong", sys1("a"), tools1(read_tool()),
+        edited(sys1("b"), tools1(edit_tool())));
+}
+
+fn main() {
+    h_pre();
+    h_shape();
+    h_missing();
+    h_system_filter();
+    h_tool_filter();
+    h_dup();
+    h_content();
+}

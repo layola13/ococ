@@ -1,0 +1,495 @@
+// Hashcons_obj -- SLA port of lib/hashcons_obj.ml @181
+// baseline e5af7620 (94 lines): structural sharing for large
+// immutable values. share rebuilds sharing bottom-up: every
+// block whose tag, size and (already canonical) fields equal
+// an earlier block's is replaced by that earlier block, and
+// equal strings/floats are merged. Closures, lazy and object
+// blocks are left as they are.
+//
+// Modeling surface (disclosed): SLA has no Obj heap, physical
+// equality, or GC blocks, so values are modeled explicitly
+// as a node table, exactly mirroring the original algorithm:
+//   - A value is HoVal: HoInt(n) is an OCaml immediate (int,
+//     bool, char, unit, [], None -- all non-blocks, returned
+//     as-is); HoRaw(id) is a block in a caller-built HoArena
+//     (the input heap); HoCanon(id) is a canonical block in a
+//     HoSharer's table (the output heap). Physical equality
+//     (==) is ho_val_equal: same variant, same id / immediate.
+//     Ids are scoped to their arena / sharer, as heap identity
+//     is scoped to a process.
+//   - A block node is (tag, fields, payload). Scanned blocks
+//     (tag < 251, not excluded) carry fields; no-scan blocks
+//     carry a scalar payload: HoStrPayload for string_tag 252
+//     (bytes share this tag in OCaml and merge the same way),
+//     HoFloatPayload(bits) for double_tag 253,
+//     HoFloatArrPayload(bits list) for double_array_tag 254.
+//     Payload equality is OCaml `compare a b = 0`: strings
+//     byte-equal; floats compare-equal, i.e. bit-equal, both
+//     NaN, or both zero (+0.0 / -0.0 merge); float arrays
+//     elementwise. Block size is fields length / payload
+//     length, as Obj.size.
+//   - ho_share is the sharer `go` function branch for branch:
+//     non-block as-is; tag in {lazy 246, closure 247, object
+//     248, infix 249, forward 250, abstract 251, custom 255}
+//     as-is (fields not traversed); no-scan tag >= 251 looked
+//     up by (tag, size, compare); otherwise fields are
+//     canonicalized bottom-up first, then the block is looked
+//     up by (tag, size, fields physically equal) and either
+//     replaced by the earlier canonical block or inserted as
+//     the canonical one. The input arena is never written,
+//     matching the original's copy-on-change (a changed block
+//     is copied, the input keeps its identity and children).
+//   - The Hashtbl is the sharer's Vec<HoNode> table scanned
+//     linearly; membership semantics are identical (the
+//     original hash is structural and address-independent, so
+//     only equality decides). sharer ?(size=65536): size is a
+//     capacity hint with no semantic effect (Hashtbl.create
+//     accepts any int, negative included), so ho_sharer_new
+//     takes and ignores it. ho_share_fresh is `share` (new
+//     table per call); ho_share_with is `share_with` with the
+//     sharer function as f.
+//   - What is NOT modeled: actual heap layout / GC, Marshal
+//     sharing, mutation aliasing hazards of sharing mutable
+//     blocks (the original's documented precondition), and
+//     extracting payloads of passthrough blocks (closure
+//     code, lazy thunks, custom ops) -- passthrough blocks
+//     keep identity only, which is all share observes.
+//   - Prefix ho_ (checked free by grep over sla/crates/*/src).
+@import "../../str_util/src/str_util.sla"
+
+enum HoVal {
+    HoInt(i64),
+    HoRaw(i64),
+    HoCanon(i64),
+}
+
+enum HoPayload {
+    HoNoPayload,
+    HoStrPayload(Str),
+    HoFloatPayload(u64),
+    HoFloatArrPayload(Vec<u64>),
+}
+
+struct HoNode {
+    tag: i64,
+    fields: Vec<HoVal>,
+    payload: HoPayload,
+    // Arena id this canonical block physically is, or -1 for
+    // a copy made because a field changed / for arena nodes.
+    // The original inserts an unchanged first occurrence as
+    // itself (share v == v) and copies a changed block; the
+    // origin records that identity so ho_phys_equal can
+    // compare canonical values against raw inputs.
+    origin: i64,
+}
+
+struct HoArena {
+    nodes: Vec<HoNode>,
+}
+
+struct HoSharer {
+    table: Vec<HoNode>,
+    // Identity token distinguishing sharers for cross-sharer
+    // physical comparison (canon ids are sharer-scoped, as
+    // heap identity is process-scoped). Callers comparing
+    // values from different sharers assign distinct tokens
+    // via ho_sharer_new_token; the default token is 0.
+    token: i64,
+}
+
+// Obj tag constants (OCaml 4.14).
+fn ho_tag_lazy() -> i64 { return 246; }
+fn ho_tag_closure() -> i64 { return 247; }
+fn ho_tag_object() -> i64 { return 248; }
+fn ho_tag_infix() -> i64 { return 249; }
+fn ho_tag_forward() -> i64 { return 250; }
+fn ho_tag_no_scan() -> i64 { return 251; }
+fn ho_tag_abstract() -> i64 { return 251; }
+fn ho_tag_string() -> i64 { return 252; }
+fn ho_tag_double() -> i64 { return 253; }
+fn ho_tag_double_array() -> i64 { return 254; }
+fn ho_tag_custom() -> i64 { return 255; }
+
+fn ho_arena_new() -> HoArena {
+    return HoArena { nodes: Vec::new() };
+}
+
+// sharer ?(size = 65536) (): size is a capacity hint only.
+fn ho_sharer_new(size: i64) -> HoSharer {
+    return ho_sharer_new_token(size, 0);
+}
+
+fn ho_sharer_new_token(size: i64, token: i64) -> HoSharer {
+    let hint: i64 = size;
+    if hint < 0 { hint = 0; };
+    return HoSharer { table: Vec::new(), token: token };
+}
+
+fn ho_sharer_default() -> HoSharer {
+    return ho_sharer_new(65536);
+}
+
+fn ho_int(v: i64) -> HoVal {
+    return HoVal::HoInt(v);
+}
+
+// Build an input block in the arena; returns its raw identity.
+fn ho_block(arena: &HoArena, tag: i64, fields: Vec<HoVal>) -> HoVal {
+    let id: i64 = len(arena.nodes);
+    arena.nodes.push(HoNode {
+        tag: tag,
+        fields: fields,
+        payload: HoPayload::HoNoPayload,
+        origin: 0 - 1,
+    });
+    return HoVal::HoRaw(id);
+}
+
+fn ho_string(arena: &HoArena, value: Str) -> HoVal {
+    let id: i64 = len(arena.nodes);
+    arena.nodes.push(HoNode {
+        tag: ho_tag_string(),
+        fields: Vec::new(),
+        payload: HoPayload::HoStrPayload(value),
+        origin: 0 - 1,
+    });
+    return HoVal::HoRaw(id);
+}
+
+fn ho_float(arena: &HoArena, bits: u64) -> HoVal {
+    let id: i64 = len(arena.nodes);
+    arena.nodes.push(HoNode {
+        tag: ho_tag_double(),
+        fields: Vec::new(),
+        payload: HoPayload::HoFloatPayload(bits),
+        origin: 0 - 1,
+    });
+    return HoVal::HoRaw(id);
+}
+
+fn ho_float_array(arena: &HoArena, bits: Vec<u64>) -> HoVal {
+    let id: i64 = len(arena.nodes);
+    arena.nodes.push(HoNode {
+        tag: ho_tag_double_array(),
+        fields: Vec::new(),
+        payload: HoPayload::HoFloatArrPayload(bits),
+        origin: 0 - 1,
+    });
+    return HoVal::HoRaw(id);
+}
+
+// Physical equality (==) in the model.
+fn ho_val_equal(a: HoVal, b: HoVal) -> bool {
+    return match a {
+        HoVal::HoInt(x) => {
+            match b {
+                HoVal::HoInt(y) => { x == y },
+                _ => { false }
+            }
+        },
+        HoVal::HoRaw(x) => {
+            match b {
+                HoVal::HoRaw(y) => { x == y },
+                _ => { false }
+            }
+        },
+        HoVal::HoCanon(x) => {
+            match b {
+                HoVal::HoCanon(y) => { x == y },
+                _ => { false }
+            }
+        },
+    };
+}
+
+// Physical equality including canonical-vs-raw identity: a
+// canonical block equals the raw input it was inserted as
+// (unchanged first occurrence), not a changed copy or a
+// later equal input that merged into it.
+fn ho_phys_equal(sharer: &HoSharer, a: HoVal, b: HoVal) -> bool {
+    match a {
+        HoVal::HoCanon(id) => {
+            match b {
+                HoVal::HoRaw(raw) => {
+                    return sharer.table[id].origin == raw;
+                },
+                _ => {}
+            }
+        },
+        HoVal::HoRaw(raw) => {
+            match b {
+                HoVal::HoCanon(id) => {
+                    return sharer.table[id].origin == raw;
+                },
+                _ => {}
+            }
+        },
+        HoVal::HoInt(_) => {}
+    }
+    return ho_val_equal(a, b);
+}
+
+// Physical equality across two sharers: canonical blocks
+// are equal iff same sharer token and id, or both are the
+// same raw input inserted unchanged (origin >= 0 and equal).
+fn ho_phys_equal2(
+    sharer_a: &HoSharer,
+    a: HoVal,
+    sharer_b: &HoSharer,
+    b: HoVal,
+) -> bool {
+    match a {
+        HoVal::HoCanon(id_a) => {
+            match b {
+                HoVal::HoCanon(id_b) => {
+                    if sharer_a.token == sharer_b.token
+                        && id_a == id_b {
+                        return true;
+                    };
+                    let origin_a: i64 = sharer_a.table[id_a].origin;
+                    let origin_b: i64 = sharer_b.table[id_b].origin;
+                    return origin_a >= 0 && origin_a == origin_b;
+                },
+                HoVal::HoRaw(raw) => {
+                    return sharer_a.table[id_a].origin == raw;
+                },
+                HoVal::HoInt(_) => { return false; }
+            }
+        },
+        HoVal::HoRaw(raw) => {
+            match b {
+                HoVal::HoCanon(id_b) => {
+                    return sharer_b.table[id_b].origin == raw;
+                },
+                _ => { return ho_val_equal(a, b); }
+            }
+        },
+        HoVal::HoInt(_) => { return ho_val_equal(a, b); }
+    }
+}
+
+fn ho_is_block(v: HoVal) -> bool {
+    return match v {
+        HoVal::HoInt(_) => { false },
+        _ => { true }
+    };
+}
+
+// Tag of a block value; -1 for an immediate (Obj.tag of an
+// immediate is the int itself in OCaml; the model keeps the
+// immediate payload instead, disclosed above).
+fn ho_tag_of(sharer: &HoSharer, arena: &HoArena, v: HoVal) -> i64 {
+    return match v {
+        HoVal::HoInt(_) => { 0 - 1 },
+        HoVal::HoRaw(id) => { arena.nodes[id].tag },
+        HoVal::HoCanon(id) => { sharer.table[id].tag },
+    };
+}
+
+// Field i of a block value (Obj.field): canonical fields for
+// HoCanon, arena fields for HoRaw.
+fn ho_field(
+    sharer: &HoSharer,
+    arena: &HoArena,
+    v: HoVal,
+    i: i64,
+) -> HoVal {
+    return match v {
+        HoVal::HoInt(_) => { v },
+        HoVal::HoRaw(id) => { arena.nodes[id].fields[i] },
+        HoVal::HoCanon(id) => { sharer.table[id].fields[i] },
+    };
+}
+
+fn ho_field_count(sharer: &HoSharer, arena: &HoArena, v: HoVal) -> i64 {
+    return match v {
+        HoVal::HoInt(_) => { 0 },
+        HoVal::HoRaw(id) => { len(arena.nodes[id].fields) },
+        HoVal::HoCanon(id) => { len(sharer.table[id].fields) },
+    };
+}
+
+// String payload of a string block (canonical or raw);
+// empty Str for anything else.
+fn ho_string_content(
+    sharer: &HoSharer,
+    arena: &HoArena,
+    v: HoVal,
+) -> Str {
+    let node: HoNode = HoNode {
+        tag: 0 - 1,
+        fields: Vec::new(),
+        payload: HoPayload::HoNoPayload,
+        origin: 0 - 1,
+    };
+    match v {
+        HoVal::HoRaw(id) => { node = arena.nodes[id]; },
+        HoVal::HoCanon(id) => { node = sharer.table[id]; },
+        HoVal::HoInt(_) => {}
+    }
+    return match node.payload {
+        HoPayload::HoStrPayload(s) => { s },
+        _ => { str_empty() }
+    };
+}
+
+fn ho_table_size(sharer: &HoSharer) -> i64 {
+    return len(sharer.table);
+}
+
+// OCaml compare = 0 on floats: bit-equal, both NaN, or both
+// zero (compare (-0.) 0. = 0 and compare nan nan = 0).
+fn ho_float_compare_equal(a: u64, b: u64) -> bool {
+    if a == b { return true; };
+    let a_zero: bool = (a << 1) == 0;
+    let b_zero: bool = (b << 1) == 0;
+    if a_zero && b_zero { return true; };
+    let a_nan: bool =
+        ((a >> 52) & 2047) == 2047 && (a & 4503599627370495) != 0;
+    let b_nan: bool =
+        ((b >> 52) & 2047) == 2047 && (b & 4503599627370495) != 0;
+    return a_nan && b_nan;
+}
+
+fn ho_payload_equal(a: &HoPayload, b: &HoPayload) -> bool {
+    return match a {
+        HoPayload::HoNoPayload => {
+            match b {
+                HoPayload::HoNoPayload => { true },
+                _ => { false }
+            }
+        },
+        HoPayload::HoStrPayload(x) => {
+            match b {
+                HoPayload::HoStrPayload(y) => { str_equal(x, y) },
+                _ => { false }
+            }
+        },
+        HoPayload::HoFloatPayload(x) => {
+            match b {
+                HoPayload::HoFloatPayload(y) => {
+                    ho_float_compare_equal(x, y)
+                },
+                _ => { false }
+            }
+        },
+        HoPayload::HoFloatArrPayload(xs) => {
+            match b {
+                HoPayload::HoFloatArrPayload(ys) => {
+                    let equal: bool = len(xs) == len(ys);
+                    let i: i64 = 0;
+                    while equal && i < len(xs) {
+                        if !ho_float_compare_equal(xs[i], ys[i]) {
+                            equal = false;
+                        };
+                        i = i + 1;
+                    }
+                    equal
+                },
+                _ => { false }
+            }
+        },
+    };
+}
+
+fn ho_fields_equal(a: &Vec<HoVal>, b: &Vec<HoVal>) -> bool {
+    if len(a) != len(b) { return false; };
+    let i: i64 = 0;
+    while i < len(a) {
+        if !ho_val_equal(a[i], b[i]) { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+// H.find_opt / H.add: first table node with equal tag and
+// (payload compare-equal for no-scan, fields physically
+// equal otherwise); insert candidate when absent. Returns
+// the canonical id.
+fn ho_intern(sharer: &HoSharer, candidate: HoNode) -> i64 {
+    let i: i64 = 0;
+    while i < len(sharer.table) {
+        let entry: HoNode = sharer.table[i];
+        if entry.tag == candidate.tag {
+            let equal: bool = false;
+            if candidate.tag >= ho_tag_no_scan() {
+                equal = ho_payload_equal(&entry.payload,
+                    &candidate.payload);
+            } else {
+                equal = ho_fields_equal(&entry.fields,
+                    &candidate.fields);
+            };
+            if equal { return i; };
+        };
+        i = i + 1;
+    }
+    let id: i64 = len(sharer.table);
+    sharer.table.push(candidate);
+    return id;
+}
+
+fn ho_excluded_tag(tag: i64) -> bool {
+    return tag == ho_tag_closure() || tag == ho_tag_infix()
+        || tag == ho_tag_object() || tag == ho_tag_lazy()
+        || tag == ho_tag_forward() || tag == ho_tag_abstract()
+        || tag == ho_tag_custom();
+}
+
+// The sharer `go` function. HoCanon input is already
+// canonical in this sharer and returns as-is (sharing a
+// shared value through the same sharer is identity in the
+// original: every block is already in the table).
+fn ho_share(sharer: &HoSharer, arena: &HoArena, v: HoVal) -> HoVal {
+    return match v {
+        HoVal::HoInt(_) => { v },
+        HoVal::HoCanon(_) => { v },
+        HoVal::HoRaw(id) => {
+            let node: HoNode = arena.nodes[id];
+            if ho_excluded_tag(node.tag) {
+                v
+            } else if node.tag >= ho_tag_no_scan() {
+                let candidate: HoNode = HoNode {
+                    tag: node.tag,
+                    fields: Vec::new(),
+                    payload: node.payload,
+                    origin: id,
+                };
+                HoVal::HoCanon(ho_intern(&*sharer, candidate))
+            } else {
+                let fields: Vec<HoVal> = Vec::new();
+                let unchanged: bool = true;
+                let i: i64 = 0;
+                while i < len(node.fields) {
+                    let shared_field: HoVal =
+                        ho_share(&*sharer, &*arena, node.fields[i]);
+                    if !ho_phys_equal(&*sharer, shared_field,
+                        node.fields[i]) {
+                        unchanged = false;
+                    };
+                    fields.push(shared_field);
+                    i = i + 1;
+                }
+                let origin: i64 = 0 - 1;
+                if unchanged { origin = id; };
+                let candidate: HoNode = HoNode {
+                    tag: node.tag,
+                    fields: fields,
+                    payload: HoPayload::HoNoPayload,
+                    origin: origin,
+                };
+                HoVal::HoCanon(ho_intern(&*sharer, candidate))
+            }
+        },
+    };
+}
+
+// share v = Obj.obj (sharer () (Obj.repr v)): fresh table.
+fn ho_share_fresh(arena: &HoArena, v: HoVal) -> HoVal {
+    let sharer: HoSharer = ho_sharer_default();
+    return ho_share(&sharer, &*arena, v);
+}
+
+// share_with f v with f a sharer function.
+fn ho_share_with(sharer: &HoSharer, arena: &HoArena, v: HoVal) -> HoVal {
+    return ho_share(&*sharer, &*arena, v);
+}
