@@ -5760,3 +5760,32 @@ raise. Oracle 1224 lines byte-identical x2 sha 10eabb4c
 1224/1224 lines, 0 diff vs oracle, byte-identical to the
 pre-change JS output. Native leg not run locally (no
 bear SA build); pending xiaomao's rerun. WIP, not PASS.
+
+## P2-goal_wire-1. goal_wire volume convergence (P2 face9)
+
+GwWorld (13 fields, 8 Vec tables) was threaded by value
+through ~270 src/harness functions and every scen_* chain
+step, and each Gw*Out carrier embedded a full GwWorld copy;
+that state-holder copy expansion was 723517 (scen) + 297790
+(gw) of the 1401479-line unit. Now world is &GwWorld with
+in-place mutation everywhere (converted functions return
+i64), GwReplaceOut/GwGenerateOut/GwJudgeOut/GwIdlePassOut/
+GwTouchOut/GwExecOut/GwServerOut carry no world field,
+print_exec/print_server take &GwWorld, scen chains mutate
+one w0, and judge/continuation/metadata Vec<JsonTField>
+pushes converged on the shared gw_push_field helper
+(gw_objective_field/gw_background_field removed). Direct
+.push at the 91 harness push_session/push_gen/push_msg/
+push_bg sites was measured worse (+4009 lines) and
+reverted; the shared helpers stay. Volume A/B (whole unit
+dump-sa, paired local baseline at 423505e): before 1401479
+lines / 52791794 B, after 467739 lines / 17136671 B
+(-66.6% lines, -67.5% bytes); remaining volume is mostly
+imported fe/se/json crates. Fn-size over-5000 0 -> 0,
+peak 4975 (fe_requested_schema, imported), no raise.
+Oracle 372 lines byte-identical x2 (msg_*/ses_*/timestamp/
+directory normalization as before) sha eb0c5dd5 unchanged.
+JS node --jitless --stack-size=8000 at --fn-size-error
+5000: 372/372 lines, 0 diff vs oracle, byte-identical to
+the pre-change JS output. Native leg not run locally (no
+bear SA build); pending xiaomao's rerun. WIP, not PASS.

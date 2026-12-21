@@ -336,7 +336,7 @@ fn gw_objective_block(objective: Str) -> Str {
 
 fn gw_values1(k1: Str, v1: Str) -> Vec<JsonTField> {
     let values: Vec<JsonTField> = Vec::new();
-    values.push(JsonTField { key: k1, value: JsonT::JString(v1) });
+    values = gw_push_field(values, k1, JsonT::JString(v1));
     return values;
 }
 
@@ -363,8 +363,8 @@ fn gw_join_lines(lines: &Vec<Str>) -> Str {
 
 fn gw_continuation(goal: &GwState, feedback: &Vec<Str>) -> Str {
     let values: Vec<JsonTField> = Vec::new();
-    values.push(JsonTField { key: gw_lit("objective"), value: JsonT::JString(gw_escape(goal.objective)) });
-    values.push(JsonTField { key: gw_lit("feedback"), value: JsonT::JString(gw_join_lines(feedback)) });
+    values = gw_push_field(values, gw_lit("objective"), JsonT::JString(gw_escape(goal.objective)));
+    values = gw_push_field(values, gw_lit("feedback"), JsonT::JString(gw_join_lines(feedback)));
     return gw_render(gw_tpl_continuation(), &values);
 }
 
@@ -411,27 +411,19 @@ fn gw_judge_wait(shells: &Vec<Str>) -> Str {
     return gw_lit("");
 }
 
-fn gw_objective_field(goal: &GwState) -> JsonTField {
-    return JsonTField { key: gw_lit("objective"), value: JsonT::JString(gw_escape(goal.objective)) };
-}
-
-fn gw_background_field(shells: &Vec<Str>) -> JsonTField {
-    return JsonTField { key: gw_lit("background"), value: JsonT::JString(gw_judge_background(shells)) };
-}
-
 fn gw_judge_values_a(goal: &GwState, shells: &Vec<Str>, pause: &GwJudgePause) -> Vec<JsonTField> {
     let values: Vec<JsonTField> = Vec::new();
-    values.push(gw_objective_field(goal));
-    values.push(gw_background_field(shells));
-    values.push(JsonTField { key: gw_lit("paused"), value: JsonT::JString(pause.paused) });
-    values.push(JsonTField { key: gw_lit("wait"), value: JsonT::JString(gw_judge_wait(shells)) });
+    values = gw_push_field(values, gw_lit("objective"), JsonT::JString(gw_escape(goal.objective)));
+    values = gw_push_field(values, gw_lit("background"), JsonT::JString(gw_judge_background(shells)));
+    values = gw_push_field(values, gw_lit("paused"), JsonT::JString(pause.paused));
+    values = gw_push_field(values, gw_lit("wait"), JsonT::JString(gw_judge_wait(shells)));
     return values;
 }
 
 fn gw_judge_values_b(goal: &GwState, pause: &GwJudgePause) -> Vec<JsonTField> {
     let values: Vec<JsonTField> = Vec::new();
-    values.push(gw_objective_field(goal));
-    values.push(JsonTField { key: gw_lit("pauseRule"), value: JsonT::JString(pause.pause_rule) });
+    values = gw_push_field(values, gw_lit("objective"), JsonT::JString(gw_escape(goal.objective)));
+    values = gw_push_field(values, gw_lit("pauseRule"), JsonT::JString(pause.pause_rule));
     return values;
 }
 
@@ -1106,27 +1098,27 @@ fn gw_world_new(now_bits: u64, boot: Str) -> GwWorld {
     };
 }
 
-fn gw_trace(world: GwWorld, line: Str) -> GwWorld {
+fn gw_trace(world: &GwWorld, line: Str) -> i64 {
     world.trace.push(line);
-    return world;
+    return 0;
 }
 
-fn gw_create_wire(world: GwWorld) -> GwWorld {
+fn gw_create_wire(world: &GwWorld) -> i64 {
     world.wire_count = world.wire_count + 1;
     world.current = world.wire_count;
-    return world;
+    return 0;
 }
 
-fn gw_clear_current(world: GwWorld, wire: i64) -> GwWorld {
+fn gw_clear_current(world: &GwWorld, wire: i64) -> i64 {
     if world.current == wire {
         world.current = 0;
     };
-    return world;
+    return 0;
 }
 
-fn gw_set_current(world: GwWorld, wire: i64) -> GwWorld {
+fn gw_set_current(world: &GwWorld, wire: i64) -> i64 {
     world.current = wire;
-    return world;
+    return 0;
 }
 
 fn gw_storage_get(world: &GwWorld, key: Str) -> GwOptState {
@@ -1150,9 +1142,9 @@ fn gw_storage_index(world: &GwWorld, key: Str) -> i64 {
     return -1;
 }
 
-fn gw_storage_replace(world: GwWorld, idx: i64, value: JsonT) -> GwWorld {
+fn gw_storage_replace(world: &GwWorld, idx: i64, value: JsonT) -> i64 {
     world.storage[idx].value = json_t_clone(&value);
-    return world;
+    return 0;
 }
 
 fn gw_kv(key: Str, value: JsonT) -> GwKv {
@@ -1164,13 +1156,13 @@ fn gw_push_kv(storage: Vec<GwKv>, kv: GwKv) -> Vec<GwKv> {
     return storage;
 }
 
-fn gw_storage_append(world: GwWorld, key: Str, value: JsonT) -> GwWorld {
+fn gw_storage_append(world: &GwWorld, key: Str, value: JsonT) -> i64 {
     world.storage = gw_push_kv(world.storage, gw_kv(key, value));
-    return world;
+    return 0;
 }
 
-fn gw_storage_set(world: GwWorld, key: Str, value: JsonT) -> GwWorld {
-    let idx: i64 = gw_storage_index(&world, key);
+fn gw_storage_set(world: &GwWorld, key: Str, value: JsonT) -> i64 {
+    let idx: i64 = gw_storage_index(world, key);
     if idx >= 0 { return gw_storage_replace(world, idx, value); };
     return gw_storage_append(world, key, value);
 }
@@ -1191,20 +1183,20 @@ fn gw_storage_filter(world: &GwWorld, key: Str) -> Vec<GwKv> {
     return out;
 }
 
-fn gw_storage_remove(world: GwWorld, key: Str) -> GwWorld {
-    world.storage = gw_storage_filter(&world, key);
-    return world;
+fn gw_storage_remove(world: &GwWorld, key: Str) -> i64 {
+    world.storage = gw_storage_filter(world, key);
+    return 0;
 }
 
 fn gw_read(world: &GwWorld, session_id: Str) -> GwOptState {
     return gw_storage_get(world, gw_storage_key(session_id));
 }
 
-fn gw_write(world: GwWorld, session_id: Str, goal: &GwOptState) -> GwWorld {
+fn gw_write(world: &GwWorld, session_id: Str, goal: &GwOptState) -> i64 {
     if goal.found {
-        world = gw_storage_set(world, gw_storage_key(session_id), gw_state_to_json(&goal.state));
+        gw_storage_set(world, gw_storage_key(session_id), gw_state_to_json(&goal.state));
     } else {
-        world = gw_storage_remove(world, gw_storage_key(session_id));
+        gw_storage_remove(world, gw_storage_key(session_id));
     };
     let state_s: Str = gw_lit("-");
     if goal.found {
@@ -1214,22 +1206,21 @@ fn gw_write(world: GwWorld, session_id: Str, goal: &GwOptState) -> GwWorld {
 }
 
 struct GwReplaceOut {
-    world: GwWorld,
     applied: bool,
 }
 
-fn gw_replace_write(world: GwWorld, session_id: Str, next: GwState) -> GwReplaceOut {
+fn gw_replace_write(world: &GwWorld, session_id: Str, next: GwState) -> GwReplaceOut {
     let opt: GwOptState = GwOptState { found: true, state: next };
-    world = gw_write(world, session_id, &opt);
-    return GwReplaceOut { world: world, applied: true };
+    gw_write(world, session_id, &opt);
+    return GwReplaceOut { applied: true };
 }
 
-fn gw_replace(world: GwWorld, session_id: Str, expected: &GwState, next: GwState) -> GwReplaceOut {
-    let current: GwOptState = gw_read(&world, session_id);
+fn gw_replace(world: &GwWorld, session_id: Str, expected: &GwState, next: GwState) -> GwReplaceOut {
+    let current: GwOptState = gw_read(world, session_id);
     if gw_replace_applies(expected, &current) {
         return gw_replace_write(world, session_id, next);
     };
-    return GwReplaceOut { world: world, applied: false };
+    return GwReplaceOut { applied: false };
 }
 
 fn gw_clone_state(s: &GwState) -> GwState {
@@ -1241,24 +1232,24 @@ fn gw_clone_state(s: &GwState) -> GwState {
     };
 }
 
-fn gw_settle(world: GwWorld, session_id: Str, goal: &GwState, status: i64, reason: Str) -> GwWorld {
+fn gw_settle(world: &GwWorld, session_id: Str, goal: &GwState, status: i64, reason: Str) -> i64 {
     let next: GwState = gw_settle_state(gw_clone_state(goal), status, reason, world.now_bits);
     let out: GwReplaceOut = gw_replace(world, session_id, goal, next);
-    return out.world;
+    return 0;
 }
 
-fn gw_pause_active(world: GwWorld, session_id: Str, reason: Str) -> GwWorld {
-    let goal: GwOptState = gw_read(&world, session_id);
+fn gw_pause_active(world: &GwWorld, session_id: Str, reason: Str) -> i64 {
+    let goal: GwOptState = gw_read(world, session_id);
     if goal.found && goal.state.status == 0 {
         return gw_settle(world, session_id, &goal.state, 1, reason);
     };
-    return world;
+    return 0;
 }
 
 fn gw_metadata_json(goal_id: Str) -> Str {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: gw_lit("source"), value: JsonT::JString(gw_lit("goal")) });
-    fields.push(JsonTField { key: gw_lit("goalID"), value: JsonT::JString(goal_id) });
+    fields = gw_push_field(fields, gw_lit("source"), JsonT::JString(gw_lit("goal")));
+    fields = gw_push_field(fields, gw_lit("goalID"), JsonT::JString(goal_id));
     return json_t_to_string(JsonT::JObject(fields));
 }
 
@@ -1278,7 +1269,7 @@ fn gw_esc(s: Str) -> Str {
     return out;
 }
 
-fn gw_synthetic(world: GwWorld, session_id: Str, text: Str, has_desc: bool, description: Str, goal_id: Str, delivery: i64) -> GwWorld {
+fn gw_synthetic(world: &GwWorld, session_id: Str, text: Str, has_desc: bool, description: Str, goal_id: Str, delivery: i64) -> i64 {
     let desc: Str = gw_lit("-");
     if has_desc { desc = description; };
     let del: Str = gw_lit("steer");
@@ -1365,7 +1356,6 @@ fn gw_round(world: &GwWorld, session_id: Str, goal_id: Str) -> GwRoundResult {
 }
 
 struct GwGenerateOut {
-    world: GwWorld,
     is_error: bool,
     text: Str,
 }
@@ -1374,69 +1364,67 @@ fn gw_generate_line(session_id: Str, prompt: Str) -> Str {
     return str_cat(str_cat(str_cat(gw_lit("generate|"), session_id), gw_lit("|")), gw_esc(prompt));
 }
 
-fn gw_generate_hit(world: GwWorld, r: GwGenResult) -> GwGenerateOut {
+fn gw_generate_hit(world: &GwWorld, r: GwGenResult) -> GwGenerateOut {
     world.gen_idx = world.gen_idx + 1;
-    return GwGenerateOut { world: world, is_error: r.is_error, text: r.text };
+    return GwGenerateOut { is_error: r.is_error, text: r.text };
 }
 
-fn gw_generate_miss(world: GwWorld) -> GwGenerateOut {
-    return GwGenerateOut { world: world, is_error: true, text: gw_lit("unscripted generate") };
+fn gw_generate_miss(world: &GwWorld) -> GwGenerateOut {
+    return GwGenerateOut { is_error: true, text: gw_lit("unscripted generate") };
 }
 
-fn gw_generate_pop(world: GwWorld) -> GwGenerateOut {
+fn gw_generate_pop(world: &GwWorld) -> GwGenerateOut {
     if world.gen_idx < len(world.gen_queue) {
         return gw_generate_hit(world, world.gen_queue[world.gen_idx]);
     };
     return gw_generate_miss(world);
 }
 
-fn gw_generate(world: GwWorld, session_id: Str, prompt: Str) -> GwGenerateOut {
-    world = gw_trace(world, gw_generate_line(session_id, prompt));
+fn gw_generate(world: &GwWorld, session_id: Str, prompt: Str) -> GwGenerateOut {
+    gw_trace(world, gw_generate_line(session_id, prompt));
     return gw_generate_pop(world);
 }
 
 // judge outcome: 0 verdict, 1 overflow, 2 failure
 struct GwJudgeOut {
-    world: GwWorld,
     kind: i64,
     verdict: GwOptVerdict,
     message: Str,
 }
 
-fn gw_judge_overflow(world: GwWorld) -> GwJudgeOut {
-    return GwJudgeOut { world: world, kind: 1, verdict: GwOptVerdict { found: false, verdict: gw_empty_verdict() }, message: gw_lit("") };
+fn gw_judge_overflow(world: &GwWorld) -> GwJudgeOut {
+    return GwJudgeOut { kind: 1, verdict: GwOptVerdict { found: false, verdict: gw_empty_verdict() }, message: gw_lit("") };
 }
 
-fn gw_judge_failure(world: GwWorld, message: Str) -> GwJudgeOut {
-    return GwJudgeOut { world: world, kind: 2, verdict: GwOptVerdict { found: false, verdict: gw_empty_verdict() }, message: message };
+fn gw_judge_failure(world: &GwWorld, message: Str) -> GwJudgeOut {
+    return GwJudgeOut { kind: 2, verdict: GwOptVerdict { found: false, verdict: gw_empty_verdict() }, message: message };
 }
 
-fn gw_judge_ok(world: GwWorld, shells: &Vec<Str>, has_users: bool, text: Str) -> GwJudgeOut {
+fn gw_judge_ok(world: &GwWorld, shells: &Vec<Str>, has_users: bool, text: Str) -> GwJudgeOut {
     let verdict: GwOptVerdict = gw_usable_verdict(shells, has_users, gw_parse_verdict(text));
-    return GwJudgeOut { world: world, kind: 0, verdict: verdict, message: gw_lit("") };
+    return GwJudgeOut { kind: 0, verdict: verdict, message: gw_lit("") };
 }
 
-fn gw_judge_error(world: GwWorld, text: Str) -> GwJudgeOut {
+fn gw_judge_error(world: &GwWorld, text: Str) -> GwJudgeOut {
     if str_equal(text, gw_lit("ContextOverflow")) {
         return gw_judge_overflow(world);
     };
     return gw_judge_failure(world, text);
 }
 
-fn gw_judge_attempt(world: GwWorld, session_id: Str, prompt: Str, shells: &Vec<Str>, has_users: bool, users: &Vec<Str>) -> GwJudgeOut {
+fn gw_judge_attempt(world: &GwWorld, session_id: Str, prompt: Str, shells: &Vec<Str>, has_users: bool, users: &Vec<Str>) -> GwJudgeOut {
     let g: GwGenerateOut = gw_generate(world, session_id, prompt);
-    world = g.world;
     if g.is_error {
         return gw_judge_error(world, g.text);
     };
     return gw_judge_ok(world, shells, has_users, g.text);
 }
 
-fn gw_judge(world: GwWorld, session_id: Str, goal: &GwState, shells: &Vec<Str>, has_users: bool, users: &Vec<Str>) -> GwJudgeOut {
+fn gw_judge(world: &GwWorld, session_id: Str, goal: &GwState, shells: &Vec<Str>, has_users: bool, users: &Vec<Str>) -> GwJudgeOut {
     let prompt: Str = gw_judge_prompt(goal, shells, has_users, users);
     let first: GwJudgeOut = gw_judge_attempt(world, session_id, prompt, shells, has_users, users);
     if first.kind == 0 && !first.verdict.found {
-        return gw_judge_attempt(first.world, session_id, prompt, shells, has_users, users);
+        return gw_judge_attempt(world, session_id, prompt, shells, has_users, users);
     };
     return first;
 }
@@ -1452,20 +1440,20 @@ fn gw_compacted_get(world: &GwWorld, session_id: Str) -> GwOptStr {
     return GwOptStr { found: false, value: gw_lit("") };
 }
 
-fn gw_compacted_set(world: GwWorld, session_id: Str, key: Str) -> GwWorld {
+fn gw_compacted_set(world: &GwWorld, session_id: Str, key: Str) -> i64 {
     let i: i64 = 0;
     while i < len(world.compacted) {
         if str_equal(world.compacted[i].session_id, session_id) {
             world.compacted[i].key = key;
-            return world;
+            return 0;
         };
         i = i + 1;
     }
     world.compacted.push(GwCompacted { session_id: session_id, key: key });
-    return world;
+    return 0;
 }
 
-fn gw_compacted_remove(world: GwWorld, session_id: Str) -> GwWorld {
+fn gw_compacted_remove(world: &GwWorld, session_id: Str) -> i64 {
     let out: Vec<GwCompacted> = Vec::new();
     let i: i64 = 0;
     while i < len(world.compacted) {
@@ -1475,71 +1463,69 @@ fn gw_compacted_remove(world: GwWorld, session_id: Str) -> GwWorld {
         i = i + 1;
     }
     world.compacted = out;
-    return world;
+    return 0;
 }
 
 struct GwIdlePassOut {
-    world: GwWorld,
     compacted: bool,
     failed: bool,
     message: Str,
 }
 
-fn gw_idle_out(world: GwWorld, compacted: bool, failed: bool, message: Str) -> GwIdlePassOut {
-    return GwIdlePassOut { world: world, compacted: compacted, failed: failed, message: message };
+fn gw_idle_out(world: &GwWorld, compacted: bool, failed: bool, message: Str) -> GwIdlePassOut {
+    return GwIdlePassOut { compacted: compacted, failed: failed, message: message };
 }
 
-fn gw_idle_gated(world: GwWorld, session_id: Str, gate: &GwOptIdle) -> GwIdlePassOut {
+fn gw_idle_gated(world: &GwWorld, session_id: Str, gate: &GwOptIdle) -> GwIdlePassOut {
     if gate.action.kind == 1 {
-        let goal: GwOptState = gw_read(&world, session_id);
+        let goal: GwOptState = gw_read(world, session_id);
         if goal.found {
-            world = gw_settle(world, session_id, &goal.state, gate.action.status, gate.action.reason);
+            gw_settle(world, session_id, &goal.state, gate.action.status, gate.action.reason);
         };
     };
     return gw_idle_out(world, false, false, gw_lit(""));
 }
 
-fn gw_idle_settle_action(world: GwWorld, session_id: Str, latest: &GwOptState, action: &GwIdleAction) -> GwIdlePassOut {
-    world = gw_compacted_remove(world, session_id);
+fn gw_idle_settle_action(world: &GwWorld, session_id: Str, latest: &GwOptState, action: &GwIdleAction) -> GwIdlePassOut {
+    gw_compacted_remove(world, session_id);
     if latest.found {
-        world = gw_settle(world, session_id, &latest.state, action.status, action.reason);
+        gw_settle(world, session_id, &latest.state, action.status, action.reason);
     };
     return gw_idle_out(world, false, false, gw_lit(""));
 }
 
-fn gw_idle_compact_action(world: GwWorld, session_id: Str, latest: &GwOptState) -> GwIdlePassOut {
+fn gw_idle_compact_action(world: &GwWorld, session_id: Str, latest: &GwOptState) -> GwIdlePassOut {
     let key: Str = str_cat(str_cat(latest.state.id, gw_lit(":")), fe_i64_s(latest.state.rounds));
-    world = gw_compacted_set(world, session_id, key);
-    world = gw_trace(world, str_cat(gw_lit("compact|"), session_id));
+    gw_compacted_set(world, session_id, key);
+    gw_trace(world, str_cat(gw_lit("compact|"), session_id));
     return gw_idle_out(world, true, false, gw_lit(""));
 }
 
-fn gw_idle_continue_send(world: GwWorld, session_id: Str, next: GwState, verdict: &GwVerdict) -> GwWorld {
+fn gw_idle_continue_send(world: &GwWorld, session_id: Str, next: GwState, verdict: &GwVerdict) -> i64 {
     let feedback: Vec<Str> = gw_continuation_feedback(verdict);
     let text: Str = gw_continuation(&next, &feedback);
     return gw_synthetic(world, session_id, text, false, gw_lit(""), next.id, 0);
 }
 
-fn gw_idle_continue(world: GwWorld, session_id: Str, latest: &GwOptState, action: GwIdleAction, verdict: &GwVerdict) -> GwIdlePassOut {
+fn gw_idle_continue(world: &GwWorld, session_id: Str, latest: &GwOptState, action: GwIdleAction, verdict: &GwVerdict) -> GwIdlePassOut {
     if latest.found {
         let next: GwState = gw_clone_state(&action.state);
         let rep: GwReplaceOut = gw_replace(world, session_id, &latest.state, action.state);
-        world = rep.world;
         if rep.applied {
-            world = gw_idle_continue_send(world, session_id, next, verdict);
+            gw_idle_continue_send(world, session_id, next, verdict);
         };
     };
     return gw_idle_out(world, false, false, gw_lit(""));
 }
 
-fn gw_idle_act_sc(world: GwWorld, session_id: Str, latest: &GwOptState, action: &GwIdleAction) -> GwIdlePassOut {
+fn gw_idle_act_sc(world: &GwWorld, session_id: Str, latest: &GwOptState, action: &GwIdleAction) -> GwIdlePassOut {
     if action.kind == 1 {
         return gw_idle_settle_action(world, session_id, latest, action);
     };
     return gw_idle_compact_action(world, session_id, latest);
 }
 
-fn gw_idle_act(world: GwWorld, session_id: Str, latest: &GwOptState, action: GwIdleAction, verdict: &GwVerdict) -> GwIdlePassOut {
+fn gw_idle_act(world: &GwWorld, session_id: Str, latest: &GwOptState, action: GwIdleAction, verdict: &GwVerdict) -> GwIdlePassOut {
     if action.kind == 0 || action.kind == 2 {
         return gw_idle_out(world, false, false, gw_lit(""));
     };
@@ -1549,65 +1535,63 @@ fn gw_idle_act(world: GwWorld, session_id: Str, latest: &GwOptState, action: GwI
     return gw_idle_continue(world, session_id, latest, action, verdict);
 }
 
-fn gw_idle_decide_and_act(world: GwWorld, session_id: Str, goal: &GwState, latest: &GwOptState, round: &GwRoundResult, judged_kind: i64, verdict: &GwOptVerdict) -> GwIdlePassOut {
-    let ckey: GwOptStr = gw_compacted_get(&world, session_id);
+fn gw_idle_decide_and_act(world: &GwWorld, session_id: Str, goal: &GwState, latest: &GwOptState, round: &GwRoundResult, judged_kind: i64, verdict: &GwOptVerdict) -> GwIdlePassOut {
+    let ckey: GwOptStr = gw_compacted_get(world, session_id);
     let verdict_kind: i64 = 1;
     if judged_kind == 1 { verdict_kind = 0; };
     let action: GwIdleAction = gw_idle_decide(goal, latest, round.progress, ckey.found, ckey.value, world.now_bits, verdict_kind, verdict);
     return gw_idle_act(world, session_id, latest, action, &verdict.verdict);
 }
 
-fn gw_idle_after_judge(world: GwWorld, session_id: Str, goal: &GwState, round: &GwRoundResult, judged_kind: i64, verdict: &GwOptVerdict) -> GwIdlePassOut {
+fn gw_idle_after_judge(world: &GwWorld, session_id: Str, goal: &GwState, round: &GwRoundResult, judged_kind: i64, verdict: &GwOptVerdict) -> GwIdlePassOut {
     if judged_kind != 1 {
-        world = gw_compacted_remove(world, session_id);
+        gw_compacted_remove(world, session_id);
     };
-    let latest: GwOptState = gw_read(&world, session_id);
+    let latest: GwOptState = gw_read(world, session_id);
     return gw_idle_decide_and_act(world, session_id, goal, &latest, round, judged_kind, verdict);
 }
 
-fn gw_idle_judge_and_act(world: GwWorld, session_id: Str, goal: &GwState, shells: &Vec<Str>, round: &GwRoundResult) -> GwIdlePassOut {
+fn gw_idle_judge_and_act(world: &GwWorld, session_id: Str, goal: &GwState, shells: &Vec<Str>, round: &GwRoundResult) -> GwIdlePassOut {
     let judged: GwJudgeOut = gw_judge(world, session_id, goal, shells, round.has_users, &round.users);
     let judged_kind: i64 = judged.kind;
     let judged_message: Str = judged.message;
     let judged_verdict: GwOptVerdict = judged.verdict;
-    world = judged.world;
     if judged_kind == 2 {
         return gw_idle_out(world, false, true, judged_message);
     };
     return gw_idle_after_judge(world, session_id, goal, round, judged_kind, &judged_verdict);
 }
 
-fn gw_idle_pass(world: GwWorld, session_id: Str, background: &Vec<GwBackground>) -> GwIdlePassOut {
-    let goal0: GwOptState = gw_read(&world, session_id);
+fn gw_idle_pass(world: &GwWorld, session_id: Str, background: &Vec<GwBackground>) -> GwIdlePassOut {
+    let goal0: GwOptState = gw_read(world, session_id);
     let gate: GwOptIdle = gw_idle_gate(&goal0, world.boot, session_id, background);
     if gate.gated {
         return gw_idle_gated(world, session_id, &gate);
     };
     let goal: GwState = goal0.state;
     let shells: Vec<Str> = gw_own_shells(session_id, background);
-    let round: GwRoundResult = gw_round(&world, session_id, goal.id);
+    let round: GwRoundResult = gw_round(world, session_id, goal.id);
     return gw_idle_judge_and_act(world, session_id, &goal, &shells, &round);
 }
 
-fn gw_idle_failed(world: GwWorld, session_id: Str, message: Str) -> GwWorld {
-    world = gw_trace(world, str_cat(gw_lit("log|goal continuation failed: "), message));
+fn gw_idle_failed(world: &GwWorld, session_id: Str, message: Str) -> i64 {
+    gw_trace(world, str_cat(gw_lit("log|goal continuation failed: "), message));
     return gw_pause_active(world, session_id, gw_error_pause_reason());
 }
 
-fn gw_idle(world: GwWorld, session_id: Str, background: &Vec<GwBackground>) -> GwWorld {
+fn gw_idle(world: &GwWorld, session_id: Str, background: &Vec<GwBackground>) -> i64 {
     let again: bool = true;
     while again {
         let pass: GwIdlePassOut = gw_idle_pass(world, session_id, background);
         let failed: bool = pass.failed;
         let compacted: bool = pass.compacted;
         let message: Str = pass.message;
-        world = pass.world;
         if failed {
             return gw_idle_failed(world, session_id, message);
         };
         again = compacted;
     }
-    return world;
+    return 0;
 }
 
 fn gw_context(world: &GwWorld, session_id: Str, messages: &Vec<GwMsg>) -> Vec<GwMsg> {
@@ -1657,7 +1641,7 @@ fn gw_context(world: &GwWorld, session_id: Str, messages: &Vec<GwMsg>) -> Vec<Gw
     return out;
 }
 
-fn gw_arm_timer(world: GwWorld, session_id: Str, delay_ms: i64, goal: GwState) -> GwWorld {
+fn gw_arm_timer(world: &GwWorld, session_id: Str, delay_ms: i64, goal: GwState) -> i64 {
     let i: i64 = 0;
     let replaced: bool = false;
     while i < len(world.timers) {
@@ -1674,7 +1658,7 @@ fn gw_arm_timer(world: GwWorld, session_id: Str, delay_ms: i64, goal: GwState) -
     return gw_trace(world, str_cat(str_cat(str_cat(gw_lit("arm|"), session_id), gw_lit("|")), fe_i64_s(delay_ms)));
 }
 
-fn gw_disarm_timer(world: GwWorld, session_id: Str) -> GwWorld {
+fn gw_disarm_timer(world: &GwWorld, session_id: Str) -> i64 {
     let out: Vec<GwTimer> = Vec::new();
     let i: i64 = 0;
     while i < len(world.timers) {
@@ -1696,25 +1680,25 @@ fn gw_has_timer(world: &GwWorld, session_id: Str) -> bool {
     return false;
 }
 
-fn gw_fire_timer(world: GwWorld, session_id: Str) -> GwWorld {
+fn gw_fire_timer(world: &GwWorld, session_id: Str) -> i64 {
     let i: i64 = 0;
     while i < len(world.timers) {
         if str_equal(world.timers[i].session_id, session_id) {
             let goal: GwState = world.timers[i].goal;
-            world = gw_disarm_timer(world, session_id);
+            gw_disarm_timer(world, session_id);
             return gw_settle(world, session_id, &goal, 1, gw_wait_pause_reason());
         };
         i = i + 1;
     }
-    return world;
+    return 0;
 }
 
-fn gw_watch(world: GwWorld, session_id: Str) -> GwWorld {
-    let goal: GwOptState = gw_read(&world, session_id);
+fn gw_watch(world: &GwWorld, session_id: Str) -> i64 {
+    let goal: GwOptState = gw_read(world, session_id);
     if goal.found && goal.state.status == 0 {
         return gw_arm_timer(world, session_id, gw_wait_limit_ms(), goal.state);
     };
-    return world;
+    return 0;
 }
 
 fn gw_session_info(world: &GwWorld, session_id: Str) -> GwSessionInfo {
@@ -1738,34 +1722,34 @@ fn gw_session_exists(world: &GwWorld, session_id: Str) -> bool {
 }
 
 struct GwTouchOut {
-    world: GwWorld,
     done: bool,
     next: Str,
 }
 
-fn gw_touch_out(world: GwWorld, done: bool, next: Str) -> GwTouchOut {
-    return GwTouchOut { world: world, done: done, next: next };
+fn gw_touch_out(world: &GwWorld, done: bool, next: Str) -> GwTouchOut {
+    return GwTouchOut { done: done, next: next };
 }
 
-fn gw_touch_parent(world: GwWorld, current: Str, parent_id: Str) -> GwTouchOut {
-    if gw_has_timer(&world, parent_id) {
-        return gw_touch_out(gw_watch(world, parent_id), true, current);
+fn gw_touch_parent(world: &GwWorld, current: Str, parent_id: Str) -> GwTouchOut {
+    if gw_has_timer(world, parent_id) {
+        gw_watch(world, parent_id);
+        return gw_touch_out(world, true, current);
     };
     return gw_touch_out(world, false, parent_id);
 }
 
-fn gw_touch_step(world: GwWorld, current: Str) -> GwTouchOut {
-    if !gw_session_exists(&world, current) {
+fn gw_touch_step(world: &GwWorld, current: Str) -> GwTouchOut {
+    if !gw_session_exists(world, current) {
         return gw_touch_out(world, true, current);
     };
-    let info: GwSessionInfo = gw_session_info(&world, current);
+    let info: GwSessionInfo = gw_session_info(world, current);
     if !info.has_parent {
         return gw_touch_out(world, true, current);
     };
     return gw_touch_parent(world, current, info.parent_id);
 }
 
-fn gw_touch(world: GwWorld, session_id: Str) -> GwWorld {
+fn gw_touch(world: &GwWorld, session_id: Str) -> i64 {
     let current: Str = session_id;
     let guard: i64 = 0;
     while guard < 1000 {
@@ -1773,36 +1757,35 @@ fn gw_touch(world: GwWorld, session_id: Str) -> GwWorld {
         let step: GwTouchOut = gw_touch_step(world, current);
         let done: bool = step.done;
         current = step.next;
-        world = step.world;
-        if done { return world; };
+        if done { return 0; };
     }
-    return world;
+    return 0;
 }
 
-fn gw_event_deleted(world: GwWorld, session_id: Str) -> GwWorld {
-    world = gw_disarm_timer(world, session_id);
+fn gw_event_deleted(world: &GwWorld, session_id: Str) -> i64 {
+    gw_disarm_timer(world, session_id);
     return gw_storage_remove(world, gw_storage_key(session_id));
 }
 
-fn gw_on_event_c(world: GwWorld, session_id: Str, action: &GwEventAction) -> GwWorld {
+fn gw_on_event_c(world: &GwWorld, session_id: Str, action: &GwEventAction) -> i64 {
     if action.kind == 4 { return gw_pause_active(world, session_id, action.reason); };
     if action.kind == 5 { return gw_event_deleted(world, session_id); };
-    return world;
+    return 0;
 }
 
-fn gw_on_event_b(world: GwWorld, session_id: Str, action: &GwEventAction) -> GwWorld {
+fn gw_on_event_b(world: &GwWorld, session_id: Str, action: &GwEventAction) -> i64 {
     if action.kind == 3 { return gw_touch(world, session_id); };
     return gw_on_event_c(world, session_id, action);
 }
 
-fn gw_on_event(world: GwWorld, session_id: Str, event: i64, arg: Str) -> GwWorld {
+fn gw_on_event(world: &GwWorld, session_id: Str, event: i64, arg: Str) -> i64 {
     let action: GwEventAction = gw_event_action(event, arg);
     if action.kind == 1 { return gw_watch(world, session_id); };
     if action.kind == 2 { return gw_disarm_timer(world, session_id); };
     return gw_on_event_b(world, session_id, &action);
 }
 
-fn gw_sweep_run(world: GwWorld) -> GwWorld {
+fn gw_sweep_run(world: &GwWorld) -> i64 {
     let keys: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(world.storage) {
@@ -1815,17 +1798,17 @@ fn gw_sweep_run(world: GwWorld) -> GwWorld {
     while ki < len(keys) {
         let key: Str = keys[ki];
         let session_id: Str = str_sub(key, gw_len(gw_storage_prefix()) as u64, (gw_len(key) - gw_len(gw_storage_prefix())) as u64);
-        let goal: GwOptState = gw_storage_get(&world, key);
-        let action: i64 = gw_sweep(gw_session_exists(&world, session_id), &goal, world.boot);
+        let goal: GwOptState = gw_storage_get(world, key);
+        let action: i64 = gw_sweep(gw_session_exists(world, session_id), &goal, world.boot);
         if action == 1 {
-            world = gw_storage_remove(world, key);
+            gw_storage_remove(world, key);
         };
         if action == 2 {
-            world = gw_settle(world, session_id, &goal.state, 1, gw_restart_pause_reason());
+            gw_settle(world, session_id, &goal.state, 1, gw_restart_pause_reason());
         };
         ki = ki + 1;
     }
-    return world;
+    return 0;
 }
 
 fn gw_is_root_fallback(info: &GwSessionInfo) -> bool {
@@ -1859,12 +1842,11 @@ struct GwPromptInput {
 }
 
 struct GwExecOut {
-    world: GwWorld,
     kind: i64,
     message: Str,
 }
 
-fn gw_prompt(world: GwWorld, session_id: Str, input: &GwPromptInput, text: Str, goal_id: Str) -> GwWorld {
+fn gw_prompt(world: &GwWorld, session_id: Str, input: &GwPromptInput, text: Str, goal_id: Str) -> i64 {
     let del: Str = gw_lit("steer");
     if input.delivery == 1 { del = gw_lit("queue"); };
     let line: Str = gw_lit("prompt|");
@@ -1884,29 +1866,29 @@ fn gw_prompt(world: GwWorld, session_id: Str, input: &GwPromptInput, text: Str, 
     return gw_trace(world, line);
 }
 
-fn gw_exec_out(world: GwWorld, kind: i64, message: Str) -> GwExecOut {
-    return GwExecOut { world: world, kind: kind, message: message };
+fn gw_exec_out(world: &GwWorld, kind: i64, message: Str) -> GwExecOut {
+    return GwExecOut { kind: kind, message: message };
 }
 
-fn gw_exec_clear(world: GwWorld, session_id: Str) -> GwExecOut {
+fn gw_exec_clear(world: &GwWorld, session_id: Str) -> GwExecOut {
     let none: GwOptState = GwOptState { found: false, state: gw_empty_state() };
-    world = gw_write(world, session_id, &none);
+    gw_write(world, session_id, &none);
     return gw_exec_out(world, 1, gw_lit(""));
 }
 
-fn gw_exec_write_state(world: GwWorld, session_id: Str, state: GwState) -> GwWorld {
+fn gw_exec_write_state(world: &GwWorld, session_id: Str, state: GwState) -> i64 {
     let opt: GwOptState = GwOptState { found: true, state: state };
     return gw_write(world, session_id, &opt);
 }
 
-fn gw_exec_settle(world: GwWorld, session_id: Str, state: GwState) -> GwExecOut {
-    world = gw_exec_write_state(world, session_id, state);
+fn gw_exec_settle(world: &GwWorld, session_id: Str, state: GwState) -> GwExecOut {
+    gw_exec_write_state(world, session_id, state);
     return gw_exec_out(world, 1, gw_lit(""));
 }
 
-fn gw_exec_resume(world: GwWorld, session_id: Str, state: GwState) -> GwExecOut {
-    world = gw_exec_write_state(world, session_id, gw_clone_state(&state));
-    world = gw_synthetic(world, session_id, gw_resume_text(&state), false, gw_lit(""), state.id, 0);
+fn gw_exec_resume(world: &GwWorld, session_id: Str, state: GwState) -> GwExecOut {
+    gw_exec_write_state(world, session_id, gw_clone_state(&state));
+    gw_synthetic(world, session_id, gw_resume_text(&state), false, gw_lit(""), state.id, 0);
     return gw_exec_out(world, 0, gw_lit(""));
 }
 
@@ -1914,17 +1896,17 @@ fn gw_exec_title_line(session_id: Str, objective: Str) -> Str {
     return str_cat(str_cat(str_cat(gw_lit("title|"), session_id), gw_lit("|")), gw_kickoff_title(objective));
 }
 
-fn gw_exec_create_title(world: GwWorld, session_id: Str, state: &GwState) -> GwWorld {
-    if gw_session_exists(&world, session_id) {
-        let info: GwSessionInfo = gw_session_info(&world, session_id);
+fn gw_exec_create_title(world: &GwWorld, session_id: Str, state: &GwState) -> i64 {
+    if gw_session_exists(world, session_id) {
+        let info: GwSessionInfo = gw_session_info(world, session_id);
         if gw_is_root_fallback(&info) {
             return gw_trace(world, gw_exec_title_line(session_id, state.objective));
         };
     };
-    return world;
+    return 0;
 }
 
-fn gw_exec_create_send(world: GwWorld, session_id: Str, input: &GwPromptInput, state: &GwState) -> GwWorld {
+fn gw_exec_create_send(world: &GwWorld, session_id: Str, input: &GwPromptInput, state: &GwState) -> i64 {
     let kickoff: Str = gw_kickoff(state.objective);
     let attached: bool = len(input.files) > 0 || len(input.agents) > 0 || len(input.skills) > 0;
     if attached {
@@ -1933,32 +1915,32 @@ fn gw_exec_create_send(world: GwWorld, session_id: Str, input: &GwPromptInput, s
     return gw_synthetic(world, session_id, kickoff, true, gw_kickoff_description(state.objective), state.id, input.delivery);
 }
 
-fn gw_exec_create2(world: GwWorld, session_id: Str, input: &GwPromptInput, state: &GwState) -> GwExecOut {
-    world = gw_exec_create_title(world, session_id, state);
-    world = gw_exec_create_send(world, session_id, input, state);
+fn gw_exec_create2(world: &GwWorld, session_id: Str, input: &GwPromptInput, state: &GwState) -> GwExecOut {
+    gw_exec_create_title(world, session_id, state);
+    gw_exec_create_send(world, session_id, input, state);
     return gw_exec_out(world, 0, gw_lit(""));
 }
 
-fn gw_exec_create(world: GwWorld, session_id: Str, input: &GwPromptInput, state: GwState) -> GwExecOut {
-    world = gw_exec_write_state(world, session_id, gw_clone_state(&state));
+fn gw_exec_create(world: &GwWorld, session_id: Str, input: &GwPromptInput, state: GwState) -> GwExecOut {
+    gw_exec_write_state(world, session_id, gw_clone_state(&state));
     return gw_exec_create2(world, session_id, input, &state);
 }
 
-fn gw_exec_dispatch_b(world: GwWorld, session_id: Str, input: &GwPromptInput, action: &GwCommand) -> GwExecOut {
+fn gw_exec_dispatch_b(world: &GwWorld, session_id: Str, input: &GwPromptInput, action: &GwCommand) -> GwExecOut {
     if action.kind == 3 {
         return gw_exec_resume(world, session_id, action.state);
     };
     return gw_exec_create(world, session_id, input, action.state);
 }
 
-fn gw_exec_dispatch_a2(world: GwWorld, session_id: Str, input: &GwPromptInput, action: &GwCommand) -> GwExecOut {
+fn gw_exec_dispatch_a2(world: &GwWorld, session_id: Str, input: &GwPromptInput, action: &GwCommand) -> GwExecOut {
     if action.kind == 2 {
         return gw_exec_settle(world, session_id, action.state);
     };
     return gw_exec_dispatch_b(world, session_id, input, action);
 }
 
-fn gw_exec_dispatch(world: GwWorld, session_id: Str, input: &GwPromptInput, action: &GwCommand) -> GwExecOut {
+fn gw_exec_dispatch(world: &GwWorld, session_id: Str, input: &GwPromptInput, action: &GwCommand) -> GwExecOut {
     if action.kind == 0 {
         return gw_exec_out(world, 2, action.message);
     };
@@ -1968,8 +1950,8 @@ fn gw_exec_dispatch(world: GwWorld, session_id: Str, input: &GwPromptInput, acti
     return gw_exec_dispatch_a2(world, session_id, input, action);
 }
 
-fn gw_execute_outcome(world: GwWorld, session_id: Str, input: &GwPromptInput) -> GwExecOut {
-    let goal: GwOptState = gw_read(&world, session_id);
+fn gw_execute_outcome(world: &GwWorld, session_id: Str, input: &GwPromptInput) -> GwExecOut {
+    let goal: GwOptState = gw_read(world, session_id);
     world.id_counter = world.id_counter + 1;
     let new_id: Str = str_cat(gw_lit("gid"), fe_i64_s(world.id_counter));
     let action: GwCommand = gw_command(&goal, input.text, new_id, world.boot, world.now_bits);
@@ -2013,36 +1995,35 @@ fn gw_prompt_input_of_payload(text: Str, payload: &JsonT) -> GwPromptInput {
 }
 
 struct GwServerOut {
-    world: GwWorld,
     found: bool,
     kind: i64,
     message: Str,
 }
 
-fn gw_server_run(world: GwWorld, session_id: Str, text: Str, payload: &JsonT) -> GwServerOut {
+fn gw_server_run(world: &GwWorld, session_id: Str, text: Str, payload: &JsonT) -> GwServerOut {
     let input: GwPromptInput = gw_prompt_input_of_payload(text, payload);
     let out: GwExecOut = gw_execute_outcome(world, session_id, &input);
     let kind: i64 = out.kind;
     let message: Str = out.message;
-    return GwServerOut { world: out.world, found: true, kind: kind, message: message };
+    return GwServerOut { found: true, kind: kind, message: message };
 }
 
-fn gw_server_none(world: GwWorld) -> GwServerOut {
-    return GwServerOut { world: world, found: false, kind: 1, message: gw_lit("") };
+fn gw_server_none(world: &GwWorld) -> GwServerOut {
+    return GwServerOut { found: false, kind: 1, message: gw_lit("") };
 }
 
-fn gw_execute_server_command(world: GwWorld, session_id: Str, name: Str, text: Str, payload: &JsonT) -> GwServerOut {
+fn gw_execute_server_command(world: &GwWorld, session_id: Str, name: Str, text: Str, payload: &JsonT) -> GwServerOut {
     if world.current != 0 && str_equal(name, gw_command_name()) {
         return gw_server_run(world, session_id, text, payload);
     };
     return gw_server_none(world);
 }
 
-fn gw_notify_deleted(world: GwWorld, session_id: Str) -> GwWorld {
+fn gw_notify_deleted(world: &GwWorld, session_id: Str) -> i64 {
     if world.current != 0 {
         return gw_on_event(world, session_id, 0, gw_lit(""));
     };
-    return world;
+    return 0;
 }
 
 fn gw_rpc_get(world: &GwWorld, session_id: Str) -> GwOptState {
