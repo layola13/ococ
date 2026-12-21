@@ -86,3 +86,25 @@ let issue_session config ~now_ms =
         string_of_int (now_ms / 1000 + session_cookie_seconds)
       in
       Some (stamp ^ "." ^ sign password stamp)
+let issue_file_ticket config ~path ~now_ms =
+  match password_of config with
+  | None -> None
+  | Some password ->
+      let expires = now_ms / 1000 + file_ticket_ttl_seconds in
+      let stamp = string_of_int expires in
+      Some
+        ( stamp
+          ^ "."
+          ^ sign ~label:file_ticket_key_label password (stamp ^ "\n" ^ path),
+          expires * 1000 )
+
+let verify_file_ticket ticket ~path config ~now_ms =
+  match password_of config with
+  | None -> false
+  | Some password -> (
+      match
+        verify_signature ticket (fun stamp ->
+            sign ~label:file_ticket_key_label password (stamp ^ "\n" ^ path))
+      with
+      | Some expires -> expires * 1000 > now_ms
+      | None -> false)

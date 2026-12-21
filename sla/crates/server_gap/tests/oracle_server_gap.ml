@@ -1125,7 +1125,7 @@ let s12 () =
   in
   let face_reg = Machine_link.make_registry face_id in
   face_reg.Machine_link.entries <-
-    [ { Machine_link.name = "solo"; key = Some "k"; connection = None; refused = None } ];
+    [ { Machine_link.name = "solo"; key = Some "k"; connection = None; refused = None; invitation = None } ];
   set_registry default_state face_reg;
   reg_line "S12.18" default_state;
   ignore (registry_of default_state);
@@ -1306,10 +1306,17 @@ let s14 () =
   resp_line "S14.11" (machine_list default_state);
   let reg = registry_of default_state in
   let entry name key connection refused : Machine_link.entry =
-    { Machine_link.name; key; connection; refused }
+    { Machine_link.name; key; connection; refused; invitation = None }
   in
   let conn alive os arch version describe : Machine_link.connection =
-    { Machine_link.alive; hello = { Machine_link.os; arch; version }; describe }
+    {
+      Machine_link.alive;
+      hello = { Machine_link.os; arch; home = ""; version };
+      describe;
+      update_reply = None;
+      list_result = Ok [];
+      read_result = Ok (Json.Object [], "");
+    }
   in
   reg.Machine_link.entries <-
     [
@@ -1332,6 +1339,556 @@ let s14 () =
   resp_line "S14.12" (machine_list default_state);
   line (Printf.sprintf "S14.13 invite_ttl=%d" invite_ttl_ms)
 
+(* --- Stage C sections --- *)
+
+let c_fresh () =
+  fresh ();
+  home_key_exists := true;
+  home_key_contents := range_bytes 100 32;
+  Machine_link.scripted_now_ms := 1700000000500;
+  Machine_link.scripted_secret := range_bytes 200 512;
+  Machine_link.scripted_secret_pos := 0;
+  Machine_link.calls := []
+
+let c_state () = make_state ~machines_enabled:true ()
+
+let c_state_pw pw = make_state ~password:(Some pw) ~machines_enabled:true ()
+
+let c_req body : Http_server.request =
+  { method_ = "POST"; path = "/x"; query = []; headers = []; body }
+
+let c_entry name key connection : Machine_link.entry =
+  { Machine_link.name; key; connection; refused = None; invitation = None }
+
+let c_conn ?(alive = true) ?(home = "/home/u") ?(update_reply = None)
+    ?(list_result = Ok []) ?(read_result = Ok (Json.Object [], "")) () :
+    Machine_link.connection =
+  {
+    Machine_link.alive;
+    hello = { Machine_link.os = "linux"; arch = "x64"; home; version = None };
+    describe = None;
+    update_reply;
+    list_result;
+    read_result;
+  }
+
+let c_entries label st =
+  let reg = registry_of st in
+  line
+    (Printf.sprintf "%s entries=%d" label
+       (List.length reg.Machine_link.entries));
+  List.iteri
+    (fun i e ->
+      line
+        (Printf.sprintf "%s e%d name=%s key=%s conn=%s inv=%s" label i
+           (esc e.Machine_link.name)
+           (b2s (e.Machine_link.key <> None))
+           (match e.Machine_link.connection with
+            | None -> "-"
+            | Some c -> b2s c.Machine_link.alive)
+           (match e.Machine_link.invitation with
+            | None -> "-"
+            | Some (d, x, r) -> Printf.sprintf "%s,%d,%s" (esc d) x (b2s r))))
+    reg.Machine_link.entries
+
+let c_calls label =
+  line (Printf.sprintf "%s calls=%d" label (List.length !Machine_link.calls));
+  List.iteri
+    (fun i c -> line (Printf.sprintf "%s c%d %s" label i (esc c)))
+    !Machine_link.calls;
+  Machine_link.calls := []
+
+let s15 () =
+  c_fresh ();
+  let off = make_state () in
+  resp_line "S15.1" (machine_add off (c_req "{\"name\":\"web-1\"}"));
+  let st = c_state () in
+  resp_line "S15.2" (machine_add st (c_req "not json"));
+  resp_line "S15.3" (machine_add st (c_req "[1,2]"));
+  resp_line "S15.4" (machine_add st (c_req ""));
+  resp_line "S15.5" (machine_add st (c_req "{}"));
+  resp_line "S15.6" (machine_add st (c_req "{\"name\":42}"));
+  resp_line "S15.7" (machine_add st (c_req "{\"name\":null}"));
+  resp_line "S15.8" (machine_add st (c_req "{\"name\":\"Local\"}"));
+  resp_line "S15.9" (machine_add st (c_req "{\"name\":\"1abc\"}"));
+  resp_line "S15.10" (machine_add st (c_req "{\"name\":\"a_b\"}"));
+  resp_line "S15.11" (machine_add st (c_req "{\"name\":\"a\\\"b\"}"));
+  resp_line "S15.12" (machine_add st (c_req "{\"name\":\"a\\\\b\"}"));
+  resp_line "S15.13" (machine_add st (c_req "{\"name\":\"a\\nb\"}"));
+  resp_line "S15.14" (machine_add st (c_req "{\"name\":\"\xc3\xa9x\"}"));
+  resp_line "S15.15" (machine_add st (c_req "{\"name\":\"local\"}"));
+  resp_line "S15.16"
+    (machine_add st (c_req ("{\"name\":\"" ^ String.make 64 'a' ^ "\"}")));
+  resp_line "S15.17"
+    (machine_add st (c_req ("{\"name\":\"" ^ String.make 63 'a' ^ "\"}")));
+  c_entries "S15.18" st;
+  resp_line "S15.19" (machine_add st (c_req "{\"name\":\"ab\"}"));
+  resp_line "S15.20" (machine_add st (c_req "{\"name\":\"ab-\"}"));
+  resp_line "S15.21" (machine_add st (c_req "{\"name\":\"aa\",\"name\":\"bb\"}"));
+  c_entries "S15.22" st;
+  resp_line "S15.23" (machine_add st (c_req "{\"name\":\"web-1\"}"));
+  c_entries "S15.24" st;
+  resp_line "S15.25" (machine_add st (c_req "{\"name\":\"web-1\"}"));
+  resp_line "S15.26"
+    (machine_add st (c_req "{\"name\":\"web-1\",\"replace\":true}"));
+  c_entries "S15.27" st;
+  resp_line "S15.28"
+    (machine_add st (c_req "{\"name\":\"web-1\",\"replace\":\"yes\"}"));
+  resp_line "S15.29"
+    (machine_add st
+       (c_req
+          "{\"name\":\"db-1\",\"reach\":[{\"type\":\"url\",\"url\":\"https://x\"},42,\"s\",[1],null,true,{\"a\":1,\"a\":2}]}"));
+  resp_line "S15.30"
+    (machine_add st (c_req "{\"name\":\"db-2\",\"reach\":\"x\"}"));
+  resp_line "S15.31"
+    (machine_add st (c_req "{\"name\":\"db-3\",\"reach\":[]}"));
+  let reg = registry_of st in
+  reg.Machine_link.entries <-
+    reg.Machine_link.entries @ [ c_entry "paired-1" (Some "k") None ];
+  resp_line "S15.32" (machine_add st (c_req "{\"name\":\"paired-1\"}"));
+  resp_line "S15.33"
+    (machine_add st (c_req "{\"name\":\"paired-1\",\"replace\":true}"));
+  c_entries "S15.34" st;
+  let reach_of n = [ Json.String (String.make n 'x') ] in
+  let len_of n =
+    Machine_link.Join.encoded_length ~reach:(reach_of n)
+      ~expires:1700000300500
+  in
+  let rec bs lo hi =
+    if lo >= hi then lo
+    else
+      let mid = (lo + hi) / 2 in
+      if len_of mid > 4096 then bs lo mid else bs (mid + 1) hi
+  in
+  let n = bs 0 10000 in
+  line
+    (Printf.sprintf "S15.35 boundary n=%d len_ok=%d len_over=%d" n
+       (Machine_link.Join.encoded_length ~reach:(reach_of (n - 1))
+          ~expires:1700000300500)
+       (Machine_link.Join.encoded_length ~reach:(reach_of n)
+          ~expires:1700000300500));
+  let big_body n =
+    Json.to_string
+      (Json.Object
+         [ ("name", Json.String "big-1"); ("reach", Json.Array (reach_of n)) ])
+  in
+  resp_line "S15.36" (machine_add st (c_req (big_body (n - 1))));
+  resp_line "S15.37" (machine_add st (c_req (big_body n)));
+  c_entries "S15.38" st;
+  Machine_link.scripted_secret := range_bytes 200 10;
+  Machine_link.scripted_secret_pos := 0;
+  resp_line "S15.39" (machine_add st (c_req "{\"name\":\"short-1\"}"));
+  line
+    (Printf.sprintf "S15.40 spos=%d" !Machine_link.scripted_secret_pos);
+  c_entries "S15.41" st;
+  resp_line "S15.42"
+    (machine_add st (c_req "  {\"name\":\"ws-1\"}  "));
+  home_key_contents := "short";
+  let st_bad = c_state () in
+  line
+    ("S15.43 "
+    ^ exn_str (fun () ->
+          ignore (machine_add st_bad (c_req "{\"name\":\"web-9\"}"));
+          "ok"));
+  home_key_contents := range_bytes 100 32
+
+let s16 () =
+  c_fresh ();
+  let off = make_state () in
+  resp_line "S16.1" (machine_remove off [ ("name", "web-1") ]);
+  let st = c_state () in
+  resp_line "S16.2" (machine_remove st [ ("name", "ghost") ]);
+  resp_line "S16.3" (machine_remove st []);
+  resp_line "S16.4" (machine_remove st [ ("other", "x") ]);
+  let reg = registry_of st in
+  let conn = c_conn () in
+  reg.Machine_link.entries <-
+    [ c_entry "web-1" (Some "k") (Some conn); c_entry "db-1" None None ];
+  resp_line "S16.5" (machine_remove st [ ("name", "web-1") ]);
+  line
+    (Printf.sprintf "S16.6 conn_none=%s"
+       (b2s (Machine_link.connection_of reg "web-1" = None)));
+  c_entries "S16.7" st;
+  resp_line "S16.8" (machine_remove st [ ("name", "web-1") ]);
+  resp_line "S16.9"
+    (machine_remove st [ ("name", "db-1"); ("name", "web-1") ]);
+  c_entries "S16.10" st;
+  resp_line "S16.11" (machine_remove st [ ("name", "a\"b") ]);
+  let versions =
+    [
+      "1.2.3"; "0.0.0"; "0.2.0"; "01.2.3"; "1.02.3"; "1.2.03"; "1.2";
+      "1.2.3.4"; "1..3"; ".1.2"; "1.2."; ""; "a.b.c"; "1.2.3 "; " 1.2.3";
+      "+1.2.3"; "-1.2.3"; "99999999999999999999999.1.2"; "1.2.3\n";
+      "\xd9\xa1.2.3"; "1.2.3\r"; "00.0.0"; "0.00.0"; "10.20.30"; "1.2.3\x00";
+      "."; ".."; "1.2.3. "; "v1.2.3";
+    ]
+  in
+  List.iteri
+    (fun i v ->
+      line
+        (Printf.sprintf "S16.12.%d v=%s valid=%s" i (esc v)
+           (b2s (valid_version v))))
+    versions
+
+let s17 () =
+  c_fresh ();
+  let off = make_state () in
+  resp_line "S17.1" (machine_update off (c_req "{}") [ ("name", "web-1") ]);
+  let st = c_state () in
+  resp_line "S17.2" (machine_update st (c_req "junk") [ ("name", "web-1") ]);
+  resp_line "S17.3"
+    (machine_update st (c_req "{\"version\":\"1.2\"}") [ ("name", "ghost") ]);
+  resp_line "S17.4"
+    (machine_update st (c_req "{\"version\":\"01.2.3\"}")
+       [ ("name", "web-1") ]);
+  resp_line "S17.5" (machine_update st (c_req "{}") [ ("name", "ghost") ]);
+  resp_line "S17.6" (machine_update st (c_req "{}") []);
+  let reg = registry_of st in
+  reg.Machine_link.entries <-
+    [
+      c_entry "off-1" (Some "k") None;
+      c_entry "dead-1" (Some "k") (Some (c_conn ~alive:false ()));
+    ];
+  resp_line "S17.7" (machine_update st (c_req "{}") [ ("name", "off-1") ]);
+  resp_line "S17.8" (machine_update st (c_req "{}") [ ("name", "dead-1") ]);
+  let set_reply reply =
+    reg.Machine_link.entries <-
+      [ c_entry "web-1" (Some "k") (Some (c_conn ~update_reply:reply ())) ]
+  in
+  set_reply None;
+  resp_line "S17.9"
+    (machine_update st (c_req "{\"version\":\"1.2.3\",\"mode\":\"fast\"}")
+       [ ("name", "web-1") ]);
+  c_calls "S17.10";
+  set_reply
+    (Some
+       (Json.Object
+          [
+            ("ok", Json.Bool true);
+            ("state", Json.String "restarting");
+            ("runningProcesses", Json.Number "3");
+            ("activeForwards", Json.Array [ Json.String "f1" ]);
+          ]));
+  resp_line "S17.11"
+    (machine_update st (c_req "{\"version\":\"2.0.1\"}") [ ("name", "web-1") ]);
+  c_calls "S17.12";
+  set_reply (Some (Json.Object [ ("ok", Json.Bool true) ]));
+  resp_line "S17.13" (machine_update st (c_req "{}") [ ("name", "web-1") ]);
+  c_calls "S17.14";
+  set_reply
+    (Some
+       (Json.Object
+          [
+            ("ok", Json.Bool true);
+            ("state", Json.Number "42");
+            ("runningProcesses", Json.Null);
+          ]));
+  resp_line "S17.15"
+    (machine_update st (c_req "{\"version\":\"0.0.0\"}") [ ("name", "web-1") ]);
+  set_reply
+    (Some
+       (Json.Object
+          [
+            ("ok", Json.Bool false);
+            ("message", Json.String "no space left");
+          ]));
+  resp_line "S17.16" (machine_update st (c_req "{}") [ ("name", "web-1") ]);
+  set_reply (Some (Json.Object [ ("ok", Json.Bool false) ]));
+  resp_line "S17.17" (machine_update st (c_req "{}") [ ("name", "web-1") ]);
+  set_reply (Some (Json.Object [ ("state", Json.String "x") ]));
+  resp_line "S17.18" (machine_update st (c_req "{}") [ ("name", "web-1") ]);
+  set_reply (Some (Json.Object [ ("ok", Json.String "true") ]));
+  resp_line "S17.19" (machine_update st (c_req "{}") [ ("name", "web-1") ]);
+  set_reply (Some (Json.Array []));
+  resp_line "S17.20" (machine_update st (c_req "{}") [ ("name", "web-1") ]);
+  set_reply
+    (Some
+       (Json.Object
+          [ ("ok", Json.Bool false); ("message", Json.Number "42") ]));
+  resp_line "S17.21" (machine_update st (c_req "{}") [ ("name", "web-1") ]);
+  set_reply (Some (Json.Object [ ("ok", Json.Bool true) ]));
+  resp_line "S17.22"
+    (machine_update st (c_req "{\"version\":null,\"mode\":42}")
+       [ ("name", "web-1") ]);
+  c_calls "S17.23";
+  resp_line "S17.24"
+    (machine_update st (c_req "{\"version\":\"3.4.5\",\"mode\":\"\"}")
+       [ ("name", "web-1") ]);
+  c_calls "S17.25";
+  set_reply
+    (Some
+       (Json.Object
+          [
+            ("ok", Json.Bool true);
+            ("activeForwards", Json.Number "2");
+            ("runningProcesses", Json.Number "1");
+          ]));
+  resp_line "S17.26" (machine_update st (c_req "{}") [ ("name", "web-1") ])
+
+let s18 () =
+  let paths =
+    [
+      "web-1:/etc/passwd"; "web-1:~/x"; "web-1:~"; "web-1:"; "web-1:relative";
+      ":/x"; "a:/x"; "wrk_abc:/x"; "wrk_:/x"; "wrk_a:/x"; "LOCAL:/x";
+      "local:/x"; "web-1:/a:b"; "web-1:/a\x00b"; "web-1"; ""; "web-1: /x";
+      "w:/"; String.make 63 'a' ^ ":/x"; String.make 64 'a' ^ ":/x";
+      "wrk_" ^ String.make 100 'a' ^ ":/x"; "web-1:~/"; "web-1:/"; "web-1:~x";
+      "web-1::/x"; "-a:/x"; "a-:/x"; "9a:/x"; "wrk_1:/x"; "xwrk_1:/x";
+    ]
+  in
+  List.iteri
+    (fun i p ->
+      line
+        (Printf.sprintf "S18.1.%d p=%s -> %s" i (esc p)
+           (match parse_machine_path p with
+            | None -> "-"
+            | Some (m, r) -> esc m ^ "," ^ esc r)))
+    paths;
+  let conn = c_conn ~home:"/home/u" () in
+  let rests = [ "~"; "~/"; "~/x/y"; "/abs"; "~x"; ""; "/"; "~//x" ] in
+  List.iteri
+    (fun i r ->
+      line
+        (Printf.sprintf "S18.2.%d rest=%s -> %s" i (esc r)
+           (esc (resolve_machine_path conn r))))
+    rests;
+  let conn2 = c_conn ~home:"" () in
+  List.iteri
+    (fun i r ->
+      line
+        (Printf.sprintf "S18.3.%d rest=%s -> %s" i (esc r)
+           (esc (resolve_machine_path conn2 r))))
+    [ "~"; "~/x"; "/a" ];
+  let conn3 = c_conn ~home:"/home/u/" () in
+  line (Printf.sprintf "S18.4 -> %s" (esc (resolve_machine_path conn3 "~/x")));
+  let ferr kind message : Machine_link.fs_error =
+    { kind; message; actual = None }
+  in
+  let cases =
+    [
+      ("File", ferr "not_found" "gone");
+      ("Directory", ferr "wrong_kind" "is file");
+      ("File", ferr "Not_Found" "gone");
+      ("File", ferr "failed" "EACCES: denied");
+      ("File", ferr "failed" "open failed: Permission denied");
+      ("File", ferr "failed" "PERMISSION DENIED");
+      ("File", ferr "failed" "access is denied (5)");
+      ("File", ferr "failed" "EPERM");
+      ("File", ferr "failed" "xepermy");
+      ("File", ferr "failed" "permission");
+      ("File", ferr "failed" "disk full");
+      ("File", ferr "failed" "");
+      ("File", ferr "" "weird");
+      ("Directory", ferr "failed" "eacces");
+      ("File", ferr "failed" "Access Is Denied");
+      ("File", ferr "failed" "permission  denied");
+    ]
+  in
+  List.iteri
+    (fun i (k, e) ->
+      resp_line
+        (Printf.sprintf "S18.5.%d" i)
+        (machine_file_error "web-1" "web-1:/x" k e))
+    cases;
+  resp_line "S18.6"
+    (machine_file_error "m\"1" "t\"x" "File" (ferr "failed" "boom"))
+
+let s19 () =
+  c_fresh ();
+  let off = make_state () in
+  resp_line "S19.1"
+    (machine_file_ticket off (req_qh [ ("path", "web-1:/x") ] []));
+  let st = c_state () in
+  resp_line "S19.2" (machine_file_ticket st (req_qh [] []));
+  resp_line "S19.3" (machine_file_ticket st (req_qh [ ("path", "nope") ] []));
+  resp_line "S19.4"
+    (machine_file_ticket st (req_qh [ ("path", "web-1:/etc/passwd") ] []));
+  resp_line "S19.5"
+    (machine_file_ticket st (req_qh [ ("path", "web-1:~/a b+c%d") ] []));
+  resp_line "S19.6"
+    (machine_file_ticket st
+       (req_qh [ ("path", "web-1:/caf\xc3\xa9?x=1&y=2") ] []));
+  resp_line "S19.7"
+    (machine_file_ticket st (req_qh [ ("path", "web-1:/a\x7fb\x01c") ] []));
+  resp_line "S19.8"
+    (machine_file_ticket st (req_qh [ ("path", "web-1:/-_.~09azAZ") ] []));
+  resp_line "S19.9"
+    (machine_file_ticket st
+       (req_qh [ ("path", "bad"); ("path", "web-1:/x") ] []));
+  resp_line "S19.10"
+    (machine_file_ticket st
+       (req_qh [ ("path", "web-1:/x"); ("path", "bad") ] []));
+  let stp = c_state_pw "pw" in
+  resp_line "S19.11"
+    (machine_file_ticket stp (req_qh [ ("path", "web-1:/etc/passwd") ] []));
+  resp_line "S19.12"
+    (machine_file_ticket stp (req_qh [ ("path", "web-1:/etc/passwd") ] []));
+  resp_line "S19.13"
+    (machine_file_ticket stp (req_qh [ ("path", "web-1:~/a b") ] []));
+  let ste = c_state_pw "" in
+  resp_line "S19.14"
+    (machine_file_ticket ste (req_qh [ ("path", "web-1:/x") ] []));
+  set_now_bits 0x41d954fc40000000L;
+  resp_line "S19.15"
+    (machine_file_ticket stp (req_qh [ ("path", "web-1:/x") ] []));
+  set_now_bits 0x41d954fc40200000L
+
+let s20 () =
+  c_fresh ();
+  let off = make_state () in
+  resp_line "S20.1"
+    (machine_file off (req_qh [ ("path", "web-1:/x") ] []) ~list:false);
+  resp_line "S20.2"
+    (machine_file off (req_qh [ ("path", "web-1:/x") ] []) ~list:true);
+  let st = c_state () in
+  resp_line "S20.3"
+    (machine_file st (req_qh [ ("path", "nope") ] []) ~list:false);
+  resp_line "S20.4"
+    (machine_file st (req_qh [ ("path", "ghost:/x") ] []) ~list:false);
+  let reg = registry_of st in
+  reg.Machine_link.entries <- [ c_entry "off-1" (Some "k") None ];
+  resp_line "S20.5"
+    (machine_file st (req_qh [ ("path", "off-1:/x") ] []) ~list:true);
+  let items =
+    [
+      ("b.txt", "file"); ("docs", "directory"); ("a.txt", "file");
+      ("link", "symlink"); ("Zdir", "directory"); ("adir", "directory");
+      ("A.txt", "file"); ("weird", "socket"); ("b.txt", "file");
+      ("10", "file"); ("2", "file");
+    ]
+  in
+  let set_conn ?list_result ?read_result ?home () =
+    reg.Machine_link.entries <-
+      [
+        c_entry "web-1" (Some "k")
+          (Some (c_conn ?list_result ?read_result ?home ()));
+      ]
+  in
+  set_conn ~list_result:(Ok items) ();
+  resp_line "S20.6"
+    (machine_file st (req_qh [ ("path", "web-1:/home/u") ] []) ~list:true);
+  c_calls "S20.7";
+  resp_line "S20.8"
+    (machine_file st (req_qh [ ("path", "web-1:/") ] []) ~list:true);
+  resp_line "S20.9"
+    (machine_file st (req_qh [ ("path", "web-1:~") ] []) ~list:true);
+  resp_line "S20.10"
+    (machine_file st (req_qh [ ("path", "web-1:~/docs") ] []) ~list:true);
+  c_calls "S20.11";
+  set_conn ~list_result:(Ok []) ();
+  resp_line "S20.12"
+    (machine_file st (req_qh [ ("path", "web-1:/empty") ] []) ~list:true);
+  let ferr kind message : Machine_link.fs_error =
+    { kind; message; actual = None }
+  in
+  set_conn ~list_result:(Error (ferr "not_found" "gone")) ();
+  resp_line "S20.13"
+    (machine_file st (req_qh [ ("path", "web-1:/gone") ] []) ~list:true);
+  set_conn ~list_result:(Error (ferr "wrong_kind" "is file")) ();
+  resp_line "S20.14"
+    (machine_file st (req_qh [ ("path", "web-1:/f") ] []) ~list:true);
+  set_conn ~list_result:(Error (ferr "failed" "EACCES")) ();
+  resp_line "S20.15"
+    (machine_file st (req_qh [ ("path", "web-1:/secret") ] []) ~list:true);
+  set_conn ~list_result:(Error (ferr "failed" "io error")) ();
+  resp_line "S20.16"
+    (machine_file st (req_qh [ ("path", "web-1:/io") ] []) ~list:true);
+  set_conn
+    ~read_result:
+      (Ok (Json.Object [ ("size", Json.Number "4") ], "data"))
+    ();
+  resp_line "S20.17"
+    (machine_file st (req_qh [ ("path", "web-1:/home/u/f.txt") ] [])
+       ~list:false);
+  c_calls "S20.18";
+  set_conn ~read_result:(Ok (Json.Object [], range_bytes 0 256)) ();
+  resp_line "S20.19"
+    (machine_file st (req_qh [ ("path", "web-1:/bin") ] []) ~list:false);
+  set_conn ~read_result:(Ok (Json.Object [], "x")) ();
+  resp_line "S20.20"
+    (machine_file st (req_qh [ ("path", "web-1:/a\"b") ] []) ~list:false);
+  resp_line "S20.21"
+    (machine_file st (req_qh [ ("path", "web-1:/a\\b") ] []) ~list:false);
+  resp_line "S20.22"
+    (machine_file st (req_qh [ ("path", "web-1:/") ] []) ~list:false);
+  resp_line "S20.23"
+    (machine_file st (req_qh [ ("path", "web-1:~") ] []) ~list:false);
+  set_conn ~read_result:(Ok (Json.Object [], "x")) ~home:"/" ();
+  resp_line "S20.24"
+    (machine_file st (req_qh [ ("path", "web-1:~") ] []) ~list:false);
+  set_conn ~read_result:(Ok (Json.Object [], "x")) ~home:"" ();
+  resp_line "S20.25"
+    (machine_file st (req_qh [ ("path", "web-1:~") ] []) ~list:false);
+  set_conn ~read_result:(Error (ferr "not_found" "gone")) ();
+  resp_line "S20.26"
+    (machine_file st (req_qh [ ("path", "web-1:/gone") ] []) ~list:false);
+  set_conn ~read_result:(Error (ferr "failed" "Permission denied")) ();
+  resp_line "S20.27"
+    (machine_file st (req_qh [ ("path", "web-1:/secret") ] []) ~list:false);
+  let stp = c_state_pw "pw" in
+  let regp = registry_of stp in
+  regp.Machine_link.entries <-
+    [
+      c_entry "web-1" (Some "k")
+        (Some
+           (c_conn
+              ~read_result:(Ok (Json.Object [], "secret-data"))
+              ~list_result:(Ok [ ("f", "file") ])
+              ()));
+    ];
+  resp_line "S20.28"
+    (machine_file stp
+       (req_qh [ ("path", "web-1:/x"); ("ticket", "bogus") ] [])
+       ~list:false);
+  let ticket =
+    match
+      Server_auth.issue_file_ticket stp.auth ~path:"web-1:/x"
+        ~now_ms:(now_ms ())
+    with
+    | Some (t, _) -> t
+    | None -> ""
+  in
+  resp_line "S20.29"
+    (machine_file stp
+       (req_qh [ ("path", "web-1:/x"); ("ticket", ticket) ] [])
+       ~list:false);
+  resp_line "S20.30"
+    (machine_file stp
+       (req_qh [ ("path", "web-1:/y"); ("ticket", ticket) ] [])
+       ~list:false);
+  resp_line "S20.31"
+    (machine_file stp (req_qh [ ("path", "web-1:/x") ] []) ~list:false);
+  resp_line "S20.32"
+    (machine_file stp
+       (req_qh [ ("path", "web-1:/x"); ("ticket", "bogus") ] [])
+       ~list:true);
+  set_now_bits 0x41d954ffc4600000L;
+  resp_line "S20.33"
+    (machine_file stp
+       (req_qh [ ("path", "web-1:/x"); ("ticket", ticket) ] [])
+       ~list:false);
+  set_now_bits 0x41d954ffc3e00000L;
+  resp_line "S20.34"
+    (machine_file stp
+       (req_qh [ ("path", "web-1:/x"); ("ticket", ticket) ] [])
+       ~list:false);
+  set_now_bits 0x41d954ffc4000000L;
+  resp_line "S20.35"
+    (machine_file stp
+       (req_qh [ ("path", "web-1:/x"); ("ticket", ticket) ] [])
+       ~list:false);
+  set_now_bits 0x41d954fc40200000L;
+  resp_line "S20.36"
+    (machine_file stp
+       (req_qh [ ("path", "nope"); ("ticket", "bogus") ] [])
+       ~list:false);
+  set_conn ~read_result:(Ok (Json.Object [], "open")) ();
+  resp_line "S20.37"
+    (machine_file st
+       (req_qh [ ("path", "web-1:/x"); ("ticket", "bogus") ] [])
+       ~list:false);
+  c_calls "S20.38"
+
 let () =
   s1 ();
   s2 ();
@@ -1351,4 +1908,10 @@ let () =
   s11 ();
   s12 ();
   s13 ();
-  s14 ()
+  s14 ();
+  s15 ();
+  s16 ();
+  s17 ();
+  s18 ();
+  s19 ();
+  s20 ()

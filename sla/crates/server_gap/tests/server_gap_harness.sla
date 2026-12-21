@@ -1373,6 +1373,13 @@ fn h_entry(name: Str, key_present: bool, conn_present: bool, conn_alive: bool, o
         conn_alive: conn_alive, os: os, arch: arch, version: version,
         describe_idx: describe_idx, refused_kind: refused_kind,
         refused_worker: refused_worker, refused_server: refused_server,
+        home: sg_s(""), inv_present: false, inv_digest: sg_s(""),
+        inv_expires: 0, inv_replace: false, upd_present: false,
+        upd_idx: -1, list_err: false, list_items: Vec::new(),
+        list_err_kind: sg_s(""), list_err_msg: sg_s(""),
+        list_err_actual: None, read_err: false, read_info_idx: -1,
+        read_bytes: sg_s(""), read_err_kind: sg_s(""),
+        read_err_msg: sg_s(""), read_err_actual: None,
     };
 }
 
@@ -1683,6 +1690,10 @@ fn h_s14d(rt2: &SgRt, arena2: &SgArena, st2: &SgState) {
     st2.registry_entries.push(h_entry(sg_s("zeta"), false, false, false, sg_s(""), sg_s(""), None, -1, 0, 0, 0));
     st2.registry_entries.push(h_entry(sg_s("alpha"), true, true, true, sg_s("linux"), sg_s("x64"), Some(sg_s("1.2")), desc_idx, 0, 0, 0));
     st2.registry_entries.push(h_entry(sg_s("mid"), true, true, true, sg_s("darwin"), sg_s("arm64"), None, -1, 0, 0, 0));
+    h_s14d2(rt2, arena2, st2);
+}
+
+fn h_s14d2(rt2: &SgRt, arena2: &SgArena, st2: &SgState) {
     st2.registry_entries.push(h_entry(sg_s("beta"), true, true, false, sg_s("linux"), sg_s("x64"), None, -1, 1, 3, 5));
     st2.registry_entries.push(h_entry(sg_s("gamma"), false, false, false, sg_s(""), sg_s(""), None, -1, 2, 0, 0));
     st2.registry_entries.push(h_entry(sg_s("delta"), true, false, false, sg_s(""), sg_s(""), None, -1, 0, 0, 0));
@@ -1693,6 +1704,10 @@ fn h_s14e(rt2: &SgRt, arena2: &SgArena, st2: &SgState) {
     st2.registry_entries.push(h_entry(sg_s("eps"), true, true, true, sg_s("win"), sg_s("x64"), Some(sg_s("2")), -1, 2, 0, 0));
     st2.registry_entries.push(h_entry(sg_s("a-1"), false, false, false, sg_s(""), sg_s(""), None, -1, 0, 0, 0));
     st2.registry_entries.push(h_entry(sg_s("a1"), false, false, false, sg_s(""), sg_s(""), None, -1, 0, 0, 0));
+    h_s14e2(rt2, arena2, st2);
+}
+
+fn h_s14e2(rt2: &SgRt, arena2: &SgArena, st2: &SgState) {
     st2.registry_entries.push(h_entry(sg_s("aa"), false, false, false, sg_s(""), sg_s(""), None, -1, 0, 0, 0));
     st2.registry_entries.push(h_entry(sg_s("a"), false, false, false, sg_s(""), sg_s(""), None, -1, 0, 0, 0));
     match sg_machine_list(rt2, arena2, st2) {
@@ -1700,6 +1715,660 @@ fn h_s14e(rt2: &SgRt, arena2: &SgArena, st2: &SgState) {
         Err(e) => { h_line(sg_cat3(sg_s("S14.12"), sg_s(" "), h_exn_b(e))); }
     };
     h_line(sg_cat(sg_s("S14.13 invite_ttl="), sg_i64_str(sg_invite_ttl_ms())));
+}
+
+// --- Stage C sections ---
+
+fn h_c_fresh() -> SgRt {
+    let rt: SgRt = h_rt_fresh();
+    rt.home_key_exists = true;
+    rt.home_key_contents = h_range_bytes(100, 32);
+    rt.ml_secret = h_range_bytes(200, 512);
+    rt.ml_secret_pos = 0;
+    return rt;
+}
+
+fn h_c_state(rt: &SgRt) -> SgState {
+    return sg_make_state(rt, None, true, None, None, sg_s(""));
+}
+
+fn h_c_state_pw(rt: &SgRt, pw: Str) -> SgState {
+    return sg_make_state(rt, Some(pw), true, None, None, sg_s(""));
+}
+
+fn h_c_reg(rt: &SgRt, st: &SgState) {
+    match sg_registry_of(rt, st) {
+        Ok(_) => { },
+        Err(e) => { h_line(sg_cat(sg_s("REGFAIL "), h_exn_b(e))); }
+    };
+}
+
+fn h_c_entries(label: Str, st: &SgState) {
+    h_line(sg_cat3(label, sg_s(" entries="), sg_i64_str(len(st.registry_entries) as i64)));
+    let i: i64 = 0;
+    while i < len(st.registry_entries) {
+        let e: SgRegEntry = st.registry_entries[i];
+        let out: Str = sg_cat4(label, sg_s(" e"), sg_i64_str(i), sg_s(" name="));
+        out = sg_cat(out, h_esc(e.name));
+        out = sg_cat(out, sg_cat(sg_s(" key="), h_b(e.key_present)));
+        let conn_text: Str = sg_s("-");
+        if e.conn_present { conn_text = h_b(e.conn_alive); };
+        out = sg_cat(out, sg_cat(sg_s(" conn="), conn_text));
+        let inv_text: Str = sg_s("-");
+        if e.inv_present {
+            inv_text = sg_cat4(h_esc(e.inv_digest), sg_s(","), sg_i64_str(e.inv_expires), sg_cat(sg_s(","), h_b(e.inv_replace)));
+        };
+        out = sg_cat(out, sg_cat(sg_s(" inv="), inv_text));
+        h_line(out);
+        i = i + 1;
+    }
+}
+
+fn h_c_calls(label: Str, st: &SgState) {
+    h_line(sg_cat3(label, sg_s(" calls="), sg_i64_str(len(st.ml_calls) as i64)));
+    let i: i64 = 0;
+    while i < len(st.ml_calls) {
+        h_line(sg_cat4(label, sg_s(" c"), sg_i64_str(i), sg_cat(sg_s(" "), h_esc(st.ml_calls[i]))));
+        i = i + 1;
+    }
+    st.ml_calls = sg_v_str();
+}
+
+fn h_add(label: Str, rt: &SgRt, st: &SgState, body: Str) {
+    let req: SgRequest = h_req(body);
+    match sg_machine_add(rt, st, &req) {
+        Ok(r) => { h_resp_line(label, r); },
+        Err(e) => { h_line(sg_cat3(label, sg_s(" "), h_exn_b(e))); }
+    };
+}
+
+fn h_remove(label: Str, rt: &SgRt, st: &SgState, params: Vec<SgPair>) {
+    match sg_machine_remove(rt, st, &params) {
+        Ok(r) => { h_resp_line(label, r); },
+        Err(e) => { h_line(sg_cat3(label, sg_s(" "), h_exn_b(e))); }
+    };
+}
+
+fn h_update(label: Str, rt: &SgRt, arena: &SgArena, st: &SgState, body: Str, params: Vec<SgPair>) {
+    let req: SgRequest = h_req(body);
+    match sg_machine_update(rt, arena, st, &req, &params) {
+        Ok(r) => { h_resp_line(label, r); },
+        Err(e) => { h_line(sg_cat3(label, sg_s(" "), h_exn_b(e))); }
+    };
+}
+
+fn h_file(label: Str, rt: &SgRt, arena: &SgArena, st: &SgState, query: Vec<SgPair>, list: bool) {
+    let req: SgRequest = h_req_qh(query, Vec::new());
+    match sg_machine_file(rt, arena, st, &req, list) {
+        Ok(r) => { h_resp_line(label, r); },
+        Err(e) => { h_line(sg_cat3(label, sg_s(" "), h_exn_b(e))); }
+    };
+}
+
+fn h_q1(k: Str, v: Str) -> Vec<SgPair> {
+    let q: Vec<SgPair> = Vec::new();
+    q.push(sg_pair(k, v));
+    return q;
+}
+
+fn h_q2(k1: Str, v1: Str, k2: Str, v2: Str) -> Vec<SgPair> {
+    let q: Vec<SgPair> = Vec::new();
+    q.push(sg_pair(k1, v1));
+    q.push(sg_pair(k2, v2));
+    return q;
+}
+
+fn h_c_conn_entry(name: Str, key_present: bool, alive: bool, home: Str) -> SgRegEntry {
+    let e: SgRegEntry = sg_ml_entry_blank(name);
+    e.key_present = key_present;
+    e.conn_present = true;
+    e.conn_alive = alive;
+    e.home = home;
+    return e;
+}
+
+fn h_s15() {
+    let rt: SgRt = h_c_fresh();
+    let off: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
+    h_add(sg_s("S15.1"), &rt, &off, sg_s("{\"name\":\"web-1\"}"));
+    let st: SgState = h_c_state(&rt);
+    h_add(sg_s("S15.2"), &rt, &st, sg_s("not json"));
+    h_add(sg_s("S15.3"), &rt, &st, sg_s("[1,2]"));
+    h_add(sg_s("S15.4"), &rt, &st, sg_s(""));
+    h_add(sg_s("S15.5"), &rt, &st, sg_s("{}"));
+    h_add(sg_s("S15.6"), &rt, &st, sg_s("{\"name\":42}"));
+    h_add(sg_s("S15.7"), &rt, &st, sg_s("{\"name\":null}"));
+    h_add(sg_s("S15.8"), &rt, &st, sg_s("{\"name\":\"Local\"}"));
+    h_add(sg_s("S15.9"), &rt, &st, sg_s("{\"name\":\"1abc\"}"));
+    h_add(sg_s("S15.10"), &rt, &st, sg_s("{\"name\":\"a_b\"}"));
+    h_add(sg_s("S15.11"), &rt, &st, sg_s("{\"name\":\"a\\\"b\"}"));
+    h_add(sg_s("S15.12"), &rt, &st, sg_s("{\"name\":\"a\\\\b\"}"));
+    h_add(sg_s("S15.13"), &rt, &st, sg_s("{\"name\":\"a\\nb\"}"));
+    let utf8_name: Vec<u8> = Vec::new();
+    utf8_name.push(123); utf8_name.push(34); utf8_name.push(110);
+    utf8_name.push(97); utf8_name.push(109); utf8_name.push(101);
+    utf8_name.push(34); utf8_name.push(58); utf8_name.push(34);
+    utf8_name.push(195); utf8_name.push(169); utf8_name.push(120);
+    utf8_name.push(34); utf8_name.push(125);
+    h_add(sg_s("S15.14"), &rt, &st, h_bytes(utf8_name));
+    h_add(sg_s("S15.15"), &rt, &st, sg_s("{\"name\":\"local\"}"));
+    h_add(sg_s("S15.16"), &rt, &st, sg_cat3(sg_s("{\"name\":\""), h_repeat_byte(97, 64), sg_s("\"}")));
+    h_add(sg_s("S15.17"), &rt, &st, sg_cat3(sg_s("{\"name\":\""), h_repeat_byte(97, 63), sg_s("\"}")));
+    h_c_entries(sg_s("S15.18"), &st);
+    h_s15b(&rt, &st);
+}
+
+fn h_s15b(rt: &SgRt, st: &SgState) {
+    h_add(sg_s("S15.19"), rt, st, sg_s("{\"name\":\"ab\"}"));
+    h_add(sg_s("S15.20"), rt, st, sg_s("{\"name\":\"ab-\"}"));
+    h_add(sg_s("S15.21"), rt, st, sg_s("{\"name\":\"aa\",\"name\":\"bb\"}"));
+    h_c_entries(sg_s("S15.22"), st);
+    h_add(sg_s("S15.23"), rt, st, sg_s("{\"name\":\"web-1\"}"));
+    h_c_entries(sg_s("S15.24"), st);
+    h_add(sg_s("S15.25"), rt, st, sg_s("{\"name\":\"web-1\"}"));
+    h_add(sg_s("S15.26"), rt, st, sg_s("{\"name\":\"web-1\",\"replace\":true}"));
+    h_c_entries(sg_s("S15.27"), st);
+    h_add(sg_s("S15.28"), rt, st, sg_s("{\"name\":\"web-1\",\"replace\":\"yes\"}"));
+    h_add(sg_s("S15.29"), rt, st, sg_s("{\"name\":\"db-1\",\"reach\":[{\"type\":\"url\",\"url\":\"https://x\"},42,\"s\",[1],null,true,{\"a\":1,\"a\":2}]}"));
+    h_add(sg_s("S15.30"), rt, st, sg_s("{\"name\":\"db-2\",\"reach\":\"x\"}"));
+    h_add(sg_s("S15.31"), rt, st, sg_s("{\"name\":\"db-3\",\"reach\":[]}"));
+    h_s15c(rt, st);
+}
+
+// Boundary search by closed-form length arithmetic (the
+// arena is cumulative; repeated 3KB encodes exhaust it).
+// len(n) = 7 + b64len(wirelen0 + n); S15.35 prints the
+// real encoded_length at n-1 and n, so a formula error
+// would surface as a diff against the oracle search.
+fn h_boundary_n() -> i64 {
+    let wire_fields: Vec<JsonTField> = sg_ml_join_wire_head(sg_ml_zero32(), sg_ml_zero32(), 1700000300500);
+    let reach0: Vec<JsonT> = Vec::new();
+    reach0.push(h_jstr(sg_s("")));
+    wire_fields.push(sg_jfield(sg_s("reach"), JsonT::JArray(reach0)));
+    let wire0: JsonT = JsonT::JObject(wire_fields);
+    let wirelen0: i64 = sg_len(jsonm_to_string(&wire0));
+    let lo: i64 = 0;
+    let hi: i64 = 10000;
+    while lo < hi {
+        let mid: i64 = (lo + hi) / 2;
+        let m: i64 = wirelen0 + mid;
+        let rem: i64 = m - (m / 3) * 3;
+        let blen: i64 = (m / 3) * 4;
+        if rem != 0 { blen = blen + rem + 1; };
+        if 7 + blen > 4096 {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        };
+    }
+    return lo;
+}
+
+fn h_s15c(rt: &SgRt, st: &SgState) {
+    let paired: SgRegEntry = sg_ml_entry_blank(sg_s("paired-1"));
+    paired.key_present = true;
+    st.registry_entries.push(paired);
+    h_add(sg_s("S15.32"), rt, st, sg_s("{\"name\":\"paired-1\"}"));
+    h_add(sg_s("S15.33"), rt, st, sg_s("{\"name\":\"paired-1\",\"replace\":true}"));
+    h_c_entries(sg_s("S15.34"), st);
+    let n: i64 = h_boundary_n();
+    let reach_ok: Vec<JsonT> = Vec::new();
+    reach_ok.push(h_jstr(h_repeat_byte(120, n - 1)));
+    let reach_over: Vec<JsonT> = Vec::new();
+    reach_over.push(h_jstr(h_repeat_byte(120, n)));
+    h_line(sg_cat4(sg_s("S15.35 boundary n="), sg_i64_str(n), sg_cat(sg_s(" len_ok="), sg_i64_str(sg_ml_join_encoded_length(reach_ok, 1700000300500))), sg_cat(sg_s(" len_over="), sg_i64_str(sg_ml_join_encoded_length(reach_over, 1700000300500)))));
+    h_s15d(rt, st, n);
+}
+
+fn h_big_body(n: i64) -> Str {
+    // Byte-identical to Json.to_string of the same object
+    // (the x-run needs no escaping), built by concat to keep
+    // arena cost linear.
+    return sg_cat3(
+        sg_s("{\"name\":\"big-1\",\"reach\":[\""),
+        h_repeat_byte(120, n),
+        sg_s("\"]}"));
+}
+
+fn h_s15d(rt: &SgRt, st: &SgState, n: i64) {
+    h_add(sg_s("S15.36"), rt, st, h_big_body(n - 1));
+    h_add(sg_s("S15.37"), rt, st, h_big_body(n));
+    h_c_entries(sg_s("S15.38"), st);
+    rt.ml_secret = h_range_bytes(200, 10);
+    rt.ml_secret_pos = 0;
+    h_add(sg_s("S15.39"), rt, st, sg_s("{\"name\":\"short-1\"}"));
+    h_line(sg_cat(sg_s("S15.40 spos="), sg_i64_str(rt.ml_secret_pos)));
+    h_c_entries(sg_s("S15.41"), st);
+    h_add(sg_s("S15.42"), rt, st, sg_s("  {\"name\":\"ws-1\"}  "));
+    rt.home_key_contents = sg_s("short");
+    let st_bad: SgState = h_c_state(rt);
+    let bad_req: SgRequest = h_req(sg_s("{\"name\":\"web-9\"}"));
+    match sg_machine_add(rt, &st_bad, &bad_req) {
+        Ok(_) => { h_line(sg_s("S15.43 ok")); },
+        Err(e) => { h_line(sg_cat3(sg_s("S15.43"), sg_s(" "), h_exn_b(e))); }
+    };
+    rt.home_key_contents = h_range_bytes(100, 32);
+}
+
+fn h_s16() {
+    let rt: SgRt = h_c_fresh();
+    let off: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
+    h_remove(sg_s("S16.1"), &rt, &off, h_q1(sg_s("name"), sg_s("web-1")));
+    let st: SgState = h_c_state(&rt);
+    h_remove(sg_s("S16.2"), &rt, &st, h_q1(sg_s("name"), sg_s("ghost")));
+    h_remove(sg_s("S16.3"), &rt, &st, Vec::new());
+    h_remove(sg_s("S16.4"), &rt, &st, h_q1(sg_s("other"), sg_s("x")));
+    h_c_reg(&rt, &st);
+    st.registry_entries.push(h_c_conn_entry(sg_s("web-1"), true, true, sg_s("/home/u")));
+    st.registry_entries.push(sg_ml_entry_blank(sg_s("db-1")));
+    h_remove(sg_s("S16.5"), &rt, &st, h_q1(sg_s("name"), sg_s("web-1")));
+    h_line(sg_cat(sg_s("S16.6 conn_none="), h_b(sg_ml_connection_of(&st, sg_s("web-1")) < 0)));
+    h_c_entries(sg_s("S16.7"), &st);
+    h_remove(sg_s("S16.8"), &rt, &st, h_q1(sg_s("name"), sg_s("web-1")));
+    h_remove(sg_s("S16.9"), &rt, &st, h_q2(sg_s("name"), sg_s("db-1"), sg_s("name"), sg_s("web-1")));
+    h_c_entries(sg_s("S16.10"), &st);
+    h_remove(sg_s("S16.11"), &rt, &st, h_q1(sg_s("name"), sg_s("a\"b")));
+    h_s16b();
+}
+
+fn h_s16b() {
+    let versions: Vec<Str> = Vec::new();
+    versions.push(sg_s("1.2.3")); versions.push(sg_s("0.0.0"));
+    versions.push(sg_s("0.2.0")); versions.push(sg_s("01.2.3"));
+    versions.push(sg_s("1.02.3")); versions.push(sg_s("1.2.03"));
+    versions.push(sg_s("1.2")); versions.push(sg_s("1.2.3.4"));
+    versions.push(sg_s("1..3")); versions.push(sg_s(".1.2"));
+    versions.push(sg_s("1.2.")); versions.push(sg_s(""));
+    versions.push(sg_s("a.b.c")); versions.push(sg_s("1.2.3 "));
+    versions.push(sg_s(" 1.2.3")); versions.push(sg_s("+1.2.3"));
+    versions.push(sg_s("-1.2.3")); versions.push(sg_s("99999999999999999999999.1.2"));
+    versions.push(sg_s("1.2.3\n"));
+    let arabic: Vec<u8> = Vec::new();
+    arabic.push(217); arabic.push(161); arabic.push(46);
+    arabic.push(50); arabic.push(46); arabic.push(51);
+    versions.push(h_bytes(arabic));
+    versions.push(sg_s("1.2.3\r")); versions.push(sg_s("00.0.0"));
+    versions.push(sg_s("0.00.0")); versions.push(sg_s("10.20.30"));
+    let nul_v: Vec<u8> = Vec::new();
+    nul_v.push(49); nul_v.push(46); nul_v.push(50); nul_v.push(46);
+    nul_v.push(51); nul_v.push(0);
+    versions.push(h_bytes(nul_v));
+    versions.push(sg_s(".")); versions.push(sg_s(".."));
+    versions.push(sg_s("1.2.3. ")); versions.push(sg_s("v1.2.3"));
+    let i: i64 = 0;
+    while i < len(versions) {
+        h_line(sg_cat4(sg_s("S16.12."), sg_i64_str(i), sg_cat(sg_s(" v="), h_esc(versions[i])), sg_cat(sg_s(" valid="), h_b(sg_valid_version(versions[i])))));
+        i = i + 1;
+    }
+}
+
+fn h_set_reply(arena: &SgArena, st: &SgState, reply_present: bool, reply: JsonT) {
+    let e: SgRegEntry = h_c_conn_entry(sg_s("web-1"), true, true, sg_s("/home/u"));
+    if reply_present {
+        e.upd_present = true;
+        e.upd_idx = sg_arena_push(arena, reply);
+    };
+    st.registry_entries = sg_v_regentry();
+    st.registry_entries.push(e);
+}
+
+fn h_reply_full_head() -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("ok"), JsonT::JBool(true)));
+    fields.push(sg_jfield(sg_s("state"), h_jstr(sg_s("restarting"))));
+    return fields;
+}
+
+fn h_reply_full() -> JsonT {
+    let fwd: Vec<JsonT> = Vec::new();
+    fwd.push(h_jstr(sg_s("f1")));
+    let fields: Vec<JsonTField> = h_reply_full_head();
+    fields.push(sg_jfield(sg_s("runningProcesses"), h_jnum(sg_s("3"))));
+    fields.push(sg_jfield(sg_s("activeForwards"), JsonT::JArray(fwd)));
+    return h_jobj(fields);
+}
+
+fn h_reply_ok() -> JsonT {
+    return h_jobj(h_fields1(sg_s("ok"), JsonT::JBool(true)));
+}
+
+fn h_s17() {
+    let rt: SgRt = h_c_fresh();
+    let arena: SgArena = sg_arena_new();
+    let off: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
+    h_update(sg_s("S17.1"), &rt, &arena, &off, sg_s("{}"), h_q1(sg_s("name"), sg_s("web-1")));
+    let st: SgState = h_c_state(&rt);
+    h_update(sg_s("S17.2"), &rt, &arena, &st, sg_s("junk"), h_q1(sg_s("name"), sg_s("web-1")));
+    h_update(sg_s("S17.3"), &rt, &arena, &st, sg_s("{\"version\":\"1.2\"}"), h_q1(sg_s("name"), sg_s("ghost")));
+    h_update(sg_s("S17.4"), &rt, &arena, &st, sg_s("{\"version\":\"01.2.3\"}"), h_q1(sg_s("name"), sg_s("web-1")));
+    h_update(sg_s("S17.5"), &rt, &arena, &st, sg_s("{}"), h_q1(sg_s("name"), sg_s("ghost")));
+    h_update(sg_s("S17.6"), &rt, &arena, &st, sg_s("{}"), Vec::new());
+    h_c_reg(&rt, &st);
+    st.registry_entries.push(h_c_conn_entry(sg_s("off-1"), true, false, sg_s("/home/u")));
+    st.registry_entries[0].conn_present = false;
+    st.registry_entries.push(h_c_conn_entry(sg_s("dead-1"), true, false, sg_s("/home/u")));
+    h_update(sg_s("S17.7"), &rt, &arena, &st, sg_s("{}"), h_q1(sg_s("name"), sg_s("off-1")));
+    h_update(sg_s("S17.8"), &rt, &arena, &st, sg_s("{}"), h_q1(sg_s("name"), sg_s("dead-1")));
+    h_s17b(&rt, &arena, &st);
+}
+
+fn h_s17b(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    h_set_reply(arena, st, false, JsonT::JNull);
+    h_update(sg_s("S17.9"), rt, arena, st, sg_s("{\"version\":\"1.2.3\",\"mode\":\"fast\"}"), h_q1(sg_s("name"), sg_s("web-1")));
+    h_c_calls(sg_s("S17.10"), st);
+    h_set_reply(arena, st, true, h_reply_full());
+    h_update(sg_s("S17.11"), rt, arena, st, sg_s("{\"version\":\"2.0.1\"}"), h_q1(sg_s("name"), sg_s("web-1")));
+    h_c_calls(sg_s("S17.12"), st);
+    h_set_reply(arena, st, true, h_reply_ok());
+    h_update(sg_s("S17.13"), rt, arena, st, sg_s("{}"), h_q1(sg_s("name"), sg_s("web-1")));
+    h_c_calls(sg_s("S17.14"), st);
+    let fields15: Vec<JsonTField> = Vec::new();
+    fields15.push(sg_jfield(sg_s("ok"), JsonT::JBool(true)));
+    fields15.push(sg_jfield(sg_s("state"), h_jnum(sg_s("42"))));
+    fields15.push(sg_jfield(sg_s("runningProcesses"), JsonT::JNull));
+    h_set_reply(arena, st, true, h_jobj(fields15));
+    h_update(sg_s("S17.15"), rt, arena, st, sg_s("{\"version\":\"0.0.0\"}"), h_q1(sg_s("name"), sg_s("web-1")));
+    h_s17c(rt, arena, st);
+}
+
+fn h_s17c(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    let fields16: Vec<JsonTField> = Vec::new();
+    fields16.push(sg_jfield(sg_s("ok"), JsonT::JBool(false)));
+    fields16.push(sg_jfield(sg_s("message"), h_jstr(sg_s("no space left"))));
+    h_set_reply(arena, st, true, h_jobj(fields16));
+    h_update(sg_s("S17.16"), rt, arena, st, sg_s("{}"), h_q1(sg_s("name"), sg_s("web-1")));
+    h_set_reply(arena, st, true, h_jobj(h_fields1(sg_s("ok"), JsonT::JBool(false))));
+    h_update(sg_s("S17.17"), rt, arena, st, sg_s("{}"), h_q1(sg_s("name"), sg_s("web-1")));
+    h_set_reply(arena, st, true, h_jobj(h_fields1(sg_s("state"), h_jstr(sg_s("x")))));
+    h_update(sg_s("S17.18"), rt, arena, st, sg_s("{}"), h_q1(sg_s("name"), sg_s("web-1")));
+    h_set_reply(arena, st, true, h_jobj(h_fields1(sg_s("ok"), h_jstr(sg_s("true")))));
+    h_update(sg_s("S17.19"), rt, arena, st, sg_s("{}"), h_q1(sg_s("name"), sg_s("web-1")));
+    h_set_reply(arena, st, true, JsonT::JArray(Vec::new()));
+    h_update(sg_s("S17.20"), rt, arena, st, sg_s("{}"), h_q1(sg_s("name"), sg_s("web-1")));
+    let fields21: Vec<JsonTField> = Vec::new();
+    fields21.push(sg_jfield(sg_s("ok"), JsonT::JBool(false)));
+    fields21.push(sg_jfield(sg_s("message"), h_jnum(sg_s("42"))));
+    h_set_reply(arena, st, true, h_jobj(fields21));
+    h_update(sg_s("S17.21"), rt, arena, st, sg_s("{}"), h_q1(sg_s("name"), sg_s("web-1")));
+    h_s17d(rt, arena, st);
+}
+
+fn h_s17d(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    h_set_reply(arena, st, true, h_reply_ok());
+    h_update(sg_s("S17.22"), rt, arena, st, sg_s("{\"version\":null,\"mode\":42}"), h_q1(sg_s("name"), sg_s("web-1")));
+    h_c_calls(sg_s("S17.23"), st);
+    h_update(sg_s("S17.24"), rt, arena, st, sg_s("{\"version\":\"3.4.5\",\"mode\":\"\"}"), h_q1(sg_s("name"), sg_s("web-1")));
+    h_c_calls(sg_s("S17.25"), st);
+    let fields26: Vec<JsonTField> = Vec::new();
+    fields26.push(sg_jfield(sg_s("ok"), JsonT::JBool(true)));
+    fields26.push(sg_jfield(sg_s("activeForwards"), h_jnum(sg_s("2"))));
+    fields26.push(sg_jfield(sg_s("runningProcesses"), h_jnum(sg_s("1"))));
+    h_set_reply(arena, st, true, h_jobj(fields26));
+    h_update(sg_s("S17.26"), rt, arena, st, sg_s("{}"), h_q1(sg_s("name"), sg_s("web-1")));
+}
+
+fn h_path_case(i: i64, p: Str) {
+    let out: Str = sg_cat4(sg_s("S18.1."), sg_i64_str(i), sg_cat(sg_s(" p="), h_esc(p)), sg_s(" -> "));
+    match sg_parse_machine_path(p) {
+        Some(mp) => { out = sg_cat3(out, h_esc(mp.machine), sg_cat(sg_s(","), h_esc(mp.rest))); },
+        None => { out = sg_cat(out, sg_s("-")); }
+    };
+    h_line(out);
+}
+
+fn h_s18() {
+    let paths: Vec<Str> = Vec::new();
+    paths.push(sg_s("web-1:/etc/passwd")); paths.push(sg_s("web-1:~/x"));
+    paths.push(sg_s("web-1:~")); paths.push(sg_s("web-1:"));
+    paths.push(sg_s("web-1:relative")); paths.push(sg_s(":/x"));
+    paths.push(sg_s("a:/x")); paths.push(sg_s("wrk_abc:/x"));
+    paths.push(sg_s("wrk_:/x")); paths.push(sg_s("wrk_a:/x"));
+    paths.push(sg_s("LOCAL:/x")); paths.push(sg_s("local:/x"));
+    paths.push(sg_s("web-1:/a:b"));
+    let nul_path: Vec<u8> = Vec::new();
+    nul_path.push(119); nul_path.push(101); nul_path.push(98);
+    nul_path.push(45); nul_path.push(49); nul_path.push(58);
+    nul_path.push(47); nul_path.push(97); nul_path.push(0);
+    nul_path.push(98);
+    paths.push(h_bytes(nul_path));
+    paths.push(sg_s("web-1")); paths.push(sg_s(""));
+    paths.push(sg_s("web-1: /x")); paths.push(sg_s("w:/"));
+    paths.push(sg_cat(h_repeat_byte(97, 63), sg_s(":/x")));
+    paths.push(sg_cat(h_repeat_byte(97, 64), sg_s(":/x")));
+    paths.push(sg_cat3(sg_s("wrk_"), h_repeat_byte(97, 100), sg_s(":/x")));
+    paths.push(sg_s("web-1:~/")); paths.push(sg_s("web-1:/"));
+    paths.push(sg_s("web-1:~x")); paths.push(sg_s("web-1::/x"));
+    paths.push(sg_s("-a:/x")); paths.push(sg_s("a-:/x"));
+    paths.push(sg_s("9a:/x")); paths.push(sg_s("wrk_1:/x"));
+    paths.push(sg_s("xwrk_1:/x"));
+    let i: i64 = 0;
+    while i < len(paths) {
+        h_path_case(i, paths[i]);
+        i = i + 1;
+    }
+    h_s18b();
+}
+
+fn h_s18b() {
+    let rests: Vec<Str> = Vec::new();
+    rests.push(sg_s("~")); rests.push(sg_s("~/")); rests.push(sg_s("~/x/y"));
+    rests.push(sg_s("/abs")); rests.push(sg_s("~x")); rests.push(sg_s(""));
+    rests.push(sg_s("/")); rests.push(sg_s("~//x"));
+    let i: i64 = 0;
+    while i < len(rests) {
+        h_line(sg_cat4(sg_s("S18.2."), sg_i64_str(i), sg_cat(sg_s(" rest="), h_esc(rests[i])), sg_cat(sg_s(" -> "), h_esc(sg_resolve_machine_path(sg_s("/home/u"), rests[i])))));
+        i = i + 1;
+    }
+    let rests2: Vec<Str> = Vec::new();
+    rests2.push(sg_s("~")); rests2.push(sg_s("~/x")); rests2.push(sg_s("/a"));
+    let j: i64 = 0;
+    while j < len(rests2) {
+        h_line(sg_cat4(sg_s("S18.3."), sg_i64_str(j), sg_cat(sg_s(" rest="), h_esc(rests2[j])), sg_cat(sg_s(" -> "), h_esc(sg_resolve_machine_path(sg_s(""), rests2[j])))));
+        j = j + 1;
+    }
+    h_line(sg_cat(sg_s("S18.4 -> "), h_esc(sg_resolve_machine_path(sg_s("/home/u/"), sg_s("~/x")))));
+    h_s18c();
+}
+
+fn h_ferr_case(i: i64, kind: Str, err_kind: Str, message: Str) {
+    let fs: SgFsErr = SgFsErr { kind: err_kind, message: message, actual: None };
+    h_resp_line(sg_cat(sg_s("S18.5."), sg_i64_str(i)), sg_machine_file_error(sg_s("web-1"), sg_s("web-1:/x"), kind, fs));
+}
+
+fn h_s18c() {
+    h_ferr_case(0, sg_s("File"), sg_s("not_found"), sg_s("gone"));
+    h_ferr_case(1, sg_s("Directory"), sg_s("wrong_kind"), sg_s("is file"));
+    h_ferr_case(2, sg_s("File"), sg_s("Not_Found"), sg_s("gone"));
+    h_ferr_case(3, sg_s("File"), sg_s("failed"), sg_s("EACCES: denied"));
+    h_ferr_case(4, sg_s("File"), sg_s("failed"), sg_s("open failed: Permission denied"));
+    h_ferr_case(5, sg_s("File"), sg_s("failed"), sg_s("PERMISSION DENIED"));
+    h_ferr_case(6, sg_s("File"), sg_s("failed"), sg_s("access is denied (5)"));
+    h_ferr_case(7, sg_s("File"), sg_s("failed"), sg_s("EPERM"));
+    h_ferr_case(8, sg_s("File"), sg_s("failed"), sg_s("xepermy"));
+    h_ferr_case(9, sg_s("File"), sg_s("failed"), sg_s("permission"));
+    h_ferr_case(10, sg_s("File"), sg_s("failed"), sg_s("disk full"));
+    h_ferr_case(11, sg_s("File"), sg_s("failed"), sg_s(""));
+    h_ferr_case(12, sg_s("File"), sg_s(""), sg_s("weird"));
+    h_ferr_case(13, sg_s("Directory"), sg_s("failed"), sg_s("eacces"));
+    h_ferr_case(14, sg_s("File"), sg_s("failed"), sg_s("Access Is Denied"));
+    h_ferr_case(15, sg_s("File"), sg_s("failed"), sg_s("permission  denied"));
+    let fs: SgFsErr = SgFsErr { kind: sg_s("failed"), message: sg_s("boom"), actual: None };
+    h_resp_line(sg_s("S18.6"), sg_machine_file_error(sg_s("m\"1"), sg_s("t\"x"), sg_s("File"), fs));
+}
+
+fn h_ticket(label: Str, rt: &SgRt, st: &SgState, query: Vec<SgPair>) {
+    let req: SgRequest = h_req_qh(query, Vec::new());
+    h_resp_line(label, sg_machine_file_ticket(rt, st, &req));
+}
+
+fn h_s19() {
+    let rt: SgRt = h_c_fresh();
+    let off: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
+    h_ticket(sg_s("S19.1"), &rt, &off, h_q1(sg_s("path"), sg_s("web-1:/x")));
+    let st: SgState = h_c_state(&rt);
+    h_ticket(sg_s("S19.2"), &rt, &st, Vec::new());
+    h_ticket(sg_s("S19.3"), &rt, &st, h_q1(sg_s("path"), sg_s("nope")));
+    h_ticket(sg_s("S19.4"), &rt, &st, h_q1(sg_s("path"), sg_s("web-1:/etc/passwd")));
+    h_ticket(sg_s("S19.5"), &rt, &st, h_q1(sg_s("path"), sg_s("web-1:~/a b+c%d")));
+    let cafe: Vec<u8> = Vec::new();
+    cafe.push(119); cafe.push(101); cafe.push(98); cafe.push(45);
+    cafe.push(49); cafe.push(58); cafe.push(47); cafe.push(99);
+    cafe.push(97); cafe.push(102); cafe.push(195); cafe.push(169);
+    cafe.push(63); cafe.push(120); cafe.push(61); cafe.push(49);
+    cafe.push(38); cafe.push(121); cafe.push(61); cafe.push(50);
+    h_ticket(sg_s("S19.6"), &rt, &st, h_q1(sg_s("path"), h_bytes(cafe)));
+    let ctl: Vec<u8> = Vec::new();
+    ctl.push(119); ctl.push(101); ctl.push(98); ctl.push(45);
+    ctl.push(49); ctl.push(58); ctl.push(47); ctl.push(97);
+    ctl.push(127); ctl.push(98); ctl.push(1); ctl.push(99);
+    h_ticket(sg_s("S19.7"), &rt, &st, h_q1(sg_s("path"), h_bytes(ctl)));
+    h_ticket(sg_s("S19.8"), &rt, &st, h_q1(sg_s("path"), sg_s("web-1:/-_.~09azAZ")));
+    h_ticket(sg_s("S19.9"), &rt, &st, h_q2(sg_s("path"), sg_s("bad"), sg_s("path"), sg_s("web-1:/x")));
+    h_ticket(sg_s("S19.10"), &rt, &st, h_q2(sg_s("path"), sg_s("web-1:/x"), sg_s("path"), sg_s("bad")));
+    h_s19b(&rt);
+}
+
+fn h_s19b(rt: &SgRt) {
+    let stp: SgState = h_c_state_pw(rt, sg_s("pw"));
+    h_ticket(sg_s("S19.11"), rt, &stp, h_q1(sg_s("path"), sg_s("web-1:/etc/passwd")));
+    h_ticket(sg_s("S19.12"), rt, &stp, h_q1(sg_s("path"), sg_s("web-1:/etc/passwd")));
+    h_ticket(sg_s("S19.13"), rt, &stp, h_q1(sg_s("path"), sg_s("web-1:~/a b")));
+    let ste: SgState = h_c_state_pw(rt, sg_s(""));
+    h_ticket(sg_s("S19.14"), rt, &ste, h_q1(sg_s("path"), sg_s("web-1:/x")));
+    rt.now_bits = 4744917124793761792;
+    h_ticket(sg_s("S19.15"), rt, &stp, h_q1(sg_s("path"), sg_s("web-1:/x")));
+    rt.now_bits = 4744917124795858944;
+}
+
+fn h_set_conn(arena: &SgArena, st: &SgState, home: Str, list_err: bool, list_items: Vec<SgPair>, list_kind: Str, list_msg: Str, read_err: bool, read_info: JsonT, read_bytes: Str, read_kind: Str, read_msg: Str) {
+    let e: SgRegEntry = h_c_conn_entry(sg_s("web-1"), true, true, home);
+    e.list_err = list_err;
+    e.list_items = list_items;
+    e.list_err_kind = list_kind;
+    e.list_err_msg = list_msg;
+    e.read_err = read_err;
+    e.read_info_idx = sg_arena_push(arena, read_info);
+    e.read_bytes = read_bytes;
+    e.read_err_kind = read_kind;
+    e.read_err_msg = read_msg;
+    st.registry_entries = sg_v_regentry();
+    st.registry_entries.push(e);
+}
+
+fn h_items_main() -> Vec<SgPair> {
+    let items: Vec<SgPair> = Vec::new();
+    items.push(sg_pair(sg_s("b.txt"), sg_s("file")));
+    items.push(sg_pair(sg_s("docs"), sg_s("directory")));
+    items.push(sg_pair(sg_s("a.txt"), sg_s("file")));
+    items.push(sg_pair(sg_s("link"), sg_s("symlink")));
+    items.push(sg_pair(sg_s("Zdir"), sg_s("directory")));
+    items.push(sg_pair(sg_s("adir"), sg_s("directory")));
+    items.push(sg_pair(sg_s("A.txt"), sg_s("file")));
+    items.push(sg_pair(sg_s("weird"), sg_s("socket")));
+    items.push(sg_pair(sg_s("b.txt"), sg_s("file")));
+    items.push(sg_pair(sg_s("10"), sg_s("file")));
+    items.push(sg_pair(sg_s("2"), sg_s("file")));
+    return items;
+}
+
+fn h_s20() {
+    let rt: SgRt = h_c_fresh();
+    let arena: SgArena = sg_arena_new();
+    let off: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
+    h_file(sg_s("S20.1"), &rt, &arena, &off, h_q1(sg_s("path"), sg_s("web-1:/x")), false);
+    h_file(sg_s("S20.2"), &rt, &arena, &off, h_q1(sg_s("path"), sg_s("web-1:/x")), true);
+    let st: SgState = h_c_state(&rt);
+    h_file(sg_s("S20.3"), &rt, &arena, &st, h_q1(sg_s("path"), sg_s("nope")), false);
+    h_file(sg_s("S20.4"), &rt, &arena, &st, h_q1(sg_s("path"), sg_s("ghost:/x")), false);
+    h_c_reg(&rt, &st);
+    st.registry_entries.push(sg_ml_entry_blank(sg_s("off-1")));
+    st.registry_entries[0].key_present = true;
+    h_file(sg_s("S20.5"), &rt, &arena, &st, h_q1(sg_s("path"), sg_s("off-1:/x")), true);
+    h_set_conn(&arena, &st, sg_s("/home/u"), false, h_items_main(), sg_s(""), sg_s(""), false, h_jobj(Vec::new()), sg_s(""), sg_s(""), sg_s(""));
+    h_file(sg_s("S20.6"), &rt, &arena, &st, h_q1(sg_s("path"), sg_s("web-1:/home/u")), true);
+    h_c_calls(sg_s("S20.7"), &st);
+    h_file(sg_s("S20.8"), &rt, &arena, &st, h_q1(sg_s("path"), sg_s("web-1:/")), true);
+    h_file(sg_s("S20.9"), &rt, &arena, &st, h_q1(sg_s("path"), sg_s("web-1:~")), true);
+    h_file(sg_s("S20.10"), &rt, &arena, &st, h_q1(sg_s("path"), sg_s("web-1:~/docs")), true);
+    h_c_calls(sg_s("S20.11"), &st);
+    h_s20b(&rt, &arena, &st);
+}
+
+fn h_s20b(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    h_set_conn(arena, st, sg_s("/home/u"), false, Vec::new(), sg_s(""), sg_s(""), false, h_jobj(Vec::new()), sg_s(""), sg_s(""), sg_s(""));
+    h_file(sg_s("S20.12"), rt, arena, st, h_q1(sg_s("path"), sg_s("web-1:/empty")), true);
+    h_set_conn(arena, st, sg_s("/home/u"), true, Vec::new(), sg_s("not_found"), sg_s("gone"), false, h_jobj(Vec::new()), sg_s(""), sg_s(""), sg_s(""));
+    h_file(sg_s("S20.13"), rt, arena, st, h_q1(sg_s("path"), sg_s("web-1:/gone")), true);
+    h_set_conn(arena, st, sg_s("/home/u"), true, Vec::new(), sg_s("wrong_kind"), sg_s("is file"), false, h_jobj(Vec::new()), sg_s(""), sg_s(""), sg_s(""));
+    h_file(sg_s("S20.14"), rt, arena, st, h_q1(sg_s("path"), sg_s("web-1:/f")), true);
+    h_set_conn(arena, st, sg_s("/home/u"), true, Vec::new(), sg_s("failed"), sg_s("EACCES"), false, h_jobj(Vec::new()), sg_s(""), sg_s(""), sg_s(""));
+    h_file(sg_s("S20.15"), rt, arena, st, h_q1(sg_s("path"), sg_s("web-1:/secret")), true);
+    h_set_conn(arena, st, sg_s("/home/u"), true, Vec::new(), sg_s("failed"), sg_s("io error"), false, h_jobj(Vec::new()), sg_s(""), sg_s(""), sg_s(""));
+    h_file(sg_s("S20.16"), rt, arena, st, h_q1(sg_s("path"), sg_s("web-1:/io")), true);
+    h_s20c(rt, arena, st);
+}
+
+fn h_s20c(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    let info: JsonT = h_jobj(h_fields1(sg_s("size"), h_jnum(sg_s("4"))));
+    h_set_conn(arena, st, sg_s("/home/u"), false, Vec::new(), sg_s(""), sg_s(""), false, info, sg_s("data"), sg_s(""), sg_s(""));
+    h_file(sg_s("S20.17"), rt, arena, st, h_q1(sg_s("path"), sg_s("web-1:/home/u/f.txt")), false);
+    h_c_calls(sg_s("S20.18"), st);
+    h_set_conn(arena, st, sg_s("/home/u"), false, Vec::new(), sg_s(""), sg_s(""), false, h_jobj(Vec::new()), h_range_bytes(0, 256), sg_s(""), sg_s(""));
+    h_file(sg_s("S20.19"), rt, arena, st, h_q1(sg_s("path"), sg_s("web-1:/bin")), false);
+    h_set_conn(arena, st, sg_s("/home/u"), false, Vec::new(), sg_s(""), sg_s(""), false, h_jobj(Vec::new()), sg_s("x"), sg_s(""), sg_s(""));
+    h_file(sg_s("S20.20"), rt, arena, st, h_q1(sg_s("path"), sg_s("web-1:/a\"b")), false);
+    h_file(sg_s("S20.21"), rt, arena, st, h_q1(sg_s("path"), sg_s("web-1:/a\\b")), false);
+    h_file(sg_s("S20.22"), rt, arena, st, h_q1(sg_s("path"), sg_s("web-1:/")), false);
+    h_file(sg_s("S20.23"), rt, arena, st, h_q1(sg_s("path"), sg_s("web-1:~")), false);
+    h_set_conn(arena, st, sg_s("/"), false, Vec::new(), sg_s(""), sg_s(""), false, h_jobj(Vec::new()), sg_s("x"), sg_s(""), sg_s(""));
+    h_file(sg_s("S20.24"), rt, arena, st, h_q1(sg_s("path"), sg_s("web-1:~")), false);
+    h_set_conn(arena, st, sg_s(""), false, Vec::new(), sg_s(""), sg_s(""), false, h_jobj(Vec::new()), sg_s("x"), sg_s(""), sg_s(""));
+    h_file(sg_s("S20.25"), rt, arena, st, h_q1(sg_s("path"), sg_s("web-1:~")), false);
+    h_s20d(rt, arena, st);
+}
+
+fn h_s20d(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    h_set_conn(arena, st, sg_s("/home/u"), false, Vec::new(), sg_s(""), sg_s(""), true, h_jobj(Vec::new()), sg_s(""), sg_s("not_found"), sg_s("gone"));
+    h_file(sg_s("S20.26"), rt, arena, st, h_q1(sg_s("path"), sg_s("web-1:/gone")), false);
+    h_set_conn(arena, st, sg_s("/home/u"), false, Vec::new(), sg_s(""), sg_s(""), true, h_jobj(Vec::new()), sg_s(""), sg_s("failed"), sg_s("Permission denied"));
+    h_file(sg_s("S20.27"), rt, arena, st, h_q1(sg_s("path"), sg_s("web-1:/secret")), false);
+    let stp: SgState = h_c_state_pw(rt, sg_s("pw"));
+    h_c_reg(rt, &stp);
+    let f_items: Vec<SgPair> = Vec::new();
+    f_items.push(sg_pair(sg_s("f"), sg_s("file")));
+    h_set_conn(arena, &stp, sg_s("/home/u"), false, f_items, sg_s(""), sg_s(""), false, h_jobj(Vec::new()), sg_s("secret-data"), sg_s(""), sg_s(""));
+    h_file(sg_s("S20.28"), rt, arena, &stp, h_q2(sg_s("path"), sg_s("web-1:/x"), sg_s("ticket"), sg_s("bogus")), false);
+    let ticket: Str = match sauth_issue_file_ticket(sg_auth_config(&stp), sg_s("web-1:/x"), sg_now_ms(rt)) {
+        Some(ft) => { ft.token },
+        None => { sg_s("") }
+    };
+    h_file(sg_s("S20.29"), rt, arena, &stp, h_q2(sg_s("path"), sg_s("web-1:/x"), sg_s("ticket"), ticket), false);
+    h_file(sg_s("S20.30"), rt, arena, &stp, h_q2(sg_s("path"), sg_s("web-1:/y"), sg_s("ticket"), ticket), false);
+    h_file(sg_s("S20.31"), rt, arena, &stp, h_q1(sg_s("path"), sg_s("web-1:/x")), false);
+    h_file(sg_s("S20.32"), rt, arena, &stp, h_q2(sg_s("path"), sg_s("web-1:/x"), sg_s("ticket"), sg_s("bogus")), true);
+    h_s20e(rt, arena, st, &stp, ticket);
+}
+
+fn h_s20e(rt: &SgRt, arena: &SgArena, st: &SgState, stp: &SgState, ticket: Str) {
+    rt.now_bits = 4744917139899547648;
+    h_file(sg_s("S20.33"), rt, arena, stp, h_q2(sg_s("path"), sg_s("web-1:/x"), sg_s("ticket"), ticket), false);
+    rt.now_bits = 4744917139891159040;
+    h_file(sg_s("S20.34"), rt, arena, stp, h_q2(sg_s("path"), sg_s("web-1:/x"), sg_s("ticket"), ticket), false);
+    rt.now_bits = 4744917139893256192;
+    h_file(sg_s("S20.35"), rt, arena, stp, h_q2(sg_s("path"), sg_s("web-1:/x"), sg_s("ticket"), ticket), false);
+    rt.now_bits = 4744917124795858944;
+    h_file(sg_s("S20.36"), rt, arena, stp, h_q2(sg_s("path"), sg_s("nope"), sg_s("ticket"), sg_s("bogus")), false);
+    // The oracle call log is global; merge stp calls (all logged
+    // before S20.37) into st so S20.38 prints one chronology.
+    let mi: i64 = 0;
+    while mi < len(stp.ml_calls) {
+        st.ml_calls.push(stp.ml_calls[mi]);
+        mi = mi + 1;
+    }
+    stp.ml_calls = sg_v_str();
+    h_set_conn(arena, st, sg_s("/home/u"), false, Vec::new(), sg_s(""), sg_s(""), false, h_jobj(Vec::new()), sg_s("open"), sg_s(""), sg_s(""));
+    h_file(sg_s("S20.37"), rt, arena, st, h_q2(sg_s("path"), sg_s("web-1:/x"), sg_s("ticket"), sg_s("bogus")), false);
+    h_c_calls(sg_s("S20.38"), st);
 }
 
 fn main() {
@@ -1740,4 +2409,10 @@ fn main() {
     h_s12();
     h_s13();
     h_s14();
+    h_s15();
+    h_s16();
+    h_s17();
+    h_s18();
+    h_s19();
+    h_s20();
 }

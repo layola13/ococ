@@ -1,4 +1,4 @@
-(* Oracle slice for server_gap Stages A+B: verbatim Stage A/B
+(* Oracle slice for server_gap Stages A+B+C: verbatim Stage A/B
    definitions from lib/server_gap.ml (state skeleton, event
    log, lazy registries, home identity, pair/machine family,
    make_state/configure/attach_db, envelopes/errors,
@@ -803,3 +803,331 @@ let machine_list state =
   else data (Machine_link.list_json (registry_of state))
 
 let invite_ttl_ms = 5 * 60 * 1000
+let machine_add state request =
+  if not state.machines_enabled then machine_disabled ()
+  else
+    match parse_body request with
+    | Error response -> response
+    | Ok payload -> (
+        let name = Option.value (string_field payload "name") ~default:"" in
+        if not (valid_machine_name name) then
+          invalid ~kind:"invalid_name" ~field:"name"
+            (Printf.sprintf
+               "%s is not a machine name. Use lowercase letters, digits \
+                and hyphens, starting with a letter, 2 to 63 characters, \
+                and not \"local\"."
+               (Json.to_string (Json.String name)))
+        else
+          let reach =
+            match Json.find "reach" payload with
+            | Some (Json.Array items) -> items
+            | _ -> []
+          in
+          let replace =
+            match Json.find "replace" payload with
+            | Some (Json.Bool value) -> value
+            | _ -> false
+          in
+          let registry = registry_of state in
+          match
+            Machine_link.invite registry ~name ~reach ~replace
+          with
+          | Error (Machine_link.Already_paired machine) ->
+              error "ConflictError"
+                [ ("resource", Json.String machine) ]
+                (Printf.sprintf
+                   "%s is already paired. Use replace to pair it again."
+                   (Json.to_string (Json.String machine)))
+          | Error (Machine_link.Join_too_long length) ->
+              invalid ~kind:"join_too_long" ~field:"reach"
+                (Printf.sprintf
+                   "Join string is %d characters, exceeding the %d-character \
+                    limit."
+                   length Machine_link.Join.max_length)
+          | Error (Machine_link.Invalid_name _) ->
+              invalid ~kind:"invalid_name" ~field:"name"
+                (Printf.sprintf
+                   "%s is not a machine name. Use lowercase letters, digits \
+                    and hyphens, starting with a letter, 2 to 63 characters, \
+                    and not \"local\"."
+                   (Json.to_string (Json.String name)))
+          | Ok (join, expires) ->
+              data
+                (Json.Object
+                   [
+                     ("name", Json.String name);
+                     ("join", Json.String join);
+                     ("expires", Json.Number (string_of_int expires));
+                     ("reach", Json.Array reach);
+                   ]))
+
+let machine_remove state params =
+  if not state.machines_enabled then machine_disabled ()
+  else
+    let name = Option.value (List.assoc_opt "name" params) ~default:"" in
+    if Machine_link.remove (registry_of state) name then no_content
+    else machine_not_found name
+
+let valid_version version =
+  match String.split_on_char '.' version with
+  | [ a; b; c ] ->
+      List.for_all
+        (fun part ->
+          part <> ""
+          && String.for_all (fun ch -> ch >= '0' && ch <= '9') part
+          && (part = "0" || part.[0] <> '0'))
+        [ a; b; c ]
+  | _ -> false
+
+let machine_update state request params =
+  if not state.machines_enabled then machine_disabled ()
+  else
+    let name = Option.value (List.assoc_opt "name" params) ~default:"" in
+    match parse_body request with
+    | Error response -> response
+    | Ok payload -> (
+        match string_field payload "version" with
+        | Some version when not (valid_version version) ->
+            invalid ~kind:"invalid_version" ~field:"version"
+              (Printf.sprintf "Invalid version: %s" version)
+        | version -> (
+            let registry = registry_of state in
+            if not (Machine_link.known registry name) then
+              machine_not_found name
+            else
+              match Machine_link.connection_of registry name with
+              | None ->
+                  unavailable name
+                    (Printf.sprintf
+                       "%s is offline; its worker updates once it \
+                        reconnects and is asked again."
+                       name)
+              | Some connection -> (
+                  let version =
+                    Option.value version ~default:Machine_link.worker_version
+                  in
+                  let mode = string_field payload "mode" in
+                  match
+                    Machine_link.remote_update connection ~version ~mode
+                  with
+                  | None ->
+                      unavailable name
+                        (Printf.sprintf
+                           "Lost connection to %s; the update may or may \
+                            not have started."
+                           name)
+                  | Some reply -> (
+                      match Json.find "ok" reply with
+                      | Some (Json.Bool true) ->
+                          data
+                            (Json.Object
+                               ([
+                                  ("machine", Json.String name);
+                                  ("version", Json.String version);
+                                  ( "state",
+                                    Json.String
+                                      (Option.value
+                                         (string_field reply "state")
+                                         ~default:"downloading") );
+                                ]
+                               @ (match Json.find "runningProcesses" reply with
+                                  | Some value -> [ ("runningProcesses", value) ]
+                                  | None -> [])
+                               @
+                               match Json.find "activeForwards" reply with
+                               | Some value -> [ ("activeForwards", value) ]
+                               | None -> []))
+                      | _ ->
+                          unavailable name
+                            (Option.value (string_field reply "message")
+                               ~default:
+                                 (Printf.sprintf
+                                    "Lost connection to %s; the update may \
+                                     or may not have started."
+                                    name))))))
+
+(* Machine file paths: <machine>:/… or <machine>:~/… *)
+let parse_machine_path text =
+  match String.index_opt text ':' with
+  | Some i when i > 0 ->
+      let machine = String.sub text 0 i in
+      let rest = String.sub text (i + 1) (String.length text - i - 1) in
+      if
+        (valid_machine_name machine
+        || (String.length machine > 4
+            && String.sub machine 0 4 = "wrk_"))
+        && (String.length rest > 0 && (rest.[0] = '/' || rest.[0] = '~'))
+        && not (String.contains text '\000')
+      then Some (machine, rest)
+      else None
+  | _ -> None
+
+let machine_file_ticket state request =
+  if not state.machines_enabled then machine_disabled ()
+  else
+    let text =
+      Option.value (Http_server.query_param request "path") ~default:""
+    in
+    match parse_machine_path text with
+    | None ->
+        invalid ~field:"path"
+          (Printf.sprintf
+             "Not a machine path: %s. Write <machine>:/… or \
+              <machine>:~/…"
+             (Json.to_string (Json.String text)))
+    | Some _ -> (
+        let encoded =
+          (* URLSearchParams encoding for the path value. *)
+          let buf = Buffer.create (String.length text) in
+          String.iter
+            (fun c ->
+              match c with
+              | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.'
+              | '~' ->
+                  Buffer.add_char buf c
+              | ' ' -> Buffer.add_char buf '+'
+              | c ->
+                  Buffer.add_string buf (Printf.sprintf "%%%02X" (Char.code c)))
+            text;
+          Buffer.contents buf
+        in
+        match
+          Server_auth.issue_file_ticket state.auth ~path:text
+            ~now_ms:(now_ms ())
+        with
+        | None ->
+            data
+              (Json.Object
+                 [
+                   ( "url",
+                     Json.String
+                       ("/api/experimental/machine/file/read?path="
+                       ^ encoded) );
+                 ])
+        | Some (ticket, expires) ->
+            data
+              (Json.Object
+                 [
+                   ( "url",
+                     Json.String
+                       ("/api/experimental/machine/file/read?path="
+                       ^ encoded ^ "&ticket=" ^ ticket) );
+                   ("expires", Json.Number (string_of_int expires));
+                 ]))
+
+let resolve_machine_path connection rest =
+  if rest = "~" then connection.Machine_link.hello.home
+  else if String.length rest >= 2 && String.sub rest 0 2 = "~/" then
+    connection.Machine_link.hello.home
+    ^ String.sub rest 1 (String.length rest - 1)
+  else rest
+
+let machine_file_error machine text kind (fs_error : Machine_link.fs_error) =
+  match fs_error.kind with
+  | "not_found" | "wrong_kind" ->
+      error "FileNotFoundError"
+        [ ("path", Json.String text) ]
+        (Printf.sprintf "%s not found: %s" kind text)
+  | _ ->
+      let message =
+        Printf.sprintf "%s could not serve %s: %s" machine text fs_error.message
+      in
+      let lowered = String.lowercase_ascii fs_error.message in
+      let contains needle =
+        let rec go i =
+          i + String.length needle <= String.length lowered
+          && (String.sub lowered i (String.length needle) = needle
+              || go (i + 1))
+        in
+        go 0
+      in
+      if
+        contains "eacces" || contains "eperm"
+        || contains "permission denied" || contains "access is denied"
+      then forbidden message
+      else
+        error "ConflictError" [ ("resource", Json.String text) ] message
+
+let machine_file state request ~list =
+  if not state.machines_enabled then machine_disabled ()
+  else
+    let text =
+      Option.value (Http_server.query_param request "path") ~default:""
+    in
+    (* file.read ticket check precedes locating the machine. *)
+    let ticket = Http_server.query_param request "ticket" in
+    if
+      (not list) && Server_auth.required state.auth
+      && ticket <> None
+      && not
+           (Server_auth.verify_file_ticket (Option.get ticket) ~path:text
+              state.auth ~now_ms:(now_ms ()))
+    then unauthorized "File ticket is invalid, expired or for another path"
+    else
+      match parse_machine_path text with
+      | None ->
+          invalid ~field:"path"
+            (Printf.sprintf
+               "Not a machine path: %s. Write <machine>:/… or \
+                <machine>:~/…"
+               (Json.to_string (Json.String text)))
+      | Some (machine, rest) -> (
+          let registry = registry_of state in
+          if not (Machine_link.known registry machine) then
+            machine_not_found machine
+          else
+            match Machine_link.connection_of registry machine with
+            | None ->
+                unavailable machine
+                  (Printf.sprintf "machine %s is offline" machine)
+            | Some connection ->
+                let absolute = resolve_machine_path connection rest in
+                if list then
+                  match Machine_link.remote_list connection absolute with
+                  | Error fs_error ->
+                      machine_file_error machine text "Directory" fs_error
+                  | Ok items ->
+                      let entries =
+                        items
+                        |> List.filter_map (fun (name, kind) ->
+                               if kind = "file" || kind = "directory" then
+                                 Some
+                                   ( kind,
+                                     machine ^ ":"
+                                     ^ (if absolute = "/" then "/" ^ name
+                                        else absolute ^ "/" ^ name) )
+                               else None)
+                        |> List.sort (fun (kind_a, path_a) (kind_b, path_b) ->
+                               if kind_a = kind_b then
+                                 String.compare path_a path_b
+                               else if kind_a = "directory" then -1
+                               else 1)
+                        |> List.map (fun (kind, path) ->
+                               Json.Object
+                                 [
+                                   ("path", Json.String path);
+                                   ("type", Json.String kind);
+                                 ])
+                      in
+                      data (Json.Array entries)
+                else
+                  match Machine_link.remote_read connection absolute with
+                  | Error fs_error ->
+                      machine_file_error machine text "File" fs_error
+                  | Ok (_info, bytes) ->
+                      let name = Filename.basename absolute in
+                      {
+                        Http_server.status = 200;
+                        headers =
+                          [
+                            ("content-type", "application/octet-stream");
+                            ( "content-disposition",
+                              Printf.sprintf "attachment; filename=%s"
+                                (Json.to_string (Json.String name)) );
+                          ];
+                        body = bytes;
+                      })
+
+(* --- generic collections (artifact/automation/blob/secret/push/
+   credential/project/worktree/shell/pty/form/permission saved) --- *)
+

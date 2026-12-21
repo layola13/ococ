@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# server_gap Stages A+B object-mode differential. The oracle compiles
-# the verbatim Stage A+B slice of lib/server_gap.ml (oracle_src:
+# server_gap Stages A+B+C object-mode differential. The oracle compiles
+# the verbatim Stage A+B+C slice of lib/server_gap.ml (oracle_src:
 # json/protocol verbatim, http_server request/response/header/
 # query_param/percent_decode/trim/json_response verbatim, server9
 # guard/follow verbatim, permission wildcard verbatim, faces for
@@ -69,15 +69,15 @@ rkey=$(sha256sum "$WORK/runtime.sa" | cut -c1-16)
 if [ ! -f "$EVIDENCE/runtime_${rkey}.o" ]; then
   step "build runtime $rkey"
   timeout 300 "$SA" build-asm "$WORK/runtime.sa" --runtime -o "$WORK/runtime.s" 2> "$EVIDENCE/runtime_${rkey}.err" \
-    && sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2000000000/' "$WORK/runtime.s" \
+    && sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2100000000/' "$WORK/runtime.s" \
     && as -o "$EVIDENCE/runtime_${rkey}.o" "$WORK/runtime.s" \
     || { echo "RUNTIME BUILD FAILED"; tail -5 "$EVIDENCE/runtime_${rkey}.err"; exit 1; }
 fi
 step "build-asm --object"
 timeout 300 "$SA" build-asm "$WORK/unit.sa" --object -o "$WORK/unit.s" 2> "$EVIDENCE/server_gap_build.err" \
   || { echo "BUILD FAILED"; tail -8 "$EVIDENCE/server_gap_build.err"; exit 1; }
-sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2000000000/' "$WORK/unit.s"
-sed -i 's/cmp rdx, 268435456/cmp rdx, 2000000000/g' "$WORK/unit.s"
+sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2100000000/' "$WORK/unit.s"
+sed -i 's/cmp rdx, 268435456/cmp rdx, 2100000000/g' "$WORK/unit.s"
 as -o "$WORK/unit.o" "$WORK/unit.s" && ld -o "$WORK/unit.bin" "$WORK/unit.o" "$EVIDENCE/runtime_${rkey}.o" \
   || { echo "LINK FAILED"; exit 1; }
 step "native run"
@@ -86,9 +86,9 @@ step "native run"
 step "sla lines: $(wc -l < "$EVIDENCE/server_gap_sla.txt")"
 
 if diff -u "$EVIDENCE/server_gap_ocaml.txt" "$EVIDENCE/server_gap_sla.txt" > "$EVIDENCE/server_gap_diff.txt"; then
-  echo "PASS server_gap Stages A+B object-mode differential: $(wc -l < "$EVIDENCE/server_gap_ocaml.txt") lines, 0 diff" | tee "$EVIDENCE/server_gap_verdict.txt"
+  echo "PASS server_gap Stages A+B+C object-mode differential: $(wc -l < "$EVIDENCE/server_gap_ocaml.txt") lines, 0 diff" | tee "$EVIDENCE/server_gap_verdict.txt"
 else
-  echo "FAIL server_gap Stages A+B object-mode differential" | tee "$EVIDENCE/server_gap_verdict.txt"
+  echo "FAIL server_gap Stages A+B+C object-mode differential" | tee "$EVIDENCE/server_gap_verdict.txt"
   head -80 "$EVIDENCE/server_gap_diff.txt"
   exit 1
 fi
@@ -96,8 +96,8 @@ fi
 step "whole-program leg"
 whole_note=""
 if timeout 300 "$SA" build-asm "$WORK/unit.sa" -o "$WORK/unit_whole.s" 2> "$EVIDENCE/server_gap_whole_build.err"; then
-  sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2000000000/' "$WORK/unit_whole.s"
-  sed -i 's/cmp rdx, 268435456/cmp rdx, 2000000000/g' "$WORK/unit_whole.s"
+  sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2100000000/' "$WORK/unit_whole.s"
+  sed -i 's/cmp rdx, 268435456/cmp rdx, 2100000000/g' "$WORK/unit_whole.s"
   if as -o "$WORK/unit_whole.o" "$WORK/unit_whole.s" 2>> "$EVIDENCE/server_gap_whole_build.err" \
      && ld -o "$WORK/unit_whole.bin" "$WORK/unit_whole.o" 2>> "$EVIDENCE/server_gap_whole_build.err"; then
     if (ulimit -s unlimited; timeout 600 "$WORK/unit_whole.bin" > "$EVIDENCE/server_gap_whole.txt" 2> "$EVIDENCE/server_gap_whole_run.err"); then

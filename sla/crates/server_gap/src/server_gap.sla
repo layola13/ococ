@@ -257,7 +257,9 @@ fn sg_arena_push(arena: &SgArena, value: JsonT) -> i64 {
 }
 
 // Machine_link registry entry face (name, key presence,
-// connection hello/describe, refusal).
+// connection hello/describe, refusal). Stage C adds the
+// connection home, the stored invitation, and the scripted
+// remote_update/remote_list/remote_read replies.
 struct SgRegEntry {
     name: Str,
     key_present: bool,
@@ -270,6 +272,52 @@ struct SgRegEntry {
     refused_kind: i64,
     refused_worker: i64,
     refused_server: i64,
+    home: Str,
+    inv_present: bool,
+    inv_digest: Str,
+    inv_expires: i64,
+    inv_replace: bool,
+    upd_present: bool,
+    upd_idx: i64,
+    list_err: bool,
+    list_items: Vec<SgPair>,
+    list_err_kind: Str,
+    list_err_msg: Str,
+    list_err_actual: Option<Str>,
+    read_err: bool,
+    read_info_idx: i64,
+    read_bytes: Str,
+    read_err_kind: Str,
+    read_err_msg: Str,
+    read_err_actual: Option<Str>,
+}
+
+struct SgFsErr {
+    kind: Str,
+    message: Str,
+    actual: Option<Str>,
+}
+
+enum SgInvite {
+    InvOk(Str, i64),
+    InvInvalid,
+    InvPaired,
+    InvTooLong(i64),
+}
+
+enum SgListRes {
+    ListOk(Vec<SgPair>),
+    ListErr(SgFsErr),
+}
+
+enum SgReadRes {
+    ReadOk(JsonT, Str),
+    ReadErr(SgFsErr),
+}
+
+struct SgMachinePath {
+    machine: Str,
+    rest: Str,
 }
 
 struct SgIdentity {
@@ -379,6 +427,7 @@ struct SgState {
     registry_identity_public: Str,
     registry_listen_calls: i64,
     registry_entries: Vec<SgRegEntry>,
+    ml_calls: Vec<Str>,
     handshakes: i64,
     events: Vec<SgEvent>,
     pty_present: bool,
@@ -463,6 +512,8 @@ struct SgRt {
     home_key_create_fail: bool,
     identity_derive_ok: bool,
     mkdir_record: Vec<Str>,
+    ml_secret: Str,
+    ml_secret_pos: i64,
     default_state: SgState,
 }
 
@@ -622,6 +673,7 @@ fn sg_state_blank_a() -> SgState {
         registry_identity_public: sg_s(""),
         registry_listen_calls: 0,
         registry_entries: sg_v_regentry(),
+        ml_calls: sg_v_str(),
         handshakes: 0,
         events: sg_v_event(),
         pty_present: false,
@@ -722,6 +774,8 @@ fn sg_rt_blank(cwd: Str, now_bits: u64, pid: i64, urandom: Str) -> SgRt {
         home_key_create_fail: false,
         identity_derive_ok: true,
         mkdir_record: Vec::new(),
+        ml_secret: sg_s(""),
+        ml_secret_pos: 0,
         default_state: sg_state_blank(),
     };
 }
@@ -1865,3 +1919,788 @@ fn sg_machine_list(rt: &SgRt, arena: &SgArena, state: &SgState) -> Result<SgResp
 }
 
 fn sg_invite_ttl_ms() -> i64 { return 5 * 60 * 1000; }
+
+// --- Stage C: Machine_link face (invite/remove/fs RPC) ---
+
+fn sg_ml_random_bytes(rt: &SgRt, count: i64) -> Str {
+    let total: i64 = sg_len(rt.ml_secret);
+    let start: i64 = rt.ml_secret_pos;
+    if start > total { start = total; };
+    let avail: i64 = total - start;
+    let n: i64 = count;
+    if avail < n { n = avail; };
+    if n < 0 { n = 0; };
+    let text: Str = sg_sub(rt.ml_secret, start, n);
+    rt.ml_secret_pos = rt.ml_secret_pos + count;
+    if n == count { return text; };
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < n { out.push(sg_byte(text, i) as u8); i = i + 1; }
+    while i < count { out.push(0); i = i + 1; }
+    return str_from_vec(out);
+}
+
+fn sg_ml_zero32() -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 32 { out.push(0); i = i + 1; }
+    return str_from_vec(out);
+}
+
+fn sg_ml_join_wire_head(home: Str, secret: Str, expires: i64) -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("v"), JsonT::JNumber(sg_s("1"))));
+    fields.push(sg_jfield(sg_s("home"), JsonT::JString(sauth_base64url_encode(home))));
+    fields.push(sg_jfield(sg_s("secret"), JsonT::JString(sauth_base64url_encode(secret))));
+    fields.push(sg_jfield(sg_s("expires"), JsonT::JNumber(sg_i64_str(expires))));
+    return fields;
+}
+
+fn sg_ml_join_encode(home: Str, secret: Str, expires: i64, reach: Vec<JsonT>) -> Str {
+    let fields: Vec<JsonTField> = sg_ml_join_wire_head(home, secret, expires);
+    fields.push(sg_jfield(sg_s("reach"), JsonT::JArray(reach)));
+    let wire: JsonT = JsonT::JObject(fields);
+    return sg_cat(sg_s("ocjoin_"), sauth_base64url_encode(jsonm_to_string(&wire)));
+}
+
+// Serialized-length walk mirroring jsonm_write byte counts
+// (Join.encoded_length is String.length (encode ...) in the
+// lib; computing the length without materializing the wire
+// keeps the arena cost linear in the reach size).
+fn sg_json_esc_len(s: Str) -> i64 {
+    let total: i64 = 2;
+    let i: i64 = 0;
+    while i < sg_len(s) {
+        let c: i64 = sg_byte(s, i);
+        if c == 34 || c == 92 || c == 10 || c == 13 || c == 9 || c == 8 || c == 12 {
+            total = total + 2;
+        } else if c < 32 {
+            total = total + 6;
+        } else {
+            total = total + 1;
+        };
+        i = i + 1;
+    }
+    return total;
+}
+
+fn sg_json_len_array(items: &Vec<JsonT>) -> i64 {
+    let total: i64 = 2;
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { total = total + 1; };
+        total = total + sg_json_len(&items[i]);
+        i = i + 1;
+    }
+    return total;
+}
+
+fn sg_json_len_object(fields: &Vec<JsonTField>) -> i64 {
+    let total: i64 = 2;
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { total = total + 1; };
+        total = total + sg_json_esc_len(fields[i].key) + 1 + sg_json_len(&fields[i].value);
+        i = i + 1;
+    }
+    return total;
+}
+
+fn sg_json_len(j: &JsonT) -> i64 {
+    return match j {
+        JsonT::JNull => { 4 },
+        JsonT::JBool(b) => { if b { 4 } else { 5 } },
+        JsonT::JNumber(raw) => { sg_len(raw) },
+        JsonT::JString(s) => { sg_json_esc_len(s) },
+        JsonT::JArray(items) => { sg_json_len_array(&items) },
+        JsonT::JObject(fields) => { sg_json_len_object(&fields) }
+    };
+}
+
+fn sg_b64url_len(m: i64) -> i64 {
+    let rem: i64 = m - (m / 3) * 3;
+    let total: i64 = (m / 3) * 4;
+    if rem != 0 { total = total + rem + 1; };
+    return total;
+}
+
+fn sg_ml_join_encoded_length(reach: Vec<JsonT>, expires: i64) -> i64 {
+    let fields: Vec<JsonTField> = sg_ml_join_wire_head(sg_ml_zero32(), sg_ml_zero32(), expires);
+    fields.push(sg_jfield(sg_s("reach"), JsonT::JArray(reach)));
+    let wire: JsonT = JsonT::JObject(fields);
+    return 7 + sg_b64url_len(sg_json_len(&wire));
+}
+
+fn sg_ml_entry_blank(name: Str) -> SgRegEntry {
+    return SgRegEntry {
+        name: name, key_present: false, conn_present: false,
+        conn_alive: false, os: sg_s(""), arch: sg_s(""), version: None,
+        describe_idx: -1, refused_kind: 0, refused_worker: 0,
+        refused_server: 0, home: sg_s(""), inv_present: false,
+        inv_digest: sg_s(""), inv_expires: 0, inv_replace: false,
+        upd_present: false, upd_idx: -1, list_err: false,
+        list_items: Vec::new(), list_err_kind: sg_s(""),
+        list_err_msg: sg_s(""), list_err_actual: None, read_err: false,
+        read_info_idx: -1, read_bytes: sg_s(""), read_err_kind: sg_s(""),
+        read_err_msg: sg_s(""), read_err_actual: None,
+    };
+}
+
+fn sg_ml_find_entry(state: &SgState, name: Str) -> i64 {
+    let i: i64 = 0;
+    let found: i64 = -1;
+    while i < len(state.registry_entries) && found < 0 {
+        if sg_eq(state.registry_entries[i].name, name) { found = i; };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn sg_ml_invite(rt: &SgRt, state: &SgState, name: Str, reach: Vec<JsonT>, replace: bool) -> SgInvite {
+    if !sg_valid_machine_name(name) { return SgInvite::InvInvalid; };
+    let expires: i64 = sg_now_ms(rt) + 5 * 60 * 1000;
+    let length: i64 = sg_ml_join_encoded_length(json_t_clone_items(&reach), expires);
+    if length > 4096 { return SgInvite::InvTooLong(length); };
+    let idx: i64 = sg_ml_find_entry(state, name);
+    if idx < 0 {
+        state.registry_entries.push(sg_ml_entry_blank(name));
+        idx = len(state.registry_entries) as i64 - 1;
+    };
+    if state.registry_entries[idx].key_present && !replace {
+        return SgInvite::InvPaired;
+    };
+    let secret: Str = sg_ml_random_bytes(rt, 32);
+    state.registry_entries[idx].inv_present = true;
+    state.registry_entries[idx].inv_digest = sauth_base64url_encode(sauth_sha256_raw(secret));
+    state.registry_entries[idx].inv_expires = expires;
+    state.registry_entries[idx].inv_replace = replace;
+    let join: Str = sg_ml_join_encode(state.registry_identity_public, secret, expires, reach);
+    return SgInvite::InvOk(join, expires);
+}
+
+fn sg_ml_remove(state: &SgState, name: Str) -> bool {
+    let idx: i64 = sg_ml_find_entry(state, name);
+    if idx < 0 { return false; };
+    state.registry_entries[idx].conn_alive = false;
+    let kept: Vec<SgRegEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len(state.registry_entries) {
+        if i != idx { kept.push(state.registry_entries[i]); };
+        i = i + 1;
+    }
+    state.registry_entries = kept;
+    return true;
+}
+
+fn sg_ml_known(state: &SgState, name: Str) -> bool {
+    return sg_ml_find_entry(state, name) >= 0;
+}
+
+fn sg_ml_connection_of(state: &SgState, name: Str) -> i64 {
+    let idx: i64 = sg_ml_find_entry(state, name);
+    if idx < 0 { return -1; };
+    if state.registry_entries[idx].conn_present && state.registry_entries[idx].conn_alive {
+        return idx;
+    };
+    return -1;
+}
+
+fn sg_ml_remote_update(arena: &SgArena, state: &SgState, idx: i64, version: Str, mode: Option<Str>) -> Option<JsonT> {
+    let mode_text: Str = match mode {
+        Some(m) => { m },
+        None => { sg_s("-") }
+    };
+    state.ml_calls.push(sg_cat4(sg_s("update "), version, sg_s(" "), mode_text));
+    if state.registry_entries[idx].upd_present {
+        return Some(arena.data[state.registry_entries[idx].upd_idx]);
+    };
+    return None;
+}
+
+fn sg_ml_remote_list(state: &SgState, idx: i64, path: Str) -> SgListRes {
+    state.ml_calls.push(sg_cat(sg_s("list "), path));
+    let entry: SgRegEntry = state.registry_entries[idx];
+    if entry.list_err {
+        return SgListRes::ListErr(SgFsErr {
+            kind: entry.list_err_kind, message: entry.list_err_msg,
+            actual: entry.list_err_actual,
+        });
+    };
+    let items: Vec<SgPair> = Vec::new();
+    let i: i64 = 0;
+    while i < len(entry.list_items) {
+        items.push(entry.list_items[i]);
+        i = i + 1;
+    }
+    return SgListRes::ListOk(items);
+}
+
+fn sg_ml_remote_read(arena: &SgArena, state: &SgState, idx: i64, path: Str) -> SgReadRes {
+    state.ml_calls.push(sg_cat(sg_s("read "), path));
+    let entry: SgRegEntry = state.registry_entries[idx];
+    if entry.read_err {
+        return SgReadRes::ReadErr(SgFsErr {
+            kind: entry.read_err_kind, message: entry.read_err_msg,
+            actual: entry.read_err_actual,
+        });
+    };
+    let info: JsonT = JsonT::JObject(Vec::new());
+    if entry.read_info_idx >= 0 {
+        info = arena.data[entry.read_info_idx];
+    };
+    return SgReadRes::ReadOk(info, entry.read_bytes);
+}
+
+fn sg_ml_worker_version() -> Str { return sg_s("0.2.0"); }
+
+// --- Stage C: string helpers ---
+
+fn sg_index_of_byte(s: Str, b: i64) -> i64 {
+    let i: i64 = 0;
+    let found: i64 = -1;
+    while i < sg_len(s) && found < 0 {
+        if sg_byte(s, i) == b { found = i; };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn sg_split_byte(s: Str, b: i64) -> Vec<Str> {
+    let parts: Vec<Str> = Vec::new();
+    let start: i64 = 0;
+    let i: i64 = 0;
+    while i < sg_len(s) {
+        if sg_byte(s, i) == b {
+            parts.push(sg_sub(s, start, i - start));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    parts.push(sg_sub(s, start, sg_len(s) - start));
+    return parts;
+}
+
+fn sg_all_digits(s: Str) -> bool {
+    let i: i64 = 0;
+    let ok: bool = true;
+    while i < sg_len(s) && ok {
+        let c: i64 = sg_byte(s, i);
+        if c < 48 || c > 57 { ok = false; };
+        i = i + 1;
+    }
+    return ok;
+}
+
+fn sg_filename_basename(s: Str) -> Str {
+    let n: i64 = sg_len(s);
+    if n == 0 { return sg_s("."); };
+    let end: i64 = n;
+    while end > 0 && sg_byte(s, end - 1) == 47 { end = end - 1; }
+    if end == 0 { return sg_s("/"); };
+    let start: i64 = end;
+    while start > 0 && sg_byte(s, start - 1) != 47 { start = start - 1; }
+    return sg_sub(s, start, end - start);
+}
+
+fn sg_hex2_upper(b: i64) -> Str {
+    let digits: Str = sg_s("0123456789ABCDEF");
+    let out: Vec<u8> = Vec::new();
+    out.push(sg_byte(digits, b >> 4) as u8);
+    out.push(sg_byte(digits, b & 15) as u8);
+    return str_from_vec(out);
+}
+
+fn sg_url_unreserved(b: i64) -> bool {
+    if b >= 65 && b <= 90 { return true; };
+    if b >= 97 && b <= 122 { return true; };
+    if b >= 48 && b <= 57 { return true; };
+    if b == 45 || b == 95 || b == 46 || b == 126 { return true; };
+    return false;
+}
+
+fn sg_url_encode(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < sg_len(s) {
+        let b: i64 = sg_byte(s, i);
+        if sg_url_unreserved(b) {
+            out.push(b as u8);
+        } else if b == 32 {
+            out.push(43);
+        } else {
+            out.push(37);
+            let h: Str = sg_hex2_upper(b);
+            out.push(sg_byte(h, 0) as u8);
+            out.push(sg_byte(h, 1) as u8);
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn sg_json_str_text(s: Str) -> Str {
+    let v: JsonT = JsonT::JString(s);
+    return jsonm_to_string(&v);
+}
+
+fn sg_ellipsis() -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(226); out.push(128); out.push(166);
+    return str_from_vec(out);
+}
+
+fn sg_nul_str() -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(0);
+    return str_from_vec(out);
+}
+
+// --- Stage C: machine add/remove ---
+
+fn sg_machine_name_invalid(name: Str) -> SgResponse {
+    let message: Str = sg_cat(
+        sg_json_str_text(name),
+        sg_s(" is not a machine name. Use lowercase letters, digits and hyphens, starting with a letter, 2 to 63 characters, and not \"local\"."));
+    return sg_invalid(Some(sg_s("name")), Some(sg_s("invalid_name")), message);
+}
+
+fn sg_machine_add_reach(payload: &JsonT) -> Vec<JsonT> {
+    let found: Option<JsonT> = json_find(sg_s("reach"), payload);
+    return match found {
+        Some(value) => {
+            match value {
+                JsonT::JArray(items) => { items },
+                _ => { Vec::new() }
+            }
+        },
+        None => { Vec::new() }
+    };
+}
+
+fn sg_machine_add_replace(payload: &JsonT) -> bool {
+    let found: Option<JsonT> = json_find(sg_s("replace"), payload);
+    return match found {
+        Some(value) => {
+            match value {
+                JsonT::JBool(flag) => { flag },
+                _ => { false }
+            }
+        },
+        None => { false }
+    };
+}
+
+fn sg_machine_add_paired(name: Str) -> SgResponse {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("resource"), JsonT::JString(name)));
+    let message: Str = sg_cat(
+        sg_json_str_text(name),
+        sg_s(" is already paired. Use replace to pair it again."));
+    return sg_error(sg_s("ConflictError"), fields, message);
+}
+
+fn sg_machine_add_ok_head(name: Str, join: Str, expires: i64) -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("name"), JsonT::JString(name)));
+    fields.push(sg_jfield(sg_s("join"), JsonT::JString(join)));
+    fields.push(sg_jfield(sg_s("expires"), JsonT::JNumber(sg_i64_str(expires))));
+    return fields;
+}
+
+fn sg_machine_add_ok(name: Str, join: Str, expires: i64, reach: Vec<JsonT>) -> SgResponse {
+    let fields: Vec<JsonTField> = sg_machine_add_ok_head(name, join, expires);
+    fields.push(sg_jfield(sg_s("reach"), JsonT::JArray(reach)));
+    let none_i: Option<i64> = None;
+    return sg_data(none_i, JsonT::JObject(fields));
+}
+
+fn sg_machine_add_invite_result(name: Str, reach: Vec<JsonT>, result: SgInvite) -> SgResponse {
+    return match result {
+        SgInvite::InvPaired => { sg_machine_add_paired(name) },
+        SgInvite::InvTooLong(length) => {
+            let message: Str = sg_cat4(
+                sg_s("Join string is "), sg_i64_str(length),
+                sg_s(" characters, exceeding the "), sg_s("4096-character limit."));
+            sg_invalid(Some(sg_s("reach")), Some(sg_s("join_too_long")), message)
+        },
+        SgInvite::InvInvalid => { sg_machine_name_invalid(name) },
+        SgInvite::InvOk(join, expires) => { sg_machine_add_ok(name, join, expires, reach) }
+    };
+}
+
+fn sg_machine_add(rt: &SgRt, state: &SgState, request: &SgRequest) -> Result<SgResponse, SgErr> {
+    if !state.machines_enabled { return Ok(sg_machine_disabled()); };
+    let payload: JsonT = match sg_parse_body(request) {
+        Ok(p) => { p },
+        Err(r) => { return Ok(r); }
+    };
+    let name: Str = match sg_string_field(&payload, sg_s("name")) {
+        Some(n) => { n },
+        None => { sg_s("") }
+    };
+    if !sg_valid_machine_name(name) {
+        return Ok(sg_machine_name_invalid(name));
+    };
+    let reach: Vec<JsonT> = sg_machine_add_reach(&payload);
+    let replace: bool = sg_machine_add_replace(&payload);
+    match sg_registry_of(rt, state) {
+        Ok(_) => { },
+        Err(e) => { return Err(e); }
+    };
+    let result: SgInvite = sg_ml_invite(rt, state, name, json_t_clone_items(&reach), replace);
+    return Ok(sg_machine_add_invite_result(name, reach, result));
+}
+
+fn sg_machine_remove(rt: &SgRt, state: &SgState, params: &Vec<SgPair>) -> Result<SgResponse, SgErr> {
+    if !state.machines_enabled { return Ok(sg_machine_disabled()); };
+    let name: Str = match sg_assoc(params, sg_s("name")) {
+        Some(n) => { n },
+        None => { sg_s("") }
+    };
+    match sg_registry_of(rt, state) {
+        Ok(_) => { },
+        Err(e) => { return Err(e); }
+    };
+    if sg_ml_remove(state, name) {
+        return Ok(sg_no_content());
+    };
+    return Ok(sg_machine_not_found(name));
+}
+
+// --- Stage C: machine update ---
+
+fn sg_valid_version_part(part: Str) -> bool {
+    if sg_len(part) == 0 { return false; };
+    if !sg_all_digits(part) { return false; };
+    if sg_eq(part, sg_s("0")) { return true; };
+    return sg_byte(part, 0) != 48;
+}
+
+fn sg_valid_version(version: Str) -> bool {
+    let parts: Vec<Str> = sg_split_byte(version, 46);
+    if len(parts) != 3 { return false; };
+    let i: i64 = 0;
+    let ok: bool = true;
+    while i < 3 && ok {
+        if !sg_valid_version_part(parts[i]) { ok = false; };
+        i = i + 1;
+    }
+    return ok;
+}
+
+fn sg_update_lost_message(name: Str) -> Str {
+    return sg_cat3(
+        sg_s("Lost connection to "), name,
+        sg_s("; the update may or may not have started."));
+}
+
+fn sg_machine_update_ok_base(name: Str, version: Str, state_text: Str) -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("machine"), JsonT::JString(name)));
+    fields.push(sg_jfield(sg_s("version"), JsonT::JString(version)));
+    fields.push(sg_jfield(sg_s("state"), JsonT::JString(state_text)));
+    return fields;
+}
+
+fn sg_machine_update_ok_extra(fields: &Vec<JsonTField>, reply: &JsonT, key: Str) {
+    match json_find(key, reply) {
+        Some(v) => { fields.push(sg_jfield(key, v)); },
+        None => { }
+    };
+}
+
+fn sg_machine_update_ok(name: Str, version: Str, reply: &JsonT) -> SgResponse {
+    let state_text: Str = match sg_string_field(reply, sg_s("state")) {
+        Some(s) => { s },
+        None => { sg_s("downloading") }
+    };
+    let fields: Vec<JsonTField> = sg_machine_update_ok_base(name, version, state_text);
+    sg_machine_update_ok_extra(&fields, reply, sg_s("runningProcesses"));
+    sg_machine_update_ok_extra(&fields, reply, sg_s("activeForwards"));
+    let none_i: Option<i64> = None;
+    return sg_data(none_i, JsonT::JObject(fields));
+}
+
+fn sg_machine_update_reply(name: Str, version: Str, reply: JsonT) -> SgResponse {
+    let ok: bool = false;
+    match json_find(sg_s("ok"), &reply) {
+        Some(value) => {
+            match value {
+                JsonT::JBool(flag) => { if flag { ok = true; }; },
+                _ => { }
+            }
+        },
+        None => { }
+    };
+    if ok { return sg_machine_update_ok(name, version, &reply); };
+    let message: Str = match sg_string_field(&reply, sg_s("message")) {
+        Some(m) => { m },
+        None => { sg_update_lost_message(name) }
+    };
+    return sg_unavailable(name, message);
+}
+
+fn sg_machine_update(rt: &SgRt, arena: &SgArena, state: &SgState, request: &SgRequest, params: &Vec<SgPair>) -> Result<SgResponse, SgErr> {
+    if !state.machines_enabled { return Ok(sg_machine_disabled()); };
+    let name: Str = match sg_assoc(params, sg_s("name")) {
+        Some(n) => { n },
+        None => { sg_s("") }
+    };
+    let payload: JsonT = match sg_parse_body(request) {
+        Ok(p) => { p },
+        Err(r) => { return Ok(r); }
+    };
+    let version_opt: Option<Str> = sg_string_field(&payload, sg_s("version"));
+    match version_opt {
+        Some(v) => {
+            if !sg_valid_version(v) {
+                return Ok(sg_invalid(
+                    Some(sg_s("version")), Some(sg_s("invalid_version")),
+                    sg_cat(sg_s("Invalid version: "), v)));
+            };
+        },
+        None => { }
+    };
+    match sg_registry_of(rt, state) {
+        Ok(_) => { },
+        Err(e) => { return Err(e); }
+    };
+    if !sg_ml_known(state, name) {
+        return Ok(sg_machine_not_found(name));
+    };
+    let idx: i64 = sg_ml_connection_of(state, name);
+    if idx < 0 {
+        return Ok(sg_unavailable(name, sg_cat3(
+            name, sg_s(" is offline; its worker updates once it reconnects and is asked again."), sg_s(""))));
+    };
+    let version: Str = match version_opt {
+        Some(v) => { v },
+        None => { sg_ml_worker_version() }
+    };
+    let mode: Option<Str> = sg_string_field(&payload, sg_s("mode"));
+    return match sg_ml_remote_update(arena, state, idx, version, mode) {
+        Some(reply) => { Ok(sg_machine_update_reply(name, version, reply)) },
+        None => { Ok(sg_unavailable(name, sg_update_lost_message(name))) }
+    };
+}
+
+// --- Stage C: machine file paths ---
+
+fn sg_parse_machine_path(text: Str) -> Option<SgMachinePath> {
+    let i: i64 = sg_index_of_byte(text, 58);
+    if i <= 0 { return None; };
+    let machine: Str = sg_sub(text, 0, i);
+    let rest: Str = sg_sub(text, i + 1, sg_len(text) - i - 1);
+    let name_ok: bool = sg_valid_machine_name(machine);
+    if !name_ok && sg_len(machine) > 4 && sg_eq(sg_sub(machine, 0, 4), sg_s("wrk_")) {
+        name_ok = true;
+    };
+    let rest_ok: bool = false;
+    if sg_len(rest) > 0 {
+        let first: i64 = sg_byte(rest, 0);
+        if first == 47 || first == 126 { rest_ok = true; };
+    };
+    if name_ok && rest_ok && !sg_contains(text, sg_nul_str()) {
+        return Some(SgMachinePath { machine: machine, rest: rest });
+    };
+    return None;
+}
+
+fn sg_not_machine_path(text: Str) -> SgResponse {
+    let e: Str = sg_ellipsis();
+    let message: Str = sg_cat4(
+        sg_s("Not a machine path: "), sg_json_str_text(text),
+        sg_cat(sg_s(". Write <machine>:/"), e),
+        sg_cat(sg_s(" or <machine>:~/"), e));
+    return sg_invalid(Some(sg_s("path")), None, message);
+}
+
+fn sg_auth_config(state: &SgState) -> AuthConfig {
+    return AuthConfig { password: state.auth_password, username: state.auth_username };
+}
+
+fn sg_machine_file_ticket(rt: &SgRt, state: &SgState, request: &SgRequest) -> SgResponse {
+    if !state.machines_enabled { return sg_machine_disabled(); };
+    let text: Str = match sg_query_param(request, sg_s("path")) {
+        Some(p) => { p },
+        None => { sg_s("") }
+    };
+    match sg_parse_machine_path(text) {
+        None => { return sg_not_machine_path(text); },
+        Some(_) => { }
+    };
+    let encoded: Str = sg_url_encode(text);
+    let base: Str = sg_cat(sg_s("/api/experimental/machine/file/read?path="), encoded);
+    let none_i: Option<i64> = None;
+    return match sauth_issue_file_ticket(sg_auth_config(state), text, sg_now_ms(rt)) {
+        None => {
+            let fields: Vec<JsonTField> = Vec::new();
+            fields.push(sg_jfield(sg_s("url"), JsonT::JString(base)));
+            sg_data(none_i, JsonT::JObject(fields))
+        },
+        Some(ft) => {
+            let fields: Vec<JsonTField> = Vec::new();
+            fields.push(sg_jfield(sg_s("url"), JsonT::JString(sg_cat3(base, sg_s("&ticket="), ft.token))));
+            fields.push(sg_jfield(sg_s("expires"), JsonT::JNumber(sg_i64_str(ft.expires_ms))));
+            sg_data(none_i, JsonT::JObject(fields))
+        }
+    };
+}
+
+fn sg_resolve_machine_path(home: Str, rest: Str) -> Str {
+    if sg_eq(rest, sg_s("~")) { return home; };
+    if sg_len(rest) >= 2 && sg_eq(sg_sub(rest, 0, 2), sg_s("~/")) {
+        return sg_cat(home, sg_sub(rest, 1, sg_len(rest) - 1));
+    };
+    return rest;
+}
+
+fn sg_machine_file_error(machine: Str, text: Str, kind: Str, fs: SgFsErr) -> SgResponse {
+    if sg_eq(fs.kind, sg_s("not_found")) || sg_eq(fs.kind, sg_s("wrong_kind")) {
+        let fields: Vec<JsonTField> = Vec::new();
+        fields.push(sg_jfield(sg_s("path"), JsonT::JString(text)));
+        return sg_error(sg_s("FileNotFoundError"), fields,
+            sg_cat3(kind, sg_s(" not found: "), text));
+    };
+    let message: Str = sg_cat(
+        sg_cat3(machine, sg_s(" could not serve "), text),
+        sg_cat(sg_s(": "), fs.message));
+    let lowered: Str = sg_lowercase(fs.message);
+    if sg_contains(lowered, sg_s("eacces")) || sg_contains(lowered, sg_s("eperm"))
+        || sg_contains(lowered, sg_s("permission denied"))
+        || sg_contains(lowered, sg_s("access is denied")) {
+        return sg_forbidden(message);
+    };
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("resource"), JsonT::JString(text)));
+    return sg_error(sg_s("ConflictError"), fields, message);
+}
+
+fn sg_file_kind_rank(kind: Str) -> i64 {
+    if sg_eq(kind, sg_s("directory")) { return 0; };
+    return 1;
+}
+
+fn sg_file_entry_cmp(a: &SgPair, b: &SgPair) -> i64 {
+    let ra: i64 = sg_file_kind_rank(a.k);
+    let rb: i64 = sg_file_kind_rank(b.k);
+    if ra != rb {
+        if ra < rb { return -1; };
+        return 1;
+    };
+    return sg_str_compare(a.v, b.v);
+}
+
+fn sg_sort_file_entries(items: Vec<SgPair>) -> Vec<SgPair> {
+    let out: Vec<SgPair> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        let item: SgPair = items[i];
+        let pos: i64 = len(out) as i64;
+        let j: i64 = 0;
+        let placed: bool = false;
+        while j < len(out) && !placed {
+            if sg_file_entry_cmp(&item, &out[j]) < 0 {
+                pos = j;
+                placed = true;
+            };
+            j = j + 1;
+        }
+        let next: Vec<SgPair> = Vec::new();
+        let k: i64 = 0;
+        while k < pos { next.push(out[k]); k = k + 1; }
+        next.push(item);
+        while k < len(out) { next.push(out[k]); k = k + 1; }
+        out = next;
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sg_machine_file_list(state: &SgState, idx: i64, machine: Str, text: Str, absolute: Str) -> SgResponse {
+    return match sg_ml_remote_list(state, idx, absolute) {
+        SgListRes::ListErr(e) => { sg_machine_file_error(machine, text, sg_s("Directory"), e) },
+        SgListRes::ListOk(items) => {
+            let pairs: Vec<SgPair> = Vec::new();
+            let i: i64 = 0;
+            while i < len(items) {
+                let kind: Str = items[i].v;
+                if sg_eq(kind, sg_s("file")) || sg_eq(kind, sg_s("directory")) {
+                    let joined: Str = sg_s("");
+                    if sg_eq(absolute, sg_s("/")) {
+                        joined = sg_cat(sg_s("/"), items[i].k);
+                    } else {
+                        joined = sg_cat3(absolute, sg_s("/"), items[i].k);
+                    };
+                    pairs.push(SgPair { k: kind, v: sg_cat3(machine, sg_s(":"), joined) });
+                };
+                i = i + 1;
+            }
+            let sorted: Vec<SgPair> = sg_sort_file_entries(pairs);
+            let entries: Vec<JsonT> = Vec::new();
+            let j: i64 = 0;
+            while j < len(sorted) {
+                let fields: Vec<JsonTField> = Vec::new();
+                fields.push(sg_jfield(sg_s("path"), JsonT::JString(sorted[j].v)));
+                fields.push(sg_jfield(sg_s("type"), JsonT::JString(sorted[j].k)));
+                entries.push(JsonT::JObject(fields));
+                j = j + 1;
+            }
+            let none_i: Option<i64> = None;
+            sg_data(none_i, JsonT::JArray(entries))
+        }
+    };
+}
+
+fn sg_machine_file_read(arena: &SgArena, state: &SgState, idx: i64, machine: Str, text: Str, absolute: Str) -> SgResponse {
+    return match sg_ml_remote_read(arena, state, idx, absolute) {
+        SgReadRes::ReadErr(e) => { sg_machine_file_error(machine, text, sg_s("File"), e) },
+        SgReadRes::ReadOk(info, bytes) => {
+            let name: Str = sg_filename_basename(absolute);
+            let headers: Vec<SgPair> = Vec::new();
+            headers.push(sg_pair(sg_s("content-type"), sg_s("application/octet-stream")));
+            headers.push(sg_pair(sg_s("content-disposition"),
+                sg_cat(sg_s("attachment; filename="), sg_json_str_text(name))));
+            SgResponse { status: 200, headers: headers, body: bytes }
+        }
+    };
+}
+
+fn sg_machine_file(rt: &SgRt, arena: &SgArena, state: &SgState, request: &SgRequest, list: bool) -> Result<SgResponse, SgErr> {
+    if !state.machines_enabled { return Ok(sg_machine_disabled()); };
+    let text: Str = match sg_query_param(request, sg_s("path")) {
+        Some(p) => { p },
+        None => { sg_s("") }
+    };
+    let ticket: Option<Str> = sg_query_param(request, sg_s("ticket"));
+    if !list && sauth_required(sg_auth_config(state)) {
+        match ticket {
+            Some(t) => {
+                if !sauth_verify_file_ticket(t, text, sg_auth_config(state), sg_now_ms(rt)) {
+                    return Ok(sg_unauthorized(sg_s("File ticket is invalid, expired or for another path")));
+                };
+            },
+            None => { }
+        };
+    };
+    let mp: SgMachinePath = match sg_parse_machine_path(text) {
+        Some(p) => { p },
+        None => { return Ok(sg_not_machine_path(text)); }
+    };
+    match sg_registry_of(rt, state) {
+        Ok(_) => { },
+        Err(e) => { return Err(e); }
+    };
+    if !sg_ml_known(state, mp.machine) {
+        return Ok(sg_machine_not_found(mp.machine));
+    };
+    let idx: i64 = sg_ml_connection_of(state, mp.machine);
+    if idx < 0 {
+        return Ok(sg_unavailable(mp.machine, sg_cat3(sg_s("machine "), mp.machine, sg_s(" is offline"))));
+    };
+    let absolute: Str = sg_resolve_machine_path(state.registry_entries[idx].home, mp.rest);
+    if list {
+        return Ok(sg_machine_file_list(state, idx, mp.machine, text, absolute));
+    };
+    return Ok(sg_machine_file_read(arena, state, idx, mp.machine, text, absolute));
+}
