@@ -256,6 +256,27 @@ fn sg_arena_push(arena: &SgArena, value: JsonT) -> i64 {
     return len(arena.data) as i64 - 1;
 }
 
+// Default-state arena: SgState lives here (index 0), not inside
+// SgRt, so SgRt copies stay cheap under the fn-size guard.
+struct SgStateArena {
+    state: SgState,
+}
+
+fn sg_state_arena_new() -> SgStateArena {
+    return SgStateArena { state: sg_state_blank() };
+}
+
+fn sg_ds_fill(state: &SgState) {
+    state.auth_username = sg_s("");
+    state.flags_json = sg_s("");
+    state.registry_relay_mode = sg_s("");
+    state.db_path = sg_s("");
+}
+
+fn sg_state_arena_push_ds(sarena: &SgStateArena) {
+    sg_ds_fill(&sarena.state);
+}
+
 // Machine_link registry entry face (name, key presence,
 // connection hello/describe, refusal). Stage C adds the
 // connection home, the stored invitation, and the scripted
@@ -360,7 +381,39 @@ struct SgPairCode {
 
 struct SgCollection {
     name: Str,
-    items_json: Vec<Str>,
+    items: Vec<i64>,
+}
+
+// Stage D scripted DB face rows/queries and virtual-FS entries.
+struct SgDbCol {
+    present: bool,
+    v: Str,
+}
+
+struct SgDbRow {
+    cols: Vec<SgDbCol>,
+}
+
+struct SgDbQuery {
+    cols: Vec<Str>,
+    rest: Str,
+}
+
+struct SgDbRes {
+    kind: i64,
+    msg: Str,
+}
+
+struct SgFsEntry {
+    path: Str,
+    is_dir: bool,
+    contents: Str,
+}
+
+struct SgNf {
+    tag: Str,
+    label: Str,
+    field: Str,
 }
 
 struct SgPushDevice {
@@ -447,7 +500,9 @@ struct SgState {
     shell_scripted: Vec<SgPollEv>,
     tickets: SgTickets,
     migration_status_present: bool,
+    migration_status_json: Str,
     db_token: i64,
+    db_path: Str,
     machine_relays_present: bool,
     machine_relays: Vec<Str>,
     pty_handoff_present: bool,
@@ -514,7 +569,15 @@ struct SgRt {
     mkdir_record: Vec<Str>,
     ml_secret: Str,
     ml_secret_pos: i64,
-    default_state: SgState,
+    db_exec_log: Vec<Str>,
+    db_exec_err_kind: i64,
+    db_exec_err_msg: Str,
+    db_query_log: Vec<SgDbQuery>,
+    db_query_rows: Vec<SgDbRow>,
+    db_query_err_kind: i64,
+    db_query_err_msg: Str,
+    fs: Vec<SgFsEntry>,
+    default_state_idx: i64,
 }
 
 // --- random seams ---
@@ -613,20 +676,24 @@ fn sg_now_ms(rt: &SgRt) -> i64 {
 
 // --- make_state / configure / attach_db ---
 
-fn sg_v_loc() -> Vec<SgLoc> { return Vec::new(); }
-fn sg_v_paircode() -> Vec<SgPairCode> { return Vec::new(); }
-fn sg_v_machine() -> Vec<SgMachine> { return Vec::new(); }
-fn sg_v_collection() -> Vec<SgCollection> { return Vec::new(); }
-fn sg_v_json() -> Vec<JsonT> { return Vec::new(); }
-fn sg_v_event() -> Vec<SgEvent> { return Vec::new(); }
-fn sg_v_str() -> Vec<Str> { return Vec::new(); }
-fn sg_v_pushdevice() -> Vec<SgPushDevice> { return Vec::new(); }
-fn sg_v_pairjson() -> Vec<SgPairJson> { return Vec::new(); }
-fn sg_v_browser() -> Vec<SgBrowserBinding> { return Vec::new(); }
-fn sg_v_pairi() -> Vec<SgPairI> { return Vec::new(); }
-fn sg_v_seen() -> Vec<SgSeen> { return Vec::new(); }
-fn sg_v_regentry() -> Vec<SgRegEntry> { return Vec::new(); }
-fn sg_v_pollev() -> Vec<SgPollEv> { return Vec::new(); }
+fn sg_v_loc() -> Vec<SgLoc> { let v: Vec<SgLoc> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_paircode() -> Vec<SgPairCode> { let v: Vec<SgPairCode> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_machine() -> Vec<SgMachine> { let v: Vec<SgMachine> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_collection() -> Vec<SgCollection> { let v: Vec<SgCollection> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_json() -> Vec<JsonT> { let v: Vec<JsonT> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_event() -> Vec<SgEvent> { let v: Vec<SgEvent> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_str() -> Vec<Str> { let v: Vec<Str> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_pushdevice() -> Vec<SgPushDevice> { let v: Vec<SgPushDevice> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_pairjson() -> Vec<SgPairJson> { let v: Vec<SgPairJson> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_browser() -> Vec<SgBrowserBinding> { let v: Vec<SgBrowserBinding> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_pairi() -> Vec<SgPairI> { let v: Vec<SgPairI> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_seen() -> Vec<SgSeen> { let v: Vec<SgSeen> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_regentry() -> Vec<SgRegEntry> { let v: Vec<SgRegEntry> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_pollev() -> Vec<SgPollEv> { let v: Vec<SgPollEv> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_i64() -> Vec<i64> { return Vec::new(); }
+fn sg_v_dbquery() -> Vec<SgDbQuery> { let v: Vec<SgDbQuery> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_dbrow() -> Vec<SgDbRow> { let v: Vec<SgDbRow> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_fsentry() -> Vec<SgFsEntry> { let v: Vec<SgFsEntry> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
 fn sg_push_settings_default() -> Str { return sg_s("{\"paused\":false}"); }
 fn sg_tickets_default() -> SgTickets {
     return SgTickets { count: 0, ttl_bits: 4633641066610819072, capacity: 10000 };
@@ -651,13 +718,14 @@ fn sg_state_blank() -> SgState {
 }
 
 fn sg_state_blank_a() -> SgState {
+    let e: Str = sg_s("");
     return SgState {
         auth_password: None,
         auth_username: sg_s("opencode"),
         machines_enabled: false,
         pair_denied: None,
-        directory: sg_s(""),
-        project_id: sg_s(""),
+        directory: e,
+        project_id: e,
         opened_locations: sg_v_loc(),
         pair_codes: sg_v_paircode(),
         machines: sg_v_machine(),
@@ -669,8 +737,8 @@ fn sg_state_blank_a() -> SgState {
         registry_db_token: -1,
         registry_relay_mode: sg_s("public"),
         registry_relay_configures: 0,
-        registry_identity_seed: sg_s(""),
-        registry_identity_public: sg_s(""),
+        registry_identity_seed: e,
+        registry_identity_public: e,
         registry_listen_calls: 0,
         registry_entries: sg_v_regentry(),
         ml_calls: sg_v_str(),
@@ -678,26 +746,28 @@ fn sg_state_blank_a() -> SgState {
         events: sg_v_event(),
         pty_present: false,
         pty_polls: 0,
-        pty_dir: sg_s(""),
+        pty_dir: e,
         pty_scripted: sg_v_pollev(),
         persistent_present: false,
         persistent_polls: 0,
-        persistent_root: sg_s(""),
+        persistent_root: e,
         persistent_handoff_present: false,
-        persistent_handoff_json: sg_s(""),
+        persistent_handoff_json: e,
         persistent_scripted: sg_v_pollev(),
         shell_present: false,
         shell_polls: 0,
-        shell_output_dir: sg_s(""),
-        shell_dir: sg_s(""),
+        shell_output_dir: e,
+        shell_dir: e,
         shell_scripted: sg_v_pollev(),
         tickets: sg_tickets_default(),
         migration_status_present: false,
+        migration_status_json: e,
         db_token: -1,
+        db_path: sg_s(":memory:"),
         machine_relays_present: false,
         machine_relays: sg_v_str(),
         pty_handoff_present: false,
-        pty_handoff_json: sg_s(""),
+        pty_handoff_json: e,
         push_settings_json: sg_push_settings_default(),
         push_devices: sg_v_pushdevice(),
         push_session_bells: sg_v_pairjson(),
@@ -709,7 +779,7 @@ fn sg_state_blank_a() -> SgState {
         automation_prompt_present: false,
         browser_tickets: sg_v_browser(),
         mcp_attached_names: sg_v_str(),
-        automation_owner: sg_s(""),
+        automation_owner: e,
         automation_leadership: 0,
         automation_slots_used: 0,
         automation_inflight: sg_v_pairi(),
@@ -750,7 +820,14 @@ fn sg_make_state(rt: &SgRt, password: Option<Str>, machines_enabled: bool, pair_
     return state;
 }
 
-fn sg_rt_blank(cwd: Str, now_bits: u64, pid: i64, urandom: Str) -> SgRt {
+fn sg_rt_blank_ds() -> SgState {
+    let state: SgState = sg_state_blank_a();
+    sg_ds_fill(&state);
+    return state;
+}
+
+fn sg_rt_blank_a0(cwd: Str, now_bits: u64, pid: i64, urandom: Str) -> SgRt {
+    let e: Str = sg_s("");
     return SgRt {
         cwd: cwd,
         now_bits: now_bits,
@@ -758,36 +835,71 @@ fn sg_rt_blank(cwd: Str, now_bits: u64, pid: i64, urandom: Str) -> SgRt {
         urandom: urandom,
         urandom_pos: 0,
         urandom_fail: false,
-        rand_ints: Vec::new(),
+        rand_ints: sg_v_i64(),
         rand_pos: 0,
         load_hook_record: false,
         load_hook_calls: 0,
         load_hook_last_db: -1,
         media_attach_calls: 0,
         media_attach_last_db: -1,
-        gp_data: sg_s("/gp/data"),
-        gp_state: sg_s("/gp/state"),
+        gp_data: e,
+        gp_state: e,
         home_key_exists: false,
-        home_key_contents: sg_s(""),
+        home_key_contents: e,
         home_key_written_present: false,
-        home_key_written: sg_s(""),
+        home_key_written: e,
         home_key_create_fail: false,
-        identity_derive_ok: true,
-        mkdir_record: Vec::new(),
-        ml_secret: sg_s(""),
+        identity_derive_ok: false,
+        mkdir_record: sg_v_str(),
+        ml_secret: e,
         ml_secret_pos: 0,
-        default_state: sg_state_blank(),
+        db_exec_log: sg_v_str(),
+        db_exec_err_kind: 0,
+        db_exec_err_msg: e,
+        db_query_log: sg_v_dbquery(),
+        db_query_rows: sg_v_dbrow(),
+        db_query_err_kind: 0,
+        db_query_err_msg: e,
+        fs: sg_v_fsentry(),
+        default_state_idx: 0,
     };
 }
 
-fn sg_rt_init_default(rt: &SgRt) {
-    let none_str: Option<Str> = None;
-    rt.default_state = sg_make_state(rt, none_str, false, none_str, none_str, sg_s(""));
+fn sg_rt_blank_a1(cwd: Str, now_bits: u64, pid: i64, urandom: Str) -> SgRt {
+    return sg_rt_blank_a0(cwd, now_bits, pid, urandom);
 }
 
-fn sg_rt_new(cwd: Str, now_bits: u64, pid: i64, urandom: Str) -> SgRt {
-    let rt: SgRt = sg_rt_blank(cwd, now_bits, pid, urandom);
-    sg_rt_init_default(&rt);
+fn sg_rt_blank_a(cwd: Str, now_bits: u64, pid: i64, urandom: Str) -> SgRt {
+    return sg_rt_blank_a1(cwd, now_bits, pid, urandom);
+}
+
+fn sg_rt_blank_b(rt: &SgRt, sarena: &SgStateArena) {
+    rt.gp_data = sg_s("/gp/data");
+    rt.gp_state = sg_s("/gp/state");
+    rt.identity_derive_ok = true;
+    sarena.state.auth_username = sg_s("opencode");
+    sarena.state.flags_json = sg_s("{}");
+    sarena.state.registry_relay_mode = sg_s("public");
+    sarena.state.db_path = sg_s(":memory:");
+    sg_state_blank_b(&sarena.state);
+}
+
+fn sg_rt_blank(cwd: Str, now_bits: u64, pid: i64, urandom: Str, sarena: &SgStateArena) -> SgRt {
+    let rt: SgRt = sg_rt_blank_a(cwd, now_bits, pid, urandom);
+    sg_state_arena_push_ds(sarena);
+    sg_rt_blank_b(&rt, sarena);
+    return rt;
+}
+
+fn sg_rt_init_default(rt: &SgRt, sarena: &SgStateArena) {
+    let none_str: Option<Str> = None;
+    sarena.state = sg_make_state(rt, none_str, false, none_str, none_str, sg_s(""));
+}
+
+fn sg_rt_new(cwd: Str, now_bits: u64, pid: i64, urandom: Str, sarena: &SgStateArena) -> SgRt {
+    let rt: SgRt = sg_rt_blank(cwd, now_bits, pid, urandom, sarena);
+    sg_rt_blank_b(&rt, sarena);
+    sg_rt_init_default(&rt, sarena);
     return rt;
 }
 
@@ -854,59 +966,59 @@ fn sg_location_opened(state: &SgState, directory: Str) -> bool {
     return found;
 }
 
-fn sg_configure(rt: &SgRt, args: SgConfigureArgs) {
+fn sg_configure(rt: &SgRt, sarena: &SgStateArena, args: SgConfigureArgs) {
     if args.has_password {
-        rt.default_state.auth_password = Some(args.password);
-        rt.default_state.auth_username = sg_s("opencode");
+        sarena.state.auth_password = Some(args.password);
+        sarena.state.auth_username = sg_s("opencode");
     };
     if args.has_machines_enabled {
-        rt.default_state.machines_enabled = args.machines_enabled;
+        sarena.state.machines_enabled = args.machines_enabled;
     };
     if args.has_pair_denied {
-        rt.default_state.pair_denied = Some(args.pair_denied);
+        sarena.state.pair_denied = Some(args.pair_denied);
     };
     if args.has_directory {
-        rt.default_state.directory = args.directory;
-        if !sg_location_opened(&rt.default_state, args.directory) {
+        sarena.state.directory = args.directory;
+        if !sg_location_opened(&sarena.state, args.directory) {
             let now_bits: u64 = sg_mul_pos_bits(rt.now_bits, 1000.0);
-            rt.default_state.opened_locations.push(SgLoc { dir: args.directory, created_bits: now_bits, active_bits: now_bits });
+            sarena.state.opened_locations.push(SgLoc { dir: args.directory, created_bits: now_bits, active_bits: now_bits });
         };
     };
     if args.has_project_id {
-        rt.default_state.project_id = args.project_id;
+        sarena.state.project_id = args.project_id;
     };
     if args.has_machine_relays {
-        rt.default_state.machine_relays_present = args.machine_relays_present;
-        rt.default_state.machine_relays = args.machine_relays;
-        if rt.default_state.registry_present {
-            rt.default_state.registry_relay_mode = sg_relay_mode(rt.default_state.machine_relays_present, &rt.default_state.machine_relays);
-            rt.default_state.registry_relay_configures = rt.default_state.registry_relay_configures + 1;
+        sarena.state.machine_relays_present = args.machine_relays_present;
+        sarena.state.machine_relays = args.machine_relays;
+        if sarena.state.registry_present {
+            sarena.state.registry_relay_mode = sg_relay_mode(sarena.state.machine_relays_present, &sarena.state.machine_relays);
+            sarena.state.registry_relay_configures = sarena.state.registry_relay_configures + 1;
         };
     };
     if args.has_pty_handoff {
         match args.pty_handoff {
             Some(v) => {
-                rt.default_state.pty_handoff_present = true;
-                rt.default_state.pty_handoff_json = jsonm_to_string(&v);
+                sarena.state.pty_handoff_present = true;
+                sarena.state.pty_handoff_json = jsonm_to_string(&v);
             },
             None => {
-                rt.default_state.pty_handoff_present = false;
-                rt.default_state.pty_handoff_json = sg_s("");
+                sarena.state.pty_handoff_present = false;
+                sarena.state.pty_handoff_json = sg_s("");
             }
         };
     };
     if args.has_db {
         // attach_db inlined for default_state (overlapping-borrow
         // split): same writes as sg_attach_db.
-        rt.default_state.db_token = args.db_token;
+        sarena.state.db_token = args.db_token;
         if rt.load_hook_record {
             rt.load_hook_calls = rt.load_hook_calls + 1;
             rt.load_hook_last_db = args.db_token;
         };
         rt.media_attach_calls = rt.media_attach_calls + 1;
         rt.media_attach_last_db = args.db_token;
-        if rt.default_state.registry_present {
-            rt.default_state.registry_db_token = args.db_token;
+        if sarena.state.registry_present {
+            sarena.state.registry_db_token = args.db_token;
         };
     };
 }
@@ -2703,4 +2815,1351 @@ fn sg_machine_file(rt: &SgRt, arena: &SgArena, state: &SgState, request: &SgRequ
         return Ok(sg_machine_file_list(state, idx, mp.machine, text, absolute));
     };
     return Ok(sg_machine_file_read(arena, state, idx, mp.machine, text, absolute));
+}
+
+// --- Stage D: collections and item helpers (lib 1103-1171) ---
+// Collection items live in the SgArena (indices in
+// SgCollection.items) so duplicate-key objects round-trip
+// exactly; collection lookup creates the collection, as the
+// Hashtbl ref does.
+
+fn sg_collection_idx(state: &SgState, name: Str) -> i64 {
+    let found: i64 = -1;
+    let i: i64 = 0;
+    while i < len(state.collections) && found < 0 {
+        if sg_eq(state.collections[i].name, name) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 { return found; };
+    let empty: Vec<i64> = Vec::new();
+    state.collections.push(SgCollection { name: name, items: empty });
+    return len(state.collections) as i64 - 1;
+}
+
+fn sg_collection_items(arena: &SgArena, state: &SgState, name: Str) -> Vec<JsonT> {
+    let idx: i64 = sg_collection_idx(state, name);
+    let out: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(state.collections[idx].items) {
+        out.push(json_t_clone(&arena.data[state.collections[idx].items[i]]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sg_seed(arena: &SgArena, state: &SgState, name: Str, items: Vec<JsonT>) {
+    let idx: i64 = sg_collection_idx(state, name);
+    let stored: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        stored.push(sg_arena_push(arena, json_t_clone(&items[i])));
+        i = i + 1;
+    }
+    state.collections[idx].items = stored;
+}
+
+fn sg_skill_rows(arena: &SgArena, state: &SgState, request: &SgRequest) -> Vec<JsonT> {
+    let directory: Str = sg_requested_directory(state, request);
+    if state.skill_provider_id >= 0 && !sg_eq(directory, state.directory) {
+        let rows: Option<Vec<JsonT>> = sg_skill_provider_rows(state, directory);
+        return match rows {
+            Some(items) => { items },
+            None => { Vec::new() }
+        };
+    };
+    return sg_collection_items(arena, state, sg_s("skill"));
+}
+
+fn sg_set_policies(state: &SgState, policies: Vec<JsonT>) {
+    state.policies = policies;
+}
+
+fn sg_set_flags(state: &SgState, flags: &JsonT) {
+    state.flags_json = jsonm_to_string(flags);
+}
+
+fn sg_set_migration_status(state: &SgState, status: &JsonT) {
+    state.migration_status_present = true;
+    state.migration_status_json = jsonm_to_string(status);
+}
+
+fn sg_item_id(item: &JsonT) -> Option<Str> {
+    let found: Option<JsonT> = json_find(sg_s("id"), item);
+    return match found {
+        Some(value) => {
+            match value {
+                JsonT::JString(s) => { Some(s) },
+                _ => { None }
+            }
+        },
+        None => { None }
+    };
+}
+
+fn sg_item_id_eq(item: &JsonT, id: Str) -> bool {
+    return match sg_item_id(item) {
+        Some(v) => { sg_eq(v, id) },
+        None => { false }
+    };
+}
+
+fn sg_find_item_pos(arena: &SgArena, state: &SgState, name: Str, id: Str) -> i64 {
+    let idx: i64 = sg_collection_idx(state, name);
+    let found: i64 = -1;
+    let i: i64 = 0;
+    while i < len(state.collections[idx].items) && found < 0 {
+        if sg_item_id_eq(&arena.data[state.collections[idx].items[i]], id) { found = i; };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn sg_find_item(arena: &SgArena, state: &SgState, name: Str, id: Str) -> Option<JsonT> {
+    let idx: i64 = sg_collection_idx(state, name);
+    let pos: i64 = sg_find_item_pos(arena, state, name, id);
+    if pos < 0 { return None; };
+    return Some(json_t_clone(&arena.data[state.collections[idx].items[pos]]));
+}
+
+// OCaml int counter: 63-bit wrap at 2^62 - 1.
+fn sg_next_id(state: &SgState, prefix: Str) -> Str {
+    if state.counter == 4611686018427387903 {
+        state.counter = -4611686018427387904;
+    } else {
+        state.counter = state.counter + 1;
+    };
+    return sg_cat3(prefix, sg_s("_"), sg_i64_str(state.counter));
+}
+
+fn sg_with_id(payload: &JsonT, id: Str) -> JsonT {
+    return match payload {
+        JsonT::JObject(fields) => {
+            let out: Vec<JsonTField> = Vec::new();
+            out.push(sg_jfield(sg_s("id"), JsonT::JString(id)));
+            let i: i64 = 0;
+            while i < len(fields) {
+                if !sg_eq(fields[i].key, sg_s("id")) {
+                    out.push(JsonTField { key: fields[i].key, value: json_t_clone(&fields[i].value) });
+                };
+                i = i + 1;
+            }
+            JsonT::JObject(out)
+        },
+        _ => { json_t_clone(payload) }
+    };
+}
+
+fn sg_mem_assoc(fields: &Vec<JsonTField>, key: Str) -> bool {
+    let found: bool = false;
+    let i: i64 = 0;
+    while i < len(fields) && !found {
+        if sg_eq(fields[i].key, key) { found = true; };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn sg_merge_mapped(updates: &Vec<JsonTField>, fields: &Vec<JsonTField>, out: &Vec<JsonTField>) {
+    let i: i64 = 0;
+    while i < len(fields) {
+        let upd: Option<JsonT> = json_find_in_fields(fields[i].key, updates);
+        let value: JsonT = match upd {
+            Some(v) => { v },
+            None => { json_t_clone(&fields[i].value) }
+        };
+        out.push(JsonTField { key: fields[i].key, value: value });
+        i = i + 1;
+    }
+}
+
+fn sg_merge_appended(updates: &Vec<JsonTField>, fields: &Vec<JsonTField>, out: &Vec<JsonTField>) {
+    let i: i64 = 0;
+    while i < len(updates) {
+        if !sg_mem_assoc(fields, updates[i].key) {
+            out.push(JsonTField { key: updates[i].key, value: json_t_clone(&updates[i].value) });
+        };
+        i = i + 1;
+    }
+}
+
+fn sg_merge(payload: &JsonT, item: &JsonT) -> JsonT {
+    let is_obj: bool = match payload {
+        JsonT::JObject(_) => { true },
+        _ => { false }
+    };
+    let item_obj: bool = match item {
+        JsonT::JObject(_) => { true },
+        _ => { false }
+    };
+    if !is_obj || !item_obj { return json_t_clone(item); };
+    let updates: Vec<JsonTField> = match payload {
+        JsonT::JObject(fields) => { sg_fields_clone(&fields) },
+        _ => { Vec::new() }
+    };
+    let fields: Vec<JsonTField> = match item {
+        JsonT::JObject(f) => { sg_fields_clone(&f) },
+        _ => { Vec::new() }
+    };
+    let out: Vec<JsonTField> = Vec::new();
+    sg_merge_mapped(&updates, &fields, &out);
+    sg_merge_appended(&updates, &fields, &out);
+    return JsonT::JObject(out);
+}
+
+// Json.as_int over JsonT: float_of_string_opt on the Number
+// text (jsone_parse_number_bits), integer-valued and
+// |f| < 2^53, then int_of_float.
+fn sg_json_as_int(value: &JsonT) -> Option<i64> {
+    return match value {
+        JsonT::JNumber(raw) => {
+            let bits: Option<u64> = jsone_parse_number_bits(raw);
+            match bits {
+                Some(b) => {
+                    let f: f64 = f64_from_bits(b);
+                    let bound: f64 = 9007199254740992.0;
+                    if f < bound && f > (0.0 - bound) {
+                        let iv: i64 = f as i64;
+                        if (iv as f64) == f { Some(iv) } else { None }
+                    } else {
+                        None
+                    }
+                },
+                None => { None }
+            }
+        },
+        _ => { None }
+    };
+}
+
+fn sg_int_field(payload: &JsonT, name: Str) -> Option<i64> {
+    let found: Option<JsonT> = json_find(name, payload);
+    return match found {
+        Some(value) => { sg_json_as_int(&value) },
+        None => { None }
+    };
+}
+
+fn sg_time_field(item: &JsonT, name: Str) -> Option<i64> {
+    let found: Option<JsonT> = json_find(sg_s("time"), item);
+    return match found {
+        Some(time) => { sg_int_field(&time, name) },
+        None => { None }
+    };
+}
+
+// --- Stage D: DB face + SQL helpers (lib 1172-1269) ---
+// The scripted Sqlite_store face mirrors the oracle face:
+// exec/query log their calls and return the scripted outcome
+// (kind 0 = Ok, 1 = Sqlite_error, 2 = Not_found,
+// 3 = Decode_error, 4 = Invalid).
+
+fn sg_db_error_to_string(kind: i64, msg: Str) -> Str {
+    if kind == 2 { return sg_cat(sg_s("not found: "), msg); };
+    return msg;
+}
+
+fn sg_db_exec(rt: &SgRt, script: Str) -> SgDbRes {
+    rt.db_exec_log.push(script);
+    return SgDbRes { kind: rt.db_exec_err_kind, msg: rt.db_exec_err_msg };
+}
+
+fn sg_db_query(rt: &SgRt, cols: Vec<Str>, rest: Str) -> Result<Vec<SgDbRow>, SgDbRes> {
+    rt.db_query_log.push(SgDbQuery { cols: cols, rest: rest });
+    if rt.db_query_err_kind != 0 {
+        return Err(SgDbRes { kind: rt.db_query_err_kind, msg: rt.db_query_err_msg });
+    };
+    let out: Vec<SgDbRow> = Vec::new();
+    let i: i64 = 0;
+    while i < len(rt.db_query_rows) {
+        out.push(rt.db_query_rows[i]);
+        i = i + 1;
+    }
+    return Ok(out);
+}
+
+fn sg_exec_db(rt: &SgRt, state: &SgState, script: Str) {
+    if state.db_token >= 0 {
+        let res: SgDbRes = sg_db_exec(rt, script);
+        let ignored: i64 = res.kind;
+        if ignored == -1 { return; };
+    };
+}
+
+fn sg_exec_db_result(rt: &SgRt, state: &SgState, script: Str) -> Result<i64, Str> {
+    if state.db_token < 0 { return Ok(0); };
+    let res: SgDbRes = sg_db_exec(rt, script);
+    if res.kind == 0 { return Ok(0); };
+    return Err(sg_db_error_to_string(res.kind, res.msg));
+}
+
+fn sg_filename_dirname(s: Str) -> Str {
+    let n: i64 = sg_len(s);
+    if n == 0 { return sg_s("."); };
+    let end: i64 = n;
+    while end > 0 && sg_byte(s, end - 1) == 47 { end = end - 1; }
+    if end == 0 { return sg_s("/"); };
+    let last: i64 = -1;
+    let i: i64 = end - 1;
+    while i >= 0 && last < 0 {
+        if sg_byte(s, i) == 47 { last = i; };
+        i = i - 1;
+    }
+    if last < 0 { return sg_s("."); };
+    let p: i64 = last;
+    while p > 0 && sg_byte(s, p - 1) == 47 { p = p - 1; }
+    if p == 0 { return sg_s("/"); };
+    return sg_sub(s, 0, p);
+}
+
+fn sg_data_dir(rt: &SgRt, state: &SgState) -> Str {
+    if state.db_token >= 0 && !sg_eq(state.db_path, sg_s(":memory:")) {
+        return sg_filename_dirname(state.db_path);
+    };
+    return rt.gp_data;
+}
+
+fn sg_hex_encode(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < sg_len(s) {
+        let h: Str = sg_hex2(sg_byte(s, i));
+        out.push(sg_byte(h, 0) as u8);
+        out.push(sg_byte(h, 1) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn sg_sql_text(s: Str) -> Str {
+    return sg_cat3(sg_s("CAST(x'"), sg_hex_encode(s), sg_s("' AS TEXT)"));
+}
+
+fn sg_sql_text_opt(o: Option<Str>) -> Str {
+    return match o {
+        Some(s) => { sg_sql_text(s) },
+        None => { sg_s("NULL") }
+    };
+}
+
+fn sg_sql_int_opt(o: Option<i64>) -> Str {
+    return match o {
+        Some(n) => { sg_i64_str(n) },
+        None => { sg_s("NULL") }
+    };
+}
+
+fn sg_sql_json_opt(o: Option<JsonT>) -> Str {
+    return match o {
+        Some(v) => { sg_sql_text(jsonm_to_string(&v)) },
+        None => { sg_s("NULL") }
+    };
+}
+
+fn sg_parse_json_opt(o: Option<Str>) -> Option<JsonT> {
+    return match o {
+        Some(text) => { jsonm_parse(text) },
+        None => { None }
+    };
+}
+
+fn sg_join_comma(parts: &Vec<Str>) -> Str {
+    let out: Str = sg_s("");
+    let i: i64 = 0;
+    while i < len(parts) {
+        if i > 0 { out = sg_cat(out, sg_s(", ")); };
+        out = sg_cat(out, parts[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+// --- Stage D: virtual filesystem seam (mirrors the oracle
+// vfs_* face function for function) ---
+
+fn sg_fs_normalize(path: Str) -> Str {
+    let rooted: bool = sg_len(path) > 0 && sg_byte(path, 0) == 47;
+    let parts: Vec<Str> = sg_split_byte(path, 47);
+    let stack: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(parts) {
+        let comp: Str = parts[i];
+        if sg_eq(comp, sg_s("")) || sg_eq(comp, sg_s(".")) {
+            let skip: i64 = 0;
+            if skip == -1 { return sg_s(""); };
+        } else if sg_eq(comp, sg_s("..")) {
+            let top: i64 = len(stack) as i64 - 1;
+            if top >= 0 && !sg_eq(stack[top], sg_s("..")) {
+                let kept: Vec<Str> = Vec::new();
+                let j: i64 = 0;
+                while j < top { kept.push(stack[j]); j = j + 1; }
+                stack = kept;
+            } else if !rooted {
+                stack.push(comp);
+            };
+        } else {
+            stack.push(comp);
+        };
+        i = i + 1;
+    }
+    let joined: Str = sg_s("");
+    let k: i64 = 0;
+    while k < len(stack) {
+        if k > 0 { joined = sg_cat(joined, sg_s("/")); };
+        joined = sg_cat(joined, stack[k]);
+        k = k + 1;
+    }
+    if rooted { return sg_cat(sg_s("/"), joined); };
+    if len(stack) == 0 { return sg_s("."); };
+    return joined;
+}
+
+fn sg_fs_find(rt: &SgRt, norm: Str) -> i64 {
+    let found: i64 = -1;
+    let i: i64 = 0;
+    while i < len(rt.fs) && found < 0 {
+        if sg_eq(rt.fs[i].path, norm) { found = i; };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn sg_fs_is_root(norm: Str) -> bool {
+    return sg_eq(norm, sg_s("/")) || sg_eq(norm, sg_s("."));
+}
+
+fn sg_fs_exists(rt: &SgRt, path: Str) -> bool {
+    if sg_len(path) == 0 { return false; };
+    let norm: Str = sg_fs_normalize(path);
+    if sg_fs_is_root(norm) { return true; };
+    return sg_fs_find(rt, norm) >= 0;
+}
+
+// 0 = parent is a directory, 1 = nearest existing ancestor
+// is a file, 2 = an intermediate directory is missing.
+fn sg_fs_parent_state(rt: &SgRt, norm: Str) -> i64 {
+    let parent: Str = sg_filename_dirname(norm);
+    if sg_fs_is_root(parent) { return 0; };
+    let idx: i64 = sg_fs_find(rt, parent);
+    if idx >= 0 {
+        if rt.fs[idx].is_dir { return 0; };
+        return 1;
+    };
+    let p: Str = parent;
+    let state: i64 = 2;
+    let done: bool = false;
+    while !done {
+        let par: Str = sg_filename_dirname(p);
+        if sg_fs_is_root(par) {
+            state = 2;
+            done = true;
+        } else {
+            let ai: i64 = sg_fs_find(rt, par);
+            if ai >= 0 {
+                if rt.fs[ai].is_dir { state = 2; } else { state = 1; };
+                done = true;
+            } else {
+                p = par;
+            };
+        };
+    }
+    return state;
+}
+
+fn sg_fs_is_directory(rt: &SgRt, path: Str) -> Result<bool, SgErr> {
+    if sg_len(path) == 0 {
+        return Err(SgErr::SysError(sg_s(": No such file or directory")));
+    };
+    let norm: Str = sg_fs_normalize(path);
+    if sg_fs_is_root(norm) { return Ok(true); };
+    let idx: i64 = sg_fs_find(rt, norm);
+    if idx < 0 {
+        return Err(SgErr::SysError(sg_cat(path, sg_s(": No such file or directory"))));
+    };
+    return Ok(rt.fs[idx].is_dir);
+}
+
+fn sg_fs_stat_is_dir(rt: &SgRt, path: Str) -> bool {
+    return match sg_fs_is_directory(rt, path) {
+        Ok(v) => { v },
+        Err(_) => { false }
+    };
+}
+
+fn sg_fs_mkdir(rt: &SgRt, path: Str) -> Result<i64, SgErr> {
+    if sg_len(path) == 0 { return Err(SgErr::UnixError(path)); };
+    let norm: Str = sg_fs_normalize(path);
+    if sg_fs_is_root(norm) || sg_fs_find(rt, norm) >= 0 {
+        return Err(SgErr::UnixError(path));
+    };
+    let ps: i64 = sg_fs_parent_state(rt, norm);
+    if ps == 0 {
+        rt.fs.push(SgFsEntry { path: norm, is_dir: true, contents: sg_s("") });
+        return Ok(0);
+    };
+    return Err(SgErr::UnixError(path));
+}
+
+fn sg_fs_write(rt: &SgRt, path: Str, contents: Str) -> Result<i64, SgErr> {
+    if sg_len(path) == 0 {
+        return Err(SgErr::SysError(sg_s(": No such file or directory")));
+    };
+    let norm: Str = sg_fs_normalize(path);
+    if sg_fs_is_root(norm) {
+        return Err(SgErr::SysError(sg_cat(path, sg_s(": Is a directory"))));
+    };
+    let idx: i64 = sg_fs_find(rt, norm);
+    if idx >= 0 {
+        if rt.fs[idx].is_dir {
+            return Err(SgErr::SysError(sg_cat(path, sg_s(": Is a directory"))));
+        };
+        rt.fs[idx].contents = contents;
+        return Ok(0);
+    };
+    let ps: i64 = sg_fs_parent_state(rt, norm);
+    if ps == 0 {
+        rt.fs.push(SgFsEntry { path: norm, is_dir: false, contents: contents });
+        return Ok(0);
+    };
+    if ps == 1 {
+        return Err(SgErr::SysError(sg_cat(path, sg_s(": Not a directory"))));
+    };
+    return Err(SgErr::SysError(sg_cat(path, sg_s(": No such file or directory"))));
+}
+
+fn sg_fs_read(rt: &SgRt, path: Str) -> Result<Str, SgErr> {
+    if sg_len(path) == 0 {
+        return Err(SgErr::SysError(sg_s(": No such file or directory")));
+    };
+    let norm: Str = sg_fs_normalize(path);
+    if sg_fs_is_root(norm) {
+        return Err(SgErr::SysError(sg_cat(path, sg_s(": Is a directory"))));
+    };
+    let idx: i64 = sg_fs_find(rt, norm);
+    if idx < 0 {
+        return Err(SgErr::SysError(sg_cat(path, sg_s(": No such file or directory"))));
+    };
+    if rt.fs[idx].is_dir {
+        return Err(SgErr::SysError(sg_cat(path, sg_s(": Is a directory"))));
+    };
+    return Ok(rt.fs[idx].contents);
+}
+
+fn sg_fs_readdir(rt: &SgRt, path: Str) -> Result<Vec<Str>, SgErr> {
+    if sg_len(path) == 0 {
+        return Err(SgErr::SysError(sg_s(": No such file or directory")));
+    };
+    let norm: Str = sg_fs_normalize(path);
+    let idx: i64 = sg_fs_find(rt, norm);
+    let is_dir: bool = sg_fs_is_root(norm) || (idx >= 0 && rt.fs[idx].is_dir);
+    if !is_dir {
+        if idx >= 0 {
+            return Err(SgErr::SysError(sg_cat(path, sg_s(": Not a directory"))));
+        };
+        return Err(SgErr::SysError(sg_cat(path, sg_s(": No such file or directory"))));
+    };
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(rt.fs) {
+        if sg_eq(sg_filename_dirname(rt.fs[i].path), norm) {
+            out.push(sg_filename_basename(rt.fs[i].path));
+        };
+        i = i + 1;
+    }
+    return Ok(out);
+}
+
+fn sg_fs_drop(rt: &SgRt, norm: Str) {
+    let kept: Vec<SgFsEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len(rt.fs) {
+        if !sg_eq(rt.fs[i].path, norm) { kept.push(rt.fs[i]); };
+        i = i + 1;
+    }
+    rt.fs = kept;
+}
+
+fn sg_fs_remove(rt: &SgRt, path: Str) -> Result<i64, SgErr> {
+    if sg_len(path) == 0 {
+        return Err(SgErr::SysError(sg_s(": No such file or directory")));
+    };
+    let norm: Str = sg_fs_normalize(path);
+    let idx: i64 = sg_fs_find(rt, norm);
+    if idx < 0 {
+        return Err(SgErr::SysError(sg_cat(path, sg_s(": No such file or directory"))));
+    };
+    if rt.fs[idx].is_dir {
+        return Err(SgErr::SysError(sg_cat(path, sg_s(": Is a directory"))));
+    };
+    sg_fs_drop(rt, norm);
+    return Ok(0);
+}
+
+fn sg_fs_rmdir(rt: &SgRt, path: Str) -> Result<i64, SgErr> {
+    if sg_len(path) == 0 { return Err(SgErr::UnixError(path)); };
+    let norm: Str = sg_fs_normalize(path);
+    let idx: i64 = sg_fs_find(rt, norm);
+    if idx < 0 { return Err(SgErr::UnixError(path)); };
+    if !rt.fs[idx].is_dir { return Err(SgErr::UnixError(path)); };
+    let has_child: bool = false;
+    let i: i64 = 0;
+    while i < len(rt.fs) && !has_child {
+        if sg_eq(sg_filename_dirname(rt.fs[i].path), norm) { has_child = true; };
+        i = i + 1;
+    }
+    if has_child { return Err(SgErr::UnixError(path)); };
+    sg_fs_drop(rt, norm);
+    return Ok(0);
+}
+
+fn sg_mkdir_p(rt: &SgRt, dir: Str) {
+    if !sg_eq(dir, sg_s("/")) && !sg_eq(dir, sg_s(".")) && sg_len(dir) > 0 && !sg_fs_exists(rt, dir) {
+        sg_mkdir_p(rt, sg_filename_dirname(dir));
+        let res: Result<i64, SgErr> = sg_fs_mkdir(rt, dir);
+        match res {
+            Ok(_) => {},
+            Err(_) => {}
+        };
+    };
+}
+
+fn sg_write_file(rt: &SgRt, path: Str, contents: Str) -> Result<i64, SgErr> {
+    sg_mkdir_p(rt, sg_filename_dirname(path));
+    return sg_fs_write(rt, path, contents);
+}
+
+fn sg_read_file_opt(rt: &SgRt, path: Str) -> Option<Str> {
+    return match sg_fs_read(rt, path) {
+        Ok(v) => { Some(v) },
+        Err(_) => { None }
+    };
+}
+
+fn sg_remove_tree(rt: &SgRt, path: Str) {
+    if sg_fs_exists(rt, path) {
+        let is_dir: bool = match sg_fs_is_directory(rt, path) {
+            Ok(v) => { v },
+            Err(_) => { false }
+        };
+        if is_dir {
+            let entries: Vec<Str> = match sg_fs_readdir(rt, path) {
+                Ok(v) => { v },
+                Err(_) => { Vec::new() }
+            };
+            let i: i64 = 0;
+            while i < len(entries) {
+                sg_remove_tree(rt, sg_filename_concat(path, entries[i]));
+                i = i + 1;
+            }
+            let res: Result<i64, SgErr> = sg_fs_rmdir(rt, path);
+            match res {
+                Ok(_) => {},
+                Err(_) => {}
+            };
+        } else {
+            let res2: Result<i64, SgErr> = sg_fs_remove(rt, path);
+            match res2 {
+                Ok(_) => {},
+                Err(_) => {}
+            };
+        };
+    };
+}
+
+fn sg_safe_id(id: Str) -> bool {
+    if sg_len(id) == 0 { return false; };
+    if sg_eq(id, sg_s(".")) || sg_eq(id, sg_s("..")) { return false; };
+    let i: i64 = 0;
+    let ok: bool = true;
+    while i < sg_len(id) && ok {
+        let b: i64 = sg_byte(id, i);
+        if b == 47 || b == 0 { ok = false; };
+        i = i + 1;
+    }
+    return ok;
+}
+
+fn sg_ensure_project(rt: &SgRt, state: &SgState, project_id: Str, directory: Str) {
+    if sg_len(project_id) > 0 {
+        let parts: Vec<Str> = Vec::new();
+        parts.push(sg_sql_text(project_id));
+        parts.push(sg_sql_text(directory));
+        parts.push(sg_sql_text(sg_s("[]")));
+        parts.push(sg_i64_str(sg_now_ms(rt)));
+        parts.push(sg_i64_str(sg_now_ms(rt)));
+        let script: Str = sg_cat3(
+            sg_s("INSERT OR IGNORE INTO project (id, worktree, sandboxes, time_created, time_updated) VALUES ("),
+            sg_join_comma(&parts),
+            sg_s(");"));
+        sg_exec_db(rt, state, script);
+    };
+}
+
+// --- Stage D: artifact family (lib 1270-1455) ---
+
+fn sg_artifact_snapshot_dir(rt: &SgRt, state: &SgState, id: Str) -> Str {
+    return sg_filename_concat(sg_filename_concat(sg_data_dir(rt, state), sg_s("artifacts")), id);
+}
+
+fn sg_opt_str_or(o: Option<Str>, fallback: Str) -> Str {
+    return match o {
+        Some(v) => { v },
+        None => { fallback }
+    };
+}
+
+fn sg_opt_i64_or(o: Option<i64>, fallback: i64) -> i64 {
+    return match o {
+        Some(v) => { v },
+        None => { fallback }
+    };
+}
+
+fn sg_manifest_default() -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("spa"), JsonT::JBool(false)));
+    fields.push(sg_jfield(sg_s("bindings"), JsonT::JArray(Vec::new())));
+    fields.push(sg_jfield(sg_s("crons"), JsonT::JArray(Vec::new())));
+    return JsonT::JObject(fields);
+}
+
+fn sg_persist_artifact_sql(rt: &SgRt, state: &SgState, item: &JsonT, info: &JsonT, id: Str, project_id: Str, directory: Str) {
+    let now: i64 = sg_now_ms(rt);
+    let manifest: Option<JsonT> = json_find(sg_s("manifest"), item);
+    let manifest_v: JsonT = match manifest {
+        Some(v) => { v },
+        None => { sg_manifest_default() }
+    };
+    let parts: Vec<Str> = Vec::new();
+    parts.push(sg_sql_text(id));
+    parts.push(sg_sql_text(project_id));
+    parts.push(sg_sql_text_opt(sg_string_field(info, sg_s("sessionID"))));
+    parts.push(sg_sql_text(directory));
+    parts.push(sg_sql_text(sg_opt_str_or(sg_string_field(info, sg_s("provider")), sg_s("local"))));
+    parts.push(sg_sql_text(sg_opt_str_or(sg_string_field(info, sg_s("title")), sg_s(""))));
+    parts.push(sg_sql_text(sg_opt_str_or(sg_string_field(info, sg_s("entry")), sg_s(""))));
+    parts.push(sg_sql_text(sg_opt_str_or(sg_string_field(info, sg_s("url")), sg_s(""))));
+    parts.push(sg_sql_text_opt(sg_string_field(info, sg_s("visibility"))));
+    parts.push(sg_sql_text_opt(sg_string_field(item, sg_s("destination"))));
+    parts.push(sg_sql_json_opt(Some(manifest_v)));
+    parts.push(sg_sql_json_opt(json_find(sg_s("receipt"), item)));
+    parts.push(sg_i64_str(sg_opt_i64_or(sg_time_field(info, sg_s("created")), now)));
+    parts.push(sg_i64_str(sg_opt_i64_or(sg_time_field(info, sg_s("updated")), now)));
+    let script: Str = sg_cat3(
+        sg_s("INSERT OR REPLACE INTO artifact (id, project_id, session_id, directory, provider, title, entry, url, visibility, destination, manifest, receipt, time_created, time_updated) VALUES ("),
+        sg_join_comma(&parts),
+        sg_s(");"));
+    sg_exec_db(rt, state, script);
+}
+
+fn sg_file_path_ok(path: Str) -> bool {
+    let parts: Vec<Str> = sg_split_byte(path, 47);
+    let ok: bool = true;
+    let i: i64 = 0;
+    while i < len(parts) && ok {
+        if sg_eq(parts[i], sg_s("..")) || sg_len(parts[i]) == 0 { ok = false; };
+        i = i + 1;
+    }
+    return ok;
+}
+
+fn sg_persist_artifact_files(rt: &SgRt, state: &SgState, item: &JsonT, id: Str) -> Result<i64, SgErr> {
+    let dir: Str = sg_artifact_snapshot_dir(rt, state, id);
+    sg_remove_tree(rt, dir);
+    let found: Option<JsonT> = json_find(sg_s("files"), item);
+    let files: Vec<JsonTField> = match found {
+        Some(v) => {
+            match v {
+                JsonT::JObject(f) => { f },
+                _ => { Vec::new() }
+            }
+        },
+        None => { Vec::new() }
+    };
+    let i: i64 = 0;
+    while i < len(files) {
+        let path: Str = files[i].key;
+        let contents: Option<Str> = match files[i].value {
+            JsonT::JString(s) => { Some(s) },
+            _ => { None }
+        };
+        match contents {
+            Some(text) => {
+                if sg_file_path_ok(path) {
+                    let res: Result<i64, SgErr> = sg_write_file(rt, sg_filename_concat(dir, path), text);
+                    match res {
+                        Ok(_) => {},
+                        Err(e) => { return Err(e); }
+                    };
+                };
+            },
+            None => {}
+        };
+        i = i + 1;
+    }
+    return Ok(0);
+}
+
+fn sg_persist_artifact(rt: &SgRt, state: &SgState, item: &JsonT) -> Result<i64, SgErr> {
+    if state.db_token < 0 { return Ok(0); };
+    let info_found: Option<JsonT> = json_find(sg_s("info"), item);
+    let info: JsonT = match info_found {
+        Some(v) => { v },
+        None => { json_t_clone(item) }
+    };
+    let id_opt: Option<Str> = sg_string_field(&info, sg_s("id"));
+    let id: Str = match id_opt {
+        Some(v) => { v },
+        None => { return Ok(0); }
+    };
+    let project_id: Str = sg_opt_str_or(sg_string_field(item, sg_s("projectID")), state.project_id);
+    let directory: Str = sg_opt_str_or(sg_string_field(item, sg_s("directory")), state.directory);
+    sg_ensure_project(rt, state, project_id, directory);
+    sg_persist_artifact_sql(rt, state, item, &info, id, project_id, directory);
+    if sg_safe_id(id) {
+        return sg_persist_artifact_files(rt, state, item, id);
+    };
+    return Ok(0);
+}
+
+fn sg_delete_artifact(rt: &SgRt, state: &SgState, id: Str) {
+    sg_exec_db(rt, state, sg_cat3(sg_s("DELETE FROM artifact WHERE id = "), sg_sql_text(id), sg_s(";")));
+    if state.db_token >= 0 && sg_safe_id(id) {
+        sg_remove_tree(rt, sg_artifact_snapshot_dir(rt, state, id));
+    };
+}
+
+fn sg_col_opt(row: &SgDbRow, i: i64) -> Option<Str> {
+    if row.cols[i].present { return Some(row.cols[i].v); };
+    return None;
+}
+
+fn sg_col_req(row: &SgDbRow, i: i64) -> Str {
+    return row.cols[i].v;
+}
+
+fn sg_artifact_row_ok(row: &SgDbRow) -> bool {
+    if len(row.cols) != 14 { return false; };
+    if !row.cols[0].present { return false; };
+    if !row.cols[1].present { return false; };
+    if !row.cols[3].present { return false; };
+    if !row.cols[4].present { return false; };
+    if !row.cols[5].present { return false; };
+    if !row.cols[6].present { return false; };
+    if !row.cols[7].present { return false; };
+    if !row.cols[12].present { return false; };
+    if !row.cols[13].present { return false; };
+    return true;
+}
+
+fn sg_push_jstr(fields: &Vec<JsonTField>, name: Str, row: &SgDbRow, col: i64) {
+    fields.push(sg_jfield(name, JsonT::JString(sg_col_req(row, col))));
+}
+
+fn sg_push_jstr_opt(fields: &Vec<JsonTField>, name: Str, row: &SgDbRow, col: i64) {
+    match sg_col_opt(row, col) {
+        Some(v) => { fields.push(sg_jfield(name, JsonT::JString(v))); },
+        None => {}
+    };
+}
+
+fn sg_push_jnum(fields: &Vec<JsonTField>, name: Str, row: &SgDbRow, col: i64) {
+    fields.push(sg_jfield(name, JsonT::JNumber(sg_col_req(row, col))));
+}
+
+fn sg_artifact_info_a(fields: &Vec<JsonTField>, row: &SgDbRow) {
+    sg_push_jstr(fields, sg_s("id"), row, 0);
+    sg_push_jstr(fields, sg_s("provider"), row, 4);
+    sg_push_jstr_opt(fields, sg_s("sessionID"), row, 2);
+    sg_push_jstr(fields, sg_s("title"), row, 5);
+}
+
+fn sg_artifact_info_b(fields: &Vec<JsonTField>, row: &SgDbRow) {
+    sg_push_jstr(fields, sg_s("entry"), row, 6);
+    sg_push_jstr(fields, sg_s("url"), row, 7);
+    sg_push_jstr_opt(fields, sg_s("visibility"), row, 8);
+    let time_fields: Vec<JsonTField> = Vec::new();
+    sg_push_jnum(&time_fields, sg_s("created"), row, 12);
+    sg_push_jnum(&time_fields, sg_s("updated"), row, 13);
+    fields.push(sg_jfield(sg_s("time"), JsonT::JObject(time_fields)));
+}
+
+fn sg_artifact_info(row: &SgDbRow) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    sg_artifact_info_a(&fields, row);
+    sg_artifact_info_b(&fields, row);
+    return JsonT::JObject(fields);
+}
+
+fn sg_walk_files(rt: &SgRt, dir: Str, relative: Str, acc: &Vec<SgPair>) {
+    let entries: Vec<Str> = match sg_fs_readdir(rt, dir) {
+        Ok(v) => { v },
+        Err(_) => { Vec::new() }
+    };
+    let i: i64 = 0;
+    while i < len(entries) {
+        let entry: Str = entries[i];
+        let path: Str = sg_filename_concat(dir, entry);
+        let rel: Str = sg_s("");
+        if sg_len(relative) == 0 {
+            rel = entry;
+        } else {
+            rel = sg_cat3(relative, sg_s("/"), entry);
+        };
+        if sg_fs_stat_is_dir(rt, path) {
+            sg_walk_files(rt, path, rel, acc);
+        } else {
+            match sg_read_file_opt(rt, path) {
+                Some(contents) => { acc.push(SgPair { k: rel, v: contents }); },
+                None => {}
+            };
+        };
+        i = i + 1;
+    }
+}
+
+fn sg_sort_pairs_by_k(items: Vec<SgPair>) -> Vec<SgPair> {
+    let out: Vec<SgPair> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        let item: SgPair = items[i];
+        let pos: i64 = len(out) as i64;
+        let j: i64 = 0;
+        let placed: bool = false;
+        while j < len(out) && !placed {
+            if sg_str_compare(item.k, out[j].k) < 0 {
+                pos = j;
+                placed = true;
+            };
+            j = j + 1;
+        }
+        let next: Vec<SgPair> = Vec::new();
+        let k: i64 = 0;
+        while k < pos { next.push(out[k]); k = k + 1; }
+        next.push(item);
+        while k < len(out) { next.push(out[k]); k = k + 1; }
+        out = next;
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sg_artifact_files(rt: &SgRt, state: &SgState, id: Str) -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = Vec::new();
+    if !sg_safe_id(id) { return out; };
+    let root: Str = sg_artifact_snapshot_dir(rt, state, id);
+    let acc: Vec<SgPair> = Vec::new();
+    sg_walk_files(rt, root, sg_s(""), &acc);
+    let sorted: Vec<SgPair> = sg_sort_pairs_by_k(acc);
+    let i: i64 = 0;
+    while i < len(sorted) {
+        out.push(sg_jfield(sorted[i].k, JsonT::JString(sorted[i].v)));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sg_push_jjson_opt(fields: &Vec<JsonTField>, name: Str, row: &SgDbRow, col: i64) {
+    match sg_parse_json_opt(sg_col_opt(row, col)) {
+        Some(v) => { fields.push(sg_jfield(name, v)); },
+        None => {}
+    };
+}
+
+fn sg_artifact_item_a(fields: &Vec<JsonTField>, rt: &SgRt, state: &SgState, row: &SgDbRow) {
+    fields.push(sg_jfield(sg_s("info"), sg_artifact_info(row)));
+    fields.push(sg_jfield(sg_s("files"), JsonT::JObject(sg_artifact_files(rt, state, sg_col_req(row, 0)))));
+    sg_push_jstr(fields, sg_s("projectID"), row, 1);
+    sg_push_jstr(fields, sg_s("directory"), row, 3);
+}
+
+fn sg_artifact_item_b(fields: &Vec<JsonTField>, row: &SgDbRow) {
+    sg_push_jstr_opt(fields, sg_s("destination"), row, 9);
+    sg_push_jjson_opt(fields, sg_s("manifest"), row, 10);
+    sg_push_jjson_opt(fields, sg_s("receipt"), row, 11);
+}
+
+fn sg_artifact_item(rt: &SgRt, state: &SgState, row: &SgDbRow) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    sg_artifact_item_a(&fields, rt, state, row);
+    sg_artifact_item_b(&fields, row);
+    return JsonT::JObject(fields);
+}
+
+fn sg_artifact_cols() -> Vec<Str> {
+    let cols: Vec<Str> = Vec::new();
+    cols.push(sg_s("id"));
+    cols.push(sg_s("project_id"));
+    cols.push(sg_s("session_id"));
+    cols.push(sg_s("directory"));
+    cols.push(sg_s("provider"));
+    cols.push(sg_s("title"));
+    cols.push(sg_s("entry"));
+    cols.push(sg_s("url"));
+    cols.push(sg_s("visibility"));
+    cols.push(sg_s("destination"));
+    cols.push(sg_s("manifest"));
+    cols.push(sg_s("receipt"));
+    cols.push(sg_s("time_created"));
+    cols.push(sg_s("time_updated"));
+    return cols;
+}
+
+fn sg_load_artifacts(rt: &SgRt, arena: &SgArena, state: &SgState) {
+    let result: Result<Vec<SgDbRow>, SgDbRes> = sg_db_query(rt, sg_artifact_cols(), sg_s("FROM artifact ORDER BY time_updated DESC, id ASC"));
+    let rows: Vec<SgDbRow> = match result {
+        Ok(v) => { v },
+        Err(_) => { return; }
+    };
+    let items: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(rows) {
+        if sg_artifact_row_ok(&rows[i]) {
+            items.push(sg_artifact_item(rt, state, &rows[i]));
+        };
+        i = i + 1;
+    }
+    sg_seed(arena, state, sg_s("artifact"), items);
+}
+
+// --- Stage D: not-found tags + crud (lib 1908-2095) ---
+
+fn sg_strip_experimental(operation: Str) -> Str {
+    let prefix: Str = sg_s("experimental.");
+    if sg_len(operation) > sg_len(prefix) && sg_eq(sg_sub(operation, 0, sg_len(prefix)), prefix) {
+        return sg_sub(operation, sg_len(prefix), sg_len(operation) - sg_len(prefix));
+    };
+    return operation;
+}
+
+fn sg_has_prefix(s: Str, prefix: Str) -> bool {
+    if sg_len(s) < sg_len(prefix) { return false; };
+    return sg_eq(sg_sub(s, 0, sg_len(prefix)), prefix);
+}
+
+fn sg_not_found_tag(operation: Str) -> SgNf {
+    if sg_has_prefix(operation, sg_s("artifact.")) {
+        return SgNf { tag: sg_s("ArtifactNotFoundError"), label: sg_s("Artifact"), field: sg_s("artifactID") };
+    };
+    if sg_has_prefix(operation, sg_s("automation.")) {
+        return SgNf { tag: sg_s("AutomationNotFoundError"), label: sg_s("Automation"), field: sg_s("automationID") };
+    };
+    if sg_has_prefix(operation, sg_s("blob.")) {
+        return SgNf { tag: sg_s("BlobNotFoundError"), label: sg_s("Blob"), field: sg_s("blobID") };
+    };
+    if sg_has_prefix(operation, sg_s("project.")) {
+        return SgNf { tag: sg_s("ProjectNotFoundError"), label: sg_s("Project"), field: sg_s("projectID") };
+    };
+    if sg_has_prefix(operation, sg_s("shell.")) {
+        return SgNf { tag: sg_s("ShellNotFoundError"), label: sg_s("Shell"), field: sg_s("id") };
+    };
+    if sg_has_prefix(operation, sg_s("pty.")) || sg_has_prefix(operation, sg_s("persistentPty.")) {
+        return SgNf { tag: sg_s("PtyNotFoundError"), label: sg_s("Pty"), field: sg_s("ptyID") };
+    };
+    if sg_has_prefix(operation, sg_s("push.")) {
+        return SgNf { tag: sg_s("PushDeviceNotFoundError"), label: sg_s("Push device"), field: sg_s("deviceID") };
+    };
+    if sg_has_prefix(operation, sg_s("skill.")) {
+        return SgNf { tag: sg_s("SkillNotFoundError"), label: sg_s("Skill"), field: sg_s("skillID") };
+    };
+    if sg_has_prefix(operation, sg_s("plugin.")) {
+        return SgNf { tag: sg_s("PluginNotFoundError"), label: sg_s("Plugin"), field: sg_s("pluginID") };
+    };
+    if sg_has_prefix(operation, sg_s("mcp.")) {
+        return SgNf { tag: sg_s("McpServerNotFoundError"), label: sg_s("MCP server"), field: sg_s("server") };
+    };
+    if sg_has_prefix(operation, sg_s("integration.")) {
+        return SgNf { tag: sg_s("IntegrationNotFoundError"), label: sg_s("Integration"), field: sg_s("integrationID") };
+    };
+    if sg_has_prefix(operation, sg_s("permission.")) {
+        return SgNf { tag: sg_s("PermissionSavedNotFoundError"), label: sg_s("Permission"), field: sg_s("id") };
+    };
+    if sg_has_prefix(operation, sg_s("form.")) {
+        return SgNf { tag: sg_s("FormNotFoundError"), label: sg_s("Form"), field: sg_s("formID") };
+    };
+    return SgNf { tag: sg_s("UnknownError"), label: sg_s("Resource"), field: sg_s("id") };
+}
+
+fn sg_not_found(rt: &SgRt, operation: Str, id: Str) -> Result<SgResponse, SgErr> {
+    let nf: SgNf = sg_not_found_tag(sg_strip_experimental(operation));
+    if sg_eq(nf.tag, sg_s("UnknownError")) {
+        let ref_res: Result<Str, SgErr> = sg_unknown_error_ref(rt);
+        let ref_v: Str = match ref_res {
+            Ok(v) => { v },
+            Err(e) => { return Err(e); }
+        };
+        let fields: Vec<JsonTField> = Vec::new();
+        fields.push(sg_jfield(sg_s("ref"), JsonT::JString(ref_v)));
+        return Ok(sg_error(sg_s("UnknownError"), fields, sg_s("Unexpected server error. Check server logs for details.")));
+    };
+    let fields2: Vec<JsonTField> = Vec::new();
+    fields2.push(sg_jfield(nf.field, JsonT::JString(id)));
+    return Ok(sg_error(nf.tag, fields2, sg_cat3(nf.label, sg_s(" not found: "), id)));
+}
+
+fn sg_collection_name(operation: Str) -> Str {
+    let op: Str = sg_strip_experimental(operation);
+    if sg_eq(op, sg_s("permission.saved.list")) || sg_eq(op, sg_s("permission.saved.remove")) {
+        return sg_s("permission_saved");
+    };
+    if sg_eq(op, sg_s("permission.request.list")) || sg_eq(op, sg_s("permission.request.get")) {
+        return sg_s("permission");
+    };
+    let dot: i64 = sg_index_of_byte(op, 46);
+    if dot >= 0 { return sg_sub(op, 0, dot); };
+    return op;
+}
+
+fn sg_id_param_names() -> Vec<Str> {
+    let names: Vec<Str> = Vec::new();
+    names.push(sg_s("artifactID"));
+    names.push(sg_s("automationID"));
+    names.push(sg_s("blobID"));
+    names.push(sg_s("credentialID"));
+    names.push(sg_s("projectID"));
+    names.push(sg_s("ptyID"));
+    names.push(sg_s("deviceID"));
+    names.push(sg_s("skillID"));
+    names.push(sg_s("server"));
+    names.push(sg_s("integrationID"));
+    names.push(sg_s("id"));
+    names.push(sg_s("name"));
+    return names;
+}
+
+fn sg_id_param(params: &Vec<SgPair>) -> Option<Str> {
+    let names: Vec<Str> = sg_id_param_names();
+    let found: Option<Str> = None;
+    let done: bool = false;
+    let i: i64 = 0;
+    while i < len(names) && !done {
+        let v: Option<Str> = sg_assoc(params, names[i]);
+        match v {
+            Some(x) => { found = Some(x); done = true; },
+            None => {}
+        };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn sg_crud_wrap(state: &SgState, wrap: i64, value: JsonT) -> SgResponse {
+    if wrap == 1 { return sg_location_data(state, value); };
+    let none_i: Option<i64> = None;
+    return sg_data(none_i, value);
+}
+
+fn sg_crud_denied(state: &SgState, action: Str, resource: Str) -> bool {
+    return match sg_policy_effect(state, action, resource) {
+        Some(v) => { sg_eq(v, sg_s("deny")) },
+        None => { false }
+    };
+}
+
+fn sg_crud_skill_items(arena: &SgArena, state: &SgState, request: &SgRequest) -> Vec<JsonT> {
+    let rows: Vec<JsonT> = sg_skill_rows(arena, state, request);
+    let out: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(rows) {
+        let keep: bool = match sg_item_id(&rows[i]) {
+            Some(id) => { !sg_crud_denied(state, sg_s("skill.use"), id) },
+            None => { true }
+        };
+        if keep { out.push(json_t_clone(&rows[i])); };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sg_crud_integration_items(arena: &SgArena, state: &SgState, name: Str) -> Vec<JsonT> {
+    let items: Vec<JsonT> = sg_collection_items(arena, state, name);
+    let out: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        let is_mcp: bool = match json_find(sg_s("metadata"), &items[i]) {
+            Some(md) => {
+                match sg_string_field(&md, sg_s("source")) {
+                    Some(v) => { sg_eq(v, sg_s("mcp")) },
+                    None => { false }
+                }
+            },
+            None => { false }
+        };
+        let keep: bool = is_mcp;
+        if !keep {
+            keep = match sg_item_id(&items[i]) {
+                Some(id) => { !sg_crud_denied(state, sg_s("integration.connect"), id) },
+                None => { true }
+            };
+        };
+        if keep { out.push(json_t_clone(&items[i])); };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sg_crud_list(arena: &SgArena, state: &SgState, request: &SgRequest, operation: Str, name: Str, wrap: i64) -> SgResponse {
+    let items: Vec<JsonT> = Vec::new();
+    if sg_eq(operation, sg_s("skill.list")) {
+        items = sg_crud_skill_items(arena, state, request);
+    } else if sg_eq(operation, sg_s("integration.list")) {
+        items = sg_crud_integration_items(arena, state, name);
+    } else {
+        items = sg_collection_items(arena, state, name);
+    };
+    return sg_crud_wrap(state, wrap, JsonT::JArray(items));
+}
+
+fn sg_crud_create(arena: &SgArena, state: &SgState, request: &SgRequest, name: Str, wrap: i64) -> SgResponse {
+    let parsed: Result<JsonT, SgResponse> = sg_parse_body(request);
+    let payload: JsonT = match parsed {
+        Ok(v) => { v },
+        Err(r) => { return r; }
+    };
+    // Option.value evaluates its default eagerly in OCaml:
+    // next_id runs (and bumps the counter) even when the
+    // payload carries an id.
+    let generated: Str = sg_next_id(state, name);
+    let id: Str = sg_opt_str_or(sg_string_field(&payload, sg_s("id")), generated);
+    let item: JsonT = sg_with_id(&payload, id);
+    let idx: i64 = sg_collection_idx(state, name);
+    let stored: i64 = sg_arena_push(arena, json_t_clone(&item));
+    state.collections[idx].items.push(stored);
+    return sg_crud_wrap(state, wrap, item);
+}
+
+fn sg_crud_get(rt: &SgRt, arena: &SgArena, state: &SgState, operation: Str, name: Str, params: &Vec<SgPair>, wrap: i64) -> Result<SgResponse, SgErr> {
+    let id_opt: Option<Str> = sg_id_param(params);
+    let id: Str = match id_opt {
+        Some(v) => { v },
+        None => {
+            let none_s: Option<Str> = None;
+            return Ok(sg_invalid(none_s, none_s, sg_s("id is required")));
+        }
+    };
+    let found: Option<JsonT> = sg_find_item(arena, state, name, id);
+    return match found {
+        Some(item) => { Ok(sg_crud_wrap(state, wrap, item)) },
+        None => { sg_not_found(rt, operation, id) }
+    };
+}
+
+fn sg_crud_update(rt: &SgRt, arena: &SgArena, state: &SgState, request: &SgRequest, operation: Str, name: Str, params: &Vec<SgPair>, wrap: i64) -> Result<SgResponse, SgErr> {
+    let id_opt: Option<Str> = sg_id_param(params);
+    let parsed: Result<JsonT, SgResponse> = sg_parse_body(request);
+    let has_id: bool = match id_opt {
+        Some(_) => { true },
+        None => { false }
+    };
+    let payload_ok: bool = match parsed {
+        Ok(_) => { true },
+        Err(_) => { false }
+    };
+    if has_id && payload_ok {
+        let id: Str = match id_opt {
+            Some(v) => { v },
+            None => { sg_s("") }
+        };
+        let payload: JsonT = match parsed {
+            Ok(v) => { v },
+            Err(_) => { JsonT::JNull }
+        };
+        let found: Option<JsonT> = sg_find_item(arena, state, name, id);
+        let item: JsonT = match found {
+            Some(v) => { v },
+            None => { return sg_not_found(rt, operation, id); }
+        };
+        let updated: JsonT = sg_merge(&payload, &item);
+        let stored: i64 = sg_arena_push(arena, json_t_clone(&updated));
+        let idx: i64 = sg_collection_idx(state, name);
+        let i: i64 = 0;
+        while i < len(state.collections[idx].items) {
+            if sg_item_id_eq(&arena.data[state.collections[idx].items[i]], id) {
+                state.collections[idx].items[i] = stored;
+            };
+            i = i + 1;
+        }
+        return Ok(sg_crud_wrap(state, wrap, updated));
+    };
+    match parsed {
+        Err(r) => { return Ok(r); },
+        Ok(_) => {}
+    };
+    let none_s: Option<Str> = None;
+    return Ok(sg_invalid(none_s, none_s, sg_s("id is required")));
+}
+
+fn sg_crud_remove(rt: &SgRt, arena: &SgArena, state: &SgState, operation: Str, name: Str, params: &Vec<SgPair>) -> Result<SgResponse, SgErr> {
+    let id_opt: Option<Str> = sg_id_param(params);
+    let id: Str = match id_opt {
+        Some(v) => { v },
+        None => {
+            let none_s: Option<Str> = None;
+            return Ok(sg_invalid(none_s, none_s, sg_s("id is required")));
+        }
+    };
+    let pos: i64 = sg_find_item_pos(arena, state, name, id);
+    if pos < 0 { return sg_not_found(rt, operation, id); };
+    let idx: i64 = sg_collection_idx(state, name);
+    let kept: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < len(state.collections[idx].items) {
+        if !sg_item_id_eq(&arena.data[state.collections[idx].items[i]], id) {
+            kept.push(state.collections[idx].items[i]);
+        };
+        i = i + 1;
+    }
+    state.collections[idx].items = kept;
+    return Ok(sg_no_content());
+}
+
+fn sg_rindex_byte(s: Str, b: i64) -> i64 {
+    let found: i64 = -1;
+    let i: i64 = sg_len(s) - 1;
+    while i >= 0 && found < 0 {
+        if sg_byte(s, i) == b { found = i; };
+        i = i - 1;
+    }
+    return found;
+}
+
+fn sg_crud(rt: &SgRt, arena: &SgArena, state: &SgState, request: &SgRequest, operation: Str, params: &Vec<SgPair>, wrap: i64) -> Result<Option<SgResponse>, SgErr> {
+    let name: Str = sg_collection_name(operation);
+    let cidx: i64 = sg_collection_idx(state, name);
+    let touched: i64 = cidx;
+    if touched == -1 { return Ok(None); };
+    let dot: i64 = sg_rindex_byte(operation, 46);
+    let suffix: Str = sg_s("");
+    if dot >= 0 {
+        suffix = sg_sub(operation, dot + 1, sg_len(operation) - dot - 1);
+    } else {
+        suffix = operation;
+    };
+    if sg_eq(suffix, sg_s("list")) || sg_eq(suffix, sg_s("providers")) {
+        return Ok(Some(sg_crud_list(arena, state, request, operation, name, wrap)));
+    };
+    if sg_eq(suffix, sg_s("create")) || sg_eq(suffix, sg_s("add")) {
+        return Ok(Some(sg_crud_create(arena, state, request, name, wrap)));
+    };
+    if sg_eq(suffix, sg_s("get")) {
+        let res: Result<SgResponse, SgErr> = sg_crud_get(rt, arena, state, operation, name, params, wrap);
+        return match res {
+            Ok(r) => { Ok(Some(r)) },
+            Err(e) => { Err(e) }
+        };
+    };
+    if sg_eq(suffix, sg_s("update")) {
+        let res2: Result<SgResponse, SgErr> = sg_crud_update(rt, arena, state, request, operation, name, params, wrap);
+        return match res2 {
+            Ok(r) => { Ok(Some(r)) },
+            Err(e) => { Err(e) }
+        };
+    };
+    if sg_eq(suffix, sg_s("remove")) || sg_eq(suffix, sg_s("delete")) {
+        let res3: Result<SgResponse, SgErr> = sg_crud_remove(rt, arena, state, operation, name, params);
+        return match res3 {
+            Ok(r) => { Ok(Some(r)) },
+            Err(e) => { Err(e) }
+        };
+    };
+    return Ok(None);
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# server_gap Stages A+B+C object-mode differential. The oracle compiles
+# server_gap Stages A+B+C+D object-mode differential. The oracle compiles
 # the verbatim Stage A+B+C slice of lib/server_gap.ml (oracle_src:
 # json/protocol verbatim, http_server request/response/header/
 # query_param/percent_decode/trim/json_response verbatim, server9
@@ -86,9 +86,9 @@ step "native run"
 step "sla lines: $(wc -l < "$EVIDENCE/server_gap_sla.txt")"
 
 if diff -u "$EVIDENCE/server_gap_ocaml.txt" "$EVIDENCE/server_gap_sla.txt" > "$EVIDENCE/server_gap_diff.txt"; then
-  echo "PASS server_gap Stages A+B+C object-mode differential: $(wc -l < "$EVIDENCE/server_gap_ocaml.txt") lines, 0 diff" | tee "$EVIDENCE/server_gap_verdict.txt"
+  echo "PASS server_gap Stages A+B+C+D object-mode differential: $(wc -l < "$EVIDENCE/server_gap_ocaml.txt") lines, 0 diff" | tee "$EVIDENCE/server_gap_verdict.txt"
 else
-  echo "FAIL server_gap Stages A+B+C object-mode differential" | tee "$EVIDENCE/server_gap_verdict.txt"
+  echo "FAIL server_gap Stages A+B+C+D object-mode differential" | tee "$EVIDENCE/server_gap_verdict.txt"
   head -80 "$EVIDENCE/server_gap_diff.txt"
   exit 1
 fi

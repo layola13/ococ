@@ -1,5 +1,6 @@
 (* Face for Protocol: errors table + error_status verbatim from
-   lib/protocol.ml; server_gap Stage A uses only error_status. *)
+   lib/protocol.ml; Stage D adds the route record verbatim
+   (crud reads route.operation). *)
 
 let errors =
   [
@@ -52,3 +53,11 @@ let errors =
   ]
 
 let error_status name = List.assoc_opt name errors
+
+type route = {
+  group : string;
+  method_ : string;
+  operation : string;
+  path : string;
+  experimental : bool;
+}

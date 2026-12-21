@@ -256,8 +256,8 @@ fn h_fields1(k: Str, v: JsonT) -> Vec<JsonTField> {
     return f;
 }
 
-fn h_rt_fresh() -> SgRt {
-    return sg_rt_new(sg_s("/cwd"), 4744917124795858944, 4242, h_range_bytes(0, 16));
+fn h_rt_fresh(sarena: &SgStateArena) -> SgRt {
+    return sg_rt_new(sg_s("/cwd"), 4744917124795858944, 4242, h_range_bytes(0, 16), sarena);
 }
 
 fn h_set_stream(rt: &SgRt, stream: Str, fail: bool) {
@@ -272,7 +272,8 @@ fn h_uuid_case(rt: &SgRt, label: Str) {
 }
 
 fn h_s1() {
-    let rt: SgRt = h_rt_fresh();
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
     h_set_stream(&rt, h_range_bytes(0, 16), false);
     h_uuid_case(&rt, sg_s("S1.1"));
     h_set_stream(&rt, h_repeat_byte(255, 16), false);
@@ -322,7 +323,8 @@ fn h_rb_case(rt: &SgRt, label: Str, count: i64) {
 }
 
 fn h_s2() {
-    let rt: SgRt = h_rt_fresh();
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
     h_set_stream(&rt, sg_s("abc"), false);
     h_rb_case(&rt, sg_s("S2.1"), 0);
     h_rb_case(&rt, sg_s("S2.2"), 3);
@@ -349,7 +351,8 @@ fn h_now_case(rt: &SgRt, label: Str, bits: u64) {
 }
 
 fn h_s3() {
-    let rt: SgRt = h_rt_fresh();
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
     h_now_case(&rt, sg_s("S3.1"), 0);
     h_now_case(&rt, sg_s("S3.2"), 9223372036854775808);
     h_now_case(&rt, sg_s("S3.3"), 4609434218613702656);
@@ -380,7 +383,8 @@ fn h_state_lines(rt: &SgRt, label: Str, state: &SgState) {
 }
 
 fn h_s4() {
-    let rt: SgRt = h_rt_fresh();
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
     h_set_stream(&rt, h_range_bytes(0, 64), false);
     let st1: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
     h_state_lines(&rt, sg_s("S4.1"), &st1);
@@ -405,113 +409,134 @@ fn h_resp_line(label: Str, r: SgResponse) {
 }
 
 fn h_s5() {
-    let rt1: SgRt = h_rt_fresh();
-    sg_configure(&rt1, sg_configure_args_new());
-    h_state_lines(&rt1, sg_s("S5.1"), &rt1.default_state);
-    let rt2: SgRt = h_rt_fresh();
-    rt2.default_state.auth_username = sg_s("custom");
+    let sarena1: SgStateArena = sg_state_arena_new();
+    let rt1: SgRt = h_rt_fresh(&sarena1);
+    sg_configure(&rt1, &sarena1, sg_configure_args_new());
+    h_state_lines(&rt1, sg_s("S5.1"), &sarena1.state);
+    let sarena2: SgStateArena = sg_state_arena_new();
+    let rt2: SgRt = h_rt_fresh(&sarena2);
+    sarena2.state.auth_username = sg_s("custom");
     let a2: SgConfigureArgs = sg_configure_args_new();
     a2.has_password = true; a2.password = sg_s("secret");
-    sg_configure(&rt2, a2);
-    h_state_lines(&rt2, sg_s("S5.2"), &rt2.default_state);
-    let rt3: SgRt = h_rt_fresh();
+    sg_configure(&rt2, &sarena2, a2);
+    h_state_lines(&rt2, sg_s("S5.2"), &sarena2.state);
+    let sarena3: SgStateArena = sg_state_arena_new();
+    let rt3: SgRt = h_rt_fresh(&sarena3);
     let a3: SgConfigureArgs = sg_configure_args_new();
     a3.has_machines_enabled = true; a3.machines_enabled = true;
-    sg_configure(&rt3, a3);
-    h_state_lines(&rt3, sg_s("S5.3"), &rt3.default_state);
-    let rt4: SgRt = h_rt_fresh();
+    sg_configure(&rt3, &sarena3, a3);
+    h_state_lines(&rt3, sg_s("S5.3"), &sarena3.state);
+    let sarena4: SgStateArena = sg_state_arena_new();
+    let rt4: SgRt = h_rt_fresh(&sarena4);
     let a4: SgConfigureArgs = sg_configure_args_new();
     a4.has_pair_denied = true; a4.pair_denied = sg_s("closed");
-    sg_configure(&rt4, a4);
-    h_state_lines(&rt4, sg_s("S5.4"), &rt4.default_state);
-    let rt5: SgRt = h_rt_fresh();
+    sg_configure(&rt4, &sarena4, a4);
+    h_state_lines(&rt4, sg_s("S5.4"), &sarena4.state);
+    let sarena5: SgStateArena = sg_state_arena_new();
+    let rt5: SgRt = h_rt_fresh(&sarena5);
     let a5: SgConfigureArgs = sg_configure_args_new();
     a5.has_directory = true; a5.directory = sg_s("/work");
-    sg_configure(&rt5, a5);
-    h_state_lines(&rt5, sg_s("S5.5"), &rt5.default_state);
-    let rt6: SgRt = h_rt_fresh();
+    sg_configure(&rt5, &sarena5, a5);
+    h_state_lines(&rt5, sg_s("S5.5"), &sarena5.state);
+    h_s5x();
+}
+
+fn h_s5x() {
+    let sarena6: SgStateArena = sg_state_arena_new();
+    let rt6: SgRt = h_rt_fresh(&sarena6);
     let a6: SgConfigureArgs = sg_configure_args_new();
     a6.has_directory = true; a6.directory = sg_s("/work");
-    sg_configure(&rt6, a6);
+    sg_configure(&rt6, &sarena6, a6);
     rt6.now_bits = 4609434218613702656;
-    sg_configure(&rt6, a6);
+    sg_configure(&rt6, &sarena6, a6);
     let a6b: SgConfigureArgs = sg_configure_args_new();
     a6b.has_directory = true; a6b.directory = sg_s("/other");
-    sg_configure(&rt6, a6b);
-    h_state_lines(&rt6, sg_s("S5.6"), &rt6.default_state);
-    let rt7: SgRt = h_rt_fresh();
+    sg_configure(&rt6, &sarena6, a6b);
+    h_state_lines(&rt6, sg_s("S5.6"), &sarena6.state);
+    let sarena7: SgStateArena = sg_state_arena_new();
+    let rt7: SgRt = h_rt_fresh(&sarena7);
     let a7: SgConfigureArgs = sg_configure_args_new();
     a7.has_project_id = true; a7.project_id = sg_s("proj");
-    sg_configure(&rt7, a7);
-    h_state_lines(&rt7, sg_s("S5.7"), &rt7.default_state);
-    let rt8: SgRt = h_rt_fresh();
+    sg_configure(&rt7, &sarena7, a7);
+    h_state_lines(&rt7, sg_s("S5.7"), &sarena7.state);
+    let sarena8: SgStateArena = sg_state_arena_new();
+    let rt8: SgRt = h_rt_fresh(&sarena8);
     let a8: SgConfigureArgs = sg_configure_args_new();
     a8.has_db = true; a8.db_token = 7;
-    sg_configure(&rt8, a8);
-    h_state_lines(&rt8, sg_s("S5.8"), &rt8.default_state);
-    let rt9: SgRt = h_rt_fresh();
+    sg_configure(&rt8, &sarena8, a8);
+    h_state_lines(&rt8, sg_s("S5.8"), &sarena8.state);
+    let sarena9: SgStateArena = sg_state_arena_new();
+    let rt9: SgRt = h_rt_fresh(&sarena9);
     rt9.load_hook_record = true;
     let a9: SgConfigureArgs = sg_configure_args_new();
     a9.has_db = true; a9.db_token = 9;
-    sg_configure(&rt9, a9);
+    sg_configure(&rt9, &sarena9, a9);
     let a9b: SgConfigureArgs = sg_configure_args_new();
     a9b.has_db = true; a9b.db_token = 11;
-    sg_configure(&rt9, a9b);
-    h_state_lines(&rt9, sg_s("S5.9"), &rt9.default_state);
-    let rt10: SgRt = h_rt_fresh();
-    rt10.default_state.registry_present = true;
+    sg_configure(&rt9, &sarena9, a9b);
+    h_state_lines(&rt9, sg_s("S5.9"), &sarena9.state);
+    let sarena10: SgStateArena = sg_state_arena_new();
+    let rt10: SgRt = h_rt_fresh(&sarena10);
+    sarena10.state.registry_present = true;
     let a10: SgConfigureArgs = sg_configure_args_new();
     a10.has_db = true; a10.db_token = 5;
-    sg_configure(&rt10, a10);
-    h_state_lines(&rt10, sg_s("S5.10"), &rt10.default_state);
-    let rt11: SgRt = h_rt_fresh();
-    rt11.default_state.registry_present = true;
+    sg_configure(&rt10, &sarena10, a10);
+    h_state_lines(&rt10, sg_s("S5.10"), &sarena10.state);
+    let sarena11: SgStateArena = sg_state_arena_new();
+    let rt11: SgRt = h_rt_fresh(&sarena11);
+    sarena11.state.registry_present = true;
     let a11: SgConfigureArgs = sg_configure_args_new();
     a11.has_machine_relays = true; a11.machine_relays_present = true;
     a11.machine_relays.push(sg_s("r1")); a11.machine_relays.push(sg_s("r2"));
-    sg_configure(&rt11, a11);
-    h_state_lines(&rt11, sg_s("S5.11"), &rt11.default_state);
+    sg_configure(&rt11, &sarena11, a11);
+    h_state_lines(&rt11, sg_s("S5.11"), &sarena11.state);
 }
 
 fn h_s5b() {
-    let rt12: SgRt = h_rt_fresh();
-    rt12.default_state.registry_present = true;
+    let sarena12: SgStateArena = sg_state_arena_new();
+    let rt12: SgRt = h_rt_fresh(&sarena12);
+    sarena12.state.registry_present = true;
     let a12: SgConfigureArgs = sg_configure_args_new();
     a12.has_machine_relays = true; a12.machine_relays_present = true;
-    sg_configure(&rt12, a12);
-    h_state_lines(&rt12, sg_s("S5.12"), &rt12.default_state);
-    let rt13: SgRt = h_rt_fresh();
-    rt13.default_state.registry_present = true;
+    sg_configure(&rt12, &sarena12, a12);
+    h_state_lines(&rt12, sg_s("S5.12"), &sarena12.state);
+    let sarena13: SgStateArena = sg_state_arena_new();
+    let rt13: SgRt = h_rt_fresh(&sarena13);
+    sarena13.state.registry_present = true;
     let a13: SgConfigureArgs = sg_configure_args_new();
     a13.has_machine_relays = true; a13.machine_relays_present = false;
-    sg_configure(&rt13, a13);
-    h_state_lines(&rt13, sg_s("S5.13"), &rt13.default_state);
-    let rt14: SgRt = h_rt_fresh();
+    sg_configure(&rt13, &sarena13, a13);
+    h_state_lines(&rt13, sg_s("S5.13"), &sarena13.state);
+    let sarena14: SgStateArena = sg_state_arena_new();
+    let rt14: SgRt = h_rt_fresh(&sarena14);
     let a14: SgConfigureArgs = sg_configure_args_new();
     a14.has_machine_relays = true; a14.machine_relays_present = true;
     a14.machine_relays.push(sg_s("x"));
-    sg_configure(&rt14, a14);
-    h_state_lines(&rt14, sg_s("S5.14"), &rt14.default_state);
-    let rt15: SgRt = h_rt_fresh();
+    sg_configure(&rt14, &sarena14, a14);
+    h_state_lines(&rt14, sg_s("S5.14"), &sarena14.state);
+    let sarena15: SgStateArena = sg_state_arena_new();
+    let rt15: SgRt = h_rt_fresh(&sarena15);
     let a15: SgConfigureArgs = sg_configure_args_new();
     a15.has_pty_handoff = true;
     a15.pty_handoff = Some(h_jobj(h_fields1(sg_s("a"), h_jnum(sg_s("1")))));
-    sg_configure(&rt15, a15);
-    h_state_lines(&rt15, sg_s("S5.15"), &rt15.default_state);
-    let rt16: SgRt = h_rt_fresh();
+    sg_configure(&rt15, &sarena15, a15);
+    h_state_lines(&rt15, sg_s("S5.15"), &sarena15.state);
+    let sarena16: SgStateArena = sg_state_arena_new();
+    let rt16: SgRt = h_rt_fresh(&sarena16);
     let a16: SgConfigureArgs = sg_configure_args_new();
     a16.has_pty_handoff = true;
     a16.pty_handoff = Some(h_jobj(h_fields1(sg_s("a"), h_jnum(sg_s("1")))));
-    sg_configure(&rt16, a16);
+    sg_configure(&rt16, &sarena16, a16);
     let a16b: SgConfigureArgs = sg_configure_args_new();
     a16b.has_pty_handoff = true; a16b.pty_handoff = None;
-    sg_configure(&rt16, a16b);
-    h_state_lines(&rt16, sg_s("S5.16"), &rt16.default_state);
+    sg_configure(&rt16, &sarena16, a16b);
+    h_state_lines(&rt16, sg_s("S5.16"), &sarena16.state);
 }
 
 fn h_s5c() {
-    let rt17: SgRt = h_rt_fresh();
-    rt17.default_state.registry_present = true;
+    let sarena17: SgStateArena = sg_state_arena_new();
+    let rt17: SgRt = h_rt_fresh(&sarena17);
+    sarena17.state.registry_present = true;
     rt17.load_hook_record = true;
     let a17: SgConfigureArgs = sg_configure_args_new();
     a17.has_password = true; a17.password = sg_s("pw2");
@@ -523,33 +548,38 @@ fn h_s5c() {
     a17.has_machine_relays = true; a17.machine_relays_present = true;
     a17.machine_relays.push(sg_s("relay-a"));
     a17.has_pty_handoff = true; a17.pty_handoff = Some(h_jstr(sg_s("hand")));
-    sg_configure(&rt17, a17);
-    h_state_lines(&rt17, sg_s("S5.17"), &rt17.default_state);
-    let rt18: SgRt = h_rt_fresh();
+    sg_configure(&rt17, &sarena17, a17);
+    h_state_lines(&rt17, sg_s("S5.17"), &sarena17.state);
+    let sarena18: SgStateArena = sg_state_arena_new();
+    let rt18: SgRt = h_rt_fresh(&sarena18);
     rt18.now_bits = 9221120237041090561;
     let a18: SgConfigureArgs = sg_configure_args_new();
     a18.has_directory = true; a18.directory = sg_s("/nan");
-    sg_configure(&rt18, a18);
-    h_state_lines(&rt18, sg_s("S5.18"), &rt18.default_state);
-    let rt19: SgRt = h_rt_fresh();
+    sg_configure(&rt18, &sarena18, a18);
+    h_state_lines(&rt18, sg_s("S5.18"), &sarena18.state);
+    let sarena19: SgStateArena = sg_state_arena_new();
+    let rt19: SgRt = h_rt_fresh(&sarena19);
     rt19.now_bits = 9223372036854775808;
     let a19: SgConfigureArgs = sg_configure_args_new();
     a19.has_directory = true; a19.directory = sg_s("/negzero");
-    sg_configure(&rt19, a19);
-    h_state_lines(&rt19, sg_s("S5.19"), &rt19.default_state);
-    let rt20: SgRt = h_rt_fresh();
+    sg_configure(&rt19, &sarena19, a19);
+    h_state_lines(&rt19, sg_s("S5.19"), &sarena19.state);
+    let sarena20: SgStateArena = sg_state_arena_new();
+    let rt20: SgRt = h_rt_fresh(&sarena20);
     rt20.now_bits = 9218868437227405312;
     let a20: SgConfigureArgs = sg_configure_args_new();
     a20.has_directory = true; a20.directory = sg_s("/inf");
-    sg_configure(&rt20, a20);
-    h_state_lines(&rt20, sg_s("S5.20"), &rt20.default_state);
-    let rt21: SgRt = h_rt_fresh();
+    sg_configure(&rt20, &sarena20, a20);
+    h_state_lines(&rt20, sg_s("S5.20"), &sarena20.state);
+    let sarena21: SgStateArena = sg_state_arena_new();
+    let rt21: SgRt = h_rt_fresh(&sarena21);
     h_set_stream(&rt21, h_range_bytes(0, 64), false);
     rt21.urandom_pos = 16;
     let st21: SgState = sg_make_state(&rt21, None, false, None, None, sg_s(""));
     sg_attach_db(&rt21, &st21, 3);
     h_state_lines(&rt21, sg_s("S5.21"), &st21);
-    let rt22: SgRt = h_rt_fresh();
+    let sarena22: SgStateArena = sg_state_arena_new();
+    let rt22: SgRt = h_rt_fresh(&sarena22);
     h_set_stream(&rt22, h_range_bytes(0, 64), false);
     rt22.urandom_pos = 16;
     rt22.load_hook_record = true;
@@ -705,7 +735,8 @@ fn h_set_rand(rt: &SgRt, vals: Vec<i64>) {
 }
 
 fn h_s6d() {
-    let rt: SgRt = h_rt_fresh();
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
     let v1: Vec<i64> = Vec::new();
     v1.push(0); v1.push(1); v1.push(2); v1.push(3); v1.push(4); v1.push(5); v1.push(6); v1.push(7);
     h_set_rand(&rt, v1);
@@ -1055,7 +1086,8 @@ fn h_evs(label: Str, evs: Vec<SgEventOut>) {
 }
 
 fn h_s10() {
-    let rt: SgRt = h_rt_fresh();
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
     let arena: SgArena = sg_arena_new();
     let st: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
     h_evs(sg_s("S10.1"), sg_drain_events_with_id(&arena, &st));
@@ -1074,7 +1106,8 @@ fn h_s10() {
 }
 
 fn h_s10b() {
-    let rt: SgRt = h_rt_fresh();
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
     let arena: SgArena = sg_arena_new();
     let st: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
     let f3: Vec<JsonTField> = Vec::new();
@@ -1129,7 +1162,8 @@ fn h_poll_ev(arena: &SgArena, t: Str, d: JsonT) -> SgPollEv {
 }
 
 fn h_s11() {
-    let rt: SgRt = h_rt_fresh();
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
     let arena: SgArena = sg_arena_new();
     let st: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
     sg_poll_registries(&st);
@@ -1155,7 +1189,8 @@ fn h_s11() {
 }
 
 fn h_s11b() {
-    let rt2: SgRt = h_rt_fresh();
+    let sarena2: SgStateArena = sg_state_arena_new();
+    let rt2: SgRt = h_rt_fresh(&sarena2);
     let arena2: SgArena = sg_arena_new();
     let st2: SgState = sg_make_state(&rt2, None, false, None, None, sg_s(""));
     let fh: Vec<JsonTField> = Vec::new();
@@ -1168,24 +1203,28 @@ fn h_s11b() {
     st2.persistent_scripted.push(h_poll_ev(&arena2, sg_s("ppt.up"), JsonT::JNull));
     sg_poll_registries(&st2);
     h_evs(sg_s("S11.9"), sg_drain_events_with_id(&arena2, &st2));
-    let rt3: SgRt = h_rt_fresh();
+    let sarena3: SgStateArena = sg_state_arena_new();
+    let rt3: SgRt = h_rt_fresh(&sarena3);
     let st3: SgState = sg_make_state(&rt3, None, false, None, None, sg_s(""));
     rt3.gp_state = sg_s("/gp/state/");
     sg_persistent_registry(&rt3, &st3);
     h_regs(sg_s("S11.10"), &st3);
-    let rt4: SgRt = h_rt_fresh();
+    let sarena4: SgStateArena = sg_state_arena_new();
+    let rt4: SgRt = h_rt_fresh(&sarena4);
     let st4: SgState = sg_make_state(&rt4, None, false, None, None, sg_s(""));
     sg_shell_registry(&rt4, &st4);
     h_regs(sg_s("S11.11"), &st4);
 }
 
 fn h_s11c() {
-    let rt5: SgRt = h_rt_fresh();
+    let sarena5: SgStateArena = sg_state_arena_new();
+    let rt5: SgRt = h_rt_fresh(&sarena5);
     let st5: SgState = sg_make_state(&rt5, None, false, None, None, sg_s(""));
     st5.project_id = sg_s("proj1");
     sg_shell_registry(&rt5, &st5);
     h_regs(sg_s("S11.12"), &st5);
-    let rt6: SgRt = h_rt_fresh();
+    let sarena6: SgStateArena = sg_state_arena_new();
+    let rt6: SgRt = h_rt_fresh(&sarena6);
     let arena6: SgArena = sg_arena_new();
     let st6: SgState = sg_make_state(&rt6, None, false, None, None, sg_s(""));
     rt6.gp_data = sg_s("/gp/data/");
@@ -1253,15 +1292,18 @@ fn h_reg_of(label: Str, rt: &SgRt, state: &SgState) {
 }
 
 fn h_s12() {
-    let rt: SgRt = h_rt_fresh();
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
     rt.home_key_exists = true;
     rt.home_key_contents = h_range_bytes(100, 32);
     h_ident(sg_s("S12.1"), &rt);
-    let rt2: SgRt = h_rt_fresh();
+    let sarena2: SgStateArena = sg_state_arena_new();
+    let rt2: SgRt = h_rt_fresh(&sarena2);
     rt2.home_key_exists = true;
     rt2.home_key_contents = h_range_bytes(100, 31);
     h_ident(sg_s("S12.2"), &rt2);
-    let rt3: SgRt = h_rt_fresh();
+    let sarena3: SgStateArena = sg_state_arena_new();
+    let rt3: SgRt = h_rt_fresh(&sarena3);
     rt3.home_key_exists = true;
     rt3.home_key_contents = h_range_bytes(100, 33);
     h_ident(sg_s("S12.3"), &rt3);
@@ -1271,40 +1313,48 @@ fn h_s12() {
 }
 
 fn h_s12b() {
-    let rt4: SgRt = h_rt_fresh();
+    let sarena4: SgStateArena = sg_state_arena_new();
+    let rt4: SgRt = h_rt_fresh(&sarena4);
     rt4.home_key_exists = true;
     rt4.home_key_contents = sg_s("");
     h_ident(sg_s("S12.4"), &rt4);
-    let rt5: SgRt = h_rt_fresh();
+    let sarena5: SgStateArena = sg_state_arena_new();
+    let rt5: SgRt = h_rt_fresh(&sarena5);
     h_set_stream(&rt5, h_range_bytes(200, 40), false);
     h_ident(sg_s("S12.5"), &rt5);
     rt5.home_key_exists = true;
     rt5.home_key_contents = rt5.home_key_written;
     h_ident(sg_s("S12.6"), &rt5);
-    let rt6: SgRt = h_rt_fresh();
+    let sarena6: SgStateArena = sg_state_arena_new();
+    let rt6: SgRt = h_rt_fresh(&sarena6);
     rt6.home_key_exists = true;
     rt6.home_key_contents = h_range_bytes(100, 32);
     rt6.identity_derive_ok = false;
     h_ident(sg_s("S12.7"), &rt6);
-    let rt7: SgRt = h_rt_fresh();
+    let sarena7: SgStateArena = sg_state_arena_new();
+    let rt7: SgRt = h_rt_fresh(&sarena7);
     h_set_stream(&rt7, h_range_bytes(0, 16), true);
     h_ident(sg_s("S12.8"), &rt7);
 }
 
 fn h_s12c() {
-    let rt8: SgRt = h_rt_fresh();
+    let sarena8: SgStateArena = sg_state_arena_new();
+    let rt8: SgRt = h_rt_fresh(&sarena8);
     h_set_stream(&rt8, h_range_bytes(0, 10), false);
     h_ident(sg_s("S12.9"), &rt8);
-    let rt9: SgRt = h_rt_fresh();
+    let sarena9: SgStateArena = sg_state_arena_new();
+    let rt9: SgRt = h_rt_fresh(&sarena9);
     h_set_stream(&rt9, h_range_bytes(0, 40), false);
     rt9.home_key_create_fail = true;
     h_ident(sg_s("S12.10"), &rt9);
-    let rt10: SgRt = h_rt_fresh();
+    let sarena10: SgStateArena = sg_state_arena_new();
+    let rt10: SgRt = h_rt_fresh(&sarena10);
     rt10.gp_data = sg_s("/gp/data/");
     rt10.home_key_exists = true;
     rt10.home_key_contents = sg_s("short");
     h_ident(sg_s("S12.11"), &rt10);
-    let rt11: SgRt = h_rt_fresh();
+    let sarena11: SgStateArena = sg_state_arena_new();
+    let rt11: SgRt = h_rt_fresh(&sarena11);
     let st11: SgState = sg_make_state(&rt11, None, false, None, None, sg_s(""));
     rt11.home_key_exists = true;
     rt11.home_key_contents = h_range_bytes(100, 32);
@@ -1315,14 +1365,16 @@ fn h_s12c() {
 }
 
 fn h_s12d() {
-    let rt12: SgRt = h_rt_fresh();
+    let sarena12: SgStateArena = sg_state_arena_new();
+    let rt12: SgRt = h_rt_fresh(&sarena12);
     let st12: SgState = sg_make_state(&rt12, None, false, None, None, sg_s(""));
     rt12.home_key_exists = true;
     rt12.home_key_contents = h_range_bytes(100, 32);
     sg_attach_db(&rt12, &st12, 7);
     h_reg_quiet(&rt12, &st12);
     h_reg(sg_s("S12.15"), &st12);
-    let rt13: SgRt = h_rt_fresh();
+    let sarena13: SgStateArena = sg_state_arena_new();
+    let rt13: SgRt = h_rt_fresh(&sarena13);
     let st13: SgState = sg_make_state(&rt13, None, false, None, None, sg_s(""));
     rt13.home_key_exists = true;
     rt13.home_key_contents = h_range_bytes(100, 32);
@@ -1334,14 +1386,16 @@ fn h_s12d() {
 }
 
 fn h_s12e() {
-    let rt14: SgRt = h_rt_fresh();
+    let sarena14: SgStateArena = sg_state_arena_new();
+    let rt14: SgRt = h_rt_fresh(&sarena14);
     let st14: SgState = sg_make_state(&rt14, None, false, None, None, sg_s(""));
     rt14.home_key_exists = true;
     rt14.home_key_contents = h_range_bytes(100, 32);
     st14.machine_relays_present = true;
     h_reg_quiet(&rt14, &st14);
     h_reg(sg_s("S12.17"), &st14);
-    let rt15: SgRt = h_rt_fresh();
+    let sarena15: SgStateArena = sg_state_arena_new();
+    let rt15: SgRt = h_rt_fresh(&sarena15);
     let st15: SgState = sg_make_state(&rt15, None, false, None, None, sg_s(""));
     let face_id: SgIdentity = match sg_identity_of_seed(&rt15, h_range_bytes(50, 32)) {
         Some(v) => { v },
@@ -1353,13 +1407,15 @@ fn h_s12e() {
     h_reg(sg_s("S12.18"), &st15);
     h_reg_quiet(&rt15, &st15);
     h_reg(sg_s("S12.19"), &st15);
-    let rt16: SgRt = h_rt_fresh();
+    let sarena16: SgStateArena = sg_state_arena_new();
+    let rt16: SgRt = h_rt_fresh(&sarena16);
     let st16: SgState = sg_make_state(&rt16, None, false, None, None, sg_s(""));
     sg_attach_db(&rt16, &st16, 9);
     let face2: SgRegFace = sg_reg_face_new(face_id.seed, face_id.public_key);
     sg_set_registry(&st16, face2);
     h_reg(sg_s("S12.20"), &st16);
-    let rt17: SgRt = h_rt_fresh();
+    let sarena17: SgStateArena = sg_state_arena_new();
+    let rt17: SgRt = h_rt_fresh(&sarena17);
     let st17: SgState = sg_make_state(&rt17, None, false, None, None, sg_s(""));
     rt17.home_key_exists = true;
     rt17.home_key_contents = sg_s("tiny");
@@ -1436,7 +1492,8 @@ fn h_codes1(code: Str) -> Vec<Str> {
 }
 
 fn h_s13() {
-    let rt: SgRt = h_rt_fresh();
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
     let st: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
     st.pair_denied = Some(sg_s("nope"));
     h_issue(sg_s("S13.1"), &rt, &st);
@@ -1458,14 +1515,16 @@ fn h_policy_pair_deny() -> JsonT {
 }
 
 fn h_s13a2() {
-    let rt2: SgRt = h_rt_fresh();
+    let sarena2: SgStateArena = sg_state_arena_new();
+    let rt2: SgRt = h_rt_fresh(&sarena2);
     let st2: SgState = sg_make_state(&rt2, None, false, None, None, sg_s(""));
     st2.policies.push(h_policy_pair_deny());
     h_issue(sg_s("S13.3"), &rt2, &st2);
 }
 
 fn h_s13b() {
-    let rt3: SgRt = h_rt_fresh();
+    let sarena3: SgStateArena = sg_state_arena_new();
+    let rt3: SgRt = h_rt_fresh(&sarena3);
     let st3: SgState = sg_make_state(&rt3, None, false, None, None, sg_s(""));
     st3.auth_password = Some(sg_s("pw"));
     h_set_stream(&rt3, h_range_bytes(0, 64), false);
@@ -1492,7 +1551,8 @@ fn h_s13b() {
 
 fn h_s13c() {
     let code: Str = sauth_base64url_encode(h_range_bytes(0, 16));
-    let rt4: SgRt = h_rt_fresh();
+    let sarena4: SgStateArena = sg_state_arena_new();
+    let rt4: SgRt = h_rt_fresh(&sarena4);
     let st4: SgState = sg_make_state(&rt4, None, false, None, None, sg_s(""));
     st4.auth_password = Some(sg_s("pw"));
     h_set_stream(&rt4, h_range_bytes(0, 64), false);
@@ -1500,21 +1560,24 @@ fn h_s13c() {
     rt4.now_bits = 4744917126058344448;
     h_connect(sg_s("S13.16"), &rt4, &st4, None, h_params1(sg_s("code"), code));
     h_pair_codes(sg_s("S13.17"), &st4, h_codes1(code));
-    let rt5: SgRt = h_rt_fresh();
+    let sarena5: SgStateArena = sg_state_arena_new();
+    let rt5: SgRt = h_rt_fresh(&sarena5);
     let st5: SgState = sg_make_state(&rt5, None, false, None, None, sg_s(""));
     st5.auth_password = Some(sg_s("pw"));
     h_set_stream(&rt5, h_range_bytes(0, 64), false);
     h_issue_quiet(&rt5, &st5);
     rt5.now_bits = 4744917126054150144;
     h_connect(sg_s("S13.18"), &rt5, &st5, None, h_params1(sg_s("code"), code));
-    let rt6: SgRt = h_rt_fresh();
+    let sarena6: SgStateArena = sg_state_arena_new();
+    let rt6: SgRt = h_rt_fresh(&sarena6);
     let st6: SgState = sg_make_state(&rt6, None, false, None, None, sg_s(""));
     st6.auth_password = Some(sg_s("pw"));
     h_set_stream(&rt6, h_range_bytes(0, 64), false);
     h_issue_quiet(&rt6, &st6);
     rt6.now_bits = 4744917126052052992;
     h_connect(sg_s("S13.19"), &rt6, &st6, None, h_params1(sg_s("code"), code));
-    let rt7: SgRt = h_rt_fresh();
+    let sarena7: SgStateArena = sg_state_arena_new();
+    let rt7: SgRt = h_rt_fresh(&sarena7);
     let st7: SgState = sg_make_state(&rt7, None, false, None, None, sg_s(""));
     h_set_stream(&rt7, h_range_bytes(0, 64), false);
     h_issue_quiet(&rt7, &st7);
@@ -1524,20 +1587,23 @@ fn h_s13c() {
 
 fn h_s13d() {
     let code: Str = sauth_base64url_encode(h_range_bytes(0, 16));
-    let rt8: SgRt = h_rt_fresh();
+    let sarena8: SgStateArena = sg_state_arena_new();
+    let rt8: SgRt = h_rt_fresh(&sarena8);
     let st8: SgState = sg_make_state(&rt8, None, false, None, None, sg_s(""));
     st8.auth_password = Some(sg_s(""));
     h_set_stream(&rt8, h_range_bytes(0, 64), false);
     h_issue_quiet(&rt8, &st8);
     h_connect(sg_s("S13.22"), &rt8, &st8, None, h_params1(sg_s("code"), code));
-    let rt9: SgRt = h_rt_fresh();
+    let sarena9: SgStateArena = sg_state_arena_new();
+    let rt9: SgRt = h_rt_fresh(&sarena9);
     let st9: SgState = sg_make_state(&rt9, None, false, None, None, sg_s(""));
     st9.auth_password = Some(sg_s("pw"));
     h_set_stream(&rt9, h_range_bytes(0, 64), false);
     h_issue_quiet(&rt9, &st9);
     h_connect(sg_s("S13.23"), &rt9, &st9, Some(sg_s("x text/html y")), h_params1(sg_s("code"), sg_s("a b&c")));
     h_connect(sg_s("S13.24"), &rt9, &st9, Some(sg_s("TEXT/HTML")), h_params1(sg_s("code"), code));
-    let rt10: SgRt = h_rt_fresh();
+    let sarena10: SgStateArena = sg_state_arena_new();
+    let rt10: SgRt = h_rt_fresh(&sarena10);
     let st10: SgState = sg_make_state(&rt10, None, false, None, None, sg_s(""));
     st10.auth_password = Some(sg_s("pw"));
     let i: i64 = 0;
@@ -1561,7 +1627,8 @@ fn h_s13d() {
 
 fn h_s13e() {
     let code: Str = sauth_base64url_encode(h_range_bytes(0, 16));
-    let rt11: SgRt = h_rt_fresh();
+    let sarena11: SgStateArena = sg_state_arena_new();
+    let rt11: SgRt = h_rt_fresh(&sarena11);
     let st11: SgState = sg_make_state(&rt11, None, false, None, None, sg_s(""));
     st11.auth_password = Some(sg_s("pw"));
     let j: i64 = 0;
@@ -1572,7 +1639,8 @@ fn h_s13e() {
     h_set_stream(&rt11, h_range_bytes(0, 64), false);
     h_issue_quiet(&rt11, &st11);
     h_pair_codes(sg_s("S13.29"), &st11, h_codes1(sg_s("c0")));
-    let rt12: SgRt = h_rt_fresh();
+    let sarena12: SgStateArena = sg_state_arena_new();
+    let rt12: SgRt = h_rt_fresh(&sarena12);
     let st12: SgState = sg_make_state(&rt12, None, false, None, None, sg_s(""));
     h_set_stream(&rt12, h_range_bytes(0, 64), false);
     h_issue_quiet(&rt12, &st12);
@@ -1580,11 +1648,13 @@ fn h_s13e() {
     h_set_stream(&rt12, h_range_bytes(0, 64), false);
     h_issue_quiet(&rt12, &st12);
     h_pair_codes(sg_s("S13.30"), &st12, h_codes1(code));
-    let rt13: SgRt = h_rt_fresh();
+    let sarena13: SgStateArena = sg_state_arena_new();
+    let rt13: SgRt = h_rt_fresh(&sarena13);
     let st13: SgState = sg_make_state(&rt13, None, false, None, None, sg_s(""));
     h_set_stream(&rt13, h_range_bytes(0, 16), true);
     h_issue(sg_s("S13.31"), &rt13, &st13);
-    let rt14: SgRt = h_rt_fresh();
+    let sarena14: SgStateArena = sg_state_arena_new();
+    let rt14: SgRt = h_rt_fresh(&sarena14);
     let st14: SgState = sg_make_state(&rt14, None, false, None, None, sg_s(""));
     h_set_stream(&rt14, h_range_bytes(0, 8), false);
     h_issue(sg_s("S13.32"), &rt14, &st14);
@@ -1662,14 +1732,16 @@ fn h_s14b() {
 }
 
 fn h_s14c() {
-    let rt: SgRt = h_rt_fresh();
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
     let arena: SgArena = sg_arena_new();
     let st: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
     match sg_machine_list(&rt, &arena, &st) {
         Ok(r) => { h_resp_line(sg_s("S14.10"), r); },
         Err(e) => { h_line(sg_cat3(sg_s("S14.10"), sg_s(" "), h_exn_b(e))); }
     };
-    let rt2: SgRt = h_rt_fresh();
+    let sarena2: SgStateArena = sg_state_arena_new();
+    let rt2: SgRt = h_rt_fresh(&sarena2);
     let arena2: SgArena = sg_arena_new();
     let st2: SgState = sg_make_state(&rt2, None, false, None, None, sg_s(""));
     st2.machines_enabled = true;
@@ -1719,8 +1791,8 @@ fn h_s14e2(rt2: &SgRt, arena2: &SgArena, st2: &SgState) {
 
 // --- Stage C sections ---
 
-fn h_c_fresh() -> SgRt {
-    let rt: SgRt = h_rt_fresh();
+fn h_c_fresh(sarena: &SgStateArena) -> SgRt {
+    let rt: SgRt = h_rt_fresh(sarena);
     rt.home_key_exists = true;
     rt.home_key_contents = h_range_bytes(100, 32);
     rt.ml_secret = h_range_bytes(200, 512);
@@ -1828,7 +1900,8 @@ fn h_c_conn_entry(name: Str, key_present: bool, alive: bool, home: Str) -> SgReg
 }
 
 fn h_s15() {
-    let rt: SgRt = h_c_fresh();
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_c_fresh(&sarena);
     let off: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
     h_add(sg_s("S15.1"), &rt, &off, sg_s("{\"name\":\"web-1\"}"));
     let st: SgState = h_c_state(&rt);
@@ -1951,7 +2024,8 @@ fn h_s15d(rt: &SgRt, st: &SgState, n: i64) {
 }
 
 fn h_s16() {
-    let rt: SgRt = h_c_fresh();
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_c_fresh(&sarena);
     let off: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
     h_remove(sg_s("S16.1"), &rt, &off, h_q1(sg_s("name"), sg_s("web-1")));
     let st: SgState = h_c_state(&rt);
@@ -2033,7 +2107,8 @@ fn h_reply_ok() -> JsonT {
 }
 
 fn h_s17() {
-    let rt: SgRt = h_c_fresh();
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_c_fresh(&sarena);
     let arena: SgArena = sg_arena_new();
     let off: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
     h_update(sg_s("S17.1"), &rt, &arena, &off, sg_s("{}"), h_q1(sg_s("name"), sg_s("web-1")));
@@ -2202,7 +2277,8 @@ fn h_ticket(label: Str, rt: &SgRt, st: &SgState, query: Vec<SgPair>) {
 }
 
 fn h_s19() {
-    let rt: SgRt = h_c_fresh();
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_c_fresh(&sarena);
     let off: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
     h_ticket(sg_s("S19.1"), &rt, &off, h_q1(sg_s("path"), sg_s("web-1:/x")));
     let st: SgState = h_c_state(&rt);
@@ -2272,7 +2348,8 @@ fn h_items_main() -> Vec<SgPair> {
 }
 
 fn h_s20() {
-    let rt: SgRt = h_c_fresh();
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_c_fresh(&sarena);
     let arena: SgArena = sg_arena_new();
     let off: SgState = sg_make_state(&rt, None, false, None, None, sg_s(""));
     h_file(sg_s("S20.1"), &rt, &arena, &off, h_q1(sg_s("path"), sg_s("web-1:/x")), false);
@@ -2371,6 +2448,991 @@ fn h_s20e(rt: &SgRt, arena: &SgArena, st: &SgState, stp: &SgState, ticket: Str) 
     h_c_calls(sg_s("S20.38"), st);
 }
 
+// --- Stage D harness helpers ---
+
+fn h_d_state(rt: &SgRt) -> SgState {
+    return sg_make_state(rt, None, false, None, None, sg_s(""));
+}
+
+fn h_set_db(state: &SgState, path: Str) {
+    state.db_token = 5;
+    state.db_path = path;
+}
+
+fn h_jid(id: Str) -> JsonT {
+    return h_jobj(h_fields1(sg_s("id"), h_jstr(id)));
+}
+
+fn h_obj2(k1: Str, v1: JsonT, k2: Str, v2: JsonT) -> JsonT {
+    let f: Vec<JsonTField> = Vec::new();
+    f.push(sg_jfield(k1, v1));
+    f.push(sg_jfield(k2, v2));
+    return JsonT::JObject(f);
+}
+
+fn h_obj3(k1: Str, v1: JsonT, k2: Str, v2: JsonT, k3: Str, v3: JsonT) -> JsonT {
+    let f: Vec<JsonTField> = Vec::new();
+    f.push(sg_jfield(k1, v1));
+    f.push(sg_jfield(k2, v2));
+    f.push(sg_jfield(k3, v3));
+    return JsonT::JObject(f);
+}
+
+fn h_items1(a: JsonT) -> Vec<JsonT> {
+    let v: Vec<JsonT> = Vec::new();
+    v.push(a);
+    return v;
+}
+
+fn h_items2(a: JsonT, b: JsonT) -> Vec<JsonT> {
+    let v: Vec<JsonT> = Vec::new();
+    v.push(a);
+    v.push(b);
+    return v;
+}
+
+fn h_items3(a: JsonT, b: JsonT, c: JsonT) -> Vec<JsonT> {
+    let v: Vec<JsonT> = Vec::new();
+    v.push(a);
+    v.push(b);
+    v.push(c);
+    return v;
+}
+
+fn h_sort_strs(items: Vec<Str>) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        let item: Str = items[i];
+        let pos: i64 = len(out) as i64;
+        let j: i64 = 0;
+        let placed: bool = false;
+        while j < len(out) && !placed {
+            if sg_str_compare(item, out[j]) < 0 { pos = j; placed = true; };
+            j = j + 1;
+        }
+        let next: Vec<Str> = Vec::new();
+        let k: i64 = 0;
+        while k < pos { next.push(out[k]); k = k + 1; }
+        next.push(item);
+        while k < len(out) { next.push(out[k]); k = k + 1; }
+        out = next;
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_cols_dump(label: Str, arena: &SgArena, state: &SgState) {
+    let names: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(state.collections) {
+        names.push(state.collections[i].name);
+        i = i + 1;
+    }
+    let sorted: Vec<Str> = h_sort_strs(names);
+    h_line(sg_cat4(label, sg_s(" cols="), sg_i64_str(len(sorted) as i64), sg_cat(sg_s(" counter="), sg_i64_str(state.counter))));
+    let n: i64 = 0;
+    while n < len(sorted) {
+        let items: Vec<JsonT> = sg_collection_items(arena, state, sorted[n]);
+        let out: Str = sg_cat4(label, sg_s(" col "), h_esc(sorted[n]), sg_cat(sg_s(" n="), sg_i64_str(len(items) as i64)));
+        out = sg_cat(out, sg_s(" ["));
+        let j: i64 = 0;
+        while j < len(items) {
+            if j > 0 { out = sg_cat(out, sg_s(";")); };
+            out = sg_cat(out, h_jshow(&items[j]));
+            j = j + 1;
+        }
+        out = sg_cat(out, sg_s("]"));
+        h_line(out);
+        n = n + 1;
+    }
+}
+
+fn h_exec_dump(label: Str, rt: &SgRt) {
+    h_line(sg_cat3(label, sg_s(" exec="), sg_i64_str(len(rt.db_exec_log) as i64)));
+    let i: i64 = 0;
+    while i < len(rt.db_exec_log) {
+        h_line(sg_cat4(label, sg_cat(sg_s(" x"), sg_i64_str(i)), sg_s(" "), h_esc(rt.db_exec_log[i])));
+        i = i + 1;
+    }
+    rt.db_exec_log = Vec::new();
+}
+
+fn h_query_dump(label: Str, rt: &SgRt) {
+    h_line(sg_cat3(label, sg_s(" queries="), sg_i64_str(len(rt.db_query_log) as i64)));
+    let i: i64 = 0;
+    while i < len(rt.db_query_log) {
+        let cols: Str = sg_s("");
+        let j: i64 = 0;
+        while j < len(rt.db_query_log[i].cols) {
+            if j > 0 { cols = sg_cat(cols, sg_s(";")); };
+            cols = sg_cat(cols, h_esc(rt.db_query_log[i].cols[j]));
+            j = j + 1;
+        }
+        h_line(sg_cat4(label, sg_cat(sg_s(" q"), sg_i64_str(i)), sg_cat3(sg_s(" cols=["), cols, sg_s("] rest=")), h_esc(rt.db_query_log[i].rest)));
+        i = i + 1;
+    }
+    rt.db_query_log = Vec::new();
+}
+
+fn h_sort_fs(items: Vec<SgFsEntry>) -> Vec<SgFsEntry> {
+    let out: Vec<SgFsEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        let item: SgFsEntry = items[i];
+        let pos: i64 = len(out) as i64;
+        let j: i64 = 0;
+        let placed: bool = false;
+        while j < len(out) && !placed {
+            if sg_str_compare(item.path, out[j].path) < 0 { pos = j; placed = true; };
+            j = j + 1;
+        }
+        let next: Vec<SgFsEntry> = Vec::new();
+        let k: i64 = 0;
+        while k < pos { next.push(out[k]); k = k + 1; }
+        next.push(item);
+        while k < len(out) { next.push(out[k]); k = k + 1; }
+        out = next;
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_fs_dump(label: Str, rt: &SgRt) {
+    let entries: Vec<SgFsEntry> = h_sort_fs(rt.fs);
+    h_line(sg_cat3(label, sg_s(" fs="), sg_i64_str(len(entries) as i64)));
+    let i: i64 = 0;
+    while i < len(entries) {
+        let kind: Str = sg_s("dir");
+        if !entries[i].is_dir { kind = sg_cat(sg_s("file "), h_esc(entries[i].contents)); };
+        h_line(sg_cat4(label, sg_s(" f "), h_esc(entries[i].path), sg_cat(sg_s(" "), kind)));
+        i = i + 1;
+    }
+}
+
+fn h_resp_opt(label: Str, res: Result<Option<SgResponse>, SgErr>) {
+    match res {
+        Ok(v) => {
+            match v {
+                Some(r) => { h_resp_line(label, r); },
+                None => { h_line(sg_cat(label, sg_s(" none"))); }
+            };
+        },
+        Err(e) => { h_line(sg_cat3(label, sg_s(" "), h_exn_b(e))); }
+    };
+}
+
+fn h_crud(label: Str, rt: &SgRt, arena: &SgArena, state: &SgState, request: SgRequest, operation: Str, params: Vec<SgPair>, wrap: i64) {
+    let req: SgRequest = request;
+    h_resp_opt(label, sg_crud(rt, arena, state, &req, operation, &params, wrap));
+}
+
+fn h_nf(label: Str, rt: &SgRt, operation: Str, id: Str) {
+    match sg_not_found(rt, operation, id) {
+        Ok(r) => { h_resp_line(label, r); },
+        Err(e) => { h_line(sg_cat3(label, sg_s(" "), h_exn_b(e))); }
+    };
+}
+
+fn h_write(label: Str, rt: &SgRt, path: Str, contents: Str) {
+    match sg_write_file(rt, path, contents) {
+        Ok(_) => { h_line(sg_cat(label, sg_s(" ok"))); },
+        Err(e) => { h_line(sg_cat3(label, sg_s(" "), h_exn_b(e))); }
+    };
+}
+
+fn h_persist(label: Str, rt: &SgRt, state: &SgState, item: JsonT) {
+    match sg_persist_artifact(rt, state, &item) {
+        Ok(_) => { h_line(sg_cat(label, sg_s(" ok"))); },
+        Err(e) => { h_line(sg_cat3(label, sg_s(" "), h_exn_b(e))); }
+    };
+}
+
+fn h_col(v: Str) -> SgDbCol {
+    return SgDbCol { present: true, v: v };
+}
+
+fn h_col_none() -> SgDbCol {
+    return SgDbCol { present: false, v: sg_s("") };
+}
+
+fn h_row14(c0: SgDbCol, c1: SgDbCol, c2: SgDbCol, c3: SgDbCol, c4: SgDbCol, c5: SgDbCol, c6: SgDbCol, c7: SgDbCol, c8: SgDbCol, c9: SgDbCol, c10: SgDbCol, c11: SgDbCol, c12: SgDbCol, c13: SgDbCol) -> SgDbRow {
+    let cols: Vec<SgDbCol> = Vec::new();
+    cols.push(c0); cols.push(c1); cols.push(c2); cols.push(c3);
+    cols.push(c4); cols.push(c5); cols.push(c6); cols.push(c7);
+    cols.push(c8); cols.push(c9); cols.push(c10); cols.push(c11);
+    cols.push(c12); cols.push(c13);
+    return SgDbRow { cols: cols };
+}
+
+fn h_art_row(id: Str, proj: Str, sess: SgDbCol, dir: Str, prov: Str, title: Str, entry: Str, url: Str, vis: SgDbCol, dest: SgDbCol, manifest: SgDbCol, receipt: SgDbCol, created: Str, updated: Str) -> SgDbRow {
+    return h_row14(h_col(id), h_col(proj), sess, h_col(dir), h_col(prov), h_col(title), h_col(entry), h_col(url), vis, dest, manifest, receipt, h_col(created), h_col(updated));
+}
+
+fn h_find_line(label: Str, arena: &SgArena, st: &SgState, name: Str, id: Str) {
+    let found: Option<JsonT> = sg_find_item(arena, st, name, id);
+    h_line(sg_cat(label, h_oj(&found)));
+}
+
+fn h_with_id_line(label: Str, payload: &JsonT, id: Str) {
+    let out: JsonT = sg_with_id(payload, id);
+    h_line(sg_cat(label, h_jshow(&out)));
+}
+
+fn h_merge_line(label: Str, updates: &JsonT, item: &JsonT) {
+    let out: JsonT = sg_merge(updates, item);
+    h_line(sg_cat(label, h_jshow(&out)));
+}
+
+fn h_parse_line(label: Str, o: Option<Str>) {
+    let parsed: Option<JsonT> = sg_parse_json_opt(o);
+    h_line(sg_cat(label, h_oj(&parsed)));
+}
+
+fn h_s21() {
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
+    let arena: SgArena = sg_arena_new();
+    let st: SgState = h_d_state(&rt);
+    h_cols_dump(sg_s("S21.1"), &arena, &st);
+    sg_seed(&arena, &st, sg_s("skill"), h_items2(h_jid(sg_s("s1")), h_jid(sg_s("s2"))));
+    h_cols_dump(sg_s("S21.2"), &arena, &st);
+    h_find_line(sg_s("S21.3 find="), &arena, &st, sg_s("skill"), sg_s("s1"));
+    h_find_line(sg_s("S21.4 find="), &arena, &st, sg_s("skill"), sg_s("zz"));
+    h_find_line(sg_s("S21.5 find="), &arena, &st, sg_s("nope"), sg_s("s1"));
+    h_cols_dump(sg_s("S21.6"), &arena, &st);
+    h_s21b(&rt, &arena, &st);
+}
+
+fn h_s21b(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    let id42: JsonT = h_jobj(h_fields1(sg_s("id"), h_jnum(sg_s("42"))));
+    h_line(sg_cat(sg_s("S21.7 item_id="), h_os(sg_item_id(&id42))));
+    let empty_obj: JsonT = h_jobj(Vec::new());
+    h_line(sg_cat(sg_s("S21.8 item_id="), h_os(sg_item_id(&empty_obj))));
+    let str_x: JsonT = h_jstr(sg_s("x"));
+    h_line(sg_cat(sg_s("S21.9 item_id="), h_os(sg_item_id(&str_x))));
+    let dup_id: JsonT = h_obj2(sg_s("id"), h_jstr(sg_s("a")), sg_s("id"), h_jstr(sg_s("b")));
+    h_line(sg_cat(sg_s("S21.10 item_id="), h_os(sg_item_id(&dup_id))));
+    sg_seed(arena, st, sg_s("dup"), h_items3(
+        h_obj2(sg_s("id"), h_jstr(sg_s("x")), sg_s("v"), h_jnum(sg_s("1"))),
+        h_obj2(sg_s("id"), h_jstr(sg_s("x")), sg_s("v"), h_jnum(sg_s("2"))),
+        h_jid(sg_s("y"))));
+    h_find_line(sg_s("S21.11 find="), arena, st, sg_s("dup"), sg_s("x"));
+    sg_seed(arena, st, sg_s("skill"), h_items1(h_jid(sg_s("s9"))));
+    h_cols_dump(sg_s("S21.12"), arena, st);
+    h_line(sg_cat(sg_s("S21.13 next="), h_esc(sg_next_id(st, sg_s("item")))));
+    h_line(sg_cat(sg_s("S21.14 next="), h_esc(sg_next_id(st, sg_s("")))));
+    st.counter = 4611686018427387903;
+    let c15: i64 = st.counter;
+    h_line(sg_cat4(sg_s("S21.15 next="), h_esc(sg_next_id(st, sg_s("w"))), sg_s(" counter="), sg_i64_str(c15)));
+    let c16: i64 = st.counter;
+    h_line(sg_cat4(sg_s("S21.16 next="), h_esc(sg_next_id(st, sg_s("w"))), sg_s(" counter="), sg_i64_str(c16)));
+    h_s21c(rt, arena, st);
+}
+
+fn h_s21c(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    let p1: JsonT = h_obj3(sg_s("a"), h_jnum(sg_s("1")), sg_s("id"), h_jstr(sg_s("old")), sg_s("b"), h_jnum(sg_s("2")));
+    h_with_id_line(sg_s("S21.17 with_id="), &p1, sg_s("new"));
+    let arr: Vec<JsonT> = Vec::new();
+    arr.push(h_jnum(sg_s("1")));
+    let p2: JsonT = JsonT::JArray(arr);
+    h_with_id_line(sg_s("S21.18 with_id="), &p2, sg_s("x"));
+    let p3: JsonT = h_obj2(sg_s("id"), h_jstr(sg_s("a")), sg_s("id"), h_jstr(sg_s("b")));
+    h_with_id_line(sg_s("S21.19 with_id="), &p3, sg_s("n"));
+    let p4: JsonT = h_jobj(Vec::new());
+    h_with_id_line(sg_s("S21.20 with_id="), &p4, sg_s("e"));
+    let m1u: JsonT = h_obj2(sg_s("b"), h_jnum(sg_s("9")), sg_s("c"), h_jnum(sg_s("3")));
+    let m1i: JsonT = h_obj2(sg_s("a"), h_jnum(sg_s("1")), sg_s("b"), h_jnum(sg_s("2")));
+    h_merge_line(sg_s("S21.21 merge="), &m1u, &m1i);
+    let m2u: JsonT = h_obj2(sg_s("a"), h_jnum(sg_s("9")), sg_s("a"), h_jnum(sg_s("8")));
+    let m2i: JsonT = h_jobj(h_fields1(sg_s("a"), h_jnum(sg_s("1"))));
+    h_merge_line(sg_s("S21.22 merge="), &m2u, &m2i);
+    let m3u: JsonT = h_obj2(sg_s("x"), h_jnum(sg_s("1")), sg_s("x"), h_jnum(sg_s("2")));
+    h_merge_line(sg_s("S21.23 merge="), &m3u, &m2i);
+    let m4u: JsonT = h_jstr(sg_s("s"));
+    h_merge_line(sg_s("S21.24 merge="), &m4u, &m2i);
+    let m5i: JsonT = h_jnum(sg_s("7"));
+    h_merge_line(sg_s("S21.25 merge="), &m2i, &m5i);
+    h_merge_line(sg_s("S21.26 merge="), &p4, &m2i);
+    h_merge_line(sg_s("S21.27 merge="), &m2i, &p4);
+    h_s21d(rt, arena, st);
+}
+
+fn h_rows_line(label: Str, arena: &SgArena, st: &SgState, request: SgRequest) {
+    let req: SgRequest = request;
+    let rows: Vec<JsonT> = sg_skill_rows(arena, st, &req);
+    let arr: JsonT = JsonT::JArray(rows);
+    h_line(sg_cat(label, sg_cat(sg_s(" rows="), h_jshow(&arr))));
+}
+
+fn h_s21d(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    let st2: SgState = h_d_state(rt);
+    sg_seed(arena, &st2, sg_s("skill"), h_items1(h_jid(sg_s("k1"))));
+    h_rows_line(sg_s("S21.28"), arena, &st2, h_req_qh(h_q1(sg_s("location[directory]"), sg_s("/other")), Vec::new()));
+    sg_set_skill_provider(&st2, 0);
+    h_rows_line(sg_s("S21.29"), arena, &st2, h_req_qh(h_q1(sg_s("location[directory]"), sg_s("/other")), Vec::new()));
+    h_rows_line(sg_s("S21.30"), arena, &st2, h_req_qh(h_q1(sg_s("location[directory]"), sg_s("/cwd")), Vec::new()));
+    h_rows_line(sg_s("S21.31"), arena, &st2, h_req_qh(Vec::new(), Vec::new()));
+    sg_set_skill_provider(&st2, 1);
+    h_rows_line(sg_s("S21.32"), arena, &st2, h_req_qh(h_q1(sg_s("location[directory]"), sg_s("/other")), Vec::new()));
+    let st3: SgState = h_d_state(rt);
+    h_rows_line(sg_s("S21.33"), arena, &st3, h_req_qh(Vec::new(), Vec::new()));
+    h_cols_dump(sg_s("S21.34"), arena, &st3);
+    sg_set_policies(st, h_items1(h_policy(sg_s("a.b"), sg_s("r"), sg_s("deny"))));
+    let pol_copy: Vec<JsonT> = Vec::new();
+    let pi: i64 = 0;
+    while pi < len(st.policies) { pol_copy.push(st.policies[pi]); pi = pi + 1; }
+    let pol_arr: JsonT = JsonT::JArray(pol_copy);
+    h_line(sg_cat(sg_s("S21.35 policies="), h_jshow(&pol_arr)));
+    let flags_v: JsonT = h_jobj(h_fields1(sg_s("x"), h_jnum(sg_s("1"))));
+    sg_set_flags(st, &flags_v);
+    h_line(sg_cat(sg_s("S21.36 flags="), h_esc(st.flags_json)));
+    let mig_v: JsonT = h_jobj(h_fields1(sg_s("v"), h_jnum(sg_s("2"))));
+    sg_set_migration_status(st, &mig_v);
+    let mig_out: Str = sg_s("-");
+    if st.migration_status_present { mig_out = h_esc(st.migration_status_json); };
+    h_line(sg_cat(sg_s("S21.37 mig="), mig_out));
+    h_cols_dump(sg_s("S21.38"), arena, st);
+}
+
+fn h_if_case(label: Str, payload: JsonT) {
+    h_line(sg_cat(label, sg_cat(sg_s(" int_field="), h_oi(sg_int_field(&payload, sg_s("n"))))));
+}
+
+fn h_n_obj(raw: Str) -> JsonT {
+    return h_jobj(h_fields1(sg_s("n"), h_jnum(raw)));
+}
+
+fn h_s22() {
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
+    let arena: SgArena = sg_arena_new();
+    let st: SgState = h_d_state(&rt);
+    h_line(sg_cat(sg_s("S22.1 sql_text="), h_esc(sg_sql_text(sg_s("abc")))));
+    h_line(sg_cat(sg_s("S22.2 sql_text="), h_esc(sg_sql_text(sg_s("")))));
+    let raw3: Vec<u8> = Vec::new();
+    raw3.push(0); raw3.push(255); raw3.push(10); raw3.push(39);
+    h_line(sg_cat(sg_s("S22.3 sql_text="), h_esc(sg_sql_text(h_bytes(raw3)))));
+    h_line(sg_cat(sg_s("S22.4 opt="), h_esc(sg_sql_text_opt(None))));
+    h_line(sg_cat(sg_s("S22.5 opt="), h_esc(sg_sql_text_opt(Some(sg_s("a'b"))))));
+    h_line(sg_cat(sg_s("S22.6 int="), h_esc(sg_sql_int_opt(None))));
+    h_line(sg_cat(sg_s("S22.7 int="), h_esc(sg_sql_int_opt(Some(-5)))));
+    h_line(sg_cat(sg_s("S22.8 json="), h_esc(sg_sql_json_opt(None))));
+    let j9: JsonT = h_jobj(h_fields1(sg_s("a"), h_jnum(sg_s("1"))));
+    h_line(sg_cat(sg_s("S22.9 json="), h_esc(sg_sql_json_opt(Some(j9)))));
+    h_parse_line(sg_s("S22.10 parse="), None);
+    h_parse_line(sg_s("S22.11 parse="), Some(sg_s("{\"a\":1}")));
+    h_parse_line(sg_s("S22.12 parse="), Some(sg_s("bad")));
+    h_parse_line(sg_s("S22.13 parse="), Some(sg_s(" 42 ")));
+    h_parse_line(sg_s("S22.14 parse="), Some(sg_s("")));
+    h_s22b(&rt, &arena, &st);
+}
+
+fn h_s22b(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    h_if_case(sg_s("S22.15"), h_n_obj(sg_s("42")));
+    h_if_case(sg_s("S22.16"), h_n_obj(sg_s("1.5")));
+    h_if_case(sg_s("S22.17"), h_n_obj(sg_s("-0")));
+    h_if_case(sg_s("S22.18"), h_n_obj(sg_s("9007199254740991")));
+    h_if_case(sg_s("S22.19"), h_n_obj(sg_s("9007199254740992")));
+    h_if_case(sg_s("S22.20"), h_n_obj(sg_s("9007199254740993")));
+    h_if_case(sg_s("S22.21"), h_n_obj(sg_s("1e3")));
+    h_if_case(sg_s("S22.22"), h_jobj(h_fields1(sg_s("n"), h_jstr(sg_s("42")))));
+    h_if_case(sg_s("S22.23"), h_jobj(Vec::new()));
+    h_if_case(sg_s("S22.24"), h_n_obj(sg_s("-9223372036854775808")));
+    h_if_case(sg_s("S22.25"), h_n_obj(sg_s("2.5e1")));
+    h_if_case(sg_s("S22.26"), h_n_obj(sg_s("0.5")));
+    h_if_case(sg_s("S22.27"), h_n_obj(sg_s("nan")));
+    h_if_case(sg_s("S22.28"), h_n_obj(sg_s("inf")));
+    h_if_case(sg_s("S22.29"), h_n_obj(sg_s("1e999")));
+    h_if_case(sg_s("S22.30"), h_n_obj(sg_s("-9007199254740991")));
+    let t31: JsonT = h_jobj(h_fields1(sg_s("time"), h_jobj(h_fields1(sg_s("created"), h_jnum(sg_s("5"))))));
+    h_line(sg_cat(sg_s("S22.31 time="), h_oi(sg_time_field(&t31, sg_s("created")))));
+    let t32: JsonT = h_jobj(h_fields1(sg_s("time"), h_jnum(sg_s("5"))));
+    h_line(sg_cat(sg_s("S22.32 time="), h_oi(sg_time_field(&t32, sg_s("created")))));
+    let t33: JsonT = h_jobj(Vec::new());
+    h_line(sg_cat(sg_s("S22.33 time="), h_oi(sg_time_field(&t33, sg_s("created")))));
+    let t34: JsonT = h_jobj(h_fields1(sg_s("time"), h_jobj(h_fields1(sg_s("created"), h_jstr(sg_s("x"))))));
+    h_line(sg_cat(sg_s("S22.34 time="), h_oi(sg_time_field(&t34, sg_s("created")))));
+    h_s22c(rt, arena, st);
+}
+
+fn h_er_case(label: Str, rt: &SgRt, st: &SgState) {
+    let out: Str = match sg_exec_db_result(rt, st, sg_s("S")) {
+        Ok(_) => { sg_s("ok") },
+        Err(m) => { sg_cat(sg_s("error "), h_esc(m)) }
+    };
+    h_line(sg_cat3(label, sg_s(" result="), out));
+    rt.db_exec_log = Vec::new();
+}
+
+fn h_s22c(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    h_line(sg_cat(sg_s("S22.35 data_dir="), h_esc(sg_data_dir(rt, st))));
+    h_set_db(st, sg_s(":memory:"));
+    h_line(sg_cat(sg_s("S22.36 data_dir="), h_esc(sg_data_dir(rt, st))));
+    h_set_db(st, sg_s("/var/db/app.db"));
+    h_line(sg_cat(sg_s("S22.37 data_dir="), h_esc(sg_data_dir(rt, st))));
+    h_set_db(st, sg_s("rel.db"));
+    h_line(sg_cat(sg_s("S22.38 data_dir="), h_esc(sg_data_dir(rt, st))));
+    st.db_token = -1;
+    rt.gp_data = sg_s("/alt");
+    h_line(sg_cat(sg_s("S22.39 data_dir="), h_esc(sg_data_dir(rt, st))));
+    rt.gp_data = sg_s("/gp/data");
+    sg_exec_db(rt, st, sg_s("X"));
+    h_exec_dump(sg_s("S22.40"), rt);
+    h_set_db(st, sg_s("/var/db/app.db"));
+    sg_exec_db(rt, st, sg_s("SELECT 1"));
+    h_exec_dump(sg_s("S22.41"), rt);
+    rt.db_exec_err_kind = 1;
+    rt.db_exec_err_msg = sg_s("boom");
+    sg_exec_db(rt, st, sg_s("SELECT 2"));
+    h_exec_dump(sg_s("S22.42"), rt);
+    h_er_case(sg_s("S22.43"), rt, st);
+    rt.db_exec_err_kind = 2;
+    rt.db_exec_err_msg = sg_s("id9");
+    h_er_case(sg_s("S22.44"), rt, st);
+    rt.db_exec_err_kind = 3;
+    rt.db_exec_err_msg = sg_s("dec");
+    h_er_case(sg_s("S22.45"), rt, st);
+    rt.db_exec_err_kind = 4;
+    rt.db_exec_err_msg = sg_s("inv");
+    h_er_case(sg_s("S22.46"), rt, st);
+    rt.db_exec_err_kind = 0;
+    h_er_case(sg_s("S22.47"), rt, st);
+    st.db_token = -1;
+    h_er_case(sg_s("S22.48"), rt, st);
+}
+
+fn h_s23() {
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
+    h_fs_dump(sg_s("S23.1"), &rt);
+    sg_mkdir_p(&rt, sg_s("/a/b/c"));
+    h_fs_dump(sg_s("S23.2"), &rt);
+    sg_mkdir_p(&rt, sg_s("/a/b/c"));
+    h_fs_dump(sg_s("S23.3"), &rt);
+    sg_mkdir_p(&rt, sg_s("/"));
+    sg_mkdir_p(&rt, sg_s("."));
+    sg_mkdir_p(&rt, sg_s(""));
+    h_fs_dump(sg_s("S23.4"), &rt);
+    sg_mkdir_p(&rt, sg_s("rel/x"));
+    h_fs_dump(sg_s("S23.5"), &rt);
+    let w1: Result<i64, SgErr> = sg_write_file(&rt, sg_s("/a/b/f.txt"), sg_s("hi"));
+    match w1 { Ok(_) => {}, Err(_) => {} };
+    h_fs_dump(sg_s("S23.6"), &rt);
+    h_line(sg_cat(sg_s("S23.7 read="), h_os(sg_read_file_opt(&rt, sg_s("/a/b/f.txt")))));
+    let w2: Result<i64, SgErr> = sg_write_file(&rt, sg_s("/a/b/f.txt"), sg_s("yo"));
+    match w2 { Ok(_) => {}, Err(_) => {} };
+    h_line(sg_cat(sg_s("S23.8 read="), h_os(sg_read_file_opt(&rt, sg_s("/a/b/f.txt")))));
+    h_line(sg_cat(sg_s("S23.9 read="), h_os(sg_read_file_opt(&rt, sg_s("/a/b/no")))));
+    h_line(sg_cat(sg_s("S23.10 read="), h_os(sg_read_file_opt(&rt, sg_s("/a/b")))));
+    let w3: Result<i64, SgErr> = sg_write_file(&rt, sg_s("/new/deep/g"), sg_s("g"));
+    match w3 { Ok(_) => {}, Err(_) => {} };
+    h_fs_dump(sg_s("S23.11"), &rt);
+    h_s23b(&rt);
+}
+
+fn h_s23b(rt: &SgRt) {
+    h_write(sg_s("S23.12"), rt, sg_s("/a"), sg_s("x"));
+    h_write(sg_s("S23.13"), rt, sg_s(""), sg_s("x"));
+    h_write(sg_s("S23.14"), rt, sg_s("/a/b/f.txt/sub"), sg_s("x"));
+    sg_mkdir_p(rt, sg_s("/a/b/f.txt/sub"));
+    h_fs_dump(sg_s("S23.15"), rt);
+    sg_remove_tree(rt, sg_s("/a/b"));
+    h_fs_dump(sg_s("S23.16"), rt);
+    sg_remove_tree(rt, sg_s("/missing"));
+    h_fs_dump(sg_s("S23.17"), rt);
+    let w: Result<i64, SgErr> = sg_write_file(rt, sg_s("/rel/f"), sg_s("r"));
+    match w { Ok(_) => {}, Err(_) => {} };
+    sg_remove_tree(rt, sg_s("/rel/f"));
+    h_fs_dump(sg_s("S23.18"), rt);
+    sg_remove_tree(rt, sg_s(""));
+    h_fs_dump(sg_s("S23.19"), rt);
+    let w2: Result<i64, SgErr> = sg_write_file(rt, sg_s("keep.txt"), sg_s("k"));
+    match w2 { Ok(_) => {}, Err(_) => {} };
+    sg_remove_tree(rt, sg_s("/"));
+    h_fs_dump(sg_s("S23.20"), rt);
+    h_s23c(rt);
+}
+
+fn h_sid(label: Str, id: Str) {
+    h_line(sg_cat3(label, sg_s(" safe="), h_b(sg_safe_id(id))));
+}
+
+fn h_dn(label: Str, path: Str) {
+    h_line(sg_cat3(label, sg_s(" dirname="), h_esc(sg_filename_dirname(path))));
+}
+
+fn h_readdir_line(label: Str, rt: &SgRt, path: Str) {
+    let entries: Vec<Str> = match sg_fs_readdir(rt, path) {
+        Ok(v) => { v },
+        Err(_) => { Vec::new() }
+    };
+    let out: Str = sg_cat(label, sg_s(" readdir=["));
+    let i: i64 = 0;
+    while i < len(entries) {
+        if i > 0 { out = sg_cat(out, sg_s(";")); };
+        out = sg_cat(out, h_esc(entries[i]));
+        i = i + 1;
+    }
+    out = sg_cat(out, sg_s("]"));
+    h_line(out);
+}
+
+fn h_s23c(rt: &SgRt) {
+    h_sid(sg_s("S23.21"), sg_s("a1"));
+    h_sid(sg_s("S23.22"), sg_s(""));
+    h_sid(sg_s("S23.23"), sg_s("."));
+    h_sid(sg_s("S23.24"), sg_s(".."));
+    h_sid(sg_s("S23.25"), sg_s("a/b"));
+    let nul_mid: Vec<u8> = Vec::new();
+    nul_mid.push(97); nul_mid.push(0); nul_mid.push(98);
+    h_sid(sg_s("S23.26"), h_bytes(nul_mid));
+    h_sid(sg_s("S23.27"), sg_s("..."));
+    h_sid(sg_s("S23.28"), sg_s("a b"));
+    let nul_only: Vec<u8> = Vec::new();
+    nul_only.push(0);
+    h_sid(sg_s("S23.29"), h_bytes(nul_only));
+    h_dn(sg_s("S23.30"), sg_s(""));
+    h_dn(sg_s("S23.31"), sg_s("."));
+    h_dn(sg_s("S23.32"), sg_s("/"));
+    h_dn(sg_s("S23.33"), sg_s("a"));
+    h_dn(sg_s("S23.34"), sg_s("a/"));
+    h_dn(sg_s("S23.35"), sg_s("a/b"));
+    h_dn(sg_s("S23.36"), sg_s("a/b/"));
+    h_dn(sg_s("S23.37"), sg_s("/a"));
+    h_dn(sg_s("S23.38"), sg_s("//a"));
+    h_dn(sg_s("S23.39"), sg_s("a//b"));
+    h_dn(sg_s("S23.40"), sg_s("a/."));
+    h_dn(sg_s("S23.41"), sg_s("a/.."));
+    h_dn(sg_s("S23.42"), sg_s(".."));
+    h_dn(sg_s("S23.43"), sg_s("../a"));
+    h_dn(sg_s("S23.44"), sg_s("./a"));
+    h_dn(sg_s("S23.45"), sg_s("a/./b"));
+    sg_mkdir_p(rt, sg_s("/o"));
+    let w1: Result<i64, SgErr> = sg_write_file(rt, sg_s("/o/b"), sg_s("1"));
+    match w1 { Ok(_) => {}, Err(_) => {} };
+    let w2: Result<i64, SgErr> = sg_write_file(rt, sg_s("/o/a"), sg_s("2"));
+    match w2 { Ok(_) => {}, Err(_) => {} };
+    sg_mkdir_p(rt, sg_s("/o/c"));
+    h_readdir_line(sg_s("S23.46"), rt, sg_s("/o"));
+    let w3: Result<i64, SgErr> = sg_write_file(rt, sg_s("/o/b"), sg_s("9"));
+    match w3 { Ok(_) => {}, Err(_) => {} };
+    h_readdir_line(sg_s("S23.47"), rt, sg_s("/o"));
+    sg_remove_tree(rt, sg_s("/o"));
+    h_fs_dump(sg_s("S23.48"), rt);
+}
+
+fn h_push_jstr(fields: &Vec<JsonTField>, name: Str, value: Str) {
+    fields.push(sg_jfield(name, h_jstr(value)));
+}
+
+fn h_full_info_a(fields: &Vec<JsonTField>) {
+    h_push_jstr(fields, sg_s("id"), sg_s("a1"));
+    h_push_jstr(fields, sg_s("provider"), sg_s("web"));
+    h_push_jstr(fields, sg_s("sessionID"), sg_s("s1"));
+    h_push_jstr(fields, sg_s("title"), sg_s("T"));
+}
+
+fn h_full_info_b(fields: &Vec<JsonTField>) {
+    h_push_jstr(fields, sg_s("entry"), sg_s("e.html"));
+    h_push_jstr(fields, sg_s("url"), sg_s("u"));
+    h_push_jstr(fields, sg_s("visibility"), sg_s("pub"));
+    fields.push(sg_jfield(sg_s("time"), h_obj2(sg_s("created"), h_jnum(sg_s("11")), sg_s("updated"), h_jnum(sg_s("22")))));
+}
+
+fn h_full_info() -> JsonT {
+    let info_f: Vec<JsonTField> = Vec::new();
+    h_full_info_a(&info_f);
+    h_full_info_b(&info_f);
+    return JsonT::JObject(info_f);
+}
+
+fn h_full_files_a(fields: &Vec<JsonTField>) {
+    h_push_jstr(fields, sg_s("index.html"), sg_s("<h>"));
+    h_push_jstr(fields, sg_s("css/s.css"), sg_s("c{}"));
+    h_push_jstr(fields, sg_s("skip/../x"), sg_s("no"));
+    h_push_jstr(fields, sg_s("a//b"), sg_s("no"));
+}
+
+fn h_full_files_b(fields: &Vec<JsonTField>) {
+    h_push_jstr(fields, sg_s("/abs"), sg_s("no"));
+    fields.push(sg_jfield(sg_s("n"), h_jnum(sg_s("42"))));
+    h_push_jstr(fields, sg_s("empty"), sg_s(""));
+}
+
+fn h_full_files() -> JsonT {
+    let files_f: Vec<JsonTField> = Vec::new();
+    h_full_files_a(&files_f);
+    h_full_files_b(&files_f);
+    return JsonT::JObject(files_f);
+}
+
+fn h_full_artifact() -> JsonT {
+    let f: Vec<JsonTField> = Vec::new();
+    f.push(sg_jfield(sg_s("info"), h_full_info()));
+    h_push_jstr(&f, sg_s("projectID"), sg_s("p9"));
+    h_push_jstr(&f, sg_s("directory"), sg_s("/dir9"));
+    h_push_jstr(&f, sg_s("destination"), sg_s("dst"));
+    f.push(sg_jfield(sg_s("manifest"), h_jobj(h_fields1(sg_s("spa"), JsonT::JBool(true)))));
+    f.push(sg_jfield(sg_s("receipt"), h_jobj(h_fields1(sg_s("ok"), h_jnum(sg_s("1"))))));
+    f.push(sg_jfield(sg_s("files"), h_full_files()));
+    return JsonT::JObject(f);
+}
+
+fn h_persist_ok(rt: &SgRt, st: &SgState, item: JsonT) {
+    let res: Result<i64, SgErr> = sg_persist_artifact(rt, st, &item);
+    match res { Ok(_) => {}, Err(_) => {} };
+}
+
+fn h_s24() {
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
+    rt.now_bits = 4744917124795858944;
+    let st: SgState = sg_make_state(&rt, None, false, None, Some(sg_s("/cwd")), sg_s("proj0"));
+    sg_ensure_project(&rt, &st, sg_s(""), sg_s("/d"));
+    h_exec_dump(sg_s("S24.1"), &rt);
+    h_set_db(&st, sg_s("/data/app.db"));
+    sg_ensure_project(&rt, &st, sg_s("p1"), sg_s("/work"));
+    h_exec_dump(sg_s("S24.2"), &rt);
+    sg_ensure_project(&rt, &st, sg_s(""), sg_s("/work"));
+    h_exec_dump(sg_s("S24.3"), &rt);
+    let st2: SgState = h_d_state(&rt);
+    h_persist_ok(&rt, &st2, h_jobj(h_fields1(sg_s("info"), h_jid(sg_s("a0")))));
+    h_exec_dump(sg_s("S24.4"), &rt);
+    h_fs_dump(sg_s("S24.4"), &rt);
+    h_persist_ok(&rt, &st, h_full_artifact());
+    h_exec_dump(sg_s("S24.5"), &rt);
+    h_fs_dump(sg_s("S24.5"), &rt);
+    h_s24b(&rt, &st);
+}
+
+fn h_s24b(rt: &SgRt, st: &SgState) {
+    h_persist_ok(rt, st, h_obj2(sg_s("info"), h_jid(sg_s("a1")), sg_s("files"), h_jobj(h_fields1(sg_s("only.txt"), h_jstr(sg_s("o"))))));
+    h_exec_dump(sg_s("S24.6"), rt);
+    h_fs_dump(sg_s("S24.6"), rt);
+    h_persist_ok(rt, st, h_jid(sg_s("a2")));
+    h_exec_dump(sg_s("S24.7"), rt);
+    h_persist_ok(rt, st, h_jobj(h_fields1(sg_s("info"), h_jobj(h_fields1(sg_s("title"), h_jstr(sg_s("x")))))));
+    h_exec_dump(sg_s("S24.8"), rt);
+    h_persist_ok(rt, st, h_jstr(sg_s("x")));
+    h_exec_dump(sg_s("S24.9"), rt);
+    h_persist_ok(rt, st, h_obj2(sg_s("info"), h_jid(sg_s("a/b")), sg_s("files"), h_jobj(h_fields1(sg_s("f"), h_jstr(sg_s("1"))))));
+    h_exec_dump(sg_s("S24.10"), rt);
+    h_fs_dump(sg_s("S24.10"), rt);
+    h_persist_ok(rt, st, h_jobj(h_fields1(sg_s("info"), h_jid(sg_s("..")))));
+    h_exec_dump(sg_s("S24.11"), rt);
+    h_persist_ok(rt, st, h_jobj(h_fields1(sg_s("info"), h_jid(sg_s("")))));
+    h_exec_dump(sg_s("S24.12"), rt);
+    h_s24c(rt, st);
+}
+
+fn h_s24c(rt: &SgRt, st: &SgState) {
+    h_persist(sg_s("S24.13"), rt, st, h_obj2(sg_s("info"), h_jid(sg_s("a3")), sg_s("files"), h_jobj(h_fields1(sg_s("."), h_jstr(sg_s("dot"))))));
+    h_exec_dump(sg_s("S24.13"), rt);
+    h_fs_dump(sg_s("S24.13"), rt);
+    h_persist_ok(rt, st, h_obj3(sg_s("info"), h_jid(sg_s("a4")), sg_s("manifest"), h_jnum(sg_s("42")), sg_s("files"), h_obj2(sg_s("x/./y"), h_jstr(sg_s("dot")), sg_s("z/"), h_jstr(sg_s("no")))));
+    h_exec_dump(sg_s("S24.14"), rt);
+    h_fs_dump(sg_s("S24.14"), rt);
+    h_persist_ok(rt, st, h_jobj(h_fields1(sg_s("info"), h_obj2(sg_s("id"), h_jstr(sg_s("a5")), sg_s("time"), h_jobj(h_fields1(sg_s("created"), h_jnum(sg_s("7"))))))));
+    h_exec_dump(sg_s("S24.15"), rt);
+    h_persist_ok(rt, st, h_obj2(sg_s("info"), h_jid(sg_s("a6")), sg_s("projectID"), h_jstr(sg_s(""))));
+    h_exec_dump(sg_s("S24.16"), rt);
+    rt.db_exec_err_kind = 1;
+    rt.db_exec_err_msg = sg_s("down");
+    h_persist_ok(rt, st, h_obj2(sg_s("info"), h_jid(sg_s("a7")), sg_s("files"), h_jobj(h_fields1(sg_s("f.txt"), h_jstr(sg_s("v"))))));
+    h_exec_dump(sg_s("S24.17"), rt);
+    h_fs_dump(sg_s("S24.17"), rt);
+    rt.db_exec_err_kind = 0;
+}
+
+fn h_items4(a: JsonT, b: JsonT, c: JsonT, d: JsonT) -> Vec<JsonT> {
+    let v: Vec<JsonT> = h_items3(a, b, c);
+    v.push(d);
+    return v;
+}
+
+fn h_post(body: Str) -> SgRequest {
+    return SgRequest { method_: sg_s("POST"), path: sg_s("/x"), query: Vec::new(), headers: Vec::new(), body: body };
+}
+
+fn h_row1(c0: SgDbCol) -> SgDbRow {
+    let cols: Vec<SgDbCol> = Vec::new();
+    cols.push(c0);
+    return SgDbRow { cols: cols };
+}
+
+fn h_row15(base: SgDbRow, extra: SgDbCol) -> SgDbRow {
+    let cols: Vec<SgDbCol> = Vec::new();
+    let i: i64 = 0;
+    while i < len(base.cols) { cols.push(base.cols[i]); i = i + 1; }
+    cols.push(extra);
+    return SgDbRow { cols: cols };
+}
+
+fn h_write_ok(rt: &SgRt, path: Str, contents: Str) {
+    let res: Result<i64, SgErr> = sg_write_file(rt, path, contents);
+    match res { Ok(_) => {}, Err(_) => {} };
+}
+
+fn h_s25_rows(rt: &SgRt) {
+    let rows: Vec<SgDbRow> = Vec::new();
+    rows.push(h_art_row(sg_s("a1"), sg_s("p1"), h_col(sg_s("s1")), sg_s("/d1"), sg_s("web"), sg_s("T"), sg_s("e"), sg_s("u"), h_col(sg_s("pub")), h_col(sg_s("dst")), h_col(sg_s("{\"spa\":true}")), h_col(sg_s("{\"r\":1}")), sg_s("11"), sg_s("22")));
+    rows.push(h_art_row(sg_s("a2"), sg_s("p2"), h_col_none(), sg_s("/d2"), sg_s("local"), sg_s(""), sg_s(""), sg_s(""), h_col_none(), h_col_none(), h_col_none(), h_col_none(), sg_s("33"), sg_s("44")));
+    rows.push(h_art_row(sg_s("a3"), sg_s("p3"), h_col_none(), sg_s("/d3"), sg_s("local"), sg_s("t"), sg_s("e"), sg_s("u"), h_col_none(), h_col_none(), h_col(sg_s("not json")), h_col(sg_s("[1]")), sg_s("55"), sg_s("66")));
+    rows.push(h_row14(h_col(sg_s("a4")), h_col_none(), h_col_none(), h_col(sg_s("/d4")), h_col(sg_s("local")), h_col(sg_s("t")), h_col(sg_s("e")), h_col(sg_s("u")), h_col_none(), h_col_none(), h_col_none(), h_col_none(), h_col(sg_s("1")), h_col(sg_s("2"))));
+    rows.push(h_row1(h_col(sg_s("a5"))));
+    rows.push(h_row15(h_art_row(sg_s("a6"), sg_s("p6"), h_col_none(), sg_s("/d6"), sg_s("local"), sg_s("t"), sg_s("e"), sg_s("u"), h_col_none(), h_col_none(), h_col_none(), h_col_none(), sg_s("1"), sg_s("2")), h_col(sg_s("extra"))));
+    rows.push(h_art_row(sg_s("../evil"), sg_s("p7"), h_col_none(), sg_s("/d7"), sg_s("local"), sg_s("t"), sg_s("e"), sg_s("u"), h_col_none(), h_col_none(), h_col_none(), h_col_none(), sg_s("7"), sg_s("8")));
+    rows.push(h_art_row(sg_s("a9"), sg_s("p9"), h_col_none(), sg_s("/d9"), sg_s("local"), sg_s("t"), sg_s("e"), sg_s("u"), h_col_none(), h_col_none(), h_col_none(), h_col_none(), sg_s("9"), sg_s("10")));
+    rt.db_query_rows = rows;
+}
+
+fn h_s25() {
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
+    let arena: SgArena = sg_arena_new();
+    let st: SgState = h_d_state(&rt);
+    h_set_db(&st, sg_s("/data/app.db"));
+    h_write_ok(&rt, sg_s("/data/artifacts/a1/index.html"), sg_s("H"));
+    h_write_ok(&rt, sg_s("/data/artifacts/a1/sub/deep.txt"), sg_s("D"));
+    h_write_ok(&rt, sg_s("/data/artifacts/a1/a.txt"), sg_s("A"));
+    sg_mkdir_p(&rt, sg_s("/data/artifacts/a1/emptydir"));
+    h_write_ok(&rt, sg_s("/data/artifacts/a1/z.bin"), sg_s(""));
+    h_write_ok(&rt, sg_s("/data/evil/secret"), sg_s("S"));
+    h_write_ok(&rt, sg_s("/data/artifacts/a9"), sg_s("file"));
+    h_s25_rows(&rt);
+    sg_load_artifacts(&rt, &arena, &st);
+    h_query_dump(sg_s("S25.1"), &rt);
+    h_cols_dump(sg_s("S25.1"), &arena, &st);
+    h_s25b(&rt, &arena, &st);
+}
+
+fn h_s25b(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    sg_seed(arena, st, sg_s("artifact"), h_items1(h_jid(sg_s("keep"))));
+    rt.db_query_err_kind = 1;
+    rt.db_query_err_msg = sg_s("qfail");
+    sg_load_artifacts(rt, arena, st);
+    h_query_dump(sg_s("S25.2"), rt);
+    h_cols_dump(sg_s("S25.2"), arena, st);
+    rt.db_query_err_kind = 0;
+    rt.db_query_rows = Vec::new();
+    sg_load_artifacts(rt, arena, st);
+    h_cols_dump(sg_s("S25.3"), arena, st);
+    let rows1: Vec<SgDbRow> = Vec::new();
+    rows1.push(h_art_row(sg_s("a1"), sg_s("p1"), h_col_none(), sg_s("/d1"), sg_s("web"), sg_s("T"), sg_s("e"), sg_s("u"), h_col_none(), h_col_none(), h_col_none(), h_col_none(), sg_s("11"), sg_s("22")));
+    rt.db_query_rows = rows1;
+    sg_load_artifacts(rt, arena, st);
+    h_cols_dump(sg_s("S25.4"), arena, st);
+    h_s25c(rt, arena, st);
+}
+
+fn h_s25c(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    sg_delete_artifact(rt, st, sg_s("a1"));
+    h_exec_dump(sg_s("S25.5"), rt);
+    h_fs_dump(sg_s("S25.5"), rt);
+    sg_delete_artifact(rt, st, sg_s("../evil"));
+    h_exec_dump(sg_s("S25.6"), rt);
+    h_fs_dump(sg_s("S25.6"), rt);
+    h_write_ok(rt, sg_s("/data/artifacts/a2/f"), sg_s("x"));
+    st.db_token = -1;
+    sg_delete_artifact(rt, st, sg_s("a2"));
+    h_exec_dump(sg_s("S25.7"), rt);
+    h_fs_dump(sg_s("S25.7"), rt);
+    h_set_db(st, sg_s("/data/app.db"));
+    sg_delete_artifact(rt, st, sg_s("ghost"));
+    h_exec_dump(sg_s("S25.8"), rt);
+    h_fs_dump(sg_s("S25.8"), rt);
+}
+
+fn h_se(label: Str, op: Str) {
+    h_line(sg_cat3(label, sg_s(" strip="), h_esc(sg_strip_experimental(op))));
+}
+
+fn h_cn(label: Str, op: Str) {
+    h_line(sg_cat3(label, sg_s(" name="), h_esc(sg_collection_name(op))));
+}
+
+fn h_ip(label: Str, params: Vec<SgPair>) {
+    h_line(sg_cat3(label, sg_s(" id="), h_os(sg_id_param(&params))));
+}
+
+fn h_rand8(rt: &SgRt, a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64) {
+    let v: Vec<i64> = Vec::new();
+    v.push(a); v.push(b); v.push(c); v.push(d);
+    v.push(e); v.push(f); v.push(g); v.push(h);
+    h_set_rand(rt, v);
+}
+
+fn h_s26() {
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
+    h_se(sg_s("S26.1"), sg_s("experimental.artifact.get"));
+    h_se(sg_s("S26.2"), sg_s("experimental."));
+    h_se(sg_s("S26.3"), sg_s("experimental"));
+    h_se(sg_s("S26.4"), sg_s("experimentalx.a"));
+    h_se(sg_s("S26.5"), sg_s(""));
+    h_se(sg_s("S26.6"), sg_s("experimental.a"));
+    h_nf(sg_s("S26.7"), &rt, sg_s("artifact.get"), sg_s("a1"));
+    h_nf(sg_s("S26.8"), &rt, sg_s("automation.run"), sg_s("u1"));
+    h_nf(sg_s("S26.9"), &rt, sg_s("blob.get"), sg_s("b1"));
+    h_nf(sg_s("S26.10"), &rt, sg_s("project.get"), sg_s("p1"));
+    h_nf(sg_s("S26.11"), &rt, sg_s("shell.get"), sg_s("s1"));
+    h_nf(sg_s("S26.12"), &rt, sg_s("pty.get"), sg_s("t1"));
+    h_nf(sg_s("S26.13"), &rt, sg_s("persistentPty.get"), sg_s("t2"));
+    h_nf(sg_s("S26.14"), &rt, sg_s("push.get"), sg_s("d1"));
+    h_nf(sg_s("S26.15"), &rt, sg_s("skill.get"), sg_s("k1"));
+    h_nf(sg_s("S26.16"), &rt, sg_s("plugin.get"), sg_s("g1"));
+    h_nf(sg_s("S26.17"), &rt, sg_s("mcp.get"), sg_s("m1"));
+    h_nf(sg_s("S26.18"), &rt, sg_s("integration.get"), sg_s("i1"));
+    h_nf(sg_s("S26.19"), &rt, sg_s("permission.get"), sg_s("pm1"));
+    h_nf(sg_s("S26.20"), &rt, sg_s("form.get"), sg_s("f1"));
+    h_s26b(&rt);
+}
+
+fn h_s26b(rt: &SgRt) {
+    h_rand8(rt, 0, 1, 2, 3, 4, 5, 6, 7);
+    h_nf(sg_s("S26.21"), rt, sg_s("unknown.op"), sg_s("x1"));
+    h_rand8(rt, 8, 9, 10, 11, 12, 13, 14, 15);
+    h_nf(sg_s("S26.22"), rt, sg_s("artifact"), sg_s("x2"));
+    h_rand8(rt, 15, 14, 13, 12, 11, 10, 9, 8);
+    h_nf(sg_s("S26.23"), rt, sg_s("artifactx.get"), sg_s("x3"));
+    h_rand8(rt, 1, 1, 1, 1, 1, 1, 1, 1);
+    h_nf(sg_s("S26.24"), rt, sg_s("pty"), sg_s("x4"));
+    h_rand8(rt, 2, 2, 2, 2, 2, 2, 2, 2);
+    h_nf(sg_s("S26.25"), rt, sg_s("persistentPty"), sg_s("x5"));
+    h_nf(sg_s("S26.26"), rt, sg_s("experimental.artifact.get"), sg_s("a9"));
+    h_rand8(rt, 3, 3, 3, 3, 3, 3, 3, 3);
+    h_nf(sg_s("S26.27"), rt, sg_s("shellx.get"), sg_s("x6"));
+    h_nf(sg_s("S26.28"), rt, sg_s("artifact.get"), sg_s("a\"b"));
+    h_set_rand(rt, Vec::new());
+    h_nf(sg_s("S26.29"), rt, sg_s("unknown.op"), sg_s("x7"));
+    let v16: Vec<i64> = Vec::new();
+    v16.push(16);
+    h_set_rand(rt, v16);
+    h_nf(sg_s("S26.30"), rt, sg_s("unknown.op"), sg_s("x8"));
+    h_s26c(rt);
+}
+
+fn h_s26c(rt: &SgRt) {
+    h_cn(sg_s("S26.31"), sg_s("permission.saved.list"));
+    h_cn(sg_s("S26.32"), sg_s("permission.saved.remove"));
+    h_cn(sg_s("S26.33"), sg_s("permission.request.get"));
+    h_cn(sg_s("S26.34"), sg_s("permission.request.list"));
+    h_cn(sg_s("S26.35"), sg_s("experimental.permission.saved.list"));
+    h_cn(sg_s("S26.36"), sg_s("artifact.get"));
+    h_cn(sg_s("S26.37"), sg_s("nodot"));
+    h_cn(sg_s("S26.38"), sg_s(".x"));
+    h_cn(sg_s("S26.39"), sg_s(""));
+    h_cn(sg_s("S26.40"), sg_s("a.b.c"));
+    h_cn(sg_s("S26.41"), sg_s("permission.saved.get"));
+    h_ip(sg_s("S26.42"), h_q1(sg_s("id"), sg_s("i1")));
+    h_ip(sg_s("S26.43"), h_q2(sg_s("name"), sg_s("n1"), sg_s("id"), sg_s("i1")));
+    h_ip(sg_s("S26.44"), h_q2(sg_s("artifactID"), sg_s("a1"), sg_s("id"), sg_s("i1")));
+    h_ip(sg_s("S26.45"), h_q2(sg_s("id"), sg_s("first"), sg_s("id"), sg_s("second")));
+    h_ip(sg_s("S26.46"), h_q1(sg_s("other"), sg_s("x")));
+    h_ip(sg_s("S26.47"), Vec::new());
+    h_ip(sg_s("S26.48"), h_q2(sg_s("server"), sg_s("srv"), sg_s("skillID"), sg_s("k")));
+    h_ip(sg_s("S26.49"), h_q1(sg_s("name"), sg_s("")));
+}
+
+fn h_s27() {
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
+    let arena: SgArena = sg_arena_new();
+    let st: SgState = h_d_state(&rt);
+    sg_seed(&arena, &st, sg_s("thing"), h_items2(h_obj2(sg_s("id"), h_jstr(sg_s("t1")), sg_s("v"), h_jnum(sg_s("1"))), h_jid(sg_s("t2"))));
+    sg_seed(&arena, &st, sg_s("skill"), h_items3(h_jid(sg_s("k1")), h_jid(sg_s("k2")), h_jobj(h_fields1(sg_s("name"), h_jstr(sg_s("noid"))))));
+    sg_seed(&arena, &st, sg_s("integration"), h_items4(
+        h_jid(sg_s("i1")),
+        h_obj2(sg_s("id"), h_jstr(sg_s("i2")), sg_s("metadata"), h_jobj(h_fields1(sg_s("source"), h_jstr(sg_s("mcp"))))),
+        h_obj2(sg_s("id"), h_jstr(sg_s("i3")), sg_s("metadata"), h_jobj(h_fields1(sg_s("source"), h_jstr(sg_s("web"))))),
+        h_jobj(h_fields1(sg_s("metadata"), h_jobj(h_fields1(sg_s("source"), h_jstr(sg_s("mcp"))))))));
+    sg_seed(&arena, &st, sg_s("permission_saved"), h_items1(h_jid(sg_s("p1"))));
+    h_crud(sg_s("S27.1"), &rt, &arena, &st, h_req_qh(Vec::new(), Vec::new()), sg_s("thing.list"), Vec::new(), 0);
+    h_crud(sg_s("S27.2"), &rt, &arena, &st, h_req_qh(Vec::new(), Vec::new()), sg_s("thing.providers"), Vec::new(), 0);
+    h_crud(sg_s("S27.3"), &rt, &arena, &st, h_req_qh(Vec::new(), Vec::new()), sg_s("thing.list"), Vec::new(), 1);
+    h_crud(sg_s("S27.4"), &rt, &arena, &st, h_req_qh(Vec::new(), Vec::new()), sg_s("skill.list"), Vec::new(), 0);
+    sg_set_policies(&st, h_items1(h_policy(sg_s("skill.use"), sg_s("k2"), sg_s("deny"))));
+    h_crud(sg_s("S27.5"), &rt, &arena, &st, h_req_qh(Vec::new(), Vec::new()), sg_s("skill.list"), Vec::new(), 0);
+    sg_set_policies(&st, h_items1(h_policy(sg_s("skill.use"), sg_s("*"), sg_s("deny"))));
+    h_crud(sg_s("S27.6"), &rt, &arena, &st, h_req_qh(Vec::new(), Vec::new()), sg_s("skill.list"), Vec::new(), 0);
+    h_s27b(&rt, &arena, &st);
+}
+
+fn h_s27b(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    sg_set_skill_provider(st, 0);
+    h_crud(sg_s("S27.7"), rt, arena, st, h_req_qh(h_q1(sg_s("location[directory]"), sg_s("/other")), Vec::new()), sg_s("skill.list"), Vec::new(), 0);
+    h_crud(sg_s("S27.8"), rt, arena, st, h_req_qh(Vec::new(), Vec::new()), sg_s("skill.list"), Vec::new(), 0);
+    sg_set_policies(st, h_items2(h_policy(sg_s("integration.connect"), sg_s("i1"), sg_s("deny")), h_policy(sg_s("integration.connect"), sg_s("i2"), sg_s("deny"))));
+    h_crud(sg_s("S27.9"), rt, arena, st, h_req_qh(Vec::new(), Vec::new()), sg_s("integration.list"), Vec::new(), 0);
+    sg_set_policies(st, h_items1(h_policy(sg_s("skill.use"), sg_s("*"), sg_s("deny"))));
+    h_crud(sg_s("S27.10"), rt, arena, st, h_req_qh(Vec::new(), Vec::new()), sg_s("experimental.skill.list"), Vec::new(), 0);
+    h_crud(sg_s("S27.11"), rt, arena, st, h_req_qh(Vec::new(), Vec::new()), sg_s("thing.bogus"), Vec::new(), 0);
+    h_crud(sg_s("S27.12"), rt, arena, st, h_req_qh(Vec::new(), Vec::new()), sg_s("fresh.bogus"), Vec::new(), 0);
+    h_cols_dump(sg_s("S27.12"), arena, st);
+    h_crud(sg_s("S27.13"), rt, arena, st, h_req_qh(Vec::new(), Vec::new()), sg_s("list"), Vec::new(), 0);
+    h_crud(sg_s("S27.14"), rt, arena, st, h_req_qh(Vec::new(), Vec::new()), sg_s(".list"), Vec::new(), 0);
+    h_crud(sg_s("S27.15"), rt, arena, st, h_req_qh(Vec::new(), Vec::new()), sg_s("thing."), Vec::new(), 0);
+    h_crud(sg_s("S27.16"), rt, arena, st, h_req_qh(Vec::new(), Vec::new()), sg_s("a.b.list"), Vec::new(), 0);
+    h_crud(sg_s("S27.17"), rt, arena, st, h_req_qh(Vec::new(), Vec::new()), sg_s("permission.saved.list"), Vec::new(), 0);
+    h_cols_dump(sg_s("S27.18"), arena, st);
+}
+
+fn h_s28() {
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
+    let arena: SgArena = sg_arena_new();
+    let st: SgState = h_d_state(&rt);
+    sg_seed(&arena, &st, sg_s("thing"), h_items3(
+        h_obj2(sg_s("id"), h_jstr(sg_s("t1")), sg_s("v"), h_jnum(sg_s("1"))),
+        h_obj2(sg_s("id"), h_jstr(sg_s("t1")), sg_s("v"), h_jnum(sg_s("2"))),
+        h_obj2(sg_s("id"), h_jstr(sg_s("t2")), sg_s("v"), h_jnum(sg_s("3")))));
+    h_crud(sg_s("S28.1"), &rt, &arena, &st, h_post(sg_s("{\"id\":\"t3\",\"v\":9}")), sg_s("thing.create"), Vec::new(), 0);
+    h_cols_dump(sg_s("S28.1"), &arena, &st);
+    h_crud(sg_s("S28.2"), &rt, &arena, &st, h_post(sg_s("{\"v\":10}")), sg_s("thing.create"), Vec::new(), 0);
+    h_crud(sg_s("S28.3"), &rt, &arena, &st, h_post(sg_s("{\"id\":\"\"}")), sg_s("thing.create"), Vec::new(), 0);
+    h_crud(sg_s("S28.4"), &rt, &arena, &st, h_post(sg_s("not json")), sg_s("thing.create"), Vec::new(), 0);
+    h_crud(sg_s("S28.5"), &rt, &arena, &st, h_post(sg_s("[1]")), sg_s("thing.create"), Vec::new(), 0);
+    h_crud(sg_s("S28.6"), &rt, &arena, &st, h_post(sg_s("{\"id\":\"t4\"}")), sg_s("thing.add"), Vec::new(), 0);
+    h_crud(sg_s("S28.7"), &rt, &arena, &st, h_post(sg_s("")), sg_s("thing.get"), h_q1(sg_s("id"), sg_s("t1")), 0);
+    h_crud(sg_s("S28.8"), &rt, &arena, &st, h_post(sg_s("")), sg_s("thing.get"), h_q2(sg_s("thingID"), sg_s("t2"), sg_s("name"), sg_s("t2")), 0);
+    h_s28b(&rt, &arena, &st);
+}
+
+fn h_s28b(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    h_rand8(rt, 0, 1, 2, 3, 4, 5, 6, 7);
+    h_crud(sg_s("S28.9"), rt, arena, st, h_post(sg_s("")), sg_s("thing.get"), h_q1(sg_s("id"), sg_s("ghost")), 0);
+    h_crud(sg_s("S28.10"), rt, arena, st, h_post(sg_s("")), sg_s("thing.get"), Vec::new(), 0);
+    h_crud(sg_s("S28.11"), rt, arena, st, h_post(sg_s("")), sg_s("artifact.get"), h_q1(sg_s("artifactID"), sg_s("a9")), 0);
+    h_crud(sg_s("S28.12"), rt, arena, st, h_post(sg_s("{\"v\":99,\"extra\":1}")), sg_s("thing.update"), h_q1(sg_s("id"), sg_s("t1")), 0);
+    h_cols_dump(sg_s("S28.12"), arena, st);
+    h_rand8(rt, 4, 4, 4, 4, 4, 4, 4, 4);
+    h_crud(sg_s("S28.13"), rt, arena, st, h_post(sg_s("{\"v\":1}")), sg_s("thing.update"), h_q1(sg_s("id"), sg_s("ghost")), 0);
+    h_crud(sg_s("S28.14"), rt, arena, st, h_post(sg_s("bad")), sg_s("thing.update"), Vec::new(), 0);
+    h_crud(sg_s("S28.15"), rt, arena, st, h_post(sg_s("{\"v\":1}")), sg_s("thing.update"), Vec::new(), 0);
+    h_crud(sg_s("S28.16"), rt, arena, st, h_post(sg_s("{\"id\":\"changed\",\"v\":5}")), sg_s("thing.update"), h_q1(sg_s("id"), sg_s("t2")), 0);
+    h_cols_dump(sg_s("S28.16"), arena, st);
+    h_s28c(rt, arena, st);
+}
+
+fn h_s28c(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    h_rand8(rt, 5, 5, 5, 5, 5, 5, 5, 5);
+    h_crud(sg_s("S28.17"), rt, arena, st, h_post(sg_s("")), sg_s("thing.get"), h_q1(sg_s("id"), sg_s("t2")), 0);
+    h_crud(sg_s("S28.18"), rt, arena, st, h_post(sg_s("")), sg_s("thing.get"), h_q1(sg_s("id"), sg_s("changed")), 0);
+    h_crud(sg_s("S28.19"), rt, arena, st, h_post(sg_s("")), sg_s("thing.remove"), h_q1(sg_s("id"), sg_s("t1")), 0);
+    h_cols_dump(sg_s("S28.19"), arena, st);
+    h_rand8(rt, 6, 6, 6, 6, 6, 6, 6, 6);
+    h_crud(sg_s("S28.20"), rt, arena, st, h_post(sg_s("")), sg_s("thing.remove"), h_q1(sg_s("id"), sg_s("t1")), 0);
+    h_crud(sg_s("S28.21"), rt, arena, st, h_post(sg_s("")), sg_s("thing.delete"), h_q1(sg_s("id"), sg_s("thing_2")), 0);
+    h_crud(sg_s("S28.22"), rt, arena, st, h_post(sg_s("")), sg_s("thing.remove"), Vec::new(), 0);
+    h_crud(sg_s("S28.23"), rt, arena, st, h_post(sg_s("{\"id\":\"px\"}")), sg_s("permission.saved.create"), Vec::new(), 0);
+    h_crud(sg_s("S28.24"), rt, arena, st, h_post(sg_s("{\"v\":1,\"v\":2}")), sg_s("thing.update"), h_q1(sg_s("id"), sg_s("changed")), 0);
+    h_crud(sg_s("S28.25"), rt, arena, st, h_post(sg_s("{\"id\":42}")), sg_s("thing.create"), Vec::new(), 0);
+    h_crud(sg_s("S28.26"), rt, arena, st, h_post(sg_s("{\"id\":\"t5\"}")), sg_s("thing.create"), Vec::new(), 1);
+    h_cols_dump(sg_s("S28.27"), arena, st);
+}
+
+
 fn main() {
     h_s1();
     h_s2();
@@ -2415,4 +3477,12 @@ fn main() {
     h_s18();
     h_s19();
     h_s20();
+    h_s21();
+    h_s22();
+    h_s23();
+    h_s24();
+    h_s25();
+    h_s26();
+    h_s27();
+    h_s28();
 }

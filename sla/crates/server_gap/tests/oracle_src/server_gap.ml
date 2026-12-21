@@ -1,4 +1,4 @@
-(* Oracle slice for server_gap Stages A+B+C: verbatim Stage A/B
+(* Oracle slice for server_gap Stages A+B+C+D: verbatim Stage A/B
    definitions from lib/server_gap.ml (state skeleton, event
    log, lazy registries, home identity, pair/machine family,
    make_state/configure/attach_db, envelopes/errors,
@@ -1131,3 +1131,709 @@ let machine_file state request ~list =
 (* --- generic collections (artifact/automation/blob/secret/push/
    credential/project/worktree/shell/pty/form/permission saved) --- *)
 
+
+(* --- Stage D filesystem seam: a scripted virtual filesystem.
+   Entries live in creation order; path resolution is lexical
+   (empty and "." components drop, ".." pops the previous
+   component, a leading ".." is kept for relative paths and
+   dropped at the root; "/" and "." always exist as
+   directories; the empty path names nothing). The operations
+   mirror the Sys/Unix shapes the lib text relies on:
+   file_exists is total, is_directory/readdir/remove/read
+   raise Sys_error, mkdir/rmdir raise Unix_error, write
+   raises Sys_error on a directory or a missing/file parent.
+   Sys_error messages are "<path>: <strerror>" with the path
+   as passed, as open_out_bin/Sys.remove produce. The SLA
+   port mirrors this seam function for function. *)
+
+type vfs_entry = { vpath : string; vis_dir : bool; mutable vcontents : string }
+
+let vfs_entries : vfs_entry list ref = ref []
+
+let vfs_normalize path =
+  let rooted = String.length path > 0 && path.[0] = '/' in
+  let stack = ref [] in
+  List.iter
+    (fun comp ->
+      if comp = "" || comp = "." then ()
+      else if comp = ".." then begin
+        match !stack with
+        | top :: rest when top <> ".." -> stack := rest
+        | _ -> if not rooted then stack := ".." :: !stack
+      end
+      else stack := comp :: !stack)
+    (String.split_on_char '/' path);
+  let parts = List.rev !stack in
+  if rooted then "/" ^ String.concat "/" parts
+  else if parts = [] then "."
+  else String.concat "/" parts
+
+let vfs_find_norm norm = List.find_opt (fun e -> e.vpath = norm) !vfs_entries
+
+let vfs_is_root norm = norm = "/" || norm = "."
+
+let vfs_exists path =
+  if path = "" then false
+  else
+    let norm = vfs_normalize path in
+    vfs_is_root norm || vfs_find_norm norm <> None
+
+(* `Dir when the parent is a directory, `File when the nearest
+   existing ancestor is a file, `Missing when an intermediate
+   directory is absent. *)
+let vfs_parent_state norm =
+  let parent = Filename.dirname norm in
+  if vfs_is_root parent then `Dir
+  else
+    match vfs_find_norm parent with
+    | Some e -> if e.vis_dir then `Dir else `File
+    | None ->
+        let rec up p =
+          let par = Filename.dirname p in
+          if vfs_is_root par then `Missing
+          else
+            match vfs_find_norm par with
+            | Some e -> if e.vis_dir then `Missing else `File
+            | None -> up par
+        in
+        up parent
+
+let vfs_is_directory path =
+  if path = "" then raise (Sys_error ": No such file or directory");
+  let norm = vfs_normalize path in
+  if vfs_is_root norm then true
+  else
+    match vfs_find_norm norm with
+    | Some e -> e.vis_dir
+    | None -> raise (Sys_error (path ^ ": No such file or directory"))
+
+let vfs_stat_is_dir path =
+  try vfs_is_directory path with Sys_error _ -> false
+
+let vfs_mkdir path =
+  if path = "" then raise (Unix.Unix_error (Unix.ENOENT, "mkdir", path));
+  let norm = vfs_normalize path in
+  if vfs_is_root norm || vfs_find_norm norm <> None then
+    raise (Unix.Unix_error (Unix.EEXIST, "mkdir", path));
+  match vfs_parent_state norm with
+  | `Dir ->
+      vfs_entries :=
+        !vfs_entries @ [ { vpath = norm; vis_dir = true; vcontents = "" } ]
+  | `File -> raise (Unix.Unix_error (Unix.ENOTDIR, "mkdir", path))
+  | `Missing -> raise (Unix.Unix_error (Unix.ENOENT, "mkdir", path))
+
+let vfs_write path contents =
+  if path = "" then raise (Sys_error ": No such file or directory");
+  let norm = vfs_normalize path in
+  if vfs_is_root norm then raise (Sys_error (path ^ ": Is a directory"));
+  match vfs_find_norm norm with
+  | Some e ->
+      if e.vis_dir then raise (Sys_error (path ^ ": Is a directory"))
+      else e.vcontents <- contents
+  | None -> (
+      match vfs_parent_state norm with
+      | `Dir ->
+          vfs_entries :=
+            !vfs_entries
+            @ [ { vpath = norm; vis_dir = false; vcontents = contents } ]
+      | `File -> raise (Sys_error (path ^ ": Not a directory"))
+      | `Missing -> raise (Sys_error (path ^ ": No such file or directory")))
+
+let vfs_read path =
+  if path = "" then raise (Sys_error ": No such file or directory");
+  let norm = vfs_normalize path in
+  if vfs_is_root norm then raise (Sys_error (path ^ ": Is a directory"));
+  match vfs_find_norm norm with
+  | Some e ->
+      if e.vis_dir then raise (Sys_error (path ^ ": Is a directory"))
+      else e.vcontents
+  | None -> raise (Sys_error (path ^ ": No such file or directory"))
+
+let vfs_readdir path =
+  if path = "" then raise (Sys_error ": No such file or directory");
+  let norm = vfs_normalize path in
+  let found = vfs_find_norm norm in
+  let is_dir =
+    vfs_is_root norm
+    || match found with Some e -> e.vis_dir | None -> false
+  in
+  if not is_dir then begin
+    match found with
+    | Some _ -> raise (Sys_error (path ^ ": Not a directory"))
+    | None -> raise (Sys_error (path ^ ": No such file or directory"))
+  end;
+  Array.of_list
+    (List.filter_map
+       (fun e ->
+         if Filename.dirname e.vpath = norm then
+           Some (Filename.basename e.vpath)
+         else None)
+       !vfs_entries)
+
+let vfs_remove path =
+  if path = "" then raise (Sys_error ": No such file or directory");
+  let norm = vfs_normalize path in
+  match vfs_find_norm norm with
+  | Some e ->
+      if e.vis_dir then raise (Sys_error (path ^ ": Is a directory"))
+      else
+        vfs_entries := List.filter (fun x -> x.vpath <> norm) !vfs_entries
+  | None -> raise (Sys_error (path ^ ": No such file or directory"))
+
+let vfs_rmdir path =
+  if path = "" then raise (Unix.Unix_error (Unix.ENOENT, "rmdir", path));
+  let norm = vfs_normalize path in
+  match vfs_find_norm norm with
+  | Some e ->
+      if not e.vis_dir then
+        raise (Unix.Unix_error (Unix.ENOTDIR, "rmdir", path));
+      if
+        List.exists
+          (fun x -> Filename.dirname x.vpath = norm)
+          !vfs_entries
+      then raise (Unix.Unix_error (Unix.ENOTEMPTY, "rmdir", path));
+      vfs_entries := List.filter (fun x -> x.vpath <> norm) !vfs_entries
+  | None -> raise (Unix.Unix_error (Unix.ENOENT, "rmdir", path))
+
+(* --- Stage D slice: lib/server_gap.ml lines 1103-1455
+   (collection/item/sql/fs helpers + artifact family) and
+   1908-2095 (strip_experimental/not_found/collection_name/
+   id_param/crud), verbatim except the filesystem calls above
+   (Sys.file_exists/Sys.is_directory/Sys.readdir/Sys.remove/
+   Unix.mkdir/Unix.rmdir/Unix.stat and the open_out_bin/
+   open_in_bin bodies map to the vfs_* seam) and the
+   Sqlite_store face surface. Filename.dirname/concat are the
+   real (pure) Filename functions. --- *)
+
+let collection state name =
+  match Hashtbl.find_opt state.collections name with
+  | Some items -> items
+  | None ->
+      let items = ref [] in
+      Hashtbl.replace state.collections name items;
+      items
+
+let seed state name items = (collection state name) := items
+
+(* Skill.Info rows for a location: the fed per-location registry
+   when the requested directory is not the seeded serve directory,
+   the static seed otherwise. *)
+let skill_rows state request =
+  let directory = requested_directory state request in
+  match state.skill_provider with
+  | Some provider when directory <> state.directory -> provider directory
+  | _ -> !(collection state "skill")
+
+let set_policies state policies = state.policies <- policies
+let set_flags state flags = state.flags <- flags
+let set_migration_status state status = state.migration_status <- Some status
+
+let item_id item =
+  match Json.find "id" item with
+  | Some (Json.String id) -> Some id
+  | _ -> None
+
+let find_item state name id =
+  List.find_opt (fun item -> item_id item = Some id) !(collection state name)
+
+let next_id state prefix =
+  state.counter <- state.counter + 1;
+  Printf.sprintf "%s_%d" prefix state.counter
+
+let with_id payload id =
+  match payload with
+  | Json.Object fields ->
+      Json.Object
+        (("id", Json.String id)
+        :: List.filter (fun (key, _) -> key <> "id") fields)
+  | other -> other
+
+let merge payload item =
+  match (payload, item) with
+  | Json.Object updates, Json.Object fields ->
+      Json.Object
+        (List.map
+           (fun (key, value) ->
+             ( key,
+               Option.value (List.assoc_opt key updates) ~default:value ))
+           fields
+        @ List.filter
+            (fun (key, _) -> not (List.mem_assoc key fields))
+            updates)
+  | _ -> item
+
+(* --- DB persistence (artifact/automation/blob/secret/credential/
+   push) ---
+   Original storage: artifact + automation + blob_v2 + env_secret +
+   credential tables (core/src/{artifact,automation,blob-store,
+   env-secret,credential}/sql.ts), artifact file snapshots under
+   <data>/artifacts/<id> (artifact.ts saveSnapshot), blob bytes at
+   <data>/blobs/<sha256> (blob-store/sql.ts), push devices/bells/
+   settings in kv under push:device:/push:session:/push:settings
+   (push/list.ts). attach_db loads them into the collections;
+   handlers write through on every mutation. Without a database
+   the collections stay process-local, as before. *)
+
+let int_field payload name =
+  Option.bind (Json.find name payload) Json.as_int
+
+let exec_db state script =
+  match state.db with
+  | Some db -> ignore (Sqlite_store.exec db script)
+  | None -> ()
+
+(* Credential/secret writes must not fake success: callers that
+   persist secrets use this and surface the failure (original
+   Credential/EnvSecret services orDie on DB errors). *)
+let exec_db_result state script =
+  match state.db with
+  | Some db ->
+      Sqlite_store.exec db script
+      |> Result.map_error Sqlite_store.error_to_string
+      |> Result.map ignore
+  | None -> Ok ()
+
+let data_dir state =
+  match state.db with
+  | Some db when db.Sqlite_store.path <> ":memory:" ->
+      Filename.dirname db.Sqlite_store.path
+  | _ -> (Global_paths.current ()).Global_paths.data
+
+let sql_text_opt = Sqlite_store.sql_text_opt
+let sql_int_opt = function None -> "NULL" | Some n -> string_of_int n
+
+let sql_json_opt = function
+  | None -> "NULL"
+  | Some value -> Sqlite_store.sql_text (Json.to_string value)
+
+let parse_json_opt = function
+  | None -> None
+  | Some text -> (
+      match Json.parse text with Ok value -> Some value | Error _ -> None)
+
+let rec mkdir_p dir =
+  if dir <> "/" && dir <> "." && dir <> "" && not (vfs_exists dir)
+  then begin
+    mkdir_p (Filename.dirname dir);
+    try vfs_mkdir dir with Unix.Unix_error _ -> ()
+  end
+
+let write_file path contents =
+  mkdir_p (Filename.dirname path);
+  vfs_write path contents
+
+let read_file_opt path =
+  try Some (vfs_read path) with Sys_error _ | End_of_file -> None
+
+let rec remove_tree path =
+  if vfs_exists path then
+    if vfs_is_directory path then begin
+      Array.iter
+        (fun entry -> remove_tree (Filename.concat path entry))
+        (vfs_readdir path);
+      try vfs_rmdir path with Unix.Unix_error _ -> ()
+    end
+    else try vfs_remove path with Sys_error _ -> ()
+
+(* Ids become directory names (artifact snapshots); refuse anything
+   that could escape the artifacts root, as the original ID schema
+   does. *)
+let safe_id id =
+  id <> "" && id <> "." && id <> ".."
+  && not (String.contains id '/')
+  && not (String.contains id '\x00')
+
+let ensure_project state project_id directory =
+  if project_id <> "" then
+    exec_db state
+      ("INSERT OR IGNORE INTO project (id, worktree, sandboxes, \
+        time_created, time_updated) VALUES ("
+      ^ String.concat ", "
+          [
+            Sqlite_store.sql_text project_id;
+            Sqlite_store.sql_text directory;
+            Sqlite_store.sql_text "[]";
+            string_of_int (now_ms ());
+            string_of_int (now_ms ());
+          ]
+      ^ ");")
+
+let time_field item name =
+  match Json.find "time" item with
+  | Some time -> int_field time name
+  | None -> None
+
+(* --- artifact --- *)
+
+let artifact_snapshot_dir state id =
+  Filename.concat (Filename.concat (data_dir state) "artifacts") id
+
+let persist_artifact state item =
+  match state.db with
+  | None -> ()
+  | Some _ -> (
+      let info =
+        match Json.find "info" item with Some info -> info | None -> item
+      in
+      match string_field info "id" with
+      | None -> ()
+      | Some id ->
+          let project_id =
+            Option.value (string_field item "projectID")
+              ~default:state.project_id
+          in
+          let directory =
+            Option.value (string_field item "directory")
+              ~default:state.directory
+          in
+          ensure_project state project_id directory;
+          let now = now_ms () in
+          exec_db state
+            ("INSERT OR REPLACE INTO artifact (id, project_id, \
+              session_id, directory, provider, title, entry, url, \
+              visibility, destination, manifest, receipt, \
+              time_created, time_updated) VALUES ("
+            ^ String.concat ", "
+                [
+                  Sqlite_store.sql_text id;
+                  Sqlite_store.sql_text project_id;
+                  sql_text_opt (string_field info "sessionID");
+                  Sqlite_store.sql_text directory;
+                  Sqlite_store.sql_text
+                    (Option.value (string_field info "provider")
+                       ~default:"local");
+                  Sqlite_store.sql_text
+                    (Option.value (string_field info "title") ~default:"");
+                  Sqlite_store.sql_text
+                    (Option.value (string_field info "entry") ~default:"");
+                  Sqlite_store.sql_text
+                    (Option.value (string_field info "url") ~default:"");
+                  sql_text_opt (string_field info "visibility");
+                  sql_text_opt (string_field item "destination");
+                  sql_json_opt
+                    (Some
+                       (Option.value (Json.find "manifest" item)
+                          ~default:
+                            (Json.Object
+                               [
+                                 ("spa", Json.Bool false);
+                                 ("bindings", Json.Array []);
+                                 ("crons", Json.Array []);
+                               ])));
+                  sql_json_opt (Json.find "receipt" item);
+                  string_of_int
+                    (Option.value (time_field info "created") ~default:now);
+                  string_of_int
+                    (Option.value (time_field info "updated") ~default:now);
+                ]
+            ^ ");");
+          if safe_id id then begin
+            let dir = artifact_snapshot_dir state id in
+            remove_tree dir;
+            match Json.find "files" item with
+            | Some (Json.Object files) ->
+                List.iter
+                  (fun (path, value) ->
+                    match value with
+                    | Json.String contents
+                      when not
+                             (List.exists
+                                (fun part -> part = ".." || part = "")
+                                (String.split_on_char '/' path)) ->
+                        write_file (Filename.concat dir path) contents
+                    | _ -> ())
+                  files
+            | _ -> ()
+          end)
+
+let delete_artifact state id =
+  exec_db state
+    ("DELETE FROM artifact WHERE id = " ^ Sqlite_store.sql_text id ^ ";");
+  if state.db <> None && safe_id id then
+    remove_tree (artifact_snapshot_dir state id)
+
+let load_artifacts state db =
+  match
+    Sqlite_store.query db
+      [
+        "id"; "project_id"; "session_id"; "directory"; "provider";
+        "title"; "entry"; "url"; "visibility"; "destination";
+        "manifest"; "receipt"; "time_created"; "time_updated";
+      ]
+      "FROM artifact ORDER BY time_updated DESC, id ASC"
+  with
+  | Error _ -> ()
+  | Ok rows ->
+      let items =
+        List.filter_map
+          (function
+            | [
+                Some id; Some project_id; session_id; Some directory;
+                Some provider; Some title; Some entry; Some url;
+                visibility; destination; manifest; receipt;
+                Some created; Some updated;
+              ] ->
+                let info =
+                  Json.Object
+                    ([ ("id", Json.String id);
+                       ("provider", Json.String provider) ]
+                    @ (match session_id with
+                      | Some session_id ->
+                          [ ("sessionID", Json.String session_id) ]
+                      | None -> [])
+                    @ [
+                        ("title", Json.String title);
+                        ("entry", Json.String entry);
+                        ("url", Json.String url);
+                      ]
+                    @ (match visibility with
+                      | Some visibility ->
+                          [ ("visibility", Json.String visibility) ]
+                      | None -> [])
+                    @ [
+                        ( "time",
+                          Json.Object
+                            [
+                              ("created", Json.Number created);
+                              ("updated", Json.Number updated);
+                            ] );
+                      ])
+                in
+                let files =
+                  if not (safe_id id) then []
+                  else
+                    let root = artifact_snapshot_dir state id in
+                    let rec walk dir relative acc =
+                      let entries =
+                        try Array.to_list (vfs_readdir dir)
+                        with Sys_error _ -> []
+                      in
+                      List.fold_left
+                        (fun acc entry ->
+                          let path = Filename.concat dir entry in
+                          let relative =
+                            if relative = "" then entry
+                            else relative ^ "/" ^ entry
+                          in
+                          if vfs_stat_is_dir path then walk path relative acc
+                          else
+                            match read_file_opt path with
+                            | Some contents ->
+                                (relative, Json.String contents) :: acc
+                            | None -> acc)
+                        acc entries
+                    in
+                    walk root "" [] |> List.sort compare
+                in
+                Some
+                  (Json.Object
+                     ([
+                        ("info", info);
+                        ("files", Json.Object files);
+                        ("projectID", Json.String project_id);
+                        ("directory", Json.String directory);
+                      ]
+                     @ (match destination with
+                       | Some destination ->
+                           [ ("destination", Json.String destination) ]
+                       | None -> [])
+                     @ (match parse_json_opt manifest with
+                       | Some manifest -> [ ("manifest", manifest) ]
+                       | None -> [])
+                     @ match parse_json_opt receipt with
+                       | Some receipt -> [ ("receipt", receipt) ]
+                       | None -> []))
+            | _ -> None)
+          rows
+      in
+      seed state "artifact" items
+
+
+let strip_experimental operation =
+  let prefix = "experimental." in
+  if
+    String.length operation > String.length prefix
+    && String.sub operation 0 (String.length prefix) = prefix
+  then
+    String.sub operation (String.length prefix)
+      (String.length operation - String.length prefix)
+  else operation
+
+let not_found operation id =
+  let operation = strip_experimental operation in
+  let tag, label, field =
+    match operation with
+    | _ when String.length operation >= 9
+             && String.sub operation 0 9 = "artifact." ->
+        ("ArtifactNotFoundError", "Artifact", "artifactID")
+    | _ when String.length operation >= 11
+             && String.sub operation 0 11 = "automation." ->
+        ("AutomationNotFoundError", "Automation", "automationID")
+    | _ when String.length operation >= 5
+             && String.sub operation 0 5 = "blob." ->
+        ("BlobNotFoundError", "Blob", "blobID")
+    | _ when String.length operation >= 8
+             && String.sub operation 0 8 = "project." ->
+        ("ProjectNotFoundError", "Project", "projectID")
+    | _ when String.length operation >= 6
+             && String.sub operation 0 6 = "shell." ->
+        ("ShellNotFoundError", "Shell", "id")
+    | _ when String.length operation >= 4
+             && String.sub operation 0 4 = "pty."
+             || String.length operation >= 14
+                && String.sub operation 0 14 = "persistentPty." ->
+        ("PtyNotFoundError", "Pty", "ptyID")
+    | _ when String.length operation >= 5
+             && String.sub operation 0 5 = "push." ->
+        ("PushDeviceNotFoundError", "Push device", "deviceID")
+    | _ when String.length operation >= 6
+             && String.sub operation 0 6 = "skill." ->
+        ("SkillNotFoundError", "Skill", "skillID")
+    | _ when String.length operation >= 7
+             && String.sub operation 0 7 = "plugin." ->
+        ("PluginNotFoundError", "Plugin", "pluginID")
+    | _ when String.length operation >= 4
+             && String.sub operation 0 4 = "mcp." ->
+        ("McpServerNotFoundError", "MCP server", "server")
+    | _ when String.length operation >= 12
+             && String.sub operation 0 12 = "integration." ->
+        ("IntegrationNotFoundError", "Integration", "integrationID")
+    | _ when String.length operation >= 11
+             && String.sub operation 0 11 = "permission." ->
+        ("PermissionSavedNotFoundError", "Permission", "id")
+    | _ when String.length operation >= 5
+             && String.sub operation 0 5 = "form." ->
+        ("FormNotFoundError", "Form", "formID")
+    | _ -> ("UnknownError", "Resource", "id")
+  in
+  if tag = "UnknownError" then
+    error tag
+      [ ("ref", Json.String (unknown_error_ref ())) ]
+      "Unexpected server error. Check server logs for details."
+  else
+    error tag [ (field, Json.String id) ]
+      (Printf.sprintf "%s not found: %s" label id)
+
+let collection_name operation =
+  let operation = strip_experimental operation in
+  match operation with
+  | "permission.saved.list" | "permission.saved.remove" ->
+      "permission_saved"
+  | "permission.request.list" | "permission.request.get" -> "permission"
+  | _ -> (
+      match String.index_opt operation '.' with
+      | Some i -> String.sub operation 0 i
+      | None -> operation)
+
+let id_param params =
+  List.find_map
+    (fun name -> List.assoc_opt name params)
+    [
+      "artifactID";
+      "automationID";
+      "blobID";
+      "credentialID";
+      "projectID";
+      "ptyID";
+      "deviceID";
+      "skillID";
+      "server";
+      "integrationID";
+      "id";
+      "name";
+    ]
+
+(* CRUD over a named collection. [wrap] picks the envelope:
+   Location.response for location-scoped groups, {data} otherwise. *)
+let crud state request route params ~wrap =
+  let operation = route.Protocol.operation in
+  let name = collection_name operation in
+  let items = collection state name in
+  let suffix =
+    match String.rindex_opt operation '.' with
+    | Some i ->
+        String.sub operation (i + 1) (String.length operation - i - 1)
+    | None -> operation
+  in
+  match suffix with
+  | "list" | "providers" ->
+      (* ManagedPolicy: earliest-loaded statement wins (seeded
+         policies are entry order); skill.use deny removes the
+         skill, integration.connect deny hides the integration
+         except MCP rows. *)
+      let denied action resource =
+        policy_effect state action resource = Some "deny"
+      in
+      let items =
+        match operation with
+        | "skill.list" ->
+            List.filter
+              (fun item ->
+                match item_id item with
+                | Some id -> not (denied "skill.use" id)
+                | None -> true)
+              (skill_rows state request)
+        | "integration.list" ->
+            List.filter
+              (fun item ->
+                let is_mcp =
+                  match Json.find "metadata" item with
+                  | Some metadata ->
+                      string_field metadata "source" = Some "mcp"
+                  | None -> false
+                in
+                is_mcp
+                ||
+                match item_id item with
+                | Some id -> not (denied "integration.connect" id)
+                | None -> true)
+              !items
+        | _ -> !items
+      in
+      Some (wrap (Json.Array items))
+  | "create" | "add" -> (
+      match parse_body request with
+      | Error response -> Some response
+      | Ok payload ->
+          let id =
+            Option.value (string_field payload "id")
+              ~default:(next_id state name)
+          in
+          let item = with_id payload id in
+          items := !items @ [ item ];
+          Some (wrap item))
+  | "get" -> (
+      match id_param params with
+      | Some id -> (
+          match find_item state name id with
+          | Some item -> Some (wrap item)
+          | None -> Some (not_found operation id))
+      | None -> Some (invalid "id is required"))
+  | "update" -> (
+      match (id_param params, parse_body request) with
+      | Some id, Ok payload -> (
+          match find_item state name id with
+          | Some item ->
+              let updated = merge payload item in
+              items :=
+                List.map
+                  (fun candidate ->
+                    if item_id candidate = Some id then updated
+                    else candidate)
+                  !items;
+              Some (wrap updated)
+          | None -> Some (not_found operation id))
+      | _, Error response -> Some response
+      | None, _ -> Some (invalid "id is required"))
+  | "remove" | "delete" -> (
+      match id_param params with
+      | Some id ->
+          if find_item state name id = None then
+            Some (not_found operation id)
+          else begin
+            items :=
+              List.filter (fun item -> item_id item <> Some id) !items;
+            Some no_content
+          end
+      | None -> Some (invalid "id is required"))
+  | _ -> None

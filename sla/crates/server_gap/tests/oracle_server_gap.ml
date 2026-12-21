@@ -440,16 +440,16 @@ let s5 () =
   configure ~project_id:"proj" ();
   state_lines "S5.7" default_state;
   fresh ();
-  configure ~db:{ Sqlite_store.token = 7 } ();
+  configure ~db:{ Sqlite_store.token = 7; path = ":memory:" } ();
   state_lines "S5.8" default_state;
   fresh ();
   hook_record := true;
-  configure ~db:{ Sqlite_store.token = 9 } ();
-  configure ~db:{ Sqlite_store.token = 11 } ();
+  configure ~db:{ Sqlite_store.token = 9; path = ":memory:" } ();
+  configure ~db:{ Sqlite_store.token = 11; path = ":memory:" } ();
   state_lines "S5.9" default_state;
   fresh ();
   default_state.registry <- Some (Machine_link.make_registry_face ());
-  configure ~db:{ Sqlite_store.token = 5 } ();
+  configure ~db:{ Sqlite_store.token = 5; path = ":memory:" } ();
   state_lines "S5.10" default_state;
   fresh ();
   default_state.registry <- Some (Machine_link.make_registry_face ());
@@ -478,7 +478,7 @@ let s5 () =
   hook_record := true;
   configure ~password:"pw2" ~machines_enabled:true
     ~pair_denied:"denied!" ~directory:"/combo" ~project_id:"pc"
-    ~db:{ Sqlite_store.token = 42 } ~machine_relays:(Some [ "relay-a" ])
+    ~db:{ Sqlite_store.token = 42; path = ":memory:" } ~machine_relays:(Some [ "relay-a" ])
     ~pty_handoff:(Some (Json.String "hand")) ();
   state_lines "S5.17" default_state;
   fresh ();
@@ -497,7 +497,7 @@ let s5 () =
   set_stream (range_bytes 0 64) false;
   scripted_urandom_pos := 16;
   let st21 = make_state ~directory:"/cwd" () in
-  attach_db st21 { Sqlite_store.token = 3 };
+  attach_db st21 { Sqlite_store.token = 3; path = ":memory:" };
   state_lines "S5.21" st21;
   fresh ();
   set_stream (range_bytes 0 64) false;
@@ -505,7 +505,7 @@ let s5 () =
   hook_record := true;
   let st22 = make_state ~directory:"/cwd" () in
   st22.registry <- Some (Machine_link.make_registry_face ());
-  attach_db st22 { Sqlite_store.token = 4 };
+  attach_db st22 { Sqlite_store.token = 4; path = ":memory:" };
   state_lines "S5.22" st22
 
 let s6 () =
@@ -1102,7 +1102,7 @@ let s12 () =
   fresh ();
   home_key_exists := true;
   home_key_contents := range_bytes 100 32;
-  attach_db default_state { Sqlite_store.token = 7 };
+  attach_db default_state { Sqlite_store.token = 7; path = ":memory:" };
   ignore (registry_of default_state);
   reg_line "S12.15" default_state;
   fresh ();
@@ -1131,7 +1131,7 @@ let s12 () =
   ignore (registry_of default_state);
   reg_line "S12.19" default_state;
   fresh ();
-  attach_db default_state { Sqlite_store.token = 9 };
+  attach_db default_state { Sqlite_store.token = 9; path = ":memory:" };
   let face_reg2 = Machine_link.make_registry face_id in
   set_registry default_state face_reg2;
   reg_line "S12.20" default_state;
@@ -1889,6 +1889,800 @@ let s20 () =
        ~list:false);
   c_calls "S20.38"
 
+(* --- Stage D sections --- *)
+
+let d_fresh () =
+  fresh ();
+  vfs_entries := [];
+  Sqlite_store.exec_log := [];
+  Sqlite_store.exec_error := None;
+  Sqlite_store.query_log := [];
+  Sqlite_store.query_rows := [];
+  Sqlite_store.query_error := None
+
+let d_state () = make_state ~directory:"/cwd" ()
+
+let d_db path = { Sqlite_store.token = 5; path }
+
+let d_set_db st path = st.db <- Some (d_db path)
+
+let doi = function None -> "-" | Some n -> string_of_int n
+
+let cols_dump label st =
+  let names = Hashtbl.fold (fun k _ acc -> k :: acc) st.collections [] in
+  let names = List.sort compare names in
+  line
+    (Printf.sprintf "%s cols=%d counter=%d" label (List.length names)
+       st.counter);
+  List.iter
+    (fun name ->
+      let items = !(collection st name) in
+      line
+        (Printf.sprintf "%s col %s n=%d [%s]" label (esc name)
+           (List.length items)
+           (String.concat ";" (List.map jshow items))))
+    names
+
+let exec_dump label =
+  line
+    (Printf.sprintf "%s exec=%d" label (List.length !Sqlite_store.exec_log));
+  List.iteri
+    (fun i s -> line (Printf.sprintf "%s x%d %s" label i (esc s)))
+    !Sqlite_store.exec_log;
+  Sqlite_store.exec_log := []
+
+let query_dump label =
+  line
+    (Printf.sprintf "%s queries=%d" label
+       (List.length !Sqlite_store.query_log));
+  List.iteri
+    (fun i (cols, rest) ->
+      line
+        (Printf.sprintf "%s q%d cols=[%s] rest=%s" label i
+           (String.concat ";" (List.map esc cols))
+           (esc rest)))
+    !Sqlite_store.query_log;
+  Sqlite_store.query_log := []
+
+let fs_dump label =
+  let entries =
+    List.sort (fun a b -> compare a.vpath b.vpath) !vfs_entries
+  in
+  line (Printf.sprintf "%s fs=%d" label (List.length entries));
+  List.iter
+    (fun e ->
+      line
+        (Printf.sprintf "%s f %s %s" label (esc e.vpath)
+           (if e.vis_dir then "dir" else "file " ^ esc e.vcontents)))
+    entries
+
+let d_route op : Protocol.route =
+  {
+    Protocol.group = "g";
+    method_ = "GET";
+    operation = op;
+    path = "/x";
+    experimental = false;
+  }
+
+let resp_opt_line label = function
+  | None -> line (label ^ " none")
+  | Some r -> resp_line label r
+
+let jo fields = Json.Object fields
+let js s = Json.String s
+let jn s = Json.Number s
+let jid id = jo [ ("id", js id) ]
+
+let s21 () =
+  d_fresh ();
+  let st = d_state () in
+  cols_dump "S21.1" st;
+  seed st "skill" [ jid "s1"; jid "s2" ];
+  cols_dump "S21.2" st;
+  line (Printf.sprintf "S21.3 find=%s" (oj (find_item st "skill" "s1")));
+  line (Printf.sprintf "S21.4 find=%s" (oj (find_item st "skill" "zz")));
+  line (Printf.sprintf "S21.5 find=%s" (oj (find_item st "nope" "s1")));
+  cols_dump "S21.6" st;
+  line
+    (Printf.sprintf "S21.7 item_id=%s"
+       (os_ (item_id (jo [ ("id", jn "42") ]))));
+  line (Printf.sprintf "S21.8 item_id=%s" (os_ (item_id (jo []))));
+  line (Printf.sprintf "S21.9 item_id=%s" (os_ (item_id (js "x"))));
+  line
+    (Printf.sprintf "S21.10 item_id=%s"
+       (os_ (item_id (jo [ ("id", js "a"); ("id", js "b") ]))));
+  seed st "dup"
+    [
+      jo [ ("id", js "x"); ("v", jn "1") ];
+      jo [ ("id", js "x"); ("v", jn "2") ];
+      jid "y";
+    ];
+  line (Printf.sprintf "S21.11 find=%s" (oj (find_item st "dup" "x")));
+  seed st "skill" [ jid "s9" ];
+  cols_dump "S21.12" st;
+  line (Printf.sprintf "S21.13 next=%s" (esc (next_id st "item")));
+  line (Printf.sprintf "S21.14 next=%s" (esc (next_id st "")));
+  st.counter <- 4611686018427387903;
+  line
+    (Printf.sprintf "S21.15 next=%s counter=%d" (esc (next_id st "w"))
+       st.counter);
+  line
+    (Printf.sprintf "S21.16 next=%s counter=%d" (esc (next_id st "w"))
+       st.counter);
+  line
+    (Printf.sprintf "S21.17 with_id=%s"
+       (jshow
+          (with_id
+             (jo [ ("a", jn "1"); ("id", js "old"); ("b", jn "2") ])
+             "new")));
+  line
+    (Printf.sprintf "S21.18 with_id=%s"
+       (jshow (with_id (Json.Array [ jn "1" ]) "x")));
+  line
+    (Printf.sprintf "S21.19 with_id=%s"
+       (jshow (with_id (jo [ ("id", js "a"); ("id", js "b") ]) "n")));
+  line (Printf.sprintf "S21.20 with_id=%s" (jshow (with_id (jo []) "e")));
+  line
+    (Printf.sprintf "S21.21 merge=%s"
+       (jshow
+          (merge
+             (jo [ ("b", jn "9"); ("c", jn "3") ])
+             (jo [ ("a", jn "1"); ("b", jn "2") ]))));
+  line
+    (Printf.sprintf "S21.22 merge=%s"
+       (jshow
+          (merge (jo [ ("a", jn "9"); ("a", jn "8") ]) (jo [ ("a", jn "1") ]))));
+  line
+    (Printf.sprintf "S21.23 merge=%s"
+       (jshow
+          (merge (jo [ ("x", jn "1"); ("x", jn "2") ]) (jo [ ("a", jn "1") ]))));
+  line
+    (Printf.sprintf "S21.24 merge=%s"
+       (jshow (merge (js "s") (jo [ ("a", jn "1") ]))));
+  line
+    (Printf.sprintf "S21.25 merge=%s"
+       (jshow (merge (jo [ ("a", jn "1") ]) (jn "7"))));
+  line
+    (Printf.sprintf "S21.26 merge=%s"
+       (jshow (merge (jo []) (jo [ ("a", jn "1") ]))));
+  line
+    (Printf.sprintf "S21.27 merge=%s"
+       (jshow (merge (jo [ ("a", jn "1") ]) (jo []))));
+  let st2 = d_state () in
+  seed st2 "skill" [ jid "k1" ];
+  let rows_line label st req =
+    line
+      (Printf.sprintf "%s rows=%s" label (jshow (Json.Array (skill_rows st req))))
+  in
+  rows_line "S21.28" st2 (req_qh [ ("location[directory]", "/other") ] []);
+  set_skill st2 0;
+  rows_line "S21.29" st2 (req_qh [ ("location[directory]", "/other") ] []);
+  rows_line "S21.30" st2 (req_qh [ ("location[directory]", "/cwd") ] []);
+  rows_line "S21.31" st2 (req_qh [] []);
+  set_skill st2 1;
+  rows_line "S21.32" st2 (req_qh [ ("location[directory]", "/other") ] []);
+  let st3 = d_state () in
+  rows_line "S21.33" st3 (req_qh [] []);
+  cols_dump "S21.34" st3;
+  set_policies st [ policy "a.b" "r" "deny" ];
+  line
+    (Printf.sprintf "S21.35 policies=%s"
+       (jshow (Json.Array st.policies)));
+  set_flags st (jo [ ("x", jn "1") ]);
+  line (Printf.sprintf "S21.36 flags=%s" (jshow st.flags));
+  set_migration_status st (fun () -> jo [ ("v", jn "2") ]);
+  line
+    (Printf.sprintf "S21.37 mig=%s"
+       (match st.migration_status with
+       | Some f -> jshow (f ())
+       | None -> "-"));
+  cols_dump "S21.38" st
+
+let s22 () =
+  d_fresh ();
+  let st = d_state () in
+  line
+    (Printf.sprintf "S22.1 sql_text=%s"
+       (esc (Sqlite_store.sql_text "abc")));
+  line
+    (Printf.sprintf "S22.2 sql_text=%s" (esc (Sqlite_store.sql_text "")));
+  line
+    (Printf.sprintf "S22.3 sql_text=%s"
+       (esc (Sqlite_store.sql_text (bytes_of_list [ 0; 255; 10; 39 ]))));
+  line (Printf.sprintf "S22.4 opt=%s" (esc (sql_text_opt None)));
+  line (Printf.sprintf "S22.5 opt=%s" (esc (sql_text_opt (Some "a'b"))));
+  line (Printf.sprintf "S22.6 int=%s" (esc (sql_int_opt None)));
+  line (Printf.sprintf "S22.7 int=%s" (esc (sql_int_opt (Some (-5)))));
+  line (Printf.sprintf "S22.8 json=%s" (esc (sql_json_opt None)));
+  line
+    (Printf.sprintf "S22.9 json=%s"
+       (esc (sql_json_opt (Some (jo [ ("a", jn "1") ])))));
+  line (Printf.sprintf "S22.10 parse=%s" (oj (parse_json_opt None)));
+  line
+    (Printf.sprintf "S22.11 parse=%s"
+       (oj (parse_json_opt (Some "{\"a\":1}"))));
+  line (Printf.sprintf "S22.12 parse=%s" (oj (parse_json_opt (Some "bad"))));
+  line (Printf.sprintf "S22.13 parse=%s" (oj (parse_json_opt (Some " 42 "))));
+  line (Printf.sprintf "S22.14 parse=%s" (oj (parse_json_opt (Some ""))));
+  let if_case label payload =
+    line (Printf.sprintf "%s int_field=%s" label (doi (int_field payload "n")))
+  in
+  if_case "S22.15" (jo [ ("n", jn "42") ]);
+  if_case "S22.16" (jo [ ("n", jn "1.5") ]);
+  if_case "S22.17" (jo [ ("n", jn "-0") ]);
+  if_case "S22.18" (jo [ ("n", jn "9007199254740991") ]);
+  if_case "S22.19" (jo [ ("n", jn "9007199254740992") ]);
+  if_case "S22.20" (jo [ ("n", jn "9007199254740993") ]);
+  if_case "S22.21" (jo [ ("n", jn "1e3") ]);
+  if_case "S22.22" (jo [ ("n", js "42") ]);
+  if_case "S22.23" (jo []);
+  if_case "S22.24" (jo [ ("n", jn "-9223372036854775808") ]);
+  if_case "S22.25" (jo [ ("n", jn "2.5e1") ]);
+  if_case "S22.26" (jo [ ("n", jn "0.5") ]);
+  if_case "S22.27" (jo [ ("n", jn "nan") ]);
+  if_case "S22.28" (jo [ ("n", jn "inf") ]);
+  if_case "S22.29" (jo [ ("n", jn "1e999") ]);
+  if_case "S22.30" (jo [ ("n", jn "-9007199254740991") ]);
+  line
+    (Printf.sprintf "S22.31 time=%s"
+       (doi (time_field (jo [ ("time", jo [ ("created", jn "5") ]) ]) "created")));
+  line
+    (Printf.sprintf "S22.32 time=%s"
+       (doi (time_field (jo [ ("time", jn "5") ]) "created")));
+  line (Printf.sprintf "S22.33 time=%s" (doi (time_field (jo []) "created")));
+  line
+    (Printf.sprintf "S22.34 time=%s"
+       (doi
+          (time_field (jo [ ("time", jo [ ("created", js "x") ]) ]) "created")));
+  line (Printf.sprintf "S22.35 data_dir=%s" (esc (data_dir st)));
+  d_set_db st ":memory:";
+  line (Printf.sprintf "S22.36 data_dir=%s" (esc (data_dir st)));
+  d_set_db st "/var/db/app.db";
+  line (Printf.sprintf "S22.37 data_dir=%s" (esc (data_dir st)));
+  d_set_db st "rel.db";
+  line (Printf.sprintf "S22.38 data_dir=%s" (esc (data_dir st)));
+  st.db <- None;
+  Global_paths.scripted_data := "/alt";
+  line (Printf.sprintf "S22.39 data_dir=%s" (esc (data_dir st)));
+  Global_paths.scripted_data := "/gp/data";
+  exec_db st "X";
+  exec_dump "S22.40";
+  d_set_db st "/var/db/app.db";
+  exec_db st "SELECT 1";
+  exec_dump "S22.41";
+  Sqlite_store.exec_error := Some (Sqlite_store.Sqlite_error "boom");
+  exec_db st "SELECT 2";
+  exec_dump "S22.42";
+  let er_case label =
+    line
+      (Printf.sprintf "%s result=%s" label
+         (match exec_db_result st "S" with
+         | Ok () -> "ok"
+         | Error m -> "error " ^ esc m));
+    Sqlite_store.exec_log := []
+  in
+  er_case "S22.43";
+  Sqlite_store.exec_error := Some (Sqlite_store.Not_found "id9");
+  er_case "S22.44";
+  Sqlite_store.exec_error := Some (Sqlite_store.Decode_error "dec");
+  er_case "S22.45";
+  Sqlite_store.exec_error := Some (Sqlite_store.Invalid "inv");
+  er_case "S22.46";
+  Sqlite_store.exec_error := None;
+  er_case "S22.47";
+  st.db <- None;
+  er_case "S22.48"
+
+let s23 () =
+  d_fresh ();
+  fs_dump "S23.1";
+  mkdir_p "/a/b/c";
+  fs_dump "S23.2";
+  mkdir_p "/a/b/c";
+  fs_dump "S23.3";
+  mkdir_p "/";
+  mkdir_p ".";
+  mkdir_p "";
+  fs_dump "S23.4";
+  mkdir_p "rel/x";
+  fs_dump "S23.5";
+  write_file "/a/b/f.txt" "hi";
+  fs_dump "S23.6";
+  line (Printf.sprintf "S23.7 read=%s" (os_ (read_file_opt "/a/b/f.txt")));
+  write_file "/a/b/f.txt" "yo";
+  line (Printf.sprintf "S23.8 read=%s" (os_ (read_file_opt "/a/b/f.txt")));
+  line (Printf.sprintf "S23.9 read=%s" (os_ (read_file_opt "/a/b/no")));
+  line (Printf.sprintf "S23.10 read=%s" (os_ (read_file_opt "/a/b")));
+  write_file "/new/deep/g" "g";
+  fs_dump "S23.11";
+  line
+    ("S23.12 "
+    ^ exn_str (fun () ->
+          write_file "/a" "x";
+          "ok"));
+  line
+    ("S23.13 "
+    ^ exn_str (fun () ->
+          write_file "" "x";
+          "ok"));
+  line
+    ("S23.14 "
+    ^ exn_str (fun () ->
+          write_file "/a/b/f.txt/sub" "x";
+          "ok"));
+  mkdir_p "/a/b/f.txt/sub";
+  fs_dump "S23.15";
+  remove_tree "/a/b";
+  fs_dump "S23.16";
+  remove_tree "/missing";
+  fs_dump "S23.17";
+  write_file "/rel/f" "r";
+  remove_tree "/rel/f";
+  fs_dump "S23.18";
+  remove_tree "";
+  fs_dump "S23.19";
+  write_file "keep.txt" "k";
+  remove_tree "/";
+  fs_dump "S23.20";
+  let sid label s =
+    line (Printf.sprintf "%s safe=%s" label (b2s (safe_id s)))
+  in
+  sid "S23.21" "a1";
+  sid "S23.22" "";
+  sid "S23.23" ".";
+  sid "S23.24" "..";
+  sid "S23.25" "a/b";
+  sid "S23.26" (bytes_of_list [ 97; 0; 98 ]);
+  sid "S23.27" "...";
+  sid "S23.28" "a b";
+  sid "S23.29" (bytes_of_list [ 0 ]);
+  let dn label s =
+    line (Printf.sprintf "%s dirname=%s" label (esc (Filename.dirname s)))
+  in
+  dn "S23.30" "";
+  dn "S23.31" ".";
+  dn "S23.32" "/";
+  dn "S23.33" "a";
+  dn "S23.34" "a/";
+  dn "S23.35" "a/b";
+  dn "S23.36" "a/b/";
+  dn "S23.37" "/a";
+  dn "S23.38" "//a";
+  dn "S23.39" "a//b";
+  dn "S23.40" "a/.";
+  dn "S23.41" "a/..";
+  dn "S23.42" "..";
+  dn "S23.43" "../a";
+  dn "S23.44" "./a";
+  dn "S23.45" "a/./b";
+  mkdir_p "/o";
+  write_file "/o/b" "1";
+  write_file "/o/a" "2";
+  mkdir_p "/o/c";
+  line
+    (Printf.sprintf "S23.46 readdir=[%s]"
+       (String.concat ";" (List.map esc (Array.to_list (vfs_readdir "/o")))));
+  write_file "/o/b" "9";
+  line
+    (Printf.sprintf "S23.47 readdir=[%s]"
+       (String.concat ";" (List.map esc (Array.to_list (vfs_readdir "/o")))));
+  remove_tree "/o";
+  fs_dump "S23.48"
+
+let s24 () =
+  d_fresh ();
+  set_now_bits 0x41d954fc40200000L;
+  let st = make_state ~directory:"/cwd" ~project_id:"proj0" () in
+  ensure_project st "" "/d";
+  exec_dump "S24.1";
+  d_set_db st "/data/app.db";
+  ensure_project st "p1" "/work";
+  exec_dump "S24.2";
+  ensure_project st "" "/work";
+  exec_dump "S24.3";
+  let st2 = d_state () in
+  persist_artifact st2 (jo [ ("info", jid "a0") ]);
+  exec_dump "S24.4";
+  fs_dump "S24.4";
+  let full =
+    jo
+      [
+        ( "info",
+          jo
+            [
+              ("id", js "a1");
+              ("provider", js "web");
+              ("sessionID", js "s1");
+              ("title", js "T");
+              ("entry", js "e.html");
+              ("url", js "u");
+              ("visibility", js "pub");
+              ( "time",
+                jo [ ("created", jn "11"); ("updated", jn "22") ] );
+            ] );
+        ("projectID", js "p9");
+        ("directory", js "/dir9");
+        ("destination", js "dst");
+        ("manifest", jo [ ("spa", Json.Bool true) ]);
+        ("receipt", jo [ ("ok", jn "1") ]);
+        ( "files",
+          jo
+            [
+              ("index.html", js "<h>");
+              ("css/s.css", js "c{}");
+              ("skip/../x", js "no");
+              ("a//b", js "no");
+              ("/abs", js "no");
+              ("n", jn "42");
+              ("empty", js "");
+            ] );
+      ]
+  in
+  persist_artifact st full;
+  exec_dump "S24.5";
+  fs_dump "S24.5";
+  persist_artifact st
+    (jo
+       [
+         ("info", jid "a1");
+         ("files", jo [ ("only.txt", js "o") ]);
+       ]);
+  exec_dump "S24.6";
+  fs_dump "S24.6";
+  persist_artifact st (jid "a2");
+  exec_dump "S24.7";
+  persist_artifact st (jo [ ("info", jo [ ("title", js "x") ]) ]);
+  exec_dump "S24.8";
+  persist_artifact st (js "x");
+  exec_dump "S24.9";
+  persist_artifact st
+    (jo
+       [
+         ("info", jid "a/b");
+         ("files", jo [ ("f", js "1") ]);
+       ]);
+  exec_dump "S24.10";
+  fs_dump "S24.10";
+  persist_artifact st (jo [ ("info", jid "..") ]);
+  exec_dump "S24.11";
+  persist_artifact st (jo [ ("info", jid "") ]);
+  exec_dump "S24.12";
+  line
+    ("S24.13 "
+    ^ exn_str (fun () ->
+          persist_artifact st
+            (jo
+               [
+                 ("info", jid "a3");
+                 ("files", jo [ (".", js "dot") ]);
+               ]);
+          "ok"));
+  exec_dump "S24.13";
+  fs_dump "S24.13";
+  persist_artifact st
+    (jo
+       [
+         ("info", jid "a4");
+         ("manifest", jn "42");
+         ("files", jo [ ("x/./y", js "dot"); ("z/", js "no") ]);
+       ]);
+  exec_dump "S24.14";
+  fs_dump "S24.14";
+  persist_artifact st
+    (jo
+       [
+         ( "info",
+           jo
+             [
+               ("id", js "a5");
+               ("time", jo [ ("created", jn "7") ]);
+             ] );
+       ]);
+  exec_dump "S24.15";
+  persist_artifact st
+    (jo [ ("info", jid "a6"); ("projectID", js "") ]);
+  exec_dump "S24.16";
+  Sqlite_store.exec_error := Some (Sqlite_store.Sqlite_error "down");
+  persist_artifact st
+    (jo
+       [
+         ("info", jid "a7");
+         ("files", jo [ ("f.txt", js "v") ]);
+       ]);
+  exec_dump "S24.17";
+  fs_dump "S24.17";
+  Sqlite_store.exec_error := None
+
+let s25 () =
+  d_fresh ();
+  let st = d_state () in
+  d_set_db st "/data/app.db";
+  write_file "/data/artifacts/a1/index.html" "H";
+  write_file "/data/artifacts/a1/sub/deep.txt" "D";
+  write_file "/data/artifacts/a1/a.txt" "A";
+  mkdir_p "/data/artifacts/a1/emptydir";
+  write_file "/data/artifacts/a1/z.bin" "";
+  write_file "/data/evil/secret" "S";
+  write_file "/data/artifacts/a9" "file";
+  let row id proj sess dir prov title entry url vis dest manifest receipt
+      created updated =
+    [
+      Some id; Some proj; sess; Some dir; Some prov; Some title; Some entry;
+      Some url; vis; dest; manifest; receipt; Some created; Some updated;
+    ]
+  in
+  Sqlite_store.query_rows :=
+    [
+      row "a1" "p1" (Some "s1") "/d1" "web" "T" "e" "u" (Some "pub")
+        (Some "dst") (Some "{\"spa\":true}") (Some "{\"r\":1}") "11" "22";
+      row "a2" "p2" None "/d2" "local" "" "" "" None None None None "33" "44";
+      row "a3" "p3" None "/d3" "local" "t" "e" "u" None None (Some "not json")
+        (Some "[1]") "55" "66";
+      [
+        Some "a4"; None; None; Some "/d4"; Some "local"; Some "t"; Some "e";
+        Some "u"; None; None; None; None; Some "1"; Some "2";
+      ];
+      [ Some "a5" ];
+      row "a6" "p6" None "/d6" "local" "t" "e" "u" None None None None "1" "2"
+      @ [ Some "extra" ];
+      row "../evil" "p7" None "/d7" "local" "t" "e" "u" None None None None "7"
+        "8";
+      row "a9" "p9" None "/d9" "local" "t" "e" "u" None None None None "9" "10";
+    ];
+  load_artifacts st (d_db "/data/app.db");
+  query_dump "S25.1";
+  cols_dump "S25.1" st;
+  seed st "artifact" [ jid "keep" ];
+  Sqlite_store.query_error := Some (Sqlite_store.Sqlite_error "qfail");
+  load_artifacts st (d_db "/data/app.db");
+  query_dump "S25.2";
+  cols_dump "S25.2" st;
+  Sqlite_store.query_error := None;
+  Sqlite_store.query_rows := [];
+  load_artifacts st (d_db "/data/app.db");
+  cols_dump "S25.3" st;
+  Sqlite_store.query_rows :=
+    [ row "a1" "p1" None "/d1" "web" "T" "e" "u" None None None None "11" "22" ];
+  load_artifacts st (d_db "/data/app.db");
+  cols_dump "S25.4" st;
+  delete_artifact st "a1";
+  exec_dump "S25.5";
+  fs_dump "S25.5";
+  delete_artifact st "../evil";
+  exec_dump "S25.6";
+  fs_dump "S25.6";
+  write_file "/data/artifacts/a2/f" "x";
+  st.db <- None;
+  delete_artifact st "a2";
+  exec_dump "S25.7";
+  fs_dump "S25.7";
+  d_set_db st "/data/app.db";
+  delete_artifact st "ghost";
+  exec_dump "S25.8";
+  fs_dump "S25.8"
+
+let s26 () =
+  d_fresh ();
+  let se label op =
+    line (Printf.sprintf "%s strip=%s" label (esc (strip_experimental op)))
+  in
+  se "S26.1" "experimental.artifact.get";
+  se "S26.2" "experimental.";
+  se "S26.3" "experimental";
+  se "S26.4" "experimentalx.a";
+  se "S26.5" "";
+  se "S26.6" "experimental.a";
+  resp_line "S26.7" (not_found "artifact.get" "a1");
+  resp_line "S26.8" (not_found "automation.run" "u1");
+  resp_line "S26.9" (not_found "blob.get" "b1");
+  resp_line "S26.10" (not_found "project.get" "p1");
+  resp_line "S26.11" (not_found "shell.get" "s1");
+  resp_line "S26.12" (not_found "pty.get" "t1");
+  resp_line "S26.13" (not_found "persistentPty.get" "t2");
+  resp_line "S26.14" (not_found "push.get" "d1");
+  resp_line "S26.15" (not_found "skill.get" "k1");
+  resp_line "S26.16" (not_found "plugin.get" "g1");
+  resp_line "S26.17" (not_found "mcp.get" "m1");
+  resp_line "S26.18" (not_found "integration.get" "i1");
+  resp_line "S26.19" (not_found "permission.get" "pm1");
+  resp_line "S26.20" (not_found "form.get" "f1");
+  set_rand [ 0; 1; 2; 3; 4; 5; 6; 7 ];
+  resp_line "S26.21" (not_found "unknown.op" "x1");
+  set_rand [ 8; 9; 10; 11; 12; 13; 14; 15 ];
+  resp_line "S26.22" (not_found "artifact" "x2");
+  set_rand [ 15; 14; 13; 12; 11; 10; 9; 8 ];
+  resp_line "S26.23" (not_found "artifactx.get" "x3");
+  set_rand [ 1; 1; 1; 1; 1; 1; 1; 1 ];
+  resp_line "S26.24" (not_found "pty" "x4");
+  set_rand [ 2; 2; 2; 2; 2; 2; 2; 2 ];
+  resp_line "S26.25" (not_found "persistentPty" "x5");
+  resp_line "S26.26" (not_found "experimental.artifact.get" "a9");
+  set_rand [ 3; 3; 3; 3; 3; 3; 3; 3 ];
+  resp_line "S26.27" (not_found "shellx.get" "x6");
+  resp_line "S26.28" (not_found "artifact.get" "a\"b");
+  set_rand [];
+  line
+    ("S26.29 "
+    ^ exn_str (fun () ->
+          ignore (not_found "unknown.op" "x7");
+          "ok"));
+  set_rand [ 16 ];
+  line
+    ("S26.30 "
+    ^ exn_str (fun () ->
+          ignore (not_found "unknown.op" "x8");
+          "ok"));
+  let cn label op =
+    line (Printf.sprintf "%s name=%s" label (esc (collection_name op)))
+  in
+  cn "S26.31" "permission.saved.list";
+  cn "S26.32" "permission.saved.remove";
+  cn "S26.33" "permission.request.get";
+  cn "S26.34" "permission.request.list";
+  cn "S26.35" "experimental.permission.saved.list";
+  cn "S26.36" "artifact.get";
+  cn "S26.37" "nodot";
+  cn "S26.38" ".x";
+  cn "S26.39" "";
+  cn "S26.40" "a.b.c";
+  cn "S26.41" "permission.saved.get";
+  let ip label params =
+    line (Printf.sprintf "%s id=%s" label (os_ (id_param params)))
+  in
+  ip "S26.42" [ ("id", "i1") ];
+  ip "S26.43" [ ("name", "n1"); ("id", "i1") ];
+  ip "S26.44" [ ("artifactID", "a1"); ("id", "i1") ];
+  ip "S26.45" [ ("id", "first"); ("id", "second") ];
+  ip "S26.46" [ ("other", "x") ];
+  ip "S26.47" [];
+  ip "S26.48" [ ("server", "srv"); ("skillID", "k") ];
+  ip "S26.49" [ ("name", "") ]
+
+let s27 () =
+  d_fresh ();
+  let st = d_state () in
+  seed st "thing" [ jo [ ("id", js "t1"); ("v", jn "1") ]; jid "t2" ];
+  seed st "skill" [ jid "k1"; jid "k2"; jo [ ("name", js "noid") ] ];
+  seed st "integration"
+    [
+      jid "i1";
+      jo
+        [
+          ("id", js "i2");
+          ("metadata", jo [ ("source", js "mcp") ]);
+        ];
+      jo
+        [
+          ("id", js "i3");
+          ("metadata", jo [ ("source", js "web") ]);
+        ];
+      jo [ ("metadata", jo [ ("source", js "mcp") ]) ];
+    ];
+  seed st "permission_saved" [ jid "p1" ];
+  let req = req_qh [] [] in
+  resp_opt_line "S27.1" (crud st req (d_route "thing.list") [] ~wrap:data);
+  resp_opt_line "S27.2"
+    (crud st req (d_route "thing.providers") [] ~wrap:data);
+  resp_opt_line "S27.3"
+    (crud st req (d_route "thing.list") [] ~wrap:(location_data st));
+  resp_opt_line "S27.4" (crud st req (d_route "skill.list") [] ~wrap:data);
+  st.policies <- [ policy "skill.use" "k2" "deny" ];
+  resp_opt_line "S27.5" (crud st req (d_route "skill.list") [] ~wrap:data);
+  st.policies <- [ policy "skill.use" "*" "deny" ];
+  resp_opt_line "S27.6" (crud st req (d_route "skill.list") [] ~wrap:data);
+  set_skill st 0;
+  resp_opt_line "S27.7"
+    (crud st
+       (req_qh [ ("location[directory]", "/other") ] [])
+       (d_route "skill.list") [] ~wrap:data);
+  resp_opt_line "S27.8" (crud st req (d_route "skill.list") [] ~wrap:data);
+  st.policies <-
+    [
+      policy "integration.connect" "i1" "deny";
+      policy "integration.connect" "i2" "deny";
+    ];
+  resp_opt_line "S27.9"
+    (crud st req (d_route "integration.list") [] ~wrap:data);
+  st.policies <- [ policy "skill.use" "*" "deny" ];
+  resp_opt_line "S27.10"
+    (crud st req (d_route "experimental.skill.list") [] ~wrap:data);
+  resp_opt_line "S27.11" (crud st req (d_route "thing.bogus") [] ~wrap:data);
+  resp_opt_line "S27.12" (crud st req (d_route "fresh.bogus") [] ~wrap:data);
+  cols_dump "S27.12" st;
+  resp_opt_line "S27.13" (crud st req (d_route "list") [] ~wrap:data);
+  resp_opt_line "S27.14" (crud st req (d_route ".list") [] ~wrap:data);
+  resp_opt_line "S27.15" (crud st req (d_route "thing.") [] ~wrap:data);
+  resp_opt_line "S27.16" (crud st req (d_route "a.b.list") [] ~wrap:data);
+  resp_opt_line "S27.17"
+    (crud st req (d_route "permission.saved.list") [] ~wrap:data);
+  cols_dump "S27.18" st
+
+let s28 () =
+  d_fresh ();
+  let st = d_state () in
+  seed st "thing"
+    [
+      jo [ ("id", js "t1"); ("v", jn "1") ];
+      jo [ ("id", js "t1"); ("v", jn "2") ];
+      jo [ ("id", js "t2"); ("v", jn "3") ];
+    ];
+  let post body = c_req body in
+  resp_opt_line "S28.1"
+    (crud st (post "{\"id\":\"t3\",\"v\":9}") (d_route "thing.create") []
+       ~wrap:data);
+  cols_dump "S28.1" st;
+  resp_opt_line "S28.2"
+    (crud st (post "{\"v\":10}") (d_route "thing.create") [] ~wrap:data);
+  resp_opt_line "S28.3"
+    (crud st (post "{\"id\":\"\"}") (d_route "thing.create") [] ~wrap:data);
+  resp_opt_line "S28.4"
+    (crud st (post "not json") (d_route "thing.create") [] ~wrap:data);
+  resp_opt_line "S28.5"
+    (crud st (post "[1]") (d_route "thing.create") [] ~wrap:data);
+  resp_opt_line "S28.6"
+    (crud st (post "{\"id\":\"t4\"}") (d_route "thing.add") [] ~wrap:data);
+  resp_opt_line "S28.7"
+    (crud st (post "") (d_route "thing.get") [ ("id", "t1") ] ~wrap:data);
+  resp_opt_line "S28.8"
+    (crud st (post "") (d_route "thing.get")
+       [ ("thingID", "t2"); ("name", "t2") ]
+       ~wrap:data);
+  set_rand [ 0; 1; 2; 3; 4; 5; 6; 7 ];
+  resp_opt_line "S28.9"
+    (crud st (post "") (d_route "thing.get") [ ("id", "ghost") ] ~wrap:data);
+  resp_opt_line "S28.10"
+    (crud st (post "") (d_route "thing.get") [] ~wrap:data);
+  resp_opt_line "S28.11"
+    (crud st (post "") (d_route "artifact.get") [ ("artifactID", "a9") ]
+       ~wrap:data);
+  resp_opt_line "S28.12"
+    (crud st (post "{\"v\":99,\"extra\":1}") (d_route "thing.update")
+       [ ("id", "t1") ] ~wrap:data);
+  cols_dump "S28.12" st;
+  set_rand [ 4; 4; 4; 4; 4; 4; 4; 4 ];
+  resp_opt_line "S28.13"
+    (crud st (post "{\"v\":1}") (d_route "thing.update") [ ("id", "ghost") ]
+       ~wrap:data);
+  resp_opt_line "S28.14"
+    (crud st (post "bad") (d_route "thing.update") [] ~wrap:data);
+  resp_opt_line "S28.15"
+    (crud st (post "{\"v\":1}") (d_route "thing.update") [] ~wrap:data);
+  resp_opt_line "S28.16"
+    (crud st (post "{\"id\":\"changed\",\"v\":5}") (d_route "thing.update")
+       [ ("id", "t2") ] ~wrap:data);
+  cols_dump "S28.16" st;
+  set_rand [ 5; 5; 5; 5; 5; 5; 5; 5 ];
+  resp_opt_line "S28.17"
+    (crud st (post "") (d_route "thing.get") [ ("id", "t2") ] ~wrap:data);
+  resp_opt_line "S28.18"
+    (crud st (post "") (d_route "thing.get") [ ("id", "changed") ]
+       ~wrap:data);
+  resp_opt_line "S28.19"
+    (crud st (post "") (d_route "thing.remove") [ ("id", "t1") ] ~wrap:data);
+  cols_dump "S28.19" st;
+  set_rand [ 6; 6; 6; 6; 6; 6; 6; 6 ];
+  resp_opt_line "S28.20"
+    (crud st (post "") (d_route "thing.remove") [ ("id", "t1") ] ~wrap:data);
+  resp_opt_line "S28.21"
+    (crud st (post "") (d_route "thing.delete") [ ("id", "thing_2") ]
+       ~wrap:data);
+  resp_opt_line "S28.22"
+    (crud st (post "") (d_route "thing.remove") [] ~wrap:data);
+  resp_opt_line "S28.23"
+    (crud st (post "{\"id\":\"px\"}") (d_route "permission.saved.create") []
+       ~wrap:data);
+  resp_opt_line "S28.24"
+    (crud st (post "{\"v\":1,\"v\":2}") (d_route "thing.update")
+       [ ("id", "changed") ] ~wrap:data);
+  resp_opt_line "S28.25"
+    (crud st (post "{\"id\":42}") (d_route "thing.create") [] ~wrap:data);
+  resp_opt_line "S28.26"
+    (crud st (post "{\"id\":\"t5\"}") (d_route "thing.create") []
+       ~wrap:(location_data st));
+  cols_dump "S28.27" st
+
+
 let () =
   s1 ();
   s2 ();
@@ -1914,4 +2708,12 @@ let () =
   s17 ();
   s18 ();
   s19 ();
-  s20 ()
+  s20 ();
+  s21 ();
+  s22 ();
+  s23 ();
+  s24 ();
+  s25 ();
+  s26 ();
+  s27 ();
+  s28 ()
