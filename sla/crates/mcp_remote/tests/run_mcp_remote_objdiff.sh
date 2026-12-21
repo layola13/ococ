@@ -115,10 +115,13 @@ timeout 180 "$TEST_SLA" --dump-sa "$CRATE/tests/mcp_remote_harness.sla" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/mcp_remote_dump.err"; exit 1; }
 step "unit lines: $(wc -l < "$EVIDENCE/mcp_remote_unit.sa")"
 step "JS leg (dump-sa -> build-js -> node)"
-# build-js needs the fn-size raise below and an unlimited
-# stack on this unit size (plain run stack-overflows).
+# P2 face11 volume convergence: dump-sa 1203962 -> 568210
+# lines, fn-size over5000 42 -> 0 (peak fe_requested_schema
+# 4975 imported), so build-js runs at --fn-size-error 5000
+# with no raise; unlimited stack still needed on this unit
+# size (plain run stack-overflows).
 export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
-(ulimit -s unlimited; timeout 300 "$SA" --fn-size-error 70000 \
+(ulimit -s unlimited; timeout 300 "$SA" --fn-size-error 5000 \
   build-js "$EVIDENCE/mcp_remote_unit.sa" \
   -o "$EVIDENCE/mcp_remote_harness.mjs") \
   2> "$EVIDENCE/mcp_remote_buildjs.err" \
@@ -143,13 +146,12 @@ if [ "${SKIP_NATIVE:-0}" = "1" ]; then
 fi
 
 # ---- native leg: written, pending bear SA rerun (WIP) ----
-# The unit is 1144863 SA lines / ~41MB (under the 64MiB
-# source cap once SA_MAX_SOURCE_BYTES is raised) and 42
-# functions exceed fn-size-error 5000 (max
-# mr_connect_remote_ex 59808; full list in sla/GAPS.md
-# AD4-mcp_remote-3), so the limit is raised to 70000 here
-# (acp precedent) pending xiaomao's ruling / representation
-# refactor. SA must point at bear SA for the native leg.
+# The unit is 568210 SA lines / ~21MB after P2 face11
+# volume convergence (was 1203962 / ~45MB, 42 functions
+# over fn-size-error 5000, max mr_connect_remote_ex
+# 59810; see sla/GAPS.md P2-mcp_remote-1), so the native
+# leg also runs at --fn-size-error 5000 with no raise.
+# SA must point at bear SA for the native leg.
 export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
 python3 - "$EVIDENCE/mcp_remote_unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
@@ -168,7 +170,7 @@ PYEOF
 rkey=$(sha256sum "$WORK/runtime.sa" | cut -c1-16)
 if [ ! -f "$EVIDENCE/runtime_${rkey}.o" ]; then
   step "build runtime $rkey"
-  timeout 180 "$SA" --fn-size-error 70000 build-asm \
+  timeout 180 "$SA" --fn-size-error 5000 build-asm \
     "$WORK/runtime.sa" --runtime -o "$WORK/runtime.s" \
     2> "$EVIDENCE/runtime_${rkey}.err" \
     && sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2000000000/' "$WORK/runtime.s" \
@@ -221,7 +223,7 @@ for ci, chunk in enumerate(chunks):
             out.append(re.sub(r'SLA_STR_(\d+)', r'SLA_STR_C%d_\1' % ci, line))
     open(os.path.join(outdir, 'chunk%d.sa' % ci), 'w').write('\n'.join(out)+'\n')
 PYEOF
-SA_NO_INLINE=1 timeout 3600 "$SA" --fn-size-error 70000 build-asm \
+SA_NO_INLINE=1 timeout 3600 "$SA" --fn-size-error 5000 build-asm \
   "$WORK/chunks/chunk0.sa" "$WORK/chunks/chunk1.sa" \
   "$WORK/chunks/chunk2.sa" "$WORK/chunks/chunk3.sa" \
   "$WORK/chunks/chunk4.sa" "$WORK/chunks/chunk5.sa" \

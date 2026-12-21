@@ -18,6 +18,19 @@
 // err_http.status label (int, then status string).
 @import "../src/mcp_remote.sla"
 
+// Shared push helpers (P2 face11).
+fn h_push_i64(v: &Vec<i64>, x: i64) -> void { v.push(x); }
+fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) -> void { v.push(x); }
+fn h_push_mraskstep(v: &Vec<MrAskStep>, x: MrAskStep) -> void { v.push(x); }
+fn h_push_mrauthserverrow(v: &Vec<MrAuthServerRow>, x: MrAuthServerRow) -> void { v.push(x); }
+fn h_push_mrcallbackstep(v: &Vec<MrCallbackStep>, x: MrCallbackStep) -> void { v.push(x); }
+fn h_push_mrhttpstep(v: &Vec<MrHttpStep>, x: MrHttpStep) -> void { v.push(x); }
+fn h_push_mrpair(v: &Vec<MrPair>, x: MrPair) -> void { v.push(x); }
+fn h_push_mrretrystep(v: &Vec<MrRetryStep>, x: MrRetryStep) -> void { v.push(x); }
+fn h_push_mrspawnstep(v: &Vec<MrSpawnStep>, x: MrSpawnStep) -> void { v.push(x); }
+fn h_push_mrunauthstep(v: &Vec<MrUnauthStep>, x: MrUnauthStep) -> void { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) -> void { v.push(x); }
+
 fn h_s(s: string) -> Str { return mr_s(s); }
 fn h_show(label: Str, value: Str) {
     str_println(mr_cat3(label, h_s("=["),
@@ -42,7 +55,7 @@ fn h_pairs(label: Str, pairs: &Vec<MrPair>) {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(pairs) {
-        parts.push(mr_cat3(pairs[i].key, h_s("="), pairs[i].value));
+        h_push_str(&parts, mr_cat3(pairs[i].key, h_s("="), pairs[i].value));
         i = i + 1;
     }
     h_show(label, mr_join(h_s(";"), &parts));
@@ -167,15 +180,15 @@ fn h_section_challenges_b() {
     h_challenge_case(8, "Bearer  scope = \"spaced\" ");
     h_challenge_case(9, "Bearer resource_metadata=\"unterminated");
     let headers: Vec<MrPair> = Vec::new();
-    headers.push(mr_pair(h_s("Content-Type"), h_s("text/plain")));
-    headers.push(mr_pair(h_s("WWW-Authenticate"),
+    h_push_mrpair(&headers, mr_pair(h_s("Content-Type"), h_s("text/plain")));
+    h_push_mrpair(&headers, mr_pair(h_s("WWW-Authenticate"),
         h_s("Bearer scope=\"s1\"")));
-    headers.push(mr_pair(h_s("www-authenticate"),
+    h_push_mrpair(&headers, mr_pair(h_s("www-authenticate"),
         h_s("Bearer scope=\"s2\"")));
     let from_headers: MrChallenge = mr_challenge_of_headers(&headers);
     h_challenge(h_s("challenge_headers"), &from_headers);
     let bare: Vec<MrPair> = Vec::new();
-    bare.push(mr_pair(h_s("x-a"), h_s("1")));
+    h_push_mrpair(&bare, mr_pair(h_s("x-a"), h_s("1")));
     let none_headers: MrChallenge = mr_challenge_of_headers(&bare);
     h_challenge(h_s("challenge_headers_none"), &none_headers);
     h_section_urls();
@@ -320,10 +333,10 @@ fn h_section_codecs() {
     h_urlenc_case(3, h_s("100%"));
     h_urlenc_case(4, h_s(""));
     let fields: Vec<MrPair> = Vec::new();
-    fields.push(mr_pair(h_s("grant_type"),
+    h_push_mrpair(&fields, mr_pair(h_s("grant_type"),
         h_s("authorization_code")));
-    fields.push(mr_pair(h_s("code"), h_s("a b+c")));
-    fields.push(mr_pair(h_s("empty"), h_s("")));
+    h_push_mrpair(&fields, mr_pair(h_s("code"), h_s("a b+c")));
+    h_push_mrpair(&fields, mr_pair(h_s("empty"), h_s("")));
     h_show_lit("form_encode", mr_form_encode(&fields));
     h_section_codecs_b();
 }
@@ -384,7 +397,7 @@ fn h_section_random() {
     let host: MrHost = mr_host_new();
     let i: i64 = 0;
     while i < 96 {
-        host.urandom.push((i * 37 + 11) & 255);
+        h_push_i64(&host.urandom, (i * 37 + 11) & 255);
         i = i + 1;
     }
     let state: Str = mr_new_state(&host);
@@ -430,6 +443,14 @@ fn h_parse(text: string) -> JsonT {
 fn h_json(label: Str, value: &JsonT) {
     h_show(label, mr_json_to_string(mr_json_clone(value)));
 }
+fn h_json_packed(label: Str, value: Str) {
+    let v: JsonT = mr_unpack_json(value);
+    h_json(label, &v);
+}
+fn h_json_opt_packed(label: Str, has: bool, value: Str) {
+    if has { h_json_packed(label, value); }
+    else { str_println(mr_cat(label, h_s("=none"))); };
+}
 fn h_json_opt(label: Str, has: bool, value: &JsonT) {
     if has { h_json(label, value); }
     else { str_println(mr_cat(label, h_s("=none"))); };
@@ -450,12 +471,12 @@ fn h_drain(host: &MrHost) {
 }
 fn h_strs1(a: string) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(h_s(a));
+    h_push_str(&out, h_s(a));
     return out;
 }
 fn h_strs2(a: string, b: string) -> Vec<Str> {
     let out: Vec<Str> = h_strs1(a);
-    out.push(h_s(b));
+    h_push_str(&out, h_s(b));
     return out;
 }
 fn h_credential(base: Str, credential: &CrValue) {
@@ -489,7 +510,7 @@ fn h_client_info(label: Str, client: &MrClientInformation) {
     } else {
         str_println(mr_cat(label, h_s(".redirects=none")));
     };
-    h_json(mr_cat(label, h_s(".raw")), &client.raw);
+    h_json_packed(mr_cat(label, h_s(".raw")), client.raw);
 }
 fn h_discovery(label: Str, discovery: &MrDiscovery) {
     h_show(mr_cat(label, h_s(".server")),
@@ -832,8 +853,8 @@ fn h_token_request_case(label: string, supported: &Vec<Str>,
                         client: &MrClientInformation) {
     let label_str: Str = h_s(label);
     let fields: Vec<MrPair> = Vec::new();
-    fields.push(mr_pair(h_s("grant_type"), h_s("refresh_token")));
-    fields.push(mr_pair(h_s("refresh_token"), h_s("rt")));
+    h_push_mrpair(&fields, mr_pair(h_s("grant_type"), h_s("refresh_token")));
+    h_push_mrpair(&fields, mr_pair(h_s("refresh_token"), h_s("rt")));
     let request: MrTokenRequest =
         mr_token_request(supported, client, &fields);
     h_pairs(mr_cat(label_str, h_s(".headers")), &request.headers);
@@ -944,7 +965,7 @@ fn h_oauth_credential_b(tokens: &MrTokens, discovery: &MrDiscovery) {
     key_credential.key = h_s("k");
     key_credential.has_metadata = true;
     let meta: Vec<JsonTField> = Vec::new();
-    meta.push(mr_json_field(h_s("scope"), mr_json_str(h_s("x"))));
+    h_push_jsontfield(&meta, mr_json_field(h_s("scope"), mr_json_str(h_s("x"))));
     key_credential.metadata = meta;
     h_opt_json_show("key_meta_scope",
         mr_metadata_field(&key_credential, h_s("scope")));
@@ -1072,8 +1093,8 @@ fn h_oauth_authorize() {
     let discovery: MrDiscovery =
         h_authorize_discovery("https://auth.example.com/authorize");
     let steps: MrAuthorizeSteps = h_authorize_steps(&discovery);
-    steps.callbacks.push(h_callback_step(1, "", ""));
-    steps.callbacks.push(h_callback_step(0, "code1", ""));
+    h_push_mrcallbackstep(&steps.callbacks, h_callback_step(1, "", ""));
+    h_push_mrcallbackstep(&steps.callbacks, h_callback_step(0, "code1", ""));
     h_authorize_case(&host, "authorize_ok", &steps);
     let discover_err: MrAuthorizeSteps =
         h_authorize_steps(&discovery);
@@ -1097,11 +1118,11 @@ fn h_oauth_authorize_b(host: &MrHost, discovery: &MrDiscovery) {
     open_err.open_error = h_s("no browser");
     h_authorize_case(host, "authorize_open_err", &open_err);
     let cancelled: MrAuthorizeSteps = h_authorize_steps(discovery);
-    cancelled.callbacks.push(h_callback_step(2, "", ""));
+    h_push_mrcallbackstep(&cancelled.callbacks, h_callback_step(2, "", ""));
     h_authorize_case(host, "authorize_cancelled", &cancelled);
     let callback_err: MrAuthorizeSteps =
         h_authorize_steps(discovery);
-    callback_err.callbacks.push(
+    h_push_mrcallbackstep(&callback_err.callbacks, 
         h_callback_step(3, "", "state bad"));
     h_authorize_case(host, "authorize_callback_err", &callback_err);
     h_oauth_authorize_c(host, discovery);
@@ -1111,11 +1132,11 @@ fn h_oauth_authorize_c(host: &MrHost, discovery: &MrDiscovery) {
     let failed: MrCallbackStep = h_callback_step(1, "", "");
     failed.ok = false;
     failed.error = h_s("callback timeout");
-    wait_err.callbacks.push(failed);
+    h_push_mrcallbackstep(&wait_err.callbacks, failed);
     h_authorize_case(host, "authorize_wait_err", &wait_err);
     let exchange_err: MrAuthorizeSteps =
         h_authorize_steps(discovery);
-    exchange_err.callbacks.push(h_callback_step(0, "code1", ""));
+    h_push_mrcallbackstep(&exchange_err.callbacks, h_callback_step(0, "code1", ""));
     exchange_err.exchange_ok = false;
     exchange_err.exchange_error = h_s("exchange failed");
     h_authorize_case(host, "authorize_exchange_err", &exchange_err);
@@ -1124,7 +1145,7 @@ fn h_oauth_authorize_c(host: &MrHost, discovery: &MrDiscovery) {
         h_s("https://auth.example.com");
     let no_metadata: MrAuthorizeSteps =
         h_authorize_steps(&bare_discovery);
-    no_metadata.callbacks.push(h_callback_step(0, "code2", ""));
+    h_push_mrcallbackstep(&no_metadata.callbacks, h_callback_step(0, "code2", ""));
     let bare_tokens: MrTokensResult =
         h_decode_tokens_v(h_parse("{\"access_token\":\"at2\"}"));
     no_metadata.tokens = bare_tokens.tokens;
@@ -1168,10 +1189,10 @@ fn h_oauth_auth_texts() {
 }
 fn h_oauth_auth_choices() {
     let rows: Vec<MrAuthServerRow> = Vec::new();
-    rows.push(h_auth_row("beta", "int-b", true, 3, false));
-    rows.push(h_auth_row("alpha", "int-a2", true, 0, true));
-    rows.push(h_auth_row("alpha", "int-a1", true, 4, false));
-    rows.push(h_auth_row("gamma", "int-g", false, 0, true));
+    h_push_mrauthserverrow(&rows, h_auth_row("beta", "int-b", true, 3, false));
+    h_push_mrauthserverrow(&rows, h_auth_row("alpha", "int-a2", true, 0, true));
+    h_push_mrauthserverrow(&rows, h_auth_row("alpha", "int-a1", true, 4, false));
+    h_push_mrauthserverrow(&rows, h_auth_row("gamma", "int-g", false, 0, true));
     let choices: Vec<MrAuthChoice> = mr_auth_choices(&rows);
     let i: i64 = 0;
     while i < len(choices) {
@@ -1242,21 +1263,21 @@ fn h_error_str(base: Str, error: &MrError) {
 fn h_json_result(label: string, result: &MrJsonResult) {
     let label_str: Str = h_s(label);
     if result.ok {
-        h_json(mr_cat(label_str, h_s(".result")), &result.value);
+        h_json_packed(mr_cat(label_str, h_s(".result")), result.value);
     } else {
         h_error_str(mr_cat(label_str, h_s(".error")), &result.error);
     };
 }
 fn h_json_result_str(label: Str, result: &MrJsonResult) {
     if result.ok {
-        h_json(mr_cat(label, h_s(".result")), &result.value);
+        h_json_packed(mr_cat(label, h_s(".result")), result.value);
     } else {
         h_error_str(mr_cat(label, h_s(".error")), &result.error);
     };
 }
 fn h_pairs1(k: string, v: string) -> Vec<MrPair> {
     let out: Vec<MrPair> = Vec::new();
-    out.push(mr_pair(h_s(k), h_s(v)));
+    h_push_mrpair(&out, mr_pair(h_s(k), h_s(v)));
     return out;
 }
 fn h_http_raw(status: i64, headers: Vec<MrPair>, body: Str) -> Str {
@@ -1273,11 +1294,11 @@ fn h_http_raw(status: i64, headers: Vec<MrPair>, body: Str) -> Str {
 fn h_sse_raw(status: i64, headers: Vec<MrPair>,
              events: Vec<Str>) -> Str {
     let all: Vec<MrPair> = Vec::new();
-    all.push(mr_pair(h_s("Content-Type"),
+    h_push_mrpair(&all, mr_pair(h_s("Content-Type"),
         h_s("text/event-stream")));
     let i: i64 = 0;
     while i < len(headers) {
-        all.push(headers[i]);
+        h_push_mrpair(&all, headers[i]);
         i = i + 1;
     }
     let body: Str = h_s("");
@@ -1291,7 +1312,7 @@ fn h_sse_raw(status: i64, headers: Vec<MrPair>,
 }
 fn h_events1(a: Str) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(a);
+    h_push_str(&out, a);
     return out;
 }
 fn h_result_event(id: i64, result: string) -> Str {
@@ -1308,14 +1329,14 @@ fn h_error_event(id: i64, code: i64, message: string) -> Str {
                 h_s("\"}}"))));
 }
 fn h_push_req(host: &MrHost, raw: Str) {
-    host.http_steps.push(mr_http_step_collected(raw));
+    h_push_mrhttpstep(&host.http_steps, mr_http_step_collected(raw));
 }
 fn h_push_req_raw(host: &MrHost, status: i64,
                   headers: Vec<MrPair>, body: string) {
     h_push_req(host, h_http_raw(status, headers, h_s(body)));
 }
 fn h_push_spawn(host: &MrHost, data: Str, hold: bool) {
-    host.spawn_steps.push(mr_spawn_step_stream(data, hold));
+    h_push_mrspawnstep(&host.spawn_steps, mr_spawn_step_stream(data, hold));
 }
 fn h_push_spawn_sse(host: &MrHost, status: i64,
                     headers: Vec<MrPair>, events: Vec<Str>,
@@ -1325,10 +1346,10 @@ fn h_push_spawn_sse(host: &MrHost, status: i64,
 fn h_no_headers() -> Vec<MrPair> { return Vec::new(); }
 fn h_http_case(label: string, step: MrHttpStep, curl_path: string) {
     let host: MrHost = mr_host_new();
-    host.http_steps.push(step);
+    h_push_mrhttpstep(&host.http_steps, step);
     let headers: Vec<MrPair> = Vec::new();
-    headers.push(mr_pair(h_s("accept"), h_s("application/json")));
-    headers.push(mr_pair(h_s("x-a"), h_s("1")));
+    h_push_mrpair(&headers, mr_pair(h_s("accept"), h_s("application/json")));
+    h_push_mrpair(&headers, mr_pair(h_s("x-a"), h_s("1")));
     let result: MrHttpResult = mr_http_request(&host,
         h_s(curl_path), h_s("POST"),
         h_s("https://mcp.example.com/mcp"), &headers,
@@ -1339,10 +1360,10 @@ fn h_http_case(label: string, step: MrHttpStep, curl_path: string) {
 fn h_section_http() {
     str_println(h_s("== http =="));
     let headers: Vec<MrPair> = Vec::new();
-    headers.push(mr_pair(h_s("Content-Type"),
+    h_push_mrpair(&headers, mr_pair(h_s("Content-Type"),
         h_s("application/json")));
-    headers.push(mr_pair(h_s("X-Custom"), h_s("v1")));
-    headers.push(mr_pair(h_s("x-custom"), h_s("v2")));
+    h_push_mrpair(&headers, mr_pair(h_s("X-Custom"), h_s("v1")));
+    h_push_mrpair(&headers, mr_pair(h_s("x-custom"), h_s("v2")));
     h_http_case("http_ok", mr_http_step_collected(
         h_http_raw(200, headers, h_s("{\"ok\":true}"))), "curl");
     let plain: Vec<MrPair> = h_pairs1("Content-Type", "text/plain");
@@ -1396,12 +1417,9 @@ fn h_client_state(base: Str, client: &MrClient) {
     h_bool(mr_cat(base, h_s(".modern")), client.modern);
     h_opt(mr_cat(base, h_s(".instructions")),
         client.has_instructions, client.instructions);
-    h_json_opt(mr_cat(base, h_s(".server_info")),
-        client.has_server_info, &client.server_info);
-    h_json_opt(mr_cat(base, h_s(".capabilities")),
-        client.has_capabilities, &client.capabilities);
-    h_json(mr_cat(base, h_s(".client_capabilities")),
-        &client.client_capabilities);
+    h_json_opt_packed(mr_cat(base, h_s(".server_info")), client.has_server_info, client.server_info);
+    h_json_opt_packed(mr_cat(base, h_s(".capabilities")), client.has_capabilities, client.capabilities);
+    h_json_packed(mr_cat(base, h_s(".client_capabilities")), client.client_capabilities);
     h_list(mr_cat(base, h_s(".listen_kinds")),
         &client.listen_kinds);
     h_int(mr_cat(base, h_s(".listen_backoff")),
@@ -1445,13 +1463,13 @@ host.has_provider_token = true;
     let tok: Str = h_s("tok1");
     host.provider_token = tok;
     let events: Vec<Str> = Vec::new();
-    events.push(h_s(
+    h_push_str(&events, h_s(
         "{\"jsonrpc\":\"2.0\",\"id\":90,\"method\":\"ping\"}"));
-    events.push(h_s(
+    h_push_str(&events, h_s(
         "{\"jsonrpc\":\"2.0\",\"id\":91,\"method\":\"roots/list\"}"));
-    events.push(h_s(
+    h_push_str(&events, h_s(
         "{\"jsonrpc\":\"2.0\",\"id\":92,\"method\":\"sampling/createMessage\"}"));
-    events.push(h_result_event(1,
+    h_push_str(&events, h_result_event(1,
         "{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{\"listChanged\":true},\"prompts\":{},\"resources\":{\"listChanged\":true}},\"serverInfo\":{\"name\":\"srv\",\"title\":\"Srv Title\"},\"instructions\":\"  hello srv  \"}"));
     h_push_spawn_sse(host, 200,
         h_pairs1("Mcp-Session-Id", "sess1"), events, false);
@@ -1506,13 +1524,10 @@ fn h_tool_show(i: i64, tool: &MrTool) {
     h_opt(mr_cat(label, h_s(".title")), tool.has_title, tool.title);
     h_opt(mr_cat(label, h_s(".description")),
         tool.has_description, tool.description);
-    h_json(mr_cat(label, h_s(".schema")), &tool.input_schema);
-    h_json_opt(mr_cat(label, h_s(".output")),
-        tool.has_output_schema, &tool.output_schema);
-    h_json_opt(mr_cat(label, h_s(".annotations")),
-        tool.has_annotations, &tool.annotations);
-    h_json_opt(mr_cat(label, h_s(".meta")),
-        tool.has_meta, &tool.meta);
+    h_json_packed(mr_cat(label, h_s(".schema")), tool.input_schema);
+    h_json_opt_packed(mr_cat(label, h_s(".output")), tool.has_output_schema, tool.output_schema);
+    h_json_opt_packed(mr_cat(label, h_s(".annotations")), tool.has_annotations, tool.annotations);
+    h_json_opt_packed(mr_cat(label, h_s(".meta")), tool.has_meta, tool.meta);
     h_bool(mr_cat(label, h_s(".codemode")), tool.codemode);
 }
 fn h_legacy_tools(host: &MrHost, client: &MrClient) {
@@ -1565,10 +1580,9 @@ fn h_legacy_call(host: &MrHost, client: &MrClient) {
             };
             i = i + 1;
         }
-        h_int(h_s("call.blocks"), len(result.blocks));
-        h_json_opt(h_s("call.structured"),
-            result.has_structured, &result.structured);
-        h_json_opt(h_s("call.meta"), result.has_meta, &result.meta);
+        h_int(h_s("call.blocks"), len(mr_unpack_json_list(result.blocks)));
+        h_json_opt_packed(h_s("call.structured"), result.has_structured, result.structured);
+        h_json_opt_packed(h_s("call.meta"), result.has_meta, result.meta);
     } else {
         h_error_str(h_s("call.error"), &outcome.error);
     };
@@ -1623,7 +1637,7 @@ fn h_prompt_show(i: i64, prompt: &MrPrompt) {
         h_show(mr_cat(alabel, h_s(".required")), required);
         j = j + 1;
     }
-    h_json(mr_cat(label, h_s(".raw")), &prompt.raw);
+    h_json_packed(mr_cat(label, h_s(".raw")), prompt.raw);
 }
 fn h_legacy_resources(host: &MrHost, client: &MrClient) {
     h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
@@ -1651,8 +1665,8 @@ fn h_legacy_resources(host: &MrHost, client: &MrClient) {
             h_opt(mr_cat(label, h_s(".mime")),
                 result.resources[i].has_mime_type,
                 result.resources[i].mime_type);
-            h_json(mr_cat(label, h_s(".raw")),
-                &result.resources[i].raw);
+            h_json_packed(mr_cat(label, h_s(".raw")),
+                result.resources[i].raw);
             i = i + 1;
         }
     } else {
@@ -1680,8 +1694,8 @@ fn h_legacy_templates(host: &MrHost, client: &MrClient) {
             h_opt(mr_cat(label, h_s(".mime")),
                 result.templates[i].has_mime_type,
                 result.templates[i].mime_type);
-            h_json(mr_cat(label, h_s(".raw")),
-                &result.templates[i].raw);
+            h_json_packed(mr_cat(label, h_s(".raw")),
+                result.templates[i].raw);
             i = i + 1;
         }
     } else {
@@ -1691,14 +1705,14 @@ fn h_legacy_templates(host: &MrHost, client: &MrClient) {
 }
 fn h_ask_step(answered: bool, answer: Vec<JsonTField>)
     -> MrAskStep {
-    return MrAskStep { answered: answered, answer: answer };
+    return MrAskStep { answered: answered, answer: mr_pack_fields(&answer) };
 }
 fn h_legacy_prompt_get(host: &MrHost, client: &MrClient) {
     let answer: Vec<JsonTField> = Vec::new();
-    answer.push(mr_json_field(h_s("name"), mr_json_str(h_s("Ada"))));
-    answer.push(mr_json_field(h_s("agree"),
+    h_push_jsontfield(&answer, mr_json_field(h_s("name"), mr_json_str(h_s("Ada"))));
+    h_push_jsontfield(&answer, mr_json_field(h_s("agree"),
         JsonT::JBool(true)));
-    host.ask_steps.push(h_ask_step(true, answer));
+    h_push_mraskstep(&host.ask_steps, h_ask_step(true, answer));
     h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
         h_result_event(8,
         "{\"resultType\":\"input_required\",\"requestState\":\"rs1\",\"inputRequests\":{\"a\":{\"method\":\"elicitation/create\",\"params\":{\"message\":\"who?\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"title\":\"Name\",\"minLength\":1},\"agree\":{\"type\":\"boolean\"}},\"required\":[\"name\"]}}},\"b\":{\"method\":\"roots/list\"}}}")),
@@ -1719,11 +1733,11 @@ fn h_legacy_prompt_get(host: &MrHost, client: &MrClient) {
             let label: Str = h_idx("prompt_get.msg", i);
             h_show(mr_cat(label, h_s(".role")),
                 result.messages[i].role);
-            h_json(mr_cat(label, h_s(".content")),
-                &result.messages[i].content);
+            h_json_packed(mr_cat(label, h_s(".content")),
+                result.messages[i].content);
             i = i + 1;
         }
-        h_json(h_s("prompt_get.raw"), &result.raw);
+        h_json_packed(h_s("prompt_get.raw"), result.raw);
     } else {
         h_error_str(h_s("prompt_get.error"), &outcome.error);
     };
@@ -1763,8 +1777,7 @@ fn h_read_part(i: i64, part: &MrResourcePart) {
     };
     h_opt(mr_cat(label, h_s(".mime")),
         part.has_mime_type, part.mime_type);
-    h_json_opt(mr_cat(label, h_s(".meta")),
-        part.has_meta, &part.meta);
+    h_json_opt_packed(mr_cat(label, h_s(".meta")), part.has_meta, part.meta);
 }
 fn h_request(host: &MrHost, client: &MrClient, label: Str,
              method: string, params: JsonT) {
@@ -1775,12 +1788,12 @@ fn h_request(host: &MrHost, client: &MrClient, label: Str,
     h_drain(host);
 }
 fn h_legacy_elicit(host: &MrHost, client: &MrClient) {
-    host.form_ids.push(h_s("form-9"));
-    host.ask_steps.push(h_ask_step(false, Vec::new()));
+    h_push_str(&host.form_ids, h_s("form-9"));
+    h_push_mraskstep(&host.ask_steps, h_ask_step(false, Vec::new()));
     let events: Vec<Str> = Vec::new();
-    events.push(h_s(
+    h_push_str(&events, h_s(
         "{\"jsonrpc\":\"2.0\",\"id\":93,\"method\":\"elicitation/create\",\"params\":{\"mode\":\"url\",\"message\":\"sign in\",\"url\":\"https://auth.example.com/login\",\"elicitationId\":\"el-1\"}}"));
-    events.push(h_result_event(11, "{\"done\":true}"));
+    h_push_str(&events, h_result_event(11, "{\"done\":true}"));
     h_push_spawn_sse(host, 200, h_no_headers(), events, false);
     h_push_req_raw(host, 200, h_no_headers(), "{}");
     h_request(host, client, h_s("request_elicit_url"), "custom/method",
@@ -1788,11 +1801,11 @@ fn h_legacy_elicit(host: &MrHost, client: &MrClient) {
 }
 fn h_legacy_notify_reqs(host: &MrHost, client: &MrClient) {
     let events: Vec<Str> = Vec::new();
-    events.push(h_s(
+    h_push_str(&events, h_s(
         "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/elicitation/complete\",\"params\":{\"elicitationId\":\"el-1\"}}"));
-    events.push(h_s(
+    h_push_str(&events, h_s(
         "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/subscriptions/acknowledged\"}"));
-    events.push(h_result_event(12, "{}"));
+    h_push_str(&events, h_result_event(12, "{}"));
     h_push_spawn_sse(host, 200, h_no_headers(), events, false);
     h_request(host, client, h_s("request_notify"), "custom/notify",
         mr_json_obj(Vec::new()));
@@ -1806,10 +1819,10 @@ fn h_changed_case(host: &MrHost, client: &MrClient, id: i64,
                   kind: string) {
     let kind_str: Str = h_s(kind);
     let events: Vec<Str> = Vec::new();
-    events.push(mr_cat3(
+    h_push_str(&events, mr_cat3(
         h_s("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/"),
         kind_str, h_s("/list_changed\"}")));
-    events.push(h_result_event(id, "{}"));
+    h_push_str(&events, h_result_event(id, "{}"));
     h_push_spawn_sse(host, 200, h_no_headers(), events, false);
     h_request(host, client,
         mr_cat(h_s("request_changed_"), kind_str),
@@ -1821,7 +1834,7 @@ fn h_legacy_rpc_401(host: &MrHost, client: &MrClient) {
         false);
     h_request(host, client, h_s("request_rpc_error"), "custom/bad",
         mr_json_obj(Vec::new()));
-    host.unauth_steps.push(MrUnauthStep {
+    h_push_mrunauthstep(&host.unauth_steps, MrUnauthStep {
         ok: true, error: h_s(""),
         has_token_after: true, token_after: h_s("tok2") });
     h_push_spawn(host, h_http_raw(401, h_pairs1(
@@ -1837,11 +1850,12 @@ fn h_legacy_rpc_401(host: &MrHost, client: &MrClient) {
 fn h_messages_case(label: string, response: &MrHttpResponse) {
     let label_str: Str = h_s(label);
     let result: MrMessagesResult = mr_messages_of_response(response);
-    h_int(mr_cat(label_str, h_s(".count")), len(result.messages));
+    let messages: Vec<JsonT> = mr_unpack_json_list(result.messages);
+    h_int(mr_cat(label_str, h_s(".count")), len(messages));
     let i: i64 = 0;
-    while i < len(result.messages) {
+    while i < len(messages) {
         h_json(mr_cat3(label_str, h_s("."), mr_i64_str(i)),
-            &result.messages[i]);
+            &messages[i]);
         i = i + 1;
     }
 }
@@ -1954,9 +1968,9 @@ fn h_modern_script(host: &MrHost) {
         "{\"supportedVersions\":[\"2025-11-25\",\"2026-07-28\"],\"capabilities\":{\"tools\":{\"listChanged\":true},\"resources\":{},\"extensions\":{\"io.modelcontextprotocol/events\":{\"listChanged\":true},\"io.modelcontextprotocol/skills\":{}}},\"instructions\":\" modern srv \",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"msrv\",\"title\":\"Modern Title\"}}}")),
         false);
     let listen_events: Vec<Str> = Vec::new();
-    listen_events.push(h_s(
+    h_push_str(&listen_events, h_s(
         "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/subscriptions/acknowledged\"}"));
-    listen_events.push(h_s(
+    h_push_str(&listen_events, h_s(
         "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}"));
     h_push_spawn_sse(host, 200, h_no_headers(), listen_events,
         true);
@@ -1999,9 +2013,8 @@ fn h_event_type_show(i: i64, event_type: &MrEventType) {
     h_opt(mr_cat(label, h_s(".description")),
         event_type.has_description, event_type.description);
     h_list(mr_cat(label, h_s(".delivery")), &event_type.delivery);
-    h_json(mr_cat(label, h_s(".input")), &event_type.input_schema);
-    h_json(mr_cat(label, h_s(".payload")),
-        &event_type.payload_schema);
+    h_json_packed(mr_cat(label, h_s(".input")), event_type.input_schema);
+    h_json_packed(mr_cat(label, h_s(".payload")), event_type.payload_schema);
 }
 fn h_check_case(host: &MrHost, client: &MrClient, label: string,
                 name: string, has_arguments: bool,
@@ -2038,13 +2051,13 @@ fn h_modern_check(host: &MrHost, client: &MrClient) {
 }
 fn h_modern_stream(host: &MrHost, client: &MrClient) {
     let events: Vec<Str> = Vec::new();
-    events.push(h_s(
+    h_push_str(&events, h_s(
         "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/events/active\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":5},\"cursor\":\"c1\",\"truncated\":true,\"heartbeatMs\":30000}}"));
-    events.push(h_s(
+    h_push_str(&events, h_s(
         "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/events/event\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":5},\"eventId\":\"e1\",\"name\":\"tick\",\"timestamp\":\"2026-12-21T00:00:00Z\",\"data\":{\"n\":7},\"cursor\":\"c2\"}}"));
-    events.push(h_s(
+    h_push_str(&events, h_s(
         "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/events/heartbeat\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":5},\"cursor\":\"c3\"}}"));
-    events.push(h_result_event(5, "{}"));
+    h_push_str(&events, h_result_event(5, "{}"));
     h_push_spawn_sse(host, 200, h_no_headers(), events, false);
     let arguments: JsonT = h_parse("{\"topic\":\"a\"}");
     let result: MrEventsStreamResult = mr_events_stream(host,
@@ -2059,7 +2072,7 @@ fn h_modern_stream(host: &MrHost, client: &MrClient) {
 }
 fn h_skill_show(label: Str, skill: &MrSkill) {
     h_show(mr_cat(label, h_s(".uri")), skill.uri);
-    h_json(mr_cat(label, h_s(".frontmatter")), &skill.frontmatter);
+    h_json_packed(mr_cat(label, h_s(".frontmatter")), skill.frontmatter);
     if skill.resources_kind == 0 {
         h_show(mr_cat(label, h_s(".resources")), h_s("dynamic"));
     } else {
@@ -2074,7 +2087,7 @@ fn h_skill_show(label: Str, skill: &MrSkill) {
             i = i + 1;
         }
     };
-    h_json(mr_cat(label, h_s(".raw")), &skill.raw);
+    h_json_packed(mr_cat(label, h_s(".raw")), skill.raw);
 }
 fn h_files_skill_text() -> string {
     return "{\"uri\":\"https://modern.example.com/skills/demo/SKILL.md\",\"frontmatter\":{\"name\":\"demo\",\"description\":\"Demo skill\"},\"resources\":[{\"uri\":\"https://modern.example.com/skills/demo/SKILL.md\",\"digest\":\"sha256:580bb5b7b388496340dc6460e1ee58494f43b7791f7931905db7f5ae47a5e70b\",\"size\":40}]}";
@@ -2204,7 +2217,7 @@ fn h_failure_401(host: &MrHost) {
 host.has_provider_token = true;
     let tok: Str = h_s("tok1");
     host.provider_token = tok;
-    host.unauth_steps.push(MrUnauthStep {
+    h_push_mrunauthstep(&host.unauth_steps, MrUnauthStep {
         ok: false, error: h_s("no credential"),
         has_token_after: false, token_after: h_s("") });
     h_push_spawn(host, h_http_raw(401, h_pairs1(
@@ -2278,7 +2291,7 @@ fn h_failure_dial(host: &MrHost) {
     h_failure_transient(host);
 }
 fn h_failure_transient(host: &MrHost) {
-    host.spawn_steps.push(
+    h_push_mrspawnstep(&host.spawn_steps, 
         mr_spawn_step_error(h_s("connection refused")));
     h_push_spawn_sse(host, 200,
         h_pairs1("Mcp-Session-Id", "sessT"),
@@ -2362,18 +2375,18 @@ fn h_failure_matrix(host: &MrHost) {
     h_failure_retry(host);
 }
 fn h_push_retry_err(steps: &Vec<MrRetryStep>, error: MrError) {
-    steps.push(h_retry_step_err(error));
+    h_push_mrretrystep(&steps, h_retry_step_err(error));
 }
 fn h_push_retry_ok(steps: &Vec<MrRetryStep>, value: JsonT) {
-    steps.push(h_retry_step_ok(value));
+    h_push_mrretrystep(&steps, h_retry_step_ok(value));
 }
 fn h_retry_step_ok(value: JsonT) -> MrRetryStep {
     return MrRetryStep {
-        ok: true, value: value, error: mr_error_blank(5) };
+        ok: true, value: mr_pack_json(&value), error: mr_error_blank(5) };
 }
 fn h_retry_step_err(error: MrError) -> MrRetryStep {
     return MrRetryStep {
-        ok: false, value: JsonT::JNull, error: error };
+        ok: false, value: mr_s(""), error: error };
 }
 fn h_retry_case(host: &MrHost, label: string, timeout_ms: i64,
                 steps: Vec<MrRetryStep>) {
@@ -2434,9 +2447,9 @@ fn h_stream_get(host: &MrHost) {
         false);
     h_push_req_raw(host, 202, h_no_headers(), "");
     let get_events: Vec<Str> = Vec::new();
-    get_events.push(h_s(
+    h_push_str(&get_events, h_s(
         "{\"jsonrpc\":\"2.0\",\"id\":80,\"method\":\"ping\"}"));
-    get_events.push(h_s(
+    h_push_str(&get_events, h_s(
         "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}"));
     h_push_spawn_sse(host, 200, h_no_headers(), get_events,
         false);
@@ -2486,7 +2499,7 @@ fn h_stream_listen_closed(host: &MrHost) {
     h_push_spawn_sse(host, 200, h_no_headers(),
         h_events1(h_result_event(2, "{}")), false);
     let ack: Vec<Str> = Vec::new();
-    ack.push(h_s(
+    h_push_str(&ack, h_s(
         "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/subscriptions/acknowledged\"}"));
     h_push_spawn_sse(host, 200, h_no_headers(), ack, true);
     let options: MrConnectOptions =

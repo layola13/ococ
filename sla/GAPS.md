@@ -5820,3 +5820,41 @@ dr.handoff option wrapping, etc.), not introduced or
 fixed by this face, NOT 0 diff. Native leg not run
 locally (no bear SA build); pending xiaomao's serial
 rerun. WIP, not PASS.
+
+## P2-mcp_remote-1. mcp_remote volume convergence (P2 face11)
+
+Second in the face10 ranking (1203962 dump-sa lines at
+ab46092). Converged by the face4-10 method: shared
+mr_push_*/h_push_* helpers (434 + 67 push sites,
+element-copy expansion once); aggregate JsonT /
+Vec<JsonT> / Vec<JsonTField> fields of the wide Mr*
+structs (MrTool input/output schema, annotations, meta;
+MrCallResult blocks/structured/meta; MrPrompt /
+MrResource / MrResourceTemplate / MrPromptResult /
+MrSkill / MrClientInformation raw; MrPromptMessage
+content; MrResourcePart meta; MrWhen value; MrFormField
+default_value; MrFormRequest metadata; MrEventType
+input/payload schema; MrEventError / MrEventMessage /
+MrEventStreamError data; MrSkill frontmatter; MrJsonResult
+/ MrRetryStep value; MrClient server_info / capabilities /
+client_capabilities; MrAskStep answer; MrMessagesResult
+messages) stored as losslessly packed Str (length-prefixed
+codec, duplicate keys and JNumber raw text preserved,
+blank = JNull / empty list), pack/unpack at the boundary;
+mechanical splitting of the remaining over-5000 functions
+(mr_connect_remote_ex into init + attempt loop with
+single-exit result constructors, mr_run_authorize error
+literals into mr_authorize_err, mr_mcp_to_elicitation_field
+array/string arms, mr_mcp_matcher_check_inner enum/const
+check). Volume A/B (whole unit dump-sa, paired baseline
+734eee2): before 1203962 lines / 44836221 B, after
+568210 lines / 20935689 B (-52.8% lines, -53.3% bytes);
+push-helper step alone 1028633 lines. Fn-size over-5000
+42 -> 0, peak mr_connect_remote_ex 59810 ->
+fe_requested_schema 4975 (imported), no raise; runner
+--fn-size-error 70000 -> 5000 (JS and native legs).
+Oracle 1029 lines byte-identical x2 sha 7e4e835b
+unchanged. JS node --jitless at --fn-size-error 5000:
+1029/1029 0 diff, byte-identical to the pre-change JS
+output. Native leg not run locally (no bear SA build);
+pending xiaomao's serial rerun. WIP, not PASS.

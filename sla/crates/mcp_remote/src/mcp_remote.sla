@@ -45,6 +45,263 @@
 @import "../../json/src/json.sla"
 @import "../../credential/src/credential.sla"
 
+// Shared push helpers (P2 face11 volume convergence):
+// Vec push + element copy expansion lives once here.
+fn mr_push_i64(v: &Vec<i64>, x: i64) -> void { v.push(x); }
+fn mr_push_jsont(v: &Vec<JsonT>, x: JsonT) -> void { v.push(x); }
+fn mr_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) -> void { v.push(x); }
+fn mr_push_mrprompt(v: &Vec<MrPrompt>, x: MrPrompt) -> void { v.push(x); }
+fn mr_push_mrauthchoice(v: &Vec<MrAuthChoice>, x: MrAuthChoice) -> void { v.push(x); }
+fn mr_push_mrcontent(v: &Vec<MrContent>, x: MrContent) -> void { v.push(x); }
+fn mr_push_mreventmessage(v: &Vec<MrEventMessage>, x: MrEventMessage) -> void { v.push(x); }
+fn mr_push_mreventstreamentry(v: &Vec<MrEventStreamEntry>, x: MrEventStreamEntry) -> void { v.push(x); }
+fn mr_push_mreventtype(v: &Vec<MrEventType>, x: MrEventType) -> void { v.push(x); }
+fn mr_push_mrformfield(v: &Vec<MrFormField>, x: MrFormField) -> void { v.push(x); }
+fn mr_push_mrheaderparam(v: &Vec<MrHeaderParam>, x: MrHeaderParam) -> void { v.push(x); }
+fn mr_push_mrknownevententry(v: &Vec<MrKnownEventEntry>, x: MrKnownEventEntry) -> void { v.push(x); }
+fn mr_push_mrpair(v: &Vec<MrPair>, x: MrPair) -> void { v.push(x); }
+fn mr_push_mrpromptargument(v: &Vec<MrPromptArgument>, x: MrPromptArgument) -> void { v.push(x); }
+fn mr_push_mrpromptmessage(v: &Vec<MrPromptMessage>, x: MrPromptMessage) -> void { v.push(x); }
+fn mr_push_mrresource(v: &Vec<MrResource>, x: MrResource) -> void { v.push(x); }
+fn mr_push_mrresourcepart(v: &Vec<MrResourcePart>, x: MrResourcePart) -> void { v.push(x); }
+fn mr_push_mrresourcetemplate(v: &Vec<MrResourceTemplate>, x: MrResourceTemplate) -> void { v.push(x); }
+fn mr_push_mrskill(v: &Vec<MrSkill>, x: MrSkill) -> void { v.push(x); }
+fn mr_push_mrskillfileentry(v: &Vec<MrSkillFileEntry>, x: MrSkillFileEntry) -> void { v.push(x); }
+fn mr_push_mrtool(v: &Vec<MrTool>, x: MrTool) -> void { v.push(x); }
+fn mr_push_opt_str(v: &Vec<Option<Str>>, x: Option<Str>) -> void { v.push(x); }
+fn mr_push_str(v: &Vec<Str>, x: Str) -> void { v.push(x); }
+fn mr_push_u32(v: &Vec<u32>, x: u32) -> void { v.push(x); }
+fn mr_push_u64(v: &Vec<u64>, x: u64) -> void { v.push(x); }
+fn mr_push_u8(v: &Vec<u8>, x: u8) -> void { v.push(x); }
+
+// ---------- packed-Str codec (P2 face11 slimming) ----------
+// Aggregate JsonT / Vec<JsonT> / Vec<JsonTField> fields of
+// the wide Mr* structs are stored as losslessly packed Str
+// (length-prefixed, duplicate keys and JNumber raw text
+// preserved) instead of typed wide values, so the
+// wide-struct copy/literal expansion tree collapses.
+// Blank packed Str unpacks to JNull / empty list.
+// Pack/unpack at the boundary; semantics unchanged.
+
+fn mr_pk_byte(out: &Vec<u8>, b: i64) {
+    mr_push_u8(out, b as u8);
+}
+
+fn mr_pk_raw(out: &Vec<u8>, s: Str) {
+    let i: u64 = 0;
+    while i < s.len {
+        mr_push_u8(out, str_byte(s, i) as u8);
+        i = i + 1;
+    }
+}
+
+fn mr_pk_len(out: &Vec<u8>, n: u64) {
+    mr_pk_raw(out, mr_i64_str(n as i64));
+    mr_pk_byte(out, 58);
+}
+
+fn mr_pk_str(out: &Vec<u8>, s: Str) {
+    mr_pk_len(out, s.len);
+    mr_pk_raw(out, s);
+}
+
+fn mr_pk_json(out: &Vec<u8>, j: &JsonT) {
+    match j {
+        JsonT::JNull => { mr_pk_byte(out, 78); },
+        JsonT::JBool(b) => {
+            if b { mr_pk_byte(out, 84); }
+            else { mr_pk_byte(out, 70); };
+        },
+        JsonT::JNumber(s) => {
+            mr_pk_byte(out, 35);
+            mr_pk_str(out, s);
+        },
+        JsonT::JString(s) => {
+            mr_pk_byte(out, 83);
+            mr_pk_str(out, s);
+        },
+        JsonT::JArray(items) => {
+            mr_pk_byte(out, 65);
+            mr_pk_len(out, len(items) as u64);
+            let i: i64 = 0;
+            while i < len(items) {
+                mr_pk_json(out, &items[i]);
+                i = i + 1;
+            }
+        },
+        JsonT::JObject(fields) => {
+            mr_pk_byte(out, 79);
+            mr_pk_fields_body(out, &fields);
+        },
+    };
+}
+
+fn mr_pk_fields_body(out: &Vec<u8>, fields: &Vec<JsonTField>) {
+    mr_pk_len(out, len(fields) as u64);
+    let i: i64 = 0;
+    while i < len(fields) {
+        mr_pk_str(out, fields[i].key);
+        mr_pk_json(out, &fields[i].value);
+        i = i + 1;
+    }
+}
+
+fn mr_pack_json(v: &JsonT) -> Str {
+    let out: Vec<u8> = Vec::new();
+    mr_pk_json(&out, v);
+    return str_from_vec(out);
+}
+
+fn mr_pack_json_list(items: &Vec<JsonT>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    mr_pk_byte(&out, 65);
+    mr_pk_len(&out, len(items) as u64);
+    let i: i64 = 0;
+    while i < len(items) {
+        mr_pk_json(&out, &items[i]);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn mr_pack_fields(fields: &Vec<JsonTField>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    mr_pk_byte(&out, 79);
+    mr_pk_fields_body(&out, fields);
+    return str_from_vec(out);
+}
+
+struct MrUnpack {
+    text: Str,
+    pos: u64,
+}
+
+fn mr_up_byte(h: &MrUnpack) -> i64 {
+    if h.pos >= h.text.len { return -1; };
+    let b: i64 = str_byte(h.text, h.pos);
+    h.pos = h.pos + 1;
+    return b;
+}
+
+fn mr_up_len(h: &MrUnpack) -> u64 {
+    let n: u64 = 0;
+    while h.pos < h.text.len {
+        let b: i64 = str_byte(h.text, h.pos);
+        h.pos = h.pos + 1;
+        if b == 58 { return n; };
+        n = n * 10 + (b - 48) as u64;
+    }
+    return n;
+}
+
+fn mr_up_str(h: &MrUnpack) -> Str {
+    let n: u64 = mr_up_len(h);
+    let s: Str = str_sub(h.text, h.pos, n);
+    h.pos = h.pos + n;
+    return s;
+}
+
+fn mr_up_json(h: &MrUnpack) -> JsonT {
+    let tag: i64 = mr_up_byte(h);
+    if tag == 84 { return JsonT::JBool(true); };
+    if tag == 70 { return JsonT::JBool(false); };
+    if tag == 35 { return JsonT::JNumber(mr_up_str(h)); };
+    if tag == 83 { return JsonT::JString(mr_up_str(h)); };
+    if tag == 65 {
+        let count: u64 = mr_up_len(h);
+        let items: Vec<JsonT> = Vec::new();
+        let i: u64 = 0;
+        while i < count {
+            mr_push_jsont(&items, mr_up_json(h));
+            i = i + 1;
+        }
+        return JsonT::JArray(items);
+    };
+    if tag == 79 {
+        return JsonT::JObject(mr_up_fields_body(h));
+    };
+    return JsonT::JNull;
+}
+
+fn mr_up_fields_body(h: &MrUnpack) -> Vec<JsonTField> {
+    let count: u64 = mr_up_len(h);
+    let fields: Vec<JsonTField> = Vec::new();
+    let i: u64 = 0;
+    while i < count {
+        let key: Str = mr_up_str(h);
+        let value: JsonT = mr_up_json(h);
+        mr_push_jsontfield(&fields,
+            JsonTField { key: key, value: value });
+        i = i + 1;
+    }
+    return fields;
+}
+
+fn mr_unpack_json(s: Str) -> JsonT {
+    if s.len == 0 { return JsonT::JNull; };
+    let h: MrUnpack = MrUnpack { text: s, pos: 0 };
+    return mr_up_json(&h);
+}
+
+fn mr_unpack_json_list(s: Str) -> Vec<JsonT> {
+    let items: Vec<JsonT> = Vec::new();
+    if s.len == 0 { return items; };
+    let h: MrUnpack = MrUnpack { text: s, pos: 0 };
+    mr_up_byte(&h);
+    let count: u64 = mr_up_len(&h);
+    let i: u64 = 0;
+    while i < count {
+        mr_push_jsont(&items, mr_up_json(&h));
+        i = i + 1;
+    }
+    return items;
+}
+
+fn mr_packed_is_object(s: Str) -> bool {
+    let v: JsonT = mr_unpack_json(s);
+    return mr_json_is_object(&v);
+}
+
+fn mr_packed_fields(s: Str) -> Vec<JsonTField> {
+    let v: JsonT = mr_unpack_json(s);
+    return mr_json_fields(&v);
+}
+
+fn mr_mcp_header_params_packed(schema: Str)
+    -> MrHeaderParamsResult {
+    let v: JsonT = mr_unpack_json(schema);
+    return mr_mcp_header_params(&v);
+}
+
+fn mr_mcp_matcher_has_packed(schema: Str) -> bool {
+    let v: JsonT = mr_unpack_json(schema);
+    return mr_mcp_matcher_has(&v);
+}
+
+fn mr_mcp_extension_offered_packed(has_capabilities: bool,
+                                   capabilities: Str,
+                                   id: Str) -> bool {
+    let v: JsonT = mr_unpack_json(capabilities);
+    return mr_mcp_extension_offered(has_capabilities, &v, id);
+}
+
+fn mr_mcp_extension_settings_packed(has_capabilities: bool,
+                                    capabilities: Str,
+                                    id: Str) -> Option<JsonT> {
+    let v: JsonT = mr_unpack_json(capabilities);
+    return mr_mcp_extension_settings(has_capabilities, &v, id);
+}
+
+fn mr_unpack_fields(s: Str) -> Vec<JsonTField> {
+    if s.len == 0 {
+        let empty: Vec<JsonTField> = Vec::new();
+        return empty;
+    };
+    let h: MrUnpack = MrUnpack { text: s, pos: 0 };
+    mr_up_byte(&h);
+    return mr_up_fields_body(&h);
+}
+
 // ---------- small helpers ----------
 
 fn mr_s(s: string) -> Str { return str_from_string(s); }
@@ -62,7 +319,7 @@ fn mr_slice(s: Str, start: i64, stop: i64) -> Str {
 }
 fn mr_byte_str(c: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(c as u8);
+    mr_push_u8(&v, c as u8);
     return str_from_vec(v);
 }
 fn mr_eq(a: Str, b: Str) -> bool { return str_equal(a, b); }
@@ -75,14 +332,14 @@ fn mr_i64_str(v: i64) -> Str {
     if neg { n = (0 - v) as u64; } else { n = v as u64; };
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits.push((48 + (n % 10) as i64) as u8);
+        mr_push_u8(&digits, (48 + (n % 10) as i64) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { mr_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        mr_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -107,7 +364,7 @@ fn mr_lower(s: Str) -> Str {
     while i < mr_len(s) {
         let c: i64 = mr_byte(s, i);
         if c >= 65 && c <= 90 { c = c + 32; };
-        out.push(c as u8);
+        mr_push_u8(&out, c as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -140,12 +397,12 @@ fn mr_split(s: Str, byte: i64) -> Vec<Str> {
     let i: i64 = 0;
     while i < mr_len(s) {
         if mr_byte(s, i) == byte {
-            out.push(mr_slice(s, start, i));
+            mr_push_str(&out, mr_slice(s, start, i));
             start = i + 1;
         };
         i = i + 1;
     }
-    out.push(mr_slice(s, start, mr_len(s)));
+    mr_push_str(&out, mr_slice(s, start, mr_len(s)));
     return out;
 }
 
@@ -192,25 +449,25 @@ fn mr_mem_str(items: &Vec<Str>, value: Str) -> bool {
 fn mr_clone_strs(items: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
-    while i < len(items) { out.push(items[i]); i = i + 1; }
+    while i < len(items) { mr_push_str(&out, items[i]); i = i + 1; }
     return out;
 }
 fn mr_clone_pairs(items: &Vec<MrPair>) -> Vec<MrPair> {
     let out: Vec<MrPair> = Vec::new();
     let i: i64 = 0;
-    while i < len(items) { out.push(items[i]); i = i + 1; }
+    while i < len(items) { mr_push_mrpair(&out, items[i]); i = i + 1; }
     return out;
 }
 fn mr_append_strs(a: &Vec<Str>, b: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = mr_clone_strs(a);
     let i: i64 = 0;
-    while i < len(b) { out.push(b[i]); i = i + 1; }
+    while i < len(b) { mr_push_str(&out, b[i]); i = i + 1; }
     return out;
 }
 fn mr_append_pairs(a: &Vec<MrPair>, b: &Vec<MrPair>) -> Vec<MrPair> {
     let out: Vec<MrPair> = mr_clone_pairs(a);
     let i: i64 = 0;
-    while i < len(b) { out.push(b[i]); i = i + 1; }
+    while i < len(b) { mr_push_mrpair(&out, b[i]); i = i + 1; }
     return out;
 }
 
@@ -539,10 +796,10 @@ struct MrTool {
     server: Str, name: Str,
     has_title: bool, title: Str,
     has_description: bool, description: Str,
-    input_schema: JsonT,
-    has_output_schema: bool, output_schema: JsonT,
-    has_annotations: bool, annotations: JsonT,
-    has_meta: bool, meta: JsonT, codemode: bool,
+    input_schema: Str,
+    has_output_schema: bool, output_schema: Str,
+    has_annotations: bool, annotations: Str,
+    has_meta: bool, meta: Str, codemode: bool,
 }
 // Mcp.content: kind 0 text, 1 media.
 struct MrContent {
@@ -559,9 +816,9 @@ fn mr_content_media(data: Str, mime_type: Str, has_uri: bool,
         mime_type: mime_type, has_uri: has_uri, uri: uri };
 }
 struct MrCallResult {
-    is_error: bool, content: Vec<MrContent>, blocks: Vec<JsonT>,
-    has_structured: bool, structured: JsonT,
-    has_meta: bool, meta: JsonT,
+    is_error: bool, content: Vec<MrContent>, blocks: Str,
+    has_structured: bool, structured: Str,
+    has_meta: bool, meta: Str,
 }
 struct MrPromptArgument {
     name: Str, has_title: bool, title: Str,
@@ -572,36 +829,36 @@ struct MrPrompt {
     server: Str, name: Str,
     has_title: bool, title: Str,
     has_description: bool, description: Str,
-    arguments: Vec<MrPromptArgument>, raw: JsonT,
+    arguments: Vec<MrPromptArgument>, raw: Str,
 }
 struct MrResource {
     server: Str, name: Str, uri: Str,
     has_title: bool, title: Str,
     has_description: bool, description: Str,
-    has_mime_type: bool, mime_type: Str, raw: JsonT,
+    has_mime_type: bool, mime_type: Str, raw: Str,
 }
 struct MrResourceTemplate {
     server: Str, name: Str, uri_template: Str,
     has_title: bool, title: Str,
     has_description: bool, description: Str,
-    has_mime_type: bool, mime_type: Str, raw: JsonT,
+    has_mime_type: bool, mime_type: Str, raw: Str,
 }
-struct MrPromptMessage { role: Str, content: JsonT }
+struct MrPromptMessage { role: Str, content: Str }
 struct MrPromptResult {
     has_description: bool, description: Str,
-    messages: Vec<MrPromptMessage>, raw: JsonT,
+    messages: Vec<MrPromptMessage>, raw: Str,
 }
 // Mcp.resource_content_part: kind 0 text, 1 blob.
 struct MrResourcePart {
     kind: i64, uri: Str, text: Str, blob: Str,
     has_mime_type: bool, mime_type: Str,
-    has_meta: bool, meta: JsonT,
+    has_meta: bool, meta: Str,
 }
 struct MrResourceContent {
     server: Str, uri: Str, contents: Vec<MrResourcePart>,
 }
 // Auth_login.form_field mirror.
-struct MrWhen { key: Str, op: Str, value: JsonT }
+struct MrWhen { key: Str, op: Str, value: Str }
 struct MrFormField {
     key: Str, field_type: Str,
     has_title: bool, title: Str,
@@ -617,7 +874,7 @@ struct MrFormField {
     has_max_items: bool, max_items: i64,
     options: Vec<MrPair>, option_descriptions: Vec<MrPair>,
     has_placeholder: bool, placeholder: Str, custom: bool,
-    has_default: bool, default_value: JsonT,
+    has_default: bool, default_value: Str,
     has_url: bool, url: Str,
 }
 fn mr_form_field(key: Str, field_type: Str) -> MrFormField {
@@ -636,34 +893,34 @@ fn mr_form_field(key: Str, field_type: Str) -> MrFormField {
         has_max_items: false, max_items: 0,
         options: Vec::new(), option_descriptions: Vec::new(),
         has_placeholder: false, placeholder: mr_s(""),
-        custom: false, has_default: false, default_value: JsonT::JNull,
+        custom: false, has_default: false, default_value: mr_s(""),
         has_url: false, url: mr_s("") };
 }
 struct MrFormRequest {
     has_id: bool, id: Str, session_id: Str, title: Str,
-    metadata: JsonT, fields: Vec<MrFormField>,
+    metadata: Str, fields: Vec<MrFormField>,
 }
 // Mcp event types.
 struct MrEventType {
     name: Str, has_description: bool, description: Str,
-    delivery: Vec<Str>, input_schema: JsonT, payload_schema: JsonT,
+    delivery: Vec<Str>, input_schema: Str, payload_schema: Str,
 }
 struct MrEventError {
-    code: i64, message: Str, has_data: bool, data: JsonT,
+    code: i64, message: Str, has_data: bool, data: Str,
 }
 // kind 0 active, 1 event, 2 heartbeat, 3 error_message.
 struct MrEventMessage {
     kind: i64, has_cursor: bool, cursor: Str, truncated: bool,
-    event_id: Str, name: Str, timestamp: Str, data: JsonT,
+    event_id: Str, name: Str, timestamp: Str, data: Str,
     error: MrEventError,
 }
 fn mr_event_message_blank(kind: i64) -> MrEventMessage {
     return MrEventMessage {
         kind: kind, has_cursor: false, cursor: mr_s(""),
         truncated: false, event_id: mr_s(""), name: mr_s(""),
-        timestamp: mr_s(""), data: JsonT::JNull,
+        timestamp: mr_s(""), data: mr_s(""),
         error: MrEventError { code: 0, message: mr_s(""),
-            has_data: false, data: JsonT::JNull } };
+            has_data: false, data: mr_s("") } };
 }
 struct MrHeaderParam { path: Vec<Str>, header: Str }
 // Mcp.known_event: matcher closures recomputed from schemas.
@@ -679,8 +936,8 @@ struct MrEventStreamEntry {
 // Mcp skill types. resources_kind 0 dynamic, 1 files.
 struct MrSkillFileEntry { uri: Str, digest: Str, size: i64 }
 struct MrSkill {
-    uri: Str, frontmatter: JsonT, resources_kind: i64,
-    files: Vec<MrSkillFileEntry>, raw: JsonT,
+    uri: Str, frontmatter: Str, resources_kind: i64,
+    files: Vec<MrSkillFileEntry>, raw: Str,
 }
 struct MrSkillFile {
     uri: Str, has_text: bool, text: Str,
@@ -768,13 +1025,13 @@ fn mr_discovery_blank() -> MrDiscovery {
 struct MrClientInformation {
     client_id: Str,
     has_client_secret: bool, client_secret: Str,
-    has_redirect_uris: bool, redirect_uris: Vec<Str>, raw: JsonT,
+    has_redirect_uris: bool, redirect_uris: Vec<Str>, raw: Str,
 }
 fn mr_client_information_blank() -> MrClientInformation {
     return MrClientInformation { client_id: mr_s(""),
         has_client_secret: false, client_secret: mr_s(""),
         has_redirect_uris: false, redirect_uris: Vec::new(),
-        raw: JsonT::JNull };
+        raw: mr_s("") };
 }
 // callback kind: 0 code, 1 wait, 2 cancelled, 3 error.
 struct MrCallback {
@@ -832,18 +1089,24 @@ fn mr_str_err(error: Str) -> MrStrResult {
 }
 struct MrUnitResult { ok: bool, error: Str }
 struct MrJsonResult {
-    ok: bool, value: JsonT, error: MrError, blocked: bool,
+    ok: bool, value: Str, error: MrError, blocked: bool,
     blocked_deadline_ms: i64, blocked_method: Str,
     blocked_timeout_ms: i64,
 }
 fn mr_json_ok(value: JsonT) -> MrJsonResult {
+    return MrJsonResult { ok: true, value: mr_pack_json(&value),
+        error: mr_error_blank(5), blocked: false,
+        blocked_deadline_ms: 0, blocked_method: mr_s(""),
+        blocked_timeout_ms: 0 };
+}
+fn mr_json_ok_packed(value: Str) -> MrJsonResult {
     return MrJsonResult { ok: true, value: value,
         error: mr_error_blank(5), blocked: false,
         blocked_deadline_ms: 0, blocked_method: mr_s(""),
         blocked_timeout_ms: 0 };
 }
 fn mr_json_err(error: MrError) -> MrJsonResult {
-    return MrJsonResult { ok: false, value: JsonT::JNull,
+    return MrJsonResult { ok: false, value: mr_s(""),
         error: error, blocked: false, blocked_deadline_ms: 0,
         blocked_method: mr_s(""), blocked_timeout_ms: 0 };
 }
@@ -864,14 +1127,14 @@ fn mr_clone_event_type(event_type: &MrEventType) -> MrEventType {
         has_description: event_type.has_description,
         description: event_type.description,
         delivery: mr_clone_strs(&event_type.delivery),
-        input_schema: mr_json_clone(&event_type.input_schema),
-        payload_schema: mr_json_clone(&event_type.payload_schema) };
+        input_schema: event_type.input_schema,
+        payload_schema: event_type.payload_schema };
 }
 fn mr_clone_known_event(known: &MrKnownEvent) -> MrKnownEvent {
     let headers: Vec<MrHeaderParam> = Vec::new();
     let i: i64 = 0;
     while i < len(known.headers) {
-        headers.push(MrHeaderParam {
+        mr_push_mrheaderparam(&headers, MrHeaderParam {
             path: mr_clone_strs(&known.headers[i].path),
             header: known.headers[i].header });
         i = i + 1;
@@ -918,7 +1181,7 @@ struct MrUnauthStep {
     ok: bool, error: Str,
     has_token_after: bool, token_after: Str,
 }
-struct MrAskStep { answered: bool, answer: Vec<JsonTField> }
+struct MrAskStep { answered: bool, answer: Str }
 struct MrHost {
     clock_ms: i64,
     urandom: Vec<i64>, urandom_pos: i64,
@@ -946,7 +1209,7 @@ fn mr_host_new() -> MrHost {
         ask_steps: Vec::new(), ask_pos: 0,
         form_ids: Vec::new(), form_id_pos: 0 };
 }
-fn mr_log(host: &MrHost, entry: Str) { host.log.push(entry); }
+fn mr_log(host: &MrHost, entry: Str) { mr_push_str(&host.log, entry); }
 fn mr_now_ms(host: &MrHost) -> i64 { return host.clock_ms; }
 fn mr_delay_ms(host: &MrHost, ms: i64) {
     if ms > 0 { host.clock_ms = host.clock_ms + ms; };
@@ -974,17 +1237,17 @@ fn mr_esc(s: Str) -> Str {
     let i: i64 = 0;
     while i < mr_len(s) {
         let c: i64 = mr_byte(s, i);
-        if c == 34 { out.push(92 as u8); out.push(34 as u8); }
-        else if c == 92 { out.push(92 as u8); out.push(92 as u8); }
-        else if c == 10 { out.push(92 as u8); out.push(110 as u8); }
-        else if c == 13 { out.push(92 as u8); out.push(114 as u8); }
-        else if c == 9 { out.push(92 as u8); out.push(116 as u8); }
-        else if c >= 32 && c <= 126 { out.push(c as u8); }
+        if c == 34 { mr_push_u8(&out, 92 as u8); mr_push_u8(&out, 34 as u8); }
+        else if c == 92 { mr_push_u8(&out, 92 as u8); mr_push_u8(&out, 92 as u8); }
+        else if c == 10 { mr_push_u8(&out, 92 as u8); mr_push_u8(&out, 110 as u8); }
+        else if c == 13 { mr_push_u8(&out, 92 as u8); mr_push_u8(&out, 114 as u8); }
+        else if c == 9 { mr_push_u8(&out, 92 as u8); mr_push_u8(&out, 116 as u8); }
+        else if c >= 32 && c <= 126 { mr_push_u8(&out, c as u8); }
         else {
-            out.push(92 as u8);
-            out.push(120 as u8);
-            out.push(mr_byte(digits, c >> 4) as u8);
-            out.push(mr_byte(digits, c & 15) as u8);
+            mr_push_u8(&out, 92 as u8);
+            mr_push_u8(&out, 120 as u8);
+            mr_push_u8(&out, mr_byte(digits, c >> 4) as u8);
+            mr_push_u8(&out, mr_byte(digits, c & 15) as u8);
         };
         i = i + 1;
     }
@@ -1024,9 +1287,9 @@ struct MrClient {
     has_protocol_version: bool, protocol_version: Str,
     modern: bool,
     has_instructions: bool, instructions: Str,
-    has_server_info: bool, server_info: JsonT,
-    has_capabilities: bool, capabilities: JsonT,
-    client_capabilities: JsonT,
+    has_server_info: bool, server_info: Str,
+    has_capabilities: bool, capabilities: Str,
+    client_capabilities: Str,
     closed: bool, session_reported: bool,
     has_elicitation: bool,
     has_on_tools_changed: bool,
@@ -1054,9 +1317,9 @@ fn mr_client_blank() -> MrClient {
         has_protocol_version: false, protocol_version: mr_s(""),
         modern: false,
         has_instructions: false, instructions: mr_s(""),
-        has_server_info: false, server_info: JsonT::JNull,
-        has_capabilities: false, capabilities: JsonT::JNull,
-        client_capabilities: JsonT::JNull,
+        has_server_info: false, server_info: mr_s(""),
+        has_capabilities: false, capabilities: mr_s(""),
+        client_capabilities: mr_s(""),
         closed: false, session_reported: false,
         has_elicitation: false,
         has_on_tools_changed: false,
@@ -1180,36 +1443,36 @@ fn mr_mcp_client_capabilities(events: bool, skills: bool, apps: bool,
                               elicitation: bool, roots: bool) -> JsonT {
     let extensions: Vec<JsonTField> = Vec::new();
     if events {
-        extensions.push(mr_json_field(
+        mr_push_jsontfield(&extensions, mr_json_field(
             mr_s("io.modelcontextprotocol/events"),
             mr_json_obj(Vec::new())));
     };
     if skills {
-        extensions.push(mr_json_field(
+        mr_push_jsontfield(&extensions, mr_json_field(
             mr_s("io.modelcontextprotocol/skills"),
             mr_json_obj(Vec::new())));
     };
     if apps {
         let mime: Vec<JsonT> = Vec::new();
-        mime.push(mr_json_str(mr_s("text/html;profile=mcp-app")));
+        mr_push_jsont(&mime, mr_json_str(mr_s("text/html;profile=mcp-app")));
         let fields: Vec<JsonTField> = Vec::new();
-        fields.push(mr_json_field(mr_s("mimeTypes"), JsonT::JArray(mime)));
-        extensions.push(mr_json_field(
+        mr_push_jsontfield(&fields, mr_json_field(mr_s("mimeTypes"), JsonT::JArray(mime)));
+        mr_push_jsontfield(&extensions, mr_json_field(
             mr_s("io.modelcontextprotocol/ui"), mr_json_obj(fields)));
     };
     let fields: Vec<JsonTField> = Vec::new();
     if elicitation {
         let inner: Vec<JsonTField> = Vec::new();
-        inner.push(mr_json_field(mr_s("form"), mr_json_obj(Vec::new())));
-        inner.push(mr_json_field(mr_s("url"), mr_json_obj(Vec::new())));
-        fields.push(mr_json_field(mr_s("elicitation"),
+        mr_push_jsontfield(&inner, mr_json_field(mr_s("form"), mr_json_obj(Vec::new())));
+        mr_push_jsontfield(&inner, mr_json_field(mr_s("url"), mr_json_obj(Vec::new())));
+        mr_push_jsontfield(&fields, mr_json_field(mr_s("elicitation"),
                                   mr_json_obj(inner)));
     };
     if roots {
-        fields.push(mr_json_field(mr_s("roots"), mr_json_obj(Vec::new())));
+        mr_push_jsontfield(&fields, mr_json_field(mr_s("roots"), mr_json_obj(Vec::new())));
     };
     if len(extensions) > 0 {
-        fields.push(mr_json_field(mr_s("extensions"),
+        mr_push_jsontfield(&fields, mr_json_field(mr_s("extensions"),
                                   mr_json_obj(extensions)));
     };
     return mr_json_obj(fields);
@@ -1269,9 +1532,9 @@ fn mr_mcp_base64_decode(text: Str) -> Option<Str> {
             n = (n << 6) | v;
             j = j + 1;
         }
-        out.push(((n >> 16) & 255) as u8);
-        if padding < 2 { out.push(((n >> 8) & 255) as u8); };
-        if padding < 1 { out.push((n & 255) as u8); };
+        mr_push_u8(&out, ((n >> 16) & 255) as u8);
+        if padding < 2 { mr_push_u8(&out, ((n >> 8) & 255) as u8); };
+        if padding < 1 { mr_push_u8(&out, (n & 255) as u8); };
         i = i + 4;
     }
     return Some(str_from_vec(out));
@@ -1291,18 +1554,18 @@ fn mr_mcp_header_token(text: Str) -> bool {
 }
 fn mr_mcp_unreachable_key(key: Str) -> bool {
     let keys: Vec<Str> = Vec::new();
-    keys.push(mr_s("items")); keys.push(mr_s("prefixItems"));
-    keys.push(mr_s("contains")); keys.push(mr_s("additionalProperties"));
-    keys.push(mr_s("unevaluatedProperties"));
-    keys.push(mr_s("unevaluatedItems"));
-    keys.push(mr_s("propertyNames"));
-    keys.push(mr_s("patternProperties"));
-    keys.push(mr_s("dependentSchemas"));
-    keys.push(mr_s("oneOf")); keys.push(mr_s("anyOf"));
-    keys.push(mr_s("allOf")); keys.push(mr_s("not"));
-    keys.push(mr_s("if")); keys.push(mr_s("then"));
-    keys.push(mr_s("else")); keys.push(mr_s("$defs"));
-    keys.push(mr_s("definitions"));
+    mr_push_str(&keys, mr_s("items")); mr_push_str(&keys, mr_s("prefixItems"));
+    mr_push_str(&keys, mr_s("contains")); mr_push_str(&keys, mr_s("additionalProperties"));
+    mr_push_str(&keys, mr_s("unevaluatedProperties"));
+    mr_push_str(&keys, mr_s("unevaluatedItems"));
+    mr_push_str(&keys, mr_s("propertyNames"));
+    mr_push_str(&keys, mr_s("patternProperties"));
+    mr_push_str(&keys, mr_s("dependentSchemas"));
+    mr_push_str(&keys, mr_s("oneOf")); mr_push_str(&keys, mr_s("anyOf"));
+    mr_push_str(&keys, mr_s("allOf")); mr_push_str(&keys, mr_s("not"));
+    mr_push_str(&keys, mr_s("if")); mr_push_str(&keys, mr_s("then"));
+    mr_push_str(&keys, mr_s("else")); mr_push_str(&keys, mr_s("$defs"));
+    mr_push_str(&keys, mr_s("definitions"));
     return mr_mem_str(&keys, key);
 }
 struct MrHeaderParamsState {
@@ -1375,8 +1638,8 @@ fn mr_mcp_header_params_visit(state: &MrHeaderParamsState, node: &JsonT,
                                    mr_s(" is declared twice")));
                         return;
                     };
-                    state.seen.push(mr_lower(header_name));
-                    state.params.push(MrHeaderParam {
+                    mr_push_str(&state.seen, mr_lower(header_name));
+                    mr_push_mrheaderparam(&state.params, MrHeaderParam {
                         path: mr_clone_strs(path), header: header_name });
                 },
                 None => {}
@@ -1388,7 +1651,7 @@ fn mr_mcp_header_params_visit(state: &MrHeaderParamsState, node: &JsonT,
                     let i: i64 = 0;
                     while i < len(props) && !state.has_fault {
                         let child_path: Vec<Str> = mr_clone_strs(path);
-                        child_path.push(props[i].key);
+                        mr_push_str(&child_path, props[i].key);
                         mr_mcp_header_params_visit(
                             state, &props[i].value, &child_path, reachable);
                         i = i + 1;
@@ -1411,7 +1674,7 @@ fn mr_mcp_header_params_visit(state: &MrHeaderParamsState, node: &JsonT,
                                 let values: Vec<JsonT> = Vec::new();
                                 let j: i64 = 0;
                                 while j < len(entries) {
-                                    values.push(mr_json_clone(
+                                    mr_push_jsont(&values, mr_json_clone(
                                         &entries[j].value));
                                     j = j + 1;
                                 }
@@ -1527,7 +1790,7 @@ fn mr_mcp_param_headers(params: &Vec<MrHeaderParam>,
                                        mr_base64_encode(text),
                                        mr_s("?="));
             };
-            out.push(mr_pair(mr_cat(mr_s("Mcp-Param-"), param.header),
+            mr_push_mrpair(&out, mr_pair(mr_cat(mr_s("Mcp-Param-"), param.header),
                              header_value));
         };
         i = i + 1;
@@ -1618,7 +1881,7 @@ fn mr_mcp_matcher_type_ok(fields: &Vec<JsonTField>,
             let i: i64 = 0;
             while i < len(types) && !ok {
                 let sub_fields: Vec<JsonTField> = Vec::new();
-                sub_fields.push(mr_json_field(mr_s("type"),
+                mr_push_jsontfield(&sub_fields, mr_json_field(mr_s("type"),
                                               mr_json_clone(&types[i])));
                 let sub: JsonT = mr_json_obj(sub_fields);
                 if mr_mcp_matcher_check_inner(&sub, value) {
@@ -1633,37 +1896,46 @@ fn mr_mcp_matcher_type_ok(fields: &Vec<JsonTField>,
         }
     };
 }
+struct MrEnumConstOk { enum_ok: bool, const_ok: bool }
+fn mr_matcher_enum_const_ok(fields: &Vec<JsonTField>,
+                            value: &JsonT) -> MrEnumConstOk {
+    let enum_ok: bool = true;
+    let enum_value: Option<JsonT> =
+        json_find_in_fields(mr_s("enum"), fields);
+    match mr_opt_json_array(enum_value) {
+        Some(options) => {
+            enum_ok = false;
+            let i: i64 = 0;
+            while i < len(options) && !enum_ok {
+                if mr_json_equal(value, &options[i]) {
+                    enum_ok = true;
+                };
+                i = i + 1;
+            }
+        },
+        _ => {}
+    };
+    let const_ok: bool = true;
+    let const_value: Option<JsonT> =
+        json_find_in_fields(mr_s("const"), fields);
+    match const_value {
+        Some(expected) => {
+            const_ok = mr_json_equal(value, &expected);
+        },
+        None => {}
+    };
+    return MrEnumConstOk { enum_ok: enum_ok, const_ok: const_ok };
+}
 fn mr_mcp_matcher_check_inner(schema: &JsonT, value: &JsonT) -> bool {
     return match schema {
         JsonT::JBool(flag) => { flag },
         JsonT::JObject(fields) => {
             if !mr_mcp_matcher_type_ok(&fields, value) { false }
             else {
-                let enum_ok: bool = true;
-                let enum_value: Option<JsonT> =
-                    json_find_in_fields(mr_s("enum"), &fields);
-                match mr_opt_json_array(enum_value) {
-                    Some(options) => {
-                        enum_ok = false;
-                        let i: i64 = 0;
-                        while i < len(options) && !enum_ok {
-                            if mr_json_equal(value, &options[i]) {
-                                enum_ok = true;
-                            };
-                            i = i + 1;
-                        }
-                    },
-                    _ => {}
-                };
-                let const_ok: bool = true;
-                let const_value: Option<JsonT> =
-                    json_find_in_fields(mr_s("const"), &fields);
-                match const_value {
-                    Some(expected) => {
-                        const_ok = mr_json_equal(value, &expected);
-                    },
-                    None => {}
-                };
+                let enum_const: MrEnumConstOk =
+                    mr_matcher_enum_const_ok(&fields, value);
+                let enum_ok: bool = enum_const.enum_ok;
+                let const_ok: bool = enum_const.const_ok;
                 let combinators_ok: bool = true;
                 let all_of: Option<JsonT> =
                     json_find_in_fields(mr_s("allOf"), &fields);
@@ -1752,7 +2024,7 @@ fn mr_mcp_matcher_check_inner(schema: &JsonT, value: &JsonT) -> bool {
                                 while i < len(items) {
                                     match items[i] {
                                         JsonT::JString(key) => {
-                                            required.push(key);
+                                            mr_push_str(&required, key);
                                         },
                                         _ => {}
                                     };
@@ -1874,10 +2146,10 @@ fn mr_tool_blank() -> MrTool {
         server: mr_s(""), name: mr_s(""),
         has_title: false, title: mr_s(""),
         has_description: false, description: mr_s(""),
-        input_schema: JsonT::JNull,
-        has_output_schema: false, output_schema: JsonT::JNull,
-        has_annotations: false, annotations: JsonT::JNull,
-        has_meta: false, meta: JsonT::JNull, codemode: false };
+        input_schema: mr_s(""),
+        has_output_schema: false, output_schema: mr_s(""),
+        has_annotations: false, annotations: mr_s(""),
+        has_meta: false, meta: mr_s(""), codemode: false };
 }
 fn mr_mcp_decode_tool(server: Str, codemode: bool,
                       value: &JsonT) -> MrToolOpt {
@@ -1923,14 +2195,14 @@ fn mr_mcp_decode_tool(server: Str, codemode: bool,
         let key: Str = schema_fields[i].key;
         if !mr_is(key, "type") && !mr_is(key, "properties")
             && !mr_is(key, "required") {
-            rest.push(JsonTField {
+            mr_push_jsontfield(&rest, JsonTField {
                 key: key,
                 value: mr_json_clone(&schema_fields[i].value) });
         };
         i = i + 1;
     }
     let input_fields: Vec<JsonTField> = Vec::new();
-    input_fields.push(mr_json_field(mr_s("type"),
+    mr_push_jsontfield(&input_fields, mr_json_field(mr_s("type"),
                                     mr_json_str(mr_s("object"))));
     let properties: Option<JsonT> =
         json_find_in_fields(mr_s("properties"), &schema_fields);
@@ -1940,7 +2212,7 @@ fn mr_mcp_decode_tool(server: Str, codemode: bool,
                 Some(v) => { v },
                 None => { JsonT::JNull }
             };
-            input_fields.push(mr_json_field(mr_s("properties"),
+            mr_push_jsontfield(&input_fields, mr_json_field(mr_s("properties"),
                                             prop_json));
         },
         _ => {}
@@ -1959,7 +2231,7 @@ fn mr_mcp_decode_tool(server: Str, codemode: bool,
                 j = j + 1;
             }
             if all_strings {
-                input_fields.push(mr_json_field(
+                mr_push_jsontfield(&input_fields, mr_json_field(
                     mr_s("required"), JsonT::JArray(items)));
             };
         },
@@ -1967,7 +2239,7 @@ fn mr_mcp_decode_tool(server: Str, codemode: bool,
     };
     let k: i64 = 0;
     while k < len(rest) {
-        input_fields.push(rest[k]);
+        mr_push_jsontfield(&input_fields, rest[k]);
         k = k + 1;
     }
     let tool: MrTool = mr_tool_blank();
@@ -1984,15 +2256,16 @@ fn mr_mcp_decode_tool(server: Str, codemode: bool,
         Some(d) => { tool.has_description = true; tool.description = d; },
         None => {}
     };
-    tool.input_schema = mr_json_obj(input_fields);
+    let input_obj: JsonT = mr_json_obj(input_fields);
+    tool.input_schema = mr_pack_json(&input_obj);
     let output: Option<JsonT> =
         json_find_in_fields(mr_s("outputSchema"), &fields);
     match mr_opt_json_object(output) {
         Some(_) => {
             tool.has_output_schema = true;
             tool.output_schema = match output {
-                Some(v) => { v },
-                None => { JsonT::JNull }
+                Some(v) => { mr_pack_json(&v) },
+                None => { mr_s("") }
             };
         },
         _ => {}
@@ -2003,8 +2276,8 @@ fn mr_mcp_decode_tool(server: Str, codemode: bool,
         Some(_) => {
             tool.has_annotations = true;
             tool.annotations = match annotations {
-                Some(v) => { v },
-                None => { JsonT::JNull }
+                Some(v) => { mr_pack_json(&v) },
+                None => { mr_s("") }
             };
         },
         _ => {}
@@ -2015,8 +2288,8 @@ fn mr_mcp_decode_tool(server: Str, codemode: bool,
         Some(_) => {
             tool.has_meta = true;
             tool.meta = match meta {
-                Some(v) => { v },
-                None => { JsonT::JNull }
+                Some(v) => { mr_pack_json(&v) },
+                None => { mr_s("") }
             };
         },
         _ => {}
@@ -2041,7 +2314,7 @@ fn mr_mcp_decode_content(blocks: &Vec<JsonT>) -> Vec<MrContent> {
                             mr_mcp_string_field(&fields, mr_s("text"));
                         match text {
                             Some(text) => {
-                                out.push(mr_content_text(text));
+                                mr_push_mrcontent(&out, mr_content_text(text));
                             },
                             None => {}
                         };
@@ -2054,7 +2327,7 @@ fn mr_mcp_decode_content(blocks: &Vec<JsonT>) -> Vec<MrContent> {
                             Some(data) => {
                                 match mime {
                                     Some(mime) => {
-                                        out.push(mr_content_media(
+                                        mr_push_mrcontent(&out, mr_content_media(
                                             data, mime, false, mr_s("")));
                                     },
                                     None => {}
@@ -2067,7 +2340,7 @@ fn mr_mcp_decode_content(blocks: &Vec<JsonT>) -> Vec<MrContent> {
                             mr_mcp_string_field(&fields, mr_s("uri"));
                         match uri {
                             Some(uri) => {
-                                out.push(mr_content_text(uri));
+                                mr_push_mrcontent(&out, mr_content_text(uri));
                             },
                             None => {}
                         };
@@ -2082,7 +2355,7 @@ fn mr_mcp_decode_content(blocks: &Vec<JsonT>) -> Vec<MrContent> {
                                                         mr_s("text"));
                                 match text {
                                     Some(text) => {
-                                        out.push(mr_content_text(text));
+                                        mr_push_mrcontent(&out, mr_content_text(text));
                                     },
                                     None => {
                                         let blob: Option<Str> =
@@ -2112,7 +2385,7 @@ fn mr_mcp_decode_content(blocks: &Vec<JsonT>) -> Vec<MrContent> {
                                                             },
                                                             None => {}
                                                         };
-                                                        out.push(
+                                                        mr_push_mrcontent(&out, 
                                                             mr_content_media(
                                                                 blob, mime,
                                                                 has_uri,
@@ -2127,7 +2400,7 @@ fn mr_mcp_decode_content(blocks: &Vec<JsonT>) -> Vec<MrContent> {
                                         if !done {
                                             match uri {
                                                 Some(uri) => {
-                                                    out.push(
+                                                    mr_push_mrcontent(&out, 
                                                         mr_content_text(
                                                             uri));
                                                 },
@@ -2156,7 +2429,7 @@ fn mr_prompt_blank() -> MrPrompt {
     return MrPrompt { server: mr_s(""), name: mr_s(""),
         has_title: false, title: mr_s(""),
         has_description: false, description: mr_s(""),
-        arguments: Vec::new(), raw: JsonT::JNull };
+        arguments: Vec::new(), raw: mr_s("") };
 }
 fn mr_mcp_decode_prompt(server: Str, value: &JsonT) -> MrPromptOpt {
     let none_result: MrPromptOpt = MrPromptOpt {
@@ -2237,7 +2510,7 @@ fn mr_mcp_decode_prompt(server: Str, value: &JsonT) -> MrPromptOpt {
                                 },
                                 None => {}
                             };
-                            prompt.arguments.push(argument);
+                            mr_push_mrpromptargument(&prompt.arguments, argument);
                         },
                         None => {}
                     };
@@ -2247,7 +2520,7 @@ fn mr_mcp_decode_prompt(server: Str, value: &JsonT) -> MrPromptOpt {
         },
         _ => {}
     };
-    prompt.raw = mr_json_clone(value);
+    prompt.raw = mr_pack_json(value);
     return MrPromptOpt { has: true, prompt: prompt };
 }
 struct MrResourceOpt { has: bool, resource: MrResource }
@@ -2256,7 +2529,7 @@ fn mr_resource_blank() -> MrResource {
         uri: mr_s(""), has_title: false, title: mr_s(""),
         has_description: false, description: mr_s(""),
         has_mime_type: false, mime_type: mr_s(""),
-        raw: JsonT::JNull };
+        raw: mr_s("") };
 }
 fn mr_mcp_decode_resource(server: Str, value: &JsonT) -> MrResourceOpt {
     let none_result: MrResourceOpt = MrResourceOpt {
@@ -2297,7 +2570,7 @@ fn mr_mcp_decode_resource(server: Str, value: &JsonT) -> MrResourceOpt {
         Some(m) => { resource.has_mime_type = true; resource.mime_type = m; },
         None => {}
     };
-    resource.raw = mr_json_clone(value);
+    resource.raw = mr_pack_json(value);
     return MrResourceOpt { has: true, resource: resource };
 }
 struct MrTemplateOpt { has: bool, template: MrResourceTemplate }
@@ -2306,7 +2579,7 @@ fn mr_template_blank() -> MrResourceTemplate {
         uri_template: mr_s(""), has_title: false, title: mr_s(""),
         has_description: false, description: mr_s(""),
         has_mime_type: false, mime_type: mr_s(""),
-        raw: JsonT::JNull };
+        raw: mr_s("") };
 }
 fn mr_mcp_decode_resource_template(server: Str,
                                    value: &JsonT) -> MrTemplateOpt {
@@ -2349,14 +2622,14 @@ fn mr_mcp_decode_resource_template(server: Str,
         Some(m) => { template.has_mime_type = true; template.mime_type = m; },
         None => {}
     };
-    template.raw = mr_json_clone(value);
+    template.raw = mr_pack_json(value);
     return MrTemplateOpt { has: true, template: template };
 }
 struct MrPartOpt { has: bool, part: MrResourcePart }
 fn mr_part_blank() -> MrResourcePart {
     return MrResourcePart { kind: 0, uri: mr_s(""), text: mr_s(""),
         blob: mr_s(""), has_mime_type: false, mime_type: mr_s(""),
-        has_meta: false, meta: JsonT::JNull };
+        has_meta: false, meta: mr_s("") };
 }
 fn mr_mcp_decode_resource_part(value: &JsonT) -> MrPartOpt {
     let none_result: MrPartOpt = MrPartOpt {
@@ -2370,8 +2643,8 @@ fn mr_mcp_decode_resource_part(value: &JsonT) -> MrPartOpt {
         Some(_) => {
             part.has_meta = true;
             part.meta = match meta {
-                Some(v) => { v },
-                None => { JsonT::JNull }
+                Some(v) => { mr_pack_json(&v) },
+                None => { mr_s("") }
             };
         },
         _ => {}
@@ -2413,8 +2686,8 @@ struct MrEventTypeOpt { has: bool, event_type: MrEventType }
 fn mr_event_type_blank() -> MrEventType {
     return MrEventType { name: mr_s(""),
         has_description: false, description: mr_s(""),
-        delivery: Vec::new(), input_schema: JsonT::JNull,
-        payload_schema: JsonT::JNull };
+        delivery: Vec::new(), input_schema: mr_s(""),
+        payload_schema: mr_s("") };
 }
 fn mr_mcp_decode_event_type(value: &JsonT) -> MrEventTypeOpt {
     let none_result: MrEventTypeOpt = MrEventTypeOpt {
@@ -2444,7 +2717,7 @@ fn mr_mcp_decode_event_type(value: &JsonT) -> MrEventTypeOpt {
     let i: i64 = 0;
     while i < len(delivery_items) {
         match delivery_items[i] {
-            JsonT::JString(text) => { delivery.push(text); },
+            JsonT::JString(text) => { mr_push_str(&delivery, text); },
             _ => { return none_result; }
         };
         i = i + 1;
@@ -2490,22 +2763,22 @@ fn mr_mcp_decode_event_type(value: &JsonT) -> MrEventTypeOpt {
         None => {}
     };
     event_type.delivery = delivery;
-    event_type.input_schema = input_schema;
-    event_type.payload_schema = payload_schema;
+    event_type.input_schema = mr_pack_json(&input_schema);
+    event_type.payload_schema = mr_pack_json(&payload_schema);
     return MrEventTypeOpt { has: true, event_type: event_type };
 }
 struct MrKnownOpt { has: bool, known: MrKnownEvent }
 fn mr_mcp_known_event_of(event_type: MrEventType) -> MrKnownOpt {
     let headers: MrHeaderParamsResult =
-        mr_mcp_header_params(&event_type.input_schema);
+        mr_mcp_header_params_packed(event_type.input_schema);
     if !headers.ok {
         return MrKnownOpt {
             has: false,
             known: MrKnownEvent {
                 event_type: event_type, headers: Vec::new() } };
     };
-    if !mr_mcp_matcher_has(&event_type.input_schema)
-        || !mr_mcp_matcher_has(&event_type.payload_schema) {
+    if !mr_mcp_matcher_has_packed(event_type.input_schema)
+        || !mr_mcp_matcher_has_packed(event_type.payload_schema) {
         return MrKnownOpt {
             has: false,
             known: MrKnownEvent {
@@ -2531,7 +2804,7 @@ fn mr_event_notification_none() -> MrEventNotification {
         message: mr_event_message_blank(0),
         has_heartbeat: false, heartbeat: 0,
         error: MrEventError { code: 0, message: mr_s(""),
-            has_data: false, data: JsonT::JNull } };
+            has_data: false, data: mr_s("") } };
 }
 struct MrCursorOpt {
     has: bool, has_cursor: bool, cursor: Str,
@@ -2608,11 +2881,11 @@ fn mr_mcp_iso8601(text: Str) -> bool {
         return false;
     };
     let ranges: Vec<i64> = Vec::new();
-    ranges.push(0); ranges.push(4);
-    ranges.push(5); ranges.push(2);
-    ranges.push(8); ranges.push(2);
-    ranges.push(11); ranges.push(2);
-    ranges.push(14); ranges.push(2);
+    mr_push_i64(&ranges, 0); mr_push_i64(&ranges, 4);
+    mr_push_i64(&ranges, 5); mr_push_i64(&ranges, 2);
+    mr_push_i64(&ranges, 8); mr_push_i64(&ranges, 2);
+    mr_push_i64(&ranges, 11); mr_push_i64(&ranges, 2);
+    mr_push_i64(&ranges, 14); mr_push_i64(&ranges, 2);
     let r: i64 = 0;
     while r < len(ranges) {
         let from: i64 = ranges[r];
@@ -2637,7 +2910,7 @@ fn mr_mcp_event_error_of(fields: &Vec<JsonTField>) -> MrEventErrorOpt {
     let none_result: MrEventErrorOpt = MrEventErrorOpt {
         has: false,
         error: MrEventError { code: 0, message: mr_s(""),
-            has_data: false, data: JsonT::JNull } };
+            has_data: false, data: mr_s("") } };
     let found: Option<JsonT> =
         json_find_in_fields(mr_s("error"), fields);
     return match mr_opt_json_object(found) {
@@ -2657,14 +2930,14 @@ fn mr_mcp_event_error_of(fields: &Vec<JsonTField>) -> MrEventErrorOpt {
                     else {
                         let error: MrEventError = MrEventError {
                             code: code.value, message: message,
-                            has_data: false, data: JsonT::JNull };
+                            has_data: false, data: mr_s("") };
                         let data: Option<JsonT> =
                             json_find_in_fields(mr_s("data"),
                                                 &error_fields);
                         match data {
                             Some(data) => {
                                 error.has_data = true;
-                                error.data = data;
+                                error.data = mr_pack_json(&data);
                             },
                             None => {}
                         };
@@ -2759,7 +3032,7 @@ fn mr_mcp_decode_event_notification(method_name: Str,
         result.message.event_id = id_text;
         result.message.name = name_text;
         result.message.timestamp = timestamp_text;
-        result.message.data = data_json;
+        result.message.data = mr_pack_json(&data_json);
         result.message.has_cursor = cursor.has_cursor;
         result.message.cursor = cursor.cursor;
         return result;
@@ -2795,8 +3068,8 @@ fn mr_mcp_decode_event_notification(method_name: Str,
 // verify_skill_file.
 struct MrSkillOpt { has: bool, skill: MrSkill }
 fn mr_skill_blank() -> MrSkill {
-    return MrSkill { uri: mr_s(""), frontmatter: JsonT::JNull,
-        resources_kind: 0, files: Vec::new(), raw: JsonT::JNull };
+    return MrSkill { uri: mr_s(""), frontmatter: mr_s(""),
+        resources_kind: 0, files: Vec::new(), raw: mr_s("") };
 }
 fn mr_mcp_decode_skill(value: &JsonT) -> MrSkillOpt {
     let none_result: MrSkillOpt = MrSkillOpt {
@@ -2837,8 +3110,8 @@ fn mr_mcp_decode_skill(value: &JsonT) -> MrSkillOpt {
         json_find_in_fields(mr_s("resources"), &fields);
     let skill: MrSkill = mr_skill_blank();
     skill.uri = skill_uri;
-    skill.frontmatter = frontmatter_json;
-    skill.raw = mr_json_clone(value);
+    skill.frontmatter = mr_pack_json(&frontmatter_json);
+    skill.raw = mr_pack_json(value);
     let resources_string: Option<Str> =
         mr_opt_json_string(resources);
     let resources_array: Option<Vec<JsonT>> =
@@ -2875,7 +3148,7 @@ fn mr_mcp_decode_skill(value: &JsonT) -> MrSkillOpt {
                             match fdigest {
                                 Some(fdigest) => {
                                     if fsize.has {
-                                        files.push(MrSkillFileEntry {
+                                        mr_push_mrskillfileentry(&files, MrSkillFileEntry {
                                             uri: furi,
                                             digest: fdigest,
                                             size: fsize.value });
@@ -2905,14 +3178,14 @@ fn mr_mcp_decode_skills(entries: &Vec<JsonT>) -> Vec<MrSkill> {
     let i: i64 = 0;
     while i < len(entries) {
         let decoded: MrSkillOpt = mr_mcp_decode_skill(&entries[i]);
-        if decoded.has { out.push(decoded.skill); };
+        if decoded.has { mr_push_mrskill(&out, decoded.skill); };
         i = i + 1;
     }
     return out;
 }
 fn mr_mcp_skill_name(skill: &MrSkill) -> Option<Str> {
-    if !mr_json_is_object(&skill.frontmatter) { return None; };
-    let fields: Vec<JsonTField> = mr_json_fields(&skill.frontmatter);
+    if !mr_packed_is_object(skill.frontmatter) { return None; };
+    let fields: Vec<JsonTField> = mr_packed_fields(skill.frontmatter);
     return mr_mcp_string_field(&fields, mr_s("name"));
 }
 fn mr_mcp_skill_file_uri(skill: &MrSkill, has_ref: bool,
@@ -2933,7 +3206,7 @@ fn mr_hex64(bits: u64) -> Str {
     let shift: i64 = 60;
     while shift >= 0 {
         let nibble: i64 = ((bits >> (shift as u64)) & 15) as i64;
-        out.push(mr_byte(digits, nibble) as u8);
+        mr_push_u8(&out, mr_byte(digits, nibble) as u8);
         shift = shift - 4;
     }
     return str_from_vec(out);
@@ -2998,9 +3271,9 @@ fn mr_mcp_verify_skill_file(skill: &MrSkill, uri: Str,
             mr_skill_frontmatter_field(bytes, mr_s("description"));
         let listed_name: Option<Str> = mr_mcp_skill_name(skill);
         let listed_desc: Option<Str> = None;
-        if mr_json_is_object(&skill.frontmatter) {
+        if mr_packed_is_object(skill.frontmatter) {
             let fields: Vec<JsonTField> =
-                mr_json_fields(&skill.frontmatter);
+                mr_packed_fields(skill.frontmatter);
             listed_desc =
                 mr_mcp_string_field(&fields, mr_s("description"));
         };
@@ -3060,9 +3333,9 @@ fn mr_skill_frontmatter_field(bytes: Str, key: Str) -> Option<Str> {
 fn mr_mcp_machine_title(text: Str) -> bool {
     let lower: Str = mr_lower(mr_trim(text));
     let words: Vec<Str> = Vec::new();
-    words.push(mr_s("boolean")); words.push(mr_s("string"));
-    words.push(mr_s("number")); words.push(mr_s("integer"));
-    words.push(mr_s("array")); words.push(mr_s("object"));
+    mr_push_str(&words, mr_s("boolean")); mr_push_str(&words, mr_s("string"));
+    mr_push_str(&words, mr_s("number")); mr_push_str(&words, mr_s("integer"));
+    mr_push_str(&words, mr_s("array")); mr_push_str(&words, mr_s("object"));
     let i: i64 = 0;
     while i < len(words) {
         let word: Str = words[i];
@@ -3094,7 +3367,7 @@ fn mr_elicitation_options_from_choices(items: &Vec<JsonT>) -> Vec<MrPair> {
                 Some(value) => {
                     match label {
                         Some(label) => {
-                            out.push(mr_pair(value, label));
+                            mr_push_mrpair(&out, mr_pair(value, label));
                         },
                         None => {}
                     };
@@ -3105,6 +3378,165 @@ fn mr_elicitation_options_from_choices(items: &Vec<JsonT>) -> Vec<MrPair> {
         i = i + 1;
     }
     return out;
+}
+fn mr_elicitation_field_array(field: &MrFormField,
+                              fields: &Vec<JsonTField>) {
+    field.field_type = mr_s("multiselect");
+    let items_fields: Vec<JsonTField> = Vec::new();
+    let items: Option<JsonT> =
+        json_find_in_fields(mr_s("items"), &fields);
+    match mr_opt_json_object(items) {
+        Some(ff) => { items_fields = ff; },
+        _ => {}
+    };
+    let any_of: Option<JsonT> =
+        json_find_in_fields(mr_s("anyOf"), &items_fields);
+    let options: Vec<MrPair> = Vec::new();
+    let options_set: bool = false;
+    match mr_opt_json_array(any_of) {
+        Some(choices) => {
+            options = mr_elicitation_options_from_choices(&choices);
+            options_set = true;
+        },
+        _ => {}
+    };
+    if !options_set {
+        let enum_value: Option<JsonT> =
+            json_find_in_fields(mr_s("enum"), &items_fields);
+        match mr_opt_json_array(enum_value) {
+            Some(values) => {
+                let i: i64 = 0;
+                while i < len(values) {
+                    match values[i] {
+                        JsonT::JString(v) => {
+                            mr_push_mrpair(&options, mr_pair(v, v));
+                        },
+                        _ => {}
+                    };
+                    i = i + 1;
+                }
+            },
+            _ => {}
+        };
+    };
+    field.options = options;
+    field.custom = false;
+    let min_items: Option<JsonT> =
+        json_find_in_fields(mr_s("minItems"), &fields);
+    match min_items {
+        Some(v) => {
+            let parsed: MrIntOpt = mr_json_as_int(&v);
+            if parsed.has {
+                field.has_min_items = true;
+                field.min_items = parsed.value;
+            };
+        },
+        None => {}
+    };
+    let max_items: Option<JsonT> =
+        json_find_in_fields(mr_s("maxItems"), &fields);
+    match max_items {
+        Some(v) => {
+            let parsed: MrIntOpt = mr_json_as_int(&v);
+            if parsed.has {
+                field.has_max_items = true;
+                field.max_items = parsed.value;
+            };
+        },
+        None => {}
+    };
+}
+fn mr_elicitation_field_string(field: &MrFormField,
+                               fields: &Vec<JsonTField>) {
+field.field_type = mr_s("string");
+let format: Option<Str> =
+    mr_mcp_string_field(&fields, mr_s("format"));
+match format {
+    Some(f) => { field.has_format = true; field.format = f; },
+    None => {}
+};
+let min_length: Option<JsonT> =
+    json_find_in_fields(mr_s("minLength"), &fields);
+match min_length {
+    Some(v) => {
+        let parsed: MrIntOpt = mr_json_as_int(&v);
+        if parsed.has {
+            field.has_min_length = true;
+            field.min_length = parsed.value;
+        };
+    },
+    None => {}
+};
+let max_length: Option<JsonT> =
+    json_find_in_fields(mr_s("maxLength"), &fields);
+match max_length {
+    Some(v) => {
+        let parsed: MrIntOpt = mr_json_as_int(&v);
+        if parsed.has {
+            field.has_max_length = true;
+            field.max_length = parsed.value;
+        };
+    },
+    None => {}
+};
+let one_of: Option<JsonT> =
+    json_find_in_fields(mr_s("oneOf"), &fields);
+let options: Vec<MrPair> = Vec::new();
+let options_set: bool = false;
+match mr_opt_json_array(one_of) {
+    Some(choices) => {
+        options = mr_elicitation_options_from_choices(&choices);
+        options_set = true;
+    },
+    _ => {}
+};
+if !options_set {
+    let enum_value: Option<JsonT> =
+        json_find_in_fields(mr_s("enum"), &fields);
+    match mr_opt_json_array(enum_value) {
+        Some(values) => {
+            let names: Vec<Option<Str>> = Vec::new();
+            let enum_names: Option<JsonT> =
+                json_find_in_fields(mr_s("enumNames"), &fields);
+            match mr_opt_json_array(enum_names) {
+                Some(name_items) => {
+                    let i: i64 = 0;
+                    while i < len(name_items) {
+                        match name_items[i] {
+                            JsonT::JString(n) => {
+                                mr_push_opt_str(&names, Some(n));
+                            },
+                            _ => { let none_name: Option<Str> = None;
+                                mr_push_opt_str(&names, none_name); }
+                        };
+                        i = i + 1;
+                    }
+                },
+                _ => {}
+            };
+            let i: i64 = 0;
+            while i < len(values) {
+                match values[i] {
+                    JsonT::JString(v) => {
+                        let label: Str = v;
+                        if i < len(names) {
+                            match names[i] {
+                                Some(n) => { label = n; },
+                                None => {}
+                            };
+                        };
+                        mr_push_mrpair(&options, mr_pair(v, label));
+                    },
+                    _ => {}
+                };
+                i = i + 1;
+            }
+        },
+        _ => {}
+    };
+};
+field.options = options;
+field.custom = false;
 }
 fn mr_mcp_to_elicitation_field(key: Str, property: &JsonT,
                                required: bool) -> MrFormField {
@@ -3162,7 +3594,7 @@ fn mr_mcp_to_elicitation_field(key: Str, property: &JsonT,
     let default_value: Option<JsonT> =
         json_find_in_fields(mr_s("default"), &fields);
     match default_value {
-        Some(v) => { field.has_default = true; field.default_value = v; },
+        Some(v) => { field.has_default = true; field.default_value = mr_pack_json(&v); },
         None => {}
     };
     if mr_is(field_type, "boolean") {
@@ -3196,161 +3628,10 @@ fn mr_mcp_to_elicitation_field(key: Str, property: &JsonT,
         return field;
     };
     if mr_is(field_type, "array") {
-        field.field_type = mr_s("multiselect");
-        let items_fields: Vec<JsonTField> = Vec::new();
-        let items: Option<JsonT> =
-            json_find_in_fields(mr_s("items"), &fields);
-        match mr_opt_json_object(items) {
-            Some(ff) => { items_fields = ff; },
-            _ => {}
-        };
-        let any_of: Option<JsonT> =
-            json_find_in_fields(mr_s("anyOf"), &items_fields);
-        let options: Vec<MrPair> = Vec::new();
-        let options_set: bool = false;
-        match mr_opt_json_array(any_of) {
-            Some(choices) => {
-                options = mr_elicitation_options_from_choices(&choices);
-                options_set = true;
-            },
-            _ => {}
-        };
-        if !options_set {
-            let enum_value: Option<JsonT> =
-                json_find_in_fields(mr_s("enum"), &items_fields);
-            match mr_opt_json_array(enum_value) {
-                Some(values) => {
-                    let i: i64 = 0;
-                    while i < len(values) {
-                        match values[i] {
-                            JsonT::JString(v) => {
-                                options.push(mr_pair(v, v));
-                            },
-                            _ => {}
-                        };
-                        i = i + 1;
-                    }
-                },
-                _ => {}
-            };
-        };
-        field.options = options;
-        field.custom = false;
-        let min_items: Option<JsonT> =
-            json_find_in_fields(mr_s("minItems"), &fields);
-        match min_items {
-            Some(v) => {
-                let parsed: MrIntOpt = mr_json_as_int(&v);
-                if parsed.has {
-                    field.has_min_items = true;
-                    field.min_items = parsed.value;
-                };
-            },
-            None => {}
-        };
-        let max_items: Option<JsonT> =
-            json_find_in_fields(mr_s("maxItems"), &fields);
-        match max_items {
-            Some(v) => {
-                let parsed: MrIntOpt = mr_json_as_int(&v);
-                if parsed.has {
-                    field.has_max_items = true;
-                    field.max_items = parsed.value;
-                };
-            },
-            None => {}
-        };
+        mr_elicitation_field_array(&field, &fields);
         return field;
     };
-    field.field_type = mr_s("string");
-    let format: Option<Str> =
-        mr_mcp_string_field(&fields, mr_s("format"));
-    match format {
-        Some(f) => { field.has_format = true; field.format = f; },
-        None => {}
-    };
-    let min_length: Option<JsonT> =
-        json_find_in_fields(mr_s("minLength"), &fields);
-    match min_length {
-        Some(v) => {
-            let parsed: MrIntOpt = mr_json_as_int(&v);
-            if parsed.has {
-                field.has_min_length = true;
-                field.min_length = parsed.value;
-            };
-        },
-        None => {}
-    };
-    let max_length: Option<JsonT> =
-        json_find_in_fields(mr_s("maxLength"), &fields);
-    match max_length {
-        Some(v) => {
-            let parsed: MrIntOpt = mr_json_as_int(&v);
-            if parsed.has {
-                field.has_max_length = true;
-                field.max_length = parsed.value;
-            };
-        },
-        None => {}
-    };
-    let one_of: Option<JsonT> =
-        json_find_in_fields(mr_s("oneOf"), &fields);
-    let options: Vec<MrPair> = Vec::new();
-    let options_set: bool = false;
-    match mr_opt_json_array(one_of) {
-        Some(choices) => {
-            options = mr_elicitation_options_from_choices(&choices);
-            options_set = true;
-        },
-        _ => {}
-    };
-    if !options_set {
-        let enum_value: Option<JsonT> =
-            json_find_in_fields(mr_s("enum"), &fields);
-        match mr_opt_json_array(enum_value) {
-            Some(values) => {
-                let names: Vec<Option<Str>> = Vec::new();
-                let enum_names: Option<JsonT> =
-                    json_find_in_fields(mr_s("enumNames"), &fields);
-                match mr_opt_json_array(enum_names) {
-                    Some(name_items) => {
-                        let i: i64 = 0;
-                        while i < len(name_items) {
-                            match name_items[i] {
-                                JsonT::JString(n) => {
-                                    names.push(Some(n));
-                                },
-                                _ => { let none_name: Option<Str> = None;
-                                    names.push(none_name); }
-                            };
-                            i = i + 1;
-                        }
-                    },
-                    _ => {}
-                };
-                let i: i64 = 0;
-                while i < len(values) {
-                    match values[i] {
-                        JsonT::JString(v) => {
-                            let label: Str = v;
-                            if i < len(names) {
-                                match names[i] {
-                                    Some(n) => { label = n; },
-                                    None => {}
-                                };
-                            };
-                            options.push(mr_pair(v, label));
-                        },
-                        _ => {}
-                    };
-                    i = i + 1;
-                }
-            },
-            _ => {}
-        };
-    };
-    field.options = options;
-    field.custom = false;
+    mr_elicitation_field_string(&field, &fields);
     return field;
 }
 
@@ -3371,7 +3652,7 @@ fn mr_render_pairs(pairs: &Vec<MrPair>) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(pairs) {
-        parts.push(mr_cat3(mr_esc(pairs[i].key), mr_s("="),
+        mr_push_str(&parts, mr_cat3(mr_esc(pairs[i].key), mr_s("="),
                            mr_esc(pairs[i].value)));
         i = i + 1;
     }
@@ -3381,18 +3662,18 @@ fn mr_render_form_field(field: &MrFormField) -> Str {
     let when_parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(field.when_) {
-        when_parts.push(mr_cat3(mr_esc(field.when_[i].key),
+        mr_push_str(&when_parts, mr_cat3(mr_esc(field.when_[i].key),
             mr_cat(mr_s(":"), field.when_[i].op),
             mr_cat(mr_s(":"),
                    mr_esc(mr_json_to_string(
-                       mr_json_clone(&field.when_[i].value))))));
+                       mr_unpack_json(field.when_[i].value))))));
         i = i + 1;
     }
     let default_text: Str = mr_s("none");
     if field.has_default {
         default_text = mr_cat(mr_s("some:"),
             mr_esc(mr_json_to_string(
-                mr_json_clone(&field.default_value))));
+                mr_unpack_json(field.default_value))));
     };
     let out: Str = mr_cat(mr_s("field{key="), mr_esc(field.key));
     out = mr_cat3(out, mr_s(",type="), mr_esc(field.field_type));
@@ -3440,7 +3721,7 @@ fn mr_render_form_request(request: &MrFormRequest) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(request.fields) {
-        parts.push(mr_render_form_field(&request.fields[i]));
+        mr_push_str(&parts, mr_render_form_field(&request.fields[i]));
         i = i + 1;
     }
     return mr_cat3(mr_s("form{id="),
@@ -3448,7 +3729,7 @@ fn mr_render_form_request(request: &MrFormRequest) -> Str {
         mr_cat3(mr_s(",session="), mr_esc(request.session_id),
         mr_cat3(mr_s(",title="), mr_esc(request.title),
         mr_cat3(mr_s(",metadata="),
-            mr_esc(mr_json_to_string(mr_json_clone(&request.metadata))),
+            mr_esc(mr_json_to_string(mr_unpack_json(request.metadata))),
         mr_cat3(mr_s(",fields=["),
             mr_join(mr_s(";"), &parts), mr_s("]}"))))));
 }
@@ -3464,7 +3745,7 @@ fn mr_elicitation_ask(host: &MrHost, source: Str,
         host.ask_pos = host.ask_pos + 1;
         return step;
     };
-    return MrAskStep { answered: false, answer: Vec::new() };
+    return MrAskStep { answered: false, answer: mr_s("") };
 }
 fn mr_elicitation_new_form_id(host: &MrHost, source: Str) -> Str {
     let id: Str = mr_s("form-0");
@@ -3506,18 +3787,18 @@ fn mr_mcp_handle_elicitation(host: &MrHost, source: Str, server: Str,
         let elicitation_id: Option<Str> =
             mr_mcp_string_field(&fields, mr_s("elicitationId"));
         let metadata_fields: Vec<JsonTField> = Vec::new();
-        metadata_fields.push(mr_json_field(
+        mr_push_jsontfield(&metadata_fields, mr_json_field(
             mr_s("kind"), mr_json_str(mr_s("mcp-elicitation"))));
-        metadata_fields.push(mr_json_field(
+        mr_push_jsontfield(&metadata_fields, mr_json_field(
             mr_s("server"), mr_json_str(server)));
         match elicitation_id {
             Some(id) => {
-                metadata_fields.push(mr_json_field(
+                mr_push_jsontfield(&metadata_fields, mr_json_field(
                     mr_s("elicitationID"), mr_json_str(id)));
             },
             None => {}
         };
-        metadata_fields.push(mr_json_field(
+        mr_push_jsontfield(&metadata_fields, mr_json_field(
             mr_s("message"), mr_json_str(message)));
         let field: MrFormField =
             mr_form_field(mr_s("elicitation"), mr_s("external"));
@@ -3528,16 +3809,16 @@ fn mr_mcp_handle_elicitation(host: &MrHost, source: Str, server: Str,
             None => {}
         };
         let form_fields: Vec<MrFormField> = Vec::new();
-        form_fields.push(field);
+        mr_push_mrformfield(&form_fields, field);
         let request: MrFormRequest = MrFormRequest {
             has_id: true,
             id: mr_elicitation_new_form_id(host, source),
             session_id: mr_s("global"), title: title,
-            metadata: mr_json_obj(metadata_fields),
+            metadata: mr_pack_fields(&metadata_fields),
             fields: form_fields };
         let state: MrAskStep = mr_elicitation_ask(host, source, request);
         let result_fields: Vec<JsonTField> = Vec::new();
-        result_fields.push(mr_json_field(mr_s("action"),
+        mr_push_jsontfield(&result_fields, mr_json_field(mr_s("action"),
             mr_json_str(if state.answered { mr_s("accept") }
                         else { mr_s("cancel") })));
         return mr_json_obj(result_fields);
@@ -3558,9 +3839,9 @@ fn mr_mcp_handle_elicitation(host: &MrHost, source: Str, server: Str,
     };
     if len(properties) == 0 {
         let result_fields: Vec<JsonTField> = Vec::new();
-        result_fields.push(mr_json_field(mr_s("action"),
+        mr_push_jsontfield(&result_fields, mr_json_field(mr_s("action"),
                                          mr_json_str(mr_s("accept"))));
-        result_fields.push(mr_json_field(mr_s("content"),
+        mr_push_jsontfield(&result_fields, mr_json_field(mr_s("content"),
                                          mr_json_obj(Vec::new())));
         return mr_json_obj(result_fields);
     };
@@ -3572,7 +3853,7 @@ fn mr_mcp_handle_elicitation(host: &MrHost, source: Str, server: Str,
             let i: i64 = 0;
             while i < len(items) {
                 match items[i] {
-                    JsonT::JString(name) => { required.push(name); },
+                    JsonT::JString(name) => { mr_push_str(&required, name); },
                     _ => {}
                 };
                 i = i + 1;
@@ -3581,16 +3862,16 @@ fn mr_mcp_handle_elicitation(host: &MrHost, source: Str, server: Str,
         _ => {}
     };
     let metadata_fields: Vec<JsonTField> = Vec::new();
-    metadata_fields.push(mr_json_field(
+    mr_push_jsontfield(&metadata_fields, mr_json_field(
         mr_s("kind"), mr_json_str(mr_s("mcp-elicitation"))));
-    metadata_fields.push(mr_json_field(
+    mr_push_jsontfield(&metadata_fields, mr_json_field(
         mr_s("server"), mr_json_str(server)));
-    metadata_fields.push(mr_json_field(
+    mr_push_jsontfield(&metadata_fields, mr_json_field(
         mr_s("message"), mr_json_str(message)));
     let form_fields: Vec<MrFormField> = Vec::new();
     let i: i64 = 0;
     while i < len(properties) {
-        form_fields.push(mr_mcp_to_elicitation_field(
+        mr_push_mrformfield(&form_fields, mr_mcp_to_elicitation_field(
             properties[i].key, &properties[i].value,
             mr_mem_str(&required, properties[i].key)));
         i = i + 1;
@@ -3598,20 +3879,20 @@ fn mr_mcp_handle_elicitation(host: &MrHost, source: Str, server: Str,
     let request: MrFormRequest = MrFormRequest {
         has_id: false, id: mr_s(""),
         session_id: mr_s("global"), title: title,
-        metadata: mr_json_obj(metadata_fields),
+        metadata: mr_pack_fields(&metadata_fields),
         fields: form_fields };
     let state: MrAskStep = mr_elicitation_ask(host, source, request);
     if !state.answered {
         let result_fields: Vec<JsonTField> = Vec::new();
-        result_fields.push(mr_json_field(mr_s("action"),
+        mr_push_jsontfield(&result_fields, mr_json_field(mr_s("action"),
                                          mr_json_str(mr_s("cancel"))));
         return mr_json_obj(result_fields);
     };
     let result_fields: Vec<JsonTField> = Vec::new();
-    result_fields.push(mr_json_field(mr_s("action"),
+    mr_push_jsontfield(&result_fields, mr_json_field(mr_s("action"),
                                      mr_json_str(mr_s("accept"))));
-    result_fields.push(mr_json_field(mr_s("content"),
-                                     mr_json_obj(state.answer)));
+    mr_push_jsontfield(&result_fields, mr_json_field(mr_s("content"),
+                                     mr_json_obj(mr_unpack_fields(state.answer))));
     return mr_json_obj(result_fields);
 }
 
@@ -3660,12 +3941,12 @@ fn mr_sse_json_string_field(name: Str, json: &JsonT) -> Option<Str> {
 fn mr_sse_default_terminal(payload: Str) -> bool {
     if mr_is(payload, "[DONE]") { return true; };
     let literals: Vec<Str> = Vec::new();
-    literals.push(mr_s("\"error\""));
-    literals.push(mr_s("\"response.completed\""));
-    literals.push(mr_s("\"response.incomplete\""));
-    literals.push(mr_s("\"response.failed\""));
-    literals.push(mr_s("\"message-end\""));
-    literals.push(mr_s("\"interaction.completed\""));
+    mr_push_str(&literals, mr_s("\"error\""));
+    mr_push_str(&literals, mr_s("\"response.completed\""));
+    mr_push_str(&literals, mr_s("\"response.incomplete\""));
+    mr_push_str(&literals, mr_s("\"response.failed\""));
+    mr_push_str(&literals, mr_s("\"message-end\""));
+    mr_push_str(&literals, mr_s("\"interaction.completed\""));
     if !mr_sse_mentions_quoted(payload, &literals) { return false; };
     let parsed: Option<JsonT> = mr_json_parse(payload);
     return match parsed {
@@ -3739,7 +4020,7 @@ fn mr_sse_dispatch(parser: &MrSseParser, out: Vec<Str>) -> Vec<Str> {
         if mr_len(data) > 0 && !mr_is(data, "null")
             && !mr_is(data, ": keepalive")
             && !mr_is(data, "[DONE]") {
-            out.push(data);
+            mr_push_str(&out, data);
             if mr_sse_default_terminal(data) {
                 parser.stopped = true;
             };
@@ -3754,7 +4035,7 @@ fn mr_sse_add_data(parser: &MrSseParser, value: Str) {
         parser.error = mr_s("SSE event exceeds 67108864 bytes");
         return;
     };
-    parser.data_lines.push(value);
+    mr_push_str(&parser.data_lines, value);
 }
 fn mr_sse_handle_line(parser: &MrSseParser, out: Vec<Str>,
                       line: Str) -> Vec<Str> {
@@ -3784,7 +4065,7 @@ fn mr_sse_strip_bom(parser: &MrSseParser, chunk: Str) -> Str {
     parser.held = mr_s("");
     let n: i64 = mr_len(text);
     let bom: Vec<u8> = Vec::new();
-    bom.push(239 as u8); bom.push(187 as u8); bom.push(191 as u8);
+    mr_push_u8(&bom, 239 as u8); mr_push_u8(&bom, 187 as u8); mr_push_u8(&bom, 191 as u8);
     let bom_text: Str = str_from_vec(bom);
     if n < 3 && mr_eq(mr_sub(bom_text, 0, n), text) {
         parser.held = text;
@@ -3964,7 +4245,7 @@ fn mr_parse_www_authenticate(value: Str) -> MrChallenge {
                         if mr_byte(value, i) == 92 && i + 1 < n {
                             i = i + 1;
                         };
-                        out.push(mr_byte(value, i) as u8);
+                        mr_push_u8(&out, mr_byte(value, i) as u8);
                         i = i + 1;
                     }
                     if i < n { i = i + 1; };
@@ -3980,10 +4261,10 @@ fn mr_parse_www_authenticate(value: Str) -> MrChallenge {
                 // Consed in the original: later duplicates win
                 // assoc_opt. Prepend by rebuilding.
                 let next: Vec<MrPair> = Vec::new();
-                next.push(mr_pair(key, v));
+                mr_push_mrpair(&next, mr_pair(key, v));
                 let j: i64 = 0;
                 while j < len(params) {
-                    next.push(params[j]);
+                    mr_push_mrpair(&next, params[j]);
                     j = j + 1;
                 }
                 params = next;
@@ -4178,11 +4459,11 @@ fn mr_without_dial_params(resource: Str, configured: Str) -> Str {
             if eq >= 0 {
                 let key: Str = mr_sub(pair, 0, eq);
                 if !mr_is(key, "codemode") {
-                    kept.push(mr_pair(key,
+                    mr_push_mrpair(&kept, mr_pair(key,
                         mr_slice(pair, eq + 1, mr_len(pair))));
                 };
             } else if !mr_is(pair, "codemode") {
-                kept.push(mr_pair(pair, mr_s("")));
+                mr_push_mrpair(&kept, mr_pair(pair, mr_s("")));
             };
             i = i + 1;
         }
@@ -4193,7 +4474,7 @@ fn mr_without_dial_params(resource: Str, configured: Str) -> Str {
     let rendered: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(kept) {
-        rendered.push(mr_cat3(kept[i].key, mr_s("="), kept[i].value));
+        mr_push_str(&rendered, mr_cat3(kept[i].key, mr_s("="), kept[i].value));
         i = i + 1;
     }
     return mr_cat3(base, mr_s("?"), mr_join(mr_s("&"), &rendered));
@@ -4220,11 +4501,11 @@ fn mr_authorization_server_metadata_urls(issuer: Str) -> Vec<Str> {
     let path: Str = mr_s("");
     if mr_is(parts.path, "/") { path = mr_s(""); }
     else { path = mr_strip_trailing_slash(parts.path); };
-    out.push(mr_cat3(mr_origin_of(&parts),
+    mr_push_str(&out, mr_cat3(mr_origin_of(&parts),
         mr_s("/.well-known/oauth-authorization-server"), path));
-    out.push(mr_cat3(mr_origin_of(&parts),
+    mr_push_str(&out, mr_cat3(mr_origin_of(&parts),
         mr_s("/.well-known/openid-configuration"), path));
-    out.push(mr_cat(mr_strip_trailing_slash(issuer),
+    mr_push_str(&out, mr_cat(mr_strip_trailing_slash(issuer),
         mr_s("/.well-known/openid-configuration")));
     return out;
 }
@@ -4252,11 +4533,11 @@ fn mr_url_encode(text: Str) -> Str {
         if (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
             || (c >= 48 && c <= 57) || c == 45 || c == 95
             || c == 46 || c == 126 {
-            out.push(c as u8);
+            mr_push_u8(&out, c as u8);
         } else {
-            out.push(37 as u8);
-            out.push(mr_byte(digits, c >> 4) as u8);
-            out.push(mr_byte(digits, c & 15) as u8);
+            mr_push_u8(&out, 37 as u8);
+            mr_push_u8(&out, mr_byte(digits, c >> 4) as u8);
+            mr_push_u8(&out, mr_byte(digits, c & 15) as u8);
         };
         i = i + 1;
     }
@@ -4266,7 +4547,7 @@ fn mr_form_encode(fields: &Vec<MrPair>) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        parts.push(mr_cat3(mr_url_encode(fields[i].key), mr_s("="),
+        mr_push_str(&parts, mr_cat3(mr_url_encode(fields[i].key), mr_s("="),
                            mr_url_encode(fields[i].value)));
         i = i + 1;
     }
@@ -4282,10 +4563,10 @@ fn mr_query_params(url: Str) -> Vec<MrPair> {
         let pair: Str = pairs[i];
         let eq: i64 = mr_index_opt(pair, 61);
         if eq >= 0 {
-            out.push(mr_pair(mr_sub(pair, 0, eq),
+            mr_push_mrpair(&out, mr_pair(mr_sub(pair, 0, eq),
                              mr_slice(pair, eq + 1, mr_len(pair))));
         } else {
-            out.push(mr_pair(pair, mr_s("")));
+            mr_push_mrpair(&out, mr_pair(pair, mr_s("")));
         };
         i = i + 1;
     }
@@ -4299,17 +4580,17 @@ fn mr_percent_decode(text: Str) -> Str {
             let hex: Str = mr_cat(mr_s("0x"), mr_sub(text, i + 1, 2));
             let code: MrIntOpt = mr_int_of_string_opt(hex);
             if code.has {
-                out.push(code.value as u8);
+                mr_push_u8(&out, code.value as u8);
                 i = i + 3;
             } else {
-                out.push(mr_byte(text, i) as u8);
+                mr_push_u8(&out, mr_byte(text, i) as u8);
                 i = i + 1;
             };
         } else if mr_byte(text, i) == 43 {
-            out.push(32 as u8);
+            mr_push_u8(&out, 32 as u8);
             i = i + 1;
         } else {
-            out.push(mr_byte(text, i) as u8);
+            mr_push_u8(&out, mr_byte(text, i) as u8);
             i = i + 1;
         };
     }
@@ -4320,38 +4601,38 @@ fn mr_percent_decode(text: Str) -> Str {
 
 fn mr_sha256_k(i: i64) -> u32 {
     let table: Vec<u64> = Vec::new();
-    table.push(1116352408); table.push(1899447441);
-    table.push(3049323471); table.push(3921009573);
-    table.push(961987163); table.push(1508970993);
-    table.push(2453635748); table.push(2870763221);
-    table.push(3624381080); table.push(310598401);
-    table.push(607225278); table.push(1426881987);
-    table.push(1925078388); table.push(2162078206);
-    table.push(2614888103); table.push(3248222580);
-    table.push(3835390401); table.push(4022224774);
-    table.push(264347078); table.push(604807628);
-    table.push(770255983); table.push(1249150122);
-    table.push(1555081692); table.push(1996064986);
-    table.push(2554220882); table.push(2821834349);
-    table.push(2952996808); table.push(3210313671);
-    table.push(3336571891); table.push(3584528711);
-    table.push(113926993); table.push(338241895);
-    table.push(666307205); table.push(773529912);
-    table.push(1294757372); table.push(1396182291);
-    table.push(1695183700); table.push(1986661051);
-    table.push(2177026350); table.push(2456956037);
-    table.push(2730485921); table.push(2820302411);
-    table.push(3259730800); table.push(3345764771);
-    table.push(3516065817); table.push(3600352804);
-    table.push(4094571909); table.push(275423344);
-    table.push(430227734); table.push(506948616);
-    table.push(659060556); table.push(883997877);
-    table.push(958139571); table.push(1322822218);
-    table.push(1537002063); table.push(1747873779);
-    table.push(1955562222); table.push(2024104815);
-    table.push(2227730452); table.push(2361852424);
-    table.push(2428436474); table.push(2756734187);
-    table.push(3204031479); table.push(3329325298);
+    mr_push_u64(&table, 1116352408); mr_push_u64(&table, 1899447441);
+    mr_push_u64(&table, 3049323471); mr_push_u64(&table, 3921009573);
+    mr_push_u64(&table, 961987163); mr_push_u64(&table, 1508970993);
+    mr_push_u64(&table, 2453635748); mr_push_u64(&table, 2870763221);
+    mr_push_u64(&table, 3624381080); mr_push_u64(&table, 310598401);
+    mr_push_u64(&table, 607225278); mr_push_u64(&table, 1426881987);
+    mr_push_u64(&table, 1925078388); mr_push_u64(&table, 2162078206);
+    mr_push_u64(&table, 2614888103); mr_push_u64(&table, 3248222580);
+    mr_push_u64(&table, 3835390401); mr_push_u64(&table, 4022224774);
+    mr_push_u64(&table, 264347078); mr_push_u64(&table, 604807628);
+    mr_push_u64(&table, 770255983); mr_push_u64(&table, 1249150122);
+    mr_push_u64(&table, 1555081692); mr_push_u64(&table, 1996064986);
+    mr_push_u64(&table, 2554220882); mr_push_u64(&table, 2821834349);
+    mr_push_u64(&table, 2952996808); mr_push_u64(&table, 3210313671);
+    mr_push_u64(&table, 3336571891); mr_push_u64(&table, 3584528711);
+    mr_push_u64(&table, 113926993); mr_push_u64(&table, 338241895);
+    mr_push_u64(&table, 666307205); mr_push_u64(&table, 773529912);
+    mr_push_u64(&table, 1294757372); mr_push_u64(&table, 1396182291);
+    mr_push_u64(&table, 1695183700); mr_push_u64(&table, 1986661051);
+    mr_push_u64(&table, 2177026350); mr_push_u64(&table, 2456956037);
+    mr_push_u64(&table, 2730485921); mr_push_u64(&table, 2820302411);
+    mr_push_u64(&table, 3259730800); mr_push_u64(&table, 3345764771);
+    mr_push_u64(&table, 3516065817); mr_push_u64(&table, 3600352804);
+    mr_push_u64(&table, 4094571909); mr_push_u64(&table, 275423344);
+    mr_push_u64(&table, 430227734); mr_push_u64(&table, 506948616);
+    mr_push_u64(&table, 659060556); mr_push_u64(&table, 883997877);
+    mr_push_u64(&table, 958139571); mr_push_u64(&table, 1322822218);
+    mr_push_u64(&table, 1537002063); mr_push_u64(&table, 1747873779);
+    mr_push_u64(&table, 1955562222); mr_push_u64(&table, 2024104815);
+    mr_push_u64(&table, 2227730452); mr_push_u64(&table, 2361852424);
+    mr_push_u64(&table, 2428436474); mr_push_u64(&table, 2756734187);
+    mr_push_u64(&table, 3204031479); mr_push_u64(&table, 3329325298);
     return table[i] as u32;
 }
 fn mr_rotr(x: u32, n: i64) -> u32 {
@@ -4359,16 +4640,16 @@ fn mr_rotr(x: u32, n: i64) -> u32 {
 }
 fn mr_sha256(text: Str) -> Str {
     let h: Vec<u32> = Vec::new();
-    h.push(1779033703 as u32); h.push(3144134277 as u32);
-    h.push(1013904242 as u32); h.push(2773480762 as u32);
-    h.push(1359893119 as u32); h.push(2600822924 as u32);
-    h.push(528734635 as u32); h.push(1541459225 as u32);
+    mr_push_u32(&h, 1779033703 as u32); mr_push_u32(&h, 3144134277 as u32);
+    mr_push_u32(&h, 1013904242 as u32); mr_push_u32(&h, 2773480762 as u32);
+    mr_push_u32(&h, 1359893119 as u32); mr_push_u32(&h, 2600822924 as u32);
+    mr_push_u32(&h, 528734635 as u32); mr_push_u32(&h, 1541459225 as u32);
     let length: i64 = mr_len(text);
     let padded_len: i64 = ((length + 9 + 63) / 64) * 64;
     let msg: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < padded_len {
-        msg.push(0 as u8);
+        mr_push_u8(&msg, 0 as u8);
         i = i + 1;
     }
     i = 0;
@@ -4387,7 +4668,7 @@ fn mr_sha256(text: Str) -> Str {
     let w: Vec<u32> = Vec::new();
     i = 0;
     while i < 64 {
-        w.push(0 as u32);
+        mr_push_u32(&w, 0 as u32);
         i = i + 1;
     }
     let block: i64 = 0;
@@ -4439,7 +4720,7 @@ fn mr_sha256(text: Str) -> Str {
     while i < 8 {
         let j: i64 = 0;
         while j < 4 {
-            out.push(((h[i] >> ((24 - 8 * j) as u32)) & 255) as u8);
+            mr_push_u8(&out, ((h[i] >> ((24 - 8 * j) as u32)) & 255) as u8);
             j = j + 1;
         }
         i = i + 1;
@@ -4453,8 +4734,8 @@ fn mr_sha256_hex(text: Str) -> Str {
     let i: i64 = 0;
     while i < mr_len(raw) {
         let c: i64 = mr_byte(raw, i);
-        out.push(mr_byte(digits, c >> 4) as u8);
-        out.push(mr_byte(digits, c & 15) as u8);
+        mr_push_u8(&out, mr_byte(digits, c >> 4) as u8);
+        mr_push_u8(&out, mr_byte(digits, c & 15) as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -4476,14 +4757,14 @@ fn mr_base64url(text: Str) -> Str {
         if i + 1 < n { b = mr_byte(text, i + 1); };
         let c: i64 = 0;
         if i + 2 < n { c = mr_byte(text, i + 2); };
-        out.push(mr_byte(alphabet, a >> 2) as u8);
-        out.push(mr_byte(alphabet, ((a & 3) << 4) | (b >> 4)) as u8);
+        mr_push_u8(&out, mr_byte(alphabet, a >> 2) as u8);
+        mr_push_u8(&out, mr_byte(alphabet, ((a & 3) << 4) | (b >> 4)) as u8);
         if i + 1 < n {
-            out.push(mr_byte(alphabet,
+            mr_push_u8(&out, mr_byte(alphabet,
                              ((b & 15) << 2) | (c >> 6)) as u8);
         };
         if i + 2 < n {
-            out.push(mr_byte(alphabet, c & 63) as u8);
+            mr_push_u8(&out, mr_byte(alphabet, c & 63) as u8);
         };
         i = i + 3;
     }
@@ -4500,18 +4781,18 @@ fn mr_base64_encode(text: Str) -> Str {
         if i + 1 < n { b = mr_byte(text, i + 1); };
         let c: i64 = 0;
         if i + 2 < n { c = mr_byte(text, i + 2); };
-        out.push(mr_byte(alphabet, a >> 2) as u8);
-        out.push(mr_byte(alphabet, ((a & 3) << 4) | (b >> 4)) as u8);
+        mr_push_u8(&out, mr_byte(alphabet, a >> 2) as u8);
+        mr_push_u8(&out, mr_byte(alphabet, ((a & 3) << 4) | (b >> 4)) as u8);
         if i + 1 < n {
-            out.push(mr_byte(alphabet,
+            mr_push_u8(&out, mr_byte(alphabet,
                              ((b & 15) << 2) | (c >> 6)) as u8);
         } else {
-            out.push(61 as u8);
+            mr_push_u8(&out, 61 as u8);
         };
         if i + 2 < n {
-            out.push(mr_byte(alphabet, c & 63) as u8);
+            mr_push_u8(&out, mr_byte(alphabet, c & 63) as u8);
         } else {
-            out.push(61 as u8);
+            mr_push_u8(&out, 61 as u8);
         };
         i = i + 3;
     }
@@ -4521,7 +4802,7 @@ fn mr_random_bytes(host: &MrHost, count: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < count {
-        out.push(mr_urandom_byte(host) as u8);
+        mr_push_u8(&out, mr_urandom_byte(host) as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -4550,7 +4831,7 @@ fn mr_string_list_field(fields: &Vec<JsonTField>,
             let i: i64 = 0;
             while i < len(items) {
                 match items[i] {
-                    JsonT::JString(text) => { out.push(text); },
+                    JsonT::JString(text) => { mr_push_str(&out, text); },
                     _ => {}
                 };
                 i = i + 1;
@@ -4726,32 +5007,32 @@ fn mr_client_metadata(redirect_uris: &Vec<Str>, has_scope: bool,
     let uris: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(redirect_uris) {
-        uris.push(mr_json_str(redirect_uris[i]));
+        mr_push_jsont(&uris, mr_json_str(redirect_uris[i]));
         i = i + 1;
     }
-    fields.push(mr_json_field(mr_s("redirect_uris"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("redirect_uris"),
                               JsonT::JArray(uris)));
-    fields.push(mr_json_field(mr_s("client_name"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("client_name"),
                               mr_json_str(mr_s("opencode"))));
-    fields.push(mr_json_field(mr_s("client_uri"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("client_uri"),
                               mr_json_str(mr_s("https://opencode.ai"))));
-    fields.push(mr_json_field(mr_s("logo_uri"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("logo_uri"),
         mr_json_str(mr_s(
             "https://opencode.ai/web-app-manifest-512x512.png"))));
     let grants: Vec<JsonT> = Vec::new();
-    grants.push(mr_json_str(mr_s("authorization_code")));
-    grants.push(mr_json_str(mr_s("refresh_token")));
-    fields.push(mr_json_field(mr_s("grant_types"),
+    mr_push_jsont(&grants, mr_json_str(mr_s("authorization_code")));
+    mr_push_jsont(&grants, mr_json_str(mr_s("refresh_token")));
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("grant_types"),
                               JsonT::JArray(grants)));
     let responses: Vec<JsonT> = Vec::new();
-    responses.push(mr_json_str(mr_s("code")));
-    fields.push(mr_json_field(mr_s("response_types"),
+    mr_push_jsont(&responses, mr_json_str(mr_s("code")));
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("response_types"),
                               JsonT::JArray(responses)));
-    fields.push(mr_json_field(mr_s("token_endpoint_auth_method"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("token_endpoint_auth_method"),
         mr_json_str(if has_secret { mr_s("client_secret_post") }
                     else { mr_s("none") })));
     if has_scope {
-        fields.push(mr_json_field(mr_s("scope"), mr_json_str(scope)));
+        mr_push_jsontfield(&fields, mr_json_field(mr_s("scope"), mr_json_str(scope)));
     };
     return mr_json_obj(fields);
 }
@@ -4792,7 +5073,7 @@ fn mr_decode_client_information(value: &JsonT) -> MrClientInfoOpt {
         },
         _ => {}
     };
-    client.raw = mr_json_clone(value);
+    client.raw = mr_pack_json(value);
     return MrClientInfoOpt { has: true, client: client };
 }
 fn mr_covers_redirects(client: &MrClientInformation,
@@ -4809,9 +5090,9 @@ fn mr_covers_redirects(client: &MrClientInformation,
 }
 fn mr_loopback_redirects(port: i64, path: Str) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(mr_cat3(mr_s("http://127.0.0.1:"),
+    mr_push_str(&out, mr_cat3(mr_s("http://127.0.0.1:"),
                      mr_i64_str(port), path));
-    out.push(mr_cat3(mr_s("http://localhost:"),
+    mr_push_str(&out, mr_cat3(mr_s("http://localhost:"),
                      mr_i64_str(port), path));
     return out;
 }
@@ -4823,18 +5104,18 @@ fn mr_authorization_url(endpoint: Str, client_id: Str,
                         scope: Str, state: Str, verifier: Str,
                         has_resource: bool, resource: Str) -> Str {
     let params: Vec<MrPair> = Vec::new();
-    params.push(mr_pair(mr_s("response_type"), mr_s("code")));
-    params.push(mr_pair(mr_s("client_id"), client_id));
-    params.push(mr_pair(mr_s("redirect_uri"), redirect_uri));
-    params.push(mr_pair(mr_s("state"), state));
-    params.push(mr_pair(mr_s("code_challenge"),
+    mr_push_mrpair(&params, mr_pair(mr_s("response_type"), mr_s("code")));
+    mr_push_mrpair(&params, mr_pair(mr_s("client_id"), client_id));
+    mr_push_mrpair(&params, mr_pair(mr_s("redirect_uri"), redirect_uri));
+    mr_push_mrpair(&params, mr_pair(mr_s("state"), state));
+    mr_push_mrpair(&params, mr_pair(mr_s("code_challenge"),
                         mr_code_challenge(verifier)));
-    params.push(mr_pair(mr_s("code_challenge_method"), mr_s("S256")));
+    mr_push_mrpair(&params, mr_pair(mr_s("code_challenge_method"), mr_s("S256")));
     if has_scope {
-        params.push(mr_pair(mr_s("scope"), scope));
+        mr_push_mrpair(&params, mr_pair(mr_s("scope"), scope));
     };
     if has_resource {
-        params.push(mr_pair(mr_s("resource"), resource));
+        mr_push_mrpair(&params, mr_pair(mr_s("resource"), resource));
     };
     let separator: Str = mr_s("?");
     if mr_contains_byte(endpoint, 63) { separator = mr_s("&"); };
@@ -4882,7 +5163,7 @@ fn mr_parse_callback(state: Str, has_host: bool, host: Str,
     let params: Vec<MrPair> = Vec::new();
     let i: i64 = 0;
     while i < len(raw_params) {
-        params.push(mr_pair(raw_params[i].key,
+        mr_push_mrpair(&params, mr_pair(raw_params[i].key,
                             mr_percent_decode(raw_params[i].value)));
         i = i + 1;
     }
@@ -5067,24 +5348,24 @@ fn mr_token_client_auth(supported: &Vec<Str>, has_registered: bool,
     if method == 0 {
         let secret_text: Str = mr_s("");
         if has_secret { secret_text = secret; };
-        headers.push(mr_pair(mr_s("Authorization"),
+        mr_push_mrpair(&headers, mr_pair(mr_s("Authorization"),
             mr_cat(mr_s("Basic "),
                 mr_base64_encode(mr_cat3(mr_url_encode(client_id),
                     mr_s(":"), mr_url_encode(secret_text))))));
     } else if method == 1 {
-        fields.push(mr_pair(mr_s("client_id"), client_id));
+        mr_push_mrpair(&fields, mr_pair(mr_s("client_id"), client_id));
         let secret_text: Str = mr_s("");
         if has_secret { secret_text = secret; };
-        fields.push(mr_pair(mr_s("client_secret"), secret_text));
+        mr_push_mrpair(&fields, mr_pair(mr_s("client_secret"), secret_text));
     } else {
-        fields.push(mr_pair(mr_s("client_id"), client_id));
+        mr_push_mrpair(&fields, mr_pair(mr_s("client_id"), client_id));
     };
     return MrTokenClientAuth { headers: headers, fields: fields };
 }
 fn mr_registered_token_auth_method(client: &MrClientInformation)
     -> Option<Str> {
-    if !mr_json_is_object(&client.raw) { return None; };
-    let fields: Vec<JsonTField> = mr_json_fields(&client.raw);
+    if !mr_packed_is_object(client.raw) { return None; };
+    let fields: Vec<JsonTField> = mr_packed_fields(client.raw);
     return mr_string_field(&fields, mr_s("token_endpoint_auth_method"));
 }
 struct MrTokenRequest {
@@ -5120,25 +5401,25 @@ fn mr_token_request_body(grant: Str, client: &MrClientInformation,
         &supported, false, mr_s(""), client.client_id,
         client.has_client_secret, client.client_secret);
     let fields: Vec<MrPair> = Vec::new();
-    fields.push(mr_pair(mr_s("grant_type"), grant));
+    mr_push_mrpair(&fields, mr_pair(mr_s("grant_type"), grant));
     let i: i64 = 0;
     while i < len(auth.fields) {
-        fields.push(auth.fields[i]);
+        mr_push_mrpair(&fields, auth.fields[i]);
         i = i + 1;
     }
-    if has_code { fields.push(mr_pair(mr_s("code"), code)); };
+    if has_code { mr_push_mrpair(&fields, mr_pair(mr_s("code"), code)); };
     if has_redirect_uri {
-        fields.push(mr_pair(mr_s("redirect_uri"), redirect_uri));
+        mr_push_mrpair(&fields, mr_pair(mr_s("redirect_uri"), redirect_uri));
     };
     if has_verifier {
-        fields.push(mr_pair(mr_s("code_verifier"), verifier));
+        mr_push_mrpair(&fields, mr_pair(mr_s("code_verifier"), verifier));
     };
     if has_refresh_token {
-        fields.push(mr_pair(mr_s("refresh_token"), refresh_token));
+        mr_push_mrpair(&fields, mr_pair(mr_s("refresh_token"), refresh_token));
     };
-    if has_scope { fields.push(mr_pair(mr_s("scope"), scope)); };
+    if has_scope { mr_push_mrpair(&fields, mr_pair(mr_s("scope"), scope)); };
     if has_resource {
-        fields.push(mr_pair(mr_s("resource"), resource));
+        mr_push_mrpair(&fields, mr_pair(mr_s("resource"), resource));
     };
     return mr_form_encode(&fields);
 }
@@ -5207,34 +5488,34 @@ fn mr_credential_of_tokens(method_id: Str, server_url: Str,
         scope = requested_scope;
     };
     let metadata: Vec<JsonTField> = Vec::new();
-    metadata.push(mr_json_field(mr_s("serverUrl"),
+    mr_push_jsontfield(&metadata, mr_json_field(mr_s("serverUrl"),
                                 mr_json_str(server_url)));
     if tokens.has_token_type {
-        metadata.push(mr_json_field(mr_s("tokenType"),
+        mr_push_jsontfield(&metadata, mr_json_field(mr_s("tokenType"),
                                     mr_json_str(tokens.token_type)));
     };
     if has_scope {
-        metadata.push(mr_json_field(mr_s("scope"),
+        mr_push_jsontfield(&metadata, mr_json_field(mr_s("scope"),
                                     mr_json_str(scope)));
     };
     if tokens.has_issuer {
-        metadata.push(mr_json_field(mr_s("issuer"),
+        mr_push_jsontfield(&metadata, mr_json_field(mr_s("issuer"),
                                     mr_json_str(tokens.issuer)));
     };
     if has_discovery {
         let inner: Vec<JsonTField> = Vec::new();
-        inner.push(mr_json_field(mr_s("authorizationServer"),
+        mr_push_jsontfield(&inner, mr_json_field(mr_s("authorizationServer"),
             mr_json_str(discovery.authorization_server)));
         let resource: Str = server_url;
         if discovery.has_resource { resource = discovery.resource; };
-        inner.push(mr_json_field(mr_s("resource"),
+        mr_push_jsontfield(&inner, mr_json_field(mr_s("resource"),
                                  mr_json_str(resource)));
-        metadata.push(mr_json_field(mr_s("discovery"),
+        mr_push_jsontfield(&metadata, mr_json_field(mr_s("discovery"),
                                     mr_json_obj(inner)));
     };
     if has_client {
-        metadata.push(mr_json_field(mr_s("client"),
-                                    mr_json_clone(&client.raw)));
+        mr_push_jsontfield(&metadata, mr_json_field(mr_s("client"),
+                                    mr_unpack_json(client.raw)));
     };
     let refresh: Str = mr_s("");
     if tokens.has_refresh_token { refresh = tokens.refresh_token; };
@@ -5347,6 +5628,14 @@ fn mr_authorize_instructions(name: Str) -> Str {
     return mr_cat3(mr_s("Authorize "), name,
         mr_s(" in your browser. This window will close automatically."));
 }
+fn mr_authorize_err(error: Str) -> MrAuthorizeResultWrap {
+    return MrAuthorizeResultWrap {
+        ok: false,
+        result: MrAuthorizeResult {
+            url: mr_s(""), instructions: mr_s(""),
+            credential: cr_blank_value() },
+        error: error };
+}
 fn mr_run_authorize(host: &MrHost, name: Str, server_url: Str,
                     method_id: Str, has_scope: bool, scope: Str,
                     redirect_uri: Str, state: Str, verifier: Str,
@@ -5355,23 +5644,13 @@ fn mr_run_authorize(host: &MrHost, name: Str, server_url: Str,
     -> MrAuthorizeResultWrap {
     mr_log(host, mr_s("authorize_discover"));
     if !steps.discover_ok {
-        return MrAuthorizeResultWrap {
-            ok: false,
-            result: MrAuthorizeResult {
-                url: mr_s(""), instructions: mr_s(""),
-                credential: cr_blank_value() },
-            error: steps.discover_error };
+        return mr_authorize_err(steps.discover_error);
     };
     let discovery: MrDiscovery = steps.discovery;
     mr_log(host, mr_cat3(mr_s("authorize_register discovery=["),
         mr_esc(discovery.authorization_server), mr_s("]")));
     if !steps.register_ok {
-        return MrAuthorizeResultWrap {
-            ok: false,
-            result: MrAuthorizeResult {
-                url: mr_s(""), instructions: mr_s(""),
-                credential: cr_blank_value() },
-            error: steps.register_error };
+        return mr_authorize_err(steps.register_error);
     };
     let client: MrClientInformation = steps.client;
     let endpoint: Str = mr_cat(discovery.authorization_server,
@@ -5388,31 +5667,16 @@ fn mr_run_authorize(host: &MrHost, name: Str, server_url: Str,
     let prepared: MrStrResult =
         mr_prepare_authorization_url(server_url, url);
     if !prepared.ok {
-        return MrAuthorizeResultWrap {
-            ok: false,
-            result: MrAuthorizeResult {
-                url: mr_s(""), instructions: mr_s(""),
-                credential: cr_blank_value() },
-            error: prepared.error };
+        return mr_authorize_err(prepared.error);
     };
     let final_url: Str = prepared.value;
     mr_log(host, mr_cat3(mr_s("authorize_open_url ["),
                          mr_esc(final_url), mr_s("]")));
     if !steps.open_ok {
-        return MrAuthorizeResultWrap {
-            ok: false,
-            result: MrAuthorizeResult {
-                url: mr_s(""), instructions: mr_s(""),
-                credential: cr_blank_value() },
-            error: steps.open_error };
+        return mr_authorize_err(steps.open_error);
     };
     let done: bool = false;
-    let result: MrAuthorizeResultWrap = MrAuthorizeResultWrap {
-        ok: false,
-        result: MrAuthorizeResult {
-            url: mr_s(""), instructions: mr_s(""),
-            credential: cr_blank_value() },
-        error: mr_s("") };
+    let result: MrAuthorizeResultWrap = mr_authorize_err(mr_s(""));
     while !done {
         mr_log(host, mr_s("authorize_wait_callback"));
         let step: MrCallbackStep = MrCallbackStep {
@@ -5502,7 +5766,7 @@ fn mr_auth_choices(servers: &Vec<MrAuthServerRow>)
                 Some(h) => { choice.has_hint = true; choice.hint = h; },
                 None => {}
             };
-            choices.push(choice);
+            mr_push_mrauthchoice(&choices, choice);
         };
         i = i + 1;
     }
@@ -5526,12 +5790,12 @@ fn mr_auth_choices(servers: &Vec<MrAuthServerRow>)
         let next: Vec<MrAuthChoice> = Vec::new();
         j = 0;
         while j < insert_at {
-            next.push(sorted[j]);
+            mr_push_mrauthchoice(&next, sorted[j]);
             j = j + 1;
         }
-        next.push(choices[i]);
+        mr_push_mrauthchoice(&next, choices[i]);
         while j < len(sorted) {
-            next.push(sorted[j]);
+            mr_push_mrauthchoice(&next, sorted[j]);
             j = j + 1;
         }
         sorted = next;
@@ -5572,7 +5836,7 @@ fn mr_log_http_call(host: &MrHost, kind: Str, method_name: Str,
     let header_parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(headers) {
-        header_parts.push(mr_cat3(headers[i].key, mr_s(": "),
+        mr_push_str(&header_parts, mr_cat3(headers[i].key, mr_s(": "),
                                   headers[i].value));
         i = i + 1;
     }
@@ -5589,13 +5853,13 @@ fn mr_http_request(host: &MrHost, curl_path: Str, method_name: Str,
                    url: Str, headers: &Vec<MrPair>, body: Str,
                    timeout_ms: i64) -> MrHttpResult {
     let argv: Vec<Str> = Vec::new();
-    argv.push(curl_path);
-    argv.push(mr_s("-sS")); argv.push(mr_s("-N"));
-    argv.push(mr_s("--no-buffer")); argv.push(mr_s("-i"));
-    argv.push(mr_s("-X")); argv.push(method_name);
-    argv.push(mr_s("-K")); argv.push(mr_s("CONFIG"));
-    argv.push(mr_s("--data-binary")); argv.push(mr_s("@-"));
-    argv.push(url);
+    mr_push_str(&argv, curl_path);
+    mr_push_str(&argv, mr_s("-sS")); mr_push_str(&argv, mr_s("-N"));
+    mr_push_str(&argv, mr_s("--no-buffer")); mr_push_str(&argv, mr_s("-i"));
+    mr_push_str(&argv, mr_s("-X")); mr_push_str(&argv, method_name);
+    mr_push_str(&argv, mr_s("-K")); mr_push_str(&argv, mr_s("CONFIG"));
+    mr_push_str(&argv, mr_s("--data-binary")); mr_push_str(&argv, mr_s("@-"));
+    mr_push_str(&argv, url);
     mr_log_http_call(host, mr_s("http_request"), method_name, url,
                      headers, body, &argv);
     let step: MrHttpStep = mr_http_step_error(
@@ -5693,7 +5957,7 @@ fn mr_http_split(raw: Str) -> MrHttpSplit {
                 let lines: Vec<Str> = Vec::new();
                 let j: i64 = 0;
                 while j < len(raw_lines) {
-                    lines.push(mr_trim(raw_lines[j]));
+                    mr_push_str(&lines, mr_trim(raw_lines[j]));
                     j = j + 1;
                 }
                 if len(lines) == 0 {
@@ -5716,7 +5980,7 @@ fn mr_http_split(raw: Str) -> MrHttpSplit {
                             let colon: i64 =
                                 mr_index_opt(lines[j], 58);
                             if colon >= 0 {
-                                headers.push(mr_pair(
+                                mr_push_mrpair(&headers, mr_pair(
                                     mr_lower(mr_trim(
                                         mr_sub(lines[j], 0, colon))),
                                     mr_trim(mr_slice(
@@ -5781,28 +6045,28 @@ fn mr_provider_on_unauthorized(host: &MrHost, client: &MrClient,
 fn mr_request_headers(host: &MrHost,
                       client: &MrClient) -> Vec<MrPair> {
     let headers: Vec<MrPair> = Vec::new();
-    headers.push(mr_pair(mr_s("accept"),
+    mr_push_mrpair(&headers, mr_pair(mr_s("accept"),
                          mr_s("application/json, text/event-stream")));
-    headers.push(mr_pair(mr_s("content-type"),
+    mr_push_mrpair(&headers, mr_pair(mr_s("content-type"),
                          mr_s("application/json")));
     if client.has_session_id && !client.modern {
-        headers.push(mr_pair(mr_s("mcp-session-id"),
+        mr_push_mrpair(&headers, mr_pair(mr_s("mcp-session-id"),
                              client.session_id));
     };
     if client.has_protocol_version {
-        headers.push(mr_pair(mr_s("mcp-protocol-version"),
+        mr_push_mrpair(&headers, mr_pair(mr_s("mcp-protocol-version"),
                              client.protocol_version));
     };
     if client.config.has_headers {
         let i: i64 = 0;
         while i < len(client.config.headers) {
-            headers.push(client.config.headers[i]);
+            mr_push_mrpair(&headers, client.config.headers[i]);
             i = i + 1;
         }
     };
     let token: MrOptStr = mr_provider_token(host, client);
     if token.has {
-        headers.push(mr_pair(mr_s("authorization"),
+        mr_push_mrpair(&headers, mr_pair(mr_s("authorization"),
                              mr_cat(mr_s("Bearer "), token.value)));
     };
     return headers;
@@ -5884,7 +6148,7 @@ fn mr_classify_failure(host: &MrHost, client: &MrClient,
     return error;
 }
 struct MrMessagesResult {
-    ok: bool, messages: Vec<JsonT>, error: Str,
+    ok: bool, messages: Str, error: Str,
 }
 fn mr_messages_of_response(response: &MrHttpResponse)
     -> MrMessagesResult {
@@ -5902,33 +6166,33 @@ fn mr_messages_of_response(response: &MrHttpResponse)
         let tail: Vec<Str> = mr_sse_finish(&parser);
         let i: i64 = 0;
         while i < len(tail) {
-            payloads.push(tail[i]);
+            mr_push_str(&payloads, tail[i]);
             i = i + 1;
         }
         if parser.has_error {
             return MrMessagesResult {
-                ok: false, messages: messages, error: parser.error };
+                ok: false, messages: mr_pack_json_list(&messages), error: parser.error };
         };
         i = 0;
         while i < len(payloads) {
             let parsed: Option<JsonT> = mr_json_parse(payloads[i]);
             match parsed {
-                Some(value) => { messages.push(value); },
+                Some(value) => { mr_push_jsont(&messages, value); },
                 None => {}
             };
             i = i + 1;
         }
         return MrMessagesResult {
-            ok: true, messages: messages, error: mr_s("") };
+            ok: true, messages: mr_pack_json_list(&messages), error: mr_s("") };
     };
     let parsed: Option<JsonT> =
         mr_json_parse(mr_trim(response.body));
     match parsed {
-        Some(value) => { messages.push(value); },
+        Some(value) => { mr_push_jsont(&messages, value); },
         None => {}
     };
     return MrMessagesResult {
-        ok: true, messages: messages, error: mr_s("") };
+        ok: true, messages: mr_pack_json_list(&messages), error: mr_s("") };
 }
 fn mr_post(host: &MrHost, client: &MrClient, timeout_ms: i64,
            body: Str) -> MrHttpResult {
@@ -5992,11 +6256,11 @@ fn mr_capture_session(client: &MrClient,
 fn mr_notify(host: &MrHost, client: &MrClient, timeout_ms: i64,
              method_name: Str, params: JsonT) -> MrUnitErrorResult {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mr_json_field(mr_s("jsonrpc"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("jsonrpc"),
                               mr_json_str(mr_s("2.0"))));
-    fields.push(mr_json_field(mr_s("method"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("method"),
                               mr_json_str(method_name)));
-    fields.push(mr_json_field(mr_s("params"), params));
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("params"), params));
     let body: Str = mr_json_to_string(mr_json_obj(fields));
     let result: MrHttpResult = mr_post(host, client, timeout_ms, body);
     if result.ok {
@@ -6018,34 +6282,34 @@ fn mr_with_envelope(client: &MrClient, params: &JsonT) -> JsonT {
         _ => {}
     };
     let envelope: Vec<JsonTField> = Vec::new();
-    envelope.push(mr_json_field(
+    mr_push_jsontfield(&envelope, mr_json_field(
         mr_s("io.modelcontextprotocol/protocolVersion"),
         mr_json_str(mr_s("2026-07-28"))));
     let client_info: Vec<JsonTField> = Vec::new();
-    client_info.push(mr_json_field(mr_s("name"),
+    mr_push_jsontfield(&client_info, mr_json_field(mr_s("name"),
                                    mr_json_str(mr_s("opencode"))));
-    client_info.push(mr_json_field(mr_s("version"),
+    mr_push_jsontfield(&client_info, mr_json_field(mr_s("version"),
                                    mr_json_str(client.version)));
-    envelope.push(mr_json_field(
+    mr_push_jsontfield(&envelope, mr_json_field(
         mr_s("io.modelcontextprotocol/clientInfo"),
         mr_json_obj(client_info)));
-    envelope.push(mr_json_field(
+    mr_push_jsontfield(&envelope, mr_json_field(
         mr_s("io.modelcontextprotocol/clientCapabilities"),
-        mr_json_clone(&client.client_capabilities)));
+        mr_unpack_json(client.client_capabilities)));
     let i: i64 = 0;
     while i < len(existing) {
-        envelope.push(existing[i]);
+        mr_push_jsontfield(&envelope, existing[i]);
         i = i + 1;
     }
     let out: Vec<JsonTField> = Vec::new();
     i = 0;
     while i < len(fields) {
         if !mr_is(fields[i].key, "_meta") {
-            out.push(fields[i]);
+            mr_push_jsontfield(&out, fields[i]);
         };
         i = i + 1;
     }
-    out.push(mr_json_field(mr_s("_meta"), mr_json_obj(envelope)));
+    mr_push_jsontfield(&out, mr_json_field(mr_s("_meta"), mr_json_obj(envelope)));
     return mr_json_obj(out);
 }
 fn mr_changed_callback(client: &MrClient, kind: Str) -> bool {
@@ -6075,24 +6339,24 @@ fn mr_answer_post_json(host: &MrHost, client: &MrClient,
 fn mr_answer_reply(host: &MrHost, client: &MrClient,
                    timeout_ms: i64, id: JsonT, result: JsonT) {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mr_json_field(mr_s("jsonrpc"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("jsonrpc"),
                               mr_json_str(mr_s("2.0"))));
-    fields.push(mr_json_field(mr_s("id"), id));
-    fields.push(mr_json_field(mr_s("result"), result));
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("id"), id));
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("result"), result));
     mr_answer_post_json(host, client, timeout_ms, mr_json_obj(fields));
 }
 fn mr_answer_reply_error(host: &MrHost, client: &MrClient,
                          timeout_ms: i64, id: JsonT, message: Str) {
     let error_fields: Vec<JsonTField> = Vec::new();
-    error_fields.push(mr_json_field(mr_s("code"),
+    mr_push_jsontfield(&error_fields, mr_json_field(mr_s("code"),
                                     JsonT::JNumber(mr_s("-32601"))));
-    error_fields.push(mr_json_field(mr_s("message"),
+    mr_push_jsontfield(&error_fields, mr_json_field(mr_s("message"),
                                     mr_json_str(message)));
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mr_json_field(mr_s("jsonrpc"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("jsonrpc"),
                               mr_json_str(mr_s("2.0"))));
-    fields.push(mr_json_field(mr_s("id"), id));
-    fields.push(mr_json_field(mr_s("error"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("id"), id));
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("error"),
                               mr_json_obj(error_fields)));
     mr_answer_post_json(host, client, timeout_ms, mr_json_obj(fields));
 }
@@ -6132,14 +6396,14 @@ fn mr_answer_server_request(host: &MrHost, client: &MrClient,
         if mr_is(method_name, "roots/list") {
             if client.roots {
                 let root_fields: Vec<JsonTField> = Vec::new();
-                root_fields.push(mr_json_field(
+                mr_push_jsontfield(&root_fields, mr_json_field(
                     mr_s("uri"),
                     mr_json_str(mr_mcp_file_uri(host,
                                                 client.directory))));
                 let roots: Vec<JsonT> = Vec::new();
-                roots.push(mr_json_obj(root_fields));
+                mr_push_jsont(&roots, mr_json_obj(root_fields));
                 let result_fields: Vec<JsonTField> = Vec::new();
-                result_fields.push(mr_json_field(
+                mr_push_jsontfield(&result_fields, mr_json_field(
                     mr_s("roots"), JsonT::JArray(roots)));
                 mr_answer_reply(host, client, timeout_ms, id_value,
                                 mr_json_obj(result_fields));
@@ -6228,7 +6492,8 @@ fn mr_answer_server_request(host: &MrHost, client: &MrClient,
                             client.event_streams[index].silence_ms =
                                 decoded.heartbeat * 3;
                         };
-                        client.event_streams[index].queue.push(
+                        mr_push_mreventmessage(
+                            &client.event_streams[index].queue,
                             decoded.message);
                         client.event_streams[index].last_heard_ms =
                             host.clock_ms;
@@ -6284,20 +6549,20 @@ fn mr_spawn_stream(host: &MrHost, client: &MrClient,
     let headers: Vec<MrPair> = mr_request_headers(host, client);
     let i: i64 = 0;
     while i < len(extra_headers) {
-        headers.push(extra_headers[i]);
+        mr_push_mrpair(&headers, extra_headers[i]);
         i = i + 1;
     }
     let argv: Vec<Str> = Vec::new();
-    argv.push(mr_s("curl"));
-    argv.push(mr_s("-sS")); argv.push(mr_s("-N"));
-    argv.push(mr_s("--no-buffer")); argv.push(mr_s("-i"));
-    argv.push(mr_s("-X")); argv.push(method_name);
-    argv.push(mr_s("-K")); argv.push(mr_s("CONFIG"));
+    mr_push_str(&argv, mr_s("curl"));
+    mr_push_str(&argv, mr_s("-sS")); mr_push_str(&argv, mr_s("-N"));
+    mr_push_str(&argv, mr_s("--no-buffer")); mr_push_str(&argv, mr_s("-i"));
+    mr_push_str(&argv, mr_s("-X")); mr_push_str(&argv, method_name);
+    mr_push_str(&argv, mr_s("-K")); mr_push_str(&argv, mr_s("CONFIG"));
     if mr_is(method_name, "POST") {
-        argv.push(mr_s("--data-binary"));
-        argv.push(mr_s("@-"));
+        mr_push_str(&argv, mr_s("--data-binary"));
+        mr_push_str(&argv, mr_s("@-"));
     };
-    argv.push(mr_client_url(client));
+    mr_push_str(&argv, mr_client_url(client));
     mr_log_http_call(host, mr_s("http_spawn"), method_name,
                      mr_client_url(client), &headers, body, &argv);
     let step: MrSpawnStep = mr_spawn_step_error(
@@ -6372,7 +6637,7 @@ fn mr_header_block(buffer: Str) -> MrHeaderBlock {
     let lines: Vec<Str> = Vec::new();
     let j: i64 = 0;
     while j < len(raw_lines) {
-        lines.push(mr_trim(raw_lines[j]));
+        mr_push_str(&lines, mr_trim(raw_lines[j]));
         j = j + 1;
     }
     if len(lines) == 0 { return none_result; };
@@ -6385,7 +6650,7 @@ fn mr_header_block(buffer: Str) -> MrHeaderBlock {
     while j < len(lines) {
         let colon: i64 = mr_index_opt(lines[j], 58);
         if colon >= 0 {
-            headers.push(mr_pair(
+            mr_push_mrpair(&headers, mr_pair(
                 mr_lower(mr_trim(mr_sub(lines[j], 0, colon))),
                 mr_trim(mr_slice(lines[j], colon + 1,
                                  mr_len(lines[j])))));
@@ -6479,7 +6744,7 @@ fn mr_reader_event(host: &MrHost, reader: &MrReader,
                 let line: Str = mr_trim(lines[j]);
                 if mr_len(line) >= 5
                     && mr_is(mr_sub(line, 0, 5), "data:") {
-                    data_parts.push(mr_trim(
+                    mr_push_str(&data_parts, mr_trim(
                         mr_slice(line, 5, mr_len(line))));
                 };
                 j = j + 1;
@@ -6513,10 +6778,10 @@ fn mr_reader_event(host: &MrHost, reader: &MrReader,
                         let line: Str = mr_trim(lines[j]);
                         if mr_len(line) >= 5
                             && mr_is(mr_sub(line, 0, 5), "data:") {
-                            data_parts.push(mr_trim(
+                            mr_push_str(&data_parts, mr_trim(
                                 mr_slice(line, 5, mr_len(line))));
                         } else {
-                            data_parts.push(line);
+                            mr_push_str(&data_parts, line);
                         };
                         j = j + 1;
                     }
@@ -6594,13 +6859,13 @@ fn mr_request_internal(host: &MrHost, client: &MrClient,
         effective_params = mr_with_envelope(client, params);
     };
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mr_json_field(mr_s("jsonrpc"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("jsonrpc"),
                               mr_json_str(mr_s("2.0"))));
-    fields.push(mr_json_field(mr_s("id"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("id"),
                               JsonT::JNumber(mr_i64_str(id))));
-    fields.push(mr_json_field(mr_s("method"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("method"),
                               mr_json_str(method_name)));
-    fields.push(mr_json_field(mr_s("params"), effective_params));
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("params"), effective_params));
     let body: Str = mr_json_to_string(mr_json_obj(fields));
     let deadline_ms: i64 = host.clock_ms + timeout_ms;
     let refreshed: bool = false;
@@ -6664,7 +6929,7 @@ fn mr_request_internal(host: &MrHost, client: &MrClient,
                         let event: MrReaderEvent = mr_reader_event(
                             host, &reader, deadline_ms, allow_block);
                         if event.kind == 0 {
-                            collected.push(event.data);
+                            mr_push_str(&collected, event.data);
                         } else {
                             collecting = false;
                         };
@@ -6816,12 +7081,12 @@ fn mr_request_input(host: &MrHost, client: &MrClient,
         if !outcome.ok {
             result = outcome;
             done = true;
-        } else if !mr_json_is_object(&outcome.value) {
+        } else if !mr_packed_is_object(outcome.value) {
             result = outcome;
             done = true;
         } else {
             let fields: Vec<JsonTField> =
-                mr_json_fields(&outcome.value);
+                mr_packed_fields(outcome.value);
             let result_type: Option<Str> =
                 mr_string_field(&fields, mr_s("resultType"));
             let is_input_required: bool = false;
@@ -6900,7 +7165,7 @@ fn mr_request_input(host: &MrHost, client: &MrClient,
                                     mr_mcp_handle_elicitation(
                                         host, source, client.name,
                                         &request_params);
-                                responses.push(
+                                mr_push_jsontfield(&responses, 
                                     mr_json_field(key, answer));
                             } else {
                                 failed = true;
@@ -6911,18 +7176,18 @@ fn mr_request_input(host: &MrHost, client: &MrClient,
                             if client.roots {
                                 let root_fields: Vec<JsonTField> =
                                     Vec::new();
-                                root_fields.push(mr_json_field(
+                                mr_push_jsontfield(&root_fields, mr_json_field(
                                     mr_s("uri"),
                                     mr_json_str(mr_mcp_file_uri(
                                         host, client.directory))));
                                 let roots: Vec<JsonT> = Vec::new();
-                                roots.push(mr_json_obj(root_fields));
+                                mr_push_jsont(&roots, mr_json_obj(root_fields));
                                 let answer_fields: Vec<JsonTField> =
                                     Vec::new();
-                                answer_fields.push(mr_json_field(
+                                mr_push_jsontfield(&answer_fields, mr_json_field(
                                     mr_s("roots"),
                                     JsonT::JArray(roots)));
-                                responses.push(mr_json_field(
+                                mr_push_jsontfield(&responses, mr_json_field(
                                     key, mr_json_obj(answer_fields)));
                             } else {
                                 failed = true;
@@ -6951,11 +7216,11 @@ fn mr_request_input(host: &MrHost, client: &MrClient,
                     while j < len(base) {
                         if !mr_is(base[j].key, "inputResponses")
                             && !mr_is(base[j].key, "requestState") {
-                            retry_fields.push(base[j]);
+                            mr_push_jsontfield(&retry_fields, base[j]);
                         };
                         j = j + 1;
                     }
-                    retry_fields.push(mr_json_field(
+                    mr_push_jsontfield(&retry_fields, mr_json_field(
                         mr_s("inputResponses"),
                         mr_json_obj(responses)));
                     let state: Option<JsonT> =
@@ -6963,7 +7228,7 @@ fn mr_request_input(host: &MrHost, client: &MrClient,
                                             &fields);
                     match state {
                         Some(v) => {
-                            retry_fields.push(mr_json_field(
+                            mr_push_jsontfield(&retry_fields, mr_json_field(
                                 mr_s("requestState"), v));
                         },
                         None => {}
@@ -6983,7 +7248,7 @@ fn mr_remove_pid(client: &MrClient, pid: i64) {
     let i: i64 = 0;
     while i < len(client.stream_pids) {
         if client.stream_pids[i] != pid {
-            kept.push(client.stream_pids[i]);
+            mr_push_i64(&kept, client.stream_pids[i]);
         };
         i = i + 1;
     }
@@ -6996,23 +7261,23 @@ fn mr_listen_spawn(host: &MrHost, client: &MrClient,
     let notifications: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(client.listen_kinds) {
-        notifications.push(mr_json_field(
+        mr_push_jsontfield(&notifications, mr_json_field(
             mr_cat(client.listen_kinds[i], mr_s("ListChanged")),
             JsonT::JBool(true)));
         i = i + 1;
     }
     let params_fields: Vec<JsonTField> = Vec::new();
-    params_fields.push(mr_json_field(
+    mr_push_jsontfield(&params_fields, mr_json_field(
         mr_s("notifications"), mr_json_obj(notifications)));
     let params: JsonT = mr_json_obj(params_fields);
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mr_json_field(mr_s("jsonrpc"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("jsonrpc"),
                               mr_json_str(mr_s("2.0"))));
-    fields.push(mr_json_field(mr_s("id"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("id"),
                               JsonT::JNumber(mr_i64_str(id))));
-    fields.push(mr_json_field(mr_s("method"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("method"),
         mr_json_str(mr_s("subscriptions/listen"))));
-    fields.push(mr_json_field(mr_s("params"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("params"),
                               mr_with_envelope(client, &params)));
     let body: Str = mr_json_to_string(mr_json_obj(fields));
     let empty_headers: Vec<MrPair> = Vec::new();
@@ -7021,7 +7286,7 @@ fn mr_listen_spawn(host: &MrHost, client: &MrClient,
     client.listen_job.generation = generation;
     client.listen_job.request_id = id;
     if spawned.ok {
-        client.stream_pids.push(spawned.reader.pid);
+        mr_push_i64(&client.stream_pids, spawned.reader.pid);
         client.listen_job.phase = 1;
         client.listen_job.reader = spawned.reader;
     } else {
@@ -7158,13 +7423,13 @@ fn mr_listen_tick(host: &MrHost, client: &MrClient) {
 fn mr_start_listen(host: &MrHost, client: &MrClient) {
     let kinds: Vec<Str> = Vec::new();
     let candidates: Vec<Str> = Vec::new();
-    candidates.push(mr_s("tools"));
-    candidates.push(mr_s("prompts"));
-    candidates.push(mr_s("resources"));
+    mr_push_str(&candidates, mr_s("tools"));
+    mr_push_str(&candidates, mr_s("prompts"));
+    mr_push_str(&candidates, mr_s("resources"));
     if client.has_capabilities
-        && mr_json_is_object(&client.capabilities) {
+        && mr_packed_is_object(client.capabilities) {
         let capabilities: Vec<JsonTField> =
-            mr_json_fields(&client.capabilities);
+            mr_packed_fields(client.capabilities);
         let i: i64 = 0;
         while i < len(candidates) {
             let found: Option<JsonT> =
@@ -7176,7 +7441,7 @@ fn mr_start_listen(host: &MrHost, client: &MrClient) {
                                             &kind_fields);
                     match mr_opt_json_bool_true(list_changed) {
                         Some(_) => {
-                            kinds.push(candidates[i]);
+                            mr_push_str(&kinds, candidates[i]);
                         },
                         _ => {}
                     };
@@ -7187,8 +7452,9 @@ fn mr_start_listen(host: &MrHost, client: &MrClient) {
         }
     };
     if client.declare_events && client.modern {
-        let settings: Option<JsonT> = mr_mcp_extension_settings(
-            client.has_capabilities, &client.capabilities,
+        let settings: Option<JsonT> =
+            mr_mcp_extension_settings_packed(
+            client.has_capabilities, client.capabilities,
             mr_s("io.modelcontextprotocol/events"));
         match mr_opt_json_object(settings) {
             Some(settings_fields) => {
@@ -7197,7 +7463,7 @@ fn mr_start_listen(host: &MrHost, client: &MrClient) {
                                         &settings_fields);
                 match mr_opt_json_bool_true(list_changed) {
                     Some(_) => {
-                        kinds.push(mr_s("events"));
+                        mr_push_str(&kinds, mr_s("events"));
                     },
                     _ => {}
                 };
@@ -7216,7 +7482,7 @@ fn mr_get_stream_spawn(host: &MrHost, client: &MrClient) {
     let spawned: MrSpawnResult = mr_spawn_stream(
         host, client, &empty_headers, mr_s("GET"), mr_s(""));
     if spawned.ok {
-        client.stream_pids.push(spawned.reader.pid);
+        mr_push_i64(&client.stream_pids, spawned.reader.pid);
         client.get_job.phase = 1;
         client.get_job.reader = spawned.reader;
     } else {
@@ -7310,17 +7576,17 @@ fn mr_start_get_stream(host: &MrHost, client: &MrClient) {
 fn mr_initialize(host: &MrHost, timeout_ms: i64,
                  client: &MrClient) -> MrUnitErrorResult {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mr_json_field(mr_s("protocolVersion"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("protocolVersion"),
                               mr_json_str(mr_s("2025-11-25"))));
-    fields.push(mr_json_field(
+    mr_push_jsontfield(&fields, mr_json_field(
         mr_s("capabilities"),
-        mr_json_clone(&client.client_capabilities)));
+        mr_unpack_json(client.client_capabilities)));
     let client_info: Vec<JsonTField> = Vec::new();
-    client_info.push(mr_json_field(mr_s("name"),
+    mr_push_jsontfield(&client_info, mr_json_field(mr_s("name"),
                                    mr_json_str(mr_s("opencode"))));
-    client_info.push(mr_json_field(mr_s("version"),
+    mr_push_jsontfield(&client_info, mr_json_field(mr_s("version"),
                                    mr_json_str(client.version)));
-    fields.push(mr_json_field(mr_s("clientInfo"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("clientInfo"),
                               mr_json_obj(client_info)));
     let params: JsonT = mr_json_obj(fields);
     let empty_headers: Vec<MrPair> = Vec::new();
@@ -7328,9 +7594,9 @@ fn mr_initialize(host: &MrHost, timeout_ms: i64,
         host, client, &empty_headers, timeout_ms,
         mr_s("initialize"), &params);
     if !outcome.ok { return mr_unit_err(outcome.error); };
-    if mr_json_is_object(&outcome.value) {
+    if mr_packed_is_object(outcome.value) {
         let result_fields: Vec<JsonTField> =
-            mr_json_fields(&outcome.value);
+            mr_packed_fields(outcome.value);
         let version: Option<Str> =
             mr_string_field(&result_fields, mr_s("protocolVersion"));
         match version {
@@ -7348,7 +7614,7 @@ fn mr_initialize(host: &MrHost, timeout_ms: i64,
         match server_info {
             Some(v) => {
                 client.has_server_info = true;
-                client.server_info = v;
+                client.server_info = mr_pack_json(&v);
             },
             None => { client.has_server_info = false; }
         };
@@ -7357,7 +7623,7 @@ fn mr_initialize(host: &MrHost, timeout_ms: i64,
         match capabilities {
             Some(v) => {
                 client.has_capabilities = true;
-                client.capabilities = v;
+                client.capabilities = mr_pack_json(&v);
             },
             None => { client.has_capabilities = false; }
         };
@@ -7399,12 +7665,12 @@ fn mr_discover(host: &MrHost, timeout_ms: i64,
         host, client, &empty_headers, timeout_ms,
         mr_s("server/discover"), &params);
     if !outcome.ok { return mr_unit_err(outcome.error); };
-    if !mr_json_is_object(&outcome.value) {
+    if !mr_packed_is_object(outcome.value) {
         return mr_unit_err(mr_error_rpc(mr_cat(
             mr_s("Invalid server/discover result from MCP server "),
             client.name)));
     };
-    let fields: Vec<JsonTField> = mr_json_fields(&outcome.value);
+    let fields: Vec<JsonTField> = mr_packed_fields(outcome.value);
     let supported: Vec<Str> = Vec::new();
     let supported_value: Option<JsonT> =
         json_find_in_fields(mr_s("supportedVersions"), &fields);
@@ -7414,7 +7680,7 @@ fn mr_discover(host: &MrHost, timeout_ms: i64,
             while i < len(items) {
                 match items[i] {
                     JsonT::JString(text) => {
-                        supported.push(text);
+                        mr_push_str(&supported, text);
                     },
                     _ => {}
                 };
@@ -7439,7 +7705,7 @@ fn mr_discover(host: &MrHost, timeout_ms: i64,
     match capabilities {
         Some(v) => {
             client.has_capabilities = true;
-            client.capabilities = v;
+            client.capabilities = mr_pack_json(&v);
         },
         None => { client.has_capabilities = false; }
     };
@@ -7474,7 +7740,7 @@ fn mr_discover(host: &MrHost, timeout_ms: i64,
             match server_info {
                 Some(v) => {
                     client.has_server_info = true;
-                    client.server_info = v;
+                    client.server_info = mr_pack_json(&v);
                 },
                 None => {}
             };
@@ -7512,7 +7778,7 @@ fn mr_retry_wait(host: &MrHost, deadline_ms: i64,
     return true;
 }
 // Scripted retrying() for the harness: steps are outcomes.
-struct MrRetryStep { ok: bool, value: JsonT, error: MrError }
+struct MrRetryStep { ok: bool, value: Str, error: MrError }
 struct MrRetryScript {
     steps: Vec<MrRetryStep>, pos: i64,
 }
@@ -7520,15 +7786,15 @@ fn mr_retrying_script(host: &MrHost, timeout_ms: i64,
                       script: &MrRetryScript) -> MrJsonResult {
     let deadline_ms: i64 = host.clock_ms + timeout_ms;
     let delays: Vec<i64> = Vec::new();
-    delays.push(250);
-    delays.push(1000);
+    mr_push_i64(&delays, 250);
+    mr_push_i64(&delays, 1000);
     let delay_index: i64 = 0;
     let done: bool = false;
     let result: MrJsonResult = mr_json_err(mr_error_blank(5));
     while !done {
         mr_log(host, mr_s("retry_operation"));
         let step: MrRetryStep = MrRetryStep {
-            ok: false, value: JsonT::JNull,
+            ok: false, value: mr_s(""),
             error: mr_error_transport(
                 mr_s("no scripted retry step")) };
         if script.pos < len(script.steps) {
@@ -7536,7 +7802,7 @@ fn mr_retrying_script(host: &MrHost, timeout_ms: i64,
             script.pos = script.pos + 1;
         };
         if step.ok {
-            result = mr_json_ok(step.value);
+            result = mr_json_ok_packed(step.value);
             done = true;
         } else if mr_is_transient(&step.error)
             && delay_index < len(delays) {
@@ -7606,16 +7872,10 @@ fn mr_connect_dispatch(host: &MrHost, client: &MrClient,
     if remaining <= 0 { return discovered; };
     return mr_initialize(host, remaining, client);
 }
-fn mr_connect_remote_ex(host: &MrHost, options: &MrConnectOptions,
-                        config: MrRemoteConfig) -> MrConnectResult {
-    if config.has_disabled && config.disabled {
-        return MrConnectResult {
-            ok: false, client: mr_client_blank(),
-            failure: MrConnectError {
-                error: mr_error_transport(mr_s("disabled")),
-                refusal: -1 } };
-    };
-    let client: MrClient = mr_client_blank();
+struct MrConnectInit { protocol: i64, startup: i64 }
+fn mr_connect_init_client(options: &MrConnectOptions,
+                          config: MrRemoteConfig,
+                          client: &MrClient) -> MrConnectInit {
     client.name = options.name;
     client.directory = options.directory;
     client.version = options.version;
@@ -7635,9 +7895,10 @@ fn mr_connect_remote_ex(host: &MrHost, options: &MrConnectOptions,
     client.declare_events = options.events;
     client.declare_skills = options.skills;
     client.declare_apps = options.apps;
-    client.client_capabilities = mr_mcp_client_capabilities(
+    let client_caps: JsonT = mr_mcp_client_capabilities(
         options.events, options.skills, options.apps,
         options.has_elicitation, options.roots);
+    client.client_capabilities = mr_pack_json(&client_caps);
     let timeout: MrTimeout = mr_mcp_resolve_timeout(
         options.has_global_timeout, options.global_timeout,
         config.has_timeout, config.timeout);
@@ -7645,32 +7906,57 @@ fn mr_connect_remote_ex(host: &MrHost, options: &MrConnectOptions,
     if timeout.has_startup { startup = timeout.startup; };
     let protocol: i64 = 1;
     if config.has_protocol { protocol = config.protocol; };
+    return MrConnectInit { protocol: protocol, startup: startup };
+}
+fn mr_connect_ok_result(client: MrClient) -> MrConnectResult {
+    return MrConnectResult {
+        ok: true, client: client,
+        failure: MrConnectError {
+            error: mr_error_blank(5), refusal: -1 } };
+}
+fn mr_connect_fail_result(client: MrClient, error: MrError)
+    -> MrConnectResult {
+    let refusal: i64 = mr_refusal_of_error(&error);
+    return MrConnectResult {
+        ok: false, client: client,
+        failure: MrConnectError {
+            error: error, refusal: refusal } };
+}
+fn mr_connect_attempt_once(host: &MrHost, client: &MrClient,
+                           protocol: i64, startup: i64)
+    -> MrUnitErrorResult {
+    let dispatched: MrUnitErrorResult =
+        mr_connect_dispatch(host, client, protocol, startup);
+    if !dispatched.ok && dispatched.error.kind == 4
+        && client.has_dial_url
+        && (dispatched.error.status == 400
+            || dispatched.error.status == 404) {
+        client.has_dial_url = false;
+        client.dial_url = mr_s("");
+        client.has_session_id = false;
+        client.session_id = mr_s("");
+        client.session_reported = false;
+        return mr_connect_dispatch(host, client, protocol, startup);
+    };
+    return dispatched;
+}
+fn mr_connect_attempt_loop(host: &MrHost, client: MrClient,
+                           protocol: i64, startup: i64)
+    -> MrConnectResult {
     let deadline_ms: i64 = host.clock_ms + startup;
     let delays: Vec<i64> = Vec::new();
-    delays.push(250);
-    delays.push(1000);
+    mr_push_i64(&delays, 250);
+    mr_push_i64(&delays, 1000);
     let delay_index: i64 = 0;
-    while true {
-        let dispatched: MrUnitErrorResult =
-            mr_connect_dispatch(host, &client, protocol, startup);
-        let outcome: MrUnitErrorResult = dispatched;
-        if !dispatched.ok && dispatched.error.kind == 4
-            && client.has_dial_url
-            && (dispatched.error.status == 400
-                || dispatched.error.status == 404) {
-            client.has_dial_url = false;
-            client.dial_url = mr_s("");
-            client.has_session_id = false;
-            client.session_id = mr_s("");
-            client.session_reported = false;
-            outcome = mr_connect_dispatch(
-                host, &client, protocol, startup);
-        };
+    let done: bool = false;
+    let final_ok: bool = false;
+    let final_error: MrError = mr_error_blank(5);
+    while !done {
+        let outcome: MrUnitErrorResult = mr_connect_attempt_once(
+            host, &client, protocol, startup);
         if outcome.ok {
-            return MrConnectResult {
-                ok: true, client: client,
-                failure: MrConnectError {
-                    error: mr_error_blank(5), refusal: -1 } };
+            final_ok = true;
+            done = true;
         } else if mr_is_transient(&outcome.error)
             && delay_index < len(delays) {
             if mr_retry_wait(host, deadline_ms, delays[delay_index]) {
@@ -7679,26 +7965,31 @@ fn mr_connect_remote_ex(host: &MrHost, options: &MrConnectOptions,
                 client.session_id = mr_s("");
                 client.session_reported = false;
             } else {
-                let refusal: i64 =
-                    mr_refusal_of_error(&outcome.error);
-                return MrConnectResult {
-                    ok: false, client: client,
-                    failure: MrConnectError {
-                        error: outcome.error, refusal: refusal } };
+                final_error = outcome.error;
+                done = true;
             };
         } else {
-            let refusal: i64 =
-                mr_refusal_of_error(&outcome.error);
-            return MrConnectResult {
-                ok: false, client: client,
-                failure: MrConnectError {
-                    error: outcome.error, refusal: refusal } };
+            final_error = outcome.error;
+            done = true;
         };
     }
-    return MrConnectResult {
-        ok: false, client: mr_client_blank(),
-        failure: MrConnectError {
-            error: mr_error_blank(5), refusal: -1 } };
+    if final_ok { return mr_connect_ok_result(client); };
+    return mr_connect_fail_result(client, final_error);
+}
+fn mr_connect_remote_ex(host: &MrHost, options: &MrConnectOptions,
+                        config: MrRemoteConfig) -> MrConnectResult {
+    if config.has_disabled && config.disabled {
+        return MrConnectResult {
+            ok: false, client: mr_client_blank(),
+            failure: MrConnectError {
+                error: mr_error_transport(mr_s("disabled")),
+                refusal: -1 } };
+    };
+    let client: MrClient = mr_client_blank();
+    let init: MrConnectInit =
+        mr_connect_init_client(options, config, &client);
+    return mr_connect_attempt_loop(
+        host, client, init.protocol, init.startup);
 }
 struct MrConnectSimpleResult {
     ok: bool, client: MrClient, error: MrError,
@@ -7720,9 +8011,9 @@ fn mr_instructions(client: &MrClient) -> MrOptStr {
 }
 fn mr_server_title(client: &MrClient) -> MrOptStr {
     if client.has_server_info
-        && mr_json_is_object(&client.server_info) {
+        && mr_packed_is_object(client.server_info) {
         let fields: Vec<JsonTField> =
-            mr_json_fields(&client.server_info);
+            mr_packed_fields(client.server_info);
         let title: Option<Str> =
             mr_string_field(&fields, mr_s("title"));
         let has_title: bool = false;
@@ -7742,9 +8033,9 @@ fn mr_server_title(client: &MrClient) -> MrOptStr {
 }
 fn mr_advertised(client: &MrClient, capability: Str) -> bool {
     if client.has_capabilities
-        && mr_json_is_object(&client.capabilities) {
+        && mr_packed_is_object(client.capabilities) {
         let fields: Vec<JsonTField> =
-            mr_json_fields(&client.capabilities);
+            mr_packed_fields(client.capabilities);
         let found: Option<JsonT> =
             json_find_in_fields(capability, &fields);
         return match found {
@@ -7766,10 +8057,10 @@ fn mr_set_listed_tools(client: &MrClient, tools: &Vec<MrTool>) {
     let pairs: Vec<MrPair> = Vec::new();
     let i: i64 = 0;
     while i < len(tools) {
-        pairs.push(MrPair {
+        mr_push_mrpair(&pairs, MrPair {
             key: tools[i].name,
             value: mr_json_to_string(
-                mr_json_clone(&tools[i].input_schema)) });
+                mr_unpack_json(tools[i].input_schema)) });
         i = i + 1;
     }
     client.listed_tool_schemas = pairs;
@@ -7788,7 +8079,7 @@ fn mr_tools_list_once(host: &MrHost, client: &MrClient,
         let params: JsonT = mr_json_obj(Vec::new());
         if has_cursor {
             let fields: Vec<JsonTField> = Vec::new();
-            fields.push(mr_json_field(mr_s("cursor"),
+            mr_push_jsontfield(&fields, mr_json_field(mr_s("cursor"),
                                       mr_json_str(cursor)));
             params = mr_json_obj(fields);
         };
@@ -7799,9 +8090,9 @@ fn mr_tools_list_once(host: &MrHost, client: &MrClient,
         if !outcome.ok {
             return MrToolsResult {
                 ok: false, tools: Vec::new(), error: outcome.error };
-        } else if mr_json_is_object(&outcome.value) {
+        } else if mr_packed_is_object(outcome.value) {
             let fields: Vec<JsonTField> =
-                mr_json_fields(&outcome.value);
+                mr_packed_fields(outcome.value);
             let tools_value: Option<JsonT> =
                 json_find_in_fields(mr_s("tools"), &fields);
             match mr_opt_json_array(tools_value) {
@@ -7810,7 +8101,7 @@ fn mr_tools_list_once(host: &MrHost, client: &MrClient,
                     while i < len(items) {
                         let decoded: MrToolOpt = mr_mcp_decode_tool(
                             client.name, codemode, &items[i]);
-                        if decoded.has { acc.push(decoded.tool); };
+                        if decoded.has { mr_push_mrtool(&acc, decoded.tool); };
                         i = i + 1;
                     }
                 },
@@ -7847,8 +8138,8 @@ fn mr_tools_list(host: &MrHost, client: &MrClient, codemode: bool,
                  timeout_ms: i64) -> MrToolsResult {
     let deadline_ms: i64 = host.clock_ms + timeout_ms;
     let delays: Vec<i64> = Vec::new();
-    delays.push(250);
-    delays.push(1000);
+    mr_push_i64(&delays, 250);
+    mr_push_i64(&delays, 1000);
     let delay_index: i64 = 0;
     let done: bool = false;
     let result: MrToolsResult = MrToolsResult {
@@ -7876,9 +8167,9 @@ struct MrCallResultWrap {
 }
 fn mr_call_result_blank() -> MrCallResult {
     return MrCallResult {
-        is_error: false, content: Vec::new(), blocks: Vec::new(),
-        has_structured: false, structured: JsonT::JNull,
-        has_meta: false, meta: JsonT::JNull };
+        is_error: false, content: Vec::new(), blocks: mr_s(""),
+        has_structured: false, structured: mr_s(""),
+        has_meta: false, meta: mr_s("") };
 }
 fn mr_tools_call_once(host: &MrHost, client: &MrClient,
                       elicitation_source: i64,
@@ -7912,16 +8203,16 @@ fn mr_tools_call_once(host: &MrHost, client: &MrClient,
     }
     let meta_fields: Vec<JsonTField> = Vec::new();
     if has_session_id {
-        meta_fields.push(mr_json_field(
+        mr_push_jsontfield(&meta_fields, mr_json_field(
             mr_s("ai.opencode/sessionID"), mr_json_str(session_id)));
     };
-    meta_fields.push(mr_json_field(
+    mr_push_jsontfield(&meta_fields, mr_json_field(
         mr_s("progressToken"),
         JsonT::JNumber(mr_i64_str(client.progress_counter))));
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mr_json_field(mr_s("name"), mr_json_str(name)));
-    fields.push(mr_json_field(mr_s("arguments"), arguments_json));
-    fields.push(mr_json_field(mr_s("_meta"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("name"), mr_json_str(name)));
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("arguments"), arguments_json));
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("_meta"),
                               mr_json_obj(meta_fields)));
     let params: JsonT = mr_json_obj(fields);
     if len(headers) == 0 {
@@ -7958,12 +8249,12 @@ fn mr_tools_call(host: &MrHost, client: &MrClient,
             ok: false, result: mr_call_result_blank(),
             error: outcome.error };
     };
-    if !mr_json_is_object(&outcome.value) {
+    if !mr_packed_is_object(outcome.value) {
         return MrCallResultWrap {
             ok: true, result: mr_call_result_blank(),
             error: mr_error_blank(5) };
     };
-    let fields: Vec<JsonTField> = mr_json_fields(&outcome.value);
+    let fields: Vec<JsonTField> = mr_packed_fields(outcome.value);
     let blocks: Vec<JsonT> = Vec::new();
     let content_value: Option<JsonT> =
         json_find_in_fields(mr_s("content"), &fields);
@@ -7979,13 +8270,13 @@ fn mr_tools_call(host: &MrHost, client: &MrClient,
         _ => {}
     };
     result.content = mr_mcp_decode_content(&blocks);
-    result.blocks = blocks;
+    result.blocks = mr_pack_json_list(&blocks);
     let structured: Option<JsonT> =
         json_find_in_fields(mr_s("structuredContent"), &fields);
     match structured {
         Some(v) => {
             result.has_structured = true;
-            result.structured = v;
+            result.structured = mr_pack_json(&v);
         },
         None => {}
     };
@@ -7995,8 +8286,8 @@ fn mr_tools_call(host: &MrHost, client: &MrClient,
         Some(_) => {
             result.has_meta = true;
             result.meta = match meta {
-                Some(v) => { v },
-                None => { JsonT::JNull }
+                Some(v) => { mr_pack_json(&v) },
+                None => { mr_s("") }
             };
         },
         _ => {}
@@ -8052,7 +8343,7 @@ fn mr_catalog_list_once(host: &MrHost, client: &MrClient,
         let params: JsonT = mr_json_obj(Vec::new());
         if has_cursor {
             let fields: Vec<JsonTField> = Vec::new();
-            fields.push(mr_json_field(mr_s("cursor"),
+            mr_push_jsontfield(&fields, mr_json_field(mr_s("cursor"),
                                       mr_json_str(cursor)));
             params = mr_json_obj(fields);
         };
@@ -8064,9 +8355,9 @@ fn mr_catalog_list_once(host: &MrHost, client: &MrClient,
             result.ok = false;
             result.error = outcome.error;
             done = true;
-        } else if mr_json_is_object(&outcome.value) {
+        } else if mr_packed_is_object(outcome.value) {
             let fields: Vec<JsonTField> =
-                mr_json_fields(&outcome.value);
+                mr_packed_fields(outcome.value);
             let items_value: Option<JsonT> =
                 json_find_in_fields(key, &fields);
             match mr_opt_json_array(items_value) {
@@ -8078,14 +8369,14 @@ fn mr_catalog_list_once(host: &MrHost, client: &MrClient,
                                 mr_mcp_decode_prompt(
                                     client.name, &items[i]);
                             if decoded.has {
-                                result.prompts.push(decoded.prompt);
+                                mr_push_mrprompt(&result.prompts, decoded.prompt);
                             };
                         } else if decode_kind == 1 {
                             let decoded: MrResourceOpt =
                                 mr_mcp_decode_resource(
                                     client.name, &items[i]);
                             if decoded.has {
-                                result.resources.push(
+                                mr_push_mrresource(&result.resources, 
                                     decoded.resource);
                             };
                         } else {
@@ -8093,7 +8384,7 @@ fn mr_catalog_list_once(host: &MrHost, client: &MrClient,
                                 mr_mcp_decode_resource_template(
                                     client.name, &items[i]);
                             if decoded.has {
-                                result.templates.push(
+                                mr_push_mrresourcetemplate(&result.templates, 
                                     decoded.template);
                             };
                         };
@@ -8128,8 +8419,8 @@ fn mr_catalog_list(host: &MrHost, client: &MrClient,
     -> MrCatalogResult {
     let deadline_ms: i64 = host.clock_ms + timeout_ms;
     let delays: Vec<i64> = Vec::new();
-    delays.push(250);
-    delays.push(1000);
+    mr_push_i64(&delays, 250);
+    mr_push_i64(&delays, 1000);
     let delay_index: i64 = 0;
     let done: bool = false;
     let result: MrCatalogResult = mr_catalog_blank();
@@ -8175,7 +8466,7 @@ struct MrPromptGetResult {
 fn mr_prompt_result_blank() -> MrPromptResult {
     return MrPromptResult {
         has_description: false, description: mr_s(""),
-        messages: Vec::new(), raw: JsonT::JNull };
+        messages: Vec::new(), raw: mr_s("") };
 }
 fn mr_prompt_get(host: &MrHost, client: &MrClient,
                  elicitation_source: i64, timeout_ms: i64,
@@ -8184,13 +8475,13 @@ fn mr_prompt_get(host: &MrHost, client: &MrClient,
     let argument_fields: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(args) {
-        argument_fields.push(mr_json_field(
+        mr_push_jsontfield(&argument_fields, mr_json_field(
             args[i].key, mr_json_str(args[i].value)));
         i = i + 1;
     }
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mr_json_field(mr_s("name"), mr_json_str(name)));
-    fields.push(mr_json_field(mr_s("arguments"),
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("name"), mr_json_str(name)));
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("arguments"),
                               mr_json_obj(argument_fields)));
     let params: JsonT = mr_json_obj(fields);
     let outcome: MrJsonResult = mr_request_input(
@@ -8202,10 +8493,10 @@ fn mr_prompt_get(host: &MrHost, client: &MrClient,
             error: outcome.error };
     };
     let result: MrPromptResult = mr_prompt_result_blank();
-    result.raw = mr_json_clone(&outcome.value);
-    if mr_json_is_object(&outcome.value) {
+    result.raw = outcome.value;
+    if mr_packed_is_object(outcome.value) {
         let result_fields: Vec<JsonTField> =
-            mr_json_fields(&outcome.value);
+            mr_packed_fields(outcome.value);
         let description: Option<Str> =
             mr_string_field(&result_fields, mr_s("description"));
         match description {
@@ -8233,10 +8524,10 @@ fn mr_prompt_get(host: &MrHost, client: &MrClient,
                             Some(role) => {
                                 match content {
                                     Some(content) => {
-                                        result.messages.push(
+                                        mr_push_mrpromptmessage(&result.messages, 
                                             MrPromptMessage {
                                                 role: role,
-                                                content: content });
+                                                content: mr_pack_json(&content) });
                                     },
                                     None => {}
                                 };
@@ -8271,7 +8562,7 @@ fn mr_read_resource_once(host: &MrHost, client: &MrClient,
             error: mr_error_blank(5) };
     };
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mr_json_field(mr_s("uri"), mr_json_str(uri)));
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("uri"), mr_json_str(uri)));
     let params: JsonT = mr_json_obj(fields);
     let outcome: MrJsonResult = mr_request_input(
         host, client, elicitation_source, timeout_ms,
@@ -8285,9 +8576,9 @@ fn mr_read_resource_once(host: &MrHost, client: &MrClient,
     let content: MrResourceContent = mr_resource_content_blank();
     content.server = client.name;
     content.uri = uri;
-    if mr_json_is_object(&outcome.value) {
+    if mr_packed_is_object(outcome.value) {
         let result_fields: Vec<JsonTField> =
-            mr_json_fields(&outcome.value);
+            mr_packed_fields(outcome.value);
         let contents_value: Option<JsonT> =
             json_find_in_fields(mr_s("contents"), &result_fields);
         match mr_opt_json_array(contents_value) {
@@ -8297,7 +8588,7 @@ fn mr_read_resource_once(host: &MrHost, client: &MrClient,
                     let decoded: MrPartOpt =
                         mr_mcp_decode_resource_part(&items[i]);
                     if decoded.has {
-                        content.contents.push(decoded.part);
+                        mr_push_mrresourcepart(&content.contents, decoded.part);
                     };
                     i = i + 1;
                 }
@@ -8320,8 +8611,8 @@ fn mr_read_resource(host: &MrHost, client: &MrClient,
     };
     let deadline_ms: i64 = host.clock_ms + timeout_ms;
     let delays: Vec<i64> = Vec::new();
-    delays.push(250);
-    delays.push(1000);
+    mr_push_i64(&delays, 250);
+    mr_push_i64(&delays, 1000);
     let delay_index: i64 = 0;
     let done: bool = false;
     let result: MrReadResourceResult = MrReadResourceResult {
@@ -8350,15 +8641,15 @@ fn mr_read_resource(host: &MrHost, client: &MrClient,
 
 fn mr_events_offered(client: &MrClient) -> bool {
     return client.declare_events && client.modern
-        && mr_mcp_extension_offered(
-            client.has_capabilities, &client.capabilities,
+        && mr_mcp_extension_offered_packed(
+            client.has_capabilities, client.capabilities,
             mr_s("io.modelcontextprotocol/events"));
 }
 fn mr_skills_offered(client: &MrClient) -> bool {
     return client.declare_skills
         && mr_advertised(client, mr_s("resources"))
-        && mr_mcp_extension_offered(
-            client.has_capabilities, &client.capabilities,
+        && mr_mcp_extension_offered_packed(
+            client.has_capabilities, client.capabilities,
             mr_s("io.modelcontextprotocol/skills"));
 }
 struct MrEventsListResult {
@@ -8380,7 +8671,7 @@ fn mr_events_list_once(host: &MrHost, client: &MrClient,
             let params: JsonT = mr_json_obj(Vec::new());
             if has_cursor {
                 let fields: Vec<JsonTField> = Vec::new();
-                fields.push(mr_json_field(mr_s("cursor"),
+                mr_push_jsontfield(&fields, mr_json_field(mr_s("cursor"),
                                           mr_json_str(cursor)));
                 params = mr_json_obj(fields);
             };
@@ -8392,16 +8683,16 @@ fn mr_events_list_once(host: &MrHost, client: &MrClient,
                 failed = true;
                 failure = outcome.error;
                 done = true;
-            } else if mr_json_is_object(&outcome.value) {
+            } else if mr_packed_is_object(outcome.value) {
                 let fields: Vec<JsonTField> =
-                    mr_json_fields(&outcome.value);
+                    mr_packed_fields(outcome.value);
                 let items_value: Option<JsonT> =
                     json_find_in_fields(mr_s("events"), &fields);
                 match mr_opt_json_array(items_value) {
                     Some(items) => {
                         let i: i64 = 0;
                         while i < len(items) {
-                            raw.push(items[i]);
+                            mr_push_jsont(&raw, items[i]);
                             i = i + 1;
                         }
                     },
@@ -8450,7 +8741,7 @@ fn mr_events_list_once(host: &MrHost, client: &MrClient,
                     j = j + 1;
                 }
                 if !replaced {
-                    known.push(MrKnownEventEntry {
+                    mr_push_mrknownevententry(&known, MrKnownEventEntry {
                         name: decoded_name,
                         known: known_entry.known });
                 };
@@ -8462,7 +8753,7 @@ fn mr_events_list_once(host: &MrHost, client: &MrClient,
     let event_types: Vec<MrEventType> = Vec::new();
     i = 0;
     while i < len(known) {
-        event_types.push(known[i].known.event_type);
+        mr_push_mreventtype(&event_types, known[i].known.event_type);
         i = i + 1;
     }
     // Sort by name (List.sort String.compare).
@@ -8481,12 +8772,12 @@ fn mr_events_list_once(host: &MrHost, client: &MrClient,
         let next: Vec<MrEventType> = Vec::new();
         j = 0;
         while j < insert_at {
-            next.push(sorted[j]);
+            mr_push_mreventtype(&next, sorted[j]);
             j = j + 1;
         }
-        next.push(event_types[i]);
+        mr_push_mreventtype(&next, event_types[i]);
         while j < len(sorted) {
-            next.push(sorted[j]);
+            mr_push_mreventtype(&next, sorted[j]);
             j = j + 1;
         }
         sorted = next;
@@ -8506,8 +8797,8 @@ fn mr_events_list(host: &MrHost, client: &MrClient,
     };
     let deadline_ms: i64 = host.clock_ms + timeout_ms;
     let delays: Vec<i64> = Vec::new();
-    delays.push(250);
-    delays.push(1000);
+    mr_push_i64(&delays, 250);
+    mr_push_i64(&delays, 1000);
     let delay_index: i64 = 0;
     let done: bool = false;
     let result: MrEventsListResult = MrEventsListResult {
@@ -8540,7 +8831,7 @@ fn mr_known_event_index(client: &MrClient, name: Str) -> i64 {
 // event_stream_error: kind 0 rejected, 1 terminated, 2 failed.
 struct MrEventStreamError {
     kind: i64, code: i64, message: Str,
-    has_data: bool, data: JsonT,
+    has_data: bool, data: Str,
 }
 struct MrEventsCheckResult {
     ok: bool, error: MrEventStreamError,
@@ -8548,7 +8839,7 @@ struct MrEventsCheckResult {
 fn mr_event_error_blank() -> MrEventStreamError {
     return MrEventStreamError {
         kind: 0, code: 0, message: mr_s(""),
-        has_data: false, data: JsonT::JNull };
+        has_data: false, data: mr_s("") };
 }
 fn mr_events_check(host: &MrHost, client: &MrClient,
                    timeout_ms: i64, name: Str,
@@ -8569,8 +8860,10 @@ fn mr_events_check(host: &MrHost, client: &MrClient,
             if has_arguments {
                 arguments_json = mr_json_clone(arguments);
             };
+            let schema_json: JsonT =
+                mr_unpack_json(known.event_type.input_schema);
             let matches: MrMatcherResult = mr_mcp_matcher_check(
-                &known.event_type.input_schema, &arguments_json);
+                &schema_json, &arguments_json);
             if matches.has && matches.matches {
                 return MrEventsCheckResult {
                     ok: true, error: mr_event_error_blank() };
@@ -8607,7 +8900,7 @@ fn mr_render_event_message(message: &MrEventMessage) -> Str {
             mr_cat3(mr_s("] timestamp=["), mr_esc(message.timestamp),
             mr_cat3(mr_s("] data=["),
                 mr_esc(mr_json_to_string(
-                    mr_json_clone(&message.data))),
+                    mr_unpack_json(message.data))),
             mr_cat3(mr_s("] cursor=["),
                 mr_render_opt_str(message.has_cursor,
                                   message.cursor),
@@ -8637,22 +8930,22 @@ fn mr_events_stream(host: &MrHost, client: &MrClient,
             ok: false, error: checked.error };
     };
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mr_json_field(mr_s("name"), mr_json_str(name)));
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("name"), mr_json_str(name)));
     if has_arguments {
-        fields.push(mr_json_field(mr_s("arguments"),
+        mr_push_jsontfield(&fields, mr_json_field(mr_s("arguments"),
                                   mr_json_clone(arguments)));
     };
     if cursor_kind == 1 {
-        fields.push(mr_json_field(mr_s("cursor"),
+        mr_push_jsontfield(&fields, mr_json_field(mr_s("cursor"),
                                   mr_json_str(cursor)));
     } else if cursor_kind == 2 {
-        fields.push(mr_json_field(mr_s("cursor"), JsonT::JNull));
+        mr_push_jsontfield(&fields, mr_json_field(mr_s("cursor"), JsonT::JNull));
     };
     if cursor_kind == 1 && !has_max_age {
-        fields.push(mr_json_field(mr_s("maxAgeMs"),
+        mr_push_jsontfield(&fields, mr_json_field(mr_s("maxAgeMs"),
                                   JsonT::JNumber(mr_s("3600000"))));
     } else if has_max_age {
-        fields.push(mr_json_field(mr_s("maxAgeMs"),
+        mr_push_jsontfield(&fields, mr_json_field(mr_s("maxAgeMs"),
             JsonT::JNumber(mr_i64_str(max_age_ms))));
     };
     let params: JsonT = mr_json_obj(fields);
@@ -8662,7 +8955,7 @@ fn mr_events_stream(host: &MrHost, client: &MrClient,
         let known: MrKnownEvent =
             client.event_types[known_index].known;
         let header_params: MrHeaderParamsResult =
-            mr_mcp_header_params(&known.event_type.input_schema);
+            mr_mcp_header_params_packed(known.event_type.input_schema);
         if header_params.ok {
             let arguments_json: JsonT = mr_json_obj(Vec::new());
             if has_arguments {
@@ -8684,12 +8977,12 @@ fn mr_events_stream(host: &MrHost, client: &MrClient,
             has_terminated: false,
             terminated: MrEventError {
                 code: 0, message: mr_s(""),
-                has_data: false, data: JsonT::JNull } };
+                has_data: false, data: mr_s("") } };
         let existing: i64 = mr_event_stream_index(client, id);
         if existing >= 0 {
             client.event_streams[existing] = entry;
         } else {
-            client.event_streams.push(entry);
+            mr_push_mreventstreamentry(&client.event_streams, entry);
         };
         let outcome: MrJsonResult = mr_request_internal(
             host, client, &headers, timeout_ms,
@@ -8715,10 +9008,13 @@ fn mr_events_stream(host: &MrHost, client: &MrClient,
                     if known_idx >= 0 {
                         let known: MrKnownEvent =
                             client.event_types[known_idx].known;
+                        let schema_json: JsonT = mr_unpack_json(
+                            known.event_type.payload_schema);
+                        let data_json: JsonT =
+                            mr_unpack_json(message.data);
                         let matches: MrMatcherResult =
                             mr_mcp_matcher_check(
-                                &known.event_type.payload_schema,
-                                &message.data);
+                                &schema_json, &data_json);
                         data_ok = matches.has && matches.matches;
                     };
                     deliver = mr_eq(message.name, name) && data_ok;
@@ -8838,7 +9134,7 @@ fn mr_events_stream(host: &MrHost, client: &MrClient,
         let i: i64 = 0;
         while i < len(client.event_streams) {
             if client.event_streams[i].id != id {
-                kept.push(client.event_streams[i]);
+                mr_push_mreventstreamentry(&kept, client.event_streams[i]);
             };
             i = i + 1;
         }
@@ -8863,8 +9159,8 @@ fn mr_skills_list_once(host: &MrHost, client: &MrClient,
             ok: false, skills: Vec::new(), error: outcome.error };
     };
     let skills: Vec<MrSkill> = Vec::new();
-    if mr_json_is_object(&outcome.value) {
-        let fields: Vec<JsonTField> = mr_json_fields(&outcome.value);
+    if mr_packed_is_object(outcome.value) {
+        let fields: Vec<JsonTField> = mr_packed_fields(outcome.value);
         let items_value: Option<JsonT> =
             json_find_in_fields(mr_s("skills"), &fields);
         match mr_opt_json_array(items_value) {
@@ -8888,8 +9184,8 @@ fn mr_skills_list(host: &MrHost, client: &MrClient,
     };
     let deadline_ms: i64 = host.clock_ms + timeout_ms;
     let delays: Vec<i64> = Vec::new();
-    delays.push(250);
-    delays.push(1000);
+    mr_push_i64(&delays, 250);
+    mr_push_i64(&delays, 1000);
     let delay_index: i64 = 0;
     let done: bool = false;
     let result: MrSkillsResult = MrSkillsResult {
@@ -8924,7 +9220,7 @@ fn mr_skills_get(host: &MrHost, client: &MrClient,
                 mr_s(" does not offer skills"))) };
     };
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mr_json_field(mr_s("uri"), mr_json_str(uri)));
+    mr_push_jsontfield(&fields, mr_json_field(mr_s("uri"), mr_json_str(uri)));
     let params: JsonT = mr_json_obj(fields);
     let empty_headers: Vec<MrPair> = Vec::new();
     let outcome: MrJsonResult = mr_request(
@@ -8935,10 +9231,10 @@ fn mr_skills_get(host: &MrHost, client: &MrClient,
             ok: false, skill: mr_skill_blank(),
             error: outcome.error };
     };
-    if mr_json_is_object(&outcome.value) {
+    if mr_packed_is_object(outcome.value) {
         let result_fields: Vec<JsonTField> =
-            mr_json_fields(&outcome.value);
-        let entry: JsonT = mr_json_clone(&outcome.value);
+            mr_packed_fields(outcome.value);
+        let entry: JsonT = mr_unpack_json(outcome.value);
         let skill_value: Option<JsonT> =
             json_find_in_fields(mr_s("skill"), &result_fields);
         match skill_value {
