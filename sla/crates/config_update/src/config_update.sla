@@ -29,6 +29,14 @@
 @import "../../jsonc_edit/src/jsonc_edit.sla"
 @import "../../config_discovery/src/config_discovery.sla"
 
+// P2 face63: shared push helpers (volume convergence).
+fn cu_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn cu_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn cu_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn cu_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn cu_push_fileentry(v: &Vec<CuFileEntry>, x: CuFileEntry) { v.push(x); }
+
+
 fn cu_s(s: string) -> Str {
     return str_from_string(s);
 }
@@ -40,14 +48,14 @@ fn cu_i64_str(v: i64) -> Str {
     if neg { n = 0 - v; };
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits.push((48 + (n % 10)) as u8);
+        cu_push_u8(&digits, (48 + (n % 10)) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { cu_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        cu_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -143,25 +151,25 @@ fn cu_expect(p: CuParser, c: i64) -> CuParser {
 
 fn cu_byte_str(c: i64) -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(c as u8);
+    cu_push_u8(&out, c as u8);
     return str_from_vec(out);
 }
 
 fn cu_utf8_encode(out: &Vec<u8>, code: i64) {
     if code < 128 {
-        out.push(code as u8);
+        cu_push_u8(&out, code as u8);
     } else if code < 2048 {
-        out.push((192 | (code >> 6)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        cu_push_u8(&out, (192 | (code >> 6)) as u8);
+        cu_push_u8(&out, (128 | (code & 63)) as u8);
     } else if code < 65536 {
-        out.push((224 | (code >> 12)) as u8);
-        out.push((128 | ((code >> 6) & 63)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        cu_push_u8(&out, (224 | (code >> 12)) as u8);
+        cu_push_u8(&out, (128 | ((code >> 6) & 63)) as u8);
+        cu_push_u8(&out, (128 | (code & 63)) as u8);
     } else {
-        out.push((240 | (code >> 18)) as u8);
-        out.push((128 | ((code >> 12) & 63)) as u8);
-        out.push((128 | ((code >> 6) & 63)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        cu_push_u8(&out, (240 | (code >> 18)) as u8);
+        cu_push_u8(&out, (128 | ((code >> 12) & 63)) as u8);
+        cu_push_u8(&out, (128 | ((code >> 6) & 63)) as u8);
+        cu_push_u8(&out, (128 | (code & 63)) as u8);
     };
 }
 
@@ -208,7 +216,7 @@ fn cu_parse_string(p_in: CuParser) -> CuPStr {
         while p.pos < p.input.len {
             let c: i64 = str_byte(p.input, p.pos);
             if c == 34 || c == 92 || c < 32 { break; };
-            out.push(c as u8);
+            cu_push_u8(&out, c as u8);
             p.pos = p.pos + 1;
         }
         if cu_at_end(&p) {
@@ -226,14 +234,14 @@ fn cu_parse_string(p_in: CuParser) -> CuPStr {
             };
             let esc: i64 = str_byte(p.input, p.pos);
             p.pos = p.pos + 1;
-            if esc == 34 { out.push(34); }
-            else if esc == 92 { out.push(92); }
-            else if esc == 47 { out.push(47); }
-            else if esc == 98 { out.push(8); }
-            else if esc == 102 { out.push(12); }
-            else if esc == 110 { out.push(10); }
-            else if esc == 114 { out.push(13); }
-            else if esc == 116 { out.push(9); }
+            if esc == 34 { cu_push_u8(&out, 34); }
+            else if esc == 92 { cu_push_u8(&out, 92); }
+            else if esc == 47 { cu_push_u8(&out, 47); }
+            else if esc == 98 { cu_push_u8(&out, 8); }
+            else if esc == 102 { cu_push_u8(&out, 12); }
+            else if esc == 110 { cu_push_u8(&out, 10); }
+            else if esc == 114 { cu_push_u8(&out, 13); }
+            else if esc == 116 { cu_push_u8(&out, 9); }
             else if esc == 117 {
                 let h: CuHex = cu_parse_hex4(p);
                 p = h.p;
@@ -342,7 +350,7 @@ fn cu_dedup_fields(fields: Vec<JsonTField>) -> Vec<JsonTField> {
         if found >= 0 {
             acc[found] = JsonTField { key: acc[found].key, value: fields[i].value };
         } else {
-            acc.push(fields[i]);
+            cu_push_jsontfield(&acc, fields[i]);
         };
         i = i + 1;
     }
@@ -430,7 +438,7 @@ fn cu_parse_array_items(p_in: CuParser, depth: i64, items: Vec<JsonT>) -> CuPVal
         let r: CuPVal = cu_parse_value(p, depth + 1);
         p = r.p;
         if !p.failed {
-            items.push(r.value);
+            cu_push_jsont(&items, r.value);
             let sep: CuSep = cu_sep(p, 93);
             p = sep.p;
             done = sep.done;
@@ -468,7 +476,7 @@ fn cu_parse_object_field(p_in: CuParser, depth: i64, fields: &Vec<JsonTField>) -
     let vr: CuPVal = cu_parse_value(p, depth + 1);
     p = vr.p;
     if p.failed { return p; };
-    fields.push(JsonTField { key: kr.value, value: vr.value });
+    cu_push_jsontfield(&fields, JsonTField { key: kr.value, value: vr.value });
     return p;
 }
 
@@ -610,7 +618,7 @@ fn cu_nest(path: &Vec<Str>, value: JsonT) -> JsonT {
     let i: i64 = len(path) - 1;
     while i >= 0 {
         let fields: Vec<JsonTField> = Vec::new();
-        fields.push(JsonTField { key: path[i], value: acc });
+        cu_push_jsontfield(&fields, JsonTField { key: path[i], value: acc });
         acc = JsonT::JObject(fields);
         i = i - 1;
     }
@@ -619,22 +627,22 @@ fn cu_nest(path: &Vec<Str>, value: JsonT) -> JsonT {
 
 fn cu_path1(a: string) -> Vec<Str> {
     let p: Vec<Str> = Vec::new();
-    p.push(cu_s(a));
+    cu_push_str(&p, cu_s(a));
     return p;
 }
 
 fn cu_path2(a: string, b: Str) -> Vec<Str> {
     let p: Vec<Str> = Vec::new();
-    p.push(cu_s(a));
-    p.push(b);
+    cu_push_str(&p, cu_s(a));
+    cu_push_str(&p, b);
     return p;
 }
 
 fn cu_path3(a: Str, b: Str, c: string) -> Vec<Str> {
     let p: Vec<Str> = Vec::new();
-    p.push(a);
-    p.push(b);
-    p.push(cu_s(c));
+    cu_push_str(&p, a);
+    cu_push_str(&p, b);
+    cu_push_str(&p, cu_s(c));
     return p;
 }
 
@@ -690,12 +698,12 @@ fn cu_legacy_agent_roots(parsed: &JsonT, id: Str) -> Vec<Str> {
     let roots: Vec<Str> = Vec::new();
     let mode_v: JsonT = cu_lookup_or_null(cu_s("mode"), parsed);
     match cu_own_record(&mode_v, id) {
-        Some(_) => { roots.push(cu_s("mode")); },
+        Some(_) => { cu_push_str(&roots, cu_s("mode")); },
         None => {}
     }
     let agent_v: JsonT = cu_lookup_or_null(cu_s("agent"), parsed);
     match cu_own_record(&agent_v, id) {
-        Some(_) => { roots.push(cu_s("agent")); },
+        Some(_) => { cu_push_str(&roots, cu_s("agent")); },
         None => {}
     }
     return roots;
@@ -797,14 +805,14 @@ fn cu_prune_empty_object_path(text: Str, root_key: Str, child_key: Str) -> Resul
 
 fn cu_path1_str(a: Str) -> Vec<Str> {
     let p: Vec<Str> = Vec::new();
-    p.push(a);
+    cu_push_str(&p, a);
     return p;
 }
 
 fn cu_path2_str(a: Str, b: Str) -> Vec<Str> {
     let p: Vec<Str> = Vec::new();
-    p.push(a);
-    p.push(b);
+    cu_push_str(&p, a);
+    cu_push_str(&p, b);
     return p;
 }
 
@@ -1091,7 +1099,7 @@ fn cu_mkdir_p(facts: &CuFsFacts, dir: Str) -> bool {
         return facts.entries[idx].kind == 2;
     };
     if !cu_mkdir_p(facts, cu_filename_dirname(dir)) { return false; };
-    facts.entries.push(CuFileEntry {
+    cu_push_fileentry(&facts.entries, CuFileEntry {
         path: dir, kind: 2, content: str_empty(), read_err: 0, read_msg: str_empty(),
     });
     return true;
@@ -1116,7 +1124,7 @@ fn cu_write_with_dirs(facts: &CuFsFacts, path: Str, content: Str) -> CuWrite {
             path: path, kind: 1, content: content, read_err: 0, read_msg: str_empty(),
         };
     } else {
-        facts.entries.push(CuFileEntry {
+        cu_push_fileentry(&facts.entries, CuFileEntry {
             path: path, kind: 1, content: content, read_err: 0, read_msg: str_empty(),
         });
     };

@@ -5,6 +5,11 @@
 // /fix/xdg/opencode (the oracle's OPENCODE_CONFIG_DIR).
 @import "../src/config_update.sla"
 
+// P2 face63: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_fileentry(v: &Vec<CuFileEntry>, x: CuFileEntry) { v.push(x); }
+
+
 fn esc(s: Str) -> Str {
     let out: Str = str_empty();
     let i: u64 = 0;
@@ -72,7 +77,7 @@ fn main() {
     show("edit7", edit1("{\"a\":5}", cu_path2_str(cu_s("a"), cu_s("b")), true, JsonT::JBool(true)));
     show("edit8", edit1("", cu_path1("shell"), true, JsonT::JString(cu_s("x"))));
     let bom: Vec<u8> = Vec::new();
-    bom.push(239); bom.push(187); bom.push(191);
+    h_push_u8(&bom, 239); h_push_u8(&bom, 187); h_push_u8(&bom, 191);
     let bom_text: Str = str_cat(str_from_vec(bom), cu_s("{\"a\":1}"));
     show("edit9", cu_edit(bom_text, cu_path1("b"), true, JsonT::JNumber(cu_s("2"))));
     show("edit10", edit1("{\"a\":1} x", cu_path1("b"), true, JsonT::JNumber(cu_s("2"))));
@@ -117,17 +122,17 @@ fn main() {
     show("ap7", cu_apply_patch(cu_s("{}"), &ap7p));
     // update over facts
     let es: Vec<CuFileEntry> = Vec::new();
-    es.push(entry("/fix/cfg1", 2, "", 0, ""));
-    es.push(entry("/fix/cfg2", 2, "", 0, ""));
-    es.push(entry("/fix/cfg2/opencode.json", 1, "{\"shell\":\"a\"}", 0, ""));
-    es.push(entry("/fix/cfg2/opencode.jsonc", 1, "{\"shell\":\"b\"}", 0, ""));
-    es.push(entry("/fix/cfg3", 2, "", 0, ""));
-    es.push(entry("/fix/cfg3/opencode.json", 1, "{\"shell\":\"a\"}", 0, ""));
-    es.push(entry("/fix/cfg4", 2, "", 0, ""));
-    es.push(entry("/fix/cfg4/opencode.jsonc", 2, "", 2, "Invalid argument"));
-    es.push(entry("/fix/cfg5file", 1, "x", 0, ""));
-    es.push(entry("/fix/cfg8", 2, "", 0, ""));
-    es.push(entry("/fix/cfg8/opencode.jsonc", 1, "{bad", 0, ""));
+    h_push_fileentry(&es, entry("/fix/cfg1", 2, "", 0, ""));
+    h_push_fileentry(&es, entry("/fix/cfg2", 2, "", 0, ""));
+    h_push_fileentry(&es, entry("/fix/cfg2/opencode.json", 1, "{\"shell\":\"a\"}", 0, ""));
+    h_push_fileentry(&es, entry("/fix/cfg2/opencode.jsonc", 1, "{\"shell\":\"b\"}", 0, ""));
+    h_push_fileentry(&es, entry("/fix/cfg3", 2, "", 0, ""));
+    h_push_fileentry(&es, entry("/fix/cfg3/opencode.json", 1, "{\"shell\":\"a\"}", 0, ""));
+    h_push_fileentry(&es, entry("/fix/cfg4", 2, "", 0, ""));
+    h_push_fileentry(&es, entry("/fix/cfg4/opencode.jsonc", 2, "", 2, "Invalid argument"));
+    h_push_fileentry(&es, entry("/fix/cfg5file", 1, "x", 0, ""));
+    h_push_fileentry(&es, entry("/fix/cfg8", 2, "", 0, ""));
+    h_push_fileentry(&es, entry("/fix/cfg8/opencode.jsonc", 1, "{bad", 0, ""));
     let facts: CuFsFacts = CuFsFacts { entries: es, config_dir: cu_s("/fix/xdg/opencode") };
     let u1p: JsonT = parse("{\"shell\":\"zsh\"}");
     show("u1", cu_update(&facts, true, cu_s("/fix/cfg1"), &u1p));
