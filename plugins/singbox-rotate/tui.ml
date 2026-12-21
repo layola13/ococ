@@ -164,7 +164,7 @@ let status_table (state : Breaklimit_common.state) =
   if not state.enabled then
     "breaklimit: off\n\n/breaklimit-start 开启节点轮询"
   else
-    let header = [ "#"; "节点"; "分组"; "类型"; "端口"; "延迟"; "速度"; "" ] in
+    let header = [ "#"; "节点"; "分组"; "类型"; "地址"; "延迟"; "速度"; "" ] in
     let rows =
       List.mapi
         (fun i (n : node) ->
@@ -179,8 +179,8 @@ let status_table (state : Breaklimit_common.state) =
             (if n.group = "" then "-" else n.group);
             (if n.transport = "" || n.transport = "tcp" then n.kind
              else n.kind ^ "/" ^ n.transport);
-            string_of_int n.port;
-            Printf.sprintf "%dms" n.ms;
+            endpoint n;
+            (if n.ms > 0 then Printf.sprintf "%dms" n.ms else "未测速");
             pretty_speed n.speed;
             status;
           ])

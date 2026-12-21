@@ -1196,10 +1196,14 @@ let int_field_of obj key =
   | _ -> None
 
 (* Metadata for the status table, read back from the generated
-   outbound object (type/port/transport are already there). *)
+   outbound object (server address/type/port/transport are already
+   there). *)
 let node_meta_of_outbound ~tag ~name ~group (outbound : Json.t) =
   let kind =
     Option.value (string_field_of outbound "type") ~default:""
+  in
+  let host =
+    Option.value (string_field_of outbound "server") ~default:""
   in
   let port =
     Option.value (int_field_of outbound "server_port") ~default:0
@@ -1215,6 +1219,7 @@ let node_meta_of_outbound ~tag ~name ~group (outbound : Json.t) =
   {
     Breaklimit_common.tag = tag;
     name;
+    host;
     kind;
     port;
     transport;
@@ -1395,6 +1400,19 @@ let proxy_resolve_hook _event =
       if cfg.sub_urls = [] && cfg.nodes = [] then Ok (Json.Object [])
       else
         let direct_proxies, outbounds, meta = collect_outbounds cfg in
+        (* VPN_DEBUG_NODES=1: print the parsed node table (real
+           subscription data, no probe, no state writes) and stop.
+           Used to verify parsing on a machine without sing-box. *)
+        if Sys.getenv_opt "VPN_DEBUG_NODES" = Some "1" then begin
+          log_line "parsed %d node(s) from %d subscription(s)"
+            (List.length meta) (List.length cfg.sub_urls);
+          List.iteri
+            (fun i (n : Breaklimit_common.node) ->
+              log_line "%s" (Breaklimit_common.node_line ~current:"" i n))
+            meta;
+          Ok (Json.Object [])
+        end
+        else
         let direct_proxies = dedup_strings direct_proxies in
         let outbounds =
           if outbounds = [] && List.length direct_proxies = 1 then []

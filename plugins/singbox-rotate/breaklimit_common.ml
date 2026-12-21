@@ -37,6 +37,7 @@ let read_file path =
 type node = {
   tag : string;
   name : string;
+  host : string; (* server address / IP, never credentials *)
   kind : string; (* vless, vmess, trojan, shadowsocks, hysteria2, http, socks *)
   port : int;
   transport : string; (* tcp, ws, grpc, http, ... *)
@@ -46,12 +47,16 @@ type node = {
 }
 
 let empty_node ~tag =
-  { tag; name = tag; kind = ""; port = 0; transport = ""; group = ""; ms = 0; speed = 0 }
+  { tag; name = tag; host = ""; kind = ""; port = 0; transport = ""; group = ""; ms = 0; speed = 0 }
 
 let pretty_speed bps =
   if bps <= 0 then "-"
   else if bps >= 1_000_000 then Printf.sprintf "%.1fMB/s" (float_of_int bps /. 1e6)
   else Printf.sprintf "%dKB/s" (bps / 1024)
+
+let endpoint (n : node) =
+  if n.host = "" then Printf.sprintf ":%d" n.port
+  else Printf.sprintf "%s:%d" n.host n.port
 
 let node_line ~current i (n : node) =
   let mark = if n.tag = current then "▶" else " " in
@@ -60,10 +65,10 @@ let node_line ~current i (n : node) =
     else if n.transport = "" || n.transport = "tcp" then n.kind
     else n.kind ^ "/" ^ n.transport
   in
-  Printf.sprintf "  #%d %s %s [%s] %s :%d %dms %s" (i + 1) mark
+  Printf.sprintf "  #%d %s %s [%s] %s %s %dms %s" (i + 1) mark
     (if n.name = "" then n.tag else n.name)
     (if n.group = "" then "-" else n.group)
-    kind n.port n.ms (pretty_speed n.speed)
+    kind (endpoint n) n.ms (pretty_speed n.speed)
 
 
 type state = {
@@ -129,6 +134,7 @@ let read_state () =
                             {
                               tag;
                               name = (let v = s "name" in if v = "" then tag else v);
+                              host = s "host";
                               kind = s "kind";
                               port = n "port";
                               transport = s "transport";
@@ -179,6 +185,7 @@ let write_state (state : state) =
              [
                ("tag", Json.String n.tag);
                ("name", Json.String n.name);
+               ("host", Json.String n.host);
                ("kind", Json.String n.kind);
                ("port", Json.Number (string_of_int n.port));
                ("transport", Json.String n.transport);
