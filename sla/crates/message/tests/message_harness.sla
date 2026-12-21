@@ -186,6 +186,581 @@ fn print_w(i: i64, x: f64) {
     str_println(line);
 }
 
+// P1 expansion mirroring message_oracle.ml sections I/F/R/S/K/
+// Da/Do/Wa/Wo/M/Mx/T line for line.
+fn lab(prefix: string, i: i64) -> Str {
+    return str_cat(lit(prefix), idx_str(i));
+}
+
+fn emit(label: Str, body: Str) {
+    str_println(str_cat(str_cat(label, lit(" ")), body));
+}
+
+fn canon_line(prefix: string, i: i64, j: Json) {
+    emit(lab(prefix, i), json_canon(&j));
+}
+
+fn canon_of(j: Json) -> Str {
+    return json_canon(&j);
+}
+
+fn byte_str(b: i64) -> Str {
+    let v: Vec<u8> = Vec::new();
+    v.push(b as u8);
+    return str_from_vec(v);
+}
+
+fn bs2(a: i64, b: i64) -> Str {
+    let v: Vec<u8> = Vec::new();
+    v.push(a as u8);
+    v.push(b as u8);
+    return str_from_vec(v);
+}
+
+fn bs3(a: i64, b: i64, c: i64) -> Str {
+    let v: Vec<u8> = Vec::new();
+    v.push(a as u8);
+    v.push(b as u8);
+    v.push(c as u8);
+    return str_from_vec(v);
+}
+
+fn bs4(a: i64, b: i64, c: i64, d: i64) -> Str {
+    let v: Vec<u8> = Vec::new();
+    v.push(a as u8);
+    v.push(b as u8);
+    v.push(c as u8);
+    v.push(d as u8);
+    return str_from_vec(v);
+}
+
+fn repeat_str(s: Str, n: i64) -> Str {
+    let r: Str = lit("");
+    let i: i64 = 0;
+    while i < n {
+        r = str_cat(r, s);
+        i = i + 1;
+    }
+    return r;
+}
+
+fn tag_of(j: &Json) -> Str {
+    return match *j {
+        Json::Null => { lit("null") },
+        Json::Bool(_) => { lit("bool") },
+        Json::Int(_) => { lit("int") },
+        Json::Float(_) => { lit("float") },
+        Json::Text(_) => { lit("string") },
+        Json::Arr(_) => { lit("array") },
+        Json::Obj(_) => { lit("object") }
+    };
+}
+
+fn h_ints_a(v: &Vec<i64>) {
+    v.push(2); v.push(-2); v.push(3); v.push(-3);
+    v.push(127); v.push(128); v.push(255); v.push(256);
+    v.push(-128); v.push(-129); v.push(32767); v.push(32768);
+    v.push(-32768); v.push(-32769); v.push(65535); v.push(65536);
+    v.push(1073741823); v.push(1073741824); v.push(1073741825);
+    v.push(-1073741823); v.push(-1073741824);
+    v.push(2147483647); v.push(2147483648);
+    v.push(-2147483647); v.push(-2147483648);
+    v.push(4294967295); v.push(4294967296); v.push(-4294967296);
+}
+
+fn h_ints_b(v: &Vec<i64>) {
+    v.push(4503599627370495); v.push(4503599627370496);
+    v.push(4503599627370497); v.push(-4503599627370496);
+    v.push(2305843009213693951); v.push(2305843009213693952);
+    v.push(-2305843009213693952);
+    v.push(4611686018427387903);
+    v.push(-4611686018427387904);
+    v.push(4611686018427387902); v.push(4611686018427387901);
+    v.push(-4611686018427387903); v.push(-4611686018427387902);
+    v.push(1000000007); v.push(-1000000007);
+    v.push(123456789012345); v.push(-123456789012345);
+}
+
+fn h_ints() {
+    let v: Vec<i64> = Vec::new();
+    h_ints_a(&v);
+    h_ints_b(&v);
+    let k: i64 = 0;
+    while k < len(v) {
+        canon_line("I", k, Json::Int(v[k]));
+        k = k + 1;
+    }
+    let i: i64 = -25;
+    while i <= 25 {
+        canon_line("Iq", i + 25, Json::Int(i * i - 3 * i + 7));
+        i = i + 1;
+    }
+}
+
+fn h_float_bits_a(v: &Vec<u64>) {
+    v.push(f64_to_bits(0.0)); v.push(f64_to_bits(-0.0));
+    v.push(f64_to_bits(1.0)); v.push(f64_to_bits(-1.0));
+    v.push(f64_to_bits(0.5)); v.push(f64_to_bits(-0.5));
+    v.push(f64_to_bits(1.5)); v.push(f64_to_bits(3.141592653589793));
+    v.push(f64_to_bits(-3.141592653589793));
+    v.push(f64_to_bits(2.718281828459045));
+    v.push(f64_to_bits(1.0 / 3.0)); v.push(f64_to_bits(2.0 / 3.0));
+    v.push(f64_to_bits(10.0 / 3.0));
+    v.push(f64_to_bits(1.4142135623730951));
+    v.push(f64_to_bits(1000000.0)); v.push(f64_to_bits(1000000000000000.0));
+    v.push(f64_to_bits(10000000000000000.0));
+    v.push(f64_to_bits(9007199254740992.0));
+    v.push(f64_to_bits(9007199254740993.0));
+    v.push(f64_to_bits(1.0e100)); v.push(f64_to_bits(1.0e308));
+    v.push(f64_to_bits(-1.0e308));
+}
+
+fn h_float_bits_b(v: &Vec<u64>) {
+    v.push(f64_to_bits(1.7976931348623157e308));
+    v.push(f64_to_bits(-1.7976931348623157e308));
+    v.push(f64_to_bits(2.2250738585072014e-308));
+    v.push(f64_to_bits(-2.2250738585072014e-308));
+    v.push(f64_to_bits(2.220446049250313e-16));
+    v.push(f64_to_bits(1.0e-100)); v.push(f64_to_bits(1.0e-300));
+    v.push(f64_to_bits(1.0e-308)); v.push(f64_to_bits(5.0e-324));
+    v.push(f64_to_bits(-5.0e-324)); v.push(f64_to_bits(1.0e-323));
+    v.push(f64_to_bits(2.2250738585072014e-308));
+    v.push(f64_to_bits(123456.789)); v.push(f64_to_bits(-987.654321));
+    v.push(f64_to_bits(0.1)); v.push(f64_to_bits(0.2));
+    v.push(f64_to_bits(0.3)); v.push(f64_to_bits(0.1 + 0.2));
+    v.push(f64_to_bits(1.0 / 0.0)); v.push(f64_to_bits(-1.0 / 0.0));
+    v.push(f64_to_bits(0.0 / 0.0)); v.push(f64_to_bits(-1.0 / 0.0));
+    v.push(f64_to_bits(1.0 / -0.0));
+}
+
+fn h_floats() {
+    let v: Vec<u64> = Vec::new();
+    h_float_bits_a(&v);
+    h_float_bits_b(&v);
+    let k: i64 = 0;
+    while k < len(v) {
+        let j: Json = Json::Float(v[k]);
+        let body: Str = json_canon(&j);
+        body = str_cat(body, lit(" val="));
+        body = str_cat(body, hex16(f64_to_bits(json_float_value(j))));
+        emit(lab("F", k), body);
+        k = k + 1;
+    }
+    let i: i64 = -20;
+    while i <= 20 {
+        canon_line("Fq", i + 20, json_float((i as f64) * 0.1));
+        i = i + 1;
+    }
+    let n: i64 = 1;
+    while n <= 20 {
+        let body: Str = canon_of(json_float(1.0 / (n as f64)));
+        let body2: Str = str_cat(str_cat(body, lit(" ")),
+            canon_of(json_float(-1.0 / (n as f64))));
+        emit(lab("Fr", n), body2);
+        n = n + 1;
+    }
+    let p: f64 = 1.0;
+    let e: i64 = 0;
+    while e <= 20 {
+        canon_line("Fp", e, json_float(p));
+        p = p * 2.0;
+        e = e + 1;
+    }
+    let q: f64 = 1.0;
+    let e2: i64 = 0;
+    while e2 <= 20 {
+        canon_line("Fn", e2, json_float(q));
+        q = q / 2.0;
+        e2 = e2 + 1;
+    }
+}
+
+fn h_raws_push(sign: &Vec<i64>, biased: &Vec<i64>, frac: &Vec<i64>,
+               s: i64, b: i64, f: i64) {
+    sign.push(s);
+    biased.push(b);
+    frac.push(f);
+}
+
+fn h_raws_fill(sign: &Vec<i64>, biased: &Vec<i64>, frac: &Vec<i64>) {
+    h_raws_push(sign, biased, frac, 0, 0, 0);
+    h_raws_push(sign, biased, frac, 1, 0, 0);
+    h_raws_push(sign, biased, frac, 0, 0, 1);
+    h_raws_push(sign, biased, frac, 1, 0, 1);
+    h_raws_push(sign, biased, frac, 0, 0, 2);
+    h_raws_push(sign, biased, frac, 0, 0, 12345);
+    h_raws_push(sign, biased, frac, 0, 1, 0);
+    h_raws_push(sign, biased, frac, 1, 1, 0);
+    h_raws_push(sign, biased, frac, 0, 1, 1);
+    h_raws_push(sign, biased, frac, 0, 1023, 0);
+    h_raws_push(sign, biased, frac, 1, 1023, 0);
+    h_raws_push(sign, biased, frac, 0, 1023, 1);
+    h_raws_push(sign, biased, frac, 0, 1024, 0);
+    h_raws_push(sign, biased, frac, 0, 2046, 0);
+    h_raws_push(sign, biased, frac, 1, 2046, 0);
+    h_raws_push(sign, biased, frac, 0, 2047, 0);
+    h_raws_push(sign, biased, frac, 1, 2047, 0);
+    h_raws_push(sign, biased, frac, 0, 2047, 1);
+    h_raws_push(sign, biased, frac, 0, 2047, 2251799813685248);
+    h_raws_push(sign, biased, frac, 1, 2047, 2251799813685248);
+    h_raws_push(sign, biased, frac, 0, 2047, 4503599627370495);
+    h_raws_push(sign, biased, frac, 0, 500, 987654321);
+    h_raws_push(sign, biased, frac, 1, 1500, 123456789);
+    h_raws_push(sign, biased, frac, 0, 1022, 4503599627370495);
+    h_raws_push(sign, biased, frac, 1, 2, 4503599627370495);
+}
+
+fn h_raws() {
+    let sign: Vec<i64> = Vec::new();
+    let biased: Vec<i64> = Vec::new();
+    let frac: Vec<i64> = Vec::new();
+    h_raws_fill(&sign, &biased, &frac);
+    let k: i64 = 0;
+    while k < len(sign) {
+        let bits: u64 = ((sign[k] as u64) << (63 as u64))
+            | ((biased[k] as u64) << (52 as u64)) | (frac[k] as u64);
+        let j: Json = json_float(json_float_value(Json::Float(bits)));
+        let body: Str = json_canon(&j);
+        body = str_cat(body, lit(" val="));
+        body = str_cat(body, hex16(f64_to_bits(json_float_value(j))));
+        emit(lab("R", k), body);
+        k = k + 1;
+    }
+}
+
+fn h_strings_fill(v: &Vec<Str>) {
+    v.push(lit("hello"));
+    v.push(lit("hello world"));
+    v.push(lit("  leading"));
+    v.push(lit("trailing  "));
+    v.push(lit("\r\n"));
+    v.push(bs3(127, 128, 255));
+    v.push(bs4(195, 169, 195, 168));
+    v.push(str_cat(bs3(228, 184, 173), bs3(230, 150, 135)));
+    v.push(bs4(240, 159, 152, 128));
+    v.push(bs2(192, 128));
+    v.push(bs3(237, 160, 128));
+    v.push(bs4(244, 144, 128, 128));
+    v.push(bs2(228, 184));
+    v.push(bs3(240, 159, 152));
+    v.push(str_cat(str_cat(lit("a"), byte_str(255)), lit("b")));
+    v.push(lit("\"quoted\""));
+    v.push(lit("'single'"));
+    v.push(lit("back\\slash\\\\"));
+    v.push(lit("tab\tsep"));
+    v.push(str_cat(str_cat(lit("null"), byte_str(0)),
+        str_cat(lit("inside"), byte_str(0))));
+    v.push(repeat_str(lit("a"), 100));
+    v.push(repeat_str(lit("ab"), 50));
+    v.push(repeat_str(bs2(195, 169), 40));
+    v.push(repeat_str(lit("0123456789"), 30));
+    v.push(repeat_str(lit("x"), 64));
+    v.push(repeat_str(lit("y"), 65));
+}
+
+fn h_strings() {
+    let b: i64 = 0;
+    while b <= 255 {
+        canon_line("S", b, Json::Text(byte_str(b)));
+        b = b + 1;
+    }
+    let v: Vec<Str> = Vec::new();
+    h_strings_fill(&v);
+    let k: i64 = 0;
+    while k < len(v) {
+        canon_line("Sx", k, Json::Text(v[k]));
+        k = k + 1;
+    }
+}
+
+fn obj1(key: Str, value: Json) -> Json {
+    let fields: Vec<JsonField> = Vec::new();
+    fields.push(JsonField { key: key, value: value });
+    return Json::Obj(fields);
+}
+
+fn h_keys_loop() {
+    let b: i64 = 0;
+    while b <= 31 {
+        canon_line("K", b, obj1(byte_str(b * 8), Json::Int(b)));
+        b = b + 1;
+    }
+}
+
+fn h_key_obj_0() -> Json { return obj1(lit(""), Json::Int(1)); }
+
+fn h_key_obj_1() -> Json {
+    let dup: Vec<JsonField> = Vec::new();
+    dup.push(JsonField { key: lit("a"), value: Json::Int(1) });
+    dup.push(JsonField { key: lit("a"), value: Json::Int(2) });
+    return Json::Obj(dup);
+}
+
+fn h_key_obj_2() -> Json {
+    let dup3: Vec<JsonField> = Vec::new();
+    dup3.push(JsonField { key: lit("a"), value: Json::Int(1) });
+    dup3.push(JsonField { key: lit("a"), value: Json::Int(1) });
+    dup3.push(JsonField { key: lit("a"), value: Json::Int(1) });
+    return Json::Obj(dup3);
+}
+
+fn h_key_obj_3() -> Json {
+    let esc_keys: Vec<JsonField> = Vec::new();
+    esc_keys.push(JsonField { key: lit("a\"b"), value: Json::Bool(true) });
+    esc_keys.push(JsonField { key: lit("c\\d"), value: Json::Null });
+    return Json::Obj(esc_keys);
+}
+
+fn h_key_obj_4() -> Json {
+    let byte_keys: Vec<JsonField> = Vec::new();
+    byte_keys.push(JsonField { key: byte_str(0), value: Json::Int(0) });
+    byte_keys.push(JsonField { key: byte_str(255), value: Json::Int(255) });
+    return Json::Obj(byte_keys);
+}
+
+fn h_key_obj_5() -> Json {
+    return obj1(repeat_str(lit("k"), 80), Json::Text(lit("v")));
+}
+
+fn h_key_obj_6() -> Json {
+    let rev: Vec<JsonField> = Vec::new();
+    rev.push(JsonField { key: lit("z"), value: Json::Int(26) });
+    rev.push(JsonField { key: lit("y"), value: Json::Int(25) });
+    rev.push(JsonField { key: lit("x"), value: Json::Int(24) });
+    return Json::Obj(rev);
+}
+
+fn h_key_obj_7() -> Json {
+    let num_keys: Vec<JsonField> = Vec::new();
+    num_keys.push(JsonField { key: lit("10"), value: Json::Int(10) });
+    num_keys.push(JsonField { key: lit("2"), value: Json::Int(2) });
+    num_keys.push(JsonField { key: lit("1"), value: Json::Int(1) });
+    return Json::Obj(num_keys);
+}
+
+fn h_key_obj(k: i64) -> Json {
+    if k == 0 { return h_key_obj_0(); };
+    if k == 1 { return h_key_obj_1(); };
+    if k == 2 { return h_key_obj_2(); };
+    if k == 3 { return h_key_obj_3(); };
+    if k == 4 { return h_key_obj_4(); };
+    if k == 5 { return h_key_obj_5(); };
+    if k == 6 { return h_key_obj_6(); };
+    return h_key_obj_7();
+}
+
+fn h_keys_x() {
+    let k: i64 = 0;
+    while k <= 7 {
+        canon_line("Kx", k, h_key_obj(k));
+        k = k + 1;
+    }
+}
+
+fn h_nesting() {
+    let deep: Json = Json::Int(42);
+    let d: i64 = 0;
+    while d <= 30 {
+        canon_line("Da", d, deep);
+        let wrap: Vec<Json> = Vec::new();
+        wrap.push(deep);
+        deep = Json::Arr(wrap);
+        d = d + 1;
+    }
+    let deep_obj: Json = Json::Text(lit("leaf"));
+    let e: i64 = 0;
+    while e <= 30 {
+        canon_line("Do", e, deep_obj);
+        deep_obj = obj1(lit("n"), deep_obj);
+        e = e + 1;
+    }
+    let wide: Vec<Json> = Vec::new();
+    let i: i64 = 0;
+    while i < 50 {
+        wide.push(Json::Int(i * i));
+        i = i + 1;
+    }
+    emit(lit("Wa"), canon_of(Json::Arr(wide)));
+    let fields: Vec<JsonField> = Vec::new();
+    let j: i64 = 0;
+    while j < 50 {
+        fields.push(JsonField {
+            key: str_cat(lit("k"), idx_str(j)), value: Json::Int(j) });
+        j = j + 1;
+    }
+    emit(lit("Wo"), canon_of(Json::Obj(fields)));
+}
+
+fn h_mixed_inner(i: i64) -> Vec<Json> {
+    let inner: Vec<Json> = Vec::new();
+    inner.push(Json::Bool(i % 2 == 0));
+    inner.push(json_float((i as f64) / 7.0));
+    inner.push(Json::Null);
+    return inner;
+}
+
+fn h_mixed_fields_a(fields: &Vec<JsonField>, i: i64) {
+    fields.push(JsonField { key: lit("i"), value: Json::Int(i) });
+    fields.push(JsonField {
+        key: lit("s"),
+        value: Json::Text(str_cat(lit("v"), idx_str(i))) });
+}
+
+fn h_mixed_fields_b(fields: &Vec<JsonField>, i: i64) {
+    fields.push(JsonField { key: lit("a"), value: Json::Arr(h_mixed_inner(i)) });
+    fields.push(JsonField {
+        key: lit("o"), value: obj1(lit("x"), Json::Int(0 - i)) });
+}
+
+fn h_mixed_one(i: i64) -> Json {
+    let fields: Vec<JsonField> = Vec::new();
+    h_mixed_fields_a(&fields, i);
+    h_mixed_fields_b(&fields, i);
+    return Json::Obj(fields);
+}
+
+fn h_mixed_loop() {
+    let i: i64 = 0;
+    while i <= 40 {
+        canon_line("M", i, h_mixed_one(i));
+        i = i + 1;
+    }
+}
+
+fn h_empty_arr() -> Json {
+    let v: Vec<Json> = Vec::new();
+    return Json::Arr(v);
+}
+
+fn h_empty_obj() -> Json {
+    let v: Vec<JsonField> = Vec::new();
+    return Json::Obj(v);
+}
+
+fn h_arr1(j: Json) -> Json {
+    let v: Vec<Json> = Vec::new();
+    v.push(j);
+    return Json::Arr(v);
+}
+
+fn h_mx_obj_0() -> Json {
+    let mx0: Vec<Json> = Vec::new();
+    mx0.push(h_empty_arr());
+    mx0.push(h_empty_obj());
+    mx0.push(h_arr1(h_empty_obj()));
+    return Json::Arr(mx0);
+}
+
+fn h_mx_obj_1() -> Json {
+    let mx1: Vec<JsonField> = Vec::new();
+    let empty_arr2: Vec<Json> = Vec::new();
+    let empty_obj3: Vec<JsonField> = Vec::new();
+    mx1.push(JsonField { key: lit("a"), value: Json::Arr(empty_arr2) });
+    mx1.push(JsonField { key: lit("b"), value: Json::Obj(empty_obj3) });
+    return Json::Obj(mx1);
+}
+
+fn h_mx_obj_2() -> Json {
+    let nulls: Vec<Json> = Vec::new();
+    nulls.push(Json::Null);
+    nulls.push(Json::Null);
+    nulls.push(Json::Null);
+    return Json::Arr(nulls);
+}
+
+fn h_mx_obj_3() -> Json {
+    let bools: Vec<Json> = Vec::new();
+    bools.push(Json::Bool(true));
+    bools.push(Json::Bool(false));
+    bools.push(Json::Bool(true));
+    return Json::Arr(bools);
+}
+
+fn h_mx_obj_4() -> Json {
+    let deep_arr: Vec<Json> = Vec::new();
+    deep_arr.push(Json::Int(1));
+    return obj1(lit("arr"),
+        Json::Arr(h_wrap_obj(lit("deep"), Json::Arr(deep_arr))));
+}
+
+fn h_mx_obj_5() -> Json {
+    let objs: Vec<Json> = Vec::new();
+    let a: i64 = 0;
+    while a < 10 {
+        objs.push(obj1(lit("i"), Json::Int(a)));
+        a = a + 1;
+    }
+    return Json::Arr(objs);
+}
+
+fn h_mx_obj_6() -> Json {
+    let fields: Vec<JsonField> = Vec::new();
+    let b: i64 = 0;
+    while b < 10 {
+        let pair: Vec<Json> = Vec::new();
+        pair.push(Json::Int(b));
+        pair.push(Json::Int(0 - b));
+        fields.push(JsonField {
+            key: str_cat(lit("f"), idx_str(b)), value: Json::Arr(pair) });
+        b = b + 1;
+    }
+    return Json::Obj(fields);
+}
+
+fn h_mx_obj(k: i64) -> Json {
+    if k == 0 { return h_mx_obj_0(); };
+    if k == 1 { return h_mx_obj_1(); };
+    if k == 2 { return h_mx_obj_2(); };
+    if k == 3 { return h_mx_obj_3(); };
+    if k == 4 { return h_mx_obj_4(); };
+    if k == 5 { return h_mx_obj_5(); };
+    return h_mx_obj_6();
+}
+
+fn h_mixed_x() {
+    let k: i64 = 0;
+    while k <= 6 {
+        canon_line("Mx", k, h_mx_obj(k));
+        k = k + 1;
+    }
+}
+
+fn h_wrap_obj(key: Str, value: Json) -> Vec<Json> {
+    let v: Vec<Json> = Vec::new();
+    v.push(obj1(key, value));
+    return v;
+}
+
+fn h_tagged_one(k: i64, j: Json) {
+    let body: Str = tag_of(&j);
+    body = str_cat(body, lit(" "));
+    body = str_cat(body, json_canon(&j));
+    body = str_cat(body, lit(" val="));
+    body = str_cat(body, hex16(f64_to_bits(json_float_value(j))));
+    emit(lab("T", k), body);
+}
+
+fn h_tagged() {
+    h_tagged_one(0, Json::Null);
+    h_tagged_one(1, Json::Bool(true));
+    h_tagged_one(2, Json::Bool(false));
+    h_tagged_one(3, Json::Int(0));
+    h_tagged_one(4, Json::Int(4611686018427387903));
+    h_tagged_one(5, json_float(0.0));
+    h_tagged_one(6, json_float(-0.0));
+    h_tagged_one(7, json_float(0.0 / 0.0));
+    h_tagged_one(8, Json::Text(lit("")));
+    h_tagged_one(9, Json::Text(lit("x")));
+    let empty_arr: Vec<Json> = Vec::new();
+    h_tagged_one(10, Json::Arr(empty_arr));
+    let one_null: Vec<Json> = Vec::new();
+    one_null.push(Json::Null);
+    h_tagged_one(11, Json::Arr(one_null));
+    let empty_obj: Vec<JsonField> = Vec::new();
+    h_tagged_one(12, Json::Obj(empty_obj));
+    h_tagged_one(13, obj1(lit("a"), json_float(1.5)));
+}
+
 fn main() -> i32 {
     let i: i64 = 0;
     while i < 21 {
@@ -195,5 +770,15 @@ fn main() -> i32 {
     print_w(0, 2.25);
     print_w(1, -61.0);
     print_w(2, 0.1);
+    h_ints();
+    h_floats();
+    h_raws();
+    h_strings();
+    h_keys_loop();
+    h_keys_x();
+    h_nesting();
+    h_mixed_loop();
+    h_mixed_x();
+    h_tagged();
     return 0;
 }

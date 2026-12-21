@@ -5420,3 +5420,32 @@ capacity, version outside 1..40, ragged/non-square
 add_border input -- the flat Vec+size port shape cannot
 represent the last), huge positive borders (allocation
 failure class).
+## P1-message-1. Coverage expansion (Json constructors/boundaries)
+
+Oracle/harness expanded 24 -> 741 lines. The message crate
+src surface is only the Json enum plus json_float /
+json_float_value (the rest of lib/message.ml is ported in
+model_ref, message_json, session and sibling crates), so the
+expansion covers that surface exhaustively: int 63-bit
+boundaries and sequences, float boundaries (subnormals,
+min/max normal, epsilon, infinities, NaN), arithmetic and
+power-of-two sequences, raw sign/exponent/fraction bit
+patterns round-tripped through json_float_value (NaN
+payloads canonicalize, G6), every single byte as a string
+and every 8th byte as an object key, escape/UTF-8/invalid
+sequences, long and repeated strings, empty/duplicate/
+numeric keys, array/object nesting depth 0..30, wide
+50-element shapes, generated mixed shapes, and constructor
+tags with json_float_value on every variant (0.0 for
+non-Float). No src divergence found; src unchanged. Runner
+gained ORACLE_ONLY/SKIP_NATIVE and a JS leg at
+--fn-size-error 5000 (no raise; peak make_json_val_b3 4578
+pre-existing, over-5000 count 0). Oracle 741 lines
+byte-identical x2 sha 189ef740, dump-sa 100351 lines, JS
+node --jitless 741/741 0 diff full. Native leg not run
+locally (no bear SA build); pending xiaomao's rerun. WIP,
+not PASS. Remaining uncovered: lib/message.ml functions
+outside this crate's src surface (Identifier/create_id are
+nondeterministic; model_ref, error normalization,
+constructors, text_of/llm_user_text/truncate_title live in
+sibling crates), NaN payload distinction (G6).
