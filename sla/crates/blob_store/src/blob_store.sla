@@ -401,11 +401,80 @@ fn bs_dirname(path: Str) -> Str {
 
 // ---------- virtual filesystem host ops ----------
 
+// The real filesystem resolves ".", "..", duplicate and
+// trailing slashes in every path it is handed ("a//b", "./x",
+// "x/.", "x/.." and "x/" all name the same entry as their
+// canonical spelling), so the virtual tree keys entries by
+// canonical path. A leading "/" is kept; an empty relative
+// result is "." (the oracle's working directory).
+fn bs_fs_canon(path: Str) -> Str {
+    // Fast path: already canonical (the common case).
+    if bs_len(path) > 0
+        && !str_equal(path, bs_s("."))
+        && !str_equal(path, bs_s(".."))
+        && !bs_starts(path, bs_s("./"))
+        && !bs_starts(path, bs_s("../"))
+        && bs_byte(path, bs_len(path) - 1) != 47
+        && !bs_contains(path, bs_s("//"))
+        && !bs_contains(path, bs_s("/./"))
+        && !bs_contains(path, bs_s("/../")) {
+        let tail_dot: bool = bs_len(path) >= 2
+            && bs_byte(path, bs_len(path) - 2) == 47
+            && bs_byte(path, bs_len(path) - 1) == 46;
+        let tail_dotdot: bool = bs_len(path) >= 3
+            && bs_byte(path, bs_len(path) - 3) == 47
+            && bs_byte(path, bs_len(path) - 2) == 46
+            && bs_byte(path, bs_len(path) - 1) == 46;
+        if !tail_dot && !tail_dotdot { return path; };
+    };
+    let absolute: bool = bs_len(path) > 0 && bs_byte(path, 0) == 47;
+    let parts: Vec<Str> = bs_split_on_char(47, path);
+    let stack: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(parts) {
+        let part: Str = parts[i];
+        if bs_len(part) == 0 || str_equal(part, bs_s(".")) {
+        } else if str_equal(part, bs_s("..")) {
+            if len(stack) > 0
+                && !str_equal(stack[len(stack) - 1], bs_s("..")) {
+                let kept: Vec<Str> = Vec::new();
+                let j: i64 = 0;
+                while j + 1 < len(stack) {
+                    kept.push(stack[j]);
+                    j = j + 1;
+                }
+                stack = kept;
+            } else if !absolute {
+                stack.push(part);
+            };
+        } else {
+            stack.push(part);
+        };
+        i = i + 1;
+    }
+    let joined: Str = bs_s("");
+    i = 0;
+    while i < len(stack) {
+        if i > 0 { joined = bs_cat(joined, bs_s("/")); };
+        joined = bs_cat(joined, stack[i]);
+        i = i + 1;
+    }
+    if absolute { return bs_cat(bs_s("/"), joined); };
+    if bs_len(joined) == 0 { return bs_s("."); };
+    return joined;
+}
+
 fn bs_fs_index(host: &BsHost, path: Str) -> i64 {
+    // Entries are stored under canonical paths (bs_mkdir,
+    // bs_write_part and bs_publish canonicalize on insert, and
+    // the harness seeds canonical paths), so only the lookup
+    // path needs canonicalizing.
+    let wanted: Str = bs_fs_canon(path);
     let i: i64 = 0;
     let found: i64 = -1;
     while i < len(host.files) && found < 0 {
-        if host.files[i].kind >= 0 && str_equal(host.files[i].path, path) {
+        if host.files[i].kind >= 0
+            && str_equal(host.files[i].path, wanted) {
             found = i;
         };
         i = i + 1;
@@ -413,8 +482,15 @@ fn bs_fs_index(host: &BsHost, path: Str) -> i64 {
     return found;
 }
 
-// Sys.file_exists
+// Sys.file_exists. "." (the working directory, which is also
+// what "x/.." canonicalizes to) and "/" always exist on the
+// real filesystem even though the virtual tree holds no entry
+// for them.
 fn bs_file_exists(host: &BsHost, path: Str) -> bool {
+    let canon: Str = bs_fs_canon(path);
+    if str_equal(canon, bs_s(".")) || str_equal(canon, bs_s("/")) {
+        return true;
+    };
     return bs_fs_index(host, path) >= 0;
 }
 
@@ -450,7 +526,7 @@ fn bs_remove_file(host: &BsHost, path: Str) {
 // separately by the caller check in bs_mkdir_p.
 fn bs_mkdir(host: &BsHost, path: Str) -> Option<Str> {
     if bs_file_exists(host, path) { return Some(bs_s("mkdir")); };
-    let parent: Str = bs_dirname(path);
+    let parent: Str = bs_fs_canon(bs_dirname(path));
     if !str_equal(parent, bs_s(".")) && !str_equal(parent, bs_s("/")) {
         let pidx: i64 = bs_fs_index(host, parent);
         if pidx < 0 || host.files[pidx].kind != 1 {
@@ -458,7 +534,7 @@ fn bs_mkdir(host: &BsHost, path: Str) -> Option<Str> {
         };
     };
     host.files.push(BsFsEntry {
-        path: path, kind: 1, content: bs_s(""), mode: 448,
+        path: bs_fs_canon(path), kind: 1, content: bs_s(""), mode: 448,
     });
     return None;
 }
@@ -572,14 +648,16 @@ fn bs_publish(host: &BsHost, dir: Str, part: Str, hash: Str) -> Option<Str> {
         host.rename_race = false;
         let e: BsFsEntry = host.files[pidx];
         host.files.push(BsFsEntry {
-            path: target, kind: 0, content: e.content, mode: 256,
+            path: bs_fs_canon(target), kind: 0, content: e.content,
+            mode: 256,
         });
         bs_unlink(host, part);
         return None;
     };
     let e: BsFsEntry = host.files[pidx];
     host.files[pidx] = BsFsEntry {
-        path: target, kind: e.kind, content: e.content, mode: e.mode,
+        path: bs_fs_canon(target), kind: e.kind, content: e.content,
+        mode: e.mode,
     };
     return None;
 }
@@ -588,7 +666,7 @@ fn bs_publish(host: &BsHost, dir: Str, part: Str, hash: Str) -> Option<Str> {
 // Returns the Unix_error function name on failure.
 fn bs_write_part(host: &BsHost, part: Str, bytes: Str) -> Option<Str> {
     if bs_file_exists(host, part) { return Some(bs_s("open")); };
-    let parent: Str = bs_dirname(part);
+    let parent: Str = bs_fs_canon(bs_dirname(part));
     if !str_equal(parent, bs_s(".")) && !str_equal(parent, bs_s("/")) {
         let pidx: i64 = bs_fs_index(host, parent);
         if pidx < 0 || host.files[pidx].kind != 1 {
@@ -596,7 +674,7 @@ fn bs_write_part(host: &BsHost, part: Str, bytes: Str) -> Option<Str> {
         };
     };
     host.files.push(BsFsEntry {
-        path: part, kind: 0, content: bytes, mode: 384,
+        path: bs_fs_canon(part), kind: 0, content: bytes, mode: 384,
     });
     return None;
 }
@@ -747,7 +825,9 @@ fn bs_cast_int(text: Str) -> i64 {
         i = i + 1;
     }
     if !any { return 0; };
-    return sign * value;
+    // The stub interpreter accumulates in a 63-bit OCaml int;
+    // wrap the same way (low 63 bits, sign-extended).
+    return bs_int_of_int64(sign * value);
 }
 
 fn bs_column_index(column: Str) -> i64 {
@@ -1853,9 +1933,11 @@ fn bs_content(host: &BsHost, dir: Str, id: Str, range: Option<BsRange>)
     if idx < 0 { return bs_content_error(BsError::BsNotFound(id)); };
     // Unix.lseek negative offset raises Unix_error.
     if offset < 0 { return bs_content_error(BsError::BsNotFound(id)); };
-    // Bytes.create negative length raises Invalid_argument,
-    // which the original does not catch.
-    if length < 0 {
+    // Bytes.create negative or over-max_string_length
+    // (Sys.max_string_length = 144115188075855863 on 64-bit)
+    // length raises Invalid_argument, which the original does
+    // not catch.
+    if length < 0 || length > 144115188075855863 {
         return BsContentResult { state: 2, ok: None, error: None };
     };
     if host.files[idx].kind != 0 {

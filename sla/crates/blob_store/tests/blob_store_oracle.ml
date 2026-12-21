@@ -128,6 +128,9 @@ let rec rm_rf path =
 let db = ref (Sqlite_store.create ())
 
 let reset () =
+  (* Pin the umask so seeded 0o755 directories dump as 755 on
+     any host (the harness models the mode literally). *)
+  ignore (Unix.umask 0o022);
   rm_rf root;
   Unix.mkdir root 0o755;
   Unix.chdir root;
@@ -856,6 +859,528 @@ let update_remove_section () =
   out_unit_result "rm.begin_fail" (Blob_store.remove !db "blobs" (id_of 515));
   dump_state "rm.begin_fail"
 
+
+(* --- pure surface, second wave (AD12) --- *)
+
+let pure2 () =
+  reset ();
+  out "err2.not_found_empty" (Blob_store.error_message (Blob_store.Not_found ""));
+  out "err2.not_found_binary"
+    (Blob_store.error_message (Blob_store.Not_found "a\x00b\xff\n"));
+  out "err2.in_use_empty" (Blob_store.error_message (Blob_store.In_use ""));
+  out "err2.unavailable_binary"
+    (Blob_store.error_message (Blob_store.Unavailable "\x01\x7f\x80"));
+  let hash64 = String.make 64 'a' in
+  List.iteri
+    (fun i value ->
+      out_bool (Printf.sprintf "is_hash2[%d]" i) (Blob_store.is_hash value))
+    [
+      String.make 63 'a' ^ "/";
+      String.make 63 'a' ^ ":";
+      String.make 63 'a' ^ "`";
+      String.make 63 'a' ^ "g";
+      "/" ^ String.make 63 'a';
+      String.make 64 '9';
+      String.make 64 '\x00';
+    ];
+  List.iteri
+    (fun i value ->
+      out_bool (Printf.sprintf "is_id2[%d]" i) (Blob_store.is_id value))
+    [
+      "blob_" ^ String.make 12 'a' ^ String.make 13 'a' ^ "[";
+      "blob_" ^ String.make 12 'a' ^ String.make 13 'a' ^ "`";
+      "blob_" ^ String.make 12 'a' ^ String.make 13 'a' ^ "{";
+      "blob_" ^ String.make 12 'a' ^ String.make 13 'a' ^ "@";
+      "blob_" ^ String.make 12 'a' ^ String.make 13 'a' ^ "/";
+      "blob_" ^ String.make 11 'a' ^ "/" ^ String.make 14 'a';
+      "blob_" ^ String.make 11 'a' ^ ":" ^ String.make 14 'a';
+      "blob_" ^ String.make 11 'a' ^ "`" ^ String.make 14 'a';
+      "blob_" ^ String.make 12 '9' ^ String.make 14 '9';
+      "BLOB_" ^ String.make 12 'a' ^ String.make 14 'a';
+    ];
+  List.iteri
+    (fun i mime ->
+      out (Printf.sprintf "kind2[%d]" i) (Blob_store.kind_of_mime mime))
+    [
+      "image//x"; "video/"; "audio"; "audiovisual/x"; "image\x00/png";
+      "video\x00"; "IMAGE/"; "image/png;level=1";
+    ];
+  (* base64url encode at every length 0..40, patterned bytes *)
+  for n = 0 to 40 do
+    let s = String.init n (fun i -> Char.chr ((i * 37 + 11) mod 256)) in
+    out (Printf.sprintf "b64enc2[%d]" n) (Blob_store.base64url_encode s)
+  done;
+  List.iteri
+    (fun i value ->
+      out_opt (Printf.sprintf "b64dec2[%d]" i)
+        (Blob_store.base64url_decode value))
+    [
+      "Zh"; "Zm9"; "Zm/"; "Zm+"; "YWI="; "YWJjZA"; "YWJjZA=="; "-"; "_";
+      "--"; "__"; "A-"; "A_"; "zzzz"; "ZZZZ"; "0123456789-_"; "Zm9vYg";
+      "Zm9vYg=="; "...."; "Zm9v\x00"; "e"; "ee"; "eee"; "eeee"; "eeeee";
+    ];
+  let anchor session_id mime time id previous : Blob_store.anchor =
+    { session_id; mime; time; id; previous }
+  in
+  List.iteri
+    (fun i value ->
+      out (Printf.sprintf "cursor_of2[%d]" i)
+        (Blob_store.cursor_of_anchor value))
+    [
+      anchor (Some "s\x00\xff") (Some "\xc3\xa9") "007" (id_of 3) false;
+      anchor None None "+5" (id_of 3) true;
+      anchor None None "0x10" "not-an-id" false;
+      anchor (Some "ses") None "-0" (id_of 3) false;
+      anchor None (Some "image/png") "4611686018427387903" (id_of 3) true;
+    ];
+  let cursor_texts2 =
+    [
+      "{\"sessionID\":\"first\",\"sessionID\":\"second\",\"time\":5,\"id\":\""
+      ^ id_of 3 ^ "\",\"direction\":\"next\"}";
+      "{\"time\":5,\"id\":\"" ^ id_of 3 ^ "\",\"id\":\"" ^ id_of 4
+      ^ "\",\"direction\":\"next\"}";
+      "{\"time\":5,\"id\":\"" ^ id_of 3
+      ^ "\",\"direction\":\"previous\",\"direction\":\"next\"}";
+      "{\"sessionID\":true,\"mime\":[\"x\"],\"time\":5,\"id\":\"" ^ id_of 3
+      ^ "\",\"direction\":\"next\"}";
+      "{\"sessionID\":{\"a\":1},\"mime\":42,\"time\":5,\"id\":\"" ^ id_of 3
+      ^ "\",\"direction\":\"next\"}";
+      "{\"time\":5,\"id\":42,\"direction\":\"next\"}";
+      "{\"time\":5,\"id\":null,\"direction\":\"next\"}";
+      "{\"time\":5,\"id\":\"" ^ id_of 3 ^ "\",\"direction\":true}";
+      "{\"time\":5,\"id\":\"" ^ id_of 3 ^ "\",\"direction\":null}";
+      "{\"time\":5,\"id\":\"" ^ id_of 3 ^ "\",\"direction\":\"\"}";
+      "{\"time\":5,\"id\":\"" ^ id_of 3 ^ "\",\"direction\":\"previous \"}";
+      "{\"time\":true,\"id\":\"" ^ id_of 3 ^ "\",\"direction\":\"next\"}";
+      "{\"time\":null,\"id\":\"" ^ id_of 3 ^ "\",\"direction\":\"next\"}";
+      "{\"time\":[5],\"id\":\"" ^ id_of 3 ^ "\",\"direction\":\"next\"}";
+      "{\"time\":{},\"id\":\"" ^ id_of 3 ^ "\",\"direction\":\"next\"}";
+      "{\"time\":-4611686018427387904,\"id\":\"" ^ id_of 3
+      ^ "\",\"direction\":\"next\"}";
+      "{\"time\":-4611686018427387905,\"id\":\"" ^ id_of 3
+      ^ "\",\"direction\":\"next\"}";
+      "{\"time\":0.0,\"id\":\"" ^ id_of 3 ^ "\",\"direction\":\"next\"}";
+      "{\"time\":1E2,\"id\":\"" ^ id_of 3 ^ "\",\"direction\":\"next\"}";
+      "{\"time\":-1e-3,\"id\":\"" ^ id_of 3 ^ "\",\"direction\":\"next\"}";
+      "{\"sessionID\":\"\",\"mime\":\"\",\"time\":5,\"id\":\"" ^ id_of 3
+      ^ "\",\"direction\":\"next\"}";
+      "true";
+      "42";
+      "[]";
+      "{\"time\":5,\"id\":\"" ^ id_of 3 ^ "\",\"direction\":\"next\"} x";
+      "\xef\xbb\xbf{\"time\":5,\"id\":\"" ^ id_of 3
+      ^ "\",\"direction\":\"next\"}";
+      "{\"time\":5,\"id\":\"" ^ id_of 3
+      ^ "\",\"direction\":\"next\",\"extra\":{\"time\":9,\"id\":\"x\"}}";
+    ]
+  in
+  List.iteri
+    (fun i text ->
+      out_anchor_result
+        (Printf.sprintf "anchor_of2[%d]" i)
+        (Blob_store.anchor_of_cursor (Blob_store.base64url_encode text)))
+    cursor_texts2;
+  out_row_opt "row_of2.all_empty"
+    (Blob_store.row_of
+       [
+         Some ""; Some ""; Some ""; Some ""; Some ""; Some ""; Some "";
+         Some ""; Some ""; Some ""; Some ""; Some "";
+       ]);
+  out_row_opt "row_of2.required_only"
+    (Blob_store.row_of
+       [
+         Some (id_of 8); None; Some hash64; Some "text/plain"; Some "0";
+         None; None; None; None; None; Some "0"; Some "0";
+       ]);
+  let mkrow ?session_id ?name ?width ?height ?duration_ms ?metadata ~mime
+      () : Blob_store.row =
+    {
+      id = id_of 7;
+      session_id;
+      hash = hash64;
+      mime;
+      bytes = "12";
+      name;
+      width;
+      height;
+      duration_ms;
+      metadata;
+      created = "100";
+      updated = "200";
+    }
+  in
+  let infos2 =
+    [
+      mkrow ~mime:"text/plain" ~metadata:"{\"a\":{\"a\":1,\"a\":2}}" ();
+      mkrow ~mime:"text/plain" ~metadata:"1e400" ();
+      mkrow ~mime:"text/plain" ~metadata:"-0" ();
+      mkrow ~mime:"text/plain" ~metadata:"0.10" ();
+      mkrow ~mime:"text/plain" ~metadata:"true" ();
+      mkrow ~mime:"text/plain" ~metadata:"[]" ();
+      mkrow ~mime:"text/plain" ~metadata:"{}" ();
+      mkrow ~mime:"image/png" ~width:"" ~height:"" ();
+      mkrow ~mime:"audio/mpeg" ~duration_ms:"" ();
+      { (mkrow ~mime:"text/plain" ()) with bytes = "-1" };
+      { (mkrow ~mime:"text/plain" ()) with bytes = "99999999999999999999" };
+      { (mkrow ~mime:"text/plain" ()) with created = "abc"; updated = "" };
+      mkrow ~mime:"text/plain" ~name:"\xc3\xa9\xf0\x9f\x98\x80" ();
+      mkrow ~mime:"text/plain" ~session_id:"s\"\\\x01" ();
+      mkrow ~mime:"video/mp4" ~width:"0" ~height:"0" ~duration_ms:"0" ();
+    ]
+  in
+  List.iteri
+    (fun i row ->
+      out (Printf.sprintf "info2[%d]" i)
+        (Json.to_string (Blob_store.info_of_row row)))
+    infos2;
+  List.iteri
+    (fun i (a, b) ->
+      out (Printf.sprintf "concat2[%d]" i) (Filename.concat a b))
+    [
+      ("a", ""); ("", ""); ("//", "h"); ("a/b/", ""); ("/a", "b");
+      ("a", "."); ("a", "..");
+    ];
+  List.iteri
+    (fun i a -> out (Printf.sprintf "dirname2[%d]" i) (Filename.dirname a))
+    [ "//"; "a//"; "///a"; "./a"; "a/./b"; "../.."; "a/b/.."; "./"; "//a//b" ];
+  out "sql_text2.all_bytes"
+    (Sqlite_store.sql_text (String.init 256 Char.chr));
+  out "sql_text_opt2.empty" (Sqlite_store.sql_text_opt (Some ""));
+  Message.Identifier.set_script [ "short"; ""; "a\x00b" ];
+  out "create_id2[0]" (Blob_store.create_id ());
+  out "create_id2[1]" (Blob_store.create_id ());
+  out "create_id2[2]" (Blob_store.create_id ())
+
+
+(* --- stage / write / content, second wave (AD12) --- *)
+
+let stage2_section () =
+  reset ();
+  script_ids (List.init 30 (fun i -> 700 + i));
+  out_str_result "stage2.double_slash" (Blob_store.stage "a//b" "ds data");
+  out_str_result "stage2.dot_prefix" (Blob_store.stage "./blobs2" "dp data");
+  out_str_result "stage2.dot_suffix" (Blob_store.stage "blobs2/." "dsu data");
+  out_str_result "stage2.deep" (Blob_store.stage "x/y/z/w" "deep data");
+  out_str_result "stage2.trail_double" (Blob_store.stage "trail//" "td data");
+  out_str_result "stage2.same_via_spelling"
+    (Blob_store.stage "a/b" "ds data");
+  out_str_result "stage2.parent" (Blob_store.stage "blobs2/.." "parent data");
+  dump_state "stage2.spellings";
+  (* existing target modes become read-only *)
+  let hash0 = hash_of "mode zero" in
+  seed_file ("blobs/" ^ hash0) "mode zero" 0o000;
+  out_str_result "stage2.mode_zero" (Blob_store.stage "blobs" "mode zero");
+  let hash7 = hash_of "mode seven" in
+  seed_file ("blobs/" ^ hash7) "mode seven" 0o777;
+  out_str_result "stage2.mode_seven" (Blob_store.stage "blobs" "mode seven");
+  dump_state "stage2.modes";
+  (* part path pre-existing as a directory *)
+  script_ids [ 731 ];
+  seed_dir ("parts/" ^ id_of 731 ^ ".part") 0o755;
+  out_str_result "stage2.part_dir" (Blob_store.stage "parts" "pd data");
+  dump_state "stage2.part_dir";
+  (* sha256 padding-boundary lengths *)
+  script_ids (List.init 12 (fun i -> 740 + i));
+  List.iteri
+    (fun i n ->
+      let bytes = String.init n (fun j -> Char.chr ((j * 31 + 7) mod 256)) in
+      out_str_result
+        (Printf.sprintf "stage2.sha_len[%d]" n)
+        (Blob_store.stage "blobs" bytes);
+      ignore i)
+    [ 55; 56; 57; 63; 64; 65; 119; 120; 127; 128; 129 ];
+  dump_state "stage2.sha";
+  seed_file "afile" "x" 0o644;
+  out_str_result "stage2.under_file_deep"
+    (Blob_store.stage "afile/sub/deep" "ufd data");
+  dump_state "stage2.under_file_deep"
+
+let write2_section () =
+  reset ();
+  Sqlite_store.set_now 1700000005000L;
+  script_ids (List.init 30 (fun i -> 800 + i));
+  out_info_result "write2.dir_empty" (Blob_store.write !db "" "de data");
+  out_info_result "write2.dir_dot" (Blob_store.write !db "." "dd data");
+  out_info_result "write2.dir_slash" (Blob_store.write !db "slash/" "ds data");
+  out_info_result "write2.dir_dot_prefix"
+    (Blob_store.write !db "./wblobs" "wdp data");
+  out_info_result "write2.dir_double" (Blob_store.write !db "w//blobs" "wdb data");
+  out_info_result "write2.dir_parent"
+    (Blob_store.write !db "wblobs/.." "wpar data");
+  out_info_result "write2.claimed_empty"
+    (Blob_store.write !db "blobs" ~mime:"" "ce data");
+  out_info_result "write2.quoted_session_name"
+    (Blob_store.write !db "blobs" ~session_id:"s'\"\n" ~name:"n'\"\xc3\xa9"
+       "qs data");
+  let png64 =
+    unhex "89504e470d0a1a0a" ^ String.make 56 'p'
+  in
+  out_info_result "write2.png64" (Blob_store.write !db "blobs" png64);
+  out_info_result "write2.png65" (Blob_store.write !db "blobs" (png64 ^ "q"));
+  let long = String.init 10000 (fun i -> Char.chr (i mod 251)) in
+  out_info_result "write2.long" (Blob_store.write !db "blobs" long);
+  out_info_result "write2.same_diff_claimed"
+    (Blob_store.write !db "blobs" ~mime:"video/mp4" "ce data");
+  dump_state "write2.basic";
+  (* publish onto a pre-existing directory / stale file: the
+     part is dropped and the write still succeeds *)
+  let hash_dir = hash_of "dir publish" in
+  seed_dir ("blobs/" ^ hash_dir) 0o755;
+  out_info_result "write2.publish_dir"
+    (Blob_store.write !db "blobs" "dir publish");
+  let hash_stale = hash_of "stale publish" in
+  seed_file ("blobs/" ^ hash_stale) "stale content" 0o644;
+  out_info_result "write2.publish_stale"
+    (Blob_store.write !db "blobs" "stale publish");
+  dump_state "write2.publish";
+  out_content_result "content2.stale" (fun () ->
+      Blob_store.content !db "blobs" (id_of 813) ());
+  (* duplicate id, same bytes: INSERT fails, file stays *)
+  script_ids [ 800 ];
+  out_info_result "write2.dup_id_same"
+    (Blob_store.write !db "blobs" "de data");
+  dump_state "write2.dup_id_same";
+  (* clock edges through Int64.to_int *)
+  script_ids [ 820; 821; 822; 823 ];
+  Sqlite_store.set_now 4611686018427387904L;
+  out_info_result "write2.now_2_62" (Blob_store.write !db "blobs" "now a");
+  Sqlite_store.set_now (-4611686018427387904L);
+  out_info_result "write2.now_neg_2_62" (Blob_store.write !db "blobs" "now b");
+  Sqlite_store.set_now 9223372036854775807L;
+  out_info_result "write2.now_max_i64" (Blob_store.write !db "blobs" "now c");
+  Sqlite_store.set_now (-9223372036854775808L);
+  out_info_result "write2.now_min_i64" (Blob_store.write !db "blobs" "now d");
+  dump_state "write2.clock";
+  (* get / find_row with duplicate and malformed-first rows *)
+  seed_row ~id:(id_of 830) ~hash:(String.make 64 'a') ~mime:"text/first"
+    ~bytes:"1" ~created:"1" ~updated:"1" ();
+  seed_row ~id:(id_of 830) ~hash:(String.make 64 'b') ~mime:"text/second"
+    ~bytes:"2" ~created:"2" ~updated:"2" ();
+  out_info_result "get2.dup" (Blob_store.get !db (id_of 830));
+  Sqlite_store.seed_row !db
+    [
+      Some (id_of 831); None; Some (String.make 64 'c'); None; Some "1";
+      None; None; None; None; None; Some "1"; Some "1";
+    ];
+  seed_row ~id:(id_of 831) ~hash:(String.make 64 'd') ~mime:"text/valid"
+    ~bytes:"1" ~created:"1" ~updated:"1" ();
+  out_info_result "get2.malformed_first" (Blob_store.get !db (id_of 831));
+  out_info_result "get2.empty_id" (Blob_store.get !db "");
+  out_info_result "get2.quoted_id" (Blob_store.get !db "a'b\x00");
+  dump_log "get2";
+  (* content: bytes-field grammar and range edges *)
+  let seed_content n bytes_field content =
+    let hash = hash_of content in
+    seed_row ~id:(id_of n) ~hash ~mime:"text/plain" ~bytes:bytes_field
+      ~created:"7" ~updated:"8" ();
+    seed_file ("blobs/" ^ hash) content 0o400
+  in
+  seed_content 840 "007" "seven77";
+  out_content_result "content2.bytes_007" (fun () ->
+      Blob_store.content !db "blobs" (id_of 840) ());
+  seed_content 841 "+5" "five5";
+  out_content_result "content2.bytes_plus" (fun () ->
+      Blob_store.content !db "blobs" (id_of 841) ());
+  seed_content 842 "0x5" "five5x";
+  out_content_result "content2.bytes_hex" (fun () ->
+      Blob_store.content !db "blobs" (id_of 842) ());
+  seed_content 843 "5_0" (String.make 60 'u');
+  out_content_result "content2.bytes_underscore" (fun () ->
+      Blob_store.content !db "blobs" (id_of 843) ());
+  seed_content 844 " 5" "five5y";
+  out_content_result "content2.bytes_space" (fun () ->
+      Blob_store.content !db "blobs" (id_of 844) ());
+  seed_content 845 "" "emptyb";
+  out_content_result "content2.bytes_empty" (fun () ->
+      Blob_store.content !db "blobs" (id_of 845) ());
+  seed_content 846 "0" "nonempty";
+  out_content_result "content2.bytes_zero" (fun () ->
+      Blob_store.content !db "blobs" (id_of 846) ());
+  seed_content 847 "3" "longer-content";
+  out_content_result "content2.bytes_truncate" (fun () ->
+      Blob_store.content !db "blobs" (id_of 847) ());
+  seed_content 848 "4611686018427387903" "huge";
+  out_content_result "content2.bytes_huge" (fun () ->
+      Blob_store.content !db "blobs" (id_of 848) ());
+  out_content_result "content2.range_huge_length" (fun () ->
+      Blob_store.content !db "blobs" (id_of 840)
+        ~range:(0, 4611686018427387903) ());
+  out_content_result "content2.range_huge_offset" (fun () ->
+      Blob_store.content !db "blobs" (id_of 840)
+        ~range:(4611686018427387903, 5) ());
+  out_content_result "content2.range_at_end" (fun () ->
+      Blob_store.content !db "blobs" (id_of 840) ~range:(7, 5) ());
+  out_content_result "content2.range_zero_beyond" (fun () ->
+      Blob_store.content !db "blobs" (id_of 840) ~range:(100, 0) ());
+  out_content_result "content2.range_big_alloc" (fun () ->
+      Blob_store.content !db "blobs" (id_of 840) ~range:(2, 100000) ());
+  out_content_result "content2.dir_slash" (fun () ->
+      Blob_store.content !db "blobs/" (id_of 840) ());
+  out_content_result "content2.dir_dot_suffix" (fun () ->
+      Blob_store.content !db "blobs/." (id_of 840) ());
+  dump_state "content2"
+
+
+(* --- list / update / remove, second wave (AD12) --- *)
+
+let list2_section () =
+  reset ();
+  out_list_result "list2.empty" (Blob_store.list !db ());
+  out_list_result "list2.empty_limit1" (Blob_store.list !db ~limit:1 ());
+  let seed n session mime created =
+    seed_row ?session_id:session ~id:(id_of n)
+      ~hash:(Printf.sprintf "%064x" n) ~mime ~bytes:"1" ~created
+      ~updated:created ()
+  in
+  seed 901 (Some "") "image/png" "100";
+  seed 902 None "image/png" "100";
+  seed 903 (Some "ses_%_") "text/%_" "200";
+  seed 904 (Some "ses_'") "text/plain" "200";
+  seed 905 None "image/png" "abc";
+  seed 906 None "image/png" "12x";
+  seed 907 None "image/png" " 12";
+  seed 908 None "image/png" "+12";
+  seed 909 None "image/png" "-5";
+  seed 910 None "image/png" "";
+  seed 911 None "image/png" "99999999999999999999999";
+  seed 912 None "image/png" "100";
+  seed 912 None "image/jpeg" "100";
+  out_list_result "list2.all" (Blob_store.list !db ());
+  out_list_result "list2.limit1" (Blob_store.list !db ~limit:1 ());
+  out_list_result "list2.limit_neg5" (Blob_store.list !db ~limit:(-5) ());
+  out_list_result "list2.session_empty"
+    (Blob_store.list !db ~session_id:"" ());
+  out_list_result "list2.session_wildcards"
+    (Blob_store.list !db ~session_id:"ses_%_" ());
+  out_list_result "list2.session_quote"
+    (Blob_store.list !db ~session_id:"ses_'" ());
+  out_list_result "list2.mime_percent" (Blob_store.list !db ~mime:"text/%" ());
+  out_list_result "list2.mime_underscore"
+    (Blob_store.list !db ~mime:"text/%_" ());
+  out_list_result "list2.mime_binary"
+    (Blob_store.list !db ~mime:"image/\x00" ());
+  dump_log "list2.filters";
+  let anchor_cursor time id previous =
+    Blob_store.cursor_of_anchor
+      { session_id = None; mime = None; time; id; previous }
+  in
+  out_list_result "list2.anchor_hex_time"
+    (Blob_store.list !db ~limit:3 ~cursor:(anchor_cursor "0x10" (id_of 1) false) ());
+  out_list_result "list2.anchor_plus_time"
+    (Blob_store.list !db ~limit:3
+       ~cursor:(anchor_cursor "+100" (id_of 901) false) ());
+  out_list_result "list2.anchor_007_time"
+    (Blob_store.list !db ~limit:3
+       ~cursor:(anchor_cursor "007" (id_of 1) false) ());
+  out_list_result "list2.anchor_neg_time"
+    (Blob_store.list !db ~limit:3
+       ~cursor:(anchor_cursor "-5" (id_of 1) false) ());
+  out_list_result "list2.anchor_absent_id"
+    (Blob_store.list !db ~limit:3
+       ~cursor:(anchor_cursor "100" (id_of 999) false) ());
+  out_list_result "list2.anchor_previous_top"
+    (Blob_store.list !db ~limit:3
+       ~cursor:(anchor_cursor "99999999999999999999999" (id_of 911) true) ());
+  out_list_result "list2.anchor_previous_mid"
+    (Blob_store.list !db ~limit:2
+       ~cursor:(anchor_cursor "100" (id_of 901) true) ());
+  dump_log "list2.anchors";
+  (* NULL id / NULL mime rows under filters and anchors *)
+  Sqlite_store.seed_row !db
+    [
+      None; Some "ses_a"; Some (String.make 64 'f'); Some "image/png";
+      Some "1"; None; None; None; None; None; Some "600"; Some "600";
+    ];
+  Sqlite_store.seed_row !db
+    [
+      Some (id_of 920); Some "ses_a"; Some (String.make 64 'e'); None;
+      Some "1"; None; None; None; None; None; Some "700"; Some "700";
+    ];
+  out_list_result "list2.null_rows" (Blob_store.list !db ~limit:4 ());
+  out_list_result "list2.null_rows_session"
+    (Blob_store.list !db ~session_id:"ses_a" ());
+  out_list_result "list2.null_rows_previous"
+    (Blob_store.list !db ~limit:4
+       ~cursor:(anchor_cursor "0" (id_of 1) true) ());
+  dump_state "list2.end"
+
+let update_remove2_section () =
+  reset ();
+  Sqlite_store.set_now 1700000006000L;
+  script_ids [ 1001; 1002; 1003; 1004; 1005; 1006 ];
+  out_info_result "upd2.write1"
+    (Blob_store.write !db "blobs" ~name:"one.txt" "upd2 one");
+  out_info_result "upd2.write2" (Blob_store.write !db "blobs" "upd2 two");
+  out_info_result "upd2.meta_string"
+    (Blob_store.update !db (id_of 1001) ~metadata:(Json.String "v\x00\xc3\xa9") ());
+  out_info_result "upd2.meta_number"
+    (Blob_store.update !db (id_of 1001) ~metadata:(Json.Number "1e400") ());
+  out_info_result "upd2.meta_bool"
+    (Blob_store.update !db (id_of 1001) ~metadata:(Json.Bool false) ());
+  out_info_result "upd2.meta_dup"
+    (Blob_store.update !db (id_of 1001)
+       ~metadata:
+         (Json.Object [ ("a", Json.Number "1"); ("a", Json.Number "2") ])
+       ());
+  out_info_result "upd2.name_quoted"
+    (Blob_store.update !db (id_of 1001) ~name:"n'\"\n\x00" ());
+  Sqlite_store.seed_row !db
+    [
+      Some (id_of 1010); None; Some (String.make 64 'a'); None; Some "1";
+      None; None; None; None; None; Some "1"; Some "1";
+    ];
+  out_info_result "upd2.malformed_row"
+    (Blob_store.update !db (id_of 1010) ~name:"x" ());
+  Sqlite_store.set_fail_query !db "database is locked";
+  out_info_result "upd2.exec_ok_get_fail"
+    (Blob_store.update !db (id_of 1001) ~name:"after" ());
+  Sqlite_store.set_fail_query !db "database is locked";
+  out_info_result "upd2.noop_query_fail"
+    (Blob_store.update !db (id_of 1001) ());
+  Sqlite_store.set_now 4611686018427387904L;
+  out_info_result "upd2.now_edge"
+    (Blob_store.update !db (id_of 1001) ~name:"edge" ());
+  out_info_result "upd2.quoted_id"
+    (Blob_store.update !db "a'b" ~name:"x" ());
+  dump_state "upd2";
+  (* remove second wave *)
+  Sqlite_store.seed_ref !db (id_of 999);
+  Sqlite_store.seed_ref !db (id_of 1002);
+  Sqlite_store.seed_ref !db (id_of 1002);
+  out_unit_result "rm2.other_refs_ok"
+    (Blob_store.remove !db "blobs" (id_of 1001));
+  out_unit_result "rm2.multi_ref" (Blob_store.remove !db "blobs" (id_of 1002));
+  dump_state "rm2.refs";
+  let hash_missing = hash_of "missing file" in
+  seed_row ~id:(id_of 1020) ~hash:hash_missing ~mime:"text/plain" ~bytes:"1"
+    ~created:"1" ~updated:"1" ();
+  out_unit_result "rm2.file_missing"
+    (Blob_store.remove !db "blobs" (id_of 1020));
+  let hash_dir = hash_of "dir file" in
+  seed_row ~id:(id_of 1021) ~hash:hash_dir ~mime:"text/plain" ~bytes:"1"
+    ~created:"1" ~updated:"1" ();
+  seed_dir ("blobs/" ^ hash_dir) 0o755;
+  out_unit_result "rm2.file_is_dir"
+    (Blob_store.remove !db "blobs/" (id_of 1021));
+  dump_state "rm2.file_shapes";
+  out_info_result "rm2.write1003" (Blob_store.write !db "blobs" "rm2 three");
+  Sqlite_store.seed_ref !db (id_of 1003);
+  Sqlite_store.set_fail_commit !db "commit failed";
+  out_unit_result "rm2.commit_fail_in_use"
+    (Blob_store.remove !db "blobs" (id_of 1003));
+  out_info_result "rm2.write1004" (Blob_store.write !db "blobs" "rm2 four");
+  Sqlite_store.set_fail_query_after !db 1 "database is locked";
+  out_unit_result "rm2.find_row_fail"
+    (Blob_store.remove !db "blobs" (id_of 1004));
+  dump_state "rm2.failures";
+  out_unit_result "rm2.malformed_row"
+    (Blob_store.remove !db "blobs" (id_of 1010));
+  seed_row ~id:"a'b" ~hash:(String.make 64 'b') ~mime:"text/plain" ~bytes:"1"
+    ~created:"1" ~updated:"1" ();
+  out_unit_result "rm2.quoted_id" (Blob_store.remove !db "blobs" "a'b");
+  out_unit_result "rm2.dir_empty" (Blob_store.remove !db "" (id_of 999));
+  dump_state "rm2.end"
+
 (* --- release / reclaim (last: starts the reclaim thread) --- *)
 
 let release_section () =
@@ -894,13 +1419,65 @@ let release_section () =
   Blob_store.flush_released !db "blobs";
   dump_state "rel.begin_fail";
   Blob_store.flush_released !db "blobs";
-  dump_state "rel.begin_retry"
+  dump_state "rel.begin_retry";
+  (* second wave: commit failure re-adds, odd hashes/files *)
+  let gone4 = hash_of "gone4 bytes" in
+  seed_file ("blobs/" ^ gone4) "gone4 bytes" 0o400;
+  Blob_store.release !db "blobs" [ gone4 ];
+  Sqlite_store.set_fail_commit !db "commit failed";
+  Blob_store.flush_released !db "blobs";
+  dump_state "rel2.commit_fail";
+  Blob_store.flush_released !db "blobs";
+  dump_state "rel2.commit_retry";
+  let upper = String.uppercase_ascii (hash_of "upper bytes") in
+  seed_file ("blobs/" ^ upper) "upper bytes" 0o400;
+  Blob_store.release !db "blobs" [ upper ];
+  Blob_store.flush_released !db "blobs";
+  dump_state "rel2.upper_hash";
+  let dir_hash = hash_of "dir hash" in
+  seed_dir ("blobs/" ^ dir_hash) 0o755;
+  Blob_store.release !db "blobs" [ dir_hash ];
+  Blob_store.flush_released !db "blobs/";
+  dump_state "rel2.dir_hash";
+  let malformed_hash = hash_of "malformed kept" in
+  Sqlite_store.seed_row !db
+    [
+      Some (id_of 602); None; Some malformed_hash; None; Some "1"; None;
+      None; None; None; None; Some "1"; Some "1";
+    ];
+  seed_file ("blobs/" ^ malformed_hash) "malformed kept" 0o400;
+  Blob_store.release !db "blobs" [ malformed_hash ];
+  Blob_store.flush_released !db "blobs";
+  dump_state "rel2.malformed_kept";
+  let gone5 = hash_of "gone5 bytes" in
+  seed_file ("blobs/" ^ gone5) "gone5 bytes" 0o400;
+  Blob_store.release !db "blobs" [ gone5 ];
+  Blob_store.release !db "blobs" [ gone5; gone5 ];
+  Blob_store.flush_released !db "blobs";
+  dump_state "rel2.double_release";
+  let gone6 = hash_of "gone6 bytes" in
+  seed_file ("blobs/" ^ gone6) "gone6 bytes" 0o400;
+  Blob_store.release !db "blobs" [ gone6 ];
+  Sqlite_store.set_fail_query !db "database is locked";
+  out_raw "rel2.flush_fail_raised"
+    (try Blob_store.flush_released !db "blobs"; "no" with Exit -> "exit");
+  Blob_store.flush_released !db "blobs";
+  dump_state "rel2.query_fail_not_readded";
+  let absent = hash_of "absent bytes" in
+  Blob_store.release !db "blobs" [ absent ];
+  Blob_store.flush_released !db "blobs";
+  dump_state "rel2.absent_file"
 
 let () =
   pure ();
+  pure2 ();
   stage_section ();
+  stage2_section ();
   write_section ();
   write_fail_section ();
+  write2_section ();
   list_section ();
+  list2_section ();
   update_remove_section ();
+  update_remove2_section ();
   release_section ()

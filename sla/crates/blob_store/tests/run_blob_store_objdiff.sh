@@ -11,6 +11,10 @@
 # failure knobs). Native build-asm is pending bear SA release:
 # this script is written and oracle/dump-sa verified, but the
 # native leg has not been run (WIP, not PASS).
+# ORACLE_ONLY=1 stops after the oracle leg; SKIP_NATIVE=1 stops
+# after oracle + dump-sa + JS (node --jitless) legs. JS leg
+# builds at --fn-size-error 5000 (no raise; every function is
+# under the guard, ADnext-blob_store-5).
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/blob_store"
@@ -46,10 +50,42 @@ timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/blob_store_ocaml.txt" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/blob_store_oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/blob_store_ocaml.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then
+  echo "ORACLE_ONLY: stopping after oracle leg (WIP, not PASS)"
+  exit 0
+fi
+
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/blob_store_harness.sla" \
-  > "$WORK/unit.sa" 2> "$EVIDENCE/blob_store_dump.err" \
+  > "$EVIDENCE/blob_store_unit.sa" 2> "$EVIDENCE/blob_store_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/blob_store_dump.err"; exit 1; }
+cp "$EVIDENCE/blob_store_unit.sa" "$WORK/unit.sa"
+step "unit lines: $(wc -l < "$EVIDENCE/blob_store_unit.sa")"
+step "JS leg (dump-sa -> build-js -> node)"
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
+(ulimit -s unlimited; timeout 300 "$SA" --fn-size-error 5000 \
+  build-js "$EVIDENCE/blob_store_unit.sa" \
+  -o "$EVIDENCE/blob_store_harness.mjs") \
+  2> "$EVIDENCE/blob_store_buildjs.err" \
+  || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/blob_store_buildjs.err"; exit 1; }
+timeout 180 node --jitless --max-old-space-size=4096 \
+  "$EVIDENCE/blob_store_harness.mjs" \
+  > "$EVIDENCE/blob_store_js.txt" \
+  2> "$EVIDENCE/blob_store_js.err" \
+  || { echo "JS RUN FAILED"; tail -5 "$EVIDENCE/blob_store_js.err"; exit 1; }
+if diff -u "$EVIDENCE/blob_store_ocaml.txt" \
+     "$EVIDENCE/blob_store_js.txt" \
+     > "$EVIDENCE/blob_store_js_diff.txt"; then
+  step "JS differential: $(wc -l < "$EVIDENCE/blob_store_js.txt") lines, 0 diff"
+else
+  echo "FAIL blob_store JS differential"
+  head -60 "$EVIDENCE/blob_store_js_diff.txt"
+  exit 1
+fi
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then
+  echo "SKIP_NATIVE: oracle + dump-sa + JS verified; native leg pending bear SA rerun (WIP, not PASS)"
+  exit 0
+fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()

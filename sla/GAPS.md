@@ -5325,3 +5325,49 @@ xiaomao bear SA rerun, not PASS. Remaining uncovered: SSE
 tool entries and manual hints beyond the shapes above,
 Media faces not reached by provider_openai, provider_error
 classification logic itself (injected, ADnext-1).
+
+## AD12-blob_store-1. Coverage expansion + path/content divergences fixed
+
+Oracle/harness expanded 1070 -> 2046 lines (pure2: error/id/
+hash/kind boundary chars, base64url encode lengths 0..40 +
+decode trailing-bit/padding shapes, cursor encode raw times,
+anchor duplicate keys and wrong-shape fields, int63 time
+edges, row_of empty/required-only, info metadata dup/number
+raws and empty size/duration, concat/dirname edges, sql_text
+all 256 bytes, scripted id suffixes; stage2: dir spellings
+a//b, ./x, x/., x/.., trail//, existing-target modes 000/777,
+part-as-directory, sha256 padding-boundary lengths; write2:
+dir spellings, claimed-empty mime, quoted session/name,
+png64/65, 10000-byte write, publish onto directory/stale
+file, duplicate id same bytes, now_ms int64 edges, duplicate
+and malformed-first get rows, content bytes-field grammar
+(007/+5/0x5/5_0/space/empty/zero/truncate/huge) and range
+edges; list2: empty db, session ""/wildcard/quote, mime
+%/binary prefixes, non-numeric created ordering, duplicate
+(created,id) ties, anchor raw-time forms, NULL id/mime rows;
+upd2/rm2: metadata shapes, malformed-row update/remove,
+exec-ok-get-fail, multi/other refs, missing/dir hash file,
+commit-fail in-use, find-row fail; rel2: commit-fail re-add,
+uppercase hash, dir hash file, malformed-row-kept, double
+release, query-fail not re-added, absent file). Src fixes:
+virtual FS keys entries by canonical path (bs_fs_canon:
+".", "..", duplicate/trailing slashes resolve like the real
+filesystem; "." and "/" always exist) -- stage/write with
+dir "slash/" previously failed open and "x/.." created a
+bogus "." entry; bs_content length over
+Sys.max_string_length (144115188075855863) now models the
+escaping Bytes.create Invalid_argument as raised, like the
+negative case; bs_cast_int wraps to 63 bits like the stub
+interpreter's OCaml int accumulation. Oracle pins umask
+0o022 so seeded directory modes dump deterministically.
+Runner gained ORACLE_ONLY/SKIP_NATIVE and a JS leg at
+--fn-size-error 5000 (no raise; peak h_upd_metadata 4988
+pre-existing, over-5000 count 0). Oracle 2046 lines
+byte-identical x2 sha 37317049, dump-sa 306261 lines, JS
+node --jitless 2046/2046 0 diff full. Native leg not run
+locally (no bear SA build); pending xiaomao's rerun. WIP,
+not PASS. Remaining uncovered: publish rename race and
+mid-write/fsync failures (ADnext-blob_store-2, modeled
+only), symlink targets, multi-hash reclaim fold order
+(ADnext-blob_store-3), sqlite_store real face
+(ADnext-blob_store-1).
