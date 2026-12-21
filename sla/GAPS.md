@@ -5449,3 +5449,48 @@ outside this crate's src surface (Identifier/create_id are
 nondeterministic; model_ref, error normalization,
 constructors, text_of/llm_user_text/truncate_title live in
 sibling crates), NaN payload distinction (G6).
+## P1-protocol-1. Coverage expansion, no divergence found
+
+Oracle/harness expanded 526 -> 2257 lines (route ctor
+experimental-prefix boundaries: exact/prefix/near-miss paths,
+already-prefixed/empty/case variants of the operation;
+find_operation for every route plus prefix-toggle for every
+experimental route; routes_in_group for every distinct group
+plus near-miss group names; method census and
+exp/std/params/wildcard/duplicate-op/duplicate-method+path/
+duplicate-path/max-length census; split_path dot/empty/
+encoded/space/backslash shapes; match_template wildcard
+positions, duplicate/odd capture names, empty-segment
+collapsing, query-not-stripped, case sensitivity;
+match_route instantiating every route template (no route is
+shadowed by an earlier one) plus wrong-method probes where a
+same-path sibling method exists and 80 shadow/boundary
+probes: query/fragment/trailing/double-slash/encoded/dot
+segments, HEAD/OPTIONS/empty/lowercase methods; full
+event_types dump with is_event/is_durable/durable_version
+for every type plus rpc.-prefix and near-name mutations;
+error_status trailing/leading-space and lowercase mutations
+for every error plus near-miss names; pattern lengths and
+byte sums; match_template/split_path roundtrip for every
+route path; tab/newline/NUL/high-byte segment cases). No src
+divergence found, src unchanged. Harness sections are
+allocation-trimmed (toggle only experimental routes,
+wrong-method only same-path sibling hits, routes table
+reused in mq/census/route probes) because each src lookup
+rebuilds its table and buffers are not freed: the first
+2558-line version exhausted the JS backend alloc Map
+(RangeError: Map maximum size exceeded at 1454/2558), the
+trimmed 2257-line version completes. Runner gained
+ORACLE_ONLY/SKIP_NATIVE, oracle double-run byte-identical
+check, and a JS leg at --fn-size-error 5000 (no raise; peak
+pt_session_event_types_chunk0 2382 instructions
+pre-existing, over-5000 count 0). Oracle 2257 lines
+byte-identical x2 sha d684fac9, dump-sa 28461 lines, JS
+node --jitless 2257/2257 0 diff full. Native leg not run
+locally (no bear SA build); pending xiaomao's rerun. WIP,
+not PASS. Remaining uncovered: prefix-toggle find for
+standard routes and wrong-method match_route where no
+same-path sibling exists (both trimmed for JS alloc budget,
+near cases covered by literal probes), string_patterns are
+dumped/length-checked but not regex-matched (no matcher in
+lib/protocol.ml).
