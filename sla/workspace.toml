@@ -152,4 +152,5 @@ members = [
     "tui_data",
     "mini_live",
     "run_cmd",
+    "fuzzy_accents",
 ]

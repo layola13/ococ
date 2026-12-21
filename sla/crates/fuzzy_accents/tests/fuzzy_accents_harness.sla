@@ -1,0 +1,56 @@
+// Harness: same canonical lines as fuzzy_accents_oracle.ml.
+@import "../src/fuzzy_accents.sla"
+
+fn lit(s: string) -> Str { return str_from_string(s); }
+fn num(i: i64) -> Str { return str_from_string(format("{}", i)); }
+
+fn hex_str(s: Str) -> Str {
+    if s.len == 0 { return lit("-"); };
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        let hi: i64 = b / 16;
+        let lo: i64 = b % 16;
+        if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
+        if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn emit(keys: &Vec<i64>, vals: &Vec<i64>, cp: i64) {
+    let idx: i64 = fa_lookup_idx(keys, cp);
+    let line: Str = num(cp);
+    if idx < 0 {
+        line = str_cat(line, lit(" 0 -1 0 -"));
+    } else {
+        let v: Str = fa_cp_str(vals[idx]);
+        line = str_cat(line, lit(" 1 "));
+        line = str_cat(line, num(idx));
+        line = str_cat(line, lit(" "));
+        line = str_cat(line, num(v.len as i64));
+        line = str_cat(line, lit(" "));
+        line = str_cat(line, hex_str(v));
+    };
+    str_println(line);
+}
+
+fn main() -> i32 {
+    let keys: Vec<i64> = fa_fold_keys();
+    let vals: Vec<i64> = fa_fold_vals();
+    let head: Str = str_cat(lit("len "), num(len(keys)));
+    str_println(head);
+    let cp: i64 = 0;
+    while cp <= 8704 {
+        emit(&keys, &vals, cp);
+        cp = cp + 1;
+    }
+    emit(&keys, &vals, 8490);
+    emit(&keys, &vals, 8491);
+    emit(&keys, &vals, 8492);
+    emit(&keys, &vals, 12288);
+    emit(&keys, &vals, 1114111);
+    emit(&keys, &vals, -1);
+    return 0;
+}

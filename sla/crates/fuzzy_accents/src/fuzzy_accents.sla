@@ -1,0 +1,50 @@
+// Fuzzy_accents -- SLA port of lib/fuzzy_accents.ml (fuzzysort
+// remove_accents fold table). The OCaml module is only the
+// (int * string) array `fold`; its consumer lib/fuzzy.ml
+// binary-searches it. Representation: parallel Vec<i64> keys /
+// value-codepoints (0 = empty fold), packed base36 in
+// fuzzy_accents_tables.sla (generated, unicode_norm precedent).
+// fa_lookup_idx mirrors fuzzy.ml's binary search exactly;
+// fa_lookup_str materializes the folded string (UTF-8), empty
+// when absent -- pair with fa_lookup_idx to tell absent from
+// the empty fold of combining marks.
+@import "../../str_util/src/str_util.sla"
+@import "fuzzy_accents_tables.sla"
+
+fn fa_lookup_idx(keys: &Vec<i64>, cp: i64) -> i64 {
+    let lo: i64 = 0;
+    let hi: i64 = len(keys) - 1;
+    while lo <= hi {
+        let mid: i64 = (lo + hi) / 2;
+        let key: i64 = keys[mid];
+        if cp == key { return mid; };
+        if cp < key { hi = mid - 1; } else { lo = mid + 1; };
+    }
+    return -1;
+}
+
+fn fa_cp_str(cp: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    if cp == 0 { return str_empty(); };
+    let b0: i64 = cp;
+    let b1: i64 = -1;
+    let b2: i64 = -1;
+    if cp >= 2048 {
+        b0 = 224 + cp / 4096;
+        b1 = 128 + (cp / 64) % 64;
+        b2 = 128 + cp % 64;
+    } else if cp >= 128 {
+        b0 = 192 + cp / 64;
+        b1 = 128 + cp % 64;
+    };
+    out.push(b0 as u8);
+    if b1 >= 0 { out.push(b1 as u8); };
+    if b2 >= 0 { out.push(b2 as u8); };
+    return str_from_vec(out);
+}
+
+fn fa_lookup_str(keys: &Vec<i64>, vals: &Vec<i64>, cp: i64) -> Str {
+    let idx: i64 = fa_lookup_idx(keys, cp);
+    if idx < 0 { return str_empty(); };
+    return fa_cp_str(vals[idx]);
+}
