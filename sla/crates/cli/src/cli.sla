@@ -6647,6 +6647,14 @@ fn cl_cmd_machine_add(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_post_parse(st, cl_s("machine add"));
 }
 
+
+// ---- AB7-S14b: machine list (experimental disabled).
+
+fn cl_machine_list_run(st: &ClState) -> ClFlow {
+    cl_eprintln(st, cl_s("Machines are experimental and disabled on this server. Turn them on with OPENCODE_FLAGS=machines or experimental.machines: true in your config."));
+    return cl_flow_ok(1);
+}
+
 fn cl_cmd_machine_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     let vf: Vec<ClStrPair> = cl_no_vf();
     let bf: Vec<Str> = cl_no_bf();
@@ -6654,7 +6662,7 @@ fn cl_cmd_machine_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if res.done { return cl_flow_ok(res.code); };
     let client_err: ClOptStr = cl_machine_client_error(st, &res.parsed);
     if client_err.has { return cl_machine_report_error(st, client_err.value); };
-    return cl_post_parse(st, cl_s("machine list"));
+    return cl_machine_list_run(st);
 }
 
 fn cl_cmd_machine_remove(st: &ClState, args: &Vec<Str>) -> ClFlow {
