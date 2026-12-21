@@ -7,6 +7,17 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../json/src/json.sla"
 
+// P2 face28: shared push helpers (volume convergence).
+fn aa_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn aa_push_toolentry(v: &Vec<AtToolEntry>, x: AtToolEntry) { v.push(x); }
+fn aa_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn aa_push_toolresult(v: &Vec<AtToolResult>, x: AtToolResult) { v.push(x); }
+fn aa_push_pending(v: &Vec<AtPending>, x: AtPending) { v.push(x); }
+fn aa_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn aa_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn aa_push_vecjsont(v: &Vec<Vec<JsonT>>, x: Vec<JsonT>) { v.push(x); }
+
+
 struct AtToolCall {
     id: Str,
     name: Str,
@@ -68,15 +79,15 @@ fn at_int_to_string(n: i64) -> Str {
     if neg { v = 0 - n; };
     let digits: Vec<u8> = Vec::new();
     while v > 0 {
-        digits.push((48 + (v % 10)) as u8);
+        aa_push_u8(&digits, (48 + (v % 10)) as u8);
         v = v / 10;
     };
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45); };
+    if neg { aa_push_u8(&out, 45); };
     let i: u64 = digits.len();
     while i > 0 {
         i = i - 1;
-        out.push(digits[i]);
+        aa_push_u8(&out, digits[i]);
     };
     return str_from_vec(out);
 }
@@ -109,7 +120,7 @@ fn at_ordinary(tools: Vec<AtToolEntry>) -> Vec<AtToolEntry> {
     let out: Vec<AtToolEntry> = Vec::new();
     let i: u64 = 0;
     while i < tools.len() {
-        out.push(at_ordinary_entry(tools[i]));
+        aa_push_toolentry(&out, at_ordinary_entry(tools[i]));
         i = i + 1;
     };
     return out;
@@ -289,13 +300,13 @@ fn at_fold_scan_result(scan: &AtFoldScan, part: &AtPart) {
 
 fn at_fold_scan_running(scan: &AtFoldScan, id: Str) {
     if !at_str_mem(&scan.running, id) {
-        scan.running.push(id);
+        aa_push_str(&scan.running, id);
     };
 }
 
 fn at_fold_scan_final(scan: &AtFoldScan, r: AtToolResult) {
     if at_str_mem(&scan.running, r.id) && !at_finals_has(&scan.finals, r.id) {
-        scan.finals.push(r);
+        aa_push_toolresult(&scan.finals, r);
     };
 }
 
@@ -492,7 +503,7 @@ fn at_fold_tool_running(content: &Vec<AtPart>, placed: &Vec<Str>, scan: &AtFoldS
     if at_str_mem(placed, r.id) {
         return;
     };
-    placed.push(r.id);
+    aa_push_str(&placed, r.id);
     at_content_push_result(content, at_fold_final(scan, r));
 }
 
@@ -788,7 +799,7 @@ fn at_clone_tools(tools: &Vec<AtToolEntry>) -> Vec<AtToolEntry> {
 }
 
 fn at_tools_push_clone(out: &Vec<AtToolEntry>, entry: &AtToolEntry) {
-    out.push(at_clone_entry(entry));
+    aa_push_toolentry(&out, at_clone_entry(entry));
 }
 
 fn at_clone_entry(entry: &AtToolEntry) -> AtToolEntry {
@@ -844,7 +855,7 @@ fn at_ordinary_ref(tools: &Vec<AtToolEntry>) -> Vec<AtToolEntry> {
 }
 
 fn at_tools_push_ordinary(out: &Vec<AtToolEntry>, entry: &AtToolEntry) {
-    out.push(at_ordinary_entry_ref(entry));
+    aa_push_toolentry(&out, at_ordinary_entry_ref(entry));
 }
 
 fn at_ordinary_entry_ref(entry: &AtToolEntry) -> AtToolEntry {
@@ -925,7 +936,7 @@ fn at_pending_without(pending: Vec<AtPending>, id: Str) -> Vec<AtPending> {
     let i: u64 = 0;
     while i < pending.len() {
         if !str_equal(pending[i].id, id) {
-            out.push(pending[i]);
+            aa_push_pending(&out, pending[i]);
         };
         i = i + 1;
     };
@@ -988,7 +999,7 @@ fn at_norm_call(pending: Vec<AtPending>, part: &AtPart) -> Vec<AtPending> {
     if at_part_kind_ref(part) == 1 {
         let c: AtToolCall = at_part_call_ref(part);
         pending = at_pending_without(pending, c.id);
-        pending.push(AtPending { id: c.id, name: c.name });
+        aa_push_pending(&pending, AtPending { id: c.id, name: c.name });
     };
     return pending;
 }
@@ -1022,7 +1033,7 @@ fn at_result_output(r: AtToolResult) -> Str {
 }
 
 fn at_push_str_field(fields: Vec<JsonTField>, key: Str, value: Str) -> Vec<JsonTField> {
-    fields.push(JsonTField { key: key, value: JsonT::JString(value) });
+    aa_push_jsontfield(&fields, JsonTField { key: key, value: JsonT::JString(value) });
     return fields;
 }
 
@@ -1042,7 +1053,7 @@ fn at_responses_tools_ref(enabled: bool, tools: &Vec<AtToolEntry>) -> Vec<JsonT>
 
 fn at_responses_tool_entry(out: &Vec<JsonT>, enabled: bool, entry: &AtToolEntry) {
     if !at_entry_is_ns_ref(entry) {
-        out.push(at_responses_tool(enabled, at_entry_tool_ref(entry)));
+        aa_push_jsont(&out, at_responses_tool(enabled, at_entry_tool_ref(entry)));
     };
 }
 
@@ -1051,12 +1062,12 @@ fn at_responses_tool(enabled: bool, t: AtTool) -> JsonT {
     fields = at_push_str_field(fields, str_from_string("type"), str_from_string("function"));
     fields = at_push_str_field(fields, str_from_string("name"), t.name);
     fields = at_push_str_field(fields, str_from_string("description"), t.description);
-    fields.push(JsonTField { key: str_from_string("parameters"), value: t.input_schema });
+    aa_push_jsontfield(&fields, JsonTField { key: str_from_string("parameters"), value: t.input_schema });
     if enabled {
         match t.async_flag {
             Some(v) => {
                 if v {
-                    fields.push(JsonTField { key: str_from_string("async"), value: JsonT::JBool(true) });
+                    aa_push_jsontfield(&fields, JsonTField { key: str_from_string("async"), value: JsonT::JBool(true) });
                 };
             },
             None => {}
@@ -1089,7 +1100,7 @@ fn at_running_ids_part(out: &Vec<Str>, part: &AtPart) {
     if at_part_kind_ref(part) == 2 {
         let r: AtToolResult = at_part_result_ref(part);
         if r.running {
-            out.push(r.id);
+            aa_push_str(&out, r.id);
         };
     };
 }
@@ -1131,7 +1142,7 @@ fn at_responses_tool_part(out: &Vec<JsonT>, enabled: bool, part: &AtPart) {
     if at_part_kind_ref(part) == 2 {
         let r: AtToolResult = at_part_result_ref(part);
         if !(enabled && r.running) {
-            out.push(at_function_call_output(r));
+            aa_push_jsont(&out, at_function_call_output(r));
         };
     };
 }
@@ -1155,9 +1166,9 @@ fn at_responses_assistant(out: &Vec<JsonT>, enabled: bool, content: &Vec<AtPart>
 fn at_responses_assistant_part(out: &Vec<JsonT>, enabled: bool, part: &AtPart, running_ids: &Vec<Str>) {
     let kind: i64 = at_part_kind_ref(part);
     if kind == 1 {
-        out.push(at_function_call(enabled, at_part_call_ref(part), running_ids));
+        aa_push_jsont(&out, at_function_call(enabled, at_part_call_ref(part), running_ids));
     } else if kind == 0 {
-        out.push(at_role_text(str_from_string("assistant"), at_part_text_ref(part)));
+        aa_push_jsont(&out, at_role_text(str_from_string("assistant"), at_part_text_ref(part)));
     };
 }
 
@@ -1170,7 +1181,7 @@ fn at_function_call(enabled: bool, c: AtToolCall, running_ids: &Vec<Str>) -> Jso
     fields = at_push_str_field(fields, str_from_string("arguments"), json_t_to_string(c.input));
     fields = at_push_str_field(fields, str_from_string("status"), str_from_string("completed"));
     if enabled && (c.native_async || at_str_mem(running_ids, c.id)) {
-        fields.push(JsonTField { key: str_from_string("async"), value: JsonT::JBool(true) });
+        aa_push_jsontfield(&fields, JsonTField { key: str_from_string("async"), value: JsonT::JBool(true) });
     };
     return JsonT::JObject(fields);
 }
@@ -1201,7 +1212,7 @@ fn at_responses_other(out: &Vec<JsonT>, role: Str, content: &Vec<AtPart>) {
 
 fn at_responses_other_part(out: &Vec<JsonT>, role: Str, part: &AtPart) {
     if at_part_kind_ref(part) == 0 {
-        out.push(at_role_text(role, at_part_text_ref(part)));
+        aa_push_jsont(&out, at_role_text(role, at_part_text_ref(part)));
     };
 }
 
@@ -1225,14 +1236,14 @@ fn at_lower_message(roles: &Vec<Str>, contents: &Vec<Vec<JsonT>>, message: &AtMe
     if at_is_tool(message) {
         role = str_from_string("user");
     };
-    roles.push(role);
+    aa_push_str(&roles, role);
     let content: Vec<JsonT> = Vec::new();
     let j: u64 = 0;
     while j < message.content.len() {
-        content.push(at_lower_part(&message.content[j]));
+        aa_push_jsont(&content, at_lower_part(&message.content[j]));
         j = j + 1;
     };
-    contents.push(content);
+    aa_push_vecjsont(&contents, content);
 }
 
 fn at_lower_part(part: &AtPart) -> JsonT {
@@ -1258,7 +1269,7 @@ fn at_lower_call(c: AtToolCall) -> JsonT {
     fields = at_push_str_field(fields, str_from_string("type"), str_from_string("tool_use"));
     fields = at_push_str_field(fields, str_from_string("id"), c.id);
     fields = at_push_str_field(fields, str_from_string("name"), c.name);
-    fields.push(JsonTField { key: str_from_string("input"), value: c.input });
+    aa_push_jsontfield(&fields, JsonTField { key: str_from_string("input"), value: c.input });
     return JsonT::JObject(fields);
 }
 
@@ -1275,7 +1286,7 @@ fn at_anthropic_assemble(roles: &Vec<Str>, contents: &Vec<Vec<JsonT>>) -> Vec<Js
     let total: u64 = roles.len();
     let k: u64 = 0;
     while k < total {
-        out.push(at_anthropic_message(roles[k], &contents[k], k == total - 1));
+        aa_push_jsont(&out, at_anthropic_message(roles[k], &contents[k], k == total - 1));
         k = k + 1;
     };
     return out;
@@ -1285,7 +1296,7 @@ fn at_anthropic_message(role: Str, content_ref: &Vec<JsonT>, is_last: bool) -> J
     let content: Vec<JsonT> = Vec::new();
     let j: u64 = 0;
     while j < content_ref.len() {
-        content.push(content_ref[j]);
+        aa_push_jsont(&content, content_ref[j]);
         j = j + 1;
     };
     if is_last {
@@ -1293,7 +1304,7 @@ fn at_anthropic_message(role: Str, content_ref: &Vec<JsonT>, is_last: bool) -> J
     };
     let fields: Vec<JsonTField> = Vec::new();
     fields = at_push_str_field(fields, str_from_string("role"), role);
-    fields.push(JsonTField { key: str_from_string("content"), value: JsonT::JArray(content) });
+    aa_push_jsontfield(&fields, JsonTField { key: str_from_string("content"), value: JsonT::JArray(content) });
     return JsonT::JObject(fields);
 }
 
@@ -1309,8 +1320,8 @@ fn at_with_cache_control(block: JsonT) -> JsonT {
     match block {
         JsonT::JObject(fields) => {
             let cc_fields: Vec<JsonTField> = Vec::new();
-            cc_fields.push(JsonTField { key: str_from_string("type"), value: JsonT::JString(str_from_string("ephemeral")) });
-            fields.push(JsonTField { key: str_from_string("cache_control"), value: JsonT::JObject(cc_fields) });
+            aa_push_jsontfield(&cc_fields, JsonTField { key: str_from_string("type"), value: JsonT::JString(str_from_string("ephemeral")) });
+            aa_push_jsontfield(&fields, JsonTField { key: str_from_string("cache_control"), value: JsonT::JObject(cc_fields) });
             return JsonT::JObject(fields);
         },
         _ => { return block; }
@@ -1477,7 +1488,7 @@ fn at_async_tool_names_of_settings(settings: Option<JsonT>) -> Vec<Str> {
                                     let i: u64 = 0;
                                     while i < items.len() {
                                         match items[i] {
-                                            JsonT::JString(name) => { out.push(name); },
+                                            JsonT::JString(name) => { aa_push_str(&out, name); },
                                             _ => {}
                                         };
                                         i = i + 1;
@@ -1488,7 +1499,7 @@ fn at_async_tool_names_of_settings(settings: Option<JsonT>) -> Vec<Str> {
                                     while i < entries.len() {
                                         match entries[i].value {
                                             JsonT::JBool(b) => {
-                                                if b { out.push(entries[i].key); };
+                                                if b { aa_push_str(&out, entries[i].key); };
                                             },
                                             _ => {}
                                         };
@@ -1513,7 +1524,7 @@ fn at_mark_fields(fields: Vec<JsonTField>) -> Vec<JsonTField> {
     if at_fields_has(&fields, str_from_string("async")) {
         return fields;
     };
-    fields.push(JsonTField { key: str_from_string("async"), value: JsonT::JBool(true) });
+    aa_push_jsontfield(&fields, JsonTField { key: str_from_string("async"), value: JsonT::JBool(true) });
     return fields;
 }
 
@@ -1599,7 +1610,7 @@ fn at_mark_responses_body(async_names: Vec<Str>, running_ids: Vec<Str>, body: Js
             while i < fields.len() {
                 let key: Str = fields[i].key;
                 let value: JsonT = fields[i].value;
-                out.push(JsonTField {
+                aa_push_jsontfield(&out, JsonTField {
                     key: key,
                     value: at_mark_body_value(key, value, &async_names, &running_ids),
                 });
@@ -1618,7 +1629,7 @@ fn at_mark_body_value(key: Str, value: JsonT, async_names: &Vec<Str>, running_id
                 let out: Vec<JsonT> = Vec::new();
                 let i: u64 = 0;
                 while i < tools.len() {
-                    out.push(at_mark_tool(tools[i], async_names));
+                    aa_push_jsont(&out, at_mark_tool(tools[i], async_names));
                     i = i + 1;
                 };
                 return JsonT::JArray(out);
@@ -1632,7 +1643,7 @@ fn at_mark_body_value(key: Str, value: JsonT, async_names: &Vec<Str>, running_id
                 let out: Vec<JsonT> = Vec::new();
                 let i: u64 = 0;
                 while i < items.len() {
-                    out.push(at_mark_item(items[i], async_names, running_ids));
+                    aa_push_jsont(&out, at_mark_item(items[i], async_names, running_ids));
                     i = i + 1;
                 };
                 return JsonT::JArray(out);

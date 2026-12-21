@@ -4,6 +4,13 @@
 
 @import "../src/ai_async_tools.sla"
 
+// P2 face28: shared push helpers (volume convergence).
+fn h_push_toolentry(v: &Vec<AtToolEntry>, x: AtToolEntry) { v.push(x); }
+fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+
+
 fn bool_str(b: bool) -> Str {
     if b { return str_from_string("true"); };
     return str_from_string("false");
@@ -193,7 +200,7 @@ fn add_msg(v: &Vec<AtMessage>, role: Str, content: &Vec<AtPart>) {
 }
 
 fn add_tool(v: &Vec<AtToolEntry>, name: Str) {
-    v.push(AtToolEntry::AtToolEntryTool(AtTool {
+    h_push_toolentry(&v, AtToolEntry::AtToolEntryTool(AtTool {
         name: name,
         description: str_cat(str_from_string("d-"), name),
         input_schema: schema_obj(),
@@ -202,7 +209,7 @@ fn add_tool(v: &Vec<AtToolEntry>, name: Str) {
 }
 
 fn add_tool_async(v: &Vec<AtToolEntry>, name: Str, flag: bool) {
-    v.push(AtToolEntry::AtToolEntryTool(AtTool {
+    h_push_toolentry(&v, AtToolEntry::AtToolEntryTool(AtTool {
         name: name,
         description: str_cat(str_from_string("d-"), name),
         input_schema: schema_obj(),
@@ -211,7 +218,7 @@ fn add_tool_async(v: &Vec<AtToolEntry>, name: Str, flag: bool) {
 }
 
 fn add_ns(v: &Vec<AtToolEntry>, name: Str, tools: &Vec<AtToolEntry>) {
-    v.push(AtToolEntry::AtToolEntryNamespace(AtNamespace {
+    h_push_toolentry(&v, AtToolEntry::AtToolEntryNamespace(AtNamespace {
         name: name,
         tools: at_clone_tools(tools),
     }));
@@ -219,7 +226,7 @@ fn add_ns(v: &Vec<AtToolEntry>, name: Str, tools: &Vec<AtToolEntry>) {
 
 fn schema_obj() -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: str_from_string("type"), value: JsonT::JString(str_from_string("object")) });
+    h_push_jsontfield(&fields, JsonTField { key: str_from_string("type"), value: JsonT::JString(str_from_string("object")) });
     return JsonT::JObject(fields);
 }
 
@@ -233,28 +240,28 @@ fn jnum(n: i64) -> JsonT {
 
 fn jobj1(k: Str, v: JsonT) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: k, value: v });
+    h_push_jsontfield(&fields, JsonTField { key: k, value: v });
     return JsonT::JObject(fields);
 }
 
 fn jobj2(k1: Str, v1: JsonT, k2: Str, v2: JsonT) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: k1, value: v1 });
-    fields.push(JsonTField { key: k2, value: v2 });
+    h_push_jsontfield(&fields, JsonTField { key: k1, value: v1 });
+    h_push_jsontfield(&fields, JsonTField { key: k2, value: v2 });
     return JsonT::JObject(fields);
 }
 
 fn jarr1(a: JsonT) -> JsonT {
     let v: Vec<JsonT> = Vec::new();
-    v.push(a);
+    h_push_jsont(&v, a);
     return JsonT::JArray(v);
 }
 
 fn jarr3(a: JsonT, b: JsonT, c: JsonT) -> JsonT {
     let v: Vec<JsonT> = Vec::new();
-    v.push(a);
-    v.push(b);
-    v.push(c);
+    h_push_jsont(&v, a);
+    h_push_jsont(&v, b);
+    h_push_jsont(&v, c);
     return JsonT::JArray(v);
 }
 
@@ -296,7 +303,7 @@ fn settings_flag(flag: bool) -> Option<JsonT> {
 
 fn strs1(a: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(a);
+    h_push_str(&v, a);
     return v;
 }
 
@@ -868,9 +875,9 @@ fn names_lines() {
 
 fn names_obj() -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: str_from_string("a"), value: JsonT::JBool(true) });
-    fields.push(JsonTField { key: str_from_string("b"), value: JsonT::JBool(false) });
-    fields.push(JsonTField { key: str_from_string("c"), value: JsonT::JString(str_from_string("yes")) });
+    h_push_jsontfield(&fields, JsonTField { key: str_from_string("a"), value: JsonT::JBool(true) });
+    h_push_jsontfield(&fields, JsonTField { key: str_from_string("b"), value: JsonT::JBool(false) });
+    h_push_jsontfield(&fields, JsonTField { key: str_from_string("c"), value: JsonT::JString(str_from_string("yes")) });
     return JsonT::JObject(fields);
 }
 
@@ -883,18 +890,18 @@ fn main_f() {
 
 fn mark_body() -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: str_from_string("tools"), value: JsonT::JArray(mark_tools()) });
-    fields.push(JsonTField { key: str_from_string("input"), value: JsonT::JArray(mark_items()) });
-    fields.push(JsonTField { key: str_from_string("model"), value: jstr(str_from_string("gpt-6")) });
+    h_push_jsontfield(&fields, JsonTField { key: str_from_string("tools"), value: JsonT::JArray(mark_tools()) });
+    h_push_jsontfield(&fields, JsonTField { key: str_from_string("input"), value: JsonT::JArray(mark_items()) });
+    h_push_jsontfield(&fields, JsonTField { key: str_from_string("model"), value: jstr(str_from_string("gpt-6")) });
     return JsonT::JObject(fields);
 }
 
 fn mark_tools() -> Vec<JsonT> {
     let tools: Vec<JsonT> = Vec::new();
-    tools.push(jobj2(str_from_string("name"), jstr(str_from_string("a")), str_from_string("type"), jstr(str_from_string("function"))));
-    tools.push(jobj1(str_from_string("name"), jstr(str_from_string("b"))));
-    tools.push(jobj2(str_from_string("name"), jstr(str_from_string("a")), str_from_string("async"), JsonT::JBool(false)));
-    tools.push(jstr(str_from_string("notool")));
+    h_push_jsont(&tools, jobj2(str_from_string("name"), jstr(str_from_string("a")), str_from_string("type"), jstr(str_from_string("function"))));
+    h_push_jsont(&tools, jobj1(str_from_string("name"), jstr(str_from_string("b"))));
+    h_push_jsont(&tools, jobj2(str_from_string("name"), jstr(str_from_string("a")), str_from_string("async"), JsonT::JBool(false)));
+    h_push_jsont(&tools, jstr(str_from_string("notool")));
     return tools;
 }
 
@@ -906,21 +913,21 @@ fn mark_items() -> Vec<JsonT> {
 }
 
 fn mark_items_calls(items: &Vec<JsonT>) {
-    items.push(mark_item(str_from_string("a"), str_from_string("c1")));
-    items.push(mark_item(str_from_string("b"), str_from_string("c2")));
-    items.push(mark_item(str_from_string("b"), str_from_string("c3")));
+    h_push_jsont(&items, mark_item(str_from_string("a"), str_from_string("c1")));
+    h_push_jsont(&items, mark_item(str_from_string("b"), str_from_string("c2")));
+    h_push_jsont(&items, mark_item(str_from_string("b"), str_from_string("c3")));
 }
 
 fn mark_items_rest(items: &Vec<JsonT>) {
-    items.push(jobj2(str_from_string("type"), jstr(str_from_string("message")), str_from_string("name"), jstr(str_from_string("a"))));
-    items.push(jobj1(str_from_string("type"), jstr(str_from_string("function_call"))));
-    items.push(jnum(5));
+    h_push_jsont(&items, jobj2(str_from_string("type"), jstr(str_from_string("message")), str_from_string("name"), jstr(str_from_string("a"))));
+    h_push_jsont(&items, jobj1(str_from_string("type"), jstr(str_from_string("function_call"))));
+    h_push_jsont(&items, jnum(5));
 }
 
 fn mark_item(name: Str, call_id: Str) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: str_from_string("type"), value: jstr(str_from_string("function_call")) });
-    fields.push(JsonTField { key: str_from_string("name"), value: jstr(name) });
-    fields.push(JsonTField { key: str_from_string("call_id"), value: jstr(call_id) });
+    h_push_jsontfield(&fields, JsonTField { key: str_from_string("type"), value: jstr(str_from_string("function_call")) });
+    h_push_jsontfield(&fields, JsonTField { key: str_from_string("name"), value: jstr(name) });
+    h_push_jsontfield(&fields, JsonTField { key: str_from_string("call_id"), value: jstr(call_id) });
     return JsonT::JObject(fields);
 }

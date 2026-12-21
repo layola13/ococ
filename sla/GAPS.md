@@ -6279,3 +6279,27 @@ Runner toolchain paths modernized and
 ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-ai_async_tools-1. ai_async_tools volume convergence (P2 face28)
+
+Next unconverged crate in the face18 re-ranking
+(488358 dump-sa lines; baseline a66608b).
+Converged by the face4-14 push method: shared
+aa_push_*/h_push_* helpers at 67 push sites (36
+src + 31 harness, no unresolved sites). The 17
+AtMessage/AtPart push sites stay direct: a shared
+helper for either type alone expands past the
+5000 fn-size gate (5285/5073), so converting them
+would trade volume for a gate violation. Volume
+A/B (whole unit dump-sa, paired baseline
+a66608b): before 488358 lines / 17755687 B, after
+438525 lines / 15898808 B (-10.2% lines, -10.5%
+bytes). Fn-size over-5000 0 -> 0, peak
+add_call_native 4981 unchanged. Oracle 50 lines
+sha 60518d9b, double-run identical. JS node
+--jitless at --fn-size-error 5000: 50/50, 0 diff
+vs oracle, byte-identical to the before run.
+Runner toolchain paths modernized and
+ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.
