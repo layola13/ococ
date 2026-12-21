@@ -706,25 +706,19 @@ fn rp_jt_clone(j: &JsonT) -> JsonT {
         JsonT::JBool(b) => { JsonT::JBool(b) },
         JsonT::JNumber(s) => { JsonT::JNumber(s) },
         JsonT::JString(s) => { JsonT::JString(s) },
-        JsonT::JArray(items) => {
-            let out: Vec<JsonT> = Vec::new();
-            let i: i64 = 0;
-            while i < len(items) {
-                out.push(rp_jt_clone(&items[i]));
-                i = i + 1;
-            }
-            JsonT::JArray(out)
-        },
-        JsonT::JObject(fields) => {
-            let out: Vec<JsonTField> = Vec::new();
-            let i: i64 = 0;
-            while i < len(fields) {
-                out.push(JsonTField { key: fields[i].key, value: rp_jt_clone(&fields[i].value) });
-                i = i + 1;
-            }
-            JsonT::JObject(out)
-        },
+        JsonT::JArray(items) => { JsonT::JArray(rp_jt_items_clone(&items)) },
+        JsonT::JObject(fields) => { JsonT::JObject(rp_jt_fields_clone(&fields)) },
     };
+}
+
+fn rp_jt_items_clone(items: &Vec<JsonT>) -> Vec<JsonT> {
+    let out: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        out.push(rp_jt_clone(&items[i]));
+        i = i + 1;
+    }
+    return out;
 }
 
 fn rp_jt_fields_clone(fields: &Vec<JsonTField>) -> Vec<JsonTField> {
