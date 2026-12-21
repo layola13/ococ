@@ -6053,3 +6053,27 @@ exercised only through their pure/modelled cores in the smoke
 main. Queued/large/host-surface crates beyond this group
 remain for later AE11 sections. Local bear-sa is 6c6a162;
 bce7ff5 full-differential rerun is xiaomao's queue call.
+
+## AE11-S8. Assembly link smoke covers S7 + 7 layer-2 crates only (layer2-foundation-08)
+
+ae11_s8.toml + ae11_s8_link_smoke.py assemble the 42 S7 crates
+plus session_view, plugin_ocaml, tool_wire, oauth_page,
+provider_packages, tui_graphics, config_watch (49 crates, 55
+files with transitive imports incl. tool_wire_data.sla and
+provider_packages_data.sla closure files) into one program and
+link whole+object native, 50 expected lines 0 diff; merged
+fn-size peak 4859 (managed_policy__mp_json_find, unchanged
+from S6/S7) under the 5000 error threshold, no limit raise.
+Whole/object runs patch SA_HEAP_BYTES to 1900000000 in the
+generated assembly (xiaomao 76687/76711定版, replacing the
+S1-S7 2000000000 caliber). json stays its own layer, not
+mixed in. handoff_signal duplicate extern sa_time_unix_ms is
+dropped at assembly time as in S7 (crate sources unmodified).
+Host surfaces of the new crates (session store, plugin fs
+probe, tool schema dispatch, oauth HTTP server, provider
+loading, terminal graphics output, config watcher) are
+exercised only through their pure/modelled cores in the smoke
+main. Queued/large/host-surface crates beyond this group
+remain for later AE11 sections. Local bear-sa is 6c6a162;
+bce7ff5 full-differential rerun is xiaomao's queue call
+(S8 queues after S7).
