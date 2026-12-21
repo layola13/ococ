@@ -238,4 +238,5 @@ members = [
     "machine_link",
     "server_gap",
     "tool_loop",
+    "mcp_wiring",
 ]
