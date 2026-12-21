@@ -6397,3 +6397,23 @@ judge). Runner ORACLE_ONLY/SKIP_NATIVE modes
 added. Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP, not
 PASS.
+
+## P2-store_wiring-1. store_wiring volume convergence (P2 face33)
+
+Next unconverged crate in the face18 re-ranking
+(439874 dump-sa lines; baseline ce2bcc4).
+Converged by the face4-14 push method: shared
+sw_push_*/h_push_* helpers at 585 push sites (208
+src + 377 harness; 3 ambiguous-field pushes left
+direct; index-place pushes fixed by hand). Volume
+A/B (whole unit dump-sa, paired baseline
+ce2bcc4): before 439874 lines / 16092143 B, after
+368871 lines / 13411535 B (-16.1% lines, -16.7%
+bytes). Fn-size over-5000 0 -> 0, peak
+sw_open_store 4653 (was session_scenarios 4771).
+Oracle 533 lines sha 7b29200e, runner double-run
+byte-identical. JS leg via the crate runner:
+533/533, 0 diff vs oracle, byte-identical to the
+before run. Native leg not run locally (no bear
+SA build); pending xiaomao's serial rerun. WIP,
+not PASS.

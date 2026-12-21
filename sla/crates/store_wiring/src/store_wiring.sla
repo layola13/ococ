@@ -42,6 +42,27 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../json/src/json.sla"
 
+// P2 face33: shared push helpers (volume convergence).
+fn sw_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn sw_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn sw_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn sw_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn sw_push_disk(v: &Vec<SwDisk>, x: SwDisk) { v.push(x); }
+fn sw_push_msgrow(v: &Vec<SwMsgRow>, x: SwMsgRow) { v.push(x); }
+fn sw_push_message(v: &Vec<SwMessage>, x: SwMessage) { v.push(x); }
+fn sw_push_sessrow(v: &Vec<SwSessRow>, x: SwSessRow) { v.push(x); }
+fn sw_push_session(v: &Vec<SwSession>, x: SwSession) { v.push(x); }
+fn sw_push_instrentry(v: &Vec<SwInstrEntry>, x: SwInstrEntry) { v.push(x); }
+fn sw_push_instrrow(v: &Vec<SwInstrRow>, x: SwInstrRow) { v.push(x); }
+fn sw_push_project(v: &Vec<SwProject>, x: SwProject) { v.push(x); }
+fn sw_push_credentry(v: &Vec<SwCredEntry>, x: SwCredEntry) { v.push(x); }
+fn sw_push_credrow(v: &Vec<SwCredRow>, x: SwCredRow) { v.push(x); }
+fn sw_push_credstored(v: &Vec<SwCredStored>, x: SwCredStored) { v.push(x); }
+fn sw_push_kv(v: &Vec<SwKv>, x: SwKv) { v.push(x); }
+fn sw_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn sw_push_auth(v: &Vec<SwAuth>, x: SwAuth) { v.push(x); }
+
+
 // ---- small helpers ----
 
 fn sw_s(s: string) -> Str {
@@ -63,14 +84,14 @@ fn sw_i64_str(v: i64) -> Str {
     if neg { n = 0 - v; };
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits.push((48 + (n % 10)) as u8);
+        sw_push_u8(&digits, (48 + (n % 10)) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { sw_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        sw_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -119,14 +140,14 @@ fn sw_strs_mem(v: &Vec<Str>, s: Str) -> bool {
 }
 
 fn sw_strs_push(v: &Vec<Str>, s: Str) {
-    v.push(s);
+    sw_push_str(&v, s);
 }
 
 fn sw_strs_copy(v: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(v) {
-        out.push(v[i]);
+        sw_push_str(&out, v[i]);
         i = i + 1;
     }
     return out;
@@ -193,8 +214,8 @@ fn sw_hex_encode(s: Str) -> Str {
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
-        out.push(str_byte(hex, (b >> 4) as u64) as u8);
-        out.push(str_byte(hex, (b & 15) as u64) as u8);
+        sw_push_u8(&out, str_byte(hex, (b >> 4) as u64) as u8);
+        sw_push_u8(&out, str_byte(hex, (b & 15) as u64) as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -213,7 +234,7 @@ fn sw_hex_decode(s: Str) -> Str {
     while i + 1 < s.len {
         let hi: i64 = sw_hex_digit(str_byte(s, i));
         let lo: i64 = sw_hex_digit(str_byte(s, i + 1));
-        out.push(((hi * 16) + lo) as u8);
+        sw_push_u8(&out, ((hi * 16) + lo) as u8);
         i = i + 2;
     }
     return str_from_vec(out);
@@ -230,7 +251,7 @@ fn sw_cast_literals(sql: Str) -> Vec<Str> {
             while j < n && str_byte(sql, j) != 39 {
                 j = j + 1;
             }
-            out.push(sw_hex_decode(str_sub(sql, i + 7, j - i - 7)));
+            sw_push_str(&out, sw_hex_decode(str_sub(sql, i + 7, j - i - 7)));
             i = j;
         } else {
             i = i + 1;
@@ -556,87 +577,87 @@ fn sw_lift_unit(r: SwResSqlUnit) -> SwResUnit {
 // ---- constants (Migrations.ids / Sqlite_store.full_tables) ----
 
 fn sw_known_migrations_a(out: &Vec<Str>) {
-    out.push(sw_s("20260127222353_familiar_lady_ursula"));
-    out.push(sw_s("20260211171708_add_project_commands"));
-    out.push(sw_s("20260213144116_wakeful_the_professor"));
-    out.push(sw_s("20260225215848_workspace"));
-    out.push(sw_s("20260227213759_add_session_workspace_id"));
-    out.push(sw_s("20260228203230_blue_harpoon"));
-    out.push(sw_s("20260303231226_add_workspace_fields"));
-    out.push(sw_s("20260309230000_move_org_to_state"));
-    out.push(sw_s("20260312043431_session_message_cursor"));
-    out.push(sw_s("20260323234822_events"));
-    out.push(sw_s("20260410174513_workspace-name"));
-    out.push(sw_s("20260413175956_chief_energizer"));
-    out.push(sw_s("20260423070820_add_icon_url_override"));
-    out.push(sw_s("20260427172553_slow_nightmare"));
-    out.push(sw_s("20260428004200_add_session_path"));
-    out.push(sw_s("20260501142318_next_venus"));
-    out.push(sw_s("20260504145000_add_sync_owner"));
-    out.push(sw_s("20260507164347_add_workspace_time"));
-    out.push(sw_s("20260510033149_session_usage"));
-    out.push(sw_s("20260511000411_data_migration_state"));
-    out.push(sw_s("20260511173437_session-metadata"));
-    out.push(sw_s("20260601010001_normalize_storage_paths"));
-    out.push(sw_s("20260601202201_amazing_prowler"));
-    out.push(sw_s("20260602002951_lowly_union_jack"));
-    out.push(sw_s("20260602182828_add_project_directories"));
-    out.push(sw_s("20260603001617_session_message_projection_indexes"));
-    out.push(sw_s("20260603040000_session_message_projection_order"));
-    out.push(sw_s("20260603141458_session_input_inbox"));
-    out.push(sw_s("20260603160727_jittery_ezekiel_stane"));
-    out.push(sw_s("20260604172448_event_sourced_session_input"));
-    out.push(sw_s("20260605003541_add_session_context_snapshot"));
-    out.push(sw_s("20260605042240_add_context_epoch_agent"));
-    out.push(sw_s("20260611035744_credential"));
-    out.push(sw_s("20260611192811_lush_chimera"));
-    out.push(sw_s("20260612174303_project_dir_strategy"));
-    out.push(sw_s("20260622142730_simplify_session_context_epoch"));
-    out.push(sw_s("20260622170816_reset_v2_session_state"));
-    out.push(sw_s("20260622202450_simplify_session_input"));
-    out.push(sw_s("20260804233008_loose_psylocke"));
+    sw_push_str(&out, sw_s("20260127222353_familiar_lady_ursula"));
+    sw_push_str(&out, sw_s("20260211171708_add_project_commands"));
+    sw_push_str(&out, sw_s("20260213144116_wakeful_the_professor"));
+    sw_push_str(&out, sw_s("20260225215848_workspace"));
+    sw_push_str(&out, sw_s("20260227213759_add_session_workspace_id"));
+    sw_push_str(&out, sw_s("20260228203230_blue_harpoon"));
+    sw_push_str(&out, sw_s("20260303231226_add_workspace_fields"));
+    sw_push_str(&out, sw_s("20260309230000_move_org_to_state"));
+    sw_push_str(&out, sw_s("20260312043431_session_message_cursor"));
+    sw_push_str(&out, sw_s("20260323234822_events"));
+    sw_push_str(&out, sw_s("20260410174513_workspace-name"));
+    sw_push_str(&out, sw_s("20260413175956_chief_energizer"));
+    sw_push_str(&out, sw_s("20260423070820_add_icon_url_override"));
+    sw_push_str(&out, sw_s("20260427172553_slow_nightmare"));
+    sw_push_str(&out, sw_s("20260428004200_add_session_path"));
+    sw_push_str(&out, sw_s("20260501142318_next_venus"));
+    sw_push_str(&out, sw_s("20260504145000_add_sync_owner"));
+    sw_push_str(&out, sw_s("20260507164347_add_workspace_time"));
+    sw_push_str(&out, sw_s("20260510033149_session_usage"));
+    sw_push_str(&out, sw_s("20260511000411_data_migration_state"));
+    sw_push_str(&out, sw_s("20260511173437_session-metadata"));
+    sw_push_str(&out, sw_s("20260601010001_normalize_storage_paths"));
+    sw_push_str(&out, sw_s("20260601202201_amazing_prowler"));
+    sw_push_str(&out, sw_s("20260602002951_lowly_union_jack"));
+    sw_push_str(&out, sw_s("20260602182828_add_project_directories"));
+    sw_push_str(&out, sw_s("20260603001617_session_message_projection_indexes"));
+    sw_push_str(&out, sw_s("20260603040000_session_message_projection_order"));
+    sw_push_str(&out, sw_s("20260603141458_session_input_inbox"));
+    sw_push_str(&out, sw_s("20260603160727_jittery_ezekiel_stane"));
+    sw_push_str(&out, sw_s("20260604172448_event_sourced_session_input"));
+    sw_push_str(&out, sw_s("20260605003541_add_session_context_snapshot"));
+    sw_push_str(&out, sw_s("20260605042240_add_context_epoch_agent"));
+    sw_push_str(&out, sw_s("20260611035744_credential"));
+    sw_push_str(&out, sw_s("20260611192811_lush_chimera"));
+    sw_push_str(&out, sw_s("20260612174303_project_dir_strategy"));
+    sw_push_str(&out, sw_s("20260622142730_simplify_session_context_epoch"));
+    sw_push_str(&out, sw_s("20260622170816_reset_v2_session_state"));
+    sw_push_str(&out, sw_s("20260622202450_simplify_session_input"));
+    sw_push_str(&out, sw_s("20260804233008_loose_psylocke"));
 }
 
 fn sw_known_migrations_b(out: &Vec<Str>) {
-    out.push(sw_s("20260805200742_import_legacy_credentials"));
-    out.push(sw_s("20260808023530_workspace_domain"));
-    out.push(sw_s("20260811161259_execution_claim_attempts"));
-    out.push(sw_s("20260812181746_session_inbox"));
-    out.push(sw_s("20260812213948_worktree"));
-    out.push(sw_s("20260819222447_session_viewed_state"));
-    out.push(sw_s("20260823191254_nullable_workspace_binding"));
-    out.push(sw_s("20260910120000_clear_v1_session_permission"));
-    out.push(sw_s("20260923013825_project_time_active"));
-    out.push(sw_s("20261007190000_azure_cli_external_credential"));
-    out.push(sw_s("20261010180456_project_time_archived"));
-    out.push(sw_s("20261024002554_session_allowance"));
-    out.push(sw_s("20261024175301_drop_session_allowance"));
-    out.push(sw_s("20261025123711_blob"));
-    out.push(sw_s("20261025154125_drop_session_pending"));
-    out.push(sw_s("20261026223005_schedule"));
-    out.push(sw_s("20261029002625_session_part"));
-    out.push(sw_s("20261029073502_session_time_busy"));
-    out.push(sw_s("20261029165540_schedule_checks"));
-    out.push(sw_s("20261030054400_job"));
-    out.push(sw_s("20261116043204_automation"));
-    out.push(sw_s("20261116181958_automation_event_position"));
-    out.push(sw_s("20261116213417_automation_active_index"));
-    out.push(sw_s("20261119211416_machine"));
-    out.push(sw_s("20261120004954_machine-key"));
-    out.push(sw_s("20261123115523_space"));
-    out.push(sw_s("20261125001949_artifact"));
-    out.push(sw_s("20261125002931_artifact-provider"));
-    out.push(sw_s("20261130201611_blob_catalog"));
-    out.push(sw_s("20261201211559_inbox_wake_on_restart"));
-    out.push(sw_s("20261202041631_blob_hash"));
-    out.push(sw_s("20261202051500_blob_hash_cleanup"));
-    out.push(sw_s("20261203211648_session_parent_time_updated"));
-    out.push(sw_s("20261206024613_codemode_repl"));
-    out.push(sw_s("20261206082423_codemode_repl_metadata"));
-    out.push(sw_s("20261209143635_add_env_secret"));
-    out.push(sw_s("20261209191917_session_media_blobs"));
-    out.push(sw_s("20261210063519_automation_timeout"));
-    out.push(sw_s("20261211112203_session_asset"));
+    sw_push_str(&out, sw_s("20260805200742_import_legacy_credentials"));
+    sw_push_str(&out, sw_s("20260808023530_workspace_domain"));
+    sw_push_str(&out, sw_s("20260811161259_execution_claim_attempts"));
+    sw_push_str(&out, sw_s("20260812181746_session_inbox"));
+    sw_push_str(&out, sw_s("20260812213948_worktree"));
+    sw_push_str(&out, sw_s("20260819222447_session_viewed_state"));
+    sw_push_str(&out, sw_s("20260823191254_nullable_workspace_binding"));
+    sw_push_str(&out, sw_s("20260910120000_clear_v1_session_permission"));
+    sw_push_str(&out, sw_s("20260923013825_project_time_active"));
+    sw_push_str(&out, sw_s("20261007190000_azure_cli_external_credential"));
+    sw_push_str(&out, sw_s("20261010180456_project_time_archived"));
+    sw_push_str(&out, sw_s("20261024002554_session_allowance"));
+    sw_push_str(&out, sw_s("20261024175301_drop_session_allowance"));
+    sw_push_str(&out, sw_s("20261025123711_blob"));
+    sw_push_str(&out, sw_s("20261025154125_drop_session_pending"));
+    sw_push_str(&out, sw_s("20261026223005_schedule"));
+    sw_push_str(&out, sw_s("20261029002625_session_part"));
+    sw_push_str(&out, sw_s("20261029073502_session_time_busy"));
+    sw_push_str(&out, sw_s("20261029165540_schedule_checks"));
+    sw_push_str(&out, sw_s("20261030054400_job"));
+    sw_push_str(&out, sw_s("20261116043204_automation"));
+    sw_push_str(&out, sw_s("20261116181958_automation_event_position"));
+    sw_push_str(&out, sw_s("20261116213417_automation_active_index"));
+    sw_push_str(&out, sw_s("20261119211416_machine"));
+    sw_push_str(&out, sw_s("20261120004954_machine-key"));
+    sw_push_str(&out, sw_s("20261123115523_space"));
+    sw_push_str(&out, sw_s("20261125001949_artifact"));
+    sw_push_str(&out, sw_s("20261125002931_artifact-provider"));
+    sw_push_str(&out, sw_s("20261130201611_blob_catalog"));
+    sw_push_str(&out, sw_s("20261201211559_inbox_wake_on_restart"));
+    sw_push_str(&out, sw_s("20261202041631_blob_hash"));
+    sw_push_str(&out, sw_s("20261202051500_blob_hash_cleanup"));
+    sw_push_str(&out, sw_s("20261203211648_session_parent_time_updated"));
+    sw_push_str(&out, sw_s("20261206024613_codemode_repl"));
+    sw_push_str(&out, sw_s("20261206082423_codemode_repl_metadata"));
+    sw_push_str(&out, sw_s("20261209143635_add_env_secret"));
+    sw_push_str(&out, sw_s("20261209191917_session_media_blobs"));
+    sw_push_str(&out, sw_s("20261210063519_automation_timeout"));
+    sw_push_str(&out, sw_s("20261211112203_session_asset"));
 }
 
 fn sw_known_migrations() -> Vec<Str> {
@@ -657,49 +678,49 @@ fn sw_migration_fk(index: i64) -> bool {
 
 fn sw_full_tables() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(sw_s("account_state"));
-    out.push(sw_s("account"));
-    out.push(sw_s("control_account"));
-    out.push(sw_s("artifact"));
-    out.push(sw_s("automation"));
-    out.push(sw_s("blob_v2"));
-    out.push(sw_s("codemode_repl_blob_ref"));
-    out.push(sw_s("codemode_repl_blob"));
-    out.push(sw_s("codemode_repl_session"));
-    out.push(sw_s("credential"));
-    out.push(sw_s("env_secret"));
-    out.push(sw_s("event_sequence"));
-    out.push(sw_s("event"));
-    out.push(sw_s("job"));
-    out.push(sw_s("kv"));
-    out.push(sw_s("machine"));
-    out.push(sw_s("permission"));
-    out.push(sw_s("project_directory"));
-    out.push(sw_s("project"));
-    out.push(sw_s("blob_ref_v2"));
-    out.push(sw_s("instruction_blob"));
-    out.push(sw_s("instruction_entry"));
-    out.push(sw_s("instruction_state"));
-    out.push(sw_s("blob_ref"));
-    out.push(sw_s("blob"));
-    out.push(sw_s("session_asset"));
-    out.push(sw_s("session_inbox"));
-    out.push(sw_s("session_message"));
-    out.push(sw_s("session_part"));
-    out.push(sw_s("session_v2"));
-    out.push(sw_s("space"));
-    out.push(sw_s("workspace"));
-    out.push(sw_s("worktree"));
+    sw_push_str(&out, sw_s("account_state"));
+    sw_push_str(&out, sw_s("account"));
+    sw_push_str(&out, sw_s("control_account"));
+    sw_push_str(&out, sw_s("artifact"));
+    sw_push_str(&out, sw_s("automation"));
+    sw_push_str(&out, sw_s("blob_v2"));
+    sw_push_str(&out, sw_s("codemode_repl_blob_ref"));
+    sw_push_str(&out, sw_s("codemode_repl_blob"));
+    sw_push_str(&out, sw_s("codemode_repl_session"));
+    sw_push_str(&out, sw_s("credential"));
+    sw_push_str(&out, sw_s("env_secret"));
+    sw_push_str(&out, sw_s("event_sequence"));
+    sw_push_str(&out, sw_s("event"));
+    sw_push_str(&out, sw_s("job"));
+    sw_push_str(&out, sw_s("kv"));
+    sw_push_str(&out, sw_s("machine"));
+    sw_push_str(&out, sw_s("permission"));
+    sw_push_str(&out, sw_s("project_directory"));
+    sw_push_str(&out, sw_s("project"));
+    sw_push_str(&out, sw_s("blob_ref_v2"));
+    sw_push_str(&out, sw_s("instruction_blob"));
+    sw_push_str(&out, sw_s("instruction_entry"));
+    sw_push_str(&out, sw_s("instruction_state"));
+    sw_push_str(&out, sw_s("blob_ref"));
+    sw_push_str(&out, sw_s("blob"));
+    sw_push_str(&out, sw_s("session_asset"));
+    sw_push_str(&out, sw_s("session_inbox"));
+    sw_push_str(&out, sw_s("session_message"));
+    sw_push_str(&out, sw_s("session_part"));
+    sw_push_str(&out, sw_s("session_v2"));
+    sw_push_str(&out, sw_s("space"));
+    sw_push_str(&out, sw_s("workspace"));
+    sw_push_str(&out, sw_s("worktree"));
     return out;
 }
 
 fn sw_subset_tables() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(sw_s("migration"));
+    sw_push_str(&out, sw_s("migration"));
     let full: Vec<Str> = sw_full_tables();
     let i: i64 = 0;
     while i < len(full) {
-        out.push(full[i]);
+        sw_push_str(&out, full[i]);
         i = i + 1;
     }
     return out;
@@ -721,13 +742,13 @@ fn sw_status_of(completed: Vec<Str>, bootstrapped: bool) -> SwStatus {
     let pending: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(known) {
-        if !sw_strs_mem(&completed, known[i]) { pending.push(known[i]); };
+        if !sw_strs_mem(&completed, known[i]) { sw_push_str(&pending, known[i]); };
         i = i + 1;
     }
     let unknown: Vec<Str> = Vec::new();
     let j: i64 = 0;
     while j < len(completed) {
-        if !sw_strs_mem(&known, completed[j]) { unknown.push(completed[j]); };
+        if !sw_strs_mem(&known, completed[j]) { sw_push_str(&unknown, completed[j]); };
         j = j + 1;
     }
     return SwStatus {
@@ -822,11 +843,11 @@ fn sw_js_expect(p: &SwJsonScan, byte: i64) {
         let head: Str = sw_s("Expected '");
         let i: u64 = 0;
         while i < head.len {
-            msg.push(str_byte(head, i) as u8);
+            sw_push_u8(&msg, str_byte(head, i) as u8);
             i = i + 1;
         }
-        msg.push(byte as u8);
-        msg.push(39 as u8);
+        sw_push_u8(&msg, byte as u8);
+        sw_push_u8(&msg, 39 as u8);
         sw_js_fail(p, p.pos, str_from_vec(msg));
     };
 }
@@ -1015,11 +1036,11 @@ fn sw_js_value(p: &SwJsonScan, depth: i64) {
     let head: Str = sw_s("Unexpected character '");
     let i: u64 = 0;
     while i < head.len {
-        msg.push(str_byte(head, i) as u8);
+        sw_push_u8(&msg, str_byte(head, i) as u8);
         i = i + 1;
     }
-    msg.push(b as u8);
-    msg.push(39 as u8);
+    sw_push_u8(&msg, b as u8);
+    sw_push_u8(&msg, 39 as u8);
     sw_js_fail(p, p.pos, str_from_vec(msg));
 }
 
@@ -1090,7 +1111,7 @@ fn sw_meta_fields(v: &SwCredValue) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(v.meta) {
-        out.push(JsonTField {
+        sw_push_jsontfield(&out, JsonTField {
             key: v.meta[i].key,
             value: json_t_clone(&v.meta[i].value),
         });
@@ -1104,27 +1125,27 @@ fn sw_jstr_field(key: Str, value: Str) -> JsonTField {
 }
 
 fn sw_value_fields_key(v: &SwCredValue, fields: &Vec<JsonTField>) {
-    fields.push(sw_jstr_field(sw_s("type"), sw_s("key")));
-    fields.push(sw_jstr_field(sw_s("key"), v.key));
+    sw_push_jsontfield(&fields, sw_jstr_field(sw_s("type"), sw_s("key")));
+    sw_push_jsontfield(&fields, sw_jstr_field(sw_s("key"), v.key));
 }
 
 fn sw_value_fields_oauth(v: &SwCredValue, fields: &Vec<JsonTField>) {
-    fields.push(sw_jstr_field(sw_s("type"), sw_s("oauth")));
-    fields.push(sw_jstr_field(sw_s("methodID"), v.method));
-    fields.push(sw_jstr_field(sw_s("refresh"), v.refresh));
+    sw_push_jsontfield(&fields, sw_jstr_field(sw_s("type"), sw_s("oauth")));
+    sw_push_jsontfield(&fields, sw_jstr_field(sw_s("methodID"), v.method));
+    sw_push_jsontfield(&fields, sw_jstr_field(sw_s("refresh"), v.refresh));
 }
 
 fn sw_value_fields_oauth_b(v: &SwCredValue, fields: &Vec<JsonTField>) {
-    fields.push(sw_jstr_field(sw_s("access"), v.access));
-    fields.push(JsonTField {
+    sw_push_jsontfield(&fields, sw_jstr_field(sw_s("access"), v.access));
+    sw_push_jsontfield(&fields, JsonTField {
         key: sw_s("expires"),
         value: JsonT::JNumber(sw_i64_str(v.expires)),
     });
 }
 
 fn sw_value_fields_external(v: &SwCredValue, fields: &Vec<JsonTField>) {
-    fields.push(sw_jstr_field(sw_s("type"), sw_s("external")));
-    fields.push(sw_jstr_field(sw_s("methodID"), v.method));
+    sw_push_jsontfield(&fields, sw_jstr_field(sw_s("type"), sw_s("external")));
+    sw_push_jsontfield(&fields, sw_jstr_field(sw_s("methodID"), v.method));
 }
 
 fn sw_value_to_json(v: &SwCredValue) -> JsonT {
@@ -1138,7 +1159,7 @@ fn sw_value_to_json(v: &SwCredValue) -> JsonT {
         sw_value_fields_external(v, &fields);
     };
     if v.has_meta {
-        fields.push(JsonTField {
+        sw_push_jsontfield(&fields, JsonTField {
             key: sw_s("metadata"),
             value: JsonT::JObject(sw_meta_fields(v)),
         });
@@ -1211,7 +1232,7 @@ fn sw_ok_value(tag: i64, key: Str, method: Str, refresh: Str, access: Str,
 fn sw_clone_fields_into(src: &Vec<JsonTField>, out: &Vec<JsonTField>) {
     let i: i64 = 0;
     while i < len(src) {
-        out.push(JsonTField {
+        sw_push_jsontfield(&out, JsonTField {
             key: src[i].key,
             value: json_t_clone(&src[i].value),
         });
@@ -1257,7 +1278,7 @@ fn sw_merge_meta(meta: &Vec<JsonTField>, cfs: &Vec<JsonTField>) -> Vec<JsonTFiel
             j = j + 1;
         }
         if !in_cfg {
-            merged.push(JsonTField {
+            sw_push_jsontfield(&merged, JsonTField {
                 key: meta[i].key,
                 value: json_t_clone(&meta[i].value),
             });
@@ -1415,7 +1436,7 @@ fn sw_codepoints(s: Str) -> Vec<i64> {
     let i: i64 = 0;
     while i < s.len as i64 {
         let d: SwCp = sw_decode(s, i);
-        out.push(d.cp);
+        sw_push_i64(&out, d.cp);
         i = i + d.step;
     }
     return out;
@@ -1466,11 +1487,11 @@ fn sw_uppercase_single(cp: i64) -> i64 {
 }
 
 fn sw_title_variants(cp: i64, out: &Vec<i64>) {
-    out.push(cp);
+    sw_push_i64(&out, cp);
     let lo: i64 = sw_lowercase_single(cp);
-    if lo >= 0 && lo != cp { out.push(lo); };
+    if lo >= 0 && lo != cp { sw_push_i64(&out, lo); };
     let up: i64 = sw_uppercase_single(cp);
-    if up >= 0 && up != cp && up != lo { out.push(up); };
+    if up >= 0 && up != cp && up != lo { sw_push_i64(&out, up); };
 }
 
 fn sw_i64s_mem(v: &Vec<i64>, x: i64) -> bool {
@@ -1669,7 +1690,7 @@ fn sw_disk_index(w: &SwWorld, path: Str) -> i64 {
         i = i + 1;
     }
     if found >= 0 { return found; };
-    w.disks.push(sw_fresh_disk(path));
+    sw_push_disk(&w.disks, sw_fresh_disk(path));
     return len(w.disks) - 1;
 }
 
@@ -1697,7 +1718,7 @@ fn sw_apply_schema(w: &SwWorld, disk: i64) {
     let i: i64 = 0;
     while i < len(full) {
         if !sw_strs_mem(&w.disks[disk].tables, full[i]) {
-            w.disks[disk].tables.push(full[i]);
+            sw_push_str(&w.disks[disk].tables, full[i]);
         };
         i = i + 1;
     }
@@ -1712,7 +1733,7 @@ struct SwResConn {
 fn sw_sql_open(w: &SwWorld, schema: bool, path: Str) -> SwResConn {
     if str_equal(path, sw_s(":memory:")) {
         let disk: i64 = len(w.disks);
-        w.disks.push(sw_fresh_disk(sw_cat(sw_s(":memory:#"), sw_i64_str(disk))));
+        sw_push_disk(&w.disks, sw_fresh_disk(sw_cat(sw_s(":memory:#"), sw_i64_str(disk))));
         if schema { sw_apply_schema(w, disk); };
         return SwResConn {
             ok: true,
@@ -1805,23 +1826,23 @@ fn sw_fail_op(w: &SwWorld, conn: &SwConn, op: Str) -> SwResSqlUnit {
 
 fn sw_journal_add(w: &SwWorld, disk: i64, id: Str) {
     if !sw_strs_mem(&w.disks[disk].tables, sw_s("migration")) {
-        w.disks[disk].tables.push(sw_s("migration"));
+        sw_push_str(&w.disks[disk].tables, sw_s("migration"));
     };
     if !sw_strs_mem(&w.disks[disk].journal, id) {
-        w.disks[disk].journal.push(id);
+        sw_push_str(&w.disks[disk].journal, id);
     };
 }
 
 fn sw_sql_exec(w: &SwWorld, conn: &SwConn, script: Str) -> SwResSqlUnit {
     let r: SwResSqlUnit = sw_ensure_conn(w, conn);
     if !r.ok { return r; };
-    w.disks[conn.disk].log.push(script);
+    sw_push_str(&w.disks[conn.disk].log, script);
     let f: SwResSqlUnit = sw_fail_check(w, conn, script);
     if !f.ok { return f; };
     let disk: i64 = conn.disk;
     if sw_contains(script, sw_s("CREATE TABLE IF NOT EXISTS \"migration\"")) {
         if !sw_strs_mem(&w.disks[disk].tables, sw_s("migration")) {
-            w.disks[disk].tables.push(sw_s("migration"));
+            sw_push_str(&w.disks[disk].tables, sw_s("migration"));
         };
         return SwResSqlUnit { ok: true, err: sw_sqlite_error(str_empty()) };
     };
@@ -1892,7 +1913,7 @@ fn sw_session_of_row(w: &SwWorld, row: &SwSessRow, with_history: bool) -> SwSess
         let sorted: Vec<SwMsgRow> = Vec::new();
         let i: i64 = 0;
         while i < len(row.msgs) {
-            sorted.push(row.msgs[i]);
+            sw_push_msgrow(&sorted, row.msgs[i]);
             i = i + 1;
         }
         let a: i64 = 1;
@@ -1908,7 +1929,7 @@ fn sw_session_of_row(w: &SwWorld, row: &SwSessRow, with_history: bool) -> SwSess
         }
         let j: i64 = 0;
         while j < len(sorted) {
-            msgs.push(sorted[j].msg);
+            sw_push_message(&msgs, sorted[j].msg);
             j = j + 1;
         }
     };
@@ -2054,7 +2075,7 @@ fn sw_row_from_session(s: &SwSession, loc: &SwLocation, has_loc: bool,
         created = existing.created;
         let i: i64 = 0;
         while i < len(existing.msgs) {
-            msgs.push(existing.msgs[i]);
+            sw_push_msgrow(&msgs, existing.msgs[i]);
             i = i + 1;
         }
     };
@@ -2127,7 +2148,7 @@ fn sw_sql_save_session(w: &SwWorld, conn: &SwConn, s: &SwSession,
     let msgs: Vec<SwMsgRow> = Vec::new();
     let i: i64 = 0;
     while i < len(s.msgs) {
-        msgs.push(SwMsgRow { seq: i, msg: s.msgs[i] });
+        sw_push_msgrow(&msgs, SwMsgRow { seq: i, msg: s.msgs[i] });
         i = i + 1;
     }
     w.disks[disk].sessions[idx].msgs = msgs;
@@ -2303,7 +2324,7 @@ fn sw_sql_list_sessions(w: &SwWorld, conn: &SwConn, args: &SwListArgs) -> SwResS
     let i: i64 = 0;
     while i < len(w.disks[disk].sessions) {
         let row: SwSessRow = w.disks[disk].sessions[i];
-        if sw_row_matches(args, &row) { rows.push(row); };
+        if sw_row_matches(args, &row) { sw_push_sessrow(&rows, row); };
         i = i + 1;
     }
     sw_sort_rows(&rows, args.order);
@@ -2312,7 +2333,7 @@ fn sw_sql_list_sessions(w: &SwWorld, conn: &SwConn, args: &SwListArgs) -> SwResS
     let j: i64 = 0;
     while j < len(rows) {
         if limit < 0 || j < limit {
-            out.push(sw_session_of_row(w, &rows[j], false));
+            sw_push_session(&out, sw_session_of_row(w, &rows[j], false));
         };
         j = j + 1;
     }
@@ -2343,7 +2364,7 @@ fn sw_sql_remove_session(w: &SwWorld, conn: &SwConn, id: Str) -> SwResSqlUnit {
         return SwResSqlUnit { ok: false, err: sw_sql_error(1, id) };
     };
     let ids: Vec<Str> = Vec::new();
-    ids.push(id);
+    sw_push_str(&ids, id);
     let changed: bool = true;
     while changed {
         changed = false;
@@ -2353,7 +2374,7 @@ fn sw_sql_remove_session(w: &SwWorld, conn: &SwConn, id: Str) -> SwResSqlUnit {
             match row.parent {
                 Some(pid) => {
                     if sw_strs_mem(&ids, pid) && !sw_strs_mem(&ids, row.id) {
-                        ids.push(row.id);
+                        sw_push_str(&ids, row.id);
                         changed = true;
                     };
                 },
@@ -2422,7 +2443,7 @@ fn sw_sql_append_message(w: &SwWorld, conn: &SwConn, sid: Str, m: SwMessage) -> 
             seq: 0,
         };
     };
-    w.disks[disk].sessions[idx].msgs.push(SwMsgRow { seq: seq, msg: m });
+    sw_push_msgrow(&w.disks[disk].sessions[idx].msgs, SwMsgRow { seq: seq, msg: m });
     w.disks[disk].sessions[idx].updated = sw_now(w);
     return SwResSeq { ok: true, err: sw_sqlite_error(str_empty()), seq: seq };
 }
@@ -2457,7 +2478,7 @@ fn sw_sql_messages(w: &SwWorld, conn: &SwConn, sid: Str, order: i64,
             },
             None => {}
         };
-        if keep { rows.push(mr); };
+        if keep { sw_push_msgrow(&rows, mr); };
         i = i + 1;
     }
     let a: i64 = 1;
@@ -2484,7 +2505,7 @@ fn sw_sql_messages(w: &SwWorld, conn: &SwConn, sid: Str, order: i64,
     };
     let j: i64 = 0;
     while j < len(rows) {
-        if lim < 0 || j < lim { out.push(rows[j].msg); };
+        if lim < 0 || j < lim { sw_push_message(&out, rows[j].msg); };
         j = j + 1;
     }
     return SwResMessages { ok: true, err: sw_err_not_empty(), msgs: out };
@@ -2539,7 +2560,7 @@ fn sw_instr_collect_row(row: &SwInstrRow, sid: Str, out: &Vec<SwInstrEntry>) {
                     let parsed: Option<JsonT> = jsonm_parse(value);
                     match parsed {
                         Some(json) => {
-                            out.push(SwInstrEntry { key: row.key, json: json });
+                            sw_push_instrentry(&out, SwInstrEntry { key: row.key, json: json });
                         },
                         None => {}
                     };
@@ -2593,7 +2614,7 @@ fn sw_sql_instruction_put(w: &SwWorld, conn: &SwConn, sid: Str, key: Str,
         w.disks[disk].instr[idx].value = stored;
         w.disks[disk].instr[idx].removed = removed;
     } else {
-        w.disks[disk].instr.push(SwInstrRow {
+        sw_push_instrrow(&w.disks[disk].instr, SwInstrRow {
             session: sid,
             key: key,
             value: stored,
@@ -2618,7 +2639,7 @@ fn sw_sql_upsert_project(w: &SwWorld, conn: &SwConn, id: Str, worktree: Str) -> 
         w.disks[disk].projects[idx].vcs = None;
         w.disks[disk].projects[idx].updated = now;
     } else {
-        w.disks[disk].projects.push(SwProject {
+        sw_push_project(&w.disks[disk].projects, SwProject {
             id: id,
             worktree: worktree,
             vcs: None,
@@ -2739,7 +2760,7 @@ fn sw_credential_rows(w: &SwWorld, conn: &SwConn, rows: Vec<SwCredRow>) -> SwRes
     let j: i64 = 0;
     while j < len(rows) {
         let r: SwResCredSql = sw_cred_of_row(&rows[j]);
-        if r.has { out.push(r.entry); };
+        if r.has { sw_push_credentry(&out, r.entry); };
         j = j + 1;
     }
     return SwResCredsSql { ok: true, err: sw_sqlite_error(str_empty()), entries: out };
@@ -2753,7 +2774,7 @@ fn sw_sql_credential_all(w: &SwWorld, conn: &SwConn) -> SwResCredsSql {
     let rows: Vec<SwCredRow> = Vec::new();
     let i: i64 = 0;
     while i < len(w.disks[conn.disk].creds) {
-        rows.push(w.disks[conn.disk].creds[i]);
+        sw_push_credrow(&rows, w.disks[conn.disk].creds[i]);
         i = i + 1;
     }
     return sw_credential_rows(w, conn, rows);
@@ -2767,7 +2788,7 @@ fn sw_sql_credential_list(w: &SwWorld, conn: &SwConn, integration: Str) -> SwRes
     while i < len(w.disks[conn.disk].creds) {
         let row: SwCredRow = w.disks[conn.disk].creds[i];
         match row.integration {
-            Some(v) => { if str_equal(v, integration) { rows.push(row); }; },
+            Some(v) => { if str_equal(v, integration) { sw_push_credrow(&rows, row); }; },
             None => {}
         };
         i = i + 1;
@@ -2905,7 +2926,7 @@ fn sw_sql_credential_create(w: &SwWorld, conn: &SwConn, id: Option<Str>,
     w.disks[disk].cred_seq = w.disks[disk].cred_seq + 1;
     let active_val: i64 = 0;
     if do_activate { active_val = 1; };
-    w.disks[disk].creds.push(SwCredRow {
+    sw_push_credrow(&w.disks[disk].creds, SwCredRow {
         id: cid,
         integration: Some(integration),
         label: entry_label,
@@ -3087,7 +3108,7 @@ fn sw_cred_cache_sorted(cache: &SwCredCache) -> Vec<SwCredStored> {
     let rows: Vec<SwCredStored> = Vec::new();
     let i: i64 = 0;
     while i < len(cache.rows) {
-        rows.push(cache.rows[i]);
+        sw_push_credstored(&rows, cache.rows[i]);
         i = i + 1;
     }
     let a: i64 = 1;
@@ -3117,7 +3138,7 @@ fn sw_cred_cache_all(cache: &SwCredCache) -> Vec<SwCredEntry> {
     let out: Vec<SwCredEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(sorted) {
-        out.push(sorted[i].entry);
+        sw_push_credentry(&out, sorted[i].entry);
         i = i + 1;
     }
     return out;
@@ -3236,7 +3257,7 @@ fn sw_cred_cache_create(w: &SwWorld, cache: &SwCredCache, id: Option<Str>,
     };
     if do_activate { sw_cred_cache_set_active(cache, integration, cid); };
     let stored: SwCredEntry = sw_cred_entry_clone(&entry);
-    cache.rows.push(SwCredStored { entry: stored, seq: cache.next_seq });
+    sw_push_credstored(&cache.rows, SwCredStored { entry: stored, seq: cache.next_seq });
     cache.next_seq = cache.next_seq + 1;
     return entry;
 }
@@ -3371,7 +3392,7 @@ fn sw_take_sessions(sessions: &Vec<SwSession>, limit: i64) -> Vec<SwSession> {
     let out: Vec<SwSession> = Vec::new();
     let i: i64 = 0;
     while i < len(sessions) {
-        if i < limit { out.push(sessions[i]); };
+        if i < limit { sw_push_session(&out, sessions[i]); };
         i = i + 1;
     }
     return out;
@@ -3425,7 +3446,7 @@ fn sw_backend_list(w: &SwWorld, store: &SwStore, args: &SwBackendListArgs) -> Ve
             },
             None => {}
         };
-        if keep { filtered.push(r.sessions[i]); };
+        if keep { sw_push_session(&filtered, r.sessions[i]); };
         i = i + 1;
     }
     return sw_take_sessions(&filtered, args.limit);
@@ -3541,7 +3562,7 @@ fn sw_cache_cached_ids(store: &SwStore) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(store.sessions.entries) {
-        out.push(store.sessions.entries[i].session.id);
+        sw_push_str(&out, store.sessions.entries[i].session.id);
         i = i + 1;
     }
     return out;
@@ -3582,7 +3603,7 @@ fn sw_cache_refill(w: &SwWorld, store: &SwStore, idx: i64) -> bool {
             let merged: Vec<SwMessage> = Vec::new();
             let i: i64 = 0;
             while i < len(loaded_session.msgs) {
-                merged.push(loaded_session.msgs[i]);
+                sw_push_message(&merged, loaded_session.msgs[i]);
                 i = i + 1;
             }
             let j: i64 = 0;
@@ -3594,7 +3615,7 @@ fn sw_cache_refill(w: &SwWorld, store: &SwStore, idx: i64) -> bool {
                     if str_equal(loaded_session.msgs[k].id, m.id) { in_loaded = true; };
                     k = k + 1;
                 }
-                if !in_loaded { merged.push(m); };
+                if !in_loaded { sw_push_message(&merged, m); };
                 j = j + 1;
             }
             store.sessions.entries[idx].session.msgs = merged;
@@ -3753,7 +3774,7 @@ fn sw_cache_fetch_backend(w: &SwWorld, store: &SwStore,
         let rows: Vec<SwSession> = sw_backend_list(w, store, &fetch_args);
         let j: i64 = 0;
         while j < len(rows) {
-            backend_rows.push(rows[j]);
+            sw_push_session(&backend_rows, rows[j]);
             j = j + 1;
         }
     };
@@ -3765,20 +3786,20 @@ fn sw_cache_merge(args: &SwBackendListArgs, cached: &Vec<SwSession>,
     let cached_ids: Vec<Str> = Vec::new();
     let i2: i64 = 0;
     while i2 < len(cached) {
-        cached_ids.push(cached[i2].id);
+        sw_push_str(&cached_ids, cached[i2].id);
         i2 = i2 + 1;
     }
     let merged: Vec<SwSession> = Vec::new();
     let a: i64 = 0;
     while a < len(cached) {
-        if sw_session_matches(args, &cached[a]) { merged.push(cached[a]); };
+        if sw_session_matches(args, &cached[a]) { sw_push_session(&merged, cached[a]); };
         a = a + 1;
     }
     let b: i64 = 0;
     while b < len(backend_rows) {
         if !sw_strs_mem(&cached_ids, backend_rows[b].id)
             && sw_session_matches(args, &backend_rows[b]) {
-            merged.push(backend_rows[b]);
+            sw_push_session(&merged, backend_rows[b]);
         };
         b = b + 1;
     }
@@ -3804,7 +3825,7 @@ fn sw_cache_list(w: &SwWorld, store: &SwStore, args: SwBackendListArgs) -> Vec<S
     let cached: Vec<SwSession> = Vec::new();
     let i: i64 = 0;
     while i < len(store.sessions.entries) {
-        cached.push(store.sessions.entries[i].session);
+        sw_push_session(&cached, store.sessions.entries[i].session);
         i = i + 1;
     }
     let backend_rows: Vec<SwSession> =
@@ -3872,7 +3893,7 @@ fn sw_cache_remove(w: &SwWorld, store: &SwStore, id: Str) -> SwResCacheRemove {
         Some(_) => {}
     };
     let ids: Vec<Str> = Vec::new();
-    ids.push(id);
+    sw_push_str(&ids, id);
     let changed: bool = true;
     while changed {
         changed = false;
@@ -3882,7 +3903,7 @@ fn sw_cache_remove(w: &SwWorld, store: &SwStore, id: Str) -> SwResCacheRemove {
             let j: i64 = 0;
             while j < len(kids) {
                 if !sw_strs_mem(&ids, kids[j].id) {
-                    ids.push(kids[j].id);
+                    sw_push_str(&ids, kids[j].id);
                     changed = true;
                 };
                 j = j + 1;
@@ -4062,7 +4083,7 @@ fn sw_migrations_apply(w: &SwWorld, conn: &SwConn) -> SwResIds {
             if !one.ok {
                 return SwResIds { ok: false, err: one.err, ids: Vec::new() };
             };
-            applied.push(known[i]);
+            sw_push_str(&applied, known[i]);
         };
         i = i + 1;
     }
@@ -4195,7 +4216,7 @@ fn sw_legacy_value_of_json(json: &JsonT) -> SwLegacy {
                         while i < len(mfs) {
                             match mfs[i].value {
                                 JsonT::JString(sv) => {
-                                    meta.push(SwKv { key: mfs[i].key, value: sv });
+                                    sw_push_kv(&meta, SwKv { key: mfs[i].key, value: sv });
                                 },
                                 _ => { return sw_legacy_none(); }
                             };
@@ -4277,7 +4298,7 @@ fn sw_kv_set(w: &SwWorld, disk: i64, key: Str, value: Str) {
         i = i + 1;
     }
     if !done {
-        w.disks[disk].kv.push(SwKv { key: key, value: value });
+        sw_push_kv(&w.disks[disk].kv, SwKv { key: key, value: value });
     };
 }
 
@@ -4309,7 +4330,7 @@ fn sw_legacy_read_entries(w: &SwWorld, disk: i64, filepath: Str) -> SwLegacyEntr
                     is_object = true;
                     let j: i64 = 0;
                     while j < len(fs) {
-                        entries.push(fs[j]);
+                        sw_push_jsontfield(&entries, fs[j]);
                         j = j + 1;
                     }
                 },
@@ -4329,7 +4350,7 @@ fn sw_legacy_build_value(legacy: &SwLegacy, integration: Str) -> SwCredValue {
         value.has_meta = legacy.has_meta;
         let m: i64 = 0;
         while m < len(legacy.meta) {
-            value.meta.push(JsonTField {
+            sw_push_jsontfield(&value.meta, JsonTField {
                 key: legacy.meta[m].key,
                 value: JsonT::JString(legacy.meta[m].value),
             });
@@ -4364,7 +4385,7 @@ fn sw_legacy_build_oauth_meta(legacy: &SwLegacy, value: &SwCredValue) {
         value.has_meta = true;
         match legacy.account {
             Some(av) => {
-                value.meta.push(JsonTField {
+                sw_push_jsontfield(&value.meta, JsonTField {
                     key: sw_s("accountID"),
                     value: JsonT::JString(av),
                 });
@@ -4373,7 +4394,7 @@ fn sw_legacy_build_oauth_meta(legacy: &SwLegacy, value: &SwCredValue) {
         };
         match legacy.enterprise {
             Some(ev) => {
-                value.meta.push(JsonTField {
+                sw_push_jsontfield(&value.meta, JsonTField {
                     key: sw_s("enterpriseUrl"),
                     value: JsonT::JString(ev),
                 });
@@ -4389,7 +4410,7 @@ fn sw_legacy_import_entry(w: &SwWorld, disk: i64, entry: &JsonTField,
     if legacy.kind < 0 { return; };
     let integration: Str = sw_strip_trailing_slashes(entry.key);
     if integration.len == 0 { return; };
-    if legacy.kind == 2 { origins.push(integration); };
+    if legacy.kind == 2 { sw_push_str(&origins, integration); };
     let exists: bool = false;
     let c: i64 = 0;
     while c < len(w.disks[disk].creds) {
@@ -4406,7 +4427,7 @@ fn sw_legacy_import_entry(w: &SwWorld, disk: i64, entry: &JsonTField,
     let label: Str = sw_s("API key");
     if value.tag == 1 { label = sw_s("OAuth"); };
     w.disks[disk].cred_seq = w.disks[disk].cred_seq + 1;
-    w.disks[disk].creds.push(SwCredRow {
+    sw_push_credrow(&w.disks[disk].creds, SwCredRow {
         id: sw_create_cred_id(w),
         integration: Some(integration),
         label: label,
@@ -4430,7 +4451,7 @@ fn sw_legacy_merge_origins(w: &SwWorld, disk: i64, origins: &Vec<Str>) {
                             let j: i64 = 0;
                             while j < len(items) {
                                 match items[j] {
-                                    JsonT::JString(sv) => { current.push(sv); },
+                                    JsonT::JString(sv) => { sw_push_str(&current, sv); },
                                     _ => {}
                                 };
                                 j = j + 1;
@@ -4447,18 +4468,18 @@ fn sw_legacy_merge_origins(w: &SwWorld, disk: i64, origins: &Vec<Str>) {
     let merged: Vec<Str> = Vec::new();
     let a: i64 = 0;
     while a < len(current) {
-        if !sw_strs_mem(&merged, current[a]) { merged.push(current[a]); };
+        if !sw_strs_mem(&merged, current[a]) { sw_push_str(&merged, current[a]); };
         a = a + 1;
     }
     let b: i64 = 0;
     while b < len(origins) {
-        if !sw_strs_mem(&merged, origins[b]) { merged.push(origins[b]); };
+        if !sw_strs_mem(&merged, origins[b]) { sw_push_str(&merged, origins[b]); };
         b = b + 1;
     }
     let arr: Vec<JsonT> = Vec::new();
     let k: i64 = 0;
     while k < len(merged) {
-        arr.push(JsonT::JString(merged[k]));
+        sw_push_jsont(&arr, JsonT::JString(merged[k]));
         k = k + 1;
     }
     let jarr: JsonT = JsonT::JArray(arr);
@@ -4511,7 +4532,7 @@ struct SwRunOutcome {
 
 fn sw_probe_run(w: &SwWorld, disk: i64, sqlite3: Str, path: Str, sql: Str,
                 is_completed: bool) -> SwRunOutcome {
-    w.argv_log.push(sw_cat3(
+    sw_push_str(&w.argv_log, sw_cat3(
         sw_s("-readonly -batch -noheader -list "),
         sw_cli_path(path),
         sw_cat(sw_s(" "), sql)));
@@ -4557,7 +4578,7 @@ fn sw_probe_run(w: &SwWorld, disk: i64, sqlite3: Str, path: Str, sql: Str,
         sw_strs_sort(&ids);
         let i: i64 = 0;
         while i < len(ids) {
-            lines.push(ids[i]);
+            sw_push_str(&lines, ids[i]);
             i = i + 1;
         }
     } else {
@@ -4567,7 +4588,7 @@ fn sw_probe_run(w: &SwWorld, disk: i64, sqlite3: Str, path: Str, sql: Str,
             let excluded: bool = false;
             if sw_starts_with(table, sw_s("sqlite_")) { excluded = true; };
             if table.len > 0 && str_byte(table, 0) == 95 { excluded = true; };
-            if !excluded { lines.push(table); };
+            if !excluded { sw_push_str(&lines, table); };
             i = i + 1;
         }
     };
@@ -4708,14 +4729,14 @@ fn sw_load_credentials(w: &SwWorld, conn: &SwConn) -> SwResCredCache {
     let j: i64 = 0;
     while j < len(entries_r.entries) {
         if !sw_strs_mem(&first_seen, entries_r.entries[j].integration) {
-            first_seen.push(entries_r.entries[j].integration);
+            sw_push_str(&first_seen, entries_r.entries[j].integration);
         };
         j = j + 1;
     }
     let integrations: Vec<Str> = Vec::new();
     let k: i64 = len(first_seen) - 1;
     while k >= 0 {
-        integrations.push(first_seen[k]);
+        sw_push_str(&integrations, first_seen[k]);
         k = k - 1;
     }
     let m: i64 = 0;
@@ -4757,7 +4778,7 @@ fn sw_sync(w: &SwWorld, store: &SwStore) -> SwResUnit {
         let persisted: Vec<Str> = Vec::new();
         let i: i64 = 0;
         while i < len(listed.sessions) {
-            persisted.push(listed.sessions[i].id);
+            sw_push_str(&persisted, listed.sessions[i].id);
             i = i + 1;
         }
         let j: i64 = 0;
@@ -5232,7 +5253,7 @@ fn sw_mirror_add_cred(w: &SwWorld, path: Str, id: Str, integration: Option<Str>,
                       label: Str, value: Str, active: Option<i64>, created: i64) {
     let disk: i64 = sw_disk_index(w, path);
     w.disks[disk].cred_seq = w.disks[disk].cred_seq + 1;
-    w.disks[disk].creds.push(SwCredRow {
+    sw_push_credrow(&w.disks[disk].creds, SwCredRow {
         id: id,
         integration: integration,
         label: label,
@@ -5264,7 +5285,7 @@ fn sw_mirror_set_auth(w: &SwWorld, path: Str, filepath: Str, content: Option<Str
     }
     match content {
         Some(text) => {
-            w.disks[disk].auth.push(SwAuth { path: filepath, content: text });
+            sw_push_auth(&w.disks[disk].auth, SwAuth { path: filepath, content: text });
         },
         None => {}
     };
