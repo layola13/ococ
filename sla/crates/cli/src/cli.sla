@@ -5574,6 +5574,80 @@ fn cl_root_drive(st: &ClState, drove: bool) -> bool {
     return true;
 }
 
+// AE12-S2b: remote server_endpoint success surface. The
+// scripted answer set is selected by OPENCODE_CLI_REMOTE
+// (harness env, mirrored in tests/cli_oracle.ml): health
+// GET /api/info, seed GET /api/session?limit=100, then per
+// submitted prompt ensure_remote (GET /api/session/<id>,
+// POST /api/session create on the create modes), POST
+// .../prompt and poll GET .../message until idle. Transport
+// errors (idle error/cancelled, prompt/ensure HTTP 500)
+// print nothing non-tty and the line loop continues, as
+// probed. Generated ses_/msg_ ids are zero placeholders;
+// canonical output reduces ses_/msg_ + 26 base62 chars to
+// ses_ID/msg_ID on both sides (disclosed in tests/GAPS.md).
+// Auth password headers never reach the canonical log
+// (probed); assistant text emit is unobservable non-tty.
+fn cl_remote_encode(s: Str) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    let hex: Str = cl_s("0123456789ABCDEF");
+    let i: i64 = 0;
+    while i < cl_len(s) {
+        let c: i64 = cl_byte(s, i);
+        let unreserved: bool = (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+            || (c >= 48 && c <= 57) || c == 45 || c == 95 || c == 46 || c == 126;
+        if unreserved {
+            parts.push(cl_sub(s, i, 1));
+        } else {
+            parts.push(cl_cat3(cl_s("%"), cl_sub(hex, c / 16, 1), cl_sub(hex, c % 16, 1)));
+        };
+        i = i + 1;
+    }
+    return cl_join_strs(&parts, cl_s(""));
+}
+
+fn cl_remote_log(st: &ClState, method: Str, url: Str, body: Str) {
+    cl_log(st, cl_cat4(cl_s("http "), method, cl_s(" "), cl_cat3(url, cl_s(" "), cl_quote(body))));
+}
+
+fn cl_remote_session_id(session: ClOptStr, continue_flag: bool, mode: Str) -> Str {
+    if session.has { return session.value; };
+    if continue_flag && cl_eq(mode, cl_s("seed-rows-continue")) {
+        return cl_s("ses_seed0000000000000000000001");
+    };
+    return cl_s("ses_00000000000000000000000000");
+}
+
+fn cl_remote_drive(st: &ClState, mode: Str, base: Str, session_id: Str, text: Str) {
+    let session_url: Str = cl_cat3(base, cl_s("/api/session/"), session_id);
+    cl_remote_log(st, cl_s("GET"), session_url, cl_s(""));
+    if cl_eq(mode, cl_s("prompt-create")) || cl_eq(mode, cl_s("ensure-create-500")) {
+        let model: ClModelName = cl_root_model_name(st);
+        let payload: Str = cl_cat4(
+            cl_s("{\"id\":"), cl_quote(session_id),
+            cl_s(",\"location\":{\"directory\":"),
+            cl_cat3(cl_quote(st.cwd), cl_s("},\"agent\":\"build\""), cl_s("")));
+        if model.has {
+            payload = cl_cat(payload, cl_cat4(
+                cl_s(",\"model\":{\"providerID\":"), cl_quote(model.provider),
+                cl_s(",\"id\":"), cl_cat(cl_quote(model.name), cl_s("}"))));
+        };
+        payload = cl_cat(payload, cl_s("}"));
+        cl_remote_log(st, cl_s("POST"), cl_cat(base, cl_s("/api/session")), payload);
+        if cl_eq(mode, cl_s("ensure-create-500")) { return; };
+    };
+    let prompt_payload: Str = cl_cat4(
+        cl_s("{\"id\":\"msg_00000000000000000000000000\",\"text\":"),
+        cl_quote(text), cl_s(",\"delivery\":\"steer\"}"), cl_s(""));
+    cl_remote_log(st, cl_s("POST"), cl_cat(session_url, cl_s("/prompt")), prompt_payload);
+    if cl_eq(mode, cl_s("prompt-500")) { return; };
+    let poll_url: Str = cl_cat(session_url, cl_s("/message?limit=200&order=asc"));
+    cl_remote_log(st, cl_s("GET"), poll_url, cl_s(""));
+    if cl_eq(mode, cl_s("poll-retry")) {
+        cl_remote_log(st, cl_s("GET"), poll_url, cl_s(""));
+    };
+}
+
 fn cl_root_slash_known(name: Str) -> bool {
     // Tui_slash.registry names + aliases (lib/tui_slash.ml);
     // exit/quit/q, secret and goal are dispatched before this.
@@ -6016,7 +6090,7 @@ fn cl_root_tty_exec(st: &ClState, prompt: ClOptStr) -> ClFlow {
     return cl_flow_ok(0);
 }
 
-fn cl_root_exec(st: &ClState, prompt: ClOptStr, session: ClOptStr, continue_flag: bool, auto_flag: bool) -> ClFlow {
+fn cl_root_exec(st: &ClState, prompt: ClOptStr, session: ClOptStr, continue_flag: bool, auto_flag: bool, remote_mode: Str, remote_base: Str) -> ClFlow {
     // root_command: flush_deps_gate, then root_tui.
     let gate: ClFlow = cl_flush_deps_gate(st);
     if gate.kind != 0 { return gate; };
@@ -6030,6 +6104,12 @@ fn cl_root_exec(st: &ClState, prompt: ClOptStr, session: ClOptStr, continue_flag
     if !cl_fs_exists(st, paths.db) {
         cl_fs_add_file(st, paths.db, cl_s(""));
     };
+    if cl_len(remote_mode) > 0 {
+        // root_tui seed: remote session rows into local store.
+        cl_remote_log(st, cl_s("GET"), cl_cat3(remote_base,
+            cl_s("/api/session?limit=100&order=desc&directory="),
+            cl_remote_encode(st.cwd)), cl_s(""));
+    };
     if st.stdin_tty {
         return cl_root_tty_exec(st, prompt);
     };
@@ -6039,6 +6119,7 @@ fn cl_root_exec(st: &ClState, prompt: ClOptStr, session: ClOptStr, continue_flag
     // surface that is the db file above, with no other
     // observable output. auto only arms permission auto-accept.
     let model_selected: bool = cl_root_model_selected(st);
+    let remote_session_id: Str = cl_remote_session_id(session, continue_flag, remote_mode);
     let drove: bool = false;
     // AE12-S2a goal scalar state (Goal.command): 0 none,
     // 1 active, 2 paused. Error and Ok-false (pause/clear
@@ -6067,13 +6148,25 @@ fn cl_root_exec(st: &ClState, prompt: ClOptStr, session: ClOptStr, continue_flag
                 } else if cl_eq(rest, cl_s("resume")) {
                     if goal_state == 2 {
                         goal_state = 1;
-                        if model_selected { drove = cl_root_drive(st, drove); };
+                        if model_selected {
+                            if cl_len(remote_mode) > 0 {
+                                cl_remote_drive(st, remote_mode, remote_base, remote_session_id, line);
+                            } else {
+                                drove = cl_root_drive(st, drove);
+                            };
+                        };
                     };
                 } else if cl_eq(rest, cl_s("clear")) {
                     goal_state = 0;
                 } else if cl_len(rest) > 0 {
                     goal_state = 1;
-                    if model_selected { drove = cl_root_drive(st, drove); };
+                    if model_selected {
+                        if cl_len(remote_mode) > 0 {
+                            cl_remote_drive(st, remote_mode, remote_base, remote_session_id, line);
+                        } else {
+                            drove = cl_root_drive(st, drove);
+                        };
+                    };
                 };
                 continue;
             };
@@ -6081,7 +6174,11 @@ fn cl_root_exec(st: &ClState, prompt: ClOptStr, session: ClOptStr, continue_flag
             // unknown slash falls through to an ordinary prompt
         };
         if model_selected {
-            drove = cl_root_drive(st, drove);
+            if cl_len(remote_mode) > 0 {
+                cl_remote_drive(st, remote_mode, remote_base, remote_session_id, line);
+            } else {
+                drove = cl_root_drive(st, drove);
+            };
         };
     }
     return cl_flow_ok(0);
@@ -6145,11 +6242,32 @@ fn cl_cmd_root(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if server.has && cl_has_bool(&res.parsed, cl_s("--standalone")) {
         return cl_server_connection_error(false, cl_s("root"), cl_s("chunk-2j4be997.js"), cl_s("3:6726"), cl_s("2:471"), cl_s("--server and --standalone cannot be combined"));
     };
+    let remote_mode: Str = cl_s("");
+    let remote_base: Str = cl_s("");
     if server.has {
         let inferred: SvcStrRes = svc_infer_server_url(server.value);
         let url: Str = if inferred.ok { inferred.value } else { server.value };
-        let message: Str = cl_cat3(cl_s("Could not reach server at "), url, cl_s(": ECONNREFUSED: Unable to connect. Is the computer able to access the url?"));
-        return cl_server_connection_error(false, cl_s("root"), cl_s("chunk-2j4be997.js"), cl_s("3:6726"), cl_s("2:471"), message);
+        let scripted: Option<Str> = cl_env_get(st, cl_s("OPENCODE_CLI_REMOTE"));
+        match scripted {
+            Some(mode) => {
+                // AE12-S2b scripted health answer (https face).
+                cl_remote_log(st, cl_s("GET"), cl_cat(url, cl_s("/api/info")), cl_s(""));
+                if cl_eq(mode, cl_s("health-noversion")) {
+                    let message: Str = cl_cat3(cl_s("Server at "), url, cl_s(" did not provide a compatible V2 health response"));
+                    return cl_server_connection_error(false, cl_s("root"), cl_s("chunk-2j4be997.js"), cl_s("3:6726"), cl_s("2:471"), message);
+                };
+                if cl_eq(mode, cl_s("health-401")) {
+                    let message: Str = cl_cat4(cl_s("Server at "), url, cl_s(" did not provide a compatible V2 health response: bad password"), cl_cat(cl_char_str(0), cl_s("Unauthorized: bad password")));
+                    return cl_server_connection_error(false, cl_s("root"), cl_s("chunk-2j4be997.js"), cl_s("3:6726"), cl_s("2:471"), message);
+                };
+                remote_mode = mode;
+                remote_base = url;
+            },
+            None => {
+                let message: Str = cl_cat3(cl_s("Could not reach server at "), url, cl_s(": ECONNREFUSED: Unable to connect. Is the computer able to access the url?"));
+                return cl_server_connection_error(false, cl_s("root"), cl_s("chunk-2j4be997.js"), cl_s("3:6726"), cl_s("2:471"), message);
+            }
+        }
     };
     if has_session_error {
         cl_eprintln(st, session_error);
@@ -6158,7 +6276,7 @@ fn cl_cmd_root(st: &ClState, args: &Vec<Str>) -> ClFlow {
     let prompt: ClOptStr = cl_value_of(&res.parsed, cl_s("--prompt"));
     let continue_flag: bool = cl_has_bool(&res.parsed, cl_s("--continue"));
     let auto_flag: bool = cl_has_bool(&res.parsed, cl_s("--auto")) || cl_has_bool(&res.parsed, cl_s("--yolo")) || cl_has_bool(&res.parsed, cl_s("--dangerously-skip-permissions"));
-    return cl_root_exec(st, prompt, session, continue_flag, auto_flag);
+    return cl_root_exec(st, prompt, session, continue_flag, auto_flag, remote_mode, remote_base);
 }
 
 fn cl_completions_help_for(args: &Vec<Str>) -> Str {

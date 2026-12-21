@@ -6501,3 +6501,48 @@ headers. Credential-shaped values are all fake.
   server_endpoint success drive remains S2b; tty async
   settle remains disclosed unmodeled. Native serial rerun
   decides PASS/score.
+
+## AE12-S2b cli root remote server_endpoint success
+
+- Remote drive over the S1a/S2a scripted surface: answers
+  scripted by harness env OPENCODE_CLI_REMOTE against fake
+  https://remote.test:4096 (oracle http_scripts queue in
+  tests/cli_oracle.ml, SLA cl_remote_drive mirror; no
+  DNS/real network). Health GET /api/info (version success,
+  no-version and 401 named-error frames), seed GET
+  /api/session?limit=100 (empty; one seed row + --continue
+  selects it), per-prompt ensure_remote (existing 200;
+  404 -> POST /api/session create payload
+  id/location/agent/model; create-500), POST .../prompt
+  steer payload (prompt-500), poll GET .../message until
+  idle (succeeded, error.message, cancelled, poll-500
+  retry). Transport errors print nothing non-tty, loop
+  continues (probed).
+- Probes (78526): poll script body echoes the prompt
+  message id via %MSGID% template substitution in
+  Cliscript (captured from the prompt POST body; script
+  keys match generated ses_/msg_ ids normalized to
+  ses_ID/msg_ID); auth password header never reaches the
+  canonical log (OPENCODE_PASSWORD case clog identical to
+  no-password); /goal create drives remote with verbatim
+  "/goal ..." text. Nomodel prompt drives nothing
+  (info+seed only), so create-payload model omission is
+  unobservable.
+- Canonical normalization, both sides, disclosed: ses_/
+  msg_ + 26 base62 chars reduce to ses_ID/msg_ID
+  (tick/rand-sequence dependent generated ids). Excluded:
+  http:// real-socket health face (https script face
+  covers the same resolve logic), tty remote async settle
+  (S1b disclosure stands), poll 600s timeout real wait,
+  seed-row tty rendering, assistant text emit (non-tty
+  state only, not claimed equivalent).
+- Differential: cli harness 677 cases (16 new
+  root-remote-*), 12997 canonical lines, oracle double-run
+  byte-identical, whole+object native 0 diff, fn-size peak
+  4976 < 5000 (peak fn cw_cmd_store untouched; remote logic
+  in new helpers cl_remote_encode / cl_remote_log /
+  cl_remote_session_id / cl_remote_drive, cl_cmd_root only
+  adds the scripted-health branch), SA_HEAP_BYTES=1900000000.
+  Submission carries cli_closure.txt + oracle_src stubs so
+  the branch tree is self-contained. Native serial rerun
+  decides PASS/score.

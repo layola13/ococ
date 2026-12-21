@@ -106,6 +106,34 @@
   nothing; create/resume drive only with a selected model.
   Objective length limit / unquoting unmodeled. Runner oracle
   timeout 280s -> 600s.
+- AE12-S2b remote server_endpoint success surface: scripted
+  by OPENCODE_CLI_REMOTE case env against the fake
+  https://remote.test:4096 (oracle http_scripts queue, SLA
+  cl_remote_drive mirror). Health GET /api/info (version /
+  no-version / 401 named-error frames), seed GET
+  /api/session?limit=100 (empty and one seed row +
+  --continue), per-prompt ensure_remote (existing 200,
+  create on 404 with id/location/agent/model payload,
+  create-500), POST .../prompt (steer payload, prompt-500),
+  poll GET .../message (assistant+idle succeeded, idle
+  error.message, idle cancelled, poll 500 retry). Probes:
+  poll script body echoes the prompt message id via %MSGID%
+  template substitution in Cliscript (captured from the
+  prompt POST body; script keys match generated ses_/msg_
+  ids normalized to ses_ID/msg_ID); auth password header
+  never reaches the canonical log (OPENCODE_PASSWORD case
+  clog identical); /goal create drives the remote transport
+  with the verbatim "/goal ..." text. Nomodel prompt drives
+  nothing (info+seed only, probed), so create-payload model
+  omission is unobservable. Transport errors print nothing
+  non-tty and the loop continues. Canonical normalization,
+  both sides, disclosed: ses_/msg_ + 26 base62 chars reduce
+  to ses_ID/msg_ID (tick/rand-sequence dependent ids).
+  Excluded: http:// real-socket health face (https script
+  face covers the same resolve logic), tty remote async
+  settle (S1b disclosure stands), poll 600s timeout real
+  wait, seed-row tty rendering, assistant text emit
+  (non-tty state only, not claimed equivalent).
 - Host model: ClState scripted env/fs/clock/rand with real-fs
   mirroring under the case FIX root; NO_PROXY merge and
   Pty.unsetenv in Cli.run are unobservable and skipped. Run JSON

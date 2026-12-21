@@ -675,6 +675,22 @@ let setups : (string * setup) list = [
   ("root-drive-nomodel-goal", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_DISABLE_FREE_MODELS", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal do thing\n"; cwd_sub = "cwd" });
   ("root-drive-two-prompts-ollama", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_DISCOVERY", "ollama")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "one\ntwo\n"; cwd_sub = "cwd" });
   ("root-drive-goal-resume", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal do thing\n/goal pause\n/goal resume\n"; cwd_sub = "cwd" });
+  ("root-remote-exit", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/exit\n"; cwd_sub = "cwd" });
+  ("root-remote-prompt-existing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "prompt-existing")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-prompt-create", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "prompt-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-two-prompts", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "two-prompts")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "one\ntwo\n"; cwd_sub = "cwd" });
+  ("root-remote-session-prompt", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "session-prompt")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-nomodel-prompt", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "nomodel-prompt"); ("OPENCODE_DISABLE_FREE_MODELS", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-idle-error", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "idle-error")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-idle-cancelled", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "idle-cancelled")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-prompt-500", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "prompt-500")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-ensure-create-500", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "ensure-create-500")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-seed-rows-continue", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "seed-rows-continue")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-poll-retry", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "poll-retry")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-remote-health-noversion", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "health-noversion")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("root-remote-health-401", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "health-401")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("root-remote-goal", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "goal")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal do thing\n"; cwd_sub = "cwd" });
+  ("root-remote-auth", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "auth"); ("OPENCODE_PASSWORD", "scripted-password")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3573,5 +3589,53 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("root-drive-goal-resume", fun () ->
     Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-remote-exit", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-prompt-existing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-prompt-create", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-two-prompts", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-session-prompt", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"; "--session"; "ses_remote00000000000000000001"]))
+  );
+  ("root-remote-nomodel-prompt", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-idle-error", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-idle-cancelled", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-prompt-500", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-ensure-create-500", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-seed-rows-continue", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"; "--continue"]))
+  );
+  ("root-remote-poll-retry", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-health-noversion", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-health-401", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-goal", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-remote-auth", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
   );
 ]

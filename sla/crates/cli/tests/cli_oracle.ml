@@ -98,8 +98,37 @@ let strip_thread_report s =
   in
   String.concat "\n" (go [] lines)
 
+(* AE12-S2b: generated ses_/msg_ ids (26 base62 chars) are
+   tick/rand-sequence dependent; canonical output reduces
+   them to ses_ID/msg_ID on both sides (disclosed). *)
+let normalize_ids s =
+  let n = String.length s in
+  let buf = Buffer.create n in
+  let is_id_char c =
+    (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z')
+    || (c >= 'a' && c <= 'z')
+  in
+  let rec go i =
+    if i >= n then ()
+    else if
+      i + 30 <= n
+      && (String.sub s i 4 = "ses_" || String.sub s i 4 = "msg_")
+      && (let rec all j = j >= i + 30 || (is_id_char s.[j] && all (j + 1)) in
+          all (i + 4))
+    then begin
+      Buffer.add_string buf (String.sub s i 4 ^ "ID");
+      go (i + 30)
+    end
+    else begin
+      Buffer.add_char buf s.[i];
+      go (i + 1)
+    end
+  in
+  go 0;
+  Buffer.contents buf
+
 let normalize s =
-  let s = strip_thread_report (normalize_debug (normalize_ts s)) in
+  let s = normalize_ids (strip_thread_report (normalize_debug (normalize_ts s))) in
   let fl = String.length fix_root in
   let buf = Buffer.create (String.length s) in
   let i = ref 0 in
@@ -345,6 +374,7 @@ let run_case id =
   let setup = List.assoc id Oracle_cases.setups in
   let body = List.assoc id Oracle_cases.bodies in
   Cliscript.reset ();
+  Cliscript.http_scripts := [];
   Cliscript.fix_root := fix_root;
   (* AE12-S1b: tty cases carry OPENCODE_CLI_TTY=1 in the case
      env; the scripted terminal then reports isatty=true for
@@ -388,6 +418,89 @@ let run_case id =
             add "GET" "http://127.0.0.1:8000/v1/models" 200
               "{\"data\":[{\"id\":\"meta-llama/Llama-3.1-8B\",\"owned_by\":\"vllm\",\"max_model_len\":131072}]}"
         | _ -> ()));
+  (* AE12-S2b: root-remote cases script the remote
+     server_endpoint success surface via OPENCODE_CLI_REMOTE;
+     the case argv carries --server https://remote.test:4096
+     so health + remote_request all ride the scripted
+     Http_engine (no DNS/real network; http:// real-socket
+     health excluded, disclosed). Script keys use ses_ID for
+     generated session ids; poll bodies carry %MSGID% for
+     the prompt message id template. The SLA harness mirrors
+     the same env key in cl_cmd_root/cl_root_remote_drive. *)
+  (match List.assoc_opt "OPENCODE_CLI_REMOTE" setup.Oracle_cases.env with
+   | None -> ()
+   | Some mode ->
+       let base = "https://remote.test:4096" in
+       let script status body : Cliscript.http_script =
+         { raw = None; status; headers = []; body;
+           exit_code = 0; stderr = ""; spawn_error = None }
+       in
+       let add method_ url status body =
+         Cliscript.http_scripts :=
+           !Cliscript.http_scripts @ [ ((method_, url), script status body) ]
+       in
+       let seed_url =
+         base ^ "/api/session?limit=100&order=desc&directory="
+         ^ "%2Ftmp%2Fclifix%2Fcwd"
+       in
+       let ensure_url = base ^ "/api/session/ses_ID" in
+       let prompt_url = ensure_url ^ "/prompt" in
+       let poll_url = ensure_url ^ "/message?limit=200&order=asc" in
+       let poll_ok outcome extra =
+         "[{\"id\":\"%MSGID%\",\"type\":\"user\"},"
+         ^ "{\"id\":\"msg_reply1\",\"type\":\"assistant\","
+         ^ "\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]},"
+         ^ "{\"id\":\"msg_idle1\",\"type\":\"idle\",\"outcome\":\""
+         ^ outcome ^ "\"" ^ extra ^ "}]"
+       in
+       let drive_existing () =
+         add "GET" ensure_url 200 "{}";
+         add "POST" prompt_url 200 "{}";
+         add "GET" poll_url 200 (poll_ok "succeeded" "")
+       in
+       (match mode with
+        | "health-noversion" ->
+            add "GET" (base ^ "/api/info") 200 "{\"name\":\"x\"}"
+        | "health-401" ->
+            add "GET" (base ^ "/api/info") 401
+              "{\"name\":\"Unauthorized\",\"data\":{\"message\":\"bad password\"}}"
+        | _ ->
+            add "GET" (base ^ "/api/info") 200 "{\"version\":\"1.0.0\"}";
+            if mode = "seed-rows-continue" then
+              add "GET" seed_url 200
+                "[{\"id\":\"ses_seed0000000000000000000001\",\"title\":\"Seed\",\"time\":{\"created\":1700000000000,\"updated\":1700000000000}}]"
+            else add "GET" seed_url 200 "[]";
+            (match mode with
+             | "exit" -> ()
+             | "prompt-create" | "nomodel-prompt" ->
+                 add "GET" ensure_url 404 "{}";
+                 add "POST" (base ^ "/api/session") 200 "{}";
+                 add "POST" prompt_url 200 "{}";
+                 add "GET" poll_url 200 (poll_ok "succeeded" "")
+             | "two-prompts" ->
+                 drive_existing ();
+                 drive_existing ()
+             | "idle-error" ->
+                 add "GET" ensure_url 200 "{}";
+                 add "POST" prompt_url 200 "{}";
+                 add "GET" poll_url 200
+                   (poll_ok "failed" ",\"error\":{\"message\":\"boom remote\"}")
+             | "idle-cancelled" ->
+                 add "GET" ensure_url 200 "{}";
+                 add "POST" prompt_url 200 "{}";
+                 add "GET" poll_url 200 (poll_ok "cancelled" "")
+             | "prompt-500" ->
+                 add "GET" ensure_url 200 "{}";
+                 add "POST" prompt_url 500 "{}"
+             | "ensure-create-500" ->
+                 add "GET" ensure_url 404 "{}";
+                 add "POST" (base ^ "/api/session") 500 "{}"
+             | "poll-retry" ->
+                 add "GET" ensure_url 200 "{}";
+                 add "POST" prompt_url 200 "{}";
+                 add "GET" poll_url 500 "{}";
+                 add "GET" poll_url 200 (poll_ok "succeeded" "")
+             | _ -> drive_existing ())));
   Oracle_cases.detail_lines := [];
   let cwd = Filename.concat fix_root setup.Oracle_cases.cwd_sub in
   mkdir_p cwd;
