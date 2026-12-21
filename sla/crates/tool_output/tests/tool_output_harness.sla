@@ -7,6 +7,15 @@
 @import "../src/tool_output.sla"
 @import "../../env_util/src/env_util.sla"
 
+// P2 face62: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_meta(v: &Vec<ToMeta>, x: ToMeta) { v.push(x); }
+fn h_push_content(v: &Vec<ToContent>, x: ToContent) { v.push(x); }
+fn h_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+
+
 fn esc(s: Str) -> Str {
     let out: Str = str_empty();
     let i: u64 = 0;
@@ -22,7 +31,7 @@ fn esc(s: Str) -> Str {
         }
         else {
             let b: Vec<u8> = Vec::new();
-            b.push(c as u8);
+            h_push_u8(&b, c as u8);
             out = str_cat(out, str_from_vec(b));
         };
         i = i + 1;
@@ -47,7 +56,7 @@ fn parse_rng(s: Str) -> Vec<i64> {
     while i < s.len {
         let c: i64 = str_byte(s, i);
         if c == 44 {
-            if have { out.push(cur); };
+            if have { h_push_i64(&out, cur); };
             cur = 0;
             have = false;
         } else if c >= 48 && c <= 57 {
@@ -56,7 +65,7 @@ fn parse_rng(s: Str) -> Vec<i64> {
         };
         i = i + 1;
     }
-    if have { out.push(cur); };
+    if have { h_push_i64(&out, cur); };
     return out;
 }
 
@@ -81,7 +90,7 @@ fn show_result(name: string, r: &ToResult) {
     let fields: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(r.metadata) {
-        fields.push(JsonTField { key: r.metadata[i].key, value: r.metadata[i].value });
+        h_push_jsontfield(&fields, JsonTField { key: r.metadata[i].key, value: r.metadata[i].value });
         i = i + 1;
     }
     line2(str_cat(str_from_string(format("{}", name)), to_s(".content")), show_content(&r.content));
@@ -106,7 +115,7 @@ fn file_item(j: JsonT) -> ToContent {
 
 fn meta1(key: string, value: JsonT) -> Vec<ToMeta> {
     let m: Vec<ToMeta> = Vec::new();
-    m.push(ToMeta { key: to_s(key), value: value });
+    h_push_meta(&m, ToMeta { key: to_s(key), value: value });
     return m;
 }
 
@@ -133,20 +142,20 @@ fn cfg(lines: i64, bytes: i64) -> ToEditor {
 
 fn c_text1(s: string) -> Vec<ToContent> {
     let c: Vec<ToContent> = Vec::new();
-    c.push(text_item(s));
+    h_push_content(&c, text_item(s));
     return c;
 }
 
 fn c_push(c: &Vec<ToContent>, s: string) {
-    c.push(text_item(s));
+    h_push_content(&c, text_item(s));
 }
 
 fn c_push_file(c: &Vec<ToContent>, j: JsonT) {
-    c.push(file_item(j));
+    h_push_content(&c, file_item(j));
 }
 
 fn m_push(m: &Vec<ToMeta>, key: string, value: JsonT) {
-    m.push(ToMeta { key: to_s(key), value: value });
+    h_push_meta(&m, ToMeta { key: to_s(key), value: value });
 }
 
 fn c_text2(a: string, b: string) -> Vec<ToContent> {
@@ -256,7 +265,7 @@ fn case_0(fix: Str) {
     line("bb13", to_i64_str(to_byte_boundary(to_s("🇦🇧🇨x"), 5)));
     line("bb14", to_i64_str(to_byte_boundary(to_s("🇦🇧🇨x"), 9)));
     let bb15s: Vec<u8> = Vec::new();
-    bb15s.push(97 as u8); bb15s.push(255 as u8); bb15s.push(98 as u8);
+    h_push_u8(&bb15s, 97 as u8); h_push_u8(&bb15s, 255 as u8); h_push_u8(&bb15s, 98 as u8);
     line("bb15", to_i64_str(to_byte_boundary(str_from_vec(bb15s), 2)));
     line("bb16", to_i64_str(to_byte_boundary(to_s("1️⃣x"), 3)));
     line("bb17", to_i64_str(to_byte_boundary(to_s("가x"), 3)));
@@ -264,7 +273,7 @@ fn case_0(fix: Str) {
     line("bb19", to_i64_str(to_byte_boundary(to_s("क्षx"), 6)));
     line("bb20", to_i64_str(to_byte_boundary(to_s("काx"), 3)));
     let bb21s: Vec<u8> = Vec::new();
-    bb21s.push(97 as u8); bb21s.push(1 as u8); bb21s.push(98 as u8);
+    h_push_u8(&bb21s, 97 as u8); h_push_u8(&bb21s, 1 as u8); h_push_u8(&bb21s, 98 as u8);
     line("bb21", to_i64_str(to_byte_boundary(str_from_vec(bb21s), 2)));
     line("bb22", to_i64_str(to_byte_boundary(to_s("ab
 é́x"), 6)));
@@ -294,9 +303,9 @@ fn case_1(fix: Str) {
 fn case_2(fix: Str) {
     let big: Vec<u8> = Vec::new();
     let bi: i64 = 0;
-    while bi < 100 { big.push(120 as u8); bi = bi + 1; }
+    while bi < 100 { h_push_u8(&big, 120 as u8); bi = bi + 1; }
     let c: Vec<ToContent> = Vec::new();
-    c.push(text_item_str(str_from_vec(big)));
+    h_push_content(&c, text_item_str(str_from_vec(big)));
     let r2: ToResult = tresult(c, meta1("truncated", JsonT::JBool(false)));
     run_case("t2", fix, "/data", false, cfg(0, 0), &r2);
 }
@@ -324,7 +333,7 @@ fn case_6(fix: Str) {
     c_push(&c, "ab");
     c_push(&c, "cd\nef");
     let jf: Vec<JsonTField> = Vec::new();
-    jf.push(JsonTField { key: to_s("a"), value: JsonT::JNumber(to_s("1")) });
+    h_push_jsontfield(&jf, JsonTField { key: to_s("a"), value: JsonT::JNumber(to_s("1")) });
     c_push_file(&c, JsonT::JObject(jf));
     c_push(&c, "gh");
     let r: ToResult = tresult(c, meta1("m", JsonT::JString(to_s("v"))));
@@ -369,7 +378,7 @@ fn case_13(fix: Str) {
 fn case_14(fix: Str) {
     let c: Vec<ToContent> = Vec::new();
     let arr: Vec<JsonT> = Vec::new();
-    arr.push(JsonT::JBool(true));
+    h_push_jsont(&arr, JsonT::JBool(true));
     c_push_file(&c, JsonT::JArray(arr));
     let r: ToResult = tresult(c, no_meta());
     run_case_ms("t14", fix, "/data", true, cfg(100, -5), &r, 1700000011000);

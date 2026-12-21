@@ -7006,3 +7006,24 @@ toolchain paths modernized and ORACLE_ONLY mode
 added. Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP, not
 PASS.
+
+## P2-tool_output-1. tool_output volume convergence (P2 face62)
+
+Next unconverged crate in the face18 re-ranking
+(242064 dump-sa lines; baseline 0f34674).
+Converged by the face4-14 push method: shared
+to_push_*/h_push_* helpers at 584 push sites (565
+src + 19 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+0f34674): before 242064 lines / 8547495 B, after
+190008 lines / 6740556 B (-21.5% lines, -21.1%
+bytes). Fn-size over-5000 0 -> 0, peak to_truncate
+4006 unchanged. Oracle 121 lines sha 612e480d,
+double-run identical. JS node --jitless at
+--fn-size-error 5000: 121/121, byte-identical to
+the before run (random tool ids differ from the
+oracle both before and after). Runner toolchain
+paths modernized and ORACLE_ONLY/SKIP_NATIVE
+modes added. Native leg not run locally (no bear
+SA build); pending xiaomao's serial rerun. WIP,
+not PASS.
