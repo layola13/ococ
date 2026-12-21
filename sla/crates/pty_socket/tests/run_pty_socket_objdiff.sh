@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 # pty_socket object-mode differential (AD8): OCaml oracle (run
+# P2 face52 volume convergence: shared ps_push_*/
+# h_push_* helpers at 93 push sites (12 ambiguous
+# .activate_events direct) + ps_push_str/num_field
+# -> &Vec in place; dump-sa 298156 -> 268589 lines
+# (10883932 -> 9777432 B, -9.9%/-10.2%), fn-size
+# over5000 0 -> 0 peak conn_ping 4776. Oracle 82
+# lines sha f7bfb39f (runner double-run
+# byte-identical); JS leg via this runner 82 lines
+# 0 diff byte-identical to before. Native pending
+# (WIP, not PASS).
 # twice, byte-identical) vs SLA port via dump-sa -> build-js
 # -> node (JS leg) and, unless SKIP_NATIVE=1, dump-sa ->
 # build-asm --object + runtime -> ld -> run (native leg,

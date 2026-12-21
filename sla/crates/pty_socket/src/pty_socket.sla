@@ -19,6 +19,15 @@
 @import "../../websocket/src/websocket.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 
+// P2 face52: shared push helpers (volume convergence).
+fn ps_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn ps_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn ps_push_pair(v: &Vec<PsPair>, x: PsPair) { v.push(x); }
+fn ps_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn ps_push_inputcall(v: &Vec<PsInputCall>, x: PsInputCall) { v.push(x); }
+fn ps_push_controlcall(v: &Vec<PsControlCall>, x: PsControlCall) { v.push(x); }
+
+
 fn ps_int_to_string(n: i64) -> Str {
     if n == 0 { return str_from_string("0"); };
     let neg: bool = n < 0;
@@ -26,15 +35,15 @@ fn ps_int_to_string(n: i64) -> Str {
     if neg { v = 0 - n; };
     let digits: Vec<u8> = Vec::new();
     while v > 0 {
-        digits.push((48 + (v % 10)) as u8);
+        ps_push_u8(&digits, (48 + (v % 10)) as u8);
         v = v / 10;
     };
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45); };
+    if neg { ps_push_u8(&out, 45); };
     let i: u64 = digits.len();
     while i > 0 {
         i = i - 1;
-        out.push(digits[i]);
+        ps_push_u8(&out, digits[i]);
     };
     return str_from_vec(out);
 }
@@ -63,9 +72,9 @@ fn ps_lower(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 65 && b <= 90 {
-            out.push((b + 32) as u8);
+            ps_push_u8(&out, (b + 32) as u8);
         } else {
-            out.push(b as u8);
+            ps_push_u8(&out, b as u8);
         };
         i = i + 1;
     };
@@ -213,14 +222,14 @@ fn ps_unauthorized(req: PsRequest) -> PsResponse {
         Some(mode) => { str_equal(mode, str_from_string("navigate")) }
     };
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: str_from_string("_tag"), value: JsonT::JString(str_from_string("UnauthorizedError")) });
-    fields.push(JsonTField { key: str_from_string("message"), value: JsonT::JString(str_from_string("Authentication required")) });
+    ps_push_jsontfield(&fields, JsonTField { key: str_from_string("_tag"), value: JsonT::JString(str_from_string("UnauthorizedError")) });
+    ps_push_jsontfield(&fields, JsonTField { key: str_from_string("message"), value: JsonT::JString(str_from_string("Authentication required")) });
     let body: Str = json_t_to_string(JsonT::JObject(fields));
     let headers: Vec<PsPair> = Vec::new();
     if challenge {
-        headers.push(PsPair { key: str_from_string("www-authenticate"), value: str_from_string("Basic realm=\"Secure Area\"") });
+        ps_push_pair(&headers, PsPair { key: str_from_string("www-authenticate"), value: str_from_string("Basic realm=\"Secure Area\"") });
     };
-    headers.push(PsPair { key: str_from_string("content-type"), value: str_from_string("application/json") });
+    ps_push_pair(&headers, PsPair { key: str_from_string("content-type"), value: str_from_string("application/json") });
     return PsResponse { status: 401, headers: headers, body: body };
 }
 
@@ -292,10 +301,10 @@ fn ps_digit_value(b: i64) -> i64 {
 
 fn ps_meta_frame(cursor: i64) -> Str {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: str_from_string("cursor"), value: JsonT::JNumber(ps_int_to_string(cursor)) });
+    ps_push_jsontfield(&fields, JsonTField { key: str_from_string("cursor"), value: JsonT::JNumber(ps_int_to_string(cursor)) });
     let json: Str = json_t_to_string(JsonT::JObject(fields));
     let zero: Vec<u8> = Vec::new();
-    zero.push(0);
+    ps_push_u8(&zero, 0);
     return str_cat(str_from_vec(zero), json);
 }
 
@@ -306,7 +315,7 @@ fn ps_chunks(data: Str) -> Vec<Str> {
         let remaining: u64 = data.len - offset;
         let take: u64 = remaining;
         if take > 65536 { take = 65536; };
-        out.push(str_sub(data, offset, take));
+        ps_push_str(&out, str_sub(data, offset, take));
         offset = offset + take;
     };
     return out;
@@ -557,7 +566,7 @@ fn ps_deliver_message(c: PsConn, message: Str) -> PsConn {
         if c.has_attachment {
             let decoded: Option<Str> = ps_decode_input(message);
             match decoded {
-                Some(data) => { c.written_inputs.push(data); },
+                Some(data) => { ps_push_str(&c.written_inputs, data); },
                 None => {}
             };
         };
@@ -566,7 +575,7 @@ fn ps_deliver_message(c: PsConn, message: Str) -> PsConn {
     if c.mode == 2 {
         if !c.has_attachment { return c; };
         if !c.framed_input {
-            c.inputs.push(PsInputCall { cols: c.cols, rows: c.rows, data: message });
+            ps_push_inputcall(&c.inputs, PsInputCall { cols: c.cols, rows: c.rows, data: message });
             return c;
         };
         if message.len >= 5 {
@@ -575,16 +584,16 @@ fn ps_deliver_message(c: PsConn, message: Str) -> PsConn {
             let rows: i64 = (str_byte(message, 3) << 8) | str_byte(message, 4);
             if (type_ == 0 || type_ == 1) && cols > 0 && rows > 0 {
                 if type_ == 0 {
-                    c.controls.push(PsControlCall { cols: cols, rows: rows });
+                    ps_push_controlcall(&c.controls, PsControlCall { cols: cols, rows: rows });
                 } else {
                     let payload: Str = str_sub(message, 5, message.len - 5);
-                    c.inputs.push(PsInputCall { cols: cols, rows: rows, data: payload });
+                    ps_push_inputcall(&c.inputs, PsInputCall { cols: cols, rows: rows, data: payload });
                 };
             };
         };
         return c;
     };
-    c.messages.push(message);
+    ps_push_str(&c.messages, message);
     return c;
 }
 
@@ -819,14 +828,14 @@ fn ps_connect_pty_ok(
                 let replay_chunks: Vec<Str> = ps_chunks(script.replay);
                 let i: u64 = 0;
                 while i < replay_chunks.len() {
-                    outbox.push(ws_text_frame(replay_chunks[i]));
+                    ps_push_str(&outbox, ws_text_frame(replay_chunks[i]));
                     i = i + 1;
                 };
-                outbox.push(ws_binary_frame(ps_meta_frame(script.cursor)));
+                ps_push_str(&outbox, ws_binary_frame(ps_meta_frame(script.cursor)));
             } else if script.attach_kind == 1 {
-                outbox.push(ws_close_frame(4404, str_from_string("session not found")));
+                ps_push_str(&outbox, ws_close_frame(4404, str_from_string("session not found")));
             } else {
-                outbox.push(ws_close_frame(4404, str_from_string("session exited")));
+                ps_push_str(&outbox, ws_close_frame(4404, str_from_string("session exited")));
             };
             let conn: PsConn = ps_make(now);
             conn.mode = 1;
@@ -879,15 +888,9 @@ enum PsPersistentEvent {
     PsForegroundChanged(Option<Str>),
 }
 
-fn ps_push_str_field(fields: Vec<JsonTField>, key: Str, value: Str) -> Vec<JsonTField> {
-    fields.push(JsonTField { key: key, value: JsonT::JString(value) });
-    return fields;
-}
+fn ps_push_str_field(fields: &Vec<JsonTField>, key: Str, value: Str) { fields.push(JsonTField { key: key, value: JsonT::JString(value) }); }
 
-fn ps_push_num_field(fields: Vec<JsonTField>, key: Str, value: i64) -> Vec<JsonTField> {
-    fields.push(JsonTField { key: key, value: JsonT::JNumber(ps_int_to_string(value)) });
-    return fields;
-}
+fn ps_push_num_field(fields: &Vec<JsonTField>, key: Str, value: i64) { fields.push(JsonTField { key: key, value: JsonT::JNumber(ps_int_to_string(value)) }); }
 
 fn ps_persistent_event_frame(event: PsPersistentEvent) -> Str {
     match event {
@@ -914,21 +917,21 @@ fn ps_persistent_event_frame(event: PsPersistentEvent) -> Str {
 
 fn ps_event_resized(cols: i64, rows: i64, generation: i64, checkpoint: Str) -> Str {
     let fields: Vec<JsonTField> = Vec::new();
-    fields = ps_push_str_field(fields, str_from_string("type"), str_from_string("resized"));
-    fields = ps_push_num_field(fields, str_from_string("cols"), cols);
-    fields = ps_push_num_field(fields, str_from_string("rows"), rows);
-    fields = ps_push_num_field(fields, str_from_string("generation"), generation);
-    fields = ps_push_str_field(fields, str_from_string("checkpoint"), ws_base64_encode(checkpoint));
+    ps_push_str_field(&fields, str_from_string("type"), str_from_string("resized"));
+    ps_push_num_field(&fields, str_from_string("cols"), cols);
+    ps_push_num_field(&fields, str_from_string("rows"), rows);
+    ps_push_num_field(&fields, str_from_string("generation"), generation);
+    ps_push_str_field(&fields, str_from_string("checkpoint"), ws_base64_encode(checkpoint));
     return ws_text_frame(json_t_to_string(JsonT::JObject(fields)));
 }
 
 fn ps_event_exited(exit_code: Option<i64>, final_offset: i64) -> Str {
     let fields: Vec<JsonTField> = Vec::new();
-    fields = ps_push_str_field(fields, str_from_string("type"), str_from_string("exited"));
-    fields = ps_push_num_field(fields, str_from_string("finalOffset"), final_offset);
+    ps_push_str_field(&fields, str_from_string("type"), str_from_string("exited"));
+    ps_push_num_field(&fields, str_from_string("finalOffset"), final_offset);
     match exit_code {
         Some(code) => {
-            fields = ps_push_num_field(fields, str_from_string("exitCode"), code);
+            ps_push_num_field(&fields, str_from_string("exitCode"), code);
         },
         None => {}
     };
@@ -937,35 +940,35 @@ fn ps_event_exited(exit_code: Option<i64>, final_offset: i64) -> Str {
 
 fn ps_event_controller(attachment_id: Option<Str>, generation: i64) -> Str {
     let fields: Vec<JsonTField> = Vec::new();
-    fields = ps_push_str_field(fields, str_from_string("type"), str_from_string("controller_changed"));
+    ps_push_str_field(&fields, str_from_string("type"), str_from_string("controller_changed"));
     match attachment_id {
         Some(id) => {
-            fields = ps_push_str_field(fields, str_from_string("attachmentID"), id);
+            ps_push_str_field(&fields, str_from_string("attachmentID"), id);
         },
         None => {
-            fields.push(JsonTField { key: str_from_string("attachmentID"), value: JsonT::JNull });
+            ps_push_jsontfield(&fields, JsonTField { key: str_from_string("attachmentID"), value: JsonT::JNull });
         }
     };
-    fields = ps_push_num_field(fields, str_from_string("generation"), generation);
+    ps_push_num_field(&fields, str_from_string("generation"), generation);
     return ws_text_frame(json_t_to_string(JsonT::JObject(fields)));
 }
 
 fn ps_event_title(title: Str) -> Str {
     let fields: Vec<JsonTField> = Vec::new();
-    fields = ps_push_str_field(fields, str_from_string("type"), str_from_string("title_changed"));
-    fields = ps_push_str_field(fields, str_from_string("title"), title);
+    ps_push_str_field(&fields, str_from_string("type"), str_from_string("title_changed"));
+    ps_push_str_field(&fields, str_from_string("title"), title);
     return ws_text_frame(json_t_to_string(JsonT::JObject(fields)));
 }
 
 fn ps_event_foreground(process: Option<Str>) -> Str {
     let fields: Vec<JsonTField> = Vec::new();
-    fields = ps_push_str_field(fields, str_from_string("type"), str_from_string("foreground_process_changed"));
+    ps_push_str_field(&fields, str_from_string("type"), str_from_string("foreground_process_changed"));
     match process {
         Some(name) => {
-            fields = ps_push_str_field(fields, str_from_string("process"), name);
+            ps_push_str_field(&fields, str_from_string("process"), name);
         },
         None => {
-            fields.push(JsonTField { key: str_from_string("process"), value: JsonT::JNull });
+            ps_push_jsontfield(&fields, JsonTField { key: str_from_string("process"), value: JsonT::JNull });
         }
     };
     return ws_text_frame(json_t_to_string(JsonT::JObject(fields)));
@@ -1031,14 +1034,14 @@ fn ps_query_is(req: PsRequest, name: Str, value: Str) -> bool {
 
 fn ps_keepalive_json() -> Str {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: str_from_string("type"), value: JsonT::JString(str_from_string("keepalive")) });
+    ps_push_jsontfield(&fields, JsonTField { key: str_from_string("type"), value: JsonT::JString(str_from_string("keepalive")) });
     return json_t_to_string(JsonT::JObject(fields));
 }
 
 fn ps_replay_complete_json(replay_end: i64) -> Str {
     let fields: Vec<JsonTField> = Vec::new();
-    fields = ps_push_str_field(fields, str_from_string("type"), str_from_string("replay_complete"));
-    fields = ps_push_num_field(fields, str_from_string("endOffset"), replay_end);
+    ps_push_str_field(&fields, str_from_string("type"), str_from_string("replay_complete"));
+    ps_push_num_field(&fields, str_from_string("endOffset"), replay_end);
     return json_t_to_string(JsonT::JObject(fields));
 }
 
@@ -1056,26 +1059,26 @@ fn ps_attached_json(script: PsPersistentScript, attachment_id: Str, framed_input
 
 fn ps_replay_fields(requested: i64, available: i64, end_offset: i64, truncated: bool) -> Vec<JsonTField> {
     let replay_fields: Vec<JsonTField> = Vec::new();
-    replay_fields = ps_push_num_field(replay_fields, str_from_string("requestedOffset"), requested);
-    replay_fields = ps_push_num_field(replay_fields, str_from_string("availableOffset"), available);
-    replay_fields = ps_push_num_field(replay_fields, str_from_string("endOffset"), end_offset);
-    replay_fields.push(JsonTField { key: str_from_string("truncated"), value: JsonT::JBool(truncated) });
+    ps_push_num_field(&replay_fields, str_from_string("requestedOffset"), requested);
+    ps_push_num_field(&replay_fields, str_from_string("availableOffset"), available);
+    ps_push_num_field(&replay_fields, str_from_string("endOffset"), end_offset);
+    ps_push_jsontfield(&replay_fields, JsonTField { key: str_from_string("truncated"), value: JsonT::JBool(truncated) });
     return replay_fields;
 }
 
 fn ps_attached_head(attachment_id: Str, proto: i64, info: JsonT) -> Vec<JsonTField> {
     let fields: Vec<JsonTField> = Vec::new();
-    fields = ps_push_str_field(fields, str_from_string("type"), str_from_string("attached"));
-    fields = ps_push_str_field(fields, str_from_string("attachmentID"), attachment_id);
-    fields = ps_push_num_field(fields, str_from_string("inputProtocol"), proto);
-    fields.push(JsonTField { key: str_from_string("info"), value: info });
+    ps_push_str_field(&fields, str_from_string("type"), str_from_string("attached"));
+    ps_push_str_field(&fields, str_from_string("attachmentID"), attachment_id);
+    ps_push_num_field(&fields, str_from_string("inputProtocol"), proto);
+    ps_push_jsontfield(&fields, JsonTField { key: str_from_string("info"), value: info });
     return fields;
 }
 
 fn ps_attached_tail(fields: Vec<JsonTField>, role: Str, generation: i64, replay_fields: Vec<JsonTField>) -> Vec<JsonTField> {
-    fields = ps_push_str_field(fields, str_from_string("role"), role);
-    fields = ps_push_num_field(fields, str_from_string("generation"), generation);
-    fields.push(JsonTField { key: str_from_string("replay"), value: JsonT::JObject(replay_fields) });
+    ps_push_str_field(&fields, str_from_string("role"), role);
+    ps_push_num_field(&fields, str_from_string("generation"), generation);
+    ps_push_jsontfield(&fields, JsonTField { key: str_from_string("replay"), value: JsonT::JObject(replay_fields) });
     return fields;
 }
 
@@ -1169,16 +1172,16 @@ fn ps_connect_persistent_ok(
     let cols: i64 = 80;
     let rows: i64 = 24;
     if script.attach_ok {
-        outbox.push(ws_text_frame(ps_attached_json(script, attachment_id, framed_input)));
+        ps_push_str(&outbox, ws_text_frame(ps_attached_json(script, attachment_id, framed_input)));
         if script.replay_data.len > 0 {
-            outbox.push(ws_binary_frame(script.replay_data));
+            ps_push_str(&outbox, ws_binary_frame(script.replay_data));
         };
-        outbox.push(ws_text_frame(ps_replay_complete_json(script.replay_end)));
+        ps_push_str(&outbox, ws_text_frame(ps_replay_complete_json(script.replay_end)));
         let sz: PsControlCall = ps_size_of(script.info);
         cols = sz.cols;
         rows = sz.rows;
     } else {
-        outbox.push(ws_close_frame(4404, str_from_string("terminal unavailable")));
+        ps_push_str(&outbox, ws_close_frame(4404, str_from_string("terminal unavailable")));
     };
     let conn: PsConn = ps_make(now);
     conn.mode = 2;

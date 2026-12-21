@@ -8,6 +8,14 @@
 
 @import "../src/pty_socket.sla"
 
+// P2 face52: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_pair(v: &Vec<PsPair>, x: PsPair) { v.push(x); }
+fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+
+
 fn hex_of(s: Str) -> Str {
     let out: Str = str_empty();
     let i: u64 = 0;
@@ -22,8 +30,8 @@ fn hex2(b: i64) -> Str {
     let hi: i64 = b / 16;
     let lo: i64 = b % 16;
     let bytes: Vec<u8> = Vec::new();
-    bytes.push(hex_digit(hi) as u8);
-    bytes.push(hex_digit(lo) as u8);
+    h_push_u8(&bytes, hex_digit(hi) as u8);
+    h_push_u8(&bytes, hex_digit(lo) as u8);
     return str_from_vec(bytes);
 }
 
@@ -47,22 +55,22 @@ fn client_frame(fin: bool, opcode: i64, payload: Str) -> Str {
     let bytes: Vec<u8> = Vec::new();
     let b0: i64 = opcode;
     if fin { b0 = opcode | 128; };
-    bytes.push(b0 as u8);
+    h_push_u8(&bytes, b0 as u8);
     if len < 126 {
-        bytes.push((128 + len as i64) as u8);
+        h_push_u8(&bytes, (128 + len as i64) as u8);
     } else {
-        bytes.push(254);
-        bytes.push((len >> 8) as u8);
-        bytes.push((len & 255) as u8);
+        h_push_u8(&bytes, 254);
+        h_push_u8(&bytes, (len >> 8) as u8);
+        h_push_u8(&bytes, (len & 255) as u8);
     };
-    bytes.push(1);
-    bytes.push(2);
-    bytes.push(3);
-    bytes.push(4);
+    h_push_u8(&bytes, 1);
+    h_push_u8(&bytes, 2);
+    h_push_u8(&bytes, 3);
+    h_push_u8(&bytes, 4);
     let i: u64 = 0;
     while i < len {
         let m: i64 = (i % 4) as i64 + 1;
-        bytes.push((str_byte(payload, i) ^ m) as u8);
+        h_push_u8(&bytes, (str_byte(payload, i) ^ m) as u8);
         i = i + 1;
     };
     return str_from_vec(bytes);
@@ -73,7 +81,7 @@ fn unhex(s: Str) -> Str {
     let i: u64 = 0;
     while i + 1 < s.len {
         let v: i64 = hex_val(str_byte(s, i)) * 16 + hex_val(str_byte(s, i + 1));
-        bytes.push(v as u8);
+        h_push_u8(&bytes, v as u8);
         i = i + 2;
     };
     return str_from_vec(bytes);
@@ -86,8 +94,8 @@ fn hex_val(b: i64) -> i64 {
 }
 
 fn push_read(c: PsConn, kind: i64, chunk: Str) -> PsConn {
-    c.read_kinds.push(kind);
-    c.read_chunks.push(chunk);
+    h_push_i64(&c.read_kinds, kind);
+    h_push_str(&c.read_chunks, chunk);
     return c;
 }
 
@@ -373,7 +381,7 @@ fn repeat_byte(b: i64, n: u64) -> Str {
     let bytes: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < n {
-        bytes.push(b as u8);
+        h_push_u8(&bytes, b as u8);
         i = i + 1;
     };
     return str_from_vec(bytes);
@@ -381,7 +389,7 @@ fn repeat_byte(b: i64, n: u64) -> Str {
 
 fn str_from_byte(b: i64) -> Str {
     let bytes: Vec<u8> = Vec::new();
-    bytes.push(b as u8);
+    h_push_u8(&bytes, b as u8);
     return str_from_vec(bytes);
 }
 
@@ -400,9 +408,9 @@ fn origin_case(name: Str, origin: Str, has_host: bool, host: Str) {
     let script: PsPtyScript = default_script();
     script.exists = false;
     let headers: Vec<PsPair> = Vec::new();
-    if has_host { headers.push(pair(str_from_string("host"), host)); };
-    headers.push(pair(str_from_string("origin"), origin));
-    headers.push(ws_key_pair());
+    if has_host { h_push_pair(&headers, pair(str_from_string("host"), host)); };
+    h_push_pair(&headers, pair(str_from_string("origin"), origin));
+    h_push_pair(&headers, ws_key_pair());
     let req: PsRequest = mk_req(headers, Vec::new());
     let o: PsConnectOutcome = ps_connect_pty(script, false, str_empty(), str_from_string("/work"), req, str_from_string("pty1"), 1000.0);
     str_print(str_cat(name, str_from_string(" status=")));
@@ -413,9 +421,9 @@ fn origin_case(name: Str, origin: Str, has_host: bool, host: Str) {
 fn cursor_case(name: Str, value: Str) {
     let script: PsPtyScript = default_script();
     let headers: Vec<PsPair> = Vec::new();
-    headers.push(ws_key_pair());
+    h_push_pair(&headers, ws_key_pair());
     let query: Vec<PsPair> = Vec::new();
-    query.push(pair(str_from_string("cursor"), value));
+    h_push_pair(&query, pair(str_from_string("cursor"), value));
     let req: PsRequest = mk_req(headers, query);
     let o: PsConnectOutcome = ps_connect_pty(script, false, str_empty(), str_from_string("/work"), req, str_from_string("pty1"), 1000.0);
     str_print(str_cat(name, str_from_string(" cursor=")));
@@ -431,9 +439,9 @@ fn main_pty() {
     // origin forbidden
     let script: PsPtyScript = default_script();
     let headers: Vec<PsPair> = Vec::new();
-    headers.push(pair(str_from_string("origin"), str_from_string("http://evil.example")));
-    headers.push(pair(str_from_string("host"), str_from_string("other.example")));
-    headers.push(ws_key_pair());
+    h_push_pair(&headers, pair(str_from_string("origin"), str_from_string("http://evil.example")));
+    h_push_pair(&headers, pair(str_from_string("host"), str_from_string("other.example")));
+    h_push_pair(&headers, ws_key_pair());
     let req: PsRequest = mk_req(headers, Vec::new());
     let o: PsConnectOutcome = ps_connect_pty(script, false, str_empty(), str_from_string("/work"), req, str_from_string("pty1"), 1000.0);
     render_response(str_from_string("origin_forbidden"), o.response);
@@ -451,11 +459,11 @@ fn main_pty() {
     let script2: PsPtyScript = default_script();
     script2.exists = false;
     let headers2: Vec<PsPair> = Vec::new();
-    headers2.push(pair(str_from_string("origin"), str_from_string("https://app.example")));
-    headers2.push(pair(str_from_string("host"), str_from_string("other.example")));
-    headers2.push(ws_key_pair());
+    h_push_pair(&headers2, pair(str_from_string("origin"), str_from_string("https://app.example")));
+    h_push_pair(&headers2, pair(str_from_string("host"), str_from_string("other.example")));
+    h_push_pair(&headers2, ws_key_pair());
     let req2: PsRequest = mk_req(headers2, Vec::new());
-    req2.cors_extra.push(str_from_string("https://app.example"));
+    h_push_str(&req2.cors_extra, str_from_string("https://app.example"));
     let o2: PsConnectOutcome = ps_connect_pty(script2, false, str_empty(), str_from_string("/work"), req2, str_from_string("pty1"), 1000.0);
     str_print(str_from_string("origin_cors_extra status="));
     str_print(ps_int_to_string(o2.response.status));
@@ -469,9 +477,9 @@ fn main_pty_1() {
     // ticket bad
     let script3: PsPtyScript = default_script();
     let headers3: Vec<PsPair> = Vec::new();
-    headers3.push(ws_key_pair());
+    h_push_pair(&headers3, ws_key_pair());
     let query3: Vec<PsPair> = Vec::new();
-    query3.push(pair(str_from_string("ticket"), str_from_string("bad")));
+    h_push_pair(&query3, pair(str_from_string("ticket"), str_from_string("bad")));
     let req3: PsRequest = mk_req(headers3, query3);
     let o3: PsConnectOutcome = ps_connect_pty(script3, false, str_empty(), str_from_string("/work"), req3, str_from_string("pty1"), 1000.0);
     str_print(str_from_string("ticket_bad status="));
@@ -482,17 +490,17 @@ fn main_pty_1() {
     // empty ticket -> unauthorized with challenge
     let script4: PsPtyScript = default_script();
     let headers4: Vec<PsPair> = Vec::new();
-    headers4.push(ws_key_pair());
+    h_push_pair(&headers4, ws_key_pair());
     let query4: Vec<PsPair> = Vec::new();
-    query4.push(pair(str_from_string("ticket"), str_empty()));
+    h_push_pair(&query4, pair(str_from_string("ticket"), str_empty()));
     let req4: PsRequest = mk_req(headers4, query4);
     let o4: PsConnectOutcome = ps_connect_pty(script4, true, str_from_string("secret"), str_from_string("/work"), req4, str_from_string("pty1"), 1000.0);
     render_response(str_from_string("empty_ticket_unauth"), o4.response);
     // unauthorized without challenge
     let script5: PsPtyScript = default_script();
     let headers5: Vec<PsPair> = Vec::new();
-    headers5.push(ws_key_pair());
-    headers5.push(pair(str_from_string("sec-fetch-mode"), str_from_string("cors")));
+    h_push_pair(&headers5, ws_key_pair());
+    h_push_pair(&headers5, pair(str_from_string("sec-fetch-mode"), str_from_string("cors")));
     let req5: PsRequest = mk_req(headers5, Vec::new());
     let o5: PsConnectOutcome = ps_connect_pty(script5, true, str_from_string("secret"), str_from_string("/work"), req5, str_from_string("pty1"), 1000.0);
     render_response(str_from_string("unauth_no_challenge"), o5.response);
@@ -500,9 +508,9 @@ fn main_pty_1() {
     let script6: PsPtyScript = default_script();
     script6.ticket_ok = true;
     let headers6: Vec<PsPair> = Vec::new();
-    headers6.push(ws_key_pair());
+    h_push_pair(&headers6, ws_key_pair());
     let query6: Vec<PsPair> = Vec::new();
-    query6.push(pair(str_from_string("ticket"), str_from_string("good")));
+    h_push_pair(&query6, pair(str_from_string("ticket"), str_from_string("good")));
     let req6: PsRequest = mk_req(headers6, query6);
     let o6: PsConnectOutcome = ps_connect_pty(script6, true, str_from_string("secret"), str_from_string("/work"), req6, str_from_string("pty1"), 1000.0);
     o6.conn = ps_flush(o6.conn);
@@ -511,7 +519,7 @@ fn main_pty_1() {
     let script7: PsPtyScript = default_script();
     script7.exists = false;
     let headers7: Vec<PsPair> = Vec::new();
-    headers7.push(ws_key_pair());
+    h_push_pair(&headers7, ws_key_pair());
     let req7: PsRequest = mk_req(headers7, Vec::new());
     let o7: PsConnectOutcome = ps_connect_pty(script7, false, str_empty(), str_from_string("/work"), req7, str_from_string("pty1"), 1000.0);
     str_print(str_from_string("not_exists status="));
@@ -543,7 +551,7 @@ fn main_pty_2b() {
     script9.replay = str_from_string("hello replay");
     script9.cursor = 42;
     let headers9: Vec<PsPair> = Vec::new();
-    headers9.push(ws_key_pair());
+    h_push_pair(&headers9, ws_key_pair());
     let req9: PsRequest = mk_req(headers9, Vec::new());
     let o9: PsConnectOutcome = ps_connect_pty(script9, false, str_empty(), str_from_string("/work"), req9, str_from_string("pty1"), 1000.0);
     o9.conn = ps_flush(o9.conn);
@@ -587,7 +595,7 @@ fn main_pty_3() {
     script10.replay = repeat_byte(114, 70000);
     script10.cursor = 7;
     let headers10: Vec<PsPair> = Vec::new();
-    headers10.push(ws_key_pair());
+    h_push_pair(&headers10, ws_key_pair());
     let req10: PsRequest = mk_req(headers10, Vec::new());
     let o10: PsConnectOutcome = ps_connect_pty(script10, false, str_empty(), str_from_string("/work"), req10, str_from_string("pty1"), 1000.0);
     o10.conn = ps_flush(o10.conn);
@@ -605,7 +613,7 @@ fn main_pty_3() {
     script11.activate_events.push(PsEvent::PsData(str_from_string("live2")));
     script11.activate_events.push(PsEvent::PsEnd);
     let headers11: Vec<PsPair> = Vec::new();
-    headers11.push(ws_key_pair());
+    h_push_pair(&headers11, ws_key_pair());
     let req11: PsRequest = mk_req(headers11, Vec::new());
     let o11: PsConnectOutcome = ps_connect_pty(script11, false, str_empty(), str_from_string("/work"), req11, str_from_string("pty1"), 1000.0);
     o11.conn = ps_flush(o11.conn);
@@ -622,7 +630,7 @@ fn attach_err_case(name: Str, kind: i64) {
     let script: PsPtyScript = default_script();
     script.attach_kind = kind;
     let headers: Vec<PsPair> = Vec::new();
-    headers.push(ws_key_pair());
+    h_push_pair(&headers, ws_key_pair());
     let req: PsRequest = mk_req(headers, Vec::new());
     let o: PsConnectOutcome = ps_connect_pty(script, false, str_empty(), str_from_string("/work"), req, str_from_string("pty1"), 1000.0);
     o.conn = ps_flush(o.conn);
@@ -653,30 +661,30 @@ fn json_num(n: i64) -> JsonT {
 
 fn info_basic() -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: str_from_string("id"), value: JsonT::JString(str_from_string("pty1")) });
-    fields.push(JsonTField { key: str_from_string("size"), value: size_obj(120, 40) });
+    h_push_jsontfield(&fields, JsonTField { key: str_from_string("id"), value: JsonT::JString(str_from_string("pty1")) });
+    h_push_jsontfield(&fields, JsonTField { key: str_from_string("size"), value: size_obj(120, 40) });
     return JsonT::JObject(fields);
 }
 
 fn size_obj(cols: i64, rows: i64) -> JsonT {
     let size_fields: Vec<JsonTField> = Vec::new();
-    size_fields.push(JsonTField { key: str_from_string("cols"), value: json_num(cols) });
-    size_fields.push(JsonTField { key: str_from_string("rows"), value: json_num(rows) });
+    h_push_jsontfield(&size_fields, JsonTField { key: str_from_string("cols"), value: json_num(cols) });
+    h_push_jsontfield(&size_fields, JsonTField { key: str_from_string("rows"), value: json_num(rows) });
     return JsonT::JObject(size_fields);
 }
 
 fn info_size(cols_raw: Str, rows_raw: Str) -> JsonT {
     let size_fields: Vec<JsonTField> = Vec::new();
-    size_fields.push(JsonTField { key: str_from_string("cols"), value: JsonT::JNumber(cols_raw) });
-    size_fields.push(JsonTField { key: str_from_string("rows"), value: JsonT::JNumber(rows_raw) });
+    h_push_jsontfield(&size_fields, JsonTField { key: str_from_string("cols"), value: JsonT::JNumber(cols_raw) });
+    h_push_jsontfield(&size_fields, JsonTField { key: str_from_string("rows"), value: JsonT::JNumber(rows_raw) });
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: str_from_string("size"), value: JsonT::JObject(size_fields) });
+    h_push_jsontfield(&fields, JsonTField { key: str_from_string("size"), value: JsonT::JObject(size_fields) });
     return JsonT::JObject(fields);
 }
 
 fn persistent_case(name: Str, script: PsPersistentScript, query: Vec<PsPair>) {
     let headers: Vec<PsPair> = Vec::new();
-    headers.push(ws_key_pair());
+    h_push_pair(&headers, ws_key_pair());
     let req: PsRequest = mk_req(headers, query);
     let o: PsConnectOutcome = ps_connect_persistent(script, false, str_empty(), req, str_from_string("pty1"), 1000.0);
     if o.is_error {
@@ -703,16 +711,16 @@ fn main_persistent() {
     let s2: PsPersistentScript = default_persistent();
     s2.role_observer = true;
     let q2: Vec<PsPair> = Vec::new();
-    q2.push(pair(str_from_string("role"), str_from_string("observer")));
-    q2.push(pair(str_from_string("attachment_id"), str_from_string("att-9")));
-    q2.push(pair(str_from_string("takeover"), str_from_string("true")));
-    q2.push(pair(str_from_string("cursor"), str_from_string("5")));
+    h_push_pair(&q2, pair(str_from_string("role"), str_from_string("observer")));
+    h_push_pair(&q2, pair(str_from_string("attachment_id"), str_from_string("att-9")));
+    h_push_pair(&q2, pair(str_from_string("takeover"), str_from_string("true")));
+    h_push_pair(&q2, pair(str_from_string("cursor"), str_from_string("5")));
     persistent_case(str_from_string("pers_observer_aid"), s2, q2);
     let q3: Vec<PsPair> = Vec::new();
-    q3.push(pair(str_from_string("cursor"), str_from_string("-1")));
+    h_push_pair(&q3, pair(str_from_string("cursor"), str_from_string("-1")));
     persistent_case(str_from_string("pers_cursor_neg"), default_persistent(), q3);
     let q4: Vec<PsPair> = Vec::new();
-    q4.push(pair(str_from_string("cursor"), str_from_string("abc")));
+    h_push_pair(&q4, pair(str_from_string("cursor"), str_from_string("abc")));
     persistent_case(str_from_string("pers_cursor_abc"), default_persistent(), q4);
     main_persistent_0b();
 }
@@ -742,9 +750,9 @@ fn main_persistent_1() {
     let s7: PsPersistentScript = default_persistent();
     s7.info = info_size(str_from_string("120"), str_from_string("40"));
     let headers7: Vec<PsPair> = Vec::new();
-    headers7.push(ws_key_pair());
+    h_push_pair(&headers7, ws_key_pair());
     let q7: Vec<PsPair> = Vec::new();
-    q7.push(pair(str_from_string("input_protocol"), str_from_string("1")));
+    h_push_pair(&q7, pair(str_from_string("input_protocol"), str_from_string("1")));
     let req7: PsRequest = mk_req(headers7, q7);
     let o7: PsConnectOutcome = ps_connect_persistent(s7, false, str_empty(), req7, str_from_string("pty1"), 1000.0);
     o7.conn = deliver(o7.conn, client_frame(true, 2, unhex(str_from_string("010064001e616263"))));
@@ -786,7 +794,7 @@ fn main_persistent_1b() {
     let s8: PsPersistentScript = default_persistent();
     s8.info = info_size(str_from_string("12.5"), str_from_string("1e2"));
     let headers8: Vec<PsPair> = Vec::new();
-    headers8.push(ws_key_pair());
+    h_push_pair(&headers8, ws_key_pair());
     let req8: PsRequest = mk_req(headers8, Vec::new());
     let o8: PsConnectOutcome = ps_connect_persistent(s8, false, str_empty(), req8, str_from_string("pty1"), 1000.0);
     o8.conn = push_read(o8.conn, 0, client_frame(true, 1, str_from_string("raw input")));
@@ -825,7 +833,7 @@ fn main_persistent_2() {
     let s9: PsPersistentScript = default_persistent();
     s9.info = JsonT::JObject(Vec::new());
     let headers9: Vec<PsPair> = Vec::new();
-    headers9.push(ws_key_pair());
+    h_push_pair(&headers9, ws_key_pair());
     let req9: PsRequest = mk_req(headers9, Vec::new());
     let o9: PsConnectOutcome = ps_connect_persistent(s9, false, str_empty(), req9, str_from_string("pty1"), 1000.0);
     o9.conn = push_read(o9.conn, 0, client_frame(true, 1, str_from_string("x")));

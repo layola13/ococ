@@ -6787,3 +6787,23 @@ modernized and ORACLE_ONLY/SKIP_NATIVE modes
 added. Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP, not
 PASS.
+
+## P2-pty_socket-1. pty_socket volume convergence (P2 face52)
+
+Next unconverged crate in the face18 re-ranking
+(298156 dump-sa lines; baseline 39b929c).
+Converged by the face4-14 push method: shared
+ps_push_*/h_push_* helpers at 93 push sites (33
+src + 72 harness; 12 ambiguous .activate_events
+sites left direct), plus the existing Vec-by-value
+ps_push_str_field/ps_push_num_field converted to
+&Vec in place. Volume A/B (whole unit dump-sa,
+paired baseline 39b929c): before 298156 lines /
+10883932 B, after 268589 lines / 9777432 B (-9.9%
+lines, -10.2% bytes). Fn-size over-5000 0 -> 0,
+peak conn_ping 4776 unchanged. Oracle 82 lines
+sha f7bfb39f, runner double-run byte-identical.
+JS leg via the crate runner: 82 lines, 0 diff,
+byte-identical to the before run. Native leg not
+run locally (no bear SA build); pending xiaomao's
+serial rerun. WIP, not PASS.
