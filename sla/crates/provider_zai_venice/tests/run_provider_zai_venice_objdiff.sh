@@ -8,6 +8,15 @@
 # provider_anthropic_stub.ml: injected body, verbatim sse_events
 # framing branch). The SLA harness injects the same base bodies,
 # payload lists and parser scripts (GAPS.md AD1-AD5).
+# P2 face25 volume convergence: shared pz_push_*/
+# h_push_* helpers at 236 push sites; dump-sa 535239
+# -> 432709 lines (19615487 -> 15771871 B,
+# -19.2%/-19.6%), fn-size over5000 0 -> 0 peak
+# pz_first_choice 4693. Oracle 333 lines sha 2fe0e892
+# double-run identical; JS node --jitless 333/333
+# 0 diff byte-identical to before. ORACLE_ONLY/
+# SKIP_NATIVE modes added; native leg pending bear
+# SA rerun (WIP, not PASS).
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/provider_zai_venice"
@@ -45,9 +54,11 @@ timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/provider_zai_venice_ocaml.tx
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/provider_zai_venice_oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/provider_zai_venice_ocaml.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/provider_zai_venice_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/provider_zai_venice_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/provider_zai_venice_dump.err"; exit 1; }
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()

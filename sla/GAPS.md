@@ -6215,3 +6215,23 @@ ORACLE_ONLY/SKIP_NATIVE modes added (stale
 toolchain-ocaml-4.14.1 / sla-frontend paths).
 Native leg not run locally (no bear SA build);
 pending xiaomao's serial rerun. WIP, not PASS.
+
+## P2-provider_zai_venice-1. provider_zai_venice volume convergence (P2 face25)
+
+Largest unconverged crate below the converged set
+in the face18 re-ranking (535239 dump-sa lines;
+baseline 3f0643c). Converged by the face4-14 push
+method: shared pz_push_*/h_push_* helpers at 236
+push sites (178 src + 58 harness, no unresolved
+sites). Volume A/B (whole unit dump-sa, paired
+baseline 3f0643c): before 535239 lines / 19615487
+B, after 432709 lines / 15771871 B (-19.2% lines,
+-19.6% bytes). Fn-size over-5000 0 -> 0, peak
+pz_first_choice 4693 (was h_ev_tool_call 4914).
+Oracle 333 lines sha 2fe0e892, double-run
+identical. JS node --jitless at --fn-size-error
+5000: 333/333, 0 diff vs oracle, byte-identical
+to the before run. Runner ORACLE_ONLY/SKIP_NATIVE
+modes added. Native leg not run locally (no bear
+SA build); pending xiaomao's serial rerun. WIP,
+not PASS.

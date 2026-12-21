@@ -25,6 +25,17 @@
 @import "../../message/src/message.sla"
 @import "../../json/src/json.sla"
 
+// P2 face25: shared push helpers (volume convergence).
+fn pz_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn pz_push_json(v: &Vec<Json>, x: Json) { v.push(x); }
+fn pz_push_jsonfield(v: &Vec<JsonField>, x: JsonField) { v.push(x); }
+fn pz_push_u32(v: &Vec<u32>, x: u32) { v.push(x); }
+fn pz_push_header(v: &Vec<PzHeader>, x: PzHeader) { v.push(x); }
+fn pz_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn pz_push_toolstate(v: &Vec<PzToolState>, x: PzToolState) { v.push(x); }
+fn pz_push_sigentry(v: &Vec<PzSigEntry>, x: PzSigEntry) { v.push(x); }
+
+
 fn pz_s(s: string) -> Str { return str_from_string(s); }
 
 fn pz_i64_str(x: i64) -> Str {
@@ -33,13 +44,13 @@ fn pz_i64_str(x: i64) -> Str {
     let v: u64 = if neg { (0 - (x + 1)) as u64 + 1 } else { x as u64 };
     let out: Vec<u8> = Vec::new();
     while v > 0 {
-        out.push((48 + (v % 10)) as u8);
+        pz_push_u8(&out, (48 + (v % 10)) as u8);
         v = v / 10;
     }
-    if neg { out.push(45); };
+    if neg { pz_push_u8(&out, 45); };
     let rev: Vec<u8> = Vec::new();
     let i: i64 = len(out) - 1;
-    while i >= 0 { rev.push(out[i]); i = i - 1; }
+    while i >= 0 { pz_push_u8(&rev, out[i]); i = i - 1; }
     return str_from_vec(rev);
 }
 
@@ -48,7 +59,7 @@ fn pz_lowercase(s: Str) -> Str {
     let i: u64 = 0;
     while i < s.len {
         let c: i64 = str_byte(s, i);
-        if c >= 65 && c <= 90 { out.push((c + 32) as u8); } else { out.push(c as u8); };
+        if c >= 65 && c <= 90 { pz_push_u8(&out, (c + 32) as u8); } else { pz_push_u8(&out, c as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -57,7 +68,7 @@ fn pz_lowercase(s: Str) -> Str {
 fn pz_clone_items(items: &Vec<Json>) -> Vec<Json> {
     let out: Vec<Json> = Vec::new();
     let i: i64 = 0;
-    while i < len(items) { out.push(pz_clone(&items[i])); i = i + 1; }
+    while i < len(items) { pz_push_json(&out, pz_clone(&items[i])); i = i + 1; }
     return out;
 }
 
@@ -65,7 +76,7 @@ fn pz_clone_fields(fields: &Vec<JsonField>) -> Vec<JsonField> {
     let out: Vec<JsonField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        out.push(JsonField { key: fields[i].key, value: pz_clone(&fields[i].value) });
+        pz_push_jsonfield(&out, JsonField { key: fields[i].key, value: pz_clone(&fields[i].value) });
         i = i + 1;
     }
     return out;
@@ -95,7 +106,7 @@ fn pz_field1(key: Str, value: Json) -> JsonField {
 // Provider_openai.opt_field: append at the end.
 fn pz_opt_field(name: Str, value: Option<Json>, fields: Vec<JsonField>) -> Vec<JsonField> {
     return match value {
-        Some(v) => { fields.push(pz_field1(name, v)); fields },
+        Some(v) => { pz_push_jsonfield(&fields, pz_field1(name, v)); fields },
         None => { fields }
     };
 }
@@ -153,11 +164,11 @@ fn pz_set_field(name: Str, value: Json, body: Json) -> Json {
     return match body {
         Json::Obj(fields) => {
             let out: Vec<JsonField> = Vec::new();
-            out.push(pz_field1(name, value));
+            pz_push_jsonfield(&out, pz_field1(name, value));
             let i: i64 = 0;
             while i < len(fields) {
                 if !str_equal(fields[i].key, name) {
-                    out.push(JsonField { key: fields[i].key, value: pz_clone(&fields[i].value) });
+                    pz_push_jsonfield(&out, JsonField { key: fields[i].key, value: pz_clone(&fields[i].value) });
                 };
                 i = i + 1;
             }
@@ -174,7 +185,7 @@ fn pz_remove_field(name: Str, body: Json) -> Json {
             let i: i64 = 0;
             while i < len(fields) {
                 if !str_equal(fields[i].key, name) {
-                    out.push(JsonField { key: fields[i].key, value: pz_clone(&fields[i].value) });
+                    pz_push_jsonfield(&out, JsonField { key: fields[i].key, value: pz_clone(&fields[i].value) });
                 };
                 i = i + 1;
             }
@@ -229,40 +240,40 @@ fn pz_hex_digit(n: u64) -> u8 {
 fn pz_jw_lit(out: &Vec<u8>, lit: string) {
     let s: Str = pz_s(lit);
     let i: u64 = 0;
-    while i < s.len { out.push(str_byte(s, i) as u8); i = i + 1; };
+    while i < s.len { pz_push_u8(&out, str_byte(s, i) as u8); i = i + 1; };
 }
 
 fn pz_jw_str(out: &Vec<u8>, s: Str) {
     let i: u64 = 0;
-    while i < s.len { out.push(str_byte(s, i) as u8); i = i + 1; };
+    while i < s.len { pz_push_u8(&out, str_byte(s, i) as u8); i = i + 1; };
 }
 
 // lib/json.ml escape_into.
 fn pz_jw_escape_byte(out: &Vec<u8>, c: i64) {
-    if c == 34 { out.push(92); out.push(34); return; };
-    if c == 92 { out.push(92); out.push(92); return; };
-    if c == 10 { out.push(92); out.push(110); return; };
-    if c == 13 { out.push(92); out.push(114); return; };
-    if c == 9 { out.push(92); out.push(116); return; };
-    if c == 8 { out.push(92); out.push(98); return; };
-    if c == 12 { out.push(92); out.push(102); return; };
+    if c == 34 { pz_push_u8(&out, 92); pz_push_u8(&out, 34); return; };
+    if c == 92 { pz_push_u8(&out, 92); pz_push_u8(&out, 92); return; };
+    if c == 10 { pz_push_u8(&out, 92); pz_push_u8(&out, 110); return; };
+    if c == 13 { pz_push_u8(&out, 92); pz_push_u8(&out, 114); return; };
+    if c == 9 { pz_push_u8(&out, 92); pz_push_u8(&out, 116); return; };
+    if c == 8 { pz_push_u8(&out, 92); pz_push_u8(&out, 98); return; };
+    if c == 12 { pz_push_u8(&out, 92); pz_push_u8(&out, 102); return; };
     if c < 32 {
-        out.push(92);
-        out.push(117);
-        out.push(48);
-        out.push(48);
-        out.push(pz_hex_digit((c >> 4) as u64));
-        out.push(pz_hex_digit((c & 15) as u64));
+        pz_push_u8(&out, 92);
+        pz_push_u8(&out, 117);
+        pz_push_u8(&out, 48);
+        pz_push_u8(&out, 48);
+        pz_push_u8(&out, pz_hex_digit((c >> 4) as u64));
+        pz_push_u8(&out, pz_hex_digit((c & 15) as u64));
         return;
     };
-    out.push(c as u8);
+    pz_push_u8(&out, c as u8);
 }
 
 fn pz_jw_escape(out: &Vec<u8>, s: Str) {
-    out.push(34);
+    pz_push_u8(&out, 34);
     let i: u64 = 0;
     while i < s.len { pz_jw_escape_byte(out, str_byte(s, i)); i = i + 1; };
-    out.push(34);
+    pz_push_u8(&out, 34);
 }
 
 // Printf "%.1f" for integer-valued floats (the only floats
@@ -299,7 +310,7 @@ fn pz_format_1f(bits: u64) -> Str {
     };
     let groups: Vec<u32> = Vec::new();
     while !pzbn_is_zero(&shifted) {
-        groups.push(pzbn_divmod_small(&shifted, 1000000000));
+        pz_push_u32(&groups, pzbn_divmod_small(&shifted, 1000000000));
     }
     let out: Str = str_empty();
     if neg { out = pz_s("-"); };
@@ -325,27 +336,27 @@ fn pz_float_to_string(bits: u64) -> Str {
 }
 
 fn pz_jw_array(items: &Vec<Json>, out: &Vec<u8>) {
-    out.push(91);
+    pz_push_u8(&out, 91);
     let i: i64 = 0;
     while i < len(items) {
-        if i > 0 { out.push(44); };
+        if i > 0 { pz_push_u8(&out, 44); };
         pz_jw(&items[i], out);
         i = i + 1;
     }
-    out.push(93);
+    pz_push_u8(&out, 93);
 }
 
 fn pz_jw_object(fields: &Vec<JsonField>, out: &Vec<u8>) {
-    out.push(123);
+    pz_push_u8(&out, 123);
     let i: i64 = 0;
     while i < len(fields) {
-        if i > 0 { out.push(44); };
+        if i > 0 { pz_push_u8(&out, 44); };
         pz_jw_escape(out, fields[i].key);
-        out.push(58);
+        pz_push_u8(&out, 58);
         pz_jw(&fields[i].value, out);
         i = i + 1;
     }
-    out.push(125);
+    pz_push_u8(&out, 125);
 }
 
 fn pz_jw(v: &Json, out: &Vec<u8>) {
@@ -369,7 +380,7 @@ fn pz_json_to_string(v: &Json) -> Str {
 }
 fn pzbn_zero() -> Vec<u32> {
     let b: Vec<u32> = Vec::new();
-    b.push(0);
+    pz_push_u32(&b, 0);
     return b;
 }
 
@@ -406,7 +417,7 @@ fn pzbn_mul_small(b: &Vec<u32>, m: u32) {
         i = i + 1;
     }
     while carry > 0 {
-        b.push((carry & 4294967295) as u32);
+        pz_push_u32(&b, (carry & 4294967295) as u32);
         carry = carry >> 32;
     }
 }
@@ -415,7 +426,7 @@ fn pzbn_add_small(b: &Vec<u32>, a: u32) {
     let carry: u64 = a as u64;
     let i: i64 = 0;
     while carry > 0 {
-        if i >= len(b) { b.push(0); };
+        if i >= len(b) { pz_push_u32(&b, 0); };
         let cur: u64 = (b[i] as u64) + carry;
         b[i] = (cur & 4294967295) as u32;
         carry = cur >> 32;
@@ -427,7 +438,7 @@ fn pzbn_copy(b: &Vec<u32>) -> Vec<u32> {
     let out: Vec<u32> = Vec::new();
     let i: i64 = 0;
     while i < len(b) {
-        out.push(b[i]);
+        pz_push_u32(&out, b[i]);
         i = i + 1;
     }
     return out;
@@ -440,18 +451,18 @@ fn pzbn_shl(b: &Vec<u32>, k: i64) -> Vec<u32> {
     let out: Vec<u32> = Vec::new();
     let i: i64 = 0;
     while i < limb_shift {
-        out.push(0);
+        pz_push_u32(&out, 0);
         i = i + 1;
     }
     let carry: u64 = 0;
     let j: i64 = 0;
     while j < len(b) {
         let cur: u64 = ((b[j] as u64) << bit_shift) | carry;
-        out.push((cur & 4294967295) as u32);
+        pz_push_u32(&out, (cur & 4294967295) as u32);
         carry = cur >> 32;
         j = j + 1;
     }
-    if carry > 0 { out.push(carry as u32); };
+    if carry > 0 { pz_push_u32(&out, carry as u32); };
     return out;
 }
 
@@ -591,8 +602,8 @@ fn pz_f64_parts(f: f64) -> PzParts {
 
 fn pzbn_from_u64(v: u64) -> Vec<u32> {
     let b: Vec<u32> = Vec::new();
-    b.push((v & 4294967295) as u32);
-    b.push((v >> 32) as u32);
+    pz_push_u32(&b, (v & 4294967295) as u32);
+    pz_push_u32(&b, (v >> 32) as u32);
     return b;
 }
 
@@ -602,7 +613,7 @@ fn pz_round_scaled_int(m: u64, e: i64, k: i64) -> i64 {
     if m == 0 { return 0; };
     let num: Vec<u32> = pzbn_from_u64(m);
     let den: Vec<u32> = Vec::new();
-    den.push(1);
+    pz_push_u32(&den, 1);
     let exp2: i64 = e + k;
     if k >= 0 {
         let p5: Vec<u32> = pzbn_pow5(k);
@@ -635,7 +646,7 @@ fn pz_round_scaled_int(m: u64, e: i64, k: i64) -> i64 {
 }
 fn pzbn_pow5(e: i64) -> Vec<u32> {
     let b: Vec<u32> = Vec::new();
-    b.push(1);
+    pz_push_u32(&b, 1);
     let i: i64 = 0;
     while i < e {
         pzbn_mul_small(&b, 5);
@@ -649,7 +660,7 @@ fn pzbn_mul_bn(a: &Vec<u32>, b: &Vec<u32>) {
     let total: i64 = len(a) + len(b);
     let z: i64 = 0;
     while z < total {
-        out.push(0);
+        pz_push_u32(&out, 0);
         z = z + 1;
     }
     let i: i64 = 0;
@@ -673,7 +684,7 @@ fn pzbn_mul_bn(a: &Vec<u32>, b: &Vec<u32>) {
     }
     let n: i64 = 0;
     while n < len(out) {
-        if n < len(a) { a[n] = out[n]; } else { a.push(out[n]); };
+        if n < len(a) { a[n] = out[n]; } else { pz_push_u32(&a, out[n]); };
         n = n + 1;
     }
 }
@@ -691,7 +702,7 @@ fn pz_digits6(m: i64) -> Str {
     let div: i64 = 100000;
     let v: i64 = m;
     while div >= 1 {
-        out.push((48 + v / div) as u8);
+        pz_push_u8(&out, (48 + v / div) as u8);
         v = v % div;
         div = div / 10;
     }
@@ -891,19 +902,19 @@ fn pz_expect(p: PzParser, c: i64) -> PzParser {
 
 fn pz_utf8_push(out: &Vec<u8>, code: i64) {
     if code < 128 {
-        out.push(code as u8);
+        pz_push_u8(&out, code as u8);
     } else if code < 2048 {
-        out.push((192 | (code >> 6)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        pz_push_u8(&out, (192 | (code >> 6)) as u8);
+        pz_push_u8(&out, (128 | (code & 63)) as u8);
     } else if code < 65536 {
-        out.push((224 | (code >> 12)) as u8);
-        out.push((128 | ((code >> 6) & 63)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        pz_push_u8(&out, (224 | (code >> 12)) as u8);
+        pz_push_u8(&out, (128 | ((code >> 6) & 63)) as u8);
+        pz_push_u8(&out, (128 | (code & 63)) as u8);
     } else {
-        out.push((240 | (code >> 18)) as u8);
-        out.push((128 | ((code >> 12) & 63)) as u8);
-        out.push((128 | ((code >> 6) & 63)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        pz_push_u8(&out, (240 | (code >> 18)) as u8);
+        pz_push_u8(&out, (128 | ((code >> 12) & 63)) as u8);
+        pz_push_u8(&out, (128 | ((code >> 6) & 63)) as u8);
+        pz_push_u8(&out, (128 | (code & 63)) as u8);
     };
 }
 
@@ -928,14 +939,14 @@ fn pz_hex4_value(input: Str, at: u64) -> i64 {
 fn pz_parse_string_escape(p: PzParser, out: &Vec<u8>) -> PzParser {
     // p.pos is at the escape character (after the backslash).
     let c: i64 = pz_peek(p);
-    if c == 34 { out.push(34); p.pos = p.pos + 1; return p; };
-    if c == 92 { out.push(92); p.pos = p.pos + 1; return p; };
-    if c == 47 { out.push(47); p.pos = p.pos + 1; return p; };
-    if c == 98 { out.push(8); p.pos = p.pos + 1; return p; };
-    if c == 102 { out.push(12); p.pos = p.pos + 1; return p; };
-    if c == 110 { out.push(10); p.pos = p.pos + 1; return p; };
-    if c == 114 { out.push(13); p.pos = p.pos + 1; return p; };
-    if c == 116 { out.push(9); p.pos = p.pos + 1; return p; };
+    if c == 34 { pz_push_u8(&out, 34); p.pos = p.pos + 1; return p; };
+    if c == 92 { pz_push_u8(&out, 92); p.pos = p.pos + 1; return p; };
+    if c == 47 { pz_push_u8(&out, 47); p.pos = p.pos + 1; return p; };
+    if c == 98 { pz_push_u8(&out, 8); p.pos = p.pos + 1; return p; };
+    if c == 102 { pz_push_u8(&out, 12); p.pos = p.pos + 1; return p; };
+    if c == 110 { pz_push_u8(&out, 10); p.pos = p.pos + 1; return p; };
+    if c == 114 { pz_push_u8(&out, 13); p.pos = p.pos + 1; return p; };
+    if c == 116 { pz_push_u8(&out, 9); p.pos = p.pos + 1; return p; };
     if c == 117 {
         // \uXXXX: needs pos + 4 < len in the original.
         if p.pos + 4 < p.input.len {
@@ -990,7 +1001,7 @@ fn pz_parse_string(p0: PzParser) -> PzParseStr {
                 return PzParseStr { p: p, value: str_empty() };
             };
         } else {
-            out.push(c as u8);
+            pz_push_u8(&out, c as u8);
             p.pos = p.pos + 1;
         };
     }
@@ -1102,7 +1113,7 @@ fn pz_parse_object_rest(
     if !fr.ok {
         return PzParseValue { p: fr.p, value: Json::Null };
     };
-    fields.push(fr.field);
+    pz_push_jsonfield(&fields, fr.field);
     let sep: PzParser = pz_skip_ws(fr.p);
     let sc: i64 = pz_peek(sep);
     if sc == 44 {
@@ -1131,7 +1142,7 @@ fn pz_parse_array_rest(
     items: Vec<Json>, cur: PzParser, depth: i64) -> PzParseValue {
     let vr: PzParseValue = pz_parse_value(cur, depth + 1);
     if vr.p.failed { return vr; };
-    items.push(vr.value);
+    pz_push_json(&items, vr.value);
     let sep: PzParser = pz_skip_ws(vr.p);
     let sc: i64 = pz_peek(sep);
     if sc == 44 {
@@ -1222,7 +1233,7 @@ fn pz_classify(message: Str, raw_body: Str) -> PzError {
 
 fn pz_bearer_headers(api_key: Str) -> Vec<PzHeader> {
     let out: Vec<PzHeader> = Vec::new();
-    out.push(PzHeader {
+    pz_push_header(&out, PzHeader {
         name: pz_s("authorization"),
         value: str_cat(pz_s("Bearer "), api_key),
     });
@@ -1322,13 +1333,13 @@ fn pz_empty_zai_chat_options() -> PzZaiChatOptions {
 
 fn pz_zai_native_keys() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(pz_s("reasoningEffort"));
-    out.push(pz_s("thinking"));
-    out.push(pz_s("toolStream"));
-    out.push(pz_s("doSample"));
-    out.push(pz_s("responseFormat"));
-    out.push(pz_s("requestID"));
-    out.push(pz_s("userID"));
+    pz_push_str(&out, pz_s("reasoningEffort"));
+    pz_push_str(&out, pz_s("thinking"));
+    pz_push_str(&out, pz_s("toolStream"));
+    pz_push_str(&out, pz_s("doSample"));
+    pz_push_str(&out, pz_s("responseFormat"));
+    pz_push_str(&out, pz_s("requestID"));
+    pz_push_str(&out, pz_s("userID"));
     return out;
 }
 
@@ -1536,12 +1547,12 @@ fn pz_zai_chat_message(chat: Json) -> Json { return chat; }
 
 fn pz_push_text_field(
     fields: &Vec<JsonField>, name: string, value: Str) {
-    fields.push(pz_field1(pz_s(name), Json::Text(value)));
+    pz_push_jsonfield(&fields, pz_field1(pz_s(name), Json::Text(value)));
 }
 
 fn pz_zai_tool_file_fields_a(
     fields: &Vec<JsonField>, file: &PzToolFile) {
-    fields.push(pz_field1(pz_s("__pz_tool_file"), Json::Bool(true)));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("__pz_tool_file"), Json::Bool(true)));
     pz_push_text_field(fields, "id", file.id);
     pz_push_text_field(fields, "name", file.name);
 }
@@ -1581,20 +1592,20 @@ fn pz_marker_str(m: &Json, name: string) -> Str {
 
 fn pz_tool_file_part(f: PzToolFile) -> Json {
     let file_fields: Vec<JsonField> = Vec::new();
-    file_fields.push(pz_field1(pz_s("filename"), Json::Text(f.filename)));
-    file_fields.push(pz_field1(pz_s("file_data"), Json::Text(f.uri)));
+    pz_push_jsonfield(&file_fields, pz_field1(pz_s("filename"), Json::Text(f.filename)));
+    pz_push_jsonfield(&file_fields, pz_field1(pz_s("file_data"), Json::Text(f.uri)));
     let part_fields: Vec<JsonField> = Vec::new();
-    part_fields.push(pz_field1(pz_s("type"), Json::Text(pz_s("file"))));
-    part_fields.push(pz_field1(pz_s("file"), Json::Obj(file_fields)));
+    pz_push_jsonfield(&part_fields, pz_field1(pz_s("type"), Json::Text(pz_s("file"))));
+    pz_push_jsonfield(&part_fields, pz_field1(pz_s("file"), Json::Obj(file_fields)));
     return Json::Obj(part_fields);
 }
 
 fn pz_lower_tool_file(f: PzToolFile) -> Json {
     let parts: Vec<Json> = Vec::new();
-    parts.push(pz_tool_file_part(f));
+    pz_push_json(&parts, pz_tool_file_part(f));
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(pz_field1(pz_s("role"), Json::Text(pz_s("user"))));
-    fields.push(pz_field1(pz_s("content"), Json::Arr(parts)));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("role"), Json::Text(pz_s("user"))));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("content"), Json::Arr(parts)));
     return Json::Obj(fields);
 }
 
@@ -1653,7 +1664,7 @@ fn pz_zai_chat_body(
     let lowered: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(messages) {
-        lowered.push(pz_lower_zai_message(messages[i]));
+        pz_push_json(&lowered, pz_lower_zai_message(messages[i]));
         i = i + 1;
     }
     let base: Json = pz_set_field(pz_s("messages"), Json::Arr(lowered), base0);
@@ -1692,8 +1703,8 @@ fn pz_empty_zai_messages_options() -> PzZaiMessagesOptions {
 
 fn pz_zai_messages_native_keys() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(pz_s("effort"));
-    out.push(pz_s("thinking"));
+    pz_push_str(&out, pz_s("effort"));
+    pz_push_str(&out, pz_s("thinking"));
     return out;
 }
 
@@ -1738,7 +1749,7 @@ fn pz_decode_zai_messages_options(native: Option<Json>) -> PzZaiMsgOptResult {
 
 fn pz_zai_messages_headers(api_key: Str) -> Vec<PzHeader> {
     let out: Vec<PzHeader> = pz_bearer_headers(api_key);
-    out.push(PzHeader {
+    pz_push_header(&out, PzHeader {
         name: pz_s("anthropic-version"), value: pz_s("2023-06-01"),
     });
     return out;
@@ -1746,7 +1757,7 @@ fn pz_zai_messages_headers(api_key: Str) -> Vec<PzHeader> {
 
 fn pz_type_obj(t: Str) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(pz_field1(pz_s("type"), Json::Text(t)));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("type"), Json::Text(t)));
     return Json::Obj(fields);
 }
 
@@ -1765,7 +1776,7 @@ fn pz_zai_messages_body(options: PzZaiMessagesOptions, base0: Json) -> Json {
     let output_config: Option<Json> = match options.effort {
         Some(e) => {
             let fields: Vec<JsonField> = Vec::new();
-            fields.push(pz_field1(pz_s("effort"), Json::Text(e)));
+            pz_push_jsonfield(&fields, pz_field1(pz_s("effort"), Json::Text(e)));
             Some(Json::Obj(fields))
         },
         None => { None }
@@ -1871,23 +1882,23 @@ fn pz_empty_venice_options() -> PzVeniceOptions {
 
 fn pz_venice_native_keys() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(pz_s("reasoningEffort"));
-    out.push(pz_s("reasoning"));
-    out.push(pz_s("veniceParameters"));
-    out.push(pz_s("promptCacheKey"));
-    out.push(pz_s("promptCacheRetention"));
-    out.push(pz_s("parallelToolCalls"));
-    out.push(pz_s("maxCompletionTokens"));
-    out.push(pz_s("maxTokens"));
-    out.push(pz_s("minP"));
-    out.push(pz_s("repetitionPenalty"));
-    out.push(pz_s("stopTokenIds"));
-    out.push(pz_s("logprobs"));
-    out.push(pz_s("topLogprobs"));
-    out.push(pz_s("maxTemp"));
-    out.push(pz_s("minTemp"));
-    out.push(pz_s("responseFormat"));
-    out.push(pz_s("user"));
+    pz_push_str(&out, pz_s("reasoningEffort"));
+    pz_push_str(&out, pz_s("reasoning"));
+    pz_push_str(&out, pz_s("veniceParameters"));
+    pz_push_str(&out, pz_s("promptCacheKey"));
+    pz_push_str(&out, pz_s("promptCacheRetention"));
+    pz_push_str(&out, pz_s("parallelToolCalls"));
+    pz_push_str(&out, pz_s("maxCompletionTokens"));
+    pz_push_str(&out, pz_s("maxTokens"));
+    pz_push_str(&out, pz_s("minP"));
+    pz_push_str(&out, pz_s("repetitionPenalty"));
+    pz_push_str(&out, pz_s("stopTokenIds"));
+    pz_push_str(&out, pz_s("logprobs"));
+    pz_push_str(&out, pz_s("topLogprobs"));
+    pz_push_str(&out, pz_s("maxTemp"));
+    pz_push_str(&out, pz_s("minTemp"));
+    pz_push_str(&out, pz_s("responseFormat"));
+    pz_push_str(&out, pz_s("user"));
     return out;
 }
 
@@ -1910,9 +1921,9 @@ fn pz_venice_chat_message(chat: Json) -> Json { return chat; }
 
 fn pz_encode_tool_call(tc: PzVeniceToolCall) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(pz_field1(pz_s("id"), Json::Text(tc.call.id)));
-    fields.push(pz_field1(pz_s("name"), Json::Text(tc.call.name)));
-    fields.push(pz_field1(pz_s("input"), tc.call.input));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("id"), Json::Text(tc.call.id)));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("name"), Json::Text(tc.call.name)));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("input"), tc.call.input));
     fields = pz_opt_field(
         pz_s("signature"), pz_opt_str_json(tc.signature), fields);
     return Json::Obj(fields);
@@ -1922,7 +1933,7 @@ fn pz_encode_tool_calls(calls_in: Vec<PzVeniceToolCall>) -> Json {
     let calls: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(calls_in) {
-        calls.push(pz_encode_tool_call(calls_in[i]));
+        pz_push_json(&calls, pz_encode_tool_call(calls_in[i]));
         i = i + 1;
     }
     return Json::Arr(calls);
@@ -1931,8 +1942,8 @@ fn pz_encode_tool_calls(calls_in: Vec<PzVeniceToolCall>) -> Json {
 fn pz_assistant_fields_a(
     fields: &Vec<JsonField>, text: Str,
     reasoning: Option<Str>, encrypted: Option<Str>) -> Vec<JsonField> {
-    fields.push(pz_field1(pz_s("__pz_assistant"), Json::Bool(true)));
-    fields.push(pz_field1(pz_s("text"), Json::Text(text)));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("__pz_assistant"), Json::Bool(true)));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("text"), Json::Text(text)));
     let out: Vec<JsonField> = pz_opt_field(
         pz_s("reasoning"), pz_opt_str_json(reasoning), fields);
     return pz_opt_field(
@@ -1947,7 +1958,7 @@ fn pz_assistant_fields_b(
         pz_s("reasoning_details"), details, fields);
     out = pz_opt_field(
         pz_s("message_signature"), pz_opt_str_json(signature), out);
-    out.push(pz_field1(
+    pz_push_jsonfield(&out, pz_field1(
         pz_s("tool_calls"), pz_encode_tool_calls(tool_calls)));
     return out;
 }
@@ -1965,17 +1976,17 @@ fn pz_venice_assistant_message(
 
 fn pz_venice_tool_fn_json(call: PzToolCall) -> Json {
     let fn_fields: Vec<JsonField> = Vec::new();
-    fn_fields.push(pz_field1(pz_s("name"), Json::Text(call.name)));
-    fn_fields.push(pz_field1(
+    pz_push_jsonfield(&fn_fields, pz_field1(pz_s("name"), Json::Text(call.name)));
+    pz_push_jsonfield(&fn_fields, pz_field1(
         pz_s("arguments"), Json::Text(pz_json_to_string(&call.input))));
     return Json::Obj(fn_fields);
 }
 
 fn pz_venice_tool_call_json(tc: PzVeniceToolCall) -> Json {
     let call_fields: Vec<JsonField> = Vec::new();
-    call_fields.push(pz_field1(pz_s("id"), Json::Text(tc.call.id)));
-    call_fields.push(pz_field1(pz_s("type"), Json::Text(pz_s("function"))));
-    call_fields.push(pz_field1(
+    pz_push_jsonfield(&call_fields, pz_field1(pz_s("id"), Json::Text(tc.call.id)));
+    pz_push_jsonfield(&call_fields, pz_field1(pz_s("type"), Json::Text(pz_s("function"))));
+    pz_push_jsonfield(&call_fields, pz_field1(
         pz_s("function"), pz_venice_tool_fn_json(tc.call)));
     call_fields = pz_opt_field(
         pz_s("thought_signature"), pz_opt_str_json(tc.signature),
@@ -1997,12 +2008,12 @@ fn pz_encoded_tool_calls(m: &Json) -> Vec<Json> {
 
 fn pz_venice_assistant_fields(m: &Json) -> Vec<JsonField> {
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(pz_field1(pz_s("role"), Json::Text(pz_s("assistant"))));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("role"), Json::Text(pz_s("assistant"))));
     let text: Str = pz_marker_str(m, "text");
     if text.len == 0 && len(pz_encoded_tool_calls(m)) > 0 {
-        fields.push(pz_field1(pz_s("content"), Json::Null));
+        pz_push_jsonfield(&fields, pz_field1(pz_s("content"), Json::Null));
     } else {
-        fields.push(pz_field1(pz_s("content"), Json::Text(text)));
+        pz_push_jsonfield(&fields, pz_field1(pz_s("content"), Json::Text(text)));
     };
     let reasoning_content: Option<Str> =
         match pz_string_field(pz_s("encrypted_reasoning"), m) {
@@ -2058,7 +2069,7 @@ fn pz_venice_tool_calls_json(enc_calls: Vec<Json>) -> Json {
     let calls: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(enc_calls) {
-        calls.push(pz_venice_tool_call_json(
+        pz_push_json(&calls, pz_venice_tool_call_json(
             pz_decode_tool_call(enc_calls[i])));
         i = i + 1;
     }
@@ -2070,7 +2081,7 @@ fn pz_lower_venice_assistant(m: &Json) -> Option<Json> {
     let fields: Vec<JsonField> = pz_venice_assistant_fields(m);
     let enc_calls: Vec<Json> = pz_encoded_tool_calls(m);
     if len(enc_calls) > 0 {
-        fields.push(pz_field1(
+        pz_push_jsonfield(&fields, pz_field1(
             pz_s("tool_calls"), pz_venice_tool_calls_json(enc_calls)));
     };
     return Some(Json::Obj(fields));
@@ -2193,7 +2204,7 @@ fn pz_venice_body_tail(
         Some(ids) => {
             let items: Vec<Json> = Vec::new();
             let j: i64 = 0;
-            while j < len(ids) { items.push(Json::Int(ids[j])); j = j + 1; }
+            while j < len(ids) { pz_push_json(&items, Json::Int(ids[j])); j = j + 1; }
             Some(Json::Arr(items))
         },
         None => { None }
@@ -2219,7 +2230,7 @@ fn pz_lower_venice_messages(messages: &Vec<Json>) -> Json {
     let i: i64 = 0;
     while i < len(messages) {
         match pz_lower_venice_message(&messages[i]) {
-            Some(j) => { lowered.push(j); },
+            Some(j) => { pz_push_json(&lowered, j); },
             None => {}
         };
         i = i + 1;
@@ -2276,8 +2287,8 @@ fn pz_ev_with_native(fields: Vec<JsonField>, native: Option<Json>) -> Json {
 
 fn pz_ev_reasoning_start(id: Str, native: Option<Json>) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(pz_field1(pz_s("kind"), Json::Text(pz_s("reasoning-start"))));
-    fields.push(pz_field1(pz_s("id"), Json::Text(id)));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("kind"), Json::Text(pz_s("reasoning-start"))));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("id"), Json::Text(id)));
     return pz_ev_with_native(fields, native);
 }
 
@@ -2285,9 +2296,9 @@ fn pz_ev_delta(
     kind: string, id: Str, text: Str,
     native: Option<Json>) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(pz_field1(pz_s("kind"), Json::Text(pz_s(kind))));
-    fields.push(pz_field1(pz_s("id"), Json::Text(id)));
-    fields.push(pz_field1(pz_s("text"), Json::Text(text)));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("kind"), Json::Text(pz_s(kind))));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("id"), Json::Text(id)));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("text"), Json::Text(text)));
     return pz_ev_with_native(fields, native);
 }
 
@@ -2303,8 +2314,8 @@ fn pz_ev_text_delta(
 
 fn pz_ev_raw(value: Json) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(pz_field1(pz_s("kind"), Json::Text(pz_s("raw"))));
-    fields.push(pz_field1(pz_s("input"), value));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("kind"), Json::Text(pz_s("raw"))));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("input"), value));
     return Json::Obj(fields);
 }
 
@@ -2359,10 +2370,10 @@ fn pz_with_raw(
     include_raw: bool, payload: Str, result: PzEventsResult) -> PzEventsResult {
     if result.ok && include_raw {
         let events: Vec<Json> = Vec::new();
-        events.push(pz_raw_of_payload(payload));
+        pz_push_json(&events, pz_raw_of_payload(payload));
         let i: i64 = 0;
         while i < len(result.events) {
-            events.push(pz_clone(&result.events[i]));
+            pz_push_json(&events, pz_clone(&result.events[i]));
             i = i + 1;
         }
         return pz_events_ok(events);
@@ -2436,7 +2447,7 @@ fn pz_shared_apply_script(parser: &PzSharedParser, script: &PzStepScript) {
     };
     let ti: i64 = 0;
     while ti < len(script.add_tools) {
-        parser.tools.push(script.add_tools[ti]);
+        pz_push_toolstate(&parser.tools, script.add_tools[ti]);
         ti = ti + 1;
     }
 }
@@ -2444,7 +2455,7 @@ fn pz_shared_apply_script(parser: &PzSharedParser, script: &PzStepScript) {
 
 fn pz_shared_echo_event(parser: &PzSharedParser, payload: Str) -> Json {
     let native_fields: Vec<JsonField> = Vec::new();
-    native_fields.push(pz_field1(
+    pz_push_jsonfield(&native_fields, pz_field1(
         pz_s("metadataKey"), Json::Text(parser.metadata_key)));
     return pz_ev_text_delta(
         pz_s("shared"), payload, Some(Json::Obj(native_fields)));
@@ -2455,10 +2466,10 @@ fn pz_shared_step_events(
     script: &PzStepScript) -> PzEventsResult {
     if script.is_error { return pz_events_err(script.error); };
     let events: Vec<Json> = Vec::new();
-    events.push(pz_shared_echo_event(parser, payload));
+    pz_push_json(&events, pz_shared_echo_event(parser, payload));
     let i: i64 = 0;
     while i < len(script.events) {
-        events.push(pz_clone(&script.events[i]));
+        pz_push_json(&events, pz_clone(&script.events[i]));
         i = i + 1;
     }
     return pz_events_ok(events);
@@ -2567,13 +2578,13 @@ fn pz_replace_tool_signature(parser: &PzVeniceParser, id: Str, signature: Str) {
         };
         i = i + 1;
     }
-    parser.tool_signatures.push(PzSigEntry { id: id, signature: signature });
+    pz_push_sigentry(&parser.tool_signatures, PzSigEntry { id: id, signature: signature });
 }
 
 fn pz_venice_detail_json(parser: &PzVeniceParser) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(pz_field1(pz_s("type"), Json::Text(pz_s("reasoning.text"))));
-    fields.push(pz_field1(pz_s("text"), Json::Text(parser.detail_text)));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("type"), Json::Text(pz_s("reasoning.text"))));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("text"), Json::Text(parser.detail_text)));
     fields = pz_opt_field(
         pz_s("signature"), pz_opt_str_json(parser.detail_signature), fields);
     fields = pz_opt_field(
@@ -2581,7 +2592,7 @@ fn pz_venice_detail_json(parser: &PzVeniceParser) -> Json {
     fields = pz_opt_field(
         pz_s("index"), pz_opt_int_json(parser.detail_index), fields);
     let details: Vec<Json> = Vec::new();
-    details.push(Json::Obj(fields));
+    pz_push_json(&details, Json::Obj(fields));
     return Json::Arr(details);
 }
 
@@ -2624,7 +2635,7 @@ fn pz_append_native_rest(out: &Vec<JsonField>, existing: Json) {
             let i: i64 = 0;
             while i < len(fields) {
                 if !str_equal(fields[i].key, pz_s("venice")) {
-                    out.push(pz_field1(
+                    pz_push_jsonfield(&out, pz_field1(
                         fields[i].key, pz_clone(&fields[i].value)));
                 };
                 i = i + 1;
@@ -2638,7 +2649,7 @@ fn pz_merge_venice_native(
     venice_fields: Vec<JsonField>, existing: Option<Json>) -> Option<Json> {
     if len(venice_fields) == 0 { return existing; };
     let out: Vec<JsonField> = Vec::new();
-    out.push(pz_field1(pz_s("venice"), Json::Obj(venice_fields)));
+    pz_push_jsonfield(&out, pz_field1(pz_s("venice"), Json::Obj(venice_fields)));
     match existing {
         Some(native) => { pz_append_native_rest(&out, native); },
         None => {}
@@ -2656,13 +2667,13 @@ fn pz_venice_native(
 fn pz_decorate_reasoning_end(
     parser: &PzVeniceParser, event: Json, out: &Vec<Json>) {
     if parser.pending.len > 0 {
-        out.push(pz_ev_reasoning_delta(
+        pz_push_json(&out, pz_ev_reasoning_delta(
             pz_ev_id(&event), parser.pending, None));
     };
     parser.pending = str_empty();
     let native: Option<Json> = pz_venice_native(
         parser, None, true, pz_native_of_json(&event));
-    out.push(pz_ev_set_native(event, native));
+    pz_push_json(&out, pz_ev_set_native(event, native));
 }
 
 fn pz_decorate_finish_event(
@@ -2670,16 +2681,16 @@ fn pz_decorate_finish_event(
     match parser.usage_native {
         Some(usage) => {
             let native: Vec<JsonField> = Vec::new();
-            native.push(pz_field1(pz_s("venice"), pz_clone(&usage)));
+            pz_push_jsonfield(&native, pz_field1(pz_s("venice"), pz_clone(&usage)));
             match pz_native_of_json(&event) {
                 Some(existing) => {
                     pz_append_native_rest(&native, existing);
                 },
                 None => {}
             };
-            out.push(pz_ev_set_native(event, Some(Json::Obj(native))));
+            pz_push_json(&out, pz_ev_set_native(event, Some(Json::Obj(native))));
         },
-        None => { out.push(event); }
+        None => { pz_push_json(&out, event); }
     };
 }
 
@@ -2693,21 +2704,21 @@ fn pz_decorate_one(
     if str_equal(kind, pz_s("text-end")) {
         let native: Option<Json> = pz_venice_native(
             parser, None, false, pz_native_of_json(&event));
-        out.push(pz_ev_set_native(event, native));
+        pz_push_json(&out, pz_ev_set_native(event, native));
         return;
     };
     if str_equal(kind, pz_s("tool-call"))
         || str_equal(kind, pz_s("tool-input-end")) {
         let native: Option<Json> = pz_venice_native(
             parser, Some(pz_ev_id(&event)), false, pz_native_of_json(&event));
-        out.push(pz_ev_set_native(event, native));
+        pz_push_json(&out, pz_ev_set_native(event, native));
         return;
     };
     if str_equal(kind, pz_s("finish")) {
         pz_decorate_finish_event(parser, event, out);
         return;
     };
-    out.push(event);
+    pz_push_json(&out, event);
 }
 
 fn pz_decorate_finish(
@@ -2725,16 +2736,16 @@ fn pz_venice_finish_events(parser: &PzVeniceParser) -> PzEventsResult {
     let prefix: Vec<Json> = Vec::new();
     if parser.encrypted && !parser.shared.reasoning_open {
         parser.shared.reasoning_open = true;
-        prefix.push(pz_ev_reasoning_start(pz_s("reasoning-0"), None));
+        pz_push_json(&prefix, pz_ev_reasoning_start(pz_s("reasoning-0"), None));
     };
     let result: PzEventsResult = pz_shared_finish_events(&parser.shared);
     if !result.ok { return result; };
     let decorated: Vec<Json> = pz_decorate_finish(parser, result.events);
     let out: Vec<Json> = Vec::new();
     let i: i64 = 0;
-    while i < len(prefix) { out.push(prefix[i]); i = i + 1; }
+    while i < len(prefix) { pz_push_json(&out, prefix[i]); i = i + 1; }
     i = 0;
-    while i < len(decorated) { out.push(decorated[i]); i = i + 1; }
+    while i < len(decorated) { pz_push_json(&out, decorated[i]); i = i + 1; }
     return pz_events_ok(out);
 }
 
@@ -2825,7 +2836,7 @@ fn pz_error_issues(json: &Json) -> Vec<Str> {
                 Json::Arr(items) => {
                     let i: i64 = 0;
                     while i < len(items) {
-                        issues.push(pz_issue_text(pz_clone(&items[i])));
+                        pz_push_str(&issues, pz_issue_text(pz_clone(&items[i])));
                         i = i + 1;
                     }
                 },
@@ -2915,10 +2926,10 @@ fn pz_rewrite_choices(
                 Json::Arr(items) => {
                     if len(items) > 0 {
                         let arr: Vec<Json> = Vec::new();
-                        arr.push(pz_set_field(pz_s("delta"), delta2, choice));
+                        pz_push_json(&arr, pz_set_field(pz_s("delta"), delta2, choice));
                         let j: i64 = 1;
                         while j < len(items) {
-                            arr.push(pz_clone(&items[j]));
+                            pz_push_json(&arr, pz_clone(&items[j]));
                             j = j + 1;
                         }
                         choices = Json::Arr(arr);
@@ -3122,7 +3133,7 @@ fn pz_venice_parse_sse(
             if !result.ok { return result; };
             let j: i64 = 0;
             while j < len(result.events) {
-                acc.push(result.events[j]);
+                pz_push_json(&acc, result.events[j]);
                 j = j + 1;
             }
         };
@@ -3133,7 +3144,7 @@ fn pz_venice_parse_sse(
     if !finish.ok { return finish; };
     let j: i64 = 0;
     while j < len(finish.events) {
-        acc.push(finish.events[j]);
+        pz_push_json(&acc, finish.events[j]);
         j = j + 1;
     }
     return pz_events_ok(acc);
@@ -3147,7 +3158,7 @@ fn pz_payloads_json(payloads: Vec<Str>) -> Json {
     let items: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(payloads) {
-        items.push(Json::Text(payloads[i]));
+        pz_push_json(&items, Json::Text(payloads[i]));
         i = i + 1;
     }
     return Json::Arr(items);
@@ -3156,12 +3167,12 @@ fn pz_payloads_json(payloads: Vec<Str>) -> Json {
 fn pz_delegate_parse_sse(
     metadata_key: Str, include_raw: bool, payloads: Vec<Str>) -> PzEventsResult {
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(pz_field1(pz_s("metadataKey"), Json::Text(metadata_key)));
-    fields.push(pz_field1(pz_s("includeRaw"), Json::Bool(include_raw)));
-    fields.push(pz_field1(
+    pz_push_jsonfield(&fields, pz_field1(pz_s("metadataKey"), Json::Text(metadata_key)));
+    pz_push_jsonfield(&fields, pz_field1(pz_s("includeRaw"), Json::Bool(include_raw)));
+    pz_push_jsonfield(&fields, pz_field1(
         pz_s("payloads"), pz_payloads_json(payloads)));
     let events: Vec<Json> = Vec::new();
-    events.push(pz_ev_raw(Json::Obj(fields)));
+    pz_push_json(&events, pz_ev_raw(Json::Obj(fields)));
     return pz_events_ok(events);
 }
 
