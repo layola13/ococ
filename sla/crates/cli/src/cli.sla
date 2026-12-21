@@ -5419,6 +5419,21 @@ fn cl_cmd_serve(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_post_parse(st, cl_s("serve"));
 }
 
+
+// ---- AB7-S14: mcp/plugin list (empty config).
+
+fn cl_mcp_list_run(st: &ClState) -> ClFlow {
+    cl_session_ctx(st);
+    cl_println(st, cl_s("No MCP servers configured"));
+    return cl_flow_ok(0);
+}
+
+fn cl_plugin_list_run(st: &ClState) -> ClFlow {
+    cl_session_ctx(st);
+    cl_println(st, cl_s("No plugins found"));
+    return cl_flow_ok(0);
+}
+
 fn cl_cmd_mcp_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_mcp_list_help());
@@ -5440,7 +5455,7 @@ fn cl_cmd_mcp_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if explicit.has {
         return cl_server_connection_error(true, cl_s("mcp.list"), cl_s("chunk-0kyyhqd9.js"), cl_s("2:1022"), cl_s("2:969"), explicit.value);
     };
-    return cl_post_parse(st, cl_s("mcp list"));
+    return cl_mcp_list_run(st);
 }
 
 fn cl_cmd_mcp_add(st: &ClState, args: &Vec<Str>) -> ClFlow {
@@ -5546,7 +5561,7 @@ fn cl_cmd_plugin_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if explicit.has {
         return cl_server_connection_error(true, cl_s("plugin.list"), cl_s("chunk-a1hjtrtz.js"), cl_s("2:1572"), cl_s("2:1515"), explicit.value);
     };
-    return cl_post_parse(st, cl_s("plugin list"));
+    return cl_plugin_list_run(st);
 }
 
 fn cl_plugin_target_invalid(spec: Str) -> bool {

@@ -1,9 +1,9 @@
 # cli gaps
 
-- Differential: 635 cases, 11859 canonical lines, full
+- Differential: 637 cases, 11913 canonical lines, full
   0 diff with oracle at default CLI_FIX=/tmp/clifix
   (AB7-S1/S2/S3 added ab7-debug-config-empty/file,
-  ab7-debug-agents-empty/config, ab7-heap-dump-server/-dir, ab7-auth-list/-json/-env, ab7-auth-login-* (6), ab7-auth-logout/switch-* (4), ab7-auth-export/import-* (4), ab7-models/-config, ab7-session-* (5), ab7-acp/-login, ab7-stats/-json, ab7-service-status/stop, ab7-run-* (4);
+  ab7-debug-agents-empty/config, ab7-heap-dump-server/-dir, ab7-auth-list/-json/-env, ab7-auth-login-* (6), ab7-auth-logout/switch-* (4), ab7-auth-export/import-* (4), ab7-models/-config, ab7-session-* (5), ab7-acp/-login, ab7-stats/-json, ab7-service-status/stop, ab7-run-* (4), ab7-mcp-list, ab7-plugin-list;
   gate-* cases are host-tool dependent under other PATHs;
   native link needs split-asm chunks + SA_HEAP_BYTES 1.9GB
   on this VM)
@@ -65,7 +65,8 @@
   store text/json) and service status/stop (no
   registration). AB7-S13 ported run preflight errors
   (ctx+deps first; empty/file-missing/server; stats json
-  "to" canonicalized). Remaining
+  "to" canonicalized). AB7-S14 ported mcp/plugin list
+  (empty config). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
