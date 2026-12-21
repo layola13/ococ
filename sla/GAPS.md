@@ -6181,3 +6181,32 @@ peak at the S11 value. Queued/large/host-surface crates
 beyond this group remain for later AE11 sections. Local bear-sa
 is 6c6a162; bce7ff5 full-differential rerun is xiaomao's queue
 call (S12 queues after S11).
+
+## AE11-S13. Assembly link smoke covers S12 + 7 layer-2 crates only (layer2-foundation-13)
+
+ae11_s13.toml + ae11_s13_link_smoke.py assemble the 77 S12 crates
+plus model_preference, ai_job_outcomes, tool_updates,
+provider_gateway, drive_manifest, codemode_fetch, flag_service
+(84 crates; all 7 new crates @import the json crate already in
+the S11/S12 transitive file closure, json.sla unmodified and
+not a listed crate; non-json deps str_util/filename_util/
+env_util already listed) into one program and link whole+object
+native, 85 expected lines 0 diff; merged fn-size peak reported
+by the smoke script under the 5000 error threshold, no limit
+raise. Whole/object runs patch SA_HEAP_BYTES to 1900000000 in
+the generated assembly (xiaomao 77141 caliber); assemble step
+timeout 900s as in S11/S12. handoff_signal/oauth_refresh
+duplicate extern sa_time_unix_ms lines are dropped at assembly
+time as in S7-S12 (crate sources unmodified). Host surfaces of
+the new crates (model preference file load/save, provider job
+polling, tool dispatch, gateway requests, drive manifest file
+reading, codemode fetch transport, flag config/env IO) are
+exercised only through their pure/modelled cores in the smoke
+main, using scalar surfaces to avoid the large-Json-aggregate
+fn-size inlining measured in S12 (tool_updates flatten/names
+surface measured 8476 in the smoke main, replaced by
+define/entry-name/join-name scalar surface, peak back to the
+S10-S12 value). Queued/large/host-surface
+crates beyond this group remain for later AE11 sections. Local
+bear-sa is 6c6a162; bce7ff5 full-differential rerun is
+xiaomao's queue call (S13 queues after S12).
