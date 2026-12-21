@@ -7,6 +7,27 @@
 // graphics protocol = blocks, matching TERM=xterm).
 @import "../src/tui_pixel.sla"
 
+// P2 face32: shared push helpers (volume convergence).
+fn h_push_image(v: &Vec<TpImage>, x: TpImage) { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn h_push_hostfile(v: &Vec<TpHostFile>, x: TpHostFile) { v.push(x); }
+fn h_push_hostdecode(v: &Vec<TpHostDecode>, x: TpHostDecode) { v.push(x); }
+fn h_push_pair(v: &Vec<TpPair>, x: TpPair) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_footeraction(v: &Vec<TpFooterAction>, x: TpFooterAction) { v.push(x); }
+fn h_push_imageitem(v: &Vec<TpImageItem>, x: TpImageItem) { v.push(x); }
+fn h_push_mediaitem(v: &Vec<TpMediaItem>, x: TpMediaItem) { v.push(x); }
+fn h_push_span(v: &Vec<TpSpan>, x: TpSpan) { v.push(x); }
+fn h_push_mcpserver(v: &Vec<TpMcpServer>, x: TpMcpServer) { v.push(x); }
+fn h_push_debugentry(v: &Vec<TpDebugEntry>, x: TpDebugEntry) { v.push(x); }
+fn h_push_highlight(v: &Vec<TpHighlight>, x: TpHighlight) { v.push(x); }
+fn h_push_workspacechange(v: &Vec<TpWorkspaceChange>, x: TpWorkspaceChange) { v.push(x); }
+fn h_push_dialogitem(v: &Vec<TpDialogItem>, x: TpDialogItem) { v.push(x); }
+fn h_push_choicerow(v: &Vec<TpChoiceRow>, x: TpChoiceRow) { v.push(x); }
+fn h_push_usagerow(v: &Vec<TpUsageRow>, x: TpUsageRow) { v.push(x); }
+fn h_push_usagelimit(v: &Vec<TpUsageLimit>, x: TpUsageLimit) { v.push(x); }
+
+
 fn h_s(s: string) -> Str { return str_from_string(s); }
 
 fn h_esc(s: Str) -> Str {
@@ -128,7 +149,7 @@ fn h_base(w: i64, h: i64) -> TpImage {
     let rows: Vec<TpImage> = Vec::new();
     let y: i64 = 0;
     while y < h {
-        rows.push(tp_i_string(attr, tp_repeat_str(h_s("#"), w)));
+        h_push_image(&rows, tp_i_string(attr, tp_repeat_str(h_s("#"), w)));
         y = y + 1;
     }
     return tp_i_vcat(rows);
@@ -139,19 +160,19 @@ fn h_png(w: i64, h: i64, filler: Str) -> Str {
     let magic: Str = tp_png_magic();
     let i: i64 = 0;
     while i < tp_len(magic) {
-        bytes.push(tp_byte(magic, i));
+        h_push_i64(&bytes, tp_byte(magic, i));
         i = i + 1;
     }
-    bytes.push(0); bytes.push(0); bytes.push(0); bytes.push(13);
+    h_push_i64(&bytes, 0); h_push_i64(&bytes, 0); h_push_i64(&bytes, 0); h_push_i64(&bytes, 13);
     let ihdr: Str = h_s("IHDR");
     i = 0;
-    while i < 4 { bytes.push(tp_byte(ihdr, i)); i = i + 1; }
+    while i < 4 { h_push_i64(&bytes, tp_byte(ihdr, i)); i = i + 1; }
     let shift: i64 = 24;
-    while shift >= 0 { bytes.push((w >> shift) & 255); shift = shift - 8; }
+    while shift >= 0 { h_push_i64(&bytes, (w >> shift) & 255); shift = shift - 8; }
     shift = 24;
-    while shift >= 0 { bytes.push((h >> shift) & 255); shift = shift - 8; }
-    bytes.push(8); bytes.push(6); bytes.push(0);
-    bytes.push(0); bytes.push(0);
+    while shift >= 0 { h_push_i64(&bytes, (h >> shift) & 255); shift = shift - 8; }
+    h_push_i64(&bytes, 8); h_push_i64(&bytes, 6); h_push_i64(&bytes, 0);
+    h_push_i64(&bytes, 0); h_push_i64(&bytes, 0);
     return tp_cat(tp_byte_str(bytes), filler);
 }
 
@@ -161,10 +182,10 @@ fn h_rgba(w: i64, h: i64) -> Str {
     while y < h {
         let x: i64 = 0;
         while x < w {
-            bytes.push((x * 60) & 255);
-            bytes.push((y * 90) & 255);
-            bytes.push(((x + y) * 30) & 255);
-            bytes.push(255);
+            h_push_i64(&bytes, (x * 60) & 255);
+            h_push_i64(&bytes, (y * 90) & 255);
+            h_push_i64(&bytes, ((x + y) * 30) & 255);
+            h_push_i64(&bytes, 255);
             x = x + 1;
         }
         y = y + 1;
@@ -188,19 +209,19 @@ fn h_hex(s: Str) -> Str {
 fn h_host() -> TpHost {
     let host: TpHost = tp_host_new();
     host.protocol = 2;
-    host.files.push(TpHostFile {
+    h_push_hostfile(&host.files, TpHostFile {
         path: h_s("/tmp/tp_oracle_image.png"),
         content: h_png(4, 2, h_s("filler-data")),
     });
-    host.files.push(TpHostFile {
+    h_push_hostfile(&host.files, TpHostFile {
         path: h_s("/tmp/tp_oracle_image2.png"),
         content: h_png(8, 8, h_s("other")),
     });
-    host.decodes.push(TpHostDecode {
+    h_push_hostdecode(&host.decodes, TpHostDecode {
         bytes: h_png(4, 2, h_s("filler-data")),
         pixels: Option::Some(h_rgba(4, 2)),
     });
-    host.decodes.push(TpHostDecode {
+    h_push_hostdecode(&host.decodes, TpHostDecode {
         bytes: h_png(8, 8, h_s("other")),
         pixels: Option::None,
     });
@@ -209,21 +230,21 @@ fn h_host() -> TpHost {
 
 fn h_pairs(a: Str, b: Str) -> Vec<TpPair> {
     let v: Vec<TpPair> = Vec::new();
-    v.push(tp_pair(a, b));
+    h_push_pair(&v, tp_pair(a, b));
     return v;
 }
 
 fn h_pairs2(a: Str, b: Str, c: Str, d: Str) -> Vec<TpPair> {
     let v: Vec<TpPair> = Vec::new();
-    v.push(tp_pair(a, b));
-    v.push(tp_pair(c, d));
+    h_push_pair(&v, tp_pair(a, b));
+    h_push_pair(&v, tp_pair(c, d));
     return v;
 }
 
 fn h_strs2(a: Str, b: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(a);
-    v.push(b);
+    h_push_str(&v, a);
+    h_push_str(&v, b);
     return v;
 }
 
@@ -254,8 +275,8 @@ fn h_section1(dark: &TpTheme, light: &TpTheme) {
     h_dump(h_s("row-bg"), tp_row(Option::Some(tp_rgb(9, 9, 9)), 9,
         tp_text(Option::None, Option::None, false, 3, h_s("ab"))));
     let imgs: Vec<TpImage> = Vec::new();
-    imgs.push(tp_text(Option::None, Option::None, false, 6, h_s("one")));
-    imgs.push(tp_text(Option::None, Option::None, false, 6, h_s("two")));
+    h_push_image(&imgs, tp_text(Option::None, Option::None, false, 6, h_s("one")));
+    h_push_image(&imgs, tp_text(Option::None, Option::None, false, 6, h_s("two")));
     h_dump(h_s("vcat_exact"), tp_vcat_exact(Option::None, 6, imgs));
     h_dump(h_s("overlay"), tp_overlay(2, 1,
         tp_text(Option::None, Option::None, false, 4, h_s("TOP")),
@@ -328,10 +349,10 @@ fn h_section1(dark: &TpTheme, light: &TpTheme) {
     h_dump(h_s("footer_band-empty"), tp_footer_band_image(dark, 60,
         Option::None, tp_pairs0(), tp_pairs0(), Option::None, 2));
     let sec: Vec<TpFooterAction> = Vec::new();
-    sec.push(tp_footer_action(Option::None, h_s("select"),
+    h_push_footeraction(&sec, tp_footer_action(Option::None, h_s("select"),
         h_s("up/down")));
     let pri: Vec<TpFooterAction> = Vec::new();
-    pri.push(tp_footer_action(Option::Some(red), h_s("copy"), h_s("c")));
+    h_push_footeraction(&pri, tp_footer_action(Option::Some(red), h_s("copy"), h_s("c")));
     h_dump(h_s("footer_band-actions"), tp_footer_band_actions_image(
         dark, 60, Option::None, sec, pri, Option::None, 2));
     h_dump(h_s("legacy-footer"), tp_legacy_footer_image(dark, 60, 60,
@@ -343,9 +364,9 @@ fn h_section1(dark: &TpTheme, light: &TpTheme) {
     h_dump(h_s("legacy_button-inactive"), tp_legacy_button(dark, 3,
         false, Option::None, Option::None, false, h_s("Cancel")));
     let btns: Vec<TpImage> = Vec::new();
-    btns.push(tp_legacy_button(dark, 3, false, Option::None,
+    h_push_image(&btns, tp_legacy_button(dark, 3, false, Option::None,
         Option::None, false, h_s("Cancel")));
-    btns.push(tp_legacy_button(dark, 3, true, Option::None,
+    h_push_image(&btns, tp_legacy_button(dark, 3, true, Option::None,
         Option::None, false, h_s("Submit")));
     h_dump(h_s("legacy_buttons_row"),
         tp_legacy_buttons_row(dark, 40, 2, btns));
@@ -463,16 +484,16 @@ fn h_section2(dark: &TpTheme, host: &TpHost) {
     h_dump(h_s("pair-content"), tp_pair_content_image(dark, 100, 82,
         h_pair_info()));
     let names: Vec<Str> = Vec::new();
-    names.push(h_s("checking")); names.push(h_s("available"));
-    names.push(h_s("available-version")); names.push(h_s("installing"));
-    names.push(h_s("installed")); names.push(h_s("installed-version"));
-    names.push(h_s("current")); names.push(h_s("unavailable"));
-    names.push(h_s("failed")); names.push(h_s("check-failed"));
+    h_push_str(&names, h_s("checking")); h_push_str(&names, h_s("available"));
+    h_push_str(&names, h_s("available-version")); h_push_str(&names, h_s("installing"));
+    h_push_str(&names, h_s("installed")); h_push_str(&names, h_s("installed-version"));
+    h_push_str(&names, h_s("current")); h_push_str(&names, h_s("unavailable"));
+    h_push_str(&names, h_s("failed")); h_push_str(&names, h_s("check-failed"));
     let texts: Vec<Str> = Vec::new();
-    texts.push(h_s("")); texts.push(h_s("")); texts.push(h_s("2.0.0"));
-    texts.push(h_s("2.0.0")); texts.push(h_s("")); texts.push(h_s("2.0.0"));
-    texts.push(h_s("")); texts.push(h_s("no channel"));
-    texts.push(h_s("download failed")); texts.push(h_s("offline"));
+    h_push_str(&texts, h_s("")); h_push_str(&texts, h_s("")); h_push_str(&texts, h_s("2.0.0"));
+    h_push_str(&texts, h_s("2.0.0")); h_push_str(&texts, h_s("")); h_push_str(&texts, h_s("2.0.0"));
+    h_push_str(&texts, h_s("")); h_push_str(&texts, h_s("no channel"));
+    h_push_str(&texts, h_s("download failed")); h_push_str(&texts, h_s("offline"));
     let i: i64 = 0;
     while i < 10 {
         h_dump(tp_cat(h_s("update-"), names[i]),
@@ -481,8 +502,8 @@ fn h_section2(dark: &TpTheme, host: &TpHost) {
         i = i + 1;
     }
     let tnames: Vec<Str> = Vec::new();
-    tnames.push(h_s("info")); tnames.push(h_s("success"));
-    tnames.push(h_s("warning")); tnames.push(h_s("error"));
+    h_push_str(&tnames, h_s("info")); h_push_str(&tnames, h_s("success"));
+    h_push_str(&tnames, h_s("warning")); h_push_str(&tnames, h_s("error"));
     i = 0;
     while i < 4 {
         h_dump_opt(tp_cat(h_s("toast-"), tnames[i]),
@@ -612,11 +633,11 @@ fn h_opt_hex(name: Str, v: Option<Str>) {
 
 fn h_images() -> Vec<TpImageItem> {
     let v: Vec<TpImageItem> = Vec::new();
-    v.push(TpImageItem {
+    h_push_imageitem(&v, TpImageItem {
         uri: h_s("/tmp/tp_oracle_image.png"),
         mention: Option::Some(h_s("@photo.png")),
     });
-    v.push(TpImageItem {
+    h_push_imageitem(&v, TpImageItem {
         uri: h_s("/tmp/tp_oracle_image2.png"),
         mention: Option::None,
     });
@@ -667,9 +688,9 @@ fn h_viewer_opts(index: i64, playing: bool, info: bool, keys: bool,
 
 fn h_media_items() -> Vec<TpMediaItem> {
     let v: Vec<TpMediaItem> = Vec::new();
-    v.push(h_media_video());
-    v.push(h_media_audio());
-    v.push(h_media_image());
+    h_push_mediaitem(&v, h_media_video());
+    h_push_mediaitem(&v, h_media_audio());
+    h_push_mediaitem(&v, h_media_image());
     return v;
 }
 
@@ -731,7 +752,7 @@ fn h_section3(dark: &TpTheme, host: &TpHost) {
             Option::Some(h_s("volume 80%"))),
         dark, 100, 40, h_media_items()));
     let narrow_items: Vec<TpMediaItem> = Vec::new();
-    narrow_items.push(h_media_video());
+    h_push_mediaitem(&narrow_items, h_media_video());
     h_dump(h_s("viewer-narrow"), tp_media_viewer_image(host,
         h_viewer_opts(0, true, false, false, Option::None),
         dark, 50, 20, narrow_items));
@@ -746,12 +767,12 @@ fn h_section3(dark: &TpTheme, host: &TpHost) {
         h_s(","), tp_i64_str(pip2.top)));
     h_dump(h_s("pip-audio"), pip2.img);
     let spans: Vec<TpSpan> = Vec::new();
-    spans.push(tp_span(true, tp_rgb(255, 0, 0), h_s("bold words ")));
-    spans.push(tp_span(false, tp_rgb(0, 128, 255),
+    h_push_span(&spans, tp_span(true, tp_rgb(255, 0, 0), h_s("bold words ")));
+    h_push_span(&spans, tp_span(false, tp_rgb(0, 128, 255),
         h_s("and a link that wraps around")));
     h_dump(h_s("styled-paragraph"), tp_styled_paragraph(blue, 30, spans));
     let one_span: Vec<TpSpan> = Vec::new();
-    one_span.push(tp_span(true, tp_rgb(255, 0, 0),
+    h_push_span(&one_span, tp_span(true, tp_rgb(255, 0, 0),
         h_s("two words here")));
     let tokens: Vec<TpSpanToken> = tp_span_tokens(one_span);
     let tok_out: Str = h_s("");
@@ -770,16 +791,16 @@ fn h_section3(dark: &TpTheme, host: &TpHost) {
     let lines: Vec<TpImage> = Vec::new();
     i = 0;
     while i < 6 {
-        lines.push(tp_text(Option::None, Option::None, false, 20,
+        h_push_image(&lines, tp_text(Option::None, Option::None, false, 20,
             tp_cat(h_s("line "), tp_i64_str(i))));
         i = i + 1;
     }
     h_dump(h_s("scroll-image"), tp_scroll_image(blue, 20, 3, 1,
         tp_vcat_exact(Option::None, 20, lines)));
     let gap_imgs: Vec<TpImage> = Vec::new();
-    gap_imgs.push(tp_text(Option::None, Option::None, false, 20,
+    h_push_image(&gap_imgs, tp_text(Option::None, Option::None, false, 20,
         h_s("first")));
-    gap_imgs.push(tp_text(Option::None, Option::None, false, 20,
+    h_push_image(&gap_imgs, tp_text(Option::None, Option::None, false, 20,
         h_s("second")));
     h_dump(h_s("gap-rows"), tp_gap_rows(tp_rgb(5, 5, 5), 20, gap_imgs));
     h_dump(h_s("legacy-ok-button"), tp_legacy_ok_button(dark));
@@ -788,11 +809,11 @@ fn h_section3(dark: &TpTheme, host: &TpHost) {
     h_dump(h_s("help-legacy"), tp_help_image(Option::None, false, dark,
         80, 30, h_s("ctrl+p")));
     let servers: Vec<TpMcpServer> = Vec::new();
-    servers.push(TpMcpServer {
+    h_push_mcpserver(&servers, TpMcpServer {
         name: h_s("filesystem"), status: h_s("connected"),
         error: Option::None, integration_id: Option::Some(h_s("fs")),
     });
-    servers.push(TpMcpServer {
+    h_push_mcpserver(&servers, TpMcpServer {
         name: h_s("github"), status: h_s("failed"),
         error: Option::Some(h_s("auth expired")),
         integration_id: Option::None,
@@ -800,24 +821,24 @@ fn h_section3(dark: &TpTheme, host: &TpHost) {
     h_dump(h_s("status"), tp_status_image(Option::None, dark,
         80, 30, servers));
     let entries: Vec<TpDebugEntry> = Vec::new();
-    entries.push(TpDebugEntry { label: h_s("version"),
+    h_push_debugentry(&entries, TpDebugEntry { label: h_s("version"),
         value: h_s("1.0.0") });
-    entries.push(TpDebugEntry { label: h_s("model"),
+    h_push_debugentry(&entries, TpDebugEntry { label: h_s("model"),
         value: h_s("test/model") });
     h_dump(h_s("debug"), tp_debug_image(Option::None, dark,
         80, 30, false, entries));
     let usage_lines: Vec<Str> = Vec::new();
-    usage_lines.push(h_s("OpenCode Go"));
-    usage_lines.push(h_s("line one"));
-    usage_lines.push(h_s("line two"));
+    h_push_str(&usage_lines, h_s("OpenCode Go"));
+    h_push_str(&usage_lines, h_s("line one"));
+    h_push_str(&usage_lines, h_s("line two"));
     h_dump(h_s("usage-lines"), tp_usage_image(Option::None, dark,
         80, 30, usage_lines));
     h_dump(h_s("usage-empty"), tp_usage_image(Option::None, dark,
         80, 30, tp_strs0()));
     let snames: Vec<Str> = Vec::new();
-    snames.push(h_s("running")); snames.push(h_s("timeout"));
-    snames.push(h_s("killed")); snames.push(h_s("exited"));
-    snames.push(h_s("exited-none"));
+    h_push_str(&snames, h_s("running")); h_push_str(&snames, h_s("timeout"));
+    h_push_str(&snames, h_s("killed")); h_push_str(&snames, h_s("exited"));
+    h_push_str(&snames, h_s("exited-none"));
     i = 0;
     while i < 5 {
         let code: Option<i64> = Option::None;
@@ -852,9 +873,9 @@ fn h_section3(dark: &TpTheme, host: &TpHost) {
 
 fn h_highlights() -> Vec<TpHighlight> {
     let v: Vec<TpHighlight> = Vec::new();
-    v.push(TpHighlight { highlight_title: h_s("New feature"),
+    h_push_highlight(&v, TpHighlight { highlight_title: h_s("New feature"),
         body: h_s("it does `a thing` now") });
-    v.push(TpHighlight { highlight_title: h_s("Fix"),
+    h_push_highlight(&v, TpHighlight { highlight_title: h_s("Fix"),
         body: h_s("the bug is gone") });
     return v;
 }
@@ -884,16 +905,16 @@ fn h_section4(dark: &TpTheme) {
         Option::None, true, dark, 100, 40, Option::None,
         h_s("Connect an integration")));
     let files: Vec<TpWorkspaceChange> = Vec::new();
-    files.push(TpWorkspaceChange {
+    h_push_workspacechange(&files, TpWorkspaceChange {
         change_file: h_s("lib/main.ml"), change_status: h_s("modified"),
         change_additions: 12, change_deletions: 3,
     });
-    files.push(TpWorkspaceChange {
+    h_push_workspacechange(&files, TpWorkspaceChange {
         change_file: h_s("lib/new_file.ml"),
         change_status: h_s("added"),
         change_additions: 40, change_deletions: 0,
     });
-    files.push(TpWorkspaceChange {
+    h_push_workspacechange(&files, TpWorkspaceChange {
         change_file: h_s("lib/old.ml"), change_status: h_s("deleted"),
         change_additions: 0, change_deletions: 25,
     });
@@ -938,7 +959,7 @@ fn h_section4(dark: &TpTheme) {
     h_dump(h_s("export-result"), tp_export_result_image(Option::None,
         true, dark, 80, 30, false, h_s("/tmp/out.md")));
     let muted: Vec<i64> = Vec::new();
-    muted.push(1);
+    h_push_i64(&muted, 1);
     h_dump(h_s("panel"), tp_panel_image(Option::None, dark, 80, 30,
         TpPanel {
             title: h_s("Panel"), close_label: h_s("esc"),
@@ -958,16 +979,16 @@ fn h_item(value: Str, title: Str, category: Option<Str>) -> TpDialogItem {
 
 fn h_commands() -> TpDialogState {
     let options: Vec<TpDialogItem> = Vec::new();
-    options.push(h_item(h_s("new"), h_s("New session"),
+    h_push_dialogitem(&options, h_item(h_s("new"), h_s("New session"),
         Option::Some(h_s("Session"))));
-    options.push(h_item(h_s("open"), h_s("Open file"),
+    h_push_dialogitem(&options, h_item(h_s("open"), h_s("Open file"),
         Option::Some(h_s("File"))));
-    options.push(h_item(h_s("save"), h_s("Save file"),
+    h_push_dialogitem(&options, h_item(h_s("save"), h_s("Save file"),
         Option::Some(h_s("File"))));
     let model_item: TpDialogItem = h_item(h_s("model"),
         h_s("Switch model"), Option::Some(h_s("Model")));
     model_item.suggested = true;
-    options.push(model_item);
+    h_push_dialogitem(&options, model_item);
     return tp_dialog_state_new(0, h_s("Commands"),
         h_s("Search commands"), options);
 }
@@ -977,15 +998,15 @@ fn h_models() -> TpDialogState {
     let m1: TpDialogItem = h_item(h_s("m1"), h_s("Model One"),
         Option::Some(h_s("Provider A")));
     m1.footer = Option::Some(h_s("*"));
-    options.push(m1);
+    h_push_dialogitem(&options, m1);
     let m2: TpDialogItem = h_item(h_s("m2"), h_s("Model Two"),
         Option::Some(h_s("Provider A")));
     m2.current = true;
-    options.push(m2);
+    h_push_dialogitem(&options, m2);
     let m3: TpDialogItem = h_item(h_s("m3"), h_s("Model Three"),
         Option::Some(h_s("Provider B")));
     m3.description = Option::Some(h_s("fast and cheap"));
-    options.push(m3);
+    h_push_dialogitem(&options, m3);
     let state: TpDialogState = tp_dialog_state_new(1,
         h_s("Select model"), h_s("Search models"), options);
     state.current = Option::Some(h_s("m2"));
@@ -998,12 +1019,12 @@ fn h_settings() -> TpDialogState {
     let s1: TpDialogItem = h_item(h_s("s1"), h_s("Dark mode"),
         Option::Some(h_s("Appearance")));
     s1.footer = Option::Some(h_s("on"));
-    options.push(s1);
+    h_push_dialogitem(&options, s1);
     let s2: TpDialogItem = h_item(h_s("s2"), h_s("Font size"),
         Option::Some(h_s("Appearance")));
     s2.footer = Option::Some(h_s("14"));
-    s2.details.push(h_s("applies now"));
-    options.push(s2);
+    h_push_str(&s2.details, h_s("applies now"));
+    h_push_dialogitem(&options, s2);
     let state: TpDialogState = tp_dialog_state_new(2,
         h_s("Settings"), h_s("Search settings"), options);
     state.description = Option::Some(h_s("Adjust behaviour"));
@@ -1053,7 +1074,7 @@ fn h_selects(dark: &TpTheme) {
     let values: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(visible) {
-        values.push(visible[i].value);
+        h_push_str(&values, visible[i].value);
         i = i + 1;
     }
     h_scalar(h_s("visible-options"), tp_join_strs(&values, h_s(",")));
@@ -1118,7 +1139,7 @@ fn h_section5(dark: &TpTheme) {
     h_dump(h_s("prompt-description"), tp_prompt_image(desc_opts, dark,
         80, 24, h_s("Name"), h_s("Enter name"), h_s("hello"), 5));
     let hint_opts: TpPromptOpts = tp_prompt_opts();
-    hint_opts.hints.push(tp_pair(h_s("copy link"), h_s("tab")));
+    h_push_pair(&hint_opts.hints, tp_pair(h_s("copy link"), h_s("tab")));
     h_dump(h_s("prompt-hints"), tp_prompt_image(hint_opts, dark,
         80, 24, h_s("Name"), h_s("Enter name"), h_s(""), 0));
     let legacy_opts: TpPromptOpts = tp_prompt_opts();
@@ -1153,7 +1174,7 @@ fn h_section5(dark: &TpTheme) {
     let widths: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(geom.widths) {
-        widths.push(tp_i64_str(geom.widths[i]));
+        h_push_str(&widths, tp_i64_str(geom.widths[i]));
         i = i + 1;
     }
     h_scalar(h_s("oauth-geometry"), tp_cat3(tp_i64_str(geom.box_x),
@@ -1212,9 +1233,9 @@ fn h_section5(dark: &TpTheme) {
         Option::Some(h_s("Pick carefully")),
         Option::Some(h_s("required")), h_s(""), 0));
     let choice_rows: Vec<TpChoiceRow> = Vec::new();
-    choice_rows.push(TpChoiceRow { label: h_s("Option A"),
+    h_push_choicerow(&choice_rows, TpChoiceRow { label: h_s("Option A"),
         description: Option::Some(h_s("the first one")) });
-    choice_rows.push(TpChoiceRow { label: h_s("Option B"),
+    h_push_choicerow(&choice_rows, TpChoiceRow { label: h_s("Option B"),
         description: Option::None });
     h_dump(h_s("connect-string-choice"),
         tp_connect_string_choice_image(TpStringChoiceOpts {
@@ -1224,7 +1245,7 @@ fn h_section5(dark: &TpTheme) {
             error: Option::None,
         }, dark, 80, 30, h_s("Choose"), choice_rows, h_s("")));
     let choice_rows2: Vec<TpChoiceRow> = Vec::new();
-    choice_rows2.push(TpChoiceRow { label: h_s("Option A"),
+    h_push_choicerow(&choice_rows2, TpChoiceRow { label: h_s("Option A"),
         description: Option::None });
     h_dump(h_s("connect-string-choice-editing"),
         tp_connect_string_choice_image(TpStringChoiceOpts {
@@ -1244,14 +1265,14 @@ fn h_section5(dark: &TpTheme) {
             lines: tp_strs0(),
         }));
     let usage_rows: Vec<TpUsageRow> = Vec::new();
-    usage_rows.push(TpUsageRow {
+    h_push_usagerow(&usage_rows, TpUsageRow {
         usage_value: h_s("m1"), usage_title: h_s("Model One"),
         usage_category: Option::Some(h_s("Provider A")),
         usage_description: Option::Some(h_s("$10 left")),
         usage_footer: Option::Some(h_s("*")),
         usage_footer_danger: false, usage_footer_selected_only: true,
     });
-    usage_rows.push(TpUsageRow {
+    h_push_usagerow(&usage_rows, TpUsageRow {
         usage_value: h_s("m2"), usage_title: h_s("Model Two"),
         usage_category: Option::Some(h_s("Provider B")),
         usage_description: Option::None,
@@ -1269,9 +1290,9 @@ fn h_section5(dark: &TpTheme) {
             lines: h_strs2(h_s("alpha"), h_s("beta")),
         }));
     let limits: Vec<TpUsageLimit> = Vec::new();
-    limits.push(TpUsageLimit { spent: h_s("$5.00"),
+    h_push_usagelimit(&limits, TpUsageLimit { spent: h_s("$5.00"),
         budget: h_s("$15.00"), scope: h_s("workspace monthly") });
-    limits.push(TpUsageLimit { spent: h_s("$1.00"),
+    h_push_usagelimit(&limits, TpUsageLimit { spent: h_s("$1.00"),
         budget: h_s("$5.00"), scope: h_s("per user") });
     h_dump(h_s("usage-model"), tp_usage_model_image(Option::None, dark,
         80, 30, TpUsageModelDetail {
@@ -1287,7 +1308,7 @@ fn h_section5(dark: &TpTheme) {
             limits: Vec::new(),
         }));
     let limits2: Vec<TpUsageLimit> = Vec::new();
-    limits2.push(TpUsageLimit { spent: h_s("$15.00"),
+    h_push_usagelimit(&limits2, TpUsageLimit { spent: h_s("$15.00"),
         budget: h_s("$15.00"), scope: h_s("workspace monthly") });
     h_dump(h_s("usage-model-reached"), tp_usage_model_image(
         Option::None, dark, 80, 30, TpUsageModelDetail {

@@ -1,5 +1,17 @@
 #!/usr/bin/env bash
 # tui_pixel object-mode differential. The oracle drives the
+# P2 face32 volume convergence: shared tp_push_*/
+# h_push_* helpers at 1803 push sites; dump-sa
+# 454314 -> 221619 lines (16944519 -> 8080402 B,
+# -51.2%/-52.3%), fn-size over5000 8 -> 1 (tu_step
+# 11756, imported tui crate), peak own
+# tp_dialog_visible_options 12353 -> 4021. Oracle
+# 3192 lines sha cc338937 double-run identical; JS
+# node --jitless @--fn-size-error 15000 crashes
+# after 334 lines both before/after, prefix
+# byte-identical (4 pre-existing diff lines vs
+# oracle prefix). ORACLE_ONLY/SKIP_NATIVE added;
+# native pending bear SA rerun (WIP, not PASS).
 # real lib/tui_pixel.ml (+ real tui_theme/tui_util/tui/fuzzy/
 # qr/tui_graphics) against stub faces for the unported
 # dependencies: notty_stub.ml (cell grid with the exact
@@ -62,10 +74,12 @@ TZ=UTC TERM=xterm TP_DECODE_SCRIPT="$WORK/decode_script.txt" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/tui_pixel_oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/tui_pixel_ocaml.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tui_pixel_harness.sla" \
   > "$WORK/unit.sa" 2> "$EVIDENCE/tui_pixel_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/tui_pixel_dump.err"; exit 1; }
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()

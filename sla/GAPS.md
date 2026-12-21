@@ -6371,3 +6371,29 @@ Runner toolchain paths modernized and
 ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-tui_pixel-1. tui_pixel volume convergence (P2 face32)
+
+Next unconverged crate in the face18 re-ranking
+(454314 dump-sa lines; baseline 060faf3).
+Converged by the face4-14 push method: shared
+tp_push_*/h_push_* helpers at 1803 push sites
+(1716 src + 87 harness; 2 Vec<Vec<Option<Str>>>
+targets pushes left direct). Volume A/B (whole
+unit dump-sa, paired baseline 060faf3): before
+454314 lines / 16944519 B, after 221619 lines /
+8080402 B (-51.2% lines, -52.3% bytes). Fn-size
+over-5000 8 -> 1: the remaining tu_step 11756
+lives in the imported tui crate, not this one;
+this crate's peak tp_dialog_visible_options fell
+12353 -> 4021. Oracle 3192 lines sha cc338937,
+double-run identical. JS node --jitless at
+--fn-size-error 15000 crashes (stack) after 334
+lines both before and after, prefix
+byte-identical, with 4 pre-existing diff lines
+against the oracle prefix; the remaining 2858
+oracle lines are JS-unverified (native rerun to
+judge). Runner ORACLE_ONLY/SKIP_NATIVE modes
+added. Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP, not
+PASS.
