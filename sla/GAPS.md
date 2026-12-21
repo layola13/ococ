@@ -6210,3 +6210,34 @@ S10-S12 value). Queued/large/host-surface
 crates beyond this group remain for later AE11 sections. Local
 bear-sa is 6c6a162; bce7ff5 full-differential rerun is
 xiaomao's queue call (S13 queues after S12).
+
+## AE11-S14-PRE. 181 new modules inventoried, none ported yet
+
+ae11_s14pre_inventory.md reconciles the 21 modules lib/ gained
+at the 181 baseline e5af7620 against cat-sla-overwrite
+a807495d: covered 0 / uncovered 21 / thin-shell 0 (14,493 lib
+lines; no same-name or covering crate). ae11_s14pre_oracle/
+holds the oracle row set (116 rows + PASS, expected.txt):
+original modules extracted verbatim from git, real json.ml and
+global_paths.ml, minimal dependency stubs with real type
+shapes and verbatim pure extracts (sha256, Claude_agent tool
+names, cache_hit_percent, Service constants, video_path, sql
+literals); inert stubs where the real module has side effects
+the rows must not depend on (Sqlite_store exec/query Error,
+Media_lowering attachments [], claude_context_caps identity,
+Background_jobs in-memory, Pty.unsetenv no-op, gc_policy malloc
+externals inert C). Fixed env HOME/XDG + OPENCODE_MEM=64;
+double-run byte-identical. ae11_s14pre.toml +
+ae11_s14pre_main.sla + ae11_s14pre_link_smoke.py are the
+whole+object harness skeleton: placeholder line per module
+carrying its expected oracle row count, 22 lines 0 diff,
+fn-size peak 129 < 5000, heap SA_HEAP_BYTES=1900000000. This
+is preinstall only: no SLA port of the 21 modules exists, host
+surfaces (browser attach/RPC transport, claude subprocess,
+sing-box start, session lock files, frontend renderer spawn,
+memprof/GC actuation, sqlite persistence) are not exercised
+beyond the pure oracle surfaces listed in the inventory. Real
+implementation waits for the 181 increment list. Local bear-sa
+is 6c6a162; bce7ff5 rerun is xiaomao's queue call (S13 queues
+ahead: AH2 rerun58 verdict -> AD12 -> S13; queue order
+unchanged by this section).

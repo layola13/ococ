@@ -1,0 +1,117 @@
+prompt_guard.same=ok:unit
+prompt_guard.system_changed=err:session/context hook must not rewrite the system prompt or tool descriptions: the free-model gateway judges prompt shape and rejects modified prompts with 429 FreeUsageLimitError
+prompt_guard.tool_changed=err:session/context hook must not rewrite the system prompt or tool descriptions: the free-model gateway judges prompt shape and rejects modified prompts with 429 FreeUsageLimitError
+prompt_guard.missing_fields=err:session/context hook must not rewrite the system prompt or tool descriptions: the free-model gateway judges prompt shape and rejects modified prompts with 429 FreeUsageLimitError
+prompt_guard.error_message=session/context hook must not rewrite the system prompt or tool descriptions: the free-model gateway judges prompt shape and rejects modified prompts with 429 FreeUsageLimitError
+startup_target.session_existing=existing:ses_1/auto
+startup_target.session_missing=new:ses_1/none
+startup_target.home_prompt=home/auto
+startup_target.continued=continued:ses_9/none
+startup_target.continue_home_unsent=home/unsent
+startup_target.should_continue=100
+codex_clean.targets=/cfg/codex-skin.json,/cfg/plugin/codex-skin,/work/.opencode/codex-skin.json,/work/.opencode/plugin/codex-skin
+codex_clean.backup_path=/cfg/codex-skin.json.bak-20261221-120000
+codex_clean.run_empty=no legacy codex state found
+hashcons_obj.share_eq=1
+hashcons_obj.share_physical=1
+hashcons_obj.sharer_string=abcd/1
+hashcons_obj.share_int=42
+shutdown_deadline.constants=10000/1500
+shutdown_deadline.format=0s,999ms,1s,1500ms,10s
+shutdown_deadline.report_empty=deadline; exiting. Still pending:\n  nothing tracked; the stuck finalizer is outside any LayerNode layer\n
+shutdown_deadline.report_pending=again; exiting. Still pending:\n  1.5s  layer-a\n  0.2s  layer-b\n
+shutdown_deadline.signal_name=SIGTERM,SIGINT,SIGHUP,signal 99
+context_usage.none=-
+context_usage.basic=160/prov/m1/-/0/0
+context_usage.cache=550/prov/m1/60/0/1
+context_usage.cold_start=150/prov/m1/0/1/1
+context_usage.boundary_missing=-
+context_usage.cost_tiers=10
+tui_find.parts=u1:message:0:Hello hello HELLO,a1:text:0:1:say hello
+tui_find.pattern=hello
+tui_find.pattern_empty=-
+tui_find.ranges=0-2,2-4
+tui_find.matches=u1:message:0,u1:message:1,u1:message:2,a1:text:0:0
+tui_find.counts=u1=3,a1=1
+tui_find.same_match=10
+memdiag.words_mb=0.0000/1.0000
+memdiag.on_dumper=0
+session_claim.sanitize=ses_abc-123____x_y
+session_claim.owned_by_self=0
+frontend_plugin.fields=plug/a,b/80/0/0
+frontend_plugin.spawn_missing=-
+port_owner.listeners=123@*,456@127.0.0.1
+port_owner.windows_listeners=1234@*:4096,5678@::1:4097
+port_owner.reserved_range=19405-19504/-
+port_owner.matches=1101
+port_owner.remedy_linux=Configure another port with `opencode service set port <port>` and start the service again.
+port_owner.remedy_windows=If it is an OpenCode process that stopped responding, end it in Task Manager's Details tab or with `taskkill /PID 1234 /F`; otherwise configure another port with `opencode service set port <port>`. Then start the service again.
+port_owner.managed_message=Managed service port 4096 on 127.0.0.1 is already in use by PID 1234 (opencode). Configure another port with `opencode service set port <port>` and start the service again.
+port_owner.managed_message_range=Managed service port 19450 on 127.0.0.1 is in a range Windows reserves (19405-19504). Configure another port with `opencode service set port <port>` and start the service again.
+gc_policy.parse_mb=64,128,32,-,-,-,-
+gc_policy.budget_tier=64/64/110
+gc_policy.by_tier=3
+gc_policy.derived=1.0/5.0/16/2
+tui_program_status.clip=a b c/abcde\xe2\x80\xa6/-
+tui_program_status.record_id=ses_abc-1.2/ses_b33ade8dd37fed2b
+tui_program_status.encode_blocked=\x1b]7501;state=blocked:id=ses_1:kind=permission:app=opencode:title=Title%3A x%3Dy:message=Permission needs input\x1b\\
+tui_program_status.root_idle=\x1b]7501;state=idle:app=opencode\x1b\\
+tui_program_status.root_multi_blocked=\x1b]7501;state=blocked:app=opencode:message=2 sessions need input\x1b\\
+tui_program_status.reports==\x1b]7501;state=working:app=opencode:title=T\x1b\\,ses_1=\x1b]7501;state=working:id=ses_1:app=opencode:title=T\x1b\\
+tui_program_status.local_sessions=a,c
+tui_program_status.mini_pending=ses_1:working
+claude_agent_proc.home_of=/home/x//
+claude_agent_proc.config_dirs=/home/x/.claude-work,/abs/dir
+claude_agent_proc.connection_env=ANTHROPIC_BASE_URL=https://example.invalid,ANTHROPIC_API_KEY=fake-key,CLAUDE_CONFIG_DIR=/home/x/.claude,ANTHROPIC_CUSTOM_HEADERS=X-Test: 1,CLAUDE_CODE_EXTRA_BODY={"a":1}
+claude_agent_proc.argv=--output-format,stream-json,--verbose,--input-format,stream-json,--thinking=adaptive,--thinking-display=summarized,--effort=high,--model=opus,--allowedTools=mcp__opencode__*,--tools=,--setting-sources=,--strict-mcp-config,--permission-mode=dontAsk,--include-partial-messages,--session-id=ses_1,--no-session-persistence,--settings,{"disableAllHooks":true}
+claude_agent_proc.argv_resume=--output-format,stream-json,--verbose,--input-format,stream-json,--resume=ses_0,--allowedTools=mcp__opencode__*,--tools=,--setting-sources=,--strict-mcp-config,--permission-mode=dontAsk,--settings,{"disableAllHooks":true}
+claude_agent_proc.initialize={"subtype":"initialize","hooks":{"PreToolUse":[{"hookCallbackIds":["hook_0"]}],"PostToolUse":[{"hookCallbackIds":["hook_1"]}]},"sdkMcpServers":["opencode"],"sdkMcpServerManifests":{"opencode":{"initializeResult":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"opencode","version":"1.0.0"}},"toolsListResult":{"tools":[{"name":"read","description":"Read","inputSchema":{},"annotations":{"readOnlyHint":false},"_meta":{"anthropic/alwaysLoad":true,"anthropic/maxResultSizeChars":500000}}]}}},"appendSystemPrompt":"extra","systemPromptSnapshot":false,"skills":[],"toolAliases":{"read":"mcp__opencode__read"}}
+job_recovery.status=running,completed,error,cancelled/-
+job_recovery.recovery_json={"kind":"video","sessionID":"ses_1","path":"/tmp/cat.mp4","videoID":"vid_1","target":{"base":{"absolute":"/work","environment":{"id":"local"}},"cwd":{"absolute":"/work/sub","environment":{"id":"local"}},"agent":"build","messageID":"msg_1","callID":"call_1","authorizedExternal":["/ext"]}}
+job_recovery.recovery_roundtrip=ses_1//tmp/cat.mp4/vid_1//work,/work/sub
+job_recovery.outputs=Video request finished. Saved video: /tmp/a.mp4.|Video request finished. Saved 2 videos: /tmp/a.mp4, /tmp/b.mp4.|Video request failed for /tmp/a.mp4: boom|Video request for /tmp/a.mp4 was cancelled.
+job_recovery.body_state=Video request for /tmp/cat.mp4 couldn't be saved after the server restarted: its project folder no longer exists.|cancelled|Video request finished. Saved video: /tmp/cat.mp4.
+job_recovery.notice=<background-result kind="video" id="vid_1" state="completed">\ndone\n</background-result>
+job_recovery.upsert_sql=INSERT INTO job (notification_id, id, session_id, child_session_id, kind, title, status, output, error, recovery, time_created, time_updated) VALUES (CAST(x'6e6f7469665f31' AS TEXT), CAST(x'7669645f31' AS TEXT), CAST(x'7365735f31' AS TEXT), NULL, CAST(x'766964656f' AS TEXT), CAST(x'636174' AS TEXT), CAST(x'72756e6e696e67' AS TEXT), NULL, NULL, CAST(x'7b226b696e64223a22766964656f222c2273657373696f6e4944223a227365735f31222c2270617468223a222f746d702f6361742e6d7034222c22766964656f4944223a227669645f31222c22746172676574223a7b2262617365223a7b226162736f6c757465223a222f776f726b222c22656e7669726f6e6d656e74223a7b226964223a226c6f63616c227d7d2c22637764223a7b226162736f6c757465223a222f776f726b2f737562222c22656e7669726f6e6d656e74223a7b226964223a226c6f63616c227d7d2c226167656e74223a226275696c64222c226d6573736167654944223a226d73675f31222c2263616c6c4944223a2263616c6c5f31222c22617574686f72697a656445787465726e616c223a5b222f657874225d7d7d' AS TEXT), 1000, 2000) ON CONFLICT(notification_id) DO UPDATE SET status = excluded.status, output = excluded.output, error = excluded.error, recovery = excluded.recovery, time_updated = excluded.time_updated;
+job_recovery.pending_memory=0
+html_entities.lookup=amp=&,lt=<,gt=>,quot=",apos=',nbsp=\xc2\xa0,copy=\xc2\xa9,hellip=\xe2\x80\xa6,zwj=\xe2\x80\x8d,nosuchentity=-
+html_entities.table_size=2125
+proxy_flag.validate=ok:http://127.0.0.1:8080,ok:socks5h://proxy.example:1080,ok:http://127.0.0.1:8080,err:--proxy: unsupported proxy URL scheme (use http://, https://, socks5:// or socks5h://),err:--proxy: invalid proxy URL,err:--proxy: missing proxy URL
+proxy_flag.extract_url=run,hi|explicit:http://127.0.0.1:8080
+proxy_flag.extract_bare=run,hi|auto
+proxy_flag.extract_eq=--,--proxy|explicit:socks5://127.0.0.1:1080
+proxy_flag.extract_empty=err:--proxy: missing proxy URL (use --proxy <url>, --proxy=<url>, or bare --proxy for sing-box)
+proxy_flag.outbound_vless=ok:{"type":"vless","tag":"proxy","server":"example.com","server_port":443,"uuid":"00000000-0000-0000-0000-000000000000","tls":{"enabled":true,"server_name":"example.com"}}
+proxy_flag.outbound_trojan=ok:{"type":"trojan","tag":"proxy","server":"example.com","server_port":443,"password":"fake-password","tls":{"enabled":true,"server_name":"example.com"}}
+proxy_flag.outbound_json=ok:{"type":"direct","tag":"proxy"}
+proxy_flag.outbound_bad=err:unrecognized node format
+proxy_flag.config={"log":{"level":"warn"},"inbounds":[{"type":"mixed","tag":"mixed-in","listen":"127.0.0.1","listen_port":1080}],"outbounds":[{"type":"direct"},{"type":"direct","tag":"direct"}],"route":{"final":"proxy"}}
+proxy_flag.percent_decode=a b%zz/
+browser_connection.constants=4/60000/64/65536
+browser_connection.errors=not_attached:[browser.not_attached] No browser is attached to this session. It attaches when the session is open in the OpenCode desktop app. No action ran. Continue without the browser; retry only after it attaches.|dispatch_failed:Could not dispatch browser.click. Check the desktop connection and call browser.tabs.list({}) before deciding whether to retry.|timeout:[browser.timeout] browser.click did not finish within 5 seconds; its outcome is unknown. Check the desktop connection, call browser.tabs.list({}), and inspect the tab or browser.files.list({tabID}) for completed work. Do not blindly repeat a mutating action or start another recording.
+browser_connection.base64=aGVsbG8//hello?/-
+browser_connection.json_string_field=tab
+browser_rpc.constants=5242880/65536/100000/30000
+browser_rpc.url=https://example.com/x/1/0/Agent browser tools cannot open extension pages such as chrome-extension://abc/: an extension page runs with that extension's privileges. Ask the user to open it from the extensions menu.
+browser_rpc.loopback=1101
+browser_rpc.matches_url=10
+browser_rpc.ids=10101
+browser_rpc.base64=aGVsbG8//ok:hello?
+browser_rpc.schema={"type":"object","properties":{"name":{"type":"string","maxLength":10},"count":{"type":"integer","minimum":0}},"required":["name"],"additionalProperties":false}
+browser_rpc.validate=ok|err:value exceeds 3 characters|err:missing field name
+browser_tools.strings=110/1.5/"a\\"b"
+browser_tools.paths=/a/b|/work/sub/file.txt|/abs/file.txt|10|sub/file.txt|c.txt|/a/b|.txt
+browser_tools.fields=1/2.5/{"n":2.5,"b":true}
+browser_tools.message_json_roundtrip={"s":"x","i":3,"f":2.5,"b":false,"n":null}
+browser_tools.authorize_files=ok:unit
+browser_tools.percent_decode=a b/c
+claude_agent.record_key=sessions/ses_1|sessions/ses_1:/home/x/.claude
+claude_agent.record_json={"claudeSessionID":"cs_1","history":[{"hash":"h1","claudeMessageID":"cm_1"}],"interrupted":false}
+claude_agent.record_roundtrip=cs_1/1/0
+claude_agent.canonical_hash=43258cff783fe7036d8a43033f830adfc60ec037382473548ac742b888292777
+claude_agent.groups=user:0-1:0e6af4e7,assistant:1-2:d5de784b
+claude_agent.decide_fresh=fresh:0
+claude_agent.model_name=Claude Opus 5.5|Other
+claude_agent.version=10/-
+claude_agent.replace_all=x-b-x
+ae11 s14-pre oracle PASS

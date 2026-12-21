@@ -1,0 +1,62 @@
+# AE11-S14-PRE harness skeleton manifest: whole+object link
+# smoke for the 21 modules lib/ gained at the 181 baseline
+# e5af76204ac321e545ba905b472d30f57ea6de2b, all uncovered in
+# cat-sla-overwrite a807495d53b5fa19f0396c2db1e927b574ec5ca3
+# (see ae11_s14pre_inventory.md). Placeholder surfaces only:
+# each line carries the module's expected oracle row count from
+# ae11_s14pre_oracle/expected.txt (116 rows total); no SLA port
+# of these modules exists yet. Only str_util is assembled (for
+# Str printing). Heap caliber SA_HEAP_BYTES=1900000000,
+# fn-size peak must stay < 5000.
+group = "s14-pre-181-inventory"
+baseline = "e5af76204ac321e545ba905b472d30f57ea6de2b"
+mainline = "a807495d53b5fa19f0396c2db1e927b574ec5ca3"
+main = "ae11_s14pre_main.sla"
+crates = ["str_util"]
+modules = [
+  "browser_connection",
+  "browser_rpc",
+  "browser_tools",
+  "claude_agent",
+  "claude_agent_proc",
+  "codex_clean",
+  "context_usage",
+  "frontend_plugin",
+  "gc_policy",
+  "hashcons_obj",
+  "html_entities",
+  "job_recovery",
+  "memdiag",
+  "port_owner",
+  "prompt_guard",
+  "proxy_flag",
+  "session_claim",
+  "shutdown_deadline",
+  "startup_target",
+  "tui_find",
+  "tui_program_status",
+]
+expected = [
+  "ae11 s14-pre browser_connection placeholder oracle_rows=4",
+  "ae11 s14-pre browser_rpc placeholder oracle_rows=8",
+  "ae11 s14-pre browser_tools placeholder oracle_rows=6",
+  "ae11 s14-pre claude_agent placeholder oracle_rows=9",
+  "ae11 s14-pre claude_agent_proc placeholder oracle_rows=6",
+  "ae11 s14-pre codex_clean placeholder oracle_rows=3",
+  "ae11 s14-pre context_usage placeholder oracle_rows=6",
+  "ae11 s14-pre frontend_plugin placeholder oracle_rows=2",
+  "ae11 s14-pre gc_policy placeholder oracle_rows=4",
+  "ae11 s14-pre hashcons_obj placeholder oracle_rows=4",
+  "ae11 s14-pre html_entities placeholder oracle_rows=2",
+  "ae11 s14-pre job_recovery placeholder oracle_rows=8",
+  "ae11 s14-pre memdiag placeholder oracle_rows=2",
+  "ae11 s14-pre port_owner placeholder oracle_rows=8",
+  "ae11 s14-pre prompt_guard placeholder oracle_rows=5",
+  "ae11 s14-pre proxy_flag placeholder oracle_rows=11",
+  "ae11 s14-pre session_claim placeholder oracle_rows=2",
+  "ae11 s14-pre shutdown_deadline placeholder oracle_rows=5",
+  "ae11 s14-pre startup_target placeholder oracle_rows=6",
+  "ae11 s14-pre tui_find placeholder oracle_rows=7",
+  "ae11 s14-pre tui_program_status placeholder oracle_rows=8",
+  "ae11 s14-pre PASS",
+]
