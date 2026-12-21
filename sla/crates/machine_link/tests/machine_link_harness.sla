@@ -1,0 +1,945 @@
+// Differential harness for machine_link: mirrors
+// oracle_machine_link.ml case-for-case. Canonical lines:
+// strings escaped (\" \\ \n \r \t, other bytes <0x20 or >=0x7f
+// as \xNN), byte strings as lowercase hex, floats as unsigned
+// IEEE bits decimal. The fixture directory is the literal
+// "/cwd". Nondeterministic values (uuids, grant tokens, pids,
+// mtimes, timestamps) are canonicalized by the same rules as
+// the oracle (first-seen U<n>/T<n> mapping, pid 4242, NOW).
+@import "../src/machine_link.sla";
+
+fn h_hex2(b: i64) -> Str {
+    let digits: Str = ml_s("0123456789abcdef");
+    let out: Vec<u8> = Vec::new();
+    out.push(ml_byte(digits, b >> 4) as u8);
+    out.push(ml_byte(digits, b & 15) as u8);
+    return str_from_vec(out);
+}
+
+fn h_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(34);
+    let i: i64 = 0;
+    while i < ml_len(s) {
+        let b: i64 = ml_byte(s, i);
+        if b == 34 {
+            out.push(92); out.push(34);
+        } else if b == 92 {
+            out.push(92); out.push(92);
+        } else if b == 10 {
+            out.push(92); out.push(110);
+        } else if b == 13 {
+            out.push(92); out.push(114);
+        } else if b == 9 {
+            out.push(92); out.push(116);
+        } else if b < 32 || b >= 127 {
+            out.push(92); out.push(120);
+            let h: Str = h_hex2(b);
+            out.push(ml_byte(h, 0) as u8);
+            out.push(ml_byte(h, 1) as u8);
+        } else {
+            out.push(b as u8);
+        };
+        i = i + 1;
+    }
+    out.push(34);
+    return str_from_vec(out);
+}
+
+fn h_hex(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < ml_len(s) {
+        let h: Str = h_hex2(ml_byte(s, i));
+        out.push(ml_byte(h, 0) as u8);
+        out.push(ml_byte(h, 1) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_line(s: Str) { str_println(s); }
+fn h_b(b: bool) -> Str { if b { return ml_s("1"); }; return ml_s("0"); }
+fn h_oi(o: Option<i64>) -> Str {
+    return match o { None => { ml_s("-") }, Some(v) => { ml_i64_str(v) } };
+}
+fn h_ob(o: Option<bool>) -> Str {
+    return match o { None => { ml_s("-") }, Some(v) => { h_b(v) } };
+}
+fn h_os(o: Option<Str>) -> Str {
+    return match o { None => { ml_s("-") }, Some(v) => { h_esc(v) } };
+}
+fn h_oh(o: Option<Str>) -> Str {
+    return match o { None => { ml_s("-") }, Some(v) => { h_hex(v) } };
+}
+
+fn h_err(e: MlErr) -> Str {
+    return match e {
+        MlErr::Refused => { ml_s("raise:Refused") },
+        MlErr::Closed => { ml_s("raise:Closed") },
+        MlErr::Failure(m) => { ml_cat(ml_s("raise:Failure:"), h_esc(m)) },
+        MlErr::InvalidArg(m) => { ml_cat(ml_s("raise:Invalid_argument:"), h_esc(m)) },
+        MlErr::SysError(m) => { ml_cat(ml_s("raise:Sys_error:"), h_esc(m)) },
+        MlErr::UnixError(m) => { ml_cat(ml_s("raise:Unix_error:"), h_esc(m)) },
+        MlErr::ChannelError(code, message, fs_error) => {
+            let fs: Str = match fs_error {
+                None => { ml_s("-") },
+                Some(j) => { h_jshow(&j) }
+            };
+            ml_cat5(ml_s("raise:Channel_error:"), ml_i64_str(code), ml_s(":"), h_esc(message), ml_cat(ml_s(":"), fs))
+        }
+    };
+}
+
+// --- canonicalization state (uuid/token first-seen mapping) ---
+
+struct HCanon {
+    uuid_keys: Vec<Str>,
+    uuid_vals: Vec<Str>,
+    token_keys: Vec<Str>,
+    token_vals: Vec<Str>,
+}
+
+fn h_canon_new() -> HCanon {
+    return HCanon {
+        uuid_keys: Vec::new(), uuid_vals: Vec::new(),
+        token_keys: Vec::new(), token_vals: Vec::new(),
+    };
+}
+
+fn h_is_uuid_shape(s: Str) -> bool {
+    if ml_len(s) != 36 { return false; };
+    if ml_byte(s, 8) != 45 || ml_byte(s, 13) != 45 || ml_byte(s, 18) != 45 || ml_byte(s, 23) != 45 {
+        return false;
+    };
+    let i: i64 = 0;
+    let ok: bool = true;
+    while i < 36 && ok {
+        if i != 8 && i != 13 && i != 18 && i != 23 {
+            let b: i64 = ml_byte(s, i);
+            let hexd: bool = (b >= 48 && b <= 57) || (b >= 97 && b <= 102) || (b >= 65 && b <= 70);
+            if !hexd { ok = false; };
+        };
+        i = i + 1;
+    }
+    return ok;
+}
+
+fn h_cuuid(c: &HCanon, s: Str) -> Str {
+    let i: i64 = 0;
+    let found: Str = ml_s("");
+    let done: bool = false;
+    while i < len(c.uuid_keys) as i64 && !done {
+        if ml_eq(c.uuid_keys[i], s) { found = c.uuid_vals[i]; done = true; };
+        i = i + 1;
+    }
+    if done { return found; };
+    let mapped: Str = ml_cat(ml_s("U"), ml_i64_str((len(c.uuid_keys) as i64) + 1));
+    c.uuid_keys.push(s);
+    c.uuid_vals.push(mapped);
+    return mapped;
+}
+
+fn h_ctoken(c: &HCanon, s: Str) -> Str {
+    let i: i64 = 0;
+    let found: Str = ml_s("");
+    let done: bool = false;
+    while i < len(c.token_keys) as i64 && !done {
+        if ml_eq(c.token_keys[i], s) { found = c.token_vals[i]; done = true; };
+        i = i + 1;
+    }
+    if done { return found; };
+    let mapped: Str = ml_cat(ml_s("T"), ml_i64_str((len(c.token_keys) as i64) + 1));
+    c.token_keys.push(s);
+    c.token_vals.push(mapped);
+    return mapped;
+}
+
+fn h_json_is_number(j: &JsonT) -> bool {
+    return match j { JsonT::JNumber(_) => { true }, _ => { false } };
+}
+
+fn h_json_as_string(j: &JsonT) -> Option<Str> {
+    let owned: JsonT = ml_json_clone(j);
+    return match owned {
+        JsonT::JString(s) => { Some(s) },
+        _ => { None }
+    };
+}
+
+fn h_canon_field_value(c: &HCanon, key: Str, value: JsonT, is_dir: bool) -> JsonT {
+    if ml_eq(key, ml_s("mtimeMs")) && h_json_is_number(&value) {
+        return JsonT::JNumber(ml_s("0"));
+    };
+    if ml_eq(key, ml_s("pid")) && h_json_is_number(&value) {
+        return JsonT::JNumber(ml_s("4242"));
+    };
+    if ml_eq(key, ml_s("size")) && is_dir && h_json_is_number(&value) {
+        return JsonT::JNumber(ml_s("0"));
+    };
+    if ml_eq(key, ml_s("token")) {
+        return match h_json_as_string(&value) {
+            Some(s) => { JsonT::JString(h_ctoken(c, s)) },
+            None => { h_canon_json(c, &value) }
+        };
+    };
+    return match h_json_as_string(&value) {
+        Some(s) => {
+            if h_is_uuid_shape(s) { JsonT::JString(h_cuuid(c, s)) }
+            else { h_canon_json(c, &value) }
+        },
+        None => { h_canon_json(c, &value) }
+    };
+}
+
+fn h_canon_is_dir(fields: &Vec<JsonTField>) -> bool {
+    let has_size: bool = false;
+    let has_mtime: bool = false;
+    let type_is_dir: bool = false;
+    let i0: i64 = 0;
+    while i0 < len(fields) as i64 {
+        if ml_eq(fields[i0].key, ml_s("type")) {
+            match h_json_as_string(&fields[i0].value) {
+                Some(s) => { if ml_eq(s, ml_s("directory")) { type_is_dir = true; }; },
+                None => {}
+            }
+        };
+        if ml_eq(fields[i0].key, ml_s("size")) { has_size = true; };
+        if ml_eq(fields[i0].key, ml_s("mtimeMs")) { has_mtime = true; };
+        i0 = i0 + 1;
+    }
+    return type_is_dir && has_size && has_mtime;
+}
+
+fn h_canon_object(c: &HCanon, fields: Vec<JsonTField>) -> JsonT {
+    let is_dir: bool = h_canon_is_dir(&fields);
+    let out: Vec<JsonTField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) as i64 {
+        let key: Str = fields[i].key;
+        let value: JsonT = ml_json_clone(&fields[i].value);
+        let canon_value: JsonT = h_canon_field_value(c, key, value, is_dir);
+        out.push(JsonTField { key: key, value: canon_value });
+        i = i + 1;
+    }
+    return JsonT::JObject(out);
+}
+
+fn h_canon_array(c: &HCanon, items: Vec<JsonT>) -> JsonT {
+    let out: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) as i64 {
+        out.push(h_canon_json(c, &items[i]));
+        i = i + 1;
+    }
+    return JsonT::JArray(out);
+}
+
+fn h_canon_json(c: &HCanon, j: &JsonT) -> JsonT {
+    let owned: JsonT = ml_json_clone(j);
+    return match owned {
+        JsonT::JObject(fields) => { h_canon_object(c, fields) },
+        JsonT::JArray(items) => { h_canon_array(c, items) },
+        JsonT::JString(s) => {
+            if h_is_uuid_shape(s) { JsonT::JString(h_cuuid(c, s)) } else { JsonT::JString(s) }
+        },
+        _ => { owned }
+    };
+}
+
+fn h_jshow_c(c: &HCanon, j: &JsonT) -> Str {
+    let canon: JsonT = h_canon_json(c, j);
+    return h_esc(ml_json_to_string(&canon));
+}
+
+fn h_jshow(j: &JsonT) -> Str {
+    // only used where no uuid/token canonicalization can apply
+    return h_esc(ml_json_to_string(j));
+}
+
+fn h_unhex(s: string) -> Str { return ml_hex_bytes_exn(ml_s(s)); }
+
+fn h_byte_range(n: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < n { out.push((i & 255) as u8); i = i + 1; }
+    return str_from_vec(out);
+}
+
+fn h_pattern(n: i64, seed: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < n {
+        out.push(((i * 31 + seed * 17 + (i >> 3)) & 255) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_repeat(byte: i64, n: i64) -> Str { return ml_repeat(byte, n); }
+
+fn h_join(parts: Vec<Str>) -> Str {
+    let out: Str = ml_s("");
+    let i: i64 = 0;
+    while i < len(parts) as i64 {
+        out = ml_cat(out, parts[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_kv(key: string, value: Str) -> Str {
+    return ml_cat(ml_s(key), value);
+}
+
+fn h_kvi(key: string, value: i64) -> Str {
+    return ml_cat(ml_s(key), ml_i64_str(value));
+}
+
+// ================= A: constants + crypto =================
+
+fn h_a1() {
+    let p: Vec<Str> = Vec::new();
+    p.push(h_kvi("A1.const pmin=", ml_protocol_min()));
+    p.push(h_kvi(" pmax=", ml_protocol_max()));
+    p.push(h_kv(" wv=", h_esc(ml_worker_version())));
+    p.push(h_kv(" link=", h_esc(ml_link_path())));
+    p.push(h_kvi(" ttl=", ml_invite_ttl_ms()));
+    p.push(h_kv(" deadline=", ml_u64_str(f64_to_bits(10.0))));
+    p.push(h_kvi(" maxhs=", ml_max_handshakes()));
+    p.push(h_kvi(" close=", ml_close_code()));
+    h_line(h_join(p));
+    let p2: Vec<Str> = Vec::new();
+    p2.push(h_kvi("A1.frames min=", ml_min_frame()));
+    p2.push(h_kvi(" max=", ml_max_frame()));
+    p2.push(h_kvi(" piece=", ml_piece_length()));
+    p2.push(h_kvi(" maxmsg=", ml_max_message()));
+    p2.push(h_kvi(" rekey=", ml_rekey_interval()));
+    p2.push(h_kvi(" bulkth=", ml_bulk_threshold()));
+    p2.push(h_kvi(" maxbuf=", ml_max_buffered_bulk_read()));
+    h_line(h_join(p2));
+    let p3: Vec<Str> = Vec::new();
+    p3.push(h_kvi("A1.mux hdr=", ml_mux_header_len()));
+    p3.push(h_kvi(" maxpay=", ml_mux_max_payload()));
+    p3.push(h_kvi(" ctrlch=", ml_mux_control_channel()));
+    p3.push(h_kvi(" maxctrl=", ml_mux_max_control_message()));
+    p3.push(h_kvi(" icc=", ml_mux_initial_control_credit()));
+    p3.push(h_kvi(" dcc=", ml_mux_default_control_credit()));
+    p3.push(h_kvi(" dbc=", ml_mux_default_bulk_credit()));
+    p3.push(h_kvi(" pcc=", ml_mux_per_channel_bulk_credit()));
+    p3.push(h_kvi(" rbc=", ml_mux_relayed_bulk_credit()));
+    p3.push(h_kvi(" rpcc=", ml_mux_relayed_per_channel_bulk_credit()));
+    p3.push(h_kvi(" rbp=", ml_mux_relayed_bulk_payload()));
+    p3.push(h_kvi(" minwin=", ml_mux_min_channel_window()));
+    p3.push(h_kvi(" maxch=", ml_mux_max_concurrent_channels()));
+    p3.push(h_kvi(" tomb=", ml_mux_reset_tombstone_cap()));
+    p3.push(h_kvi(" maxwin=", ml_mux_max_window()));
+    p3.push(h_kvi(" maxreason=", ml_mux_max_reason_bytes()));
+    h_line(h_join(p3));
+    let p4: Vec<Str> = Vec::new();
+    p4.push(h_kvi("A1.kinds settings=", ml_mux_kind_settings()));
+    p4.push(h_kvi(" open=", ml_mux_kind_open()));
+    p4.push(h_kvi(" ack=", ml_mux_kind_open_ack()));
+    p4.push(h_kvi(" data=", ml_mux_kind_data()));
+    p4.push(h_kvi(" wu=", ml_mux_kind_window_update()));
+    p4.push(h_kvi(" reset=", ml_mux_kind_reset()));
+    p4.push(h_kvi(" goaway=", ml_mux_kind_go_away()));
+    p4.push(h_kvi(" fin=", ml_mux_flag_fin()));
+    p4.push(h_kvi(" msgend=", ml_mux_flag_msg_end()));
+    h_line(h_join(p4));
+    let p5: Vec<Str> = Vec::new();
+    p5.push(h_kvi("A1.resetcodes cancel=", ml_mux_reset_cancel()));
+    p5.push(h_kvi(" proto=", ml_mux_reset_protocol_error()));
+    p5.push(h_kvi(" flow=", ml_mux_reset_flow_control()));
+    p5.push(h_kvi(" unsup=", ml_mux_reset_unsupported()));
+    p5.push(h_kvi(" io=", ml_mux_reset_io_error()));
+    p5.push(h_kvi(" denied=", ml_mux_reset_denied()));
+    p5.push(h_kvi(" super=", ml_mux_reset_superseded()));
+    h_line(h_join(p5));
+    h_budgets(ml_s("default"), ml_mux_default_budgets());
+    h_budgets(ml_s("workerd"), ml_mux_workerd_budgets());
+    h_quantum(0, false); h_quantum(0, true);
+    h_quantum(1, false); h_quantum(1, true);
+    h_quantum(2, false); h_quantum(2, true);
+    h_quantum(3, false); h_quantum(3, true);
+    h_line(ml_cat(ml_s("A1.classofopen "), ml_mux_channel_class_name(3)));
+    let p6: Vec<Str> = Vec::new();
+    p6.push(h_kv("A1.join prefix=", h_esc(ml_join_prefix())));
+    p6.push(h_kvi(" max=", ml_join_max_length()));
+    p6.push(h_kv(" prologue=", h_esc(ml_prologue())));
+    p6.push(h_kv(" home=", h_esc(ml_home_label())));
+    p6.push(h_kv(" machine=", h_esc(ml_machine_label())));
+    h_line(h_join(p6));
+    let p7: Vec<Str> = Vec::new();
+    p7.push(h_kvi("A1.noise max=", ml_noise_max_message()));
+    p7.push(h_kvi(" tag=", ml_noise_tag_length()));
+    p7.push(h_kv(" name=", h_esc(ml_noise_protocol_name())));
+    h_line(h_join(p7));
+}
+
+fn h_budgets(name: Str, b: MlMuxBudgets) {
+    let p: Vec<Str> = Vec::new();
+    p.push(h_kv("A1.budgets ", name));
+    p.push(h_kvi(" control=", b.control));
+    p.push(h_kvi(" pty=", b.pty));
+    p.push(h_kvi(" mcp=", b.mcp));
+    p.push(h_kvi(" bulk=", b.bulk));
+    h_line(h_join(p));
+}
+
+fn h_quantum(cls: i64, relayed: bool) {
+    let p: Vec<Str> = Vec::new();
+    p.push(h_kv("A1.quantum ", ml_mux_channel_class_name(cls)));
+    p.push(h_kv(" relayed=", h_b(relayed)));
+    p.push(h_kvi(" q=", ml_mux_quantum_of_class(cls, relayed)));
+    h_line(h_join(p));
+}
+
+fn h_a2_cases() -> Vec<Str> {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(ml_s(""));
+    cases.push(ml_s("f"));
+    cases.push(ml_s("fo"));
+    cases.push(ml_s("foo"));
+    cases.push(ml_s("foob"));
+    cases.push(ml_s("fooba"));
+    cases.push(ml_s("foobar"));
+    cases.push(h_unhex("fffefd"));
+    cases.push(h_unhex("000000"));
+    cases.push(h_byte_range(256));
+    cases.push(h_pattern(100, 7));
+    cases.push(h_pattern(1024, 3));
+    return cases;
+}
+
+fn h_a2() {
+    let cases: Vec<Str> = h_a2_cases();
+    let i: i64 = 0;
+    while i < len(cases) as i64 {
+        let p: Vec<Str> = Vec::new();
+        p.push(h_kvi("A2.b64url_enc ", i));
+        p.push(ml_s(" "));
+        p.push(h_esc(ml_b64url_encode(cases[i])));
+        h_line(h_join(p));
+        let p2: Vec<Str> = Vec::new();
+        p2.push(h_kvi("A2.b64url_rt ", i));
+        p2.push(ml_s(" "));
+        p2.push(h_oh(ml_b64url_decode(ml_b64url_encode(cases[i]))));
+        h_line(h_join(p2));
+        i = i + 1;
+    }
+    let dec: Vec<Str> = Vec::new();
+    dec.push(ml_s("")); dec.push(ml_s("Zg")); dec.push(ml_s("Zg==")); dec.push(ml_s("Zm8"));
+    dec.push(ml_s("Zm9v")); dec.push(ml_s("Zm9vYg")); dec.push(ml_s("Zm9vYmE")); dec.push(ml_s("Zm9vYmFy"));
+    dec.push(ml_s("A")); dec.push(ml_s("AB")); dec.push(ml_s("ABC")); dec.push(ml_s("AB=C"));
+    dec.push(ml_s("AB C")); dec.push(ml_s("####")); dec.push(ml_s("-_")); dec.push(ml_s("-_-"));
+    dec.push(ml_s("____")); dec.push(ml_s("Zg\n")); dec.push(ml_s("Zm9v\nYmFy")); dec.push(ml_s("Zm9vYmFyAAAA"));
+    dec.push(ml_s("AA")); dec.push(ml_s("AAA")); dec.push(ml_s("AAAA")); dec.push(ml_s("AAAAA"));
+    dec.push(ml_s("AB")); dec.push(ml_s("AC"));
+    let j: i64 = 0;
+    while j < len(dec) as i64 {
+        let p: Vec<Str> = Vec::new();
+        p.push(h_kvi("A2.b64url_dec ", j));
+        p.push(ml_s(" "));
+        p.push(h_esc(dec[j]));
+        p.push(ml_s(" -> "));
+        p.push(h_oh(ml_b64url_decode(dec[j])));
+        h_line(h_join(p));
+        j = j + 1;
+    }
+}
+
+fn h_a3() {
+    let cases: Vec<Str> = h_a2_cases();
+    let i: i64 = 0;
+    while i < len(cases) as i64 {
+        let p: Vec<Str> = Vec::new();
+        p.push(h_kvi("A3.b64_enc ", i));
+        p.push(ml_s(" "));
+        p.push(h_esc(ml_base64_encode(cases[i])));
+        h_line(h_join(p));
+        i = i + 1;
+    }
+    let dec: Vec<Str> = Vec::new();
+    dec.push(ml_s("")); dec.push(ml_s("Zg==")); dec.push(ml_s("Zg")); dec.push(ml_s("Z g=="));
+    dec.push(ml_s("Zg==\n")); dec.push(ml_s("Zm8=")); dec.push(ml_s("Zm9v")); dec.push(ml_s("Zm9vYg=="));
+    dec.push(ml_s("Zm9vYmE=")); dec.push(ml_s("####")); dec.push(ml_s("Z===")); dec.push(ml_s("Zg==Zg=="));
+    dec.push(ml_s("Zm9v\r\nYmFy")); dec.push(ml_s("Zm9v YmFy")); dec.push(ml_s("AB")); dec.push(ml_s("ABC"));
+    dec.push(ml_s("ABCD")); dec.push(ml_s("ABCDE")); dec.push(ml_s("+/+/")); dec.push(ml_s("-_"));
+    dec.push(ml_s("AB=C")); dec.push(ml_s("\tZm9v"));
+    let j: i64 = 0;
+    while j < len(dec) as i64 {
+        let p: Vec<Str> = Vec::new();
+        p.push(h_kvi("A3.b64_dec ", j));
+        p.push(ml_s(" "));
+        p.push(h_esc(dec[j]));
+        p.push(ml_s(" -> "));
+        p.push(h_oh(ml_base64_decode(dec[j])));
+        h_line(h_join(p));
+        j = j + 1;
+    }
+}
+
+fn h_a4() {
+    let sha_cases: Vec<Str> = Vec::new();
+    sha_cases.push(ml_s(""));
+    sha_cases.push(ml_s("abc"));
+    sha_cases.push(ml_s("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"));
+    sha_cases.push(h_repeat(97, 100000));
+    sha_cases.push(h_pattern(4096, 11));
+    sha_cases.push(h_repeat(120, 55));
+    sha_cases.push(h_repeat(120, 56));
+    sha_cases.push(h_repeat(120, 64));
+    sha_cases.push(h_repeat(120, 65));
+    sha_cases.push(h_repeat(120, 119));
+    sha_cases.push(h_repeat(120, 120));
+    let i: i64 = 0;
+    while i < len(sha_cases) as i64 {
+        let p: Vec<Str> = Vec::new();
+        p.push(h_kvi("A4.sha256 ", i));
+        p.push(ml_s(" "));
+        p.push(h_hex(ml_sha256(sha_cases[i])));
+        h_line(h_join(p));
+        i = i + 1;
+    }
+    h_hmac(0, h_repeat(11, 20), ml_s("Hi There"));
+    h_hmac(1, ml_s("Jefe"), ml_s("what do ya want for nothing?"));
+    h_hmac(2, h_repeat(170, 20), h_repeat(221, 50));
+    h_hmac(3, h_repeat(170, 131), ml_s("Test Using Larger Than Block-Size Key - Hash Key First"));
+    h_hmac(4, ml_s(""), ml_s(""));
+    h_hmac(5, ml_s("key"), ml_s(""));
+    h_hmac(6, ml_s(""), ml_s("message"));
+    h_hmac(7, h_repeat(12, 64), ml_s("Test With Truncation"));
+    h_hmac(8, h_repeat(107, 65), ml_s("long key"));
+    h_hmac(9, h_pattern(100, 5), h_pattern(200, 9));
+    h_ct(0, ml_s(""), ml_s(""));
+    h_ct(1, ml_s("a"), ml_s("a"));
+    h_ct(2, ml_s("a"), ml_s("b"));
+    h_ct(3, ml_s("abc"), ml_s("abc"));
+    h_ct(4, ml_s("abc"), ml_s("abd"));
+    h_ct(5, ml_s("abc"), ml_s("abcd"));
+    h_ct(6, ml_s("abcd"), ml_s("abc"));
+    h_ct(7, h_unhex("00ff"), h_unhex("00ff"));
+    h_ct(8, h_unhex("00ff"), h_unhex("00fe"));
+    h_ct(9, h_pattern(64, 1), h_pattern(64, 1));
+    h_ct(10, h_pattern(64, 1), h_pattern(64, 2));
+}
+
+fn h_hmac(i: i64, key: Str, message: Str) {
+    let p: Vec<Str> = Vec::new();
+    p.push(h_kvi("A4.hmac ", i));
+    p.push(ml_s(" "));
+    p.push(h_hex(ml_hmac_sha256(key, message)));
+    h_line(h_join(p));
+}
+
+fn h_ct(i: i64, a: Str, b: Str) {
+    let p: Vec<Str> = Vec::new();
+    p.push(h_kvi("A5.ct ", i));
+    p.push(ml_s(" "));
+    p.push(h_b(ml_constant_time_equal(a, b)));
+    h_line(h_join(p));
+}
+
+fn h_a6() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(ml_s(""));
+    cases.push(ml_s("abc"));
+    cases.push(ml_s("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"));
+    cases.push(ml_s("The quick brown fox jumps over the lazy dog"));
+    cases.push(h_repeat(121, 55));
+    cases.push(h_repeat(121, 56));
+    cases.push(h_repeat(121, 64));
+    cases.push(h_repeat(122, 1000));
+    cases.push(h_pattern(777, 4));
+    let i: i64 = 0;
+    while i < len(cases) as i64 {
+        let p: Vec<Str> = Vec::new();
+        p.push(h_kvi("A6.sha1 ", i));
+        p.push(ml_s(" "));
+        p.push(h_hex(ml_sha1(cases[i])));
+        h_line(h_join(p));
+        i = i + 1;
+    }
+    h_wsaccept(0, ml_s("dGhlIHNhbXBsZSBub25jZQ=="));
+    h_wsaccept(1, ml_s(""));
+    h_wsaccept(2, ml_s("x"));
+    h_wsaccept(3, ml_s("AAAAAAAAAAAAAAAAAAAAAA=="));
+    let hex_cases: Vec<Str> = Vec::new();
+    hex_cases.push(ml_s("")); hex_cases.push(ml_s("00ff10")); hex_cases.push(ml_s("0"));
+    hex_cases.push(ml_s("000")); hex_cases.push(ml_s("zz")); hex_cases.push(ml_s("0g"));
+    hex_cases.push(ml_s("FF")); hex_cases.push(ml_s("abcdef")); hex_cases.push(ml_s("abcde"));
+    hex_cases.push(ml_s("_1")); hex_cases.push(ml_s("1_")); hex_cases.push(ml_s("__"));
+    hex_cases.push(ml_s("+1")); hex_cases.push(ml_s(" 1")); hex_cases.push(ml_s("1 "));
+    let j: i64 = 0;
+    while j < len(hex_cases) as i64 {
+        let p: Vec<Str> = Vec::new();
+        p.push(h_kvi("A8.hex ", j));
+        p.push(ml_s(" "));
+        match ml_hex_bytes(hex_cases[j]) {
+            Ok(v) => { p.push(h_hex(v)); },
+            Err(e) => { p.push(h_err(e)); }
+        }
+        h_line(h_join(p));
+        j = j + 1;
+    }
+}
+
+fn h_wsaccept(i: i64, key: Str) {
+    let p: Vec<Str> = Vec::new();
+    p.push(h_kvi("A7.wsaccept ", i));
+    p.push(ml_s(" "));
+    p.push(h_esc(ml_ws_accept_key(key)));
+    h_line(h_join(p));
+}
+
+fn h_a9() {
+    let z32: Str = h_repeat(0, 32);
+    let z12: Str = h_repeat(0, 12);
+    h_line(ml_cat(ml_s("A9.gcm1 "), h_hex(ml_aes_gcm_encrypt(z32, z12, ml_s(""), ml_s("")))));
+    h_line(ml_cat(ml_s("A9.gcm2 "), h_hex(ml_aes_gcm_encrypt(z32, z12, ml_s(""), h_repeat(0, 16)))));
+    let key1: Str = h_unhex("feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308");
+    let nonce1: Str = h_unhex("cafebabefacedbaddecaf888");
+    let pt1: Str = h_unhex("d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39");
+    let ad1: Str = h_unhex("feedfacedeadbeeffeedfacedeadbeefabaddad2");
+    let ct1: Str = ml_aes_gcm_encrypt(key1, nonce1, ad1, pt1);
+    h_line(ml_cat(ml_s("A9.gcm3 "), h_hex(ct1)));
+    h_line(ml_cat(ml_s("A9.gcm3dec "), h_oh(ml_aes_gcm_decrypt(key1, nonce1, ad1, ct1))));
+    let lengths: Vec<i64> = Vec::new();
+    lengths.push(0); lengths.push(1); lengths.push(15); lengths.push(16); lengths.push(17);
+    lengths.push(31); lengths.push(32); lengths.push(33); lengths.push(63); lengths.push(64);
+    lengths.push(65); lengths.push(100); lengths.push(255); lengths.push(1000);
+    let i: i64 = 0;
+    while i < len(lengths) as i64 {
+        let pt: Str = h_pattern(lengths[i], i + 1);
+        let ad: Str = h_pattern(i * 3, 2);
+        let ct: Str = ml_aes_gcm_encrypt(h_pattern(32, 8), h_pattern(12, 9), ad, pt);
+        let p: Vec<Str> = Vec::new();
+        p.push(h_kvi("A9.gcmrt ", i));
+        p.push(ml_s(" "));
+        p.push(h_hex(ct));
+        h_line(h_join(p));
+        let p2: Vec<Str> = Vec::new();
+        p2.push(h_kvi("A9.gcmdec ", i));
+        p2.push(ml_s(" "));
+        p2.push(h_oh(ml_aes_gcm_decrypt(h_pattern(32, 8), h_pattern(12, 9), ad, ct)));
+        h_line(h_join(p2));
+        i = i + 1;
+    }
+    let base_ct: Str = ml_aes_gcm_encrypt(h_repeat(1, 32), h_repeat(2, 12), ml_s("ad"), ml_s("hello machine"));
+    h_line(ml_cat(ml_s("A9.tamper_ct "), h_oh(ml_aes_gcm_decrypt(h_repeat(1, 32), h_repeat(2, 12), ml_s("ad"), h_flip(base_ct, 0)))));
+    h_line(ml_cat(ml_s("A9.tamper_tag "), h_oh(ml_aes_gcm_decrypt(h_repeat(1, 32), h_repeat(2, 12), ml_s("ad"), h_flip(base_ct, ml_len(base_ct) - 1)))));
+    h_line(ml_cat(ml_s("A9.tamper_ad "), h_oh(ml_aes_gcm_decrypt(h_repeat(1, 32), h_repeat(2, 12), ml_s("ae"), base_ct))));
+    h_line(ml_cat(ml_s("A9.tamper_key "), h_oh(ml_aes_gcm_decrypt(h_repeat(3, 32), h_repeat(2, 12), ml_s("ad"), base_ct))));
+    h_line(ml_cat(ml_s("A9.tamper_nonce "), h_oh(ml_aes_gcm_decrypt(h_repeat(1, 32), h_repeat(3, 12), ml_s("ad"), base_ct))));
+    h_line(ml_cat(ml_s("A9.trunc15 "), h_oh(ml_aes_gcm_decrypt(z32, z12, ml_s(""), h_repeat(0, 15)))));
+    h_line(ml_cat(ml_s("A9.trunc16 "), h_oh(ml_aes_gcm_decrypt(z32, z12, ml_s(""), h_repeat(0, 16)))));
+    h_line(ml_cat(ml_s("A9.trunc0 "), h_oh(ml_aes_gcm_decrypt(z32, z12, ml_s(""), ml_s("")))));
+    h_line(ml_cat(ml_s("A9.append "), h_oh(ml_aes_gcm_decrypt(h_repeat(1, 32), h_repeat(2, 12), ml_s("ad"), ml_cat(base_ct, ml_s("x"))))));
+    h_gf_all();
+    let rk: Vec<i64> = ml_aes256_round_keys(h_unhex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"));
+    let p: Vec<Str> = Vec::new();
+    p.push(h_kvi("A9.rk ", rk[0]));
+    p.push(h_kvi(" ", rk[8]));
+    p.push(h_kvi(" ", rk[30]));
+    p.push(h_kvi(" ", rk[59]));
+    h_line(h_join(p));
+    h_line(ml_cat(ml_s("A9.block "), h_hex(ml_aes256_encrypt_block(rk, h_unhex("00112233445566778899aabbccddeeff")))));
+    h_line(ml_cat(ml_s("A9.ghashmul "), h_hex(ml_ghash_mul(h_unhex("66e94bd4ef8a2c3b884cfa59ca342b2e"), h_unhex("66e94bd4ef8a2c3b884cfa59ca342b2e")))));
+    h_line(ml_cat(ml_s("A9.ghash "), h_hex(ml_ghash(h_unhex("66e94bd4ef8a2c3b884cfa59ca342b2e"), h_pattern(40, 6)))));
+    h_line(ml_cat(ml_s("A9.ghash0 "), h_hex(ml_ghash(h_unhex("66e94bd4ef8a2c3b884cfa59ca342b2e"), ml_s("")))));
+    h_line(ml_cat(ml_s("A9.xor "), h_hex(ml_xor_bytes(h_unhex("ff000f"), h_unhex("0ff0ff")))));
+}
+
+fn h_flip(s: Str, idx: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < ml_len(s) {
+        if i == idx { out.push((ml_byte(s, i) ^ 1) as u8); } else { out.push(ml_byte(s, i) as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_gf_all() {
+    let avals: Vec<i64> = Vec::new();
+    avals.push(0); avals.push(1); avals.push(2); avals.push(3); avals.push(87); avals.push(131); avals.push(255);
+    let bvals: Vec<i64> = Vec::new();
+    bvals.push(0); bvals.push(1); bvals.push(2); bvals.push(3); bvals.push(14); bvals.push(83); bvals.push(255);
+    let i: i64 = 0;
+    while i < len(avals) as i64 {
+        let j: i64 = 0;
+        while j < len(bvals) as i64 {
+            let p: Vec<Str> = Vec::new();
+            p.push(h_kvi("A9.gf ", avals[i]));
+            p.push(h_kvi(" ", bvals[j]));
+            p.push(h_kvi(" ", ml_gf_mul(avals[i], bvals[j])));
+            h_line(h_join(p));
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+}
+
+fn h_show_pair(name: Str, pair: Option<MlKeyPair>) {
+    match pair {
+        None => { h_line(ml_cat(name, ml_s(" -"))); },
+        Some(p) => {
+            let parts: Vec<Str> = Vec::new();
+            parts.push(name);
+            parts.push(ml_s(" pub="));
+            parts.push(h_hex(p.public_key));
+            parts.push(ml_s(" priv="));
+            parts.push(h_hex(p.private_key));
+            h_line(h_join(parts));
+        }
+    }
+}
+
+fn h_a10() {
+    let alice_priv: Str = h_unhex("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");
+    let bob_priv: Str = h_unhex("5dab087eb51a31f3c0b5d2e17a5d1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3");
+    h_show_pair(ml_s("A10.alice"), ml_x25519_key_pair(alice_priv));
+    h_show_pair(ml_s("A10.bob"), ml_x25519_key_pair(bob_priv));
+    h_line(ml_cat(ml_s("A10.shared "), h_oh(ml_x25519_shared(alice_priv, h_unhex("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f")))));
+    h_line(ml_cat(ml_s("A10.shared2 "), h_oh(ml_x25519_shared(bob_priv, h_unhex("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a")))));
+    h_line(ml_cat(ml_s("A10.rfc1 "), h_oh(ml_x25519_shared(h_unhex("a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4"), h_unhex("e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c")))));
+    h_line(ml_cat(ml_s("A10.rfc2 "), h_oh(ml_x25519_shared(h_unhex("4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4a5e1a5a3a5a5"), h_unhex("e5210f12786811d3f4b7959d0538ae2c31dbb30afb618551d8c1a5a5a5a5a5a5a")))));
+    let k: Str = h_unhex("0900000000000000000000000000000000000000000000000000000000000000");
+    let u: Str = k;
+    let i: i64 = 1;
+    while i <= 1000 {
+        let next: Str = match ml_x25519_shared(k, u) {
+            Some(s) => { s },
+            None => { h_repeat(0, 32) }
+        };
+        u = k;
+        k = next;
+        if i == 1 || i == 1000 {
+            let p: Vec<Str> = Vec::new();
+            p.push(h_kvi("A10.iter ", i));
+            p.push(ml_s(" "));
+            p.push(h_hex(k));
+            h_line(h_join(p));
+        };
+        i = i + 1;
+    }
+    let zeros: Str = h_repeat(0, 32);
+    h_line(ml_cat(ml_s("A10.low0 "), h_oh(ml_x25519_shared(alice_priv, zeros))));
+    h_line(ml_cat(ml_s("A10.low1 "), h_oh(ml_x25519_shared(alice_priv, h_unhex("0100000000000000000000000000000000000000000000000000000000000000")))));
+    h_line(ml_cat(ml_s("A10.loword "), h_oh(ml_x25519_shared(alice_priv, h_unhex("e0eb7a7c3b41b8ae1656e3faf19fc46adab61c0a8a8a8a8a8a8a8a8a8a8a8a8a8")))));
+    h_line(ml_cat(ml_s("A10.badlen1 "), h_oh(ml_x25519_shared(h_repeat(97, 31), alice_priv))));
+    h_line(ml_cat(ml_s("A10.badlen2 "), h_oh(ml_x25519_shared(alice_priv, h_repeat(97, 33)))));
+    h_show_pair(ml_s("A10.badpair"), ml_x25519_key_pair(h_repeat(97, 31)));
+    h_show_pair(ml_s("A10.badpair0"), ml_x25519_key_pair(ml_s("")));
+    h_show_pair(ml_s("A10.zeropair"), ml_x25519_key_pair(zeros));
+}
+
+fn h_show_id(name: Str, seed: Str) -> Option<MlIdentity> {
+    return match ml_identity_of_seed(seed) {
+        None => {
+            h_line(ml_cat(name, ml_s(" -")));
+            None
+        },
+        Some(id) => {
+            let p: Vec<Str> = Vec::new();
+            p.push(name);
+            p.push(ml_s(" pub="));
+            p.push(h_hex(id.public_key));
+            p.push(ml_s(" seed="));
+            p.push(h_hex(id.seed));
+            h_line(h_join(p));
+            Some(id)
+        }
+    };
+}
+
+fn h_vec(seed_hex: string, msg_hex: string) {
+    let seed: Str = h_unhex(seed_hex);
+    match ml_identity_of_seed(seed) {
+        None => { h_line(ml_s("A11.vec -")); },
+        Some(id) => {
+            let msg: Str = h_unhex(msg_hex);
+            let sig: Option<Str> = ml_identity_sign(&id, msg);
+            let p: Vec<Str> = Vec::new();
+            p.push(ml_s("A11.vec pub="));
+            p.push(h_hex(id.public_key));
+            p.push(ml_s(" sig="));
+            p.push(h_oh(sig));
+            p.push(ml_s(" verify="));
+            match sig {
+                Some(s) => { p.push(h_b(ml_identity_verify(id.public_key, msg, s))); },
+                None => { p.push(ml_s("-")); }
+            }
+            h_line(h_join(p));
+        }
+    }
+}
+
+fn h_verify(pubk: Str, msg: Str, sig: Str) -> Str {
+    return h_b(ml_identity_verify(pubk, msg, sig));
+}
+
+fn h_a11() {
+    h_vec("9d61b19deffebc3a642a5b6a9b7f6f0c1a2b3c4d5e6f708192a3b4c5d6e7f8091", "");
+    h_vec("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb", "72");
+    h_vec("c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7", "af82");
+    h_vec("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "68656c6c6f");
+    let seed: Str = h_pattern(32, 42);
+    let id_opt: Option<MlIdentity> = h_show_id(ml_s("A11.main"), seed);
+    let id: MlIdentity = match id_opt {
+        Some(v) => { v },
+        None => { MlIdentity { seed: seed, public_key: ml_s("") } }
+    };
+    let msgs: Vec<Str> = Vec::new();
+    msgs.push(ml_s(""));
+    msgs.push(ml_s("a"));
+    msgs.push(ml_s("message"));
+    msgs.push(h_pattern(1000, 3));
+    msgs.push(h_repeat(0, 32));
+    let i: i64 = 0;
+    while i < len(msgs) as i64 {
+        let sig: Option<Str> = ml_identity_sign(&id, msgs[i]);
+        let p: Vec<Str> = Vec::new();
+        p.push(h_kvi("A11.sign ", i));
+        p.push(ml_s(" "));
+        p.push(h_oh(sig));
+        h_line(h_join(p));
+        match sig {
+            Some(s) => {
+                let p2: Vec<Str> = Vec::new();
+                p2.push(h_kvi("A11.verify ", i));
+                p2.push(ml_s(" "));
+                p2.push(h_b(ml_identity_verify(id.public_key, msgs[i], s)));
+                h_line(h_join(p2));
+                let p3: Vec<Str> = Vec::new();
+                p3.push(h_kvi("A11.verify_badmsg ", i));
+                p3.push(ml_s(" "));
+                p3.push(h_b(ml_identity_verify(id.public_key, ml_cat(msgs[i], ml_s("x")), s)));
+                h_line(h_join(p3));
+            },
+            None => {}
+        }
+        i = i + 1;
+    }
+    let sig_a: Option<Str> = ml_identity_sign(&id, ml_s("message"));
+    let sig_b: Option<Str> = ml_identity_sign(&id, ml_s("message"));
+    let det: bool = false;
+    match sig_a {
+        Some(a) => {
+            match sig_b {
+                Some(b) => { det = ml_eq(a, b); },
+                None => { det = false; }
+            }
+        },
+        None => { det = false; }
+    }
+    h_line(ml_cat(ml_s("A11.det "), h_b(det)));
+    let sig_: Str = match sig_a { Some(s) => { s }, None => { ml_s("") } };
+    let msg: Str = ml_s("message");
+    h_line(ml_cat(ml_s("A11.flip_r "), h_verify(id.public_key, msg, h_flip(sig_, 0))));
+    h_line(ml_cat(ml_s("A11.flip_s "), h_verify(id.public_key, msg, h_flip(sig_, 63))));
+    h_line(ml_cat(ml_s("A11.flip_pub "), h_verify(h_flip(id.public_key, 0), msg, sig_)));
+    h_line(ml_cat(ml_s("A11.short_sig "), h_verify(id.public_key, msg, ml_sub(sig_, 0, 63))));
+    h_line(ml_cat(ml_s("A11.long_sig "), h_verify(id.public_key, msg, ml_cat(sig_, ml_s("x")))));
+    h_line(ml_cat(ml_s("A11.short_pub "), h_verify(ml_sub(id.public_key, 0, 31), msg, sig_)));
+    let l_bytes: Str = h_unhex("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010");
+    let s_part: Str = ml_sub(sig_, 32, 32);
+    let sig_plus_l: Str = ml_cat(ml_sub(sig_, 0, 32), h_add_le(s_part, l_bytes));
+    h_line(ml_cat(ml_s("A11.s_plus_l "), h_verify(id.public_key, msg, sig_plus_l)));
+    h_line(ml_cat(ml_s("A11.s_eq_l "), h_verify(id.public_key, msg, ml_cat(ml_sub(sig_, 0, 32), l_bytes))));
+    h_line(ml_cat(ml_s("A11.s_max "), h_verify(id.public_key, msg, ml_cat(ml_sub(sig_, 0, 32), h_repeat(255, 32)))));
+    h_specials(id.public_key, msg, sig_, s_part);
+    h_line(ml_cat(ml_s("A11.neg_pub "), h_verify(h_flip(id.public_key, 31), msg, sig_)));
+    h_crafts(msg, id.public_key, s_part, &id, sig_);
+    h_show_id(ml_s("A11.badseed31"), h_repeat(97, 31));
+    h_show_id(ml_s("A11.badseed33"), h_repeat(97, 33));
+    h_show_id(ml_s("A11.badseed0"), ml_s(""));
+    let crafted: MlIdentity = MlIdentity { seed: seed, public_key: h_repeat(7, 32) };
+    h_line(ml_cat(ml_s("A11.crafted_sign "), h_oh(ml_identity_sign(&crafted, msg))));
+}
+
+fn h_add_le(a: Str, b: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let carry: i64 = 0;
+    let i: i64 = 0;
+    while i < 32 {
+        let v: i64 = ml_byte(a, i) + ml_byte(b, i) + carry;
+        out.push((v & 255) as u8);
+        carry = v >> 8;
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_specials(pubk: Str, msg: Str, sig_: Str, s_part: Str) {
+    let names: Vec<Str> = Vec::new();
+    let pubs: Vec<Str> = Vec::new();
+    names.push(ml_s("identity")); pubs.push(h_unhex("0100000000000000000000000000000000000000000000000000000000000000"));
+    names.push(ml_s("order2")); pubs.push(h_unhex("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"));
+    names.push(ml_s("order4a")); pubs.push(h_unhex("0000000000000000000000000000000000000000000000000000000000000000"));
+    names.push(ml_s("order4b")); pubs.push(h_unhex("0000000000000000000000000000000000000000000000000000000000000080"));
+    names.push(ml_s("noncanon_p")); pubs.push(h_unhex("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"));
+    names.push(ml_s("noncanon_p1")); pubs.push(h_unhex("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"));
+    names.push(ml_s("y_max")); pubs.push(h_unhex("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"));
+    names.push(ml_s("y_max_sign")); pubs.push(h_unhex("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"));
+    let i: i64 = 0;
+    while i < len(names) as i64 {
+        h_line(ml_cat3(ml_s("A11.special_pub_"), names[i], ml_cat(ml_s(" "), h_verify(pubs[i], msg, sig_))));
+        i = i + 1;
+    }
+    let j: i64 = 0;
+    while j < len(names) as i64 {
+        h_line(ml_cat3(ml_s("A11.special_r_"), names[j], ml_cat(ml_s(" "), h_verify(pubk, msg, ml_cat(pubs[j], s_part)))));
+        j = j + 1;
+    }
+}
+
+fn h_crafts(msg: Str, pubk: Str, s_part: Str, id: &MlIdentity, sig_: Str) {
+    let b_enc: Str = h_unhex("5866666666666666666666666666666666666666666666666666666666666666");
+    let s_one: Str = h_unhex("0100000000000000000000000000000000000000000000000000000000000000");
+    let s_zero: Str = h_repeat(0, 32);
+    let identity_enc: Str = h_unhex("0100000000000000000000000000000000000000000000000000000000000000");
+    let identity_sign1: Str = h_unhex("0100000000000000000000000000000000000000000000000000000000000080");
+    let noncanon_identity: Str = h_unhex("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f");
+    h_line(ml_cat(ml_s("A11.craft_idA "), h_verify(identity_enc, msg, ml_cat(b_enc, s_one))));
+    h_line(ml_cat(ml_s("A11.craft_idA_s0 "), h_verify(identity_enc, msg, ml_cat(identity_enc, s_zero))));
+    h_line(ml_cat(ml_s("A11.craft_idA_sign1 "), h_verify(identity_sign1, msg, ml_cat(b_enc, s_one))));
+    h_line(ml_cat(ml_s("A11.craft_noncanonA "), h_verify(noncanon_identity, msg, ml_cat(b_enc, s_one))));
+    h_line(ml_cat(ml_s("A11.craft_idA_badS "), h_verify(identity_enc, msg, ml_cat(b_enc, s_zero))));
+    h_line(ml_cat(ml_s("A11.craft_idR "), h_verify(pubk, msg, ml_cat(identity_enc, s_part))));
+    h_line(ml_cat(ml_s("A11.craft_r_y0 "), h_verify(identity_enc, msg, ml_cat(h_unhex("0000000000000000000000000000000000000000000000000000000000000000"), s_zero))));
+    h_line(ml_cat(ml_s("A11.sign_empty "), h_oh(ml_identity_sign(id, ml_s("")))));
+    h_line(ml_cat(ml_s("A11.craft_empty_msg "), h_verify(identity_enc, ml_s(""), ml_cat(b_enc, s_one))));
+    h_line(ml_cat(ml_s("A11.verify_empty_real "), h_verify(pubk, ml_s(""), sig_)));
+}
+
+fn h_a12(rt: &MlRt) {
+    h_rand_len(rt, 0);
+    h_rand_len(rt, 1);
+    h_rand_len(rt, 32);
+    h_rand_len(rt, 100);
+    let a: Str = ml_random_bytes(rt, 32);
+    let b: Str = ml_random_bytes(rt, 32);
+    h_line(ml_cat(ml_s("A12.rand_distinct "), h_b(!ml_eq(a, b))));
+}
+
+fn h_rand_len(rt: &MlRt, n: i64) {
+    let p: Vec<Str> = Vec::new();
+    p.push(h_kvi("A12.rand ", n));
+    p.push(h_kvi(" len=", ml_len(ml_random_bytes(rt, n))));
+    h_line(h_join(p));
+}
+
+fn main() {
+    let rt: MlRt = ml_rt_new();
+    h_a1();
+    h_a2();
+    h_a3();
+    h_a4();
+    h_a6();
+    h_a9();
+    h_a10();
+    h_a11();
+    h_a12(&rt);
+}

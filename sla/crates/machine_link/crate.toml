@@ -1,0 +1,4 @@
+name = "machine_link"
+deps = ["str_util", "json", "x25519", "float_bits_util"]
+entry = "src/machine_link.sla"
+oracle = "lib/machine_link.ml (join strings, Noise XX handshake, framed transport, mux-v1 session, home registry with fs RPC, driver, peer links/forwards, WebSocket carrier, worker fs/process serving; oracle_src verbatim json + x25519 + machine_link, Provider_bedrock sha256/hmac face verbatim, Http_server request/header/base64/write_all face verbatim, Sqlite_store scripted in-memory face mirrored in SLA; Ed25519 via openssl in the oracle, pure RFC 8032 in SLA; scripted carrier/clock/random/FS/process faces mirrored on both sides)"
