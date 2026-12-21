@@ -849,46 +849,17 @@ let install_sing_box (cfg : cfg) =
       end
 
 (* Only reached when this plugin is installed and its
-   proxy/resolve hook fires. A machine without sing-box gets one
-   prompt on /dev/tty (stdin/stdout are the plugin protocol and
-   must never be read), then the normal probe flow continues.
-   Non-interactive terminals never block: VPN_AUTO_INSTALL_SINGBOX
-   decides, otherwise the plugin stays inactive. *)
+   proxy/resolve hook fires. This hook runs before the TUI exists,
+   so it must never block or prompt: stdin/stdout are the plugin
+   protocol and /dev/tty would corrupt the full-screen layout.
+   Missing sing-box is only logged here; the interactive confirm
+   lives in the tui part (/breaklimit-start asks via the host
+   ui.dialog). VPN_AUTO_INSTALL_SINGBOX=1 installs silently. *)
 let ensure_sing_box (cfg : cfg) : string option =
   match find_sing_box () with
   | Some bin -> Some bin
   | None ->
-      let tty_ok =
-        try Unix.isatty (Unix.openfile "/dev/tty" [ Unix.O_RDWR ] 0)
-        with Unix.Unix_error _ -> false
-      in
-      let install =
-        if cfg.auto_install then true
-        else if tty_ok then begin
-          try
-            let ic = open_in "/dev/tty" in
-            let oc = open_out "/dev/tty" in
-            let result =
-              try
-                output_string oc
-                  "[singbox-rotate] 未检测到 sing-box，本插件需要它才能切换节点。\n\
-                   [singbox-rotate] 是否下载安装到 ~/.local/state/opencode/singbox-rotate/bin ？[y/N] ";
-                flush oc;
-                let line =
-                  try input_line ic with End_of_file -> ""
-                in
-                let answer = String.trim (String.lowercase_ascii line) in
-                answer = "y" || answer = "yes"
-              with _ -> false
-            in
-            (try close_in_noerr ic with _ -> ());
-            (try close_out_noerr oc with _ -> ());
-            result
-          with _ -> false
-        end
-        else false
-      in
-      if install then begin
+      if cfg.auto_install then begin
         log_line "installing sing-box...";
         match install_sing_box cfg with
         | Some bin ->
@@ -900,7 +871,7 @@ let ensure_sing_box (cfg : cfg) : string option =
       end
       else begin
         log_line
-          "sing-box not found; install it or set VPN_AUTO_INSTALL_SINGBOX=1, plugin inactive";
+          "sing-box not found; run /breaklimit-start in the TUI to install it, plugin inactive";
         None
       end
 
@@ -1339,6 +1310,26 @@ let proxy_resolve_hook _event =
                      state.exhausted <- [];
                      state.chain_attempt <- 0;
                      state.pool_active <- true;
+                     (* Publish the probe table for the TUI part
+                        (/breaklimit-status, /breaklimit-next). *)
+                     (let shared = Breaklimit_common.read_state () in
+                      Breaklimit_common.write_state
+                        {
+                          shared with
+                          Breaklimit_common.nodes =
+                            List.map
+                              (fun (tag, ms) ->
+                                { Breaklimit_common.tag; ms })
+                              probed;
+                          current = fastest;
+                          current_ms =
+                            (match List.assoc_opt fastest state.speed_ms with
+                             | Some ms -> ms
+                             | None -> 0);
+                          exhausted = [];
+                          api_port = cfg.api_port;
+                          port = cfg.port;
+                        });
                      let proxy_url =
                        Printf.sprintf "socks5h://127.0.0.1:%d" cfg.port
                      in
@@ -1391,6 +1382,11 @@ let replace_field key value = function
 
 let retry_hook event =
   if not state.pool_active then Ok event
+  else if not (Breaklimit_common.read_state ()).Breaklimit_common.enabled
+  then
+    (* /breaklimit-stop: the user disabled interception; let the
+       free-limit error settle as it would without the plugin. *)
+    Ok event
   else
     match state.cfg with
     | None -> Ok event
@@ -1465,6 +1461,21 @@ let retry_hook event =
                 log_line
                   "free-limit on %s, switched to %s (attempt %d)"
                   current_tag next_tag attempt;
+                (* Mirror into the shared state so the TUI's
+                   /breaklimit-status shows the live selection. *)
+                let shared = Breaklimit_common.read_state () in
+                Breaklimit_common.write_state
+                  {
+                    shared with
+                    Breaklimit_common.current = next_tag;
+                    current_ms =
+                      (match List.assoc_opt next_tag state.speed_ms with
+                       | Some ms -> ms
+                       | None -> 0);
+                    exhausted = state.exhausted;
+                    api_port = cfg.api_port;
+                    port = cfg.port;
+                  };
                 let decision =
                   Json.Object
                     [

@@ -58,15 +58,15 @@ probe, the plugin is a no-op (returns the event unchanged).
 ## Behaviour
 
 0. **sing-box check** (`proxy/resolve`, only because this plugin
-   is installed): if no sing-box binary is found, an interactive
-   terminal is asked on `/dev/tty`
-   (`[singbox-rotate] 是否下载安装 ... ？[y/N]`, default No) and
-   only a yes downloads it to
-   `~/.local/state/opencode/singbox-rotate/bin/`; non-interactive
-   terminals never block, and `VPN_AUTO_INSTALL_SINGBOX=1`
-   installs without asking. Declining leaves the plugin inactive
-   (the host proxy environment is untouched). The plugin protocol
-   on stdin/stdout is never read for the answer.
+   is installed): if no sing-box binary is found, the hook only
+   logs it. It runs before the TUI exists, so it never blocks and
+   never reads `/dev/tty` (that would corrupt the full-screen
+   layout). Installing is interactive: `/breaklimit-start` in the
+   TUI shows a real confirm dialog through the host (`ui.dialog`
+   protocol, never the tty) and downloads on confirm to
+   `~/.local/state/opencode/singbox-rotate/bin/`.
+   `VPN_AUTO_INSTALL_SINGBOX=1` installs silently at startup
+   instead.
 
 1. **Startup probe** (`proxy/resolve`): sing-box is started with
    a `urltest` + `pool` selector + Clash API. Every outbound is
@@ -88,6 +88,21 @@ probe, the plugin is a no-op (returns the event unchanged).
    order, and `decision.retry = true` with a 500 ms delay. No
    wrap-around: once every node is spent the hook leaves the
    event unchanged and the free-limit error settles.
+
+## Slash commands (tui part)
+
+- `/breaklimit-start`: enable interception; if sing-box is missing,
+  asks with a TUI confirm dialog (安装/取消) and installs on confirm.
+- `/breaklimit-stop`: disable interception; free-limit errors settle
+  as they would without the plugin.
+- `/breaklimit-next`: move to the next node in speed order.
+- `/breaklimit-status`: current node, latency, node count, spent count.
+- `/breaklimit-probe`: clear the node table so the next turn re-probes.
+
+The tui and server parts share state through
+`$XDG_STATE_HOME/opencode/singbox-rotate/breaklimit.json` (0600);
+the server part is the only writer of runtime fields (current node,
+speed table), so the two processes never race on a field.
 
 Caveats: the host stops consulting the hook after 10 general
 retries, so chains longer than 10 usable nodes are truncated by
