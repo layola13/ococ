@@ -3,6 +3,12 @@
 // module surface and print canonical lines.
 @import "../src/aisdk_native.sla"
 
+// P2 face34: shared push helpers (volume convergence).
+fn h_push_header(v: &Vec<AisdkHeader>, x: AisdkHeader) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+
+
 fn lit(s: string) -> Str { return str_from_string(s); }
 fn out(line: Str) { str_println(line); }
 fn cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
@@ -106,7 +112,7 @@ fn headers_of_json(v: &JsonT) -> Vec<AisdkHeader> {
         while i < len(fields) {
             match fields[i].value {
                 JsonT::JString(s) => {
-                    result.push(AisdkHeader { key: fields[i].key, value: s });
+                    h_push_header(&result, AisdkHeader { key: fields[i].key, value: s });
                 },
                 _ => { }
             }
@@ -255,7 +261,7 @@ fn strs_of_json(text: string) -> Vec<Str> {
             let i: i64 = 0;
             while i < len(its) {
                 match its[i] {
-                    JsonT::JString(s) => { result.push(s); },
+                    JsonT::JString(s) => { h_push_str(&result, s); },
                     _ => { }
                 }
                 i = i + 1;
@@ -512,9 +518,9 @@ fn main_part_8() {
     out(cat(lit("decode "), fields_str(decode_of("true"))));
     out(cat(lit("decode "), fields_str(decode_of("{\"headers\":{},\"extraBody\":{},\"anthropicBeta\":[],\"reasoningConfig\":{}}"))));
     let dup_settings: Vec<JsonTField> = Vec::new();
-    dup_settings.push(JsonTField { key: lit("apiKey"), value: JsonT::JString(lit("first")) });
-    dup_settings.push(JsonTField { key: lit("apiKey"), value: JsonT::JString(lit("last")) });
-    dup_settings.push(JsonTField { key: lit("headers"), value: JsonT::JObject(dup_headers()) });
+    h_push_jsontfield(&dup_settings, JsonTField { key: lit("apiKey"), value: JsonT::JString(lit("first")) });
+    h_push_jsontfield(&dup_settings, JsonTField { key: lit("apiKey"), value: JsonT::JString(lit("last")) });
+    h_push_jsontfield(&dup_settings, JsonTField { key: lit("headers"), value: JsonT::JObject(dup_headers()) });
     out(cat(lit("decode_dup "), fields_str(decode_value(JsonT::JObject(dup_settings)))));
     out(cat(lit("headers_of_settings "), opt_headers(headers_of_settings_of("{\"headers\":{\"A\":\"1\"}}"))));
     out(cat(lit("headers_of_settings_none "), opt_headers(headers_of_settings_of("{}"))));

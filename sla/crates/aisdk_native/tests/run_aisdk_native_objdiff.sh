@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
 # aisdk_native object-mode differential. The oracle drives the
+# P2 face34 volume convergence: shared an_push_*/
+# h_push_* helpers at 223 push sites; dump-sa 423993
+# -> 378843 lines (15485936 -> 13784258 B,
+# -10.6%/-11.0%), fn-size over5000 0 -> 0 peak
+# spec_target 4887. Oracle 823 lines sha 5be5596e;
+# JS leg via this runner 823/823 0 diff
+# byte-identical to before. Native pending bear
+# SA rerun (WIP, not PASS).
 # real lib/aisdk_native.ml with the real lib/json.ml (its only
 # dependency; no stubs needed). SLA side: dump-sa -> build-asm
 # --object + runtime.sa -> ld -> run. Steps capped at 120s

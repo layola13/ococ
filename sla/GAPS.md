@@ -6417,3 +6417,22 @@ byte-identical. JS leg via the crate runner:
 before run. Native leg not run locally (no bear
 SA build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-aisdk_native-1. aisdk_native volume convergence (P2 face34)
+
+Next unconverged crate in the face18 re-ranking
+(423993 dump-sa lines; baseline 4832fd8).
+Converged by the face4-14 push method: shared
+an_push_*/h_push_* helpers at 223 push sites (218
+src + 5 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+4832fd8): before 423993 lines / 15485936 B, after
+378843 lines / 13784258 B (-10.6% lines, -11.0%
+bytes). Fn-size over-5000 0 -> 0, peak
+spec_target 4887 (was aisdk_beta_entry 4943).
+Oracle 823 lines sha 5be5596e, identical across
+runner runs. JS leg via the crate runner:
+823/823, 0 diff vs oracle, byte-identical to the
+before run. Native leg not run locally (no bear
+SA build); pending xiaomao's serial rerun. WIP,
+not PASS.
