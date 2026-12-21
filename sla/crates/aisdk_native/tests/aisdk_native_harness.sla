@@ -301,6 +301,10 @@ fn headers_of_settings_of(text: string) -> Option<Vec<AisdkHeader>> {
     let fields: Vec<JsonTField> = decode_of(text);
     return aisdk_headers_of_settings(&fields);
 }
+fn headers_raw_of(text: string) -> Option<Vec<AisdkHeader>> {
+    let fields: Vec<JsonTField> = fields_of_text(text);
+    return aisdk_headers_of_settings(&fields);
+}
 fn bedrock_settings_of(text: string, converse: bool) -> Vec<JsonTField> {
     let fields: Vec<JsonTField> = decode_of(text);
     return aisdk_bedrock_settings(&fields, converse);
@@ -1003,6 +1007,302 @@ fn main_part_40() {
 fn main_part_41() {
     let dup_native: Vec<JsonTField> = dup_native_of();
     out(cat(lit("native_options_dup "), fields_str(native_options_dup_of(&dup_native, "[\"reasoningEffort\"]"))));
+}
+
+fn main_part_42() {
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"apiKey\":0,\"baseURL\":0}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"apiKey\":-0,\"baseURL\":-0}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"apiKey\":true,\"baseURL\":true}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"apiKey\":null,\"baseURL\":null}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"apiKey\":[],\"baseURL\":[]}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"apiKey\":{},\"baseURL\":{}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"apiKey\":\"\",\"baseURL\":\"\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"apiKey\":\"\\u0041\\u00e9\\u4e2d\\ud83d\\ude00\",\"baseURL\":\"\\u0041\\u00e9\\u4e2d\\ud83d\\ude00\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"apiKey\":\"a\\/b\\\\c\\\"d\\ne\\tf\\u0001g\",\"baseURL\":\"a\\/b\\\\c\\\"d\\ne\\tf\\u0001g\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"apiKey\":\"\\ud800 lone\",\"baseURL\":\"\\ud800 lone\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"apiKey\":\"\\udc00\",\"baseURL\":\"\\udc00\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"apiKey\":\"\\u0000end\",\"baseURL\":\"\\u0000end\"}"))));
+}
+
+fn main_part_43() {
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"apiKey\":\"k\",\"apiKey\":5}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"apiKey\":5,\"apiKey\":\"k\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"\\u0061piKey\":\"esc\",\"apiKey\":\"plain\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"APIKEY\":\"upper\",\"ApiKey\":\"mixed\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"useCompletionUrls\":1}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"useCompletionUrls\":0}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"useCompletionUrls\":\"true\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"useCompletionUrls\":null}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"useCompletionUrls\":[]}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"useCompletionUrls\":{}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"useCompletionUrls\":false}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"headers\":{\"A\":\"1\",\"B\":2},\"api_keys\":{\"A\":\"1\",\"B\":2}}"))));
+}
+
+fn main_part_44() {
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"headers\":{\"A\":null},\"api_keys\":{\"A\":null}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"headers\":{\"A\":{\"x\":\"y\"}},\"api_keys\":{\"A\":{\"x\":\"y\"}}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"headers\":{\"A\":[\"x\"]},\"api_keys\":{\"A\":[\"x\"]}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"headers\":{\"\":\"empty-key\"},\"api_keys\":{\"\":\"empty-key\"}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"headers\":{\"A\":\"1\",\"A\":\"2\"},\"api_keys\":{\"A\":\"1\",\"A\":\"2\"}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"headers\":{\"\\u0041\":\"esc\",\"A\":\"plain\"},\"api_keys\":{\"\\u0041\":\"esc\",\"A\":\"plain\"}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"headers\":{\"x\":\"\\u00e9\\u4e2d\"},\"api_keys\":{\"x\":\"\\u00e9\\u4e2d\"}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"headers\":[],\"api_keys\":[]}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"headers\":\"str\",\"api_keys\":\"str\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"headers\":5,\"api_keys\":5}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"headers\":null,\"api_keys\":null}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"extraBody\":{\"n\":0,\"m\":-0,\"big\":123456789012345678901234567890,\"e\":1e400,\"s\":5e-324,\"f\":0.1,\"g\":1E+09,\"h\":-9223372036854775808}}"))));
+}
+
+fn main_part_45() {
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"extraBody\":{\"deep\":{\"a\":{\"b\":{\"c\":{\"d\":[1,{\"e\":null}]}}}}}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"extraBody\":{\"arr\":[[[{\"x\":1}]]],\"empty\":{},\"ea\":[]}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"extraBody\":{\"dup\":1,\"dup\":2}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"extraBody\":[]}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"extraBody\":\"x\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"extraBody\":null}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"extraBody\":true}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"extraBody\":3.5}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"anthropicBeta\":[]}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"anthropicBeta\":[\"\"]}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"anthropicBeta\":[\"a\",\"a\",\"b\"]}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"anthropicBeta\":[\"\\u0042\",\"\\ud83d\\ude00\"]}"))));
+}
+
+fn main_part_46() {
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"anthropicBeta\":[\"a\",null]}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"anthropicBeta\":[[\"a\"]]}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"anthropicBeta\":[{\"a\":1}]}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"anthropicBeta\":\"a\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"anthropicBeta\":[1]}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"anthropicBeta\":null}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"auth\":\"Bearer\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"auth\":\"bearer \"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"auth\":\" bearer\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"auth\":\"\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"auth\":null}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"auth\":[\"bearer\"]}"))));
+}
+
+fn main_part_47() {
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"auth\":{\"a\":1}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"auth\":true}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"unknown\":{\"nested\":[true,null,1e-999]},\"\":1,\"__proto__\":{\"polluted\":true}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"region\":\"\",\"endpoint\":\"\",\"bearerToken\":\"\",\"serviceTier\":\"\",\"appName\":\"\",\"appUrl\":\"\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"credentials\":{\"accessKeyId\":\"\",\"secretAccessKey\":\"\"}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"credentials\":{\"accessKeyId\":\"AK\",\"secretAccessKey\":\"SK\",\"sessionToken\":5,\"region\":null}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"credentials\":{\"sessionToken\":\"ST\",\"region\":\"r\",\"secretAccessKey\":\"SK\",\"accessKeyId\":\"AK\",\"x\":1}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"credentials\":{\"accessKeyId\":\"AK\",\"accessKeyId\":\"AK2\",\"secretAccessKey\":\"SK\"}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"credentials\":{\"accessKeyId\":null,\"secretAccessKey\":\"SK\"}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"credentials\":{\"secretAccessKey\":\"SK\"}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"credentials\":{}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"credentials\":{\"accessKeyId\":\"\\u0041K\",\"secretAccessKey\":\"S\\u0001K\",\"region\":\"\\u00e9\"}}"))));
+}
+
+fn main_part_48() {
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"credentials\":[]}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"credentials\":\"x\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"credentials\":null}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"credentials\":5}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"reasoningConfig\":{\"type\":\"enabled\",\"budgetTokens\":0}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"reasoningConfig\":{\"type\":\"enabled\",\"budgetTokens\":-1}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"reasoningConfig\":{\"type\":\"enabled\",\"budgetTokens\":1.5}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"reasoningConfig\":{\"type\":\"enabled\",\"budgetTokens\":1e9}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"reasoningConfig\":{\"type\":\"enabled\",\"budgetTokens\":12345678901234567890}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"reasoningConfig\":{\"type\":\"enabled\",\"budgetTokens\":\"100\"}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"reasoningConfig\":{\"type\":\"enabled\",\"budgetTokens\":true}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"reasoningConfig\":{\"type\":\"enabled\",\"budgetTokens\":null}}"))));
+}
+
+fn main_part_49() {
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"reasoningConfig\":{\"type\":1,\"display\":2,\"maxReasoningEffort\":3,\"budgetTokens\":4}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"reasoningConfig\":{\"display\":\"summarized\",\"type\":\"adaptive\",\"maxReasoningEffort\":\"max\",\"extra\":{\"x\":1}}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"reasoningConfig\":{\"type\":\"enabled\",\"type\":\"adaptive\",\"budgetTokens\":1,\"budgetTokens\":2}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"reasoningConfig\":{}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"reasoningConfig\":[]}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"reasoningConfig\":\"x\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"reasoningConfig\":null}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"additionalModelRequestFields\":{\"anthropic_beta\":[],\"output_config\":{},\"reasoning\":{}}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"additionalModelRequestFields\":{\"anthropic_beta\":[\"a\",1],\"output_config\":\"x\",\"reasoning\":[1],\"keep\":[1,2]}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"additionalModelRequestFields\":{\"anthropic_beta\":null,\"output_config\":null,\"reasoning\":null,\"keep\":null}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"additionalModelRequestFields\":{\"custom\":{\"anthropic_beta\":\"nested-untouched\"},\"anthropic_beta\":[\"b\"]}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"additionalModelRequestFields\":{\"a\":1,\"a\":2,\"output_config\":{\"effort\":\"low\",\"effort\":\"high\"}}}"))));
+}
+
+fn main_part_50() {
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"additionalModelRequestFields\":{}}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"additionalModelRequestFields\":[]}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"additionalModelRequestFields\":\"x\"}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"additionalModelRequestFields\":null}"))));
+    out(cat(lit("ad6_decode "), fields_str(decode_of("{\"additionalModelRequestFields\":5}"))));
+    out(cat(lit("ad6_headers_raw "), opt_headers(headers_raw_of("{\"headers\":{\"A\":\"1\",\"B\":2,\"C\":null,\"D\":\"4\"}}"))));
+    out(cat(lit("ad6_headers_raw "), opt_headers(headers_raw_of("{\"headers\":{}}"))));
+    out(cat(lit("ad6_headers_raw "), opt_headers(headers_raw_of("{\"headers\":[]}"))));
+    out(cat(lit("ad6_headers_raw "), opt_headers(headers_raw_of("{\"headers\":\"x\"}"))));
+    out(cat(lit("ad6_headers_raw "), opt_headers(headers_raw_of("{}"))));
+    out(cat(lit("ad6_headers_raw "), opt_headers(headers_raw_of("{\"headers\":{\"A\":\"1\",\"A\":\"2\"}}"))));
+    out(cat(lit("ad6_headers_raw "), opt_headers(headers_raw_of("{\"headers\":{\"\":\"v\",\"\\u0041\":\"esc\"}}"))));
+}
+
+fn main_part_51() {
+    out(cat(lit("ad6_headers_raw "), opt_headers(headers_raw_of("{\"other\":{\"A\":\"1\"}}"))));
+    out(cat(lit("ad6_merge "), opt_json(aisdk_merge_overlay(opt_json_text("{\"a\":{\"b\":{\"c\":{\"d\":1,\"e\":2}}}}", true), opt_json_text("{\"a\":{\"b\":{\"c\":{\"e\":3,\"f\":4},\"g\":5}}}", true)))));
+    out(cat(lit("ad6_merge "), opt_json(aisdk_merge_overlay(opt_json_text("{\"a\":[1,{\"x\":1}]}", true), opt_json_text("{\"a\":[{\"y\":2}]}", true)))));
+    out(cat(lit("ad6_merge "), opt_json(aisdk_merge_overlay(opt_json_text("{\"a\":\"s\",\"b\":true,\"c\":null,\"d\":1.5}", true), opt_json_text("{\"a\":{\"o\":1},\"b\":{\"o\":2},\"c\":{\"o\":3},\"d\":{\"o\":4}}", true)))));
+    out(cat(lit("ad6_merge "), opt_json(aisdk_merge_overlay(opt_json_text("{\"a\":{\"o\":1}}", true), opt_json_text("{\"a\":[1]}", true)))));
+    out(cat(lit("ad6_merge "), opt_json(aisdk_merge_overlay(opt_json_text("{\"a\":{}}", true), opt_json_text("{\"a\":{\"b\":{}}}", true)))));
+    out(cat(lit("ad6_merge "), opt_json(aisdk_merge_overlay(opt_json_text("{\"a\":{\"b\":{}}}", true), opt_json_text("{\"a\":{}}", true)))));
+    out(cat(lit("ad6_merge "), opt_json(aisdk_merge_overlay(opt_json_text("{\"x\":1,\"a\":{\"p\":1},\"y\":2}", true), opt_json_text("{\"a\":{\"q\":2},\"z\":3,\"x\":9}", true)))));
+    out(cat(lit("ad6_merge "), opt_json(aisdk_merge_overlay(opt_json_text("{\"a\":1,\"a\":2,\"b\":{\"c\":1,\"c\":2}}", true), opt_json_text("{\"b\":{\"c\":3,\"d\":4},\"a\":5}", true)))));
+    out(cat(lit("ad6_merge "), opt_json(aisdk_merge_overlay(opt_json_text("{\"__proto__\":{\"a\":1},\"constructor\":1}", true), opt_json_text("{\"__proto__\":{\"b\":2}}", true)))));
+    out(cat(lit("ad6_merge "), opt_json(aisdk_merge_overlay(opt_json_text("{\"\":\"empty\",\"\\u00e9\":{\"x\":1}}", true), opt_json_text("{\"\":{\"nested\":true},\"\\u00e9\":{\"y\":2}}", true)))));
+    out(cat(lit("ad6_merge "), opt_json(aisdk_merge_overlay(opt_json_text("{\"n\":1e400,\"m\":-0}", true), opt_json_text("{\"n\":5e-324,\"k\":123456789012345678901234567890}", true)))));
+}
+
+fn main_part_52() {
+    out(cat(lit("ad6_merge "), opt_json(aisdk_merge_overlay(opt_json_text("{\"a\":{\"b\":1}}", true), opt_json_text("{\"a\":{\"b\":{\"c\":2}}}", true)))));
+    out(cat(lit("ad6_merge "), opt_json(aisdk_merge_overlay(opt_json_text("{\"a\":{\"b\":{\"c\":2}}}", true), opt_json_text("{\"a\":{\"b\":1}}", true)))));
+    out(cat(lit("ad6_merge "), opt_json(aisdk_merge_overlay(opt_json_text("{}", true), opt_json_text("{\"a\":{\"b\":{\"c\":{}}}}", true)))));
+    out(cat(lit("ad6_merge "), opt_json(aisdk_merge_overlay(opt_json_text("{\"a\":{\"b\":{\"c\":{}}}}", true), opt_json_text("{}", true)))));
+    out(cat(lit("ad6_headers "), opt_headers(aisdk_merge_headers(opt_headers_text("{\"X-A\":\"1\",\"x-b\":\"2\"}", true), opt_headers_text("{\"x-a\":\"3\",\"X-B\":\"4\",\"X-C\":\"5\"}", true)))));
+    out(cat(lit("ad6_headers "), opt_headers(aisdk_merge_headers(opt_headers_text("{\"\":\"1\"}", true), opt_headers_text("{\"\":\"2\"}", true)))));
+    out(cat(lit("ad6_headers "), opt_headers(aisdk_merge_headers(opt_headers_text("{\"\\u00c4\":\"1\"}", true), opt_headers_text("{\"\\u00e4\":\"2\"}", true)))));
+    out(cat(lit("ad6_headers "), opt_headers(aisdk_merge_headers(opt_headers_text("{\"A\":\"1\",\"a\":\"2\",\"A\":\"3\"}", true), opt_headers_text("{}", true)))));
+    out(cat(lit("ad6_headers "), opt_headers(aisdk_merge_headers(opt_headers_text("{}", true), opt_headers_text("{\"B\":\"1\",\"b\":\"2\"}", true)))));
+    out(cat(lit("ad6_headers "), opt_headers(aisdk_merge_headers(opt_headers_text("{\"Content-Type\":\"a\"}", true), opt_headers_text("{\"CONTENT-TYPE\":\"b\",\"content-type\":\"c\"}", true)))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(None, context_of("{\"provider_id\":\"azure\",\"shape\":\"completions\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{\"useCompletionUrls\":true}")), context_of("{\"provider_id\":\"azure\",\"shape\":\"completions\"}"), lit("@ai-sdk/azure")))));
+}
+
+fn main_part_53() {
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{\"useCompletionUrls\":false}")), context_of("{\"provider_id\":\"azure\",\"shape\":\"completions\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{\"useCompletionUrls\":\"true\"}")), context_of("{\"provider_id\":\"azure\",\"shape\":\"completions\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{\"useCompletionUrls\":1}")), context_of("{\"provider_id\":\"azure\",\"shape\":\"completions\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{\"useCompletionUrls\":null}")), context_of("{\"provider_id\":\"azure\",\"shape\":\"completions\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{}")), context_of("{\"provider_id\":\"azure\",\"shape\":\"completions\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{\"useCompletionUrls\":{\"x\":true}}")), context_of("{\"provider_id\":\"azure\",\"shape\":\"completions\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(None, context_of("{\"provider_id\":\"azure\",\"shape\":\"responses\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{\"useCompletionUrls\":true}")), context_of("{\"provider_id\":\"azure\",\"shape\":\"responses\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{\"useCompletionUrls\":false}")), context_of("{\"provider_id\":\"azure\",\"shape\":\"responses\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{\"useCompletionUrls\":\"true\"}")), context_of("{\"provider_id\":\"azure\",\"shape\":\"responses\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{\"useCompletionUrls\":1}")), context_of("{\"provider_id\":\"azure\",\"shape\":\"responses\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{\"useCompletionUrls\":null}")), context_of("{\"provider_id\":\"azure\",\"shape\":\"responses\"}"), lit("@ai-sdk/azure")))));
+}
+
+fn main_part_54() {
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{}")), context_of("{\"provider_id\":\"azure\",\"shape\":\"responses\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{\"useCompletionUrls\":{\"x\":true}}")), context_of("{\"provider_id\":\"azure\",\"shape\":\"responses\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(None, context_of("{\"provider_id\":\"azure\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{\"useCompletionUrls\":true}")), context_of("{\"provider_id\":\"azure\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{\"useCompletionUrls\":false}")), context_of("{\"provider_id\":\"azure\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{\"useCompletionUrls\":\"true\"}")), context_of("{\"provider_id\":\"azure\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{\"useCompletionUrls\":1}")), context_of("{\"provider_id\":\"azure\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{\"useCompletionUrls\":null}")), context_of("{\"provider_id\":\"azure\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{}")), context_of("{\"provider_id\":\"azure\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_native "), opt_str(aisdk_native(Some(parse("{\"useCompletionUrls\":{\"x\":true}}")), context_of("{\"provider_id\":\"azure\"}"), lit("@ai-sdk/azure")))));
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{\"settings\":{\"useCompletionUrls\":true,\"apiKey\":\"k\"}}", resolve_input(context_of("{\"provider_id\":\"azure\"}"), Some(lit("aisdk:@ai-sdk/azure")), "[]")))));
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{\"settings\":{\"useCompletionUrls\":\"yes\"}}", resolve_input(context_of("{\"provider_id\":\"azure\",\"shape\":\"completions\"}"), Some(lit("aisdk:@ai-sdk/azure")), "[]")))));
+}
+
+fn main_part_55() {
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{}", resolve_input(context_of("{\"provider_id\":\"azure\",\"shape\":\"responses\"}"), Some(lit("aisdk:@ai-sdk/azure")), "[\"@opencode/ai/providers/azure/chat\"]")))));
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{\"settings\":{\"useCompletionUrls\":true,\"apiKey\":\"k\"}}", resolve_input(context_of("{\"provider_id\":\"azure\"}"), Some(lit("@opencode/ai/providers/azure")), "[]")))));
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{\"settings\":{\"useCompletionUrls\":\"yes\"}}", resolve_input(context_of("{\"provider_id\":\"azure\",\"shape\":\"completions\"}"), Some(lit("@opencode/ai/providers/azure")), "[]")))));
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{}", resolve_input(context_of("{\"provider_id\":\"azure\",\"shape\":\"responses\"}"), Some(lit("@opencode/ai/providers/azure")), "[\"@opencode/ai/providers/azure/chat\"]")))));
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{\"settings\":{\"useCompletionUrls\":true,\"apiKey\":\"k\"}}", resolve_input(context_of("{\"provider_id\":\"azure\"}"), Some(lit("@opencode/ai/providers/azure/responses")), "[]")))));
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{\"settings\":{\"useCompletionUrls\":\"yes\"}}", resolve_input(context_of("{\"provider_id\":\"azure\",\"shape\":\"completions\"}"), Some(lit("@opencode/ai/providers/azure/responses")), "[]")))));
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{}", resolve_input(context_of("{\"provider_id\":\"azure\",\"shape\":\"responses\"}"), Some(lit("@opencode/ai/providers/azure/responses")), "[\"@opencode/ai/providers/azure/chat\"]")))));
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{\"settings\":{\"useCompletionUrls\":true,\"apiKey\":\"k\"}}", resolve_input(context_of("{\"provider_id\":\"azure\"}"), Some(lit("@opencode/ai/providers/azure/chat")), "[]")))));
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{\"settings\":{\"useCompletionUrls\":\"yes\"}}", resolve_input(context_of("{\"provider_id\":\"azure\",\"shape\":\"completions\"}"), Some(lit("@opencode/ai/providers/azure/chat")), "[]")))));
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{}", resolve_input(context_of("{\"provider_id\":\"azure\",\"shape\":\"responses\"}"), Some(lit("@opencode/ai/providers/azure/chat")), "[\"@opencode/ai/providers/azure/chat\"]")))));
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{\"settings\":{\"useCompletionUrls\":true,\"apiKey\":\"k\"}}", resolve_input(context_of("{\"provider_id\":\"azure\"}"), Some(lit("@opencode-ai/ai/providers/azure")), "[]")))));
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{\"settings\":{\"useCompletionUrls\":\"yes\"}}", resolve_input(context_of("{\"provider_id\":\"azure\",\"shape\":\"completions\"}"), Some(lit("@opencode-ai/ai/providers/azure")), "[]")))));
+}
+
+fn main_part_56() {
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{}", resolve_input(context_of("{\"provider_id\":\"azure\",\"shape\":\"responses\"}"), Some(lit("@opencode-ai/ai/providers/azure")), "[\"@opencode/ai/providers/azure/chat\"]")))));
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{\"settings\":{\"useCompletionUrls\":true,\"apiKey\":\"k\"}}", resolve_input(context_of("{\"provider_id\":\"azure\"}"), Some(lit("@opencode-ai/ai/providers/azure/responses")), "[]")))));
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{\"settings\":{\"useCompletionUrls\":\"yes\"}}", resolve_input(context_of("{\"provider_id\":\"azure\",\"shape\":\"completions\"}"), Some(lit("@opencode-ai/ai/providers/azure/responses")), "[]")))));
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{}", resolve_input(context_of("{\"provider_id\":\"azure\",\"shape\":\"responses\"}"), Some(lit("@opencode-ai/ai/providers/azure/responses")), "[\"@opencode/ai/providers/azure/chat\"]")))));
+    out(cat(lit("ad6_bedrock_settings "), fields_str(bedrock_settings_of("{\"baseURL\":\"${AWS_REGION}\",\"region\":\"\"}", false))));
+    out(cat(lit("ad6_bedrock_settings "), fields_str(bedrock_settings_of("{\"baseURL\":\"${AWS_REGION}${AWS_REGION}\",\"region\":\"r\"}", false))));
+    out(cat(lit("ad6_bedrock_settings "), fields_str(bedrock_settings_of("{\"baseURL\":\"x${AWS_REGION}y${AWS_REGION}z\",\"region\":\"${AWS_REGION}\"}", false))));
+    out(cat(lit("ad6_bedrock_settings "), fields_str(bedrock_settings_of("{\"baseURL\":\"${AWS_REGIO} ${AWS_REGION} ${AWS_REGIONX}\",\"region\":\"r\"}", false))));
+    out(cat(lit("ad6_bedrock_settings "), fields_str(bedrock_settings_of("{\"baseURL\":\"${AWS_REGION\",\"region\":\"r\"}", false))));
+    out(cat(lit("ad6_bedrock_settings "), fields_str(bedrock_settings_of("{\"baseURL\":\"https://h/${AWS_REGION}\",\"credentials\":{\"accessKeyId\":\"AK\",\"secretAccessKey\":\"SK\",\"region\":\"cred-r\"}}", true))));
+    out(cat(lit("ad6_bedrock_settings "), fields_str(bedrock_settings_of("{\"baseURL\":5,\"endpoint\":\"https://ep/${AWS_REGION}\",\"region\":\"r\"}", false))));
+    out(cat(lit("ad6_bedrock_settings "), fields_str(bedrock_settings_of("{\"baseURL\":\"\",\"endpoint\":\"https://ep\",\"region\":\"r\"}", false))));
+}
+
+fn main_part_57() {
+    out(cat(lit("ad6_bedrock_settings "), fields_str(bedrock_settings_of("{\"endpoint\":\"https://ep/${AWS_REGION}\"}", false))));
+    out(cat(lit("ad6_bedrock_settings "), fields_str(bedrock_settings_of("{\"baseURL\":\"https://h\",\"region\":\"\\u00e9\\u4e2d\"}", false))));
+    out(cat(lit("ad6_bedrock_settings "), fields_str(bedrock_settings_of("{\"apiKey\":\"\",\"bearerToken\":\"bt\"}", false))));
+    out(cat(lit("ad6_bedrock_settings "), fields_str(bedrock_settings_of("{\"apiKey\":\"k\",\"bearerToken\":\"\"}", true))));
+    out(cat(lit("ad6_bedrock_settings "), fields_str(bedrock_settings_of("{\"credentials\":{\"accessKeyId\":\"\",\"secretAccessKey\":\"\",\"sessionToken\":\"\",\"region\":\"\"}}", true))));
+    out(cat(lit("ad6_bedrock_settings "), fields_str(bedrock_settings_of("{\"accessKeyId\":\"AK\",\"secretAccessKey\":\"SK\",\"credentials\":{\"accessKeyId\":\"CAK\"}}", false))));
+    out(cat(lit("ad6_bedrock_settings "), fields_str(bedrock_settings_of("{\"accessKeyId\":\"AK\",\"secretAccessKey\":\"SK\",\"sessionToken\":\"ST\",\"region\":\"top\",\"credentials\":{\"region\":\"cred\"}}", true))));
+    out(cat(lit("ad6_bedrock_settings "), fields_str(bedrock_settings_of("{\"credentialProvider\":{\"x\":1},\"custom\":{\"keep\":1}}", true))));
+    out(cat(lit("ad6_bedrock_settings "), fields_str(bedrock_settings_of("{\"credentialProvider\":{\"x\":1},\"custom\":{\"keep\":1}}", false))));
+    out(cat(lit("ad6_thinking "), opt_json(thinking_of(Some(lit("anthropic.claude")), "{\"reasoningConfig\":{\"type\":\"enabled\",\"budgetTokens\":0}}"))));
+    out(cat(lit("ad6_bedrock_request "), opt_json(bedrock_request_of(Some(lit("anthropic.claude")), "{\"reasoningConfig\":{\"type\":\"enabled\",\"budgetTokens\":0}}"))));
+    out(cat(lit("ad6_thinking "), opt_json(thinking_of(Some(lit("anthropic.claude")), "{\"reasoningConfig\":{\"type\":\"enabled\"}}"))));
+}
+
+fn main_part_58() {
+    out(cat(lit("ad6_bedrock_request "), opt_json(bedrock_request_of(Some(lit("anthropic.claude")), "{\"reasoningConfig\":{\"type\":\"enabled\"}}"))));
+    out(cat(lit("ad6_thinking "), opt_json(thinking_of(Some(lit("anthropic.claude")), "{\"reasoningConfig\":{\"type\":\"Enabled\",\"budgetTokens\":5}}"))));
+    out(cat(lit("ad6_bedrock_request "), opt_json(bedrock_request_of(Some(lit("anthropic.claude")), "{\"reasoningConfig\":{\"type\":\"Enabled\",\"budgetTokens\":5}}"))));
+    out(cat(lit("ad6_thinking "), opt_json(thinking_of(Some(lit("xanthropic")), "{\"reasoningConfig\":{\"type\":\"enabled\",\"budgetTokens\":-3}}"))));
+    out(cat(lit("ad6_bedrock_request "), opt_json(bedrock_request_of(Some(lit("xanthropic")), "{\"reasoningConfig\":{\"type\":\"enabled\",\"budgetTokens\":-3}}"))));
+    out(cat(lit("ad6_thinking "), opt_json(thinking_of(Some(lit("anthropic")), "{\"reasoningConfig\":{\"type\":\"adaptive\",\"display\":\"\",\"maxReasoningEffort\":\"\"}}"))));
+    out(cat(lit("ad6_bedrock_request "), opt_json(bedrock_request_of(Some(lit("anthropic")), "{\"reasoningConfig\":{\"type\":\"adaptive\",\"display\":\"\",\"maxReasoningEffort\":\"\"}}"))));
+    out(cat(lit("ad6_thinking "), opt_json(thinking_of(Some(lit("openai.gpt-oss")), "{\"reasoningConfig\":{\"maxReasoningEffort\":\"low\"},\"additionalModelRequestFields\":{\"reasoning\":{\"effort\":\"old\",\"x\":1},\"anthropic_beta\":[1,\"keep\"]},\"anthropicBeta\":[\"b\"]}"))));
+    out(cat(lit("ad6_bedrock_request "), opt_json(bedrock_request_of(Some(lit("openai.gpt-oss")), "{\"reasoningConfig\":{\"maxReasoningEffort\":\"low\"},\"additionalModelRequestFields\":{\"reasoning\":{\"effort\":\"old\",\"x\":1},\"anthropic_beta\":[1,\"keep\"]},\"anthropicBeta\":[\"b\"]}"))));
+    out(cat(lit("ad6_thinking "), opt_json(thinking_of(Some(lit("openai.gpt-5")), "{\"reasoningConfig\":{\"type\":\"enabled\",\"maxReasoningEffort\":\"high\",\"budgetTokens\":9},\"additionalModelRequestFields\":{\"reasoning\":\"notrecord\"}}"))));
+    out(cat(lit("ad6_bedrock_request "), opt_json(bedrock_request_of(Some(lit("openai.gpt-5")), "{\"reasoningConfig\":{\"type\":\"enabled\",\"maxReasoningEffort\":\"high\",\"budgetTokens\":9},\"additionalModelRequestFields\":{\"reasoning\":\"notrecord\"}}"))));
+    out(cat(lit("ad6_thinking "), opt_json(thinking_of(Some(lit("meta.llama")), "{\"reasoningConfig\":{\"type\":\"adaptive\",\"maxReasoningEffort\":\"high\",\"budgetTokens\":9}}"))));
+}
+
+fn main_part_59() {
+    out(cat(lit("ad6_bedrock_request "), opt_json(bedrock_request_of(Some(lit("meta.llama")), "{\"reasoningConfig\":{\"type\":\"adaptive\",\"maxReasoningEffort\":\"high\",\"budgetTokens\":9}}"))));
+    out(cat(lit("ad6_thinking "), opt_json(thinking_of(Some(lit("meta.llama")), "{\"reasoningConfig\":{\"type\":\"disabled\",\"maxReasoningEffort\":\"high\"}}"))));
+    out(cat(lit("ad6_bedrock_request "), opt_json(bedrock_request_of(Some(lit("meta.llama")), "{\"reasoningConfig\":{\"type\":\"disabled\",\"maxReasoningEffort\":\"high\"}}"))));
+    out(cat(lit("ad6_thinking "), opt_json(thinking_of(None, "{\"anthropicBeta\":[\"b\"],\"serviceTier\":\"\",\"additionalModelRequestFields\":{\"custom\":1}}"))));
+    out(cat(lit("ad6_bedrock_request "), opt_json(bedrock_request_of(None, "{\"anthropicBeta\":[\"b\"],\"serviceTier\":\"\",\"additionalModelRequestFields\":{\"custom\":1}}"))));
+    out(cat(lit("ad6_thinking "), opt_json(thinking_of(Some(lit("")), "{\"reasoningConfig\":{\"maxReasoningEffort\":\"high\"}}"))));
+    out(cat(lit("ad6_bedrock_request "), opt_json(bedrock_request_of(Some(lit("")), "{\"reasoningConfig\":{\"maxReasoningEffort\":\"high\"}}"))));
+    out(cat(lit("ad6_thinking "), opt_json(thinking_of(Some(lit("openai.")), "{\"reasoningConfig\":{\"maxReasoningEffort\":\"high\"}}"))));
+    out(cat(lit("ad6_bedrock_request "), opt_json(bedrock_request_of(Some(lit("openai.")), "{\"reasoningConfig\":{\"maxReasoningEffort\":\"high\"}}"))));
+    out(cat(lit("ad6_thinking "), opt_json(thinking_of(Some(lit("anthropic.openai.gpt-oss")), "{\"reasoningConfig\":{\"type\":\"adaptive\",\"display\":\"d\",\"maxReasoningEffort\":\"high\"}}"))));
+    out(cat(lit("ad6_bedrock_request "), opt_json(bedrock_request_of(Some(lit("anthropic.openai.gpt-oss")), "{\"reasoningConfig\":{\"type\":\"adaptive\",\"display\":\"d\",\"maxReasoningEffort\":\"high\"}}"))));
+    out(cat(lit("ad6_openrouter "), opt_headers(openrouter_of("{\"appName\":\"\",\"appUrl\":\"\",\"api_keys\":{\"\":\"\"}}"))));
+}
+
+fn main_part_60() {
+    out(cat(lit("ad6_openrouter "), opt_headers(openrouter_of("{\"appName\":5,\"appUrl\":null,\"api_keys\":{\"a\":1}}"))));
+    out(cat(lit("ad6_openrouter "), opt_headers(openrouter_of("{\"api_keys\":{\"b\":\"2\",\"a\":\"1\"},\"headers\":{\"x-provider-api-keys\":\"override\"}}"))));
+    out(cat(lit("ad6_openrouter "), opt_headers(openrouter_of("{\"api_keys\":{\"k\":\"\\u00e9\\ud83d\\ude00\\u0001\"}}"))));
+    out(cat(lit("ad6_openrouter "), opt_headers(openrouter_of("{\"appName\":\"T\",\"headers\":{\"http-referer\":\"h\",\"HTTP-Referer\":\"H2\"}}"))));
+    out(cat(lit("ad6_openrouter "), opt_headers(openrouter_of("{\"compatibility\":{\"deep\":1},\"apiKey\":\"k\"}"))));
+    let ovx1: AisdkOverlay = options_of(lit("@opencode/ai/providers/amazon-bedrock"), Some(lit("anthropic.claude")), "{\"baseURL\":\"https://${AWS_REGION}.h/${AWS_REGION}\",\"region\":\"r1\",\"headers\":{\"A\":\"1\"},\"extraBody\":{\"x\":1},\"reasoningConfig\":{\"type\":\"enabled\",\"budgetTokens\":3},\"serviceTier\":\"flex\"}"); out(cat(lit("ad6_options settings="), cat(fields_str(ovx1.overlay_settings), cat(lit(" headers="), cat(opt_headers(aisdk_opt_headers(ovx1.overlay_headers, ovx1.has_overlay_headers)), cat(lit(" body="), opt_json(aisdk_opt_json(ovx1.overlay_body, ovx1.has_overlay_body))))))));
+    let ovx2: AisdkOverlay = options_of(lit("@opencode/ai/providers/amazon-bedrock"), None, "{\"baseURL\":\"https://${AWS_REGION}.h\",\"region\":\"r1\",\"reasoningConfig\":{\"type\":\"enabled\",\"budgetTokens\":3},\"extraBody\":{\"x\":1}}"); out(cat(lit("ad6_options settings="), cat(fields_str(ovx2.overlay_settings), cat(lit(" headers="), cat(opt_headers(aisdk_opt_headers(ovx2.overlay_headers, ovx2.has_overlay_headers)), cat(lit(" body="), opt_json(aisdk_opt_json(ovx2.overlay_body, ovx2.has_overlay_body))))))));
+    let ovx3: AisdkOverlay = options_of(lit("@opencode/ai/providers/amazon-bedrock/mantle/chat"), Some(lit("openai.gpt-oss")), "{\"endpoint\":\"https://${AWS_REGION}\",\"bearerToken\":\"bt\",\"reasoningConfig\":{\"maxReasoningEffort\":\"low\"}}"); out(cat(lit("ad6_options settings="), cat(fields_str(ovx3.overlay_settings), cat(lit(" headers="), cat(opt_headers(aisdk_opt_headers(ovx3.overlay_headers, ovx3.has_overlay_headers)), cat(lit(" body="), opt_json(aisdk_opt_json(ovx3.overlay_body, ovx3.has_overlay_body))))))));
+    let ovx4: AisdkOverlay = options_of(lit("@opencode/ai/providers/openrouter"), Some(lit("m")), "{\"appName\":\"T\",\"api_keys\":{},\"headers\":{},\"extraBody\":null,\"compatibility\":false}"); out(cat(lit("ad6_options settings="), cat(fields_str(ovx4.overlay_settings), cat(lit(" headers="), cat(opt_headers(aisdk_opt_headers(ovx4.overlay_headers, ovx4.has_overlay_headers)), cat(lit(" body="), opt_json(aisdk_opt_json(ovx4.overlay_body, ovx4.has_overlay_body))))))));
+    let ovx5: AisdkOverlay = options_of(lit("@opencode/ai/providers/openrouter"), None, "{\"headers\":{\"A\":\"1\"},\"extraBody\":{\"y\":2},\"useCompletionUrls\":true}"); out(cat(lit("ad6_options settings="), cat(fields_str(ovx5.overlay_settings), cat(lit(" headers="), cat(opt_headers(aisdk_opt_headers(ovx5.overlay_headers, ovx5.has_overlay_headers)), cat(lit(" body="), opt_json(aisdk_opt_json(ovx5.overlay_body, ovx5.has_overlay_body))))))));
+    let ovx6: AisdkOverlay = options_of(lit("@opencode/ai/providers/azure/chat"), None, "{\"useCompletionUrls\":true,\"headers\":{\"A\":\"1\"},\"extraBody\":{\"z\":3},\"appName\":\"drop?\"}"); out(cat(lit("ad6_options settings="), cat(fields_str(ovx6.overlay_settings), cat(lit(" headers="), cat(opt_headers(aisdk_opt_headers(ovx6.overlay_headers, ovx6.has_overlay_headers)), cat(lit(" body="), opt_json(aisdk_opt_json(ovx6.overlay_body, ovx6.has_overlay_body))))))));
+    let ovx7: AisdkOverlay = options_of(lit("@opencode/ai/providers/openai-compatible"), Some(lit("m")), "{\"provider\":\"preset\",\"headers\":{},\"extraBody\":{}}"); out(cat(lit("ad6_options settings="), cat(fields_str(ovx7.overlay_settings), cat(lit(" headers="), cat(opt_headers(aisdk_opt_headers(ovx7.overlay_headers, ovx7.has_overlay_headers)), cat(lit(" body="), opt_json(aisdk_opt_json(ovx7.overlay_body, ovx7.has_overlay_body))))))));
+}
+
+fn main_part_61() {
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{\"settings\":{\"baseURL\":\"https://${AWS_REGION}.h\",\"region\":\"r\",\"credentials\":{\"accessKeyId\":\"AK\",\"secretAccessKey\":\"SK\"}},\"variants\":[{\"id\":\"v1\",\"settings\":{\"bearerToken\":\"bt\",\"endpoint\":\"https://${AWS_REGION}\"},\"headers\":{\"A\":\"1\"},\"body\":{\"x\":1}},{\"id\":\"v2\"}]}", resolve_input(context_of("{\"provider_id\":\"amazon-bedrock\",\"model_id\":\"anthropic.claude\"}"), Some(lit("@ai-sdk/amazon-bedrock")), "[]")))));
+    out(cat(lit("ad6_rewrite "), target_str(rewrite_of("{\"settings\":{\"appName\":\"T\",\"api_keys\":{\"p\":\"k\"},\"headers\":{\"X-OpenRouter-Title\":\"own\"}},\"headers\":{\"x-openrouter-title\":\"target\"}}", resolve_input(context_of("{\"provider_id\":\"openrouter\"}"), Some(lit("@openrouter/ai-sdk-provider")), "[]")))));
+    out(cat(lit("ad6_native_options "), fields_str(native_options_of("{\"logprobs\":0,\"topLogprobs\":0}", "[\"topLogprobs\"]"))));
+    out(cat(lit("ad6_native_options "), fields_str(native_options_of("{\"logprobs\":-1,\"disableParallelToolUse\":false}", "[\"topLogprobs\",\"parallelToolCalls\"]"))));
+    out(cat(lit("ad6_native_options "), fields_str(native_options_of("{\"thinkingConfig\":{\"thinkingLevel\":null,\"includeThoughts\":\"yes\"}}", "[\"thinkingConfig\",\"thinkingLevel\",\"thinkingSummaries\"]"))));
+    out(cat(lit("ad6_native_options "), fields_str(native_options_of("{\"thinkingConfig\":{}}", "[\"thinkingConfig\",\"thinkingLevel\",\"thinkingSummaries\"]"))));
+    out(cat(lit("ad6_native_options "), fields_str(native_options_of("{\"reasoningFormat\":\"Parsed\",\"effort\":null}", "[\"includeReasoning\",\"effort\"]"))));
+    out(cat(lit("ad6_native_options "), fields_str(native_options_of("{\"custom\":1,\"custom2\":2}", "[\"custom\"]"))));
     out(lit("done"));
 }
 
@@ -1051,4 +1351,24 @@ fn main() {
     main_part_39();
     main_part_40();
     main_part_41();
+    main_part_42();
+    main_part_43();
+    main_part_44();
+    main_part_45();
+    main_part_46();
+    main_part_47();
+    main_part_48();
+    main_part_49();
+    main_part_50();
+    main_part_51();
+    main_part_52();
+    main_part_53();
+    main_part_54();
+    main_part_55();
+    main_part_56();
+    main_part_57();
+    main_part_58();
+    main_part_59();
+    main_part_60();
+    main_part_61();
 }

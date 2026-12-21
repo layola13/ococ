@@ -4340,3 +4340,36 @@ controlled pending-message case), real curl engine
 leg written (default fn-size 5000, 8-chunk object
 build) and pending xiaomao's bear SA rerun. WIP, not
 PASS.
+
+## AD6-aisdk_native-1. expanded oracle coverage, no divergence (batch AD6)
+
+Oracle 587 -> 823 lines (+236 ad6_ cases, byte-identical x2),
+harness mirrored line for line (main_part_42..61 chain-split,
+12 cases each). New coverage targets the previously indirect
+paths merge_record, azure_chat, lenient_string/lenient_bool/
+lenient_string_record/lenient_record/lenient_string_array,
+decode_credentials/decode_reasoning_config/
+decode_additional_fields and replace_all, reached through
+decode_settings, headers_of_settings (raw fields, non-string
+values filtered), bedrock_settings/thinking/request,
+openrouter_request, options, native, rewrite and
+native_options. Boundary inputs: wrong types for every lenient
+field, nested/deep records, empty string/object/array/key,
+duplicate keys (incl. unicode-escaped key colliding with the
+plain key), unicode escapes incl. surrogate pair and lone
+surrogates, control escapes, number boundaries (0/-0/1e400/
+5e-324/1E+09/int64-min/30-digit), missing fields, auth
+near-misses, azure shape x useCompletionUrls matrix over six
+specifier spellings, ${AWS_REGION} repeated/adjacent/partial/
+self-referential replacement. No SLA divergence found; crate
+src unchanged. JS differential single segment (dump-sa
+411161 lines -> build-js default --fn-size-error 5000 ->
+node --jitless --stack-size=8000 --max-old-space-size=2048):
+823/823, 0 diff. fn-size peak 4941 (pre-existing
+aisdk_beta_entry; new harness parts peak main_part_53 2844),
+no limit raise. run_aisdk_native_objdiff.sh gained the JS leg
++ SKIP_NATIVE. Still uncovered: inputs JSON text cannot carry
+(constructed duplicate fields beyond existing dup cases,
+non-UTF8 bytes), merge_record depth beyond 4, header values
+with raw control bytes. Native leg pending xiaomao's bear SA
+rerun. WIP, not PASS.

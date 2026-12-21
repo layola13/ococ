@@ -39,8 +39,41 @@ timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/aisdk_native_ocaml.txt" 2> "
 step "oracle lines: $(wc -l < "$EVIDENCE/aisdk_native_ocaml.txt")"
 
 step "dump-sa"
-timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/aisdk_native_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/aisdk_native_dump.err" \
+timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/aisdk_native_harness.sla" > "$EVIDENCE/aisdk_native_unit.sa" 2> "$EVIDENCE/aisdk_native_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/aisdk_native_dump.err"; exit 1; }
+cp "$EVIDENCE/aisdk_native_unit.sa" "$WORK/unit.sa"
+step "unit lines: $(wc -l < "$EVIDENCE/aisdk_native_unit.sa")"
+
+step "JS leg (dump-sa -> build-js -> node)"
+# build-js at the default fn-size guard 5000 (no crate raise);
+# AD6 expansion peak aisdk_beta_entry 4941.
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
+(ulimit -s unlimited; timeout 300 "$SA" --fn-size-error ${FN_SIZE:-5000} \
+  build-js "$EVIDENCE/aisdk_native_unit.sa" \
+  -o "$EVIDENCE/aisdk_native_harness.mjs") \
+  2> "$EVIDENCE/aisdk_native_buildjs.err" \
+  || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/aisdk_native_buildjs.err"; exit 1; }
+timeout 300 node --jitless --stack-size=8000 --max-old-space-size=2048 \
+  "$EVIDENCE/aisdk_native_harness.mjs" \
+  > "$EVIDENCE/aisdk_native_js.txt" \
+  2> "$EVIDENCE/aisdk_native_js.err"
+js_rc=$?
+if [ "$js_rc" -ne 0 ]; then
+  echo "WARNING node rc=$js_rc after printing $(wc -l < "$EVIDENCE/aisdk_native_js.txt") lines"
+fi
+if diff -u "$EVIDENCE/aisdk_native_ocaml.txt" \
+     "$EVIDENCE/aisdk_native_js.txt" \
+     > "$EVIDENCE/aisdk_native_js_diff.txt"; then
+  step "JS differential: $(wc -l < "$EVIDENCE/aisdk_native_js.txt") lines, 0 diff"
+else
+  echo "FAIL aisdk_native JS differential"
+  head -60 "$EVIDENCE/aisdk_native_js_diff.txt"
+  exit 1
+fi
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then
+  echo "SKIP_NATIVE: oracle + dump-sa + JS verified; native leg pending bear SA rerun (WIP, not PASS)"
+  exit 0
+fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()
