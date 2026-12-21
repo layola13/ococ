@@ -1,6 +1,18 @@
 // Differential harness for the media_limit_wire crate.
 @import "../src/media_limit_wire.sla"
 
+// P2 face66: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_jsonfield(v: &Vec<JsonField>, x: JsonField) { v.push(x); }
+fn h_push_json(v: &Vec<Json>, x: Json) { v.push(x); }
+fn h_push_mltoolcontent(v: &Vec<MlToolContent>, x: MlToolContent) { v.push(x); }
+fn h_push_histassistantcontent(v: &Vec<HistAssistantContent>, x: HistAssistantContent) { v.push(x); }
+fn h_push_histmessage(v: &Vec<HistMessage>, x: HistMessage) { v.push(x); }
+fn h_push_mlpart(v: &Vec<MlPart>, x: MlPart) { v.push(x); }
+fn h_push_mlmessage(v: &Vec<MlMessage>, x: MlMessage) { v.push(x); }
+fn h_push_vecstr(v: &Vec<Vec<Str>>, x: Vec<Str>) { v.push(x); }
+
+
 fn lit(s: string) -> Str {
     return str_from_string(s);
 }
@@ -11,17 +23,17 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            h_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -181,7 +193,7 @@ fn jf(key: string, value: Json) -> JsonField {
 }
 
 fn jpush(fields: Vec<JsonField>, key: string, value: Json) -> Vec<JsonField> {
-    fields.push(jf(key, value));
+    h_push_jsonfield(&fields, jf(key, value));
     return fields;
 }
 
@@ -193,8 +205,8 @@ fn hu1_files_a() -> Vec<Json> {
     let f2: Vec<JsonField> = Vec::new();
     f2 = jpush(f2, "mime", Json::Text(lit("application/pdf")));
     let files: Vec<Json> = Vec::new();
-    files.push(Json::Obj(f1));
-    files.push(Json::Obj(f2));
+    h_push_json(&files, Json::Obj(f1));
+    h_push_json(&files, Json::Obj(f2));
     return files;
 }
 
@@ -204,9 +216,9 @@ fn hu1_files_b(files: Vec<Json>) -> Vec<Json> {
     let f5: Vec<JsonField> = Vec::new();
     f5 = jpush(f5, "mime", Json::Text(lit("audio/mpeg; codecs=mp3")));
     f5 = jpush(f5, "data", Json::Text(lit("AAAA")));
-    files.push(Json::Obj(f3));
-    files.push(Json::Text(lit("not-an-object")));
-    files.push(Json::Obj(f5));
+    h_push_json(&files, Json::Obj(f3));
+    h_push_json(&files, Json::Text(lit("not-an-object")));
+    h_push_json(&files, Json::Obj(f5));
     return files;
 }
 
@@ -217,8 +229,8 @@ fn hist_user1(unused: bool) -> HistMessage {
 
 fn ha_tc1() -> Vec<MlToolContent> {
     let tc1: Vec<MlToolContent> = Vec::new();
-    tc1.push(MlToolContent::ToolText(lit("tool out")));
-    tc1.push(MlToolContent::ToolFile(MlToolFile {
+    h_push_mltoolcontent(&tc1, MlToolContent::ToolText(lit("tool out")));
+    h_push_mltoolcontent(&tc1, MlToolContent::ToolFile(MlToolFile {
         uri: lit("data:image/png;base64,AAAA"),
         mime: lit("image/png"),
         name: Some(lit("shot.png")),
@@ -228,22 +240,22 @@ fn ha_tc1() -> Vec<MlToolContent> {
 
 fn ha_content_a(unused: u64) -> Vec<HistAssistantContent> {
     let content: Vec<HistAssistantContent> = Vec::new();
-    content.push(HistAssistantContent::Text(lit("answer")));
-    content.push(HistAssistantContent::Tool(HistToolState::Completed(ha_tc1())));
+    h_push_histassistantcontent(&content, HistAssistantContent::Text(lit("answer")));
+    h_push_histassistantcontent(&content, HistAssistantContent::Tool(HistToolState::Completed(ha_tc1())));
     return content;
 }
 
 fn ha_content_b1(content: Vec<HistAssistantContent>) -> Vec<HistAssistantContent> {
     let tc2: Vec<MlToolContent> = Vec::new();
-    tc2.push(MlToolContent::ToolText(lit("err out")));
-    content.push(HistAssistantContent::Tool(HistToolState::Error(Some(tc2))));
+    h_push_mltoolcontent(&tc2, MlToolContent::ToolText(lit("err out")));
+    h_push_histassistantcontent(&content, HistAssistantContent::Tool(HistToolState::Error(Some(tc2))));
     return content;
 }
 
 fn ha_content_b2(content: Vec<HistAssistantContent>) -> Vec<HistAssistantContent> {
-    content.push(HistAssistantContent::Tool(HistToolState::Error(None)));
-    content.push(HistAssistantContent::Tool(HistToolState::Other));
-    content.push(HistAssistantContent::Other);
+    h_push_histassistantcontent(&content, HistAssistantContent::Tool(HistToolState::Error(None)));
+    h_push_histassistantcontent(&content, HistAssistantContent::Tool(HistToolState::Other));
+    h_push_histassistantcontent(&content, HistAssistantContent::Other);
     return content;
 }
 
@@ -257,17 +269,17 @@ fn hist_assistant(unused: i64) -> HistMessage {
 
 fn history_a1a() -> Vec<HistMessage> {
     let out: Vec<HistMessage> = Vec::new();
-    out.push(hist_user1(true));
+    h_push_histmessage(&out, hist_user1(true));
     return out;
 }
 
 fn history_a1b(out: Vec<HistMessage>) -> Vec<HistMessage> {
-    out.push(HistMessage::User(HistUser { text: str_empty(), files: None }));
+    h_push_histmessage(&out, HistMessage::User(HistUser { text: str_empty(), files: None }));
     return out;
 }
 
 fn history_a1c(out: Vec<HistMessage>) -> Vec<HistMessage> {
-    out.push(HistMessage::User(HistUser { text: lit("plain"), files: Some(Vec::new()) }));
+    h_push_histmessage(&out, HistMessage::User(HistUser { text: lit("plain"), files: Some(Vec::new()) }));
     return out;
 }
 
@@ -276,12 +288,12 @@ fn history_a1() -> Vec<HistMessage> {
 }
 
 fn history_a2a1(out: Vec<HistMessage>) -> Vec<HistMessage> {
-    out.push(HistMessage::Synthetic(lit("synth")));
+    h_push_histmessage(&out, HistMessage::Synthetic(lit("synth")));
     return out;
 }
 
 fn history_a2a2(out: Vec<HistMessage>) -> Vec<HistMessage> {
-    out.push(HistMessage::System(lit("sys prompt")));
+    h_push_histmessage(&out, HistMessage::System(lit("sys prompt")));
     return out;
 }
 
@@ -290,12 +302,12 @@ fn history_a2a(out: Vec<HistMessage>) -> Vec<HistMessage> {
 }
 
 fn history_a2b(out: Vec<HistMessage>) -> Vec<HistMessage> {
-    out.push(hist_assistant(0));
+    h_push_histmessage(&out, hist_assistant(0));
     return out;
 }
 
 fn history_a2c(out: Vec<HistMessage>) -> Vec<HistMessage> {
-    out.push(HistMessage::Skill(lit("skill text")));
+    h_push_histmessage(&out, HistMessage::Skill(lit("skill text")));
     return out;
 }
 
@@ -309,17 +321,17 @@ fn history_a() -> Vec<HistMessage> {
 
 fn history_b1a() -> Vec<HistMessage> {
     let out: Vec<HistMessage> = Vec::new();
-    out.push(HistMessage::Shell(HistShell { command: lit("ls -la"), output: Some(lit("file1")) }));
+    h_push_histmessage(&out, HistMessage::Shell(HistShell { command: lit("ls -la"), output: Some(lit("file1")) }));
     return out;
 }
 
 fn history_b1b(out: Vec<HistMessage>) -> Vec<HistMessage> {
-    out.push(HistMessage::Shell(HistShell { command: lit("pwd"), output: None }));
+    h_push_histmessage(&out, HistMessage::Shell(HistShell { command: lit("pwd"), output: None }));
     return out;
 }
 
 fn history_b1c(out: Vec<HistMessage>) -> Vec<HistMessage> {
-    out.push(HistMessage::LocationSwitched(lit("/tmp/work")));
+    h_push_histmessage(&out, HistMessage::LocationSwitched(lit("/tmp/work")));
     return out;
 }
 
@@ -328,12 +340,12 @@ fn history_b1() -> Vec<HistMessage> {
 }
 
 fn history_b2a1(out: Vec<HistMessage>) -> Vec<HistMessage> {
-    out.push(HistMessage::Other);
+    h_push_histmessage(&out, HistMessage::Other);
     return out;
 }
 
 fn history_b2a2(out: Vec<HistMessage>) -> Vec<HistMessage> {
-    out.push(HistMessage::Other);
+    h_push_histmessage(&out, HistMessage::Other);
     return out;
 }
 
@@ -342,12 +354,12 @@ fn history_b2a(out: Vec<HistMessage>) -> Vec<HistMessage> {
 }
 
 fn history_b2b1(out: Vec<HistMessage>) -> Vec<HistMessage> {
-    out.push(HistMessage::Other);
+    h_push_histmessage(&out, HistMessage::Other);
     return out;
 }
 
 fn history_b2b2(out: Vec<HistMessage>) -> Vec<HistMessage> {
-    out.push(HistMessage::Other);
+    h_push_histmessage(&out, HistMessage::Other);
     return out;
 }
 
@@ -366,7 +378,7 @@ fn history_b(unused: bool) -> Vec<HistMessage> {
 fn hist_concat(a: Vec<HistMessage>, b: Vec<HistMessage>) -> Vec<HistMessage> {
     let i: i64 = 0;
     while i < len(b) {
-        a.push(b[i]);
+        h_push_histmessage(&a, b[i]);
         i = i + 1;
     }
     return a;
@@ -379,43 +391,43 @@ fn history(unused: i64) -> Vec<HistMessage> {
 fn bounded_a() -> Vec<MlMessage> {
     let out: Vec<MlMessage> = Vec::new();
     let c1: Vec<MlPart> = Vec::new();
-    c1.push(MlPart::Text(lit("look at this")));
-    c1.push(MlPart::Text(lit("[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]")));
-    c1.push(MlPart::Text(lit("[This is fine]")));
-    c1.push(MlPart::Media(MlMedia { mime: lit("image/png"), name: None, source: MlSource::Remote }));
-    out.push(MlMessage { role: lit("user"), content: c1 });
+    h_push_mlpart(&c1, MlPart::Text(lit("look at this")));
+    h_push_mlpart(&c1, MlPart::Text(lit("[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]")));
+    h_push_mlpart(&c1, MlPart::Text(lit("[This is fine]")));
+    h_push_mlpart(&c1, MlPart::Media(MlMedia { mime: lit("image/png"), name: None, source: MlSource::Remote }));
+    h_push_mlmessage(&out, MlMessage { role: lit("user"), content: c1 });
     return out;
 }
 
 fn bounded_b_tc() -> Vec<MlToolContent> {
     let tc: Vec<MlToolContent> = Vec::new();
-    tc.push(MlToolContent::ToolText(lit("[This PDF was removed to reduce the request size and is no longer available. Do not make claims about its contents from memory. If needed, read the file again or ask the user to attach it again.]")));
-    tc.push(MlToolContent::ToolText(lit("ordinary")));
+    h_push_mltoolcontent(&tc, MlToolContent::ToolText(lit("[This PDF was removed to reduce the request size and is no longer available. Do not make claims about its contents from memory. If needed, read the file again or ask the user to attach it again.]")));
+    h_push_mltoolcontent(&tc, MlToolContent::ToolText(lit("ordinary")));
     return tc;
 }
 
 fn bounded_b_tc2(tc: Vec<MlToolContent>) -> Vec<MlToolContent> {
-    tc.push(MlToolContent::ToolFile(MlToolFile { uri: lit("https://x/y"), mime: lit("image/jpeg"), name: None }));
+    h_push_mltoolcontent(&tc, MlToolContent::ToolFile(MlToolFile { uri: lit("https://x/y"), mime: lit("image/jpeg"), name: None }));
     return tc;
 }
 
 fn bounded_b1() -> Vec<MlMessage> {
     let out: Vec<MlMessage> = Vec::new();
     let c2: Vec<MlPart> = Vec::new();
-    c2.push(MlPart::ToolResult(bounded_b_tc2(bounded_b_tc())));
-    out.push(MlMessage { role: lit("assistant"), content: c2 });
+    h_push_mlpart(&c2, MlPart::ToolResult(bounded_b_tc2(bounded_b_tc())));
+    h_push_mlmessage(&out, MlMessage { role: lit("assistant"), content: c2 });
     return out;
 }
 
 fn bounded_b2(out: Vec<MlMessage>) -> Vec<MlMessage> {
-    out.push(MlMessage { role: lit("user"), content: Vec::new() });
+    h_push_mlmessage(&out, MlMessage { role: lit("user"), content: Vec::new() });
     return out;
 }
 
 fn bounded_b3(out: Vec<MlMessage>) -> Vec<MlMessage> {
     let c4: Vec<MlPart> = Vec::new();
-    c4.push(MlPart::Text(lit("[This ")));
-    out.push(MlMessage { role: lit("user"), content: c4 });
+    h_push_mlpart(&c4, MlPart::Text(lit("[This ")));
+    h_push_mlmessage(&out, MlMessage { role: lit("user"), content: c4 });
     return out;
 }
 
@@ -426,7 +438,7 @@ fn bounded_b(unused: i64) -> Vec<MlMessage> {
 fn ml_concat(a: Vec<MlMessage>, b: Vec<MlMessage>) -> Vec<MlMessage> {
     let i: i64 = 0;
     while i < len(b) {
-        a.push(b[i]);
+        h_push_mlmessage(&a, b[i]);
         i = i + 1;
     }
     return a;
@@ -441,9 +453,9 @@ fn mlw_note_msgs(n: i64, unused: bool) -> Vec<MlMessage> {
     let i: i64 = 0;
     while i < n {
         let c: Vec<MlPart> = Vec::new();
-        c.push(MlPart::Text(lit("[This image was removed x]")));
-        c.push(MlPart::Text(lit("[This PDF was removed y]")));
-        out.push(MlMessage { role: lit("user"), content: c });
+        h_push_mlpart(&c, MlPart::Text(lit("[This image was removed x]")));
+        h_push_mlpart(&c, MlPart::Text(lit("[This PDF was removed y]")));
+        h_push_mlmessage(&out, MlMessage { role: lit("user"), content: c });
         i = i + 1;
     }
     return out;
@@ -451,35 +463,35 @@ fn mlw_note_msgs(n: i64, unused: bool) -> Vec<MlMessage> {
 
 fn measure_c1() -> Vec<MlPart> {
     let c1: Vec<MlPart> = Vec::new();
-    c1.push(MlPart::Media(MlMedia { mime: lit("image/png"), name: None, source: MlSource::Base64(lit("abcd")) }));
-    c1.push(MlPart::Media(MlMedia { mime: lit("IMAGE/JPEG; charset=x"), name: None, source: MlSource::Bytes(lit("abcde")) }));
-    c1.push(MlPart::Media(MlMedia { mime: lit("application/pdf"), name: None, source: MlSource::Remote }));
+    h_push_mlpart(&c1, MlPart::Media(MlMedia { mime: lit("image/png"), name: None, source: MlSource::Base64(lit("abcd")) }));
+    h_push_mlpart(&c1, MlPart::Media(MlMedia { mime: lit("IMAGE/JPEG; charset=x"), name: None, source: MlSource::Bytes(lit("abcde")) }));
+    h_push_mlpart(&c1, MlPart::Media(MlMedia { mime: lit("application/pdf"), name: None, source: MlSource::Remote }));
     return c1;
 }
 
 fn measure_c1b(c1: Vec<MlPart>) -> Vec<MlPart> {
-    c1.push(MlPart::Media(MlMedia { mime: lit("text/plain"), name: None, source: MlSource::Base64(lit("zzzz")) }));
-    c1.push(MlPart::Media(MlMedia { mime: lit(" video/mp4 "), name: None, source: MlSource::Bytes(str_empty()) }));
-    c1.push(MlPart::Media(MlMedia { mime: lit("audio/ogg"), name: None, source: MlSource::Base64(str_empty()) }));
+    h_push_mlpart(&c1, MlPart::Media(MlMedia { mime: lit("text/plain"), name: None, source: MlSource::Base64(lit("zzzz")) }));
+    h_push_mlpart(&c1, MlPart::Media(MlMedia { mime: lit(" video/mp4 "), name: None, source: MlSource::Bytes(str_empty()) }));
+    h_push_mlpart(&c1, MlPart::Media(MlMedia { mime: lit("audio/ogg"), name: None, source: MlSource::Base64(str_empty()) }));
     return c1;
 }
 
 fn measure_tc(unused: Str) -> Vec<MlToolContent> {
     let tc: Vec<MlToolContent> = Vec::new();
-    tc.push(MlToolContent::ToolFile(MlToolFile { uri: lit("data:image/png;base64,AAAA"), mime: lit("image/png"), name: None }));
-    tc.push(MlToolContent::ToolFile(MlToolFile { uri: lit("https://x/y.png"), mime: lit("image/png"), name: None }));
-    tc.push(MlToolContent::ToolFile(MlToolFile { uri: lit("data:text/plain,hi"), mime: lit("text/plain"), name: None }));
-    tc.push(MlToolContent::ToolText(lit("no media")));
+    h_push_mltoolcontent(&tc, MlToolContent::ToolFile(MlToolFile { uri: lit("data:image/png;base64,AAAA"), mime: lit("image/png"), name: None }));
+    h_push_mltoolcontent(&tc, MlToolContent::ToolFile(MlToolFile { uri: lit("https://x/y.png"), mime: lit("image/png"), name: None }));
+    h_push_mltoolcontent(&tc, MlToolContent::ToolFile(MlToolFile { uri: lit("data:text/plain,hi"), mime: lit("text/plain"), name: None }));
+    h_push_mltoolcontent(&tc, MlToolContent::ToolText(lit("no media")));
     return tc;
 }
 
 fn mlw_measure_case(k: i64, unused: i64) -> Vec<MlMessage> {
     let out: Vec<MlMessage> = Vec::new();
     if k == 0 { return out; };
-    out.push(MlMessage { role: lit("user"), content: measure_c1b(measure_c1()) });
+    h_push_mlmessage(&out, MlMessage { role: lit("user"), content: measure_c1b(measure_c1()) });
     let c2: Vec<MlPart> = Vec::new();
-    c2.push(MlPart::ToolResult(measure_tc(lit(""))));
-    out.push(MlMessage { role: lit("assistant"), content: c2 });
+    h_push_mlpart(&c2, MlPart::ToolResult(measure_tc(lit(""))));
+    h_push_mlmessage(&out, MlMessage { role: lit("assistant"), content: c2 });
     return out;
 }
 
@@ -559,7 +571,7 @@ fn run_an(hist: Vec<HistMessage>) {
     let empty_notes: Vec<Vec<Str>> = Vec::new();
     i = 0;
     while i < len(hist) {
-        empty_notes.push(Vec::new());
+        h_push_vecstr(&empty_notes, Vec::new());
         i = i + 1;
     }
     let appended0: Vec<HistMessage> = media_limit_wire_append_notes(hist, empty_notes);

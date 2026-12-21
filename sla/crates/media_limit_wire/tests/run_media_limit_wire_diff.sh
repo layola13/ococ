@@ -1,15 +1,25 @@
 #!/usr/bin/env bash
 # Differential run: OCaml original (lib/media_limit_wire.ml) vs SLA port
+# P2 face66 volume convergence: shared mlw_push_*/
+# h_push_* helpers at 83 push sites; dump-sa 211732
+# -> 141031 lines (7467898 -> 4965366 B,
+# -33.4%/-33.5%), fn-size over5000 0 -> 0 peak
+# mlw_append_note_rest 4898. Oracle 65 lines sha
+# 32971998 double-run identical (ORACLE_ONLY,
+# BH-EVIDENCE excluded); JS node --jitless 65/65
+# 0 diff byte-identical to before. Runner paths
+# modernized + ORACLE_ONLY; native pending bear SA
+# rerun (WIP, not PASS).
 # (sla/crates/media_limit_wire/src/media_limit_wire.sla). Exit 0 iff canonical outputs are identical.
 # Env: OCAMLC (default: home toolchain ocamlc.opt), SLA_TEST_SLA
 # (default: ocaml-sci clean-tree test_sla.exe), EVIDENCE dir.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun}"
-export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -20,6 +30,7 @@ cp "$WORK/message_stub.ml" "$WORK/message.ml"
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/message.ml" "$WORK/mime.ml" "$WORK/media_limit.ml" "$WORK/media_limit_wire.ml" "$WORK/media_limit_wire_oracle.ml"
 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/media_limit_wire_ocaml.txt" 2> "$EVIDENCE/media_limit_wire_exn_evidence.txt"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 "$SLA_TEST_SLA" --run-file sla/crates/media_limit_wire/tests/media_limit_wire_harness.sla > "$EVIDENCE/media_limit_wire_sla_raw.txt" 2> "$EVIDENCE/media_limit_wire_sla_stderr.txt"
 python3 - "$EVIDENCE/media_limit_wire_sla_raw.txt" "$EVIDENCE/media_limit_wire_sla.txt" <<'PY'
 import sys

@@ -36,6 +36,16 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../message/src/message.sla"
 
+// P2 face66: shared push helpers (volume convergence).
+fn mlw_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn mlw_push_mlpart(v: &Vec<MlPart>, x: MlPart) { v.push(x); }
+fn mlw_push_mlmessage(v: &Vec<MlMessage>, x: MlMessage) { v.push(x); }
+fn mlw_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn mlw_push_vecstr(v: &Vec<Vec<Str>>, x: Vec<Str>) { v.push(x); }
+fn mlw_push_histassistantcontent(v: &Vec<HistAssistantContent>, x: HistAssistantContent) { v.push(x); }
+fn mlw_push_histmessage(v: &Vec<HistMessage>, x: HistMessage) { v.push(x); }
+
+
 // --- Media_limit types (lib/media_limit.ml) ---
 
 enum MlSource {
@@ -159,7 +169,7 @@ fn mlw_lowercase(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 65 && b <= 90 { b = b + 32; };
-        out.push(b as u8);
+        mlw_push_u8(&out, b as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -345,7 +355,7 @@ fn mlw_files_parts(content: Vec<MlPart>, files: Vec<Json>) -> Vec<MlPart> {
     let i: i64 = 0;
     while i < len(files) {
         match mlw_attachment_part(files[i]) {
-            Some(part) => { content.push(part); },
+            Some(part) => { mlw_push_mlpart(&content, part); },
             None => {}
         }
         i = i + 1;
@@ -356,7 +366,7 @@ fn mlw_files_parts(content: Vec<MlPart>, files: Vec<Json>) -> Vec<MlPart> {
 fn mlw_user_content(user: HistUser) -> Vec<MlPart> {
     let content: Vec<MlPart> = Vec::new();
     if user.text.len != 0 {
-        content.push(MlPart::Text(user.text));
+        mlw_push_mlpart(&content, MlPart::Text(user.text));
     };
     match user.files {
         Some(files) => { content = mlw_files_parts(content, files); },
@@ -367,7 +377,7 @@ fn mlw_user_content(user: HistUser) -> Vec<MlPart> {
 
 fn mlw_tool_error_part(parts: Vec<MlPart>, maybe: Option<Vec<MlToolContent>>) -> Vec<MlPart> {
     match maybe {
-        Some(tc) => { parts.push(MlPart::ToolResult(tc)); },
+        Some(tc) => { mlw_push_mlpart(&parts, MlPart::ToolResult(tc)); },
         None => {}
     }
     return parts;
@@ -376,7 +386,7 @@ fn mlw_tool_error_part(parts: Vec<MlPart>, maybe: Option<Vec<MlToolContent>>) ->
 fn mlw_tool_part(parts: Vec<MlPart>, state: HistToolState) -> Vec<MlPart> {
     match state {
         HistToolState::Completed(tc) => {
-            parts.push(MlPart::ToolResult(tc));
+            mlw_push_mlpart(&parts, MlPart::ToolResult(tc));
         },
         HistToolState::Error(maybe) => {
             parts = mlw_tool_error_part(parts, maybe);
@@ -389,7 +399,7 @@ fn mlw_tool_part(parts: Vec<MlPart>, state: HistToolState) -> Vec<MlPart> {
 fn mlw_assistant_part(parts: Vec<MlPart>, part: HistAssistantContent) -> Vec<MlPart> {
     match part {
         HistAssistantContent::Text(text) => {
-            parts.push(MlPart::Text(text));
+            mlw_push_mlpart(&parts, MlPart::Text(text));
         },
         HistAssistantContent::Tool(state) => {
             parts = mlw_tool_part(parts, state);
@@ -411,7 +421,7 @@ fn mlw_assistant_content(content: Vec<HistAssistantContent>) -> Vec<MlPart> {
 
 fn mlw_text_message(role: string, text: Str) -> MlMessage {
     let content: Vec<MlPart> = Vec::new();
-    content.push(MlPart::Text(text));
+    mlw_push_mlpart(&content, MlPart::Text(text));
     return MlMessage { role: str_from_string(role), content: content };
 }
 
@@ -467,7 +477,7 @@ fn media_limit_wire_of_history(history: Vec<HistMessage>) -> Vec<MlMessage> {
     let out: Vec<MlMessage> = Vec::new();
     let i: i64 = 0;
     while i < len(history) {
-        out.push(mlw_of_message(history[i]));
+        mlw_push_mlmessage(&out, mlw_of_message(history[i]));
         i = i + 1;
     }
     return out;
@@ -486,7 +496,7 @@ fn mlw_notes_of_message(message: MlMessage) -> Vec<Str> {
         match message.content[i] {
             MlPart::Text(text) => {
                 if media_limit_wire_is_removed_note(text) {
-                    notes.push(text);
+                    mlw_push_str(&notes, text);
                 };
             },
             MlPart::ToolResult(content) => {
@@ -495,7 +505,7 @@ fn mlw_notes_of_message(message: MlMessage) -> Vec<Str> {
                     match content[j] {
                         MlToolContent::ToolText(text) => {
                             if media_limit_wire_is_removed_note(text) {
-                                notes.push(text);
+                                mlw_push_str(&notes, text);
                             };
                         },
                         MlToolContent::ToolFile(unused) => {}
@@ -514,7 +524,7 @@ fn media_limit_wire_removed_notes(bounded: Vec<MlMessage>) -> Vec<Vec<Str>> {
     let out: Vec<Vec<Str>> = Vec::new();
     let i: i64 = 0;
     while i < len(bounded) {
-        out.push(mlw_notes_of_message(bounded[i]));
+        mlw_push_vecstr(&out, mlw_notes_of_message(bounded[i]));
         i = i + 1;
     }
     return out;
@@ -532,7 +542,7 @@ fn mlw_join_notes(notes: Vec<Str>) -> Str {
 }
 
 fn mlw_append_note_assistant(content: Vec<HistAssistantContent>, note: Str) -> HistMessage {
-    content.push(HistAssistantContent::Text(note));
+    mlw_push_histassistantcontent(&content, HistAssistantContent::Text(note));
     return HistMessage::Assistant(content);
 }
 
@@ -577,7 +587,7 @@ fn media_limit_wire_append_notes(history: Vec<HistMessage>, notes: Vec<Vec<Str>>
     let out: Vec<HistMessage> = Vec::new();
     let i: i64 = 0;
     while i < len(history) {
-        out.push(mlw_append_note(history[i], notes[i]));
+        mlw_push_histmessage(&out, mlw_append_note(history[i], notes[i]));
         i = i + 1;
     }
     return out;
