@@ -175,6 +175,16 @@ fn h_main_a() {
     h_svn(str_from_string("infinityx"));
     h_svn(str_from_string("1e-3"));
     h_svn(str_from_string("0.30000000000000004"));
+    h_svn(str_from_string("1e308"));
+    h_svn(str_from_string("1.7976931348623157e308"));
+    h_svn(str_from_string("5e-324"));
+    h_svn(str_from_string("-0.0"));
+    h_svn(str_from_string("-nan"));
+    h_svn(str_from_string("nan(1)"));
+    h_svn(str_from_string("0.12345678901234567890123456789"));
+    h_svn(str_from_string("1e_5"));
+    h_svn(str_from_string("0x1.fffffffffffffp1023"));
+    h_svn(str_from_string("2.2250738585072009e-308"));
 }
 
 fn h_gp(cfg: JsonT, path: Vec<Str>) {

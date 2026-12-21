@@ -135,6 +135,16 @@ let () =
   svn "infinityx";
   svn "1e-3";
   svn "0.30000000000000004";
+  svn "1e308";
+  svn "1.7976931348623157e308";
+  svn "5e-324";
+  svn "-0.0";
+  svn "-nan";
+  svn "nan(1)";
+  svn "0.12345678901234567890123456789";
+  svn "1e_5";
+  svn "0x1.fffffffffffffp1023";
+  svn "2.2250738585072009e-308";
   (* get_path / set_path *)
   let cfg = json "{\"a\":{\"b\":1,\"c\":[1,2]},\"d\":\"x\"}" in
   let gp path =

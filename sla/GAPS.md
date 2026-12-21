@@ -4677,3 +4677,24 @@ float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
   + ORACLE_ONLY/SKIP_NATIVE).
 - Native leg not run locally (no bear SA build); pending
   xiaomao's rerun. WIP, not PASS.
+
+## AD8-tui_effects-1. te_parse_float_bits unified to AD7 exact
+
+- Construct: setting_value_of_json Json Number text ->
+  float_of_string_opt (lib/tui_effects.ml:29).
+- Repro: local u64-mantissa truncation without sticky was
+  1 ulp off on 1e308, 3 ulp off on DBL_MAX, dropped -nan
+  sign, rejected nan(payload), skipped only space/tab
+  leading blanks, exponent loop unbounded.
+- Fix: te_parse_float_bits delegates to
+  jsone_parse_number_bits; local decimal/hex/pow10 helpers
+  deleted. Oracle svn section +10 cases (1e308/DBL_MAX/
+  5e-324/-0.0/-nan/nan(1)/long-tail truncation/1e_5/hex
+  max/subnormal boundary), oracle total 193 -> 203 lines
+  byte-identical x2, JS leg 203/203 0 diff (build-js
+  --fn-size-error 5000), dump-sa 248456 lines.
+  run_tui_effects_objdiff.sh rewritten to oracle-x2 + JS
+  leg + ORACLE_ONLY/SKIP_NATIVE (was native-only, stale
+  tool paths).
+- Native leg not run locally; pending xiaomao bear SA
+  rerun. WIP, not PASS.
