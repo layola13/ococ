@@ -649,6 +649,8 @@ let setups : (string * setup) list = [
   ("ab7-run-empty-json", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-run-file-missing", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-run-server", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mcp-list", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-plugin-list", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3469,5 +3471,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-run-server", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "http://127.0.0.1:9"; "hello"]))
+  );
+  ("ab7-mcp-list", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
+  );
+  ("ab7-plugin-list", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "list"]))
   );
 ]
