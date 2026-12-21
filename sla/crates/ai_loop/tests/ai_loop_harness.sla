@@ -645,17 +645,25 @@ fn h_sc_add_usage_ctx_latest() {
     let a: Option<AlUsage> = Some(h_usage1()); let b: Option<AlUsage> = Some(ctx_only); h_out("usage.add_usage_ctx_latest", h_ousage(al_add_usage(&a, &b)));
 }
 
-fn h_sc_add_usage_full() {
+fn h_usage_full_left() -> AlUsage {
     let full_left: AlUsage = h_usage1();
     full_left = al_usage_set_flow(&full_left, 10, Some(AlFlow { input: Some(h_meter1("s", h_bits_of(1.0))), output: None }));
     full_left = al_usage_set_flow(&full_left, 11, Some(AlFlow { input: None, output: Some(h_meter1("f", h_bits_of(24.0))) }));
     full_left = al_usage_set_experimental(&full_left, Some(h_meter2("y", h_bits_of(3.0), "z", h_bits_of(4.0))));
+    return full_left;
+}
+
+fn h_usage_full_right() -> AlUsage {
     let full_right: AlUsage = h_usage2();
     full_right = al_usage_set_flow(&full_right, 10, Some(AlFlow { input: Some(h_meter1("s", h_bits_of(2.0))), output: Some(h_meter1("s", h_bits_of(1.0))) }));
     full_right = al_usage_set_count(&full_right, 3, h_bits_of(7.0));
     full_right = al_usage_set_count(&full_right, 4, h_bits_of(1.0));
     full_right = al_usage_set_count(&full_right, 5, h_bits_of(2.0));
-    let a: Option<AlUsage> = Some(full_left); let b: Option<AlUsage> = Some(full_right); h_out("usage.add_usage_full", h_ousage(al_add_usage(&a, &b)));
+    return full_right;
+}
+
+fn h_sc_add_usage_full() {
+    let a: Option<AlUsage> = Some(h_usage_full_left()); let b: Option<AlUsage> = Some(h_usage_full_right()); h_out("usage.add_usage_full", h_ousage(al_add_usage(&a, &b)));
 }
 
 // ---- scenarios: collect ----

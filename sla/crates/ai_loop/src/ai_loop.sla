@@ -1300,9 +1300,12 @@ fn al_add_usage(total: &Option<AlUsage>, step: &Option<AlUsage>) -> Option<AlUsa
 
 // ---- collect ----
 
+// steps/messages hold the wrappers' JsonG slots directly
+// (Vec<JsonG> copy floor is far below Vec<AlResponse> /
+// Vec<AlMessage>; AD12 fn-size split, behavior unchanged).
 struct AlCollectState {
-    steps: Vec<AlResponse>,
-    messages: Vec<AlMessage>,
+    steps: Vec<JsonG>,
+    messages: Vec<JsonG>,
     content: Vec<JsonG>,
     invalid: Vec<JsonG>,
     invalid_calls: Vec<JsonG>,
@@ -1352,9 +1355,10 @@ fn al_collect_close(state: &AlCollectState, reason: Str, usage: Option<AlUsage>)
     // content is appended in event order (the original
     // prepends then List.rev at close; same result).
     let msg: AlMessage = al_assistant(state.content);
-    state.messages = al_push_msg(state.messages, msg);
-    let msg_copy: AlMessage = state.messages[len(state.messages) - 1];
-    state.steps = al_push_resp(state.steps, al_response(msg_copy, reason, usage));
+    state.messages = al_push_json(state.messages, msg.json);
+    let msg_copy: AlMessage = AlMessage { json: state.messages[len(state.messages) - 1] };
+    let resp: AlResponse = al_response(msg_copy, reason, usage);
+    state.steps = al_push_json(state.steps, resp.json);
     state.assistant_index = len(state.messages) - 1;
     let invalid_calls: Vec<JsonG> = Vec::new();
     let i: i64 = len(state.invalid) - 1;
@@ -1379,20 +1383,23 @@ fn al_collect_tool_result(state: &AlCollectState, value: &JsonG) {
         i = i + 1;
     }
     if found >= 0 {
-        let messages: Vec<AlMessage> = Vec::new();
+        let messages: Vec<JsonG> = Vec::new();
         let j: i64 = 0;
         while j < len(state.messages) {
-            if j == state.assistant_index && str_equal(al_msg_role(&state.messages[j]), str_from_string("assistant")) {
+            let cur: AlMessage = AlMessage { json: state.messages[j] };
+            if j == state.assistant_index && str_equal(al_msg_role(&cur), str_from_string("assistant")) {
                 let one: Vec<AlToolCall> = al_push_call(Vec::new(), al_json_call(state.invalid_calls[found]));
-                messages = al_push_msg(messages, al_with_invalid_calls(state.messages[j], one));
+                let fixed: AlMessage = al_with_invalid_calls(cur, one);
+                messages = al_push_json(messages, fixed.json);
             } else {
-                messages = al_push_msg(messages, state.messages[j]);
+                messages = al_push_json(messages, state.messages[j]);
             };
             j = j + 1;
         }
         state.messages = messages;
     };
-    state.messages = al_push_msg(state.messages, al_tool_message(id, al_slot_text(value, 1), al_json_opt_text(al_slot(value, 2)), al_json_opt_json(al_slot(value, 4)), al_slot(value, 3)));
+    let tool_msg: AlMessage = al_tool_message(id, al_slot_text(value, 1), al_json_opt_text(al_slot(value, 2)), al_json_opt_json(al_slot(value, 4)), al_slot(value, 3));
+    state.messages = al_push_json(state.messages, tool_msg.json);
 }
 
 fn al_collect_finish(state: &AlCollectState, value: &JsonG) {
@@ -1434,12 +1441,12 @@ fn al_collect_event(state: &AlCollectState, event: &AlEvent) {
 }
 
 fn al_collected_json(state: &AlCollectState) -> AlCollected {
-    let last: AlResponse = state.steps[len(state.steps) - 1];
+    let last: AlResponse = AlResponse { json: state.steps[len(state.steps) - 1] };
     let last_msg: AlMessage = al_resp_message(&last);
     let items: Vec<JsonG> = Vec::new();
     items = al_push_json(items, last_msg.json);
-    items = al_push_json(items, al_responses_json(&state.steps));
-    items = al_push_json(items, al_messages_json(&state.messages));
+    items = al_push_json(items, JsonG::Arr(state.steps));
+    items = al_push_json(items, JsonG::Arr(state.messages));
     items = al_push_json(items, state.finish_usage);
     items = al_push_json(items, JsonG::Text(state.finish_reason));
     return AlCollected { json: JsonG::Arr(items) };
@@ -1728,42 +1735,55 @@ fn al_plan_cut(steps: &Vec<AlPlanStep>) -> i64 {
     return cut;
 }
 
-fn al_kept_changes(steps: &Vec<AlPlanStep>, cut: i64, index: i64) -> Option<AlToolChanges> {
+// Kept changes as raw JsonG (Null = no kept step); decoding
+// Option<AlToolChanges> here blew the fn-size guard (AD12).
+fn al_kept_changes_json(steps: &Vec<AlPlanStep>, cut: i64, index: i64) -> JsonG {
     let i: i64 = 0;
     while i < len(steps) {
         if i > cut && al_step_index(&steps[i]) == index {
-            return Some(al_step_changes(&steps[i]));
+            return al_slot(&steps[i].json, 3);
         };
         i = i + 1;
     }
-    return None;
+    return JsonG::Null;
 }
 
 fn al_plan_message(out: Vec<AlMessage>, msg: AlMessage, steps: &Vec<AlPlanStep>, cut: i64, index: i64) -> Vec<AlMessage> {
     let is_marker: bool = str_equal(al_msg_role(&msg), str_from_string("system"))
         && match al_msg_tools(&msg) { Some(_) => { true }, None => { false } };
     if !is_marker { return al_push_msg(out, msg); };
-    return al_plan_marker(out, msg, steps, cut, index);
+    let decision: JsonG = al_plan_marker_decision(&msg, steps, cut, index);
+    if al_json_i64(al_slot(&decision, 0)) == 0 { return out; };
+    return al_push_msg(out, al_plan_marker_msg(&msg, decision));
 }
 
-fn al_plan_marker(out: Vec<AlMessage>, msg: AlMessage, steps: &Vec<AlPlanStep>, cut: i64, index: i64) -> Vec<AlMessage> {
-    match al_kept_changes(steps, cut, index) {
-        Some(changes) => {
-            if len(changes.add) > 0 || len(changes.remove) > 0 {
-                return al_push_msg(out, al_msg_with_tools(&msg, Some(changes)));
-            };
-            if len(al_msg_content(&msg)) > 0 {
-                return al_push_msg(out, al_msg_clear_tools_id(&msg));
-            };
-            return out;
-        },
-        None => {
-            if len(al_msg_content(&msg)) > 0 {
-                return al_push_msg(out, al_msg_clear_tools_id(&msg));
-            };
-            return out;
-        }
+// Marker decision as Arr([code, kept_changes_json]):
+// 0 = drop, 1 = keep with tools/id cleared, 2 = keep with
+// the kept changes. Split from the push so neither side
+// carries Vec<AlMessage> + Option<AlToolChanges> copies.
+fn al_plan_marker_decision(msg: &AlMessage, steps: &Vec<AlPlanStep>, cut: i64, index: i64) -> JsonG {
+    let kept: JsonG = al_kept_changes_json(steps, cut, index);
+    let has_kept: bool = match kept {
+        JsonG::Arr(_) => { true },
+        _ => { false }
     };
+    let code: i64 = 0;
+    if has_kept && (len(al_items(al_slot(&kept, 0))) > 0 || len(al_items(al_slot(&kept, 1))) > 0) {
+        code = 2;
+    } else if len(al_msg_content(msg)) > 0 {
+        code = 1;
+    };
+    let items: Vec<JsonG> = Vec::new();
+    items = al_push_json(items, al_num_json(code));
+    items = al_push_json(items, kept);
+    return JsonG::Arr(items);
+}
+
+fn al_plan_marker_msg(msg: &AlMessage, decision: JsonG) -> AlMessage {
+    if al_json_i64(al_slot(&decision, 0)) == 2 {
+        return al_msg_with_tools(msg, Some(al_json_changes(al_slot(&decision, 1))));
+    };
+    return al_msg_clear_tools_id(msg);
 }
 
 fn al_plan_messages(messages: Vec<AlMessage>, steps: &Vec<AlPlanStep>, cut: i64) -> Vec<AlMessage> {
@@ -2163,14 +2183,15 @@ fn al_exec_invalid(tool: &AlLoopTool, value: &JsonG) -> bool {
     return false;
 }
 
-fn al_exec_value(tool: &AlLoopTool, input: JsonG) -> AlExecOne {
-    if al_tool_exec_mode(tool) == 1 {
-        return AlExecOne {
-            has_result: true,
-            result: al_error_result(al_tool_exec_error(tool)),
-            failure: None,
-        };
+fn al_exec_error_one(tool: &AlLoopTool) -> AlExecOne {
+    return AlExecOne {
+        has_result: true,
+        result: al_error_result(al_tool_exec_error(tool)),
+        failure: None,
     };
+}
+
+fn al_exec_value_of(tool: &AlLoopTool, input: JsonG) -> JsonG {
     let value: JsonG = al_tool_exec_payload(tool);
     if al_tool_exec_mode(tool) == 2 { value = input; };
     if al_tool_exec_mode(tool) == 3 {
@@ -2178,12 +2199,24 @@ fn al_exec_value(tool: &AlLoopTool, input: JsonG) -> AlExecOne {
         fields.push(JsonGField { key: str_from_string("echo"), value: input });
         value = JsonG::Obj(fields);
     };
+    return value;
+}
+
+fn al_exec_invalid_one(tool: &AlLoopTool) -> AlExecOne {
+    return AlExecOne {
+        has_result: false,
+        result: al_error_result(str_from_string("")),
+        failure: Some(str_cat(str_cat(str_from_string("Tool "), al_tool_name(tool)), str_from_string(" returned a value that doesn't match its output schema"))),
+    };
+}
+
+fn al_exec_value(tool: &AlLoopTool, input: JsonG) -> AlExecOne {
+    if al_tool_exec_mode(tool) == 1 {
+        return al_exec_error_one(tool);
+    };
+    let value: JsonG = al_exec_value_of(tool, input);
     if al_exec_invalid(tool, &value) {
-        return AlExecOne {
-            has_result: false,
-            result: al_error_result(str_from_string("")),
-            failure: Some(str_cat(str_cat(str_from_string("Tool "), al_tool_name(tool)), str_from_string(" returned a value that doesn't match its output schema"))),
-        };
+        return al_exec_invalid_one(tool);
     };
     return al_exec_project(tool, value);
 }
@@ -2269,29 +2302,26 @@ fn al_step_content(events: &Vec<AlEvent>) -> Vec<JsonG> {
 
 // until host face: mode 0 = none, 1 = steps_done >= until_n,
 // 2 = last finish_reason == until_reason.
-fn al_until(mode: i64, n: i64, reason: Str, steps_done: &Vec<AlResponse>) -> bool {
+fn al_until(mode: i64, n: i64, reason: Str, steps_done: &Vec<JsonG>) -> bool {
     if mode == 1 { return len(steps_done) >= n; };
     if mode == 2 {
         if len(steps_done) == 0 { return false; };
-        return str_equal(al_resp_finish(&steps_done[len(steps_done) - 1]), reason);
+        let last: AlResponse = AlResponse { json: steps_done[len(steps_done) - 1] };
+        return str_equal(al_resp_finish(&last), reason);
     };
     return false;
 }
 
 // outcome: Arr([events, requests Arr, finish, usage, steps])
-fn al_outcome_make(events_out: &Vec<AlEvent>, requests: &Vec<AlRequest>, finish_reason: Str, total_usage: &Option<AlUsage>, steps_done: &Vec<AlResponse>) -> AlLoopOutcome {
-    let req_items: Vec<JsonG> = Vec::new();
-    let i: i64 = 0;
-    while i < len(requests) {
-        req_items = al_push_json(req_items, requests[i].json);
-        i = i + 1;
-    }
+// events/requests/steps arrive as Arr of wrapper JsonG
+// slots (the loop-state representation; AD12).
+fn al_outcome_make(events_out: JsonG, requests: JsonG, finish_reason: Str, total_usage: &Option<AlUsage>, steps_done: JsonG) -> AlLoopOutcome {
     let items: Vec<JsonG> = Vec::new();
-    items = al_push_json(items, al_events_json(events_out));
-    items = al_push_json(items, JsonG::Arr(req_items));
+    items = al_push_json(items, events_out);
+    items = al_push_json(items, requests);
     items = al_push_json(items, JsonG::Text(finish_reason));
     items = al_push_json(items, al_opt_usage_json(total_usage));
-    items = al_push_json(items, al_responses_json(steps_done));
+    items = al_push_json(items, steps_done);
     return AlLoopOutcome { json: JsonG::Arr(items) };
 }
 
@@ -2324,12 +2354,14 @@ fn al_loop_error(message: Str) -> AlLoopResult {
     return AlLoopResult { ok: false, outcome: None, error: message };
 }
 
+// req/events_out/requests/steps_done hold the wrappers'
+// JsonG slots directly (Vec<JsonG> copy floor; AD12).
 struct AlLoopState {
-    req: AlRequest,
-    events_out: Vec<AlEvent>,
-    requests: Vec<AlRequest>,
+    req: JsonG,
+    events_out: Vec<JsonG>,
+    requests: Vec<JsonG>,
     total_usage: JsonG,
-    steps_done: Vec<AlResponse>,
+    steps_done: Vec<JsonG>,
     done: bool,
     failed: bool,
     error: Str,
@@ -2344,15 +2376,17 @@ fn al_loop_record(state: &AlLoopState, step: &AlStepInput) -> Str {
     let total: Option<AlUsage> = al_json_opt_usage(state.total_usage);
     let step_usage: Option<AlUsage> = al_step_usage(step);
     state.total_usage = al_opt_usage_json(al_add_usage(&total, &step_usage));
-    state.steps_done = al_push_resp(state.steps_done, response);
-    state.events_out = al_push_event(state.events_out, al_event_step_start());
+    state.steps_done = al_push_json(state.steps_done, response.json);
+    let start_ev: AlEvent = al_event_step_start();
+    state.events_out = al_push_json(state.events_out, start_ev.json);
     let e: i64 = 0;
     while e < len(step_events) {
-        state.events_out = al_push_event(state.events_out, step_events[e]);
+        state.events_out = al_push_json(state.events_out, step_events[e].json);
         e = e + 1;
     }
-    state.events_out = al_push_event(state.events_out, al_event_step_finish(finish, al_step_usage(step)));
-    state.requests = al_push_req(state.requests, state.req);
+    let finish_ev: AlEvent = al_event_step_finish(finish, al_step_usage(step));
+    state.events_out = al_push_json(state.events_out, finish_ev.json);
+    state.requests = al_push_json(state.requests, state.req);
     return finish;
 }
 
@@ -2368,10 +2402,12 @@ fn al_loop_advance(state: &AlLoopState, tools: &Vec<AlLoopTool>, calls: Vec<AlPe
     };
     let r: i64 = 0;
     while r < len(calls) {
-        state.events_out = al_push_event(state.events_out, al_result_event_make(calls[r].call.id, calls[r].call.name, calls[r].call.namespace, al_dispatch_result(&executed.results[r]), None));
+        let result_ev: AlEvent = al_result_event_make(calls[r].call.id, calls[r].call.name, calls[r].call.namespace, al_dispatch_result(&executed.results[r]), None);
+        state.events_out = al_push_json(state.events_out, result_ev.json);
         r = r + 1;
     }
-    state.req = al_next_request(state.requests[len(state.requests) - 1], state.steps_done[len(state.steps_done) - 1], calls, executed.results);
+    let next_req: AlRequest = al_next_request(AlRequest { json: state.requests[len(state.requests) - 1] }, AlResponse { json: state.steps_done[len(state.steps_done) - 1] }, calls, executed.results);
+    state.req = next_req.json;
 }
 
 fn al_loop_step(state: &AlLoopState, tools: &Vec<AlLoopTool>, step: &AlStepInput, until_mode: i64, until_n: i64, until_reason: Str) {
@@ -2384,12 +2420,13 @@ fn al_loop_step(state: &AlLoopState, tools: &Vec<AlLoopTool>, step: &AlStepInput
         None => {}
     };
     let finish: Str = al_loop_record(state, step);
-    let calls: Vec<AlPendingCall> = al_pending_calls(state.steps_done[len(state.steps_done) - 1], al_step_invalid(step));
+    let calls: Vec<AlPendingCall> = al_pending_calls(AlResponse { json: state.steps_done[len(state.steps_done) - 1] }, al_step_invalid(step));
     let stop: bool = str_equal(finish, str_from_string("length"))
         || len(calls) == 0
         || al_until(until_mode, until_n, until_reason, &state.steps_done);
     if stop {
-        state.events_out = al_push_event(state.events_out, al_event_finish(finish, al_json_opt_usage(state.total_usage)));
+        let finish_ev: AlEvent = al_event_finish(finish, al_json_opt_usage(state.total_usage));
+        state.events_out = al_push_json(state.events_out, finish_ev.json);
         state.done = true;
         state.finish = finish;
         return;
@@ -2399,7 +2436,7 @@ fn al_loop_step(state: &AlLoopState, tools: &Vec<AlLoopTool>, step: &AlStepInput
 
 fn al_loop_init(initial: AlRequest) -> AlLoopState {
     return AlLoopState {
-        req: initial,
+        req: initial.json,
         events_out: Vec::new(),
         requests: Vec::new(),
         total_usage: JsonG::Null,
@@ -2419,7 +2456,7 @@ fn al_loop_finish(state: &AlLoopState) -> AlLoopResult {
     let total: Option<AlUsage> = al_json_opt_usage(state.total_usage);
     return AlLoopResult {
         ok: true,
-        outcome: Some(al_outcome_make(&state.events_out, &state.requests, state.finish, &total, &state.steps_done)),
+        outcome: Some(al_outcome_make(JsonG::Arr(state.events_out), JsonG::Arr(state.requests), state.finish, &total, JsonG::Arr(state.steps_done))),
         error: str_from_string(""),
     };
 }

@@ -4088,7 +4088,7 @@ value); accessors decode the exact OCaml values. This
 avoids the wide-struct copy expansion that blew fn-size
 on acp/mcp (unit 662827 SA lines).
 
-## AD4-ai_loop-3. fn-size raise 7000
+## AD4-ai_loop-3. fn-size raise 7000 (cleared AD12)
 
 5 functions over fn-size 5000, max h_sc_add_usage_full
 6475 (al_loop_init 6459, al_plan_marker 6026,
@@ -4096,6 +4096,8 @@ al_exec_value 5412, al_collect_init 5088); crate-level
 --fn-size-error 7000 in run_ai_loop_objdiff.sh (acp
 precedent), pending xiaomao ruling or a split round.
 al_add_usage (6052) was split under the limit this round.
+AD12 split round cleared all five (see AD12-ai_loop-1);
+the runner default is back to 5000, no raise.
 
 ## AD4-ai_loop-4. Verification state; native pending
 
@@ -4112,6 +4114,27 @@ objdiff has NOT run locally (no bear SA build here;
 script native leg written with the 7000 raise, 8-chunk
 object build) and is pending xiaomao's bear SA rerun.
 WIP, not PASS.
+
+## AD12-ai_loop-1. fn-size split round; raise cleared
+
+Behavior-preserving splits only: AlCollectState /
+AlLoopState Vec<wrapper> fields (steps/messages,
+req/events_out/requests/steps_done) now hold the
+wrappers' JsonG slots in Vec<JsonG> (copy floor far
+below Vec<AlMessage>); al_plan_marker split into a
+JsonG decision (kept changes stay raw JsonG) + message
+rebuild, push stays in al_plan_message; al_exec_value
+arms split (error/value/invalid helpers); harness
+h_sc_add_usage_full split into left/right builders.
+Result: over-5000 = 0, peak al_map_adds 4987
+(pre-existing), al_loop_init 3988, al_collect_init
+3676, the other three under 3500; dump-sa 663428
+lines (was 671162). Runner --fn-size-error default
+back to 5000 (JS + native legs). Oracle 136 lines
+byte-identical x2 (sha ffeabc46), JS 136/136 0 diff
+at fn-size-error 5000 (node exit-OOM warning as
+AD4-ai_loop-4). Native objdiff still pending xiaomao
+bear SA rerun; WIP, not PASS.
 
 ## AD4-models_catalog-1. Host-injected faces
 
