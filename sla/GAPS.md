@@ -4856,3 +4856,31 @@ float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
   SKIP_NATIVE (toolchain/root + ocaml-sci-merge paths).
 - Native leg not run locally; pending xiaomao bear SA
   rerun. WIP, not PASS.
+
+## AD8-store_wiring-1. sw_json_as_int unified to AD7 exact
+
+- Construct: Json.as_int over Number raw (lib/json.ml:86-90)
+  via sw_json_as_int, observed through credential oauth
+  expires (non-negative integer required).
+- Repro: decimal-exact evaluation diverged from the float
+  route: 4503599627370496.5 (2^52+0.5) rounds to an
+  integer in f64 so lib as_int is Some(4503599627370496),
+  decimal-exact gave None (expires error); same class at
+  9007199254740990.5.
+- Fix: delegate to jsone_parse_number_bits with bound-first
+  check mirroring jsone_as_int; local decimal helper body
+  deleted. Oracle+harness ai section +13 expires cases
+  (1.0/1e2/0.5/-0.0/4503599627370496.5/
+  4503599627370495.5/9007199254740991/9007199254740992/
+  9007199254740993/9007199254740990.5/1e999/
+  -9007199254740991/1e-999) through Credential.value_of_json
+  / sw_value_of_json, oracle total 520 -> 533 lines
+  byte-identical x2 (fresh /tmp/swcwd/CWD per run), JS leg
+  533/533 0 diff (build-js --fn-size-error 5000, fn-size
+  peak session_scenarios 4769; ai_case split to stay under
+  the guard), dump-sa 435394 lines.
+  run_store_wiring_objdiff.sh rewritten to oracle-x2 + JS
+  leg + ORACLE_ONLY/SKIP_NATIVE (toolchain/root +
+  ocaml-sci-merge paths).
+- Native leg not run locally; pending xiaomao bear SA
+  rerun. WIP, not PASS.

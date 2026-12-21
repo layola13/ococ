@@ -1805,5 +1805,50 @@ fn main() {
     closed_scenarios(&w);
     persistence_scenarios(&w);
     credential_scenarios(&w);
+    ai_cases();
     str_println(hs("DONE"));
+}
+
+fn ai_push(fields: &Vec<JsonTField>, key: string, value: JsonT) {
+    fields.push(JsonTField { key: hs(key), value: value });
+}
+
+fn ai_json(raw: string) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    ai_push(&fields, "type", JsonT::JString(hs("oauth")));
+    ai_push(&fields, "methodID", JsonT::JString(hs("m")));
+    ai_push(&fields, "refresh", JsonT::JString(hs("r")));
+    ai_push(&fields, "access", JsonT::JString(hs("a")));
+    ai_push(&fields, "expires", JsonT::JNumber(hs(raw)));
+    return JsonT::JObject(fields);
+}
+
+fn ai_render(res: SwResValue) -> Str {
+    if res.ok {
+        return sw_i64_str(res.value.expires);
+    };
+    return sw_cat(hs("err:"), res.err);
+}
+
+fn ai_case(i: i64, raw: string) {
+    let json: JsonT = ai_json(raw);
+    let res: SwResValue = sw_value_of_json(&json);
+    str_println(sw_cat3(hs("ai"), sw_i64_str(i),
+        sw_cat(hs("="), ai_render(res))));
+}
+
+fn ai_cases() {
+    ai_case(0, "1.0");
+    ai_case(1, "1e2");
+    ai_case(2, "0.5");
+    ai_case(3, "-0.0");
+    ai_case(4, "4503599627370496.5");
+    ai_case(5, "4503599627370495.5");
+    ai_case(6, "9007199254740991");
+    ai_case(7, "9007199254740992");
+    ai_case(8, "9007199254740993");
+    ai_case(9, "9007199254740990.5");
+    ai_case(10, "1e999");
+    ai_case(11, "-9007199254740991");
+    ai_case(12, "1e-999");
 }

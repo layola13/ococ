@@ -1057,80 +1057,31 @@ fn sw_json_error_text(input: Str) -> Str {
         sw_i64_str(column));
 }
 
-// Json.as_int mirror: float value integral and |v| < 2^53.
-// Computed exactly on the decimal text; agrees with the
-// float route except for inputs whose fractional part
-// rounds away beyond f64 precision near 2^53.
+// Json.as_int mirror (lib/json.ml:86-90). AD8: delegate to
+// the AD7 exact jsone_parse_number_bits (json crate) with
+// bound-first check mirroring jsone_as_int; the previous
+// decimal-exact evaluation diverged from the float route on
+// values like 4503599627370496.5 (2^52+0.5 rounds to an
+// integer in f64, so as_int is Some, decimal-exact said
+// None).
 fn sw_json_as_int(value: &JsonT) -> Option<i64> {
     let raw: Str = match value {
         JsonT::JNumber(s) => { s },
         _ => { return None; }
     };
-    let n: u64 = raw.len;
-    let i: u64 = 0;
-    let neg: bool = false;
-    if i < n && str_byte(raw, i) == 45 { neg = true; i = i + 1; };
-    let digits: Vec<u8> = Vec::new();
-    while i < n && str_byte(raw, i) >= 48 && str_byte(raw, i) <= 57 {
-        digits.push(str_byte(raw, i) as u8);
-        i = i + 1;
-    }
-    let frac: i64 = 0;
-    if i < n && str_byte(raw, i) == 46 {
-        i = i + 1;
-        while i < n && str_byte(raw, i) >= 48 && str_byte(raw, i) <= 57 {
-            digits.push(str_byte(raw, i) as u8);
-            frac = frac + 1;
-            i = i + 1;
-        }
+    return match jsone_parse_number_bits(raw) {
+        Some(b) => {
+            let f: f64 = f64_from_bits(b);
+            let bound: f64 = 9007199254740992.0;
+            if f < bound && f > (0.0 - bound) {
+                let i: i64 = f as i64;
+                if (i as f64) == f { Some(i) } else { None }
+            } else {
+                None
+            }
+        },
+        None => { None }
     };
-    let exp: i64 = 0;
-    if i < n && (str_byte(raw, i) == 101 || str_byte(raw, i) == 69) {
-        i = i + 1;
-        let eneg: bool = false;
-        if i < n && str_byte(raw, i) == 43 { i = i + 1; };
-        if i < n && str_byte(raw, i) == 45 { eneg = true; i = i + 1; };
-        let e: i64 = 0;
-        while i < n && str_byte(raw, i) >= 48 && str_byte(raw, i) <= 57 {
-            e = e * 10 + (str_byte(raw, i) - 48);
-            if e > 10000 { e = 10000; };
-            i = i + 1;
-        }
-        if eneg { exp = 0 - e; } else { exp = e; };
-    };
-    // strip leading zeros
-    let first: i64 = 0;
-    while first < len(digits) && digits[first] == 48 { first = first + 1; }
-    if first >= len(digits) { return Some(0); };
-    let shift: i64 = exp - frac;
-    let eff_len: i64 = len(digits) - first;
-    if shift < 0 {
-        let need: i64 = 0 - shift;
-        if need >= eff_len { return None; };
-        let k: i64 = 0;
-        while k < need {
-            if digits[len(digits) - 1 - k] != 48 { return None; };
-            k = k + 1;
-        }
-        eff_len = eff_len - need;
-        shift = 0;
-    };
-    let total: i64 = eff_len + shift;
-    if total > 16 { return None; };
-    let v: i64 = 0;
-    let k: i64 = 0;
-    while k < eff_len {
-        v = v * 10 + (digits[first + k] as i64 - 48);
-        k = k + 1;
-    }
-    let s2: i64 = 0;
-    while s2 < shift {
-        v = v * 10;
-        s2 = s2 + 1;
-    }
-    if v >= 9007199254740992 { return None; };
-    if neg { return Some(0 - v); };
-    return Some(v);
 }
 
 // ---- credential value JSON ----

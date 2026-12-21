@@ -1193,4 +1193,38 @@ let () =
   closed_scenarios ();
   persistence_scenarios ();
   credential_scenarios ();
+  List.iteri
+    (fun i raw ->
+      let json =
+        Json.Object
+          [
+            ("type", Json.String "oauth");
+            ("methodID", Json.String "m");
+            ("refresh", Json.String "r");
+            ("access", Json.String "a");
+            ("expires", Json.Number raw);
+          ]
+      in
+      let out =
+        match Credential.value_of_json json with
+        | Ok (Credential.OAuth o) -> string_of_int o.expires
+        | Ok _ -> "other"
+        | Error e -> "err:" ^ e
+      in
+      Printf.printf "ai%d=%s\n" i out)
+    [
+      "1.0";
+      "1e2";
+      "0.5";
+      "-0.0";
+      "4503599627370496.5";
+      "4503599627370495.5";
+      "9007199254740991";
+      "9007199254740992";
+      "9007199254740993";
+      "9007199254740990.5";
+      "1e999";
+      "-9007199254740991";
+      "1e-999";
+    ];
   Printf.printf "DONE\n"
