@@ -1,0 +1,1248 @@
+// Differential harness for the job_recovery crate.
+// Mirrors job_recovery_oracle.ml row for row: the same
+// clock / exec / query / callback scripts the oracle
+// stubs carry are injected into JrWorld / JrTrackOps /
+// JrSweepOps here. Escaping matches the oracle.
+@import "../src/job_recovery.sla"
+
+fn hs(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn h_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < (s.len as i64) {
+        let b: i64 = str_byte(s, i as u64);
+        if b == 92 {
+            out.push(92 as u8);
+            out.push(92 as u8);
+        } else if b == 10 {
+            out.push(92 as u8);
+            out.push(110 as u8);
+        } else if b == 13 {
+            out.push(92 as u8);
+            out.push(114 as u8);
+        } else if b == 9 {
+            out.push(92 as u8);
+            out.push(116 as u8);
+        } else if b < 32 || b >= 127 {
+            out.push(92 as u8);
+            out.push(120 as u8);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 {
+                out.push((48 + hi) as u8);
+            } else {
+                out.push((87 + hi) as u8);
+            };
+            if lo < 10 {
+                out.push((48 + lo) as u8);
+            } else {
+                out.push((87 + lo) as u8);
+            };
+        } else {
+            out.push(b as u8);
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_line(label: string, value: Str) {
+    str_println(str_cat(str_cat(hs(format("{}", label)), hs("=")), h_esc(value)));
+}
+
+fn h_line_s(label: Str, value: Str) {
+    str_println(str_cat(str_cat(label, hs("=")), h_esc(value)));
+}
+
+fn h_b(v: bool) -> Str {
+    if v { return hs("1"); };
+    return hs("0");
+}
+
+fn h_opt(v: Option<Str>) -> Str {
+    return match v {
+        Some(s) => { s },
+        None => { hs("-") }
+    };
+}
+
+fn h_join(items: Vec<Str>, sep: string) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { out = str_cat(out, hs(sep)); };
+        out = str_cat(out, items[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_strs(items: Vec<Str>) -> Vec<Str> {
+    return items;
+}
+
+fn h_bytes(xs: Vec<i64>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < len(xs) {
+        out.push(xs[i] as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_recovery_s(r: &JrRecovery) -> Str {
+    let json: JsonT = jr_recovery_to_json(r);
+    return jr_json_to_string(&json);
+}
+
+fn h_record_s(r: &JrRecord) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    parts.push(r.notification_id);
+    parts.push(r.id);
+    parts.push(r.session_id);
+    parts.push(h_opt(r.title));
+    parts.push(jr_status_to_string(r.status));
+    parts.push(h_opt(r.output));
+    parts.push(h_opt(r.error));
+    parts.push(h_recovery_s(&r.recovery));
+    parts.push(jr_i64_str(r.time_created));
+    parts.push(jr_i64_str(r.time_updated));
+    return h_join(parts, "|");
+}
+
+fn h_pending_s(w: &JrWorld, db: JrDb) -> Str {
+    let records: Vec<JrRecord> = jr_pending(w, db);
+    let parts: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(records) {
+        parts.push(h_record_s(&records[i]));
+        i = i + 1;
+    }
+    return h_join(parts, ";");
+}
+
+fn h_target_full() -> JrTarget {
+    let ext: Vec<Str> = Vec::new();
+    ext.push(hs("/ext/a"));
+    ext.push(hs("/ext/b"));
+    return JrTarget {
+        base_directory: hs("/work"),
+        cwd: Some(hs("/work/sub")),
+        agent: Some(hs("build")),
+        message_id: hs("msg_1"),
+        call_id: hs("call_1"),
+        authorized_external: ext,
+    };
+}
+
+fn h_recovery_full() -> JrRecovery {
+    return JrRecovery {
+        session_id: hs("ses_1"),
+        path: hs("/v/a.mp4"),
+        video_id: hs("vid_1"),
+        target: Some(h_target_full()),
+    };
+}
+
+fn h_recovery_plain() -> JrRecovery {
+    return JrRecovery {
+        session_id: hs("ses_2"),
+        path: hs("/v/b.mp4"),
+        video_id: hs("vid_2"),
+        target: None,
+    };
+}
+
+fn h_mk_record(notification_id: string, recovery: JrRecovery,
+        status: i64, created: i64, updated: i64) -> JrRecord {
+    return JrRecord {
+        notification_id: hs(notification_id),
+        id: recovery.video_id,
+        session_id: recovery.session_id,
+        title: Some(hs("T")),
+        status: status,
+        output: None,
+        error: None,
+        recovery: recovery,
+        time_created: created,
+        time_updated: updated,
+    };
+}
+
+fn h_set_clock(w: &JrWorld, xs: Vec<i64>) {
+    w.clock = xs;
+    w.clock_cursor = 0;
+}
+
+fn h_clock4() -> Vec<i64> {
+    let xs: Vec<i64> = Vec::new();
+    xs.push(11000);
+    xs.push(12000);
+    xs.push(13000);
+    xs.push(14000);
+    return xs;
+}
+
+fn h_exec_log_s(w: &JrWorld) -> Str {
+    let s: Str = h_join(w.exec_log, ";");
+    w.exec_log = Vec::new();
+    return s;
+}
+
+fn h_query_log_s(w: &JrWorld) -> Str {
+    let s: Str = h_join(w.query_log, ";");
+    w.query_log = Vec::new();
+    return s;
+}
+
+fn h_of_string(label: string, raw: string) {
+    let parsed: Option<JrRecovery> = jr_recovery_of_string(hs(raw));
+    match parsed {
+        Some(r) => {
+            let rec: JrRecovery = r;
+            h_line(format("{}", label), h_recovery_s(&rec));
+        },
+        None => { h_line(format("{}", label), hs("-")); }
+    }
+}
+
+fn h_place(label: string, raw: string) {
+    let parsed: Option<JsonT> = jsonm_parse(hs(raw));
+    match parsed {
+        Some(json) => {
+            let value: JsonT = json;
+            h_line(format("{}", label), h_opt(jr_place_of_json(&value)));
+        },
+        None => { h_line(format("{}", label), hs("parse-error")); }
+    }
+}
+
+fn h_target(label: string, raw: string) {
+    let parsed: Option<JsonT> = jsonm_parse(hs(raw));
+    match parsed {
+        Some(json) => {
+            let value: JsonT = json;
+            match jr_target_of_json(&value) {
+                Some(t) => {
+                    let target: JrTarget = t;
+                    let json: JsonT = jr_target_to_json(&target);
+                    h_line(format("{}", label), jr_json_to_string(&json));
+                },
+                None => { h_line(format("{}", label), hs("-")); }
+            }
+        },
+        None => { h_line(format("{}", label), hs("parse-error")); }
+    }
+}
+
+fn h_pure_rows(w: &JrWorld) {
+    let parts: Vec<Str> = Vec::new();
+    parts.push(jr_status_to_string(jr_status_running()));
+    parts.push(jr_status_to_string(jr_status_completed()));
+    parts.push(jr_status_to_string(jr_status_error()));
+    parts.push(jr_status_to_string(jr_status_cancelled()));
+    h_line("status_to", h_join(parts, ","));
+    let inputs: Vec<Str> = Vec::new();
+    inputs.push(hs("running"));
+    inputs.push(hs("completed"));
+    inputs.push(hs("error"));
+    inputs.push(hs("cancelled"));
+    inputs.push(hs("Running"));
+    inputs.push(hs(""));
+    inputs.push(hs("error "));
+    let outs: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(inputs) {
+        match jr_status_of_string(inputs[i]) {
+            Some(st) => { outs.push(jr_status_to_string(st)); },
+            None => { outs.push(hs("-")); }
+        }
+        i = i + 1;
+    }
+    h_line("status_of", h_join(outs, ","));
+    let clock: Vec<i64> = Vec::new();
+    clock.push(1000);
+    clock.push(2000);
+    clock.push(3000);
+    h_set_clock(w, clock);
+    let r1: JrRecord = jr_make_record(
+        w, hs("n1"), h_recovery_full(), None);
+    h_line("make_title_none", h_record_s(&r1));
+    let r2: JrRecord = jr_make_record(
+        w, hs("n2"), h_recovery_plain(), Some(hs("")));
+    h_line("make_title_empty", h_record_s(&r2));
+    let r3: JrRecord = jr_make_record(
+        w, hs("n3"), h_recovery_plain(), Some(hs("Hello")));
+    h_line("make_title_some", h_record_s(&r3));
+    let full: JrRecovery = h_recovery_full();
+    h_line("recovery_json_full", h_recovery_s(&full));
+    let plain: JrRecovery = h_recovery_plain();
+    h_line("recovery_json_plain", h_recovery_s(&plain));
+    let min_target: JrRecovery = JrRecovery {
+        session_id: plain.session_id,
+        path: plain.path,
+        video_id: plain.video_id,
+        target: Some(JrTarget {
+            base_directory: hs("/base"),
+            cwd: None,
+            agent: None,
+            message_id: hs(""),
+            call_id: hs(""),
+            authorized_external: Vec::new(),
+        }),
+    };
+    h_line("recovery_json_target_min", h_recovery_s(&min_target));
+    match jr_recovery_of_string(h_recovery_s(&full)) {
+        Some(r) => {
+            let rec: JrRecovery = r;
+            h_line("of_string_roundtrip", h_recovery_s(&rec));
+        },
+        None => { h_line("of_string_roundtrip", hs("-")); }
+    }
+    h_of_string("of_string_bare_places",
+        "{\"kind\":\"video\",\"sessionID\":\"s\",\"path\":\"p\",\"videoID\":\"v\",\"target\":{\"base\":\"/b\",\"cwd\":\"/c\",\"agent\":\"a\",\"messageID\":\"m\",\"callID\":\"c\",\"authorizedExternal\":[\"x\",1,true,\"y\",null]}}");
+    h_of_string("of_string_no_target",
+        "{\"kind\":\"video\",\"sessionID\":\"s\",\"path\":\"p\",\"videoID\":\"v\"}");
+    h_of_string("of_string_wrong_kind",
+        "{\"kind\":\"image\",\"sessionID\":\"s\",\"path\":\"p\",\"videoID\":\"v\"}");
+    h_of_string("of_string_missing_path",
+        "{\"kind\":\"video\",\"sessionID\":\"s\",\"videoID\":\"v\"}");
+    h_of_string("of_string_session_number",
+        "{\"kind\":\"video\",\"sessionID\":7,\"path\":\"p\",\"videoID\":\"v\"}");
+    h_of_string("of_string_target_no_base",
+        "{\"kind\":\"video\",\"sessionID\":\"s\",\"path\":\"p\",\"videoID\":\"v\",\"target\":{\"cwd\":\"/c\"}}");
+    h_of_string("of_string_target_string",
+        "{\"kind\":\"video\",\"sessionID\":\"s\",\"path\":\"p\",\"videoID\":\"v\",\"target\":\"/b\"}");
+    h_of_string("of_string_target_null",
+        "{\"kind\":\"video\",\"sessionID\":\"s\",\"path\":\"p\",\"videoID\":\"v\",\"target\":null}");
+    h_of_string("of_string_ext_nonarray",
+        "{\"kind\":\"video\",\"sessionID\":\"s\",\"path\":\"p\",\"videoID\":\"v\",\"target\":{\"base\":\"/b\",\"authorizedExternal\":\"x\",\"agent\":3}}");
+    h_of_string("of_string_dup_keys",
+        "{\"kind\":\"image\",\"kind\":\"video\",\"sessionID\":\"s1\",\"sessionID\":\"s2\",\"path\":\"p\",\"videoID\":\"v\"}");
+    h_of_string("of_string_jsonc",
+        "{// note\n\"kind\":\"video\",\"sessionID\":\"s\",\"path\":\"p\",\"videoID\":\"v\",}");
+    h_of_string("of_string_invalid", "{kind:video}");
+    h_of_string("of_string_top_array", "[1,2]");
+    h_of_string("of_string_top_string", "\"video\"");
+    h_of_string("of_string_empty", "");
+    h_place("place_string", "\"/dir\"");
+    h_place("place_object",
+        "{\"absolute\":\"/dir\",\"environment\":{\"id\":\"local\"}}");
+    h_place("place_object_no_absolute",
+        "{\"environment\":{\"id\":\"local\"}}");
+    h_place("place_object_number", "{\"absolute\":5}");
+    h_place("place_array", "[\"/dir\"]");
+    h_place("place_null", "null");
+    h_place("place_number", "5");
+    h_target("target_full",
+        "{\"base\":{\"absolute\":\"/b\"},\"cwd\":{\"absolute\":\"/c\"},\"agent\":\"a\",\"messageID\":\"m\",\"callID\":\"c\",\"authorizedExternal\":[\"x\",\"y\"]}");
+    h_target("target_min", "{\"base\":\"/b\"}");
+    h_target("target_base_number", "{\"base\":5}");
+    h_target("target_not_object", "\"/b\"");
+    let fin: Vec<Str> = Vec::new();
+    fin.push(jr_finished_output(Vec::new()));
+    let one: Vec<Str> = Vec::new();
+    one.push(hs("/a.mp4"));
+    fin.push(jr_finished_output(one));
+    let three: Vec<Str> = Vec::new();
+    three.push(hs("/a.mp4"));
+    three.push(hs("/b.mp4"));
+    three.push(hs("/c.mp4"));
+    fin.push(jr_finished_output(three));
+    h_line("finished", h_join(fin, "|"));
+    h_line("failed_cancelled", str_cat(
+        str_cat(jr_failed_output(hs("/a.mp4"), hs("boom")), hs("|")),
+        jr_cancelled_output(hs("/a.mp4"))));
+    let ft: Vec<Str> = Vec::new();
+    ft.push(jr_failure_text(jr_failure_session_gone()));
+    ft.push(jr_failure_text(jr_failure_project_gone()));
+    ft.push(jr_failure_text(jr_failure_unexpected()));
+    h_line("failure_text", h_join(ft, "|"));
+    let un: Vec<Str> = Vec::new();
+    un.push(jr_unrecoverable_output(
+        hs("/a.mp4"), jr_failure_session_gone()));
+    un.push(jr_unrecoverable_output(
+        hs("/a.mp4"), jr_failure_project_gone()));
+    un.push(jr_unrecoverable_output(
+        hs("/a.mp4"), jr_failure_unexpected()));
+    h_line("unrecoverable", h_join(un, "|"));
+    h_body_rows();
+    h_pure_rows_b(w, plain);
+}
+
+fn h_pure_rows_b(w: &JrWorld, plain: JrRecovery) {
+    h_line("notice", jr_notice_text(
+        hs("vid_1"), hs("completed"), hs("done")));
+    let synthetic: JsonT = jr_synthetic_payload(
+        hs("vid_\"1"), hs("error"), hs("/a.mp4"),
+        hs("line1\nline2"));
+    h_line("synthetic", jr_json_to_string(&synthetic));
+    let weird: Str = h_weird();
+    let weird_recovery: JrRecovery = JrRecovery {
+        session_id: plain.session_id,
+        path: weird,
+        video_id: plain.video_id,
+        target: None,
+    };
+    h_line("recovery_json_weird", h_recovery_s(&weird_recovery));
+    let weird_record: JrRecord = JrRecord {
+        notification_id: hs("n'w"),
+        id: weird_recovery.video_id,
+        session_id: weird_recovery.session_id,
+        title: Some(weird),
+        status: jr_status_completed(),
+        output: Some(hs("out")),
+        error: None,
+        recovery: weird_recovery,
+        time_created: 0 - 5,
+        time_updated: 9223372036854775807,
+    };
+    h_line("upsert_weird", jr_upsert_sql(&weird_record));
+    let up1: JrRecord = h_mk_record(
+        "n1", h_recovery_full(), jr_status_running(), 100, 200);
+    h_line("upsert_plain", jr_upsert_sql(&up1));
+    let up2: JrRecord = JrRecord {
+        notification_id: hs("n2"),
+        id: plain.video_id,
+        session_id: plain.session_id,
+        title: None,
+        status: jr_status_cancelled(),
+        output: None,
+        error: None,
+        recovery: plain,
+        time_created: 0,
+        time_updated: 0,
+    };
+    h_line("upsert_none_fields", jr_upsert_sql(&up2));
+    let sql_parts: Vec<Str> = Vec::new();
+    sql_parts.push(jr_sql_text(hs("")));
+    sql_parts.push(jr_sql_text(hs("a'b")));
+    let sql_bytes: Vec<i64> = Vec::new();
+    sql_bytes.push(0);
+    sql_bytes.push(255);
+    sql_bytes.push(65);
+    sql_parts.push(jr_sql_text(h_bytes(sql_bytes)));
+    sql_parts.push(jr_sql_text_opt(None));
+    sql_parts.push(jr_sql_text_opt(Some(hs("x"))));
+    sql_parts.push(jr_sql_int64(0 - 9223372036854775807));
+    sql_parts.push(jr_sql_int64(0));
+    h_line("sql_text", h_join(sql_parts, "|"));
+    h_int64_rows();
+    h_video_path_rows();
+    h_row_rows();
+}
+
+fn h_weird() -> Str {
+    let out: Str = hs("q\"bs\\nl\ntab\tcr\r");
+    let a: Vec<i64> = Vec::new();
+    a.push(1);
+    a.push(8);
+    a.push(12);
+    a.push(31);
+    out = str_cat(out, h_bytes(a));
+    let b: Vec<i64> = Vec::new();
+    b.push(255);
+    b.push(254);
+    b.push(97);
+    b.push(195);
+    b.push(40);
+    b.push(226);
+    b.push(130);
+    out = str_cat(out, h_bytes(b));
+    let c: Vec<i64> = Vec::new();
+    c.push(237);
+    c.push(160);
+    c.push(128);
+    c.push(120);
+    c.push(237);
+    c.push(191);
+    c.push(191);
+    out = str_cat(out, h_bytes(c));
+    out = str_cat(out, hs("é中"));
+    return out;
+}
+
+fn h_body_record(status: i64, output: Option<Str>,
+        error: Option<Str>) -> JrRecord {
+    let base: JrRecord = h_mk_record(
+        "nb", h_recovery_plain(), status, 10, 20);
+    return JrRecord {
+        notification_id: base.notification_id,
+        id: base.id,
+        session_id: base.session_id,
+        title: base.title,
+        status: base.status,
+        output: output,
+        error: error,
+        recovery: base.recovery,
+        time_created: base.time_created,
+        time_updated: base.time_updated,
+    };
+}
+
+fn h_body_rows() {
+    let running: Vec<Str> = Vec::new();
+    let r0: JrRecord = h_body_record(jr_status_running(), None, None);
+    running.push(jr_body_of_record(&r0, None));
+    let r1: JrRecord = h_body_record(
+        jr_status_running(), Some(hs("o")), Some(hs("e")));
+    running.push(jr_body_of_record(
+        &r1, Some(jr_failure_session_gone())));
+    running.push(jr_body_of_record(
+        &r0, Some(jr_failure_unexpected())));
+    h_line("body_running", h_join(running, "|"));
+    let term: Vec<Str> = Vec::new();
+    let c1: JrRecord = h_body_record(
+        jr_status_completed(), Some(hs("done")), None);
+    term.push(jr_body_of_record(&c1, None));
+    let c0: JrRecord = h_body_record(jr_status_completed(), None, None);
+    term.push(jr_body_of_record(&c0, None));
+    let e1: JrRecord = h_body_record(
+        jr_status_error(), None, Some(hs("bad")));
+    term.push(jr_body_of_record(&e1, None));
+    let e0: JrRecord = h_body_record(
+        jr_status_error(), Some(hs("o")), None);
+    term.push(jr_body_of_record(&e0, None));
+    let x1: JrRecord = h_body_record(
+        jr_status_cancelled(), Some(hs("o")), Some(hs("e")));
+    term.push(jr_body_of_record(&x1, None));
+    h_line("body_terminal", h_join(term, "|"));
+    let states: Vec<Str> = Vec::new();
+    states.push(jr_state_of_record(&r0));
+    states.push(jr_state_of_record(&c0));
+    states.push(jr_state_of_record(&e0));
+    states.push(jr_state_of_record(&x1));
+    h_line("state_of", h_join(states, ","));
+}
+
+fn h_int64_rows() {
+    let inputs: Vec<Str> = Vec::new();
+    inputs.push(hs("0"));
+    inputs.push(hs("+5"));
+    inputs.push(hs("-5"));
+    inputs.push(hs(" 5"));
+    inputs.push(hs("5 "));
+    inputs.push(hs("1_000"));
+    inputs.push(hs("1__2"));
+    inputs.push(hs("_1"));
+    inputs.push(hs("1_"));
+    inputs.push(hs("0x10"));
+    inputs.push(hs("0X1f"));
+    inputs.push(hs("0x_1"));
+    inputs.push(hs("0x1_0"));
+    inputs.push(hs("-0x10"));
+    inputs.push(hs("+0o17"));
+    inputs.push(hs("0b101"));
+    inputs.push(hs("0b102"));
+    inputs.push(hs("08"));
+    inputs.push(hs("9223372036854775807"));
+    inputs.push(hs("9223372036854775808"));
+    inputs.push(hs("-9223372036854775808"));
+    inputs.push(hs("-9223372036854775809"));
+    inputs.push(hs("0xffffffffffffffff"));
+    inputs.push(hs("0x8000000000000000"));
+    inputs.push(hs("-0x8000000000000000"));
+    inputs.push(hs(""));
+    inputs.push(hs("+"));
+    inputs.push(hs("0x"));
+    inputs.push(hs("1e3"));
+    let outs: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(inputs) {
+        match jr_int64_of_string_opt(inputs[i]) {
+            Some(v) => { outs.push(jr_i64_str(v)); },
+            None => { outs.push(hs("-")); }
+        }
+        i = i + 1;
+    }
+    h_line("int64_of_string", h_join(outs, ","));
+}
+
+fn h_vp(parts: &Vec<Str>, file: string, index: i64) {
+    parts.push(jr_video_path(hs(file), index));
+}
+
+fn h_video_path_rows() {
+    let parts: Vec<Str> = Vec::new();
+    h_vp(&parts, "/v/a.mp4", 0);
+    h_vp(&parts, "/v/a.mp4", 1);
+    h_vp(&parts, "/v/a.mp4", 12);
+    h_vp(&parts, "/v/a", 1);
+    h_vp(&parts, "/v/.mp4", 1);
+    h_vp(&parts, "/v/a.tar.mp4", 2);
+    h_vp(&parts, "/v.d/a", 1);
+    h_vp(&parts, "C:\\v\\a.mp4", 1);
+    h_vp(&parts, "C:/v/a.mp4", 1);
+    h_vp(&parts, "\\\\srv\\share\\a.mp4", 1);
+    h_vp(&parts, "//srv/a.mp4", 1);
+    h_vp(&parts, "/v/a.", 1);
+    h_vp(&parts, ".", 1);
+    h_vp(&parts, "..", 1);
+    h_vp(&parts, "a/.mp4", 1);
+    h_vp(&parts, "/v/a.mp4", 0 - 1);
+    h_vp(&parts, "C:\\v.d\\a", 1);
+    h_vp(&parts, "rel.mp4", 3);
+    h_line("video_path", h_join(parts, "|"));
+}
+
+fn h_row(cells: Vec<Option<Str>>) -> JrRow {
+    return JrRow { cells: cells };
+}
+
+fn h_cells12(a: Option<Str>, b: Option<Str>, c: Option<Str>,
+        d: Option<Str>, e: Option<Str>, f: Option<Str>,
+        g: Option<Str>, h: Option<Str>, i: Option<Str>,
+        j: Option<Str>, k: Option<Str>,
+        l: Option<Str>) -> Vec<Option<Str>> {
+    let cells: Vec<Option<Str>> = Vec::new();
+    cells.push(a);
+    cells.push(b);
+    cells.push(c);
+    cells.push(d);
+    cells.push(e);
+    cells.push(f);
+    cells.push(g);
+    cells.push(h);
+    cells.push(i);
+    cells.push(j);
+    cells.push(k);
+    cells.push(l);
+    return cells;
+}
+
+fn h_some(s: string) -> Option<Str> {
+    return Some(hs(s));
+}
+
+fn h_record_of(label: string, cells: Vec<Option<Str>>) {
+    let row: JrRow = h_row(cells);
+    match jr_record_of_row(&row) {
+        Some(r) => {
+            let record: JrRecord = r;
+            h_line(format("{}", label), h_record_s(&record));
+        },
+        None => { h_line(format("{}", label), hs("-")); }
+    }
+}
+
+fn h_row_rows() {
+    let full: JrRecovery = h_recovery_full();
+    let raw: Str = h_recovery_s(&full);
+    let valid: Vec<Option<Str>> = h_cells12(
+        h_some("n1"), h_some("vid_1"), h_some("ses_1"), None,
+        h_some("video"), h_some("T"), h_some("completed"),
+        h_some("out"), None, Some(raw), h_some("100"),
+        h_some("0x10"));
+    h_record_of("row_valid", valid);
+    h_record_of("row_child_and_none_fields", h_cells12(
+        h_some("n2"), h_some("other_id"), h_some("other_ses"),
+        h_some("child_1"), h_some("video"), None, h_some("running"),
+        None, h_some("err"), Some(raw), h_some("1_000"),
+        h_some("-5")));
+    h_record_of("row_wrong_kind", h_cells12(
+        h_some("n1"), h_some("vid_1"), h_some("ses_1"), None,
+        h_some("image"), h_some("T"), h_some("completed"),
+        h_some("out"), None, Some(raw), h_some("100"),
+        h_some("200")));
+    h_record_of("row_kind_none", h_cells12(
+        h_some("n1"), h_some("vid_1"), h_some("ses_1"), None, None,
+        h_some("T"), h_some("completed"), h_some("out"), None,
+        Some(raw), h_some("100"), h_some("200")));
+    h_record_of("row_bad_status", h_cells12(
+        h_some("n1"), h_some("vid_1"), h_some("ses_1"), None,
+        h_some("video"), h_some("T"), h_some("done"), h_some("out"),
+        None, Some(raw), h_some("100"), h_some("200")));
+    h_record_of("row_bad_recovery", h_cells12(
+        h_some("n1"), h_some("vid_1"), h_some("ses_1"), None,
+        h_some("video"), h_some("T"), h_some("completed"),
+        h_some("out"), None, h_some("{\"kind\":\"image\"}"),
+        h_some("100"), h_some("200")));
+    h_record_of("row_bad_times", h_cells12(
+        h_some("n1"), h_some("vid_1"), h_some("ses_1"), None,
+        h_some("video"), h_some("T"), h_some("completed"),
+        h_some("out"), None, Some(raw),
+        h_some("9223372036854775808"), h_some("200")));
+    let short: Vec<Option<Str>> = Vec::new();
+    short.push(h_some("n1"));
+    short.push(h_some("vid_1"));
+    h_record_of("row_short", short);
+    let long: Vec<Option<Str>> = h_cells12(
+        h_some("n1"), h_some("vid_1"), h_some("ses_1"), None,
+        h_some("video"), h_some("T"), h_some("completed"),
+        h_some("out"), None, Some(raw), h_some("100"),
+        h_some("0x10"));
+    long.push(h_some("extra"));
+    h_record_of("row_long", long);
+    h_record_of("row_id_none", h_cells12(
+        None, h_some("vid_1"), h_some("ses_1"), None,
+        h_some("video"), h_some("T"), h_some("completed"),
+        h_some("out"), None, Some(raw), h_some("100"),
+        h_some("200")));
+}
+
+fn h_with_output_error(r: JrRecord, output: Option<Str>,
+        error: Option<Str>) -> JrRecord {
+    return JrRecord {
+        notification_id: r.notification_id,
+        id: r.id,
+        session_id: r.session_id,
+        title: r.title,
+        status: r.status,
+        output: output,
+        error: error,
+        recovery: r.recovery,
+        time_created: r.time_created,
+        time_updated: r.time_updated,
+    };
+}
+
+fn h_persistence_rows(w: &JrWorld) {
+    let no_db: JrDb = jr_no_db();
+    let db: JrDb = jr_some_db(hs("fake.db"));
+    h_line("pending_empty", h_pending_s(w, no_db));
+    let a: JrRecord = h_with_output_error(
+        h_mk_record("pa", h_recovery_full(),
+            jr_status_completed(), 300, 300),
+        Some(hs("o")), Some(hs("e")));
+    h_line("persist_running_a",
+        h_b(jr_persist_running(w, no_db, &a)));
+    let b_rec: JrRecord = h_mk_record(
+        "pb", h_recovery_plain(), jr_status_running(), 100, 100);
+    h_line("persist_b", h_b(jr_persist(w, no_db, b_rec)));
+    let c_rec: JrRecord = h_mk_record(
+        "pc", h_recovery_plain(), jr_status_running(), 100, 100);
+    h_line("persist_c", h_b(jr_persist(w, no_db, c_rec)));
+    h_line("pending_order", h_pending_s(w, no_db));
+    let a2: JrRecord = h_with_output_error(
+        h_mk_record("pa", h_recovery_plain(),
+            jr_status_error(), 50, 60),
+        None, Some(hs("bad")));
+    h_line("persist_replace_a", h_b(jr_persist(w, no_db, a2)));
+    h_line("pending_replaced", h_pending_s(w, no_db));
+    let clock: Vec<i64> = Vec::new();
+    clock.push(5000);
+    clock.push(6000);
+    clock.push(7000);
+    h_set_clock(w, clock);
+    h_line("persist_settled_completed", h_b(jr_persist_settled(
+        w, no_db, &b_rec, jr_status_completed(),
+        Some(hs("done")), None)));
+    h_line("persist_settled_error", h_b(jr_persist_settled(
+        w, no_db, &c_rec, jr_status_error(), None,
+        Some(hs("bad")))));
+    h_line("persist_settled_running", h_b(jr_persist_settled(
+        w, no_db, &b_rec, jr_status_running(), None, None)));
+    h_line("persist_settled_cancelled", h_b(jr_persist_settled(
+        w, no_db, &b_rec, jr_status_cancelled(), None, None)));
+    h_line("persist_cancelled_a",
+        h_b(jr_persist_cancelled(w, no_db, &a)));
+    h_line("pending_settled", h_pending_s(w, no_db));
+    let nx: JrRecord = jr_make_record(
+        w, hs("nx"), h_recovery_plain(), None);
+    h_line("clock_after_settled", jr_i64_str(nx.time_created));
+    h_line("delete_pb", h_b(jr_delete(w, no_db, hs("pb"))));
+    h_line("delete_missing", h_b(jr_delete(w, no_db, hs("nope"))));
+    h_line("pending_after_delete", h_pending_s(w, no_db));
+    let exec_script: Vec<bool> = Vec::new();
+    exec_script.push(true);
+    exec_script.push(false);
+    exec_script.push(true);
+    exec_script.push(true);
+    exec_script.push(false);
+    w.exec_script = exec_script;
+    w.exec_cursor = 0;
+    h_line("db_persist_running",
+        h_b(jr_persist_running(w, db, &a)));
+    h_line("db_persist_settled", h_b(jr_persist_settled(
+        w, db, &b_rec, jr_status_completed(),
+        Some(hs("done")), None)));
+    h_line("db_persist_cancelled",
+        h_b(jr_persist_cancelled(w, db, &c_rec)));
+    h_line("db_delete", h_b(jr_delete(w, db, hs("pa"))));
+    h_line("db_delete_error", h_b(jr_delete(w, db, hs("pb"))));
+    h_line("db_exec_default_error",
+        h_b(jr_delete(w, db, hs("pc"))));
+    h_line("db_exec_log", h_exec_log_s(w));
+    let full: JrRecovery = h_recovery_full();
+    let raw: Str = h_recovery_s(&full);
+    let rows: Vec<JrRow> = Vec::new();
+    rows.push(h_row(h_cells12(
+        h_some("q2"), h_some("vid_1"), h_some("ses_1"), None,
+        h_some("video"), h_some("T2"), h_some("error"), None,
+        h_some("bad"), Some(raw), h_some("200"), h_some("210"))));
+    rows.push(h_row(h_cells12(
+        h_some("q1"), h_some("vid_1"), h_some("ses_1"), None,
+        h_some("video"), None, h_some("running"), None, None,
+        Some(raw), h_some("100"), h_some("110"))));
+    rows.push(h_row(h_cells12(
+        h_some("qx"), h_some("vid_1"), h_some("ses_1"), None,
+        h_some("image"), None, h_some("running"), None, None,
+        Some(raw), h_some("100"), h_some("110"))));
+    let query_script: Vec<JrQueryRes> = Vec::new();
+    query_script.push(JrQueryRes { ok: true, rows: rows });
+    query_script.push(JrQueryRes { ok: false, rows: Vec::new() });
+    w.query_script = query_script;
+    w.query_cursor = 0;
+    h_line("db_pending_rows", h_pending_s(w, db));
+    h_line("db_pending_error", h_pending_s(w, db));
+    h_line("db_pending_default", h_pending_s(w, db));
+    h_line("db_query_log", h_query_log_s(w));
+}
+
+// ---- track ----
+
+fn h_op_ok() -> JrOpRes {
+    return JrOpRes { kind: 0, message: hs(""), effect: 0 };
+}
+
+fn h_op_error(message: string) -> JrOpRes {
+    return JrOpRes { kind: 1, message: hs(message), effect: 0 };
+}
+
+fn h_op_raise(inner: string) -> JrOpRes {
+    return JrOpRes {
+        kind: 2,
+        message: str_cat(str_cat(
+            hs("Failure(\""), hs(inner)), hs("\")")),
+        effect: 0,
+    };
+}
+
+fn h_del(kind: i64) -> JrDeliverRes {
+    return JrDeliverRes { kind: kind, message: hs(""), effect: 0 };
+}
+
+fn h_del_raise(inner: string) -> JrDeliverRes {
+    return JrDeliverRes {
+        kind: 4,
+        message: str_cat(str_cat(
+            hs("Failure(\""), hs(inner)), hs("\")")),
+        effect: 0,
+    };
+}
+
+fn h_blobs1() -> Vec<Str> {
+    let blobs: Vec<Str> = Vec::new();
+    blobs.push(hs("blob1"));
+    return blobs;
+}
+
+fn h_ops_new() -> JrTrackOps {
+    let ops: JrTrackOps = jr_track_ops_new();
+    ops.blobs = h_blobs1();
+    return ops;
+}
+
+fn h_job_s(w: &JrWorld, job_id: Str) -> Str {
+    let index: i64 = bj_job_index(&w.registry, job_id);
+    if index < 0 { return hs("-"); };
+    let i: u64 = index as u64;
+    let parts: Vec<Str> = Vec::new();
+    parts.push(w.registry.jobs[i].id);
+    parts.push(w.registry.jobs[i].session_id);
+    parts.push(bj_kind_to_string(w.registry.jobs[i].kind));
+    parts.push(h_opt(w.registry.extras[i].path));
+    parts.push(h_opt(w.registry.extras[i].model));
+    parts.push(h_opt(jr_notif_of(w, job_id)));
+    parts.push(bj_status_to_string(w.registry.jobs[i].status));
+    parts.push(w.registry.jobs[i].body);
+    parts.push(h_b(w.registry.jobs[i].quiet_cancelled));
+    parts.push(h_b(w.registry.jobs[i].claimed));
+    parts.push(jr_i64_str(w.registry.jobs[i].started_at_ms));
+    match w.registry.jobs[i].completed_at_ms {
+        Some(t) => { parts.push(jr_i64_str(t)); },
+        None => { parts.push(hs("-")); }
+    }
+    return h_join(parts, "|");
+}
+
+fn h_registry_s(w: &JrWorld) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(w.registry.jobs) {
+        parts.push(str_cat(str_cat(
+            w.registry.jobs[i].id, hs(":")),
+            bj_status_to_string(w.registry.jobs[i].status)));
+        i = i + 1;
+    }
+    return h_join(parts, ";");
+}
+
+fn h_track_row(w: &JrWorld, label: string, db: JrDb,
+        record: &JrRecord, model: Option<Str>, resume: bool,
+        ops: &JrTrackOps) -> Str {
+    h_set_clock(w, h_clock4());
+    let job_id: Str = jr_track(w, db, record, model, resume, ops);
+    h_line_s(str_cat(hs(format("{}", label)), hs("_job")), h_job_s(w, job_id));
+    h_line_s(str_cat(hs(format("{}", label)), hs("_log")), h_join(ops.log, ";"));
+    h_line_s(str_cat(hs(format("{}", label)), hs("_pending")),
+        h_pending_s(w, jr_no_db()));
+    h_line_s(str_cat(hs(format("{}", label)), hs("_exec_log")), h_exec_log_s(w));
+    h_line_s(str_cat(hs(format("{}", label)), hs("_registry")), h_registry_s(w));
+    return job_id;
+}
+
+fn h_track_rows(w: &JrWorld) {
+    let no_db: JrDb = jr_no_db();
+    let record1: JrRecord = h_mk_record(
+        "t1", h_recovery_full(), jr_status_running(), 100, 100);
+    let ops1: JrTrackOps = h_ops_new();
+    let _j1: Str = h_track_row(w, "track_ok1", no_db, &record1,
+        Some(hs("model-x")), true, &ops1);
+    let ops2: JrTrackOps = h_ops_new();
+    let blobs2: Vec<Str> = Vec::new();
+    blobs2.push(hs("b1"));
+    blobs2.push(hs("b2"));
+    blobs2.push(hs("b3"));
+    ops2.blobs = blobs2;
+    ops2.deliver.push(h_del(jr_delivery_conflict()));
+    let rec2: JrRecord = h_mk_record(
+        "t2", h_recovery_plain(), jr_status_running(), 100, 100);
+    let _j2: Str = h_track_row(w, "track_ok3_conflict", no_db,
+        &rec2, None, false, &ops2);
+    let ops3: JrTrackOps = h_ops_new();
+    ops3.blobs = Vec::new();
+    let rec3: JrRecord = h_mk_record(
+        "t3", h_recovery_plain(), jr_status_running(), 100, 100);
+    let _j3: Str = h_track_row(w, "track_no_blobs", no_db,
+        &rec3, None, true, &ops3);
+    let ops4: JrTrackOps = h_ops_new();
+    ops4.wait_kind = 1;
+    ops4.wait_message = hs("provider down");
+    ops4.deliver.push(h_del(jr_delivery_failed()));
+    let rec4: JrRecord = h_mk_record(
+        "t4", h_recovery_plain(), jr_status_running(), 100, 100);
+    let _j4: Str = h_track_row(w, "track_wait_error", no_db,
+        &rec4, None, false, &ops4);
+    let ops5: JrTrackOps = h_ops_new();
+    ops5.wait_kind = 2;
+    ops5.wait_message = hs("Failure(\"wait-boom\")");
+    let rec5: JrRecord = h_mk_record(
+        "t5", h_recovery_plain(), jr_status_running(), 100, 100);
+    let _j5: Str = h_track_row(w, "track_wait_raise", no_db,
+        &rec5, None, true, &ops5);
+    let ops6: JrTrackOps = h_ops_new();
+    let blobs6: Vec<Str> = Vec::new();
+    blobs6.push(hs("b1"));
+    blobs6.push(hs("b2"));
+    ops6.blobs = blobs6;
+    ops6.authorize.push(h_op_ok());
+    ops6.authorize.push(h_op_error("denied"));
+    let rec6: JrRecord = h_mk_record(
+        "t6", h_recovery_plain(), jr_status_running(), 100, 100);
+    let _j6: Str = h_track_row(w, "track_authorize_error_second",
+        no_db, &rec6, None, true, &ops6);
+    let ops7: JrTrackOps = h_ops_new();
+    ops7.blobs = blobs6;
+    ops7.authorize.push(h_op_error("denied"));
+    let rec7: JrRecord = h_mk_record(
+        "t7", h_recovery_plain(), jr_status_running(), 100, 100);
+    let _j7: Str = h_track_row(w, "track_authorize_error_first",
+        no_db, &rec7, None, true, &ops7);
+    let ops8: JrTrackOps = h_ops_new();
+    ops8.copy_blob.push(h_op_error("disk full"));
+    let rec8: JrRecord = h_mk_record(
+        "t8", h_recovery_plain(), jr_status_running(), 100, 100);
+    let _j8: Str = h_track_row(w, "track_copy_error", no_db,
+        &rec8, None, true, &ops8);
+    let ops9: JrTrackOps = h_ops_new();
+    ops9.authorize.push(h_op_raise("auth-boom"));
+    let rec9: JrRecord = h_mk_record(
+        "t9", h_recovery_plain(), jr_status_running(), 100, 100);
+    let _j9: Str = h_track_row(w, "track_authorize_raise", no_db,
+        &rec9, None, true, &ops9);
+    let ops10: JrTrackOps = h_ops_new();
+    ops10.copy_blob.push(h_op_raise("copy-boom"));
+    let rec10: JrRecord = h_mk_record(
+        "t10", h_recovery_plain(), jr_status_running(), 100, 100);
+    let _j10: Str = h_track_row(w, "track_copy_raise", no_db,
+        &rec10, None, true, &ops10);
+    h_effect_row(w, "track_effect_cancelled", 1,
+        jr_delivery_delivered());
+    h_effect_row(w, "track_effect_cancelled_quiet", 4, 0 - 1);
+    h_effect_row(w, "track_effect_cancelled_claimed", 5, 0 - 1);
+    h_effect_row(w, "track_effect_claimed", 2, 0 - 1);
+    h_effect_row(w, "track_effect_quiet", 3, 0 - 1);
+    h_effect_row(w, "track_effect_completed", 7,
+        jr_delivery_delivered());
+    h_effect_row(w, "track_effect_error", 8,
+        jr_delivery_session_gone());
+    let ops16: JrTrackOps = h_ops_new();
+    ops16.deliver.push(h_del_raise("deliver-boom"));
+    ops16.deliver.push(h_del(jr_delivery_delivered()));
+    let rec16: JrRecord = h_mk_record(
+        "t16", h_recovery_plain(), jr_status_running(), 100, 100);
+    let _j16: Str = h_track_row(w, "track_deliver_raise_then_ok",
+        no_db, &rec16, None, true, &ops16);
+    let ops17: JrTrackOps = h_ops_new();
+    ops17.deliver.push(h_del_raise("deliver-boom"));
+    ops17.deliver.push(h_del_raise("deliver-boom2"));
+    let rec17: JrRecord = h_mk_record(
+        "t17", h_recovery_plain(), jr_status_running(), 100, 100);
+    let _j17: Str = h_track_row(w, "track_deliver_raise_twice",
+        no_db, &rec17, None, true, &ops17);
+    let ops18: JrTrackOps = h_ops_new();
+    ops18.wait_effect = 1;
+    ops18.deliver.push(h_del_raise("deliver-boom"));
+    ops18.deliver.push(h_del(jr_delivery_delivered()));
+    let rec18: JrRecord = h_mk_record(
+        "t18", h_recovery_plain(), jr_status_running(), 100, 100);
+    let _j18: Str = h_track_row(w, "track_cancelled_deliver_raise",
+        no_db, &rec18, None, false, &ops18);
+    let exec_script: Vec<bool> = Vec::new();
+    exec_script.push(true);
+    exec_script.push(true);
+    w.exec_script = exec_script;
+    w.exec_cursor = 0;
+    let ops19: JrTrackOps = h_ops_new();
+    ops19.deliver.push(h_del(jr_delivery_conflict()));
+    let _j19: Str = h_track_row(w, "track_db_conflict",
+        jr_some_db(hs("fake.db")), &record1, None, true, &ops19);
+    let windows_recovery: JrRecovery = JrRecovery {
+        session_id: hs("ses_2"),
+        path: hs("C:\\v\\a.mp4"),
+        video_id: hs("vid_w"),
+        target: None,
+    };
+    let ops20: JrTrackOps = h_ops_new();
+    let blobs20: Vec<Str> = Vec::new();
+    blobs20.push(hs("b1"));
+    blobs20.push(hs("b2"));
+    ops20.blobs = blobs20;
+    let rec20: JrRecord = h_mk_record(
+        "t20", windows_recovery, jr_status_running(), 100, 100);
+    let _j20: Str = h_track_row(w, "track_windows_path", no_db,
+        &rec20, None, false, &ops20);
+    let ops21: JrTrackOps = h_ops_new();
+    ops21.cancel_raises = true;
+    let rec21: JrRecord = h_mk_record(
+        "t21", h_recovery_plain(), jr_status_running(), 100, 100);
+    let job21: Str = h_track_row(w, "track_cancel_raises", no_db,
+        &rec21, None, true, &ops21);
+    let raised1: bool = jr_job_cancel(w, job21);
+    let raised2: bool = jr_job_cancel(w, job21);
+    let index21: i64 = bj_job_index(&w.registry, job21);
+    let calls: i64 = w.registry.jobs[index21 as u64].cancel_calls;
+    let outcome1: Str = hs("ok");
+    if raised1 { outcome1 = hs("Failure(\"cancel-boom\")"); };
+    let outcome2: Str = hs("ok");
+    if raised2 { outcome2 = hs("Failure(\"cancel-boom\")"); };
+    h_line("cancel_callback", str_cat(str_cat(str_cat(
+        outcome1, hs("|")), str_cat(outcome2, hs("|"))),
+        jr_i64_str(calls)));
+    let ops22: JrTrackOps = h_ops_new();
+    let rec22: JrRecord = h_mk_record(
+        "t22", h_recovery_plain(), jr_status_running(), 100, 100);
+    let _j22: Str = h_track_row(w, "track_retrack", no_db,
+        &rec22, None, true, &ops22);
+}
+
+fn h_effect_row(w: &JrWorld, label: string, effect: i64,
+        deliver_kind: i64) {
+    let ops: JrTrackOps = h_ops_new();
+    ops.wait_effect = effect;
+    if deliver_kind >= 0 {
+        ops.deliver.push(h_del(deliver_kind));
+    };
+    let record: JrRecord = h_mk_record(
+        format("{}", label), h_recovery_plain(),
+        jr_status_running(), 100, 100);
+    let _job: Str = h_track_row(
+        w, label, jr_no_db(), &record, None, false, &ops);
+}
+
+// ---- sweep ----
+
+fn h_session_none() -> JrSessionRes {
+    return JrSessionRes {
+        kind: 0, agent: None, directory: hs(""), message: hs(""),
+    };
+}
+
+fn h_session_some(agent: Option<Str>, directory: string)
+        -> JrSessionRes {
+    return JrSessionRes {
+        kind: 1, agent: agent, directory: hs(directory),
+        message: hs(""),
+    };
+}
+
+fn h_session_raise(inner: string) -> JrSessionRes {
+    return JrSessionRes {
+        kind: 2, agent: None, directory: hs(""),
+        message: str_cat(str_cat(
+            hs("Failure(\""), hs(inner)), hs("\")")),
+    };
+}
+
+fn h_dir(value: bool) -> JrDirRes {
+    return JrDirRes { kind: 0, value: value, message: hs("") };
+}
+
+fn h_dir_raise(inner: string) -> JrDirRes {
+    return JrDirRes {
+        kind: 1, value: false,
+        message: str_cat(str_cat(
+            hs("Failure(\""), hs(inner)), hs("\")")),
+    };
+}
+
+fn h_sweep_track_ok() -> JrSweepTrackRes {
+    return JrSweepTrackRes { kind: 0, message: hs("") };
+}
+
+fn h_sweep_track_raise(inner: string) -> JrSweepTrackRes {
+    return JrSweepTrackRes {
+        kind: 1,
+        message: str_cat(str_cat(
+            hs("Failure(\""), hs(inner)), hs("\")")),
+    };
+}
+
+fn h_cleanup(w: &JrWorld) {
+    let rows: Vec<JrRecord> = jr_pending(w, jr_no_db());
+    let i: i64 = 0;
+    while i < len(rows) {
+        let ignored: bool = jr_delete(
+            w, jr_no_db(), rows[i].notification_id);
+        i = i + 1;
+    }
+    h_line("cleanup_count", jr_i64_str(len(rows)));
+    h_line("cleanup_pending", h_pending_s(w, jr_no_db()));
+}
+
+fn h_seed(w: &JrWorld, notification_id: string, status: i64,
+        created: i64, output: Option<Str>, error: Option<Str>) {
+    let record: JrRecord = h_with_output_error(
+        h_mk_record(notification_id, h_recovery_plain(), status,
+            created, created),
+        output, error);
+    let ignored: bool = jr_persist(w, jr_no_db(), record);
+}
+
+fn h_sweep_row(w: &JrWorld, label: string, ops: &JrSweepOps) {
+    let flow: JrFlow = jr_sweep(w, jr_no_db(), ops);
+    let outcome: Str = hs("ok");
+    if flow.raised { outcome = flow.message; };
+    h_line_s(str_cat(hs(format("{}", label)), hs("_outcome")), outcome);
+    h_line_s(str_cat(hs(format("{}", label)), hs("_log")), h_join(ops.log, ";"));
+    h_line_s(str_cat(hs(format("{}", label)), hs("_pending")),
+        h_pending_s(w, jr_no_db()));
+    h_line_s(str_cat(hs(format("{}", label)), hs("_exec_log")),
+        h_exec_log_s(w));
+}
+
+fn h_sweep_rows(w: &JrWorld) {
+    h_cleanup(w);
+    h_seed(w, "s1", jr_status_completed(), 100,
+        Some(hs("done")), None);
+    h_seed(w, "s2", jr_status_error(), 200, None,
+        Some(hs("bad")));
+    h_seed(w, "s3", jr_status_cancelled(), 300, None, None);
+    let ops1: JrSweepOps = jr_sweep_ops_new();
+    ops1.deliver.push(h_del(jr_delivery_delivered()));
+    ops1.deliver.push(h_del(jr_delivery_session_gone()));
+    ops1.deliver.push(h_del(jr_delivery_conflict()));
+    h_sweep_row(w, "sweep_terminal", &ops1);
+    h_cleanup(w);
+    h_seed(w, "s4", jr_status_running(), 100, None, None);
+    let ops2: JrSweepOps = jr_sweep_ops_new();
+    ops2.session.push(h_session_none());
+    h_sweep_row(w, "sweep_session_gone", &ops2);
+    h_seed(w, "s5", jr_status_running(), 100, None, None);
+    let ops3: JrSweepOps = jr_sweep_ops_new();
+    ops3.session.push(h_session_some(
+        Some(hs("sess-agent")), "/gone"));
+    ops3.directory.push(h_dir(false));
+    h_sweep_row(w, "sweep_project_gone", &ops3);
+    h_cleanup(w);
+    let s6: JrRecord = h_mk_record(
+        "s6", h_recovery_full(), jr_status_running(), 100, 100);
+    let ignored6: bool = jr_persist(w, jr_no_db(), s6);
+    h_seed(w, "s7", jr_status_running(), 200, None, None);
+    h_seed(w, "s8", jr_status_running(), 300, None, None);
+    let ops4: JrSweepOps = jr_sweep_ops_new();
+    ops4.session.push(h_session_some(
+        Some(hs("sess-agent")), "/work"));
+    ops4.session.push(h_session_some(
+        Some(hs("sess-agent")), "/work"));
+    ops4.session.push(h_session_some(None, "/work"));
+    ops4.directory.push(h_dir(true));
+    ops4.directory.push(h_dir(true));
+    ops4.directory.push(h_dir(true));
+    h_sweep_row(w, "sweep_agents", &ops4);
+    h_sweep_rows_b(w);
+}
+
+fn h_sweep_rows_b(w: &JrWorld) {
+    h_cleanup(w);
+    h_seed(w, "s9", jr_status_running(), 100, None, None);
+    h_seed(w, "s10", jr_status_running(), 200, None, None);
+    let ops5: JrSweepOps = jr_sweep_ops_new();
+    ops5.session.push(h_session_raise("session-boom"));
+    ops5.session.push(h_session_some(None, "/work"));
+    ops5.directory.push(h_dir(true));
+    ops5.track.push(h_sweep_track_raise("track-boom"));
+    h_sweep_row(w, "sweep_raises_caught", &ops5);
+    h_cleanup(w);
+    h_seed(w, "s11", jr_status_completed(), 100,
+        Some(hs("done")), None);
+    h_seed(w, "s12", jr_status_completed(), 200,
+        Some(hs("done2")), None);
+    let ops6: JrSweepOps = jr_sweep_ops_new();
+    ops6.deliver.push(h_del_raise("deliver-boom"));
+    h_sweep_row(w, "sweep_deliver_raise", &ops6);
+    h_cleanup(w);
+    h_seed(w, "s13", jr_status_running(), 100, None, None);
+    h_seed(w, "s14", jr_status_running(), 200, None, None);
+    let ops7: JrSweepOps = jr_sweep_ops_new();
+    ops7.session.push(h_session_some(None, "/work"));
+    ops7.session.push(h_session_some(None, "/work"));
+    ops7.directory.push(h_dir_raise("dir-boom"));
+    h_sweep_row(w, "sweep_dir_raise", &ops7);
+    h_cleanup(w);
+    let plain: JrRecovery = h_recovery_plain();
+    let raw: Str = h_recovery_s(&plain);
+    let rows: Vec<JrRow> = Vec::new();
+    rows.push(h_row(h_cells12(
+        h_some("d1"), h_some("vid_2"), h_some("ses_2"), None,
+        h_some("video"), h_some("T"), h_some("completed"),
+        h_some("done"), None, Some(raw), h_some("100"),
+        h_some("110"))));
+    rows.push(h_row(h_cells12(
+        h_some("d2"), h_some("vid_2"), h_some("ses_2"), None,
+        h_some("video"), h_some("T"), h_some("running"), None,
+        None, Some(raw), h_some("200"), h_some("210"))));
+    let query_script: Vec<JrQueryRes> = Vec::new();
+    query_script.push(JrQueryRes { ok: true, rows: rows });
+    w.query_script = query_script;
+    w.query_cursor = 0;
+    let exec_script: Vec<bool> = Vec::new();
+    exec_script.push(true);
+    exec_script.push(false);
+    w.exec_script = exec_script;
+    w.exec_cursor = 0;
+    let ops8: JrSweepOps = jr_sweep_ops_new();
+    ops8.session.push(h_session_none());
+    let flow: JrFlow = jr_sweep(
+        w, jr_some_db(hs("fake.db")), &ops8);
+    let outcome: Str = hs("ok");
+    if flow.raised { outcome = flow.message; };
+    h_line("sweep_db_outcome", outcome);
+    h_line("sweep_db_log", h_join(ops8.log, ";"));
+    h_line("sweep_db_exec_log", h_exec_log_s(w));
+    h_line("sweep_db_query_log", h_query_log_s(w));
+    h_line("final_pending", h_pending_s(w, jr_no_db()));
+}
+
+fn main() {
+    let w: JrWorld = jr_world_new();
+    h_pure_rows(&w);
+    h_persistence_rows(&w);
+    h_track_rows(&w);
+    h_sweep_rows(&w);
+}

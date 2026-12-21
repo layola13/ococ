@@ -1,0 +1,1948 @@
+// Job_recovery -- SLA port of lib/job_recovery.ml @181
+// baseline e5af7620 (585 lines): the video background-job
+// recovery layer. A background video job is durable from
+// before its run forks: the [job] row (notification_id PK)
+// carries the recovery record until the completion notice
+// is admitted, then the row is deleted. A restarted server
+// sweeps pending rows: terminal rows re-deliver their
+// synthetic notice, running rows re-track the same video,
+// and running rows that cannot be recovered degrade to a
+// cancelled notice.
+//
+// Modeling surface (disclosed; behavior identical on the
+// modeled surface):
+//   - Json values are the json crate's JsonT (Number keeps
+//     source text, object order preserved); recovery_of_
+//     string parses with that crate's jsonm_parse, the
+//     Json.parse face (JSONC comments, BOM, duplicate-key
+//     first-position/last-value dedup). Serialization does
+//     NOT use the json crate's jsonm_to_string: checked
+//     against lib/json.ml, that face escapes only the
+//     ASCII control set and copies other bytes verbatim,
+//     while Json.to_string also escapes WTF-8 lone
+//     surrogates as \udXXX and replaces invalid UTF-8 with
+//     U+FFFD per WHATWG maximal subpart. jr_json_to_string
+//     below is a local full mirror of Json.escape_into /
+//     to_buffer (same construction as frontend_plugin's
+//     fep_json_to_string); differential rows send invalid-
+//     UTF-8 and lone-surrogate strings through the codec
+//     and the upsert SQL and byte-compare.
+//   - Background_jobs is the background_jobs crate's
+//     BjRegistry (register dedups/prepends by id, settle
+//     only from Running, status codes Running=0 Completed=1
+//     Error=2 Cancelled=3 matching jr_status_* below).
+//     That crate's BjJob has no notification_id field, so
+//     the registration's notification_id is kept in the
+//     JrWorld.notifs side table keyed by job id (replaced
+//     on re-register, exactly where the original replaces
+//     the job). The cancel callback is the BjJob
+//     descriptor (cancel_raises / cancel_calls);
+//     jr_job_cancel models invoking job.cancel (). Poll
+//     and notice_metadata are never touched by this module
+//     (register defaults) and stay at their defaults.
+//   - Message.now_ms is an injected clock: JrWorld.clock
+//     is a queue of millisecond stamps consumed in call
+//     order (empty queue reads 0). The oracle Message stub
+//     carries the same queue, so make_record /
+//     persist_settled / persist_cancelled stamp rows are
+//     byte-compared, including that persist_settled does
+//     not read the clock on the Running/Cancelled arms.
+//   - Sqlite_store: only sql_text / sql_text_opt /
+//     sql_int64 (local verbatim mirrors of the hex-literal
+//     helpers; importing the sqlite_store crate would pull
+//     its whole 8k-line surface for three helpers) plus
+//     exec/query. The db handle is JrDb (has + label);
+//     exec/query are injected through JrWorld script
+//     queues (exec: Ok/Error per call, default Error when
+//     the queue is empty -- the s14pre stub behaviour;
+//     query: scripted rows or Error, default Error) and
+//     every script/columns/rest is logged verbatim. The
+//     oracle Sqlite_store stub carries the same queues and
+//     logs. A real sqlite3 subprocess, schema bootstrap
+//     and SQL execution semantics are NOT modeled; the
+//     SQL text itself is byte-compared.
+//   - Video_generation.video_path is a local mirror
+//     (jr_video_path, same construction as the
+//     video_generation crate's vg_video_path; importing
+//     that crate would pull blob_store/form_elicitation
+//     for one path helper). Windows-drive / UNC / POSIX
+//     extension arms are row-covered through track copy
+//     targets and direct rows.
+//   - The process-global memory table + mutex become
+//     JrWorld.memory (Vec<JrRecord>, replace/remove by
+//     notification_id). Hashtbl fold order is unobservable:
+//     pending sorts by (time_created, notification_id),
+//     a total order since notification_id is the key.
+//     The mutex is unobservable sequentially and dropped.
+//   - track's Thread.create runs inline: the wait /
+//     authorize / copy_blob / deliver callbacks are
+//     scripted queues in JrTrackOps (result or raise with
+//     the Printexc.to_string text supplied), each entry
+//     carrying an effect code applied to the registered
+//     job before returning -- that is how a concurrent
+//     cancel/claim/quiet-cancel/settle during the wait is
+//     modeled (effect codes on jr_apply_effect). Raises
+//     from wait/authorize/copy_blob/deliver propagate to
+//     the thread handler exactly as in the original
+//     (finish Error_status with the failed wording; a
+//     raise inside that handler finish escapes the thread
+//     and is swallowed). Thread scheduling, and raises
+//     from persist/delete/register themselves (the modeled
+//     exec/register faces return results), are not modeled.
+//   - sweep's session / directory_exists / track /
+//     deliver callbacks are scripted queues in JrSweepOps
+//     with the same raise modeling: session and track
+//     raises are caught per the original, directory_exists
+//     and deliver raises propagate out of jr_sweep
+//     (returned as a raised JrFlow) and stop the sweep.
+//   - Options stay Option<T>; status/failure/delivery are
+//     i64 codes with jr_* constructors/accessors.
+//   - Prefix jr_: no other crate uses jr_/Jr (grep
+//     checked), so this crate assembles with the rest.
+@import "../../json/src/json.sla"
+@import "../../background_jobs/src/background_jobs.sla"
+
+fn jr_lit(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn jr_len(s: Str) -> i64 {
+    return s.len as i64;
+}
+
+fn jr_byte(s: Str, i: i64) -> i64 {
+    return str_byte(s, i as u64);
+}
+
+fn jr_sub(s: Str, start: i64, count: i64) -> Str {
+    return str_sub(s, start as u64, count as u64);
+}
+
+fn jr_eq(s: Str, lit: string) -> bool {
+    return str_equal(s, jr_lit(lit));
+}
+
+fn jr_cat2(a: Str, b: Str) -> Str {
+    return str_cat(a, b);
+}
+
+fn jr_cat3(a: Str, b: Str, c: Str) -> Str {
+    return str_cat(str_cat(a, b), c);
+}
+
+fn jr_i64_str(v: i64) -> Str {
+    return str_from_string(format("{}", v));
+}
+
+// String.compare: byte-lexicographic, shorter prefix first.
+fn jr_str_compare(a: Str, b: Str) -> i64 {
+    let n: i64 = jr_len(a);
+    if jr_len(b) < n { n = jr_len(b); };
+    let i: i64 = 0;
+    while i < n {
+        if jr_byte(a, i) != jr_byte(b, i) {
+            return jr_byte(a, i) - jr_byte(b, i);
+        };
+        i = i + 1;
+    }
+    if jr_len(a) == jr_len(b) { return 0; };
+    if jr_len(a) < jr_len(b) { return 0 - 1; };
+    return 1;
+}
+
+// ---- Int64.of_string_opt (OCaml 4.14) ----
+// Optional sign; decimal range is the full i64 range;
+// 0x/0o/0b magnitudes up to 2^64-1 reinterpret as i64 bits
+// and negation wraps. Underscores are allowed anywhere
+// after the first digit (trailing and repeated included),
+// never right after the sign or the base prefix.
+
+fn jr_digit_value(b: i64, base: i64) -> i64 {
+    let d: i64 = 0 - 1;
+    if b >= 48 && b <= 57 { d = b - 48; };
+    if b >= 97 && b <= 102 { d = b - 87; };
+    if b >= 65 && b <= 70 { d = b - 55; };
+    if d >= base { return 0 - 1; };
+    return d;
+}
+
+struct JrIntScan {
+    ok: bool,
+    magnitude: u64,
+}
+
+// Scan digits/underscores from pos; the first byte must be
+// a valid digit. Magnitude must stay <= limit.
+fn jr_scan_magnitude(text: Str, pos: i64, base: i64,
+        limit: u64) -> JrIntScan {
+    if pos >= jr_len(text) {
+        return JrIntScan { ok: false, magnitude: 0 };
+    };
+    if jr_digit_value(jr_byte(text, pos), base) < 0 {
+        return JrIntScan { ok: false, magnitude: 0 };
+    };
+    let mag: u64 = 0;
+    let i: i64 = pos;
+    while i < jr_len(text) {
+        let b: i64 = jr_byte(text, i);
+        if b == 95 {
+            i = i + 1;
+        } else {
+            let d: i64 = jr_digit_value(b, base);
+            if d < 0 {
+                return JrIntScan { ok: false, magnitude: 0 };
+            };
+            let du: u64 = d as u64;
+            let bu: u64 = base as u64;
+            if mag > (limit - du) / bu {
+                return JrIntScan { ok: false, magnitude: 0 };
+            };
+            mag = mag * bu + du;
+            i = i + 1;
+        };
+    }
+    return JrIntScan { ok: true, magnitude: mag };
+}
+
+fn jr_int64_of_string_opt(text: Str) -> Option<i64> {
+    let n: i64 = jr_len(text);
+    if n == 0 { return None; };
+    let pos: i64 = 0;
+    let neg: bool = false;
+    if jr_byte(text, 0) == 43 {
+        pos = 1;
+    } else if jr_byte(text, 0) == 45 {
+        pos = 1;
+        neg = true;
+    };
+    if pos >= n { return None; };
+    let base: i64 = 10;
+    let prefixed: bool = false;
+    if pos + 1 < n && jr_byte(text, pos) == 48 {
+        let c: i64 = jr_byte(text, pos + 1);
+        if c == 120 || c == 88 {
+            base = 16;
+            prefixed = true;
+        } else if c == 111 || c == 79 {
+            base = 8;
+            prefixed = true;
+        } else if c == 98 || c == 66 {
+            base = 2;
+            prefixed = true;
+        };
+    };
+    if prefixed {
+        let scan: JrIntScan = jr_scan_magnitude(
+            text, pos + 2, base, ((9223372036854775807 as u64) << (1 as u64)) | (1 as u64));
+        if !scan.ok { return None; };
+        let value: i64 = scan.magnitude as i64;
+        if neg { return Some(0 - value); };
+        return Some(value);
+    };
+    let limit: u64 = 9223372036854775807;
+    if neg { limit = (9223372036854775807 as u64) + (1 as u64); };
+    let scan: JrIntScan = jr_scan_magnitude(text, pos, 10, limit);
+    if !scan.ok { return None; };
+    if neg {
+        if scan.magnitude == (9223372036854775807 as u64) + (1 as u64) {
+            return Some(0 - 9223372036854775807 - 1);
+        };
+        return Some(0 - (scan.magnitude as i64));
+    };
+    return Some(scan.magnitude as i64);
+}
+
+// ---- Json.to_string local mirror (see header) ----
+
+fn jr_wtf8_at(s: Str, i: i64) -> i64 {
+    let n: i64 = jr_len(s);
+    if i + 2 < n && jr_byte(s, i) == 237
+        && jr_byte(s, i + 1) >= 160 && jr_byte(s, i + 1) <= 191
+        && jr_byte(s, i + 2) >= 128 && jr_byte(s, i + 2) <= 191 {
+        return ((jr_byte(s, i) & 15) << 12)
+            | ((jr_byte(s, i + 1) & 63) << 6)
+            | (jr_byte(s, i + 2) & 63);
+    };
+    return 0 - 1;
+}
+
+struct JrWidth {
+    width: i64,
+    lo: i64,
+    hi: i64,
+}
+
+fn jr_utf8_width(b: i64) -> JrWidth {
+    if b >= 194 && b <= 223 {
+        return JrWidth { width: 2, lo: 128, hi: 191 };
+    };
+    if b == 224 { return JrWidth { width: 3, lo: 160, hi: 191 }; };
+    if b == 237 { return JrWidth { width: 3, lo: 128, hi: 159 }; };
+    if b >= 225 && b <= 239 {
+        return JrWidth { width: 3, lo: 128, hi: 191 };
+    };
+    if b == 240 { return JrWidth { width: 4, lo: 144, hi: 191 }; };
+    if b == 244 { return JrWidth { width: 4, lo: 128, hi: 143 }; };
+    if b >= 241 && b <= 243 {
+        return JrWidth { width: 4, lo: 128, hi: 191 };
+    };
+    return JrWidth { width: 0, lo: 0, hi: 0 };
+}
+
+fn jr_push_lit(out: Vec<u8>, lit: string) -> Vec<u8> {
+    let s: Str = jr_lit(lit);
+    let i: i64 = 0;
+    while i < jr_len(s) {
+        out.push(jr_byte(s, i) as u8);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn jr_push_hex4(out: Vec<u8>, code: i64) -> Vec<u8> {
+    out.push(92 as u8);
+    out.push(117 as u8);
+    let shift: i64 = 12;
+    while shift >= 0 {
+        let d: i64 = (code >> shift) & 15;
+        if d < 10 {
+            out.push((48 + d) as u8);
+        } else {
+            out.push((87 + d) as u8);
+        };
+        shift = shift - 4;
+    }
+    return out;
+}
+
+struct JrEscStep {
+    out: Vec<u8>,
+    next: i64,
+}
+
+fn jr_utf8_accepted(s: Str, i: i64, w: JrWidth) -> i64 {
+    let accepted: i64 = 1;
+    while accepted < w.width && i + accepted < jr_len(s) {
+        let lo: i64 = 128;
+        let hi: i64 = 191;
+        if accepted == 1 { lo = w.lo; hi = w.hi; };
+        if jr_byte(s, i + accepted) >= lo
+            && jr_byte(s, i + accepted) <= hi {
+            accepted = accepted + 1;
+        } else {
+            return accepted;
+        };
+    }
+    return accepted;
+}
+
+fn jr_escape_utf8(out: Vec<u8>, s: Str, i: i64) -> JrEscStep {
+    let w: JrWidth = jr_utf8_width(jr_byte(s, i));
+    if w.width == 0 {
+        out.push(239 as u8);
+        out.push(191 as u8);
+        out.push(189 as u8);
+        return JrEscStep { out: out, next: i + 1 };
+    };
+    let accepted: i64 = jr_utf8_accepted(s, i, w);
+    if accepted == w.width {
+        let k: i64 = 0;
+        while k < w.width {
+            out.push(jr_byte(s, i + k) as u8);
+            k = k + 1;
+        }
+        return JrEscStep { out: out, next: i + w.width };
+    };
+    out.push(239 as u8);
+    out.push(191 as u8);
+    out.push(189 as u8);
+    return JrEscStep { out: out, next: i + accepted };
+}
+
+fn jr_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
+    out.push(34 as u8);
+    let i: i64 = 0;
+    while i < jr_len(s) {
+        let surrogate: i64 = jr_wtf8_at(s, i);
+        let b: i64 = jr_byte(s, i);
+        if surrogate >= 0 {
+            out = jr_push_hex4(out, surrogate);
+            i = i + 3;
+        } else if b == 34 {
+            out = jr_push_lit(out, "\\\"");
+            i = i + 1;
+        } else if b == 92 {
+            out = jr_push_lit(out, "\\\\");
+            i = i + 1;
+        } else if b == 10 {
+            out = jr_push_lit(out, "\\n");
+            i = i + 1;
+        } else if b == 13 {
+            out = jr_push_lit(out, "\\r");
+            i = i + 1;
+        } else if b == 9 {
+            out = jr_push_lit(out, "\\t");
+            i = i + 1;
+        } else if b == 8 {
+            out = jr_push_lit(out, "\\b");
+            i = i + 1;
+        } else if b == 12 {
+            out = jr_push_lit(out, "\\f");
+            i = i + 1;
+        } else if b < 32 {
+            out = jr_push_hex4(out, b);
+            i = i + 1;
+        } else if b < 128 {
+            out.push(b as u8);
+            i = i + 1;
+        } else {
+            let step: JrEscStep = jr_escape_utf8(out, s, i);
+            out = step.out;
+            i = step.next;
+        };
+    }
+    out.push(34 as u8);
+    return out;
+}
+
+fn jr_json_write_array(out: Vec<u8>, items: &Vec<JsonT>) -> Vec<u8> {
+    out.push(91 as u8);
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { out.push(44 as u8); };
+        out = jr_json_write(out, &items[i]);
+        i = i + 1;
+    }
+    out.push(93 as u8);
+    return out;
+}
+
+fn jr_json_write_object(out: Vec<u8>,
+        fields: &Vec<JsonTField>) -> Vec<u8> {
+    out.push(123 as u8);
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { out.push(44 as u8); };
+        out = jr_escape_into(out, fields[i].key);
+        out.push(58 as u8);
+        out = jr_json_write(out, &fields[i].value);
+        i = i + 1;
+    }
+    out.push(125 as u8);
+    return out;
+}
+
+fn jr_json_write(out: Vec<u8>, value: &JsonT) -> Vec<u8> {
+    return match value {
+        JsonT::JNull => { jr_push_lit(out, "null") },
+        JsonT::JBool(b) => {
+            if b {
+                jr_push_lit(out, "true")
+            } else {
+                jr_push_lit(out, "false")
+            }
+        },
+        JsonT::JNumber(raw) => {
+            let i: i64 = 0;
+            while i < jr_len(raw) {
+                out.push(jr_byte(raw, i) as u8);
+                i = i + 1;
+            }
+            out
+        },
+        JsonT::JString(s) => { jr_escape_into(out, s) },
+        JsonT::JArray(items) => {
+            let its: Vec<JsonT> = items;
+            jr_json_write_array(out, &its)
+        },
+        JsonT::JObject(fields) => {
+            let fs: Vec<JsonTField> = fields;
+            jr_json_write_object(out, &fs)
+        }
+    };
+}
+
+fn jr_json_to_string(value: &JsonT) -> Str {
+    return str_from_vec(jr_json_write(Vec::new(), value));
+}
+
+fn jr_field(key: string, value: JsonT) -> JsonTField {
+    return JsonTField { key: jr_lit(key), value: value };
+}
+
+fn jr_jstr(s: Str) -> JsonT {
+    return JsonT::JString(s);
+}
+
+// ---- types ----
+
+struct JrTarget {
+    base_directory: Str,
+    cwd: Option<Str>,
+    agent: Option<Str>,
+    message_id: Str,
+    call_id: Str,
+    authorized_external: Vec<Str>,
+}
+
+struct JrRecovery {
+    session_id: Str,
+    path: Str,
+    video_id: Str,
+    target: Option<JrTarget>,
+}
+
+// status: Running=0 Completed=1 Error_status=2 Cancelled=3
+fn jr_status_running() -> i64 { return 0; }
+fn jr_status_completed() -> i64 { return 1; }
+fn jr_status_error() -> i64 { return 2; }
+fn jr_status_cancelled() -> i64 { return 3; }
+
+fn jr_status_to_string(status: i64) -> Str {
+    if status == 0 { return jr_lit("running"); };
+    if status == 1 { return jr_lit("completed"); };
+    if status == 2 { return jr_lit("error"); };
+    return jr_lit("cancelled");
+}
+
+fn jr_status_of_string(s: Str) -> Option<i64> {
+    if jr_eq(s, "running") { return Some(0); };
+    if jr_eq(s, "completed") { return Some(1); };
+    if jr_eq(s, "error") { return Some(2); };
+    if jr_eq(s, "cancelled") { return Some(3); };
+    return None;
+}
+
+struct JrRecord {
+    notification_id: Str,
+    id: Str,
+    session_id: Str,
+    title: Option<Str>,
+    status: i64,
+    output: Option<Str>,
+    error: Option<Str>,
+    recovery: JrRecovery,
+    time_created: i64,
+    time_updated: i64,
+}
+
+// ---- world / host injection ----
+
+struct JrDb {
+    has: bool,
+    name: Str,
+}
+
+fn jr_no_db() -> JrDb {
+    return JrDb { has: false, name: jr_lit("") };
+}
+
+fn jr_some_db(name: Str) -> JrDb {
+    return JrDb { has: true, name: name };
+}
+
+struct JrRow {
+    cells: Vec<Option<Str>>,
+}
+
+struct JrQueryRes {
+    ok: bool,
+    rows: Vec<JrRow>,
+}
+
+struct JrNotif {
+    job_id: Str,
+    notification_id: Option<Str>,
+}
+
+struct JrWorld {
+    memory: Vec<JrRecord>,
+    registry: BjRegistry,
+    notifs: Vec<JrNotif>,
+    clock: Vec<i64>,
+    clock_cursor: i64,
+    exec_script: Vec<bool>,
+    exec_cursor: i64,
+    query_script: Vec<JrQueryRes>,
+    query_cursor: i64,
+    exec_log: Vec<Str>,
+    query_log: Vec<Str>,
+}
+
+fn jr_world_new() -> JrWorld {
+    return JrWorld {
+        memory: Vec::new(),
+        registry: bj_create(),
+        notifs: Vec::new(),
+        clock: Vec::new(),
+        clock_cursor: 0,
+        exec_script: Vec::new(),
+        exec_cursor: 0,
+        query_script: Vec::new(),
+        query_cursor: 0,
+        exec_log: Vec::new(),
+        query_log: Vec::new(),
+    };
+}
+
+// Message.now_ms, injected (see header).
+fn jr_now_ms(w: &JrWorld) -> i64 {
+    if w.clock_cursor < len(w.clock) {
+        let v: i64 = w.clock[w.clock_cursor];
+        w.clock_cursor = w.clock_cursor + 1;
+        return v;
+    };
+    return 0;
+}
+
+fn jr_make_record(w: &JrWorld, notification_id: Str,
+        recovery: JrRecovery, title: Option<Str>) -> JrRecord {
+    let now: i64 = jr_now_ms(w);
+    let t: Option<Str> = title;
+    match t {
+        Some(_) => {},
+        None => { t = Some(recovery.path); }
+    }
+    return JrRecord {
+        notification_id: notification_id,
+        id: recovery.video_id,
+        session_id: recovery.session_id,
+        title: t,
+        status: jr_status_running(),
+        output: None,
+        error: None,
+        recovery: recovery,
+        time_created: now,
+        time_updated: now,
+    };
+}
+
+// ---- recovery JSON codec ----
+
+fn jr_place_json(directory: Str) -> JsonT {
+    let env_fields: Vec<JsonTField> = Vec::new();
+    env_fields.push(jr_field("id", jr_jstr(jr_lit("local"))));
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(jr_field("absolute", jr_jstr(directory)));
+    fields.push(jr_field("environment", JsonT::JObject(env_fields)));
+    return JsonT::JObject(fields);
+}
+
+fn jr_target_fields_head(target: &JrTarget,
+        fields: Vec<JsonTField>) -> Vec<JsonTField> {
+    fields.push(jr_field("base", jr_place_json(target.base_directory)));
+    match target.cwd {
+        Some(cwd) => {
+            fields.push(jr_field("cwd", jr_place_json(cwd)));
+        },
+        None => {}
+    }
+    match target.agent {
+        Some(agent) => {
+            fields.push(jr_field("agent", jr_jstr(agent)));
+        },
+        None => {}
+    }
+    return fields;
+}
+
+fn jr_ext_json(target: &JrTarget) -> Vec<JsonT> {
+    let ext: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(target.authorized_external) {
+        ext.push(jr_jstr(target.authorized_external[i]));
+        i = i + 1;
+    }
+    return ext;
+}
+
+fn jr_target_fields_tail(target: &JrTarget,
+        fields: Vec<JsonTField>) -> Vec<JsonTField> {
+    fields.push(jr_field("messageID", jr_jstr(target.message_id)));
+    fields.push(jr_field("callID", jr_jstr(target.call_id)));
+    fields.push(jr_field("authorizedExternal",
+        JsonT::JArray(jr_ext_json(target))));
+    return fields;
+}
+
+fn jr_target_to_json(target: &JrTarget) -> JsonT {
+    let fields: Vec<JsonTField> = jr_target_fields_head(
+        target, Vec::new());
+    return JsonT::JObject(jr_target_fields_tail(target, fields));
+}
+
+fn jr_recovery_fields_head(recovery: &JrRecovery,
+        fields: Vec<JsonTField>) -> Vec<JsonTField> {
+    fields.push(jr_field("kind", jr_jstr(jr_lit("video"))));
+    fields.push(jr_field("sessionID", jr_jstr(recovery.session_id)));
+    fields.push(jr_field("path", jr_jstr(recovery.path)));
+    fields.push(jr_field("videoID", jr_jstr(recovery.video_id)));
+    return fields;
+}
+
+fn jr_recovery_fields_tail(recovery: &JrRecovery,
+        fields: Vec<JsonTField>) -> Vec<JsonTField> {
+    match recovery.target {
+        Some(target) => {
+            let t: JrTarget = target;
+            fields.push(jr_field("target", jr_target_to_json(&t)));
+        },
+        None => {}
+    }
+    return fields;
+}
+
+fn jr_recovery_to_json(recovery: &JrRecovery) -> JsonT {
+    let fields: Vec<JsonTField> = jr_recovery_fields_head(
+        recovery, Vec::new());
+    return JsonT::JObject(jr_recovery_fields_tail(recovery, fields));
+}
+
+fn jr_string_field(json: &JsonT, name: string) -> Option<Str> {
+    let found: Option<JsonT> = json_find(jr_lit(name), json);
+    return match found {
+        Some(v) => {
+            let value: JsonT = v;
+            json_as_string(&value)
+        },
+        None => { None }
+    };
+}
+
+fn jr_place_of_json(json: &JsonT) -> Option<Str> {
+    return match json {
+        JsonT::JString(directory) => { Some(directory) },
+        JsonT::JObject(_) => { jr_string_field(json, "absolute") },
+        _ => { None }
+    };
+}
+
+fn jr_authorized_of_json(json: &JsonT) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let found: Option<JsonT> = json_find(
+        jr_lit("authorizedExternal"), json);
+    match found {
+        Some(v) => {
+            let value: JsonT = v;
+            match value {
+                JsonT::JArray(items) => {
+                    let i: i64 = 0;
+                    while i < len(items) {
+                        match json_as_string(&items[i]) {
+                            Some(s) => { out.push(s); },
+                            None => {}
+                        }
+                        i = i + 1;
+                    }
+                },
+                _ => {}
+            }
+        },
+        None => {}
+    }
+    return out;
+}
+
+fn jr_opt_str_or_empty(v: Option<Str>) -> Str {
+    return match v {
+        Some(s) => { s },
+        None => { jr_lit("") }
+    };
+}
+
+fn jr_target_of_json(json: &JsonT) -> Option<JrTarget> {
+    let base_found: Option<JsonT> = json_find(jr_lit("base"), json);
+    let base_directory: Option<Str> = match base_found {
+        Some(v) => {
+            let value: JsonT = v;
+            jr_place_of_json(&value)
+        },
+        None => { None }
+    };
+    return match base_directory {
+        Some(base) => {
+            let cwd_found: Option<JsonT> = json_find(
+                jr_lit("cwd"), json);
+            let cwd: Option<Str> = match cwd_found {
+                Some(v) => {
+                    let value: JsonT = v;
+                    jr_place_of_json(&value)
+                },
+                None => { None }
+            };
+            Some(JrTarget {
+                base_directory: base,
+                cwd: cwd,
+                agent: jr_string_field(json, "agent"),
+                message_id: jr_opt_str_or_empty(
+                    jr_string_field(json, "messageID")),
+                call_id: jr_opt_str_or_empty(
+                    jr_string_field(json, "callID")),
+                authorized_external: jr_authorized_of_json(json),
+            })
+        },
+        None => { None }
+    };
+}
+
+fn jr_recovery_of_json(json: &JsonT) -> Option<JrRecovery> {
+    let kind: Option<Str> = jr_string_field(json, "kind");
+    let session_id: Option<Str> = jr_string_field(json, "sessionID");
+    let path: Option<Str> = jr_string_field(json, "path");
+    let video_id: Option<Str> = jr_string_field(json, "videoID");
+    let ok: bool = false;
+    match kind {
+        Some(k) => {
+            if jr_eq(k, "video") { ok = true; };
+        },
+        None => {}
+    }
+    if !ok { return None; };
+    return match session_id {
+        Some(sid) => {
+            match path {
+                Some(p) => {
+                    match video_id {
+                        Some(vid) => {
+                            let target_found: Option<JsonT> =
+                                json_find(jr_lit("target"), json);
+                            let target: Option<JrTarget> =
+                                match target_found {
+                                    Some(v) => {
+                                        let value: JsonT = v;
+                                        jr_target_of_json(&value)
+                                    },
+                                    None => { None }
+                                };
+                            Some(JrRecovery {
+                                session_id: sid,
+                                path: p,
+                                video_id: vid,
+                                target: target,
+                            })
+                        },
+                        None => { None }
+                    }
+                },
+                None => { None }
+            }
+        },
+        None => { None }
+    };
+}
+
+fn jr_recovery_of_string(raw: Str) -> Option<JrRecovery> {
+    let parsed: Option<JsonT> = jsonm_parse(raw);
+    return match parsed {
+        Some(json) => {
+            let value: JsonT = json;
+            jr_recovery_of_json(&value)
+        },
+        None => { None }
+    };
+}
+
+// ---- wording ----
+
+fn jr_finished_output(files: Vec<Str>) -> Str {
+    if len(files) == 1 {
+        return jr_cat3(
+            jr_lit("Video request finished. Saved video: "),
+            files[0], jr_lit("."));
+    };
+    let joined: Str = jr_lit("");
+    let i: i64 = 0;
+    while i < len(files) {
+        if i > 0 { joined = str_cat(joined, jr_lit(", ")); };
+        joined = str_cat(joined, files[i]);
+        i = i + 1;
+    }
+    return jr_cat3(
+        jr_cat3(
+            jr_lit("Video request finished. Saved "),
+            jr_i64_str(len(files)), jr_lit(" videos: ")),
+        joined, jr_lit("."));
+}
+
+fn jr_failed_output(path: Str, message: Str) -> Str {
+    return jr_cat3(
+        jr_cat3(jr_lit("Video request failed for "), path,
+            jr_lit(": ")),
+        message, jr_lit(""));
+}
+
+fn jr_cancelled_output(path: Str) -> Str {
+    return jr_cat3(
+        jr_lit("Video request for "), path,
+        jr_lit(" was cancelled."));
+}
+
+// failure: Session_gone=0 Project_gone=1 Unexpected=2
+fn jr_failure_session_gone() -> i64 { return 0; }
+fn jr_failure_project_gone() -> i64 { return 1; }
+fn jr_failure_unexpected() -> i64 { return 2; }
+
+fn jr_failure_text(failure: i64) -> Str {
+    if failure == 0 {
+        return jr_lit("its session no longer exists");
+    };
+    if failure == 1 {
+        return jr_lit("its project folder no longer exists");
+    };
+    return jr_lit("an unexpected recovery error");
+}
+
+fn jr_unrecoverable_output(path: Str, failure: i64) -> Str {
+    return jr_cat3(
+        jr_cat3(
+            jr_lit("Video request for "), path,
+            jr_lit(" couldn't be saved after the server restarted: ")),
+        jr_failure_text(failure), jr_lit("."));
+}
+
+fn jr_body_of_record(record: &JrRecord,
+        failure: Option<i64>) -> Str {
+    let path: Str = record.recovery.path;
+    if record.status == jr_status_running() {
+        let f: i64 = jr_failure_project_gone();
+        match failure {
+            Some(v) => { f = v; },
+            None => {}
+        }
+        return jr_unrecoverable_output(path, f);
+    };
+    if record.status == jr_status_completed() {
+        return match record.output {
+            Some(out) => { out },
+            None => {
+                jr_cat3(
+                    jr_lit("Video request finished. Saved video: "),
+                    path, jr_lit("."))
+            }
+        };
+    };
+    if record.status == jr_status_error() {
+        return match record.error {
+            Some(err) => { err },
+            None => {
+                jr_cat3(
+                    jr_lit("Video request failed for "), path,
+                    jr_lit("."))
+            }
+        };
+    };
+    return jr_cancelled_output(path);
+}
+
+fn jr_state_of_record(record: &JrRecord) -> Str {
+    if record.status == jr_status_running() {
+        return jr_lit("cancelled");
+    };
+    return jr_status_to_string(record.status);
+}
+
+fn jr_notice_text(id: Str, state: Str, body: Str) -> Str {
+    let out: Str = jr_lit("<background-result kind=\"video\" id=\"");
+    out = str_cat(out, id);
+    out = str_cat(out, jr_lit("\" state=\""));
+    out = str_cat(out, state);
+    out = str_cat(out, jr_lit("\">\n"));
+    out = str_cat(out, body);
+    out = str_cat(out, jr_lit("\n</background-result>"));
+    return out;
+}
+
+fn jr_synthetic_meta(id: Str, state: Str, path: Str)
+        -> Vec<JsonTField> {
+    let meta: Vec<JsonTField> = Vec::new();
+    meta.push(jr_field("source", jr_jstr(jr_lit("generate_video"))));
+    meta.push(jr_field("jobID", jr_jstr(id)));
+    meta.push(jr_field("state", jr_jstr(state)));
+    meta.push(jr_field("path", jr_jstr(path)));
+    return meta;
+}
+
+fn jr_synthetic_payload(id: Str, state: Str, path: Str,
+        body: Str) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(jr_field("text",
+        jr_jstr(jr_notice_text(id, state, body))));
+    fields.push(jr_field("description",
+        jr_jstr(jr_lit("Video generation"))));
+    fields.push(jr_field("metadata",
+        JsonT::JObject(jr_synthetic_meta(id, state, path))));
+    return JsonT::JObject(fields);
+}
+
+// ---- persistence (job table, memory fallback) ----
+
+// Sqlite_store.sql_text / sql_text_opt / sql_int64 mirrors.
+fn jr_hex_digit(d: i64) -> i64 {
+    if d < 10 { return 48 + d; };
+    return 87 + d;
+}
+
+fn jr_sql_text(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let prefix: Str = jr_lit("CAST(x'");
+    let i: i64 = 0;
+    while i < jr_len(prefix) {
+        out.push(jr_byte(prefix, i) as u8);
+        i = i + 1;
+    }
+    i = 0;
+    while i < jr_len(s) {
+        let b: i64 = jr_byte(s, i);
+        out.push(jr_hex_digit(b >> 4) as u8);
+        out.push(jr_hex_digit(b & 15) as u8);
+        i = i + 1;
+    }
+    let suffix: Str = jr_lit("' AS TEXT)");
+    i = 0;
+    while i < jr_len(suffix) {
+        out.push(jr_byte(suffix, i) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn jr_sql_text_opt(v: Option<Str>) -> Str {
+    return match v {
+        Some(s) => { jr_sql_text(s) },
+        None => { jr_lit("NULL") }
+    };
+}
+
+fn jr_sql_int64(v: i64) -> Str {
+    return jr_i64_str(v);
+}
+
+fn jr_upsert_sql(record: &JrRecord) -> Str {
+    let recovery_json: JsonT = jr_recovery_to_json(&record.recovery);
+    let recovery: Str = jr_json_to_string(&recovery_json);
+    let values: Vec<Str> = Vec::new();
+    values.push(jr_sql_text(record.notification_id));
+    values.push(jr_sql_text(record.id));
+    values.push(jr_sql_text(record.session_id));
+    values.push(jr_lit("NULL"));
+    values.push(jr_sql_text(jr_lit("video")));
+    values.push(jr_sql_text_opt(record.title));
+    values.push(jr_sql_text(jr_status_to_string(record.status)));
+    values.push(jr_sql_text_opt(record.output));
+    values.push(jr_sql_text_opt(record.error));
+    values.push(jr_sql_text(recovery));
+    values.push(jr_sql_int64(record.time_created));
+    values.push(jr_sql_int64(record.time_updated));
+    let joined: Str = jr_lit("");
+    let i: i64 = 0;
+    while i < len(values) {
+        if i > 0 { joined = str_cat(joined, jr_lit(", ")); };
+        joined = str_cat(joined, values[i]);
+        i = i + 1;
+    }
+    let out: Str = jr_lit(
+        "INSERT INTO job (notification_id, id, session_id, child_session_id, kind, title, status, output, error, recovery, time_created, time_updated) VALUES (");
+    out = str_cat(out, joined);
+    out = str_cat(out, jr_lit(
+        ") ON CONFLICT(notification_id) DO UPDATE SET status = excluded.status, output = excluded.output, error = excluded.error, recovery = excluded.recovery, time_updated = excluded.time_updated;"));
+    return out;
+}
+
+// Sqlite_store.exec, injected (see header): logs the
+// script, consumes one scripted Ok/Error (default Error).
+fn jr_db_exec(w: &JrWorld, script: Str) -> bool {
+    w.exec_log.push(script);
+    if w.exec_cursor < len(w.exec_script) {
+        let ok: bool = w.exec_script[w.exec_cursor];
+        w.exec_cursor = w.exec_cursor + 1;
+        return ok;
+    };
+    return false;
+}
+
+fn jr_memory_replace(w: &JrWorld, record: JrRecord) {
+    let out: Vec<JrRecord> = Vec::new();
+    let i: i64 = 0;
+    while i < len(w.memory) {
+        if !str_equal(w.memory[i].notification_id,
+                record.notification_id) {
+            out.push(w.memory[i]);
+        };
+        i = i + 1;
+    }
+    out.push(record);
+    w.memory = out;
+}
+
+fn jr_memory_remove(w: &JrWorld, notification_id: Str) {
+    let out: Vec<JrRecord> = Vec::new();
+    let i: i64 = 0;
+    while i < len(w.memory) {
+        if !str_equal(w.memory[i].notification_id,
+                notification_id) {
+            out.push(w.memory[i]);
+        };
+        i = i + 1;
+    }
+    w.memory = out;
+}
+
+fn jr_persist(w: &JrWorld, db: JrDb, record: JrRecord) -> bool {
+    if !db.has {
+        jr_memory_replace(w, record);
+        return true;
+    };
+    let r: JrRecord = record;
+    return jr_db_exec(w, jr_upsert_sql(&r));
+}
+
+fn jr_record_with(record: &JrRecord, status: i64,
+        output: Option<Str>, error: Option<Str>,
+        time_updated: i64) -> JrRecord {
+    return JrRecord {
+        notification_id: record.notification_id,
+        id: record.id,
+        session_id: record.session_id,
+        title: record.title,
+        status: status,
+        output: output,
+        error: error,
+        recovery: record.recovery,
+        time_created: record.time_created,
+        time_updated: time_updated,
+    };
+}
+
+fn jr_persist_running(w: &JrWorld, db: JrDb,
+        record: &JrRecord) -> bool {
+    return jr_persist(w, db, jr_record_with(
+        record, jr_status_running(), None, None,
+        record.time_updated));
+}
+
+fn jr_persist_settled(w: &JrWorld, db: JrDb, record: &JrRecord,
+        status: i64, output: Option<Str>,
+        error: Option<Str>) -> bool {
+    if status == jr_status_completed()
+        || status == jr_status_error() {
+        return jr_persist(w, db, jr_record_with(
+            record, status, output, error, jr_now_ms(w)));
+    };
+    return false;
+}
+
+fn jr_persist_cancelled(w: &JrWorld, db: JrDb,
+        record: &JrRecord) -> bool {
+    return jr_persist(w, db, jr_record_with(
+        record, jr_status_cancelled(), None, None,
+        jr_now_ms(w)));
+}
+
+fn jr_delete(w: &JrWorld, db: JrDb, notification_id: Str) -> bool {
+    if !db.has {
+        jr_memory_remove(w, notification_id);
+        return true;
+    };
+    let sql: Str = jr_cat3(
+        jr_lit("DELETE FROM job WHERE notification_id = "),
+        jr_sql_text(notification_id), jr_lit(";"));
+    return jr_db_exec(w, sql);
+}
+
+fn jr_record_of_row(row: &JrRow) -> Option<JrRecord> {
+    if len(row.cells) != 12 { return None; };
+    let notification_id: Option<Str> = row.cells[0];
+    let id: Option<Str> = row.cells[1];
+    let session_id: Option<Str> = row.cells[2];
+    let kind: Option<Str> = row.cells[4];
+    let status_raw: Option<Str> = row.cells[6];
+    let recovery_raw: Option<Str> = row.cells[9];
+    let created_raw: Option<Str> = row.cells[10];
+    let updated_raw: Option<Str> = row.cells[11];
+    let head_ok: bool = true;
+    match notification_id { Some(_) => {}, None => { head_ok = false; } }
+    match id { Some(_) => {}, None => { head_ok = false; } }
+    match session_id { Some(_) => {}, None => { head_ok = false; } }
+    match kind {
+        Some(k) => {
+            if !jr_eq(k, "video") { head_ok = false; };
+        },
+        None => { head_ok = false; }
+    }
+    match status_raw { Some(_) => {}, None => { head_ok = false; } }
+    match recovery_raw { Some(_) => {}, None => { head_ok = false; } }
+    match created_raw { Some(_) => {}, None => { head_ok = false; } }
+    match updated_raw { Some(_) => {}, None => { head_ok = false; } }
+    if !head_ok { return None; };
+    let status: Option<i64> = jr_status_of_string(
+        jr_opt_str_or_empty(status_raw));
+    let recovery: Option<JrRecovery> = jr_recovery_of_string(
+        jr_opt_str_or_empty(recovery_raw));
+    let time_created: Option<i64> = jr_int64_of_string_opt(
+        jr_opt_str_or_empty(created_raw));
+    let time_updated: Option<i64> = jr_int64_of_string_opt(
+        jr_opt_str_or_empty(updated_raw));
+    let tail_ok: bool = true;
+    match status { Some(_) => {}, None => { tail_ok = false; } }
+    match recovery { Some(_) => {}, None => { tail_ok = false; } }
+    match time_created { Some(_) => {}, None => { tail_ok = false; } }
+    match time_updated { Some(_) => {}, None => { tail_ok = false; } }
+    if !tail_ok { return None; };
+    let rec: JrRecovery = match recovery {
+        Some(r) => { r },
+        None => {
+            JrRecovery {
+                session_id: jr_lit(""), path: jr_lit(""),
+                video_id: jr_lit(""), target: None,
+            }
+        }
+    };
+    return Some(JrRecord {
+        notification_id: jr_opt_str_or_empty(notification_id),
+        id: jr_opt_str_or_empty(id),
+        session_id: jr_opt_str_or_empty(session_id),
+        title: row.cells[5],
+        status: match status {
+            Some(s) => { s },
+            None => { jr_status_running() }
+        },
+        output: row.cells[7],
+        error: row.cells[8],
+        recovery: rec,
+        time_created: match time_created {
+            Some(v) => { v },
+            None => { 0 }
+        },
+        time_updated: match time_updated {
+            Some(v) => { v },
+            None => { 0 }
+        },
+    });
+}
+
+fn jr_record_before(a: &JrRecord, b: &JrRecord) -> bool {
+    if a.time_created != b.time_created {
+        return a.time_created < b.time_created;
+    };
+    return jr_str_compare(a.notification_id,
+        b.notification_id) < 0;
+}
+
+fn jr_sort_records(records: Vec<JrRecord>) -> Vec<JrRecord> {
+    let i: i64 = 1;
+    while i < len(records) {
+        let j: i64 = i;
+        while j > 0 && jr_record_before(&records[j],
+                &records[j - 1]) {
+            let tmp: JrRecord = records[j];
+            records[j] = records[j - 1];
+            records[j - 1] = tmp;
+            j = j - 1;
+        }
+        i = i + 1;
+    }
+    return records;
+}
+
+fn jr_pending_columns() -> Vec<Str> {
+    let cols: Vec<Str> = Vec::new();
+    cols.push(jr_lit("notification_id"));
+    cols.push(jr_lit("id"));
+    cols.push(jr_lit("session_id"));
+    cols.push(jr_lit("child_session_id"));
+    cols.push(jr_lit("kind"));
+    cols.push(jr_lit("title"));
+    cols.push(jr_lit("status"));
+    cols.push(jr_lit("output"));
+    cols.push(jr_lit("error"));
+    cols.push(jr_lit("recovery"));
+    cols.push(jr_lit("time_created"));
+    cols.push(jr_lit("time_updated"));
+    return cols;
+}
+
+fn jr_pending(w: &JrWorld, db: JrDb) -> Vec<JrRecord> {
+    if !db.has {
+        let out: Vec<JrRecord> = Vec::new();
+        let i: i64 = 0;
+        while i < len(w.memory) {
+            out.push(w.memory[i]);
+            i = i + 1;
+        }
+        return jr_sort_records(out);
+    };
+    let cols: Vec<Str> = jr_pending_columns();
+    let joined: Str = jr_lit("");
+    let i: i64 = 0;
+    while i < len(cols) {
+        if i > 0 { joined = str_cat(joined, jr_lit(",")); };
+        joined = str_cat(joined, cols[i]);
+        i = i + 1;
+    }
+    w.query_log.push(jr_cat3(joined, jr_lit("|"),
+        jr_lit("FROM job ORDER BY time_created ASC, notification_id ASC")));
+    if w.query_cursor >= len(w.query_script) {
+        return Vec::new();
+    };
+    let res: JrQueryRes = w.query_script[w.query_cursor];
+    w.query_cursor = w.query_cursor + 1;
+    if !res.ok { return Vec::new(); };
+    let out: Vec<JrRecord> = Vec::new();
+    let j: i64 = 0;
+    while j < len(res.rows) {
+        match jr_record_of_row(&res.rows[j]) {
+            Some(record) => { out.push(record); },
+            None => {}
+        }
+        j = j + 1;
+    }
+    return out;
+}
+
+// ---- Video_generation.video_path mirror (see header) ----
+
+fn jr_is_alpha(b: i64) -> bool {
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
+}
+
+fn jr_windows_path(file: Str) -> bool {
+    let n: i64 = jr_len(file);
+    if n >= 3 && jr_is_alpha(jr_byte(file, 0))
+        && jr_byte(file, 1) == 58
+        && (jr_byte(file, 2) == 92 || jr_byte(file, 2) == 47) {
+        return true;
+    };
+    if n >= 2 && jr_byte(file, 0) == 92 && jr_byte(file, 1) == 92 {
+        return true;
+    };
+    if n >= 2 && jr_byte(file, 0) == 47 && jr_byte(file, 1) == 47 {
+        return true;
+    };
+    return false;
+}
+
+fn jr_win32_extension(file: Str) -> Str {
+    let sep: i64 = 0 - 1;
+    let i: i64 = jr_len(file) - 1;
+    while i >= 0 && sep < 0 {
+        if jr_byte(file, i) == 92 || jr_byte(file, i) == 47 {
+            sep = i;
+        };
+        i = i - 1;
+    }
+    let base: Str = jr_sub(file, sep + 1, jr_len(file) - sep - 1);
+    if jr_eq(base, ".") || jr_eq(base, "..") {
+        return jr_lit("");
+    };
+    let dot: i64 = 0 - 1;
+    let j: i64 = jr_len(base) - 1;
+    while j >= 0 && dot < 0 {
+        if jr_byte(base, j) == 46 { dot = j; };
+        j = j - 1;
+    }
+    if dot <= 0 { return jr_lit(""); };
+    return jr_sub(base, dot, jr_len(base) - dot);
+}
+
+fn jr_posix_extension(file: Str) -> Str {
+    let comp_start: i64 = 0;
+    let i: i64 = jr_len(file) - 1;
+    while i >= 0 {
+        if jr_byte(file, i) == 47 {
+            comp_start = i + 1;
+            i = 0 - 1;
+        } else {
+            i = i - 1;
+        };
+    }
+    let base: Str = jr_sub(file, comp_start,
+        jr_len(file) - comp_start);
+    if jr_eq(base, ".") || jr_eq(base, "..") {
+        return jr_lit("");
+    };
+    let dot: i64 = 0 - 1;
+    let j: i64 = jr_len(file) - 1;
+    while j >= comp_start && dot < 0 {
+        if jr_byte(file, j) == 46 { dot = j; };
+        j = j - 1;
+    }
+    if dot <= comp_start { return jr_lit(""); };
+    return jr_sub(file, dot, jr_len(file) - dot);
+}
+
+fn jr_video_path(file: Str, index: i64) -> Str {
+    if index == 0 { return file; };
+    let extension: Str = jr_posix_extension(file);
+    if jr_windows_path(file) {
+        extension = jr_win32_extension(file);
+    };
+    let stem: Str = jr_sub(file, 0, jr_len(file) - jr_len(extension));
+    return jr_cat3(stem,
+        str_cat(jr_lit("-"), jr_i64_str(index)), extension);
+}
+
+// ---- track ----
+
+// delivery: Delivered=0 Session_gone=1 Conflict=2 Failed=3
+fn jr_delivery_delivered() -> i64 { return 0; }
+fn jr_delivery_session_gone() -> i64 { return 1; }
+fn jr_delivery_conflict() -> i64 { return 2; }
+fn jr_delivery_failed() -> i64 { return 3; }
+
+struct JrFlow {
+    raised: bool,
+    message: Str,
+}
+
+fn jr_flow_ok() -> JrFlow {
+    return JrFlow { raised: false, message: jr_lit("") };
+}
+
+fn jr_flow_raised(message: Str) -> JrFlow {
+    return JrFlow { raised: true, message: message };
+}
+
+// Scripted callback result: kind 0=Ok 1=Error(message)
+// 2=raise(message is the Printexc.to_string text).
+struct JrOpRes {
+    kind: i64,
+    message: Str,
+    effect: i64,
+}
+
+// Scripted deliver result: kind 0..3 = delivery code,
+// 4 = raise(message).
+struct JrDeliverRes {
+    kind: i64,
+    message: Str,
+    effect: i64,
+}
+
+struct JrTrackOps {
+    wait_kind: i64,
+    wait_message: Str,
+    blobs: Vec<Str>,
+    wait_effect: i64,
+    authorize: Vec<JrOpRes>,
+    authorize_cursor: i64,
+    copy_blob: Vec<JrOpRes>,
+    copy_cursor: i64,
+    deliver: Vec<JrDeliverRes>,
+    deliver_cursor: i64,
+    cancel_raises: bool,
+    log: Vec<Str>,
+}
+
+fn jr_track_ops_new() -> JrTrackOps {
+    return JrTrackOps {
+        wait_kind: 0,
+        wait_message: jr_lit(""),
+        blobs: Vec::new(),
+        wait_effect: 0,
+        authorize: Vec::new(),
+        authorize_cursor: 0,
+        copy_blob: Vec::new(),
+        copy_cursor: 0,
+        deliver: Vec::new(),
+        deliver_cursor: 0,
+        cancel_raises: false,
+        log: Vec::new(),
+    };
+}
+
+// Concurrent-mutation effect codes applied to the job:
+// 0 none, 1 status=Cancelled, 2 claimed, 3 quiet_cancelled,
+// 4 Cancelled+quiet, 5 Cancelled+claimed, 6 claimed+quiet,
+// 7 status=Completed, 8 status=Error_status.
+fn jr_apply_effect(w: &JrWorld, job_id: Str, effect: i64) {
+    let index: i64 = bj_job_index(&w.registry, job_id);
+    if index < 0 { return; };
+    let i: u64 = index as u64;
+    if effect == 1 || effect == 4 || effect == 5 {
+        w.registry.jobs[i].status = jr_status_cancelled();
+    };
+    if effect == 7 {
+        w.registry.jobs[i].status = jr_status_completed();
+    };
+    if effect == 8 {
+        w.registry.jobs[i].status = jr_status_error();
+    };
+    if effect == 2 || effect == 5 || effect == 6 {
+        w.registry.jobs[i].claimed = true;
+    };
+    if effect == 3 || effect == 4 || effect == 6 {
+        w.registry.jobs[i].quiet_cancelled = true;
+    };
+}
+
+fn jr_job_index(w: &JrWorld, job_id: Str) -> i64 {
+    return bj_job_index(&w.registry, job_id);
+}
+
+fn jr_job_cancel(w: &JrWorld, job_id: Str) -> bool {
+    let index: i64 = bj_job_index(&w.registry, job_id);
+    if index < 0 { return false; };
+    let i: u64 = index as u64;
+    w.registry.jobs[i].cancel_calls =
+        w.registry.jobs[i].cancel_calls + 1;
+    return w.registry.jobs[i].cancel_raises;
+}
+
+fn jr_next_authorize(ops: &JrTrackOps) -> JrOpRes {
+    if ops.authorize_cursor < len(ops.authorize) {
+        let res: JrOpRes = ops.authorize[ops.authorize_cursor];
+        ops.authorize_cursor = ops.authorize_cursor + 1;
+        return res;
+    };
+    return JrOpRes { kind: 0, message: jr_lit(""), effect: 0 };
+}
+
+fn jr_next_copy(ops: &JrTrackOps) -> JrOpRes {
+    if ops.copy_cursor < len(ops.copy_blob) {
+        let res: JrOpRes = ops.copy_blob[ops.copy_cursor];
+        ops.copy_cursor = ops.copy_cursor + 1;
+        return res;
+    };
+    return JrOpRes { kind: 0, message: jr_lit(""), effect: 0 };
+}
+
+fn jr_next_deliver_track(ops: &JrTrackOps) -> JrDeliverRes {
+    if ops.deliver_cursor < len(ops.deliver) {
+        let res: JrDeliverRes = ops.deliver[ops.deliver_cursor];
+        ops.deliver_cursor = ops.deliver_cursor + 1;
+        return res;
+    };
+    return JrDeliverRes {
+        kind: jr_delivery_delivered(), message: jr_lit(""),
+        effect: 0,
+    };
+}
+
+fn jr_bool_str(v: bool) -> Str {
+    if v { return jr_lit("true"); };
+    return jr_lit("false");
+}
+
+// ops.deliver record ~state ~body ~resume, scripted.
+// Returns kind 0..3 delivery / 4 raise via JrDeliverRes.
+fn jr_call_deliver_track(w: &JrWorld, ops: &JrTrackOps,
+        job_id: Str, record: &JrRecord, state: Str, body: Str,
+        resume: bool) -> JrDeliverRes {
+    let entry: Str = jr_lit("deliver:");
+    entry = str_cat(entry, record.notification_id);
+    entry = str_cat(entry, jr_lit(":"));
+    entry = str_cat(entry, state);
+    entry = str_cat(entry, jr_lit(":"));
+    entry = str_cat(entry, jr_bool_str(resume));
+    entry = str_cat(entry, jr_lit(":"));
+    entry = str_cat(entry, body);
+    ops.log.push(entry);
+    let res: JrDeliverRes = jr_next_deliver_track(ops);
+    jr_apply_effect(w, job_id, res.effect);
+    return res;
+}
+
+fn jr_finish_cancelled(w: &JrWorld, db: JrDb, record: &JrRecord,
+        ops: &JrTrackOps, resume: bool,
+        job_id: Str) -> JrFlow {
+    let index: i64 = bj_job_index(&w.registry, job_id);
+    let quiet: bool = false;
+    let claimed: bool = false;
+    if index >= 0 {
+        quiet = w.registry.jobs[index as u64].quiet_cancelled;
+        claimed = w.registry.jobs[index as u64].claimed;
+    };
+    if quiet {
+        let ignored: bool = jr_delete(
+            w, db, record.notification_id);
+        return jr_flow_ok();
+    };
+    if claimed {
+        let ignored2: bool = jr_delete(
+            w, db, record.notification_id);
+        return jr_flow_ok();
+    };
+    let ignored3: bool = jr_persist_cancelled(w, db, record);
+    let body: Str = jr_cancelled_output(record.recovery.path);
+    let res: JrDeliverRes = jr_call_deliver_track(
+        w, ops, job_id, record, jr_lit("cancelled"), body, resume);
+    if res.kind == 4 { return jr_flow_raised(res.message); };
+    if res.kind == jr_delivery_delivered()
+        || res.kind == jr_delivery_session_gone() {
+        let ignored4: bool = jr_delete(
+            w, db, record.notification_id);
+    };
+    return jr_flow_ok();
+}
+
+fn jr_finish(w: &JrWorld, db: JrDb, record: &JrRecord,
+        ops: &JrTrackOps, resume: bool, job_id: Str,
+        status: i64, body: Str) -> JrFlow {
+    let index: i64 = bj_job_index(&w.registry, job_id);
+    let job_status: i64 = jr_status_running();
+    if index >= 0 {
+        job_status = w.registry.jobs[index as u64].status;
+    };
+    if job_status == jr_status_cancelled() {
+        return jr_finish_cancelled(
+            w, db, record, ops, resume, job_id);
+    };
+    let bj_status: i64 = jr_status_error();
+    if status == jr_status_completed() {
+        bj_status = jr_status_completed();
+    };
+    let reg: BjRegistry = w.registry;
+    w.registry = bj_settle(reg, job_id, bj_status, body);
+    let index2: i64 = bj_job_index(&w.registry, job_id);
+    let claimed: bool = false;
+    let quiet: bool = false;
+    if index2 >= 0 {
+        claimed = w.registry.jobs[index2 as u64].claimed;
+        quiet = w.registry.jobs[index2 as u64].quiet_cancelled;
+    };
+    if claimed || quiet {
+        let ignored: bool = jr_delete(
+            w, db, record.notification_id);
+        return jr_flow_ok();
+    };
+    let output: Option<Str> = None;
+    if status == jr_status_completed() { output = Some(body); };
+    let error: Option<Str> = None;
+    if status == jr_status_error() { error = Some(body); };
+    let ignored2: bool = jr_persist_settled(
+        w, db, record, status, output, error);
+    let res: JrDeliverRes = jr_call_deliver_track(
+        w, ops, job_id, record, jr_status_to_string(status),
+        body, resume);
+    if res.kind == 4 { return jr_flow_raised(res.message); };
+    if res.kind == jr_delivery_delivered()
+        || res.kind == jr_delivery_session_gone() {
+        let ignored3: bool = jr_delete(
+            w, db, record.notification_id);
+    };
+    return jr_flow_ok();
+}
+
+fn jr_track_run(w: &JrWorld, db: JrDb, record: &JrRecord,
+        ops: &JrTrackOps, resume: bool,
+        job_id: Str) -> JrFlow {
+    ops.log.push(jr_lit("wait"));
+    jr_apply_effect(w, job_id, ops.wait_effect);
+    if ops.wait_kind == 2 {
+        return jr_flow_raised(ops.wait_message);
+    };
+    if ops.wait_kind == 1 {
+        return jr_finish(w, db, record, ops, resume, job_id,
+            jr_status_error(),
+            jr_failed_output(record.recovery.path,
+                ops.wait_message));
+    };
+    let saved: Vec<Str> = Vec::new();
+    let failure: Option<Str> = None;
+    let index: i64 = 0;
+    while index < len(ops.blobs) {
+        match failure {
+            Some(_) => {},
+            None => {
+                let blob: Str = ops.blobs[index];
+                let target: Str = jr_video_path(
+                    record.recovery.path, index);
+                let aentry: Str = jr_cat3(
+                    jr_lit("authorize:"),
+                    jr_i64_str(index),
+                    str_cat(jr_lit(":"), target));
+                ops.log.push(aentry);
+                let ares: JrOpRes = jr_next_authorize(ops);
+                jr_apply_effect(w, job_id, ares.effect);
+                if ares.kind == 2 {
+                    return jr_flow_raised(ares.message);
+                };
+                if ares.kind == 1 {
+                    failure = Some(ares.message);
+                } else {
+                    let centry: Str = jr_lit("copy:");
+                    centry = str_cat(centry, jr_i64_str(index));
+                    centry = str_cat(centry, jr_lit(":"));
+                    centry = str_cat(centry, target);
+                    centry = str_cat(centry, jr_lit(":"));
+                    centry = str_cat(centry, blob);
+                    ops.log.push(centry);
+                    let cres: JrOpRes = jr_next_copy(ops);
+                    jr_apply_effect(w, job_id, cres.effect);
+                    if cres.kind == 2 {
+                        return jr_flow_raised(cres.message);
+                    };
+                    if cres.kind == 1 {
+                        failure = Some(cres.message);
+                    } else {
+                        saved.push(target);
+                    };
+                };
+            }
+        }
+        index = index + 1;
+    }
+    if len(saved) == 0 {
+        return match failure {
+            Some(message) => {
+                jr_finish(w, db, record, ops, resume, job_id,
+                    jr_status_error(),
+                    jr_failed_output(record.recovery.path,
+                        message))
+            },
+            None => {
+                jr_finish(w, db, record, ops, resume, job_id,
+                    jr_status_error(),
+                    jr_failed_output(record.recovery.path,
+                        jr_lit("returned no video.")))
+            }
+        };
+    };
+    return jr_finish(w, db, record, ops, resume, job_id,
+        jr_status_completed(), jr_finished_output(saved));
+}
+
+fn jr_notif_replace(w: &JrWorld, job_id: Str,
+        notification_id: Option<Str>) {
+    let out: Vec<JrNotif> = Vec::new();
+    let i: i64 = 0;
+    while i < len(w.notifs) {
+        if !str_equal(w.notifs[i].job_id, job_id) {
+            out.push(w.notifs[i]);
+        };
+        i = i + 1;
+    }
+    out.push(JrNotif {
+        job_id: job_id, notification_id: notification_id,
+    });
+    w.notifs = out;
+}
+
+fn jr_notif_of(w: &JrWorld, job_id: Str) -> Option<Str> {
+    let i: i64 = 0;
+    while i < len(w.notifs) {
+        if str_equal(w.notifs[i].job_id, job_id) {
+            return w.notifs[i].notification_id;
+        };
+        i = i + 1;
+    }
+    return None;
+}
+
+fn jr_track(w: &JrWorld, db: JrDb, record: &JrRecord,
+        model: Option<Str>, resume: bool,
+        ops: &JrTrackOps) -> Str {
+    let ignored: bool = jr_persist_running(w, db, record);
+    let reg: BjRegistry = w.registry;
+    let outcome: BjRegisterOutcome = bj_register(
+        reg, record.recovery.session_id,
+        bj_kind_video(0, 0), None,
+        Some(record.recovery.path), model,
+        Some(record.recovery.video_id), ops.cancel_raises,
+        Vec::new(), Vec::new());
+    w.registry = outcome.registry;
+    let job_id: Str = outcome.job_id;
+    jr_notif_replace(w, job_id, Some(record.notification_id));
+    let flow: JrFlow = jr_track_run(
+        w, db, record, ops, resume, job_id);
+    if flow.raised {
+        let handler: JrFlow = jr_finish(
+            w, db, record, ops, resume, job_id,
+            jr_status_error(),
+            jr_failed_output(record.recovery.path,
+                flow.message));
+        let swallowed: bool = handler.raised;
+    };
+    return job_id;
+}
+
+// ---- restart sweep ----
+
+struct JrSessionRes {
+    kind: i64,
+    agent: Option<Str>,
+    directory: Str,
+    message: Str,
+}
+
+struct JrDirRes {
+    kind: i64,
+    value: bool,
+    message: Str,
+}
+
+struct JrSweepTrackRes {
+    kind: i64,
+    message: Str,
+}
+
+struct JrSweepOps {
+    session: Vec<JrSessionRes>,
+    session_cursor: i64,
+    directory: Vec<JrDirRes>,
+    directory_cursor: i64,
+    track: Vec<JrSweepTrackRes>,
+    track_cursor: i64,
+    deliver: Vec<JrDeliverRes>,
+    deliver_cursor: i64,
+    log: Vec<Str>,
+}
+
+fn jr_sweep_ops_new() -> JrSweepOps {
+    return JrSweepOps {
+        session: Vec::new(),
+        session_cursor: 0,
+        directory: Vec::new(),
+        directory_cursor: 0,
+        track: Vec::new(),
+        track_cursor: 0,
+        deliver: Vec::new(),
+        deliver_cursor: 0,
+        log: Vec::new(),
+    };
+}
+
+fn jr_default_agent() -> Str {
+    return jr_lit("build");
+}
+
+fn jr_next_session(ops: &JrSweepOps) -> JrSessionRes {
+    if ops.session_cursor < len(ops.session) {
+        let res: JrSessionRes = ops.session[ops.session_cursor];
+        ops.session_cursor = ops.session_cursor + 1;
+        return res;
+    };
+    return JrSessionRes {
+        kind: 0, agent: None, directory: jr_lit(""),
+        message: jr_lit(""),
+    };
+}
+
+fn jr_next_directory(ops: &JrSweepOps) -> JrDirRes {
+    if ops.directory_cursor < len(ops.directory) {
+        let res: JrDirRes = ops.directory[ops.directory_cursor];
+        ops.directory_cursor = ops.directory_cursor + 1;
+        return res;
+    };
+    return JrDirRes { kind: 0, value: true, message: jr_lit("") };
+}
+
+fn jr_next_sweep_track(ops: &JrSweepOps) -> JrSweepTrackRes {
+    if ops.track_cursor < len(ops.track) {
+        let res: JrSweepTrackRes = ops.track[ops.track_cursor];
+        ops.track_cursor = ops.track_cursor + 1;
+        return res;
+    };
+    return JrSweepTrackRes { kind: 0, message: jr_lit("") };
+}
+
+fn jr_next_deliver_sweep(ops: &JrSweepOps) -> JrDeliverRes {
+    if ops.deliver_cursor < len(ops.deliver) {
+        let res: JrDeliverRes = ops.deliver[ops.deliver_cursor];
+        ops.deliver_cursor = ops.deliver_cursor + 1;
+        return res;
+    };
+    return JrDeliverRes {
+        kind: jr_delivery_delivered(), message: jr_lit(""),
+        effect: 0,
+    };
+}
+
+fn jr_sweep_deliver_and_ack(w: &JrWorld, db: JrDb,
+        ops: &JrSweepOps, record: &JrRecord, state: Str,
+        body: Str) -> JrFlow {
+    let entry: Str = jr_lit("deliver:");
+    entry = str_cat(entry, record.notification_id);
+    entry = str_cat(entry, jr_lit(":"));
+    entry = str_cat(entry, state);
+    entry = str_cat(entry, jr_lit(":false:"));
+    entry = str_cat(entry, body);
+    ops.log.push(entry);
+    let res: JrDeliverRes = jr_next_deliver_sweep(ops);
+    if res.kind == 4 { return jr_flow_raised(res.message); };
+    if res.kind == jr_delivery_delivered()
+        || res.kind == jr_delivery_session_gone() {
+        let ignored: bool = jr_delete(
+            w, db, record.notification_id);
+    };
+    return jr_flow_ok();
+}
+
+fn jr_sweep_one(w: &JrWorld, db: JrDb, ops: &JrSweepOps,
+        record: &JrRecord) -> JrFlow {
+    if record.status != jr_status_running() {
+        return jr_sweep_deliver_and_ack(
+            w, db, ops, record, jr_state_of_record(record),
+            jr_body_of_record(record, None));
+    };
+    ops.log.push(str_cat(jr_lit("session:"),
+        record.recovery.session_id));
+    let session: JrSessionRes = jr_next_session(ops);
+    if session.kind == 2 {
+        return jr_sweep_deliver_and_ack(
+            w, db, ops, record, jr_lit("cancelled"),
+            jr_body_of_record(record,
+                Some(jr_failure_unexpected())));
+    };
+    if session.kind == 0 {
+        let ignored: bool = jr_delete(
+            w, db, record.notification_id);
+        return jr_flow_ok();
+    };
+    ops.log.push(str_cat(jr_lit("dir:"), session.directory));
+    let dir: JrDirRes = jr_next_directory(ops);
+    if dir.kind == 1 {
+        return jr_flow_raised(dir.message);
+    };
+    if !dir.value {
+        return jr_sweep_deliver_and_ack(
+            w, db, ops, record, jr_lit("cancelled"),
+            jr_body_of_record(record,
+                Some(jr_failure_project_gone())));
+    };
+    let agent: Str = jr_lit("");
+    let have_agent: bool = false;
+    match record.recovery.target {
+        Some(target) => {
+            match target.agent {
+                Some(a) => {
+                    agent = a;
+                    have_agent = true;
+                },
+                None => {}
+            }
+        },
+        None => {}
+    }
+    if !have_agent {
+        match session.agent {
+            Some(a) => { agent = a; },
+            None => { agent = jr_default_agent(); }
+        }
+    };
+    let entry: Str = jr_lit("track:");
+    entry = str_cat(entry, record.notification_id);
+    entry = str_cat(entry, jr_lit(":"));
+    entry = str_cat(entry, agent);
+    ops.log.push(entry);
+    let tres: JrSweepTrackRes = jr_next_sweep_track(ops);
+    if tres.kind == 1 {
+        return jr_sweep_deliver_and_ack(
+            w, db, ops, record, jr_lit("cancelled"),
+            jr_body_of_record(record,
+                Some(jr_failure_unexpected())));
+    };
+    return jr_flow_ok();
+}
+
+fn jr_sweep(w: &JrWorld, db: JrDb, ops: &JrSweepOps) -> JrFlow {
+    let records: Vec<JrRecord> = jr_pending(w, db);
+    let i: i64 = 0;
+    while i < len(records) {
+        let record: JrRecord = records[i];
+        let flow: JrFlow = jr_sweep_one(w, db, ops, &record);
+        if flow.raised { return flow; };
+        i = i + 1;
+    }
+    return jr_flow_ok();
+}

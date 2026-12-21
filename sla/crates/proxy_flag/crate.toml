@@ -1,0 +1,4 @@
+name = "proxy_flag"
+deps = ["json", "global_paths"]
+entry = "src/proxy_flag.sla"
+oracle = "lib/proxy_flag.ml"

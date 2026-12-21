@@ -258,4 +258,6 @@ members = [
   "context_usage",
   "shutdown_deadline",
   "tui_find",
+  "job_recovery",
+  "proxy_flag",
 ]

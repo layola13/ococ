@@ -1,0 +1,1387 @@
+// Differential harness for the proxy_flag crate.
+// Mirrors proxy_flag_oracle.ml row for row: the same
+// environment, filesystem, stdin, listening-socket,
+// free-port and sing-box start scripts the oracle runs
+// for real under $FIXDIR are injected into PxfHost
+// here. Stderr chunks print raw in sequence where the
+// oracle's stderr merges into its stdout. Escaping and
+// FIX/PASSWD normalization match the oracle.
+@import "../src/proxy_flag.sla"
+@import "../../env_util/src/env_util.sla"
+
+struct HCfg {
+    fix: Str,
+    port: i64,
+    port2: i64,
+    passwd_home: Str,
+}
+
+fn hs(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn h_env_var(name: string) -> Str {
+    match sys_getenv_opt(hs(name)) {
+        Some(v) => { return v; },
+        None => { return hs(""); }
+    }
+    return hs("");
+}
+
+fn h_cfg() -> HCfg {
+    let port: i64 = 0;
+    match pxf_int_of_string_opt(h_env_var("PXF_PORT")) {
+        Some(v) => { port = v; },
+        None => {}
+    }
+    let port2: i64 = 0;
+    match pxf_int_of_string_opt(h_env_var("PXF_PORT2")) {
+        Some(v) => { port2 = v; },
+        None => {}
+    }
+    return HCfg {
+        fix: h_env_var("FIXDIR"),
+        port: port,
+        port2: port2,
+        passwd_home: h_env_var("PXF_PASSWD_HOME"),
+    };
+}
+
+fn h_at(cfg: &HCfg, rel: string) -> Str {
+    return str_cat(str_cat(cfg.fix, hs("/")), hs(rel));
+}
+
+fn h_starts_at(s: Str, i: i64, pat: Str) -> bool {
+    if i + (pat.len as i64) > (s.len as i64) { return false; };
+    let k: i64 = 0;
+    while k < (pat.len as i64) {
+        if str_byte(s, (i + k) as u64)
+            != str_byte(pat, k as u64) {
+            return false;
+        };
+        k = k + 1;
+    }
+    return true;
+}
+
+fn h_replace_all(s: Str, from: Str, into: Str) -> Str {
+    if from.len == 0 { return s; };
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < (s.len as i64) {
+        if h_starts_at(s, i, from) {
+            out = str_cat(out, into);
+            i = i + (from.len as i64);
+        } else {
+            out = str_cat(out, str_sub(s, i as u64, 1));
+            i = i + 1;
+        };
+    }
+    return out;
+}
+
+fn h_norm(cfg: &HCfg, s: Str) -> Str {
+    return h_replace_all(
+        h_replace_all(s, cfg.fix, hs("FIX")),
+        cfg.passwd_home, hs("PASSWD"));
+}
+
+fn h_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < (s.len as i64) {
+        let b: i64 = str_byte(s, i as u64);
+        if b == 92 {
+            out.push(92 as u8);
+            out.push(92 as u8);
+        } else if b == 10 {
+            out.push(92 as u8);
+            out.push(110 as u8);
+        } else if b == 13 {
+            out.push(92 as u8);
+            out.push(114 as u8);
+        } else if b == 9 {
+            out.push(92 as u8);
+            out.push(116 as u8);
+        } else if b < 32 || b >= 127 {
+            out.push(92 as u8);
+            out.push(120 as u8);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 {
+                out.push((48 + hi) as u8);
+            } else {
+                out.push((87 + hi) as u8);
+            };
+            if lo < 10 {
+                out.push((48 + lo) as u8);
+            } else {
+                out.push((87 + lo) as u8);
+            };
+        } else {
+            out.push(b as u8);
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_line(cfg: &HCfg, label: string, value: Str) {
+    str_println(str_cat(str_cat(hs(label), hs("=")),
+        h_esc(h_norm(cfg, value))));
+}
+
+fn h_b(v: bool) -> Str {
+    if v { return hs("1"); };
+    return hs("0");
+}
+
+fn h_opt(v: Option<Str>) -> Str {
+    return match v {
+        Some(s) => { s },
+        None => { hs("-") }
+    };
+}
+
+fn h_join(items: Vec<Str>, sep: string) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { out = str_cat(out, hs(sep)); };
+        out = str_cat(out, items[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_result_s(result: PxfResult) -> Str {
+    if result.ok { return hs("ok"); };
+    return str_cat(hs("error:"), result.error);
+}
+
+fn h_str_result_s(result: PxfStrResult) -> Str {
+    if result.ok {
+        return str_cat(hs("ok:"), result.value);
+    };
+    return str_cat(hs("error:"), result.error);
+}
+
+fn h_json_result_s(result: PxfJsonResult) -> Str {
+    if result.ok {
+        return str_cat(hs("ok:"),
+            pxf_json_to_string(&result.value));
+    };
+    return str_cat(hs("error:"), result.error);
+}
+
+fn h_env_s(host: &PxfHost) -> Str {
+    let names: Vec<Str> = pxf_proxy_env_names();
+    let parts: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(names) {
+        parts.push(h_opt(pxf_env_get(host, names[i])));
+        i = i + 1;
+    }
+    return h_join(parts, "|");
+}
+
+fn h_reset_env(cfg: &HCfg, host: &PxfHost) {
+    host.env = Vec::new();
+    pxf_env_set(host, hs("HOME"), h_at(cfg, "home"));
+    pxf_env_set(host, hs("XDG_CONFIG_HOME"),
+        h_at(cfg, "xdg-config"));
+    pxf_env_set(host, hs("XDG_STATE_HOME"),
+        h_at(cfg, "xdg-state"));
+    pxf_env_set(host, hs("XDG_DATA_HOME"), h_at(cfg, "xdg-data"));
+    pxf_env_set(host, hs("XDG_CACHE_HOME"),
+        h_at(cfg, "xdg-cache"));
+    pxf_env_set(host, hs("PATH"),
+        str_cat(h_at(cfg, "bin"), hs(":/usr/bin:/bin")));
+    host.isatty = false;
+}
+
+fn h_write_file(host: &PxfHost, path: Str, content: Str) {
+    pxf_mkdir_p(host, filename_dirname(path));
+    pxf_put_file(host, path, content, 420, false, false);
+}
+
+fn h_read_opt(host: &PxfHost, path: Str) -> Str {
+    return h_opt(pxf_read_file(host, path));
+}
+
+fn h_mode_s(host: &PxfHost, path: Str) -> Str {
+    let index: i64 = pxf_file_index(host, path);
+    if index < 0 { return hs("-"); };
+    let mode: i64 = host.files[index].mode;
+    let out: Vec<u8> = Vec::new();
+    out.push((48 + ((mode >> 6) & 7)) as u8);
+    out.push((48 + ((mode >> 3) & 7)) as u8);
+    out.push((48 + (mode & 7)) as u8);
+    return str_from_vec(out);
+}
+
+fn h_drain_stderr(cfg: &HCfg, host: &PxfHost) {
+    let i: i64 = 0;
+    while i < len(host.stderr_log) {
+        str_print(h_norm(cfg, host.stderr_log[i]));
+        i = i + 1;
+    }
+    host.stderr_log = Vec::new();
+}
+
+fn h_spawn_log_s(host: &PxfHost) -> Str {
+    let s: Str = h_join(host.spawn_log, ";");
+    host.spawn_log = Vec::new();
+    return s;
+}
+
+fn h_add_listening(host: &PxfHost, port: i64) {
+    host.listening.push(PxfListen {
+        host: hs("127.0.0.1"), port: port,
+    });
+}
+
+fn h_remove_listening(host: &PxfHost, port: i64) {
+    let out: Vec<PxfListen> = Vec::new();
+    let i: i64 = 0;
+    while i < len(host.listening) {
+        if host.listening[i].port != port {
+            out.push(host.listening[i]);
+        };
+        i = i + 1;
+    }
+    host.listening = out;
+}
+
+fn h_set_start(host: &PxfHost, kind: i64, message: string) {
+    let script: Vec<PxfStartRes> = Vec::new();
+    script.push(PxfStartRes { kind: kind, message: hs(message) });
+    host.start_script = script;
+    host.start_cursor = 0;
+}
+
+fn h_set_free_ports(host: &PxfHost, ports: Vec<i64>) {
+    host.free_ports = ports;
+    host.free_cursor = 0;
+}
+
+fn h_bytes(xs: Vec<i64>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < len(xs) {
+        out.push(xs[i] as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_host_new(cfg: &HCfg) -> PxfHost {
+    let host: PxfHost = pxf_host_new();
+    host.cwd = cfg.fix;
+    host.passwd_home = cfg.passwd_home;
+    host.dns.push(EnvPair {
+        key: hs("localhost"), value: hs("127.0.0.1"),
+    });
+    host.dirs.push(cfg.fix);
+    host.dirs.push(h_at(cfg, "bin"));
+    host.dirs.push(h_at(cfg, "altbin"));
+    pxf_put_file(&host, h_at(cfg, "bin/sing-box"),
+        hs("fake"), 493, false, true);
+    pxf_put_file(&host, h_at(cfg, "bin/sing-box-exit"),
+        hs("fake"), 493, false, true);
+    pxf_put_file(&host, h_at(cfg, "bin/sing-box-sleep"),
+        hs("fake"), 493, false, true);
+    pxf_put_file(&host, h_at(cfg, "bin/sing-box-noexec"),
+        hs("fake"), 420, false, false);
+    if pxf_eq(h_env_var("PXF_USR_LOCAL_SINGBOX"), "1") {
+        pxf_put_file(&host, hs("/usr/local/bin/sing-box"),
+            hs("fake"), 493, false, true);
+    };
+    if pxf_eq(h_env_var("PXF_USR_SINGBOX"), "1") {
+        pxf_put_file(&host, hs("/usr/bin/sing-box"),
+            hs("fake"), 493, false, true);
+    };
+    if pxf_eq(h_env_var("PXF_ETC_SINGBOX"), "1") {
+        pxf_put_file(&host, hs("/etc/sing-box/config.json"),
+            hs("{}"), 420, false, false);
+    };
+    let stdin: Vec<Str> = Vec::new();
+    stdin.push(hs("2"));
+    stdin.push(hs(""));
+    stdin.push(hs("9"));
+    stdin.push(hs(" 1 "));
+    stdin.push(hs("  vless://fake  "));
+    stdin.push(hs(""));
+    stdin.push(hs("vless://11111111-2222-3333-4444-555555555555@node.example.com:443?security=tls&sni=sni.example.com#fake"));
+    stdin.push(hs("hello"));
+    stdin.push(hs(""));
+    stdin.push(hs(""));
+    stdin.push(hs(""));
+    stdin.push(hs("trojan://fake-trojan-pass@tr.example.com:443?sni=tr.example.com"));
+    stdin.push(hs("1"));
+    stdin.push(hs("2"));
+    stdin.push(hs("trojan://fake-trojan-pass@tr.example.com:443?sni=tr.example.com"));
+    stdin.push(hs(""));
+    stdin.push(hs("2"));
+    stdin.push(hs(""));
+    stdin.push(hs(""));
+    host.stdin = stdin;
+    h_reset_env(cfg, &host);
+    return host;
+}
+
+fn h_str_list(items: Vec<Str>) -> Vec<Str> {
+    return items;
+}
+
+fn h_push_str(items: &Vec<Str>, s: string) {
+    items.push(hs(s));
+}
+
+fn h_pure_rows(cfg: &HCfg, host: &PxfHost) {
+    let inputs: Vec<Str> = Vec::new();
+    h_push_str(&inputs, "");
+    h_push_str(&inputs, "http://127.0.0.1:8080");
+    h_push_str(&inputs, "https://proxy.example.com");
+    h_push_str(&inputs, "socks5://127.0.0.1:1080");
+    h_push_str(&inputs, "socks5h://127.0.0.1:1080");
+    h_push_str(&inputs, "HTTP://127.0.0.1:8080");
+    h_push_str(&inputs, "127.0.0.1:8080");
+    h_push_str(&inputs, "proxy.example.com:3128");
+    h_push_str(&inputs, "user@proxy.example.com:8080");
+    h_push_str(&inputs, "proxy.example.com:0");
+    h_push_str(&inputs, "proxy.example.com:99999");
+    h_push_str(&inputs, "ftp://proxy.example.com:21");
+    h_push_str(&inputs, "http:foo");
+    h_push_str(&inputs, "http:///path");
+    h_push_str(&inputs, "proxy.example.com:abc");
+    h_push_str(&inputs, "proxy.example.com");
+    h_push_str(&inputs, "http://a b:8080");
+    h_push_str(&inputs, "http://a\tb:8080");
+    h_push_str(&inputs, " :8080");
+    h_push_str(&inputs, "[::1]:8080");
+    let outs: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(inputs) {
+        outs.push(h_str_result_s(pxf_validate_explicit(inputs[i])));
+        i = i + 1;
+    }
+    h_line(cfg, "validate", h_join(outs, "|"));
+    h_extract_rows(cfg);
+    let scheme_inputs: Vec<Str> = Vec::new();
+    h_push_str(&scheme_inputs, "http://a");
+    h_push_str(&scheme_inputs, "HTTP://a");
+    h_push_str(&scheme_inputs, "a:b");
+    h_push_str(&scheme_inputs, "a://b");
+    h_push_str(&scheme_inputs, "://b");
+    h_push_str(&scheme_inputs, "host:8080");
+    h_push_str(&scheme_inputs, "host:abc");
+    h_push_str(&scheme_inputs, "host:");
+    h_push_str(&scheme_inputs, ":8080");
+    h_push_str(&scheme_inputs, "a/b:8080");
+    h_push_str(&scheme_inputs, "a b:8080");
+    h_push_str(&scheme_inputs, "socks5h://a");
+    h_push_str(&scheme_inputs, "ftp://a");
+    let scheme_outs: Vec<Str> = Vec::new();
+    i = 0;
+    while i < len(scheme_inputs) {
+        let v: Str = scheme_inputs[i];
+        scheme_outs.push(str_cat(str_cat(str_cat(str_cat(
+            h_opt(pxf_scheme_of(v)), hs("/")),
+            h_b(pxf_bare_host_port(v))), hs("/")),
+            h_b(pxf_looks_like_proxy_url(v))));
+        i = i + 1;
+    }
+    h_line(cfg, "scheme_bare_looks", h_join(scheme_outs, "|"));
+    let pct: Vec<Str> = Vec::new();
+    h_push_str(&pct, "a%20b%zz%2F");
+    h_push_str(&pct, "%41%42");
+    h_push_str(&pct, "%2");
+    h_push_str(&pct, "%");
+    h_push_str(&pct, "a+b");
+    h_push_str(&pct, "%c3%a9");
+    h_push_str(&pct, "%FF%00x");
+    let pct_outs: Vec<Str> = Vec::new();
+    i = 0;
+    while i < len(pct) {
+        pct_outs.push(pxf_percent_decode(pct[i]));
+        i = i + 1;
+    }
+    h_line(cfg, "percent_decode", h_join(pct_outs, "|"));
+    let b64: Vec<Str> = Vec::new();
+    h_push_str(&b64, "aGVsbG8gd29ybGQ=");
+    h_push_str(&b64, "aGVsbG8gd29ybGQ");
+    h_push_str(&b64, "ZmFrZTpwYXNz");
+    h_push_str(&b64, "Zm9v");
+    h_push_str(&b64, "Zm8=");
+    h_push_str(&b64, "Zg==");
+    h_push_str(&b64, "Zg");
+    h_push_str(&b64, "Z");
+    h_push_str(&b64, "");
+    h_push_str(&b64, "  Zm9v\nYmFy  ");
+    h_push_str(&b64, "Zm9v!");
+    h_push_str(&b64, "-_8=");
+    h_push_str(&b64, "+/8=");
+    h_push_str(&b64, "Zm9v====");
+    let b64_outs: Vec<Str> = Vec::new();
+    i = 0;
+    while i < len(b64) {
+        b64_outs.push(h_opt(pxf_base64_decode(b64[i])));
+        i = i + 1;
+    }
+    h_line(cfg, "base64_decode", h_join(b64_outs, "|"));
+    h_node_rows(cfg);
+    h_int_rows(cfg);
+}
+
+fn h_extract_s(args: Vec<Str>) -> Str {
+    let result: PxfExtract = pxf_extract(args);
+    if !result.ok {
+        return str_cat(hs("error:"), result.error);
+    };
+    let mode_s: Str = hs("-");
+    if result.has_mode {
+        if result.mode.kind == 1 {
+            mode_s = hs("auto");
+        } else {
+            mode_s = str_cat(hs("explicit:"), result.mode.value);
+        };
+    };
+    return str_cat(str_cat(h_join(result.args, ","), hs("#")),
+        mode_s);
+}
+
+fn h_args(items: Vec<Str>) -> Vec<Str> {
+    return items;
+}
+
+fn h_extract_row(cfg: &HCfg, label: string, args: Vec<Str>) {
+    h_line(cfg, format("{}", label), h_extract_s(args));
+}
+
+fn h_extract_rows(cfg: &HCfg) {
+    let a: Vec<Str> = Vec::new();
+    h_push_str(&a, "run");
+    h_push_str(&a, "hi");
+    h_extract_row(cfg, "extract_none", a);
+    let b: Vec<Str> = Vec::new();
+    h_push_str(&b, "--proxy");
+    h_push_str(&b, "http://127.0.0.1:8080");
+    h_push_str(&b, "run");
+    h_extract_row(cfg, "extract_url", b);
+    let c: Vec<Str> = Vec::new();
+    h_push_str(&c, "--proxy");
+    h_push_str(&c, "run");
+    h_push_str(&c, "hi");
+    h_extract_row(cfg, "extract_bare", c);
+    let d: Vec<Str> = Vec::new();
+    h_push_str(&d, "run");
+    h_push_str(&d, "--proxy=socks5://127.0.0.1:1080");
+    h_push_str(&d, "hi");
+    h_extract_row(cfg, "extract_eq", d);
+    let e: Vec<Str> = Vec::new();
+    h_push_str(&e, "--proxy=");
+    h_extract_row(cfg, "extract_eq_empty", e);
+    let f: Vec<Str> = Vec::new();
+    h_push_str(&f, "--proxy");
+    h_push_str(&f, "http://a.example.com:1");
+    h_push_str(&f, "--proxy");
+    h_push_str(&f, "http://b.example.com:2");
+    h_extract_row(cfg, "extract_last_wins", f);
+    let g: Vec<Str> = Vec::new();
+    h_push_str(&g, "--proxy");
+    h_push_str(&g, "--proxy");
+    h_push_str(&g, "http://a.example.com:1");
+    h_extract_row(cfg, "extract_bare_then_url", g);
+    let h: Vec<Str> = Vec::new();
+    h_push_str(&h, "run");
+    h_push_str(&h, "--");
+    h_push_str(&h, "--proxy");
+    h_push_str(&h, "http://a.example.com:1");
+    h_extract_row(cfg, "extract_separator", h);
+    let i2: Vec<Str> = Vec::new();
+    h_push_str(&i2, "run");
+    h_push_str(&i2, "--proxy");
+    h_extract_row(cfg, "extract_at_end", i2);
+    let j: Vec<Str> = Vec::new();
+    h_push_str(&j, "--proxy");
+    h_push_str(&j, "127.0.0.1:8080");
+    h_push_str(&j, "run");
+    h_extract_row(cfg, "extract_bare_hostport", j);
+}
+
+fn h_node_s(raw: Str) -> Str {
+    match pxf_parse_node_url(raw) {
+        Some(node) => {
+            let n: PxfNode = node;
+            let query_parts: Vec<Str> = Vec::new();
+            let i: i64 = 0;
+            while i < len(n.query) {
+                query_parts.push(str_cat(str_cat(
+                    n.query[i].key, hs("=")), n.query[i].value));
+                i = i + 1;
+            }
+            let parts: Vec<Str> = Vec::new();
+            parts.push(n.userinfo);
+            parts.push(n.host);
+            parts.push(pxf_i64_str(n.port));
+            parts.push(h_join(query_parts, "&"));
+            return h_join(parts, "|");
+        },
+        None => { return hs("-"); }
+    }
+    return hs("-");
+}
+
+fn h_node_rows(cfg: &HCfg) {
+    let inputs: Vec<Str> = Vec::new();
+    h_push_str(&inputs,
+        "user:fake@host.example.com:443?security=tls&sni=a%20b#frag");
+    h_push_str(&inputs, "user@host.example.com:443/path?x=1");
+    h_push_str(&inputs, "user@[2001:db8::1]:8443");
+    h_push_str(&inputs, "user@[2001:db8::1]");
+    h_push_str(&inputs, "user@[2001:db8::1]:abc");
+    h_push_str(&inputs, "host.example.com:443");
+    h_push_str(&inputs, "user@:443");
+    h_push_str(&inputs, "user@host:0");
+    h_push_str(&inputs, "user@host:65536");
+    h_push_str(&inputs, "user@host:0x1F90");
+    h_push_str(&inputs, "user@host:+8080");
+    h_push_str(&inputs, "user@host:8_080");
+    h_push_str(&inputs,
+        "us%40er%3Afake@ho%73t:443?a&b=&c=d%3De");
+    h_push_str(&inputs, "user@host:443?");
+    h_push_str(&inputs, "user@host:443?&&");
+    h_push_str(&inputs, "@host:443");
+    let outs: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(inputs) {
+        outs.push(h_node_s(inputs[i]));
+        i = i + 1;
+    }
+    h_line(cfg, "parse_node_url", h_join(outs, ";"));
+}
+
+fn h_int_rows(cfg: &HCfg) {
+    let inputs: Vec<Str> = Vec::new();
+    h_push_str(&inputs, "0");
+    h_push_str(&inputs, "+5");
+    h_push_str(&inputs, "-5");
+    h_push_str(&inputs, " 5");
+    h_push_str(&inputs, "1_000");
+    h_push_str(&inputs, "0x10");
+    h_push_str(&inputs, "0x_1");
+    h_push_str(&inputs, "-0x10");
+    h_push_str(&inputs, "4611686018427387903");
+    h_push_str(&inputs, "4611686018427387904");
+    h_push_str(&inputs, "-4611686018427387904");
+    h_push_str(&inputs, "-4611686018427387905");
+    h_push_str(&inputs, "0x7fffffffffffffff");
+    h_push_str(&inputs, "0x4000000000000000");
+    h_push_str(&inputs, "");
+    h_push_str(&inputs, "0b101");
+    let outs: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(inputs) {
+        match pxf_int_of_string_opt(inputs[i]) {
+            Some(v) => { outs.push(pxf_i64_str(v)); },
+            None => { outs.push(hs("-")); }
+        }
+        i = i + 1;
+    }
+    h_line(cfg, "int_of_string", h_join(outs, ","));
+}
+
+fn h_outbound_row(cfg: &HCfg, label: string, node: string) {
+    h_line(cfg, format("{}", label),
+        h_json_result_s(pxf_outbound_of_node(hs(node))));
+}
+
+fn h_outbound_rows_a(cfg: &HCfg, host: &PxfHost) {
+    h_outbound_row(cfg, "outbound_empty", "");
+    h_outbound_row(cfg, "outbound_spaces", "   ");
+    h_outbound_row(cfg, "outbound_hello", "hello");
+    h_outbound_row(cfg, "outbound_ftp", "ftp://host.example.com:21");
+    h_outbound_row(cfg, "outbound_json_invalid", "{invalid");
+    h_outbound_row(cfg, "outbound_json_no_type",
+        "{\"server\":\"127.0.0.1\"}");
+    h_outbound_row(cfg, "outbound_json_type_number",
+        "{\"type\":123}");
+    h_outbound_row(cfg, "outbound_json_tag_forced",
+        "{\"tag\":\"old\",\"type\":\"direct\",\"x\":1}");
+    h_outbound_row(cfg, "outbound_json_socks",
+        "{\"type\":\"socks\",\"server\":\"127.0.0.1\",\"server_port\":1080}");
+    h_outbound_row(cfg, "outbound_vless_basic",
+        "vless://11111111-2222-3333-4444-555555555555@vl.example.com:443#fake");
+}
+
+fn h_outbound_rows_b(cfg: &HCfg, host: &PxfHost) {
+    h_outbound_row(cfg, "outbound_vless_reality_ws",
+        "vless://11111111-2222-3333-4444-555555555555@vl.example.com:443?security=reality&sni=s.example.com&pbk=fake-pbk&sid=abcd&fp=chrome&alpn=h2,http/1.1&type=ws&path=%2Fws&host=cdn.example.com&flow=xtls-rprx-vision&insecure=1");
+    h_outbound_row(cfg, "outbound_vless_none_grpc",
+        "vless://uuid-fake@vl.example.com:443?security=none&type=grpc&serviceName=fake-svc");
+    h_outbound_row(cfg, "outbound_vless_httpupgrade",
+        "vless://uuid-fake@vl.example.com:443?type=httpupgrade&host=h.example.com&path=/up");
+    h_outbound_row(cfg, "outbound_vless_http",
+        "vless://uuid-fake@vl.example.com:443?security=tls&type=http&host=a.example.com,b.example.com&path=/h");
+    h_outbound_row(cfg, "outbound_vless_h2",
+        "vless://uuid-fake@vl.example.com:443?type=h2");
+    h_outbound_row(cfg, "outbound_vless_unknown_transport",
+        "vless://uuid-fake@vl.example.com:443?type=kcp");
+    h_outbound_row(cfg, "outbound_vless_raw_tls",
+        "vless://uuid-fake@vl.example.com:443?type=raw&security=tls&insecure=true");
+    h_outbound_row(cfg, "outbound_vless_ipv6",
+        "vless://uuid-fake@[2001:db8::1]:8443?security=tls");
+    h_outbound_row(cfg, "outbound_vless_userinfo_percent",
+        "vless://user%40fake%3Apass@vl.example.com:443");
+    h_outbound_row(cfg, "outbound_vless_upper_scheme",
+        "VLESS://uuid-fake@vl.example.com:443");
+}
+
+fn h_outbound_rows_c(cfg: &HCfg, host: &PxfHost) {
+    h_outbound_row(cfg, "outbound_vless_invalid",
+        "vless://vl.example.com:443");
+    h_outbound_row(cfg, "outbound_vless_bad_port",
+        "vless://uuid-fake@vl.example.com:0");
+    h_outbound_row(cfg, "outbound_trojan",
+        "trojan://fake-trojan-pass@tr.example.com:443?sni=tr.example.com");
+    h_outbound_row(cfg, "outbound_trojan_none",
+        "trojan://fake-trojan-pass@tr.example.com:443?security=none&type=ws&path=/t");
+    h_outbound_row(cfg, "outbound_trojan_invalid",
+        "trojan://tr.example.com:443");
+    h_outbound_row(cfg, "outbound_hysteria2",
+        "hysteria2://fake-hy-pass@hy.example.com:443?obfs=salamander&obfs-password=fake-obfs&sni=hy.example.com");
+    h_outbound_row(cfg, "outbound_hy2_none",
+        "hy2://fake-hy-pass@hy.example.com:443?security=none");
+    h_outbound_row(cfg, "outbound_hy2_obfs_no_password",
+        "hysteria2://fake-hy-pass@hy.example.com:443?obfs=salamander");
+    h_outbound_row(cfg, "outbound_hy2_invalid",
+        "hysteria2://hy.example.com:443");
+    h_outbound_row(cfg, "outbound_ss_plain",
+        "ss://aes-256-gcm:fake-ss-pass@ss.example.com:8388");
+}
+
+fn h_outbound_rows_d(cfg: &HCfg, host: &PxfHost) {
+    h_outbound_row(cfg, "outbound_ss_b64_userinfo",
+        "ss://YWVzLTI1Ni1nY206ZmFrZS1zcy1wYXNz@ss.example.com:8388");
+    h_outbound_row(cfg, "outbound_ss_legacy",
+        "ss://YWVzLTEyOC1nY206ZmFrZS1sZWdhY3ktcGFzc0Bzcy5leGFtcGxlLmNvbTo4Mzg4");
+    h_outbound_row(cfg, "outbound_ss_invalid",
+        "ss://onlymethod@ss.example.com:8388");
+    h_outbound_row(cfg, "outbound_vmess",
+        "vmess://eyJ2IjoiMiIsInBzIjoiZmFrZSIsImFkZCI6InZtZXNzLmV4YW1wbGUuY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1IiwiYWlkIjoiMCIsInNjeSI6ImF1dG8iLCJuZXQiOiJ3cyIsInR5cGUiOiJub25lIiwiaG9zdCI6ImNkbi5leGFtcGxlLmNvbSIsInBhdGgiOiIvd3MtcGF0aCIsInRscyI6InRscyIsInNuaSI6InNuaS5leGFtcGxlLmNvbSJ9");
+    h_outbound_row(cfg, "outbound_vmess_numeric",
+        "vmess://eyJhZGQiOiJ2bTIuZXhhbXBsZS5jb20iLCJwb3J0Ijo4NDQzLCJpZCI6ImFhYWFhYWFhLWJiYmItY2NjYy1kZGRkLWVlZWVlZWVlZWVlZSIsImFpZCI6MiwibmV0IjoidGNwIn0=");
+    h_outbound_row(cfg, "outbound_vmess_invalid_b64", "vmess://!!!");
+    h_outbound_row(cfg, "outbound_vmess_not_json",
+        "vmess://aGVsbG8=");
+    h_outbound_row(cfg, "outbound_vmess_missing_id",
+        "vmess://eyJhZGQiOiJ4LmV4YW1wbGUuY29tIiwicG9ydCI6IjQ0MyJ9");
+}
+
+fn h_config_pretty_row(cfg: &HCfg, host: &PxfHost) {
+    let outbound: PxfJsonResult = pxf_outbound_of_node(hs(
+        "vless://11111111-2222-3333-4444-555555555555@vl.example.com:443"));
+    if outbound.ok {
+        let config: JsonT = pxf_config_of_outbound(
+            18080, outbound.value);
+        h_line(cfg, "config_pretty",
+            pxf_json_to_string_pretty(&config));
+    } else {
+        h_line(cfg, "config_pretty",
+            str_cat(hs("error:"), outbound.error));
+    };
+}
+
+fn h_weird_str() -> Str {
+    let weird_bytes: Vec<i64> = Vec::new();
+    weird_bytes.push(255);
+    weird_bytes.push(237);
+    weird_bytes.push(160);
+    weird_bytes.push(128);
+    weird_bytes.push(1);
+    return str_cat(str_cat(
+        hs("q\"bs\\nl\n"), h_bytes(weird_bytes)), hs("é"));
+}
+
+fn h_weird_fields_a(fields: Vec<JsonTField>)
+        -> Vec<JsonTField> {
+    fields.push(pxf_field(
+        "k\"ey", JsonT::JString(h_weird_str())));
+    fields.push(pxf_field(
+        "empty_arr", JsonT::JArray(Vec::new())));
+    return fields;
+}
+
+fn h_weird_nested() -> JsonT {
+    let nested: Vec<JsonT> = Vec::new();
+    nested.push(JsonT::JNumber(hs("1.50")));
+    nested.push(JsonT::JBool(true));
+    nested.push(JsonT::JNull);
+    return JsonT::JArray(nested);
+}
+
+fn h_weird_fields_b(fields: Vec<JsonTField>)
+        -> Vec<JsonTField> {
+    fields.push(pxf_field(
+        "empty_obj", JsonT::JObject(Vec::new())));
+    fields.push(pxf_field("nested", h_weird_nested()));
+    return fields;
+}
+
+fn h_outbound_rows_e(cfg: &HCfg, host: &PxfHost) {
+    h_config_pretty_row(cfg, host);
+    let fields: Vec<JsonTField> = Vec::new();
+    let out: Vec<JsonTField> = h_weird_fields_a(fields);
+    let obj: JsonT = JsonT::JObject(h_weird_fields_b(out));
+    h_line(cfg, "pretty_weird", pxf_json_to_string_pretty(&obj));
+}
+
+fn h_outbound_rows(cfg: &HCfg, host: &PxfHost) {
+    h_outbound_rows_a(cfg, host);
+    h_outbound_rows_b(cfg, host);
+    h_outbound_rows_c(cfg, host);
+    h_outbound_rows_d(cfg, host);
+    h_outbound_rows_e(cfg, host);
+}
+
+fn h_set_all_proxy_old(host: &PxfHost) {
+    let names: Vec<Str> = pxf_proxy_env_names();
+    let i: i64 = 0;
+    while i < len(names) {
+        pxf_env_set(host, names[i], hs("old-value"));
+        i = i + 1;
+    }
+}
+
+fn h_env_rows(cfg: &HCfg, host: &PxfHost) {
+    h_reset_env(cfg, host);
+    h_set_all_proxy_old(host);
+    pxf_set_proxy_env(host, hs("http://127.0.0.1:8080"));
+    h_line(cfg, "env_set_http", h_env_s(host));
+    h_set_all_proxy_old(host);
+    pxf_set_proxy_env(host, hs("socks5h://127.0.0.1:1080"));
+    h_line(cfg, "env_set_socks", h_env_s(host));
+    pxf_set_proxy_env(host, hs("ftp://127.0.0.1:21"));
+    h_line(cfg, "env_set_unknown_scheme", h_env_s(host));
+    h_reset_env(cfg, host);
+    h_line(cfg, "apply_explicit_bare", str_cat(str_cat(
+        h_result_s(pxf_apply_explicit(host, hs("127.0.0.1:8080"))),
+        hs("|")), h_env_s(host)));
+    h_line(cfg, "apply_explicit_invalid", str_cat(str_cat(
+        h_result_s(pxf_apply_explicit(
+            host, hs("ftp://127.0.0.1:21"))),
+        hs("|")), h_env_s(host)));
+    h_line(cfg, "apply_explicit_socks", str_cat(str_cat(
+        h_result_s(pxf_apply_explicit(
+            host, hs("socks5://127.0.0.1:1080"))),
+        hs("|")), h_env_s(host)));
+    pxf_unset_all_proxy_env(host);
+    h_line(cfg, "env_unset_all", h_env_s(host));
+    h_reset_env(cfg, host);
+    pxf_env_set(host, hs("https_proxy"), hs("  "));
+    pxf_env_set(host, hs("http_proxy"),
+        hs(" http://a.example.com:1 "));
+    pxf_env_set(host, hs("all_proxy"),
+        hs("socks5://b.example.com:2"));
+    h_line(cfg, "system_value_http", str_cat(str_cat(
+        h_opt(pxf_system_proxy_value(host)), hs("|")),
+        h_b(pxf_system_proxy_present(host))));
+    pxf_env_set(host, hs("HTTPS_PROXY"),
+        hs("https://c.example.com:3"));
+    h_line(cfg, "system_value_https_upper",
+        h_opt(pxf_system_proxy_value(host)));
+    pxf_env_set(host, hs("https_proxy"),
+        hs("https://d.example.com:4"));
+    h_line(cfg, "system_value_https_lower",
+        h_opt(pxf_system_proxy_value(host)));
+    h_reset_env(cfg, host);
+    pxf_env_set(host, hs("ALL_PROXY"),
+        hs("socks5://b.example.com:2"));
+    h_line(cfg, "system_value_all",
+        h_opt(pxf_system_proxy_value(host)));
+    h_reset_env(cfg, host);
+    h_line(cfg, "system_value_none", str_cat(str_cat(
+        h_opt(pxf_system_proxy_value(host)), hs("|")),
+        h_b(pxf_system_proxy_present(host))));
+    h_host_port_rows(cfg);
+    h_add_listening(host, cfg.port);
+    h_line(cfg, "port_listening", str_cat(str_cat(
+        h_b(pxf_port_listening(host, cfg.port)), hs("|")),
+        h_b(pxf_port_listening(host, cfg.port2))));
+    let tcp_parts: Vec<Str> = Vec::new();
+    tcp_parts.push(h_b(pxf_tcp_connectable(
+        host, hs("127.0.0.1"), cfg.port)));
+    tcp_parts.push(h_b(pxf_tcp_connectable(
+        host, hs("127.0.0.1"), cfg.port2)));
+    tcp_parts.push(h_b(pxf_tcp_connectable(
+        host, hs("localhost"), cfg.port)));
+    tcp_parts.push(h_b(pxf_tcp_connectable(
+        host, hs("256.256.256.256"), cfg.port)));
+    h_line(cfg, "tcp_connectable", h_join(tcp_parts, "|"));
+    pxf_env_set(host, hs("https_proxy"), str_cat(
+        hs("http://127.0.0.1:"), pxf_i64_str(cfg.port)));
+    h_line(cfg, "system_connectable_yes",
+        h_b(pxf_system_proxy_connectable(host)));
+    pxf_env_set(host, hs("https_proxy"), str_cat(
+        hs("http://127.0.0.1:"), pxf_i64_str(cfg.port2)));
+    h_line(cfg, "system_connectable_no",
+        h_b(pxf_system_proxy_connectable(host)));
+    h_remove_listening(host, cfg.port);
+    h_reset_env(cfg, host);
+    h_line(cfg, "system_connectable_none",
+        h_b(pxf_system_proxy_connectable(host)));
+    let free_queue: Vec<i64> = Vec::new();
+    free_queue.push(1080);
+    free_queue.push(3128);
+    free_queue.push(7890);
+    free_queue.push(8080);
+    free_queue.push(10808);
+    free_queue.push(1024);
+    free_queue.push(cfg.port2);
+    h_set_free_ports(host, free_queue);
+    let free: i64 = pxf_free_port(host);
+    let banned: bool = free == 1080 || free == 3128
+        || free == 7890 || free == 8080 || free == 10808;
+    h_line(cfg, "free_port_props", str_cat(str_cat(
+        h_b(free > 1024 && !banned), hs("|")),
+        h_b(pxf_port_listening(host, free))));
+}
+
+fn h_hp(value: string) -> Str {
+    let hp: PxfHostPortOpt = pxf_proxy_host_port(hs(value));
+    if hp.ok {
+        return str_cat(str_cat(hp.host, hs(":")),
+            pxf_i64_str(hp.port));
+    };
+    return hs("-");
+}
+
+fn h_host_port_rows(cfg: &HCfg) {
+    let outs: Vec<Str> = Vec::new();
+    outs.push(h_hp("http://user:fake@host.example.com:8080/path"));
+    outs.push(h_hp("https://host.example.com"));
+    outs.push(h_hp("socks5://host.example.com"));
+    outs.push(h_hp("socks5h://host.example.com:9999"));
+    outs.push(h_hp("host.example.com:1234"));
+    outs.push(h_hp("host.example.com"));
+    outs.push(h_hp("http://[::1]:8080"));
+    outs.push(h_hp("http://[::1]"));
+    outs.push(h_hp("http://[::1]:abc"));
+    outs.push(h_hp("http://:8080"));
+    outs.push(h_hp(""));
+    outs.push(h_hp("http://host.example.com:0x1F90"));
+    outs.push(h_hp("http://host.example.com:+8080"));
+    outs.push(h_hp("http://host.example.com:8_080"));
+    outs.push(h_hp("https://user@host.example.com"));
+    h_line(cfg, "proxy_host_port", h_join(outs, "|"));
+}
+
+fn h_discovery_rows(cfg: &HCfg, host: &PxfHost) {
+    h_reset_env(cfg, host);
+    pxf_env_set(host, hs("SINGBOX_BIN"), h_at(cfg, "bin/sing-box"));
+    h_line(cfg, "find_singbox_env",
+        h_opt(pxf_find_sing_box(host)));
+    pxf_env_set(host, hs("SINGBOX_BIN"), h_at(cfg, "bin/nope"));
+    h_line(cfg, "find_singbox_path",
+        h_opt(pxf_find_sing_box(host)));
+    pxf_env_set(host, hs("SINGBOX_BIN"), hs(""));
+    pxf_env_set(host, hs("PATH"), str_cat(str_cat(
+        h_at(cfg, "altbin"), hs(":")), h_at(cfg, "bin")));
+    h_line(cfg, "find_singbox_path_second",
+        h_opt(pxf_find_sing_box(host)));
+    pxf_env_set(host, hs("PATH"), str_cat(
+        hs(":"), h_at(cfg, "altbin")));
+    h_line(cfg, "find_singbox_fallback",
+        h_opt(pxf_find_sing_box(host)));
+    pxf_env_unset(host, hs("PATH"));
+    h_line(cfg, "find_singbox_no_path",
+        h_opt(pxf_find_sing_box(host)));
+    pxf_env_set(host, hs("SINGBOX_BIN"),
+        h_at(cfg, "bin/sing-box-noexec"));
+    pxf_env_set(host, hs("PATH"), h_at(cfg, "altbin"));
+    h_line(cfg, "find_singbox_noexec",
+        h_opt(pxf_find_sing_box(host)));
+    h_reset_env(cfg, host);
+    h_line(cfg, "config_target_default", pxf_config_target(host));
+    h_line(cfg, "existing_default_absent",
+        h_opt(pxf_existing_config(host)));
+    h_write_file(host, pxf_config_target(host), hs("{}"));
+    h_line(cfg, "existing_default_present",
+        h_opt(pxf_existing_config(host)));
+    pxf_remove_file(host, pxf_config_target(host));
+    pxf_env_set(host, hs("SINGBOX_CONFIG"),
+        h_at(cfg, "custom/my.json"));
+    h_line(cfg, "config_target_env", pxf_config_target(host));
+    h_line(cfg, "existing_env_absent",
+        h_opt(pxf_existing_config(host)));
+    h_write_file(host, h_at(cfg, "custom/my.json"), hs("{}"));
+    h_line(cfg, "existing_env_present",
+        h_opt(pxf_existing_config(host)));
+    pxf_env_set(host, hs("SINGBOX_CONFIG"), hs(""));
+    h_line(cfg, "config_target_env_empty",
+        pxf_config_target(host));
+    h_reset_env(cfg, host);
+    pxf_env_set(host, hs("OPENCODE_CONFIG_DIR"),
+        h_at(cfg, "occ-config"));
+    h_line(cfg, "config_target_occ_dir", pxf_config_target(host));
+    h_reset_env(cfg, host);
+    pxf_env_unset(host, hs("HOME"));
+    pxf_env_unset(host, hs("XDG_CONFIG_HOME"));
+    h_line(cfg, "config_target_passwd", pxf_config_target(host));
+    h_reset_env(cfg, host);
+    h_port_cfg_row(cfg, host, "valid", Some(hs(
+        "{\"inbounds\":[{\"type\":\"mixed\",\"listen_port\":18080}]}")));
+    h_port_cfg_row(cfg, host, "second", Some(hs(
+        "{\"inbounds\":[{\"type\":\"mixed\"},{\"listen_port\":18081}]}")));
+    h_port_cfg_row(cfg, host, "float", Some(hs(
+        "{\"inbounds\":[{\"listen_port\":18080.0}]}")));
+    h_port_cfg_row(cfg, host, "string", Some(hs(
+        "{\"inbounds\":[{\"listen_port\":\"18080\"}]}")));
+    h_port_cfg_row(cfg, host, "fraction", Some(hs(
+        "{\"inbounds\":[{\"listen_port\":18080.5}]}")));
+    h_port_cfg_row(cfg, host, "exp", Some(hs(
+        "{\"inbounds\":[{\"listen_port\":1e3}]}")));
+    h_port_cfg_row(cfg, host, "negative", Some(hs(
+        "{\"inbounds\":[{\"listen_port\":-5}]}")));
+    h_port_cfg_row(cfg, host, "huge", Some(hs(
+        "{\"inbounds\":[{\"listen_port\":1e20}]}")));
+    h_port_cfg_row(cfg, host, "inbounds_object",
+        Some(hs("{\"inbounds\":{}}")));
+    h_port_cfg_row(cfg, host, "invalid", Some(hs("{nope")));
+    h_port_cfg_row(cfg, host, "missing", None);
+    pxf_mkdir_p(host, h_at(cfg, "portcfg/dir.json"));
+    h_line(cfg, "port_of_config_directory",
+        h_port_opt_s(pxf_port_of_config(
+            host, h_at(cfg, "portcfg/dir.json"))));
+}
+
+fn h_port_opt_s(v: Option<i64>) -> Str {
+    return match v {
+        Some(p) => { pxf_i64_str(p) },
+        None => { hs("-") }
+    };
+}
+
+fn h_port_cfg_row(cfg: &HCfg, host: &PxfHost, label: string,
+        content: Option<Str>) {
+    let path: Str = str_cat(str_cat(
+        h_at(cfg, "portcfg/"), hs(format("{}", label))),
+        hs(".json"));
+    match content {
+        Some(text) => { h_write_file(host, path, text); },
+        None => {}
+    };
+    h_line_s(cfg, str_cat(hs("port_of_config_"),
+        hs(format("{}", label))),
+        h_port_opt_s(pxf_port_of_config(host, path)));
+}
+
+fn h_write_config_rows(cfg: &HCfg, host: &PxfHost) {
+    h_reset_env(cfg, host);
+    let outbound: PxfJsonResult = pxf_outbound_of_node(hs(
+        "vless://11111111-2222-3333-4444-555555555555@vl.example.com:443"));
+    let config: JsonT = pxf_config_of_outbound(
+        18081, outbound.value);
+    let path: Str = h_at(cfg, "wc/a/b/sing-box.json");
+    h_line(cfg, "write_config_nested",
+        h_result_s(pxf_write_config(host, path, &config)));
+    h_line(cfg, "write_config_content", h_read_opt(host, path));
+    h_line(cfg, "write_config_mode", h_mode_s(host, path));
+    let index: i64 = pxf_file_index(host, path);
+    host.files[index].mode = 420;
+    h_write_file(host, path, hs("old"));
+    h_line(cfg, "write_config_overwrite",
+        h_result_s(pxf_write_config(host, path, &config)));
+    h_line(cfg, "write_config_overwrite_mode",
+        h_mode_s(host, path));
+    h_write_file(host, h_at(cfg, "wc-file"), hs("x"));
+    h_line(cfg, "write_config_parent_file",
+        h_result_s(pxf_write_config(
+            host, h_at(cfg, "wc-file/sing-box.json"), &config)));
+    pxf_mkdir_p(host, h_at(cfg, "wc-dir"));
+    h_line(cfg, "write_config_is_dir",
+        h_result_s(pxf_write_config(
+            host, h_at(cfg, "wc-dir"), &config)));
+}
+
+fn h_start_rows(cfg: &HCfg, host: &PxfHost) {
+    h_reset_env(cfg, host);
+    let log_path: Str = h_at(cfg, "xdg-state/opencode/sing-box.log");
+    pxf_remove_file(host, log_path);
+    h_add_listening(host, cfg.port);
+    h_line(cfg, "start_already_listening", str_cat(str_cat(
+        h_result_s(pxf_start_sing_box(
+            host, h_at(cfg, "bin/nope"), h_at(cfg, "nope.json"),
+            cfg.port)),
+        hs("|")), h_env_s(host)));
+    h_line(cfg, "start_already_listening_argv",
+        h_spawn_log_s(host));
+    h_line(cfg, "start_already_listening_log",
+        h_b(pxf_exists(host, log_path)));
+    h_remove_listening(host, cfg.port);
+    h_reset_env(cfg, host);
+    let config1: Str = h_at(cfg, "start1.json");
+    h_write_file(host, config1, str_cat(str_cat(
+        hs("{\"inbounds\":[{\"listen_port\":"),
+        pxf_i64_str(cfg.port)), hs("}]}")));
+    h_set_start(host, 0, "");
+    h_line(cfg, "start_spawn_listen", str_cat(str_cat(
+        h_result_s(pxf_start_sing_box(
+            host, h_at(cfg, "bin/sing-box"), config1, cfg.port)),
+        hs("|")), h_env_s(host)));
+    h_line(cfg, "start_spawn_listen_argv", h_spawn_log_s(host));
+    h_line(cfg, "start_spawn_listen_log", str_cat(str_cat(
+        str_cat(h_b(pxf_exists(host, log_path)), hs("|")),
+        str_cat(h_mode_s(host, log_path), hs("|"))),
+        h_read_opt(host, log_path)));
+    h_remove_listening(host, cfg.port);
+    h_reset_env(cfg, host);
+    let config2: Str = h_at(cfg, "start2.json");
+    h_write_file(host, config2, hs("{}"));
+    h_set_start(host, 1, "");
+    h_line(cfg, "start_spawn_exit", str_cat(str_cat(
+        h_result_s(pxf_start_sing_box(
+            host, h_at(cfg, "bin/sing-box-exit"), config2,
+            cfg.port2)),
+        hs("|")), h_env_s(host)));
+    h_line(cfg, "start_spawn_exit_argv", h_spawn_log_s(host));
+    h_reset_env(cfg, host);
+    let config3: Str = h_at(cfg, "start3.json");
+    h_write_file(host, config3, hs("{}"));
+    h_set_start(host, 2, "");
+    h_line(cfg, "start_spawn_timeout", str_cat(str_cat(
+        h_result_s(pxf_start_sing_box(
+            host, h_at(cfg, "bin/sing-box-sleep"), config3,
+            cfg.port2)),
+        hs("|")), h_env_s(host)));
+    h_line(cfg, "start_spawn_timeout_argv", h_spawn_log_s(host));
+    h_reset_env(cfg, host);
+    let config4: Str = h_at(cfg, "start4.json");
+    h_write_file(host, config4, hs("{}"));
+    h_set_start(host, 3, "No such file or directory");
+    h_line(cfg, "start_spawn_missing", str_cat(str_cat(
+        h_result_s(pxf_start_sing_box(
+            host, h_at(cfg, "bin/nope"), config4, cfg.port2)),
+        hs("|")), h_env_s(host)));
+    h_line(cfg, "start_spawn_missing_argv", h_spawn_log_s(host));
+    h_reset_env(cfg, host);
+    h_write_file(host, h_at(cfg, "blocker"), hs("x"));
+    pxf_env_set(host, hs("XDG_STATE_HOME"), h_at(cfg, "blocker"));
+    h_set_start(host, 0, "");
+    h_line(cfg, "start_log_blocked",
+        h_result_s(pxf_start_sing_box(
+            host, h_at(cfg, "bin/sing-box"), config4, cfg.port2)));
+    h_reset_env(cfg, host);
+    pxf_print_install_guidance(host);
+    h_drain_stderr(cfg, host);
+    h_line(cfg, "guidance_done", hs("1"));
+}
+
+fn h_line_s(cfg: &HCfg, label: Str, value: Str) {
+    str_println(str_cat(str_cat(label, hs("=")),
+        h_esc(h_norm(cfg, value))));
+}
+
+fn h_prompt_rows(cfg: &HCfg, host: &PxfHost) {
+    h_reset_env(cfg, host);
+    h_choice_row(cfg, host, "prompt_choice_2");
+    h_choice_row(cfg, host, "prompt_choice_empty");
+    h_choice_row(cfg, host, "prompt_choice_invalid");
+    h_choice_row(cfg, host, "prompt_choice_trim");
+    h_node_prompt_row(cfg, host, "prompt_node_line");
+    h_node_prompt_row(cfg, host, "prompt_node_empty");
+}
+
+fn h_choice_options() -> Vec<EnvPair> {
+    let options: Vec<EnvPair> = Vec::new();
+    options.push(EnvPair {
+        key: hs("1"), value: hs("first"),
+    });
+    options.push(EnvPair {
+        key: hs("2"), value: hs("second"),
+    });
+    return options;
+}
+
+fn h_choice_row(cfg: &HCfg, host: &PxfHost, label: string) {
+    let value: Str = pxf_prompt_choice(
+        host, hs("1"), h_choice_options());
+    h_drain_stderr(cfg, host);
+    h_line(cfg, format("{}", label), value);
+}
+
+fn h_node_prompt_row(cfg: &HCfg, host: &PxfHost, label: string) {
+    let value: Option<Str> = pxf_prompt_node(host, hs("跳过"));
+    h_drain_stderr(cfg, host);
+    h_line(cfg, format("{}", label), h_opt(value));
+}
+
+fn h_flow_result(cfg: &HCfg, host: &PxfHost, label: string,
+        result: PxfResult) {
+    h_line(cfg, format("{}", label), str_cat(str_cat(
+        h_result_s(result), hs("|")), h_env_s(host)));
+}
+
+fn h_norm_port(s: Str, actual: i64) -> Str {
+    return h_replace_all(
+        h_replace_all(s,
+            str_cat(hs("127.0.0.1:"), pxf_i64_str(actual)),
+            hs("127.0.0.1:PORT")),
+        str_cat(hs("\"listen_port\": "), pxf_i64_str(actual)),
+        hs("\"listen_port\": PORT"));
+}
+
+fn h_custom_rows(cfg: &HCfg, host: &PxfHost) {
+    h_reset_env(cfg, host);
+    pxf_env_set(host, hs("SINGBOX_CONFIG"),
+        h_at(cfg, "flow1/sing-box.json"));
+    pxf_env_set(host, hs("https_proxy"),
+        hs("http://old.example.com:1"));
+    let r1: PxfResult = pxf_custom_flow(
+        host, Some(h_at(cfg, "bin/sing-box")), None);
+    h_drain_stderr(cfg, host);
+    h_flow_result(cfg, host, "flow_custom_nontty", r1);
+    h_reset_env(cfg, host);
+    host.isatty = true;
+    pxf_env_set(host, hs("SINGBOX_CONFIG"),
+        h_at(cfg, "flow2/sing-box.json"));
+    let free2: Vec<i64> = Vec::new();
+    free2.push(1080);
+    free2.push(1024);
+    free2.push(cfg.port);
+    h_set_free_ports(host, free2);
+    h_set_start(host, 0, "");
+    let r2: PxfResult = pxf_custom_flow(
+        host, Some(h_at(cfg, "bin/sing-box")), None);
+    h_drain_stderr(cfg, host);
+    let config2: Str = h_at(cfg, "flow2/sing-box.json");
+    let actual2: i64 = 0;
+    match pxf_port_of_config(host, config2) {
+        Some(p) => { actual2 = p; },
+        None => {}
+    }
+    h_line(cfg, "flow_custom_node_valid", h_norm_port(
+        str_cat(str_cat(h_result_s(r2), hs("|")), h_env_s(host)),
+        actual2));
+    h_line(cfg, "flow_custom_node_valid_config", h_norm_port(
+        h_read_opt(host, config2), actual2));
+    h_line(cfg, "flow_custom_node_valid_mode",
+        h_mode_s(host, config2));
+    h_line(cfg, "flow_custom_node_valid_argv",
+        h_spawn_log_s(host));
+    h_remove_listening(host, cfg.port);
+    h_reset_env(cfg, host);
+    host.isatty = true;
+    pxf_env_set(host, hs("SINGBOX_CONFIG"),
+        h_at(cfg, "flow3/sing-box.json"));
+    let r3: PxfResult = pxf_custom_flow(
+        host, Some(h_at(cfg, "bin/sing-box")), None);
+    h_drain_stderr(cfg, host);
+    h_flow_result(cfg, host, "flow_custom_node_invalid", r3);
+    h_line(cfg, "flow_custom_node_invalid_config",
+        h_b(pxf_exists(host, h_at(cfg, "flow3/sing-box.json"))));
+    h_reset_env(cfg, host);
+    host.isatty = true;
+    let config4: Str = h_at(cfg, "flow4.json");
+    h_write_file(host, config4, str_cat(str_cat(
+        hs("{\"inbounds\":[{\"listen_port\":"),
+        pxf_i64_str(cfg.port)), hs("}]}")));
+    h_set_start(host, 0, "");
+    let r4: PxfResult = pxf_custom_flow(
+        host, Some(h_at(cfg, "bin/sing-box")), Some(config4));
+    h_drain_stderr(cfg, host);
+    h_flow_result(cfg, host, "flow_custom_empty_existing", r4);
+    h_line(cfg, "flow_custom_empty_existing_argv",
+        h_spawn_log_s(host));
+    h_remove_listening(host, cfg.port);
+    h_reset_env(cfg, host);
+    host.isatty = true;
+    let config5: Str = h_at(cfg, "flow5.json");
+    h_write_file(host, config5, hs("{}"));
+    let r5: PxfResult = pxf_custom_flow(
+        host, Some(h_at(cfg, "bin/sing-box")), Some(config5));
+    h_drain_stderr(cfg, host);
+    h_flow_result(cfg, host, "flow_custom_empty_no_port", r5);
+    h_reset_env(cfg, host);
+    host.isatty = true;
+    pxf_env_set(host, hs("SINGBOX_CONFIG"),
+        h_at(cfg, "flow6/sing-box.json"));
+    pxf_env_set(host, hs("https_proxy"),
+        hs("http://old.example.com:1"));
+    let r6: PxfResult = pxf_custom_flow(
+        host, Some(h_at(cfg, "bin/sing-box")), None);
+    h_drain_stderr(cfg, host);
+    h_flow_result(cfg, host, "flow_custom_empty_skip", r6);
+    h_reset_env(cfg, host);
+    host.isatty = true;
+    pxf_env_set(host, hs("SINGBOX_CONFIG"),
+        h_at(cfg, "flow7/sing-box.json"));
+    let free7: Vec<i64> = Vec::new();
+    free7.push(cfg.port);
+    h_set_free_ports(host, free7);
+    let r7: PxfResult = pxf_custom_flow(host, None, None);
+    h_drain_stderr(cfg, host);
+    let config7: Str = h_at(cfg, "flow7/sing-box.json");
+    let actual7: i64 = 0;
+    match pxf_port_of_config(host, config7) {
+        Some(p) => { actual7 = p; },
+        None => {}
+    }
+    h_flow_result(cfg, host, "flow_custom_node_no_bin", r7);
+    h_line(cfg, "flow_custom_node_no_bin_config", h_replace_all(
+        h_read_opt(host, config7),
+        str_cat(hs("\"listen_port\": "), pxf_i64_str(actual7)),
+        hs("\"listen_port\": PORT")));
+}
+
+fn h_system_rows(cfg: &HCfg, host: &PxfHost) {
+    h_reset_env(cfg, host);
+    h_add_listening(host, cfg.port);
+    pxf_env_set(host, hs("https_proxy"), str_cat(
+        hs("http://127.0.0.1:"), pxf_i64_str(cfg.port)));
+    let r1: PxfResult = pxf_system_flow(
+        host, Some(h_at(cfg, "bin/sing-box")), None);
+    h_drain_stderr(cfg, host);
+    h_flow_result(cfg, host, "flow_system_connectable", r1);
+    h_remove_listening(host, cfg.port);
+    h_reset_env(cfg, host);
+    pxf_env_set(host, hs("https_proxy"), str_cat(
+        hs("http://127.0.0.1:"), pxf_i64_str(cfg.port2)));
+    let r2: PxfResult = pxf_system_flow(
+        host, Some(h_at(cfg, "bin/sing-box")), None);
+    h_drain_stderr(cfg, host);
+    h_flow_result(cfg, host, "flow_system_unreachable_nontty", r2);
+    h_reset_env(cfg, host);
+    host.isatty = true;
+    pxf_env_set(host, hs("https_proxy"), str_cat(
+        hs("http://127.0.0.1:"), pxf_i64_str(cfg.port2)));
+    let r3: PxfResult = pxf_system_flow(
+        host, Some(h_at(cfg, "bin/sing-box")), None);
+    h_drain_stderr(cfg, host);
+    h_flow_result(cfg, host, "flow_system_choice_keep", r3);
+    h_reset_env(cfg, host);
+    host.isatty = true;
+    pxf_env_set(host, hs("https_proxy"), str_cat(
+        hs("http://127.0.0.1:"), pxf_i64_str(cfg.port2)));
+    pxf_env_set(host, hs("SINGBOX_CONFIG"),
+        h_at(cfg, "flow11/sing-box.json"));
+    let free11: Vec<i64> = Vec::new();
+    free11.push(cfg.port);
+    h_set_free_ports(host, free11);
+    h_set_start(host, 0, "");
+    let r4: PxfResult = pxf_system_flow(
+        host, Some(h_at(cfg, "bin/sing-box")), None);
+    h_drain_stderr(cfg, host);
+    let config11: Str = h_at(cfg, "flow11/sing-box.json");
+    let actual11: i64 = 0;
+    match pxf_port_of_config(host, config11) {
+        Some(p) => { actual11 = p; },
+        None => {}
+    }
+    h_line(cfg, "flow_system_choice_custom", h_norm_port(
+        str_cat(str_cat(h_result_s(r4), hs("|")), h_env_s(host)),
+        actual11));
+    h_line(cfg, "flow_system_choice_custom_config", h_norm_port(
+        h_read_opt(host, config11), actual11));
+    h_line(cfg, "flow_system_choice_custom_argv",
+        h_spawn_log_s(host));
+    h_remove_listening(host, cfg.port);
+    h_reset_env(cfg, host);
+    host.isatty = true;
+    pxf_env_set(host, hs("https_proxy"), str_cat(
+        hs("http://127.0.0.1:"), pxf_i64_str(cfg.port2)));
+    let r5: PxfResult = pxf_system_flow(
+        host, Some(h_at(cfg, "bin/sing-box")), None);
+    h_drain_stderr(cfg, host);
+    h_flow_result(cfg, host, "flow_system_choice_default", r5);
+}
+
+fn h_auto_rows(cfg: &HCfg, host: &PxfHost) {
+    h_reset_env(cfg, host);
+    pxf_env_set(host, hs("PATH"), h_at(cfg, "altbin"));
+    pxf_env_set(host, hs("SINGBOX_CONFIG"),
+        h_at(cfg, "flow13/sing-box.json"));
+    h_set_start(host, 0, "");
+    let r1: PxfResult = pxf_apply(host, pxf_mode_auto());
+    h_drain_stderr(cfg, host);
+    h_flow_result(cfg, host, "flow_auto_no_bin_nontty", r1);
+    h_reset_env(cfg, host);
+    host.isatty = true;
+    pxf_env_set(host, hs("https_proxy"), str_cat(
+        hs("http://127.0.0.1:"), pxf_i64_str(cfg.port2)));
+    pxf_env_set(host, hs("SINGBOX_CONFIG"),
+        h_at(cfg, "flow14/sing-box.json"));
+    let r2: PxfResult = pxf_apply(host, pxf_mode_auto());
+    h_drain_stderr(cfg, host);
+    h_flow_result(cfg, host, "flow_auto_system_custom_empty", r2);
+    h_reset_env(cfg, host);
+    host.isatty = true;
+    h_add_listening(host, cfg.port);
+    pxf_env_set(host, hs("https_proxy"), str_cat(
+        hs("http://127.0.0.1:"), pxf_i64_str(cfg.port)));
+    let r3: PxfResult = pxf_apply(host, pxf_mode_auto());
+    h_drain_stderr(cfg, host);
+    h_flow_result(cfg, host, "flow_auto_system_default", r3);
+    h_remove_listening(host, cfg.port);
+    h_reset_env(cfg, host);
+    let config16: Str = h_at(cfg, "flow16.json");
+    h_write_file(host, config16, str_cat(str_cat(
+        hs("{\"inbounds\":[{\"listen_port\":"),
+        pxf_i64_str(cfg.port)), hs("}]}")));
+    pxf_env_set(host, hs("SINGBOX_CONFIG"), config16);
+    h_set_start(host, 0, "");
+    let r4: PxfResult = pxf_apply(host, pxf_mode_auto());
+    h_drain_stderr(cfg, host);
+    h_flow_result(cfg, host, "flow_auto_existing", r4);
+    h_line(cfg, "flow_auto_existing_argv", h_spawn_log_s(host));
+    h_remove_listening(host, cfg.port);
+    h_reset_env(cfg, host);
+    let config17: Str = h_at(cfg, "flow17.json");
+    h_write_file(host, config17, hs("{}"));
+    pxf_env_set(host, hs("SINGBOX_CONFIG"), config17);
+    let r5: PxfResult = pxf_apply(host, pxf_mode_auto());
+    h_drain_stderr(cfg, host);
+    h_flow_result(cfg, host, "flow_auto_existing_no_port", r5);
+    h_reset_env(cfg, host);
+    h_flow_result(cfg, host, "flow_apply_explicit",
+        pxf_apply(host,
+            pxf_mode_explicit(hs("socks5://127.0.0.1:1080"))));
+    h_reset_env(cfg, host);
+    h_add_listening(host, cfg.port);
+    pxf_env_set(host, hs("https_proxy"), str_cat(
+        hs("http://127.0.0.1:"), pxf_i64_str(cfg.port)));
+    let r6: PxfResult = pxf_apply(host, pxf_mode_auto());
+    h_drain_stderr(cfg, host);
+    h_flow_result(cfg, host, "flow_apply_auto", r6);
+    h_remove_listening(host, cfg.port);
+}
+
+fn h_eof_rows(cfg: &HCfg, host: &PxfHost) {
+    h_reset_env(cfg, host);
+    let choice: Str = pxf_prompt_choice(
+        host, hs("1"), h_choice_options());
+    h_drain_stderr(cfg, host);
+    h_line(cfg, "prompt_choice_eof", choice);
+    let node: Option<Str> = pxf_prompt_node(host, hs("跳过"));
+    h_drain_stderr(cfg, host);
+    h_line(cfg, "prompt_node_eof", h_opt(node));
+    h_reset_env(cfg, host);
+    h_line(cfg, "final_env", h_env_s(host));
+}
+
+fn main() {
+    let cfg: HCfg = h_cfg();
+    let host: PxfHost = h_host_new(&cfg);
+    h_pure_rows(&cfg, &host);
+    h_outbound_rows(&cfg, &host);
+    h_env_rows(&cfg, &host);
+    h_discovery_rows(&cfg, &host);
+    h_write_config_rows(&cfg, &host);
+    h_start_rows(&cfg, &host);
+    h_prompt_rows(&cfg, &host);
+    h_custom_rows(&cfg, &host);
+    h_system_rows(&cfg, &host);
+    h_auto_rows(&cfg, &host);
+    h_eof_rows(&cfg, &host);
+}

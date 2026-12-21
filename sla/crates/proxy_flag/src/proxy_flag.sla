@@ -1,0 +1,2702 @@
+// Proxy_flag -- SLA port of lib/proxy_flag.ml @181
+// baseline e5af7620 (1083 lines): the --proxy flag.
+// Static proxy selection only: no polling, no failover,
+// the chosen proxy stays for the whole run. Explicit
+// --proxy <url> sets the proxy environment; bare --proxy
+// reuses a saved sing-box config or prompts for a node
+// link (skippable), saves a generated config under the
+// user config directory, starts sing-box, and points the
+// proxy environment at its mixed port; no flag leaves
+// the system proxy environment untouched. Node links
+// carry credentials: in the original they are read with
+// terminal echo off, written only to the user config
+// file (0600), and never echoed to stdout/stderr/logs.
+// Every credential-shaped value in the differential
+// rows is fake.
+//
+// Modeling surface (disclosed; behavior identical on
+// the modeled surface):
+//   - Json values are the json crate's JsonT; parsing
+//     uses its jsonm_parse (the Json.parse face: JSONC
+//     comments, BOM, duplicate-key first-position/last-
+//     value dedup). Serialization does NOT use the json
+//     crate's jsonm_to_string / json_t_to_string_pretty:
+//     checked against lib/json.ml, those faces escape
+//     only the ASCII control set and copy other bytes
+//     verbatim, while Json.to_string / to_string_pretty
+//     also escape WTF-8 lone surrogates as \udXXX and
+//     replace invalid UTF-8 with U+FFFD per WHATWG
+//     maximal subpart. pxf_json_to_string /
+//     pxf_json_to_string_pretty below are local full
+//     mirrors of Json.escape_into / to_buffer /
+//     to_string_pretty (same construction as
+//     frontend_plugin's fep_json_to_string and
+//     job_recovery's jr_json_to_string); write_config
+//     rows byte-compare the pretty config file content.
+//     Json.as_int (port_of_config) reuses the json
+//     crate's jsone_parse_number_bits float face with
+//     the original integer/bound checks.
+//   - Global_paths is the global_paths crate:
+//     pxf_paths is gp_of_env_from over the injected
+//     environment table, cwd and passwd home (the
+//     original reads Sys.getenv_opt / Sys.getcwd /
+//     getpwuid). mkdir_p is modeled on the injected
+//     filesystem table with the original recursion
+//     (exists check, dirname recursion, mkdir errors
+//     swallowed); gp_mkdir_p itself runs on the real fs
+//     and is not used, so the differential stays
+//     hermetic. Filename.concat/dirname and
+//     String.split_on_char are filename_util's.
+//   - Pty.unsetenv is modeled as removal from the
+//     injected environment table (importing the pty
+//     crate would pull its whole 10k-line surface for
+//     one external). The oracle Pty stub is the real
+//     external: a C stub calling libc unsetenv, so the
+//     env-mutating rows run for real in the oracle.
+//     unset_env's try/with arm (unsetenv raising) is
+//     not modeled; libc unsetenv does not raise here.
+//   - Host face is injected through PxfHost: the
+//     environment table (Sys.getenv_opt / Unix.putenv /
+//     Pty.unsetenv), a filesystem table (file_exists,
+//     read for port_of_config, write_config with mode
+//     0600 and Unix_error messages derived from the
+//     table shape, access X_OK for find_sing_box), the
+//     stdin line queue + isatty flag (prompt_choice /
+//     prompt_node / the interactive flow arms), a
+//     stderr chunk log (exact bytes, prompts without
+//     trailing newline included), listening sockets
+//     and a DNS table (port_listening / tcp_connectable;
+//     inet_addr_of_string is modeled as dotted-quad
+//     only, exotic inet_aton forms are not row-covered),
+//     a free_port candidate queue (the original binds
+//     port 0 and retries banned/low ports; the queue
+//     models the candidate stream and the same retry
+//     predicate), and a sing-box start script
+//     (spawn-and-listen / exited / never-listens /
+//     spawn Unix_error; the wait loop's 0.1s polls and
+//     waitpid timing are abstracted to the outcome,
+//     the error texts and env/log side effects are
+//     exact). The differential oracle runs the original
+//     for real: real env mutation, real files under a
+//     fixture HOME/XDG tree, fake sing-box scripts that
+//     listen/exit/sleep, a real listening socket for
+//     the connectable rows, piped stdin lines, and a
+//     C isatty override (PXF_FAKE_TTY) for the
+//     interactive arms. tcgetattr on the pipe fails, so
+//     prompt_node's echo-off arm (and its trailing
+//     newline) is modeled (tcgetattr_ok) but not
+//     row-covered; rows run the tcgetattr-failure arm
+//     on both sides.
+//   - custom_flow's on_skip callback is direct at every
+//     internal call site; the port calls pxf_direct
+//     directly instead of taking a callback (no
+//     first-class functions in the SLA subset).
+//   - int_of_string_opt (node port, proxy_host_port) is
+//     the full OCaml 4.14 63-bit face: sign, 0x/0o/0b,
+//     underscores after the first digit, decimal range
+//     to the 63-bit bounds, non-decimal magnitude < 2^63
+//     reinterpreted signed with wrapping negation.
+//   - Options stay Option<T>; mode/result are structs
+//     with kind/ok flags. Query pairs reuse EnvPair.
+//   - Prefix pxf_: no other crate uses pxf_/Pxf (grep
+//     checked), so this crate assembles with the rest.
+@import "../../json/src/json.sla"
+@import "../../global_paths/src/global_paths.sla"
+
+fn pxf_lit(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn pxf_len(s: Str) -> i64 {
+    return s.len as i64;
+}
+
+fn pxf_byte(s: Str, i: i64) -> i64 {
+    return str_byte(s, i as u64);
+}
+
+fn pxf_sub(s: Str, start: i64, count: i64) -> Str {
+    return str_sub(s, start as u64, count as u64);
+}
+
+fn pxf_eq(s: Str, lit: string) -> bool {
+    return str_equal(s, pxf_lit(lit));
+}
+
+fn pxf_i64_str(v: i64) -> Str {
+    return str_from_string(format("{}", v));
+}
+
+fn pxf_index_byte(s: Str, byte: i64) -> i64 {
+    let i: i64 = 0;
+    while i < pxf_len(s) {
+        if pxf_byte(s, i) == byte { return i; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+fn pxf_rindex_byte(s: Str, byte: i64) -> i64 {
+    let i: i64 = pxf_len(s) - 1;
+    while i >= 0 {
+        if pxf_byte(s, i) == byte { return i; };
+        i = i - 1;
+    }
+    return 0 - 1;
+}
+
+fn pxf_contains_byte(s: Str, byte: i64) -> bool {
+    return pxf_index_byte(s, byte) >= 0;
+}
+
+fn pxf_lowercase(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < pxf_len(s) {
+        let b: i64 = pxf_byte(s, i);
+        if b >= 65 && b <= 90 { b = b + 32; };
+        out.push(b as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn pxf_is_trim_byte(b: i64) -> bool {
+    return b == 9 || b == 10 || b == 12 || b == 13 || b == 32;
+}
+
+fn pxf_trim(s: Str) -> Str {
+    let lo: i64 = 0;
+    let hi: i64 = pxf_len(s);
+    while lo < hi && pxf_is_trim_byte(pxf_byte(s, lo)) {
+        lo = lo + 1;
+    }
+    while hi > lo && pxf_is_trim_byte(pxf_byte(s, hi - 1)) {
+        hi = hi - 1;
+    }
+    return pxf_sub(s, lo, hi - lo);
+}
+
+fn pxf_digit_value(b: i64, base: i64) -> i64 {
+    let d: i64 = 0 - 1;
+    if b >= 48 && b <= 57 { d = b - 48; };
+    if b >= 97 && b <= 102 { d = b - 87; };
+    if b >= 65 && b <= 70 { d = b - 55; };
+    if d >= base { return 0 - 1; };
+    return d;
+}
+
+struct PxfIntScan {
+    ok: bool,
+    magnitude: u64,
+}
+
+// Scan digits/underscores from pos; the first byte must be
+// a valid digit. Magnitude must stay <= limit.
+fn pxf_scan_magnitude(text: Str, pos: i64, base: i64,
+        limit: u64) -> PxfIntScan {
+    if pos >= pxf_len(text) {
+        return PxfIntScan { ok: false, magnitude: 0 };
+    };
+    if pxf_digit_value(pxf_byte(text, pos), base) < 0 {
+        return PxfIntScan { ok: false, magnitude: 0 };
+    };
+    let mag: u64 = 0;
+    let i: i64 = pos;
+    while i < pxf_len(text) {
+        let b: i64 = pxf_byte(text, i);
+        if b == 95 {
+            i = i + 1;
+        } else {
+            let d: i64 = pxf_digit_value(b, base);
+            if d < 0 {
+                return PxfIntScan { ok: false, magnitude: 0 };
+            };
+            let du: u64 = d as u64;
+            let bu: u64 = base as u64;
+            if mag > (limit - du) / bu {
+                return PxfIntScan { ok: false, magnitude: 0 };
+            };
+            mag = mag * bu + du;
+            i = i + 1;
+        };
+    }
+    return PxfIntScan { ok: true, magnitude: mag };
+}
+
+
+fn pxf_wrap63(v: i64) -> i64 {
+    let half: i64 = 4611686018427387904;
+    let out: i64 = v;
+    while out >= half {
+        out = out - half;
+        out = out - half;
+    }
+    while out < 0 - half {
+        out = out + half;
+        out = out + half;
+    }
+    return out;
+}
+
+fn pxf_int_of_string_opt(text: Str) -> Option<i64> {
+    let n: i64 = pxf_len(text);
+    if n == 0 { return None; };
+    let pos: i64 = 0;
+    let neg: bool = false;
+    if pxf_byte(text, 0) == 43 {
+        pos = 1;
+    } else if pxf_byte(text, 0) == 45 {
+        pos = 1;
+        neg = true;
+    };
+    if pos >= n { return None; };
+    let base: i64 = 10;
+    let prefixed: bool = false;
+    if pos + 1 < n && pxf_byte(text, pos) == 48 {
+        let c: i64 = pxf_byte(text, pos + 1);
+        if c == 120 || c == 88 {
+            base = 16;
+            prefixed = true;
+        } else if c == 111 || c == 79 {
+            base = 8;
+            prefixed = true;
+        } else if c == 98 || c == 66 {
+            base = 2;
+            prefixed = true;
+        };
+    };
+    if prefixed {
+        let scan: PxfIntScan = pxf_scan_magnitude(
+            text, pos + 2, base, 9223372036854775807);
+        if !scan.ok { return None; };
+        let value: i64 = pxf_wrap63(scan.magnitude as i64);
+        if neg { return Some(pxf_wrap63(0 - value)); };
+        return Some(value);
+    };
+    let limit: u64 = 4611686018427387903;
+    if neg { limit = 4611686018427387904; };
+    let scan: PxfIntScan = pxf_scan_magnitude(text, pos, 10, limit);
+    if !scan.ok { return None; };
+    if neg { return Some(0 - (scan.magnitude as i64)); };
+    return Some(scan.magnitude as i64);
+}
+
+// ---- Json.to_string local mirror (see header) ----
+
+fn pxf_wtf8_at(s: Str, i: i64) -> i64 {
+    let n: i64 = pxf_len(s);
+    if i + 2 < n && pxf_byte(s, i) == 237
+        && pxf_byte(s, i + 1) >= 160 && pxf_byte(s, i + 1) <= 191
+        && pxf_byte(s, i + 2) >= 128 && pxf_byte(s, i + 2) <= 191 {
+        return ((pxf_byte(s, i) & 15) << 12)
+            | ((pxf_byte(s, i + 1) & 63) << 6)
+            | (pxf_byte(s, i + 2) & 63);
+    };
+    return 0 - 1;
+}
+
+struct PxfWidth {
+    width: i64,
+    lo: i64,
+    hi: i64,
+}
+
+fn pxf_utf8_width(b: i64) -> PxfWidth {
+    if b >= 194 && b <= 223 {
+        return PxfWidth { width: 2, lo: 128, hi: 191 };
+    };
+    if b == 224 { return PxfWidth { width: 3, lo: 160, hi: 191 }; };
+    if b == 237 { return PxfWidth { width: 3, lo: 128, hi: 159 }; };
+    if b >= 225 && b <= 239 {
+        return PxfWidth { width: 3, lo: 128, hi: 191 };
+    };
+    if b == 240 { return PxfWidth { width: 4, lo: 144, hi: 191 }; };
+    if b == 244 { return PxfWidth { width: 4, lo: 128, hi: 143 }; };
+    if b >= 241 && b <= 243 {
+        return PxfWidth { width: 4, lo: 128, hi: 191 };
+    };
+    return PxfWidth { width: 0, lo: 0, hi: 0 };
+}
+
+fn pxf_push_lit(out: Vec<u8>, lit: string) -> Vec<u8> {
+    let s: Str = pxf_lit(lit);
+    let i: i64 = 0;
+    while i < pxf_len(s) {
+        out.push(pxf_byte(s, i) as u8);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn pxf_push_hex4(out: Vec<u8>, code: i64) -> Vec<u8> {
+    out.push(92 as u8);
+    out.push(117 as u8);
+    let shift: i64 = 12;
+    while shift >= 0 {
+        let d: i64 = (code >> shift) & 15;
+        if d < 10 {
+            out.push((48 + d) as u8);
+        } else {
+            out.push((87 + d) as u8);
+        };
+        shift = shift - 4;
+    }
+    return out;
+}
+
+struct PxfEscStep {
+    out: Vec<u8>,
+    next: i64,
+}
+
+fn pxf_utf8_accepted(s: Str, i: i64, w: PxfWidth) -> i64 {
+    let accepted: i64 = 1;
+    while accepted < w.width && i + accepted < pxf_len(s) {
+        let lo: i64 = 128;
+        let hi: i64 = 191;
+        if accepted == 1 { lo = w.lo; hi = w.hi; };
+        if pxf_byte(s, i + accepted) >= lo
+            && pxf_byte(s, i + accepted) <= hi {
+            accepted = accepted + 1;
+        } else {
+            return accepted;
+        };
+    }
+    return accepted;
+}
+
+fn pxf_escape_utf8(out: Vec<u8>, s: Str, i: i64) -> PxfEscStep {
+    let w: PxfWidth = pxf_utf8_width(pxf_byte(s, i));
+    if w.width == 0 {
+        out.push(239 as u8);
+        out.push(191 as u8);
+        out.push(189 as u8);
+        return PxfEscStep { out: out, next: i + 1 };
+    };
+    let accepted: i64 = pxf_utf8_accepted(s, i, w);
+    if accepted == w.width {
+        let k: i64 = 0;
+        while k < w.width {
+            out.push(pxf_byte(s, i + k) as u8);
+            k = k + 1;
+        }
+        return PxfEscStep { out: out, next: i + w.width };
+    };
+    out.push(239 as u8);
+    out.push(191 as u8);
+    out.push(189 as u8);
+    return PxfEscStep { out: out, next: i + accepted };
+}
+
+fn pxf_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
+    out.push(34 as u8);
+    let i: i64 = 0;
+    while i < pxf_len(s) {
+        let surrogate: i64 = pxf_wtf8_at(s, i);
+        let b: i64 = pxf_byte(s, i);
+        if surrogate >= 0 {
+            out = pxf_push_hex4(out, surrogate);
+            i = i + 3;
+        } else if b == 34 {
+            out = pxf_push_lit(out, "\\\"");
+            i = i + 1;
+        } else if b == 92 {
+            out = pxf_push_lit(out, "\\\\");
+            i = i + 1;
+        } else if b == 10 {
+            out = pxf_push_lit(out, "\\n");
+            i = i + 1;
+        } else if b == 13 {
+            out = pxf_push_lit(out, "\\r");
+            i = i + 1;
+        } else if b == 9 {
+            out = pxf_push_lit(out, "\\t");
+            i = i + 1;
+        } else if b == 8 {
+            out = pxf_push_lit(out, "\\b");
+            i = i + 1;
+        } else if b == 12 {
+            out = pxf_push_lit(out, "\\f");
+            i = i + 1;
+        } else if b < 32 {
+            out = pxf_push_hex4(out, b);
+            i = i + 1;
+        } else if b < 128 {
+            out.push(b as u8);
+            i = i + 1;
+        } else {
+            let step: PxfEscStep = pxf_escape_utf8(out, s, i);
+            out = step.out;
+            i = step.next;
+        };
+    }
+    out.push(34 as u8);
+    return out;
+}
+
+fn pxf_json_write_array(out: Vec<u8>, items: &Vec<JsonT>) -> Vec<u8> {
+    out.push(91 as u8);
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { out.push(44 as u8); };
+        out = pxf_json_write(out, &items[i]);
+        i = i + 1;
+    }
+    out.push(93 as u8);
+    return out;
+}
+
+fn pxf_json_write_object(out: Vec<u8>,
+        fields: &Vec<JsonTField>) -> Vec<u8> {
+    out.push(123 as u8);
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { out.push(44 as u8); };
+        out = pxf_escape_into(out, fields[i].key);
+        out.push(58 as u8);
+        out = pxf_json_write(out, &fields[i].value);
+        i = i + 1;
+    }
+    out.push(125 as u8);
+    return out;
+}
+
+fn pxf_json_write(out: Vec<u8>, value: &JsonT) -> Vec<u8> {
+    return match value {
+        JsonT::JNull => { pxf_push_lit(out, "null") },
+        JsonT::JBool(b) => {
+            if b {
+                pxf_push_lit(out, "true")
+            } else {
+                pxf_push_lit(out, "false")
+            }
+        },
+        JsonT::JNumber(raw) => {
+            let i: i64 = 0;
+            while i < pxf_len(raw) {
+                out.push(pxf_byte(raw, i) as u8);
+                i = i + 1;
+            }
+            out
+        },
+        JsonT::JString(s) => { pxf_escape_into(out, s) },
+        JsonT::JArray(items) => {
+            let its: Vec<JsonT> = items;
+            pxf_json_write_array(out, &its)
+        },
+        JsonT::JObject(fields) => {
+            let fs: Vec<JsonTField> = fields;
+            pxf_json_write_object(out, &fs)
+        }
+    };
+}
+
+fn pxf_json_to_string(value: &JsonT) -> Str {
+    return str_from_vec(pxf_json_write(Vec::new(), value));
+}
+
+fn pxf_field(key: string, value: JsonT) -> JsonTField {
+    return JsonTField { key: pxf_lit(key), value: value };
+}
+
+fn pxf_jstr(s: Str) -> JsonT {
+    return JsonT::JString(s);
+}
+
+
+fn pxf_json_write_pretty_array(out: Vec<u8>, indent: i64,
+        items: &Vec<JsonT>) -> Vec<u8> {
+    if len(items) == 0 {
+        return pxf_push_lit(out, "[]");
+    };
+    out = pxf_push_lit(out, "[\n");
+    let i: i64 = 0;
+    while i < len(items) {
+        let sp: i64 = 0;
+        while sp < indent + 2 {
+            out.push(32 as u8);
+            sp = sp + 1;
+        }
+        out = pxf_json_write_pretty(out, indent + 2, &items[i]);
+        if i < len(items) - 1 { out.push(44 as u8); };
+        out.push(10 as u8);
+        i = i + 1;
+    }
+    let sp2: i64 = 0;
+    while sp2 < indent {
+        out.push(32 as u8);
+        sp2 = sp2 + 1;
+    }
+    out.push(93 as u8);
+    return out;
+}
+
+fn pxf_json_write_pretty_object(out: Vec<u8>, indent: i64,
+        fields: &Vec<JsonTField>) -> Vec<u8> {
+    if len(fields) == 0 {
+        return pxf_push_lit(out, "{}");
+    };
+    out = pxf_push_lit(out, "{\n");
+    let i: i64 = 0;
+    while i < len(fields) {
+        let sp: i64 = 0;
+        while sp < indent + 2 {
+            out.push(32 as u8);
+            sp = sp + 1;
+        }
+        out = pxf_escape_into(out, fields[i].key);
+        out = pxf_push_lit(out, ": ");
+        out = pxf_json_write_pretty(out, indent + 2,
+            &fields[i].value);
+        if i < len(fields) - 1 { out.push(44 as u8); };
+        out.push(10 as u8);
+        i = i + 1;
+    }
+    let sp2: i64 = 0;
+    while sp2 < indent {
+        out.push(32 as u8);
+        sp2 = sp2 + 1;
+    }
+    out.push(125 as u8);
+    return out;
+}
+
+fn pxf_json_write_pretty(out: Vec<u8>, indent: i64,
+        value: &JsonT) -> Vec<u8> {
+    return match value {
+        JsonT::JArray(items) => {
+            let its: Vec<JsonT> = items;
+            pxf_json_write_pretty_array(out, indent, &its)
+        },
+        JsonT::JObject(fields) => {
+            let fs: Vec<JsonTField> = fields;
+            pxf_json_write_pretty_object(out, indent, &fs)
+        },
+        _ => { pxf_json_write(out, value) }
+    };
+}
+
+fn pxf_json_to_string_pretty(value: &JsonT) -> Str {
+    return str_from_vec(
+        pxf_json_write_pretty(Vec::new(), 0, value));
+}
+
+// Json.as_int over a JsonT value (see header).
+fn pxf_json_as_int(value: &JsonT) -> Option<i64> {
+    let raw: Str = pxf_lit("");
+    let is_number: bool = false;
+    match value {
+        JsonT::JNumber(r) => {
+            raw = r;
+            is_number = true;
+        },
+        _ => {}
+    }
+    if !is_number { return None; };
+    let bits: Option<u64> = jsone_parse_number_bits(raw);
+    return match bits {
+        Some(b) => {
+            let f: f64 = f64_from_bits(b);
+            let bound: f64 = 9007199254740992.0;
+            if f < bound && f > (0.0 - bound) {
+                let i: i64 = f as i64;
+                if (i as f64) == f { Some(i) } else { None }
+            } else {
+                None
+            }
+        },
+        None => { None }
+    };
+}
+
+// ---- host injection ----
+
+struct PxfFile {
+    path: Str,
+    content: Str,
+    mode: i64,
+    is_dir: bool,
+    executable: bool,
+}
+
+struct PxfListen {
+    host: Str,
+    port: i64,
+}
+
+// sing-box start script: kind 0=spawn and listen,
+// 1=exited during startup, 2=never listens,
+// 3=spawn Unix_error(message).
+struct PxfStartRes {
+    kind: i64,
+    message: Str,
+}
+
+struct PxfHost {
+    env: Vec<EnvPair>,
+    cwd: Str,
+    passwd_home: Str,
+    files: Vec<PxfFile>,
+    dirs: Vec<Str>,
+    stdin: Vec<Str>,
+    stdin_cursor: i64,
+    isatty: bool,
+    tcgetattr_ok: bool,
+    stderr_log: Vec<Str>,
+    listening: Vec<PxfListen>,
+    dns: Vec<EnvPair>,
+    free_ports: Vec<i64>,
+    free_cursor: i64,
+    start_script: Vec<PxfStartRes>,
+    start_cursor: i64,
+    spawn_log: Vec<Str>,
+}
+
+fn pxf_host_new() -> PxfHost {
+    return PxfHost {
+        env: Vec::new(),
+        cwd: pxf_lit("/"),
+        passwd_home: pxf_lit(""),
+        files: Vec::new(),
+        dirs: Vec::new(),
+        stdin: Vec::new(),
+        stdin_cursor: 0,
+        isatty: false,
+        tcgetattr_ok: false,
+        stderr_log: Vec::new(),
+        listening: Vec::new(),
+        dns: Vec::new(),
+        free_ports: Vec::new(),
+        free_cursor: 0,
+        start_script: Vec::new(),
+        start_cursor: 0,
+        spawn_log: Vec::new(),
+    };
+}
+
+fn pxf_env_get(host: &PxfHost, name: Str) -> Option<Str> {
+    return env_assoc_opt(host.env, name);
+}
+
+fn pxf_env_set(host: &PxfHost, name: Str, value: Str) {
+    let out: Vec<EnvPair> = Vec::new();
+    let i: i64 = 0;
+    while i < len(host.env) {
+        if !str_equal(host.env[i].key, name) {
+            out.push(host.env[i]);
+        };
+        i = i + 1;
+    }
+    out.push(EnvPair { key: name, value: value });
+    host.env = out;
+}
+
+fn pxf_env_unset(host: &PxfHost, name: Str) {
+    let out: Vec<EnvPair> = Vec::new();
+    let i: i64 = 0;
+    while i < len(host.env) {
+        if !str_equal(host.env[i].key, name) {
+            out.push(host.env[i]);
+        };
+        i = i + 1;
+    }
+    host.env = out;
+}
+
+fn pxf_paths(host: &PxfHost) -> GlobalPaths {
+    return gp_of_env_from(host.env, host.cwd, host.passwd_home);
+}
+
+fn pxf_file_index(host: &PxfHost, path: Str) -> i64 {
+    let i: i64 = 0;
+    while i < len(host.files) {
+        if str_equal(host.files[i].path, path) { return i; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+fn pxf_dir_known(host: &PxfHost, path: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(host.dirs) {
+        if str_equal(host.dirs[i], path) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn pxf_exists(host: &PxfHost, path: Str) -> bool {
+    if pxf_file_index(host, path) >= 0 { return true; };
+    return pxf_dir_known(host, path);
+}
+
+fn pxf_is_dir(host: &PxfHost, path: Str) -> bool {
+    let index: i64 = pxf_file_index(host, path);
+    if index >= 0 {
+        return host.files[index].is_dir;
+    };
+    return pxf_dir_known(host, path);
+}
+
+fn pxf_read_file(host: &PxfHost, path: Str) -> Option<Str> {
+    let index: i64 = pxf_file_index(host, path);
+    if index < 0 { return None; };
+    if host.files[index].is_dir { return None; };
+    return Some(host.files[index].content);
+}
+
+fn pxf_put_file(host: &PxfHost, path: Str, content: Str,
+        mode: i64, is_dir: bool, executable: bool) {
+    let index: i64 = pxf_file_index(host, path);
+    let entry: PxfFile = PxfFile {
+        path: path, content: content, mode: mode,
+        is_dir: is_dir, executable: executable,
+    };
+    if index >= 0 {
+        host.files[index] = entry;
+    } else {
+        host.files.push(entry);
+    };
+}
+
+fn pxf_remove_file(host: &PxfHost, path: Str) {
+    let out: Vec<PxfFile> = Vec::new();
+    let i: i64 = 0;
+    while i < len(host.files) {
+        if !str_equal(host.files[i].path, path) {
+            out.push(host.files[i]);
+        };
+        i = i + 1;
+    }
+    host.files = out;
+    let dirs: Vec<Str> = Vec::new();
+    let j: i64 = 0;
+    while j < len(host.dirs) {
+        if !str_equal(host.dirs[j], path) {
+            dirs.push(host.dirs[j]);
+        };
+        j = j + 1;
+    }
+    host.dirs = dirs;
+}
+
+// A proper prefix component of path exists as a plain
+// file: mkdir/open under it fails ENOTDIR.
+fn pxf_parent_blocked(host: &PxfHost, path: Str) -> bool {
+    let i: i64 = 1;
+    while i < pxf_len(path) {
+        if pxf_byte(path, i) == 47 {
+            let prefix: Str = pxf_sub(path, 0, i);
+            let index: i64 = pxf_file_index(host, prefix);
+            if index >= 0 && !host.files[index].is_dir {
+                return true;
+            };
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
+// Global_paths.mkdir_p on the injected fs (see header).
+fn pxf_mkdir_p(host: &PxfHost, dir: Str) {
+    if pxf_len(dir) == 0 || pxf_eq(dir, "/") || pxf_eq(dir, ".") {
+        return;
+    };
+    if pxf_exists(host, dir) { return; };
+    pxf_mkdir_p(host, filename_dirname(dir));
+    if pxf_parent_blocked(host, dir) { return; };
+    let parent: Str = filename_dirname(dir);
+    if pxf_exists(host, parent) && !pxf_is_dir(host, parent) {
+        return;
+    };
+    host.dirs.push(dir);
+}
+
+fn pxf_stderr(host: &PxfHost, text: Str) {
+    host.stderr_log.push(text);
+}
+
+fn pxf_stderr_line(host: &PxfHost, text: Str) {
+    host.stderr_log.push(str_cat(text, pxf_lit("\n")));
+}
+
+fn pxf_read_line(host: &PxfHost) -> Option<Str> {
+    if host.stdin_cursor < len(host.stdin) {
+        let line: Str = host.stdin[host.stdin_cursor];
+        host.stdin_cursor = host.stdin_cursor + 1;
+        return Some(line);
+    };
+    return None;
+}
+
+// ---- mode / validate / extract ----
+
+// mode kind: Explicit=0 Auto=1
+struct PxfMode {
+    kind: i64,
+    value: Str,
+}
+
+fn pxf_mode_explicit(value: Str) -> PxfMode {
+    return PxfMode { kind: 0, value: value };
+}
+
+fn pxf_mode_auto() -> PxfMode {
+    return PxfMode { kind: 1, value: pxf_lit("") };
+}
+
+struct PxfStrResult {
+    ok: bool,
+    value: Str,
+    error: Str,
+}
+
+fn pxf_str_ok(value: Str) -> PxfStrResult {
+    return PxfStrResult { ok: true, value: value, error: pxf_lit("") };
+}
+
+fn pxf_str_error(error: Str) -> PxfStrResult {
+    return PxfStrResult {
+        ok: false, value: pxf_lit(""), error: error,
+    };
+}
+
+struct PxfResult {
+    ok: bool,
+    error: Str,
+}
+
+fn pxf_ok() -> PxfResult {
+    return PxfResult { ok: true, error: pxf_lit("") };
+}
+
+fn pxf_error(error: Str) -> PxfResult {
+    return PxfResult { ok: false, error: error };
+}
+
+fn pxf_starts_with(s: Str, prefix: Str) -> bool {
+    if pxf_len(s) < pxf_len(prefix) { return false; };
+    return str_equal(pxf_sub(s, 0, pxf_len(prefix)), prefix);
+}
+
+fn pxf_scheme_of(url: Str) -> Option<Str> {
+    let i: i64 = pxf_index_byte(url, 58);
+    if i >= 0 && i + 2 < pxf_len(url)
+        && pxf_byte(url, i + 1) == 47
+        && pxf_byte(url, i + 2) == 47 {
+        return Some(pxf_lowercase(pxf_sub(url, 0, i)));
+    };
+    return None;
+}
+
+fn pxf_is_proxy_scheme(scheme: Str) -> bool {
+    return pxf_eq(scheme, "http") || pxf_eq(scheme, "https")
+        || pxf_eq(scheme, "socks5") || pxf_eq(scheme, "socks5h");
+}
+
+fn pxf_bare_host_port(value: Str) -> bool {
+    if pxf_contains_byte(value, 47) { return false; };
+    if pxf_contains_byte(value, 32) { return false; };
+    let i: i64 = pxf_rindex_byte(value, 58);
+    if i > 0 && i + 1 < pxf_len(value) {
+        let j: i64 = i + 1;
+        while j < pxf_len(value) {
+            let b: i64 = pxf_byte(value, j);
+            if b < 48 || b > 57 { return false; };
+            j = j + 1;
+        }
+        return true;
+    };
+    return false;
+}
+
+fn pxf_looks_like_proxy_url(value: Str) -> bool {
+    match pxf_scheme_of(value) {
+        Some(scheme) => { return pxf_is_proxy_scheme(scheme); },
+        None => { return pxf_bare_host_port(value); }
+    }
+    return false;
+}
+
+fn pxf_validate_explicit(value: Str) -> PxfStrResult {
+    if pxf_len(value) == 0 {
+        return pxf_str_error(pxf_lit("--proxy: missing proxy URL"));
+    };
+    if pxf_contains_byte(value, 32)
+        || pxf_contains_byte(value, 9) {
+        return pxf_str_error(pxf_lit("--proxy: invalid proxy URL"));
+    };
+    match pxf_scheme_of(value) {
+        Some(scheme) => {
+            if pxf_is_proxy_scheme(scheme) {
+                return pxf_str_ok(value);
+            };
+            return pxf_str_error(pxf_lit(
+                "--proxy: unsupported proxy URL scheme (use http://, https://, socks5:// or socks5h://)"));
+        },
+        None => {
+            if pxf_bare_host_port(value) {
+                return pxf_str_ok(
+                    str_cat(pxf_lit("http://"), value));
+            };
+            return pxf_str_error(
+                pxf_lit("--proxy: invalid proxy URL"));
+        }
+    }
+    return pxf_str_error(pxf_lit("--proxy: invalid proxy URL"));
+}
+
+struct PxfExtract {
+    ok: bool,
+    args: Vec<Str>,
+    has_mode: bool,
+    mode: PxfMode,
+    error: Str,
+}
+
+fn pxf_extract(args: Vec<Str>) -> PxfExtract {
+    let acc: Vec<Str> = Vec::new();
+    let has_mode: bool = false;
+    let mode: PxfMode = pxf_mode_auto();
+    let i: i64 = 0;
+    while i < len(args) {
+        let arg: Str = args[i];
+        if pxf_eq(arg, "--") {
+            let j: i64 = i;
+            while j < len(args) {
+                acc.push(args[j]);
+                j = j + 1;
+            }
+            return PxfExtract {
+                ok: true, args: acc, has_mode: has_mode,
+                mode: mode, error: pxf_lit(""),
+            };
+        };
+        if pxf_eq(arg, "--proxy") && i + 1 < len(args)
+            && pxf_looks_like_proxy_url(args[i + 1]) {
+            has_mode = true;
+            mode = pxf_mode_explicit(args[i + 1]);
+            i = i + 2;
+        } else if pxf_eq(arg, "--proxy") {
+            has_mode = true;
+            mode = pxf_mode_auto();
+            i = i + 1;
+        } else if pxf_starts_with(arg, pxf_lit("--proxy=")) {
+            let value: Str = pxf_sub(arg, 8, pxf_len(arg) - 8);
+            if pxf_len(value) == 0 {
+                return PxfExtract {
+                    ok: false, args: acc, has_mode: has_mode,
+                    mode: mode,
+                    error: pxf_lit("--proxy: missing proxy URL (use --proxy <url>, --proxy=<url>, or bare --proxy for sing-box)"),
+                };
+            };
+            has_mode = true;
+            mode = pxf_mode_explicit(value);
+            i = i + 1;
+        } else {
+            acc.push(arg);
+            i = i + 1;
+        };
+    }
+    return PxfExtract {
+        ok: true, args: acc, has_mode: has_mode, mode: mode,
+        error: pxf_lit(""),
+    };
+}
+
+fn pxf_unset_env(host: &PxfHost, name: Str) {
+    pxf_env_unset(host, name);
+}
+
+fn pxf_proxy_env_names() -> Vec<Str> {
+    let names: Vec<Str> = Vec::new();
+    names.push(pxf_lit("http_proxy"));
+    names.push(pxf_lit("https_proxy"));
+    names.push(pxf_lit("all_proxy"));
+    names.push(pxf_lit("HTTP_PROXY"));
+    names.push(pxf_lit("HTTPS_PROXY"));
+    names.push(pxf_lit("ALL_PROXY"));
+    return names;
+}
+
+fn pxf_set_proxy_env(host: &PxfHost, url: Str) {
+    let names: Vec<Str> = pxf_proxy_env_names();
+    let i: i64 = 0;
+    while i < len(names) {
+        pxf_unset_env(host, names[i]);
+        i = i + 1;
+    }
+    let socks: bool = false;
+    match pxf_scheme_of(url) {
+        Some(scheme) => {
+            if pxf_eq(scheme, "socks5")
+                || pxf_eq(scheme, "socks5h") {
+                socks = true;
+            };
+        },
+        None => {}
+    }
+    if socks {
+        pxf_env_set(host, pxf_lit("ALL_PROXY"), url);
+        pxf_env_set(host, pxf_lit("all_proxy"), url);
+    } else {
+        pxf_env_set(host, pxf_lit("HTTP_PROXY"), url);
+        pxf_env_set(host, pxf_lit("http_proxy"), url);
+        pxf_env_set(host, pxf_lit("HTTPS_PROXY"), url);
+        pxf_env_set(host, pxf_lit("https_proxy"), url);
+    };
+}
+
+fn pxf_apply_explicit(host: &PxfHost, value: Str) -> PxfResult {
+    let validated: PxfStrResult = pxf_validate_explicit(value);
+    if !validated.ok {
+        return pxf_error(validated.error);
+    };
+    pxf_set_proxy_env(host, validated.value);
+    return pxf_ok();
+}
+
+// ---- node link -> sing-box outbound ----
+
+fn pxf_hex_val(b: i64) -> i64 {
+    if b >= 48 && b <= 57 { return b - 48; };
+    if b >= 97 && b <= 102 { return b - 87; };
+    if b >= 65 && b <= 70 { return b - 55; };
+    return 0 - 1;
+}
+
+fn pxf_percent_decode(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < pxf_len(s) {
+        if pxf_byte(s, i) == 37 && i + 2 < pxf_len(s)
+            && pxf_hex_val(pxf_byte(s, i + 1)) >= 0
+            && pxf_hex_val(pxf_byte(s, i + 2)) >= 0 {
+            out.push((pxf_hex_val(pxf_byte(s, i + 1)) * 16
+                + pxf_hex_val(pxf_byte(s, i + 2))) as u8);
+            i = i + 3;
+        } else {
+            out.push(pxf_byte(s, i) as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn pxf_base64_value(b: i64) -> i64 {
+    if b >= 65 && b <= 90 { return b - 65; };
+    if b >= 97 && b <= 122 { return b - 71; };
+    if b >= 48 && b <= 57 { return b + 4; };
+    if b == 43 || b == 45 { return 62; };
+    if b == 47 || b == 95 { return 63; };
+    return 0 - 1;
+}
+
+fn pxf_base64_decode(s: Str) -> Option<Str> {
+    let trimmed: Str = pxf_trim(s);
+    let chars: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < pxf_len(trimmed) {
+        let b: i64 = pxf_byte(trimmed, i);
+        if b == 10 || b == 13 { b = 32; };
+        if b != 32 && b != 61 {
+            if pxf_base64_value(b) < 0 { return None; };
+            chars.push(b);
+        };
+        i = i + 1;
+    }
+    let out: Vec<u8> = Vec::new();
+    let j: i64 = 0;
+    while j + 4 <= len(chars) {
+        let n: i64 = (pxf_base64_value(chars[j]) << 18)
+            | (pxf_base64_value(chars[j + 1]) << 12)
+            | (pxf_base64_value(chars[j + 2]) << 6)
+            | pxf_base64_value(chars[j + 3]);
+        out.push(((n >> 16) & 255) as u8);
+        out.push(((n >> 8) & 255) as u8);
+        out.push((n & 255) as u8);
+        j = j + 4;
+    }
+    let rem: i64 = len(chars) - j;
+    if rem == 3 {
+        let n: i64 = (pxf_base64_value(chars[j]) << 18)
+            | (pxf_base64_value(chars[j + 1]) << 12)
+            | (pxf_base64_value(chars[j + 2]) << 6);
+        out.push(((n >> 16) & 255) as u8);
+        out.push(((n >> 8) & 255) as u8);
+    } else if rem == 2 {
+        let n: i64 = (pxf_base64_value(chars[j]) << 18)
+            | (pxf_base64_value(chars[j + 1]) << 12);
+        out.push(((n >> 16) & 255) as u8);
+    };
+    return Some(str_from_vec(out));
+}
+
+struct PxfNode {
+    userinfo: Str,
+    host: Str,
+    port: i64,
+    query: Vec<EnvPair>,
+}
+
+fn pxf_parse_query(query: Str) -> Vec<EnvPair> {
+    let out: Vec<EnvPair> = Vec::new();
+    if pxf_len(query) == 0 { return out; };
+    let pairs: Vec<Str> = str_split_on_char(38, query);
+    let i: i64 = 0;
+    while i < len(pairs) {
+        let pair: Str = pairs[i];
+        let eq: i64 = pxf_index_byte(pair, 61);
+        if eq >= 0 {
+            out.push(EnvPair {
+                key: pxf_percent_decode(pxf_sub(pair, 0, eq)),
+                value: pxf_percent_decode(
+                    pxf_sub(pair, eq + 1, pxf_len(pair) - eq - 1)),
+            });
+        } else {
+            out.push(EnvPair {
+                key: pxf_percent_decode(pair),
+                value: pxf_lit(""),
+            });
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+struct PxfHostPort {
+    host: Str,
+    port: Str,
+}
+
+fn pxf_split_hostport(hostport: Str) -> PxfHostPort {
+    if pxf_starts_with(hostport, pxf_lit("[")) {
+        let close: i64 = pxf_index_byte(hostport, 93);
+        if close >= 0 && close + 2 < pxf_len(hostport)
+            && pxf_byte(hostport, close + 1) == 58 {
+            return PxfHostPort {
+                host: pxf_sub(hostport, 1, close - 1),
+                port: pxf_sub(hostport, close + 2,
+                    pxf_len(hostport) - close - 2),
+            };
+        };
+        return PxfHostPort { host: pxf_lit(""), port: pxf_lit("") };
+    };
+    let i: i64 = pxf_rindex_byte(hostport, 58);
+    if i >= 0 {
+        return PxfHostPort {
+            host: pxf_sub(hostport, 0, i),
+            port: pxf_sub(hostport, i + 1,
+                pxf_len(hostport) - i - 1),
+        };
+    };
+    return PxfHostPort { host: hostport, port: pxf_lit("") };
+}
+
+fn pxf_parse_node_url(rest_in: Str) -> Option<PxfNode> {
+    let rest: Str = rest_in;
+    let hash: i64 = pxf_index_byte(rest, 35);
+    if hash >= 0 { rest = pxf_sub(rest, 0, hash); };
+    let authority: Str = rest;
+    let query: Str = pxf_lit("");
+    let qmark: i64 = pxf_index_byte(rest, 63);
+    if qmark >= 0 {
+        authority = pxf_sub(rest, 0, qmark);
+        query = pxf_sub(rest, qmark + 1, pxf_len(rest) - qmark - 1);
+    };
+    let slash: i64 = pxf_index_byte(authority, 47);
+    if slash >= 0 {
+        authority = pxf_sub(authority, 0, slash);
+    };
+    let parsed_query: Vec<EnvPair> = pxf_parse_query(query);
+    let at: i64 = pxf_rindex_byte(authority, 64);
+    if at < 0 { return None; };
+    let userinfo: Str = pxf_percent_decode(
+        pxf_sub(authority, 0, at));
+    let hostport: Str = pxf_sub(
+        authority, at + 1, pxf_len(authority) - at - 1);
+    let hp: PxfHostPort = pxf_split_hostport(hostport);
+    let port: Option<i64> = pxf_int_of_string_opt(hp.port);
+    return match port {
+        Some(p) => {
+            if pxf_len(hp.host) != 0 && p > 0 && p <= 65535 {
+                Some(PxfNode {
+                    userinfo: userinfo,
+                    host: pxf_percent_decode(hp.host),
+                    port: p,
+                    query: parsed_query,
+                })
+            } else {
+                None
+            }
+        },
+        None => { None }
+    };
+}
+
+fn pxf_q(node: &PxfNode, key: string) -> Option<Str> {
+    return env_assoc_opt(node.query, pxf_lit(key));
+}
+
+fn pxf_str_field(key: string, value: Str) -> JsonTField {
+    return pxf_field(key, pxf_json_string(value));
+}
+
+fn pxf_int_field(key: string, value: i64) -> JsonTField {
+    return pxf_field(key, pxf_json_int(value));
+}
+
+fn pxf_bool_field(key: string, value: bool) -> JsonTField {
+    return pxf_field(key, pxf_json_bool(value));
+}
+
+fn pxf_json_string(s: Str) -> JsonT {
+    return JsonT::JString(s);
+}
+
+fn pxf_json_int(n: i64) -> JsonT {
+    return JsonT::JNumber(pxf_i64_str(n));
+}
+
+fn pxf_json_bool(b: bool) -> JsonT {
+    return JsonT::JBool(b);
+}
+
+fn pxf_opt_or_empty(v: Option<Str>) -> Str {
+    return match v {
+        Some(s) => { s },
+        None => { pxf_lit("") }
+    };
+}
+
+fn pxf_push_q_str(node: &PxfNode, param: string, key: string,
+        fields: Vec<JsonTField>) -> Vec<JsonTField> {
+    match pxf_q(node, format("{}", param)) {
+        Some(value) => {
+            if pxf_len(value) != 0 {
+                fields.push(pxf_str_field(
+                    format("{}", key), value));
+            };
+        },
+        None => {}
+    }
+    return fields;
+}
+
+fn pxf_push_q_list(node: &PxfNode, param: string, key: string,
+        fields: Vec<JsonTField>) -> Vec<JsonTField> {
+    match pxf_q(node, format("{}", param)) {
+        Some(value) => {
+            if pxf_len(value) != 0 {
+                let items: Vec<JsonT> = Vec::new();
+                let parts: Vec<Str> = str_split_on_char(44, value);
+                let i: i64 = 0;
+                while i < len(parts) {
+                    items.push(pxf_json_string(parts[i]));
+                    i = i + 1;
+                }
+                fields.push(pxf_field(
+                    format("{}", key), JsonT::JArray(items)));
+            };
+        },
+        None => {}
+    }
+    return fields;
+}
+
+fn pxf_tls_sni(node: &PxfNode,
+        fields: Vec<JsonTField>) -> Vec<JsonTField> {
+    return pxf_push_q_str(node, "sni", "server_name", fields);
+}
+
+fn pxf_tls_alpn(node: &PxfNode,
+        fields: Vec<JsonTField>) -> Vec<JsonTField> {
+    return pxf_push_q_list(node, "alpn", "alpn", fields);
+}
+
+fn pxf_tls_fp(node: &PxfNode,
+        fields: Vec<JsonTField>) -> Vec<JsonTField> {
+    match pxf_q(node, "fp") {
+        Some(fp) => {
+            if pxf_len(fp) != 0 {
+                let utls: Vec<JsonTField> = Vec::new();
+                utls.push(pxf_bool_field("enabled", true));
+                utls.push(pxf_str_field("fingerprint", fp));
+                fields.push(pxf_field("utls", JsonT::JObject(utls)));
+            };
+        },
+        None => {}
+    }
+    return fields;
+}
+
+fn pxf_tls_fields_head(node: &PxfNode, security: Str,
+        fields: Vec<JsonTField>) -> Vec<JsonTField> {
+    fields.push(pxf_bool_field("enabled", true));
+    let out: Vec<JsonTField> = pxf_tls_sni(node, fields);
+    let out2: Vec<JsonTField> = pxf_tls_alpn(node, out);
+    return pxf_tls_fp(node, out2);
+}
+
+fn pxf_tls_reality(node: &PxfNode,
+        fields: Vec<JsonTField>) -> Vec<JsonTField> {
+    let reality: Vec<JsonTField> = Vec::new();
+    reality.push(pxf_bool_field("enabled", true));
+    match pxf_q(node, "pbk") {
+        Some(pbk) => {
+            reality.push(pxf_str_field("public_key", pbk));
+        },
+        None => {}
+    }
+    match pxf_q(node, "sid") {
+        Some(sid) => {
+            reality.push(pxf_str_field("short_id", sid));
+        },
+        None => {}
+    }
+    fields.push(pxf_field("reality", JsonT::JObject(reality)));
+    return fields;
+}
+
+fn pxf_tls_insecure(node: &PxfNode,
+        fields: Vec<JsonTField>) -> Vec<JsonTField> {
+    match pxf_q(node, "insecure") {
+        Some(v) => {
+            if pxf_eq(v, "1") || pxf_eq(v, "true") {
+                fields.push(pxf_bool_field("insecure", true));
+            };
+        },
+        None => {}
+    }
+    return fields;
+}
+
+fn pxf_tls_fields_tail(node: &PxfNode, security: Str,
+        fields: Vec<JsonTField>) -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = fields;
+    if pxf_eq(security, "reality") {
+        out = pxf_tls_reality(node, out);
+    };
+    return pxf_tls_insecure(node, out);
+}
+
+fn pxf_tls_object(node: &PxfNode,
+        default_enabled: bool) -> Option<JsonT> {
+    let security: Str = pxf_lowercase(
+        pxf_opt_or_empty(pxf_q(node, "security")));
+    let enabled: bool = default_enabled;
+    if pxf_eq(security, "tls") || pxf_eq(security, "reality") {
+        enabled = true;
+    } else if pxf_eq(security, "none") {
+        enabled = false;
+    };
+    if !enabled { return None; };
+    let fields: Vec<JsonTField> = pxf_tls_fields_head(
+        node, security, Vec::new());
+    return Some(JsonT::JObject(
+        pxf_tls_fields_tail(node, security, fields)));
+}
+
+fn pxf_transport_ws_host(node: &PxfNode,
+        fields: Vec<JsonTField>) -> Vec<JsonTField> {
+    match pxf_q(node, "host") {
+        Some(host) => {
+            if pxf_len(host) != 0 {
+                let headers: Vec<JsonTField> = Vec::new();
+                headers.push(pxf_str_field("Host", host));
+                fields.push(pxf_field(
+                    "headers", JsonT::JObject(headers)));
+            };
+        },
+        None => {}
+    }
+    return fields;
+}
+
+fn pxf_transport_ws(node: &PxfNode) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(pxf_str_field("type", pxf_lit("ws")));
+    let out: Vec<JsonTField> =
+        pxf_push_q_str(node, "path", "path", fields);
+    return JsonT::JObject(pxf_transport_ws_host(node, out));
+}
+
+fn pxf_transport_grpc(node: &PxfNode) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(pxf_str_field("type", pxf_lit("grpc")));
+    match pxf_q(node, "serviceName") {
+        Some(name) => {
+            if pxf_len(name) != 0 {
+                fields.push(pxf_str_field(
+                    "service_name", name));
+            };
+        },
+        None => {}
+    }
+    return JsonT::JObject(fields);
+}
+
+fn pxf_transport_httpupgrade(node: &PxfNode) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(pxf_str_field("type", pxf_lit("httpupgrade")));
+    let out: Vec<JsonTField> =
+        pxf_push_q_str(node, "host", "host", fields);
+    let out2: Vec<JsonTField> =
+        pxf_push_q_str(node, "path", "path", out);
+    return JsonT::JObject(out2);
+}
+
+fn pxf_transport_http(node: &PxfNode) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(pxf_str_field("type", pxf_lit("http")));
+    let out: Vec<JsonTField> =
+        pxf_push_q_list(node, "host", "host", fields);
+    let out2: Vec<JsonTField> =
+        pxf_push_q_str(node, "path", "path", out);
+    return JsonT::JObject(out2);
+}
+
+fn pxf_transport_object(node: &PxfNode) -> Option<JsonT> {
+    let kind: Str = pxf_lowercase(
+        pxf_opt_or_empty(pxf_q(node, "type")));
+    let effective: Str = kind;
+    if pxf_len(kind) == 0 { effective = pxf_lit("tcp"); };
+    if pxf_eq(effective, "tcp") || pxf_eq(effective, "raw") {
+        return None;
+    };
+    if pxf_eq(effective, "ws") {
+        return Some(pxf_transport_ws(node));
+    };
+    if pxf_eq(effective, "grpc") {
+        return Some(pxf_transport_grpc(node));
+    };
+    if pxf_eq(effective, "httpupgrade") {
+        return Some(pxf_transport_httpupgrade(node));
+    };
+    if pxf_eq(effective, "http") || pxf_eq(effective, "h2") {
+        return Some(pxf_transport_http(node));
+    };
+    return None;
+}
+
+fn pxf_with_tls_transport(node: &PxfNode, default_tls: bool,
+        fields: Vec<JsonTField>) -> Vec<JsonTField> {
+    match pxf_tls_object(node, default_tls) {
+        Some(tls) => {
+            fields.push(pxf_field("tls", tls));
+        },
+        None => {}
+    }
+    match pxf_transport_object(node) {
+        Some(transport) => {
+            fields.push(pxf_field("transport", transport));
+        },
+        None => {}
+    }
+    return fields;
+}
+
+fn pxf_base_outbound(kind: Str, node: &PxfNode)
+        -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(pxf_str_field("type", kind));
+    fields.push(pxf_str_field("tag", pxf_lit("proxy")));
+    fields.push(pxf_str_field("server", node.host));
+    fields.push(pxf_int_field("server_port", node.port));
+    return fields;
+}
+
+struct PxfJsonResult {
+    ok: bool,
+    value: JsonT,
+    error: Str,
+}
+
+fn pxf_json_ok(value: JsonT) -> PxfJsonResult {
+    return PxfJsonResult {
+        ok: true, value: value, error: pxf_lit(""),
+    };
+}
+
+fn pxf_json_error(error: string) -> PxfJsonResult {
+    return PxfJsonResult {
+        ok: false, value: JsonT::JNull, error: pxf_lit(error),
+    };
+}
+
+
+fn pxf_json_has_type_string(obj: &JsonT) -> bool {
+    let found: bool = false;
+    match json_find(pxf_lit("type"), obj) {
+        Some(tv) => {
+            let tvalue: JsonT = tv;
+            match tvalue {
+                JsonT::JString(_) => { found = true; },
+                _ => {}
+            }
+        },
+        None => {}
+    }
+    return found;
+}
+
+fn pxf_json_strip_tag(fields: Vec<JsonTField>)
+        -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        if !pxf_eq(fields[i].key, "tag") {
+            out.push(fields[i]);
+        };
+        i = i + 1;
+    }
+    out.push(pxf_str_field("tag", pxf_lit("proxy")));
+    return out;
+}
+
+fn pxf_outbound_json_object(raw: Str) -> PxfJsonResult {
+    let value: JsonT = match jsonm_parse(raw) {
+        Some(json) => { json },
+        None => {
+            return pxf_json_error("invalid outbound JSON");
+        }
+    };
+    let fields: Vec<JsonTField> = match value {
+        JsonT::JObject(fs) => { fs },
+        _ => {
+            return pxf_json_error("invalid outbound JSON");
+        }
+    };
+    let obj: JsonT = JsonT::JObject(fields);
+    if !pxf_json_has_type_string(&obj) {
+        return pxf_json_error(
+            "outbound JSON needs a \"type\" field");
+    };
+    return pxf_json_ok(
+        JsonT::JObject(pxf_json_strip_tag(fields)));
+}
+
+fn pxf_outbound_vless(rest: Str) -> PxfJsonResult {
+    match pxf_parse_node_url(rest) {
+        Some(node) => {
+            let n: PxfNode = node;
+            let fields: Vec<JsonTField> = pxf_base_outbound(
+                pxf_lit("vless"), &n);
+            fields.push(pxf_str_field(
+                "uuid", n.userinfo));
+            match pxf_q(&n, "flow") {
+                Some(flow) => {
+                    if pxf_len(flow) != 0 {
+                        fields.push(pxf_str_field(
+                            "flow", flow));
+                    };
+                },
+                None => {}
+            }
+            return pxf_json_ok(JsonT::JObject(
+                pxf_with_tls_transport(&n, false, fields)));
+        },
+        None => {
+            return pxf_json_error("invalid vless node link");
+        }
+    }
+    return pxf_json_error("invalid vless node link");
+}
+
+fn pxf_outbound_trojan(rest: Str) -> PxfJsonResult {
+    match pxf_parse_node_url(rest) {
+        Some(node) => {
+            let n: PxfNode = node;
+            let fields: Vec<JsonTField> = pxf_base_outbound(
+                pxf_lit("trojan"), &n);
+            fields.push(pxf_str_field(
+                "password", n.userinfo));
+            return pxf_json_ok(JsonT::JObject(
+                pxf_with_tls_transport(&n, true, fields)));
+        },
+        None => {
+            return pxf_json_error("invalid trojan node link");
+        }
+    }
+    return pxf_json_error("invalid trojan node link");
+}
+
+fn pxf_hy2_obfs(node: &PxfNode,
+        fields: Vec<JsonTField>) -> Vec<JsonTField> {
+    match pxf_q(node, "obfs") {
+        Some(obfs_value) => {
+            match pxf_q(node, "obfs-password") {
+                Some(password) => {
+                    if pxf_len(obfs_value) != 0 {
+                        let ob: Vec<JsonTField> = Vec::new();
+                        ob.push(pxf_str_field("type", obfs_value));
+                        ob.push(pxf_str_field(
+                            "password", password));
+                        fields.push(pxf_field(
+                            "obfs", JsonT::JObject(ob)));
+                    };
+                },
+                None => {}
+            }
+        },
+        None => {}
+    }
+    return fields;
+}
+
+fn pxf_push_tls(node: &PxfNode, default_tls: bool,
+        fields: Vec<JsonTField>) -> Vec<JsonTField> {
+    match pxf_tls_object(node, default_tls) {
+        Some(tls) => {
+            fields.push(pxf_field("tls", tls));
+        },
+        None => {}
+    }
+    return fields;
+}
+
+fn pxf_hy2_fields(node: &PxfNode) -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = pxf_base_outbound(
+        pxf_lit("hysteria2"), node);
+    fields.push(pxf_str_field("password", node.userinfo));
+    let out: Vec<JsonTField> = pxf_hy2_obfs(node, fields);
+    return pxf_push_tls(node, true, out);
+}
+
+fn pxf_outbound_hysteria2(rest: Str) -> PxfJsonResult {
+    match pxf_parse_node_url(rest) {
+        Some(node) => {
+            let n: PxfNode = node;
+            return pxf_json_ok(
+                JsonT::JObject(pxf_hy2_fields(&n)));
+        },
+        None => {
+            return pxf_json_error("invalid hysteria2 node link");
+        }
+    }
+    return pxf_json_error("invalid hysteria2 node link");
+}
+
+struct PxfSsParsed {
+    ok: bool,
+    method: Str,
+    password: Str,
+    node: PxfNode,
+}
+
+fn pxf_ss_none() -> PxfSsParsed {
+    return PxfSsParsed {
+        ok: false, method: pxf_lit(""), password: pxf_lit(""),
+        node: PxfNode {
+            userinfo: pxf_lit(""), host: pxf_lit(""), port: 0,
+            query: Vec::new(),
+        },
+    };
+}
+
+fn pxf_ss_split_credentials(credentials: Str, node: PxfNode)
+        -> PxfSsParsed {
+    let i: i64 = pxf_index_byte(credentials, 58);
+    if i < 0 { return pxf_ss_none(); };
+    return PxfSsParsed {
+        ok: true,
+        method: pxf_sub(credentials, 0, i),
+        password: pxf_sub(
+            credentials, i + 1, pxf_len(credentials) - i - 1),
+        node: node,
+    };
+}
+
+fn pxf_ss_parse(rest: Str) -> PxfSsParsed {
+    match pxf_parse_node_url(rest) {
+        Some(node) => {
+            let n: PxfNode = node;
+            if pxf_contains_byte(n.userinfo, 58) {
+                return pxf_ss_split_credentials(n.userinfo, n);
+            };
+            match pxf_base64_decode(n.userinfo) {
+                Some(credentials) => {
+                    return pxf_ss_split_credentials(
+                        credentials, n);
+                },
+                None => { return pxf_ss_none(); }
+            }
+        },
+        None => {
+            let body: Str = rest;
+            let hash: i64 = pxf_index_byte(body, 35);
+            if hash >= 0 { body = pxf_sub(body, 0, hash); };
+            match pxf_base64_decode(body) {
+                Some(decoded) => {
+                    match pxf_parse_node_url(decoded) {
+                        Some(node) => {
+                            let n: PxfNode = node;
+                            return pxf_ss_split_credentials(
+                                n.userinfo, n);
+                        },
+                        None => { return pxf_ss_none(); }
+                    }
+                },
+                None => { return pxf_ss_none(); }
+            }
+        }
+    }
+    return pxf_ss_none();
+}
+
+fn pxf_outbound_ss(rest: Str) -> PxfJsonResult {
+    let parsed: PxfSsParsed = pxf_ss_parse(rest);
+    if !parsed.ok {
+        return pxf_json_error("invalid shadowsocks node link");
+    };
+    let fields: Vec<JsonTField> = pxf_base_outbound(
+        pxf_lit("shadowsocks"), &parsed.node);
+    fields.push(pxf_str_field(
+        "method", parsed.method));
+    fields.push(pxf_str_field(
+        "password", parsed.password));
+    return pxf_json_ok(JsonT::JObject(fields));
+}
+
+fn pxf_vmess_get(obj: &JsonT, key: string) -> Str {
+    let found: Option<JsonT> = json_find(pxf_lit(key), obj);
+    return match found {
+        Some(v) => {
+            let value: JsonT = v;
+            match value {
+                JsonT::JString(s) => { s },
+                JsonT::JNumber(n) => { n },
+                _ => { pxf_lit("") }
+            }
+        },
+        None => { pxf_lit("") }
+    };
+}
+
+fn pxf_vmess_node(obj: &JsonT, uuid: Str, host: Str,
+        port: i64) -> PxfNode {
+    let query: Vec<EnvPair> = Vec::new();
+    query.push(EnvPair {
+        key: pxf_lit("type"), value: pxf_vmess_get(obj, "net"),
+    });
+    query.push(EnvPair {
+        key: pxf_lit("host"), value: pxf_vmess_get(obj, "host"),
+    });
+    query.push(EnvPair {
+        key: pxf_lit("path"), value: pxf_vmess_get(obj, "path"),
+    });
+    query.push(EnvPair {
+        key: pxf_lit("security"),
+        value: pxf_vmess_get(obj, "tls"),
+    });
+    query.push(EnvPair {
+        key: pxf_lit("sni"), value: pxf_vmess_get(obj, "sni"),
+    });
+    return PxfNode {
+        userinfo: uuid, host: host, port: port, query: query,
+    };
+}
+
+fn pxf_vmess_fields(obj: &JsonT, node: &PxfNode, uuid: Str)
+        -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> =
+        pxf_base_outbound(pxf_lit("vmess"), node);
+    fields.push(pxf_str_field("uuid", uuid));
+    let scy: Str = pxf_vmess_get(obj, "scy");
+    if pxf_len(scy) == 0 { scy = pxf_lit("auto"); };
+    fields.push(pxf_str_field("security", scy));
+    let aid: i64 = 0;
+    match pxf_int_of_string_opt(pxf_vmess_get(obj, "aid")) {
+        Some(v) => { aid = v; },
+        None => {}
+    }
+    fields.push(pxf_int_field("alter_id", aid));
+    return fields;
+}
+
+fn pxf_vmess_decode(rest: Str) -> PxfJsonResult {
+    let body: Str = rest;
+    let hash: i64 = pxf_index_byte(body, 35);
+    if hash >= 0 { body = pxf_sub(body, 0, hash); };
+    let decoded: Str = match pxf_base64_decode(body) {
+        Some(d) => { d },
+        None => {
+            return pxf_json_error("invalid vmess node link");
+        }
+    };
+    let obj: JsonT = match jsonm_parse(decoded) {
+        Some(json) => { json },
+        None => {
+            return pxf_json_error("invalid vmess node link");
+        }
+    };
+    return pxf_json_ok(obj);
+}
+
+fn pxf_outbound_vmess(rest: Str) -> PxfJsonResult {
+    let decoded: PxfJsonResult = pxf_vmess_decode(rest);
+    if !decoded.ok { return decoded; };
+    let obj: JsonT = decoded.value;
+    let is_object: bool = false;
+    match obj {
+        JsonT::JObject(_) => { is_object = true; },
+        _ => {}
+    }
+    if !is_object {
+        return pxf_json_error("invalid vmess node link");
+    };
+    let host: Str = pxf_vmess_get(&obj, "add");
+    let uuid: Str = pxf_vmess_get(&obj, "id");
+    let port_value: i64 = 0;
+    let has_port: bool = false;
+    match pxf_int_of_string_opt(pxf_vmess_get(&obj, "port")) {
+        Some(pv) => {
+            port_value = pv;
+            has_port = true;
+        },
+        None => {}
+    }
+    if pxf_len(host) == 0 || pxf_len(uuid) == 0 || !has_port {
+        return pxf_json_error("invalid vmess node link");
+    };
+    let node: PxfNode = pxf_vmess_node(
+        &obj, uuid, host, port_value);
+    let fields: Vec<JsonTField> =
+        pxf_vmess_fields(&obj, &node, uuid);
+    return pxf_json_ok(JsonT::JObject(
+        pxf_with_tls_transport(&node, false, fields)));
+}
+
+fn pxf_outbound_dispatch(scheme: Str, rest: Str)
+        -> PxfJsonResult {
+    if pxf_eq(scheme, "vless") {
+        return pxf_outbound_vless(rest);
+    };
+    if pxf_eq(scheme, "trojan") {
+        return pxf_outbound_trojan(rest);
+    };
+    if pxf_eq(scheme, "hysteria2") || pxf_eq(scheme, "hy2") {
+        return pxf_outbound_hysteria2(rest);
+    };
+    if pxf_eq(scheme, "ss") {
+        return pxf_outbound_ss(rest);
+    };
+    if pxf_eq(scheme, "vmess") {
+        return pxf_outbound_vmess(rest);
+    };
+    return pxf_json_error(
+        "unsupported node link (use vless://, vmess://, trojan://, ss://, hysteria2://, or a sing-box outbound JSON object)");
+}
+
+fn pxf_outbound_of_node(raw_in: Str) -> PxfJsonResult {
+    let raw: Str = pxf_trim(raw_in);
+    if pxf_len(raw) == 0 {
+        return pxf_json_error("empty node");
+    };
+    if pxf_starts_with(raw, pxf_lit("{")) {
+        return pxf_outbound_json_object(raw);
+    };
+    match pxf_scheme_of(raw) {
+        Some(scheme) => {
+            let rest: Str = pxf_sub(raw, pxf_len(scheme) + 3,
+                pxf_len(raw) - pxf_len(scheme) - 3);
+            return pxf_outbound_dispatch(scheme, rest);
+        },
+        None => {
+            return pxf_json_error("unrecognized node format");
+        }
+    }
+    return pxf_json_error("unrecognized node format");
+}
+
+fn pxf_config_inbound(port: i64) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(pxf_str_field(
+        "type", pxf_lit("mixed")));
+    fields.push(pxf_str_field(
+        "tag", pxf_lit("mixed-in")));
+    fields.push(pxf_str_field(
+        "listen", pxf_lit("127.0.0.1")));
+    fields.push(pxf_int_field("listen_port", port));
+    return JsonT::JObject(fields);
+}
+
+fn pxf_config_log_field() -> JsonTField {
+    let log_fields: Vec<JsonTField> = Vec::new();
+    log_fields.push(pxf_str_field(
+        "level", pxf_lit("warn")));
+    return pxf_field("log", JsonT::JObject(log_fields));
+}
+
+fn pxf_config_inbounds_field(port: i64) -> JsonTField {
+    let inbounds: Vec<JsonT> = Vec::new();
+    inbounds.push(pxf_config_inbound(port));
+    return pxf_field("inbounds", JsonT::JArray(inbounds));
+}
+
+fn pxf_config_direct() -> JsonT {
+    let direct_fields: Vec<JsonTField> = Vec::new();
+    direct_fields.push(pxf_str_field(
+        "type", pxf_lit("direct")));
+    direct_fields.push(pxf_str_field(
+        "tag", pxf_lit("direct")));
+    return JsonT::JObject(direct_fields);
+}
+
+fn pxf_config_outbounds_field(outbound: JsonT) -> JsonTField {
+    let outbounds: Vec<JsonT> = Vec::new();
+    outbounds.push(outbound);
+    outbounds.push(pxf_config_direct());
+    return pxf_field("outbounds", JsonT::JArray(outbounds));
+}
+
+fn pxf_config_route_field() -> JsonTField {
+    let route_fields: Vec<JsonTField> = Vec::new();
+    route_fields.push(pxf_str_field(
+        "final", pxf_lit("proxy")));
+    return pxf_field("route", JsonT::JObject(route_fields));
+}
+
+fn pxf_config_of_outbound(port: i64, outbound: JsonT) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(pxf_config_log_field());
+    fields.push(pxf_config_inbounds_field(port));
+    fields.push(pxf_config_outbounds_field(outbound));
+    fields.push(pxf_config_route_field());
+    return JsonT::JObject(fields);
+}
+
+fn pxf_is_executable(host: &PxfHost, path: Str) -> bool {
+    let index: i64 = pxf_file_index(host, path);
+    if index < 0 { return false; };
+    return host.files[index].executable;
+}
+
+fn pxf_find_sing_box(host: &PxfHost) -> Option<Str> {
+    let candidates: Vec<Str> = Vec::new();
+    match pxf_env_get(host, pxf_lit("SINGBOX_BIN")) {
+        Some(path) => {
+            if pxf_len(path) != 0 { candidates.push(path); };
+        },
+        None => {}
+    }
+    match pxf_env_get(host, pxf_lit("PATH")) {
+        Some(path) => {
+            let dirs: Vec<Str> = str_split_on_char(58, path);
+            let i: i64 = 0;
+            while i < len(dirs) {
+                if pxf_len(dirs[i]) == 0 {
+                    candidates.push(pxf_lit("sing-box"));
+                } else {
+                    candidates.push(str_cat(
+                        dirs[i], pxf_lit("/sing-box")));
+                };
+                i = i + 1;
+            }
+        },
+        None => {}
+    }
+    candidates.push(pxf_lit("/usr/local/bin/sing-box"));
+    candidates.push(pxf_lit("/usr/bin/sing-box"));
+    let j: i64 = 0;
+    while j < len(candidates) {
+        if pxf_is_executable(host, candidates[j]) {
+            return Some(candidates[j]);
+        };
+        j = j + 1;
+    }
+    return None;
+}
+
+fn pxf_config_target(host: &PxfHost) -> Str {
+    match pxf_env_get(host, pxf_lit("SINGBOX_CONFIG")) {
+        Some(path) => {
+            if pxf_len(path) != 0 { return path; };
+        },
+        None => {}
+    }
+    let paths: GlobalPaths = pxf_paths(host);
+    return filename_concat(paths.config, pxf_lit("sing-box.json"));
+}
+
+fn pxf_existing_config(host: &PxfHost) -> Option<Str> {
+    let target: Str = pxf_config_target(host);
+    if pxf_exists(host, target) { return Some(target); };
+    let no_env: bool = false;
+    match pxf_env_get(host, pxf_lit("SINGBOX_CONFIG")) {
+        Some(_) => {},
+        None => { no_env = true; }
+    }
+    if no_env && pxf_exists(host, pxf_lit("/etc/sing-box/config.json")) {
+        return Some(pxf_lit("/etc/sing-box/config.json"));
+    };
+    return None;
+}
+
+fn pxf_port_of_inbounds(items: &Vec<JsonT>) -> Option<i64> {
+    let i: i64 = 0;
+    while i < len(items) {
+        let found: Option<JsonT> = json_find(
+            pxf_lit("listen_port"), &items[i]);
+        match found {
+            Some(v) => {
+                let value: JsonT = v;
+                match pxf_json_as_int(&value) {
+                    Some(port) => { return Some(port); },
+                    None => {}
+                }
+            },
+            None => {}
+        }
+        i = i + 1;
+    }
+    return None;
+}
+
+fn pxf_port_of_config(host: &PxfHost, path: Str) -> Option<i64> {
+    let content: Str = match pxf_read_file(host, path) {
+        Some(c) => { c },
+        None => { return None; }
+    };
+    let json: JsonT = match jsonm_parse(content) {
+        Some(j) => { j },
+        None => { return None; }
+    };
+    let inbounds: JsonT = match json_find(
+            pxf_lit("inbounds"), &json) {
+        Some(v) => { v },
+        None => { return None; }
+    };
+    let items: Vec<JsonT> = match inbounds {
+        JsonT::JArray(list) => { list },
+        _ => { return None; }
+    };
+    let i: i64 = 0;
+    while i < len(items) {
+        let item: JsonT = items[i];
+        match json_find(pxf_lit("listen_port"), &item) {
+            Some(port_json) => {
+                let port_value: JsonT = port_json;
+                match pxf_json_as_int(&port_value) {
+                    Some(p) => { return Some(p); },
+                    None => {}
+                }
+            },
+            None => {}
+        }
+        i = i + 1;
+    }
+    return None;
+}
+
+fn pxf_free_port(host: &PxfHost) -> i64 {
+    while host.free_cursor < len(host.free_ports) {
+        let port: i64 = host.free_ports[host.free_cursor];
+        host.free_cursor = host.free_cursor + 1;
+        if port > 1024 && port != 1080 && port != 3128
+            && port != 7890 && port != 8080 && port != 10808 {
+            return port;
+        };
+    }
+    return 18080;
+}
+
+fn pxf_port_listening(host: &PxfHost, port: i64) -> bool {
+    let i: i64 = 0;
+    while i < len(host.listening) {
+        if pxf_eq(host.listening[i].host, "127.0.0.1")
+            && host.listening[i].port == port {
+            return true;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn pxf_set_mixed_env(host: &PxfHost, port: i64) {
+    let http: Str = str_cat(
+        pxf_lit("http://127.0.0.1:"), pxf_i64_str(port));
+    let socks: Str = str_cat(
+        pxf_lit("socks5h://127.0.0.1:"), pxf_i64_str(port));
+    pxf_env_set(host, pxf_lit("HTTP_PROXY"), http);
+    pxf_env_set(host, pxf_lit("http_proxy"), http);
+    pxf_env_set(host, pxf_lit("HTTPS_PROXY"), http);
+    pxf_env_set(host, pxf_lit("https_proxy"), http);
+    pxf_env_set(host, pxf_lit("ALL_PROXY"), socks);
+    pxf_env_set(host, pxf_lit("all_proxy"), socks);
+}
+
+fn pxf_next_start(host: &PxfHost) -> PxfStartRes {
+    if host.start_cursor < len(host.start_script) {
+        let res: PxfStartRes = host.start_script[host.start_cursor];
+        host.start_cursor = host.start_cursor + 1;
+        return res;
+    };
+    return PxfStartRes { kind: 0, message: pxf_lit("") };
+}
+
+fn pxf_start_sing_box(host: &PxfHost, bin: Str, config: Str,
+        port: i64) -> PxfResult {
+    if pxf_port_listening(host, port) {
+        pxf_set_mixed_env(host, port);
+        return pxf_ok();
+    };
+    let paths: GlobalPaths = pxf_paths(host);
+    let log_path: Str = filename_concat(
+        paths.state, pxf_lit("sing-box.log"));
+    pxf_mkdir_p(host, filename_dirname(log_path));
+    if pxf_parent_blocked(host, log_path)
+        || pxf_is_dir(host, log_path) {
+        let message: Str = pxf_lit("Not a directory");
+        if pxf_is_dir(host, log_path) {
+            message = pxf_lit("Is a directory");
+        };
+        return pxf_error(str_cat(
+            pxf_lit("--proxy: cannot start sing-box: "), message));
+    };
+    let existing_log: Str = pxf_opt_or_empty(
+        pxf_read_file(host, log_path));
+    pxf_put_file(host, log_path, existing_log, 384, false, false);
+    let argv: Str = bin;
+    argv = str_cat(argv, pxf_lit(" run -c "));
+    argv = str_cat(argv, config);
+    let res: PxfStartRes = pxf_next_start(host);
+    if res.kind == 3 {
+        return pxf_error(str_cat(
+            pxf_lit("--proxy: cannot start sing-box: "),
+            res.message));
+    };
+    host.spawn_log.push(argv);
+    if res.kind == 1 {
+        return pxf_error(str_cat(
+            pxf_lit("--proxy: sing-box exited during startup (see "),
+            str_cat(log_path, pxf_lit(")"))));
+    };
+    if res.kind == 2 {
+        let message: Str = pxf_lit(
+            "--proxy: sing-box did not start listening on 127.0.0.1:");
+        message = str_cat(message, pxf_i64_str(port));
+        message = str_cat(message, pxf_lit(" (see "));
+        message = str_cat(message, log_path);
+        message = str_cat(message, pxf_lit(")"));
+        return pxf_error(message);
+    };
+    host.listening.push(PxfListen {
+        host: pxf_lit("127.0.0.1"), port: port,
+    });
+    pxf_set_mixed_env(host, port);
+    return pxf_ok();
+}
+
+fn pxf_write_config(host: &PxfHost, path: Str,
+        config: &JsonT) -> PxfResult {
+    pxf_mkdir_p(host, filename_dirname(path));
+    if pxf_is_dir(host, path) {
+        return pxf_error(pxf_lit(
+            "--proxy: cannot write sing-box config: Is a directory"));
+    };
+    if pxf_parent_blocked(host, path) {
+        return pxf_error(pxf_lit(
+            "--proxy: cannot write sing-box config: Not a directory"));
+    };
+    let text: Str = str_cat(
+        pxf_json_to_string_pretty(config), pxf_lit("\n"));
+    pxf_put_file(host, path, text, 384, false, false);
+    return pxf_ok();
+}
+
+fn pxf_print_install_guidance(host: &PxfHost) {
+    pxf_stderr_line(host, pxf_lit(
+        "[proxy] sing-box 未安装 (sing-box is not installed)."));
+    pxf_stderr_line(host, pxf_lit(
+        "  安装 (Debian/Ubuntu): sudo apt-get install -y sing-box"));
+    pxf_stderr_line(host, pxf_lit(
+        "  或从 https://sing-box.sagernet.org/ 下载官方二进制放到 PATH。"));
+}
+
+// ---- system proxy ----
+
+fn pxf_first_env(host: &PxfHost, names: Vec<Str>) -> Option<Str> {
+    let i: i64 = 0;
+    while i < len(names) {
+        match pxf_env_get(host, names[i]) {
+            Some(value) => {
+                let trimmed: Str = pxf_trim(value);
+                if pxf_len(trimmed) != 0 {
+                    return Some(trimmed);
+                };
+            },
+            None => {}
+        }
+        i = i + 1;
+    }
+    return None;
+}
+
+fn pxf_names2(a: string, b: string) -> Vec<Str> {
+    let names: Vec<Str> = Vec::new();
+    names.push(pxf_lit(a));
+    names.push(pxf_lit(b));
+    return names;
+}
+
+fn pxf_system_proxy_value(host: &PxfHost) -> Option<Str> {
+    match pxf_first_env(host, pxf_names2(
+            "https_proxy", "HTTPS_PROXY")) {
+        Some(v) => { return Some(v); },
+        None => {}
+    }
+    match pxf_first_env(host, pxf_names2(
+            "http_proxy", "HTTP_PROXY")) {
+        Some(v) => { return Some(v); },
+        None => {}
+    }
+    return pxf_first_env(host, pxf_names2(
+        "all_proxy", "ALL_PROXY"));
+}
+
+fn pxf_system_proxy_present(host: &PxfHost) -> bool {
+    match pxf_system_proxy_value(host) {
+        Some(_) => { return true; },
+        None => { return false; }
+    }
+}
+
+struct PxfHostPortOpt {
+    ok: bool,
+    host: Str,
+    port: i64,
+}
+
+fn pxf_proxy_host_port(value_in: Str) -> PxfHostPortOpt {
+    let value: Str = value_in;
+    match pxf_scheme_of(value) {
+        Some(_) => {},
+        None => { value = str_cat(pxf_lit("http://"), value); }
+    }
+    let scheme: Str = pxf_opt_or_empty(pxf_scheme_of(value));
+    if pxf_len(scheme) == 0 { scheme = pxf_lit("http"); };
+    let rest: Str = pxf_sub(value, pxf_len(scheme) + 3,
+        pxf_len(value) - pxf_len(scheme) - 3);
+    let authority: Str = rest;
+    let slash: i64 = pxf_index_byte(rest, 47);
+    if slash >= 0 { authority = pxf_sub(rest, 0, slash); };
+    let hostport: Str = authority;
+    let at: i64 = pxf_rindex_byte(authority, 64);
+    if at >= 0 {
+        hostport = pxf_sub(
+            authority, at + 1, pxf_len(authority) - at - 1);
+    };
+    let default_port: i64 = 80;
+    if pxf_eq(scheme, "https") { default_port = 443; };
+    if pxf_eq(scheme, "socks5") || pxf_eq(scheme, "socks5h") {
+        default_port = 1080;
+    };
+    if pxf_starts_with(hostport, pxf_lit("[")) {
+        let close: i64 = pxf_index_byte(hostport, 93);
+        if close < 0 {
+            return PxfHostPortOpt {
+                ok: false, host: pxf_lit(""), port: 0,
+            };
+        };
+        let host: Str = pxf_sub(hostport, 1, close - 1);
+        if close + 2 < pxf_len(hostport)
+            && pxf_byte(hostport, close + 1) == 58 {
+            match pxf_int_of_string_opt(pxf_sub(
+                    hostport, close + 2,
+                    pxf_len(hostport) - close - 2)) {
+                Some(port) => {
+                    return PxfHostPortOpt {
+                        ok: true, host: host, port: port,
+                    };
+                },
+                None => {
+                    return PxfHostPortOpt {
+                        ok: false, host: pxf_lit(""), port: 0,
+                    };
+                }
+            }
+        };
+        return PxfHostPortOpt {
+            ok: true, host: host, port: default_port,
+        };
+    };
+    let i: i64 = pxf_rindex_byte(hostport, 58);
+    if i > 0 {
+        match pxf_int_of_string_opt(pxf_sub(
+                hostport, i + 1, pxf_len(hostport) - i - 1)) {
+            Some(port) => {
+                return PxfHostPortOpt {
+                    ok: true, host: pxf_sub(hostport, 0, i),
+                    port: port,
+                };
+            },
+            None => {
+                return PxfHostPortOpt {
+                    ok: false, host: pxf_lit(""), port: 0,
+                };
+            }
+        }
+    };
+    if pxf_len(hostport) == 0 {
+        return PxfHostPortOpt {
+            ok: false, host: pxf_lit(""), port: 0,
+        };
+    };
+    return PxfHostPortOpt {
+        ok: true, host: hostport, port: default_port,
+    };
+}
+
+fn pxf_is_ipv4(host: Str) -> bool {
+    let parts: Vec<Str> = str_split_on_char(46, host);
+    if len(parts) != 4 { return false; };
+    let i: i64 = 0;
+    while i < 4 {
+        if pxf_len(parts[i]) == 0 { return false; };
+        let j: i64 = 0;
+        while j < pxf_len(parts[i]) {
+            let b: i64 = pxf_byte(parts[i], j);
+            if b < 48 || b > 57 { return false; };
+            j = j + 1;
+        }
+        match pxf_int_of_string_opt(parts[i]) {
+            Some(v) => {
+                if v > 255 { return false; };
+            },
+            None => { return false; }
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn pxf_tcp_connectable(host: &PxfHost, name: Str,
+        port: i64) -> bool {
+    let addr: Str = name;
+    if !pxf_is_ipv4(name) {
+        match env_assoc_opt(host.dns, name) {
+            Some(ip) => { addr = ip; },
+            None => { return false; }
+        }
+    };
+    let i: i64 = 0;
+    while i < len(host.listening) {
+        if str_equal(host.listening[i].host, addr)
+            && host.listening[i].port == port {
+            return true;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn pxf_system_proxy_connectable(host: &PxfHost) -> bool {
+    match pxf_system_proxy_value(host) {
+        Some(value) => {
+            let hp: PxfHostPortOpt = pxf_proxy_host_port(value);
+            if hp.ok {
+                return pxf_tcp_connectable(host, hp.host, hp.port);
+            };
+            return false;
+        },
+        None => { return false; }
+    }
+}
+
+fn pxf_unset_all_proxy_env(host: &PxfHost) {
+    let names: Vec<Str> = pxf_proxy_env_names();
+    let i: i64 = 0;
+    while i < len(names) {
+        pxf_unset_env(host, names[i]);
+        i = i + 1;
+    }
+}
+
+// ---- prompts ----
+
+fn pxf_prompt_choice(host: &PxfHost, default: Str,
+        options: Vec<EnvPair>) -> Str {
+    let i: i64 = 0;
+    while i < len(options) {
+        pxf_stderr_line(host, str_cat(str_cat(str_cat(
+            pxf_lit("  "), options[i].key), pxf_lit(") ")),
+            options[i].value));
+        i = i + 1;
+    }
+    let keys: Str = pxf_lit("");
+    let j: i64 = 0;
+    while j < len(options) {
+        if j > 0 { keys = str_cat(keys, pxf_lit("/")); };
+        keys = str_cat(keys, options[j].key);
+        j = j + 1;
+    }
+    let prompt: Str = pxf_lit("[proxy] 请选择 [");
+    prompt = str_cat(prompt, keys);
+    prompt = str_cat(prompt, pxf_lit("] (回车 = "));
+    prompt = str_cat(prompt, default);
+    prompt = str_cat(prompt, pxf_lit("): "));
+    pxf_stderr(host, prompt);
+    match pxf_read_line(host) {
+        Some(line) => {
+            let trimmed: Str = pxf_trim(line);
+            if pxf_len(trimmed) == 0 { return default; };
+            let k: i64 = 0;
+            while k < len(options) {
+                if str_equal(options[k].key, trimmed) {
+                    return trimmed;
+                };
+                k = k + 1;
+            }
+            return default;
+        },
+        None => { return default; }
+    }
+    return default;
+}
+
+fn pxf_prompt_node(host: &PxfHost, skip_label: Str)
+        -> Option<Str> {
+    let prompt: Str = pxf_lit(
+        "[proxy] 输入节点链接 (vless:// vmess:// trojan:// ss:// hysteria2://，或 sing-box outbound JSON)，直接回车");
+    prompt = str_cat(prompt, skip_label);
+    prompt = str_cat(prompt, pxf_lit("\n[proxy] (输入不回显): "));
+    pxf_stderr(host, prompt);
+    let line: Option<Str> = pxf_read_line(host);
+    if host.tcgetattr_ok {
+        pxf_stderr(host, pxf_lit("\n"));
+    };
+    match line {
+        Some(text) => {
+            let trimmed: Str = pxf_trim(text);
+            if pxf_len(trimmed) == 0 { return None; };
+            return Some(trimmed);
+        },
+        None => { return None; }
+    }
+    return None;
+}
+
+// ---- flows ----
+
+fn pxf_direct(host: &PxfHost) -> PxfResult {
+    pxf_unset_all_proxy_env(host);
+    pxf_stderr_line(host, pxf_lit(
+        "[proxy] 本次直连 (direct connection)。"));
+    return pxf_ok();
+}
+
+fn pxf_custom_node(host: &PxfHost, bin: Option<Str>,
+        node: Str) -> PxfResult {
+    let outbound: PxfJsonResult = pxf_outbound_of_node(node);
+    if !outbound.ok {
+        return pxf_error(str_cat(str_cat(
+            pxf_lit("--proxy: "), outbound.error),
+            pxf_lit(" (node not saved)")));
+    };
+    let port: i64 = pxf_free_port(host);
+    let target: Str = pxf_config_target(host);
+    let config: JsonT = pxf_config_of_outbound(
+        port, outbound.value);
+    let written: PxfResult = pxf_write_config(
+        host, target, &config);
+    if !written.ok { return written; };
+    pxf_stderr_line(host, str_cat(str_cat(
+        pxf_lit("[proxy] 配置已保存到 "), target),
+        pxf_lit("。")));
+    match bin {
+        Some(bin_path) => {
+            return pxf_start_sing_box(
+                host, bin_path, target, port);
+        },
+        None => {
+            return pxf_error(pxf_lit(
+                "--proxy: sing-box 未安装，安装后重新运行 --proxy 即可使用已保存的配置"));
+        }
+    }
+    return pxf_direct(host);
+}
+
+fn pxf_custom_skip(host: &PxfHost, bin: Option<Str>,
+        existing: Option<Str>) -> PxfResult {
+    let bin_path: Str = match bin {
+        Some(b) => { b },
+        None => { return pxf_direct(host); }
+    };
+    let config: Str = match existing {
+        Some(c) => { c },
+        None => { return pxf_direct(host); }
+    };
+    let port: i64 = match pxf_port_of_config(host, config) {
+        Some(p) => { p },
+        None => {
+            return pxf_error(str_cat(
+                pxf_lit("--proxy: no listen_port found in sing-box config "),
+                config));
+        }
+    };
+    return pxf_start_sing_box(host, bin_path, config, port);
+}
+
+fn pxf_custom_flow(host: &PxfHost, bin: Option<Str>,
+        existing: Option<Str>) -> PxfResult {
+    let has_existing: bool = false;
+    match existing {
+        Some(_) => { has_existing = true; },
+        None => {}
+    }
+    if !has_existing {
+        pxf_stderr_line(host, str_cat(str_cat(
+            pxf_lit("[proxy] 未找到 sing-box 配置 (将保存到 "),
+            pxf_config_target(host)), pxf_lit(")。")));
+    };
+    if !host.isatty {
+        pxf_stderr_line(host, pxf_lit(
+            "[proxy] 非交互终端，跳过节点输入。"));
+        return pxf_direct(host);
+    };
+    let skip_label: Str = pxf_lit("跳过");
+    if has_existing {
+        skip_label = pxf_lit("使用已保存的 sing-box 配置");
+    };
+    let node: Str = hs("");
+    let has_node: bool = false;
+    match pxf_prompt_node(host, skip_label) {
+        Some(n) => {
+            node = n;
+            has_node = true;
+        },
+        None => {}
+    }
+    if has_node {
+        return pxf_custom_node(host, bin, node);
+    };
+    return pxf_custom_skip(host, bin, existing);
+}
+
+fn pxf_system_flow(host: &PxfHost, bin: Option<Str>,
+        existing: Option<Str>) -> PxfResult {
+    let host_port: PxfHostPortOpt = PxfHostPortOpt {
+        ok: false, host: pxf_lit(""), port: 0,
+    };
+    match pxf_system_proxy_value(host) {
+        Some(value) => {
+            host_port = pxf_proxy_host_port(value);
+        },
+        None => {}
+    }
+    if host_port.ok {
+        pxf_stderr_line(host, str_cat(str_cat(str_cat(
+            pxf_lit("[proxy] 检查系统代理连通性 "),
+            host_port.host), pxf_lit(":")),
+            str_cat(pxf_i64_str(host_port.port),
+                pxf_lit(" ..."))));
+    } else {
+        pxf_stderr_line(host, pxf_lit(
+            "[proxy] 检查系统代理连通性 ..."));
+    };
+    if pxf_system_proxy_connectable(host) {
+        pxf_stderr_line(host, pxf_lit(
+            "[proxy] 系统代理连通，使用系统代理配置。"));
+        return pxf_ok();
+    };
+    pxf_stderr_line(host, pxf_lit(
+        "[proxy] 系统代理无法连通 (system proxy unreachable)。"));
+    if !host.isatty {
+        pxf_stderr_line(host, pxf_lit(
+            "[proxy] 非交互终端，改为直连。"));
+        return pxf_direct(host);
+    };
+    let options: Vec<EnvPair> = Vec::new();
+    options.push(EnvPair {
+        key: pxf_lit("1"),
+        value: pxf_lit("继续使用系统代理配置"),
+    });
+    options.push(EnvPair {
+        key: pxf_lit("2"),
+        value: pxf_lit("自定义输入节点 (sing-box)"),
+    });
+    options.push(EnvPair {
+        key: pxf_lit("3"), value: pxf_lit("直连"),
+    });
+    let choice: Str = pxf_prompt_choice(
+        host, pxf_lit("3"), options);
+    if pxf_eq(choice, "1") {
+        pxf_stderr_line(host, pxf_lit(
+            "[proxy] 继续使用系统代理配置。"));
+        return pxf_ok();
+    };
+    if pxf_eq(choice, "2") {
+        return pxf_custom_flow(host, bin, existing);
+    };
+    return pxf_direct(host);
+}
+
+fn pxf_apply_auto(host: &PxfHost) -> PxfResult {
+    let bin: Option<Str> = pxf_find_sing_box(host);
+    let existing: Option<Str> = pxf_existing_config(host);
+    let has_bin: bool = false;
+    match bin {
+        Some(_) => { has_bin = true; },
+        None => {}
+    }
+    if !has_bin {
+        pxf_print_install_guidance(host);
+    };
+    if pxf_system_proxy_present(host) {
+        if !host.isatty {
+            return pxf_system_flow(host, bin, existing);
+        };
+        pxf_stderr_line(host, pxf_lit(
+            "[proxy] 检测到系统代理配置。"));
+        let options: Vec<EnvPair> = Vec::new();
+        options.push(EnvPair {
+            key: pxf_lit("1"),
+            value: pxf_lit("使用系统代理配置"),
+        });
+        options.push(EnvPair {
+            key: pxf_lit("2"),
+            value: pxf_lit("自定义输入节点 (sing-box)"),
+        });
+        let choice: Str = pxf_prompt_choice(
+            host, pxf_lit("1"), options);
+        if pxf_eq(choice, "2") {
+            return pxf_custom_flow(host, bin, existing);
+        };
+        return pxf_system_flow(host, bin, existing);
+    };
+    match bin {
+        Some(bin_path) => {
+            match existing {
+                Some(config) => {
+                    match pxf_port_of_config(host, config) {
+                        Some(port) => {
+                            return pxf_start_sing_box(
+                                host, bin_path, config, port);
+                        },
+                        None => {
+                            return pxf_error(str_cat(
+                                pxf_lit("--proxy: no listen_port found in sing-box config "),
+                                config));
+                        }
+                    }
+                },
+                None => {
+                    return pxf_custom_flow(host, bin, existing);
+                }
+            }
+        },
+        None => {
+            return pxf_custom_flow(host, bin, existing);
+        }
+    }
+    return pxf_custom_flow(host, bin, existing);
+}
+
+fn pxf_apply(host: &PxfHost, mode: PxfMode) -> PxfResult {
+    if mode.kind == 0 {
+        return pxf_apply_explicit(host, mode.value);
+    };
+    return pxf_apply_auto(host);
+}

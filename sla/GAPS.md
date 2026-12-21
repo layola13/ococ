@@ -6401,3 +6401,28 @@ uncovered, disclosed. tui_find mirrors Message with only
 the fields this module reads and injects the shown
 callback as a script queue with call log. All disclosed in
 crate headers.
+
+AE11-S14-3 completion (8/8): job_recovery and proxy_flag
+landed; section complete, all 21 uncovered 181 modules now
+have crates (S14-1 6 + S14-2 7 + S14-3 8). Verified
+whole+object 0 diff vs e5af7620 original oracle double-run
+byte-identical, heap 1900000000: job_recovery 257 lines
+(fn peak 4668), proxy_flag 237 (4982). job_recovery reuses
+json/background_jobs crates with a local full Json
+escape/to_string mirror (json crate lacks WTF-8 lone
+surrogate and invalid-UTF8 WHATWG replacement), JrWorld
+side table for notification_id, injected Message clock
+queue, Sqlite_store exec/query script queue with log
+(default Error as the s14pre stub; real sqlite execution
+not modelled, SQL text byte-compared), video_path local
+mirror, track thread inlined with scripted effect codes
+for concurrent cancel/claim/quiet/settle and raise
+propagation. proxy_flag reuses json/global_paths with a
+local Json to_string/pretty mirror; oracle Pty stub uses a
+real C unsetenv plus isatty override (deviating from the
+s14pre no-op so env changes are observable), host surface
+fully injected (env/fs/stdin/stderr/listening/DNS/
+free_port/sing-box start scripts), tcp_connectable covers
+dotted IPv4 + DNS table only, prompt_node echo-off arm
+modelled without row coverage, all disclosed in crate
+headers. Credential-shaped values are all fake.

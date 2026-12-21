@@ -1,0 +1,4 @@
+name = "job_recovery"
+deps = ["json", "background_jobs"]
+entry = "src/job_recovery.sla"
+oracle = "lib/job_recovery.ml"
