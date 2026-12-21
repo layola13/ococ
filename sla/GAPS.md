@@ -4065,6 +4065,51 @@ script's native leg is written with the raise above and
 8-chunk object build, mcp precedent) and is pending
 xiaomao's bear SA rerun. This is WIP, not PASS.
 
+## AD12-mcp_remote-1. Coverage expansion: oauth/http/connect/stream
+
+Oracle/harness expanded from the AD4 pure section only
+(184 lines) to 1029 lines: oauth (server/resource metadata
+decode, issuer validation, registration kind, client
+metadata/information, authorization URL/callback, token
+decode/auth negotiation/request body, oauth error,
+credential_of_tokens + client/discovery from credential,
+token decision, unauthorized outcome, run_authorize over
+scripted steps, auth/logout/identity text), http_request
+(1xx skip, LF head, bad status, exit/stderr, signaled,
+timed_out, engine error), connect legacy (initialize with
+ping/roots/unknown server requests, session capture, GET
+refused; tools/list pagination + header-param tools/call,
+prompts/resources/templates, prompts/get input_required
+elicitation+roots, resources/read, URL elicitation,
+complete/ack/list_changed, rpc error, 401 refresh retry,
+messages/classify/envelope direct, notify, close DELETE),
+connect modern (discover, listen ack/list_changed tick,
+events list/check/stream, skills list/get/read + digest
+mismatch, close), connect failures (disabled, 401
+needs_auth, auto method-not-found fallback, modern
+unsupported, dial-url 400 retry, transient retry, session
+expiry + interrupted, refusal/transient matrix, retrying),
+streams (GET ping/list_changed + EOF respawn + refused,
+listen refused, listen closed backoff/callbacks/respawn/
+ack). Host surface injected through MrHost as before;
+oracle thread paths synchronized by waiting for log lines
+/ settled state so drained order matches the SLA tick
+model. No src change. Oracle 1029 byte-identical x2;
+dump-sa 1203962 lines; JS (node --jitless; the ~18MB unit
+OOMs the VM under JIT) 1029/1029 0 diff at the existing
+--fn-size-error 70000 raise (no new raise). Fn-size census
+of the dumped unit: 42 over 5000, peak mr_connect_remote_ex
+59808, both unchanged from AD4; harness peak
+h_legacy_prompt_get 4394, no new over-limit function.
+Native objdiff pending xiaomao bear SA rerun, not PASS.
+Remaining uncovered: events_stream terminated/rejected/
+header-mismatch retry, tools/call modern header-mismatch
+relist, request_input override handler + unknown input
+method, elicitation form field varieties beyond
+string/boolean/url, listen/get spawn-error and
+hold-timeout paths, catalog pagination beyond tools,
+skills_read ref/blob/frontmatter mismatch.
+
 ## AD4-ai_loop-1. Host-injected closure faces
 
 lib/ai_loop.ml closures (request declarable/placeable,

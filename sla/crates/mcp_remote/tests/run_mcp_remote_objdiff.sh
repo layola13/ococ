@@ -7,9 +7,13 @@
 # and pipe spawn streams with forked sleeper pids, no real
 # network/curl). The SLA harness mirrors every oracle
 # scenario, host effects injected through MrHost. The
-# oracle's current scenario set is the pure section
-# (184 lines; see sla/GAPS.md AD4-mcp_remote-2 for the
-# coverage limit). JS leg verified 184/184 0 diff locally.
+# Scenario set (AD12 coverage expansion): pure + oauth
+# (metadata/registration/callback/token/credential/
+# authorize/auth text) + http_request + connect legacy/
+# modern/failures + streams (GET/listen ticks), 1029 lines;
+# see sla/GAPS.md AD12-mcp_remote-1. JS leg verified
+# 1029/1029 0 diff locally (node --jitless: the 18MB unit
+# OOMs the VM under JIT).
 # Native build-asm is pending bear SA rerun by xiaomao:
 # this script is written and oracle/dump-sa/JS verified,
 # but the native leg has not been run locally (WIP, not
@@ -18,7 +22,7 @@
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/mcp_remote"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-ad4/mcp_remote}"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-ad12/mcp_remote}"
 # Tool locations are machine-specific: env override wins, the
 # defaults probe the known layouts (tui_input lesson: do not
 # hard-code one machine's toolchain/ocaml-sci paths).
@@ -119,7 +123,7 @@ export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
   -o "$EVIDENCE/mcp_remote_harness.mjs") \
   2> "$EVIDENCE/mcp_remote_buildjs.err" \
   || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/mcp_remote_buildjs.err"; exit 1; }
-timeout 180 node --max-old-space-size=4096 \
+timeout 180 node --jitless --max-old-space-size=4096 \
   "$EVIDENCE/mcp_remote_harness.mjs" \
   > "$EVIDENCE/mcp_remote_js.txt" \
   2> "$EVIDENCE/mcp_remote_js.err" \

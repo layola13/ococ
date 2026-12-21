@@ -7,10 +7,10 @@
 // through the SLA port, with host effects injected through
 // MrHost (scripted urandom for state/verifier/random_bytes,
 // whose oracle side is shape-checked only). The oracle's
-// current scenario set is the pure section (184 lines):
-// error rendering/status, WWW-Authenticate parsing, URL
-// helpers, dial/resource selection, url/form/query/percent
-// codecs, SHA-256/base64/PKCE and random shapes. Sections
+// scenario set (AD12): pure (error rendering/status,
+// WWW-Authenticate, URL/dial/resource, codecs, SHA-256/
+// base64/PKCE, random shapes) + oauth + http + connect
+// legacy/modern/failures + streams, 1029 lines. Sections
 // are chained small functions and live values pass by
 // reference (wide-struct value copies blow up fn-size /
 // heap; see sla/GAPS.md AD4-mcp_remote-*). Output is
@@ -394,8 +394,2115 @@ fn h_section_random() {
     h_int(h_s("verifier_len"), mr_len(verifier));
     h_int(h_s("random_bytes_len"),
         mr_len(mr_random_bytes(&host, 16)));
+    h_oauth_meta();
+    h_section_http();
+    h_section_legacy();
+    h_section_modern();
+    h_section_failures();
+    h_section_streams();
 }
 
 fn main() {
     h_section_errors();
+}
+
+// ---------- AD12 coverage expansion helpers ----------
+fn h_decode_client(value: JsonT) -> MrClientInfoOpt {
+    return mr_decode_client_information(&value);
+}
+fn h_decode_tokens_v(value: JsonT) -> MrTokensResult {
+    return mr_decode_tokens(&value);
+}
+fn h_covers(client: &MrClientInformation, uris: Vec<Str>) -> bool {
+    return mr_covers_redirects(client, &uris);
+}
+fn h_envelope(client: &MrClient, params: JsonT) -> JsonT {
+    return mr_with_envelope(client, &params);
+}
+
+fn h_parse(text: string) -> JsonT {
+    let parsed: Option<JsonT> = mr_json_parse(h_s(text));
+    return match parsed {
+        Some(value) => { value },
+        None => { JsonT::JNull }
+    };
+}
+fn h_json(label: Str, value: &JsonT) {
+    h_show(label, mr_json_to_string(mr_json_clone(value)));
+}
+fn h_json_opt(label: Str, has: bool, value: &JsonT) {
+    if has { h_json(label, value); }
+    else { str_println(mr_cat(label, h_s("=none"))); };
+}
+fn h_opt_str(label: Str, value: Option<Str>) {
+    match value {
+        Some(text) => { h_show(label, text); },
+        None => { str_println(mr_cat(label, h_s("=none"))); }
+    };
+}
+fn h_drain(host: &MrHost) {
+    let i: i64 = 0;
+    while i < len(host.log) {
+        str_println(mr_cat(h_s("log "), host.log[i]));
+        i = i + 1;
+    }
+    host.log = Vec::new();
+}
+fn h_strs1(a: string) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    out.push(h_s(a));
+    return out;
+}
+fn h_strs2(a: string, b: string) -> Vec<Str> {
+    let out: Vec<Str> = h_strs1(a);
+    out.push(h_s(b));
+    return out;
+}
+fn h_credential(base: Str, credential: &CrValue) {
+    if credential.kind == 1 {
+        h_show(mr_cat(base, h_s(".kind")), h_s("oauth"));
+        h_show(mr_cat(base, h_s(".method")), credential.method_id);
+        h_show(mr_cat(base, h_s(".access")), credential.access);
+        h_show(mr_cat(base, h_s(".refresh")), credential.refresh);
+        h_int(mr_cat(base, h_s(".expires")), credential.expires);
+    } else if credential.kind == 0 {
+        h_show(mr_cat(base, h_s(".kind")), h_s("key"));
+        h_show(mr_cat(base, h_s(".key")), credential.key);
+    } else {
+        h_show(mr_cat(base, h_s(".kind")), h_s("external"));
+        h_show(mr_cat(base, h_s(".method")), credential.method_id);
+    };
+    if credential.has_metadata {
+        let metadata: JsonT = mr_json_obj(credential.metadata);
+        h_json(mr_cat(base, h_s(".metadata")), &metadata);
+    } else {
+        str_println(mr_cat(base, h_s(".metadata=none")));
+    };
+}
+fn h_client_info(label: Str, client: &MrClientInformation) {
+    h_show(mr_cat(label, h_s(".id")), client.client_id);
+    h_opt(mr_cat(label, h_s(".secret")),
+        client.has_client_secret, client.client_secret);
+    if client.has_redirect_uris {
+        h_list(mr_cat(label, h_s(".redirects")),
+            &client.redirect_uris);
+    } else {
+        str_println(mr_cat(label, h_s(".redirects=none")));
+    };
+    h_json(mr_cat(label, h_s(".raw")), &client.raw);
+}
+fn h_discovery(label: Str, discovery: &MrDiscovery) {
+    h_show(mr_cat(label, h_s(".server")),
+        discovery.authorization_server);
+    h_opt(mr_cat(label, h_s(".resource")),
+        discovery.has_resource, discovery.resource);
+    if !discovery.has_metadata {
+        str_println(mr_cat(label, h_s(".metadata=none")));
+        return;
+    };
+    h_opt(mr_cat(label, h_s(".issuer")),
+        discovery.metadata.has_issuer, discovery.metadata.issuer);
+    h_opt(mr_cat(label, h_s(".auth_ep")),
+        discovery.metadata.has_authorization_endpoint,
+        discovery.metadata.authorization_endpoint);
+    h_opt(mr_cat(label, h_s(".token_ep")),
+        discovery.metadata.has_token_endpoint,
+        discovery.metadata.token_endpoint);
+}
+fn h_tokens(label: Str, tokens: &MrTokens) {
+    h_show(mr_cat(label, h_s(".access")), tokens.access_token);
+    h_opt(mr_cat(label, h_s(".refresh")),
+        tokens.has_refresh_token, tokens.refresh_token);
+    if tokens.has_expires_in {
+        h_int(mr_cat(label, h_s(".expires_in")), tokens.expires_in);
+    } else {
+        str_println(mr_cat(label, h_s(".expires_in=none")));
+    };
+    h_opt(mr_cat(label, h_s(".scope")), tokens.has_scope, tokens.scope);
+    h_opt(mr_cat(label, h_s(".type")),
+        tokens.has_token_type, tokens.token_type);
+    h_opt(mr_cat(label, h_s(".issuer")),
+        tokens.has_issuer, tokens.issuer);
+}
+fn h_server_meta(label: string, value: JsonT) {
+    let base: Str = h_s(label);
+    let decoded: MrServerMetadataOpt = mr_decode_server_metadata(&value);
+    if !decoded.has {
+        str_println(mr_cat(base, h_s("=none")));
+        return;
+    };
+    let m: MrServerMetadata = decoded.metadata;
+    h_opt(mr_cat(base, h_s(".issuer")), m.has_issuer, m.issuer);
+    h_opt(mr_cat(base, h_s(".auth_ep")),
+        m.has_authorization_endpoint, m.authorization_endpoint);
+    h_opt(mr_cat(base, h_s(".token_ep")),
+        m.has_token_endpoint, m.token_endpoint);
+    h_opt(mr_cat(base, h_s(".reg_ep")),
+        m.has_registration_endpoint, m.registration_endpoint);
+    h_list(mr_cat(base, h_s(".scopes")), &m.scopes_supported);
+    h_bool(mr_cat(base, h_s(".cimd")),
+        m.client_id_metadata_document_supported);
+    h_list(mr_cat(base, h_s(".auth_methods")),
+        &m.token_endpoint_auth_methods_supported);
+}
+fn h_resource_meta(label: string, value: JsonT) {
+    let base: Str = h_s(label);
+    let decoded: MrResourceMetadataOpt =
+        mr_decode_resource_metadata(&value);
+    if !decoded.has {
+        str_println(mr_cat(base, h_s("=none")));
+        return;
+    };
+    let m: MrResourceMetadata = decoded.metadata;
+    h_opt(mr_cat(base, h_s(".resource")), m.has_resource, m.resource);
+    h_list(mr_cat(base, h_s(".servers")), &m.authorization_servers);
+    h_list(mr_cat(base, h_s(".scopes")), &m.scopes_supported);
+}
+fn h_oauth_meta() {
+    str_println(h_s("== oauth =="));
+    h_show_lit("client_metadata_url",
+        h_s("https://opencode.ai/oauth/opencode/client.json"));
+    h_int(h_s("refresh_ahead_ms"), 30000);
+    h_server_meta("srvmeta_full", h_parse(
+        "{\"issuer\":\"https://auth.example.com\",\"authorization_endpoint\":\"https://auth.example.com/authorize\",\"token_endpoint\":\"https://auth.example.com/token\",\"registration_endpoint\":\"https://auth.example.com/register\",\"scopes_supported\":[\"read\",7,\"write\"],\"client_id_metadata_document_supported\":true,\"token_endpoint_auth_methods_supported\":[\"none\",\"client_secret_post\"]}"));
+    h_server_meta("srvmeta_sparse",
+        h_parse("{\"issuer\":7,\"scopes_supported\":\"read\"}"));
+    h_server_meta("srvmeta_nonobj", h_parse("[1,2]"));
+    h_resource_meta("resmeta_full", h_parse(
+        "{\"resource\":\"https://mcp.example.com/mcp\",\"authorization_servers\":[\"https://auth.example.com\",3],\"scopes_supported\":[\"read\"]}"));
+    h_resource_meta("resmeta_nonobj", h_parse("\"x\""));
+    h_oauth_issuer();
+}
+fn h_issuer_case(i: i64, expected: string, received: string) {
+    let expected_str: Str = h_s(expected);
+    let label: Str = h_idx("issuer", i);
+    h_show(mr_cat(label, h_s(".normalized")),
+        mr_normalize_expected_issuer(expected_str));
+    h_bool(mr_cat(label, h_s(".matches")),
+        mr_issuer_matches(expected_str, h_s(received)));
+}
+fn h_validate_case(i: i64, expected: string, has_issuer: bool,
+                   issuer: string) {
+    let metadata: MrServerMetadata = mr_server_metadata_blank();
+    metadata.has_issuer = has_issuer;
+    metadata.issuer = h_s(issuer);
+    let result: MrUnitResult =
+        mr_validate_metadata_issuer(h_s(expected), &metadata);
+    if result.ok {
+        h_show(h_idx("validate_issuer", i), h_s("ok"));
+    } else {
+        h_show(mr_cat(h_idx("validate_issuer", i), h_s(".err")),
+            result.error);
+    };
+}
+fn h_reg_case(label: string, oauth_kind: i64, oauth: &MrOAuthConfig,
+              has_metadata: bool, metadata: &MrServerMetadata) {
+    let kind: i64 = mr_registration_kind(oauth_kind, oauth,
+        has_metadata, metadata);
+    let name: Str = h_s("dynamic");
+    if kind == 0 { name = h_s("static"); };
+    if kind == 1 { name = h_s("cimd"); };
+    h_show_lit(label, name);
+}
+fn h_oauth_issuer() {
+    h_issuer_case(0, "https://Auth.Example.com:443/",
+        "https://auth.example.com");
+    h_issuer_case(1, "https://auth.example.com",
+        "https://auth.example.com/");
+    h_issuer_case(2, "http://auth.example.com:80/tenant",
+        "http://auth.example.com/tenant/");
+    h_issuer_case(3, "https://auth.example.com/tenant",
+        "https://auth.example.com/other");
+    h_issuer_case(4, "junk", "junk/");
+    h_issuer_case(5, "https://auth.example.com:8443",
+        "https://auth.example.com:8443");
+    h_validate_case(0, "https://auth.example.com", true,
+        "https://auth.example.com/");
+    h_validate_case(1, "https://auth.example.com", true,
+        "https://evil.example.com");
+    h_validate_case(2, "https://auth.example.com", false, "");
+    h_oauth_registration();
+}
+fn h_oauth_registration() {
+    let cimd: MrServerMetadata = mr_server_metadata_blank();
+    cimd.client_id_metadata_document_supported = true;
+    cimd.token_endpoint_auth_methods_supported = h_strs1("none");
+    let blank: MrOAuthConfig = mr_oauth_config_blank();
+    let static_cfg: MrOAuthConfig = mr_oauth_config_blank();
+    static_cfg.has_client_id = true;
+    static_cfg.client_id = h_s("cid");
+    h_reg_case("reg_static", 2, &static_cfg, true, &cimd);
+    h_reg_case("reg_cimd", 0, &blank, true, &cimd);
+    let redirect_cfg: MrOAuthConfig = mr_oauth_config_blank();
+    redirect_cfg.has_redirect_uri = true;
+    redirect_cfg.redirect_uri = h_s("http://127.0.0.1:9/cb");
+    h_reg_case("reg_cimd_redirect", 2, &redirect_cfg, true, &cimd);
+    let no_none: MrServerMetadata = mr_server_metadata_blank();
+    no_none.client_id_metadata_document_supported = true;
+    no_none.token_endpoint_auth_methods_supported =
+        h_strs1("client_secret_post");
+    h_reg_case("reg_cimd_no_none", 0, &blank, true, &no_none);
+    h_reg_case("reg_dynamic_none", 1, &blank, false, &cimd);
+    h_reg_case("reg_disabled_cimd", 1, &blank, true, &cimd);
+    h_oauth_client_meta();
+}
+fn h_client_opt(label: string, value: JsonT) {
+    let label_str: Str = h_s(label);
+    let decoded: MrClientInfoOpt = mr_decode_client_information(&value);
+    if decoded.has {
+        h_client_info(label_str, &decoded.client);
+    } else {
+        str_println(mr_cat(label_str, h_s("=none")));
+    };
+}
+fn h_oauth_client_meta() {
+    let uris: Vec<Str> = h_strs2("http://127.0.0.1:9/cb",
+        "http://localhost:9/cb");
+    let full: JsonT = mr_client_metadata(&uris, true,
+        h_s("read write"), true);
+    h_json(h_s("client_meta_full"), &full);
+    let empty: Vec<Str> = Vec::new();
+    let bare: JsonT = mr_client_metadata(&empty, false, h_s(""), false);
+    h_json(h_s("client_meta_bare"), &bare);
+    h_client_opt("client_info_full", h_parse(
+        "{\"client_id\":\"cid\",\"client_secret\":\"sec\",\"redirect_uris\":[\"http://127.0.0.1:9/cb\",7],\"token_endpoint_auth_method\":\"client_secret_post\"}"));
+    h_client_opt("client_info_bare", h_parse("{\"client_id\":\"cid\"}"));
+    h_client_opt("client_info_redirect_scalar",
+        h_parse("{\"client_id\":\"cid\",\"redirect_uris\":\"x\"}"));
+    h_client_opt("client_info_no_id",
+        h_parse("{\"client_secret\":\"s\"}"));
+    h_client_opt("client_info_nonobj", h_parse("42"));
+    h_oauth_covers();
+}
+fn h_oauth_covers() {
+    let with_redirects: MrClientInfoOpt = h_decode_client(
+        h_parse("{\"client_id\":\"cid\",\"redirect_uris\":[\"http://127.0.0.1:9/cb\",\"http://localhost:9/cb\"]}"));
+    let no_redirects: MrClientInfoOpt = h_decode_client(
+        h_parse("{\"client_id\":\"cid\"}"));
+    h_bool(h_s("covers_all"), h_covers(
+        &with_redirects.client, h_strs1("http://127.0.0.1:9/cb")));
+    h_bool(h_s("covers_missing"), h_covers(
+        &with_redirects.client, h_strs1("http://127.0.0.1:10/cb")));
+    h_bool(h_s("covers_none_registered"), h_covers(
+        &no_redirects.client, h_strs1("http://127.0.0.1:10/cb")));
+    let loopback: Vec<Str> = mr_loopback_redirects(49152, h_s("/cb"));
+    h_list(h_s("loopback"), &loopback);
+    h_show_lit("auth_url_full", mr_authorization_url(
+        h_s("https://auth.example.com/authorize"), h_s("cid x"),
+        h_s("http://127.0.0.1:9/cb"), true, h_s("read write"),
+        h_s("st"), h_s("verifier-1"), true,
+        h_s("https://mcp.example.com/mcp")));
+    h_show_lit("auth_url_bare", mr_authorization_url(
+        h_s("https://auth.example.com/authorize?prompt=consent"),
+        h_s("cid"), h_s("http://127.0.0.1:9/cb"), false, h_s(""),
+        h_s("st"), h_s("verifier-1"), false, h_s("")));
+    h_oauth_prepare();
+}
+fn h_prepare_case(i: i64, url: string) {
+    let result: MrStrResult = mr_prepare_authorization_url(
+        h_s("https://mcp.example.com/mcp"), h_s(url));
+    if result.ok {
+        h_show(h_idx("prepare", i), result.value);
+    } else {
+        h_show(mr_cat(h_idx("prepare", i), h_s(".err")), result.error);
+    };
+}
+fn h_callback_case(i: i64, url: string) {
+    let label: Str = h_idx("callback", i);
+    let callback: MrCallback = mr_parse_callback(h_s("st"), true,
+        h_s("127.0.0.1"), h_s(url));
+    if callback.kind == 0 {
+        h_show(mr_cat(label, h_s(".kind")), h_s("code"));
+        h_show(mr_cat(label, h_s(".code")), callback.code);
+        h_opt(mr_cat(label, h_s(".iss")),
+            callback.has_iss, callback.iss);
+        h_opt(mr_cat(label, h_s(".host")),
+            callback.has_host, callback.host);
+    } else if callback.kind == 1 {
+        h_show(mr_cat(label, h_s(".kind")), h_s("wait"));
+    } else if callback.kind == 2 {
+        h_show(mr_cat(label, h_s(".kind")), h_s("cancelled"));
+    } else {
+        h_show(mr_cat(label, h_s(".kind")), h_s("error"));
+        h_show(mr_cat(label, h_s(".message")), callback.message);
+    };
+}
+fn h_oauth_prepare() {
+    h_prepare_case(0,
+        "https://accounts.google.com/o/oauth2/auth?client_id=cid");
+    h_prepare_case(1,
+        "https://accounts.google.com/o/oauth2/auth?access_type=online");
+    h_prepare_case(2, "https://accounts.google.com:443/auth");
+    h_prepare_case(3, "https://auth.example.com/authorize");
+    h_prepare_case(4, "ftp://auth.example.com/authorize");
+    h_prepare_case(5, "not a url");
+    h_callback_case(0,
+        "http://127.0.0.1:9/cb?code=a%20b&state=st&iss=https%3A%2F%2Fauth.example.com");
+    h_callback_case(1, "http://127.0.0.1:9/cb");
+    h_callback_case(2,
+        "http://127.0.0.1:9/cb?error=access_denied&state=st");
+    h_callback_case(3,
+        "http://127.0.0.1:9/cb?error=access_denied&state=other");
+    h_oauth_callback_b();
+}
+fn h_oauth_callback_b() {
+    h_callback_case(4,
+        "http://127.0.0.1:9/cb?error=server_error&error_description=it%20broke&code=x&state=st");
+    h_callback_case(5, "http://127.0.0.1:9/cb?code=x&state=other");
+    h_callback_case(6, "http://127.0.0.1:9/cb?state=st");
+    h_callback_case(7, "http://127.0.0.1:9/cb?code=x");
+    h_oauth_tokens();
+}
+fn h_tokens_case(label: string, value: JsonT) {
+    let label_str: Str = h_s(label);
+    let result: MrTokensResult = mr_decode_tokens(&value);
+    if result.ok {
+        h_tokens(label_str, &result.tokens);
+    } else {
+        h_show(mr_cat(label_str, h_s(".err")), result.error);
+    };
+}
+fn h_oauth_tokens() {
+    h_tokens_case("tokens_full", h_parse(
+        "{\"access_token\":\"at\",\"refresh_token\":\"rt\",\"expires_in\":3600,\"scope\":\"read\",\"token_type\":\"Bearer\",\"issuer\":\"https://auth.example.com\"}"));
+    h_tokens_case("tokens_bare", h_parse("{\"access_token\":\"at\"}"));
+    h_tokens_case("tokens_expires_float",
+        h_parse("{\"access_token\":\"at\",\"expires_in\":60.0}"));
+    h_tokens_case("tokens_no_access",
+        h_parse("{\"refresh_token\":\"rt\"}"));
+    h_tokens_case("tokens_nonobj", h_parse("\"at\""));
+    h_oauth_token_auth();
+}
+fn h_auth_method_case(name: string) {
+    let name_str: Str = h_s(name);
+    let method: MrIntOpt = mr_token_auth_method_of_name(name_str);
+    let text: Str = h_s("none-opt");
+    if method.has {
+        text = mr_token_auth_method_name(method.value);
+    };
+    h_show(mr_cat(h_s("auth_method_of_"), name_str), text);
+}
+fn h_select_auth_case(i: i64, supported: &Vec<Str>,
+                      has_registered: bool, registered: string,
+                      has_secret: bool, secret: string) {
+    let method: i64 = mr_select_token_auth_method(supported,
+        has_registered, h_s(registered), has_secret, h_s(secret));
+    h_show(h_idx("select_auth", i), mr_token_auth_method_name(method));
+}
+fn h_client_auth_case(label: string, supported: &Vec<Str>,
+                      has_secret: bool, secret: string) {
+    let label_str: Str = h_s(label);
+    let auth: MrTokenClientAuth = mr_token_client_auth(supported,
+        false, h_s(""), h_s("cid x"), has_secret, h_s(secret));
+    h_pairs(mr_cat(label_str, h_s(".headers")), &auth.headers);
+    h_pairs(mr_cat(label_str, h_s(".fields")), &auth.fields);
+}
+fn h_oauth_token_auth() {
+    h_auth_method_case("client_secret_basic");
+    h_auth_method_case("client_secret_post");
+    h_auth_method_case("none");
+    h_auth_method_case("private_key_jwt");
+    let basic_post: Vec<Str> = h_strs2("client_secret_basic",
+        "client_secret_post");
+    let basic: Vec<Str> = h_strs1("client_secret_basic");
+    let post: Vec<Str> = h_strs1("client_secret_post");
+    let none_m: Vec<Str> = h_strs1("none");
+    let empty: Vec<Str> = Vec::new();
+    let pkjwt: Vec<Str> = h_strs1("private_key_jwt");
+    h_select_auth_case(0, &basic_post, false, "", true, "sec");
+    h_select_auth_case(1, &post, false, "", true, "sec");
+    h_select_auth_case(2, &none_m, false, "", true, "sec");
+    h_select_auth_case(3, &empty, false, "", true, "sec");
+    h_select_auth_case(4, &pkjwt, false, "", true, "sec");
+    h_oauth_token_auth_b(&basic, &post, &none_m);
+}
+fn h_oauth_token_auth_b(basic: &Vec<Str>, post: &Vec<Str>,
+                        none_m: &Vec<Str>) {
+    h_select_auth_case(5, basic, true, "client_secret_post",
+        true, "sec");
+    h_select_auth_case(6, basic, true, "bogus", true, "sec");
+    h_select_auth_case(7, basic, false, "", false, "");
+    h_select_auth_case(8, basic, false, "", true, "");
+    h_client_auth_case("client_auth_basic", basic, true, "s:e c");
+    h_client_auth_case("client_auth_post", post, true, "sec");
+    h_client_auth_case("client_auth_none", none_m, false, "");
+    h_oauth_token_request(basic);
+}
+fn h_token_request_case(label: string, supported: &Vec<Str>,
+                        client: &MrClientInformation) {
+    let label_str: Str = h_s(label);
+    let fields: Vec<MrPair> = Vec::new();
+    fields.push(mr_pair(h_s("grant_type"), h_s("refresh_token")));
+    fields.push(mr_pair(h_s("refresh_token"), h_s("rt")));
+    let request: MrTokenRequest =
+        mr_token_request(supported, client, &fields);
+    h_pairs(mr_cat(label_str, h_s(".headers")), &request.headers);
+    h_show(mr_cat(label_str, h_s(".body")), request.body);
+}
+fn h_oauth_token_request(basic: &Vec<Str>) {
+    let post_client: MrClientInfoOpt = h_decode_client(
+        h_parse("{\"client_id\":\"cid\",\"client_secret\":\"sec\",\"token_endpoint_auth_method\":\"client_secret_post\"}"));
+    let bare_client: MrClientInfoOpt = h_decode_client(
+        h_parse("{\"client_id\":\"cid\"}"));
+    h_opt_str(h_s("registered_method"),
+        mr_registered_token_auth_method(&post_client.client));
+    h_opt_str(h_s("registered_method_none"),
+        mr_registered_token_auth_method(&bare_client.client));
+    let secret_client: MrClientInfoOpt =
+        h_decode_client(h_parse(
+            "{\"client_id\":\"cid\",\"client_secret\":\"sec\"}"));
+    h_token_request_case("token_request_basic", basic,
+        &secret_client.client);
+    h_token_request_case("token_request_registered", basic,
+        &post_client.client);
+    h_show_lit("token_body_code", mr_token_request_body(
+        h_s("authorization_code"), &post_client.client,
+        true, h_s("http://127.0.0.1:9/cb"), true, h_s("code1"),
+        true, h_s("ver1"), false, h_s(""), true, h_s("read"),
+        true, h_s("https://mcp.example.com/mcp")));
+    h_show_lit("token_body_refresh", mr_token_request_body(
+        h_s("refresh_token"), &bare_client.client,
+        false, h_s(""), false, h_s(""), false, h_s(""),
+        true, h_s("rt"), false, h_s(""), false, h_s("")));
+    h_oauth_error(&post_client.client);
+}
+fn h_oauth_error_case(i: i64, body: string) {
+    let label: Str = h_idx("oauth_error", i);
+    let error: MrOAuthError = mr_parse_oauth_error(h_s(body));
+    h_show(mr_cat(label, h_s(".code")), error.code);
+    h_show(mr_cat(label, h_s(".message")), error.message);
+    h_opt(mr_cat(label, h_s(".uri")), error.has_uri, error.uri);
+}
+fn h_oauth_error(post_client: &MrClientInformation) {
+    h_oauth_error_case(0,
+        "{\"error\":\"invalid_grant\",\"error_description\":\"expired\",\"error_uri\":\"https://auth.example.com/errors\"}");
+    h_oauth_error_case(1, "{\"error\":\"invalid_client\"}");
+    h_oauth_error_case(2,
+        "{\"error\":\"invalid_client\",\"error_description\":\"\"}");
+    h_oauth_error_case(3, "{\"error\":\"\"}");
+    h_oauth_error_case(4, "<html>bad</html>");
+    h_oauth_error_case(5, "[1]");
+    h_oauth_credential(post_client);
+}
+fn h_full_tokens() -> MrTokens {
+    let result: MrTokensResult = h_decode_tokens_v(h_parse(
+        "{\"access_token\":\"at\",\"refresh_token\":\"rt\",\"expires_in\":3600,\"token_type\":\"Bearer\",\"issuer\":\"https://auth.example.com\"}"));
+    return result.tokens;
+}
+fn h_oauth_credential(post_client: &MrClientInformation) {
+    let tokens: MrTokens = h_full_tokens();
+    let discovery: MrDiscovery = mr_discovery_blank();
+    discovery.authorization_server = h_s("https://auth.example.com");
+    discovery.has_resource = true;
+    discovery.resource = h_s("https://mcp.example.com/mcp");
+    let credential: CrValue = mr_credential_of_tokens(
+        h_s("mcp:srv"), h_s("https://mcp.example.com/mcp"), &tokens,
+        true, post_client, true, &discovery, true,
+        h_s("read write"), 1000000);
+    h_credential(h_s("credential_full"), &credential);
+    h_opt_json_show("credential_meta_scope",
+        mr_metadata_field(&credential, h_s("scope")));
+    h_opt_json_show("credential_meta_missing",
+        mr_metadata_field(&credential, h_s("nope")));
+    let client: MrClientInfoOpt =
+        mr_client_from_credential(&credential);
+    if client.has {
+        h_client_info(h_s("credential_client"), &client.client);
+    } else {
+        str_println(h_s("credential_client=none"));
+    };
+    let found: MrDiscoveryOpt =
+        mr_discovery_from_credential(&credential);
+    if found.has {
+        h_discovery(h_s("credential_discovery"), &found.discovery);
+    } else {
+        str_println(h_s("credential_discovery=none"));
+    };
+    h_oauth_credential_b(&tokens, &discovery);
+}
+fn h_opt_json_show(label: string, value: Option<JsonT>) {
+    let label_str: Str = h_s(label);
+    match value {
+        Some(json) => { h_json(label_str, &json); },
+        None => {
+            str_println(mr_cat(label_str, h_s("=none")));
+        }
+    };
+}
+fn h_oauth_credential_b(tokens: &MrTokens, discovery: &MrDiscovery) {
+    let bare_result: MrTokensResult =
+        h_decode_tokens_v(h_parse("{\"access_token\":\"at2\"}"));
+    let blank_client: MrClientInformation =
+        mr_client_information_blank();
+    let bare: CrValue = mr_credential_of_tokens(
+        h_s("mcp:srv"), h_s("https://mcp.example.com/mcp"),
+        &bare_result.tokens, false, &blank_client, false, discovery,
+        false, h_s(""), 5);
+    h_credential(h_s("credential_bare"), &bare);
+    let key_credential: CrValue = cr_blank_value();
+    key_credential.kind = 0;
+    key_credential.key = h_s("k");
+    key_credential.has_metadata = true;
+    let meta: Vec<JsonTField> = Vec::new();
+    meta.push(mr_json_field(h_s("scope"), mr_json_str(h_s("x"))));
+    key_credential.metadata = meta;
+    h_opt_json_show("key_meta_scope",
+        mr_metadata_field(&key_credential, h_s("scope")));
+    let key_client: MrClientInfoOpt =
+        mr_client_from_credential(&key_credential);
+    h_bool(h_s("key_client_none"), !key_client.has);
+    h_oauth_decision(tokens, discovery, &key_credential);
+}
+fn h_rejected_case(code: string) {
+    let code_str: Str = h_s(code);
+    h_bool(mr_cat(h_s("refresh_rejected_"), code_str),
+        mr_refresh_rejected(code_str));
+}
+fn h_decision_case(label: string, has_spent: bool, spent: string,
+                   has_credential: bool, credential: &CrValue) {
+    let label_str: Str = h_s(label);
+    let decision: MrRefreshDecision = mr_token_decision(1000000,
+        has_spent, h_s(spent), has_credential, credential);
+    if decision.kind == 1 {
+        h_show(label_str, h_s("refresh_ahead"));
+    } else if decision.kind == 2 {
+        h_show(label_str, h_s("needs_login"));
+    } else {
+        h_opt(mr_cat(label_str, h_s(".present")),
+            decision.has_access, decision.access);
+    };
+}
+fn h_oauth_decision(tokens: &MrTokens, discovery: &MrDiscovery,
+                    key_credential: &CrValue) {
+    h_rejected_case("invalid_grant");
+    h_rejected_case("invalid_client");
+    h_rejected_case("unauthorized_client");
+    h_rejected_case("server_error");
+    let blank_client: MrClientInformation =
+        mr_client_information_blank();
+    let expiring_tokens: MrTokens = tokens;
+    expiring_tokens.expires_in = 10;
+    let expiring: CrValue = mr_credential_of_tokens(
+        h_s("mcp:srv"), h_s("https://mcp.example.com/mcp"),
+        &expiring_tokens, false, &blank_client, true, discovery,
+        false, h_s(""), 1000000);
+    let credential: CrValue = mr_credential_of_tokens(
+        h_s("mcp:srv"), h_s("https://mcp.example.com/mcp"), tokens,
+        false, &blank_client, true, discovery, true,
+        h_s("read write"), 1000000);
+    h_decision_case("decision_ahead", false, "", true, &expiring);
+    h_decision_case("decision_spent", true, "rt", true, &expiring);
+    h_decision_case("decision_not_due", false, "", true, &credential);
+    h_decision_case("decision_none", false, "", false, &credential);
+    h_decision_case("decision_key", false, "", true, key_credential);
+    h_oauth_unauthorized();
+}
+fn h_unauthorized_case(i: i64, has_refresh: bool, ok: bool,
+                       code: string) {
+    let outcome: MrUnauthorizedOutcome =
+        mr_unauthorized_outcome(has_refresh, ok, h_s(code));
+    if outcome.kind == 0 {
+        h_show(h_idx("unauthorized", i), h_s("retry"));
+    } else if outcome.kind == 1 {
+        h_show(h_idx("unauthorized", i), h_s("sign_out"));
+    } else {
+        h_show(mr_cat(h_idx("unauthorized", i), h_s(".keep")),
+            outcome.message);
+    };
+}
+fn h_oauth_unauthorized() {
+    h_unauthorized_case(0, false, true, "");
+    h_unauthorized_case(1, true, true, "");
+    h_unauthorized_case(2, true, false, "invalid_grant");
+    h_unauthorized_case(3, true, false, "server_error");
+    h_oauth_authorize();
+}
+fn h_authorize_steps(discovery: &MrDiscovery) -> MrAuthorizeSteps {
+    let client: MrClientInfoOpt = h_decode_client(
+        h_parse("{\"client_id\":\"cid\"}"));
+    return MrAuthorizeSteps {
+        discover_ok: true, discovery: discovery,
+        discover_error: h_s(""),
+        register_ok: true, client: client.client,
+        register_error: h_s(""),
+        open_ok: true, open_error: h_s(""),
+        callbacks: Vec::new(), callback_pos: 0,
+        exchange_ok: true, tokens: h_full_tokens(),
+        exchange_error: h_s("") };
+}
+fn h_callback_step(kind: i64, code: string, message: string)
+    -> MrCallbackStep {
+    let callback: MrCallback = mr_callback_blank(kind);
+    callback.code = h_s(code);
+    callback.message = h_s(message);
+    return MrCallbackStep {
+        ok: true, callback: callback, error: h_s("") };
+}
+fn h_authorize_case(host: &MrHost, label: string,
+                    steps: &MrAuthorizeSteps) {
+    let label_str: Str = h_s(label);
+    let result: MrAuthorizeResultWrap = mr_run_authorize(host,
+        h_s("srv"), h_s("https://mcp.example.com/mcp"),
+        h_s("mcp:srv"), true, h_s("read"),
+        h_s("http://127.0.0.1:9/cb"), h_s("st"), h_s("ver1"),
+        2000000, steps);
+    if result.ok {
+        h_show(mr_cat(label_str, h_s(".url")), result.result.url);
+        h_show(mr_cat(label_str, h_s(".instructions")),
+            result.result.instructions);
+        h_credential(mr_cat(label_str, h_s(".credential")),
+            &result.result.credential);
+    } else {
+        h_show(mr_cat(label_str, h_s(".err")), result.error);
+    };
+    h_drain(host);
+}
+fn h_authorize_discovery(endpoint: string) -> MrDiscovery {
+    let discovery: MrDiscovery = mr_discovery_blank();
+    discovery.authorization_server = h_s("https://auth.example.com");
+    discovery.has_metadata = true;
+    discovery.metadata.has_authorization_endpoint = true;
+    discovery.metadata.authorization_endpoint = h_s(endpoint);
+    discovery.has_resource = true;
+    discovery.resource = h_s("https://mcp.example.com/mcp");
+    return discovery;
+}
+fn h_oauth_authorize() {
+    let host: MrHost = mr_host_new();
+    let discovery: MrDiscovery =
+        h_authorize_discovery("https://auth.example.com/authorize");
+    let steps: MrAuthorizeSteps = h_authorize_steps(&discovery);
+    steps.callbacks.push(h_callback_step(1, "", ""));
+    steps.callbacks.push(h_callback_step(0, "code1", ""));
+    h_authorize_case(&host, "authorize_ok", &steps);
+    let discover_err: MrAuthorizeSteps =
+        h_authorize_steps(&discovery);
+    discover_err.discover_ok = false;
+    discover_err.discover_error = h_s("no discovery");
+    h_authorize_case(&host, "authorize_discover_err", &discover_err);
+    let register_err: MrAuthorizeSteps =
+        h_authorize_steps(&discovery);
+    register_err.register_ok = false;
+    register_err.register_error = h_s("register failed");
+    h_authorize_case(&host, "authorize_register_err", &register_err);
+    h_oauth_authorize_b(&host, &discovery);
+}
+fn h_oauth_authorize_b(host: &MrHost, discovery: &MrDiscovery) {
+    let ftp: MrDiscovery =
+        h_authorize_discovery("ftp://auth.example.com/authorize");
+    let prepare_err: MrAuthorizeSteps = h_authorize_steps(&ftp);
+    h_authorize_case(host, "authorize_prepare_err", &prepare_err);
+    let open_err: MrAuthorizeSteps = h_authorize_steps(discovery);
+    open_err.open_ok = false;
+    open_err.open_error = h_s("no browser");
+    h_authorize_case(host, "authorize_open_err", &open_err);
+    let cancelled: MrAuthorizeSteps = h_authorize_steps(discovery);
+    cancelled.callbacks.push(h_callback_step(2, "", ""));
+    h_authorize_case(host, "authorize_cancelled", &cancelled);
+    let callback_err: MrAuthorizeSteps =
+        h_authorize_steps(discovery);
+    callback_err.callbacks.push(
+        h_callback_step(3, "", "state bad"));
+    h_authorize_case(host, "authorize_callback_err", &callback_err);
+    h_oauth_authorize_c(host, discovery);
+}
+fn h_oauth_authorize_c(host: &MrHost, discovery: &MrDiscovery) {
+    let wait_err: MrAuthorizeSteps = h_authorize_steps(discovery);
+    let failed: MrCallbackStep = h_callback_step(1, "", "");
+    failed.ok = false;
+    failed.error = h_s("callback timeout");
+    wait_err.callbacks.push(failed);
+    h_authorize_case(host, "authorize_wait_err", &wait_err);
+    let exchange_err: MrAuthorizeSteps =
+        h_authorize_steps(discovery);
+    exchange_err.callbacks.push(h_callback_step(0, "code1", ""));
+    exchange_err.exchange_ok = false;
+    exchange_err.exchange_error = h_s("exchange failed");
+    h_authorize_case(host, "authorize_exchange_err", &exchange_err);
+    let bare_discovery: MrDiscovery = mr_discovery_blank();
+    bare_discovery.authorization_server =
+        h_s("https://auth.example.com");
+    let no_metadata: MrAuthorizeSteps =
+        h_authorize_steps(&bare_discovery);
+    no_metadata.callbacks.push(h_callback_step(0, "code2", ""));
+    let bare_tokens: MrTokensResult =
+        h_decode_tokens_v(h_parse("{\"access_token\":\"at2\"}"));
+    no_metadata.tokens = bare_tokens.tokens;
+    h_authorize_case(host, "authorize_no_metadata", &no_metadata);
+    h_oauth_auth_texts();
+}
+fn h_status_hint_case(i: i64, kind: i64) {
+    let status: MrStatus = mr_status_msg(kind, h_s("x"));
+    h_opt_str(h_idx("status_hint", i), mr_status_hint(&status));
+}
+fn h_auth_row(name: string, id: string, capable: bool,
+              kind: i64, connected: bool) -> MrAuthServerRow {
+    return MrAuthServerRow {
+        name: h_s(name), integration_id: h_s(id),
+        oauth_capable: capable,
+        status: mr_status_msg(kind, h_s("x")),
+        connected: connected };
+}
+fn h_oauth_auth_texts() {
+    h_show_lit("auth_intro", h_s("Authenticate an MCP server"));
+    h_show_lit("auth_no_servers",
+        h_s("No OAuth-capable MCP servers configured"));
+    h_show_lit("auth_example_info", h_s(
+        "Remote MCP servers support OAuth by default. Add one with `opencode mcp add` or in opencode.json:\n\n  \"mcp\": {\n    \"servers\": {\n      \"my-server\": {\n        \"type\": \"remote\",\n        \"url\": \"https://example.com/mcp\"\n      }\n    }\n  }"));
+    h_show_lit("auth_not_found", mr_auth_not_found(h_s("srv")));
+    h_show_lit("auth_not_oauth",
+        mr_auth_not_oauth_capable(h_s("srv")));
+    h_show_lit("auth_expired", mr_auth_expired(h_s("srv")));
+    h_show_lit("auth_already_valid",
+        mr_auth_already_valid(h_s("srv")));
+    h_show_lit("auth_pass_name", h_s(
+        "Pass an MCP server name when running without an interactive terminal"));
+    h_show_lit("authorize_instructions",
+        mr_authorize_instructions(h_s("srv")));
+    h_status_hint_case(0, 4);
+    h_status_hint_case(1, 3);
+    h_status_hint_case(2, 2);
+    h_status_hint_case(3, 0);
+    h_status_hint_case(4, 1);
+    h_oauth_auth_choices();
+}
+fn h_oauth_auth_choices() {
+    let rows: Vec<MrAuthServerRow> = Vec::new();
+    rows.push(h_auth_row("beta", "int-b", true, 3, false));
+    rows.push(h_auth_row("alpha", "int-a2", true, 0, true));
+    rows.push(h_auth_row("alpha", "int-a1", true, 4, false));
+    rows.push(h_auth_row("gamma", "int-g", false, 0, true));
+    let choices: Vec<MrAuthChoice> = mr_auth_choices(&rows);
+    let i: i64 = 0;
+    while i < len(choices) {
+        let label: Str = h_idx("auth_choice", i);
+        h_show(mr_cat(label, h_s(".id")),
+            choices[i].integration_id);
+        h_show(mr_cat(label, h_s(".label")), choices[i].label);
+        h_bool(mr_cat(label, h_s(".connected")),
+            choices[i].connected);
+        h_opt(mr_cat(label, h_s(".hint")),
+            choices[i].has_hint, choices[i].hint);
+        i = i + 1;
+    }
+    h_show_lit("logout_no_credentials",
+        mr_logout_no_credentials(h_s("srv")));
+    h_show_lit("logout_removed", mr_logout_removed(h_s("srv")));
+    h_show_lit("identity_refused",
+        mr_identity_refused(h_s("srv"), h_s("google")));
+}
+
+// ---------- http / connect scripting helpers ----------
+fn h_http_result(label: string, result: &MrHttpResult) {
+    let base: Str = h_s(label);
+    if result.ok {
+        h_int(mr_cat(base, h_s(".status")), result.response.status);
+        h_pairs(mr_cat(base, h_s(".headers")),
+            &result.response.headers);
+        h_show(mr_cat(base, h_s(".body")), result.response.body);
+    } else {
+        h_error_str(mr_cat(base, h_s(".error")), &result.error);
+    };
+}
+fn h_error_str(base: Str, error: &MrError) {
+    str_println(mr_cat3(base, h_s(".kind="),
+        h_kind_name(error.kind)));
+    h_show(mr_cat(base, h_s(".text")), mr_error_to_string(error));
+    if error.kind == 0 {
+        h_show(mr_cat(base, h_s(".server")), error.server);
+        h_show(mr_cat(base, h_s(".message")), error.message);
+        h_opt(mr_cat(base, h_s(".challenge_url")),
+            error.challenge.has_resource_metadata_url,
+            error.challenge.resource_metadata_url);
+        h_opt(mr_cat(base, h_s(".challenge_scope")),
+            error.challenge.has_scope, error.challenge.scope);
+    } else if error.kind == 1 || error.kind == 2
+        || error.kind == 3 {
+        h_show(mr_cat(base, h_s(".server")), error.server);
+    } else if error.kind == 4 {
+        h_int(mr_cat(base, h_s(".status")), error.status);
+        h_show(mr_cat(base, h_s(".message")), error.message);
+    } else if error.kind == 6 {
+        h_int(mr_cat(base, h_s(".code")), error.code);
+        h_show(mr_cat(base, h_s(".message")), error.message);
+    } else {
+        h_show(mr_cat(base, h_s(".message")), error.message);
+    };
+    let status: MrStatus = mr_status_of_error(error);
+    if status.kind == 4 {
+        h_show(mr_cat(base, h_s(".status")),
+            mr_cat(h_s("needs_auth:"), status.message));
+    } else if status.kind == 3 {
+        h_show(mr_cat(base, h_s(".status")),
+            mr_cat(h_s("failed:"), status.message));
+    } else {
+        h_show(mr_cat(base, h_s(".status")), h_s("other"));
+    };
+}
+fn h_json_result(label: string, result: &MrJsonResult) {
+    let label_str: Str = h_s(label);
+    if result.ok {
+        h_json(mr_cat(label_str, h_s(".result")), &result.value);
+    } else {
+        h_error_str(mr_cat(label_str, h_s(".error")), &result.error);
+    };
+}
+fn h_json_result_str(label: Str, result: &MrJsonResult) {
+    if result.ok {
+        h_json(mr_cat(label, h_s(".result")), &result.value);
+    } else {
+        h_error_str(mr_cat(label, h_s(".error")), &result.error);
+    };
+}
+fn h_pairs1(k: string, v: string) -> Vec<MrPair> {
+    let out: Vec<MrPair> = Vec::new();
+    out.push(mr_pair(h_s(k), h_s(v)));
+    return out;
+}
+fn h_http_raw(status: i64, headers: Vec<MrPair>, body: Str) -> Str {
+    let out: Str = mr_cat3(h_s("HTTP/1.1 "), mr_i64_str(status),
+        h_s(" X\r\n"));
+    let i: i64 = 0;
+    while i < len(headers) {
+        out = mr_cat3(out, headers[i].key,
+            mr_cat3(h_s(": "), headers[i].value, h_s("\r\n")));
+        i = i + 1;
+    }
+    return mr_cat3(out, h_s("\r\n"), body);
+}
+fn h_sse_raw(status: i64, headers: Vec<MrPair>,
+             events: Vec<Str>) -> Str {
+    let all: Vec<MrPair> = Vec::new();
+    all.push(mr_pair(h_s("Content-Type"),
+        h_s("text/event-stream")));
+    let i: i64 = 0;
+    while i < len(headers) {
+        all.push(headers[i]);
+        i = i + 1;
+    }
+    let body: Str = h_s("");
+    i = 0;
+    while i < len(events) {
+        body = mr_cat3(body, h_s("data: "),
+            mr_cat(events[i], h_s("\n\n")));
+        i = i + 1;
+    }
+    return h_http_raw(status, all, body);
+}
+fn h_events1(a: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    out.push(a);
+    return out;
+}
+fn h_result_event(id: i64, result: string) -> Str {
+    return mr_cat3(h_s("{\"jsonrpc\":\"2.0\",\"id\":"),
+        mr_i64_str(id),
+        mr_cat3(h_s(",\"result\":"), h_s(result), h_s("}")));
+}
+fn h_error_event(id: i64, code: i64, message: string) -> Str {
+    return mr_cat3(h_s("{\"jsonrpc\":\"2.0\",\"id\":"),
+        mr_i64_str(id),
+        mr_cat3(h_s(",\"error\":{\"code\":"),
+            mr_i64_str(code),
+            mr_cat3(h_s(",\"message\":\""), h_s(message),
+                h_s("\"}}"))));
+}
+fn h_push_req(host: &MrHost, raw: Str) {
+    host.http_steps.push(mr_http_step_collected(raw));
+}
+fn h_push_req_raw(host: &MrHost, status: i64,
+                  headers: Vec<MrPair>, body: string) {
+    h_push_req(host, h_http_raw(status, headers, h_s(body)));
+}
+fn h_push_spawn(host: &MrHost, data: Str, hold: bool) {
+    host.spawn_steps.push(mr_spawn_step_stream(data, hold));
+}
+fn h_push_spawn_sse(host: &MrHost, status: i64,
+                    headers: Vec<MrPair>, events: Vec<Str>,
+                    hold: bool) {
+    h_push_spawn(host, h_sse_raw(status, headers, events), hold);
+}
+fn h_no_headers() -> Vec<MrPair> { return Vec::new(); }
+fn h_http_case(label: string, step: MrHttpStep, curl_path: string) {
+    let host: MrHost = mr_host_new();
+    host.http_steps.push(step);
+    let headers: Vec<MrPair> = Vec::new();
+    headers.push(mr_pair(h_s("accept"), h_s("application/json")));
+    headers.push(mr_pair(h_s("x-a"), h_s("1")));
+    let result: MrHttpResult = mr_http_request(&host,
+        h_s(curl_path), h_s("POST"),
+        h_s("https://mcp.example.com/mcp"), &headers,
+        h_s("{\"ping\":1}"), 5000);
+    h_http_result(label, &result);
+    h_drain(&host);
+}
+fn h_section_http() {
+    str_println(h_s("== http =="));
+    let headers: Vec<MrPair> = Vec::new();
+    headers.push(mr_pair(h_s("Content-Type"),
+        h_s("application/json")));
+    headers.push(mr_pair(h_s("X-Custom"), h_s("v1")));
+    headers.push(mr_pair(h_s("x-custom"), h_s("v2")));
+    h_http_case("http_ok", mr_http_step_collected(
+        h_http_raw(200, headers, h_s("{\"ok\":true}"))), "curl");
+    let plain: Vec<MrPair> = h_pairs1("Content-Type", "text/plain");
+    h_http_case("http_interim", mr_http_step_collected(mr_cat(
+        h_s("HTTP/1.1 100 Continue\r\nX-Early: 1\r\n\r\n"),
+        h_http_raw(201, plain, h_s("created")))), "curl");
+    h_http_case("http_lf", mr_http_step_collected(h_s(
+        "HTTP/1.1 200 OK\ncontent-type: text/plain\n\nhello")),
+        "mycurl");
+    h_http_case("http_bad_status", mr_http_step_collected(
+        h_s("HTTP/1.1 nope OK\r\n\r\nbody")), "curl");
+    h_http_case("http_no_head", mr_http_step_collected(
+        h_s("garbage without head")), "curl");
+    h_section_http_b();
+}
+fn h_section_http_b() {
+    let exit_stderr: MrHttpStep = mr_http_step_collected(h_s(""));
+    exit_stderr.stderr = h_s(" curl: (7) refused \n");
+    exit_stderr.status_code = 7;
+    h_http_case("http_exit_stderr", exit_stderr, "curl");
+    let exit_empty: MrHttpStep = mr_http_step_collected(h_s(""));
+    exit_empty.status_code = 7;
+    h_http_case("http_exit_empty", exit_empty, "curl");
+    let signaled: MrHttpStep = mr_http_step_collected(h_s(""));
+    signaled.status_kind = 1;
+    signaled.status_code = 9;
+    h_http_case("http_signaled", signaled, "curl");
+    let timed_out: MrHttpStep = mr_http_step_collected(h_s(""));
+    timed_out.timed_out = true;
+    h_http_case("http_timed_out", timed_out, "curl");
+    h_http_case("http_engine_error",
+        mr_http_step_error(h_s("engine spawn failed")), "curl");
+    let host: MrHost = mr_host_new();
+    let headers: Vec<MrPair> = Vec::new();
+    let result: MrHttpResult = mr_http_request(&host, h_s("curl"),
+        h_s("GET"), h_s("https://mcp.example.com/mcp"), &headers,
+        h_s(""), 1000);
+    h_http_result("http_no_step", &result);
+    h_drain(&host);
+}
+fn h_client_state(base: Str, client: &MrClient) {
+    h_show(mr_cat(base, h_s(".name")), client.name);
+    h_show(mr_cat(base, h_s(".config_url")), client.config.url);
+    h_opt(mr_cat(base, h_s(".dial_url")),
+        client.has_dial_url, client.dial_url);
+    h_opt(mr_cat(base, h_s(".session")),
+        client.has_session_id, client.session_id);
+    h_int(mr_cat(base, h_s(".next_id")), client.next_id);
+    h_opt(mr_cat(base, h_s(".protocol")),
+        client.has_protocol_version, client.protocol_version);
+    h_bool(mr_cat(base, h_s(".modern")), client.modern);
+    h_opt(mr_cat(base, h_s(".instructions")),
+        client.has_instructions, client.instructions);
+    h_json_opt(mr_cat(base, h_s(".server_info")),
+        client.has_server_info, &client.server_info);
+    h_json_opt(mr_cat(base, h_s(".capabilities")),
+        client.has_capabilities, &client.capabilities);
+    h_json(mr_cat(base, h_s(".client_capabilities")),
+        &client.client_capabilities);
+    h_list(mr_cat(base, h_s(".listen_kinds")),
+        &client.listen_kinds);
+    h_int(mr_cat(base, h_s(".listen_backoff")),
+        client.listen_backoff_ms);
+    h_bool(mr_cat(base, h_s(".closed")), client.closed);
+    h_bool(mr_cat(base, h_s(".session_reported")),
+        client.session_reported);
+    h_bool(mr_cat(base, h_s(".get_started")),
+        client.get_stream_started);
+}
+fn h_connect_show(label: string, result: &MrConnectResult) {
+    let base: Str = h_s(label);
+    if result.ok {
+        h_show(mr_cat(base, h_s(".ok")), h_s("true"));
+        h_client_state(base, &result.client);
+    } else {
+        h_show(mr_cat(base, h_s(".ok")), h_s("false"));
+        h_error_str(mr_cat(base, h_s(".error")),
+            &result.failure.error);
+        let refusal: Str = h_s("none");
+        if result.failure.refusal == 0 {
+            refusal = h_s("answered");
+        };
+        if result.failure.refusal == 1 {
+            refusal = h_s("missing");
+        };
+        if result.failure.refusal == 2 {
+            refusal = h_s("repeats");
+        };
+        h_show(mr_cat(base, h_s(".refusal")), refusal);
+    };
+}
+fn h_remote(url: string, protocol: i64) -> MrRemoteConfig {
+    let config: MrRemoteConfig = mr_remote_config(h_s(url));
+    config.has_protocol = true;
+    config.protocol = protocol;
+    return config;
+}
+fn h_legacy_script(host: &MrHost) {
+host.has_provider_token = true;
+    let tok: Str = h_s("tok1");
+    host.provider_token = tok;
+    let events: Vec<Str> = Vec::new();
+    events.push(h_s(
+        "{\"jsonrpc\":\"2.0\",\"id\":90,\"method\":\"ping\"}"));
+    events.push(h_s(
+        "{\"jsonrpc\":\"2.0\",\"id\":91,\"method\":\"roots/list\"}"));
+    events.push(h_s(
+        "{\"jsonrpc\":\"2.0\",\"id\":92,\"method\":\"sampling/createMessage\"}"));
+    events.push(h_result_event(1,
+        "{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{\"listChanged\":true},\"prompts\":{},\"resources\":{\"listChanged\":true}},\"serverInfo\":{\"name\":\"srv\",\"title\":\"Srv Title\"},\"instructions\":\"  hello srv  \"}"));
+    h_push_spawn_sse(host, 200,
+        h_pairs1("Mcp-Session-Id", "sess1"), events, false);
+    h_push_req_raw(host, 200, h_no_headers(), "{}");
+    h_push_req_raw(host, 200, h_no_headers(), "{}");
+    h_push_req_raw(host, 200, h_no_headers(), "{}");
+    h_push_req_raw(host, 202,
+        h_pairs1("Mcp-Session-Id", "sess2"), "");
+    h_push_spawn(host, h_http_raw(405, h_no_headers(),
+        h_s("no stream")), false);
+}
+fn h_legacy_options() -> MrConnectOptions {
+    let options: MrConnectOptions =
+        mr_connect_options(h_s("/work/proj"), h_s("srv"));
+    options.version = h_s("1.2.3");
+    options.has_provider = true;
+    options.has_elicitation = true;
+    options.has_on_tools_changed = true;
+    options.has_on_prompts_changed = true;
+    options.has_on_resources_changed = true;
+    options.has_on_session_expired = true;
+    return options;
+}
+fn h_legacy_config() -> MrRemoteConfig {
+    let config: MrRemoteConfig =
+        h_remote("https://mcp.example.com/mcp", 0);
+    config.has_headers = true;
+    config.headers = h_pairs1("x-tenant", "acme");
+    return config;
+}
+fn h_legacy_state(host: &MrHost, client: &MrClient) {
+    let instructions: MrOptStr = mr_instructions(client);
+    h_opt(h_s("legacy.instructions_fn"),
+        instructions.has, instructions.value);
+    let title: MrOptStr = mr_server_title(client);
+    h_opt(h_s("legacy.title"), title.has, title.value);
+    h_bool(h_s("legacy.advertised_tools"),
+        mr_advertised(client, h_s("tools")));
+    h_bool(h_s("legacy.advertised_missing"),
+        mr_advertised(client, h_s("sampling")));
+    h_bool(h_s("legacy.events_offered"), mr_events_offered(client));
+    h_bool(h_s("legacy.skills_offered"), mr_skills_offered(client));
+    h_show_lit("legacy.client_url", mr_client_url(client));
+    let headers: Vec<MrPair> = mr_request_headers(host, client);
+    h_pairs(h_s("legacy.request_headers"), &headers);
+    h_drain(host);
+}
+fn h_tool_show(i: i64, tool: &MrTool) {
+    let label: Str = h_idx("tool", i);
+    h_show(mr_cat(label, h_s(".server")), tool.server);
+    h_show(mr_cat(label, h_s(".name")), tool.name);
+    h_opt(mr_cat(label, h_s(".title")), tool.has_title, tool.title);
+    h_opt(mr_cat(label, h_s(".description")),
+        tool.has_description, tool.description);
+    h_json(mr_cat(label, h_s(".schema")), &tool.input_schema);
+    h_json_opt(mr_cat(label, h_s(".output")),
+        tool.has_output_schema, &tool.output_schema);
+    h_json_opt(mr_cat(label, h_s(".annotations")),
+        tool.has_annotations, &tool.annotations);
+    h_json_opt(mr_cat(label, h_s(".meta")),
+        tool.has_meta, &tool.meta);
+    h_bool(mr_cat(label, h_s(".codemode")), tool.codemode);
+}
+fn h_legacy_tools(host: &MrHost, client: &MrClient) {
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        h_result_event(2,
+        "{\"tools\":[{\"name\":\"echo\",\"title\":\"Echo\",\"description\":\"echo it\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\",\"x-mcp-header\":\"X-Q\"},\"n\":{\"type\":\"integer\"}},\"required\":[\"q\"]},\"outputSchema\":{\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":true},\"_meta\":{\"a\":1}},{\"description\":\"no name\"}],\"nextCursor\":\"page2\"}")),
+        false);
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        h_result_event(3,
+        "{\"tools\":[{\"name\":\"ping2\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}]}")),
+        false);
+    let result: MrToolsResult =
+        mr_tools_list(host, client, true, 5000);
+    if result.ok {
+        h_int(h_s("tools.count"), len(result.tools));
+        let i: i64 = 0;
+        while i < len(result.tools) {
+            h_tool_show(i, &result.tools[i]);
+            i = i + 1;
+        }
+    } else {
+        h_error_str(h_s("tools.error"), &result.error);
+    };
+    h_drain(host);
+}
+fn h_legacy_call(host: &MrHost, client: &MrClient) {
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        h_result_event(4,
+        "{\"isError\":false,\"content\":[{\"type\":\"text\",\"text\":\"hi back\"},{\"type\":\"image\",\"data\":\"aGk=\",\"mimeType\":\"image/png\"},{\"type\":\"resource_link\",\"uri\":\"file:///x\"}],\"structuredContent\":{\"n\":2},\"_meta\":{\"trace\":\"t1\"}}")),
+        false);
+    let arguments: JsonT = h_parse("{\"q\":\"hi\",\"n\":2}");
+    let outcome: MrCallResultWrap = mr_tools_call(host, client, 0,
+        true, h_s("sess-abc"), 5000, h_s("echo"), true, &arguments);
+    if outcome.ok {
+        let result: MrCallResult = outcome.result;
+        h_bool(h_s("call.is_error"), result.is_error);
+        let i: i64 = 0;
+        while i < len(result.content) {
+            let label: Str = h_idx("call.content", i);
+            if result.content[i].kind == 0 {
+                h_show(label, mr_cat(h_s("text:"),
+                    result.content[i].text));
+            } else {
+                h_show(label, mr_cat3(h_s("media:"),
+                    result.content[i].data,
+                    mr_cat(h_s(":"), result.content[i].mime_type)));
+                h_opt(mr_cat(label, h_s(".uri")),
+                    result.content[i].has_uri,
+                    result.content[i].uri);
+            };
+            i = i + 1;
+        }
+        h_int(h_s("call.blocks"), len(result.blocks));
+        h_json_opt(h_s("call.structured"),
+            result.has_structured, &result.structured);
+        h_json_opt(h_s("call.meta"), result.has_meta, &result.meta);
+    } else {
+        h_error_str(h_s("call.error"), &outcome.error);
+    };
+    h_drain(host);
+}
+fn h_legacy_prompts(host: &MrHost, client: &MrClient) {
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        h_result_event(5,
+        "{\"prompts\":[{\"name\":\"greet\",\"title\":\"Greet\",\"description\":\"say hi\",\"arguments\":[{\"name\":\"who\",\"title\":\"Who\",\"description\":\"person\",\"required\":true},{\"title\":\"noname\"}]},{\"title\":\"noname\"}]}")),
+        false);
+    let result: MrCatalogResult =
+        mr_prompts_list(host, client, 5000);
+    if result.ok {
+        let i: i64 = 0;
+        while i < len(result.prompts) {
+            h_prompt_show(i, &result.prompts[i]);
+            i = i + 1;
+        }
+    } else {
+        h_error_str(h_s("prompts.error"), &result.error);
+    };
+    h_drain(host);
+}
+fn h_prompt_show(i: i64, prompt: &MrPrompt) {
+    let label: Str = h_idx("prompt", i);
+    h_show(mr_cat(label, h_s(".server")), prompt.server);
+    h_show(mr_cat(label, h_s(".name")), prompt.name);
+    h_opt(mr_cat(label, h_s(".title")),
+        prompt.has_title, prompt.title);
+    h_opt(mr_cat(label, h_s(".description")),
+        prompt.has_description, prompt.description);
+    let j: i64 = 0;
+    while j < len(prompt.arguments) {
+        let alabel: Str = mr_cat3(label, h_s(".arg"),
+            mr_i64_str(j));
+        h_show(mr_cat(alabel, h_s(".name")),
+            prompt.arguments[j].name);
+        h_opt(mr_cat(alabel, h_s(".title")),
+            prompt.arguments[j].has_title,
+            prompt.arguments[j].title);
+        h_opt(mr_cat(alabel, h_s(".description")),
+            prompt.arguments[j].has_description,
+            prompt.arguments[j].description);
+        let required: Str = h_s("none");
+        if prompt.arguments[j].has_required {
+            if prompt.arguments[j].required {
+                required = h_s("true");
+            } else {
+                required = h_s("false");
+            };
+        };
+        h_show(mr_cat(alabel, h_s(".required")), required);
+        j = j + 1;
+    }
+    h_json(mr_cat(label, h_s(".raw")), &prompt.raw);
+}
+fn h_legacy_resources(host: &MrHost, client: &MrClient) {
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        h_result_event(6,
+        "{\"resources\":[{\"name\":\"readme\",\"uri\":\"file:///readme\",\"title\":\"Readme\",\"description\":\"docs\",\"mimeType\":\"text/plain\"},{\"name\":\"nouri\"}]}")),
+        false);
+    let result: MrCatalogResult =
+        mr_resources_list(host, client, 5000);
+    if result.ok {
+        let i: i64 = 0;
+        while i < len(result.resources) {
+            let label: Str = h_idx("resource", i);
+            h_show(mr_cat(label, h_s(".server")),
+                result.resources[i].server);
+            h_show(mr_cat(label, h_s(".name")),
+                result.resources[i].name);
+            h_show(mr_cat(label, h_s(".uri")),
+                result.resources[i].uri);
+            h_opt(mr_cat(label, h_s(".title")),
+                result.resources[i].has_title,
+                result.resources[i].title);
+            h_opt(mr_cat(label, h_s(".description")),
+                result.resources[i].has_description,
+                result.resources[i].description);
+            h_opt(mr_cat(label, h_s(".mime")),
+                result.resources[i].has_mime_type,
+                result.resources[i].mime_type);
+            h_json(mr_cat(label, h_s(".raw")),
+                &result.resources[i].raw);
+            i = i + 1;
+        }
+    } else {
+        h_error_str(h_s("resources.error"), &result.error);
+    };
+    h_drain(host);
+}
+fn h_legacy_templates(host: &MrHost, client: &MrClient) {
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        h_result_event(7,
+        "{\"resourceTemplates\":[{\"name\":\"file\",\"uriTemplate\":\"file:///{path}\",\"mimeType\":\"text/plain\"}]}")),
+        false);
+    let result: MrCatalogResult =
+        mr_resource_templates_list(host, client, 5000);
+    if result.ok {
+        let i: i64 = 0;
+        while i < len(result.templates) {
+            let label: Str = h_idx("template", i);
+            h_show(mr_cat(label, h_s(".server")),
+                result.templates[i].server);
+            h_show(mr_cat(label, h_s(".name")),
+                result.templates[i].name);
+            h_show(mr_cat(label, h_s(".uri_template")),
+                result.templates[i].uri_template);
+            h_opt(mr_cat(label, h_s(".mime")),
+                result.templates[i].has_mime_type,
+                result.templates[i].mime_type);
+            h_json(mr_cat(label, h_s(".raw")),
+                &result.templates[i].raw);
+            i = i + 1;
+        }
+    } else {
+        h_error_str(h_s("templates.error"), &result.error);
+    };
+    h_drain(host);
+}
+fn h_ask_step(answered: bool, answer: Vec<JsonTField>)
+    -> MrAskStep {
+    return MrAskStep { answered: answered, answer: answer };
+}
+fn h_legacy_prompt_get(host: &MrHost, client: &MrClient) {
+    let answer: Vec<JsonTField> = Vec::new();
+    answer.push(mr_json_field(h_s("name"), mr_json_str(h_s("Ada"))));
+    answer.push(mr_json_field(h_s("agree"),
+        JsonT::JBool(true)));
+    host.ask_steps.push(h_ask_step(true, answer));
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        h_result_event(8,
+        "{\"resultType\":\"input_required\",\"requestState\":\"rs1\",\"inputRequests\":{\"a\":{\"method\":\"elicitation/create\",\"params\":{\"message\":\"who?\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"title\":\"Name\",\"minLength\":1},\"agree\":{\"type\":\"boolean\"}},\"required\":[\"name\"]}}},\"b\":{\"method\":\"roots/list\"}}}")),
+        false);
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        h_result_event(9,
+        "{\"description\":\"greeting\",\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":\"hi Ada\"}},{\"content\":{}}]}")),
+        false);
+    let args: Vec<MrPair> = h_pairs1("who", "Ada");
+    let outcome: MrPromptGetResult =
+        mr_prompt_get(host, client, 0, 5000, h_s("greet"), &args);
+    if outcome.ok {
+        let result: MrPromptResult = outcome.result;
+        h_opt(h_s("prompt_get.description"),
+            result.has_description, result.description);
+        let i: i64 = 0;
+        while i < len(result.messages) {
+            let label: Str = h_idx("prompt_get.msg", i);
+            h_show(mr_cat(label, h_s(".role")),
+                result.messages[i].role);
+            h_json(mr_cat(label, h_s(".content")),
+                &result.messages[i].content);
+            i = i + 1;
+        }
+        h_json(h_s("prompt_get.raw"), &result.raw);
+    } else {
+        h_error_str(h_s("prompt_get.error"), &outcome.error);
+    };
+    h_drain(host);
+}
+fn h_legacy_read(host: &MrHost, client: &MrClient) {
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        h_result_event(10,
+        "{\"contents\":[{\"uri\":\"file:///readme\",\"text\":\"hello\",\"mimeType\":\"text/plain\",\"_meta\":{\"m\":1}},{\"uri\":\"file:///bin\",\"blob\":\"aGk=\",\"mimeType\":\"application/octet-stream\"},{\"uri\":\"file:///empty\"}]}")),
+        false);
+    let outcome: MrReadResourceResult = mr_read_resource(host,
+        client, 0, 5000, h_s("file:///readme"));
+    if outcome.ok && outcome.has_content {
+        let content: MrResourceContent = outcome.content;
+        h_show_lit("read.server", content.server);
+        h_show_lit("read.uri", content.uri);
+        let i: i64 = 0;
+        while i < len(content.contents) {
+            h_read_part(i, &content.contents[i]);
+            i = i + 1;
+        }
+    } else if outcome.ok {
+        h_show_lit("read", h_s("none"));
+    } else {
+        h_error_str(h_s("read.error"), &outcome.error);
+    };
+    h_drain(host);
+}
+fn h_read_part(i: i64, part: &MrResourcePart) {
+    let label: Str = h_idx("read.part", i);
+    if part.kind == 0 {
+        h_show(label, mr_cat3(h_s("text:"), part.uri,
+            mr_cat(h_s(":"), part.text)));
+    } else {
+        h_show(label, mr_cat3(h_s("blob:"), part.uri,
+            mr_cat(h_s(":"), part.blob)));
+    };
+    h_opt(mr_cat(label, h_s(".mime")),
+        part.has_mime_type, part.mime_type);
+    h_json_opt(mr_cat(label, h_s(".meta")),
+        part.has_meta, &part.meta);
+}
+fn h_request(host: &MrHost, client: &MrClient, label: Str,
+             method: string, params: JsonT) {
+    let headers: Vec<MrPair> = Vec::new();
+    let result: MrJsonResult = mr_request(host, client, &headers,
+        5000, h_s(method), &params);
+    h_json_result_str(label, &result);
+    h_drain(host);
+}
+fn h_legacy_elicit(host: &MrHost, client: &MrClient) {
+    host.form_ids.push(h_s("form-9"));
+    host.ask_steps.push(h_ask_step(false, Vec::new()));
+    let events: Vec<Str> = Vec::new();
+    events.push(h_s(
+        "{\"jsonrpc\":\"2.0\",\"id\":93,\"method\":\"elicitation/create\",\"params\":{\"mode\":\"url\",\"message\":\"sign in\",\"url\":\"https://auth.example.com/login\",\"elicitationId\":\"el-1\"}}"));
+    events.push(h_result_event(11, "{\"done\":true}"));
+    h_push_spawn_sse(host, 200, h_no_headers(), events, false);
+    h_push_req_raw(host, 200, h_no_headers(), "{}");
+    h_request(host, client, h_s("request_elicit_url"), "custom/method",
+        h_parse("{\"x\":1}"));
+}
+fn h_legacy_notify_reqs(host: &MrHost, client: &MrClient) {
+    let events: Vec<Str> = Vec::new();
+    events.push(h_s(
+        "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/elicitation/complete\",\"params\":{\"elicitationId\":\"el-1\"}}"));
+    events.push(h_s(
+        "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/subscriptions/acknowledged\"}"));
+    events.push(h_result_event(12, "{}"));
+    h_push_spawn_sse(host, 200, h_no_headers(), events, false);
+    h_request(host, client, h_s("request_notify"), "custom/notify",
+        mr_json_obj(Vec::new()));
+    h_int(h_s("legacy.listen_backoff_after_ack"),
+        client.listen_backoff_ms);
+    h_changed_case(host, client, 13, "tools");
+    h_changed_case(host, client, 14, "prompts");
+    h_changed_case(host, client, 15, "resources");
+}
+fn h_changed_case(host: &MrHost, client: &MrClient, id: i64,
+                  kind: string) {
+    let kind_str: Str = h_s(kind);
+    let events: Vec<Str> = Vec::new();
+    events.push(mr_cat3(
+        h_s("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/"),
+        kind_str, h_s("/list_changed\"}")));
+    events.push(h_result_event(id, "{}"));
+    h_push_spawn_sse(host, 200, h_no_headers(), events, false);
+    h_request(host, client,
+        mr_cat(h_s("request_changed_"), kind_str),
+        "custom/changed", mr_json_obj(Vec::new()));
+}
+fn h_legacy_rpc_401(host: &MrHost, client: &MrClient) {
+    h_push_spawn_sse(host, 200, h_no_headers(),
+        h_events1(h_error_event(16, 0 - 32602, "bad params")),
+        false);
+    h_request(host, client, h_s("request_rpc_error"), "custom/bad",
+        mr_json_obj(Vec::new()));
+    host.unauth_steps.push(MrUnauthStep {
+        ok: true, error: h_s(""),
+        has_token_after: true, token_after: h_s("tok2") });
+    h_push_spawn(host, h_http_raw(401, h_pairs1(
+        "WWW-Authenticate",
+        "Bearer <redacted>\"https://mcp.example.com/prm\", scope=\"read\""),
+        h_s("unauthorized")), false);
+    h_push_spawn_sse(host, 200, h_no_headers(),
+        h_events1(h_result_event(17, "{\"retried\":true}")),
+        false);
+    h_request(host, client, h_s("request_401_retry"), "custom/retry",
+        mr_json_obj(Vec::new()));
+}
+fn h_messages_case(label: string, response: &MrHttpResponse) {
+    let label_str: Str = h_s(label);
+    let result: MrMessagesResult = mr_messages_of_response(response);
+    h_int(mr_cat(label_str, h_s(".count")), len(result.messages));
+    let i: i64 = 0;
+    while i < len(result.messages) {
+        h_json(mr_cat3(label_str, h_s("."), mr_i64_str(i)),
+            &result.messages[i]);
+        i = i + 1;
+    }
+}
+fn h_legacy_direct(host: &MrHost, client: &MrClient) {
+    let sse: MrHttpResponse = MrHttpResponse {
+        status: 200,
+        headers: h_pairs1("content-type",
+            "Text/Event-Stream; charset=utf-8"),
+        body: h_s("data: {\"a\":1}\n\ndata: not json\n\ndata: {\"b\":2}\n") };
+    h_messages_case("messages_sse", &sse);
+    let json_resp: MrHttpResponse = MrHttpResponse {
+        status: 200, headers: Vec::new(),
+        body: h_s(" {\"a\":1} ") };
+    h_messages_case("messages_json", &json_resp);
+    let invalid: MrHttpResponse = MrHttpResponse {
+        status: 200, headers: Vec::new(), body: h_s("nope") };
+    h_messages_case("messages_invalid", &invalid);
+    h_bool(h_s("method_not_found_yes"), mr_is_method_not_found(
+        h_s("{\"error\":{\"code\":-32601,\"message\":\"x\"}}")));
+    h_bool(h_s("method_not_found_no"), mr_is_method_not_found(
+        h_s("{\"error\":{\"code\":-32602}}")));
+    h_bool(h_s("contains_yes"),
+        mr_contains(h_s("hello world"), h_s("o w")));
+    h_bool(h_s("contains_empty"),
+        mr_contains(h_s("hello"), h_s("")));
+    let envelope: JsonT = h_envelope(client,
+        h_parse("{\"x\":1,\"_meta\":{\"keep\":true}}"));
+    h_json(h_s("envelope_meta"), &envelope);
+    let envelope_b: JsonT =
+        h_envelope(client, h_parse("[1]"));
+    h_json(h_s("envelope_nonobj"), &envelope_b);
+    h_legacy_classify(host, client);
+}
+fn h_classify_case(host: &MrHost, client: &MrClient,
+                   label: string, status: i64,
+                   headers: Vec<MrPair>, body: string) {
+    let response: MrHttpResponse = MrHttpResponse {
+        status: status, headers: headers, body: h_s(body) };
+    let error: MrError = mr_classify_failure(host, client, &response);
+    h_error_str(h_s(label), &error);
+}
+fn h_legacy_classify(host: &MrHost, client: &MrClient) {
+    h_classify_case(host, client, "classify_401", 401,
+        h_pairs1("www-authenticate", "Bearer <redacted>\"s1\""),
+        "unauthorized");
+    h_classify_case(host, client, "classify_404_method", 404,
+        h_no_headers(),
+        "{\"error\":{\"code\":-32601,\"message\":\"x\"}}");
+    h_classify_case(host, client, "classify_404_session", 404,
+        h_no_headers(), "gone");
+    h_classify_case(host, client, "classify_400_session_again",
+        400, h_no_headers(),
+        "Bad Request: Server not initialized");
+    h_bool(h_s("legacy.session_reported_after_classify"),
+        client.session_reported);
+    h_drain(host);
+    client.session_reported = false;
+    h_classify_case(host, client, "classify_500_empty", 500,
+        h_no_headers(), "  ");
+    h_classify_case(host, client, "classify_403_body", 403,
+        h_no_headers(), " scope refused ");
+    h_drain(host);
+    h_legacy_close(host, client);
+}
+fn h_legacy_close(host: &MrHost, client: &MrClient) {
+    h_push_req_raw(host, 202, h_no_headers(), "");
+    let result: MrUnitErrorResult = mr_notify(host, client, 5000,
+        h_s("notifications/progress"), h_parse("{\"progress\":1}"));
+    if result.ok {
+        h_show_lit("notify", h_s("ok"));
+    } else {
+        h_error_str(h_s("notify.error"), &result.error);
+    };
+    h_drain(host);
+    h_push_req_raw(host, 200, h_no_headers(), "");
+    mr_close(host, client);
+    h_bool(h_s("legacy.closed_after"), client.closed);
+    h_drain(host);
+    mr_close(host, client);
+    h_drain(host);
+}
+fn h_section_legacy() {
+    str_println(h_s("== connect legacy =="));
+    let host: MrHost = mr_host_new();
+    h_legacy_script(&host);
+    let options: MrConnectOptions = h_legacy_options();
+    let result: MrConnectResult = mr_connect_remote_ex(&host,
+        &options, h_legacy_config());
+    h_connect_show("legacy", &result);
+    h_drain(&host);
+    h_legacy_state(&host, &result.client);
+    h_legacy_tools(&host, &result.client);
+    h_legacy_call(&host, &result.client);
+    h_legacy_prompts(&host, &result.client);
+    h_legacy_resources(&host, &result.client);
+    h_legacy_templates(&host, &result.client);
+    h_section_legacy_b(&host, &result.client);
+}
+fn h_section_legacy_b(host: &MrHost, client: &MrClient) {
+    h_legacy_prompt_get(host, client);
+    h_legacy_read(host, client);
+    h_legacy_elicit(host, client);
+    h_legacy_notify_reqs(host, client);
+    h_legacy_rpc_401(host, client);
+    h_legacy_direct(host, client);
+}
+fn h_modern_script(host: &MrHost) {
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        h_result_event(1,
+        "{\"supportedVersions\":[\"2025-11-25\",\"2026-07-28\"],\"capabilities\":{\"tools\":{\"listChanged\":true},\"resources\":{},\"extensions\":{\"io.modelcontextprotocol/events\":{\"listChanged\":true},\"io.modelcontextprotocol/skills\":{}}},\"instructions\":\" modern srv \",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"msrv\",\"title\":\"Modern Title\"}}}")),
+        false);
+    let listen_events: Vec<Str> = Vec::new();
+    listen_events.push(h_s(
+        "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/subscriptions/acknowledged\"}"));
+    listen_events.push(h_s(
+        "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}"));
+    h_push_spawn_sse(host, 200, h_no_headers(), listen_events,
+        true);
+}
+fn h_modern_options() -> MrConnectOptions {
+    let options: MrConnectOptions =
+        mr_connect_options(h_s("/work/proj"), h_s("msrv"));
+    options.version = h_s("2.0.0");
+    options.has_on_tools_changed = true;
+    return options;
+}
+fn h_events_result_text() -> string {
+    return "{\"events\":[{\"name\":\"tick\",\"description\":\"ticks\",\"delivery\":[\"push\"],\"inputSchema\":{\"type\":\"object\",\"properties\":{\"topic\":{\"type\":\"string\"}},\"required\":[\"topic\"],\"additionalProperties\":false},\"payloadSchema\":{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"}},\"required\":[\"n\"],\"additionalProperties\":false}},{\"name\":\"poll\",\"delivery\":[\"poll\"],\"inputSchema\":{\"type\":\"object\"},\"payloadSchema\":{\"type\":\"object\"}},{\"name\":\"bad\"}]}";
+}
+fn h_modern_events(host: &MrHost, client: &MrClient) {
+    mr_listen_tick(host, client);
+    h_drain(host);
+    let title: MrOptStr = mr_server_title(client);
+    h_opt(h_s("modern.title"), title.has, title.value);
+    h_bool(h_s("modern.events_offered"), mr_events_offered(client));
+    h_bool(h_s("modern.skills_offered"), mr_skills_offered(client));
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        h_result_event(3, h_events_result_text())), false);
+    let result: MrEventsListResult =
+        mr_events_list(host, client, 5000);
+    if result.ok {
+        let i: i64 = 0;
+        while i < len(result.event_types) {
+            h_event_type_show(i, &result.event_types[i]);
+            i = i + 1;
+        }
+    } else {
+        h_error_str(h_s("events_list.error"), &result.error);
+    };
+    h_drain(host);
+}
+fn h_event_type_show(i: i64, event_type: &MrEventType) {
+    let label: Str = h_idx("event_type", i);
+    h_show(mr_cat(label, h_s(".name")), event_type.name);
+    h_opt(mr_cat(label, h_s(".description")),
+        event_type.has_description, event_type.description);
+    h_list(mr_cat(label, h_s(".delivery")), &event_type.delivery);
+    h_json(mr_cat(label, h_s(".input")), &event_type.input_schema);
+    h_json(mr_cat(label, h_s(".payload")),
+        &event_type.payload_schema);
+}
+fn h_check_case(host: &MrHost, client: &MrClient, label: string,
+                name: string, has_arguments: bool,
+                arguments: JsonT) {
+    let label_str: Str = h_s(label);
+    let result: MrEventsCheckResult = mr_events_check(host, client,
+        5000, h_s(name), has_arguments, &arguments);
+    if result.ok {
+        h_show(label_str, h_s("ok"));
+    } else if result.error.kind == 0 {
+        h_int(mr_cat(label_str, h_s(".code")), result.error.code);
+        h_show(mr_cat(label_str, h_s(".message")),
+            result.error.message);
+    } else if result.error.kind == 1 {
+        h_show(mr_cat(label_str, h_s(".terminated")),
+            result.error.message);
+    } else {
+        h_show(mr_cat(label_str, h_s(".failed")),
+            result.error.message);
+    };
+}
+fn h_modern_check(host: &MrHost, client: &MrClient) {
+    h_check_case(host, client, "events_check_ok", "tick", true,
+        h_parse("{\"topic\":\"a\"}"));
+    h_check_case(host, client, "events_check_bad_args", "tick",
+        true, h_parse("{}"));
+    h_check_case(host, client, "events_check_poll", "poll", false,
+        mr_json_obj(Vec::new()));
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        h_result_event(4, h_events_result_text())), false);
+    h_check_case(host, client, "events_check_unknown", "nope",
+        false, mr_json_obj(Vec::new()));
+    h_drain(host);
+}
+fn h_modern_stream(host: &MrHost, client: &MrClient) {
+    let events: Vec<Str> = Vec::new();
+    events.push(h_s(
+        "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/events/active\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":5},\"cursor\":\"c1\",\"truncated\":true,\"heartbeatMs\":30000}}"));
+    events.push(h_s(
+        "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/events/event\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":5},\"eventId\":\"e1\",\"name\":\"tick\",\"timestamp\":\"2026-12-21T00:00:00Z\",\"data\":{\"n\":7},\"cursor\":\"c2\"}}"));
+    events.push(h_s(
+        "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/events/heartbeat\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":5},\"cursor\":\"c3\"}}"));
+    events.push(h_result_event(5, "{}"));
+    h_push_spawn_sse(host, 200, h_no_headers(), events, false);
+    let arguments: JsonT = h_parse("{\"topic\":\"a\"}");
+    let result: MrEventsStreamResult = mr_events_stream(host,
+        client, 5000, h_s("tick"), true, &arguments, 1, h_s("c0"),
+        false, 0);
+    if result.ok {
+        h_show_lit("events_stream", h_s("ok"));
+    } else {
+        h_show_lit("events_stream.error", result.error.message);
+    };
+    h_drain(host);
+}
+fn h_skill_show(label: Str, skill: &MrSkill) {
+    h_show(mr_cat(label, h_s(".uri")), skill.uri);
+    h_json(mr_cat(label, h_s(".frontmatter")), &skill.frontmatter);
+    if skill.resources_kind == 0 {
+        h_show(mr_cat(label, h_s(".resources")), h_s("dynamic"));
+    } else {
+        let i: i64 = 0;
+        while i < len(skill.files) {
+            let flabel: Str = mr_cat3(label, h_s(".file"),
+                mr_i64_str(i));
+            h_show(mr_cat(flabel, h_s(".uri")), skill.files[i].uri);
+            h_show(mr_cat(flabel, h_s(".digest")),
+                skill.files[i].digest);
+            h_int(mr_cat(flabel, h_s(".size")), skill.files[i].size);
+            i = i + 1;
+        }
+    };
+    h_json(mr_cat(label, h_s(".raw")), &skill.raw);
+}
+fn h_files_skill_text() -> string {
+    return "{\"uri\":\"https://modern.example.com/skills/demo/SKILL.md\",\"frontmatter\":{\"name\":\"demo\",\"description\":\"Demo skill\"},\"resources\":[{\"uri\":\"https://modern.example.com/skills/demo/SKILL.md\",\"digest\":\"sha256:580bb5b7b388496340dc6460e1ee58494f43b7791f7931905db7f5ae47a5e70b\",\"size\":40}]}";
+}
+fn h_modern_skills(host: &MrHost, client: &MrClient) {
+    let list_result: Str = mr_cat3(
+        h_s("{\"skills\":[{\"uri\":\"https://modern.example.com/skills/dyn\",\"frontmatter\":{\"name\":\"dyn\",\"description\":\"Dynamic\"},\"resources\":\"dynamic\"},"),
+        h_s(h_files_skill_text()), h_s(",{\"uri\":\"x\"}]}"));
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        mr_cat3(h_s("{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":"),
+            list_result, h_s("}"))), false);
+    let result: MrSkillsResult = mr_skills_list(host, client, 5000);
+    if result.ok {
+        let i: i64 = 0;
+        while i < len(result.skills) {
+            h_skill_show(h_idx("skill", i), &result.skills[i]);
+            i = i + 1;
+        }
+    } else {
+        h_error_str(h_s("skills_list.error"), &result.error);
+    };
+    h_drain(host);
+    h_modern_skill_get(host, client);
+}
+fn h_modern_skill_get(host: &MrHost, client: &MrClient) {
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        mr_cat3(h_s("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"skill\":"),
+            h_s(h_files_skill_text()), h_s("}}"))), false);
+    let result: MrSkillResult = mr_skills_get(host, client, 5000,
+        h_s("https://modern.example.com/skills/demo/SKILL.md"));
+    if result.ok {
+        h_skill_show(h_s("skill_get"), &result.skill);
+        h_drain(host);
+        h_modern_skill_read(host, client, &result.skill);
+    } else {
+        h_error_str(h_s("skill_get.error"), &result.error);
+        h_drain(host);
+    };
+}
+fn h_modern_skill_read(host: &MrHost, client: &MrClient,
+                       skill: &MrSkill) {
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        h_result_event(8,
+        "{\"contents\":[{\"uri\":\"https://modern.example.com/skills/demo/SKILL.md\",\"text\":\"name: demo\\ndescription: Demo skill\\nbody\\n\",\"mimeType\":\"text/markdown\"}]}")),
+        false);
+    let result: MrSkillsReadResult = mr_skills_read(host, client,
+        5000, skill, false, h_s(""));
+    if result.ok {
+        h_show_lit("skill_read.uri", result.file.uri);
+        h_opt(h_s("skill_read.text"),
+            result.file.has_text, result.file.text);
+        h_opt(h_s("skill_read.blob"),
+            result.file.has_blob, result.file.blob);
+    } else if result.error_kind == 0 {
+        h_show_lit("skill_read.failed", result.message);
+    } else {
+        h_show_lit("skill_read.mismatch", result.mismatch.message);
+    };
+    h_drain(host);
+    h_modern_skill_mismatch(host, client, skill);
+}
+fn h_modern_skill_mismatch(host: &MrHost, client: &MrClient,
+                           skill: &MrSkill) {
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        h_result_event(9,
+        "{\"contents\":[{\"uri\":\"https://modern.example.com/skills/demo/SKILL.md\",\"text\":\"name: demo\\ndescription: Demo skill\\nXXXX\\n\"}]}")),
+        false);
+    let result: MrSkillsReadResult = mr_skills_read(host, client,
+        5000, skill, false, h_s(""));
+    if result.ok {
+        h_show_lit("skill_read_mismatch", h_s("ok"));
+    } else if result.error_kind == 0 {
+        h_show_lit("skill_read_mismatch.failed", result.message);
+    } else {
+        h_show_lit("skill_read_mismatch.uri", result.mismatch.uri);
+        let check: Str = h_s("frontmatter");
+        if result.mismatch.check == 0 { check = h_s("unlisted"); };
+        if result.mismatch.check == 1 { check = h_s("size"); };
+        if result.mismatch.check == 2 { check = h_s("digest"); };
+        h_show_lit("skill_read_mismatch.check", check);
+        h_show_lit("skill_read_mismatch.message",
+            result.mismatch.message);
+    };
+    h_drain(host);
+}
+fn h_section_modern() {
+    str_println(h_s("== connect modern =="));
+    let host: MrHost = mr_host_new();
+    h_modern_script(&host);
+    let options: MrConnectOptions = h_modern_options();
+    let result: MrConnectResult = mr_connect_remote_ex(&host,
+        &options, h_remote("https://modern.example.com/mcp", 2));
+    h_connect_show("modern", &result);
+    h_modern_events(&host, &result.client);
+    h_modern_check(&host, &result.client);
+    h_modern_stream(&host, &result.client);
+    h_modern_skills(&host, &result.client);
+    mr_close(&host, &result.client);
+    h_bool(h_s("modern.closed_after"), result.client.closed);
+    h_drain(&host);
+}
+fn h_init_event(id: i64) -> Str {
+    return h_result_event(id,
+        "{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"serverInfo\":{\"name\":\"srv\"}}");
+}
+fn h_close_with_delete(host: &MrHost, client: &MrClient) {
+    h_push_req_raw(host, 200, h_no_headers(), "");
+    mr_close(host, client);
+    h_drain(host);
+}
+fn h_section_failures() {
+    str_println(h_s("== connect failures =="));
+    let host: MrHost = mr_host_new();
+    let options: MrConnectOptions =
+        mr_connect_options(h_s("/work"), h_s("srv"));
+    let disabled: MrRemoteConfig =
+        h_remote("https://mcp.example.com/mcp", 0);
+    disabled.has_disabled = true;
+    disabled.disabled = true;
+    let disabled_result: MrConnectResult =
+        mr_connect_remote_ex(&host, &options, disabled);
+    h_connect_show("disabled", &disabled_result);
+    h_drain(&host);
+    h_failure_401(&host);
+}
+fn h_failure_401(host: &MrHost) {
+host.has_provider_token = true;
+    let tok: Str = h_s("tok1");
+    host.provider_token = tok;
+    host.unauth_steps.push(MrUnauthStep {
+        ok: false, error: h_s("no credential"),
+        has_token_after: false, token_after: h_s("") });
+    h_push_spawn(host, h_http_raw(401, h_pairs1(
+        "WWW-Authenticate",
+        "Bearer <redacted>\"https://mcp.example.com/prm\""),
+        h_s("unauthorized")), false);
+    let options: MrConnectOptions =
+        mr_connect_options(h_s("/work"), h_s("srv"));
+    options.has_provider = true;
+    let result: MrConnectSimpleResult = mr_connect_remote(host,
+        &options, h_remote("https://mcp.example.com/mcp", 0));
+    if result.ok {
+        h_show_lit("connect_401", h_s("ok"));
+    } else {
+        h_error_str(h_s("connect_401.error"), &result.error);
+    };
+    h_drain(host);
+    h_failure_auto(host);
+}
+fn h_failure_auto(host: &MrHost) {
+    host.has_provider_token = false;
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        h_error_event(1, 0 - 32601, "Method not found")), false);
+    h_push_spawn_sse(host, 200,
+        h_pairs1("Mcp-Session-Id", "sessA"),
+        h_events1(h_init_event(2)), false);
+    h_push_req_raw(host, 202, h_no_headers(), "");
+    h_push_spawn(host, h_http_raw(404, h_no_headers(),
+        h_s("no stream")), false);
+    let options: MrConnectOptions =
+        mr_connect_options(h_s("/work"), h_s("srv"));
+    let result: MrConnectResult =
+        mr_connect_remote_ex(host, &options, h_remote("https://mcp.example.com/mcp", 1));
+    h_connect_show("auto_fallback", &result);
+    h_drain(host);
+    if result.ok {
+        h_close_with_delete(host, &result.client);
+    };
+    h_failure_modern_unsupported(host);
+}
+fn h_failure_modern_unsupported(host: &MrHost) {
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        h_result_event(1,
+            "{\"supportedVersions\":[\"2025-11-25\"]}")), false);
+    let options: MrConnectOptions =
+        mr_connect_options(h_s("/work"), h_s("srv"));
+    let result: MrConnectResult =
+        mr_connect_remote_ex(host, &options, h_remote("https://modern.example.com/mcp", 2));
+    h_connect_show("modern_unsupported", &result);
+    h_drain(host);
+    h_failure_dial(host);
+}
+fn h_failure_dial(host: &MrHost) {
+    h_push_spawn(host, h_http_raw(400, h_no_headers(),
+        h_s("unknown query param")), false);
+    h_push_spawn_sse(host, 200,
+        h_pairs1("Mcp-Session-Id", "sessD"),
+        h_events1(h_init_event(2)), false);
+    h_push_req_raw(host, 202, h_no_headers(), "");
+    h_push_spawn(host, h_http_raw(405, h_no_headers(),
+        h_s("no stream")), false);
+    let options: MrConnectOptions =
+        mr_connect_options(h_s("/work"), h_s("srv"));
+    let result: MrConnectResult =
+        mr_connect_remote_ex(host, &options, h_remote("https://mcp.example.com/mcp", 0));
+    h_connect_show("dial_retry", &result);
+    h_drain(host);
+    if result.ok {
+        h_close_with_delete(host, &result.client);
+    };
+    h_failure_transient(host);
+}
+fn h_failure_transient(host: &MrHost) {
+    host.spawn_steps.push(
+        mr_spawn_step_error(h_s("connection refused")));
+    h_push_spawn_sse(host, 200,
+        h_pairs1("Mcp-Session-Id", "sessT"),
+        h_events1(h_init_event(2)), false);
+    h_push_req_raw(host, 202, h_no_headers(), "");
+    h_push_spawn(host, h_http_raw(405, h_no_headers(),
+        h_s("no stream")), false);
+    let options: MrConnectOptions =
+        mr_connect_options(h_s("/work"), h_s("srv"));
+    let result: MrConnectResult =
+        mr_connect_remote_ex(host, &options, h_remote("https://mcp.example.com/mcp", 0));
+    h_connect_show("transient_retry", &result);
+    h_drain(host);
+    if result.ok {
+        h_close_with_delete(host, &result.client);
+    };
+    h_failure_expiry(host);
+}
+fn h_failure_expiry(host: &MrHost) {
+    h_push_spawn_sse(host, 200,
+        h_pairs1("Mcp-Session-Id", "sessE"), h_events1(
+        h_result_event(1,
+        "{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"srv\"}}")),
+        false);
+    h_push_req_raw(host, 202, h_no_headers(), "");
+    h_push_spawn(host, h_http_raw(405, h_no_headers(),
+        h_s("no stream")), false);
+    let options: MrConnectOptions =
+        mr_connect_options(h_s("/work"), h_s("srv"));
+    options.has_on_session_expired = true;
+    let result: MrConnectResult =
+        mr_connect_remote_ex(host, &options, h_remote("https://mcp.example.com/mcp", 0));
+    h_connect_show("expiry", &result);
+    h_drain(host);
+    h_push_spawn(host, h_http_raw(404, h_no_headers(),
+        h_s("session gone")), false);
+    h_request(host, &result.client, h_s("expiry.request"),
+        "tools/list", mr_json_obj(Vec::new()));
+    h_request(host, &result.client, h_s("expiry.request_again"),
+        "tools/list", mr_json_obj(Vec::new()));
+    mr_close(host, &result.client);
+    h_drain(host);
+    h_failure_matrix(host);
+}
+fn h_matrix_case(i: i64, error: MrError) {
+    let refusal: i64 = mr_refusal_of_error(&error);
+    let name: Str = h_s("none");
+    if refusal == 0 { name = h_s("answered"); };
+    if refusal == 1 { name = h_s("missing"); };
+    if refusal == 2 { name = h_s("repeats"); };
+    h_show(h_idx("refusal", i), name);
+    h_bool(h_idx("transient", i), mr_is_transient(&error));
+}
+fn h_http_error(status: i64) -> MrError {
+    let error: MrError = mr_error_blank(4);
+    error.status = status;
+    error.message = h_s("m");
+    return error;
+}
+fn h_failure_matrix(host: &MrHost) {
+    let needs: MrError = mr_error_blank(0);
+    needs.server = h_s("srv");
+    needs.message = h_s("m");
+    h_matrix_case(0, needs);
+    h_matrix_case(1, h_http_error(404));
+    h_matrix_case(2, h_http_error(410));
+    h_matrix_case(3, h_http_error(403));
+    h_matrix_case(4, h_http_error(500));
+    h_matrix_case(5, h_http_error(501));
+    h_matrix_case(6, h_http_error(408));
+    h_matrix_case(7, h_http_error(429));
+    h_matrix_case(8, mr_error_rpc(h_s("m")));
+    let rpc_code: MrError = mr_error_blank(6);
+    rpc_code.code = 0 - 1;
+    rpc_code.message = h_s("m");
+    h_matrix_case(9, rpc_code);
+    h_matrix_case(10, mr_error_transport(h_s("m")));
+    let expired: MrError = mr_error_blank(1);
+    expired.server = h_s("srv");
+    h_matrix_case(11, expired);
+    h_failure_retry(host);
+}
+fn h_push_retry_err(steps: &Vec<MrRetryStep>, error: MrError) {
+    steps.push(h_retry_step_err(error));
+}
+fn h_push_retry_ok(steps: &Vec<MrRetryStep>, value: JsonT) {
+    steps.push(h_retry_step_ok(value));
+}
+fn h_retry_step_ok(value: JsonT) -> MrRetryStep {
+    return MrRetryStep {
+        ok: true, value: value, error: mr_error_blank(5) };
+}
+fn h_retry_step_err(error: MrError) -> MrRetryStep {
+    return MrRetryStep {
+        ok: false, value: JsonT::JNull, error: error };
+}
+fn h_retry_case(host: &MrHost, label: string, timeout_ms: i64,
+                steps: Vec<MrRetryStep>) {
+    let script: MrRetryScript = MrRetryScript {
+        steps: Vec::new(), pos: 0 };
+    script.steps = steps;
+    let result: MrJsonResult =
+        mr_retrying_script(host, timeout_ms, &script);
+    h_json_result(label, &result);
+    h_drain(host);
+}
+fn h_failure_retry(host: &MrHost) {
+    h_retry_case_a(host);
+    h_retry_case_b(host);
+    h_retry_case_c(host);
+    h_retry_case_d(host);
+}
+fn h_retry_case_a(host: &MrHost) {
+    let steps: Vec<MrRetryStep> = Vec::new();
+    let down: MrError = mr_error_blank(4);
+    down.status = 503;
+    down.message = h_s("down");
+    h_push_retry_err(&steps, down);
+    h_push_retry_ok(&steps, h_parse("{\"ok\":true}"));
+    h_retry_case(host, "retry_ok_after_transient", 5000, steps);
+}
+fn h_retry_case_b(host: &MrHost) {
+    let steps: Vec<MrRetryStep> = Vec::new();
+    let no: MrError = mr_error_blank(4);
+    no.status = 403;
+    no.message = h_s("no");
+    h_push_retry_err(&steps, no);
+    h_retry_case(host, "retry_nontransient", 5000, steps);
+}
+fn h_retry_case_c(host: &MrHost) {
+    let steps: Vec<MrRetryStep> = Vec::new();
+    h_push_retry_err(&steps, mr_error_transport(h_s("refused")));
+    h_push_retry_ok(&steps, h_parse("{}"));
+    h_retry_case(host, "retry_deadline", 100, steps);
+}
+fn h_retry_case_d(host: &MrHost) {
+    let steps: Vec<MrRetryStep> = Vec::new();
+    h_push_retry_err(&steps, mr_error_transport(h_s("a")));
+    h_push_retry_err(&steps, mr_error_transport(h_s("b")));
+    h_push_retry_err(&steps, mr_error_transport(h_s("c")));
+    h_retry_case(host, "retry_exhausted", 5000, steps);
+}
+fn h_section_streams() {
+    str_println(h_s("== streams =="));
+    let host: MrHost = mr_host_new();
+    h_stream_get(&host);
+}
+fn h_stream_get(host: &MrHost) {
+    h_push_spawn_sse(host, 200,
+        h_pairs1("Mcp-Session-Id", "sessG"), h_events1(
+        h_result_event(1,
+        "{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"srv\"}}")),
+        false);
+    h_push_req_raw(host, 202, h_no_headers(), "");
+    let get_events: Vec<Str> = Vec::new();
+    get_events.push(h_s(
+        "{\"jsonrpc\":\"2.0\",\"id\":80,\"method\":\"ping\"}"));
+    get_events.push(h_s(
+        "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}"));
+    h_push_spawn_sse(host, 200, h_no_headers(), get_events,
+        false);
+    h_push_req_raw(host, 200, h_no_headers(), "{}");
+    h_push_spawn(host, h_http_raw(405, h_no_headers(),
+        h_s("no stream")), false);
+    let options: MrConnectOptions =
+        mr_connect_options(h_s("/work"), h_s("srv"));
+    options.has_on_tools_changed = true;
+    let result: MrConnectResult =
+        mr_connect_remote_ex(host, &options, h_remote("https://mcp.example.com/mcp", 0));
+    h_connect_show("get_stream", &result);
+    mr_get_stream_tick(host, &result.client);
+    h_drain(host);
+    h_close_with_delete(host, &result.client);
+    h_stream_listen_refused(host);
+}
+fn h_discover_event(capabilities: string) -> Str {
+    return mr_cat3(
+        h_s("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"supportedVersions\":[\"2026-07-28\"],\"capabilities\":"),
+        h_s(capabilities), h_s("}}"));
+}
+fn h_stream_listen_refused(host: &MrHost) {
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        h_discover_event("{\"tools\":{\"listChanged\":true}}")),
+        false);
+    h_push_spawn(host, h_http_raw(400, h_no_headers(),
+        h_s("listen refused")), false);
+    let options: MrConnectOptions =
+        mr_connect_options(h_s("/work"), h_s("msrv"));
+    let result: MrConnectResult = mr_connect_remote_ex(host,
+        &options, h_remote("https://modern.example.com/mcp", 2));
+    mr_listen_tick(host, &result.client);
+    h_connect_show("listen_refused", &result);
+    h_drain(host);
+    h_list(h_s("listen_refused.kinds_after"),
+        &result.client.listen_kinds);
+    mr_close(host, &result.client);
+    h_drain(host);
+    h_stream_listen_closed(host);
+}
+fn h_stream_listen_closed(host: &MrHost) {
+    h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
+        h_discover_event(
+        "{\"tools\":{\"listChanged\":true},\"prompts\":{\"listChanged\":true}}")),
+        false);
+    h_push_spawn_sse(host, 200, h_no_headers(),
+        h_events1(h_result_event(2, "{}")), false);
+    let ack: Vec<Str> = Vec::new();
+    ack.push(h_s(
+        "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/subscriptions/acknowledged\"}"));
+    h_push_spawn_sse(host, 200, h_no_headers(), ack, true);
+    let options: MrConnectOptions =
+        mr_connect_options(h_s("/work"), h_s("msrv"));
+    options.has_on_tools_changed = true;
+    options.has_on_prompts_changed = true;
+    let result: MrConnectResult = mr_connect_remote_ex(host,
+        &options, h_remote("https://modern.example.com/mcp", 2));
+    mr_listen_tick(host, &result.client);
+    mr_listen_tick(host, &result.client);
+    h_connect_show("listen_closed", &result);
+    h_drain(host);
+    h_list(h_s("listen_closed.kinds_after"),
+        &result.client.listen_kinds);
+    h_int(h_s("listen_closed.backoff_after"),
+        result.client.listen_backoff_ms);
+    mr_close(host, &result.client);
+    h_drain(host);
 }
