@@ -64,6 +64,24 @@
 @import "../../jsonc_edit/src/jsonc_edit.sla"
 @import "../../mcp_skill/src/mcp_skill.sla"
 
+// Shared push helpers (P2 face14 volume convergence):
+// the Vec push + element copy expansion lives here once
+// instead of at every call site. Semantics unchanged.
+fn mc_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn mc_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn mc_push_json(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn mc_push_pair(v: &Vec<McPair>, x: McPair) { v.push(x); }
+fn mc_push_named(v: &Vec<McNamedServer>, x: McNamedServer) { v.push(x); }
+fn mc_push_field(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn mc_push_srvstatus(v: &Vec<McServerStatus>, x: McServerStatus) { v.push(x); }
+fn mc_push_hdrparam(v: &Vec<McHeaderParam>, x: McHeaderParam) { v.push(x); }
+fn mc_push_skillfile(v: &Vec<McSkillFileEntry>, x: McSkillFileEntry) { v.push(x); }
+fn mc_push_formfield(v: &Vec<McFormField>, x: McFormField) { v.push(x); }
+fn mc_push_evmsg(v: &Vec<McEventMessage>, x: McEventMessage) { v.push(x); }
+fn mc_push_evtype(v: &Vec<McEventType>, x: McEventType) { v.push(x); }
+fn mc_push_streamentry(v: &Vec<McStreamEntry>, x: McStreamEntry) { v.push(x); }
+fn mc_push_optstr(v: &Vec<Option<Str>>, x: Option<Str>) { v.push(x); }
+
 // ---------- small helpers ----------
 
 fn mc_s(s: string) -> Str { return str_from_string(s); }
@@ -81,7 +99,7 @@ fn mc_slice(s: Str, start: i64, stop: i64) -> Str {
 }
 fn mc_byte_str(c: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(c as u8);
+    mc_push_u8(&v, c as u8);
     return str_from_vec(v);
 }
 fn mc_eq(a: Str, b: Str) -> bool { return str_equal(a, b); }
@@ -120,7 +138,7 @@ fn mc_lower(s: Str) -> Str {
     while i < mc_len(s) {
         let c: i64 = mc_byte(s, i);
         if c >= 65 && c <= 90 { c = c + 32; };
-        out.push(c as u8);
+        mc_push_u8(&out, c as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -144,14 +162,14 @@ fn mc_i64_str(v: i64) -> Str {
     if neg { n = (0 - v) as u64; } else { n = v as u64; };
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits.push((48 + (n % 10) as i64) as u8);
+        mc_push_u8(&digits, (48 + (n % 10) as i64) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { mc_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        mc_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -159,7 +177,7 @@ fn mc_i64_str(v: i64) -> Str {
 fn mc_clone_strs(v: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
-    while i < len(v) { out.push(v[i]); i = i + 1; }
+    while i < len(v) { mc_push_str(&out, v[i]); i = i + 1; }
     return out;
 }
 fn mc_strs_contains(v: &Vec<Str>, s: Str) -> bool {
@@ -200,7 +218,7 @@ fn mc_sort_strs(v: Vec<Str>) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(v) {
         let j: i64 = len(out);
-        out.push(v[i]);
+        mc_push_str(&out, v[i]);
         while j > 0 && mc_str_cmp(out[j - 1], out[j]) > 0 {
             let tmp: Str = out[j - 1];
             out[j - 1] = out[j];
@@ -289,7 +307,7 @@ fn mc_clone_opt_json(dst: &JsonT, has: &bool, src: &JsonT,
 // AD4-mcp-3); access is &field[0].
 fn mc_json_box(v: JsonT) -> Vec<JsonT> {
     let out: Vec<JsonT> = Vec::new();
-    out.push(v);
+    mc_push_json(&out, v);
     return out;
 }
 fn mc_set_json_box(dst: &Vec<JsonT>, v: JsonT) {
@@ -473,7 +491,7 @@ fn mc_pair(key: Str, value: Str) -> McPair {
 fn mc_clone_pairs(v: &Vec<McPair>) -> Vec<McPair> {
     let out: Vec<McPair> = Vec::new();
     let i: i64 = 0;
-    while i < len(v) { out.push(v[i]); i = i + 1; }
+    while i < len(v) { mc_push_pair(&out, v[i]); i = i + 1; }
     return out;
 }
 struct McStrResult {
@@ -809,7 +827,7 @@ fn mc_apply_codemode_one(server: &McServerConfig) -> McServerConfig {
                                 },
                                 None => {}
                             };
-                            pairs.push(mc_pair(
+                            mc_push_pair(&pairs, mc_pair(
                                 mc_s("x-posthog-mcp-mode"), mc_s("tools")));
                             out.headers = Some(pairs);
                         };
@@ -826,7 +844,7 @@ fn mc_apply_codemode_defaults(servers: &Vec<McNamedServer>)
     let out: Vec<McNamedServer> = Vec::new();
     let i: i64 = 0;
     while i < len(servers) {
-        out.push(McNamedServer {
+        mc_push_named(&out, McNamedServer {
             name: servers[i].name,
             server: mc_apply_codemode_one(&servers[i].server),
         });
@@ -890,7 +908,7 @@ fn mc_string_map_field(fields: &Vec<JsonTField>, key: Str)
             while i < len(entries) {
                 match entries[i].value {
                     JsonT::JString(text) => {
-                        pairs.push(mc_pair(entries[i].key, text));
+                        mc_push_pair(&pairs, mc_pair(entries[i].key, text));
                     },
                     _ => {}
                 };
@@ -1034,7 +1052,7 @@ fn mc_decode_local(fields: &Vec<JsonTField>) -> Option<McServerConfig> {
             let i: i64 = 0;
             while i < len(items) {
                 match items[i] {
-                    JsonT::JString(text) => { command.push(text); },
+                    JsonT::JString(text) => { mc_push_str(&command, text); },
                     _ => {}
                 };
                 i = i + 1;
@@ -1164,7 +1182,7 @@ fn mc_config_native_entries(entries: &Vec<JsonTField>,
     while i < len(entries) {
         match mc_decode_server(&entries[i].value) {
             Some(decoded) => {
-                native.push(McNamedServer {
+                mc_push_named(&native, McNamedServer {
                     name: entries[i].key,
                     server: decoded,
                 });
@@ -1189,7 +1207,7 @@ fn mc_config_legacy(fields: &Vec<JsonTField>,
     let i: i64 = 0;
     while i < len(fields) {
         match mc_legacy_named(fields[i].key, &fields[i].value) {
-            Some(named) => { legacy.push(named); },
+            Some(named) => { mc_push_named(&legacy, named); },
             None => {}
         };
         i = i + 1;
@@ -1208,12 +1226,12 @@ fn mc_config_merge(native: &Vec<McNamedServer>,
             };
             k = k + 1;
         }
-        if !clash { servers.push(legacy[j]); };
+        if !clash { mc_push_named(&servers, legacy[j]); };
         j = j + 1;
     }
     let m: i64 = 0;
     while m < len(native) {
-        servers.push(native[m]);
+        mc_push_named(&servers, native[m]);
         m = m + 1;
     }
     return servers;
@@ -1246,7 +1264,7 @@ fn mc_of_config(extra: &Vec<JsonTField>) -> McConfig {
 
 fn mc_push_opt_str(fields: &Vec<JsonTField>, key: Str, v: Option<Str>) {
     match v {
-        Some(text) => { fields.push(mc_jfield(key, mc_jstr(text))); },
+        Some(text) => { mc_push_field(&fields, mc_jfield(key, mc_jstr(text))); },
         None => {}
     };
 }
@@ -1254,7 +1272,7 @@ fn mc_push_opt_bool(fields: &Vec<JsonTField>, key: Str,
     v: Option<bool>) {
     match v {
         Some(flag) => {
-            fields.push(mc_jfield(key, JsonT::JBool(flag)));
+            mc_push_field(&fields, mc_jfield(key, JsonT::JBool(flag)));
         },
         None => {}
     };
@@ -1268,14 +1286,14 @@ fn mc_push_common_opts(fields: &Vec<JsonTField>,
     mc_push_opt_bool(fields, mc_s("pool"), pool);
     match timeout {
         Some(t) => {
-            fields.push(mc_jfield(mc_s("timeout"),
+            mc_push_field(&fields, mc_jfield(mc_s("timeout"),
                 mc_timeout_to_json(&t)));
         },
         None => {}
     };
     match protocol {
         Some(p) => {
-            fields.push(mc_jfield(mc_s("protocol"),
+            mc_push_field(&fields, mc_jfield(mc_s("protocol"),
                 mc_jstr(mc_protocol_to_string(p))));
         },
         None => {}
@@ -1285,19 +1303,19 @@ fn mc_timeout_to_json(t: &McTimeout) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
     match t.startup {
         Some(ms) => {
-            fields.push(mc_jfield(mc_s("startup"), mc_jnum_i(ms)));
+            mc_push_field(&fields, mc_jfield(mc_s("startup"), mc_jnum_i(ms)));
         },
         None => {}
     };
     match t.catalog {
         Some(ms) => {
-            fields.push(mc_jfield(mc_s("catalog"), mc_jnum_i(ms)));
+            mc_push_field(&fields, mc_jfield(mc_s("catalog"), mc_jnum_i(ms)));
         },
         None => {}
     };
     match t.execution {
         Some(ms) => {
-            fields.push(mc_jfield(mc_s("execution"), mc_jnum_i(ms)));
+            mc_push_field(&fields, mc_jfield(mc_s("execution"), mc_jnum_i(ms)));
         },
         None => {}
     };
@@ -1307,7 +1325,7 @@ fn mc_string_map_to_json(pairs: &Vec<McPair>) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(pairs) {
-        fields.push(mc_jfield(pairs[i].key, mc_jstr(pairs[i].value)));
+        mc_push_field(&fields, mc_jfield(pairs[i].key, mc_jstr(pairs[i].value)));
         i = i + 1;
     }
     return mc_jobj(fields);
@@ -1324,7 +1342,7 @@ fn mc_oauth_to_json(o: &McOauth) -> JsonT {
         o.auth_server_metadata_url);
     match o.callback_port {
         Some(port) => {
-            fields.push(mc_jfield(mc_s("callback_port"),
+            mc_push_field(&fields, mc_jfield(mc_s("callback_port"),
                 mc_jnum_i(port)));
         },
         None => {}
@@ -1333,18 +1351,18 @@ fn mc_oauth_to_json(o: &McOauth) -> JsonT {
 }
 fn mc_local_to_json(l: &McLocal) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mc_jfield(mc_s("type"), mc_jstr(mc_s("local"))));
+    mc_push_field(&fields, mc_jfield(mc_s("type"), mc_jstr(mc_s("local"))));
     let items: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(l.command) {
-        items.push(mc_jstr(l.command[i]));
+        mc_push_json(&items, mc_jstr(l.command[i]));
         i = i + 1;
     }
-    fields.push(mc_jfield(mc_s("command"), JsonT::JArray(items)));
+    mc_push_field(&fields, mc_jfield(mc_s("command"), JsonT::JArray(items)));
     mc_push_opt_str(&fields, mc_s("cwd"), l.cwd);
     match l.environment {
         Some(pairs) => {
-            fields.push(mc_jfield(mc_s("environment"),
+            mc_push_field(&fields, mc_jfield(mc_s("environment"),
                 mc_string_map_to_json(&pairs)));
         },
         None => {}
@@ -1355,19 +1373,19 @@ fn mc_local_to_json(l: &McLocal) -> JsonT {
 }
 fn mc_push_oauth_field(fields: &Vec<JsonTField>, r: &McRemote) {
     if r.oauth.kind == 1 {
-        fields.push(mc_jfield(mc_s("oauth"), JsonT::JBool(false)));
+        mc_push_field(&fields, mc_jfield(mc_s("oauth"), JsonT::JBool(false)));
     } else if r.oauth.kind == 2 {
-        fields.push(mc_jfield(mc_s("oauth"),
+        mc_push_field(&fields, mc_jfield(mc_s("oauth"),
             mc_oauth_to_json(&r.oauth.oauth)));
     };
 }
 fn mc_remote_to_json(r: &McRemote) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mc_jfield(mc_s("type"), mc_jstr(mc_s("remote"))));
-    fields.push(mc_jfield(mc_s("url"), mc_jstr(r.url)));
+    mc_push_field(&fields, mc_jfield(mc_s("type"), mc_jstr(mc_s("remote"))));
+    mc_push_field(&fields, mc_jfield(mc_s("url"), mc_jstr(r.url)));
     match r.headers {
         Some(pairs) => {
-            fields.push(mc_jfield(mc_s("headers"),
+            mc_push_field(&fields, mc_jfield(mc_s("headers"),
                 mc_string_map_to_json(&pairs)));
         },
         None => {}
@@ -1417,7 +1435,7 @@ fn mc_sort_server_status(v: &Vec<McServerStatus>)
     let i: i64 = 0;
     while i < len(v) {
         let j: i64 = len(out);
-        out.push(v[i]);
+        mc_push_srvstatus(&out, v[i]);
         while j > 0 && mc_str_cmp(out[j - 1].name, out[j].name) > 0 {
             let tmp: McServerStatus = out[j - 1];
             out[j - 1] = out[j];
@@ -1458,7 +1476,7 @@ fn mc_render_list(servers: &Vec<McServerStatus>) -> Str {
         while mc_len(padded) < width {
             padded = mc_cat(padded, mc_s(" "));
         }
-        lines.push(mc_cat3(mc_cat3(icon, mc_s(" "), padded),
+        mc_push_str(&lines, mc_cat3(mc_cat3(icon, mc_s(" "), padded),
             mc_s("  "), describe));
         j = j + 1;
     }
@@ -1568,11 +1586,11 @@ fn mc_add_server(input: &McAddInput) -> McServerResult {
 }
 fn mc_config_candidates(directory: Str) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(mc_concat(directory, mc_s("opencode.json")));
-    out.push(mc_concat(directory, mc_s("opencode.jsonc")));
+    mc_push_str(&out, mc_concat(directory, mc_s("opencode.json")));
+    mc_push_str(&out, mc_concat(directory, mc_s("opencode.jsonc")));
     let sub: Str = mc_concat(directory, mc_s(".opencode"));
-    out.push(mc_concat(sub, mc_s("opencode.json")));
-    out.push(mc_concat(sub, mc_s("opencode.jsonc")));
+    mc_push_str(&out, mc_concat(sub, mc_s("opencode.json")));
+    mc_push_str(&out, mc_concat(sub, mc_s("opencode.jsonc")));
     return out;
 }
 fn mc_set_field(fields: &Vec<JsonTField>, key: Str, value: JsonT)
@@ -1582,22 +1600,22 @@ fn mc_set_field(fields: &Vec<JsonTField>, key: Str, value: JsonT)
     let i: i64 = 0;
     while i < len(fields) {
         if mc_eq(fields[i].key, key) {
-            out.push(mc_jfield(fields[i].key, mc_clone_json(&value)));
+            mc_push_field(&out, mc_jfield(fields[i].key, mc_clone_json(&value)));
         } else {
-            out.push(mc_jfield(fields[i].key,
+            mc_push_field(&out, mc_jfield(fields[i].key,
                 mc_clone_json(&fields[i].value)));
         };
         i = i + 1;
     }
-    if !found { out.push(mc_jfield(key, value)); };
+    if !found { mc_push_field(&out, mc_jfield(key, value)); };
     return out;
 }
 fn mc_add_to_config_text(text: Str, name: Str,
     server: &McServerConfig) -> Str {
     let path: Vec<Str> = Vec::new();
-    path.push(mc_s("mcp"));
-    path.push(mc_s("servers"));
-    path.push(name);
+    mc_push_str(&path, mc_s("mcp"));
+    mc_push_str(&path, mc_s("servers"));
+    mc_push_str(&path, name);
     let updated: Option<Str> = jsonc_modify(text, path,
         mc_server_to_json(server));
     return match updated {
@@ -1651,7 +1669,7 @@ fn mc_normalized_name(name: Str) -> Str {
         let c: i64 = mc_byte(name, i);
         let ok: bool = (c >= 97 && c <= 122) || (c >= 65 && c <= 90)
             || (c >= 48 && c <= 57) || c == 95 || c == 45;
-        if ok { out.push(c as u8); } else { out.push(95); };
+        if ok { mc_push_u8(&out, c as u8); } else { mc_push_u8(&out, 95); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -1665,7 +1683,7 @@ fn mc_tool_name(server: Str, tool: Str) -> Str {
     let i: i64 = 0;
     while i < mc_len(ns) {
         let c: i64 = mc_byte(ns, i);
-        if c == 46 { out.push(95); } else { out.push(c as u8); };
+        if c == 46 { mc_push_u8(&out, 95); } else { mc_push_u8(&out, c as u8); };
         i = i + 1;
     }
     return mc_cat3(str_from_vec(out), mc_s("_"),
@@ -1680,9 +1698,9 @@ struct McPermissionRequest {
 fn mc_permission_request(server: Str, tool: Str, input: &JsonT)
     -> McPermissionRequest {
     let resources: Vec<Str> = Vec::new();
-    resources.push(mc_s("*"));
+    mc_push_str(&resources, mc_s("*"));
     let save: Vec<Str> = Vec::new();
-    save.push(mc_s("*"));
+    mc_push_str(&save, mc_s("*"));
     return McPermissionRequest {
         action: mc_tool_name(server, tool),
         resources: resources,
@@ -1698,12 +1716,14 @@ struct McTool {
     name: Str,
     title: Option<Str>,
     description: Option<Str>,
-    input_schema: Vec<JsonT>,
-    output_schema: Vec<JsonT>,
+    // Packed JsonT-box text (mc_box_text_of /
+    // mc_box_none_text; P2 face14), has_<field> as before.
+    input_schema: Str,
+    output_schema: Str,
     has_output_schema: bool,
-    annotations: Vec<JsonT>,
+    annotations: Str,
     has_annotations: bool,
-    meta: Vec<JsonT>,
+    meta: Str,
     has_meta: bool,
     codemode: bool,
 }
@@ -1725,10 +1745,13 @@ fn mc_tool_blank() -> McTool {
     return McTool {
         server: mc_s(""), name: mc_s(""), title: None,
         description: None,
-        input_schema: mc_json_box(JsonT::JNull),
-        output_schema: Vec::new(), has_output_schema: false,
-        annotations: Vec::new(), has_annotations: false,
-        meta: Vec::new(), has_meta: false, codemode: false,
+        input_schema: mc_box_text_of(JsonT::JNull),
+        output_schema: mc_box_none_text(),
+        has_output_schema: false,
+        annotations: mc_box_none_text(),
+        has_annotations: false,
+        meta: mc_box_none_text(),
+        has_meta: false, codemode: false,
     };
 }
 // content kind: 0 text, 1 media.
@@ -1832,7 +1855,9 @@ struct McFormField {
     description: Option<Str>,
     required: bool,
     hidden: bool,
-    when_: Vec<McWhen>,
+    // Packed text (mc_whens_text / mc_pairs_text /
+    // mc_box_text_of; P2 face14).
+    when_: Str,
     format: Option<Str>,
     min_length: Option<i64>,
     max_length: Option<i64>,
@@ -1841,11 +1866,11 @@ struct McFormField {
     maximum: Option<u64>,
     min_items: Option<i64>,
     max_items: Option<i64>,
-    options: Vec<McPair>,
-    option_descriptions: Vec<McPair>,
+    options: Str,
+    option_descriptions: Str,
     placeholder: Option<Str>,
     custom: bool,
-    default: Vec<JsonT>,
+    default: Str,
     has_default: bool,
     url: Option<Str>,
 }
@@ -1853,11 +1878,14 @@ fn mc_form_field(key: Str, field_type: Str) -> McFormField {
     return McFormField {
         key: key, field_type: field_type, title: None,
         description: None, required: false, hidden: false,
-        when_: Vec::new(), format: None, min_length: None,
+        when_: mc_whens_none_text(), format: None,
+        min_length: None,
         max_length: None, pattern: None, minimum: None,
         maximum: None, min_items: None, max_items: None,
-        options: Vec::new(), option_descriptions: Vec::new(),
-        placeholder: None, custom: false, default: Vec::new(),
+        options: mc_pairs_none_text(),
+        option_descriptions: mc_pairs_none_text(),
+        placeholder: None, custom: false,
+        default: mc_box_none_text(),
         has_default: false, url: None,
     };
 }
@@ -1883,12 +1911,12 @@ fn mc_not_answered() -> McFormState {
 fn mc_machine_title(text: Str) -> bool {
     let lower: Str = mc_lower(mc_trim(text));
     let words: Vec<Str> = Vec::new();
-    words.push(mc_s("boolean"));
-    words.push(mc_s("string"));
-    words.push(mc_s("number"));
-    words.push(mc_s("integer"));
-    words.push(mc_s("array"));
-    words.push(mc_s("object"));
+    mc_push_str(&words, mc_s("boolean"));
+    mc_push_str(&words, mc_s("string"));
+    mc_push_str(&words, mc_s("number"));
+    mc_push_str(&words, mc_s("integer"));
+    mc_push_str(&words, mc_s("array"));
+    mc_push_str(&words, mc_s("object"));
     let i: i64 = 0;
     while i < len(words) {
         let word: Str = words[i];
@@ -1935,7 +1963,7 @@ fn mc_elicit_choices(items: &Vec<JsonT>) -> Vec<McPair> {
                 match value {
                     Some(v) => {
                         match label {
-                            Some(l) => { out.push(mc_pair(v, l)); },
+                            Some(l) => { mc_push_pair(&out, mc_pair(v, l)); },
                             None => {}
                         };
                     },
@@ -1962,9 +1990,9 @@ fn mc_elicit_enum_options(fields: &Vec<JsonTField>, with_names: bool)
                         while j < len(ns) {
                             match ns[j] {
                                 JsonT::JString(name) => {
-                                    names.push(Some(name));
+                                    mc_push_optstr(&names, Some(name));
                                 },
-                                _ => { let no_name: Option<Str> = None; names.push(no_name); }
+                                _ => { let no_name: Option<Str> = None; mc_push_optstr(&names, no_name); }
                             };
                             j = j + 1;
                         }
@@ -1983,7 +2011,7 @@ fn mc_elicit_enum_options(fields: &Vec<JsonTField>, with_names: bool)
                                 None => {}
                             };
                         };
-                        out.push(mc_pair(value, label));
+                        mc_push_pair(&out, mc_pair(value, label));
                     },
                     _ => {}
                 };
@@ -2045,11 +2073,11 @@ fn mc_elicit_field_array(base: &McFormField,
         }
     };
     base.field_type = mc_s("multiselect");
-    base.options = options;
+    base.options = mc_pairs_text(&options);
     base.custom = false;
     base.min_items = mc_elicit_opt_int(fields, mc_s("minItems"));
     base.max_items = mc_elicit_opt_int(fields, mc_s("maxItems"));
-    mc_set_opt_json_box(&base.default, &base.has_default,
+    mc_set_opt_box_text(&base.default, &base.has_default,
         mc_assoc(fields, mc_s("default")));
 }
 fn mc_elicit_field_string(base: &McFormField,
@@ -2069,9 +2097,9 @@ fn mc_elicit_field_string(base: &McFormField,
     base.format = mc_string_field(fields, mc_s("format"));
     base.min_length = mc_elicit_opt_int(fields, mc_s("minLength"));
     base.max_length = mc_elicit_opt_int(fields, mc_s("maxLength"));
-    mc_set_opt_json_box(&base.default, &base.has_default,
+    mc_set_opt_box_text(&base.default, &base.has_default,
         mc_assoc(fields, mc_s("default")));
-    base.options = options;
+    base.options = mc_pairs_text(&options);
     base.custom = false;
 }
 fn mc_to_elicitation_field(key: Str, property: &JsonT, required: bool)
@@ -2090,7 +2118,7 @@ fn mc_to_elicitation_field(key: Str, property: &JsonT, required: bool)
         None => { mc_s("") }
     };
     if mc_eq(kind_text, mc_s("boolean")) {
-        mc_set_opt_json_box(&base.default, &base.has_default,
+        mc_set_opt_box_text(&base.default, &base.has_default,
             mc_assoc(&fields, mc_s("default")));
         return base;
     };
@@ -2099,7 +2127,7 @@ fn mc_to_elicitation_field(key: Str, property: &JsonT, required: bool)
         base.field_type = kind_text;
         base.minimum = mc_elicit_opt_float(&fields, mc_s("minimum"));
         base.maximum = mc_elicit_opt_float(&fields, mc_s("maximum"));
-        mc_set_opt_json_box(&base.default, &base.has_default,
+        mc_set_opt_box_text(&base.default, &base.has_default,
             mc_assoc(&fields, mc_s("default")));
         return base;
     };
@@ -2153,26 +2181,28 @@ fn mc_header_mismatch_code() -> i64 { return -32020; }
 struct McEventType {
     name: Str,
     description: Option<Str>,
-    delivery: Vec<Str>,
-    input_schema: Vec<JsonT>,
-    payload_schema: Vec<JsonT>,
+    // Packed text (mc_strs_text / mc_box_text_of; P2 face14).
+    delivery: Str,
+    input_schema: Str,
+    payload_schema: Str,
 }
 struct McEventError {
     code: i64,
     message: Str,
-    data: Vec<JsonT>,
+    // Packed JsonT-box text (P2 face14), has_data as before.
+    data: Str,
     has_data: bool,
 }
 fn mc_empty_event_error() -> McEventError {
     return McEventError { code: 0, message: mc_s(""),
-        data: Vec::new(), has_data: false };
+        data: mc_box_none_text(), has_data: false };
 }
 fn mc_event_error_make(code: i64, message: Str,
     data: Option<JsonT>) -> Option<McEventError> {
     let e: McEventError = mc_empty_event_error();
     e.code = code;
     e.message = message;
-    mc_set_opt_json_box(&e.data, &e.has_data, data);
+    mc_set_opt_box_text(&e.data, &e.has_data, data);
     return Some(e);
 }
 // event_message kind: 0 active, 1 event, 2 heartbeat, 3 error.
@@ -2183,14 +2213,15 @@ struct McEventMessage {
     event_id: Str,
     name: Str,
     timestamp: Str,
-    data: Vec<JsonT>,
+    // Packed JsonT-box text (P2 face14).
+    data: Str,
     error: McEventError,
 }
 fn mc_event_message(kind: i64) -> McEventMessage {
     return McEventMessage {
         kind: kind, cursor: None, truncated: false,
         event_id: mc_s(""), name: mc_s(""), timestamp: mc_s(""),
-        data: mc_json_box(JsonT::JNull),
+        data: mc_box_text_of(JsonT::JNull),
         error: mc_empty_event_error(),
     };
 }
@@ -2223,9 +2254,10 @@ struct McHeaderParam {
 // known_event: matcher closures stored as their schemas.
 struct McKnownEvent {
     event_type: McEventType,
-    headers: Vec<McHeaderParam>,
-    arguments_schema: Vec<JsonT>,
-    data_schema: Vec<JsonT>,
+    // Packed text (mc_hdrparams_text / mc_box_text_of).
+    headers: Str,
+    arguments_schema: Str,
+    data_schema: Str,
 }
 
 // ---------- x-mcp-header mirroring ----------
@@ -2242,17 +2274,17 @@ fn mc_base64_encode(text: Str) -> Str {
         if i + 1 < length { b = mc_byte(text, i + 1); };
         let c: i64 = 0;
         if i + 2 < length { c = mc_byte(text, i + 2); };
-        out.push(mc_byte(alphabet, a >> 2) as u8);
-        out.push(mc_byte(alphabet, ((a & 3) << 4) | (b >> 4)) as u8);
+        mc_push_u8(&out, mc_byte(alphabet, a >> 2) as u8);
+        mc_push_u8(&out, mc_byte(alphabet, ((a & 3) << 4) | (b >> 4)) as u8);
         if i + 1 < length {
-            out.push(mc_byte(alphabet, ((b & 15) << 2) | (c >> 6)) as u8);
+            mc_push_u8(&out, mc_byte(alphabet, ((b & 15) << 2) | (c >> 6)) as u8);
         } else {
-            out.push(61);
+            mc_push_u8(&out, 61);
         };
         if i + 2 < length {
-            out.push(mc_byte(alphabet, c & 63) as u8);
+            mc_push_u8(&out, mc_byte(alphabet, c & 63) as u8);
         } else {
-            out.push(61);
+            mc_push_u8(&out, 61);
         };
         i = i + 3;
     }
@@ -2289,9 +2321,9 @@ fn mc_base64_decode(text: Str) -> Option<Str> {
             n = (n << 6) | v;
             j = j + 1;
         }
-        out.push(((n >> 16) & 255) as u8);
-        if padding < 2 { out.push(((n >> 8) & 255) as u8); };
-        if padding < 1 { out.push((n & 255) as u8); };
+        mc_push_u8(&out, ((n >> 16) & 255) as u8);
+        if padding < 2 { mc_push_u8(&out, ((n >> 8) & 255) as u8); };
+        if padding < 1 { mc_push_u8(&out, (n & 255) as u8); };
         i = i + 4;
     }
     return Some(str_from_vec(out));
@@ -2312,24 +2344,24 @@ fn mc_header_token(text: Str) -> bool {
 }
 fn mc_unreachable_key(key: Str) -> bool {
     let keys: Vec<Str> = Vec::new();
-    keys.push(mc_s("items"));
-    keys.push(mc_s("prefixItems"));
-    keys.push(mc_s("contains"));
-    keys.push(mc_s("additionalProperties"));
-    keys.push(mc_s("unevaluatedProperties"));
-    keys.push(mc_s("unevaluatedItems"));
-    keys.push(mc_s("propertyNames"));
-    keys.push(mc_s("patternProperties"));
-    keys.push(mc_s("dependentSchemas"));
-    keys.push(mc_s("oneOf"));
-    keys.push(mc_s("anyOf"));
-    keys.push(mc_s("allOf"));
-    keys.push(mc_s("not"));
-    keys.push(mc_s("if"));
-    keys.push(mc_s("then"));
-    keys.push(mc_s("else"));
-    keys.push(mc_s("$defs"));
-    keys.push(mc_s("definitions"));
+    mc_push_str(&keys, mc_s("items"));
+    mc_push_str(&keys, mc_s("prefixItems"));
+    mc_push_str(&keys, mc_s("contains"));
+    mc_push_str(&keys, mc_s("additionalProperties"));
+    mc_push_str(&keys, mc_s("unevaluatedProperties"));
+    mc_push_str(&keys, mc_s("unevaluatedItems"));
+    mc_push_str(&keys, mc_s("propertyNames"));
+    mc_push_str(&keys, mc_s("patternProperties"));
+    mc_push_str(&keys, mc_s("dependentSchemas"));
+    mc_push_str(&keys, mc_s("oneOf"));
+    mc_push_str(&keys, mc_s("anyOf"));
+    mc_push_str(&keys, mc_s("allOf"));
+    mc_push_str(&keys, mc_s("not"));
+    mc_push_str(&keys, mc_s("if"));
+    mc_push_str(&keys, mc_s("then"));
+    mc_push_str(&keys, mc_s("else"));
+    mc_push_str(&keys, mc_s("$defs"));
+    mc_push_str(&keys, mc_s("definitions"));
     return mc_strs_contains(&keys, key);
 }
 struct McHpState {
@@ -2378,8 +2410,8 @@ fn mc_hp_fault(state: &McHpState, fields: &Vec<JsonTField>,
                                     ": x-mcp-header "), name),
                                     mc_s(" is declared twice"), mc_s("")))
                             } else {
-                                state.seen.push(mc_lower(name));
-                                state.params.push(McHeaderParam {
+                                mc_push_str(&state.seen, mc_lower(name));
+                                mc_push_hdrparam(&state.params, McHeaderParam {
                                     path: mc_clone_strs(path),
                                     header: name,
                                 });
@@ -2429,7 +2461,7 @@ fn mc_hp_visit(state: &McHpState, node: &JsonT, path: &Vec<Str>,
                                     None => {
                                         let child_path: Vec<Str> =
                                             mc_clone_strs(path);
-                                        child_path.push(
+                                        mc_push_str(&child_path, 
                                             properties[i].key);
                                         fault2 = mc_hp_visit(state,
                                             &properties[i].value,
@@ -2475,7 +2507,7 @@ fn mc_hp_unreachable(state: &McHpState, fields: &Vec<JsonTField>,
                                 let items: Vec<JsonT> = Vec::new();
                                 let j: i64 = 0;
                                 while j < len(entries) {
-                                    items.push(mc_clone_json(
+                                    mc_push_json(&items, mc_clone_json(
                                         &entries[j].value));
                                     j = j + 1;
                                 }
@@ -2588,7 +2620,7 @@ fn mc_param_headers(params: &Vec<McHeaderParam>, arguments: &JsonT)
                             rendered = mc_cat3(mc_s("=?base64?"),
                                 mc_base64_encode(text), mc_s("?="));
                         };
-                        out.push(mc_pair(
+                        mc_push_pair(&out, mc_pair(
                             mc_cat(mc_s("Mcp-Param-"),
                                 params[i].header),
                             rendered));
@@ -2690,7 +2722,7 @@ fn mc_matcher_type_ok(fields: &Vec<JsonTField>, value: &JsonT) -> bool {
             let i: i64 = 0;
             while i < len(types) {
                 let sub: Vec<JsonTField> = Vec::new();
-                sub.push(mc_jfield(mc_s("type"),
+                mc_push_field(&sub, mc_jfield(mc_s("type"),
                     mc_clone_json(&types[i])));
                 let sub_json: JsonT = mc_jobj(sub);
                 if mc_matcher_check(&sub_json, value) {
@@ -2888,9 +2920,10 @@ fn mc_matcher_check(schema: &JsonT, value: &JsonT) -> bool {
 
 fn mc_event_type_blank() -> McEventType {
     return McEventType {
-        name: mc_s(""), description: None, delivery: Vec::new(),
-        input_schema: mc_json_box(JsonT::JNull),
-        payload_schema: mc_json_box(JsonT::JNull),
+        name: mc_s(""), description: None,
+        delivery: mc_strs_none_text(),
+        input_schema: mc_box_text_of(JsonT::JNull),
+        payload_schema: mc_box_text_of(JsonT::JNull),
     };
 }
 fn mc_delivery_texts(delivery: &Vec<JsonT>, texts: &Vec<Str>)
@@ -2899,7 +2932,7 @@ fn mc_delivery_texts(delivery: &Vec<JsonT>, texts: &Vec<Str>)
     let i: i64 = 0;
     while i < len(delivery) {
         match delivery[i] {
-            JsonT::JString(t) => { texts.push(t); },
+            JsonT::JString(t) => { mc_push_str(&texts, t); },
             _ => { all_str = false; }
         };
         i = i + 1;
@@ -2946,9 +2979,9 @@ fn mc_decode_event_type(v: &JsonT, out: &McEventType) -> bool {
     if len(delivery) == 0 || !all_str { return false; };
     out.name = n;
     out.description = mc_string_field(&fields, mc_s("description"));
-    out.delivery = texts;
-    mc_set_json_box(&out.input_schema, mc_input_schema_of(&fields));
-    mc_set_json_box(&out.payload_schema,
+    out.delivery = mc_strs_text(&texts);
+    mc_set_box_text(&out.input_schema, mc_input_schema_of(&fields));
+    mc_set_box_text(&out.payload_schema,
         mc_payload_schema_of(&fields));
     return true;
 }
@@ -2968,26 +3001,31 @@ fn mc_payload_schema_of(fields: &Vec<JsonTField>) -> JsonT {
 }
 fn mc_known_event_blank() -> McKnownEvent {
     return McKnownEvent {
-        event_type: mc_event_type_blank(), headers: Vec::new(),
-        arguments_schema: Vec::new(), data_schema: Vec::new(),
+        event_type: mc_event_type_blank(),
+        headers: mc_hdrparams_none_text(),
+        arguments_schema: mc_box_none_text(),
+        data_schema: mc_box_none_text(),
     };
 }
 fn mc_clone_event_type_into(dst: &McEventType, src: &McEventType) {
     dst.name = src.name;
     dst.description = src.description;
-    dst.delivery = mc_clone_strs(&src.delivery);
+    dst.delivery = src.delivery;
     dst.input_schema = src.input_schema;
     dst.payload_schema = src.payload_schema;
 }
 fn mc_known_event_of(event_type: &McEventType, out: &McKnownEvent)
     -> bool {
+    let input_schema: JsonT = mc_box_value(event_type.input_schema);
     let headers: McHeaderParamsResult =
-        mc_header_params(&event_type.input_schema[0]);
+        mc_header_params(&input_schema);
     if !headers.ok { return false; };
     let arguments_match: Option<JsonT> =
-        mc_matcher(&event_type.input_schema[0]);
+        mc_matcher(&input_schema);
+    let payload_schema: JsonT =
+        mc_box_value(event_type.payload_schema);
     let data_match: Option<JsonT> =
-        mc_matcher(&event_type.payload_schema[0]);
+        mc_matcher(&payload_schema);
     let a: JsonT = JsonT::JNull;
     match arguments_match {
         Some(value) => { a = value; },
@@ -2999,9 +3037,9 @@ fn mc_known_event_of(event_type: &McEventType, out: &McKnownEvent)
         None => { return false; }
     };
     mc_clone_event_type_into(&out.event_type, event_type);
-    out.headers = headers.params;
-    mc_set_json_box(&out.arguments_schema, a);
-    mc_set_json_box(&out.data_schema, d);
+    out.headers = mc_hdrparams_text(&headers.params);
+    mc_set_box_text(&out.arguments_schema, a);
+    mc_set_box_text(&out.data_schema, d);
     return true;
 }
 
@@ -3175,7 +3213,7 @@ fn mc_decode_event_event_msg(fields: &Vec<JsonTField>, sub: Str,
     msg.name = n;
     msg.timestamp = ts;
     match mc_assoc(fields, mc_s("data")) {
-        Some(d) => { mc_set_json_box(&msg.data, d); },
+        Some(d) => { mc_set_box_text(&msg.data, d); },
         None => {}
     };
     msg.cursor = cursor;
@@ -3272,7 +3310,10 @@ struct McAppView {
 }
 fn mc_app_view(tool: &McTool) -> McAppView {
     let meta: Vec<JsonTField> = Vec::new();
-    if tool.has_meta { meta = mc_fields_of(&tool.meta[0]); };
+    if tool.has_meta {
+        let meta_json: JsonT = mc_box_value(tool.meta);
+        meta = mc_fields_of(&meta_json);
+    };
     let ui: Vec<JsonTField> = Vec::new();
     match mc_assoc(&meta, mc_s("ui")) {
         Some(mc_nv) => { match mc_nv { JsonT::JObject(fields) => { ui = fields; }, _ => {} } },
@@ -3301,18 +3342,18 @@ fn mc_app_view(tool: &McTool) -> McAppView {
             let i: i64 = 0;
             while i < len(items) {
                 match items[i] {
-                    JsonT::JString(text) => { visibility.push(text); },
+                    JsonT::JString(text) => { mc_push_str(&visibility, text); },
                     _ => {}
                 };
                 i = i + 1;
             }
         }, _ => {
-            visibility.push(mc_s("model"));
-            visibility.push(mc_s("app"));
+            mc_push_str(&visibility, mc_s("model"));
+            mc_push_str(&visibility, mc_s("app"));
         } } },
         _ => {
-            visibility.push(mc_s("model"));
-            visibility.push(mc_s("app"));
+            mc_push_str(&visibility, mc_s("model"));
+            mc_push_str(&visibility, mc_s("app"));
         }
     };
     return McAppView { resource_uri: resource_uri,
@@ -3329,10 +3370,11 @@ struct McSkillFileEntry {
 // resources kind: 0 dynamic, 1 files.
 struct McSkill {
     uri: Str,
-    frontmatter: Vec<JsonT>,
+    // Packed text (mc_box_text_of / mc_skillfiles_text).
+    frontmatter: Str,
     resources_kind: i64,
-    files: Vec<McSkillFileEntry>,
-    raw: Vec<JsonT>,
+    files: Str,
+    raw: Str,
 }
 struct McSkillFile {
     uri: Str,
@@ -3347,17 +3389,17 @@ struct McSkillMismatch {
 }
 fn mc_skill_blank() -> McSkill {
     return McSkill { uri: mc_s(""),
-        frontmatter: mc_json_box(JsonT::JNull),
-        resources_kind: 0, files: Vec::new(),
-        raw: mc_json_box(JsonT::JNull) };
+        frontmatter: mc_box_text_of(JsonT::JNull),
+        resources_kind: 0, files: mc_skillfiles_none_text(),
+        raw: mc_box_text_of(JsonT::JNull) };
 }
 fn mc_skill_fill(out: &McSkill, uri: Str, frontmatter: JsonT,
     kind: i64, files: Vec<McSkillFileEntry>, raw: JsonT) {
     out.uri = uri;
-    mc_set_json_box(&out.frontmatter, frontmatter);
+    mc_set_box_text(&out.frontmatter, frontmatter);
     out.resources_kind = kind;
-    out.files = files;
-    mc_set_json_box(&out.raw, raw);
+    out.files = mc_skillfiles_text(&files);
+    mc_set_box_text(&out.raw, raw);
 }
 fn mc_skill_files(items: &Vec<JsonT>,
     files: &Vec<McSkillFileEntry>) {
@@ -3380,7 +3422,7 @@ fn mc_skill_files(items: &Vec<JsonT>,
                             Some(d) => {
                                 match size {
                                     Some(sz) => {
-                                        files.push(McSkillFileEntry {
+                                        mc_push_skillfile(&files, McSkillFileEntry {
                                             uri: fu, digest: d,
                                             size: sz,
                                         });
@@ -3473,14 +3515,14 @@ fn mc_decode_skills(entries: &Vec<JsonT>) -> Vec<McSkill> {
     while i < len(entries) {
         let skill: McSkill = mc_skill_blank();
         if mc_decode_skill(&entries[i], &skill) {
-            out.push(skill);
+            out.push( skill);
         };
         i = i + 1;
     }
     return out;
 }
 fn mc_skill_name(skill: &McSkill) -> Option<Str> {
-    return match skill.frontmatter[0] {
+    return match mc_box_value(skill.frontmatter) {
         JsonT::JObject(fields) => {
             mc_string_field(&fields, mc_s("name"))
         },
@@ -3554,10 +3596,12 @@ fn mc_verify_skill_file(skill: &McSkill, uri: Str,
         }
     };
     if skill.resources_kind == 0 { return mc_verify_ok(content); };
+    let files: Vec<McSkillFileEntry> =
+        mc_skillfiles_of(skill.files);
     let entry_index: i64 = -1;
     let i: i64 = 0;
-    while i < len(skill.files) {
-        if entry_index < 0 && mc_eq(skill.files[i].uri, uri) {
+    while i < len(files) {
+        if entry_index < 0 && mc_eq(files[i].uri, uri) {
             entry_index = i;
         };
         i = i + 1;
@@ -3567,7 +3611,7 @@ fn mc_verify_skill_file(skill: &McSkill, uri: Str,
             mc_s("MCP skill file "), uri, mc_s(" is not listed in ")),
             skill.uri, mc_s("")));
     };
-    let entry: McSkillFileEntry = skill.files[entry_index];
+    let entry: McSkillFileEntry = files[entry_index];
     if mc_len(bytes) != entry.size {
         return mc_verify_err(uri, 1, mc_cat3(mc_cat3(mc_cat3(
             mc_s("MCP skill file "), uri, mc_s(" is ")),
@@ -3584,7 +3628,7 @@ fn mc_verify_skill_file(skill: &McSkill, uri: Str,
     if mc_eq(uri, skill.uri) {
         let listed_name: Option<Str> = None;
         let listed_desc: Option<Str> = None;
-        match skill.frontmatter[0] {
+        match mc_box_value(skill.frontmatter) {
             JsonT::JObject(fields) => {
                 listed_name = mc_string_field(&fields, mc_s("name"));
                 listed_desc =
@@ -3740,7 +3784,7 @@ fn mc_host_new() -> McHost {
         kill_log: Vec::new(), next_pid: 900001,
     };
 }
-fn mc_host_log(host: &McHost, entry: Str) { host.log.push(entry); }
+fn mc_host_log(host: &McHost, entry: Str) { mc_push_str(&host.log, entry); }
 fn mc_getenv(host: &McHost, name: Str) -> Option<Str> {
     let i: i64 = 0;
     while i < len(host.env) {
@@ -3983,7 +4027,7 @@ fn mc_unpack_strs(r: &McPack) -> Vec<Str> {
     let n: i64 = mc_unpack_i64(r);
     let i: i64 = 0;
     while i < n {
-        out.push(mc_unpack_str(r));
+        mc_push_str(&out, mc_unpack_str(r));
         i = i + 1;
     }
     return out;
@@ -3995,7 +4039,7 @@ fn mc_unpack_pairs(r: &McPack) -> Vec<McPair> {
     while i < n {
         let key: Str = mc_unpack_str(r);
         let value: Str = mc_unpack_str(r);
-        out.push(mc_pair(key, value));
+        mc_push_pair(&out, mc_pair(key, value));
         i = i + 1;
     }
     return out;
@@ -4016,7 +4060,7 @@ fn mc_unpack_json(r: &McPack) -> JsonT {
         let n: i64 = mc_unpack_i64(r);
         let i: i64 = 0;
         while i < n {
-            items.push(mc_unpack_json(r));
+            mc_push_json(&items, mc_unpack_json(r));
             i = i + 1;
         }
         return JsonT::JArray(items);
@@ -4028,7 +4072,7 @@ fn mc_unpack_json(r: &McPack) -> JsonT {
         while i < n {
             let key: Str = mc_unpack_str(r);
             let value: JsonT = mc_unpack_json(r);
-            fields.push(mc_jfield(key, value));
+            mc_push_field(&fields, mc_jfield(key, value));
             i = i + 1;
         }
         return JsonT::JObject(fields);
@@ -4050,6 +4094,164 @@ fn mc_unpack_json_box(r: &McPack, dst: &Vec<JsonT>,
         dst = Vec::new();
         has = false;
     };
+}
+// Packed JsonT-box text field accessors (P2 face14):
+// wide structs store the mc_pk_json_box text directly
+// instead of a Vec<JsonT> box; unpack at use sites.
+fn mc_box_text_of(v: JsonT) -> Str {
+    return mc_cat(mc_pk_bool(true), mc_pk_json(&v));
+}
+fn mc_box_none_text() -> Str { return mc_pk_bool(false); }
+fn mc_set_box_text(dst: &Str, v: JsonT) {
+    dst = mc_box_text_of(v);
+}
+fn mc_set_opt_box_text(dst: &Str, has: &bool,
+    v: Option<JsonT>) {
+    match v {
+        Some(j) => { dst = mc_box_text_of(j); has = true; },
+        None => { dst = mc_box_none_text(); has = false; }
+    };
+}
+fn mc_box_value(text: Str) -> JsonT {
+    let r: McPack = mc_unpack_new(text);
+    if mc_unpack_bool(&r) { return mc_unpack_json(&r); };
+    return JsonT::JNull;
+}
+fn mc_box_has(text: Str) -> bool {
+    let r: McPack = mc_unpack_new(text);
+    return mc_unpack_bool(&r);
+}
+fn mc_unpack_box_text(r: &McPack, dst: &Str, has: &bool) {
+    if mc_unpack_bool(r) {
+        dst = mc_box_text_of(mc_unpack_json(r));
+        has = true;
+    } else {
+        dst = mc_box_none_text();
+        has = false;
+    };
+}
+fn mc_opt_box_text_value(text: Str, has: bool)
+    -> Option<JsonT> {
+    if has { return Some(mc_box_value(text)); };
+    return None;
+}
+fn mc_strs_text(v: &Vec<Str>) -> Str { return mc_pk_strs(v); }
+fn mc_strs_none_text() -> Str {
+    let v: Vec<Str> = Vec::new();
+    return mc_pk_strs(&v);
+}
+fn mc_hdrparams_none_text() -> Str {
+    let v: Vec<McHeaderParam> = Vec::new();
+    return mc_hdrparams_text(&v);
+}
+fn mc_strs_of(text: Str) -> Vec<Str> {
+    let r: McPack = mc_unpack_new(text);
+    return mc_unpack_strs(&r);
+}
+fn mc_hdrparams_text(v: &Vec<McHeaderParam>) -> Str {
+    let out: Str = mc_pk_i64(len(v));
+    let i: i64 = 0;
+    while i < len(v) {
+        out = mc_cat(out, mc_pk_strs(&v[i].path));
+        out = mc_cat(out, mc_pk_str(v[i].header));
+        i = i + 1;
+    }
+    return out;
+}
+fn mc_hdrparams_of(text: Str) -> Vec<McHeaderParam> {
+    let r: McPack = mc_unpack_new(text);
+    let out: Vec<McHeaderParam> = Vec::new();
+    let n: i64 = mc_unpack_i64(&r);
+    let i: i64 = 0;
+    while i < n {
+        let path: Vec<Str> = mc_unpack_strs(&r);
+        let header: Str = mc_unpack_str(&r);
+        mc_push_hdrparam(&out, McHeaderParam {
+            path: path, header: header,
+        });
+        i = i + 1;
+    }
+    return out;
+}
+fn mc_skillfiles_text(v: &Vec<McSkillFileEntry>) -> Str {
+    let out: Str = mc_pk_i64(len(v));
+    let i: i64 = 0;
+    while i < len(v) {
+        out = mc_cat(out, mc_pk_str(v[i].uri));
+        out = mc_cat(out, mc_pk_str(v[i].digest));
+        out = mc_cat(out, mc_pk_i64(v[i].size));
+        i = i + 1;
+    }
+    return out;
+}
+fn mc_skillfiles_none_text() -> Str {
+    let v: Vec<McSkillFileEntry> = Vec::new();
+    return mc_skillfiles_text(&v);
+}
+fn mc_skillfiles_of(text: Str) -> Vec<McSkillFileEntry> {
+    let r: McPack = mc_unpack_new(text);
+    let out: Vec<McSkillFileEntry> = Vec::new();
+    let n: i64 = mc_unpack_i64(&r);
+    let i: i64 = 0;
+    while i < n {
+        let uri: Str = mc_unpack_str(&r);
+        let digest: Str = mc_unpack_str(&r);
+        let size: i64 = mc_unpack_i64(&r);
+        mc_push_skillfile(&out, McSkillFileEntry {
+            uri: uri, digest: digest, size: size,
+        });
+        i = i + 1;
+    }
+    return out;
+}
+fn mc_pairs_text(v: &Vec<McPair>) -> Str {
+    return mc_pk_pairs(v);
+}
+fn mc_pairs_none_text() -> Str {
+    let v: Vec<McPair> = Vec::new();
+    return mc_pk_pairs(&v);
+}
+fn mc_pairs_of(text: Str) -> Vec<McPair> {
+    let r: McPack = mc_unpack_new(text);
+    return mc_unpack_pairs(&r);
+}
+fn mc_whens_text(v: &Vec<McWhen>) -> Str {
+    let out: Str = mc_pk_i64(len(v));
+    let i: i64 = 0;
+    while i < len(v) {
+        out = mc_cat(out, mc_pk_when(&v[i]));
+        i = i + 1;
+    }
+    return out;
+}
+fn mc_whens_none_text() -> Str {
+    let v: Vec<McWhen> = Vec::new();
+    return mc_whens_text(&v);
+}
+fn mc_whens_of(text: Str) -> Vec<McWhen> {
+    let r: McPack = mc_unpack_new(text);
+    let out: Vec<McWhen> = Vec::new();
+    let n: i64 = mc_unpack_i64(&r);
+    let i: i64 = 0;
+    while i < n {
+        out.push(mc_unpack_when(&r));
+        i = i + 1;
+    }
+    return out;
+}
+fn mc_unpack_hdrparams_text(r: &McPack, dst: &Str) {
+    let n: i64 = mc_unpack_i64(r);
+    let v: Vec<McHeaderParam> = Vec::new();
+    let i: i64 = 0;
+    while i < n {
+        let path: Vec<Str> = mc_unpack_strs(r);
+        let header: Str = mc_unpack_str(r);
+        mc_push_hdrparam(&v, McHeaderParam {
+            path: path, header: header,
+        });
+        i = i + 1;
+    }
+    dst = mc_hdrparams_text(&v);
 }
 // Option<JsonT> into a packed-text field + has flag.
 fn mc_set_opt_json_text(dst: &Str, has: &bool,
@@ -4081,7 +4283,7 @@ fn mc_unpack_form_state(text: Str) -> McFormState {
     while i < n {
         let key: Str = mc_unpack_str(&r);
         let value: JsonT = mc_unpack_json(&r);
-        state.answer.push(mc_jfield(key, value));
+        mc_push_field(&state.answer, mc_jfield(key, value));
         i = i + 1;
     }
     return state;
@@ -4109,12 +4311,7 @@ fn mc_pk_form_field_a(f: &McFormField) -> Str {
     out = mc_cat(out, mc_pk_opt_str(f.description));
     out = mc_cat(out, mc_pk_bool(f.required));
     out = mc_cat(out, mc_pk_bool(f.hidden));
-    out = mc_cat(out, mc_pk_i64(len(f.when_)));
-    let i: i64 = 0;
-    while i < len(f.when_) {
-        out = mc_cat(out, mc_pk_when(&f.when_[i]));
-        i = i + 1;
-    }
+    out = mc_cat(out, f.when_);
     out = mc_cat(out, mc_pk_opt_str(f.format));
     out = mc_cat(out, mc_pk_opt_i64(f.min_length));
     out = mc_cat(out, mc_pk_opt_i64(f.max_length));
@@ -4126,11 +4323,11 @@ fn mc_pk_form_field_b(f: &McFormField) -> Str {
     out = mc_cat(out, mc_pk_opt_u64(f.maximum));
     out = mc_cat(out, mc_pk_opt_i64(f.min_items));
     out = mc_cat(out, mc_pk_opt_i64(f.max_items));
-    out = mc_cat(out, mc_pk_pairs(&f.options));
-    out = mc_cat(out, mc_pk_pairs(&f.option_descriptions));
+    out = mc_cat(out, f.options);
+    out = mc_cat(out, f.option_descriptions);
     out = mc_cat(out, mc_pk_opt_str(f.placeholder));
     out = mc_cat(out, mc_pk_bool(f.custom));
-    out = mc_cat(out, mc_pk_json_box(&f.default, f.has_default));
+    out = mc_cat(out, f.default);
     out = mc_cat(out, mc_pk_opt_str(f.url));
     return out;
 }
@@ -4145,11 +4342,13 @@ fn mc_unpack_form_field_a(r: &McPack, f: &McFormField) {
     f.required = mc_unpack_bool(r);
     f.hidden = mc_unpack_bool(r);
     let n: i64 = mc_unpack_i64(r);
+    let whens: Vec<McWhen> = Vec::new();
     let i: i64 = 0;
     while i < n {
-        f.when_.push(mc_unpack_when(r));
+        whens.push(mc_unpack_when(r));
         i = i + 1;
     }
+    f.when_ = mc_whens_text(&whens);
     f.format = mc_unpack_opt_str(r);
     f.min_length = mc_unpack_opt_i64(r);
     f.max_length = mc_unpack_opt_i64(r);
@@ -4160,11 +4359,13 @@ fn mc_unpack_form_field_b(r: &McPack, f: &McFormField) {
     f.maximum = mc_unpack_opt_u64(r);
     f.min_items = mc_unpack_opt_i64(r);
     f.max_items = mc_unpack_opt_i64(r);
-    f.options = mc_unpack_pairs(r);
-    f.option_descriptions = mc_unpack_pairs(r);
+    let options: Vec<McPair> = mc_unpack_pairs(r);
+    f.options = mc_pairs_text(&options);
+    let descriptions: Vec<McPair> = mc_unpack_pairs(r);
+    f.option_descriptions = mc_pairs_text(&descriptions);
     f.placeholder = mc_unpack_opt_str(r);
     f.custom = mc_unpack_bool(r);
-    mc_unpack_json_box(r, &f.default, &f.has_default);
+    mc_unpack_box_text(r, &f.default, &f.has_default);
     f.url = mc_unpack_opt_str(r);
 }
 fn mc_unpack_form_field(r: &McPack) -> McFormField {
@@ -4199,7 +4400,7 @@ fn mc_unpack_form_request_fields(r: &McPack,
     let n: i64 = mc_unpack_i64(r);
     let i: i64 = 0;
     while i < n {
-        req.fields.push(mc_unpack_form_field(r));
+        mc_push_formfield(&req.fields, mc_unpack_form_field(r));
         i = i + 1;
     }
 }
@@ -4220,13 +4421,10 @@ fn mc_pk_tool(t: &McTool) -> Str {
     out = mc_cat(out, mc_pk_str(t.name));
     out = mc_cat(out, mc_pk_opt_str(t.title));
     out = mc_cat(out, mc_pk_opt_str(t.description));
-    out = mc_cat(out,
-        mc_pk_json_box(&t.input_schema, len(t.input_schema) > 0));
-    out = mc_cat(out,
-        mc_pk_json_box(&t.output_schema, t.has_output_schema));
-    out = mc_cat(out,
-        mc_pk_json_box(&t.annotations, t.has_annotations));
-    out = mc_cat(out, mc_pk_json_box(&t.meta, t.has_meta));
+    out = mc_cat(out, t.input_schema);
+    out = mc_cat(out, t.output_schema);
+    out = mc_cat(out, t.annotations);
+    out = mc_cat(out, t.meta);
     out = mc_cat(out, mc_pk_bool(t.codemode));
     return out;
 }
@@ -4238,10 +4436,11 @@ fn mc_unpack_tool(text: Str) -> McTool {
     t.title = mc_unpack_opt_str(&r);
     t.description = mc_unpack_opt_str(&r);
     let has: bool = false;
-    mc_unpack_json_box(&r, &t.input_schema, &has);
-    mc_unpack_json_box(&r, &t.output_schema, &t.has_output_schema);
-    mc_unpack_json_box(&r, &t.annotations, &t.has_annotations);
-    mc_unpack_json_box(&r, &t.meta, &t.has_meta);
+    mc_unpack_box_text(&r, &t.input_schema, &has);
+    mc_unpack_box_text(&r, &t.output_schema,
+        &t.has_output_schema);
+    mc_unpack_box_text(&r, &t.annotations, &t.has_annotations);
+    mc_unpack_box_text(&r, &t.meta, &t.has_meta);
     t.codemode = mc_unpack_bool(&r);
     return t;
 }
@@ -4249,7 +4448,7 @@ fn mc_pk_tools(tools: &Vec<McTool>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(tools) {
-        out.push(mc_pk_tool(&tools[i]));
+        mc_push_str(&out, mc_pk_tool(&tools[i]));
         i = i + 1;
     }
     return out;
@@ -4257,60 +4456,42 @@ fn mc_pk_tools(tools: &Vec<McTool>) -> Vec<Str> {
 fn mc_pk_event_type(e: &McEventType) -> Str {
     let out: Str = mc_pk_str(e.name);
     out = mc_cat(out, mc_pk_opt_str(e.description));
-    out = mc_cat(out, mc_pk_strs(&e.delivery));
-    out = mc_cat(out,
-        mc_pk_json_box(&e.input_schema, len(e.input_schema) > 0));
-    out = mc_cat(out, mc_pk_json_box(&e.payload_schema,
-        len(e.payload_schema) > 0));
+    out = mc_cat(out, e.delivery);
+    out = mc_cat(out, e.input_schema);
+    out = mc_cat(out, e.payload_schema);
     return out;
 }
 fn mc_unpack_event_type(r: &McPack, e: &McEventType) {
     e.name = mc_unpack_str(r);
     e.description = mc_unpack_opt_str(r);
-    e.delivery = mc_unpack_strs(r);
+    let delivery: Vec<Str> = mc_unpack_strs(r);
+    e.delivery = mc_strs_text(&delivery);
     let has: bool = false;
-    mc_unpack_json_box(r, &e.input_schema, &has);
-    mc_unpack_json_box(r, &e.payload_schema, &has);
+    mc_unpack_box_text(r, &e.input_schema, &has);
+    mc_unpack_box_text(r, &e.payload_schema, &has);
 }
 fn mc_pk_known_event(k: &McKnownEvent) -> Str {
     let out: Str = mc_pk_event_type(&k.event_type);
-    out = mc_cat(out, mc_pk_i64(len(k.headers)));
-    let i: i64 = 0;
-    while i < len(k.headers) {
-        out = mc_cat(out, mc_pk_strs(&k.headers[i].path));
-        out = mc_cat(out, mc_pk_str(k.headers[i].header));
-        i = i + 1;
-    }
-    out = mc_cat(out, mc_pk_json_box(&k.arguments_schema,
-        len(k.arguments_schema) > 0));
-    out = mc_cat(out, mc_pk_json_box(&k.data_schema,
-        len(k.data_schema) > 0));
+    out = mc_cat(out, k.headers);
+    out = mc_cat(out, k.arguments_schema);
+    out = mc_cat(out, k.data_schema);
     return out;
 }
 fn mc_unpack_known_event(text: Str) -> McKnownEvent {
     let r: McPack = mc_unpack_new(text);
     let k: McKnownEvent = mc_known_event_blank();
     mc_unpack_event_type(&r, &k.event_type);
-    let n: i64 = mc_unpack_i64(&r);
-    let i: i64 = 0;
-    while i < n {
-        let path: Vec<Str> = mc_unpack_strs(&r);
-        let header: Str = mc_unpack_str(&r);
-        k.headers.push(McHeaderParam {
-            path: path, header: header,
-        });
-        i = i + 1;
-    }
+    mc_unpack_hdrparams_text(&r, &k.headers);
     let has: bool = false;
-    mc_unpack_json_box(&r, &k.arguments_schema, &has);
-    mc_unpack_json_box(&r, &k.data_schema, &has);
+    mc_unpack_box_text(&r, &k.arguments_schema, &has);
+    mc_unpack_box_text(&r, &k.data_schema, &has);
     return k;
 }
 fn mc_pk_known_events(known: &Vec<McKnownEvent>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(known) {
-        out.push(mc_pk_known_event(&known[i]));
+        mc_push_str(&out, mc_pk_known_event(&known[i]));
         i = i + 1;
     }
     return out;
@@ -4526,11 +4707,11 @@ fn mc_client_apply_script(client: &McClient, script: &McSpawnScript) {
     client.exit_kind = script.exit_kind;
     client.exit_code = script.exit_code;
     if mc_len(script.initial_stderr) > 0 {
-        client.stderr_pending.push(script.initial_stderr);
+        mc_push_str(&client.stderr_pending, script.initial_stderr);
     };
     let i: i64 = 0;
     while i < len(script.initial_chunks) {
-        client.inbound.push(script.initial_chunks[i]);
+        mc_push_str(&client.inbound, script.initial_chunks[i]);
         i = i + 1;
     }
     if script.initial_eof { client.eof_pending = true; };
@@ -4611,7 +4792,7 @@ fn mc_trigger_rules(host: &McHost, client: &McClient, value: &JsonT) {
                 i = i + 1;
             }
             if !found {
-                client.rule_counts.push(McCount {
+                client.rule_counts.push( McCount {
                     method: m, count: 1,
                 });
             };
@@ -4634,11 +4815,11 @@ fn mc_trigger_rules(host: &McHost, client: &McClient, value: &JsonT) {
                         host.clock_ms = host.clock_ms + rule.delay_ms;
                     };
                     if mc_len(rule.stderr) > 0 {
-                        client.stderr_pending.push(rule.stderr);
+                        mc_push_str(&client.stderr_pending, rule.stderr);
                     };
                     let k: i64 = 0;
                     while k < len(rule.chunks) {
-                        client.inbound.push(mc_substitute(
+                        mc_push_str(&client.inbound, mc_substitute(
                             rule.chunks[k], id_text, m));
                         k = k + 1;
                     }
@@ -4664,7 +4845,7 @@ fn mc_send_json(host: &McHost, client: &McClient, value: JsonT)
     let written: McUnitResult = mc_write_all(client,
         mc_cat(line, mc_s("\n")));
     if !written.ok { return written; };
-    client.sent.push(line);
+    mc_push_str(&client.sent, line);
     client.send_count = client.send_count + 1;
     if client.attach {
         mc_host_log(host, mc_cat(mc_s("attach-send:"), line));
@@ -4697,7 +4878,7 @@ fn mc_waitpid(client: &McClient, blocking: bool) -> McWaitStep {
     return McWaitStep { kind: 0, code: 0 };
 }
 fn mc_kill(host: &McHost, pid: i64, signal: i64) {
-    host.kill_log.push(mc_cat3(mc_i64_str(pid), mc_s(":"),
+    mc_push_str(&host.kill_log, mc_cat3(mc_i64_str(pid), mc_s(":"),
         mc_i64_str(signal)));
 }
 fn mc_exited_message(client: &McClient) -> Str {
@@ -4721,24 +4902,24 @@ fn mc_exited_message(client: &McClient) -> Str {
 fn mc_reply_json(host: &McHost, client: &McClient, id: &JsonT,
     result: JsonT) {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mc_jfield(mc_s("jsonrpc"), mc_jstr(mc_s("2.0"))));
-    fields.push(mc_jfield(mc_s("id"), mc_clone_json(id)));
-    fields.push(mc_jfield(mc_s("result"), result));
+    mc_push_field(&fields, mc_jfield(mc_s("jsonrpc"), mc_jstr(mc_s("2.0"))));
+    mc_push_field(&fields, mc_jfield(mc_s("id"), mc_clone_json(id)));
+    mc_push_field(&fields, mc_jfield(mc_s("result"), result));
     let _r: McUnitResult = mc_send_json(host, client, mc_jobj(fields));
 }
 fn mc_error_obj_fields(code: i64, message: Str)
     -> Vec<JsonTField> {
     let error: Vec<JsonTField> = Vec::new();
-    error.push(mc_jfield(mc_s("code"), mc_jnum_i(code)));
-    error.push(mc_jfield(mc_s("message"), mc_jstr(message)));
+    mc_push_field(&error, mc_jfield(mc_s("code"), mc_jnum_i(code)));
+    mc_push_field(&error, mc_jfield(mc_s("message"), mc_jstr(message)));
     return error;
 }
 fn mc_reply_error_fields(id: &JsonT, code: i64, message: Str)
     -> Vec<JsonTField> {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mc_jfield(mc_s("jsonrpc"), mc_jstr(mc_s("2.0"))));
-    fields.push(mc_jfield(mc_s("id"), mc_clone_json(id)));
-    fields.push(mc_jfield(mc_s("error"),
+    mc_push_field(&fields, mc_jfield(mc_s("jsonrpc"), mc_jstr(mc_s("2.0"))));
+    mc_push_field(&fields, mc_jfield(mc_s("id"), mc_clone_json(id)));
+    mc_push_field(&fields, mc_jfield(mc_s("error"),
         mc_jobj(mc_error_obj_fields(code, message))));
     return fields;
 }
@@ -4749,12 +4930,12 @@ fn mc_reply_error(host: &McHost, client: &McClient, id: &JsonT,
 }
 fn mc_roots_result(host: &McHost, client: &McClient) -> JsonT {
     let root: Vec<JsonTField> = Vec::new();
-    root.push(mc_jfield(mc_s("uri"),
+    mc_push_field(&root, mc_jfield(mc_s("uri"),
         mc_jstr(mc_file_uri(host, client.directory))));
     let roots: Vec<JsonT> = Vec::new();
-    roots.push(mc_jobj(root));
+    mc_push_json(&roots, mc_jobj(root));
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mc_jfield(mc_s("roots"), JsonT::JArray(roots)));
+    mc_push_field(&fields, mc_jfield(mc_s("roots"), JsonT::JArray(roots)));
     return mc_jobj(fields);
 }
 fn mc_changed_callback(client: &McClient, kind: Str) -> bool {
@@ -4771,24 +4952,24 @@ fn mc_changed_callback(client: &McClient, kind: Str) -> bool {
 }
 fn mc_envelope_info(client: &McClient) -> Vec<JsonTField> {
     let info: Vec<JsonTField> = Vec::new();
-    info.push(mc_jfield(mc_s("name"), mc_jstr(mc_s("opencode"))));
-    info.push(mc_jfield(mc_s("version"), mc_jstr(client.version)));
+    mc_push_field(&info, mc_jfield(mc_s("name"), mc_jstr(mc_s("opencode"))));
+    mc_push_field(&info, mc_jfield(mc_s("version"), mc_jstr(client.version)));
     return info;
 }
 fn mc_envelope_fields(client: &McClient,
     existing: &Vec<JsonTField>) -> Vec<JsonTField> {
     let envelope: Vec<JsonTField> = Vec::new();
-    envelope.push(mc_jfield(
+    mc_push_field(&envelope, mc_jfield(
         mc_s("io.modelcontextprotocol/protocolVersion"),
         mc_jstr(mc_modern_protocol_version())));
-    envelope.push(mc_jfield(mc_s("io.modelcontextprotocol/clientInfo"),
+    mc_push_field(&envelope, mc_jfield(mc_s("io.modelcontextprotocol/clientInfo"),
         mc_jobj(mc_envelope_info(client))));
-    envelope.push(mc_jfield(
+    mc_push_field(&envelope, mc_jfield(
         mc_s("io.modelcontextprotocol/clientCapabilities"),
         mc_unpack_json_text(client.client_capabilities)));
     let i: i64 = 0;
     while i < len(existing) {
-        envelope.push(existing[i]);
+        mc_push_field(&envelope, existing[i]);
         i = i + 1;
     }
     return envelope;
@@ -4799,11 +4980,11 @@ fn mc_envelope_out(fields: &Vec<JsonTField>,
     let j: i64 = 0;
     while j < len(fields) {
         if !mc_eq(fields[j].key, mc_s("_meta")) {
-            out.push(fields[j]);
+            mc_push_field(&out, fields[j]);
         };
         j = j + 1;
     }
-    out.push(mc_jfield(mc_s("_meta"), mc_jobj(envelope)));
+    mc_push_field(&out, mc_jfield(mc_s("_meta"), mc_jobj(envelope)));
     return out;
 }
 fn mc_with_envelope(client: &McClient, params: JsonT) -> JsonT {
@@ -4821,7 +5002,7 @@ fn mc_listen_notifications(client: &McClient) -> Vec<JsonTField> {
     let notifications: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(client.listen_kinds) {
-        notifications.push(mc_jfield(
+        mc_push_field(&notifications, mc_jfield(
             mc_cat(client.listen_kinds[i], mc_s("ListChanged")),
             JsonT::JBool(true)));
         i = i + 1;
@@ -4830,17 +5011,17 @@ fn mc_listen_notifications(client: &McClient) -> Vec<JsonTField> {
 }
 fn mc_listen_params(client: &McClient) -> JsonT {
     let params: Vec<JsonTField> = Vec::new();
-    params.push(mc_jfield(mc_s("notifications"),
+    mc_push_field(&params, mc_jfield(mc_s("notifications"),
         mc_jobj(mc_listen_notifications(client))));
     return mc_jobj(params);
 }
 fn mc_listen_fields(client: &McClient, id: i64) -> Vec<JsonTField> {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mc_jfield(mc_s("jsonrpc"), mc_jstr(mc_s("2.0"))));
-    fields.push(mc_jfield(mc_s("id"), mc_jnum_i(id)));
-    fields.push(mc_jfield(mc_s("method"),
+    mc_push_field(&fields, mc_jfield(mc_s("jsonrpc"), mc_jstr(mc_s("2.0"))));
+    mc_push_field(&fields, mc_jfield(mc_s("id"), mc_jnum_i(id)));
+    mc_push_field(&fields, mc_jfield(mc_s("method"),
         mc_jstr(mc_s("subscriptions/listen"))));
-    fields.push(mc_jfield(mc_s("params"),
+    mc_push_field(&fields, mc_jfield(mc_s("params"),
         mc_with_envelope(client, mc_listen_params(client))));
     return fields;
 }
@@ -4885,7 +5066,7 @@ struct McAskResult {
 }
 fn mc_handler_record_request(host: &McHost, index: i64,
     request: &McFormRequest) {
-    host.handlers[index].requests.push(
+    mc_push_str(&host.handlers[index].requests, 
         mc_pk_form_request(request));
 }
 fn mc_failure_text(raw: Str) -> Str {
@@ -4894,13 +5075,13 @@ fn mc_failure_text(raw: Str) -> Str {
     while ei < mc_len(raw) {
         let c: i64 = mc_byte(raw, ei);
         if c == 34 || c == 92 {
-            escaped.push(92 as u8);
-            escaped.push(c as u8);
+            mc_push_u8(&escaped, 92 as u8);
+            mc_push_u8(&escaped, c as u8);
         } else if c == 10 {
-            escaped.push(92 as u8);
-            escaped.push(110 as u8);
+            mc_push_u8(&escaped, 92 as u8);
+            mc_push_u8(&escaped, 110 as u8);
         } else {
-            escaped.push(c as u8);
+            mc_push_u8(&escaped, c as u8);
         };
         ei = ei + 1;
     }
@@ -4939,7 +5120,7 @@ fn mc_handler_new_form_id(host: &McHost, index: i64) -> Str {
 }
 fn mc_handler_complete(host: &McHost, index: i64, server: Str,
     elicitation_id: Str) {
-    host.handlers[index].complete_log.push(mc_cat3(server, mc_s(":"),
+    mc_push_str(&host.handlers[index].complete_log, mc_cat3(server, mc_s(":"),
         elicitation_id));
 }
 struct McElicitResult {
@@ -4953,24 +5134,24 @@ fn mc_elicit_err(error: Str) -> McElicitResult {
 }
 fn mc_elicit_action(action: Str) -> McElicitResult {
     let out: Vec<JsonTField> = Vec::new();
-    out.push(mc_jfield(mc_s("action"), mc_jstr(action)));
+    mc_push_field(&out, mc_jfield(mc_s("action"), mc_jstr(action)));
     return McElicitResult { exn: false, error: mc_s(""),
         value: mc_jobj(out) };
 }
 fn mc_elicit_metadata(server: Str, message: Str,
     elicitation_id: Option<Str>) -> Vec<JsonTField> {
     let metadata: Vec<JsonTField> = Vec::new();
-    metadata.push(mc_jfield(mc_s("kind"),
+    mc_push_field(&metadata, mc_jfield(mc_s("kind"),
         mc_jstr(mc_s("mcp-elicitation"))));
-    metadata.push(mc_jfield(mc_s("server"), mc_jstr(server)));
+    mc_push_field(&metadata, mc_jfield(mc_s("server"), mc_jstr(server)));
     match elicitation_id {
         Some(id) => {
-            metadata.push(mc_jfield(mc_s("elicitationID"),
+            mc_push_field(&metadata, mc_jfield(mc_s("elicitationID"),
                 mc_jstr(id)));
         },
         None => {}
     };
-    metadata.push(mc_jfield(mc_s("message"), mc_jstr(message)));
+    mc_push_field(&metadata, mc_jfield(mc_s("message"), mc_jstr(message)));
     return metadata;
 }
 fn mc_elicit_request(id: Option<Str>, title: Str,
@@ -4988,21 +5169,21 @@ fn mc_elicit_url_fields(fields: &Vec<JsonTField>)
         mc_url_elicitation_field_key(), mc_s("external"));
     field.url = mc_string_field(fields, mc_s("url"));
     let form_fields: Vec<McFormField> = Vec::new();
-    form_fields.push(field);
+    mc_push_formfield(&form_fields, field);
     return form_fields;
 }
 fn mc_elicit_accept_empty() -> McElicitResult {
     let out: Vec<JsonTField> = Vec::new();
-    out.push(mc_jfield(mc_s("action"), mc_jstr(mc_s("accept"))));
-    out.push(mc_jfield(mc_s("content"), mc_jobj(Vec::new())));
+    mc_push_field(&out, mc_jfield(mc_s("action"), mc_jstr(mc_s("accept"))));
+    mc_push_field(&out, mc_jfield(mc_s("content"), mc_jobj(Vec::new())));
     return McElicitResult { exn: false, error: mc_s(""),
         value: mc_jobj(out) };
 }
 fn mc_elicit_accept_answer(answer: Vec<JsonTField>)
     -> McElicitResult {
     let out: Vec<JsonTField> = Vec::new();
-    out.push(mc_jfield(mc_s("action"), mc_jstr(mc_s("accept"))));
-    out.push(mc_jfield(mc_s("content"), mc_jobj(answer)));
+    mc_push_field(&out, mc_jfield(mc_s("action"), mc_jstr(mc_s("accept"))));
+    mc_push_field(&out, mc_jfield(mc_s("content"), mc_jobj(answer)));
     return McElicitResult { exn: false, error: mc_s(""),
         value: mc_jobj(out) };
 }
@@ -5040,7 +5221,7 @@ fn mc_elicit_form_fields(properties: &Vec<JsonTField>,
     let form_fields: Vec<McFormField> = Vec::new();
     let i: i64 = 0;
     while i < len(properties) {
-        form_fields.push(mc_to_elicitation_field(properties[i].key,
+        mc_push_formfield(&form_fields, mc_to_elicitation_field(properties[i].key,
             &properties[i].value,
             mc_strs_contains(required, properties[i].key)));
         i = i + 1;
@@ -5054,7 +5235,7 @@ fn mc_elicit_required(schema: &Vec<JsonTField>) -> Vec<Str> {
             let i: i64 = 0;
             while i < len(items) {
                 match items[i] {
-                    JsonT::JString(name) => { required.push(name); },
+                    JsonT::JString(name) => { mc_push_str(&required, name); },
                     _ => {}
                 };
                 i = i + 1;
@@ -5137,7 +5318,7 @@ fn mc_deliver_event(host: &McHost, client: &McClient, id: i64,
     message: &McEventMessage) {
     let index: i64 = mc_stream_index(client, id);
     if index >= 0 {
-        client.event_streams[index].stream.queue.push(
+        mc_push_evmsg(&client.event_streams[index].stream.queue, 
             McEventMessage {
                 kind: message.kind, cursor: message.cursor,
                 truncated: message.truncated,
@@ -5365,7 +5546,7 @@ fn mc_remove_pending(client: &McClient, id: i64) {
     let i: i64 = 0;
     while i < len(client.pending) {
         if mc_pending_at(client, i).id != id {
-            kept.push(client.pending[i]);
+            mc_push_str(&kept, client.pending[i]);
         };
         i = i + 1;
     }
@@ -5520,16 +5701,16 @@ fn mc_pump(host: &McHost, client: &McClient) {
 fn mc_request_fields_head(method_name: Str, params: JsonT)
     -> Vec<JsonTField> {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mc_jfield(mc_s("method"), mc_jstr(method_name)));
-    fields.push(mc_jfield(mc_s("params"), params));
+    mc_push_field(&fields, mc_jfield(mc_s("method"), mc_jstr(method_name)));
+    mc_push_field(&fields, mc_jfield(mc_s("params"), params));
     return fields;
 }
 fn mc_request_fields(method_name: Str, params: JsonT, id: i64)
     -> Vec<JsonTField> {
     let fields: Vec<JsonTField> =
         mc_request_fields_head(method_name, params);
-    fields.push(mc_jfield(mc_s("jsonrpc"), mc_jstr(mc_s("2.0"))));
-    fields.push(mc_jfield(mc_s("id"), mc_jnum_i(id)));
+    mc_push_field(&fields, mc_jfield(mc_s("jsonrpc"), mc_jstr(mc_s("2.0"))));
+    mc_push_field(&fields, mc_jfield(mc_s("id"), mc_jnum_i(id)));
     return fields;
 }
 fn mc_request_pending_push(client: &McClient, id: i64) {
@@ -5537,21 +5718,21 @@ fn mc_request_pending_push(client: &McClient, id: i64) {
         id: id, has_outcome: false,
         outcome: mc_rpc_err(None, mc_s("")),
     };
-    client.pending.push(mc_pk_pending(&entry));
+    mc_push_str(&client.pending, mc_pk_pending(&entry));
 }
 fn mc_request_cancel_fields(cancel_params: Vec<JsonTField>)
     -> Vec<JsonTField> {
     let cancel: Vec<JsonTField> = Vec::new();
-    cancel.push(mc_jfield(mc_s("jsonrpc"), mc_jstr(mc_s("2.0"))));
-    cancel.push(mc_jfield(mc_s("method"),
+    mc_push_field(&cancel, mc_jfield(mc_s("jsonrpc"), mc_jstr(mc_s("2.0"))));
+    mc_push_field(&cancel, mc_jfield(mc_s("method"),
         mc_jstr(mc_s("notifications/cancelled"))));
-    cancel.push(mc_jfield(mc_s("params"), mc_jobj(cancel_params)));
+    mc_push_field(&cancel, mc_jfield(mc_s("params"), mc_jobj(cancel_params)));
     return cancel;
 }
 fn mc_request_cancel(host: &McHost, client: &McClient, id: i64) {
     let cancel_params: Vec<JsonTField> = Vec::new();
-    cancel_params.push(mc_jfield(mc_s("requestId"), mc_jnum_i(id)));
-    cancel_params.push(mc_jfield(mc_s("reason"),
+    mc_push_field(&cancel_params, mc_jfield(mc_s("requestId"), mc_jnum_i(id)));
+    mc_push_field(&cancel_params, mc_jfield(mc_s("reason"),
         mc_jstr(mc_s("timed out"))));
     let _r: McUnitResult = mc_send_json(host, client,
         mc_jobj(mc_request_cancel_fields(cancel_params)));
@@ -5630,7 +5811,7 @@ fn mc_method_not_found(ex_mode: bool, message: Str)
 }
 fn mc_answer_pair(key: Str, value: JsonT) -> McRequestResult {
     let pair: Vec<JsonTField> = Vec::new();
-    pair.push(mc_jfield(key, value));
+    mc_push_field(&pair, mc_jfield(key, value));
     return mc_req_ok(mc_jobj(pair));
 }
 fn mc_answer_elicitation(host: &McHost, client: &McClient,
@@ -5706,7 +5887,7 @@ fn mc_input_responses(host: &McHost, client: &McClient,
             mc_fields_of(&answered.value);
         let j: i64 = 0;
         while j < len(pair_fields) {
-            responses.push(pair_fields[j]);
+            mc_push_field(&responses, pair_fields[j]);
             j = j + 1;
         }
         i = i + 1;
@@ -5721,14 +5902,14 @@ fn mc_input_retry_params(current: &JsonT, fields: &Vec<JsonTField>,
     while k < len(base) {
         if !mc_eq(base[k].key, mc_s("inputResponses"))
             && !mc_eq(base[k].key, mc_s("requestState")) {
-            retry.push(base[k]);
+            mc_push_field(&retry, base[k]);
         };
         k = k + 1;
     }
-    retry.push(mc_jfield(mc_s("inputResponses"), mc_jobj(responses)));
+    mc_push_field(&retry, mc_jfield(mc_s("inputResponses"), mc_jobj(responses)));
     match mc_assoc(fields, mc_s("requestState")) {
         Some(state) => {
-            retry.push(mc_jfield(mc_s("requestState"), state));
+            mc_push_field(&retry, mc_jfield(mc_s("requestState"), state));
         },
         None => {}
     };
@@ -5788,9 +5969,9 @@ fn mc_request_input_ex(host: &McHost, client: &McClient,
 fn mc_notify(host: &McHost, client: &McClient, method_name: Str,
     params: JsonT) -> McUnitResult {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mc_jfield(mc_s("jsonrpc"), mc_jstr(mc_s("2.0"))));
-    fields.push(mc_jfield(mc_s("method"), mc_jstr(method_name)));
-    fields.push(mc_jfield(mc_s("params"), params));
+    mc_push_field(&fields, mc_jfield(mc_s("jsonrpc"), mc_jstr(mc_s("2.0"))));
+    mc_push_field(&fields, mc_jfield(mc_s("method"), mc_jstr(method_name)));
+    mc_push_field(&fields, mc_jfield(mc_s("params"), params));
     return mc_send_json(host, client, mc_jobj(fields));
 }
 
@@ -5831,9 +6012,9 @@ fn mc_spawn_environment(host: &McHost, local: &McLocal) -> Vec<Str> {
         Some(pairs) => {
             let i: i64 = 0;
             while i < len(pairs) {
-                overrides.push(mc_cat3(pairs[i].key, mc_s("="),
+                mc_push_str(&overrides, mc_cat3(pairs[i].key, mc_s("="),
                     pairs[i].value));
-                overridden.push(pairs[i].key);
+                mc_push_str(&overridden, pairs[i].key);
                 i = i + 1;
             }
         },
@@ -5848,13 +6029,13 @@ fn mc_spawn_environment(host: &McHost, local: &McLocal) -> Vec<Str> {
         let eq_index: i64 = mc_index_byte(entry, 61);
         if eq_index >= 0 { key = mc_sub(entry, 0, eq_index); };
         if !mc_strs_contains(&overridden, key) {
-            out.push(entry);
+            mc_push_str(&out, entry);
         };
         j = j + 1;
     }
     let k: i64 = 0;
     while k < len(overrides) {
-        out.push(overrides[k]);
+        mc_push_str(&out, overrides[k]);
         k = k + 1;
     }
     return out;
@@ -5883,7 +6064,7 @@ fn mc_spawn(host: &McHost, opts: &McSpawnOpts, directory: Str,
         pid = host.next_pid;
         host.next_pid = host.next_pid + 1;
     };
-    host.spawn_log.push(mc_cat3(mc_cat3(mc_s("spawn:"),
+    mc_push_str(&host.spawn_log, mc_cat3(mc_cat3(mc_s("spawn:"),
         mc_join(mc_s(" "), &local.command), mc_s(" cwd=")), cwd,
         mc_cat(mc_s(" env="), mc_join(mc_s(","), &environment))));
     mc_client_blank_into(client);
@@ -5906,9 +6087,9 @@ struct McCapabilitiesOpts {
 }
 fn mc_app_capability() -> JsonT {
     let mime_types: Vec<JsonT> = Vec::new();
-    mime_types.push(mc_jstr(mc_app_mime()));
+    mc_push_json(&mime_types, mc_jstr(mc_app_mime()));
     let app_fields: Vec<JsonTField> = Vec::new();
-    app_fields.push(mc_jfield(mc_s("mimeTypes"),
+    mc_push_field(&app_fields, mc_jfield(mc_s("mimeTypes"),
         JsonT::JArray(mime_types)));
     return mc_jobj(app_fields);
 }
@@ -5916,23 +6097,23 @@ fn mc_capability_extensions(opts: &McCapabilitiesOpts)
     -> Vec<JsonTField> {
     let extensions: Vec<JsonTField> = Vec::new();
     if opts.events {
-        extensions.push(mc_jfield(mc_events_extension(),
+        mc_push_field(&extensions, mc_jfield(mc_events_extension(),
             mc_jobj(Vec::new())));
     };
     if opts.skills {
-        extensions.push(mc_jfield(mc_skills_extension(),
+        mc_push_field(&extensions, mc_jfield(mc_skills_extension(),
             mc_jobj(Vec::new())));
     };
     if opts.apps {
-        extensions.push(mc_jfield(mc_app_extension(),
+        mc_push_field(&extensions, mc_jfield(mc_app_extension(),
             mc_app_capability()));
     };
     return extensions;
 }
 fn mc_elicitation_capability() -> JsonT {
     let elicitation: Vec<JsonTField> = Vec::new();
-    elicitation.push(mc_jfield(mc_s("form"), mc_jobj(Vec::new())));
-    elicitation.push(mc_jfield(mc_s("url"), mc_jobj(Vec::new())));
+    mc_push_field(&elicitation, mc_jfield(mc_s("form"), mc_jobj(Vec::new())));
+    mc_push_field(&elicitation, mc_jfield(mc_s("url"), mc_jobj(Vec::new())));
     return mc_jobj(elicitation);
 }
 fn mc_client_capabilities(opts: &McCapabilitiesOpts) -> JsonT {
@@ -5940,14 +6121,14 @@ fn mc_client_capabilities(opts: &McCapabilitiesOpts) -> JsonT {
         mc_capability_extensions(opts);
     let fields: Vec<JsonTField> = Vec::new();
     if opts.elicitation {
-        fields.push(mc_jfield(mc_s("elicitation"),
+        mc_push_field(&fields, mc_jfield(mc_s("elicitation"),
             mc_elicitation_capability()));
     };
     if opts.roots {
-        fields.push(mc_jfield(mc_s("roots"), mc_jobj(Vec::new())));
+        mc_push_field(&fields, mc_jfield(mc_s("roots"), mc_jobj(Vec::new())));
     };
     if len(extensions) > 0 {
-        fields.push(mc_jfield(mc_s("extensions"),
+        mc_push_field(&fields, mc_jfield(mc_s("extensions"),
             mc_jobj(extensions)));
     };
     return mc_jobj(fields);
@@ -5987,11 +6168,11 @@ fn mc_trimmed(v: Option<Str>) -> Option<Str> {
 }
 fn mc_initialize_params(client: &McClient) -> JsonT {
     let params: Vec<JsonTField> = Vec::new();
-    params.push(mc_jfield(mc_s("protocolVersion"),
+    mc_push_field(&params, mc_jfield(mc_s("protocolVersion"),
         mc_jstr(mc_legacy_protocol_version())));
-    params.push(mc_jfield(mc_s("capabilities"),
+    mc_push_field(&params, mc_jfield(mc_s("capabilities"),
         mc_unpack_json_text(client.client_capabilities)));
-    params.push(mc_jfield(mc_s("clientInfo"),
+    mc_push_field(&params, mc_jfield(mc_s("clientInfo"),
         mc_jobj(mc_envelope_info(client))));
     return mc_jobj(params);
 }
@@ -6035,7 +6216,7 @@ fn mc_discover_supported(fields: &Vec<JsonTField>) -> Vec<Str> {
             let i: i64 = 0;
             while i < len(items) {
                 match items[i] {
-                    JsonT::JString(text) => { supported.push(text); },
+                    JsonT::JString(text) => { mc_push_str(&supported, text); },
                     _ => {}
                 };
                 i = i + 1;
@@ -6097,9 +6278,9 @@ fn mc_discover(host: &McHost, client: &McClient, timeout_ms: i64)
 fn mc_start_listen(host: &McHost, client: &McClient) {
     let kinds: Vec<Str> = Vec::new();
     let candidates: Vec<Str> = Vec::new();
-    candidates.push(mc_s("tools"));
-    candidates.push(mc_s("prompts"));
-    candidates.push(mc_s("resources"));
+    mc_push_str(&candidates, mc_s("tools"));
+    mc_push_str(&candidates, mc_s("prompts"));
+    mc_push_str(&candidates, mc_s("resources"));
     if client.has_capabilities {
         let caps: JsonT =
             mc_unpack_json_text(client.capabilities);
@@ -6110,7 +6291,7 @@ fn mc_start_listen(host: &McHost, client: &McClient) {
                 Some(mc_nv) => { match mc_nv { JsonT::JObject(fields) => {
                     match mc_assoc(&fields, mc_s("listChanged")) {
                         Some(mc_nv) => { match mc_nv { JsonT::JBool(mc_nvb) => { if mc_nvb {
-                            kinds.push(candidates[i]);
+                            mc_push_str(&kinds, candidates[i]);
                         } else {} }, _ => {} } },
                         _ => {}
                     };
@@ -6129,7 +6310,7 @@ fn mc_start_listen(host: &McHost, client: &McClient) {
             Some(mc_nv) => { match mc_nv { JsonT::JObject(fields) => {
                 match mc_assoc(&fields, mc_s("listChanged")) {
                     Some(mc_nv) => { match mc_nv { JsonT::JBool(mc_nvb) => { if mc_nvb {
-                        kinds.push(mc_s("events"));
+                        mc_push_str(&kinds, mc_s("events"));
                     } else {} }, _ => {} } },
                     _ => {}
                 };
@@ -6396,7 +6577,7 @@ fn mc_tool_input_properties(schema: &Vec<JsonTField>,
         Some(mc_nv) => { match mc_nv { JsonT::JObject(_) => {
             match mc_assoc(schema, mc_s("properties")) {
                 Some(value) => {
-                    input_fields.push(mc_jfield(mc_s("properties"),
+                    mc_push_field(&input_fields, mc_jfield(mc_s("properties"),
                         value));
                 },
                 None => {}
@@ -6419,7 +6600,7 @@ fn mc_tool_input_required(schema: &Vec<JsonTField>,
                 i = i + 1;
             }
             if all_str {
-                input_fields.push(mc_jfield(mc_s("required"),
+                mc_push_field(&input_fields, mc_jfield(mc_s("required"),
                     JsonT::JArray(items)));
             };
         }, _ => {} } },
@@ -6434,7 +6615,7 @@ fn mc_tool_input_extra(schema: &Vec<JsonTField>,
         if !mc_eq(key, mc_s("type"))
             && !mc_eq(key, mc_s("properties"))
             && !mc_eq(key, mc_s("required")) {
-            input_fields.push(schema[j]);
+            mc_push_field(&input_fields, schema[j]);
         };
         j = j + 1;
     }
@@ -6442,7 +6623,7 @@ fn mc_tool_input_extra(schema: &Vec<JsonTField>,
 fn mc_tool_input_fields(schema: &Vec<JsonTField>)
     -> Vec<JsonTField> {
     let input_fields: Vec<JsonTField> = Vec::new();
-    input_fields.push(mc_jfield(mc_s("type"),
+    mc_push_field(&input_fields, mc_jfield(mc_s("type"),
         mc_jstr(mc_s("object"))));
     mc_tool_input_properties(schema, &input_fields);
     mc_tool_input_required(schema, &input_fields);
@@ -6456,15 +6637,15 @@ fn mc_tool_fill(tool: &McTool, server: Str, codemode: bool,
     tool.name = name;
     tool.title = mc_string_field(fields, mc_s("title"));
     tool.description = mc_string_field(fields, mc_s("description"));
-    mc_set_json_box(&tool.input_schema,
+    mc_set_box_text(&tool.input_schema,
         mc_jobj(mc_tool_input_fields(schema)));
-    mc_set_opt_json_box(&tool.output_schema,
+    mc_set_opt_box_text(&tool.output_schema,
         &tool.has_output_schema,
         mc_optional_object(fields, mc_s("outputSchema")));
-    mc_set_opt_json_box(&tool.annotations,
+    mc_set_opt_box_text(&tool.annotations,
         &tool.has_annotations,
         mc_optional_object(fields, mc_s("annotations")));
-    mc_set_opt_json_box(&tool.meta, &tool.has_meta,
+    mc_set_opt_box_text(&tool.meta, &tool.has_meta,
         mc_optional_object(fields, mc_s("_meta")));
     tool.codemode = codemode;
 }
@@ -6502,7 +6683,7 @@ fn mc_catalog_params(cursor: Option<Str>) -> JsonT {
     let params: Vec<JsonTField> = Vec::new();
     match cursor {
         Some(c) => {
-            params.push(mc_jfield(mc_s("cursor"), mc_jstr(c)));
+            mc_push_field(&params, mc_jfield(mc_s("cursor"), mc_jstr(c)));
         },
         None => {}
     };
@@ -6519,7 +6700,7 @@ fn mc_tools_decode_page(server: Str, codemode: bool,
     while i < len(items) {
         let tool: McTool = mc_tool_blank();
         if mc_decode_tool(server, codemode, &items[i], &tool) {
-            acc.push(tool);
+            acc.push( tool);
         };
         i = i + 1;
     }
@@ -6621,7 +6802,7 @@ fn mc_attach_ended(host: &McHost, client: &McClient) {
 }
 fn mc_attach_deliver(host: &McHost, client: &McClient, text: Str) {
     if !client.closed {
-        client.inbound.push(mc_cat(text, mc_s("\n")));
+        mc_push_str(&client.inbound, mc_cat(text, mc_s("\n")));
         mc_pump(host, client);
     };
 }
@@ -6756,7 +6937,7 @@ fn mc_decode_content(blocks: &Vec<JsonT>) -> Vec<McContent> {
     let i: i64 = 0;
     while i < len(blocks) {
         match mc_decode_content_block(&blocks[i]) {
-            Some(content) => { out.push(content); },
+            Some(content) => { out.push( content); },
             None => {}
         };
         i = i + 1;
@@ -6811,25 +6992,25 @@ fn mc_tools_call_meta(client: &McClient, opts: &McCallOpts)
     let meta: Vec<JsonTField> = Vec::new();
     match opts.session_id {
         Some(session_id) => {
-            meta.push(mc_jfield(mc_s("ai.opencode/sessionID"),
+            mc_push_field(&meta, mc_jfield(mc_s("ai.opencode/sessionID"),
                 mc_jstr(session_id)));
         },
         None => {}
     };
-    meta.push(mc_jfield(mc_s("progressToken"),
+    mc_push_field(&meta, mc_jfield(mc_s("progressToken"),
         mc_jnum_i(client.progress_counter)));
     return meta;
 }
 fn mc_tools_call_params(client: &McClient, opts: &McCallOpts)
     -> JsonT {
     let params: Vec<JsonTField> = Vec::new();
-    params.push(mc_jfield(mc_s("name"), mc_jstr(opts.name)));
+    mc_push_field(&params, mc_jfield(mc_s("name"), mc_jstr(opts.name)));
     let arguments: JsonT = mc_jobj(Vec::new());
     if opts.has_arguments {
         arguments = mc_clone_json(&opts.arguments[0]);
     };
-    params.push(mc_jfield(mc_s("arguments"), arguments));
-    params.push(mc_jfield(mc_s("_meta"),
+    mc_push_field(&params, mc_jfield(mc_s("arguments"), arguments));
+    mc_push_field(&params, mc_jfield(mc_s("_meta"),
         mc_jobj(mc_tools_call_meta(client, opts))));
     return mc_jobj(params);
 }
@@ -6893,7 +7074,7 @@ fn mc_execute_authorize(host: &McHost, client: &McClient,
     opts: &McExecuteOpts, input: &JsonT) -> Option<Str> {
     let request: McPermissionRequest = mc_permission_request(
         client.name, opts.tool, input);
-    host.authorize_log.push(request);
+    host.authorize_log.push( request);
     let authorize_error: Option<Str> = None;
     if host.authorize_pos < len(host.authorize_errors) {
         authorize_error = host.authorize_errors[host.authorize_pos];
@@ -6906,7 +7087,7 @@ fn mc_execute_error_message(result: &McCallWrap) -> Str {
     let i: i64 = 0;
     while i < len(result.result.content) {
         if result.result.content[i].kind == 0 {
-            texts.push(result.result.content[i].text);
+            mc_push_str(&texts, result.result.content[i].text);
         };
         i = i + 1;
     }
@@ -6989,7 +7170,7 @@ fn mc_prompt_arguments(fields: &Vec<JsonTField>,
                     JsonT::JObject(argument) => {
                         match mc_string_field(&argument, mc_s("name")) {
                             Some(an) => {
-                                arguments.push(McPromptArgument {
+                                arguments.push( McPromptArgument {
                                     name: an,
                                     title: mc_string_field(&argument,
                                         mc_s("title")),
@@ -7109,7 +7290,7 @@ fn mc_catalog_list_raw(host: &McHost, client: &McClient,
         let params: Vec<JsonTField> = Vec::new();
         match cursor {
             Some(c) => {
-                params.push(mc_jfield(mc_s("cursor"), mc_jstr(c)));
+                mc_push_field(&params, mc_jfield(mc_s("cursor"), mc_jstr(c)));
             },
             None => {}
         };
@@ -7125,7 +7306,7 @@ fn mc_catalog_list_raw(host: &McHost, client: &McClient,
                     Some(mc_nv) => { match mc_nv { JsonT::JArray(items) => {
                         let i: i64 = 0;
                         while i < len(items) {
-                            acc.push(items[i]);
+                            mc_push_json(&acc, items[i]);
                             i = i + 1;
                         }
                     }, _ => {} } },
@@ -7169,7 +7350,7 @@ fn mc_prompts_list(host: &McHost, client: &McClient, timeout_ms: i64)
     while i < len(raw.items) {
         let prompt: McPrompt = mc_prompt_blank();
         if mc_decode_prompt(client.name, &raw.items[i], &prompt) {
-            out.push(prompt);
+            out.push( prompt);
         };
         i = i + 1;
     }
@@ -7196,7 +7377,7 @@ fn mc_resources_list(host: &McHost, client: &McClient,
         let resource: McResource = mc_resource_blank();
         if mc_decode_resource(client.name, &raw.items[i],
             &resource) {
-            out.push(resource);
+            out.push( resource);
         };
         i = i + 1;
     }
@@ -7223,7 +7404,7 @@ fn mc_resource_templates_list(host: &McHost, client: &McClient,
         let template: McResourceTemplate = mc_template_blank();
         if mc_decode_resource_template(client.name, &raw.items[i],
             &template) {
-            out.push(template);
+            out.push( template);
         };
         i = i + 1;
     }
@@ -7244,12 +7425,12 @@ fn mc_prompt_get_params(name: Str, args: &Vec<McPair>) -> JsonT {
     let arguments: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(args) {
-        arguments.push(mc_jfield(args[i].key, mc_jstr(args[i].value)));
+        mc_push_field(&arguments, mc_jfield(args[i].key, mc_jstr(args[i].value)));
         i = i + 1;
     }
     let params: Vec<JsonTField> = Vec::new();
-    params.push(mc_jfield(mc_s("name"), mc_jstr(name)));
-    params.push(mc_jfield(mc_s("arguments"), mc_jobj(arguments)));
+    mc_push_field(&params, mc_jfield(mc_s("name"), mc_jstr(name)));
+    mc_push_field(&params, mc_jfield(mc_s("arguments"), mc_jobj(arguments)));
     return mc_jobj(params);
 }
 fn mc_prompt_messages(fields: &Vec<JsonTField>,
@@ -7268,7 +7449,7 @@ fn mc_prompt_messages(fields: &Vec<JsonTField>,
                             Some(r) => {
                                 match content {
                                     Some(c) => {
-                                        messages.push(
+                                        messages.push( 
                                             McPromptMessage {
                                                 role: r,
                                                 content: mc_json_box(c),
@@ -7398,7 +7579,7 @@ fn mc_read_resource_contents(fields: &Vec<JsonTField>,
             while i < len(items) {
                 let part: McResourcePart = mc_resource_part_blank();
                 if mc_decode_resource_part(&items[i], &part) {
-                    contents.push(part);
+                    contents.push( part);
                 };
                 i = i + 1;
             }
@@ -7415,7 +7596,7 @@ fn mc_read_resource(host: &McHost, client: &McClient,
             mc_s(""));
     };
     let params: Vec<JsonTField> = Vec::new();
-    params.push(mc_jfield(mc_s("uri"), mc_jstr(uri)));
+    mc_push_field(&params, mc_jfield(mc_s("uri"), mc_jstr(uri)));
     let result: McRequestResult = mc_request_input(host, client,
         elicitation, timeout_ms, mc_s("resources/read"),
         mc_jobj(params));
@@ -7496,7 +7677,7 @@ struct McEventsListResult {
 fn mc_sort_event_types_insert(out: &Vec<McEventType>,
     item: &McEventType) {
     let j: i64 = len(out);
-    out.push(item);
+    mc_push_evtype(&out, item);
     while j > 0 && mc_str_cmp(out[j - 1].name, out[j].name) > 0 {
         let tmp: McEventType = out[j - 1];
         out[j - 1] = out[j];
@@ -7518,7 +7699,7 @@ fn mc_clone_known(e: &McKnownEvent) -> McKnownEvent {
         event_type: McEventType {
             name: e.event_type.name,
             description: e.event_type.description,
-            delivery: mc_clone_strs(&e.event_type.delivery),
+            delivery: e.event_type.delivery,
             input_schema: e.event_type.input_schema,
             payload_schema: e.event_type.payload_schema,
         },
@@ -7550,7 +7731,7 @@ fn mc_events_list_page(host: &McHost, client: &McClient,
         Some(mc_nv) => { match mc_nv { JsonT::JArray(items) => {
             let i: i64 = 0;
             while i < len(items) {
-                raw.push(items[i]);
+                mc_push_json(&raw, items[i]);
                 i = i + 1;
             }
         }, _ => {} } },
@@ -7563,7 +7744,7 @@ fn mc_events_list_page(host: &McHost, client: &McClient,
 }
 fn mc_events_known_push(known: &Vec<McKnownEvent>,
     entry: &McKnownEvent) {
-    known.push(entry);
+    known.push( entry);
 }
 fn mc_events_known_upsert(known: &Vec<McKnownEvent>,
     entry: &McKnownEvent) {
@@ -7597,7 +7778,7 @@ fn mc_events_types_of(known: &Vec<McKnownEvent>)
     let types: Vec<McEventType> = Vec::new();
     let k: i64 = 0;
     while k < len(known) {
-        types.push(known[k].event_type);
+        mc_push_evtype(&types, known[k].event_type);
         k = k + 1;
     }
     return types;
@@ -7681,13 +7862,17 @@ fn mc_events_check(host: &McHost, client: &McClient,
     if index >= 0 {
         let known: McKnownEvent =
             mc_unpack_known_event(client.event_types[index]);
-        if mc_strs_contains(&known.event_type.delivery, mc_s("push")) {
+        let delivery: Vec<Str> =
+            mc_strs_of(known.event_type.delivery);
+        if mc_strs_contains(&delivery, mc_s("push")) {
             let args: JsonT = mc_jobj(Vec::new());
             match arguments {
                 Some(value) => { args = mc_clone_json(&value); },
                 None => {}
             };
-            if mc_matcher_check(&known.arguments_schema[0], &args) {
+            let arguments_schema: JsonT =
+                mc_box_value(known.arguments_schema);
+            if mc_matcher_check(&arguments_schema, &args) {
                 return McEventsCheckResult { ok: true,
                     error: mc_event_failed(mc_s("")) };
             };
@@ -7718,9 +7903,9 @@ struct McEventsStreamResult {
 fn mc_events_stream_params_cursor(opts: &McEventsStreamOpts,
     fields: &Vec<JsonTField>) {
     if opts.cursor_kind == 2 {
-        fields.push(mc_jfield(mc_s("cursor"), mc_jstr(opts.cursor)));
+        mc_push_field(&fields, mc_jfield(mc_s("cursor"), mc_jstr(opts.cursor)));
     } else if opts.cursor_kind == 1 {
-        fields.push(mc_jfield(mc_s("cursor"), JsonT::JNull));
+        mc_push_field(&fields, mc_jfield(mc_s("cursor"), JsonT::JNull));
     };
 }
 fn mc_events_stream_params_max_age(opts: &McEventsStreamOpts,
@@ -7728,18 +7913,18 @@ fn mc_events_stream_params_max_age(opts: &McEventsStreamOpts,
     if opts.cursor_kind == 2 {
         match opts.max_age_ms {
             None => {
-                fields.push(mc_jfield(mc_s("maxAgeMs"),
+                mc_push_field(&fields, mc_jfield(mc_s("maxAgeMs"),
                     JsonT::JNumber(mc_s("3600000"))));
             },
             Some(max_age) => {
-                fields.push(mc_jfield(mc_s("maxAgeMs"),
+                mc_push_field(&fields, mc_jfield(mc_s("maxAgeMs"),
                     mc_jnum_i(max_age)));
             }
         };
     } else {
         match opts.max_age_ms {
             Some(max_age) => {
-                fields.push(mc_jfield(mc_s("maxAgeMs"),
+                mc_push_field(&fields, mc_jfield(mc_s("maxAgeMs"),
                     mc_jnum_i(max_age)));
             },
             None => {}
@@ -7748,9 +7933,9 @@ fn mc_events_stream_params_max_age(opts: &McEventsStreamOpts,
 }
 fn mc_events_stream_params(opts: &McEventsStreamOpts) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mc_jfield(mc_s("name"), mc_jstr(opts.name)));
+    mc_push_field(&fields, mc_jfield(mc_s("name"), mc_jstr(opts.name)));
     if opts.has_arguments {
-        fields.push(mc_jfield(mc_s("arguments"),
+        mc_push_field(&fields, mc_jfield(mc_s("arguments"),
             mc_clone_json(&opts.arguments[0])));
     };
     mc_events_stream_params_cursor(opts, &fields);
@@ -7759,7 +7944,7 @@ fn mc_events_stream_params(opts: &McEventsStreamOpts) -> JsonT {
 }
 fn mc_stream_entry_push(kept: &Vec<McStreamEntry>,
     entry: &McStreamEntry) {
-    kept.push(entry);
+    mc_push_streamentry(&kept, entry);
 }
 fn mc_stream_entries_without(client: &McClient, id: i64)
     -> Vec<McStreamEntry> {
@@ -7782,8 +7967,8 @@ fn mc_events_stream_finish(client: &McClient, id: i64,
 fn mc_events_stream_cancel(host: &McHost, client: &McClient,
     id: i64) {
     let params: Vec<JsonTField> = Vec::new();
-    params.push(mc_jfield(mc_s("requestId"), mc_jnum_i(id)));
-    params.push(mc_jfield(mc_s("reason"), mc_jstr(mc_s("cancelled"))));
+    mc_push_field(&params, mc_jfield(mc_s("requestId"), mc_jnum_i(id)));
+    mc_push_field(&params, mc_jfield(mc_s("reason"), mc_jstr(mc_s("cancelled"))));
     let _r: McUnitResult = mc_send_json(host, client,
         mc_jobj(mc_request_cancel_fields(params)));
 }
@@ -7802,18 +7987,18 @@ struct McStreamAttempt {
 fn mc_events_stream_fields(client: &McClient, params: &JsonT,
     id: i64) -> Vec<JsonTField> {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mc_jfield(mc_s("jsonrpc"), mc_jstr(mc_s("2.0"))));
-    fields.push(mc_jfield(mc_s("id"), mc_jnum_i(id)));
-    fields.push(mc_jfield(mc_s("method"),
+    mc_push_field(&fields, mc_jfield(mc_s("jsonrpc"), mc_jstr(mc_s("2.0"))));
+    mc_push_field(&fields, mc_jfield(mc_s("id"), mc_jnum_i(id)));
+    mc_push_field(&fields, mc_jfield(mc_s("method"),
         mc_jstr(mc_s("events/stream"))));
-    fields.push(mc_jfield(mc_s("params"),
+    mc_push_field(&fields, mc_jfield(mc_s("params"),
         mc_with_envelope(client, mc_clone_json(params))));
     return fields;
 }
 fn mc_events_stream_send(host: &McHost, client: &McClient,
     opts: &McEventsStreamOpts, params: &JsonT, id: i64)
     -> McUnitResult {
-    client.event_streams.push(McStreamEntry {
+    mc_push_streamentry(&client.event_streams, McStreamEntry {
         id: id,
         stream: mc_create_event_stream(host, opts.name),
     });
@@ -7831,10 +8016,12 @@ fn mc_events_stream_deliver_one(host: &McHost, client: &McClient,
             known = mc_unpack_known_event(
                 client.event_types[known_index]);
         };
+        let data_schema: JsonT = mc_box_value(known.data_schema);
+        let data: JsonT = mc_box_value(message.data);
         if mc_eq(message.name, name) && known_index >= 0
             && mc_matcher_check(
-                &known.data_schema[0],
-                &message.data[0]) {
+                &data_schema,
+                &data) {
             deliver = true;
         };
         if deliver {
@@ -8005,7 +8192,7 @@ fn mc_event_message_text(message: &McEventMessage) -> Str {
             mc_cat(mc_s(" "), message.name)),
             mc_cat3(mc_s(" "), message.timestamp,
                 mc_cat(mc_s(" data="),
-                    mc_json_to_string(mc_clone_json(&message.data[0])))),
+                    mc_json_to_string(mc_box_value(message.data)))),
             mc_cat(mc_s(" cursor="),
                 mc_opt_str_text(message.cursor)));
     };
@@ -8016,7 +8203,7 @@ fn mc_event_message_text(message: &McEventMessage) -> Str {
     let data_text: Str = mc_s("none");
     if message.error.has_data {
         data_text = mc_cat(mc_s("some:"),
-            mc_json_to_string(mc_clone_json(&message.error.data[0])));
+            mc_json_to_string(mc_box_value(message.error.data)));
     };
     return mc_cat3(mc_cat3(mc_s("error "),
         mc_i64_str(message.error.code), mc_s("|")),
@@ -8076,9 +8263,9 @@ struct McSkillsGetResult {
 }
 fn mc_empty_skill() -> McSkill {
     return McSkill { uri: mc_s(""),
-        frontmatter: mc_json_box(JsonT::JNull),
-        resources_kind: 0, files: Vec::new(),
-        raw: mc_json_box(JsonT::JNull) };
+        frontmatter: mc_box_text_of(JsonT::JNull),
+        resources_kind: 0, files: mc_skillfiles_none_text(),
+        raw: mc_box_text_of(JsonT::JNull) };
 }
 fn mc_skills_get_result(ok: bool, skill: McSkill, message: Str)
     -> McSkillsGetResult {
@@ -8102,7 +8289,7 @@ fn mc_skills_get(host: &McHost, client: &McClient, timeout_ms: i64,
                 mc_s(" does not offer skills")));
     };
     let params: Vec<JsonTField> = Vec::new();
-    params.push(mc_jfield(mc_s("uri"), mc_jstr(uri)));
+    mc_push_field(&params, mc_jfield(mc_s("uri"), mc_jstr(uri)));
     let result: McRequestResult = mc_request(host, client, timeout_ms,
         mc_s("skills/get"), mc_jobj(params));
     if !result.ok {

@@ -12,6 +12,24 @@
 // failing the unlogged send, as noted per scenario.
 @import "../src/mcp.sla"
 
+// Shared push helpers (P2 face14 volume convergence):
+// the Vec push + element copy expansion lives here once
+// instead of at every call site. Semantics unchanged.
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_pair(v: &Vec<McPair>, x: McPair) { v.push(x); }
+fn h_push_field(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_rule(v: &Vec<McRule>, x: McRule) { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn h_push_status(v: &Vec<McStatus>, x: McStatus) { v.push(x); }
+fn h_push_srvstatus(v: &Vec<McServerStatus>, x: McServerStatus) { v.push(x); }
+fn h_push_hdrparam(v: &Vec<McHeaderParam>, x: McHeaderParam) { v.push(x); }
+fn h_push_json(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn h_push_skillfile(v: &Vec<McSkillFileEntry>, x: McSkillFileEntry) { v.push(x); }
+fn h_push_spawn(v: &Vec<McSpawnScript>, x: McSpawnScript) { v.push(x); }
+fn h_push_wait(v: &Vec<McWaitStep>, x: McWaitStep) { v.push(x); }
+fn h_push_optstr(v: &Vec<Option<Str>>, x: Option<Str>) { v.push(x); }
+
 fn h_s(s: string) -> Str { return str_from_string(s); }
 fn h_esc(s: Str) -> Str {
     let digits: Str = h_s("0123456789abcdef");
@@ -19,17 +37,17 @@ fn h_esc(s: Str) -> Str {
     let i: i64 = 0;
     while i < mc_len(s) {
         let c: i64 = mc_byte(s, i);
-        if c == 34 { out.push(92 as u8); out.push(34 as u8); }
-        else if c == 92 { out.push(92 as u8); out.push(92 as u8); }
-        else if c == 10 { out.push(92 as u8); out.push(110 as u8); }
-        else if c == 13 { out.push(92 as u8); out.push(114 as u8); }
-        else if c == 9 { out.push(92 as u8); out.push(116 as u8); }
-        else if c >= 32 && c <= 126 { out.push(c as u8); }
+        if c == 34 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 34 as u8); }
+        else if c == 92 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 92 as u8); }
+        else if c == 10 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 110 as u8); }
+        else if c == 13 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 114 as u8); }
+        else if c == 9 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 116 as u8); }
+        else if c >= 32 && c <= 126 { h_push_u8(&out, c as u8); }
         else {
-            out.push(92 as u8);
-            out.push(120 as u8);
-            out.push(mc_byte(digits, c >> 4) as u8);
-            out.push(mc_byte(digits, c & 15) as u8);
+            h_push_u8(&out, 92 as u8);
+            h_push_u8(&out, 120 as u8);
+            h_push_u8(&out, mc_byte(digits, c >> 4) as u8);
+            h_push_u8(&out, mc_byte(digits, c & 15) as u8);
         };
         i = i + 1;
     }
@@ -87,6 +105,13 @@ fn h_opt_json_box_text(v: &Vec<JsonT>, has: bool) -> Str {
     };
     return h_s("none");
 }
+fn h_opt_box_text(text: Str, has: bool) -> Str {
+    if has {
+        return mc_cat(h_s("some:"),
+            h_json_text(mc_box_value(text)));
+    };
+    return h_s("none");
+}
 fn h_opt_json_packed_text(v: Str, has: bool) -> Str {
     if has {
         return mc_cat(h_s("some:"),
@@ -113,7 +138,7 @@ fn h_pairs_text(pairs: &Vec<McPair>) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(pairs) {
-        parts.push(mc_cat3(pairs[i].key, h_s("="), pairs[i].value));
+        h_push_str(&parts, mc_cat3(pairs[i].key, h_s("="), pairs[i].value));
         i = i + 1;
     }
     return mc_join(h_s(","), &parts);
@@ -152,7 +177,7 @@ fn h_config_text(config: &McConfig) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(config.servers) {
-        parts.push(mc_cat3(config.servers[i].name, h_s("="),
+        h_push_str(&parts, mc_cat3(config.servers[i].name, h_s("="),
             h_server_text(&config.servers[i].server)));
         i = i + 1;
     }
@@ -170,7 +195,7 @@ fn h_hex64(v: u64) -> Str {
     while i >= 0 {
         let shift: u64 = (i * 4) as u64;
         let nibble: i64 = ((v >> shift) & 15) as i64;
-        out.push(mc_byte(digits, nibble) as u8);
+        h_push_u8(&out, mc_byte(digits, nibble) as u8);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -183,50 +208,55 @@ fn h_opt_float_text(v: Option<u64>) -> Str {
 }
 fn h_form_field_text(f: &McFormField) -> Str {
     let whens: Vec<Str> = Vec::new();
+    let when_list: Vec<McWhen> = mc_whens_of(f.when_);
     let i: i64 = 0;
-    while i < len(f.when_) {
-        whens.push(mc_cat3(mc_cat(f.when_[i].key, f.when_[i].op),
+    while i < len(when_list) {
+        h_push_str(&whens, mc_cat3(mc_cat(when_list[i].key,
+            when_list[i].op),
             h_s(""),
-            h_json_text(mc_clone_json(&f.when_[i].value[0]))));
+            h_json_text(mc_clone_json(&when_list[i].value[0]))));
         i = i + 1;
     }
     let parts: Vec<Str> = Vec::new();
-    parts.push(f.key);
-    parts.push(f.field_type);
-    parts.push(h_opt_text(f.title));
-    parts.push(h_opt_text(f.description));
-    parts.push(h_bool_text(f.required));
-    parts.push(h_bool_text(f.hidden));
-    parts.push(mc_join(h_s(","), &whens));
-    parts.push(h_opt_text(f.format));
-    parts.push(h_opt_int_text(f.min_length));
-    parts.push(h_opt_int_text(f.max_length));
-    parts.push(h_opt_text(f.pattern));
-    parts.push(h_opt_float_text(f.minimum));
-    parts.push(h_opt_float_text(f.maximum));
-    parts.push(h_opt_int_text(f.min_items));
-    parts.push(h_opt_int_text(f.max_items));
-    parts.push(h_pairs_text(&f.options));
-    parts.push(h_pairs_text(&f.option_descriptions));
-    parts.push(h_opt_text(f.placeholder));
-    parts.push(h_bool_text(f.custom));
-    parts.push(h_opt_json_box_text(&f.default, f.has_default));
-    parts.push(h_opt_text(f.url));
+    h_push_str(&parts, f.key);
+    h_push_str(&parts, f.field_type);
+    h_push_str(&parts, h_opt_text(f.title));
+    h_push_str(&parts, h_opt_text(f.description));
+    h_push_str(&parts, h_bool_text(f.required));
+    h_push_str(&parts, h_bool_text(f.hidden));
+    h_push_str(&parts, mc_join(h_s(","), &whens));
+    h_push_str(&parts, h_opt_text(f.format));
+    h_push_str(&parts, h_opt_int_text(f.min_length));
+    h_push_str(&parts, h_opt_int_text(f.max_length));
+    h_push_str(&parts, h_opt_text(f.pattern));
+    h_push_str(&parts, h_opt_float_text(f.minimum));
+    h_push_str(&parts, h_opt_float_text(f.maximum));
+    h_push_str(&parts, h_opt_int_text(f.min_items));
+    h_push_str(&parts, h_opt_int_text(f.max_items));
+    let options: Vec<McPair> = mc_pairs_of(f.options);
+    h_push_str(&parts, h_pairs_text(&options));
+    let descriptions: Vec<McPair> =
+        mc_pairs_of(f.option_descriptions);
+    h_push_str(&parts, h_pairs_text(&descriptions));
+    h_push_str(&parts, h_opt_text(f.placeholder));
+    h_push_str(&parts, h_bool_text(f.custom));
+    h_push_str(&parts, h_opt_box_text(f.default, f.has_default));
+    h_push_str(&parts, h_opt_text(f.url));
     return mc_join(h_s("|"), &parts);
 }
 fn h_form_request_text(r: &McFormRequest) -> Str {
     let fields: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(r.fields) {
-        fields.push(h_form_field_text(&r.fields[i]));
+        h_push_str(&fields, h_form_field_text(&r.fields[i]));
         i = i + 1;
     }
     let parts: Vec<Str> = Vec::new();
-    parts.push(h_opt_text(r.id));
-    parts.push(r.session_id);
-    parts.push(r.title);
-    parts.push(h_json_text(mc_clone_json(&r.metadata[0])));
-    parts.push(mc_join(h_s(";"), &fields));
+    h_push_str(&parts, h_opt_text(r.id));
+    h_push_str(&parts, r.session_id);
+    h_push_str(&parts, r.title);
+    h_push_str(&parts, h_json_text(mc_clone_json(&r.metadata[0])));
+    h_push_str(&parts, mc_join(h_s(";"), &fields));
     return mc_join(h_s("|"), &parts);
 }
 // Oracle print_log: transforms listen-reopen-delay and
@@ -267,15 +297,15 @@ fn h_print_handler(host: &McHost, index: i64) {
 }
 fn h_tool_text(t: &McTool) -> Str {
     let parts: Vec<Str> = Vec::new();
-    parts.push(t.server);
-    parts.push(t.name);
-    parts.push(h_opt_text(t.title));
-    parts.push(h_opt_text(t.description));
-    parts.push(h_json_text(mc_clone_json(&t.input_schema[0])));
-    parts.push(h_opt_json_box_text(&t.output_schema, t.has_output_schema));
-    parts.push(h_opt_json_box_text(&t.annotations, t.has_annotations));
-    parts.push(h_opt_json_box_text(&t.meta, t.has_meta));
-    parts.push(h_bool_text(t.codemode));
+    h_push_str(&parts, t.server);
+    h_push_str(&parts, t.name);
+    h_push_str(&parts, h_opt_text(t.title));
+    h_push_str(&parts, h_opt_text(t.description));
+    h_push_str(&parts, h_json_text(mc_box_value(t.input_schema)));
+    h_push_str(&parts, h_opt_box_text(t.output_schema, t.has_output_schema));
+    h_push_str(&parts, h_opt_box_text(t.annotations, t.has_annotations));
+    h_push_str(&parts, h_opt_box_text(t.meta, t.has_meta));
+    h_push_str(&parts, h_bool_text(t.codemode));
     return mc_join(h_s("|"), &parts);
 }
 fn h_content_text(c: &McContent) -> Str {
@@ -287,21 +317,21 @@ fn h_call_result_text(r: &McCallResult) -> Str {
     let contents: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(r.content) {
-        contents.push(h_content_text(&r.content[i]));
+        h_push_str(&contents, h_content_text(&r.content[i]));
         i = i + 1;
     }
     let blocks: Vec<Str> = Vec::new();
     let j: i64 = 0;
     while j < len(r.blocks) {
-        blocks.push(h_json_text(mc_clone_json(&r.blocks[j])));
+        h_push_str(&blocks, h_json_text(mc_clone_json(&r.blocks[j])));
         j = j + 1;
     }
     let parts: Vec<Str> = Vec::new();
-    parts.push(h_bool_text(r.is_error));
-    parts.push(mc_join(h_s(";"), &contents));
-    parts.push(mc_join(h_s(";"), &blocks));
-    parts.push(h_opt_json_box_text(&r.structured, r.has_structured));
-    parts.push(h_opt_json_box_text(&r.meta, r.has_meta));
+    h_push_str(&parts, h_bool_text(r.is_error));
+    h_push_str(&parts, mc_join(h_s(";"), &contents));
+    h_push_str(&parts, mc_join(h_s(";"), &blocks));
+    h_push_str(&parts, h_opt_json_box_text(&r.structured, r.has_structured));
+    h_push_str(&parts, h_opt_json_box_text(&r.meta, r.has_meta));
     return mc_join(h_s("|"), &parts);
 }
 fn h_prompt_text(p: &McPrompt) -> Str {
@@ -310,55 +340,56 @@ fn h_prompt_text(p: &McPrompt) -> Str {
     while i < len(p.arguments) {
         let a: McPromptArgument = p.arguments[i];
         let parts: Vec<Str> = Vec::new();
-        parts.push(a.name);
-        parts.push(h_opt_text(a.title));
-        parts.push(h_opt_text(a.description));
-        parts.push(h_opt_bool_text(a.required));
-        args.push(mc_join(h_s(","), &parts));
+        h_push_str(&parts, a.name);
+        h_push_str(&parts, h_opt_text(a.title));
+        h_push_str(&parts, h_opt_text(a.description));
+        h_push_str(&parts, h_opt_bool_text(a.required));
+        h_push_str(&args, mc_join(h_s(","), &parts));
         i = i + 1;
     }
     let parts: Vec<Str> = Vec::new();
-    parts.push(p.server);
-    parts.push(p.name);
-    parts.push(h_opt_text(p.title));
-    parts.push(h_opt_text(p.description));
-    parts.push(mc_join(h_s(";"), &args));
-    parts.push(h_json_text(mc_clone_json(&p.raw[0])));
+    h_push_str(&parts, p.server);
+    h_push_str(&parts, p.name);
+    h_push_str(&parts, h_opt_text(p.title));
+    h_push_str(&parts, h_opt_text(p.description));
+    h_push_str(&parts, mc_join(h_s(";"), &args));
+    h_push_str(&parts, h_json_text(mc_clone_json(&p.raw[0])));
     return mc_join(h_s("|"), &parts);
 }
 fn h_resource_text(r: &McResource) -> Str {
     let parts: Vec<Str> = Vec::new();
-    parts.push(r.server);
-    parts.push(r.name);
-    parts.push(r.uri);
-    parts.push(h_opt_text(r.title));
-    parts.push(h_opt_text(r.description));
-    parts.push(h_opt_text(r.mime_type));
-    parts.push(h_json_text(mc_clone_json(&r.raw[0])));
+    h_push_str(&parts, r.server);
+    h_push_str(&parts, r.name);
+    h_push_str(&parts, r.uri);
+    h_push_str(&parts, h_opt_text(r.title));
+    h_push_str(&parts, h_opt_text(r.description));
+    h_push_str(&parts, h_opt_text(r.mime_type));
+    h_push_str(&parts, h_json_text(mc_clone_json(&r.raw[0])));
     return mc_join(h_s("|"), &parts);
 }
 fn h_template_text(r: &McResourceTemplate) -> Str {
     let parts: Vec<Str> = Vec::new();
-    parts.push(r.server);
-    parts.push(r.name);
-    parts.push(r.uri_template);
-    parts.push(h_opt_text(r.title));
-    parts.push(h_opt_text(r.description));
-    parts.push(h_opt_text(r.mime_type));
-    parts.push(h_json_text(mc_clone_json(&r.raw[0])));
+    h_push_str(&parts, r.server);
+    h_push_str(&parts, r.name);
+    h_push_str(&parts, r.uri_template);
+    h_push_str(&parts, h_opt_text(r.title));
+    h_push_str(&parts, h_opt_text(r.description));
+    h_push_str(&parts, h_opt_text(r.mime_type));
+    h_push_str(&parts, h_json_text(mc_clone_json(&r.raw[0])));
     return mc_join(h_s("|"), &parts);
 }
 fn h_event_type_text(e: &McEventType) -> Str {
     let parts: Vec<Str> = Vec::new();
-    parts.push(e.name);
-    parts.push(h_opt_text(e.description));
-    parts.push(h_strs_text(&e.delivery));
-    parts.push(h_json_text(mc_clone_json(&e.input_schema[0])));
-    parts.push(h_json_text(mc_clone_json(&e.payload_schema[0])));
+    h_push_str(&parts, e.name);
+    h_push_str(&parts, h_opt_text(e.description));
+    let delivery: Vec<Str> = mc_strs_of(e.delivery);
+    h_push_str(&parts, h_strs_text(&delivery));
+    h_push_str(&parts, h_json_text(mc_box_value(e.input_schema)));
+    h_push_str(&parts, h_json_text(mc_box_value(e.payload_schema)));
     return mc_join(h_s("|"), &parts);
 }
 fn h_event_error_text(e: &McEventError) -> Str {
-    let data: Str = h_opt_json_box_text(&e.data, e.has_data);
+    let data: Str = h_opt_box_text(e.data, e.has_data);
     return mc_cat3(mc_cat3(mc_i64_str(e.code), h_s("|"), e.message),
         h_s("|"), data);
 }
@@ -372,7 +403,7 @@ fn h_event_message_text(m: &McEventMessage) -> Str {
             mc_cat(h_s(" "), m.name)),
             mc_cat3(h_s(" "), m.timestamp,
                 mc_cat(h_s(" data="),
-                    h_json_text(mc_clone_json(&m.data[0])))),
+                    h_json_text(mc_box_value(m.data)))),
             mc_cat(h_s(" cursor="), h_opt_text(m.cursor)));
     };
     if m.kind == 2 {
@@ -384,44 +415,46 @@ fn h_skill_text(s: &McSkill) -> Str {
     let resources: Str = h_s("dynamic");
     if s.resources_kind == 1 {
         let files: Vec<Str> = Vec::new();
+        let entries: Vec<McSkillFileEntry> =
+            mc_skillfiles_of(s.files);
         let i: i64 = 0;
-        while i < len(s.files) {
-            files.push(mc_cat3(mc_cat3(s.files[i].uri, h_s(","),
-                s.files[i].digest), h_s(","),
-                mc_i64_str(s.files[i].size)));
+        while i < len(entries) {
+            h_push_str(&files, mc_cat3(mc_cat3(entries[i].uri, h_s(","),
+                entries[i].digest), h_s(","),
+                mc_i64_str(entries[i].size)));
             i = i + 1;
         }
         resources = mc_cat(h_s("files:"), mc_join(h_s(";"), &files));
     };
     let parts: Vec<Str> = Vec::new();
-    parts.push(s.uri);
-    parts.push(h_json_text(mc_clone_json(&s.frontmatter[0])));
-    parts.push(resources);
-    parts.push(h_json_text(mc_clone_json(&s.raw[0])));
+    h_push_str(&parts, s.uri);
+    h_push_str(&parts, h_json_text(mc_box_value(s.frontmatter)));
+    h_push_str(&parts, resources);
+    h_push_str(&parts, h_json_text(mc_box_value(s.raw)));
     return mc_join(h_s("|"), &parts);
 }
 fn h_client_state_text(client: &McClient) -> Str {
     let parts: Vec<Str> = Vec::new();
-    parts.push(client.name);
-    parts.push(h_opt_text(client.protocol_version));
-    parts.push(h_bool_text(client.modern));
-    parts.push(h_opt_text(client.instructions));
-    parts.push(h_opt_json_packed_text(client.server_info, client.has_server_info));
-    parts.push(h_opt_json_packed_text(client.capabilities, client.has_capabilities));
-    parts.push(h_json_text(mc_unpack_json_text(client.client_capabilities)));
-    parts.push(h_bool_text(client.closed));
-    parts.push(mc_i64_str(client.next_id));
-    parts.push(mc_i64_str(client.progress_counter));
-    parts.push(h_strs_text(&client.listen_kinds));
-    parts.push(h_opt_int_text(client.listen_id));
+    h_push_str(&parts, client.name);
+    h_push_str(&parts, h_opt_text(client.protocol_version));
+    h_push_str(&parts, h_bool_text(client.modern));
+    h_push_str(&parts, h_opt_text(client.instructions));
+    h_push_str(&parts, h_opt_json_packed_text(client.server_info, client.has_server_info));
+    h_push_str(&parts, h_opt_json_packed_text(client.capabilities, client.has_capabilities));
+    h_push_str(&parts, h_json_text(mc_unpack_json_text(client.client_capabilities)));
+    h_push_str(&parts, h_bool_text(client.closed));
+    h_push_str(&parts, mc_i64_str(client.next_id));
+    h_push_str(&parts, mc_i64_str(client.progress_counter));
+    h_push_str(&parts, h_strs_text(&client.listen_kinds));
+    h_push_str(&parts, h_opt_int_text(client.listen_id));
     let tools: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(client.listed_tools) {
         let tool: McTool = mc_unpack_tool(client.listed_tools[i]);
-        tools.push(h_tool_text(&tool));
+        h_push_str(&tools, h_tool_text(&tool));
         i = i + 1;
     }
-    parts.push(mc_join(h_s(";"), &tools));
+    h_push_str(&parts, mc_join(h_s(";"), &tools));
     return mc_join(h_s("|"), &parts);
 }
 
@@ -432,8 +465,8 @@ fn h_client_state_text(client: &McClient) -> Str {
 // (scrubbed to /work in oracle output).
 fn h_host() -> McHost {
     let host: McHost = mc_host_new();
-    host.env.push(mc_pair(h_s("PATH"), h_s("/usr/bin:/bin")));
-    host.env.push(mc_pair(h_s("HOME"), h_s("/home/test")));
+    h_push_pair(&host.env, mc_pair(h_s("PATH"), h_s("/usr/bin:/bin")));
+    h_push_pair(&host.env, mc_pair(h_s("HOME"), h_s("/home/test")));
     host.cwd = h_s("/work");
     return host;
 }
@@ -456,41 +489,41 @@ fn h_add_handler(host: &McHost, answers: Vec<Str>,
 fn h_answers0() -> Vec<Str> { return Vec::new(); }
 fn h_answers1(a: McFormState) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(mc_pk_form_state(&a));
+    h_push_str(&v, mc_pk_form_state(&a));
     return v;
 }
 fn h_answered1(key: string, value: JsonT) -> McFormState {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mc_jfield(h_s(key), value));
+    h_push_field(&fields, mc_jfield(h_s(key), value));
     return mc_answered(fields);
 }
 fn h_answered2(k1: string, v1: JsonT, k2: string, v2: JsonT)
     -> McFormState {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(mc_jfield(h_s(k1), v1));
-    fields.push(mc_jfield(h_s(k2), v2));
+    h_push_field(&fields, mc_jfield(h_s(k1), v1));
+    h_push_field(&fields, mc_jfield(h_s(k2), v2));
     return mc_answered(fields);
 }
 fn h_ids0() -> Vec<Str> { return Vec::new(); }
 fn h_ids1(a: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(h_s(a));
+    h_push_str(&v, h_s(a));
     return v;
 }
 fn h_chunks0() -> Vec<Str> { return Vec::new(); }
 fn h_chunks1(a: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(a);
+    h_push_str(&v, a);
     return v;
 }
 fn h_chunks2(a: Str, b: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(a); v.push(b);
+    h_push_str(&v, a); h_push_str(&v, b);
     return v;
 }
 fn h_chunks3(a: Str, b: Str, c: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(a); v.push(b); v.push(c);
+    h_push_str(&v, a); h_push_str(&v, b); h_push_str(&v, c);
     return v;
 }
 fn h_resp(result: string) -> Str {
@@ -523,7 +556,7 @@ fn h_rule(script: &McSpawnScript, method: string, occ: i64,
     chunks: Vec<Str>) {
     let rule: McRule = mc_rule(h_s(method), occ);
     rule.chunks = chunks;
-    script.rules.push(rule);
+    h_push_rule(&script.rules, rule);
 }
 fn h_rule_eof(script: &McSpawnScript, method: string, occ: i64,
     chunks: Vec<Str>, exit_code: i64) {
@@ -532,16 +565,16 @@ fn h_rule_eof(script: &McSpawnScript, method: string, occ: i64,
     rule.eof = true;
     rule.exit_kind = 1;
     rule.exit_code = exit_code;
-    script.rules.push(rule);
+    h_push_rule(&script.rules, rule);
 }
 fn h_fake_local() -> McLocal {
     let local: McLocal = mc_empty_local();
     let command: Vec<Str> = Vec::new();
-    command.push(h_s("python3"));
-    command.push(h_s("$SCRIPT"));
-    command.push(h_s("$SPEC"));
-    command.push(h_s("$LOG"));
-    command.push(h_s("extra"));
+    h_push_str(&command, h_s("python3"));
+    h_push_str(&command, h_s("$SCRIPT"));
+    h_push_str(&command, h_s("$SPEC"));
+    h_push_str(&command, h_s("$LOG"));
+    h_push_str(&command, h_s("extra"));
     local.command = command;
     return local;
 }
@@ -583,7 +616,7 @@ fn h_print_spawn_info(host: &McHost, local: &McLocal) {
     let argv: Vec<Str> = Vec::new();
     let i: i64 = 1;
     while i < len(local.command) {
-        argv.push(mc_cat3(h_s("\""), local.command[i], h_s("\"")));
+        h_push_str(&argv, mc_cat3(h_s("\""), local.command[i], h_s("\"")));
         i = i + 1;
     }
     h_out(h_s("argv"), mc_cat3(h_s("argv:["),
@@ -659,7 +692,7 @@ fn h_connect_with_opts(host: &McHost, opts: McConnectOpts,
 fn h_section_config_a(host: &McHost) {
     h_out_raw(h_s("section"), h_s("config"));
     let protocols: Vec<i64> = Vec::new();
-    protocols.push(0); protocols.push(1); protocols.push(2);
+    h_push_i64(&protocols, 0); h_push_i64(&protocols, 1); h_push_i64(&protocols, 2);
     let i: i64 = 0;
     while i < len(protocols) {
         let text: Str = mc_protocol_to_string(protocols[i]);
@@ -700,21 +733,21 @@ fn h_section_config_a(host: &McHost) {
     h_out_int("max-frame", mc_max_frame_bytes());
     h_out_int("stderr-tail", mc_stderr_tail_bytes());
     let configs: Vec<Str> = Vec::new();
-    configs.push(h_s("{}"));
-    configs.push(h_s("{\"timeout\":5000,\"servers\":{\"a\":{\"type\":\"local\",\"command\":[\"run\",\"--x\"],\"cwd\":\"/d\",\"environment\":{\"K\":\"V\"},\"disabled\":true,\"codemode\":false,\"timeout\":{\"startup\":100,\"catalog\":0,\"execution\":-5},\"protocol\":\"legacy\",\"pool\":true}}}"));
-    configs.push(h_s("{\"timeout\":{\"startup\":1},\"servers\":{\"r\":{\"type\":\"remote\",\"url\":\"https://h/mcp\",\"headers\":{\"A\":\"b\"},\"oauth\":{\"clientId\":\"cid\",\"client_secret\":\"snake\",\"clientSecret\":\"camel\",\"scope\":\"s\",\"callbackPort\":8080,\"redirectUri\":\"https://cb\",\"auth_server_metadata_url\":\"https://meta\"},\"identity\":\"id1\",\"enabled\":false,\"protocol\":\"2026-07-28\"}}}"));
-    configs.push(h_s("{\"servers\":{\"r\":{\"type\":\"remote\",\"url\":\"https://h\",\"oauth\":false},\"r2\":{\"type\":\"remote\",\"url\":\"https://h2\",\"oauth\":true},\"r3\":{\"type\":\"remote\",\"url\":\"https://h3\",\"oauth\":{\"callback_port\":70000}}}}"));
-    configs.push(h_s("{\"legacy1\":{\"type\":\"local\",\"command\":[\"x\"]},\"timeout\":{\"type\":\"local\",\"command\":[\"t\"]},\"servers\":{\"type\":\"remote\",\"url\":\"https://s\"}}"));
-    configs.push(h_s("{\"a\":{\"type\":\"local\",\"command\":[\"x\"]},\"servers\":{\"a\":{\"type\":\"remote\",\"url\":\"https://native\"}}}"));
-    configs.push(h_s("{\"enabledOnly\":{\"enabled\":true},\"typed\":{\"type\":\"local\",\"command\":[\"y\"],\"enabled\":false},\"plain\":{\"foo\":1}}"));
-    configs.push(h_s("{\"servers\":{\"bad1\":{\"type\":\"local\",\"command\":[\"x\",2]},\"bad2\":{\"type\":\"local\"},\"bad3\":{\"type\":\"remote\"},\"bad4\":{\"type\":\"other\"},\"bad5\":42,\"ok\":{\"type\":\"local\",\"command\":[],\"environment\":{\"K\":1},\"protocol\":\"bogus\"}}}"));
-    configs.push(h_s("{\"timeout\":\"nope\",\"servers\":[]}"));
-    configs.push(h_s("{\"timeout\":0}"));
-    configs.push(h_s("{\"timeout\":-3}"));
-    configs.push(h_s("{\"timeout\":2.5}"));
-    configs.push(h_s("[]"));
-    configs.push(h_s("42"));
-    configs.push(h_s("{\"servers\":{\"r\":{\"type\":\"remote\",\"url\":\"https://h\",\"headers\":{\"A\":1}}}}"));
+    h_push_str(&configs, h_s("{}"));
+    h_push_str(&configs, h_s("{\"timeout\":5000,\"servers\":{\"a\":{\"type\":\"local\",\"command\":[\"run\",\"--x\"],\"cwd\":\"/d\",\"environment\":{\"K\":\"V\"},\"disabled\":true,\"codemode\":false,\"timeout\":{\"startup\":100,\"catalog\":0,\"execution\":-5},\"protocol\":\"legacy\",\"pool\":true}}}"));
+    h_push_str(&configs, h_s("{\"timeout\":{\"startup\":1},\"servers\":{\"r\":{\"type\":\"remote\",\"url\":\"https://h/mcp\",\"headers\":{\"A\":\"b\"},\"oauth\":{\"clientId\":\"cid\",\"client_secret\":\"snake\",\"clientSecret\":\"camel\",\"scope\":\"s\",\"callbackPort\":8080,\"redirectUri\":\"https://cb\",\"auth_server_metadata_url\":\"https://meta\"},\"identity\":\"id1\",\"enabled\":false,\"protocol\":\"2026-07-28\"}}}"));
+    h_push_str(&configs, h_s("{\"servers\":{\"r\":{\"type\":\"remote\",\"url\":\"https://h\",\"oauth\":false},\"r2\":{\"type\":\"remote\",\"url\":\"https://h2\",\"oauth\":true},\"r3\":{\"type\":\"remote\",\"url\":\"https://h3\",\"oauth\":{\"callback_port\":70000}}}}"));
+    h_push_str(&configs, h_s("{\"legacy1\":{\"type\":\"local\",\"command\":[\"x\"]},\"timeout\":{\"type\":\"local\",\"command\":[\"t\"]},\"servers\":{\"type\":\"remote\",\"url\":\"https://s\"}}"));
+    h_push_str(&configs, h_s("{\"a\":{\"type\":\"local\",\"command\":[\"x\"]},\"servers\":{\"a\":{\"type\":\"remote\",\"url\":\"https://native\"}}}"));
+    h_push_str(&configs, h_s("{\"enabledOnly\":{\"enabled\":true},\"typed\":{\"type\":\"local\",\"command\":[\"y\"],\"enabled\":false},\"plain\":{\"foo\":1}}"));
+    h_push_str(&configs, h_s("{\"servers\":{\"bad1\":{\"type\":\"local\",\"command\":[\"x\",2]},\"bad2\":{\"type\":\"local\"},\"bad3\":{\"type\":\"remote\"},\"bad4\":{\"type\":\"other\"},\"bad5\":42,\"ok\":{\"type\":\"local\",\"command\":[],\"environment\":{\"K\":1},\"protocol\":\"bogus\"}}}"));
+    h_push_str(&configs, h_s("{\"timeout\":\"nope\",\"servers\":[]}"));
+    h_push_str(&configs, h_s("{\"timeout\":0}"));
+    h_push_str(&configs, h_s("{\"timeout\":-3}"));
+    h_push_str(&configs, h_s("{\"timeout\":2.5}"));
+    h_push_str(&configs, h_s("[]"));
+    h_push_str(&configs, h_s("42"));
+    h_push_str(&configs, h_s("{\"servers\":{\"r\":{\"type\":\"remote\",\"url\":\"https://h\",\"headers\":{\"A\":1}}}}"));
     let ci: i64 = 0;
     while ci < len(configs) {
         let parsed: JsonT = h_parse_str(configs[ci]);
@@ -724,7 +757,7 @@ fn h_section_config_a(host: &McHost) {
         ci = ci + 1;
     }
     let extra: Vec<JsonTField> = Vec::new();
-    extra.push(mc_jfield(h_s("mcp"),
+    h_push_field(&extra, mc_jfield(h_s("mcp"),
         h_parse("{\"servers\":{\"a\":{\"type\":\"local\",\"command\":[\"x\"]}}}")));
     let of_config: McConfig = mc_of_config(&extra);
     h_out(h_s("of-config"), h_config_text(&of_config));
@@ -776,8 +809,8 @@ fn h_section_config_b(host: &McHost) {
     h_out_json("timeout-json", mc_timeout_to_json(&t1));
     h_out_json("timeout-json-empty", mc_timeout_to_json(&t_empty));
     let map_pairs: Vec<McPair> = Vec::new();
-    map_pairs.push(mc_pair(h_s("a"), h_s("b")));
-    map_pairs.push(mc_pair(h_s("c"), h_s("d")));
+    h_push_pair(&map_pairs, mc_pair(h_s("a"), h_s("b")));
+    h_push_pair(&map_pairs, mc_pair(h_s("c"), h_s("d")));
     h_out_json("string-map-json", mc_string_map_to_json(&map_pairs));
     let oauth: McOauth = McOauth {
         client_id: Some(h_s("cid")), client_secret: None,
@@ -787,11 +820,11 @@ fn h_section_config_b(host: &McHost) {
     };
     h_out_json("oauth-json", mc_oauth_to_json(&oauth));
     let statuses: Vec<McStatus> = Vec::new();
-    statuses.push(mc_status(0));
-    statuses.push(mc_status(1));
-    statuses.push(mc_status(2));
-    statuses.push(mc_status_msg(3, h_s("x")));
-    statuses.push(mc_status_msg(4, h_s("y")));
+    h_push_status(&statuses, mc_status(0));
+    h_push_status(&statuses, mc_status(1));
+    h_push_status(&statuses, mc_status(2));
+    h_push_status(&statuses, mc_status_msg(3, h_s("x")));
+    h_push_status(&statuses, mc_status_msg(4, h_s("y")));
     let sti: i64 = 0;
     while sti < len(statuses) {
         h_out(h_s("status"), mc_status_to_string(&statuses[sti]));
@@ -800,22 +833,22 @@ fn h_section_config_b(host: &McHost) {
     let no_servers: Vec<McServerStatus> = Vec::new();
     h_out(h_s("render-empty"), mc_render_list(&no_servers));
     let render: Vec<McServerStatus> = Vec::new();
-    render.push(McServerStatus {
+    h_push_srvstatus(&render, McServerStatus {
         name: h_s("beta"), status: mc_status_msg(3, h_s("boom")),
         title: None,
     });
-    render.push(McServerStatus {
+    h_push_srvstatus(&render, McServerStatus {
         name: h_s("a"), status: mc_status(0),
         title: Some(h_s("A")),
     });
-    render.push(McServerStatus {
+    h_push_srvstatus(&render, McServerStatus {
         name: h_s("gamma"),
         status: mc_status_msg(4, h_s("login")), title: None,
     });
-    render.push(McServerStatus {
+    h_push_srvstatus(&render, McServerStatus {
         name: h_s("delta"), status: mc_status(1), title: None,
     });
-    render.push(McServerStatus {
+    h_push_srvstatus(&render, McServerStatus {
         name: h_s("eps"), status: mc_status(2), title: None,
     });
     h_out(h_s("render-list"), mc_render_list(&render));
@@ -828,20 +861,20 @@ fn h_section_config_b(host: &McHost) {
     h_add_case("bad-url2", h_ids0(), Some(h_s("1http://h")),
         None, None);
     let kv: Vec<McPair> = Vec::new();
-    kv.push(mc_pair(h_s("K"), h_s("V")));
+    h_push_pair(&kv, mc_pair(h_s("K"), h_s("V")));
     h_add_case("env-remote", h_ids0(), Some(h_s("https://h")),
         None, Some(kv));
     h_add_case("header-local", h_ids1("x"), None, Some(kv), None);
     h_add_case("remote", h_ids0(), Some(h_s("https://h/mcp")),
         Some(kv), None);
     let run_arg: Vec<Str> = Vec::new();
-    run_arg.push(h_s("run")); run_arg.push(h_s("arg"));
+    h_push_str(&run_arg, h_s("run")); h_push_str(&run_arg, h_s("arg"));
     h_add_case("local", run_arg, None, None, Some(kv));
     let urls: Vec<Str> = Vec::new();
-    urls.push(h_s("https://h")); urls.push(h_s("a:b"));
-    urls.push(h_s("a:")); urls.push(h_s(":x"));
-    urls.push(h_s("a+b-c.d:x")); urls.push(h_s("a_b:x"));
-    urls.push(h_s(""));
+    h_push_str(&urls, h_s("https://h")); h_push_str(&urls, h_s("a:b"));
+    h_push_str(&urls, h_s("a:")); h_push_str(&urls, h_s(":x"));
+    h_push_str(&urls, h_s("a+b-c.d:x")); h_push_str(&urls, h_s("a_b:x"));
+    h_push_str(&urls, h_s(""));
     h_section_config_c(host, &urls);
 }
 fn h_section_config_c(host: &McHost, urls: &Vec<Str>) {
@@ -857,22 +890,22 @@ fn h_section_config_c(host: &McHost, urls: &Vec<Str>) {
     h_out(h_s("candidates-root"), h_strs_text(&candidates_root));
     h_out(h_s("resolve-none"),
         mc_resolve_config_path(host, h_s("/cfgdir")));
-    host.regular_files.push(h_s("/cfgdir/opencode.jsonc"));
+    h_push_str(&host.regular_files, h_s("/cfgdir/opencode.jsonc"));
     h_out(h_s("resolve-jsonc"),
         mc_resolve_config_path(host, h_s("/cfgdir")));
-    host.regular_files.push(h_s("/cfgdir/.opencode/opencode.json"));
+    h_push_str(&host.regular_files, h_s("/cfgdir/.opencode/opencode.json"));
     h_out(h_s("resolve-jsonc-first"),
         mc_resolve_config_path(host, h_s("/cfgdir")));
-    host.regular_files.push(h_s("/cfgdir/opencode.json"));
+    h_push_str(&host.regular_files, h_s("/cfgdir/opencode.json"));
     h_out(h_s("resolve-json-first"),
         mc_resolve_config_path(host, h_s("/cfgdir")));
     let set1: Vec<JsonTField> = Vec::new();
-    set1.push(mc_jfield(h_s("a"), JsonT::JNumber(h_s("1"))));
+    h_push_field(&set1, mc_jfield(h_s("a"), JsonT::JNumber(h_s("1"))));
     h_out_json("set-field-new", mc_jobj(mc_set_field(&set1, h_s("b"),
         JsonT::JNumber(h_s("2")))));
     let set2: Vec<JsonTField> = Vec::new();
-    set2.push(mc_jfield(h_s("a"), JsonT::JNumber(h_s("1"))));
-    set2.push(mc_jfield(h_s("b"), JsonT::JNumber(h_s("2"))));
+    h_push_field(&set2, mc_jfield(h_s("a"), JsonT::JNumber(h_s("1"))));
+    h_push_field(&set2, mc_jfield(h_s("b"), JsonT::JNumber(h_s("2"))));
     h_out_json("set-field-replace",
         mc_jobj(mc_set_field(&set2, h_s("a"),
             JsonT::JNumber(h_s("9")))));
@@ -882,13 +915,13 @@ fn h_section_config_c(host: &McHost, urls: &Vec<Str>) {
     };
     let added: McServerResult = mc_add_server(&added_input);
     let texts: Vec<Str> = Vec::new();
-    texts.push(h_s("{}"));
-    texts.push(h_s("{\n  // comment\n  \"mcp\": {\"servers\": {\"old\": {\"type\": \"local\", \"command\": [\"x\"]}}}\n}\n"));
-    texts.push(h_s("{\"other\": 1}"));
-    texts.push(h_s("not json"));
-    texts.push(h_s("[1,2]"));
-    texts.push(h_s("{\"mcp\": {\"timeout\": 5000}}"));
-    texts.push(h_s(""));
+    h_push_str(&texts, h_s("{}"));
+    h_push_str(&texts, h_s("{\n  // comment\n  \"mcp\": {\"servers\": {\"old\": {\"type\": \"local\", \"command\": [\"x\"]}}}\n}\n"));
+    h_push_str(&texts, h_s("{\"other\": 1}"));
+    h_push_str(&texts, h_s("not json"));
+    h_push_str(&texts, h_s("[1,2]"));
+    h_push_str(&texts, h_s("{\"mcp\": {\"timeout\": 5000}}"));
+    h_push_str(&texts, h_s(""));
     let ti: i64 = 0;
     while ti < len(texts) {
         h_out(mc_cat(h_s("add-text"), mc_i64_str(ti)),
@@ -899,10 +932,10 @@ fn h_section_config_c(host: &McHost, urls: &Vec<Str>) {
     h_out(h_s("added-message"),
         mc_added_message(h_s("srv"), h_s("/cfg/opencode.json")));
     let names: Vec<Str> = Vec::new();
-    names.push(h_s("abc-DEF_123"));
-    names.push(h_s("a.b/c d"));
-    names.push(h_s(""));
-    names.push(h_s("héllo"));
+    h_push_str(&names, h_s("abc-DEF_123"));
+    h_push_str(&names, h_s("a.b/c d"));
+    h_push_str(&names, h_s(""));
+    h_push_str(&names, h_s("héllo"));
     let ni: i64 = 0;
     while ni < len(names) {
         h_out(mc_cat(h_s("normalized-"), names[ni]),
@@ -942,10 +975,10 @@ fn h_section_config(host: &McHost) {
 }
 fn h_permission_text(p: &McPermissionRequest) -> Str {
     let parts: Vec<Str> = Vec::new();
-    parts.push(p.action);
-    parts.push(h_strs_text(&p.resources));
-    parts.push(h_strs_text(&p.save));
-    parts.push(h_json_text(mc_clone_json(&p.metadata_input[0])));
+    h_push_str(&parts, p.action);
+    h_push_str(&parts, h_strs_text(&p.resources));
+    h_push_str(&parts, h_strs_text(&p.save));
+    h_push_str(&parts, h_json_text(mc_clone_json(&p.metadata_input[0])));
     return mc_join(h_s("|"), &parts);
 }
 fn h_add_case(name: string, command: Vec<Str>, url: Option<Str>,
@@ -982,13 +1015,13 @@ fn h_section_elicitation(host: &McHost) {
     h_out_raw(h_s("section"), h_s("elicitation"));
     h_out(h_s("file-uri-rel"), mc_file_uri(host, h_s("rel/path")));
     let titles: Vec<Str> = Vec::new();
-    titles.push(h_s("boolean")); titles.push(h_s("String"));
-    titles.push(h_s("number with units"));
-    titles.push(h_s("integer in range"));
-    titles.push(h_s("array")); titles.push(h_s("object"));
-    titles.push(h_s("Your name")); titles.push(h_s("string theory"));
-    titles.push(h_s(" boolean ")); titles.push(h_s("numbers"));
-    titles.push(h_s("string with"));
+    h_push_str(&titles, h_s("boolean")); h_push_str(&titles, h_s("String"));
+    h_push_str(&titles, h_s("number with units"));
+    h_push_str(&titles, h_s("integer in range"));
+    h_push_str(&titles, h_s("array")); h_push_str(&titles, h_s("object"));
+    h_push_str(&titles, h_s("Your name")); h_push_str(&titles, h_s("string theory"));
+    h_push_str(&titles, h_s(" boolean ")); h_push_str(&titles, h_s("numbers"));
+    h_push_str(&titles, h_s("string with"));
     let i: i64 = 0;
     while i < len(titles) {
         h_out_bool(mc_cat(h_s("machine-"), titles[i]),
@@ -1058,13 +1091,13 @@ fn h_field_case(key: string, text: string, required: bool) {
 fn h_section_header_matcher() {
     h_out_raw(h_s("section"), h_s("header-matcher"));
     let enc: Vec<Str> = Vec::new();
-    enc.push(h_s("")); enc.push(h_s("f")); enc.push(h_s("fo"));
-    enc.push(h_s("foo")); enc.push(h_s("foob"));
-    enc.push(h_s("hello world"));
+    h_push_str(&enc, h_s("")); h_push_str(&enc, h_s("f")); h_push_str(&enc, h_s("fo"));
+    h_push_str(&enc, h_s("foo")); h_push_str(&enc, h_s("foob"));
+    h_push_str(&enc, h_s("hello world"));
     let raw_bytes: Vec<u8> = Vec::new();
-    raw_bytes.push(0 as u8); raw_bytes.push(255 as u8);
-    raw_bytes.push(254 as u8);
-    enc.push(str_from_vec(raw_bytes));
+    h_push_u8(&raw_bytes, 0 as u8); h_push_u8(&raw_bytes, 255 as u8);
+    h_push_u8(&raw_bytes, 254 as u8);
+    h_push_str(&enc, str_from_vec(raw_bytes));
     let i: i64 = 0;
     while i < len(enc) {
         h_out(mc_cat(h_s("b64enc-"), enc[i]),
@@ -1072,10 +1105,10 @@ fn h_section_header_matcher() {
         i = i + 1;
     }
     let dec: Vec<Str> = Vec::new();
-    dec.push(h_s("")); dec.push(h_s("Zg==")); dec.push(h_s("Zm8="));
-    dec.push(h_s("Zm9v")); dec.push(h_s("Zm9vYg=="));
-    dec.push(h_s("Zg")); dec.push(h_s("Z*==")); dec.push(h_s("===="));
-    dec.push(h_s("Zm9vYg"));
+    h_push_str(&dec, h_s("")); h_push_str(&dec, h_s("Zg==")); h_push_str(&dec, h_s("Zm8="));
+    h_push_str(&dec, h_s("Zm9v")); h_push_str(&dec, h_s("Zm9vYg=="));
+    h_push_str(&dec, h_s("Zg")); h_push_str(&dec, h_s("Z*==")); h_push_str(&dec, h_s("===="));
+    h_push_str(&dec, h_s("Zm9vYg"));
     let j: i64 = 0;
     while j < len(dec) {
         h_out(mc_cat(h_s("b64dec-"), dec[j]),
@@ -1083,9 +1116,9 @@ fn h_section_header_matcher() {
         j = j + 1;
     }
     let tokens: Vec<Str> = Vec::new();
-    tokens.push(h_s("abc")); tokens.push(h_s("a-b_c.d"));
-    tokens.push(h_s("")); tokens.push(h_s("a b"));
-    tokens.push(h_s("a/b")); tokens.push(h_s("!#$%&'*+-.^_`|~"));
+    h_push_str(&tokens, h_s("abc")); h_push_str(&tokens, h_s("a-b_c.d"));
+    h_push_str(&tokens, h_s("")); h_push_str(&tokens, h_s("a b"));
+    h_push_str(&tokens, h_s("a/b")); h_push_str(&tokens, h_s("!#$%&'*+-.^_`|~"));
     let k: i64 = 0;
     while k < len(tokens) {
         h_out_bool(mc_cat(h_s("token-"), tokens[k]),
@@ -1093,17 +1126,17 @@ fn h_section_header_matcher() {
         k = k + 1;
     }
     let schemas: Vec<Str> = Vec::new();
-    schemas.push(h_s("{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"x-mcp-header\":\"A\"},\"b\":{\"type\":\"object\",\"properties\":{\"c\":{\"type\":\"integer\",\"x-mcp-header\":\"C\"}}}}}"));
-    schemas.push(h_s("{\"type\":\"string\",\"x-mcp-header\":\"Root\"}"));
-    schemas.push(h_s("{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"object\",\"x-mcp-header\":\"A\"}}}"));
-    schemas.push(h_s("{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"x-mcp-header\":\"bad name\"}}}"));
-    schemas.push(h_s("{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"x-mcp-header\":\"X\"},\"b\":{\"type\":\"boolean\",\"x-mcp-header\":\"x\"}}}"));
-    schemas.push(h_s("{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"x-mcp-header\":\"I\"}}}}"));
-    schemas.push(h_s("{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"object\",\"properties\":{\"b\":{\"type\":\"string\"}}},\"c\":{\"oneOf\":[{\"type\":\"object\",\"properties\":{\"d\":{\"type\":\"string\",\"x-mcp-header\":\"D\"}}}]}}}"));
-    schemas.push(h_s("{\"$defs\":{\"x\":{\"type\":\"object\",\"properties\":{\"y\":{\"type\":\"string\",\"x-mcp-header\":\"Y\"}}}}}"));
-    schemas.push(h_s("{\"patternProperties\":{\"^a\":{\"type\":\"object\",\"properties\":{\"y\":{\"type\":\"string\",\"x-mcp-header\":\"Y\"}}}}}"));
-    schemas.push(h_s("{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"x-mcp-header\":42}}}"));
-    schemas.push(h_s("42"));
+    h_push_str(&schemas, h_s("{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"x-mcp-header\":\"A\"},\"b\":{\"type\":\"object\",\"properties\":{\"c\":{\"type\":\"integer\",\"x-mcp-header\":\"C\"}}}}}"));
+    h_push_str(&schemas, h_s("{\"type\":\"string\",\"x-mcp-header\":\"Root\"}"));
+    h_push_str(&schemas, h_s("{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"object\",\"x-mcp-header\":\"A\"}}}"));
+    h_push_str(&schemas, h_s("{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"x-mcp-header\":\"bad name\"}}}"));
+    h_push_str(&schemas, h_s("{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"x-mcp-header\":\"X\"},\"b\":{\"type\":\"boolean\",\"x-mcp-header\":\"x\"}}}"));
+    h_push_str(&schemas, h_s("{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"x-mcp-header\":\"I\"}}}}"));
+    h_push_str(&schemas, h_s("{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"object\",\"properties\":{\"b\":{\"type\":\"string\"}}},\"c\":{\"oneOf\":[{\"type\":\"object\",\"properties\":{\"d\":{\"type\":\"string\",\"x-mcp-header\":\"D\"}}}]}}}"));
+    h_push_str(&schemas, h_s("{\"$defs\":{\"x\":{\"type\":\"object\",\"properties\":{\"y\":{\"type\":\"string\",\"x-mcp-header\":\"Y\"}}}}}"));
+    h_push_str(&schemas, h_s("{\"patternProperties\":{\"^a\":{\"type\":\"object\",\"properties\":{\"y\":{\"type\":\"string\",\"x-mcp-header\":\"Y\"}}}}}"));
+    h_push_str(&schemas, h_s("{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"x-mcp-header\":42}}}"));
+    h_push_str(&schemas, h_s("42"));
     let si: i64 = 0;
     while si < len(schemas) {
         let parsed: JsonT = h_parse_str(schemas[si]);
@@ -1113,7 +1146,7 @@ fn h_section_header_matcher() {
             let parts: Vec<Str> = Vec::new();
             let pi: i64 = 0;
             while pi < len(result.params) {
-                parts.push(mc_cat3(
+                h_push_str(&parts, mc_cat3(
                     mc_join(h_s("."), &result.params[pi].path),
                     h_s("="), result.params[pi].header));
                 pi = pi + 1;
@@ -1184,10 +1217,10 @@ fn h_section_header_matcher() {
 fn h_push_param(params: &Vec<McHeaderParam>, first: string,
     second: string, header: string) {
     let path: Vec<Str> = Vec::new();
-    path.push(h_s(first));
+    h_push_str(&path, h_s(first));
     let second_str: Str = h_s(second);
-    if mc_len(second_str) > 0 { path.push(second_str); };
-    params.push(McHeaderParam { path: path, header: h_s(header) });
+    if mc_len(second_str) > 0 { h_push_str(&path, second_str); };
+    h_push_hdrparam(&params, McHeaderParam { path: path, header: h_s(header) });
 }
 fn h_matcher_case(index: i64, schema: string, value: string) {
     let parsed_schema: JsonT = h_parse(schema);
@@ -1240,12 +1273,12 @@ fn h_demo_skill() -> McSkill {
 fn h_section_events_skill_a() {
     h_out_raw(h_s("section"), h_s("events-skill"));
     let event_types: Vec<Str> = Vec::new();
-    event_types.push(h_s("{\"name\":\"tick\",\"description\":\"d\",\"delivery\":[\"push\",\"poll\"],\"inputSchema\":{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"x-mcp-header\":\"N\"}}},\"payloadSchema\":{\"type\":\"object\",\"properties\":{\"v\":{\"type\":\"string\"}}}}"));
-    event_types.push(h_s("{\"name\":\"bad\",\"delivery\":[],\"inputSchema\":{},\"payloadSchema\":{}}"));
-    event_types.push(h_s("{\"name\":\"bad2\",\"delivery\":[\"push\",1],\"inputSchema\":{},\"payloadSchema\":{}}"));
-    event_types.push(h_s("{\"name\":\"bad3\",\"delivery\":[\"push\"],\"inputSchema\":[],\"payloadSchema\":{}}"));
-    event_types.push(h_s("{\"delivery\":[\"push\"],\"inputSchema\":{},\"payloadSchema\":{}}"));
-    event_types.push(h_s("42"));
+    h_push_str(&event_types, h_s("{\"name\":\"tick\",\"description\":\"d\",\"delivery\":[\"push\",\"poll\"],\"inputSchema\":{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"x-mcp-header\":\"N\"}}},\"payloadSchema\":{\"type\":\"object\",\"properties\":{\"v\":{\"type\":\"string\"}}}}"));
+    h_push_str(&event_types, h_s("{\"name\":\"bad\",\"delivery\":[],\"inputSchema\":{},\"payloadSchema\":{}}"));
+    h_push_str(&event_types, h_s("{\"name\":\"bad2\",\"delivery\":[\"push\",1],\"inputSchema\":{},\"payloadSchema\":{}}"));
+    h_push_str(&event_types, h_s("{\"name\":\"bad3\",\"delivery\":[\"push\"],\"inputSchema\":[],\"payloadSchema\":{}}"));
+    h_push_str(&event_types, h_s("{\"delivery\":[\"push\"],\"inputSchema\":{},\"payloadSchema\":{}}"));
+    h_push_str(&event_types, h_s("42"));
     let i: i64 = 0;
     while i < len(event_types) {
         let parsed: JsonT = h_parse_str(event_types[i]);
@@ -1256,24 +1289,30 @@ fn h_section_events_skill_a() {
                 let known: McKnownEvent = mc_known_event_blank();
                 if mc_known_event_of(&event_type, &known) {
                         let parts: Vec<Str> = Vec::new();
+                        let headers: Vec<McHeaderParam> =
+                            mc_hdrparams_of(known.headers);
                         let pi: i64 = 0;
-                        while pi < len(known.headers) {
-                            parts.push(mc_cat3(mc_join(h_s("."),
-                                &known.headers[pi].path), h_s("="),
-                                known.headers[pi].header));
+                        while pi < len(headers) {
+                            h_push_str(&parts, mc_cat3(mc_join(h_s("."),
+                                &headers[pi].path), h_s("="),
+                                headers[pi].header));
                             pi = pi + 1;
                         }
                         let arg_value: JsonT = h_parse("{\"n\":1}");
                         let data_value: JsonT =
                             h_parse("{\"v\":\"x\",\"extra\":1}");
+                        let arguments_schema: JsonT =
+                            mc_box_value(known.arguments_schema);
+                        let data_schema: JsonT =
+                            mc_box_value(known.data_schema);
                         known_text = mc_cat3(
                             mc_join(h_s(";"), &parts),
                             h_s(" argmatch="),
                             mc_cat3(h_bool_text(mc_matcher_check(
-                                &known.arguments_schema[0], &arg_value)),
+                                &arguments_schema, &arg_value)),
                                 h_s(" datamatch="),
                                 h_bool_text(mc_matcher_check(
-                                    &known.data_schema[0],
+                                    &data_schema,
                                     &data_value))));
                 };
                 text = mc_cat3(h_event_type_text(&event_type),
@@ -1287,13 +1326,13 @@ fn h_section_events_skill_a() {
     h_known_case("known-ref",
         "{\"name\":\"x\",\"delivery\":[\"push\"],\"inputSchema\":{\"$ref\":\"y\"},\"payloadSchema\":{}}");
     let cursors: Vec<Str> = Vec::new();
-    cursors.push(h_s("{}"));
-    cursors.push(h_s("{\"cursor\":null}"));
+    h_push_str(&cursors, h_s("{}"));
+    h_push_str(&cursors, h_s("{\"cursor\":null}"));
     h_section_events_skill_b(&cursors);
 }
 fn h_section_events_skill_b(cursors: &Vec<Str>) {
-    cursors.push(h_s("{\"cursor\":\"c1\"}"));
-    cursors.push(h_s("{\"cursor\":5}"));
+    h_push_str(&cursors, h_s("{\"cursor\":\"c1\"}"));
+    h_push_str(&cursors, h_s("{\"cursor\":5}"));
     let ci: i64 = 0;
     while ci < len(cursors) {
         let parsed: JsonT = h_parse_str(cursors[ci]);
@@ -1305,11 +1344,11 @@ fn h_section_events_skill_b(cursors: &Vec<Str>) {
         ci = ci + 1;
     }
     let subscriptions: Vec<Str> = Vec::new();
-    subscriptions.push(h_s("{}"));
-    subscriptions.push(h_s("{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":\"s1\"}}"));
-    subscriptions.push(h_s("{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":42}}"));
-    subscriptions.push(h_s("{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":4.5}}"));
-    subscriptions.push(h_s("{\"_meta\":[]}"));
+    h_push_str(&subscriptions, h_s("{}"));
+    h_push_str(&subscriptions, h_s("{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":\"s1\"}}"));
+    h_push_str(&subscriptions, h_s("{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":42}}"));
+    h_push_str(&subscriptions, h_s("{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":4.5}}"));
+    h_push_str(&subscriptions, h_s("{\"_meta\":[]}"));
     let subi: i64 = 0;
     while subi < len(subscriptions) {
         let parsed: JsonT = h_parse_str(subscriptions[subi]);
@@ -1319,13 +1358,13 @@ fn h_section_events_skill_b(cursors: &Vec<Str>) {
         subi = subi + 1;
     }
     let isos: Vec<Str> = Vec::new();
-    isos.push(h_s("2026-07-28T12:34:56Z"));
-    isos.push(h_s("2026-13-01T00:00:00Z"));
-    isos.push(h_s("2026-01-32T00:00:00Z"));
-    isos.push(h_s("2026-01-01T24:00:00Z"));
-    isos.push(h_s("2026/01/01T00:00:00"));
-    isos.push(h_s("short"));
-    isos.push(h_s("2026-01-01 00:00:00"));
+    h_push_str(&isos, h_s("2026-07-28T12:34:56Z"));
+    h_push_str(&isos, h_s("2026-13-01T00:00:00Z"));
+    h_push_str(&isos, h_s("2026-01-32T00:00:00Z"));
+    h_push_str(&isos, h_s("2026-01-01T24:00:00Z"));
+    h_push_str(&isos, h_s("2026/01/01T00:00:00"));
+    h_push_str(&isos, h_s("short"));
+    h_push_str(&isos, h_s("2026-01-01 00:00:00"));
     let ii: i64 = 0;
     while ii < len(isos) {
         h_out_bool(mc_cat(h_s("iso-"), isos[ii]),
@@ -1361,7 +1400,7 @@ fn h_section_events_skill_c() {
         mc_event_stream_error_to_string(&rejected));
     let terminated: McEventStreamError = mc_event_terminated(
         McEventError { code: 2, message: h_s("term"),
-            data: Vec::new(), has_data: false });
+            data: mc_box_none_text(), has_data: false });
     h_out(h_s("event-stream-error2"),
         mc_event_stream_error_to_string(&terminated));
     let failed: McEventStreamError = mc_event_failed(h_s("fail"));
@@ -1384,9 +1423,10 @@ fn h_section_events_skill_c() {
         mc_skill_file_uri(&skill, Some(h_s("ref.md"))));
     let noslash: McSkill = McSkill {
         uri: h_s("SKILL.md"),
-        frontmatter: mc_clone_json_box(&skill.frontmatter),
-        resources_kind: skill.resources_kind, files: Vec::new(),
-        raw: mc_clone_json_box(&skill.raw),
+        frontmatter: skill.frontmatter,
+        resources_kind: skill.resources_kind,
+        files: mc_skillfiles_none_text(),
+        raw: skill.raw,
     };
     h_out(h_s("skill-uri-noslash"),
         mc_skill_file_uri(&noslash, Some(h_s("x.md"))));
@@ -1408,9 +1448,9 @@ fn h_section_events_skill_d(skill: &McSkill) {
         "{\"uri\":\"skill://srv/demo/SKILL.md\",\"frontmatter\":{\"name\":\"demo\",\"description\":\"Demo skill\"},\"resources\":[{\"uri\":\"skill://srv/demo/SKILL.md\",\"digest\":\"DIGEST\",\"size\":SIZE},{\"uri\":\"skill://srv/demo/ref.md\",\"digest\":\"sha256:00\",\"size\":3}]}"),
         "DIGEST", digest), "SIZE", mc_i64_str(mc_len(h_skill_md())));
     let entries: Vec<JsonT> = Vec::new();
-    entries.push(h_parse_str(skill_text));
-    entries.push(JsonT::JNumber(h_s("1")));
-    entries.push(h_parse_str(skill_text));
+    h_push_json(&entries, h_parse_str(skill_text));
+    h_push_json(&entries, JsonT::JNumber(h_s("1")));
+    h_push_json(&entries, h_parse_str(skill_text));
     h_out_int("decode-skills", len(mc_decode_skills(&entries)));
     h_verify_case(&skill, "ok", skill.uri, McSkillFile {
         uri: skill.uri, text: Some(h_skill_md()), blob: None,
@@ -1442,16 +1482,16 @@ fn h_section_events_skill_d(skill: &McSkill) {
     let bad_md: Str =
         h_s("---\nname: other\ndescription: Demo skill\n---\nbody\n");
     let bad_files: Vec<McSkillFileEntry> = Vec::new();
-    bad_files.push(McSkillFileEntry {
+    h_push_skillfile(&bad_files, McSkillFileEntry {
         uri: skill.uri,
         digest: mc_cat(h_s("sha256:"), ms_sha256_hex(bad_md)),
         size: mc_len(bad_md),
     });
     let bad_skill: McSkill = McSkill {
         uri: skill.uri,
-        frontmatter: mc_clone_json_box(&skill.frontmatter),
-        resources_kind: 1, files: bad_files,
-        raw: mc_clone_json_box(&skill.raw),
+        frontmatter: skill.frontmatter,
+        resources_kind: 1, files: mc_skillfiles_text(&bad_files),
+        raw: skill.raw,
     };
     h_section_events_skill_e(&bad_md, &bad_skill, skill);
 }
@@ -1470,9 +1510,9 @@ fn h_section_events_skill_e(bad_md: &Str, bad_skill: &McSkill, skill: &McSkill) 
     };
     let dynamic_skill: McSkill = McSkill {
         uri: skill.uri,
-        frontmatter: mc_clone_json_box(&skill.frontmatter),
-        resources_kind: 0, files: Vec::new(),
-        raw: mc_clone_json_box(&skill.raw),
+        frontmatter: skill.frontmatter,
+        resources_kind: 0, files: mc_skillfiles_none_text(),
+        raw: skill.raw,
     };
     let dynamic_content: McSkillFile = McSkillFile {
         uri: h_s("anything"), text: Some(h_s("x")), blob: None,
@@ -1515,7 +1555,7 @@ fn h_section_events_skill_f(blocks: &Vec<JsonT>) {
     let content_parts: Vec<Str> = Vec::new();
     let cci: i64 = 0;
     while cci < len(contents) {
-        content_parts.push(h_content_text(&contents[cci]));
+        h_push_str(&content_parts, h_content_text(&contents[cci]));
         cci = cci + 1;
     }
     h_out(h_s("decode-content"), mc_join(h_s(";"), &content_parts));
@@ -1598,8 +1638,8 @@ fn h_app_view_case(index: i64, meta: Option<JsonT>) {
     let tool: McTool = mc_tool_blank();
     tool.server = h_s("s");
     tool.name = h_s("t");
-    mc_set_json_box(&tool.input_schema, mc_jobj(Vec::new()));
-    mc_set_opt_json_box(&tool.meta, &tool.has_meta, meta);
+    mc_set_box_text(&tool.input_schema, mc_jobj(Vec::new()));
+    mc_set_opt_box_text(&tool.meta, &tool.has_meta, meta);
     tool.codemode = true;
     let view: McAppView = mc_app_view(&tool);
     h_out(mc_cat(h_s("app-view"), mc_i64_str(index)),
@@ -1701,18 +1741,18 @@ fn h_section_legacy(host: &McHost) {
     h_rule(&script, "tools/list", 2, h_chunks1(h_resp(
         "{\"tools\":[{\"name\":\"second\",\"inputSchema\":{}}]}")));
     let call_chunks: Vec<Str> = Vec::new();
-    call_chunks.push(h_server_request("\"r1\"", "roots/list", "{}"));
-    call_chunks.push(h_server_request("99", "ping", "{}"));
-    call_chunks.push(h_server_request("\"u1\"",
+    h_push_str(&call_chunks, h_server_request("\"r1\"", "roots/list", "{}"));
+    h_push_str(&call_chunks, h_server_request("99", "ping", "{}"));
+    h_push_str(&call_chunks, h_server_request("\"u1\"",
         "sampling/create", "{}"));
-    call_chunks.push(h_server_request("\"e1\"",
+    h_push_str(&call_chunks, h_server_request("\"e1\"",
         "elicitation/create",
         "{\"message\":\"who\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}}"));
-    call_chunks.push(h_notif("notifications/tools/list_changed",
+    h_push_str(&call_chunks, h_notif("notifications/tools/list_changed",
         "{}"));
-    call_chunks.push(h_notif("notifications/elicitation/complete",
+    h_push_str(&call_chunks, h_notif("notifications/elicitation/complete",
         "{\"elicitationId\":\"e1\"}"));
-    call_chunks.push(h_resp(
+    h_push_str(&call_chunks, h_resp(
         "{\"content\":[{\"type\":\"text\",\"text\":\"hello\"},{\"type\":\"image\",\"data\":\"AA\",\"mimeType\":\"image/png\"}],\"structuredContent\":{\"ok\":true},\"_meta\":{\"trace\":1}}"));
     h_rule(&script, "tools/call", 1, call_chunks);
     h_rule(&script, "tools/call", 2, h_chunks1(h_resp(
@@ -1739,12 +1779,12 @@ fn h_section_legacy(host: &McHost) {
         "{\"description\":\"Greeting\",\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":\"hi\"}},{\"role\":\"assistant\",\"content\":{\"type\":\"resource\",\"resource\":{\"text\":\"inner\"}}},{\"content\":{}}]}")));
     h_rule(&script, "resources/read", 1, h_chunks1(h_resp(
         "{\"contents\":[{\"uri\":\"file:///readme\",\"text\":\"contents\",\"mimeType\":\"text/plain\",\"_meta\":{\"a\":1}},{\"uri\":\"file:///bin\",\"blob\":\"AA==\"}]}")));
-    host.spawn_scripts.push(script);
+    h_push_spawn(&host.spawn_scripts, script);
     let local: McLocal = h_fake_local();
     local.cwd = Some(h_s("sub"));
     let environment: Vec<McPair> = Vec::new();
-    environment.push(mc_pair(h_s("MCP_TEST"), h_s("new")));
-    environment.push(mc_pair(h_s("NEW"), h_s("1")));
+    h_push_pair(&environment, mc_pair(h_s("MCP_TEST"), h_s("new")));
+    h_push_pair(&environment, mc_pair(h_s("NEW"), h_s("1")));
     local.environment = Some(environment);
     local.protocol = Some(0);
     let opts: McConnectOpts = h_connect_opts("srv");
@@ -1774,7 +1814,7 @@ fn h_section_legacy(host: &McHost) {
         h_call_text(mc_tools_call(host, &client, &call_opts)));
     h_print_handler(host, handler);
     // authorize script: denied, then Ok for the rest.
-    host.authorize_errors.push(Some(h_s("denied")));
+    h_push_optstr(&host.authorize_errors, Some(h_s("denied")));
     let execute_opts: McExecuteOpts = McExecuteOpts {
         session_id: None, timeout_ms: 5000, tool: h_s("echo"),
         input: mc_json_box(h_parse("{\"text\":\"x\"}")),
@@ -1816,7 +1856,7 @@ fn h_section_legacy(host: &McHost) {
         mc_resource_templates_list(host, &client, 5000);
     h_out(h_s("templates-list"), h_templates_text(&templates));
     let args: Vec<McPair> = Vec::new();
-    args.push(mc_pair(h_s("who"), h_s("bob")));
+    h_push_pair(&args, mc_pair(h_s("who"), h_s("bob")));
     let prompt_get: McPromptGetResult = mc_prompt_get(host, &client,
         -1, 5000, h_s("greet"), &args);
     h_out(h_s("prompt-get"), h_prompt_get_text(&prompt_get));
@@ -1842,7 +1882,7 @@ fn h_tools_text(result: &McToolsResult) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(result.tools) {
-        parts.push(h_tool_text(&result.tools[i]));
+        h_push_str(&parts, h_tool_text(&result.tools[i]));
         i = i + 1;
     }
     return mc_cat(h_s("ok:"), mc_join(h_s(";"), &parts));
@@ -1852,7 +1892,7 @@ fn h_prompts_text(result: &McPromptsResult) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(result.prompts) {
-        parts.push(h_prompt_text(&result.prompts[i]));
+        h_push_str(&parts, h_prompt_text(&result.prompts[i]));
         i = i + 1;
     }
     return mc_cat(h_s("ok:"), mc_join(h_s(";"), &parts));
@@ -1862,7 +1902,7 @@ fn h_resources_text(result: &McResourcesResult) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(result.resources) {
-        parts.push(h_resource_text(&result.resources[i]));
+        h_push_str(&parts, h_resource_text(&result.resources[i]));
         i = i + 1;
     }
     return mc_cat(h_s("ok:"), mc_join(h_s(";"), &parts));
@@ -1872,7 +1912,7 @@ fn h_templates_text(result: &McTemplatesResult) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(result.templates) {
-        parts.push(h_template_text(&result.templates[i]));
+        h_push_str(&parts, h_template_text(&result.templates[i]));
         i = i + 1;
     }
     return mc_cat(h_s("ok:"), mc_join(h_s(";"), &parts));
@@ -1883,7 +1923,7 @@ fn h_prompt_get_text(result: &McPromptGetResult) -> Str {
     let i: i64 = 0;
     while i < len(result.result.messages) {
         let message: McPromptMessage = result.result.messages[i];
-        messages.push(mc_cat3(mc_cat3(message.role, h_s(":"),
+        h_push_str(&messages, mc_cat3(mc_cat3(message.role, h_s(":"),
             h_json_text(mc_clone_json(&message.content[0]))), h_s(":"),
             mc_prompt_message_text(&message.content[0])));
         i = i + 1;
@@ -1899,7 +1939,7 @@ fn h_read_text(result: &McReadResourceResult) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(result.content.contents) {
-        parts.push(h_part_text(&result.content.contents[i]));
+        h_push_str(&parts, h_part_text(&result.content.contents[i]));
         i = i + 1;
     }
     return mc_cat3(mc_cat3(h_s("ok:"), result.content.server,
@@ -1931,7 +1971,7 @@ fn h_section_legacy_edge_a(host: &McHost) {
     let script: McSpawnScript = mc_spawn_script_new();
     h_rule(&script, "initialize", 1, h_chunks1(h_resp(
         "{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{}}")));
-    host.spawn_scripts.push(script);
+    h_push_spawn(&host.spawn_scripts, script);
     let client: McClient = mc_client_blank();
     let result: McClientOutcome = h_connect_named(host, "plain", h_legacy_local(), &client);
     if !result.ok {
@@ -1973,7 +2013,7 @@ fn h_section_legacy_edge_b(host: &McHost) {
     let script2: McSpawnScript = mc_spawn_script_new();
     h_rule(&script2, "initialize", 1,
         h_chunks1(h_resp_error(-32000, "no init")));
-    host.spawn_scripts.push(script2);
+    h_push_spawn(&host.spawn_scripts, script2);
     let client2: McClient = mc_client_blank();
     let result2: McClientOutcome = h_connect_named(host, "srv", h_legacy_local(), &client2);
     h_out(h_s("init-error"), h_connect_result_text(&result2, &client2));
@@ -1984,7 +2024,7 @@ fn h_section_legacy_edge_b(host: &McHost) {
     let script3: McSpawnScript = mc_spawn_script_new();
     script3.send_error = h_s("Broken pipe");
     script3.send_error_after = 1;
-    host.spawn_scripts.push(script3);
+    h_push_spawn(&host.spawn_scripts, script3);
     let timeout_local: McLocal = h_legacy_local();
     timeout_local.timeout = Some(McTimeout {
         startup: Some(1000), catalog: None, execution: None,
@@ -2014,8 +2054,8 @@ fn h_section_legacy_edge_c(host: &McHost) {
     // EOF lands after the initialize request is pending.
     let rule5: McRule = mc_rule(h_s("initialize"), 1);
     rule5.eof = true;
-    script5.rules.push(rule5);
-    host.spawn_scripts.push(script5);
+    h_push_rule(&script5.rules, rule5);
+    h_push_spawn(&host.spawn_scripts, script5);
     let bad_local: McLocal = mc_empty_local();
     bad_local.command = h_ids1("/nonexistent/mcp-server-xyz");
     bad_local.protocol = Some(0);
@@ -2026,7 +2066,7 @@ fn h_section_legacy_edge_c(host: &McHost) {
     let script6: McSpawnScript = mc_spawn_script_new();
     script6.initial_stderr = h_s("fatal: bad config\nsecond line\n");
     h_rule_eof(&script6, "initialize", 1, h_chunks0(), 3);
-    host.spawn_scripts.push(script6);
+    h_push_spawn(&host.spawn_scripts, script6);
     let client6: McClient = mc_client_blank();
     let result6: McClientOutcome = h_connect_named(host, "srv", h_legacy_local(), &client6);
     h_out(h_s("stderr-exit"), h_connect_result_text(&result6, &client6));
@@ -2076,7 +2116,7 @@ fn h_skills_list_text(result: &McSkillsListResult) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(result.skills) {
-        parts.push(h_skill_text(&result.skills[i]));
+        h_push_str(&parts, h_skill_text(&result.skills[i]));
         i = i + 1;
     }
     return mc_cat(h_s("ok:"), mc_join(h_s(";"), &parts));
@@ -2091,10 +2131,10 @@ fn h_client_unit_text(result: &McClientOutcome) -> Str {
 }
 fn h_legacy_edge_malformed(host: &McHost) {
     let script: McSpawnScript = mc_spawn_script_new();
-    script.initial_chunks.push(h_s("not json\n"));
-    script.initial_chunks.push(h_s("\n"));
-    script.initial_chunks.push(h_s("{\"id\":999,\"result\":{}}\n"));
-    script.initial_chunks.push(h_s("[1,2]\n"));
+    h_push_str(&script.initial_chunks, h_s("not json\n"));
+    h_push_str(&script.initial_chunks, h_s("\n"));
+    h_push_str(&script.initial_chunks, h_s("{\"id\":999,\"result\":{}}\n"));
+    h_push_str(&script.initial_chunks, h_s("[1,2]\n"));
     h_rule(&script, "initialize", 1, h_chunks1(mc_cat3(
         h_s("{\"jsonrpc\":\"2.0\",\"id\":$ID,\"result\":"),
         h_s(h_legacy_initialize_result()), h_s("}\r\n"))));
@@ -2106,7 +2146,7 @@ fn h_legacy_edge_malformed(host: &McHost) {
         h_chunks1(h_resp("{\"answer\":42}")));
     h_rule(&script, "custom/error", 1,
         h_chunks1(h_resp_error(-32601, "nope")));
-    host.spawn_scripts.push(script);
+    h_push_spawn(&host.spawn_scripts, script);
     let client: McClient = mc_client_blank();
     let result: McClientOutcome = h_connect_named(host, "srv", h_legacy_local(), &client);
     if !result.ok {
@@ -2120,7 +2160,7 @@ fn h_legacy_edge_malformed(host: &McHost) {
         mc_prompts_list(host, &client, 1000);
     h_out(h_s("missing-result"), h_count_text_prompts(&prompts));
     let params: Vec<JsonTField> = Vec::new();
-    params.push(mc_jfield(h_s("x"), JsonT::JNumber(h_s("1"))));
+    h_push_field(&params, mc_jfield(h_s("x"), JsonT::JNumber(h_s("1"))));
     let direct: McRequestResult = mc_request(host, &client, 1000,
         h_s("custom/method"), mc_jobj(params));
     h_out(h_s("direct-request"), h_request_text(&direct));
@@ -2153,7 +2193,7 @@ fn h_legacy_edge_roots_false(host: &McHost) {
     h_rule(&script, "initialize", 1, h_chunks2(
         h_server_request("\"r1\"", "roots/list", "{}"),
         h_resp(h_legacy_initialize_result())));
-    host.spawn_scripts.push(script);
+    h_push_spawn(&host.spawn_scripts, script);
     let opts: McConnectOpts = h_connect_opts("srv");
     opts.roots = false;
     let client: McClient = mc_client_blank();
@@ -2174,7 +2214,7 @@ fn h_legacy_edge_raise(host: &McHost) {
         h_server_request("\"e1\"", "elicitation/create",
             "{\"message\":\"who\",\"requestedSchema\":{\"properties\":{\"name\":{\"type\":\"string\"}}}}"),
         h_resp("{\"content\":[{\"type\":\"text\",\"text\":\"after\"}]}")));
-    host.spawn_scripts.push(script);
+    h_push_spawn(&host.spawn_scripts, script);
     let opts: McConnectOpts = h_connect_opts("srv");
     opts.elicitation = handler;
     let client: McClient = mc_client_blank();
@@ -2199,7 +2239,7 @@ fn h_legacy_edge_late(host: &McHost) {
     h_rule(&script, "tools/call", 1, h_chunks0());
     h_rule(&script, "tools/call", 2, h_chunks1(h_resp(
         "{\"content\":[{\"type\":\"text\",\"text\":\"ontime\"}]}")));
-    host.spawn_scripts.push(script);
+    h_push_spawn(&host.spawn_scripts, script);
     let client: McClient = mc_client_blank();
     let result: McClientOutcome = h_connect_named(host, "srv", h_legacy_local(), &client);
     if !result.ok {
@@ -2220,7 +2260,7 @@ fn h_legacy_edge_broken(host: &McHost) {
         h_chunks1(h_resp(h_legacy_initialize_result())));
     script.send_error = h_s("Broken pipe");
     script.send_error_after = 2;
-    host.spawn_scripts.push(script);
+    h_push_spawn(&host.spawn_scripts, script);
     let opts: McConnectOpts = mc_connect_opts(h_s("/work"),
         h_s("srv"));
     opts.on_tools_changed = true;
@@ -2251,7 +2291,7 @@ fn h_legacy_edge_frame(host: &McHost) {
     h_rule(&script, "tools/call", 1, h_chunks0());
     script.send_error = h_s("Broken pipe");
     script.send_error_after = 3;
-    host.spawn_scripts.push(script);
+    h_push_spawn(&host.spawn_scripts, script);
     let client: McClient = mc_client_blank();
     let result: McClientOutcome = h_connect_named(host, "srv", h_legacy_local(), &client);
     if !result.ok {
@@ -2299,7 +2339,7 @@ fn h_section_modern_a(host: &McHost) {
         "{\"resultType\":\"input_required\",\"inputRequests\":{\"e1\":{\"method\":\"elicitation/create\",\"params\":{\"mode\":\"url\",\"url\":\"https://auth\",\"elicitationId\":\"e9\",\"message\":\"login\"}}}}")));
     h_rule(&script, "prompts/get", 2, h_chunks1(h_resp(
         "{\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":\"hi\"}}]}")));
-    host.spawn_scripts.push(script);
+    h_push_spawn(&host.spawn_scripts, script);
     let local: McLocal = h_fake_local();
     let opts: McConnectOpts = h_connect_opts("srv");
     opts.version = h_s("9.9");
@@ -2364,7 +2404,7 @@ fn h_section_modern_b(host: &McHost, client: &McClient, handler: &i64, result: &
     h_section_modern_c(host, &script2);
 }
 fn h_section_modern_c(host: &McHost, script2: &McSpawnScript) {
-    host.spawn_scripts.push(script2);
+    h_push_spawn(&host.spawn_scripts, script2);
     let client2: McClient = mc_client_blank();
     let result2: McClientOutcome = h_connect_named(host, "srv", h_fake_local(), &client2);
     if !result2.ok {
@@ -2378,7 +2418,7 @@ fn h_section_modern_c(host: &McHost, script2: &McSpawnScript) {
     let script3: McSpawnScript = h_modern_script();
     h_rule(&script3, "tools/call", 1, h_chunks1(h_resp(
         "{\"resultType\":\"input_required\",\"inputRequests\":{\"e1\":{\"method\":\"elicitation/create\",\"params\":{\"message\":\"who\",\"requestedSchema\":{\"properties\":{\"name\":{\"type\":\"string\"}}}}}}}")));
-    host.spawn_scripts.push(script3);
+    h_push_spawn(&host.spawn_scripts, script3);
     let client3: McClient = mc_client_blank();
     let result3: McClientOutcome = h_connect_named(host, "srv", h_fake_local(), &client3);
     if !result3.ok {
@@ -2402,7 +2442,7 @@ fn h_section_modern_c(host: &McHost, script2: &McSpawnScript) {
         h_chunks1(h_resp_error(-32601, "unknown method")));
     h_rule(&script4, "initialize", 1,
         h_chunks1(h_resp(h_legacy_initialize_result())));
-    host.spawn_scripts.push(script4);
+    h_push_spawn(&host.spawn_scripts, script4);
     let client4: McClient = mc_client_blank();
     let result4: McClientOutcome = h_connect_named(host, "srv", h_fake_local(), &client4);
     h_section_modern_d(host, &client4, &result4);
@@ -2420,7 +2460,7 @@ fn h_section_modern_d(host: &McHost, client4: &McClient, result4: &McClientOutco
     let script5: McSpawnScript = mc_spawn_script_new();
     h_rule(&script5, "initialize", 1,
         h_chunks1(h_resp(h_legacy_initialize_result())));
-    host.spawn_scripts.push(script5);
+    h_push_spawn(&host.spawn_scripts, script5);
     let timeout_local: McLocal = h_fake_local();
     timeout_local.timeout = Some(McTimeout {
         startup: Some(150), catalog: None, execution: None,
@@ -2440,8 +2480,8 @@ fn h_section_modern_d(host: &McHost, client4: &McClient, result4: &McClientOutco
     let script6: McSpawnScript = mc_spawn_script_new();
     script6.initial_stderr = h_s("modern unsupported\n");
     h_rule_eof(&script6, "server/discover", 1, h_chunks0(), 1);
-    host.spawn_scripts.push(script6);
-    host.spawn_scripts.push(h_simple_legacy_script());
+    h_push_spawn(&host.spawn_scripts, script6);
+    h_push_spawn(&host.spawn_scripts, h_simple_legacy_script());
     let client6: McClient = mc_client_blank();
     let result6: McClientOutcome = h_connect_named(host, "srv", h_fake_local(), &client6);
     if !result6.ok {
@@ -2463,7 +2503,7 @@ fn h_prompt_count_text(result: &McPromptGetResult) -> Str {
 fn h_discover_case(host: &McHost, name: string, chunks: Vec<Str>) {
     let script: McSpawnScript = mc_spawn_script_new();
     h_rule(&script, "server/discover", 1, chunks);
-    host.spawn_scripts.push(script);
+    h_push_spawn(&host.spawn_scripts, script);
     let local: McLocal = h_fake_local();
     local.protocol = Some(2);
     let client: McClient = mc_client_blank();
@@ -2507,25 +2547,25 @@ fn h_section_events_skills(host: &McHost) {
         mc_cat3(h_s("{\"events\":["),
             h_event_entry("tick", "[\"push\"]"), h_s("]}")))));
     let stream_chunks: Vec<Str> = Vec::new();
-    stream_chunks.push(mc_cat(h_s(
+    h_push_str(&stream_chunks, mc_cat(h_s(
         "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/events/active\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":$ID},\"cursor\":\"c0\",\"heartbeatMs\":1000,\"truncated\":false}}\n"),
         h_s("")));
-    stream_chunks.push(mc_cat(h_s(
+    h_push_str(&stream_chunks, mc_cat(h_s(
         "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/events/event\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":$ID},\"eventId\":\"e1\",\"name\":\"tick\",\"timestamp\":\"2026-07-28T12:00:00Z\",\"data\":{\"v\":\"x\"},\"cursor\":\"c1\"}}\n"),
         h_s("")));
-    stream_chunks.push(mc_cat(h_s(
+    h_push_str(&stream_chunks, mc_cat(h_s(
         "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/events/event\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":$ID},\"eventId\":\"e2\",\"name\":\"other\",\"timestamp\":\"2026-07-28T12:00:01Z\",\"data\":{\"v\":\"y\"}}}\n"),
         h_s("")));
-    stream_chunks.push(mc_cat(h_s(
+    h_push_str(&stream_chunks, mc_cat(h_s(
         "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/events/event\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":$ID},\"eventId\":\"e3\",\"name\":\"tick\",\"timestamp\":\"2026-07-28T12:00:02Z\",\"data\":{\"v\":1}}}\n"),
         h_s("")));
-    stream_chunks.push(mc_cat(h_s(
+    h_push_str(&stream_chunks, mc_cat(h_s(
         "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/events/heartbeat\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":$ID},\"cursor\":\"c2\"}}\n"),
         h_s("")));
-    stream_chunks.push(mc_cat(h_s(
+    h_push_str(&stream_chunks, mc_cat(h_s(
         "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/events/error\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":$ID},\"error\":{\"code\":-1,\"message\":\"stream warn\"}}}\n"),
         h_s("")));
-    stream_chunks.push(h_resp("{}"));
+    h_push_str(&stream_chunks, h_resp("{}"));
     h_rule(&script, "events/stream", 1, stream_chunks);
     h_rule(&script, "events/stream", 2, h_chunks1(mc_cat(h_s(
         "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/events/terminated\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":$ID},\"error\":{\"code\":-2,\"message\":\"stream done\",\"data\":{\"why\":1}}}}\n"),
@@ -2570,7 +2610,7 @@ fn h_section_events_skills(host: &McHost) {
     // it; fail sends from there.
     script.send_error = h_s("Broken pipe");
     script.send_error_after = 19;
-    host.spawn_scripts.push(script);
+    h_push_spawn(&host.spawn_scripts, script);
     let client: McClient = mc_client_blank();
     let result: McClientOutcome = h_connect_named(host, "srv", h_fake_local(), &client);
     if !result.ok {
@@ -2630,7 +2670,7 @@ fn h_event_types_text(result: &McEventsListResult) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(result.event_types) {
-        parts.push(h_event_type_text(&result.event_types[i]));
+        h_push_str(&parts, h_event_type_text(&result.event_types[i]));
         i = i + 1;
     }
     return mc_cat(h_s("ok:"), mc_join(h_s(";"), &parts));
@@ -2788,19 +2828,19 @@ fn h_close_case(host: &McHost, name: string, term_exits: bool) {
     // second deadline and SIGKILL follows.
     let i: i64 = 0;
     while i < 101 {
-        script.wait_steps.push(McWaitStep { kind: 0, code: 0 });
+        h_push_wait(&script.wait_steps, McWaitStep { kind: 0, code: 0 });
         i = i + 1;
     }
     if term_exits {
-        script.wait_steps.push(McWaitStep { kind: 1, code: 0 });
+        h_push_wait(&script.wait_steps, McWaitStep { kind: 1, code: 0 });
     } else {
         let j: i64 = 0;
         while j < 101 {
-            script.wait_steps.push(McWaitStep { kind: 0, code: 0 });
+            h_push_wait(&script.wait_steps, McWaitStep { kind: 0, code: 0 });
             j = j + 1;
         }
     };
-    host.spawn_scripts.push(script);
+    h_push_spawn(&host.spawn_scripts, script);
     let client: McClient = mc_client_blank();
     let result: McClientOutcome = h_connect_named(host, "srv", h_legacy_local(), &client);
     if !result.ok {
@@ -2814,7 +2854,7 @@ fn h_close_case(host: &McHost, name: string, term_exits: bool) {
     while k < len(host.kill_log) {
         let entry: Str = host.kill_log[k];
         let colon: i64 = mc_index_byte(entry, 58);
-        signals.push(mc_cat(h_s("signal:"),
+        h_push_str(&signals, mc_cat(h_s("signal:"),
             mc_slice(entry, colon + 1, mc_len(entry))));
         k = k + 1;
     }

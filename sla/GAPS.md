@@ -5922,3 +5922,34 @@ segmented union 813/813 0 diff, sha 13c16f58 identical
 to oracle (evidence face13-oauth_exec/segments_cont.sh).
 Native leg not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-mcp-1. mcp volume convergence (P2 face14)
+
+Next in the face10 ranking (950697 dump-sa lines at
+55782f2). Converged by the face4-13 method: shared
+mc_push_*/h_push_* helpers at 556 push sites (the Vec
+push + element copy expansion lives in the helper once;
+13 single-site wide-element helpers whose own copy
+exceeded or neared the fn-size guard were reverted to
+direct push), then representation slimming of the wide
+structs' aggregate fields to packed text reusing the
+AD12 codec: McTool input/output/annotations/meta,
+McEventType delivery/input/payload, McKnownEvent
+headers/arguments/data, McSkill frontmatter/files/raw,
+McEventMessage/McEventError data, McFormField
+when_/options/option_descriptions/default all store
+packed Str (JsonT-box text / strs / pairs / header-params
+/ skill-files / whens), unpacked at use sites, has_<field>
+flags unchanged, packed forms byte-identical to the
+existing mc_pk_* catalog encodings. Volume A/B (whole
+unit dump-sa, paired baseline 55782f2): before 950697
+lines / 35341657 B, push step 752446, after 641693
+lines / 23633532 B (-32.5% lines, -33.1% bytes);
+imported ms_*/json* volume untouched. Fn-size
+over-5000 0 -> 0, peak ms_skills_loop 4874 (imported),
+no raise; runner already at --fn-size-error 5000.
+Oracle 561 lines byte-identical x2 sha 4977d790
+unchanged. JS node at --fn-size-error 5000: 561/561
+0 diff, byte-identical to pre-change JS. Native leg not
+run locally (no bear SA build); pending xiaomao's serial
+rerun. WIP, not PASS.
