@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # auth_models object-mode differential: OCaml oracle vs SLA port
+# P2 face73 volume convergence: shared am_push_*/
+# h_push_* helpers at 117 push sites; dump-sa 182407
+# -> 167150 lines (6460373 -> 5914355 B,
+# -8.4%/-8.5%), fn-size over5000 0 -> 0 peak
+# jsonm_object_fields 3445. Oracle 47 lines sha
+# 60d86753 double-run identical; JS node --jitless
+# 47/47 0 diff byte-identical to before. Runner
+# paths modernized + ORACLE_ONLY/SKIP_NATIVE;
+# native pending bear SA rerun (WIP, not PASS).
 # compiled natively (dump-sa -> bear build-asm --object + runtime
 # -> ld -> run). Seconds-level route; every step capped at 120s.
 # Exit 0 iff canonical outputs are identical.
@@ -11,10 +20,10 @@ set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/auth_models"
 EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-k-evidence}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}"
 export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
@@ -44,10 +53,12 @@ timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/auth_models_ocaml.txt" 2> "$
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/auth_models_exn_evidence.txt"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/auth_models_ocaml.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa harness"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/auth_models_harness.sla" > "$WORK/auth_models.sa" 2> "$EVIDENCE/auth_models_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/auth_models_dump.err"; exit 1; }
 
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/auth_models.sa" "$WORK/auth_models_runtime.sa" <<'PY'
 import re, sys
 src = open(sys.argv[1]).read()

@@ -7232,3 +7232,24 @@ run. Runner toolchain paths modernized and
 ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-auth_models-1. auth_models volume convergence (P2 face73)
+
+Next unconverged crate in the face18 re-ranking
+(182407 dump-sa lines; baseline b5684a9).
+Converged by the face4-14 push method: shared
+am_push_*/h_push_* helpers at 117 push sites (16
+src + 101 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+b5684a9): before 182407 lines / 6460373 B, after
+167150 lines / 5914355 B (-8.4% lines, -8.5%
+bytes). Fn-size over-5000 0 -> 0, peak
+jsonm_object_fields 3445 (was integrations 4832).
+Oracle 47 lines sha 60d86753, double-run
+identical. JS node --jitless at --fn-size-error
+5000: 47/47, 0 diff vs oracle, byte-identical to
+the before run. Runner toolchain paths
+modernized and ORACLE_ONLY/SKIP_NATIVE modes
+added. Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP, not
+PASS.

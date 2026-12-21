@@ -24,6 +24,17 @@
 @import "../../json/src/json.sla"
 @import "../../env_util/src/env_util.sla"
 
+// P2 face73: shared push helpers (volume convergence).
+fn am_push_connection(v: &Vec<AuthConnection>, x: AuthConnection) { v.push(x); }
+fn am_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn am_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn am_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn am_push_integration(v: &Vec<AuthIntegration>, x: AuthIntegration) { v.push(x); }
+fn am_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn am_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn am_push_row(v: &Vec<AmRow>, x: AmRow) { v.push(x); }
+
+
 struct AuthStatus {
     message: Str,
     url: Option<Str>,
@@ -108,7 +119,7 @@ fn auth_shared_connections(shared: Vec<AuthSharedGroup>) -> Vec<AuthConnection> 
         let i: i64 = len(group.entries) - 1;
         while i >= 0 {
             let e: AuthSharedEntry = group.entries[i];
-            out.push(AuthConnection::Credential(AuthCredConn {
+            am_push_connection(&out, AuthConnection::Credential(AuthCredConn {
                 id: e.entry.id,
                 label: e.entry.label,
                 method_name: auth_credential_method_name(e.entry.value),
@@ -132,7 +143,7 @@ fn auth_connections(
     let i: i64 = len(own_entries) - 1;
     while i >= 0 {
         let e: CredEntry = own_entries[i];
-        out.push(AuthConnection::Credential(AuthCredConn {
+        am_push_connection(&out, AuthConnection::Credential(AuthCredConn {
             id: e.id,
             label: e.label,
             method_name: auth_credential_method_name(e.value),
@@ -148,7 +159,7 @@ fn auth_connections(
             None => { false }
         };
         if present {
-            out.push(AuthConnection::Env(AuthEnvConn {
+            am_push_connection(&out, AuthConnection::Env(AuthEnvConn {
                 name: env_names[ni],
                 status: None,
             }));
@@ -176,7 +187,7 @@ fn auth_integration_of_store(
 // --- JSON projection ---
 
 fn am_jpush(fields: Vec<JsonTField>, key: string, value: JsonT) -> Vec<JsonTField> {
-    fields.push(JsonTField { key: str_from_string(key), value: value });
+    am_push_jsontfield(&fields, JsonTField { key: str_from_string(key), value: value });
     return fields;
 }
 
@@ -241,7 +252,7 @@ fn am_connections_json(connections: Vec<AuthConnection>) -> Vec<JsonT> {
     let out: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(connections) {
-        out.push(auth_connection_to_json(connections[i]));
+        am_push_jsont(&out, auth_connection_to_json(connections[i]));
         i = i + 1;
     }
     return out;
@@ -262,13 +273,13 @@ fn auth_pad_end(width: i64, text: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < text.len {
-        out.push(str_byte(text, i) as u8);
+        am_push_u8(&out, str_byte(text, i) as u8);
         i = i + 1;
     }
     let pad: i64 = width - text.len as i64;
     let k: i64 = 0;
     while k < pad {
-        out.push(32);
+        am_push_u8(&out, 32);
         k = k + 1;
     }
     return str_from_vec(out);
@@ -289,10 +300,10 @@ fn am_rows(integrations: Vec<AuthIntegration>) -> Vec<AmRow> {
         while j < len(integration.connections) {
             match integration.connections[j] {
                 AuthConnection::Credential(c) => {
-                    rows.push(AmRow { name: integration.name, source: c.label, kind: str_from_string("stored") });
+                    am_push_row(&rows, AmRow { name: integration.name, source: c.label, kind: str_from_string("stored") });
                 },
                 AuthConnection::Env(c) => {
-                    rows.push(AmRow { name: integration.name, source: c.name, kind: str_from_string("environment") });
+                    am_push_row(&rows, AmRow { name: integration.name, source: c.name, kind: str_from_string("environment") });
                 }
             }
             j = j + 1;
@@ -307,7 +318,7 @@ fn am_with_connections(integrations: Vec<AuthIntegration>) -> Vec<AuthIntegratio
     let i: i64 = 0;
     while i < len(integrations) {
         if len(integrations[i].connections) != 0 {
-            out.push(integrations[i]);
+            am_push_integration(&out, integrations[i]);
         };
         i = i + 1;
     }
@@ -318,7 +329,7 @@ fn am_auth_list_json(integrations: Vec<AuthIntegration>) -> Str {
     let items: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(integrations) {
-        items.push(am_integration_json(integrations[i]));
+        am_push_jsont(&items, am_integration_json(integrations[i]));
         i = i + 1;
     }
     return str_cat(json_t_to_string_pretty(JsonT::JArray(items)), str_from_string("\n"));
@@ -400,7 +411,7 @@ fn am_codepoints(s: Str) -> Vec<i64> {
     let i: i64 = 0;
     while i < s.len as i64 {
         let packed: i64 = am_decode(s, i);
-        out.push(packed / 8);
+        am_push_i64(&out, packed / 8);
         i = i + packed % 8;
     }
     return out;
@@ -506,7 +517,7 @@ fn am_primary_list(cps: Vec<i64>) -> Vec<i64> {
     let out: Vec<i64> = Vec::new();
     let i: i64 = 0;
     while i < len(cps) {
-        out.push(am_locale_primary(cps[i]));
+        am_push_i64(&out, am_locale_primary(cps[i]));
         i = i + 1;
     }
     return out;
@@ -530,7 +541,7 @@ fn am_str_copy(s: Str) -> Str {
     let v: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
-        v.push(str_byte(s, i) as u8);
+        am_push_u8(&v, str_byte(s, i) as u8);
         i = i + 1;
     }
     return str_from_vec(v);
@@ -545,7 +556,7 @@ fn am_sort_lines(lines: Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(lines) {
-        out.push(am_str_copy(lines[i]));
+        am_push_str(&out, am_str_copy(lines[i]));
         let j: i64 = len(out) - 1;
         let swapping: bool = true;
         while j > 0 && swapping {
@@ -567,7 +578,7 @@ fn auth_models_output(models: Vec<AuthModel>) -> Str {
     let lines: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(models) {
-        lines.push(str_cat(str_cat(models[i].provider_id, str_from_string("/")), models[i].id));
+        am_push_str(&lines, str_cat(str_cat(models[i].provider_id, str_from_string("/")), models[i].id));
         i = i + 1;
     }
     let sorted: Vec<Str> = am_sort_lines(lines);
