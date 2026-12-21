@@ -1,0 +1,583 @@
+// Port_owner -- SLA port of lib/port_owner.ml @181 baseline
+// e5af7620 (248 lines): best-effort naming of the process
+// listening on a TCP port (lsof + ps on Unix), the Windows
+// netstat / netsh parsers, and the reserved-range / remedy /
+// managed-message wording.
+//
+// Modeling surface (disclosed; behavior identical):
+//   - Pure face is ported in full: trim (String.trim bytes
+//     9/10/12/13/32), split_ws, digits, matches, listeners,
+//     windows_listeners, reserved_range, remedy,
+//     collapse_ws, managed_message. OCaml options become
+//     has_* flag + value pairs (matches hostname, remedy
+//     owner, managed_message owner/range, describe hostname);
+//     remedy's ?platform default is pow_remedy_default
+//     (platform "linux").
+//   - run_capture / describe host face is injected: PowHost
+//     is a script table keyed by the exact argv (joined with
+//     \x1f) carrying an exit code and the child's stdout
+//     bytes, plus a call log of every argv dispatched.
+//     pow_run_capture mirrors the original exactly over the
+//     script: no script entry is the spawn-failure arm
+//     (Unix.open_process_args_in raising -> ""), a nonzero
+//     exit (WEXITED n<>0, signalled, stopped -- all the
+//     non-WEXITED-0 arms) yields "", otherwise stdout is
+//     read in 4096-byte Buffer.add_channel chunks while the
+//     buffer is below 1024*1024 (so the kept prefix is the
+//     first chunk boundary at or past 1 MiB, probed against
+//     the original: 1100000 bytes in, 1048576 kept) and
+//     String.trim is applied. The differential oracle runs
+//     the original describe / run_capture for real with fake
+//     lsof / ps / producer scripts on PATH; the harness
+//     injects the same argv scripts and prints the same call
+//     log, so argv shape, exit-code, truncation and trim
+//     rows are byte-compared, not merely asserted.
+//   - reserved_range parses the range bounds with
+//     int_of_string in the original, which raises Failure
+//     on a bound past max_int; the port caps the parse at
+//     2^62 instead of raising (no exception surface), so an
+//     overflowing bound reads as a huge bound here where
+//     the original propagates. Disclosed, not row-covered
+//     (the oracle would crash the row set).
+//   - Prefix pow_: the assigned po_ is already taken by
+//     provider_alibaba (po_encode_* / PoMessage, grep
+//     checked), so pow_ keeps this crate assemblable with
+//     it. No dependencies beyond str_util (Str).
+@import "../../str_util/src/str_util.sla"
+
+fn pow_lit(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn pow_len(s: Str) -> i64 {
+    return s.len as i64;
+}
+
+fn pow_byte(s: Str, i: i64) -> i64 {
+    return str_byte(s, i as u64);
+}
+
+fn pow_sub(s: Str, start: i64, count: i64) -> Str {
+    return str_sub(s, start as u64, count as u64);
+}
+
+fn pow_eq(s: Str, lit: string) -> bool {
+    return str_equal(s, pow_lit(lit));
+}
+
+fn pow_starts(s: Str, lit: string) -> bool {
+    let p: Str = pow_lit(lit);
+    if pow_len(s) < pow_len(p) { return false; };
+    return str_equal(pow_sub(s, 0, pow_len(p)), p);
+}
+
+fn pow_ends(s: Str, lit: string) -> bool {
+    let p: Str = pow_lit(lit);
+    if pow_len(s) < pow_len(p) { return false; };
+    return str_equal(pow_sub(s, pow_len(s) - pow_len(p), pow_len(p)), p);
+}
+
+// String.index_opt / rindex_opt for one byte, -1 for None.
+fn pow_index_byte(s: Str, byte: i64) -> i64 {
+    let i: i64 = 0;
+    while i < pow_len(s) {
+        if pow_byte(s, i) == byte { return i; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+fn pow_rindex_byte(s: Str, byte: i64) -> i64 {
+    let i: i64 = pow_len(s) - 1;
+    while i >= 0 {
+        if pow_byte(s, i) == byte { return i; };
+        i = i - 1;
+    }
+    return 0 - 1;
+}
+
+fn pow_i64_str(v: i64) -> Str {
+    if v == 0 { return pow_lit("0"); };
+    let neg: bool = v < 0;
+    let n: i64 = v;
+    if neg { n = 0 - v; };
+    let digits: Vec<u8> = Vec::new();
+    while n > 0 {
+        digits.push((48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45 as u8); };
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+// String.trim: bytes 9, 10, 12, 13, 32 at both ends.
+fn pow_is_trim_byte(b: i64) -> bool {
+    return b == 9 || b == 10 || b == 12 || b == 13 || b == 32;
+}
+
+fn pow_trim(text: Str) -> Str {
+    let lo: i64 = 0;
+    let hi: i64 = pow_len(text);
+    while lo < hi && pow_is_trim_byte(pow_byte(text, lo)) {
+        lo = lo + 1;
+    }
+    while hi > lo && pow_is_trim_byte(pow_byte(text, hi - 1)) {
+        hi = hi - 1;
+    }
+    return pow_sub(text, lo, hi - lo);
+}
+
+// String.split_on_char c: every separator splits, empty
+// pieces kept (a trailing separator yields a trailing "").
+fn pow_split_char(text: Str, byte: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let start: i64 = 0;
+    let i: i64 = 0;
+    while i < pow_len(text) {
+        if pow_byte(text, i) == byte {
+            out.push(pow_sub(text, start, i - start));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    out.push(pow_sub(text, start, pow_len(text) - start));
+    return out;
+}
+
+// split_ws: split on ' ', then each piece on '\t', drop "".
+fn pow_split_ws(text: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let by_space: Vec<Str> = pow_split_char(text, 32);
+    let i: i64 = 0;
+    while i < len(by_space) {
+        let by_tab: Vec<Str> = pow_split_char(by_space[i], 9);
+        let j: i64 = 0;
+        while j < len(by_tab) {
+            if pow_len(by_tab[j]) > 0 { out.push(by_tab[j]); };
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn pow_digits(text: Str) -> bool {
+    if pow_len(text) == 0 { return false; };
+    let i: i64 = 0;
+    while i < pow_len(text) {
+        let b: i64 = pow_byte(text, i);
+        if b < 48 || b > 57 { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn pow_strip_brackets(host: Str) -> Str {
+    let n: i64 = pow_len(host);
+    if n >= 2 && pow_byte(host, 0) == 91 && pow_byte(host, n - 1) == 93 {
+        return pow_sub(host, 1, n - 2);
+    };
+    return host;
+}
+
+// matches address hostname: None hostname matches anything;
+// "*" holds every address; bracket-stripped equality; a
+// "localhost" host (after stripping) also matches the raw
+// loopback addresses 127.0.0.1 / ::1 (address not stripped
+// for that arm, exactly as the original).
+fn pow_matches(address: Str, has_hostname: bool, hostname: Str) -> bool {
+    if !has_hostname { return true; };
+    let host: Str = pow_strip_brackets(hostname);
+    if pow_eq(address, "*") { return true; };
+    if str_equal(pow_strip_brackets(address), host) { return true; };
+    if pow_eq(host, "localhost")
+        && (pow_eq(address, "127.0.0.1") || pow_eq(address, "::1")) {
+        return true;
+    };
+    return false;
+}
+
+struct PowListener {
+    pid: Str,
+    address: Str,
+}
+
+// listeners: lsof -Fpn rows; a p<... > line (length > 1)
+// sets the current pid verbatim, an n<name> line under a
+// set pid yields (pid, name up to its last ':'); order is
+// encounter order. Lines of length <= 1 and other tags are
+// ignored and do not clear the pid.
+fn pow_listeners(output: Str) -> Vec<PowListener> {
+    let found: Vec<PowListener> = Vec::new();
+    let has_pid: bool = false;
+    let pid: Str = str_empty();
+    let lines: Vec<Str> = pow_split_char(output, 10);
+    let i: i64 = 0;
+    while i < len(lines) {
+        let line: Str = lines[i];
+        if pow_len(line) > 1 && pow_byte(line, 0) == 112 {
+            pid = pow_sub(line, 1, pow_len(line) - 1);
+            has_pid = true;
+        } else if pow_len(line) > 1 && pow_byte(line, 0) == 110 && has_pid {
+            let name: Str = pow_sub(line, 1, pow_len(line) - 1);
+            let colon: i64 = pow_rindex_byte(name, 58);
+            let address: Str = name;
+            if colon >= 0 { address = pow_sub(name, 0, colon); };
+            found.push(PowListener { pid: pid, address: address });
+        };
+        i = i + 1;
+    }
+    return found;
+}
+
+struct PowWinListener {
+    pid: Str,
+    port: Str,
+    address: Str,
+}
+
+// windows_listeners: netstat -ano rows of at least four
+// whitespace tokens TCP local foreign <rest...> (the
+// original's (_ :: _ as rest) tail wildcard admits a
+// one-token rest); the last
+// token is the pid (must be digits), foreign must end
+// ":0", local must contain ':' (split at the last one);
+// bracket-stripped 0.0.0.0 / :: become "*".
+fn pow_windows_listeners(output: Str) -> Vec<PowWinListener> {
+    let found: Vec<PowWinListener> = Vec::new();
+    let lines: Vec<Str> = pow_split_char(output, 10);
+    let i: i64 = 0;
+    while i < len(lines) {
+        let tokens: Vec<Str> = pow_split_ws(pow_trim(lines[i]));
+        if len(tokens) >= 4 && pow_eq(tokens[0], "TCP") {
+            let local: Str = tokens[1];
+            let foreign: Str = tokens[2];
+            let pid: Str = tokens[len(tokens) - 1];
+            if pow_ends(foreign, ":0") && pow_digits(pid) {
+                let colon: i64 = pow_rindex_byte(local, 58);
+                if colon >= 0 {
+                    let address: Str = pow_strip_brackets(
+                        pow_sub(local, 0, colon));
+                    let shown: Str = address;
+                    if pow_eq(address, "0.0.0.0") || pow_eq(address, "::") {
+                        shown = pow_lit("*");
+                    };
+                    found.push(PowWinListener {
+                        pid: pid,
+                        port: pow_sub(local, colon + 1,
+                            pow_len(local) - colon - 1),
+                        address: shown,
+                    });
+                };
+            };
+        };
+        i = i + 1;
+    }
+    return found;
+}
+
+// int_of_string over a digits-only bound, capped at 2^62
+// (the original raises Failure past max_int; see header).
+fn pow_parse_bound(text: Str) -> i64 {
+    let cap: i64 = 4611686018427387904;
+    let value: i64 = 0;
+    let i: i64 = 0;
+    while i < pow_len(text) {
+        let digit: i64 = pow_byte(text, i) - 48;
+        if value > (cap - digit) / 10 {
+            value = cap;
+        } else {
+            value = value * 10 + digit;
+        };
+        i = i + 1;
+    }
+    return value;
+}
+
+// reserved_range: first netsh row of exactly [start finish]
+// or [start finish "*"] with digit bounds covering port;
+// prints "start" alone when start = finish (textual, so
+// leading zeros survive), else "start-finish".
+fn pow_reserved_range(output: Str, port: i64) -> Option<Str> {
+    let lines: Vec<Str> = pow_split_char(output, 10);
+    let i: i64 = 0;
+    while i < len(lines) {
+        let tokens: Vec<Str> = pow_split_ws(pow_trim(lines[i]));
+        let shape: bool = len(tokens) == 2
+            || (len(tokens) == 3 && pow_eq(tokens[2], "*"));
+        if shape && pow_digits(tokens[0]) && pow_digits(tokens[1]) {
+            let lo: i64 = pow_parse_bound(tokens[0]);
+            let hi: i64 = pow_parse_bound(tokens[1]);
+            if lo <= port && port <= hi {
+                if str_equal(tokens[0], tokens[1]) {
+                    return Some(tokens[0]);
+                };
+                return Some(str_cat(str_cat(tokens[0], pow_lit("-")),
+                    tokens[1]));
+            };
+        };
+        i = i + 1;
+    }
+    return None;
+}
+
+fn pow_configure_remedy() -> Str {
+    return pow_lit("Configure another port with `opencode service set port <port>` and start the service again.");
+}
+
+struct PowHolder {
+    has: bool,
+    pid: Str,
+    has_image: bool,
+    image: Str,
+}
+
+// remedy's holder parse: owner text "PID <pid>[ (<image>)]"
+// with a digits pid; anything else is no holder.
+fn pow_holder(has_owner: bool, owner: Str) -> PowHolder {
+    let none: PowHolder = PowHolder {
+        has: false, pid: str_empty(), has_image: false,
+        image: str_empty(),
+    };
+    if !has_owner || !pow_starts(owner, "PID ") { return none; };
+    let rest: Str = pow_sub(owner, 4, pow_len(owner) - 4);
+    let space: i64 = pow_index_byte(rest, 32);
+    let pid: Str = rest;
+    let has_image: bool = false;
+    let image: Str = str_empty();
+    if space >= 0 {
+        pid = pow_sub(rest, 0, space);
+        let tail: Str = pow_sub(rest, space + 1, pow_len(rest) - space - 1);
+        if pow_len(tail) >= 2 && pow_byte(tail, 0) == 40
+            && pow_byte(tail, pow_len(tail) - 1) == 41 {
+            has_image = true;
+            image = pow_sub(tail, 1, pow_len(tail) - 2);
+        };
+    };
+    if !pow_digits(pid) { return none; };
+    return PowHolder {
+        has: true, pid: pid, has_image: has_image, image: image,
+    };
+}
+
+fn pow_lower_ascii(text: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < pow_len(text) {
+        let b: i64 = pow_byte(text, i);
+        if b >= 65 && b <= 90 { b = b + 32; };
+        out.push(b as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+// opencode_image: lowercased name ends ".exe" and its stem
+// is "bun" or starts "opencode".
+fn pow_opencode_image(image: Str) -> bool {
+    let lower: Str = pow_lower_ascii(image);
+    if !pow_ends(lower, ".exe") { return false; };
+    let stem: Str = pow_sub(lower, 0, pow_len(lower) - 4);
+    return pow_eq(stem, "bun") || pow_starts(stem, "opencode");
+}
+
+// remedy ?platform owner, all branches: non-win32, or a
+// named non-OpenCode image, gets the configure wording;
+// win32 with no holder names the three executables; win32
+// with a holder splits on image absent / exactly "bun.exe"
+// (case-sensitive) versus any other OpenCode image.
+fn pow_remedy(platform: Str, has_owner: bool, owner: Str) -> Str {
+    let holder: PowHolder = pow_holder(has_owner, owner);
+    if !pow_eq(platform, "win32")
+        || (holder.has_image && !pow_opencode_image(holder.image)) {
+        return pow_configure_remedy();
+    };
+    let configure: Str = pow_lit("configure another port with `opencode service set port <port>`. Then start the service again.");
+    if !holder.has {
+        return str_cat(
+            pow_lit("If an OpenCode process stopped responding, end opencode.exe, opencode-cli.exe or bun.exe in Task Manager's Details tab, or "),
+            configure);
+    };
+    let end_it: Str = str_cat(str_cat(
+        pow_lit("end it in Task Manager's Details tab or with `taskkill /PID "),
+        holder.pid), pow_lit(" /F`"));
+    if !holder.has_image || pow_eq(holder.image, "bun.exe") {
+        return str_cat(str_cat(str_cat(
+            pow_lit("If it is an OpenCode process that stopped responding, "),
+            end_it), pow_lit("; otherwise ")), configure);
+    };
+    return str_cat(str_cat(str_cat(
+        pow_lit("It is likely an OpenCode process that stopped responding: "),
+        end_it), pow_lit(", or ")), configure);
+}
+
+// remedy with the original's default platform "linux".
+fn pow_remedy_default(has_owner: bool, owner: Str) -> Str {
+    return pow_remedy(pow_lit("linux"), has_owner, owner);
+}
+
+// Injected run_capture host: script entries keyed by the
+// exact argv joined on \x1f, plus the dispatched-argv log
+// (space-joined, for observation).
+struct PowScript {
+    key: Str,
+    exit_code: i64,
+    output: Str,
+}
+
+struct PowHost {
+    scripts: Vec<PowScript>,
+    calls: Vec<Str>,
+}
+
+fn pow_host_new() -> PowHost {
+    return PowHost { scripts: Vec::new(), calls: Vec::new() };
+}
+
+fn pow_argv_key(argv: Vec<Str>) -> Str {
+    let sep: Vec<u8> = Vec::new();
+    sep.push(31 as u8);
+    let sep_str: Str = str_from_vec(sep);
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(argv) {
+        if i > 0 { out = str_cat(out, sep_str); };
+        out = str_cat(out, argv[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn pow_argv_shown(argv: Vec<Str>) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(argv) {
+        if i > 0 { out = str_cat(out, pow_lit(" ")); };
+        out = str_cat(out, argv[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn pow_host_script(host: &PowHost, argv: Vec<Str>, exit_code: i64,
+        output: Str) {
+    host.scripts.push(PowScript {
+        key: pow_argv_key(argv), exit_code: exit_code, output: output,
+    });
+}
+
+fn pow_host_clear_scripts(host: &PowHost) {
+    let empty: Vec<PowScript> = Vec::new();
+    host.scripts = empty;
+}
+
+// run_capture over the injected host (see header): missing
+// script = spawn failure "", nonzero exit = "", else the
+// 4096-chunk / 1 MiB prefix of stdout, trimmed.
+fn pow_run_capture(host: &PowHost, argv: Vec<Str>) -> Str {
+    host.calls.push(pow_argv_shown(argv));
+    let key: Str = pow_argv_key(argv);
+    let i: i64 = 0;
+    while i < len(host.scripts) {
+        if str_equal(host.scripts[i].key, key) {
+            if host.scripts[i].exit_code != 0 { return str_empty(); };
+            let output: Str = host.scripts[i].output;
+            let kept: i64 = 0;
+            while kept < 1048576 && kept < pow_len(output) {
+                let chunk: i64 = pow_len(output) - kept;
+                if chunk > 4096 { chunk = 4096; };
+                kept = kept + chunk;
+            }
+            return pow_trim(pow_sub(output, 0, kept));
+        };
+        i = i + 1;
+    }
+    return str_empty();
+}
+
+// collapse_ws: split_ws rejoined with single spaces.
+fn pow_collapse_ws(text: Str) -> Str {
+    let parts: Vec<Str> = pow_split_ws(text);
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(parts) {
+        if i > 0 { out = str_cat(out, pow_lit(" ")); };
+        out = str_cat(out, parts[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+// describe ?hostname port over the injected host: lsof
+// argv, first listener matching hostname, ps argv for its
+// pid, collapsed command capped at 200 bytes (199 bytes +
+// the 3-byte ellipsis when longer), bare "PID <pid>" when
+// ps yields nothing.
+fn pow_describe(host: &PowHost, has_hostname: bool, hostname: Str,
+        port: i64) -> Option<Str> {
+    let lsof_argv: Vec<Str> = Vec::new();
+    lsof_argv.push(pow_lit("lsof"));
+    lsof_argv.push(pow_lit("-nP"));
+    lsof_argv.push(str_cat(pow_lit("-iTCP:"), pow_i64_str(port)));
+    lsof_argv.push(pow_lit("-sTCP:LISTEN"));
+    lsof_argv.push(pow_lit("-Fpn"));
+    let output: Str = pow_run_capture(host, lsof_argv);
+    let found: Vec<PowListener> = pow_listeners(output);
+    let i: i64 = 0;
+    while i < len(found) {
+        if pow_matches(found[i].address, has_hostname, hostname) {
+            let pid: Str = found[i].pid;
+            let ps_argv: Vec<Str> = Vec::new();
+            ps_argv.push(pow_lit("ps"));
+            ps_argv.push(pow_lit("-o"));
+            ps_argv.push(pow_lit("command="));
+            ps_argv.push(pow_lit("-p"));
+            ps_argv.push(pid);
+            let command: Str = pow_collapse_ws(
+                pow_run_capture(host, ps_argv));
+            if pow_len(command) == 0 {
+                return Some(str_cat(pow_lit("PID "), pid));
+            };
+            let shown: Str = command;
+            if pow_len(command) > 200 {
+                let ellipsis: Vec<u8> = Vec::new();
+                ellipsis.push(226 as u8);
+                ellipsis.push(128 as u8);
+                ellipsis.push(166 as u8);
+                shown = str_cat(pow_sub(command, 0, 199),
+                    str_from_vec(ellipsis));
+            };
+            return Some(str_cat(str_cat(str_cat(pow_lit("PID "), pid),
+                pow_lit(" (")), str_cat(shown, pow_lit(")"))));
+        };
+        i = i + 1;
+    }
+    return None;
+}
+
+// managed_message ~port ~hostname ?owner ?range (): the
+// range arm ignores owner; the owner arm defaults the
+// holder text to "another process" and appends remedy
+// owner at its default (linux) platform.
+fn pow_managed_message(port: i64, hostname: Str, has_owner: bool,
+        owner: Str, has_range: bool, range: Str) -> Str {
+    let head: Str = str_cat(str_cat(str_cat(
+        pow_lit("Managed service port "), pow_i64_str(port)),
+        pow_lit(" on ")), hostname);
+    if has_range {
+        return str_cat(str_cat(str_cat(str_cat(head,
+            pow_lit(" is in a range Windows reserves (")), range),
+            pow_lit("). ")), pow_configure_remedy());
+    };
+    let holder: Str = owner;
+    if !has_owner { holder = pow_lit("another process"); };
+    return str_cat(str_cat(str_cat(str_cat(head,
+        pow_lit(" is already in use by ")), holder), pow_lit(". ")),
+        pow_remedy_default(has_owner, owner));
+}

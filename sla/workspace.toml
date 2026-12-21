@@ -250,4 +250,6 @@ members = [
   "prompt_guard",
   "memdiag",
   "session_claim",
+  "port_owner",
+  "frontend_plugin",
 ]

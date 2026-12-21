@@ -1,0 +1,1015 @@
+// Frontend_plugin -- SLA port of lib/frontend_plugin.ml
+// @181 baseline e5af7620 (270 lines): host side of the
+// plugin frontend-renderer protocol -- spawn a renderer
+// executable, read its hello, forward NDJSON requests
+// (frame / key / capability), paint what it returns, and
+// discover installed frontends by mode name.
+//
+// Modeling surface (disclosed; behavior identical):
+//   - Json values are the json crate's JsonT (Number keeps
+//     source text, object order preserved). Reply/hello
+//     parsing uses that crate's jsonm_parse, the batch-M
+//     Json.parse face (comments, BOM, duplicate-key
+//     first-position/last-value dedup). Serialization does
+//     NOT use the json crate's jsonm_to_string /
+//     json_t_to_string: checked against lib/json.ml, those
+//     faces escape only the ASCII control set and copy
+//     other bytes verbatim, while Json.to_string also
+//     escapes WTF-8 lone surrogates as \udXXX and replaces
+//     invalid UTF-8 with U+FFFD per WHATWG maximal subpart.
+//     fep_json_to_string below is a local full mirror of
+//     Json.escape_into / to_buffer; differential rows send
+//     invalid-UTF-8 and lone-surrogate strings through
+//     capability/frame payloads and byte-compare the line
+//     the real renderer received.
+//   - int_field is int_of_string_opt in full (sign,
+//     0x/0o/0b, underscores after the first digit, decimal
+//     range to the 63-bit int bounds, non-decimal
+//     magnitude < 2^63 reinterpreted as a signed 63-bit
+//     value with the negation also wrapping -- all probed
+//     against OCaml 4.14.1), failure reading as 0.
+//   - Process / filesystem host face is injected:
+//     FepTransport carries the Sys.file_exists set, a
+//     per-path process script (spawn failure, hello line
+//     or hello EOF, then a reply queue of line / EOF /
+//     write-error), the readdir table for discover, the
+//     HOME / XDG_CONFIG_HOME / cwd environment, and an
+//     event log (spawn / spawnfail / kill / wait). The
+//     renderer state struct mirrors the original record
+//     field for field (name, exit_slashes, keys,
+//     session_id, global_session, title, blockers, alive,
+//     modal, sent_settled, sent_width) plus the injected
+//     transport state (path, pid, reply queue cursor,
+//     sent-line log, closed_out). The mutex is not
+//     modelled (single-threaded port; request/reply
+//     pairing is the same sequential order), the stderr
+//     drain thread has no observable surface here, and
+//     environment/cwd inheritance at spawn is the
+//     caller's. The differential oracle spawns real fake
+//     renderer scripts (runner-generated) and runs
+//     spawn/frame/key/capability/close/discover for real;
+//     the harness injects the same hello/reply scripts
+//     and the sent NDJSON lines are byte-compared against
+//     what the real renderer logged. Pid is scripted on
+//     the SLA side and normalized to pid>0 on both.
+//   - Options become has_* flag + value where a struct
+//     carries them (session_id, title, frame action);
+//     spawn/frame/discover results are has-flag structs
+//     so the renderer state stays mutable by reference.
+//   - Prefix fep_: the assigned fp_ is already taken by
+//     form_present (fp_lit / FpCp ..., grep checked), so
+//     fep_ keeps this crate assemblable with it.
+@import "../../json/src/json.sla"
+
+fn fep_lit(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn fep_len(s: Str) -> i64 {
+    return s.len as i64;
+}
+
+fn fep_byte(s: Str, i: i64) -> i64 {
+    return str_byte(s, i as u64);
+}
+
+fn fep_eq(s: Str, lit: string) -> bool {
+    return str_equal(s, fep_lit(lit));
+}
+
+fn fep_i64_str(v: i64) -> Str {
+    if v == 0 { return fep_lit("0"); };
+    let neg: bool = v < 0;
+    let n: i64 = v;
+    if neg { n = 0 - v; };
+    let digits: Vec<u8> = Vec::new();
+    while n > 0 {
+        digits.push((48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45 as u8); };
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+// ---- int_of_string_opt (OCaml 4.14, 63-bit int) ----
+
+fn fep_digit_value(b: i64, base: i64) -> i64 {
+    let d: i64 = 0 - 1;
+    if b >= 48 && b <= 57 { d = b - 48; };
+    if b >= 97 && b <= 102 { d = b - 87; };
+    if b >= 65 && b <= 70 { d = b - 55; };
+    if d >= base { return 0 - 1; };
+    return d;
+}
+
+// Wrap into the signed 63-bit range [-2^62, 2^62).
+fn fep_wrap63(v: i64) -> i64 {
+    let half: i64 = 4611686018427387904;
+    let out: i64 = v;
+    while out >= half {
+        out = out - half;
+        out = out - half;
+    }
+    while out < 0 - half {
+        out = out + half;
+        out = out + half;
+    }
+    return out;
+}
+
+struct FepIntScan {
+    ok: bool,
+    magnitude: u64,
+    any_digit: bool,
+}
+
+// Scan digits/underscores from pos in the given base;
+// magnitude capped by limit (exclusive-overflow reads
+// not-ok, as int_of_string_opt's None).
+fn fep_scan_digits(text: Str, pos: i64, base: i64,
+        limit: u64) -> FepIntScan {
+    let value: u64 = 0;
+    let any_digit: bool = false;
+    let i: i64 = pos;
+    while i < fep_len(text) {
+        let b: i64 = fep_byte(text, i);
+        if b == 95 && any_digit {
+            i = i + 1;
+        } else {
+            let d: i64 = fep_digit_value(b, base);
+            if d < 0 {
+                return FepIntScan { ok: false, magnitude: 0,
+                    any_digit: any_digit };
+            };
+            if value > (limit - (d as u64)) / (base as u64) {
+                return FepIntScan { ok: false, magnitude: 0,
+                    any_digit: any_digit };
+            };
+            value = value * (base as u64) + (d as u64);
+            any_digit = true;
+            i = i + 1;
+        };
+    }
+    return FepIntScan { ok: any_digit, magnitude: value,
+        any_digit: any_digit };
+}
+
+fn fep_int_of_string_opt(text: Str) -> Option<i64> {
+    let n: i64 = fep_len(text);
+    if n == 0 { return None; };
+    let pos: i64 = 0;
+    let neg: bool = false;
+    let first: i64 = fep_byte(text, 0);
+    if first == 43 || first == 45 {
+        neg = first == 45;
+        pos = 1;
+        if pos >= n { return None; };
+    };
+    let base: i64 = 10;
+    if pos + 1 < n && fep_byte(text, pos) == 48 {
+        let tag: i64 = fep_byte(text, pos + 1);
+        if tag == 120 || tag == 88 { base = 16; pos = pos + 2; };
+        if tag == 111 || tag == 79 { base = 8; pos = pos + 2; };
+        if tag == 98 || tag == 66 { base = 2; pos = pos + 2; };
+    };
+    if base == 10 {
+        let limit: u64 = 4611686018427387903;
+        if neg { limit = 4611686018427387904; };
+        let scan: FepIntScan = fep_scan_digits(text, pos, 10, limit);
+        if !scan.ok { return None; };
+        let value: i64 = scan.magnitude as i64;
+        if neg { value = 0 - value; };
+        return Some(value);
+    };
+    // Non-decimal: magnitude < 2^63, reinterpreted signed
+    // 63-bit, then negated with the same wrap.
+    let scan: FepIntScan = fep_scan_digits(text, pos, base,
+        9223372036854775807);
+    if !scan.ok { return None; };
+    let value: i64 = fep_wrap63(scan.magnitude as i64);
+    if neg { value = fep_wrap63(0 - value); };
+    return Some(value);
+}
+
+// ---- Json.to_string local mirror (see header) ----
+
+// WTF-8 lone surrogate at i: its code unit, else -1.
+fn fep_wtf8_at(s: Str, i: i64) -> i64 {
+    let n: i64 = fep_len(s);
+    if i + 2 < n && fep_byte(s, i) == 237
+        && fep_byte(s, i + 1) >= 160 && fep_byte(s, i + 1) <= 191
+        && fep_byte(s, i + 2) >= 128 && fep_byte(s, i + 2) <= 191 {
+        return ((fep_byte(s, i) & 15) << 12)
+            | ((fep_byte(s, i + 1) & 63) << 6)
+            | (fep_byte(s, i + 2) & 63);
+    };
+    return 0 - 1;
+}
+
+struct FepWidth {
+    width: i64,
+    lo: i64,
+    hi: i64,
+}
+
+// UTF-8 lead-byte table from Json.escape_into.
+fn fep_utf8_width(b: i64) -> FepWidth {
+    if b >= 194 && b <= 223 {
+        return FepWidth { width: 2, lo: 128, hi: 191 };
+    };
+    if b == 224 { return FepWidth { width: 3, lo: 160, hi: 191 }; };
+    if b == 237 { return FepWidth { width: 3, lo: 128, hi: 159 }; };
+    if b >= 225 && b <= 239 {
+        return FepWidth { width: 3, lo: 128, hi: 191 };
+    };
+    if b == 240 { return FepWidth { width: 4, lo: 144, hi: 191 }; };
+    if b == 244 { return FepWidth { width: 4, lo: 128, hi: 143 }; };
+    if b >= 241 && b <= 243 {
+        return FepWidth { width: 4, lo: 128, hi: 191 };
+    };
+    return FepWidth { width: 0, lo: 0, hi: 0 };
+}
+
+fn fep_push_lit(out: Vec<u8>, lit: string) -> Vec<u8> {
+    let s: Str = fep_lit(lit);
+    let i: i64 = 0;
+    while i < fep_len(s) {
+        out.push(fep_byte(s, i) as u8);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn fep_push_hex4(out: Vec<u8>, code: i64) -> Vec<u8> {
+    out.push(92 as u8);
+    out.push(117 as u8);
+    let shift: i64 = 12;
+    while shift >= 0 {
+        let d: i64 = (code >> shift) & 15;
+        if d < 10 {
+            out.push((48 + d) as u8);
+        } else {
+            out.push((87 + d) as u8);
+        };
+        shift = shift - 4;
+    }
+    return out;
+}
+
+struct FepEscStep {
+    out: Vec<u8>,
+    next: i64,
+}
+
+// Accepted continuation count for the UTF-8 lead at i:
+// the maximal subpart length (1 + accepted continuations),
+// or the full width when the sequence is valid. A lead
+// with width 0 accepts nothing.
+fn fep_utf8_accepted(s: Str, i: i64, w: FepWidth) -> i64 {
+    let accepted: i64 = 1;
+    while accepted < w.width && i + accepted < fep_len(s) {
+        let lo: i64 = 128;
+        let hi: i64 = 191;
+        if accepted == 1 { lo = w.lo; hi = w.hi; };
+        if fep_byte(s, i + accepted) >= lo
+            && fep_byte(s, i + accepted) <= hi {
+            accepted = accepted + 1;
+        } else {
+            return accepted;
+        };
+    }
+    return accepted;
+}
+
+// One escape_into step at byte i (not a surrogate, not an
+// ASCII escape). Valid UTF-8 copies verbatim; invalid
+// emits one U+FFFD per maximal subpart. The output Vec is
+// threaded through the return value: pushes on a by-value
+// Vec parameter are lost when the buffer grows.
+fn fep_escape_utf8(out: Vec<u8>, s: Str, i: i64) -> FepEscStep {
+    let w: FepWidth = fep_utf8_width(fep_byte(s, i));
+    if w.width == 0 {
+        out.push(239 as u8);
+        out.push(191 as u8);
+        out.push(189 as u8);
+        return FepEscStep { out: out, next: i + 1 };
+    };
+    let accepted: i64 = fep_utf8_accepted(s, i, w);
+    if accepted == w.width {
+        let k: i64 = 0;
+        while k < w.width {
+            out.push(fep_byte(s, i + k) as u8);
+            k = k + 1;
+        }
+        return FepEscStep { out: out, next: i + w.width };
+    };
+    out.push(239 as u8);
+    out.push(191 as u8);
+    out.push(189 as u8);
+    return FepEscStep { out: out, next: i + accepted };
+}
+
+fn fep_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
+    out.push(34 as u8);
+    let i: i64 = 0;
+    while i < fep_len(s) {
+        let surrogate: i64 = fep_wtf8_at(s, i);
+        let b: i64 = fep_byte(s, i);
+        if surrogate >= 0 {
+            out = fep_push_hex4(out, surrogate);
+            i = i + 3;
+        } else if b == 34 {
+            out = fep_push_lit(out, "\\\"");
+            i = i + 1;
+        } else if b == 92 {
+            out = fep_push_lit(out, "\\\\");
+            i = i + 1;
+        } else if b == 10 {
+            out = fep_push_lit(out, "\\n");
+            i = i + 1;
+        } else if b == 13 {
+            out = fep_push_lit(out, "\\r");
+            i = i + 1;
+        } else if b == 9 {
+            out = fep_push_lit(out, "\\t");
+            i = i + 1;
+        } else if b == 8 {
+            out = fep_push_lit(out, "\\b");
+            i = i + 1;
+        } else if b == 12 {
+            out = fep_push_lit(out, "\\f");
+            i = i + 1;
+        } else if b < 32 {
+            out = fep_push_hex4(out, b);
+            i = i + 1;
+        } else if b < 128 {
+            out.push(b as u8);
+            i = i + 1;
+        } else {
+            let step: FepEscStep = fep_escape_utf8(out, s, i);
+            out = step.out;
+            i = step.next;
+        };
+    }
+    out.push(34 as u8);
+    return out;
+}
+
+fn fep_json_write_array(out: Vec<u8>, items: &Vec<JsonT>) -> Vec<u8> {
+    out.push(91 as u8);
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { out.push(44 as u8); };
+        out = fep_json_write(out, &items[i]);
+        i = i + 1;
+    }
+    out.push(93 as u8);
+    return out;
+}
+
+fn fep_json_write_object(out: Vec<u8>,
+        fields: &Vec<JsonTField>) -> Vec<u8> {
+    out.push(123 as u8);
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { out.push(44 as u8); };
+        out = fep_escape_into(out, fields[i].key);
+        out.push(58 as u8);
+        out = fep_json_write(out, &fields[i].value);
+        i = i + 1;
+    }
+    out.push(125 as u8);
+    return out;
+}
+
+fn fep_json_write(out: Vec<u8>, value: &JsonT) -> Vec<u8> {
+    return match value {
+        JsonT::JNull => { fep_push_lit(out, "null") },
+        JsonT::JBool(b) => {
+            if b {
+                fep_push_lit(out, "true")
+            } else {
+                fep_push_lit(out, "false")
+            }
+        },
+        JsonT::JNumber(raw) => {
+            let i: i64 = 0;
+            while i < fep_len(raw) {
+                out.push(fep_byte(raw, i) as u8);
+                i = i + 1;
+            }
+            out
+        },
+        JsonT::JString(s) => { fep_escape_into(out, s) },
+        JsonT::JArray(items) => {
+            let its: Vec<JsonT> = items;
+            fep_json_write_array(out, &its)
+        },
+        JsonT::JObject(fields) => {
+            let fs: Vec<JsonTField> = fields;
+            fep_json_write_object(out, &fs)
+        }
+    };
+}
+
+// Json.to_string.
+fn fep_json_to_string(value: &JsonT) -> Str {
+    return str_from_vec(fep_json_write(Vec::new(), value));
+}
+
+// ---- field accessors (List.assoc_opt: first match) ----
+
+fn fep_field_index(fields: &Vec<JsonTField>, name: Str) -> i64 {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, name) { return i; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+fn fep_string_field(fields: &Vec<JsonTField>, name: Str) -> Option<Str> {
+    let i: i64 = fep_field_index(fields, name);
+    if i < 0 { return None; };
+    return match json_t_clone(&fields[i].value) {
+        JsonT::JString(s) => { Some(s) },
+        _ => { None }
+    };
+}
+
+fn fep_strings_of(items: &Vec<JsonT>) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        match json_t_clone(&items[i]) {
+            JsonT::JString(s) => { out.push(s); },
+            _ => {}
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn fep_strings_field(fields: &Vec<JsonTField>, name: Str) -> Vec<Str> {
+    let i: i64 = fep_field_index(fields, name);
+    if i < 0 { return Vec::new(); };
+    return match json_t_clone(&fields[i].value) {
+        JsonT::JArray(items) => {
+            let its: Vec<JsonT> = items;
+            fep_strings_of(&its)
+        },
+        _ => { Vec::new() }
+    };
+}
+
+fn fep_int_field(fields: &Vec<JsonTField>, name: Str) -> i64 {
+    let i: i64 = fep_field_index(fields, name);
+    if i < 0 { return 0; };
+    let raw: Str = str_empty();
+    let is_number: bool = false;
+    match json_t_clone(&fields[i].value) {
+        JsonT::JNumber(n) => {
+            raw = n;
+            is_number = true;
+        },
+        _ => {}
+    }
+    if !is_number { return 0; };
+    return match fep_int_of_string_opt(raw) {
+        Some(v) => { v },
+        None => { 0 }
+    };
+}
+
+// List.assoc_opt name fields = Some (Json.Bool true).
+fn fep_bool_true_field(fields: &Vec<JsonTField>, name: Str) -> bool {
+    let i: i64 = fep_field_index(fields, name);
+    if i < 0 { return false; };
+    return match json_t_clone(&fields[i].value) {
+        JsonT::JBool(b) => { b },
+        _ => { false }
+    };
+}
+
+// ---- injected transport + renderer state ----
+
+// Reply queue entry kinds.
+fn fep_reply_line() -> i64 { return 0; }
+fn fep_reply_eof() -> i64 { return 1; }
+fn fep_reply_write_error() -> i64 { return 2; }
+
+struct FepReply {
+    kind: i64,
+    line: Str,
+}
+
+struct FepScript {
+    path: Str,
+    spawn_fails: bool,
+    pid: i64,
+    hello_eof: bool,
+    hello: Str,
+    replies: Vec<FepReply>,
+}
+
+struct FepDir {
+    root: Str,
+    entries: Vec<Str>,
+}
+
+struct FepTransport {
+    scripts: Vec<FepScript>,
+    exists: Vec<Str>,
+    dirs: Vec<FepDir>,
+    events: Vec<Str>,
+    has_home: bool,
+    home: Str,
+    has_xdg: bool,
+    xdg: Str,
+    cwd: Str,
+}
+
+fn fep_transport_new(cwd: Str) -> FepTransport {
+    return FepTransport {
+        scripts: Vec::new(), exists: Vec::new(), dirs: Vec::new(),
+        events: Vec::new(), has_home: false, home: str_empty(),
+        has_xdg: false, xdg: str_empty(), cwd: cwd,
+    };
+}
+
+struct FepRenderer {
+    name: Str,
+    exit_slashes: Vec<Str>,
+    keys: Vec<Str>,
+    has_session_id: bool,
+    session_id: Str,
+    global_session: bool,
+    has_title: bool,
+    title: Str,
+    blockers: bool,
+    alive: bool,
+    modal: bool,
+    sent_settled: i64,
+    sent_width: i64,
+    path: Str,
+    pid: i64,
+    replies: Vec<FepReply>,
+    reply_idx: i64,
+    sent_log: Vec<Str>,
+    closed_out: bool,
+}
+
+fn fep_renderer_blank() -> FepRenderer {
+    return FepRenderer {
+        name: str_empty(), exit_slashes: Vec::new(), keys: Vec::new(),
+        has_session_id: false, session_id: str_empty(),
+        global_session: false, has_title: false, title: str_empty(),
+        blockers: false, alive: false, modal: false,
+        sent_settled: 0, sent_width: 0, path: str_empty(), pid: 0,
+        replies: Vec::new(), reply_idx: 0, sent_log: Vec::new(),
+        closed_out: false,
+    };
+}
+
+struct FepSpawn {
+    has: bool,
+    renderer: FepRenderer,
+}
+
+fn fep_event(transport: &FepTransport, kind: string, path: Str) {
+    transport.events.push(str_cat(fep_lit(kind), path));
+}
+
+fn fep_path_exists(transport: &FepTransport, path: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(transport.exists) {
+        if str_equal(transport.exists[i], path) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn fep_script_index(transport: &FepTransport, path: Str) -> i64 {
+    let i: i64 = 0;
+    while i < len(transport.scripts) {
+        if str_equal(transport.scripts[i].path, path) { return i; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+// spawn path: missing file -> None before any process;
+// spawn failure (no script / spawn_fails) -> None; hello
+// EOF -> waitpid, None; hello not a {"type":"hello"}
+// object -> SIGTERM (kill event, no wait), None; else the
+// renderer record with hello defaults.
+fn fep_spawn(transport: &FepTransport, path: Str) -> FepSpawn {
+    let none: FepSpawn = FepSpawn {
+        has: false, renderer: fep_renderer_blank(),
+    };
+    if !fep_path_exists(transport, path) { return none; };
+    let si: i64 = fep_script_index(transport, path);
+    if si < 0 || transport.scripts[si].spawn_fails {
+        fep_event(transport, "spawnfail:", path);
+        return none;
+    };
+    fep_event(transport, "spawn:", path);
+    if transport.scripts[si].hello_eof {
+        fep_event(transport, "wait:", path);
+        return none;
+    };
+    let fields: Vec<JsonTField> = Vec::new();
+    let is_hello: bool = false;
+    match jsonm_parse(transport.scripts[si].hello) {
+        Some(value) => {
+            match value {
+                JsonT::JObject(fs) => {
+                    fields = fs;
+                    match fep_string_field(&fields, fep_lit("type")) {
+                        Some(t) => { is_hello = fep_eq(t, "hello"); },
+                        None => {}
+                    }
+                },
+                _ => {}
+            }
+        },
+        None => {}
+    }
+    if !is_hello {
+        fep_event(transport, "kill:", path);
+        return none;
+    };
+    let renderer: FepRenderer = fep_renderer_blank();
+    renderer.name = fep_lit("frontend");
+    match fep_string_field(&fields, fep_lit("name")) {
+        Some(v) => { renderer.name = v; },
+        None => {}
+    }
+    renderer.exit_slashes = fep_strings_field(&fields,
+        fep_lit("exitSlashes"));
+    renderer.keys = fep_strings_field(&fields, fep_lit("keys"));
+    match fep_string_field(&fields, fep_lit("sessionId")) {
+        Some(v) => {
+            renderer.has_session_id = true;
+            renderer.session_id = v;
+        },
+        None => {}
+    }
+    renderer.global_session = fep_bool_true_field(&fields,
+        fep_lit("globalSession"));
+    match fep_string_field(&fields, fep_lit("title")) {
+        Some(v) => {
+            renderer.has_title = true;
+            renderer.title = v;
+        },
+        None => {}
+    }
+    renderer.blockers = fep_bool_true_field(&fields, fep_lit("blockers"));
+    renderer.alive = true;
+    renderer.modal = false;
+    renderer.sent_settled = 0;
+    renderer.sent_width = 0;
+    renderer.path = path;
+    renderer.pid = transport.scripts[si].pid;
+    renderer.replies = transport.scripts[si].replies;
+    renderer.reply_idx = 0;
+    return FepSpawn { has: true, renderer: renderer };
+}
+
+// close: only when alive -- mark dead, send the cleanup
+// line, close stdin, waitpid. Idempotent; a renderer
+// already dead (EOF / write error) is left untouched.
+fn fep_close(transport: &FepTransport, renderer: &FepRenderer) {
+    if renderer.alive {
+        renderer.alive = false;
+        renderer.sent_log.push(fep_lit("{\"type\":\"cleanup\"}"));
+        renderer.closed_out = true;
+        fep_event(transport, "wait:", renderer.path);
+    };
+}
+
+struct FepFields {
+    has: bool,
+    fields: Vec<JsonTField>,
+}
+
+// request: dead renderer -> None without sending; else
+// one NDJSON line out (Json.to_string + "\n", logged
+// without the newline), one reply line in. EOF or a
+// write error marks the renderer dead and yields None;
+// an unparseable or non-object reply yields None with
+// the renderer still alive.
+fn fep_request(renderer: &FepRenderer, payload: JsonT) -> FepFields {
+    let none: FepFields = FepFields { has: false, fields: Vec::new() };
+    if !renderer.alive { return none; };
+    renderer.sent_log.push(fep_json_to_string(&payload));
+    if renderer.reply_idx >= len(renderer.replies) {
+        // Script exhausted reads as the reply EOF arm.
+        renderer.alive = false;
+        return none;
+    };
+    let reply: FepReply = renderer.replies[renderer.reply_idx];
+    renderer.reply_idx = renderer.reply_idx + 1;
+    if reply.kind == fep_reply_eof()
+        || reply.kind == fep_reply_write_error() {
+        renderer.alive = false;
+        return none;
+    };
+    return match jsonm_parse(reply.line) {
+        Some(value) => {
+            match value {
+                JsonT::JObject(fs) => {
+                    FepFields { has: true, fields: fs }
+                },
+                _ => { none }
+            }
+        },
+        None => { none }
+    };
+}
+
+// capability kind fields: {"type":kind, ...fields} -- the
+// type field is prepended even if fields carries its own.
+fn fep_capability(renderer: &FepRenderer, kind: Str,
+        fields: Vec<JsonTField>) -> FepFields {
+    let payload_fields: Vec<JsonTField> = Vec::new();
+    payload_fields.push(JsonTField {
+        key: fep_lit("type"), value: JsonT::JString(kind),
+    });
+    let i: i64 = 0;
+    while i < len(fields) {
+        payload_fields.push(JsonTField {
+            key: fields[i].key,
+            value: json_t_clone(&fields[i].value),
+        });
+        i = i + 1;
+    }
+    return fep_request(renderer, JsonT::JObject(payload_fields));
+}
+
+struct FepEntry {
+    kind: Str,
+    text: Str,
+    detail: Str,
+}
+
+struct FepFrame {
+    settled: Vec<Str>,
+    live: Vec<Str>,
+    footer: Vec<Str>,
+    cursor_row: i64,
+    cursor_col: i64,
+    has_action: bool,
+    action: Str,
+}
+
+struct FepFrameResult {
+    has: bool,
+    frame: FepFrame,
+}
+
+fn fep_entry_json(entry: &FepEntry) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(JsonTField {
+        key: fep_lit("kind"), value: JsonT::JString(entry.kind),
+    });
+    fields.push(JsonTField {
+        key: fep_lit("text"), value: JsonT::JString(entry.text),
+    });
+    fields.push(JsonTField {
+        key: fep_lit("detail"), value: JsonT::JString(entry.detail),
+    });
+    return JsonT::JObject(fields);
+}
+
+fn fep_entries_json(entries: Vec<FepEntry>, from: i64) -> JsonT {
+    let items: Vec<JsonT> = Vec::new();
+    let i: i64 = from;
+    while i < len(entries) {
+        items.push(fep_entry_json(&entries[i]));
+        i = i + 1;
+    }
+    return JsonT::JArray(items);
+}
+
+fn fep_frame_field(key: string, value: JsonT) -> JsonTField {
+    return JsonTField { key: fep_lit(key), value: value };
+}
+
+// frame payload: type/width/height/reset/settled/live in
+// that order, then state_fields appended verbatim. Reset
+// on settled shrink or width change sends the whole
+// settled list, else only the unseen tail.
+fn fep_payload_push_head(fields: &Vec<JsonTField>, width: i64,
+        height: i64, reset: bool) {
+    fields.push(fep_frame_field("type", JsonT::JString(fep_lit("frame"))));
+    fields.push(fep_frame_field("width",
+        JsonT::JNumber(fep_i64_str(width))));
+    fields.push(fep_frame_field("height",
+        JsonT::JNumber(fep_i64_str(height))));
+    fields.push(fep_frame_field("reset", JsonT::JBool(reset)));
+}
+
+fn fep_payload_push_entries(fields: &Vec<JsonTField>,
+        settled: Vec<FepEntry>, live: Vec<FepEntry>, from: i64) {
+    fields.push(fep_frame_field("settled",
+        fep_entries_json(settled, from)));
+    fields.push(fep_frame_field("live", fep_entries_json(live, 0)));
+}
+
+fn fep_payload_push_state(fields: &Vec<JsonTField>,
+        state_fields: Vec<JsonTField>) {
+    let i: i64 = 0;
+    while i < len(state_fields) {
+        fields.push(JsonTField {
+            key: state_fields[i].key,
+            value: json_t_clone(&state_fields[i].value),
+        });
+        i = i + 1;
+    }
+}
+
+fn fep_frame_payload(renderer: &FepRenderer, width: i64, height: i64,
+        settled: Vec<FepEntry>, live: Vec<FepEntry>,
+        state_fields: Vec<JsonTField>) -> JsonT {
+    let total: i64 = len(settled);
+    let reset: bool = total < renderer.sent_settled
+        || width != renderer.sent_width;
+    let from: i64 = 0;
+    if !reset { from = renderer.sent_settled; };
+    let fields: Vec<JsonTField> = Vec::new();
+    fep_payload_push_head(&fields, width, height, reset);
+    fep_payload_push_entries(&fields, settled, live, from);
+    fep_payload_push_state(&fields, state_fields);
+    return JsonT::JObject(fields);
+}
+
+fn fep_frame_blank() -> FepFrame {
+    return FepFrame {
+        settled: Vec::new(), live: Vec::new(), footer: Vec::new(),
+        cursor_row: 0, cursor_col: 0, has_action: false,
+        action: str_empty(),
+    };
+}
+
+// frame: sent_settled / sent_width advance only on a
+// frame_result reply; any other outcome is None and the
+// sent markers stay put.
+fn fep_frame(renderer: &FepRenderer, width: i64, height: i64,
+        settled: Vec<FepEntry>, live: Vec<FepEntry>,
+        state_fields: Vec<JsonTField>) -> FepFrameResult {
+    let none: FepFrameResult = FepFrameResult {
+        has: false, frame: fep_frame_blank(),
+    };
+    let total: i64 = len(settled);
+    let payload: JsonT = fep_frame_payload(renderer, width, height,
+        settled, live, state_fields);
+    let reply: FepFields = fep_request(renderer, payload);
+    if !reply.has { return none; };
+    let is_result: bool = false;
+    match fep_string_field(&reply.fields, fep_lit("type")) {
+        Some(t) => { is_result = fep_eq(t, "frame_result"); },
+        None => {}
+    }
+    if !is_result { return none; };
+    renderer.sent_settled = total;
+    renderer.sent_width = width;
+    let frame: FepFrame = fep_frame_blank();
+    frame.settled = fep_strings_field(&reply.fields, fep_lit("settled"));
+    frame.live = fep_strings_field(&reply.fields, fep_lit("live"));
+    frame.footer = fep_strings_field(&reply.fields, fep_lit("footer"));
+    frame.cursor_row = fep_int_field(&reply.fields, fep_lit("cursorRow"));
+    frame.cursor_col = fep_int_field(&reply.fields, fep_lit("cursorCol"));
+    match fep_string_field(&reply.fields, fep_lit("action")) {
+        Some(v) => {
+            frame.has_action = true;
+            frame.action = v;
+        },
+        None => {}
+    }
+    return FepFrameResult { has: true, frame: frame };
+}
+
+// key name: forwards {"type":"key","key":name}; a
+// "modal" / "unmodal" action flips renderer.modal, the
+// action (or None) is returned either way.
+fn fep_key(renderer: &FepRenderer, name: Str) -> Option<Str> {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(fep_frame_field("type", JsonT::JString(fep_lit("key"))));
+    fields.push(JsonTField {
+        key: fep_lit("key"), value: JsonT::JString(name),
+    });
+    let reply: FepFields = fep_request(renderer,
+        JsonT::JObject(fields));
+    if !reply.has { return None; };
+    let action: Option<Str> = fep_string_field(&reply.fields,
+        fep_lit("action"));
+    match action {
+        Some(v) => {
+            if fep_eq(v, "modal") { renderer.modal = true; };
+            if fep_eq(v, "unmodal") { renderer.modal = false; };
+        },
+        None => {}
+    }
+    return action;
+}
+
+// Filename.concat: "" dir yields the file; a dir ending
+// in '/' joins directly; otherwise dir + "/" + file
+// (probed: concat "a" "/b" = "a//b").
+fn fep_filename_concat(dir: Str, file: Str) -> Str {
+    if fep_len(dir) == 0 { return file; };
+    if fep_byte(dir, fep_len(dir) - 1) == 47 {
+        return str_cat(dir, file);
+    };
+    return str_cat(str_cat(dir, fep_lit("/")), file);
+}
+
+// discover roots in order: config/opencode/{plugin,
+// plugins}, cwd/.opencode/{plugin,plugins}; config is
+// XDG_CONFIG_HOME when set non-empty, else HOME/.config
+// with HOME defaulting to ".".
+fn fep_discover_roots(transport: &FepTransport) -> Vec<Str> {
+    let home: Str = fep_lit(".");
+    if transport.has_home { home = transport.home; };
+    let config: Str = fep_filename_concat(home, fep_lit(".config"));
+    if transport.has_xdg && fep_len(transport.xdg) > 0 {
+        config = transport.xdg;
+    };
+    let roots: Vec<Str> = Vec::new();
+    let config_oc: Str = fep_filename_concat(config, fep_lit("opencode"));
+    roots.push(fep_filename_concat(config_oc, fep_lit("plugin")));
+    roots.push(fep_filename_concat(config_oc, fep_lit("plugins")));
+    let cwd_oc: Str = fep_filename_concat(transport.cwd,
+        fep_lit(".opencode"));
+    roots.push(fep_filename_concat(cwd_oc, fep_lit("plugin")));
+    roots.push(fep_filename_concat(cwd_oc, fep_lit("plugins")));
+    return roots;
+}
+
+// discover candidates: per root in order, readdir entries
+// in the injected order (the original's Sys.readdir
+// order; a missing root is the Sys_error arm, skipped),
+// candidate root/entry/frontend filtered by file_exists.
+fn fep_discover_candidates(transport: &FepTransport) -> Vec<Str> {
+    let candidates: Vec<Str> = Vec::new();
+    let roots: Vec<Str> = fep_discover_roots(transport);
+    let r: i64 = 0;
+    while r < len(roots) {
+        let d: i64 = 0;
+        while d < len(transport.dirs) {
+            if str_equal(transport.dirs[d].root, roots[r]) {
+                let e: i64 = 0;
+                while e < len(transport.dirs[d].entries) {
+                    let candidate: Str = fep_filename_concat(
+                        fep_filename_concat(roots[r],
+                            transport.dirs[d].entries[e]),
+                        fep_lit("frontend"));
+                    if fep_path_exists(transport, candidate) {
+                        candidates.push(candidate);
+                    };
+                    e = e + 1;
+                }
+            };
+            d = d + 1;
+        }
+        r = r + 1;
+    }
+    return candidates;
+}
+
+struct FepFound {
+    has: bool,
+    path: Str,
+    renderer: FepRenderer,
+}
+
+// discover ~name: first candidate whose hello name
+// matches wins (left alive); a spawned mismatch is
+// closed and the scan continues; spawn failures skip.
+fn fep_discover(transport: &FepTransport, name: Str) -> FepFound {
+    let candidates: Vec<Str> = fep_discover_candidates(transport);
+    let i: i64 = 0;
+    while i < len(candidates) {
+        let spawned: FepSpawn = fep_spawn(transport, candidates[i]);
+        if spawned.has {
+            let renderer: FepRenderer = spawned.renderer;
+            if str_equal(renderer.name, name) {
+                return FepFound {
+                    has: true, path: candidates[i], renderer: renderer,
+                };
+            };
+            fep_close(transport, &renderer);
+        };
+        i = i + 1;
+    }
+    return FepFound {
+        has: false, path: str_empty(), renderer: fep_renderer_blank(),
+    };
+}

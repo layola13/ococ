@@ -1,0 +1,436 @@
+// Differential harness for the port_owner crate. Mirrors
+// port_owner_oracle.ml line for line: pure rows call the
+// port directly; describe / run_capture rows inject the
+// same lsof / ps / producer scripts the oracle runs for
+// real on PATH, and the dispatched-argv log is printed
+// the same way. Escaping matches the oracle.
+@import "../src/port_owner.sla"
+
+fn hs(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn h_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < (s.len as i64) {
+        let b: i64 = str_byte(s, i as u64);
+        if b == 92 {
+            out.push(92 as u8);
+            out.push(92 as u8);
+        } else if b == 10 {
+            out.push(92 as u8);
+            out.push(110 as u8);
+        } else if b == 13 {
+            out.push(92 as u8);
+            out.push(114 as u8);
+        } else if b == 9 {
+            out.push(92 as u8);
+            out.push(116 as u8);
+        } else if b < 32 || b >= 127 {
+            out.push(92 as u8);
+            out.push(120 as u8);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 {
+                out.push((48 + hi) as u8);
+            } else {
+                out.push((87 + hi) as u8);
+            };
+            if lo < 10 {
+                out.push((48 + lo) as u8);
+            } else {
+                out.push((87 + lo) as u8);
+            };
+        } else {
+            out.push(b as u8);
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_line(label: string, value: Str) {
+    str_println(str_cat(str_cat(hs(label), hs("=")), h_esc(value)));
+}
+
+fn h_b(v: bool) -> Str {
+    if v { return hs("1"); };
+    return hs("0");
+}
+
+fn h_opt(v: Option<Str>) -> Str {
+    return match v {
+        Some(s) => { s },
+        None => { hs("-") }
+    };
+}
+
+fn h_join(items: Vec<Str>, sep: string) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { out = str_cat(out, hs(sep)); };
+        out = str_cat(out, items[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_listeners(output: Str) -> Str {
+    let found: Vec<PowListener> = pow_listeners(output);
+    let parts: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(found) {
+        parts.push(str_cat(str_cat(found[i].pid, hs("@")),
+            found[i].address));
+        i = i + 1;
+    }
+    return h_join(parts, ",");
+}
+
+fn h_windows(output: Str) -> Str {
+    let found: Vec<PowWinListener> = pow_windows_listeners(output);
+    let parts: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(found) {
+        parts.push(str_cat(str_cat(str_cat(str_cat(found[i].pid,
+            hs("@")), found[i].address), hs(":")), found[i].port));
+        i = i + 1;
+    }
+    return h_join(parts, ",");
+}
+
+fn h_repeat(byte: i64, count: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < count {
+        out.push(byte as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+// Inject one describe scenario: lsof argv for the port and
+// ps argv for the pid describe will pick (ps_pid "" when
+// no ps call is expected).
+fn h_scenario(host: &PowHost, port: i64, lsof_out: Str, lsof_exit: i64,
+        ps_pid: string, ps_out: Str, ps_exit: i64) {
+    pow_host_clear_scripts(host);
+    let lsof_argv: Vec<Str> = Vec::new();
+    lsof_argv.push(hs("lsof"));
+    lsof_argv.push(hs("-nP"));
+    lsof_argv.push(str_cat(hs("-iTCP:"), pow_i64_str(port)));
+    lsof_argv.push(hs("-sTCP:LISTEN"));
+    lsof_argv.push(hs("-Fpn"));
+    pow_host_script(host, lsof_argv, lsof_exit, lsof_out);
+    let ps_argv: Vec<Str> = Vec::new();
+    ps_argv.push(hs("ps"));
+    ps_argv.push(hs("-o"));
+    ps_argv.push(hs("command="));
+    ps_argv.push(hs("-p"));
+    ps_argv.push(hs(ps_pid));
+    pow_host_script(host, ps_argv, ps_exit, ps_out);
+}
+
+fn h_describe(host: &PowHost, label: string, has_hostname: bool,
+        hostname: string, port: i64) {
+    h_line(label, h_opt(pow_describe(host, has_hostname, hs(hostname),
+        port)));
+}
+
+fn h_producer(host: &PowHost, output: Str, exit_code: i64) {
+    pow_host_clear_scripts(host);
+    let argv: Vec<Str> = Vec::new();
+    argv.push(hs("producer"));
+    argv.push(hs("x"));
+    pow_host_script(host, argv, exit_code, output);
+}
+
+fn h_rc(host: &PowHost, label: string, prog: string) {
+    let argv: Vec<Str> = Vec::new();
+    argv.push(hs(prog));
+    argv.push(hs("x"));
+    let out: Str = pow_run_capture(host, argv);
+    h_line(label, str_cat(str_cat(pow_i64_str(out.len as i64), hs(":")),
+        out));
+}
+
+fn h_remedy(label: string, platform: string, has_owner: bool,
+        owner: string) {
+    h_line(label, pow_remedy(hs(platform), has_owner, hs(owner)));
+}
+
+fn main() {
+    // PRE rows (ae11_s14pre oracle row set, verbatim cases)
+    h_line("port_owner.listeners",
+        h_listeners(hs("p123\nn*:4096\np456\nn127.0.0.1:4096\n")));
+    h_line("port_owner.windows_listeners", h_windows(hs(
+        "  TCP    0.0.0.0:4096    0.0.0.0:0    LISTENING    1234\n  TCP    [::1]:4097    [::]:0    LISTENING    5678\n  TCP    127.0.0.1:4098    127.0.0.1:5555    ESTABLISHED    9\n")));
+    h_line("port_owner.reserved_range", str_cat(str_cat(
+        h_opt(pow_reserved_range(hs("19405 19504 *\n20000 20010\n"),
+            19450)), hs("/")),
+        h_opt(pow_reserved_range(hs("19405 19504\n"), 80))));
+    h_line("port_owner.matches", str_cat(str_cat(str_cat(
+        h_b(pow_matches(hs("*"), true, hs("example.com"))),
+        h_b(pow_matches(hs("127.0.0.1"), true, hs("localhost")))),
+        h_b(pow_matches(hs("10.0.0.1"), true, hs("localhost")))),
+        h_b(pow_matches(hs("10.0.0.1"), false, str_empty()))));
+    h_line("port_owner.remedy_linux",
+        pow_remedy_default(true, hs("PID 1234 (opencode serve)")));
+    h_line("port_owner.remedy_windows",
+        pow_remedy(hs("win32"), true, hs("PID 1234 opencode.exe")));
+    h_line("port_owner.managed_message", pow_managed_message(4096,
+        hs("127.0.0.1"), true, hs("PID 1234 (opencode)"), false,
+        str_empty()));
+    h_line("port_owner.managed_message_range", pow_managed_message(19450,
+        hs("127.0.0.1"), false, str_empty(), true, hs("19405-19504")));
+
+    // trim (byte 11 is not a trim byte; 12 is)
+    h_line("trim_spaces", pow_trim(hs("  hello world  ")));
+    let trim_bytes: Vec<u8> = Vec::new();
+    trim_bytes.push(9 as u8); trim_bytes.push(10 as u8);
+    trim_bytes.push(13 as u8); trim_bytes.push(12 as u8);
+    trim_bytes.push(32 as u8); trim_bytes.push(120 as u8);
+    trim_bytes.push(32 as u8); trim_bytes.push(11 as u8);
+    trim_bytes.push(32 as u8); trim_bytes.push(121 as u8);
+    trim_bytes.push(32 as u8); trim_bytes.push(12 as u8);
+    trim_bytes.push(10 as u8);
+    h_line("trim_bytes", pow_trim(str_from_vec(trim_bytes)));
+    h_line("trim_empty", pow_trim(str_empty()));
+    h_line("trim_only", pow_trim(hs(" \t\n ")));
+    h_line("trim_none", pow_trim(hs("x")));
+
+    // split_ws
+    h_line("split_basic",
+        h_join(pow_split_ws(hs("  a  b\tc \t d  ")), "|"));
+    h_line("split_empty",
+        pow_i64_str(len(pow_split_ws(hs(" \t ")))));
+    h_line("split_keep_cr", h_join(pow_split_ws(hs("a\rb c\nd")), "|"));
+    h_line("split_tabs", h_join(pow_split_ws(hs("\t\ta\t\tb\t")), "|"));
+
+    // digits
+    let digit_cases: Vec<Str> = Vec::new();
+    digit_cases.push(hs("123")); digit_cases.push(str_empty());
+    digit_cases.push(hs("12a")); digit_cases.push(hs(" 12"));
+    digit_cases.push(hs("007")); digit_cases.push(hs("+1"));
+    digit_cases.push(hs("0"));
+    let digit_bits: Str = str_empty();
+    let di: i64 = 0;
+    while di < len(digit_cases) {
+        digit_bits = str_cat(digit_bits, h_b(pow_digits(digit_cases[di])));
+        di = di + 1;
+    }
+    h_line("digits", digit_bits);
+
+    h_matches_rows();
+    h_listeners_rows();
+    h_windows_rows();
+    h_range_rows();
+    h_remedy_rows();
+
+    // managed_message
+    h_line("mm_no_owner", pow_managed_message(4096, hs("127.0.0.1"),
+        false, str_empty(), false, str_empty()));
+    h_line("mm_range_owner", pow_managed_message(4096, hs("[::1]"),
+        true, hs("PID 1 (bun.exe)"), true, hs("4000-5000")));
+    h_line("mm_port0", pow_managed_message(0, hs("localhost"),
+        true, hs("another thing"), false, str_empty()));
+
+    // collapse_ws
+    h_line("collapse_basic", pow_collapse_ws(hs("  a  b\tc  ")));
+    h_line("collapse_empty", pow_collapse_ws(hs(" \t ")));
+    h_line("collapse_keep", pow_collapse_ws(hs("a\rb\nc")));
+    h_line("collapse_single", pow_collapse_ws(hs("one")));
+
+    h_host_rows();
+}
+
+fn h_matches_rows() {
+    let a: Str = str_empty();
+    a = str_cat(a, h_b(pow_matches(hs("*"), true, str_empty())));
+    a = str_cat(a, h_b(pow_matches(hs("127.0.0.1"), true,
+        hs("[localhost]"))));
+    a = str_cat(a, h_b(pow_matches(hs("::1"), true, hs("localhost"))));
+    a = str_cat(a, h_b(pow_matches(hs("[::1]"), true, hs("localhost"))));
+    a = str_cat(a, h_b(pow_matches(hs("[::1]"), true, hs("[::1]"))));
+    a = str_cat(a, h_b(pow_matches(hs("::1"), true, hs("[::1]"))));
+    h_line("matches_a", a);
+    let b: Str = str_empty();
+    b = str_cat(b, h_b(pow_matches(hs("example.com"), true,
+        hs("example.com"))));
+    b = str_cat(b, h_b(pow_matches(hs("EXAMPLE.com"), true,
+        hs("example.com"))));
+    b = str_cat(b, h_b(pow_matches(hs("localhost"), true,
+        hs("127.0.0.1"))));
+    b = str_cat(b, h_b(pow_matches(str_empty(), true, str_empty())));
+    b = str_cat(b, h_b(pow_matches(hs("[]"), true, str_empty())));
+    b = str_cat(b, h_b(pow_matches(hs("[x]"), true, hs("x"))));
+    b = str_cat(b, h_b(pow_matches(hs("x"), true, hs("[x]"))));
+    b = str_cat(b, h_b(pow_matches(hs("*"), false, str_empty())));
+    h_line("matches_b", b);
+}
+
+fn h_listeners_rows() {
+    h_line("listeners_nopid",
+        h_listeners(hs("n*:4096\np111\nn127.0.0.1:4096\n")));
+    h_line("listeners_multi",
+        h_listeners(hs("p1\nn*:80\nn[::1]:80\np2\nn10.0.0.1:81\n")));
+    h_line("listeners_colons",
+        h_listeners(hs("p7\nnlocalhost\nn:4096\nna:b:c\n")));
+    h_line("listeners_short",
+        h_listeners(hs("p\nn*:80\np9\nn\nn*:81\nx123\np10\nn*:82")));
+    h_line("listeners_pidtext",
+        h_listeners(hs("pabc\nn*:80\np 12\nn*:81\n")));
+    h_line("listeners_cr", h_listeners(hs("p123\r\nn*:4096\r\n")));
+    h_line("listeners_empty", h_listeners(str_empty()));
+    h_line("listeners_onlyp", h_listeners(hs("p123\n")));
+}
+
+fn h_windows_rows() {
+    h_line("win_proto", h_windows(hs(
+        "UDP 0.0.0.0:53 0.0.0.0:0 111\ntcp 0.0.0.0:80 0.0.0.0:0 LISTENING 222\nTCP 0.0.0.0:81 0.0.0.0:0 333\nTCP 0.0.0.0:82 0.0.0.0:0 LISTENING EXTRA 444\n")));
+    h_line("win_foreign", h_windows(hs(
+        "TCP 1.2.3.4:80 5.6.7.8:0 LISTENING 10\nTCP 1.2.3.4:81 5.6.7.8:00 LISTENING 11\nTCP 1.2.3.4:82 5.6.7.8:10 LISTENING 12\n")));
+    h_line("win_pid", h_windows(hs(
+        "TCP 1.2.3.4:80 0.0.0.0:0 LISTENING abc\nTCP 1.2.3.4:81 0.0.0.0:0 LISTENING 007\nTCP 1.2.3.4:82 0.0.0.0:0 LISTENING 12a\n")));
+    h_line("win_addr", h_windows(hs(
+        "TCP [::]:4096 [::]:0 LISTENING 1\nTCP [0.0.0.0]:4097 0.0.0.0:0 LISTENING 2\nTCP 127.0.0.1: 0.0.0.0:0 LISTENING 3\nTCP nocolon 0.0.0.0:0 LISTENING 4\nTCP [::1]4096 [::]:0 LISTENING 5\n")));
+    h_line("win_tabs",
+        h_windows(hs("\tTCP\t0.0.0.0:4096\t0.0.0.0:0\tLISTENING\t99\t\n")));
+}
+
+fn h_range_rows() {
+    let bounds: Str = h_opt(pow_reserved_range(hs("100 200\n"), 100));
+    bounds = str_cat(str_cat(bounds, hs("/")),
+        h_opt(pow_reserved_range(hs("100 200\n"), 200)));
+    bounds = str_cat(str_cat(bounds, hs("/")),
+        h_opt(pow_reserved_range(hs("100 200\n"), 99)));
+    bounds = str_cat(str_cat(bounds, hs("/")),
+        h_opt(pow_reserved_range(hs("100 200\n"), 201)));
+    h_line("range_bounds", bounds);
+    h_line("range_single", str_cat(str_cat(
+        h_opt(pow_reserved_range(hs("8080 8080\n"), 8080)), hs("/")),
+        h_opt(pow_reserved_range(hs("8080 8080 *\n"), 8080))));
+    h_line("range_zeros",
+        h_opt(pow_reserved_range(hs("00100 00200\n"), 150)));
+    h_line("range_first",
+        h_opt(pow_reserved_range(hs("100 300\n150 250\n"), 200)));
+    h_line("range_skip",
+        h_opt(pow_reserved_range(hs("100 110\n150 250\n"), 200)));
+    h_line("range_bad_rows", h_opt(pow_reserved_range(
+        hs("abc def\n100 200 x\n100 200 * *\n100\n100 200\n"), 150)));
+    h_line("range_reversed",
+        h_opt(pow_reserved_range(hs("200 100\n"), 150)));
+    h_line("range_header", h_opt(pow_reserved_range(hs(
+        "Protocol tcp Port Exclusion Ranges\n\nStart Port End Port\n---------- --------\n19405 19504 *\n"),
+        19450)));
+    h_line("range_crlf",
+        h_opt(pow_reserved_range(hs("100 200 *\r\n300 400\r\n"), 350)));
+    h_line("range_tabs",
+        h_opt(pow_reserved_range(hs("\t100\t200\t*\t\n"), 150)));
+}
+
+fn h_remedy_rows() {
+    h_remedy("rem_linux_none", "linux", false, "");
+    h_remedy("rem_linux_bun", "linux", true, "PID 1234 (bun.exe)");
+    h_remedy("rem_darwin", "darwin", true, "PID 1234 (bun.exe)");
+    h_remedy("rem_win32_upper", "WIN32", true, "PID 1234 (bun.exe)");
+    h_remedy("rem_win_none", "win32", false, "");
+    h_remedy("rem_win_badowner", "win32", true, "hello");
+    h_remedy("rem_win_pid_only", "win32", true, "PID 1234");
+    h_remedy("rem_win_paren_empty", "win32", true, "PID 1234 ()");
+    h_remedy("rem_win_bun", "win32", true, "PID 1234 (bun.exe)");
+    h_remedy("rem_win_bun_upper", "win32", true, "PID 1234 (BUN.EXE)");
+    h_remedy("rem_win_opencode", "win32", true, "PID 1234 (opencode.exe)");
+    h_remedy("rem_win_opencode_cli", "win32", true,
+        "PID 1234 (opencode-cli.exe)");
+    h_remedy("rem_win_opencode_case", "win32", true,
+        "PID 1234 (OpenCode.EXE)");
+    h_remedy("rem_win_opencode_prefix", "win32", true,
+        "PID 1234 (opencodefoo.exe)");
+    h_remedy("rem_win_bunx", "win32", true, "PID 1234 (bunx.exe)");
+    h_remedy("rem_win_bun_noexe", "win32", true, "PID 1234 (bun)");
+    h_remedy("rem_win_other", "win32", true, "PID 1234 (node.exe)");
+    h_remedy("rem_win_pid_nondigit", "win32", true, "PID abc (bun.exe)");
+    h_remedy("rem_win_pid_space", "win32", true, "PID 12 34 (bun.exe)");
+    h_remedy("rem_win_paren_extra", "win32", true,
+        "PID 1234 (bun.exe) extra");
+    h_remedy("rem_win_pid_zeros", "win32", true, "PID 007 (bun.exe)");
+}
+
+fn h_host_rows() {
+    let host: PowHost = pow_host_new();
+    h_scenario(&host, 4096, hs("p123\nn*:4096\n"), 0, "123",
+        hs("opencode serve --port 4096\n"), 0);
+    h_describe(&host, "desc_basic", false, "", 4096);
+    h_scenario(&host, 4096,
+        hs("p111\nn10.0.0.1:4096\np222\nn127.0.0.1:4096\n"), 0, "222",
+        hs("the cmd\n"), 0);
+    h_describe(&host, "desc_host_filter", true, "localhost", 4096);
+    h_scenario(&host, 4096, hs("p111\nn127.0.0.1:4096\n"), 0, "111",
+        hs("the cmd\n"), 0);
+    h_describe(&host, "desc_no_match", true, "example.com", 4096);
+    h_scenario(&host, 4096, hs("p123\nn*:4096\n"), 0, "123",
+        str_empty(), 0);
+    h_describe(&host, "desc_ps_empty", false, "", 4096);
+    h_scenario(&host, 4096, hs("p123\nn*:4096\n"), 0, "123",
+        hs("  a   b\tc \n d  \n"), 0);
+    h_describe(&host, "desc_ps_ws", false, "", 4096);
+    h_scenario(&host, 4096, hs("p123\nn*:4096\n"), 0, "123",
+        str_cat(h_repeat(97, 200), hs("\n")), 0);
+    h_describe(&host, "desc_trunc200", false, "", 4096);
+    h_scenario(&host, 4096, hs("p123\nn*:4096\n"), 0, "123",
+        str_cat(h_repeat(97, 201), hs("\n")), 0);
+    h_describe(&host, "desc_trunc201", false, "", 4096);
+    h_scenario(&host, 4096, hs("p123\nn*:4096\n"), 0, "123",
+        str_cat(str_cat(str_cat(h_repeat(97, 130), hs("   ")),
+            h_repeat(98, 130)), hs("\n")), 0);
+    h_describe(&host, "desc_trunc_long", false, "", 4096);
+    h_scenario(&host, 4096, hs("p123\nn*:4096\n"), 1, "123",
+        hs("the cmd\n"), 0);
+    h_describe(&host, "desc_lsof_fail", false, "", 4096);
+    h_scenario(&host, 4096, str_empty(), 0, "123", hs("the cmd\n"), 0);
+    h_describe(&host, "desc_lsof_empty", false, "", 4096);
+    h_scenario(&host, 4096, hs("p111\nn*:4096\np222\nn*:4096\n"), 0,
+        "111", hs("first cmd\n"), 0);
+    h_describe(&host, "desc_first_match", false, "", 4096);
+    h_scenario(&host, 0, hs("p123\nn*:0\n"), 0, "123",
+        hs("zero cmd\n"), 0);
+    h_describe(&host, "desc_port0", false, "", 0);
+    h_scenario(&host, 65535, hs("p123\nn*:65535\n"), 0, "123",
+        str_empty(), 1);
+    h_describe(&host, "desc_ps_fail", false, "", 65535);
+
+    h_producer(&host, hs("  hello\nworld  \n"), 0);
+    h_rc(&host, "rc_basic", "producer");
+    h_producer(&host, hs("hello\n"), 3);
+    h_rc(&host, "rc_nonzero", "producer");
+    h_rc(&host, "rc_missing", "po-no-such-prog-xyz");
+    h_producer(&host, str_empty(), 0);
+    h_rc(&host, "rc_empty", "producer");
+    h_producer(&host, h_repeat(98, 1100000), 0);
+    h_rc(&host, "rc_big", "producer");
+    // The oracle producer dies on SIGPIPE writing 2 MB; a
+    // signalled close is the same non-WEXITED-0 arm here.
+    h_producer(&host, h_repeat(97, 2000000), 141);
+    h_rc(&host, "rc_big_sigpipe", "producer");
+    h_producer(&host, str_cat(h_repeat(99, 1048576), hs("   ")), 0);
+    h_rc(&host, "rc_exact1mb", "producer");
+    h_producer(&host, h_repeat(100, 1048577), 0);
+    h_rc(&host, "rc_just_over", "producer");
+
+    // The oracle log only records scripts that actually
+    // spawned; the missing-program dispatch has no script
+    // to log it, so it is filtered here (the row above
+    // already covers its result).
+    let shown_calls: Vec<Str> = Vec::new();
+    let ci: i64 = 0;
+    while ci < len(host.calls) {
+        if !str_equal(host.calls[ci], hs("po-no-such-prog-xyz x")) {
+            shown_calls.push(host.calls[ci]);
+        };
+        ci = ci + 1;
+    }
+    h_line("calls_log", h_join(shown_calls, ";"));
+}

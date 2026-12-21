@@ -1,0 +1,4 @@
+name = "frontend_plugin"
+deps = ["json"]
+entry = "src/frontend_plugin.sla"
+oracle = "lib/frontend_plugin.ml"

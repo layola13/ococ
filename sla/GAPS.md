@@ -6325,3 +6325,26 @@ original with real flock (foreign child holder, SIGUSR1
 interrupt) under a temp HOME/XDG; pid-write-failure and
 mkdir EEXIST race branches are modelled without oracle rows,
 disclosed.
+
+AE11-S14-2 completion (7/7): port_owner and frontend_plugin
+landed, section complete. Verified whole+object 0 diff vs
+e5af7620 original oracle double-run byte-identical, heap
+1900000000: port_owner 93 lines (fn peak 1828),
+frontend_plugin 79 lines (peak 4922). port_owner
+run_capture/describe host surface is injected (PowHost argv
+scripts); oracle runs the original against fake lsof/ps on
+PATH. reserved_range overflow: original int_of_string
+raises Failure, SLA caps at 2^62 without raising (no oracle
+row, would crash the row set), disclosed in crate header.
+frontend_plugin process/filesystem surface is injected
+(FepTransport scripts); oracle spawns a fake renderer and
+byte-compares sent NDJSON lines. Json parse uses the json
+crate jsonm_parse (json.sla unmodified); serialization is a
+local fep_json_to_string mirror because the json crate
+serializers lack WTF-8 surrogate escaping and invalid-UTF8
+replacement, verified by differential rows. Mutex and the
+stderr drain thread are not modelled (no observable surface
+in single-threaded order), disclosed. Remaining 8 uncovered
+181 modules (context_usage, gc_policy, html_entities,
+job_recovery, proxy_flag, shutdown_deadline, tui_find,
+tui_program_status) wait for S14-3+ assignment.

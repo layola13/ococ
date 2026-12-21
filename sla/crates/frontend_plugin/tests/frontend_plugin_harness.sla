@@ -1,0 +1,888 @@
+// Differential harness for the frontend_plugin crate.
+// Mirrors frontend_plugin_oracle.ml line for line: the
+// same hello lines and reply queues the runner fixture
+// gives the real fake renderers are injected into
+// FepTransport here, and sent NDJSON lines print from
+// the renderer's sent_log where the oracle reads the
+// renderer's log.txt. FIXDIR prefixes print as FIX;
+// escaping matches the oracle.
+@import "../src/frontend_plugin.sla"
+@import "../../env_util/src/env_util.sla"
+
+fn hs(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn h_fix() -> Str {
+    let fix: Str = str_empty();
+    match sys_getenv_opt(hs("FIXDIR")) {
+        Some(v) => { fix = v; },
+        None => {}
+    }
+    return fix;
+}
+
+fn h_at(fix: Str, rel: string) -> Str {
+    return str_cat(str_cat(fix, hs("/")), hs(rel));
+}
+
+fn h_starts_at(s: Str, i: i64, pat: Str) -> bool {
+    if i + (pat.len as i64) > (s.len as i64) { return false; };
+    let k: i64 = 0;
+    while k < (pat.len as i64) {
+        if str_byte(s, (i + k) as u64) != str_byte(pat, k as u64) {
+            return false;
+        };
+        k = k + 1;
+    }
+    return true;
+}
+
+fn h_replace_all(s: Str, from: Str, into: Str) -> Str {
+    if from.len == 0 { return s; };
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < (s.len as i64) {
+        if h_starts_at(s, i, from) {
+            out = str_cat(out, into);
+            i = i + (from.len as i64);
+        } else {
+            out = str_cat(out, str_sub(s, i as u64, 1));
+            i = i + 1;
+        };
+    }
+    return out;
+}
+
+fn h_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < (s.len as i64) {
+        let b: i64 = str_byte(s, i as u64);
+        if b == 92 {
+            out.push(92 as u8);
+            out.push(92 as u8);
+        } else if b == 10 {
+            out.push(92 as u8);
+            out.push(110 as u8);
+        } else if b == 13 {
+            out.push(92 as u8);
+            out.push(114 as u8);
+        } else if b == 9 {
+            out.push(92 as u8);
+            out.push(116 as u8);
+        } else if b < 32 || b >= 127 {
+            out.push(92 as u8);
+            out.push(120 as u8);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 {
+                out.push((48 + hi) as u8);
+            } else {
+                out.push((87 + hi) as u8);
+            };
+            if lo < 10 {
+                out.push((48 + lo) as u8);
+            } else {
+                out.push((87 + lo) as u8);
+            };
+        } else {
+            out.push(b as u8);
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_line(fix: Str, label: string, value: Str) {
+    str_println(str_cat(str_cat(hs(label), hs("=")),
+        h_esc(h_replace_all(value, fix, hs("FIX")))));
+}
+
+fn h_line_str(fix: Str, label: Str, value: Str) {
+    str_println(str_cat(str_cat(label, hs("=")),
+        h_esc(h_replace_all(value, fix, hs("FIX")))));
+}
+
+fn h_b(v: bool) -> Str {
+    if v { return hs("1"); };
+    return hs("0");
+}
+
+fn h_opt(v: Option<Str>) -> Str {
+    return match v {
+        Some(s) => { s },
+        None => { hs("-") }
+    };
+}
+
+fn h_join(items: Vec<Str>, sep: string) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { out = str_cat(out, hs(sep)); };
+        out = str_cat(out, items[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_state(r: &FepRenderer) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    parts.push(r.name);
+    parts.push(h_join(r.exit_slashes, ","));
+    parts.push(h_join(r.keys, ","));
+    if r.has_session_id {
+        parts.push(r.session_id);
+    } else {
+        parts.push(hs("-"));
+    };
+    parts.push(h_b(r.global_session));
+    if r.has_title {
+        parts.push(r.title);
+    } else {
+        parts.push(hs("-"));
+    };
+    parts.push(h_b(r.blockers));
+    parts.push(h_b(r.alive));
+    parts.push(h_b(r.modal));
+    parts.push(fep_i64_str(r.sent_settled));
+    parts.push(fep_i64_str(r.sent_width));
+    parts.push(h_b(r.pid > 0));
+    return h_join(parts, "/");
+}
+
+fn h_frame_s(r: &FepRenderer, result: FepFrameResult) -> Str {
+    if !result.has {
+        return str_cat(str_cat(hs("-/"),
+            fep_i64_str(r.sent_settled)), str_cat(hs("/"),
+            fep_i64_str(r.sent_width)));
+    };
+    let parts: Vec<Str> = Vec::new();
+    parts.push(h_join(result.frame.settled, ","));
+    parts.push(h_join(result.frame.live, ","));
+    parts.push(h_join(result.frame.footer, ","));
+    parts.push(fep_i64_str(result.frame.cursor_row));
+    parts.push(fep_i64_str(result.frame.cursor_col));
+    if result.frame.has_action {
+        parts.push(result.frame.action);
+    } else {
+        parts.push(hs("-"));
+    };
+    parts.push(fep_i64_str(r.sent_settled));
+    parts.push(fep_i64_str(r.sent_width));
+    return h_join(parts, "/");
+}
+
+fn h_fields_s(result: FepFields) -> Str {
+    if !result.has { return hs("-"); };
+    return str_cat(str_cat(str_cat(str_cat(str_cat(
+        fep_i64_str(len(result.fields)), hs("/")),
+        h_opt(fep_string_field(&result.fields, hs("type")))), hs("/")),
+        fep_i64_str(fep_int_field(&result.fields, hs("n")))), str_cat(
+        hs("/"), fep_i64_str(fep_int_field(&result.fields, hs("value")))));
+}
+
+// Script builders mirroring the runner fixture configs.
+fn h_reply(replies: &Vec<FepReply>, line: string) {
+    replies.push(FepReply { kind: fep_reply_line(), line: hs(line) });
+}
+
+fn h_add(t: &FepTransport, path: Str, hello_eof: bool, hello: string,
+        replies: Vec<FepReply>) {
+    t.exists.push(path);
+    t.scripts.push(FepScript {
+        path: path, spawn_fails: false, pid: 4242,
+        hello_eof: hello_eof, hello: hs(hello), replies: replies,
+    });
+}
+
+fn h_add_fail(t: &FepTransport, path: Str) {
+    t.exists.push(path);
+    t.scripts.push(FepScript {
+        path: path, spawn_fails: true, pid: 0, hello_eof: false,
+        hello: str_empty(), replies: Vec::new(),
+    });
+}
+
+fn h_renderer(fix: Str, name: string) -> Str {
+    return str_cat(str_cat(h_at(fix, "renderers/"), hs(name)),
+        hs("/frontend"));
+}
+
+fn h_spawn_state(t: &FepTransport, fix: Str, label: string,
+        name: string) {
+    let spawned: FepSpawn = fep_spawn(t, h_renderer(fix, name));
+    if !spawned.has {
+        h_line(fix, label, hs("-"));
+        return;
+    };
+    let r: FepRenderer = spawned.renderer;
+    h_line(fix, label, h_state(&r));
+    fep_close(t, &r);
+    fep_close(t, &r);
+}
+
+fn h_field_str(key: string, value: string) -> JsonTField {
+    return JsonTField { key: hs(key), value: JsonT::JString(hs(value)) };
+}
+
+fn h_field_json(key: string, value: JsonT) -> JsonTField {
+    return JsonTField { key: hs(key), value: value };
+}
+
+fn h_entry(kind: string, text: string, detail: string) -> FepEntry {
+    return FepEntry { kind: hs(kind), text: hs(text), detail: hs(detail) };
+}
+
+fn h_bytes2(a: i64, b: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(a as u8);
+    out.push(b as u8);
+    return str_from_vec(out);
+}
+
+fn main() {
+    let fix: Str = h_fix();
+    h_pre_rows(fix);
+    h_field_rows(fix);
+    h_json_rows(fix);
+    let t: FepTransport = h_build_transport(fix);
+    h_hello_rows(&t, fix);
+    h_good_rows(&t, fix);
+    h_eof_rows(&t, fix);
+    h_line(fix, "spawn_nonexec", h_spawn_word(&t,
+        h_at(fix, "renderers/nonexec/frontend")));
+    h_line(fix, "spawn_directory", h_spawn_word(&t,
+        h_at(fix, "renderers/good")));
+    h_discover_rows(&t, fix);
+}
+
+fn h_spawn_word(t: &FepTransport, path: Str) -> Str {
+    let spawned: FepSpawn = fep_spawn(t, path);
+    if spawned.has { return hs("some"); };
+    return hs("-");
+}
+
+fn h_pre_keys() -> Vec<JsonT> {
+    let keys: Vec<JsonT> = Vec::new();
+    keys.push(JsonT::JString(hs("a")));
+    keys.push(JsonT::JNumber(hs("1")));
+    keys.push(JsonT::JString(hs("b")));
+    return keys;
+}
+
+fn h_pre_fields_a(fields: &Vec<JsonTField>) {
+    fields.push(h_field_str("name", "plug"));
+    fields.push(h_field_json("keys", JsonT::JArray(h_pre_keys())));
+}
+
+fn h_pre_fields_b(fields: &Vec<JsonTField>) {
+    fields.push(h_field_json("width", JsonT::JNumber(hs("80"))));
+    fields.push(h_field_json("bad", JsonT::JNumber(hs("x"))));
+}
+
+fn h_pre_fields() -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    h_pre_fields_a(&fields);
+    h_pre_fields_b(&fields);
+    return fields;
+}
+
+fn h_pre_print(fix: Str, fields: Vec<JsonTField>) {
+    h_line(fix, "frontend_plugin.fields", str_cat(str_cat(str_cat(
+        str_cat(str_cat(h_opt(fep_string_field(&fields, hs("name"))),
+        hs("/")), h_join(fep_strings_field(&fields, hs("keys")), ",")),
+        hs("/")), fep_i64_str(fep_int_field(&fields, hs("width")))),
+        str_cat(str_cat(hs("/"),
+        fep_i64_str(fep_int_field(&fields, hs("bad")))), str_cat(hs("/"),
+        fep_i64_str(fep_int_field(&fields, hs("missing")))))));
+}
+
+fn h_pre_rows(fix: Str) {
+    h_pre_print(fix, h_pre_fields());
+    let t0: FepTransport = fep_transport_new(fix);
+    let missing: FepSpawn = fep_spawn(&t0,
+        hs("/nonexistent-s14pre/frontend"));
+    if missing.has {
+        h_line(fix, "frontend_plugin.spawn_missing", hs("some"));
+    } else {
+        h_line(fix, "frontend_plugin.spawn_missing", hs("-"));
+    };
+}
+
+fn h_field_rows(fix: Str) {
+    h_int_cases_row(fix);
+    h_int_types_row(fix);
+    h_fields_dup_row(fix);
+    h_fields_wrong_row(fix);
+}
+
+fn h_int_case_value(raw: Str) -> Str {
+    let one: Vec<JsonTField> = Vec::new();
+    one.push(h_field_json("n", JsonT::JNumber(raw)));
+    return fep_i64_str(fep_int_field(&one, hs("n")));
+}
+
+fn h_int_cases_row(fix: Str) {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(hs("0x1F")); cases.push(hs("-5")); cases.push(hs("+5"));
+    cases.push(hs("1_000")); cases.push(hs("5.0"));
+    cases.push(hs("9999999999999999999999"));
+    cases.push(hs("0x4000000000000000"));
+    cases.push(hs("-0x7fffffffffffffff")); cases.push(hs(" 5"));
+    cases.push(hs("0b101")); cases.push(hs("0o17")); cases.push(hs("5_"));
+    cases.push(hs("_5")); cases.push(hs("0x_1")); cases.push(hs("-0"));
+    cases.push(hs("4611686018427387903"));
+    cases.push(hs("4611686018427387904"));
+    cases.push(hs("-4611686018427387904"));
+    let parts: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(cases) {
+        parts.push(h_int_case_value(cases[i]));
+        i = i + 1;
+    }
+    h_line(fix, "int_field_cases", h_join(parts, ","));
+}
+
+fn h_int_type_value(value: JsonT) -> Str {
+    let one: Vec<JsonTField> = Vec::new();
+    one.push(h_field_json("n", value));
+    return fep_i64_str(fep_int_field(&one, hs("n")));
+}
+
+fn h_int_types_row(fix: Str) {
+    let parts: Vec<Str> = Vec::new();
+    parts.push(h_int_type_value(JsonT::JBool(true)));
+    parts.push(h_int_type_value(JsonT::JString(hs("5"))));
+    parts.push(h_int_type_value(JsonT::JNull));
+    parts.push(h_int_type_value(JsonT::JArray(Vec::new())));
+    h_line(fix, "int_field_types", h_join(parts, ","));
+}
+
+fn h_dup_push_names(dup: &Vec<JsonTField>) {
+    dup.push(h_field_str("name", "first"));
+    dup.push(h_field_str("name", "second"));
+}
+
+fn h_dup_push_keys(dup: &Vec<JsonTField>, value: string) {
+    let items: Vec<JsonT> = Vec::new();
+    items.push(JsonT::JString(hs(value)));
+    dup.push(h_field_json("keys", JsonT::JArray(items)));
+}
+
+fn h_fields_dup_row(fix: Str) {
+    let dup: Vec<JsonTField> = Vec::new();
+    h_dup_push_names(&dup);
+    h_dup_push_keys(&dup, "a");
+    h_dup_push_keys(&dup, "b");
+    h_line(fix, "fields_dup_first", str_cat(str_cat(
+        h_opt(fep_string_field(&dup, hs("name"))), hs("/")),
+        h_join(fep_strings_field(&dup, hs("keys")), ",")));
+}
+
+fn h_wrong1() -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(h_field_json("name", JsonT::JNumber(hs("3"))));
+    return fields;
+}
+
+fn h_wrong2() -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(h_field_str("keys", "x"));
+    return fields;
+}
+
+fn h_wrong3() -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    let items: Vec<JsonT> = Vec::new();
+    items.push(JsonT::JNumber(hs("1")));
+    items.push(JsonT::JBool(true));
+    fields.push(h_field_json("keys", JsonT::JArray(items)));
+    return fields;
+}
+
+fn h_fields_wrong_row(fix: Str) {
+    let wrong1: Vec<JsonTField> = h_wrong1();
+    let wrong2: Vec<JsonTField> = h_wrong2();
+    let wrong3: Vec<JsonTField> = h_wrong3();
+    h_line(fix, "fields_wrong_types", str_cat(str_cat(str_cat(str_cat(
+        h_opt(fep_string_field(&wrong1, hs("name"))), hs("/")),
+        h_join(fep_strings_field(&wrong2, hs("keys")), ",")), hs("/")),
+        h_join(fep_strings_field(&wrong3, hs("keys")), ",")));
+}
+
+fn h_json_rows(fix: Str) {
+    h_json_nested_row(fix);
+    h_json_escapes_row(fix);
+    h_json_invalid_row(fix);
+    h_json_surrogate_row(fix);
+    h_json_unicode_row(fix);
+    h_json_key_row(fix);
+    h_filename_row(fix);
+}
+
+fn h_json_nested_value() -> JsonT {
+    let a_items: Vec<JsonT> = Vec::new();
+    a_items.push(JsonT::JNumber(hs("1.50e3")));
+    a_items.push(JsonT::JBool(true));
+    a_items.push(JsonT::JNull);
+    let nested: Vec<JsonTField> = Vec::new();
+    nested.push(h_field_json("a", JsonT::JArray(a_items)));
+    h_json_nested_push_bc(&nested);
+    return JsonT::JObject(nested);
+}
+
+fn h_json_nested_push_bc(nested: &Vec<JsonTField>) {
+    nested.push(h_field_json("b", JsonT::JObject(Vec::new())));
+    nested.push(h_field_json("c", JsonT::JArray(Vec::new())));
+}
+
+fn h_json_nested_row(fix: Str) {
+    let value: JsonT = h_json_nested_value();
+    h_line(fix, "json_to_string_nested", fep_json_to_string(&value));
+}
+
+fn h_push_bytes(out: &Vec<u8>, a: i64, b: i64, c: i64, d: i64) {
+    out.push(a as u8);
+    out.push(b as u8);
+    out.push(c as u8);
+    out.push(d as u8);
+}
+
+fn h_json_escapes_row(fix: Str) {
+    let bytes: Vec<u8> = Vec::new();
+    h_push_bytes(&bytes, 113, 34, 98, 115);
+    h_push_bytes(&bytes, 92, 110, 108, 10);
+    h_push_bytes(&bytes, 99, 114, 13, 116);
+    h_push_bytes(&bytes, 98, 9, 98, 115);
+    h_push_bytes(&bytes, 8, 102, 102, 12);
+    bytes.push(1 as u8);
+    bytes.push(31 as u8);
+    let value: JsonT = JsonT::JString(str_from_vec(bytes));
+    h_line(fix, "json_to_string_escapes", fep_json_to_string(&value));
+}
+
+fn h_json_invalid_row(fix: Str) {
+    let bytes: Vec<u8> = Vec::new();
+    h_push_bytes(&bytes, 255, 254, 97, 98);
+    h_push_bytes(&bytes, 99, 195, 40, 226);
+    bytes.push(130 as u8);
+    let value: JsonT = JsonT::JString(str_from_vec(bytes));
+    h_line(fix, "json_to_string_invalid", fep_json_to_string(&value));
+}
+
+fn h_json_surrogate_row(fix: Str) {
+    let bytes: Vec<u8> = Vec::new();
+    h_push_bytes(&bytes, 237, 160, 128, 120);
+    bytes.push(237 as u8);
+    bytes.push(191 as u8);
+    bytes.push(191 as u8);
+    let value: JsonT = JsonT::JString(str_from_vec(bytes));
+    h_line(fix, "json_to_string_surrogate", fep_json_to_string(&value));
+}
+
+fn h_uni_str() -> Str {
+    let bytes: Vec<u8> = Vec::new();
+    h_push_bytes(&bytes, 104, 195, 169, 108);
+    h_push_bytes(&bytes, 108, 111, 226, 134);
+    bytes.push(146 as u8);
+    return str_from_vec(bytes);
+}
+
+fn h_json_unicode_row(fix: Str) {
+    let value: JsonT = JsonT::JString(h_uni_str());
+    h_line(fix, "json_to_string_unicode", fep_json_to_string(&value));
+}
+
+fn h_json_key_row(fix: Str) {
+    let key_bytes: Vec<u8> = Vec::new();
+    h_push_bytes(&key_bytes, 107, 34, 92, 255);
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(JsonTField {
+        key: str_from_vec(key_bytes), value: JsonT::JString(hs("v")),
+    });
+    let value: JsonT = JsonT::JObject(fields);
+    h_line(fix, "json_to_string_key", fep_json_to_string(&value));
+}
+
+fn h_filename_row(fix: Str) {
+    let parts: Vec<Str> = Vec::new();
+    parts.push(fep_filename_concat(str_empty(), hs("x")));
+    parts.push(fep_filename_concat(hs("/a/"), hs("b")));
+    parts.push(fep_filename_concat(hs("a"), hs("/b")));
+    parts.push(fep_filename_concat(hs("."), hs(".config")));
+    parts.push(fep_filename_concat(hs("/"), hs("b")));
+    h_line(fix, "filename_concat", h_join(parts, "|"));
+}
+
+fn h_good_replies() -> Vec<FepReply> {
+    let replies: Vec<FepReply> = Vec::new();
+    h_reply(&replies, "{\"type\":\"frame_result\",\"settled\":[\"s1\",\"s2\"],\"live\":[\"l1\"],\"footer\":[\"f1\",2,\"f2\"],\"cursorRow\":3,\"cursorCol\":-2,\"action\":\"load-older\"}");
+    h_reply(&replies, "{\"type\":\"frame_result\",\"settled\":[\"s3\"],\"live\":[],\"footer\":[],\"cursorRow\":\"5\",\"cursorCol\":0}");
+    h_reply(&replies, "{\"type\":\"frame_result\",\"settled\":[\"only\"],\"live\":[],\"footer\":[\"f\"],\"cursorRow\":0,\"cursorCol\":1}");
+    h_reply(&replies, "{\"type\":\"frame_result\",\"settled\":[\"only\"],\"live\":[\"l1\"],\"footer\":[],\"cursorRow\":1,\"cursorCol\":1,\"action\":\"x\"}");
+    h_reply(&replies, "{\"type\":\"nope\"}");
+    h_reply(&replies, "{\"type\":\"frame_result\",\"settled\":[\"second\"],\"live\":[],\"footer\":[],\"cursorRow\":2,\"cursorCol\":2}");
+    h_reply(&replies, "{\"action\":\"modal\"}");
+    h_reply(&replies, "{\"action\":\"unmodal\"}");
+    h_reply(&replies, "{\"action\":\"scroll\"}");
+    h_reply(&replies, "{\"type\":\"key_result\"}");
+    h_reply(&replies, "{\"type\":\"cap_result\",\"value\":42}");
+    h_reply(&replies, "not json");
+    h_reply(&replies, "[1,2]");
+    h_reply(&replies, "{\"type\":\"x\"} extra");
+    // Split so the SLA lexer does not read the JSON
+    // comment opener inside the string as a comment.
+    replies.push(FepReply { kind: fep_reply_line(),
+        line: str_cat(hs("{\"type\":\"ok\", /"), hs("*c*/ \"n\":7}")) });
+    h_reply(&replies, "{\"type\":\"first\",\"type\":\"second\",\"n\":1,\"n\":2}");
+    return replies;
+}
+
+fn h_dir(t: &FepTransport, root: Str, dir_entries: Vec<Str>) {
+    t.dirs.push(FepDir { root: root, entries: dir_entries });
+}
+
+fn h_entries(a: string, b: string, c: string, d: string) -> Vec<Str> {
+    let entries: Vec<Str> = Vec::new();
+    if STR_LEN(a) > 0 { entries.push(hs(a)); };
+    if STR_LEN(b) > 0 { entries.push(hs(b)); };
+    if STR_LEN(c) > 0 { entries.push(hs(c)); };
+    if STR_LEN(d) > 0 { entries.push(hs(d)); };
+    return entries;
+}
+
+fn h_build_transport(fix: Str) -> FepTransport {
+    let t: FepTransport = fep_transport_new(h_at(fix, "cwd2"));
+    let none: Vec<FepReply> = Vec::new();
+    h_add(&t, h_renderer(fix, "minimal"), false,
+        "{\"type\":\"hello\"}", none);
+    h_add(&t, h_renderer(fix, "wrongtypes"), false,
+        "{\"type\":\"hello\",\"name\":42,\"exitSlashes\":\"x\",\"keys\":[1,true],\"sessionId\":7,\"globalSession\":\"true\",\"title\":null,\"blockers\":1}",
+        Vec::new());
+    h_add(&t, h_renderer(fix, "boolfalse"), false,
+        "{\"type\":\"hello\",\"name\":\"bf\",\"globalSession\":false,\"blockers\":false}",
+        Vec::new());
+    h_add(&t, h_renderer(fix, "duphello"), false,
+        "{\"type\":\"hello\",\"name\":\"first\",\"name\":\"second\",\"globalSession\":false,\"globalSession\":true}",
+        Vec::new());
+    t.exists.push(h_renderer(fix, "commenthello"));
+    t.scripts.push(FepScript {
+        path: h_renderer(fix, "commenthello"), spawn_fails: false,
+        pid: 4242, hello_eof: false,
+        hello: str_cat(hs("{/"), hs("*c*/ \"type\":\"hello\",\"name\":\"commented\"}")),
+        replies: Vec::new(),
+    });
+    h_add(&t, h_renderer(fix, "badtype"), false,
+        "{\"type\":\"bye\",\"name\":\"x\"}", Vec::new());
+    h_add(&t, h_renderer(fix, "notype"), false,
+        "{\"name\":\"x\"}", Vec::new());
+    h_add(&t, h_renderer(fix, "arrayhello"), false, "[1,2]", Vec::new());
+    h_add(&t, h_renderer(fix, "garbagehello"), false, "not json",
+        Vec::new());
+    h_add(&t, h_renderer(fix, "eofhello"), true, "", Vec::new());
+    h_add(&t, h_renderer(fix, "good"), false,
+        "{\"type\":\"hello\",\"name\":\"plug\",\"exitSlashes\":[\"/exit\",1,\"/quit\"],\"keys\":[\"ctrl+c\",\"tab\"],\"sessionId\":\"ses_1\",\"globalSession\":true,\"title\":\"Title\",\"blockers\":true}",
+        h_good_replies());
+    let eof_replies: Vec<FepReply> = Vec::new();
+    eof_replies.push(FepReply { kind: fep_reply_eof(), line: str_empty() });
+    h_add(&t, h_renderer(fix, "eofreply"), false,
+        "{\"type\":\"hello\",\"name\":\"eofr\"}", eof_replies);
+    let write_error: Vec<FepReply> = Vec::new();
+    write_error.push(FepReply {
+        kind: fep_reply_write_error(), line: str_empty(),
+    });
+    h_add(&t, h_renderer(fix, "exitafter"), false,
+        "{\"type\":\"hello\",\"name\":\"exiter\"}", write_error);
+    h_add_fail(&t, h_at(fix, "renderers/nonexec/frontend"));
+    h_add_fail(&t, h_at(fix, "renderers/good"));
+    h_discover_fixture(&t, fix);
+    return t;
+}
+
+fn h_discover_fixture(t: &FepTransport, fix: Str) {
+    let plugin_root: Str = h_at(fix, "home/.config/opencode/plugin");
+    h_dir(t, plugin_root, h_entries("aaa", "broken", "nofrontend",
+        "dangle"));
+    h_add(t, str_cat(plugin_root, hs("/aaa/frontend")), false,
+        "{\"type\":\"hello\",\"name\":\"other\"}", Vec::new());
+    h_add(t, str_cat(plugin_root, hs("/broken/frontend")), true, "",
+        Vec::new());
+    let plugins_root: Str = h_at(fix, "home/.config/opencode/plugins");
+    h_dir(t, plugins_root, h_entries("bbb", "", "", ""));
+    let bbb_replies: Vec<FepReply> = Vec::new();
+    h_reply(&bbb_replies, "{\"type\":\"frame_result\",\"settled\":[\"hi\"],\"live\":[],\"footer\":[],\"cursorRow\":0,\"cursorCol\":0}");
+    h_reply(&bbb_replies, "{\"action\":\"modal\"}");
+    h_add(t, str_cat(plugins_root, hs("/bbb/frontend")), false,
+        "{\"type\":\"hello\",\"name\":\"target\"}", bbb_replies);
+    let cwd_plugin: Str = h_at(fix, "cwd/.opencode/plugin");
+    h_dir(t, cwd_plugin, h_entries("ccc", "", "", ""));
+    h_add(t, str_cat(cwd_plugin, hs("/ccc/frontend")), false,
+        "{\"type\":\"hello\",\"name\":\"cwdplug\"}", Vec::new());
+    let cwd_plugins: Str = h_at(fix, "cwd/.opencode/plugins");
+    h_dir(t, cwd_plugins, h_entries("ddd", "", "", ""));
+    h_add(t, str_cat(cwd_plugins, hs("/ddd/frontend")), false,
+        "{\"type\":\"hello\",\"name\":\"target\"}", Vec::new());
+    let xdg_plugin: Str = h_at(fix, "xdgconfig/opencode/plugin");
+    h_dir(t, xdg_plugin, h_entries("eee", "", "", ""));
+    h_add(t, str_cat(xdg_plugin, hs("/eee/frontend")), false,
+        "{\"type\":\"hello\",\"name\":\"xdgplug\"}", Vec::new());
+    h_dir(t, hs("./.config/opencode/plugin"),
+        h_entries("fff", "", "", ""));
+    h_add(t, hs("./.config/opencode/plugin/fff/frontend"), false,
+        "{\"type\":\"hello\",\"name\":\"homeplug\"}", Vec::new());
+    let cwd2_plugins: Str = h_at(fix, "cwd2/.opencode/plugins");
+    h_dir(t, cwd2_plugins, h_entries("ggg", "", "", ""));
+    h_add(t, str_cat(cwd2_plugins, hs("/ggg/frontend")), false,
+        "{\"type\":\"hello\",\"name\":\"homeplug\"}", Vec::new());
+}
+
+fn h_hello_rows(t: &FepTransport, fix: Str) {
+    h_spawn_state(t, fix, "hello_minimal", "minimal");
+    h_spawn_state(t, fix, "hello_wrongtypes", "wrongtypes");
+    h_spawn_state(t, fix, "hello_boolfalse", "boolfalse");
+    h_spawn_state(t, fix, "hello_dup", "duphello");
+    h_spawn_state(t, fix, "hello_comment", "commenthello");
+    h_spawn_state(t, fix, "hello_badtype", "badtype");
+    h_spawn_state(t, fix, "hello_notype", "notype");
+    h_spawn_state(t, fix, "hello_array", "arrayhello");
+    h_spawn_state(t, fix, "hello_garbage", "garbagehello");
+    h_spawn_state(t, fix, "hello_eof", "eofhello");
+    // The oracle reads the badtype renderer's log (empty:
+    // killed before any request); the kill event is the
+    // injected counterpart.
+    let kill_event: Str = str_cat(hs("kill:"),
+        h_renderer(fix, "badtype"));
+    let seen: bool = false;
+    let i: i64 = 0;
+    while i < len(t.events) {
+        if str_equal(t.events[i], kill_event) { seen = true; };
+        i = i + 1;
+    }
+    if seen {
+        h_line(fix, "hello_badtype_log", str_empty());
+    } else {
+        h_line(fix, "hello_badtype_log", hs("no-kill"));
+    };
+}
+
+fn h_good_rows(t: &FepTransport, fix: Str) {
+    let spawned: FepSpawn = fep_spawn(t, h_renderer(fix, "good"));
+    if !spawned.has {
+        h_line(fix, "good_spawn", hs("-"));
+        return;
+    };
+    let r: FepRenderer = spawned.renderer;
+    h_line(fix, "good_spawn", h_state(&r));
+    let settled2: Vec<FepEntry> = Vec::new();
+    settled2.push(h_entry("user", "hello", ""));
+    settled2.push(h_entry("assistant", "hi \"there\"\n", "detail"));
+    let live1: Vec<FepEntry> = Vec::new();
+    live1.push(h_entry("tool", "run", "x"));
+    let state_fields: Vec<JsonTField> = Vec::new();
+    state_fields.push(h_field_str("mode", "normal"));
+    state_fields.push(h_field_json("count", JsonT::JNumber(hs("3"))));
+    h_line(fix, "frame1", h_frame_s(&r,
+        fep_frame(&r, 80, 24, settled2, live1, state_fields)));
+    let settled3: Vec<FepEntry> = Vec::new();
+    settled3.push(h_entry("user", "hello", ""));
+    settled3.push(h_entry("assistant", "hi \"there\"\n", "detail"));
+    settled3.push(h_entry("user", "again", ""));
+    h_line(fix, "frame2_grow", h_frame_s(&r,
+        fep_frame(&r, 80, 24, settled3, Vec::new(), Vec::new())));
+    let settled1: Vec<FepEntry> = Vec::new();
+    settled1.push(h_entry("user", "only", ""));
+    h_line(fix, "frame3_shrink", h_frame_s(&r,
+        fep_frame(&r, 80, 24, settled1, Vec::new(), Vec::new())));
+    let settled1b: Vec<FepEntry> = Vec::new();
+    settled1b.push(h_entry("user", "only", ""));
+    let live1b: Vec<FepEntry> = Vec::new();
+    live1b.push(h_entry("tool", "run", "x"));
+    h_line(fix, "frame4_width", h_frame_s(&r,
+        fep_frame(&r, 100, 30, settled1b, live1b, Vec::new())));
+    let settled2b: Vec<FepEntry> = Vec::new();
+    settled2b.push(h_entry("user", "only", ""));
+    settled2b.push(h_entry("user", "second", ""));
+    h_line(fix, "frame5_wrongtype", h_frame_s(&r,
+        fep_frame(&r, 100, 30, settled2b, Vec::new(), Vec::new())));
+    let settled2c: Vec<FepEntry> = Vec::new();
+    settled2c.push(h_entry("user", "only", ""));
+    settled2c.push(h_entry("user", "second", ""));
+    h_line(fix, "frame6_resend", h_frame_s(&r,
+        fep_frame(&r, 100, 30, settled2c, Vec::new(), Vec::new())));
+    h_key_row(t, fix, &r, "key_modal", "ctrl+t");
+    h_key_row(t, fix, &r, "key_unmodal", "esc");
+    h_key_row(t, fix, &r, "key_other", "a");
+    h_key_row(t, fix, &r, "key_noaction", "b");
+    h_line(fix, "capability", h_fields_s(
+        fep_capability(&r, hs("context"), h_capability_fields())));
+    h_request_row(fix, &r, "request_garbage");
+    h_request_row(fix, &r, "request_array");
+    h_request_row(fix, &r, "request_trailing");
+    h_request_row(fix, &r, "request_comment");
+    h_request_row(fix, &r, "request_dupkeys");
+    fep_close(t, &r);
+    h_line(fix, "good_closed", str_cat(str_cat(h_b(r.alive), hs("/")),
+        h_b(r.modal)));
+    fep_close(t, &r);
+    let i: i64 = 0;
+    while i < len(r.sent_log) {
+        h_line_str(fix, str_cat(hs("sent_"), fep_i64_str(i)), r.sent_log[i]);
+        i = i + 1;
+    }
+}
+
+fn h_key_row(t: &FepTransport, fix: Str, r: &FepRenderer,
+        label: string, name: string) {
+    h_line(fix, label, str_cat(str_cat(h_opt(fep_key(r, hs(name))),
+        hs("/")), h_b(r.modal)));
+}
+
+fn h_request_row(fix: Str, r: &FepRenderer, label: string) {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(h_field_str("type", "ping"));
+    h_line(fix, label, str_cat(str_cat(
+        h_fields_s(fep_request(r, JsonT::JObject(fields))), hs("/")),
+        h_b(r.alive)));
+}
+
+fn h_cap_fields_a(fields: &Vec<JsonTField>) {
+    let raw: Vec<u8> = Vec::new();
+    h_push_bytes(&raw, 255, 254, 97, 98);
+    raw.push(99 as u8);
+    fields.push(JsonTField {
+        key: hs("raw"), value: JsonT::JString(str_from_vec(raw)),
+    });
+    let surr: Vec<u8> = Vec::new();
+    surr.push(237 as u8);
+    surr.push(160 as u8);
+    surr.push(128 as u8);
+    fields.push(JsonTField {
+        key: hs("surr"), value: JsonT::JString(str_from_vec(surr)),
+    });
+    fields.push(JsonTField {
+        key: hs("ctrl"), value: JsonT::JString(h_bytes2(1, 31)),
+    });
+}
+
+fn h_cap_push_uni(fields: &Vec<JsonTField>) {
+    fields.push(JsonTField {
+        key: hs("uni"), value: JsonT::JString(h_uni_str()),
+    });
+}
+
+fn h_cap_nested_items() -> Vec<JsonT> {
+    let items: Vec<JsonT> = Vec::new();
+    items.push(JsonT::JNumber(hs("1.50")));
+    items.push(JsonT::JBool(true));
+    items.push(JsonT::JNull);
+    return items;
+}
+
+fn h_cap_push_nested(fields: &Vec<JsonTField>) {
+    let nested: Vec<JsonTField> = Vec::new();
+    nested.push(h_field_json("a", JsonT::JArray(h_cap_nested_items())));
+    fields.push(h_field_json("nested", JsonT::JObject(nested)));
+}
+
+fn h_cap_fields_b(fields: &Vec<JsonTField>) {
+    h_cap_push_uni(fields);
+    h_cap_push_nested(fields);
+    fields.push(h_field_str("type", "shadow"));
+}
+
+fn h_capability_fields() -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    h_cap_fields_a(&fields);
+    h_cap_fields_b(&fields);
+    return fields;
+}
+
+fn h_eof_rows(t: &FepTransport, fix: Str) {
+    let spawned: FepSpawn = fep_spawn(t, h_renderer(fix, "eofreply"));
+    if !spawned.has {
+        h_line(fix, "eofreply_spawn", hs("-"));
+    } else {
+        let r: FepRenderer = spawned.renderer;
+        h_line(fix, "eofreply_frame", str_cat(str_cat(
+            h_frame_s(&r, fep_frame(&r, 80, 24, Vec::new(), Vec::new(),
+                Vec::new())), hs("/")), h_b(r.alive)));
+        h_line(fix, "eofreply_key", str_cat(str_cat(
+            h_opt(fep_key(&r, hs("a"))), hs("/")), h_b(r.alive)));
+        fep_close(t, &r);
+        h_line(fix, "eofreply_closed", h_b(r.alive));
+        let i: i64 = 0;
+        while i < len(r.sent_log) {
+            h_line_str(fix, str_cat(hs("eofreply_sent_"), fep_i64_str(i)),
+                r.sent_log[i]);
+            i = i + 1;
+        }
+    };
+    let spawned2: FepSpawn = fep_spawn(t, h_renderer(fix, "exitafter"));
+    if !spawned2.has {
+        h_line(fix, "exitafter_spawn", hs("-"));
+    } else {
+        let r2: FepRenderer = spawned2.renderer;
+        h_request_row(fix, &r2, "exitafter_request");
+        h_request_row(fix, &r2, "exitafter_again");
+        fep_close(t, &r2);
+        h_line(fix, "exitafter_closed", h_b(r2.alive));
+    };
+}
+
+fn h_discover_row(t: &FepTransport, fix: Str, label: string,
+        name: string) {
+    let found: FepFound = fep_discover(t, hs(name));
+    if !found.has {
+        h_line(fix, label, hs("-"));
+        return;
+    };
+    let r: FepRenderer = found.renderer;
+    h_line(fix, label, str_cat(str_cat(str_cat(str_cat(found.path,
+        hs("/")), r.name), hs("/")), h_b(r.alive)));
+    fep_close(t, &r);
+}
+
+fn h_discover_rows(t: &FepTransport, fix: Str) {
+    // HOME/XDG unset, cwd cwd2 (transport built that way)
+    h_discover_row(t, fix, "disc_home_unset", "homeplug");
+    t.has_home = true;
+    t.home = h_at(fix, "home");
+    t.cwd = h_at(fix, "cwd");
+    h_discover_row(t, fix, "disc_other", "other");
+    let found: FepFound = fep_discover(t, hs("target"));
+    if !found.has {
+        h_line(fix, "disc_target", hs("-"));
+    } else {
+        let r: FepRenderer = found.renderer;
+        h_line(fix, "disc_target", str_cat(str_cat(str_cat(str_cat(
+            found.path, hs("/")), r.name), hs("/")), h_b(r.alive)));
+        let settled: Vec<FepEntry> = Vec::new();
+        settled.push(h_entry("user", "hi", ""));
+        h_line(fix, "disc_target_frame", h_frame_s(&r,
+            fep_frame(&r, 80, 24, settled, Vec::new(), Vec::new())));
+        h_key_row(t, fix, &r, "disc_target_key", "x");
+        fep_close(t, &r);
+    };
+    // Oracle counts cleanup lines in aaa's log; here the
+    // wait events for aaa's path are the counterpart.
+    let wait_aaa: Str = str_cat(hs("wait:"),
+        h_at(fix, "home/.config/opencode/plugin/aaa/frontend"));
+    let cleanups: i64 = 0;
+    let i: i64 = 0;
+    while i < len(t.events) {
+        if str_equal(t.events[i], wait_aaa) { cleanups = cleanups + 1; };
+        i = i + 1;
+    }
+    h_line(fix, "disc_aaa_cleanups", fep_i64_str(cleanups));
+    h_discover_row(t, fix, "disc_nope", "nope");
+    t.has_xdg = true;
+    t.xdg = h_at(fix, "xdgconfig");
+    h_discover_row(t, fix, "disc_xdg", "xdgplug");
+    t.xdg = str_empty();
+    h_discover_row(t, fix, "disc_xdg_empty", "target");
+    t.home = h_at(fix, "emptyhome");
+    h_discover_row(t, fix, "disc_cwdplug", "cwdplug");
+    h_discover_row(t, fix, "disc_cwd_target", "target");
+}
