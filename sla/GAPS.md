@@ -4943,6 +4943,29 @@ float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
   claimed 0-diff. Native leg pending xiaomao bear SA
   rerun (awaiting user release). WIP, not PASS.
 
+## AD9-video_generation-1. fn-size split complete via representation slimming
+
+- State: 18 functions over 5000 (peak h_records 125107,
+  vg_decode 76872) from JsonT value-copy expansion in
+  record model/location, blob info, and JsonT-returning
+  encode/public_job/to_job_progress/blob_info faces.
+  Mechanical statement/arm extraction alone worsened it
+  (single-value copy floor 11k-20k).
+- Fix: stored Json.t faces slimmed to canonical JSON text
+  Str (VgRunningRec/VgCompletedRec/VgErrorRec model +
+  location, VgBlobRow.info, VgWriteOk info); vg_encode /
+  vg_public_job / vg_to_job_progress / vg_blob_info return
+  JSON text directly; vg_decode split per status arm,
+  vg_decode_text for kv raw; remaining 8 harness functions
+  chained-section split. No raise.
+- Evidence: oracle 773 lines byte-identical x2, dump-sa
+  301226 (was 709179), build-js --fn-size-error 5000
+  passes, peak h_decode_matrix_x28 3880, over-5000 = 0.
+  JS golden sha ea7a586a unchanged (774 lines; vs oracle
+  only the pre-existing callback-raise face, not 0-diff).
+  Native leg pending xiaomao bear SA rerun (awaiting user
+  release). WIP, not PASS.
+
 ## AD8-oauth_exec-1. oe_parse_i64_text unified to Json.as_int
 
 - Construct: OeJ Num raw -> int (oe_int_of/oe_opt_int over

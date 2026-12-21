@@ -11,6 +11,10 @@
 //     int -> i64 (OCaml 63-bit wrap modeled where observable:
 //     vg_int_of_float; created/finished arithmetic stays inside
 //     the ms-epoch range the original uses).
+//   - Stored Json.t faces (record model/location, blob info)
+//     are canonical JSON text Str (jsonm_to_string form);
+//     encode/public_job/to_job_progress/blob_info return
+//     JSON text directly (AD9 fn-size slimming, byte-equal).
 //   - Json.t -> JsonT (json crate: json_find / jsonm_parse /
 //     jsonm_to_string / json_t_clone; json.sla unchanged).
 //     Json.as_float -> vg_as_float_bits over the json crate's
@@ -749,16 +753,16 @@ struct VgRunningRec {
     remote: Str,
     session_id: Option<Str>,
     name: Option<Str>,
-    model: JsonT,
-    location: JsonT,
+    model: Str,
+    location: Str,
     created: i64,
 }
 
 struct VgCompletedRec {
     blobs: Vec<Str>,
     finished: i64,
-    model: JsonT,
-    location: JsonT,
+    model: Str,
+    location: Str,
     created: i64,
 }
 
@@ -766,8 +770,8 @@ struct VgErrorRec {
     reason: Str,
     error: Str,
     finished: i64,
-    model: JsonT,
-    location: JsonT,
+    model: Str,
+    location: Str,
     created: i64,
 }
 
@@ -785,19 +789,19 @@ fn vg_created_of(record: &VgRecord) -> i64 {
     };
 }
 
-fn vg_model_of(record: &VgRecord) -> JsonT {
+fn vg_model_of(record: &VgRecord) -> Str {
     return match record {
-        VgRecord::VgRunning(r) => { json_t_clone(&r.model) },
-        VgRecord::VgCompleted(r) => { json_t_clone(&r.model) },
-        VgRecord::VgErrorRecord(r) => { json_t_clone(&r.model) }
+        VgRecord::VgRunning(r) => { r.model },
+        VgRecord::VgCompleted(r) => { r.model },
+        VgRecord::VgErrorRecord(r) => { r.model }
     };
 }
 
-fn vg_location_of(record: &VgRecord) -> JsonT {
+fn vg_location_of(record: &VgRecord) -> Str {
     return match record {
-        VgRecord::VgRunning(r) => { json_t_clone(&r.location) },
-        VgRecord::VgCompleted(r) => { json_t_clone(&r.location) },
-        VgRecord::VgErrorRecord(r) => { json_t_clone(&r.location) }
+        VgRecord::VgRunning(r) => { r.location },
+        VgRecord::VgCompleted(r) => { r.location },
+        VgRecord::VgErrorRecord(r) => { r.location }
     };
 }
 
@@ -812,79 +816,64 @@ fn vg_expired(record: &VgRecord, now: i64) -> bool {
 }
 
 // encode (lib/video_generation.ml:66-96)
-fn vg_encode_fields(fields: Vec<JsonTField>, model: JsonT, location: JsonT, created: i64) -> Vec<JsonTField> {
-    fields.push(JsonTField { key: vg_s("model"), value: model });
-    fields.push(JsonTField { key: vg_s("location"), value: location });
-    fields.push(JsonTField {
-        key: vg_s("created"),
-        value: JsonT::JNumber(vg_i64_str(created)),
-    });
-    return fields;
+fn vg_encode_tail(model: Str, location: Str, created: i64) -> Str {
+    return vg_cat(
+        vg_cat(vg_cat(vg_s(",\"model\":"), model),
+            vg_cat(vg_s(",\"location\":"), location)),
+        vg_cat(vg_cat(vg_s(",\"created\":"), vg_i64_str(created)),
+            vg_s("}")));
 }
 
-fn vg_encode_running_opts(fields: Vec<JsonTField>, r: &VgRunningRec) -> Vec<JsonTField> {
+fn vg_encode_running(r: &VgRunningRec) -> Str {
+    let out: Str = vg_cat(vg_s("{\"status\":\"running\",\"remote\":"),
+        vg_json_str(JsonT::JString(r.remote)));
     match r.session_id {
         Some(id) => {
-            fields.push(JsonTField { key: vg_s("sessionID"), value: JsonT::JString(id) });
+            out = vg_cat(out, vg_cat(vg_s(",\"sessionID\":"),
+                vg_json_str(JsonT::JString(id))));
         },
         None => {}
     };
     match r.name {
         Some(name) => {
-            fields.push(JsonTField { key: vg_s("name"), value: JsonT::JString(name) });
+            out = vg_cat(out, vg_cat(vg_s(",\"name\":"),
+                vg_json_str(JsonT::JString(name))));
         },
         None => {}
     };
-    return fields;
+    return vg_cat(out, vg_encode_tail(r.model, r.location, r.created));
 }
 
-fn vg_encode_running(r: &VgRunningRec) -> JsonT {
-let fields: Vec<JsonTField> = Vec::new();
-fields.push(JsonTField { key: vg_s("status"), value: JsonT::JString(vg_s("running")) });
-fields.push(JsonTField { key: vg_s("remote"), value: JsonT::JString(r.remote) });
-fields = vg_encode_running_opts(fields, r);
-JsonT::JObject(vg_encode_fields(fields, json_t_clone(&r.model), json_t_clone(&r.location), r.created))
-}
-
-fn vg_blobs_json(r: &VgCompletedRec) -> JsonT {
-    let items: Vec<JsonT> = Vec::new();
+fn vg_blobs_text(r: &VgCompletedRec) -> Str {
+    let out: Str = vg_s("[");
     let i: i64 = 0;
     while i < len(r.blobs) {
-        items.push(JsonT::JString(r.blobs[i]));
+        if i > 0 { out = vg_cat(out, vg_s(",")); };
+        out = vg_cat(out, vg_json_str(JsonT::JString(r.blobs[i])));
         i = i + 1;
     }
-    return JsonT::JArray(items);
+    return vg_cat(out, vg_s("]"));
 }
 
-fn vg_encode_completed(r: &VgCompletedRec) -> JsonT {
-let fields: Vec<JsonTField> = Vec::new();
-fields.push(JsonTField { key: vg_s("status"), value: JsonT::JString(vg_s("completed")) });
-fields.push(JsonTField { key: vg_s("blobs"), value: vg_blobs_json(r) });
-fields.push(JsonTField {
-    key: vg_s("finished"),
-    value: JsonT::JNumber(vg_i64_str(r.finished)),
-});
-JsonT::JObject(vg_encode_fields(fields, json_t_clone(&r.model), json_t_clone(&r.location), r.created))
+fn vg_encode_completed(r: &VgCompletedRec) -> Str {
+    let out: Str = vg_cat(
+        vg_cat(vg_s("{\"status\":\"completed\",\"blobs\":"),
+            vg_blobs_text(r)),
+        vg_cat(vg_s(",\"finished\":"), vg_i64_str(r.finished)));
+    return vg_cat(out, vg_encode_tail(r.model, r.location, r.created));
 }
 
-fn vg_encode_error_fields(fields: Vec<JsonTField>, r: &VgErrorRec) -> Vec<JsonTField> {
-    fields.push(JsonTField { key: vg_s("reason"), value: JsonT::JString(r.reason) });
-    fields.push(JsonTField { key: vg_s("error"), value: JsonT::JString(r.error) });
-    return fields;
+fn vg_encode_error(r: &VgErrorRec) -> Str {
+    let out: Str = vg_cat(
+        vg_cat(vg_cat(vg_s("{\"status\":\"error\",\"reason\":"),
+                vg_json_str(JsonT::JString(r.reason))),
+            vg_cat(vg_s(",\"error\":"),
+                vg_json_str(JsonT::JString(r.error)))),
+        vg_cat(vg_s(",\"finished\":"), vg_i64_str(r.finished)));
+    return vg_cat(out, vg_encode_tail(r.model, r.location, r.created));
 }
 
-fn vg_encode_error(r: &VgErrorRec) -> JsonT {
-let fields: Vec<JsonTField> = Vec::new();
-fields.push(JsonTField { key: vg_s("status"), value: JsonT::JString(vg_s("error")) });
-fields = vg_encode_error_fields(fields, r);
-fields.push(JsonTField {
-    key: vg_s("finished"),
-    value: JsonT::JNumber(vg_i64_str(r.finished)),
-});
-JsonT::JObject(vg_encode_fields(fields, json_t_clone(&r.model), json_t_clone(&r.location), r.created))
-}
-
-fn vg_encode(record: &VgRecord) -> JsonT {
+fn vg_encode(record: &VgRecord) -> Str {
     return match record {
         VgRecord::VgRunning(r) => { vg_encode_running(&r) },
         VgRecord::VgCompleted(r) => { vg_encode_completed(&r) },
@@ -917,6 +906,81 @@ fn vg_decode_int(json: &JsonT, name: Str) -> Option<i64> {
     };
 }
 
+fn vg_decode_running(json: &JsonT, model: Str, location: Str, created: i64) -> Option<VgRecord> {
+    return match vg_decode_string(json, vg_s("remote")) {
+        Some(remote) => {
+            Some(VgRecord::VgRunning(VgRunningRec {
+                remote: remote,
+                session_id: vg_decode_string(json, vg_s("sessionID")),
+                name: vg_decode_string(json, vg_s("name")),
+                model: model,
+                location: location,
+                created: created,
+            }))
+        },
+        None => { None }
+    };
+}
+
+fn vg_decode_completed(json: &JsonT, model: Str, location: Str, created: i64) -> Option<VgRecord> {
+    let finished: Option<i64> = vg_decode_int(json, vg_s("finished"));
+    return match json_find(vg_s("blobs"), json) {
+        Some(value) => {
+            match value {
+                JsonT::JArray(items) => {
+                    match finished {
+                        Some(fin) => {
+                            let blobs: Vec<Str> = Vec::new();
+                            let i: i64 = 0;
+                            while i < len(items) {
+                                match items[i] {
+                                    JsonT::JString(id) => { blobs.push(id); },
+                                    _ => {}
+                                };
+                                i = i + 1;
+                            }
+                            if len(blobs) == len(items) {
+                                Some(VgRecord::VgCompleted(VgCompletedRec {
+                                    blobs: blobs,
+                                    finished: fin,
+                                    model: model,
+                                    location: location,
+                                    created: created,
+                                }))
+                            } else { None }
+                        },
+                        None => { None }
+                    }
+                },
+                _ => { None }
+            }
+        },
+        None => { None }
+    };
+}
+
+fn vg_decode_error(json: &JsonT, model: Str, location: Str, created: i64) -> Option<VgRecord> {
+    let reason: Option<Str> = vg_decode_string(json, vg_s("reason"));
+    let error: Option<Str> = vg_decode_string(json, vg_s("error"));
+    let finished: Option<i64> = vg_decode_int(json, vg_s("finished"));
+    let good: bool = true;
+    let reason_v: Str = str_empty();
+    match reason { Some(v) => { reason_v = v; }, None => { good = false; } };
+    let error_v: Str = str_empty();
+    match error { Some(v) => { error_v = v; }, None => { good = false; } };
+    let fin_v: i64 = 0;
+    match finished { Some(v) => { fin_v = v; }, None => { good = false; } };
+    if !good { return None; };
+    return Some(VgRecord::VgErrorRecord(VgErrorRec {
+        reason: reason_v,
+        error: error_v,
+        finished: fin_v,
+        model: model,
+        location: location,
+        created: created,
+    }));
+}
+
 fn vg_decode(json: &JsonT) -> Option<VgRecord> {
     let status: Option<Str> = vg_decode_string(json, vg_s("status"));
     let model: Option<JsonT> = json_find(vg_s("model"), json);
@@ -925,11 +989,14 @@ fn vg_decode(json: &JsonT) -> Option<VgRecord> {
     let ok: bool = false;
     let status_s: Str = str_empty();
     match status { Some(s) => { status_s = s; }, None => {} };
-    let model_v: JsonT = JsonT::JNull;
-    match model { Some(m) => { model_v = m; ok = true; }, None => { ok = false; } };
-    let location_v: JsonT = JsonT::JNull;
+    let model_v: Str = vg_s("null");
+    match model {
+        Some(m) => { model_v = jsonm_to_string(&m); ok = true; },
+        None => { ok = false; }
+    };
+    let location_v: Str = vg_s("null");
     match location {
-        Some(l) => { location_v = l; },
+        Some(l) => { location_v = jsonm_to_string(&l); },
         None => { ok = false; }
     };
     let created_v: i64 = 0;
@@ -940,78 +1007,22 @@ fn vg_decode(json: &JsonT) -> Option<VgRecord> {
     match status { Some(_) => {}, None => { ok = false; } };
     if !ok { return None; };
     if str_equal(status_s, vg_s("running")) {
-        return match vg_decode_string(json, vg_s("remote")) {
-            Some(remote) => {
-                Some(VgRecord::VgRunning(VgRunningRec {
-                    remote: remote,
-                    session_id: vg_decode_string(json, vg_s("sessionID")),
-                    name: vg_decode_string(json, vg_s("name")),
-                    model: model_v,
-                    location: location_v,
-                    created: created_v,
-                }))
-            },
-            None => { None }
-        };
+        return vg_decode_running(json, model_v, location_v, created_v);
     };
     if str_equal(status_s, vg_s("completed")) {
-        let finished: Option<i64> = vg_decode_int(json, vg_s("finished"));
-        return match json_find(vg_s("blobs"), json) {
-            Some(value) => {
-                match value {
-                    JsonT::JArray(items) => {
-                        match finished {
-                            Some(fin) => {
-                                let blobs: Vec<Str> = Vec::new();
-                                let i: i64 = 0;
-                                while i < len(items) {
-                                    match items[i] {
-                                        JsonT::JString(id) => { blobs.push(id); },
-                                        _ => {}
-                                    };
-                                    i = i + 1;
-                                }
-                                if len(blobs) == len(items) {
-                                    Some(VgRecord::VgCompleted(VgCompletedRec {
-                                        blobs: blobs,
-                                        finished: fin,
-                                        model: model_v,
-                                        location: location_v,
-                                        created: created_v,
-                                    }))
-                                } else { None }
-                            },
-                            None => { None }
-                        }
-                    },
-                    _ => { None }
-                }
-            },
-            None => { None }
-        };
+        return vg_decode_completed(json, model_v, location_v, created_v);
     };
     if str_equal(status_s, vg_s("error")) {
-        let reason: Option<Str> = vg_decode_string(json, vg_s("reason"));
-        let error: Option<Str> = vg_decode_string(json, vg_s("error"));
-        let finished: Option<i64> = vg_decode_int(json, vg_s("finished"));
-        let good: bool = true;
-        let reason_v: Str = str_empty();
-        match reason { Some(v) => { reason_v = v; }, None => { good = false; } };
-        let error_v: Str = str_empty();
-        match error { Some(v) => { error_v = v; }, None => { good = false; } };
-        let fin_v: i64 = 0;
-        match finished { Some(v) => { fin_v = v; }, None => { good = false; } };
-        if !good { return None; };
-        return Some(VgRecord::VgErrorRecord(VgErrorRec {
-            reason: reason_v,
-            error: error_v,
-            finished: fin_v,
-            model: model_v,
-            location: location_v,
-            created: created_v,
-        }));
+        return vg_decode_error(json, model_v, location_v, created_v);
     };
     return None;
+}
+
+fn vg_decode_text(raw: Str) -> Option<VgRecord> {
+    return match jsonm_parse(raw) {
+        Some(json) => { vg_decode(&json) },
+        None => { None }
+    };
 }
 
 // video_path (lib/video_generation.ml:144-177)
@@ -1197,7 +1208,7 @@ fn vg_format_video_message(status: &VgProgress) -> Option<Str> {
 }
 
 // to_job_progress (lib/video_generation.ml:273-330)
-fn vg_to_job_progress(status: &VgProgress) -> Option<JsonT> {
+fn vg_to_job_progress(status: &VgProgress) -> Option<Str> {
     let queued: bool = vg_opt_pos(status.queue_position);
     let refining: bool = vg_is_refining(status);
     let progress: Option<u64> = None;
@@ -1238,28 +1249,32 @@ fn vg_to_job_progress(status: &VgProgress) -> Option<JsonT> {
             };
         }
     };
-    let fields: Vec<JsonTField> = Vec::new();
+    let out: Str = vg_s("{");
+    let n: i64 = 0;
     match progress {
         Some(bits) => {
-            fields.push(JsonTField {
-                key: vg_s("progress"),
-                value: JsonT::JNumber(vg_format_g(f64_from_bits(bits))),
-            });
+            if n > 0 { out = vg_cat(out, vg_s(",")); };
+            out = vg_cat(out, vg_cat(vg_s("\"progress\":"),
+                vg_format_g(f64_from_bits(bits))));
+            n = n + 1;
         },
         None => {}
     };
     match total {
         Some(bits) => {
-            fields.push(JsonTField {
-                key: vg_s("total"),
-                value: JsonT::JNumber(vg_format_g(f64_from_bits(bits))),
-            });
+            if n > 0 { out = vg_cat(out, vg_s(",")); };
+            out = vg_cat(out, vg_cat(vg_s("\"total\":"),
+                vg_format_g(f64_from_bits(bits))));
+            n = n + 1;
         },
         None => {}
     };
     match vg_format_video_message(status) {
         Some(message) => {
-            fields.push(JsonTField { key: vg_s("message"), value: JsonT::JString(message) });
+            if n > 0 { out = vg_cat(out, vg_s(",")); };
+            out = vg_cat(out, vg_cat(vg_s("\"message\":"),
+                vg_json_str(JsonT::JString(message))));
+            n = n + 1;
         },
         None => {}
     };
@@ -1272,30 +1287,37 @@ fn vg_to_job_progress(status: &VgProgress) -> Option<JsonT> {
     };
     match phase_out {
         Some(phase) => {
-            fields.push(JsonTField { key: vg_s("phase"), value: JsonT::JString(phase) });
+            if n > 0 { out = vg_cat(out, vg_s(",")); };
+            out = vg_cat(out, vg_cat(vg_s("\"phase\":"),
+                vg_json_str(JsonT::JString(phase))));
+            n = n + 1;
         },
         None => {}
     };
     match status.eta_seconds {
         Some(bits) => {
-            fields.push(JsonTField {
-                key: vg_s("etaSeconds"),
-                value: JsonT::JNumber(vg_format_g(f64_from_bits(bits))),
-            });
+            if n > 0 { out = vg_cat(out, vg_s(",")); };
+            out = vg_cat(out, vg_cat(vg_s("\"etaSeconds\":"),
+                vg_format_g(f64_from_bits(bits))));
+            n = n + 1;
         },
         None => {}
     };
     if len(status.preview_urls) > 0 {
-        let items: Vec<JsonT> = Vec::new();
+        if n > 0 { out = vg_cat(out, vg_s(",")); };
+        out = vg_cat(out, vg_s("\"previews\":["));
         let i: i64 = 0;
         while i < len(status.preview_urls) {
-            items.push(JsonT::JString(status.preview_urls[i]));
+            if i > 0 { out = vg_cat(out, vg_s(",")); };
+            out = vg_cat(out,
+                vg_json_str(JsonT::JString(status.preview_urls[i])));
             i = i + 1;
         }
-        fields.push(JsonTField { key: vg_s("previews"), value: JsonT::JArray(items) });
+        out = vg_cat(out, vg_s("]"));
+        n = n + 1;
     };
-    if len(fields) == 0 { return None; };
-    return Some(JsonT::JObject(fields));
+    if n == 0 { return None; };
+    return Some(vg_cat(out, vg_s("}")));
 }
 
 // blob_kind_of_mime (lib/video_generation.ml:336-343)
@@ -1322,7 +1344,7 @@ struct VgKvEntry {
 struct VgBlobRow {
     id: Str,
     hash: Str,
-    info: JsonT,
+    info: Str,
     content: Str,
 }
 
@@ -1338,7 +1360,7 @@ struct VgBlobError {
 // blob file when create_file), mirroring the real write
 // landing row+file together.
 enum VgBlobWriteOutcome {
-    VgWriteOk(JsonT, Str, bool),
+    VgWriteOk(Str, Str, bool),
     VgWriteErr(VgBlobError),
 }
 
@@ -1549,22 +1571,22 @@ fn vg_kv_index(svc: &VgService, key: Str) -> i64 {
     return -1;
 }
 
-// Kv.get: invalid JSON is a miss.
-fn vg_kv_get(svc: &VgService, key: Str) -> Option<JsonT> {
+// Kv.get raw face: stored text; invalid JSON decodes to a
+// miss in vg_load (vg_decode_text), same observable.
+fn vg_kv_get(svc: &VgService, key: Str) -> Option<Str> {
     let idx: i64 = vg_kv_index(svc, key);
-    let result: Option<JsonT> = None;
+    let result: Option<Str> = None;
     let raw_log: Str = vg_s("-");
     if idx >= 0 {
         raw_log = svc.kv[idx].raw;
-        result = jsonm_parse(svc.kv[idx].raw);
+        result = Some(svc.kv[idx].raw);
     };
     vg_log(svc, vg_cat(vg_cat(vg_cat(vg_s("kv_get "), key), vg_s(" -> ")), raw_log));
     return result;
 }
 
-// Kv.set: upsert Json.to_string value.
-fn vg_kv_set(svc: &VgService, key: Str, value: JsonT) {
-    let raw: Str = jsonm_to_string(&value);
+// Kv.set: upsert Json.to_string value (already canonical text).
+fn vg_kv_set(svc: &VgService, key: Str, raw: Str) {
     vg_log(svc, vg_cat(vg_cat(vg_cat(vg_s("kv_set "), key), vg_s(" ")), raw));
     let idx: i64 = vg_kv_index(svc, key);
     if idx >= 0 {
@@ -1602,7 +1624,7 @@ fn vg_str_cmp(a: Str, b: Str) -> i64 {
 
 struct VgKvParsed {
     key: Str,
-    value: JsonT,
+    value: Str,
 }
 
 // Kv.scan_all with ~limit (float): key-ordered prefix scan,
@@ -1646,8 +1668,8 @@ fn vg_kv_scan_all(svc: &VgService, limit_bits: u64, prefix: Str) -> Vec<VgKvPars
     let j: i64 = 0;
     while j < len(rows) {
         match jsonm_parse(rows[j].raw) {
-            Some(value) => {
-                out.push(VgKvParsed { key: rows[j].key, value: value });
+            Some(_) => {
+                out.push(VgKvParsed { key: rows[j].key, value: rows[j].raw });
                 if vg_len(keys_log) > 0 { keys_log = vg_cat(keys_log, vg_s(",")); };
                 keys_log = vg_cat(keys_log, rows[j].key);
             },
@@ -1668,13 +1690,11 @@ fn vg_kv_scan_all(svc: &VgService, limit_bits: u64, prefix: Str) -> Vec<VgKvPars
 // and never satisfy the condition; a JSON bool until reads
 // as 1/0; text/other until sorts above integers in SQLite).
 fn vg_lease_claim(svc: &VgService, key: Str, owner: Str, ttl: i64, now: i64) -> bool {
-    let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: vg_s("owner"), value: JsonT::JString(owner) });
-    fields.push(JsonTField {
-        key: vg_s("until"),
-        value: JsonT::JNumber(vg_i64_str(now + ttl)),
-    });
-    let raw: Str = vg_json_str(JsonT::JObject(fields));
+    let raw: Str = vg_cat(
+        vg_cat(vg_cat(vg_s("{\"owner\":"),
+                vg_json_str(JsonT::JString(owner))),
+            vg_cat(vg_s(",\"until\":"), vg_i64_str(now + ttl))),
+        vg_s("}"));
     let idx: i64 = vg_kv_index(svc, key);
     let claimed: bool = false;
     if idx < 0 {
@@ -1870,11 +1890,16 @@ fn vg_write_blob(svc: &VgService, session_id: Option<Str>, name: Option<Str>, mi
     return match outcome {
         VgBlobWriteOutcome::VgWriteOk(info, hash, create_file) => {
             let id: Option<Str> = None;
-            match json_find(vg_s("id"), &info) {
-                Some(v) => {
-                    match v {
-                        JsonT::JString(s) => { id = Some(s); },
-                        _ => {}
+            match jsonm_parse(info) {
+                Some(parsed) => {
+                    match json_find(vg_s("id"), &parsed) {
+                        Some(v) => {
+                            match v {
+                                JsonT::JString(s) => { id = Some(s); },
+                                _ => {}
+                            };
+                        },
+                        None => {}
                     };
                 },
                 None => {}
@@ -1885,7 +1910,7 @@ fn vg_write_blob(svc: &VgService, session_id: Option<Str>, name: Option<Str>, mi
                     let row: VgBlobRow = VgBlobRow {
                         id: id_s,
                         hash: hash,
-                        info: json_t_clone(&info),
+                        info: info,
                         content: bytes,
                     };
                     if idx >= 0 { svc.blobs[idx] = row; } else { svc.blobs.push(row); };
@@ -1907,11 +1932,11 @@ fn vg_write_blob(svc: &VgService, session_id: Option<Str>, name: Option<Str>, mi
 
 // blob_info (lib/video_generation.ml:394-404): Blob_store.get
 // then find_row + is_hash + file exists.
-fn vg_blob_info(svc: &VgService, id: Str) -> Option<JsonT> {
+fn vg_blob_info(svc: &VgService, id: Str) -> Option<Str> {
     vg_log(svc, vg_cat(vg_s("blob_get "), id));
     let idx: i64 = vg_blob_row_index(svc, id);
     if idx < 0 { return None; };
-    let info: JsonT = json_t_clone(&svc.blobs[idx].info);
+    let info: Str = svc.blobs[idx].info;
     vg_log(svc, vg_cat(vg_s("blob_find_row "), id));
     let hash: Str = svc.blobs[idx].hash;
     if vg_blob_is_hash(hash) && vg_file_exists(svc, vg_blob_file(svc, hash)) {
@@ -1963,7 +1988,7 @@ fn vg_remove_blob(svc: &VgService, id: Str) {
 // load
 fn vg_load(svc: &VgService, id: Str) -> Option<VgRecord> {
     return match vg_kv_get(svc, vg_cat(vg_prefix(), id)) {
-        Some(json) => { vg_decode(&json) },
+        Some(raw) => { vg_decode_text(raw) },
         None => { None }
     };
 }
@@ -2007,14 +2032,15 @@ fn vg_finish(svc: &VgService, id: Str, job: &VgRecord, outcome: VgOutcome, now: 
             })
         }
     };
+    let encoded: Str = vg_encode(&record);
     let sql: Str = vg_cat(
         vg_cat(vg_cat(vg_s("UPDATE kv SET value = "),
-            vg_sql_text(vg_json_str(vg_encode(&record)))),
+            vg_sql_text(encoded)),
             vg_cat(vg_s(", time_updated = "), vg_i64_str(now))),
         vg_cat(vg_cat(vg_s(" WHERE key = "), vg_sql_text(vg_cat(vg_prefix(), id))),
             vg_s(" AND json_extract(value, '$.status') = 'running' RETURNING key;")));
     let result: VgExecResult = vg_sql_exec_finish(
-        svc, sql, vg_cat(vg_prefix(), id), vg_json_str(vg_encode(&record)));
+        svc, sql, vg_cat(vg_prefix(), id), encoded);
     let updated: bool = false;
     if !result.is_error {
         let i: i64 = 0;
@@ -2038,8 +2064,31 @@ fn vg_finish(svc: &VgService, id: Str, job: &VgRecord, outcome: VgOutcome, now: 
     return updated;
 }
 
+fn vg_public_completed(svc: &VgService, id: Str, r: &VgCompletedRec) -> Option<Str> {
+    let infos: Str = vg_s("[");
+    let n: i64 = 0;
+    let i: i64 = 0;
+    while i < len(r.blobs) {
+        match vg_blob_info(svc, r.blobs[i]) {
+            Some(info) => {
+                if n > 0 { infos = vg_cat(infos, vg_s(",")); };
+                infos = vg_cat(infos, info);
+                n = n + 1;
+            },
+            None => {}
+        };
+        i = i + 1;
+    }
+    if n == 0 { return None; };
+    return Some(vg_cat(
+        vg_cat(vg_cat(vg_s("{\"id\":"),
+                vg_json_str(JsonT::JString(id))),
+            vg_s(",\"status\":\"completed\",\"blobs\":")),
+        vg_cat(infos, vg_s("]}"))));
+}
+
 // public_job
-fn vg_public_job(svc: &VgService, id: Str, now: i64) -> Option<JsonT> {
+fn vg_public_job(svc: &VgService, id: Str, now: i64) -> Option<Str> {
     return match vg_load(svc, id) {
         None => { None },
         Some(record) => {
@@ -2048,38 +2097,23 @@ fn vg_public_job(svc: &VgService, id: Str, now: i64) -> Option<JsonT> {
             } else {
                 match record {
                     VgRecord::VgRunning(_) => {
-                        let fields: Vec<JsonTField> = Vec::new();
-                        fields.push(JsonTField { key: vg_s("id"), value: JsonT::JString(id) });
-                        fields.push(JsonTField { key: vg_s("status"), value: JsonT::JString(vg_s("running")) });
-                        Some(JsonT::JObject(fields))
+                        Some(vg_cat(
+                            vg_cat(vg_s("{\"id\":"),
+                                vg_json_str(JsonT::JString(id))),
+                            vg_s(",\"status\":\"running\"}")))
                     },
                     VgRecord::VgErrorRecord(r) => {
-                        let fields: Vec<JsonTField> = Vec::new();
-                        fields.push(JsonTField { key: vg_s("id"), value: JsonT::JString(id) });
-                        fields.push(JsonTField { key: vg_s("status"), value: JsonT::JString(vg_s("error")) });
-                        fields.push(JsonTField { key: vg_s("reason"), value: JsonT::JString(r.reason) });
-                        fields.push(JsonTField { key: vg_s("error"), value: JsonT::JString(r.error) });
-                        Some(JsonT::JObject(fields))
+                        Some(vg_cat(
+                            vg_cat(vg_cat(vg_s("{\"id\":"),
+                                    vg_json_str(JsonT::JString(id))),
+                                vg_cat(vg_s(",\"status\":\"error\",\"reason\":"),
+                                    vg_json_str(JsonT::JString(r.reason)))),
+                            vg_cat(vg_cat(vg_s(",\"error\":"),
+                                    vg_json_str(JsonT::JString(r.error))),
+                                vg_s("}"))))
                     },
                     VgRecord::VgCompleted(r) => {
-                        let infos: Vec<JsonT> = Vec::new();
-                        let i: i64 = 0;
-                        while i < len(r.blobs) {
-                            match vg_blob_info(svc, r.blobs[i]) {
-                                Some(info) => { infos.push(info); },
-                                None => {}
-                            };
-                            i = i + 1;
-                        }
-                        if len(infos) == 0 {
-                            None
-                        } else {
-                            let fields: Vec<JsonTField> = Vec::new();
-                            fields.push(JsonTField { key: vg_s("id"), value: JsonT::JString(id) });
-                            fields.push(JsonTField { key: vg_s("status"), value: JsonT::JString(vg_s("completed")) });
-                            fields.push(JsonTField { key: vg_s("blobs"), value: JsonT::JArray(infos) });
-                            Some(JsonT::JObject(fields))
-                        }
+                        vg_public_completed(svc, id, &r)
                     }
                 }
             }
@@ -2091,7 +2125,7 @@ fn vg_public_job(svc: &VgService, id: Str, now: i64) -> Option<JsonT> {
 
 fn vg_cb_status(svc: &VgService, id: Str, job: &VgRecord) -> VgStatusOutcome {
     vg_log(svc, vg_cat(vg_cat(vg_cat(vg_s("cb_status id="), id), vg_s(" job=")),
-        vg_json_str(vg_encode(job))));
+        vg_encode(job)));
     if svc.status_pos < len(svc.status_script) {
         let outcome: VgStatusOutcome = svc.status_script[svc.status_pos];
         svc.status_pos = svc.status_pos + 1;
@@ -2102,7 +2136,7 @@ fn vg_cb_status(svc: &VgService, id: Str, job: &VgRecord) -> VgStatusOutcome {
 
 fn vg_cb_download(svc: &VgService, id: Str, job: &VgRecord) -> VgDownloadOutcome {
     vg_log(svc, vg_cat(vg_cat(vg_cat(vg_s("cb_download id="), id), vg_s(" job=")),
-        vg_json_str(vg_encode(job))));
+        vg_encode(job)));
     if svc.download_pos < len(svc.download_script) {
         let outcome: VgDownloadOutcome = svc.download_script[svc.download_pos];
         svc.download_pos = svc.download_pos + 1;
@@ -2111,15 +2145,15 @@ fn vg_cb_download(svc: &VgService, id: Str, job: &VgRecord) -> VgDownloadOutcome
     return VgDownloadOutcome::VgDownloadErr(vg_s("unknown"), vg_s("no download script"));
 }
 
-fn vg_cb_progress(svc: &VgService, id: Str, progress: JsonT) -> bool {
+fn vg_cb_progress(svc: &VgService, id: Str, progress: Str) -> bool {
     vg_log(svc, vg_cat(vg_cat(vg_cat(vg_s("cb_progress id="), id), vg_s(" progress=")),
-        jsonm_to_string(&progress)));
+        progress));
     return svc.progress_raises;
 }
 
 fn vg_cb_cancel(svc: &VgService, id: Str, job: &VgRecord) -> bool {
     vg_log(svc, vg_cat(vg_cat(vg_cat(vg_s("cb_cancel id="), id), vg_s(" job=")),
-        vg_json_str(vg_encode(job))));
+        vg_encode(job)));
     return svc.cancel_raises;
 }
 
@@ -2130,7 +2164,7 @@ fn vg_check(svc: &VgService, retry_delay_bits: u64, id: Str, now: i64) -> bool {
     let loaded: Option<VgRecord> = vg_load(svc, id);
     let job: VgRecord = VgRecord::VgErrorRecord(VgErrorRec {
         reason: str_empty(), error: str_empty(), finished: 0,
-        model: JsonT::JNull, location: JsonT::JNull, created: 0,
+        model: vg_s("null"), location: vg_s("null"), created: 0,
     });
     let is_running: bool = false;
     match loaded {
@@ -2148,7 +2182,7 @@ fn vg_check(svc: &VgService, retry_delay_bits: u64, id: Str, now: i64) -> bool {
         _ => {
             VgRunningRec {
                 remote: str_empty(), session_id: None, name: None,
-                model: JsonT::JNull, location: JsonT::JNull, created: 0,
+                model: vg_s("null"), location: vg_s("null"), created: 0,
             }
         }
     };
@@ -2303,7 +2337,7 @@ fn vg_tick(svc: &VgService, retry_delay_bits: u64, now: i64) {
         let key: Str = rows[i].key;
         let id: Str = vg_sub(key, vg_len(vg_prefix()),
             vg_len(key) - vg_len(vg_prefix()));
-        match vg_decode(&rows[i].value) {
+        match vg_decode_text(rows[i].value) {
             None => { vg_kv_remove(svc, key); },
             Some(record) => {
                 if vg_expired(&record, now) {
