@@ -7068,3 +7068,24 @@ the before run. Runner toolchain paths
 modernized and ORACLE_ONLY mode added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-oauth_refresh-1. oauth_refresh volume convergence (P2 face65)
+
+Next unconverged crate in the face18 re-ranking
+(212202 dump-sa lines; baseline 92ded0a).
+Converged by the face4-14 push method: shared
+or_push_*/h_push_* helpers at 46 push sites (26
+src + 20 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+92ded0a): before 212202 lines / 7572577 B, after
+204494 lines / 7292824 B (-3.6% lines, -3.7%
+bytes). Fn-size over-5000 0 -> 0, peak
+or_refresh_via_endpoint 4188 (was case_rq 4395).
+Oracle 156 lines sha df5fbf73, double-run
+identical. JS node --jitless at --fn-size-error
+5000: 156/156, byte-identical to the before run
+(3 pre-existing diff lines vs oracle on both
+sides). Runner toolchain paths modernized and
+ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

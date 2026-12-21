@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 # oauth_refresh object-mode differential. Fixture: locks/
+# P2 face65 volume convergence: shared or_push_*/
+# h_push_* helpers at 46 push sites; dump-sa 212202
+# -> 204494 lines (7572577 -> 7292824 B,
+# -3.6%/-3.7%), fn-size over5000 0 -> 0 peak
+# or_refresh_via_endpoint 4188. Oracle 156 lines sha
+# df5fbf73 double-run identical; JS node --jitless
+# 156/156 byte-identical to before (3 pre-existing
+# diff lines vs oracle both sides). Runner paths
+# modernized + ORACLE_ONLY/SKIP_NATIVE; native
+# pending bear SA rerun (WIP, not PASS).
 # dir in each tree for the file-lock case. Oracle stores
 # are real Credential stores; the SLA side mirrors the
 # store surface locally (GAPS.md G69).
@@ -7,10 +17,10 @@ set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/oauth_refresh"
 EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-p-evidence}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
@@ -34,9 +44,11 @@ FIXDIR="$WORK/fix" timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/oauth_ref
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/oauth_refresh_oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/oauth_refresh_ocaml.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/oauth_refresh_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/oauth_refresh_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/oauth_refresh_dump.err"; exit 1; }
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()

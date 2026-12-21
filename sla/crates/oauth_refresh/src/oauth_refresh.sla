@@ -29,6 +29,16 @@
 @import "../../json/src/json.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 @import "sa_std/fs.sai"
+
+// P2 face65: shared push helpers (volume convergence).
+fn or_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn or_push_entry(v: &Vec<OrEntry>, x: OrEntry) { v.push(x); }
+fn or_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn or_push_pair(v: &Vec<OrPair>, x: OrPair) { v.push(x); }
+fn or_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn or_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn or_push_cacheentry(v: &Vec<OrCacheEntry>, x: OrCacheEntry) { v.push(x); }
+
 extern "C" fn sa_time_unix_ms() -> i64;
 
 fn or_s(s: string) -> Str {
@@ -42,14 +52,14 @@ fn or_i64_str(v: i64) -> Str {
     if neg { n = 0 - v; };
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits.push((48 + (n % 10)) as u8);
+        or_push_u8(&digits, (48 + (n % 10)) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { or_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        or_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -133,7 +143,7 @@ fn or_remove(store: &OrStore, id: Str) -> bool {
     let kept: Vec<OrEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(store.rows) {
-        if i != idx { kept.push(or_entry_copy(&store.rows[i])); };
+        if i != idx { or_push_entry(&kept, or_entry_copy(&store.rows[i])); };
         i = i + 1;
     }
     store.rows = kept;
@@ -155,7 +165,7 @@ fn or_lock_filename(id: Str) -> Str {
     while i < id.len {
         let c: i64 = str_byte(id, i);
         let ok: bool = (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 45 || c == 95 || c == 46;
-        if ok { out.push(c as u8); } else { out.push(95 as u8); };
+        if ok { or_push_u8(&out, c as u8); } else { or_push_u8(&out, 95 as u8); };
         i = i + 1;
     }
     let mid: Str = str_from_vec(out);
@@ -254,7 +264,7 @@ fn or_pending_remove(io: &OrRefreshIo, id: Str) {
     let kept: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(io.pending) {
-        if !str_equal(io.pending[i], id) { kept.push(io.pending[i]); };
+        if !str_equal(io.pending[i], id) { or_push_str(&kept, io.pending[i]); };
         i = i + 1;
     }
     io.pending = kept;
@@ -322,7 +332,7 @@ fn or_refresh_finish(store: &OrStore, io: &OrRefreshIo, id: Str, entry: &OrEntry
     or_update(store, id, false, str_empty(), true, value);
     if value.kind == 1 && value.access.len == 0 && value.refresh.len == 0
         && (current.access.len > 0 || current.refresh.len > 0) && record_updated {
-        io.updated.push(str_cat(str_cat(entry.integration_id, or_s("|")), id));
+        or_push_str(&io.updated, str_cat(str_cat(entry.integration_id, or_s("|")), id));
     };
     return or_ok_outcome(OrOutcome { kind: 0, value: or_value_copy(value) });
 }
@@ -331,7 +341,7 @@ fn or_refresh(store: &OrStore, io: &OrRefreshIo, lock_dir: Option<Str>, timeout_
     if or_pending_has(io, id) {
         return or_err_outcome(or_s("credential refresh already in progress"));
     };
-    io.pending.push(id);
+    or_push_str(&io.pending, id);
     let result: OrRefreshResult = or_err_outcome(str_empty());
     let raised: bool = false;
     let raise_msg: Str = str_empty();
@@ -344,9 +354,9 @@ fn or_refresh(store: &OrStore, io: &OrRefreshIo, lock_dir: Option<Str>, timeout_
                 raised = true;
                 raise_msg = or_s("No such file or directory");
             } else {
-                io.lock_log.push(str_cat(or_s("lock:"), or_lock_filename(id)));
+                or_push_str(&io.lock_log, str_cat(or_s("lock:"), or_lock_filename(id)));
                 result = or_refresh_body(store, io, timeout_ms, id, record_updated);
-                io.lock_log.push(str_cat(or_s("unlock:"), or_lock_filename(id)));
+                or_push_str(&io.lock_log, str_cat(or_s("unlock:"), or_lock_filename(id)));
             };
         },
         None => {
@@ -493,13 +503,13 @@ fn or_form_encode_one(text: Str) -> Str {
         let c: i64 = str_byte(text, i);
         let unreserved: bool = (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 45 || c == 95 || c == 46 || c == 126;
         if unreserved {
-            out.push(c as u8);
+            or_push_u8(&out, c as u8);
         } else if c == 32 {
-            out.push(43 as u8);
+            or_push_u8(&out, 43 as u8);
         } else {
-            out.push(37 as u8);
-            out.push(str_byte(hex, (c / 16) as u64) as u8);
-            out.push(str_byte(hex, (c % 16) as u64) as u8);
+            or_push_u8(&out, 37 as u8);
+            or_push_u8(&out, str_byte(hex, (c / 16) as u64) as u8);
+            or_push_u8(&out, str_byte(hex, (c % 16) as u64) as u8);
         };
         i = i + 1;
     }
@@ -536,11 +546,11 @@ fn or_refresh_request(url: Str, client_id: Str, has_resource: bool, resource: St
         return OrReqResult { ok: false, error: or_s("credential is not an OAuth credential"), request: OrTokenRequest { url: str_empty(), content_type: str_empty(), body: str_empty() } };
     };
     let pairs: Vec<OrPair> = Vec::new();
-    pairs.push(OrPair { name: or_s("grant_type"), value: or_s("refresh_token") });
-    pairs.push(OrPair { name: or_s("client_id"), value: client_id });
-    pairs.push(OrPair { name: or_s("refresh_token"), value: current.refresh });
+    or_push_pair(&pairs, OrPair { name: or_s("grant_type"), value: or_s("refresh_token") });
+    or_push_pair(&pairs, OrPair { name: or_s("client_id"), value: client_id });
+    or_push_pair(&pairs, OrPair { name: or_s("refresh_token"), value: current.refresh });
     if has_resource {
-        pairs.push(OrPair { name: or_s("resource"), value: resource });
+        or_push_pair(&pairs, OrPair { name: or_s("resource"), value: resource });
     };
     return OrReqResult {
         ok: true, error: str_empty(),
@@ -555,7 +565,7 @@ fn or_split_scope(scope: Str) -> Vec<JsonT> {
     while i <= scope.len {
         if i == scope.len || str_byte(scope, i) == 32 {
             if i > start {
-                scopes.push(JsonT::JString(str_sub(scope, start, i - start)));
+                or_push_jsont(&scopes, JsonT::JString(str_sub(scope, start, i - start)));
             };
             start = i + 1;
         };
@@ -576,12 +586,12 @@ fn or_apply_token_response(now_ms: i64, current: &OrCredValue, tokens: &OrTokenR
             let i: i64 = 0;
             while i < len(metadata) {
                 if !str_equal(metadata[i].key, or_s("scopes")) {
-                    kept.push(JsonTField { key: metadata[i].key, value: json_t_clone(&metadata[i].value) });
+                    or_push_jsontfield(&kept, JsonTField { key: metadata[i].key, value: json_t_clone(&metadata[i].value) });
                 };
                 i = i + 1;
             }
         };
-        kept.push(JsonTField { key: or_s("scopes"), value: JsonT::JArray(or_split_scope(tokens.scope)) });
+        or_push_jsontfield(&kept, JsonTField { key: or_s("scopes"), value: JsonT::JArray(or_split_scope(tokens.scope)) });
         metadata = kept;
         has_metadata = true;
     };
@@ -692,9 +702,9 @@ fn or_external_token(provider: &OrExternalProvider, scope: Str, now_ms: i64, has
     };
     provider.fetch.calls = provider.fetch.calls + 1;
     if has_metadata {
-        provider.fetch.seen.push(json_t_to_string(JsonT::JObject(metadata)));
+        or_push_str(&provider.fetch.seen, json_t_to_string(JsonT::JObject(metadata)));
     } else {
-        provider.fetch.seen.push(or_s("-"));
+        or_push_str(&provider.fetch.seen, or_s("-"));
     };
     if has_metadata && or_metadata_has(metadata, or_s("fail")) {
         return OrExtResult { ok: false, error: provider.fetch.error, token: cached };
@@ -713,7 +723,7 @@ fn or_external_token(provider: &OrExternalProvider, scope: Str, now_ms: i64, has
         j = j + 1;
     }
     if !replaced {
-        provider.cache.push(OrCacheEntry { scope: scope, token: token });
+        or_push_cacheentry(&provider.cache, OrCacheEntry { scope: scope, token: token });
     };
     return OrExtResult { ok: true, error: str_empty(), token: token };
 }

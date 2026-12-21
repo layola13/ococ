@@ -4,6 +4,13 @@
 @import "../src/oauth_refresh.sla"
 @import "../../env_util/src/env_util.sla"
 
+// P2 face65: shared push helpers (volume convergence).
+fn h_push_entry(v: &Vec<OrEntry>, x: OrEntry) { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn h_push_pair(v: &Vec<OrPair>, x: OrPair) { v.push(x); }
+fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+
+
 fn line(name: string, value: Str) {
     str_println(str_cat(str_cat(str_from_string(format("{}", name)), or_s("=")), value));
 }
@@ -63,7 +70,7 @@ fn oauth_def() -> OrCredValue {
 
 fn mk_store1(id: string, value: OrCredValue) -> OrStore {
     let rows: Vec<OrEntry> = Vec::new();
-    rows.push(OrEntry { id: or_s(id), integration_id: or_s("int1"), label: or_s("default"), active: true, value: value });
+    h_push_entry(&rows, OrEntry { id: or_s(id), integration_id: or_s("int1"), label: or_s("default"), active: true, value: value });
     return OrStore { rows: rows };
 }
 
@@ -79,25 +86,25 @@ fn show_store(name: string, store: &OrStore, id: string) {
 
 fn seq1(a: i64) -> Vec<i64> {
     let v: Vec<i64> = Vec::new();
-    v.push(a);
+    h_push_i64(&v, a);
     return v;
 }
 
 fn seq3(a: i64, b: i64, c: i64) -> Vec<i64> {
     let v: Vec<i64> = Vec::new();
-    v.push(a); v.push(b); v.push(c);
+    h_push_i64(&v, a); h_push_i64(&v, b); h_push_i64(&v, c);
     return v;
 }
 
 fn seq4(a: i64, b: i64, c: i64, d: i64) -> Vec<i64> {
     let v: Vec<i64> = Vec::new();
-    v.push(a); v.push(b); v.push(c); v.push(d);
+    h_push_i64(&v, a); h_push_i64(&v, b); h_push_i64(&v, c); h_push_i64(&v, d);
     return v;
 }
 
 fn seq2(a: i64, b: i64) -> Vec<i64> {
     let v: Vec<i64> = Vec::new();
-    v.push(a); v.push(b);
+    h_push_i64(&v, a); h_push_i64(&v, b);
     return v;
 }
 
@@ -399,14 +406,14 @@ fn case_pt() {
     line("ig3", bstr(or_is_invalid_grant(or_s("nope"))));
     line("ig4", bstr(or_is_invalid_grant(or_s("{\"error\":123}"))));
     let pairs1: Vec<OrPair> = Vec::new();
-    pairs1.push(OrPair { name: or_s("a b"), value: or_s("x+y") });
-    pairs1.push(OrPair { name: or_s("k~"), value: or_s("%") });
-    pairs1.push(OrPair { name: str_empty(), value: str_empty() });
+    h_push_pair(&pairs1, OrPair { name: or_s("a b"), value: or_s("x+y") });
+    h_push_pair(&pairs1, OrPair { name: or_s("k~"), value: or_s("%") });
+    h_push_pair(&pairs1, OrPair { name: str_empty(), value: str_empty() });
     line("fe1", or_form_encode(&pairs1));
     let pairs0: Vec<OrPair> = Vec::new();
     line("fe2", or_form_encode(&pairs0));
     let pairs3: Vec<OrPair> = Vec::new();
-    pairs3.push(OrPair { name: or_s("k"), value: or_s("é") });
+    h_push_pair(&pairs3, OrPair { name: or_s("k"), value: or_s("é") });
     line("fe3", or_form_encode(&pairs3));
 }
 
@@ -440,9 +447,9 @@ fn case_rq() {
     let ap2v: OrCredValue = or_apply_token_response(1000, &defv, &t60);
     line("ap2", show_value(&ap2v));
     let meta3: Vec<JsonTField> = Vec::new();
-    meta3.push(JsonTField { key: or_s("x"), value: JsonT::JNumber(or_s("1")) });
+    h_push_jsontfield(&meta3, JsonTField { key: or_s("x"), value: JsonT::JNumber(or_s("1")) });
     let empty_arr: Vec<JsonT> = Vec::new();
-    meta3.push(JsonTField { key: or_s("scopes"), value: JsonT::JArray(empty_arr) });
+    h_push_jsontfield(&meta3, JsonTField { key: or_s("scopes"), value: JsonT::JArray(empty_arr) });
     let cur3: OrCredValue = or_oauth(or_s("m1"), or_s("r1"), or_s("a1"), 1000000, true, meta3);
     let tsc: OrTokenResponse = tok(false, 0, true, "a b  c");
     let ap3v: OrCredValue = or_apply_token_response(1000, &cur3, &tsc);
@@ -451,7 +458,7 @@ fn case_rq() {
     let ap4v: OrCredValue = or_apply_token_response(1000, &defv, &ts1);
     line("ap4", show_value(&ap4v));
     let meta5: Vec<JsonTField> = Vec::new();
-    meta5.push(JsonTField { key: or_s("x"), value: JsonT::JNumber(or_s("1")) });
+    h_push_jsontfield(&meta5, JsonTField { key: or_s("x"), value: JsonT::JNumber(or_s("1")) });
     let cur5: OrCredValue = or_oauth(or_s("m1"), or_s("r1"), or_s("a1"), 1000000, true, meta5);
     let ap5v: OrCredValue = or_apply_token_response(1000, &cur5, &t0);
     line("ap5", show_value(&ap5v));
@@ -530,10 +537,10 @@ fn case_et() {
     et("et3", &provider, "", 1700000, false, &nom);
     et("et4", &provider, "", 1699999, false, &nom);
     let meta5: Vec<JsonTField> = Vec::new();
-    meta5.push(JsonTField { key: or_s("tenant"), value: JsonT::JString(or_s("t1")) });
+    h_push_jsontfield(&meta5, JsonTField { key: or_s("tenant"), value: JsonT::JString(or_s("t1")) });
     et("et5", &provider, "b", 1000000, true, &meta5);
     let meta6: Vec<JsonTField> = Vec::new();
-    meta6.push(JsonTField { key: or_s("fail"), value: JsonT::JBool(true) });
+    h_push_jsontfield(&meta6, JsonTField { key: or_s("fail"), value: JsonT::JBool(true) });
     et("et6", &provider, "c", 1000000, true, &meta6);
     let seen: Str = str_empty();
     let i: i64 = 0;
