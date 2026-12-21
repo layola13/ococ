@@ -33,31 +33,31 @@ struct CoEntry {
 
 // ---- JsonE helpers (Json.find / as_string / as_bool / as_int) ----
 
-fn co_clone_json_push(out: Vec<JsonE>, item: &JsonE) -> Vec<JsonE> {
+fn co_clone_json_push(out: &Vec<JsonE>, item: &JsonE) {
     out.push(co_clone_json(item));
-    return out;
+
 }
 
 fn co_clone_json_arr(items: &Vec<JsonE>) -> JsonE {
     let out: Vec<JsonE> = Vec::new();
     let i: u64 = 0;
     while i < items.len() {
-        out = co_clone_json_push(out, &items[i]);
+        co_clone_json_push(&out, &items[i]);
         i = i + 1;
     }
     return JsonE::Arr(out);
 }
 
-fn co_clone_json_pair_push(out: Vec<JsonEPair>, pair: &JsonEPair) -> Vec<JsonEPair> {
+fn co_clone_json_pair_push(out: &Vec<JsonEPair>, pair: &JsonEPair) {
     out.push(JsonEPair { key: pair.key, value: co_clone_json(&pair.value) });
-    return out;
+
 }
 
 fn co_clone_json_obj(fields: &Vec<JsonEPair>) -> JsonE {
     let out: Vec<JsonEPair> = Vec::new();
     let i: u64 = 0;
     while i < fields.len() {
-        out = co_clone_json_pair_push(out, &fields[i]);
+        co_clone_json_pair_push(&out, &fields[i]);
         i = i + 1;
     }
     return JsonE::Obj(out);
@@ -189,91 +189,91 @@ fn co_clone_entry(entry: &CoEntry) -> CoEntry {
     return CoEntry { kind: entry.kind, config: co_clone_config(&entry.config), path: entry.path };
 }
 
-fn co_entries_push_slot(out: Vec<CoEntry>) -> Vec<CoEntry> {
+fn co_entries_push_slot(out: &Vec<CoEntry>) {
     out.push(co_entry_directory(co_lit("")));
-    return out;
+
 }
 
-fn co_entries_set2(out: Vec<CoEntry>, idx: u64, e: CoEntry) -> Vec<CoEntry> {
+fn co_entries_set2(out: &Vec<CoEntry>, idx: u64, e: CoEntry) {
     out[idx] = e;
-    return out;
+
 }
 
-fn co_entries_set(out: Vec<CoEntry>, idx: u64, entry: &CoEntry) -> Vec<CoEntry> {
-    return co_entries_set2(out, idx, co_clone_entry(entry));
+fn co_entries_set(out: &Vec<CoEntry>, idx: u64, entry: &CoEntry) {
+    co_entries_set2(&out, idx, co_clone_entry(entry));
 }
 
-fn co_entries_push(out: Vec<CoEntry>, entry: &CoEntry) -> Vec<CoEntry> {
-    out = co_entries_push_slot(out);
+fn co_entries_push(out: &Vec<CoEntry>, entry: &CoEntry) {
+    co_entries_push_slot(&out);
     let idx: u64 = out.len() - 1;
-    return co_entries_set(out, idx, entry);
+    co_entries_set(&out, idx, entry);
 }
 
 fn co_clone_entries(entries: &Vec<CoEntry>) -> Vec<CoEntry> {
     let out: Vec<CoEntry> = Vec::new();
     let i: u64 = 0;
     while i < entries.len() {
-        out = co_entries_push(out, &entries[i]);
+        co_entries_push(&out, &entries[i]);
         i = i + 1;
     }
     return out;
 }
 
-fn co_script_push_slot(out: Vec<Vec<CoEntry>>) -> Vec<Vec<CoEntry>> {
+fn co_script_push_slot(out: &Vec<Vec<CoEntry>>) {
     out.push(Vec::new());
-    return out;
+
 }
 
-fn co_script_set2(out: Vec<Vec<CoEntry>>, idx: u64, entries: Vec<CoEntry>) -> Vec<Vec<CoEntry>> {
+fn co_script_set2(out: &Vec<Vec<CoEntry>>, idx: u64, entries: Vec<CoEntry>) {
     out[idx] = entries;
-    return out;
+
 }
 
-fn co_script_set(out: Vec<Vec<CoEntry>>, idx: u64, entries: &Vec<CoEntry>) -> Vec<Vec<CoEntry>> {
-    return co_script_set2(out, idx, co_clone_entries(entries));
+fn co_script_set(out: &Vec<Vec<CoEntry>>, idx: u64, entries: &Vec<CoEntry>) {
+    co_script_set2(&out, idx, co_clone_entries(entries));
 }
 
-fn co_script_push(out: Vec<Vec<CoEntry>>, entries: &Vec<CoEntry>) -> Vec<Vec<CoEntry>> {
-    out = co_script_push_slot(out);
+fn co_script_push(out: &Vec<Vec<CoEntry>>, entries: &Vec<CoEntry>) {
+    co_script_push_slot(&out);
     let idx: u64 = out.len() - 1;
-    return co_script_set(out, idx, entries);
+    co_script_set(&out, idx, entries);
 }
 
 fn co_clone_script(script: &Vec<Vec<CoEntry>>) -> Vec<Vec<CoEntry>> {
     let out: Vec<Vec<CoEntry>> = Vec::new();
     let i: u64 = 0;
     while i < script.len() {
-        out = co_script_push(out, &script[i]);
+        co_script_push(&out, &script[i]);
         i = i + 1;
     }
     return out;
 }
 
-fn co_strs_push(out: Vec<Str>, s: Str) -> Vec<Str> {
+fn co_strs_push(out: &Vec<Str>, s: Str) {
     out.push(s);
-    return out;
+
 }
 
 fn co_clone_strs(strs: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: u64 = 0;
     while i < strs.len() {
-        out = co_strs_push(out, strs[i]);
+        co_strs_push(&out, strs[i]);
         i = i + 1;
     }
     return out;
 }
 
-fn co_str_script_push(out: Vec<Vec<Str>>, strs: &Vec<Str>) -> Vec<Vec<Str>> {
+fn co_str_script_push(out: &Vec<Vec<Str>>, strs: &Vec<Str>) {
     out.push(co_clone_strs(strs));
-    return out;
+
 }
 
 fn co_clone_str_script(script: &Vec<Vec<Str>>) -> Vec<Vec<Str>> {
     let out: Vec<Vec<Str>> = Vec::new();
     let i: u64 = 0;
     while i < script.len() {
-        out = co_str_script_push(out, &script[i]);
+        co_str_script_push(&out, &script[i]);
         i = i + 1;
     }
     return out;
@@ -499,7 +499,7 @@ fn co_script_documents(load_script: &Vec<Vec<Str>>, cursor: i64) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: u64 = 0;
     while i < load_script[index as u64].len() {
-        out = co_strs_push(out, load_script[index as u64][i]);
+        co_strs_push(&out, load_script[index as u64][i]);
         i = i + 1;
     }
     return out;
@@ -569,21 +569,21 @@ struct CoShell {
     on_updated_count: i64,
 }
 
-fn co_shell_editors_push(out: Vec<CoShellEditor>, editor: &CoShellEditor) -> Vec<CoShellEditor> {
+fn co_shell_editors_push(out: &Vec<CoShellEditor>, editor: &CoShellEditor) {
     let e: CoShellEditor = match editor {
         CoShellEditor::CoShellApply => { CoShellEditor::CoShellApply },
         CoShellEditor::CoShellSet(value) => { CoShellEditor::CoShellSet(value) },
         CoShellEditor::CoShellNoop => { CoShellEditor::CoShellNoop },
     };
     out.push(e);
-    return out;
+
 }
 
 fn co_clone_shell_editors(editors: &Vec<CoShellEditor>) -> Vec<CoShellEditor> {
     let out: Vec<CoShellEditor> = Vec::new();
     let i: u64 = 0;
     while i < editors.len() {
-        out = co_shell_editors_push(out, &editors[i]);
+        co_shell_editors_push(&out, &editors[i]);
         i = i + 1;
     }
     return out;
@@ -646,7 +646,7 @@ fn co_shell_reload_ref(sh: &CoShell) -> CoShell {
 }
 
 fn co_shell_with_editor(sh: &CoShell, editor: CoShellEditor) -> CoShell {
-    let editors: Vec<CoShellEditor> = co_shell_editors_push(co_clone_shell_editors(&sh.editors), &editor);
+    let editors: Vec<CoShellEditor> = co_clone_shell_editors(&sh.editors); co_shell_editors_push(&editors, &editor);
     return co_shell_rebuild(co_clone_opt_str(&sh.shell), editors, co_clone_entries(&sh.loaded), sh.on_updated_count);
 }
 
@@ -677,20 +677,20 @@ struct CoToolOutput {
     loaded: Vec<CoEntry>,
 }
 
-fn co_tool_editors_push(out: Vec<CoToolEditor>, editor: &CoToolEditor) -> Vec<CoToolEditor> {
+fn co_tool_editors_push(out: &Vec<CoToolEditor>, editor: &CoToolEditor) {
     let e: CoToolEditor = match editor {
         CoToolEditor::CoToolApply => { CoToolEditor::CoToolApply },
         CoToolEditor::CoToolSet(max_lines, max_bytes) => { CoToolEditor::CoToolSet(max_lines, max_bytes) },
     };
     out.push(e);
-    return out;
+
 }
 
 fn co_clone_tool_editors(editors: &Vec<CoToolEditor>) -> Vec<CoToolEditor> {
     let out: Vec<CoToolEditor> = Vec::new();
     let i: u64 = 0;
     while i < editors.len() {
-        out = co_tool_editors_push(out, &editors[i]);
+        co_tool_editors_push(&out, &editors[i]);
         i = i + 1;
     }
     return out;
@@ -767,7 +767,7 @@ fn co_tool_reload_ref(tool: &CoToolOutput) -> CoToolOutput {
 }
 
 fn co_tool_with_editor(tool: &CoToolOutput, editor: CoToolEditor) -> CoToolOutput {
-    let editors: Vec<CoToolEditor> = co_tool_editors_push(co_clone_tool_editors(&tool.editors), &editor);
+    let editors: Vec<CoToolEditor> = co_clone_tool_editors(&tool.editors); co_tool_editors_push(&editors, &editor);
     return co_tool_rebuild(tool.max_lines, tool.max_bytes, editors, co_clone_entries(&tool.loaded));
 }
 
@@ -799,20 +799,20 @@ struct CoSnapshot {
     loaded: Vec<CoEntry>,
 }
 
-fn co_snap_editors_push(out: Vec<CoSnapEditor>, editor: &CoSnapEditor) -> Vec<CoSnapEditor> {
+fn co_snap_editors_push(out: &Vec<CoSnapEditor>, editor: &CoSnapEditor) {
     let e: CoSnapEditor = match editor {
         CoSnapEditor::CoSnapApply => { CoSnapEditor::CoSnapApply },
         CoSnapEditor::CoSnapSet(value) => { CoSnapEditor::CoSnapSet(value) },
     };
     out.push(e);
-    return out;
+
 }
 
 fn co_clone_snap_editors(editors: &Vec<CoSnapEditor>) -> Vec<CoSnapEditor> {
     let out: Vec<CoSnapEditor> = Vec::new();
     let i: u64 = 0;
     while i < editors.len() {
-        out = co_snap_editors_push(out, &editors[i]);
+        co_snap_editors_push(&out, &editors[i]);
         i = i + 1;
     }
     return out;
@@ -853,7 +853,7 @@ fn co_snapshot_reload_ref(snap: &CoSnapshot) -> CoSnapshot {
 }
 
 fn co_snapshot_with_editor(snap: &CoSnapshot, editor: CoSnapEditor) -> CoSnapshot {
-    let editors: Vec<CoSnapEditor> = co_snap_editors_push(co_clone_snap_editors(&snap.editors), &editor);
+    let editors: Vec<CoSnapEditor> = co_clone_snap_editors(&snap.editors); co_snap_editors_push(&editors, &editor);
     return co_snapshot_rebuild(snap.enabled, snap.local, snap.vcs_git, editors, co_clone_entries(&snap.loaded));
 }
 
@@ -902,7 +902,7 @@ struct CoWebsearch {
     loaded: Vec<CoEntry>,
 }
 
-fn co_ws_editors_push(out: Vec<CoWsEditor>, editor: &CoWsEditor) -> Vec<CoWsEditor> {
+fn co_ws_editors_push(out: &Vec<CoWsEditor>, editor: &CoWsEditor) {
     let e: CoWsEditor = match editor {
         CoWsEditor::CoWsApply => { CoWsEditor::CoWsApply },
         CoWsEditor::CoWsSetSelection(selection) => { CoWsEditor::CoWsSetSelection(co_ws_clone_selection(&selection)) },
@@ -910,14 +910,14 @@ fn co_ws_editors_push(out: Vec<CoWsEditor>, editor: &CoWsEditor) -> Vec<CoWsEdit
         CoWsEditor::CoWsClearProviders => { CoWsEditor::CoWsClearProviders },
     };
     out.push(e);
-    return out;
+
 }
 
 fn co_clone_ws_editors(editors: &Vec<CoWsEditor>) -> Vec<CoWsEditor> {
     let out: Vec<CoWsEditor> = Vec::new();
     let i: u64 = 0;
     while i < editors.len() {
-        out = co_ws_editors_push(out, &editors[i]);
+        co_ws_editors_push(&out, &editors[i]);
         i = i + 1;
     }
     return out;
@@ -941,16 +941,16 @@ fn co_ws_mem_assoc(providers: &Vec<CoWsPair>, id: Str) -> bool {
     return found;
 }
 
-fn co_ws_providers_push(out: Vec<CoWsPair>, id: Str, name: Str) -> Vec<CoWsPair> {
+fn co_ws_providers_push(out: &Vec<CoWsPair>, id: Str, name: Str) {
     out.push(CoWsPair { id: id, name: name });
-    return out;
+
 }
 
 fn co_ws_clone_providers(providers: &Vec<CoWsPair>) -> Vec<CoWsPair> {
     let out: Vec<CoWsPair> = Vec::new();
     let i: u64 = 0;
     while i < providers.len() {
-        out = co_ws_providers_push(out, providers[i].id, providers[i].name);
+        co_ws_providers_push(&out, providers[i].id, providers[i].name);
         i = i + 1;
     }
     return out;
@@ -998,7 +998,7 @@ fn co_ws_add_provider(providers: &Vec<CoWsPair>, id: Str, name: Str) -> Vec<CoWs
     if co_ws_mem_assoc(providers, id) {
         return co_ws_clone_providers(providers);
     };
-    return co_ws_providers_push(co_ws_clone_providers(providers), id, name);
+    let out: Vec<CoWsPair> = co_ws_clone_providers(providers); co_ws_providers_push(&out, id, name); return out;
 }
 
 fn co_ws_apply_apply(ws: &CoWebsearch) -> CoWebsearch {
@@ -1045,7 +1045,7 @@ fn co_ws_reload_ref(ws: &CoWebsearch) -> CoWebsearch {
 }
 
 fn co_ws_with_editor(ws: &CoWebsearch, editor: CoWsEditor) -> CoWebsearch {
-    let editors: Vec<CoWsEditor> = co_ws_editors_push(co_clone_ws_editors(&ws.editors), &editor);
+    let editors: Vec<CoWsEditor> = co_clone_ws_editors(&ws.editors); co_ws_editors_push(&editors, &editor);
     return co_ws_rebuild(co_ws_clone_providers(&ws.providers), co_ws_clone_selection(&ws.selection), &editors, co_ws_clone_selection(&ws.stored), &ws.loaded);
 }
 

@@ -91,32 +91,32 @@ fn opt_json_s(v: Option<JsonE>) -> Str {
     };
 }
 
-fn fields_push_step(out: Vec<JsonEPair>, key: string, value: &JsonE) -> Vec<JsonEPair> {
+fn fields_push_step(out: &Vec<JsonEPair>, key: string, value: &JsonE) {
     out.push(JsonEPair { key: co_lit(key), value: co_clone_json(value) });
-    return out;
+
 }
 
-fn entries_push_step(out: Vec<CoEntry>, entry: &CoEntry) -> Vec<CoEntry> {
-    return co_entries_push(out, entry);
+fn entries_push_step(out: &Vec<CoEntry>, entry: &CoEntry) {
+    co_entries_push(&out, entry);
 }
 
-fn script_push_step(out: Vec<Vec<CoEntry>>, entries: &Vec<CoEntry>) -> Vec<Vec<CoEntry>> {
-    return co_script_push(out, entries);
+fn script_push_step(out: &Vec<Vec<CoEntry>>, entries: &Vec<CoEntry>) {
+    co_script_push(&out, entries);
 }
 
-fn strs_push_step(out: Vec<Str>, s: Str) -> Vec<Str> {
+fn strs_push_step(out: &Vec<Str>, s: Str) {
     out.push(s);
-    return out;
+
 }
 
-fn str_script_push_step(out: Vec<Vec<Str>>, strs: &Vec<Str>) -> Vec<Vec<Str>> {
+fn str_script_push_step(out: &Vec<Vec<Str>>, strs: &Vec<Str>) {
     out.push(co_clone_strs(strs));
-    return out;
+
 }
 
 fn extra1_ref(key: string, value: &JsonE) -> JsonE {
     let fields: Vec<JsonEPair> = Vec::new();
-    return JsonE::Obj(fields_push_step(fields, key, value));
+    fields_push_step(&fields, key, value); return JsonE::Obj(fields);
 }
 
 fn cfg(shell: Option<Str>, snapshots: Option<bool>, extra: JsonE) -> CoConfig {
@@ -133,8 +133,8 @@ fn extra1(key: string, value: JsonE) -> JsonE {
 
 fn extra2(k1: string, v1: JsonE, k2: string, v2: JsonE) -> JsonE {
     let fields: Vec<JsonEPair> = Vec::new();
-    fields = fields_push_step(fields, k1, &v1);
-    return JsonE::Obj(fields_push_step(fields, k2, &v2));
+    fields_push_step(&fields, k1, &v1);
+    fields_push_step(&fields, k2, &v2); return JsonE::Obj(fields);
 }
 
 fn jnum(raw: string) -> JsonE {
@@ -151,38 +151,38 @@ fn jbool(b: bool) -> JsonE {
 
 fn jobj1(k1: string, v1: JsonE) -> JsonE {
     let fields: Vec<JsonEPair> = Vec::new();
-    return JsonE::Obj(fields_push_step(fields, k1, &v1));
+    fields_push_step(&fields, k1, &v1); return JsonE::Obj(fields);
 }
 
 fn jobj2(k1: string, v1: JsonE, k2: string, v2: JsonE) -> JsonE {
     let fields: Vec<JsonEPair> = Vec::new();
-    fields = fields_push_step(fields, k1, &v1);
-    return JsonE::Obj(fields_push_step(fields, k2, &v2));
+    fields_push_step(&fields, k1, &v1);
+    fields_push_step(&fields, k2, &v2); return JsonE::Obj(fields);
 }
 
 fn jobj3(k1: string, v1: JsonE, k2: string, v2: JsonE, k3: string, v3: JsonE) -> JsonE {
     let fields: Vec<JsonEPair> = Vec::new();
-    fields = fields_push_step(fields, k1, &v1);
-    fields = fields_push_step(fields, k2, &v2);
-    return JsonE::Obj(fields_push_step(fields, k3, &v3));
+    fields_push_step(&fields, k1, &v1);
+    fields_push_step(&fields, k2, &v2);
+    fields_push_step(&fields, k3, &v3); return JsonE::Obj(fields);
 }
 
 fn entries1(e1: CoEntry) -> Vec<CoEntry> {
     let out: Vec<CoEntry> = Vec::new();
-    return entries_push_step(out, &e1);
+    entries_push_step(&out, &e1); return out;
 }
 
 fn entries2(e1: CoEntry, e2: CoEntry) -> Vec<CoEntry> {
     let out: Vec<CoEntry> = Vec::new();
-    out = entries_push_step(out, &e1);
-    return entries_push_step(out, &e2);
+    entries_push_step(&out, &e1);
+    entries_push_step(&out, &e2); return out;
 }
 
 fn entries3(e1: CoEntry, e2: CoEntry, e3: CoEntry) -> Vec<CoEntry> {
     let out: Vec<CoEntry> = Vec::new();
-    out = entries_push_step(out, &e1);
-    out = entries_push_step(out, &e2);
-    return entries_push_step(out, &e3);
+    entries_push_step(&out, &e1);
+    entries_push_step(&out, &e2);
+    entries_push_step(&out, &e3); return out;
 }
 
 fn indices_s(indices: &Vec<i64>) -> Str {
@@ -214,13 +214,13 @@ fn main() {
 fn s01() -> i64 {
     let entries: Vec<CoEntry> = Vec::new();
     let push_tmp1: CoEntry = co_entry_document(cfg(Some(co_lit("a")), None, no_extra()));
-    entries = entries_push_step(entries, &push_tmp1);
+    entries_push_step(&entries, &push_tmp1);
     let push_tmp2: CoEntry = co_entry_directory(co_lit("/x"));
-    entries = entries_push_step(entries, &push_tmp2);
+    entries_push_step(&entries, &push_tmp2);
     let push_tmp3: CoEntry = co_entry_document(cfg(None, None, no_extra()));
-    entries = entries_push_step(entries, &push_tmp3);
+    entries_push_step(&entries, &push_tmp3);
     let push_tmp4: CoEntry = co_entry_integration(cfg(Some(co_lit("b")), None, no_extra()));
-    entries = entries_push_step(entries, &push_tmp4);
+    entries_push_step(&entries, &push_tmp4);
     line(co_lit("l01"), opt_str_s(co_latest_shell(&entries)));
     let entries2v: Vec<CoEntry> = entries2(co_entry_document(cfg(None, None, no_extra())), co_entry_directory(co_lit("/x")));
     line(co_lit("l02"), opt_str_s(co_latest_shell(&entries2v)));
@@ -234,13 +234,13 @@ fn s02(_t: i64) -> i64 {
     line(co_lit("l04"), opt_bool_s(co_latest_snapshots(&entries)));
     let entries2v: Vec<CoEntry> = Vec::new();
     let push_tmp5: CoEntry = co_entry_document(cfg(None, None, extra1("k", jnum("1"))));
-    entries2v = entries_push_step(entries2v, &push_tmp5);
+    entries_push_step(&entries2v, &push_tmp5);
     let push_tmp6: CoEntry = co_entry_directory(co_lit("/x"));
-    entries2v = entries_push_step(entries2v, &push_tmp6);
+    entries_push_step(&entries2v, &push_tmp6);
     let push_tmp7: CoEntry = co_entry_integration(cfg(None, None, extra1("k", jnum("2"))));
-    entries2v = entries_push_step(entries2v, &push_tmp7);
+    entries_push_step(&entries2v, &push_tmp7);
     let push_tmp8: CoEntry = co_entry_document(cfg(None, None, extra1("other", jnum("9"))));
-    entries2v = entries_push_step(entries2v, &push_tmp8);
+    entries_push_step(&entries2v, &push_tmp8);
     line(co_lit("l05"), opt_json_s(co_latest_extra(&entries2v, co_lit("k"))));
     let dup: Vec<CoEntry> = entries1(co_entry_document(cfg(None, None, extra2("k", jnum("1"), "k", jnum("2")))));
     line(co_lit("l06"), opt_json_s(co_latest_extra(&dup, co_lit("k"))));
@@ -250,11 +250,11 @@ fn s02(_t: i64) -> i64 {
 fn s03(_t: i64, _b: bool) -> i64 {
     let entries: Vec<CoEntry> = Vec::new();
     let push_tmp9: CoEntry = co_entry_integration(cfg(None, None, extra1("media", jobj1("image", jobj1("max_width", jnum("100"))))));
-    entries = entries_push_step(entries, &push_tmp9);
+    entries_push_step(&entries, &push_tmp9);
     let push_tmp10: CoEntry = co_entry_document(cfg(None, None, extra1("media", jobj1("image", jobj1("max_height", jnum("50"))))));
-    entries = entries_push_step(entries, &push_tmp10);
+    entries_push_step(&entries, &push_tmp10);
     let push_tmp11: CoEntry = co_entry_integration(cfg(None, None, extra1("media", jobj1("image", jobj1("max_width", jnum("200"))))));
-    entries = entries_push_step(entries, &push_tmp11);
+    entries_push_step(&entries, &push_tmp11);
     let layers1v: Vec<i64> = co_layers_indices(&entries, co_lit("media"));
     line(co_lit("layers1"), indices_s(&layers1v));
     let entries2v: Vec<CoEntry> = entries2(co_entry_integration(cfg(None, None, no_extra())), co_entry_document(cfg(None, None, no_extra())));
@@ -308,19 +308,19 @@ fn s07(_t: i64, _b: bool, _u: i64, _c: bool) -> i64 {
 fn shell_entries(shell: Option<Str>) -> Vec<CoEntry> {
     let e: CoEntry = co_entry_document(cfg(shell, None, no_extra()));
     let out: Vec<CoEntry> = Vec::new();
-    return entries_push_step(out, &e);
+    entries_push_step(&out, &e); return out;
 }
 
 fn s08(_t: i64, _b: bool, _u: i64, _c: bool, _v: i64) -> i64 {
     let script: Vec<Vec<CoEntry>> = Vec::new();
     let push_tmp12: Vec<CoEntry> = shell_entries(Some(co_lit("e0")));
-    script = script_push_step(script, &push_tmp12);
+    script_push_step(&script, &push_tmp12);
     let push_tmp13: Vec<CoEntry> = shell_entries(Some(co_lit("e1")));
-    script = script_push_step(script, &push_tmp13);
+    script_push_step(&script, &push_tmp13);
     let push_tmp14: Vec<CoEntry> = shell_entries(Some(co_lit("e2")));
-    script = script_push_step(script, &push_tmp14);
+    script_push_step(&script, &push_tmp14);
     let push_tmp15: Vec<CoEntry> = shell_entries(Some(co_lit("e3")));
-    script = script_push_step(script, &push_tmp15);
+    script_push_step(&script, &push_tmp15);
     let obs: CoObserve = co_observe_ref(&script, CoSelect::CoSelectNone);
     line(co_lit("ob1a"), opt_str_s(co_latest_shell(&obs.loaded)));
     line(co_lit("ob1b"), bool_s(obs.subscribed));
@@ -349,25 +349,25 @@ fn s09b(obs: CoObserve, _db: bool) -> i64 {
 fn s10(_t: i64, _b: bool, _u: i64) -> i64 {
     let script: Vec<Vec<CoEntry>> = Vec::new();
     let push_tmp16: Vec<CoEntry> = shell_entries(Some(co_lit("a")));
-    script = script_push_step(script, &push_tmp16);
+    script_push_step(&script, &push_tmp16);
     let push_tmp17: Vec<CoEntry> = shell_entries(Some(co_lit("a")));
-    script = script_push_step(script, &push_tmp17);
+    script_push_step(&script, &push_tmp17);
     return s10a(script, 0);
 }
 
 fn s10a(script: Vec<Vec<CoEntry>>, _da: i64) -> i64 {
     let push_tmp18: Vec<CoEntry> = shell_entries(Some(co_lit("a")));
-    script = script_push_step(script, &push_tmp18);
+    script_push_step(&script, &push_tmp18);
     let push_tmp19: Vec<CoEntry> = shell_entries(Some(co_lit("b")));
-    script = script_push_step(script, &push_tmp19);
+    script_push_step(&script, &push_tmp19);
     return s10b(script, true);
 }
 
 fn s10b(script: Vec<Vec<CoEntry>>, _db: bool) -> i64 {
     let push_tmp20: Vec<CoEntry> = shell_entries(Some(co_lit("b")));
-    script = script_push_step(script, &push_tmp20);
+    script_push_step(&script, &push_tmp20);
     let push_tmp21: Vec<CoEntry> = shell_entries(None);
-    script = script_push_step(script, &push_tmp21);
+    script_push_step(&script, &push_tmp21);
     return s10c(script, 0, true);
 }
 
@@ -407,13 +407,13 @@ fn k_entry_some(value: &JsonE) -> CoEntry {
 fn k_entries_some(value: &JsonE) -> Vec<CoEntry> {
     let e: CoEntry = k_entry_some(value);
     let out: Vec<CoEntry> = Vec::new();
-    return entries_push_step(out, &e);
+    entries_push_step(&out, &e); return out;
 }
 
 fn k_entries_none(_t: i64) -> Vec<CoEntry> {
     let e: CoEntry = co_entry_document(cfg(None, None, no_extra()));
     let out: Vec<CoEntry> = Vec::new();
-    return entries_push_step(out, &e);
+    entries_push_step(&out, &e); return out;
 }
 
 fn k_entries(value: Option<JsonE>) -> Vec<CoEntry> {
@@ -426,35 +426,35 @@ fn k_entries(value: Option<JsonE>) -> Vec<CoEntry> {
 fn s12(_t: i64, _b: bool, _u: i64, _c: bool, _v: i64) -> i64 {
     let script: Vec<Vec<CoEntry>> = Vec::new();
     let push_tmp22: Vec<CoEntry> = k_entries(Some(jnum("1")));
-    script = script_push_step(script, &push_tmp22);
+    script_push_step(&script, &push_tmp22);
     let push_tmp23: Vec<CoEntry> = k_entries(Some(jnum("1.0")));
-    script = script_push_step(script, &push_tmp23);
+    script_push_step(&script, &push_tmp23);
     return s12a(script, 0);
 }
 
 fn s12a(script: Vec<Vec<CoEntry>>, _da: i64) -> i64 {
     let push_tmp24: Vec<CoEntry> = k_entries(Some(jnum("1.0")));
-    script = script_push_step(script, &push_tmp24);
+    script_push_step(&script, &push_tmp24);
     let push_tmp25: Vec<CoEntry> = k_entries(Some(jnum("1")));
-    script = script_push_step(script, &push_tmp25);
+    script_push_step(&script, &push_tmp25);
     return s12b(script, true);
 }
 
 fn s12b(script: Vec<Vec<CoEntry>>, _db: bool) -> i64 {
     let push_tmp26: Vec<CoEntry> = k_entries(None);
-    script = script_push_step(script, &push_tmp26);
+    script_push_step(&script, &push_tmp26);
     return s12c(script, 0, true);
 }
 
 fn s12c(script: Vec<Vec<CoEntry>>, _da: i64, _db: bool) -> i64 {
     let push_tmp27: Vec<CoEntry> = k_entries(Some(jobj2("a", jnum("1"), "b", jnum("2"))));
-    script = script_push_step(script, &push_tmp27);
+    script_push_step(&script, &push_tmp27);
     return s12d(script, true, 0);
 }
 
 fn s12d(script: Vec<Vec<CoEntry>>, _db: bool, _da: i64) -> i64 {
     let push_tmp28: Vec<CoEntry> = k_entries(Some(jobj2("b", jnum("2"), "a", jnum("1"))));
-    script = script_push_step(script, &push_tmp28);
+    script_push_step(&script, &push_tmp28);
     let obs: CoObserve = co_observe_ref(&script, CoSelect::CoSelectExtra(co_lit("k")));
     return s12e(obs, 0, 0);
 }
@@ -493,25 +493,25 @@ fn s13b(obs: CoObserve, _db: bool) -> i64 {
 fn s14(_t: i64, _b: bool, _u: i64, _c: bool, _v: i64, _d: bool) -> i64 {
     let script: Vec<Vec<CoEntry>> = Vec::new();
     let push_tmp29: Vec<CoEntry> = entries1(co_entry_directory(co_lit("/cfg")));
-    script = script_push_step(script, &push_tmp29);
+    script_push_step(&script, &push_tmp29);
     return s14a(script, 0);
 }
 
 fn s14a(script: Vec<Vec<CoEntry>>, _da: i64) -> i64 {
     let push_tmp30: Vec<CoEntry> = entries1(co_entry_directory(co_lit("/cfg")));
-    script = script_push_step(script, &push_tmp30);
+    script_push_step(&script, &push_tmp30);
     return s14b(script, true);
 }
 
 fn s14b(script: Vec<Vec<CoEntry>>, _db: bool) -> i64 {
     let push_tmp31: Vec<CoEntry> = entries1(co_entry_directory(co_lit("/other")));
-    script = script_push_step(script, &push_tmp31);
+    script_push_step(&script, &push_tmp31);
     return s14c(script, 0, true);
 }
 
 fn s14c(script: Vec<Vec<CoEntry>>, _da: i64, _db: bool) -> i64 {
     let push_tmp32: Vec<CoEntry> = entries1(co_entry_directory(co_lit("/cfg")));
-    script = script_push_step(script, &push_tmp32);
+    script_push_step(&script, &push_tmp32);
     let directories: Vec<Str> = Vec::new();
     directories.push(co_lit("opencode"));
     return s14d(script, directories, true, 0);
@@ -521,21 +521,21 @@ fn s14d(script: Vec<Vec<CoEntry>>, directories: Vec<Str>, _db: bool, _da: i64) -
     let load_script: Vec<Vec<Str>> = Vec::new();
     let docs1: Vec<Str> = Vec::new();
     docs1.push(co_lit("a"));
-    load_script = str_script_push_step(load_script, &docs1);
+    str_script_push_step(&load_script, &docs1);
     let docs2: Vec<Str> = Vec::new();
     return s14e(script, directories, load_script, docs2, 0, 0);
 }
 
 fn s14e(script: Vec<Vec<CoEntry>>, directories: Vec<Str>, load_script: Vec<Vec<Str>>, docs2: Vec<Str>, _da: i64, _db: i64) -> i64 {
     docs2.push(co_lit("b"));
-    load_script = str_script_push_step(load_script, &docs2);
+    str_script_push_step(&load_script, &docs2);
     let docs3: Vec<Str> = Vec::new();
     return s14f(script, directories, load_script, docs3, true, true);
 }
 
 fn s14f(script: Vec<Vec<CoEntry>>, directories: Vec<Str>, load_script: Vec<Vec<Str>>, docs3: Vec<Str>, _db: bool, _dc: bool) -> i64 {
     docs3.push(co_lit("c"));
-    load_script = str_script_push_step(load_script, &docs3);
+    str_script_push_step(&load_script, &docs3);
     let src: CoSources = co_observe_sources_ref(&script, &directories, &load_script);
     return s14g(src, 0, true, 0);
 }
@@ -610,17 +610,17 @@ fn s19(sh: CoShell, _t: i64, _b: bool, _u: i64, _c: bool, _v: i64, _d: bool, _w:
 fn s20(_t: i64, _b: bool, _u: i64, _c: bool, _v: i64, _d: bool, _w: i64, _e: bool, _x: i64) -> i64 {
     let script: Vec<Vec<CoEntry>> = Vec::new();
     let push_tmp38: Vec<CoEntry> = shell_entries(Some(co_lit("a")));
-    script = script_push_step(script, &push_tmp38);
+    script_push_step(&script, &push_tmp38);
     let push_tmp39: Vec<CoEntry> = shell_entries(Some(co_lit("a")));
-    script = script_push_step(script, &push_tmp39);
+    script_push_step(&script, &push_tmp39);
     return s20a(script, 0);
 }
 
 fn s20a(script: Vec<Vec<CoEntry>>, _da: i64) -> i64 {
     let push_tmp40: Vec<CoEntry> = shell_entries(Some(co_lit("b")));
-    script = script_push_step(script, &push_tmp40);
+    script_push_step(&script, &push_tmp40);
     let push_tmp41: Vec<CoEntry> = shell_entries(Some(co_lit("b")));
-    script = script_push_step(script, &push_tmp41);
+    script_push_step(&script, &push_tmp41);
     return s20b(script, true);
 }
 
@@ -681,13 +681,13 @@ fn tool_entry_some(value: &JsonE) -> CoEntry {
 fn tool_entries_some(value: &JsonE, _t: i64) -> Vec<CoEntry> {
     let e: CoEntry = tool_entry_some(value);
     let out: Vec<CoEntry> = Vec::new();
-    return entries_push_step(out, &e);
+    entries_push_step(&out, &e); return out;
 }
 
 fn tool_entries_none(_b: bool) -> Vec<CoEntry> {
     let e: CoEntry = co_entry_document(cfg(None, None, no_extra()));
     let out: Vec<CoEntry> = Vec::new();
-    return entries_push_step(out, &e);
+    entries_push_step(&out, &e); return out;
 }
 
 fn tool_entries(value: Option<JsonE>) -> Vec<CoEntry> {
@@ -765,7 +765,7 @@ fn s26(_t: i64, _b: bool, _u: i64, _c: bool, _v: i64, _d: bool, _w: i64, _e: boo
 fn snap_entries(value: Option<bool>) -> Vec<CoEntry> {
     let e: CoEntry = co_entry_document(cfg(None, value, no_extra()));
     let out: Vec<CoEntry> = Vec::new();
-    return entries_push_step(out, &e);
+    entries_push_step(&out, &e); return out;
 }
 
 fn snap_s(snap: &CoSnapshot) -> Str {
@@ -818,13 +818,13 @@ fn ws_entry_some(value: &JsonE) -> CoEntry {
 fn ws_entries_some(value: &JsonE, _b: bool) -> Vec<CoEntry> {
     let e: CoEntry = ws_entry_some(value);
     let out: Vec<CoEntry> = Vec::new();
-    return entries_push_step(out, &e);
+    entries_push_step(&out, &e); return out;
 }
 
 fn ws_entries_none(_t: i64, _b: bool) -> Vec<CoEntry> {
     let e: CoEntry = co_entry_document(cfg(None, None, no_extra()));
     let out: Vec<CoEntry> = Vec::new();
-    return entries_push_step(out, &e);
+    entries_push_step(&out, &e); return out;
 }
 
 fn ws_entries(value: Option<JsonE>) -> Vec<CoEntry> {
@@ -1067,11 +1067,11 @@ fn media_entries(image: JsonE) -> Vec<CoEntry> {
 fn s38(_t: i64, _b: bool, _u: i64, _c: bool, _v: i64, _d: bool, _w: i64, _e: bool, _x: i64, _f: bool, _y: i64, _g: bool, _z: i64, _h: bool, _aa: i64, _ab: bool, _ac: i64, _ad: bool, _ae: i64, _af: bool, _ag: i64, _ah: bool, _ai: i64, _aj: bool, _ak: i64, _al: bool, _am: i64, _an: bool, _ao: i64, _ap: bool, _aq: i64, _ar: bool, _as: i64, _at: bool, _au: i64) -> i64 {
     let entries: Vec<CoEntry> = Vec::new();
     let push_tmp76: CoEntry = co_entry_integration(cfg(None, None, extra1("media", jobj1("image", jobj2("max_width", jnum("100"), "auto_resize", jbool(true))))));
-    entries = entries_push_step(entries, &push_tmp76);
+    entries_push_step(&entries, &push_tmp76);
     let push_tmp77: CoEntry = co_entry_document(cfg(None, None, extra1("media", jobj1("image", jobj1("max_height", jnum("50"))))));
-    entries = entries_push_step(entries, &push_tmp77);
+    entries_push_step(&entries, &push_tmp77);
     let push_tmp78: CoEntry = co_entry_integration(cfg(None, None, extra1("media", jobj1("image", jobj1("max_width", jnum("200"))))));
-    entries = entries_push_step(entries, &push_tmp78);
+    entries_push_step(&entries, &push_tmp78);
     let limits: CoImageLimits = co_apply_image(co_image_create(), &entries);
     line(co_lit("im1"), image_s(&limits));
     return s39(limits, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0);
@@ -1080,9 +1080,9 @@ fn s38(_t: i64, _b: bool, _u: i64, _c: bool, _v: i64, _d: bool, _w: i64, _e: boo
 fn s39(limits: CoImageLimits, _t: i64, _b: bool, _u: i64, _c: bool, _v: i64, _d: bool, _w: i64, _e: bool, _x: i64, _f: bool, _y: i64, _g: bool, _z: i64, _h: bool, _aa: i64, _ab: bool, _ac: i64, _ad: bool, _ae: i64, _af: bool, _ag: i64, _ah: bool, _ai: i64, _aj: bool, _ak: i64, _al: bool, _am: i64, _an: bool, _ao: i64, _ap: bool, _aq: i64, _ar: bool, _as: i64, _at: bool, _au: i64, _av: bool, _aw: i64) -> i64 {
     let entries: Vec<CoEntry> = Vec::new();
     let push_tmp79: CoEntry = co_entry_document(cfg(None, None, extra1("media", jobj1("image", jobj1("max_width", jnum("100"))))));
-    entries = entries_push_step(entries, &push_tmp79);
+    entries_push_step(&entries, &push_tmp79);
     let push_tmp80: CoEntry = co_entry_document(cfg(None, None, extra1("media", jobj1("image", jobj1("max_width", co_jstr("x"))))));
-    entries = entries_push_step(entries, &push_tmp80);
+    entries_push_step(&entries, &push_tmp80);
     let limits2: CoImageLimits = co_apply_image(co_image_create(), &entries);
     line(co_lit("im2a"), image_s(&limits2));
     let entries2v: Vec<CoEntry> = entries2(co_entry_document(cfg(None, None, extra1("media", jobj1("image", jobj1("max_width", jnum("100")))))), co_entry_document(cfg(None, None, extra1("media", jobj1("image", jobj1("max_width", jnum("1.5")))))));
@@ -1094,13 +1094,13 @@ fn s39(limits: CoImageLimits, _t: i64, _b: bool, _u: i64, _c: bool, _v: i64, _d:
 fn s40(_t: i64, _b: bool, _u: i64, _c: bool, _v: i64, _d: bool, _w: i64, _e: bool, _x: i64, _f: bool, _y: i64, _g: bool, _z: i64, _h: bool, _aa: i64, _ab: bool, _ac: i64, _ad: bool, _ae: i64, _af: bool, _ag: i64, _ah: bool, _ai: i64, _aj: bool, _ak: i64, _al: bool, _am: i64, _an: bool, _ao: i64, _ap: bool, _aq: i64, _ar: bool, _as: i64, _at: bool, _au: i64, _av: bool, _aw: i64, _ax: bool, _ay: i64) -> i64 {
     let entries: Vec<CoEntry> = Vec::new();
     let push_tmp81: CoEntry = co_entry_document(cfg(None, None, extra1("media", jobj1("image", jobj1("max_width", jnum("100"))))));
-    entries = entries_push_step(entries, &push_tmp81);
+    entries_push_step(&entries, &push_tmp81);
     let push_tmp82: CoEntry = co_entry_document(cfg(None, None, extra1("media", JsonE::Obj(Vec::new()))));
-    entries = entries_push_step(entries, &push_tmp82);
+    entries_push_step(&entries, &push_tmp82);
     let push_tmp83: CoEntry = co_entry_document(cfg(None, None, extra1("media", jobj1("image", JsonE::Null))));
-    entries = entries_push_step(entries, &push_tmp83);
+    entries_push_step(&entries, &push_tmp83);
     let push_tmp84: CoEntry = co_entry_document(cfg(None, None, extra1("media", co_jstr("x"))));
-    entries = entries_push_step(entries, &push_tmp84);
+    entries_push_step(&entries, &push_tmp84);
     let limits: CoImageLimits = co_apply_image(co_image_create(), &entries);
     line(co_lit("im2c"), image_s(&limits));
     let entries2v: Vec<CoEntry> = media_entries(jobj2("max_base64_bytes", jnum("12345"), "auto_resize", jbool(false)));
@@ -1133,20 +1133,20 @@ fn s41(_t: i64, _b: bool, _u: i64, _c: bool, _v: i64, _d: bool, _w: i64, _e: boo
 fn s42(_t: i64, _b: bool, _u: i64, _c: bool, _v: i64, _d: bool, _w: i64, _e: bool, _x: i64, _f: bool, _y: i64, _g: bool, _z: i64, _h: bool, _aa: i64, _ab: bool, _ac: i64, _ad: bool, _ae: i64, _af: bool, _ag: i64, _ah: bool, _ai: i64, _aj: bool, _ak: i64, _al: bool, _am: i64, _an: bool, _ao: i64, _ap: bool, _aq: i64, _ar: bool, _as: i64, _at: bool, _au: i64, _av: bool, _aw: i64, _ax: bool, _ay: i64, _az: bool, _ba: i64, _bb: bool, _bc: i64) -> i64 {
     let entries: Vec<CoEntry> = Vec::new();
     let push_tmp85: CoEntry = co_entry_document(cfg(None, None, extra1("compaction", jobj1("keep", jobj1("tokens", jnum("500"))))));
-    entries = entries_push_step(entries, &push_tmp85);
+    entries_push_step(&entries, &push_tmp85);
     let push_tmp86: CoEntry = co_entry_document(cfg(None, None, extra1("compaction", jobj1("keep", jobj1("tokens", co_jstr("x"))))));
-    entries = entries_push_step(entries, &push_tmp86);
+    entries_push_step(&entries, &push_tmp86);
     let settings: CoCompaction = co_apply_compaction(co_compaction_create(), &entries);
     line(co_lit("cp3a"), compaction_s(&settings));
     let entries2v: Vec<CoEntry> = Vec::new();
     let push_tmp87: CoEntry = co_entry_document(cfg(None, None, extra1("compaction", jobj1("keep", jobj1("tokens", jnum("500"))))));
-    entries2v = entries_push_step(entries2v, &push_tmp87);
+    entries_push_step(&entries2v, &push_tmp87);
     let push_tmp88: CoEntry = co_entry_document(cfg(None, None, extra1("compaction", jobj1("keep", jnum("5")))));
-    entries2v = entries_push_step(entries2v, &push_tmp88);
+    entries_push_step(&entries2v, &push_tmp88);
     let push_tmp89: CoEntry = co_entry_document(cfg(None, None, extra1("compaction", jobj1("keep", JsonE::Obj(Vec::new())))));
-    entries2v = entries_push_step(entries2v, &push_tmp89);
+    entries_push_step(&entries2v, &push_tmp89);
     let push_tmp90: CoEntry = co_entry_document(cfg(None, None, extra1("compaction", jobj1("buffer", jnum("2.5")))));
-    entries2v = entries_push_step(entries2v, &push_tmp90);
+    entries_push_step(&entries2v, &push_tmp90);
     let settings2: CoCompaction = co_apply_compaction(co_compaction_create(), &entries2v);
     line(co_lit("cp3b"), compaction_s(&settings2));
     return s43(0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0);
@@ -1176,23 +1176,23 @@ fn s43a(ignore_items: Vec<JsonE>, _da: i64) -> i64 {
     ignore_items.push(jbool(true));
     let entries: Vec<CoEntry> = Vec::new();
     let push_tmp91: CoEntry = co_entry_document(cfg(None, None, extra1("watcher", jobj1("ignore", JsonE::Arr(ignore_items)))));
-    entries = entries_push_step(entries, &push_tmp91);
+    entries_push_step(&entries, &push_tmp91);
     return s43b(entries, true);
 }
 
 fn s43b(entries: Vec<CoEntry>, _db: bool) -> i64 {
     let push_tmp92: CoEntry = co_entry_integration(cfg(None, None, extra1("watcher", jobj1("ignore", JsonE::Arr(Vec::new())))));
-    entries = entries_push_step(entries, &push_tmp92);
+    entries_push_step(&entries, &push_tmp92);
     let push_tmp93: CoEntry = co_entry_document(cfg(None, None, extra1("watcher", jobj1("ignore", co_jstr("x")))));
-    entries = entries_push_step(entries, &push_tmp93);
+    entries_push_step(&entries, &push_tmp93);
     return s43c(entries, 0, true);
 }
 
 fn s43c(entries: Vec<CoEntry>, _da: i64, _db: bool) -> i64 {
     let push_tmp94: CoEntry = co_entry_document(cfg(None, None, no_extra()));
-    entries = entries_push_step(entries, &push_tmp94);
+    entries_push_step(&entries, &push_tmp94);
     let push_tmp95: CoEntry = co_entry_document(cfg(None, None, extra1("watcher", JsonE::Obj(Vec::new()))));
-    entries = entries_push_step(entries, &push_tmp95);
+    entries_push_step(&entries, &push_tmp95);
     return s43d(entries, true, 0);
 }
 
@@ -1220,29 +1220,29 @@ fn wt_entry(directory: JsonE) -> CoEntry {
 fn s45(_t: i64, _b: bool, _u: i64, _c: bool, _v: i64, _d: bool, _w: i64, _e: bool, _x: i64, _f: bool, _y: i64, _g: bool, _z: i64, _h: bool, _aa: i64, _ab: bool, _ac: i64, _ad: bool, _ae: i64, _af: bool, _ag: i64, _ah: bool, _ai: i64, _aj: bool, _ak: i64, _al: bool, _am: i64, _an: bool, _ao: i64, _ap: bool, _aq: i64, _ar: bool, _as: i64, _at: bool, _au: i64, _av: bool, _aw: i64, _ax: bool, _ay: i64, _az: bool, _ba: i64, _bb: bool, _bc: i64, _bd: bool, _be: i64, _bf: bool, _bg: i64, _bh: bool, _bi: i64) -> i64 {
     let entries: Vec<CoEntry> = Vec::new();
     let push_tmp96: CoEntry = wt_entry(co_jstr("~/wt"));
-    entries = entries_push_step(entries, &push_tmp96);
+    entries_push_step(&entries, &push_tmp96);
     let push_tmp97: CoEntry = wt_entry(co_jstr("rel/path"));
-    entries = entries_push_step(entries, &push_tmp97);
+    entries_push_step(&entries, &push_tmp97);
     let push_tmp98: CoEntry = wt_entry(co_jstr("/abs/path"));
-    entries = entries_push_step(entries, &push_tmp98);
+    entries_push_step(&entries, &push_tmp98);
     let push_tmp99: CoEntry = wt_entry(co_jstr("~"));
-    entries = entries_push_step(entries, &push_tmp99);
+    entries_push_step(&entries, &push_tmp99);
     let push_tmp100: CoEntry = wt_entry(co_jstr("~/"));
-    entries = entries_push_step(entries, &push_tmp100);
+    entries_push_step(&entries, &push_tmp100);
     let push_tmp101: CoEntry = wt_entry(co_jstr(""));
-    entries = entries_push_step(entries, &push_tmp101);
+    entries_push_step(&entries, &push_tmp101);
     return s46(entries, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true, 0, true);
 }
 
 fn s46(entries: Vec<CoEntry>, _t: i64, _b: bool, _u: i64, _c: bool, _v: i64, _d: bool, _w: i64, _e: bool, _x: i64, _f: bool, _y: i64, _g: bool, _z: i64, _h: bool, _aa: i64, _ab: bool, _ac: i64, _ad: bool, _ae: i64, _af: bool, _ag: i64, _ah: bool, _ai: i64, _aj: bool, _ak: i64, _al: bool, _am: i64, _an: bool, _ao: i64, _ap: bool, _aq: i64, _ar: bool, _as: i64, _at: bool, _au: i64, _av: bool, _aw: i64, _ax: bool, _ay: i64, _az: bool, _ba: i64, _bb: bool, _bc: i64, _bd: bool, _be: i64, _bf: bool, _bg: i64, _bh: bool, _bi: i64, _bj: bool) -> i64 {
     let push_tmp102: CoEntry = wt_entry(co_jstr("a//b"));
-    entries = entries_push_step(entries, &push_tmp102);
+    entries_push_step(&entries, &push_tmp102);
     let push_tmp103: CoEntry = wt_entry(jnum("5"));
-    entries = entries_push_step(entries, &push_tmp103);
+    entries_push_step(&entries, &push_tmp103);
     let push_tmp104: CoEntry = co_entry_document(cfg(None, None, extra1("worktree", JsonE::Obj(Vec::new()))));
-    entries = entries_push_step(entries, &push_tmp104);
+    entries_push_step(&entries, &push_tmp104);
     let push_tmp105: CoEntry = co_entry_directory(co_lit("/cfg"));
-    entries = entries_push_step(entries, &push_tmp105);
+    entries_push_step(&entries, &push_tmp105);
     let trace: Vec<Str> = co_apply_worktree(&entries, co_lit("/home/u"), co_lit("/proj"));
     let out: Str = co_lit("");
     let i: u64 = 0;

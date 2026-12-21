@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
 # config_observers object-mode differential: dump-sa -> bear build-asm --object
 # + runtime -> ld -> native run. Every step capped at 120s.
+# P2 face26 volume convergence: Vec-by-value push/set
+# helpers (co_*_push/set, harness *_push_step) ->
+# &Vec in place; dump-sa 525068 -> 452977 lines
+# (19154480 -> 16472261 B, -13.7%/-14.0%), fn-size
+# over5000 0 -> 0 peak co_ws_apply_editor_ref 4590.
+# Oracle 110 lines sha 2385db96 double-run identical;
+# JS node --jitless 110/110 0 diff byte-identical.
+# Runner paths modernized + ORACLE_ONLY/SKIP_NATIVE;
+# native leg pending bear SA rerun (WIP, not PASS).
 set -u
 CRATE="config_observers"
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 EV="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-o-evidence}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLOPT="$HOME_TC/bin/ocamlopt.opt"
-TEST_SLA="$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe"
 export SA_STD_PATH="$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
@@ -39,12 +48,14 @@ done < "$WORK/oracle_sources.txt"
   || { echo "ORACLE BUILD FAILED"; tail -20 "$EV/${CRATE}_oracle_build.log"; exit 1; }
 timeout 120 "$WORK/oracle" > "$EV/${CRATE}_ocaml.txt" || { echo "ORACLE RUN FAILED"; exit 1; }
 step "oracle lines: $(wc -l < "$EV/${CRATE}_ocaml.txt")"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 
 : > "$EV/${CRATE}_sla.txt"
 for part in config_observers_harness; do
   step "dump-sa $part"
   timeout 120 "$TEST_SLA" --dump-sa "$REPO_ROOT/sla/crates/$CRATE/tests/${part}.sla" > "$WORK/${part}.sa" 2> "$EV/${part}_dump.err" \
     || { echo "DUMP FAILED $part"; grep -v 'fn-size-guard' "$EV/${part}_dump.err" | tail -5; exit 1; }
+  if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
   python3 - "$WORK/${part}.sa" "$WORK/${part}_runtime.sa" <<'PY'
 import re, sys
 src = open(sys.argv[1]).read()

@@ -6235,3 +6235,27 @@ to the before run. Runner ORACLE_ONLY/SKIP_NATIVE
 modes added. Native leg not run locally (no bear
 SA build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-config_observers-1. config_observers volume convergence (P2 face26)
+
+Next unconverged crate in the face18 re-ranking
+(525068 dump-sa lines; baseline 2d3519a). The
+volume was Vec-by-value push/set helpers
+(co_clone_json_push, co_entries_*, co_script_*,
+co_strs_push, co_str_script_push, co_*_editors_push,
+co_ws_providers_push and the harness *_push_step
+wrappers), each call copying the whole Vec.
+Converted all 22 helpers to &Vec in place and
+rewrote call sites (assign/return/nested shapes).
+Volume A/B (whole unit dump-sa, paired baseline
+2d3519a): before 525068 lines / 19154480 B, after
+452977 lines / 16472261 B (-13.7% lines, -14.0%
+bytes). Fn-size over-5000 0 -> 0, peak
+co_ws_apply_editor_ref 4590 unchanged. Oracle 110
+lines sha 2385db96, double-run identical. JS node
+--jitless at --fn-size-error 5000: 110/110, 0 diff
+vs oracle, byte-identical to the before run.
+Runner toolchain paths modernized and
+ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.
