@@ -5040,3 +5040,26 @@ float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
   Json.equal users have no SLA crate yet.
 - Native leg pending xiaomao bear SA rerun (awaiting user
   release). WIP, not PASS.
+
+## AD10-sqlite_store-1. fn-size state-holder split round
+
+- Construct: whole-assembly unit-context fn-size residual
+  (~118 over-limit faces per xiaomao relay 76527); local
+  crate unit at baseline 43287e8 already 0 over 5000
+  (peak h_pure_x3 4838, dump-sa 970867), so the residual
+  is assembly-context copy expansion, not locally
+  reproducible. This round splits the top of the local
+  distribution for headroom: functions over 4000
+  14 -> 2, over 3500 29 -> 17, over 3000 61 -> 55
+  (peak sq_put_session_x1_a2 4894, dump-sa 988807);
+  over 2500 unchanged 105 -> 106. Mechanical extraction
+  below ~4000 hits the SqSessionRes wrap copy floor
+  (SqSession copy ~1555; double-Option helpers removed
+  where they tripled it) and re-inflates; index in-place
+  row writes (sq_instruction_entry_row pushes into the
+  holder Vec by index read) replace copy out/in there.
+- Oracle 821 lines byte-identical x2, JS 821/821 0 diff,
+  golden sha 5d898ebb unchanged. No fn-size raise.
+- Remaining: whole-assembly context <5000 not verified
+  locally; native pending xiaomao bear SA rerun
+  (awaiting user release). WIP, not PASS.

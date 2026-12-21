@@ -1139,6 +1139,10 @@ fn sq_p_number(p: SqP) -> SqPVal {
     } else {
         return SqPVal { p: sq_p_fail_at(q, start, sq_s("Invalid number")), value: JsonT::JNull };
     };
+    return sq_p_number_x1(&p, &q, start);
+}
+
+fn sq_p_number_x1(p: &SqP, q: &SqP, start: u64) -> SqPVal {
     if sq_p_peek_is(&q, 46) {
         q.pos = q.pos + 1;
         if !sq_p_digit_at(&q, q.pos) {
@@ -1147,18 +1151,33 @@ fn sq_p_number(p: SqP) -> SqPVal {
         while sq_p_digit_at(&q, q.pos) { q.pos = q.pos + 1; };
     };
     if q.pos < q.input.len {
-        let e: i64 = sq_p_byte_u(q.input, q.pos);
-        if e == 101 || e == 69 {
-            q.pos = q.pos + 1;
-            if sq_p_peek_is(&q, 43) || sq_p_peek_is(&q, 45) { q.pos = q.pos + 1; };
-            if !sq_p_digit_at(&q, q.pos) {
-                return SqPVal { p: sq_p_fail(q, sq_s("Invalid number")), value: JsonT::JNull };
-            };
-            while sq_p_digit_at(&q, q.pos) { q.pos = q.pos + 1; };
+        let ctl_sq_p_number_b1: Option<SqPVal> = sq_p_number_b1(&p, &q);
+        match ctl_sq_p_number_b1 {
+            Some(r) => { return r; },
+            None => {}
         };
     };
+    return sq_p_number_x2(&p, &q, start);
+}
+
+fn sq_p_number_x2(p: &SqP, q: &SqP, start: u64) -> SqPVal {
     return SqPVal { p: q, value: JsonT::JNumber(str_sub(q.input, start, q.pos - start)) };
 }
+
+
+fn sq_p_number_b1(p: &SqP, q: &SqP) -> Option<SqPVal> {
+    let e: i64 = sq_p_byte_u(q.input, q.pos);
+    if e == 101 || e == 69 {
+        q.pos = q.pos + 1;
+        if sq_p_peek_is(&q, 43) || sq_p_peek_is(&q, 45) { q.pos = q.pos + 1; };
+        if !sq_p_digit_at(&q, q.pos) {
+            return Some(SqPVal { p: sq_p_fail(q, sq_s("Invalid number")), value: JsonT::JNull });
+        };
+        while sq_p_digit_at(&q, q.pos) { q.pos = q.pos + 1; };
+    };
+    return None;
+}
+
 
 fn sq_p_literal(p: SqP, word: Str, value: JsonT) -> SqPVal {
     let start: u64 = p.pos;
@@ -1189,9 +1208,16 @@ fn sq_dedup_fields(fields: Vec<JsonTField>) -> Vec<JsonTField> {
 
 fn sq_p_value_scalar(q: SqP, c: i64) -> SqPVal {
     if c == 34 {
-        let r: SqPStr = sq_p_string(q);
-        return SqPVal { p: r.p, value: JsonT::JString(r.value) };
+        let ctl_sq_p_value_scalar_b1: Option<SqPVal> = sq_p_value_scalar_b1(&q);
+        match ctl_sq_p_value_scalar_b1 {
+            Some(r) => { return r; },
+            None => {}
+        };
     };
+    return sq_p_value_scalar_x1(&q, c);
+}
+
+fn sq_p_value_scalar_x1(q: &SqP, c: i64) -> SqPVal {
     if c == 116 { return sq_p_literal(q, sq_s("true"), JsonT::JBool(true)); };
     if c == 102 { return sq_p_literal(q, sq_s("false"), JsonT::JBool(false)); };
     if c == 110 { return sq_p_literal(q, sq_s("null"), JsonT::JNull); };
@@ -1200,10 +1226,26 @@ fn sq_p_value_scalar(q: SqP, c: i64) -> SqPVal {
     return SqPVal { p: sq_p_fail(q, msg), value: JsonT::JNull };
 }
 
+
+fn sq_p_value_scalar_b1(q: &SqP) -> Option<SqPVal> {
+    let r: SqPStr = sq_p_string(q);
+    return Some(SqPVal { p: r.p, value: JsonT::JString(r.value) });
+    return None;
+}
+
+
 fn sq_p_value(p: SqP, depth: i64) -> SqPVal {
     if depth > 512 {
-        return SqPVal { p: sq_p_fail(p, sq_s("Maximum JSON nesting depth exceeded")), value: JsonT::JNull };
+        let ctl_sq_p_value_b1: Option<SqPVal> = sq_p_value_b1(&p);
+        match ctl_sq_p_value_b1 {
+            Some(r) => { return r; },
+            None => {}
+        };
     };
+    return sq_p_value_x1(&p, depth);
+}
+
+fn sq_p_value_x1(p: &SqP, depth: i64) -> SqPVal {
     let q: SqP = sq_p_skip(p);
     if q.failed { return SqPVal { p: q, value: JsonT::JNull }; };
     if q.pos >= q.input.len {
@@ -1211,9 +1253,20 @@ fn sq_p_value(p: SqP, depth: i64) -> SqPVal {
     };
     let c: i64 = sq_p_byte_u(q.input, q.pos);
     if c == 123 { return sq_p_object(q, depth); };
+    return sq_p_value_x2(depth, &q, c);
+}
+
+fn sq_p_value_x2(depth: i64, q: &SqP, c: i64) -> SqPVal {
     if c == 91 { return sq_p_array(q, depth); };
     return sq_p_value_scalar(q, c);
 }
+
+
+fn sq_p_value_b1(p: &SqP) -> Option<SqPVal> {
+    return Some(SqPVal { p: sq_p_fail(p, sq_s("Maximum JSON nesting depth exceeded")), value: JsonT::JNull });
+    return None;
+}
+
 
 struct SqPSep {
     p: SqP,
@@ -1247,11 +1300,16 @@ fn sq_p_array_items(q0: SqP, depth: i64, items: Vec<JsonT>) -> SqPVal {
     if r.p.failed { return SqPVal { p: r.p, value: JsonT::JArray(items) }; };
     items.push(r.value);
     let sep: SqPSep = sq_p_array_sep(r.p);
+    return sq_p_array_items_x1(depth, &items, &sep);
+}
+
+fn sq_p_array_items_x1(depth: i64, items: &Vec<JsonT>, sep: &SqPSep) -> SqPVal {
     if sep.done || sep.p.failed {
         return SqPVal { p: sep.p, value: JsonT::JArray(items) };
     };
     return sq_p_array_items(sep.p, depth, items);
 }
+
 
 fn sq_p_array(p: SqP, depth: i64) -> SqPVal {
     let q: SqP = sq_p_expect(p, 91);
@@ -1319,11 +1377,16 @@ fn sq_p_object_fields(q0: SqP, depth: i64, fields: Vec<JsonTField>) -> SqPVal {
     if fr.p.failed { return SqPVal { p: fr.p, value: JsonT::JObject(fields) }; };
     fields.push(fr.field);
     let sep: SqPSep = sq_p_object_sep(fr.p);
+    return sq_p_object_fields_x1(depth, &fields, &sep);
+}
+
+fn sq_p_object_fields_x1(depth: i64, fields: &Vec<JsonTField>, sep: &SqPSep) -> SqPVal {
     if sep.done || sep.p.failed {
         return SqPVal { p: sep.p, value: JsonT::JObject(sq_dedup_fields(fields)) };
     };
     return sq_p_object_fields(sep.p, depth, fields);
 }
+
 
 fn sq_p_object(p: SqP, depth: i64) -> SqPVal {
     let q: SqP = sq_p_expect(p, 123);
@@ -3759,33 +3822,25 @@ fn sq_instruction_entries_x1_a1(result: &SqRowsRes) -> SqJsonPairListRes {
     panic(9904);
 }
 
-fn sq_instruction_entries_x1_a2(result: &SqRowsRes) -> SqJsonPairListRes {
-    match result {
-        SqRowsRes::SqOkRows(rows) => {
-        let entries: Vec<SqJsonPair> = Vec::new();
-        let i: i64 = 0;
-        while i < len(rows) {
-            let fields: Vec<Option<Str>> = rows[i].fields;
-            if len(fields) == 3 {
-                match fields[0] {
-                    Some(key) => {
-                        match fields[1] {
-                            Some(value) => {
-                                match fields[2] {
-                                    Some(removed) => {
-                                        if !sq_eq(removed, sq_s("1"))
-                                            && sq_len(value) > 0 {
-                                            let parsed: SqJsonRes =
-                                                sq_json_parse_res(value);
-                                            if parsed.ok {
-                                                entries.push(SqJsonPair {
-                                                    key: key,
-                                                    value: parsed.value,
-                                                });
-                                            };
-                                        };
-                                    },
-                                    None => {}
+fn sq_instruction_entry_row(fields: &Vec<Option<Str>>,
+        entries: &Vec<SqJsonPair>) {
+    if len(fields) == 3 {
+        match fields[0] {
+            Some(key) => {
+                match fields[1] {
+                    Some(value) => {
+                        match fields[2] {
+                            Some(removed) => {
+                                if !sq_eq(removed, sq_s("1"))
+                                    && sq_len(value) > 0 {
+                                    let parsed: SqJsonRes =
+                                        sq_json_parse_res(value);
+                                    if parsed.ok {
+                                        entries.push(SqJsonPair {
+                                            key: key,
+                                            value: parsed.value,
+                                        });
+                                    };
                                 };
                             },
                             None => {}
@@ -3793,15 +3848,37 @@ fn sq_instruction_entries_x1_a2(result: &SqRowsRes) -> SqJsonPairListRes {
                     },
                     None => {}
                 };
-            };
+            },
+            None => {}
+        };
+    };
+}
+
+fn sq_instruction_entries_x1_a2(result: &SqRowsRes) -> SqJsonPairListRes {
+    match result {
+        SqRowsRes::SqOkRows(rows) => {
+        let entries: Vec<SqJsonPair> = Vec::new();
+        let i: i64 = 0;
+        while i < len(rows) {
+            sq_instruction_entry_row(&rows[i].fields, &entries);
             i = i + 1;
         }
         return SqJsonPairListRes::SqOkJsonPairs(entries);
         },
         _ => {}
     };
+    return sq_instruction_entries_x1_a2_x2();
+}
+
+fn sq_instruction_entries_x1_a2_x2() -> SqJsonPairListRes {
+    return sq_instruction_entries_x1_a2_x1();
+}
+
+
+fn sq_instruction_entries_x1_a2_x1() -> SqJsonPairListRes {
     panic(9904);
 }
+
 
 
 
@@ -4983,18 +5060,18 @@ fn sq_put_session_x2_x1(host: &SqHost, store: &SqStore, location: &Option<SqSess
 fn sq_put_session_x2_b1(host: &SqHost, store: &SqStore, location: &Option<SqSessionLocation>, session: &SqSession) -> Option<SqSessionRes> {
     let sets: Vec<SqSet> = sq_session_sets(location, session);
     match location {
-        Some(loc) => {
-            sets.push(sq_set("slug", sq_sql_text(loc.slug)));
-            sets.push(sq_set("version", sq_sql_text(loc.version)));
-        },
-        None => {}
+        Some(_) => { sq_put_session_x2_b1_a1(&sets, location); },
+        None => { sq_put_session_x2_b1_a2(location); },
     };
     let assignments: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(sets) {
-        assignments.push(sq_cat3(sets[i].name, sq_s(" = "), sets[i].value));
-        i = i + 1;
+        sq_put_session_x2_b1_i1(&sets, &assignments, &i);
     }
+    return sq_put_session_x2_b1_x1(host, store, session, &assignments);
+}
+
+fn sq_put_session_x2_b1_x1(host: &SqHost, store: &SqStore, session: &SqSession, assignments: &Vec<Str>) -> Option<SqSessionRes> {
     let script: Str = sq_cat3(sq_s("UPDATE session_v2 SET "),
         sq_join(assignments, sq_s(", ")),
         sq_cat3(sq_s(" WHERE id = "), sq_sql_text(session.id), sq_s(";")));
@@ -5003,8 +5080,39 @@ fn sq_put_session_x2_b1(host: &SqHost, store: &SqStore, location: &Option<SqSess
         SqLinesRes::SqOkLines(_) => { SqSessionRes::SqOkSession(session) },
         SqLinesRes::SqErrLines(error) => { SqSessionRes::SqErrSession(error) }
     });
+}
+
+
+fn sq_put_session_x2_b1_x2() -> Option<SqSessionRes> {
     return None;
 }
+
+
+fn sq_put_session_x2_b1_i1(sets: &Vec<SqSet>, assignments: &Vec<Str>, i: &i64) {
+    assignments.push(sq_cat3(sets[i].name, sq_s(" = "), sets[i].value));
+    i = i + 1;
+}
+
+
+fn sq_put_session_x2_b1_a1(sets: &Vec<SqSet>, location: &Option<SqSessionLocation>) {
+    match location {
+        Some(loc) => {
+        sets.push(sq_set("slug", sq_sql_text(loc.slug)));
+        sets.push(sq_set("version", sq_sql_text(loc.version)));
+        },
+        _ => {}
+    };
+}
+
+fn sq_put_session_x2_b1_a2(location: &Option<SqSessionLocation>) {
+    match location {
+        None => {
+
+        },
+        _ => {}
+    };
+}
+
 
 
 fn sq_put_session_x3(host: &SqHost, store: &SqStore, location: &Option<SqSessionLocation>, session: &SqSession) -> SqSessionRes {
@@ -5030,6 +5138,23 @@ fn sq_put_session_x1_a1(location: &Option<SqSessionLocation>) -> SqSessionRes {
     panic(9904);
 }
 
+fn sq_insert_session_script(sets: &Vec<SqSet>) -> Str {
+    let names: Vec<Str> = Vec::new();
+    let values: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(sets) {
+        names.push(sets[i].name);
+        values.push(sets[i].value);
+        i = i + 1;
+    }
+    return sq_cat3(
+        sq_cat3(sq_s("INSERT INTO session_v2 ("),
+            sq_join(names, sq_s(", ")),
+            sq_s(") VALUES (")),
+        sq_join(values, sq_s(", ")),
+        sq_s(");"));
+}
+
 fn sq_put_session_x1_a2(host: &SqHost, store: &SqStore, session: &SqSession, location: &Option<SqSessionLocation>) -> SqSessionRes {
     match location {
         Some(loc) => {
@@ -5038,20 +5163,7 @@ fn sq_put_session_x1_a2(host: &SqHost, store: &SqStore, session: &SqSession, loc
         sets.push(sq_set("slug", sq_sql_text(loc.slug)));
         sets.push(sq_set("version", sq_sql_text(loc.version)));
         sets.push(sq_set("time_created", sq_sql_int64(session.time_created)));
-        let names: Vec<Str> = Vec::new();
-        let values: Vec<Str> = Vec::new();
-        let i: i64 = 0;
-        while i < len(sets) {
-            names.push(sets[i].name);
-            values.push(sets[i].value);
-            i = i + 1;
-        }
-        let script: Str = sq_cat3(
-            sq_cat3(sq_s("INSERT INTO session_v2 ("),
-                sq_join(names, sq_s(", ")),
-                sq_s(") VALUES (")),
-            sq_join(values, sq_s(", ")),
-            sq_s(");"));
+        let script: Str = sq_insert_session_script(&sets);
         let result: SqLinesRes = sq_exec(host, store, script);
         return match result {
             SqLinesRes::SqOkLines(_) => { SqSessionRes::SqOkSession(session) },
@@ -5060,8 +5172,18 @@ fn sq_put_session_x1_a2(host: &SqHost, store: &SqStore, session: &SqSession, loc
         },
         _ => {}
     };
+    return sq_put_session_x1_a2_x2();
+}
+
+fn sq_put_session_x1_a2_x2() -> SqSessionRes {
+    return sq_put_session_x1_a2_x1();
+}
+
+
+fn sq_put_session_x1_a2_x1() -> SqSessionRes {
     panic(9904);
 }
+
 
 
 
@@ -7068,8 +7190,16 @@ fn sq_save_session_x5_i1(host: &SqHost, store: &SqStore, changed: &Vec<SqIndexed
     let externalized: SqExternalizeRes =
         sq_externalize_for_store(host, store, changed[c].message);
     if !externalized.ok {
-        return Some(SqSessionRes::SqErrSession(externalized.error));
+        let ctl_sq_save_session_x5_i1_b1: Option<Option<SqSessionRes>> = sq_save_session_x5_i1_b1(&externalized);
+        match ctl_sq_save_session_x5_i1_b1 {
+            Some(r) => { return r; },
+            None => {}
+        };
     };
+    return sq_save_session_x5_i1_x1(changed, stored_changed, c, &externalized);
+}
+
+fn sq_save_session_x5_i1_x1(changed: &Vec<SqIndexedMessage>, stored_changed: &Vec<SqStoredChanged>, c: &i64, externalized: &SqExternalizeRes) -> Option<SqSessionRes> {
     stored_changed.push(SqStoredChanged {
         seq: changed[c].seq,
         stored: externalized.stored,
@@ -7078,6 +7208,13 @@ fn sq_save_session_x5_i1(host: &SqHost, store: &SqStore, changed: &Vec<SqIndexed
     c = c + 1;
     return None;
 }
+
+
+fn sq_save_session_x5_i1_b1(externalized: &SqExternalizeRes) -> Option<Option<SqSessionRes>> {
+    return Some(Some(SqSessionRes::SqErrSession(externalized.error)));
+    return None;
+}
+
 
 
 fn sq_save_session_x5_x1(host: &SqHost, store: &SqStore, session: &SqSession, session_id: &Str, indexed: &Vec<SqIndexedMessage>, deleted: &Vec<Str>, changed: &Vec<SqIndexedMessage>, seq_only_rev: &Vec<SqIndexedMessage>, stored_changed: &Vec<SqStoredChanged>) -> SqSessionRes {
@@ -8804,7 +8941,7 @@ fn sq_event_append(host: &SqHost, store: &SqStore, aggregate_id: Str, type_name:
 
 fn sq_event_log_read(host: &SqHost, store: &SqStore, aggregate_id: Str, after: i64, limit: i64) -> Vec<SqDurableEvent> {
     let columns: Vec<Str> = Vec::new();
-    columns.push(sq_s("id"));
+    sq_event_log_read_b1(&columns);
     columns.push(sq_s("seq"));
     columns.push(sq_s("created"));
     columns.push(sq_s("type"));
@@ -8815,26 +8952,53 @@ fn sq_event_log_read(host: &SqHost, store: &SqStore, aggregate_id: Str, after: i
             sq_cat3(sq_s(" AND seq > "), sq_sql_int(after),
                 sq_cat3(sq_s(" ORDER BY seq ASC LIMIT "), sq_sql_int(limit),
                     sq_s("")))));
+    return sq_event_log_read_x1(&aggregate_id, &result);
+}
+
+fn sq_event_log_read_x1(aggregate_id: &Str, result: &SqRowsRes) -> Vec<SqDurableEvent> {
     let events: Vec<SqDurableEvent> = Vec::new();
     match result {
-        SqRowsRes::SqErrRows(_) => {},
-        SqRowsRes::SqOkRows(rows) => {
-            let i: i64 = 0;
-            while i < len(rows) {
-                let f: Vec<Option<Str>> = rows[i].fields;
-                if len(f) == 5 {
-                    match sq_event_of_fields(f[0], aggregate_id, f[1], f[2],
-                        f[3], f[4]) {
-                        Some(event) => { events.push(event); },
-                        None => {}
-                    };
-                };
-                i = i + 1;
-            }
-        }
+        SqRowsRes::SqErrRows(_) => { sq_event_log_read_a1(&result); },
+        SqRowsRes::SqOkRows(_) => { sq_event_log_read_a2(&aggregate_id, &events, &result); },
     };
     return events;
 }
+
+
+fn sq_event_log_read_b1(columns: &Vec<Str>) {
+    columns.push(sq_s("id"));
+}
+
+
+fn sq_event_log_read_a1(result: &SqRowsRes) {
+    match result {
+        SqRowsRes::SqErrRows(_) => {
+
+        },
+        _ => {}
+    };
+}
+
+fn sq_event_log_read_a2(aggregate_id: &Str, events: &Vec<SqDurableEvent>, result: &SqRowsRes) {
+    match result {
+        SqRowsRes::SqOkRows(rows) => {
+        let i: i64 = 0;
+        while i < len(rows) {
+            let f: Vec<Option<Str>> = rows[i].fields;
+            if len(f) == 5 {
+                match sq_event_of_fields(f[0], aggregate_id, f[1], f[2],
+                    f[3], f[4]) {
+                    Some(event) => { events.push(event); },
+                    None => {}
+                };
+            };
+            i = i + 1;
+        }
+        },
+        _ => {}
+    };
+}
+
 
 fn sq_event_of_fields(id: Option<Str>, aggregate_id: Str, seq: Option<Str>, created: Option<Str>, type_name: Option<Str>, raw: Option<Str>) -> Option<SqDurableEvent> {
     let event_id: Str = match id {
@@ -8884,7 +9048,7 @@ fn sq_event_of_fields_x1(aggregate_id: &Str, seq: &Option<Str>, created: &Option
 
 fn sq_event_scan_type(host: &SqHost, store: &SqStore, type_name: Str) -> Vec<SqDurableEvent> {
     let columns: Vec<Str> = Vec::new();
-    columns.push(sq_s("id"));
+    sq_event_scan_type_b1(&columns);
     columns.push(sq_s("aggregate_id"));
     columns.push(sq_s("seq"));
     columns.push(sq_s("created"));
@@ -8892,31 +9056,58 @@ fn sq_event_scan_type(host: &SqHost, store: &SqStore, type_name: Str) -> Vec<SqD
     let result: SqRowsRes = sq_query(host, store, columns,
         sq_cat3(sq_s("FROM event WHERE type = "), sq_sql_text(type_name),
             sq_s(" ORDER BY aggregate_id ASC, seq ASC")));
+    return sq_event_scan_type_x1(&type_name, &result);
+}
+
+fn sq_event_scan_type_x1(type_name: &Str, result: &SqRowsRes) -> Vec<SqDurableEvent> {
     let events: Vec<SqDurableEvent> = Vec::new();
     match result {
-        SqRowsRes::SqErrRows(_) => {},
-        SqRowsRes::SqOkRows(rows) => {
-            let i: i64 = 0;
-            while i < len(rows) {
-                let f: Vec<Option<Str>> = rows[i].fields;
-                if len(f) == 5 {
-                    match f[1] {
-                        Some(aggregate_id) => {
-                            match sq_event_of_fields(f[0], aggregate_id, f[2],
-                                f[3], Some(type_name), f[4]) {
-                                Some(event) => { events.push(event); },
-                                None => {}
-                            };
-                        },
-                        None => {}
-                    };
-                };
-                i = i + 1;
-            }
-        }
+        SqRowsRes::SqErrRows(_) => { sq_event_scan_type_a1(&result); },
+        SqRowsRes::SqOkRows(_) => { sq_event_scan_type_a2(&type_name, &events, &result); },
     };
     return events;
 }
+
+
+fn sq_event_scan_type_b1(columns: &Vec<Str>) {
+    columns.push(sq_s("id"));
+}
+
+
+fn sq_event_scan_type_a1(result: &SqRowsRes) {
+    match result {
+        SqRowsRes::SqErrRows(_) => {
+
+        },
+        _ => {}
+    };
+}
+
+fn sq_event_scan_type_a2(type_name: &Str, events: &Vec<SqDurableEvent>, result: &SqRowsRes) {
+    match result {
+        SqRowsRes::SqOkRows(rows) => {
+        let i: i64 = 0;
+        while i < len(rows) {
+            let f: Vec<Option<Str>> = rows[i].fields;
+            if len(f) == 5 {
+                match f[1] {
+                    Some(aggregate_id) => {
+                        match sq_event_of_fields(f[0], aggregate_id, f[2],
+                            f[3], Some(type_name), f[4]) {
+                            Some(event) => { events.push(event); },
+                            None => {}
+                        };
+                    },
+                    None => {}
+                };
+            };
+            i = i + 1;
+        }
+        },
+        _ => {}
+    };
+}
+
 
 // ---------- instruction state (lines 2995-3266) ----------
 

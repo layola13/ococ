@@ -849,18 +849,14 @@ fn h_pure_x3(host: &SqHost) {
     let delta_res: SqDeltaRes =
         sq_instruction_delta_of_json(JsonT::JObject(delta_fields));
     if delta_res.ok {
-        let parts: Vec<Str> = Vec::new();
-        let p: i64 = 0;
-        while p < len(delta_res.delta) {
-            let entry: SqDeltaEntry = delta_res.delta[p];
-            parts.push(sq_cat3(entry.key, h_s("="),
-                if entry.removed { h_s("removed") } else { entry.hash }));
-            p = p + 1;
-        }
-        h_out(h_s("instruction_delta_of_json"), sq_join(parts, h_s(",")));
+        h_pure_x3_b1(&delta_res);
     } else {
-        h_out(h_s("instruction_delta_of_json"), h_s("none"));
+        h_pure_x3_b2();
     };
+    h_pure_x3_x1(host);
+}
+
+fn h_pure_x3_x1(host: &SqHost) {
     let ids: Vec<Str> = Vec::new();
     ids.push(h_s("s1"));
     ids.push(h_s("s2"));
@@ -881,6 +877,10 @@ fn h_pure_x3(host: &SqHost) {
     ad8_floats.push(h_s("5e-324"));
     ad8_floats.push(h_s("2.5e-324"));
     ad8_floats.push(h_s("2.4703282292062327e-324"));
+    h_pure_x3_x2(host, &ad8_floats);
+}
+
+fn h_pure_x3_x2(host: &SqHost, ad8_floats: &Vec<Str>) {
     ad8_floats.push(h_s("-0"));
     ad8_floats.push(h_s("-0.0"));
     ad8_floats.push(h_s("0.0"));
@@ -888,6 +888,24 @@ fn h_pure_x3(host: &SqHost) {
     ad8_floats.push(h_s("nan"));
     h_pure_x4(host, &ad8_floats);
 }
+
+
+fn h_pure_x3_b1(delta_res: &SqDeltaRes) {
+    let parts: Vec<Str> = Vec::new();
+    let p: i64 = 0;
+    while p < len(delta_res.delta) {
+        let entry: SqDeltaEntry = delta_res.delta[p];
+        parts.push(sq_cat3(entry.key, h_s("="),
+            if entry.removed { h_s("removed") } else { entry.hash }));
+        p = p + 1;
+    }
+    h_out(h_s("instruction_delta_of_json"), sq_join(parts, h_s(",")));
+}
+
+fn h_pure_x3_b2() {
+    h_out(h_s("instruction_delta_of_json"), h_s("none"));
+}
+
 
 fn h_pure_x4(host: &SqHost, ad8_floats: &Vec<Str>) {
     ad8_floats.push(h_s("nan(1)"));
@@ -1462,9 +1480,7 @@ fn h_instruction_project(host: &SqHost, store: &SqStore) {
     };
     h_drain(host);
     h_q_empty(host);
-    h_res_unit("instruction_entry_put_some",
-        sq_instruction_entry_put(host, store, h_s("ses1"), h_s("core"),
-            Some(h_jobj1("a", h_jnum("1")))));
+    h_instruction_project_b1(host, store);
     h_drain(host);
     h_q_empty(host);
     h_res_unit("instruction_entry_put_none",
@@ -1486,6 +1502,10 @@ fn h_instruction_project(host: &SqHost, store: &SqStore) {
     h_drain(host);
     h_q1(host, SqRow { fields: h_f4(h_some("proj1"), h_some("/work"),
         h_some("git"), h_none()) });
+    h_instruction_project_x1(host, store);
+}
+
+fn h_instruction_project_x1(host: &SqHost, store: &SqStore) {
     match sq_get_project(host, store, h_s("proj1")) {
         SqProjectOptRes::SqOkProjectOpt(project) => {
             match project {
@@ -1530,6 +1550,14 @@ fn h_instruction_project(host: &SqHost, store: &SqStore) {
     };
     h_drain(host);
 }
+
+
+fn h_instruction_project_b1(host: &SqHost, store: &SqStore) {
+    h_res_unit("instruction_entry_put_some",
+        sq_instruction_entry_put(host, store, h_s("ses1"), h_s("core"),
+            Some(h_jobj1("a", h_jnum("1")))));
+}
+
 
 fn h_session_crud(host: &SqHost, store: &SqStore) {
     h_section("session_crud");
@@ -1864,10 +1892,7 @@ fn h_media_blob(host: &SqHost, store: &SqStore) {
     sq_set_media_blob(store, true, Some(h_s("/tmp/sq_oracle_root/blobs")));
     let user: SqMessage = h_user_msg(3, "msgM", 3000, "with media");
     let file_fields: Vec<SqMsgField> = Vec::new();
-    file_fields.push(SqMsgField {
-        key: h_s("uri"),
-        value: SqMsgJson::SqJString(sq_cat(h_s("media:"), h_hash("a"))),
-    });
+    h_media_blob_b1(&file_fields);
     let files: Vec<SqMsgJson> = Vec::new();
     files.push(SqMsgJson::SqJObject(file_fields));
     user.files = Some(sq_msg_json_to_string(
@@ -1896,6 +1921,10 @@ fn h_media_blob(host: &SqHost, store: &SqStore) {
         sq_append_message(host, store, h_s("ses1"), user));
     h_drain(host);
     h_set_ext_err(host, "stage failed");
+    h_media_blob_x1(host, store, &user);
+}
+
+fn h_media_blob_x1(host: &SqHost, store: &SqStore, user: &SqMessage) {
     h_q1(host, SqRow { fields: h_fields1(h_some("1")) });
     h_q1(host, SqRow { fields: h_fields1(h_some("6")) });
     h_res_int("append_media_error",
@@ -1929,6 +1958,15 @@ fn h_media_blob(host: &SqHost, store: &SqStore) {
             h_s(",")));
     h_drain(host);
 }
+
+
+fn h_media_blob_b1(file_fields: &Vec<SqMsgField>) {
+    file_fields.push(SqMsgField {
+        key: h_s("uri"),
+        value: SqMsgJson::SqJString(sq_cat(h_s("media:"), h_hash("a"))),
+    });
+}
+
 
 fn h_asset_row(id: string, seq: i64, position: i64) -> SqRow {
     let fields: Vec<Option<Str>> = Vec::new();
