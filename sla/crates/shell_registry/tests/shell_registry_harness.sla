@@ -3,6 +3,14 @@
 // outcomes mirroring the OCaml oracle's real-process scenario.
 @import "../src/shell_registry.sla"
 
+// P2 face36: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_waitentry(v: &Vec<SrWaitEntry>, x: SrWaitEntry) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn h_push_entry(v: &Vec<SrEntry>, x: SrEntry) { v.push(x); }
+
+
 fn lit(s: string) -> Str { return str_from_string(s); }
 
 fn esc(s: Str) -> Str {
@@ -10,16 +18,16 @@ fn esc(s: Str) -> Str {
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
-        if b == 34 { out.push(92); out.push(34); }
-        else { if b == 92 { out.push(92); out.push(92); }
-        else { if b >= 32 && b <= 126 { out.push(b as u8); }
+        if b == 34 { h_push_u8(&out, 92); h_push_u8(&out, 34); }
+        else { if b == 92 { h_push_u8(&out, 92); h_push_u8(&out, 92); }
+        else { if b >= 32 && b <= 126 { h_push_u8(&out, b as u8); }
         else {
-            out.push(92);
-            out.push(120);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
             let hi: i64 = b / 16;
             let lo: i64 = b % 16;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         }; }; };
         i = i + 1;
     }
@@ -339,7 +347,7 @@ fn fmt_pid(hs: &Hs, pid: i64) -> Str {
 
 fn w1(id: Str, wait: SrWait) -> Vec<SrWaitEntry> {
     let v: Vec<SrWaitEntry> = Vec::new();
-    v.push(SrWaitEntry { id: id, wait: wait });
+    h_push_waitentry(&v, SrWaitEntry { id: id, wait: wait });
     return v;
 }
 
@@ -358,8 +366,8 @@ fn hs_create_print(hs: &Hs, info: &SrOptInfo) {
 }
 
 fn hs_create_record(hs: Hs, info: &SrOptInfo, id: Str, pid: i64) -> Hs {
-    hs.ids.push(id);
-    hs.pids.push(pid);
+    h_push_str(&hs.ids, id);
+    h_push_i64(&hs.pids, pid);
     hs_create_print(&hs, info);
     return hs;
 }
@@ -721,11 +729,11 @@ fn sec_s8(hs: Hs) -> Hs {
 
 fn utf8_contents() -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(97);
-    out.push(195);
-    out.push(169);
-    out.push(98);
-    out.push(99);
+    h_push_u8(&out, 97);
+    h_push_u8(&out, 195);
+    h_push_u8(&out, 169);
+    h_push_u8(&out, 98);
+    h_push_u8(&out, 99);
     return str_from_vec(out);
 }
 
@@ -772,19 +780,19 @@ fn sec_s9(hs: Hs) -> Hs {
 
 fn s10_entries_a(now: i64, old: i64) -> Vec<SrEntry> {
     let entries: Vec<SrEntry> = Vec::new();
-    entries.push(SrEntry { name: lit("sh_000000000011.out"), mtime_ms: some_i64(old) });
-    entries.push(SrEntry { name: lit("sh_000000000099.out"), mtime_ms: some_i64(old) });
-    entries.push(SrEntry { name: lit("sh_000000000098.out"), mtime_ms: some_i64(now - 86400000) });
-    entries.push(SrEntry { name: lit("other.out"), mtime_ms: some_i64(old) });
+    h_push_entry(&entries, SrEntry { name: lit("sh_000000000011.out"), mtime_ms: some_i64(old) });
+    h_push_entry(&entries, SrEntry { name: lit("sh_000000000099.out"), mtime_ms: some_i64(old) });
+    h_push_entry(&entries, SrEntry { name: lit("sh_000000000098.out"), mtime_ms: some_i64(now - 86400000) });
+    h_push_entry(&entries, SrEntry { name: lit("other.out"), mtime_ms: some_i64(old) });
     return entries;
 }
 
 fn s10_entries(now: i64) -> Vec<SrEntry> {
     let old: i64 = now - 8 * 86400000;
     let entries: Vec<SrEntry> = s10_entries_a(now, old);
-    entries.push(SrEntry { name: lit("sh_ab.out"), mtime_ms: some_i64(old) });
-    entries.push(SrEntry { name: lit("sh_000000000097.txt"), mtime_ms: some_i64(old) });
-    entries.push(SrEntry { name: lit("sh_000000000096.out"), mtime_ms: no_i64() });
+    h_push_entry(&entries, SrEntry { name: lit("sh_ab.out"), mtime_ms: some_i64(old) });
+    h_push_entry(&entries, SrEntry { name: lit("sh_000000000097.txt"), mtime_ms: some_i64(old) });
+    h_push_entry(&entries, SrEntry { name: lit("sh_000000000096.out"), mtime_ms: no_i64() });
     return entries;
 }
 
@@ -875,23 +883,23 @@ fn sec_s11(hs: Hs) -> Hs {
 
 fn sec_s12() {
     let codes: Vec<i64> = Vec::new();
-    codes.push(-11);
-    codes.push(-7);
-    codes.push(-6);
-    codes.push(-1);
-    codes.push(-23);
-    codes.push(-24);
-    codes.push(-99);
-    codes.push(0);
-    codes.push(15);
-    codes.push(9);
-    codes.push(29);
-    codes.push(16);
-    codes.push(28);
-    codes.push(31);
-    codes.push(32);
-    codes.push(100);
-    codes.push(-100);
+    h_push_i64(&codes, -11);
+    h_push_i64(&codes, -7);
+    h_push_i64(&codes, -6);
+    h_push_i64(&codes, -1);
+    h_push_i64(&codes, -23);
+    h_push_i64(&codes, -24);
+    h_push_i64(&codes, -99);
+    h_push_i64(&codes, 0);
+    h_push_i64(&codes, 15);
+    h_push_i64(&codes, 9);
+    h_push_i64(&codes, 29);
+    h_push_i64(&codes, 16);
+    h_push_i64(&codes, 28);
+    h_push_i64(&codes, 31);
+    h_push_i64(&codes, 32);
+    h_push_i64(&codes, 100);
+    h_push_i64(&codes, -100);
     let i: u64 = 0;
     while i < len(codes) {
         str_println(str_cat(str_cat(str_cat(lit("SIG "), fmt_i64(codes[i])), lit(" => ")), sr_signal_name(codes[i])));

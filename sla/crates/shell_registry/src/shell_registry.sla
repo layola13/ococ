@@ -23,6 +23,17 @@
 
 @import "../../json/src/json.sla"
 
+// P2 face36: shared push helpers (volume convergence).
+fn sr_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn sr_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn sr_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn sr_push_event(v: &Vec<SrEvent>, x: SrEvent) { v.push(x); }
+fn sr_push_action(v: &Vec<SrAction>, x: SrAction) { v.push(x); }
+fn sr_push_run(v: &Vec<SrRun>, x: SrRun) { v.push(x); }
+fn sr_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn sr_push_info(v: &Vec<SrInfo>, x: SrInfo) { v.push(x); }
+
+
 fn sr_lit(s: string) -> Str { return str_from_string(s); }
 
 enum SrOptStr {
@@ -160,11 +171,11 @@ fn sr_i64_str(n: i64) -> Str {
     let v: u64 = if n < 0 { (0 - n) as u64 } else { n as u64 };
     let digits: Vec<u8> = Vec::new();
     let x: u64 = v;
-    while x > 0 { digits.push((48 + (x % 10)) as u8); x = x / 10; }
+    while x > 0 { sr_push_u8(&digits, (48 + (x % 10)) as u8); x = x / 10; }
     let out: Vec<u8> = Vec::new();
-    if neg != 0 { out.push(45); };
+    if neg != 0 { sr_push_u8(&out, 45); };
     let i: u64 = len(digits);
-    while i > 0 { i = i - 1; out.push(digits[i]); }
+    while i > 0 { i = i - 1; sr_push_u8(&out, digits[i]); }
     return str_from_vec(out);
 }
 
@@ -187,7 +198,7 @@ fn sr_field(key: Str, value: JsonT) -> JsonTField {
 fn sr_clone_json_arr(items: &Vec<JsonT>) -> Vec<JsonT> {
     let out: Vec<JsonT> = Vec::new();
     let i: u64 = 0;
-    while i < len(items) { out.push(sr_clone_json(&items[i])); i = i + 1; }
+    while i < len(items) { sr_push_jsont(&out, sr_clone_json(&items[i])); i = i + 1; }
     return out;
 }
 
@@ -196,7 +207,7 @@ fn sr_clone_json_obj(fields: &Vec<JsonTField>) -> Vec<JsonTField> {
     let i: u64 = 0;
     while i < len(fields) {
         let f: JsonTField = fields[i];
-        out.push(JsonTField { key: f.key, value: sr_clone_json(&f.value) });
+        sr_push_jsontfield(&out, JsonTField { key: f.key, value: sr_clone_json(&f.value) });
         i = i + 1;
     }
     return out;
@@ -257,7 +268,7 @@ fn sr_ij_str(fields: Vec<JsonTField>, info: &SrInfo, which: i64) -> Vec<JsonTFie
     if which == 2 { key = sr_lit("command"); val = info.command; };
     if which == 3 { key = sr_lit("cwd"); val = info.cwd; };
     if which == 4 { key = sr_lit("shell"); val = info.shell; };
-    fields.push(sr_field(key, JsonT::JString(val)));
+    sr_push_jsontfield(&fields, sr_field(key, JsonT::JString(val)));
     return fields;
 }
 
@@ -298,7 +309,7 @@ fn sr_ij_c(fields: Vec<JsonTField>, info: &SrInfo) -> Vec<JsonTField> {
 
 fn sr_ij_opt_i64(fields: Vec<JsonTField>, key: Str, v: &SrOptI64) -> Vec<JsonTField> {
     match v {
-        SrOptI64::SrSomeI64(n) => { fields.push(sr_field(key, JsonT::JNumber(sr_i64_str(n)))); },
+        SrOptI64::SrSomeI64(n) => { sr_push_jsontfield(&fields, sr_field(key, JsonT::JNumber(sr_i64_str(n)))); },
         SrOptI64::SrNoI64 => { },
     }
     return fields;
@@ -317,14 +328,14 @@ fn sr_ij_d(fields: Vec<JsonTField>, info: &SrInfo) -> Vec<JsonTField> {
 
 fn sr_ij_signal(fields: Vec<JsonTField>, info: &SrInfo) -> Vec<JsonTField> {
     match info.signal {
-        SrOptStr::SrSome(sig) => { fields.push(sr_field(sr_lit("signal"), JsonT::JString(sig))); },
+        SrOptStr::SrSome(sig) => { sr_push_jsontfield(&fields, sr_field(sr_lit("signal"), JsonT::JString(sig))); },
         SrOptStr::SrNone => { },
     }
     return fields;
 }
 
 fn sr_ij_metadata(fields: Vec<JsonTField>, info: &SrInfo) -> Vec<JsonTField> {
-    fields.push(sr_field(sr_lit("metadata"), sr_parse_or_null(info.metadata)));
+    sr_push_jsontfield(&fields, sr_field(sr_lit("metadata"), sr_parse_or_null(info.metadata)));
     return fields;
 }
 
@@ -336,7 +347,7 @@ fn sr_ij_e(fields: Vec<JsonTField>, info: &SrInfo) -> Vec<JsonTField> {
 
 
 fn sr_ij_started(fields: Vec<JsonTField>, info: &SrInfo) -> Vec<JsonTField> {
-    fields.push(sr_field(sr_lit("started"), JsonT::JNumber(sr_i64_str(info.started))));
+    sr_push_jsontfield(&fields, sr_field(sr_lit("started"), JsonT::JNumber(sr_i64_str(info.started))));
     return fields;
 }
 
@@ -358,7 +369,7 @@ fn sr_ij_abc(fields: Vec<JsonTField>, info: &SrInfo) -> Vec<JsonTField> {
 }
 
 fn sr_ij_time_field(fields: Vec<JsonTField>, info: &SrInfo) -> Vec<JsonTField> {
-    fields.push(sr_field(sr_lit("time"), sr_ij_time(info)));
+    sr_push_jsontfield(&fields, sr_field(sr_lit("time"), sr_ij_time(info)));
     return fields;
 }
 
@@ -509,13 +520,13 @@ fn sr_find_index(reg: &SrRegistry, id: Str) -> i64 {
 
 
 fn sr_event(reg: SrRegistry, name: Str, payload: JsonT) -> SrRegistry {
-    reg.events.push(SrEvent { name: name, payload: jsonm_to_string(&payload) });
+    sr_push_event(&reg.events, SrEvent { name: name, payload: jsonm_to_string(&payload) });
     return reg;
 }
 
 fn sr_kill(reg: SrRegistry, pid: i64, sig: i64) -> SrRegistry {
-    reg.actions.push(SrAction::SrKillGroup(pid, sig));
-    reg.actions.push(SrAction::SrKillPid(pid, sig));
+    sr_push_action(&reg.actions, SrAction::SrKillGroup(pid, sig));
+    sr_push_action(&reg.actions, SrAction::SrKillPid(pid, sig));
     return reg;
 }
 
@@ -534,7 +545,7 @@ fn sr_forget_filter_runs(reg: SrRegistry, id: Str) -> SrRegistry {
     let kept_runs: Vec<SrRun> = Vec::new();
     let i: u64 = 0;
     while i < len(reg.runs) {
-        if str_equal(reg.runs[i].info.id, id) == false { kept_runs.push(sr_clone_run(&reg.runs[i])); };
+        if str_equal(reg.runs[i].info.id, id) == false { sr_push_run(&kept_runs, sr_clone_run(&reg.runs[i])); };
         i = i + 1;
     }
     reg.runs = kept_runs;
@@ -545,7 +556,7 @@ fn sr_forget_filter_order(reg: SrRegistry, id: Str) -> SrRegistry {
     let kept_order: Vec<Str> = Vec::new();
     let j: u64 = 0;
     while j < len(reg.exit_order) {
-        if str_equal(reg.exit_order[j], id) == false { kept_order.push(reg.exit_order[j]); };
+        if str_equal(reg.exit_order[j], id) == false { sr_push_str(&kept_order, reg.exit_order[j]); };
         j = j + 1;
     }
     reg.exit_order = kept_order;
@@ -555,7 +566,7 @@ fn sr_forget_filter_order(reg: SrRegistry, id: Str) -> SrRegistry {
 fn sr_fk_fields(id: Str) -> Vec<JsonTField> {
     let fields: Vec<JsonTField> = Vec::new();
     fields = sr_fe_id(fields, id);
-    fields.push(sr_field(sr_lit("status"), JsonT::JString(sr_lit("killed"))));
+    sr_push_jsontfield(&fields, sr_field(sr_lit("status"), JsonT::JString(sr_lit("killed"))));
     return fields;
 }
 
@@ -566,7 +577,7 @@ fn sr_forget_killed_event(reg: SrRegistry, id: Str) -> SrRegistry {
 
 fn sr_fd_fields(id: Str) -> Vec<JsonTField> {
     let dfields: Vec<JsonTField> = Vec::new();
-    dfields.push(sr_field(sr_lit("id"), JsonT::JString(id)));
+    sr_push_jsontfield(&dfields, sr_field(sr_lit("id"), JsonT::JString(id)));
     return dfields;
 }
 
@@ -589,7 +600,7 @@ fn sr_forget_filter(reg: SrRegistry, id: Str) -> SrRegistry {
 
 fn sr_forget_rm(reg: SrRegistry, file: Str, remove_file: i64) -> SrRegistry {
     if remove_file != 0 {
-        reg.actions.push(SrAction::SrRemoveFile(file));
+        sr_push_action(&reg.actions, SrAction::SrRemoveFile(file));
     };
     return reg;
 }
@@ -628,7 +639,7 @@ fn sr_evict(reg: SrRegistry) -> SrRegistry {
         let id: Str = reg.exit_order[i];
         let idx: i64 = sr_find_index(&reg, id);
         if idx >= 0 {
-            if reg.runs[idx as u64].retain == 0 { evictable.push(id); };
+            if reg.runs[idx as u64].retain == 0 { sr_push_str(&evictable, id); };
         };
         i = i + 1;
     }
@@ -647,13 +658,13 @@ fn sr_evict(reg: SrRegistry) -> SrRegistry {
 
 
 fn sr_fe_id(fields: Vec<JsonTField>, id: Str) -> Vec<JsonTField> {
-    fields.push(sr_field(sr_lit("id"), JsonT::JString(id)));
+    sr_push_jsontfield(&fields, sr_field(sr_lit("id"), JsonT::JString(id)));
     return fields;
 }
 
 fn sr_fe_exit(fields: Vec<JsonTField>, exit: SrOptI64) -> Vec<JsonTField> {
     match exit {
-        SrOptI64::SrSomeI64(code) => { fields.push(sr_field(sr_lit("exit"), JsonT::JNumber(sr_i64_str(code)))); },
+        SrOptI64::SrSomeI64(code) => { sr_push_jsontfield(&fields, sr_field(sr_lit("exit"), JsonT::JNumber(sr_i64_str(code)))); },
         SrOptI64::SrNoI64 => { },
     }
     return fields;
@@ -667,7 +678,7 @@ fn sr_fe_a(fields: Vec<JsonTField>, id: Str, exit: SrOptI64) -> Vec<JsonTField> 
 
 
 fn sr_fe_status(fields: Vec<JsonTField>, status: Str) -> Vec<JsonTField> {
-    fields.push(sr_field(sr_lit("status"), JsonT::JString(status)));
+    sr_push_jsontfield(&fields, sr_field(sr_lit("status"), JsonT::JString(status)));
     return fields;
 }
 
@@ -691,7 +702,7 @@ fn sr_finish_mark(reg: SrRegistry, idx: u64, status: Str, exit: SrOptI64, signal
 
 fn sr_finish_tail(reg: SrRegistry, id: Str, status: Str, exit: SrOptI64) -> SrRegistry {
     reg = sr_finish_event(reg, id, status, exit);
-    reg.exit_order.push(id);
+    sr_push_str(&reg.exit_order, id);
     reg = sr_evict(reg);
     return reg;
 }
@@ -845,7 +856,7 @@ fn sr_poll(reg: SrRegistry, now_ms: i64, waits: Vec<SrWaitEntry>) -> SrRegistry 
     let i: u64 = len(reg.runs);
     while i > 0 {
         i = i - 1;
-        ids.push(reg.runs[i].info.id);
+        sr_push_str(&ids, reg.runs[i].info.id);
     }
     let j: u64 = 0;
     while j < len(ids) {
@@ -860,7 +871,7 @@ fn sr_poll(reg: SrRegistry, now_ms: i64, waits: Vec<SrWaitEntry>) -> SrRegistry 
 
 
 fn sr_list_step(infos: Vec<SrInfo>, reg: &SrRegistry, i: u64) -> Vec<SrInfo> {
-    if str_equal(reg.runs[i].info.status, sr_lit("running")) { infos.push(sr_clone_info(&reg.runs[i].info)); };
+    if str_equal(reg.runs[i].info.status, sr_lit("running")) { sr_push_info(&infos, sr_clone_info(&reg.runs[i].info)); };
     return infos;
 }
 
@@ -954,7 +965,7 @@ fn sr_create(reg: SrRegistry, input: SrCreateInput, shell: Str, id: Str, spawn: 
 
 
 fn sr_create_push(reg: SrRegistry, info: &SrInfo, pid: i64, deadline: SrOptI64) -> SrRegistry {
-    reg.runs.push(SrRun {
+    sr_push_run(&reg.runs, SrRun {
         info: sr_clone_info(info),
         pid: pid,
         stop_reason: SrOptStr::SrNone,
@@ -967,7 +978,7 @@ fn sr_create_push(reg: SrRegistry, info: &SrInfo, pid: i64, deadline: SrOptI64) 
 
 fn sr_create_event_fields(info: &SrInfo) -> Vec<JsonTField> {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(sr_field(sr_lit("info"), sr_info_json(sr_clone_info(info))));
+    sr_push_jsontfield(&fields, sr_field(sr_lit("info"), sr_info_json(sr_clone_info(info))));
     return fields;
 }
 
@@ -1136,19 +1147,19 @@ fn sr_last_noncont(contents: Str, i: i64, from: i64, size: i64) -> i64 {
 
 fn sr_oj_push_a(fields: Vec<JsonTField>, output: Str, cursor: i64, which: i64) -> Vec<JsonTField> {
     if which == 0 {
-        fields.push(sr_field(sr_lit("output"), JsonT::JString(output)));
+        sr_push_jsontfield(&fields, sr_field(sr_lit("output"), JsonT::JString(output)));
         return fields;
     };
-    fields.push(sr_field(sr_lit("cursor"), JsonT::JNumber(sr_i64_str(cursor))));
+    sr_push_jsontfield(&fields, sr_field(sr_lit("cursor"), JsonT::JNumber(sr_i64_str(cursor))));
     return fields;
 }
 
 fn sr_oj_push_b(fields: Vec<JsonTField>, size: i64, which: i64) -> Vec<JsonTField> {
     if which == 2 {
-        fields.push(sr_field(sr_lit("size"), JsonT::JNumber(sr_i64_str(size))));
+        sr_push_jsontfield(&fields, sr_field(sr_lit("size"), JsonT::JNumber(sr_i64_str(size))));
         return fields;
     };
-    fields.push(sr_field(sr_lit("truncated"), JsonT::JBool(false)));
+    sr_push_jsontfield(&fields, sr_field(sr_lit("truncated"), JsonT::JBool(false)));
     return fields;
 }
 
@@ -1214,7 +1225,7 @@ fn sr_cleanup_decide(entries: Vec<SrEntry>, running_files: Vec<Str>, output_dir:
         if sr_cleanup_match(e.name) != 0 && sr_str_in(running_files, path) == 0 {
             match e.mtime_ms {
                 SrOptI64::SrSomeI64(mtime) => {
-                    if mtime < cutoff { removed.push(path); };
+                    if mtime < cutoff { sr_push_str(&removed, path); };
                 },
                 SrOptI64::SrNoI64 => { },
             }
@@ -1244,7 +1255,7 @@ fn sr_cleanup_running(reg: &SrRegistry) -> Vec<Str> {
     let running_files: Vec<Str> = Vec::new();
     let i: u64 = 0;
     while i < len(reg.runs) {
-        if str_equal(reg.runs[i].info.status, sr_lit("running")) { running_files.push(reg.runs[i].info.file); };
+        if str_equal(reg.runs[i].info.status, sr_lit("running")) { sr_push_str(&running_files, reg.runs[i].info.file); };
         i = i + 1;
     }
     return running_files;
@@ -1253,7 +1264,7 @@ fn sr_cleanup_running(reg: &SrRegistry) -> Vec<Str> {
 fn sr_cleanup_apply(reg: SrRegistry, removed: &Vec<Str>) -> SrRegistry {
     let j: u64 = 0;
     while j < len(removed) {
-        reg.actions.push(SrAction::SrRemoveFile(removed[j]));
+        sr_push_action(&reg.actions, SrAction::SrRemoveFile(removed[j]));
         j = j + 1;
     }
     return reg;
