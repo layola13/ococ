@@ -1,0 +1,4 @@
+name = "oauth_exec"
+deps = ["str_util", "json", "float_bits_util", "oauth_page", "shared_cache"]
+entry = "src/oauth_exec.sla"
+oracle = "tests/oauth_exec_oracle.ml (real lib/oauth_exec.ml + real lib/json.ml + real lib/credential.ml + real lib/provider_plugins.ml + real lib/oauth_page.ml + real lib/oauth_refresh.ml + message_stub.ml + models_catalog_stub.ml + mcp_remote_stub.ml + auth_login_stub.ml + connect_stub.ml + http_engine_stub.ml)"

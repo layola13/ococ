@@ -4227,3 +4227,95 @@ node --jitless --stack-size=8000) 772/772 lines 0 diff,
 all oracle sections mirrored in the harness. Native leg
 written (70000 raise, 8-chunk object build) and pending
 xiaomao's bear SA rerun. WIP, not PASS.
+
+
+## AD4-oauth_exec-1. Host-injected faces; RSA/DPoP key caliber
+
+lib/oauth_exec.ml (4740 lines) drives http transport, env,
+clock/sleep, save/storage/active/command_of/litellm base,
+random/identifier, loopback sockets, subprocesses (openssl
+EC keygen + DPoP signing + RS256 verify), temp files,
+command spawn and the curl engine. The oracle links the
+real oauth_exec + json/credential/provider_plugins/
+oauth_page/oauth_refresh with stub faces (message
+identifier counter, mcp_remote sha256/base64url verbatim +
+scripted random queue, auth_login types, connect console
+section verbatim, http_engine collected queue,
+models_catalog provider_info type face); loopback,
+openssl and command spawn are real on the oracle side.
+The SLA crate injects the same faces into OeHost (scripted
+http/listen/callback/respond/process/command/curl queues,
+deterministic random fallback byte-mirrored by the stub,
+transport clock-advance for resolve timeout). RSA key
+caliber: JWKS selection (kty/use/alg/kid rules) and the
+SPKI PUBLIC KEY PEM construction from n/e are ported in
+SLA (oe_rsa_public_pem, byte-diffed in the unit section);
+the RS256 signature check itself is a host process face
+(openssl dgst -sha256 -verify in the original): oracle
+runs real openssl against a throwaway RSA test key, SLA
+scripts the process exit code, so signature validity is
+not re-derived in SLA. DPoP likewise: EC PEM/DER parsing,
+proof header/claims and DER-to-raw conversion are ported
+and unit-diffed; key generation and ECDSA signing are
+host process faces (oracle real openssl, SLA scripted
+PEM/DER), proof printing normalizes jwk x/y to lengths
+and the signature to its byte length. Ephemeral ports
+are normalized to PORT in printed URLs/bodies/headers;
+respond pages are diffed by status/content-type/len/
+sha256. GitLab refresh cache is module-global in the
+original, a host slot in SLA (scenario isolation by
+unique refresh tokens).
+
+## AD4-oauth_exec-2. Representation / copy expansion
+
+Wide/stateful records (host, authorization, credential,
+executor, store) are single-slot JsonG wrappers to avoid
+wide-struct value-copy fn-size/heap blowup; Json.t is
+JsonT (json.sla unchanged, local oe_as_int/oe_as_float
+helpers over jsone_parse_number_bits), f64 expires
+arithmetic via IEEE bits, authorization closures become
+a kind-tagged state machine with poll/submit/cancel
+dispatch. OCaml 63-bit int overflow (e.g. Poe expires_in
+near 9e15) wraps in the oracle but not in SLA i64; the
+harness uses a non-overflow boundary value, the overflow
+divergence itself is not modeled.
+
+## AD4-oauth_exec-3. fn-size raise 40000
+
+131 functions over 5000 body lines in the dumped unit
+(2245366 lines, 668 functions), max oe_poll_xai 36678
+body lines, then h_executor2 36433, h_browser_openai2
+34740, oe_poll_copilot 32609, oe_resolve_credential
+31584, oe_poll_console 31532. Crate-level
+--fn-size-error 40000 in run_oauth_exec_objdiff.sh,
+pending xiaomao ruling (raise vs split round),
+acp/mcp_remote precedent. Harness sections are
+chain-split (unit/device/codeflow/browser/gateway/
+executor) to stay under the raise.
+
+## AD4-oauth_exec-4. Verification state; native pending
+
+Stopped mid-batch on the anti-collision closing order
+(Kit delivered the same module). Oracle 707 lines
+byte-identical x2 (sections unit/device/codeflow/
+browser/gateway/executor mirrored in the harness);
+dump-sa unit 2245366 lines. JS differential NOT
+completed: node --jitless --stack-size=8000 reached
+425/707 lines before the run was killed (script timeout
+300s at 339 lines, extended run killed at 425), prefix
+0 diff except 2 google token lines exposing a truncated
+google_client_secret in the SLA port (first 17 of 35
+chars), fixed after the run and not re-verified in JS;
+node with JIT OOM-killed at 169/707, prefix 0 diff.
+Refresh/revoke, resolve/remove and curl_transport are
+ported in the SLA crate but their oracle/harness
+sections were not yet written when stopped, so they are
+uncovered by the differential; also uncovered: real
+socket partial-read/timing/close behavior, double-poll
+after loopback close, resolve file-lock exclusion/
+re-entrancy/changed-meanwhile, ephemeral bind failure,
+command scheduling timing (final outcome only, plus one
+controlled pending-message case), real curl engine
+(argv/response parsing only, engine stubbed). Native
+leg written (40000 raise, 8-chunk object build) and
+pending xiaomao's bear SA rerun. WIP, not PASS.

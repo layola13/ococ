@@ -1,0 +1,2882 @@
+// Differential harness for the oauth_exec crate. Mirrors
+// oauth_exec_oracle.ml scenario for scenario; host faces
+// (http/env/clock/random/process/loopback/command/curl)
+// are the scripted OeHost queues documented in
+// src/oauth_exec.sla. One scenario per function where
+// practical (fn-size guard); sections chain scenario fns.
+@import "../src/oauth_exec.sla"
+
+fn h_s(s: string) -> Str { return oe_s(s); }
+fn h_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn h_cat3(a: Str, b: Str, c: Str) -> Str {
+    return str_cat(a, str_cat(b, c));
+}
+fn h_q(s: Str) -> Str {
+    return h_cat3(h_s("\""), jsong_esc(s), h_s("\""));
+}
+fn h_out(label: string, value: Str) {
+    str_println(h_cat3(h_s(label), h_s("="), value));
+}
+fn h_out_s(label: string, s: Str) { h_out(label, h_q(s)); }
+fn h_out_o(label: string, v: Option<Str>) {
+    h_out(label, match v {
+        Some(s) => { h_q(s) },
+        None => { h_s("~") }
+    });
+}
+fn h_out_i(label: string, n: i64) { h_out(label, oe_i64_str(n)); }
+fn h_out_b(label: string, b: bool) {
+    h_out(label, if b { h_s("true") } else { h_s("false") });
+}
+fn h_section(name: string) { h_out("section", h_s(name)); }
+fn h_scenario(name: string) { h_out("scenario", h_s(name)); }
+fn h_bool(b: bool) -> Str {
+    if b { return h_s("true"); };
+    return h_s("false");
+}
+fn h_ostr(v: Option<Str>) -> Str {
+    return match v {
+        Some(s) => { h_q(s) },
+        None => { h_s("~") }
+    };
+}
+fn h_oint(v: Option<i64>) -> Str {
+    return match v {
+        Some(n) => { oe_i64_str(n) },
+        None => { h_s("~") }
+    };
+}
+
+// normalize_ports mirror: 127.0.0.1:NNNN / localhost:NNNN
+// and %3A forms -> PORT.
+fn h_replace_port2(s: Str, needle: Str) -> Str {
+    let out: Str = h_s("");
+    let i: u64 = 0;
+    while i < s.len {
+        let matched: bool = false;
+        if i + needle.len < s.len
+            && str_equal(str_sub(s, i, needle.len), needle) {
+            let b: i64 = str_byte(s, i + needle.len);
+            if b >= 48 && b <= 57 { matched = true; };
+        };
+        if matched {
+            out = h_cat(out, needle);
+            out = h_cat(out, h_s("PORT"));
+            i = i + needle.len;
+            let scanning: bool = true;
+            while i < s.len && scanning {
+                let b: i64 = str_byte(s, i);
+                if b >= 48 && b <= 57 { i = i + 1; }
+                else { scanning = false; };
+            }
+        } else {
+            out = h_cat(out, str_sub(s, i, 1));
+            i = i + 1;
+        };
+    }
+    return out;
+}
+
+fn h_normalize_ports(s: Str) -> Str {
+    let out: Str = h_replace_port2(s, h_s("127.0.0.1:"));
+    out = h_replace_port2(out, h_s("localhost:"));
+    out = h_replace_port2(out, h_s("127.0.0.1%3A"));
+    out = h_replace_port2(out, h_s("localhost%3A"));
+    return out;
+}
+
+// JsonG canon with dpopKey coordinate normalization,
+// mirroring oracle canon/canon_dpop_key.
+fn h_canon(j: JsonG) -> Str {
+    return match j {
+        JsonG::Null => { h_s("null") },
+        JsonG::Bool(b) => { h_bool(b) },
+        JsonG::Number(n) => { h_cat(h_s("num:"), n) },
+        JsonG::Text(s) => {
+            h_cat3(h_s("str:"), h_q(s), h_s(""))
+        },
+        JsonG::Arr(items) => {
+            let out: Str = h_s("[");
+            let i: i64 = 0;
+            while i < len(items) {
+                if i > 0 { out = h_cat(out, h_s(",")); };
+                out = h_cat(out, h_canon(items[i]));
+                i = i + 1;
+            }
+            h_cat(out, h_s("]"))
+        },
+        JsonG::Obj(fields) => {
+            let out: Str = h_s("{");
+            let i: i64 = 0;
+            while i < len(fields) {
+                if i > 0 { out = h_cat(out, h_s(",")); };
+                out = h_cat(out, jsong_esc(fields[i].key));
+                out = h_cat(out, h_s(":"));
+                if str_equal(fields[i].key, h_s("dpopKey")) {
+                    out = h_cat(out, h_canon_dpop_key(fields[i].value));
+                } else {
+                    out = h_cat(out, h_canon(fields[i].value));
+                };
+                i = i + 1;
+            }
+            h_cat(out, h_s("}"))
+        }
+    };
+}
+
+fn h_canon_dpop_key(j: JsonG) -> Str {
+    return match j {
+        JsonG::Obj(fields) => {
+            let out: Str = h_s("{");
+            let i: i64 = 0;
+            while i < len(fields) {
+                if i > 0 { out = h_cat(out, h_s(",")); };
+                out = h_cat(out, jsong_esc(fields[i].key));
+                out = h_cat(out, h_s(":"));
+                let is_coord: bool =
+                    str_equal(fields[i].key, h_s("x"))
+                    || str_equal(fields[i].key, h_s("y"))
+                    || str_equal(fields[i].key, h_s("d"));
+                if is_coord {
+                    let v: JsonG = fields[i].value;
+                    match v {
+                        JsonG::Text(s) => {
+                            out = h_cat(out, h_cat3(h_s("str:"),
+                                h_q(h_cat(h_s("len:"),
+                                    oe_i64_str(s.len as i64))),
+                                h_s("")));
+                        },
+                        _ => {
+                            out = h_cat(out, h_canon(fields[i].value));
+                        }
+                    };
+                } else {
+                    out = h_cat(out, h_canon(fields[i].value));
+                };
+                i = i + 1;
+            }
+            h_cat(out, h_s("}"))
+        },
+        _ => { h_canon(j) }
+    };
+}
+
+fn h_canon_t(j: &JsonT) -> Str {
+    return h_canon(oe_jsont_to_g(j));
+}
+
+fn h_cred_str(c: &OeCred) -> Str {
+    let kind: i64 = oe_cred_kind(c);
+    let metadata: JsonG = oe_get(&c.json, "metadata");
+    let meta_str: Str = h_s("~");
+    if !oe_is_null(&metadata) { meta_str = h_canon(metadata); };
+    if kind == 0 {
+        return h_cat3(h_s("key(key="), h_q(oe_cred_key_of(c)),
+            h_cat3(h_s(",metadata="), meta_str, h_s(")")));
+    };
+    if kind == 2 {
+        return h_cat3(h_s("external(method="),
+            h_q(oe_cred_method(c)),
+            h_cat3(h_s(",metadata="), meta_str, h_s(")")));
+    };
+    let out: Str = h_cat3(h_s("oauth(method="),
+        h_q(oe_cred_method(c)), h_s(",refresh="));
+    out = h_cat(out, h_q(oe_cred_refresh(c)));
+    out = h_cat(out, h_s(",access="));
+    out = h_cat(out, h_q(oe_cred_access(c)));
+    out = h_cat(out, h_s(",expires="));
+    out = h_cat(out, oe_i64_str(oe_cred_expires(c)));
+    out = h_cat(out, h_s(",metadata="));
+    out = h_cat(out, meta_str);
+    return h_cat(out, h_s(")"));
+}
+
+fn h_pairs_str(pairs: &Vec<OePair>) -> Str {
+    let out: Str = h_s("[");
+    let i: i64 = 0;
+    while i < len(pairs) {
+        if i > 0 { out = h_cat(out, h_s(",")); };
+        out = h_cat(out, h_cat3(h_s("("), h_q(pairs[i].k), h_s(",")));
+        out = h_cat(out, h_q(pairs[i].v));
+        out = h_cat(out, h_s(")"));
+        i = i + 1;
+    }
+    return h_cat(out, h_s("]"));
+}
+
+fn h_normalize_dpop(proof: Str) -> Str {
+    let parts: Vec<Str> = oe_split(proof, 46);
+    if len(parts) != 3 {
+        return h_cat3(h_s("dpop(malformed:"), h_q(proof), h_s(")"));
+    };
+    let header_json: Option<JsonT> =
+        oe_json_of_body(oe_base64url_decode(parts[0]));
+    let claims_json: Option<JsonT> =
+        oe_json_of_body(oe_base64url_decode(parts[1]));
+    let header_canon: Str = h_s("null");
+    let jwk_str: Str = h_s("jwk(~)");
+    match header_json {
+        Some(hj) => {
+            // replace jwk with Text "jwk" for header canon
+            let fields: Vec<JsonTField> = Vec::new();
+            match hj {
+                JsonT::JObject(fs) => {
+                    let i: i64 = 0;
+                    while i < len(fs) {
+                        if str_equal(fs[i].key, h_s("jwk")) {
+                            fields.push(oe_jfield("jwk",
+                                oe_jstr(h_s("jwk"))));
+                            match fs[i].value {
+                                JsonT::JObject(jwk) => {
+                                    let xlen: i64 = -1;
+                                    let ylen: i64 = -1;
+                                    let j: i64 = 0;
+                                    while j < len(jwk) {
+                                        if str_equal(jwk[j].key, h_s("x")) {
+                                            match jwk[j].value {
+                                                JsonT::JString(s) => {
+                                                    xlen = s.len as i64;
+                                                },
+                                                _ => {}
+                                            };
+                                        };
+                                        if str_equal(jwk[j].key, h_s("y")) {
+                                            match jwk[j].value {
+                                                JsonT::JString(s) => {
+                                                    ylen = s.len as i64;
+                                                },
+                                                _ => {}
+                                            };
+                                        };
+                                        j = j + 1;
+                                    }
+                                    jwk_str = h_cat3(
+                                        h_s("jwk(xlen="),
+                                        oe_i64_str(xlen),
+                                        h_cat3(h_s(",ylen="),
+                                            oe_i64_str(ylen),
+                                            h_s(")")));
+                                },
+                                _ => {}
+                            };
+                        } else {
+                            fields.push(JsonTField {
+                                key: fs[i].key,
+                                value: json_t_clone(&fs[i].value),
+                            });
+                        };
+                        i = i + 1;
+                    }
+                },
+                _ => {}
+            };
+            let header_obj: JsonT = JsonT::JObject(fields);
+            header_canon = h_canon_t(&header_obj);
+        },
+        None => {}
+    };
+    let claims_canon: Str = h_s("null");
+    match claims_json {
+        Some(cj) => { claims_canon = h_canon_t(&cj); },
+        None => {}
+    };
+    let sig_len: i64 = oe_base64url_decode(parts[2]).len as i64;
+    let out: Str = h_cat3(h_s("dpop(header="), header_canon, h_s(","));
+    out = h_cat(out, jwk_str);
+    out = h_cat(out, h_s(",claims="));
+    out = h_cat(out, claims_canon);
+    out = h_cat(out, h_s(",siglen="));
+    out = h_cat(out, oe_i64_str(sig_len));
+    return h_cat(out, h_s(")"));
+}
+
+fn h_headers_str(headers: &Vec<OePair>) -> Str {
+    let out: Str = h_s("[");
+    let i: i64 = 0;
+    while i < len(headers) {
+        if i > 0 { out = h_cat(out, h_s(",")); };
+        out = h_cat(out, h_cat3(h_s("("), h_q(headers[i].k), h_s(",")));
+        if str_equal(headers[i].k, h_s("DPoP")) {
+            out = h_cat(out, h_normalize_dpop(headers[i].v));
+        } else {
+            out = h_cat(out, h_q(h_normalize_ports(headers[i].v)));
+        };
+        out = h_cat(out, h_s(")"));
+        i = i + 1;
+    }
+    return h_cat(out, h_s("]"));
+}
+
+// --- host / scenario builders ---
+
+fn h_host() -> OeHost {
+    let host: OeHost = oe_host_new(h_s("opencode-test/1.0"));
+    return oe_host_set_now(host, 1000000);
+}
+
+fn h_no_headers() -> Vec<OePair> {
+    let headers: Vec<OePair> = Vec::new();
+    return headers;
+}
+
+fn h_headers1(k: string, v: string) -> Vec<OePair> {
+    let headers: Vec<OePair> = Vec::new();
+    headers.push(oe_pair(k, h_s(v)));
+    return headers;
+}
+
+fn h_http(host: OeHost, status: i64, body: string) -> OeHost {
+    let headers: Vec<OePair> = h_no_headers();
+    return oe_host_queue_http(host, status, &headers, h_s(body));
+}
+
+fn h_http_h(host: OeHost, status: i64, headers: &Vec<OePair>,
+        body: Str) -> OeHost {
+    return oe_host_queue_http(host, status, headers, body);
+}
+
+fn h_http_err(host: OeHost, error: string) -> OeHost {
+    return oe_host_queue_http_error(host, h_s(error));
+}
+
+fn h_random(host: OeHost, bytes: string) -> OeHost {
+    return oe_host_queue_random(host, h_s(bytes));
+}
+
+fn h_range_bytes(start: i64, count: i64) -> Str {
+    let list: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < count {
+        list.push(start + i);
+        i = i + 1;
+    }
+    return oe_bytes_of(&list);
+}
+
+fn h_answer1(k: string, v: string) -> Option<Vec<JsonTField>> {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(oe_jfield(k, oe_jstr(h_s(v))));
+    return Some(fields);
+}
+
+fn h_answer2(k1: string, v1: string, k2: string,
+        v2: string) -> Option<Vec<JsonTField>> {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(oe_jfield(k1, oe_jstr(h_s(v1))));
+    fields.push(oe_jfield(k2, oe_jstr(h_s(v2))));
+    return Some(fields);
+}
+
+fn h_no_answer() -> Option<Vec<JsonTField>> { return None; }
+
+fn h_meta0() -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    return fields;
+}
+
+fn h_meta1(k: string, v: string) -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(oe_jfield(k, oe_jstr(h_s(v))));
+    return fields;
+}
+
+fn h_meta2(k1: string, v1: string, k2: string,
+        v2: string) -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(oe_jfield(k1, oe_jstr(h_s(v1))));
+    fields.push(oe_jfield(k2, oe_jstr(h_s(v2))));
+    return fields;
+}
+
+fn h_oauth(method: string, refresh: string, access: string,
+        expires: i64, has_meta: bool,
+        meta: &Vec<JsonTField>) -> OeCred {
+    return oe_cred_oauth(h_s(method), h_s(refresh), h_s(access),
+        expires, has_meta, meta);
+}
+
+fn h_key_cred(key: string) -> OeCred {
+    let meta: Vec<JsonTField> = h_meta0();
+    return oe_cred_key(h_s(key), false, &meta);
+}
+
+fn h_external_cred(method: string) -> OeCred {
+    let meta: Vec<JsonTField> = h_meta0();
+    return oe_cred_external(h_s(method), false, &meta);
+}
+
+fn h_param_of_url(url: Str, key: string) -> Str {
+    let params: Vec<OePair> = oe_query_params(url);
+    return match oe_param(&params, key) {
+        Some(v) => { v },
+        None => { h_s("") }
+    };
+}
+
+fn h_jwt(claims_json: Str) -> Str {
+    return h_cat3(
+        oe_base64url(h_s("{\"alg\":\"none\"}")),
+        h_s("."),
+        h_cat3(oe_base64url(claims_json), h_s(".sig"), h_s("")));
+}
+
+fn h_auth_str(auth: &OeAuth) -> Str {
+    let out: Str = h_cat3(h_s("auth(url="),
+        h_q(h_normalize_ports(oe_auth_url(auth))),
+        h_s(",instructions="));
+    out = h_cat(out, h_q(oe_auth_instructions(auth)));
+    out = h_cat(out, h_s(",notice="));
+    out = h_cat(out, h_ostr(oe_auth_notice(auth)));
+    out = h_cat(out, h_s(",paste="));
+    out = h_cat(out, h_bool(oe_auth_paste(auth)));
+    out = h_cat(out, h_s(",expires_at="));
+    out = h_cat(out, h_oint(oe_auth_expires_at(auth)));
+    return h_cat(out, h_s(")"));
+}
+
+fn h_print_auth(label: string, res: &OeAuthRes) {
+    if res.ok {
+        h_out(label, h_cat3(h_s("ok("), h_auth_str(&res.auth), h_s(")")));
+    } else {
+        h_out(label, h_cat3(h_s("error("), h_q(res.error), h_s(")")));
+    };
+}
+
+fn h_outcome_str(res: &OePollRes) -> Str {
+    if !res.has { return h_s("pending"); };
+    if res.settled {
+        return h_cat3(h_s("settled(label="), h_ostr(res.label),
+            h_cat3(h_s(",cred="), h_cred_str(&res.cred), h_s(")")));
+    };
+    return h_cat3(h_s("failed("), h_q(res.error), h_s(")"));
+}
+
+fn h_print_poll(label: string, host: OeHost,
+        auth: OeAuth) -> OePollRes {
+    let res: OePollRes = oe_auth_poll(host, auth);
+    h_out(label, h_outcome_str(&res));
+    return res;
+}
+
+fn h_print_submit(label: string, host: OeHost, auth: OeAuth,
+        text: Str) -> OeSubmitRes {
+    if !oe_auth_has_submit(&auth) {
+        h_out(label, h_s("no-submit"));
+        return OeSubmitRes {
+            host: host, auth: auth, ok: false, error: h_s(""),
+        };
+    };
+    let res: OeSubmitRes = oe_auth_submit(host, auth, text);
+    if res.ok {
+        h_out(label, h_s("ok"));
+    } else {
+        h_out(label, h_cat3(h_s("error("), h_q(res.error), h_s(")")));
+    };
+    return res;
+}
+
+fn h_print_logs(host: &OeHost) {
+    let http_log: Vec<JsonG> = oe_items(oe_host_get(host, "http_log"));
+    let i: i64 = 0;
+    while i < len(http_log) {
+        let entry: JsonG = http_log[i];
+        let headers: Vec<OePair> =
+            oe_json_pairs(oe_get(&entry, "headers"));
+        let label: Str = h_cat3(h_s("http["), oe_i64_str(i), h_s("]"));
+        let value: Str = oe_text(oe_get(&entry, "meth"));
+        value = h_cat(value, h_s(" "));
+        value = h_cat(value,
+            h_q(h_normalize_ports(oe_text(oe_get(&entry, "url")))));
+        value = h_cat(value, h_s(" headers="));
+        value = h_cat(value, h_headers_str(&headers));
+        value = h_cat(value, h_s(" body="));
+        value = h_cat(value,
+            h_q(h_normalize_ports(oe_text(oe_get(&entry, "body")))));
+        str_println(h_cat3(label, h_s("="), value));
+        i = i + 1;
+    }
+    let sleeps: Vec<JsonG> = oe_items(oe_host_get(host, "sleep_log"));
+    let sleep_str: Str = h_s("[");
+    i = 0;
+    while i < len(sleeps) {
+        if i > 0 { sleep_str = h_cat(sleep_str, h_s(",")); };
+        sleep_str = h_cat(sleep_str,
+            oe_i64_str(oe_int_of(sleeps[i])));
+        i = i + 1;
+    }
+    h_out("sleeps", h_cat(sleep_str, h_s("]")));
+    let save_log: Vec<JsonG> = oe_items(oe_host_get(host, "save_log"));
+    i = 0;
+    while i < len(save_log) {
+        let entry: JsonG = save_log[i];
+        let cred: OeCred = OeCred { json: oe_get(&entry, "cred") };
+        let label: Str = h_cat3(h_s("save["), oe_i64_str(i), h_s("]"));
+        let value: Str = h_cat3(h_s("("),
+            h_q(oe_text(oe_get(&entry, "integration_id"))), h_s(","));
+        value = h_cat(value,
+            h_ostr(oe_opt_text(oe_get(&entry, "label"))));
+        value = h_cat(value, h_s(","));
+        value = h_cat(value, h_cred_str(&cred));
+        value = h_cat(value, h_s(")"));
+        str_println(h_cat3(label, h_s("="), value));
+        i = i + 1;
+    }
+    let storage_log: Vec<JsonG> =
+        oe_items(oe_host_get(host, "storage_log"));
+    i = 0;
+    while i < len(storage_log) {
+        let entry: JsonG = storage_log[i];
+        let label: Str = h_cat3(h_s("storage_set["),
+            oe_i64_str(i), h_s("]"));
+        let value: Str = h_cat3(h_s("("),
+            h_q(oe_text(oe_get(&entry, "k"))), h_s(","));
+        value = h_cat(value, h_canon(oe_get(&entry, "v")));
+        value = h_cat(value, h_s(")"));
+        str_println(h_cat3(label, h_s("="), value));
+        i = i + 1;
+    }
+    let respond_log: Vec<JsonG> =
+        oe_items(oe_host_get(host, "respond_log"));
+    i = 0;
+    while i < len(respond_log) {
+        let entry: JsonG = respond_log[i];
+        let body: Str = oe_text(oe_get(&entry, "body"));
+        let label: Str = h_cat3(h_s("respond["),
+            oe_i64_str(i), h_s("]"));
+        let value: Str = h_cat3(h_s("("),
+            oe_i64_str(oe_int_of(oe_get(&entry, "status"))), h_s(","));
+        value = h_cat(value,
+            h_q(oe_text(oe_get(&entry, "content_type"))));
+        value = h_cat(value, h_s(",len="));
+        value = h_cat(value, oe_i64_str(body.len as i64));
+        value = h_cat(value, h_s(",sha256="));
+        value = h_cat(value, sha256_hex(body));
+        value = h_cat(value, h_s(")"));
+        str_println(h_cat3(label, h_s("="), value));
+        i = i + 1;
+    }
+    let curl_log: Vec<JsonG> = oe_items(oe_host_get(host, "curl_log"));
+    i = 0;
+    while i < len(curl_log) {
+        let entry: JsonG = curl_log[i];
+        let headers: Vec<OePair> =
+            oe_json_pairs(oe_get(&entry, "headers"));
+        let argv: Vec<Str> = oe_json_strs(oe_get(&entry, "argv"));
+        let argv_str: Str = h_s("[");
+        let j: i64 = 0;
+        while j < len(argv) {
+            if j > 0 { argv_str = h_cat(argv_str, h_s(",")); };
+            argv_str = h_cat(argv_str, h_q(argv[j]));
+            j = j + 1;
+        }
+        argv_str = h_cat(argv_str, h_s("]"));
+        let label: Str = h_cat3(h_s("curl["), oe_i64_str(i), h_s("]"));
+        let value: Str = oe_text(oe_get(&entry, "meth"));
+        value = h_cat(value, h_s(" "));
+        value = h_cat(value,
+            h_q(h_normalize_ports(oe_text(oe_get(&entry, "url")))));
+        value = h_cat(value, h_s(" headers="));
+        value = h_cat(value, h_headers_str(&headers));
+        value = h_cat(value, h_s(" body="));
+        value = h_cat(value,
+            h_q(h_normalize_ports(oe_text(oe_get(&entry, "body")))));
+        value = h_cat(value, h_s(" argv="));
+        value = h_cat(value, argv_str);
+        str_println(h_cat3(label, h_s("="), value));
+        i = i + 1;
+    }
+}
+
+fn h_print_refresh(label: string, res: &OeImplRes) {
+    if !res.has {
+        h_out(label, h_s("none"));
+    } else if res.ok {
+        h_out(label, h_cat3(h_s("ok("), h_cred_str(&res.cred), h_s(")")));
+    } else {
+        h_out(label, h_cat3(h_s("error("), h_q(res.error), h_s(")")));
+    };
+}
+
+fn h_print_revoke(label: string, res: &OeRevokeImplRes) {
+    if !res.has {
+        h_out(label, h_s("none"));
+    } else if res.ok {
+        h_out(label, h_s("ok"));
+    } else {
+        h_out(label, h_cat3(h_s("error("), h_q(res.error), h_s(")")));
+    };
+}
+
+fn h_store_str(store: &OeStore) -> Str {
+    let rows: Vec<JsonG> = oe_items(oe_get(&store.json, "rows"));
+    // sort active asc, seq asc, id asc (insertion sort)
+    let sorted: Vec<JsonG> = Vec::new();
+    let i: i64 = 0;
+    while i < len(rows) {
+        sorted.push(oe_jsong_clone(&rows[i]));
+        i = i + 1;
+    }
+    let a: i64 = 1;
+    while a < len(sorted) {
+        let cur: JsonG = sorted[a];
+        let b: i64 = a - 1;
+        let shifting: bool = true;
+        while b >= 0 && shifting {
+            let cmp: i64 = h_store_cmp(&sorted[b], &cur);
+            if cmp > 0 {
+                sorted[b + 1] = oe_jsong_clone(&sorted[b]);
+                b = b - 1;
+            } else {
+                shifting = false;
+            };
+        }
+        sorted[b + 1] = cur;
+        a = a + 1;
+    }
+    let out: Str = h_s("[");
+    i = 0;
+    while i < len(sorted) {
+        if i > 0 { out = h_cat(out, h_s(",")); };
+        let entry: JsonG = sorted[i];
+        let cred: OeCred = OeCred { json: oe_get(&entry, "cred") };
+        out = h_cat(out, h_cat3(h_s("entry(id="),
+            h_q(oe_text(oe_get(&entry, "id"))), h_s(",integration=")));
+        out = h_cat(out,
+            h_q(oe_text(oe_get(&entry, "integration_id"))));
+        out = h_cat(out, h_s(",label="));
+        out = h_cat(out, h_q(oe_text(oe_get(&entry, "label"))));
+        out = h_cat(out, h_s(",active="));
+        out = h_cat(out,
+            h_bool(oe_bool_of(oe_get(&entry, "active"))));
+        out = h_cat(out, h_s(",cred="));
+        out = h_cat(out, h_cred_str(&cred));
+        out = h_cat(out, h_s(")"));
+        i = i + 1;
+    }
+    return h_cat(out, h_s("]"));
+}
+
+fn h_store_cmp(a: &JsonG, b: &JsonG) -> i64 {
+    let a_active: bool = oe_bool_of(oe_get(a, "active"));
+    let b_active: bool = oe_bool_of(oe_get(b, "active"));
+    if !a_active && b_active { return -1; };
+    if a_active && !b_active { return 1; };
+    let a_seq: i64 = oe_int_of(oe_get(a, "seq"));
+    let b_seq: i64 = oe_int_of(oe_get(b, "seq"));
+    if a_seq < b_seq { return -1; };
+    if a_seq > b_seq { return 1; };
+    return oe_str_compare(oe_text(oe_get(a, "id")),
+        oe_text(oe_get(b, "id")));
+}
+
+// Fixed test vectors (throwaway test keys, mirror oracle).
+fn h_rsa_n() -> Str {
+    return h_s("mjOZzMcvECBuDVzzhpjX20nOS4wHyP6jcC0OX2OD9109neugOlQpXEX3Uvgv5WM-JECvM1knSvMgx3C5L4sTPd68GybPqk725hpNnnCKGV5wi-H3i8MEps7DUYW9MLnug_k89HXQeIlhFtrOZV89JQzfqKSYnk64YKgkccIedUe9Y_hojZ1ppRCK0UkbdGrCNNauzGlFqqRPGCqpURrcxQwwOhgH5YdHEW1waRlDIq08ONaI2O-hJi936ihoaIQBdE0uFDvDMCSG8q-z8N9_IvmT41hq6krvucWcjiGcAScHgdtd2cDwDiCvl735lvFsZoP-xiVFBxP51VGXKoMPnQ");
+}
+fn h_rsa_e() -> Str { return h_s("AQAB"); }
+fn h_jwks_json() -> Str {
+    return h_cat3(
+        h_s("{\"keys\":[{\"kty\":\"RSA\",\"use\":\"sig\",\"alg\":\"RS256\",\"kid\":\"test-key-1\",\"n\":\""),
+        h_rsa_n(),
+        h_cat3(h_s("\",\"e\":\""), h_rsa_e(), h_s("\"}]}")));
+}
+fn h_chatgpt_token() -> Str {
+    return h_s("eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3Qta2V5LTEiLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJodHRwczovL2F1dGgub3BlbmFpLmNvbSIsImF1ZCI6ImNsaWVudC1hYmMiLCJleHAiOjIwMDAwMDAwMDAsIm5iZiI6MTAwMCwic3ViIjoidXNlci0xMjMiLCJub25jZSI6ImJtOXVZMlUiLCJlbWFpbCI6InVzZXJAZXhhbXBsZS5jb20ifQ.Mje0f3Qho2UH9TucPm5kofZrgJVzbs8rXPaPagd1FoaQYmHTVx2y_5AbcCYmd0xn-rk856dFcRoRyBzqR4Bo_sdAC19GuOidjugWztFr4b7ZziUnr0uak6_pkHYo7kYhqpUCnjS-TSmAxWYALu8LQb_CbpBSHl-HcH-g8agFjlDbR7WIe3TstpXCmItflpGpzr98S_z1gTgPL2vsiAVHk0ExlKAMdSkH4yxNh2dVFo59MjDUlLmkhzJK4p1DMJjq04K4RS3oEY8L_Vr5Gd3SWYb4JbhlsfKz1Vy2jQPCdQ-7Phq5V3LOpt_wjHBafAQ3pGMM5Lk7-sV91CppzsK-qA");
+}
+fn h_chatgpt_token_bad_aud() -> Str {
+    return h_s("eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3Qta2V5LTEiLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJodHRwczovL2F1dGgub3BlbmFpLmNvbSIsImF1ZCI6Im90aGVyLWNsaWVudCIsImV4cCI6MjAwMDAwMDAwMCwibmJmIjoxMDAwLCJzdWIiOiJ1c2VyLTEyMyIsIm5vbmNlIjoiYm05dVkyVSIsImVtYWlsIjoidXNlckBleGFtcGxlLmNvbSJ9.ZV8Aji-5cVa_1e4-48gwHebeTJEiV-ukbD0-ojz1-92DunQMkGD94pP1JSz4OGLMDJWzdsOBxkRQ7Hw0Vkdci0Ni2mp4RKpusDzryofK6pQlWZM9ZY2P4hD5zzBzkh5TdN_VoShW-GhuPbusAZ68CQ2-1X3cd0dKslClKbvATz78il7QlcFT6ooYpcFMvL-9hTjEFsz7cNdRGDcjeobFPUPIjiFz27yl2bBFuTrfUjGUu0IkMfAgCyFzYwEXi-x3Rh-w53VIomlOsrgLzb7MBJBhYGF5qDs_30r8ripSY_ZovxfuUokr0tBVSVlmTdiEfQXLLrrHiNnl98hUh59dg");
+}
+fn h_ec_x() -> Str {
+    return h_s("wm4ciiUTjtdZgnBTR73UCf6QWggcO2nhUtT9SnzuY2o");
+}
+fn h_ec_y() -> Str {
+    return h_s("-BBpS0jou1bP4g0EYrttCYBeSEu6wY193ka6TfFF2u0");
+}
+fn h_ec_d() -> Str {
+    return h_s("z0eWLGq3AOWZaJI1YU180CIu2DE6CiigxK6TTKOUNs4");
+}
+fn h_ec_pem() -> Str {
+    return h_s("-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIM9HlixqtwDlmWiSNWFNfNAiLtgxOgoooMSuk0yjlDbOoAoGCCqGSM49\nAwEHoUQDQgAEwm4ciiUTjtdZgnBTR73UCf6QWggcO2nhUtT9SnzuY2r4EGlLSOi7\nVs/iDQRiu20JgF5IS7rBjX3eRrpN8UXa7Q==\n-----END EC PRIVATE KEY-----\n");
+}
+fn h_der_sig() -> Str {
+    let list: Vec<i64> = Vec::new();
+    list.push(48); list.push(68); list.push(2); list.push(32);
+    let i: i64 = 1;
+    while i <= 32 { list.push(i); i = i + 1; }
+    list.push(2); list.push(32);
+    i = 33;
+    while i <= 64 { list.push(i); i = i + 1; }
+    return oe_bytes_of(&list);
+}
+fn h_dpop_meta() -> Vec<JsonTField> {
+    let key_fields: Vec<JsonTField> = Vec::new();
+    key_fields.push(oe_jfield("kty", oe_jstr(h_s("EC"))));
+    key_fields.push(oe_jfield("crv", oe_jstr(h_s("P-256"))));
+    key_fields.push(oe_jfield("x", oe_jstr(h_ec_x())));
+    key_fields.push(oe_jfield("y", oe_jstr(h_ec_y())));
+    key_fields.push(oe_jfield("d", oe_jstr(h_ec_d())));
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(oe_jfield("dpopKey", JsonT::JObject(key_fields)));
+    return fields;
+}
+fn h_hex(s: Str) -> Str { return oe_hex_encode(s); }
+
+fn h_section_unit() {
+    h_section("unit");
+    h_scenario("helpers");
+    h_out_s("trim", oe_trim(h_s("  hello\t\n")));
+    h_out_b("starts", oe_starts_with(h_s("ab"), h_s("abc")));
+    h_out_b("starts_false", oe_starts_with(h_s("abd"), h_s("abc")));
+    h_out_b("ends", oe_ends_with(h_s("bc"), h_s("abc")));
+    h_out_s("strip_slashes",
+        oe_strip_trailing_slashes(h_s("https://x///")));
+    h_out_b("contains", oe_contains(h_s("ell"), h_s("hello")));
+    h_out_b("contains_empty", oe_contains(h_s(""), h_s("hello")));
+    h_out_s("url_encode", oe_url_encode(h_s("a b+c/d~e*f")));
+    h_out_s("url_decode", oe_url_decode(h_s("a+b%2Bc%zz%2")));
+    let form_fields: Vec<OePair> = Vec::new();
+    form_fields.push(oe_pair("a b", h_s("c+d")));
+    form_fields.push(oe_pair("x", h_s("y/z")));
+    h_out_s("form_encode", oe_form_encode(&form_fields));
+    let qp: Vec<OePair> = oe_query_params(
+        h_s("https://x/cb?a=1&b=two+words&c#frag=9"));
+    h_out("query_params", h_pairs_str(&qp));
+    let qf: Vec<OePair> = oe_query_params(
+        h_s("https://x/cb#access_token=t&state=s"));
+    h_out("query_fragment", h_pairs_str(&qf));
+    h_out_o("origin", oe_origin_of(h_s("https://x.example:8443/a/b")));
+    h_out_o("origin_bad", oe_origin_of(h_s("ftp://x.example/a")));
+    h_out_o("host", oe_host_of(h_s("http://127.0.0.1:8080/callback")));
+    h_out_s("b64_decode", oe_base64url_decode(h_s("aGVsbG8td29ybGQ")));
+    h_out_s("b64_encode", oe_base64_encode(h_s("hello?")));
+    let claims: Option<JsonT> = oe_jwt_claims(
+        h_jwt(h_s("{\"sub\":\"u1\",\"exp\":123}")));
+    match claims {
+        Some(j) => { h_out("jwt_claims", h_canon_t(&j)); },
+        None => { h_out("jwt_claims", h_s("~")); }
+    };
+    let bad_claims: Option<JsonT> = oe_jwt_claims(h_s("not-a-jwt"));
+    match bad_claims {
+        Some(j) => { h_out("jwt_bad", h_canon_t(&j)); },
+        None => { h_out("jwt_bad", h_s("~")); }
+    };
+    h_scenario("pasted");
+    h_print_pasted("pasted_code",
+        h_s("http://127.0.0.1:9/cb?code=abc&state=st1#code=no"));
+    h_print_pasted("pasted_error",
+        h_s("http://127.0.0.1:9/cb?error=access_denied&error_description=Nope&state=st1"));
+    h_print_pasted("pasted_wrong_state",
+        h_s("http://127.0.0.1:9/cb?code=abc&state=other"));
+    h_print_pasted("pasted_no_scheme", h_s("code=abc&state=st1"));
+    h_print_pasted("pasted_no_code",
+        h_s("http://127.0.0.1:9/cb?state=st1"));
+    h_scenario("provider_faces");
+    h_out_s("snowflake_norm1", oe_snowflake_normalize_account(
+        h_s(" https://ACME.snowflakecomputing.com/ ")));
+    h_out_s("snowflake_norm2",
+        oe_snowflake_normalize_account(h_s("acme.eu-west")));
+    h_out_s("gitlab_describe_bundled", oe_gitlab_describe_client(
+        h_s("fd180700a8f9c5d5557aca231632dd0611a1135a3bb510a741d5a988a3394fa7")));
+    h_out_s("gitlab_describe_custom",
+        oe_gitlab_describe_client(h_s("custom-client-123456")));
+    h_out_s("gitlab_grant_failure", oe_gitlab_grant_failure(
+        h_s("invalid_grant: bad code"), h_s("custom-client-123456")));
+    let poe_params: Vec<OePair> = Vec::new();
+    poe_params.push(oe_pair("state", h_s("st")));
+    poe_params.push(oe_pair("iss", h_s("https://evil.example")));
+    poe_params.push(oe_pair("code", h_s("c")));
+    h_out_o("poe_callback_issuer",
+        oe_pp_poe_callback_error(&poe_params, h_s("st")));
+    let poe_params2: Vec<OePair> = Vec::new();
+    poe_params2.push(oe_pair("state", h_s("secretstate")));
+    poe_params2.push(oe_pair("error", h_s("denied")));
+    poe_params2.push(oe_pair("error_description",
+        h_s("bad SECRETSTATE here")));
+    h_out_o("poe_callback_state_echo",
+        oe_pp_poe_callback_error(&poe_params2, h_s("secretstate")));
+    let poe_params3: Vec<OePair> = Vec::new();
+    poe_params3.push(oe_pair("state", h_s("st")));
+    poe_params3.push(oe_pair("error", h_s("access_denied")));
+    h_out_b("poe_cancelled",
+        oe_pp_poe_cancelled(&poe_params3, h_s("st")));
+    h_print_expires("poe_expires_none",
+        oe_pp_poe_expires(1000, None));
+    h_print_expires("poe_expires_value",
+        oe_pp_poe_expires(1000, Some(60)));
+    h_print_expires("poe_expires_huge",
+        oe_pp_poe_expires(1000, Some(8640000000001)));
+    h_out_o("gateway_v1", oe_pp_gateway_url(
+        h_s(" https://lite.example.com/v1/ "), h_s("/v1")));
+    h_out_o("gateway_query", oe_pp_gateway_url(
+        h_s("https://lite.example.com/proxy?x=1"), h_s("/v1")));
+    h_out_o("gateway_bad",
+        oe_pp_gateway_url(h_s("lite.example.com"), h_s("/v1")));
+    h_out_s("copilot_domain", oe_pp_copilot_normalize_domain(
+        h_s("https://ghe.example.com/")));
+    h_out_o("copilot_entitlement_signup",
+        oe_pp_copilot_entitlement_error(false, true));
+    h_out_o("copilot_entitlement_none",
+        oe_pp_copilot_entitlement_error(true, false));
+    h_scenario("console_faces");
+    let norm1: OeStrRes = oe_console_normalize_server(
+        h_s("https://console.example.com/path///"));
+    if norm1.ok { h_out_s("console_normalize", norm1.value); }
+    else { h_out_s("console_normalize", norm1.error); };
+    let norm2: OeStrRes = oe_console_normalize_server(
+        h_s("ftp://console.example.com"));
+    if norm2.ok { h_out_s("console_normalize_bad", norm2.value); }
+    else { h_out_s("console_normalize_bad", norm2.error); };
+    let legacy_meta: Vec<JsonTField> =
+        h_meta1("server", "https://console.opencode.ai/team");
+    h_out_s("console_server_legacy",
+        oe_console_server(true, &legacy_meta));
+    let empty_meta: Vec<JsonTField> = h_meta0();
+    h_out_s("console_server_default",
+        oe_console_server(false, &empty_meta));
+    let verify1: OeStrRes = oe_console_verification_url(
+        h_s("https://opencode.ai/console"), h_s("device?code=1"));
+    if verify1.ok { h_out_s("console_verify_relative", verify1.value); }
+    else { h_out_s("console_verify_relative", verify1.error); };
+    let verify2: OeStrRes = oe_console_verification_url(
+        h_s("https://opencode.ai/console"),
+        h_s("ftp://evil.example/x"));
+    if verify2.ok { h_out_s("console_verify_bad", verify2.value); }
+    else { h_out_s("console_verify_bad", verify2.error); };
+    let orgs: Vec<OePair> = Vec::new();
+    orgs.push(oe_pair("org-b", h_s("Beta")));
+    orgs.push(oe_pair("org-a", h_s("Alpha")));
+    orgs.push(oe_pair("org-c", h_s("Alpha")));
+    h_print_org("choose_org_sorted",
+        oe_console_choose_org(None, &orgs));
+    h_print_org("choose_org_missing",
+        oe_console_choose_org(Some(h_s("missing")), &orgs));
+    let no_orgs: Vec<OePair> = Vec::new();
+    h_print_org("choose_org_personal",
+        oe_console_choose_org(None, &no_orgs));
+    h_print_device_step("device_step_pending",
+        oe_device_poll_step(h_s("authorization_pending")));
+    h_print_device_step("device_step_failed",
+        oe_device_poll_step(h_s("access_denied")));
+    h_scenario("supported");
+    h_supported("supported.github-copilot.device", "github-copilot", "device");
+    h_supported("supported.xai.browser", "xai", "browser");
+    h_supported("supported.gitlab.pkce", "gitlab", "pkce");
+    h_supported("supported.openai.chatgpt-token-sharing", "openai", "chatgpt-token-sharing");
+    h_supported("supported.openai.chatgpt-browser", "openai", "chatgpt-browser");
+    h_supported("supported.openai.chatgpt-headless", "openai", "chatgpt-headless");
+    h_supported("supported.google-ai-plan.google", "google-ai-plan", "google");
+    h_supported("supported.poe.browser", "poe", "browser");
+    h_supported("supported.snowflake-cortex.browser", "snowflake-cortex", "browser");
+    h_supported("supported.litellm.browser", "litellm", "browser");
+    h_supported("supported.digitalocean.browser", "digitalocean", "browser");
+    h_supported("supported.opencode.device", "opencode", "device");
+    h_supported("supported.openai.device", "openai", "device");
+    h_supported("supported.unknown.browser", "unknown", "browser");
+    h_scenario("dpop_units");
+    h_out_s("der_length_127", h_hex(oe_der_length(127)));
+    h_out_s("der_length_128", h_hex(oe_der_length(128)));
+    h_out_s("der_length_300", h_hex(oe_der_length(300)));
+    h_out_s("der_tlv", h_hex(oe_der_tlv(4, h_s("abc"))));
+    let pad_short: Vec<i64> = Vec::new();
+    pad_short.push(1); pad_short.push(2);
+    h_out_s("pad32_short", h_hex(oe_pad32(oe_bytes_of(&pad_short))));
+    h_out_s("pad32_long", h_hex(oe_pad32(h_range_bytes(1, 40))));
+    let key: OeDpopKey = OeDpopKey {
+        x: h_ec_x(), y: h_ec_y(), d: h_ec_d(),
+    };
+    h_out_s("ec_private_der", h_hex(oe_ec_private_der(&key)));
+    h_out_s("ec_pem", oe_pem_of_der(h_s("EC PRIVATE KEY"),
+        oe_ec_private_der(&key)));
+    let key_json: JsonT = oe_dpop_key_to_json(&key);
+    h_out("dpop_key_json", h_canon_t(&key_json));
+    let parsed: Option<OeDpopKey> = oe_dpop_key_of_json(&key_json);
+    match parsed {
+        Some(p) => {
+            h_out("dpop_key_of_json", h_cat3(h_s("key(xlen="),
+                oe_i64_str(p.x.len as i64),
+                h_cat3(h_s(",ylen="), oe_i64_str(p.y.len as i64),
+                    h_cat3(h_s(",dlen="),
+                        oe_i64_str(p.d.len as i64), h_s(")")))));
+        },
+        None => { h_out("dpop_key_of_json", h_s("~")); }
+    };
+    let raw_sig: Option<Str> = oe_der_to_raw_signature(h_der_sig());
+    match raw_sig {
+        Some(raw) => { h_out_o("der_to_raw", Some(h_hex(raw))); },
+        None => { h_out_o("der_to_raw", None); }
+    };
+    let raw_bad: Option<Str> = oe_der_to_raw_signature(h_s("junk"));
+    match raw_bad {
+        Some(raw) => { h_out_o("der_to_raw_bad", Some(h_hex(raw))); },
+        None => { h_out_o("der_to_raw_bad", None); }
+    };
+    h_out_s("rsa_pem", oe_rsa_public_pem(
+        oe_base64url_decode(h_rsa_n()),
+        oe_base64url_decode(h_rsa_e())));
+    let host: OeHost = h_host();
+    host = oe_host_queue_process(host, 0, h_ec_pem());
+    let generated: OeDpopGenRes = oe_dpop_generate(host);
+    if generated.ok {
+        h_out("dpop_generate", h_cat3(h_s("key(xlen="),
+            oe_i64_str(generated.key.x.len as i64),
+            h_cat3(h_s(",ylen="),
+                oe_i64_str(generated.key.y.len as i64),
+                h_cat3(h_s(",dlen="),
+                    oe_i64_str(generated.key.d.len as i64),
+                    h_s(")")))));
+    } else {
+        h_out("dpop_generate",
+            h_cat3(h_s("error("), h_q(generated.error), h_s(")")));
+    };
+    let host2: OeHost = h_host();
+    host2 = oe_host_queue_process(host2, 0, h_der_sig());
+    let proof: OeProofRes = oe_dpop_proof(host2, &key,
+        h_s("https://oauth2.googleapis.com/token?x=1"),
+        h_s("jti-1"), 1000, Some(h_s("nonce-1")));
+    if proof.ok {
+        h_out("dpop_proof", h_normalize_dpop(proof.value));
+    } else {
+        h_out("dpop_proof",
+            h_cat3(h_s("error("), h_q(proof.error), h_s(")")));
+    };
+    h_scenario("verify_rs256");
+    let jwks: Option<JsonT> = oe_json_of_body(h_jwks_json());
+    let jwks_json: JsonT = match jwks {
+        Some(j) => { j },
+        None => { JsonT::JNull }
+    };
+    let vhost: OeHost = h_host();
+    vhost = oe_host_queue_process(vhost, 0, h_s(""));
+    let rs_verify1: OeUnitRes = oe_verify_rs256(vhost, &jwks_json,
+        h_chatgpt_token());
+    h_print_unit("verify_valid", &rs_verify1);
+    let token_parts: Vec<Str> = oe_split(h_chatgpt_token(), 46);
+    let bad_sig_token: Str = h_cat3(token_parts[0], h_s("."),
+        h_cat3(token_parts[1], h_s("."),
+            oe_base64url(h_s("bad"))));
+    let vhost2: OeHost = h_host();
+    vhost2 = oe_host_queue_process(vhost2, 1, h_s(""));
+    let rs_verify2: OeUnitRes = oe_verify_rs256(vhost2, &jwks_json,
+        bad_sig_token);
+    h_print_unit("verify_bad_sig", &rs_verify2);
+    let vhost3: OeHost = h_host();
+    let rs_verify3: OeUnitRes = oe_verify_rs256(vhost3, &jwks_json,
+        h_jwt(h_s("{\"sub\":\"u\"}")));
+    h_print_unit("verify_bad_alg", &rs_verify3);
+    let wrong_jwks_text: Str = h_cat3(
+        h_s("{\"keys\":[{\"kty\":\"RSA\",\"kid\":\"other\",\"n\":\""),
+        h_rsa_n(),
+        h_cat3(h_s("\",\"e\":\""), h_rsa_e(), h_s("\"}]}")));
+    let wrong_jwks_opt: Option<JsonT> =
+        oe_json_of_body(wrong_jwks_text);
+    let wrong_jwks: JsonT = match wrong_jwks_opt {
+        Some(j) => { j },
+        None => { JsonT::JNull }
+    };
+    let vhost4: OeHost = h_host();
+    let rs_verify4: OeUnitRes = oe_verify_rs256(vhost4, &wrong_jwks,
+        h_chatgpt_token());
+    h_print_unit("verify_unknown_kid", &rs_verify4);
+    let vhost5: OeHost = h_host();
+    let rs_verify5: OeUnitRes = oe_verify_rs256(vhost5, &jwks_json,
+        h_s("only.two"));
+    h_print_unit("verify_malformed", &rs_verify5);
+}
+
+fn h_print_pasted(label: string, text: Str) {
+    let res: OePasted = oe_pasted(h_s("st1"), text);
+    if !res.ok {
+        h_out(label, h_cat3(h_s("error("), h_q(res.error), h_s(")")));
+    } else if res.provider_error {
+        h_out(label, h_cat3(h_s("provider_error("), h_q(res.value),
+            h_cat3(h_s(","), h_pairs_str(&res.params), h_s(")"))));
+    } else {
+        h_out(label, h_cat3(h_s("code("), h_q(res.value),
+            h_cat3(h_s(","), h_pairs_str(&res.params), h_s(")"))));
+    };
+}
+
+fn h_print_expires(label: string, res: OeExpiresRes) {
+    if res.ok {
+        h_out(label, oe_i64_str(res.value));
+    } else {
+        h_out(label, h_cat3(h_s("error("), h_q(res.error), h_s(")")));
+    };
+}
+
+fn h_print_org(label: string, res: OeOrgRes) {
+    if !res.ok {
+        h_out(label, h_cat3(h_s("error("), h_q(res.error), h_s(")")));
+    } else if !res.has {
+        h_out(label, h_s("~"));
+    } else {
+        let pairs: Vec<OePair> = Vec::new();
+        pairs.push(oe_pair2(res.id, res.name));
+        h_out(label, h_pairs_str(&pairs));
+    };
+}
+
+fn h_print_device_step(label: string, res: OeDeviceStep) {
+    if res.kind == 0 {
+        h_out(label, h_s("pending"));
+    } else if res.kind == 1 {
+        h_out(label, h_s("slow_down"));
+    } else if res.kind == 3 {
+        h_out(label, h_s("token"));
+    } else {
+        h_out(label, h_cat3(h_s("failed("), h_q(res.message), h_s(")")));
+    };
+}
+
+fn h_supported(label: string, integration: string, method: string) {
+    let value: bool = oe_supported(h_s(integration), h_s(method));
+    h_out(label, h_bool(value));
+}
+
+fn h_print_unit(label: string, res: &OeUnitRes) {
+    if res.ok {
+        h_out(label, h_s("ok"));
+    } else {
+        h_out(label, h_cat3(h_s("error("), h_q(res.error), h_s(")")));
+    };
+}
+
+
+fn h_device_copilot() {
+    h_scenario("copilot_enterprise_missing");
+    let host: OeHost = h_host();
+    let res: OeAuthRes = oe_authorize(host, h_s("github-copilot"),
+        h_s("device"), h_answer1("deploymentType", "enterprise"));
+    h_print_auth("auth", &res);
+    h_print_logs(&res.host);
+    h_scenario("copilot_device_failures");
+    host = h_host();
+    host = h_http(host, 500, "boom");
+    res = oe_authorize(host, h_s("github-copilot"), h_s("device"),
+        h_no_answer());
+    h_print_auth("auth_status", &res);
+    h_print_logs(&res.host);
+    host = h_host();
+    host = h_http(host, 200, "{\"verification_uri\":\"https://x\"}");
+    res = oe_authorize(host, h_s("github-copilot"), h_s("device"),
+        h_no_answer());
+    h_print_auth("auth_invalid", &res);
+    h_print_logs(&res.host);
+    host = h_host();
+    host = h_http_err(host, "network down");
+    res = oe_authorize(host, h_s("github-copilot"), h_s("device"),
+        h_no_answer());
+    h_print_auth("auth_transport", &res);
+    h_print_logs(&res.host);
+    h_scenario("copilot_pending_slow_success_enterprise");
+    host = h_host();
+    host = h_http(host, 200, "{\"verification_uri\":\"https://ghe.example.com/login/device\",\"user_code\":\"ABCD-1234\",\"device_code\":\"dev-code-1\",\"interval\":5}");
+    host = h_http(host, 200, "{\"error\":\"authorization_pending\"}");
+    host = h_http(host, 200, "{\"error\":\"slow_down\",\"interval\":7}");
+    host = h_http(host, 200, "{\"access_token\":\"copilot-access\"}");
+    host = h_http(host, 200, "{\"chat_enabled\":true,\"endpoints\":{\"api\":\"https://api.ghe.example.com///\"}}");
+    res = oe_authorize(host, h_s("github-copilot"), h_s("device"),
+        h_answer2("deploymentType", "enterprise",
+            "enterpriseUrl", "https://ghe.example.com/"));
+    h_print_auth("auth", &res);
+    let poll: OePollRes = h_print_poll("poll_pending", res.host,
+        res.auth);
+    poll = h_print_poll("poll_slow", poll.host, poll.auth);
+    poll = h_print_poll("poll_success", poll.host, poll.auth);
+    h_print_logs(&poll.host);
+    h_scenario("copilot_entitlement_denied");
+    host = h_host();
+    host = h_http(host, 200, "{\"verification_uri\":\"https://github.com/login/device\",\"user_code\":\"WXYZ\",\"device_code\":\"dev2\",\"interval\":1}");
+    host = h_http(host, 200, "{\"access_token\":\"tok2\"}");
+    host = h_http(host, 200, "{\"chat_enabled\":false,\"can_signup_for_limited\":true}");
+    res = oe_authorize(host, h_s("github-copilot"), h_s("device"),
+        h_no_answer());
+    h_print_auth("auth", &res);
+    poll = h_print_poll("poll", res.host, res.auth);
+    h_print_logs(&poll.host);
+    h_scenario("copilot_user_failure_success");
+    host = h_host();
+    host = h_http(host, 200, "{\"verification_uri\":\"https://github.com/login/device\",\"user_code\":\"WXYZ\",\"device_code\":\"dev3\"}");
+    host = h_http(host, 200, "{\"error\":\"expired_token\"}");
+    res = oe_authorize(host, h_s("github-copilot"), h_s("device"),
+        h_no_answer());
+    h_print_auth("auth", &res);
+    poll = h_print_poll("poll_expired", res.host, res.auth);
+    h_print_logs(&poll.host);
+    host = h_host();
+    host = h_http(host, 200, "{\"verification_uri\":\"https://github.com/login/device\",\"user_code\":\"WXYZ\",\"device_code\":\"dev4\",\"interval\":2}");
+    host = h_http(host, 200, "{\"access_token\":\"tok4\"}");
+    host = h_http_err(host, "user endpoint down");
+    res = oe_authorize(host, h_s("github-copilot"), h_s("device"),
+        h_no_answer());
+    poll = h_print_poll("poll_user_down", res.host, res.auth);
+    h_print_logs(&poll.host);
+}
+
+fn h_device_xai() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    h_scenario("xai_authorize_failures");
+    host = h_host();
+    host = h_http(host, 400, "bad request body");
+    res = oe_authorize(host, h_s("xai"), h_s("device"), h_no_answer());
+    h_print_auth("auth_status", &res);
+    h_print_logs(&res.host);
+    host = h_host();
+    host = h_http(host, 200, "{\"device_code\":\"d\"}");
+    res = oe_authorize(host, h_s("xai"), h_s("browser"), h_no_answer());
+    h_print_auth("auth_invalid", &res);
+    h_print_logs(&res.host);
+    h_scenario("xai_pending_slow_denied");
+    host = h_host();
+    host = h_http(host, 200, "{\"device_code\":\"xdev\",\"user_code\":\"X-1\",\"verification_uri\":\"https://auth.x.ai/activate\",\"verification_uri_complete\":\"https://auth.x.ai/activate?code=X-1\",\"interval\":2,\"expires_in\":600}");
+    host = h_http(host, 400, "{\"error\":\"authorization_pending\"}");
+    host = h_http(host, 400, "{\"error\":\"slow_down\"}");
+    host = h_http(host, 400, "{\"error\":\"access_denied\"}");
+    res = oe_authorize(host, h_s("xai"), h_s("device"), h_no_answer());
+    h_print_auth("auth", &res);
+    poll = h_print_poll("poll_pending", res.host, res.auth);
+    poll = h_print_poll("poll_slow", poll.host, poll.auth);
+    poll = h_print_poll("poll_denied", poll.host, poll.auth);
+    h_print_logs(&poll.host);
+}
+
+fn h_device_xai2() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    h_scenario("xai_expired_other_success");
+    host = h_host();
+    host = h_http(host, 200, "{\"device_code\":\"xdev2\",\"user_code\":\"X-2\",\"verification_uri\":\"https://auth.x.ai/activate\",\"interval\":1,\"expires_in\":60}");
+    host = h_http(host, 400, "{\"error\":\"expired_token\"}");
+    res = oe_authorize(host, h_s("xai"), h_s("device"), h_no_answer());
+    poll = h_print_poll("poll_expired", res.host, res.auth);
+    h_print_logs(&poll.host);
+    host = h_host();
+    host = h_http(host, 200, "{\"device_code\":\"xdev3\",\"user_code\":\"X-3\",\"verification_uri\":\"https://auth.x.ai/activate\"}");
+    host = h_http(host, 500, "{\"error\":\"server_error\",\"error_description\":\"try later\"}");
+    res = oe_authorize(host, h_s("xai"), h_s("device"), h_no_answer());
+    poll = h_print_poll("poll_other", res.host, res.auth);
+    h_print_logs(&poll.host);
+    host = h_host();
+    host = h_http(host, 200, "{\"device_code\":\"xdev4\",\"user_code\":\"X-4\",\"verification_uri\":\"https://auth.x.ai/activate\",\"interval\":3,\"expires_in\":900}");
+    host = h_http(host, 200, "{\"access_token\":\"x-access\",\"refresh_token\":\"x-refresh\",\"expires_in\":3600}");
+    res = oe_authorize(host, h_s("xai"), h_s("device"), h_no_answer());
+    h_print_auth("auth", &res);
+    poll = h_print_poll("poll_success", res.host, res.auth);
+    h_print_logs(&poll.host);
+    h_scenario("xai_missing_tokens_timeout");
+    host = h_host();
+    host = h_http(host, 200, "{\"device_code\":\"xdev5\",\"user_code\":\"X-5\",\"verification_uri\":\"https://auth.x.ai/activate\"}");
+    host = h_http(host, 200, "{\"refresh_token\":\"r\"}");
+    res = oe_authorize(host, h_s("xai"), h_s("device"), h_no_answer());
+    poll = h_print_poll("poll_missing_access", res.host, res.auth);
+    h_print_logs(&poll.host);
+    host = h_host();
+    host = h_http(host, 200, "{\"device_code\":\"xdev6\",\"user_code\":\"X-6\",\"verification_uri\":\"https://auth.x.ai/activate\"}");
+    host = h_http(host, 200, "{\"access_token\":\"a\",\"expires_in\":0}");
+    res = oe_authorize(host, h_s("xai"), h_s("device"), h_no_answer());
+    poll = h_print_poll("poll_missing_refresh", res.host, res.auth);
+    h_print_logs(&poll.host);
+    host = h_host();
+    host = h_http(host, 200, "{\"device_code\":\"xdev7\",\"user_code\":\"X-7\",\"verification_uri\":\"https://auth.x.ai/activate\",\"expires_in\":1}");
+    res = oe_authorize(host, h_s("xai"), h_s("device"), h_no_answer());
+    let timeout_auth: OeAuth = res.auth;
+    let timeout_now: i64 = oe_now(&res.host) + 1000;
+    host = oe_host_set_now(res.host, timeout_now);
+    poll = h_print_poll("poll_timeout", host, timeout_auth);
+    h_print_logs(&poll.host);
+}
+
+fn h_device_headless() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    h_scenario("openai_headless_failures");
+    host = h_host();
+    host = h_http(host, 500, "boom");
+    res = oe_authorize(host, h_s("openai"), h_s("chatgpt-headless"),
+        h_no_answer());
+    h_print_auth("auth_status", &res);
+    h_print_logs(&res.host);
+    host = h_host();
+    host = h_http(host, 200, "{\"device_auth_id\":\"da\"}");
+    res = oe_authorize(host, h_s("openai"), h_s("chatgpt-headless"),
+        h_no_answer());
+    h_print_auth("auth_invalid", &res);
+    h_print_logs(&res.host);
+    h_scenario("openai_headless_success");
+    host = h_host();
+    host = h_http(host, 200, "{\"device_auth_id\":\"da1\",\"user_code\":\"UC1\",\"interval\":\"2\"}");
+    host = h_http(host, 403, "");
+    let id_token: Str = h_jwt(h_s("{\"https://api.openai.com/auth\":{\"chatgpt_account_id\":\"acct-9\"}}"));
+    host = h_http(host, 200, "{\"authorization_code\":\"code1\",\"code_verifier\":\"ver1\"}");
+    let token_body: Str = h_cat3(
+        h_s("{\"access_token\":\"oa-access\",\"refresh_token\":\"oa-refresh\",\"expires_in\":7200,\"id_token\":\""),
+        id_token, h_s("\"}"));
+    let no_headers: Vec<OePair> = h_no_headers();
+    host = h_http_h(host, 200, &no_headers, token_body);
+    res = oe_authorize(host, h_s("openai"), h_s("chatgpt-headless"),
+        h_no_answer());
+    h_print_auth("auth", &res);
+    poll = h_print_poll("poll_pending", res.host, res.auth);
+    poll = h_print_poll("poll_success", poll.host, poll.auth);
+    h_print_logs(&poll.host);
+}
+
+fn h_device_headless2() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    h_scenario("openai_headless_poll_failures");
+    host = h_host();
+    host = h_http(host, 200, "{\"device_auth_id\":\"da2\",\"user_code\":\"UC2\",\"interval\":\"1\"}");
+    host = h_http(host, 404, "");
+    host = h_http(host, 200, "{\"authorization_code\":\"code2\"}");
+    res = oe_authorize(host, h_s("openai"), h_s("chatgpt-headless"),
+        h_no_answer());
+    poll = h_print_poll("poll_pending", res.host, res.auth);
+    poll = h_print_poll("poll_missing_verifier", poll.host, poll.auth);
+    h_print_logs(&poll.host);
+    host = h_host();
+    host = h_http(host, 200, "{\"device_auth_id\":\"da3\",\"user_code\":\"UC3\"}");
+    host = h_http(host, 200, "{\"authorization_code\":\"code3\",\"code_verifier\":\"ver3\"}");
+    host = h_http(host, 400, "{\"error\":\"invalid_grant\"}");
+    res = oe_authorize(host, h_s("openai"), h_s("chatgpt-headless"),
+        h_no_answer());
+    poll = h_print_poll("poll_exchange_failed", res.host, res.auth);
+    h_print_logs(&poll.host);
+    host = h_host();
+    host = h_http(host, 200, "{\"device_auth_id\":\"da4\",\"user_code\":\"UC4\"}");
+    host = h_http(host, 200, "{\"authorization_code\":\"code4\",\"code_verifier\":\"ver4\"}");
+    host = h_http(host, 200, "{\"access_token\":\"only-access\"}");
+    res = oe_authorize(host, h_s("openai"), h_s("chatgpt-headless"),
+        h_no_answer());
+    poll = h_print_poll("poll_missing_refresh", res.host, res.auth);
+    h_print_logs(&poll.host);
+}
+
+fn h_section_device() {
+    h_section("device");
+    h_device_copilot();
+    h_device_xai();
+    h_device_xai2();
+    h_device_headless();
+    h_device_headless2();
+}
+
+
+fn h_codeflow_gitlab1() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    h_scenario("gitlab_authorize_failures");
+    host = h_host();
+    res = oe_authorize(host, h_s("gitlab"), h_s("pkce"),
+        h_answer2("instanceUrl", "not-a-url",
+            "clientId", "custom-client-123456"));
+    h_print_auth("auth_invalid_url", &res);
+    h_print_logs(&res.host);
+    host = h_host();
+    res = oe_authorize(host, h_s("gitlab"), h_s("pkce"),
+        h_answer2("instanceUrl", "https://gitlab.example.com",
+            "clientId",
+            "fd180700a8f9c5d5557aca231632dd0611a1135a3bb510a741d5a988a3394fa7"));
+    h_print_auth("auth_bundled_other_host", &res);
+    h_print_logs(&res.host);
+    host = h_host();
+    host = oe_host_queue_listen_inuse(host);
+    res = oe_authorize(host, h_s("gitlab"), h_s("pkce"), h_no_answer());
+    h_print_auth("auth_inuse", &res);
+    h_print_logs(&res.host);
+    h_scenario("gitlab_callback_success");
+    host = h_host();
+    host = h_random(host, "gitlab-state-0123456789abcdef");
+    host = h_random(host, "gitlab-verifier-0123456789abcdefghijklmnopqr");
+    host = h_http(host, 200, "{\"access_token\":\"gl-access\",\"refresh_token\":\"gl-refresh\",\"expires_in\":7200,\"created_at\":1000}");
+    res = oe_authorize(host, h_s("gitlab"), h_s("pkce"), h_no_answer());
+    h_print_auth("auth", &res);
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    host = oe_host_queue_callback(res.host, 8080, h_s("GET"),
+        h_cat3(h_s("/wrong?code=x&state="), state, h_s("")), h_s(""));
+    host = oe_host_queue_callback(host, 8080, h_s("POST"),
+        h_cat3(h_s("/callback?code=x&state="), state, h_s("")), h_s(""));
+    host = oe_host_queue_callback(host, 8080, h_s("GET"),
+        h_cat3(h_s("/callback?code=gl-code&state="), state, h_s("")), h_s(""));
+    poll = h_print_poll("poll", host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_codeflow_gitlab2() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    h_scenario("gitlab_state_error_duplicate");
+    host = h_host();
+    host = h_random(host, "gitlab-state-0123456789abcdef");
+    host = h_random(host, "gitlab-verifier-0123456789abcdefghijklmnopqr");
+    res = oe_authorize(host, h_s("gitlab"), h_s("pkce"), h_no_answer());
+    host = oe_host_queue_callback(res.host, 8080, h_s("GET"),
+        h_s("/callback?code=x&state=wrong"), h_s(""));
+    poll = h_print_poll("poll_state", host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+    host = h_host();
+    host = h_random(host, "gitlab-state-0123456789abcdef");
+    host = h_random(host, "gitlab-verifier-0123456789abcdefghijklmnopqr");
+    res = oe_authorize(host, h_s("gitlab"), h_s("pkce"), h_no_answer());
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    host = oe_host_queue_callback(res.host, 8080, h_s("GET"),
+        h_cat3(h_s("/callback?error=access_denied&state="), state,
+            h_s("")), h_s(""));
+    poll = h_print_poll("poll_error", host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+    host = h_host();
+    host = h_random(host, "gitlab-state-0123456789abcdef");
+    host = h_random(host, "gitlab-verifier-0123456789abcdefghijklmnopqr");
+    host = h_http(host, 200, "{\"access_token\":\"gl-access2\",\"refresh_token\":\"gl-refresh2\",\"expires_in\":60}");
+    res = oe_authorize(host, h_s("gitlab"), h_s("pkce"), h_no_answer());
+    state = h_param_of_url(oe_auth_url(&res.auth), "state");
+    host = oe_host_queue_callback(res.host, 8080, h_s("GET"),
+        h_cat3(h_s("/callback?code=dup-code&state="), state, h_s("")), h_s(""));
+    host = oe_host_queue_callback(host, 8080, h_s("GET"),
+        h_cat3(h_s("/callback?code=dup-code&state="), state, h_s("")), h_s(""));
+    poll = h_print_poll("poll_duplicate", host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_codeflow_gitlab3() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let submit: OeSubmitRes = OeSubmitRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    h_scenario("gitlab_paste");
+    host = h_host();
+    host = h_random(host, "gitlab-state-0123456789abcdef");
+    host = h_random(host, "gitlab-verifier-0123456789abcdefghijklmnopqr");
+    host = h_http(host, 200, "{\"access_token\":\"gl-paste-access\",\"refresh_token\":\"gl-paste-refresh\",\"expires_in\":120}");
+    res = oe_authorize(host, h_s("gitlab"), h_s("pkce"), h_no_answer());
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    let auth: OeAuth = res.auth;
+    submit = h_print_submit("submit", res.host, auth,
+        h_cat3(h_s("http://127.0.0.1:8080/callback?code=paste-code&state="),
+            state, h_s("")));
+    poll = h_print_poll("poll", submit.host, submit.auth);
+    host = poll.host;
+    h_print_logs(&host);
+    host = h_host();
+    host = h_random(host, "gitlab-state-0123456789abcdef");
+    host = h_random(host, "gitlab-verifier-0123456789abcdefghijklmnopqr");
+    res = oe_authorize(host, h_s("gitlab"), h_s("pkce"), h_no_answer());
+    state = h_param_of_url(oe_auth_url(&res.auth), "state");
+    auth = res.auth;
+    submit = h_print_submit("submit_error", res.host, auth,
+        h_cat3(h_s("http://127.0.0.1:8080/callback?error=access_denied&error_description=Nope&state="),
+            state, h_s("")));
+    poll = h_print_poll("poll", submit.host, submit.auth);
+    host = poll.host;
+    h_print_logs(&host);
+    host = h_host();
+    host = h_random(host, "gitlab-state-0123456789abcdef");
+    host = h_random(host, "gitlab-verifier-0123456789abcdefghijklmnopqr");
+    host = h_http(host, 200, "{\"access_token\":\"gl-retry-access\",\"refresh_token\":\"gl-retry-refresh\",\"expires_in\":120}");
+    res = oe_authorize(host, h_s("gitlab"), h_s("pkce"), h_no_answer());
+    state = h_param_of_url(oe_auth_url(&res.auth), "state");
+    auth = res.auth;
+    submit = h_print_submit("submit_wrong_state", res.host, auth,
+        h_s("http://127.0.0.1:8080/callback?code=x&state=wrong"));
+    poll = h_print_poll("poll_pending", submit.host, submit.auth);
+    auth = poll.auth;
+    submit = h_print_submit("submit_retry", poll.host, auth,
+        h_cat3(h_s("http://127.0.0.1:8080/callback?code=retry-code&state="),
+            state, h_s("")));
+    poll = h_print_poll("poll", submit.host, submit.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_codeflow_gitlab4() {
+    let host: OeHost = h_host();
+    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let submit: OeSubmitRes = OeSubmitRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    h_scenario("gitlab_exchange_failures");
+    host = h_host();
+    host = oe_host_set_getenv(host, "GITLAB_OAUTH_CLIENT_ID",
+        h_s("env-client-123456"));
+    host = h_random(host, "gitlab-state-0123456789abcdef");
+    host = h_random(host, "gitlab-verifier-0123456789abcdefghijklmnopqr");
+    host = h_http(host, 400, "{\"error\":\"invalid_grant\",\"error_description\":\"bad code\"}");
+    res = oe_authorize(host, h_s("gitlab"), h_s("pkce"),
+        h_answer1("instanceUrl", "https://gitlab.example.com/group/"));
+    h_print_auth("auth", &res);
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    let auth: OeAuth = res.auth;
+    submit = h_print_submit("submit", res.host, auth,
+        h_cat3(h_s("http://127.0.0.1:8080/callback?code=bad&state="),
+            state, h_s("")));
+    poll = h_print_poll("poll", submit.host, submit.auth);
+    host = poll.host;
+    h_print_logs(&host);
+    host = h_host();
+    host = h_random(host, "gitlab-state-0123456789abcdef");
+    host = h_random(host, "gitlab-verifier-0123456789abcdefghijklmnopqr");
+    host = h_http(host, 200, "{\"access_token\":\"only\"}");
+    res = oe_authorize(host, h_s("gitlab"), h_s("pkce"), h_no_answer());
+    state = h_param_of_url(oe_auth_url(&res.auth), "state");
+    auth = res.auth;
+    submit = h_print_submit("submit_invalid", res.host, auth,
+        h_cat3(h_s("http://127.0.0.1:8080/callback?code=x&state="),
+            state, h_s("")));
+    poll = h_print_poll("poll", submit.host, submit.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_codeflow_poe1() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    h_scenario("poe_callback_success");
+    host = h_host();
+    host = h_random(host, "poe-state-0123456789abcdef");
+    host = h_random(host, "poe-verifier-0123456789abcdefghijklmnopqrstuv");
+    host = h_http(host, 200, "{\"api_key\":\"poe-key\",\"expires_in\":null}");
+    res = oe_authorize(host, h_s("poe"), h_s("browser"), h_no_answer());
+    h_print_auth("auth", &res);
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    host = oe_host_queue_callback(res.host, 49152, h_s("GET"),
+        h_cat3(h_s("/callback?code=poe-code&state="), state,
+            h_s("&iss=https%3A%2F%2Fpoe.com")), h_s(""));
+    poll = h_print_poll("poll", host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+    h_scenario("poe_callback_failures");
+    host = h_host();
+    host = h_random(host, "poe-state-0123456789abcdef");
+    host = h_random(host, "poe-verifier-0123456789abcdefghijklmnopqrstuv");
+    res = oe_authorize(host, h_s("poe"), h_s("browser"), h_no_answer());
+    state = h_param_of_url(oe_auth_url(&res.auth), "state");
+    host = oe_host_queue_callback(res.host, 49152, h_s("GET"),
+        h_cat3(h_s("/callback?code=x&state="), state,
+            h_s("&iss=https%3A%2F%2Fevil.example")), h_s(""));
+    poll = h_print_poll("poll", host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+    host = h_host();
+    host = h_random(host, "poe-state-0123456789abcdef");
+    host = h_random(host, "poe-verifier-0123456789abcdefghijklmnopqrstuv");
+    res = oe_authorize(host, h_s("poe"), h_s("browser"), h_no_answer());
+    state = h_param_of_url(oe_auth_url(&res.auth), "state");
+    host = oe_host_queue_callback(res.host, 49152, h_s("GET"),
+        h_cat3(h_s("/callback?error=access_denied&state="), state,
+            h_s("")), h_s(""));
+    poll = h_print_poll("poll", host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_poe_exchange(label: string, status: i64, body: string) {
+    let host: OeHost = h_host();
+    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    host = h_random(host, "poe-state-0123456789abcdef");
+    host = h_random(host, "poe-verifier-0123456789abcdefghijklmnopqrstuv");
+    host = h_http(host, status, body);
+    let res: OeAuthRes = oe_authorize(host, h_s("poe"), h_s("browser"),
+        h_no_answer());
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    let auth: OeAuth = res.auth;
+    let submit: OeSubmitRes = h_print_submit(label, res.host, auth,
+        h_cat3(h_s("http://127.0.0.1:9/callback?code=secret-code&state="),
+            state, h_s("")));
+    poll = h_print_poll("poll", submit.host, submit.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_codeflow_poe2() {
+    h_scenario("poe_exchange_failures");
+    h_poe_exchange("submit_detail_redacted", 400,
+        "{\"detail\":\"bad secret-code or cG9lLXZlcmlmaWVyLTAxMjM0NTY3ODlhYmNkZWZnaGlqa2xtbm9wcXJzdHV2\"}");
+    h_poe_exchange("submit_detail_safe", 400,
+        "{\"detail\":\"try again\"}");
+    h_poe_exchange("submit_invalid_key", 200,
+        "{\"api_key\":\" has space\"}");
+    h_poe_exchange("submit_expires_huge", 200,
+        "{\"api_key\":\"poe-key\",\"expires_in\":8640000000001}");
+    h_poe_exchange("submit_expires_value", 200,
+        "{\"api_key\":\"poe-key\",\"expires_in\":60}");
+}
+
+fn h_codeflow_snow1() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let submit: OeSubmitRes = OeSubmitRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    h_scenario("snowflake_authorize");
+    host = h_host();
+    res = oe_authorize(host, h_s("snowflake-cortex"), h_s("browser"),
+        h_no_answer());
+    h_print_auth("auth_missing_account", &res);
+    h_print_logs(&res.host);
+    host = h_host();
+    host = h_random(host, "snow-state-0123456789abcdef");
+    host = h_random(host, "snow-verifier-0123456789abcdefghijklmnopqrstu");
+    host = h_http(host, 200, "{\"access_token\":\"snow-access\",\"refresh_token\":\"snow-refresh\",\"expires_in\":3600}");
+    res = oe_authorize(host, h_s("snowflake-cortex"), h_s("browser"),
+        h_answer2("account", "ACME", "role", "analyst"));
+    h_print_auth("auth", &res);
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    host = oe_host_queue_callback(res.host, 49152, h_s("GET"),
+        h_cat3(h_s("/callback?code=snow-code&state="), state, h_s("")), h_s(""));
+    poll = h_print_poll("poll", host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+    host = h_host();
+    host = h_random(host, "snow-state-0123456789abcdef");
+    host = h_random(host, "snow-verifier-0123456789abcdefghijklmnopqrstu");
+    res = oe_authorize(host, h_s("snowflake-cortex"), h_s("browser"),
+        h_answer2("account", "acme.eu-west",
+            "role", "data analyst+lead"));
+    h_print_auth("auth", &res);
+    state = h_param_of_url(oe_auth_url(&res.auth), "state");
+    let auth: OeAuth = res.auth;
+    submit = h_print_submit("submit_error", res.host, auth,
+        h_cat3(h_s("http://127.0.0.1:9/callback?error=access_denied&error_description=Nope&state="),
+            state, h_s("")));
+    poll = h_print_poll("poll", submit.host, submit.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_codeflow_snow2() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let submit: OeSubmitRes = OeSubmitRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    h_scenario("snowflake_callback_exchange_failures");
+    host = h_host();
+    host = h_random(host, "snow-state-0123456789abcdef");
+    host = h_random(host, "snow-verifier-0123456789abcdefghijklmnopqrstu");
+    host = h_http(host, 200, "{\"access_token\":\"snow-access2\",\"refresh_token\":\"snow-refresh2\",\"expires_in\":60}");
+    res = oe_authorize(host, h_s("snowflake-cortex"), h_s("browser"),
+        h_answer1("account", "acme"));
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    host = oe_host_queue_callback(res.host, 49152, h_s("GET"),
+        h_cat3(h_s("/callback?code=dup-code&state="), state, h_s("")), h_s(""));
+    host = oe_host_queue_callback(host, 49152, h_s("GET"),
+        h_cat3(h_s("/callback?code=dup-code&state="), state, h_s("")), h_s(""));
+    poll = h_print_poll("poll_duplicate", host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+    host = h_host();
+    host = h_random(host, "snow-state-0123456789abcdef");
+    host = h_random(host, "snow-verifier-0123456789abcdefghijklmnopqrstu");
+    host = h_http(host, 400, "{\"error\":\"invalid_grant\",\"error_description\":\"bad code\"}");
+    res = oe_authorize(host, h_s("snowflake-cortex"), h_s("browser"),
+        h_answer1("account", "acme"));
+    state = h_param_of_url(oe_auth_url(&res.auth), "state");
+    let auth: OeAuth = res.auth;
+    submit = h_print_submit("submit_token_error", res.host, auth,
+        h_cat3(h_s("http://127.0.0.1:9/callback?code=bad&state="),
+            state, h_s("")));
+    poll = h_print_poll("poll", submit.host, submit.auth);
+    host = poll.host;
+    h_print_logs(&host);
+    host = h_host();
+    host = h_random(host, "snow-state-0123456789abcdef");
+    host = h_random(host, "snow-verifier-0123456789abcdefghijklmnopqrstu");
+    host = h_http(host, 200, "{\"access_token\":\"only\"}");
+    res = oe_authorize(host, h_s("snowflake-cortex"), h_s("browser"),
+        h_answer1("account", "acme"));
+    state = h_param_of_url(oe_auth_url(&res.auth), "state");
+    auth = res.auth;
+    submit = h_print_submit("submit_missing_refresh", res.host, auth,
+        h_cat3(h_s("http://127.0.0.1:9/callback?code=x&state="),
+            state, h_s("")));
+    poll = h_print_poll("poll", submit.host, submit.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_section_codeflow() {
+    h_section("codeflow");
+    h_codeflow_gitlab1();
+    h_codeflow_gitlab2();
+    h_codeflow_gitlab3();
+    h_codeflow_gitlab4();
+    h_codeflow_poe1();
+    h_codeflow_poe2();
+    h_codeflow_snow1();
+    h_codeflow_snow2();
+}
+
+
+fn h_chatgpt_body(scope: string, token: Str) -> Str {
+    return h_cat3(
+        h_s("{\"access_token\":\"cg-access\",\"refresh_token\":\"cg-refresh\",\"expires_in\":3600,\"scope\":\""),
+        h_s(scope),
+        h_cat3(h_s("\",\"id_token\":\""), token, h_s("\"}")));
+}
+
+fn h_browser_chatgpt1() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    h_scenario("chatgpt_fresh_success");
+    host = h_host();
+    host = h_random(host, "0123456789abcdef");
+    host = h_random(host, "chatgpt-verifier-0123456789abcdefghijklmnop");
+    host = h_random(host, "chatgpt-state-0123456789abcdef");
+    host = h_random(host, "nonce");
+    let body: Str = h_chatgpt_body(
+        "openid chatgpt.tokens.use.direct", h_chatgpt_token());
+    let no_headers: Vec<OePair> = h_no_headers();
+    host = h_http_h(host, 200, &no_headers, body);
+    host = h_http_h(host, 200, &no_headers, h_jwks_json());
+    host = oe_host_queue_process(host, 0, h_s(""));
+    res = oe_authorize(host, h_s("openai"),
+        h_s("chatgpt-token-sharing"), h_no_answer());
+    h_print_auth("auth", &res);
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    host = oe_host_queue_callback(res.host, 49152, h_s("GET"),
+        h_cat3(h_s("/auth/callback?code=cg-code&state="), state,
+            h_s("&client_id=client-abc")), h_s(""));
+    poll = h_print_poll("poll", host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+    h_scenario("chatgpt_reconnect_success");
+    host = h_host();
+    let host_id_json: JsonT = oe_jstr(h_s("urn:uuid:seeded-host"));
+    host = oe_host_seed_storage(host, "chatgpt-agent-host-id",
+        &host_id_json);
+    let expired_items: Vec<JsonT> = Vec::new();
+    expired_items.push(oe_jstr(h_s("client-abc")));
+    expired_items.push(oe_jstr(h_s("other")));
+    let expired_json: JsonT = JsonT::JArray(expired_items);
+    host = oe_host_seed_storage(host, "chatgpt-expired-clients",
+        &expired_json);
+    let meta: Vec<JsonTField> = h_meta2("clientID", "client-abc",
+        "email", "user@example.com");
+    let active_cred: OeCred = h_oauth("chatgpt-token-sharing",
+        "old-refresh", "old-access", 1, true, &meta);
+    host = oe_host_set_active(host, "openai", Some(active_cred));
+    host = h_random(host, "chatgpt-verifier-0123456789abcdefghijklmnop");
+    host = h_random(host, "chatgpt-state-0123456789abcdef");
+    host = h_random(host, "nonce");
+    body = h_chatgpt_body("chatgpt.tokens.use.direct",
+        h_chatgpt_token());
+    host = h_http_h(host, 200, &no_headers, body);
+    host = h_http_h(host, 200, &no_headers, h_jwks_json());
+    host = oe_host_queue_process(host, 0, h_s(""));
+    res = oe_authorize(host, h_s("openai"),
+        h_s("chatgpt-token-sharing"), h_no_answer());
+    h_print_auth("auth", &res);
+    state = h_param_of_url(oe_auth_url(&res.auth), "state");
+    host = oe_host_queue_callback(res.host, 49152, h_s("GET"),
+        h_cat3(h_s("/auth/callback?code=cg-code2&state="), state,
+            h_s("&client_id=client-abc")), h_s(""));
+    poll = h_print_poll("poll", host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_chatgpt_callback(label: string, target: Str) {
+    let host: OeHost = h_host();
+    let host_id_json: JsonT = oe_jstr(h_s("urn:uuid:seeded-host"));
+    host = oe_host_seed_storage(host, "chatgpt-agent-host-id",
+        &host_id_json);
+    host = h_random(host, "chatgpt-verifier-0123456789abcdefghijklmnop");
+    host = h_random(host, "chatgpt-state-0123456789abcdef");
+    host = h_random(host, "nonce");
+    let res: OeAuthRes = oe_authorize(host, h_s("openai"),
+        h_s("chatgpt-token-sharing"), h_no_answer());
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    let full_target: Str = h_cat(target, state);
+    host = oe_host_queue_callback(res.host, 49152, h_s("GET"),
+        full_target, h_s(""));
+    let poll: OePollRes = h_print_poll(label, host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_browser_chatgpt2() {
+    h_scenario("chatgpt_callback_failures");
+    h_chatgpt_callback("poll_cancelled",
+        h_s("/auth/callback?error=access_denied&state="));
+    h_chatgpt_callback("poll_error",
+        h_s("/auth/callback?error=server_error&error_description=Boom&state="));
+    h_chatgpt_callback("poll_missing_code",
+        h_s("/auth/callback?state="));
+    // wrong state: target suffix is not the real state; the
+    // helper appends the real state after "wrong&x=" so the
+    // first state param wins in both parsers.
+    h_chatgpt_callback("poll_wrong_state",
+        h_s("/auth/callback?code=x&state=wrong&client_id=client-abc&x="));
+}
+
+fn h_chatgpt_submit(label: string, client_param: string,
+        token_body: Option<Str>, jwks: Option<Str>,
+        queue_process: bool) {
+    let host: OeHost = h_host();
+    let host_id_json: JsonT = oe_jstr(h_s("urn:uuid:seeded-host"));
+    host = oe_host_seed_storage(host, "chatgpt-agent-host-id",
+        &host_id_json);
+    host = h_random(host, "chatgpt-verifier-0123456789abcdefghijklmnop");
+    host = h_random(host, "chatgpt-state-0123456789abcdef");
+    host = h_random(host, "nonce");
+    let no_headers: Vec<OePair> = h_no_headers();
+    match token_body {
+        Some(body) => {
+            host = h_http_h(host, 200, &no_headers, body);
+        },
+        None => {}
+    };
+    match jwks {
+        Some(body) => {
+            host = h_http_h(host, 200, &no_headers, body);
+        },
+        None => {}
+    };
+    if queue_process {
+        host = oe_host_queue_process(host, 0, h_s(""));
+    };
+    let res: OeAuthRes = oe_authorize(host, h_s("openai"),
+        h_s("chatgpt-token-sharing"), h_no_answer());
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    let auth: OeAuth = res.auth;
+    let submit: OeSubmitRes = h_print_submit(label, res.host, auth,
+        h_cat3(
+            h_s("http://127.0.0.1:9/auth/callback?code=cg-code&state="),
+            state, h_s(client_param)));
+    let poll: OePollRes = h_print_poll("poll", submit.host,
+        submit.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_browser_chatgpt3() {
+    h_scenario("chatgpt_client_failures");
+    h_chatgpt_submit("submit_missing_client", "", None, None, false);
+    h_chatgpt_submit("submit_scope_missing", "&client_id=client-abc",
+        Some(h_chatgpt_body("openid", h_chatgpt_token())), None,
+        false);
+    h_chatgpt_submit("submit_id_missing", "&client_id=client-abc",
+        Some(h_s("{\"access_token\":\"a\",\"refresh_token\":\"r\",\"scope\":\"chatgpt.tokens.use.direct\"}")),
+        None, false);
+    h_chatgpt_submit("submit_jwks_failure", "&client_id=client-abc",
+        Some(h_chatgpt_body("chatgpt.tokens.use.direct",
+            h_chatgpt_token())),
+        Some(h_s("{\"keys\":[]}")), false);
+    h_chatgpt_submit("submit_bad_aud", "&client_id=client-abc",
+        Some(h_chatgpt_body("chatgpt.tokens.use.direct",
+            h_chatgpt_token_bad_aud())),
+        Some(h_jwks_json()), true);
+    h_scenario("chatgpt_client_mismatch");
+    let host: OeHost = h_host();
+    let host_id_json: JsonT = oe_jstr(h_s("urn:uuid:seeded-host"));
+    host = oe_host_seed_storage(host, "chatgpt-agent-host-id",
+        &host_id_json);
+    let expired_items: Vec<JsonT> = Vec::new();
+    expired_items.push(oe_jstr(h_s("client-abc")));
+    let expired_json: JsonT = JsonT::JArray(expired_items);
+    host = oe_host_seed_storage(host, "chatgpt-expired-clients",
+        &expired_json);
+    let meta: Vec<JsonTField> = h_meta1("clientID", "client-abc");
+    let active_cred: OeCred = h_oauth("chatgpt-token-sharing",
+        "old-refresh", "old-access", 1, true, &meta);
+    host = oe_host_set_active(host, "openai", Some(active_cred));
+    host = h_random(host, "chatgpt-verifier-0123456789abcdefghijklmnop");
+    host = h_random(host, "chatgpt-state-0123456789abcdef");
+    host = h_random(host, "nonce");
+    let res: OeAuthRes = oe_authorize(host, h_s("openai"),
+        h_s("chatgpt-token-sharing"), h_no_answer());
+    h_print_auth("auth", &res);
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    let auth: OeAuth = res.auth;
+    let submit: OeSubmitRes = h_print_submit("submit", res.host, auth,
+        h_cat3(h_s("http://127.0.0.1:9/auth/callback?code=x&state="),
+            state, h_s("&client_id=other-client")));
+    let poll: OePollRes = h_print_poll("poll", submit.host,
+        submit.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_browser_openai1() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    h_scenario("openai_browser_success");
+    host = h_host();
+    host = h_random(host, "browser-verifier-0123456789abcdefghijklmnop");
+    host = h_random(host, "browser-state-0123456789abcdef");
+    let id_token: Str = h_jwt(h_s("{\"https://api.openai.com/auth\":{\"chatgpt_account_id\":\"acct-1\"}}"));
+    let body: Str = h_cat3(
+        h_s("{\"access_token\":\"br-access\",\"refresh_token\":\"br-refresh\",\"expires_in\":3600,\"id_token\":\""),
+        id_token, h_s("\"}"));
+    let no_headers: Vec<OePair> = h_no_headers();
+    host = h_http_h(host, 200, &no_headers, body);
+    res = oe_authorize(host, h_s("openai"), h_s("chatgpt-browser"),
+        h_no_answer());
+    h_print_auth("auth", &res);
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    host = oe_host_queue_callback(res.host, 1455, h_s("GET"),
+        h_cat3(h_s("/auth/callback?code=br-code&state="), state,
+            h_s("")), h_s(""));
+    poll = h_print_poll("poll", host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+    h_scenario("openai_browser_failures");
+    h_browser_callback("poll_cancelled",
+        h_s("/auth/callback?error=access_denied&state="));
+    h_browser_callback("poll_error",
+        h_s("/auth/callback?error=server_error&state="));
+    h_browser_callback("poll_wrong_state",
+        h_s("/auth/callback?code=x&state=wrong&x="));
+}
+
+fn h_browser_callback(label: string, target: Str) {
+    let host: OeHost = h_host();
+    host = h_random(host, "browser-verifier-0123456789abcdefghijklmnop");
+    host = h_random(host, "browser-state-0123456789abcdef");
+    let res: OeAuthRes = oe_authorize(host, h_s("openai"),
+        h_s("chatgpt-browser"), h_no_answer());
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    let full_target: Str = h_cat(target, state);
+    host = oe_host_queue_callback(res.host, 1455, h_s("GET"),
+        full_target, h_s(""));
+    let poll: OePollRes = h_print_poll(label, host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_browser_openai2() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    let submit: OeSubmitRes = OeSubmitRes {
+        host: h_host(), auth: oe_auth_blank(), ok: false,
+        error: h_s(""),
+    };
+    h_scenario("openai_browser_exchange_paste");
+    host = h_host();
+    host = h_random(host, "browser-verifier-0123456789abcdefghijklmnop");
+    host = h_random(host, "browser-state-0123456789abcdef");
+    host = h_http(host, 400, "{\"error\":\"invalid_grant\"}");
+    res = oe_authorize(host, h_s("openai"), h_s("chatgpt-browser"),
+        h_no_answer());
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    let auth: OeAuth = res.auth;
+    submit = h_print_submit("submit", res.host, auth,
+        h_cat3(h_s("http://localhost:1455/auth/callback?code=bad&state="),
+            state, h_s("")));
+    poll = h_print_poll("poll_exchange_failed", submit.host,
+        submit.auth);
+    host = poll.host;
+    h_print_logs(&host);
+    host = h_host();
+    host = h_random(host, "browser-verifier-0123456789abcdefghijklmnop");
+    host = h_random(host, "browser-state-0123456789abcdef");
+    host = h_http(host, 200, "{\"access_token\":\"br-access2\",\"refresh_token\":\"br-refresh2\",\"expires_in\":60}");
+    res = oe_authorize(host, h_s("openai"), h_s("chatgpt-browser"),
+        h_no_answer());
+    state = h_param_of_url(oe_auth_url(&res.auth), "state");
+    auth = res.auth;
+    submit = h_print_submit("submit_paste", res.host, auth,
+        h_cat3(h_s("http://localhost:1455/auth/callback?code=paste&state="),
+            state, h_s("")));
+    poll = h_print_poll("poll_paste", submit.host, submit.auth);
+    host = poll.host;
+    h_print_logs(&host);
+    h_scenario("openai_browser_fallback");
+    host = h_host();
+    host = oe_host_queue_listen_inuse(host);
+    host = oe_host_queue_listen_ok(host, 1455);
+    host = h_random(host, "browser-verifier-0123456789abcdefghijklmnop");
+    host = h_random(host, "browser-state-0123456789abcdef");
+    host = h_http(host, 200, "");
+    res = oe_authorize(host, h_s("openai"), h_s("chatgpt-browser"),
+        h_no_answer());
+    h_print_auth("auth_retry", &res);
+    h_print_logs(&res.host);
+    host = h_host();
+    host = oe_host_queue_listen_inuse(host);
+    host = oe_host_queue_listen_inuse(host);
+    host = oe_host_queue_listen_ok(host, 1457);
+    host = h_random(host, "browser-verifier-0123456789abcdefghijklmnop");
+    host = h_random(host, "browser-state-0123456789abcdef");
+    host = h_http(host, 200, "");
+    host = h_http(host, 200, "");
+    res = oe_authorize(host, h_s("openai"), h_s("chatgpt-browser"),
+        h_no_answer());
+    h_print_auth("auth_1457", &res);
+    h_print_logs(&res.host);
+    host = h_host();
+    host = oe_host_queue_listen_inuse(host);
+    host = oe_host_queue_listen_inuse(host);
+    host = oe_host_queue_listen_inuse(host);
+    host = h_random(host, "browser-verifier-0123456789abcdefghijklmnop");
+    host = h_random(host, "browser-state-0123456789abcdef");
+    host = h_http(host, 200, "");
+    host = h_http(host, 200, "");
+    res = oe_authorize(host, h_s("openai"), h_s("chatgpt-browser"),
+        h_no_answer());
+    h_print_auth("auth_all_busy", &res);
+    h_print_logs(&res.host);
+}
+
+fn h_google_id_token(nonce: Str) -> Str {
+    let claims: Str = h_cat3(
+        h_cat(h_s("{\"iss\":\"https://accounts.google.com\",\"aud\":\"680186431664-n77kagmc2shlutibutg718v"), h_s("dv027dpl1.apps.googleusercontent.com\",\"nonce\":\"")),
+        nonce,
+        h_s("\",\"exp\":2000000000,\"email\":\"user@example.com\",\"sub\":\"sub-1\"}"));
+    return h_jwt(claims);
+}
+
+fn h_browser_google1() {
+    h_scenario("google_success_reconsent");
+    let host: OeHost = h_host();
+    let reconsent_json: JsonT = JsonT::JBool(true);
+    host = oe_host_seed_storage(host, "google-ai-plan-reconsent",
+        &reconsent_json);
+    host = h_random(host, "google-nonce-0123456789abcdef");
+    host = h_random(host, "google-verifier-0123456789abcdefghijklmnopq");
+    host = h_random(host, "google-state-0123456789abcdef");
+    host = h_random(host, "google-jti-0123456789abcdef");
+    host = oe_host_queue_process(host, 0, h_ec_pem());
+    host = oe_host_queue_process(host, 0, h_der_sig());
+    host = oe_host_queue_process(host, 0, h_der_sig());
+    let res: OeAuthRes = oe_authorize(host, h_s("google-ai-plan"),
+        h_s("google"), h_no_answer());
+    h_print_auth("auth", &res);
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    let nonce: Str = h_param_of_url(oe_auth_url(&res.auth), "nonce");
+    let id_token: Str = h_google_id_token(nonce);
+    let body: Str = h_cat3(
+        h_s("{\"access_token\":\"g-access\",\"refresh_token\":\"g-refresh\",\"expires_in\":3600,\"id_token\":\""),
+        id_token,
+        h_s("\",\"scope\":\"openid https://www.googleapis.com/auth/generative-language.peruserquota\"}"));
+    let headers1: Vec<OePair> = h_headers1("dpop-nonce", "nonce-1");
+    host = h_http_h(res.host, 200, &headers1, body);
+    let headers2: Vec<OePair> = h_headers1("dpop-nonce", "nonce-2");
+    host = h_http_h(host, 200, &headers2,
+        h_s("{\"access_token\":\"g-access2\",\"expires_in\":7200}"));
+    host = oe_host_queue_callback(host, 49152, h_s("GET"),
+        h_s("/oauth2callback?code=wrong&state=wrong"), h_s(""));
+    host = oe_host_queue_callback(host, 49152, h_s("GET"),
+        h_cat3(h_s("/oauth2callback?code=g-code&state="), state,
+            h_s("")), h_s(""));
+    let poll: OePollRes = h_print_poll("poll", host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_google_submit(label: string, kind: i64) {
+    let host: OeHost = h_host();
+    host = h_random(host, "google-nonce-0123456789abcdef");
+    host = h_random(host, "google-verifier-0123456789abcdefghijklmnopq");
+    host = h_random(host, "google-state-0123456789abcdef");
+    host = h_random(host, "google-jti-0123456789abcdef");
+    host = oe_host_queue_process(host, 0, h_ec_pem());
+    host = oe_host_queue_process(host, 0, h_der_sig());
+    let res: OeAuthRes = oe_authorize(host, h_s("google-ai-plan"),
+        h_s("google"), h_no_answer());
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    let nonce: Str = h_param_of_url(oe_auth_url(&res.auth), "nonce");
+    let status: i64 = 200;
+    let body: Str = h_s("");
+    if kind == 0 {
+        let id_token: Str = h_google_id_token(nonce);
+        body = h_cat3(
+            h_s("{\"access_token\":\"g-access\",\"id_token\":\""),
+            id_token,
+            h_s("\",\"scope\":\"https://www.googleapis.com/auth/generative-language.peruserquota\"}"));
+    } else if kind == 1 {
+        body = h_s("{\"access_token\":\"g-access\",\"refresh_token\":\"g-refresh\",\"scope\":\"https://www.googleapis.com/auth/generative-language.peruserquota\"}");
+    } else if kind == 2 {
+        let id_token: Str = h_google_id_token(nonce);
+        body = h_cat3(
+            h_s("{\"access_token\":\"g-access\",\"refresh_token\":\"g-refresh\",\"id_token\":\""),
+            id_token, h_s("\",\"scope\":\"openid\"}"));
+    } else if kind == 3 {
+        let id_token: Str = h_jwt(h_s("{\"iss\":\"https://evil.example\",\"aud\":\"x\",\"nonce\":\"y\",\"exp\":2000000000}"));
+        body = h_cat3(
+            h_s("{\"access_token\":\"g-access\",\"refresh_token\":\"g-refresh\",\"id_token\":\""),
+            id_token,
+            h_s("\",\"scope\":\"https://www.googleapis.com/auth/generative-language.peruserquota\"}"));
+    } else {
+        status = 400;
+        body = h_s("{\"error\":\"invalid_grant\"}");
+    };
+    let no_headers: Vec<OePair> = h_no_headers();
+    host = h_http_h(res.host, status, &no_headers, body);
+    let auth: OeAuth = res.auth;
+    let submit: OeSubmitRes = h_print_submit(label, host, auth,
+        h_cat3(h_s("http://127.0.0.1:9/oauth2callback?code=g-code&state="),
+            state, h_s("")));
+    let poll: OePollRes = h_print_poll("poll", submit.host,
+        submit.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_google_callback(label: string, target: Str) {
+    let host: OeHost = h_host();
+    host = h_random(host, "google-nonce-0123456789abcdef");
+    host = h_random(host, "google-verifier-0123456789abcdefghijklmnopq");
+    host = h_random(host, "google-state-0123456789abcdef");
+    host = oe_host_queue_process(host, 0, h_ec_pem());
+    let res: OeAuthRes = oe_authorize(host, h_s("google-ai-plan"),
+        h_s("google"), h_no_answer());
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    let full_target: Str = h_cat(target, state);
+    host = oe_host_queue_callback(res.host, 49152, h_s("GET"),
+        full_target, h_s(""));
+    let poll: OePollRes = h_print_poll(label, host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_browser_google2() {
+    h_scenario("google_exchange_failures");
+    h_google_submit("submit_missing_refresh", 0);
+    h_google_submit("submit_missing_id", 1);
+    h_google_submit("submit_scope_missing", 2);
+    h_google_submit("submit_claims_invalid", 3);
+    h_google_submit("submit_token_failure", 4);
+    h_scenario("google_callback_failures");
+    h_google_callback("poll_cancelled",
+        h_s("/oauth2callback?error=access_denied&state="));
+    h_google_callback("poll_error",
+        h_s("/oauth2callback?error=server_error&state="));
+    h_google_callback("poll_missing_code",
+        h_s("/oauth2callback?state="));
+}
+
+fn h_section_browser() {
+    h_section("browser");
+    h_browser_chatgpt1();
+    h_browser_chatgpt2();
+    h_browser_chatgpt3();
+    h_browser_openai1();
+    h_browser_openai2();
+    h_browser_google1();
+    h_browser_google2();
+}
+
+
+fn h_litellm_contract(issuer: string) -> Str {
+    return h_cat3(
+        h_s("{\"contract_version\":1,\"issuer\":\""),
+        h_s(issuer),
+        h_s("\",\"code_challenge_methods_supported\":[\"S256\"],\"authorization_endpoint\":\"https://lite.example.com/oauth/authorize\",\"token_endpoint\":\"https://lite.example.com/oauth/token\",\"registration_endpoint\":\"https://lite.example.com/oauth/register\",\"revocation_endpoint\":\"https://lite.example.com/oauth/revoke\",\"resource\":\"https://lite.example.com/mcp\"}"));
+}
+
+fn h_litellm_setup(host: OeHost) -> OeHost {
+    let h: OeHost = h_random(host, "litellm-state-0123456789abcdef");
+    h = h_random(h, "litellm-verifier-0123456789abcdefghijklmnop");
+    let no_headers: Vec<OePair> = h_no_headers();
+    h = h_http_h(h, 200, &no_headers,
+        h_litellm_contract("https://lite.example.com"));
+    h = h_http(h, 200, "{\"client_id\":\"lite-client\"}");
+    return h;
+}
+
+fn h_gateway_litellm1() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    h_scenario("litellm_contract_failures");
+    host = h_host();
+    res = oe_authorize(host, h_s("litellm"), h_s("browser"),
+        h_no_answer());
+    h_print_auth("auth_no_root", &res);
+    h_print_logs(&res.host);
+    h_litellm_error("auth_unreachable", 0);
+    h_litellm_error("auth_too_old_status", 1);
+    h_litellm_error("auth_invalid_version", 2);
+    h_litellm_error("auth_no_s256", 3);
+    h_litellm_error("auth_issuer_mismatch", 4);
+    h_litellm_error("auth_foreign_endpoint", 5);
+    h_litellm_error("auth_registration_failure", 6);
+    h_litellm_error("auth_registration_no_client", 7);
+    h_scenario("litellm_root_precedence");
+    host = h_host();
+    host = oe_host_set_litellm_base(host,
+        Some(h_s("https://lite.example.com/v1/")));
+    host = oe_host_set_getenv(host, "LITELLM_BASE_URL",
+        h_s("https://env.example.com"));
+    host = h_http_err(host, "connection refused");
+    res = oe_authorize(host, h_s("litellm"), h_s("browser"),
+        h_answer1("baseURL", "https://answer.example.com"));
+    h_print_auth("auth", &res);
+    h_print_logs(&res.host);
+}
+
+fn h_litellm_error(label: string, kind: i64) {
+    let host: OeHost = h_host();
+    let no_headers: Vec<OePair> = h_no_headers();
+    if kind == 0 {
+        host = h_http_err(host, "connection refused");
+    } else if kind == 1 {
+        host = h_http(host, 404, "not found");
+    } else if kind == 2 {
+        host = h_http(host, 200, "{\"contract_version\":2,\"issuer\":\"https://lite.example.com\"}");
+    } else if kind == 3 {
+        host = h_http(host, 200, "{\"contract_version\":1,\"issuer\":\"https://lite.example.com\",\"code_challenge_methods_supported\":[\"plain\"]}");
+    } else if kind == 4 {
+        host = h_http_h(host, 200, &no_headers,
+            h_litellm_contract("https://other.example.com"));
+    } else if kind == 5 {
+        host = h_http(host, 200, "{\"contract_version\":1,\"issuer\":\"https://lite.example.com\",\"code_challenge_methods_supported\":[\"S256\"],\"authorization_endpoint\":\"https://evil.example.com/oauth/authorize\",\"token_endpoint\":\"https://lite.example.com/oauth/token\",\"registration_endpoint\":\"https://lite.example.com/oauth/register\",\"revocation_endpoint\":\"https://lite.example.com/oauth/revoke\",\"resource\":\"https://lite.example.com/mcp\"}");
+    } else if kind == 6 {
+        host = h_random(host, "litellm-state-0123456789abcdef");
+        host = h_random(host, "litellm-verifier-0123456789abcdefghijklmnop");
+        host = h_http_h(host, 200, &no_headers,
+            h_litellm_contract("https://lite.example.com"));
+        host = h_http(host, 400, "{\"error\":\"invalid_client\",\"error_description\":\"no registration\"}");
+    } else {
+        host = h_random(host, "litellm-state-0123456789abcdef");
+        host = h_random(host, "litellm-verifier-0123456789abcdefghijklmnop");
+        host = h_http_h(host, 200, &no_headers,
+            h_litellm_contract("https://lite.example.com"));
+        host = h_http(host, 200, "{}");
+    };
+    let res: OeAuthRes = oe_authorize(host, h_s("litellm"),
+        h_s("browser"),
+        h_answer1("baseURL", "https://lite.example.com"));
+    h_print_auth(label, &res);
+    h_print_logs(&res.host);
+}
+
+fn h_gateway_litellm2() {
+    h_scenario("litellm_success");
+    let host: OeHost = h_litellm_setup(h_host());
+    host = h_http(host, 200, "{\"access_token\":\"lite-access\",\"refresh_token\":\"lite-refresh\",\"expires_in\":3600,\"user_id\":\"user-1\",\"team_id\":\"team-1\"}");
+    host = h_http(host, 200, "{\"team_info\":{\"team_alias\":\"Alpha Team\"}}");
+    let res: OeAuthRes = oe_authorize(host, h_s("litellm"),
+        h_s("browser"),
+        h_answer1("baseURL", "https://lite.example.com/v1"));
+    h_print_auth("auth", &res);
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    host = oe_host_queue_callback(res.host, 49152, h_s("GET"),
+        h_cat3(h_s("/callback?code=lite-code&state="), state, h_s("")),
+        h_s(""));
+    let poll: OePollRes = h_print_poll("poll", host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+    h_scenario("litellm_callback_failures");
+    h_litellm_callback("poll_wrong_state",
+        h_s("/callback?code=x&state=wrong&x="));
+    h_litellm_callback("poll_error",
+        h_s("/callback?error=access_denied&state="));
+    h_litellm_callback("poll_missing_code", h_s("/callback?state="));
+    host = h_litellm_setup(h_host());
+    host = h_http(host, 200, "{\"access_token\":\"lite-access2\",\"refresh_token\":\"lite-refresh2\",\"expires_in\":60}");
+    res = oe_authorize(host, h_s("litellm"), h_s("browser"),
+        h_answer1("baseURL", "https://lite.example.com"));
+    state = h_param_of_url(oe_auth_url(&res.auth), "state");
+    host = oe_host_queue_callback(res.host, 49152, h_s("GET"),
+        h_cat3(h_s("/callback?code=dup-code&state="), state, h_s("")),
+        h_s(""));
+    host = oe_host_queue_callback(host, 49152, h_s("GET"),
+        h_cat3(h_s("/callback?code=dup-code&state="), state, h_s("")),
+        h_s(""));
+    poll = h_print_poll("poll_duplicate", host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_litellm_callback(label: string, target: Str) {
+    let host: OeHost = h_litellm_setup(h_host());
+    let res: OeAuthRes = oe_authorize(host, h_s("litellm"),
+        h_s("browser"),
+        h_answer1("baseURL", "https://lite.example.com"));
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    let full_target: Str = h_cat(target, state);
+    host = oe_host_queue_callback(res.host, 49152, h_s("GET"),
+        full_target, h_s(""));
+    let poll: OePollRes = h_print_poll(label, host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_litellm_submit(label: string, token_body: Option<Str>,
+        paste_prefix: string) {
+    let host: OeHost = h_litellm_setup(h_host());
+    let no_headers: Vec<OePair> = h_no_headers();
+    match token_body {
+        Some(body) => {
+            host = h_http_h(host, 200, &no_headers, body);
+        },
+        None => {}
+    };
+    let res: OeAuthRes = oe_authorize(host, h_s("litellm"),
+        h_s("browser"),
+        h_answer1("baseURL", "https://lite.example.com"));
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    let auth: OeAuth = res.auth;
+    let submit: OeSubmitRes = h_print_submit(label, res.host, auth,
+        h_cat3(h_s(paste_prefix), state, h_s("")));
+    let poll: OePollRes = h_print_poll("poll", submit.host,
+        submit.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_gateway_litellm3() {
+    h_scenario("litellm_exchange_paste");
+    h_litellm_submit("submit_invalid_token",
+        Some(h_s("{\"access_token\":\"only\"}")),
+        "http://127.0.0.1:9/callback?code=x&state=");
+    h_litellm_submit("submit_paste",
+        Some(h_s("{\"access_token\":\"lite-access3\",\"refresh_token\":\"lite-refresh3\",\"expires_in\":120}")),
+        "http://127.0.0.1:9/callback?code=paste&state=");
+    h_litellm_submit("submit_provider_error", None,
+        "http://127.0.0.1:9/callback?error=access_denied&error_description=Nope&state=");
+}
+
+fn h_gateway_do1() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    h_scenario("digitalocean_inuse_success");
+    host = h_host();
+    host = oe_host_queue_listen_inuse(host);
+    host = h_random(host, "do-state-0123456789abcdef");
+    res = oe_authorize(host, h_s("digitalocean"), h_s("browser"),
+        h_no_answer());
+    h_print_auth("auth_inuse", &res);
+    h_print_logs(&res.host);
+    host = h_host();
+    host = h_random(host, "do-state-0123456789abcdef");
+    res = oe_authorize(host, h_s("digitalocean"), h_s("browser"),
+        h_no_answer());
+    h_print_auth("auth", &res);
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    host = oe_host_queue_callback(res.host, 1456, h_s("GET"),
+        h_s("/auth/callback"), h_s(""));
+    let body: Str = h_cat3(
+        h_s("{\"access_token\":\"do-access\",\"state\":\""),
+        state, h_s("\",\"expires_in\":\"3600abc\"}"));
+    host = oe_host_queue_callback(host, 1456, h_s("POST"),
+        h_s("/auth/token"), body);
+    poll = h_print_poll("poll", host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+    h_scenario("digitalocean_failures");
+    h_do_token("poll_token_error", 0);
+    h_do_token("poll_wrong_state", 1);
+    h_do_token("poll_missing_access", 2);
+    h_do_token("poll_expires_default", 3);
+    host = h_host();
+    host = h_random(host, "do-state-0123456789abcdef");
+    res = oe_authorize(host, h_s("digitalocean"), h_s("browser"),
+        h_no_answer());
+    state = h_param_of_url(oe_auth_url(&res.auth), "state");
+    host = oe_host_queue_callback(res.host, 1456, h_s("GET"),
+        h_s("/wrong"), h_s(""));
+    body = h_cat3(
+        h_s("{\"access_token\":\"do-access3\",\"state\":\""),
+        state, h_s("\",\"expires_in\":\"60\"}"));
+    host = oe_host_queue_callback(host, 1456, h_s("POST"),
+        h_s("/auth/token"), body);
+    poll = h_print_poll("poll_wrong_path", host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_do_token(label: string, kind: i64) {
+    let host: OeHost = h_host();
+    host = h_random(host, "do-state-0123456789abcdef");
+    let res: OeAuthRes = oe_authorize(host, h_s("digitalocean"),
+        h_s("browser"), h_no_answer());
+    let state: Str = h_param_of_url(oe_auth_url(&res.auth), "state");
+    let body: Str = h_s("");
+    if kind == 0 {
+        body = h_cat3(
+            h_s("{\"error\":\"access_denied\",\"error_description\":\"Nope\",\"state\":\""),
+            state, h_s("\"}"));
+    } else if kind == 1 {
+        body = h_s("{\"access_token\":\"do-access\",\"state\":\"wrong\"}");
+    } else if kind == 2 {
+        body = h_cat3(h_s("{\"state\":\""), state, h_s("\"}"));
+    } else {
+        body = h_cat3(
+            h_s("{\"access_token\":\"do-access2\",\"state\":\""),
+            state, h_s("\",\"expires_in\":\"abc\"}"));
+    };
+    host = oe_host_queue_callback(res.host, 1456, h_s("POST"),
+        h_s("/auth/token"), body);
+    let poll: OePollRes = h_print_poll(label, host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_gateway_console1() {
+    let host: OeHost = h_host();
+    let res: OeAuthRes = OeAuthRes {
+        host: h_host(), ok: false, auth: oe_auth_blank(),
+        error: h_s(""),
+    };
+    let poll: OePollRes = oe_poll_none(h_host(), oe_auth_blank());
+    h_scenario("console_authorize_failures");
+    host = h_host();
+    res = oe_authorize(host, h_s("opencode"), h_s("device"),
+        h_answer1("server", "ftp://console.example.com"));
+    h_print_auth("auth_invalid_server", &res);
+    h_print_logs(&res.host);
+    host = h_host();
+    host = h_http(host, 500, "boom");
+    res = oe_authorize(host, h_s("opencode"), h_s("device"),
+        h_no_answer());
+    h_print_auth("auth_device_failure", &res);
+    h_print_logs(&res.host);
+    host = h_host();
+    host = h_http(host, 200, "{\"device_code\":\"dc\"}");
+    res = oe_authorize(host, h_s("opencode"), h_s("device"),
+        h_no_answer());
+    h_print_auth("auth_invalid_body", &res);
+    h_print_logs(&res.host);
+    host = h_host();
+    host = h_http(host, 200, "{\"device_code\":\"dc\",\"user_code\":\"UC\",\"verification_uri_complete\":\"ftp://evil.example/x\",\"interval\":5,\"expires_in\":600}");
+    res = oe_authorize(host, h_s("opencode"), h_s("device"),
+        h_no_answer());
+    h_print_auth("auth_verification_bad", &res);
+    h_print_logs(&res.host);
+    h_scenario("console_poll_gating");
+    host = h_host();
+    host = h_http(host, 200, "{\"device_code\":\"dc1\",\"user_code\":\"UC1\",\"verification_uri_complete\":\"device?code=1\",\"interval\":5,\"expires_in\":600}");
+    host = h_http(host, 200, "{\"error\":\"authorization_pending\"}");
+    host = h_http(host, 200, "{\"error\":\"slow_down\"}");
+    host = h_http(host, 200, "{\"error\":\"access_denied\"}");
+    res = oe_authorize(host, h_s("opencode"), h_s("device"),
+        h_no_answer());
+    h_print_auth("auth", &res);
+    let auth: OeAuth = res.auth;
+    poll = h_print_poll("poll_immediate", res.host, auth);
+    auth = poll.auth;
+    let now: i64 = oe_now(&poll.host) + 5000;
+    host = oe_host_set_now(poll.host, now);
+    poll = h_print_poll("poll_pending", host, auth);
+    auth = poll.auth;
+    now = oe_now(&poll.host) + 5000;
+    host = oe_host_set_now(poll.host, now);
+    poll = h_print_poll("poll_slow", host, auth);
+    auth = poll.auth;
+    now = oe_now(&poll.host) + 10000;
+    host = oe_host_set_now(poll.host, now);
+    poll = h_print_poll("poll_failed", host, auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_console_settle(label: string, token_body: string,
+        user_status: i64, user_body: string, orgs_status: i64,
+        orgs_body: string) {
+    let host: OeHost = h_host();
+    host = h_http(host, 200, "{\"device_code\":\"dc2\",\"user_code\":\"UC2\",\"verification_uri_complete\":\"https://opencode.ai/console/device\",\"interval\":5,\"expires_in\":600}");
+    host = h_http(host, 200, token_body);
+    host = h_http(host, user_status, user_body);
+    host = h_http(host, orgs_status, orgs_body);
+    let res: OeAuthRes = oe_authorize(host, h_s("opencode"),
+        h_s("device"), h_no_answer());
+    let now: i64 = oe_now(&res.host) + 5000;
+    host = oe_host_set_now(res.host, now);
+    let poll: OePollRes = h_print_poll(label, host, res.auth);
+    host = poll.host;
+    h_print_logs(&host);
+}
+
+fn h_gateway_console2() {
+    h_scenario("console_settle");
+    h_console_settle("poll_org_scoped",
+        "{\"access_token\":\"con-access\",\"refresh_token\":\"con-refresh\",\"expires_in\":3600,\"org_id\":\"org-b\"}",
+        200, "{\"id\":\"acct-1\",\"email\":\"user@example.com\"}", 200,
+        "[{\"id\":\"org-a\",\"name\":\"Alpha\"},{\"id\":\"org-b\",\"name\":\"Beta\"}]");
+    h_console_settle("poll_org_missing",
+        "{\"access_token\":\"con-access\",\"refresh_token\":\"con-refresh\",\"expires_in\":3600,\"org_id\":\"missing\"}",
+        200, "{\"id\":\"acct-1\",\"email\":\"user@example.com\"}", 200,
+        "[{\"id\":\"org-a\",\"name\":\"Alpha\"}]");
+    h_console_settle("poll_org_sorted",
+        "{\"access_token\":\"con-access\",\"refresh_token\":\"con-refresh\",\"expires_in\":3600}",
+        200, "{\"id\":\"acct-1\",\"email\":\"user@example.com\"}", 200,
+        "[{\"id\":\"org-b\",\"name\":\"Beta\"},{\"id\":\"org-a\",\"name\":\"Alpha\"},{\"id\":\"org-c\",\"name\":\"Alpha\"}]");
+    h_console_settle("poll_personal",
+        "{\"access_token\":\"con-access\",\"refresh_token\":\"con-refresh\",\"expires_in\":3600}",
+        200, "{\"id\":\"acct-1\",\"email\":\"user@example.com\"}", 200,
+        "[]");
+    h_console_settle("poll_user_failure",
+        "{\"access_token\":\"con-access\",\"refresh_token\":\"con-refresh\",\"expires_in\":3600}",
+        500, "boom", 200, "[]");
+}
+
+fn h_section_gateway() {
+    h_section("gateway");
+    h_gateway_litellm1();
+    h_gateway_litellm2();
+    h_gateway_litellm3();
+    h_gateway_do1();
+    h_gateway_console1();
+    h_gateway_console2();
+}
+
+
+fn h_attempt_str(attempt: &OeAttempt) -> Str {
+    let out: Str = h_cat3(h_s("attempt(id="), h_q(attempt.attempt_id),
+        h_s(",url="));
+    out = h_cat(out, h_q(h_normalize_ports(attempt.url)));
+    out = h_cat(out, h_s(",instructions="));
+    out = h_cat(out, h_q(attempt.instructions));
+    out = h_cat(out, h_s(",mode="));
+    out = h_cat(out, h_q(attempt.mode));
+    out = h_cat(out, h_s(",paste="));
+    out = h_cat(out, h_bool(attempt.paste));
+    out = h_cat(out, h_s(",notice="));
+    out = h_cat(out, h_ostr(attempt.notice));
+    out = h_cat(out, h_s(",created="));
+    out = h_cat(out, oe_i64_str(attempt.created_ms));
+    out = h_cat(out, h_s(",expires="));
+    out = h_cat(out, oe_i64_str(attempt.expires_ms));
+    return h_cat(out, h_s(")"));
+}
+
+fn h_print_connect(label: string, res: &OeConnectRes) {
+    if res.ok {
+        h_out(label,
+            h_cat3(h_s("ok("), h_attempt_str(&res.attempt), h_s(")")));
+    } else {
+        h_out(label, h_cat3(h_s("error("), h_q(res.error), h_s(")")));
+    };
+}
+
+fn h_print_status(label: string, res: &OeStatusRes) {
+    if !res.ok {
+        h_out(label, h_cat3(h_s("error("), h_q(res.error), h_s(")")));
+    } else if res.status == 0 {
+        h_out(label, h_s("pending"));
+    } else if res.status == 1 {
+        h_out(label, h_s("complete"));
+    } else if res.status == 3 {
+        h_out(label, h_s("expired"));
+    } else {
+        h_out(label, h_cat3(h_s("failed("), h_q(res.error), h_s(")")));
+    };
+}
+
+fn h_print_complete(label: string, res: &OeCompleteRes) {
+    if res.ok {
+        h_out(label, h_s("ok"));
+    } else {
+        h_out(label, h_cat3(h_s("error("), h_q(res.error), h_s(")")));
+    };
+}
+
+fn h_print_command_connect(label: string, res: &OeCommandConnectRes) {
+    if res.ok {
+        let value: Str = h_cat3(h_s("ok(command(id="),
+            h_q(res.attempt.attempt_id), h_s(",created="));
+        value = h_cat(value, oe_i64_str(res.attempt.created_ms));
+        value = h_cat(value, h_s(",expires="));
+        value = h_cat(value, oe_i64_str(res.attempt.expires_ms));
+        h_out(label, h_cat(value, h_s("))")));
+    } else {
+        h_out(label, h_cat3(h_s("error("), h_q(res.error), h_s(")")));
+    };
+}
+
+fn h_print_command_status(label: string, res: &OeCommandStatusRes) {
+    if !res.ok {
+        h_out(label, h_cat3(h_s("error("), h_q(res.error), h_s(")")));
+    } else if res.status == 0 {
+        h_out(label,
+            h_cat3(h_s("pending("), h_ostr(res.message), h_s(")")));
+    } else if res.status == 1 {
+        h_out(label, h_s("complete"));
+    } else if res.status == 3 {
+        h_out(label, h_s("expired"));
+    } else {
+        h_out(label, h_cat3(h_s("failed("), h_q(res.error), h_s(")")));
+    };
+}
+
+fn h_executor1() {
+    h_scenario("connect_unsupported");
+    let host: OeHost = h_host();
+    let exec: OeExec = oe_exec_new();
+    let connect: OeConnectRes = oe_exec_connect(host, exec,
+        h_s("unknown"), h_s("browser"), h_no_answer(), None);
+    h_print_connect("connect", &connect);
+    h_print_logs(&connect.host);
+    h_scenario("connect_copilot_label_success");
+    host = h_host();
+    host = h_http(host, 200, "{\"verification_uri\":\"https://github.com/login/device\",\"user_code\":\"UC\",\"device_code\":\"dc\",\"interval\":1}");
+    host = h_http(host, 200, "{\"access_token\":\"cop-access\"}");
+    host = h_http(host, 200, "{\"chat_enabled\":true}");
+    exec = oe_exec_new();
+    connect = oe_exec_connect(host, exec, h_s("github-copilot"),
+        h_s("device"), h_no_answer(), Some(h_s("My Label")));
+    h_print_connect("connect", &connect);
+    let attempt_id: Str = connect.attempt.attempt_id;
+    let status: OeStatusRes = oe_exec_status(connect.host,
+        connect.exec, h_s("github-copilot"), attempt_id);
+    h_print_status("status", &status);
+    status = oe_exec_status(status.host, status.exec,
+        h_s("github-copilot"), attempt_id);
+    h_print_status("status_again", &status);
+    h_print_logs(&status.host);
+    h_scenario("status_not_found_complete_no_submit");
+    host = h_host();
+    host = h_http(host, 200, "{\"verification_uri\":\"https://github.com/login/device\",\"user_code\":\"UC\",\"device_code\":\"dc\",\"interval\":1}");
+    exec = oe_exec_new();
+    status = oe_exec_status(host, exec, h_s("github-copilot"),
+        h_s("con_999999"));
+    h_print_status("status_missing", &status);
+    connect = oe_exec_connect(status.host, status.exec,
+        h_s("github-copilot"), h_s("device"), h_no_answer(), None);
+    h_print_connect("connect", &connect);
+    attempt_id = connect.attempt.attempt_id;
+    status = oe_exec_status(connect.host, connect.exec, h_s("xai"),
+        attempt_id);
+    h_print_status("status_wrong_integration", &status);
+    let complete: OeCompleteRes = oe_exec_complete(status.host,
+        status.exec, h_s("github-copilot"), attempt_id,
+        h_s("whatever"));
+    h_print_complete("complete_no_submit", &complete);
+    complete = oe_exec_complete(complete.host, complete.exec,
+        h_s("github-copilot"), h_s("con_999999"), h_s("whatever"));
+    h_print_complete("complete_missing", &complete);
+    h_print_logs(&complete.host);
+}
+
+fn h_executor2() {
+    let host: OeHost = h_host();
+    let exec: OeExec = oe_exec_new();
+    let connect: OeConnectRes = OeConnectRes {
+        host: h_host(), exec: oe_exec_new(), ok: false,
+        attempt: oe_attempt_blank(), error: h_s(""),
+    };
+    let status: OeStatusRes = OeStatusRes {
+        host: h_host(), exec: oe_exec_new(), ok: false, status: 0,
+        error: h_s(""),
+    };
+    let complete: OeCompleteRes = OeCompleteRes {
+        host: h_host(), exec: oe_exec_new(), ok: false, error: h_s(""),
+    };
+    h_scenario("expired_attempt");
+    host = h_host();
+    host = h_http(host, 200, "{\"verification_uri\":\"https://github.com/login/device\",\"user_code\":\"UC\",\"device_code\":\"dc\",\"interval\":1}");
+    exec = oe_exec_new();
+    connect = oe_exec_connect(host, exec, h_s("github-copilot"),
+        h_s("device"), h_no_answer(), None);
+    let attempt_id: Str = connect.attempt.attempt_id;
+    let now: i64 = oe_now(&connect.host) + 600000;
+    host = oe_host_set_now(connect.host, now);
+    status = oe_exec_status(host, connect.exec, h_s("github-copilot"),
+        attempt_id);
+    h_print_status("status_expired", &status);
+    status = oe_exec_status(status.host, status.exec,
+        h_s("github-copilot"), attempt_id);
+    h_print_status("status_after_expired", &status);
+    h_print_logs(&status.host);
+    h_scenario("save_error_failed_outcome");
+    host = h_host();
+    host = oe_host_queue_save_error(host, h_s("disk full"));
+    host = h_http(host, 200, "{\"verification_uri\":\"https://github.com/login/device\",\"user_code\":\"UC\",\"device_code\":\"dc\",\"interval\":1}");
+    host = h_http(host, 200, "{\"access_token\":\"cop-access\"}");
+    host = h_http(host, 200, "{\"chat_enabled\":true}");
+    exec = oe_exec_new();
+    connect = oe_exec_connect(host, exec, h_s("github-copilot"),
+        h_s("device"), h_no_answer(), None);
+    attempt_id = connect.attempt.attempt_id;
+    status = oe_exec_status(connect.host, connect.exec,
+        h_s("github-copilot"), attempt_id);
+    h_print_status("status_save_error", &status);
+    status = oe_exec_status(status.host, status.exec,
+        h_s("github-copilot"), attempt_id);
+    h_print_status("status_again", &status);
+    h_print_logs(&status.host);
+    host = h_host();
+    host = h_http(host, 200, "{\"verification_uri\":\"https://github.com/login/device\",\"user_code\":\"UC\",\"device_code\":\"dc\",\"interval\":1}");
+    host = h_http(host, 200, "{\"error\":\"access_denied\"}");
+    exec = oe_exec_new();
+    connect = oe_exec_connect(host, exec, h_s("github-copilot"),
+        h_s("device"), h_no_answer(), None);
+    attempt_id = connect.attempt.attempt_id;
+    status = oe_exec_status(connect.host, connect.exec,
+        h_s("github-copilot"), attempt_id);
+    h_print_status("status_failed", &status);
+    status = oe_exec_status(status.host, status.exec,
+        h_s("github-copilot"), attempt_id);
+    h_print_status("status_failed_again", &status);
+    h_print_logs(&status.host);
+    h_scenario("paste_complete_cancel");
+    host = h_host();
+    host = h_random(host, "gitlab-state-0123456789abcdef");
+    host = h_random(host, "gitlab-verifier-0123456789abcdefghijklmnopqr");
+    host = h_http(host, 200, "{\"access_token\":\"gl-access\",\"refresh_token\":\"gl-refresh\",\"expires_in\":60}");
+    exec = oe_exec_new();
+    connect = oe_exec_connect(host, exec, h_s("gitlab"), h_s("pkce"),
+        h_no_answer(), None);
+    h_print_connect("connect", &connect);
+    attempt_id = connect.attempt.attempt_id;
+    let state: Str = h_param_of_url(connect.attempt.url, "state");
+    complete = oe_exec_complete(connect.host, connect.exec,
+        h_s("gitlab"), attempt_id,
+        h_cat3(h_s("http://127.0.0.1:8080/callback?code=gl-code&state="),
+            state, h_s("")));
+    h_print_complete("complete", &complete);
+    status = oe_exec_status(complete.host, complete.exec,
+        h_s("gitlab"), attempt_id);
+    h_print_status("status", &status);
+    complete = oe_exec_complete(status.host, status.exec,
+        h_s("gitlab"), attempt_id, h_s("whatever"));
+    h_print_complete("complete_already", &complete);
+    h_print_logs(&complete.host);
+    host = h_host();
+    host = h_random(host, "gitlab-state-0123456789abcdef");
+    host = h_random(host, "gitlab-verifier-0123456789abcdefghijklmnopqr");
+    exec = oe_exec_new();
+    connect = oe_exec_connect(host, exec, h_s("gitlab"), h_s("pkce"),
+        h_no_answer(), None);
+    attempt_id = connect.attempt.attempt_id;
+    exec = oe_exec_cancel(connect.exec, h_s("gitlab"), attempt_id);
+    status = oe_exec_status(connect.host, exec, h_s("gitlab"),
+        attempt_id);
+    h_print_status("status_after_cancel", &status);
+    h_print_logs(&status.host);
+}
+
+fn h_command_host(argv: Vec<Str>, steps: Vec<JsonG>) -> OeHost {
+    let host: OeHost = h_host();
+    host = oe_host_set_command_of(host, "custom", "cmd", Some(argv));
+    host = oe_host_queue_command(host, steps);
+    return host;
+}
+
+fn h_argv_sh(script: string) -> Vec<Str> {
+    let argv: Vec<Str> = Vec::new();
+    argv.push(h_s("/bin/sh"));
+    argv.push(h_s("-c"));
+    argv.push(h_s(script));
+    return argv;
+}
+
+fn h_steps1(stdout: string, stderr: string,
+        exit_code: Option<i64>) -> Vec<JsonG> {
+    let steps: Vec<JsonG> = Vec::new();
+    steps.push(oe_command_step(h_s(stdout), h_s(stderr), exit_code));
+    return steps;
+}
+
+fn h_executor_cmd1() {
+    h_scenario("command_not_found");
+    let host: OeHost = h_host();
+    let exec: OeExec = oe_exec_new();
+    let connect: OeCommandConnectRes = oe_exec_command_connect(host,
+        exec, h_s("custom"), h_s("cmd"));
+    h_print_command_connect("connect_none", &connect);
+    let empty_argv: Vec<Str> = Vec::new();
+    host = oe_host_set_command_of(connect.host, "custom", "cmd",
+        Some(empty_argv));
+    connect = oe_exec_command_connect(host, connect.exec,
+        h_s("custom"), h_s("cmd"));
+    h_print_command_connect("connect_empty", &connect);
+    let blank_argv: Vec<Str> = Vec::new();
+    blank_argv.push(h_s(""));
+    host = oe_host_set_command_of(connect.host, "custom", "cmd",
+        Some(blank_argv));
+    connect = oe_exec_command_connect(host, connect.exec,
+        h_s("custom"), h_s("cmd"));
+    h_print_command_connect("connect_empty_program", &connect);
+    h_print_logs(&connect.host);
+    h_scenario("command_success");
+    host = h_command_host(
+        h_argv_sh("printf '  my-key\\n'"),
+        h_steps1("  my-key\n", "", Some(0)));
+    exec = oe_exec_new();
+    connect = oe_exec_command_connect(host, exec, h_s("custom"),
+        h_s("cmd"));
+    h_print_command_connect("connect", &connect);
+    let attempt_id: Str = connect.attempt.attempt_id;
+    let status: OeCommandStatusRes = oe_exec_command_status(
+        connect.host, connect.exec, h_s("custom"), attempt_id);
+    h_print_command_status("status", &status);
+    h_print_logs(&status.host);
+    h_scenario("command_pending_cancel");
+    let steps: Vec<JsonG> = Vec::new();
+    steps.push(oe_command_step(h_s(""), h_s("working..."), None));
+    host = h_command_host(
+        h_argv_sh("printf 'working...' >&2; sleep 5; printf 'key'"),
+        steps);
+    exec = oe_exec_new();
+    connect = oe_exec_command_connect(host, exec, h_s("custom"),
+        h_s("cmd"));
+    attempt_id = connect.attempt.attempt_id;
+    status = oe_exec_command_status(connect.host, connect.exec,
+        h_s("custom"), attempt_id);
+    h_print_command_status("status_pending", &status);
+    exec = oe_exec_command_cancel(status.exec, h_s("custom"),
+        attempt_id);
+    status = oe_exec_command_status(status.host, exec, h_s("custom"),
+        attempt_id);
+    h_print_command_status("status_after_cancel", &status);
+    h_print_logs(&status.host);
+}
+
+fn h_command_run(label: string, argv: Vec<Str>, steps: Vec<JsonG>) {
+    let host: OeHost = h_command_host(argv, steps);
+    let exec: OeExec = oe_exec_new();
+    let connect: OeCommandConnectRes = oe_exec_command_connect(host,
+        exec, h_s("custom"), h_s("cmd"));
+    let attempt_id: Str = connect.attempt.attempt_id;
+    let status: OeCommandStatusRes = oe_exec_command_status(
+        connect.host, connect.exec, h_s("custom"), attempt_id);
+    h_print_command_status(label, &status);
+    h_print_logs(&status.host);
+}
+
+fn h_executor_cmd2() {
+    h_scenario("command_failures");
+    h_command_run("status_nonzero_stderr",
+        h_argv_sh("printf '  bad thing\\n' >&2; exit 3"),
+        h_steps1("", "  bad thing\n", Some(3)));
+    h_command_run("status_nonzero_empty",
+        h_argv_sh("exit 3"), h_steps1("", "", Some(3)));
+    h_command_run("status_empty_stdout",
+        h_argv_sh("printf '  \\n'"), h_steps1("  \n", "", Some(0)));
+    let argv: Vec<Str> = Vec::new();
+    argv.push(h_s("/nonexistent-xyz"));
+    h_command_run("status_spawn_failure", argv,
+        h_steps1("", "", Some(127)));
+    h_scenario("command_save_error_expired_cancel_settled");
+    let host: OeHost = h_command_host(
+        h_argv_sh("printf 'my-key'"),
+        h_steps1("my-key", "", Some(0)));
+    host = oe_host_queue_save_error(host, h_s("disk full"));
+    host = oe_host_queue_save_error(host, h_s("disk full"));
+    let exec: OeExec = oe_exec_new();
+    let connect: OeCommandConnectRes = oe_exec_command_connect(host,
+        exec, h_s("custom"), h_s("cmd"));
+    let attempt_id: Str = connect.attempt.attempt_id;
+    let status: OeCommandStatusRes = oe_exec_command_status(
+        connect.host, connect.exec, h_s("custom"), attempt_id);
+    h_print_command_status("status_save_error", &status);
+    status = oe_exec_command_status(status.host, status.exec,
+        h_s("custom"), attempt_id);
+    h_print_command_status("status_save_error_again", &status);
+    h_print_logs(&status.host);
+    let steps: Vec<JsonG> = Vec::new();
+    steps.push(oe_command_step(h_s(""), h_s(""), None));
+    host = h_command_host(
+        h_argv_sh("sleep 5; printf 'key'"), steps);
+    exec = oe_exec_new();
+    connect = oe_exec_command_connect(host, exec, h_s("custom"),
+        h_s("cmd"));
+    attempt_id = connect.attempt.attempt_id;
+    let now: i64 = oe_now(&connect.host) + 600000;
+    host = oe_host_set_now(connect.host, now);
+    status = oe_exec_command_status(host, connect.exec, h_s("custom"),
+        attempt_id);
+    h_print_command_status("status_expired", &status);
+    status = oe_exec_command_status(status.host, status.exec,
+        h_s("custom"), attempt_id);
+    h_print_command_status("status_after_expired", &status);
+    h_print_logs(&status.host);
+    host = h_command_host(h_argv_sh("printf 'my-key'"),
+        h_steps1("my-key", "", Some(0)));
+    exec = oe_exec_new();
+    connect = oe_exec_command_connect(host, exec, h_s("custom"),
+        h_s("cmd"));
+    attempt_id = connect.attempt.attempt_id;
+    status = oe_exec_command_status(connect.host, connect.exec,
+        h_s("custom"), attempt_id);
+    h_print_command_status("status", &status);
+    exec = oe_exec_command_cancel(status.exec, h_s("custom"),
+        attempt_id);
+    status = oe_exec_command_status(status.host, exec, h_s("custom"),
+        attempt_id);
+    h_print_command_status("status_after_cancel_settled", &status);
+    h_print_logs(&status.host);
+}
+
+fn h_section_executor() {
+    h_section("executor");
+    h_executor1();
+    h_executor2();
+    h_executor_cmd1();
+    h_executor_cmd2();
+}
+
+fn main() {
+    h_section_unit();
+    h_section_device();
+    h_section_codeflow();
+    h_section_browser();
+    h_section_gateway();
+    h_section_executor();
+}
