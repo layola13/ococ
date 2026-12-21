@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # tui_keybind object-mode differential: OCaml oracle vs SLA port compiled
+# P2 face69 volume convergence: shared kb_push_*/
+# h_push_* helpers at 281 push sites; dump-sa 196066
+# -> 157116 lines (7012881 -> 5605050 B,
+# -19.9%/-20.1%), fn-size over5000 0 -> 0 peak
+# jsonm_object_fields 3445. Oracle 869 lines sha
+# 2666a059 double-run identical; JS node --jitless
+# 869/869 0 diff byte-identical to before. Runner
+# paths modernized + ORACLE_ONLY/SKIP_NATIVE;
+# native pending bear SA rerun (WIP, not PASS).
 # natively (dump-sa -> bear build-asm --object + runtime -> ld -> run).
 # Seconds-level route; every step capped at 120s. Native run uses an
 # unlimited stack (recursive-descent frames are aggregate-heavy).
@@ -9,9 +18,9 @@ set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/tui_keybind"
 EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-m-evidence}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}"
 export OCAMLLIB="$HOME_TC/lib/ocaml"
@@ -34,10 +43,12 @@ timeout 120 "$HOME_TC/bin/ocamlrun" "$WORK/oracle" > "$EVIDENCE/tui_keybind_ocam
 step "oracle lines: $(wc -l < "$EVIDENCE/tui_keybind_ocaml.txt")"
 if [ ! -s "$EVIDENCE/tui_keybind_ocaml.txt" ]; then echo "ORACLE EMPTY"; exit 1; fi
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa harness"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tui_keybind_harness.sla" > "$WORK/tui_keybind.sa" 2> "$EVIDENCE/tui_keybind_dump.err" \
   || { echo "DUMP FAILED"; grep -v fn-size-guard "$EVIDENCE/tui_keybind_dump.err" | head -5; exit 1; }
 
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/tui_keybind.sa" "$WORK/tui_keybind_runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()

@@ -7149,3 +7149,23 @@ modernized and ORACLE_ONLY/SKIP_NATIVE modes
 added. Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP, not
 PASS.
+
+## P2-tui_keybind-1. tui_keybind volume convergence (P2 face69)
+
+Next unconverged crate in the face18 re-ranking
+(196066 dump-sa lines; baseline 5893594).
+Converged by the face4-14 push method: shared
+kb_push_*/h_push_* helpers at 281 push sites (267
+src + 14 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+5893594): before 196066 lines / 7012881 B, after
+157116 lines / 5605050 B (-19.9% lines, -20.1%
+bytes). Fn-size over-5000 0 -> 0, peak
+jsonm_object_fields 3445 unchanged. Oracle 869
+lines sha 2666a059, double-run identical. JS node
+--jitless at --fn-size-error 5000: 869/869, 0
+diff vs oracle, byte-identical to the before
+run. Runner toolchain paths modernized and
+ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.
