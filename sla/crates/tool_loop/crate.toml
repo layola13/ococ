@@ -1,0 +1,4 @@
+name = "tool_loop"
+deps = ["str_util", "float_bits_util", "message", "json", "permission", ]
+entry = "src/tool_loop.sla"
+oracle = "lib/tool_loop.ml (tool execution loop: registry dispatch, permission authorize wiring, per-tool execute dispatch, settlement, scrubbing, concurrent-step decline semantics, step settling over a folded turn, multi-step loop, tool-result backfill, output bounding)"

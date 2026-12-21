@@ -1,0 +1,2651 @@
+@import "../src/tool_loop.sla";
+
+// Canonical-line harness mirroring tests/oracle_tool_loop.ml
+// line for line; the objdiff runner diffs the two outputs.
+
+fn h_line(s: Str) {
+    str_println(s);
+}
+
+fn h_cat(a: Str, b: Str) -> Str { return tl_cat(a, b); }
+
+fn h_show(tag: Str, box: &TlSettledBox) {
+    h_line(h_cat(h_cat(tag, tl_s(" ")), tl_settled_s(&box.settled)));
+}
+
+fn h_show_result(tag: Str, box: &TlSettledBox) {
+    let out: Str = h_cat(tag, tl_s(" "));
+    out = h_cat(out, tl_settled_s(&box.settled));
+    out = h_cat(out, tl_s(" result="));
+    out = h_cat(out, tl_json_s(tl_tool_result_json(&box.settled)));
+    h_line(out);
+}
+
+fn h_show_run(tag: Str, aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64, id: Str, name: Str, input: Json) {
+    let box: TlSettledBox = tl_settled_box_new();
+    tl_execute_call_into(&box, aa, bx, by, ci, tl_call(id, name, input));
+    h_show(tag, &box);
+}
+
+fn h_show_result_run(tag: Str, aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64, id: Str, name: Str, input: Json) {
+    let box: TlSettledBox = tl_settled_box_new();
+    tl_execute_call_into(&box, aa, bx, by, ci, tl_call(id, name, input));
+    h_show_result(tag, &box);
+}
+
+fn h_show_call(tag: Str, aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64, call: TlCall) {
+    let box: TlSettledBox = tl_settled_box_new();
+    tl_execute_call_into(&box, aa, bx, by, ci, call);
+    h_show(tag, &box);
+}
+
+fn h_show_bound(tag: Str, aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64, settled: &TlSettled) {
+    let box: TlSettledBox = tl_settled_box_new();
+    tl_bound_outcome_into(&box, aa, bx, by, ci, settled);
+    h_show(tag, &box);
+}
+
+fn h_show_malformed(tag: Str, inv: TlInvalid) {
+    let box: TlSettledBox = tl_settled_box_new();
+    tl_malformed_settled_into(&box, inv);
+    h_show(tag, &box);
+}
+
+fn h_f(key: Str, value: Json) -> JsonField {
+    return JsonField { key: key, value: value };
+}
+
+fn h_obj0() -> Json { return Json::Obj(Vec::new()); }
+
+fn h_obj1(k1: Str, v1: Json) -> Json {
+    let fields: Vec<JsonField> = Vec::new();
+    h_fields_push(&fields, k1, v1);
+    return Json::Obj(fields);
+}
+
+fn h_obj2(k1: Str, v1: Json, k2: Str, v2: Json) -> Json {
+    let fields: Vec<JsonField> = Vec::new();
+    h_fields_push(&fields, k1, v1);
+    h_fields_push(&fields, k2, v2);
+    return Json::Obj(fields);
+}
+
+fn h_fields_push(fields: &Vec<JsonField>, k: Str, v: Json) {
+    fields.push(h_f(k, v));
+}
+
+fn h_obj3(k1: Str, v1: Json, k2: Str, v2: Json, k3: Str, v3: Json) -> Json {
+    let fields: Vec<JsonField> = Vec::new();
+    h_fields_push(&fields, k1, v1);
+    h_fields_push(&fields, k2, v2);
+    h_fields_push(&fields, k3, v3);
+    return Json::Obj(fields);
+}
+
+fn h_obj4(k1: Str, v1: Json, k2: Str, v2: Json, k3: Str, v3: Json, k4: Str, v4: Json) -> Json {
+    let fields: Vec<JsonField> = Vec::new();
+    h_fields_push(&fields, k1, v1);
+    h_fields_push(&fields, k2, v2);
+    h_fields_push(&fields, k3, v3);
+    h_fields_push(&fields, k4, v4);
+    return Json::Obj(fields);
+}
+
+fn h_obj5(k1: Str, v1: Json, k2: Str, v2: Json, k3: Str, v3: Json, k4: Str, v4: Json, k5: Str, v5: Json) -> Json {
+    let fields: Vec<JsonField> = Vec::new();
+    h_fields_push(&fields, k1, v1);
+    h_fields_push(&fields, k2, v2);
+    h_fields_push(&fields, k3, v3);
+    h_fields_push(&fields, k4, v4);
+    h_fields_push(&fields, k5, v5);
+    return Json::Obj(fields);
+}
+
+fn h_arr0() -> Json { return Json::Arr(Vec::new()); }
+
+fn h_items_push(items: &Vec<Json>, v: Json) {
+    items.push(v);
+}
+
+fn h_arr1(v1: Json) -> Json {
+    let items: Vec<Json> = Vec::new();
+    h_items_push(&items, v1);
+    return Json::Arr(items);
+}
+
+fn h_arr2(v1: Json, v2: Json) -> Json {
+    let items: Vec<Json> = Vec::new();
+    h_items_push(&items, v1);
+    h_items_push(&items, v2);
+    return Json::Arr(items);
+}
+
+fn h_arr3(v1: Json, v2: Json, v3: Json) -> Json {
+    let items: Vec<Json> = Vec::new();
+    h_items_push(&items, v1);
+    h_items_push(&items, v2);
+    h_items_push(&items, v3);
+    return Json::Arr(items);
+}
+
+fn h_arr4(v1: Json, v2: Json, v3: Json, v4: Json) -> Json {
+    let items: Vec<Json> = Vec::new();
+    h_items_push(&items, v1);
+    h_items_push(&items, v2);
+    h_items_push(&items, v3);
+    h_items_push(&items, v4);
+    return Json::Arr(items);
+}
+
+fn h_strs(v: &Vec<Str>) -> Json {
+    let items: Vec<Json> = Vec::new();
+    let i: i64 = 0;
+    while i < len(v) { items.push(tl_json_str(v[i])); i = i + 1; }
+    return Json::Arr(items);
+}
+
+fn h_strs2(a: Str, b: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    out.push(a);
+    out.push(b);
+    return out;
+}
+
+fn h_strs3(a: Str, b: Str, c: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    out.push(a);
+    out.push(b);
+    out.push(c);
+    return out;
+}
+
+fn h_bytes_str(bytes: &Vec<i64>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < len(bytes) { out.push(bytes[i] as u8); i = i + 1; }
+    return str_from_vec(out);
+}
+
+fn h_rule(action: Str, resource: Str, effect: i64) -> PermRule {
+    return perm_rule(action, resource, effect);
+}
+
+fn h_rules1(r1: PermRule) -> Vec<PermRule> {
+    let out: Vec<PermRule> = Vec::new();
+    out.push(r1);
+    return out;
+}
+
+fn h_rules2(r1: PermRule, r2: PermRule) -> Vec<PermRule> {
+    let out: Vec<PermRule> = Vec::new();
+    out.push(r1);
+    out.push(r2);
+    return out;
+}
+
+fn h_rules4(r1: PermRule, r2: PermRule, r3: PermRule, r4: PermRule) -> Vec<PermRule> {
+    let out: Vec<PermRule> = Vec::new();
+    out.push(r1);
+    out.push(r2);
+    out.push(r3);
+    out.push(r4);
+    return out;
+}
+
+fn h_set_policy(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64, rules: Vec<PermRule>) {
+    aa.a1s[ci].perm_root = perm_policy_rules(&aa.a1s[ci].perm_nodes, rules);
+}
+
+fn h_allow_all(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64) {
+    h_set_policy(aa, bx, by, ci, h_rules1(h_rule(tl_s("*"), tl_s("*"), perm_effect_allow())));
+}
+
+fn h_scripted(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64) {
+    aa.a1s[ci].ask_script = 0;
+}
+
+fn h_ctx(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY) -> i64 {
+    return tl_make_context(aa, bx, by, tl_s("/cwd"), tl_s("ses_test"));
+}
+
+fn h_base_ctx(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY) -> i64 {
+    let ci: i64 = h_ctx(aa, bx, by);
+    aa.a1s[ci].message_id = Some(tl_s("msg_test"));
+    h_allow_all(aa, bx, by, ci);
+    h_scripted(aa, bx, by, ci);
+    aa.a1s[ci].save_logging = true;
+    return ci;
+}
+
+fn h_once() -> TlAskReply { return TlAskReply { reply: 0, feedback: None }; }
+fn h_always() -> TlAskReply { return TlAskReply { reply: 1, feedback: None }; }
+
+fn h_reject(feedback: Option<Str>) -> TlAskReply {
+    return TlAskReply { reply: 2, feedback: feedback };
+}
+
+fn h_set_queue1(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64, r1: TlAskReply) {
+    let q: Vec<TlAskReply> = Vec::new();
+    q.push(r1);
+    aa.a1s[ci].ask_queue = q;
+    aa.a1s[ci].ask_pos = 0;
+}
+
+fn h_set_queue2(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64, r1: TlAskReply, r2: TlAskReply) {
+    let q: Vec<TlAskReply> = Vec::new();
+    q.push(r1);
+    q.push(r2);
+    aa.a1s[ci].ask_queue = q;
+    aa.a1s[ci].ask_pos = 0;
+}
+
+fn h_set_queue3(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64, r1: TlAskReply, r2: TlAskReply, r3: TlAskReply) {
+    let q: Vec<TlAskReply> = Vec::new();
+    q.push(r1);
+    q.push(r2);
+    q.push(r3);
+    aa.a1s[ci].ask_queue = q;
+    aa.a1s[ci].ask_pos = 0;
+}
+
+fn h_pairs_s(pairs: &Vec<PermMetaPair>) -> Str {
+    let out: Str = tl_s("[");
+    let i: i64 = 0;
+    while i < len(pairs) {
+        if i > 0 { out = h_cat(out, tl_s(";")); };
+        out = h_cat(out, tl_esc(pairs[i].key));
+        out = h_cat(out, tl_s(":"));
+        out = h_cat(out, tl_esc(pairs[i].value));
+        i = i + 1;
+    }
+    return h_cat(out, tl_s("]"));
+}
+
+fn h_request_s(r: PermRequest) -> Str {
+    let out: Str = tl_esc(r.action);
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_strs_s(&r.resources));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, match r.save {
+        Some(ss) => { tl_strs_s(&ss) },
+        None => { tl_s("-") }
+    });
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, h_pairs_s(&r.metadata));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_ofields_s(perm_req_metadata_json(&r)));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_opt_s(r.tool_name));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_ojson_s(perm_req_tool_input(&r)));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_opt_s(r.scope));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_b2s(r.required));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, match r.source {
+        Some(s) => { h_cat(h_cat(tl_esc(s.message_id), tl_s(":")), tl_esc(s.id)) },
+        None => { tl_s("-") }
+    });
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_ojson_s(perm_req_files(&r)));
+    return out;
+}
+
+fn h_dump_logs(tag: Str, aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64) {
+    let out: Str = h_cat(tag, tl_s(" asks="));
+    out = h_cat(out, tl_i64_str(aa.a1s[ci].ask_count));
+    out = h_cat(out, tl_s(" ["));
+    let i: i64 = 0;
+    while i < len(aa.a1s[ci].ask_log) {
+        if i > 0 { out = h_cat(out, tl_s(";")); };
+        out = h_cat(out, h_request_s(aa.a1s[ci].ask_log[i]));
+        i = i + 1;
+    }
+    out = h_cat(out, tl_s("] saves=["));
+    let j: i64 = 0;
+    while j < len(aa.a2s[ci].save_log) {
+        if j > 0 { out = h_cat(out, tl_s(";")); };
+        out = h_cat(out, tl_esc(aa.a2s[ci].save_log[j].action));
+        out = h_cat(out, tl_s(":"));
+        out = h_cat(out, tl_esc(aa.a2s[ci].save_log[j].resource));
+        j = j + 1;
+    }
+    out = h_cat(out, tl_s("] progress=["));
+    let k: i64 = 0;
+    while k < len(aa.a2s[ci].progress_log) {
+        if k > 0 { out = h_cat(out, tl_s(";")); };
+        out = h_cat(out, tl_esc(aa.a2s[ci].progress_log[k].id));
+        out = h_cat(out, tl_s(":"));
+        out = h_cat(out, tl_fields_s(&aa.a2s[ci].progress_log[k].metadata));
+        k = k + 1;
+    }
+    out = h_cat(out, tl_s("] discover=["));
+    let m: i64 = 0;
+    while m < len(aa.a2s[ci].discover_log) {
+        if m > 0 { out = h_cat(out, tl_s(";")); };
+        out = h_cat(out, tl_esc(aa.a2s[ci].discover_log[m].absolute));
+        out = h_cat(out, tl_s("|"));
+        out = h_cat(out, tl_b2s(aa.a2s[ci].discover_log[m].is_directory));
+        out = h_cat(out, tl_s("|"));
+        out = h_cat(out, tl_b2s(aa.a2s[ci].discover_log[m].external));
+        m = m + 1;
+    }
+    out = h_cat(out, tl_s("] handler=["));
+    let n: i64 = 0;
+    while n < len(aa.a2s[ci].handler_log) {
+        if n > 0 { out = h_cat(out, tl_s(";")); };
+        out = h_cat(out, aa.a2s[ci].handler_log[n]);
+        n = n + 1;
+    }
+    out = h_cat(out, tl_s("]"));
+    h_line(out);
+}
+
+fn h_auth_signal(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64, call: TlCall, action: Str, resources: Vec<Str>, save: Option<Vec<Str>>) -> Str {
+    let sig: TlSignal = tl_authorize(aa, bx, by, ci, call, action, resources, save);
+    return match sig {
+        TlSignal::Ok => { tl_s("ok:1") },
+        TlSignal::Blocked(b) => {
+            let out: Str = h_cat(tl_s("blocked:"), tl_esc(perm_blocked_message(&b)));
+            out = h_cat(out, tl_s("|"));
+            out = h_cat(out, tl_esc(b.permission));
+            out = h_cat(out, tl_s("|"));
+            out = h_cat(out, tl_strs_s(&b.resources));
+            out = h_cat(out, tl_s("|"));
+            out = h_cat(out, tl_opt_s(b.reason));
+            out
+        },
+        TlSignal::Corrected(f) => { h_cat(tl_s("corrected:"), tl_esc(f)) },
+        TlSignal::Declined => { tl_s("declined") },
+        TlSignal::Interrupted => { tl_s("interrupted") },
+        TlSignal::Raised(m) => { h_cat(tl_s("raised:"), tl_esc(m)) },
+        TlSignal::UnixErr(m) => { h_cat(tl_s("unix:"), tl_esc(m)) },
+        TlSignal::SysErr(m) => { h_cat(tl_s("sys:"), tl_esc(m)) }
+    };
+}
+
+fn h_rest_s(r: &TlStepRest) -> Str {
+    let out: Str = tl_settleds_s(&r.settled);
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_b2s(r.needs_continuation));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_b2s(r.declined));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_b2s(r.ends_turn));
+    return out;
+}
+
+fn h_step_s(r: &TlStepResult) -> Str {
+    let out: Str = tl_settleds_s(&r.settled);
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_b2s(r.needs_continuation));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_b2s(r.declined));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_b2s(r.ends_turn));
+    return out;
+}
+
+fn h_loop_s(r: &TlLoopResult) -> Str {
+    let out: Str = tl_s("[");
+    let i: i64 = 0;
+    while i < len(r.rests) {
+        if i > 0 { out = h_cat(out, tl_s(";")); };
+        out = h_cat(out, h_rest_s(&r.rests[i]));
+        i = i + 1;
+    }
+    out = h_cat(out, tl_s("]|"));
+    if r.outcome == 0 { out = h_cat(out, tl_s("done")); }
+    else if r.outcome == 1 { out = h_cat(out, tl_s("declined")); }
+    else { out = h_cat(out, h_cat(tl_s("errored:"), tl_esc(r.error))); };
+    return out;
+}
+
+fn h_tool_part(id: Str, name: Str, executed: Option<bool>, state: TlToolState) -> TlAssistantContent {
+    return tl_content_tool_new(id, name, executed, None, &state, 1000, None, None);
+}
+
+fn h_running(id: Str, name: Str, input: Vec<JsonField>, executed: Option<bool>) -> TlAssistantContent {
+    return h_tool_part(id, name, executed, tl_state_running_new(Json::Obj(input), Json::Obj(Vec::new()), None));
+}
+
+fn h_streaming(id: Str, name: Str, input: Str, executed: Option<bool>) -> TlAssistantContent {
+    return h_tool_part(id, name, executed, tl_state_streaming_new(input));
+}
+
+fn h_text_part(text: Str) -> TlAssistantContent {
+    return tl_content_text_new(text, None);
+}
+
+fn h_fields1(k1: Str, v1: Json) -> Vec<JsonField> {
+    let fields: Vec<JsonField> = Vec::new();
+    h_fields_push(&fields, k1, v1);
+    return fields;
+}
+
+fn h_fields2(k1: Str, v1: Json, k2: Str, v2: Json) -> Vec<JsonField> {
+    let fields: Vec<JsonField> = Vec::new();
+    h_fields_push(&fields, k1, v1);
+    h_fields_push(&fields, k2, v2);
+    return fields;
+}
+
+fn h_turn(content: Vec<TlAssistantContent>, invalid: Vec<TlInvalid>, reason: i64) -> TlTurn {
+    return TlTurn { content: content, invalid: invalid, finish_reason: reason };
+}
+
+fn h_content1(c1: TlAssistantContent) -> Vec<TlAssistantContent> {
+    let out: Vec<TlAssistantContent> = Vec::new();
+    h_content_push(&out, c1);
+    return out;
+}
+
+fn h_content2(c1: TlAssistantContent, c2: TlAssistantContent) -> Vec<TlAssistantContent> {
+    let out: Vec<TlAssistantContent> = Vec::new();
+    h_content_push(&out, c1);
+    h_content_push(&out, c2);
+    return out;
+}
+
+fn h_invalid1(id: Str, name: Str, raw: Str) -> Vec<TlInvalid> {
+    let out: Vec<TlInvalid> = Vec::new();
+    out.push(TlInvalid { id: id, name: name, raw: raw });
+    return out;
+}
+
+fn h_q_input() -> Json {
+    let opt_a: Json = h_obj2(tl_s("label"), tl_json_str(tl_s("A")), tl_s("description"), tl_json_str(tl_s("first")));
+    let opt_b: Json = h_obj2(tl_s("label"), tl_json_str(tl_s("B")), tl_s("description"), tl_json_str(tl_s("second")));
+    let opt_x: Json = h_obj2(tl_s("label"), tl_json_str(tl_s("X")), tl_s("description"), tl_json_str(tl_s("x")));
+    let q1: Json = h_obj3(
+        tl_s("question"), tl_json_str(tl_s("Pick one?")),
+        tl_s("header"), tl_json_str(tl_s("Pick")),
+        tl_s("options"), h_arr2(opt_a, opt_b));
+    let q2: Json = h_obj4(
+        tl_s("question"), tl_json_str(tl_s("Pick many?")),
+        tl_s("header"), tl_json_str(tl_s("Many")),
+        tl_s("options"), h_arr1(opt_x),
+        tl_s("multiple"), tl_json_bool(true));
+    return h_obj1(tl_s("questions"), h_arr2(q1, q2));
+}
+
+fn h_sub_input() -> Json {
+    return h_obj3(
+        tl_s("agent"), tl_json_str(tl_s("general")),
+        tl_s("description"), tl_json_str(tl_s("do thing")),
+        tl_s("prompt"), tl_json_str(tl_s("please do it")));
+}
+
+fn h_skill1() -> TlSkill {
+    let files: Vec<TlPair> = Vec::new();
+    files.push(tl_pair(tl_s("SKILL.md"), tl_s("# Skill\nbody text")));
+    files.push(tl_pair(tl_s("notes.md"), tl_s("note body")));
+    return TlSkill {
+        id: tl_s("s1"),
+        name: tl_s("Skill One"),
+        description: None,
+        autoinvoke: None,
+        path: tl_s("skill://s1"),
+        content: tl_s("# Skill\nbody text"),
+        files: files,
+        origin_server: None,
+    };
+}
+
+struct HStateIdx {
+    ctx: i64,
+    glob_ask_ctx: i64,
+    fmt_ctx: i64,
+    cm_ctx: i64,
+    skill_ctx: i64,
+    last_ctx: i64,
+    ends_turn_ctx: i64,
+    ns_ctx: i64,
+    turn1: i64,
+    turn2: i64,
+    turn12: i64,
+    tool_turn: i64,
+    text_turn: i64,
+}
+
+struct HStateC {
+    c1: TlCall,
+    q_input: Json,
+    sub_input: Json,
+    turns: Vec<TlTurn>,
+}
+
+fn h_turns_push_new(turns: &Vec<TlTurn>, content: Vec<TlAssistantContent>, invalid: Vec<TlInvalid>, reason: i64) -> i64 {
+    turns.push(h_turn(content, invalid, reason));
+    return len(turns) - 1;
+}
+
+fn h_content_push(v: &Vec<TlAssistantContent>, c: TlAssistantContent) {
+    v.push(c);
+}
+
+fn h_turn1_new(turns: &Vec<TlTurn>) -> i64 {
+    let content: Vec<TlAssistantContent> = Vec::new();
+    h_content_push(&content, h_running(tl_s("call1"), tl_s("read"), h_fields1(tl_s("path"), tl_json_str(tl_s("a.txt"))), None));
+    h_content_push(&content, h_text_part(tl_s("thinking")));
+    return h_turns_push_new(turns, content, h_invalid1(tl_s("call2"), tl_s("grep"), tl_s("{bad")), 2);
+}
+
+fn h_turn2_new(turns: &Vec<TlTurn>) -> i64 {
+    let content: Vec<TlAssistantContent> = Vec::new();
+    h_content_push(&content, h_running(tl_s("h1"), tl_s("read"), h_fields1(tl_s("path"), tl_json_str(tl_s("a.txt"))), Some(true)));
+    h_content_push(&content, h_running(tl_s("c1"), tl_s("glob"), h_fields1(tl_s("pattern"), tl_json_str(tl_s("*.txt"))), None));
+    return h_turns_push_new(turns, content, Vec::new(), 2);
+}
+
+fn h_turn12_new(turns: &Vec<TlTurn>) -> i64 {
+    let q12: Json = h_obj3(
+        tl_s("question"), tl_json_str(tl_s("Q?")),
+        tl_s("header"), tl_json_str(tl_s("H")),
+        tl_s("options"), h_arr1(h_obj2(tl_s("label"), tl_json_str(tl_s("A")), tl_s("description"), tl_json_str(tl_s("a")))));
+    return h_turns_push_new(turns, h_content1(h_running(tl_s("c1"), tl_s("question"), h_fields1(tl_s("questions"), h_arr1(q12)), None)), Vec::new(), 2);
+}
+
+fn h_tool_turn_new(turns: &Vec<TlTurn>) -> i64 {
+    return h_turns_push_new(turns, h_content1(h_running(tl_s("call1"), tl_s("read"), h_fields1(tl_s("path"), tl_json_str(tl_s("a.txt"))), None)), Vec::new(), 2);
+}
+
+fn h_text_turn_new(turns: &Vec<TlTurn>) -> i64 {
+    return h_turns_push_new(turns, h_content1(h_text_part(tl_s("done"))), Vec::new(), 0);
+}
+
+fn h_setup_turns(turns: &Vec<TlTurn>) {
+    h_turn1_new(turns);
+    h_turn2_new(turns);
+    h_turn12_new(turns);
+    h_tool_turn_new(turns);
+    h_text_turn_new(turns);
+}
+
+fn h_setup(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hiv: &Vec<HStateIdx>) -> HStateC {
+    let base_ctx: i64 = h_base_ctx(aa, bx, by);
+    let glob_ask_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, glob_ask_ctx);
+    let fmt_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, fmt_ctx);
+    h_scripted(aa, bx, by, fmt_ctx);
+    aa.a2s[fmt_ctx].formatter_script = 1;
+    let cm_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, cm_ctx);
+    h_scripted(aa, bx, by, cm_ctx);
+    aa.a2s[cm_ctx].codemode = true;
+    let skill_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, skill_ctx);
+    h_scripted(aa, bx, by, skill_ctx);
+    bx.b1s[skill_ctx].skills.push(h_skill1());
+    bx.b1s[skill_ctx].skill_resolve_script = 1;
+    let last_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, last_ctx);
+    h_scripted(aa, bx, by, last_ctx);
+    aa.a2s[last_ctx].last_step = true;
+    let ends_turn_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, ends_turn_ctx);
+    h_scripted(aa, bx, by, ends_turn_ctx);
+    aa.a2s[ends_turn_ctx].ends_turn_tool = Some(tl_s("read"));
+    let ns_ctx: i64 = h_ns_ctx(aa, bx, by, 1);
+    let turns: Vec<TlTurn> = Vec::new();
+    h_setup_turns(&turns);
+    hiv.push(HStateIdx {
+        ctx: base_ctx,
+        glob_ask_ctx: glob_ask_ctx,
+        fmt_ctx: fmt_ctx,
+        cm_ctx: cm_ctx,
+        skill_ctx: skill_ctx,
+        last_ctx: last_ctx,
+        ends_turn_ctx: ends_turn_ctx,
+        ns_ctx: ns_ctx,
+        turn1: 0,
+        turn2: 1,
+        turn12: 2,
+        tool_turn: 3,
+        text_turn: 4,
+    });
+    return HStateC {
+        c1: tl_call(tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("a.txt")))),
+        q_input: h_q_input(),
+        sub_input: h_sub_input(),
+        turns: turns,
+    };
+}
+
+// ---------- A registry ----------
+
+fn h_freeform_s(f: Option<TlFreeform>) -> Str {
+    return match f {
+        None => { tl_s("-") },
+        Some(v) => {
+            match v {
+                TlFreeform::Text(t) => { h_cat(tl_s("text:"), tl_opt_s(t)) },
+                TlFreeform::Lark(g) => {
+                    let out: Str = h_cat(tl_s("lark:"), tl_esc(g.grammar));
+                    out = h_cat(out, tl_s("|"));
+                    out = h_cat(out, tl_opt_s(g.field));
+                    out
+                },
+                TlFreeform::Regex(r) => {
+                    let out: Str = h_cat(tl_s("regex:"), tl_esc(r.pattern));
+                    out = h_cat(out, tl_s("|"));
+                    out = h_cat(out, tl_opt_s(r.field));
+                    out
+                }
+            }
+        }
+    };
+}
+
+fn h_codemode_s(c: i64) -> Str {
+    if c == 0 { return tl_s("direct"); };
+    if c == 1 { return tl_s("codemode"); };
+    return tl_s("full");
+}
+
+fn h_def_s(i: i64, d: TlDefinition) -> Str {
+    let out: Str = h_cat(tl_s("A2."), tl_i64_str(i));
+    out = h_cat(out, tl_s(" "));
+    out = h_cat(out, tl_esc(d.name));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_esc(d.id));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_esc(d.description));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_opt_s(d.codemode_description));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_esc(d.permission_action));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, h_codemode_s(d.codemode));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_opt_s(d.namespace));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_esc(d.leaf_name));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_b2s(d.idempotent));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_b2s(d.pinned));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, tl_ob_s(d.async_));
+    out = h_cat(out, tl_s("|"));
+    let qp: Str = tl_esc(tl_qualified_path(&d));
+    out = h_cat(out, tl_ojson_s(d.native));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, h_freeform_s(d.freeform));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, qp);
+    return out;
+}
+
+fn h_sec_a(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let names: Vec<Str> = tl_names();
+    h_line(h_cat(tl_s("A1 names="), tl_strs_s(&names)));
+    let defs: Vec<TlDefinition> = tl_registry();
+    let i: i64 = 0;
+    while i < len(defs) {
+        h_line(h_def_s(i, defs[i]));
+        i = i + 1;
+    }
+    let find_names: Vec<Str> = Vec::new();
+    find_names.push(tl_s("bash"));
+    find_names.push(tl_s("read"));
+    find_names.push(tl_s("opencode_session_rename"));
+    find_names.push(str_empty());
+    find_names.push(tl_s("READ"));
+    find_names.push(tl_s("shell"));
+    let j: i64 = 0;
+    while j < len(find_names) {
+        let found: TlFindResult = tl_find(find_names[j]);
+        let out: Str = h_cat(tl_s("A3 find "), tl_esc(find_names[j]));
+        out = h_cat(out, tl_s("="));
+        if found.found {
+            out = h_cat(out, tl_esc(found.def.id));
+            out = h_cat(out, tl_s("|"));
+            out = h_cat(out, tl_esc(found.def.permission_action));
+        } else {
+            out = h_cat(out, tl_s("-"));
+        };
+        h_line(out);
+        j = j + 1;
+    }
+    h_line(h_cat(tl_s("A4 max_steps="), tl_esc(tl_max_steps_prompt())));
+    h_line(h_cat(tl_s("A5 interrupted="), tl_error_s(tl_tools_interrupted())));
+    h_line(h_cat(tl_s("A6 missing="), tl_error_s(tl_result_missing())));
+    h_line(h_cat(tl_s("A7 declined="), tl_error_s(tl_declined_error())));
+    h_line(h_cat(tl_s("A8 dismissed="), tl_error_s(tl_dismissed_error())));
+    let hf: TlHostFailure = tl_host_failure(tl_s("boom"));
+    let out9: Str = h_cat(tl_s("A9 hf="), tl_esc(hf.message));
+    out9 = h_cat(out9, tl_s("|"));
+    out9 = h_cat(out9, tl_esc(hf.type_));
+    out9 = h_cat(out9, tl_s("|"));
+    out9 = h_cat(out9, tl_ofields_s(hf.metadata));
+    h_line(out9);
+    let hf2_meta: Vec<JsonField> = Vec::new();
+    hf2_meta.push(h_f(tl_s("k"), tl_json_int(3)));
+    let hf2: TlHostFailure = TlHostFailure { message: tl_s("bang"), type_: tl_s("custom.x"), metadata: Some(hf2_meta) };
+    let out10: Str = h_cat(tl_s("A10 hf2="), tl_esc(hf2.message));
+    out10 = h_cat(out10, tl_s("|"));
+    out10 = h_cat(out10, tl_esc(hf2.type_));
+    out10 = h_cat(out10, tl_s("|"));
+    out10 = h_cat(out10, tl_ofields_s(hf2.metadata));
+    h_line(out10);
+    let def: TlDefinition = tl_definition(tl_s("x"), tl_s("i"), tl_s("d"), None, tl_s("a"), 1, true, None);
+    let out11: Str = h_cat(tl_s("A11 def="), tl_esc(def.name));
+    out11 = h_cat(out11, tl_s("|"));
+    out11 = h_cat(out11, tl_opt_s(def.namespace));
+    out11 = h_cat(out11, tl_s("|"));
+    out11 = h_cat(out11, tl_esc(def.leaf_name));
+    out11 = h_cat(out11, tl_s("|"));
+    out11 = h_cat(out11, tl_b2s(def.idempotent));
+    out11 = h_cat(out11, tl_s("|"));
+    out11 = h_cat(out11, tl_b2s(def.pinned));
+    out11 = h_cat(out11, tl_s("|"));
+    out11 = h_cat(out11, tl_esc(tl_qualified_path(&def)));
+    h_line(out11);
+}
+
+// ---------- B json_to_string ----------
+
+fn h_js(tag: Str, j: Json) {
+    h_line(h_cat(h_cat(tl_s("B "), h_cat(tag, tl_s("="))), tl_esc(tl_json_to_string(j))));
+    h_line(h_cat(h_cat(tl_s("B "), h_cat(tag, tl_s("i="))), tl_esc(tl_json_to_string_indented(j))));
+}
+
+fn h_b_str_bytes() -> Str {
+    let bytes: Vec<i64> = Vec::new();
+    bytes.push(97);
+    bytes.push(34);
+    bytes.push(98);
+    bytes.push(92);
+    bytes.push(99);
+    bytes.push(10);
+    bytes.push(100);
+    bytes.push(13);
+    bytes.push(101);
+    bytes.push(9);
+    bytes.push(102);
+    bytes.push(1);
+    bytes.push(103);
+    bytes.push(31);
+    bytes.push(104);
+    bytes.push(195);
+    bytes.push(169);
+    return h_bytes_str(&bytes);
+}
+
+fn h_sec_b(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    h_js(tl_s("null"), Json::Null);
+    h_js(tl_s("true"), tl_json_bool(true));
+    h_js(tl_s("false"), tl_json_bool(false));
+    h_js(tl_s("int"), tl_json_int(0 - 42));
+    h_js(tl_s("f15"), Json::Float(4609434218613702656));
+    h_js(tl_s("fint"), Json::Float(4611686018427387904));
+    h_js(tl_s("fneg0"), Json::Float(9223372036854775808));
+    h_js(tl_s("fbig"), Json::Float(4831355200913801216));
+    h_js(tl_s("fsmall"), Json::Float(4532020583610935537));
+    h_js(tl_s("fprec"), Json::Float(4728057454363934720));
+    h_js(tl_s("finf"), Json::Float(9218868437227405312));
+    h_js(tl_s("fnan"), Json::Float(9221120237041090560));
+    h_js(tl_s("str"), tl_json_str(h_b_str_bytes()));
+    h_js(tl_s("emptyarr"), h_arr0());
+    h_js(tl_s("emptyobj"), h_obj0());
+    let inner: Json = h_obj1(tl_s("b"), tl_json_bool(true));
+    let nested: Json = h_obj2(
+        tl_s("a"), h_arr3(tl_json_int(1), tl_json_str(tl_s("x")), inner),
+        tl_s("c"), Json::Null);
+    h_js(tl_s("nested"), nested);
+    h_js(tl_s("arrnest"), h_arr2(h_arr1(tl_json_int(1)), h_arr0()));
+}
+
+// ---------- C invalid_arguments ----------
+
+fn h_ia(tag: Str, signature: Option<Str>, issues: Vec<TlIssue>, input: Json) {
+    let out: Str = h_cat(tl_s("C "), tag);
+    out = h_cat(out, tl_s("="));
+    out = h_cat(out, tl_esc(tl_invalid_arguments(tl_s("toolx"), &issues, input, signature)));
+    h_line(out);
+}
+
+fn h_issues5() -> Vec<TlIssue> {
+    let issues: Vec<TlIssue> = Vec::new();
+    issues.push(TlIssue { path: tl_s("a"), message: tl_s("m1") });
+    issues.push(TlIssue { path: tl_s("b"), message: tl_s("m2") });
+    issues.push(TlIssue { path: tl_s("c"), message: tl_s("m3") });
+    issues.push(TlIssue { path: tl_s("d"), message: tl_s("m4") });
+    issues.push(TlIssue { path: tl_s("e"), message: tl_s("m5") });
+    return issues;
+}
+
+fn h_sec_c(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    h_ia(tl_s("zero"), None, Vec::new(), h_obj0());
+    h_ia(tl_s("one"), None, tl_issue1(tl_s("path"), tl_s("Missing key")), h_obj1(tl_s("x"), tl_json_int(1)));
+    h_ia(tl_s("five"), None, h_issues5(), tl_json_str(tl_s("raw")));
+    let six: Vec<TlIssue> = h_issues5();
+    six.push(TlIssue { path: tl_s("f"), message: tl_s("m6") });
+    h_ia(tl_s("six"), None, six, h_arr0());
+    let seven: Vec<TlIssue> = h_issues5();
+    seven.push(TlIssue { path: tl_s("f"), message: tl_s("m6") });
+    seven.push(TlIssue { path: tl_s("g"), message: tl_s("m7") });
+    h_ia(tl_s("seven"), None, seven, Json::Null);
+    h_ia(tl_s("sig"), Some(tl_s("{ x: string }")), tl_issue1(tl_s("x"), tl_s("Missing key")), h_obj0());
+}
+
+// ---------- D signatures + decoder ----------
+
+fn h_sig_ctx(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, codemode: bool, timeout: bool, join: bool) -> i64 {
+    let ci: i64 = h_ctx(aa, bx, by);
+    aa.a2s[ci].codemode = codemode;
+    bx.b1s[ci].codemode_shell_timeout = timeout;
+    bx.b1s[ci].subagent_join = join;
+    return ci;
+}
+
+fn h_sig_lines(tag: Str, aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64) {
+    let names: Vec<Str> = Vec::new();
+    names.push(tl_s("shell"));
+    names.push(tl_s("glob"));
+    names.push(tl_s("grep"));
+    names.push(tl_s("cd"));
+    names.push(tl_s("read"));
+    names.push(str_empty());
+    let i: i64 = 0;
+    while i < len(names) {
+        let out: Str = h_cat(tl_s("D "), tag);
+        out = h_cat(out, tl_s(" "));
+        out = h_cat(out, names[i]);
+        out = h_cat(out, tl_s("="));
+        out = h_cat(out, tl_esc(tl_expected_input_signature(aa, bx, by, ci, names[i])));
+        h_line(out);
+        i = i + 1;
+    }
+}
+
+fn h_sec_d(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let sig_plain: i64 = h_sig_ctx(aa, bx, by, false, false, false);
+    h_sig_lines(tl_s("plain"), aa, bx, by, sig_plain);
+    let sig_cm: i64 = h_sig_ctx(aa, bx, by, true, false, false);
+    h_sig_lines(tl_s("cm"), aa, bx, by, sig_cm);
+    let sig_cmt: i64 = h_sig_ctx(aa, bx, by, true, true, false);
+    h_sig_lines(tl_s("cmt"), aa, bx, by, sig_cmt);
+    let sig_cmj: i64 = h_sig_ctx(aa, bx, by, true, true, true);
+    h_sig_lines(tl_s("cmj"), aa, bx, by, sig_cmj);
+    let sig_join: i64 = h_sig_ctx(aa, bx, by, false, false, true);
+    h_sig_lines(tl_s("join"), aa, bx, by, sig_join);
+    let dec_arr: TlDecodeResult = tl_decoder_of(tl_s("read"), h_arr0(), None);
+    if dec_arr.ok {
+        h_line(tl_s("D dec-arr=ok"));
+    } else {
+        h_line(h_cat(tl_s("D dec-arr="), tl_esc(dec_arr.err)));
+    };
+    let dec_int: TlDecodeResult = tl_decoder_of(tl_s("glob"), tl_json_int(3), Some(tl_s("{ p: string }")));
+    if dec_int.ok {
+        h_line(tl_s("D dec-int=ok"));
+    } else {
+        h_line(h_cat(tl_s("D dec-int="), tl_esc(dec_int.err)));
+    };
+}
+
+// ---------- E settle basics ----------
+
+fn h_sec_e(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let meta1: Vec<JsonField> = Vec::new();
+    meta1.push(h_f(tl_s("m"), tl_json_int(1)));
+    let e1: TlSettledBox = tl_settled_box_new();
+    tl_settle_into(&e1, tl_call_clone(&hc.c1), tl_outcome_completed(tl_text_content_json(tl_s("hi")), Some(Json::Obj(meta1)), Some(tl_json_str(tl_s("o")))));
+    h_show(tl_s("E1"), &e1);
+    let e2: TlSettledBox = tl_settled_box_new();
+    tl_failed_into(&e2, tl_call_clone(&hc.c1), tl_s("tool.execution"), tl_s("bad things"));
+    h_show(tl_s("E2"), &e2);
+    let e3: TlSettledBox = tl_settled_box_new();
+    tl_settle_into(&e3, tl_call_clone(&hc.c1), tl_outcome_declined());
+    h_show(tl_s("E3"), &e3);
+    let e4: TlSettledBox = tl_settled_box_new();
+    tl_settle_into(&e4, tl_call(tl_s("c2"), tl_s("question"), h_obj0()), tl_outcome_declined());
+    h_show(tl_s("E4"), &e4);
+    let meta5: Vec<JsonField> = Vec::new();
+    meta5.push(h_f(tl_s("k"), tl_json_str(tl_s("v"))));
+    let e5: TlSettledBox = tl_settled_box_new();
+    tl_failed_with_metadata_into(&e5, tl_call_clone(&hc.c1), tl_s("tool.execution"), tl_s("meta fail"), Some(meta5));
+    h_show(tl_s("E5"), &e5);
+    let e5_em: Option<Json> = tl_settled_em(&e5.settled);
+    h_line(h_cat(tl_s("E6 em="), tl_onative_s(&e5_em)));
+    let meta7: Vec<JsonField> = Vec::new();
+    meta7.push(h_f(tl_s("x"), tl_json_int(1)));
+    let e7a: TlSettledBox = tl_settled_box_new();
+    tl_settle_into(&e7a, tl_call_clone(&hc.c1), tl_outcome_completed(Json::Arr(Vec::new()), None, None));
+    let e7: TlSettledBox = tl_settled_box_new();
+    tl_with_error_metadata_into(&e7, &e7a.settled, Some(meta7));
+    h_show(tl_s("E7"), &e7);
+    let e8a: TlSettledBox = tl_settled_box_new();
+    tl_failed_into(&e8a, tl_call_clone(&hc.c1), tl_s("t"), tl_s("m"));
+    let e8: TlSettledBox = tl_settled_box_new();
+    tl_with_error_metadata_into(&e8, &e8a.settled, None);
+    h_show(tl_s("E8"), &e8);
+    let e9: TlSettledBox = tl_settled_box_new();
+    tl_settle_into(&e9,
+        tl_call_hosted(tl_s("h1"), tl_s("read"), h_arr1(tl_json_int(1))),
+        tl_outcome_failed(tl_result_missing()));
+    h_show(tl_s("E9"), &e9);
+    let file_content: Vec<TlToolContent> = Vec::new();
+    file_content.push(tl_content_file(tl_s("data:x"), tl_s("image/png"), None));
+    let e10: TlSettledBox = tl_settled_box_new();
+    tl_settle_into(&e10,
+        tl_call(tl_s("c3"), tl_s("read"), tl_json_str(tl_s("raw"))),
+        tl_outcome_completed(tl_contents_to_json(&file_content), None, None));
+    h_show(tl_s("E10"), &e10);
+}
+
+// ---------- F authorize / allows ----------
+
+fn h_auth_line(tag: Str, aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64, call: &TlCall, action: Str, resources: Vec<Str>, save: Option<Vec<Str>>) {
+    h_line(h_cat(h_cat(tag, tl_s(" ")), h_auth_signal(aa, bx, by, ci, tl_call_clone(call), action, resources, save)));
+}
+
+fn h_allows_line(tag: Str, aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64, action: Str, resources: Vec<Str>) {
+    let out: Str = h_cat(tag, tl_s(" allows="));
+    out = h_cat(out, tl_b2s(tl_allows(aa, bx, by, ci, action, resources)));
+    h_line(out);
+}
+
+fn h_managed1(action: Str, resource: Str, effect: Str, message: Str) -> Vec<PermManagedStatement> {
+    let out: Vec<PermManagedStatement> = Vec::new();
+    out.push(PermManagedStatement { action: action, resource: resource, effect: effect, message: message });
+    return out;
+}
+
+fn h_sec_f1(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let ctxi: i64 = h_base_ctx(aa, bx, by);
+    tl_reset_logs(aa, bx, by, ctxi);
+    h_auth_line(tl_s("F1"), aa, bx, by, ctxi, &hc.c1, tl_s("read"), tl_strs1(tl_s("a.txt")), Some(tl_strs1(tl_s("a.txt"))));
+    h_dump_logs(tl_s("F1"), aa, bx, by, ctxi);
+    let deny_ctx: i64 = h_ctx(aa, bx, by);
+    h_set_policy(aa, bx, by, deny_ctx, h_rules1(h_rule(tl_s("read"), tl_s("*"), perm_effect_deny())));
+    h_scripted(aa, bx, by, deny_ctx);
+    h_auth_line(tl_s("F2"), aa, bx, by, deny_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("a.txt")), Some(tl_strs1(tl_s("a.txt"))));
+    h_allows_line(tl_s("F3"), aa, bx, by, deny_ctx, tl_s("read"), tl_strs1(tl_s("a.txt")));
+    h_allows_line(tl_s("F4"), aa, bx, by, ctxi, tl_s("read"), tl_strs1(tl_s("a.txt")));
+    let ask_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, ask_ctx);
+    aa.a1s[ask_ctx].save_logging = true;
+    tl_reset_logs(aa, bx, by, ask_ctx);
+    h_set_queue1(aa, bx, by, ask_ctx, h_once());
+    h_auth_line(tl_s("F5"), aa, bx, by, ask_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("a.txt")), Some(tl_strs1(tl_s("a.txt"))));
+    h_dump_logs(tl_s("F5"), aa, bx, by, ask_ctx);
+    tl_reset_logs(aa, bx, by, ask_ctx);
+    h_set_queue1(aa, bx, by, ask_ctx, h_always());
+    h_auth_line(tl_s("F6"), aa, bx, by, ask_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("a.txt")), Some(h_strs2(tl_s("a.txt"), tl_s("b.txt"))));
+    h_auth_line(tl_s("F7"), aa, bx, by, ask_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("b.txt")), Some(tl_strs1(tl_s("b.txt"))));
+    h_allows_line(tl_s("F8"), aa, bx, by, ask_ctx, tl_s("read"), tl_strs1(tl_s("a.txt")));
+    h_dump_logs(tl_s("F8"), aa, bx, by, ask_ctx);
+    tl_reset_logs(aa, bx, by, ask_ctx);
+    h_set_queue1(aa, bx, by, ask_ctx, h_always());
+    h_auth_line(tl_s("F9"), aa, bx, by, ask_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("a.txt")), None);
+    h_dump_logs(tl_s("F9"), aa, bx, by, ask_ctx);
+    tl_reset_logs(aa, bx, by, ask_ctx);
+    h_set_queue1(aa, bx, by, ask_ctx, h_reject(Some(tl_s("use grep instead"))));
+    h_auth_line(tl_s("F10"), aa, bx, by, ask_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("a.txt")), Some(tl_strs1(tl_s("a.txt"))));
+    h_line(h_cat(tl_s("F11 declined="), tl_b2s(aa.a2s[ask_ctx].declined)));
+    tl_reset_logs(aa, bx, by, ask_ctx);
+    h_set_queue1(aa, bx, by, ask_ctx, h_reject(None));
+    h_auth_line(tl_s("F12"), aa, bx, by, ask_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("a.txt")), Some(tl_strs1(tl_s("a.txt"))));
+    h_line(h_cat(tl_s("F13 declined="), tl_b2s(aa.a2s[ask_ctx].declined)));
+    h_auth_line(tl_s("F14"), aa, bx, by, ask_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("a.txt")), Some(tl_strs1(tl_s("a.txt"))));
+    tl_reset_declined(aa, bx, by, ask_ctx);
+    h_line(h_cat(tl_s("F15 declined="), tl_b2s(aa.a2s[ask_ctx].declined)));
+}
+
+fn h_sec_f2(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let managed_deny: Vec<PermManagedStatement> = h_managed1(tl_s("tool.use"), tl_s("read:*"), tl_s("deny"), tl_s("org says no"));
+    let mgmt_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, mgmt_ctx);
+    h_scripted(aa, bx, by, mgmt_ctx);
+    aa.a1s[mgmt_ctx].managed = managed_deny;
+    tl_reset_logs(aa, bx, by, mgmt_ctx);
+    h_auth_line(tl_s("F16"), aa, bx, by, mgmt_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("a.txt")), Some(tl_strs1(tl_s("a.txt"))));
+    let managed_ask: Vec<PermManagedStatement> = h_managed1(tl_s("experimental.tool.auto"), tl_s("read:*"), tl_s("deny"), str_empty());
+    let mgmt_ask_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, mgmt_ask_ctx);
+    h_scripted(aa, bx, by, mgmt_ask_ctx);
+    aa.a1s[mgmt_ask_ctx].managed = managed_ask;
+    tl_reset_logs(aa, bx, by, mgmt_ask_ctx);
+    h_set_queue1(aa, bx, by, mgmt_ask_ctx, h_once());
+    h_auth_line(tl_s("F17"), aa, bx, by, mgmt_ask_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("a.txt")), Some(tl_strs1(tl_s("a.txt"))));
+    h_dump_logs(tl_s("F17"), aa, bx, by, mgmt_ask_ctx);
+    let mgmt_unattended: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, mgmt_unattended);
+    h_scripted(aa, bx, by, mgmt_unattended);
+    aa.a1s[mgmt_unattended].managed = managed_ask;
+    aa.a1s[mgmt_unattended].has_unattended = true;
+    aa.a1s[mgmt_unattended].unattended = h_rules1(h_rule(tl_s("*"), tl_s("*"), perm_effect_allow()));
+    tl_reset_logs(aa, bx, by, mgmt_unattended);
+    h_auth_line(tl_s("F18"), aa, bx, by, mgmt_unattended, &hc.c1, tl_s("read"), tl_strs1(tl_s("a.txt")), Some(tl_strs1(tl_s("a.txt"))));
+    let managed_save_deny: Vec<PermManagedStatement> = h_managed1(tl_s("experimental.permission.save"), tl_s("read:*"), tl_s("deny"), str_empty());
+    let save_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, save_ctx);
+    aa.a1s[save_ctx].save_logging = true;
+    aa.a1s[save_ctx].managed = managed_save_deny;
+    tl_reset_logs(aa, bx, by, save_ctx);
+    h_set_queue1(aa, bx, by, save_ctx, h_always());
+    h_auth_line(tl_s("F19"), aa, bx, by, save_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("a.txt")), Some(tl_strs1(tl_s("a.txt"))));
+    h_dump_logs(tl_s("F19"), aa, bx, by, save_ctx);
+    let unattended_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, unattended_ctx);
+    aa.a1s[unattended_ctx].has_unattended = true;
+    aa.a1s[unattended_ctx].unattended = h_rules1(h_rule(tl_s("read"), tl_s("a.txt"), perm_effect_allow()));
+    tl_reset_logs(aa, bx, by, unattended_ctx);
+    h_auth_line(tl_s("F20"), aa, bx, by, unattended_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("a.txt")), Some(tl_strs1(tl_s("a.txt"))));
+    h_auth_line(tl_s("F21"), aa, bx, by, unattended_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("b.txt")), Some(tl_strs1(tl_s("b.txt"))));
+}
+
+fn h_sec_f3(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let wild_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, wild_ctx);
+    h_set_policy(aa, bx, by, wild_ctx, h_rules4(
+        h_rule(tl_s("read"), tl_s("*.env"), perm_effect_ask()),
+        h_rule(tl_s("read"), tl_s("*"), perm_effect_allow()),
+        h_rule(tl_s("shell"), tl_s("printf *"), perm_effect_allow()),
+        h_rule(tl_s("shell"), tl_s("*"), perm_effect_deny())));
+    tl_reset_logs(aa, bx, by, wild_ctx);
+    h_auth_line(tl_s("F22"), aa, bx, by, wild_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("x.env")), Some(tl_strs1(tl_s("x.env"))));
+    h_auth_line(tl_s("F23"), aa, bx, by, wild_ctx, &hc.c1, tl_s("shell"), tl_strs1(tl_s("printf hi")), Some(tl_strs1(tl_s("*"))));
+    h_auth_line(tl_s("F24"), aa, bx, by, wild_ctx, &hc.c1, tl_s("shell"), tl_strs1(tl_s("rm -rf /")), Some(tl_strs1(tl_s("*"))));
+    h_auth_line(tl_s("F25"), aa, bx, by, wild_ctx, &hc.c1, tl_s("artifact_publish"), tl_strs1(tl_s("dest:public")), Some(tl_strs1(tl_s("dest:public"))));
+    h_set_queue1(aa, bx, by, wild_ctx, h_once());
+    h_auth_line(tl_s("F26"), aa, bx, by, wild_ctx, &hc.c1, tl_s("artifact_publish"), tl_strs1(tl_s("dest:public")), Some(tl_strs1(tl_s("dest:public"))));
+    h_dump_logs(tl_s("F26"), aa, bx, by, wild_ctx);
+    let win_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, win_ctx);
+    h_set_policy(aa, bx, by, win_ctx, h_rules1(h_rule(tl_s("read"), tl_s("c:/x.txt"), perm_effect_allow())));
+    tl_reset_logs(aa, bx, by, win_ctx);
+    h_auth_line(tl_s("F27"), aa, bx, by, win_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("C:/X.TXT")), Some(tl_strs1(tl_s("C:/X.TXT"))));
+    h_auth_line(tl_s("F28"), aa, bx, by, win_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("c:\\x.txt")), Some(tl_strs1(tl_s("c:\\x.txt"))));
+    let scoped_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, scoped_ctx);
+    aa.a1s[scoped_ctx].permission_scope = Some(tl_s("proj1"));
+    tl_reset_logs(aa, bx, by, scoped_ctx);
+    h_set_queue1(aa, bx, by, scoped_ctx, h_once());
+    h_auth_line(tl_s("F29"), aa, bx, by, scoped_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("a.txt")), Some(tl_strs1(tl_s("a.txt"))));
+    h_dump_logs(tl_s("F29"), aa, bx, by, scoped_ctx);
+    let saved_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, saved_ctx);
+    aa.a1s[saved_ctx].saved.push(PermSavedPair { action: tl_s("read"), resource: tl_s("a.txt") });
+    tl_reset_logs(aa, bx, by, saved_ctx);
+    h_auth_line(tl_s("F30"), aa, bx, by, saved_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("a.txt")), Some(tl_strs1(tl_s("a.txt"))));
+    h_allows_line(tl_s("F31"), aa, bx, by, saved_ctx, tl_s("read"), tl_strs1(tl_s("a.txt")));
+    h_allows_line(tl_s("F32"), aa, bx, by, saved_ctx, tl_s("read"), tl_strs1(tl_s("b.txt")));
+    let default_ctx: i64 = h_ctx(aa, bx, by);
+    tl_reset_logs(aa, bx, by, default_ctx);
+    h_show_run(tl_s("F33"), aa, bx, by, default_ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("a.txt"))));
+    let dyn_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, dyn_ctx);
+    h_scripted(aa, bx, by, dyn_ctx);
+    aa.a1s[dyn_ctx].managed_dynamic = true;
+    aa.a1s[dyn_ctx].mgmt_flag = false;
+    aa.a1s[dyn_ctx].managed = h_managed1(tl_s("tool.use"), tl_s("read:*"), tl_s("deny"), tl_s("org says no"));
+    tl_reset_logs(aa, bx, by, dyn_ctx);
+    h_auth_line(tl_s("F34"), aa, bx, by, dyn_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("a.txt")), Some(tl_strs1(tl_s("a.txt"))));
+    aa.a1s[dyn_ctx].mgmt_flag = true;
+    h_auth_line(tl_s("F35"), aa, bx, by, dyn_ctx, &hc.c1, tl_s("read"), tl_strs1(tl_s("a.txt")), Some(tl_strs1(tl_s("a.txt"))));
+    let shell_deny_nodes: Vec<PermPolicyNode> = Vec::new();
+    let shell_deny_root: i64 = perm_policy_rules(&shell_deny_nodes, h_rules1(h_rule(tl_s("shell"), tl_s("*"), perm_effect_deny())));
+    h_line(h_cat(tl_s("F36 has_deny="), tl_b2s(perm_has_deny(&shell_deny_nodes, shell_deny_root, tl_s("shell")))));
+    let allow_nodes: Vec<PermPolicyNode> = Vec::new();
+    let allow_root: i64 = perm_policy_rules(&allow_nodes, h_rules1(h_rule(tl_s("*"), tl_s("*"), perm_effect_allow())));
+    h_line(h_cat(tl_s("F37 has_deny="), tl_b2s(perm_has_deny(&allow_nodes, allow_root, tl_s("shell")))));
+}
+
+// ---------- G read ----------
+
+fn h_sec_g1(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_show_result_run(tl_s("G1"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("a.txt"))));
+    h_show_run(tl_s("G2"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj2(tl_s("path"), tl_json_str(tl_s("a.txt")), tl_s("offset"), tl_json_int(2)));
+    h_show_run(tl_s("G3"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj2(tl_s("path"), tl_json_str(tl_s("a.txt")), tl_s("offset"), tl_json_int(5)));
+    h_show_run(tl_s("G4"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj2(tl_s("path"), tl_json_str(tl_s("a.txt")), tl_s("offset"), tl_json_int(0 - 3)));
+    h_show_run(tl_s("G5"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj2(tl_s("path"), tl_json_str(tl_s("a.txt")), tl_s("offset"), Json::Float(4611686018427387904)));
+    h_show_run(tl_s("G6"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj2(tl_s("path"), tl_json_str(tl_s("a.txt")), tl_s("offset"), Json::Float(4612811918334230528)));
+    h_show_run(tl_s("G7"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("offset"), tl_json_str(tl_s("x"))));
+    h_show_run(tl_s("G8"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_int(7)));
+    h_show_run(tl_s("G9"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj2(tl_s("path"), tl_json_str(tl_s("a.txt")), tl_s("limit"), tl_json_int(0)));
+    h_show_run(tl_s("G10"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj2(tl_s("path"), tl_json_str(tl_s("a.txt")), tl_s("limit"), tl_json_int(0 - 1)));
+    h_show_run(tl_s("G11"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_arr0());
+    h_show_run(tl_s("G12"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("nope.txt"))));
+    h_show_run(tl_s("G13"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("big.txt"))));
+    h_show_run(tl_s("G14"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("empty.txt"))));
+    h_show_run(tl_s("G15"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("over.txt"))));
+    h_show_run(tl_s("G16"), aa, bx, by, hi.cm_ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("over.txt"))));
+    h_show_run(tl_s("G17"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("dir"))));
+    h_show_run(tl_s("G18"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("emptydir"))));
+    h_show_run(tl_s("G19"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj2(tl_s("path"), tl_json_str(tl_s("dirnext")), tl_s("offset"), tl_json_int(1)));
+    h_show_run(tl_s("G20"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("img.png"))));
+    h_show_run(tl_s("G21"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("imgbad.png"))));
+    h_show_run(tl_s("G22"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("imgunavail.png"))));
+    h_show_run(tl_s("G23"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("imgbig.png"))));
+    h_show_run(tl_s("G24"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("doc.pdf"))));
+    h_show_run(tl_s("G25"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("audio.mp3"))));
+    h_show_run(tl_s("G26"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("hint.txt"))));
+}
+
+fn h_sec_g2(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let hint_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, hint_ctx);
+    h_set_queue2(aa, bx, by, hint_ctx, h_once(), h_once());
+    h_show_run(tl_s("G27"), aa, bx, by, hint_ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("hint.txt"))));
+    h_dump_logs(tl_s("G27"), aa, bx, by, hint_ctx);
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_show_run(tl_s("G28"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("/ext/a.txt"))));
+    let ext_deny_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, ext_deny_ctx);
+    h_set_policy(aa, bx, by, ext_deny_ctx, h_rules2(
+        h_rule(tl_s("external_directory"), tl_s("*"), perm_effect_deny()),
+        h_rule(tl_s("*"), tl_s("*"), perm_effect_allow())));
+    h_show_run(tl_s("G29"), aa, bx, by, ext_deny_ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("/ext/a.txt"))));
+    let discover_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, discover_ctx);
+    h_scripted(aa, bx, by, discover_ctx);
+    bx.b1s[discover_ctx].discover_script = true;
+    tl_reset_logs(aa, bx, by, discover_ctx);
+    h_show_run(tl_s("G30"), aa, bx, by, discover_ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("dir"))));
+    h_show_run(tl_s("G31"), aa, bx, by, discover_ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("/ext/a.txt"))));
+    h_show_run(tl_s("G32"), aa, bx, by, discover_ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("nope.txt"))));
+    h_dump_logs(tl_s("G32"), aa, bx, by, discover_ctx);
+    tl_reset_logs(aa, bx, by, hi.skill_ctx);
+    h_show_run(tl_s("G33"), aa, bx, by, hi.skill_ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("skill://s1/SKILL.md"))));
+    h_show_run(tl_s("G34"), aa, bx, by, hi.skill_ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("skill://s1/notes.md"))));
+    h_show_run(tl_s("G35"), aa, bx, by, hi.skill_ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("skill://s1/missing.md"))));
+    h_show_run(tl_s("G36"), aa, bx, by, hi.skill_ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("skill://nope/SKILL.md"))));
+    h_show_run(tl_s("G37"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("skill://s1/SKILL.md"))));
+    let disk_skill_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, disk_skill_ctx);
+    h_scripted(aa, bx, by, disk_skill_ctx);
+    let disk_skill: TlSkill = h_skill1();
+    disk_skill.path = tl_s("/skills/s1/SKILL.md");
+    bx.b1s[disk_skill_ctx].skills.push(disk_skill);
+    bx.b1s[disk_skill_ctx].skill_resolve_script = 1;
+    h_show_run(tl_s("G38"), aa, bx, by, disk_skill_ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("skill://s1/SKILL.md"))));
+}
+
+// ---------- H glob ----------
+
+fn h_sec_h(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_show_result_run(tl_s("H1"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("glob"), h_obj1(tl_s("pattern"), tl_json_str(tl_s("*.txt"))));
+    h_show_run(tl_s("H2"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("glob"), h_obj1(tl_s("pattern"), tl_json_str(tl_s("*.none"))));
+    h_show_run(tl_s("H3"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("glob"), h_obj2(tl_s("pattern"), tl_json_str(tl_s("many")), tl_s("limit"), tl_json_int(2)));
+    h_show_run(tl_s("H4"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("glob"), h_obj2(tl_s("pattern"), tl_json_str(tl_s("many")), tl_s("limit"), tl_json_int(10)));
+    h_show_run(tl_s("H5"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("glob"), h_obj2(tl_s("pattern"), tl_json_str(tl_s("hidden")), tl_s("hidden"), tl_json_bool(true)));
+    h_show_run(tl_s("H6"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("glob"), h_obj1(tl_s("pattern"), tl_json_str(tl_s("hidden"))));
+    h_show_run(tl_s("H7"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("glob"), h_obj0());
+    h_show_run(tl_s("H8"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("glob"), h_obj1(tl_s("pattern"), tl_json_int(3)));
+    h_show_run(tl_s("H9"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("glob"), h_obj2(tl_s("pattern"), tl_json_str(tl_s("*.txt")), tl_s("limit"), tl_json_int(0)));
+    h_show_run(tl_s("H10"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("glob"), h_obj2(tl_s("pattern"), tl_json_str(tl_s("*.txt")), tl_s("limit"), Json::Float(4611686018427387904)));
+    h_show_run(tl_s("H11"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("glob"), h_obj2(tl_s("pattern"), tl_json_str(tl_s("*.txt")), tl_s("path"), tl_json_str(tl_s("missingdir"))));
+    h_show_run(tl_s("H12"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("glob"), tl_json_str(tl_s("x")));
+    h_show_run(tl_s("H13"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("glob"), h_obj2(tl_s("pattern"), tl_json_str(tl_s("*.txt")), tl_s("hidden"), tl_json_str(tl_s("yes"))));
+    tl_reset_logs(aa, bx, by, hi.glob_ask_ctx);
+    h_set_queue1(aa, bx, by, hi.glob_ask_ctx, h_once());
+    h_show_run(tl_s("H14"), aa, bx, by, hi.glob_ask_ctx, tl_s("c1"), tl_s("glob"), h_obj3(tl_s("pattern"), tl_json_str(tl_s("*.txt")), tl_s("path"), tl_json_str(tl_s("src")), tl_s("limit"), tl_json_int(5)));
+    h_dump_logs(tl_s("H14"), aa, bx, by, hi.glob_ask_ctx);
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_show_run(tl_s("H15"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("glob"), h_obj2(tl_s("pattern"), tl_json_str(tl_s("*.txt")), tl_s("path"), tl_json_str(tl_s("/ext"))));
+}
+
+// ---------- I grep ----------
+
+fn h_sec_i(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_show_result_run(tl_s("I1"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("grep"), h_obj1(tl_s("pattern"), tl_json_str(tl_s("needle"))));
+    h_show_run(tl_s("I2"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("grep"), h_obj1(tl_s("pattern"), tl_json_str(tl_s("nomatch"))));
+    h_show_run(tl_s("I3"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("grep"), h_obj1(tl_s("pattern"), tl_json_str(tl_s("Case"))));
+    h_show_run(tl_s("I4"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("grep"), h_obj2(tl_s("pattern"), tl_json_str(tl_s("Case")), tl_s("caseSensitive"), tl_json_bool(true)));
+    h_show_run(tl_s("I5"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("grep"), h_obj2(tl_s("pattern"), tl_json_str(tl_s("needle")), tl_s("limit"), tl_json_int(1)));
+    h_show_run(tl_s("I6"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("grep"), h_obj1(tl_s("pattern"), tl_json_str(str_empty())));
+    h_show_run(tl_s("I7"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("grep"), h_obj1(tl_s("pattern"), tl_json_str(tl_s("[bad"))));
+    h_show_run(tl_s("I8"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("grep"), h_obj2(tl_s("pattern"), tl_json_str(tl_s("needle")), tl_s("path"), tl_json_str(tl_s("missingdir"))));
+    h_show_run(tl_s("I9"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("grep"), h_obj2(tl_s("pattern"), tl_json_str(tl_s("needle")), tl_s("limit"), tl_json_int(0)));
+    h_show_run(tl_s("I10"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("grep"), h_obj2(tl_s("pattern"), tl_json_str(tl_s("needle")), tl_s("literal"), tl_json_int(1)));
+    tl_reset_logs(aa, bx, by, hi.glob_ask_ctx);
+    h_set_queue1(aa, bx, by, hi.glob_ask_ctx, h_once());
+    h_show_run(tl_s("I11"), aa, bx, by, hi.glob_ask_ctx, tl_s("c1"), tl_s("grep"), h_obj3(tl_s("pattern"), tl_json_str(tl_s("needle")), tl_s("include"), tl_json_str(tl_s("*.txt")), tl_s("literal"), tl_json_bool(true)));
+    h_dump_logs(tl_s("I11"), aa, bx, by, hi.glob_ask_ctx);
+}
+
+// ---------- J edit/write ----------
+
+fn h_edit_input(path: Str, old_string: Str, new_string: Str) -> Json {
+    return h_obj3(tl_s("path"), tl_json_str(path), tl_s("oldString"), tl_json_str(old_string), tl_s("newString"), tl_json_str(new_string));
+}
+
+fn h_sec_j1(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_show_result_run(tl_s("J1"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("edit"), h_edit_input(tl_s("a.txt"), tl_s("hello"), tl_s("goodbye")));
+    h_show_run(tl_s("J2"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("edit"), h_edit_input(tl_s("b.txt"), tl_s("one"), tl_s("two")));
+    h_show_run(tl_s("J3"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("edit"), h_obj4(tl_s("path"), tl_json_str(tl_s("b.txt")), tl_s("oldString"), tl_json_str(tl_s("one")), tl_s("newString"), tl_json_str(tl_s("two")), tl_s("replaceAll"), tl_json_bool(true)));
+    h_show_run(tl_s("J4"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("edit"), h_edit_input(tl_s("a.txt"), tl_s("zzz"), tl_s("yyy")));
+    h_show_run(tl_s("J5"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("edit"), h_edit_input(tl_s("a.txt"), tl_s("missing old"), tl_s("hello needle\nsecond")));
+    let noallow_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, noallow_ctx);
+    h_set_policy(aa, bx, by, noallow_ctx, h_rules2(
+        h_rule(tl_s("edit"), tl_s("*"), perm_effect_allow()),
+        h_rule(tl_s("read"), tl_s("*"), perm_effect_deny())));
+    h_show_run(tl_s("J6"), aa, bx, by, noallow_ctx, tl_s("c1"), tl_s("edit"), h_edit_input(tl_s("a.txt"), tl_s("missing old"), tl_s("hello needle\nsecond")));
+    h_show_run(tl_s("J7"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("edit"), h_edit_input(tl_s("a.txt"), tl_s("hello"), tl_s("hello")));
+    h_show_run(tl_s("J8"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("edit"), h_edit_input(tl_s("a.txt"), str_empty(), tl_s("x")));
+    h_show_run(tl_s("J9"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("edit"), h_edit_input(tl_s("nope.txt"), tl_s("a"), tl_s("b")));
+    h_show_run(tl_s("J10"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("edit"), h_edit_input(tl_s("dir"), tl_s("a"), tl_s("b")));
+    h_show_run(tl_s("J11"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("edit"), h_obj2(tl_s("path"), tl_json_str(tl_s("a.txt")), tl_s("oldString"), tl_json_str(tl_s("hello"))));
+    h_show_run(tl_s("J12"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("edit"), h_obj4(tl_s("path"), tl_json_str(tl_s("a.txt")), tl_s("oldString"), tl_json_str(tl_s("hello")), tl_s("newString"), tl_json_str(tl_s("hi")), tl_s("replaceAll"), tl_json_str(tl_s("yes"))));
+    h_show_run(tl_s("J13"), aa, bx, by, hi.fmt_ctx, tl_s("c1"), tl_s("edit"), h_edit_input(tl_s("a.txt"), tl_s("second"), tl_s("third")));
+    h_line(h_cat(tl_s("J13 fmt="), tl_strs_s(&aa.a2s[hi.fmt_ctx].fmt_calls)));
+    h_show_run(tl_s("J14"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("edit"), h_edit_input(tl_s("/ext/a.txt"), tl_s("hello"), tl_s("hi")));
+    tl_reset_logs(aa, bx, by, hi.glob_ask_ctx);
+    h_set_queue2(aa, bx, by, hi.glob_ask_ctx, h_once(), h_once());
+    h_show_run(tl_s("J15"), aa, bx, by, hi.glob_ask_ctx, tl_s("c1"), tl_s("edit"), h_edit_input(tl_s("/ext/a.txt"), tl_s("hello"), tl_s("hi")));
+    h_dump_logs(tl_s("J15"), aa, bx, by, hi.glob_ask_ctx);
+}
+
+fn h_sec_j2(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    h_show_result_run(tl_s("J16"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("write"), h_obj2(tl_s("path"), tl_json_str(tl_s("new.txt")), tl_s("content"), tl_json_str(tl_s("fresh\n"))));
+    h_show_run(tl_s("J17"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("write"), h_obj2(tl_s("path"), tl_json_str(tl_s("a.txt")), tl_s("content"), tl_json_str(tl_s("overwritten\n"))));
+    h_show_run(tl_s("J18"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("write"), h_obj2(tl_s("path"), tl_json_str(tl_s("dir")), tl_s("content"), tl_json_str(tl_s("x"))));
+    h_show_run(tl_s("J19"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("write"), h_obj1(tl_s("path"), tl_json_str(tl_s("new.txt"))));
+    h_show_run(tl_s("J20"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("write"), h_obj2(tl_s("path"), tl_json_str(tl_s("/ext/new.txt")), tl_s("content"), tl_json_str(tl_s("x"))));
+    tl_reset_logs(aa, bx, by, hi.glob_ask_ctx);
+    h_set_queue1(aa, bx, by, hi.glob_ask_ctx, h_once());
+    h_show_run(tl_s("J21"), aa, bx, by, hi.glob_ask_ctx, tl_s("c1"), tl_s("write"), h_obj2(tl_s("path"), tl_json_str(tl_s("new.txt")), tl_s("content"), tl_json_str(tl_s("fresh\n"))));
+    h_dump_logs(tl_s("J21"), aa, bx, by, hi.glob_ask_ctx);
+}
+
+// ---------- K patch ----------
+
+fn h_patch_input(text: Str) -> Json {
+    return h_obj1(tl_s("patchText"), tl_json_str(text));
+}
+
+fn h_sec_k(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_show_result_run(tl_s("K1"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("patch"), h_patch_input(tl_s("*** Begin Patch\n*** Add File: hello.txt\n+Hello world\n*** End Patch")));
+    h_show_run(tl_s("K2"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("patch"), h_patch_input(tl_s("*** Begin Patch\n*** Update File: a.txt\n@@\n hello needle\n-second\n+third\n*** End Patch")));
+    h_show_run(tl_s("K3"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("patch"), h_patch_input(tl_s("*** Begin Patch\n*** Update File: a.txt\n*** Move to: moved.txt\n@@\n-second\n+third\n*** End Patch")));
+    h_show_run(tl_s("K4"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("patch"), h_patch_input(tl_s("*** Begin Patch\n*** Delete File: b.txt\n*** End Patch")));
+    h_show_run(tl_s("K5"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("patch"), h_patch_input(tl_s("*** Begin Patch\n*** Delete File: nope.txt\n*** End Patch")));
+    h_show_run(tl_s("K6"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("patch"), h_patch_input(tl_s("*** Begin Patch\n*** Update File: a.txt\n@@\n-missing line\n+new\n*** End Patch")));
+    h_show_run(tl_s("K7"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("patch"), h_patch_input(str_empty()));
+    h_show_run(tl_s("K8"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("patch"), h_patch_input(tl_s("*** Begin Patch\n*** End Patch")));
+    h_show_run(tl_s("K9"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("patch"), h_patch_input(tl_s("*** Add File: x\n+y\n*** End Patch")));
+    h_show_run(tl_s("K10"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("patch"), h_patch_input(tl_s("*** Begin Patch\n*** Add File: x\n+y")));
+    h_show_run(tl_s("K11"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("patch"), h_patch_input(tl_s("*** Begin Patch\n*** Bogus File: x\n*** End Patch")));
+    h_show_run(tl_s("K12"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("patch"), h_patch_input(tl_s("*** Begin Patch\n*** Update File: a.txt\n*** End Patch")));
+    h_show_run(tl_s("K13"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("patch"), h_patch_input(tl_s("*** Begin Patch\n*** Add File: n1.txt\n+one\n*** Update File: b.txt\n@@\n-one\n+uno\n*** Delete File: a.txt\n*** End Patch")));
+    h_show_run(tl_s("K14"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("patch"), h_patch_input(tl_s("*** Begin Patch\n*** Update File: nope.txt\n@@\n-a\n+b\n*** End Patch")));
+    h_show_run(tl_s("K15"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("patch"), h_obj0());
+    tl_reset_logs(aa, bx, by, hi.glob_ask_ctx);
+    h_set_queue1(aa, bx, by, hi.glob_ask_ctx, h_once());
+    h_show_run(tl_s("K16"), aa, bx, by, hi.glob_ask_ctx, tl_s("c1"), tl_s("patch"), h_patch_input(tl_s("*** Begin Patch\n*** Update File: a.txt\n@@\n-second\n+third\n*** End Patch")));
+    h_dump_logs(tl_s("K16"), aa, bx, by, hi.glob_ask_ctx);
+    tl_reset_logs(aa, bx, by, hi.glob_ask_ctx);
+    h_set_queue2(aa, bx, by, hi.glob_ask_ctx, h_once(), h_once());
+    h_show_run(tl_s("K17"), aa, bx, by, hi.glob_ask_ctx, tl_s("c1"), tl_s("patch"), h_patch_input(tl_s("*** Begin Patch\n*** Add File: /ext/new.txt\n+x\n*** End Patch")));
+    h_dump_logs(tl_s("K17"), aa, bx, by, hi.glob_ask_ctx);
+    h_show_run(tl_s("K18"), aa, bx, by, hi.fmt_ctx, tl_s("c1"), tl_s("patch"), h_patch_input(tl_s("*** Begin Patch\n*** Add File: f.txt\n+x\n*** End Patch")));
+    h_line(h_cat(tl_s("K18 fmt="), tl_strs_s(&aa.a2s[hi.fmt_ctx].fmt_calls)));
+}
+
+// ---------- L shell ----------
+
+fn h_shell_input(command: Str) -> Json {
+    return h_obj1(tl_s("command"), tl_json_str(command));
+}
+
+fn h_sec_l1(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_show_result_run(tl_s("L1"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("printf hi")));
+    h_show_run(tl_s("L2"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("printf out; exit 3")));
+    h_show_run(tl_s("L3"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("true")));
+    h_show_run(tl_s("L4"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("false")));
+    h_show_run(tl_s("L5"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("sigterm")));
+    h_show_run(tl_s("L6"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("sigunknown")));
+    h_show_run(tl_s("L7"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_obj2(tl_s("command"), tl_json_str(tl_s("timeoutcmd")), tl_s("timeout"), tl_json_int(5000)));
+    h_show_run(tl_s("L8"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_obj2(tl_s("command"), tl_json_str(tl_s("timeoutcmd")), tl_s("timeout"), tl_json_int(999999999)));
+    h_show_run(tl_s("L9"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("timeoutcmd")));
+    h_show_run(tl_s("L10"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_obj2(tl_s("command"), tl_json_str(tl_s("timeoutcmd")), tl_s("timeout"), tl_json_int(0)));
+    h_show_run(tl_s("L11"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_obj2(tl_s("command"), tl_json_str(tl_s("timeoutcmd")), tl_s("timeout"), tl_json_int(1500)));
+    let cm_timeout_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, cm_timeout_ctx);
+    h_scripted(aa, bx, by, cm_timeout_ctx);
+    aa.a2s[cm_timeout_ctx].codemode = true;
+    bx.b1s[cm_timeout_ctx].codemode_shell_timeout = true;
+    h_show_run(tl_s("L12"), aa, bx, by, cm_timeout_ctx, tl_s("c1"), tl_s("shell"), h_obj2(tl_s("command"), tl_json_str(tl_s("timeoutcmd")), tl_s("timeout"), tl_json_int(999999999)));
+    h_show_run(tl_s("L13"), aa, bx, by, cm_timeout_ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("timeoutcmd")));
+    let cm_ctx2: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, cm_ctx2);
+    h_scripted(aa, bx, by, cm_ctx2);
+    aa.a2s[cm_ctx2].codemode = true;
+    h_show_run(tl_s("L14"), aa, bx, by, cm_ctx2, tl_s("c1"), tl_s("shell"), h_obj2(tl_s("command"), tl_json_str(tl_s("timeoutcmd")), tl_s("timeout"), tl_json_int(999999999)));
+    h_show_run(tl_s("L15"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_obj3(tl_s("command"), tl_json_str(tl_s("timeoutcmd")), tl_s("timeout"), tl_json_int(7000), tl_s("background"), tl_json_bool(true)));
+}
+
+fn h_sec_l2(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let join_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, join_ctx);
+    h_scripted(aa, bx, by, join_ctx);
+    bx.b1s[join_ctx].subagent_join = true;
+    h_show_run(tl_s("L16"), aa, bx, by, join_ctx, tl_s("c1"), tl_s("shell"), h_obj2(tl_s("command"), tl_json_str(tl_s("timeoutcmd")), tl_s("persistent"), tl_json_bool(true)));
+    h_show_run(tl_s("L17"), aa, bx, by, join_ctx, tl_s("c1"), tl_s("shell"), h_obj2(tl_s("command"), tl_json_str(tl_s("persistcmd")), tl_s("persistent"), tl_json_bool(true)));
+    let auto_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, auto_ctx);
+    h_scripted(aa, bx, by, auto_ctx);
+    bx.b1s[auto_ctx].subagent_join = true;
+    bx.b1s[auto_ctx].automation = true;
+    h_show_run(tl_s("L18"), aa, bx, by, auto_ctx, tl_s("c1"), tl_s("shell"), h_obj2(tl_s("command"), tl_json_str(tl_s("persistcmd")), tl_s("persistent"), tl_json_bool(true)));
+    h_show_run(tl_s("L19"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_obj2(tl_s("command"), tl_json_str(tl_s("sleepbg")), tl_s("background"), tl_json_bool(true)));
+    let wait_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, wait_ctx);
+    h_scripted(aa, bx, by, wait_ctx);
+    bx.b1s[wait_ctx].wait_offered = true;
+    h_show_run(tl_s("L20"), aa, bx, by, wait_ctx, tl_s("c1"), tl_s("shell"), h_obj2(tl_s("command"), tl_json_str(tl_s("sleepbg")), tl_s("background"), tl_json_bool(true)));
+    h_show_run(tl_s("L21"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("interruptme")));
+    h_show_run(tl_s("L22"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("sysraise")));
+    h_show_run(tl_s("L23"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("unixraise")));
+    h_show_run(tl_s("L24"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("bigout")));
+    let out_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, out_ctx);
+    h_scripted(aa, bx, by, out_ctx);
+    bx.b1s[out_ctx].tool_output = Some(TlToolOutput { directory: tl_s("/data/tool-output"), max_lines: 3, max_bytes: 100000 });
+    h_show_run(tl_s("L25"), aa, bx, by, out_ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("bigout")));
+    let env_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, env_ctx);
+    h_scripted(aa, bx, by, env_ctx);
+    let shell_env: Vec<TlPair> = Vec::new();
+    shell_env.push(tl_pair(tl_s("FOO"), tl_s("bar")));
+    shell_env.push(tl_pair(tl_s("BAZ"), tl_s("qux")));
+    bx.b1s[env_ctx].shell_env = Some(shell_env);
+    h_show_run(tl_s("L26"), aa, bx, by, env_ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("envcmd")));
+    h_show_run(tl_s("L27"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("envcmd")));
+    let fish_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, fish_ctx);
+    h_scripted(aa, bx, by, fish_ctx);
+    bx.b1s[fish_ctx].shell_name = Some(tl_s("fish"));
+    h_show_run(tl_s("L28"), aa, bx, by, fish_ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("shellcmd")));
+    h_show_run(tl_s("L29"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("shellcmd")));
+}
+
+fn h_sec_l3(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    h_show_run(tl_s("L30"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_obj2(tl_s("command"), tl_json_str(tl_s("printf hi")), tl_s("workdir"), tl_json_str(tl_s("missingdir"))));
+    h_show_run(tl_s("L31"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_obj2(tl_s("command"), tl_json_str(tl_s("printf hi")), tl_s("workdir"), tl_json_str(tl_s("a.txt"))));
+    h_show_run(tl_s("L32"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_obj2(tl_s("command"), tl_json_str(tl_s("printf hi")), tl_s("workdir"), tl_json_str(tl_s("/ext"))));
+    h_show_run(tl_s("L33"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_obj0());
+    h_show_run(tl_s("L34"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_obj2(tl_s("command"), tl_json_str(tl_s("printf hi")), tl_s("timeout"), tl_json_int(0 - 5)));
+    h_show_run(tl_s("L35"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_obj2(tl_s("command"), tl_json_str(tl_s("printf hi")), tl_s("background"), tl_json_str(tl_s("yes"))));
+    h_show_run(tl_s("L36"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_arr0());
+    tl_reset_logs(aa, bx, by, hi.glob_ask_ctx);
+    h_set_queue1(aa, bx, by, hi.glob_ask_ctx, h_once());
+    h_show_run(tl_s("L37"), aa, bx, by, hi.glob_ask_ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("opaque cmd")));
+    h_dump_logs(tl_s("L37"), aa, bx, by, hi.glob_ask_ctx);
+    let shell_deny_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, shell_deny_ctx);
+    h_set_policy(aa, bx, by, shell_deny_ctx, h_rules2(
+        h_rule(tl_s("shell"), tl_s("rm *"), perm_effect_deny()),
+        h_rule(tl_s("*"), tl_s("*"), perm_effect_allow())));
+    tl_reset_logs(aa, bx, by, shell_deny_ctx);
+    h_show_run(tl_s("L38"), aa, bx, by, shell_deny_ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("opaque cmd")));
+    h_show_run(tl_s("L39"), aa, bx, by, shell_deny_ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("printf hi")));
+    bx.b2ps[hi.ctx].interrupted_sessions.push(tl_s("ses_test"));
+    h_show_run(tl_s("L40"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("printf hi")));
+    let fresh_ctx: i64 = tl_make_context(aa, bx, by, tl_s("/cwd"), tl_s("ses_other"));
+    h_allow_all(aa, bx, by, fresh_ctx);
+    h_scripted(aa, bx, by, fresh_ctx);
+    h_show_run(tl_s("L41"), aa, bx, by, fresh_ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("printf hi")));
+    bx.b2ps[fresh_ctx].transport_interrupted = true;
+    h_show_run(tl_s("L42"), aa, bx, by, fresh_ctx, tl_s("c1"), tl_s("shell"), h_shell_input(tl_s("printf hi")));
+    bx.b2ps[fresh_ctx].transport_interrupted = false;
+    bx.b2ps[hi.ctx].interrupted_sessions = Vec::new();
+}
+
+// ---------- M question ----------
+
+fn h_question_ctx(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, script: i64, answers: Vec<TlAnswer>, cancel_msg: Str) -> i64 {
+    let ctxi: i64 = h_ctx(aa, bx, by);
+    aa.a1s[ctxi].message_id = Some(tl_s("msg_test"));
+    h_allow_all(aa, bx, by, ctxi);
+    h_scripted(aa, bx, by, ctxi);
+    aa.a2s[ctxi].question_script = script;
+    aa.a2s[ctxi].question_answers = answers;
+    aa.a2s[ctxi].question_cancel_msg = cancel_msg;
+    return ctxi;
+}
+
+fn h_sec_m(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let answers1: Vec<TlAnswer> = Vec::new();
+    answers1.push(TlAnswer { key: tl_s("q0"), kind: 0, values: tl_strs1(tl_s("A")) });
+    answers1.push(TlAnswer { key: tl_s("q1"), kind: 1, values: h_strs2(tl_s("X"), tl_s("Y")) });
+    let qctx: i64 = h_question_ctx(aa, bx, by, 1, answers1, str_empty());
+    tl_reset_logs(aa, bx, by, qctx);
+    h_show_result_run(tl_s("M1"), aa, bx, by, qctx, tl_s("c1"), tl_s("question"), tl_json_clone(&hc.q_input));
+    h_dump_logs(tl_s("M1"), aa, bx, by, qctx);
+    let qctx2: i64 = h_question_ctx(aa, bx, by, 1, Vec::new(), str_empty());
+    tl_reset_logs(aa, bx, by, qctx2);
+    h_show_run(tl_s("M2"), aa, bx, by, qctx2, tl_s("c1"), tl_s("question"), tl_json_clone(&hc.q_input));
+    let qctx3: i64 = h_question_ctx(aa, bx, by, 2, Vec::new(), tl_s("not now"));
+    h_show_run(tl_s("M3"), aa, bx, by, qctx3, tl_s("c1"), tl_s("question"), tl_json_clone(&hc.q_input));
+    h_line(h_cat(tl_s("M3 declined="), tl_b2s(aa.a2s[qctx3].declined)));
+    let qctx4: i64 = h_question_ctx(aa, bx, by, 3, Vec::new(), str_empty());
+    h_show_run(tl_s("M4"), aa, bx, by, qctx4, tl_s("c1"), tl_s("question"), tl_json_clone(&hc.q_input));
+    h_line(h_cat(tl_s("M4 declined="), tl_b2s(aa.a2s[qctx4].declined)));
+    h_show_run(tl_s("M5"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("question"), tl_json_clone(&hc.q_input));
+    h_line(h_cat(tl_s("M5 declined="), tl_b2s(aa.a2s[hi.ctx].declined)));
+    tl_reset_declined(aa, bx, by, hi.ctx);
+    h_show_run(tl_s("M6"), aa, bx, by, qctx, tl_s("c1"), tl_s("question"), h_obj0());
+    h_show_run(tl_s("M7"), aa, bx, by, qctx, tl_s("c1"), tl_s("question"), h_obj1(tl_s("questions"), h_arr0()));
+    h_show_run(tl_s("M8"), aa, bx, by, qctx, tl_s("c1"), tl_s("question"), h_obj1(tl_s("questions"), h_arr1(h_obj1(tl_s("question"), tl_json_str(tl_s("Q?"))))));
+    let bad_opt: Json = h_obj1(tl_s("description"), tl_json_str(tl_s("d")));
+    let bad_q: Json = h_obj4(
+        tl_s("question"), tl_json_str(tl_s("Q?")),
+        tl_s("header"), tl_json_str(tl_s("H")),
+        tl_s("options"), h_arr1(bad_opt),
+        tl_s("multiple"), tl_json_str(tl_s("yes")));
+    h_show_run(tl_s("M9"), aa, bx, by, qctx, tl_s("c1"), tl_s("question"), h_obj1(tl_s("questions"), h_arr1(bad_q)));
+    h_show_run(tl_s("M10"), aa, bx, by, qctx, tl_s("c1"), tl_s("question"), h_arr0());
+    let qdeny_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, qdeny_ctx);
+    h_set_policy(aa, bx, by, qdeny_ctx, h_rules1(h_rule(tl_s("question"), tl_s("*"), perm_effect_deny())));
+    aa.a2s[qdeny_ctx].question_script = 1;
+    h_show_run(tl_s("M11"), aa, bx, by, qdeny_ctx, tl_s("c1"), tl_s("question"), tl_json_clone(&hc.q_input));
+    let qcm_ctx: i64 = h_question_ctx(aa, bx, by, 1, Vec::new(), str_empty());
+    aa.a2s[qcm_ctx].codemode = true;
+    aa.a2s[qcm_ctx].parent_call_id = Some(tl_s("parent1"));
+    tl_reset_logs(aa, bx, by, qcm_ctx);
+    h_show_run(tl_s("M12"), aa, bx, by, qcm_ctx, tl_s("c1"), tl_s("question"), tl_json_clone(&hc.q_input));
+    h_dump_logs(tl_s("M12"), aa, bx, by, qcm_ctx);
+    let qcm_ctx2: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, qcm_ctx2);
+    h_scripted(aa, bx, by, qcm_ctx2);
+    aa.a2s[qcm_ctx2].codemode = true;
+    aa.a2s[qcm_ctx2].question_script = 1;
+    tl_reset_logs(aa, bx, by, qcm_ctx2);
+    h_show_run(tl_s("M13"), aa, bx, by, qcm_ctx2, tl_s("c1"), tl_s("question"), tl_json_clone(&hc.q_input));
+    h_dump_logs(tl_s("M13"), aa, bx, by, qcm_ctx2);
+}
+
+// ---------- N todowrite ----------
+
+fn h_todo_input() -> Json {
+    let todos: Vec<Json> = Vec::new();
+    todos.push(h_obj2(tl_s("content"), tl_json_str(tl_s("first task")), tl_s("status"), tl_json_str(tl_s("completed"))));
+    todos.push(h_obj2(tl_s("content"), tl_json_str(tl_s("second \"quoted\"")), tl_s("status"), tl_json_str(tl_s("in_progress"))));
+    todos.push(h_obj2(tl_s("content"), tl_json_str(tl_s("third")), tl_s("status"), tl_json_str(tl_s("pending"))));
+    todos.push(h_obj2(tl_s("content"), tl_json_str(tl_s("fourth")), tl_s("status"), tl_json_str(tl_s("cancelled"))));
+    return h_obj1(tl_s("todos"), Json::Arr(todos));
+}
+
+fn h_sec_n(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    let todo_input: Json = h_todo_input();
+    h_show_result_run(tl_s("N1"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("todowrite"), todo_input);
+    h_show_run(tl_s("N2"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("todowrite"), h_obj1(tl_s("todos"), h_arr0()));
+    h_show_run(tl_s("N3"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("todowrite"), h_obj1(tl_s("todos"), h_arr1(h_obj2(tl_s("content"), tl_json_str(tl_s("x")), tl_s("status"), tl_json_str(tl_s("bogus"))))));
+    h_show_run(tl_s("N4"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("todowrite"), h_obj1(tl_s("todos"), h_arr1(h_obj1(tl_s("status"), tl_json_str(tl_s("pending"))))));
+    h_show_run(tl_s("N5"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("todowrite"), h_obj1(tl_s("todos"), tl_json_str(tl_s("x"))));
+    h_show_run(tl_s("N6"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("todowrite"), h_obj0());
+    h_show_run(tl_s("N7"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("todowrite"), tl_json_int(5));
+    let todo_off_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, todo_off_ctx);
+    h_scripted(aa, bx, by, todo_off_ctx);
+    aa.a2s[todo_off_ctx].todo_enabled = Some(false);
+    h_show_run(tl_s("N8"), aa, bx, by, todo_off_ctx, tl_s("c1"), tl_s("todowrite"), todo_input);
+    let todo_on_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, todo_on_ctx);
+    h_scripted(aa, bx, by, todo_on_ctx);
+    aa.a2s[todo_on_ctx].todo_enabled = Some(true);
+    h_show_run(tl_s("N9"), aa, bx, by, todo_on_ctx, tl_s("c1"), tl_s("todowrite"), todo_input);
+    let todo_deny_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, todo_deny_ctx);
+    h_set_policy(aa, bx, by, todo_deny_ctx, h_rules1(h_rule(tl_s("todowrite"), tl_s("*"), perm_effect_deny())));
+    h_show_run(tl_s("N10"), aa, bx, by, todo_deny_ctx, tl_s("c1"), tl_s("todowrite"), todo_input);
+    let todo_state_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, todo_state_ctx);
+    h_scripted(aa, bx, by, todo_state_ctx);
+    h_show_run(tl_s("N11"), aa, bx, by, todo_state_ctx, tl_s("c1"), tl_s("todowrite"), todo_input);
+    h_show_run(tl_s("N12"), aa, bx, by, todo_state_ctx, tl_s("c1"), tl_s("todowrite"), h_obj1(tl_s("todos"), h_arr1(h_obj2(tl_s("content"), tl_json_str(tl_s("only")), tl_s("status"), tl_json_str(tl_s("pending"))))));
+    h_line(h_cat(tl_s("N12 state="), tl_json_s(tl_todos_to_json(&aa.a2s[todo_state_ctx].todo_state))));
+}
+
+// ---------- O subagent ----------
+
+fn h_sec_o(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let sub_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, sub_ctx);
+    h_scripted(aa, bx, by, sub_ctx);
+    aa.a2s[sub_ctx].progress_logging = true;
+    aa.a2s[sub_ctx].subagent_script = 1;
+    tl_reset_logs(aa, bx, by, sub_ctx);
+    h_show_result_run(tl_s("O1"), aa, bx, by, sub_ctx, tl_s("c1"), tl_s("subagent"), tl_json_clone(&hc.sub_input));
+    h_dump_logs(tl_s("O1"), aa, bx, by, sub_ctx);
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_show_run(tl_s("O2"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("subagent"), tl_json_clone(&hc.sub_input));
+    let sub_err_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, sub_err_ctx);
+    h_scripted(aa, bx, by, sub_err_ctx);
+    aa.a2s[sub_err_ctx].subagent_script = 2;
+    h_show_run(tl_s("O3"), aa, bx, by, sub_err_ctx, tl_s("c1"), tl_s("subagent"), tl_json_clone(&hc.sub_input));
+    h_show_run(tl_s("O4"), aa, bx, by, sub_ctx, tl_s("c1"), tl_s("subagent"), h_obj1(tl_s("description"), tl_json_str(tl_s("d"))));
+    h_show_run(tl_s("O5"), aa, bx, by, sub_ctx, tl_s("c1"), tl_s("subagent"), h_obj4(tl_s("agent"), tl_json_str(tl_s("g")), tl_s("description"), tl_json_str(tl_s("d")), tl_s("prompt"), tl_json_str(tl_s("p")), tl_s("sessionID"), tl_json_str(tl_s("xyz"))));
+    h_show_run(tl_s("O6"), aa, bx, by, sub_ctx, tl_s("c1"), tl_s("subagent"), h_obj5(tl_s("agent"), tl_json_str(tl_s("g")), tl_s("description"), tl_json_str(tl_s("d")), tl_s("prompt"), tl_json_str(tl_s("p")), tl_s("model"), tl_json_str(str_empty()), tl_s("sessionID"), tl_json_str(str_empty())));
+    h_show_run(tl_s("O7"), aa, bx, by, sub_ctx, tl_s("c1"), tl_s("subagent"), h_obj4(tl_s("agent"), tl_json_str(tl_s("g")), tl_s("description"), tl_json_str(tl_s("d")), tl_s("prompt"), tl_json_str(tl_s("p")), tl_s("model"), tl_json_int(3)));
+    h_show_run(tl_s("O8"), aa, bx, by, sub_ctx, tl_s("c1"), tl_s("subagent"), h_arr0());
+}
+
+// ---------- P webfetch ----------
+
+fn h_fetch_input(url: Str) -> Json {
+    return h_obj1(tl_s("url"), tl_json_str(url));
+}
+
+fn h_sec_p(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_show_result_run(tl_s("P1"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_fetch_input(tl_s("https://example.com/page")));
+    h_show_run(tl_s("P2"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_obj2(tl_s("url"), tl_json_str(tl_s("https://example.com/page")), tl_s("format"), tl_json_str(tl_s("text"))));
+    h_show_run(tl_s("P3"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_obj2(tl_s("url"), tl_json_str(tl_s("https://example.com/page")), tl_s("format"), tl_json_str(tl_s("html"))));
+    h_show_run(tl_s("P4"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_obj2(tl_s("url"), tl_json_str(tl_s("https://example.com/page")), tl_s("format"), tl_json_str(tl_s("xml"))));
+    h_show_run(tl_s("P5"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_obj2(tl_s("url"), tl_json_str(tl_s("https://example.com/page")), tl_s("timeout"), tl_json_int(0)));
+    h_show_run(tl_s("P6"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_obj2(tl_s("url"), tl_json_str(tl_s("https://example.com/page")), tl_s("timeout"), tl_json_int(121)));
+    h_show_run(tl_s("P7"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_obj2(tl_s("url"), tl_json_str(tl_s("https://example.com/page")), tl_s("timeout"), tl_json_str(tl_s("x"))));
+    h_show_run(tl_s("P8"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_obj2(tl_s("url"), tl_json_str(tl_s("https://example.com/page")), tl_s("timeout"), Json::Float(4609434218613702656)));
+    h_show_run(tl_s("P9"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_obj2(tl_s("url"), tl_json_str(tl_s("https://example.com/page")), tl_s("timeout"), Json::Float(9218868437227405312)));
+    h_show_run(tl_s("P10"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_fetch_input(tl_s("example.com/page")));
+    h_show_run(tl_s("P11"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_fetch_input(tl_s("ftp://example.com/x")));
+    h_show_run(tl_s("P12"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_fetch_input(tl_s("https://user:pass@example.com/")));
+    h_show_run(tl_s("P13"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_fetch_input(tl_s("https://example.com:99999/")));
+    h_show_run(tl_s("P14"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_fetch_input(tl_s("https://example.com/img")));
+    h_show_run(tl_s("P15"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_fetch_input(tl_s("https://example.com/bin")));
+    h_show_run(tl_s("P16"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_fetch_input(tl_s("https://example.com/big")));
+    h_show_run(tl_s("P17"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_fetch_input(tl_s("https://example.com/slow")));
+    h_show_run(tl_s("P18"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_fetch_input(tl_s("https://example.com/forbidden")));
+    h_show_run(tl_s("P19"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_fetch_input(tl_s("https://other.example/x")));
+    h_show_run(tl_s("P20"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_fetch_input(tl_s("https://example.com/redirect")));
+    let fetch_deny_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, fetch_deny_ctx);
+    h_set_policy(aa, bx, by, fetch_deny_ctx, h_rules2(
+        h_rule(tl_s("webfetch"), tl_s("*"), perm_effect_allow()),
+        h_rule(tl_s("webfetch"), tl_s("https://denied.example/*"), perm_effect_deny())));
+    h_show_run(tl_s("P21"), aa, bx, by, fetch_deny_ctx, tl_s("c1"), tl_s("webfetch"), h_fetch_input(tl_s("https://example.com/redirect")));
+    let fetch_deny_all: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, fetch_deny_all);
+    h_set_policy(aa, bx, by, fetch_deny_all, h_rules1(h_rule(tl_s("webfetch"), tl_s("*"), perm_effect_deny())));
+    h_show_run(tl_s("P22"), aa, bx, by, fetch_deny_all, tl_s("c1"), tl_s("webfetch"), h_fetch_input(tl_s("https://example.com/page")));
+    tl_reset_logs(aa, bx, by, hi.glob_ask_ctx);
+    h_set_queue1(aa, bx, by, hi.glob_ask_ctx, h_reject(Some(tl_s("no fetching"))));
+    h_show_run(tl_s("P23"), aa, bx, by, hi.glob_ask_ctx, tl_s("c1"), tl_s("webfetch"), h_obj2(tl_s("url"), tl_json_str(tl_s("https://example.com/page#frag")), tl_s("timeout"), tl_json_int(30)));
+    h_dump_logs(tl_s("P23"), aa, bx, by, hi.glob_ask_ctx);
+    tl_reset_logs(aa, bx, by, hi.glob_ask_ctx);
+    h_set_queue1(aa, bx, by, hi.glob_ask_ctx, h_always());
+    h_show_run(tl_s("P24"), aa, bx, by, hi.glob_ask_ctx, tl_s("c1"), tl_s("webfetch"), h_fetch_input(tl_s("https://example.com/page")));
+    h_show_run(tl_s("P25"), aa, bx, by, hi.glob_ask_ctx, tl_s("c1"), tl_s("webfetch"), h_fetch_input(tl_s("https://example.com/other")));
+    h_dump_logs(tl_s("P25"), aa, bx, by, hi.glob_ask_ctx);
+    let full_cm_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, full_cm_ctx);
+    h_scripted(aa, bx, by, full_cm_ctx);
+    aa.a2s[full_cm_ctx].full_codemode = true;
+    h_show_run(tl_s("P26"), aa, bx, by, full_cm_ctx, tl_s("c1"), tl_s("webfetch"), h_fetch_input(tl_s("https://example.com/page")));
+    h_show_run(tl_s("P27"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("webfetch"), h_obj0());
+}
+
+// ---------- Q websearch ----------
+
+fn h_sec_q(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let search_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, search_ctx);
+    h_scripted(aa, bx, by, search_ctx);
+    aa.a2s[search_ctx].websearch_script = 1;
+    tl_reset_logs(aa, bx, by, search_ctx);
+    h_show_result_run(tl_s("Q1"), aa, bx, by, search_ctx, tl_s("c1"), tl_s("websearch"), h_obj1(tl_s("query"), tl_json_str(tl_s("ocaml news"))));
+    h_dump_logs(tl_s("Q1"), aa, bx, by, search_ctx);
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_show_run(tl_s("Q2"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("websearch"), h_obj1(tl_s("query"), tl_json_str(tl_s("ocaml news"))));
+    let search_err_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, search_err_ctx);
+    h_scripted(aa, bx, by, search_err_ctx);
+    aa.a2s[search_err_ctx].websearch_script = 2;
+    h_show_run(tl_s("Q3"), aa, bx, by, search_err_ctx, tl_s("c1"), tl_s("websearch"), h_obj1(tl_s("query"), tl_json_str(tl_s("q"))));
+    h_show_run(tl_s("Q4"), aa, bx, by, search_ctx, tl_s("c1"), tl_s("websearch"), h_obj0());
+    h_show_run(tl_s("Q5"), aa, bx, by, search_ctx, tl_s("c1"), tl_s("websearch"), h_obj1(tl_s("query"), tl_json_int(3)));
+    h_show_run(tl_s("Q6"), aa, bx, by, search_ctx, tl_s("c1"), tl_s("websearch"), tl_json_str(tl_s("q")));
+    let search_deny_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, search_deny_ctx);
+    h_set_policy(aa, bx, by, search_deny_ctx, h_rules1(h_rule(tl_s("websearch"), tl_s("*"), perm_effect_deny())));
+    aa.a2s[search_deny_ctx].websearch_script = 1;
+    h_show_run(tl_s("Q7"), aa, bx, by, search_deny_ctx, tl_s("c1"), tl_s("websearch"), h_obj1(tl_s("query"), tl_json_str(tl_s("q"))));
+    let search_ask_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, search_ask_ctx);
+    aa.a1s[search_ask_ctx].save_logging = true;
+    aa.a2s[search_ask_ctx].websearch_script = 4;
+    tl_reset_logs(aa, bx, by, search_ask_ctx);
+    h_set_queue1(aa, bx, by, search_ask_ctx, h_always());
+    h_show_run(tl_s("Q8"), aa, bx, by, search_ask_ctx, tl_s("c1"), tl_s("websearch"), h_obj1(tl_s("query"), tl_json_str(tl_s("q1"))));
+    h_show_run(tl_s("Q9"), aa, bx, by, search_ask_ctx, tl_s("c1"), tl_s("websearch"), h_obj1(tl_s("query"), tl_json_str(tl_s("q2"))));
+    h_dump_logs(tl_s("Q9"), aa, bx, by, search_ask_ctx);
+}
+
+// ---------- R skill ----------
+
+fn h_sec_r(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.skill_ctx);
+    h_show_result_run(tl_s("R1"), aa, bx, by, hi.skill_ctx, tl_s("c1"), tl_s("skill"), h_obj1(tl_s("id"), tl_json_str(tl_s("s1"))));
+    let disk_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, disk_ctx);
+    h_scripted(aa, bx, by, disk_ctx);
+    let disk_skill: TlSkill = h_skill1();
+    disk_skill.path = tl_s("/skills/s1/SKILL.md");
+    disk_skill.content = tl_s("disk body");
+    bx.b1s[disk_ctx].skills.push(disk_skill);
+    bx.b1s[disk_ctx].skill_resolve_script = 1;
+    h_show_run(tl_s("R2"), aa, bx, by, disk_ctx, tl_s("c1"), tl_s("skill"), h_obj1(tl_s("id"), tl_json_str(tl_s("s1"))));
+    let origin_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, origin_ctx);
+    let origin_skill: TlSkill = h_skill1();
+    origin_skill.id = tl_s("s2");
+    origin_skill.origin_server = Some(tl_s("mcp-server"));
+    bx.b1s[origin_ctx].skills.push(origin_skill);
+    bx.b1s[origin_ctx].skill_resolve_script = 1;
+    bx.b1s[origin_ctx].origin_versions.push(tl_pair(tl_s("s2"), tl_s("v3")));
+    h_set_queue1(aa, bx, by, origin_ctx, h_once());
+    h_show_run(tl_s("R3"), aa, bx, by, origin_ctx, tl_s("c1"), tl_s("skill"), h_obj1(tl_s("id"), tl_json_str(tl_s("s2"))));
+    h_dump_logs(tl_s("R3"), aa, bx, by, origin_ctx);
+    let skill_err_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, skill_err_ctx);
+    h_scripted(aa, bx, by, skill_err_ctx);
+    bx.b1s[skill_err_ctx].skill_resolve_script = 2;
+    tl_reset_logs(aa, bx, by, skill_err_ctx);
+    h_show_run(tl_s("R4"), aa, bx, by, skill_err_ctx, tl_s("c1"), tl_s("skill"), h_obj1(tl_s("id"), tl_json_str(tl_s("s9"))));
+    h_show_run(tl_s("R5"), aa, bx, by, hi.skill_ctx, tl_s("c1"), tl_s("skill"), h_obj1(tl_s("id"), tl_json_str(tl_s("nope"))));
+    h_show_run(tl_s("R6"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("skill"), h_obj1(tl_s("id"), tl_json_str(tl_s("s1"))));
+    h_show_run(tl_s("R7"), aa, bx, by, hi.skill_ctx, tl_s("c1"), tl_s("skill"), h_obj0());
+    h_show_run(tl_s("R8"), aa, bx, by, hi.skill_ctx, tl_s("c1"), tl_s("skill"), h_obj1(tl_s("id"), tl_json_int(1)));
+    let skill_deny_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, skill_deny_ctx);
+    h_set_policy(aa, bx, by, skill_deny_ctx, h_rules1(h_rule(tl_s("skill"), tl_s("*"), perm_effect_deny())));
+    bx.b1s[skill_deny_ctx].skills.push(h_skill1());
+    bx.b1s[skill_deny_ctx].skill_resolve_script = 1;
+    h_show_run(tl_s("R9"), aa, bx, by, skill_deny_ctx, tl_s("c1"), tl_s("skill"), h_obj1(tl_s("id"), tl_json_str(tl_s("s1"))));
+}
+
+// ---------- S wait / T cancel ----------
+
+fn h_sec_s(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_show_run(tl_s("S1"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("wait"), h_obj0());
+    let wait_ok_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, wait_ok_ctx);
+    h_scripted(aa, bx, by, wait_ok_ctx);
+    bx.b1s[wait_ok_ctx].wait_script = 1;
+    h_show_result_run(tl_s("S2"), aa, bx, by, wait_ok_ctx, tl_s("c1"), tl_s("wait"), h_obj1(tl_s("x"), tl_json_int(1)));
+    let wait_err_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, wait_err_ctx);
+    h_scripted(aa, bx, by, wait_err_ctx);
+    bx.b1s[wait_err_ctx].wait_script = 2;
+    h_show_run(tl_s("S3"), aa, bx, by, wait_err_ctx, tl_s("c1"), tl_s("wait"), h_obj0());
+    h_show_run(tl_s("S4"), aa, bx, by, wait_ok_ctx, tl_s("c1"), tl_s("wait"), h_arr0());
+    h_show_run(tl_s("S5"), aa, bx, by, wait_ok_ctx, tl_s("c1"), tl_s("wait"), tl_json_str(tl_s("x")));
+}
+
+fn h_sec_t(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_show_result_run(tl_s("T1"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("cancel"), h_obj1(tl_s("ids"), h_arr2(tl_json_str(tl_s("job1")), tl_json_str(tl_s("job2")))));
+    let cancel_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, cancel_ctx);
+    h_scripted(aa, bx, by, cancel_ctx);
+    bx.b1s[cancel_ctx].cancel_script = 1;
+    h_show_run(tl_s("T2"), aa, bx, by, cancel_ctx, tl_s("c1"), tl_s("cancel"), h_obj1(tl_s("ids"), h_arr3(tl_json_str(tl_s("a")), tl_json_str(tl_s("b")), tl_json_str(tl_s("a")))));
+    h_dump_logs(tl_s("T2"), aa, bx, by, cancel_ctx);
+    let cancel_err_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, cancel_err_ctx);
+    h_scripted(aa, bx, by, cancel_err_ctx);
+    bx.b1s[cancel_err_ctx].cancel_script = 2;
+    tl_reset_logs(aa, bx, by, cancel_err_ctx);
+    h_show_run(tl_s("T3"), aa, bx, by, cancel_err_ctx, tl_s("c1"), tl_s("cancel"), h_obj1(tl_s("ids"), h_arr1(tl_json_str(tl_s("a")))));
+    h_show_run(tl_s("T4"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("cancel"), h_obj1(tl_s("ids"), h_arr0()));
+    h_show_run(tl_s("T5"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("cancel"), h_obj1(tl_s("ids"), h_arr2(tl_json_str(tl_s("a")), tl_json_int(2))));
+    h_show_run(tl_s("T6"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("cancel"), h_obj0());
+    h_show_run(tl_s("T7"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("cancel"), h_obj1(tl_s("ids"), tl_json_str(tl_s("a"))));
+    h_show_run(tl_s("T8"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("cancel"), h_obj1(tl_s("ids"), h_arr2(tl_json_int(1), tl_json_bool(true))));
+}
+
+// ---------- U env_secret ----------
+
+fn h_secret_ctx(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, script: i64) -> i64 {
+    let ctxi: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, ctxi);
+    h_scripted(aa, bx, by, ctxi);
+    bx.b1s[ctxi].env_secret_script = script;
+    return ctxi;
+}
+
+fn h_sec_u(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let secret_ctx: i64 = h_secret_ctx(aa, bx, by, 1);
+    aa.a1s[secret_ctx].message_id = Some(tl_s("msg_test"));
+    tl_reset_logs(aa, bx, by, secret_ctx);
+    h_show_result_run(tl_s("U1"), aa, bx, by, secret_ctx, tl_s("c1"), tl_s("request_secret"), h_obj1(tl_s("name"), tl_json_str(tl_s("MY_KEY"))));
+    h_dump_logs(tl_s("U1"), aa, bx, by, secret_ctx);
+    h_line(h_cat(tl_s("U1 form_after="), tl_form_tool_s(aa, bx, by, secret_ctx)));
+    tl_reset_logs(aa, bx, by, secret_ctx);
+    h_show_run(tl_s("U2"), aa, bx, by, secret_ctx, tl_s("c1"), tl_s("request_secret"), h_obj3(tl_s("name"), tl_json_str(tl_s("API_KEY")), tl_s("reason"), tl_json_str(tl_s("needed")), tl_s("scope"), tl_json_str(tl_s("global"))));
+    h_dump_logs(tl_s("U2"), aa, bx, by, secret_ctx);
+    h_show_run(tl_s("U3"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("request_secret"), h_obj1(tl_s("name"), tl_json_str(tl_s("MY_KEY"))));
+    let tmp_u4_ctx: i64 = h_secret_ctx(aa, bx, by, 2);
+    h_show_run(tl_s("U4"), aa, bx, by, tmp_u4_ctx, tl_s("c1"), tl_s("request_secret"), h_obj1(tl_s("name"), tl_json_str(tl_s("MY_KEY"))));
+    let tmp_u5_ctx: i64 = h_secret_ctx(aa, bx, by, 3);
+    h_show_run(tl_s("U5"), aa, bx, by, tmp_u5_ctx, tl_s("c1"), tl_s("request_secret"), h_obj1(tl_s("name"), tl_json_str(tl_s("MY_KEY"))));
+    h_show_run(tl_s("U6"), aa, bx, by, secret_ctx, tl_s("c1"), tl_s("request_secret"), h_obj1(tl_s("name"), tl_json_str(str_empty())));
+    h_show_run(tl_s("U7"), aa, bx, by, secret_ctx, tl_s("c1"), tl_s("request_secret"), h_obj1(tl_s("name"), tl_json_str(tl_repeat(tl_s("A"), 129))));
+    h_show_run(tl_s("U8"), aa, bx, by, secret_ctx, tl_s("c1"), tl_s("request_secret"), h_obj1(tl_s("name"), tl_json_str(tl_s("lower"))));
+    h_show_run(tl_s("U9"), aa, bx, by, secret_ctx, tl_s("c1"), tl_s("request_secret"), h_obj1(tl_s("name"), tl_json_str(tl_s("1ABC"))));
+    h_show_run(tl_s("U10"), aa, bx, by, secret_ctx, tl_s("c1"), tl_s("request_secret"), h_obj1(tl_s("name"), tl_json_str(tl_s("_OK1"))));
+    h_show_run(tl_s("U11"), aa, bx, by, secret_ctx, tl_s("c1"), tl_s("request_secret"), h_obj2(tl_s("name"), tl_json_str(tl_s("MY_KEY")), tl_s("scope"), tl_json_str(tl_s("team"))));
+    h_show_run(tl_s("U12"), aa, bx, by, secret_ctx, tl_s("c1"), tl_s("request_secret"), h_obj2(tl_s("name"), tl_json_str(tl_s("MY_KEY")), tl_s("reason"), tl_json_int(3)));
+    h_show_run(tl_s("U13"), aa, bx, by, secret_ctx, tl_s("c1"), tl_s("request_secret"), h_obj0());
+    let secret_deny_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, secret_deny_ctx);
+    h_set_policy(aa, bx, by, secret_deny_ctx, h_rules1(h_rule(tl_s("request_secret"), tl_s("*"), perm_effect_deny())));
+    bx.b1s[secret_deny_ctx].env_secret_script = 4;
+    h_show_run(tl_s("U14"), aa, bx, by, secret_deny_ctx, tl_s("c1"), tl_s("request_secret"), h_obj1(tl_s("name"), tl_json_str(tl_s("MY_KEY"))));
+}
+
+// ---------- V media ----------
+
+fn h_media_ctx(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, script: i64) -> i64 {
+    let ctxi: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, ctxi);
+    h_scripted(aa, bx, by, ctxi);
+    bx.b1s[ctxi].media_script = script;
+    return ctxi;
+}
+
+fn h_sec_v(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let media_ctx: i64 = h_media_ctx(aa, bx, by, 1);
+    tl_reset_logs(aa, bx, by, media_ctx);
+    h_show_result_run(tl_s("V1"), aa, bx, by, media_ctx, tl_s("c1"), tl_s("generate_image"), h_obj1(tl_s("prompt"), tl_json_str(tl_s("a cat"))));
+    h_dump_logs(tl_s("V1"), aa, bx, by, media_ctx);
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_show_run(tl_s("V2"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("generate_image"), h_obj1(tl_s("prompt"), tl_json_str(tl_s("a cat"))));
+    h_show_run(tl_s("V3"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("generate_video"), h_obj1(tl_s("prompt"), tl_json_str(tl_s("a cat"))));
+    let tmp_v4_ctx: i64 = h_media_ctx(aa, bx, by, 2);
+    h_show_run(tl_s("V4"), aa, bx, by, tmp_v4_ctx, tl_s("c1"), tl_s("generate_video"), h_obj1(tl_s("prompt"), tl_json_str(tl_s("waves"))));
+    h_show_run(tl_s("V5"), aa, bx, by, media_ctx, tl_s("c1"), tl_s("generate_image"), h_obj0());
+    h_show_run(tl_s("V6"), aa, bx, by, media_ctx, tl_s("c1"), tl_s("generate_image"), h_obj1(tl_s("prompt"), tl_json_str(str_empty())));
+    h_show_run(tl_s("V7"), aa, bx, by, media_ctx, tl_s("c1"), tl_s("generate_image"), h_obj1(tl_s("prompt"), tl_json_int(1)));
+    h_show_run(tl_s("V8"), aa, bx, by, media_ctx, tl_s("c1"), tl_s("generate_image"), h_obj2(tl_s("prompt"), tl_json_str(tl_s("x")), tl_s("images"), h_arr0()));
+    let many_images: Vec<Json> = Vec::new();
+    let i: i64 = 0;
+    while i < 17 { many_images.push(tl_json_str(tl_s("i.png"))); i = i + 1; }
+    h_show_run(tl_s("V9"), aa, bx, by, media_ctx, tl_s("c1"), tl_s("generate_image"), h_obj2(tl_s("prompt"), tl_json_str(tl_s("x")), tl_s("images"), Json::Arr(many_images)));
+    h_show_run(tl_s("V10"), aa, bx, by, media_ctx, tl_s("c1"), tl_s("generate_image"), h_obj2(tl_s("prompt"), tl_json_str(tl_s("x")), tl_s("images"), h_arr2(tl_json_str(str_empty()), tl_json_int(2))));
+    h_show_run(tl_s("V11"), aa, bx, by, media_ctx, tl_s("c1"), tl_s("generate_image"), h_obj3(tl_s("prompt"), tl_json_str(tl_s("x")), tl_s("aspect"), tl_json_int(3), tl_s("model"), tl_json_bool(true)));
+    h_show_run(tl_s("V12"), aa, bx, by, media_ctx, tl_s("c1"), tl_s("generate_video"), h_obj2(tl_s("prompt"), tl_json_str(tl_s("x")), tl_s("duration"), tl_json_int(0)));
+    h_show_run(tl_s("V13"), aa, bx, by, media_ctx, tl_s("c1"), tl_s("generate_video"), h_obj2(tl_s("prompt"), tl_json_str(tl_s("x")), tl_s("duration"), Json::Float(4612811918334230528)));
+    h_show_run(tl_s("V14"), aa, bx, by, media_ctx, tl_s("c1"), tl_s("generate_video"), h_obj3(tl_s("prompt"), tl_json_str(tl_s("x")), tl_s("duration"), Json::Float(4613937818241073152), tl_s("sound"), tl_json_str(tl_s("yes"))));
+    h_show_run(tl_s("V15"), aa, bx, by, media_ctx, tl_s("c1"), tl_s("generate_video"), h_obj3(tl_s("prompt"), tl_json_str(tl_s("x")), tl_s("start"), tl_json_str(str_empty()), tl_s("references"), h_arr1(tl_json_int(1))));
+    h_show_run(tl_s("V16"), aa, bx, by, media_ctx, tl_s("c1"), tl_s("generate_video"), h_arr0());
+    h_show_run(tl_s("V17"), aa, bx, by, media_ctx, tl_s("c1"), tl_s("generate_video"), h_obj2(tl_s("prompt"), tl_json_str(tl_s("x")), tl_s("references"), tl_json_str(tl_s("no"))));
+    let media_deny_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, media_deny_ctx);
+    h_set_policy(aa, bx, by, media_deny_ctx, h_rules1(h_rule(tl_s("generate_image"), tl_s("*"), perm_effect_deny())));
+    bx.b1s[media_deny_ctx].media_script = 3;
+    h_show_run(tl_s("V18"), aa, bx, by, media_deny_ctx, tl_s("c1"), tl_s("generate_image"), h_obj1(tl_s("prompt"), tl_json_str(tl_s("x"))));
+}
+
+// ---------- W cd ----------
+
+fn h_cd_ctx(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, script: i64) -> i64 {
+    let ctxi: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, ctxi);
+    h_scripted(aa, bx, by, ctxi);
+    bx.b1s[ctxi].cd_script = script;
+    return ctxi;
+}
+
+fn h_sec_w(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let cd_ctx: i64 = h_cd_ctx(aa, bx, by, 1);
+    tl_reset_logs(aa, bx, by, cd_ctx);
+    h_show_result_run(tl_s("W1"), aa, bx, by, cd_ctx, tl_s("c1"), tl_s("cd"), h_obj1(tl_s("path"), tl_json_str(tl_s("/ext/work"))));
+    h_dump_logs(tl_s("W1"), aa, bx, by, cd_ctx);
+    tl_reset_logs(aa, bx, by, cd_ctx);
+    h_show_run(tl_s("W2"), aa, bx, by, cd_ctx, tl_s("c1"), tl_s("cd"), h_obj1(tl_s("path"), Json::Null));
+    h_show_run(tl_s("W3"), aa, bx, by, cd_ctx, tl_s("c1"), tl_s("cd"), h_obj1(tl_s("path"), tl_json_str(tl_s("  sub/dir  "))));
+    h_show_run(tl_s("W4"), aa, bx, by, cd_ctx, tl_s("c1"), tl_s("cd"), h_obj1(tl_s("path"), tl_json_str(tl_s("   "))));
+    h_show_run(tl_s("W5"), aa, bx, by, cd_ctx, tl_s("c1"), tl_s("cd"), h_obj1(tl_s("path"), tl_json_str(str_empty())));
+    h_show_run(tl_s("W6"), aa, bx, by, cd_ctx, tl_s("c1"), tl_s("cd"), h_obj0());
+    h_show_run(tl_s("W7"), aa, bx, by, cd_ctx, tl_s("c1"), tl_s("cd"), h_obj1(tl_s("path"), tl_json_int(3)));
+    h_show_run(tl_s("W8"), aa, bx, by, cd_ctx, tl_s("c1"), tl_s("cd"), h_arr0());
+    h_show_run(tl_s("W9"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("cd"), h_obj1(tl_s("path"), tl_json_str(tl_s("sub"))));
+    h_show_run(tl_s("W10"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("cd"), h_obj1(tl_s("path"), Json::Null));
+    let tmp_w11_ctx: i64 = h_cd_ctx(aa, bx, by, 2);
+    h_show_run(tl_s("W11"), aa, bx, by, tmp_w11_ctx, tl_s("c1"), tl_s("cd"), h_obj1(tl_s("path"), tl_json_str(tl_s("sub"))));
+    let cd_ask_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, cd_ask_ctx);
+    bx.b1s[cd_ask_ctx].cd_script = 3;
+    tl_reset_logs(aa, bx, by, cd_ask_ctx);
+    h_set_queue1(aa, bx, by, cd_ask_ctx, h_once());
+    h_show_run(tl_s("W12"), aa, bx, by, cd_ask_ctx, tl_s("c1"), tl_s("cd"), h_obj1(tl_s("path"), tl_json_str(tl_s("/ext"))));
+    h_dump_logs(tl_s("W12"), aa, bx, by, cd_ask_ctx);
+}
+
+// ---------- X classify ----------
+
+fn h_classify_ctx(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, script: i64) -> i64 {
+    let ctxi: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, ctxi);
+    h_scripted(aa, bx, by, ctxi);
+    bx.b1s[ctxi].classify_script = script;
+    return ctxi;
+}
+
+fn h_pred_q() -> Json {
+    return h_obj4(
+        tl_s("type"), tl_json_str(tl_s("predicate")),
+        tl_s("name"), tl_json_str(tl_s("bug")),
+        tl_s("instructions"), tl_json_str(tl_s("The text is a bug report.")),
+        tl_s("extra"), tl_json_str(tl_s("drop me")));
+}
+
+fn h_sec_x1(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let classify_ctx: i64 = h_classify_ctx(aa, bx, by, 1);
+    let pred_q: Json = h_pred_q();
+    tl_reset_logs(aa, bx, by, classify_ctx);
+    h_show_result_run(tl_s("X1"), aa, bx, by, classify_ctx, tl_s("c1"), tl_s("classify"), h_obj2(tl_s("input"), tl_json_str(tl_s("it crashes")), tl_s("questions"), h_arr1(pred_q)));
+    h_dump_logs(tl_s("X1"), aa, bx, by, classify_ctx);
+    let choice_q: Json = h_obj4(
+        tl_s("type"), tl_json_str(tl_s("choice")),
+        tl_s("name"), tl_json_str(tl_s("sev")),
+        tl_s("instructions"), tl_json_str(tl_s("severity")),
+        tl_s("choices"), h_arr3(
+            h_obj3(tl_s("value"), tl_json_int(1), tl_s("description"), tl_json_str(tl_s("low")), tl_s("junk"), tl_json_int(9)),
+            h_obj1(tl_s("value"), Json::Float(4612811918334230528)),
+            h_obj1(tl_s("value"), tl_json_bool(true))));
+    let input_parts: Json = h_arr2(
+        h_obj3(tl_s("type"), tl_json_str(tl_s("text")), tl_s("text"), tl_json_str(tl_s("hi")), tl_s("junk"), tl_json_int(1)),
+        h_obj2(tl_s("type"), tl_json_str(tl_s("json")), tl_s("value"), tl_json_int(5)));
+    tl_reset_logs(aa, bx, by, classify_ctx);
+    h_show_run(tl_s("X2"), aa, bx, by, classify_ctx, tl_s("c1"), tl_s("classify"), h_obj3(tl_s("input"), input_parts, tl_s("questions"), h_arr1(choice_q), tl_s("model"), tl_json_str(tl_s("prov/model"))));
+    h_dump_logs(tl_s("X2"), aa, bx, by, classify_ctx);
+    let score_q: Json = h_obj4(
+        tl_s("type"), tl_json_str(tl_s("score")),
+        tl_s("name"), tl_json_str(tl_s("q")),
+        tl_s("instructions"), tl_json_str(tl_s("rate")),
+        tl_s("levels"), h_arr2(
+            h_obj2(tl_s("label"), tl_json_str(tl_s("bad")), tl_s("description"), tl_json_str(tl_s("b"))),
+            h_obj1(tl_s("label"), tl_json_str(tl_s("good")))));
+    tl_reset_logs(aa, bx, by, classify_ctx);
+    h_show_run(tl_s("X3"), aa, bx, by, classify_ctx, tl_s("c1"), tl_s("classify"), h_obj2(tl_s("input"), h_obj2(tl_s("type"), tl_json_str(tl_s("text")), tl_s("text"), tl_json_str(tl_s("solo"))), tl_s("questions"), h_arr1(score_q)));
+    h_dump_logs(tl_s("X3"), aa, bx, by, classify_ctx);
+    tl_reset_logs(aa, bx, by, classify_ctx);
+    h_show_run(tl_s("X4"), aa, bx, by, classify_ctx, tl_s("c1"), tl_s("classify"), h_obj2(tl_s("input"), h_obj1(tl_s("raw"), tl_json_int(1)), tl_s("questions"), h_arr1(pred_q)));
+    h_dump_logs(tl_s("X4"), aa, bx, by, classify_ctx);
+    h_show_run(tl_s("X5"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("classify"), h_obj2(tl_s("input"), tl_json_str(tl_s("x")), tl_s("questions"), h_arr1(pred_q)));
+    let tmp_x6_ctx: i64 = h_classify_ctx(aa, bx, by, 2);
+    h_show_run(tl_s("X6"), aa, bx, by, tmp_x6_ctx, tl_s("c1"), tl_s("classify"), h_obj2(tl_s("input"), tl_json_str(tl_s("x")), tl_s("questions"), h_arr1(pred_q)));
+}
+
+fn h_sec_x2(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let classify_ctx: i64 = h_classify_ctx(aa, bx, by, 1);
+    let pred_q: Json = h_pred_q();
+    h_show_run(tl_s("X7"), aa, bx, by, classify_ctx, tl_s("c1"), tl_s("classify"), h_obj1(tl_s("questions"), h_arr1(pred_q)));
+    h_show_run(tl_s("X8"), aa, bx, by, classify_ctx, tl_s("c1"), tl_s("classify"), h_obj2(tl_s("input"), h_arr0(), tl_s("questions"), h_arr1(pred_q)));
+    h_show_run(tl_s("X9"), aa, bx, by, classify_ctx, tl_s("c1"), tl_s("classify"), h_obj2(tl_s("input"), tl_json_int(3), tl_s("questions"), h_arr1(pred_q)));
+    h_show_run(tl_s("X10"), aa, bx, by, classify_ctx, tl_s("c1"), tl_s("classify"), h_obj2(tl_s("input"), h_arr1(h_obj1(tl_s("type"), tl_json_str(tl_s("text")))), tl_s("questions"), h_arr1(pred_q)));
+    h_show_run(tl_s("X11"), aa, bx, by, classify_ctx, tl_s("c1"), tl_s("classify"), h_obj1(tl_s("input"), tl_json_str(tl_s("x"))));
+    h_show_run(tl_s("X12"), aa, bx, by, classify_ctx, tl_s("c1"), tl_s("classify"), h_obj2(tl_s("input"), tl_json_str(tl_s("x")), tl_s("questions"), h_arr0()));
+    h_show_run(tl_s("X13"), aa, bx, by, classify_ctx, tl_s("c1"), tl_s("classify"), h_obj2(tl_s("input"), tl_json_str(tl_s("x")), tl_s("questions"), h_arr1(h_obj1(tl_s("type"), tl_json_str(tl_s("predicate"))))));
+    h_show_run(tl_s("X14"), aa, bx, by, classify_ctx, tl_s("c1"), tl_s("classify"), h_obj3(tl_s("input"), tl_json_str(tl_s("x")), tl_s("questions"), h_arr1(pred_q), tl_s("model"), tl_json_int(2)));
+    h_show_run(tl_s("X15"), aa, bx, by, classify_ctx, tl_s("c1"), tl_s("classify"), tl_json_str(tl_s("x")));
+    let inf_choice: Json = h_obj4(
+        tl_s("type"), tl_json_str(tl_s("choice")),
+        tl_s("name"), tl_json_str(tl_s("c")),
+        tl_s("instructions"), tl_json_str(tl_s("i")),
+        tl_s("choices"), h_arr1(h_obj1(tl_s("value"), Json::Float(9218868437227405312))));
+    h_show_run(tl_s("X16"), aa, bx, by, classify_ctx, tl_s("c1"), tl_s("classify"), h_obj2(tl_s("input"), tl_json_str(tl_s("x")), tl_s("questions"), h_arr1(inf_choice)));
+}
+
+// ---------- Y structured / Z execute / AA simulated ----------
+
+fn h_sec_yzaa(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.cm_ctx);
+    h_show_run(tl_s("Y1"), aa, bx, by, hi.cm_ctx, tl_s("c1"), tl_s("structured_output"), h_obj1(tl_s("a"), tl_json_int(1)));
+    h_show_run(tl_s("Y2"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("structured_output"), h_obj1(tl_s("a"), tl_json_int(1)));
+    let so_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, so_ctx);
+    h_scripted(aa, bx, by, so_ctx);
+    bx.b1s[so_ctx].structured_script = 1;
+    h_show_result_run(tl_s("Y3"), aa, bx, by, so_ctx, tl_s("c1"), tl_s("structured_output"), h_obj1(tl_s("a"), tl_json_int(1)));
+    h_dump_logs(tl_s("Y3"), aa, bx, by, so_ctx);
+    let so_err_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, so_err_ctx);
+    h_scripted(aa, bx, by, so_err_ctx);
+    bx.b1s[so_err_ctx].structured_script = 2;
+    h_show_run(tl_s("Y4"), aa, bx, by, so_err_ctx, tl_s("c1"), tl_s("structured_output"), h_obj0());
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_show_run(tl_s("Z1"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("execute"), h_obj1(tl_s("code"), tl_json_str(tl_s("1+1"))));
+    bx.b2ps[hi.ctx].execute_hook = true;
+    h_show_run(tl_s("Z2"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("execute"), h_obj1(tl_s("code"), tl_json_str(tl_s("1+1"))));
+    h_dump_logs(tl_s("Z2"), aa, bx, by, hi.ctx);
+    bx.b2ps[hi.ctx].execute_hook = false;
+    let sim_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, sim_ctx);
+    h_scripted(aa, bx, by, sim_ctx);
+    bx.b1s[sim_ctx].simulated_tools.push(tl_pair(tl_s("simtool"), tl_s("simaction")));
+    bx.b1s[sim_ctx].simulated_script = 1;
+    tl_reset_logs(aa, bx, by, sim_ctx);
+    h_show_result_run(tl_s("AA1"), aa, bx, by, sim_ctx, tl_s("c1"), tl_s("simtool"), h_obj1(tl_s("x"), tl_json_int(1)));
+    h_dump_logs(tl_s("AA1"), aa, bx, by, sim_ctx);
+    let sim_nohandler_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, sim_nohandler_ctx);
+    h_scripted(aa, bx, by, sim_nohandler_ctx);
+    bx.b1s[sim_nohandler_ctx].simulated_tools.push(tl_pair(tl_s("simtool"), tl_s("simaction")));
+    tl_reset_logs(aa, bx, by, sim_nohandler_ctx);
+    h_show_run(tl_s("AA2"), aa, bx, by, sim_nohandler_ctx, tl_s("c1"), tl_s("simtool"), h_obj0());
+    let sim_err_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, sim_err_ctx);
+    h_scripted(aa, bx, by, sim_err_ctx);
+    bx.b1s[sim_err_ctx].simulated_tools.push(tl_pair(tl_s("simtool"), tl_s("simaction")));
+    bx.b1s[sim_err_ctx].simulated_script = 2;
+    h_show_run(tl_s("AA3"), aa, bx, by, sim_err_ctx, tl_s("c1"), tl_s("simtool"), h_obj0());
+    let sim_deny_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, sim_deny_ctx);
+    h_set_policy(aa, bx, by, sim_deny_ctx, h_rules1(h_rule(tl_s("simaction"), tl_s("*"), perm_effect_deny())));
+    bx.b1s[sim_deny_ctx].simulated_tools.push(tl_pair(tl_s("simtool"), tl_s("simaction")));
+    bx.b1s[sim_deny_ctx].simulated_script = 1;
+    h_show_run(tl_s("AA4"), aa, bx, by, sim_deny_ctx, tl_s("c1"), tl_s("simtool"), h_obj0());
+}
+
+// ---------- AB namespace ----------
+
+fn h_ns_ctx(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, script: i64) -> i64 {
+    let ci: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, ci);
+    h_scripted(aa, bx, by, ci);
+    bx.b1s[ci].namespace_script = script;
+    return ci;
+}
+
+fn h_sec_ab1(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let ns_ctx: i64 = hi.ns_ctx;
+    tl_reset_logs(aa, bx, by, ns_ctx);
+    h_show_result_run(tl_s("AB1"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_session_rename"), h_obj1(tl_s("title"), tl_json_str(tl_s("New Title"))));
+    h_dump_logs(tl_s("AB1"), aa, bx, by, ns_ctx);
+    tl_reset_logs(aa, bx, by, ns_ctx);
+    h_show_run(tl_s("AB2"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_session_rename"), h_obj1(tl_s("title"), tl_json_str(tl_s("  "))));
+    h_show_run(tl_s("AB3"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_session_rename"), h_obj0());
+    h_show_run(tl_s("AB4"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_session_rename"), h_obj2(tl_s("title"), tl_json_str(tl_s("T")), tl_s("sessionID"), tl_json_str(tl_s("xyz"))));
+    h_show_run(tl_s("AB5"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_session_rename"), h_obj2(tl_s("title"), tl_json_str(tl_s("T")), tl_s("sessionID"), tl_json_str(tl_s("ses_abc"))));
+    h_show_run(tl_s("AB6"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_session_move"), h_obj1(tl_s("directory"), tl_json_str(tl_s("/ext/proj"))));
+    h_show_run(tl_s("AB7"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_worktree_create"), h_obj1(tl_s("name"), tl_json_str(tl_s("  "))));
+    h_show_run(tl_s("AB8"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_worktree_list"), h_obj0());
+    h_show_run(tl_s("AB9"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_worktree_remove"), h_obj2(tl_s("directory"), tl_json_str(tl_s("wt1")), tl_s("force"), tl_json_bool(true)));
+    h_show_run(tl_s("AB10"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_models"), h_obj3(tl_s("query"), tl_json_str(tl_s("gpt")), tl_s("type"), tl_json_str(tl_s("chat")), tl_s("limit"), tl_json_int(5)));
+    h_show_run(tl_s("AB11"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_models"), h_obj1(tl_s("type"), tl_json_str(tl_s("bogus"))));
+    h_show_run(tl_s("AB12"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_models"), h_obj1(tl_s("limit"), tl_json_int(0)));
+    h_show_run(tl_s("AB13"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_models"), h_obj2(tl_s("limit"), tl_json_int(101), tl_s("offset"), tl_json_int(0 - 1)));
+    h_show_run(tl_s("AB14"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_session_interrupt"), h_obj1(tl_s("sessionID"), tl_json_str(tl_s("ses_test"))));
+    h_show_run(tl_s("AB15"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_session_interrupt"), h_obj1(tl_s("sessionID"), tl_json_str(tl_s("ses_other"))));
+}
+
+fn h_sec_ab2(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let ns_ctx: i64 = hi.ns_ctx;
+    h_show_run(tl_s("AB16"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_artifact_create"), h_obj3(tl_s("title"), tl_json_str(tl_s("My Art")), tl_s("files"), h_obj1(tl_s("index.html"), tl_json_str(tl_s("<p>hi</p>"))), tl_s("visibility"), tl_json_str(tl_s("public"))));
+    h_dump_logs(tl_s("AB16"), aa, bx, by, ns_ctx);
+    tl_reset_logs(aa, bx, by, ns_ctx);
+    h_show_run(tl_s("AB17"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_artifact_create"), h_obj3(tl_s("title"), tl_json_str(tl_s("My Art")), tl_s("files"), h_obj1(tl_s("a"), tl_json_str(tl_s("x"))), tl_s("directory"), tl_json_str(tl_s("site"))));
+    h_show_run(tl_s("AB18"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_artifact_create"), h_obj1(tl_s("title"), tl_json_str(tl_s("My Art"))));
+    h_show_run(tl_s("AB19"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_artifact_create"), h_obj2(tl_s("title"), tl_json_str(tl_s("My Art")), tl_s("directory"), tl_json_str(tl_s("/ext/site"))));
+    h_show_run(tl_s("AB20"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_artifact_create"), h_obj2(tl_s("title"), tl_json_str(tl_s("My Art")), tl_s("files"), h_obj1(tl_s("a"), tl_json_int(1))));
+    h_show_run(tl_s("AB21"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_read_mcp_resource"), h_obj2(tl_s("server"), tl_json_str(tl_s("srv")), tl_s("uri"), tl_json_str(tl_s("res://x"))));
+    h_show_run(tl_s("AB22"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("machine_copy"), h_obj2(tl_s("from"), tl_json_str(tl_s("gpu:~/a.bin")), tl_s("to"), tl_json_str(tl_s("/tmp/b.bin"))));
+    h_show_run(tl_s("AB23"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("machine_copy"), h_obj2(tl_s("from"), tl_json_str(tl_s("/tmp/a")), tl_s("to"), tl_json_str(tl_s("/tmp/b"))));
+    h_show_run(tl_s("AB24"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("machine_copy"), h_obj2(tl_s("from"), tl_json_str(tl_s("gpu:~/a")), tl_s("to"), tl_json_str(tl_s("gpu:~/b"))));
+    h_show_run(tl_s("AB25"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("opencode_session_rename"), h_obj1(tl_s("title"), tl_json_str(tl_s("T"))));
+    let tmp_ab26_ctx: i64 = h_ns_ctx(aa, bx, by, 2);
+    h_show_run(tl_s("AB26"), aa, bx, by, tmp_ab26_ctx, tl_s("c1"), tl_s("opencode_worktree_list"), h_obj0());
+    h_show_run(tl_s("AB27"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_session_nope"), h_obj0());
+    h_show_run(tl_s("AB28"), aa, bx, by, ns_ctx, tl_s("c1"), tl_s("opencode_session_rename"), h_arr0());
+    let ns_ask_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, ns_ask_ctx);
+    bx.b1s[ns_ask_ctx].namespace_script = 4;
+    tl_reset_logs(aa, bx, by, ns_ask_ctx);
+    h_set_queue3(aa, bx, by, ns_ask_ctx, h_once(), h_once(), h_once());
+    h_show_run(tl_s("AB29"), aa, bx, by, ns_ask_ctx, tl_s("c1"), tl_s("machine_copy"), h_obj2(tl_s("from"), tl_json_str(tl_s("gpu:~/a.bin")), tl_s("to"), tl_json_str(tl_s("b.bin"))));
+    h_dump_logs(tl_s("AB29"), aa, bx, by, ns_ask_ctx);
+    let pub_deny_ctx: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, pub_deny_ctx);
+    h_set_policy(aa, bx, by, pub_deny_ctx, h_rules1(h_rule(tl_s("artifact_publish"), tl_s("*"), perm_effect_deny())));
+    bx.b1s[pub_deny_ctx].namespace_script = 3;
+    tl_reset_logs(aa, bx, by, pub_deny_ctx);
+    h_show_run(tl_s("AB30"), aa, bx, by, pub_deny_ctx, tl_s("c1"), tl_s("opencode_artifact_create"), h_obj2(tl_s("title"), tl_json_str(tl_s("T")), tl_s("files"), h_obj1(tl_s("a"), tl_json_str(tl_s("x")))));
+}
+
+// ---------- AC unknown / AD provider / AE last step ----------
+
+fn h_sec_acadae(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_show_result_run(tl_s("AC1"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("bash"), h_obj1(tl_s("command"), tl_json_str(tl_s("ls"))));
+    h_show_run(tl_s("AC2"), aa, bx, by, hi.ctx, tl_s("c1"), str_empty(), h_obj0());
+    h_show_run(tl_s("AC3"), aa, bx, by, hi.ctx, tl_s("c1"), tl_s("READ"), h_obj0());
+    h_show_call(tl_s("AD1"), aa, bx, by, hi.ctx, tl_call_hosted(tl_s("h1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("a.txt")))));
+    h_show_call(tl_s("AD2"), aa, bx, by, hi.ctx, tl_call_hosted(tl_s("h2"), tl_s("nosuch"), h_obj0()));
+    h_show_run(tl_s("AE1"), aa, bx, by, hi.last_ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("a.txt"))));
+    h_show_call(tl_s("AD3"), aa, bx, by, hi.last_ctx, tl_call_hosted(tl_s("h3"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("a.txt")))));
+    let ends_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, ends_ctx);
+    h_scripted(aa, bx, by, ends_ctx);
+    aa.a2s[ends_ctx].last_step = true;
+    aa.a2s[ends_ctx].ends_turn_tool = Some(tl_s("read"));
+    h_show_run(tl_s("AE2"), aa, bx, by, ends_ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("a.txt"))));
+    h_show_run(tl_s("AE3"), aa, bx, by, ends_ctx, tl_s("c1"), tl_s("glob"), h_obj1(tl_s("pattern"), tl_json_str(tl_s("*.txt"))));
+    h_show_run(tl_s("AE4"), aa, bx, by, ends_ctx, tl_s("c1"), tl_s("nosuch"), h_obj0());
+}
+
+// ---------- AF scrub ----------
+
+fn h_scrub_ctx(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY) -> i64 {
+    let ctxi: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, ctxi);
+    h_scripted(aa, bx, by, ctxi);
+    bx.b1s[ctxi].redactor_script = 1;
+    bx.b1s[ctxi].secrets.push(tl_pair(tl_s("MY_KEY"), tl_s("hunter2secret")));
+    return ctxi;
+}
+
+fn h_sec_af(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let scrub_ctx: i64 = h_scrub_ctx(aa, bx, by);
+    aa.a2s[scrub_ctx].subagent_script = 3;
+    aa.a2s[scrub_ctx].websearch_script = 3;
+    tl_reset_logs(aa, bx, by, scrub_ctx);
+    h_show_run(tl_s("AF1"), aa, bx, by, scrub_ctx, tl_s("c1"), tl_s("subagent"), tl_json_clone(&hc.sub_input));
+    h_show_run(tl_s("AF2"), aa, bx, by, scrub_ctx, tl_s("c1"), tl_s("websearch"), h_obj1(tl_s("query"), tl_json_str(tl_s("q"))));
+    let scrub_file_ctx: i64 = h_scrub_ctx(aa, bx, by);
+    bx.b1s[scrub_file_ctx].simulated_tools.push(tl_pair(tl_s("simtool"), tl_s("simaction")));
+    bx.b1s[scrub_file_ctx].simulated_script = 3;
+    h_show_run(tl_s("AF3"), aa, bx, by, scrub_file_ctx, tl_s("c1"), tl_s("simtool"), h_obj0());
+    let scrub_off_ctx: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, scrub_off_ctx);
+    h_scripted(aa, bx, by, scrub_off_ctx);
+    bx.b1s[scrub_off_ctx].redactor_script = 2;
+    aa.a2s[scrub_off_ctx].subagent_script = 4;
+    h_show_run(tl_s("AF4"), aa, bx, by, scrub_off_ctx, tl_s("c1"), tl_s("subagent"), tl_json_clone(&hc.sub_input));
+    let scrub_declined_ctx: i64 = h_scrub_ctx(aa, bx, by);
+    h_show_run(tl_s("AF5"), aa, bx, by, scrub_declined_ctx, tl_s("c1"), tl_s("question"), tl_json_clone(&hc.q_input));
+    tl_reset_declined(aa, bx, by, scrub_declined_ctx);
+}
+
+// ---------- AG execute_calls ----------
+
+fn h_calls_push(out: &Vec<TlCall>, c: TlCall) {
+    out.push(c);
+}
+
+fn h_calls1(c1: TlCall) -> Vec<TlCall> {
+    let out: Vec<TlCall> = Vec::new();
+    h_calls_push(&out, c1);
+    return out;
+}
+
+fn h_calls2(c1: TlCall, c2: TlCall) -> Vec<TlCall> {
+    let out: Vec<TlCall> = Vec::new();
+    h_calls_push(&out, c1);
+    h_calls_push(&out, c2);
+    return out;
+}
+
+fn h_calls3(c1: TlCall, c2: TlCall, c3: TlCall) -> Vec<TlCall> {
+    let out: Vec<TlCall> = Vec::new();
+    h_calls_push(&out, c1);
+    h_calls_push(&out, c2);
+    h_calls_push(&out, c3);
+    return out;
+}
+
+fn h_ag_line(tag: Str, settled: &Vec<TlSettled>) {
+    h_line(h_cat(h_cat(tag, tl_s(" ")), tl_settleds_s(settled)));
+}
+
+fn h_ag_calls(tag: Str, aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64, calls: &Vec<TlCall>) {
+    let out: Vec<TlSettled> = Vec::new();
+    tl_execute_calls_into(&out, aa, bx, by, ci, calls);
+    h_ag_line(tag, &out);
+}
+
+fn h_ag_calls_with(tag: Str, aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64, calls: &Vec<TlCall>) {
+    let out: Vec<TlSettled> = Vec::new();
+    tl_execute_calls_with_into(&out, aa, bx, by, ci, calls);
+    h_ag_line(tag, &out);
+}
+
+fn h_sec_ag(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    let ag1_calls: Vec<TlCall> = Vec::new();
+    h_ag_calls(tl_s("AG1"), aa, bx, by, hi.ctx, &ag1_calls);
+    let ag2_calls: Vec<TlCall> = h_calls1(tl_call(tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("a.txt")))));
+    h_ag_calls(tl_s("AG2"), aa, bx, by, hi.ctx, &ag2_calls);
+    let ag3_calls: Vec<TlCall> = h_calls2(
+        tl_call(tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("a.txt")))),
+        tl_call(tl_s("c2"), tl_s("glob"), h_obj1(tl_s("pattern"), tl_json_str(tl_s("*.txt")))));
+    h_ag_calls(tl_s("AG3"), aa, bx, by, hi.ctx, &ag3_calls);
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    let ag4_calls: Vec<TlCall> = h_calls2(
+        tl_call(tl_s("c1"), tl_s("question"), tl_json_clone(&hc.q_input)),
+        tl_call(tl_s("c2"), tl_s("question"), tl_json_clone(&hc.q_input)));
+    h_ag_calls(tl_s("AG4"), aa, bx, by, hi.ctx, &ag4_calls);
+    tl_reset_declined(aa, bx, by, hi.ctx);
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    by.b2qs[hi.ctx].executor_script = 1;
+    let ag5_calls: Vec<TlCall> = h_calls3(
+        tl_call(tl_s("c1"), tl_s("first"), h_obj0()),
+        tl_call(tl_s("c2"), tl_s("decliner"), h_obj0()),
+        tl_call(tl_s("c3"), tl_s("third"), h_obj0()));
+    h_ag_calls_with(tl_s("AG5"), aa, bx, by, hi.ctx, &ag5_calls);
+    by.b2qs[hi.ctx].executor_script = 0;
+    let ag6_calls: Vec<TlCall> = h_calls2(
+        tl_call(tl_s("c1"), tl_s("nosuch"), h_obj0()),
+        tl_call(tl_s("c2"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("a.txt")))));
+    h_ag_calls(tl_s("AG6"), aa, bx, by, hi.ctx, &ag6_calls);
+    let ag7_calls: Vec<TlCall> = h_calls2(
+        tl_call_hosted(tl_s("h1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("a.txt")))),
+        tl_call(tl_s("c2"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("a.txt")))));
+    h_ag_calls(tl_s("AG7"), aa, bx, by, hi.ctx, &ag7_calls);
+    by.b2qs[hi.ctx].executor_script = 2;
+    let ag8_calls: Vec<TlCall> = h_calls2(
+        tl_call(tl_s("c1"), tl_s("boom"), h_obj0()),
+        tl_call(tl_s("c2"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("a.txt")))));
+    h_ag_calls_with(tl_s("AG8"), aa, bx, by, hi.ctx, &ag8_calls);
+    by.b2qs[hi.ctx].executor_script = 3;
+    let ag9_calls: Vec<TlCall> = h_calls2(
+        tl_call(tl_s("c1"), tl_s("decliner"), h_obj0()),
+        tl_call(tl_s("c2"), tl_s("sibling"), h_obj0()));
+    h_ag_calls_with(tl_s("AG9"), aa, bx, by, hi.ctx, &ag9_calls);
+    by.b2qs[hi.ctx].executor_script = 4;
+    let ag10_calls: Vec<TlCall> = h_calls3(
+        tl_call(tl_s("c1"), tl_s("decliner"), h_obj0()),
+        tl_call(tl_s("c2"), tl_s("sibling"), h_obj0()),
+        tl_call(tl_s("c3"), tl_s("decliner2"), h_obj0()));
+    h_ag_calls_with(tl_s("AG10"), aa, bx, by, hi.ctx, &ag10_calls);
+    by.b2qs[hi.ctx].executor_script = 5;
+    let ag11_calls: Vec<TlCall> = h_calls1(
+        tl_call(tl_s("c1"), tl_s("decliner"), h_obj0()));
+    h_ag_calls_with(tl_s("AG11"), aa, bx, by, hi.ctx, &ag11_calls);
+    by.b2qs[hi.ctx].executor_script = 0;
+}
+
+// ---------- AH settle_turn ----------
+
+fn h_ah_line(tag: Str, box: &TlStepBox) {
+    h_line(h_cat(h_cat(tag, tl_s(" ")), h_step_s(&box.result)));
+}
+
+fn h_ah_run(tag: Str, aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64, turn: &TlTurn) {
+    let box: TlStepBox = tl_step_box_new();
+    tl_settle_turn_into(&box, aa, bx, by, ci, tl_turn_clone(turn));
+    h_ah_line(tag, &box);
+}
+
+fn h_ah_run_turn(tag: Str, aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64, content: Vec<TlAssistantContent>, invalid: Vec<TlInvalid>, finish_reason: i64) {
+    let turn: TlTurn = h_turn(content, invalid, finish_reason);
+    h_ah_run(tag, aa, bx, by, ci, &turn);
+}
+
+fn h_sec_ah(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_ah_run(tl_s("AH1"), aa, bx, by, hi.ctx, &hc.turns[hi.turn1]);
+    h_ah_run(tl_s("AH2"), aa, bx, by, hi.ctx, &hc.turns[hi.turn2]);
+    h_ah_run_turn(tl_s("AH3"), aa, bx, by, hi.ctx, h_content1(h_streaming(tl_s("s1"), tl_s("shell"), tl_s("{\"command\":\"ls"), None)), Vec::new(), 1);
+    h_ah_run_turn(tl_s("AH4"), aa, bx, by, hi.ctx, h_content1(h_streaming(tl_s("s1"), tl_s("shell"), str_empty(), Some(true))), Vec::new(), 0);
+    h_ah_run_turn(tl_s("AH5"), aa, bx, by, hi.ctx, h_content1(h_text_part(tl_s("done"))), Vec::new(), 0);
+    h_ah_run_turn(tl_s("AH6"), aa, bx, by, hi.ctx, h_content1(h_running(tl_s("h1"), tl_s("read"), h_fields1(tl_s("path"), tl_json_str(tl_s("a.txt"))), Some(true))), Vec::new(), 2);
+    h_ah_run_turn(tl_s("AH7"), aa, bx, by, hi.ctx, h_content1(h_text_part(tl_s("hi"))), h_invalid1(tl_s("x1"), tl_s("read"), str_empty()), 2);
+    h_ah_run(tl_s("AH8"), aa, bx, by, hi.ends_turn_ctx, &hc.turns[hi.turn1]);
+    h_ah_run(tl_s("AH9"), aa, bx, by, hi.last_ctx, &hc.turns[hi.turn1]);
+    h_sec_ah2(aa, bx, by, hi, hc);
+}
+
+fn h_sec_ah2(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let turn10_content: Vec<TlAssistantContent> = Vec::new();
+    h_content_push(&turn10_content, h_tool_part(tl_s("c9"), tl_s("read"), None, tl_state_completed_new(Json::Obj(Vec::new()), Json::Arr(Vec::new()), None)));
+    h_content_push(&turn10_content, h_tool_part(tl_s("c10"), tl_s("read"), None, tl_state_error_new(Json::Obj(Vec::new()), tl_tools_interrupted(), None, None)));
+    h_content_push(&turn10_content, tl_content_reasoning_new(tl_s("r"), None, None, None));
+    h_content_push(&turn10_content, tl_content_compaction_new(tl_s("p"), None, None, Some(tl_s("s"))));
+    h_ah_run_turn(tl_s("AH10"), aa, bx, by, hi.ctx, turn10_content, Vec::new(), 2);
+    let calls: Vec<TlCall> = tl_calls_of_turn(&hc.turns[hi.turn2]);
+    let out11: Str = tl_s("AH11 calls=[");
+    let i: i64 = 0;
+    while i < len(calls) {
+        if i > 0 { out11 = h_cat(out11, tl_s(";")); };
+        out11 = h_cat(out11, tl_esc(tl_call_id(&calls[i])));
+        out11 = h_cat(out11, tl_s("|"));
+        out11 = h_cat(out11, tl_esc(tl_call_name(&calls[i])));
+        out11 = h_cat(out11, tl_s("|"));
+        out11 = h_cat(out11, tl_json_s(tl_call_input(&calls[i])));
+        out11 = h_cat(out11, tl_s("|"));
+        out11 = h_cat(out11, tl_b2s(tl_call_pe(&calls[i])));
+        i = i + 1;
+    }
+    h_line(h_cat(out11, tl_s("]")));
+    h_ah_run(tl_s("AH12"), aa, bx, by, hi.ctx, &hc.turns[hi.turn12]);
+    tl_reset_declined(aa, bx, by, hi.ctx);
+}
+
+// ---------- AI run_loop ----------
+
+fn h_ai_setup(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC, script: i64) {
+    bx.b2ps[hi.ctx].next_script = script;
+    by.b2qs[hi.ctx].turns[by.b2qs[hi.ctx].next_tool_idx] = tl_turn_clone(&hc.turns[hi.tool_turn]);
+    by.b2qs[hi.ctx].turns[by.b2qs[hi.ctx].next_text_idx] = tl_turn_clone(&hc.turns[hi.text_turn]);
+    by.b2qs[hi.ctx].turns[by.b2qs[hi.ctx].next_question_idx] = tl_turn_clone(&hc.turns[hi.turn12]);
+    by.b2qs[hi.ctx].loop_seen = Vec::new();
+    by.b2qs[hi.ctx].loop_hist = str_empty();
+}
+
+fn h_ai_line(tag: Str, box: &TlLoopBox) {
+    h_line(h_cat(h_cat(tag, tl_s(" ")), h_loop_s(&box.result)));
+}
+
+fn h_ai_run(tag: Str, aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, ci: i64, max_steps: Option<i64>) {
+    let box: TlLoopBox = tl_loop_box_new();
+    tl_run_loop_into(&box, aa, bx, by, ci, max_steps);
+    h_ai_line(tag, &box);
+}
+
+fn h_ai_seen_line(tag: Str, aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC, box: &TlLoopBox) {
+    let out: Str = h_cat(tag, tl_s(" "));
+    out = h_cat(out, h_loop_s(&box.result));
+    out = h_cat(out, tl_s(" seen=["));
+    out = h_cat(out, tl_join(&by.b2qs[hi.ctx].loop_seen, tl_s(";")));
+    out = h_cat(out, tl_s("]"));
+    h_line(out);
+}
+
+fn h_sec_ai(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_ai_setup(aa, bx, by, hi, hc, 0);
+    let loop1: TlLoopBox = tl_loop_box_new();
+    tl_run_loop_into(&loop1, aa, bx, by, hi.ctx, None);
+    h_ai_seen_line(tl_s("AI1"), aa, bx, by, hi, hc, &loop1);
+    h_ai_setup(aa, bx, by, hi, hc, 1);
+    let loop2: TlLoopBox = tl_loop_box_new();
+    tl_run_loop_into(&loop2, aa, bx, by, hi.ctx, Some(2));
+    h_ai_seen_line(tl_s("AI2"), aa, bx, by, hi, hc, &loop2);
+    h_ai_setup(aa, bx, by, hi, hc, 1);
+    h_ai_run(tl_s("AI3"), aa, bx, by, hi.ctx, Some(1));
+    h_ai_setup(aa, bx, by, hi, hc, 2);
+    h_ai_run(tl_s("AI4"), aa, bx, by, hi.ctx, None);
+    h_ai_setup(aa, bx, by, hi, hc, 3);
+    h_ai_run(tl_s("AI5"), aa, bx, by, hi.ctx, None);
+    h_ai_setup(aa, bx, by, hi, hc, 4);
+    h_ai_run(tl_s("AI6"), aa, bx, by, hi.ctx, None);
+    tl_reset_declined(aa, bx, by, hi.ctx);
+    bx.b2ps[hi.last_ctx].next_script = 1;
+    by.b2qs[hi.last_ctx].turns[by.b2qs[hi.last_ctx].next_tool_idx] = tl_turn_clone(&hc.turns[hi.tool_turn]);
+    by.b2qs[hi.last_ctx].turns[by.b2qs[hi.last_ctx].next_text_idx] = tl_turn_clone(&hc.turns[hi.text_turn]);
+    h_ai_run(tl_s("AI7"), aa, bx, by, hi.last_ctx, None);
+    bx.b2ps[hi.ends_turn_ctx].next_script = 1;
+    by.b2qs[hi.ends_turn_ctx].turns[by.b2qs[hi.ends_turn_ctx].next_tool_idx] = tl_turn_clone(&hc.turns[hi.tool_turn]);
+    by.b2qs[hi.ends_turn_ctx].turns[by.b2qs[hi.ends_turn_ctx].next_text_idx] = tl_turn_clone(&hc.turns[hi.text_turn]);
+    h_ai_run(tl_s("AI8"), aa, bx, by, hi.ends_turn_ctx, None);
+    h_ai_setup(aa, bx, by, hi, hc, 5);
+    h_ai_run(tl_s("AI9"), aa, bx, by, hi.ctx, Some(3));
+    h_ai_setup(aa, bx, by, hi, hc, 6);
+    let loop10: TlLoopBox = tl_loop_box_new();
+    tl_run_loop_into(&loop10, aa, bx, by, hi.ctx, None);
+    let out10: Str = h_cat(tl_s("AI10 "), h_loop_s(&loop10.result));
+    out10 = h_cat(out10, tl_s(" hist="));
+    out10 = h_cat(out10, by.b2qs[hi.ctx].loop_hist);
+    h_line(out10);
+}
+
+// ---------- AJ bound_outcome ----------
+
+fn h_bound_ctx(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, max_lines: i64, max_bytes: i64, data: Str) -> i64 {
+    let ctxi: i64 = h_ctx(aa, bx, by);
+    h_allow_all(aa, bx, by, ctxi);
+    h_scripted(aa, bx, by, ctxi);
+    bx.b1s[ctxi].tool_output = Some(TlToolOutput { directory: h_cat(data, tl_s("/tool-output")), max_lines: max_lines, max_bytes: max_bytes });
+    return ctxi;
+}
+
+fn h_long_settled_into(box: &TlSettledBox, aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let content: Vec<TlToolContent> = Vec::new();
+    content.push(tl_content_text(tl_s("l1\nl2\nl3\nl4\nl5")));
+    content.push(tl_content_file(tl_s("data:x"), tl_s("text/plain"), Some(tl_s("f"))));
+    let metadata: Vec<JsonField> = Vec::new();
+    metadata.push(h_f(tl_s("k"), tl_json_str(tl_s("v"))));
+    tl_settle_into(box, tl_call_clone(&hc.c1), tl_outcome_completed(
+        tl_contents_to_json(&content),
+        Some(Json::Obj(metadata)),
+        Some(tl_json_str(tl_s("structured")))));
+}
+
+fn h_sec_aj(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    let long_box: TlSettledBox = tl_settled_box_new();
+    h_long_settled_into(&long_box, aa, bx, by, hi, hc);
+    h_show_bound(tl_s("AJ1"), aa, bx, by, hi.ctx, &long_box.settled);
+    let tmp_aj2_ctx: i64 = h_bound_ctx(aa, bx, by, 2, 100000, tl_s("/data"));
+    h_show_bound(tl_s("AJ2"), aa, bx, by, tmp_aj2_ctx, &long_box.settled);
+    let tmp_aj3_ctx: i64 = h_bound_ctx(aa, bx, by, 100, 5, tl_s("/data"));
+    h_show_bound(tl_s("AJ3"), aa, bx, by, tmp_aj3_ctx, &long_box.settled);
+    let tmp_aj4_ctx: i64 = h_bound_ctx(aa, bx, by, 2, 100000, tl_s("/fail/data"));
+    h_show_bound(tl_s("AJ4"), aa, bx, by, tmp_aj4_ctx, &long_box.settled);
+    let trunc_meta: Vec<JsonField> = Vec::new();
+    trunc_meta.push(h_f(tl_s("truncated"), tl_json_bool(false)));
+    let trunc_box: TlSettledBox = tl_settled_box_new();
+    tl_settle_into(&trunc_box, tl_call_clone(&hc.c1), tl_outcome_completed(tl_text_content_json(tl_s("l1\nl2\nl3\nl4\nl5")), Some(Json::Obj(trunc_meta)), None));
+    let tmp_aj5_ctx: i64 = h_bound_ctx(aa, bx, by, 1, 100000, tl_s("/data"));
+    h_show_bound(tl_s("AJ5"), aa, bx, by, tmp_aj5_ctx, &trunc_box.settled);
+    let fail_meta: Vec<JsonField> = Vec::new();
+    fail_meta.push(h_f(tl_s("m"), tl_json_int(7)));
+    let fail_box: TlSettledBox = tl_settled_box_new();
+    tl_failed_with_metadata_into(&fail_box, tl_call_clone(&hc.c1), tl_s("tool.execution"), tl_s("e1\ne2\ne3\ne4"), Some(fail_meta));
+    let tmp_aj6_ctx: i64 = h_bound_ctx(aa, bx, by, 2, 100000, tl_s("/data"));
+    h_show_bound(tl_s("AJ6"), aa, bx, by, tmp_aj6_ctx, &fail_box.settled);
+    let dec_box: TlSettledBox = tl_settled_box_new();
+    tl_settle_into(&dec_box, tl_call_clone(&hc.c1), tl_outcome_declined());
+    let tmp_aj7_ctx: i64 = h_bound_ctx(aa, bx, by, 1, 100000, tl_s("/data"));
+    h_show_bound(tl_s("AJ7"), aa, bx, by, tmp_aj7_ctx, &dec_box.settled);
+    let utf8_bytes: Vec<i64> = Vec::new();
+    utf8_bytes.push(99);
+    utf8_bytes.push(97);
+    utf8_bytes.push(102);
+    utf8_bytes.push(195);
+    utf8_bytes.push(169);
+    utf8_bytes.push(120);
+    utf8_bytes.push(195);
+    utf8_bytes.push(169);
+    utf8_bytes.push(121);
+    let utf8_box: TlSettledBox = tl_settled_box_new();
+    tl_settle_into(&utf8_box, tl_call_clone(&hc.c1), tl_outcome_completed(tl_text_content_json(h_bytes_str(&utf8_bytes)), None, None));
+    let tmp_aj8_ctx: i64 = h_bound_ctx(aa, bx, by, 100, 5, tl_s("/data"));
+    h_show_bound(tl_s("AJ8"), aa, bx, by, tmp_aj8_ctx, &utf8_box.settled);
+    let crlf_box: TlSettledBox = tl_settled_box_new();
+    tl_settle_into(&crlf_box, tl_call_clone(&hc.c1), tl_outcome_completed(tl_text_content_json(tl_s("ab\r\ncd\r\nef")), None, None));
+    let tmp_aj9_ctx: i64 = h_bound_ctx(aa, bx, by, 100, 3, tl_s("/data"));
+    h_show_bound(tl_s("AJ9"), aa, bx, by, tmp_aj9_ctx, &crlf_box.settled);
+    let multi_content: Vec<TlToolContent> = Vec::new();
+    multi_content.push(tl_content_text(tl_s("one")));
+    multi_content.push(tl_content_text(tl_s("two\n")));
+    multi_content.push(tl_content_text(tl_s("three")));
+    let multi_box: TlSettledBox = tl_settled_box_new();
+    tl_settle_into(&multi_box, tl_call_clone(&hc.c1), tl_outcome_completed(tl_contents_to_json(&multi_content), None, None));
+    let tmp_aj10_ctx: i64 = h_bound_ctx(aa, bx, by, 2, 100000, tl_s("/data"));
+    h_show_bound(tl_s("AJ10"), aa, bx, by, tmp_aj10_ctx, &multi_box.settled);
+    let tmp_aj11_ctx: i64 = h_bound_ctx(aa, bx, by, 100, 100000, tl_s("/data"));
+    h_show_bound(tl_s("AJ11"), aa, bx, by, tmp_aj11_ctx, &multi_box.settled);
+    let settle_bound_turn: TlTurn = h_turn(h_content1(h_running(tl_s("c1"), tl_s("shell"), h_fields1(tl_s("command"), tl_json_str(tl_s("bigout"))), None)), Vec::new(), 2);
+    let tmp_aj12_ctx: i64 = h_bound_ctx(aa, bx, by, 3, 100000, tl_s("/data"));
+    h_ah_run(tl_s("AJ12"), aa, bx, by, tmp_aj12_ctx, &settle_bound_turn);
+}
+
+// ---------- AK tool_result_json ----------
+
+fn h_tr(tag: Str, box: &TlSettledBox) {
+    let out: Str = h_cat(tl_s("AK "), tag);
+    out = h_cat(out, tl_s("="));
+    out = h_cat(out, tl_json_s(tl_tool_result_json(&box.settled)));
+    h_line(out);
+}
+
+fn h_sec_ak(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    let b1: TlSettledBox = tl_settled_box_new();
+    tl_settle_into(&b1, tl_call_clone(&hc.c1), tl_outcome_completed(tl_text_content_json(tl_s("one")), None, None));
+    h_tr(tl_s("single"), &b1);
+    let multi_content: Vec<TlToolContent> = Vec::new();
+    multi_content.push(tl_content_text(tl_s("one")));
+    multi_content.push(tl_content_file(tl_s("u"), tl_s("m"), None));
+    let b2: TlSettledBox = tl_settled_box_new();
+    tl_settle_into(&b2, tl_call_clone(&hc.c1), tl_outcome_completed(tl_contents_to_json(&multi_content), None, None));
+    h_tr(tl_s("multi"), &b2);
+    let b3: TlSettledBox = tl_settled_box_new();
+    tl_settle_into(&b3, tl_call_clone(&hc.c1), tl_outcome_completed(Json::Arr(Vec::new()), None, None));
+    h_tr(tl_s("empty"), &b3);
+    let b4: TlSettledBox = tl_settled_box_new();
+    tl_failed_into(&b4, tl_call_clone(&hc.c1), tl_s("tool.execution"), tl_s("bad"));
+    h_tr(tl_s("failed"), &b4);
+    let b5: TlSettledBox = tl_settled_box_new();
+    tl_settle_into(&b5, tl_call(tl_s("c2"), tl_s("question"), h_obj0()), tl_outcome_declined());
+    h_tr(tl_s("declined-q"), &b5);
+    let b6: TlSettledBox = tl_settled_box_new();
+    tl_settle_into(&b6, tl_call_clone(&hc.c1), tl_outcome_declined());
+    h_tr(tl_s("declined-r"), &b6);
+    let b7: TlSettledBox = tl_settled_box_new();
+    tl_settle_into(&b7, tl_call_hosted(tl_s("h1"), tl_s("read"), h_obj0()), tl_outcome_completed(tl_text_content_json(tl_s("x")), None, None));
+    h_tr(tl_s("hosted"), &b7);
+    let tc1: TlToolContent = tl_content_text(tl_s("t"));
+    let out: Str = h_cat(tl_s("AK tcj="), tl_json_s(tl_tool_content_json(&tc1)));
+    out = h_cat(out, tl_s("|"));
+    let tc2: TlToolContent = tl_content_file(tl_s("u"), tl_s("m"), Some(tl_s("n")));
+    out = h_cat(out, tl_json_s(tl_tool_content_json(&tc2)));
+    out = h_cat(out, tl_s("|"));
+    let tc3: TlToolContent = tl_content_file(tl_s("u"), tl_s("m"), None);
+    out = h_cat(out, tl_json_s(tl_tool_content_json(&tc3)));
+    h_line(out);
+}
+
+// ---------- AL malformed / incomplete ----------
+
+fn h_inc(tag: Str, turn: TlTurn) {
+    let out: Str = h_cat(tl_s("AL "), tag);
+    out = h_cat(out, tl_s("="));
+    let inc: Vec<TlSettled> = Vec::new();
+    tl_incomplete_settled_into(&inc, &turn);
+    out = h_cat(out, tl_settleds_s(&inc));
+    h_line(out);
+}
+
+fn h_sec_al(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_show_malformed(tl_s("AL1"), TlInvalid { id: tl_s("x1"), name: tl_s("grep"), raw: str_empty() });
+    h_show_malformed(tl_s("AL2"), TlInvalid { id: tl_s("x2"), name: tl_s("grep"), raw: tl_s("{bad") });
+    h_show_malformed(tl_s("AL3"), TlInvalid { id: tl_s("x3"), name: tl_s("grep"), raw: tl_repeat(tl_s("a"), 3000) });
+    h_show_malformed(tl_s("AL4"), TlInvalid { id: tl_s("x4"), name: tl_s("grep"), raw: tl_repeat(tl_s("b"), 2048) });
+    h_inc(tl_s("len"), h_turn(h_content1(h_streaming(tl_s("s1"), tl_s("shell"), tl_s("abc"), None)), Vec::new(), 1));
+    h_inc(tl_s("stop"), h_turn(h_content1(h_streaming(tl_s("s1"), tl_s("shell"), tl_s("abc"), None)), Vec::new(), 0));
+    h_inc(tl_s("empty"), h_turn(h_content1(h_streaming(tl_s("s1"), tl_s("shell"), str_empty(), None)), Vec::new(), 0));
+    h_inc(tl_s("long"), h_turn(h_content1(h_streaming(tl_s("s1"), tl_s("shell"), tl_repeat(tl_s("c"), 2050), Some(true))), Vec::new(), 1));
+    h_inc(tl_s("none"), h_turn(h_content1(h_text_part(tl_s("x"))), Vec::new(), 0));
+}
+
+// ---------- AM json conversions ----------
+
+fn h_conv(tag: Str, j: JsonT) {
+    let conv: TlJsonConv = tl_message_json_of_json(j);
+    let second: Str = if conv.ok {
+        tl_json_s(conv.value)
+    } else {
+        h_cat(tl_s("exn:"), tl_esc(tl_s("Failure(\"float_of_string\")")))
+    };
+    let out: Str = h_cat(tl_s("AM "), tag);
+    out = h_cat(out, tl_s("="));
+    out = h_cat(out, tl_json_s(tl_message_of_json(j)));
+    out = h_cat(out, tl_s("|"));
+    out = h_cat(out, second);
+    h_line(out);
+}
+
+fn h_sec_am(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_conv(tl_s("n1"), JsonT::JNumber(tl_s("42")));
+    h_conv(tl_s("n2"), JsonT::JNumber(tl_s("1e3")));
+    h_conv(tl_s("n3"), JsonT::JNumber(tl_s("abc")));
+    h_conv(tl_s("n4"), JsonT::JNumber(tl_s("-0")));
+    h_conv(tl_s("n5"), JsonT::JNumber(tl_s("007")));
+    h_conv(tl_s("n6"), JsonT::JNumber(tl_s("2.5")));
+    let obj_fields: Vec<JsonTField> = Vec::new();
+    let arr_items: Vec<JsonT> = Vec::new();
+    arr_items.push(JsonT::JNumber(tl_s("1")));
+    arr_items.push(JsonT::JString(tl_s("s")));
+    obj_fields.push(JsonTField { key: tl_s("a"), value: JsonT::JArray(arr_items) });
+    h_conv(tl_s("obj"), JsonT::JObject(obj_fields));
+    h_sec_am2(aa, bx, by, hi, hc);
+}
+
+fn h_sec_am2(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let meta_fields: Vec<JsonTField> = Vec::new();
+    meta_fields.push(JsonTField { key: tl_s("k"), value: JsonT::JNumber(tl_s("3")) });
+    h_line(h_cat(tl_s("AM meta-obj="), tl_ofields_s(tl_metadata_of_json(JsonT::JObject(meta_fields)))));
+    h_line(h_cat(tl_s("AM meta-arr="), tl_ofields_s(tl_metadata_of_json(JsonT::JArray(Vec::new())))));
+    h_line(h_cat(tl_s("AM jom="), tl_json_s(tl_message_of_json(tl_json_of_message(h_obj2(tl_s("f"), Json::Float(4609434218613702656), tl_s("i"), tl_json_int(3)))))));
+    h_line(h_cat(tl_s("AM jomj="), tl_esc(json_t_to_string(tl_json_of_message(Json::Float(4532020583610935537))))));
+}
+
+// ---------- AN misc ----------
+
+fn h_sec_an1(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    tl_reset_logs(aa, bx, by, hi.ctx);
+    h_line(h_cat(tl_s("AN1 base64="), tl_esc(tl_base64_encode(str_empty()))));
+    h_line(h_cat(tl_s("AN2 base64="), tl_esc(tl_base64_encode(tl_s("f")))));
+    h_line(h_cat(tl_s("AN3 base64="), tl_esc(tl_base64_encode(tl_s("fo")))));
+    h_line(h_cat(tl_s("AN4 base64="), tl_esc(tl_base64_encode(tl_s("foo")))));
+    h_line(h_cat(tl_s("AN5 base64="), tl_esc(tl_base64_encode(tl_s("foob")))));
+    let b64_bytes: Vec<i64> = Vec::new();
+    b64_bytes.push(0);
+    b64_bytes.push(255);
+    b64_bytes.push(254);
+    h_line(h_cat(tl_s("AN6 base64="), tl_esc(tl_base64_encode(h_bytes_str(&b64_bytes)))));
+    h_line(h_cat(tl_s("AN7 diff="), tl_json_s(tl_diff_json(TlFileDiff { file: tl_s("f.txt"), patch: tl_s("p"), additions: 2, deletions: 1, status: 0 }))));
+    let optf_some: Vec<JsonField> = tl_opt_field(tl_s("x"), Some(tl_json_int(1)));
+    let out8: Str = h_cat(tl_s("AN8 optf="), tl_fields_s(&optf_some));
+    out8 = h_cat(out8, tl_s("|"));
+    let optf_none: Vec<JsonField> = tl_opt_field(tl_s("x"), None);
+    out8 = h_cat(out8, tl_fields_s(&optf_none));
+    h_line(out8);
+    let textc: Vec<TlToolContent> = tl_text_content(tl_s("hello"));
+    h_line(h_cat(tl_s("AN9 textc="), tl_contents_s(&textc)));
+    let inputrec_obj: Vec<JsonField> = tl_input_record(h_obj1(tl_s("a"), tl_json_int(1)));
+    let out10: Str = h_cat(tl_s("AN10 inputrec="), tl_fields_s(&inputrec_obj));
+    out10 = h_cat(out10, tl_s("|"));
+    let inputrec_arr: Vec<JsonField> = tl_input_record(h_arr0());
+    out10 = h_cat(out10, tl_fields_s(&inputrec_arr));
+    h_line(out10);
+    let qcall: TlCall = tl_call(tl_s("c"), tl_s("question"), h_obj0());
+    let out11: Str = h_cat(tl_s("AN11 decerr="), tl_error_s(tl_declined_error_for(&qcall)));
+    out11 = h_cat(out11, tl_s("|"));
+    out11 = h_cat(out11, tl_error_s(tl_declined_error_for(&hc.c1)));
+    h_line(out11);
+    h_line(h_cat(tl_s("AN12 fmt-none="), tl_b2s(tl_format_file(aa, bx, by, hi.ctx, tl_s("x.fmt")))));
+    h_line(h_cat(tl_s("AN13 fmt-some="), tl_b2s(tl_format_file(aa, bx, by, hi.fmt_ctx, tl_s("x.fmt")))));
+    h_line(h_cat(tl_s("AN14 fmt-txt="), tl_b2s(tl_format_file(aa, bx, by, hi.fmt_ctx, tl_s("x.txt")))));
+    let loc_ctx: i64 = h_ctx(aa, bx, by);
+    aa.a1s[loc_ctx].location = tl_s("/loc");
+    aa.a1s[loc_ctx].project_directory = tl_s("/proj");
+    h_allow_all(aa, bx, by, loc_ctx);
+    h_scripted(aa, bx, by, loc_ctx);
+    h_show_run(tl_s("AN15"), aa, bx, by, loc_ctx, tl_s("c1"), tl_s("glob"), h_obj1(tl_s("pattern"), tl_json_str(tl_s("*.txt"))));
+    let out16: Str = h_cat(tl_s("AN16 loc="), tl_esc(aa.a1s[loc_ctx].location));
+    out16 = h_cat(out16, tl_s("|"));
+    out16 = h_cat(out16, tl_esc(aa.a1s[loc_ctx].project_directory));
+    h_line(out16);
+    let default_loc_ctx: i64 = h_ctx(aa, bx, by);
+    let out17: Str = h_cat(tl_s("AN17 loc="), tl_esc(aa.a1s[default_loc_ctx].location));
+    out17 = h_cat(out17, tl_s("|"));
+    out17 = h_cat(out17, tl_esc(aa.a1s[default_loc_ctx].project_directory));
+    out17 = h_cat(out17, tl_s("|"));
+    out17 = h_cat(out17, tl_ob_s(aa.a2s[default_loc_ctx].todo_enabled));
+    out17 = h_cat(out17, tl_s("|"));
+    out17 = h_cat(out17, tl_b2s(aa.a2s[default_loc_ctx].codemode));
+    out17 = h_cat(out17, tl_s("|"));
+    out17 = h_cat(out17, tl_b2s(aa.a2s[default_loc_ctx].full_codemode));
+    out17 = h_cat(out17, tl_s("|"));
+    out17 = h_cat(out17, tl_b2s(aa.a2s[default_loc_ctx].last_step));
+    h_line(out17);
+}
+
+fn h_plan_ctx(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, home: Option<Str>, agent: Str) -> i64 {
+    let ctxi: i64 = h_ctx(aa, bx, by);
+    h_scripted(aa, bx, by, ctxi);
+    h_set_policy(aa, bx, by, ctxi, h_rules1(h_rule(tl_s("edit"), tl_s("*"), perm_effect_deny())));
+    bx.b1s[ctxi].agent_id = Some(agent);
+    bx.b1s[ctxi].home = home;
+    return ctxi;
+}
+
+fn h_media_issues_s(issues: &Vec<TlIssue>) -> Str {
+    let out: Str = tl_s("[");
+    let i: i64 = 0;
+    while i < len(issues) {
+        if i > 0 { out = h_cat(out, tl_s(";")); };
+        out = h_cat(out, tl_esc(issues[i].path));
+        out = h_cat(out, tl_s(":"));
+        out = h_cat(out, tl_esc(issues[i].message));
+        i = i + 1;
+    }
+    return h_cat(out, tl_s("]"));
+}
+
+fn h_sec_an2(aa: &TlArenasA, bx: &TlArenasBX, by: &TlArenasBY, hi: &HStateIdx, hc: &HStateC) {
+    let plan_ctx: i64 = h_plan_ctx(aa, bx, by, Some(tl_s("/home/u")), tl_s("plan"));
+    tl_reset_logs(aa, bx, by, plan_ctx);
+    h_show_run(tl_s("AN18"), aa, bx, by, plan_ctx, tl_s("c1"), tl_s("edit"), h_edit_input(tl_s("a.txt"), tl_s("hello"), tl_s("hi")));
+    h_show_run(tl_s("AN19"), aa, bx, by, plan_ctx, tl_s("c1"), tl_s("write"), h_obj2(tl_s("path"), tl_json_str(tl_s("a.txt")), tl_s("content"), tl_json_str(tl_s("x"))));
+    h_show_run(tl_s("AN20"), aa, bx, by, plan_ctx, tl_s("c1"), tl_s("read"), h_obj1(tl_s("path"), tl_json_str(tl_s("a.txt"))));
+    let plan_nohome_ctx: i64 = h_plan_ctx(aa, bx, by, None, tl_s("plan"));
+    h_show_run(tl_s("AN21"), aa, bx, by, plan_nohome_ctx, tl_s("c1"), tl_s("edit"), h_edit_input(tl_s("a.txt"), tl_s("hello"), tl_s("hi")));
+    let other_agent_ctx: i64 = h_plan_ctx(aa, bx, by, Some(tl_s("/home/u")), tl_s("build"));
+    h_show_run(tl_s("AN22"), aa, bx, by, other_agent_ctx, tl_s("c1"), tl_s("edit"), h_edit_input(tl_s("a.txt"), tl_s("hello"), tl_s("hi")));
+    let issues23: Vec<TlIssue> = tl_media_decode_issues(tl_s("generate_image"), h_obj1(tl_s("images"), h_arr2(tl_json_str(tl_s("a")), tl_json_str(str_empty()))));
+    h_line(h_cat(tl_s("AN23 media-issues="), h_media_issues_s(&issues23)));
+    let issues24: Vec<TlIssue> = tl_media_decode_issues(tl_s("generate_video"), h_obj2(tl_s("prompt"), tl_json_str(tl_s("x")), tl_s("duration"), Json::Float(13830554455654793216)));
+    h_line(h_cat(tl_s("AN24 media-issues="), h_media_issues_s(&issues24)));
+    h_line(tl_s("oracle done"));
+}
+
+fn main() {
+    let aa: TlArenasA = tl_arenas_a_new();
+    let bx: TlArenasBX = tl_arenas_bx_make();
+    let by: TlArenasBY = tl_arenas_by_make_q();
+    let hiv: Vec<HStateIdx> = Vec::new();
+    let hc: HStateC = h_setup(&aa, &bx, &by, &hiv);
+    let hi: HStateIdx = hiv[0];
+    h_sec_a(&aa, &bx, &by, &hi, &hc);
+    h_sec_b(&aa, &bx, &by, &hi, &hc);
+    h_sec_c(&aa, &bx, &by, &hi, &hc);
+    h_sec_d(&aa, &bx, &by, &hi, &hc);
+    h_sec_e(&aa, &bx, &by, &hi, &hc);
+    h_sec_f1(&aa, &bx, &by, &hi, &hc);
+    h_sec_f2(&aa, &bx, &by, &hi, &hc);
+    h_sec_f3(&aa, &bx, &by, &hi, &hc);
+    h_sec_g1(&aa, &bx, &by, &hi, &hc);
+    h_sec_g2(&aa, &bx, &by, &hi, &hc);
+    h_sec_h(&aa, &bx, &by, &hi, &hc);
+    h_sec_i(&aa, &bx, &by, &hi, &hc);
+    h_sec_j1(&aa, &bx, &by, &hi, &hc);
+    h_sec_j2(&aa, &bx, &by, &hi, &hc);
+    h_sec_k(&aa, &bx, &by, &hi, &hc);
+    h_sec_l1(&aa, &bx, &by, &hi, &hc);
+    h_sec_l2(&aa, &bx, &by, &hi, &hc);
+    h_sec_l3(&aa, &bx, &by, &hi, &hc);
+    h_sec_m(&aa, &bx, &by, &hi, &hc);
+    h_sec_n(&aa, &bx, &by, &hi, &hc);
+    h_sec_o(&aa, &bx, &by, &hi, &hc);
+    h_sec_p(&aa, &bx, &by, &hi, &hc);
+    h_sec_q(&aa, &bx, &by, &hi, &hc);
+    h_sec_r(&aa, &bx, &by, &hi, &hc);
+    h_sec_s(&aa, &bx, &by, &hi, &hc);
+    h_sec_t(&aa, &bx, &by, &hi, &hc);
+    h_sec_u(&aa, &bx, &by, &hi, &hc);
+    h_sec_v(&aa, &bx, &by, &hi, &hc);
+    h_sec_w(&aa, &bx, &by, &hi, &hc);
+    h_sec_x1(&aa, &bx, &by, &hi, &hc);
+    h_sec_x2(&aa, &bx, &by, &hi, &hc);
+    h_sec_yzaa(&aa, &bx, &by, &hi, &hc);
+    h_sec_ab1(&aa, &bx, &by, &hi, &hc);
+    h_sec_ab2(&aa, &bx, &by, &hi, &hc);
+    h_sec_acadae(&aa, &bx, &by, &hi, &hc);
+    h_sec_af(&aa, &bx, &by, &hi, &hc);
+    h_sec_ag(&aa, &bx, &by, &hi, &hc);
+    h_sec_ah(&aa, &bx, &by, &hi, &hc);
+    h_sec_ai(&aa, &bx, &by, &hi, &hc);
+    h_sec_aj(&aa, &bx, &by, &hi, &hc);
+    h_sec_ak(&aa, &bx, &by, &hi, &hc);
+    h_sec_al(&aa, &bx, &by, &hi, &hc);
+    h_sec_am(&aa, &bx, &by, &hi, &hc);
+    h_sec_an1(&aa, &bx, &by, &hi, &hc);
+    h_sec_an2(&aa, &bx, &by, &hi, &hc);
+}
