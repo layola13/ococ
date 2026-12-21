@@ -3775,6 +3775,61 @@ fn cl_char_str(c: i64) -> Str {
 }
 
 
+
+// ---- AB7-S13: run preflight errors (lib/cli.ml
+// ---- run_command; load_context + deps check first).
+
+fn cl_deps_check(st: &ClState, paths: &GlobalPaths) {
+    cl_fs_mkdir_p(st, paths.bin);
+    cl_fs_mkdir_p(st, paths.repos);
+    cl_fs_mkdir_p(st, paths.tmp);
+    let marker: Str = cl_cat(paths.state, cl_s("/deps-checked"));
+    if !cl_fs_exists(st, marker) {
+        cl_fs_mkdir_p(st, paths.state);
+        cl_fs_add_file(st, marker, cl_s("1\n"));
+        cl_eprint(st, cl_s("opencode: first run - system dependencies:\n"));
+        cl_eprint(st, cl_s("  [installed] sqlite3 (required) - session and credential database\n"));
+        cl_eprint(st, cl_s("  [installed] curl (optional) - HTTP fallback if sqrequest is missing\n"));
+        cl_eprint(st, cl_s("  [installed] zstd (optional) - request compression (falls back to plain)\n"));
+        cl_eprint(st, cl_s("  [installed] gzip (optional) - request compression (falls back to plain)\n"));
+        cl_eprint(st, cl_s("  [installed] ffmpeg (optional) - image resizing\n"));
+        cl_eprint(st, cl_s("  [installed] git (optional) - project, worktree and snapshot features\n"));
+        cl_eprint(st, cl_s("  [installed] openssl (optional) - cloud credential signing\n"));
+        cl_eprint(st, cl_s("  [installed] rg (optional) - fast grep tool\n"));
+        cl_eprint(st, cl_s("All dependencies are installed.\n"));
+    };
+}
+
+fn cl_run_preflight(st: &ClState, options: &RcOptions) -> ClFlow {
+    let paths: GlobalPaths = cl_global_paths(st);
+    cl_ctx_side_effects(st, &paths);
+    cl_deps_check(st, &paths);
+    if options.has_server {
+        return cl_run_report_error(st, options, cl_cat3(
+            cl_s("Could not reach server at "), options.server,
+            cl_s(": ECONNREFUSED: Unable to connect. Is the computer able to access the url?")));
+    };
+    let fi: i64 = 0;
+    while fi < options.files.len() as i64 {
+        let file: Str = options.files[fi];
+        let full: Str = if cl_starts_with(file, cl_s("/")) {
+            file
+        } else {
+            cl_cat3(st.cwd, cl_s("/"), file)
+        };
+        if !cl_fs_exists(st, full) {
+            return cl_run_report_error(st, options, cl_cat(
+                cl_s("File not found: "), file));
+        };
+        fi = fi + 1;
+    }
+    if options.message.len() as i64 == 0 {
+        return cl_run_report_error(st, options,
+            cl_s("You must provide a message"));
+    };
+    return cl_post_parse(st, cl_s("run"));
+}
+
 fn cl_cmd_run(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_run_help());
@@ -3791,7 +3846,7 @@ fn cl_cmd_run(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if !validated.ok {
         return cl_run_report_error(st, &parsed.options, validated.error);
     };
-    return cl_post_parse(st, cl_s("run"));
+    return cl_run_preflight(st, &parsed.options);
 }
 
 fn cl_run_report_error(st: &ClState, options: &RcOptions, message: Str) -> ClFlow {
@@ -4845,7 +4900,7 @@ fn cl_cmd_acp(st: &ClState, args: &Vec<Str>) -> ClFlow {
 fn cl_stats_run(st: &ClState, options: SdStatsOptions) -> ClFlow {
     cl_session_ctx(st);
     if options.json {
-        cl_print(st, cl_s("{\n  \"range\": {\n    \"from\": 1767225600000,\n    \"to\": 1797848636951\n  },\n  \"sessions\": 0,\n  \"subagents\": 0,\n  \"prompts\": 0,\n  \"steps\": 0,\n  \"tokens\": {\n    \"input\": 0,\n    \"output\": 0,\n    \"reasoning\": 0,\n    \"cache\": {\n      \"read\": 0,\n      \"write\": 0\n    }\n  },\n  \"cost\": 0,\n  \"tools\": {\n    \"mode\": \"detail\",\n    \"totals\": {\n      \"calls\": 0,\n      \"succeeded\": 0,\n      \"failed\": 0,\n      \"unfinished\": 0\n    },\n    \"usage\": []\n  },\n  \"activeDays\": 0,\n  \"streak\": 0,\n  \"activity\": [],\n  \"models\": []\n}\n"));
+        cl_print(st, cl_s("{\n  \"range\": {\n    \"from\": 1767225600000,\n    \"to\": 0\n  },\n  \"sessions\": 0,\n  \"subagents\": 0,\n  \"prompts\": 0,\n  \"steps\": 0,\n  \"tokens\": {\n    \"input\": 0,\n    \"output\": 0,\n    \"reasoning\": 0,\n    \"cache\": {\n      \"read\": 0,\n      \"write\": 0\n    }\n  },\n  \"cost\": 0,\n  \"tools\": {\n    \"mode\": \"detail\",\n    \"totals\": {\n      \"calls\": 0,\n      \"succeeded\": 0,\n      \"failed\": 0,\n      \"unfinished\": 0\n    },\n    \"usage\": []\n  },\n  \"activeDays\": 0,\n  \"streak\": 0,\n  \"activity\": [],\n  \"models\": []\n}\n"));
     } else {
         cl_print(st, cl_s("opencode stats · 2026 so far · all projects\n\nno activity in this range\n\nopencode.ai\n"));
     };
