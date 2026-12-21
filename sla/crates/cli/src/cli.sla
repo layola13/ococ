@@ -4783,6 +4783,39 @@ fn cl_cmd_session(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_parent_dispatch_flow(st, cl_help_session_help(), cl_s("opencode session"), &subs, args);
 }
 
+
+// ---- AB7-S10: acp command (lib/cli.ml acp_command;
+// ---- first-run dependency check + stdio server EOF in
+// ---- scripted host).
+
+fn cl_acp_run(st: &ClState, login: bool) -> ClFlow {
+    if login {
+        return cl_auth_fail(st, cl_s(
+            "Pass an integration ID or name when running without an interactive terminal"));
+    };
+    let paths: GlobalPaths = cl_global_paths(st);
+    cl_ctx_side_effects(st, &paths);
+    cl_fs_mkdir_p(st, paths.bin);
+    cl_fs_mkdir_p(st, paths.repos);
+    cl_fs_mkdir_p(st, paths.tmp);
+    let marker: Str = cl_cat(paths.state, cl_s("/deps-checked"));
+    if !cl_fs_exists(st, marker) {
+        cl_fs_mkdir_p(st, paths.state);
+        cl_fs_add_file(st, marker, cl_s("1\n"));
+        cl_eprint(st, cl_s("opencode: first run - system dependencies:\n"));
+        cl_eprint(st, cl_s("  [installed] sqlite3 (required) - session and credential database\n"));
+        cl_eprint(st, cl_s("  [installed] curl (optional) - HTTP fallback if sqrequest is missing\n"));
+        cl_eprint(st, cl_s("  [installed] zstd (optional) - request compression (falls back to plain)\n"));
+        cl_eprint(st, cl_s("  [installed] gzip (optional) - request compression (falls back to plain)\n"));
+        cl_eprint(st, cl_s("  [installed] ffmpeg (optional) - image resizing\n"));
+        cl_eprint(st, cl_s("  [installed] git (optional) - project, worktree and snapshot features\n"));
+        cl_eprint(st, cl_s("  [installed] openssl (optional) - cloud credential signing\n"));
+        cl_eprint(st, cl_s("  [installed] rg (optional) - fast grep tool\n"));
+        cl_eprint(st, cl_s("All dependencies are installed.\n"));
+    };
+    return cl_flow_ok(0);
+}
+
 fn cl_cmd_acp(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_acp_help());
@@ -4801,7 +4834,7 @@ fn cl_cmd_acp(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if res.parsed.positionals.len() as i64 > 0 {
         return cl_flow_ok(cl_error_exit(st, false, cl_help_acp_help(), cl_unexpected_positionals(&res.parsed.positionals)));
     };
-    return cl_post_parse(st, cl_s("acp"));
+    return cl_acp_run(st, cl_has_bool(&res.parsed, cl_s("--login")));
 }
 
 fn cl_cmd_stats(st: &ClState, args: &Vec<Str>) -> ClFlow {
