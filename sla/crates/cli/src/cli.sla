@@ -6644,7 +6644,7 @@ fn cl_cmd_machine_add(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if res.done { return cl_flow_ok(res.code); };
     let client_err: ClOptStr = cl_machine_client_error(st, &res.parsed);
     if client_err.has { return cl_machine_report_error(st, client_err.value); };
-    return cl_post_parse(st, cl_s("machine add"));
+    return cl_machine_list_run(st);
 }
 
 
