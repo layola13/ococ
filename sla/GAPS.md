@@ -6526,3 +6526,56 @@ pi/999999.5/0.125/-0.0) and resp_float
 (function_call_output inner {"f":2.5}), verified with the
 local bear-sa 6c6a162 binary (bce7ff5 not present locally);
 the bce7ff5 full-differential rerun is the acceptance gate.
+
+## AE10-tui_screens-1. Harness edge expansion + exact float parse/print (batch AE10)
+
+Added ae10.* differential coverage (1227 new lines; whole+
+object 6003 lines, 0 diff, run_tui_screens_objdiff.sh):
+go_upsell_store_of_json on 65 number texts (long-digit
+decimals, max/min-normal/subnormal boundaries and ties,
+overflow/underflow exponents incl. clamped huge exponents,
+hex floats incl. sticky-above-tie, nan/-nan/inf/infinity,
+leading whitespace, trailing-space rejection, underscores
+anywhere, invalid forms); go_upsell_store_to_json %.0f on
+26 values (1e21, >2^53 integers, ties-to-even, -0, inf,
+nan, max double, 1.5e300 exact digit expansion);
+format_reset_time at UTC offsets -720/-570/-345/+345/+570/
++765/+840 minutes (POSIX TZ putenv on the oracle side)
+crossed with day-boundary/negative/fractional ms;
+media seek/pip/strip extremes (zero/negative/inf/NaN
+duration, position and aspect, bar widths 0/1/2);
+toast queue with 50 queued toasts (no cap in the lib),
+dismissal drain, current/queued coalescing, pause
+remaining clamp/growth, overlay widths 0..16 and splice
+widths 0/1/2/5/13/14; stash dialog with same-timestamp
+entries (order is reversed entry order, no timestamp
+sort) and relative-time boundaries incl. future stamps;
+workspaces dialog with equal-length slash/backslash
+spellings of the same root in both orders (first-listed
+spelling wins as current root on both sides) and
+equal-length unowned roots.
+
+Src fixes the new cases forced, all in
+sla/crates/tui_screens/src/tui_screens.sla:
+ts_float_of_string_opt is now exact big-integer
+round-to-nearest-even on the rational value (base-2^16
+limbs; first 1100 significant decimal / 300 hex digits
+kept with a sticky bit for the dropped tail), replacing
+the AE8 repeated multiply/divide parser that differed by
+1 ulp on long-digit inputs -- AE8-tui_screens-4's parse
+limit is superseded. It also now matches OCaml on
+leading whitespace, -nan sign, and underscores stripped
+anywhere. ts_format_f0 (%.0f) expands mantissa * 2^e
+exactly at any magnitude, superseding AE8-tui_screens-4's
+2^53 print limit. ts_format_reset_time truncates the
+float seconds toward zero like Unix.localtime's time_t
+cast instead of flooring (negative fractional ms).
+
+Still not covered: nan(payload) float texts (OCaml
+accepts them via strtod; the port returns None), real
+timezone database/DST (fixed-offset injection as in
+AE8-tui_screens-3), dialog/panel rendering internals
+(dependency crates, AE8-tui_screens-2), and float texts
+whose significant-digit count exceeds the kept-digit
+bound by enough to need more than the sticky argument
+above (no such case is known for binary64 rounding).

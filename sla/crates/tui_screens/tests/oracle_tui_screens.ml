@@ -1645,3 +1645,475 @@ let () =
       diff_base = Some "main" }
   in
   pdata "custom_data" custom
+
+  ;
+  (* ---- AE10 harness expansion (edge coverage; tags ae10) ---- *)
+  List.iteri
+    (fun i text ->
+      let store =
+        S.go_upsell_store_of_json
+          (Json.Object [ ("lastSeenAt", Json.Number text) ])
+      in
+      (match store.last_seen_at with
+       | Some v -> pf (Printf.sprintf "ae10.go_store_of[%d].last" i) v
+       | None -> p (Printf.sprintf "ae10.go_store_of[%d].last" i) "-");
+      pb (Printf.sprintf "ae10.go_store_of[%d].dont" i) store.dont_show)
+    [
+      "0.123456789012345678901234567890";
+      "123456789012345678901234567890";
+      "1.7976931348623157e308";
+      "2.2250738585072014e-308";
+      "5e-324";
+      "0.30000000000000004";
+      "9007199254740993";
+      "1e400";
+      "-1e400";
+      "1e-400";
+      "0x1.fffffffffffffp1023";
+      "0x1p-1074";
+      "nan";
+      "inf";
+      "-inf";
+      "+1.5";
+      ".5";
+      "5.";
+      " 1.5";
+      "\t1.5";
+      "1.5 ";
+      "-nan";
+      "1_000.5";
+      "0x10";
+      "0x1.8";
+      "2.4703282292062327e-324";
+      "2.4703282292062328e-324";
+      "4.9406564584124654e-324";
+      "1.7976931348623159e308";
+      "2.2250738585072009e-308";
+      "0.1";
+      "3.141592653589793238462643383279";
+      "1e23";
+      "123456789.123456789";
+      "5e-325";
+      "2.5e-324";
+      "0x0.0000000000001p-1022";
+      "9007199254740993.0";
+      "1e999999999999999999";
+      "1e-999999999999999999";
+      "0e999999999";
+      "-0.0e-999";
+      "0x1p1024";
+      "0x1p-1075";
+      "0x1.00000000000008p0";
+      "0x1.0000000000000800000000000000001p0";
+      "1e";
+      ".";
+      "0x";
+      "1.5x";
+      "";
+      "infinity";
+      "  inf";
+      "1234567890123456789012345678901234567890e-20";
+      "0.00000123456789012345678901234567890";
+      "2.2250738585072011e-308";
+      "-2.2250738585072014e-308";
+      "5.e2";
+      ".5e2";
+      "1_0e1_0";
+      "_1.5";
+      "1__5";
+      "i_nf";
+      "0_x1p4";
+      "-_1.5" ];
+  List.iteri
+    (fun i value ->
+      let json =
+        S.go_upsell_store_to_json
+          { S.last_seen_at = Some value; dont_show = false }
+      in
+      p (Printf.sprintf "ae10.go_store_json[%d]" i)
+        (match json with
+         | Json.Object fields ->
+             String.concat ","
+               (List.map
+                  (fun (k, v) ->
+                    k ^ "="
+                    ^ match v with
+                      | Json.Number n -> n
+                      | Json.Bool b -> if b then "true" else "false"
+                      | _ -> "?")
+                  fields)
+         | _ -> "not-object"))
+    [
+      1e21;
+      1234567890123456789.;
+      9007199254740994.;
+      0.5;
+      1.5;
+      2.5;
+      -0.5;
+      infinity;
+      nan;
+      neg_infinity;
+      -0.;
+      1.7976931348623157e308;
+      5e-324;
+      4503599627370496.5;
+      2251799813685248.5;
+      2251799813685249.5;
+      -1e21;
+      999999999999999999999.;
+      123.456;
+      -123.5;
+      -122.5;
+      0.49999999999999994;
+      1000000000000000.5;
+      9007199254740992.;
+      18014398509481984.;
+      1.5e300 ];
+  List.iter
+    (fun (tz, off, mi, ms) ->
+      Unix.putenv "TZ" tz;
+      p (Printf.sprintf "ae10.reset[%d,%d]" off mi) (S.format_reset_time ms))
+    [
+      ("XXX12", -720, 0, 0.);
+      ("XXX12", -720, 1, 86399999.);
+      ("XXX12", -720, 2, 86400000.);
+      ("XXX12", -720, 3, -1.);
+      ("XXX12", -720, 4, -86400000.);
+      ("XXX12", -720, 5, 3599999.9);
+      ("XXX12", -720, 6, 86399999.999);
+      ("XXX12", -720, 7, -0.5);
+      ("XXX12", -720, 8, 43200000.5);
+      ("XXX12", -720, 9, 1700000000000.);
+      ("XXX9:30", -570, 0, 0.);
+      ("XXX9:30", -570, 1, 86399999.);
+      ("XXX9:30", -570, 2, 86400000.);
+      ("XXX9:30", -570, 3, -1.);
+      ("XXX9:30", -570, 4, -86400000.);
+      ("XXX9:30", -570, 5, 3599999.9);
+      ("XXX9:30", -570, 6, 86399999.999);
+      ("XXX9:30", -570, 7, -0.5);
+      ("XXX9:30", -570, 8, 43200000.5);
+      ("XXX9:30", -570, 9, 1700000000000.);
+      ("XXX5:45", -345, 0, 0.);
+      ("XXX5:45", -345, 1, 86399999.);
+      ("XXX5:45", -345, 2, 86400000.);
+      ("XXX5:45", -345, 3, -1.);
+      ("XXX5:45", -345, 4, -86400000.);
+      ("XXX5:45", -345, 5, 3599999.9);
+      ("XXX5:45", -345, 6, 86399999.999);
+      ("XXX5:45", -345, 7, -0.5);
+      ("XXX5:45", -345, 8, 43200000.5);
+      ("XXX5:45", -345, 9, 1700000000000.);
+      ("XXX-5:45", 345, 0, 0.);
+      ("XXX-5:45", 345, 1, 86399999.);
+      ("XXX-5:45", 345, 2, 86400000.);
+      ("XXX-5:45", 345, 3, -1.);
+      ("XXX-5:45", 345, 4, -86400000.);
+      ("XXX-5:45", 345, 5, 3599999.9);
+      ("XXX-5:45", 345, 6, 86399999.999);
+      ("XXX-5:45", 345, 7, -0.5);
+      ("XXX-5:45", 345, 8, 43200000.5);
+      ("XXX-5:45", 345, 9, 1700000000000.);
+      ("XXX-9:30", 570, 0, 0.);
+      ("XXX-9:30", 570, 1, 86399999.);
+      ("XXX-9:30", 570, 2, 86400000.);
+      ("XXX-9:30", 570, 3, -1.);
+      ("XXX-9:30", 570, 4, -86400000.);
+      ("XXX-9:30", 570, 5, 3599999.9);
+      ("XXX-9:30", 570, 6, 86399999.999);
+      ("XXX-9:30", 570, 7, -0.5);
+      ("XXX-9:30", 570, 8, 43200000.5);
+      ("XXX-9:30", 570, 9, 1700000000000.);
+      ("XXX-12:45", 765, 0, 0.);
+      ("XXX-12:45", 765, 1, 86399999.);
+      ("XXX-12:45", 765, 2, 86400000.);
+      ("XXX-12:45", 765, 3, -1.);
+      ("XXX-12:45", 765, 4, -86400000.);
+      ("XXX-12:45", 765, 5, 3599999.9);
+      ("XXX-12:45", 765, 6, 86399999.999);
+      ("XXX-12:45", 765, 7, -0.5);
+      ("XXX-12:45", 765, 8, 43200000.5);
+      ("XXX-12:45", 765, 9, 1700000000000.);
+      ("XXX-14", 840, 0, 0.);
+      ("XXX-14", 840, 1, 86399999.);
+      ("XXX-14", 840, 2, 86400000.);
+      ("XXX-14", 840, 3, -1.);
+      ("XXX-14", 840, 4, -86400000.);
+      ("XXX-14", 840, 5, 3599999.9);
+      ("XXX-14", 840, 6, 86399999.999);
+      ("XXX-14", 840, 7, -0.5);
+      ("XXX-14", 840, 8, 43200000.5);
+      ("XXX-14", 840, 9, 1700000000000.) ];
+  Unix.putenv "TZ" "XXX12";
+  p "ae10.reset[-720,10]" (S.format_reset_time (-60000.5));
+  p "ae10.reset[-720,11]" (S.format_reset_time (-86400001.));
+  Unix.putenv "TZ" "XXX9:30";
+  p "ae10.reset[-570,10]" (S.format_reset_time (-60000.5));
+  p "ae10.reset[-570,11]" (S.format_reset_time (-86400001.));
+  Unix.putenv "TZ" "XXX5:45";
+  p "ae10.reset[-345,10]" (S.format_reset_time (-60000.5));
+  p "ae10.reset[-345,11]" (S.format_reset_time (-86400001.));
+  Unix.putenv "TZ" "XXX-5:45";
+  p "ae10.reset[345,10]" (S.format_reset_time (-60000.5));
+  p "ae10.reset[345,11]" (S.format_reset_time (-86400001.));
+  Unix.putenv "TZ" "XXX-9:30";
+  p "ae10.reset[570,10]" (S.format_reset_time (-60000.5));
+  p "ae10.reset[570,11]" (S.format_reset_time (-86400001.));
+  Unix.putenv "TZ" "XXX-12:45";
+  p "ae10.reset[765,10]" (S.format_reset_time (-60000.5));
+  p "ae10.reset[765,11]" (S.format_reset_time (-86400001.));
+  Unix.putenv "TZ" "XXX-14";
+  p "ae10.reset[840,10]" (S.format_reset_time (-60000.5));
+  p "ae10.reset[840,11]" (S.format_reset_time (-86400001.));
+  Unix.putenv "TZ" "UTC0";
+  List.iteri
+    (fun i (width, position, duration) ->
+      pi (Printf.sprintf "ae10.seek[%d]" i)
+        (S.media_seek_head ~width ~position ~duration))
+    [
+      (0, 50., 100.);
+      (1, 50., 100.);
+      (2, 50., 100.);
+      (2, 100., 100.);
+      (2, 0., 100.);
+      (3, 25., 100.);
+      (3, 75., 100.);
+      (20, 50., 0.);
+      (20, 50., -100.);
+      (20, 50., infinity);
+      (20, infinity, 100.);
+      (20, infinity, infinity);
+      (20, neg_infinity, 100.);
+      (20, 50., nan);
+      (20, nan, 100.);
+      (20, 1e308, 1e308);
+      (20, 150., 100.);
+      (2, 5e-324, 5e-324);
+      (20, 0., 5e-324);
+      (20, -5., -100.);
+      (1000000, 50., 100.) ];
+  List.iteri
+    (fun i (width, height, aspect) ->
+      pi (Printf.sprintf "ae10.pip_height[%d]" i)
+        (S.media_pip_video_height ~width ~height ?aspect ()))
+    [
+      (48, 40, Some 0.);
+      (48, 40, Some (-1.));
+      (48, 40, Some infinity);
+      (48, 40, Some nan);
+      (48, 40, Some 5e-324);
+      (48, 40, Some 1e308);
+      (0, 40, None);
+      (1, 1, None);
+      (2, 2, None);
+      (0, 0, Some 0.);
+      (48, 0, None);
+      (48, 1, None);
+      (48, -10, None);
+      (-48, 40, None);
+      (48, 40, Some 0.001);
+      (3, 100, Some 100.) ];
+  List.iteri
+    (fun i (width, height, pip_width, video_height, moved) ->
+      let left, top =
+        S.media_pip_place ~width ~height ~pip_width ~video_height ?moved ()
+      in
+      p (Printf.sprintf "ae10.pip_place[%d]" i)
+        (Printf.sprintf "%d,%d" left top))
+    [
+      (0, 0, 48, 14, None);
+      (5, 5, 48, 14, None);
+      (5, 5, 2, 2, None);
+      (2, 2, 2, 2, Some (0, 0));
+      (10, 10, 48, 14, Some (3, 3));
+      (0, 5, 0, 0, None);
+      (5, 0, 0, 0, None) ];
+  List.iter
+    (fun width ->
+      pi (Printf.sprintf "ae10.pip_width[%d]" width)
+        (S.media_pip_width ~width))
+    [0; 1; 2; 3; 5; -1; -100; 71; 72; 73; 143; 144; 145 ];
+  pb "ae10.show_total[0,false]" (S.media_show_total ~bar_width:0 ~total:"1:00" ~gap:2 ~shown:false);
+  pb "ae10.show_total[0,true]" (S.media_show_total ~bar_width:0 ~total:"1:00" ~gap:2 ~shown:true);
+  pb "ae10.show_total[1,false]" (S.media_show_total ~bar_width:1 ~total:"1:00" ~gap:2 ~shown:false);
+  pb "ae10.show_total[1,true]" (S.media_show_total ~bar_width:1 ~total:"1:00" ~gap:2 ~shown:true);
+  pb "ae10.show_total[2,false]" (S.media_show_total ~bar_width:2 ~total:"1:00" ~gap:2 ~shown:false);
+  pb "ae10.show_total[2,true]" (S.media_show_total ~bar_width:2 ~total:"1:00" ~gap:2 ~shown:true);
+  pb "ae10.show_total[3,false]" (S.media_show_total ~bar_width:3 ~total:"1:00" ~gap:2 ~shown:false);
+  pb "ae10.show_total[3,true]" (S.media_show_total ~bar_width:3 ~total:"1:00" ~gap:2 ~shown:true);
+  pb "ae10.show_total[4,false]" (S.media_show_total ~bar_width:4 ~total:"1:00" ~gap:2 ~shown:false);
+  pb "ae10.show_total[4,true]" (S.media_show_total ~bar_width:4 ~total:"1:00" ~gap:2 ~shown:true);
+  pb "ae10.show_total[5,false]" (S.media_show_total ~bar_width:5 ~total:"1:00" ~gap:2 ~shown:false);
+  pb "ae10.show_total[5,true]" (S.media_show_total ~bar_width:5 ~total:"1:00" ~gap:2 ~shown:true);
+  List.iteri
+    (fun i (width, count, index) ->
+      let card, first, shown = S.media_strip ~width ~count ~index in
+      p (Printf.sprintf "ae10.media_strip[%d]" i)
+        (Printf.sprintf "%d,%d,%d" card first shown))
+    [(0, 5, 0); (1, 5, 0); (2, 5, 2); (5, 0, 0); (2, 1, 0) ];
+  let ae10_pqueue_summary tag (q : S.toast_queue) =
+    (match q.current with
+     | Some t -> p (tag ^ ".current") t.message
+     | None -> p (tag ^ ".current") "none");
+    pi (tag ^ ".pending") (S.toast_pending q);
+    p (tag ^ ".queue")
+      (String.concat "," (List.map (fun (t : S.toast) -> t.message) q.queue));
+    pb (tag ^ ".paused") q.paused;
+    pi (tag ^ ".remaining") q.remaining_ms;
+    pf (tag ^ ".started") q.started_at_ms
+  in
+  let ae10_poverlay tag width q =
+    match S.toast_overlay ~width q with
+    | Some (row, col, lines) ->
+        pi (tag ^ ".row") row;
+        pi (tag ^ ".col") col;
+        pls (tag ^ ".lines") lines
+    | None -> p tag "none"
+  in
+  let q =
+    S.toast_show ~now_ms:0. S.toast_empty
+      (S.toast_make ~variant:S.Toast_info "first")
+  in
+  let q = S.toast_pause ~now_ms:100. q in
+  let q = ref q in
+  for i = 1 to 50 do
+    q :=
+      S.toast_show ~now_ms:(float_of_int (100 + i)) !q
+        (S.toast_make ~duration_ms:1000 ~variant:S.Toast_info
+           ("t" ^ string_of_int i))
+  done;
+  ae10_pqueue_summary "ae10.toast.many" !q;
+  ae10_poverlay "ae10.overlay.many80" 80 !q;
+  q := S.toast_dismiss ~now_ms:1000. !q;
+  ae10_pqueue_summary "ae10.toast.dismiss1" !q;
+  for i = 0 to 23 do
+    q := S.toast_dismiss ~now_ms:(float_of_int (2000 + i)) !q
+  done;
+  ae10_pqueue_summary "ae10.toast.dismiss25" !q;
+  for i = 0 to 24 do
+    q := S.toast_dismiss ~now_ms:(float_of_int (3000 + i)) !q
+  done;
+  ae10_pqueue_summary "ae10.toast.dismiss50" !q;
+  q := S.toast_dismiss ~now_ms:4000. !q;
+  ae10_pqueue_summary "ae10.toast.dismiss51" !q;
+  let toast_a =
+    S.toast_make ~title:"Saved" ~action_label:"undo"
+      ~variant:S.Toast_success "File saved"
+  in
+  let toast_b = S.toast_error "Something failed" in
+  let toast_c =
+    S.toast_make ~duration_ms:2000 ~variant:S.Toast_info "FYI"
+  in
+  let q2 = S.toast_show ~now_ms:0. S.toast_empty toast_a in
+  let q2 = S.toast_pause ~now_ms:10. q2 in
+  let q2 = S.toast_show ~now_ms:20. q2 toast_b in
+  let q2 = S.toast_show ~now_ms:30. q2 toast_c in
+  ae10_pqueue_summary "ae10.toast.coalesce0" q2;
+  let q2 =
+    S.toast_show ~now_ms:40. q2
+      (S.toast_make ~title:"Saved" ~duration_ms:9000 ~action_label:"undo"
+         ~variant:S.Toast_success "File saved")
+  in
+  ae10_pqueue_summary "ae10.toast.coalesce_current" q2;
+  let q2 = S.toast_show ~now_ms:50. q2 toast_b in
+  ae10_pqueue_summary "ae10.toast.coalesce_queued" q2;
+  let q2 = S.toast_show ~now_ms:60. q2 toast_c in
+  ae10_pqueue_summary "ae10.toast.coalesce_queued2" q2;
+  let q3 =
+    S.toast_show ~now_ms:1000. S.toast_empty
+      (S.toast_make ~variant:S.Toast_info "timed")
+  in
+  let qp_early = S.toast_pause ~now_ms:500. q3 in
+  ae10_pqueue_summary "ae10.toast.pause_early" qp_early;
+  ae10_pqueue_summary "ae10.toast.pause_late"
+    (S.toast_pause ~now_ms:999999. q3);
+  let qr = S.toast_resume ~now_ms:10000. qp_early in
+  pb "ae10.toast_expired.before" (S.toast_expired ~now_ms:15499.999 qr);
+  pb "ae10.toast_expired.at" (S.toast_expired ~now_ms:15500. qr);
+  let qo =
+    S.toast_show ~now_ms:0. S.toast_empty
+      (S.toast_make ~title:"Saved" ~action_label:"undo"
+         ~variant:S.Toast_success "File saved")
+  in
+  for w = 0 to 16 do
+    ae10_poverlay (Printf.sprintf "ae10.overlay.w%d" w) w qo
+  done;
+  List.iter
+    (fun w ->
+      pls (Printf.sprintf "ae10.overlay_toast.w%d" w)
+        (S.overlay_toast ~width:w qo
+           [ "line0"; "line1 content here"; "line2"; "line3"; "line4";
+             "line5"; "line6" ]))
+    [ 0; 1; 2; 5; 13; 14 ];
+  let ae10_entries =
+    [ { S.stash_id = "a1"; text = "alpha one";
+        timestamp_ms = now -. 60_000. };
+      { S.stash_id = "a2"; text = "alpha two\nsecond";
+        timestamp_ms = now -. 60_000. };
+      { S.stash_id = "a3"; text = "alpha three";
+        timestamp_ms = now -. 60_000. };
+      { S.stash_id = "b1"; text = "older";
+        timestamp_ms = now -. 3_600_000. };
+      { S.stash_id = "c1"; text = "alpha four";
+        timestamp_ms = now -. 60_000. } ]
+  in
+  pdialog "ae10.stash_dialog.tie"
+    (S.stash_dialog ~now_ms:now
+       ~datetime:(fun ts -> Printf.sprintf "DT%g" ts)
+       ~to_delete:None ae10_entries);
+  pdialog "ae10.stash_dialog.tie_deleting"
+    (S.stash_dialog ~now_ms:now
+       ~datetime:(fun ts -> Printf.sprintf "DT%g" ts)
+       ~to_delete:(Some "a2") ae10_entries);
+  List.iteri
+    (fun i delta ->
+      p (Printf.sprintf "ae10.stash_relative[%d]" i)
+        (S.stash_relative_time ~now_ms:now
+           ~datetime:(fun ts -> Printf.sprintf "DT%g" ts)
+           (now -. delta)))
+    [ -86_400_000.; -3_600_000.; -60_000.; 59_999.; 3_599_999.;
+      86_399_999.; 604_799_999. ];
+  let ae10_bindings =
+    [ { Worktree.session_id = "s1"; parent_id = None; project_id = "p1";
+        directory = "/home/u/alpha/sub/dir"; workspace_id = None;
+        subpath = Some "sub/dir" };
+      { Worktree.session_id = "s2"; parent_id = None; project_id = "p1";
+        directory = "/srv/aaaa/x"; workspace_id = None;
+        subpath = Some "x" };
+      { Worktree.session_id = "s3"; parent_id = None; project_id = "p1";
+        directory = "\\home\\u\\alpha\\sub"; workspace_id = None;
+        subpath = Some "sub" } ]
+  in
+  let ae10_roots1 =
+    [ { Worktree.directory = "/home/u/alpha"; strategy = Some "git" };
+      { Worktree.directory = "\\home\\u\\alpha"; strategy = Some "git" };
+      { Worktree.directory = "/srv/aaaa"; strategy = None };
+      { Worktree.directory = "/srv/bbbb"; strategy = None };
+      { Worktree.directory = "/srv/cccc"; strategy = Some "git" } ]
+  in
+  pdialog "ae10.workspaces_dialog.slash_first"
+    (S.workspaces_dialog ~roots:ae10_roots1
+       ~current_directory:(Some "/home/u/alpha/sub/dir")
+       ~sessions:ae10_bindings ~project_id:"p1" ~home:"/home/u"
+       ~to_delete:None ~removing:None ());
+  let ae10_roots2 =
+    [ { Worktree.directory = "\\home\\u\\alpha"; strategy = Some "git" };
+      { Worktree.directory = "/home/u/alpha"; strategy = Some "git" };
+      { Worktree.directory = "/srv/aaaa"; strategy = None };
+      { Worktree.directory = "/srv/bbbb"; strategy = None };
+      { Worktree.directory = "/srv/cccc"; strategy = Some "git" } ]
+  in
+  pdialog "ae10.workspaces_dialog.backslash_first"
+    (S.workspaces_dialog ~roots:ae10_roots2
+       ~current_directory:(Some "/home/u/alpha/sub/dir")
+       ~sessions:ae10_bindings ~project_id:"p1" ~home:"/home/u"
+       ~to_delete:None ~removing:None ());
+  pdialog "ae10.workspaces_dialog.equal_unowned"
+    (S.workspaces_dialog
+       ~roots:
+         [ { Worktree.directory = "/srv/bbbb"; strategy = None };
+           { Worktree.directory = "/srv/aaaa"; strategy = None };
+           { Worktree.directory = "/srv/cccc"; strategy = None } ]
+       ~current_directory:None ~sessions:[] ~project_id:"p1"
+       ~home:"/home/u" ~to_delete:None ~removing:None ())

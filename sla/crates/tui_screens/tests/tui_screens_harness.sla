@@ -379,6 +379,7 @@ fn main() -> i64 {
     h_shell_error_go_section();
     h_misc_toast_section();
     h_data_section();
+    h_ae10_section();
     return 0;
 }
 
@@ -2245,3 +2246,517 @@ fn h_data_section() {
     custom.diff_base = Some(ts_s("main"));
     h_pdata(ts_s("custom_data"), &custom);
 }
+
+// ---- AE10 harness expansion (edge coverage; tags ae10) ----
+
+fn h_ae10_section() {
+    h_ae10_go_section();
+    h_ae10_reset_media_section();
+    h_ae10_toast_section();
+    h_ae10_stash_worktree_section();
+}
+
+fn h_ae10_go_of_case(i: i64, text: Str) {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(h_json_field(ts_s("lastSeenAt"), JsonT::JNumber(text)));
+    let json: JsonT = JsonT::JObject(fields);
+    let store: TsGoUpsellStore = ts_go_upsell_store_of_json(&json);
+    match store.last_seen_at_bits {
+        Some(bits) => {
+            h_pf(ts_cat(h_tag(ts_s("ae10.go_store_of"), i), ts_s(".last")), bits);
+        },
+        None => {
+            h_p(ts_cat(h_tag(ts_s("ae10.go_store_of"), i), ts_s(".last")),
+                ts_s("-"));
+        }
+    }
+    h_pb(ts_cat(h_tag(ts_s("ae10.go_store_of"), i), ts_s(".dont")),
+        store.dont_show);
+}
+
+fn h_ae10_go_json_case(i: i64, bits: u64) {
+    let store: TsGoUpsellStore = TsGoUpsellStore {
+        last_seen_at_bits: Some(bits), dont_show: false
+    };
+    let json: JsonT = ts_go_upsell_store_to_json(&store);
+    let rendered: Str = ts_s("not-object");
+    match json {
+        JsonT::JObject(fields) => {
+            let parts: Vec<Str> = Vec::new();
+            let j: i64 = 0;
+            while j < len(fields) {
+                let value: Str = ts_s("?");
+                match fields[j].value {
+                    JsonT::JNumber(n) => { value = n; },
+                    JsonT::JBool(b) => {
+                        if b { value = ts_s("true"); }
+                        else { value = ts_s("false"); };
+                    },
+                    _ => { }
+                }
+                parts.push(ts_cat3(fields[j].key, ts_s("="), value));
+                j = j + 1;
+            }
+            rendered = ts_join(&parts, ts_s(","));
+        },
+        _ => { }
+    }
+    h_p(h_tag(ts_s("ae10.go_store_json"), i), rendered);
+}
+
+fn h_ae10_go_section() {
+    h_ae10_go_of_case(0, ts_s("0.123456789012345678901234567890"));
+    h_ae10_go_of_case(1, ts_s("123456789012345678901234567890"));
+    h_ae10_go_of_case(2, ts_s("1.7976931348623157e308"));
+    h_ae10_go_of_case(3, ts_s("2.2250738585072014e-308"));
+    h_ae10_go_of_case(4, ts_s("5e-324"));
+    h_ae10_go_of_case(5, ts_s("0.30000000000000004"));
+    h_ae10_go_of_case(6, ts_s("9007199254740993"));
+    h_ae10_go_of_case(7, ts_s("1e400"));
+    h_ae10_go_of_case(8, ts_s("-1e400"));
+    h_ae10_go_of_case(9, ts_s("1e-400"));
+    h_ae10_go_of_case(10, ts_s("0x1.fffffffffffffp1023"));
+    h_ae10_go_of_case(11, ts_s("0x1p-1074"));
+    h_ae10_go_of_case(12, ts_s("nan"));
+    h_ae10_go_of_case(13, ts_s("inf"));
+    h_ae10_go_of_case(14, ts_s("-inf"));
+    h_ae10_go_of_case(15, ts_s("+1.5"));
+    h_ae10_go_of_case(16, ts_s(".5"));
+    h_ae10_go_of_case(17, ts_s("5."));
+    h_ae10_go_of_case(18, ts_s(" 1.5"));
+    h_ae10_go_of_case(19, ts_cat(ts_byte_str(9), ts_s("1.5")));
+    h_ae10_go_of_case(20, ts_s("1.5 "));
+    h_ae10_go_of_case(21, ts_s("-nan"));
+    h_ae10_go_of_case(22, ts_s("1_000.5"));
+    h_ae10_go_of_case(23, ts_s("0x10"));
+    h_ae10_go_of_case(24, ts_s("0x1.8"));
+    h_ae10_go_of_case(25, ts_s("2.4703282292062327e-324"));
+    h_ae10_go_of_case(26, ts_s("2.4703282292062328e-324"));
+    h_ae10_go_of_case(27, ts_s("4.9406564584124654e-324"));
+    h_ae10_go_of_case(28, ts_s("1.7976931348623159e308"));
+    h_ae10_go_of_case(29, ts_s("2.2250738585072009e-308"));
+    h_ae10_go_of_case(30, ts_s("0.1"));
+    h_ae10_go_of_case(31, ts_s("3.141592653589793238462643383279"));
+    h_ae10_go_of_case(32, ts_s("1e23"));
+    h_ae10_go_of_case(33, ts_s("123456789.123456789"));
+    h_ae10_go_of_case(34, ts_s("5e-325"));
+    h_ae10_go_of_case(35, ts_s("2.5e-324"));
+    h_ae10_go_of_case(36, ts_s("0x0.0000000000001p-1022"));
+    h_ae10_go_of_case(37, ts_s("9007199254740993.0"));
+    h_ae10_go_of_case(38, ts_s("1e999999999999999999"));
+    h_ae10_go_of_case(39, ts_s("1e-999999999999999999"));
+    h_ae10_go_of_case(40, ts_s("0e999999999"));
+    h_ae10_go_of_case(41, ts_s("-0.0e-999"));
+    h_ae10_go_of_case(42, ts_s("0x1p1024"));
+    h_ae10_go_of_case(43, ts_s("0x1p-1075"));
+    h_ae10_go_of_case(44, ts_s("0x1.00000000000008p0"));
+    h_ae10_go_of_case(45, ts_s("0x1.0000000000000800000000000000001p0"));
+    h_ae10_go_of_case(46, ts_s("1e"));
+    h_ae10_go_of_case(47, ts_s("."));
+    h_ae10_go_of_case(48, ts_s("0x"));
+    h_ae10_go_of_case(49, ts_s("1.5x"));
+    h_ae10_go_of_case(50, ts_s(""));
+    h_ae10_go_of_case(51, ts_s("infinity"));
+    h_ae10_go_of_case(52, ts_s("  inf"));
+    h_ae10_go_of_case(53, ts_s("1234567890123456789012345678901234567890e-20"));
+    h_ae10_go_of_case(54, ts_s("0.00000123456789012345678901234567890"));
+    h_ae10_go_of_case(55, ts_s("2.2250738585072011e-308"));
+    h_ae10_go_of_case(56, ts_s("-2.2250738585072014e-308"));
+    h_ae10_go_of_case(57, ts_s("5.e2"));
+    h_ae10_go_of_case(58, ts_s(".5e2"));
+    h_ae10_go_of_case(59, ts_s("1_0e1_0"));
+    h_ae10_go_of_case(60, ts_s("_1.5"));
+    h_ae10_go_of_case(61, ts_s("1__5"));
+    h_ae10_go_of_case(62, ts_s("i_nf"));
+    h_ae10_go_of_case(63, ts_s("0_x1p4"));
+    h_ae10_go_of_case(64, ts_s("-_1.5"));
+    h_ae10_go_json_case(0, ts_bits(1e21));
+    h_ae10_go_json_case(1, ts_bits(1234567890123456789.0));
+    h_ae10_go_json_case(2, ts_bits(9007199254740994.0));
+    h_ae10_go_json_case(3, ts_bits(0.5));
+    h_ae10_go_json_case(4, ts_bits(1.5));
+    h_ae10_go_json_case(5, ts_bits(2.5));
+    h_ae10_go_json_case(6, ts_bits(0.0 - 0.5));
+    h_ae10_go_json_case(7, ts_bits(1.0 / 0.0));
+    h_ae10_go_json_case(8, ts_bits(0.0 / 0.0));
+    h_ae10_go_json_case(9, ts_bits(0.0 - 1.0 / 0.0));
+    h_ae10_go_json_case(10, 9223372036854775808);
+    h_ae10_go_json_case(11, ts_bits(1.7976931348623157e308));
+    h_ae10_go_json_case(12, ts_bits(5e-324));
+    h_ae10_go_json_case(13, ts_bits(4503599627370496.5));
+    h_ae10_go_json_case(14, ts_bits(2251799813685248.5));
+    h_ae10_go_json_case(15, ts_bits(2251799813685249.5));
+    h_ae10_go_json_case(16, ts_bits(0.0 - 1e21));
+    h_ae10_go_json_case(17, ts_bits(999999999999999999999.0));
+    h_ae10_go_json_case(18, ts_bits(123.456));
+    h_ae10_go_json_case(19, ts_bits(0.0 - 123.5));
+    h_ae10_go_json_case(20, ts_bits(0.0 - 122.5));
+    h_ae10_go_json_case(21, ts_bits(0.49999999999999994));
+    h_ae10_go_json_case(22, ts_bits(1000000000000000.5));
+    h_ae10_go_json_case(23, ts_bits(9007199254740992.0));
+    h_ae10_go_json_case(24, ts_bits(18014398509481984.0));
+    h_ae10_go_json_case(25, ts_bits(1.5e300));
+}
+
+fn h_ae10_reset_media_section() {
+    h_p(ts_s("ae10.reset[-720,0]"), ts_format_reset_time(0.0, -720));
+    h_p(ts_s("ae10.reset[-720,1]"), ts_format_reset_time(86399999.0, -720));
+    h_p(ts_s("ae10.reset[-720,2]"), ts_format_reset_time(86400000.0, -720));
+    h_p(ts_s("ae10.reset[-720,3]"), ts_format_reset_time(-1.0, -720));
+    h_p(ts_s("ae10.reset[-720,4]"), ts_format_reset_time(-86400000.0, -720));
+    h_p(ts_s("ae10.reset[-720,5]"), ts_format_reset_time(3599999.9, -720));
+    h_p(ts_s("ae10.reset[-720,6]"), ts_format_reset_time(86399999.999, -720));
+    h_p(ts_s("ae10.reset[-720,7]"), ts_format_reset_time(-0.5, -720));
+    h_p(ts_s("ae10.reset[-720,8]"), ts_format_reset_time(43200000.5, -720));
+    h_p(ts_s("ae10.reset[-720,9]"), ts_format_reset_time(1700000000000.0, -720));
+    h_p(ts_s("ae10.reset[-570,0]"), ts_format_reset_time(0.0, -570));
+    h_p(ts_s("ae10.reset[-570,1]"), ts_format_reset_time(86399999.0, -570));
+    h_p(ts_s("ae10.reset[-570,2]"), ts_format_reset_time(86400000.0, -570));
+    h_p(ts_s("ae10.reset[-570,3]"), ts_format_reset_time(-1.0, -570));
+    h_p(ts_s("ae10.reset[-570,4]"), ts_format_reset_time(-86400000.0, -570));
+    h_p(ts_s("ae10.reset[-570,5]"), ts_format_reset_time(3599999.9, -570));
+    h_p(ts_s("ae10.reset[-570,6]"), ts_format_reset_time(86399999.999, -570));
+    h_p(ts_s("ae10.reset[-570,7]"), ts_format_reset_time(-0.5, -570));
+    h_p(ts_s("ae10.reset[-570,8]"), ts_format_reset_time(43200000.5, -570));
+    h_p(ts_s("ae10.reset[-570,9]"), ts_format_reset_time(1700000000000.0, -570));
+    h_p(ts_s("ae10.reset[-345,0]"), ts_format_reset_time(0.0, -345));
+    h_p(ts_s("ae10.reset[-345,1]"), ts_format_reset_time(86399999.0, -345));
+    h_p(ts_s("ae10.reset[-345,2]"), ts_format_reset_time(86400000.0, -345));
+    h_p(ts_s("ae10.reset[-345,3]"), ts_format_reset_time(-1.0, -345));
+    h_p(ts_s("ae10.reset[-345,4]"), ts_format_reset_time(-86400000.0, -345));
+    h_p(ts_s("ae10.reset[-345,5]"), ts_format_reset_time(3599999.9, -345));
+    h_p(ts_s("ae10.reset[-345,6]"), ts_format_reset_time(86399999.999, -345));
+    h_p(ts_s("ae10.reset[-345,7]"), ts_format_reset_time(-0.5, -345));
+    h_p(ts_s("ae10.reset[-345,8]"), ts_format_reset_time(43200000.5, -345));
+    h_p(ts_s("ae10.reset[-345,9]"), ts_format_reset_time(1700000000000.0, -345));
+    h_p(ts_s("ae10.reset[345,0]"), ts_format_reset_time(0.0, 345));
+    h_p(ts_s("ae10.reset[345,1]"), ts_format_reset_time(86399999.0, 345));
+    h_p(ts_s("ae10.reset[345,2]"), ts_format_reset_time(86400000.0, 345));
+    h_p(ts_s("ae10.reset[345,3]"), ts_format_reset_time(-1.0, 345));
+    h_p(ts_s("ae10.reset[345,4]"), ts_format_reset_time(-86400000.0, 345));
+    h_p(ts_s("ae10.reset[345,5]"), ts_format_reset_time(3599999.9, 345));
+    h_p(ts_s("ae10.reset[345,6]"), ts_format_reset_time(86399999.999, 345));
+    h_p(ts_s("ae10.reset[345,7]"), ts_format_reset_time(-0.5, 345));
+    h_p(ts_s("ae10.reset[345,8]"), ts_format_reset_time(43200000.5, 345));
+    h_p(ts_s("ae10.reset[345,9]"), ts_format_reset_time(1700000000000.0, 345));
+    h_p(ts_s("ae10.reset[570,0]"), ts_format_reset_time(0.0, 570));
+    h_p(ts_s("ae10.reset[570,1]"), ts_format_reset_time(86399999.0, 570));
+    h_p(ts_s("ae10.reset[570,2]"), ts_format_reset_time(86400000.0, 570));
+    h_p(ts_s("ae10.reset[570,3]"), ts_format_reset_time(-1.0, 570));
+    h_p(ts_s("ae10.reset[570,4]"), ts_format_reset_time(-86400000.0, 570));
+    h_p(ts_s("ae10.reset[570,5]"), ts_format_reset_time(3599999.9, 570));
+    h_p(ts_s("ae10.reset[570,6]"), ts_format_reset_time(86399999.999, 570));
+    h_p(ts_s("ae10.reset[570,7]"), ts_format_reset_time(-0.5, 570));
+    h_p(ts_s("ae10.reset[570,8]"), ts_format_reset_time(43200000.5, 570));
+    h_p(ts_s("ae10.reset[570,9]"), ts_format_reset_time(1700000000000.0, 570));
+    h_p(ts_s("ae10.reset[765,0]"), ts_format_reset_time(0.0, 765));
+    h_p(ts_s("ae10.reset[765,1]"), ts_format_reset_time(86399999.0, 765));
+    h_p(ts_s("ae10.reset[765,2]"), ts_format_reset_time(86400000.0, 765));
+    h_p(ts_s("ae10.reset[765,3]"), ts_format_reset_time(-1.0, 765));
+    h_p(ts_s("ae10.reset[765,4]"), ts_format_reset_time(-86400000.0, 765));
+    h_p(ts_s("ae10.reset[765,5]"), ts_format_reset_time(3599999.9, 765));
+    h_p(ts_s("ae10.reset[765,6]"), ts_format_reset_time(86399999.999, 765));
+    h_p(ts_s("ae10.reset[765,7]"), ts_format_reset_time(-0.5, 765));
+    h_p(ts_s("ae10.reset[765,8]"), ts_format_reset_time(43200000.5, 765));
+    h_p(ts_s("ae10.reset[765,9]"), ts_format_reset_time(1700000000000.0, 765));
+    h_p(ts_s("ae10.reset[840,0]"), ts_format_reset_time(0.0, 840));
+    h_p(ts_s("ae10.reset[840,1]"), ts_format_reset_time(86399999.0, 840));
+    h_p(ts_s("ae10.reset[840,2]"), ts_format_reset_time(86400000.0, 840));
+    h_p(ts_s("ae10.reset[840,3]"), ts_format_reset_time(-1.0, 840));
+    h_p(ts_s("ae10.reset[840,4]"), ts_format_reset_time(-86400000.0, 840));
+    h_p(ts_s("ae10.reset[840,5]"), ts_format_reset_time(3599999.9, 840));
+    h_p(ts_s("ae10.reset[840,6]"), ts_format_reset_time(86399999.999, 840));
+    h_p(ts_s("ae10.reset[840,7]"), ts_format_reset_time(-0.5, 840));
+    h_p(ts_s("ae10.reset[840,8]"), ts_format_reset_time(43200000.5, 840));
+    h_p(ts_s("ae10.reset[840,9]"), ts_format_reset_time(1700000000000.0, 840));
+    h_p(ts_s("ae10.reset[-720,10]"), ts_format_reset_time(0.0 - 60000.5, -720));
+    h_p(ts_s("ae10.reset[-720,11]"), ts_format_reset_time(0.0 - 86400001.0, -720));
+    h_p(ts_s("ae10.reset[-570,10]"), ts_format_reset_time(0.0 - 60000.5, -570));
+    h_p(ts_s("ae10.reset[-570,11]"), ts_format_reset_time(0.0 - 86400001.0, -570));
+    h_p(ts_s("ae10.reset[-345,10]"), ts_format_reset_time(0.0 - 60000.5, -345));
+    h_p(ts_s("ae10.reset[-345,11]"), ts_format_reset_time(0.0 - 86400001.0, -345));
+    h_p(ts_s("ae10.reset[345,10]"), ts_format_reset_time(0.0 - 60000.5, 345));
+    h_p(ts_s("ae10.reset[345,11]"), ts_format_reset_time(0.0 - 86400001.0, 345));
+    h_p(ts_s("ae10.reset[570,10]"), ts_format_reset_time(0.0 - 60000.5, 570));
+    h_p(ts_s("ae10.reset[570,11]"), ts_format_reset_time(0.0 - 86400001.0, 570));
+    h_p(ts_s("ae10.reset[765,10]"), ts_format_reset_time(0.0 - 60000.5, 765));
+    h_p(ts_s("ae10.reset[765,11]"), ts_format_reset_time(0.0 - 86400001.0, 765));
+    h_p(ts_s("ae10.reset[840,10]"), ts_format_reset_time(0.0 - 60000.5, 840));
+    h_p(ts_s("ae10.reset[840,11]"), ts_format_reset_time(0.0 - 86400001.0, 840));
+    h_pi(h_tag(ts_s("ae10.seek"), 0), ts_media_seek_head(0, 50.0, 100.0));
+    h_pi(h_tag(ts_s("ae10.seek"), 1), ts_media_seek_head(1, 50.0, 100.0));
+    h_pi(h_tag(ts_s("ae10.seek"), 2), ts_media_seek_head(2, 50.0, 100.0));
+    h_pi(h_tag(ts_s("ae10.seek"), 3), ts_media_seek_head(2, 100.0, 100.0));
+    h_pi(h_tag(ts_s("ae10.seek"), 4), ts_media_seek_head(2, 0.0, 100.0));
+    h_pi(h_tag(ts_s("ae10.seek"), 5), ts_media_seek_head(3, 25.0, 100.0));
+    h_pi(h_tag(ts_s("ae10.seek"), 6), ts_media_seek_head(3, 75.0, 100.0));
+    h_pi(h_tag(ts_s("ae10.seek"), 7), ts_media_seek_head(20, 50.0, 0.0));
+    h_pi(h_tag(ts_s("ae10.seek"), 8), ts_media_seek_head(20, 50.0, 0.0 - 100.0));
+    h_pi(h_tag(ts_s("ae10.seek"), 9), ts_media_seek_head(20, 50.0, 1.0 / 0.0));
+    h_pi(h_tag(ts_s("ae10.seek"), 10), ts_media_seek_head(20, 1.0 / 0.0, 100.0));
+    h_pi(h_tag(ts_s("ae10.seek"), 11), ts_media_seek_head(20, 1.0 / 0.0, 1.0 / 0.0));
+    h_pi(h_tag(ts_s("ae10.seek"), 12), ts_media_seek_head(20, 0.0 - 1.0 / 0.0, 100.0));
+    h_pi(h_tag(ts_s("ae10.seek"), 13), ts_media_seek_head(20, 50.0, 0.0 / 0.0));
+    h_pi(h_tag(ts_s("ae10.seek"), 14), ts_media_seek_head(20, 0.0 / 0.0, 100.0));
+    h_pi(h_tag(ts_s("ae10.seek"), 15), ts_media_seek_head(20, 1e308, 1e308));
+    h_pi(h_tag(ts_s("ae10.seek"), 16), ts_media_seek_head(20, 150.0, 100.0));
+    h_pi(h_tag(ts_s("ae10.seek"), 17), ts_media_seek_head(2, 5e-324, 5e-324));
+    h_pi(h_tag(ts_s("ae10.seek"), 18), ts_media_seek_head(20, 0.0, 5e-324));
+    h_pi(h_tag(ts_s("ae10.seek"), 19), ts_media_seek_head(20, 0.0 - 5.0, 0.0 - 100.0));
+    h_pi(h_tag(ts_s("ae10.seek"), 20), ts_media_seek_head(1000000, 50.0, 100.0));
+    h_pi(h_tag(ts_s("ae10.pip_height"), 0), ts_media_pip_video_height(48, 40, Some(ts_bits(0.0))));
+    h_pi(h_tag(ts_s("ae10.pip_height"), 1), ts_media_pip_video_height(48, 40, Some(ts_bits(0.0 - 1.0))));
+    h_pi(h_tag(ts_s("ae10.pip_height"), 2), ts_media_pip_video_height(48, 40, Some(ts_bits(1.0 / 0.0))));
+    h_pi(h_tag(ts_s("ae10.pip_height"), 3), ts_media_pip_video_height(48, 40, Some(ts_bits(0.0 / 0.0))));
+    h_pi(h_tag(ts_s("ae10.pip_height"), 4), ts_media_pip_video_height(48, 40, Some(ts_bits(5e-324))));
+    h_pi(h_tag(ts_s("ae10.pip_height"), 5), ts_media_pip_video_height(48, 40, Some(ts_bits(1e308))));
+    h_pi(h_tag(ts_s("ae10.pip_height"), 6), ts_media_pip_video_height(0, 40, None));
+    h_pi(h_tag(ts_s("ae10.pip_height"), 7), ts_media_pip_video_height(1, 1, None));
+    h_pi(h_tag(ts_s("ae10.pip_height"), 8), ts_media_pip_video_height(2, 2, None));
+    h_pi(h_tag(ts_s("ae10.pip_height"), 9), ts_media_pip_video_height(0, 0, Some(ts_bits(0.0))));
+    h_pi(h_tag(ts_s("ae10.pip_height"), 10), ts_media_pip_video_height(48, 0, None));
+    h_pi(h_tag(ts_s("ae10.pip_height"), 11), ts_media_pip_video_height(48, 1, None));
+    h_pi(h_tag(ts_s("ae10.pip_height"), 12), ts_media_pip_video_height(48, -10, None));
+    h_pi(h_tag(ts_s("ae10.pip_height"), 13), ts_media_pip_video_height(-48, 40, None));
+    h_pi(h_tag(ts_s("ae10.pip_height"), 14), ts_media_pip_video_height(48, 40, Some(ts_bits(0.001))));
+    h_pi(h_tag(ts_s("ae10.pip_height"), 15), ts_media_pip_video_height(3, 100, Some(ts_bits(100.0))));
+    h_pip_place_ae10(0, 0, 0, 48, 14, None);
+    h_pip_place_ae10(1, 5, 5, 48, 14, None);
+    h_pip_place_ae10(2, 5, 5, 2, 2, None);
+    h_pip_place_ae10(3, 2, 2, 2, 2, Some(TsPlace { left: 0, top: 0 }));
+    h_pip_place_ae10(4, 10, 10, 48, 14, Some(TsPlace { left: 3, top: 3 }));
+    h_pip_place_ae10(5, 0, 5, 0, 0, None);
+    h_pip_place_ae10(6, 5, 0, 0, 0, None);
+    h_pi(ts_s("ae10.pip_width[0]"), ts_media_pip_width(0));
+    h_pi(ts_s("ae10.pip_width[1]"), ts_media_pip_width(1));
+    h_pi(ts_s("ae10.pip_width[2]"), ts_media_pip_width(2));
+    h_pi(ts_s("ae10.pip_width[3]"), ts_media_pip_width(3));
+    h_pi(ts_s("ae10.pip_width[5]"), ts_media_pip_width(5));
+    h_pi(ts_s("ae10.pip_width[-1]"), ts_media_pip_width(-1));
+    h_pi(ts_s("ae10.pip_width[-100]"), ts_media_pip_width(-100));
+    h_pi(ts_s("ae10.pip_width[71]"), ts_media_pip_width(71));
+    h_pi(ts_s("ae10.pip_width[72]"), ts_media_pip_width(72));
+    h_pi(ts_s("ae10.pip_width[73]"), ts_media_pip_width(73));
+    h_pi(ts_s("ae10.pip_width[143]"), ts_media_pip_width(143));
+    h_pi(ts_s("ae10.pip_width[144]"), ts_media_pip_width(144));
+    h_pi(ts_s("ae10.pip_width[145]"), ts_media_pip_width(145));
+    h_pb(ts_s("ae10.show_total[0,false]"), ts_media_show_total(0, ts_s("1:00"), 2, false));
+    h_pb(ts_s("ae10.show_total[0,true]"), ts_media_show_total(0, ts_s("1:00"), 2, true));
+    h_pb(ts_s("ae10.show_total[1,false]"), ts_media_show_total(1, ts_s("1:00"), 2, false));
+    h_pb(ts_s("ae10.show_total[1,true]"), ts_media_show_total(1, ts_s("1:00"), 2, true));
+    h_pb(ts_s("ae10.show_total[2,false]"), ts_media_show_total(2, ts_s("1:00"), 2, false));
+    h_pb(ts_s("ae10.show_total[2,true]"), ts_media_show_total(2, ts_s("1:00"), 2, true));
+    h_pb(ts_s("ae10.show_total[3,false]"), ts_media_show_total(3, ts_s("1:00"), 2, false));
+    h_pb(ts_s("ae10.show_total[3,true]"), ts_media_show_total(3, ts_s("1:00"), 2, true));
+    h_pb(ts_s("ae10.show_total[4,false]"), ts_media_show_total(4, ts_s("1:00"), 2, false));
+    h_pb(ts_s("ae10.show_total[4,true]"), ts_media_show_total(4, ts_s("1:00"), 2, true));
+    h_pb(ts_s("ae10.show_total[5,false]"), ts_media_show_total(5, ts_s("1:00"), 2, false));
+    h_pb(ts_s("ae10.show_total[5,true]"), ts_media_show_total(5, ts_s("1:00"), 2, true));
+    h_strip_ae10(0, 0, 5, 0);
+    h_strip_ae10(1, 1, 5, 0);
+    h_strip_ae10(2, 2, 5, 2);
+    h_strip_ae10(3, 5, 0, 0);
+    h_strip_ae10(4, 2, 1, 0);
+}
+
+fn h_pip_place_ae10(i: i64, width: i64, height: i64, pip_width: i64,
+                    video_height: i64, moved: Option<TsPlace>) {
+    let place: TsPlace =
+        ts_media_pip_place(width, height, pip_width, video_height, moved);
+    h_p(h_tag(ts_s("ae10.pip_place"), i),
+        ts_cat3(ts_i64s(place.left), ts_s(","), ts_i64s(place.top)));
+}
+
+fn h_strip_ae10(i: i64, width: i64, count: i64, index: i64) {
+    let strip: TsStrip = ts_media_strip(width, count, index);
+    h_p(h_tag(ts_s("ae10.media_strip"), i),
+        ts_cat3(ts_cat3(ts_i64s(strip.card), ts_s(","), ts_i64s(strip.first)),
+                ts_s(","), ts_i64s(strip.shown)));
+}
+
+fn h_ae10_queue_summary(tag: Str, q: &TsToastQueue) {
+    match q.current {
+        Some(t) => { h_p(ts_cat(tag, ts_s(".current")), t.message); },
+        None => { h_p(ts_cat(tag, ts_s(".current")), ts_s("none")); }
+    }
+    h_pi(ts_cat(tag, ts_s(".pending")), ts_toast_pending(q));
+    let msgs: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(q.queue) {
+        msgs.push(q.queue[i].message);
+        i = i + 1;
+    }
+    h_p(ts_cat(tag, ts_s(".queue")), ts_join(&msgs, ts_s(",")));
+    h_pb(ts_cat(tag, ts_s(".paused")), q.paused);
+    h_pi(ts_cat(tag, ts_s(".remaining")), q.remaining_ms);
+    h_pf(ts_cat(tag, ts_s(".started")), q.started_at_ms_bits);
+}
+
+fn h_ae10_toast_section() {
+    // No cap: pause, then queue 50 distinct toasts.
+    let q: TsToastQueue = ts_toast_show(0.0, ts_toast_empty(),
+        ts_toast_make(None, 5000, None, 0, ts_s("first")));
+    q = ts_toast_pause(100.0, q);
+    let i: i64 = 1;
+    while i <= 50 {
+        q = ts_toast_show((100 + i) as f64, q,
+            ts_toast_make(None, 1000, None, 0,
+                ts_cat(ts_s("t"), ts_i64s(i))));
+        i = i + 1;
+    }
+    h_ae10_queue_summary(ts_s("ae10.toast.many"), &q);
+    h_poverlay(ts_s("ae10.overlay.many80"), 80, &q);
+    q = ts_toast_dismiss(1000.0, q);
+    h_ae10_queue_summary(ts_s("ae10.toast.dismiss1"), &q);
+    i = 0;
+    while i < 24 {
+        q = ts_toast_dismiss((2000 + i) as f64, q);
+        i = i + 1;
+    }
+    h_ae10_queue_summary(ts_s("ae10.toast.dismiss25"), &q);
+    i = 0;
+    while i < 25 {
+        q = ts_toast_dismiss((3000 + i) as f64, q);
+        i = i + 1;
+    }
+    h_ae10_queue_summary(ts_s("ae10.toast.dismiss50"), &q);
+    q = ts_toast_dismiss(4000.0, q);
+    h_ae10_queue_summary(ts_s("ae10.toast.dismiss51"), &q);
+    // Coalescing against current and queued duplicates.
+    let a: TsToast = ts_toast_make(Some(ts_s("Saved")), 5000,
+        Some(ts_s("undo")), 1, ts_s("File saved"));
+    let b: TsToast = ts_toast_error(ts_s("Something failed"));
+    let c: TsToast = ts_toast_make(None, 2000, None, 0, ts_s("FYI"));
+    let q2: TsToastQueue = ts_toast_show(0.0, ts_toast_empty(), a);
+    q2 = ts_toast_pause(10.0, q2);
+    q2 = ts_toast_show(20.0, q2, b);
+    q2 = ts_toast_show(30.0, q2, c);
+    h_ae10_queue_summary(ts_s("ae10.toast.coalesce0"), &q2);
+    let a2: TsToast = ts_toast_make(Some(ts_s("Saved")), 9000,
+        Some(ts_s("undo")), 1, ts_s("File saved"));
+    q2 = ts_toast_show(40.0, q2, a2);
+    h_ae10_queue_summary(ts_s("ae10.toast.coalesce_current"), &q2);
+    q2 = ts_toast_show(50.0, q2, b);
+    h_ae10_queue_summary(ts_s("ae10.toast.coalesce_queued"), &q2);
+    q2 = ts_toast_show(60.0, q2, c);
+    h_ae10_queue_summary(ts_s("ae10.toast.coalesce_queued2"), &q2);
+    // Pause remaining clamp / growth, resume expiry boundary.
+    let q3: TsToastQueue = ts_toast_show(1000.0, ts_toast_empty(),
+        ts_toast_make(None, 5000, None, 0, ts_s("timed")));
+    let qp_early: TsToastQueue = ts_toast_pause(500.0, q3);
+    h_ae10_queue_summary(ts_s("ae10.toast.pause_early"), &qp_early);
+    let qp_late: TsToastQueue = ts_toast_pause(999999.0, q3);
+    h_ae10_queue_summary(ts_s("ae10.toast.pause_late"), &qp_late);
+    let qr: TsToastQueue = ts_toast_resume(10000.0, qp_early);
+    h_pb(ts_s("ae10.toast_expired.before"),
+        ts_toast_expired(15499.999, &qr));
+    h_pb(ts_s("ae10.toast_expired.at"), ts_toast_expired(15500.0, &qr));
+    // Overlay at small widths 0..16 (None below 14).
+    let qo: TsToastQueue = ts_toast_show(0.0, ts_toast_empty(),
+        ts_toast_make(Some(ts_s("Saved")), 5000, Some(ts_s("undo")), 1,
+            ts_s("File saved")));
+    let w: i64 = 0;
+    while w <= 16 {
+        h_poverlay(ts_cat3(ts_s("ae10.overlay.w"), ts_i64s(w), ts_s("")),
+            w, &qo);
+        w = w + 1;
+    }
+    // Overlay splice at small widths.
+    let base_lines: Vec<Str> = Vec::new();
+    base_lines.push(ts_s("line0"));
+    base_lines.push(ts_s("line1 content here"));
+    base_lines.push(ts_s("line2")); base_lines.push(ts_s("line3"));
+    base_lines.push(ts_s("line4")); base_lines.push(ts_s("line5"));
+    base_lines.push(ts_s("line6"));
+    let widths: Vec<i64> = Vec::new();
+    widths.push(0); widths.push(1); widths.push(2); widths.push(5);
+    widths.push(13); widths.push(14);
+    i = 0;
+    while i < len(widths) {
+        let spliced: Vec<Str> =
+            ts_overlay_toast(h_theme(), true, widths[i], &qo, &base_lines);
+        h_pls(ts_cat(ts_s("ae10.overlay_toast.w"), ts_i64s(widths[i])),
+            &spliced);
+        i = i + 1;
+    }
+}
+
+fn h_ae10_stash_worktree_section() {
+    let now: f64 = h_now();
+    // Same-timestamp stash entries: dialog order is the
+    // reversed entry order (no timestamp sort in the lib).
+    let entries: Vec<TsStashEntry> = Vec::new();
+    entries.push(TsStashEntry { stash_id: ts_s("a1"), text: ts_s("alpha one"), timestamp_ms_bits: ts_bits(now - 60000.0) });
+    entries.push(TsStashEntry { stash_id: ts_s("a2"), text: ts_s("alpha two\nsecond"), timestamp_ms_bits: ts_bits(now - 60000.0) });
+    entries.push(TsStashEntry { stash_id: ts_s("a3"), text: ts_s("alpha three"), timestamp_ms_bits: ts_bits(now - 60000.0) });
+    entries.push(TsStashEntry { stash_id: ts_s("b1"), text: ts_s("older"), timestamp_ms_bits: ts_bits(now - 3600000.0) });
+    entries.push(TsStashEntry { stash_id: ts_s("c1"), text: ts_s("alpha four"), timestamp_ms_bits: ts_bits(now - 60000.0) });
+    let datetimes: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(entries) {
+        datetimes.push(ts_cat(ts_s("DT"), h_g(ts_f(entries[i].timestamp_ms_bits))));
+        i = i + 1;
+    }
+    let dialog1: TsDialogState =
+        ts_stash_dialog(h_theme(), true, now, &datetimes, None, &entries);
+    h_pdialog(ts_s("ae10.stash_dialog.tie"), &dialog1);
+    let dialog2: TsDialogState = ts_stash_dialog(h_theme(), true, now,
+        &datetimes, Some(ts_s("a2")), &entries);
+    h_pdialog(ts_s("ae10.stash_dialog.tie_deleting"), &dialog2);
+    // Relative-time boundaries incl. future timestamps.
+    let deltas: Vec<u64> = Vec::new();
+    deltas.push(ts_bits(0.0 - 86400000.0));
+    deltas.push(ts_bits(0.0 - 3600000.0));
+    deltas.push(ts_bits(0.0 - 60000.0));
+    deltas.push(ts_bits(59999.0));
+    deltas.push(ts_bits(3599999.0));
+    deltas.push(ts_bits(86399999.0));
+    deltas.push(ts_bits(604799999.0));
+    i = 0;
+    while i < len(deltas) {
+        let ts: f64 = now - ts_f(deltas[i]);
+        let datetime: Str = ts_cat(ts_s("DT"), h_g(ts));
+        h_p(h_tag(ts_s("ae10.stash_relative"), i),
+            ts_stash_relative_time(now, datetime, ts));
+        i = i + 1;
+    }
+    // Worktree roots: equal-length slash/backslash spellings
+    // of the same root (both orders) plus equal-length
+    // unowned roots.
+    let bindings: Vec<TsSessionBinding> = Vec::new();
+    bindings.push(TsSessionBinding { session_id: ts_s("s1"), parent_id: None, project_id: ts_s("p1"), directory: ts_s("/home/u/alpha/sub/dir"), workspace_id: None, subpath: Some(ts_s("sub/dir")) });
+    bindings.push(TsSessionBinding { session_id: ts_s("s2"), parent_id: None, project_id: ts_s("p1"), directory: ts_s("/srv/aaaa/x"), workspace_id: None, subpath: Some(ts_s("x")) });
+    bindings.push(TsSessionBinding { session_id: ts_s("s3"), parent_id: None, project_id: ts_s("p1"), directory: ts_s("\\home\\u\\alpha\\sub"), workspace_id: None, subpath: Some(ts_s("sub")) });
+    let roots1: Vec<TsDirEntry> = Vec::new();
+    roots1.push(TsDirEntry { directory: ts_s("/home/u/alpha"), strategy: Some(ts_s("git")) });
+    roots1.push(TsDirEntry { directory: ts_s("\\home\\u\\alpha"), strategy: Some(ts_s("git")) });
+    roots1.push(TsDirEntry { directory: ts_s("/srv/aaaa"), strategy: None });
+    roots1.push(TsDirEntry { directory: ts_s("/srv/bbbb"), strategy: None });
+    roots1.push(TsDirEntry { directory: ts_s("/srv/cccc"), strategy: Some(ts_s("git")) });
+    let d1: TsDialogState = ts_workspaces_dialog(h_theme(), true,
+        ts_workspaces_loaded(), true, &roots1,
+        Some(ts_s("/home/u/alpha/sub/dir")), &bindings, ts_s("p1"),
+        ts_s("/home/u"), None, None);
+    h_pdialog(ts_s("ae10.workspaces_dialog.slash_first"), &d1);
+    let roots2: Vec<TsDirEntry> = Vec::new();
+    roots2.push(TsDirEntry { directory: ts_s("\\home\\u\\alpha"), strategy: Some(ts_s("git")) });
+    roots2.push(TsDirEntry { directory: ts_s("/home/u/alpha"), strategy: Some(ts_s("git")) });
+    roots2.push(TsDirEntry { directory: ts_s("/srv/aaaa"), strategy: None });
+    roots2.push(TsDirEntry { directory: ts_s("/srv/bbbb"), strategy: None });
+    roots2.push(TsDirEntry { directory: ts_s("/srv/cccc"), strategy: Some(ts_s("git")) });
+    let d2: TsDialogState = ts_workspaces_dialog(h_theme(), true,
+        ts_workspaces_loaded(), true, &roots2,
+        Some(ts_s("/home/u/alpha/sub/dir")), &bindings, ts_s("p1"),
+        ts_s("/home/u"), None, None);
+    h_pdialog(ts_s("ae10.workspaces_dialog.backslash_first"), &d2);
+    let roots3: Vec<TsDirEntry> = Vec::new();
+    roots3.push(TsDirEntry { directory: ts_s("/srv/bbbb"), strategy: None });
+    roots3.push(TsDirEntry { directory: ts_s("/srv/aaaa"), strategy: None });
+    roots3.push(TsDirEntry { directory: ts_s("/srv/cccc"), strategy: None });
+    let no_bindings: Vec<TsSessionBinding> = Vec::new();
+    let d3: TsDialogState = ts_workspaces_dialog(h_theme(), true,
+        ts_workspaces_loaded(), true, &roots3, None, &no_bindings,
+        ts_s("p1"), ts_s("/home/u"), None, None);
+    h_pdialog(ts_s("ae10.workspaces_dialog.equal_unowned"), &d3);
+}
+
