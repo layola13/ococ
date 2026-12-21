@@ -6141,3 +6141,27 @@ in-place threading is the next lever if deeper
 convergence is wanted. Native leg not run locally
 (no bear SA build); pending xiaomao's serial rerun.
 WIP, not PASS.
+
+## P2-connect_exec-1. connect_exec volume convergence (P2 face22)
+
+Next unconverged crate in the face18 re-ranking
+(580748 dump-sa lines at 11153d4). CeExec (85
+by-value params) and CeState (70) threaded by
+reference in place; CeOut/CePollOut/CeUnitCall/
+CeAttemptCall/CeOauthStatusCall/CeCmdConnectCall/
+CeCmdStatusCall/CeCopyCall carriers drop their
+exec/state fields, apply helpers take &CeExec
+explicitly, harness scen chains mutate execN/stN
+holders in place. Volume A/B (whole unit dump-sa,
+paired baseline 11153d4): before 580748 lines /
+20918540 B, after 272798 lines / 9692430 B (-53.0%
+lines, -53.7% bytes); imported json*/am_* volume
+untouched. Fn-size over-5000 0 -> 0, peak
+h_base_integrations 4668 (was ce_poll_pending 4942),
+no raise. Oracle 73 lines sha 78618ec4 unchanged.
+JS 73/73 0 diff, byte-identical to the pre-change
+JS output. Runner modernized to the oracle +
+dump-sa + JS / SKIP_NATIVE pattern (stale toolchain
+path before). Native leg not run locally (no bear
+SA build); pending xiaomao's serial rerun. WIP, not
+PASS.

@@ -609,7 +609,7 @@ fn h_exec_canon(exec: &CeExec) -> Str {
         }
     };
     let polling: Str = h_lit("0");
-    if ce_polling(exec) { polling = h_lit("1"); };
+    if ce_polling(&exec) { polling = h_lit("1"); };
     let s: Str = h_cat(h_lit("pend="), pend);
     s = h_cat(s, h_lit(" ans="));
     s = h_cat(s, ans);
@@ -637,7 +637,7 @@ fn h_step(exec: &CeExec, st: &CeState, label: string) {
     s = h_cat(s, h_lit(" :: "));
     s = h_cat(s, h_state_canon(st));
     s = h_cat(s, h_lit(" :: "));
-    s = h_cat(s, h_exec_canon(exec));
+    s = h_cat(s, h_exec_canon(&exec));
     s = h_cat(s, h_lit(" :: log="));
     s = h_cat(s, log);
     h_line(s);
@@ -668,13 +668,9 @@ let env1: CeEnv = h_env(h_base_integrations());
 env1.key_text = h_row_add(env1.key_text, h_unit_row("anthropic", "", true, "", "c9", "Work laptop", None));
 let exec1: CeExec = ce_create(env1);
 let st1: CeState = h_state(CeView::CeKeyView(h_prompt("anthropic", "API key")), h_base_integrations());
-let out1: CeOut = ce_handle(exec1, st1, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("key") }));
-exec1 = out1.exec;
-st1 = out1.state;
+let out1: CeOut = ce_handle(&exec1, &st1, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("key") }));
 h_step(&exec1, &st1, "key1-stash");
-let out1b: CeOut = ce_handle(exec1, st1, CeAction::CeKeySubmit(CeIdPair { first: h_lit("anthropic"), second: h_lit("sk-1") }));
-exec1 = out1b.exec;
-st1 = out1b.state;
+let out1b: CeOut = ce_handle(&exec1, &st1, CeAction::CeKeySubmit(CeIdPair { first: h_lit("anthropic"), second: h_lit("sk-1") }));
 h_step(&exec1, &st1, "key1-submit");
 }
 
@@ -684,9 +680,7 @@ let env2: CeEnv = h_env(h_base_integrations());
 env2.key_text = h_row_add(env2.key_text, h_unit_row("anthropic", "", false, "bad key", "", "", None));
 let exec2: CeExec = ce_create(env2);
 let st2: CeState = h_state(CeView::CeKeyView(h_prompt("anthropic", "API key")), h_base_integrations());
-let out2: CeOut = ce_handle(exec2, st2, CeAction::CeKeySubmit(CeIdPair { first: h_lit("anthropic"), second: h_lit("sk-2") }));
-exec2 = out2.exec;
-st2 = out2.state;
+let out2: CeOut = ce_handle(&exec2, &st2, CeAction::CeKeySubmit(CeIdPair { first: h_lit("anthropic"), second: h_lit("sk-2") }));
 h_step(&exec2, &st2, "key2-err");
 }
 
@@ -699,13 +693,9 @@ let st3: CeState = h_state(CeView::CeKeyView(h_prompt("anthropic", "API key")), 
 let ans3: Vec<CeAnswer> = Vec::new();
 ans3.push(h_answer("region", h_json_str("eu")));
 ans3.push(h_answer("n", h_json_int(3)));
-let out3: CeOut = ce_handle(exec3, st3, CeAction::CeFormAnswer(CeFormAnswer { integration_id: h_lit("anthropic"), method_id: h_lit("key"), answers: ans3 }));
-exec3 = out3.exec;
-st3 = out3.state;
+let out3: CeOut = ce_handle(&exec3, &st3, CeAction::CeFormAnswer(CeFormAnswer { integration_id: h_lit("anthropic"), method_id: h_lit("key"), answers: ans3 }));
 h_step(&exec3, &st3, "key3-stash");
-let out3b: CeOut = ce_handle(exec3, st3, CeAction::CeKeySubmit(CeIdPair { first: h_lit("anthropic"), second: h_lit("sk-3") }));
-exec3 = out3b.exec;
-st3 = out3b.state;
+let out3b: CeOut = ce_handle(&exec3, &st3, CeAction::CeKeySubmit(CeIdPair { first: h_lit("anthropic"), second: h_lit("sk-3") }));
 h_step(&exec3, &st3, "key3-submit");
 }
 
@@ -715,12 +705,8 @@ let exec4: CeExec = ce_create(h_env(h_base_integrations()));
 let st4: CeState = h_state(CeView::CeKeyView(h_prompt("claude-agent", "API key")), h_base_integrations());
 let ans4: Vec<CeAnswer> = Vec::new();
 ans4.push(h_answer("region", h_json_str("eu")));
-let out4: CeOut = ce_handle(exec4, st4, CeAction::CeFormAnswer(CeFormAnswer { integration_id: h_lit("anthropic"), method_id: h_lit("key"), answers: ans4 }));
-exec4 = out4.exec;
-st4 = out4.state;
-let out4b: CeOut = ce_handle(exec4, st4, CeAction::CeKeySubmit(CeIdPair { first: h_lit("claude-agent"), second: h_lit("sk-4") }));
-exec4 = out4b.exec;
-st4 = out4b.state;
+let out4: CeOut = ce_handle(&exec4, &st4, CeAction::CeFormAnswer(CeFormAnswer { integration_id: h_lit("anthropic"), method_id: h_lit("key"), answers: ans4 }));
+let out4b: CeOut = ce_handle(&exec4, &st4, CeAction::CeKeySubmit(CeIdPair { first: h_lit("claude-agent"), second: h_lit("sk-4") }));
 h_step(&exec4, &st4, "key4-mismatch");
 }
 
@@ -733,18 +719,12 @@ env5.oauth_queue_text = h_row_add(env5.oauth_queue_text, h_oauth_q_row("con1", 1
 
 let exec5: CeExec = ce_create(env5);
 let st5: CeState = h_state(h_oauth_view(), h_base_integrations());
-let out5: CeOut = ce_handle(exec5, st5, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth1") }));
-exec5 = out5.exec;
-st5 = out5.state;
+let out5: CeOut = ce_handle(&exec5, &st5, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth1") }));
 h_step(&exec5, &st5, "oauth5-start");
-let p5: CePollOut = ce_poll(exec5, st5);
-exec5 = p5.exec;
-st5 = p5.state;
+let p5: CePollOut = ce_poll(&exec5, &st5);
 h_keep("oauth5-poll1", p5.keep);
 h_step(&exec5, &st5, "oauth5-poll1");
-let p5b: CePollOut = ce_poll(exec5, st5);
-exec5 = p5b.exec;
-st5 = p5b.state;
+let p5b: CePollOut = ce_poll(&exec5, &st5);
 h_keep("oauth5-poll2", p5b.keep);
 h_step(&exec5, &st5, "oauth5-poll2");
 }
@@ -756,18 +736,12 @@ env6.oauth_connect_text = h_row_add(env6.oauth_connect_text, h_attempt_row("anth
 env6.oauth_complete_text = h_row_add(env6.oauth_complete_text, h_complete_row("con2", true, "", "c9", "Codey"));
 let exec6: CeExec = ce_create(env6);
 let st6: CeState = h_state(h_oauth_view(), h_base_integrations());
-let out6: CeOut = ce_handle(exec6, st6, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth1") }));
-exec6 = out6.exec;
-st6 = out6.state;
+let out6: CeOut = ce_handle(&exec6, &st6, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth1") }));
 h_step(&exec6, &st6, "oauth6-start");
-let p6: CePollOut = ce_poll(exec6, st6);
-exec6 = p6.exec;
-st6 = p6.state;
+let p6: CePollOut = ce_poll(&exec6, &st6);
 h_keep("oauth6-poll", p6.keep);
 h_step(&exec6, &st6, "oauth6-poll");
-let out6b: CeOut = ce_handle(exec6, st6, CeAction::CeOauthComplete(CeIdPair { first: h_lit("anthropic"), second: h_lit("1234") }));
-exec6 = out6b.exec;
-st6 = out6b.state;
+let out6b: CeOut = ce_handle(&exec6, &st6, CeAction::CeOauthComplete(CeIdPair { first: h_lit("anthropic"), second: h_lit("1234") }));
 h_step(&exec6, &st6, "oauth6-complete");
 }
 
@@ -778,12 +752,8 @@ env7.oauth_connect_text = h_row_add(env7.oauth_connect_text, h_attempt_row("anth
 env7.oauth_complete_text = h_row_add(env7.oauth_complete_text, h_complete_row("con3", false, "wrong code", "", ""));
 let exec7: CeExec = ce_create(env7);
 let st7: CeState = h_state(h_oauth_view(), h_base_integrations());
-let out7: CeOut = ce_handle(exec7, st7, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth1") }));
-exec7 = out7.exec;
-st7 = out7.state;
-let out7b: CeOut = ce_handle(exec7, st7, CeAction::CeOauthComplete(CeIdPair { first: h_lit("anthropic"), second: h_lit("0000") }));
-exec7 = out7b.exec;
-st7 = out7b.state;
+let out7: CeOut = ce_handle(&exec7, &st7, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth1") }));
+let out7b: CeOut = ce_handle(&exec7, &st7, CeAction::CeOauthComplete(CeIdPair { first: h_lit("anthropic"), second: h_lit("0000") }));
 h_step(&exec7, &st7, "oauth7-err");
 }
 
@@ -795,17 +765,11 @@ env8.oauth_queue_text = h_row_add(env8.oauth_queue_text, h_oauth_q_row("con4", 1
 
 let exec8: CeExec = ce_create(env8);
 let st8: CeState = h_state(h_oauth_view(), h_base_integrations());
-let out8: CeOut = ce_handle(exec8, st8, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth1") }));
-exec8 = out8.exec;
-st8 = out8.state;
+let out8: CeOut = ce_handle(&exec8, &st8, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth1") }));
 h_step(&exec8, &st8, "oauth8-start");
-let out8b: CeOut = ce_handle(exec8, st8, CeAction::CeOauthComplete(CeIdPair { first: h_lit("anthropic"), second: h_lit("tok") }));
-exec8 = out8b.exec;
-st8 = out8b.state;
+let out8b: CeOut = ce_handle(&exec8, &st8, CeAction::CeOauthComplete(CeIdPair { first: h_lit("anthropic"), second: h_lit("tok") }));
 h_step(&exec8, &st8, "oauth8-complete");
-let p8: CePollOut = ce_poll(exec8, st8);
-exec8 = p8.exec;
-st8 = p8.state;
+let p8: CePollOut = ce_poll(&exec8, &st8);
 h_keep("oauth8-poll", p8.keep);
 h_step(&exec8, &st8, "oauth8-poll");
 }
@@ -818,12 +782,8 @@ env9.oauth_queue_text = h_row_add(env9.oauth_queue_text, h_oauth_q_row("con5", 2
 
 let exec9: CeExec = ce_create(env9);
 let st9: CeState = h_state(h_oauth_view(), h_base_integrations());
-let out9: CeOut = ce_handle(exec9, st9, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth1") }));
-exec9 = out9.exec;
-st9 = out9.state;
-let p9: CePollOut = ce_poll(exec9, st9);
-exec9 = p9.exec;
-st9 = p9.state;
+let out9: CeOut = ce_handle(&exec9, &st9, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth1") }));
+let p9: CePollOut = ce_poll(&exec9, &st9);
 h_step(&exec9, &st9, "oauth9-failed");
 let env9b: CeEnv = h_env(h_base_integrations());
 env9b.oauth_connect_text = h_row_add(env9b.oauth_connect_text, h_attempt_row("anthropic", "oauth1", "con6", "auto", false, 10000));
@@ -831,12 +791,8 @@ env9b.oauth_queue_text = h_row_add(env9b.oauth_queue_text, h_oauth_q_row("con6",
 
 let exec9b: CeExec = ce_create(env9b);
 let st9b: CeState = h_state(h_oauth_view(), h_base_integrations());
-let out9b: CeOut = ce_handle(exec9b, st9b, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth1") }));
-exec9b = out9b.exec;
-st9b = out9b.state;
-let p9b: CePollOut = ce_poll(exec9b, st9b);
-exec9b = p9b.exec;
-st9b = p9b.state;
+let out9b: CeOut = ce_handle(&exec9b, &st9b, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth1") }));
+let p9b: CePollOut = ce_poll(&exec9b, &st9b);
 h_step(&exec9b, &st9b, "oauth9-expired");
 }
 
@@ -849,18 +805,12 @@ env10.oauth_queue_text = h_row_add(env10.oauth_queue_text, h_oauth_q_row("con7",
 
 let exec10: CeExec = ce_create(env10);
 let st10: CeState = h_state(h_oauth_view(), h_base_integrations());
-let out10: CeOut = ce_handle(exec10, st10, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth1") }));
-exec10 = out10.exec;
-st10 = out10.state;
-let p10: CePollOut = ce_poll(exec10, st10);
-exec10 = p10.exec;
-st10 = p10.state;
+let out10: CeOut = ce_handle(&exec10, &st10, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth1") }));
+let p10: CePollOut = ce_poll(&exec10, &st10);
 h_keep("oauth10-retry", p10.keep);
 h_step(&exec10, &st10, "oauth10-retry");
 exec10.env.now_ms = 20000;
-let p10b: CePollOut = ce_poll(exec10, st10);
-exec10 = p10b.exec;
-st10 = p10b.state;
+let p10b: CePollOut = ce_poll(&exec10, &st10);
 h_keep("oauth10-expired", p10b.keep);
 h_step(&exec10, &st10, "oauth10-expired");
 }
@@ -871,13 +821,9 @@ let env11: CeEnv = h_env(h_base_integrations());
 env11.oauth_connect_text = h_row_add(env11.oauth_connect_text, h_attempt_row("anthropic", "oauth1", "con8", "auto", false, 10000));
 let exec11: CeExec = ce_create(env11);
 let st11: CeState = h_state(h_oauth_view(), h_base_integrations());
-let out11: CeOut = ce_handle(exec11, st11, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth1") }));
-exec11 = out11.exec;
-st11 = out11.state;
+let out11: CeOut = ce_handle(&exec11, &st11, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth1") }));
 st11.view = CeView::CeNoView;
-let p11: CePollOut = ce_poll(exec11, st11);
-exec11 = p11.exec;
-st11 = p11.state;
+let p11: CePollOut = ce_poll(&exec11, &st11);
 h_keep("oauth11-closed", p11.keep);
 h_step(&exec11, &st11, "oauth11-closed");
 }
@@ -891,21 +837,13 @@ env12.cmd_queue_text = h_row_add(env12.cmd_queue_text, h_cmd_q_row("cmd1a", 0, f
 env12.cmd_queue_text = h_row_add(env12.cmd_queue_text, h_cmd_q_row("cmd1a", 1, false, "", "", "c5", "Cmd"));
 let exec12: CeExec = ce_create(env12);
 let st12: CeState = h_state(h_cmd_view(), h_base_integrations());
-let out12: CeOut = ce_handle(exec12, st12, CeAction::CeMethodSelected(CeIdPair { first: h_lit("openai"), second: h_lit("cmd1") }));
-exec12 = out12.exec;
-st12 = out12.state;
+let out12: CeOut = ce_handle(&exec12, &st12, CeAction::CeMethodSelected(CeIdPair { first: h_lit("openai"), second: h_lit("cmd1") }));
 h_step(&exec12, &st12, "cmd12-start");
-let p12: CePollOut = ce_poll(exec12, st12);
-exec12 = p12.exec;
-st12 = p12.state;
+let p12: CePollOut = ce_poll(&exec12, &st12);
 h_step(&exec12, &st12, "cmd12-poll1");
-let p12b: CePollOut = ce_poll(exec12, st12);
-exec12 = p12b.exec;
-st12 = p12b.state;
+let p12b: CePollOut = ce_poll(&exec12, &st12);
 h_step(&exec12, &st12, "cmd12-poll2");
-let p12c: CePollOut = ce_poll(exec12, st12);
-exec12 = p12c.exec;
-st12 = p12c.state;
+let p12c: CePollOut = ce_poll(&exec12, &st12);
 h_keep("cmd12-poll3", p12c.keep);
 h_step(&exec12, &st12, "cmd12-poll3");
 }
@@ -917,12 +855,8 @@ env13.cmd_connect_text = h_row_add(env13.cmd_connect_text, h_cmd_connect_row("op
 env13.cmd_queue_text = h_row_add(env13.cmd_queue_text, h_cmd_q_row("cmd2a", 2, false, "", "exit 1", "", ""));
 let exec13: CeExec = ce_create(env13);
 let st13: CeState = h_state(h_cmd_view(), h_base_integrations());
-let out13: CeOut = ce_handle(exec13, st13, CeAction::CeMethodSelected(CeIdPair { first: h_lit("openai"), second: h_lit("cmd1") }));
-exec13 = out13.exec;
-st13 = out13.state;
-let p13: CePollOut = ce_poll(exec13, st13);
-exec13 = p13.exec;
-st13 = p13.state;
+let out13: CeOut = ce_handle(&exec13, &st13, CeAction::CeMethodSelected(CeIdPair { first: h_lit("openai"), second: h_lit("cmd1") }));
+let p13: CePollOut = ce_poll(&exec13, &st13);
 h_step(&exec13, &st13, "cmd13-failed");
 }
 
@@ -932,12 +866,8 @@ env13b.cmd_connect_text = h_row_add(env13b.cmd_connect_text, h_cmd_connect_row("
 env13b.cmd_queue_text = h_row_add(env13b.cmd_queue_text, h_cmd_q_row("cmd2a", 3, false, "", "", "", ""));
 let exec13b: CeExec = ce_create(env13b);
 let st13b: CeState = h_state(h_cmd_view(), h_base_integrations());
-let out13b: CeOut = ce_handle(exec13b, st13b, CeAction::CeMethodSelected(CeIdPair { first: h_lit("openai"), second: h_lit("cmd1") }));
-exec13b = out13b.exec;
-st13b = out13b.state;
-let p13b: CePollOut = ce_poll(exec13b, st13b);
-exec13b = p13b.exec;
-st13b = p13b.state;
+let out13b: CeOut = ce_handle(&exec13b, &st13b, CeAction::CeMethodSelected(CeIdPair { first: h_lit("openai"), second: h_lit("cmd1") }));
+let p13b: CePollOut = ce_poll(&exec13b, &st13b);
 h_step(&exec13b, &st13b, "cmd13-expired");
 }
 
@@ -946,9 +876,7 @@ let env13c: CeEnv = h_env(h_base_integrations());
 env13c.cmd_connect_text = h_row_add(env13c.cmd_connect_text, h_cmd_connect_row("openai", "cmd1", false, "no shell", "", 0));
 let exec13c: CeExec = ce_create(env13c);
 let st13c: CeState = h_state(h_cmd_view(), h_base_integrations());
-let out13c: CeOut = ce_handle(exec13c, st13c, CeAction::CeMethodSelected(CeIdPair { first: h_lit("openai"), second: h_lit("cmd1") }));
-exec13c = out13c.exec;
-st13c = out13c.state;
+let out13c: CeOut = ce_handle(&exec13c, &st13c, CeAction::CeMethodSelected(CeIdPair { first: h_lit("openai"), second: h_lit("cmd1") }));
 h_step(&exec13c, &st13c, "cmd13-connect-err");
 }
 
@@ -964,17 +892,13 @@ let env14: CeEnv = h_env(h_base_integrations());
 env14.external_text = h_row_add(env14.external_text, h_unit_row("openai", "ext1", true, "", "c6", "OpenAI ext", None));
 let exec14: CeExec = ce_create(env14);
 let st14: CeState = h_state(h_form_view(false, true), h_base_integrations());
-let out14: CeOut = ce_handle(exec14, st14, CeAction::CeMethodSelected(CeIdPair { first: h_lit("openai"), second: h_lit("ext1") }));
-exec14 = out14.exec;
-st14 = out14.state;
+let out14: CeOut = ce_handle(&exec14, &st14, CeAction::CeMethodSelected(CeIdPair { first: h_lit("openai"), second: h_lit("ext1") }));
 h_step(&exec14, &st14, "ext14-ok");
 let env14b: CeEnv = h_env(h_base_integrations());
 env14b.external_text = h_row_add(env14b.external_text, h_unit_row("openai", "ext1", false, "ext fail", "", "", None));
 let exec14b: CeExec = ce_create(env14b);
 let st14b: CeState = h_state(h_form_view(false, true), h_base_integrations());
-let out14b: CeOut = ce_handle(exec14b, st14b, CeAction::CeMethodSelected(CeIdPair { first: h_lit("openai"), second: h_lit("ext1") }));
-exec14b = out14b.exec;
-st14b = out14b.state;
+let out14b: CeOut = ce_handle(&exec14b, &st14b, CeAction::CeMethodSelected(CeIdPair { first: h_lit("openai"), second: h_lit("ext1") }));
 h_step(&exec14b, &st14b, "ext14-err");
 }
 
@@ -983,52 +907,41 @@ fn h_accounts_state() -> CeState {
     return h_state(CeView::CeAccountsView(CeAccountsView { integration_id: h_lit("anthropic"), deleting: None, accounts: acc }), h_base_integrations());
 }
 
-fn h_open_step(exec: CeExec, state: CeState, label: string) -> CeOut {
-    let out: CeOut = ce_handle(exec, state, CeAction::CeOauthOpen(h_lit("https://x.example")));
-    h_step(&out.exec, &out.state, label);
+fn h_open_step(exec: &CeExec, state: &CeState, label: string) -> CeOut {
+    let out: CeOut = ce_handle(&exec, &state, CeAction::CeOauthOpen(h_lit("https://x.example")));
+    h_step(exec, state, label);
     return out;
 }
 
 fn h_scen_15_a() {
     let exec15: CeExec = ce_create(h_env(h_base_integrations()));
     let st15: CeState = h_state(h_form_view(false, true), h_base_integrations());
-    let out15: CeOut = h_open_step(exec15, st15, "open15-form-ok");
-    exec15 = out15.exec;
-    st15 = out15.state;
+    let out15: CeOut = h_open_step(&exec15, &st15, "open15-form-ok");
 }
 
-fn h_scen_15_b1() -> CeOut {
-    let env15b: CeEnv = h_env(h_base_integrations());
-    env15b.open_url_text = h_row_add(env15b.open_url_text, h_keyres_row("https://x.example", false, "no browser"));
-    let exec15b: CeExec = ce_create(env15b);
+fn h_scen_15_b1(exec15b: &CeExec) -> CeOut {
     let st15b: CeState = h_state(h_form_view(true, true), h_base_integrations());
-    let out15b: CeOut = h_open_step(exec15b, st15b, "open15-form-err-opened");
-    exec15b = out15b.exec;
-    st15b = out15b.state;
+    let out15b: CeOut = h_open_step(&exec15b, &st15b, "open15-form-err-opened");
     let st15c: CeState = h_state(h_form_view(false, true), h_base_integrations());
-    let out15c: CeOut = h_open_step(exec15b, st15c, "open15-form-err");
+    let out15c: CeOut = h_open_step(&exec15b, &st15c, "open15-form-err");
     return out15c;
 }
 
-fn h_scen_15_b2(out_in: CeOut) {
-    let exec15b: CeExec = out_in.exec;
+fn h_scen_15_b2(exec15b: &CeExec) {
     let st15d: CeState = h_accounts_state();
-    let out15d: CeOut = h_open_step(exec15b, st15d, "open15-accounts-err");
-    exec15b = out15d.exec;
-    st15d = out15d.state;
+    let out15d: CeOut = h_open_step(&exec15b, &st15d, "open15-accounts-err");
     let st15e: CeState = h_state(h_oauth_view(), h_base_integrations());
-    let out15e: CeOut = h_open_step(exec15b, st15e, "open15-oauth-err");
-    exec15b = out15e.exec;
-    st15e = out15e.state;
+    let out15e: CeOut = h_open_step(&exec15b, &st15e, "open15-oauth-err");
     let exec15f: CeExec = ce_create(h_env(h_base_integrations()));
-    let out15f: CeOut = h_open_step(exec15f, st15e, "open15-oauth-ok");
-    exec15f = out15f.exec;
-    st15e = out15f.state;
+    let out15f: CeOut = h_open_step(&exec15f, &st15e, "open15-oauth-ok");
 }
 
 fn h_scen_15_b() {
-    let out: CeOut = h_scen_15_b1();
-    h_scen_15_b2(out);
+    let env15b: CeEnv = h_env(h_base_integrations());
+    env15b.open_url_text = h_row_add(env15b.open_url_text, h_keyres_row("https://x.example", false, "no browser"));
+    let exec15b: CeExec = ce_create(env15b);
+    h_scen_15_b1(&exec15b);
+    h_scen_15_b2(&exec15b);
 }
 
 fn h_scen_15() {
@@ -1040,21 +953,15 @@ fn h_scen_16() {
 // 16 copy
 let exec16: CeExec = ce_create(h_env(h_base_integrations()));
 let st16: CeState = h_state(CeView::CeNoView, h_base_integrations());
-let out16: CeOut = ce_handle(exec16, st16, CeAction::CeOauthCopy(h_lit("https://x.example")));
-exec16 = out16.exec;
-st16 = out16.state;
+let out16: CeOut = ce_handle(&exec16, &st16, CeAction::CeOauthCopy(h_lit("https://x.example")));
 h_step(&exec16, &st16, "copy16-ok");
-let out16b: CeOut = ce_handle(exec16, st16, CeAction::CeOauthCopy(h_lit("https://x.example")));
-exec16 = out16b.exec;
-st16 = out16b.state;
+let out16b: CeOut = ce_handle(&exec16, &st16, CeAction::CeOauthCopy(h_lit("https://x.example")));
 h_step(&exec16, &st16, "copy16-ok-again");
 let env16c: CeEnv = h_env(h_base_integrations());
 env16c.copy_text = h_row_add(env16c.copy_text, h_copy_row("v", false));
 let exec16c: CeExec = ce_create(env16c);
 let st16c: CeState = h_state(CeView::CeNoView, h_base_integrations());
-let out16c: CeOut = ce_handle(exec16c, st16c, CeAction::CeOauthCopy(h_lit("v")));
-exec16c = out16c.exec;
-st16c = out16c.state;
+let out16c: CeOut = ce_handle(&exec16c, &st16c, CeAction::CeOauthCopy(h_lit("v")));
 h_step(&exec16c, &st16c, "copy16-fail");
 }
 
@@ -1063,21 +970,15 @@ fn h_scen_17() {
 let ints17: Vec<CeIntegration> = h_ints17();
 let exec17: CeExec = ce_create(h_env(h_ints17()));
 let st17: CeState = h_state(CeView::CeNoView, ints17);
-let out17: CeOut = ce_handle(exec17, st17, CeAction::CeAccountActivate(h_lit("c0")));
-exec17 = out17.exec;
-st17 = out17.state;
+let out17: CeOut = ce_handle(&exec17, &st17, CeAction::CeAccountActivate(h_lit("c0")));
 h_step(&exec17, &st17, "act17-ok");
 let env17b: CeEnv = h_env(h_ints17());
 env17b.activate_text = h_row_add(env17b.activate_text, h_keyres_row("c1", false, "activate denied"));
 let exec17b: CeExec = ce_create(env17b);
 let st17b: CeState = h_state(CeView::CeNoView, h_ints17());
-let out17b: CeOut = ce_handle(exec17b, st17b, CeAction::CeAccountActivate(h_lit("c1")));
-exec17b = out17b.exec;
-st17b = out17b.state;
+let out17b: CeOut = ce_handle(&exec17b, &st17b, CeAction::CeAccountActivate(h_lit("c1")));
 h_step(&exec17b, &st17b, "act17-err");
-let out17c: CeOut = ce_handle(exec17b, st17b, CeAction::CeAccountActivate(h_lit("ghost")));
-exec17b = out17c.exec;
-st17b = out17c.state;
+let out17c: CeOut = ce_handle(&exec17b, &st17b, CeAction::CeAccountActivate(h_lit("ghost")));
 h_step(&exec17b, &st17b, "act17-ghost");
 }
 
@@ -1085,21 +986,15 @@ fn h_scen_18() {
 // 18 rename
 let exec18: CeExec = ce_create(h_env(h_base_integrations()));
 let st18: CeState = h_state(CeView::CeNoView, h_base_integrations());
-let out18: CeOut = ce_handle(exec18, st18, CeAction::CeAccountRename(CeIdPair { first: h_lit("c1"), second: h_lit("New label") }));
-exec18 = out18.exec;
-st18 = out18.state;
+let out18: CeOut = ce_handle(&exec18, &st18, CeAction::CeAccountRename(CeIdPair { first: h_lit("c1"), second: h_lit("New label") }));
 h_step(&exec18, &st18, "ren18-ok");
 let env18b: CeEnv = h_env(h_base_integrations());
 env18b.rename_text = h_row_add(env18b.rename_text, h_keyres_row("c1", false, "rename denied"));
 let exec18b: CeExec = ce_create(env18b);
 let st18b: CeState = h_state(CeView::CeNoView, h_base_integrations());
-let out18b: CeOut = ce_handle(exec18b, st18b, CeAction::CeAccountRename(CeIdPair { first: h_lit("c1"), second: h_lit("New label") }));
-exec18b = out18b.exec;
-st18b = out18b.state;
+let out18b: CeOut = ce_handle(&exec18b, &st18b, CeAction::CeAccountRename(CeIdPair { first: h_lit("c1"), second: h_lit("New label") }));
 h_step(&exec18b, &st18b, "ren18-err");
-let out18c: CeOut = ce_handle(exec18b, st18b, CeAction::CeAccountRename(CeIdPair { first: h_lit("ghost"), second: h_lit("X") }));
-exec18b = out18c.exec;
-st18b = out18c.state;
+let out18c: CeOut = ce_handle(&exec18b, &st18b, CeAction::CeAccountRename(CeIdPair { first: h_lit("ghost"), second: h_lit("X") }));
 h_step(&exec18b, &st18b, "ren18-ghost");
 }
 
@@ -1107,18 +1002,14 @@ fn h_scen_19_a() {
 // 19 delete
 let exec19: CeExec = ce_create(h_env(h_base_integrations()));
 let st19: CeState = h_state(CeView::CeNoView, h_base_integrations());
-let out19: CeOut = ce_handle(exec19, st19, CeAction::CeAccountDelete(h_lit("c2")));
-exec19 = out19.exec;
-st19 = out19.state;
+let out19: CeOut = ce_handle(&exec19, &st19, CeAction::CeAccountDelete(h_lit("c2")));
 h_step(&exec19, &st19, "del19-signout");
 }
 
 fn h_scen_19_b() {
 let exec19b: CeExec = ce_create(h_env(h_base_integrations()));
 let st19b: CeState = h_state(CeView::CeNoView, h_base_integrations());
-let out19b: CeOut = ce_handle(exec19b, st19b, CeAction::CeAccountDelete(h_lit("c1")));
-exec19b = out19b.exec;
-st19b = out19b.state;
+let out19b: CeOut = ce_handle(&exec19b, &st19b, CeAction::CeAccountDelete(h_lit("c1")));
 h_step(&exec19b, &st19b, "del19-reopen");
 }
 
@@ -1136,9 +1027,7 @@ fn h_scen_19_c() {
     let env19c: CeEnv = h_env(h_single_anthropic());
     let exec19c: CeExec = ce_create(env19c);
     let st19c: CeState = h_state(CeView::CeNoView, h_single_anthropic());
-    let out19c: CeOut = ce_handle(exec19c, st19c, CeAction::CeAccountDelete(h_lit("c1")));
-    exec19c = out19c.exec;
-    st19c = out19c.state;
+    let out19c: CeOut = ce_handle(&exec19c, &st19c, CeAction::CeAccountDelete(h_lit("c1")));
     h_step(&exec19c, &st19c, "del19-disconnect");
 }
 
@@ -1147,9 +1036,7 @@ let env19d: CeEnv = h_env(h_base_integrations());
 env19d.remove_text = h_row_add(env19d.remove_text, h_keyres_row("c1", false, "remove denied"));
 let exec19d: CeExec = ce_create(env19d);
 let st19d: CeState = h_state(CeView::CeNoView, h_base_integrations());
-let out19d: CeOut = ce_handle(exec19d, st19d, CeAction::CeAccountDelete(h_lit("c1")));
-exec19d = out19d.exec;
-st19d = out19d.state;
+let out19d: CeOut = ce_handle(&exec19d, &st19d, CeAction::CeAccountDelete(h_lit("c1")));
 h_step(&exec19d, &st19d, "del19-err");
 }
 
@@ -1166,23 +1053,17 @@ let env20: CeEnv = h_env(h_base_integrations());
 env20.oauth_connect_text = h_row_add(env20.oauth_connect_text, h_attempt_row("anthropic", "nope", "con9", "auto", false, 10000));
 let exec20: CeExec = ce_create(env20);
 let st20: CeState = h_state(h_oauth_view(), h_base_integrations());
-let out20: CeOut = ce_handle(exec20, st20, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("nope") }));
-exec20 = out20.exec;
-st20 = out20.state;
+let out20: CeOut = ce_handle(&exec20, &st20, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("nope") }));
 h_step(&exec20, &st20, "unk20-method");
 let exec20b: CeExec = ce_create(h_env(h_base_integrations()));
 let st20b: CeState = h_state(h_oauth_view(), h_base_integrations());
-let out20b: CeOut = ce_handle(exec20b, st20b, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("env") }));
-exec20b = out20b.exec;
-st20b = out20b.state;
+let out20b: CeOut = ce_handle(&exec20b, &st20b, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("env") }));
 h_step(&exec20b, &st20b, "unk20-env");
 let env20c: CeEnv = h_env(h_base_integrations());
 env20c.oauth_connect_text = h_row_add(env20c.oauth_connect_text, h_attempt_err_row("anthropic", "oauth1", "oauth down"));
 let exec20c: CeExec = ce_create(env20c);
 let st20c: CeState = h_state(h_oauth_view(), h_base_integrations());
-let out20c: CeOut = ce_handle(exec20c, st20c, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth1") }));
-exec20c = out20c.exec;
-st20c = out20c.state;
+let out20c: CeOut = ce_handle(&exec20c, &st20c, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth1") }));
 h_step(&exec20c, &st20c, "unk20-oauth-err");
 }
 
@@ -1193,28 +1074,22 @@ env21.key_text = h_row_add(env21.key_text, h_unit_row("anthropic", "", true, "",
 env21.on_connected = CeOnConnected { mode: 1, tag: h_lit("picker") };
 let exec21: CeExec = ce_create(env21);
 let st21: CeState = h_state(CeView::CeKeyView(h_prompt("anthropic", "API key")), h_base_integrations());
-let out21: CeOut = ce_handle(exec21, st21, CeAction::CeKeySubmit(CeIdPair { first: h_lit("anthropic"), second: h_lit("sk") }));
-exec21 = out21.exec;
-st21 = out21.state;
+let out21: CeOut = ce_handle(&exec21, &st21, CeAction::CeKeySubmit(CeIdPair { first: h_lit("anthropic"), second: h_lit("sk") }));
 h_step(&exec21, &st21, "oc21-env-picker");
 let env21b: CeEnv = h_env(h_base_integrations());
 env21b.key_text = h_row_add(env21b.key_text, h_unit_row("anthropic", "", true, "", "c9", "Work", None));
 env21b.on_connected = CeOnConnected { mode: 1, tag: h_lit("picker") };
 let exec21b: CeExec = ce_create(env21b);
-exec21b = ce_set_on_connected(exec21b, CeOnConnected { mode: 0, tag: h_lit("") });
+ce_set_on_connected(&exec21b, CeOnConnected { mode: 0, tag: h_lit("") });
 let st21b: CeState = h_state(CeView::CeKeyView(h_prompt("anthropic", "API key")), h_base_integrations());
-let out21b: CeOut = ce_handle(exec21b, st21b, CeAction::CeKeySubmit(CeIdPair { first: h_lit("anthropic"), second: h_lit("sk") }));
-exec21b = out21b.exec;
-st21b = out21b.state;
+let out21b: CeOut = ce_handle(&exec21b, &st21b, CeAction::CeKeySubmit(CeIdPair { first: h_lit("anthropic"), second: h_lit("sk") }));
 h_step(&exec21b, &st21b, "oc21-override-none");
 let env21c: CeEnv = h_env(h_base_integrations());
 env21c.key_text = h_row_add(env21c.key_text, h_unit_row("anthropic", "", true, "", "c9", "Work", None));
 let exec21c: CeExec = ce_create(env21c);
-exec21c = ce_set_on_connected(exec21c, CeOnConnected { mode: 1, tag: h_lit("mcp") });
+ce_set_on_connected(&exec21c, CeOnConnected { mode: 1, tag: h_lit("mcp") });
 let st21c: CeState = h_state(CeView::CeKeyView(h_prompt("anthropic", "API key")), h_base_integrations());
-let out21c: CeOut = ce_handle(exec21c, st21c, CeAction::CeKeySubmit(CeIdPair { first: h_lit("anthropic"), second: h_lit("sk") }));
-exec21c = out21c.exec;
-st21c = out21c.state;
+let out21c: CeOut = ce_handle(&exec21c, &st21c, CeAction::CeKeySubmit(CeIdPair { first: h_lit("anthropic"), second: h_lit("sk") }));
 h_step(&exec21c, &st21c, "oc21-override-picker");
 }
 
@@ -1225,13 +1100,9 @@ env22.key_text = h_row_add(env22.key_text, h_unit_row("anthropic", "", true, "",
 env22.key_text = h_row_add(env22.key_text, h_unit_row("ghost", "", true, "", "cg", "Ghosty", None));
 let exec22: CeExec = ce_create(env22);
 let st22: CeState = h_state(CeView::CeKeyView(h_prompt("anthropic", "API key")), h_base_integrations());
-let out22: CeOut = ce_handle(exec22, st22, CeAction::CeKeySubmit(CeIdPair { first: h_lit("anthropic"), second: h_lit("sk") }));
-exec22 = out22.exec;
-st22 = out22.state;
+let out22: CeOut = ce_handle(&exec22, &st22, CeAction::CeKeySubmit(CeIdPair { first: h_lit("anthropic"), second: h_lit("sk") }));
 h_step(&exec22, &st22, "toast22-short-label");
-let out22b: CeOut = ce_handle(exec22, st22, CeAction::CeKeySubmit(CeIdPair { first: h_lit("ghost"), second: h_lit("sk") }));
-exec22 = out22b.exec;
-st22 = out22b.state;
+let out22b: CeOut = ce_handle(&exec22, &st22, CeAction::CeKeySubmit(CeIdPair { first: h_lit("ghost"), second: h_lit("sk") }));
 h_step(&exec22, &st22, "toast22-ghost");
 }
 
@@ -1239,18 +1110,12 @@ fn h_scen_23() {
 // 23 poll/complete without pending; other action
 let exec23: CeExec = ce_create(h_env(h_base_integrations()));
 let st23: CeState = h_state(CeView::CeNoView, h_base_integrations());
-let p23: CePollOut = ce_poll(exec23, st23);
-exec23 = p23.exec;
-st23 = p23.state;
+let p23: CePollOut = ce_poll(&exec23, &st23);
 h_keep("idle23-poll", p23.keep);
 h_step(&exec23, &st23, "idle23-poll");
-let out23: CeOut = ce_handle(exec23, st23, CeAction::CeOauthComplete(CeIdPair { first: h_lit("anthropic"), second: h_lit("x") }));
-exec23 = out23.exec;
-st23 = out23.state;
+let out23: CeOut = ce_handle(&exec23, &st23, CeAction::CeOauthComplete(CeIdPair { first: h_lit("anthropic"), second: h_lit("x") }));
 h_step(&exec23, &st23, "idle23-complete");
-let out23b: CeOut = ce_handle(exec23, st23, CeAction::CeOtherAction);
-exec23 = out23b.exec;
-st23 = out23b.state;
+let out23b: CeOut = ce_handle(&exec23, &st23, CeAction::CeOtherAction);
 h_step(&exec23, &st23, "idle23-other");
 }
 
@@ -1262,13 +1127,9 @@ env24.oauth_queue_text = h_row_add(env24.oauth_queue_text, h_oauth_q_row("con10"
 
 let exec24: CeExec = ce_create(env24);
 let st24: CeState = h_state(CeView::CeMethodsView(h_lit("anthropic")), h_base_integrations());
-let out24: CeOut = ce_handle(exec24, st24, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth2") }));
-exec24 = out24.exec;
-st24 = out24.state;
+let out24: CeOut = ce_handle(&exec24, &st24, CeAction::CeMethodSelected(CeIdPair { first: h_lit("anthropic"), second: h_lit("oauth2") }));
 h_step(&exec24, &st24, "mem24-start");
-let p24: CePollOut = ce_poll(exec24, st24);
-exec24 = p24.exec;
-st24 = p24.state;
+let p24: CePollOut = ce_poll(&exec24, &st24);
 h_step(&exec24, &st24, "mem24-poll");
 }
 
@@ -1278,9 +1139,7 @@ let env25: CeEnv = h_env(h_base_integrations());
 env25.key_text = h_row_add(env25.key_text, h_unit_row("anthropic", "", false, "bad key", "", "", None));
 let exec25: CeExec = ce_create(env25);
 let st25: CeState = h_state(h_oauth_view(), h_base_integrations());
-let out25: CeOut = ce_handle(exec25, st25, CeAction::CeKeySubmit(CeIdPair { first: h_lit("anthropic"), second: h_lit("sk") }));
-exec25 = out25.exec;
-st25 = out25.state;
+let out25: CeOut = ce_handle(&exec25, &st25, CeAction::CeKeySubmit(CeIdPair { first: h_lit("anthropic"), second: h_lit("sk") }));
 h_step(&exec25, &st25, "key25-err-oauthview");
 }
 
@@ -1292,9 +1151,7 @@ let exec26: CeExec = ce_create(env26);
 let st26: CeState = h_state(h_oauth_view(), h_base_integrations());
 let ans26: Vec<CeAnswer> = Vec::new();
 ans26.push(h_answer("scope", h_json_str("all")));
-let out26: CeOut = ce_handle(exec26, st26, CeAction::CeFormAnswer(CeFormAnswer { integration_id: h_lit("anthropic"), method_id: h_lit("oauth1"), answers: ans26 }));
-exec26 = out26.exec;
-st26 = out26.state;
+let out26: CeOut = ce_handle(&exec26, &st26, CeAction::CeFormAnswer(CeFormAnswer { integration_id: h_lit("anthropic"), method_id: h_lit("oauth1"), answers: ans26 }));
 h_step(&exec26, &st26, "form26-oauth-answer");
 }
 
