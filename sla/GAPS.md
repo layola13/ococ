@@ -5993,3 +5993,19 @@ imports) into one program and link whole+object native,
 and merged fn-size limits beyond these leaf groups remain
 for later AE11 sections. Local bear-sa is 6c6a162; bce7ff5
 full-differential rerun is xiaomao's queue call.
+
+## AE11-S5. Assembly link smoke covers S4 + 7 layer-2 crates only (layer2-foundation-05)
+
+ae11_s5.toml + ae11_s5_link_smoke.py assemble the 21 S4 crates
+plus fs_util, message, error_summary, command_service,
+file_mutation, provider_env, location (28 crates, 31 files with
+transitive imports) into one program and link whole+object
+native, 29 expected lines 0 diff; merged fn-size peak 4453
+(tui_theme__tt_theme_skeleton) under the 5000 error threshold,
+no limit raise. json stays its own layer, not mixed in.
+Host surfaces of the new crates (real fs stat/read, blocking
+file lock, process env, project resolve) are exercised only
+through their pure/modelled decision cores in the smoke main.
+Queued/large/host-surface crates beyond this group remain for
+later AE11 sections. Local bear-sa is 6c6a162; bce7ff5
+full-differential rerun is xiaomao's queue call.
