@@ -123,26 +123,23 @@ fn qr_alignment_positions(version: i64, size: i64) -> Vec<i64> {
     return out;
 }
 
-fn qr_set_reserved(grid: QrGrid, x: i64, y: i64, dark: bool) -> QrGrid {
+fn qr_set_reserved(grid: &QrGrid, x: i64, y: i64, dark: bool) {
     grid.modules[y * grid.size + x] = dark;
     grid.reserved[y * grid.size + x] = true;
-    return grid;
 }
 
-fn qr_set_module(grid: QrGrid, x: i64, y: i64, dark: bool) -> QrGrid {
+fn qr_set_module(grid: &QrGrid, x: i64, y: i64, dark: bool) {
     grid.modules[y * grid.size + x] = dark;
-    return grid;
 }
 
-fn qr_format_write(grid: QrGrid, x: i64, y: i64, dark: bool, mark_reserved: bool) -> QrGrid {
+fn qr_format_write(grid: &QrGrid, x: i64, y: i64, dark: bool, mark_reserved: bool) {
     grid.modules[y * grid.size + x] = dark;
     if mark_reserved {
         grid.reserved[y * grid.size + x] = true;
     };
-    return grid;
 }
 
-fn qr_draw_format(grid: QrGrid, mask: i64, mark_reserved: bool) -> QrGrid {
+fn qr_draw_format(grid: &QrGrid, mask: i64, mark_reserved: bool) {
     let bits: i64 = qr_bch((1 << 3) | mask, 10, 0x537) ^ 0x5412;
     let i: i64 = 0;
     while i <= 5 {
@@ -150,26 +147,25 @@ fn qr_draw_format(grid: QrGrid, mask: i64, mark_reserved: bool) -> QrGrid {
         if mark_reserved { grid.reserved[i * grid.size + 8] = true; };
         i = i + 1;
     }
-    grid = qr_format_write(grid, 8, 7, ((bits >> 6) & 1) == 1, mark_reserved);
-    grid = qr_format_write(grid, 8, 8, ((bits >> 7) & 1) == 1, mark_reserved);
-    grid = qr_format_write(grid, 7, 8, ((bits >> 8) & 1) == 1, mark_reserved);
+    qr_format_write(grid, 8, 7, ((bits >> 6) & 1) == 1, mark_reserved);
+    qr_format_write(grid, 8, 8, ((bits >> 7) & 1) == 1, mark_reserved);
+    qr_format_write(grid, 7, 8, ((bits >> 8) & 1) == 1, mark_reserved);
     i = 9;
     while i <= 14 {
-        grid = qr_format_write(grid, 14 - i, 8, ((bits >> i) & 1) == 1, mark_reserved);
+        qr_format_write(grid, 14 - i, 8, ((bits >> i) & 1) == 1, mark_reserved);
         i = i + 1;
     }
     i = 0;
     while i <= 7 {
-        grid = qr_format_write(grid, grid.size - 1 - i, 8, ((bits >> i) & 1) == 1, mark_reserved);
+        qr_format_write(grid, grid.size - 1 - i, 8, ((bits >> i) & 1) == 1, mark_reserved);
         i = i + 1;
     }
     i = 8;
     while i <= 14 {
-        grid = qr_format_write(grid, 8, grid.size - 15 + i, ((bits >> i) & 1) == 1, mark_reserved);
+        qr_format_write(grid, 8, grid.size - 15 + i, ((bits >> i) & 1) == 1, mark_reserved);
         i = i + 1;
     }
-    grid = qr_format_write(grid, 8, grid.size - 8, true, mark_reserved);
-    return grid;
+    qr_format_write(grid, 8, grid.size - 8, true, mark_reserved);
 }
 
 fn qr_abs(v: i64) -> i64 {
@@ -182,7 +178,7 @@ fn qr_max(a: i64, b: i64) -> i64 {
     return b;
 }
 
-fn qr_draw_finder(grid: QrGrid, cx: i64, cy: i64) -> QrGrid {
+fn qr_draw_finder(grid: &QrGrid, cx: i64, cy: i64) {
     let dy: i64 = 0 - 4;
     while dy <= 4 {
         let dx: i64 = 0 - 4;
@@ -198,10 +194,9 @@ fn qr_draw_finder(grid: QrGrid, cx: i64, cy: i64) -> QrGrid {
         }
         dy = dy + 1;
     }
-    return grid;
 }
 
-fn qr_draw_alignment(grid: QrGrid, cx: i64, cy: i64) -> QrGrid {
+fn qr_draw_alignment(grid: &QrGrid, cx: i64, cy: i64) {
     let dy: i64 = 0 - 2;
     while dy <= 2 {
         let dx: i64 = 0 - 2;
@@ -212,10 +207,9 @@ fn qr_draw_alignment(grid: QrGrid, cx: i64, cy: i64) -> QrGrid {
         }
         dy = dy + 1;
     }
-    return grid;
 }
 
-fn qr_draw_alignments(grid: QrGrid, positions: &Vec<i64>) -> QrGrid {
+fn qr_draw_alignments(grid: &QrGrid, positions: &Vec<i64>) {
     let last: i64 = len(positions) - 1;
     let i: i64 = 0;
     while i < len(positions) {
@@ -223,16 +217,15 @@ fn qr_draw_alignments(grid: QrGrid, positions: &Vec<i64>) -> QrGrid {
         while j < len(positions) {
             let skip: bool = (i == 0 && j == 0) || (i == 0 && j == last) || (i == last && j == 0);
             if !skip {
-                grid = qr_draw_alignment(grid, positions[i], positions[j]);
+                qr_draw_alignment(grid, positions[i], positions[j]);
             };
             j = j + 1;
         }
         i = i + 1;
     }
-    return grid;
 }
 
-fn qr_draw_version_info(grid: QrGrid, version: i64) -> QrGrid {
+fn qr_draw_version_info(grid: &QrGrid, version: i64) {
     let bits: i64 = qr_bch(version, 12, 0x1f25);
     let i: i64 = 0;
     while i <= 17 {
@@ -245,10 +238,9 @@ fn qr_draw_version_info(grid: QrGrid, version: i64) -> QrGrid {
         grid.reserved[a * grid.size + b] = true;
         i = i + 1;
     }
-    return grid;
 }
 
-fn qr_draw_function_patterns(grid: QrGrid, version: i64) -> QrGrid {
+fn qr_draw_function_patterns(grid: &QrGrid, version: i64) {
     let i: i64 = 0;
     while i < grid.size {
         grid.modules[i * grid.size + 6] = i % 2 == 0;
@@ -257,16 +249,15 @@ fn qr_draw_function_patterns(grid: QrGrid, version: i64) -> QrGrid {
         grid.reserved[6 * grid.size + i] = true;
         i = i + 1;
     }
-    grid = qr_draw_finder(grid, 3, 3);
-    grid = qr_draw_finder(grid, grid.size - 4, 3);
-    grid = qr_draw_finder(grid, 3, grid.size - 4);
+    qr_draw_finder(grid, 3, 3);
+    qr_draw_finder(grid, grid.size - 4, 3);
+    qr_draw_finder(grid, 3, grid.size - 4);
     let positions: Vec<i64> = qr_alignment_positions(version, grid.size);
-    grid = qr_draw_alignments(grid, &positions);
-    grid = qr_draw_format(grid, 0, true);
+    qr_draw_alignments(grid, &positions);
+    qr_draw_format(grid, 0, true);
     if version >= 7 {
-        grid = qr_draw_version_info(grid, version);
+        qr_draw_version_info(grid, version);
     };
-    return grid;
 }
 
 fn qr_data_codewords(bytes: Str, version: i64) -> Vec<i64> {
@@ -399,7 +390,7 @@ fn qr_block_length(layout: &QrBlockLayout, index: i64) -> i64 {
     return layout.short_length + 1;
 }
 
-fn qr_interleave_data(out: Vec<i64>, data: &Vec<i64>, layout: &QrBlockLayout) -> Vec<i64> {
+fn qr_interleave_data(out: &Vec<i64>, data: &Vec<i64>, layout: &QrBlockLayout) {
     let i: i64 = 0;
     while i < layout.short_length + 1 {
         let b: i64 = 0;
@@ -411,7 +402,6 @@ fn qr_interleave_data(out: Vec<i64>, data: &Vec<i64>, layout: &QrBlockLayout) ->
         }
         i = i + 1;
     }
-    return out;
 }
 
 fn qr_block_data(data: &Vec<i64>, layout: &QrBlockLayout, index: i64) -> Vec<i64> {
@@ -426,7 +416,7 @@ fn qr_block_data(data: &Vec<i64>, layout: &QrBlockLayout, index: i64) -> Vec<i64
     return out;
 }
 
-fn qr_interleave_ecc(out: Vec<i64>, data: &Vec<i64>, layout: &QrBlockLayout, divisor: &Vec<i64>) -> Vec<i64> {
+fn qr_interleave_ecc(out: &Vec<i64>, data: &Vec<i64>, layout: &QrBlockLayout, divisor: &Vec<i64>) {
     let remainders: Vec<i64> = Vec::new();
     let b: i64 = 0;
     while b < layout.block_count {
@@ -448,10 +438,9 @@ fn qr_interleave_ecc(out: Vec<i64>, data: &Vec<i64>, layout: &QrBlockLayout, div
         }
         i = i + 1;
     }
-    return out;
 }
 
-fn qr_add_error_correction(data: Vec<i64>, version: i64) -> Vec<i64> {
+fn qr_add_error_correction(data: &Vec<i64>, version: i64) -> Vec<i64> {
     let block_count: i64 = qr_blocks(version);
     let ecc: i64 = qr_ecc_per_block(version);
     let raw: i64 = qr_raw_modules(version) / 8;
@@ -463,8 +452,8 @@ fn qr_add_error_correction(data: Vec<i64>, version: i64) -> Vec<i64> {
     };
     let divisor: Vec<i64> = qr_rs_divisor(ecc);
     let out: Vec<i64> = Vec::new();
-    out = qr_interleave_data(out, &data, &layout);
-    out = qr_interleave_ecc(out, &data, &layout, &divisor);
+    qr_interleave_data(&out, &data, &layout);
+    qr_interleave_ecc(&out, &data, &layout, &divisor);
     return out;
 }
 
@@ -475,7 +464,7 @@ fn qr_column_y(size: i64, right: i64, vertical: i64) -> i64 {
     return vertical;
 }
 
-fn qr_draw_codewords(grid: QrGrid, codewords: &Vec<i64>) -> QrGrid {
+fn qr_draw_codewords(grid: &QrGrid, codewords: &Vec<i64>) {
     let size: i64 = grid.size;
     let i: i64 = 0;
     let total_bits: i64 = len(codewords) * 8;
@@ -498,57 +487,62 @@ fn qr_draw_codewords(grid: QrGrid, codewords: &Vec<i64>) -> QrGrid {
         }
         right = right - 2;
     }
-    return grid;
 }
 
-fn qr_line_push(history: Vec<i64>, size: i64, length: i64) -> Vec<i64> {
-    let i: i64 = 6;
-    while i >= 1 {
-        history[i] = history[i - 1];
-        i = i - 1;
-    }
-    if history[1] == 0 {
-        history[0] = length + size;
-    } else {
-        history[0] = length;
+struct QrHistory {
+    h0: i64,
+    h1: i64,
+    h2: i64,
+    h3: i64,
+    h4: i64,
+    h5: i64,
+    h6: i64,
+}
+
+fn qr_line_push(history: QrHistory, size: i64, length: i64) -> QrHistory {
+    let head: i64 = length;
+    if history.h0 == 0 {
+        head = length + size;
     };
-    return history;
+    return QrHistory {
+        h0: head,
+        h1: history.h0,
+        h2: history.h1,
+        h3: history.h2,
+        h4: history.h3,
+        h5: history.h4,
+        h6: history.h5,
+    };
 }
 
-fn qr_line_finders(history: &Vec<i64>) -> i64 {
-    let n: i64 = history[1];
-    let core: bool = n > 0 && history[2] == n && history[3] == n * 3 && history[4] == n && history[5] == n;
+fn qr_line_finders(history: &QrHistory) -> i64 {
+    let n: i64 = history.h1;
+    let core: bool = n > 0 && history.h2 == n && history.h3 == n * 3 && history.h4 == n && history.h5 == n;
     let count: i64 = 0;
-    if core && history[0] >= n * 4 && history[6] >= n {
+    if core && history.h0 >= n * 4 && history.h6 >= n {
         count = count + 1;
     };
-    if core && history[6] >= n * 4 && history[0] >= n {
+    if core && history.h6 >= n * 4 && history.h0 >= n {
         count = count + 1;
     };
     return count;
 }
 
-fn qr_line_cell(grid: &QrGrid, is_row: bool, index: i64, at: i64) -> bool {
-    if is_row {
-        return grid.modules[index * grid.size + at];
-    };
-    return grid.modules[at * grid.size + index];
-}
-
 fn qr_line_penalty(grid: &QrGrid, is_row: bool, index: i64) -> i64 {
     let size: i64 = grid.size;
-    let history: Vec<i64> = Vec::new();
-    let i: i64 = 0;
-    while i < 7 {
-        history.push(0);
-        i = i + 1;
-    }
+    let history: QrHistory = QrHistory { h0: 0, h1: 0, h2: 0, h3: 0, h4: 0, h5: 0, h6: 0 };
     let result: i64 = 0;
     let color: bool = false;
     let run: i64 = 0;
-    i = 0;
+    let base: i64 = index * size;
+    let i: i64 = 0;
     while i < size {
-        let dark: bool = qr_line_cell(grid, is_row, index, i);
+        let dark: bool = false;
+        if is_row {
+            dark = grid.modules[base + i];
+        } else {
+            dark = grid.modules[i * size + index];
+        };
         if dark == color {
             run = run + 1;
             if run == 5 { result = result + 3; };
@@ -652,7 +646,7 @@ fn qr_clone_grid(grid: &QrGrid) -> QrGrid {
     return QrGrid { size: grid.size, modules: modules, reserved: grid.reserved };
 }
 
-fn qr_apply_mask(grid: QrGrid, index: i64) -> QrGrid {
+fn qr_apply_mask(grid: &QrGrid, index: i64) {
     let y: i64 = 0;
     while y < grid.size {
         let x: i64 = 0;
@@ -666,28 +660,30 @@ fn qr_apply_mask(grid: QrGrid, index: i64) -> QrGrid {
         }
         y = y + 1;
     }
-    return qr_draw_format(grid, index, false);
+    qr_draw_format(grid, index, false);
 }
 
-struct QrBest {
-    grid: QrGrid,
-    score: i64,
-}
-
-fn qr_pick_best(grid: QrGrid) -> QrGrid {
-    let candidate: QrGrid = qr_apply_mask(qr_clone_grid(&grid), 0);
-    let first_score: i64 = qr_penalty(&candidate);
-    let best: QrBest = QrBest { grid: candidate, score: first_score };
-    let i: i64 = 1;
+fn qr_pick_best(grid: &QrGrid) {
+    // Apply each mask in place, score, then flip it back off;
+    // finally apply the winning mask once. Equivalent to
+    // scoring a fresh clone per mask (format cells are
+    // reserved, so data flips never touch them, and
+    // qr_apply_mask redraws the format for its mask), without
+    // eight full-grid clones per encode.
+    let best_index: i64 = 0;
+    let best_score: i64 = 0;
+    let i: i64 = 0;
     while i <= 7 {
-        let masked: QrGrid = qr_apply_mask(qr_clone_grid(&grid), i);
-        let score: i64 = qr_penalty(&masked);
-        if score < best.score {
-            best = QrBest { grid: masked, score: score };
+        qr_apply_mask(grid, i);
+        let score: i64 = qr_penalty(grid);
+        qr_apply_mask(grid, i);
+        if i == 0 || score < best_score {
+            best_index = i;
+            best_score = score;
         };
         i = i + 1;
     }
-    return best.grid;
+    qr_apply_mask(grid, best_index);
 }
 
 fn qr_encode(text: Str) -> QrResult {
@@ -697,10 +693,12 @@ fn qr_encode(text: Str) -> QrResult {
         return QrResult { ok: false, err: err, size: 0, modules: Vec::new() };
     };
     let size: i64 = version * 4 + 17;
-    let grid: QrGrid = qr_draw_function_patterns(qr_empty_grid(size), version);
-    let codewords: Vec<i64> = qr_add_error_correction(qr_data_codewords(text, version), version);
-    grid = qr_draw_codewords(grid, &codewords);
-    grid = qr_pick_best(grid);
+    let grid: QrGrid = qr_empty_grid(size);
+    qr_draw_function_patterns(&grid, version);
+    let data: Vec<i64> = qr_data_codewords(text, version);
+    let codewords: Vec<i64> = qr_add_error_correction(&data, version);
+    qr_draw_codewords(&grid, &codewords);
+    qr_pick_best(&grid);
     return QrResult { ok: true, err: qr_lit(""), size: size, modules: grid.modules };
 }
 

@@ -1,8 +1,9 @@
 (* Oracle for the qr differential: runs the REAL lib/qr.ml and
-   prints the same canonical trace as the SLA harness. Sections
-   are ordered cheap-first: internals, small encodes, renders,
-   medium encodes, then the large-version tail (the JS leg is
-   known to time out inside the tail; see GAPS P1-qr-1). *)
+   prints the same canonical trace as the SLA harness. QR_SEG
+   selects one segment (1 internals, 2 small, 3 renders+custom,
+   4/5 medium a/b, 6 tail head, 7-10 tail vmax ranges + rest);
+   unset/0 runs the whole trace. Segments 1..10 concatenated
+   equal the whole trace byte-for-byte (P2 face 2). *)
 
 let grid_canon label modules =
   let size = Array.length modules in
@@ -342,7 +343,7 @@ let custom_borders () =
   step "custom-5" "#####/#...#/#.#.#/#...#/#####" 2;
   step "custom-5-neg2" "#####/#...#/#.#.#/#...#/#####" (-2)
 
-let encodes_medium () =
+let encodes_medium_a () =
   encode_step "v7" (repeat 'b' 140);
   encode_step "v9-max" (repeat 'c' 230);
   encode_step "v10-min" (repeat 'c' 231);
@@ -352,7 +353,9 @@ let encodes_medium () =
   encode_step "seq37-200" (seq37 200);
   encode_step "quad200" (quad 200);
   encode_step "all256" all_bytes;
-  encode_step "all256-rev" all_bytes_rev;
+  encode_step "all256-rev" all_bytes_rev
+
+let encodes_medium_b () =
   List.iter
     (fun n -> encode_digest (Printf.sprintf "len-%d" n) (repeat 'a' n))
     [ 0; 1; 15; 16; 17; 18; 31; 32; 33; 52; 53; 54; 77; 78; 79; 105; 106;
@@ -370,14 +373,18 @@ let encodes_medium () =
   unicode_step "uni-v7" (repeat 'b' 140) 0;
   border_step "border-20" "A" 20
 
-let encodes_tail () =
+let encodes_tail_a () =
   encode_step "mid-500" (repeat 'd' 500);
   encode_step "mid-1000" (repeat 'e' 1000);
   encode_step "v40-max" (repeat 'f' 2953);
-  encode_step "too-long" (repeat 'f' 2954);
-  for v = 13 to 39 do
+  encode_step "too-long" (repeat 'f' 2954)
+
+let tail_vmax lo hi =
+  for v = lo to hi do
     encode_step (Printf.sprintf "vmax-%d" v) (repeat 'a' vmax.(v - 1))
-  done;
+  done
+
+let tail_rest () =
   for v = 13 to 40 do
     encode_digest (Printf.sprintf "vmin-%d" v) (repeat 'a' (vmax.(v - 2) + 1))
   done;
@@ -390,19 +397,30 @@ let encodes_tail () =
   border_step "border-err" (repeat 'f' 3000) 1
 
 let () =
-  internals_tables ();
-  internals_masks ();
-  internals_bch ();
-  internals_multiply ();
-  internals_rs ();
-  internals_escape ();
-  internals_line_penalty ();
-  internals_penalty ();
-  internals_codewords ();
-  List.iter funcpattern_step [ 1; 2; 6; 7; 10 ];
-  encodes_small ();
-  renders ();
-  custom_borders ();
-  encodes_medium ();
-  encodes_tail ();
-  print_endline "END"
+  let seg =
+    match Sys.getenv_opt "QR_SEG" with
+    | Some s -> (try int_of_string s with _ -> 0)
+    | None -> 0
+  in
+  if seg = 0 || seg = 1 then begin
+    internals_tables ();
+    internals_masks ();
+    internals_bch ();
+    internals_multiply ();
+    internals_rs ();
+    internals_escape ();
+    internals_line_penalty ();
+    internals_penalty ();
+    internals_codewords ();
+    List.iter funcpattern_step [ 1; 2; 6; 7; 10 ]
+  end;
+  if seg = 0 || seg = 2 then encodes_small ();
+  if seg = 0 || seg = 3 then begin renders (); custom_borders () end;
+  if seg = 0 || seg = 4 then encodes_medium_a ();
+  if seg = 0 || seg = 5 then encodes_medium_b ();
+  if seg = 0 || seg = 6 then encodes_tail_a ();
+  if seg = 0 || seg = 7 then tail_vmax 13 20;
+  if seg = 0 || seg = 8 then tail_vmax 21 28;
+  if seg = 0 || seg = 9 then tail_vmax 29 36;
+  if seg = 0 || seg = 10 then begin tail_vmax 37 39; tail_rest () end;
+  if seg = 0 || seg = 10 then print_endline "END"

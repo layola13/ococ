@@ -1,8 +1,12 @@
 // Differential harness for qr: mirrors oracle_qr.ml and
-// prints the identical canonical trace. Sections are ordered
-// cheap-first (internals, small encodes, renders, medium,
-// large-version tail) so the JS leg covers the most lines
-// before its known large-encode timeout (GAPS P1-qr-1).
+// prints the identical canonical trace. Segments: 1
+// internals, 2 small, 3 renders+custom, 4/5 medium a/b, 6
+// tail head, 7-10 tail vmax ranges + rest; h_seg()=0 runs
+// the whole trace and the runner generates per-segment
+// copies (see QR_SEG_MARKER). Segment concatenation in
+// order 1..10 equals the whole trace byte-for-byte, so JS
+// and native legs can verify medium/tail in bounded pieces
+// (P2 face 2).
 
 @import "../src/qr.sla"
 
@@ -562,7 +566,8 @@ fn h_codewords_step(label: Str, text: Str, v: i64) {
 }
 
 fn h_ec_step(label: Str, text: Str, v: i64) {
-    let data: Vec<i64> = qr_add_error_correction(qr_data_codewords(text, v), v);
+    let raw: Vec<i64> = qr_data_codewords(text, v);
+        let data: Vec<i64> = qr_add_error_correction(&raw, v);
     let full: Str = str_cat(label, h_lit("-v"));
     full = str_cat(full, qr_i64_str(v));
     h_ints_digest(str_cat(h_lit("ec-"), full), &data);
@@ -592,7 +597,8 @@ fn h_internals_codewords() {
 
 fn h_funcpattern_step(v: i64) {
     let size: i64 = v * 4 + 17;
-    let grid: QrGrid = qr_draw_function_patterns(qr_empty_grid(size), v);
+    let grid: QrGrid = qr_empty_grid(size);
+    qr_draw_function_patterns(&grid, v);
     let h: i64 = 2166136261;
     let dark: i64 = 0;
     let i: i64 = 0;
@@ -880,7 +886,7 @@ fn h_escape_chars() -> Str {
     return str_from_vec(out);
 }
 
-fn h_encodes_medium() {
+fn h_encodes_medium_a() {
     h_encode_step(h_lit("v7"), h_repeat(98, 140));
     h_encode_step(h_lit("v9-max"), h_repeat(99, 230));
     h_encode_step(h_lit("v10-min"), h_repeat(99, 231));
@@ -891,6 +897,9 @@ fn h_encodes_medium() {
     h_encode_step(h_lit("quad200"), h_quad(200));
     h_encode_step(h_lit("all256"), h_all_bytes(false));
     h_encode_step(h_lit("all256-rev"), h_all_bytes(true));
+}
+
+fn h_encodes_medium_b() {
     let i: i64 = 0;
     while i <= 32 {
         let n: i64 = h_len_at(i);
@@ -915,17 +924,23 @@ fn h_encodes_medium() {
     h_border_step(h_lit("border-20"), h_lit("A"), 20);
 }
 
-fn h_encodes_tail() {
+fn h_encodes_tail_a() {
     h_encode_step(h_lit("mid-500"), h_repeat(100, 500));
     h_encode_step(h_lit("mid-1000"), h_repeat(101, 1000));
     h_encode_step(h_lit("v40-max"), h_repeat(102, 2953));
     h_encode_step(h_lit("too-long"), h_repeat(102, 2954));
-    let v: i64 = 13;
-    while v <= 39 {
+}
+
+fn h_tail_vmax(lo: i64, hi: i64) {
+    let v: i64 = lo;
+    while v <= hi {
         h_encode_step(h_num(h_lit("vmax-"), v), h_repeat(97, h_vmax(v)));
         v = v + 1;
     }
-    v = 13;
+}
+
+fn h_tail_rest() {
+    let v: i64 = 13;
     while v <= 40 {
         h_encode_digest(h_num(h_lit("vmin-"), v), h_repeat(97, h_vmax(v - 1) + 1));
         v = v + 1;
@@ -939,25 +954,41 @@ fn h_encodes_tail() {
     h_border_step(h_lit("border-err"), h_repeat(102, 3000), 1);
 }
 
+fn h_seg() -> i64 {
+    // Segment selector: 0 = whole trace. The runner generates
+    // per-segment harness copies with this return replaced
+    // (QR_SEG_MARKER); reading QR_SEG from the environment in
+    // the harness corrupts later JS output lines (sa_env_get
+    // fmt-buffer interaction, P2 face 2), so no env read here.
+    return 0; // QR_SEG_MARKER
+}
+
 fn main() {
-    h_internals_tables();
-    h_internals_masks();
-    h_internals_bch();
-    h_internals_multiply();
-    h_internals_rs();
-    h_internals_escape();
-    h_internals_line_penalty();
-    h_internals_penalty();
-    h_internals_codewords();
-    h_funcpattern_step(1);
-    h_funcpattern_step(2);
-    h_funcpattern_step(6);
-    h_funcpattern_step(7);
-    h_funcpattern_step(10);
-    h_encodes_small();
-    h_renders();
-    h_custom_borders();
-    h_encodes_medium();
-    h_encodes_tail();
-    str_println(h_lit("END"));
+    let seg: i64 = h_seg();
+    if seg == 0 || seg == 1 {
+        h_internals_tables();
+        h_internals_masks();
+        h_internals_bch();
+        h_internals_multiply();
+        h_internals_rs();
+        h_internals_escape();
+        h_internals_line_penalty();
+        h_internals_penalty();
+        h_internals_codewords();
+        h_funcpattern_step(1);
+        h_funcpattern_step(2);
+        h_funcpattern_step(6);
+        h_funcpattern_step(7);
+        h_funcpattern_step(10);
+    };
+    if seg == 0 || seg == 2 { h_encodes_small(); };
+    if seg == 0 || seg == 3 { h_renders(); h_custom_borders(); };
+    if seg == 0 || seg == 4 { h_encodes_medium_a(); };
+    if seg == 0 || seg == 5 { h_encodes_medium_b(); };
+    if seg == 0 || seg == 6 { h_encodes_tail_a(); };
+    if seg == 0 || seg == 7 { h_tail_vmax(13, 20); };
+    if seg == 0 || seg == 8 { h_tail_vmax(21, 28); };
+    if seg == 0 || seg == 9 { h_tail_vmax(29, 36); };
+    if seg == 0 || seg == 10 { h_tail_vmax(37, 39); h_tail_rest(); };
+    if seg == 0 || seg == 10 { str_println(h_lit("END")); };
 }

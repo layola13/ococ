@@ -5532,3 +5532,39 @@ not run locally (no bear SA build); pending xiaomao's rerun.
 WIP, not PASS. Remaining uncovered: none known in this crate's
 src surface; matcher covers exactly the seven carried patterns,
 not arbitrary regex.
+
+## P2-qr-1. Medium/tail segmented verification + encode speed
+
+P1-qr-1 left JS verification at a 1515/6480 prefix (180s
+jitless timeout in renders) and medium/tail native coverage
+to the whole-unit rerun. Now segmented: 1 internals, 2
+small, 3 renders+custom, 4/5 medium a/b, 6 tail head
+(mid-500/1000, v40-max, too-long), 7-10 tail vmax ranges
+v13..39 + vmin digests v13..40 + func-pattern v32/40 +
+too-long/svg/unicode/border errors. Oracle selects via
+QR_SEG env; the SLA harness deliberately has no env read
+(sys_getenv_opt/sa_env_get in the harness deterministically
+corrupted one later JS output line per segment -- mul-222,
+svg-true-default, svg-v7 -- fmt-buffer interaction), so the
+runner generates per-segment harness copies with the
+QR_SEG_MARKER return replaced, dump-sa + build-js per
+segment. Native leg: whole by default;
+QR_NATIVE_SEGMENTS="4 5 6 7 8 9 10" builds/runs/diffs the
+medium+tail segment units separately for the bear SA rerun.
+Src speed (semantics unchanged, oracle sha unchanged):
+grid mutators and Vec out-params take references instead of
+by-value copies, line-penalty history is a 7-scalar struct
+instead of a Vec, and mask selection applies/flips each
+mask in place and applies the winner once instead of
+cloning the grid per mask (seg6 tail head 30s solo jitless;
+previously a single v40 encode exceeded 180s). Oracle 6480
+lines byte-identical x2 sha 975b38c5, segments concat =
+whole, dump-sa 24673 lines (was 29383), JS node --jitless
+segmented 6480/6480 0 diff whole (per segment: 589/726/
+375/512/585/363/672/928/1184/546 lines, all 0 diff) at
+--fn-size-error 5000 (peak qr_ecc_per_block/qr_blocks 2907
+pre-existing, over-5000 count 0, no raise). Native leg not
+run locally (no bear SA build); pending xiaomao's rerun
+(whole or QR_NATIVE_SEGMENTS medium+tail). WIP, not PASS.
+Remaining uncovered: internal misuse outside the public
+surface as in P1-qr-1.
