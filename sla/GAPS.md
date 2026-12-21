@@ -6043,3 +6043,29 @@ modernized to the oracle + dump-sa + JS /
 SKIP_NATIVE pattern. Native leg not run locally (no
 bear SA build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-sqlite_store-1. sqlite_store volume convergence (P2 face18)
+
+Last of the face15 queue (810033 dump-sa lines at
+80c3566). Converged by the face4-14 push method:
+shared sq_push_*/h_push_* helpers at 801 push sites
+(449 src + 352 harness, incl. Vec<Option<Str>> as
+optstr; no unresolved sites). Volume A/B (whole unit
+dump-sa, paired baseline 80c3566): before 810033
+lines / 29831654 B, after 714595 lines / 26196883 B
+(-11.8% lines, -12.2% bytes); imported json*/sr_*/
+sha* volume untouched. Fn-size over-5000 0 -> 0, peak
+sq_push_session/h_push_session 4189 (was
+h_mk_session_x1_b1 3820), no raise. Oracle 821 lines
+byte-identical x2 sha 5d898ebb unchanged. JS node
+--jitless at --fn-size-error 5000: 821/821 0 diff,
+byte-identical to the pre-change JS output.
+SqHost/SqStore were already threaded by reference
+(AD10 slimming); the remaining volume is SqSession
+value copies (~3400 SA lines per copy program in
+SqSessionRes/SqSessionOptRes returns and matches,
+88 fns over 2000 lines) - converting those to
+&SqSession out-params is the next lever if deeper
+convergence is wanted. Native leg not run locally
+(no bear SA build); pending xiaomao's serial rerun.
+WIP, not PASS.

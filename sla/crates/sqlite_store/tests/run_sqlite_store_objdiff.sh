@@ -7,7 +7,20 @@
 # a fake sqlite3 CLI logging every script byte-exact with
 # scripted encoded-row/EOF responses; the SLA harness
 # mirrors queue/clock/id scripts/virtual FS/stub scripts
-# into SqHost. ORACLE_ONLY=1 stops after the oracle leg;
+# into SqHost. P2 face18 volume convergence: shared
+# sq_push_*/h_push_* helpers at 801 push sites (449 src
+# + 352 harness, incl. Vec<Option<Str>> optstr);
+# dump-sa 810033 -> 714595 lines (29831654 -> 26196883
+# B, -11.8%/-12.2%), fn-size over5000 0 -> 0 peak
+# sq_push_session 4189, no raise. Oracle 821 lines
+# byte-identical x2 sha 5d898ebb. JS node --jitless at
+# --fn-size-error 5000: 821/821 0 diff, byte-identical
+# to the pre-change JS output. SqHost/SqStore were
+# already by-reference (AD10); the remaining volume is
+# SqSession value copies (~3400 SA lines per copy in
+# SqSessionRes/SqSessionOptRes returns) - out-param
+# conversion is the next lever if xiaomao wants deeper.
+# ORACLE_ONLY=1 stops after the oracle leg;
 # SKIP_NATIVE=1 stops after oracle + dump-sa + JS. Native
 # leg written, pending bear SA rerun by xiaomao (WIP).
 set -u
