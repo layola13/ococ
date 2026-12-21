@@ -4372,4 +4372,35 @@ no limit raise. run_aisdk_native_objdiff.sh gained the JS leg
 (constructed duplicate fields beyond existing dup cases,
 non-UTF8 bytes), merge_record depth beyond 4, header values
 with raw control bytes. Native leg pending xiaomao's bear SA
+## AD6-provider_alibaba-1. Oracle expansion verification state; native pending
+
+AD6 round expanded the provider_alibaba oracle from 187 to
+324 lines (byte-identical x2, prefix unchanged), targeting
+configuration_error/invalid_request direct shapes,
+region_hosts/base_url_of variants, placement region/host/
+workspace/base-URL combos (empty workspace, case/space/
+unicode regions, ws on every mapped region), auth env
+edges (duplicate env keys incl. empty-first skipping to
+ALIBABA_API_KEY, wrong-case/space keys, custom-header
+override), thinking-budget boundaries (fit eq/over/odd/
+negative/2^30, chat/messages body budgets incl. default
+32000 cap eq/over), wrong-type native options (nulls,
+integral float, dup bad-first, non-object natives), SSE
+half-frames and error events for chat/messages/responses
+(done-spacing, frame-error after DONE, incomplete final
+frames, unknown/case/tab event names, dup event lines,
+formfeed/vtab trim), hosted-tool wrong types (action/
+urls/goal/container/code/error variants, dup type fields
+first-wins), responses payload shapes (non-object items,
+dup type, top-level non-objects, 1e999/-0/big-int numbers,
+escapes), and direct messages_step/responses_step_inner
+threading (unknown events and hosted items do not advance
+the inner parser count). No divergence found; crate src
+unchanged. JS differential (dump-sa 624561 lines ->
+build-js --fn-size-error 5000 guard passes, peak
+h_all_chat_c 4743, warnings only -> node --jitless
+--stack-size=8000 --max-old-space-size=2048) 324/324
+0 diff in one segment. run_provider_alibaba_objdiff.sh
+gained the JS leg plus oracle-x2 and ORACLE_ONLY/
+SKIP_NATIVE stops. Native leg pending xiaomao's bear SA
 rerun. WIP, not PASS.

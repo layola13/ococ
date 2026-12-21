@@ -1603,6 +1603,486 @@ fn h_responses_steps() {
     h_out("responses-step-raw", h_result_events(step_raw.result));
 }
 
+
+// --- AD6 expansion mirror ---
+fn h_ad6_byte_str(b: i64) -> Str {
+    let bytes: Vec<u8> = Vec::new();
+    bytes = pa_push_byte(bytes, b);
+    return str_from_vec(bytes);
+}
+
+fn h_ad6_qu_bytes() -> Str {
+    let bytes: Vec<u8> = Vec::new();
+    bytes = pa_push_byte(bytes, 229);
+    bytes = pa_push_byte(bytes, 140);
+    bytes = pa_push_byte(bytes, 186);
+    return str_from_vec(bytes);
+}
+
+fn h_ad6_region_unicode() -> Str {
+    let bytes: Vec<u8> = Vec::new();
+    bytes = pa_push_byte(bytes, 229);
+    bytes = pa_push_byte(bytes, 140);
+    bytes = pa_push_byte(bytes, 186);
+    bytes = pa_push_byte(bytes, 229);
+    bytes = pa_push_byte(bytes, 159);
+    bytes = pa_push_byte(bytes, 159);
+    return str_from_vec(bytes);
+}
+
+fn h_ad6_errors() {
+    let parts: Vec<Str> = Vec::new();
+    let e1: PaError = pa_configuration_error(pa_s(""));
+    parts = pa_spush(parts, h_error(&e1));
+    let e2: PaError = pa_configuration_error(pa_s("a|b\nc\td"));
+    parts = pa_spush(parts, h_error(&e2));
+    let e3: PaError = pa_invalid_request(pa_s("Invalid option: x"));
+    parts = pa_spush(parts, h_error(&e3));
+    let e4: PaError = pa_invalid_request(pa_s(""));
+    parts = pa_spush(parts, h_error(&e4));
+    let e5: PaError = pa_configuration_error(
+        pa_cat(pa_s("region-"), h_ad6_qu_bytes()));
+    parts = pa_spush(parts, h_error(&e5));
+    h_out("ad6-errors", h_join(parts, " || "));
+    h_out("ad6-region-hosts", pa_cat3(
+        pa_cat3(h_s("ap-southeast-1="),
+            h_opt_str(pa_region_host(pa_s("ap-southeast-1"))),
+            h_s(";cn-beijing=")),
+        h_opt_str(pa_region_host(pa_s("cn-beijing"))),
+        pa_cat3(h_s(";cn-hongkong="),
+            h_opt_str(pa_region_host(pa_s("cn-hongkong"))),
+            pa_cat(h_s(";us-east-1="),
+                h_opt_str(pa_region_host(pa_s("us-east-1")))))));
+}
+
+fn h_ad6_base_url_of() {
+    let placed: Result<PaPlacement, PaError> =
+        pa_resolve_placement(h_some_str("cn-hongkong"), None, None);
+    let value: Str = match placed {
+        Ok(p) => { h_ad6_base_url_of_value(&p) },
+        Err(e) => { pa_cat(h_s("Err "), h_error(&e)) }
+    };
+    h_out("ad6-base-url-of", value);
+}
+
+fn h_ad6_base_url_of_value(p: &PaPlacement) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    parts = pa_spush(parts, pa_base_url_of(p, pa_s("messages")));
+    parts = pa_spush(parts, pa_base_url_of(p, pa_s("responses")));
+    parts = pa_spush(parts, pa_base_url_of(p, pa_s("Messages")));
+    parts = pa_spush(parts, pa_base_url_of(p, pa_s("MESSAGES")));
+    parts = pa_spush(parts, pa_base_url_of(p, pa_s("responses ")));
+    parts = pa_spush(parts, pa_base_url_of(p, pa_s(" image")));
+    parts = pa_spush(parts, pa_base_url_of(p, pa_s("chat-completions")));
+    parts = pa_spush(parts, pa_base_url_of(p, pa_s("image")));
+    return h_join(parts, "|");
+}
+
+fn h_ad6_placements() {
+    h_placement("ad6-ws-empty-known", h_some_str("cn-beijing"),
+        h_some_str(""), None);
+    h_placement("ad6-ws-empty-unknown", h_some_str("eu-west-1"),
+        h_some_str(""), None);
+    h_placement("ad6-ws-dots", h_some_str("cn-beijing"),
+        h_some_str("a.b/c"), None);
+    h_placement("ad6-region-case", h_some_str("CN-BEIJING"), None, None);
+    h_placement("ad6-region-space", h_some_str(" cn-beijing"), None, None);
+    h_placement("ad6-region-trailing", h_some_str("cn-beijing "), None, None);
+    h_placement("ad6-ws-intl", h_some_str("ap-southeast-1"),
+        h_some_str("ws1"), None);
+    h_placement("ad6-ws-hk", h_some_str("cn-hongkong"),
+        h_some_str("ws1"), None);
+    h_placement("ad6-ws-us", h_some_str("us-east-1"),
+        h_some_str("ws1"), None);
+    h_placement("ad6-base-slash", None, None, h_some_str("https://h.test/"));
+    h_placement("ad6-base-space", None, None,
+        h_some_str(" https://h.test/v1 "));
+    h_placement("ad6-base-only-ws", None, h_some_str("ws"),
+        h_some_str("https://h.test"));
+    h_placement("ad6-region-unicode", Some(h_ad6_region_unicode()),
+        None, None);
+}
+
+fn h_env3(k1: string, v1: string, k2: string, v2: string, k3: string, v3: string) -> Vec<PaEnvPair> {
+    let env: Vec<PaEnvPair> = h_env2(k1, v1, k2, v2);
+    env.push(PaEnvPair { key: pa_s(k3), value: pa_s(v3) });
+    return env;
+}
+
+fn h_ad6_auths() {
+    h_auth("ad6-dup-env", None, None,
+        h_env3("DASHSCOPE_API_KEY", "d1", "DASHSCOPE_API_KEY", "d2",
+            "ALIBABA_API_KEY", "a"));
+    h_auth("ad6-dup-env-empty-first", None, None,
+        h_env3("DASHSCOPE_API_KEY", "", "DASHSCOPE_API_KEY", "d2",
+            "ALIBABA_API_KEY", "a"));
+    h_auth("ad6-env-case", None, None, h_env1("dashscope_api_key", "d"));
+    h_auth("ad6-env-space-key", None, None,
+        h_env1(" DASHSCOPE_API_KEY", "d"));
+    h_auth("ad6-api-key-space", h_some_str(" k "), None, Vec::new());
+    h_auth("ad6-custom-over-env", None,
+        h_header("authorization", "Custom x"),
+        h_env1("DASHSCOPE_API_KEY", "d"));
+    h_auth("ad6-custom-name-case", None,
+        h_header("Authorization", "Bearer z"), Vec::new());
+    h_auth("ad6-ali-empty", None, None, h_env1("ALIBABA_API_KEY", ""));
+}
+
+fn h_ad6_fits() {
+    h_fit_one(5, Some(9));
+    h_fit_one(5, Some(10));
+    h_fit_one(5, Some(11));
+    h_fit_one(0, None);
+    h_fit_one(-100, None);
+    h_fit_one(-1, Some(-1));
+    h_fit_one(2, Some(-4));
+    h_fit_one(1073741824, Some(2147483647));
+    h_fit_one(1073741823, Some(2147483647));
+    h_fit_one(16001, Some(32000));
+    h_fit_one(16000, Some(32000));
+    h_fit_one(1, Some(2));
+    h_fit_one(1, Some(3));
+}
+
+fn h_ad6_opt_case(idx: i64, native: Json) {
+    let parts: Vec<Str> = Vec::new();
+    parts = pa_spush(parts, h_show_bool("b", pa_opt_bool(&native, "b")));
+    parts = pa_spush(parts, h_show_int("i", pa_opt_int(&native, "i")));
+    parts = pa_spush(parts, h_show_float("f", pa_opt_float(&native, "f")));
+    parts = pa_spush(parts, h_show_float("fi", pa_opt_float(&native, "fi")));
+    parts = pa_spush(parts, h_show_str("s", pa_opt_string(&native, "s")));
+    parts = pa_spush(parts, h_show_obj("o", pa_opt_object(&native, "o")));
+    parts = pa_spush(parts, h_show_int("dup", pa_opt_int(&native, "dup")));
+    parts = pa_spush(parts,
+        h_show_bool("missing", pa_opt_bool(&native, "zz")));
+    h_out2(h_s("ad6-opts"), h_i64_str(idx), h_join(parts, " "));
+}
+
+fn h_ad6_opts_native0() -> Json {
+    let fields: Vec<JsonField> = Vec::new();
+    fields = pa_fpush(fields, "b", Json::Null);
+    fields = pa_fpush(fields, "i", Json::Null);
+    fields = pa_fpush(fields, "f", Json::Null);
+    fields = pa_fpush(fields, "fi", Json::Null);
+    fields = pa_fpush(fields, "s", Json::Null);
+    fields = pa_fpush(fields, "o", Json::Null);
+    return pa_jobj(fields);
+}
+
+fn h_ad6_opts_native1() -> Json {
+    let fields: Vec<JsonField> = Vec::new();
+    fields = pa_fpush(fields, "b", h_bool(false));
+    fields = pa_fpush(fields, "i", h_float(7.0));
+    fields = pa_fpush(fields, "f", h_bool(true));
+    fields = pa_fpush(fields, "fi", Json::Float(f64_to_bits(-0.0)));
+    return pa_jobj(h_ad6_opts_native1_rest(fields));
+}
+
+fn h_ad6_opts_native1_rest(fields: Vec<JsonField>) -> Vec<JsonField> {
+    fields = pa_fpush(fields, "s", pa_jarr(Vec::new()));
+    fields = pa_fpush(fields, "o", h_str("x"));
+    fields = pa_fpush(fields, "dup", h_str("bad"));
+    fields = pa_fpush(fields, "dup", h_int(2));
+    return fields;
+}
+
+fn h_ad6_opts() {
+    h_ad6_opt_case(0, h_ad6_opts_native0());
+    h_ad6_opt_case(1, h_ad6_opts_native1());
+    h_ad6_opt_case(2, h_int(3));
+    h_ad6_opt_case(3, h_bool(true));
+    h_ad6_opt_case(4, Json::Null);
+    let fields: Vec<JsonField> = Vec::new();
+    fields = pa_fpush(fields, "i", h_int(-2147483648));
+    fields = pa_fpush(fields, "f", h_int(0));
+    fields = pa_fpush(fields, "s", h_str(""));
+    h_ad6_opt_case(5, pa_jobj(fields));
+}
+
+fn h_ad6_chat_bodies() {
+    h_chat_native("ad6-budget-eq",
+        h_obj1("thinkingBudget", h_int(50)), Some(100), None);
+    h_chat_native("ad6-budget-over",
+        h_obj1("thinkingBudget", h_int(51)), Some(100), None);
+    h_chat_native("ad6-budget-max0",
+        h_obj1("thinkingBudget", h_int(10)), Some(0), None);
+    h_chat_native("ad6-budget-neg",
+        h_obj1("thinkingBudget", h_int(-5)), Some(10), None);
+    let fields: Vec<JsonField> = Vec::new();
+    fields = pa_fpush(fields, "enableThinking", h_bool(true));
+    fields = pa_fpush(fields, "enableThinking", h_bool(false));
+    h_chat_native("ad6-dup-native", pa_jobj(fields), None, None);
+    h_chat_native("ad6-thinking-disabled",
+        h_obj2("thinking", h_obj1("type", h_str("disabled")),
+            "thinkingBudget", h_int(80)),
+        Some(100), None);
+    h_chat_native("ad6-thinking-type-empty",
+        h_obj1("thinking", h_obj1("type", h_str(""))), None, None);
+}
+
+fn h_ad6_messages_bodies() {
+    h_messages_native("ad6-budget-default-eq",
+        h_obj1("thinking", h_obj2("type", h_str("enabled"),
+            "budgetTokens", h_int(16000))),
+        None);
+    h_messages_native("ad6-budget-default-over",
+        h_obj1("thinking", h_obj2("type", h_str("enabled"),
+            "budgetTokens", h_int(16001))),
+        None);
+    h_messages_native("ad6-budget-zero",
+        h_obj1("thinking", h_obj2("type", h_str("enabled"),
+            "budgetTokens", h_int(0))),
+        Some(10));
+    h_messages_native("ad6-budget-neg",
+        h_obj1("thinking", h_obj2("type", h_str("enabled"),
+            "budgetTokens", h_int(-3))),
+        Some(10));
+    h_messages_native("ad6-thinking-type-empty",
+        h_obj1("thinking", h_obj2("type", h_str(""),
+            "budgetTokens", h_int(80))),
+        Some(100));
+    h_messages_native("ad6-effort-empty",
+        h_obj1("effort", h_str("")), None);
+}
+
+fn h_ad6_responses_bodies() {
+    let request: PaResponsesRequest = pa_responses_request_blank();
+    pa_default_responses_request_into(&request, pa_s("m"), h_po_user("hi"));
+    request.base.tool_choice = Some(PaToolChoice::Function(pa_s("read")));
+    let hosted: Vec<PaHostedTool> = Vec::new();
+    hosted = h_push_hosted(hosted, PaHostedTool::WebSearch);
+    hosted = h_push_hosted(hosted, PaHostedTool::WebSearch);
+    request.hosted_tools = hosted;
+    h_responses("ad6-dup-hosted-choice", &request);
+    let request2: PaResponsesRequest = pa_responses_request_blank();
+    pa_default_responses_request_into(&request2, pa_s("m"), h_po_user("hi"));
+    let fields: Vec<JsonField> = Vec::new();
+    fields = pa_fpush(fields, "previousResponseId", h_str(""));
+    fields = pa_fpush(fields, "conversation", h_str(""));
+    fields = pa_fpush(fields, "enableThinking", h_bool(false));
+    request2.native = pa_jobj(fields);
+    h_responses("ad6-empty-strings", &request2);
+}
+
+fn h_ad6_chat_sses() {
+    h_chat_sse("ad6-done-spaces", None, "data:  [DONE]\n\n");
+    h_chat_sse("ad6-done-tab", None, "data:\t[DONE]\n\n");
+    h_chat_sse("ad6-finish-err", None, "data: FINISH\n\ndata: ERR\n\n");
+    h_chat_sse("ad6-err-done", None, "data: ERR\n\ndata: [DONE]\n\n");
+    h_chat_sse("ad6-raw-err", Some(true), "data: ERR\n\n");
+    h_chat_sse("ad6-raw-empty", Some(true), "");
+    h_chat_sse("ad6-raw-false", Some(false),
+        "data: hello\n\ndata: [DONE]\n\n");
+    h_chat_sse("ad6-empty-data", None, "data:\n\n");
+    h_chat_sse("ad6-space-data", None, "data: \n\n");
+    h_chat_sse("ad6-null-space", None, "data: null \n\ndata: x\n\n");
+    h_chat_sse("ad6-keepalive-nospace", None,
+        "data:: keepalive\n\ndata: x\n\n");
+    h_chat_sse("ad6-frame-error-data", None, "data: FRAME-ERROR\n\n");
+    h_chat_sse("ad6-frame-error-after-done", None,
+        "data: [DONE]\n\nFRAME-ERROR\n");
+    h_chat_sse("ad6-incomplete-done", None, "data: hello\n\ndata: [DONE]");
+    h_chat_sse("ad6-cr-only", None, "data: hello\rdata: [DONE]\r");
+    h_chat_sse("ad6-multiline-json", None,
+        "data: {\"a\":\ndata: 1}\n\ndata: [DONE]\n\n");
+}
+
+fn h_ad6_frames_str(label: string, body: Str) {
+    let frames: Vec<PaSseFrame> = pa_parse_sse_frames(body);
+    let parts: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(frames) {
+        parts = pa_spush(parts, pa_cat3(
+            h_opt_str(frames[i].event), h_s("="),
+            h_esc(frames[i].payload)));
+        i = i + 1;
+    }
+    h_out2(h_s("frames"), pa_s(label), h_join(parts, ";"));
+}
+
+fn h_ad6_frames() {
+    h_frames("ad6-event-empty", "event:\ndata: x\n\n");
+    h_frames("ad6-data-colon", "data: a:b:c\n\n");
+    h_frames("ad6-cr-mid", "data: a\rb\n\n");
+    h_ad6_frames_str("ad6-formfeed", pa_cat3(pa_s("data: "),
+        h_ad6_byte_str(12), pa_cat3(pa_s("x"), h_ad6_byte_str(12),
+            pa_s("\n\n"))));
+    h_ad6_frames_str("ad6-vtab", pa_cat3(pa_s("data: "),
+        h_ad6_byte_str(11), pa_cat3(pa_s("x"), h_ad6_byte_str(11),
+            pa_s("\n\n"))));
+    h_frames("ad6-event-tab", "event:\tping\t\ndata: b\n\n");
+}
+
+fn h_ad6_messages_sses() {
+    h_messages_sse("ad6-event-case", None, "event: Ping\ndata: b\n\n");
+    h_messages_sse("ad6-event-tab", None, "event:\tping\ndata: b\n\n");
+    h_messages_sse("ad6-event-space-name", None,
+        "event: message start\ndata: b\n\n");
+    h_messages_sse("ad6-dup-event", None,
+        "event: bogus\nevent: ping\ndata: b\n\n");
+    h_messages_sse("ad6-dup-event-rev", None,
+        "event: ping\nevent: bogus\ndata: b\n\ndata: c\n\n");
+    h_messages_sse("ad6-data-empty", None, "event: ping\ndata:\n\n");
+    h_messages_sse("ad6-data-spaces", None, "data:   \n\n");
+    h_messages_sse("ad6-half-frame", None, "event: ping\ndata: b");
+    h_messages_sse("ad6-event-only-eof", None, "event: ping");
+    h_messages_sse("ad6-unknown-raw", Some(true),
+        "event: bogus\ndata: a\n\nevent: ping\ndata: b\n\n");
+    h_messages_sse("ad6-error-err", None, "event: error\ndata: ERR\n\n");
+    h_messages_sse("ad6-colonless", None, "event ping\ndata: b\n\n");
+    h_messages_sse("ad6-data-tab", None, "event: ping\ndata:\tb\t\n\n");
+}
+
+fn h_ad6_hosted_items() {
+    h_hosted_item("ad6-action-null",
+        h_obj3("type", h_str("web_search_call"), "id", h_str("s"),
+            "action", Json::Null));
+    h_hosted_item("ad6-action-int",
+        h_obj2("type", h_str("web_search_call"), "action", h_int(3)));
+    h_hosted_item("ad6-action-array",
+        h_obj2("type", h_str("web_search_call"),
+            "action", h_arr1(h_int(1))));
+    h_hosted_item("ad6-urls-string",
+        h_obj3("type", h_str("web_extractor_call"), "urls", h_str("u"),
+            "goal", h_int(3)));
+    h_hosted_item("ad6-code-wrong-types",
+        h_obj3("type", h_str("code_interpreter_call"),
+            "container_id", h_int(1), "code", h_bool(true)));
+    h_ad6_hosted_items_rest();
+}
+
+fn h_ad6_hosted_items_rest() {
+    h_hosted_item("ad6-error-false",
+        h_obj3("type", h_str("web_search_call"), "id", h_str("s"),
+            "error", h_bool(false)));
+    h_hosted_item("ad6-error-zero",
+        h_obj3("type", h_str("web_search_call"), "id", h_str("s"),
+            "error", h_int(0)));
+    h_hosted_item("ad6-error-empty-str",
+        h_obj3("type", h_str("web_search_call"), "id", h_str("s"),
+            "error", h_str("")));
+    h_hosted_item("ad6-id-empty",
+        h_obj2("type", h_str("web_search_call"), "id", h_str("")));
+    let fields: Vec<JsonField> = Vec::new();
+    fields = pa_fpush(fields, "type", h_str("message"));
+    fields = pa_fpush(fields, "type", h_str("web_search_call"));
+    fields = pa_fpush(fields, "id", h_str("s"));
+    h_hosted_item("ad6-dup-type", pa_jobj(fields));
+    let fields2: Vec<JsonField> = Vec::new();
+    fields2 = pa_fpush(fields2, "type", h_str("web_search_call"));
+    fields2 = pa_fpush(fields2, "type", h_str("message"));
+    fields2 = pa_fpush(fields2, "id", h_str("s"));
+    h_hosted_item("ad6-dup-type-rev", pa_jobj(fields2));
+}
+
+fn h_ad6_responses_sses() {
+    h_responses_sse("ad6-raw-done", Some(true), None,
+        "data: hello\n\ndata: [DONE]\n\ndata: later\n\n");
+    h_responses_sse("ad6-raw-err", Some(true), None, "data: ERR\n\n");
+    h_responses_sse("ad6-half-frame", None, None,
+        "data: hello\n\ndata: trailing");
+    h_responses_sse("ad6-hosted-count", None, None,
+        "data: a\n\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"web_search_call\",\"id\":\"s\"}}\n\ndata: b\n\n");
+    h_responses_sse("ad6-nonhosted-count", None, None,
+        "data: a\n\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"id\":\"m\"}}\n\ndata: b\n\n");
+    h_ad6_responses_sses_items();
+}
+
+fn h_ad6_responses_sses_items() {
+    h_responses_sse("ad6-item-string", None, None,
+        "data: {\"type\":\"response.output_item.done\",\"item\":\"x\"}\n\n");
+    h_responses_sse("ad6-item-int", None, None,
+        "data: {\"type\":\"response.output_item.done\",\"item\":3}\n\n");
+    h_responses_sse("ad6-item-null", None, None,
+        "data: {\"type\":\"response.output_item.done\",\"item\":null}\n\n");
+    h_responses_sse("ad6-item-array", None, None,
+        "data: {\"type\":\"response.output_item.done\",\"item\":[]}\n\n");
+    h_responses_sse("ad6-item-type-int", None, None,
+        "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":3,\"id\":\"s\"}}\n\n");
+    h_responses_sse("ad6-dup-type", None, None,
+        "data: {\"type\":\"message\",\"type\":\"response.output_item.done\",\"item\":{\"type\":\"web_search_call\",\"id\":\"s\"}}\n\n");
+    h_responses_sse("ad6-dup-type-rev", None, None,
+        "data: {\"type\":\"response.output_item.done\",\"type\":\"message\",\"item\":{\"type\":\"web_search_call\",\"id\":\"s\"}}\n\n");
+    h_ad6_responses_sses_rest();
+}
+
+fn h_ad6_responses_sses_rest() {
+    h_responses_sse("ad6-top-array", None, None, "data: [1,2]\n\n");
+    h_responses_sse("ad6-top-string", None, None, "data: \"hi\"\n\n");
+    h_responses_sse("ad6-top-number", None, None, "data: 42\n\n");
+    h_responses_sse("ad6-top-bool", None, None, "data: true\n\n");
+    h_responses_sse("ad6-trailing-garbage", None, None, "data: {} x\n\n");
+    h_responses_sse("ad6-ws-padded", None, None,
+        "data:   {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"web_search_call\",\"id\":\"s\"}}  \n\n");
+    h_responses_sse("ad6-numbers2", None, None,
+        "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"web_extractor_call\",\"id\":\"e\",\"urls\":[1e999,-0,0.1,9223372036854775807,9223372036854775808,1e-999]}}\n\n");
+    h_responses_sse("ad6-escapes", None, None,
+        "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"web_search_call\",\"id\":\"a\\/b\\bc\\fd\\ne\\tf\\\"g\\\\h\",\"action\":{}}}\n\n");
+    h_responses_sse("ad6-empty-payload", None, None, "data: \n\n");
+    let tools: Vec<Str> = Vec::new();
+    tools = pa_spush(tools, pa_s("a"));
+    tools = pa_spush(tools, pa_s("a"));
+    tools = pa_spush(tools, pa_s(""));
+    h_responses_sse("ad6-custom-dup", None, Some(tools), "data: hello\n\n");
+}
+
+fn h_ad6_mstep(parser: PaParser, label: string, event: Option<Str>, payload: string) -> PaParser {
+    let stepped: PaStepResult =
+        pa_messages_step(parser, event, pa_s(payload));
+    str_println(pa_cat3(pa_cat(h_s("ad6-mstep-"), pa_s(label)),
+        h_s(" "), h_result_events(stepped.result)));
+    return stepped.parser;
+}
+
+fn h_ad6_msteps() {
+    let parser: PaParser = pan_create_parser(false);
+    parser = h_ad6_mstep(parser, "unknown", h_some_str("bogus"), "a");
+    parser = h_ad6_mstep(parser, "ping", h_some_str("ping"), "b");
+    parser = h_ad6_mstep(parser, "none", None, "c");
+    parser = h_ad6_mstep(parser, "empty", h_some_str(""), "d");
+    parser = h_ad6_mstep(parser, "case", h_some_str("Ping"), "e");
+    parser = h_ad6_mstep(parser, "error", h_some_str("error"), "ERR");
+    parser = h_ad6_mstep(parser, "after-error",
+        h_some_str("message_stop"), "f");
+}
+
+fn h_ad6_inner_step(parser: PaResponsesParser, label: string, payload: string) -> PaResponsesParser {
+    let stepped: PaResponsesStepResult =
+        pa_responses_step_inner(parser, pa_s(payload));
+    h_out(label, h_result_events(stepped.result));
+    return stepped.parser;
+}
+
+fn h_ad6_inner_steps() {
+    let parser: PaResponsesParser =
+        pa_create_responses_parser(false, Vec::new());
+    parser = h_ad6_inner_step(parser, "ad6-inner-1",
+        "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"web_search_call\",\"id\":\"s\"}}");
+    parser = h_ad6_inner_step(parser, "ad6-inner-2", "hello");
+    parser = h_ad6_inner_step(parser, "ad6-inner-3",
+        "{\"type\":\"response.output_item.done\",\"item\":null}");
+    parser = h_ad6_inner_step(parser, "ad6-inner-4", "ERR");
+}
+
+fn h_ad6_all() {
+    h_ad6_errors();
+    h_ad6_base_url_of();
+    h_ad6_placements();
+    h_ad6_auths();
+    h_ad6_fits();
+    h_ad6_opts();
+    h_ad6_chat_bodies();
+    h_ad6_messages_bodies();
+    h_ad6_responses_bodies();
+    h_ad6_chat_sses();
+    h_ad6_frames();
+    h_ad6_messages_sses();
+    h_ad6_hosted_items();
+    h_ad6_responses_sses();
+    h_ad6_msteps();
+    h_ad6_inner_steps();
+}
+
 fn main() {
     h_const();
     h_cache_targets();
@@ -1642,4 +2122,5 @@ fn main() {
     h_hosted_items();
     h_responses_sses();
     h_responses_steps();
+    h_ad6_all();
 }

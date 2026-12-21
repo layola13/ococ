@@ -887,4 +887,396 @@ let () =
   out "responses-step-3" (result_events_str (P.responses_step parser "ERR"));
   let parser_raw = P.create_responses_parser ~include_raw:true () in
   out "responses-step-raw"
-    (result_events_str (P.responses_step parser_raw "[DONE]"))
+    (result_events_str (P.responses_step parser_raw "[DONE]"));
+  (* --- AD6 expansion: error constructors / region hosts /
+     placement+auth combos / thinking-budget boundaries /
+     wrong-type options / SSE half-frames and error events /
+     hosted-tool wrong types / direct step threading --- *)
+  out "ad6-errors"
+    (String.concat " || "
+       [
+         error_str (P.configuration_error "");
+         error_str (P.configuration_error "a|b\nc\td");
+         error_str (P.invalid_request "Invalid option: x");
+         error_str (P.invalid_request "");
+         error_str (P.configuration_error "region-\xe5\x8c\xba");
+       ]);
+  out "ad6-region-hosts"
+    (String.concat ";"
+       (List.map (fun (r, h) -> r ^ "=" ^ h) P.region_hosts));
+  (match P.resolve_placement ~region:"cn-hongkong" () with
+   | Ok p ->
+       out "ad6-base-url-of"
+         (String.concat "|"
+            (List.map (P.base_url_of p)
+               [
+                 "messages"; "responses"; "Messages"; "MESSAGES";
+                 "responses "; " image"; "chat-completions"; "image";
+               ]))
+   | Error e -> out "ad6-base-url-of" ("Err " ^ error_str e));
+  placement "ad6-ws-empty-known" ~region:"cn-beijing" ~workspace_id:"" ();
+  placement "ad6-ws-empty-unknown" ~region:"eu-west-1" ~workspace_id:"" ();
+  placement "ad6-ws-dots" ~region:"cn-beijing" ~workspace_id:"a.b/c" ();
+  placement "ad6-region-case" ~region:"CN-BEIJING" ();
+  placement "ad6-region-space" ~region:" cn-beijing" ();
+  placement "ad6-region-trailing" ~region:"cn-beijing " ();
+  placement "ad6-ws-intl" ~region:"ap-southeast-1" ~workspace_id:"ws1" ();
+  placement "ad6-ws-hk" ~region:"cn-hongkong" ~workspace_id:"ws1" ();
+  placement "ad6-ws-us" ~region:"us-east-1" ~workspace_id:"ws1" ();
+  placement "ad6-base-slash" ~base_url:"https://h.test/" ();
+  placement "ad6-base-space" ~base_url:" https://h.test/v1 " ();
+  placement "ad6-base-only-ws" ~workspace_id:"ws" ~base_url:"https://h.test" ();
+  placement "ad6-region-unicode" ~region:"\xe5\x8c\xba\xe5\x9f\x9f" ();
+  auth "ad6-dup-env"
+    [
+      ("DASHSCOPE_API_KEY", "d1"); ("DASHSCOPE_API_KEY", "d2");
+      ("ALIBABA_API_KEY", "a");
+    ];
+  auth "ad6-dup-env-empty-first"
+    [
+      ("DASHSCOPE_API_KEY", ""); ("DASHSCOPE_API_KEY", "d2");
+      ("ALIBABA_API_KEY", "a");
+    ];
+  auth "ad6-env-case" [ ("dashscope_api_key", "d") ];
+  auth "ad6-env-space-key" [ (" DASHSCOPE_API_KEY", "d") ];
+  auth "ad6-api-key-space" ~api_key:" k " [];
+  auth "ad6-custom-over-env" ~custom_header:("authorization", "Custom x")
+    [ ("DASHSCOPE_API_KEY", "d") ];
+  auth "ad6-custom-name-case" ~custom_header:("Authorization", "Bearer z") [];
+  auth "ad6-ali-empty" [ ("ALIBABA_API_KEY", "") ];
+  List.iter
+    (fun (budget, max_tokens) ->
+      out
+        (Printf.sprintf "fit %d %s" budget (opt_int max_tokens))
+        (string_of_int (P.fit_thinking_budget budget max_tokens)))
+    [
+      (5, Some 9); (5, Some 10); (5, Some 11); (0, None); (-100, None);
+      (-1, Some (-1)); (2, Some (-4)); (1073741824, Some 2147483647);
+      (1073741823, Some 2147483647); (16001, Some 32000);
+      (16000, Some 32000); (1, Some 2); (1, Some 3);
+    ];
+  List.iteri
+    (fun idx native ->
+      let show label = function
+        | Ok v -> label ^ "=Ok " ^ v
+        | Error e -> label ^ "=Err " ^ error_str e
+      in
+      out
+        (Printf.sprintf "ad6-opts %d" idx)
+        (String.concat " "
+           [
+             show "b" (Result.map opt_bool (P.opt_bool native "b"));
+             show "i" (Result.map opt_int (P.opt_int native "i"));
+             show "f"
+               (Result.map
+                  (function None -> "-" | Some f -> bits_hex f)
+                  (P.opt_float native "f"));
+             show "fi"
+               (Result.map
+                  (function None -> "-" | Some f -> bits_hex f)
+                  (P.opt_float native "fi"));
+             show "s" (Result.map opt_str (P.opt_string native "s"));
+             show "o"
+               (Result.map
+                  (function None -> "-" | Some j -> json_str j)
+                  (P.opt_object native "o"));
+             show "dup" (Result.map opt_int (P.opt_int native "dup"));
+             show "missing" (Result.map opt_bool (P.opt_bool native "zz"));
+           ]))
+    [
+      obj
+        [
+          ("b", Message.Null); ("i", Message.Null); ("f", Message.Null);
+          ("fi", Message.Null); ("s", Message.Null); ("o", Message.Null);
+        ];
+      obj
+        [
+          ("b", bool false); ("i", float 7.0); ("f", bool true);
+          ("fi", float (-0.0)); ("s", arr []); ("o", str "x");
+          ("dup", str "bad"); ("dup", int 2);
+        ];
+      int 3;
+      bool true;
+      Message.Null;
+      obj [ ("i", int (-2147483648)); ("f", int 0); ("s", str "") ];
+    ];
+  chat "ad6-budget-eq"
+    {
+      (P.default_chat_request ~model:"m" [ P.Chat_user "hi" ]) with
+      max_tokens = Some 100;
+      native = obj [ ("thinkingBudget", int 50) ];
+    };
+  chat "ad6-budget-over"
+    {
+      (P.default_chat_request ~model:"m" [ P.Chat_user "hi" ]) with
+      max_tokens = Some 100;
+      native = obj [ ("thinkingBudget", int 51) ];
+    };
+  chat "ad6-budget-max0"
+    {
+      (P.default_chat_request ~model:"m" [ P.Chat_user "hi" ]) with
+      max_tokens = Some 0;
+      native = obj [ ("thinkingBudget", int 10) ];
+    };
+  chat "ad6-budget-neg"
+    {
+      (P.default_chat_request ~model:"m" [ P.Chat_user "hi" ]) with
+      max_tokens = Some 10;
+      native = obj [ ("thinkingBudget", int (-5)) ];
+    };
+  chat "ad6-dup-native"
+    {
+      (P.default_chat_request ~model:"m" [ P.Chat_user "hi" ]) with
+      native =
+        obj [ ("enableThinking", bool true); ("enableThinking", bool false) ];
+    };
+  chat "ad6-thinking-disabled"
+    {
+      (P.default_chat_request ~model:"m" [ P.Chat_user "hi" ]) with
+      max_tokens = Some 100;
+      native =
+        obj
+          [
+            ("thinking", obj [ ("type", str "disabled") ]);
+            ("thinkingBudget", int 80);
+          ];
+    };
+  chat "ad6-thinking-type-empty"
+    {
+      (P.default_chat_request ~model:"m" [ P.Chat_user "hi" ]) with
+      native = obj [ ("thinking", obj [ ("type", str "") ]) ];
+    };
+  messages "ad6-budget-default-eq"
+    {
+      (P.default_messages_request ~model:"m" [ P.Messages_user "hi" ]) with
+      native =
+        obj
+          [
+            ( "thinking",
+              obj [ ("type", str "enabled"); ("budgetTokens", int 16000) ] );
+          ];
+    };
+  messages "ad6-budget-default-over"
+    {
+      (P.default_messages_request ~model:"m" [ P.Messages_user "hi" ]) with
+      native =
+        obj
+          [
+            ( "thinking",
+              obj [ ("type", str "enabled"); ("budgetTokens", int 16001) ] );
+          ];
+    };
+  messages "ad6-budget-zero"
+    {
+      (P.default_messages_request ~model:"m" [ P.Messages_user "hi" ]) with
+      max_tokens = Some 10;
+      native =
+        obj
+          [
+            ( "thinking",
+              obj [ ("type", str "enabled"); ("budgetTokens", int 0) ] );
+          ];
+    };
+  messages "ad6-budget-neg"
+    {
+      (P.default_messages_request ~model:"m" [ P.Messages_user "hi" ]) with
+      max_tokens = Some 10;
+      native =
+        obj
+          [
+            ( "thinking",
+              obj [ ("type", str "enabled"); ("budgetTokens", int (-3)) ] );
+          ];
+    };
+  messages "ad6-thinking-type-empty"
+    {
+      (P.default_messages_request ~model:"m" [ P.Messages_user "hi" ]) with
+      max_tokens = Some 100;
+      native =
+        obj
+          [
+            ( "thinking",
+              obj [ ("type", str ""); ("budgetTokens", int 80) ] );
+          ];
+    };
+  messages "ad6-effort-empty"
+    {
+      (P.default_messages_request ~model:"m" [ P.Messages_user "hi" ]) with
+      native = obj [ ("effort", str "") ];
+    };
+  responses "ad6-dup-hosted-choice"
+    (let base =
+       P.default_responses_request ~model:"m" [ Provider_openai.User "hi" ]
+     in
+     {
+       base with
+       base =
+         { base.base with tool_choice = Some (Provider_openai.Function "read") };
+       hosted_tools = [ P.Web_search; P.Web_search ];
+     });
+  responses "ad6-empty-strings"
+    {
+      (P.default_responses_request ~model:"m" [ Provider_openai.User "hi" ])
+      with
+      native =
+        obj
+          [
+            ("previousResponseId", str ""); ("conversation", str "");
+            ("enableThinking", bool false);
+          ];
+    };
+  chat_sse "ad6-done-spaces" "data:  [DONE]\n\n";
+  chat_sse "ad6-done-tab" "data:\t[DONE]\n\n";
+  chat_sse "ad6-finish-err" "data: FINISH\n\ndata: ERR\n\n";
+  chat_sse "ad6-err-done" "data: ERR\n\ndata: [DONE]\n\n";
+  chat_sse "ad6-raw-err" ~include_raw:true "data: ERR\n\n";
+  chat_sse "ad6-raw-empty" ~include_raw:true "";
+  chat_sse "ad6-raw-false" ~include_raw:false
+    "data: hello\n\ndata: [DONE]\n\n";
+  chat_sse "ad6-empty-data" "data:\n\n";
+  chat_sse "ad6-space-data" "data: \n\n";
+  chat_sse "ad6-null-space" "data: null \n\ndata: x\n\n";
+  chat_sse "ad6-keepalive-nospace" "data:: keepalive\n\ndata: x\n\n";
+  chat_sse "ad6-frame-error-data" "data: FRAME-ERROR\n\n";
+  chat_sse "ad6-frame-error-after-done" "data: [DONE]\n\nFRAME-ERROR\n";
+  chat_sse "ad6-incomplete-done" "data: hello\n\ndata: [DONE]";
+  chat_sse "ad6-cr-only" "data: hello\rdata: [DONE]\r";
+  chat_sse "ad6-multiline-json" "data: {\"a\":\ndata: 1}\n\ndata: [DONE]\n\n";
+  frames "ad6-event-empty" "event:\ndata: x\n\n";
+  frames "ad6-data-colon" "data: a:b:c\n\n";
+  frames "ad6-cr-mid" "data: a\rb\n\n";
+  frames "ad6-formfeed" "data: \012x\012\n\n";
+  frames "ad6-vtab" "data: \011x\011\n\n";
+  frames "ad6-event-tab" "event:\tping\t\ndata: b\n\n";
+  messages_sse "ad6-event-case" "event: Ping\ndata: b\n\n";
+  messages_sse "ad6-event-tab" "event:\tping\ndata: b\n\n";
+  messages_sse "ad6-event-space-name" "event: message start\ndata: b\n\n";
+  messages_sse "ad6-dup-event"
+    "event: bogus\nevent: ping\ndata: b\n\n";
+  messages_sse "ad6-dup-event-rev"
+    "event: ping\nevent: bogus\ndata: b\n\ndata: c\n\n";
+  messages_sse "ad6-data-empty" "event: ping\ndata:\n\n";
+  messages_sse "ad6-data-spaces" "data:   \n\n";
+  messages_sse "ad6-half-frame" "event: ping\ndata: b";
+  messages_sse "ad6-event-only-eof" "event: ping";
+  messages_sse "ad6-unknown-raw" ~include_raw:true
+    "event: bogus\ndata: a\n\nevent: ping\ndata: b\n\n";
+  messages_sse "ad6-error-err" "event: error\ndata: ERR\n\n";
+  messages_sse "ad6-colonless" "event ping\ndata: b\n\n";
+  messages_sse "ad6-data-tab" "event: ping\ndata:\tb\t\n\n";
+  hosted_item "ad6-action-null"
+    (obj
+       [
+         ("type", str "web_search_call"); ("id", str "s");
+         ("action", Message.Null);
+       ]);
+  hosted_item "ad6-action-int"
+    (obj [ ("type", str "web_search_call"); ("action", int 3) ]);
+  hosted_item "ad6-action-array"
+    (obj [ ("type", str "web_search_call"); ("action", arr [ int 1 ]) ]);
+  hosted_item "ad6-urls-string"
+    (obj
+       [
+         ("type", str "web_extractor_call"); ("urls", str "u");
+         ("goal", int 3);
+       ]);
+  hosted_item "ad6-code-wrong-types"
+    (obj
+       [
+         ("type", str "code_interpreter_call");
+         ("container_id", int 1); ("code", bool true);
+       ]);
+  hosted_item "ad6-error-false"
+    (obj
+       [
+         ("type", str "web_search_call"); ("id", str "s");
+         ("error", bool false);
+       ]);
+  hosted_item "ad6-error-zero"
+    (obj
+       [
+         ("type", str "web_search_call"); ("id", str "s");
+         ("error", int 0);
+       ]);
+  hosted_item "ad6-error-empty-str"
+    (obj
+       [
+         ("type", str "web_search_call"); ("id", str "s");
+         ("error", str "");
+       ]);
+  hosted_item "ad6-id-empty" (obj [ ("type", str "web_search_call"); ("id", str "") ]);
+  hosted_item "ad6-dup-type"
+    (obj
+       [
+         ("type", str "message"); ("type", str "web_search_call");
+         ("id", str "s");
+       ]);
+  hosted_item "ad6-dup-type-rev"
+    (obj
+       [
+         ("type", str "web_search_call"); ("type", str "message");
+         ("id", str "s");
+       ]);
+  responses_sse "ad6-raw-done" ~include_raw:true
+    "data: hello\n\ndata: [DONE]\n\ndata: later\n\n";
+  responses_sse "ad6-raw-err" ~include_raw:true "data: ERR\n\n";
+  responses_sse "ad6-half-frame" "data: hello\n\ndata: trailing";
+  responses_sse "ad6-hosted-count"
+    "data: a\n\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"web_search_call\",\"id\":\"s\"}}\n\ndata: b\n\n";
+  responses_sse "ad6-nonhosted-count"
+    "data: a\n\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"id\":\"m\"}}\n\ndata: b\n\n";
+  responses_sse "ad6-item-string"
+    "data: {\"type\":\"response.output_item.done\",\"item\":\"x\"}\n\n";
+  responses_sse "ad6-item-int"
+    "data: {\"type\":\"response.output_item.done\",\"item\":3}\n\n";
+  responses_sse "ad6-item-null"
+    "data: {\"type\":\"response.output_item.done\",\"item\":null}\n\n";
+  responses_sse "ad6-item-array"
+    "data: {\"type\":\"response.output_item.done\",\"item\":[]}\n\n";
+  responses_sse "ad6-item-type-int"
+    "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":3,\"id\":\"s\"}}\n\n";
+  responses_sse "ad6-dup-type"
+    "data: {\"type\":\"message\",\"type\":\"response.output_item.done\",\"item\":{\"type\":\"web_search_call\",\"id\":\"s\"}}\n\n";
+  responses_sse "ad6-dup-type-rev"
+    "data: {\"type\":\"response.output_item.done\",\"type\":\"message\",\"item\":{\"type\":\"web_search_call\",\"id\":\"s\"}}\n\n";
+  responses_sse "ad6-top-array" "data: [1,2]\n\n";
+  responses_sse "ad6-top-string" "data: \"hi\"\n\n";
+  responses_sse "ad6-top-number" "data: 42\n\n";
+  responses_sse "ad6-top-bool" "data: true\n\n";
+  responses_sse "ad6-trailing-garbage" "data: {} x\n\n";
+  responses_sse "ad6-ws-padded"
+    "data:   {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"web_search_call\",\"id\":\"s\"}}  \n\n";
+  responses_sse "ad6-numbers2"
+    "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"web_extractor_call\",\"id\":\"e\",\"urls\":[1e999,-0,0.1,9223372036854775807,9223372036854775808,1e-999]}}\n\n";
+  responses_sse "ad6-escapes"
+    "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"web_search_call\",\"id\":\"a\\/b\\bc\\fd\\ne\\tf\\\"g\\\\h\",\"action\":{}}}\n\n";
+  responses_sse "ad6-empty-payload" "data: \n\n";
+  responses_sse "ad6-custom-dup" ~custom_tools:[ "a"; "a"; "" ] "data: hello\n\n";
+  (* direct messages_step threading: unknown events must not
+     advance the anthropic parser count *)
+  let mparser = Provider_anthropic.create_parser ~metadata_key:"alibaba" () in
+  let mstep label event payload =
+    out ("ad6-mstep-" ^ label)
+      (result_events_str (P.messages_step mparser ~event payload))
+  in
+  mstep "unknown" (Some "bogus") "a";
+  mstep "ping" (Some "ping") "b";
+  mstep "none" None "c";
+  mstep "empty" (Some "") "d";
+  mstep "case" (Some "Ping") "e";
+  mstep "error" (Some "error") "ERR";
+  mstep "after-error" (Some "message_stop") "f";
+  (* direct responses_step_inner threading *)
+  let iparser = P.create_responses_parser () in
+  out "ad6-inner-1"
+    (result_events_str
+       (P.responses_step_inner iparser
+          "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"web_search_call\",\"id\":\"s\"}}"));
+  out "ad6-inner-2"
+    (result_events_str (P.responses_step_inner iparser "hello"));
+  out "ad6-inner-3"
+    (result_events_str
+       (P.responses_step_inner iparser
+          "{\"type\":\"response.output_item.done\",\"item\":null}"));
+  out "ad6-inner-4"
+    (result_events_str (P.responses_step_inner iparser "ERR"))

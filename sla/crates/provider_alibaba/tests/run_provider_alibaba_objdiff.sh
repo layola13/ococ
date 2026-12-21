@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# provider_alibaba object-mode differential. The oracle
+# provider_alibaba object-mode differential. ORACLE_ONLY=1
+# stops after the oracle leg; SKIP_NATIVE=1 stops after
+# oracle + dump-sa + JS (native pending bear SA rerun by
+# xiaomao, WIP not PASS). The oracle
 # drives the real lib/provider_alibaba.ml against mirror
 # stubs for the unported dependencies (Provider_openai /
 # Provider_anthropic / Provider_responses / Ai_core /
@@ -44,11 +47,55 @@ timeout 120 "$OCAMLC" -I "$WORK" -o "$WORK/oracle" \
   || { echo "ORACLE BUILD FAILED"; tail -20 "$EVIDENCE/provider_alibaba_oracle_build.log"; exit 1; }
 timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/provider_alibaba_ocaml.txt" 2> "$EVIDENCE/provider_alibaba_oracle_err.log" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/provider_alibaba_oracle_err.log"; exit 1; }
-step "oracle lines: $(wc -l < "$EVIDENCE/provider_alibaba_ocaml.txt")"
+timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/provider_alibaba_ocaml2.txt" 2> "$EVIDENCE/provider_alibaba_oracle_err2.log" \
+  || { echo "ORACLE RUN 2 FAILED"; tail -5 "$EVIDENCE/provider_alibaba_oracle_err2.log"; exit 1; }
+if ! diff -q "$EVIDENCE/provider_alibaba_ocaml.txt" \
+     "$EVIDENCE/provider_alibaba_ocaml2.txt" > /dev/null; then
+  echo "FAIL oracle not byte-identical across two runs"
+  diff -u "$EVIDENCE/provider_alibaba_ocaml.txt" \
+    "$EVIDENCE/provider_alibaba_ocaml2.txt" | head -60
+  exit 1
+fi
+step "oracle lines: $(wc -l < "$EVIDENCE/provider_alibaba_ocaml.txt") (byte-identical x2)"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then
+  echo "ORACLE_ONLY: stopping after oracle leg (WIP, not PASS)"
+  exit 0
+fi
 
 step "dump-sa"
-timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/provider_alibaba_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/provider_alibaba_dump.err" \
+timeout 180 "$TEST_SLA" --dump-sa "$CRATE/tests/provider_alibaba_harness.sla" > "$EVIDENCE/provider_alibaba_unit.sa" 2> "$EVIDENCE/provider_alibaba_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/provider_alibaba_dump.err"; exit 1; }
+cp "$EVIDENCE/provider_alibaba_unit.sa" "$WORK/unit.sa"
+step "unit lines: $(wc -l < "$EVIDENCE/provider_alibaba_unit.sa")"
+step "JS leg (dump-sa -> build-js -> node)"
+# build-js at the default fn-size guard 5000 (no raise).
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
+(ulimit -s unlimited; timeout 300 "$SA" --fn-size-error ${FN_SIZE:-5000} \
+  build-js "$EVIDENCE/provider_alibaba_unit.sa" \
+  -o "$EVIDENCE/provider_alibaba_harness.mjs") \
+  2> "$EVIDENCE/provider_alibaba_buildjs.err" \
+  || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/provider_alibaba_buildjs.err"; exit 1; }
+timeout 300 node --jitless --stack-size=8000 --max-old-space-size=2048 \
+  "$EVIDENCE/provider_alibaba_harness.mjs" \
+  > "$EVIDENCE/provider_alibaba_js.txt" \
+  2> "$EVIDENCE/provider_alibaba_js.err"
+js_rc=$?
+if [ "$js_rc" -ne 0 ]; then
+  echo "WARNING node rc=$js_rc after printing $(wc -l < "$EVIDENCE/provider_alibaba_js.txt") lines"
+fi
+if diff -u "$EVIDENCE/provider_alibaba_ocaml.txt" \
+     "$EVIDENCE/provider_alibaba_js.txt" \
+     > "$EVIDENCE/provider_alibaba_js_diff.txt"; then
+  step "JS differential: $(wc -l < "$EVIDENCE/provider_alibaba_js.txt") lines, 0 diff"
+else
+  echo "FAIL provider_alibaba JS differential"
+  head -60 "$EVIDENCE/provider_alibaba_js_diff.txt"
+  exit 1
+fi
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then
+  echo "SKIP_NATIVE: oracle + dump-sa + JS verified; native leg pending bear SA rerun (WIP, not PASS)"
+  exit 0
+fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()
