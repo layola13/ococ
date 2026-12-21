@@ -880,25 +880,49 @@ fn rp_message_json_of_json(j: &JsonT) -> Json {
             }
         },
         JsonT::JString(s) => { Json::Text(s) },
-        JsonT::JArray(items) => {
-            let out: Vec<Json> = Vec::new();
-            let i: i64 = 0;
-            while i < len(items) {
-                out.push(rp_message_json_of_json(&items[i]));
-                i = i + 1;
-            }
-            Json::Arr(out)
-        },
-        JsonT::JObject(fields) => {
-            let out: Vec<JsonField> = Vec::new();
-            let i: i64 = 0;
-            while i < len(fields) {
-                out.push(JsonField { key: fields[i].key, value: rp_message_json_of_json(&fields[i].value) });
-                i = i + 1;
-            }
-            Json::Obj(out)
-        },
+        JsonT::JArray(items) => { Json::Arr(rp_mj_items_of_json(&items)) },
+        JsonT::JObject(fields) => { Json::Obj(rp_mj_fields_of_json(&fields)) },
     };
+}
+
+fn rp_mj_items_of_json(items: &Vec<JsonT>) -> Vec<Json> {
+    let out: Vec<Json> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        out.push(rp_message_json_of_json(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn rp_mj_fields_of_json(fields: &Vec<JsonTField>) -> Vec<JsonField> {
+    let out: Vec<JsonField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        out.push(JsonField { key: fields[i].key, value: rp_message_json_of_json(&fields[i].value) });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn rp_jt_items_of_mj(items: &Vec<Json>) -> Vec<JsonT> {
+    let out: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        out.push(rp_json_of_message_json(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn rp_jt_fields_of_mj(fields: &Vec<JsonField>) -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        out.push(JsonTField { key: fields[i].key, value: rp_json_of_message_json(&fields[i].value) });
+        i = i + 1;
+    }
+    return out;
 }
 
 fn rp_json_of_message_json(j: &Json) -> JsonT {
@@ -908,24 +932,8 @@ fn rp_json_of_message_json(j: &Json) -> JsonT {
         Json::Int(v) => { JsonT::JNumber(rp_i64_str(v)) },
         Json::Float(bits) => { JsonT::JNumber(rp_format_g_bits(bits)) },
         Json::Text(s) => { JsonT::JString(s) },
-        Json::Arr(items) => {
-            let out: Vec<JsonT> = Vec::new();
-            let i: i64 = 0;
-            while i < len(items) {
-                out.push(rp_json_of_message_json(&items[i]));
-                i = i + 1;
-            }
-            JsonT::JArray(out)
-        },
-        Json::Obj(fields) => {
-            let out: Vec<JsonTField> = Vec::new();
-            let i: i64 = 0;
-            while i < len(fields) {
-                out.push(JsonTField { key: fields[i].key, value: rp_json_of_message_json(&fields[i].value) });
-                i = i + 1;
-            }
-            JsonT::JObject(out)
-        },
+        Json::Arr(items) => { JsonT::JArray(rp_jt_items_of_mj(&items)) },
+        Json::Obj(fields) => { JsonT::JObject(rp_jt_fields_of_mj(&fields)) },
     };
 }
 
