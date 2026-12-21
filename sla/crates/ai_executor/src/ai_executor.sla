@@ -2,6 +2,28 @@
 @import "../../json/src/json.sla";
 @import "../../generation/src/generation.sla";
 
+fn ae_push_cap(v: &Vec<AeCap>, x: AeCap) { v.push(x); }
+fn ae_push_cause(v: &Vec<AeCause>, x: AeCause) { v.push(x); }
+fn ae_push_connectoutcome(v: &Vec<AeConnectOutcome>, x: AeConnectOutcome) { v.push(x); }
+fn ae_push_error(v: &Vec<AeError>, x: AeError) { v.push(x); }
+fn ae_push_frame(v: &Vec<AeFrame>, x: AeFrame) { v.push(x); }
+fn ae_push_middleware(v: &Vec<AeMiddleware>, x: AeMiddleware) { v.push(x); }
+fn ae_push_pair(v: &Vec<AePair>, x: AePair) { v.push(x); }
+fn ae_push_poolsocket(v: &Vec<AePoolSocket>, x: AePoolSocket) { v.push(x); }
+fn ae_push_pred(v: &Vec<AePred>, x: AePred) { v.push(x); }
+fn ae_push_rategroup(v: &Vec<AeRateGroup>, x: AeRateGroup) { v.push(x); }
+fn ae_push_renode(v: &Vec<AeReNode>, x: AeReNode) { v.push(x); }
+fn ae_push_response(v: &Vec<AeResponse>, x: AeResponse) { v.push(x); }
+fn ae_push_wsframe(v: &Vec<AeWsFrame>, x: AeWsFrame) { v.push(x); }
+fn ae_push_json(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn ae_push_field(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn ae_push_optjson(v: &Vec<Option<JsonT>>, x: Option<JsonT>) { v.push(x); }
+fn ae_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn ae_push_vec_str(v: &Vec<Vec<Str>>, x: Vec<Str>) { v.push(x); }
+fn ae_push_bool(v: &Vec<bool>, x: bool) { v.push(x); }
+fn ae_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn ae_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
 // SLA port of ococ lib/ai_executor.ml (complete behavior equivalence).
 // The OCaml module delegates classification to Provider_error and
 // retry/message shaping to Provider_transport, plus Tui_util.utf8_prefix;
@@ -33,7 +55,7 @@ fn ae_byte(s: Str, i: i64) -> i64 {
 
 fn h_bytes(b: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(b as u8);
+    ae_push_u8(&v, b as u8);
     return str_from_vec(v);
 }
 
@@ -122,7 +144,7 @@ fn ae_split_char(s: Str, sep: i64) -> Vec<Str> {
     let i: i64 = 0;
     while i <= s.len as i64 {
         if i == s.len as i64 || ae_byte(s, i) == sep {
-            parts.push(ae_sub(s, start, i - start));
+            ae_push_str(&parts, ae_sub(s, start, i - start));
             start = i + 1;
         };
         i = i + 1;
@@ -230,7 +252,7 @@ fn ae_headers_lower(headers: Vec<AePair>) -> Vec<AePair> {
     let out: Vec<AePair> = Vec::new();
     let i: i64 = 0;
     while i < len(headers) {
-        out.push(AePair { key: ae_lower(headers[i].key), value: headers[i].value });
+        ae_push_pair(&out, AePair { key: ae_lower(headers[i].key), value: headers[i].value });
         i = i + 1;
     }
     return out;
@@ -354,7 +376,7 @@ fn ae_frame_new(kind: i64) -> AeFrame {
 fn ae_cons_frame(frames: &Vec<AeFrame>, f: AeFrame, next: i64) -> i64 {
     f.next = next;
     let id: i64 = len(frames);
-    frames.push(f);
+    ae_push_frame(&frames, f);
     return id;
 }
 
@@ -383,10 +405,10 @@ fn ae_apply_seq_rest(nodes: &Vec<AeReNode>, frames: &Vec<AeFrame>, frame0: AeFra
 
 fn ae_apply_capture(nodes: &Vec<AeReNode>, frames: &Vec<AeFrame>, frame0: AeFrame, s: Str, pos: i64, caps: Vec<AeCap>) -> AeMatchResult {
     let ncaps: Vec<AeCap> = Vec::new();
-    ncaps.push(AeCap { start: frame0.cap_start, stop: pos });
+    ae_push_cap(&ncaps, AeCap { start: frame0.cap_start, stop: pos });
     let j: i64 = 0;
     while j < len(caps) {
-        ncaps.push(caps[j]);
+        ae_push_cap(&ncaps, caps[j]);
         j = j + 1;
     }
     return ae_apply_cont(nodes, frames, frame0.next, s, pos, ncaps);
@@ -553,7 +575,7 @@ fn ae_re_exec_captures(pattern: Str, s: Str) -> Option<Vec<Str>> {
             let out: Vec<Str> = Vec::new();
             let i: i64 = len(r.caps) - 1;
             while i >= 0 {
-                out.push(ae_sub(s, r.caps[i].start, r.caps[i].stop - r.caps[i].start));
+                ae_push_str(&out, ae_sub(s, r.caps[i].start, r.caps[i].stop - r.caps[i].start));
                 i = i - 1;
             }
             return Some(out);
@@ -577,7 +599,7 @@ struct AeParsed {
 
 fn ae_parsed_push(nodes: &Vec<AeReNode>, node: AeReNode, p: AeParser) -> AeParsed {
     let id: i64 = len(nodes);
-    nodes.push(node);
+    ae_push_renode(&nodes, node);
     return AeParsed { node: id, p: p };
 }
 
@@ -626,12 +648,12 @@ fn ae_parse_alt(p: AeParser, nodes: &Vec<AeReNode>) -> AeParsed {
     let first: AeParsed = ae_parse_seq(p, nodes);
     if ae_peek(first.p) == 124 {
         let items: Vec<i64> = Vec::new();
-        items.push(first.node);
+        ae_push_i64(&items, first.node);
         let cur: AeParser = ae_bump(first.p);
         let done: bool = false;
         while !done {
             let item: AeParsed = ae_parse_seq(cur, nodes);
-            items.push(item.node);
+            ae_push_i64(&items, item.node);
             if ae_peek(item.p) == 124 {
                 cur = ae_bump(item.p);
             } else {
@@ -656,7 +678,7 @@ fn ae_parse_seq(p: AeParser, nodes: &Vec<AeReNode>) -> AeParsed {
             done = true;
         } else {
             let q: AeParsed = ae_parse_quantified(cur, nodes);
-            items.push(q.node);
+            ae_push_i64(&items, q.node);
             cur = q.p;
         };
     }
@@ -735,7 +757,7 @@ fn ae_parse_quantified(p: AeParser, nodes: &Vec<AeReNode>) -> AeParsed {
 fn ae_escape_class(kind: i64, negated: bool) -> AeReNode {
     let r: AeReNode = ae_node_new(3);
     r.cls.negated = negated;
-    r.cls.preds.push(AePred { kind: kind, lo: 0, hi: 0 });
+    ae_push_pred(&r.cls.preds, AePred { kind: kind, lo: 0, hi: 0 });
     return r;
 }
 
@@ -821,7 +843,7 @@ fn ae_parse_class(p: AeParser, nodes: &Vec<AeReNode>) -> AeParsed {
             first = false;
             let rc: AeReadChar = ae_read_char(cur);
             cur = rc.p;
-            if rc.has_pred { r.cls.preds.push(rc.pred); };
+            if rc.has_pred { ae_push_pred(&r.cls.preds, rc.pred); };
             if rc.has {
                 let lo: i64 = rc.ch;
                 let is_range: bool = false;
@@ -833,12 +855,12 @@ fn ae_parse_class(p: AeParser, nodes: &Vec<AeReNode>) -> AeParsed {
                     let rc2: AeReadChar = ae_read_char(cur);
                     cur = rc2.p;
                     if rc2.has {
-                        r.cls.preds.push(AePred { kind: 6, lo: lo, hi: rc2.ch });
+                        ae_push_pred(&r.cls.preds, AePred { kind: 6, lo: lo, hi: rc2.ch });
                     } else {
-                        r.cls.preds.push(AePred { kind: 8, lo: lo, hi: 0 });
+                        ae_push_pred(&r.cls.preds, AePred { kind: 8, lo: lo, hi: 0 });
                     };
                 } else {
-                    r.cls.preds.push(AePred { kind: 7, lo: lo, hi: 0 });
+                    ae_push_pred(&r.cls.preds, AePred { kind: 7, lo: lo, hi: 0 });
                 };
             };
         };
@@ -946,7 +968,7 @@ fn ae_json_clone(j: &JsonT) -> JsonT {
             let cloned: Vec<JsonT> = Vec::new();
             let i: i64 = 0;
             while i < len(items) {
-                cloned.push(ae_json_clone(&items[i]));
+                ae_push_json(&cloned, ae_json_clone(&items[i]));
                 i = i + 1;
             }
             out = JsonT::JArray(cloned);
@@ -955,7 +977,7 @@ fn ae_json_clone(j: &JsonT) -> JsonT {
             let cloned: Vec<JsonTField> = Vec::new();
             let i: i64 = 0;
             while i < len(fields) {
-                cloned.push(JsonTField { key: fields[i].key, value: ae_json_clone(&fields[i].value) });
+                ae_push_field(&cloned, JsonTField { key: fields[i].key, value: ae_json_clone(&fields[i].value) });
                 i = i + 1;
             }
             out = JsonT::JObject(cloned);
@@ -1055,7 +1077,7 @@ fn ae_aws_error_type(value: Option<Str>) -> Vec<Str> {
             let hash: i64 = ae_index_of_char(no_suffix, 35, 0);
             let name: Str = no_suffix;
             if hash >= 0 { name = ae_sub(no_suffix, hash + 1, no_suffix.len as i64 - hash - 1); };
-            out.push(name);
+            ae_push_str(&out, name);
         },
         None => { },
     }
@@ -1094,10 +1116,10 @@ fn ae_provider_codes(value: &Option<JsonT>) -> Vec<Str> {
             out = ae_push_opt(out, ae_string_field(&root, ae_s("code")));
             let aws1: Vec<Str> = ae_aws_error_type(ae_string_field(&root, ae_s("__type")));
             let i: i64 = 0;
-            while i < len(aws1) { out.push(aws1[i]); i = i + 1; }
+            while i < len(aws1) { ae_push_str(&out, aws1[i]); i = i + 1; }
             let aws2: Vec<Str> = ae_aws_error_type(ae_string_field(&root, ae_s("code")));
             i = 0;
-            while i < len(aws2) { out.push(aws2[i]); i = i + 1; }
+            while i < len(aws2) { ae_push_str(&out, aws2[i]); i = i + 1; }
             out = ae_push_opt(out, ae_string_field(&root, ae_s("error_type")));
             out = ae_push_opt(out, ae_field_str(&error, ae_s("code")));
             out = ae_push_opt(out, ae_field_str(&error, ae_s("type")));
@@ -1177,174 +1199,174 @@ fn ae_any_in(codes: Vec<Str>, set: Vec<Str>) -> bool {
 
 fn ae_strs1(a: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(a);
+    ae_push_str(&v, a);
     return v;
 }
 
 fn ae_media_limit_codes() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(ae_s("too_many_images"));
-    v.push(ae_s("too_many_videos"));
-    v.push(ae_s("too_many_pdfs"));
-    v.push(ae_s("too_many_audios"));
+    ae_push_str(&v, ae_s("too_many_images"));
+    ae_push_str(&v, ae_s("too_many_videos"));
+    ae_push_str(&v, ae_s("too_many_pdfs"));
+    ae_push_str(&v, ae_s("too_many_audios"));
     return v;
 }
 
 fn ae_media_patterns() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(ae_s("\\btoo many (?:images?|pdfs?|videos?|audios?|media files?)\\b(?!\\s*(?:pages?|tokens?|pixels?|px|bytes?))"));
-    v.push(ae_s("\\btoo much media\\b"));
-    v.push(ae_s("\\b(?:image|pdf|video|audio) count exceeds (?:the )?(?:max(?:imum)?|limit)\\b"));
-    v.push(ae_s("\\brequest contains \\d+ (?:images?|pdfs?|videos?|audios?),?\\s*exceeding (?:the )?(?:max(?:imum)?|limit)\\b"));
-    v.push(ae_s("\\b(?:total )?number of (?:the )?(?:input )?(?:images?|pdfs?|videos?|audios?)\\b(?!\\s*(?:pages?|tokens?|pixels?|px|bytes?)).{0,20}\\bexceeds?\\b.{0,25}\\b(?:max(?:imum)?|limit)\\b"));
-    v.push(ae_s("\\bexceed(?:s|ed|ing) (?:the )?max(?:imum)? (?:allowed )?(?:number|count) of (?:images?|pdfs?|videos?|audios?)\\b(?!\\s*(?:pages?|tokens?|pixels?|px|bytes?))"));
-    v.push(ae_s("\\bat most \\d+ (?:new )?(?:image|pdf|video|audio)(?:s|\\(s\\))?\\b(?!\\s*(?:pixels?|px|mb|mib|kb|kib|gb|gib|bytes?|pages?|tokens?))"));
-    v.push(ae_s("\\b(?:images?|pdfs?|videos?|audios?) exceed(?:s|ed)? the api limit\\b"));
-    v.push(ae_s("\\ba request may include (?:one|\\d+) (?:images?|pdfs?|videos?|audios?)\\b"));
+    ae_push_str(&v, ae_s("\\btoo many (?:images?|pdfs?|videos?|audios?|media files?)\\b(?!\\s*(?:pages?|tokens?|pixels?|px|bytes?))"));
+    ae_push_str(&v, ae_s("\\btoo much media\\b"));
+    ae_push_str(&v, ae_s("\\b(?:image|pdf|video|audio) count exceeds (?:the )?(?:max(?:imum)?|limit)\\b"));
+    ae_push_str(&v, ae_s("\\brequest contains \\d+ (?:images?|pdfs?|videos?|audios?),?\\s*exceeding (?:the )?(?:max(?:imum)?|limit)\\b"));
+    ae_push_str(&v, ae_s("\\b(?:total )?number of (?:the )?(?:input )?(?:images?|pdfs?|videos?|audios?)\\b(?!\\s*(?:pages?|tokens?|pixels?|px|bytes?)).{0,20}\\bexceeds?\\b.{0,25}\\b(?:max(?:imum)?|limit)\\b"));
+    ae_push_str(&v, ae_s("\\bexceed(?:s|ed|ing) (?:the )?max(?:imum)? (?:allowed )?(?:number|count) of (?:images?|pdfs?|videos?|audios?)\\b(?!\\s*(?:pages?|tokens?|pixels?|px|bytes?))"));
+    ae_push_str(&v, ae_s("\\bat most \\d+ (?:new )?(?:image|pdf|video|audio)(?:s|\\(s\\))?\\b(?!\\s*(?:pixels?|px|mb|mib|kb|kib|gb|gib|bytes?|pages?|tokens?))"));
+    ae_push_str(&v, ae_s("\\b(?:images?|pdfs?|videos?|audios?) exceed(?:s|ed)? the api limit\\b"));
+    ae_push_str(&v, ae_s("\\ba request may include (?:one|\\d+) (?:images?|pdfs?|videos?|audios?)\\b"));
     return v;
 }
 
 fn ae_payload_patterns() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(ae_s("request entity too large"));
-    v.push(ae_s("payload too large"));
-    v.push(ae_s("request too large"));
-    v.push(ae_s("\\bdecoded body exceeds \\d+ bytes\\b"));
-    v.push(ae_s("\\brequest bodies must be at most \\d+(?:\\.\\d+)?\\s*(?:b|bytes|kb|kib|mb|mib|gb|gib)\\b"));
-    v.push(ae_s("\\bmessage size \\(\\d+ bytes\\) exceeds [\\d.]+\\s*mb limit\\b"));
-    v.push(ae_s("\\brequest body(?: is)? too large\\b"));
-    v.push(ae_s("\\brequest size exceeds the limit of\\b"));
-    v.push(ae_s("\\bexceeds the body size limit\\b"));
-    v.push(ae_s("\\brequest exceeds the maximum (?:size|number of bytes)\\b"));
-    v.push(ae_s("\\buse a smaller request size\\b"));
+    ae_push_str(&v, ae_s("request entity too large"));
+    ae_push_str(&v, ae_s("payload too large"));
+    ae_push_str(&v, ae_s("request too large"));
+    ae_push_str(&v, ae_s("\\bdecoded body exceeds \\d+ bytes\\b"));
+    ae_push_str(&v, ae_s("\\brequest bodies must be at most \\d+(?:\\.\\d+)?\\s*(?:b|bytes|kb|kib|mb|mib|gb|gib)\\b"));
+    ae_push_str(&v, ae_s("\\bmessage size \\(\\d+ bytes\\) exceeds [\\d.]+\\s*mb limit\\b"));
+    ae_push_str(&v, ae_s("\\brequest body(?: is)? too large\\b"));
+    ae_push_str(&v, ae_s("\\brequest size exceeds the limit of\\b"));
+    ae_push_str(&v, ae_s("\\bexceeds the body size limit\\b"));
+    ae_push_str(&v, ae_s("\\brequest exceeds the maximum (?:size|number of bytes)\\b"));
+    ae_push_str(&v, ae_s("\\buse a smaller request size\\b"));
     return v;
 }
 
 fn ae_overflow_patterns_a() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(ae_s("prompt is too long"));
-    v.push(ae_s("input is too long for (?:the )?(?:requested|selected) model"));
-    v.push(ae_s("too large for the model'?s configured input limit"));
-    v.push(ae_s("input tokens exceeds? the model'?s? context limit"));
-    v.push(ae_s("exceeded this model context window limit"));
-    v.push(ae_s("exceeds the context window"));
-    v.push(ae_s("exceeds (?:the )?(?:model'?s )?maximum context length(?: of [\\d,]+ tokens?|\\s*\\([\\d,]+\\))"));
-    v.push(ae_s("input token count.*exceeds the maximum"));
-    v.push(ae_s("number of input tokens exceeds maximum length"));
-    v.push(ae_s("tokens in request more than max tokens allowed"));
-    v.push(ae_s("maximum prompt length is \\d+"));
+    ae_push_str(&v, ae_s("prompt is too long"));
+    ae_push_str(&v, ae_s("input is too long for (?:the )?(?:requested|selected) model"));
+    ae_push_str(&v, ae_s("too large for the model'?s configured input limit"));
+    ae_push_str(&v, ae_s("input tokens exceeds? the model'?s? context limit"));
+    ae_push_str(&v, ae_s("exceeded this model context window limit"));
+    ae_push_str(&v, ae_s("exceeds the context window"));
+    ae_push_str(&v, ae_s("exceeds (?:the )?(?:model'?s )?maximum context length(?: of [\\d,]+ tokens?|\\s*\\([\\d,]+\\))"));
+    ae_push_str(&v, ae_s("input token count.*exceeds the maximum"));
+    ae_push_str(&v, ae_s("number of input tokens exceeds maximum length"));
+    ae_push_str(&v, ae_s("tokens in request more than max tokens allowed"));
+    ae_push_str(&v, ae_s("maximum prompt length is \\d+"));
     return v;
 }
 
 fn ae_overflow_patterns_b() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(ae_s("reduce the length of the messages"));
-    v.push(ae_s("requested input length \\d+ exceeds maximum input length"));
-    v.push(ae_s("maximum context length is \\d+ tokens"));
-    v.push(ae_s("exceeds (?:the )?maximum allowed input length of [\\d,]+ tokens?"));
-    v.push(ae_s("input(?: \\(\\d+ tokens\\))? is longer than the model'?s context length"));
-    v.push(ae_s("exceeds the limit of \\d+"));
-    v.push(ae_s("exceeds the available context size"));
-    v.push(ae_s("greater than the context length"));
-    v.push(ae_s("`inputs` tokens \\+ `max_new_tokens` must be <= \\d+"));
-    v.push(ae_s("context window exceeds limit"));
-    v.push(ae_s("context window exceeded"));
+    ae_push_str(&v, ae_s("reduce the length of the messages"));
+    ae_push_str(&v, ae_s("requested input length \\d+ exceeds maximum input length"));
+    ae_push_str(&v, ae_s("maximum context length is \\d+ tokens"));
+    ae_push_str(&v, ae_s("exceeds (?:the )?maximum allowed input length of [\\d,]+ tokens?"));
+    ae_push_str(&v, ae_s("input(?: \\(\\d+ tokens\\))? is longer than the model'?s context length"));
+    ae_push_str(&v, ae_s("exceeds the limit of \\d+"));
+    ae_push_str(&v, ae_s("exceeds the available context size"));
+    ae_push_str(&v, ae_s("greater than the context length"));
+    ae_push_str(&v, ae_s("`inputs` tokens \\+ `max_new_tokens` must be <= \\d+"));
+    ae_push_str(&v, ae_s("context window exceeds limit"));
+    ae_push_str(&v, ae_s("context window exceeded"));
     return v;
 }
 
 fn ae_overflow_patterns_c() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(ae_s("exceeded model token limit"));
-    v.push(ae_s("context[_ ]length[_ ]exceeded"));
-    v.push(ae_s("context length is only \\d+ tokens"));
-    v.push(ae_s("input length.*exceeds.*context length"));
+    ae_push_str(&v, ae_s("exceeded model token limit"));
+    ae_push_str(&v, ae_s("context[_ ]length[_ ]exceeded"));
+    ae_push_str(&v, ae_s("context length is only \\d+ tokens"));
+    ae_push_str(&v, ae_s("input length.*exceeds.*context length"));
     let zh: Str = str_cat(h_bytes(232), str_cat(h_bytes(182), str_cat(h_bytes(133), str_cat(h_bytes(233), str_cat(h_bytes(149), h_bytes(191))))));
-    v.push(str_cat(ae_s("prompt (?:too long|exceeds max length|"), str_cat(zh, ae_s(")"))));
-    v.push(ae_s("too large for model with \\d+ maximum context length"));
-    v.push(ae_s("prompt has [\\d,]+ tokens?, but the configured context size is [\\d,]+ tokens?"));
-    v.push(ae_s("model_context_window_exceeded"));
-    v.push(ae_s("range of input length should be"));
-    v.push(ae_s("too many tokens"));
-    v.push(ae_s("token limit exceeded"));
+    ae_push_str(&v, str_cat(ae_s("prompt (?:too long|exceeds max length|"), str_cat(zh, ae_s(")"))));
+    ae_push_str(&v, ae_s("too large for model with \\d+ maximum context length"));
+    ae_push_str(&v, ae_s("prompt has [\\d,]+ tokens?, but the configured context size is [\\d,]+ tokens?"));
+    ae_push_str(&v, ae_s("model_context_window_exceeded"));
+    ae_push_str(&v, ae_s("range of input length should be"));
+    ae_push_str(&v, ae_s("too many tokens"));
+    ae_push_str(&v, ae_s("token limit exceeded"));
     return v;
 }
 
 fn ae_overflow_exclusions() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(ae_s("^(throttling error|service unavailable):"));
-    v.push(ae_s("rate limit"));
-    v.push(ae_s("too many requests"));
-    v.push(ae_s("\\brequest size exceeds the limit of\\b"));
-    v.push(ae_s("\\brequest bodies must be at most\\b"));
-    v.push(ae_s("max[_ ]tokens must be less than"));
-    v.push(ae_s("too many tokens(?: per day)?, please wait"));
+    ae_push_str(&v, ae_s("^(throttling error|service unavailable):"));
+    ae_push_str(&v, ae_s("rate limit"));
+    ae_push_str(&v, ae_s("too many requests"));
+    ae_push_str(&v, ae_s("\\brequest size exceeds the limit of\\b"));
+    ae_push_str(&v, ae_s("\\brequest bodies must be at most\\b"));
+    ae_push_str(&v, ae_s("max[_ ]tokens must be less than"));
+    ae_push_str(&v, ae_s("too many tokens(?: per day)?, please wait"));
     return v;
 }
 
 fn ae_quota_codes() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(ae_s("insufficient_quota"));
-    v.push(ae_s("usage_not_included"));
-    v.push(ae_s("billing_error"));
-    v.push(ae_s("gousagelimiterror"));
-    v.push(ae_s("budgetlimiterror"));
-    v.push(ae_s("freeusagelimiterror"));
-    v.push(ae_s("freelimitgoactiveerror"));
-    v.push(ae_s("creditlimitexceeded"));
+    ae_push_str(&v, ae_s("insufficient_quota"));
+    ae_push_str(&v, ae_s("usage_not_included"));
+    ae_push_str(&v, ae_s("billing_error"));
+    ae_push_str(&v, ae_s("gousagelimiterror"));
+    ae_push_str(&v, ae_s("budgetlimiterror"));
+    ae_push_str(&v, ae_s("freeusagelimiterror"));
+    ae_push_str(&v, ae_s("freelimitgoactiveerror"));
+    ae_push_str(&v, ae_s("creditlimitexceeded"));
     return v;
 }
 
 fn ae_auth_codes() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(ae_s("authentication_error"));
-    v.push(ae_s("permission_error"));
-    v.push(ae_s("permission_denied"));
-    v.push(ae_s("api_key_invalid"));
+    ae_push_str(&v, ae_s("authentication_error"));
+    ae_push_str(&v, ae_s("permission_error"));
+    ae_push_str(&v, ae_s("permission_denied"));
+    ae_push_str(&v, ae_s("api_key_invalid"));
     return v;
 }
 
 fn ae_server_codes() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(ae_s("api_error"));
-    v.push(ae_s("internal_error"));
-    v.push(ae_s("internalserverexception"));
-    v.push(ae_s("modelstreamerrorexception"));
-    v.push(ae_s("overloaded_error"));
-    v.push(ae_s("server_error"));
-    v.push(ae_s("server_is_overloaded"));
-    v.push(ae_s("slow_down"));
-    v.push(ae_s("serviceunavailableexception"));
+    ae_push_str(&v, ae_s("api_error"));
+    ae_push_str(&v, ae_s("internal_error"));
+    ae_push_str(&v, ae_s("internalserverexception"));
+    ae_push_str(&v, ae_s("modelstreamerrorexception"));
+    ae_push_str(&v, ae_s("overloaded_error"));
+    ae_push_str(&v, ae_s("server_error"));
+    ae_push_str(&v, ae_s("server_is_overloaded"));
+    ae_push_str(&v, ae_s("slow_down"));
+    ae_push_str(&v, ae_s("serviceunavailableexception"));
     return v;
 }
 
 fn ae_invalid_request_codes() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(ae_s("model_not_found"));
-    v.push(ae_s("invalid_prompt"));
-    v.push(ae_s("invalid_request"));
-    v.push(ae_s("invalid_request_error"));
-    v.push(ae_s("validationexception"));
+    ae_push_str(&v, ae_s("model_not_found"));
+    ae_push_str(&v, ae_s("invalid_prompt"));
+    ae_push_str(&v, ae_s("invalid_request"));
+    ae_push_str(&v, ae_s("invalid_request_error"));
+    ae_push_str(&v, ae_s("validationexception"));
     return v;
 }
 
 fn ae_content_policy_codes() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(ae_s("content_filter"));
-    v.push(ae_s("content_moderation"));
-    v.push(ae_s("responsibleaipolicyviolation"));
-    v.push(ae_s("content_policy_violation"));
-    v.push(ae_s("image_content_policy_violation"));
-    v.push(ae_s("cyber_policy"));
-    v.push(ae_s("refusal"));
-    v.push(ae_s("datainspectionfailed"));
-    v.push(ae_s("moderation_blocked"));
-    v.push(ae_s("imagine:content-moderated"));
-    v.push(ae_s("safety"));
-    v.push(ae_s("prohibited_content"));
-    v.push(ae_s("blocklist"));
-    v.push(ae_s("image_safety"));
-    v.push(ae_s("content_blocked"));
-    v.push(ae_s("sensitive_words_detected"));
+    ae_push_str(&v, ae_s("content_filter"));
+    ae_push_str(&v, ae_s("content_moderation"));
+    ae_push_str(&v, ae_s("responsibleaipolicyviolation"));
+    ae_push_str(&v, ae_s("content_policy_violation"));
+    ae_push_str(&v, ae_s("image_content_policy_violation"));
+    ae_push_str(&v, ae_s("cyber_policy"));
+    ae_push_str(&v, ae_s("refusal"));
+    ae_push_str(&v, ae_s("datainspectionfailed"));
+    ae_push_str(&v, ae_s("moderation_blocked"));
+    ae_push_str(&v, ae_s("imagine:content-moderated"));
+    ae_push_str(&v, ae_s("safety"));
+    ae_push_str(&v, ae_s("prohibited_content"));
+    ae_push_str(&v, ae_s("blocklist"));
+    ae_push_str(&v, ae_s("image_safety"));
+    ae_push_str(&v, ae_s("content_blocked"));
+    ae_push_str(&v, ae_s("sensitive_words_detected"));
     return v;
 }
 
@@ -1373,26 +1395,26 @@ fn ae_classify_codes(data: Option<JsonT>, body: Str, message: Str, http: Option<
     let codes: Vec<Str> = Vec::new();
     let c1: Vec<Str> = ae_provider_codes(&data);
     let i: i64 = 0;
-    while i < len(c1) { codes.push(ae_lower(c1[i])); i = i + 1; }
+    while i < len(c1) { ae_push_str(&codes, ae_lower(c1[i])); i = i + 1; }
     let bv: Option<JsonT> = Some(JsonT::JString(body));
     let c2: Vec<Str> = ae_provider_codes(&bv);
     i = 0;
-    while i < len(c2) { codes.push(ae_lower(c2[i])); i = i + 1; }
+    while i < len(c2) { ae_push_str(&codes, ae_lower(c2[i])); i = i + 1; }
     let mv: Option<JsonT> = Some(JsonT::JString(message));
     let c3: Vec<Str> = ae_provider_codes(&mv);
     i = 0;
-    while i < len(c3) { codes.push(ae_lower(c3[i])); i = i + 1; }
+    while i < len(c3) { ae_push_str(&codes, ae_lower(c3[i])); i = i + 1; }
     let caps: Option<Vec<Str>> = ae_re_exec_captures(ae_gateway_code_label(), message);
     match caps {
         Some(cs) => {
             i = 0;
-            while i < len(cs) { codes.push(ae_lower(cs[i])); i = i + 1; }
+            while i < len(cs) { ae_push_str(&codes, ae_lower(cs[i])); i = i + 1; }
         },
         None => { },
     }
     let aws: Vec<Str> = ae_aws_error_type(ae_http_header(http, ae_s("x-amzn-errortype")));
     i = 0;
-    while i < len(aws) { codes.push(ae_lower(aws[i])); i = i + 1; }
+    while i < len(aws) { ae_push_str(&codes, ae_lower(aws[i])); i = i + 1; }
     return codes;
 }
 
@@ -1878,7 +1900,7 @@ fn ae_parse_http_date(value: Str) -> AeOptF {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(raw_parts) {
-        if raw_parts[i].len as i64 > 0 { parts.push(raw_parts[i]); };
+        if raw_parts[i].len as i64 > 0 { ae_push_str(&parts, raw_parts[i]); };
         i = i + 1;
     }
     if len(parts) != 6 { return AeOptF { has: false, bits: 0 }; };
@@ -2213,7 +2235,7 @@ fn ae_collect_rate(headers: Vec<AePair>, prefix: Str, suffix: Str) -> Vec<AePair
                 j = j + 1;
             }
             if ends {
-                out.push(AePair { key: ae_sub(k, lp, k.len as i64 - lp - ls), value: headers[i].value });
+                ae_push_pair(&out, AePair { key: ae_sub(k, lp, k.len as i64 - lp - ls), value: headers[i].value });
             };
         };
         i = i + 1;
@@ -2224,9 +2246,9 @@ fn ae_collect_rate(headers: Vec<AePair>, prefix: Str, suffix: Str) -> Vec<AePair
 fn ae_concat_pairs(a: Vec<AePair>, b: Vec<AePair>) -> Vec<AePair> {
     let out: Vec<AePair> = Vec::new();
     let i: i64 = 0;
-    while i < len(a) { out.push(a[i]); i = i + 1; }
+    while i < len(a) { ae_push_pair(&out, a[i]); i = i + 1; }
     i = 0;
-    while i < len(b) { out.push(b[i]); i = i + 1; }
+    while i < len(b) { ae_push_pair(&out, b[i]); i = i + 1; }
     return out;
 }
 
@@ -2237,9 +2259,9 @@ fn ae_rate_limit_diagnostics(headers: Vec<AePair>) -> Option<Vec<AeRateGroup>> {
     let reset: Vec<AePair> = ae_concat_pairs(ae_collect_rate(lowered, ae_s("x-ratelimit-reset-"), ae_s("")), ae_collect_rate(lowered, ae_s("anthropic-ratelimit-"), ae_s("-reset")));
     if len(limit) == 0 && len(remaining) == 0 && len(reset) == 0 { return None; };
     let groups: Vec<AeRateGroup> = Vec::new();
-    groups.push(AeRateGroup { name: ae_s("limit"), entries: limit });
-    groups.push(AeRateGroup { name: ae_s("remaining"), entries: remaining });
-    groups.push(AeRateGroup { name: ae_s("reset"), entries: reset });
+    ae_push_rategroup(&groups, AeRateGroup { name: ae_s("limit"), entries: limit });
+    ae_push_rategroup(&groups, AeRateGroup { name: ae_s("remaining"), entries: remaining });
+    ae_push_rategroup(&groups, AeRateGroup { name: ae_s("reset"), entries: reset });
     return Some(groups);
 }
 
@@ -2423,7 +2445,7 @@ fn ae_run_handler_b(h: AeHandler, req: &AeRequest, state: AeExecState) -> AeExec
 }
 
 fn ae_run_handler(h: AeHandler, req: &AeRequest, state: AeExecState) -> AeExecOut {
-    state.log.push(str_cat(ae_s("h:"), h.tag));
+    ae_push_str(&state.log, str_cat(ae_s("h:"), h.tag));
     if h.kind == 0 { return ae_handler_respond(h, state); };
     if h.kind == 1 { return ae_handler_error(h, state); };
     return ae_run_handler_b(h, req, state);
@@ -2432,10 +2454,10 @@ fn ae_run_handler(h: AeHandler, req: &AeRequest, state: AeExecState) -> AeExecOu
 fn ae_response_clone(r: AeResponse) -> AeResponse {
     let headers: Vec<AePair> = Vec::new();
     let i: i64 = 0;
-    while i < len(r.headers) { headers.push(r.headers[i]); i = i + 1; }
+    while i < len(r.headers) { ae_push_pair(&headers, r.headers[i]); i = i + 1; }
     let chunks: Vec<Str> = Vec::new();
     i = 0;
-    while i < len(r.chunks) { chunks.push(r.chunks[i]); i = i + 1; }
+    while i < len(r.chunks) { ae_push_str(&chunks, r.chunks[i]); i = i + 1; }
     return AeResponse { status: r.status, headers: headers, body: r.body, read_failure: ae_opt_cause_clone(r.read_failure), chunks: chunks };
 }
 
@@ -2444,7 +2466,7 @@ fn ae_handler_clone(h: &AeHandler) -> AeHandler {
 }
 
 fn ae_mw_push(dst: Vec<AeMiddleware>, mw: AeMiddleware) -> Vec<AeMiddleware> {
-    dst.push(mw);
+    ae_push_middleware(&dst, mw);
     return dst;
 }
 
@@ -2473,7 +2495,7 @@ fn ae_responses_clone(list: &Vec<AeResponse>) -> Vec<AeResponse> {
     let out: Vec<AeResponse> = Vec::new();
     let i: i64 = 0;
     while i < len(list) {
-        out.push(ae_response_clone(list[i]));
+        ae_push_response(&out, ae_response_clone(list[i]));
         i = i + 1;
     }
     return out;
@@ -2483,7 +2505,7 @@ fn ae_errors_clone(list: &Vec<AeError>) -> Vec<AeError> {
     let out: Vec<AeError> = Vec::new();
     let i: i64 = 0;
     while i < len(list) {
-        out.push(ae_error_clone(&list[i]));
+        ae_push_error(&out, ae_error_clone(&list[i]));
         i = i + 1;
     }
     return out;
@@ -2515,7 +2537,7 @@ fn ae_chain_raise(mw: AeMiddleware, state: AeExecState) -> AeExecOut {
 fn ae_chain_mutate(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, req: &AeRequest, state: AeExecState, url: Str) -> AeExecOut {
     let headers: Vec<AePair> = Vec::new();
     let i: i64 = 0;
-    while i < len(req.headers) { headers.push(req.headers[i]); i = i + 1; }
+    while i < len(req.headers) { ae_push_pair(&headers, req.headers[i]); i = i + 1; }
     let req2: AeRequest = AeRequest { method: req.method, url: url, headers: headers, tls: req.tls };
     return ae_run_chain(layers, idx + 1, executor, &req2, state);
 }
@@ -2544,7 +2566,7 @@ fn ae_run_chain_b(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, r
     if mw.kind == 5 {
         let req2: AeRequest = AeRequest { method: req.method, url: req.url, headers: Vec::new(), tls: req.tls };
         let i: i64 = 0;
-        while i < len(req.headers) { req2.headers.push(req.headers[i]); i = i + 1; }
+        while i < len(req.headers) { ae_push_pair(&req2.headers, req.headers[i]); i = i + 1; }
         return ae_execute(ae_executor_clone(executor), mw.nested_scoped, ae_mw_pass(ae_s("")), false, req2, state);
     };
     return ae_chain_twice(layers, idx, executor, req, state);
@@ -2568,19 +2590,19 @@ fn ae_run_chain(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, req
         return ae_chain_base(executor, req, state);
     };
     let mw: AeMiddleware = ae_mw_clone(&layers[idx]);
-    state.log.push(str_cat(ae_s("m:"), mw.tag));
+    ae_push_str(&state.log, str_cat(ae_s("m:"), mw.tag));
     return ae_run_chain_a(layers, idx, executor, req, state, mw);
 }
 
 fn ae_build_layers(executor: AeExecutor, scoped: Vec<AeMiddleware>, per_call: AeMiddleware, has_per_call: bool, in_scoped: bool) -> Vec<AeMiddleware> {
     let layers: Vec<AeMiddleware> = Vec::new();
     let i: i64 = 0;
-    while i < len(executor.shared) { layers.push(executor.shared[i]); i = i + 1; }
+    while i < len(executor.shared) { ae_push_middleware(&layers, executor.shared[i]); i = i + 1; }
     if !in_scoped {
         i = 0;
-        while i < len(scoped) { layers.push(scoped[i]); i = i + 1; }
+        while i < len(scoped) { ae_push_middleware(&layers, scoped[i]); i = i + 1; }
     };
-    if has_per_call { layers.push(per_call); };
+    if has_per_call { ae_push_middleware(&layers, per_call); };
     return layers;
 }
 
@@ -2717,7 +2739,7 @@ fn ae_send_frame(conn: AeConnection, frame: Str) -> AeSendResult {
     if failed {
         return ae_send_frame_result(conn, false, fail_error);
     };
-    conn.sent.push(frame);
+    ae_push_str(&conn.sent, frame);
     return ae_send_frame_result(conn, true, ae_make_error(ae_make_reason(ae_s(""), ae_s(""))));
 }
 
@@ -2742,7 +2764,7 @@ fn ae_receive_frame(conn: AeConnection, frame: AeWsFrame) -> AeRecvResult {
         return ae_recv_result(conn, false, ae_s(""), ae_ws_error(ae_s("Binary WebSocket frames are not supported"), Some(ae_s("message")), Some(ae_s("receive")), Some(ae_s("accepted")), None, None));
     };
     if frame.text.len as i64 > 16777216 {
-        conn.closes.push(1009);
+        ae_push_i64(&conn.closes, 1009);
         return ae_recv_result(conn, false, ae_s(""), ae_ws_error(ae_s("WebSocket message too large"), Some(ae_s("message-too-large")), Some(ae_s("receive")), None, Some(ae_utf8_prefix(frame.text, 2000)), None));
     };
     return ae_recv_result(conn, true, frame.text, ae_make_error(ae_make_reason(ae_s(""), ae_s(""))));
@@ -2777,7 +2799,7 @@ struct AeDriver {
 fn ae_http_clone(h: AeHttp) -> AeHttp {
     let headers: Vec<AePair> = Vec::new();
     let i: i64 = 0;
-    while i < len(h.headers) { headers.push(h.headers[i]); i = i + 1; }
+    while i < len(h.headers) { ae_push_pair(&headers, h.headers[i]); i = i + 1; }
     return AeHttp { url: h.url, status: h.status, headers: headers };
 }
 
@@ -2823,7 +2845,7 @@ fn ae_cause_clone(c: &AeCause) -> AeCause {
     let inner: Vec<AeCause> = Vec::new();
     let i: i64 = 0;
     while i < len(c.inner) {
-        inner.push(ae_cause_clone(&c.inner[i]));
+        ae_push_cause(&inner, ae_cause_clone(&c.inner[i]));
         i = i + 1;
     }
     return AeCause { message: c.message, code: c.code, inner: inner };
@@ -2843,18 +2865,18 @@ fn ae_driver_new() -> AeDriver {
 }
 
 fn ae_driver_add_rule_a(d: &AeDriver, frame: Str, obs: AeObservation) -> void {
-    d.rule_frames.push(frame);
-    d.rule_obs_frames.push(obs.frame);
-    d.rule_kinds.push(obs.kind);
-    d.rule_recoveries.push(obs.recovery);
+    ae_push_str(&d.rule_frames, frame);
+    ae_push_str(&d.rule_obs_frames, obs.frame);
+    ae_push_i64(&d.rule_kinds, obs.kind);
+    ae_push_str(&d.rule_recoveries, obs.recovery);
 }
 
 fn ae_driver_add_rule_b(d: &AeDriver, obs: AeObservation) -> void {
-    d.rule_checkpoints.push(obs.checkpoint);
+    ae_push_optjson(&d.rule_checkpoints, obs.checkpoint);
 }
 
 fn ae_driver_add_rule_c(d: &AeDriver, obs: AeObservation) -> void {
-    d.rule_errors.push(obs.error);
+    ae_push_error(&d.rule_errors, obs.error);
 }
 
 fn ae_driver_add_rule(d: &AeDriver, frame: Str, obs: AeObservation) -> void {
@@ -2893,21 +2915,21 @@ fn ae_obs_clone(obs: AeObservation) -> AeObservation {
 fn ae_strs_clone(list: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
-    while i < len(list) { out.push(list[i]); i = i + 1; }
+    while i < len(list) { ae_push_str(&out, list[i]); i = i + 1; }
     return out;
 }
 
 fn ae_i64s_clone(list: &Vec<i64>) -> Vec<i64> {
     let out: Vec<i64> = Vec::new();
     let i: i64 = 0;
-    while i < len(list) { out.push(list[i]); i = i + 1; }
+    while i < len(list) { ae_push_i64(&out, list[i]); i = i + 1; }
     return out;
 }
 
 fn ae_checkpoints_clone(list: &Vec<Option<JsonT>>) -> Vec<Option<JsonT>> {
     let out: Vec<Option<JsonT>> = Vec::new();
     let i: i64 = 0;
-    while i < len(list) { out.push(ae_opt_json_clone(list[i])); i = i + 1; }
+    while i < len(list) { ae_push_optjson(&out, ae_opt_json_clone(list[i])); i = i + 1; }
     return out;
 }
 
@@ -2961,7 +2983,7 @@ fn ae_chan_err(error: AeError) -> AeChannelResult {
 }
 
 fn ae_chan_terminal(acc: Vec<Str>, obs: &AeObservation) -> AeChannelResult {
-    acc.push(obs.frame);
+    ae_push_str(&acc, obs.frame);
     return ae_chan_ok(acc, ae_opt_json_clone(obs.checkpoint));
 }
 
@@ -2993,7 +3015,7 @@ fn ae_chan_dispatch(http: Option<AeHttp>, driver: &AeDriver, frames: Vec<Str>, i
 }
 
 fn ae_chan_continue(http: Option<AeHttp>, driver: &AeDriver, frames: Vec<Str>, i: i64, acc: Vec<Str>, frame: Str) -> AeChannelResult {
-    acc.push(frame);
+    ae_push_str(&acc, frame);
     return ae_run_channel_loop(http, driver, frames, i + 1, acc);
 }
 
@@ -3060,7 +3082,7 @@ fn ae_make_pool(fallback: i64, rotate_after_ms: Option<i64>, outcomes: Vec<AeCon
 }
 
 fn ae_pool_event(pool: &AePool, session: Str, kind: Str) -> void {
-    pool.events.push(str_cat(session, str_cat(ae_s(":"), kind)));
+    ae_push_str(&pool.events, str_cat(session, str_cat(ae_s(":"), kind)));
 }
 
 fn ae_advance_clock(pool: &AePool, ms: i64) -> void {
@@ -3072,7 +3094,7 @@ fn ae_close_socket(pool: &AePool, id: i64) -> void {
     let nlive: Vec<i64> = Vec::new();
     let i: i64 = 0;
     while i < len(pool.live) {
-        if pool.live[i] != id { nlive.push(pool.live[i]); };
+        if pool.live[i] != id { ae_push_i64(&nlive, pool.live[i]); };
         i = i + 1;
     }
     pool.live = nlive;
@@ -3082,7 +3104,7 @@ fn ae_pool_close(pool: &AePool, session: Str) -> void {
     let targets: Vec<i64> = Vec::new();
     let i: i64 = 0;
     while i < len(pool.live) {
-        if str_equal(pool.all[pool.live[i]].session, session) { targets.push(pool.live[i]); };
+        if str_equal(pool.all[pool.live[i]].session, session) { ae_push_i64(&targets, pool.live[i]); };
         i = i + 1;
     }
     i = 0;
@@ -3095,7 +3117,7 @@ fn ae_pool_close(pool: &AePool, session: Str) -> void {
 fn ae_pool_close_all(pool: &AePool) -> void {
     let targets: Vec<i64> = Vec::new();
     let i: i64 = 0;
-    while i < len(pool.live) { targets.push(pool.live[i]); i = i + 1; }
+    while i < len(pool.live) { ae_push_i64(&targets, pool.live[i]); i = i + 1; }
     i = 0;
     while i < len(targets) {
         ae_close_socket(pool, targets[i]);
@@ -3111,9 +3133,9 @@ fn ae_pool_close_scope(pool: &AePool) -> void {
 
 fn ae_pool_prepend_sticky(pool: &AePool, session: Str) -> void {
     let nsticky: Vec<Str> = Vec::new();
-    nsticky.push(session);
+    ae_push_str(&nsticky, session);
     let i: i64 = 0;
-    while i < len(pool.sticky_http) { nsticky.push(pool.sticky_http[i]); i = i + 1; }
+    while i < len(pool.sticky_http) { ae_push_str(&nsticky, pool.sticky_http[i]); i = i + 1; }
     pool.sticky_http = nsticky;
 }
 
@@ -3127,7 +3149,7 @@ fn ae_pool_server_close(pool: &AePool, session: Str, code: i64) -> void {
 fn ae_pool_interrupt(pool: &AePool, session: Str) -> void {
     let targets: Vec<i64> = Vec::new();
     let i: i64 = 0;
-    while i < len(pool.live) { targets.push(pool.live[i]); i = i + 1; }
+    while i < len(pool.live) { ae_push_i64(&targets, pool.live[i]); i = i + 1; }
     i = 0;
     while i < len(targets) {
         if str_equal(pool.all[targets[i]].session, session) {
@@ -3169,7 +3191,7 @@ fn ae_pool_out_err(pool: AePool, error: AeError) -> AePoolRunOut {
 
 fn ae_pool_fallback_frames(ex: &AeExchange) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(str_cat(ae_s("fallback:"), ex.id));
+    ae_push_str(&v, str_cat(ae_s("fallback:"), ex.id));
     return v;
 }
 
@@ -3233,8 +3255,8 @@ fn ae_pool_connect(pool: &AePool, session: Str) -> AeAcquire {
         return AeAcquire { socket_id: -1, failed: true, error: outcome.error };
     };
     let id: i64 = len(pool.all);
-    pool.all.push(AePoolSocket { session: session, sent: Vec::new(), closed: 0, checkpoint: outcome.checkpoint, has_checkpoint: outcome.has_checkpoint, opened_at: pool.now_ms, poisoned: false, id: id });
-    pool.live.push(id);
+    ae_push_poolsocket(&pool.all, AePoolSocket { session: session, sent: Vec::new(), closed: 0, checkpoint: outcome.checkpoint, has_checkpoint: outcome.has_checkpoint, opened_at: pool.now_ms, poisoned: false, id: id });
+    ae_push_i64(&pool.live, id);
     ae_pool_event(pool, session, ae_s("connect"));
     return AeAcquire { socket_id: id, failed: false, error: ae_make_error(ae_make_reason(ae_s(""), ae_s(""))) };
 }
@@ -3263,7 +3285,7 @@ fn ae_pool_connect_fail(pool: AePool, session: Str, ex: &AeExchange, error: &AeE
 
 fn ae_pool_send_create(pool: &AePool, session: Str, socket_id: i64, ex: &AeExchange) -> void {
     let created: AeCreateOut = ae_driver_create(&ex.driver, pool.all[socket_id].has_checkpoint);
-    pool.all[socket_id].sent.push(created.message);
+    ae_push_str(&pool.all[socket_id].sent, created.message);
     ae_pool_event(pool, session, ae_s("send"));
 }
 
@@ -3322,7 +3344,7 @@ fn ae_pool_finish(pool: AePool, session: Str, socket_id: i64, ex: &AeExchange) -
     let texts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(ex.frames) {
-        if !ex.frames[i].is_binary { texts.push(ex.frames[i].text); };
+        if !ex.frames[i].is_binary { ae_push_str(&texts, ex.frames[i].text); };
         i = i + 1;
     }
     let chan: AeChannelResult = ae_run_channel(None, &ex.driver, texts);
@@ -3374,9 +3396,9 @@ struct AeSerialOut {
 }
 
 fn ae_serial_push(out: &AeSerialOut, r: AePoolRunOut) -> void {
-    out.oks.push(r.ok);
-    out.frames_list.push(r.frames);
-    out.errors.push(r.error);
+    ae_push_bool(&out.oks, r.ok);
+    ae_push_vec_str(&out.frames_list, r.frames);
+    ae_push_error(&out.errors, r.error);
 }
 
 fn ae_serial_new() -> AeSerialOut {
@@ -3402,15 +3424,15 @@ fn ae_pool_run_serial2(pool: AePool, session: Str, ex1: &AeExchange, ex2: &AeExc
 
 fn ae_continuation_frame(previous_response_id: Str, new_input: JsonT) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: ae_s("type"), value: JsonT::JString(ae_s("response.create")) });
-    fields.push(JsonTField { key: ae_s("previous_response_id"), value: JsonT::JString(previous_response_id) });
-    fields.push(JsonTField { key: ae_s("input"), value: new_input });
+    ae_push_field(&fields, JsonTField { key: ae_s("type"), value: JsonT::JString(ae_s("response.create")) });
+    ae_push_field(&fields, JsonTField { key: ae_s("previous_response_id"), value: JsonT::JString(previous_response_id) });
+    ae_push_field(&fields, JsonTField { key: ae_s("input"), value: new_input });
     return JsonT::JObject(fields);
 }
 
 fn ae_full_frame(input: JsonT) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: ae_s("type"), value: JsonT::JString(ae_s("response.create")) });
-    fields.push(JsonTField { key: ae_s("input"), value: input });
+    ae_push_field(&fields, JsonTField { key: ae_s("type"), value: JsonT::JString(ae_s("response.create")) });
+    ae_push_field(&fields, JsonTField { key: ae_s("input"), value: input });
     return JsonT::JObject(fields);
 }

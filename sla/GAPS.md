@@ -6117,3 +6117,27 @@ byte-identical x2 sha 68734f29 unchanged. JS 324/324
 0 diff, byte-identical to the pre-change JS output.
 Native leg not run locally (no bear SA build);
 pending xiaomao's serial rerun. WIP, not PASS.
+
+## P2-ai_executor-1. ai_executor volume convergence (P2 face21)
+
+Next unconverged crate in the face18 re-ranking
+(619107 dump-sa lines at 8fd6fbc). Converged by the
+face4-14 push method: shared ae_push_*/h_push_*
+helpers at 233 push sites (187 src + 46 harness; one
+index-place push pool.all[socket_id].sent and one
+reused-name cloned Vec fixed by hand). Volume A/B
+(whole unit dump-sa, paired baseline 8fd6fbc):
+before 619107 lines / 22802588 B, after 586608 lines
+/ 21562359 B (-5.3% lines, -5.4% bytes); imported
+json*/gn_* volume untouched. Fn-size over-5000 0 -> 0,
+peak h_exchange 4987, no raise. Oracle 415 lines sha
+b5e633db unchanged. JS 415/415 0 diff, byte-identical
+to the pre-change JS output. Runner modernized to
+the oracle + dump-sa + JS / SKIP_NATIVE pattern (it
+hard-coded a stale toolchain path and could not run
+locally before). Remaining volume is broad (ae_pool_*
+state copies, JsonT clone ~4982); &AePool/AeExecState
+in-place threading is the next lever if deeper
+convergence is wanted. Native leg not run locally
+(no bear SA build); pending xiaomao's serial rerun.
+WIP, not PASS.

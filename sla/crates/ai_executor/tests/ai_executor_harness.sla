@@ -6,6 +6,28 @@
 // behaviors the oracle implements with real functions.
 @import "../src/ai_executor.sla";
 
+fn h_push_cap(v: &Vec<AeCap>, x: AeCap) { v.push(x); }
+fn h_push_cause(v: &Vec<AeCause>, x: AeCause) { v.push(x); }
+fn h_push_connectoutcome(v: &Vec<AeConnectOutcome>, x: AeConnectOutcome) { v.push(x); }
+fn h_push_error(v: &Vec<AeError>, x: AeError) { v.push(x); }
+fn h_push_frame(v: &Vec<AeFrame>, x: AeFrame) { v.push(x); }
+fn h_push_middleware(v: &Vec<AeMiddleware>, x: AeMiddleware) { v.push(x); }
+fn h_push_pair(v: &Vec<AePair>, x: AePair) { v.push(x); }
+fn h_push_poolsocket(v: &Vec<AePoolSocket>, x: AePoolSocket) { v.push(x); }
+fn h_push_pred(v: &Vec<AePred>, x: AePred) { v.push(x); }
+fn h_push_rategroup(v: &Vec<AeRateGroup>, x: AeRateGroup) { v.push(x); }
+fn h_push_renode(v: &Vec<AeReNode>, x: AeReNode) { v.push(x); }
+fn h_push_response(v: &Vec<AeResponse>, x: AeResponse) { v.push(x); }
+fn h_push_wsframe(v: &Vec<AeWsFrame>, x: AeWsFrame) { v.push(x); }
+fn h_push_json(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn h_push_field(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_optjson(v: &Vec<Option<JsonT>>, x: Option<JsonT>) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_vec_str(v: &Vec<Vec<Str>>, x: Vec<Str>) { v.push(x); }
+fn h_push_bool(v: &Vec<bool>, x: bool) { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
 fn h_esc(s: Str) -> Str {
     let out: Str = ae_s("");
     let i: i64 = 0;
@@ -146,14 +168,14 @@ fn h_case(label: Str) {
 
 fn h_h1(k: Str, v: Str) -> Vec<AePair> {
     let h: Vec<AePair> = Vec::new();
-    h.push(ae_pair(k, v));
+    h_push_pair(&h, ae_pair(k, v));
     return h;
 }
 
 fn h_h2(k1: Str, v1: Str, k2: Str, v2: Str) -> Vec<AePair> {
     let h: Vec<AePair> = Vec::new();
-    h.push(ae_pair(k1, v1));
-    h.push(ae_pair(k2, v2));
+    h_push_pair(&h, ae_pair(k1, v1));
+    h_push_pair(&h, ae_pair(k2, v2));
     return h;
 }
 
@@ -232,13 +254,13 @@ fn h_cases_a5() {
     h_hf(ae_s("a50"), ae_s("bad request"), Some(ae_s("https://api.example.com/v1")), Some(400), h_h1(ae_s("x-should-retry"), ae_s("true")), None, None);
     h_hf(ae_s("a51"), ae_s("pay"), Some(ae_s("https://api.example.com/v1")), Some(402), h_h1(ae_s("x-should-retry"), ae_s("true")), Some(ae_s("FreeLimitGoActiveError: go plan")), None);
     let rh: Vec<AePair> = Vec::new();
-    rh.push(ae_pair(ae_s("x-ratelimit-limit-tokens"), ae_s("100")));
-    rh.push(ae_pair(ae_s("x-ratelimit-remaining-tokens"), ae_s("5")));
-    rh.push(ae_pair(ae_s("anthropic-ratelimit-requests-limit"), ae_s("50")));
-    rh.push(ae_pair(ae_s("anthropic-ratelimit-requests-reset"), ae_s("2025-01-01")));
-    rh.push(ae_pair(ae_s("X-RateLimit-Limit-Requests"), ae_s("9")));
-    rh.push(ae_pair(ae_s("x-ratelimit-limit-"), ae_s("7")));
-    rh.push(ae_pair(ae_s("anthropic-ratelimit--limit"), ae_s("3")));
+    h_push_pair(&rh, ae_pair(ae_s("x-ratelimit-limit-tokens"), ae_s("100")));
+    h_push_pair(&rh, ae_pair(ae_s("x-ratelimit-remaining-tokens"), ae_s("5")));
+    h_push_pair(&rh, ae_pair(ae_s("anthropic-ratelimit-requests-limit"), ae_s("50")));
+    h_push_pair(&rh, ae_pair(ae_s("anthropic-ratelimit-requests-reset"), ae_s("2025-01-01")));
+    h_push_pair(&rh, ae_pair(ae_s("X-RateLimit-Limit-Requests"), ae_s("9")));
+    h_push_pair(&rh, ae_pair(ae_s("x-ratelimit-limit-"), ae_s("7")));
+    h_push_pair(&rh, ae_pair(ae_s("anthropic-ratelimit--limit"), ae_s("3")));
     h_hf(ae_s("a52"), ae_s("slow"), Some(ae_s("https://api.example.com/v1")), Some(429), rh, None, None);
     h_hf(ae_s("a53"), ae_s("wrapped"), Some(ae_s("https://api.example.com/v1")), Some(400), h_no_headers(), Some(ae_s("[{\"error\":{\"code\":\"model_not_found\"}}]")), None);
     h_hf(ae_s("a54"), ae_s("details"), Some(ae_s("https://api.example.com/v1")), Some(400), h_no_headers(), Some(ae_s("{\"error\":{\"details\":[{\"reason\":\"validationexception\"}]}}")), None);
@@ -251,9 +273,9 @@ fn h_cases_a5() {
 fn h_cases_a6() {
     let inner: AeCause = AeCause { message: ae_s("deep"), code: Some(ae_s("ECONNRESET")), inner: Vec::new() };
     let mid: AeCause = AeCause { message: ae_s("mid"), code: None, inner: Vec::new() };
-    mid.inner.push(inner);
+    h_push_cause(&mid.inner, inner);
     let outer: AeCause = AeCause { message: ae_s("outer"), code: None, inner: Vec::new() };
-    outer.inner.push(mid);
+    h_push_cause(&outer.inner, mid);
     h_hf(ae_s("a59"), ae_s("boom"), Some(ae_s("https://api.example.com/v1")), Some(500), h_no_headers(), Some(ae_s("oops")), Some(outer));
     h_hf(ae_s("a60"), ae_s("empty body"), Some(ae_s("https://api.example.com/v1")), Some(400), h_no_headers(), Some(ae_s("")), None);
     h_hf(ae_s("a61"), ae_s("at most 5 images allowed"), Some(ae_s("https://api.example.com/v1")), Some(400), h_no_headers(), None, None);
@@ -349,14 +371,14 @@ fn h_cases_d() {
     h_case(ae_s("d01"));
     let inner: AeCause = AeCause { message: ae_s("deep"), code: Some(ae_s("ECONNRESET")), inner: Vec::new() };
     let mid: AeCause = AeCause { message: ae_s("mid"), code: Some(ae_s("E_MID")), inner: Vec::new() };
-    mid.inner.push(inner);
+    h_push_cause(&mid.inner, inner);
     let outer: AeCause = AeCause { message: ae_s("outer"), code: None, inner: Vec::new() };
-    outer.inner.push(mid);
+    h_push_cause(&outer.inner, mid);
     str_println(h_show_error(ae_transport_error(ae_s("https://x"), outer)));
     h_case(ae_s("d02"));
     let plain: AeCause = AeCause { message: ae_s("plain deep"), code: None, inner: Vec::new() };
     let outer2: AeCause = AeCause { message: ae_s("outer"), code: Some(ae_s("E_OUT")), inner: Vec::new() };
-    outer2.inner.push(plain);
+    h_push_cause(&outer2.inner, plain);
     str_println(h_show_error(ae_transport_error(ae_s("https://x"), outer2)));
     h_case(ae_s("d03"));
     str_println(h_show_error(ae_network_read_error(ae_s("https://x/y"), 200, Some(outer))));
@@ -425,10 +447,10 @@ fn h_exec(label: Str, executor: AeExecutor, scoped: Vec<AeMiddleware>, per_call:
 
 fn h_cases_e1_0() {
     let shared: Vec<AeMiddleware> = Vec::new();
-    shared.push(ae_mw_pass(ae_s("m1")));
-    shared.push(ae_mw_pass(ae_s("m2")));
+    h_push_middleware(&shared, ae_mw_pass(ae_s("m1")));
+    h_push_middleware(&shared, ae_mw_pass(ae_s("m2")));
     let scoped: Vec<AeMiddleware> = Vec::new();
-    scoped.push(ae_mw_pass(ae_s("s1")));
+    h_push_middleware(&scoped, ae_mw_pass(ae_s("s1")));
     let ex1: AeExecutor = AeExecutor { shared: shared, handler: h_handler(0, ae_s("h1")), responses: Vec::new(), errors: Vec::new() };
     h_exec(ae_s("e01"), ex1, scoped, ae_mw_pass(ae_s("p1")), true, h_req(), h_state());
 }
@@ -439,12 +461,12 @@ fn h_ex_base(shared: Vec<AeMiddleware>, handler_kind: i64) -> AeExecutor {
 
 fn h_ex_with_response(shared: Vec<AeMiddleware>, handler_kind: i64, resp: AeResponse) -> AeExecutor {
     let ex: AeExecutor = h_ex_base(shared, handler_kind);
-    ex.responses.push(resp);
+    h_push_response(&ex.responses, resp);
     return ex;
 }
 
 fn h_ex_push_error(ex: &AeExecutor, error: AeError) -> void {
-    ex.errors.push(error);
+    h_push_error(&ex.errors, error);
 }
 
 fn h_ex_with_error(shared: Vec<AeMiddleware>, handler_kind: i64, error: AeError) -> AeExecutor {
@@ -458,7 +480,7 @@ fn h_cases_e1_1() {
     let sc: AeMiddleware = ae_mw_pass(ae_s("sc"));
     sc.kind = 1;
     sc.response_id = 0;
-    shared2.push(sc);
+    h_push_middleware(&shared2, sc);
     let ex2: AeExecutor = h_ex_with_response(shared2, 0, AeResponse { status: 201, headers: Vec::new(), body: ae_s("short"), read_failure: None, chunks: Vec::new() });
     h_exec(ae_s("e02"), ex2, Vec::new(), ae_mw_pass(ae_s("")), false, h_req(), h_state());
 }
@@ -468,7 +490,7 @@ fn h_cases_e1_2() {
     let se: AeMiddleware = ae_mw_pass(ae_s("se"));
     se.kind = 2;
     se.error_id = 0;
-    scoped3.push(se);
+    h_push_middleware(&scoped3, se);
     let ex3: AeExecutor = h_ex_with_error(Vec::new(), 0, ae_middleware_error(ae_s("scoped stop")));
     h_exec(ae_s("e03"), ex3, scoped3, ae_mw_pass(ae_s("")), false, h_req(), h_state());
 }
@@ -478,7 +500,7 @@ fn h_cases_e1_3() {
     let mu: AeMiddleware = ae_mw_pass(ae_s("mu"));
     mu.kind = 3;
     mu.mutate_url = ae_s("https://new.example/x");
-    shared4.push(mu);
+    h_push_middleware(&shared4, mu);
     let ex4: AeExecutor = AeExecutor { shared: shared4, handler: h_handler(4, ae_s("h1")), responses: Vec::new(), errors: Vec::new() };
     h_exec(ae_s("e04"), ex4, Vec::new(), ae_mw_pass(ae_s("")), false, h_req(), h_state());
 }
@@ -493,7 +515,7 @@ fn h_cases_e1_5() {
     let mr: AeMiddleware = ae_mw_pass(ae_s("mr"));
     mr.kind = 4;
     mr.raise_message = ae_s("Failure(\"mw boom\")");
-    shared6.push(mr);
+    h_push_middleware(&shared6, mr);
     let ex6: AeExecutor = AeExecutor { shared: shared6, handler: h_handler(0, ae_s("h1")), responses: Vec::new(), errors: Vec::new() };
     h_exec(ae_s("e06"), ex6, Vec::new(), ae_mw_pass(ae_s("")), false, h_req(), h_state());
 }
@@ -511,20 +533,20 @@ fn h_cases_e2_0() {
     let scoped7: Vec<AeMiddleware> = Vec::new();
     let n1: AeMiddleware = ae_mw_pass(ae_s("n1"));
     n1.kind = 5;
-    n1.nested_scoped.push(ae_mw_pass(ae_s("n2")));
-    scoped7.push(n1);
+    h_push_middleware(&n1.nested_scoped, ae_mw_pass(ae_s("n2")));
+    h_push_middleware(&scoped7, n1);
     let ex7: AeExecutor = AeExecutor { shared: Vec::new(), handler: h_handler(3, ae_s("h1")), responses: Vec::new(), errors: Vec::new() };
     h_exec(ae_s("e07"), ex7, scoped7, ae_mw_pass(ae_s("")), false, h_req(), h_state());
 }
 
 fn h_cases_e2_1() {
     let shared8: Vec<AeMiddleware> = Vec::new();
-    shared8.push(ae_mw_pass(ae_s("sh")));
+    h_push_middleware(&shared8, ae_mw_pass(ae_s("sh")));
     let scoped8: Vec<AeMiddleware> = Vec::new();
     let n1b: AeMiddleware = ae_mw_pass(ae_s("n1"));
     n1b.kind = 5;
-    n1b.nested_scoped.push(ae_mw_pass(ae_s("n2")));
-    scoped8.push(n1b);
+    h_push_middleware(&n1b.nested_scoped, ae_mw_pass(ae_s("n2")));
+    h_push_middleware(&scoped8, n1b);
     let ex8: AeExecutor = AeExecutor { shared: shared8, handler: h_handler(3, ae_s("h1")), responses: Vec::new(), errors: Vec::new() };
     h_exec(ae_s("e08"), ex8, scoped8, ae_mw_pass(ae_s("")), false, h_req(), h_state());
 }
@@ -571,14 +593,14 @@ fn h_cases_e3_0() {
     let shared13: Vec<AeMiddleware> = Vec::new();
     let t2: AeMiddleware = ae_mw_pass(ae_s("t2"));
     t2.kind = 6;
-    shared13.push(t2);
+    h_push_middleware(&shared13, t2);
     let ex13: AeExecutor = AeExecutor { shared: shared13, handler: h_handler(0, ae_s("h1")), responses: Vec::new(), errors: Vec::new() };
     h_exec(ae_s("e13"), ex13, Vec::new(), ae_mw_pass(ae_s("")), false, h_req(), h_state());
 }
 
 fn h_cases_e3_1() {
     let scoped14: Vec<AeMiddleware> = Vec::new();
-    scoped14.push(ae_mw_pass(ae_s("s1")));
+    h_push_middleware(&scoped14, ae_mw_pass(ae_s("s1")));
     let st14: AeExecState = h_state();
     st14.in_scoped = true;
     let ex14: AeExecutor = AeExecutor { shared: Vec::new(), handler: h_handler(0, ae_s("h1")), responses: Vec::new(), errors: Vec::new() };
@@ -635,8 +657,8 @@ fn h_opt_len(o: Option<Str>) -> Str {
 fn h_cases_f1() {
     h_case(ae_s("f01"));
     let resp: AeResponse = AeResponse { status: 200, headers: Vec::new(), body: ae_s("ab"), read_failure: None, chunks: Vec::new() };
-    resp.chunks.push(ae_s("a"));
-    resp.chunks.push(ae_s("b"));
+    h_push_str(&resp.chunks, ae_s("a"));
+    h_push_str(&resp.chunks, ae_s("b"));
     let rb: AeReadBody = ae_read_body(h_req(), resp);
     str_println(str_cat(ae_s("ok="), str_cat(h_bool(rb.ok), str_cat(ae_s(" chunks="), str_cat(h_show_log(rb.chunks), str_cat(ae_s(" body="), h_esc(rb.body)))))));
     h_case(ae_s("f02"));
@@ -722,16 +744,16 @@ fn h_chan(label: Str, http: Option<AeHttp>, driver: AeDriver, frames: Vec<Str>) 
 
 fn h_frames2(a: Str, b: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(a);
-    v.push(b);
+    h_push_str(&v, a);
+    h_push_str(&v, b);
     return v;
 }
 
 fn h_frames3(a: Str, b: Str, c: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(a);
-    v.push(b);
-    v.push(c);
+    h_push_str(&v, a);
+    h_push_str(&v, b);
+    h_push_str(&v, c);
     return v;
 }
 
@@ -809,8 +831,8 @@ fn h_exchange(id: Str, driver: AeDriver, frames: Vec<AeWsFrame>) -> AeExchange {
 
 fn h_text_frames2(a: Str, b: Str) -> Vec<AeWsFrame> {
     let v: Vec<AeWsFrame> = Vec::new();
-    v.push(AeWsFrame { is_binary: false, text: a });
-    v.push(AeWsFrame { is_binary: false, text: b });
+    h_push_wsframe(&v, AeWsFrame { is_binary: false, text: a });
+    h_push_wsframe(&v, AeWsFrame { is_binary: false, text: b });
     return v;
 }
 
@@ -823,7 +845,7 @@ fn h_done_driver() -> AeDriver {
 
 fn h_ok_outcomes() -> Vec<AeConnectOutcome> {
     let v: Vec<AeConnectOutcome> = Vec::new();
-    v.push(AeConnectOutcome { ok: true, checkpoint: ae_s(""), has_checkpoint: false, error: ae_make_error(ae_make_reason(ae_s(""), ae_s(""))) });
+    h_push_connectoutcome(&v, AeConnectOutcome { ok: true, checkpoint: ae_s(""), has_checkpoint: false, error: ae_make_error(ae_make_reason(ae_s(""), ae_s(""))) });
     return v;
 }
 
@@ -873,7 +895,7 @@ fn h_cases_g1() {
 
 fn h_err_outcomes() -> Vec<AeConnectOutcome> {
     let v: Vec<AeConnectOutcome> = Vec::new();
-    v.push(AeConnectOutcome { ok: false, checkpoint: ae_s(""), has_checkpoint: false, error: ae_opening_error(ae_s("dial failed"), ae_cause(ae_s("refused"))) });
+    h_push_connectoutcome(&v, AeConnectOutcome { ok: false, checkpoint: ae_s(""), has_checkpoint: false, error: ae_opening_error(ae_s("dial failed"), ae_cause(ae_s("refused"))) });
     return v;
 }
 
@@ -1005,7 +1027,7 @@ fn h_cases_g4_0() {
     h_case(ae_s("g14"));
     let pool: AePool = ae_make_pool(1, None, h_ok_outcomes());
     let frames: Vec<AeWsFrame> = Vec::new();
-    frames.push(AeWsFrame { is_binary: true, text: ae_s("bin") });
+    h_push_wsframe(&frames, AeWsFrame { is_binary: true, text: ae_s("bin") });
     let r1: AePoolRunOut = ae_pool_run(pool, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), frames));
     str_println(h_show_run(&r1));
     let r2: AePoolRunOut = ae_pool_run(r1.pool, ae_s("s"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
@@ -1017,7 +1039,7 @@ fn h_cases_g4_1() {
     h_case(ae_s("g15"));
     let pool2: AePool = ae_make_pool(1, None, h_ok_outcomes());
     let big_frames: Vec<AeWsFrame> = Vec::new();
-    big_frames.push(AeWsFrame { is_binary: false, text: h_repeat(ae_s("a"), 16777217) });
+    h_push_wsframe(&big_frames, AeWsFrame { is_binary: false, text: h_repeat(ae_s("a"), 16777217) });
     let r3: AePoolRunOut = ae_pool_run(pool2, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), big_frames));
     str_println(h_show_run(&r3));
     str_println(h_show_pool(&r3.pool));
@@ -1126,7 +1148,7 @@ fn h_cases_g6_0() {
 }
 
 fn h_outcomes_push(v: &Vec<AeConnectOutcome>, o: AeConnectOutcome) -> void {
-    v.push(o);
+    h_push_connectoutcome(&v, o);
 }
 
 fn h_outcomes_fail_ok() -> Vec<AeConnectOutcome> {
@@ -1157,7 +1179,7 @@ fn h_cases_g6_1() {
 fn h_cases_g6_2() {
     h_case(ae_s("g24"));
     let outcomes2: Vec<AeConnectOutcome> = Vec::new();
-    outcomes2.push(AeConnectOutcome { ok: true, checkpoint: ae_s("{\"seed\":1}"), has_checkpoint: true, error: ae_make_error(ae_make_reason(ae_s(""), ae_s(""))) });
+    h_push_connectoutcome(&outcomes2, AeConnectOutcome { ok: true, checkpoint: ae_s("{\"seed\":1}"), has_checkpoint: true, error: ae_make_error(ae_make_reason(ae_s(""), ae_s(""))) });
     let pool2: AePool = ae_make_pool(1, None, outcomes2);
     let r4: AePoolRunOut = ae_pool_run(pool2, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
     str_println(h_show_run(&r4));
