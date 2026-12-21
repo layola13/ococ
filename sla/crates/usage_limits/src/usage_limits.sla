@@ -48,6 +48,16 @@
 @import "../../json/src/json.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 
+// P2 face57: shared push helpers (volume convergence).
+fn ul_push_header(v: &Vec<UlHeader>, x: UlHeader) { v.push(x); }
+fn ul_push_httpcall(v: &Vec<UlHttpCall>, x: UlHttpCall) { v.push(x); }
+fn ul_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn ul_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn ul_push_budgetmodel(v: &Vec<UlBudgetModel>, x: UlBudgetModel) { v.push(x); }
+fn ul_push_budget(v: &Vec<UlBudget>, x: UlBudget) { v.push(x); }
+fn ul_push_announced(v: &Vec<UlAnnounced>, x: UlAnnounced) { v.push(x); }
+
+
 fn ul_lit(s: string) -> Str {
     return str_from_string(s);
 }
@@ -193,11 +203,11 @@ fn ul_header(name: Str, value: Str) -> UlHeader {
 // the sign-in chose an organization.
 fn ul_console_headers(access: Str, metadata: &Vec<JsonTField>) -> Vec<UlHeader> {
     let out: Vec<UlHeader> = Vec::new();
-    out.push(ul_header(ul_lit("authorization"), str_cat(ul_lit("Bearer "), access)));
+    ul_push_header(&out, ul_header(ul_lit("authorization"), str_cat(ul_lit("Bearer "), access)));
     match ul_assoc(metadata, ul_lit("orgID")) {
         Some(v) => {
             match json_as_string(&v) {
-                Some(org_id) => { out.push(ul_header(ul_lit("x-org-id"), org_id)); },
+                Some(org_id) => { ul_push_header(&out, ul_header(ul_lit("x-org-id"), org_id)); },
                 None => { }
             }
         },
@@ -269,7 +279,7 @@ struct UlHttpOut {
 // (first exact-URL match). An unscripted URL is a transport
 // error naming the URL, on both sides of the differential.
 fn ul_http_get(config: &UlConfig, state: UlState, url: Str, headers: Vec<UlHeader>) -> UlHttpOut {
-    state.http_calls.push(UlHttpCall { url: url, headers: headers });
+    ul_push_httpcall(&state.http_calls, UlHttpCall { url: url, headers: headers });
     let i: i64 = 0;
     while i < len(config.http_script) {
         if str_equal(config.http_script[i].url, url) {
@@ -293,11 +303,11 @@ fn ul_i64_str(n: i64) -> Str {
     let v: u64 = if neg { ((0 - (n + 1)) as u64) + 1 } else { n as u64 };
     let digits: Vec<u8> = Vec::new();
     let x: u64 = v;
-    while x > 0 { digits.push((48 + (x % 10)) as u8); x = x / 10; }
+    while x > 0 { ul_push_u8(&digits, (48 + (x % 10)) as u8); x = x / 10; }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45); };
+    if neg { ul_push_u8(&out, 45); };
     let i: u64 = len(digits);
-    while i > 0 { i = i - 1; out.push(digits[i]); }
+    while i > 0 { i = i - 1; ul_push_u8(&out, digits[i]); }
     return str_from_vec(out);
 }
 
@@ -400,8 +410,8 @@ fn ul_literal_field(fields: &Vec<JsonTField>, name: Str, allowed: &Vec<Str>) -> 
 
 fn ul_allowed2(a: string, b: string) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(ul_lit(a));
-    out.push(ul_lit(b));
+    ul_push_str(&out, ul_lit(a));
+    ul_push_str(&out, ul_lit(b));
     return out;
 }
 
@@ -514,7 +524,7 @@ fn ul_strip_colons(s: Str) -> Str {
     let i: u64 = 0;
     while i < s.len {
         let c: i64 = str_byte(s, i);
-        if c != 58 { out.push(c as u8); };
+        if c != 58 { ul_push_u8(&out, c as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -587,7 +597,7 @@ fn ul_budget_models_of(items: Vec<JsonT>) -> Option<Vec<UlBudgetModel>> {
     let i: i64 = 0;
     while i < len(items) {
         match ul_budget_model_of(&items[i]) {
-            Some(model) => { out.push(model); },
+            Some(model) => { ul_push_budgetmodel(&out, model); },
             None => { return None; }
         }
         i = i + 1;
@@ -601,7 +611,7 @@ fn ul_budget_vendors_of(items: Vec<JsonT>) -> Option<Vec<Str>> {
     while i < len(items) {
         let fields: Vec<JsonTField> = match ul_object_fields(&items[i]) { Some(f) => { f }, None => { return None; } };
         match ul_string_field(&fields, ul_lit("name")) {
-            Some(name) => { out.push(name); },
+            Some(name) => { ul_push_str(&out, name); },
             None => { return None; }
         }
         i = i + 1;
@@ -712,7 +722,7 @@ fn ul_budgets_of_items(items: Vec<JsonT>) -> Option<Vec<UlBudget>> {
     let i: i64 = 0;
     while i < len(items) {
         match ul_budget_of_json(&items[i]) {
-            Some(budget) => { out.push(budget); },
+            Some(budget) => { ul_push_budget(&out, budget); },
             None => { return None; }
         }
         i = i + 1;
@@ -740,12 +750,12 @@ fn ul_budgets_of_body(body: Str) -> Result<Vec<UlBudget>, UlUnavailable> {
 
 fn ul_budgets_headers(credential: &UlCredential) -> Vec<UlHeader> {
     let headers: Vec<UlHeader> = Vec::new();
-    headers.push(ul_header(ul_lit("accept"), ul_lit("application/json")));
+    ul_push_header(&headers, ul_header(ul_lit("accept"), ul_lit("application/json")));
     let metadata: Vec<JsonTField> = ul_metadata_of(credential);
     let console: Vec<UlHeader> = ul_console_headers(ul_access_of(credential), &metadata);
     let i: i64 = 0;
     while i < len(console) {
-        headers.push(console[i]);
+        ul_push_header(&headers, console[i]);
         i = i + 1;
     }
     return headers;
@@ -814,9 +824,9 @@ fn ul_go_of_body(body: Str) -> Result<Option<UlGo>, UlUnavailable> {
 fn ul_read_go(config: &UlConfig, state: UlState, server: Str, credential: &UlCredential, workspace_id: Str) -> UlGoOut {
     let url: Str = str_cat(ul_origin_of(server), ul_lit("/zen/go/v1/usage"));
     let headers: Vec<UlHeader> = Vec::new();
-    headers.push(ul_header(ul_lit("accept"), ul_lit("application/json")));
-    headers.push(ul_header(ul_lit("authorization"), str_cat(ul_lit("Bearer "), ul_access_of(credential))));
-    headers.push(ul_header(ul_lit("x-opencode-org-id"), workspace_id));
+    ul_push_header(&headers, ul_header(ul_lit("accept"), ul_lit("application/json")));
+    ul_push_header(&headers, ul_header(ul_lit("authorization"), str_cat(ul_lit("Bearer "), ul_access_of(credential))));
+    ul_push_header(&headers, ul_header(ul_lit("x-opencode-org-id"), workspace_id));
     let out: UlHttpOut = ul_http_get(config, state, url, headers);
     return match out.result {
         Err(cause) => {
@@ -846,13 +856,13 @@ fn ul_announce(config: &UlConfig, state: UlState, workspace_id: Str) -> UlState 
                 return state;
             };
             state.announced[i].at = now;
-            state.refresh_log.push(ul_lit("opencode"));
+            ul_push_str(&state.refresh_log, ul_lit("opencode"));
             return state;
         };
         i = i + 1;
     }
-    state.announced.push(UlAnnounced { workspace_id: workspace_id, at: now });
-    state.refresh_log.push(ul_lit("opencode"));
+    ul_push_announced(&state.announced, UlAnnounced { workspace_id: workspace_id, at: now });
+    ul_push_str(&state.refresh_log, ul_lit("opencode"));
     return state;
 }
 

@@ -5,6 +5,13 @@
 // backslash doubled, other bytes as \xHH).
 @import "../src/usage_limits.sla"
 
+// P2 face57: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_announced(v: &Vec<UlAnnounced>, x: UlAnnounced) { v.push(x); }
+fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_httpscript(v: &Vec<UlHttpScript>, x: UlHttpScript) { v.push(x); }
+
+
 fn lit(s: string) -> Str { return str_from_string(s); }
 
 fn esc(s: Str) -> Str {
@@ -13,17 +20,17 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            h_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -35,7 +42,7 @@ fn hex16(n: u64) -> Str {
     let shift: i64 = 60;
     while shift >= 0 {
         let d: u64 = (n >> (shift as u64)) & 15;
-        if d < 10 { out.push((48 + d as i64) as u8); } else { out.push((87 + d as i64) as u8); };
+        if d < 10 { h_push_u8(&out, (48 + d as i64) as u8); } else { h_push_u8(&out, (87 + d as i64) as u8); };
         shift = shift - 4;
     }
     return str_from_vec(out);
@@ -165,7 +172,7 @@ fn ann_dump(announced: &Vec<UlAnnounced>) -> Str {
     let sorted: Vec<UlAnnounced> = Vec::new();
     let i: i64 = 0;
     while i < len(announced) {
-        sorted.push(announced[i]);
+        h_push_announced(&sorted, announced[i]);
         i = i + 1;
     }
     i = 1;
@@ -209,22 +216,22 @@ fn meta0() -> Vec<JsonTField> { return Vec::new(); }
 
 fn meta1(a: JsonTField) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
-    out.push(a);
+    h_push_jsontfield(&out, a);
     return out;
 }
 
 fn meta2(a: JsonTField, b: JsonTField) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
-    out.push(a);
-    out.push(b);
+    h_push_jsontfield(&out, a);
+    h_push_jsontfield(&out, b);
     return out;
 }
 
 fn meta3(a: JsonTField, b: JsonTField, c: JsonTField) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
-    out.push(a);
-    out.push(b);
-    out.push(c);
+    h_push_jsontfield(&out, a);
+    h_push_jsontfield(&out, b);
+    h_push_jsontfield(&out, c);
     return out;
 }
 
@@ -238,14 +245,14 @@ fn script_err(url: string, error: string) -> UlHttpScript {
 
 fn scripts1(a: UlHttpScript) -> Vec<UlHttpScript> {
     let out: Vec<UlHttpScript> = Vec::new();
-    out.push(a);
+    h_push_httpscript(&out, a);
     return out;
 }
 
 fn scripts2(a: UlHttpScript, b: UlHttpScript) -> Vec<UlHttpScript> {
     let out: Vec<UlHttpScript> = Vec::new();
-    out.push(a);
-    out.push(b);
+    h_push_httpscript(&out, a);
+    h_push_httpscript(&out, b);
     return out;
 }
 
