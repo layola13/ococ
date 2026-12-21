@@ -1,0 +1,4 @@
+name = "claude_agent_proc"
+deps = ["str_util", "filename_util", "json"]
+entry = "src/claude_agent_proc.sla"
+oracle = "lib/claude_agent_proc.ml @ e5af7620 (+ real lib/json.ml, Provider_plugins.Claude_agent stub face from AE11-S14-PRE oracle stubs)"

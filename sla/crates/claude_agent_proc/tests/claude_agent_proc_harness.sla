@@ -1,0 +1,1180 @@
+// Differential harness for claude_agent_proc. Mirrors
+// claude_agent_proc_oracle.ml case for case: pure surfaces
+// directly, process scenarios over the injected-script IO
+// model scripting the same frames/outcomes the oracle's
+// real fake-claude child produces.
+@import "../src/claude_agent_proc.sla"
+@import "../../env_util/src/env_util.sla"
+
+fn lit(s: string) -> Str { return str_from_string(s); }
+
+fn esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 92 {
+            out.push(92); out.push(92);
+        } else if b == 10 {
+            out.push(92); out.push(110);
+        } else if b == 13 {
+            out.push(92); out.push(114);
+        } else if b == 9 {
+            out.push(92); out.push(116);
+        } else if b < 32 || b > 126 {
+            out.push(92); out.push(120);
+            out.push(cap_sha_hex_digit((b as u64) >> 4));
+            out.push(cap_sha_hex_digit((b as u64) & 15));
+        } else {
+            out.push(b as u8);
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn line(label: string, value: Str) {
+    str_print(lit(label));
+    str_print(lit("="));
+    str_println(esc(value));
+}
+
+fn line_s(label: Str, value: Str) {
+    str_print(label);
+    str_print(lit("="));
+    str_println(esc(value));
+}
+
+fn opts(items: Vec<Str>) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { out = str_cat(out, lit(",")); };
+        out = str_cat(out, items[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn opt_s(value: Option<Str>) -> Str {
+    return match value {
+        Some(s) => { s },
+        None => { lit("-") }
+    };
+}
+
+fn b_s(value: bool) -> Str {
+    if value { return lit("1"); };
+    return lit("0");
+}
+
+fn pairs_s(pairs: Vec<CapPair>) -> Str {
+    let items: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(pairs) {
+        items.push(str_cat(
+            str_cat(pairs[i].key, lit("=")), pairs[i].val));
+        i = i + 1;
+    }
+    return opts(items);
+}
+
+fn pj(s: string) -> JsonT {
+    return match jsonm_parse(lit(s)) {
+        Some(v) => { v },
+        None => { JsonT::JNull }
+    };
+}
+
+fn env1(k: string, v: string) -> Vec<CapPair> {
+    let env: Vec<CapPair> = Vec::new();
+    env.push(cap_pair(k, v));
+    return env;
+}
+
+fn env2(k1: string, v1: string, k2: string, v2: string) -> Vec<CapPair> {
+    let env: Vec<CapPair> = Vec::new();
+    env.push(cap_pair(k1, v1));
+    env.push(cap_pair(k2, v2));
+    return env;
+}
+
+fn no_env() -> Vec<CapPair> {
+    let env: Vec<CapPair> = Vec::new();
+    return env;
+}
+
+fn cwd_s() -> Str {
+    return match sys_getenv_opt(lit("CAP_CWD")) {
+        Some(v) => { v },
+        None => { lit("/nonexistent") }
+    };
+}
+
+fn fix_s() -> Str {
+    return match sys_getenv_opt(lit("CAP_FIX")) {
+        Some(v) => { v },
+        None => { lit("/nonexistent") }
+    };
+}
+
+fn result_s(result: CapResult, ok_value: Str) -> Str {
+    if result.ended {
+        return str_cat(lit("ended:"), result.msg);
+    };
+    return str_cat(lit("ok:"), ok_value);
+}
+
+fn frame_result_s(result: CapResult) -> Str {
+    if result.ended {
+        return str_cat(lit("ended:"), result.msg);
+    };
+    return str_cat(lit("ok:"), json_t_to_string(result.frame));
+}
+
+fn status_s(holder: &Vec<CapProc>) -> Str {
+    if !holder[0].has_exit { return lit("none"); };
+    if holder[0].exit_kind == 0 {
+        return str_cat(lit("exited:"), cap_i64_str(holder[0].exit_code));
+    };
+    if holder[0].exit_kind == 1 {
+        return str_cat(lit("signaled:"), cap_i64_str(holder[0].exit_code));
+    };
+    return str_cat(lit("stopped:"), cap_i64_str(holder[0].exit_code));
+}
+
+fn print_sent(label: Str, holder: &Vec<CapProc>) {
+    line_s(str_cat(label, lit(".sent_count")), cap_i64_str(len(holder[0].sent)));
+    let i: i64 = 0;
+    while i < len(holder[0].sent) {
+        let sent: Str = holder[0].sent[i];
+        let body: Str = sent;
+        if body.len > 0 && str_byte(body, body.len - 1) == 10 {
+            body = str_sub(body, 0, body.len - 1);
+        };
+        line_s(str_cat(str_cat(label, lit(".sent")), cap_i64_str(i)), body);
+        i = i + 1;
+    }
+}
+
+fn fake_holder(mode: string, tag: string, script: CapScript) -> Vec<CapProc> {
+    let fake: Str = match sys_getenv_opt(lit("CAP_FAKE")) {
+        Some(v) => { v },
+        None => { lit("/nonexistent") }
+    };
+    let python: Str = match sys_getenv_opt(lit("CAP_PYTHON")) {
+        Some(v) => { v },
+        None => { lit("python3") }
+    };
+    let args: Vec<Str> = Vec::new();
+    args.push(fake);
+    args.push(lit(mode));
+    args.push(str_cat(
+        str_cat(cwd_s(), lit("/received-")), str_cat(lit(tag), lit(".log"))));
+    let base: Vec<Str> = Vec::new();
+    let connection: Vec<CapPair> = Vec::new();
+    let holder: Vec<CapProc> = Vec::new();
+    cap_holder_init(&holder);
+    cap_spawn_into(
+        &holder, base, python, cwd_s(), connection, None, args, script);
+    return holder;
+}
+
+fn chunks_of(items: Vec<string>) -> Vec<CapChunk> {
+    let chunks: Vec<CapChunk> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        chunks.push(cap_chunk_data(lit(items[i])));
+        i = i + 1;
+    }
+    return chunks;
+}
+
+fn script_chunks(items: Vec<string>) -> CapScript {
+    let script: CapScript = cap_script_new();
+    script.chunks = chunks_of(items);
+    return script;
+}
+
+fn waits_exited(code: i64) -> Vec<CapWait> {
+    let waits: Vec<CapWait> = Vec::new();
+    waits.push(cap_wait_exited(code));
+    return waits;
+}
+
+fn uuid_shape(u: Str) -> Str {
+    let hexish: bool = true;
+    let i: u64 = 0;
+    while i < u.len {
+        let b: i64 = str_byte(u, i);
+        let ok: bool = (b >= 48 && b <= 57) || (b >= 97 && b <= 102)
+            || b == 45;
+        if !ok { hexish = false; };
+        i = i + 1;
+    }
+    let dash: bool = str_byte(u, 8) == 45 && str_byte(u, 13) == 45
+        && str_byte(u, 18) == 45 && str_byte(u, 23) == 45;
+    let out: Str = str_cat(lit("len="), cap_i64_str(u.len as i64));
+    out = str_cat(out, str_cat(lit(",dash="), b_s(dash)));
+    out = str_cat(out, lit(",ver="));
+    out = str_cat(out, str_sub(u, 14, 1));
+    out = str_cat(out, lit(",var="));
+    let var_byte: i64 = str_byte(u, 19);
+    let var_ok: bool = var_byte == 56 || var_byte == 57
+        || var_byte == 97 || var_byte == 98;
+    out = str_cat(out, b_s(var_ok));
+    out = str_cat(out, str_cat(lit(",hex="), b_s(hexish)));
+    return out;
+}
+
+fn pure_cases_0() {
+    let home: Vec<CapPair> = env1("HOME", "/home/x");
+    let empty: Vec<CapPair> = no_env();
+    line("cap.constants", str_cat(
+        str_cat(cap_provider_id(), lit("/")),
+        str_cat(cap_package(), str_cat(lit("/"), cap_setup_url()))));
+    let isolation: Vec<CapOptPair> = cap_isolation_env();
+    let iso_items: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(isolation) {
+        let val: Str = lit("-");
+        if isolation[i].has { val = isolation[i].val; };
+        iso_items.push(str_cat(
+            str_cat(isolation[i].key, lit("=")), val));
+        i = i + 1;
+    }
+    line("cap.isolation_env", opts(iso_items));
+    // PRE 6 rows, verbatim cases
+    line("claude_agent_proc.home_of", str_cat(
+        str_cat(cap_home_of(&home), lit("/")), cap_home_of(&empty)));
+}
+
+fn pure_cases_1() {
+    let home: Vec<CapPair> = env1("HOME", "/home/x");
+    let empty: Vec<CapPair> = no_env();
+    line("claude_agent_proc.config_dirs", opts(cap_config_dirs(
+        &home, cwd_s(),
+        Some(pj("[\"~/.claude-work\",\"/abs/dir\"]")))));
+    let headers: Vec<CapPair> = Vec::new();
+    headers.push(cap_pair("X-Test", "1"));
+    line("claude_agent_proc.connection_env", pairs_s(cap_connection_env(
+        &home, cwd_s(),
+        Some(pj("{\"baseURL\":\"https://example.invalid\",\"apiKey\":\"fake-key\",\"configDir\":\"~/.claude\"}")),
+        Some(headers),
+        Some(pj("{\"a\":1}")))));
+    line("claude_agent_proc.argv", opts(cap_argv(
+        Some(lit("opus")), Some(lit("high")), true,
+        Some(lit("ses_1")), None, false)));
+}
+
+fn pure_cases_2() {
+    let home: Vec<CapPair> = env1("HOME", "/home/x");
+    let empty: Vec<CapPair> = no_env();
+    line("claude_agent_proc.argv_resume", opts(cap_argv(
+        None, None, false, Some(lit("ses_1")), Some(lit("ses_0")), true)));
+    let tools: Vec<CapToolDef> = Vec::new();
+    tools.push(CapToolDef {
+        name: lit("read"), description: lit("Read"),
+        input_schema: pj("{}"),
+    });
+    line("claude_agent_proc.initialize", json_t_to_string(
+        cap_initialize_request(true, cap_system_preset_append(lit("extra")), tools)));
+    // home_of variants
+    let variants: Vec<Str> = Vec::new();
+    let e1: Vec<CapPair> = env1("HOME", "");
+    variants.push(cap_home_of(&e1));
+    let e2: Vec<CapPair> = env1("HOME", "/");
+    variants.push(cap_home_of(&e2));
+    let e3: Vec<CapPair> = env1("HOME", "rel");
+    variants.push(cap_home_of(&e3));
+    let e4: Vec<CapPair> = env2("HOME", "/first", "HOME", "/second");
+    variants.push(cap_home_of(&e4));
+    line("cap.home_of_variants", opts(variants));
+}
+
+fn pure_cases_3() {
+    let home: Vec<CapPair> = env1("HOME", "/home/x");
+    let empty: Vec<CapPair> = no_env();
+    // config_dirs variants
+    line("cap.config_dirs_none", opts(cap_config_dirs(&home, cwd_s(), None)));
+    line("cap.config_dirs_string", opts(cap_config_dirs(
+        &home, cwd_s(), Some(pj("\"~/one\"")))));
+    line("cap.config_dirs_mixed", opts(cap_config_dirs(
+        &home, cwd_s(),
+        Some(pj("[\"rel/dir\",3,null,\"\",\"~\",\"~/\",\"./dot\",\"../up\",true,{}]")))));
+}
+
+fn pure_cases_4() {
+    let home: Vec<CapPair> = env1("HOME", "/home/x");
+    let empty: Vec<CapPair> = no_env();
+    let root_home: Vec<CapPair> = env1("HOME", "/");
+    line("cap.config_dirs_home_root", opts(cap_config_dirs(
+        &root_home, cwd_s(), Some(pj("\"~/x\"")))));
+    let rel_home: Vec<CapPair> = env1("HOME", "relhome");
+    line("cap.config_dirs_home_rel", opts(cap_config_dirs(
+        &rel_home, cwd_s(), Some(pj("\"~/x\"")))));
+    line("cap.config_dirs_home_unset", opts(cap_config_dirs(
+        &empty, cwd_s(), Some(pj("\"~/x\"")))));
+}
+
+fn pure_cases_5() {
+    let home: Vec<CapPair> = env1("HOME", "/home/x");
+    let empty: Vec<CapPair> = no_env();
+    line("cap.config_dirs_nonstring", opts(cap_config_dirs(
+        &home, cwd_s(), Some(pj("5")))));
+    // connection_env variants
+    line("cap.connection_none", pairs_s(cap_connection_env(
+        &home, cwd_s(), None, None, None)));
+    let headers2: Vec<CapPair> = Vec::new();
+    headers2.push(cap_pair("A", "1"));
+    headers2.push(cap_pair("B", "2"));
+    line("cap.connection_all", pairs_s(cap_connection_env(
+        &home, cwd_s(),
+        Some(pj("{\"baseURL\":\"https://b\",\"apiKey\":\"k\",\"authToken\":\"t\",\"headerTimeout\":1500.9,\"chunkTimeout\":-5.5,\"configDir\":[\"/first\",\"/second\"]}")),
+        Some(headers2),
+        Some(pj("{\"x\":true}")))));
+}
+
+fn pure_cases_6_0() {
+    let home: Vec<CapPair> = env1("HOME", "/home/x");
+    let empty: Vec<CapPair> = no_env();
+    line("cap.connection_timeouts", pairs_s(cap_connection_env(
+        &home, cwd_s(),
+        Some(pj("{\"headerTimeout\":1e3,\"chunkTimeout\":\"9000\"}")),
+        None, None)));
+}
+
+fn pure_cases_6_1() {
+    let home: Vec<CapPair> = env1("HOME", "/home/x");
+    let empty: Vec<CapPair> = no_env();
+    let no_headers: Vec<CapPair> = Vec::new();
+    let timeout_settings: Vec<JsonTField> = timeout_settings_fields();
+    line("cap.connection_timeout_types", pairs_s(cap_connection_env(
+        &home, cwd_s(),
+        Some(JsonT::JObject(timeout_settings)),
+        Some(no_headers),
+        Some(pj("{}")))));
+}
+
+fn pure_cases_6_2() {
+    let home: Vec<CapPair> = env1("HOME", "/home/x");
+    let empty: Vec<CapPair> = no_env();
+    let body_variants: Vec<Str> = Vec::new();
+    body_variants.push(pairs_s(cap_connection_env(
+        &home, cwd_s(), None, None, Some(pj("[1]")))));
+    body_variants.push(pairs_s(cap_connection_env(
+        &home, cwd_s(), None, None, Some(pj("\"s\"")))));
+    body_variants.push(pairs_s(cap_connection_env(
+        &home, cwd_s(), None, None, Some(pj("null")))));
+    body_variants.push(pairs_s(cap_connection_env(
+        &home, cwd_s(), Some(pj("\"notobject\"")), None, None)));
+    line("cap.connection_body_variants", opts(body_variants));
+}
+
+fn pure_cases_6() {
+    pure_cases_6_0();
+    pure_cases_6_1();
+    pure_cases_6_2();
+}
+
+fn pure_cases_7() {
+    let home: Vec<CapPair> = env1("HOME", "/home/x");
+    let empty: Vec<CapPair> = no_env();
+    // without_default_folder
+    let conn1: Vec<CapPair> = Vec::new();
+    conn1.push(cap_pair("CLAUDE_CONFIG_DIR", "/home/x/.claude"));
+    conn1.push(cap_pair("A", "1"));
+    line("cap.without_default", pairs_s(
+        cap_without_default_folder(&home, conn1)));
+    let inherited: Vec<CapPair> = env2(
+        "HOME", "/home/x", "CLAUDE_CONFIG_DIR", "/elsewhere");
+    let conn2: Vec<CapPair> = env1("CLAUDE_CONFIG_DIR", "/home/x/.claude");
+    line("cap.without_default_inherited", pairs_s(
+        cap_without_default_folder(&inherited, conn2)));
+    let inherited_empty: Vec<CapPair> = env2(
+        "HOME", "/home/x", "CLAUDE_CONFIG_DIR", "");
+    let conn3: Vec<CapPair> = env1("CLAUDE_CONFIG_DIR", "/home/x/.claude");
+    line("cap.without_default_inherited_empty", pairs_s(
+        cap_without_default_folder(&inherited_empty, conn3)));
+}
+
+fn pure_cases_8() {
+    let home: Vec<CapPair> = env1("HOME", "/home/x");
+    let empty: Vec<CapPair> = no_env();
+    let conn4: Vec<CapPair> = env1("CLAUDE_CONFIG_DIR", "/home/x/.claude-work");
+    line("cap.without_default_other", pairs_s(
+        cap_without_default_folder(&home, conn4)));
+    let conn5: Vec<CapPair> = env1("A", "1");
+    line("cap.without_default_absent", pairs_s(
+        cap_without_default_folder(&home, conn5)));
+    let conn6: Vec<CapPair> = Vec::new();
+    conn6.push(cap_pair("CLAUDE_CONFIG_DIR", "/home/x/.claude"));
+    conn6.push(cap_pair("CLAUDE_CONFIG_DIR", "/other"));
+    line("cap.without_default_dup", pairs_s(
+        cap_without_default_folder(&home, conn6)));
+}
+
+fn pure_cases_9() {
+    let home: Vec<CapPair> = env1("HOME", "/home/x");
+    let empty: Vec<CapPair> = no_env();
+    let conn7: Vec<CapPair> = env1("CLAUDE_CONFIG_DIR", "/.claude");
+    line("cap.without_default_home_root", pairs_s(
+        cap_without_default_folder(&empty, conn7)));
+}
+
+fn add_tool(
+    defs: &Vec<CapToolDef>, name: Str, description: Str, schema: JsonT
+) {
+    defs.push(CapToolDef {
+        name: name, description: description, input_schema: schema,
+    });
+}
+
+fn timeout_settings_fields() -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(cap_jfield("headerTimeout", JsonT::JBool(true)));
+    fields.push(cap_jfield("chunkTimeout", JsonT::JNumber(lit("abc"))));
+    fields.push(cap_jfield("baseURL", JsonT::JNumber(lit("7"))));
+    fields.push(cap_jfield("apiKey", JsonT::JNull));
+    return fields;
+}
+
+fn pure_cases() {
+    pure_cases_0();
+    pure_cases_1();
+    pure_cases_2();
+    pure_cases_3();
+    pure_cases_4();
+    pure_cases_5();
+    pure_cases_6();
+    pure_cases_7();
+    pure_cases_8();
+    pure_cases_9();
+}
+
+fn repeat_str(s: string, n: i64) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < n {
+        out = str_cat(out, lit(s));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn pure_cases2_0() {
+    let fix: Str = fix_s();
+    let long_name: Str = repeat_str("a", 60);
+    // which_claude against the fixture tree
+    let w1: Vec<CapPair> = env2(
+        "OPENCODE_CLAUDE_PATH", "/opt/claude", "PATH", "/none");
+    line("cap.which_override", opt_s(cap_which_claude(&w1)));
+    let w2: Vec<CapPair> = Vec::new();
+    w2.push(cap_pair("OPENCODE_CLAUDE_PATH", ""));
+    w2.push(CapPair {
+        key: lit("PATH"),
+        val: str_cat(str_cat(fix, lit("/bin1:")), str_cat(fix, lit("/bin2"))),
+    });
+    line("cap.which_path", opt_s(cap_which_claude(&w2)));
+    let w3: Vec<CapPair> = no_env();
+    line("cap.which_none", opt_s(cap_which_claude(&w3)));
+}
+
+fn pure_cases2_1() {
+    let fix: Str = fix_s();
+    let long_name: Str = repeat_str("a", 60);
+    let w4: Vec<CapPair> = env1("PATH", "");
+    line("cap.which_empty_path", opt_s(cap_which_claude(&w4)));
+    let w5: Vec<CapPair> = Vec::new();
+    w5.push(CapPair {
+        key: lit("PATH"),
+        val: str_cat(fix, lit("/bin1:/nonexistent")),
+    });
+    line("cap.which_no_match", opt_s(cap_which_claude(&w5)));
+    let w6: Vec<CapPair> = Vec::new();
+    w6.push(CapPair {
+        key: lit("PATH"),
+        val: str_cat(lit(":"), str_cat(fix, lit("/bin1"))),
+    });
+    line("cap.which_empty_entry", opt_s(cap_which_claude(&w6)));
+}
+
+fn pure_cases2_2() {
+    let fix: Str = fix_s();
+    let long_name: Str = repeat_str("a", 60);
+    let w7: Vec<CapPair> = Vec::new();
+    w7.push(CapPair {
+        key: lit("PATH"),
+        val: str_cat(fix, lit("/bin1:")),
+    });
+    line("cap.which_trailing_colon", opt_s(cap_which_claude(&w7)));
+    // uuid
+    let fallback: Vec<i64> = Vec::new();
+    let fi: i64 = 0;
+    while fi < 16 {
+        fallback.push(fi * 17);
+        fi = fi + 1;
+    }
+    line("cap.uuid_shape", uuid_shape(cap_uuid(fallback)));
+    let bytes16: Vec<u8> = Vec::new();
+    let bi: i64 = 0;
+    while bi < 16 {
+        bytes16.push(bi as u8);
+        bi = bi + 1;
+    }
+    line("cap.uuid_bytes", cap_uuid_format(bytes16));
+}
+
+fn pure_cases2_3() {
+    let fix: Str = fix_s();
+    let long_name: Str = repeat_str("a", 60);
+    let ff: Vec<u8> = Vec::new();
+    let fj: i64 = 0;
+    while fj < 16 {
+        ff.push(255);
+        fj = fj + 1;
+    }
+    line("cap.uuid_bytes_ff", cap_uuid_format(ff));
+    let partial_data: Vec<u8> = Vec::new();
+    partial_data.push(222);
+    partial_data.push(173);
+    partial_data.push(190);
+    partial_data.push(239);
+    line("cap.uuid_partial", cap_uuid_from_bytes(
+        str_from_vec(partial_data), 4));
+    // argv variants
+    line("cap.argv_minimal", opts(cap_argv(
+        None, None, false, None, None, true)));
+}
+
+fn pure_cases2_4() {
+    let fix: Str = fix_s();
+    let long_name: Str = repeat_str("a", 60);
+    line("cap.argv_effort_only", opts(cap_argv(
+        None, Some(lit("low")), true, None, Some(lit("r1")), false)));
+    line("cap.argv_websearch", opts(cap_argv_websearch()));
+    // Provider_plugins.Claude_agent mirror surface
+    line("cap.pp_constants", str_cat(
+        str_cat(cap_pp_provider_id(), lit("/")),
+        str_cat(cap_pp_integration_name(), str_cat(
+            lit("/"),
+            str_cat(cap_pp_setup_url(), str_cat(
+                lit("/"), cap_pp_tool_prefix()))))));
+}
+
+fn pure_cases2_5() {
+    let fix: Str = fix_s();
+    let long_name: Str = repeat_str("a", 60);
+    let short_items: Vec<Str> = Vec::new();
+    short_items.push(cap_pp_short_tool_name(lit("read")));
+    short_items.push(cap_pp_short_tool_name(str_empty()));
+    short_items.push(cap_pp_short_tool_name(lit("a b/c.d")));
+    short_items.push(cap_pp_short_tool_name(long_name));
+    short_items.push(cap_pp_short_tool_name(repeat_str("b", 49)));
+    short_items.push(cap_pp_short_tool_name(repeat_str("b", 50)));
+    short_items.push(cap_pp_short_tool_name(lit("café")));
+    line("cap.pp_short", opts(short_items));
+    let tools_re: Vec<Str> = Vec::new();
+    tools_re.push(lit("read"));
+    tools_re.push(lit("edit"));
+    let tools_r: Vec<Str> = Vec::new();
+    tools_r.push(lit("read"));
+    let orig_items: Vec<Str> = Vec::new();
+    orig_items.push(opt_s(cap_pp_original_tool_name(
+        lit("mcp__opencode__read"), tools_re)));
+    orig_items.push(opt_s(cap_pp_original_tool_name(
+        lit("mcp__opencode__nope"), tools_r)));
+    let tools_r2: Vec<Str> = Vec::new();
+    tools_r2.push(lit("read"));
+    orig_items.push(opt_s(cap_pp_original_tool_name(
+        lit("read"), tools_r2)));
+    line("cap.pp_original", opts(orig_items));
+    let alias_items: Vec<Str> = Vec::new();
+    let no_tools: Vec<Str> = Vec::new();
+    alias_items.push(aliases_s(cap_pp_tool_aliases(no_tools)));
+    let t_re: Vec<Str> = Vec::new();
+    t_re.push(lit("read"));
+    t_re.push(lit("edit"));
+    alias_items.push(aliases_s(cap_pp_tool_aliases(t_re)));
+    let t_rr: Vec<Str> = Vec::new();
+    t_rr.push(lit("read"));
+    t_rr.push(lit("read"));
+    alias_items.push(aliases_s(cap_pp_tool_aliases(t_rr)));
+    let t_pref: Vec<Str> = Vec::new();
+    t_pref.push(lit("mcp__opencode__read"));
+    alias_items.push(aliases_s(cap_pp_tool_aliases(t_pref)));
+    let t_ab: Vec<Str> = Vec::new();
+    t_ab.push(lit("a b"));
+    t_ab.push(lit("a_b"));
+    alias_items.push(aliases_s(cap_pp_tool_aliases(t_ab)));
+    line("cap.pp_aliases", opts(alias_items));
+}
+
+fn pure_cases2_6_0() {
+    let fix: Str = fix_s();
+    let long_name: Str = repeat_str("a", 60);
+    let t_read: Vec<Str> = Vec::new();
+    t_read.push(lit("read"));
+    let t_read2: Vec<Str> = Vec::new();
+    t_read2.push(lit("read"));
+    let rewrite_items: Vec<Str> = Vec::new();
+    rewrite_items.push(cap_pp_rewrite_bare_tool_name(
+        cap_pp_tool_aliases(t_read), lit("read")));
+    rewrite_items.push(cap_pp_rewrite_bare_tool_name(
+        cap_pp_tool_aliases(t_read2), lit("edit")));
+    rewrite_items.push(cap_pp_rewrite_bare_tool_name(None, lit("read")));
+    line("cap.pp_rewrite", opts(rewrite_items));
+}
+
+fn pure_cases2_6_1() {
+    let fix: Str = fix_s();
+    let long_name: Str = repeat_str("a", 60);
+    let quota_items: Vec<Str> = Vec::new();
+    quota_items.push(opt_s(cap_pp_quota_body(
+        true, Some(pj("{\"window\":\"5h\"}")))));
+    quota_items.push(opt_s(cap_pp_quota_body(
+        false, Some(pj("{}")))));
+    quota_items.push(opt_s(cap_pp_quota_body(true, None)));
+    line("cap.pp_quota", opts(quota_items));
+}
+
+fn pure_cases2_6_2() {
+    let fix: Str = fix_s();
+    let long_name: Str = repeat_str("a", 60);
+    // tool_definitions / initialize_request variants
+    let defs: Vec<CapToolDef> = Vec::new();
+    add_tool(&defs, lit("read"), lit("Read"), pj("{\"type\":\"object\"}"));
+    add_tool(&defs, lit("a b"), str_empty(), JsonT::JNull);
+    add_tool(&defs, long_name, lit("Long"), pj("[]"));
+    line("cap.tool_definitions", json_t_to_string(cap_tool_definitions(defs)));
+}
+
+fn pure_cases2_6() {
+    pure_cases2_6_0();
+    pure_cases2_6_1();
+    pure_cases2_6_2();
+}
+
+fn pure_cases2_7() {
+    let fix: Str = fix_s();
+    let long_name: Str = repeat_str("a", 60);
+    let no_defs: Vec<CapToolDef> = Vec::new();
+    let sys_block: Vec<Str> = Vec::new();
+    sys_block.push(lit("sys"));
+    line("cap.initialize_no_hooks", json_t_to_string(
+        cap_initialize_request(false, cap_system_replace(sys_block), no_defs)));
+    let read_def: Vec<CapToolDef> = Vec::new();
+    read_def.push(CapToolDef {
+        name: lit("read"), description: lit("Read"),
+        input_schema: pj("{}"),
+    });
+    let ab_blocks: Vec<Str> = Vec::new();
+    ab_blocks.push(lit("a"));
+    ab_blocks.push(lit("b"));
+    line("cap.initialize_replace", json_t_to_string(
+        cap_initialize_request(true, cap_system_replace(ab_blocks), read_def)));
+    let no_defs2: Vec<CapToolDef> = Vec::new();
+    line("cap.initialize_preset_no_tools", json_t_to_string(
+        cap_initialize_request(
+            true, cap_system_preset_append(str_empty()), no_defs2)));
+}
+
+fn pure_cases2_8_0() {
+    let fix: Str = fix_s();
+    let long_name: Str = repeat_str("a", 60);
+    let dup_defs: Vec<CapToolDef> = Vec::new();
+    add_tool(&dup_defs, lit("read"), lit("one"), pj("{}"));
+    add_tool(&dup_defs, lit("read"), lit("two"), pj("{}"));
+    add_tool(&dup_defs, lit("mcp__opencode__edit"), lit("three"), pj("{}"));
+    line("cap.initialize_dup_tools", json_t_to_string(
+        cap_initialize_request(
+            true, cap_system_preset_append(lit("x")), dup_defs)));
+}
+
+fn pure_cases2_8_1() {
+    let fix: Str = fix_s();
+    let long_name: Str = repeat_str("a", 60);
+    let subtype_fields: Vec<JsonTField> = Vec::new();
+    subtype_fields.push(cap_jfield("x", JsonT::JNumber(lit("1"))));
+    line("cap.control_subtype", json_t_to_string(
+        cap_control_subtype(lit("interrupt"), subtype_fields)));
+}
+
+fn pure_cases2_8_2() {
+    let fix: Str = fix_s();
+    let long_name: Str = repeat_str("a", 60);
+    // frame helpers
+    let frame: JsonT = pj("{\"type\":\"control_response\",\"response\":{\"request_id\":\"oc1-2\",\"subtype\":\"success\"}}");
+    let empty_obj: JsonT = pj("{}");
+    let string_frame: JsonT = pj("\"x\"");
+    let helper_items: Vec<Str> = Vec::new();
+    helper_items.push(opt_s(cap_frame_type(&frame)));
+    helper_items.push(opt_s(cap_frame_type(&empty_obj)));
+    helper_items.push(opt_s(cap_frame_type(&string_frame)));
+    helper_items.push(opt_s(cap_string_field(lit("type"), &frame)));
+    helper_items.push(b_s(cap_is_control_response_for(lit("oc1-2"), &frame)));
+    helper_items.push(b_s(cap_is_control_response_for(lit("oc1-3"), &frame)));
+    helper_items.push(b_s(cap_is_control_response_for(
+        lit("oc1-2"), &empty_obj)));
+    line("cap.frame_helpers", opts(helper_items));
+}
+
+fn pure_cases2_8() {
+    pure_cases2_8_0();
+    pure_cases2_8_1();
+    pure_cases2_8_2();
+}
+
+fn pure_cases2() {
+    pure_cases2_0();
+    pure_cases2_1();
+    pure_cases2_2();
+    pure_cases2_3();
+    pure_cases2_4();
+    pure_cases2_5();
+    pure_cases2_6();
+    pure_cases2_7();
+    pure_cases2_8();
+}
+
+fn aliases_s(aliases: Option<Vec<CapPair>>) -> Str {
+    return match aliases {
+        Some(pairs) => { pairs_s(pairs) },
+        None => { lit("-") }
+    };
+}
+
+fn proc_record() {
+    let script: CapScript = cap_script_new();
+    let chunks: Vec<CapChunk> = Vec::new();
+    chunks.push(cap_chunk_data(lit("{\"type\":\"assistant\",\"echo\":{\"type\":\"user\",\"uuid\":\"u-1\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]},\"parent_tool_use_id\":null,\"client_composed\":true}}\n")));
+    chunks.push(cap_chunk_data(lit("{\"type\":\"assistant\",\"echo\":{\"type\":\"user\",\"uuid\":\"u-2\",\"priority\":\"next\",\"message\":{\"role\":\"user\",\"content\":\"steer\"},\"parent_tool_use_id\":null,\"client_composed\":true}}\n")));
+    chunks.push(cap_chunk_data(lit("{\"type\":\"assistant\",\"echo\":{\"type\":\"user\",\"session_id\":\"\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"search this\"}]},\"parent_tool_use_id\":null,\"client_composed\":true}}\n")));
+    chunks.push(cap_chunk_data(lit("{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"oc4242-1\",\"response\":{\"got\":{\"subtype\":\"set_model\",\"model\":\"opus\"}}}}\n")));
+    chunks.push(cap_chunk_data(lit("{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"oc4242-2\",\"response\":{\"got\":{\"subtype\":\"apply_flag_settings\",\"settings\":{\"effortLevel\":\"high\"}}}}}\n")));
+    chunks.push(cap_chunk_data(lit("{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"oc4242-3\",\"response\":{\"got\":{\"subtype\":\"apply_flag_settings\",\"settings\":{\"effortLevel\":null}}}}}\n")));
+    chunks.push(cap_chunk_data(lit("{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"oc4242-4\",\"response\":{\"totalTokens\":123,\"got\":{\"subtype\":\"get_context_usage\",\"detail\":\"summary\"}}}}\n")));
+    chunks.push(cap_chunk_data(lit("{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"oc4242-5\",\"response\":{\"got\":{\"subtype\":\"interrupt\"}}}}\n")));
+    script.chunks = chunks;
+    let waits: Vec<CapWait> = Vec::new();
+    waits.push(cap_wait_running());
+    waits.push(cap_wait_exited(0));
+    script.waits = waits;
+    let holder: Vec<CapProc> = fake_holder("record", "record", script);
+    line("proc.record.send_user", result_s(cap_send_user(
+        &holder, None, lit("u-1"),
+        pj("[{\"type\":\"text\",\"text\":\"hi\"}]")), lit("unit")));
+    line("proc.record.next_frame", frame_result_s(
+        cap_next_frame(&holder, Some(5000))));
+    line("proc.record.send_user_priority", result_s(cap_send_user(
+        &holder, Some(lit("next")), lit("u-2"), pj("\"steer\"")), lit("unit")));
+    line("proc.record.next_frame2", frame_result_s(
+        cap_next_frame(&holder, Some(5000))));
+    line("proc.record.send_user_text", result_s(
+        cap_send_user_text(&holder, lit("search this")), lit("unit")));
+    line("proc.record.next_frame3", frame_result_s(
+        cap_next_frame(&holder, Some(5000))));
+    line("proc.record.set_model", result_s(
+        cap_set_model(&holder, lit("opus")), lit("unit")));
+    line("proc.record.set_effort", result_s(
+        cap_set_effort(&holder, Some(lit("high"))), lit("unit")));
+    line("proc.record.set_effort_none", result_s(
+        cap_set_effort(&holder, None), lit("unit")));
+    line("proc.record.context_usage", frame_result_s(
+        cap_context_usage(&holder)));
+    line("proc.record.interrupt", result_s(
+        cap_interrupt(&holder), lit("unit")));
+    let ids: Vec<Str> = Vec::new();
+    ids.push(cap_request_id(&holder));
+    ids.push(cap_request_id(&holder));
+    line("proc.record.request_ids", opts(ids));
+    line("proc.record.ended", b_s(cap_ended(&holder)));
+    cap_close(&holder);
+    line("proc.record.status", status_s(&holder));
+    line("proc.record.ended_after_close", b_s(holder[0].ended));
+    print_sent(lit("proc.record"), &holder);
+    line("proc.record.send_after_close", result_s(
+        cap_send_user_text(&holder, lit("late")), lit("unit")));
+}
+
+fn proc_queue() {
+    let script: CapScript = cap_script_new();
+    let chunks: Vec<CapChunk> = Vec::new();
+    chunks.push(cap_chunk_data(lit("{\"type\":\"assistant\",\"n\":1}\n")));
+    chunks.push(cap_chunk_data(lit("{\"type\":\"control_request\",\"request_id\":\"rev1\",\"request\":{\"subtype\":\"hook_callback\",\"callback_id\":\"hook_0\",\"input\":{\"tool_name\":\"read\"}}}\n")));
+    chunks.push(cap_chunk_data(lit("{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"oc4242-1\",\"response\":{\"ok\":true}}}\n")));
+    chunks.push(cap_chunk_data(lit("{\"type\":\"ack\",\"got\":{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"rev1\",\"response\":{\"hook\":\"ok\"}}}}\n")));
+    script.chunks = chunks;
+    let replies: Vec<CapReverse> = Vec::new();
+    replies.push(cap_reverse_reply(pj("{\"hook\":\"ok\"}")));
+    script.reverse_replies = replies;
+    script.waits = waits_exited(0);
+    let holder: Vec<CapProc> = fake_holder("queue", "queue", script);
+    let no_fields: Vec<JsonTField> = Vec::new();
+    line("proc.queue.control", frame_result_s(cap_control(
+        &holder, Some(5000),
+        cap_control_subtype(lit("initialize"), no_fields))));
+    let seen: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(holder[0].reverse_seen) {
+        seen.push(holder[0].reverse_seen[i]);
+        i = i + 1;
+    }
+    line("proc.queue.reverse_seen", opts(seen));
+    line("proc.queue.next_inbox", frame_result_s(
+        cap_next_frame(&holder, Some(5000))));
+    line("proc.queue.next_ack", frame_result_s(
+        cap_next_frame(&holder, Some(5000))));
+    cap_close(&holder);
+    print_sent(lit("proc.queue"), &holder);
+}
+
+fn proc_rev_err() {
+    let script: CapScript = cap_script_new();
+    let chunks: Vec<CapChunk> = Vec::new();
+    chunks.push(cap_chunk_data(lit("{\"type\":\"control_request\",\"request_id\":\"rev1\",\"request\":{\"subtype\":\"mcp_message\",\"server_name\":\"opencode\",\"message\":{\"method\":\"tools/call\"}}}\n")));
+    chunks.push(cap_chunk_data(lit("{\"type\":\"ack\",\"got\":{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"rev1\",\"error\":\"hook failed\"}}}\n")));
+    chunks.push(cap_chunk_data(lit("{\"type\":\"assistant\",\"n\":2}\n")));
+    script.chunks = chunks;
+    let replies: Vec<CapReverse> = Vec::new();
+    replies.push(cap_reverse_error(lit("hook failed")));
+    script.reverse_replies = replies;
+    script.waits = waits_exited(0);
+    let holder: Vec<CapProc> = fake_holder("reverse-first", "rev-err", script);
+    line("proc.rev_err.next", frame_result_s(
+        cap_next_frame(&holder, Some(5000))));
+    line("proc.rev_err.next2", frame_result_s(
+        cap_next_frame(&holder, Some(5000))));
+    cap_close(&holder);
+    print_sent(lit("proc.rev_err"), &holder);
+}
+
+fn proc_rev_defer() {
+    let script: CapScript = cap_script_new();
+    let chunks: Vec<CapChunk> = Vec::new();
+    chunks.push(cap_chunk_data(lit("{\"type\":\"control_request\",\"request_id\":\"rev1\",\"request\":{\"subtype\":\"hook_callback\",\"callback_id\":\"hook_1\",\"input\":{}}}\n")));
+    chunks.push(cap_chunk_data(lit("{\"type\":\"assistant\",\"n\":2}\n")));
+    script.chunks = chunks;
+    let replies: Vec<CapReverse> = Vec::new();
+    replies.push(cap_reverse_defer());
+    script.reverse_replies = replies;
+    script.waits = waits_exited(0);
+    let holder: Vec<CapProc> = fake_holder("reverse-defer", "rev-defer", script);
+    line("proc.rev_defer.next", frame_result_s(
+        cap_next_frame(&holder, Some(5000))));
+    cap_close(&holder);
+    print_sent(lit("proc.rev_defer"), &holder);
+}
+
+fn proc_error_mode(mode: string, tag: string, label: Str, chunk: string) {
+    let script: CapScript = cap_script_new();
+    let chunks: Vec<CapChunk> = Vec::new();
+    chunks.push(cap_chunk_data(lit(chunk)));
+    script.chunks = chunks;
+    script.waits = waits_exited(0);
+    let holder: Vec<CapProc> = fake_holder(mode, tag, script);
+    let no_fields: Vec<JsonTField> = Vec::new();
+    line_s(str_cat(label, lit(".control")), frame_result_s(cap_control(
+        &holder, Some(5000),
+        cap_control_subtype(lit("set_model"), no_fields))));
+    cap_close(&holder);
+    print_sent(label, &holder);
+}
+
+fn proc_frames_split() {
+    let script: CapScript = cap_script_new();
+    let chunks: Vec<CapChunk> = Vec::new();
+    chunks.push(cap_chunk_data(lit("not json\n\n  \n{\"type\":\"first\"}\n{\"type\":\"second\"}\n")));
+    script.chunks = chunks;
+    script.waits = waits_exited(0);
+    let holder: Vec<CapProc> = fake_holder("frames", "frames", script);
+    line("proc.frames.first", frame_result_s(
+        cap_next_frame(&holder, Some(5000))));
+    line("proc.frames.second_buffered", frame_result_s(
+        cap_next_frame(&holder, Some(0))));
+    cap_close(&holder);
+    print_sent(lit("proc.frames"), &holder);
+    let script2: CapScript = cap_script_new();
+    let chunks2: Vec<CapChunk> = Vec::new();
+    chunks2.push(cap_chunk_data(lit("{\"type\":\"spl")));
+    chunks2.push(cap_chunk_data(lit("it\",\"n\":1}\n")));
+    script2.chunks = chunks2;
+    script2.waits = waits_exited(0);
+    let holder2: Vec<CapProc> = fake_holder("split", "split", script2);
+    line("proc.split.frame", frame_result_s(
+        cap_next_frame(&holder2, Some(5000))));
+    cap_close(&holder2);
+    print_sent(lit("proc.split"), &holder2);
+}
+
+fn proc_exits() {
+    let script: CapScript = cap_script_new();
+    let chunks: Vec<CapChunk> = Vec::new();
+    chunks.push(cap_chunk_eof());
+    script.chunks = chunks;
+    let stderr_chunks: Vec<Str> = Vec::new();
+    stderr_chunks.push(lit("  boom tail \n"));
+    script.stderr_chunks = stderr_chunks;
+    script.waits = waits_exited(3);
+    let holder: Vec<CapProc> = fake_holder("exit-stderr", "exit-stderr", script);
+    line("proc.exit_stderr.read", frame_result_s(
+        cap_read_frame(&holder, Some(5000))));
+    line("proc.exit_stderr.ended", b_s(holder[0].ended));
+    let waited: bool = cap_ended(&holder);
+    line("proc.exit_stderr.status", status_s(&holder));
+    cap_close(&holder);
+    print_sent(lit("proc.exit_stderr"), &holder);
+    // big stderr tail
+    let script2: CapScript = cap_script_new();
+    let chunks2: Vec<CapChunk> = Vec::new();
+    chunks2.push(cap_chunk_eof());
+    script2.chunks = chunks2;
+    let stderr2: Vec<Str> = Vec::new();
+    stderr2.push(str_cat(repeat_str("a", 5000), lit("END")));
+    script2.stderr_chunks = stderr2;
+    script2.waits = waits_exited(1);
+    let holder2: Vec<CapProc> = fake_holder("exit-big-stderr", "exit-big", script2);
+    let read: CapResult = cap_read_frame(&holder2, Some(5000));
+    let msg: Str = lit("no-ended");
+    if read.ended { msg = read.msg; };
+    line("proc.big_stderr.msg", str_cat(
+        str_cat(lit("len="), cap_i64_str(msg.len as i64)),
+        str_cat(
+            str_cat(lit(",head="), str_sub(msg, 0, 32)),
+            str_cat(lit(",tail="), str_sub(msg, msg.len - 8, 8)))));
+    cap_close(&holder2);
+    // partial frame then EOF
+    let script3: CapScript = cap_script_new();
+    let chunks3: Vec<CapChunk> = Vec::new();
+    chunks3.push(cap_chunk_data(lit("{\"type\":\"x\"")));
+    chunks3.push(cap_chunk_eof());
+    script3.chunks = chunks3;
+    script3.waits = waits_exited(0);
+    let holder3: Vec<CapProc> = fake_holder("partial-exit", "partial", script3);
+    line("proc.partial.read", frame_result_s(
+        cap_read_frame(&holder3, Some(5000))));
+    cap_close(&holder3);
+    // broken pipe
+    let script4: CapScript = cap_script_new();
+    script4.waits = waits_exited(0);
+    script4.send_error = Some(lit("Broken pipe"));
+    let holder4: Vec<CapProc> = fake_holder("exit-clean", "exit-clean", script4);
+    let ended4: bool = cap_ended(&holder4);
+    line("proc.broken_pipe.status", status_s(&holder4));
+    line("proc.broken_pipe.send", result_s(
+        cap_send_user_text(&holder4, lit("anyone")), lit("unit")));
+    cap_close(&holder4);
+}
+
+fn running_waits(n: i64, last: CapWait) -> Vec<CapWait> {
+    let waits: Vec<CapWait> = Vec::new();
+    let i: i64 = 0;
+    while i < n {
+        waits.push(cap_wait_running());
+        i = i + 1;
+    }
+    waits.push(last);
+    return waits;
+}
+
+fn proc_timeouts_close() {
+    let script: CapScript = cap_script_new();
+    let chunks: Vec<CapChunk> = Vec::new();
+    chunks.push(cap_chunk_timeout());
+    chunks.push(cap_chunk_timeout());
+    script.chunks = chunks;
+    // close(): 101 poll_exit calls in the 2s wait loop, then
+    // the post-SIGTERM poll sees the signaled status.
+    script.waits = running_waits(101, cap_wait_signaled(15));
+    let holder: Vec<CapProc> = fake_holder("sleep", "sleep", script);
+    line("proc.sleep.read_timeout", frame_result_s(
+        cap_read_frame(&holder, Some(50))));
+    let no_fields: Vec<JsonTField> = Vec::new();
+    line("proc.sleep.control_timeout", frame_result_s(cap_control(
+        &holder, Some(50), cap_control_subtype(lit("interrupt"), no_fields))));
+    cap_close(&holder);
+    line("proc.sleep.status", status_s(&holder));
+    print_sent(lit("proc.sleep"), &holder);
+    // SIGTERM ignored, SIGKILL
+    let script2: CapScript = cap_script_new();
+    let waits2: Vec<CapWait> = running_waits(102, cap_wait_signaled(9));
+    script2.waits = waits2;
+    let holder2: Vec<CapProc> = fake_holder("ignore-term", "ignore-term", script2);
+    cap_close(&holder2);
+    line("proc.ignore_term.status", status_s(&holder2));
+    let signal_items: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(holder2[0].signals) {
+        signal_items.push(cap_i64_str(holder2[0].signals[i]));
+        i = i + 1;
+    }
+    line("proc.ignore_term.signals", opts(signal_items));
+}
+
+fn envprint_keys() -> Vec<Str> {
+    let keys: Vec<Str> = Vec::new();
+    keys.push(lit("ANTHROPIC_API_KEY"));
+    keys.push(lit("CLAUDE_CONFIG_DIR"));
+    keys.push(lit("CLAUDE_CODE_SIMPLE"));
+    keys.push(lit("CLAUDE_CODE_ENTRYPOINT"));
+    keys.push(lit("MCP_TOOL_TIMEOUT"));
+    keys.push(lit("CLAUDE_CODE_MAX_OUTPUT_TOKENS"));
+    keys.push(lit("MAX_MCP_OUTPUT_TOKENS"));
+    keys.push(lit("CAP_MARKER"));
+    keys.push(lit("CLAUDE_CODE_DISABLE_CLAUDE_MDS"));
+    keys.push(lit("ENABLE_TOOL_SEARCH"));
+    return keys;
+}
+
+fn envprint_spawn(holder: &Vec<CapProc>) {
+    let fake: Str = match sys_getenv_opt(lit("CAP_FAKE")) {
+        Some(v) => { v },
+        None => { lit("/nonexistent") }
+    };
+    let python: Str = match sys_getenv_opt(lit("CAP_PYTHON")) {
+        Some(v) => { v },
+        None => { lit("python3") }
+    };
+    let base: Vec<Str> = Vec::new();
+    base.push(lit("CAP_MARKER=base-value"));
+    base.push(lit("CLAUDE_CODE_SIMPLE=1"));
+    base.push(lit("MCP_TOOL_TIMEOUT=5000"));
+    base.push(lit("CLAUDE_CODE_ENTRYPOINT=sdk-ts"));
+    let connection: Vec<CapPair> = Vec::new();
+    connection.push(cap_pair("ANTHROPIC_API_KEY", "fake-key"));
+    connection.push(cap_pair("CLAUDE_CONFIG_DIR", "/cfg"));
+    connection.push(cap_pair("CLAUDE_CODE_SIMPLE", "from-connection"));
+    let args: Vec<Str> = Vec::new();
+    args.push(fake);
+    args.push(lit("envprint"));
+    args.push(str_cat(cwd_s(), lit("/received-envprint.log")));
+    let extra: Vec<Str> = cap_argv(
+        Some(lit("opus")), None, false, Some(lit("ses_9")), None, true);
+    let i: i64 = 0;
+    while i < len(extra) {
+        args.push(extra[i]);
+        i = i + 1;
+    }
+    let script: CapScript = cap_script_new();
+    script.waits = waits_exited(0);
+    cap_spawn_into(
+        holder, base, python, cwd_s(), connection, Some(64000),
+        args, script);
+}
+
+fn envprint_filtered(holder: &Vec<CapProc>) {
+    let keys: Vec<Str> = envprint_keys();
+    let filtered: Vec<Str> = Vec::new();
+    let j: i64 = 0;
+    while j < len(holder[0].spawn_env) {
+        let entry: Str = holder[0].spawn_env[j];
+        let eq: i64 = str_find_byte(entry, 0, 61);
+        if eq >= 0 {
+            let key: Str = str_sub(entry, 0, eq as u64);
+            let k: i64 = 0;
+            let wanted: bool = false;
+            while k < len(keys) {
+                if str_equal(keys[k], key) { wanted = true; };
+                k = k + 1;
+            }
+            if wanted { filtered.push(entry); };
+        };
+        j = j + 1;
+    }
+    line("proc.envprint.child_env_filtered", opts(filtered));
+}
+
+fn envprint_env_fields(holder: &Vec<CapProc>) -> Vec<JsonTField> {
+    let keys: Vec<Str> = envprint_keys();
+    let env_fields: Vec<JsonTField> = Vec::new();
+    let e: i64 = 0;
+    while e < len(keys) {
+        let found: Option<Str> = None;
+        let m: i64 = 0;
+        while m < len(holder[0].spawn_env) {
+            let entry: Str = holder[0].spawn_env[m];
+            let eq: i64 = str_find_byte(entry, 0, 61);
+            if eq >= 0 && str_equal(str_sub(entry, 0, eq as u64), keys[e]) {
+                found = Some(str_sub(
+                    entry, (eq + 1) as u64, entry.len - (eq as u64) - 1));
+            };
+            m = m + 1;
+        }
+        match found {
+            Some(v) => {
+                env_fields.push(JsonTField {
+                    key: keys[e], value: cap_jstr(v),
+                });
+            },
+            None => {
+                env_fields.push(JsonTField {
+                    key: keys[e], value: JsonT::JNull,
+                });
+            }
+        }
+        e = e + 1;
+    }
+    return env_fields;
+}
+
+fn envprint_argv(holder: &Vec<CapProc>) -> JsonT {
+    let argv_items: Vec<JsonT> = Vec::new();
+    let a: i64 = 0;
+    while a < len(holder[0].spawn_args) {
+        argv_items.push(cap_jstr(holder[0].spawn_args[a]));
+        a = a + 1;
+    }
+    return JsonT::JArray(argv_items);
+}
+
+fn envprint_frame(holder: &Vec<CapProc>) {
+    // Build the env frame the child prints, from the spawn
+    // record, and script it as the inbound chunk.
+    let frame_fields: Vec<JsonTField> = Vec::new();
+    frame_fields.push(cap_jfield("type", cap_jstr(lit("env"))));
+    frame_fields.push(cap_jfield("argv", envprint_argv(holder)));
+    frame_fields.push(cap_jfield(
+        "cwd", cap_jstr(holder[0].spawn_directory)));
+    frame_fields.push(cap_jfield(
+        "env", JsonT::JObject(envprint_env_fields(holder))));
+    let frame: JsonT = JsonT::JObject(frame_fields);
+    let chunks: Vec<CapChunk> = Vec::new();
+    chunks.push(cap_chunk_data(str_cat(json_t_to_string(frame), lit("\n"))));
+    holder[0].chunks = chunks;
+    line("proc.envprint.frame", frame_result_s(
+        cap_next_frame(holder, Some(5000))));
+}
+
+fn proc_envprint() {
+    let holder: Vec<CapProc> = Vec::new();
+    cap_holder_init(&holder);
+    envprint_spawn(&holder);
+    envprint_filtered(&holder);
+    envprint_frame(&holder);
+    cap_close(&holder);
+    print_sent(lit("proc.envprint"), &holder);
+}
+
+fn main() -> i64 {
+    pure_cases();
+    pure_cases2();
+    proc_record();
+    proc_queue();
+    proc_rev_err();
+    proc_rev_defer();
+    proc_error_mode("error", "error", lit("proc.error"),
+        "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"oc4242-1\",\"error\":\"nope\"}}\n");
+    proc_error_mode("error-no-msg", "error-no-msg", lit("proc.error_no_msg"),
+        "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"oc4242-1\"}}\n");
+    proc_error_mode("success-noresp", "success-noresp", lit("proc.success_noresp"),
+        "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"oc4242-1\"}}\n");
+    proc_error_mode("success-nullresp", "success-nullresp",
+        lit("proc.success_nullresp"),
+        "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"oc4242-1\",\"response\":null}}\n");
+    proc_frames_split();
+    proc_exits();
+    proc_timeouts_close();
+    proc_envprint();
+    line("cap.done", lit("1"));
+    return 0;
+}

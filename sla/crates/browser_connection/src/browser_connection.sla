@@ -1,0 +1,2317 @@
+// Browser_connection -- SLA port of lib/browser_connection.ml
+// (181 baseline e5af7620): the browser plugin server-side
+// connection registry -- per-session attachment state machine
+// (attaching -> attached -> revoking), tab inventory, pending
+// commands dispatched over the control channel, and the legacy
+// per-attachment TCP tunnel pool. Actions/state/commands/
+// outcomes travel as JsonT (the json crate's Json.t face).
+//
+// Representation mappings (behavior identical):
+//   - Hashtbl sessions/pending/tunnels -> Vec rows with an
+//     in_sessions / in_pool membership flag; attachment,
+//     pending and tunnel identity is the stable row index, so
+//     a row removed from its table stays addressable by the
+//     waiter/op that holds it, exactly like the OCaml record.
+//   - status / tunnel_status / handle outcome -> i64 tags
+//     (0 Attaching, 1 Attached, 2 Revoking; 0 Tunnel_connecting,
+//     1 Tunnel_open; handle outcome 0 none, 1 Closed,
+//     2 Replaced). Result types -> Bc*Result structs with
+//     ok/error fields; error is BcError {code, message}.
+//   - The handle record -> a row in BcRegistry.handles plus a
+//     BcHandleRef {idx, session_id, connection_id, attempt};
+//     bc_wait_attach is the non-blocking face of wait_attach:
+//     it returns the recorded outcome (1/2), or 0 for "would
+//     block" where the original blocks on the condition.
+//
+// Host surface (injected scripts on BcRegistry, disclosed):
+//   - publish callback -> BcPublishScript: every control
+//     event is logged as "session|json"; fail_next makes the
+//     next publishes raise; mode 2 submits the scripted
+//     outcome then raises (a result racing a failed dispatch).
+//   - grant / revoke callbacks -> BcGrantScript /
+//     BcRevokeScript: scripted result / raise, call log, and
+//     a one-shot hook run inside grant (detach / preempt /
+//     session_deleted / session_moved / dispose during the
+//     grant). A preempting attach registers immediately (old
+//     attachment replaced) and its grant phase is deferred
+//     until the preempted attach returns, mirroring the
+//     original's sync-mutex serialization of grants.
+//   - validate_state / validate_action -> mode descriptors
+//     (0 default validators, 1 always true, 2 always false).
+//   - uuid randomness -> scripted sequence (uuid_seq), then
+//     the original's LCG fallback shape with scripted
+//     pid/time/counter (bc_uuid_fallback_bytes ports the
+//     fallback arithmetic; /dev/urandom is not read).
+//   - Stored Json (browser_state, pending command, settled
+//     value) keeps canonical JSON text (json_t_to_string)
+//     and parses back at the API boundary, so a stored
+//     object with duplicate keys collapses last-wins on
+//     read-back (jsonm_parse dedup), where the original
+//     keeps the field list and find takes the first.
+//   - Mutex/Condition -> single-threaded modeling: lock
+//     acquisition is a no-op, the state transitions and
+//     effect ordering under each lock are ported as-is.
+//   - Unix fd shutdown/close -> BcFdEffects lists run into
+//     fd_log ("shutdown:<fd>" / "close:<fd>" /
+//     "shutdown_send:<fd>"); tunnel fds are scripted ids.
+//   - getaddrinfo/connect (connect_with_timeout) ->
+//     BcConnectScript: scripted getaddrinfo error or a
+//     per-address result sequence (ok fd / error message /
+//     timeout), with the original's error wording and
+//     try-each-address loop; an optional hook simulates
+//     disposal winning the race against connect.
+//   - Tunnel socket read/write -> scripted outcome queues
+//     (read_script / write_script); written bytes are logged
+//     in write_log. bc_debug_set_tunnel presets
+//     reading/writing/socket_error/active_ops to model an op
+//     already in flight on another thread.
+//   - request's blocking wait -> wait_hook applied after the
+//     command publish (submit outcome / cancel / detach /
+//     session_moved / dispose / preempt / pull-then-submit /
+//     wrong-connection submit during the wait),
+//     then settlement-or-timeout exactly as the original;
+//     the wake pipe is modeled as pending.wake_writes.
+//     timeout_ms only shapes the timeout error wording here;
+//     no real time passes.
+@import "../../str_util/src/str_util.sla"
+@import "../../json/src/json.sla"
+
+// ---- constants (machine.ts / tunnel-machine.ts / rpc.ts) ----
+
+fn bc_protocol_version() -> i64 { return 4; }
+fn bc_request_timeout_ms() -> i64 { return 60000; }
+fn bc_permission_sync_timeout_ms() -> i64 { return 10000; }
+fn bc_max_tunnels() -> i64 { return 64; }
+fn bc_tunnel_chunk_bytes() -> i64 { return 65536; }
+fn bc_tunnel_connect_timeout_s() -> f64 { return 10.0; }
+
+// status tags
+fn bc_status_attaching() -> i64 { return 0; }
+fn bc_status_attached() -> i64 { return 1; }
+fn bc_status_revoking() -> i64 { return 2; }
+
+fn bc_bool_str(b: bool) -> Str {
+    if b { return bc_s("true"); };
+    return bc_s("false");
+}
+
+fn bc_s(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn bc_i64_str(v: i64) -> Str {
+    if v == 0 { return bc_s("0"); };
+    let neg: bool = v < 0;
+    let n: i64 = v;
+    if neg { n = 0 - v; };
+    let digits: Vec<u8> = Vec::new();
+    while n > 0 {
+        digits.push((48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45 as u8); };
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+fn bc_cat3(a: Str, b: Str, c: Str) -> Str {
+    return str_cat(str_cat(a, b), c);
+}
+
+// Printf "%g" for timeout_ms / 1000 (6 significant digits,
+// fixed notation for -4 <= exponent < 6, else scientific),
+// computed on the decimal digits of timeout_ms.
+fn bc_seconds_g(timeout_ms: i64) -> Str {
+    let neg: bool = timeout_ms < 0;
+    let ms: i64 = timeout_ms;
+    if neg { ms = 0 - timeout_ms; };
+    let raw: Str = bc_i64_str(ms);
+    // exponent of value = ms/1000: digits(raw)-4 when ms >= 1000,
+    // else negative by leading zeros after the point.
+    let ndig: i64 = raw.len as i64;
+    let exp10: i64 = ndig - 4;
+    if ms < 1000 {
+        if ms >= 100 { exp10 = -1; }
+        else if ms >= 10 { exp10 = -2; }
+        else { exp10 = -3; };
+    };
+    // round the digit string to 6 significant digits
+    let digits: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < raw.len && len(digits) < 6 {
+        digits.push(str_byte(raw, i) as u8);
+        i = i + 1;
+    }
+    if raw.len > 6 && str_byte(raw, 6) >= 53 {
+        let j: i64 = 5;
+        let carry: bool = true;
+        while j >= 0 && carry {
+            if digits[j] == 57 {
+                digits[j] = 48;
+                j = j - 1;
+            } else {
+                digits[j] = digits[j] + 1;
+                carry = false;
+            };
+        }
+        if carry {
+            // 999999 -> 100000, exponent grows
+            digits[0] = 49;
+            exp10 = exp10 + 1;
+        };
+    };
+    // strip trailing zeros (keep at least one digit)
+    let last: i64 = len(digits) - 1;
+    while last > 0 && digits[last] == 48 { last = last - 1; };
+    let sig: Vec<u8> = Vec::new();
+    let k: i64 = 0;
+    while k <= last { sig.push(digits[k]); k = k + 1; };
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45 as u8); };
+    if exp10 >= -4 && exp10 < 6 {
+        if exp10 >= 0 {
+            // integer part has exp10+1 digits
+            let int_digits: i64 = exp10 + 1;
+            let p: i64 = 0;
+            while p < int_digits {
+                if p < len(sig) { out.push(sig[p]); } else { out.push(48 as u8); };
+                p = p + 1;
+            }
+            if len(sig) > int_digits {
+                out.push(46 as u8);
+                while p < len(sig) { out.push(sig[p]); p = p + 1; }
+            };
+        } else {
+            out.push(48 as u8);
+            out.push(46 as u8);
+            let zeros: i64 = 0 - exp10 - 1;
+            let p: i64 = 0;
+            while p < zeros { out.push(48 as u8); p = p + 1; }
+            while p < zeros + len(sig) { out.push(sig[p - zeros]); p = p + 1; }
+        };
+    } else {
+        out.push(sig[0]);
+        if len(sig) > 1 {
+            out.push(46 as u8);
+            let p: i64 = 1;
+            while p < len(sig) { out.push(sig[p]); p = p + 1; }
+        };
+        out.push(101 as u8);
+        if exp10 < 0 { out.push(45 as u8); } else { out.push(43 as u8); };
+        let e: i64 = exp10;
+        if e < 0 { e = 0 - e; };
+        if e < 10 { out.push(48 as u8); };
+        let es: Str = bc_i64_str(e);
+        let q: u64 = 0;
+        while q < es.len { out.push(str_byte(es, q) as u8); q = q + 1; }
+    };
+    return str_from_vec(out);
+}
+
+// ---- errors ----
+
+struct BcError {
+    code: Str,
+    message: Str,
+}
+
+fn bc_error(code: Str, message: Str) -> BcError {
+    return BcError { code: code, message: message };
+}
+
+fn bc_unavailable(message: Str) -> BcError {
+    return bc_error(bc_s("unavailable"), message);
+}
+
+fn bc_not_attached_error() -> BcError {
+    return bc_error(bc_s("not_attached"), bc_cat3(
+        bc_s("[browser.not_attached] No browser is attached to this session. It attaches when the session is open in the OpenCode desktop app. No action ran. "),
+        bc_s("Continue without the browser; retry only after it attaches."),
+        str_empty()));
+}
+
+fn bc_still_connecting_error() -> BcError {
+    return bc_error(bc_s("not_attached"), bc_s(
+        "[browser.not_attached] The desktop browser is still connecting to this session. No action ran. Retry only after it attaches."));
+}
+
+fn bc_disconnected_before_dispatch_error() -> BcError {
+    return bc_error(bc_s("disconnected"), bc_cat3(
+        bc_s("[browser.disconnected] The desktop app disconnected before this action was sent; no action ran. "),
+        bc_s("Call browser.tabs.list({}) to check whether it has reconnected before you try again."),
+        str_empty()));
+}
+
+fn bc_disconnected_after_dispatch_error() -> BcError {
+    return bc_error(bc_s("disconnected"), bc_cat3(
+        bc_s("[browser.disconnected] The desktop app disconnected while this action ran; the action may already have run. "),
+        bc_s("Once browser.tabs.list({}) succeeds again, inspect the tab with browser.snapshot({tabID}) before you repeat a click, submission, upload, or evaluation."),
+        str_empty()));
+}
+
+fn bc_dispatch_failed_error(action_type: Str) -> BcError {
+    return bc_error(bc_s("dispatch_failed"), bc_cat3(
+        str_cat(bc_s("Could not dispatch browser."), action_type),
+        bc_s(". Check the desktop connection and call browser.tabs.list({}) before deciding whether to retry."),
+        str_empty()));
+}
+
+fn bc_timed_out_error(action_type: Str, timeout_ms: i64) -> BcError {
+    let seconds: Str = bc_s("");
+    if timeout_ms % 1000 == 0 {
+        seconds = bc_i64_str(timeout_ms / 1000);
+    } else {
+        seconds = bc_seconds_g(timeout_ms);
+    };
+    let head: Str = bc_cat3(
+        str_cat(bc_s("[browser.timeout] browser."), action_type),
+        str_cat(bc_s(" did not finish within "), seconds),
+        bc_s(" seconds; its outcome is unknown. "));
+    return bc_error(bc_s("timeout"), bc_cat3(head,
+        bc_s("Check the desktop connection, call browser.tabs.list({}), and inspect the tab or browser.files.list({tabID}) for completed work. "),
+        bc_s("Do not blindly repeat a mutating action or start another recording.")));
+}
+
+// ---- uuid / base64 ----
+
+fn bc_hex2(b: i64) -> Str {
+    let hex: Str = bc_s("0123456789abcdef");
+    let out: Vec<u8> = Vec::new();
+    out.push(str_byte(hex, (b >> 4) as u64) as u8);
+    out.push(str_byte(hex, (b & 15) as u64) as u8);
+    return str_from_vec(out);
+}
+
+// Version/variant masking + formatting of 16 raw bytes.
+fn bc_uuid_format(bytes: Vec<u8>) -> Str {
+    bytes[6] = ((bytes[6] as i64 & 15) | 64) as u8;
+    bytes[8] = ((bytes[8] as i64 & 63) | 128) as u8;
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < 16 {
+        if i == 4 || i == 6 || i == 8 || i == 10 {
+            out = str_cat(out, bc_s("-"));
+        };
+        out = str_cat(out, bc_hex2(bytes[i] as i64));
+        i = i + 1;
+    }
+    return out;
+}
+
+// The original's non-urandom fallback: seed from pid/time/
+// counter, LCG bytes. OCaml int is 63-bit; mask to match.
+fn bc_uuid_fallback_bytes(pid: i64, time_us: i64, counter: i64) -> Vec<u8> {
+    let mask: u64 = 9223372036854775807;
+    let seed: u64 = (((pid as u64) << 20) ^ (time_us as u64)
+        ^ ((counter as u64) * 2654435769)) & mask;
+    let state: u64 = seed;
+    let bytes: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 16 {
+        state = ((state * 1103515245) + 12345) & mask;
+        bytes.push(((state >> 16) & 255) as u8);
+        i = i + 1;
+    }
+    return bytes;
+}
+
+fn bc_base64_alphabet() -> Str {
+    return bc_s("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
+}
+
+fn bc_base64_encode(text: Str) -> Str {
+    let alpha: Str = bc_base64_alphabet();
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < text.len {
+        let a: i64 = str_byte(text, i);
+        let b: i64 = 0;
+        if i + 1 < text.len { b = str_byte(text, i + 1); };
+        let c: i64 = 0;
+        if i + 2 < text.len { c = str_byte(text, i + 2); };
+        out.push(str_byte(alpha, (a >> 2) as u64) as u8);
+        out.push(str_byte(alpha, (((a & 3) << 4) | (b >> 4)) as u64) as u8);
+        if i + 1 < text.len {
+            out.push(str_byte(alpha, (((b & 15) << 2) | (c >> 6)) as u64) as u8);
+        } else {
+            out.push(61 as u8);
+        };
+        if i + 2 < text.len {
+            out.push(str_byte(alpha, (c & 63) as u64) as u8);
+        } else {
+            out.push(61 as u8);
+        };
+        i = i + 3;
+    }
+    return str_from_vec(out);
+}
+
+fn bc_base64_value(c: i64) -> i64 {
+    if c >= 65 && c <= 90 { return c - 65; };
+    if c >= 97 && c <= 122 { return c - 97 + 26; };
+    if c >= 48 && c <= 57 { return c - 48 + 52; };
+    if c == 43 { return 62; };
+    if c == 47 { return 63; };
+    if c == 61 { return -1; };
+    return -2;
+}
+
+fn bc_base64_decode(text: Str) -> Option<Str> {
+    // Whitespace is skipped, as Node's Buffer base64 decoding does.
+    let clean: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < text.len {
+        let c: i64 = str_byte(text, i);
+        if c != 32 && c != 9 && c != 10 && c != 13 {
+            clean.push(c as u8);
+        };
+        i = i + 1;
+    }
+    let length: i64 = len(clean);
+    if length % 4 != 0 { return None; };
+    let out: Vec<u8> = Vec::new();
+    let j: i64 = 0;
+    let bad: bool = false;
+    while j < length && !bad {
+        let a: i64 = bc_base64_value(clean[j] as i64);
+        let b: i64 = bc_base64_value(clean[j + 1] as i64);
+        let c: i64 = bc_base64_value(clean[j + 2] as i64);
+        let d: i64 = bc_base64_value(clean[j + 3] as i64);
+        if a < 0 || b < 0 || c == -2 || d == -2 {
+            bad = true;
+        } else if c == -1 && d != -1 {
+            bad = true;
+        } else if (c == -1 || d == -1) && j + 4 != length {
+            bad = true;
+        } else {
+            out.push(((a << 2) | (b >> 4)) as u8);
+            if c >= 0 {
+                out.push((((b & 15) << 4) | (c >> 2)) as u8);
+            };
+            if c >= 0 && d >= 0 {
+                out.push((((c & 3) << 6) | d) as u8);
+            };
+            j = j + 4;
+        };
+    }
+    if bad { return None; };
+    return Some(str_from_vec(out));
+}
+
+fn bc_json_string_field(name: Str, json: &JsonT) -> Option<Str> {
+    let result: Option<Str> = None;
+    match json_find(name, json) {
+        Some(value) => { result = json_as_string(&value); },
+        None => {}
+    }
+    return result;
+}
+
+// Stored Json values (browser_state, pending command,
+// settlement) keep canonical JSON text and parse back at
+// the API boundary; field order and number text round-trip
+// through json_t_to_string / jsonm_parse.
+fn bc_parse_json(text: Str) -> JsonT {
+    let out: JsonT = JsonT::JNull;
+    match jsonm_parse(text) {
+        Some(v) => { out = v; },
+        None => {}
+    }
+    return out;
+}
+
+// ---- registry state ----
+
+struct BcHandle {
+    session_id: Str,
+    connection_id: Str,
+    attempt: i64,
+    outcome: i64,
+}
+
+struct BcHandleRef {
+    idx: i64,
+    session_id: Str,
+    connection_id: Str,
+    attempt: i64,
+}
+
+struct BcPending {
+    request_id: Str,
+    command: Str,
+    action_type: Str,
+    has_settlement: bool,
+    settle_ok: bool,
+    settle_value: Str,
+    settle_error: BcError,
+    cancelled: bool,
+    waiter_done: bool,
+    wake_writes: i64,
+    in_pool: bool,
+}
+
+struct BcTunnel {
+    tunnel_id: Str,
+    status: i64,
+    has_fd: bool,
+    fd: i64,
+    reading: bool,
+    writing: bool,
+    read_ended: bool,
+    write_ended: bool,
+    has_socket_error: bool,
+    socket_error: Str,
+    evicted: bool,
+    active_ops: i64,
+    in_pool: bool,
+}
+
+struct BcAttachment {
+    session_id: Str,
+    connection_id: Str,
+    attempt: i64,
+    status: i64,
+    browser_state: Str,
+    pending: Vec<BcPending>,
+    tunnels: Vec<BcTunnel>,
+    tunnels_disposed: bool,
+    grant_in_flight: bool,
+    deleted: bool,
+    handle_idx: i64,
+    in_sessions: bool,
+}
+
+struct BcFdEffects {
+    shutdowns: Vec<i64>,
+    closes: Vec<i64>,
+}
+
+fn bc_no_fd_effects() -> BcFdEffects {
+    return BcFdEffects { shutdowns: Vec::new(), closes: Vec::new() };
+}
+
+fn bc_fd_effects_cat(a: BcFdEffects, b: BcFdEffects) -> BcFdEffects {
+    let out: BcFdEffects = bc_no_fd_effects();
+    let i: i64 = 0;
+    while i < len(a.shutdowns) { out.shutdowns.push(a.shutdowns[i]); i = i + 1; }
+    i = 0;
+    while i < len(b.shutdowns) { out.shutdowns.push(b.shutdowns[i]); i = i + 1; }
+    i = 0;
+    while i < len(a.closes) { out.closes.push(a.closes[i]); i = i + 1; }
+    i = 0;
+    while i < len(b.closes) { out.closes.push(b.closes[i]); i = i + 1; }
+    return out;
+}
+
+// ---- injected host scripts ----
+
+struct BcPublishScript {
+    log: Vec<Str>,
+    fail_next: i64,
+    fail_type: Str,
+    mode: i64,
+}
+
+struct BcGrantScript {
+    result: bool,
+    raises: bool,
+    hook: i64,
+    hook_done: bool,
+    hook_connection: Str,
+    log: Vec<Str>,
+    observed: Str,
+}
+
+struct BcRevokeScript {
+    raises: bool,
+    log: Vec<Str>,
+}
+
+struct BcConnectResult {
+    kind: i64,
+    fd: i64,
+    message: Str,
+}
+
+struct BcConnectScript {
+    has_getaddrinfo_error: bool,
+    getaddrinfo_error: Str,
+    results: Vec<BcConnectResult>,
+    idx: i64,
+    hook: i64,
+    hook_done: bool,
+    log: Vec<Str>,
+}
+
+struct BcReadResult {
+    kind: i64,
+    data: Str,
+    message: Str,
+}
+
+struct BcWriteResult {
+    kind: i64,
+    message: Str,
+}
+
+struct BcAttachResult {
+    ok: bool,
+    error: BcError,
+    handle: BcHandleRef,
+}
+
+struct BcUuidScript {
+    seq: Vec<Str>,
+    idx: i64,
+    counter: i64,
+    pid: i64,
+    time_us: i64,
+}
+
+struct BcIoScript {
+    read_script: Vec<BcReadResult>,
+    read_idx: i64,
+    write_script: Vec<BcWriteResult>,
+    write_idx: i64,
+    write_log: Vec<Str>,
+    wait_hook: i64,
+    wait_outcome: Str,
+    observed: Str,
+}
+
+struct BcDeferred {
+    attach: i64,
+    result: BcAttachResult,
+    has_result: bool,
+}
+
+struct BcRegistry {
+    sessions: Vec<BcAttachment>,
+    handles: Vec<BcHandle>,
+    next_attempt: i64,
+    disposed: bool,
+    validate_state_mode: i64,
+    validate_action_mode: i64,
+    publish: BcPublishScript,
+    grant: BcGrantScript,
+    revoke: BcRevokeScript,
+    uuid: BcUuidScript,
+    fd_log: Vec<Str>,
+    connect: BcConnectScript,
+    io: BcIoScript,
+    deferred: BcDeferred,
+}
+
+fn bc_empty_handle_ref() -> BcHandleRef {
+    return BcHandleRef { idx: -1, session_id: str_empty(), connection_id: str_empty(), attempt: 0 };
+}
+
+fn bc_empty_browser_state() -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(JsonTField { key: bc_s("tabs"), value: JsonT::JArray(Vec::new()) });
+    fields.push(JsonTField { key: bc_s("focusedTabID"), value: JsonT::JNull });
+    return JsonT::JObject(fields);
+}
+
+fn bc_default_publish_script() -> BcPublishScript {
+    return BcPublishScript {
+        log: Vec::new(), fail_next: 0, fail_type: str_empty(), mode: 0,
+    };
+}
+
+fn bc_default_grant_script() -> BcGrantScript {
+    return BcGrantScript {
+        result: true, raises: false, hook: 0, hook_done: false,
+        hook_connection: str_empty(), log: Vec::new(),
+        observed: str_empty(),
+    };
+}
+
+fn bc_default_connect_script() -> BcConnectScript {
+    return BcConnectScript {
+        has_getaddrinfo_error: false, getaddrinfo_error: str_empty(),
+        results: Vec::new(), idx: 0, hook: 0, hook_done: false, log: Vec::new(),
+    };
+}
+
+fn bc_default_uuid_script() -> BcUuidScript {
+    return BcUuidScript {
+        seq: Vec::new(), idx: 0, counter: 0,
+        pid: 4242, time_us: 1700000000000000,
+    };
+}
+
+fn bc_default_io_script() -> BcIoScript {
+    return BcIoScript {
+        read_script: Vec::new(), read_idx: 0,
+        write_script: Vec::new(), write_idx: 0, write_log: Vec::new(),
+        wait_hook: 0, wait_outcome: bc_s("null"), observed: str_empty(),
+    };
+}
+
+fn bc_default_deferred() -> BcDeferred {
+    return BcDeferred {
+        attach: -1,
+        result: BcAttachResult {
+            ok: false, error: bc_unavailable(str_empty()),
+            handle: bc_empty_handle_ref(),
+        },
+        has_result: false,
+    };
+}
+
+fn bc_make() -> BcRegistry {
+    return BcRegistry {
+        sessions: Vec::new(),
+        handles: Vec::new(),
+        next_attempt: 1,
+        disposed: false,
+        validate_state_mode: 0,
+        validate_action_mode: 0,
+        publish: bc_default_publish_script(),
+        grant: bc_default_grant_script(),
+        revoke: BcRevokeScript { raises: false, log: Vec::new() },
+        uuid: bc_default_uuid_script(),
+        fd_log: Vec::new(),
+        connect: bc_default_connect_script(),
+        io: bc_default_io_script(),
+        deferred: bc_default_deferred(),
+    };
+}
+
+fn bc_uuid(reg: &BcRegistry) -> Str {
+    if reg.uuid.idx < len(reg.uuid.seq) {
+        let id: Str = reg.uuid.seq[reg.uuid.idx];
+        reg.uuid.idx = reg.uuid.idx + 1;
+        return id;
+    };
+    reg.uuid.counter = reg.uuid.counter + 1;
+    return bc_uuid_format(bc_uuid_fallback_bytes(
+        reg.uuid.pid, reg.uuid.time_us, reg.uuid.counter));
+}
+
+// ---- validators ----
+
+fn bc_default_validate_state(json: &JsonT) -> bool {
+    let tabs_ok: bool = false;
+    let focused_ok: bool = false;
+    match json_find(bc_s("tabs"), json) {
+        Some(v) => {
+            match v {
+                JsonT::JArray(items) => { tabs_ok = true; },
+                _ => {}
+            }
+        },
+        None => {}
+    }
+    match json_find(bc_s("focusedTabID"), json) {
+        Some(v) => {
+            match v {
+                JsonT::JNull => { focused_ok = true; },
+                JsonT::JString(s) => { focused_ok = true; },
+                _ => {}
+            }
+        },
+        None => {}
+    }
+    return tabs_ok && focused_ok;
+}
+
+fn bc_default_validate_action(json: &JsonT) -> bool {
+    let ok: bool = false;
+    match bc_json_string_field(bc_s("type"), json) {
+        Some(t) => { ok = true; },
+        None => {}
+    }
+    return ok;
+}
+
+fn bc_validate_state(reg: &BcRegistry, json: &JsonT) -> bool {
+    if reg.validate_state_mode == 1 { return true; };
+    if reg.validate_state_mode == 2 { return false; };
+    return bc_default_validate_state(json);
+}
+
+fn bc_validate_action(reg: &BcRegistry, json: &JsonT) -> bool {
+    if reg.validate_action_mode == 1 { return true; };
+    if reg.validate_action_mode == 2 { return false; };
+    return bc_default_validate_action(json);
+}
+
+// ---- control events ----
+
+fn bc_field(key: string, value: JsonT) -> JsonTField {
+    return JsonTField { key: bc_s(key), value: value };
+}
+
+fn bc_control_attached(connection_id: Str) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(bc_field("type", JsonT::JString(bc_s("attached"))));
+    fields.push(bc_field("connectionID", JsonT::JString(connection_id)));
+    fields.push(bc_field("version", JsonT::JNumber(bc_i64_str(bc_protocol_version()))));
+    return JsonT::JObject(fields);
+}
+
+fn bc_control_command(connection_id: Str, request_id: Str) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(bc_field("type", JsonT::JString(bc_s("command"))));
+    fields.push(bc_field("connectionID", JsonT::JString(connection_id)));
+    fields.push(bc_field("requestID", JsonT::JString(request_id)));
+    return JsonT::JObject(fields);
+}
+
+fn bc_control_cancel(connection_id: Str, request_id: Str) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(bc_field("type", JsonT::JString(bc_s("cancel"))));
+    fields.push(bc_field("connectionID", JsonT::JString(connection_id)));
+    fields.push(bc_field("requestID", JsonT::JString(request_id)));
+    return JsonT::JObject(fields);
+}
+
+// Emit one control event through the injected publish script.
+// Returns false when the publish raises (modeled); a raising
+// publish is reported to the caller as in the original.
+fn bc_publish_control(reg: &BcRegistry, session_id: Str, control: JsonT) -> bool {
+    reg.publish.log.push(bc_cat3(session_id, bc_s("|"), json_t_to_string(control)));
+    if reg.publish.mode == 2 {
+        reg.publish.mode = 0;
+        let ctype: Str = str_empty();
+        match bc_json_string_field(bc_s("type"), &control) {
+            Some(t) => { ctype = t; },
+            None => {}
+        }
+        if str_equal(ctype, bc_s("command")) {
+            let conn: Str = str_empty();
+            let req: Str = str_empty();
+            match bc_json_string_field(bc_s("connectionID"), &control) {
+                Some(v) => { conn = v; },
+                None => {}
+            }
+            match bc_json_string_field(bc_s("requestID"), &control) {
+                Some(v) => { req = v; },
+                None => {}
+            }
+            let outcome: JsonT = bc_parse_json(reg.io.wait_outcome);
+            bc_submit_result(reg, session_id, conn, req, outcome);
+        };
+        return false;
+    };
+    if reg.publish.fail_next > 0 {
+        let ctype: Str = str_empty();
+        match bc_json_string_field(bc_s("type"), &control) {
+            Some(t) => { ctype = t; },
+            None => {}
+        }
+        if reg.publish.fail_type.len == 0
+            || str_equal(ctype, reg.publish.fail_type) {
+            reg.publish.fail_next = reg.publish.fail_next - 1;
+            return false;
+        };
+    };
+    return true;
+}
+
+fn bc_publish_control_ignore(reg: &BcRegistry, session_id: Str, control: JsonT) {
+    bc_publish_control(reg, session_id, control);
+}
+
+// ---- internal helpers ----
+
+fn bc_find_session(reg: &BcRegistry, session_id: Str) -> i64 {
+    let i: i64 = 0;
+    let found: i64 = -1;
+    while i < len(reg.sessions) {
+        if reg.sessions[i].in_sessions
+            && str_equal(reg.sessions[i].session_id, session_id) {
+            found = i;
+        };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn bc_settle_locked(reg: &BcRegistry, att: i64, pend: i64,
+                    ok: bool, value: Str, error: BcError) {
+    if !reg.sessions[att].pending[pend].has_settlement
+        && !reg.sessions[att].pending[pend].cancelled {
+        reg.sessions[att].pending[pend].has_settlement = true;
+        reg.sessions[att].pending[pend].settle_ok = ok;
+        reg.sessions[att].pending[pend].settle_value = value;
+        reg.sessions[att].pending[pend].settle_error = error;
+        if !reg.sessions[att].pending[pend].waiter_done {
+            reg.sessions[att].pending[pend].wake_writes =
+                reg.sessions[att].pending[pend].wake_writes + 1;
+        };
+    };
+}
+
+fn bc_fail_pending_locked(reg: &BcRegistry, att: i64) {
+    let i: i64 = 0;
+    while i < len(reg.sessions[att].pending) {
+        if reg.sessions[att].pending[i].in_pool {
+            bc_settle_locked(reg, att, i, false, bc_s("null"),
+                bc_disconnected_after_dispatch_error());
+            reg.sessions[att].pending[i].in_pool = false;
+        };
+        i = i + 1;
+    }
+}
+
+fn bc_close_handle(reg: &BcRegistry, handle_idx: i64, outcome: i64) {
+    if reg.handles[handle_idx].outcome == 0 {
+        reg.handles[handle_idx].outcome = outcome;
+    };
+}
+
+fn bc_evict_tunnel_locked(reg: &BcRegistry, att: i64, tun: i64) -> BcFdEffects {
+    reg.sessions[att].tunnels[tun].in_pool = false;
+    if reg.sessions[att].tunnels[tun].evicted {
+        return bc_no_fd_effects();
+    };
+    reg.sessions[att].tunnels[tun].evicted = true;
+    if !reg.sessions[att].tunnels[tun].has_fd {
+        return bc_no_fd_effects();
+    };
+    let fd: i64 = reg.sessions[att].tunnels[tun].fd;
+    let out: BcFdEffects = bc_no_fd_effects();
+    out.shutdowns.push(fd);
+    if reg.sessions[att].tunnels[tun].active_ops == 0 {
+        reg.sessions[att].tunnels[tun].has_fd = false;
+        out.closes.push(fd);
+    };
+    return out;
+}
+
+fn bc_dispose_tunnels_locked(reg: &BcRegistry, att: i64) -> BcFdEffects {
+    reg.sessions[att].tunnels_disposed = true;
+    let out: BcFdEffects = bc_no_fd_effects();
+    let i: i64 = 0;
+    while i < len(reg.sessions[att].tunnels) {
+        if reg.sessions[att].tunnels[i].in_pool {
+            let eff: BcFdEffects = bc_evict_tunnel_locked(reg, att, i);
+            // original prepends each tunnel's effects
+            let merged: BcFdEffects = bc_fd_effects_cat(eff, out);
+            out.shutdowns = merged.shutdowns;
+            out.closes = merged.closes;
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn bc_run_fd_effects(reg: &BcRegistry, effects: BcFdEffects) {
+    let i: i64 = 0;
+    while i < len(effects.shutdowns) {
+        reg.fd_log.push(str_cat(bc_s("shutdown:"), bc_i64_str(effects.shutdowns[i])));
+        i = i + 1;
+    }
+    i = 0;
+    while i < len(effects.closes) {
+        reg.fd_log.push(str_cat(bc_s("close:"), bc_i64_str(effects.closes[i])));
+        i = i + 1;
+    }
+}
+
+fn bc_tunnel_op_done_locked(reg: &BcRegistry, att: i64, tun: i64) -> BcFdEffects {
+    reg.sessions[att].tunnels[tun].active_ops =
+        reg.sessions[att].tunnels[tun].active_ops - 1;
+    if reg.sessions[att].tunnels[tun].evicted
+        && reg.sessions[att].tunnels[tun].active_ops == 0
+        && reg.sessions[att].tunnels[tun].has_fd {
+        let fd: i64 = reg.sessions[att].tunnels[tun].fd;
+        reg.sessions[att].tunnels[tun].has_fd = false;
+        let out: BcFdEffects = bc_no_fd_effects();
+        out.closes.push(fd);
+        return out;
+    };
+    return bc_no_fd_effects();
+}
+
+fn bc_run_revoke(reg: &BcRegistry, att: i64) {
+    reg.revoke.log.push(bc_cat3(reg.sessions[att].session_id, bc_s("|"),
+        reg.sessions[att].connection_id));
+}
+
+fn bc_remove_if_current(reg: &BcRegistry, att: i64) {
+    if reg.sessions[att].in_sessions {
+        let cur: i64 = bc_find_session(reg, reg.sessions[att].session_id);
+        if cur == att {
+            reg.sessions[att].in_sessions = false;
+        };
+    };
+}
+
+// ---- attach / detach ----
+
+fn bc_make_handle(reg: &BcRegistry, session_id: Str, connection_id: Str) -> BcHandleRef {
+    reg.handles.push(BcHandle {
+        session_id: session_id, connection_id: connection_id, attempt: 0, outcome: 0,
+    });
+    return BcHandleRef {
+        idx: len(reg.handles) - 1, session_id: session_id,
+        connection_id: connection_id, attempt: 0,
+    };
+}
+
+fn bc_handle_attempt(reg: &BcRegistry, handle: BcHandleRef) -> i64 {
+    return reg.handles[handle.idx].attempt;
+}
+
+fn bc_handle_session_id(handle: BcHandleRef) -> Str {
+    return handle.session_id;
+}
+
+fn bc_handle_connection_id(handle: BcHandleRef) -> Str {
+    return handle.connection_id;
+}
+
+// Non-blocking face of wait_attach: 1 Closed, 2 Replaced,
+// 0 would block (the original blocks until the outcome).
+fn bc_wait_attach(reg: &BcRegistry, handle: BcHandleRef) -> i64 {
+    return reg.handles[handle.idx].outcome;
+}
+
+fn bc_handle_ref(reg: &BcRegistry, att: i64) -> BcHandleRef {
+    let idx: i64 = reg.sessions[att].handle_idx;
+    return BcHandleRef {
+        idx: idx,
+        session_id: reg.handles[idx].session_id,
+        connection_id: reg.handles[idx].connection_id,
+        attempt: reg.handles[idx].attempt,
+    };
+}
+
+fn bc_push_attachment_shell(reg: &BcRegistry) {
+    reg.sessions.push(BcAttachment {
+        session_id: str_empty(),
+        connection_id: str_empty(),
+        attempt: 0,
+        status: bc_status_attaching(),
+        browser_state: bc_s("{}"),
+        pending: Vec::new(),
+        tunnels: Vec::new(),
+        tunnels_disposed: false,
+        grant_in_flight: true,
+        deleted: false,
+        handle_idx: -1,
+        in_sessions: true,
+    });
+}
+
+fn bc_fill_attachment(reg: &BcRegistry, att: i64, session_id: Str,
+                      connection_id: Str, attempt: i64, handle_idx: i64) {
+    reg.sessions[att].session_id = session_id;
+    reg.sessions[att].connection_id = connection_id;
+    reg.sessions[att].attempt = attempt;
+    reg.sessions[att].browser_state =
+        bc_s("{\"tabs\":[],\"focusedTabID\":null}");
+    reg.sessions[att].handle_idx = handle_idx;
+}
+
+// Register a fresh attachment, preempting the session's
+// previous one. Returns the attachment index, or -1 when
+// the registry is disposed.
+fn bc_attach_register(reg: &BcRegistry, session_id: Str, connection_id: Str) -> i64 {
+    if reg.disposed { return -1; };
+    let handle: BcHandleRef = bc_make_handle(reg, session_id, connection_id);
+    let att: i64 = len(reg.sessions);
+    bc_push_attachment_shell(reg);
+    bc_fill_attachment(reg, att, session_id, connection_id,
+        reg.next_attempt, handle.idx);
+    reg.handles[handle.idx].attempt = reg.next_attempt;
+    reg.next_attempt = reg.next_attempt + 1;
+    let old: i64 = -1;
+    let i: i64 = 0;
+    while i < att {
+        if reg.sessions[i].in_sessions
+            && str_equal(reg.sessions[i].session_id, session_id) {
+            old = i;
+        };
+        i = i + 1;
+    }
+    if old >= 0 {
+        reg.sessions[old].in_sessions = false;
+        bc_fail_pending_locked(reg, old);
+        let eff: BcFdEffects = bc_dispose_tunnels_locked(reg, old);
+        bc_run_fd_effects(reg, eff);
+        bc_close_handle(reg, reg.sessions[old].handle_idx, 2);
+    };
+    return att;
+}
+
+fn bc_is_current(reg: &BcRegistry, att: i64) -> bool {
+    return reg.sessions[att].in_sessions
+        && bc_find_session(reg, reg.sessions[att].session_id) == att;
+}
+
+// One-shot hook run inside the grant callback, modeling a
+// concurrent detach / preempt / delete / move / dispose
+// landing while the grant runs. Hook 2 (preempt) registers
+// the new attachment at once and defers its grant phase.
+fn bc_grant_hook(reg: &BcRegistry, att: i64) {
+    if reg.grant.hook == 0 || reg.grant.hook_done { return; };
+    reg.grant.hook_done = true;
+    let session_id: Str = reg.sessions[att].session_id;
+    let connection_id: Str = reg.sessions[att].connection_id;
+    if reg.grant.hook == 1 {
+        bc_detach(reg, session_id, connection_id);
+    } else if reg.grant.hook == 2 {
+        let next: i64 = bc_attach_register(reg, session_id,
+            reg.grant.hook_connection);
+        reg.deferred.attach = next;
+    } else if reg.grant.hook == 3 {
+        bc_session_deleted(reg, session_id);
+    } else if reg.grant.hook == 4 {
+        bc_session_moved(reg, session_id);
+    } else if reg.grant.hook == 5 {
+        bc_dispose(reg);
+    } else if reg.grant.hook == 7 {
+        bc_grant_observe(reg, att);
+    } else if reg.grant.hook == 8 {
+        bc_grant_tunnel_observe(reg, att);
+    };
+}
+
+fn bc_status_name(status: i64) -> Str {
+    if status == 0 { return bc_s("attaching"); };
+    if status == 1 { return bc_s("attached"); };
+    return bc_s("revoking");
+}
+
+fn bc_type_action(action_type: Str) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(bc_field("type", JsonT::JString(action_type)));
+    return JsonT::JObject(fields);
+}
+
+// Hook 7: observe the registry from inside the grant
+// callback (status / select / publish_state / request
+// while Attaching), recorded in grant.observed.
+fn bc_grant_observe(reg: &BcRegistry, att: i64) {
+    let session_id: Str = reg.sessions[att].session_id;
+    let connection_id: Str = reg.sessions[att].connection_id;
+    let out: Str = bc_status_name(reg.sessions[att].status);
+    let sel: BcSelectResult = bc_select_connection(reg, session_id);
+    out = bc_cat3(out, bc_s("|"), sel.error.code);
+    let pub_r: BcUnitResult = bc_publish_state(reg, session_id, connection_id,
+        bc_empty_browser_state());
+    out = bc_cat3(out, bc_s("|"), pub_r.error.message);
+    let req: BcRequestResult = bc_request(reg, session_id, false, str_empty(),
+        bc_type_action(bc_s("click")), false, 0, JsonT::JArray(Vec::new()),
+        false, false, JsonT::JNull, 40);
+    out = bc_cat3(out, bc_s("|"), req.error.code);
+    reg.grant.observed = out;
+}
+
+// Hook 8: tunnels belong to the live attachment even while
+// Attaching: open + close one inside the grant callback.
+fn bc_grant_tunnel_observe(reg: &BcRegistry, att: i64) {
+    let session_id: Str = reg.sessions[att].session_id;
+    let connection_id: Str = reg.sessions[att].connection_id;
+    let opened: BcTunnelOpenResult = bc_tunnel_open(reg, session_id,
+        connection_id, bc_s("127.0.0.1"), 9);
+    let out: Str = bc_s("err");
+    if opened.ok {
+        out = bc_s("ok");
+        let closed: BcUnitResult = bc_tunnel_close(reg, session_id,
+            connection_id, opened.tunnel_id);
+        if closed.ok { out = bc_s("ok/closed"); };
+    } else {
+        out = opened.error.message;
+    };
+    reg.grant.observed = out;
+}
+
+// Grant + flip-to-Attached phase of attach, and its outcome
+// handling. Also completes a deferred preempting attach.
+fn bc_attach_grant_phase(reg: &BcRegistry, att: i64) -> BcAttachResult {
+    let session_id: Str = reg.sessions[att].session_id;
+    let connection_id: Str = reg.sessions[att].connection_id;
+    reg.grant.log.push(bc_cat3(session_id, bc_s("|"), connection_id));
+    bc_grant_hook(reg, att);
+    let granted: bool = reg.grant.result && !reg.grant.raises;
+    // outcome: 0 Attached, 1 Grant_failed, 2 Revoke_after_grant,
+    // 3 Superseded
+    let outcome: i64 = 3;
+    let fd_effects: BcFdEffects = bc_no_fd_effects();
+    if granted {
+        reg.sessions[att].grant_in_flight = false;
+        if bc_is_current(reg, att)
+            && reg.sessions[att].status == bc_status_attaching() {
+            reg.sessions[att].status = bc_status_attached();
+            outcome = 0;
+            bc_publish_control_ignore(reg, session_id,
+                bc_control_attached(connection_id));
+        } else if bc_is_current(reg, att)
+            && reg.sessions[att].status == bc_status_revoking() {
+            outcome = 2;
+        } else {
+            outcome = 3;
+        };
+    } else {
+        reg.sessions[att].grant_in_flight = false;
+        if bc_is_current(reg, att)
+            && reg.sessions[att].status == bc_status_attaching() {
+            reg.sessions[att].status = bc_status_revoking();
+            fd_effects = bc_dispose_tunnels_locked(reg, att);
+            outcome = 1;
+        } else if bc_is_current(reg, att)
+            && reg.sessions[att].status == bc_status_revoking() {
+            outcome = 2;
+        } else {
+            outcome = 3;
+        };
+    };
+    let result: BcAttachResult = BcAttachResult {
+        ok: true, error: bc_unavailable(str_empty()),
+        handle: bc_handle_ref(reg, att),
+    };
+    if outcome == 1 {
+        bc_run_fd_effects(reg, fd_effects);
+        bc_close_handle(reg, reg.sessions[att].handle_idx, 1);
+        if !reg.sessions[att].deleted { bc_run_revoke(reg, att); };
+        bc_remove_if_current(reg, att);
+        result.ok = false;
+        result.error = bc_unavailable(bc_s("Browser permissions could not be granted."));
+    } else if outcome == 2 {
+        if !reg.sessions[att].deleted { bc_run_revoke(reg, att); };
+        bc_remove_if_current(reg, att);
+    };
+    if reg.deferred.attach >= 0 && reg.deferred.attach != att {
+        let deferred: i64 = reg.deferred.attach;
+        reg.deferred.attach = -1;
+        let deferred_out: BcAttachResult = bc_attach_grant_phase(reg, deferred);
+        reg.deferred.result = deferred_out;
+        reg.deferred.has_result = true;
+    };
+    return result;
+}
+
+fn bc_attach(reg: &BcRegistry, session_id: Str, connection_id: Str,
+             version: i64) -> BcAttachResult {
+    if version != bc_protocol_version() {
+        return BcAttachResult {
+            ok: false,
+            error: bc_unavailable(bc_s("Unsupported browser protocol version.")),
+            handle: bc_empty_handle_ref(),
+        };
+    };
+    let att: i64 = bc_attach_register(reg, session_id, connection_id);
+    if att < 0 {
+        return BcAttachResult {
+            ok: false,
+            error: bc_unavailable(bc_s("Browser is unavailable.")),
+            handle: bc_empty_handle_ref(),
+        };
+    };
+    return bc_attach_grant_phase(reg, att);
+}
+
+fn bc_close_attachment_internal(reg: &BcRegistry, att: i64) {
+    reg.sessions[att].status = bc_status_revoking();
+    bc_fail_pending_locked(reg, att);
+    let eff: BcFdEffects = bc_dispose_tunnels_locked(reg, att);
+    let grant_in_flight: bool = reg.sessions[att].grant_in_flight;
+    bc_run_fd_effects(reg, eff);
+    bc_close_handle(reg, reg.sessions[att].handle_idx, 1);
+    if !grant_in_flight {
+        if !reg.sessions[att].deleted { bc_run_revoke(reg, att); };
+        bc_remove_if_current(reg, att);
+    };
+}
+
+fn bc_detach(reg: &BcRegistry, session_id: Str, connection_id: Str) -> bool {
+    let att: i64 = bc_find_session(reg, session_id);
+    if att < 0 { return false; };
+    if !str_equal(reg.sessions[att].connection_id, connection_id) {
+        return false;
+    };
+    if reg.sessions[att].status == bc_status_revoking() { return false; };
+    bc_close_attachment_internal(reg, att);
+    return true;
+}
+
+fn bc_close_attachment(reg: &BcRegistry, session_id: Str, connection_id: Str) -> bool {
+    return bc_detach(reg, session_id, connection_id);
+}
+
+fn bc_session_moved(reg: &BcRegistry, session_id: Str) {
+    let att: i64 = bc_find_session(reg, session_id);
+    if att >= 0 && reg.sessions[att].status != bc_status_revoking() {
+        bc_close_attachment_internal(reg, att);
+    };
+}
+
+fn bc_session_deleted(reg: &BcRegistry, session_id: Str) {
+    let att: i64 = bc_find_session(reg, session_id);
+    if att < 0 { return; };
+    reg.sessions[att].deleted = true;
+    if reg.sessions[att].status == bc_status_attached() {
+        reg.sessions[att].in_sessions = false;
+        bc_fail_pending_locked(reg, att);
+        let eff: BcFdEffects = bc_dispose_tunnels_locked(reg, att);
+        bc_run_fd_effects(reg, eff);
+        bc_close_handle(reg, reg.sessions[att].handle_idx, 1);
+    } else if reg.sessions[att].status == bc_status_attaching() {
+        reg.sessions[att].status = bc_status_revoking();
+        bc_fail_pending_locked(reg, att);
+        let eff: BcFdEffects = bc_dispose_tunnels_locked(reg, att);
+        bc_run_fd_effects(reg, eff);
+        bc_close_handle(reg, reg.sessions[att].handle_idx, 1);
+    };
+}
+
+fn bc_dispose(reg: &BcRegistry) {
+    if reg.disposed { return; };
+    reg.disposed = true;
+    // collect first: closing mutates membership, as the
+    // original folds the table before running effects
+    let closing: Vec<i64> = Vec::new();
+    let was_attached: Vec<bool> = Vec::new();
+    let i: i64 = 0;
+    while i < len(reg.sessions) {
+        if reg.sessions[i].in_sessions
+            && reg.sessions[i].status != bc_status_revoking() {
+            closing.push(i);
+            was_attached.push(reg.sessions[i].status == bc_status_attached());
+            reg.sessions[i].status = bc_status_revoking();
+            bc_fail_pending_locked(reg, i);
+        };
+        i = i + 1;
+    }
+    let effects: Vec<BcFdEffects> = Vec::new();
+    let j: i64 = 0;
+    while j < len(closing) {
+        effects.push(bc_dispose_tunnels_locked(reg, closing[j]));
+        j = j + 1;
+    }
+    j = 0;
+    while j < len(closing) {
+        let att: i64 = closing[j];
+        bc_run_fd_effects(reg, effects[j]);
+        bc_close_handle(reg, reg.sessions[att].handle_idx, 1);
+        if was_attached[j] && !reg.sessions[att].grant_in_flight {
+            bc_run_revoke(reg, att);
+            bc_remove_if_current(reg, att);
+        };
+        j = j + 1;
+    }
+}
+
+// ---- tab inventory ----
+
+struct BcUnitResult {
+    ok: bool,
+    error: BcError,
+}
+
+fn bc_unit_ok() -> BcUnitResult {
+    return BcUnitResult { ok: true, error: bc_unavailable(str_empty()) };
+}
+
+fn bc_unit_err(error: BcError) -> BcUnitResult {
+    return BcUnitResult { ok: false, error: error };
+}
+
+fn bc_publish_state(reg: &BcRegistry, session_id: Str, connection_id: Str,
+                    state_json: JsonT) -> BcUnitResult {
+    if !bc_validate_state(reg, &state_json) {
+        return bc_unit_err(bc_unavailable(bc_s("Invalid browser state.")));
+    };
+    let att: i64 = bc_find_session(reg, session_id);
+    if att >= 0
+        && reg.sessions[att].status == bc_status_attached()
+        && str_equal(reg.sessions[att].connection_id, connection_id) {
+        reg.sessions[att].browser_state = json_t_to_string(state_json);
+        return bc_unit_ok();
+    };
+    return bc_unit_err(bc_unavailable(bc_s("Browser is unavailable.")));
+}
+
+fn bc_tabs_of_state(state: &JsonT) -> Vec<JsonT> {
+    let tabs: Vec<JsonT> = Vec::new();
+    match json_find(bc_s("tabs"), state) {
+        Some(v) => {
+            match v {
+                JsonT::JArray(items) => {
+                    let i: i64 = 0;
+                    while i < len(items) {
+                        tabs.push(json_t_clone(&items[i]));
+                        i = i + 1;
+                    }
+                },
+                _ => {}
+            }
+        },
+        None => {}
+    }
+    return tabs;
+}
+
+fn bc_tabs_of(reg: &BcRegistry, session_id: Str) -> Vec<JsonT> {
+    let att: i64 = bc_find_session(reg, session_id);
+    if att >= 0 && reg.sessions[att].status == bc_status_attached() {
+        let state: JsonT = bc_parse_json(reg.sessions[att].browser_state);
+        return bc_tabs_of_state(&state);
+    };
+    return Vec::new();
+}
+
+fn bc_focused(reg: &BcRegistry, session_id: Str) -> Option<Str> {
+    let att: i64 = bc_find_session(reg, session_id);
+    if att >= 0 && reg.sessions[att].status == bc_status_attached() {
+        let state: JsonT = bc_parse_json(reg.sessions[att].browser_state);
+        return bc_json_string_field(bc_s("focusedTabID"), &state);
+    };
+    return None;
+}
+
+fn bc_state_of(reg: &BcRegistry, session_id: Str) -> Option<JsonT> {
+    let att: i64 = bc_find_session(reg, session_id);
+    if att >= 0 && reg.sessions[att].status == bc_status_attached() {
+        return Some(bc_parse_json(reg.sessions[att].browser_state));
+    };
+    return None;
+}
+
+fn bc_status_of(reg: &BcRegistry, session_id: Str) -> Option<i64> {
+    let att: i64 = bc_find_session(reg, session_id);
+    if att >= 0 { return Some(reg.sessions[att].status); };
+    return None;
+}
+
+fn bc_is_attached(reg: &BcRegistry, session_id: Str) -> bool {
+    let result: bool = false;
+    match bc_status_of(reg, session_id) {
+        Some(s) => { result = s == bc_status_attached(); },
+        None => {}
+    }
+    return result;
+}
+
+struct BcSelectResult {
+    ok: bool,
+    error: BcError,
+    connection_id: Str,
+    tabs: Vec<JsonT>,
+}
+
+fn bc_select_connection(reg: &BcRegistry, session_id: Str) -> BcSelectResult {
+    let att: i64 = bc_find_session(reg, session_id);
+    if att >= 0 && reg.sessions[att].status == bc_status_attached() {
+        let state: JsonT = bc_parse_json(reg.sessions[att].browser_state);
+        return BcSelectResult {
+            ok: true, error: bc_unavailable(str_empty()),
+            connection_id: reg.sessions[att].connection_id,
+            tabs: bc_tabs_of_state(&state),
+        };
+    };
+    if att >= 0 && reg.sessions[att].status == bc_status_attaching() {
+        return BcSelectResult {
+            ok: false, error: bc_still_connecting_error(),
+            connection_id: str_empty(), tabs: Vec::new(),
+        };
+    };
+    return BcSelectResult {
+        ok: false, error: bc_not_attached_error(),
+        connection_id: str_empty(), tabs: Vec::new(),
+    };
+}
+
+fn bc_ellipsis() -> Str {
+    let bytes: Vec<u8> = Vec::new();
+    bytes.push(226 as u8);
+    bytes.push(128 as u8);
+    bytes.push(166 as u8);
+    return str_from_vec(bytes);
+}
+
+fn bc_tab_listing(tabs: &Vec<JsonT>) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    let listed: i64 = 0;
+    while i < len(tabs) && i < 10 {
+        let id: Str = str_empty();
+        let url: Str = str_empty();
+        match bc_json_string_field(bc_s("id"), &tabs[i]) {
+            Some(v) => { id = v; },
+            None => {}
+        }
+        match bc_json_string_field(bc_s("url"), &tabs[i]) {
+            Some(v) => { url = v; },
+            None => {}
+        }
+        if url.len > 100 {
+            url = str_cat(str_sub(url, 0, 100), bc_ellipsis());
+        };
+        if listed > 0 { out = str_cat(out, bc_s(", ")); };
+        out = bc_cat3(out, id, bc_s(" ("));
+        out = bc_cat3(out, url, bc_s(")"));
+        listed = listed + 1;
+        i = i + 1;
+    }
+    return out;
+}
+
+fn bc_tab_unavailable_error(tab_id: Str, tabs: &Vec<JsonT>) -> BcError {
+    let listed_count: i64 = len(tabs);
+    if listed_count > 10 { listed_count = 10; };
+    let more: Str = str_empty();
+    if len(tabs) > listed_count {
+        more = bc_cat3(bc_s(", and "), bc_i64_str(len(tabs) - listed_count),
+            bc_s(" more from browser.tabs.list({})"));
+    };
+    let middle: Str = str_empty();
+    if listed_count == 0 {
+        middle = bc_s("This session has no open tabs. Open one with browser.tabs.open({ url })");
+    } else {
+        middle = bc_cat3(bc_s("Open tabs: "), bc_tab_listing(tabs), more);
+        middle = str_cat(middle, bc_s(". Use one of these IDs"));
+    };
+    let head: Str = bc_cat3(
+        bc_s("[browser.tab_unavailable] No open tab in this session has the ID "),
+        tab_id,
+        bc_s("; it was closed or came from another session. "));
+    return bc_error(bc_s("tab_unavailable"), bc_cat3(head, middle,
+        bc_s(". Never use a request ID, file ID, or element ref as a tabID.")));
+}
+
+struct BcTargetResult {
+    ok: bool,
+    error: BcError,
+    connection_id: Str,
+    has_tab: bool,
+    tab: JsonT,
+}
+
+fn bc_select_target(reg: &BcRegistry, session_id: Str,
+                    action_json: &JsonT) -> BcTargetResult {
+    let sel: BcSelectResult = bc_select_connection(reg, session_id);
+    if !sel.ok {
+        return BcTargetResult {
+            ok: false, error: sel.error, connection_id: str_empty(),
+            has_tab: false, tab: JsonT::JNull,
+        };
+    };
+    let tab_id: Str = str_empty();
+    let has_tab_id: bool = false;
+    match bc_json_string_field(bc_s("tabID"), action_json) {
+        Some(v) => { tab_id = v; has_tab_id = true; },
+        None => {}
+    }
+    if !has_tab_id {
+        return BcTargetResult {
+            ok: true, error: bc_unavailable(str_empty()),
+            connection_id: sel.connection_id, has_tab: false, tab: JsonT::JNull,
+        };
+    };
+    let i: i64 = 0;
+    let found: i64 = -1;
+    while i < len(sel.tabs) {
+        match bc_json_string_field(bc_s("id"), &sel.tabs[i]) {
+            Some(v) => {
+                if str_equal(v, tab_id) && found < 0 { found = i; };
+            },
+            None => {}
+        }
+        i = i + 1;
+    }
+    if found >= 0 {
+        return BcTargetResult {
+            ok: true, error: bc_unavailable(str_empty()),
+            connection_id: sel.connection_id, has_tab: true,
+            tab: json_t_clone(&sel.tabs[found]),
+        };
+    };
+    return BcTargetResult {
+        ok: false, error: bc_tab_unavailable_error(tab_id, &sel.tabs),
+        connection_id: str_empty(), has_tab: false, tab: JsonT::JNull,
+    };
+}
+
+// ---- commands ----
+
+fn bc_cmd_push(fields: &Vec<JsonTField>, key: string, value: JsonT) {
+    fields.push(bc_field(key, value));
+}
+
+fn bc_build_command(action_json: JsonT, has_generation: bool, generation: i64,
+                    files: JsonT, inspect: bool,
+                    has_target: bool, target: JsonT) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    bc_cmd_push(&fields, "action", action_json);
+    if has_generation {
+        bc_cmd_push(&fields, "generation", JsonT::JNumber(bc_i64_str(generation)));
+    };
+    bc_cmd_push(&fields, "files", files);
+    if inspect {
+        bc_cmd_push(&fields, "inspect", JsonT::JBool(true));
+    };
+    if has_target {
+        bc_cmd_push(&fields, "target", target);
+    };
+    return JsonT::JObject(fields);
+}
+
+struct BcRequestResult {
+    ok: bool,
+    error: BcError,
+    value: JsonT,
+}
+
+fn bc_request_err(error: BcError) -> BcRequestResult {
+    return BcRequestResult { ok: false, error: error, value: JsonT::JNull };
+}
+
+// Hook applied while request waits: 1 submit wait_outcome,
+// 2 cancel this request, 3 detach, 4 session_moved,
+// 5 dispose, 6 preempt with grant.hook_connection.
+fn bc_request_wait_hook(reg: &BcRegistry, att: i64, pend: i64) {
+    let hook: i64 = reg.io.wait_hook;
+    reg.io.wait_hook = 0;
+    let session_id: Str = reg.sessions[att].session_id;
+    let connection_id: Str = reg.sessions[att].connection_id;
+    if hook == 1 {
+        let outcome: JsonT = bc_parse_json(reg.io.wait_outcome);
+        let req_id: Str = reg.sessions[att].pending[pend].request_id;
+        let done: bool = bc_submit_result(reg, session_id, connection_id,
+            req_id, outcome);
+        reg.io.observed = bc_bool_str(done);
+    } else if hook == 2 {
+        let req_id: Str = reg.sessions[att].pending[pend].request_id;
+        let done: bool = bc_cancel_request(reg, session_id, req_id);
+        reg.io.observed = bc_bool_str(done);
+    } else if hook == 7 {
+        let req_id: Str = reg.sessions[att].pending[pend].request_id;
+        reg.io.observed = bc_s("-");
+        match bc_pull_command(reg, session_id, connection_id, req_id) {
+            Some(cmd) => { reg.io.observed = json_t_to_string(cmd); },
+            None => {}
+        }
+        let outcome: JsonT = bc_parse_json(reg.io.wait_outcome);
+        bc_submit_result(reg, session_id, connection_id, req_id, outcome);
+    } else if hook == 8 {
+        // submit with wrong connection, then unknown request id
+        let req_id: Str = reg.sessions[att].pending[pend].request_id;
+        let outcome: JsonT = bc_parse_json(reg.io.wait_outcome);
+        let a: bool = bc_submit_result(reg, session_id, bc_s("wrong"),
+            req_id, outcome);
+        let outcome2: JsonT = bc_parse_json(reg.io.wait_outcome);
+        let b: bool = bc_submit_result(reg, session_id, connection_id,
+            bc_s("unknown-req"), outcome2);
+        reg.io.observed = bc_cat3(bc_bool_str(a), bc_s("/"), bc_bool_str(b));
+    } else if hook == 3 {
+        bc_detach(reg, session_id, connection_id);
+    } else if hook == 4 {
+        bc_session_moved(reg, session_id);
+    } else if hook == 5 {
+        bc_dispose(reg);
+    } else if hook == 6 {
+        bc_attach(reg, session_id, reg.grant.hook_connection,
+            bc_protocol_version());
+    };
+}
+
+struct BcRequestStart {
+    started: bool,
+    error: BcError,
+    att: i64,
+    pend: i64,
+    action_type: Str,
+    request_id: Str,
+    connection_id: Str,
+}
+
+fn bc_register_pending(reg: &BcRegistry, att: i64, request_id: Str,
+                       command: Str, action_type: Str) -> i64 {
+    let pend: i64 = len(reg.sessions[att].pending);
+    reg.sessions[att].pending.push(BcPending {
+        request_id: request_id,
+        command: command,
+        action_type: action_type,
+        has_settlement: false,
+        settle_ok: false,
+        settle_value: bc_s("null"),
+        settle_error: bc_unavailable(str_empty()),
+        cancelled: false,
+        waiter_done: false,
+        wake_writes: 0,
+        in_pool: true,
+    });
+    return pend;
+}
+
+fn bc_request_start(reg: &BcRegistry, session_id: Str,
+                    has_pinned: bool, pinned: Str, action_json: JsonT,
+                    has_generation: bool, generation: i64, files: JsonT,
+                    inspect: bool, has_target: bool, target: JsonT)
+                    -> BcRequestStart {
+    let out: BcRequestStart = BcRequestStart {
+        started: false, error: bc_unavailable(str_empty()), att: -1, pend: -1,
+        action_type: str_empty(), request_id: str_empty(),
+        connection_id: str_empty(),
+    };
+    if !bc_validate_action(reg, &action_json) {
+        out.error = bc_unavailable(bc_s("Invalid browser action."));
+        return out;
+    };
+    match bc_json_string_field(bc_s("type"), &action_json) {
+        Some(v) => { out.action_type = v; },
+        None => {}
+    }
+    let att: i64 = bc_find_session(reg, session_id);
+    if att < 0 || reg.sessions[att].status == bc_status_revoking() {
+        out.error = bc_not_attached_error();
+        return out;
+    };
+    if reg.sessions[att].status == bc_status_attaching() {
+        out.error = bc_still_connecting_error();
+        return out;
+    };
+    if has_pinned && !str_equal(pinned, reg.sessions[att].connection_id) {
+        out.error = bc_disconnected_before_dispatch_error();
+        return out;
+    };
+    out.att = att;
+    out.request_id = bc_uuid(reg);
+    out.connection_id = reg.sessions[att].connection_id;
+    let command: Str = json_t_to_string(bc_build_command(action_json,
+        has_generation, generation, files, inspect, has_target, target));
+    out.pend = bc_register_pending(reg, att, out.request_id, command,
+        out.action_type);
+    out.started = true;
+    return out;
+}
+
+fn bc_request(reg: &BcRegistry, session_id: Str,
+              has_pinned: bool, pinned: Str, action_json: JsonT,
+              has_generation: bool, generation: i64, files: JsonT,
+              inspect: bool, has_target: bool, target: JsonT,
+              timeout_ms: i64) -> BcRequestResult {
+    let st: BcRequestStart = bc_request_start(reg, session_id, has_pinned,
+        pinned, action_json, has_generation, generation, files, inspect,
+        has_target, target);
+    if !st.started {
+        return bc_request_err(st.error);
+    };
+    let att: i64 = st.att;
+    let pend: i64 = st.pend;
+    let published: bool = bc_publish_control(reg, session_id,
+        bc_control_command(st.connection_id, st.request_id));
+    if !published {
+        reg.sessions[att].pending[pend].in_pool = false;
+        reg.sessions[att].pending[pend].waiter_done = true;
+        if reg.sessions[att].pending[pend].has_settlement {
+            return bc_pending_settlement(reg, att, pend);
+        };
+        return bc_request_err(bc_dispatch_failed_error(st.action_type));
+    };
+    bc_request_wait_hook(reg, att, pend);
+    if reg.sessions[att].pending[pend].has_settlement {
+        reg.sessions[att].pending[pend].waiter_done = true;
+        return bc_pending_settlement(reg, att, pend);
+    };
+    // timed out: settle first, then cancel unless already
+    // cancelled by bc_cancel_request
+    let publish_cancel: bool = !reg.sessions[att].pending[pend].cancelled;
+    reg.sessions[att].pending[pend].in_pool = false;
+    if publish_cancel {
+        bc_publish_control_ignore(reg, session_id,
+            bc_control_cancel(st.connection_id, st.request_id));
+    };
+    reg.sessions[att].pending[pend].waiter_done = true;
+    return bc_request_err(bc_timed_out_error(st.action_type, timeout_ms));
+}
+
+fn bc_pending_settlement(reg: &BcRegistry, att: i64, pend: i64) -> BcRequestResult {
+    if reg.sessions[att].pending[pend].settle_ok {
+        return BcRequestResult {
+            ok: true, error: bc_unavailable(str_empty()),
+            value: bc_parse_json(reg.sessions[att].pending[pend].settle_value),
+        };
+    };
+    return bc_request_err(reg.sessions[att].pending[pend].settle_error);
+}
+
+fn bc_find_pending(reg: &BcRegistry, att: i64, request_id: Str) -> i64 {
+    let i: i64 = 0;
+    let found: i64 = -1;
+    while i < len(reg.sessions[att].pending) {
+        if reg.sessions[att].pending[i].in_pool
+            && str_equal(reg.sessions[att].pending[i].request_id, request_id) {
+            found = i;
+        };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn bc_cancel_request(reg: &BcRegistry, session_id: Str, request_id: Str) -> bool {
+    let att: i64 = bc_find_session(reg, session_id);
+    if att < 0 { return false; };
+    let pend: i64 = bc_find_pending(reg, att, request_id);
+    if pend < 0 { return false; };
+    reg.sessions[att].pending[pend].in_pool = false;
+    reg.sessions[att].pending[pend].cancelled = true;
+    bc_publish_control_ignore(reg, session_id,
+        bc_control_cancel(reg.sessions[att].connection_id, request_id));
+    return true;
+}
+
+fn bc_pull_command(reg: &BcRegistry, session_id: Str, connection_id: Str,
+                   request_id: Str) -> Option<JsonT> {
+    let att: i64 = bc_find_session(reg, session_id);
+    if att < 0 { return None; };
+    if reg.sessions[att].status != bc_status_attached()
+        || !str_equal(reg.sessions[att].connection_id, connection_id) {
+        return None;
+    };
+    let pend: i64 = bc_find_pending(reg, att, request_id);
+    if pend < 0 { return None; };
+    return Some(bc_parse_json(reg.sessions[att].pending[pend].command));
+}
+
+fn bc_submit_result(reg: &BcRegistry, session_id: Str, connection_id: Str,
+                    request_id: Str, outcome_json: JsonT) -> bool {
+    let otype: Str = str_empty();
+    let has_type: bool = false;
+    match bc_json_string_field(bc_s("type"), &outcome_json) {
+        Some(v) => { otype = v; has_type = true; },
+        None => {}
+    }
+    let valid: bool = false;
+    let settle_ok: bool = false;
+    let settle_value: Str = bc_s("null");
+    let settle_error: BcError = bc_unavailable(str_empty());
+    if has_type && str_equal(otype, bc_s("success")) {
+        match json_find(bc_s("result"), &outcome_json) {
+            Some(v) => {
+                valid = true; settle_ok = true;
+                settle_value = json_t_to_string(v);
+            },
+            None => {}
+        }
+    } else if has_type && str_equal(otype, bc_s("failure")) {
+        let code: Str = str_empty();
+        let message: Str = str_empty();
+        let have_code: bool = false;
+        let have_message: bool = false;
+        match bc_json_string_field(bc_s("code"), &outcome_json) {
+            Some(v) => { code = v; have_code = true; },
+            None => {}
+        }
+        match bc_json_string_field(bc_s("message"), &outcome_json) {
+            Some(v) => { message = v; have_message = true; },
+            None => {}
+        }
+        if have_code && have_message {
+            valid = true;
+            settle_error = bc_error(code, bc_cat3(
+                str_cat(bc_s("[browser."), code),
+                str_cat(bc_s("] "), message), str_empty()));
+        };
+    };
+    if !valid { return false; };
+    let att: i64 = bc_find_session(reg, session_id);
+    if att < 0 { return false; };
+    if reg.sessions[att].status != bc_status_attached()
+        || !str_equal(reg.sessions[att].connection_id, connection_id) {
+        return false;
+    };
+    let pend: i64 = bc_find_pending(reg, att, request_id);
+    if pend < 0 { return false; };
+    reg.sessions[att].pending[pend].in_pool = false;
+    bc_settle_locked(reg, att, pend, settle_ok, settle_value, settle_error);
+    return true;
+}
+
+// ---- legacy tunnels ----
+
+struct BcLiveResult {
+    ok: bool,
+    error: BcError,
+    att: i64,
+}
+
+fn bc_live_attachment(reg: &BcRegistry, session_id: Str,
+                      connection_id: Str) -> BcLiveResult {
+    let att: i64 = bc_find_session(reg, session_id);
+    if att >= 0
+        && str_equal(reg.sessions[att].connection_id, connection_id)
+        && reg.sessions[att].status != bc_status_revoking()
+        && !reg.sessions[att].tunnels_disposed {
+        return BcLiveResult {
+            ok: true, error: bc_unavailable(str_empty()), att: att,
+        };
+    };
+    return BcLiveResult {
+        ok: false,
+        error: bc_unavailable(bc_s(
+            "Browser attachment is unavailable; its network connections were closed.")),
+        att: -1,
+    };
+}
+
+fn bc_valid_tunnel_host(host: Str) -> bool {
+    if host.len < 1 || host.len > 253 { return false; };
+    let i: u64 = 0;
+    let ok: bool = true;
+    while i < host.len {
+        let c: i64 = str_byte(host, i);
+        let good: bool = (c >= 97 && c <= 122) || (c >= 65 && c <= 90)
+            || (c >= 48 && c <= 57) || c == 46 || c == 95 || c == 58
+            || c == 37 || c == 45;
+        if !good { ok = false; };
+        i = i + 1;
+    }
+    return ok;
+}
+
+struct BcConnectOutcome {
+    ok: bool,
+    fd: i64,
+    error: BcError,
+}
+
+// Modeled getaddrinfo + connect_with_timeout loop: scripted
+// per-address results, original error wording. kind 0 ok,
+// 1 connect error (message), 2 timeout.
+fn bc_connect_modeled(reg: &BcRegistry, host: Str, port: i64) -> BcConnectOutcome {
+    reg.connect.log.push(bc_cat3(host, bc_s(":"), bc_i64_str(port)));
+    if reg.connect.has_getaddrinfo_error {
+        if str_equal(reg.connect.getaddrinfo_error, bc_s("ENOTFOUND")) {
+            return BcConnectOutcome {
+                ok: false, fd: -1,
+                error: bc_unavailable(str_cat(
+                    bc_s("getaddrinfo ENOTFOUND "), host)),
+            };
+        };
+        return BcConnectOutcome {
+            ok: false, fd: -1,
+            error: bc_unavailable(bc_cat3(
+                str_cat(bc_s("getaddrinfo "), reg.connect.getaddrinfo_error),
+                bc_s(" "), host)),
+        };
+    };
+    if len(reg.connect.results) == 0 {
+        return BcConnectOutcome {
+            ok: false, fd: -1,
+            error: bc_unavailable(str_cat(bc_s("getaddrinfo ENOTFOUND "), host)),
+        };
+    };
+    let last_error: BcError = bc_unavailable(str_empty());
+    let i: i64 = reg.connect.idx;
+    let done: bool = false;
+    let outcome: BcConnectOutcome = BcConnectOutcome {
+        ok: false, fd: -1, error: bc_unavailable(str_empty()),
+    };
+    while i < len(reg.connect.results) && !done {
+        let r: BcConnectResult = reg.connect.results[i];
+        i = i + 1;
+        if r.kind == 0 {
+            outcome.ok = true;
+            outcome.fd = r.fd;
+            done = true;
+        } else if r.kind == 2 {
+            outcome.error = bc_unavailable(bc_s(
+                "Browser tunnel target connection timed out."));
+            done = true;
+        } else {
+            last_error = bc_unavailable(bc_cat3(
+                str_cat(bc_s("connect "), r.message),
+                str_cat(bc_s(" "), host),
+                str_cat(bc_s(":"), bc_i64_str(port))));
+            if i >= len(reg.connect.results) {
+                outcome.error = last_error;
+                done = true;
+            };
+        };
+    }
+    reg.connect.idx = i;
+    return outcome;
+}
+
+struct BcTunnelOpenResult {
+    ok: bool,
+    error: BcError,
+    tunnel_id: Str,
+}
+
+fn bc_tunnel_pool_count(reg: &BcRegistry, att: i64) -> i64 {
+    let n: i64 = 0;
+    let i: i64 = 0;
+    while i < len(reg.sessions[att].tunnels) {
+        if reg.sessions[att].tunnels[i].in_pool { n = n + 1; };
+        i = i + 1;
+    }
+    return n;
+}
+
+fn bc_tunnel_open(reg: &BcRegistry, session_id: Str, connection_id: Str,
+                  host: Str, port: i64) -> BcTunnelOpenResult {
+    if !bc_valid_tunnel_host(host) || port < 1 || port > 65535 {
+        return BcTunnelOpenResult {
+            ok: false,
+            error: bc_unavailable(bc_s("Invalid browser tunnel target.")),
+            tunnel_id: str_empty(),
+        };
+    };
+    let live: BcLiveResult = bc_live_attachment(reg, session_id, connection_id);
+    if !live.ok {
+        return BcTunnelOpenResult {
+            ok: false, error: live.error, tunnel_id: str_empty(),
+        };
+    };
+    let att: i64 = live.att;
+    let tunnel_id: Str = bc_uuid(reg);
+    let tun: i64 = len(reg.sessions[att].tunnels);
+    reg.sessions[att].tunnels.push(BcTunnel {
+        tunnel_id: tunnel_id,
+        status: 0,
+        has_fd: false,
+        fd: -1,
+        reading: false,
+        writing: false,
+        read_ended: false,
+        write_ended: false,
+        has_socket_error: false,
+        socket_error: str_empty(),
+        evicted: false,
+        active_ops: 0,
+        in_pool: false,
+    });
+    if reg.sessions[att].tunnels_disposed {
+        return BcTunnelOpenResult {
+            ok: false,
+            error: bc_unavailable(bc_s("Browser attachment is closed.")),
+            tunnel_id: str_empty(),
+        };
+    };
+    if bc_tunnel_pool_count(reg, att) >= bc_max_tunnels() {
+        return BcTunnelOpenResult {
+            ok: false,
+            error: bc_unavailable(bc_cat3(
+                bc_s("Browser attachment has reached its "),
+                bc_i64_str(bc_max_tunnels()),
+                bc_s("-connection limit."))),
+            tunnel_id: str_empty(),
+        };
+    };
+    reg.sessions[att].tunnels[tun].in_pool = true;
+    let connected: BcConnectOutcome = bc_connect_modeled(reg, host, port);
+    if !connected.ok {
+        reg.sessions[att].tunnels[tun].in_pool = false;
+        return BcTunnelOpenResult {
+            ok: false, error: connected.error, tunnel_id: str_empty(),
+        };
+    };
+    // disposal or close winning the race against connect
+    if reg.connect.hook != 0 && !reg.connect.hook_done {
+        reg.connect.hook_done = true;
+        if reg.connect.hook == 1 {
+            let eff: BcFdEffects = bc_dispose_tunnels_locked(reg, att);
+            bc_run_fd_effects(reg, eff);
+        } else if reg.connect.hook == 2 {
+            bc_detach(reg, session_id, connection_id);
+        };
+    };
+    if !reg.sessions[att].tunnels_disposed
+        && !reg.sessions[att].tunnels[tun].evicted
+        && reg.sessions[att].tunnels[tun].in_pool {
+        reg.sessions[att].tunnels[tun].status = 1;
+        reg.sessions[att].tunnels[tun].has_fd = true;
+        reg.sessions[att].tunnels[tun].fd = connected.fd;
+        return BcTunnelOpenResult {
+            ok: true, error: bc_unavailable(str_empty()),
+            tunnel_id: tunnel_id,
+        };
+    };
+    reg.sessions[att].tunnels[tun].in_pool = false;
+    reg.fd_log.push(str_cat(bc_s("close:"), bc_i64_str(connected.fd)));
+    return BcTunnelOpenResult {
+        ok: false,
+        error: bc_unavailable(bc_s("Browser attachment is closed.")),
+        tunnel_id: str_empty(),
+    };
+}
+
+struct BcFindTunnelResult {
+    ok: bool,
+    error: BcError,
+    att: i64,
+    tun: i64,
+}
+
+fn bc_find_tunnel(reg: &BcRegistry, session_id: Str, connection_id: Str,
+                  tunnel_id: Str) -> BcFindTunnelResult {
+    let live: BcLiveResult = bc_live_attachment(reg, session_id, connection_id);
+    if !live.ok {
+        return BcFindTunnelResult {
+            ok: false, error: live.error, att: -1, tun: -1,
+        };
+    };
+    let att: i64 = live.att;
+    let i: i64 = 0;
+    let found: i64 = -1;
+    while i < len(reg.sessions[att].tunnels) {
+        if reg.sessions[att].tunnels[i].in_pool
+            && str_equal(reg.sessions[att].tunnels[i].tunnel_id, tunnel_id) {
+            found = i;
+        };
+        i = i + 1;
+    }
+    if found < 0 {
+        return BcFindTunnelResult {
+            ok: false,
+            error: bc_unavailable(bc_s("Browser tunnel is closed or unknown.")),
+            att: att, tun: -1,
+        };
+    };
+    return BcFindTunnelResult {
+        ok: true, error: bc_unavailable(str_empty()), att: att, tun: found,
+    };
+}
+
+struct BcTunnelReadResult {
+    ok: bool,
+    error: BcError,
+    value: JsonT,
+}
+
+fn bc_tunnel_read_json(data: Str, eof: bool) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(bc_field("data", JsonT::JString(data)));
+    fields.push(bc_field("eof", JsonT::JBool(eof)));
+    return JsonT::JObject(fields);
+}
+
+fn bc_read_err(error: BcError) -> BcTunnelReadResult {
+    return BcTunnelReadResult { ok: false, error: error, value: JsonT::JNull };
+}
+
+fn bc_read_ok(value: JsonT) -> BcTunnelReadResult {
+    return BcTunnelReadResult {
+        ok: true, error: bc_unavailable(str_empty()), value: value,
+    };
+}
+
+fn bc_tunnel_read(reg: &BcRegistry, session_id: Str, connection_id: Str,
+                  tunnel_id: Str) -> BcTunnelReadResult {
+    let found: BcFindTunnelResult = bc_find_tunnel(reg, session_id,
+        connection_id, tunnel_id);
+    if !found.ok {
+        return bc_read_err(found.error);
+    };
+    let att: i64 = found.att;
+    let tun: i64 = found.tun;
+    if reg.sessions[att].tunnels[tun].status != 1
+        || reg.sessions[att].tunnels[tun].evicted {
+        return bc_read_err(bc_unavailable(bc_s("Browser tunnel is closed or unknown.")));
+    };
+    if reg.sessions[att].tunnels[tun].reading {
+        return bc_read_err(bc_unavailable(bc_s(
+                "Only one read may be pending per browser tunnel.")));
+    };
+    if reg.sessions[att].tunnels[tun].has_socket_error {
+        let message: Str = reg.sessions[att].tunnels[tun].socket_error;
+        let eff: BcFdEffects = bc_evict_tunnel_locked(reg, att, tun);
+        bc_run_fd_effects(reg, eff);
+        return bc_read_err(bc_unavailable(message));
+    };
+    if !reg.sessions[att].tunnels[tun].has_fd {
+        return bc_read_err(bc_unavailable(bc_s("Browser tunnel is closed or unknown.")));
+    };
+    reg.sessions[att].tunnels[tun].reading = true;
+    reg.sessions[att].tunnels[tun].active_ops =
+        reg.sessions[att].tunnels[tun].active_ops + 1;
+    let outcome: BcReadResult = BcReadResult {
+        kind: 1, data: str_empty(), message: str_empty(),
+    };
+    if reg.io.read_idx < len(reg.io.read_script) {
+        outcome = reg.io.read_script[reg.io.read_idx];
+        reg.io.read_idx = reg.io.read_idx + 1;
+    };
+    return bc_tunnel_read_finish(reg, att, tun, outcome);
+}
+
+fn bc_tunnel_read_finish(reg: &BcRegistry, att: i64, tun: i64,
+                         outcome: BcReadResult) -> BcTunnelReadResult {
+    reg.sessions[att].tunnels[tun].reading = false;
+    let effects: BcFdEffects = bc_no_fd_effects();
+    if outcome.kind == 1 {
+        reg.sessions[att].tunnels[tun].read_ended = true;
+        if reg.sessions[att].tunnels[tun].write_ended
+            && !reg.sessions[att].tunnels[tun].evicted {
+            effects = bc_evict_tunnel_locked(reg, att, tun);
+        };
+    } else if outcome.kind == 2 {
+        if !reg.sessions[att].tunnels[tun].has_socket_error {
+            reg.sessions[att].tunnels[tun].has_socket_error = true;
+            reg.sessions[att].tunnels[tun].socket_error = outcome.message;
+        };
+        if !reg.sessions[att].tunnels[tun].evicted {
+            effects = bc_evict_tunnel_locked(reg, att, tun);
+        };
+    };
+    let done_eff: BcFdEffects = bc_tunnel_op_done_locked(reg, att, tun);
+    bc_run_fd_effects(reg, bc_fd_effects_cat(effects, done_eff));
+    if outcome.kind == 0 {
+        return bc_read_ok(bc_tunnel_read_json(bc_base64_encode(outcome.data), false));
+    };
+    if outcome.kind == 1 {
+        return bc_read_ok(bc_tunnel_read_json(str_empty(), true));
+    };
+    return bc_read_err(bc_unavailable(outcome.message));
+}
+
+fn bc_tunnel_write(reg: &BcRegistry, session_id: Str, connection_id: Str,
+                   tunnel_id: Str, data: Str, end_: bool) -> BcUnitResult {
+    let decoded: Str = str_empty();
+    let decode_ok: bool = false;
+    match bc_base64_decode(data) {
+        Some(v) => { decoded = v; decode_ok = true; },
+        None => {}
+    }
+    if !decode_ok || decoded.len > bc_tunnel_chunk_bytes() as u64 {
+        return bc_unit_err(bc_unavailable(bc_s("Invalid browser tunnel data.")));
+    };
+    let found: BcFindTunnelResult = bc_find_tunnel(reg, session_id,
+        connection_id, tunnel_id);
+    if !found.ok { return bc_unit_err(found.error); };
+    let att: i64 = found.att;
+    let tun: i64 = found.tun;
+    if reg.sessions[att].tunnels[tun].status != 1
+        || reg.sessions[att].tunnels[tun].evicted
+        || reg.sessions[att].tunnels[tun].write_ended {
+        return bc_unit_err(bc_unavailable(bc_s("Browser tunnel is not writable.")));
+    };
+    if reg.sessions[att].tunnels[tun].has_socket_error {
+        return bc_unit_err(bc_unavailable(
+            reg.sessions[att].tunnels[tun].socket_error));
+    };
+    if reg.sessions[att].tunnels[tun].writing {
+        return bc_unit_err(bc_unavailable(bc_s(
+            "Only one write may be pending per browser tunnel.")));
+    };
+    if !reg.sessions[att].tunnels[tun].has_fd {
+        return bc_unit_err(bc_unavailable(bc_s("Browser tunnel is not writable.")));
+    };
+    reg.sessions[att].tunnels[tun].writing = true;
+    reg.sessions[att].tunnels[tun].active_ops =
+        reg.sessions[att].tunnels[tun].active_ops + 1;
+    let outcome: BcWriteResult = BcWriteResult {
+        kind: 0, message: str_empty(),
+    };
+    if reg.io.write_idx < len(reg.io.write_script) {
+        outcome = reg.io.write_script[reg.io.write_idx];
+        reg.io.write_idx = reg.io.write_idx + 1;
+    };
+    if outcome.kind == 0 {
+        reg.io.write_log.push(decoded);
+        if end_ {
+            reg.fd_log.push(str_cat(bc_s("shutdown_send:"),
+                bc_i64_str(reg.sessions[att].tunnels[tun].fd)));
+        };
+    };
+    reg.sessions[att].tunnels[tun].writing = false;
+    let effects: BcFdEffects = bc_no_fd_effects();
+    if outcome.kind == 0 {
+        if end_ {
+            reg.sessions[att].tunnels[tun].write_ended = true;
+        };
+        if reg.sessions[att].tunnels[tun].read_ended
+            && (reg.sessions[att].tunnels[tun].write_ended
+                || reg.sessions[att].tunnels[tun].evicted)
+            && !reg.sessions[att].tunnels[tun].evicted {
+            effects = bc_evict_tunnel_locked(reg, att, tun);
+        };
+    } else {
+        if !reg.sessions[att].tunnels[tun].has_socket_error {
+            reg.sessions[att].tunnels[tun].has_socket_error = true;
+            reg.sessions[att].tunnels[tun].socket_error = outcome.message;
+        };
+        if reg.sessions[att].tunnels[tun].read_ended
+            && !reg.sessions[att].tunnels[tun].evicted {
+            effects = bc_evict_tunnel_locked(reg, att, tun);
+        };
+    };
+    let done_eff: BcFdEffects = bc_tunnel_op_done_locked(reg, att, tun);
+    bc_run_fd_effects(reg, bc_fd_effects_cat(effects, done_eff));
+    if outcome.kind == 0 { return bc_unit_ok(); };
+    return bc_unit_err(bc_unavailable(outcome.message));
+}
+
+fn bc_tunnel_close(reg: &BcRegistry, session_id: Str, connection_id: Str,
+                   tunnel_id: Str) -> BcUnitResult {
+    let live: BcLiveResult = bc_live_attachment(reg, session_id, connection_id);
+    if !live.ok { return bc_unit_err(live.error); };
+    let att: i64 = live.att;
+    let i: i64 = 0;
+    let found: i64 = -1;
+    while i < len(reg.sessions[att].tunnels) {
+        if reg.sessions[att].tunnels[i].in_pool
+            && str_equal(reg.sessions[att].tunnels[i].tunnel_id, tunnel_id) {
+            found = i;
+        };
+        i = i + 1;
+    }
+    if found >= 0 {
+        let eff: BcFdEffects = bc_evict_tunnel_locked(reg, att, found);
+        bc_run_fd_effects(reg, eff);
+    };
+    return bc_unit_ok();
+}
+
+// Modeling surface: preset an in-flight op / recorded error
+// on a tunnel (another thread's op in the original), and
+// complete such an op (deferred fd close after eviction).
+fn bc_debug_set_tunnel(reg: &BcRegistry, session_id: Str, tunnel_id: Str,
+                       reading: bool, writing: bool,
+                       has_socket_error: bool, socket_error: Str,
+                       active_ops: i64) -> bool {
+    let att: i64 = bc_find_session(reg, session_id);
+    if att < 0 { return false; };
+    let i: i64 = 0;
+    let done: bool = false;
+    while i < len(reg.sessions[att].tunnels) {
+        if str_equal(reg.sessions[att].tunnels[i].tunnel_id, tunnel_id) {
+            reg.sessions[att].tunnels[i].reading = reading;
+            reg.sessions[att].tunnels[i].writing = writing;
+            reg.sessions[att].tunnels[i].has_socket_error = has_socket_error;
+            reg.sessions[att].tunnels[i].socket_error = socket_error;
+            reg.sessions[att].tunnels[i].active_ops = active_ops;
+            done = true;
+        };
+        i = i + 1;
+    }
+    return done;
+}
+
+fn bc_debug_tunnel_op_done(reg: &BcRegistry, session_id: Str,
+                           tunnel_id: Str) -> bool {
+    let att: i64 = bc_find_session(reg, session_id);
+    if att < 0 { return false; };
+    let i: i64 = 0;
+    let done: bool = false;
+    while i < len(reg.sessions[att].tunnels) {
+        if str_equal(reg.sessions[att].tunnels[i].tunnel_id, tunnel_id) {
+            if reg.sessions[att].tunnels[i].reading
+                && reg.sessions[att].tunnels[i].evicted {
+                // shutdown woke the blocked reader with EOF
+                reg.io.observed = bc_s("{\"data\":\"\",\"eof\":true}");
+            };
+            reg.sessions[att].tunnels[i].reading = false;
+            reg.sessions[att].tunnels[i].writing = false;
+            let eff: BcFdEffects = bc_tunnel_op_done_locked(reg, att, i);
+            bc_run_fd_effects(reg, eff);
+            done = true;
+        };
+        i = i + 1;
+    }
+    return done;
+}

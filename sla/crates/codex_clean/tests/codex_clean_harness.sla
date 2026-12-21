@@ -1,0 +1,361 @@
+// Differential harness for the codex_clean crate. Mirrors
+// codex_clean_oracle.ml line for line over the fixture tree
+// the runner built under $FIXDIR (identical layout per side).
+// Normalization matches the oracle: FIXDIR prefix prints as
+// FIX, backup stamp digits print as .bak-STAMP keeping any
+// -N collision suffix. TZ=Asia/Shanghai on both sides; the
+// SLA timestamp arms take explicit offsets (0 and +28800).
+@import "../src/codex_clean.sla"
+
+fn hs(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn h_fix() -> Str {
+    let fix: Str = str_empty();
+    match sys_getenv_opt(hs("FIXDIR")) {
+        Some(v) => { fix = v; },
+        None => {}
+    }
+    return fix;
+}
+
+fn h_at(fix: Str, rel: string) -> Str {
+    return str_cat(str_cat(fix, hs("/")), hs(rel));
+}
+
+fn h_starts_at(s: Str, i: i64, pat: Str) -> bool {
+    if i + (pat.len as i64) > (s.len as i64) { return false; };
+    let k: i64 = 0;
+    while k < (pat.len as i64) {
+        if str_byte(s, (i + k) as u64) != str_byte(pat, k as u64) {
+            return false;
+        };
+        k = k + 1;
+    }
+    return true;
+}
+
+fn h_replace_all(s: Str, from: Str, into: Str) -> Str {
+    if from.len == 0 { return s; };
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < (s.len as i64) {
+        if h_starts_at(s, i, from) {
+            out = str_cat(out, into);
+            i = i + (from.len as i64);
+        } else {
+            out = str_cat(out, str_sub(s, i as u64, 1));
+            i = i + 1;
+        };
+    }
+    return out;
+}
+
+fn h_is_digit(b: i64) -> bool {
+    return b >= 48 && b <= 57;
+}
+
+// .bak-<8 digits>-<6 digits> -> .bak-STAMP
+fn h_norm_stamp(s: Str) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    let n: i64 = s.len as i64;
+    while i < n {
+        let hit: bool = false;
+        if i + 20 <= n && h_starts_at(s, i, hs(".bak-"))
+            && h_is_digit(str_byte(s, (i + 5) as u64))
+            && h_is_digit(str_byte(s, (i + 12) as u64))
+            && str_byte(s, (i + 13) as u64) == 45
+            && h_is_digit(str_byte(s, (i + 14) as u64))
+            && h_is_digit(str_byte(s, (i + 19) as u64)) {
+            hit = true;
+        };
+        if hit {
+            out = str_cat(out, hs(".bak-STAMP"));
+            i = i + 20;
+        } else {
+            out = str_cat(out, str_sub(s, i as u64, 1));
+            i = i + 1;
+        };
+    }
+    return out;
+}
+
+fn h_norm(fix: Str, s: Str) -> Str {
+    return h_norm_stamp(h_replace_all(s, fix, hs("FIX")));
+}
+
+fn h_line(fix: Str, label: string, value: Str) {
+    str_println(str_cat(str_cat(hs(label), hs("=")), h_norm(fix, value)));
+}
+
+fn h_opts(items: Vec<Str>) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { out = str_cat(out, hs(",")); };
+        out = str_cat(out, items[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_write(path: Str, content: string) {
+    let fd: u64 = 0;
+    let st: i32 = sa_std_fs_open_create_excl(path.ptr as ptr, path.len, &fd);
+    if st == 0 {
+        let bytes: Str = hs(content);
+        let written: u64 = 0;
+        let wst: i32 = sa_std_fs_file_write(fd, bytes.ptr as ptr,
+            bytes.len, &written);
+        let cst: i32 = sa_fs_file_close(fd);
+    };
+}
+
+fn h_mkdir(path: Str) {
+    let rc: i32 = sa_fs_make_dir_mode(path.ptr as ptr, path.len, 493);
+}
+
+fn h_exists(path: Str) -> bool {
+    return sa_std_fs_exists(path.ptr as ptr, path.len) == 0;
+}
+
+fn h_run_host(fix: Str, label: string, config: Str, cwd: Str) {
+    h_line(fix, label,
+        h_opts(cc_run_host(true, config, true, cwd, 28800)));
+}
+
+fn main() {
+    let fix: Str = h_fix();
+    // PRE rows (ae11_s14pre oracle row set, verbatim cases)
+    h_line(fix, "codex_clean.targets",
+        h_opts(cc_targets(hs("/cfg"), hs("/work"))));
+    h_line(fix, "codex_clean.backup_path",
+        cc_backup_path_host(hs("/cfg/codex-skin.json"),
+            hs("20261221-120000")));
+    h_run_host(fix, "codex_clean.run_empty",
+        hs("/nonexistent-s14pre"), hs("/nonexistent-s14pre"));
+
+    // targets variants
+    h_line(fix, "t_slash", h_opts(cc_targets(hs("/cfg/"), hs("/work/"))));
+    h_line(fix, "t_empty", h_opts(cc_targets(str_empty(), str_empty())));
+    h_line(fix, "t_root", h_opts(cc_targets(hs("/"), hs("/"))));
+    h_line(fix, "t_rel", h_opts(cc_targets(hs("cfg"), hs("work"))));
+    h_line(fix, "t_dot", h_opts(cc_targets(hs("."), hs(".."))));
+    h_line(fix, "t_dslash", h_opts(cc_targets(hs("a//b"), hs("c//"))));
+
+    // backup_path on the runner-built s_bp tree (host surface)
+    h_line(fix, "bp_free", cc_backup_path_host(
+        h_at(fix, "s_bp/free.json"), hs("20261221-120000")));
+    h_line(fix, "bp_one", cc_backup_path_host(
+        h_at(fix, "s_bp/one.json"), hs("20261221-120000")));
+    h_line(fix, "bp_two", cc_backup_path_host(
+        h_at(fix, "s_bp/two.json"), hs("20261221-120000")));
+    h_line(fix, "bp_gap", cc_backup_path_host(
+        h_at(fix, "s_bp/gap.json"), hs("20261221-120000")));
+    h_line(fix, "bp_stampchars", cc_backup_path_host(
+        h_at(fix, "s_bp/free.json"), hs("x y")));
+    // injected-set mirror of bp_two
+    let bp_fs: CcFs = cc_fs_new();
+    cc_fs_add(&bp_fs, str_cat(h_at(fix, "s_bp/two.json"),
+        hs(".bak-20261221-120000")));
+    cc_fs_add(&bp_fs, str_cat(h_at(fix, "s_bp/two.json"),
+        hs(".bak-20261221-120000-1")));
+    h_line(fix, "bp_in_two", cc_backup_path_in(&bp_fs,
+        h_at(fix, "s_bp/two.json"), hs("20261221-120000")));
+
+    // timestamp formatting half over raw tm fields
+    h_line(fix, "tm1", cc_timestamp_of_tm(126, 11, 21, 12, 0, 0));
+    h_line(fix, "tm2", cc_timestamp_of_tm(-901, 0, 1, 0, 0, 0));
+    h_line(fix, "tm3", cc_timestamp_of_tm(70, 0, 1, 0, 0, 60));
+    h_line(fix, "tm4", cc_timestamp_of_tm(200, 12, 31, 23, 59, 59));
+    h_line(fix, "tm5", cc_timestamp_of_tm(-1900, 0, 1, 0, 0, 0));
+    h_line(fix, "tm6", cc_timestamp_of_tm(126, 0, 1, 0, 0, -1));
+
+    // timestamp_at: offset 0 (gmtime arm) and +28800
+    // (localtime under TZ=Asia/Shanghai)
+    h_line(fix, "ts_utc0", cc_timestamp_at(0, 0));
+    h_line(fix, "ts_utc_neg1", cc_timestamp_at(-1, 0));
+    h_line(fix, "ts_utc_2000leap", cc_timestamp_at(951782400, 0));
+    h_line(fix, "ts_utc_2024leap", cc_timestamp_at(1709164800, 0));
+    h_line(fix, "ts_utc_1900mar", cc_timestamp_at(-2203891200, 0));
+    h_line(fix, "ts_utc_2100", cc_timestamp_at(4102444800, 0));
+    h_line(fix, "ts_cst0", cc_timestamp_at(0, 28800));
+    h_line(fix, "ts_cst_neg1", cc_timestamp_at(-1, 28800));
+    h_line(fix, "ts_cst_2024leap", cc_timestamp_at(1709164800, 28800));
+    h_line(fix, "ts_cst_2026", cc_timestamp_at(1767225600, 28800));
+
+    // cc_error_message table vs Unix.error_message
+    let errnos: Vec<i64> = Vec::new();
+    errnos.push(1); errnos.push(2); errnos.push(5); errnos.push(13);
+    errnos.push(17); errnos.push(18); errnos.push(20); errnos.push(21);
+    errnos.push(22); errnos.push(24); errnos.push(28); errnos.push(30);
+    errnos.push(36); errnos.push(39); errnos.push(40);
+    let em: Str = str_empty();
+    let ei: i64 = 0;
+    while ei < len(errnos) {
+        if ei > 0 { em = str_cat(em, hs(";")); };
+        em = str_cat(em, cc_error_message(errnos[ei]));
+        ei = ei + 1;
+    }
+    h_line(fix, "em_all", em);
+
+    // run on real fixture trees (host surface)
+    h_run_host(fix, "run_empty_tree",
+        h_at(fix, "s_empty/config"), h_at(fix, "s_empty/cwd"));
+    h_run_host(fix, "run_one",
+        h_at(fix, "s_one/config"), h_at(fix, "s_one/cwd"));
+    h_run_host(fix, "run_one_again",
+        h_at(fix, "s_one/config"), h_at(fix, "s_one/cwd"));
+    h_run_host(fix, "run_all",
+        h_at(fix, "s_all/config"), h_at(fix, "s_all/cwd"));
+    h_run_host(fix, "run_all_again",
+        h_at(fix, "s_all/config"), h_at(fix, "s_all/cwd"));
+    h_run_host(fix, "run_dedup",
+        h_at(fix, "s_dedup/work/.opencode"), h_at(fix, "s_dedup/work"));
+    h_run_host(fix, "run_links",
+        h_at(fix, "s_links/config"), h_at(fix, "s_links/cwd"));
+    // defaults: OPENCODE_CONFIG_DIR + process cwd, set by runner
+    h_line(fix, "run_defaults", h_opts(
+        cc_run_host(false, str_empty(), false, str_empty(), 28800)));
+
+    h_collide(fix);
+    h_injected(fix);
+}
+
+// Backup collision inside run: pre-create .bak-<stamp> and
+// .bak-<stamp>-1 for the stamp run is about to read; retry in
+// a fresh subdir if the second ticks in between.
+fn h_collide(fix: Str) {
+    let attempt: i64 = 0;
+    let done: bool = false;
+    let final_lines: Vec<Str> = Vec::new();
+    let final_path: Str = str_empty();
+    let final_stamp: Str = str_empty();
+    while !done {
+        let dir: Str = str_cat(h_at(fix, "s_collide/a"),
+            cc_i64_str(attempt));
+        h_mkdir(dir);
+        h_mkdir(str_cat(dir, hs("/config")));
+        h_mkdir(str_cat(dir, hs("/cwd")));
+        let path: Str = str_cat(dir, hs("/config/codex-skin.json"));
+        h_write(path, "collide");
+        let stamp: Str = cc_timestamp_host(28800);
+        h_write(str_cat(str_cat(path, hs(".bak-")), stamp), "b0");
+        h_write(str_cat(str_cat(str_cat(path, hs(".bak-")), stamp),
+            hs("-1")), "b1");
+        let lines: Vec<Str> = cc_run_host(true,
+            str_cat(dir, hs("/config")), true,
+            str_cat(dir, hs("/cwd")), 28800);
+        let suffix: Str = str_cat(str_cat(hs(".bak-"), stamp), hs("-2"));
+        let ok: bool = false;
+        if len(lines) == 1 {
+            let l: Str = lines[0];
+            if (l.len as i64) >= (suffix.len as i64)
+                && str_equal(
+                    str_sub(l, l.len - suffix.len, suffix.len), suffix) {
+                ok = true;
+            };
+        };
+        if ok || attempt >= 4 {
+            final_lines = lines;
+            final_path = path;
+            final_stamp = stamp;
+            done = true;
+        };
+        attempt = attempt + 1;
+    }
+    // the attempt subdir name is timing-dependent; normalize it
+    let joined: Str = h_opts(final_lines);
+    let stripped: Str = h_strip_attempt(joined);
+    h_line(fix, "run_collide", stripped);
+    let probe: Str = hs("false/false");
+    let p1: bool = h_exists(final_path);
+    let p2: bool = h_exists(str_cat(str_cat(str_cat(final_path,
+        hs(".bak-")), final_stamp), hs("-2")));
+    probe = str_cat(str_cat(h_bool(p1), hs("/")), h_bool(p2));
+    h_line(fix, "run_collide_probe", probe);
+}
+
+fn h_bool(b: bool) -> Str {
+    if b { return hs("true"); };
+    return hs("false");
+}
+
+// s_collide/a<digit> -> s_collide/aN (mirrors the oracle)
+fn h_strip_attempt(s: Str) -> Str {
+    let replaced: Str = h_replace_all(s, hs("s_collide/a"),
+        hs("s_collide/aN"));
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < (replaced.len as i64) {
+        if h_starts_at(replaced, i, hs("s_collide/aN")) {
+            out = str_cat(out, hs("s_collide/aN"));
+            i = i + 13;
+        } else {
+            out = str_cat(out, str_sub(replaced, i as u64, 1));
+            i = i + 1;
+        };
+    }
+    return out;
+}
+
+// Injected-core scenarios; the oracle runs the same scenarios
+// on real trees. Fixed stamp 20261221-120000 (normalized to
+// STAMP on both sides).
+fn h_injected(fix: Str) {
+    let stamp: Str = hs("20261221-120000");
+    // inj_empty
+    let fs0: CcFs = cc_fs_new();
+    h_line(fix, "inj_empty", h_opts(cc_run_in(&fs0,
+        h_at(fix, "s_inj_empty/config"), h_at(fix, "s_inj_empty/cwd"),
+        stamp)));
+    // inj_one
+    let fs1: CcFs = cc_fs_new();
+    cc_fs_add(&fs1, h_at(fix, "s_inj_one/config/codex-skin.json"));
+    h_line(fix, "inj_one", h_opts(cc_run_in(&fs1,
+        h_at(fix, "s_inj_one/config"), h_at(fix, "s_inj_one/cwd"),
+        stamp)));
+    // inj_all
+    let fs2: CcFs = cc_fs_new();
+    let cfg2: Str = h_at(fix, "s_inj_all/config");
+    let cwd2: Str = h_at(fix, "s_inj_all/cwd");
+    let targets2: Vec<Str> = cc_targets(cfg2, cwd2);
+    let i: i64 = 0;
+    while i < len(targets2) {
+        cc_fs_add(&fs2, targets2[i]);
+        i = i + 1;
+    }
+    let inj_lines: Vec<Str> = cc_run_in(&fs2, cfg2, cwd2, stamp);
+    h_line(fix, "inj_all", h_opts(inj_lines));
+    // inj_dedup
+    let fs3: CcFs = cc_fs_new();
+    cc_fs_add(&fs3, h_at(fix, "s_inj_dedup/work/.opencode/codex-skin.json"));
+    cc_fs_add(&fs3, h_at(fix, "s_inj_dedup/work/.opencode/plugin/codex-skin"));
+    h_line(fix, "inj_dedup", h_opts(cc_run_in(&fs3,
+        h_at(fix, "s_inj_dedup/work/.opencode"),
+        h_at(fix, "s_inj_dedup/work"), stamp)));
+    // final-state probe over inj_all targets + cleaned count
+    let bits: Str = str_empty();
+    let j: i64 = 0;
+    while j < len(targets2) {
+        if cc_fs_exists(&fs2, targets2[j]) {
+            bits = str_cat(bits, hs("1"));
+        } else {
+            bits = str_cat(bits, hs("0"));
+        };
+        j = j + 1;
+    }
+    h_line(fix, "inj_final", str_cat(str_cat(bits, hs("/")),
+        cc_i64_str(len(inj_lines))));
+    // rename-failure injection; message from cc_error_message
+    let fs4: CcFs = cc_fs_new();
+    let fail_path: Str = h_at(fix, "s_inj_fail/config/codex-skin.json");
+    cc_fs_add(&fs4, fail_path);
+    fs4.fails.push(CcFail { path: fail_path,
+        message: cc_error_message(2) });
+    h_line(fix, "inj_fail", h_opts(cc_run_in(&fs4,
+        h_at(fix, "s_inj_fail/config"), h_at(fix, "s_inj_fail/cwd"),
+        stamp)));
+}

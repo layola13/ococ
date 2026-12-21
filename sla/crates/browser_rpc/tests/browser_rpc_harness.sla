@@ -1,0 +1,1126 @@
+// Differential harness for browser_rpc: mirrors
+// browser_rpc_oracle.ml case for case (same labels, same
+// inputs). esc: printable ASCII except backslash as-is,
+// else \xHH. Schema printing mirrors Json.to_string over
+// json_of_message for the schema shapes exercised (no
+// Message.Float values occur in browser_rpc schemas).
+@import "../src/browser_rpc.sla"
+
+fn hh_lit(s: string) -> Str { return br_s(s); }
+
+fn hh_hex_digit(d: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    if d < 10 { out.push((48 + d) as u8); } else { out.push((87 + d) as u8); };
+    return str_from_vec(out);
+}
+
+// Run-based esc (per-byte Vec pushes are quadratic here).
+fn hh_esc(s: Str) -> Str {
+    let out: Str = str_empty();
+    let run_start: u64 = 0;
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c >= 32 && c <= 126 && c != 92 {
+            i = i + 1;
+        } else {
+            if i > run_start {
+                out = str_cat(out, str_sub(s, run_start, i - run_start));
+            };
+            out = str_cat(out, hh_lit("\\x"));
+            out = str_cat(out, hh_hex_digit(c >> 4));
+            out = str_cat(out, hh_hex_digit(c & 15));
+            i = i + 1;
+            run_start = i;
+        };
+    }
+    if s.len > run_start {
+        out = str_cat(out, str_sub(s, run_start, s.len - run_start));
+    };
+    return out;
+}
+
+fn hh_line_str(label: Str, value: Str) {
+    str_println(str_cat(str_cat(label, hh_lit("=")), hh_esc(value)));
+}
+
+fn hh_line(label: string, value: Str) {
+    str_println(str_cat(str_cat(hh_lit(label), hh_lit("=")), hh_esc(value)));
+}
+
+fn hh_b(value: bool) -> Str {
+    if value { return hh_lit("1"); };
+    return hh_lit("0");
+}
+
+fn hh_bs(value: bool) -> Str {
+    if value { return hh_lit("true"); };
+    return hh_lit("false");
+}
+
+fn hh_cat2(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn hh_cat3(a: Str, b: Str, c: Str) -> Str { return str_cat(str_cat(a, b), c); }
+fn hh_cat4(a: Str, b: Str, c: Str, d: Str) -> Str {
+    return str_cat(str_cat(a, b), str_cat(c, d));
+}
+fn hh_cat5(a: Str, b: Str, c: Str, d: Str, e: Str) -> Str {
+    return str_cat(hh_cat4(a, b, c, d), e);
+}
+
+fn hh_json_string_s(s: Str) -> Str {
+    let out: Str = hh_lit("\"");
+    let run_start: u64 = 0;
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c >= 32 && c != 34 && c != 92 {
+            i = i + 1;
+        } else {
+            if i > run_start {
+                out = str_cat(out, str_sub(s, run_start, i - run_start));
+            };
+            if c == 34 { out = str_cat(out, hh_lit("\\\"")); }
+            else if c == 92 { out = str_cat(out, hh_lit("\\\\")); }
+            else if c == 10 { out = str_cat(out, hh_lit("\\n")); }
+            else if c == 13 { out = str_cat(out, hh_lit("\\r")); }
+            else if c == 9 { out = str_cat(out, hh_lit("\\t")); }
+            else if c == 8 { out = str_cat(out, hh_lit("\\b")); }
+            else if c == 12 { out = str_cat(out, hh_lit("\\f")); }
+            else {
+                out = str_cat(out, hh_lit("\\u00"));
+                out = str_cat(out, hh_hex_digit(c >> 4));
+                out = str_cat(out, hh_hex_digit(c & 15));
+            };
+            i = i + 1;
+            run_start = i;
+        };
+    }
+    if s.len > run_start {
+        out = str_cat(out, str_sub(s, run_start, s.len - run_start));
+    };
+    return str_cat(out, hh_lit("\""));
+}
+
+fn hh_schema_s(schema: Json) -> Str {
+    return match schema {
+        Json::Null => { hh_lit("null") },
+        Json::Bool(v) => { hh_bs(v) },
+        Json::Int(n) => { br_i64_str(n) },
+        Json::Float(bits) => { br_i64_str(bits as i64) },
+        Json::Text(s) => { hh_json_string_s(s) },
+        Json::Arr(items) => { hh_schema_items_s(&items) },
+        Json::Obj(fields) => { hh_schema_fields_s(&fields) }
+    };
+}
+
+fn hh_schema_items_s(items: &Vec<Json>) -> Str {
+    let out: Str = hh_lit("[");
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { out = str_cat(out, hh_lit(",")); };
+        out = str_cat(out, hh_schema_s(br_json_clone(&items[i])));
+        i = i + 1;
+    }
+    return str_cat(out, hh_lit("]"));
+}
+
+fn hh_schema_fields_s(fields: &Vec<JsonField>) -> Str {
+    let out: Str = hh_lit("{");
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { out = str_cat(out, hh_lit(",")); };
+        out = str_cat(out, hh_json_string_s(fields[i].key));
+        out = str_cat(out, hh_lit(":"));
+        out = str_cat(out, hh_schema_s(br_json_clone(&fields[i].value)));
+        i = i + 1;
+    }
+    return str_cat(out, hh_lit("}"));
+}
+
+fn hh_je_s(json: JsonE) -> Str {
+    return match json {
+        JsonE::Null => { hh_lit("null") },
+        JsonE::Bool(v) => { hh_bs(v) },
+        JsonE::Number(raw) => { raw },
+        JsonE::Text(s) => { hh_json_string_s(s) },
+        JsonE::Arr(items) => { hh_je_items_s(&items) },
+        JsonE::Obj(fields) => { hh_je_fields_s(&fields) }
+    };
+}
+
+fn hh_je_items_s(items: &Vec<JsonE>) -> Str {
+    let out: Str = hh_lit("[");
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { out = str_cat(out, hh_lit(",")); };
+        out = str_cat(out, hh_je_s(jsone_clone(&items[i])));
+        i = i + 1;
+    }
+    return str_cat(out, hh_lit("]"));
+}
+
+fn hh_je_fields_s(fields: &Vec<JsonEPair>) -> Str {
+    let out: Str = hh_lit("{");
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { out = str_cat(out, hh_lit(",")); };
+        out = str_cat(out, hh_json_string_s(fields[i].key));
+        out = str_cat(out, hh_lit(":"));
+        out = str_cat(out, hh_je_s(jsone_clone(&fields[i].value)));
+        i = i + 1;
+    }
+    return str_cat(out, hh_lit("}"));
+}
+
+fn hh_field_s(field: BrField) -> Str {
+    let kind: Str = hh_lit("opt");
+    if field.required { kind = hh_lit("req"); };
+    return hh_cat5(field.name, hh_lit(":"), kind, hh_lit(":"), hh_schema_s(field.schema));
+}
+
+fn hh_fields_s(fields: Vec<BrField>) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { out = str_cat(out, hh_lit(";")); };
+        out = str_cat(out, hh_field_s(fields[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn hh_res_unit(r: BrResUnit) -> Str {
+    if r.ok { return hh_lit("ok"); };
+    return str_cat(hh_lit("err:"), r.error);
+}
+
+fn hh_res_str(r: BrResStr) -> Str {
+    if r.ok { return str_cat(hh_lit("ok:"), r.value); };
+    return str_cat(hh_lit("err:"), r.error);
+}
+
+fn hh_res_bool(r: BrResBool) -> Str {
+    if r.ok { return str_cat(hh_lit("ok:"), hh_bs(r.value)); };
+    return str_cat(hh_lit("err:"), r.error);
+}
+
+fn hh_res_int(r: BrResI64) -> Str {
+    if r.ok { return str_cat(hh_lit("ok:"), br_i64_str(r.value)); };
+    return str_cat(hh_lit("err:"), r.error);
+}
+
+fn hh_opt_str_s(r: BrResOptStr) -> Str {
+    if !r.ok { return str_cat(hh_lit("err:"), r.error); };
+    if r.has { return str_cat(hh_lit("ok:some:"), r.value); };
+    return hh_lit("ok:none");
+}
+
+fn hh_opt_bool_s(r: BrResOptBool) -> Str {
+    if !r.ok { return str_cat(hh_lit("err:"), r.error); };
+    if r.has { return str_cat(hh_lit("ok:some:"), hh_bs(r.value)); };
+    return hh_lit("ok:none");
+}
+
+fn hh_opt_int_s(r: BrResOptI64) -> Str {
+    if !r.ok { return str_cat(hh_lit("err:"), r.error); };
+    if r.has { return str_cat(hh_lit("ok:some:"), br_i64_str(r.value)); };
+    return hh_lit("ok:none");
+}
+
+fn hh_tab_res(r: BrResTab) -> Str {
+    if r.ok { return str_cat(hh_lit("ok:"), hh_je_s(br_tab_to_json(&r.value))); };
+    return str_cat(hh_lit("err:"), r.error);
+}
+
+fn hh_state_res(r: BrResState) -> Str {
+    if r.ok { return str_cat(hh_lit("ok:"), hh_je_s(br_state_to_json(&r.value))); };
+    return str_cat(hh_lit("err:"), r.error);
+}
+
+fn hh_file_info_res(r: BrResFileInfo) -> Str {
+    if r.ok { return str_cat(hh_lit("ok:"), hh_je_s(br_file_info_to_json(&r.value))); };
+    return str_cat(hh_lit("err:"), r.error);
+}
+
+fn hh_file_res(r: BrResFile) -> Str {
+    if r.ok { return str_cat(hh_lit("ok:"), hh_je_s(br_file_to_json(&r.value))); };
+    return str_cat(hh_lit("err:"), r.error);
+}
+
+fn hh_files_res(r: BrResFiles) -> Str {
+    if !r.ok { return str_cat(hh_lit("err:"), r.error); };
+    let items: Vec<JsonE> = Vec::new();
+    let i: i64 = 0;
+    while i < len(r.value) {
+        br_push_je(&items, br_file_to_json(&r.value[i]));
+        i = i + 1;
+    }
+    return str_cat(hh_lit("ok:"), hh_je_s(br_je_arr(items)));
+}
+
+fn hh_target_res(r: BrResTarget) -> Str {
+    if r.ok { return str_cat(hh_lit("ok:"), hh_je_s(br_target_to_json(&r.value))); };
+    return str_cat(hh_lit("err:"), r.error);
+}
+
+fn hh_result_res(r: BrResResult) -> Str {
+    if r.ok { return str_cat(hh_lit("ok:"), hh_je_s(br_result_to_json(&r.value))); };
+    return str_cat(hh_lit("err:"), r.error);
+}
+
+fn hh_outcome_res(r: BrResOutcome) -> Str {
+    if r.ok { return str_cat(hh_lit("ok:"), hh_je_s(br_outcome_to_json(&r.value))); };
+    return str_cat(hh_lit("err:"), r.error);
+}
+
+fn hh_shown_res(r: BrResShown) -> Str {
+    if r.ok { return str_cat(hh_lit("ok:"), hh_je_s(br_shown_to_json(&r.value))); };
+    return str_cat(hh_lit("err:"), r.error);
+}
+
+fn hh_tunnel_target_res(r: BrResTunnelTarget) -> Str {
+    if r.ok { return str_cat(hh_lit("ok:"), hh_je_s(br_tunnel_target_to_json(&r.value))); };
+    return str_cat(hh_lit("err:"), r.error);
+}
+
+fn hh_tunnel_read_res(r: BrResTunnelRead) -> Str {
+    if r.ok { return str_cat(hh_lit("ok:"), hh_je_s(br_tunnel_read_to_json(&r.value))); };
+    return str_cat(hh_lit("err:"), r.error);
+}
+
+fn hh_tunnel_ticket_res(r: BrResTunnelTicket) -> Str {
+    if r.ok { return str_cat(hh_lit("ok:"), hh_je_s(br_tunnel_ticket_to_json(&r.value))); };
+    return str_cat(hh_lit("err:"), r.error);
+}
+
+fn hh_command_res(r: BrResCommand) -> Str {
+    if r.ok { return str_cat(hh_lit("ok:"), hh_je_s(br_command_to_json(&r.value))); };
+    return str_cat(hh_lit("err:"), r.error);
+}
+
+fn hh_action_res(r: BrResAction) -> Str {
+    if r.ok {
+        return hh_cat4(hh_lit("ok:"), r.name, hh_lit(":"), hh_je_s(r.json));
+    };
+    return str_cat(hh_lit("err:"), r.error);
+}
+
+fn hh_tool_res(r: BrResJson) -> Str {
+    if r.ok { return str_cat(hh_lit("ok:"), hh_je_s(r.value)); };
+    return str_cat(hh_lit("err:"), r.error);
+}
+
+fn hh_repeat_byte(byte: i64, count: i64) -> Str {
+    if count <= 0 { return str_empty(); };
+    let block: Vec<u8> = Vec::new();
+    block.push(byte as u8);
+    let out: Str = str_from_vec(block);
+    while (out.len as i64) < count {
+        out = str_cat(out, out);
+    }
+    return str_sub(out, 0, count as u64);
+}
+
+fn hh_repeat_str(s: Str, count: i64) -> Str {
+    let out: Str = str_empty();
+    let base: Str = s;
+    let n: i64 = count;
+    while n > 0 {
+        if n % 2 == 1 { out = str_cat(out, base); };
+        n = n / 2;
+        if n > 0 { base = str_cat(base, base); };
+    }
+    return out;
+}
+
+fn hh_pattern(n: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < n {
+        out.push(((i * 37 + 11) % 251) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn hh_tab_id() -> Str { return hh_lit("tab_123e4567-e89b-12d3-a456-426614174000"); }
+fn hh_file_id() -> Str { return hh_lit("file_123e4567-e89b-12d3-a456-426614174000"); }
+
+fn hh_s(s: string) -> JsonE { return br_je_str(br_s(s)); }
+fn hh_str(s: Str) -> JsonE { return br_je_str(s); }
+fn hh_num(s: string) -> JsonE { return JsonE::Number(br_s(s)); }
+fn hh_int(n: i64) -> JsonE { return br_je_int(n); }
+fn hh_boolj(v: bool) -> JsonE { return br_je_bool(v); }
+fn hh_null() -> JsonE { return JsonE::Null; }
+
+fn hh_obj0() -> JsonE {
+    let fields: Vec<JsonEPair> = Vec::new();
+    return br_je_obj(fields);
+}
+
+fn hh_obj1(k1: string, v1: JsonE) -> JsonE {
+    let fields: Vec<JsonEPair> = Vec::new();
+    br_push_je_pair(&fields, br_je_field(k1, v1));
+    return br_je_obj(fields);
+}
+
+fn hh_obj2(k1: string, v1: JsonE, k2: string, v2: JsonE) -> JsonE {
+    let fields: Vec<JsonEPair> = Vec::new();
+    br_push_je_pair(&fields, br_je_field(k1, v1));
+    br_push_je_pair(&fields, br_je_field(k2, v2));
+    return br_je_obj(fields);
+}
+
+fn hh_obj3(k1: string, v1: JsonE, k2: string, v2: JsonE, k3: string, v3: JsonE) -> JsonE {
+    let fields: Vec<JsonEPair> = Vec::new();
+    br_push_je_pair(&fields, br_je_field(k1, v1));
+    br_push_je_pair(&fields, br_je_field(k2, v2));
+    br_push_je_pair(&fields, br_je_field(k3, v3));
+    return br_je_obj(fields);
+}
+
+fn hh_obj4(k1: string, v1: JsonE, k2: string, v2: JsonE, k3: string, v3: JsonE, k4: string, v4: JsonE) -> JsonE {
+    let fields: Vec<JsonEPair> = Vec::new();
+    br_push_je_pair(&fields, br_je_field(k1, v1));
+    br_push_je_pair(&fields, br_je_field(k2, v2));
+    br_push_je_pair(&fields, br_je_field(k3, v3));
+    br_push_je_pair(&fields, br_je_field(k4, v4));
+    return br_je_obj(fields);
+}
+
+fn hh_obj5(k1: string, v1: JsonE, k2: string, v2: JsonE, k3: string, v3: JsonE, k4: string, v4: JsonE, k5: string, v5: JsonE) -> JsonE {
+    let fields: Vec<JsonEPair> = Vec::new();
+    br_push_je_pair(&fields, br_je_field(k1, v1));
+    br_push_je_pair(&fields, br_je_field(k2, v2));
+    br_push_je_pair(&fields, br_je_field(k3, v3));
+    br_push_je_pair(&fields, br_je_field(k4, v4));
+    br_push_je_pair(&fields, br_je_field(k5, v5));
+    return br_je_obj(fields);
+}
+
+fn hh_obj6(k1: string, v1: JsonE, k2: string, v2: JsonE, k3: string, v3: JsonE, k4: string, v4: JsonE, k5: string, v5: JsonE, k6: string, v6: JsonE) -> JsonE {
+    let fields: Vec<JsonEPair> = Vec::new();
+    br_push_je_pair(&fields, br_je_field(k1, v1));
+    br_push_je_pair(&fields, br_je_field(k2, v2));
+    br_push_je_pair(&fields, br_je_field(k3, v3));
+    br_push_je_pair(&fields, br_je_field(k4, v4));
+    br_push_je_pair(&fields, br_je_field(k5, v5));
+    br_push_je_pair(&fields, br_je_field(k6, v6));
+    return br_je_obj(fields);
+}
+
+fn hh_arr0() -> JsonE {
+    let items: Vec<JsonE> = Vec::new();
+    return br_je_arr(items);
+}
+
+fn hh_arr1(v1: JsonE) -> JsonE {
+    let items: Vec<JsonE> = Vec::new();
+    br_push_je(&items, v1);
+    return br_je_arr(items);
+}
+
+fn hh_arr2(v1: JsonE, v2: JsonE) -> JsonE {
+    let items: Vec<JsonE> = Vec::new();
+    br_push_je(&items, v1);
+    br_push_je(&items, v2);
+    return br_je_arr(items);
+}
+
+fn hh_arr3(v1: JsonE, v2: JsonE, v3: JsonE) -> JsonE {
+    let items: Vec<JsonE> = Vec::new();
+    br_push_je(&items, v1);
+    br_push_je(&items, v2);
+    br_push_je(&items, v3);
+    return br_je_arr(items);
+}
+
+fn hh_mk_tab(id: Str, url: Str, title: Str, loading: bool, has_load_error: bool, load_error: Str, back: bool, forward: bool, generation: i64) -> JsonE {
+    let fields: Vec<JsonEPair> = Vec::new();
+    br_push_je_pair(&fields, br_je_field("id", br_je_str(id)));
+    br_push_je_pair(&fields, br_je_field("url", br_je_str(url)));
+    br_push_je_pair(&fields, br_je_field("title", br_je_str(title)));
+    br_push_je_pair(&fields, br_je_field("loading", br_je_bool(loading)));
+    if has_load_error {
+        br_push_je_pair(&fields, br_je_field("loadError", br_je_str(load_error)));
+    };
+    br_push_je_pair(&fields, br_je_field("canGoBack", br_je_bool(back)));
+    br_push_je_pair(&fields, br_je_field("canGoForward", br_je_bool(forward)));
+    br_push_je_pair(&fields, br_je_field("generation", br_je_int(generation)));
+    return br_je_obj(fields);
+}
+
+fn hh_good_tab() -> JsonE {
+    return hh_mk_tab(hh_tab_id(), hh_lit("https://example.com/"), hh_lit("Example"), false, false, str_empty(), true, false, 3);
+}
+
+fn hh_good_file() -> JsonE {
+    return hh_obj4("id", hh_str(hh_file_id()), "name", hh_s("a.txt"), "mime", hh_s("text/plain"), "data", hh_s("aGk="));
+}
+
+fn hh_props_s(schema: Json) -> Str {
+    let properties: Vec<JsonField> = br_schema_properties(&schema);
+    let names: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(properties) {
+        names.push(properties[i].key);
+        i = i + 1;
+    }
+    return br_join_strs(&names, hh_lit(","));
+}
+
+fn hh_required_s(schema: Json) -> Str {
+    let required: Vec<Str> = br_schema_required(&schema);
+    return br_join_strs(&required, hh_lit(","));
+}
+
+fn hh_jfields0() -> Vec<JsonField> {
+    let out: Vec<JsonField> = Vec::new();
+    return out;
+}
+
+fn hh_jfields1(k1: string, v1: Json) -> Vec<JsonField> {
+    let out: Vec<JsonField> = Vec::new();
+    br_push_jfield(&out, br_j_field(k1, v1));
+    return out;
+}
+
+fn hh_file_action_schemas_s() -> Str {
+    let schemas: Vec<BrSchemaPair> = br_file_action_schemas();
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(schemas) {
+        if i > 0 { out = str_cat(out, hh_lit(";")); };
+        out = str_cat(out, hh_cat3(schemas[i].name, hh_lit(":"), hh_schema_s(br_json_clone(&schemas[i].schema))));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn hh_operation_of_name_s() -> Str {
+    let out: Str = hh_lit("-");
+    match br_operation_of_name(hh_lit("wait")) {
+        Some(op) => {
+            out = hh_cat3(op.name, hh_lit("/"), br_i64_str(op.description.len as i64));
+        },
+        None => { }
+    };
+    let other: Str = hh_lit("none");
+    match br_operation_of_name(hh_lit("nope")) {
+        Some(op) => { other = hh_lit("some"); },
+        None => { }
+    };
+    return hh_cat3(out, hh_lit("/"), other);
+}
+
+fn hh_tab_generation_num(raw: string) -> JsonE {
+    let fields: Vec<JsonEPair> = Vec::new();
+    br_push_je_pair(&fields, br_je_field("id", hh_str(hh_tab_id())));
+    br_push_je_pair(&fields, br_je_field("url", hh_s("u")));
+    br_push_je_pair(&fields, br_je_field("title", hh_s("t")));
+    br_push_je_pair(&fields, br_je_field("loading", hh_boolj(false)));
+    br_push_je_pair(&fields, br_je_field("canGoBack", hh_boolj(false)));
+    br_push_je_pair(&fields, br_je_field("canGoForward", hh_boolj(false)));
+    br_push_je_pair(&fields, br_je_field("generation", hh_num(raw)));
+    return br_je_obj(fields);
+}
+
+fn hh_tab_extra() -> JsonE {
+    let fields: Vec<JsonEPair> = Vec::new();
+    br_push_je_pair(&fields, br_je_field("id", hh_str(hh_tab_id())));
+    br_push_je_pair(&fields, br_je_field("url", hh_s("u")));
+    br_push_je_pair(&fields, br_je_field("title", hh_s("t")));
+    br_push_je_pair(&fields, br_je_field("loading", hh_boolj(false)));
+    br_push_je_pair(&fields, br_je_field("canGoBack", hh_boolj(false)));
+    br_push_je_pair(&fields, br_je_field("canGoForward", hh_boolj(false)));
+    br_push_je_pair(&fields, br_je_field("generation", hh_int(1)));
+    br_push_je_pair(&fields, br_je_field("extra", hh_boolj(true)));
+    return br_je_obj(fields);
+}
+
+fn hh_tab_duplicate_id() -> JsonE {
+    let fields: Vec<JsonEPair> = Vec::new();
+    br_push_je_pair(&fields, br_je_field("id", hh_s("tab_nope")));
+    br_push_je_pair(&fields, br_je_field("id", hh_str(hh_tab_id())));
+    br_push_je_pair(&fields, br_je_field("url", hh_s("u")));
+    br_push_je_pair(&fields, br_je_field("title", hh_s("t")));
+    br_push_je_pair(&fields, br_je_field("loading", hh_boolj(false)));
+    br_push_je_pair(&fields, br_je_field("canGoBack", hh_boolj(false)));
+    br_push_je_pair(&fields, br_je_field("canGoForward", hh_boolj(false)));
+    br_push_je_pair(&fields, br_je_field("generation", hh_int(1)));
+    return br_je_obj(fields);
+}
+
+fn hh_mobj1(k1: string, v1: Json) -> Json {
+    let fields: Vec<JsonField> = Vec::new();
+    br_push_jfield(&fields, br_j_field(k1, v1));
+    return Json::Obj(fields);
+}
+
+fn hh_mobj2(k1: string, v1: Json, k2: string, v2: Json) -> Json {
+    let fields: Vec<JsonField> = Vec::new();
+    br_push_jfield(&fields, br_j_field(k1, v1));
+    br_push_jfield(&fields, br_j_field(k2, v2));
+    return Json::Obj(fields);
+}
+
+fn hh_field_of_s() -> Str {
+    let fields: Vec<JsonEPair> = Vec::new();
+    br_push_je_pair(&fields, br_je_field("a", hh_int(1)));
+    br_push_je_pair(&fields, br_je_field("a", hh_int(2)));
+    let obj: JsonE = br_je_obj(fields);
+    let first: Str = hh_lit("-");
+    match br_field_of(hh_lit("a"), &obj) {
+        Some(v) => { first = hh_je_s(v); },
+        None => { }
+    };
+    let second: Str = hh_lit("none");
+    let empty_arr: JsonE = hh_arr0();
+    match br_field_of(hh_lit("a"), &empty_arr) {
+        Some(v) => { second = hh_lit("some"); },
+        None => { }
+    };
+    return hh_cat3(first, hh_lit("/"), second);
+}
+
+fn hh_strict_check_s() -> Str {
+    let out: Str = hh_res_unit(hh_strict_check_w(hh_lit("click"), br_strs2("tabID", "ref"), hh_obj1("tabID", hh_str(hh_tab_id()))));
+    out = hh_cat3(out, hh_lit("/"), hh_res_unit(hh_strict_check_w(hh_lit("click"), br_strs2("tabID", "ref"), hh_obj1("zzz", hh_int(1)))));
+    out = hh_cat3(out, hh_lit("/"), hh_res_unit(hh_strict_check_w(hh_lit("tabs.list"), br_strs0(), hh_obj1("x", hh_int(1)))));
+    out = hh_cat3(out, hh_lit("/"), hh_res_unit(hh_strict_check_w(hh_lit("click"), br_strs1("tabID"), hh_arr0())));
+    return out;
+}
+
+
+// By-value wrappers: SLA ref arguments must be places, so
+// cases pass temporaries by value and these bind them.
+fn hh_validate(schema: Json, value: JsonE) -> BrResUnit {
+    return br_validate_against(&schema, &value);
+}
+fn hh_tab_of(json: JsonE) -> BrResTab { return br_tab_of_json(&json); }
+fn hh_state_of(json: JsonE) -> BrResState { return br_state_of_json(&json); }
+fn hh_file_info_of(json: JsonE) -> BrResFileInfo { return br_file_info_of_json(&json); }
+fn hh_file_of(json: JsonE) -> BrResFile { return br_file_of_json(&json); }
+fn hh_files_field_of(json: JsonE) -> BrResFiles { return br_files_field_of_json(&json); }
+fn hh_target_of(json: JsonE) -> BrResTarget { return br_target_of_json(&json); }
+fn hh_result_of(json: JsonE) -> BrResResult { return br_result_of_json(&json); }
+fn hh_outcome_of(json: JsonE) -> BrResOutcome { return br_outcome_of_json(&json); }
+fn hh_shown_of(json: JsonE) -> BrResShown { return br_shown_of_json(&json); }
+fn hh_tunnel_target_of(json: JsonE) -> BrResTunnelTarget { return br_tunnel_target_of_json(&json); }
+fn hh_tunnel_read_of(json: JsonE) -> BrResTunnelRead { return br_tunnel_read_of_json(&json); }
+fn hh_tunnel_ticket_of(json: JsonE) -> BrResTunnelTicket { return br_tunnel_ticket_of_json(&json); }
+fn hh_command_of(json: JsonE) -> BrResCommand { return br_command_of_json(&json); }
+fn hh_action_of(json: JsonE) -> BrResAction { return br_validate_action(&json); }
+fn hh_tool_of(name: Str, json: JsonE) -> BrResJson {
+    return br_validate_tool_input(name, &json);
+}
+fn hh_require_w(name: Str, json: JsonE) -> BrResJson { return br_require(name, &json); }
+fn hh_as_object_w(what: Str, json: JsonE) -> BrResJson { return br_as_object(what, &json); }
+fn hh_string_field_max_w(max: i64, name: string, json: JsonE) -> BrResStr {
+    return br_string_field_max(max, name, &json);
+}
+fn hh_string_field_plain_w(name: string, json: JsonE) -> BrResStr {
+    return br_string_field_plain(name, &json);
+}
+fn hh_optional_string_field_max_w(max: i64, name: string, json: JsonE) -> BrResOptStr {
+    return br_optional_string_field_max(max, name, &json);
+}
+fn hh_optional_string_field_w(has_max: bool, max: i64, name: Str, json: JsonE) -> BrResOptStr {
+    return br_optional_string_field(has_max, max, name, &json);
+}
+fn hh_bool_field_w(name: Str, json: JsonE) -> BrResBool { return br_bool_field(name, &json); }
+fn hh_optional_bool_field_w(name: Str, json: JsonE) -> BrResOptBool {
+    return br_optional_bool_field(name, &json);
+}
+fn hh_count_field_w(name: Str, json: JsonE) -> BrResI64 { return br_count_field(name, &json); }
+fn hh_optional_count_field_w(name: Str, json: JsonE) -> BrResOptI64 {
+    return br_optional_count_field(name, &json);
+}
+fn hh_tab_id_field_w(name: string, json: JsonE) -> BrResStr {
+    return br_tab_id_field(name, &json);
+}
+fn hh_file_id_field_w(name: string, json: JsonE) -> BrResStr {
+    return br_file_id_field(name, &json);
+}
+fn hh_strict_check_w(name: Str, valid_keys: Vec<Str>, json: JsonE) -> BrResUnit {
+    return br_strict_check(name, valid_keys, &json);
+}
+
+fn hh_join_strs_w(parts: Vec<Str>, separator: Str) -> Str {
+    return br_join_strs(&parts, separator);
+}
+
+fn hh_failure_codes_s() -> Str {
+    let codes: Vec<BrPair> = br_failure_codes();
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(codes) {
+        if i > 0 { out = str_cat(out, hh_lit(";")); };
+        out = str_cat(out, hh_cat3(codes[i].key, hh_lit("="), codes[i].value));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn hh_failure_code_all_s() -> Str {
+    let out: Str = br_failure_code_unmet();
+    out = hh_cat3(out, hh_lit("/"), br_failure_code_document_changed());
+    out = hh_cat3(out, hh_lit("/"), br_failure_code_stale_ref());
+    out = hh_cat3(out, hh_lit("/"), br_failure_code_preview_unavailable());
+    out = hh_cat3(out, hh_lit("/"), br_failure_code_sign_in_required());
+    out = hh_cat3(out, hh_lit("/"), br_failure_code_operation_failed());
+    out = hh_cat3(out, hh_lit("/"), br_failure_code_navigation_failed());
+    out = hh_cat3(out, hh_lit("/"), br_failure_code_unsupported());
+    return out;
+}
+
+fn hh_pattern_binary() -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(0);
+    out.push(255);
+    out.push(254);
+    return str_from_vec(out);
+}
+
+fn hh_url_protocol_cat(input: Str) -> Str {
+    let parsed: BrUrlProtocol = br_url_protocol(input);
+    if !parsed.has { return hh_lit("-"); };
+    return str_cat(parsed.protocol, parsed.rest);
+}
+
+fn hh_url_protocol_s(input: Str) -> Str {
+    let parsed: BrUrlProtocol = br_url_protocol(input);
+    if !parsed.has { return hh_lit("-"); };
+    return hh_cat3(parsed.protocol, hh_lit("|"), parsed.rest);
+}
+
+fn hh_group_pre() {
+    hh_line("browser_rpc.constants", hh_cat3(br_i64_str(br_max_file_bytes()), hh_lit("/"), hh_cat3(br_i64_str(br_tunnel_chunk_bytes()), hh_lit("/"), hh_cat3(br_i64_str(br_max_text()), hh_lit("/"), br_i64_str(br_max_wait_ms())))));
+    hh_line("browser_rpc.url", hh_cat5(hh_url_protocol_cat(hh_lit("https://example.com/x")), hh_lit("/"), hh_b(br_extension_origin(hh_lit("chrome-extension://abc/page.html"))), hh_lit("/"), hh_cat3(hh_b(br_extension_origin(hh_lit("https://example.com/"))), hh_lit("/"), br_extension_page_refusal(hh_lit("chrome-extension://abc/")))));
+    hh_line("browser_rpc.loopback", hh_cat4(hh_b(br_loopback_address(hh_lit("127.0.0.1"))), hh_b(br_loopback_address(hh_lit("[::1]:4096"))), hh_b(br_loopback_address(hh_lit("192.168.1.1"))), hh_b(br_loopback_address(hh_lit("localhost")))));
+    hh_line("browser_rpc.matches_url", hh_cat2(hh_b(br_matches_url(hh_lit("https://example.com/a"), hh_lit("https://example.com/*"))), hh_b(br_matches_url(hh_lit("https://other.com/a"), hh_lit("https://example.com/*")))));
+    hh_line("browser_rpc.ids", hh_cat5(hh_b(br_tab_id_valid(hh_tab_id())), hh_b(br_tab_id_valid(hh_lit("tab_nope"))), hh_b(br_ref_valid(hh_lit("@e12"))), hh_b(br_ref_valid(hh_lit("@e0"))), hh_b(br_file_id_valid(hh_file_id()))));
+    hh_line("browser_rpc.base64", hh_cat3(br_base64_encode(hh_lit("hello?")), hh_lit("/"), hh_res_str(br_base64_decode(hh_lit("aGVsbG8/")))));
+    hh_line("browser_rpc.schema", hh_schema_s(br_fields_obj(br_fields2(br_req("name", br_str_max(10)), br_opt("count", br_count_schema())))));
+    hh_line("browser_rpc.validate", hh_cat3(hh_res_unit(hh_validate(br_fields_obj(br_fields1(br_req("name", br_str_max(3)))), hh_obj1("name", hh_s("ab")))), hh_lit("|"), hh_cat3(hh_res_unit(hh_validate(br_fields_obj(br_fields1(br_req("name", br_str_max(3)))), hh_obj1("name", hh_s("abcd")))), hh_lit("|"), hh_res_unit(hh_validate(br_fields_obj(br_fields1(br_req("name", br_str_max(3)))), hh_obj0())))));
+}
+
+fn hh_group_constants() {
+    hh_line("constants.max_short", br_i64_str(br_max_short()));
+    hh_line("constants.failure_codes", hh_failure_codes_s());
+    hh_line("constants.failure_code_all", hh_failure_code_all_s());
+    hh_line("constants.rpc", hh_cat3(br_rpc_id(), hh_lit("/"), hh_join_strs_w(br_rpc_error_names(), hh_lit(","))));
+    hh_line("constants.method_names", hh_join_strs_w(br_method_names(), hh_lit(",")));
+    hh_line("constants.file_action_names", hh_join_strs_w(br_file_action_names(), hh_lit(",")));
+    hh_line("constants.base64_alphabet", br_base64_alphabet());
+}
+
+fn hh_group_url_protocol() {
+    hh_line("url_protocol.list", str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(hh_url_protocol_s(hh_lit("https://example.com/x")), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("HTTP://EXAMPLE.COM/")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("chrome-extension://abc/")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("blob:https://example.com/id")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("blob:chrome-extension://abc/id")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("about:blank")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("file:///tmp/x")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("a:b:c")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("a:")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("://x")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("   https://x  ")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("ht\ttps://x")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("h\r\nttps://x")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("+http://x")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("1http://x")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("ht tp://x")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("h+t-p.s://x")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("example.com")))), str_cat(hh_lit(";"), hh_url_protocol_s(str_cat(hh_repeat_byte(12, 1), hh_lit("https://x"))))), str_cat(hh_lit(";"), hh_url_protocol_s(str_cat(hh_repeat_byte(11, 1), hh_lit("https://x"))))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("HTTPS:foo")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("x")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit(":")))), str_cat(hh_lit(";"), hh_url_protocol_s(hh_lit("a/b:c")))));
+    hh_line("extension_origin.list", str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(hh_b(br_extension_origin(hh_lit("chrome-extension://a/"))), hh_b(br_extension_origin(hh_lit("moz-extension://a/")))), hh_b(br_extension_origin(hh_lit("safari-web-extension://a/")))), hh_b(br_extension_origin(hh_lit("ms-browser-extension://a/")))), hh_b(br_extension_origin(hh_lit("extension://a/")))), hh_b(br_extension_origin(hh_lit("blob:chrome-extension://a/id")))), hh_b(br_extension_origin(hh_lit("blob:https://a/id")))), hh_b(br_extension_origin(hh_lit("blob:garbage")))), hh_b(br_extension_origin(hh_lit("https://a/")))), hh_b(br_extension_origin(hh_lit("")))), hh_b(br_extension_origin(hh_lit("CHROME-EXTENSION://a/")))), hh_b(br_extension_origin(hh_lit("chrome-extensionx://a/")))), hh_b(br_extension_origin(hh_lit(" blob:moz-extension://a/id ")))));
+    hh_line("extension_refusal.other", br_extension_page_refusal(hh_lit("moz-extension://xyz/options.html")));
+}
+
+fn hh_group_loopback() {
+    hh_line("loopback.list", str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(hh_b(br_loopback_address(hh_lit("localhost"))), hh_b(br_loopback_address(hh_lit("sub.localhost")))), hh_b(br_loopback_address(hh_lit("a.b.localhost")))), hh_b(br_loopback_address(hh_lit("localhost:3000/path")))), hh_b(br_loopback_address(hh_lit("localhost:abc")))), hh_b(br_loopback_address(hh_lit("localhost.")))), hh_b(br_loopback_address(hh_lit("notlocalhost")))), hh_b(br_loopback_address(hh_lit("localhost.evil.com")))), hh_b(br_loopback_address(hh_lit("127.0.0.1")))), hh_b(br_loopback_address(hh_lit("127.1.2.3:80/x")))), hh_b(br_loopback_address(hh_lit("127.1.2")))), hh_b(br_loopback_address(hh_lit("127.1.2.3000")))), hh_b(br_loopback_address(hh_lit("127.1.2.3.4")))), hh_b(br_loopback_address(hh_lit("[::1]")))), hh_b(br_loopback_address(hh_lit("[::1]:4096")))), hh_b(br_loopback_address(hh_lit("[::1]x")))), hh_b(br_loopback_address(hh_lit("[::2]")))), hh_b(br_loopback_address(hh_lit("LOCALHOST")))), hh_b(br_loopback_address(hh_lit("foo-bar.localhost")))), hh_b(br_loopback_address(hh_lit("-.localhost")))), hh_b(br_loopback_address(hh_lit("a..localhost")))), hh_b(br_loopback_address(hh_lit("127.0.0.1?x")))), hh_b(br_loopback_address(hh_lit("127.0.0.1#x")))), hh_b(br_loopback_address(hh_lit("localhost:0")))), hh_b(br_loopback_address(hh_lit("localhost:")))), hh_b(br_loopback_address(hh_lit("127.0.0.1:")))), hh_b(br_loopback_address(hh_lit("127.0.0.1:80abc")))), hh_b(br_loopback_address(hh_lit("example.com")))), hh_b(br_loopback_address(hh_lit("::1")))), hh_b(br_loopback_address(hh_lit("localhost/path")))), hh_b(br_loopback_address(hh_lit("a.localhost:9?y")))), hh_b(br_loopback_address(hh_lit("127.999.999.999")))), hh_b(br_loopback_address(hh_lit("127a.0.0.1")))));
+}
+
+fn hh_group_matches_url() {
+    hh_line("matches_url.list", str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(hh_b(br_matches_url(hh_lit("https://example.com/a"), hh_lit("example"))), hh_b(br_matches_url(hh_lit("https://example.com/a"), hh_lit("nope")))), hh_b(br_matches_url(hh_lit("abc"), hh_lit("")))), hh_b(br_matches_url(hh_lit("https://x/dashboard"), hh_lit("**/dashboard")))), hh_b(br_matches_url(hh_lit("https://x/a/dashboard"), hh_lit("**/dashboard")))), hh_b(br_matches_url(hh_lit("abc"), hh_lit("a*c")))), hh_b(br_matches_url(hh_lit("abc"), hh_lit("a*d")))), hh_b(br_matches_url(hh_lit("aaabbbccc"), hh_lit("a*b*c")))), hh_b(br_matches_url(hh_lit("acb"), hh_lit("a*b*c")))), hh_b(br_matches_url(hh_lit("anything"), hh_lit("*")))), hh_b(br_matches_url(hh_lit("anything"), hh_lit("**")))), hh_b(br_matches_url(hh_lit("abc"), hh_lit("a**")))), hh_b(br_matches_url(hh_lit("abc"), hh_lit("**c")))), hh_b(br_matches_url(hh_lit("abc"), hh_lit("**d")))), hh_b(br_matches_url(hh_lit("ab"), hh_lit("a*ab")))), hh_b(br_matches_url(hh_lit("aa"), hh_lit("a*a")))), hh_b(br_matches_url(hh_lit("ABC"), hh_lit("a*c")))), hh_b(br_matches_url(hh_lit("a/b/c"), hh_lit("a/*/c")))), hh_b(br_matches_url(hh_lit("a/b/c"), hh_lit("a/*")))), hh_b(br_matches_url(hh_lit("xyz"), hh_lit("x***z")))), hh_b(br_matches_url(hh_lit("xyz"), hh_lit("*y*")))), hh_b(br_matches_url(hh_lit("xyz"), hh_lit("*w*")))), hh_b(br_matches_url(hh_lit(""), hh_lit("*")))), hh_b(br_matches_url(hh_lit(""), hh_lit("")))), hh_b(br_matches_url(hh_lit("abcabc"), hh_lit("*abc*abc*")))));
+}
+
+fn hh_group_ids() {
+    hh_line("ids.tab", str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(hh_b(br_tab_id_valid(hh_tab_id())), hh_b(br_tab_id_valid(hh_lit("tab_123E4567-e89b-12d3-a456-426614174000")))), hh_b(br_tab_id_valid(hh_lit("tab_123g4567-e89b-12d3-a456-426614174000")))), hh_b(br_tab_id_valid(hh_lit("tab_123e4567-e89b-12d3-a456-42661417400")))), hh_b(br_tab_id_valid(hh_lit("tab_123e4567-e89b-12d3-a456-4266141740000")))), hh_b(br_tab_id_valid(str_cat(hh_lit("tab_"), hh_repeat_byte(45, 36))))), hh_b(br_tab_id_valid(str_cat(hh_lit("tab_"), hh_repeat_byte(97, 36))))), hh_b(br_tab_id_valid(hh_lit("xab_123e4567-e89b-12d3-a456-426614174000")))), hh_b(br_tab_id_valid(hh_lit("")))));
+    hh_line("ids.file", str_cat(str_cat(str_cat(str_cat(hh_b(br_file_id_valid(hh_file_id())), hh_b(br_file_id_valid(hh_lit("file_123E4567-e89b-12d3-a456-426614174000")))), hh_b(br_file_id_valid(hh_tab_id()))), hh_b(br_file_id_valid(str_cat(hh_lit("file_"), hh_repeat_byte(48, 36))))), hh_b(br_file_id_valid(hh_lit("")))));
+    hh_line("ids.ref", str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(hh_b(br_ref_valid(hh_lit("e1"))), hh_b(br_ref_valid(hh_lit("@e12")))), hh_b(br_ref_valid(hh_lit("e0")))), hh_b(br_ref_valid(hh_lit("@e0")))), hh_b(br_ref_valid(hh_lit("e")))), hh_b(br_ref_valid(hh_lit("@")))), hh_b(br_ref_valid(hh_lit("e01")))), hh_b(br_ref_valid(hh_lit("e123")))), hh_b(br_ref_valid(hh_lit("@e")))), hh_b(br_ref_valid(hh_lit("ee1")))), hh_b(br_ref_valid(hh_lit("E1")))), hh_b(br_ref_valid(hh_lit("@e1x")))), hh_b(br_ref_valid(hh_lit("e1 ")))), hh_b(br_ref_valid(hh_lit("")))), hh_b(br_ref_valid(hh_lit("@e9007199254740993")))));
+}
+
+fn hh_group_base64() {
+    hh_line("base64.encode", str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(br_base64_encode(hh_lit("")), str_cat(hh_lit("/"), br_base64_encode(hh_lit("f")))), str_cat(hh_lit("/"), br_base64_encode(hh_lit("fo")))), str_cat(hh_lit("/"), br_base64_encode(hh_lit("foo")))), str_cat(hh_lit("/"), br_base64_encode(hh_lit("foob")))), str_cat(hh_lit("/"), br_base64_encode(hh_lit("fooba")))), str_cat(hh_lit("/"), br_base64_encode(hh_lit("foobar")))), str_cat(hh_lit("/"), br_base64_encode(hh_pattern_binary()))), str_cat(hh_lit("/"), br_base64_encode(hh_pattern(64)))), str_cat(hh_lit("/"), br_base64_encode(hh_pattern(63)))), str_cat(hh_lit("/"), br_base64_encode(hh_pattern(65)))));
+    hh_line("base64.decode", str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(hh_res_str(br_base64_decode(hh_lit(""))), str_cat(hh_lit("/"), hh_res_str(br_base64_decode(hh_lit("Zg=="))))), str_cat(hh_lit("/"), hh_res_str(br_base64_decode(hh_lit("Zm8="))))), str_cat(hh_lit("/"), hh_res_str(br_base64_decode(hh_lit("Zm9v"))))), str_cat(hh_lit("/"), hh_res_str(br_base64_decode(hh_lit("Zm9vYg=="))))), str_cat(hh_lit("/"), hh_res_str(br_base64_decode(hh_lit("Zm9vYmE="))))), str_cat(hh_lit("/"), hh_res_str(br_base64_decode(hh_lit("Zm9vYmFy"))))), str_cat(hh_lit("/"), hh_res_str(br_base64_decode(hh_lit("===="))))), str_cat(hh_lit("/"), hh_res_str(br_base64_decode(hh_lit("YQ==YQ=="))))), str_cat(hh_lit("/"), hh_res_str(br_base64_decode(hh_lit("YQ"))))), str_cat(hh_lit("/"), hh_res_str(br_base64_decode(hh_lit("YQ="))))), str_cat(hh_lit("/"), hh_res_str(br_base64_decode(hh_lit("YWI="))))), str_cat(hh_lit("/"), hh_res_str(br_base64_decode(hh_lit("YQ== "))))), str_cat(hh_lit("/"), hh_res_str(br_base64_decode(hh_lit(" YQ=="))))), str_cat(hh_lit("/"), hh_res_str(br_base64_decode(hh_lit("YR=="))))), str_cat(hh_lit("/"), hh_res_str(br_base64_decode(hh_lit("YQ=A"))))), str_cat(hh_lit("/"), hh_res_str(br_base64_decode(hh_lit("****"))))), str_cat(hh_lit("/"), hh_res_str(br_base64_decode(hh_lit("Zm9v\n"))))));
+    hh_line("base64.roundtrip", hh_res_str(br_base64_decode(br_base64_encode(hh_pattern(100)))));
+}
+
+fn hh_group_schema_ctors() {
+    hh_line("ctor.obj", hh_schema_s(br_obj(false, str_empty(), hh_jfields1("a", br_str_plain()), br_strs1("a"))));
+    hh_line("ctor.obj_desc", hh_schema_s(br_obj(true, hh_lit("D"), hh_jfields0(), br_strs0())));
+    hh_line("ctor.str_all", hh_schema_s(br_str(true, hh_lit("D"), true, 1, true, 9, true, hh_lit("^x$"))));
+    hh_line("ctor.str_none", hh_schema_s(br_str_plain()));
+    hh_line("ctor.int_all", hh_schema_s(br_int(true, hh_lit("D"), true, -5, true, 5)));
+    hh_line("ctor.int_none", hh_schema_s(br_int_plain()));
+    hh_line("ctor.finite", hh_schema_s(br_finite(true, hh_lit("D"), true, 0)));
+    hh_line("ctor.finite_none", hh_schema_s(br_finite_plain()));
+    hh_line("ctor.bool", hh_cat3(hh_schema_s(br_bool_desc("D")), hh_lit("/"), hh_schema_s(br_bool_plain())));
+    hh_line("ctor.literals", hh_cat3(hh_schema_s(br_literals_desc("D", br_strs2("a", "b"))), hh_lit("/"), hh_schema_s(br_literals_plain(br_strs0()))));
+    hh_line("ctor.int_literals", hh_schema_s(br_int_literals(br_i64s3(1, 2, -3))));
+    hh_line("ctor.literal", hh_cat3(hh_schema_s(br_literal(hh_lit("x"))), hh_lit("/"), hh_schema_s(br_int_literal(4))));
+    hh_line("ctor.array", hh_cat3(hh_schema_s(br_array(true, 1, true, 3, br_str_plain())), hh_lit("/"), hh_schema_s(br_array_plain(br_int_plain()))));
+    hh_line("ctor.union", hh_cat3(hh_schema_s(br_union(true, hh_lit("D"), br_jsons2(br_str_plain(), br_int_plain()))), hh_lit("/"), hh_schema_s(br_union_plain(br_jsons0()))));
+    hh_line("ctor.null_or", hh_schema_s(br_null_or(br_str_plain())));
+    hh_line("ctor.json_void", hh_cat3(hh_schema_s(br_json_schema()), hh_lit("/"), hh_schema_s(br_void_schema())));
+    hh_line("ctor.bytes", hh_schema_s(br_bytes_schema(123)));
+    hh_line("ctor.with_description", hh_cat3(hh_schema_s(br_with_description(hh_lit("new"), br_str_desc_max("old", 3))), hh_lit("/"), hh_cat3(hh_schema_s(br_with_description(hh_lit("d"), br_int_plain())), hh_lit("/"), hh_schema_s(br_with_description(hh_lit("d"), Json::Text(hh_lit("x")))))));
+    hh_line("ctor.fields_obj_desc", hh_schema_s(br_fields_obj_desc(true, hh_lit("D"), br_fields3(br_req("a", br_str_plain()), br_opt("b", br_int_plain()), br_req("c", br_bool_plain())))));
+    hh_line("ctor.fields_obj_empty", hh_schema_s(br_fields_obj(br_fields0())));
+}
+
+fn hh_group_shared_0() {
+    hh_line("shared.text_schema", hh_schema_s(br_text_schema()));
+    hh_line("shared.short_schema", hh_schema_s(br_short_schema()));
+    hh_line("shared.count_schema", hh_schema_s(br_count_schema()));
+    hh_line("shared.limit_schema", hh_schema_s(br_limit_schema()));
+    hh_line("shared.timeout_ms_schema", hh_schema_s(br_timeout_ms_schema()));
+    hh_line("shared.wait_ms_schema", hh_schema_s(br_wait_ms_schema()));
+}
+
+fn hh_group_shared_1() {
+    hh_line("shared.tab_schema", hh_schema_s(br_tab_schema()));
+    hh_line("shared.state_schema", hh_schema_s(br_state_schema()));
+    hh_line("shared.file_info_schema", hh_schema_s(br_file_info_schema()));
+    hh_line("shared.file_schema", hh_schema_s(br_file_schema()));
+    hh_line("shared.saved_schema", hh_schema_s(br_saved_schema()));
+    hh_line("shared.level_schema", hh_schema_s(br_level_schema()));
+}
+
+fn hh_group_shared_2() {
+    hh_line("shared.resource_type_schema", hh_schema_s(br_resource_type_schema()));
+    hh_line("shared.headers_schema", hh_schema_s(br_headers_schema()));
+    hh_line("shared.body_schema", hh_schema_s(br_body_schema()));
+    hh_line("shared.network_request_schema", hh_schema_s(br_network_request_schema()));
+    hh_line("shared.console_entry_schema", hh_schema_s(br_console_entry_schema()));
+    hh_line("shared.snapshot_schema", hh_schema_s(br_snapshot_schema()));
+}
+
+fn hh_group_shared_3() {
+    hh_line("shared.fill_text_schema", hh_schema_s(br_fill_text_schema()));
+    hh_line("shared.entry_schema", hh_schema_s(br_entry_schema()));
+    hh_line("shared.node_schema", hh_schema_s(br_node_schema()));
+    hh_line("shared.metrics_schema", hh_schema_s(br_metrics_schema()));
+    hh_line("shared.profiled_schema", hh_schema_s(br_profiled_schema()));
+    hh_line("shared.recording_schema", hh_schema_s(br_recording_schema()));
+}
+
+fn hh_group_shared_4() {
+    hh_line("shared.waited_schema", hh_schema_s(br_waited_schema()));
+    hh_line("shared.file_tab_schema", hh_schema_s(br_file_tab_schema()));
+    hh_line("shared.shown_schema", hh_schema_s(br_shown_schema()));
+    hh_line("shared.target_schema", hh_schema_s(br_target_schema()));
+    hh_line("shared.action_schema", hh_schema_s(br_action_schema()));
+    hh_line("shared.command_schema", hh_schema_s(br_command_schema()));
+}
+
+fn hh_group_shared_5() {
+    hh_line("shared.result_schema", hh_schema_s(br_result_schema()));
+    hh_line("shared.outcome_schema", hh_schema_s(br_outcome_schema()));
+    hh_line("shared.tunnel_target_schema", hh_schema_s(br_tunnel_target_schema()));
+    hh_line("shared.tunnel_read_schema", hh_schema_s(br_tunnel_read_schema()));
+    hh_line("shared.tunnel_ticket_schema", hh_schema_s(br_tunnel_ticket_schema()));
+    hh_line("shared.control_schema", hh_schema_s(br_control_schema()));
+}
+
+fn hh_group_shared_fields() {
+    hh_line("shared.tab_id_schema", hh_cat3(hh_schema_s(br_tab_id_schema_plain()), hh_lit("/"), hh_schema_s(br_tab_id_schema_desc("D"))));
+    hh_line("shared.ref_schema", hh_cat3(hh_schema_s(br_ref_schema_plain()), hh_lit("/"), hh_schema_s(br_ref_schema_desc("D"))));
+    hh_line("shared.file_id_schema", hh_cat3(hh_schema_s(br_file_id_schema_plain()), hh_lit("/"), hh_schema_s(br_file_id_schema_desc("D"))));
+    hh_line("shared.tab_field", hh_field_s(br_tab_field()));
+    hh_line("shared.tab_fields", hh_fields_s(br_tab_fields()));
+    hh_line("shared.frame_fields", hh_fields_s(br_frame_fields()));
+    hh_line("shared.target_fields", hh_fields_s(br_target_fields()));
+    hh_line("shared.evaluate_ref_field", hh_field_s(br_evaluate_ref_field()));
+    hh_line("shared.artifact_fields", hh_fields_s(br_artifact_fields()));
+    hh_line("shared.tab_struct_fields", hh_fields_s(br_tab_struct_fields()));
+    hh_line("shared.files_field", hh_field_s(br_files_field()));
+    hh_line("shared.page_field", hh_field_s(br_page_field()));
+    hh_line("shared.snapshot_options_fields", hh_fields_s(br_snapshot_options_fields()));
+    hh_line("shared.body_options_fields", hh_fields_s(br_body_options_fields()));
+    hh_line("shared.web_address_field", hh_field_s(br_web_address_field()));
+    hh_line("shared.workspace_file_field", hh_field_s(br_workspace_file_field()));
+    hh_line("shared.focus_field", hh_field_s(br_focus_field()));
+    hh_line("shared.file_action_schemas", hh_file_action_schemas_s());
+    hh_line("shared.operation_of_name", hh_operation_of_name_s());
+}
+
+fn hh_group_codec_tab() {
+    hh_line("tab.valid", hh_tab_res(hh_tab_of(hh_good_tab())));
+    hh_line("tab.load_error", hh_tab_res(hh_tab_of(hh_mk_tab(hh_tab_id(), hh_lit("about:blank"), hh_lit(""), true, true, hh_lit("boom"), false, true, 0))));
+    hh_line("tab.non_object", hh_tab_res(hh_tab_of(hh_s("x"))));
+    hh_line("tab.missing_id", hh_tab_res(hh_tab_of(hh_obj0())));
+    hh_line("tab.bad_id", hh_tab_res(hh_tab_of(hh_mk_tab(hh_lit("tab_nope"), hh_lit("u"), hh_lit("t"), false, false, str_empty(), false, false, 0))));
+    hh_line("tab.url_long", hh_tab_res(hh_tab_of(hh_mk_tab(hh_tab_id(), hh_repeat_byte(97, 16385), hh_lit("t"), false, false, str_empty(), false, false, 0))));
+    hh_line("tab.url_max", hh_tab_res(hh_tab_of(hh_mk_tab(hh_tab_id(), hh_repeat_byte(97, 16384), hh_lit("t"), false, false, str_empty(), false, false, 0))));
+    hh_line("tab.title_long", hh_tab_res(hh_tab_of(hh_mk_tab(hh_tab_id(), hh_lit("u"), hh_repeat_byte(97, 2049), false, false, str_empty(), false, false, 0))));
+    hh_line("tab.loading_type", hh_tab_res(hh_tab_of(hh_obj4("id", hh_str(hh_tab_id()), "url", hh_s("u"), "title", hh_s("t"), "loading", hh_s("yes")))));
+    hh_line("tab.load_error_type", hh_tab_res(hh_tab_of(hh_obj5("id", hh_str(hh_tab_id()), "url", hh_s("u"), "title", hh_s("t"), "loading", hh_boolj(false), "loadError", hh_int(1)))));
+    hh_line("tab.generation_negative", hh_tab_res(hh_tab_of(hh_mk_tab(hh_tab_id(), hh_lit("u"), hh_lit("t"), false, false, str_empty(), false, false, -1))));
+    hh_line("tab.generation_float", hh_tab_res(hh_tab_of(hh_tab_generation_num("1.5"))));
+}
+
+fn hh_group_codec_tab2() {
+    hh_line("tab.generation_integral_float", hh_tab_res(hh_tab_of(hh_tab_generation_num("2.0"))));
+    hh_line("tab.extra_field", hh_tab_res(hh_tab_of(hh_tab_extra())));
+    hh_line("tab.duplicate_id", hh_tab_res(hh_tab_of(hh_tab_duplicate_id())));
+    hh_line("state.empty", hh_state_res(hh_state_of(hh_obj2("tabs", hh_arr0(), "focusedTabID", hh_null()))));
+    hh_line("state.full", hh_state_res(hh_state_of(hh_obj2("tabs", hh_arr1(hh_good_tab()), "focusedTabID", hh_str(hh_tab_id())))));
+    hh_line("state.tabs_type", hh_state_res(hh_state_of(hh_obj2("tabs", hh_s("x"), "focusedTabID", hh_null()))));
+    hh_line("state.tab_invalid", hh_state_res(hh_state_of(hh_obj2("tabs", hh_arr1(hh_obj0()), "focusedTabID", hh_null()))));
+    hh_line("state.focused_bad", hh_state_res(hh_state_of(hh_obj2("tabs", hh_arr0(), "focusedTabID", hh_s("tab_nope")))));
+    hh_line("state.focused_type", hh_state_res(hh_state_of(hh_obj2("tabs", hh_arr0(), "focusedTabID", hh_int(1)))));
+    hh_line("state.missing_focused", hh_state_res(hh_state_of(hh_obj1("tabs", hh_arr0()))));
+    hh_line("state.non_object", hh_state_res(hh_state_of(hh_arr0())));
+}
+
+fn hh_group_codec_file() {
+    hh_line("file_info.valid", hh_file_info_res(hh_file_info_of(hh_obj5("id", hh_str(hh_file_id()), "name", hh_s("a.txt"), "mime", hh_s("text/plain"), "bytes", hh_int(42), "path", hh_s("/tmp/a.txt")))));
+    hh_line("file_info.bad_id", hh_file_info_res(hh_file_info_of(hh_obj1("id", hh_s("file_nope")))));
+    hh_line("file_info.bytes_negative", hh_file_info_res(hh_file_info_of(hh_obj5("id", hh_str(hh_file_id()), "name", hh_s("a"), "mime", hh_s("m"), "bytes", hh_int(-1), "path", hh_s("p")))));
+    hh_line("file_info.missing_path", hh_file_info_res(hh_file_info_of(hh_obj4("id", hh_str(hh_file_id()), "name", hh_s("a"), "mime", hh_s("m"), "bytes", hh_int(1)))));
+    hh_line("file.valid", hh_file_res(hh_file_of(hh_good_file())));
+    hh_line("file.binary", hh_file_res(hh_file_of(hh_obj4("id", hh_str(hh_file_id()), "name", hh_s("b"), "mime", hh_s("m"), "data", hh_s("AP/+")))));
+    hh_line("file.bad_base64", hh_file_res(hh_file_of(hh_obj4("id", hh_str(hh_file_id()), "name", hh_s("b"), "mime", hh_s("m"), "data", hh_s("****")))));
+    hh_line("file.missing_data", hh_file_res(hh_file_of(hh_obj3("id", hh_str(hh_file_id()), "name", hh_s("b"), "mime", hh_s("m")))));
+    hh_line("file.name_long", hh_file_res(hh_file_of(hh_obj4("id", hh_str(hh_file_id()), "name", hh_str(hh_repeat_byte(97, 2049)), "mime", hh_s("m"), "data", hh_s("")))));
+    hh_line("files_field.valid", hh_files_res(hh_files_field_of(hh_obj1("files", hh_arr2(hh_good_file(), hh_good_file())))));
+    hh_line("files_field.type", hh_files_res(hh_files_field_of(hh_obj1("files", hh_s("x")))));
+    hh_line("files_field.missing", hh_files_res(hh_files_field_of(hh_obj0())));
+}
+
+fn hh_group_codec_target_result() {
+    hh_line("target.valid", hh_target_res(hh_target_of(hh_obj2("resources", hh_arr2(hh_s("a"), hh_s("b")), "key", hh_s("k")))));
+    hh_line("target.resources_type", hh_target_res(hh_target_of(hh_obj2("resources", hh_s("a"), "key", hh_s("k")))));
+    hh_line("target.resource_type", hh_target_res(hh_target_of(hh_obj2("resources", hh_arr1(hh_int(1)), "key", hh_s("k")))));
+    hh_line("target.resource_long", hh_target_res(hh_target_of(hh_obj2("resources", hh_arr1(hh_str(hh_repeat_byte(97, 100001))), "key", hh_s("k")))));
+    hh_line("target.key_long", hh_target_res(hh_target_of(hh_obj2("resources", hh_arr0(), "key", hh_str(hh_repeat_byte(97, 100001))))));
+    hh_line("result.valid", hh_result_res(hh_result_of(hh_obj2("value", hh_obj1("n", hh_int(1)), "files", hh_arr1(hh_good_file())))));
+    hh_line("result.value_null", hh_result_res(hh_result_of(hh_obj2("value", hh_null(), "files", hh_arr0()))));
+    hh_line("result.missing_value", hh_result_res(hh_result_of(hh_obj1("files", hh_arr0()))));
+    hh_line("result.files_invalid", hh_result_res(hh_result_of(hh_obj2("value", hh_int(1), "files", hh_arr1(hh_obj0())))));
+    hh_line("outcome.success", hh_outcome_res(hh_outcome_of(hh_obj2("type", hh_s("success"), "result", hh_obj2("value", hh_s("v"), "files", hh_arr0())))));
+    hh_line("outcome.failure", hh_outcome_res(hh_outcome_of(hh_obj3("type", hh_s("failure"), "code", hh_s("stale_ref"), "message", hh_s("gone")))));
+    hh_line("outcome.unknown", hh_outcome_res(hh_outcome_of(hh_obj1("type", hh_s("weird")))));
+    hh_line("outcome.missing_type", hh_outcome_res(hh_outcome_of(hh_obj0())));
+    hh_line("outcome.code_long", hh_outcome_res(hh_outcome_of(hh_obj3("type", hh_s("failure"), "code", hh_str(hh_repeat_byte(97, 2049)), "message", hh_s("m")))));
+    hh_line("outcome.result_invalid", hh_outcome_res(hh_outcome_of(hh_obj2("type", hh_s("success"), "result", hh_obj0()))));
+}
+
+fn hh_group_codec_shown_tunnel() {
+    hh_line("shown.minimal", hh_shown_res(hh_shown_of(hh_obj1("path", hh_s("report.html")))));
+    hh_line("shown.full", hh_shown_res(hh_shown_of(hh_obj4("path", hh_s("r.html"), "tabID", hh_str(hh_tab_id()), "url", hh_s("file:///r.html"), "tab", hh_good_tab()))));
+    hh_line("shown.bad_tab_id", hh_shown_res(hh_shown_of(hh_obj2("path", hh_s("r"), "tabID", hh_s("tab_nope")))));
+    hh_line("shown.null_tab_id", hh_shown_res(hh_shown_of(hh_obj2("path", hh_s("r"), "tabID", hh_null()))));
+    hh_line("shown.url_type", hh_shown_res(hh_shown_of(hh_obj2("path", hh_s("r"), "url", hh_int(1)))));
+    hh_line("shown.tab_invalid", hh_shown_res(hh_shown_of(hh_obj2("path", hh_s("r"), "tab", hh_obj0()))));
+    hh_line("shown.missing_path", hh_shown_res(hh_shown_of(hh_obj0())));
+    hh_line("tunnel_target.valid", hh_tunnel_target_res(hh_tunnel_target_of(hh_obj2("host", hh_s("example.com"), "port", hh_int(443)))));
+    hh_line("tunnel_target.host_chars", hh_tunnel_target_res(hh_tunnel_target_of(hh_obj2("host", hh_s("a_b:c%d-e.f"), "port", hh_int(1)))));
+    hh_line("tunnel_target.host_bad", hh_tunnel_target_res(hh_tunnel_target_of(hh_obj2("host", hh_s("a/b"), "port", hh_int(1)))));
+    hh_line("tunnel_target.host_empty", hh_tunnel_target_res(hh_tunnel_target_of(hh_obj2("host", hh_s(""), "port", hh_int(1)))));
+    hh_line("tunnel_target.host_long", hh_tunnel_target_res(hh_tunnel_target_of(hh_obj2("host", hh_str(hh_repeat_byte(97, 254)), "port", hh_int(1)))));
+    hh_line("tunnel_target.port_bounds", str_cat(str_cat(str_cat(str_cat(hh_tunnel_target_res(hh_tunnel_target_of(hh_obj2("host", hh_s("h"), "port", hh_int(0)))), hh_lit("/")), hh_tunnel_target_res(hh_tunnel_target_of(hh_obj2("host", hh_s("h"), "port", hh_int(65536))))), hh_lit("/")), hh_tunnel_target_res(hh_tunnel_target_of(hh_obj2("host", hh_s("h"), "port", hh_int(65535))))));
+    hh_line("tunnel_target.port_type", hh_tunnel_target_res(hh_tunnel_target_of(hh_obj2("host", hh_s("h"), "port", hh_s("443")))));
+    hh_line("tunnel_read.valid", hh_tunnel_read_res(hh_tunnel_read_of(hh_obj2("data", hh_s("aGk="), "eof", hh_boolj(true)))));
+    hh_line("tunnel_read.eof_missing", hh_tunnel_read_res(hh_tunnel_read_of(hh_obj1("data", hh_s("aGk=")))));
+    hh_line("tunnel_read.bad_base64", hh_tunnel_read_res(hh_tunnel_read_of(hh_obj2("data", hh_s("***"), "eof", hh_boolj(false)))));
+    hh_line("tunnel_ticket.valid", hh_tunnel_ticket_res(hh_tunnel_ticket_of(hh_obj4("ticket", hh_s("t1"), "expiresIn", hh_int(60), "protocol", hh_int(1), "path", hh_s("/api/experimental/browser/tunnel")))));
+    hh_line("tunnel_ticket.protocol", hh_tunnel_ticket_res(hh_tunnel_ticket_of(hh_obj4("ticket", hh_s("t"), "expiresIn", hh_int(1), "protocol", hh_int(2), "path", hh_s("/api/experimental/browser/tunnel")))));
+    hh_line("tunnel_ticket.path", hh_tunnel_ticket_res(hh_tunnel_ticket_of(hh_obj4("ticket", hh_s("t"), "expiresIn", hh_int(1), "protocol", hh_int(1), "path", hh_s("/other")))));
+    hh_line("tunnel_ticket.expires_negative", hh_tunnel_ticket_res(hh_tunnel_ticket_of(hh_obj4("ticket", hh_s("t"), "expiresIn", hh_int(-1), "protocol", hh_int(1), "path", hh_s("/api/experimental/browser/tunnel")))));
+}
+
+fn hh_group_validate1() {
+    hh_line("validate.anyof_match", hh_res_unit(hh_validate(br_union_plain(br_jsons2(br_str_plain(), br_int_plain())), hh_s("x"))));
+    hh_line("validate.anyof_match2", hh_res_unit(hh_validate(br_union_plain(br_jsons2(br_str_plain(), br_int_plain())), hh_int(3))));
+    hh_line("validate.anyof_none", hh_res_unit(hh_validate(br_union_plain(br_jsons2(br_str_plain(), br_int_plain())), hh_boolj(true))));
+    hh_line("validate.anyof_empty", hh_res_unit(hh_validate(br_union_plain(br_jsons0()), hh_null())));
+    hh_line("validate.const_string", hh_res_unit(hh_validate(br_literal(hh_lit("go")), hh_s("go"))));
+    hh_line("validate.const_string_bad", hh_res_unit(hh_validate(br_literal(hh_lit("go")), hh_s("stop"))));
+    hh_line("validate.const_string_type", hh_res_unit(hh_validate(br_literal(hh_lit("go")), hh_int(1))));
+    hh_line("validate.const_int", hh_res_unit(hh_validate(br_int_literal(4), hh_num("4.0"))));
+    hh_line("validate.const_int_bad", hh_res_unit(hh_validate(br_int_literal(4), hh_int(5))));
+    hh_line("validate.enum_string", hh_res_unit(hh_validate(br_literals_plain(br_strs2("a", "b")), hh_s("b"))));
+    hh_line("validate.enum_string_bad", hh_res_unit(hh_validate(br_literals_plain(br_strs2("a", "b")), hh_s("c"))));
+    hh_line("validate.enum_int", hh_res_unit(hh_validate(br_int_literals(br_i64s2(1, 2)), hh_num("2.0"))));
+    hh_line("validate.enum_int_bad", hh_res_unit(hh_validate(br_int_literals(br_i64s2(1, 2)), hh_s("1"))));
+    hh_line("validate.json_any", hh_res_unit(hh_validate(br_json_schema(), hh_obj1("a", hh_arr1(hh_int(1))))));
+    hh_line("validate.string_ok", hh_res_unit(hh_validate(br_str(false, str_empty(), true, 2, true, 3, false, str_empty()), hh_s("ab"))));
+    hh_line("validate.string_short", hh_res_unit(hh_validate(br_str(false, str_empty(), true, 2, false, 0, false, str_empty()), hh_s("a"))));
+    hh_line("validate.string_long", hh_res_unit(hh_validate(br_str_max(3), hh_s("abcd"))));
+    hh_line("validate.string_type", hh_res_unit(hh_validate(br_str_plain(), hh_int(1))));
+}
+
+fn hh_group_validate2() {
+    hh_line("validate.pattern_tab_ok", hh_res_unit(hh_validate(br_tab_id_schema_plain(), hh_str(hh_tab_id()))));
+    hh_line("validate.pattern_tab_bad", hh_res_unit(hh_validate(br_tab_id_schema_plain(), hh_s("tab_nope"))));
+    hh_line("validate.pattern_file_ok", hh_res_unit(hh_validate(br_file_id_schema_plain(), hh_str(hh_file_id()))));
+    hh_line("validate.pattern_file_bad", hh_res_unit(hh_validate(br_file_id_schema_plain(), hh_s("file_nope"))));
+    hh_line("validate.pattern_ref_ok", hh_res_unit(hh_validate(br_ref_schema_plain(), hh_s("@e12"))));
+    hh_line("validate.pattern_ref_bad", hh_res_unit(hh_validate(br_ref_schema_plain(), hh_s("e0"))));
+    hh_line("validate.pattern_host_ok", hh_res_unit(hh_validate(br_str_pat("^[a-zA-Z0-9._:%-]+$"), hh_s("a.b:c"))));
+    hh_line("validate.pattern_host_bad", hh_res_unit(hh_validate(br_str_pat("^[a-zA-Z0-9._:%-]+$"), hh_s("a/b"))));
+    hh_line("validate.pattern_host_empty", hh_res_unit(hh_validate(br_str_pat("^[a-zA-Z0-9._:%-]+$"), hh_s(""))));
+    hh_line("validate.pattern_unknown", hh_res_unit(hh_validate(br_str_pat("^zzz$"), hh_s("anything"))));
+    hh_line("validate.bytes_ok", hh_res_unit(hh_validate(br_bytes_schema(3), hh_s("aGk="))));
+    hh_line("validate.bytes_too_large", hh_res_unit(hh_validate(br_bytes_schema(1), hh_s("aGk="))));
+    hh_line("validate.bytes_bad_base64", hh_res_unit(hh_validate(br_bytes_schema(10), hh_s("****"))));
+    hh_line("validate.bytes_bad_length", hh_res_unit(hh_validate(br_bytes_schema(10), hh_s("YQ"))));
+}
+
+fn hh_group_validate3() {
+    hh_line("validate.integer_ok", hh_res_unit(hh_validate(br_int_min_max(1, 5), hh_int(5))));
+    hh_line("validate.integer_below", hh_res_unit(hh_validate(br_int_min(1), hh_int(0))));
+    hh_line("validate.integer_above", hh_res_unit(hh_validate(br_int(false, str_empty(), false, 0, true, 5), hh_int(6))));
+    hh_line("validate.integer_float", hh_res_unit(hh_validate(br_int_plain(), hh_num("1.5"))));
+    hh_line("validate.integer_string", hh_res_unit(hh_validate(br_int_plain(), hh_s("1"))));
+    hh_line("validate.integer_huge", hh_res_unit(hh_validate(br_int_plain(), hh_num("9007199254740992"))));
+    hh_line("validate.number_ok", hh_res_unit(hh_validate(br_wait_ms_schema(), hh_num("1.5"))));
+    hh_line("validate.number_below", hh_res_unit(hh_validate(br_wait_ms_schema(), hh_num("-0.5"))));
+    hh_line("validate.number_int", hh_res_unit(hh_validate(br_finite_plain(), hh_int(2))));
+    hh_line("validate.number_inf", hh_res_unit(hh_validate(br_finite_plain(), hh_num("1e999"))));
+    hh_line("validate.number_nan_text", hh_res_unit(hh_validate(br_finite_plain(), hh_num("nan"))));
+    hh_line("validate.number_string", hh_res_unit(hh_validate(br_finite_plain(), hh_s("1.5"))));
+    hh_line("validate.boolean_ok", hh_res_unit(hh_validate(br_bool_plain(), hh_boolj(false))));
+    hh_line("validate.boolean_bad", hh_res_unit(hh_validate(br_bool_plain(), hh_int(0))));
+    hh_line("validate.null_ok", hh_res_unit(hh_validate(br_void_schema(), hh_null())));
+    hh_line("validate.null_bad", hh_res_unit(hh_validate(br_void_schema(), hh_int(0))));
+    hh_line("validate.null_or_ok", hh_res_unit(hh_validate(br_null_or(br_str_plain()), hh_null())));
+    hh_line("validate.null_or_bad", hh_res_unit(hh_validate(br_null_or(br_str_plain()), hh_int(1))));
+}
+
+fn hh_group_validate4() {
+    hh_line("validate.array_ok", hh_res_unit(hh_validate(br_array(true, 1, true, 2, br_int_plain()), hh_arr2(hh_int(1), hh_int(2)))));
+    hh_line("validate.array_few", hh_res_unit(hh_validate(br_array(true, 1, false, 0, br_int_plain()), hh_arr0())));
+    hh_line("validate.array_many", hh_res_unit(hh_validate(br_array_max(1, br_int_plain()), hh_arr2(hh_int(1), hh_int(2)))));
+    hh_line("validate.array_item_bad", hh_res_unit(hh_validate(br_array_plain(br_int_plain()), hh_arr2(hh_int(1), hh_s("x")))));
+    hh_line("validate.array_type", hh_res_unit(hh_validate(br_array_plain(br_int_plain()), hh_obj0())));
+    hh_line("validate.object_ok", hh_res_unit(hh_validate(br_fields_obj(br_fields2(br_req("a", br_str_plain()), br_opt("b", br_int_plain()))), hh_obj1("a", hh_s("x")))));
+    hh_line("validate.object_missing", hh_res_unit(hh_validate(br_fields_obj(br_fields2(br_req("a", br_str_plain()), br_req("b", br_int_plain()))), hh_obj0())));
+    hh_line("validate.object_unknown_ok", hh_res_unit(hh_validate(br_fields_obj(br_fields1(br_req("a", br_str_plain()))), hh_obj2("a", hh_s("x"), "zzz", hh_int(1)))));
+    hh_line("validate.object_field_bad", hh_res_unit(hh_validate(br_fields_obj(br_fields1(br_req("a", br_str_max(1)))), hh_obj1("a", hh_s("xy")))));
+    hh_line("validate.object_type", hh_res_unit(hh_validate(br_fields_obj(br_fields1(br_req("a", br_str_plain()))), hh_arr0())));
+    hh_line("validate.nested", hh_res_unit(hh_validate(br_fields_obj(br_fields1(br_req("outer", br_fields_obj(br_fields1(br_req("inner", br_array_plain(br_literals_plain(br_strs1("x"))))))))), hh_obj1("outer", hh_obj1("inner", hh_arr1(hh_s("y")))))));
+    hh_line("validate.manual_anyof_not_array", hh_res_unit(hh_validate(hh_mobj2("anyOf", Json::Text(hh_lit("x")), "type", Json::Text(hh_lit("string"))), hh_s("ok"))));
+    hh_line("validate.manual_const_other", hh_res_unit(hh_validate(hh_mobj2("const", Json::Bool(true), "type", Json::Text(hh_lit("boolean"))), hh_boolj(true))));
+    hh_line("validate.manual_enum_not_array", hh_res_unit(hh_validate(hh_mobj1("enum", Json::Text(hh_lit("x"))), hh_int(1))));
+    hh_line("validate.manual_type_unknown", hh_res_unit(hh_validate(hh_mobj1("type", Json::Text(hh_lit("weird"))), hh_int(1))));
+    hh_line("validate.manual_type_non_string", hh_res_unit(hh_validate(hh_mobj1("type", Json::Int(3)), hh_int(1))));
+    hh_line("validate.schema_non_object", hh_res_unit(hh_validate(Json::Text(hh_lit("x")), hh_int(1))));
+}
+
+fn hh_group_action() {
+    hh_line("action.tabs_list", hh_action_res(hh_action_of(hh_obj1("type", hh_s("tabs.list")))));
+    hh_line("action.tabs_open", hh_action_res(hh_action_of(hh_obj3("type", hh_s("tabs.open"), "url", hh_s("https://x/"), "focus", hh_boolj(false)))));
+    hh_line("action.preview", hh_action_res(hh_action_of(hh_obj2("type", hh_s("preview"), "path", hh_s("r.html")))));
+    hh_line("action.navigate_path", hh_action_res(hh_action_of(hh_obj3("type", hh_s("navigate.path"), "tabID", hh_str(hh_tab_id()), "path", hh_s("r.html")))));
+    hh_line("action.unknown", hh_action_res(hh_action_of(hh_obj1("type", hh_s("nope")))));
+    hh_line("action.missing_type", hh_action_res(hh_action_of(hh_obj0())));
+    hh_line("action.type_non_string", hh_action_res(hh_action_of(hh_obj1("type", hh_int(1)))));
+    hh_line("action.unknown_param", hh_action_res(hh_action_of(hh_obj3("type", hh_s("tabs.focus"), "tabID", hh_str(hh_tab_id()), "zzz", hh_int(1)))));
+    hh_line("action.tabs_list_param", hh_action_res(hh_action_of(hh_obj2("type", hh_s("tabs.list"), "x", hh_int(1)))));
+    hh_line("action.bad_tab_id", hh_action_res(hh_action_of(hh_obj2("type", hh_s("tabs.focus"), "tabID", hh_s("tab_nope")))));
+    hh_line("action.missing_field", hh_action_res(hh_action_of(hh_obj1("type", hh_s("tabs.focus")))));
+    hh_line("action.non_object", hh_action_res(hh_action_of(hh_s("x"))));
+    hh_line("action.click_full", hh_action_res(hh_action_of(hh_obj6("type", hh_s("click"), "tabID", hh_str(hh_tab_id()), "ref", hh_s("@e3"), "button", hh_s("right"), "count", hh_int(2), "modifiers", hh_arr2(hh_s("Alt"), hh_s("Shift"))))));
+    hh_line("action.wait_condition", hh_action_res(hh_action_of(hh_obj5("type", hh_s("wait"), "tabID", hh_str(hh_tab_id()), "condition", hh_s("text"), "text", hh_s("Saved"), "timeoutMs", hh_int(5000)))));
+    hh_line("action.wait_bad_condition", hh_action_res(hh_action_of(hh_obj3("type", hh_s("wait"), "tabID", hh_str(hh_tab_id()), "condition", hh_s("element")))));
+}
+
+fn hh_group_tool_input() {
+    hh_line("tool.find_query", hh_tool_res(hh_tool_of(hh_lit("find"), hh_obj2("tabID", hh_str(hh_tab_id()), "query", hh_s("hello")))));
+    hh_line("tool.wait_aliases", hh_tool_res(hh_tool_of(hh_lit("wait"), hh_obj3("tabID", hh_str(hh_tab_id()), "delayMs", hh_num("1.5"), "timeout", hh_int(100)))));
+    hh_line("tool.unknown_op", hh_tool_res(hh_tool_of(hh_lit("nope"), hh_obj0())));
+    hh_line("tool.unknown_param", hh_tool_res(hh_tool_of(hh_lit("tabs.focus"), hh_obj2("tabID", hh_str(hh_tab_id()), "zzz", hh_int(1)))));
+    hh_line("tool.type_param", hh_tool_res(hh_tool_of(hh_lit("tabs.list"), hh_obj1("type", hh_s("tabs.list")))));
+    hh_line("tool.invalid_value", hh_tool_res(hh_tool_of(hh_lit("tabs.focus"), hh_obj1("tabID", hh_s("tab_nope")))));
+    hh_line("tool.non_object", hh_tool_res(hh_tool_of(hh_lit("tabs.list"), hh_arr0())));
+    hh_line("tool.tabs_list_empty", hh_tool_res(hh_tool_of(hh_lit("tabs.list"), hh_obj0())));
+    hh_line("tool.tabs_open_path", hh_tool_res(hh_tool_of(hh_lit("tabs.open"), hh_obj1("path", hh_s("r.html")))));
+    hh_line("tool.evaluate_alias", hh_tool_res(hh_tool_of(hh_lit("evaluate"), hh_obj2("tabID", hh_str(hh_tab_id()), "expression", hh_s("1+1")))));
+    hh_line("tool.files_get_alias", hh_tool_res(hh_tool_of(hh_lit("files.get"), hh_obj2("tabID", hh_str(hh_tab_id()), "id", hh_str(hh_file_id())))));
+    hh_line("tool.network_get_alias", hh_tool_res(hh_tool_of(hh_lit("network.get"), hh_obj3("tabID", hh_str(hh_tab_id()), "requestID", hh_s("r1"), "includeBody", hh_boolj(true)))));
+}
+
+fn hh_group_command() {
+    hh_line("command.minimal", hh_command_res(hh_command_of(hh_obj2("action", hh_obj1("type", hh_s("tabs.list")), "files", hh_arr0()))));
+    hh_line("command.full", hh_command_res(hh_command_of(hh_obj5("action", hh_obj2("type", hh_s("tabs.focus"), "tabID", hh_str(hh_tab_id())), "generation", hh_int(2), "files", hh_arr1(hh_good_file()), "inspect", hh_boolj(true), "target", hh_obj2("resources", hh_arr1(hh_s("r")), "key", hh_s("k"))))));
+    hh_line("command.action_unknown", hh_command_res(hh_command_of(hh_obj2("action", hh_obj1("type", hh_s("nope")), "files", hh_arr0()))));
+    hh_line("command.missing_action", hh_command_res(hh_command_of(hh_obj1("files", hh_arr0()))));
+    hh_line("command.generation_negative", hh_command_res(hh_command_of(hh_obj3("action", hh_obj1("type", hh_s("tabs.list")), "generation", hh_int(-1), "files", hh_arr0()))));
+    hh_line("command.files_missing", hh_command_res(hh_command_of(hh_obj1("action", hh_obj1("type", hh_s("tabs.list"))))));
+    hh_line("command.inspect_type", hh_command_res(hh_command_of(hh_obj3("action", hh_obj1("type", hh_s("tabs.list")), "files", hh_arr0(), "inspect", hh_s("yes")))));
+    hh_line("command.target_invalid", hh_command_res(hh_command_of(hh_obj3("action", hh_obj1("type", hh_s("tabs.list")), "files", hh_arr0(), "target", hh_obj0()))));
+    hh_line("command.non_object", hh_command_res(hh_command_of(hh_int(1))));
+}
+
+fn hh_group_helpers() {
+    hh_line("helper.field_of", hh_field_of_s());
+    hh_line("helper.require", hh_cat3(hh_tool_res(hh_require_w(hh_lit("a"), hh_obj1("a", hh_int(1)))), hh_lit("/"), hh_tool_res(hh_require_w(hh_lit("b"), hh_obj0()))));
+    hh_line("helper.as_object", hh_cat3(hh_tool_res(hh_as_object_w(hh_lit("thing"), hh_obj0())), hh_lit("/"), hh_tool_res(hh_as_object_w(hh_lit("thing"), hh_arr0()))));
+    hh_line("helper.check_length", hh_cat3(hh_res_str(br_check_length(hh_lit("value"), 3, hh_lit("abc"))), hh_lit("/"), hh_res_str(br_check_length(hh_lit("value"), 3, hh_lit("abcd")))));
+    hh_line("helper.string_field", hh_cat3(hh_res_str(hh_string_field_max_w(3, "name", hh_obj1("name", hh_s("abcd")))), hh_lit("/"), hh_res_str(hh_string_field_plain_w("name", hh_obj1("name", hh_int(1))))));
+    hh_line("helper.optional_string_field", hh_cat3(hh_opt_str_s(hh_optional_string_field_max_w(3, "name", hh_obj0())), hh_lit("/"), hh_cat3(hh_opt_str_s(hh_optional_string_field_max_w(3, "name", hh_obj1("name", hh_s("ab")))), hh_lit("/"), hh_opt_str_s(hh_optional_string_field_w(false, 0, hh_lit("name"), hh_obj1("name", hh_null()))))));
+    hh_line("helper.bool_fields", hh_cat3(hh_res_bool(hh_bool_field_w(hh_lit("flag"), hh_obj1("flag", hh_boolj(true)))), hh_lit("/"), hh_cat3(hh_opt_bool_s(hh_optional_bool_field_w(hh_lit("flag"), hh_obj0())), hh_lit("/"), hh_opt_bool_s(hh_optional_bool_field_w(hh_lit("flag"), hh_obj1("flag", hh_s("x")))))));
+    hh_line("helper.count_fields", hh_cat3(hh_res_int(hh_count_field_w(hh_lit("n"), hh_obj1("n", hh_num("3.0")))), hh_lit("/"), hh_cat3(hh_opt_int_s(hh_optional_count_field_w(hh_lit("n"), hh_obj0())), hh_lit("/"), hh_opt_int_s(hh_optional_count_field_w(hh_lit("n"), hh_obj1("n", hh_int(-1)))))));
+    hh_line("helper.id_fields", hh_cat3(hh_res_str(hh_tab_id_field_w("tabID", hh_obj1("tabID", hh_str(hh_tab_id())))), hh_lit("/"), hh_res_str(hh_file_id_field_w("fileID", hh_obj1("fileID", hh_s("file_nope"))))));
+    hh_line("helper.schema_props_required", hh_cat3(hh_props_s(br_tab_schema()), hh_lit("/"), hh_cat3(hh_required_s(br_tab_schema()), hh_lit("/"), hh_cat3(hh_props_s(br_json_schema()), hh_lit("/"), hh_required_s(br_str_plain())))));
+    hh_line("helper.strict_check", hh_strict_check_s());
+    hh_line("helper.all_chars", hh_cat3(hh_b(br_all_chars_kind(1, hh_lit("123"))), hh_b(br_all_chars_kind(1, hh_lit("12a"))), hh_b(br_all_chars_kind(1, hh_lit("")))));
+}
+
+fn hh_group_operations() {
+    let i: i64 = 0;
+    while i < br_operations_count() {
+        let op: BrOperation = br_operation_at(i);
+        let value: Str = str_cat(op.description, hh_lit("|"));
+        value = str_cat(value, hh_schema_s(br_json_clone(&op.input_schema)));
+        value = str_cat(value, hh_lit("|"));
+        value = str_cat(value, hh_schema_s(br_json_clone(&op.tool_input_schema)));
+        value = str_cat(value, hh_lit("|"));
+        value = str_cat(value, hh_schema_s(br_json_clone(&op.output_schema)));
+        hh_line_str(str_cat(hh_lit("op."), op.name), value);
+        i = i + 1;
+    }
+}
+
+fn hh_group_rpc_methods() {
+    let i: i64 = 0;
+    while i < br_rpc_methods_count() {
+        let m: BrRpcMethod = br_rpc_method_at(i);
+        let value: Str = hh_schema_s(br_json_clone(&m.method_input_schema));
+        value = hh_cat3(value, hh_lit("|"), hh_schema_s(br_json_clone(&m.method_output_schema)));
+        hh_line_str(str_cat(hh_lit("rpc."), m.method_name), value);
+        i = i + 1;
+    }
+}
+
+fn main() -> i64 {
+    hh_group_pre();
+    hh_group_constants();
+    hh_group_url_protocol();
+    hh_group_loopback();
+    hh_group_matches_url();
+    hh_group_ids();
+    hh_group_base64();
+    hh_group_schema_ctors();
+    hh_group_shared_0();
+    hh_group_shared_1();
+    hh_group_shared_2();
+    hh_group_shared_3();
+    hh_group_shared_4();
+    hh_group_shared_5();
+    hh_group_shared_fields();
+    hh_group_codec_tab();
+    hh_group_codec_tab2();
+    hh_group_codec_file();
+    hh_group_codec_target_result();
+    hh_group_codec_shown_tunnel();
+    hh_group_validate1();
+    hh_group_validate2();
+    hh_group_validate3();
+    hh_group_validate4();
+    hh_group_action();
+    hh_group_tool_input();
+    hh_group_command();
+    hh_group_helpers();
+    hh_group_operations();
+    hh_group_rpc_methods();
+    return 0;
+}

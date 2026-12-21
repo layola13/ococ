@@ -239,4 +239,9 @@ members = [
   "tui_wiring",
   "tui_screens",
   "tui_sidebar",
+  "browser_connection",
+  "browser_rpc",
+  "browser_tools",
+  "claude_agent_proc",
+  "codex_clean",
 ]

@@ -1,0 +1,382 @@
+// Codex_clean -- SLA port of lib/codex_clean.ml @181 baseline
+// e5af7620 (65 lines): --clean-codex backs up legacy codex
+// plugin state by rename to a timestamped backup, never
+// deletion; only codex-named paths are touched.
+//
+// Modeling surface (disclosed; behavior identical):
+//   - timestamp: Unix.localtime has no sa_std surface, so the
+//     broken-down conversion is explicit. cc_timestamp_of_tm
+//     takes the raw Unix.tm fields (tm_year years since 1900,
+//     tm_mon 0-based) and applies the original +1900 / +1 and
+//     Printf "%04d%02d%02d-%02d%02d%02d" zero padding.
+//     cc_timestamp_at(epoch_sec, offset_sec) is localtime for a
+//     fixed UTC offset (civil-from-days conversion, exact for
+//     negative epochs and leap rules); the caller supplies the
+//     zone offset because the host surface exposes no tz rules.
+//     cc_timestamp_host(offset_sec) reads sa_time_unix_ms for
+//     Unix.gettimeofday. Differential rows check
+//     cc_timestamp_at against real Unix.localtime under
+//     TZ=UTC and TZ=Asia/Shanghai (fixed +08:00, no DST since
+//     1991; rows stay inside that range for the +08 arm).
+//   - File system: the pure core runs on an injected CcFs, the
+//     set of existing paths (Sys.file_exists: symlinks followed,
+//     so a dangling link is absent from the set) plus scripted
+//     rename failures carrying the Unix.error_message text.
+//     A successful rename removes the source and adds the
+//     backup, exactly like Unix.rename on the same parent.
+//     cc_run_host wires the real surface instead:
+//     sa_std_fs_exists for Sys.file_exists and sa_fs_rename for
+//     Unix.rename, its nonzero status read as the errno (the
+//     private_executable precedent) and rendered through
+//     cc_error_message, the strerror text Unix.error_message
+//     returns. Differential rows run cc_run_host on a real
+//     temporary tree against the original run on an identical
+//     tree (stamp digits normalized), and cc_run_in against
+//     the original on real trees for the same scenarios.
+//   - run ?config ?cwd: Option arguments become has_config /
+//     has_cwd flags on cc_run_host; the defaults are
+//     gp_current().config (Global_paths.current) and
+//     gp_host_cwd() (Sys.getcwd). cc_run_in takes config, cwd
+//     and the stamp explicitly (the original reads the clock
+//     once per run; the injected stamp is that one reading).
+//   - The Hashtbl seen-set is a Vec<Str> membership scan; the
+//     four targets keep their original order and duplicates
+//     (config == cwd/.opencode) collapse to one visit.
+//   - Prefix cc_ per assignment; names are disjoint from
+//     credential_chain's cc_ surface (checked by grep) so the
+//     two crates can assemble together.
+@import "../../global_paths/src/global_paths.sla"
+@import "sa_std/fs.sai"
+
+extern "C" fn sa_time_unix_ms() -> i64;
+
+fn cc_lit(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn cc_i64_str(v: i64) -> Str {
+    if v == 0 { return cc_lit("0"); };
+    let neg: bool = v < 0;
+    let n: i64 = v;
+    if neg { n = 0 - v; };
+    let digits: Vec<u8> = Vec::new();
+    while n > 0 {
+        digits.push((48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45 as u8); };
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+// Printf "%0<width>d": sign first, then zero padding to the
+// full width; wider values print in full.
+fn cc_pad(v: i64, width: i64) -> Str {
+    let body: Str = cc_i64_str(v);
+    if (body.len as i64) >= width { return body; };
+    let zeros: i64 = width - (body.len as i64);
+    let pad: Str = str_empty();
+    let i: i64 = 0;
+    while i < zeros {
+        pad = str_cat(pad, cc_lit("0"));
+        i = i + 1;
+    }
+    if v < 0 {
+        return str_cat(str_cat(cc_lit("-"), pad),
+            str_sub(body, 1, body.len - 1));
+    };
+    return str_cat(pad, body);
+}
+
+// timestamp's formatting half: raw Unix.tm fields in,
+// "%04d%02d%02d-%02d%02d%02d" of (tm_year+1900, tm_mon+1,
+// tm_mday, tm_hour, tm_min, tm_sec) out.
+fn cc_timestamp_of_tm(tm_year: i64, tm_mon: i64, tm_mday: i64,
+        tm_hour: i64, tm_min: i64, tm_sec: i64) -> Str {
+    let out: Str = cc_pad(tm_year + 1900, 4);
+    out = str_cat(out, cc_pad(tm_mon + 1, 2));
+    out = str_cat(out, cc_pad(tm_mday, 2));
+    out = str_cat(out, cc_lit("-"));
+    out = str_cat(out, cc_pad(tm_hour, 2));
+    out = str_cat(out, cc_pad(tm_min, 2));
+    out = str_cat(out, cc_pad(tm_sec, 2));
+    return out;
+}
+
+struct CcDate {
+    year: i64,
+    mon: i64,
+    mday: i64,
+}
+
+// Floor division for a positive divisor (epoch math before
+// 1970 must round toward negative infinity, like localtime).
+fn cc_floor_div(a: i64, b: i64) -> i64 {
+    let q: i64 = a / b;
+    if a % b != 0 && a < 0 { q = q - 1; };
+    return q;
+}
+
+// Civil date from days since 1970-01-01 (Howard Hinnant's
+// algorithm; proleptic Gregorian, matching localtime).
+fn cc_civil_from_days(days: i64) -> CcDate {
+    let z: i64 = days + 719468;
+    let era: i64 = cc_floor_div(z, 146097);
+    let doe: i64 = z - era * 146097;
+    let yoe: i64 = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y: i64 = yoe + era * 400;
+    let doy: i64 = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp: i64 = (5 * doy + 2) / 153;
+    let d: i64 = doy - (153 * mp + 2) / 5 + 1;
+    let m: i64 = mp + 3;
+    if mp >= 10 { m = mp - 9; };
+    let year: i64 = y;
+    if m <= 2 { year = y + 1; };
+    return CcDate { year: year, mon: m, mday: d };
+}
+
+// Unix.localtime(epoch_sec) at a fixed UTC offset, formatted
+// as timestamp does. Fractional seconds never reach the tm
+// fields, so whole seconds are the full input.
+fn cc_timestamp_at(epoch_sec: i64, offset_sec: i64) -> Str {
+    let local: i64 = epoch_sec + offset_sec;
+    let days: i64 = cc_floor_div(local, 86400);
+    let secs: i64 = local - days * 86400;
+    let date: CcDate = cc_civil_from_days(days);
+    return cc_timestamp_of_tm(date.year - 1900, date.mon - 1,
+        date.mday, secs / 3600, (secs % 3600) / 60, secs % 60);
+}
+
+// timestamp (): gettimeofday through sa_time_unix_ms (floor
+// to whole seconds, as localtime drops the fraction), at the
+// caller's zone offset.
+fn cc_timestamp_host(offset_sec: i64) -> Str {
+    let ms: i64 = sa_time_unix_ms();
+    return cc_timestamp_at(cc_floor_div(ms, 1000), offset_sec);
+}
+
+// targets ~config ~cwd, in the original order. Filename.concat
+// is filename_concat (verified against OCaml Filename).
+fn cc_targets(config: Str, cwd: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    out.push(filename_concat(config, cc_lit("codex-skin.json")));
+    out.push(filename_concat(
+        filename_concat(config, cc_lit("plugin")), cc_lit("codex-skin")));
+    let opencode: Str = filename_concat(cwd, cc_lit(".opencode"));
+    out.push(filename_concat(opencode, cc_lit("codex-skin.json")));
+    out.push(filename_concat(
+        filename_concat(opencode, cc_lit("plugin")), cc_lit("codex-skin")));
+    return out;
+}
+
+// Injected file system for the pure core: the existing-path
+// set, scripted rename failures (path -> error_message text),
+// and the rename log in call order.
+struct CcFail {
+    path: Str,
+    message: Str,
+}
+
+struct CcRename {
+    src: Str,
+    dst: Str,
+}
+
+struct CcFs {
+    paths: Vec<Str>,
+    fails: Vec<CcFail>,
+    renames: Vec<CcRename>,
+}
+
+fn cc_fs_new() -> CcFs {
+    return CcFs { paths: Vec::new(), fails: Vec::new(),
+        renames: Vec::new() };
+}
+
+fn cc_fs_exists(fs: &CcFs, path: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(fs.paths) {
+        if str_equal(fs.paths[i], path) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn cc_fs_add(fs: &CcFs, path: Str) {
+    if !cc_fs_exists(fs, path) { fs.paths.push(path); };
+}
+
+fn cc_fs_remove(fs: &CcFs, path: Str) {
+    let kept: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fs.paths) {
+        if !str_equal(fs.paths[i], path) { kept.push(fs.paths[i]); };
+        i = i + 1;
+    }
+    fs.paths = kept;
+}
+
+// backup_path over the injected set: path.bak-stamp, then
+// path.bak-stamp-1, -2, ... first name that does not exist.
+fn cc_backup_path_in(fs: &CcFs, path: Str, stamp: Str) -> Str {
+    let n: i64 = 0;
+    while true {
+        let candidate: Str = str_empty();
+        if n == 0 {
+            candidate = str_cat(str_cat(path, cc_lit(".bak-")), stamp);
+        } else {
+            candidate = str_cat(str_cat(str_cat(path, cc_lit(".bak-")),
+                stamp), str_cat(cc_lit("-"), cc_i64_str(n)));
+        };
+        if !cc_fs_exists(fs, candidate) { return candidate; };
+        n = n + 1;
+    }
+    return path;
+}
+
+// backup_path over the real file system (Sys.file_exists is
+// sa_std_fs_exists == 0, the gp_exists surface).
+fn cc_backup_path_host(path: Str, stamp: Str) -> Str {
+    let n: i64 = 0;
+    while true {
+        let candidate: Str = str_empty();
+        if n == 0 {
+            candidate = str_cat(str_cat(path, cc_lit(".bak-")), stamp);
+        } else {
+            candidate = str_cat(str_cat(str_cat(path, cc_lit(".bak-")),
+                stamp), str_cat(cc_lit("-"), cc_i64_str(n)));
+        };
+        if sa_std_fs_exists(candidate.ptr as ptr, candidate.len) != 0 {
+            return candidate;
+        };
+        n = n + 1;
+    }
+    return path;
+}
+
+fn cc_seen_before(seen: Vec<Str>, path: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(seen) {
+        if str_equal(seen[i], path) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn cc_fail_message(fs: &CcFs, path: Str) -> Option<Str> {
+    let i: i64 = 0;
+    while i < len(fs.fails) {
+        if str_equal(fs.fails[i].path, path) {
+            return Some(fs.fails[i].message);
+        };
+        i = i + 1;
+    }
+    return None;
+}
+
+// run's core over the injected file system and stamp: visit
+// each distinct target once, rename existing ones to their
+// backup, collect "cleaned %s -> %s" / "failed %s: %s" lines
+// in target order; no lines becomes the single
+// "no legacy codex state found".
+fn cc_run_in(fs: &CcFs, config: Str, cwd: Str, stamp: Str) -> Vec<Str> {
+    let seen: Vec<Str> = Vec::new();
+    let lines: Vec<Str> = Vec::new();
+    let targets: Vec<Str> = cc_targets(config, cwd);
+    let i: i64 = 0;
+    while i < len(targets) {
+        let path: Str = targets[i];
+        if !cc_seen_before(seen, path) {
+            seen.push(path);
+            if cc_fs_exists(fs, path) {
+                let backup: Str = cc_backup_path_in(fs, path, stamp);
+                match cc_fail_message(fs, path) {
+                    Some(message) => {
+                        lines.push(str_cat(str_cat(str_cat(
+                            cc_lit("failed "), path), cc_lit(": ")), message));
+                    },
+                    None => {
+                        cc_fs_remove(fs, path);
+                        cc_fs_add(fs, backup);
+                        fs.renames.push(CcRename { src: path, dst: backup });
+                        lines.push(str_cat(str_cat(str_cat(
+                            cc_lit("cleaned "), path), cc_lit(" -> ")), backup));
+                    }
+                }
+            };
+        };
+        i = i + 1;
+    }
+    if len(lines) == 0 {
+        lines.push(cc_lit("no legacy codex state found"));
+    };
+    return lines;
+}
+
+// Unix.error_message: the strerror text for the errnos a
+// same-parent rename can raise; anything else falls back to
+// the generic text glibc gives an unknown errno.
+fn cc_error_message(errno: i64) -> Str {
+    if errno == 1 { return cc_lit("Operation not permitted"); };
+    if errno == 2 { return cc_lit("No such file or directory"); };
+    if errno == 5 { return cc_lit("Input/output error"); };
+    if errno == 13 { return cc_lit("Permission denied"); };
+    if errno == 17 { return cc_lit("File exists"); };
+    if errno == 18 { return cc_lit("Invalid cross-device link"); };
+    if errno == 20 { return cc_lit("Not a directory"); };
+    if errno == 21 { return cc_lit("Is a directory"); };
+    if errno == 22 { return cc_lit("Invalid argument"); };
+    if errno == 24 { return cc_lit("Too many open files"); };
+    if errno == 28 { return cc_lit("No space left on device"); };
+    if errno == 30 { return cc_lit("Read-only file system"); };
+    if errno == 36 { return cc_lit("File name too long"); };
+    if errno == 39 { return cc_lit("Directory not empty"); };
+    if errno == 40 { return cc_lit("Too many levels of symbolic links"); };
+    return cc_lit("Unknown error");
+}
+
+// run ?config ?cwd () on the real file system: defaults from
+// Global_paths.current / Sys.getcwd, one clock reading for the
+// stamp (at the caller's zone offset), real existence checks
+// and renames.
+fn cc_run_host(has_config: bool, config: Str, has_cwd: bool,
+        cwd: Str, offset_sec: i64) -> Vec<Str> {
+    let cfg: Str = config;
+    if !has_config { cfg = gp_current().config; };
+    let dir: Str = cwd;
+    if !has_cwd { dir = gp_host_cwd(); };
+    let stamp: Str = cc_timestamp_host(offset_sec);
+    let seen: Vec<Str> = Vec::new();
+    let lines: Vec<Str> = Vec::new();
+    let targets: Vec<Str> = cc_targets(cfg, dir);
+    let i: i64 = 0;
+    while i < len(targets) {
+        let path: Str = targets[i];
+        if !cc_seen_before(seen, path) {
+            seen.push(path);
+            if sa_std_fs_exists(path.ptr as ptr, path.len) == 0 {
+                let backup: Str = cc_backup_path_host(path, stamp);
+                let rc: i32 = sa_fs_rename(path.ptr as ptr, path.len,
+                    backup.ptr as ptr, backup.len);
+                if rc == 0 {
+                    lines.push(str_cat(str_cat(str_cat(
+                        cc_lit("cleaned "), path), cc_lit(" -> ")), backup));
+                } else {
+                    lines.push(str_cat(str_cat(str_cat(
+                        cc_lit("failed "), path), cc_lit(": ")),
+                        cc_error_message(rc as i64)));
+                };
+            };
+        };
+        i = i + 1;
+    }
+    if len(lines) == 0 {
+        lines.push(cc_lit("no legacy codex state found"));
+    };
+    return lines;
+}

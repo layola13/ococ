@@ -1,0 +1,4 @@
+[crate]
+name = "browser_connection"
+version = "0.1.0"
+entry = "src/browser_connection.sla"

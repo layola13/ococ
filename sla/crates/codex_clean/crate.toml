@@ -1,0 +1,4 @@
+name = "codex_clean"
+deps = ["global_paths"]
+entry = "src/codex_clean.sla"
+oracle = "lib/codex_clean.ml"

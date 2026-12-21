@@ -6241,3 +6241,33 @@ implementation waits for the 181 increment list. Local bear-sa
 is 6c6a162; bce7ff5 rerun is xiaomao's queue call (S13 queues
 ahead: AH2 rerun58 verdict -> AD12 -> S13; queue order
 unchanged by this section).
+
+## AE11-S14-1 (checkpoint, partial). First 6 of 21 uncovered 181 modules
+
+Xiaomao 77464 assigned the first 6 uncovered modules in
+inventory order: browser_connection, browser_rpc,
+browser_tools, claude_agent, claude_agent_proc, codex_clean.
+This checkpoint lands 5 verified crates; claude_agent is
+PARTIAL and not yet landed (src/harness/oracle drafted
+locally, no runner verdict yet) -- it follows in the next
+commit of this section, honestly not counted here.
+
+Verified whole+object native 0 diff vs original-module
+oracle (git e5af7620 verbatim, double-run byte-identical),
+heap SA_HEAP_BYTES=1900000000, fn-size peak < 5000:
+browser_connection 78 lines (peak 4173), browser_rpc 341
+(4597), browser_tools 48 (4963), claude_agent_proc 129
+(4882), codex_clean 101 (1425). Each crate header discloses
+its modelled host surfaces and local dependency mirrors
+(browser_tools mirrors browser_connection/browser_rpc faces
+and injects per-operation schema data; claude_agent_proc
+mirrors Provider_plugins.Claude_agent; browser_connection
+publish/grant/revoke, fd effects, connect and tunnel IO are
+injected scripts; codex_clean timezone offset is injected,
+no tz rule library). Known uncovered branches are listed
+in each crate header (e.g. browser_rpc MB-scale base64
+decode-limit branches transcribed but not run;
+browser_tools desktop transport / execute-wait-show scripted
+success paths not oracle-covered; claude_agent_proc spawn
+exec-failure 127 path modelled only). Local bear-sa
+6c6a162; bce7ff5 rerun is xiaomao's queue call.

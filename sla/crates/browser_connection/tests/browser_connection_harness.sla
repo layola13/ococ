@@ -1,0 +1,1071 @@
+// Differential harness for the browser_connection crate.
+// Mirrors browser_connection_oracle.ml line for line: the
+// oracle runs the original module with scripted callbacks
+// and real loopback tunnels; this side drives the SLA port
+// through its injected scripts (publish/grant/revoke logs,
+// wait_hook, connect/read/write outcome queues, fd_log).
+@import "../src/browser_connection.sla"
+
+fn line(name: string, value: Str) {
+    str_println(str_cat(str_cat(bc_s(name), bc_s("=")), value));
+}
+
+fn cat_parts(parts: Vec<Str>) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(parts) {
+        if i > 0 { out = str_cat(out, bc_s("|")); };
+        out = str_cat(out, parts[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn join_log(log: &Vec<Str>) -> Str {
+    if len(log) == 0 { return bc_s("-"); };
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(log) {
+        if i > 0 { out = str_cat(out, bc_s(";")); };
+        out = str_cat(out, log[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn join_sorted_log(log: &Vec<Str>) -> Str {
+    let xs: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(log) { xs.push(log[i]); i = i + 1; }
+    // bubble sort by byte order (logs are tiny)
+    let n: i64 = len(xs);
+    let a: i64 = 0;
+    while a < n {
+        let b: i64 = 0;
+        while b + 1 < n - a {
+            if str_less(xs[b + 1], xs[b]) {
+                let tmp: Str = xs[b];
+                xs[b] = xs[b + 1];
+                xs[b + 1] = tmp;
+            };
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+    return join_log(&xs);
+}
+
+fn str_less(a: Str, b: Str) -> bool {
+    let i: u64 = 0;
+    while i < a.len && i < b.len {
+        if str_byte(a, i) != str_byte(b, i) {
+            return str_byte(a, i) < str_byte(b, i);
+        };
+        i = i + 1;
+    }
+    return a.len < b.len;
+}
+
+fn err_s(e: BcError) -> Str {
+    return bc_cat3(e.code, bc_s(":"), e.message);
+}
+
+fn unit_s(r: BcUnitResult) -> Str {
+    if r.ok { return bc_s("ok"); };
+    return str_cat(bc_s("err:"), err_s(r.error));
+}
+
+fn res_s(r: BcRequestResult) -> Str {
+    if r.ok { return str_cat(bc_s("ok:"), json_t_to_string(r.value)); };
+    return str_cat(bc_s("err:"), err_s(r.error));
+}
+
+fn read_s(r: BcTunnelReadResult) -> Str {
+    if r.ok { return str_cat(bc_s("ok:"), json_t_to_string(r.value)); };
+    return str_cat(bc_s("err:"), err_s(r.error));
+}
+
+fn attach_s(r: BcAttachResult) -> Str {
+    if r.ok { return str_cat(bc_s("ok:"), bc_i64_str(r.handle.attempt)); };
+    return str_cat(bc_s("err:"), err_s(r.error));
+}
+
+fn status_s(reg: &BcRegistry, session_id: Str) -> Str {
+    let out: Str = bc_s("none");
+    match bc_status_of(reg, session_id) {
+        Some(s) => { out = bc_status_name(s); },
+        None => {}
+    }
+    return out;
+}
+
+fn opt_s(v: Option<Str>) -> Str {
+    let out: Str = bc_s("-");
+    match v {
+        Some(s) => { out = s; },
+        None => {}
+    }
+    return out;
+}
+
+fn wait_s(reg: &BcRegistry, handle: BcHandleRef) -> Str {
+    let outcome: i64 = bc_wait_attach(reg, handle);
+    if outcome == 1 { return bc_s("closed"); };
+    if outcome == 2 { return bc_s("replaced"); };
+    return bc_s("-");
+}
+
+fn tab_ids(tabs: Vec<JsonT>) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(tabs) {
+        if i > 0 { out = str_cat(out, bc_s(",")); };
+        out = str_cat(out, opt_s(bc_json_string_field(bc_s("id"), &tabs[i])));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tab_json(id: string, url: string) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(bc_field("id", JsonT::JString(bc_s(id))));
+    fields.push(bc_field("url", JsonT::JString(bc_s(url))));
+    return JsonT::JObject(fields);
+}
+
+fn state_json(tabs: Vec<JsonT>, has_focused: bool, focused: string) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(bc_field("tabs", JsonT::JArray(tabs)));
+    if has_focused {
+        fields.push(bc_field("focusedTabID", JsonT::JString(bc_s(focused))));
+    } else {
+        fields.push(bc_field("focusedTabID", JsonT::JNull));
+    };
+    return JsonT::JObject(fields);
+}
+
+fn two_tabs_state() -> JsonT {
+    let tabs: Vec<JsonT> = Vec::new();
+    tabs.push(tab_json("t1", "u1"));
+    tabs.push(tab_json("t2", "u2"));
+    return state_json(tabs, true, "t2");
+}
+
+fn attached_reg() -> BcRegistry {
+    let reg: BcRegistry = bc_make();
+    reg.uuid.seq.push(bc_s("REQ"));
+    bc_attach(&reg, bc_s("s1"), bc_s("c1"), 4);
+    return reg;
+}
+
+fn none_some(b: bool) -> Str {
+    if b { return bc_s("some"); };
+    return bc_s("none");
+}
+
+fn jsf(text: string) -> Str {
+    let j: JsonT = bc_parse_json(bc_s(text));
+    return opt_s(bc_json_string_field(bc_s("name"), &j));
+}
+
+fn dup_name_field() -> Str {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(bc_field("name", JsonT::JString(bc_s("first"))));
+    fields.push(bc_field("name", JsonT::JString(bc_s("second"))));
+    let j: JsonT = JsonT::JObject(fields);
+    return opt_s(bc_json_string_field(bc_s("name"), &j));
+}
+
+fn click() -> JsonT {
+    return bc_type_action(bc_s("click"));
+}
+
+fn req(reg: &BcRegistry, timeout_ms: i64) -> BcRequestResult {
+    return bc_request(reg, bc_s("s1"), false, str_empty(), click(),
+        false, 0, JsonT::JArray(Vec::new()), false, false, JsonT::JNull,
+        timeout_ms);
+}
+
+fn connect_ok(reg: &BcRegistry, fd: i64) {
+    reg.connect.results.push(BcConnectResult {
+        kind: 0, fd: fd, message: str_empty(),
+    });
+}
+
+fn connect_err(reg: &BcRegistry, message: string) {
+    reg.connect.results.push(BcConnectResult {
+        kind: 1, fd: -1, message: bc_s(message),
+    });
+}
+
+fn read_chunk(reg: &BcRegistry, data: string) {
+    reg.io.read_script.push(BcReadResult {
+        kind: 0, data: bc_s(data), message: str_empty(),
+    });
+}
+
+fn read_eof(reg: &BcRegistry) {
+    reg.io.read_script.push(BcReadResult {
+        kind: 1, data: str_empty(), message: str_empty(),
+    });
+}
+
+fn read_fail(reg: &BcRegistry, message: string) {
+    reg.io.read_script.push(BcReadResult {
+        kind: 2, data: str_empty(), message: bc_s(message),
+    });
+}
+
+fn write_fail(reg: &BcRegistry, message: string) {
+    reg.io.write_script.push(BcWriteResult {
+        kind: 1, message: bc_s(message),
+    });
+}
+
+fn log_has(log: &Vec<Str>, entry: string) -> bool {
+    let i: i64 = 0;
+    let found: bool = false;
+    while i < len(log) {
+        if str_equal(log[i], bc_s(entry)) { found = true; };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn log_count_prefix(log: &Vec<Str>, prefix: string) -> i64 {
+    let p: Str = bc_s(prefix);
+    let n: i64 = 0;
+    let i: i64 = 0;
+    while i < len(log) {
+        if log[i].len >= p.len
+            && str_equal(str_sub(log[i], 0, p.len), p) {
+            n = n + 1;
+        };
+        i = i + 1;
+    }
+    return n;
+}
+
+fn open_tunnel(reg: &BcRegistry) -> Str {
+    reg.uuid.seq.push(bc_s("TID"));
+    connect_ok(reg, 100);
+    let r: BcTunnelOpenResult = bc_tunnel_open(reg, bc_s("s1"), bc_s("c1"),
+        bc_s("127.0.0.1"), 9);
+    return r.tunnel_id;
+}
+
+fn pure1() {
+    let p: Vec<Str> = Vec::new();
+    p.push(bc_i64_str(bc_protocol_version()));
+    let out: Str = bc_cat3(p[0], bc_s("/"), bc_i64_str(bc_request_timeout_ms()));
+    out = bc_cat3(out, bc_s("/"), bc_i64_str(bc_max_tunnels()));
+    out = bc_cat3(out, bc_s("/"), bc_i64_str(bc_tunnel_chunk_bytes()));
+    line("browser_connection.constants", out);
+    line("browser_connection.constants2", bc_cat3(
+        bc_i64_str(bc_permission_sync_timeout_ms()), bc_s("/"),
+        bc_i64_str(bc_tunnel_connect_timeout_s() as i64)));
+    let parts: Vec<Str> = Vec::new();
+    parts.push(err_s(bc_not_attached_error()));
+    parts.push(err_s(bc_dispatch_failed_error(bc_s("click"))));
+    parts.push(err_s(bc_timed_out_error(bc_s("click"), 5000)));
+    line("browser_connection.errors", cat_parts(parts));
+    let parts2: Vec<Str> = Vec::new();
+    parts2.push(err_s(bc_still_connecting_error()));
+    parts2.push(err_s(bc_disconnected_before_dispatch_error()));
+    parts2.push(err_s(bc_disconnected_after_dispatch_error()));
+    parts2.push(err_s(bc_unavailable(bc_s("x"))));
+    line("browser_connection.errors2", cat_parts(parts2));
+    let msgs: Vec<Str> = Vec::new();
+    let cases: Vec<i64> = Vec::new();
+    cases.push(1500); cases.push(50); cases.push(1234567);
+    cases.push(9999999); cases.push(0); cases.push(-1500); cases.push(40);
+    let i: i64 = 0;
+    while i < len(cases) {
+        msgs.push(bc_timed_out_error(bc_s("a"), cases[i]).message);
+        i = i + 1;
+    }
+    line("browser_connection.timed_out_g", cat_parts(msgs));
+}
+
+fn slash_parts(parts: Vec<Str>) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(parts) {
+        if i > 0 { out = str_cat(out, bc_s("/")); };
+        out = str_cat(out, parts[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn pure2() {
+    let parts: Vec<Str> = Vec::new();
+    parts.push(bc_base64_encode(bc_s("hello?")));
+    parts.push(opt_s(bc_base64_decode(bc_s("aGVsbG8/"))));
+    parts.push(opt_s(bc_base64_decode(bc_s("!!!"))));
+    line("browser_connection.base64", slash_parts(parts));
+    let bin: Vec<u8> = Vec::new();
+    bin.push(0 as u8); bin.push(255 as u8); bin.push(254 as u8);
+    let more: Vec<Str> = Vec::new();
+    more.push(bc_base64_encode(str_empty()));
+    more.push(bc_base64_encode(bc_s("f")));
+    more.push(bc_base64_encode(bc_s("fo")));
+    more.push(bc_base64_encode(bc_s("foo")));
+    more.push(bc_base64_encode(bc_s("foob")));
+    more.push(bc_base64_encode(str_from_vec(bin)));
+    more.push(opt_s(bc_base64_decode(bc_s("Zg=="))));
+    more.push(opt_s(bc_base64_decode(bc_s("Zm8="))));
+    more.push(opt_s(bc_base64_decode(bc_s("Zm9v"))));
+    more.push(opt_s(bc_base64_decode(bc_s(" Z g = =\n"))));
+    more.push(opt_s(bc_base64_decode(str_empty())));
+    line("browser_connection.base64_more", slash_parts(more));
+    let bad: Vec<Str> = Vec::new();
+    bad.push(opt_s(bc_base64_decode(bc_s("Zg="))));
+    bad.push(opt_s(bc_base64_decode(bc_s("Z==="))));
+    bad.push(opt_s(bc_base64_decode(bc_s("===="))));
+    bad.push(opt_s(bc_base64_decode(bc_s("Zm9vYg"))));
+    bad.push(opt_s(bc_base64_decode(bc_s("Zg==Zg=="))));
+    bad.push(opt_s(bc_base64_decode(bc_s("Zm$v"))));
+    bad.push(opt_s(bc_base64_decode(bc_s("Zg=a"))));
+    line("browser_connection.base64_bad", slash_parts(bad));
+    let name_obj: JsonT = bc_parse_json(bc_s("{\"name\":\"tab\"}"));
+    line("browser_connection.json_string_field",
+        opt_s(bc_json_string_field(bc_s("name"), &name_obj)));
+    let fields: Vec<Str> = Vec::new();
+    fields.push(jsf("{}"));
+    fields.push(jsf("{\"name\":3}"));
+    fields.push(jsf("[]"));
+    fields.push(dup_name_field());
+    line("browser_connection.json_string_field_more", slash_parts(fields));
+    let reg: BcRegistry = bc_make();
+    let u: Str = bc_uuid(&reg);
+    let shape: Str = bc_i64_str(u.len as i64);
+    shape = bc_cat3(shape, bc_s("/"), str_sub(u, 8, 1));
+    shape = bc_cat3(shape, bc_s("/"), str_sub(u, 13, 1));
+    shape = bc_cat3(shape, bc_s("/"), str_sub(u, 14, 1));
+    shape = bc_cat3(shape, bc_s("/"), str_sub(u, 18, 1));
+    let variant: i64 = str_byte(u, 19);
+    let variant_ok: bool = variant == 56 || variant == 57
+        || variant == 97 || variant == 98;
+    shape = bc_cat3(shape, bc_s("/"), bc_bool_str(variant_ok));
+    line("browser_connection.uuid_shape", shape);
+}
+
+fn repeat_str(c: string, n: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let b: i64 = str_byte(bc_s(c), 0);
+    let i: i64 = 0;
+    while i < n { out.push(b as u8); i = i + 1; }
+    return str_from_vec(out);
+}
+
+fn pure3() {
+    let hosts: Vec<Str> = Vec::new();
+    hosts.push(bc_s("example.com"));
+    hosts.push(bc_s("a_b-c.d:80"));
+    hosts.push(bc_s("%eth0"));
+    hosts.push(str_empty());
+    hosts.push(repeat_str("a", 253));
+    hosts.push(repeat_str("a", 254));
+    hosts.push(bc_s("bad host"));
+    hosts.push(bc_s("bad/host"));
+    hosts.push(bc_s("-"));
+    hosts.push(bc_s("."));
+    hosts.push(bc_s("host_name"));
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(hosts) {
+        if bc_valid_tunnel_host(hosts[i]) {
+            out = str_cat(out, bc_s("1"));
+        } else {
+            out = str_cat(out, bc_s("0"));
+        };
+        i = i + 1;
+    }
+    line("browser_connection.valid_host", out);
+    let states: Vec<Str> = Vec::new();
+    states.push(bc_s("{\"tabs\":[],\"focusedTabID\":null}"));
+    states.push(bc_s("{\"tabs\":[{\"id\":\"t\",\"url\":\"u\"}],\"focusedTabID\":\"t\"}"));
+    states.push(bc_s("{\"tabs\":[]}"));
+    states.push(bc_s("{\"tabs\":{},\"focusedTabID\":null}"));
+    states.push(bc_s("{\"tabs\":[],\"focusedTabID\":1}"));
+    states.push(bc_s("[]"));
+    let sout: Str = str_empty();
+    i = 0;
+    while i < len(states) {
+        let j: JsonT = bc_parse_json(states[i]);
+        if bc_default_validate_state(&j) {
+            sout = str_cat(sout, bc_s("1"));
+        } else {
+            sout = str_cat(sout, bc_s("0"));
+        };
+        i = i + 1;
+    }
+    let actions: Vec<Str> = Vec::new();
+    actions.push(bc_s("{\"type\":\"click\"}"));
+    actions.push(bc_s("{}"));
+    actions.push(bc_s("{\"type\":1}"));
+    actions.push(bc_s("\"click\""));
+    let aout: Str = str_empty();
+    i = 0;
+    while i < len(actions) {
+        let j: JsonT = bc_parse_json(actions[i]);
+        if bc_default_validate_action(&j) {
+            aout = str_cat(aout, bc_s("1"));
+        } else {
+            aout = str_cat(aout, bc_s("0"));
+        };
+        i = i + 1;
+    }
+    line("browser_connection.validators", bc_cat3(sout, bc_s("/"), aout));
+    let parts: Vec<Str> = Vec::new();
+    parts.push(json_t_to_string(bc_empty_browser_state()));
+    parts.push(json_t_to_string(bc_control_attached(bc_s("c1"))));
+    parts.push(json_t_to_string(bc_control_command(bc_s("c1"), bc_s("r1"))));
+    parts.push(json_t_to_string(bc_control_cancel(bc_s("c1"), bc_s("r1"))));
+    line("browser_connection.control", cat_parts(parts));
+    let cmds: Vec<Str> = Vec::new();
+    cmds.push(json_t_to_string(bc_build_command(click(), false, 0,
+        JsonT::JArray(Vec::new()), false, false, JsonT::JNull)));
+    let files: Vec<JsonT> = Vec::new();
+    files.push(JsonT::JString(bc_s("f")));
+    cmds.push(json_t_to_string(bc_build_command(click(), true, 7,
+        JsonT::JArray(files), true, true, tab_json("t1", "u1"))));
+    line("browser_connection.build_command", cat_parts(cmds));
+}
+
+fn pure4() {
+    let parts: Vec<Str> = Vec::new();
+    let no_tabs: Vec<JsonT> = Vec::new();
+    parts.push(err_s(bc_tab_unavailable_error(bc_s("tx"), &no_tabs)));
+    let two: Vec<JsonT> = Vec::new();
+    two.push(tab_json("t1", "u1"));
+    two.push(tab_json("t2", "u2"));
+    parts.push(err_s(bc_tab_unavailable_error(bc_s("tx"), &two)));
+    line("browser_connection.tab_unavailable", cat_parts(parts));
+    let many: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < 12 {
+        many.push(tab_json2(str_cat(bc_s("t"), bc_i64_str(i)),
+            str_cat(bc_s("u"), bc_i64_str(i))));
+        i = i + 1;
+    }
+    line("browser_connection.tab_unavailable_more",
+        err_s(bc_tab_unavailable_error(bc_s("tx"), &many)));
+}
+
+fn pure5() {
+    let long_tabs: Vec<JsonT> = Vec::new();
+    long_tabs.push(tab_json2(bc_s("t1"), repeat_str("u", 101)));
+    long_tabs.push(bc_parse_json(bc_s("{\"id\":\"t2\"}")));
+    long_tabs.push(bc_parse_json(bc_s("{\"url\":\"u3\"}")));
+    line("browser_connection.tab_unavailable_long",
+        err_s(bc_tab_unavailable_error(bc_s("tx"), &long_tabs)));
+}
+
+fn tab_json2(id: Str, url: Str) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(bc_field("id", JsonT::JString(id)));
+    fields.push(bc_field("url", JsonT::JString(url)));
+    return JsonT::JObject(fields);
+}
+
+fn attach1() {
+    let reg: BcRegistry = bc_make();
+    let r: BcAttachResult = bc_attach(&reg, bc_s("s1"), bc_s("c1"), 3);
+    let parts: Vec<Str> = Vec::new();
+    parts.push(attach_s(r));
+    parts.push(status_s(&reg, bc_s("s1")));
+    parts.push(join_log(&reg.publish.log));
+    line("bc.attach_bad_version", cat_parts(parts));
+
+    let reg2: BcRegistry = bc_make();
+    let r2: BcAttachResult = bc_attach(&reg2, bc_s("s1"), bc_s("c1"), 4);
+    let parts2: Vec<Str> = Vec::new();
+    parts2.push(bc_i64_str(bc_handle_attempt(&reg2, r2.handle)));
+    parts2.push(bc_handle_session_id(r2.handle));
+    parts2.push(bc_handle_connection_id(r2.handle));
+    parts2.push(status_s(&reg2, bc_s("s1")));
+    parts2.push(bc_bool_str(bc_is_attached(&reg2, bc_s("s1"))));
+    parts2.push(tab_ids(bc_tabs_of(&reg2, bc_s("s1"))));
+    parts2.push(opt_s(bc_focused(&reg2, bc_s("s1"))));
+    let state_str: Str = bc_s("-");
+    match bc_state_of(&reg2, bc_s("s1")) {
+        Some(s) => { state_str = json_t_to_string(s); },
+        None => {}
+    }
+    parts2.push(state_str);
+    parts2.push(join_log(&reg2.publish.log));
+    parts2.push(join_log(&reg2.grant.log));
+    parts2.push(join_log(&reg2.revoke.log));
+    line("bc.attach_ok", cat_parts(parts2));
+
+    let parts3: Vec<Str> = Vec::new();
+    parts3.push(unit_s(bc_publish_state(&reg2, bc_s("s1"), bc_s("c1"),
+        two_tabs_state())));
+    parts3.push(tab_ids(bc_tabs_of(&reg2, bc_s("s1"))));
+    parts3.push(opt_s(bc_focused(&reg2, bc_s("s1"))));
+    parts3.push(unit_s(bc_publish_state(&reg2, bc_s("s1"), bc_s("wrong"),
+        two_tabs_state())));
+    parts3.push(unit_s(bc_publish_state(&reg2, bc_s("s1"), bc_s("c1"),
+        bc_parse_json(bc_s("{\"tabs\":[]}")))));
+    parts3.push(unit_s(bc_publish_state(&reg2, bc_s("nope"), bc_s("c1"),
+        two_tabs_state())));
+    let sel: BcSelectResult = bc_select_connection(&reg2, bc_s("s1"));
+    parts3.push(bc_cat3(sel.connection_id, bc_s(":"), tab_ids(sel.tabs)));
+    let sel2: BcSelectResult = bc_select_connection(&reg2, bc_s("nope"));
+    parts3.push(str_cat(bc_s("err:"), sel2.error.code));
+    line("bc.publish_state", cat_parts(parts3));
+
+    let parts4: Vec<Str> = Vec::new();
+    let act1: JsonT = click();
+    let tgt: BcTargetResult = bc_select_target(&reg2, bc_s("s1"), &act1);
+    parts4.push(bc_cat3(tgt.connection_id, bc_s(":"),
+        none_some(tgt.has_tab)));
+    let act2: JsonT = bc_parse_json(bc_s("{\"type\":\"click\",\"tabID\":\"t2\"}"));
+    let tgt2: BcTargetResult = bc_select_target(&reg2, bc_s("s1"), &act2);
+    parts4.push(bc_cat3(tgt2.connection_id, bc_s(":"),
+        json_t_to_string(tgt2.tab)));
+    let act3: JsonT = bc_parse_json(bc_s("{\"type\":\"click\",\"tabID\":\"tx\"}"));
+    let tgt3: BcTargetResult = bc_select_target(&reg2, bc_s("s1"), &act3);
+    parts4.push(str_cat(bc_s("err:"), err_s(tgt3.error)));
+    let act4: JsonT = bc_parse_json(bc_s("{\"type\":\"click\",\"tabID\":2}"));
+    let tgt4: BcTargetResult = bc_select_target(&reg2, bc_s("s1"), &act4);
+    parts4.push(bc_cat3(tgt4.connection_id, bc_s(":"),
+        none_some(tgt4.has_tab)));
+    line("bc.select_target", cat_parts(parts4));
+
+    let parts5: Vec<Str> = Vec::new();
+    parts5.push(bc_bool_str(bc_detach(&reg2, bc_s("s1"), bc_s("wrong"))));
+    parts5.push(status_s(&reg2, bc_s("s1")));
+    parts5.push(bc_bool_str(bc_detach(&reg2, bc_s("s1"), bc_s("c1"))));
+    parts5.push(status_s(&reg2, bc_s("s1")));
+    parts5.push(wait_s(&reg2, r2.handle));
+    parts5.push(bc_bool_str(bc_detach(&reg2, bc_s("s1"), bc_s("c1"))));
+    parts5.push(join_log(&reg2.revoke.log));
+    parts5.push(unit_s(bc_publish_state(&reg2, bc_s("s1"), bc_s("c1"),
+        two_tabs_state())));
+    parts5.push(bc_bool_str(bc_close_attachment(&reg2, bc_s("s1"),
+        bc_s("c1"))));
+    line("bc.detach", cat_parts(parts5));
+}
+
+fn attach2() {
+    let reg: BcRegistry = bc_make();
+    let h1: BcAttachResult = bc_attach(&reg, bc_s("s1"), bc_s("c1"), 4);
+    bc_publish_state(&reg, bc_s("s1"), bc_s("c1"), two_tabs_state());
+    let h2: BcAttachResult = bc_attach(&reg, bc_s("s1"), bc_s("c2"), 4);
+    let parts: Vec<Str> = Vec::new();
+    parts.push(attach_s(h2));
+    parts.push(wait_s(&reg, h1.handle));
+    parts.push(status_s(&reg, bc_s("s1")));
+    parts.push(tab_ids(bc_tabs_of(&reg, bc_s("s1"))));
+    parts.push(join_log(&reg.publish.log));
+    parts.push(join_log(&reg.grant.log));
+    parts.push(join_log(&reg.revoke.log));
+    line("bc.preempt", cat_parts(parts));
+
+    let reg2: BcRegistry = bc_make();
+    reg2.grant.result = false;
+    let r: BcAttachResult = bc_attach(&reg2, bc_s("s1"), bc_s("c1"), 4);
+    let parts2: Vec<Str> = Vec::new();
+    parts2.push(attach_s(r));
+    parts2.push(status_s(&reg2, bc_s("s1")));
+    parts2.push(join_log(&reg2.publish.log));
+    parts2.push(join_log(&reg2.revoke.log));
+    line("bc.grant_fail", cat_parts(parts2));
+
+    let reg3: BcRegistry = bc_make();
+    reg3.grant.raises = true;
+    let r3: BcAttachResult = bc_attach(&reg3, bc_s("s1"), bc_s("c1"), 4);
+    let parts3: Vec<Str> = Vec::new();
+    parts3.push(attach_s(r3));
+    parts3.push(status_s(&reg3, bc_s("s1")));
+    parts3.push(join_log(&reg3.revoke.log));
+    line("bc.grant_raises", cat_parts(parts3));
+}
+
+fn hook_case(name: string, hook: i64) -> BcRegistry {
+    let reg: BcRegistry = bc_make();
+    reg.grant.hook = hook;
+    reg.grant.hook_connection = bc_s("c2");
+    let r: BcAttachResult = bc_attach(&reg, bc_s("s1"), bc_s("c1"), 4);
+    let parts: Vec<Str> = Vec::new();
+    parts.push(attach_s(r));
+    parts.push(wait_s(&reg, r.handle));
+    if reg.deferred.has_result {
+        parts.push(attach_s(reg.deferred.result));
+    } else {
+        parts.push(bc_s("-"));
+    };
+    parts.push(status_s(&reg, bc_s("s1")));
+    parts.push(join_log(&reg.publish.log));
+    parts.push(join_log(&reg.revoke.log));
+    parts.push(reg.grant.observed);
+    line(name, cat_parts(parts));
+    return reg;
+}
+
+fn attach3() {
+    hook_case("bc.grant_hook_detach", 1);
+    hook_case("bc.grant_hook_deleted", 3);
+    hook_case("bc.grant_hook_moved", 4);
+    let reg: BcRegistry = hook_case("bc.grant_hook_dispose", 5);
+    let parts: Vec<Str> = Vec::new();
+    parts.push(attach_s(bc_attach(&reg, bc_s("s2"), bc_s("c9"), 4)));
+    parts.push(join_log(&reg.revoke.log));
+    line("bc.after_dispose", cat_parts(parts));
+    bc_dispose(&reg);
+    line("bc.dispose_again", join_log(&reg.revoke.log));
+    hook_case("bc.grant_hook_preempt", 2);
+    hook_case("bc.grant_hook_observe", 7);
+
+    let reg2: BcRegistry = bc_make();
+    let h: BcAttachResult = bc_attach(&reg2, bc_s("s1"), bc_s("c1"), 4);
+    bc_session_deleted(&reg2, bc_s("s1"));
+    bc_session_deleted(&reg2, bc_s("nope"));
+    let parts2: Vec<Str> = Vec::new();
+    parts2.push(status_s(&reg2, bc_s("s1")));
+    parts2.push(wait_s(&reg2, h.handle));
+    parts2.push(join_log(&reg2.revoke.log));
+    line("bc.session_deleted", cat_parts(parts2));
+
+    let reg3: BcRegistry = bc_make();
+    let h3: BcAttachResult = bc_attach(&reg3, bc_s("s1"), bc_s("c1"), 4);
+    bc_session_moved(&reg3, bc_s("s1"));
+    bc_session_moved(&reg3, bc_s("nope"));
+    let parts3: Vec<Str> = Vec::new();
+    parts3.push(status_s(&reg3, bc_s("s1")));
+    parts3.push(wait_s(&reg3, h3.handle));
+    parts3.push(join_log(&reg3.revoke.log));
+    line("bc.session_moved", cat_parts(parts3));
+
+    let reg4: BcRegistry = bc_make();
+    let ha: BcAttachResult = bc_attach(&reg4, bc_s("s1"), bc_s("c1"), 4);
+    let hb: BcAttachResult = bc_attach(&reg4, bc_s("s2"), bc_s("c2"), 4);
+    bc_dispose(&reg4);
+    let parts4: Vec<Str> = Vec::new();
+    parts4.push(wait_s(&reg4, ha.handle));
+    parts4.push(wait_s(&reg4, hb.handle));
+    parts4.push(status_s(&reg4, bc_s("s1")));
+    parts4.push(join_sorted_log(&reg4.revoke.log));
+    parts4.push(attach_s(bc_attach(&reg4, bc_s("s3"), bc_s("c3"), 4)));
+    line("bc.dispose_two", cat_parts(parts4));
+}
+
+fn attach4() {
+    let reg: BcRegistry = bc_make();
+    reg.publish.fail_next = 1;
+    reg.publish.fail_type = bc_s("attached");
+    let r: BcAttachResult = bc_attach(&reg, bc_s("s1"), bc_s("c1"), 4);
+    let parts: Vec<Str> = Vec::new();
+    parts.push(attach_s(r));
+    parts.push(status_s(&reg, bc_s("s1")));
+    parts.push(join_log(&reg.publish.log));
+    line("bc.publish_attached_raises", cat_parts(parts));
+
+    let reg2: BcRegistry = bc_make();
+    reg2.revoke.raises = true;
+    bc_attach(&reg2, bc_s("s1"), bc_s("c1"), 4);
+    let parts2: Vec<Str> = Vec::new();
+    parts2.push(bc_bool_str(bc_detach(&reg2, bc_s("s1"), bc_s("c1"))));
+    parts2.push(status_s(&reg2, bc_s("s1")));
+    parts2.push(join_log(&reg2.revoke.log));
+    line("bc.revoke_raises", cat_parts(parts2));
+
+    let reg3: BcRegistry = bc_make();
+    reg3.validate_state_mode = 1;
+    bc_attach(&reg3, bc_s("s1"), bc_s("c1"), 4);
+    let parts3: Vec<Str> = Vec::new();
+    parts3.push(unit_s(bc_publish_state(&reg3, bc_s("s1"), bc_s("c1"),
+        JsonT::JString(bc_s("garbage")))));
+    parts3.push(tab_ids(bc_tabs_of(&reg3, bc_s("s1"))));
+    parts3.push(opt_s(bc_focused(&reg3, bc_s("s1"))));
+    line("bc.validate_state_always", cat_parts(parts3));
+
+    let reg4: BcRegistry = bc_make();
+    reg4.validate_state_mode = 2;
+    reg4.validate_action_mode = 2;
+    bc_attach(&reg4, bc_s("s1"), bc_s("c1"), 4);
+    let parts4: Vec<Str> = Vec::new();
+    parts4.push(unit_s(bc_publish_state(&reg4, bc_s("s1"), bc_s("c1"),
+        two_tabs_state())));
+    parts4.push(res_s(req(&reg4, 40)));
+    line("bc.validate_never", cat_parts(parts4));
+
+    let reg5: BcRegistry = bc_make();
+    reg5.validate_action_mode = 1;
+    reg5.publish.fail_next = 1;
+    reg5.publish.fail_type = bc_s("command");
+    reg5.uuid.seq.push(bc_s("REQ"));
+    bc_attach(&reg5, bc_s("s1"), bc_s("c1"), 4);
+    line("bc.validate_action_always", res_s(bc_request(&reg5, bc_s("s1"),
+        false, str_empty(), bc_parse_json(bc_s("{}")), false, 0,
+        JsonT::JArray(Vec::new()), false, false, JsonT::JNull, 40)));
+}
+
+fn request1() {
+    let reg: BcRegistry = attached_reg();
+    reg.io.wait_hook = 1;
+    reg.io.wait_outcome =
+        bc_s("{\"type\":\"success\",\"result\":{\"ok\":true,\"n\":1}}");
+    let parts: Vec<Str> = Vec::new();
+    parts.push(res_s(req(&reg, 2000)));
+    parts.push(reg.io.observed);
+    parts.push(join_log(&reg.publish.log));
+    parts.push(bc_bool_str(bc_submit_result(&reg, bc_s("s1"), bc_s("c1"),
+        bc_s("REQ"), bc_parse_json(reg.io.wait_outcome))));
+    let pulled: Str = bc_s("none");
+    match bc_pull_command(&reg, bc_s("s1"), bc_s("c1"), bc_s("REQ")) {
+        Some(cmd) => { pulled = bc_s("some"); },
+        None => {}
+    }
+    parts.push(pulled);
+    line("bc.request_success", cat_parts(parts));
+
+    let reg2: BcRegistry = attached_reg();
+    reg2.io.wait_hook = 1;
+    reg2.io.wait_outcome = bc_s(
+        "{\"type\":\"failure\",\"code\":\"no_tab\",\"message\":\"tab gone\"}");
+    line("bc.request_failure", res_s(req(&reg2, 2000)));
+
+    malformed("bc.request_malformed_success", "{\"type\":\"success\"}");
+    malformed("bc.request_malformed_failure",
+        "{\"type\":\"failure\",\"code\":\"x\"}");
+    malformed("bc.request_malformed_type", "{\"type\":\"weird\"}");
+    malformed("bc.request_malformed_nonobject", "\"nope\"");
+
+    let reg3: BcRegistry = attached_reg();
+    let parts3: Vec<Str> = Vec::new();
+    parts3.push(res_s(bc_request(&reg3, bc_s("s1"), false, str_empty(),
+        bc_parse_json(bc_s("{}")), false, 0, JsonT::JArray(Vec::new()),
+        false, false, JsonT::JNull, 40)));
+    parts3.push(join_log(&reg3.publish.log));
+    line("bc.request_invalid", cat_parts(parts3));
+
+    let reg4: BcRegistry = bc_make();
+    line("bc.request_unattached", res_s(req(&reg4, 40)));
+
+    let reg5: BcRegistry = attached_reg();
+    reg5.io.wait_hook = 1;
+    reg5.io.wait_outcome =
+        bc_s("{\"type\":\"success\",\"result\":\"pinned-ok\"}");
+    let parts5: Vec<Str> = Vec::new();
+    parts5.push(res_s(bc_request(&reg5, bc_s("s1"), true, bc_s("wrong"),
+        click(), false, 0, JsonT::JArray(Vec::new()), false, false,
+        JsonT::JNull, 40)));
+    parts5.push(res_s(bc_request(&reg5, bc_s("s1"), true, bc_s("c1"),
+        click(), false, 0, JsonT::JArray(Vec::new()), false, false,
+        JsonT::JNull, 2000)));
+    line("bc.request_pinned", cat_parts(parts5));
+}
+
+fn malformed(name: string, outcome: string) {
+    let reg: BcRegistry = attached_reg();
+    reg.io.wait_hook = 1;
+    reg.io.wait_outcome = bc_s(outcome);
+    let parts: Vec<Str> = Vec::new();
+    parts.push(res_s(req(&reg, 40)));
+    parts.push(reg.io.observed);
+    parts.push(join_log(&reg.publish.log));
+    line(name, cat_parts(parts));
+}
+
+fn request2() {
+    let reg: BcRegistry = attached_reg();
+    reg.publish.fail_next = 1;
+    reg.publish.fail_type = bc_s("command");
+    let parts: Vec<Str> = Vec::new();
+    parts.push(res_s(req(&reg, 40)));
+    parts.push(join_log(&reg.publish.log));
+    line("bc.request_dispatch_failed", cat_parts(parts));
+
+    let reg2: BcRegistry = attached_reg();
+    reg2.publish.mode = 2;
+    reg2.io.wait_outcome =
+        bc_s("{\"type\":\"success\",\"result\":\"raced\"}");
+    line("bc.request_dispatch_race", res_s(req(&reg2, 40)));
+
+    let reg3: BcRegistry = attached_reg();
+    let parts3: Vec<Str> = Vec::new();
+    parts3.push(res_s(req(&reg3, 40)));
+    parts3.push(join_log(&reg3.publish.log));
+    parts3.push(bc_bool_str(bc_cancel_request(&reg3, bc_s("s1"),
+        bc_s("REQ"))));
+    line("bc.request_timeout", cat_parts(parts3));
+
+    let reg4: BcRegistry = attached_reg();
+    reg4.publish.fail_next = 1;
+    reg4.publish.fail_type = bc_s("cancel");
+    let parts4: Vec<Str> = Vec::new();
+    parts4.push(res_s(req(&reg4, 40)));
+    parts4.push(join_log(&reg4.publish.log));
+    line("bc.request_cancel_publish_raises", cat_parts(parts4));
+
+    let reg5: BcRegistry = attached_reg();
+    reg5.io.wait_hook = 2;
+    let parts5: Vec<Str> = Vec::new();
+    parts5.push(res_s(req(&reg5, 200)));
+    parts5.push(reg5.io.observed);
+    parts5.push(join_log(&reg5.publish.log));
+    parts5.push(bc_bool_str(bc_cancel_request(&reg5, bc_s("nope"),
+        bc_s("REQ"))));
+    line("bc.request_cancelled", cat_parts(parts5));
+
+    wait_case("bc.request_detach_during", 3);
+    wait_case("bc.request_moved_during", 4);
+    wait_case("bc.request_dispose_during", 5);
+    wait_case("bc.request_preempt_during", 6);
+}
+
+fn wait_case(name: string, hook: i64) {
+    let reg: BcRegistry = attached_reg();
+    reg.io.wait_hook = hook;
+    reg.grant.hook_connection = bc_s("c2");
+    let parts: Vec<Str> = Vec::new();
+    parts.push(res_s(req(&reg, 2000)));
+    parts.push(status_s(&reg, bc_s("s1")));
+    parts.push(join_log(&reg.publish.log));
+    parts.push(join_log(&reg.revoke.log));
+    line(name, cat_parts(parts));
+}
+
+fn request3() {
+    let reg: BcRegistry = attached_reg();
+    reg.io.wait_hook = 7;
+    reg.io.wait_outcome = bc_s("{\"type\":\"success\",\"result\":null}");
+    let files: Vec<JsonT> = Vec::new();
+    files.push(JsonT::JString(bc_s("f")));
+    let parts: Vec<Str> = Vec::new();
+    parts.push(res_s(bc_request(&reg, bc_s("s1"), false, str_empty(),
+        click(), true, 7, JsonT::JArray(files), true, true,
+        tab_json("t1", "u1"), 2000)));
+    parts.push(reg.io.observed);
+    line("bc.request_pull", cat_parts(parts));
+
+    let reg2: BcRegistry = attached_reg();
+    reg2.io.wait_hook = 8;
+    reg2.io.wait_outcome = bc_s("{\"type\":\"success\",\"result\":null}");
+    let parts2: Vec<Str> = Vec::new();
+    parts2.push(res_s(req(&reg2, 40)));
+    parts2.push(reg2.io.observed);
+    line("bc.request_wrong_submit", cat_parts(parts2));
+
+    let reg3: BcRegistry = bc_make();
+    reg3.uuid.seq.push(bc_s("REQ"));
+    bc_attach(&reg3, bc_s("s1"), bc_s("c1"), 4);
+    bc_attach(&reg3, bc_s("s2"), bc_s("c2"), 4);
+    let tabs: Vec<JsonT> = Vec::new();
+    tabs.push(tab_json("t1", "u1"));
+    bc_publish_state(&reg3, bc_s("s1"), bc_s("c1"),
+        state_json(tabs, true, "t1"));
+    bc_detach(&reg3, bc_s("s1"), bc_s("c1"));
+    reg3.io.wait_hook = 1;
+    reg3.io.wait_outcome =
+        bc_s("{\"type\":\"success\",\"result\":\"s2-ok\"}");
+    let parts3: Vec<Str> = Vec::new();
+    parts3.push(status_s(&reg3, bc_s("s1")));
+    parts3.push(status_s(&reg3, bc_s("s2")));
+    parts3.push(tab_ids(bc_tabs_of(&reg3, bc_s("s2"))));
+    parts3.push(res_s(bc_request(&reg3, bc_s("s2"), false, str_empty(),
+        click(), false, 0, JsonT::JArray(Vec::new()), false, false,
+        JsonT::JNull, 2000)));
+    line("bc.two_sessions", cat_parts(parts3));
+}
+
+fn open_s(r: BcTunnelOpenResult) -> Str {
+    if r.ok { return bc_s("ok"); };
+    return str_cat(bc_s("err:"), err_s(r.error));
+}
+
+fn tunnel1() {
+    let reg: BcRegistry = attached_reg();
+    let parts: Vec<Str> = Vec::new();
+    parts.push(open_s(bc_tunnel_open(&reg, bc_s("s1"), bc_s("c1"),
+        bc_s("bad host"), 80)));
+    parts.push(open_s(bc_tunnel_open(&reg, bc_s("s1"), bc_s("c1"),
+        bc_s("127.0.0.1"), 0)));
+    parts.push(open_s(bc_tunnel_open(&reg, bc_s("s1"), bc_s("c1"),
+        bc_s("127.0.0.1"), 65536)));
+    parts.push(open_s(bc_tunnel_open(&reg, bc_s("nope"), bc_s("c1"),
+        bc_s("127.0.0.1"), 9)));
+    parts.push(open_s(bc_tunnel_open(&reg, bc_s("s1"), bc_s("wrong"),
+        bc_s("127.0.0.1"), 9)));
+    line("bc.tunnel_invalid", cat_parts(parts));
+
+    let reg2: BcRegistry = attached_reg();
+    connect_err(&reg2, "Connection refused");
+    let refused: BcTunnelOpenResult = bc_tunnel_open(&reg2, bc_s("s1"),
+        bc_s("c1"), bc_s("127.0.0.1"), 9);
+    line("bc.tunnel_refused", err_s(refused.error));
+
+    let reg3: BcRegistry = attached_reg();
+    let tid: Str = open_tunnel(&reg3);
+    read_chunk(&reg3, "hello");
+    let parts3: Vec<Str> = Vec::new();
+    parts3.push(read_s(bc_tunnel_read(&reg3, bc_s("s1"), bc_s("c1"), tid)));
+    parts3.push(unit_s(bc_tunnel_write(&reg3, bc_s("s1"), bc_s("c1"), tid,
+        bc_base64_encode(bc_s("ping")), false)));
+    parts3.push(reg3.io.write_log[len(reg3.io.write_log) - 1]);
+    read_eof(&reg3);
+    parts3.push(read_s(bc_tunnel_read(&reg3, bc_s("s1"), bc_s("c1"), tid)));
+    parts3.push(unit_s(bc_tunnel_close(&reg3, bc_s("s1"), bc_s("c1"), tid)));
+    parts3.push(read_s(bc_tunnel_read(&reg3, bc_s("s1"), bc_s("c1"), tid)));
+    parts3.push(unit_s(bc_tunnel_close(&reg3, bc_s("s1"), bc_s("c1"), tid)));
+    parts3.push(unit_s(bc_tunnel_close(&reg3, bc_s("s1"), bc_s("wrong"), tid)));
+    line("bc.tunnel_echo", cat_parts(parts3));
+
+    let reg4: BcRegistry = attached_reg();
+    let tid4: Str = open_tunnel(&reg4);
+    read_eof(&reg4);
+    let parts4: Vec<Str> = Vec::new();
+    parts4.push(read_s(bc_tunnel_read(&reg4, bc_s("s1"), bc_s("c1"), tid4)));
+    parts4.push(unit_s(bc_tunnel_write(&reg4, bc_s("s1"), bc_s("c1"), tid4,
+        str_empty(), true)));
+    parts4.push(read_s(bc_tunnel_read(&reg4, bc_s("s1"), bc_s("c1"), tid4)));
+    line("bc.tunnel_eof_write_end", cat_parts(parts4));
+
+    let reg5: BcRegistry = attached_reg();
+    let tid5: Str = open_tunnel(&reg5);
+    let parts5: Vec<Str> = Vec::new();
+    parts5.push(unit_s(bc_tunnel_write(&reg5, bc_s("s1"), bc_s("c1"), tid5,
+        bc_base64_encode(bc_s("bye")), true)));
+    parts5.push(reg5.io.write_log[len(reg5.io.write_log) - 1]);
+    parts5.push(bc_bool_str(log_has(&reg5.fd_log, "shutdown_send:100")));
+    parts5.push(unit_s(bc_tunnel_write(&reg5, bc_s("s1"), bc_s("c1"), tid5,
+        bc_base64_encode(bc_s("x")), false)));
+    read_chunk(&reg5, "late");
+    parts5.push(read_s(bc_tunnel_read(&reg5, bc_s("s1"), bc_s("c1"), tid5)));
+    line("bc.tunnel_write_end", cat_parts(parts5));
+}
+
+fn tunnel2() {
+    let reg: BcRegistry = attached_reg();
+    let parts: Vec<Str> = Vec::new();
+    parts.push(unit_s(bc_tunnel_write(&reg, bc_s("s1"), bc_s("c1"),
+        bc_s("nope"), bc_s("!!!"), false)));
+    parts.push(unit_s(bc_tunnel_write(&reg, bc_s("s1"), bc_s("c1"),
+        bc_s("nope"), repeat_str("A", 87384), false)));
+    parts.push(unit_s(bc_tunnel_write(&reg, bc_s("s1"), bc_s("c1"),
+        bc_s("nope"), bc_base64_encode(bc_s("x")), false)));
+    parts.push(read_s(bc_tunnel_read(&reg, bc_s("s1"), bc_s("c1"),
+        bc_s("nope"))));
+    parts.push(unit_s(bc_tunnel_close(&reg, bc_s("s1"), bc_s("c1"),
+        bc_s("nope"))));
+    line("bc.tunnel_write_invalid", cat_parts(parts));
+
+    let reg2: BcRegistry = attached_reg();
+    let tid: Str = open_tunnel(&reg2);
+    let big: Str = repeat_str("x", bc_tunnel_chunk_bytes());
+    let w: BcUnitResult = bc_tunnel_write(&reg2, bc_s("s1"), bc_s("c1"), tid,
+        bc_base64_encode(big), false);
+    let written: i64 = reg2.io.write_log[len(reg2.io.write_log) - 1].len as i64;
+    line("bc.tunnel_write_chunk",
+        bc_cat3(unit_s(w), bc_s("|"), bc_i64_str(written)));
+
+    let reg3: BcRegistry = attached_reg();
+    let tid3: Str = open_tunnel(&reg3);
+    bc_debug_set_tunnel(&reg3, bc_s("s1"), tid3, true, false, false,
+        str_empty(), 1);
+    let parts3: Vec<Str> = Vec::new();
+    parts3.push(read_s(bc_tunnel_read(&reg3, bc_s("s1"), bc_s("c1"), tid3)));
+    bc_debug_set_tunnel(&reg3, bc_s("s1"), tid3, false, false, false,
+        str_empty(), 0);
+    read_chunk(&reg3, "data");
+    parts3.push(read_s(bc_tunnel_read(&reg3, bc_s("s1"), bc_s("c1"), tid3)));
+    line("bc.tunnel_pending_read", cat_parts(parts3));
+
+    let reg4: BcRegistry = attached_reg();
+    let tid4: Str = open_tunnel(&reg4);
+    bc_debug_set_tunnel(&reg4, bc_s("s1"), tid4, true, false, false,
+        str_empty(), 1);
+    let parts4: Vec<Str> = Vec::new();
+    parts4.push(unit_s(bc_tunnel_close(&reg4, bc_s("s1"), bc_s("c1"), tid4)));
+    bc_debug_tunnel_op_done(&reg4, bc_s("s1"), tid4);
+    parts4.push(str_cat(bc_s("ok:"), reg4.io.observed));
+    parts4.push(read_s(bc_tunnel_read(&reg4, bc_s("s1"), bc_s("c1"), tid4)));
+    parts4.push(bc_bool_str(log_has(&reg4.fd_log, "close:100")));
+    line("bc.tunnel_close_pending_read", cat_parts(parts4));
+}
+
+fn tunnel3() {
+    let reg: BcRegistry = attached_reg();
+    let tid: Str = open_tunnel(&reg);
+    write_fail(&reg, "Connection reset by peer");
+    let parts: Vec<Str> = Vec::new();
+    parts.push(unit_s(bc_tunnel_write(&reg, bc_s("s1"), bc_s("c1"), tid,
+        bc_base64_encode(bc_s("x")), false)));
+    parts.push(unit_s(bc_tunnel_write(&reg, bc_s("s1"), bc_s("c1"), tid,
+        bc_base64_encode(bc_s("x")), false)));
+    parts.push(read_s(bc_tunnel_read(&reg, bc_s("s1"), bc_s("c1"), tid)));
+    parts.push(read_s(bc_tunnel_read(&reg, bc_s("s1"), bc_s("c1"), tid)));
+    line("bc.tunnel_socket_error", cat_parts(parts));
+
+    let reg2: BcRegistry = attached_reg();
+    let tid2: Str = open_tunnel(&reg2);
+    read_fail(&reg2, "Connection reset by peer");
+    let parts2: Vec<Str> = Vec::new();
+    parts2.push(read_s(bc_tunnel_read(&reg2, bc_s("s1"), bc_s("c1"), tid2)));
+    parts2.push(read_s(bc_tunnel_read(&reg2, bc_s("s1"), bc_s("c1"), tid2)));
+    line("bc.tunnel_read_rst", cat_parts(parts2));
+
+    let reg3: BcRegistry = attached_reg();
+    let tid3: Str = open_tunnel(&reg3);
+    bc_detach(&reg3, bc_s("s1"), bc_s("c1"));
+    let parts3: Vec<Str> = Vec::new();
+    parts3.push(bc_bool_str(log_has(&reg3.fd_log, "shutdown:100")
+        && log_has(&reg3.fd_log, "close:100")));
+    parts3.push(unit_s(bc_tunnel_close(&reg3, bc_s("s1"), bc_s("c1"), tid3)));
+    line("bc.tunnel_detach", cat_parts(parts3));
+
+    let reg4: BcRegistry = bc_make();
+    reg4.grant.hook = 8;
+    reg4.uuid.seq.push(bc_s("TID"));
+    connect_ok(&reg4, 100);
+    let r: BcAttachResult = bc_attach(&reg4, bc_s("s1"), bc_s("c1"), 4);
+    let parts4: Vec<Str> = Vec::new();
+    parts4.push(attach_s(r));
+    parts4.push(reg4.grant.observed);
+    parts4.push(bc_bool_str(log_has(&reg4.fd_log, "close:100")));
+    line("bc.tunnel_during_grant", cat_parts(parts4));
+
+    let reg5: BcRegistry = attached_reg();
+    let opened: i64 = 0;
+    let i: i64 = 0;
+    while i < bc_max_tunnels() {
+        connect_ok(&reg5, 100 + i);
+        let o: BcTunnelOpenResult = bc_tunnel_open(&reg5, bc_s("s1"),
+            bc_s("c1"), bc_s("127.0.0.1"), 9);
+        if o.ok { opened = opened + 1; };
+        i = i + 1;
+    }
+    connect_ok(&reg5, 999);
+    let over: BcTunnelOpenResult = bc_tunnel_open(&reg5, bc_s("s1"),
+        bc_s("c1"), bc_s("127.0.0.1"), 9);
+    bc_detach(&reg5, bc_s("s1"), bc_s("c1"));
+    let parts5: Vec<Str> = Vec::new();
+    parts5.push(bc_i64_str(opened));
+    parts5.push(err_s(over.error));
+    parts5.push(bc_i64_str(log_count_prefix(&reg5.fd_log, "close:")));
+    line("bc.tunnel_max", cat_parts(parts5));
+}
+
+fn main() -> i64 {
+    pure1();
+    pure2();
+    pure3();
+    pure4();
+    pure5();
+    attach1();
+    attach2();
+    attach3();
+    attach4();
+    request1();
+    request2();
+    request3();
+    tunnel1();
+    tunnel2();
+    tunnel3();
+    line("PASS", bc_s("browser_connection"));
+    return 0;
+}

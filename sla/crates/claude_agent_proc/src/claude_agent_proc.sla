@@ -1,0 +1,2232 @@
+// Claude_agent_proc -- SLA port of lib/claude_agent_proc.ml
+// at the 181 baseline e5af7620 (428 lines): the local `claude`
+// CLI driven the way @anthropic-ai/claude-agent-sdk drives it
+// (spawn args, initialize/hooks/sdkMcpServers frames,
+// hook_callback and mcp_message reverse requests, control
+// responses). No SDK and no network: stdin/stdout NDJSON only.
+//
+// Representation mappings (behavior identical; every symbol
+// carries the unique cap_ / Cap prefix):
+//   - Json.t -> JsonT from the json crate (@import, json.sla
+//     unmodified): Json.find -> json_find, Json.to_string ->
+//     json_t_to_string, Json.parse -> jsonm_parse (None on
+//     Error), Json.as_float -> cap_as_float over
+//     jsone_parse_number_bits + f64_from_bits.
+//   - Provider_plugins.Claude_agent (short_tool_name,
+//     tool_aliases and the rest of that submodule's face) is
+//     mirrored locally below as cap_pp_* from the AE11-S14-PRE
+//     oracle stub (lib/provider_plugins.ml lines 803-882 at
+//     e5af7620); its Provider_bedrock.sha256_hex dependency is
+//     the pure SHA-256 cap_sha_* section (same extraction as
+//     provider_gateway's sha_* face, renamed).
+//   - getenv callbacks -> Vec<CapPair> assoc environments
+//     (first match wins, List.assoc_opt); Sys.getcwd() in
+//     config_dirs -> an explicit cwd parameter (the
+//     config_discovery precedent); Filename.concat ->
+//     filename_concat, Filename.is_relative -> cap_is_relative
+//     (Unix: not starting with '/').
+//   - Unix.access X_OK in which_claude -> cap_access_x_ok:
+//     stat-follow via sa_std/fs.sai plus any execute bit (the
+//     fs_util fs_access_x_ok approximation; sa_std has no
+//     access(2)/getuid, so ownership-specific X_OK denial is
+//     the divergence class).
+//   - uuid: cap_uuid_from_bytes / cap_uuid_from_random model
+//     the two entropy paths exactly (zero-filled 16-byte
+//     buffer, partial urandom read keeps zero tail, version /
+//     variant bit forcing, hex layout); cap_uuid reads
+//     /dev/urandom through sa_std fs, falling back to the
+//     injected random ints when the read fails (OCaml's
+//     Random.int fallback; SLA has no Random).
+//   - The subprocess (type t) -> CapProc in a single-element
+//     holder Vec<CapProc> (mutable record fields). Process IO
+//     is injected-script modeled, disclosed here: spawn does
+//     not fork; it records executable/args/directory and the
+//     child_env array, and the caller scripts the child's
+//     stdout chunks (CapChunk: data / eof / timeout /
+//     read-error), stderr chunks (tail-truncated exactly like
+//     the drain thread), waitpid outcomes (CapWait: running /
+//     exited status / ECHILD), the wall clock in ms (deadline
+//     arithmetic identical), getpid (request_id), stdin write
+//     failure (Ended "claude stdin closed: <msg>"), and the
+//     on_reverse handler's scripted replies (Reply /
+//     Error_reply / Defer, frames logged). Exception Ended
+//     -> CapResult { ended, msg, ... } result structs; sent
+//     NDJSON lines accumulate in proc.sent for inspection.
+//     inbox / reverse_seen store serialized frame text
+//     (re-parsed on pop; JsonT field copies would blow the
+//     fn-size budget).
+//     close() runs the same poll/kill escalation over the
+//     scripted wait/clock, logging signals sent. The
+//     differential oracle drives the ORIGINAL module against
+//     real fake-claude child processes; the harness scripts
+//     the same frames/outcomes here.
+@import "../../str_util/src/str_util.sla"
+@import "../../filename_util/src/filename_util.sla"
+@import "../../json/src/json.sla"
+@import "sa_std/fs.sai"
+
+struct CapPair {
+    key: Str,
+    val: Str,
+}
+
+struct CapOptPair {
+    key: Str,
+    has: bool,
+    val: Str,
+}
+
+fn cap_s(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn cap_pair(key: string, val: string) -> CapPair {
+    return CapPair { key: cap_s(key), val: cap_s(val) };
+}
+
+fn cap_i64_str(v: i64) -> Str {
+    if v == 0 { return cap_s("0"); };
+    let neg: bool = v < 0;
+    let n: i64 = v;
+    if neg { n = 0 - v; };
+    let digits: Vec<u8> = Vec::new();
+    while n > 0 {
+        digits.push((48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45 as u8); };
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+// List.assoc_opt over the assoc environment (first match).
+fn cap_getenv(env: &Vec<CapPair>, name: Str) -> Option<Str> {
+    let i: i64 = 0;
+    while i < len(env) {
+        if str_equal(env[i].key, name) { return Some(env[i].val); };
+        i = i + 1;
+    }
+    return None;
+}
+
+// List.remove_assoc: drops the FIRST matching pair only.
+fn cap_remove_assoc(name: Str, pairs: Vec<CapPair>) -> Vec<CapPair> {
+    let out: Vec<CapPair> = Vec::new();
+    let dropped: bool = false;
+    let i: i64 = 0;
+    while i < len(pairs) {
+        if !dropped && str_equal(pairs[i].key, name) {
+            dropped = true;
+        } else {
+            out.push(pairs[i]);
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+// Unix Filename.is_relative.
+fn cap_is_relative(path: Str) -> bool {
+    if path.len == 0 { return true; };
+    return str_byte(path, 0) != 47;
+}
+
+// Json.as_float: Number raw -> float_of_string_opt raw.
+// Option<f64> is outside the SLA subset, so bits ride in
+// CapOptF (the ai_core AcOptF pattern).
+struct CapOptF {
+    has: bool,
+    bits: u64,
+}
+
+fn cap_as_float(value: &JsonT) -> CapOptF {
+    return match value {
+        JsonT::JNumber(raw) => {
+            match jsone_parse_number_bits(raw) {
+                Some(bits) => { CapOptF { has: true, bits: bits } },
+                None => { CapOptF { has: false, bits: 0 } }
+            }
+        },
+        _ => { CapOptF { has: false, bits: 0 } }
+    };
+}
+
+fn cap_field_of(name: string, value: &JsonT) -> Option<JsonT> {
+    return json_find(cap_s(name), value);
+}
+
+fn cap_string_field_of(name: string, value: &JsonT) -> Option<Str> {
+    return match cap_field_of(name, value) {
+        Some(v) => { json_as_string(&v) },
+        None => { None }
+    };
+}
+
+// --- Provider_bedrock.sha256_hex face (pure SHA-256) ---
+fn cap_sha_rotr(x: u64, n: u64) -> u64 {
+    return ((x >> n) | (x << (32 - n))) & 4294967295;
+}
+
+fn cap_sha_add(a: u64, b: u64) -> u64 {
+    return (a + b) & 4294967295;
+}
+
+fn cap_sha_k_0(k: Vec<u64>) -> Vec<u64> {
+    k.push(1116352408);
+    k.push(1899447441);
+    k.push(3049323471);
+    k.push(3921009573);
+    k.push(961987163);
+    k.push(1508970993);
+    k.push(2453635748);
+    k.push(2870763221);
+    return k;
+}
+
+fn cap_sha_k_1(k: Vec<u64>) -> Vec<u64> {
+    k.push(3624381080);
+    k.push(310598401);
+    k.push(607225278);
+    k.push(1426881987);
+    k.push(1925078388);
+    k.push(2162078206);
+    k.push(2614888103);
+    k.push(3248222580);
+    return k;
+}
+
+fn cap_sha_k_2(k: Vec<u64>) -> Vec<u64> {
+    k.push(3835390401);
+    k.push(4022224774);
+    k.push(264347078);
+    k.push(604807628);
+    k.push(770255983);
+    k.push(1249150122);
+    k.push(1555081692);
+    k.push(1996064986);
+    return k;
+}
+
+fn cap_sha_k_3(k: Vec<u64>) -> Vec<u64> {
+    k.push(2554220882);
+    k.push(2821834349);
+    k.push(2952996808);
+    k.push(3210313671);
+    k.push(3336571891);
+    k.push(3584528711);
+    k.push(113926993);
+    k.push(338241895);
+    return k;
+}
+
+fn cap_sha_k_4(k: Vec<u64>) -> Vec<u64> {
+    k.push(666307205);
+    k.push(773529912);
+    k.push(1294757372);
+    k.push(1396182291);
+    k.push(1695183700);
+    k.push(1986661051);
+    k.push(2177026350);
+    k.push(2456956037);
+    return k;
+}
+
+fn cap_sha_k_5(k: Vec<u64>) -> Vec<u64> {
+    k.push(2730485921);
+    k.push(2820302411);
+    k.push(3259730800);
+    k.push(3345764771);
+    k.push(3516065817);
+    k.push(3600352804);
+    k.push(4094571909);
+    k.push(275423344);
+    return k;
+}
+
+fn cap_sha_k_6(k: Vec<u64>) -> Vec<u64> {
+    k.push(430227734);
+    k.push(506948616);
+    k.push(659060556);
+    k.push(883997877);
+    k.push(958139571);
+    k.push(1322822218);
+    k.push(1537002063);
+    k.push(1747873779);
+    return k;
+}
+
+fn cap_sha_k_7(k: Vec<u64>) -> Vec<u64> {
+    k.push(1955562222);
+    k.push(2024104815);
+    k.push(2227730452);
+    k.push(2361852424);
+    k.push(2428436474);
+    k.push(2756734187);
+    k.push(3204031479);
+    k.push(3329325298);
+    return k;
+}
+
+fn cap_sha_k_table() -> Vec<u64> {
+    let k: Vec<u64> = Vec::new();
+    k = cap_sha_k_0(k);
+    k = cap_sha_k_1(k);
+    k = cap_sha_k_2(k);
+    k = cap_sha_k_3(k);
+    k = cap_sha_k_4(k);
+    k = cap_sha_k_5(k);
+    k = cap_sha_k_6(k);
+    k = cap_sha_k_7(k);
+    return k;
+}
+
+fn cap_sha_padded(text: Str) -> Vec<u8> {
+    let length: u64 = text.len;
+    let padded_length: u64 = ((length + 9 + 63) / 64) * 64;
+    let padded: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < length {
+        padded.push(str_byte(text, i) as u8);
+        i = i + 1;
+    }
+    padded.push(128);
+    while (len(padded) as u64) < padded_length - 8 {
+        padded.push(0);
+    }
+    let bit_length: u64 = length * 8;
+    let j: i64 = 7;
+    while j >= 0 {
+        padded.push(((bit_length >> ((j * 8) as u64)) & 255) as u8);
+        j = j - 1;
+    }
+    return padded;
+}
+
+fn cap_sha_word(padded: Vec<u8>, o: i64) -> u64 {
+    let w: u64 = (padded[o] as u64) << 24;
+    w = w | ((padded[o + 1] as u64) << 16);
+    w = w | ((padded[o + 2] as u64) << 8);
+    w = w | (padded[o + 3] as u64);
+    return w;
+}
+
+fn cap_sha_schedule(padded: Vec<u8>, block: i64) -> Vec<u64> {
+    let w: Vec<u64> = Vec::new();
+    let i: i64 = 0;
+    while i < 16 {
+        w.push(cap_sha_word(padded, block * 64 + i * 4));
+        i = i + 1;
+    }
+    while i < 64 {
+        let s0: u64 = cap_sha_rotr(w[i - 15], 7) ^ cap_sha_rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+        let s1: u64 = cap_sha_rotr(w[i - 2], 17) ^ cap_sha_rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+        w.push(cap_sha_add(cap_sha_add(w[i - 16], s0), cap_sha_add(w[i - 7], s1)));
+        i = i + 1;
+    }
+    return w;
+}
+
+struct CapShaState {
+    a: u64,
+    b: u64,
+    c: u64,
+    d: u64,
+    e: u64,
+    f: u64,
+    g: u64,
+    h: u64,
+}
+
+fn cap_sha_round(st: CapShaState, k: u64, w: u64) -> CapShaState {
+    let s1: u64 = cap_sha_rotr(st.e, 6) ^ cap_sha_rotr(st.e, 11) ^ cap_sha_rotr(st.e, 25);
+    let ch: u64 = (st.e & st.f) ^ ((st.e ^ 4294967295) & st.g);
+    let t1: u64 = cap_sha_add(st.h, cap_sha_add(s1, cap_sha_add(ch, cap_sha_add(k, w))));
+    let s0: u64 = cap_sha_rotr(st.a, 2) ^ cap_sha_rotr(st.a, 13) ^ cap_sha_rotr(st.a, 22);
+    let maj: u64 = (st.a & st.b) ^ (st.a & st.c) ^ (st.b & st.c);
+    let t2: u64 = cap_sha_add(s0, maj);
+    return CapShaState {
+        a: cap_sha_add(t1, t2),
+        b: st.a,
+        c: st.b,
+        d: st.c,
+        e: cap_sha_add(st.d, t1),
+        f: st.e,
+        g: st.f,
+        h: st.g,
+    };
+}
+
+fn cap_sha_compress(h: CapShaState, k: Vec<u64>, w: Vec<u64>) -> CapShaState {
+    let st: CapShaState = h;
+    let i: i64 = 0;
+    while i < 64 {
+        st = cap_sha_round(st, k[i], w[i]);
+        i = i + 1;
+    }
+    return CapShaState {
+        a: cap_sha_add(h.a, st.a),
+        b: cap_sha_add(h.b, st.b),
+        c: cap_sha_add(h.c, st.c),
+        d: cap_sha_add(h.d, st.d),
+        e: cap_sha_add(h.e, st.e),
+        f: cap_sha_add(h.f, st.f),
+        g: cap_sha_add(h.g, st.g),
+        h: cap_sha_add(h.h, st.h),
+    };
+}
+
+fn cap_sha_initial() -> CapShaState {
+    return CapShaState {
+        a: 1779033703,
+        b: 3144134277,
+        c: 1013904242,
+        d: 2773480762,
+        e: 1359893119,
+        f: 2600822924,
+        g: 528734635,
+        h: 1541459225
+    };
+}
+
+fn cap_sha_push_word_bytes(out: Vec<u8>, word: u64) -> Vec<u8> {
+    out.push(((word >> 24) & 255) as u8);
+    out.push(((word >> 16) & 255) as u8);
+    out.push(((word >> 8) & 255) as u8);
+    out.push((word & 255) as u8);
+    return out;
+}
+
+fn cap_sha_raw(text: Str) -> Vec<u8> {
+    let padded: Vec<u8> = cap_sha_padded(text);
+    let k: Vec<u64> = cap_sha_k_table();
+    let h: CapShaState = cap_sha_initial();
+    let blocks: i64 = len(padded) / 64;
+    let block: i64 = 0;
+    while block < blocks {
+        h = cap_sha_compress(h, k, cap_sha_schedule(padded, block));
+        block = block + 1;
+    }
+    let out: Vec<u8> = Vec::new();
+    out = cap_sha_push_word_bytes(out, h.a);
+    out = cap_sha_push_word_bytes(out, h.b);
+    out = cap_sha_push_word_bytes(out, h.c);
+    out = cap_sha_push_word_bytes(out, h.d);
+    out = cap_sha_push_word_bytes(out, h.e);
+    out = cap_sha_push_word_bytes(out, h.f);
+    out = cap_sha_push_word_bytes(out, h.g);
+    out = cap_sha_push_word_bytes(out, h.h);
+    return out;
+}
+
+fn cap_sha_hex_digit(n: u64) -> u8 {
+    if n < 10 { return (48 + n) as u8; };
+    return (87 + n) as u8;
+}
+
+fn cap_sha_hex(text: Str) -> Str {
+    let raw: Vec<u8> = cap_sha_raw(text);
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < len(raw) {
+        let b: u64 = raw[i] as u64;
+        out.push(cap_sha_hex_digit(b >> 4));
+        out.push(cap_sha_hex_digit(b & 15));
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+// --- Provider_plugins.Claude_agent mirror (cap_pp_*) ---
+// Verbatim semantics of the AE11-S14-PRE oracle stub
+// (lib/provider_plugins.ml lines 803-882 at e5af7620).
+
+fn cap_pp_provider_id() -> Str { return cap_s("claude-agent"); }
+fn cap_pp_integration_name() -> Str { return cap_s("Claude Agent"); }
+fn cap_pp_setup_url() -> Str {
+    return cap_s("https://code.claude.com/docs/en/setup");
+}
+fn cap_pp_tool_prefix() -> Str { return cap_s("mcp__opencode__"); }
+
+fn cap_pp_valid_char(b: i64) -> bool {
+    if b >= 97 && b <= 122 { return true; };
+    if b >= 65 && b <= 90 { return true; };
+    if b >= 48 && b <= 57 { return true; };
+    if b == 95 || b == 45 { return true; };
+    return false;
+}
+
+fn cap_pp_short_tool_name(name: Str) -> Str {
+    let prefix: Str = cap_pp_tool_prefix();
+    let limit: u64 = 64 - prefix.len;
+    let all_valid: bool = true;
+    let i: u64 = 0;
+    while i < name.len {
+        if !cap_pp_valid_char(str_byte(name, i)) { all_valid = false; };
+        i = i + 1;
+    }
+    if name.len > 0 && name.len <= limit && all_valid {
+        return name;
+    };
+    let sanitized: Vec<u8> = Vec::new();
+    let j: u64 = 0;
+    while j < name.len {
+        let b: i64 = str_byte(name, j);
+        if cap_pp_valid_char(b) {
+            sanitized.push(b as u8);
+        } else {
+            sanitized.push(95);
+        };
+        j = j + 1;
+    }
+    let keep: u64 = name.len;
+    if keep > limit - 11 { keep = limit - 11; };
+    let head: Str = str_sub(str_from_vec(sanitized), 0, keep);
+    let digest: Str = str_sub(cap_sha_hex(name), 0, 10);
+    return str_cat(str_cat(head, cap_s("_")), digest);
+}
+
+fn cap_pp_original_tool_name(name: Str, tools: Vec<Str>) -> Option<Str> {
+    let prefix: Str = cap_pp_tool_prefix();
+    let i: i64 = 0;
+    while i < len(tools) {
+        let candidate: Str = str_cat(prefix, cap_pp_short_tool_name(tools[i]));
+        if str_equal(candidate, name) { return Some(tools[i]); };
+        i = i + 1;
+    }
+    return None;
+}
+
+fn cap_pp_tool_aliases(tools: Vec<Str>) -> Option<Vec<CapPair>> {
+    if len(tools) == 0 { return None; };
+    let prefix: Str = cap_pp_tool_prefix();
+    let aliases: Vec<CapPair> = Vec::new();
+    let i: i64 = 0;
+    while i < len(tools) {
+        let name: Str = cap_pp_short_tool_name(tools[i]);
+        let has_prefix: bool = name.len >= prefix.len
+            && str_equal(str_sub(name, 0, prefix.len), prefix);
+        if !has_prefix {
+            let found: i64 = -1;
+            let j: i64 = 0;
+            while j < len(aliases) {
+                if str_equal(aliases[j].key, name) { found = j; };
+                j = j + 1;
+            }
+            if found >= 0 {
+                let next: Vec<CapPair> = Vec::new();
+                let k: i64 = 0;
+                while k < len(aliases) {
+                    if str_equal(aliases[k].key, name) {
+                        next.push(CapPair {
+                            key: aliases[k].key,
+                            val: str_cat(prefix, name),
+                        });
+                    } else {
+                        next.push(aliases[k]);
+                    };
+                    k = k + 1;
+                }
+                aliases = next;
+            } else {
+                aliases.push(CapPair {
+                    key: name,
+                    val: str_cat(prefix, name),
+                });
+            };
+        };
+        i = i + 1;
+    }
+    return Some(aliases);
+}
+
+fn cap_pp_rewrite_bare_tool_name(
+    aliases: Option<Vec<CapPair>>, name: Str
+) -> Str {
+    return match aliases {
+        Some(pairs) => {
+            match cap_getenv(&pairs, name) {
+                Some(target) => { target },
+                None => { name }
+            }
+        },
+        None => { name }
+    };
+}
+
+fn cap_pp_quota_body(limited: bool, rejected: Option<JsonT>) -> Option<Str> {
+    if !limited { return None; };
+    return match rejected {
+        Some(value) => { Some(json_t_to_string(value)) },
+        None => { None }
+    };
+}
+
+// --- Claude_agent_proc proper ---
+
+fn cap_provider_id() -> Str { return cap_s("claude-agent"); }
+fn cap_package() -> Str { return cap_s("@opencode/claude-agent"); }
+fn cap_setup_url() -> Str {
+    return cap_s("https://code.claude.com/docs/en/setup");
+}
+
+// query-options.ts ISOLATION_ENV, verbatim: has=false unsets
+// the variable in the child even when opencode inherited it.
+fn cap_isolation_env() -> Vec<CapOptPair> {
+    let env: Vec<CapOptPair> = Vec::new();
+    env.push(CapOptPair { key: cap_s("CLAUDE_CODE_DISABLE_CLAUDE_MDS"), has: true, val: cap_s("1") });
+    env.push(CapOptPair { key: cap_s("CLAUDE_CODE_DISABLE_AUTO_MEMORY"), has: true, val: cap_s("1") });
+    env.push(CapOptPair { key: cap_s("DISABLE_AUTO_COMPACT"), has: true, val: cap_s("1") });
+    env.push(CapOptPair { key: cap_s("CLAUDE_CODE_AUTO_COMPACT_WINDOW"), has: false, val: str_empty() });
+    env.push(CapOptPair { key: cap_s("CLAUDE_CODE_ENABLE_AWAY_SUMMARY"), has: true, val: cap_s("0") });
+    env.push(CapOptPair { key: cap_s("ENABLE_TOOL_SEARCH"), has: true, val: cap_s("false") });
+    env.push(CapOptPair { key: cap_s("CLAUDE_CODE_DISABLE_ADVISOR_TOOL"), has: true, val: cap_s("1") });
+    env.push(CapOptPair { key: cap_s("CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"), has: true, val: cap_s("1") });
+    env.push(CapOptPair { key: cap_s("CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK"), has: true, val: cap_s("1") });
+    env.push(CapOptPair { key: cap_s("MAX_MCP_OUTPUT_TOKENS"), has: true, val: cap_s("200000") });
+    env.push(CapOptPair { key: cap_s("CLAUDE_CODE_POLISHED_DEWDROP"), has: true, val: cap_s("drop") });
+    env.push(CapOptPair { key: cap_s("CLAUDE_CODE_ENTRYPOINT"), has: true, val: cap_s("opencode") });
+    env.push(CapOptPair { key: cap_s("CLAUDE_CODE_SIMPLE"), has: false, val: str_empty() });
+    env.push(CapOptPair { key: cap_s("CLAUDE_CODE_EFFORT_LEVEL"), has: false, val: str_empty() });
+    env.push(CapOptPair { key: cap_s("MCP_TOOL_TIMEOUT"), has: false, val: str_empty() });
+    return env;
+}
+
+fn cap_home_of(env: &Vec<CapPair>) -> Str {
+    return match cap_getenv(env, cap_s("HOME")) {
+        Some(home) => {
+            if home.len > 0 { home } else { cap_s("/") }
+        },
+        None => { cap_s("/") }
+    };
+}
+
+// query-options.ts configDirs: a string or list of strings,
+// ~/ expanded against the home directory, resolved absolute
+// against cwd (Sys.getcwd() in the original).
+fn cap_config_dirs(
+    env: &Vec<CapPair>, cwd: Str, value: Option<JsonT>
+) -> Vec<Str> {
+    let items: Vec<JsonT> = Vec::new();
+    match value {
+        Some(v) => {
+            match v {
+                JsonT::JArray(arr) => { items = arr; },
+                _ => { items.push(v); }
+            }
+        },
+        None => {}
+    }
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        match items[i] {
+            JsonT::JString(item) => {
+                let dir: Str = item;
+                if item.len >= 2
+                    && str_equal(str_sub(item, 0, 2), cap_s("~/"))
+                {
+                    dir = filename_concat(
+                        cap_home_of(env),
+                        str_sub(item, 2, item.len - 2));
+                };
+                if cap_is_relative(dir) {
+                    dir = filename_concat(cwd, dir);
+                };
+                out.push(dir);
+            },
+            _ => {}
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+// query-options.ts connectionEnv: provider settings/headers/
+// body become the child's Anthropic environment. The first
+// configDir is the login-check / model-list folder.
+fn cap_connection_env(
+    env: &Vec<CapPair>, cwd: Str, settings: Option<JsonT>,
+    headers: Option<Vec<CapPair>>, body: Option<JsonT>
+) -> Vec<CapPair> {
+    let out: Vec<CapPair> = Vec::new();
+    let base_url: Option<Str> = cap_settings_string(settings, "baseURL");
+    match base_url {
+        Some(v) => { out.push(CapPair { key: cap_s("ANTHROPIC_BASE_URL"), val: v }); },
+        None => {}
+    }
+    let api_key: Option<Str> = cap_settings_string(settings, "apiKey");
+    match api_key {
+        Some(v) => { out.push(CapPair { key: cap_s("ANTHROPIC_API_KEY"), val: v }); },
+        None => {}
+    }
+    let auth_token: Option<Str> = cap_settings_string(settings, "authToken");
+    match auth_token {
+        Some(v) => { out.push(CapPair { key: cap_s("ANTHROPIC_AUTH_TOKEN"), val: v }); },
+        None => {}
+    }
+    let header_timeout: Option<JsonT> = cap_settings_field(settings, "headerTimeout");
+    match header_timeout {
+        Some(v) => {
+            let parsed: CapOptF = cap_as_float(&v);
+            if parsed.has {
+                out.push(CapPair {
+                    key: cap_s("API_TIMEOUT_MS"),
+                    val: cap_i64_str(f64_from_bits(parsed.bits) as i64),
+                });
+            };
+        },
+        None => {}
+    }
+    let chunk_timeout: Option<JsonT> = cap_settings_field(settings, "chunkTimeout");
+    match chunk_timeout {
+        Some(v) => {
+            let parsed: CapOptF = cap_as_float(&v);
+            if parsed.has {
+                out.push(CapPair {
+                    key: cap_s("CLAUDE_STREAM_IDLE_TIMEOUT_MS"),
+                    val: cap_i64_str(f64_from_bits(parsed.bits) as i64),
+                });
+            };
+        },
+        None => {}
+    }
+    let dirs: Vec<Str> = cap_config_dirs(
+        env, cwd, cap_settings_field(settings, "configDir"));
+    if len(dirs) > 0 {
+        out.push(CapPair { key: cap_s("CLAUDE_CONFIG_DIR"), val: dirs[0] });
+    };
+    match headers {
+        Some(pairs) => {
+            if len(pairs) > 0 {
+                let joined: Str = str_empty();
+                let i: i64 = 0;
+                while i < len(pairs) {
+                    if i > 0 { joined = str_cat(joined, cap_s("\n")); };
+                    joined = str_cat(joined, pairs[i].key);
+                    joined = str_cat(joined, cap_s(": "));
+                    joined = str_cat(joined, pairs[i].val);
+                    i = i + 1;
+                }
+                out.push(CapPair {
+                    key: cap_s("ANTHROPIC_CUSTOM_HEADERS"), val: joined,
+                });
+            };
+        },
+        None => {}
+    }
+    match body {
+        Some(v) => {
+            match v {
+                JsonT::JObject(fields) => {
+                    if len(fields) > 0 {
+                        out.push(CapPair {
+                            key: cap_s("CLAUDE_CODE_EXTRA_BODY"),
+                            val: json_t_to_string(JsonT::JObject(fields)),
+                        });
+                    };
+                },
+                _ => {}
+            }
+        },
+        None => {}
+    }
+    return out;
+}
+
+fn cap_settings_field(
+    settings: Option<JsonT>, name: string
+) -> Option<JsonT> {
+    return match settings {
+        Some(s) => { json_find(cap_s(name), &s) },
+        None => { None }
+    };
+}
+
+fn cap_settings_string(
+    settings: Option<JsonT>, name: string
+) -> Option<Str> {
+    return match cap_settings_field(settings, name) {
+        Some(v) => { json_as_string(&v) },
+        None => { None }
+    };
+}
+
+// query-options.ts withoutDefaultFolder.
+fn cap_without_default_folder(
+    env: &Vec<CapPair>, connection: Vec<CapPair>
+) -> Vec<CapPair> {
+    let default_dir: Str = filename_concat(cap_home_of(env), cap_s(".claude"));
+    let configured: Option<Str> = cap_getenv(&connection, cap_s("CLAUDE_CONFIG_DIR"));
+    let is_default: bool = match configured {
+        Some(dir) => { str_equal(dir, default_dir) },
+        None => { false }
+    };
+    if !is_default { return connection; };
+    match cap_getenv(env, cap_s("CLAUDE_CONFIG_DIR")) {
+        Some(_) => { return connection; },
+        None => {}
+    }
+    return cap_remove_assoc(cap_s("CLAUDE_CONFIG_DIR"), connection);
+}
+
+// Unix.access X_OK approximation (see header): stat-follow
+// through symlink chains, any execute bit set.
+fn cap_access_x_ok(path: Str) -> bool {
+    let cur: Str = path;
+    let depth: i64 = 0;
+    while true {
+        let handle: u64 = 0;
+        let rc: i32 = sa_std_fs_metadata(cur.ptr as ptr, cur.len, &handle);
+        if rc != 0 { return false; };
+        let mode: u32 = sa_fs_metadata_mode(handle);
+        let is_link: u8 = sa_fs_metadata_is_symlink(handle);
+        sa_std_fs_metadata_free(handle);
+        if is_link == 0 {
+            return (mode & 73) != 0;
+        };
+        if depth >= 40 { return false; };
+        let link_handle: u64 = 0;
+        let lrc: i32 = sa_std_fs_read_link(
+            cur.ptr as ptr, cur.len, &link_handle);
+        if lrc != 0 { return false; };
+        let target: Str = Str {
+            ptr: sa_fmt_buffer_data(link_handle) as u64,
+            len: sa_fmt_buffer_len(link_handle),
+        };
+        if target.len > 0 && str_byte(target, 0) == 47 {
+            cur = target;
+        } else {
+            cur = filename_concat(cap_dirname(cur), target);
+        };
+        depth = depth + 1;
+    }
+    return false;
+}
+
+fn cap_dirname(path: Str) -> Str {
+    let end: u64 = path.len;
+    while end > 0 && str_byte(path, end - 1) == 47 {
+        end = end - 1;
+    }
+    if end == 0 {
+        if path.len == 0 { return cap_s("."); };
+        return cap_s("/");
+    };
+    let slash: i64 = -1;
+    let i: u64 = 0;
+    while i < end {
+        if str_byte(path, i) == 47 { slash = i as i64; };
+        i = i + 1;
+    }
+    if slash < 0 { return cap_s("."); };
+    if slash == 0 { return cap_s("/"); };
+    let pend: u64 = slash as u64;
+    while pend > 0 && str_byte(path, pend - 1) == 47 {
+        pend = pend - 1;
+    }
+    if pend == 0 { return cap_s("/"); };
+    return str_sub(path, 0, pend);
+}
+
+// io.ts which: OPENCODE_CLAUDE_PATH wins, else `claude` on PATH.
+fn cap_which_claude(env: &Vec<CapPair>) -> Option<Str> {
+    match cap_getenv(env, cap_s("OPENCODE_CLAUDE_PATH")) {
+        Some(path) => {
+            if path.len > 0 { return Some(path); };
+        },
+        None => {}
+    }
+    return match cap_getenv(env, cap_s("PATH")) {
+        None => { None },
+        Some(path) => {
+            let dirs: Vec<Str> = str_split_on_char(58, path);
+            let found: Option<Str> = None;
+            let i: i64 = 0;
+            while i < len(dirs) {
+                let dir: Str = dirs[i];
+                if dir.len == 0 { dir = cap_s("."); };
+                let candidate: Str = filename_concat(dir, cap_s("claude"));
+                match found {
+                    Some(_) => {},
+                    None => {
+                        if cap_access_x_ok(candidate) {
+                            found = Some(candidate);
+                        };
+                    }
+                }
+                i = i + 1;
+            }
+            found
+        }
+    };
+}
+
+// uuid formatting over the 16-byte buffer: version/variant
+// bits forced, lowercase hex with dashes 8-4-4-4-12.
+fn cap_uuid_format(bytes: Vec<u8>) -> Str {
+    let b: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 16 {
+        b.push(bytes[i]);
+        i = i + 1;
+    }
+    b[6] = (((b[6] as i64) & 15) | 64) as u8;
+    b[8] = (((b[8] as i64) & 63) | 128) as u8;
+    let out: Vec<u8> = Vec::new();
+    let j: i64 = 0;
+    while j < 16 {
+        if j == 4 || j == 6 || j == 8 || j == 10 {
+            out.push(45);
+        };
+        out.push(cap_sha_hex_digit((b[j] as u64) >> 4));
+        out.push(cap_sha_hex_digit((b[j] as u64) & 15));
+        j = j + 1;
+    }
+    return str_from_vec(out);
+}
+
+// urandom path: Bytes.create 16 is zero-filled; a partial
+// read (End_of_file) keeps the zero tail. `read` is the byte
+// count really_input delivered.
+fn cap_uuid_from_bytes(data: Str, read: i64) -> Str {
+    let bytes: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 16 {
+        if i < read && (i as u64) < data.len {
+            bytes.push(str_byte(data, i as u64) as u8);
+        } else {
+            bytes.push(0);
+        };
+        i = i + 1;
+    }
+    return cap_uuid_format(bytes);
+}
+
+// Random fallback path: Bytes.set i (Char.chr (Random.int 256)).
+fn cap_uuid_from_random(ints: Vec<i64>) -> Str {
+    let bytes: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 16 {
+        bytes.push((ints[i] & 255) as u8);
+        i = i + 1;
+    }
+    return cap_uuid_format(bytes);
+}
+
+// uuid(): /dev/urandom through sa_std fs; on failure the
+// injected random ints stand in for Random.int (disclosed).
+fn cap_uuid(fallback_ints: Vec<i64>) -> Str {
+    let path: Str = cap_s("/dev/urandom");
+    let handle: u64 = 0;
+    let rc: i32 = sa_std_fs_read_file(path.ptr as ptr, path.len, 16, &handle);
+    if rc != 0 {
+        return cap_uuid_from_random(fallback_ints);
+    };
+    let data: Str = Str {
+        ptr: sa_fs_read_buffer_data(handle) as u64,
+        len: sa_fs_read_buffer_len(handle),
+    };
+    return cap_uuid_from_bytes(data, data.len as i64);
+}
+
+// Spawn arguments as the SDK builds them (recordings fixture).
+fn cap_argv(
+    model: Option<Str>, effort: Option<Str>, include_partial: bool,
+    session_id: Option<Str>, resume: Option<Str>, persist: bool
+) -> Vec<Str> {
+    let args: Vec<Str> = Vec::new();
+    args.push(cap_s("--output-format"));
+    args.push(cap_s("stream-json"));
+    args.push(cap_s("--verbose"));
+    args.push(cap_s("--input-format"));
+    args.push(cap_s("stream-json"));
+    if include_partial {
+        args.push(cap_s("--thinking=adaptive"));
+        args.push(cap_s("--thinking-display=summarized"));
+    };
+    match effort {
+        Some(e) => { args.push(str_cat(cap_s("--effort="), e)); },
+        None => {}
+    }
+    match model {
+        Some(m) => { args.push(str_cat(cap_s("--model="), m)); },
+        None => {}
+    }
+    match resume {
+        Some(id) => { args.push(str_cat(cap_s("--resume="), id)); },
+        None => {}
+    }
+    args.push(cap_s("--allowedTools=mcp__opencode__*"));
+    args.push(cap_s("--tools="));
+    args.push(cap_s("--setting-sources="));
+    args.push(cap_s("--strict-mcp-config"));
+    args.push(cap_s("--permission-mode=dontAsk"));
+    if include_partial {
+        args.push(cap_s("--include-partial-messages"));
+    };
+    match resume {
+        Some(_) => {},
+        None => {
+            match session_id {
+                Some(id) => {
+                    args.push(str_cat(cap_s("--session-id="), id));
+                },
+                None => {}
+            }
+        }
+    }
+    if !persist {
+        args.push(cap_s("--no-session-persistence"));
+    };
+    args.push(cap_s("--settings"));
+    args.push(cap_s("{\"disableAllHooks\":true}"));
+    return args;
+}
+
+// claude/websearch.ts query options as the SDK spawns them.
+fn cap_argv_websearch() -> Vec<Str> {
+    let args: Vec<Str> = Vec::new();
+    args.push(cap_s("--output-format"));
+    args.push(cap_s("stream-json"));
+    args.push(cap_s("--verbose"));
+    args.push(cap_s("--input-format"));
+    args.push(cap_s("stream-json"));
+    args.push(cap_s("--thinking=disabled"));
+    args.push(cap_s("--max-turns=2"));
+    args.push(cap_s("--model=haiku"));
+    args.push(cap_s("--allowedTools=WebSearch"));
+    args.push(cap_s("--tools=WebSearch"));
+    args.push(cap_s("--setting-sources="));
+    args.push(cap_s("--strict-mcp-config"));
+    args.push(cap_s("--permission-mode=dontAsk"));
+    args.push(cap_s("--no-session-persistence"));
+    args.push(cap_s("--settings"));
+    args.push(cap_s("{\"disableAllHooks\":true}"));
+    return args;
+}
+
+// type system = Preset_append of string | Replace of string list
+// kind: 0 Preset_append (append), 1 Replace (blocks).
+struct CapSystem {
+    kind: i64,
+    append: Str,
+    blocks: Vec<Str>,
+}
+
+fn cap_system_preset_append(append: Str) -> CapSystem {
+    let blocks: Vec<Str> = Vec::new();
+    return CapSystem { kind: 0, append: append, blocks: blocks };
+}
+
+fn cap_system_replace(blocks: Vec<Str>) -> CapSystem {
+    return CapSystem { kind: 1, append: str_empty(), blocks: blocks };
+}
+
+struct CapToolDef {
+    name: Str,
+    description: Str,
+    input_schema: JsonT,
+}
+
+fn cap_jstr(s: Str) -> JsonT {
+    return JsonT::JString(s);
+}
+
+fn cap_jfield(key: string, value: JsonT) -> JsonTField {
+    return JsonTField { key: cap_s(key), value: value };
+}
+
+fn cap_tool_annotations() -> JsonT {
+    let annotations: Vec<JsonTField> = Vec::new();
+    annotations.push(cap_jfield("readOnlyHint", JsonT::JBool(false)));
+    return JsonT::JObject(annotations);
+}
+
+fn cap_tool_meta() -> JsonT {
+    let meta: Vec<JsonTField> = Vec::new();
+    meta.push(cap_jfield("anthropic/alwaysLoad", JsonT::JBool(true)));
+    meta.push(cap_jfield(
+        "anthropic/maxResultSizeChars", JsonT::JNumber(cap_s("500000"))));
+    return JsonT::JObject(meta);
+}
+
+fn cap_tool_head_fields(tool: CapToolDef) -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(cap_jfield(
+        "name", cap_jstr(cap_pp_short_tool_name(tool.name))));
+    fields.push(cap_jfield("description", cap_jstr(tool.description)));
+    fields.push(cap_jfield("inputSchema", tool.input_schema));
+    return fields;
+}
+
+fn cap_tool_definition(tool: CapToolDef) -> JsonT {
+    let fields: Vec<JsonTField> = cap_tool_head_fields(tool);
+    fields.push(cap_jfield("annotations", cap_tool_annotations()));
+    fields.push(cap_jfield("_meta", cap_tool_meta()));
+    return JsonT::JObject(fields);
+}
+
+// tools/server.ts definitions.
+fn cap_tool_definitions(tools: Vec<CapToolDef>) -> JsonT {
+    let items: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(tools) {
+        items.push(cap_tool_definition(tools[i]));
+        i = i + 1;
+    }
+    return JsonT::JArray(items);
+}
+
+fn cap_hook_ids(hook_id: string) -> JsonT {
+    let ids: Vec<JsonT> = Vec::new();
+    ids.push(cap_jstr(cap_s(hook_id)));
+    return JsonT::JArray(ids);
+}
+
+fn cap_hook_entry(hook_id: string) -> JsonT {
+    let entry: Vec<JsonTField> = Vec::new();
+    entry.push(cap_jfield("hookCallbackIds", cap_hook_ids(hook_id)));
+    let outer: Vec<JsonT> = Vec::new();
+    outer.push(JsonT::JObject(entry));
+    return JsonT::JArray(outer);
+}
+
+fn cap_init_hooks_field() -> JsonTField {
+    let hook_fields: Vec<JsonTField> = Vec::new();
+    hook_fields.push(cap_jfield("PreToolUse", cap_hook_entry("hook_0")));
+    hook_fields.push(cap_jfield("PostToolUse", cap_hook_entry("hook_1")));
+    return cap_jfield("hooks", JsonT::JObject(hook_fields));
+}
+
+fn cap_init_capabilities() -> JsonT {
+    let capabilities: Vec<JsonTField> = Vec::new();
+    let empty: Vec<JsonTField> = Vec::new();
+    capabilities.push(cap_jfield("tools", JsonT::JObject(empty)));
+    return JsonT::JObject(capabilities);
+}
+
+fn cap_init_server_info() -> JsonT {
+    let server_info: Vec<JsonTField> = Vec::new();
+    server_info.push(cap_jfield("name", cap_jstr(cap_s("opencode"))));
+    server_info.push(cap_jfield("version", cap_jstr(cap_s("1.0.0"))));
+    return JsonT::JObject(server_info);
+}
+
+fn cap_init_initialize_result() -> JsonT {
+    let initialize_result: Vec<JsonTField> = Vec::new();
+    initialize_result.push(cap_jfield(
+        "protocolVersion", cap_jstr(cap_s("2025-11-25"))));
+    initialize_result.push(cap_jfield(
+        "capabilities", cap_init_capabilities()));
+    initialize_result.push(cap_jfield(
+        "serverInfo", cap_init_server_info()));
+    return JsonT::JObject(initialize_result);
+}
+
+fn cap_init_tools_list(tools: Vec<CapToolDef>) -> JsonT {
+    let tools_list: Vec<JsonTField> = Vec::new();
+    tools_list.push(cap_jfield("tools", cap_tool_definitions(tools)));
+    return JsonT::JObject(tools_list);
+}
+
+fn cap_init_manifest_entry(tools: Vec<CapToolDef>) -> JsonT {
+    let manifest_entry: Vec<JsonTField> = Vec::new();
+    manifest_entry.push(cap_jfield(
+        "initializeResult", cap_init_initialize_result()));
+    manifest_entry.push(cap_jfield(
+        "toolsListResult", cap_init_tools_list(tools)));
+    return JsonT::JObject(manifest_entry);
+}
+
+fn cap_init_manifest(tools: Vec<CapToolDef>) -> JsonT {
+    let manifests: Vec<JsonTField> = Vec::new();
+    manifests.push(cap_jfield(
+        "opencode", cap_init_manifest_entry(tools)));
+    return JsonT::JObject(manifests);
+}
+
+fn cap_init_servers_field() -> JsonTField {
+    let servers: Vec<JsonT> = Vec::new();
+    servers.push(cap_jstr(cap_s("opencode")));
+    return cap_jfield("sdkMcpServers", JsonT::JArray(servers));
+}
+
+fn cap_append_fields(
+    fields: Vec<JsonTField>, extra: Vec<JsonTField>
+) -> Vec<JsonTField> {
+    let i: i64 = 0;
+    while i < len(extra) {
+        fields.push(extra[i]);
+        i = i + 1;
+    }
+    return fields;
+}
+
+fn cap_init_system_fields(system: CapSystem) -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    if system.kind == 0 {
+        fields.push(cap_jfield(
+            "appendSystemPrompt", cap_jstr(system.append)));
+        fields.push(cap_jfield("systemPromptSnapshot", JsonT::JBool(false)));
+    } else {
+        let blocks: Vec<JsonT> = Vec::new();
+        let i: i64 = 0;
+        while i < len(system.blocks) {
+            blocks.push(cap_jstr(system.blocks[i]));
+            i = i + 1;
+        }
+        fields.push(cap_jfield("systemPrompt", JsonT::JArray(blocks)));
+    };
+    return fields;
+}
+
+fn cap_init_alias_fields(tools: Vec<CapToolDef>) -> Vec<JsonTField> {
+    let names: Vec<Str> = Vec::new();
+    let j: i64 = 0;
+    while j < len(tools) {
+        names.push(tools[j].name);
+        j = j + 1;
+    }
+    let fields: Vec<JsonTField> = Vec::new();
+    match cap_pp_tool_aliases(names) {
+        Some(aliases) => {
+            let alias_fields: Vec<JsonTField> = Vec::new();
+            let k: i64 = 0;
+            while k < len(aliases) {
+                alias_fields.push(JsonTField {
+                    key: aliases[k].key,
+                    value: cap_jstr(aliases[k].val),
+                });
+                k = k + 1;
+            }
+            fields.push(cap_jfield(
+                "toolAliases", JsonT::JObject(alias_fields)));
+        },
+        None => {}
+    }
+    return fields;
+}
+
+fn cap_init_skills_field() -> JsonTField {
+    let skills: Vec<JsonT> = Vec::new();
+    return cap_jfield("skills", JsonT::JArray(skills));
+}
+
+fn cap_init_manifest_field(tools: Vec<CapToolDef>) -> JsonTField {
+    return cap_jfield(
+        "sdkMcpServerManifests", cap_init_manifest(tools));
+}
+
+fn cap_init_subtype_fields(hooks: bool) -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(cap_jfield("subtype", cap_jstr(cap_s("initialize"))));
+    if hooks {
+        fields.push(cap_init_hooks_field());
+    };
+    return fields;
+}
+
+fn cap_init_mcp_fields(tools: Vec<CapToolDef>) -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    if len(tools) > 0 {
+        fields.push(cap_init_servers_field());
+        fields.push(cap_init_manifest_field(tools));
+    };
+    return fields;
+}
+
+fn cap_init_head_fields(
+    hooks: bool, tools: Vec<CapToolDef>
+) -> Vec<JsonTField> {
+    return cap_append_fields(
+        cap_init_subtype_fields(hooks), cap_init_mcp_fields(tools));
+}
+
+fn cap_init_tail_fields(
+    system: CapSystem, tools: Vec<CapToolDef>
+) -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = cap_init_system_fields(system);
+    fields.push(cap_init_skills_field());
+    return cap_append_fields(fields, cap_init_alias_fields(tools));
+}
+
+// The initialize control_request the SDK sends first.
+fn cap_initialize_request(
+    hooks: bool, system: CapSystem, tools: Vec<CapToolDef>
+) -> JsonT {
+    let fields: Vec<JsonTField> = cap_append_fields(
+        cap_init_head_fields(hooks, tools),
+        cap_init_tail_fields(system, tools));
+    return JsonT::JObject(fields);
+}
+
+// --- subprocess (type t), injected-script IO model ---
+// See the header disclosure: chunks/waits/clock/reverse
+// replies are scripted by the caller; everything else (frame
+// splitting, queueing, deadline arithmetic, kill escalation,
+// stderr tail truncation) is the original logic.
+
+struct CapChunk {
+    kind: i64,
+    data: Str,
+}
+
+fn cap_chunk_data(data: Str) -> CapChunk {
+    return CapChunk { kind: 0, data: data };
+}
+fn cap_chunk_eof() -> CapChunk {
+    return CapChunk { kind: 1, data: str_empty() };
+}
+fn cap_chunk_timeout() -> CapChunk {
+    return CapChunk { kind: 2, data: str_empty() };
+}
+fn cap_chunk_read_error() -> CapChunk {
+    return CapChunk { kind: 3, data: str_empty() };
+}
+
+// waitpid outcome: kind 0 running (0,_), 1 status, 2 ECHILD.
+// status_kind: 0 WEXITED, 1 WSIGNALED, 2 WSTOPPED.
+struct CapWait {
+    kind: i64,
+    status_kind: i64,
+    code: i64,
+}
+
+fn cap_wait_running() -> CapWait {
+    return CapWait { kind: 0, status_kind: 0, code: 0 };
+}
+fn cap_wait_exited(code: i64) -> CapWait {
+    return CapWait { kind: 1, status_kind: 0, code: code };
+}
+fn cap_wait_signaled(signal: i64) -> CapWait {
+    return CapWait { kind: 1, status_kind: 1, code: signal };
+}
+fn cap_wait_echild() -> CapWait {
+    return CapWait { kind: 2, status_kind: 0, code: 0 };
+}
+
+// reverse_reply: kind 0 Reply, 1 Error_reply, 2 Defer.
+struct CapReverse {
+    kind: i64,
+    response: JsonT,
+    message: Str,
+}
+
+fn cap_reverse_reply(response: JsonT) -> CapReverse {
+    return CapReverse { kind: 0, response: response, message: str_empty() };
+}
+fn cap_reverse_error(message: Str) -> CapReverse {
+    let empty: Vec<JsonTField> = Vec::new();
+    return CapReverse {
+        kind: 1, response: JsonT::JObject(empty), message: message,
+    };
+}
+fn cap_reverse_defer() -> CapReverse {
+    let empty: Vec<JsonTField> = Vec::new();
+    return CapReverse {
+        kind: 2, response: JsonT::JObject(empty), message: str_empty(),
+    };
+}
+
+struct CapScript {
+    chunks: Vec<CapChunk>,
+    stderr_chunks: Vec<Str>,
+    waits: Vec<CapWait>,
+    now_seq: Vec<i64>,
+    reverse_replies: Vec<CapReverse>,
+    send_error: Option<Str>,
+    self_pid: i64,
+    pid: i64,
+}
+
+fn cap_script_new() -> CapScript {
+    let chunks: Vec<CapChunk> = Vec::new();
+    let stderr_chunks: Vec<Str> = Vec::new();
+    let waits: Vec<CapWait> = Vec::new();
+    let now_seq: Vec<i64> = Vec::new();
+    let reverse_replies: Vec<CapReverse> = Vec::new();
+    return CapScript {
+        chunks: chunks,
+        stderr_chunks: stderr_chunks,
+        waits: waits,
+        now_seq: now_seq,
+        reverse_replies: reverse_replies,
+        send_error: None,
+        self_pid: 4242,
+        pid: 777,
+    };
+}
+
+struct CapProc {
+    pid: i64,
+    self_pid: i64,
+    buffer: Str,
+    inbox: Vec<Str>,
+    ended: bool,
+    has_exit: bool,
+    exit_kind: i64,
+    exit_code: i64,
+    counter: i64,
+    stderr_tail: Str,
+    chunks: Vec<CapChunk>,
+    chunk_idx: i64,
+    waits: Vec<CapWait>,
+    wait_idx: i64,
+    now_seq: Vec<i64>,
+    now_idx: i64,
+    sleep_offset_ms: i64,
+    sent: Vec<Str>,
+    send_error: Option<Str>,
+    stdin_closed: bool,
+    stdout_closed: bool,
+    reverse_replies: Vec<CapReverse>,
+    reverse_idx: i64,
+    reverse_seen: Vec<Str>,
+    signals: Vec<i64>,
+    spawn_executable: Str,
+    spawn_args: Vec<Str>,
+    spawn_directory: Str,
+    spawn_env: Vec<Str>,
+}
+
+// exception Ended of string, as a result value.
+struct CapResult {
+    ended: bool,
+    msg: Str,
+    frame: JsonT,
+    id: Str,
+}
+
+fn cap_ok_frame(frame: JsonT) -> CapResult {
+    return CapResult {
+        ended: false, msg: str_empty(), frame: frame, id: str_empty(),
+    };
+}
+
+fn cap_ok_id(id: Str) -> CapResult {
+    let empty: Vec<JsonTField> = Vec::new();
+    return CapResult {
+        ended: false, msg: str_empty(),
+        frame: JsonT::JObject(empty), id: id,
+    };
+}
+
+fn cap_ok_unit() -> CapResult {
+    return cap_ok_id(str_empty());
+}
+
+fn cap_ended_result(msg: Str) -> CapResult {
+    let empty: Vec<JsonTField> = Vec::new();
+    return CapResult {
+        ended: true, msg: msg, frame: JsonT::JObject(empty), id: str_empty(),
+    };
+}
+
+// child_env: base is Unix.environment() in the original
+// (getenv is ignored there); entries without '=' are dropped.
+fn cap_child_env(
+    base: Vec<Str>, connection: Vec<CapPair>,
+    max_output_tokens: Option<i64>
+) -> Vec<Str> {
+    let merged: Vec<CapPair> = Vec::new();
+    let i: i64 = 0;
+    while i < len(base) {
+        let entry: Str = base[i];
+        let eq: i64 = str_find_byte(entry, 0, 61);
+        if eq >= 0 {
+            merged.push(CapPair {
+                key: str_sub(entry, 0, eq as u64),
+                val: str_sub(entry, (eq + 1) as u64,
+                    entry.len - (eq as u64) - 1),
+            });
+        };
+        i = i + 1;
+    }
+    let j: i64 = 0;
+    while j < len(connection) {
+        merged = cap_remove_assoc(connection[j].key, merged);
+        merged.push(connection[j]);
+        j = j + 1;
+    }
+    let isolation: Vec<CapOptPair> = cap_isolation_env();
+    let k: i64 = 0;
+    while k < len(isolation) {
+        merged = cap_remove_assoc(isolation[k].key, merged);
+        if isolation[k].has {
+            merged.push(CapPair {
+                key: isolation[k].key, val: isolation[k].val,
+            });
+        };
+        k = k + 1;
+    }
+    match max_output_tokens {
+        Some(tokens) => {
+            merged = cap_remove_assoc(
+                cap_s("CLAUDE_CODE_MAX_OUTPUT_TOKENS"), merged);
+            merged.push(CapPair {
+                key: cap_s("CLAUDE_CODE_MAX_OUTPUT_TOKENS"),
+                val: cap_i64_str(tokens),
+            });
+        },
+        None => {}
+    }
+    let out: Vec<Str> = Vec::new();
+    let m: i64 = 0;
+    while m < len(merged) {
+        out.push(str_cat(
+            str_cat(merged[m].key, cap_s("=")), merged[m].val));
+        m = m + 1;
+    }
+    return out;
+}
+
+// The stderr drain thread's tail update, per chunk.
+fn cap_stderr_append(tail: Str, chunk: Str) -> Str {
+    let text: Str = str_cat(tail, chunk);
+    if text.len > 4096 {
+        return str_sub(text, text.len - 4096, 4096);
+    };
+    return text;
+}
+
+// cap_spawn_into: records the execve image (executable :: args, env,
+// directory after the best-effort chdir) and scripts the IO.
+// A fork/exec failure in the original is the child exiting
+// 127 with closed pipes, scripted here as waits/chunks.
+fn cap_stderr_tail_of(chunks: Vec<Str>) -> Str {
+    let tail: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(chunks) {
+        tail = cap_stderr_append(tail, chunks[i]);
+        i = i + 1;
+    }
+    return tail;
+}
+
+fn cap_proc_from_script(script: CapScript) -> CapProc {
+    let inbox: Vec<Str> = Vec::new();
+    let sent: Vec<Str> = Vec::new();
+    let reverse_seen: Vec<Str> = Vec::new();
+    let signals: Vec<i64> = Vec::new();
+    let spawn_args: Vec<Str> = Vec::new();
+    let spawn_env: Vec<Str> = Vec::new();
+    return CapProc {
+        pid: script.pid,
+        self_pid: script.self_pid,
+        buffer: str_empty(),
+        inbox: inbox,
+        ended: false,
+        has_exit: false,
+        exit_kind: 0,
+        exit_code: 0,
+        counter: 0,
+        stderr_tail: cap_stderr_tail_of(script.stderr_chunks),
+        chunks: script.chunks,
+        chunk_idx: 0,
+        waits: script.waits,
+        wait_idx: 0,
+        now_seq: script.now_seq,
+        now_idx: 0,
+        sleep_offset_ms: 0,
+        sent: sent,
+        send_error: script.send_error,
+        stdin_closed: false,
+        stdout_closed: false,
+        reverse_replies: script.reverse_replies,
+        reverse_idx: 0,
+        reverse_seen: reverse_seen,
+        signals: signals,
+        spawn_executable: str_empty(),
+        spawn_args: spawn_args,
+        spawn_directory: str_empty(),
+        spawn_env: spawn_env,
+    };
+}
+
+fn cap_spawn_record(
+    holder: &Vec<CapProc>, base_env: Vec<Str>, executable: Str,
+    directory: Str, connection: Vec<CapPair>,
+    max_output_tokens: Option<i64>, args: Vec<Str>
+) {
+    holder[0].spawn_executable = executable;
+    holder[0].spawn_args = args;
+    holder[0].spawn_directory = directory;
+    holder[0].spawn_env = cap_child_env(
+        base_env, connection, max_output_tokens);
+}
+
+fn cap_holder_init(holder: &Vec<CapProc>) {
+    let inbox: Vec<Str> = Vec::new();
+    let sent: Vec<Str> = Vec::new();
+    let reverse_seen: Vec<Str> = Vec::new();
+    let signals: Vec<i64> = Vec::new();
+    let chunks: Vec<CapChunk> = Vec::new();
+    let waits: Vec<CapWait> = Vec::new();
+    let now_seq: Vec<i64> = Vec::new();
+    let reverse_replies: Vec<CapReverse> = Vec::new();
+    let spawn_args: Vec<Str> = Vec::new();
+    let spawn_env: Vec<Str> = Vec::new();
+    holder.push(CapProc {
+        pid: 0,
+        self_pid: 4242,
+        buffer: str_empty(),
+        inbox: inbox,
+        ended: false,
+        has_exit: false,
+        exit_kind: 0,
+        exit_code: 0,
+        counter: 0,
+        stderr_tail: str_empty(),
+        chunks: chunks,
+        chunk_idx: 0,
+        waits: waits,
+        wait_idx: 0,
+        now_seq: now_seq,
+        now_idx: 0,
+        sleep_offset_ms: 0,
+        sent: sent,
+        send_error: None,
+        stdin_closed: false,
+        stdout_closed: false,
+        reverse_replies: reverse_replies,
+        reverse_idx: 0,
+        reverse_seen: reverse_seen,
+        signals: signals,
+        spawn_executable: str_empty(),
+        spawn_args: spawn_args,
+        spawn_directory: str_empty(),
+        spawn_env: spawn_env,
+    });
+}
+
+fn cap_spawn_into(
+    holder: &Vec<CapProc>, base_env: Vec<Str>, executable: Str,
+    directory: Str, connection: Vec<CapPair>,
+    max_output_tokens: Option<i64>, args: Vec<Str>, script: CapScript
+) {
+    holder[0] = cap_proc_from_script(script);
+    cap_spawn_record(
+        holder, base_env, executable, directory, connection,
+        max_output_tokens, args);
+}
+
+fn cap_now_ms(holder: &Vec<CapProc>) -> i64 {
+    let seq: Vec<i64> = holder[0].now_seq;
+    let idx: i64 = holder[0].now_idx;
+    holder[0].now_idx = idx + 1;
+    let base: i64 = 0;
+    if len(seq) > 0 {
+        if idx < len(seq) {
+            base = seq[idx];
+        } else {
+            base = seq[len(seq) - 1];
+        };
+    };
+    return base + holder[0].sleep_offset_ms;
+}
+
+fn cap_sleep_ms(holder: &Vec<CapProc>, ms: i64) {
+    holder[0].sleep_offset_ms = holder[0].sleep_offset_ms + ms;
+}
+
+fn cap_send(holder: &Vec<CapProc>, json: JsonT) -> CapResult {
+    match holder[0].send_error {
+        Some(error) => {
+            return cap_ended_result(str_cat(
+                cap_s("claude stdin closed: "), error));
+        },
+        None => {}
+    }
+    if holder[0].stdin_closed {
+        return cap_ended_result(
+            cap_s("claude stdin closed: Bad file descriptor"));
+    };
+    let line: Str = str_cat(json_t_to_string(json), cap_s("\n"));
+    let sent: Vec<Str> = holder[0].sent;
+    sent.push(line);
+    holder[0].sent = sent;
+    return cap_ok_unit();
+}
+
+fn cap_request_id(holder: &Vec<CapProc>) -> Str {
+    holder[0].counter = holder[0].counter + 1;
+    return str_cat(
+        str_cat(cap_s("oc"), cap_i64_str(holder[0].self_pid)),
+        str_cat(cap_s("-"), cap_i64_str(holder[0].counter)));
+}
+
+fn cap_send_control(holder: &Vec<CapProc>, request: JsonT) -> CapResult {
+    let id: Str = cap_request_id(holder);
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(cap_jfield("request_id", cap_jstr(id)));
+    fields.push(cap_jfield("type", cap_jstr(cap_s("control_request"))));
+    fields.push(cap_jfield("request", request));
+    let sent: CapResult = cap_send(holder, JsonT::JObject(fields));
+    if sent.ended { return sent; };
+    return cap_ok_id(id);
+}
+
+fn cap_control_response_inner(
+    subtype: string, request_id: Str, extra: JsonTField
+) -> JsonT {
+    let inner: Vec<JsonTField> = Vec::new();
+    inner.push(cap_jfield("subtype", cap_jstr(cap_s(subtype))));
+    inner.push(cap_jfield("request_id", cap_jstr(request_id)));
+    inner.push(extra);
+    return JsonT::JObject(inner);
+}
+
+fn cap_control_response_frame(
+    subtype: string, request_id: Str, extra: JsonTField
+) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(cap_jfield("type", cap_jstr(cap_s("control_response"))));
+    fields.push(cap_jfield(
+        "response", cap_control_response_inner(subtype, request_id, extra)));
+    return JsonT::JObject(fields);
+}
+
+fn cap_send_control_response(
+    holder: &Vec<CapProc>, request_id: Str, response: JsonT
+) -> CapResult {
+    return cap_send(holder, cap_control_response_frame(
+        "success", request_id, cap_jfield("response", response)));
+}
+
+fn cap_send_control_error(
+    holder: &Vec<CapProc>, request_id: Str, message: Str
+) -> CapResult {
+    return cap_send(holder, cap_control_response_frame(
+        "error", request_id, cap_jfield("error", cap_jstr(message))));
+}
+
+fn cap_user_message(content: JsonT) -> JsonT {
+    let message: Vec<JsonTField> = Vec::new();
+    message.push(cap_jfield("role", cap_jstr(cap_s("user"))));
+    message.push(cap_jfield("content", content));
+    return JsonT::JObject(message);
+}
+
+fn cap_user_tail_fields(fields: Vec<JsonTField>) -> Vec<JsonTField> {
+    fields.push(cap_jfield("parent_tool_use_id", JsonT::JNull));
+    fields.push(cap_jfield("client_composed", JsonT::JBool(true)));
+    return fields;
+}
+
+fn cap_user_head_fields(
+    priority: Option<Str>, uuid: Str
+) -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(cap_jfield("type", cap_jstr(cap_s("user"))));
+    fields.push(cap_jfield("uuid", cap_jstr(uuid)));
+    match priority {
+        Some(p) => { fields.push(cap_jfield("priority", cap_jstr(p))); },
+        None => {}
+    }
+    return fields;
+}
+
+// session.ts begin/addUser frames. priority is "next" for a
+// steer added to a running turn.
+fn cap_send_user(
+    holder: &Vec<CapProc>, priority: Option<Str>, uuid: Str,
+    content: JsonT
+) -> CapResult {
+    let fields: Vec<JsonTField> = cap_user_head_fields(priority, uuid);
+    fields.push(cap_jfield("message", cap_user_message(content)));
+    return cap_send(holder, JsonT::JObject(cap_user_tail_fields(fields)));
+}
+
+fn cap_user_text_content(text: Str) -> JsonT {
+    let block: Vec<JsonTField> = Vec::new();
+    block.push(cap_jfield("type", cap_jstr(cap_s("text"))));
+    block.push(cap_jfield("text", cap_jstr(text)));
+    let content: Vec<JsonT> = Vec::new();
+    content.push(JsonT::JObject(block));
+    return JsonT::JArray(content);
+}
+
+// The SDK string-prompt user frame (websearch recording).
+fn cap_send_user_text(holder: &Vec<CapProc>, text: Str) -> CapResult {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(cap_jfield("type", cap_jstr(cap_s("user"))));
+    fields.push(cap_jfield("session_id", cap_jstr(str_empty())));
+    fields.push(cap_jfield(
+        "message", cap_user_message(cap_user_text_content(text))));
+    return cap_send(holder, JsonT::JObject(cap_user_tail_fields(fields)));
+}
+
+fn cap_poll_exit(holder: &Vec<CapProc>) {
+    if holder[0].has_exit { return; };
+    let wait: CapWait = cap_wait_running();
+    if holder[0].wait_idx < len(holder[0].waits) {
+        wait = holder[0].waits[holder[0].wait_idx];
+        holder[0].wait_idx = holder[0].wait_idx + 1;
+    };
+    if wait.kind == 1 {
+        holder[0].has_exit = true;
+        holder[0].exit_kind = wait.status_kind;
+        holder[0].exit_code = wait.code;
+        holder[0].ended = true;
+    } else if wait.kind == 2 {
+        holder[0].ended = true;
+    };
+}
+
+fn cap_ended(holder: &Vec<CapProc>) -> bool {
+    cap_poll_exit(holder);
+    return holder[0].ended;
+}
+
+// OCaml String.trim whitespace: ' ', '\t', '\n', '\r', '\012'.
+fn cap_trim(s: Str) -> Str {
+    let lo: u64 = 0;
+    while lo < s.len && cap_is_trim_byte(str_byte(s, lo)) {
+        lo = lo + 1;
+    }
+    let hi: u64 = s.len;
+    while hi > lo && cap_is_trim_byte(str_byte(s, hi - 1)) {
+        hi = hi - 1;
+    }
+    return str_sub(s, lo, hi - lo);
+}
+
+fn cap_is_trim_byte(b: i64) -> bool {
+    if b == 32 || b == 9 || b == 10 || b == 13 || b == 12 {
+        return true;
+    };
+    return false;
+}
+
+fn cap_read_eof_result(holder: &Vec<CapProc>) -> CapResult {
+    holder[0].ended = true;
+    cap_poll_exit(holder);
+    let tail: Str = cap_trim(holder[0].stderr_tail);
+    if tail.len == 0 {
+        return cap_ended_result(
+            cap_s("Claude Code session has stopped"));
+    };
+    return cap_ended_result(str_cat(
+        cap_s("Claude Code session has stopped: "), tail));
+}
+
+fn cap_read_split_chunk(holder: &Vec<CapProc>, data: Str) -> Str {
+    // Unix.read into a 65536-byte buffer: the remainder is
+    // the next chunk.
+    if data.len <= 65536 { return data; };
+    let rest: Str = str_sub(data, 65536, data.len - 65536);
+    let chunks: Vec<CapChunk> = Vec::new();
+    let i: i64 = 0;
+    while i < len(holder[0].chunks) {
+        if i == holder[0].chunk_idx {
+            chunks.push(cap_chunk_data(rest));
+        };
+        chunks.push(holder[0].chunks[i]);
+        i = i + 1;
+    }
+    if holder[0].chunk_idx >= len(holder[0].chunks) {
+        chunks.push(cap_chunk_data(rest));
+    };
+    holder[0].chunks = chunks;
+    return str_sub(data, 0, 65536);
+}
+
+fn cap_next_chunk(holder: &Vec<CapProc>) -> CapChunk {
+    let chunk: CapChunk = cap_chunk_timeout();
+    if holder[0].chunk_idx < len(holder[0].chunks) {
+        chunk = holder[0].chunks[holder[0].chunk_idx];
+        holder[0].chunk_idx = holder[0].chunk_idx + 1;
+    };
+    return chunk;
+}
+
+// Read one NDJSON frame. timeout_ms bounds the wait for the
+// next chunk; a frame split across chunks keeps reading.
+fn cap_read_frame(
+    holder: &Vec<CapProc>, timeout_ms: Option<i64>
+) -> CapResult {
+    let has_deadline: bool = false;
+    let deadline: i64 = 0;
+    match timeout_ms {
+        Some(ms) => {
+            has_deadline = true;
+            deadline = cap_now_ms(holder) + ms;
+        },
+        None => {}
+    }
+    while true {
+        let buffer: Str = holder[0].buffer;
+        let newline: i64 = str_find_byte(buffer, 0, 10);
+        if newline >= 0 {
+            let line: Str = str_sub(buffer, 0, newline as u64);
+            holder[0].buffer = str_sub(
+                buffer, (newline + 1) as u64,
+                buffer.len - (newline as u64) - 1);
+            if cap_trim(line).len > 0 {
+                match jsonm_parse(line) {
+                    Some(json) => { return cap_ok_frame(json); },
+                    None => {}
+                }
+            };
+        } else {
+            if has_deadline {
+                let remaining: i64 = deadline - cap_now_ms(holder);
+                if remaining <= 0 {
+                    return cap_ended_result(cap_s("timeout"));
+                };
+            };
+            let chunk: CapChunk = cap_next_chunk(holder);
+            if chunk.kind == 2 {
+                return cap_ended_result(cap_s("timeout"));
+            };
+            if chunk.kind == 1 || chunk.kind == 3 {
+                return cap_read_eof_result(holder);
+            };
+            let data: Str = cap_read_split_chunk(holder, chunk.data);
+            if data.len == 0 {
+                // A zero read is the EOF path in the original.
+                return cap_read_eof_result(holder);
+            };
+            holder[0].buffer = str_cat(holder[0].buffer, data);
+        };
+    }
+    return cap_ended_result(cap_s("timeout"));
+}
+
+fn cap_field(name: Str, json: &JsonT) -> Option<JsonT> {
+    return json_find(name, json);
+}
+
+fn cap_string_field(name: Str, json: &JsonT) -> Option<Str> {
+    return match cap_field(name, json) {
+        Some(v) => { json_as_string(&v) },
+        None => { None }
+    };
+}
+
+fn cap_frame_type(json: &JsonT) -> Option<Str> {
+    return cap_string_field(cap_s("type"), json);
+}
+
+fn cap_is_control_response_for(id: Str, json: &JsonT) -> bool {
+    let is_response: bool = match cap_frame_type(json) {
+        Some(t) => { str_equal(t, cap_s("control_response")) },
+        None => { false }
+    };
+    if !is_response { return false; };
+    return match cap_field(cap_s("response"), json) {
+        Some(response) => {
+            match cap_string_field(cap_s("request_id"), &response) {
+                Some(found) => { str_equal(found, id) },
+                None => { false }
+            }
+        },
+        None => { false }
+    };
+}
+
+fn cap_is_control_request(json: &JsonT) -> bool {
+    return match cap_frame_type(json) {
+        Some(t) => { str_equal(t, cap_s("control_request")) },
+        None => { false }
+    };
+}
+
+fn cap_reverse_dispatch(
+    holder: &Vec<CapProc>, id: Str, json: JsonT
+) -> CapResult {
+    let seen: Vec<Str> = holder[0].reverse_seen;
+    seen.push(json_t_to_string(json));
+    holder[0].reverse_seen = seen;
+    let reply: CapReverse = cap_reverse_defer();
+    if holder[0].reverse_idx < len(holder[0].reverse_replies) {
+        reply = holder[0].reverse_replies[holder[0].reverse_idx];
+        holder[0].reverse_idx = holder[0].reverse_idx + 1;
+    };
+    if reply.kind == 0 {
+        return cap_send_control_response(holder, id, reply.response);
+    };
+    if reply.kind == 1 {
+        return cap_send_control_error(holder, id, reply.message);
+    };
+    return cap_ok_unit();
+}
+
+// Reverse requests from Claude Code: hook_callback and
+// mcp_message. The scripted handler answers synchronously
+// or defers (a parked tool call).
+fn cap_handle_reverse(holder: &Vec<CapProc>, json: JsonT) -> CapResult {
+    if !cap_is_control_request(&json) { return cap_ok_unit(); };
+    let request_id: Option<Str> = cap_string_field(cap_s("request_id"), &json);
+    return match request_id {
+        Some(id) => { cap_reverse_dispatch(holder, id, json) },
+        None => { cap_ok_unit() }
+    };
+}
+
+fn cap_inbox_pop(holder: &Vec<CapProc>) -> JsonT {
+    let frame: JsonT = match jsonm_parse(holder[0].inbox[0]) {
+        Some(v) => { v },
+        None => { JsonT::JNull }
+    };
+    let rest: Vec<Str> = Vec::new();
+    let i: i64 = 1;
+    while i < len(holder[0].inbox) {
+        rest.push(holder[0].inbox[i]);
+        i = i + 1;
+    }
+    holder[0].inbox = rest;
+    return frame;
+}
+
+// Next inbound frame that is not a reverse request; reverse
+// requests are dispatched as they arrive. Queued frames (read
+// while awaiting a control response) come first.
+fn cap_next_frame(
+    holder: &Vec<CapProc>, timeout_ms: Option<i64>
+) -> CapResult {
+    while true {
+        if len(holder[0].inbox) > 0 {
+            let frame: JsonT = cap_inbox_pop(holder);
+            let is_request: bool = cap_is_control_request(&frame);
+            if is_request {
+                let handled: CapResult = cap_handle_reverse(holder, frame);
+                if handled.ended { return handled; };
+            } else {
+                return cap_ok_frame(frame);
+            };
+        } else {
+            let read: CapResult = cap_read_frame(holder, timeout_ms);
+            if read.ended { return read; };
+            let is_request: bool = cap_is_control_request(&read.frame);
+            if is_request {
+                let handled: CapResult =
+                    cap_handle_reverse(holder, read.frame);
+                if handled.ended { return handled; };
+            } else {
+                return read;
+            };
+        };
+    }
+    return cap_ended_result(cap_s("timeout"));
+}
+
+fn cap_control_success(response: JsonT) -> CapResult {
+    return match cap_field(cap_s("response"), &response) {
+        Some(inner) => { cap_ok_frame(inner) },
+        None => {
+            let empty: Vec<JsonTField> = Vec::new();
+            cap_ok_frame(JsonT::JObject(empty))
+        }
+    };
+}
+
+fn cap_control_response_result(response: JsonT) -> CapResult {
+    let is_success: bool = match cap_string_field(
+        cap_s("subtype"), &response)
+    {
+        Some(subtype) => { str_equal(subtype, cap_s("success")) },
+        None => { false }
+    };
+    if is_success {
+        return cap_control_success(response);
+    };
+    return match cap_string_field(cap_s("error"), &response) {
+        Some(error) => { cap_ended_result(error) },
+        None => {
+            cap_ended_result(cap_s(
+                "Claude Code control request failed"))
+        }
+    };
+}
+
+fn cap_control_matched(frame: JsonT) -> CapResult {
+    return match cap_field(cap_s("response"), &frame) {
+        Some(response) => { cap_control_response_result(response) },
+        None => {
+            let empty: Vec<JsonTField> = Vec::new();
+            cap_ok_frame(JsonT::JObject(empty))
+        }
+    };
+}
+
+struct CapDeadline {
+    has: bool,
+    at_ms: i64,
+}
+
+fn cap_deadline_of(
+    holder: &Vec<CapProc>, timeout_ms: Option<i64>
+) -> CapDeadline {
+    return match timeout_ms {
+        Some(ms) => {
+            CapDeadline { has: true, at_ms: cap_now_ms(holder) + ms }
+        },
+        None => { CapDeadline { has: false, at_ms: 0 } }
+    };
+}
+
+fn cap_deadline_remaining(
+    holder: &Vec<CapProc>, deadline: CapDeadline
+) -> Option<i64> {
+    if !deadline.has { return None; };
+    let left: i64 = deadline.at_ms - cap_now_ms(holder);
+    if left < 0 { left = 0; };
+    return Some(left);
+}
+
+fn cap_inbox_push(holder: &Vec<CapProc>, frame: JsonT) {
+    let inbox: Vec<Str> = holder[0].inbox;
+    inbox.push(json_t_to_string(frame));
+    holder[0].inbox = inbox;
+}
+
+// Send a control request and wait for its response, queueing
+// every other frame for the turn reader. Returns the inner
+// response object; an error subtype raises Ended.
+fn cap_control(
+    holder: &Vec<CapProc>, timeout_ms: Option<i64>, request: JsonT
+) -> CapResult {
+    let sent: CapResult = cap_send_control(holder, request);
+    if sent.ended { return sent; };
+    let id: Str = sent.id;
+    let deadline: CapDeadline = cap_deadline_of(holder, timeout_ms);
+    while true {
+        let remaining: Option<i64> =
+            cap_deadline_remaining(holder, deadline);
+        let read: CapResult = cap_read_frame(holder, remaining);
+        if read.ended { return read; };
+        let frame: JsonT = read.frame;
+        if cap_is_control_response_for(id, &frame) {
+            return cap_control_matched(frame);
+        };
+        let is_request: bool = cap_is_control_request(&frame);
+        if is_request {
+            let handled: CapResult = cap_handle_reverse(holder, frame);
+            if handled.ended { return handled; };
+        } else {
+            cap_inbox_push(holder, frame);
+        };
+    }
+    return cap_ended_result(cap_s("timeout"));
+}
+
+fn cap_control_subtype(
+    subtype: Str, fields: Vec<JsonTField>
+) -> JsonT {
+    let out: Vec<JsonTField> = Vec::new();
+    out.push(cap_jfield("subtype", cap_jstr(subtype)));
+    let i: i64 = 0;
+    while i < len(fields) {
+        out.push(fields[i]);
+        i = i + 1;
+    }
+    return JsonT::JObject(out);
+}
+
+// session.ts controls: set_model, apply_flag_settings
+// {effortLevel}, get_context_usage, interrupt.
+fn cap_set_model_timeout(
+    holder: &Vec<CapProc>, timeout_ms: i64, model: Str
+) -> CapResult {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(cap_jfield("model", cap_jstr(model)));
+    let result: CapResult = cap_control(
+        holder, Some(timeout_ms),
+        cap_control_subtype(cap_s("set_model"), fields));
+    if result.ended { return result; };
+    return cap_ok_unit();
+}
+
+fn cap_set_model(holder: &Vec<CapProc>, model: Str) -> CapResult {
+    return cap_set_model_timeout(holder, 30000, model);
+}
+
+fn cap_effort_request(effort: Option<Str>) -> JsonT {
+    let settings: Vec<JsonTField> = Vec::new();
+    match effort {
+        Some(e) => {
+            settings.push(cap_jfield("effortLevel", cap_jstr(e)));
+        },
+        None => {
+            settings.push(cap_jfield("effortLevel", JsonT::JNull));
+        }
+    }
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(cap_jfield("settings", JsonT::JObject(settings)));
+    return cap_control_subtype(cap_s("apply_flag_settings"), fields);
+}
+
+fn cap_set_effort(
+    holder: &Vec<CapProc>, effort: Option<Str>
+) -> CapResult {
+    let result: CapResult = cap_control(
+        holder, Some(30000), cap_effort_request(effort));
+    if result.ended { return result; };
+    return cap_ok_unit();
+}
+
+fn cap_context_usage_timeout(
+    holder: &Vec<CapProc>, timeout_ms: i64
+) -> CapResult {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(cap_jfield("detail", cap_jstr(cap_s("summary"))));
+    return cap_control(
+        holder, Some(timeout_ms),
+        cap_control_subtype(cap_s("get_context_usage"), fields));
+}
+
+fn cap_context_usage(holder: &Vec<CapProc>) -> CapResult {
+    return cap_context_usage_timeout(holder, 30000);
+}
+
+fn cap_interrupt(holder: &Vec<CapProc>) -> CapResult {
+    let fields: Vec<JsonTField> = Vec::new();
+    let result: CapResult = cap_control(
+        holder, Some(30000),
+        cap_control_subtype(cap_s("interrupt"), fields));
+    if result.ended { return result; };
+    return cap_ok_unit();
+}
+
+// Close stdin, give the child a moment, then kill. The
+// transcript on disk is what a later --resume reads.
+fn cap_close(holder: &Vec<CapProc>) {
+    holder[0].stdin_closed = true;
+    let deadline: i64 = cap_now_ms(holder) + 2000;
+    while true {
+        cap_poll_exit(holder);
+        if holder[0].has_exit { break; };
+        if cap_now_ms(holder) >= deadline { break; };
+        cap_sleep_ms(holder, 20);
+    }
+    if !holder[0].has_exit {
+        let signals: Vec<i64> = holder[0].signals;
+        signals.push(15);
+        holder[0].signals = signals;
+        cap_sleep_ms(holder, 200);
+        cap_poll_exit(holder);
+        if !holder[0].has_exit {
+            let signals2: Vec<i64> = holder[0].signals;
+            signals2.push(9);
+            holder[0].signals = signals2;
+        };
+    };
+    // Final blocking waitpid, errors (ECHILD) ignored; the
+    // original discards its result, so exit_status is NOT
+    // recorded here (only poll_exit records it).
+    if !holder[0].has_exit {
+        while holder[0].wait_idx < len(holder[0].waits) {
+            let wait: CapWait = holder[0].waits[holder[0].wait_idx];
+            holder[0].wait_idx = holder[0].wait_idx + 1;
+            if wait.kind != 0 { break; };
+        }
+    };
+    holder[0].ended = true;
+    holder[0].stdout_closed = true;
+}

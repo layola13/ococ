@@ -1,0 +1,4 @@
+name = "browser_rpc"
+deps = ["str_util", "float_bits_util", "message", "json"]
+entry = "src/browser_rpc.sla"
+oracle = "lib/browser_rpc.ml @181 baseline e5af7620 (+ lib/json.ml, lib/message.ml verbatim)"
