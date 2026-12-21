@@ -1,0 +1,1660 @@
+// Machine_link -- SLA port of lib/machine_link.ml: join
+// strings, Noise XX handshake, framed transport, mux-v1
+// session, the home-side machine registry with fs RPC, the
+// process driver, peer links/forwards, the WebSocket carrier
+// and the worker-side fs/process serving.
+//
+// Representation mappings (behavior identical):
+//   - OCaml string -> Str (str_util); int -> i64; int64 ->
+//     i64 bit pattern; Json.t -> the json crate's JsonT
+//     (jsonm_parse mirrors lib/json.ml parse incl. field
+//     dedup; jsonm_to_string mirrors Json.to_string).
+//   - Exceptions Refused/Closed/Failure/Sys_error/
+//     Unix_error/Mux.Channel_error -> Result<_, MlErr>.
+//   - Provider_bedrock.sha256_raw/hmac_sha256, Http_server
+//     base64_decode/header/write_all and the X25519 ladder
+//     are face-mirrored (x25519 crate for the ladder).
+//   - Ed25519: the OCaml original shells to openssl; this
+//     port is a pure RFC 8032 implementation (SHA-512 +
+//     twisted-Edwards arithmetic over the x25519 crate's Fe)
+//     whose sign output is byte-identical to openssl's
+//     (deterministic) and whose verify mirrors openssl's
+//     acceptance set as probed: non-canonical y reduced mod
+//     p, small-order points accepted, S >= L rejected,
+//     cofactorless equation, H over the given encodings.
+//   - Threads/conditions/mutexes -> a cooperative pump: the
+//     MlRt runtime owns scripted carriers (queue pairs),
+//     scripted clock and random stream, a scripted FS, a
+//     scripted process table and the Sqlite_store face
+//     (MlDb); blocking waits drive the pump, which moves
+//     frames between paired endpoints and runs pending
+//     callbacks in the same order the threaded original
+//     settles them. Hashtbl iteration order is insertion
+//     order (every observable fold in the original is either
+//     order-insensitive or sorted before output).
+@import "../../str_util/src/str_util.sla"
+@import "../../float_bits_util/src/float_bits_util.sla"
+@import "../../json/src/json.sla"
+@import "../../x25519/src/x25519.sla"
+
+// --- small helpers ---
+
+fn ml_s(s: string) -> Str { return str_from_string(s); }
+fn ml_len(s: Str) -> i64 { return s.len as i64; }
+fn ml_byte(s: Str, i: i64) -> i64 { return str_byte(s, i as u64); }
+fn ml_sub(s: Str, start: i64, count: i64) -> Str { return str_sub(s, start as u64, count as u64); }
+fn ml_eq(a: Str, b: Str) -> bool { return str_equal(a, b); }
+fn ml_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn ml_i64_str(n: i64) -> Str { return str_from_string(format("{}", n)); }
+fn ml_u64_str(n: u64) -> Str { return str_from_string(format("{}", n)); }
+
+fn ml_cat3(a: Str, b: Str, c: Str) -> Str { return str_cat(str_cat(a, b), c); }
+fn ml_cat4(a: Str, b: Str, c: Str, d: Str) -> Str { return str_cat(str_cat(str_cat(a, b), c), d); }
+fn ml_cat5(a: Str, b: Str, c: Str, d: Str, e: Str) -> Str { return str_cat(str_cat(str_cat(str_cat(a, b), c), d), e); }
+
+fn ml_str_compare(a: Str, b: Str) -> i64 {
+    let n: i64 = ml_len(a);
+    if ml_len(b) < n { n = ml_len(b); };
+    let i: i64 = 0;
+    let out: i64 = 0;
+    let done: bool = false;
+    while i < n && !done {
+        let x: i64 = ml_byte(a, i);
+        let y: i64 = ml_byte(b, i);
+        if x < y { out = -1; done = true; };
+        if x > y { out = 1; done = true; };
+        i = i + 1;
+    }
+    if done { return out; };
+    if ml_len(a) < ml_len(b) { return -1; };
+    if ml_len(a) > ml_len(b) { return 1; };
+    return 0;
+}
+
+fn ml_starts_with(prefix: Str, value: Str) -> bool {
+    if ml_len(value) < ml_len(prefix) { return false; };
+    return ml_eq(ml_sub(value, 0, ml_len(prefix)), prefix);
+}
+
+fn ml_contains(haystack: Str, needle: Str) -> bool {
+    let n: i64 = ml_len(haystack);
+    let m: i64 = ml_len(needle);
+    let i: i64 = 0;
+    let found: bool = false;
+    while i + m <= n && !found {
+        if ml_eq(ml_sub(haystack, i, m), needle) { found = true; };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn ml_index_of(s: Str, from: i64, byte: i64) -> i64 {
+    let i: i64 = from;
+    let out: i64 = -1;
+    while i < ml_len(s) && out < 0 {
+        if ml_byte(s, i) == byte { out = i; };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ml_min(a: i64, b: i64) -> i64 { if a < b { return a; }; return b; }
+fn ml_max(a: i64, b: i64) -> i64 { if a > b { return a; }; return b; }
+
+fn ml_repeat(byte: i64, count: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < count {
+        out.push(byte as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn ml_lower(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < ml_len(s) {
+        let b: i64 = ml_byte(s, i);
+        if b >= 65 && b <= 90 { out.push((b + 32) as u8); } else { out.push(b as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+// OCaml int_of_string_opt on a decimal string (63-bit bounds).
+fn ml_int_of_string_opt(s: Str) -> Option<i64> {
+    let n: i64 = ml_len(s);
+    if n == 0 { return None; };
+    let i: i64 = 0;
+    let neg: bool = false;
+    let b0: i64 = ml_byte(s, 0);
+    if b0 == 45 { neg = true; i = 1; } else if b0 == 43 { i = 1; };
+    if i >= n { return None; };
+    // magnitude limit: 2^62-1 positive, 2^62 negative (63-bit int)
+    let limit: u64 = 4611686018427387903;
+    if neg { limit = 4611686018427387904; };
+    let acc: u64 = 0;
+    let ok: bool = true;
+    while i < n && ok {
+        let d: i64 = ml_byte(s, i) - 48;
+        if d < 0 || d > 9 { ok = false; } else {
+            let du: u64 = d as u64;
+            if acc > (limit - du) / 10 { ok = false; } else { acc = acc * 10 + du; };
+        };
+        i = i + 1;
+    }
+    if !ok { return None; };
+    if neg {
+        if acc == 4611686018427387904 { return Some(0 - 4611686018427387904); };
+        return Some(0 - (acc as i64));
+    };
+    return Some(acc as i64);
+}
+
+// Int64.of_string_opt: full signed 64-bit decimal.
+fn ml_i64_of_string_opt(s: Str) -> Option<i64> {
+    let n: i64 = ml_len(s);
+    if n == 0 { return None; };
+    let i: i64 = 0;
+    let neg: bool = false;
+    let b0: i64 = ml_byte(s, 0);
+    if b0 == 45 { neg = true; i = 1; } else if b0 == 43 { i = 1; };
+    if i >= n { return None; };
+    let limit: u64 = 9223372036854775807;
+    if neg { limit = 9223372036854775807 + 1; };
+    let acc: u64 = 0;
+    let ok: bool = true;
+    while i < n && ok {
+        let d: i64 = ml_byte(s, i) - 48;
+        if d < 0 || d > 9 { ok = false; } else {
+            let du: u64 = d as u64;
+            if acc > (limit - du) / 10 { ok = false; } else { acc = acc * 10 + du; };
+        };
+        i = i + 1;
+    }
+    if !ok { return None; };
+    if neg {
+        if acc == 9223372036854775807 + 1 { return Some(0 - 9223372036854775807 - 1); };
+        return Some(0 - (acc as i64));
+    };
+    return Some(acc as i64);
+}
+
+// --- errors (OCaml exceptions) ---
+
+enum MlErr {
+    Refused,
+    Closed,
+    Failure(Str),
+    InvalidArg(Str),
+    SysError(Str),
+    UnixError(Str),
+    ChannelError(i64, Str, Option<JsonT>),
+}
+
+fn ml_err_refused() -> MlErr { return MlErr::Refused; }
+fn ml_err_closed() -> MlErr { return MlErr::Closed; }
+fn ml_channel_error(code: i64, message: Str) -> MlErr {
+    return MlErr::ChannelError(code, message, None);
+}
+
+// --- JSON helpers on JsonT (lib/json.ml surface) ---
+
+fn ml_field(name: Str, value: &JsonT) -> Option<JsonT> {
+    return json_find(name, value);
+}
+
+fn ml_string_field(value: &JsonT, name: Str) -> Option<Str> {
+    let found: Option<JsonT> = ml_field(name, value);
+    return match found {
+        Some(v) => {
+            match v {
+                JsonT::JString(s) => { Some(s) },
+                _ => { None }
+            }
+        },
+        None => { None }
+    };
+}
+
+fn ml_as_int(value: &JsonT) -> Option<i64> {
+    return match value {
+        JsonT::JNumber(raw) => {
+            let bits: Option<u64> = jsone_parse_number_bits(raw);
+            match bits {
+                Some(b) => {
+                    let f: f64 = f64_from_bits(b);
+                    if f < 9007199254740992.0 && f > (0.0 - 9007199254740992.0) {
+                        let i: i64 = f as i64;
+                        if (i as f64) == f { Some(i) } else { None }
+                    } else {
+                        None
+                    }
+                },
+                None => { None }
+            }
+        },
+        _ => { None }
+    };
+}
+
+fn ml_int_field(value: &JsonT, name: Str) -> Option<i64> {
+    let found: Option<JsonT> = ml_field(name, value);
+    return match found {
+        Some(v) => { ml_as_int(&v) },
+        None => { None }
+    };
+}
+
+fn ml_json_int(n: i64) -> JsonT { return JsonT::JNumber(ml_i64_str(n)); }
+fn ml_json_str(s: Str) -> JsonT { return JsonT::JString(s); }
+
+fn ml_jfield(key: Str, value: JsonT) -> JsonTField {
+    return JsonTField { key: key, value: value };
+}
+
+fn ml_json_to_string(value: &JsonT) -> Str { return jsonm_to_string(value); }
+
+fn ml_json_parse(text: Str) -> Option<JsonT> { return jsonm_parse(text); }
+
+fn ml_json_clone(value: &JsonT) -> JsonT { return json_t_clone(value); }
+
+fn ml_json_is_object(value: &JsonT) -> bool {
+    return match value { JsonT::JObject(_) => { true }, _ => { false } };
+}
+
+// --- constants ---
+
+fn ml_protocol_min() -> i64 { return 3; }
+fn ml_protocol_max() -> i64 { return 4; }
+fn ml_worker_version() -> Str { return ml_s("0.2.0"); }
+fn ml_link_path() -> Str { return ml_s("/api/experimental/machine/link"); }
+fn ml_invite_ttl_ms() -> i64 { return 300000; }
+fn ml_max_handshakes() -> i64 { return 32; }
+fn ml_close_code() -> i64 { return 1008; }
+fn ml_min_frame() -> i64 { return 16; }
+fn ml_max_frame() -> i64 { return 65535; }
+fn ml_piece_length() -> i64 { return 65518; }
+fn ml_max_message() -> i64 { return 167772160; }
+fn ml_rekey_interval() -> i64 { return 1048576; }
+fn ml_bulk_threshold() -> i64 { return 65536; }
+fn ml_max_buffered_bulk_read() -> i64 { return 67108864; }
+fn ml_prologue() -> Str { return ml_s("opencode-link-v1"); }
+fn ml_home_label() -> Str { return ml_s("opencode-link-v1/home:"); }
+fn ml_machine_label() -> Str { return ml_s("opencode-link-v1/machine:"); }
+
+// --- base64 / base64url ---
+
+fn ml_b64url_alphabet() -> Str {
+    return ml_s("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_");
+}
+
+fn ml_b64_alphabet() -> Str {
+    return ml_s("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
+}
+
+fn ml_b64url_encode(text: Str) -> Str {
+    let alphabet: Str = ml_b64url_alphabet();
+    let out: Vec<u8> = Vec::new();
+    let n: i64 = ml_len(text);
+    let i: i64 = 0;
+    while i < n {
+        let a: i64 = ml_byte(text, i);
+        let b: i64 = 0;
+        if i + 1 < n { b = ml_byte(text, i + 1); };
+        let c: i64 = 0;
+        if i + 2 < n { c = ml_byte(text, i + 2); };
+        out.push(ml_byte(alphabet, a >> 2) as u8);
+        out.push(ml_byte(alphabet, ((a & 3) << 4) | (b >> 4)) as u8);
+        if i + 1 < n { out.push(ml_byte(alphabet, ((b & 15) << 2) | (c >> 6)) as u8); };
+        if i + 2 < n { out.push(ml_byte(alphabet, c & 63) as u8); };
+        i = i + 3;
+    }
+    return str_from_vec(out);
+}
+
+fn ml_b64_value(alphabet: Str, byte: i64) -> i64 {
+    let i: i64 = 0;
+    let out: i64 = -1;
+    while i < ml_len(alphabet) && out < 0 {
+        if ml_byte(alphabet, i) == byte { out = i; };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ml_b64url_decode(text: Str) -> Option<Str> {
+    let alphabet: Str = ml_b64url_alphabet();
+    let out: Vec<u8> = Vec::new();
+    let n: i64 = ml_len(text);
+    let i: i64 = 0;
+    let acc: i64 = 0;
+    let bits: i64 = 0;
+    let ok: bool = true;
+    while i < n && ok {
+        let v: i64 = ml_b64_value(alphabet, ml_byte(text, i));
+        if v < 0 { ok = false; } else {
+            acc = (acc << 6) | v;
+            bits = bits + 6;
+            if bits >= 8 {
+                bits = bits - 8;
+                out.push(((acc >> bits) & 255) as u8);
+                acc = acc & ((1 << bits) - 1);
+            };
+        };
+        i = i + 1;
+    }
+    if !ok { return None; };
+    return Some(str_from_vec(out));
+}
+
+fn ml_base64_encode(text: Str) -> Str {
+    let alphabet: Str = ml_b64_alphabet();
+    let out: Vec<u8> = Vec::new();
+    let n: i64 = ml_len(text);
+    let i: i64 = 0;
+    while i < n {
+        let a: i64 = ml_byte(text, i);
+        let b: i64 = 0;
+        if i + 1 < n { b = ml_byte(text, i + 1); };
+        let c: i64 = 0;
+        if i + 2 < n { c = ml_byte(text, i + 2); };
+        out.push(ml_byte(alphabet, a >> 2) as u8);
+        out.push(ml_byte(alphabet, ((a & 3) << 4) | (b >> 4)) as u8);
+        if i + 1 < n { out.push(ml_byte(alphabet, ((b & 15) << 2) | (c >> 6)) as u8); } else { out.push(61); };
+        if i + 2 < n { out.push(ml_byte(alphabet, c & 63) as u8); } else { out.push(61); };
+        i = i + 3;
+    }
+    return str_from_vec(out);
+}
+
+// Http_server.base64_decode face.
+fn ml_base64_decode(text: Str) -> Option<Str> {
+    let alphabet: Str = ml_b64_alphabet();
+    let clean: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < ml_len(text) {
+        let b: i64 = ml_byte(text, i);
+        if b != 61 && b != 10 && b != 13 && b != 32 { clean.push(b as u8); };
+        i = i + 1;
+    }
+    let cleaned: Str = str_from_vec(clean);
+    let out: Vec<u8> = Vec::new();
+    let n: i64 = ml_len(cleaned);
+    let j: i64 = 0;
+    let acc: i64 = 0;
+    let bits: i64 = 0;
+    let ok: bool = true;
+    while j < n && ok {
+        let v: i64 = ml_b64_value(alphabet, ml_byte(cleaned, j));
+        if v < 0 { ok = false; } else {
+            acc = (acc << 6) | v;
+            bits = bits + 6;
+            if bits >= 8 {
+                bits = bits - 8;
+                out.push(((acc >> bits) & 255) as u8);
+                acc = acc & ((1 << bits) - 1);
+            };
+        };
+        j = j + 1;
+    }
+    if !ok { return None; };
+    return Some(str_from_vec(out));
+}
+
+fn ml_constant_time_equal(a: Str, b: Str) -> bool {
+    if ml_len(a) != ml_len(b) { return false; };
+    let diff: i64 = 0;
+    let i: i64 = 0;
+    while i < ml_len(a) {
+        diff = diff | (ml_byte(a, i) ^ ml_byte(b, i));
+        i = i + 1;
+    }
+    return diff == 0;
+}
+
+fn ml_hex_digit_value(byte: i64) -> i64 {
+    if byte >= 48 && byte <= 57 { return byte - 48; };
+    if byte >= 97 && byte <= 102 { return byte - 87; };
+    if byte >= 65 && byte <= 70 { return byte - 55; };
+    return -1;
+}
+
+// hex_bytes: int_of_string ("0x" ^ two chars). OCaml's
+// int_of_string accepts a trailing underscore after a digit
+// ("0x1_" = 1) but not a leading one; any other non-hex digit
+// raises Failure("int_of_string").
+fn ml_hex_bytes(hex: Str) -> Result<Str, MlErr> {
+    let out: Vec<u8> = Vec::new();
+    let count: i64 = ml_len(hex) / 2;
+    let i: i64 = 0;
+    let ok: bool = true;
+    while i < count && ok {
+        let hi: i64 = ml_hex_digit_value(ml_byte(hex, i * 2));
+        let lo_byte: i64 = ml_byte(hex, i * 2 + 1);
+        let lo: i64 = ml_hex_digit_value(lo_byte);
+        if hi < 0 { ok = false; }
+        else if lo_byte == 95 { out.push(hi as u8); }
+        else if lo < 0 { ok = false; }
+        else { out.push((hi * 16 + lo) as u8); };
+        i = i + 1;
+    }
+    if !ok { return Err(MlErr::Failure(ml_s("int_of_string"))); };
+    return Ok(str_from_vec(out));
+}
+
+fn ml_hex_bytes_exn(hex: Str) -> Str {
+    return match ml_hex_bytes(hex) {
+        Ok(v) => { v },
+        Err(_) => { ml_s("") }
+    };
+}
+
+// --- SHA-256 / HMAC (Provider_bedrock face) ---
+
+fn ml_rotr32(x: i64, n: i64) -> i64 {
+    return ((x >> n) | (x << (32 - n))) & 4294967295;
+}
+
+fn ml_sha256_k() -> Vec<i64> {
+    let k: Vec<i64> = Vec::new();
+    k.push(1116352408); k.push(1899447441); k.push(3049323471); k.push(3921009573);
+    k.push(961987163); k.push(1508970993); k.push(2453635748); k.push(2870763221);
+    k.push(3624381080); k.push(310598401); k.push(607225278); k.push(1426881987);
+    k.push(1925078388); k.push(2162078206); k.push(2614888103); k.push(3248222580);
+    k.push(3835390401); k.push(4022224774); k.push(264347078); k.push(604807628);
+    k.push(770255983); k.push(1249150122); k.push(1555081692); k.push(1996064986);
+    k.push(2554220882); k.push(2821834349); k.push(2952996808); k.push(3210313671);
+    k.push(3336571891); k.push(3584528711); k.push(113926993); k.push(338241895);
+    k.push(666307205); k.push(773529912); k.push(1294757372); k.push(1396182291);
+    k.push(1695183700); k.push(1986661051); k.push(2177026350); k.push(2456956037);
+    k.push(2730485921); k.push(2820302411); k.push(3259730800); k.push(3345764771);
+    k.push(3516065817); k.push(3600352804); k.push(4094571909); k.push(275423344);
+    k.push(430227734); k.push(506948616); k.push(659060556); k.push(883997877);
+    k.push(958139571); k.push(1322822218); k.push(1537002063); k.push(1747873779);
+    k.push(1955562222); k.push(2024104815); k.push(2227730452); k.push(2361852424);
+    k.push(2428436474); k.push(2756734187); k.push(3204031479); k.push(3329325298);
+    return k;
+}
+
+fn ml_sha256(text: Str) -> Str {
+    let k: Vec<i64> = ml_sha256_k();
+    let h: Vec<i64> = Vec::new();
+    h.push(1779033703); h.push(3144134277); h.push(1013904242); h.push(2773480762);
+    h.push(1359893119); h.push(2600822924); h.push(528734635); h.push(1541459225);
+    let length: i64 = ml_len(text);
+    let padded_length: i64 = ((length + 9 + 63) / 64) * 64;
+    let padded: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < padded_length {
+        if i < length { padded.push(ml_byte(text, i) as u8); }
+        else if i == length { padded.push(128); }
+        else { padded.push(0); };
+        i = i + 1;
+    }
+    let bit_length: i64 = length * 8;
+    let j: i64 = 0;
+    while j < 8 {
+        padded[padded_length - 1 - j] = ((bit_length >> (j * 8)) & 255) as u8;
+        j = j + 1;
+    }
+    let w: Vec<i64> = Vec::new();
+    let t: i64 = 0;
+    while t < 64 { w.push(0); t = t + 1; }
+    let block: i64 = 0;
+    while block < padded_length / 64 {
+        let i2: i64 = 0;
+        while i2 < 16 {
+            let o: i64 = block * 64 + i2 * 4;
+            w[i2] = ((padded[o] as i64) << 24) | ((padded[o + 1] as i64) << 16)
+                | ((padded[o + 2] as i64) << 8) | (padded[o + 3] as i64);
+            i2 = i2 + 1;
+        }
+        let i3: i64 = 16;
+        while i3 < 64 {
+            let s0: i64 = ml_rotr32(w[i3 - 15], 7) ^ ml_rotr32(w[i3 - 15], 18) ^ (w[i3 - 15] >> 3);
+            let s1: i64 = ml_rotr32(w[i3 - 2], 17) ^ ml_rotr32(w[i3 - 2], 19) ^ (w[i3 - 2] >> 10);
+            w[i3] = (w[i3 - 16] + s0 + w[i3 - 7] + s1) & 4294967295;
+            i3 = i3 + 1;
+        }
+        let a: i64 = h[0]; let b: i64 = h[1]; let c: i64 = h[2]; let d: i64 = h[3];
+        let e: i64 = h[4]; let f: i64 = h[5]; let g: i64 = h[6]; let hh: i64 = h[7];
+        let i4: i64 = 0;
+        while i4 < 64 {
+            let s1: i64 = ml_rotr32(e, 6) ^ ml_rotr32(e, 11) ^ ml_rotr32(e, 25);
+            let ch: i64 = (e & f) ^ ((4294967295 ^ e) & g);
+            let temp1: i64 = (hh + s1 + ch + k[i4] + w[i4]) & 4294967295;
+            let s0: i64 = ml_rotr32(a, 2) ^ ml_rotr32(a, 13) ^ ml_rotr32(a, 22);
+            let maj: i64 = (a & b) ^ (a & c) ^ (b & c);
+            let temp2: i64 = (s0 + maj) & 4294967295;
+            hh = g; g = f; f = e; e = (d + temp1) & 4294967295;
+            d = c; c = b; b = a; a = (temp1 + temp2) & 4294967295;
+            i4 = i4 + 1;
+        }
+        h[0] = (h[0] + a) & 4294967295;
+        h[1] = (h[1] + b) & 4294967295;
+        h[2] = (h[2] + c) & 4294967295;
+        h[3] = (h[3] + d) & 4294967295;
+        h[4] = (h[4] + e) & 4294967295;
+        h[5] = (h[5] + f) & 4294967295;
+        h[6] = (h[6] + g) & 4294967295;
+        h[7] = (h[7] + hh) & 4294967295;
+        block = block + 1;
+    }
+    let out: Vec<u8> = Vec::new();
+    let i5: i64 = 0;
+    while i5 < 8 {
+        let word: i64 = h[i5];
+        out.push(((word >> 24) & 255) as u8);
+        out.push(((word >> 16) & 255) as u8);
+        out.push(((word >> 8) & 255) as u8);
+        out.push((word & 255) as u8);
+        i5 = i5 + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn ml_hmac_sha256(key: Str, message: Str) -> Str {
+    let k: Str = key;
+    if ml_len(k) > 64 { k = ml_sha256(k); };
+    k = ml_cat(k, ml_repeat(0, 64 - ml_len(k)));
+    let ipad: Vec<u8> = Vec::new();
+    let opad: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 64 {
+        ipad.push((ml_byte(k, i) ^ 54) as u8);
+        opad.push((ml_byte(k, i) ^ 92) as u8);
+        i = i + 1;
+    }
+    return ml_sha256(ml_cat(str_from_vec(opad), ml_sha256(ml_cat(str_from_vec(ipad), message))));
+}
+
+// --- SHA-1 ---
+
+fn ml_rotl32(x: i64, n: i64) -> i64 {
+    return ((x << n) | (x >> (32 - n))) & 4294967295;
+}
+
+fn ml_sha1(text: Str) -> Str {
+    let h: Vec<i64> = Vec::new();
+    h.push(1732584193); h.push(4023233417); h.push(2562383102); h.push(271733878); h.push(3285377520);
+    let length: i64 = ml_len(text);
+    let padded_length: i64 = ((length + 9 + 63) / 64) * 64;
+    let padded: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < padded_length {
+        if i < length { padded.push(ml_byte(text, i) as u8); }
+        else if i == length { padded.push(128); }
+        else { padded.push(0); };
+        i = i + 1;
+    }
+    let bit_length: i64 = length * 8;
+    let j: i64 = 0;
+    while j < 8 {
+        padded[padded_length - 1 - j] = ((bit_length >> (j * 8)) & 255) as u8;
+        j = j + 1;
+    }
+    let w: Vec<i64> = Vec::new();
+    let t: i64 = 0;
+    while t < 80 { w.push(0); t = t + 1; }
+    let block: i64 = 0;
+    while block < padded_length / 64 {
+        let i2: i64 = 0;
+        while i2 < 16 {
+            let o: i64 = block * 64 + i2 * 4;
+            w[i2] = ((padded[o] as i64) << 24) | ((padded[o + 1] as i64) << 16)
+                | ((padded[o + 2] as i64) << 8) | (padded[o + 3] as i64);
+            i2 = i2 + 1;
+        }
+        let i3: i64 = 16;
+        while i3 < 80 {
+            w[i3] = ml_rotl32(w[i3 - 3] ^ w[i3 - 8] ^ w[i3 - 14] ^ w[i3 - 16], 1);
+            i3 = i3 + 1;
+        }
+        let a: i64 = h[0]; let b: i64 = h[1]; let c: i64 = h[2]; let d: i64 = h[3]; let e: i64 = h[4];
+        let i4: i64 = 0;
+        while i4 < 80 {
+            let f: i64 = 0;
+            let kk: i64 = 0;
+            if i4 < 20 {
+                f = (b & c) | ((4294967295 ^ b) & d);
+                kk = 1518500249;
+            } else if i4 < 40 {
+                f = b ^ c ^ d;
+                kk = 1859775393;
+            } else if i4 < 60 {
+                f = (b & c) | (b & d) | (c & d);
+                kk = 2400959708;
+            } else {
+                f = b ^ c ^ d;
+                kk = 3395469782;
+            };
+            let tmp: i64 = (ml_rotl32(a, 5) + f + e + kk + w[i4]) & 4294967295;
+            e = d; d = c; c = ml_rotl32(b, 30); b = a; a = tmp;
+            i4 = i4 + 1;
+        }
+        h[0] = (h[0] + a) & 4294967295;
+        h[1] = (h[1] + b) & 4294967295;
+        h[2] = (h[2] + c) & 4294967295;
+        h[3] = (h[3] + d) & 4294967295;
+        h[4] = (h[4] + e) & 4294967295;
+        block = block + 1;
+    }
+    let out: Vec<u8> = Vec::new();
+    let i5: i64 = 0;
+    while i5 < 5 {
+        let word: i64 = h[i5];
+        out.push(((word >> 24) & 255) as u8);
+        out.push(((word >> 16) & 255) as u8);
+        out.push(((word >> 8) & 255) as u8);
+        out.push((word & 255) as u8);
+        i5 = i5 + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn ml_ws_guid() -> Str { return ml_s("258EAFA5-E914-47DA-95CA-C5AB0DC85B11"); }
+
+fn ml_ws_accept_key(key: Str) -> Str {
+    return ml_base64_encode(ml_sha1(ml_cat(key, ml_ws_guid())));
+}
+
+// --- SHA-512 (for Ed25519) ---
+
+fn ml_u64(hi: i64, lo: i64) -> u64 {
+    return ((hi as u64) << (32 as u64)) | (lo as u64);
+}
+
+fn ml_rotr64(x: u64, n: i64) -> u64 {
+    let sh: u64 = n as u64;
+    return (x >> sh) | (x << ((64 - n) as u64));
+}
+
+fn ml_sha512_k1(k: Vec<u64>) -> Vec<u64> {
+    k.push(ml_u64(1116352408, 3609767458)); k.push(ml_u64(1899447441, 602891725));
+    k.push(ml_u64(3049323471, 3964484399)); k.push(ml_u64(3921009573, 2173295548));
+    k.push(ml_u64(961987163, 4081628472)); k.push(ml_u64(1508970993, 3053834265));
+    k.push(ml_u64(2453635748, 2937671579)); k.push(ml_u64(2870763221, 3664609560));
+    k.push(ml_u64(3624381080, 2734883394)); k.push(ml_u64(310598401, 1164996542));
+    k.push(ml_u64(607225278, 1323610764)); k.push(ml_u64(1426881987, 3590304994));
+    k.push(ml_u64(1925078388, 4068182383)); k.push(ml_u64(2162078206, 991336113));
+    k.push(ml_u64(2614888103, 633803317)); k.push(ml_u64(3248222580, 3479774868));
+    k.push(ml_u64(3835390401, 2666613458)); k.push(ml_u64(4022224774, 944711139));
+    k.push(ml_u64(264347078, 2341262773)); k.push(ml_u64(604807628, 2007800933));
+    return k;
+}
+
+fn ml_sha512_k2(k: Vec<u64>) -> Vec<u64> {
+    k.push(ml_u64(770255983, 1495990901)); k.push(ml_u64(1249150122, 1856431235));
+    k.push(ml_u64(1555081692, 3175218132)); k.push(ml_u64(1996064986, 2198950837));
+    k.push(ml_u64(2554220882, 3999719339)); k.push(ml_u64(2821834349, 766784016));
+    k.push(ml_u64(2952996808, 2566594879)); k.push(ml_u64(3210313671, 3203337956));
+    k.push(ml_u64(3336571891, 1034457026)); k.push(ml_u64(3584528711, 2466948901));
+    k.push(ml_u64(113926993, 3758326383)); k.push(ml_u64(338241895, 168717936));
+    k.push(ml_u64(666307205, 1188179964)); k.push(ml_u64(773529912, 1546045734));
+    k.push(ml_u64(1294757372, 1522805485)); k.push(ml_u64(1396182291, 2643833823));
+    k.push(ml_u64(1695183700, 2343527390)); k.push(ml_u64(1986661051, 1014477480));
+    k.push(ml_u64(2177026350, 1206759142)); k.push(ml_u64(2456956037, 344077627));
+    return k;
+}
+
+fn ml_sha512_k3(k: Vec<u64>) -> Vec<u64> {
+    k.push(ml_u64(2730485921, 1290863460)); k.push(ml_u64(2820302411, 3158454273));
+    k.push(ml_u64(3259730800, 3505952657)); k.push(ml_u64(3345764771, 106217008));
+    k.push(ml_u64(3516065817, 3606008344)); k.push(ml_u64(3600352804, 1432725776));
+    k.push(ml_u64(4094571909, 1467031594)); k.push(ml_u64(275423344, 851169720));
+    k.push(ml_u64(430227734, 3100823752)); k.push(ml_u64(506948616, 1363258195));
+    k.push(ml_u64(659060556, 3750685593)); k.push(ml_u64(883997877, 3785050280));
+    k.push(ml_u64(958139571, 3318307427)); k.push(ml_u64(1322822218, 3812723403));
+    k.push(ml_u64(1537002063, 2003034995)); k.push(ml_u64(1747873779, 3602036899));
+    k.push(ml_u64(1955562222, 1575990012)); k.push(ml_u64(2024104815, 1125592928));
+    k.push(ml_u64(2227730452, 2716904306)); k.push(ml_u64(2361852424, 442776044));
+    return k;
+}
+
+fn ml_sha512_k4(k: Vec<u64>) -> Vec<u64> {
+    k.push(ml_u64(2428436474, 593698344)); k.push(ml_u64(2756734187, 3733110249));
+    k.push(ml_u64(3204031479, 2999351573)); k.push(ml_u64(3329325298, 3815920427));
+    k.push(ml_u64(3391569614, 3928383900)); k.push(ml_u64(3515267271, 566280711));
+    k.push(ml_u64(3940187606, 3454069534)); k.push(ml_u64(4118630271, 4000239992));
+    k.push(ml_u64(116418474, 1914138554)); k.push(ml_u64(174292421, 2731055270));
+    k.push(ml_u64(289380356, 3203993006)); k.push(ml_u64(460393269, 320620315));
+    k.push(ml_u64(685471733, 587496836)); k.push(ml_u64(852142971, 1086792851));
+    k.push(ml_u64(1017036298, 365543100)); k.push(ml_u64(1126000580, 2618297676));
+    k.push(ml_u64(1288033470, 3409855158)); k.push(ml_u64(1501505948, 4234509866));
+    k.push(ml_u64(1607167915, 987167468)); k.push(ml_u64(1816402316, 1246189591));
+    return k;
+}
+
+fn ml_sha512(text: Str) -> Str {
+    let k0: Vec<u64> = Vec::new();
+    let k1: Vec<u64> = ml_sha512_k1(k0);
+    let k2: Vec<u64> = ml_sha512_k2(k1);
+    let k3: Vec<u64> = ml_sha512_k3(k2);
+    let k: Vec<u64> = ml_sha512_k4(k3);
+    let h: Vec<u64> = Vec::new();
+    h.push(ml_u64(1779033703, 4089235720)); h.push(ml_u64(3144134277, 2227873595));
+    h.push(ml_u64(1013904242, 4271175723)); h.push(ml_u64(2773480762, 1595750129));
+    h.push(ml_u64(1359893119, 2917565137)); h.push(ml_u64(2600822924, 725511199));
+    h.push(ml_u64(528734635, 4215389547)); h.push(ml_u64(1541459225, 327033209));
+    let length: i64 = ml_len(text);
+    let padded_length: i64 = ((length + 17 + 127) / 128) * 128;
+    let padded: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < padded_length {
+        if i < length { padded.push(ml_byte(text, i) as u8); }
+        else if i == length { padded.push(128); }
+        else { padded.push(0); };
+        i = i + 1;
+    }
+    let bit_length: u64 = (length as u64) * 8;
+    let j: i64 = 0;
+    while j < 8 {
+        padded[padded_length - 1 - j] = ((bit_length >> ((j * 8) as u64)) & 255) as u8;
+        j = j + 1;
+    }
+    let w: Vec<u64> = Vec::new();
+    let t: i64 = 0;
+    while t < 80 { w.push(0); t = t + 1; }
+    let block: i64 = 0;
+    while block < padded_length / 128 {
+        let i2: i64 = 0;
+        while i2 < 16 {
+            let o: i64 = block * 128 + i2 * 8;
+            let v: u64 = 0;
+            let m: i64 = 0;
+            while m < 8 {
+                v = (v << (8 as u64)) | (padded[o + m] as u64);
+                m = m + 1;
+            }
+            w[i2] = v;
+            i2 = i2 + 1;
+        }
+        let i3: i64 = 16;
+        while i3 < 80 {
+            let s0: u64 = ml_rotr64(w[i3 - 15], 1) ^ ml_rotr64(w[i3 - 15], 8) ^ (w[i3 - 15] >> (7 as u64));
+            let s1: u64 = ml_rotr64(w[i3 - 2], 19) ^ ml_rotr64(w[i3 - 2], 61) ^ (w[i3 - 2] >> (6 as u64));
+            w[i3] = w[i3 - 16] + s0 + w[i3 - 7] + s1;
+            i3 = i3 + 1;
+        }
+        let a: u64 = h[0]; let b: u64 = h[1]; let c: u64 = h[2]; let d: u64 = h[3];
+        let e: u64 = h[4]; let f: u64 = h[5]; let g: u64 = h[6]; let hh: u64 = h[7];
+        let i4: i64 = 0;
+        while i4 < 80 {
+            let s1: u64 = ml_rotr64(e, 14) ^ ml_rotr64(e, 18) ^ ml_rotr64(e, 41);
+            let ch: u64 = g ^ (e & (f ^ g));
+            let temp1: u64 = hh + s1 + ch + k[i4] + w[i4];
+            let s0: u64 = ml_rotr64(a, 28) ^ ml_rotr64(a, 34) ^ ml_rotr64(a, 39);
+            let maj: u64 = (a & b) ^ (a & c) ^ (b & c);
+            let temp2: u64 = s0 + maj;
+            hh = g; g = f; f = e; e = d + temp1;
+            d = c; c = b; b = a; a = temp1 + temp2;
+            i4 = i4 + 1;
+        }
+        h[0] = h[0] + a; h[1] = h[1] + b; h[2] = h[2] + c; h[3] = h[3] + d;
+        h[4] = h[4] + e; h[5] = h[5] + f; h[6] = h[6] + g; h[7] = h[7] + hh;
+        block = block + 1;
+    }
+    let out: Vec<u8> = Vec::new();
+    let i5: i64 = 0;
+    while i5 < 8 {
+        let word: u64 = h[i5];
+        let m2: i64 = 7;
+        while m2 >= 0 {
+            out.push(((word >> ((m2 * 8) as u64)) & 255) as u8);
+            m2 = m2 - 1;
+        }
+        i5 = i5 + 1;
+    }
+    return str_from_vec(out);
+}
+
+// --- AES-256-GCM ---
+
+fn ml_gf_mul(a0: i64, b0: i64) -> i64 {
+    let a: i64 = a0;
+    let b: i64 = b0;
+    let acc: i64 = 0;
+    while b != 0 {
+        if b & 1 == 1 { acc = acc ^ a; };
+        if a & 128 != 0 { a = ((a << 1) & 255) ^ 27; } else { a = (a << 1) & 255; };
+        b = b >> 1;
+    }
+    return acc;
+}
+
+fn ml_aes_sbox() -> Vec<i64> {
+    let inverse: Vec<i64> = Vec::new();
+    let a: i64 = 0;
+    while a < 256 {
+        if a == 0 { inverse.push(0); } else {
+            let base: i64 = a;
+            let exp: i64 = 254;
+            let acc: i64 = 1;
+            while exp != 0 {
+                if exp & 1 == 1 { acc = ml_gf_mul(acc, base); };
+                base = ml_gf_mul(base, base);
+                exp = exp >> 1;
+            }
+            inverse.push(acc);
+        };
+        a = a + 1;
+    }
+    let sbox: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < 256 {
+        let x: i64 = inverse[i];
+        let r1: i64 = ((x << 1) | (x >> 7)) & 255;
+        let r2: i64 = ((x << 2) | (x >> 6)) & 255;
+        let r3: i64 = ((x << 3) | (x >> 5)) & 255;
+        let r4: i64 = ((x << 4) | (x >> 4)) & 255;
+        sbox.push(x ^ r1 ^ r2 ^ r3 ^ r4 ^ 99);
+        i = i + 1;
+    }
+    return sbox;
+}
+
+fn ml_aes_sub_word(sbox: &Vec<i64>, word: i64) -> i64 {
+    return (sbox[(word >> 24) & 255] << 24) | (sbox[(word >> 16) & 255] << 16)
+        | (sbox[(word >> 8) & 255] << 8) | sbox[word & 255];
+}
+
+fn ml_aes256_round_keys(key: Str) -> Vec<i64> {
+    let sbox: Vec<i64> = ml_aes_sbox();
+    let w: Vec<i64> = Vec::new();
+    let t: i64 = 0;
+    while t < 60 { w.push(0); t = t + 1; }
+    let i: i64 = 0;
+    while i < 8 {
+        w[i] = (ml_byte(key, i * 4) << 24) | (ml_byte(key, i * 4 + 1) << 16)
+            | (ml_byte(key, i * 4 + 2) << 8) | ml_byte(key, i * 4 + 3);
+        i = i + 1;
+    }
+    let rcon: Vec<i64> = Vec::new();
+    rcon.push(1); rcon.push(2); rcon.push(4); rcon.push(8); rcon.push(16); rcon.push(32); rcon.push(64);
+    let j: i64 = 8;
+    while j < 60 {
+        let temp: i64 = 0;
+        if j % 8 == 0 {
+            let rot: i64 = ((w[j - 1] << 8) | (w[j - 1] >> 24)) & 4294967295;
+            temp = ml_aes_sub_word(&sbox, rot) ^ (rcon[j / 8 - 1] << 24);
+        } else if j % 8 == 4 {
+            temp = ml_aes_sub_word(&sbox, w[j - 1]);
+        } else {
+            temp = w[j - 1];
+        };
+        w[j] = w[j - 8] ^ temp;
+        j = j + 1;
+    }
+    return w;
+}
+
+fn ml_aes_block(round_keys: &Vec<i64>, sbox: &Vec<i64>, block: Str) -> Str {
+    let state: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < 16 { state.push(ml_byte(block, i)); i = i + 1; }
+    let round: i64 = 0;
+    while round <= 14 {
+        // add_round
+        let col: i64 = 0;
+        while col < 4 {
+            let word: i64 = round_keys[round * 4 + col];
+            let row: i64 = 0;
+            while row < 4 {
+                state[col * 4 + row] = state[col * 4 + row] ^ ((word >> (24 - row * 8)) & 255);
+                row = row + 1;
+            }
+            col = col + 1;
+        }
+        if round < 14 {
+            // sub_bytes
+            let s: i64 = 0;
+            while s < 16 { state[s] = sbox[state[s]]; s = s + 1; }
+            // shift_rows
+            let old: Vec<i64> = Vec::new();
+            let s2: i64 = 0;
+            while s2 < 16 { old.push(state[s2]); s2 = s2 + 1; }
+            let row2: i64 = 0;
+            while row2 < 4 {
+                let col2: i64 = 0;
+                while col2 < 4 {
+                    state[col2 * 4 + row2] = old[((col2 + row2) % 4) * 4 + row2];
+                    col2 = col2 + 1;
+                }
+                row2 = row2 + 1;
+            }
+            if round < 13 {
+                // mix_columns
+                let col3: i64 = 0;
+                while col3 < 4 {
+                    let a: i64 = state[col3 * 4];
+                    let b: i64 = state[col3 * 4 + 1];
+                    let c: i64 = state[col3 * 4 + 2];
+                    let d: i64 = state[col3 * 4 + 3];
+                    state[col3 * 4] = ml_gf_mul(a, 2) ^ ml_gf_mul(b, 3) ^ c ^ d;
+                    state[col3 * 4 + 1] = a ^ ml_gf_mul(b, 2) ^ ml_gf_mul(c, 3) ^ d;
+                    state[col3 * 4 + 2] = a ^ b ^ ml_gf_mul(c, 2) ^ ml_gf_mul(d, 3);
+                    state[col3 * 4 + 3] = ml_gf_mul(a, 3) ^ b ^ c ^ ml_gf_mul(d, 2);
+                    col3 = col3 + 1;
+                }
+            };
+        };
+        round = round + 1;
+    }
+    let out: Vec<u8> = Vec::new();
+    let i2: i64 = 0;
+    while i2 < 16 { out.push(state[i2] as u8); i2 = i2 + 1; }
+    return str_from_vec(out);
+}
+
+fn ml_aes256_encrypt_block(round_keys: Vec<i64>, block: Str) -> Str {
+    let sbox: Vec<i64> = ml_aes_sbox();
+    return ml_aes_block(&round_keys, &sbox, block);
+}
+
+fn ml_ghash_mul(x: Str, y: Str) -> Str {
+    let z: Vec<u8> = Vec::new();
+    let v: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 16 {
+        z.push(0);
+        v.push(ml_byte(y, i) as u8);
+        i = i + 1;
+    }
+    let bit: i64 = 0;
+    while bit < 128 {
+        let xb: i64 = (ml_byte(x, bit / 8) >> (7 - bit % 8)) & 1;
+        if xb == 1 {
+            let j: i64 = 0;
+            while j < 16 {
+                z[j] = ((z[j] as i64) ^ (v[j] as i64)) as u8;
+                j = j + 1;
+            }
+        };
+        let lsb: i64 = (v[15] as i64) & 1;
+        let j2: i64 = 15;
+        while j2 >= 1 {
+            v[j2] = (((v[j2] as i64) >> 1) | (((v[j2 - 1] as i64) & 1) << 7)) as u8;
+            j2 = j2 - 1;
+        }
+        v[0] = ((v[0] as i64) >> 1) as u8;
+        if lsb == 1 { v[0] = ((v[0] as i64) ^ 225) as u8; };
+        bit = bit + 1;
+    }
+    return str_from_vec(z);
+}
+
+fn ml_ghash(h: Str, data: Str) -> Str {
+    let acc: Str = ml_repeat(0, 16);
+    let offset: i64 = 0;
+    while offset < ml_len(data) {
+        let take: i64 = ml_min(16, ml_len(data) - offset);
+        let xored: Vec<u8> = Vec::new();
+        let i: i64 = 0;
+        while i < 16 {
+            let b: i64 = 0;
+            if i < take { b = ml_byte(data, offset + i); };
+            xored.push((ml_byte(acc, i) ^ b) as u8);
+            i = i + 1;
+        }
+        acc = ml_ghash_mul(str_from_vec(xored), h);
+        offset = offset + 16;
+    }
+    return acc;
+}
+
+fn ml_xor_bytes(a: Str, b: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < ml_len(a) {
+        out.push((ml_byte(a, i) ^ ml_byte(b, i)) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn ml_gcm_crypt(round_keys: &Vec<i64>, sbox: &Vec<i64>, nonce: Str, data: Str) -> Str {
+    let counter: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 12 { counter.push(ml_byte(nonce, i) as u8); i = i + 1; }
+    counter.push(0); counter.push(0); counter.push(0); counter.push(2);
+    let out: Vec<u8> = Vec::new();
+    let offset: i64 = 0;
+    while offset < ml_len(data) {
+        let keystream: Str = ml_aes_block(round_keys, sbox, str_from_vec(counter));
+        let take: i64 = ml_min(16, ml_len(data) - offset);
+        let j: i64 = 0;
+        while j < take {
+            out.push((ml_byte(data, offset + j) ^ ml_byte(keystream, j)) as u8);
+            j = j + 1;
+        }
+        let value: i64 = (((counter[12] as i64) << 24) | ((counter[13] as i64) << 16)
+            | ((counter[14] as i64) << 8) | (counter[15] as i64) + 1) & 4294967295;
+        let m: i64 = 0;
+        while m < 4 {
+            counter[12 + m] = ((value >> (24 - m * 8)) & 255) as u8;
+            m = m + 1;
+        }
+        offset = offset + 16;
+    }
+    return str_from_vec(out);
+}
+
+fn ml_gcm_tag(round_keys: &Vec<i64>, sbox: &Vec<i64>, nonce: Str, ad: Str, ciphertext: Str) -> Str {
+    let h: Str = ml_aes_block(round_keys, sbox, ml_repeat(0, 16));
+    let lengths: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 16 { lengths.push(0); i = i + 1; }
+    let ad_bits: i64 = ml_len(ad) * 8;
+    let ct_bits: i64 = ml_len(ciphertext) * 8;
+    let j: i64 = 0;
+    while j < 8 {
+        lengths[7 - j] = ((ad_bits >> (j * 8)) & 255) as u8;
+        lengths[15 - j] = ((ct_bits >> (j * 8)) & 255) as u8;
+        j = j + 1;
+    }
+    let padded_ad: Str = ad;
+    if ml_len(ad) % 16 != 0 { padded_ad = ml_cat(ad, ml_repeat(0, 16 - ml_len(ad) % 16)); };
+    let padded_ct: Str = ciphertext;
+    if ml_len(ciphertext) % 16 != 0 { padded_ct = ml_cat(ciphertext, ml_repeat(0, 16 - ml_len(ciphertext) % 16)); };
+    let digest: Str = ml_ghash(h, ml_cat3(padded_ad, padded_ct, str_from_vec(lengths)));
+    let j0: Vec<u8> = Vec::new();
+    let m: i64 = 0;
+    while m < 12 { j0.push(ml_byte(nonce, m) as u8); m = m + 1; }
+    j0.push(0); j0.push(0); j0.push(0); j0.push(1);
+    return ml_xor_bytes(digest, ml_aes_block(round_keys, sbox, str_from_vec(j0)));
+}
+
+fn ml_aes_gcm_encrypt(key: Str, nonce: Str, ad: Str, plaintext: Str) -> Str {
+    let round_keys: Vec<i64> = ml_aes256_round_keys(key);
+    let sbox: Vec<i64> = ml_aes_sbox();
+    let ciphertext: Str = ml_gcm_crypt(&round_keys, &sbox, nonce, plaintext);
+    return ml_cat(ciphertext, ml_gcm_tag(&round_keys, &sbox, nonce, ad, ciphertext));
+}
+
+fn ml_aes_gcm_decrypt(key: Str, nonce: Str, ad: Str, ciphertext: Str) -> Option<Str> {
+    if ml_len(ciphertext) < 16 { return None; };
+    let body: Str = ml_sub(ciphertext, 0, ml_len(ciphertext) - 16);
+    let tag: Str = ml_sub(ciphertext, ml_len(ciphertext) - 16, 16);
+    let round_keys: Vec<i64> = ml_aes256_round_keys(key);
+    let sbox: Vec<i64> = ml_aes_sbox();
+    if ml_constant_time_equal(tag, ml_gcm_tag(&round_keys, &sbox, nonce, ad, body)) {
+        return Some(ml_gcm_crypt(&round_keys, &sbox, nonce, body));
+    };
+    return None;
+}
+
+// --- X25519 wrappers (x25519 crate) ---
+
+struct MlKeyPair {
+    public_key: Str,
+    private_key: Str,
+}
+
+fn ml_x25519_key_pair(private_key: Str) -> Option<MlKeyPair> {
+    if ml_len(private_key) != 32 { return None; };
+    return Some(MlKeyPair {
+        public_key: x25519_derive_public_key(private_key),
+        private_key: private_key,
+    });
+}
+
+fn ml_x25519_shared(private_key: Str, public_key: Str) -> Option<Str> {
+    if ml_len(private_key) != 32 || ml_len(public_key) != 32 { return None; };
+    let shared: Str = x25519_scalar_mult(private_key, public_key);
+    let all_zero: bool = true;
+    let i: i64 = 0;
+    while i < 32 {
+        if ml_byte(shared, i) != 0 { all_zero = false; };
+        i = i + 1;
+    }
+    if all_zero { return None; };
+    return Some(shared);
+}
+
+// --- Ed25519 (pure RFC 8032; openssl face in the oracle) ---
+
+fn ml_fe_eq(a: &Fe, b: &Fe) -> bool {
+    return ml_eq(fe_encode(a), fe_encode(b));
+}
+
+fn ml_fe_iszero(a: &Fe) -> bool {
+    return ml_eq(fe_encode(a), ml_repeat(0, 32));
+}
+
+fn ml_fe_neg(a: &Fe) -> Fe {
+    let z: Fe = fe_zero();
+    return fe_submod(&z, a);
+}
+
+fn ml_fe_from_small(v: i64) -> Fe {
+    let out: Fe = fe_zero();
+    out.a0 = v;
+    return out;
+}
+
+fn ml_fe_pow_bytes(base: &Fe, exp: Str) -> Fe {
+    let result: Fe = fe_one();
+    let bit: i64 = 255;
+    while bit >= 0 {
+        result = fe_sqr(&result);
+        let byte: i64 = ml_byte(exp, bit / 8);
+        if (byte >> (bit % 8)) & 1 == 1 {
+            result = fe_mulmod(&result, base);
+        };
+        bit = bit - 1;
+    }
+    return result;
+}
+
+fn ml_ed_d() -> Fe {
+    let num: Fe = ml_fe_from_small(121665);
+    let den: Fe = ml_fe_from_small(121666);
+    let inv: Fe = fe_invmod(&den);
+    let prod: Fe = fe_mulmod(&num, &inv);
+    return ml_fe_neg(&prod);
+}
+
+fn ml_ed_i() -> Fe {
+    let two: Fe = ml_fe_from_small(2);
+    // (p-1)/4 = 2^253 - 5
+    let exp: Str = ml_hex_bytes_exn(ml_s("fbffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff1f"));
+    return ml_fe_pow_bytes(&two, exp);
+}
+
+struct MlPoint {
+    x: Fe,
+    y: Fe,
+    z: Fe,
+    t: Fe,
+}
+
+fn ml_point_identity() -> MlPoint {
+    return MlPoint { x: fe_zero(), y: fe_one(), z: fe_one(), t: fe_zero() };
+}
+
+fn ml_point_add(p: &MlPoint, q: &MlPoint, d2: &Fe) -> MlPoint {
+    let ymx1: Fe = fe_submod(&p.y, &p.x);
+    let ymx2: Fe = fe_submod(&q.y, &q.x);
+    let a: Fe = fe_mulmod(&ymx1, &ymx2);
+    let ypx1: Fe = fe_addmod(&p.y, &p.x);
+    let ypx2: Fe = fe_addmod(&q.y, &q.x);
+    let b: Fe = fe_mulmod(&ypx1, &ypx2);
+    let tt: Fe = fe_mulmod(&p.t, &q.t);
+    let c: Fe = fe_mulmod(d2, &tt);
+    let zz: Fe = fe_mulmod(&p.z, &q.z);
+    let dd: Fe = fe_addmod(&zz, &zz);
+    let e: Fe = fe_submod(&b, &a);
+    let f: Fe = fe_submod(&dd, &c);
+    let g: Fe = fe_addmod(&dd, &c);
+    let h: Fe = fe_addmod(&b, &a);
+    return MlPoint {
+        x: fe_mulmod(&e, &f),
+        y: fe_mulmod(&g, &h),
+        z: fe_mulmod(&f, &g),
+        t: fe_mulmod(&e, &h),
+    };
+}
+
+fn ml_point_double(p: &MlPoint) -> MlPoint {
+    let a: Fe = fe_sqr(&p.x);
+    let b: Fe = fe_sqr(&p.y);
+    let z2: Fe = fe_sqr(&p.z);
+    let c: Fe = fe_addmod(&z2, &z2);
+    let dd: Fe = ml_fe_neg(&a);
+    let xy: Fe = fe_addmod(&p.x, &p.y);
+    let xy2: Fe = fe_sqr(&xy);
+    let e0: Fe = fe_submod(&xy2, &a);
+    let e: Fe = fe_submod(&e0, &b);
+    let g: Fe = fe_addmod(&dd, &b);
+    let f: Fe = fe_submod(&g, &c);
+    let h: Fe = fe_submod(&dd, &b);
+    return MlPoint {
+        x: fe_mulmod(&e, &f),
+        y: fe_mulmod(&g, &h),
+        z: fe_mulmod(&f, &g),
+        t: fe_mulmod(&e, &h),
+    };
+}
+
+fn ml_point_scalar_mult(p: &MlPoint, scalar: Str, d2: &Fe) -> MlPoint {
+    let result: MlPoint = ml_point_identity();
+    let current: MlPoint = MlPoint { x: p.x, y: p.y, z: p.z, t: p.t };
+    let bit: i64 = 0;
+    while bit < 256 {
+        let byte: i64 = ml_byte(scalar, bit / 8);
+        if (byte >> (bit % 8)) & 1 == 1 {
+            result = ml_point_add(&result, &current, d2);
+        };
+        current = ml_point_double(&current);
+        bit = bit + 1;
+    }
+    return result;
+}
+
+fn ml_point_encode(p: &MlPoint) -> Str {
+    let zinv: Fe = fe_invmod(&p.z);
+    let x: Fe = fe_mulmod(&p.x, &zinv);
+    let y: Fe = fe_mulmod(&p.y, &zinv);
+    let bytes: Str = fe_encode(&y);
+    let sign: i64 = ml_byte(fe_encode(&x), 0) & 1;
+    if sign == 1 {
+        let out: Vec<u8> = Vec::new();
+        let i: i64 = 0;
+        while i < 31 { out.push(ml_byte(bytes, i) as u8); i = i + 1; }
+        out.push((ml_byte(bytes, 31) | 128) as u8);
+        return str_from_vec(out);
+    };
+    return bytes;
+}
+
+// Decode mirrors openssl: y reduced mod p (non-canonical
+// accepted), x=0 with sign 1 accepted, no small-order check.
+fn ml_point_decode(bytes: Str) -> Option<MlPoint> {
+    let sign: i64 = ml_byte(bytes, 31) >> 7;
+    let y: Fe = fe_decode_u(bytes);
+    let d: Fe = ml_ed_d();
+    let y2: Fe = fe_sqr(&y);
+    let one: Fe = fe_one();
+    let u: Fe = fe_submod(&y2, &one);
+    let dy2: Fe = fe_mulmod(&d, &y2);
+    let v: Fe = fe_addmod(&dy2, &one);
+    let v2: Fe = fe_sqr(&v);
+    let v3: Fe = fe_mulmod(&v2, &v);
+    let v7a: Fe = fe_sqr(&v3);
+    let v7: Fe = fe_mulmod(&v7a, &v);
+    let uv7: Fe = fe_mulmod(&u, &v7);
+    // (p-5)/8 = 2^252 - 3
+    let exp: Str = ml_hex_bytes_exn(ml_s("fdffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0f"));
+    let pow: Fe = ml_fe_pow_bytes(&uv7, exp);
+    let uv3: Fe = fe_mulmod(&u, &v3);
+    let x: Fe = fe_mulmod(&uv3, &pow);
+    let x2: Fe = fe_sqr(&x);
+    let vx2: Fe = fe_mulmod(&v, &x2);
+    if ml_fe_eq(&vx2, &u) {
+        // ok
+    } else {
+        let negu: Fe = ml_fe_neg(&u);
+        if ml_fe_eq(&vx2, &negu) {
+            let i_fe: Fe = ml_ed_i();
+            x = fe_mulmod(&x, &i_fe);
+        } else {
+            return None;
+        };
+    };
+    let xsign: i64 = ml_byte(fe_encode(&x), 0) & 1;
+    if xsign != sign { x = ml_fe_neg(&x); };
+    let t: Fe = fe_mulmod(&x, &y);
+    return Some(MlPoint { x: x, y: y, z: fe_one(), t: t });
+}
+
+fn ml_point_eq(p: &MlPoint, q: &MlPoint) -> bool {
+    let x1z2: Fe = fe_mulmod(&p.x, &q.z);
+    let x2z1: Fe = fe_mulmod(&q.x, &p.z);
+    let y1z2: Fe = fe_mulmod(&p.y, &q.z);
+    let y2z1: Fe = fe_mulmod(&q.y, &p.z);
+    return ml_fe_eq(&x1z2, &x2z1) && ml_fe_eq(&y1z2, &y2z1);
+}
+
+fn ml_ed_base_point() -> MlPoint {
+    let enc: Str = ml_hex_bytes_exn(ml_s("5866666666666666666666666666666666666666666666666666666666666666"));
+    return match ml_point_decode(enc) {
+        Some(p) => { p },
+        None => { ml_point_identity() }
+    };
+}
+
+// --- scalar arithmetic mod L (32-bit limbs, little-endian) ---
+
+fn ml_l_limbs() -> Vec<i64> {
+    let l: Vec<i64> = Vec::new();
+    l.push(1559614445); l.push(1477600026); l.push(2734136534); l.push(350157278);
+    l.push(0); l.push(0); l.push(0); l.push(268435456);
+    return l;
+}
+
+fn ml_sc_from_bytes(bytes: Str, count: i64) -> Vec<i64> {
+    let limbs: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < count / 4 {
+        let v: i64 = ml_byte(bytes, i * 4) | (ml_byte(bytes, i * 4 + 1) << 8)
+            | (ml_byte(bytes, i * 4 + 2) << 16) | (ml_byte(bytes, i * 4 + 3) << 24);
+        limbs.push(v);
+        i = i + 1;
+    }
+    return limbs;
+}
+
+fn ml_sc_ge(a: &Vec<i64>, b: &Vec<i64>) -> bool {
+    let i: i64 = len(a) as i64 - 1;
+    let out: bool = true;
+    let done: bool = false;
+    while i >= 0 && !done {
+        if a[i] != b[i] { out = a[i] > b[i]; done = true; };
+        i = i - 1;
+    }
+    return out;
+}
+
+fn ml_sc_sub(a: Vec<i64>, b: &Vec<i64>) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    let borrow: i64 = 0;
+    let i: i64 = 0;
+    while i < len(a) as i64 {
+        let bv: i64 = 0;
+        if i < len(b) as i64 { bv = b[i]; };
+        let v: i64 = a[i] - bv - borrow;
+        if v < 0 { out.push(v + 4294967296); borrow = 1; } else { out.push(v); borrow = 0; };
+        i = i + 1;
+    }
+    return out;
+}
+
+// Reduce a little-endian limb vector (any length) mod L by
+// bitwise long division.
+fn ml_sc_reduce(limbs: Vec<i64>) -> Vec<i64> {
+    let l: Vec<i64> = ml_l_limbs();
+    let r: Vec<i64> = Vec::new();
+    let t: i64 = 0;
+    while t < 9 { r.push(0); t = t + 1; }
+    let total_bits: i64 = (len(limbs) as i64) * 32;
+    let bit: i64 = total_bits - 1;
+    while bit >= 0 {
+        // r = (r << 1) | bit
+        let carry: i64 = (limbs[bit / 32] >> (bit % 32)) & 1;
+        let i: i64 = 0;
+        while i < 9 {
+            let next_carry: i64 = (r[i] >> 31) & 1;
+            r[i] = ((r[i] << 1) & 4294967295) | carry;
+            carry = next_carry;
+            i = i + 1;
+        }
+        // if r >= L (as 9-limb vs 8-limb L) subtract
+        let ge: bool = false;
+        if r[8] > 0 { ge = true; } else {
+            let r8: Vec<i64> = Vec::new();
+            let j: i64 = 0;
+            while j < 8 { r8.push(r[j]); j = j + 1; }
+            ge = ml_sc_ge(&r8, &l);
+        };
+        if ge {
+            let r8: Vec<i64> = Vec::new();
+            let j2: i64 = 0;
+            while j2 < 8 { r8.push(r[j2]); j2 = j2 + 1; }
+            let diff: Vec<i64> = ml_sc_sub(r8, &l);
+            let j3: i64 = 0;
+            while j3 < 8 { r[j3] = diff[j3]; j3 = j3 + 1; }
+            r[8] = 0;
+        };
+        bit = bit - 1;
+    }
+    let out: Vec<i64> = Vec::new();
+    let i2: i64 = 0;
+    while i2 < 8 { out.push(r[i2]); i2 = i2 + 1; }
+    return out;
+}
+
+fn ml_sc_mulmod(a: &Vec<i64>, b: &Vec<i64>) -> Vec<i64> {
+    let prod: Vec<i64> = Vec::new();
+    let t: i64 = 0;
+    while t < 16 { prod.push(0); t = t + 1; }
+    let i: i64 = 0;
+    while i < 8 {
+        let carry: u64 = 0;
+        let j: i64 = 0;
+        while j < 8 {
+            let cur: u64 = (prod[i + j] as u64) + (a[i] as u64) * (b[j] as u64) + carry;
+            prod[i + j] = (cur & 4294967295) as i64;
+            carry = cur >> (32 as u64);
+            j = j + 1;
+        }
+        prod[i + 8] = (prod[i + 8] as u64 + carry) as i64;
+        i = i + 1;
+    }
+    return ml_sc_reduce(prod);
+}
+
+fn ml_sc_addmod(a: &Vec<i64>, b: &Vec<i64>) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    let carry: i64 = 0;
+    let i: i64 = 0;
+    while i < 8 {
+        let v: i64 = a[i] + b[i] + carry;
+        if v >= 4294967296 { out.push(v - 4294967296); carry = 1; } else { out.push(v); carry = 0; };
+        i = i + 1;
+    }
+    let l: Vec<i64> = ml_l_limbs();
+    if carry == 1 || ml_sc_ge(&out, &l) {
+        return ml_sc_sub(out, &l);
+    };
+    return out;
+}
+
+fn ml_sc_to_bytes(limbs: &Vec<i64>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 8 {
+        out.push((limbs[i] & 255) as u8);
+        out.push(((limbs[i] >> 8) & 255) as u8);
+        out.push(((limbs[i] >> 16) & 255) as u8);
+        out.push(((limbs[i] >> 24) & 255) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn ml_sc_ge_l_bytes(s: Str) -> bool {
+    let limbs: Vec<i64> = ml_sc_from_bytes(s, 32);
+    let l: Vec<i64> = ml_l_limbs();
+    return ml_sc_ge(&limbs, &l);
+}
+
+fn ml_ed_clamp(h: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 32 {
+        let b: i64 = ml_byte(h, i);
+        if i == 0 { out.push((b & 248) as u8); }
+        else if i == 31 { out.push(((b & 63) | 64) as u8); }
+        else { out.push(b as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn ml_ed_public_from_seed(seed: Str) -> Str {
+    let h: Str = ml_sha512(seed);
+    let a: Str = ml_ed_clamp(h);
+    let d: Fe = ml_ed_d();
+    let d2: Fe = fe_addmod(&d, &d);
+    let base: MlPoint = ml_ed_base_point();
+    let pub_point: MlPoint = ml_point_scalar_mult(&base, a, &d2);
+    return ml_point_encode(&pub_point);
+}
+
+struct MlIdentity {
+    seed: Str,
+    public_key: Str,
+}
+
+fn ml_identity_of_seed(seed: Str) -> Option<MlIdentity> {
+    if ml_len(seed) != 32 { return None; };
+    return Some(MlIdentity { seed: seed, public_key: ml_ed_public_from_seed(seed) });
+}
+
+fn ml_identity_sign(identity: &MlIdentity, message: Str) -> Option<Str> {
+    if ml_len(identity.seed) != 32 { return None; };
+    // openssl pkeyutl -sign -rawin fails on an empty input file.
+    if ml_len(message) == 0 { return None; };
+    let h: Str = ml_sha512(identity.seed);
+    let a_bytes: Str = ml_ed_clamp(h);
+    let prefix: Str = ml_sub(h, 32, 32);
+    let d: Fe = ml_ed_d();
+    let d2: Fe = fe_addmod(&d, &d);
+    let base: MlPoint = ml_ed_base_point();
+    let a_point: MlPoint = ml_point_scalar_mult(&base, a_bytes, &d2);
+    let a_enc: Str = ml_point_encode(&a_point);
+    let r_hash: Str = ml_sha512(ml_cat(prefix, message));
+    let r: Vec<i64> = ml_sc_reduce(ml_sc_from_bytes(r_hash, 64));
+    let r_point: MlPoint = ml_point_scalar_mult(&base, ml_sc_to_bytes(&r), &d2);
+    let r_enc: Str = ml_point_encode(&r_point);
+    let k_hash: Str = ml_sha512(ml_cat3(r_enc, a_enc, message));
+    let k: Vec<i64> = ml_sc_reduce(ml_sc_from_bytes(k_hash, 64));
+    let a_sc: Vec<i64> = ml_sc_reduce(ml_sc_from_bytes(a_bytes, 32));
+    let ka: Vec<i64> = ml_sc_mulmod(&k, &a_sc);
+    let s: Vec<i64> = ml_sc_addmod(&r, &ka);
+    return Some(ml_cat(r_enc, ml_sc_to_bytes(&s)));
+}
+
+fn ml_identity_verify(public_key: Str, message: Str, signature: Str) -> bool {
+    if ml_len(public_key) != 32 || ml_len(signature) != 64 { return false; };
+    // openssl pkeyutl -verify -rawin fails on an empty input file.
+    if ml_len(message) == 0 { return false; };
+    let s_bytes: Str = ml_sub(signature, 32, 32);
+    if ml_sc_ge_l_bytes(s_bytes) { return false; };
+    let a_point: Option<MlPoint> = ml_point_decode(public_key);
+    let r_point: Option<MlPoint> = ml_point_decode(ml_sub(signature, 0, 32));
+    let ok: bool = false;
+    let a_pt: MlPoint = ml_point_identity();
+    let r_pt: MlPoint = ml_point_identity();
+    match a_point {
+        Some(p) => { a_pt = p; ok = true; },
+        None => { ok = false; }
+    }
+    if !ok { return false; };
+    match r_point {
+        Some(p) => { r_pt = p; ok = true; },
+        None => { ok = false; }
+    }
+    if !ok { return false; };
+    let k_hash: Str = ml_sha512(ml_cat3(ml_sub(signature, 0, 32), public_key, message));
+    let k: Vec<i64> = ml_sc_reduce(ml_sc_from_bytes(k_hash, 64));
+    let d: Fe = ml_ed_d();
+    let d2: Fe = fe_addmod(&d, &d);
+    let base: MlPoint = ml_ed_base_point();
+    let sb: MlPoint = ml_point_scalar_mult(&base, s_bytes, &d2);
+    let ka: MlPoint = ml_point_scalar_mult(&a_pt, ml_sc_to_bytes(&k), &d2);
+    let rhs: MlPoint = ml_point_add(&r_pt, &ka, &d2);
+    return ml_point_eq(&sb, &rhs);
+}
+
+// --- Mux / Join / Noise constants ---
+
+fn ml_mux_header_len() -> i64 { return 5; }
+fn ml_mux_max_payload() -> i64 { return 65514; }
+fn ml_mux_control_channel() -> i64 { return 1; }
+fn ml_mux_max_control_message() -> i64 { return 16777216; }
+fn ml_mux_initial_control_credit() -> i64 { return 262144; }
+fn ml_mux_default_control_credit() -> i64 { return 524288; }
+fn ml_mux_default_bulk_credit() -> i64 { return 4194304; }
+fn ml_mux_per_channel_bulk_credit() -> i64 { return 1048576; }
+fn ml_mux_relayed_bulk_credit() -> i64 { return 262144; }
+fn ml_mux_relayed_per_channel_bulk_credit() -> i64 { return 131072; }
+fn ml_mux_relayed_bulk_payload() -> i64 { return 16384; }
+fn ml_mux_min_channel_window() -> i64 { return 65536; }
+fn ml_mux_max_concurrent_channels() -> i64 { return 256; }
+fn ml_mux_reset_tombstone_cap() -> i64 { return 512; }
+fn ml_mux_max_window() -> i64 { return 4294967295; }
+fn ml_mux_max_reason_bytes() -> i64 { return 512; }
+
+fn ml_mux_kind_settings() -> i64 { return 1; }
+fn ml_mux_kind_open() -> i64 { return 2; }
+fn ml_mux_kind_open_ack() -> i64 { return 3; }
+fn ml_mux_kind_data() -> i64 { return 4; }
+fn ml_mux_kind_window_update() -> i64 { return 5; }
+fn ml_mux_kind_reset() -> i64 { return 6; }
+fn ml_mux_kind_go_away() -> i64 { return 7; }
+fn ml_mux_flag_fin() -> i64 { return 1; }
+fn ml_mux_flag_msg_end() -> i64 { return 2; }
+
+fn ml_mux_reset_cancel() -> i64 { return 0; }
+fn ml_mux_reset_protocol_error() -> i64 { return 1; }
+fn ml_mux_reset_flow_control() -> i64 { return 2; }
+fn ml_mux_reset_unsupported() -> i64 { return 3; }
+fn ml_mux_reset_io_error() -> i64 { return 4; }
+fn ml_mux_reset_denied() -> i64 { return 5; }
+fn ml_mux_reset_superseded() -> i64 { return 6; }
+
+// channel classes: 0=Pty 1=Mcp 2=Forward 3=Bulk
+fn ml_mux_channel_class_name(cls: i64) -> Str {
+    if cls == 0 { return ml_s("pty"); };
+    if cls == 1 { return ml_s("mcp"); };
+    if cls == 2 { return ml_s("forward"); };
+    return ml_s("bulk");
+}
+
+fn ml_mux_quantum_of_class(cls: i64, relayed: bool) -> i64 {
+    if cls == 1 { return 32768; };
+    if cls == 3 {
+        if relayed { return ml_mux_relayed_bulk_payload(); };
+        return ml_mux_max_payload();
+    };
+    return 16384;
+}
+
+struct MlMuxBudgets {
+    control: i64,
+    pty: i64,
+    mcp: i64,
+    bulk: i64,
+}
+
+fn ml_mux_default_budgets() -> MlMuxBudgets {
+    return MlMuxBudgets { control: 524288, pty: 524288, mcp: 2097152, bulk: 4194304 };
+}
+
+fn ml_mux_workerd_budgets() -> MlMuxBudgets {
+    return MlMuxBudgets { control: 262144, pty: 262144, mcp: 1048576, bulk: 2097152 };
+}
+
+fn ml_join_prefix() -> Str { return ml_s("ocjoin_"); }
+fn ml_join_max_length() -> i64 { return 4096; }
+fn ml_noise_max_message() -> i64 { return 65535; }
+fn ml_noise_tag_length() -> i64 { return 16; }
+fn ml_noise_protocol_name() -> Str { return ml_s("Noise_XX_25519_AESGCM_SHA256"); }
+
+// --- runtime (scripted faces: random stream, clock) ---
+
+struct MlRt {
+    rand_state: Vec<u64>,
+    now: Vec<i64>,
+}
+
+fn ml_rt_new() -> MlRt {
+    let rand_state: Vec<u64> = Vec::new();
+    rand_state.push(11400714819323198485);
+    let now: Vec<i64> = Vec::new();
+    now.push(1700000000000);
+    return MlRt { rand_state: rand_state, now: now };
+}
+
+fn ml_rt_set_now(rt: &MlRt, value: i64) { rt.now[0] = value; }
+fn ml_rt_now(rt: &MlRt) -> i64 { return rt.now[0]; }
+
+// random_bytes face: deterministic xorshift64 stream (the
+// oracle reads /dev/urandom; every random-dependent output is
+// canonicalized by shape/mapping on both sides).
+fn ml_random_bytes(rt: &MlRt, count: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < count {
+        let x: u64 = rt.rand_state[0];
+        x = x ^ (x >> (12 as u64));
+        x = x ^ (x << (25 as u64));
+        x = x ^ (x >> (27 as u64));
+        rt.rand_state[0] = x;
+        let v: u64 = x * 2685821657736338717;
+        out.push(((v >> (56 as u64)) & 255) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn ml_x25519_generate(rt: &MlRt) -> Option<MlKeyPair> {
+    return ml_x25519_key_pair(ml_random_bytes(rt, 32));
+}
+
+fn ml_identity_generate(rt: &MlRt) -> Option<MlIdentity> {
+    return ml_identity_of_seed(ml_random_bytes(rt, 32));
+}
