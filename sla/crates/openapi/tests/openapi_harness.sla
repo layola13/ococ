@@ -1,5 +1,12 @@
 @import "../src/openapi.sla"
 
+// P2 face46: shared push helpers (volume convergence).
+fn h_push_envpair(v: &Vec<EnvPair>, x: EnvPair) { v.push(x); }
+fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn h_push_pair(v: &Vec<OaPair>, x: OaPair) { v.push(x); }
+
+
 // Differential harness for openapi: mirrors
 // openapi_oracle.ml case for case (same labels, same
 // input bytes, same canonical lines). Strings print via
@@ -135,10 +142,10 @@ fn h_env_set(env: Vec<EnvPair>, key: string, value: Str) -> Vec<EnvPair> {
     let i: i64 = 0;
     while i < len(env) {
         if str_equal(env[i].key, key_s) && !replaced {
-            out.push(EnvPair { key: str_cat(key_s, str_empty()), value: value });
+            h_push_envpair(&out, EnvPair { key: str_cat(key_s, str_empty()), value: value });
             replaced = true;
         } else {
-            out.push(EnvPair {
+            h_push_envpair(&out, EnvPair {
                 key: str_cat(env[i].key, str_empty()),
                 value: str_cat(env[i].value, str_empty()),
             });
@@ -146,7 +153,7 @@ fn h_env_set(env: Vec<EnvPair>, key: string, value: Str) -> Vec<EnvPair> {
         i = i + 1;
     }
     if !replaced {
-        out.push(EnvPair { key: str_cat(key_s, str_empty()), value: value });
+        h_push_envpair(&out, EnvPair { key: str_cat(key_s, str_empty()), value: value });
     };
     return out;
 }
@@ -228,9 +235,9 @@ fn h_str(s: string) -> JsonT { return JsonT::JString(h_lit(s)); }
 
 fn sec_lift_c33() {
     let p33f: Vec<JsonTField> = Vec::new();
-    p33f.push(h_field("schema", JsonT::JObject(h_one_field("description", h_str("first")))));
-    p33f.push(h_field("schema", JsonT::JObject(h_one_field("description", h_str("second")))));
-    p33f.push(h_field("name", h_str("x")));
+    h_push_jsontfield(&p33f, h_field("schema", JsonT::JObject(h_one_field("description", h_str("first")))));
+    h_push_jsontfield(&p33f, h_field("schema", JsonT::JObject(h_one_field("description", h_str("second")))));
+    h_push_jsontfield(&p33f, h_field("name", h_str("x")));
     let p33: JsonT = JsonT::JObject(p33f);
     h_lift_param("L33c", &p33);
 }
@@ -243,41 +250,41 @@ fn h_paths35() -> JsonT { return JsonT::JObject(h_one_field("/a", JsonT::JObject
 
 fn sec_lift_c34() {
     let op34f: Vec<JsonTField> = Vec::new();
-    op34f.push(h_field("parameters", JsonT::JArray(h_one_item(h_param1()))));
-    op34f.push(h_field("parameters", JsonT::JArray(h_one_item(h_param2()))));
+    h_push_jsontfield(&op34f, h_field("parameters", JsonT::JArray(h_one_item(h_param1()))));
+    h_push_jsontfield(&op34f, h_field("parameters", JsonT::JArray(h_one_item(h_param2()))));
     let doc34: JsonT = JsonT::JObject(h_one_field("paths", JsonT::JObject(h_one_field("/a", JsonT::JObject(h_one_field("get", JsonT::JObject(op34f)))))));
     h_lift_doc("L34c", &doc34);
 }
 
 fn sec_lift_c35() {
     let doc35f: Vec<JsonTField> = Vec::new();
-    doc35f.push(h_field("paths", h_paths35()));
-    doc35f.push(h_field("paths", JsonT::JObject(Vec::new())));
+    h_push_jsontfield(&doc35f, h_field("paths", h_paths35()));
+    h_push_jsontfield(&doc35f, h_field("paths", JsonT::JObject(Vec::new())));
     let doc35: JsonT = JsonT::JObject(doc35f);
     h_lift_doc("L35c", &doc35);
 }
 
 fn sec_lift_c36() {
     let s36f: Vec<JsonTField> = Vec::new();
-    s36f.push(h_field("description", h_str("a")));
-    s36f.push(h_field("description", h_str("b")));
-    s36f.push(h_field("type", h_str("t")));
+    h_push_jsontfield(&s36f, h_field("description", h_str("a")));
+    h_push_jsontfield(&s36f, h_field("description", h_str("b")));
+    h_push_jsontfield(&s36f, h_field("type", h_str("t")));
     let p36: JsonT = JsonT::JObject(h_one_field("schema", JsonT::JObject(s36f)));
     h_lift_param("L36c", &p36);
 }
 
 fn sec_lift_c37() {
     let p37af: Vec<JsonTField> = Vec::new();
-    p37af.push(h_field("description", h_str("x")));
-    p37af.push(h_field("schema", JsonT::JObject(h_one_field("description", h_str("d")))));
+    h_push_jsontfield(&p37af, h_field("description", h_str("x")));
+    h_push_jsontfield(&p37af, h_field("schema", JsonT::JObject(h_one_field("description", h_str("d")))));
     let p37a: JsonT = JsonT::JObject(p37af);
     h_lift_param("L37c", &p37a);
 }
 
 fn sec_lift_c38() {
     let p37bf: Vec<JsonTField> = Vec::new();
-    p37bf.push(h_field("schema", JsonT::JObject(h_one_field("description", h_str("d")))));
-    p37bf.push(h_field("description", h_str("x")));
+    h_push_jsontfield(&p37bf, h_field("schema", JsonT::JObject(h_one_field("description", h_str("d")))));
+    h_push_jsontfield(&p37bf, h_field("description", h_str("x")));
     let p37b: JsonT = JsonT::JObject(p37bf);
     h_lift_param("L38c", &p37b);
 }
@@ -345,13 +352,13 @@ fn sec_lift_cases() {
 
 fn h_one_field(key: string, value: JsonT) -> Vec<JsonTField> {
     let v: Vec<JsonTField> = Vec::new();
-    v.push(h_field(key, value));
+    h_push_jsontfield(&v, h_field(key, value));
     return v;
 }
 
 fn h_one_item(value: JsonT) -> Vec<JsonT> {
     let v: Vec<JsonT> = Vec::new();
-    v.push(value);
+    h_push_jsont(&v, value);
     return v;
 }
 
@@ -424,16 +431,16 @@ fn sec_stab_c14() {
 
 fn sec_stab_c26a() {
     let dup_diff_f: Vec<JsonTField> = Vec::new();
-    dup_diff_f.push(h_field("A", JsonT::JObject(h_one_field("type", h_str("string")))));
-    dup_diff_f.push(h_field("A", JsonT::JObject(h_one_field("type", h_str("number")))));
+    h_push_jsontfield(&dup_diff_f, h_field("A", JsonT::JObject(h_one_field("type", h_str("string")))));
+    h_push_jsontfield(&dup_diff_f, h_field("A", JsonT::JObject(h_one_field("type", h_str("number")))));
     let dup_diff: JsonT = JsonT::JObject(h_one_field("components", JsonT::JObject(h_one_field("schemas", JsonT::JObject(dup_diff_f)))));
     h_stab_json("S26a", &dup_diff);
 }
 
 fn sec_stab_c26b() {
     let dup_same_f: Vec<JsonTField> = Vec::new();
-    dup_same_f.push(h_field("A", JsonT::JObject(h_one_field("type", h_str("string")))));
-    dup_same_f.push(h_field("A", JsonT::JObject(h_one_field("type", h_str("string")))));
+    h_push_jsontfield(&dup_same_f, h_field("A", JsonT::JObject(h_one_field("type", h_str("string")))));
+    h_push_jsontfield(&dup_same_f, h_field("A", JsonT::JObject(h_one_field("type", h_str("string")))));
     let dup_same: JsonT = JsonT::JObject(h_one_field("components", JsonT::JObject(h_one_field("schemas", JsonT::JObject(dup_same_f)))));
     h_stab_json("S26b", &dup_same);
 }
@@ -447,9 +454,9 @@ fn sec_stab() {
 
 fn h_schemas2f(target: Str) -> Vec<JsonTField> {
     let f: Vec<JsonTField> = Vec::new();
-    f.push(h_field("Union_", JsonT::JObject(h_one_field("type", h_str("object")))));
-    f.push(h_field("Union_1", JsonT::JObject(h_one_field("type", h_str("string")))));
-    f.push(JsonTField { key: target, value: JsonT::JObject(h_one_field("type", h_str("number"))) });
+    h_push_jsontfield(&f, h_field("Union_", JsonT::JObject(h_one_field("type", h_str("object")))));
+    h_push_jsontfield(&f, h_field("Union_1", JsonT::JObject(h_one_field("type", h_str("string")))));
+    h_push_jsontfield(&f, JsonTField { key: target, value: JsonT::JObject(h_one_field("type", h_str("number"))) });
     return f;
 }
 
@@ -459,8 +466,8 @@ fn h_doc2(target: Str) -> JsonT {
 
 fn h_schemas2(k1: string, t1: string, k2: string, t2: string) -> JsonT {
     let f: Vec<JsonTField> = Vec::new();
-    f.push(h_field(k1, JsonT::JObject(h_one_field("type", h_str(t1)))));
-    f.push(h_field(k2, JsonT::JObject(h_one_field("type", h_str(t2)))));
+    h_push_jsontfield(&f, h_field(k1, JsonT::JObject(h_one_field("type", h_str(t1)))));
+    h_push_jsontfield(&f, h_field(k2, JsonT::JObject(h_one_field("type", h_str(t2)))));
     return JsonT::JObject(f);
 }
 
@@ -594,9 +601,9 @@ fn sec_units_hand1() {
     h_shape("y15", "{}", "[3,1,{\"z\":0,\"a\":1}]");
     h_shape("y16", "{\"U1\":{\"x\":{\"$ref\":\"#/components/schemas/U2\"}},\"U2\":{\"type\":\"number\"}}", "{\"$ref\":\"#/components/schemas/U1\"}");
     let dupf: Vec<JsonTField> = Vec::new();
-    dupf.push(h_field("b", JsonT::JNumber(h_lit("1"))));
-    dupf.push(h_field("a", JsonT::JNumber(h_lit("2"))));
-    dupf.push(h_field("b", JsonT::JNumber(h_lit("3"))));
+    h_push_jsontfield(&dupf, h_field("b", JsonT::JNumber(h_lit("1"))));
+    h_push_jsontfield(&dupf, h_field("a", JsonT::JNumber(h_lit("2"))));
+    h_push_jsontfield(&dupf, h_field("b", JsonT::JNumber(h_lit("3"))));
     let empty_inline: Vec<JsonTField> = Vec::new();
     let empty_seen: Vec<Str> = Vec::new();
     let dupv: JsonT = JsonT::JObject(dupf);
@@ -617,11 +624,11 @@ fn sec_units_hand2a() {
 
 fn sec_units_hand2b() {
     let compf: Vec<JsonTField> = Vec::new();
-    compf.push(h_field("schemas", JsonT::JObject(h_one_field("A", JsonT::JNumber(h_lit("1"))))));
-    compf.push(h_field("schemas", JsonT::JObject(h_one_field("B", JsonT::JNumber(h_lit("2"))))));
+    h_push_jsontfield(&compf, h_field("schemas", JsonT::JObject(h_one_field("A", JsonT::JNumber(h_lit("1"))))));
+    h_push_jsontfield(&compf, h_field("schemas", JsonT::JObject(h_one_field("B", JsonT::JNumber(h_lit("2"))))));
     let dup_schemas: JsonT = JsonT::JObject(h_one_field("components", JsonT::JObject(compf)));
     let xs: Vec<JsonTField> = Vec::new();
-    xs.push(h_field("X", JsonT::JNumber(h_lit("1"))));
+    h_push_jsontfield(&xs, h_field("X", JsonT::JNumber(h_lit("1"))));
     let y34r: JsonT = oa_with_schemas(&dup_schemas, &xs);
     line("y34", jsonm_to_string(&y34r));
 }
@@ -630,8 +637,8 @@ fn sec_units_hand2c() {
     let y40v: JsonT = JsonT::JObject(h_one_field("description", h_str("d")));
     line("y40", h_b2s(oa_is_description(&y40v)));
     let y41f: Vec<JsonTField> = Vec::new();
-    y41f.push(h_field("description", h_str("d")));
-    y41f.push(h_field("x", JsonT::JNumber(h_lit("1"))));
+    h_push_jsontfield(&y41f, h_field("description", h_str("d")));
+    h_push_jsontfield(&y41f, h_field("x", JsonT::JNumber(h_lit("1"))));
     let y41v: JsonT = JsonT::JObject(y41f);
     line("y41", h_b2s(oa_is_description(&y41v)));
     line("y42", h_opt_q(oa_description_of(&y40v)));
@@ -641,9 +648,9 @@ fn sec_units_hand2d() {
     let y43v: JsonT = JsonT::JObject(Vec::new());
     line("y43", h_opt_q(oa_description_of(&y43v)));
     let y44f: Vec<JsonTField> = Vec::new();
-    y44f.push(h_field("a", JsonT::JNumber(h_lit("1"))));
-    y44f.push(h_field("b", JsonT::JNumber(h_lit("2"))));
-    y44f.push(h_field("a", JsonT::JNumber(h_lit("3"))));
+    h_push_jsontfield(&y44f, h_field("a", JsonT::JNumber(h_lit("1"))));
+    h_push_jsontfield(&y44f, h_field("b", JsonT::JNumber(h_lit("2"))));
+    h_push_jsontfield(&y44f, h_field("a", JsonT::JNumber(h_lit("3"))));
     let y44v: JsonT = JsonT::JObject(oa_remove_field(h_lit("a"), &y44f));
     line("y44", jsonm_to_string(&y44v));
 }
@@ -664,8 +671,8 @@ fn h_b2s(b: bool) -> Str {
 
 fn h_pairs_ab_bc() -> Vec<OaPair> {
     let p: Vec<OaPair> = Vec::new();
-    p.push(OaPair { name: h_lit("A"), value: h_lit("B") });
-    p.push(OaPair { name: h_lit("B"), value: h_lit("C") });
+    h_push_pair(&p, OaPair { name: h_lit("A"), value: h_lit("B") });
+    h_push_pair(&p, OaPair { name: h_lit("B"), value: h_lit("C") });
     return p;
 }
 
@@ -684,7 +691,7 @@ fn h_rr1(tag: string, text: string) {
     match jsonm_parse(h_lit(text)) {
         Some(v) => {
             let p: Vec<OaPair> = Vec::new();
-            p.push(OaPair { name: h_lit("A"), value: h_lit("B") });
+            h_push_pair(&p, OaPair { name: h_lit("A"), value: h_lit("B") });
             let rename: OaRename = OaRename { pairs: p, transitive: false };
             let r: JsonT = oa_rename_refs(&rename, &v);
             line(format("{}", tag), jsonm_to_string(&r));
@@ -749,7 +756,7 @@ fn h_with_s(tag: string, text: string) {
     match jsonm_parse(h_lit(text)) {
         Some(v) => {
             let xs: Vec<JsonTField> = Vec::new();
-            xs.push(h_field("X", JsonT::JNumber(h_lit("1"))));
+            h_push_jsontfield(&xs, h_field("X", JsonT::JNumber(h_lit("1"))));
             let r: JsonT = oa_with_schemas(&v, &xs);
             line(format("{}", tag), jsonm_to_string(&r));
         },

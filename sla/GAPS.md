@@ -6669,3 +6669,24 @@ Runner toolchain paths modernized and
 ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-openapi-1. openapi volume convergence (P2 face46)
+
+Next unconverged crate in the face18 re-ranking
+(324708 dump-sa lines; baseline bb7d98a).
+Converged by the face4-14 push method: shared
+oa_push_*/h_push_* helpers at 82 push sites (39
+src + 43 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+bb7d98a): before 324708 lines / 11785135 B, after
+266677 lines / 9621412 B (-17.9% lines, -18.4%
+bytes). Fn-size over-5000 0 -> 0, peak
+oa_dynamic_tables 4496 unchanged. Oracle 321
+lines sha 93c91691, double-run identical. JS node
+--jitless at --fn-size-error 5000: 321/321 with 10
+pre-existing diff lines vs oracle both before and
+after, byte-identical to the before run. Runner
+toolchain paths modernized and
+ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

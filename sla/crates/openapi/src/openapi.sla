@@ -36,6 +36,16 @@
 @import "openapi_gzip.sla"
 @import "openapi_snapshot_face.sla"
 
+// P2 face46: shared push helpers (volume convergence).
+fn oa_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn oa_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn oa_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn oa_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn oa_push_pair(v: &Vec<OaPair>, x: OaPair) { v.push(x); }
+fn oa_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn oa_push_envpair(v: &Vec<EnvPair>, x: EnvPair) { v.push(x); }
+
+
 struct OaPair {
     name: Str,
     value: Str,
@@ -129,7 +139,7 @@ fn oa_sort_fields(fields: Vec<JsonTField>) -> Vec<JsonTField> {
     let idx: Vec<i64> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        idx.push(i);
+        oa_push_i64(&idx, i);
         i = i + 1;
     }
     let a: i64 = 1;
@@ -151,7 +161,7 @@ fn oa_sort_fields(fields: Vec<JsonTField>) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     let k: i64 = 0;
     while k < len(idx) {
-        out.push(JsonTField {
+        oa_push_jsontfield(&out, JsonTField {
             key: str_cat(fields[idx[k]].key, str_empty()),
             value: json_t_clone(&fields[idx[k]].value),
         });
@@ -167,7 +177,7 @@ fn oa_remove_field(name: Str, fields: &Vec<JsonTField>) -> Vec<JsonTField> {
     let i: i64 = 0;
     while i < len(fields) {
         if !str_equal(fields[i].key, name) {
-            out.push(JsonTField {
+            oa_push_jsontfield(&out, JsonTField {
                 key: str_cat(fields[i].key, str_empty()),
                 value: json_t_clone(&fields[i].value),
             });
@@ -287,7 +297,7 @@ fn oa_build_new_schema(
     let j: i64 = 0;
     while j < len(all_of) {
         if !oa_is_description(&all_of[j]) {
-            kept.push(json_t_clone(&all_of[j]));
+            oa_push_jsont(&kept, json_t_clone(&all_of[j]));
         };
         j = j + 1;
     }
@@ -298,7 +308,7 @@ fn oa_build_new_schema(
         return json_t_clone(&kept[0]);
     };
     let with_all: Vec<JsonTField> = oa_clone_fields(&rest);
-    with_all.push(JsonTField {
+    oa_push_jsontfield(&with_all, JsonTField {
         key: str_from_string("allOf"),
         value: JsonT::JArray(kept),
     });
@@ -314,19 +324,19 @@ fn oa_apply_lift(
     let k: i64 = 0;
     while k < len(fields) {
         if str_equal(fields[k].key, str_from_string("schema")) {
-            out.push(JsonTField {
+            oa_push_jsontfield(&out, JsonTField {
                 key: str_cat(fields[k].key, str_empty()),
                 value: json_t_clone(new_schema),
             });
         } else {
-            out.push(JsonTField {
+            oa_push_jsontfield(&out, JsonTField {
                 key: str_cat(fields[k].key, str_empty()),
                 value: json_t_clone(&fields[k].value),
             });
         };
         k = k + 1;
     }
-    out.push(JsonTField {
+    oa_push_jsontfield(&out, JsonTField {
         key: str_from_string("description"),
         value: JsonT::JString(text),
     });
@@ -352,7 +362,7 @@ fn oa_clone_fields(fields: &Vec<JsonTField>) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        out.push(JsonTField {
+        oa_push_jsontfield(&out, JsonTField {
             key: str_cat(fields[i].key, str_empty()),
             value: json_t_clone(&fields[i].value),
         });
@@ -370,12 +380,12 @@ fn oa_replace_field(
     let k: i64 = 0;
     while k < len(fields) {
         if str_equal(fields[k].key, name) {
-            out.push(JsonTField {
+            oa_push_jsontfield(&out, JsonTField {
                 key: str_cat(fields[k].key, str_empty()),
                 value: json_t_clone(value),
             });
         } else {
-            out.push(JsonTField {
+            oa_push_jsontfield(&out, JsonTField {
                 key: str_cat(fields[k].key, str_empty()),
                 value: json_t_clone(&fields[k].value),
             });
@@ -395,7 +405,7 @@ fn oa_lift_operation(operation: &JsonT) -> JsonT {
                             let lifted: Vec<JsonT> = Vec::new();
                             let i: i64 = 0;
                             while i < len(params) {
-                                lifted.push(oa_lift_parameter(&params[i]));
+                                oa_push_jsont(&lifted, oa_lift_parameter(&params[i]));
                                 i = i + 1;
                             }
                             let op_v: Vec<JsonTField> = op_fields;
@@ -420,7 +430,7 @@ fn oa_clone_items(items: &Vec<JsonT>) -> Vec<JsonT> {
     let out: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        out.push(json_t_clone(&items[i]));
+        oa_push_jsont(&out, json_t_clone(&items[i]));
         i = i + 1;
     }
     return out;
@@ -430,7 +440,7 @@ fn oa_lift_paths(paths: &Vec<JsonTField>) -> Vec<JsonTField> {
     let new_paths: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(paths) {
-        new_paths.push(JsonTField {
+        oa_push_jsontfield(&new_paths, JsonTField {
             key: str_cat(paths[i].key, str_empty()),
             value: oa_lift_path_item(&paths[i].value),
         });
@@ -472,7 +482,7 @@ fn oa_lift_path_item(item: &JsonT) -> JsonT {
             let out: Vec<JsonTField> = Vec::new();
             let i: i64 = 0;
             while i < len(operations) {
-                out.push(JsonTField {
+                oa_push_jsontfield(&out, JsonTField {
                     key: str_cat(operations[i].key, str_empty()),
                     value: oa_lift_operation(&operations[i].value),
                 });
@@ -564,7 +574,7 @@ fn oa_rename_refs(rename: &OaRename, node: &JsonT) -> JsonT {
             let out: Vec<JsonT> = Vec::new();
             let i: i64 = 0;
             while i < len(items) {
-                out.push(oa_rename_refs(rename, &items[i]));
+                oa_push_jsont(&out, oa_rename_refs(rename, &items[i]));
                 i = i + 1;
             }
             JsonT::JArray(out)
@@ -573,7 +583,7 @@ fn oa_rename_refs(rename: &OaRename, node: &JsonT) -> JsonT {
             let out: Vec<JsonTField> = Vec::new();
             let i: i64 = 0;
             while i < len(fields) {
-                out.push(oa_rename_field(rename, &fields[i]));
+                oa_push_jsontfield(&out, oa_rename_field(rename, &fields[i]));
                 i = i + 1;
             }
             JsonT::JObject(out)
@@ -594,7 +604,7 @@ fn oa_canonical_array(
     while i < len(items) && !has_failed {
         let r: OaJsonOut = oa_canonical(inline_schemas, seen, &items[i]);
         if r.ok {
-            out.push(r.value);
+            oa_push_jsont(&out, r.value);
         } else {
             failed = r;
             has_failed = true;
@@ -623,10 +633,10 @@ fn oa_canonical_inline(
         None => { JsonT::JNull }
     };
     let seen2: Vec<Str> = Vec::new();
-    seen2.push(str_cat(name, str_empty()));
+    oa_push_str(&seen2, str_cat(name, str_empty()));
     let si: i64 = 0;
     while si < len(seen) {
-        seen2.push(str_cat(seen[si], str_empty()));
+        oa_push_str(&seen2, str_cat(seen[si], str_empty()));
         si = si + 1;
     }
     return oa_canonical(inline_schemas, &seen2, &target);
@@ -683,7 +693,7 @@ fn oa_canonical_object(
     while i < len(sorted) && !has_failed {
         let r: OaFieldOut = oa_canonical_field(inline_schemas, seen, &sorted[i]);
         if r.ok {
-            out.push(r.field);
+            oa_push_jsontfield(&out, r.field);
         } else {
             failed = oa_err_json(r.err);
             has_failed = true;
@@ -836,7 +846,7 @@ fn oa_with_schemas(document: &JsonT, schemas: &Vec<JsonTField>) -> JsonT {
             let out: Vec<JsonTField> = Vec::new();
             let i: i64 = 0;
             while i < len(fields) {
-                out.push(oa_with_schemas_field(&fields[i], schemas));
+                oa_push_jsontfield(&out, oa_with_schemas_field(&fields[i], schemas));
                 i = i + 1;
             }
             JsonT::JObject(out)
@@ -866,7 +876,7 @@ fn oa_clone_pairs(pairs: &Vec<OaPair>) -> Vec<OaPair> {
     let out: Vec<OaPair> = Vec::new();
     let i: i64 = 0;
     while i < len(pairs) {
-        out.push(OaPair {
+        oa_push_pair(&out, OaPair {
             name: str_cat(pairs[i].name, str_empty()),
             value: str_cat(pairs[i].value, str_empty()),
         });
@@ -883,7 +893,7 @@ fn oa_collapse_copies(document: &JsonT) -> JsonT {
         let name: Str = str_cat(schemas[i].key, str_empty());
         let original: Str = oa_strip_underscore_digits(name);
         if !str_equal(original, name) && oa_mem_assoc(&schemas, original) {
-            copies.push(OaPair { name: name, value: original });
+            oa_push_pair(&copies, OaPair { name: name, value: original });
         };
         i = i + 1;
     }
@@ -894,7 +904,7 @@ fn oa_collapse_copies(document: &JsonT) -> JsonT {
         let snapshot: Vec<OaPair> = Vec::new();
         let s: i64 = 0;
         while s < live {
-            snapshot.push(OaPair {
+            oa_push_pair(&snapshot, OaPair {
                 name: str_cat(copies[s].name, str_empty()),
                 value: str_cat(copies[s].value, str_empty()),
             });
@@ -923,7 +933,7 @@ fn oa_collapse_copies(document: &JsonT) -> JsonT {
     let final_copies: Vec<OaPair> = Vec::new();
     let fc: i64 = 0;
     while fc < live {
-        final_copies.push(OaPair {
+        oa_push_pair(&final_copies, OaPair {
             name: str_cat(copies[fc].name, str_empty()),
             value: str_cat(copies[fc].value, str_empty()),
         });
@@ -939,7 +949,7 @@ fn oa_collapse_copies(document: &JsonT) -> JsonT {
         match oa_assoc_opt(&rename.pairs, nm) {
             Some(_) => { },
             None => {
-                filtered.push(JsonTField {
+                oa_push_jsontfield(&filtered, JsonTField {
                     key: nm,
                     value: json_t_clone(&result_schemas[k].value),
                 });
@@ -953,13 +963,13 @@ fn oa_collapse_copies(document: &JsonT) -> JsonT {
 fn oa_stabilize_families(schemas: &Vec<JsonTField>) -> Vec<Str> {
     let families: Vec<Str> = Vec::new();
     let fam_names: Vec<Str> = Vec::new();
-    fam_names.push(str_from_string("Union_"));
-    fam_names.push(str_from_string("Objects_"));
-    fam_names.push(str_from_string("Arrays_"));
+    oa_push_str(&fam_names, str_from_string("Union_"));
+    oa_push_str(&fam_names, str_from_string("Objects_"));
+    oa_push_str(&fam_names, str_from_string("Arrays_"));
     let fi: i64 = 0;
     while fi < len(fam_names) {
         if oa_mem_assoc(schemas, fam_names[fi]) {
-            families.push(str_cat(fam_names[fi], str_empty()));
+            oa_push_str(&families, str_cat(fam_names[fi], str_empty()));
         };
         fi = fi + 1;
     }
@@ -971,7 +981,7 @@ fn oa_stabilize_encoded(schemas: &Vec<JsonTField>) -> Vec<Str> {
     let ei: i64 = 0;
     while ei < len(schemas) {
         match oa_encoded_base(schemas[ei].key) {
-            Some(base) => { encoded.push(base); },
+            Some(base) => { oa_push_str(&encoded, base); },
             None => { }
         };
         ei = ei + 1;
@@ -991,7 +1001,7 @@ fn oa_stabilize_anonymous(
         if oa_mem_str(families, oa_strip_suffix_digits(nm))
             || oa_mem_str(encoded, oa_strip_underscore_digits(nm))
         {
-            anonymous.push(JsonTField {
+            oa_push_jsontfield(&anonymous, JsonTField {
                 key: nm,
                 value: json_t_clone(&schemas[ai].value),
             });
@@ -1024,7 +1034,7 @@ fn oa_stabilize_renames(anonymous: &Vec<JsonTField>) -> OaRenamesOut {
                 str_cat(oa_strip_underscore_digits(nm), str_from_string("_")),
                 str_sub(hash, 0, 12),
             );
-            renames.push(OaPair { name: nm, value: target });
+            oa_push_pair(&renames, OaPair { name: nm, value: target });
         };
         ri = ri + 1;
     }
@@ -1066,7 +1076,7 @@ fn oa_stabilize_fold(
             None => { }
         };
         if !has_failed && !oa_mem_assoc(&stable, target) {
-            stable.push(JsonTField {
+            oa_push_jsontfield(&stable, JsonTField {
                 key: target,
                 value: json_t_clone(&result_schemas[si].value),
             });
@@ -1124,12 +1134,12 @@ fn oa_base64_decode(text: Str) -> Option<Str> {
         if a < 0 || b < 0 || c == -2 || d == -2 {
             ok = false;
         } else {
-            out.push(((a << 2) | (b >> 4)) as u8);
+            oa_push_u8(&out, ((a << 2) | (b >> 4)) as u8);
             if c >= 0 {
-                out.push((((b & 15) << 4) | (c >> 2)) as u8);
+                oa_push_u8(&out, (((b & 15) << 4) | (c >> 2)) as u8);
             };
             if d >= 0 && c >= 0 {
-                out.push((((c & 3) << 6) | d) as u8);
+                oa_push_u8(&out, (((c & 3) << 6) | d) as u8);
             };
         };
         i = i + 4;
@@ -1142,7 +1152,7 @@ fn oa_env_clone(env: &Vec<EnvPair>) -> Vec<EnvPair> {
     let out: Vec<EnvPair> = Vec::new();
     let i: i64 = 0;
     while i < len(env) {
-        out.push(EnvPair {
+        oa_push_envpair(&out, EnvPair {
             key: str_cat(env[i].key, str_empty()),
             value: str_cat(env[i].value, str_empty()),
         });
