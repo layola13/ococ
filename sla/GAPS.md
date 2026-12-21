@@ -5632,3 +5632,25 @@ Volume A/B (whole unit dump-sa): before 223809 lines /
 --fn-size-error 5000 (peak h_p2_shell 4592, over-5000
 count 0, no raise). Native leg not run locally (no bear
 SA build); pending xiaomao's rerun. WIP, not PASS.
+
+## P2-protocol-2. protocol deepcopy/helper volume convergence (face5)
+
+Same method as message face4, semantics unchanged. Shared
+deepcopy/push helpers pt_push_str / pt_push_byte /
+pt_push_param / pt_push_route_copy (src) and h_push_i64
+(harness): the Vec push + element-copy expansion lives once
+in the helper instead of at every table/call site (event
+type tables, string_patterns, ephemeral/durable tables,
+split_path, match params, routes_in_group, harness corpus
+chunks, sweep alphabets/cases, method/seen/unknown tables).
+Aggregate parameters by reference: pt_mem_str and
+h_dump_strs now take &Vec<Str> (state-holder copy
+elimination; callers bind temporaries). Volume A/B (whole
+unit dump-sa): before 49578 lines / 1749868 B, after 19191
+lines / 687388 B (-30387 lines, -61.3%; -60.7% bytes).
+Fn-size peak 4135 (h_p2_sweep_cases) -> 858 (h_rc0/h_rc1),
+over-5000 count 0, no raise. Oracle 4153 lines
+byte-identical x2 sha 3134166c (unchanged), JS node
+--jitless 4153/4153 0 diff whole at --fn-size-error 5000.
+Native leg not run locally (no bear SA build); pending
+xiaomao's rerun. WIP, not PASS.

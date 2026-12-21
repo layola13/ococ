@@ -1,6 +1,10 @@
 // Differential harness for protocol: mirrors oracle_protocol.ml.
 @import "../src/protocol.sla";
 
+fn h_push_i64(v: &Vec<i64>, x: i64) -> void {
+    v.push(x);
+}
+
 fn h_params(params: &Vec<PtParam>) -> Str {
     let out: Str = pt_s("");
     let i: i64 = 0;
@@ -177,7 +181,7 @@ fn h_match_routes() {
     h_route_one(&routes, pt_s("GET"), pt_s("api/agent"));
 }
 
-fn h_dump_strs(label: Str, prefix: Str, items: Vec<Str>) {
+fn h_dump_strs(label: Str, prefix: Str, items: &Vec<Str>) {
     str_println(str_cat(label, str_cat(pt_s("="), pt_int_to_str(len(items)))));
     let i: i64 = 0;
     while i < len(items) {
@@ -309,7 +313,7 @@ fn h_lower(s: Str) -> Str {
     let i: i64 = 0;
     while i < s.len as i64 {
         let b: i64 = pt_byte(s, i);
-        if b >= 65 && b <= 90 { out.push((b + 32) as u8); } else { out.push(b as u8); };
+        if b >= 65 && b <= 90 { pt_push_byte(&out, (b + 32) as u8); } else { pt_push_byte(&out, b as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -477,7 +481,7 @@ fn h_groups_all() {
     let seen: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(routes) {
-        if !pt_mem_str(seen, routes[i].group) { seen.push(routes[i].group); };
+        if !pt_mem_str(&seen, routes[i].group) { pt_push_str(&seen, routes[i].group); };
         i = i + 1;
     }
     let j: i64 = 0;
@@ -535,8 +539,8 @@ fn h_dup_count(routes: &Vec<PtRoute>, mode: i64) -> i64 {
         let k: Str = routes[i].operation;
         if mode == 1 { k = str_cat(routes[i].method_, str_cat(pt_s(" "), routes[i].path)); };
         if mode == 2 { k = routes[i].path; };
-        if pt_mem_str(seen, k) { n = n + 1; };
-        seen.push(k);
+        if pt_mem_str(&seen, k) { n = n + 1; };
+        pt_push_str(&seen, k);
         i = i + 1;
     }
     return n;
@@ -547,7 +551,7 @@ fn h_census() {
     let methods: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(routes) {
-        if !pt_mem_str(methods, routes[i].method_) { methods.push(routes[i].method_); };
+        if !pt_mem_str(&methods, routes[i].method_) { pt_push_str(&methods, routes[i].method_); };
         i = i + 1;
     }
     let j: i64 = 0;
@@ -746,11 +750,11 @@ fn h_tm5() {
 
 fn h_match_all() {
     let methods: Vec<Str> = Vec::new();
-    methods.push(pt_s("GET"));
-    methods.push(pt_s("POST"));
-    methods.push(pt_s("PUT"));
-    methods.push(pt_s("PATCH"));
-    methods.push(pt_s("DELETE"));
+    pt_push_str(&methods, pt_s("GET"));
+    pt_push_str(&methods, pt_s("POST"));
+    pt_push_str(&methods, pt_s("PUT"));
+    pt_push_str(&methods, pt_s("PATCH"));
+    pt_push_str(&methods, pt_s("DELETE"));
     let routes: Vec<PtRoute> = pt_routes();
     let i: i64 = 0;
     while i < len(routes) {
@@ -1104,14 +1108,14 @@ fn h_roundtrip() {
 
 fn h_bs1(a: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(a as u8);
+    pt_push_byte(&v, a as u8);
     return str_from_vec(v);
 }
 
 fn h_bs2(a: i64, b: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(a as u8);
-    v.push(b as u8);
+    pt_push_byte(&v, a as u8);
+    pt_push_byte(&v, b as u8);
     return str_from_vec(v);
 }
 
@@ -1191,11 +1195,11 @@ fn h_p2_wrong_one(routes: &Vec<PtRoute>, i: i64, label: Str, m: Str, concrete: S
 
 fn h_p2_wrong() {
     let methods: Vec<Str> = Vec::new();
-    methods.push(pt_s("GET"));
-    methods.push(pt_s("POST"));
-    methods.push(pt_s("PUT"));
-    methods.push(pt_s("PATCH"));
-    methods.push(pt_s("DELETE"));
+    pt_push_str(&methods, pt_s("GET"));
+    pt_push_str(&methods, pt_s("POST"));
+    pt_push_str(&methods, pt_s("PUT"));
+    pt_push_str(&methods, pt_s("PATCH"));
+    pt_push_str(&methods, pt_s("DELETE"));
     let routes: Vec<PtRoute> = pt_routes();
     let i: i64 = 0;
     while i < len(routes) {
@@ -1235,186 +1239,186 @@ fn h_p2_hex(s: Str) -> Str {
     let i: i64 = 0;
     while i < s.len as i64 {
         let b: i64 = pt_byte(s, i);
-        out.push(pt_byte(digits, b / 16) as u8);
-        out.push(pt_byte(digits, b % 16) as u8);
+        pt_push_byte(&out, pt_byte(digits, b / 16) as u8);
+        pt_push_byte(&out, pt_byte(digits, b % 16) as u8);
         i = i + 1;
     }
     return str_from_vec(out);
 }
 
 fn h_p2_corpus_chunk0(v: &Vec<Str>) {
-    v.push(pt_s(""));
-    v.push(pt_s("a"));
-    v.push(pt_s("abc"));
-    v.push(pt_s("a/b"));
-    v.push(pt_s("a/b#c"));
-    v.push(pt_s("a/b/c"));
-    v.push(pt_s("a/b#c/d"));
-    v.push(pt_s("/b"));
-    v.push(pt_s("a/"));
-    v.push(pt_s("a/#c"));
-    v.push(pt_s("a/b#"));
-    v.push(pt_s("a#b/c"));
-    v.push(pt_s("a/b#c#d"));
-    v.push(pt_s("#a/b"));
-    v.push(pt_s("a//b"));
-    v.push(pt_s("a/b/"));
-    v.push(pt_s("//"));
-    v.push(pt_s("a/b#c/d#e"));
-    v.push(pt_s("openai/gpt-4"));
-    v.push(pt_s("anthropic/claude-sonnet-4#beta"));
-    v.push(pt_s("a b/c d"));
-    v.push(pt_s("a/b c#d e"));
+    pt_push_str(v, pt_s(""));
+    pt_push_str(v, pt_s("a"));
+    pt_push_str(v, pt_s("abc"));
+    pt_push_str(v, pt_s("a/b"));
+    pt_push_str(v, pt_s("a/b#c"));
+    pt_push_str(v, pt_s("a/b/c"));
+    pt_push_str(v, pt_s("a/b#c/d"));
+    pt_push_str(v, pt_s("/b"));
+    pt_push_str(v, pt_s("a/"));
+    pt_push_str(v, pt_s("a/#c"));
+    pt_push_str(v, pt_s("a/b#"));
+    pt_push_str(v, pt_s("a#b/c"));
+    pt_push_str(v, pt_s("a/b#c#d"));
+    pt_push_str(v, pt_s("#a/b"));
+    pt_push_str(v, pt_s("a//b"));
+    pt_push_str(v, pt_s("a/b/"));
+    pt_push_str(v, pt_s("//"));
+    pt_push_str(v, pt_s("a/b#c/d#e"));
+    pt_push_str(v, pt_s("openai/gpt-4"));
+    pt_push_str(v, pt_s("anthropic/claude-sonnet-4#beta"));
+    pt_push_str(v, pt_s("a b/c d"));
+    pt_push_str(v, pt_s("a/b c#d e"));
 }
 
 fn h_p2_corpus_chunk1(v: &Vec<Str>) {
-    v.push(pt_s("./x"));
-    v.push(pt_s("../x"));
-    v.push(pt_s("a/./b"));
-    v.push(pt_s("a/../b"));
-    v.push(pt_s("a#b"));
-    v.push(pt_s("a b"));
-    v.push(pt_s("#"));
-    v.push(pt_s("/"));
-    v.push(pt_s("a#"));
-    v.push(pt_s("/a"));
-    v.push(pt_s("##"));
-    v.push(pt_s("a#b/c#d"));
-    v.push(pt_s("#a1B2c3"));
-    v.push(pt_s("#123456"));
-    v.push(pt_s("#abcdef"));
-    v.push(pt_s("#ABCDEF"));
-    v.push(pt_s("#12345"));
-    v.push(pt_s("#1234567"));
-    v.push(pt_s("123456"));
-    v.push(pt_s("#12345g"));
-    v.push(pt_s("#12345G"));
-    v.push(pt_s("#gggggg"));
+    pt_push_str(v, pt_s("./x"));
+    pt_push_str(v, pt_s("../x"));
+    pt_push_str(v, pt_s("a/./b"));
+    pt_push_str(v, pt_s("a/../b"));
+    pt_push_str(v, pt_s("a#b"));
+    pt_push_str(v, pt_s("a b"));
+    pt_push_str(v, pt_s("#"));
+    pt_push_str(v, pt_s("/"));
+    pt_push_str(v, pt_s("a#"));
+    pt_push_str(v, pt_s("/a"));
+    pt_push_str(v, pt_s("##"));
+    pt_push_str(v, pt_s("a#b/c#d"));
+    pt_push_str(v, pt_s("#a1B2c3"));
+    pt_push_str(v, pt_s("#123456"));
+    pt_push_str(v, pt_s("#abcdef"));
+    pt_push_str(v, pt_s("#ABCDEF"));
+    pt_push_str(v, pt_s("#12345"));
+    pt_push_str(v, pt_s("#1234567"));
+    pt_push_str(v, pt_s("123456"));
+    pt_push_str(v, pt_s("#12345g"));
+    pt_push_str(v, pt_s("#12345G"));
+    pt_push_str(v, pt_s("#gggggg"));
 }
 
 fn h_p2_corpus_chunk2(v: &Vec<Str>) {
-    v.push(pt_s("# abcde"));
-    v.push(pt_s("#abcde "));
-    v.push(pt_s("##abcde"));
-    v.push(pt_s("#ab-cde"));
-    v.push(pt_s("#ab_cde"));
-    v.push(pt_s("#fedcba"));
-    v.push(pt_s("#FEDCBA"));
-    v.push(pt_s("9"));
-    v.push(pt_s("9abc"));
-    v.push(pt_s("a9._-"));
-    v.push(pt_s("a..b"));
-    v.push(pt_s("a--b"));
-    v.push(pt_s("a__b"));
-    v.push(pt_s("-abc"));
-    v.push(pt_s(".abc"));
-    v.push(pt_s("_abc"));
-    v.push(pt_s("Abc"));
-    v.push(pt_s("aBc"));
-    v.push(pt_s("a+b"));
-    v.push(pt_s("a=b"));
-    v.push(pt_s("z9"));
-    v.push(pt_s("0.0"));
+    pt_push_str(v, pt_s("# abcde"));
+    pt_push_str(v, pt_s("#abcde "));
+    pt_push_str(v, pt_s("##abcde"));
+    pt_push_str(v, pt_s("#ab-cde"));
+    pt_push_str(v, pt_s("#ab_cde"));
+    pt_push_str(v, pt_s("#fedcba"));
+    pt_push_str(v, pt_s("#FEDCBA"));
+    pt_push_str(v, pt_s("9"));
+    pt_push_str(v, pt_s("9abc"));
+    pt_push_str(v, pt_s("a9._-"));
+    pt_push_str(v, pt_s("a..b"));
+    pt_push_str(v, pt_s("a--b"));
+    pt_push_str(v, pt_s("a__b"));
+    pt_push_str(v, pt_s("-abc"));
+    pt_push_str(v, pt_s(".abc"));
+    pt_push_str(v, pt_s("_abc"));
+    pt_push_str(v, pt_s("Abc"));
+    pt_push_str(v, pt_s("aBc"));
+    pt_push_str(v, pt_s("a+b"));
+    pt_push_str(v, pt_s("a=b"));
+    pt_push_str(v, pt_s("z9"));
+    pt_push_str(v, pt_s("0.0"));
 }
 
 fn h_p2_corpus_chunk3(v: &Vec<Str>) {
-    v.push(pt_s("a."));
-    v.push(pt_s("a-"));
-    v.push(pt_s("a_"));
-    v.push(pt_s("a0.1-2_3"));
-    v.push(pt_s("0"));
-    v.push(pt_s("00"));
-    v.push(pt_s("a0"));
-    v.push(pt_s("0a"));
-    v.push(pt_s("gpt-4.1"));
-    v.push(pt_s("claude-sonnet-4-5"));
-    v.push(pt_s("QQ=="));
-    v.push(pt_s("QUE="));
-    v.push(pt_s("QUJD"));
-    v.push(pt_s("QUJDRA=="));
-    v.push(pt_s("QUJDREU="));
-    v.push(pt_s("QUJDREVG"));
-    v.push(pt_s("Q"));
-    v.push(pt_s("QQ"));
-    v.push(pt_s("QQQ"));
-    v.push(pt_s("QQQQQ"));
-    v.push(pt_s("QQ="));
-    v.push(pt_s("Q==="));
+    pt_push_str(v, pt_s("a."));
+    pt_push_str(v, pt_s("a-"));
+    pt_push_str(v, pt_s("a_"));
+    pt_push_str(v, pt_s("a0.1-2_3"));
+    pt_push_str(v, pt_s("0"));
+    pt_push_str(v, pt_s("00"));
+    pt_push_str(v, pt_s("a0"));
+    pt_push_str(v, pt_s("0a"));
+    pt_push_str(v, pt_s("gpt-4.1"));
+    pt_push_str(v, pt_s("claude-sonnet-4-5"));
+    pt_push_str(v, pt_s("QQ=="));
+    pt_push_str(v, pt_s("QUE="));
+    pt_push_str(v, pt_s("QUJD"));
+    pt_push_str(v, pt_s("QUJDRA=="));
+    pt_push_str(v, pt_s("QUJDREU="));
+    pt_push_str(v, pt_s("QUJDREVG"));
+    pt_push_str(v, pt_s("Q"));
+    pt_push_str(v, pt_s("QQ"));
+    pt_push_str(v, pt_s("QQQ"));
+    pt_push_str(v, pt_s("QQQQQ"));
+    pt_push_str(v, pt_s("QQ="));
+    pt_push_str(v, pt_s("Q==="));
 }
 
 fn h_p2_corpus_chunk4(v: &Vec<Str>) {
-    v.push(pt_s("===="));
-    v.push(pt_s("QQ==QQ=="));
-    v.push(pt_s("QUJD RA=="));
-    v.push(pt_s("+/+/"));
-    v.push(pt_s("+/+/"));
-    v.push(pt_s("ab-_"));
-    v.push(pt_s("QUJDRA"));
-    v.push(pt_s("QUJDRE"));
-    v.push(pt_s("====QQ"));
-    v.push(pt_s("aGVsbG8="));
-    v.push(pt_s("aGVsbG8"));
-    v.push(pt_s("****"));
-    v.push(pt_s("QUJD****"));
-    v.push(str_cat(pt_s("QUJDRA=="), h_bs1(10)));
-    v.push(str_cat(pt_s("QQ=="), h_bs1(10)));
-    v.push(str_cat(pt_s("abc"), h_bs1(10)));
-    v.push(str_cat(pt_s("#abcdef"), h_bs1(10)));
-    v.push(str_cat(pt_s("a"), str_cat(h_bs1(10), pt_s("b"))));
-    v.push(str_cat(pt_s("a"), str_cat(h_bs1(9), pt_s("b"))));
-    v.push(str_cat(pt_s("a"), str_cat(h_bs1(0), pt_s("b"))));
-    v.push(h_bs1(255));
-    v.push(str_cat(pt_s("caf"), str_cat(h_bs1(195), h_bs1(169))));
+    pt_push_str(v, pt_s("===="));
+    pt_push_str(v, pt_s("QQ==QQ=="));
+    pt_push_str(v, pt_s("QUJD RA=="));
+    pt_push_str(v, pt_s("+/+/"));
+    pt_push_str(v, pt_s("+/+/"));
+    pt_push_str(v, pt_s("ab-_"));
+    pt_push_str(v, pt_s("QUJDRA"));
+    pt_push_str(v, pt_s("QUJDRE"));
+    pt_push_str(v, pt_s("====QQ"));
+    pt_push_str(v, pt_s("aGVsbG8="));
+    pt_push_str(v, pt_s("aGVsbG8"));
+    pt_push_str(v, pt_s("****"));
+    pt_push_str(v, pt_s("QUJD****"));
+    pt_push_str(v, str_cat(pt_s("QUJDRA=="), h_bs1(10)));
+    pt_push_str(v, str_cat(pt_s("QQ=="), h_bs1(10)));
+    pt_push_str(v, str_cat(pt_s("abc"), h_bs1(10)));
+    pt_push_str(v, str_cat(pt_s("#abcdef"), h_bs1(10)));
+    pt_push_str(v, str_cat(pt_s("a"), str_cat(h_bs1(10), pt_s("b"))));
+    pt_push_str(v, str_cat(pt_s("a"), str_cat(h_bs1(9), pt_s("b"))));
+    pt_push_str(v, str_cat(pt_s("a"), str_cat(h_bs1(0), pt_s("b"))));
+    pt_push_str(v, h_bs1(255));
+    pt_push_str(v, str_cat(pt_s("caf"), str_cat(h_bs1(195), h_bs1(169))));
 }
 
 fn h_p2_corpus_chunk5(v: &Vec<Str>) {
-    v.push(str_cat(pt_s("a/b"), h_bs1(10)));
-    v.push(str_cat(h_bs1(9), pt_s("QUJD")));
-    v.push(str_cat(pt_s("QUJD"), h_bs1(9)));
-    v.push(pt_s(" a"));
-    v.push(pt_s("a "));
-    v.push(pt_s(" a/b "));
-    v.push(pt_s("*"));
-    v.push(pt_s("?"));
-    v.push(pt_s("a?b"));
-    v.push(pt_s("a:b"));
-    v.push(pt_s("a;b"));
-    v.push(pt_s("a,b"));
-    v.push(pt_s("a@b"));
-    v.push(pt_s("a~b"));
-    v.push(pt_s("a%b"));
-    v.push(pt_s("a!b"));
-    v.push(pt_s("a$b"));
-    v.push(pt_s("a(b)"));
-    v.push(pt_s("a[b]"));
-    v.push(pt_s("a{b}"));
-    v.push(pt_s("a|b"));
-    v.push(pt_s("a\\b"));
+    pt_push_str(v, str_cat(pt_s("a/b"), h_bs1(10)));
+    pt_push_str(v, str_cat(h_bs1(9), pt_s("QUJD")));
+    pt_push_str(v, str_cat(pt_s("QUJD"), h_bs1(9)));
+    pt_push_str(v, pt_s(" a"));
+    pt_push_str(v, pt_s("a "));
+    pt_push_str(v, pt_s(" a/b "));
+    pt_push_str(v, pt_s("*"));
+    pt_push_str(v, pt_s("?"));
+    pt_push_str(v, pt_s("a?b"));
+    pt_push_str(v, pt_s("a:b"));
+    pt_push_str(v, pt_s("a;b"));
+    pt_push_str(v, pt_s("a,b"));
+    pt_push_str(v, pt_s("a@b"));
+    pt_push_str(v, pt_s("a~b"));
+    pt_push_str(v, pt_s("a%b"));
+    pt_push_str(v, pt_s("a!b"));
+    pt_push_str(v, pt_s("a$b"));
+    pt_push_str(v, pt_s("a(b)"));
+    pt_push_str(v, pt_s("a[b]"));
+    pt_push_str(v, pt_s("a{b}"));
+    pt_push_str(v, pt_s("a|b"));
+    pt_push_str(v, pt_s("a\\b"));
 }
 
 fn h_p2_corpus_chunk6(v: &Vec<Str>) {
-    v.push(pt_s("a'b"));
-    v.push(pt_s("a\"b"));
-    v.push(pt_s("a<b>"));
-    v.push(pt_s("a^b"));
-    v.push(pt_s("a`b"));
-    v.push(pt_s("a&b"));
-    v.push(pt_s("a*b"));
-    v.push(pt_s("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
-    v.push(pt_s("provider/mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"));
-    v.push(pt_s("QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"));
-    v.push(pt_s("QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ="));
-    v.push(pt_s("#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
-    v.push(pt_s("a/b#cccccccccccccccccccccccccccccccc"));
-    v.push(pt_s("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/y"));
-    v.push(pt_s("QUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJD"));
-    v.push(pt_s("QUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUE="));
-    v.push(str_cat(h_bs1(128), h_bs1(129)));
-    v.push(str_cat(pt_s("a"), str_cat(h_bs1(127), pt_s("b"))));
-    v.push(str_cat(h_bs1(27), pt_s("[31m")));
-    v.push(str_cat(pt_s("a"), str_cat(h_bs1(13), pt_s("b"))));
-    v.push(str_cat(pt_s("a"), str_cat(h_bs1(13), str_cat(h_bs1(10), pt_s("b")))));
-    v.push(str_cat(pt_s("a/b"), str_cat(h_bs1(13), pt_s("c"))));
+    pt_push_str(v, pt_s("a'b"));
+    pt_push_str(v, pt_s("a\"b"));
+    pt_push_str(v, pt_s("a<b>"));
+    pt_push_str(v, pt_s("a^b"));
+    pt_push_str(v, pt_s("a`b"));
+    pt_push_str(v, pt_s("a&b"));
+    pt_push_str(v, pt_s("a*b"));
+    pt_push_str(v, pt_s("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+    pt_push_str(v, pt_s("provider/mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"));
+    pt_push_str(v, pt_s("QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"));
+    pt_push_str(v, pt_s("QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ="));
+    pt_push_str(v, pt_s("#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+    pt_push_str(v, pt_s("a/b#cccccccccccccccccccccccccccccccc"));
+    pt_push_str(v, pt_s("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/y"));
+    pt_push_str(v, pt_s("QUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJD"));
+    pt_push_str(v, pt_s("QUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUE="));
+    pt_push_str(v, str_cat(h_bs1(128), h_bs1(129)));
+    pt_push_str(v, str_cat(pt_s("a"), str_cat(h_bs1(127), pt_s("b"))));
+    pt_push_str(v, str_cat(h_bs1(27), pt_s("[31m")));
+    pt_push_str(v, str_cat(pt_s("a"), str_cat(h_bs1(13), pt_s("b"))));
+    pt_push_str(v, str_cat(pt_s("a"), str_cat(h_bs1(13), str_cat(h_bs1(10), pt_s("b")))));
+    pt_push_str(v, str_cat(pt_s("a/b"), str_cat(h_bs1(13), pt_s("c"))));
 }
 
 fn h_p2_corpus() -> Vec<Str> {
@@ -1446,7 +1450,7 @@ fn h_p2_bits(idx: i64, cases: &Vec<Str>) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < len(cases) {
-        if pt_string_pattern_match(idx, cases[i]) { out.push(49 as u8); } else { out.push(48 as u8); };
+        if pt_string_pattern_match(idx, cases[i]) { pt_push_byte(&out, 49 as u8); } else { pt_push_byte(&out, 48 as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -1456,7 +1460,7 @@ fn h_p2_rep(b: i64, k: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < k {
-        out.push(b as u8);
+        pt_push_byte(&out, b as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -1467,22 +1471,22 @@ fn h_p2_sweep_cases(mode: i64) -> Vec<Str> {
     if mode == 0 {
         let b: i64 = 0;
         while b < 256 {
-            cases.push(h_bs1(b));
+            pt_push_str(&cases, h_bs1(b));
             b = b + 1;
         }
     };
     if mode == 1 {
         let alpha: Vec<i64> = Vec::new();
-        alpha.push(97); alpha.push(65); alpha.push(48); alpha.push(47);
-        alpha.push(35); alpha.push(46); alpha.push(95); alpha.push(45);
-        alpha.push(61); alpha.push(43); alpha.push(103); alpha.push(71);
-        alpha.push(32); alpha.push(9); alpha.push(10); alpha.push(0);
-        alpha.push(255); alpha.push(122); alpha.push(57); alpha.push(102);
+        h_push_i64(&alpha, 97); h_push_i64(&alpha, 65); h_push_i64(&alpha, 48); h_push_i64(&alpha, 47);
+        h_push_i64(&alpha, 35); h_push_i64(&alpha, 46); h_push_i64(&alpha, 95); h_push_i64(&alpha, 45);
+        h_push_i64(&alpha, 61); h_push_i64(&alpha, 43); h_push_i64(&alpha, 103); h_push_i64(&alpha, 71);
+        h_push_i64(&alpha, 32); h_push_i64(&alpha, 9); h_push_i64(&alpha, 10); h_push_i64(&alpha, 0);
+        h_push_i64(&alpha, 255); h_push_i64(&alpha, 122); h_push_i64(&alpha, 57); h_push_i64(&alpha, 102);
         let i: i64 = 0;
         while i < len(alpha) {
             let j: i64 = 0;
             while j < len(alpha) {
-                cases.push(h_bs2(alpha[i], alpha[j]));
+                pt_push_str(&cases, h_bs2(alpha[i], alpha[j]));
                 j = j + 1;
             }
             i = i + 1;
@@ -1490,20 +1494,20 @@ fn h_p2_sweep_cases(mode: i64) -> Vec<Str> {
     };
     if mode == 2 {
         let a3: Vec<i64> = Vec::new();
-        a3.push(97); a3.push(47); a3.push(35); a3.push(61);
-        a3.push(48); a3.push(46); a3.push(81);
+        h_push_i64(&a3, 97); h_push_i64(&a3, 47); h_push_i64(&a3, 35); h_push_i64(&a3, 61);
+        h_push_i64(&a3, 48); h_push_i64(&a3, 46); h_push_i64(&a3, 81);
         let b3: Vec<i64> = Vec::new();
-        b3.push(97); b3.push(47); b3.push(35); b3.push(61);
-        b3.push(48); b3.push(46);
+        h_push_i64(&b3, 97); h_push_i64(&b3, 47); h_push_i64(&b3, 35); h_push_i64(&b3, 61);
+        h_push_i64(&b3, 48); h_push_i64(&b3, 46);
         let c3: Vec<i64> = Vec::new();
-        c3.push(97); c3.push(47); c3.push(35); c3.push(61); c3.push(48);
+        h_push_i64(&c3, 97); h_push_i64(&c3, 47); h_push_i64(&c3, 35); h_push_i64(&c3, 61); h_push_i64(&c3, 48);
         let i: i64 = 0;
         while i < len(a3) {
             let j: i64 = 0;
             while j < len(b3) {
                 let k: i64 = 0;
                 while k < len(c3) {
-                    cases.push(str_cat(h_bs2(a3[i], b3[j]), h_bs1(c3[k])));
+                    pt_push_str(&cases, str_cat(h_bs2(a3[i], b3[j]), h_bs1(c3[k])));
                     k = k + 1;
                 }
                 j = j + 1;
@@ -1514,16 +1518,16 @@ fn h_p2_sweep_cases(mode: i64) -> Vec<Str> {
     if mode == 3 {
         let k: i64 = 0;
         while k < 14 {
-            cases.push(h_p2_rep(97, k));
-            cases.push(str_cat(pt_s("#"), h_p2_rep(97, k)));
-            cases.push(h_p2_rep(81, k));
-            cases.push(str_cat(h_p2_rep(81, k), pt_s("=")));
-            cases.push(str_cat(h_p2_rep(81, k), pt_s("==")));
-            cases.push(str_cat(pt_s("a/"), h_p2_rep(98, k)));
-            cases.push(str_cat(pt_s("a/b#"), h_p2_rep(99, k)));
-            cases.push(h_p2_rep(57, k));
-            cases.push(str_cat(pt_s("a"), h_p2_rep(46, k)));
-            cases.push(h_p2_rep(102, k));
+            pt_push_str(&cases, h_p2_rep(97, k));
+            pt_push_str(&cases, str_cat(pt_s("#"), h_p2_rep(97, k)));
+            pt_push_str(&cases, h_p2_rep(81, k));
+            pt_push_str(&cases, str_cat(h_p2_rep(81, k), pt_s("=")));
+            pt_push_str(&cases, str_cat(h_p2_rep(81, k), pt_s("==")));
+            pt_push_str(&cases, str_cat(pt_s("a/"), h_p2_rep(98, k)));
+            pt_push_str(&cases, str_cat(pt_s("a/b#"), h_p2_rep(99, k)));
+            pt_push_str(&cases, h_p2_rep(57, k));
+            pt_push_str(&cases, str_cat(pt_s("a"), h_p2_rep(46, k)));
+            pt_push_str(&cases, h_p2_rep(102, k));
             k = k + 1;
         }
     };
@@ -1566,21 +1570,21 @@ fn h_p2_pattern_text() {
     h_p2_pattern_text_one(&patterns, 6, pt_s("aGVsbG8="));
     h_p2_pattern_text_one(&patterns, 6, pt_s("aGVsbG8"));
     let unknown: Vec<Str> = Vec::new();
-    unknown.push(pt_s(""));
-    unknown.push(pt_s("^.*$"));
-    unknown.push(pt_s("^[a-z]+$"));
-    unknown.push(pt_s("a/b"));
-    unknown.push(pt_s("^[^#]+"));
-    unknown.push(pt_s("[^#]+$"));
-    unknown.push(pt_s("^[^/#]+/[^#]+(#[^#]+)?$"));
-    unknown.push(pt_s("^#[0-9a-f]{6}$"));
+    pt_push_str(&unknown, pt_s(""));
+    pt_push_str(&unknown, pt_s("^.*$"));
+    pt_push_str(&unknown, pt_s("^[a-z]+$"));
+    pt_push_str(&unknown, pt_s("a/b"));
+    pt_push_str(&unknown, pt_s("^[^#]+"));
+    pt_push_str(&unknown, pt_s("[^#]+$"));
+    pt_push_str(&unknown, pt_s("^[^/#]+/[^#]+(#[^#]+)?$"));
+    pt_push_str(&unknown, pt_s("^#[0-9a-f]{6}$"));
     let i: i64 = 0;
     while i < len(unknown) {
         str_println(str_cat(pt_s("ptx:"), str_cat(h_p2_hex(unknown[i]), str_cat(pt_s("="), h_bool(pt_string_pattern_match_pattern(unknown[i], pt_s("a/b")))))));
         i = i + 1;
     }
     let bad: Vec<i64> = Vec::new();
-    bad.push(0 - 2); bad.push(0 - 1); bad.push(7); bad.push(8); bad.push(100);
+    h_push_i64(&bad, 0 - 2); h_push_i64(&bad, 0 - 1); h_push_i64(&bad, 7); h_push_i64(&bad, 8); h_push_i64(&bad, 100);
     let j: i64 = 0;
     while j < len(bad) {
         str_println(str_cat(pt_s("pi:"), str_cat(pt_int_to_str(bad[j]), str_cat(pt_s("="), h_bool(pt_string_pattern_match(bad[j], pt_s("a/b")))))));
@@ -1605,9 +1609,12 @@ fn main() {
     h_splits();
     h_templates();
     h_match_routes();
-    h_dump_strs(pt_s("session_events"), pt_s("se:"), pt_session_event_types());
-    h_dump_strs(pt_s("other_events"), pt_s("oe:"), pt_other_event_types());
-    h_dump_strs(pt_s("durable_events"), pt_s("de:"), pt_durable_event_types());
+    let se: Vec<Str> = pt_session_event_types();
+    h_dump_strs(pt_s("session_events"), pt_s("se:"), &se);
+    let oe: Vec<Str> = pt_other_event_types();
+    h_dump_strs(pt_s("other_events"), pt_s("oe:"), &oe);
+    let de: Vec<Str> = pt_durable_event_types();
+    h_dump_strs(pt_s("durable_events"), pt_s("de:"), &de);
     str_println(str_cat(pt_s("event_types="), pt_int_to_str(len(pt_event_types()))));
     h_durables();
     h_versions();
