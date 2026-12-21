@@ -5834,3 +5834,5 @@ is missing (unknown label L_SLA_VIDX_MISS_*). Workaround: copy
 the vec out through a helper fn by value.
 
 ## G405. tui_message real rendering not ported as a crate; tui_app transcript line counts use a local count model (user blank+wrap+blank, assistant parts + terminal footer) with markdown structure, tool-part and expanded-reasoning rendering approximated by paragraph wrapping. Exact for plain text/reasoning-group/footer cases covered by the tui_app differential; structured markdown and tool diffs may diverge in line counts until a tui_message port lands.
+
+## G406. TlUser/TlMessage model limits in tui_app admit/media: user file attachments (Prompt_attach.files_json) are not stored (TlUser has no files field), so session_gallery's user-files arm and Synthetic image-generation arm produce nothing; ModelSelected history lines are represented via TaSessionExtra.model_switch_at positions (line-count and history-text equivalence preserved); Model_preference.load() file reading is not modeled in cycle_model (empty-preference resolve_variant behavior).

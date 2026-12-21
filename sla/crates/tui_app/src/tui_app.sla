@@ -1273,6 +1273,7 @@ struct TaHost {
     goal_command_has: bool,
     goal_commands: Vec<TaGoalCmdOutcome>,
     admit_log: Vec<Str>,
+    msg_counter: i64,
     update_log: Vec<Str>,
     bg_jobs: BjRegistry,
     ce_jobs: Vec<CeJobInfo>,
@@ -1288,7 +1289,7 @@ fn ta_host_empty() -> TaHost {
         server_commands: Vec::new(),
         goal_command_has: false,
         goal_commands: Vec::new(),
-        admit_log: Vec::new(),
+        admit_log: Vec::new(), msg_counter: 0,
         update_log: Vec::new(),
         bg_jobs: bj_create(),
         ce_jobs: Vec::new(),
@@ -1498,6 +1499,7 @@ struct TaSessionExtra {
     model: Option<TaModelRef>,
     has_revert: bool,
     revert: TaRevert,
+    model_switch_at: Vec<i64>,
 }
 
 fn ta_revert_blank() -> TaRevert {
@@ -1505,7 +1507,7 @@ fn ta_revert_blank() -> TaRevert {
 }
 
 fn ta_session_extra_blank() -> TaSessionExtra {
-    return TaSessionExtra { title: None, agent: None, model: None, has_revert: false, revert: ta_revert_blank() };
+    return TaSessionExtra { title: None, agent: None, model: None, has_revert: false, revert: ta_revert_blank(), model_switch_at: Vec::new() };
 }
 
 struct TaALists {
@@ -4195,6 +4197,7 @@ fn ta_switch_tui(st: &TaState, ctx: &TaSwitchCtx) -> TlTui {
     // build new tui
     let tui: TlTui = (*st.wb).states[idx].app.tui;
     tui.session_idx = new_idx;
+    if ta_eq(ctx.new_id, ctx.outgoing) { return tui; };
     tui.input = ta_s("");
     tui.directory = ta_str_copy(ctx.directory);
     match (*st.lists_e).session_extras[new_idx].agent {
@@ -8626,6 +8629,7 @@ fn ta_transcript_total_local(g: &TaGlobals, st: &TaState, width: i64, height: i6
         total = total + ta_chunk_height(ta_msg_line_count(st, &hm, width));
         i = i + 1;
     }
+    total = total + 2 * len((*st.lists_e).session_extras[ta_live_idx(st)].model_switch_at);
     let host: TlHost = tl_host_new(ta_now_ms(g) as i64, ta_now_ms(g));
     match tl_live_message(&host, &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st)) {
         Some(live) => { let lm: TlMessage = live; total = total + ta_chunk_height(ta_msg_line_count(st, &lm, width)); },
@@ -8640,6 +8644,11 @@ fn ta_message_line_offset(st: &TaState, message_id: Str) -> i64 {
     let offset: i64 = 0;
     let i: i64 = 0;
     while i < len(history) {
+        let sw: i64 = 0;
+        while sw < len((*st.lists_e).session_extras[ta_live_idx(st)].model_switch_at) {
+            if (*st.lists_e).session_extras[ta_live_idx(st)].model_switch_at[sw] == i { offset = offset + 2; };
+            sw = sw + 1;
+        }
         if ta_eq(tl_message_id(&history[i]), message_id) { return offset; };
         let hm2: TlMessage = history[i];
         offset = offset + ta_msg_line_count(st, &hm2, width) + 1;
@@ -8672,7 +8681,7 @@ fn ta_dialog_on_move_models(st: &TaState) {
                     actions.push(TdStrPair { a: ta_str_copy(pair.a), b: ta_str_copy(pair.b) });
                 };
                 i = i + 1;
-            }
+            };
             (*st.dialog).dialog.footer_actions = actions;
         },
         None => {}
@@ -8722,7 +8731,7 @@ fn ta_dialog_on_move_mcps(st: &TaState) {
             while ai < len(actions) {
                 pairs.push(TdStrPair { a: ta_str_copy(actions[ai].title), b: ta_str_copy(actions[ai].key) });
                 ai = ai + 1;
-            }
+            };
             (*st.dialog).dialog.footer_actions = pairs;
         },
         None => {}
@@ -8744,7 +8753,7 @@ fn ta_dialog_on_move_themes(st: &TaState) {
                     let i: i64 = 0;
                     while i < len(options) {
                         if ta_eq(options[i].value, initial) { found = i; i = len(options); } else { i = i + 1; };
-                    }
+                    };
                     (*st.dialog).dialog.selected = found;
                 },
                 None => {}
@@ -8797,4 +8806,998 @@ fn ta_i64_s(v: i64) -> Str {
     }
     if neg { out = str_cat(ta_s("-"), out); };
     return out;
+}
+
+// ---------- S3a: admit / subagents composer / media / cycle_model ----------
+
+fn ta_is_goal_command_text(text: Str) -> bool {
+    let trimmed: Str = ta_trim(text);
+    if ta_eq(trimmed, ta_s("/goal")) { return true; };
+    if trimmed.len > 6 && ta_eq(ta_sub(trimmed, 0, 6), ta_s("/goal ")) { return true; };
+    if trimmed.len > 6 && ta_eq(ta_sub(trimmed, 0, 5), ta_s("/goal")) {
+        let c: i64 = str_byte(trimmed, 5);
+        if c == 9 || c == 10 || c == 13 { return true; };
+    };
+    return false;
+}
+
+fn ta_gen_msg_id(g: &TaGlobals) -> Str {
+    g.host.msg_counter = g.host.msg_counter + 1;
+    return ta_cat3(ta_s("msg_gen"), ta_i64_s(g.host.msg_counter), ta_s(""));
+}
+
+fn ta_session_replace_message(st: &TaState, sidx: i64, found: i64, message: TlMessage) {
+    (*st.wa).sessions[sidx].messages_rev[found] = message;
+}
+
+fn ta_msgs_push(out: &Vec<TlMessage>, message: TlMessage) {
+    out.push(message);
+}
+
+fn ta_session_prepend_message(st: &TaState, sidx: i64, message: TlMessage) {
+    let new_rev: Vec<TlMessage> = Vec::new();
+    ta_msgs_push(&new_rev, message);
+    let j: i64 = 0;
+    while j < len((*st.wa).sessions[sidx].messages_rev) {
+        ta_msgs_push(&new_rev, (*st.wa).sessions[sidx].messages_rev[j]);
+        j = j + 1;
+    }
+    (*st.wa).sessions[sidx].messages_rev = new_rev;
+}
+
+fn ta_session_add_message(g: &TaGlobals, st: &TaState, message: TlMessage) {
+    let sidx: i64 = ta_session_idx_of(st);
+    let id: Str = tl_message_id(&message);
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len((*st.wa).sessions[sidx].messages_rev) {
+        if ta_eq(tl_message_id(&(*st.wa).sessions[sidx].messages_rev[i]), id) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 {
+        ta_session_replace_message(st, sidx, found, message);
+    } else {
+        ta_session_prepend_message(st, sidx, message);
+    };
+    (*st.wa).sessions[sidx].time_updated = ta_now_ms(g) as i64;
+}
+
+fn ta_admit_user(g: &TaGlobals, st: &TaState, id: Option<Str>, time_created: Option<i64>, text: Str) {
+    ta_commit_staged_revert(g, st);
+    let already: bool = false;
+    match id {
+        Some(mid) => {
+            let history: Vec<TlMessage> = tl_session_history(&(*st.wa).sessions, ta_session_idx_of(st));
+            let i: i64 = 0;
+            while i < len(history) {
+                if ta_eq(tl_message_id(&history[i]), mid) { already = true; };
+                i = i + 1;
+            }
+        },
+        None => {}
+    }
+    if !already {
+        let mid: Str = ta_gen_msg_id(g);
+        match id { Some(v) => { mid = ta_str_copy(v); }, None => {} }
+        let tc: i64 = ta_now_ms(g) as i64;
+        match time_created { Some(v) => { tc = v; }, None => {} }
+        ta_session_add_message(g, st, TlMessage::User(TlUser { id: mid, time_created: tc, text: text }));
+    };
+}
+
+fn ta_norm_variant(v: &Option<Str>) -> Str {
+    match v {
+        Some(x) => { return ta_str_copy(x); },
+        None => { return ta_s("default"); }
+    }
+    return ta_s("default");
+}
+
+fn ta_commit_model_selection(g: &TaGlobals, st: &TaState) {
+    let tui: TlTui = ta_tui(st);
+    if ta_eq(tui.provider, ta_s("")) || ta_eq(tui.model, ta_s("")) { return; };
+    let idx: i64 = ta_live_idx(st);
+    let same: bool = false;
+    match (*st.lists_e).session_extras[idx].model {
+        Some(cur) => {
+            if ta_eq(cur.provider_id, tui.provider) && ta_eq(cur.id, tui.model)
+                && ta_eq(ta_norm_variant(&cur.variant), ta_norm_variant(&tui.variant)) {
+                same = true;
+            };
+        },
+        None => {}
+    }
+    if same { return; };
+    let had_previous: bool = false;
+    match (*st.lists_e).session_extras[idx].model {
+        Some(cur) => { had_previous = true; },
+        None => {}
+    };
+    (*st.lists_e).session_extras[idx].model = Some(TaModelRef { provider_id: ta_str_copy(tui.provider), id: ta_str_copy(tui.model), variant: ta_opt_str_copy(&tui.variant) });
+    if had_previous {
+        let history_len: i64 = len(tl_session_history(&(*st.wa).sessions, ta_session_idx_of(st)));
+        (*st.lists_e).session_extras[idx].model_switch_at.push(history_len);
+    };
+    (*st.wa).sessions[ta_session_idx_of(st)].time_updated = ta_now_ms(g) as i64;
+}
+
+fn ta_admit_pending(g: &TaGlobals, st: &TaState, mentions: Vec<TiMention>, delivery: TaDelivery, text: Str, files: Vec<TiFileChip>) {
+    ta_commit_model_selection(g, st);
+    let entry: TaPendingPrompt = TaPendingPrompt {
+        pending_session_id: ta_current_session_id(st),
+        pending_id: ta_gen_msg_id(g),
+        pending_text: text,
+        pending_files: files,
+        pending_mentions: mentions,
+        pending_delivery: delivery,
+        pending_admitted_at: ta_now_ms(g) as i64,
+    };
+    g.host.admit_log.push(ta_str_copy(entry.pending_id));
+    (*st.lists_c).queued.push(entry);
+    (*st.scalars).transcript_offset = None;
+}
+
+fn ta_parent_of(st: &TaState, id: Str) -> Option<Str> {
+    let i: i64 = 0;
+    while i < len((*st.lists_b).sessions) {
+        if ta_eq((*st.lists_b).sessions[i].id, id) {
+            return ta_opt_str_copy(&(*st.lists_b).sessions[i].parent_id);
+        };
+        i = i + 1;
+    }
+    if ta_eq(id, ta_current_session_id(st)) {
+        return ta_opt_str_copy(&(*st.wa).sessions[ta_session_idx_of(st)].parent_id);
+    };
+    return None;
+}
+
+fn ta_root_of(st: &TaState, id: Str) -> Str {
+    let cur: Str = ta_str_copy(id);
+    let guard: i64 = 0;
+    while guard < 64 {
+        match ta_parent_of(st, ta_str_copy(cur)) {
+            Some(parent) => { cur = parent; guard = guard + 1; },
+            None => { return cur; }
+        }
+    }
+    return cur;
+}
+
+fn ta_busy_tab(scripts: i64, subagents: i64, shells: i64) -> TsbComposerTabId {
+    if subagents > 0 { return TsbComposerTabId::TsbSubagents; };
+    if scripts > 0 { return TsbComposerTabId::TsbScripts; };
+    if shells > 0 { return TsbComposerTabId::TsbShell; };
+    return TsbComposerTabId::TsbSubagents;
+}
+
+fn ta_tab_is_subagents(tab: TsbComposerTabId) -> bool {
+    match tab {
+        TsbComposerTabId::TsbSubagents => { return true; },
+        _ => { return false; }
+    }
+    return false;
+}
+
+struct TaDescendants {
+    labels: Vec<Str>,
+    ids: Vec<Str>,
+}
+
+fn ta_collect_descendants(st: &TaState, root: Str, labels: &Vec<Str>, ids: &Vec<Str>) {
+    let i: i64 = 0;
+    while i < len((*st.lists_b).sessions) {
+        let e: TdSessionEntry = (*st.lists_b).sessions[i];
+        if !ta_eq(e.id, root) && ta_eq(ta_root_of(st, ta_str_copy(e.id)), root) && !e.archived {
+            let label: Str = ta_str_copy(e.title);
+            match e.gutter {
+                Some(gr) => { label = ta_cat3(gr, ta_s(" "), label); },
+                None => {}
+            }
+            labels.push(label);
+            ids.push(ta_str_copy(e.id));
+        };
+        i = i + 1;
+    }
+}
+
+fn ta_subagents_active_tab(g: &TaGlobals, st: &TaState, ids: &Vec<Str>, has_parent: bool) -> TsbComposerTabId {
+    if has_parent { return TsbComposerTabId::TsbSubagents; };
+    let sub_count: i64 = 0;
+    let j: i64 = 0;
+    while j < len(ids) {
+        let outcome: BjListOutcome = bj_list(g.host.bg_jobs, ids[j]);
+        g.host.bg_jobs = outcome.registry;
+        let k: i64 = 0;
+        let running: bool = false;
+        while k < len(outcome.jobs) {
+            if outcome.jobs[k].status == 0 { running = true; };
+            k = k + 1;
+        }
+        if running { sub_count = sub_count + 1; };
+        j = j + 1;
+    }
+    return ta_busy_tab(len(ta_running_script_jobs(g, st)), sub_count, len(ta_running_shell_jobs(g, st)));
+}
+
+fn ta_composer_set_subagents(st: &TaState, labels: Vec<Str>, ids: Vec<Str>) {
+    let entries: Vec<TsbComposerEntries> = Vec::new();
+    entries.push(TsbComposerEntries { tab: TsbComposerTabId::TsbSubagents, entries: labels });
+    let e2: i64 = 0;
+    while e2 < len((*st.composer).entries) {
+        if !ta_tab_is_subagents((*st.composer).entries[e2].tab) {
+            entries.push((*st.composer).entries[e2]);
+        };
+        e2 = e2 + 1;
+    }
+    (*st.composer).entries = entries;
+    let entry_ids: Vec<TsbComposerEntries> = Vec::new();
+    entry_ids.push(TsbComposerEntries { tab: TsbComposerTabId::TsbSubagents, entries: ids });
+    let e3: i64 = 0;
+    while e3 < len((*st.composer).entry_ids) {
+        if !ta_tab_is_subagents((*st.composer).entry_ids[e3].tab) {
+            entry_ids.push((*st.composer).entry_ids[e3]);
+        };
+        e3 = e3 + 1;
+    }
+    (*st.composer).entry_ids = entry_ids;
+}
+
+fn ta_open_subagents_composer(g: &TaGlobals, st: &TaState) -> TaAction {
+    let sidx: i64 = ta_session_idx_of(st);
+    let has_parent: bool = false;
+    match (*st.wa).sessions[sidx].parent_id {
+        Some(p) => { has_parent = true; },
+        None => {}
+    }
+    if (*st.composer).open_ && !has_parent {
+        (*st.composer).open_ = false;
+        return TaAction::TaContinue;
+    };
+    let root: Str = ta_root_of(st, ta_current_session_id(st));
+    let labels: Vec<Str> = Vec::new();
+    let ids: Vec<Str> = Vec::new();
+    ta_collect_descendants(st, root, &labels, &ids);
+    (*st.composer).open_ = true;
+    (*st.composer).active_tab = ta_subagents_active_tab(g, st, &ids, has_parent);
+    ta_composer_set_subagents(st, labels, ids);
+    (*st.composer).selected = 0;
+    ta_composer_apply_live(g, st, &(*st.composer));
+    return TaAction::TaContinue;
+}
+
+fn ta_rich_media(st: &TaState) -> bool {
+    let i: i64 = 0;
+    while i < len((*st.screens).experiments_flag_enabled) {
+        if ta_eq((*st.screens).experiments_flag_enabled[i].key, ta_s("rich_media")) {
+            return (*st.screens).experiments_flag_enabled[i].value;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ta_starts_with(prefix: Str, text: Str) -> bool {
+    if text.len < prefix.len { return false; };
+    return ta_eq(ta_sub(text, 0, prefix.len), prefix);
+}
+
+fn ta_lowercase(s: Str) -> Str {
+    let bytes: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i as u64);
+        if c >= 65 && c <= 90 { bytes.push((c + 32) as u8); } else { bytes.push(c as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(bytes);
+}
+
+fn ta_has_suffix(s: Str, suffix: Str) -> bool {
+    if s.len < suffix.len { return false; };
+    return ta_eq(ta_sub(s, s.len - suffix.len, suffix.len), suffix);
+}
+
+fn ta_dedup_draft_files(files: &Vec<TiFileChip>) -> Vec<TiFileChip> {
+    if len(files) < 2 {
+        let out: Vec<TiFileChip> = Vec::new();
+        let i: i64 = 0;
+        while i < len(files) { out.push(files[i]); i = i + 1; }
+        return out;
+    };
+    let seen_names: Vec<Str> = Vec::new();
+    let seen_labels: Vec<Str> = Vec::new();
+    let seen_uris: Vec<Str> = Vec::new();
+    let out: Vec<TiFileChip> = Vec::new();
+    let i: i64 = 0;
+    while i < len(files) {
+        let f: TiFileChip = files[i];
+        if ta_starts_with(ta_s("data:image/"), f.uri) {
+            let name: Str = ta_s("");
+            match f.name { Some(n) => { name = ta_str_copy(n); }, None => {} }
+            let dup: bool = false;
+            let j: i64 = 0;
+            while j < len(seen_names) {
+                if ta_eq(seen_names[j], name) && ta_eq(seen_labels[j], f.label) && ta_eq(seen_uris[j], f.uri) { dup = true; };
+                j = j + 1;
+            }
+            if !dup {
+                seen_names.push(name);
+                seen_labels.push(ta_str_copy(f.label));
+                seen_uris.push(ta_str_copy(f.uri));
+                out.push(f);
+            };
+        } else {
+            out.push(f);
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_draft_images(st: &TaState) -> Vec<TscImageItem> {
+    let deduped: Vec<TiFileChip> = ta_dedup_draft_files(&(*st.input).files);
+    let out: Vec<TscImageItem> = Vec::new();
+    let i: i64 = 0;
+    while i < len(deduped) {
+        if ta_starts_with(ta_s("data:image/"), deduped[i].uri) {
+            out.push(TscImageItem { uri: ta_str_copy(deduped[i].uri), mention: Some(ta_str_copy(deduped[i].label)) });
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_media_mime_of_name(name: Str) -> Option<Str> {
+    let lower: Str = ta_lowercase(name);
+    if ta_has_suffix(lower, ta_s(".gif")) { return Some(ta_s("image/gif")); };
+    if ta_has_suffix(lower, ta_s(".jpeg")) { return Some(ta_s("image/jpeg")); };
+    if ta_has_suffix(lower, ta_s(".jpg")) { return Some(ta_s("image/jpeg")); };
+    if ta_has_suffix(lower, ta_s(".png")) { return Some(ta_s("image/png")); };
+    if ta_has_suffix(lower, ta_s(".webp")) { return Some(ta_s("image/webp")); };
+    if ta_has_suffix(lower, ta_s(".mp4")) { return Some(ta_s("video/mp4")); };
+    if ta_has_suffix(lower, ta_s(".mov")) { return Some(ta_s("video/quicktime")); };
+    if ta_has_suffix(lower, ta_s(".m4v")) { return Some(ta_s("video/x-m4v")); };
+    return None;
+}
+
+fn ta_media_kind_of(mime: Str, name: &Option<Str>) -> TscMediaKind {
+    let type_: Str = ta_lowercase(mime);
+    if ta_starts_with(ta_s("image/"), type_) { return TscMediaKind::TscMediaImage; };
+    if ta_starts_with(ta_s("video/"), type_) { return TscMediaKind::TscMediaVideo; };
+    if !ta_eq(type_, ta_s("")) && !ta_eq(type_, ta_s("application/octet-stream")) { return TscMediaKind::TscMediaOther; };
+    match name {
+        Some(n) => {
+            match ta_media_mime_of_name(ta_str_copy(n)) {
+                Some(sniffed) => {
+                    if ta_starts_with(ta_s("image/"), sniffed) { return TscMediaKind::TscMediaImage; };
+                    return TscMediaKind::TscMediaVideo;
+                },
+                None => { return TscMediaKind::TscMediaOther; }
+            }
+        },
+        None => { return TscMediaKind::TscMediaOther; }
+    }
+    return TscMediaKind::TscMediaOther;
+}
+
+fn ta_kind_is_other(kind: TscMediaKind) -> bool {
+    match kind {
+        TscMediaKind::TscMediaOther => { return true; },
+        _ => { return false; }
+    }
+    return false;
+}
+
+fn ta_media_is_playable(item: &TscMediaItem) -> bool {
+    match item.kind {
+        TscMediaKind::TscMediaVideo => {},
+        _ => { return false; }
+    }
+    let mimes: Vec<Str> = Vec::new();
+    mimes.push(ta_lowercase(item.mime));
+    let base: Str = ta_s("");
+    match item.path { Some(p) => { base = ta_str_copy(p); }, None => {} }
+    if ta_eq(base, ta_s("")) {
+        match item.name { Some(n) => { base = ta_str_copy(n); }, None => {} }
+    };
+    match ta_media_mime_of_name(base) {
+        Some(m) => { mimes.push(m); },
+        None => {}
+    }
+    let i: i64 = 0;
+    while i < len(mimes) {
+        if ta_eq(mimes[i], ta_s("video/mp4")) || ta_eq(mimes[i], ta_s("video/quicktime")) || ta_eq(mimes[i], ta_s("video/x-m4v")) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ta_media_basename(name: Str) -> Str {
+    let windows: bool = false;
+    if name.len >= 3 && str_byte(name, 1) == 58 && (str_byte(name, 2) == 92 || str_byte(name, 2) == 47) { windows = true; };
+    if name.len >= 2 && str_byte(name, 0) == 92 && str_byte(name, 1) == 92 { windows = true; };
+    let sep: i64 = 47;
+    if windows { sep = 92; };
+    let idx: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < name.len {
+        if str_byte(name, i as u64) == sep { idx = i; };
+        i = i + 1;
+    }
+    if idx < 0 { return ta_str_copy(name); };
+    let base: Str = ta_sub(name, idx + 1, name.len - idx - 1);
+    if windows {
+        let jdx: i64 = 0 - 1;
+        let j: i64 = 0;
+        while j < base.len {
+            if str_byte(base, j as u64) == 47 { jdx = j; };
+            j = j + 1;
+        }
+        if jdx >= 0 { return ta_sub(base, jdx + 1, base.len - jdx - 1); };
+    };
+    return base;
+}
+
+fn ta_hex_val(c: i64) -> i64 {
+    if c >= 48 && c <= 57 { return c - 48; };
+    if c >= 97 && c <= 102 { return c - 97 + 10; };
+    if c >= 65 && c <= 70 { return c - 65 + 10; };
+    return 0 - 1;
+}
+
+fn ta_media_percent_decode(text: Str) -> Str {
+    let bytes: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < text.len {
+        let c: i64 = str_byte(text, i as u64);
+        if c == 37 && i + 2 < text.len && ta_hex_val(str_byte(text, (i + 1) as u64)) >= 0 && ta_hex_val(str_byte(text, (i + 2) as u64)) >= 0 {
+            bytes.push((ta_hex_val(str_byte(text, (i + 1) as u64)) * 16 + ta_hex_val(str_byte(text, (i + 2) as u64))) as u8);
+            i = i + 3;
+        } else {
+            bytes.push(c as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(bytes);
+}
+
+fn ta_media_path(item: &TscMediaItem) -> Option<Str> {
+    match item.path {
+        Some(p) => { return Some(ta_str_copy(p)); },
+        None => {}
+    }
+    let url: Option<Str> = None;
+    if ta_starts_with(ta_s("file:"), ta_lowercase(item.uri)) {
+        url = Some(ta_str_copy(item.uri));
+    } else {
+        url = ta_opt_str_copy(&item.source);
+    };
+    match url {
+        None => { return None; },
+        Some(u) => {
+            if !ta_starts_with(ta_s("file:"), ta_lowercase(u)) { return None; };
+            let rest: Str = ta_sub(u, 5, u.len - 5);
+            let host: Str = ta_s("");
+            let pathname: Str = ta_str_copy(rest);
+            if ta_starts_with(ta_s("//"), rest) {
+                let after: Str = ta_sub(rest, 2, rest.len - 2);
+                let slash: i64 = ta_str_find(after, ta_s("/"));
+                if slash >= 0 {
+                    host = ta_sub(after, 0, slash);
+                    pathname = ta_sub(after, slash, after.len - slash);
+                } else {
+                    host = ta_str_copy(after);
+                    pathname = ta_s("");
+                };
+            };
+            pathname = ta_media_percent_decode(pathname);
+            if !ta_eq(host, ta_s("")) {
+                let mapped: Str = ta_replace_char(pathname, 47, 92);
+                return Some(ta_cat3(ta_s("\\\\"), host, mapped));
+            };
+            if pathname.len >= 3 && str_byte(pathname, 0) == 47 && str_byte(pathname, 2) == 58 {
+                let c1: i64 = str_byte(pathname, 1);
+                if (c1 >= 97 && c1 <= 122) || (c1 >= 65 && c1 <= 90) {
+                    return Some(ta_replace_char(ta_sub(pathname, 1, pathname.len - 1), 47, 92));
+                };
+            };
+            return Some(pathname);
+        }
+    }
+    return None;
+}
+
+fn ta_replace_char(s: Str, from: i64, to: i64) -> Str {
+    let bytes: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i as u64);
+        if c == from { bytes.push(to as u8); } else { bytes.push(c as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(bytes);
+}
+
+fn ta_media_source_key(item: &TscMediaItem) -> Str {
+    match ta_media_path(item) {
+        Some(path) => {
+            if path.len >= 2 && str_byte(path, 1) == 58 {
+                let c0: i64 = str_byte(path, 0);
+                if c0 >= 97 && c0 <= 122 {
+                    let bytes: Vec<u8> = Vec::new();
+                    bytes.push((c0 - 32) as u8);
+                    return str_cat(str_from_vec(bytes), ta_sub(path, 1, path.len - 1));
+                };
+            };
+            return path;
+        },
+        None => { return ta_str_copy(item.uri); }
+    }
+    return ta_str_copy(item.uri);
+}
+
+struct TaViewerItems {
+    items: Vec<TscMediaItem>,
+    index: i64,
+}
+
+fn ta_media_viewer_items(items: &Vec<TscMediaItem>) -> TaViewerItems {
+    let seen_keys: Vec<Str> = Vec::new();
+    let unique: Vec<TscMediaItem> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        let key: Str = ta_media_source_key(&items[i]);
+        if !ta_strs_contains(&seen_keys, key) {
+            seen_keys.push(key);
+            unique.push(items[i]);
+        };
+        i = i + 1;
+    }
+    let index: i64 = 0;
+    if len(unique) > 0 { index = len(unique) - 1; };
+    return TaViewerItems { items: unique, index: index };
+}
+
+fn ta_draft_media(st: &TaState) -> Vec<TscMediaItem> {
+    let deduped: Vec<TiFileChip> = ta_dedup_draft_files(&(*st.input).files);
+    let out: Vec<TscMediaItem> = Vec::new();
+    let index: i64 = 0;
+    while index < len(deduped) {
+        let f: TiFileChip = deduped[index];
+        let mime: Str = ta_s("");
+        if ta_starts_with(ta_s("data:"), f.uri) {
+            let semi: i64 = ta_str_find(f.uri, ta_s(";"));
+            if semi >= 0 {
+                mime = ta_sub(f.uri, 5, semi - 5);
+            } else {
+                let comma: i64 = ta_str_find(f.uri, ta_s(","));
+                if comma >= 0 { mime = ta_sub(f.uri, 5, comma - 5); };
+            };
+        } else {
+            let base: Str = ta_str_copy(f.uri);
+            match f.path { Some(p) => { base = ta_str_copy(p); }, None => {} }
+            match ta_media_mime_of_name(base) {
+                Some(m) => { mime = m; },
+                None => {}
+            }
+        };
+        let kind: TscMediaKind = ta_media_kind_of(ta_str_copy(mime), &f.name);
+        let has_path: bool = false;
+        match f.path { Some(p) => { has_path = true; }, None => {} }
+        if !ta_kind_is_other(kind)
+            && (ta_starts_with(ta_s("data:"), f.uri) || has_path || ta_starts_with(ta_s("file:"), ta_lowercase(f.uri))) {
+            out.push(TscMediaItem {
+                media_id: ta_cat3(ta_s("draft:"), ta_cat3(ta_str_copy(f.label), ta_s(":"), ta_i64_s(index)), ta_s("")),
+                kind: kind, mime: mime, uri: ta_str_copy(f.uri),
+                name: ta_opt_str_copy(&f.name), path: ta_opt_str_copy(&f.path),
+                source: None, mention: Some(ta_str_copy(f.label)),
+            });
+        };
+        index = index + 1;
+    }
+    return out;
+}
+
+fn ta_filename_concat(dir: Str, name: Str) -> Str {
+    if ta_eq(dir, ta_s("")) { return ta_str_copy(name); };
+    if ta_has_suffix(dir, ta_s("/")) { return str_cat(dir, name); };
+    return ta_cat3(dir, ta_s("/"), name);
+}
+
+fn ta_is_relative_path(p: Str) -> bool {
+    if p.len > 0 && str_byte(p, 0) == 47 { return false; };
+    return true;
+}
+
+fn ta_clean_video_token(token_in: Str) -> Str {
+    let token: Str = ta_trim(token_in);
+    let bytes: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < token.len {
+        let c: i64 = str_byte(token, i as u64);
+        if c == 96 || c == 34 || c == 39 || c == 40 || c == 41 || c == 91 || c == 93 {
+            bytes.push(32);
+        } else {
+            bytes.push(c as u8);
+        };
+        i = i + 1;
+    }
+    token = ta_trim(str_from_vec(bytes));
+    let paren: i64 = 0 - 1;
+    let j: i64 = 0;
+    while j < token.len {
+        if str_byte(token, j as u64) == 40 { paren = j; };
+        j = j + 1;
+    }
+    if paren >= 0 { token = ta_sub(token, paren + 1, token.len - paren - 1); };
+    let eq: i64 = ta_str_find(token, ta_s("="));
+    if eq > 0 {
+        let ok: bool = true;
+        let k: i64 = 0;
+        while k < eq {
+            let c: i64 = str_byte(token, k as u64);
+            if !((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95 || c == 45) { ok = false; };
+            k = k + 1;
+        }
+        if ok { token = ta_sub(token, eq + 1, token.len - eq - 1); };
+    };
+    let stripping: bool = true;
+    while stripping && token.len > 0 {
+        let last: i64 = str_byte(token, (token.len - 1) as u64);
+        let is_punct: bool = last == 46 || last == 44 || last == 59 || last == 58 || last == 33 || last == 63 || last == 42;
+        let lower: Str = ta_lowercase(token);
+        let has_ext: bool = token.len >= 4 && (ta_has_suffix(lower, ta_s(".mp4")) || ta_has_suffix(lower, ta_s(".mov")) || ta_has_suffix(lower, ta_s(".m4v")));
+        if is_punct && !has_ext {
+            token = ta_sub(token, 0, token.len - 1);
+        } else {
+            stripping = false;
+        };
+    }
+    return token;
+}
+
+struct TaVideoHit {
+    file: Str,
+    mime: Str,
+}
+
+fn ta_mentioned_videos(st: &TaState, directory: Str, text: Str) -> Vec<TaVideoHit> {
+    let home: Str = ta_str_copy((*st.screens).home);
+    let lines: Vec<Str> = tsc_split_char(text, 10);
+    let tokens: Vec<Str> = Vec::new();
+    let li: i64 = 0;
+    while li < len(lines) {
+        let lower: Str = ta_lowercase(lines[li]);
+        if ta_str_find(lower, ta_s(".mp4")) >= 0 || ta_str_find(lower, ta_s(".mov")) >= 0 || ta_str_find(lower, ta_s(".m4v")) >= 0 {
+            let by_space: Vec<Str> = tsc_split_char(lines[li], 32);
+            let si: i64 = 0;
+            while si < len(by_space) {
+                let by_tab: Vec<Str> = tsc_split_char(by_space[si], 9);
+                let ti: i64 = 0;
+                while ti < len(by_tab) { tokens.push(by_tab[ti]); ti = ti + 1; }
+                si = si + 1;
+            }
+        };
+        li = li + 1;
+    }
+    let out: Vec<TaVideoHit> = Vec::new();
+    let i: i64 = 0;
+    while i < len(tokens) {
+        let token: Str = ta_clean_video_token(tokens[i]);
+        let lower: Str = ta_lowercase(token);
+        let has_ext: bool = ta_has_suffix(lower, ta_s(".mp4")) || ta_has_suffix(lower, ta_s(".mov")) || ta_has_suffix(lower, ta_s(".m4v"));
+        if !ta_eq(token, ta_s("")) && ta_str_find(token, ta_s("*")) < 0 && ta_str_find(token, ta_s("?")) < 0 && has_ext {
+            let file: Option<Str> = None;
+            if ta_starts_with(ta_s("file:"), lower) {
+                let rest: Str = ta_sub(token, 5, token.len - 5);
+                let inner: Str = ta_str_copy(rest);
+                if ta_starts_with(ta_s("//"), rest) {
+                    let after: Str = ta_sub(rest, 2, rest.len - 2);
+                    let slash: i64 = ta_str_find(after, ta_s("/"));
+                    if slash >= 0 { inner = ta_sub(after, slash, after.len - slash); } else { inner = ta_str_copy(rest); };
+                };
+                file = Some(ta_media_percent_decode(inner));
+            } else if ta_str_find(token, ta_s(":")) >= 0
+                && !(token.len >= 3 && str_byte(token, 1) == 58 && (str_byte(token, 2) == 47 || str_byte(token, 2) == 92)) {
+                file = None;
+            } else if ta_starts_with(ta_s("~/"), token) && !ta_eq(home, ta_s("")) {
+                file = Some(ta_filename_concat(home, ta_sub(token, 2, token.len - 2)));
+            } else if ta_is_relative_path(token) {
+                file = Some(ta_filename_concat(directory, token));
+            } else {
+                file = Some(ta_str_copy(token));
+            };
+            match file {
+                Some(f) => {
+                    if sa_std_fs_exists(f.ptr as ptr, f.len) == 0 {
+                        match ta_media_mime_of_name(ta_str_copy(f)) {
+                            Some(mime) => {
+                                let dup: bool = false;
+                                let d: i64 = 0;
+                                while d < len(out) {
+                                    if ta_eq(out[d].file, f) { dup = true; };
+                                    d = d + 1;
+                                }
+                                if !dup { out.push(TaVideoHit { file: f, mime: mime }); };
+                            },
+                            None => {}
+                        }
+                    };
+                },
+                None => {}
+            }
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_session_gallery(g: &TaGlobals, st: &TaState) -> Vec<TscMediaItem> {
+    let out: Vec<TscMediaItem> = Vec::new();
+    if !ta_rich_media(st) { return out; };
+    let sidx: i64 = ta_session_idx_of(st);
+    let directory: Str = ta_str_copy((*st.wa).sessions[sidx].location_dir);
+    let queued_ids: Vec<Str> = Vec::new();
+    let qi: i64 = 0;
+    while qi < len((*st.lists_c).queued) {
+        queued_ids.push(ta_str_copy((*st.lists_c).queued[qi].pending_id));
+        qi = qi + 1;
+    }
+    let idx: i64 = ta_live_idx(st);
+    let revert_id: Option<Str> = None;
+    if (*st.lists_e).session_extras[idx].has_revert {
+        revert_id = Some(ta_str_copy((*st.lists_e).session_extras[idx].revert.message_id));
+    };
+    let history: Vec<TlMessage> = tl_session_history(&(*st.wa).sessions, sidx);
+    let hi: i64 = 0;
+    while hi < len(history) {
+        let mid: Str = tl_message_id(&history[hi]);
+        let visible: bool = !ta_strs_contains(&queued_ids, mid);
+        match revert_id {
+            Some(r) => { if !(ta_str_cmp(mid, r) < 0) { visible = false; }; },
+            None => {}
+        }
+        if visible {
+            match history[hi] {
+                TlMessage::User(u) => {},
+                TlMessage::Assistant(a) => {
+                    let named: Vec<Str> = Vec::new();
+                    let text_index: i64 = 0 - 1;
+                    let ci: i64 = 0;
+                    while ci < len(a.content) {
+                        match a.content[ci] {
+                            TnContent::Text(part) => {
+                                text_index = text_index + 1;
+                                match a.time_completed {
+                                    Some(tc) => {
+                                        let hits: Vec<TaVideoHit> = ta_mentioned_videos(st, ta_str_copy(directory), part.text);
+                                        let vi: i64 = 0;
+                                        while vi < len(hits) {
+                                            if !ta_strs_contains(&named, hits[vi].file) {
+                                                named.push(ta_str_copy(hits[vi].file));
+                                                out.push(TscMediaItem {
+                                                    media_id: ta_cat3(ta_str_copy(a.id), ta_s(":text:"), ta_cat3(ta_i64_s(text_index), ta_s(":"), ta_i64_s(vi))),
+                                                    kind: TscMediaKind::TscMediaVideo, mime: ta_str_copy(hits[vi].mime),
+                                                    uri: str_cat(ta_s("file://"), ta_str_copy(hits[vi].file)),
+                                                    name: Some(ta_basename(ta_str_copy(hits[vi].file))),
+                                                    path: Some(ta_str_copy(hits[vi].file)),
+                                                    source: None, mention: None,
+                                                });
+                                            };
+                                            vi = vi + 1;
+                                        }
+                                    },
+                                    None => {}
+                                }
+                            },
+                            TnContent::Tool(part) => {
+                                let contents: Vec<TnToolContent> = Vec::new();
+                                match part.state {
+                                    TnToolState::Completed(c) => { contents = c.content; },
+                                    TnToolState::Error(e) => {
+                                        match e.content {
+                                            Some(c) => { contents = c; },
+                                            None => {}
+                                        }
+                                    },
+                                    _ => {}
+                                }
+                                let ti2: i64 = 0;
+                                while ti2 < len(contents) {
+                                    match contents[ti2] {
+                                        TnToolContent::ToolFile(f) => {
+                                            let uri_ok: bool = (ta_starts_with(ta_s("data:"), f.uri) && !ta_has_suffix(f.uri, ta_s(","))) || ta_starts_with(ta_s("media:"), f.uri);
+                                            if uri_ok {
+                                                let kind: TscMediaKind = ta_media_kind_of(ta_str_copy(f.mime), &f.name);
+                                                if !ta_kind_is_other(kind) {
+                                                    out.push(TscMediaItem {
+                                                        media_id: ta_cat3(ta_str_copy(a.id), ta_s(":tool:"), ta_cat3(ta_str_copy(part.id), ta_s(":"), ta_i64_s(ti2))),
+                                                        kind: kind, mime: ta_str_copy(f.mime), uri: ta_str_copy(f.uri),
+                                                        name: ta_opt_str_copy(&f.name), path: None, source: None,
+                                                        mention: ta_opt_str_copy(&f.name),
+                                                    });
+                                                };
+                                            };
+                                        },
+                                        TnToolContent::ToolText(t) => {}
+                                    }
+                                    ti2 = ti2 + 1;
+                                }
+                            },
+                            _ => {}
+                        }
+                        ci = ci + 1;
+                    }
+                }
+            }
+        };
+        hi = hi + 1;
+    }
+    return out;
+}
+
+fn ta_str_cmp(a: Str, b: Str) -> i64 {
+    let n: i64 = a.len;
+    if b.len < n { n = b.len; };
+    let i: i64 = 0;
+    while i < n {
+        let ca: i64 = str_byte(a, i as u64);
+        let cb: i64 = str_byte(b, i as u64);
+        if ca < cb { return 0 - 1; };
+        if ca > cb { return 1; };
+        i = i + 1;
+    }
+    if a.len < b.len { return 0 - 1; };
+    if a.len > b.len { return 1; };
+    return 0;
+}
+
+fn ta_open_media_viewer(g: &TaGlobals, st: &TaState, items: Vec<TscMediaItem>, index: i64, playing: bool, position_bits: u64, muted: bool, volume_bits: u64, loop_: bool) -> TaAction {
+    if len(items) == 0 { return TaAction::TaContinue; };
+    ta_close_dialog(st);
+    (*st.lists_c).media_items = items;
+    (*st.scalars).media_viewer = true;
+    (*st.scalars).media_info = false;
+    (*st.scalars).media_keys = false;
+    (*st.scalars).media_keys_scroll = 0;
+    (*st.scalars).media_osd = None;
+    (*st.scalars).media_playing = playing;
+    (*st.scalars).media_position_bits = position_bits;
+    (*st.scalars).media_duration_bits = f64_to_bits(0.0);
+    (*st.scalars).media_muted = muted;
+    (*st.scalars).media_volume_bits = volume_bits;
+    (*st.scalars).media_loop = loop_;
+    (*st.scalars).media_zoom_bits = f64_to_bits(1.0);
+    (*st.scalars).image_index = tsc_image_clamp_index(len((*st.lists_c).media_items), index);
+    (*st.scalars).image_failed = false;
+    ta_open_panel(st, TaPanelKind::TaImagePreview);
+    return TaAction::TaContinue;
+}
+
+fn ta_open_prompt_images(g: &TaGlobals, st: &TaState) -> TaAction {
+    if ta_rich_media(st) {
+        return ta_open_media_viewer(g, st, ta_draft_media(st), 0, true, f64_to_bits(0.0), false, f64_to_bits(1.0), false);
+    };
+    let images: Vec<TscImageItem> = ta_draft_images(st);
+    if len(images) == 0 { return TaAction::TaContinue; };
+    (*st.screens).images = images;
+    (*st.scalars).media_viewer = false;
+    (*st.scalars).image_index = 0;
+    (*st.scalars).image_failed = false;
+    ta_open_panel(st, TaPanelKind::TaImagePreview);
+    return TaAction::TaContinue;
+}
+
+fn ta_open_session_media(g: &TaGlobals, st: &TaState) -> TaAction {
+    let gallery: Vec<TscMediaItem> = ta_session_gallery(g, st);
+    let viewer: TaViewerItems = ta_media_viewer_items(&gallery);
+    return ta_open_media_viewer(g, st, viewer.items, viewer.index, true, f64_to_bits(0.0), false, f64_to_bits(1.0), false);
+}
+
+fn ta_media_to_pip(g: &TaGlobals, st: &TaState) -> TaAction {
+    let idx: i64 = (*st.scalars).image_index;
+    if idx < 0 || idx >= len((*st.lists_c).media_items) { return TaAction::TaContinue; };
+    let item: TscMediaItem = (*st.lists_c).media_items[idx];
+    if !ta_media_is_playable(&item) { return TaAction::TaContinue; };
+    ta_close_dialog(st);
+    (*st.scalars).media_viewer = false;
+    (*st.scalars).pip_item = Some(item);
+    (*st.scalars).pip_playing = (*st.scalars).media_playing;
+    (*st.scalars).pip_position_bits = (*st.scalars).media_position_bits;
+    (*st.scalars).pip_duration_bits = (*st.scalars).media_duration_bits;
+    (*st.scalars).pip_muted = (*st.scalars).media_muted;
+    (*st.scalars).pip_volume_bits = (*st.scalars).media_volume_bits;
+    (*st.scalars).pip_loop = (*st.scalars).media_loop;
+    (*st.scalars).pip_moved = None;
+    return TaAction::TaContinue;
+}
+
+fn ta_pip_expand(g: &TaGlobals, st: &TaState) -> TaAction {
+    match (*st.scalars).pip_item {
+        None => { return TaAction::TaContinue; },
+        Some(item) => {
+            let playing: bool = (*st.scalars).pip_playing;
+            let position: u64 = (*st.scalars).pip_position_bits;
+            let muted: bool = (*st.scalars).pip_muted;
+            let volume: u64 = (*st.scalars).pip_volume_bits;
+            let loop_: bool = (*st.scalars).pip_loop;
+            (*st.scalars).pip_item = None;
+            let items: Vec<TscMediaItem> = Vec::new();
+            items.push(item);
+            return ta_open_media_viewer(g, st, items, 0, playing, position, muted, volume, loop_);
+        }
+    }
+    return TaAction::TaContinue;
+}
+
+fn ta_cycle_model(g: &TaGlobals, st: &TaState, favorite: bool, direction: i64) -> TaAction {
+    let ranked_idx: Vec<i64> = Vec::new();
+    let ranked_rank: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.lists_b).models) {
+        let m: TdModelEntry = (*st.lists_b).models[i];
+        let rank: Option<i64> = m.recent_rank;
+        if favorite { rank = m.favorite_rank; };
+        match rank {
+            Some(r) => { ranked_idx.push(i); ranked_rank.push(r); },
+            None => {}
+        }
+        i = i + 1;
+    }
+    let a: i64 = 1;
+    while a < len(ranked_idx) {
+        let key_i: i64 = ranked_idx[a];
+        let key_r: i64 = ranked_rank[a];
+        let b: i64 = a - 1;
+        while b >= 0 && ranked_rank[b] > key_r {
+            ranked_idx[b + 1] = ranked_idx[b];
+            ranked_rank[b + 1] = ranked_rank[b];
+            b = b - 1;
+        }
+        ranked_idx[b + 1] = key_i;
+        ranked_rank[b + 1] = key_r;
+        a = a + 1;
+    }
+    if len(ranked_idx) == 0 {
+        if favorite {
+            ta_show_toast(g, st, false, 0.0, tsc_toast_make(None, 3000, None, TscToastVariant::TscToastInfo, ta_s("Add a favorite model to use this shortcut")));
+        };
+        return TaAction::TaContinue;
+    };
+    let tui: TlTui = ta_tui(st);
+    let current: i64 = 0 - 1;
+    let j: i64 = 0;
+    while j < len(ranked_idx) {
+        let m: TdModelEntry = (*st.lists_b).models[ranked_idx[j]];
+        if ta_eq(m.provider_id, tui.provider) && ta_eq(m.model_id, tui.model) { current = j; };
+        j = j + 1;
+    }
+    let count: i64 = len(ranked_idx);
+    let next: i64 = 0;
+    if current < 0 {
+        if direction == 1 { next = 0; } else { next = count - 1; };
+    } else {
+        next = (current + direction + count) - ((current + direction + count) / count) * count;
+    };
+    let entry: TdModelEntry = (*st.lists_b).models[ranked_idx[next]];
+    let value: Str = ta_cat3(ta_str_copy(entry.provider_id), ta_s("/"), ta_str_copy(entry.model_id));
+    let variants: Vec<Str> = Vec::new();
+    let vi: i64 = 0;
+    while vi < len((*st.lists_a).model_variants) {
+        if ta_eq((*st.lists_a).model_variants[vi].key, value) {
+            variants = ta_strs_copy(&(*st.lists_a).model_variants[vi].value);
+        };
+        vi = vi + 1;
+    }
+    let variant: Option<Str> = None;
+    let idx: i64 = ta_live_idx(st);
+    (*st.wb).states[idx].app.tui.provider = ta_str_copy(entry.provider_id);
+    (*st.wb).states[idx].app.tui.model = ta_str_copy(entry.model_id);
+    (*st.wb).states[idx].app.tui.variant = variant;
+    (*st.wb).states[idx].app.tui.model_label = ta_str_copy(entry.name);
+    (*st.wb).states[idx].app.tui.provider_label = ta_str_copy(entry.provider_name);
+    (*st.lists_a).variants = variants;
+    (*st.scalars).variant_current = ta_opt_str_copy(&variant);
+    ta_close_dialog(st);
+    return TaAction::TaModelSelected(value);
 }

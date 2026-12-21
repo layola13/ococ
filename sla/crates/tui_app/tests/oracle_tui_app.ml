@@ -854,6 +854,182 @@ let () =
   st := Tui_app.open_dialog !st Timeline;
   (match !st.Tui_app.dialog with Some (k, d) -> st := Tui_app.dialog_on_move !st k d | None -> ());
   p "offset %d" ((Option.value !st.Tui_app.transcript_offset ~default:(-1)));
+  let dump_action act =
+    match act with
+    | Tui_app.Model_selected v -> p "action model_selected %s" v
+    | Tui_app.Continue -> p "action continue"
+    | _ -> p "action other"
+  in
+  p "case goal_text";
+  p "goal %d" (b01 (Tui_app.is_goal_command_text "/goal"));
+  p "goal %d" (b01 (Tui_app.is_goal_command_text "/goal run it"));
+  p "goal %d" (b01 (Tui_app.is_goal_command_text "/goal\tx"));
+  p "goal %d" (b01 (Tui_app.is_goal_command_text "/goalx"));
+  p "goal %d" (b01 (Tui_app.is_goal_command_text "  /goal  "));
+  p "case admit_user";
+  Tui_app.admit_user ~id:"m_new" !st "hello again";
+  Tui_app.admit_user ~id:"m_new" !st "duplicate";
+  p "history %s"
+    (String.concat ","
+       (List.map (fun m -> esc (Message.text_of m))
+          (Session.history (Tui_app.tui !st).Tui.session)));
+  p "case admit_pending";
+  st := Tui_app.admit_pending !st ~delivery:Tui_app.Steer ~text:"steer text" ~files:[];
+  p "queued %d" (List.length !st.Tui_app.queued);
+  (match !st.Tui_app.queued with
+   | e :: _ ->
+       p "pending.text %s" (esc e.Tui_app.pending_text);
+       p "pending.session %s" e.Tui_app.pending_session_id;
+       p "pending.delivery %s"
+         (match e.Tui_app.pending_delivery with
+          | Tui_app.Steer -> "steer" | Tui_app.Queue -> "queue")
+   | [] -> p "pending none");
+  p "offset %d" (Option.value !st.Tui_app.transcript_offset ~default:(-1));
+  p "history %s"
+    (String.concat ","
+       (List.map (fun m -> esc (Message.text_of m))
+          (Session.history (Tui_app.tui !st).Tui.session)));
+  st :=
+    Tui_app.set_model_labels !st ~provider:"prov2" ~model:"mod2"
+      ~model_label:"Model Two" ~provider_label:"Provider Two"
+      ~context_limit:None;
+  st := Tui_app.admit_pending !st ~delivery:Tui_app.Queue ~text:"queued text" ~files:[];
+  p "history %s"
+    (String.concat ","
+       (List.map (fun m -> esc (Message.text_of m))
+          (Session.history (Tui_app.tui !st).Tui.session)));
+  p "case subagents_composer";
+  st :=
+    { !st with
+      sessions =
+        [ Tui_dialog.make_session_entry ~id:"ses_aaa" ~title:"First"
+            ~directory:"/work" ~project_id:"proj1" ~created_ms:1700000000000L
+            ~updated_ms:1700003600000L ();
+          Tui_dialog.make_session_entry ~id:"ses_bbb" ~title:"Second"
+            ~directory:"/work" ~project_id:"proj1" ~created_ms:1700000001000L
+            ~updated_ms:1700007200000L ();
+          Tui_dialog.make_session_entry ~id:"ses_child" ~title:"Child One"
+            ~directory:"/work" ~project_id:"proj1" ~parent_id:"ses_bbb"
+            ~gutter:"*" ~created_ms:1700000002000L
+            ~updated_ms:1700007200000L ();
+          Tui_dialog.make_session_entry ~id:"ses_grand" ~title:"Grand"
+            ~directory:"/work" ~project_id:"proj1" ~parent_id:"ses_child"
+            ~created_ms:1700000003000L ~updated_ms:1700007200000L ();
+          Tui_dialog.make_session_entry ~id:"ses_ccc" ~title:"Old"
+            ~directory:"/other" ~project_id:"proj2" ~archived:true
+            ~parent_id:"ses_bbb" ~created_ms:1690000000000L
+            ~updated_ms:1690003600000L () ] };
+  let st2, act = Tui_app.open_subagents_composer !st in
+  st := st2;
+  p "composer.open %d" (b01 !st.Tui_app.composer.Tui_sidebar.open_);
+  p "composer.tab %s"
+    (Tui_sidebar.composer_tab_label !st.Tui_app.composer.Tui_sidebar.active_tab);
+  p "composer.selected %d" !st.Tui_app.composer.Tui_sidebar.selected;
+  List.iter
+    (fun (tab, labels) ->
+      p "composer.entries %s %s" (Tui_sidebar.composer_tab_label tab)
+        (String.concat "|" labels))
+    !st.Tui_app.composer.Tui_sidebar.entries;
+  List.iter
+    (fun (tab, ids) ->
+      p "composer.ids %s %s" (Tui_sidebar.composer_tab_label tab)
+        (String.concat "|" ids))
+    !st.Tui_app.composer.Tui_sidebar.entry_ids;
+  let st2, _ = Tui_app.open_subagents_composer !st in
+  st := st2;
+  p "composer.open %d" (b01 !st.Tui_app.composer.Tui_sidebar.open_);
+  p "case media_draft";
+  st :=
+    { !st with
+      input =
+        { !st.Tui_app.input with
+          files =
+            [ { Tui_input.uri = "data:image/png;base64,AAA"; name = Some "a.png";
+                path = None; label = "img1"; start = 0; stop = 1 };
+              { Tui_input.uri = "data:image/png;base64,AAA"; name = Some "a.png";
+                path = None; label = "img1"; start = 0; stop = 1 };
+              { Tui_input.uri = "data:video/mp4;base64,BBB"; name = Some "v.mp4";
+                path = None; label = "vid1"; start = 0; stop = 1 };
+              { Tui_input.uri = "data:text/plain;base64,CCC"; name = Some "n.txt";
+                path = None; label = "txt1"; start = 0; stop = 1 } ] } };
+  List.iter
+    (fun (i : Tui_screens.image_item) ->
+      p "draft_image %s %s" (esc i.Tui_screens.uri)
+        (Option.value i.Tui_screens.mention ~default:"-"))
+    (Tui_app.draft_images !st);
+  List.iter
+    (fun (i : Tui_screens.media_item) ->
+      p "draft_media %s %s %s" i.Tui_screens.media_id i.Tui_screens.mime
+        (match i.Tui_screens.kind with
+         | Tui_screens.Media_image -> "image"
+         | Tui_screens.Media_video -> "video"
+         | Tui_screens.Media_other -> "other"))
+    (Tui_app.draft_media !st);
+  p "case open_prompt_images";
+  let st2, _ = Tui_app.open_prompt_images !st in
+  st := st2;
+  dump_panel !st;
+  p "case session_gallery";
+  st :=
+    { !st with
+      screens =
+        { !st.Tui_app.screens with
+          experiments_flag_enabled = (fun f -> f = "rich_media") } };
+  ignore
+    (Session.add_message (Tui_app.tui !st).Tui.session
+       (Message.assistant ~id:"m_vid" ~agent:"build"
+          ~model:{ Message.id = "mod1"; providerID = "prov"; variant = None }
+          ~time_completed:1700000005000L
+          [ Message.Text
+              { text =
+                  "see /home/hatch/workspace/goals/goal/hidden_files/ococ-port-aj2-evidence/clip.mp4 now";
+                native = None };
+            Message.Tool
+              { id = "tool1"; name = "shot"; executed = None; native = None;
+                state =
+                  Message.Completed
+                    { input = [];
+                      content =
+                        [ Message.ToolFile
+                            { uri = "data:image/png;base64,ZZZ";
+                              mime = "image/png"; name = Some "shot.png" } ];
+                      metadata = None };
+                time_created = 1700000004000L; time_ran = None;
+                time_completed = Some 1700000005000L } ]));
+  List.iter
+    (fun (i : Tui_screens.media_item) ->
+      p "gallery %s %s %s" i.Tui_screens.media_id i.Tui_screens.mime
+        (Option.value i.Tui_screens.name ~default:"-"))
+    (Tui_app.session_gallery !st);
+  p "case open_session_media";
+  let st2, _ = Tui_app.open_session_media !st in
+  st := st2;
+  p "media_viewer %d" (b01 !st.Tui_app.media_viewer);
+  p "media_items %d" (List.length !st.Tui_app.media_items);
+  p "image_index %d" !st.Tui_app.image_index;
+  dump_panel !st;
+  p "case media_pip";
+  let st2, _ = Tui_app.media_to_pip !st in
+  st := st2;
+  p "pip %d" (b01 (!st.Tui_app.pip_item <> None));
+  p "media_viewer %d" (b01 !st.Tui_app.media_viewer);
+  let st2, _ = Tui_app.pip_expand !st in
+  st := st2;
+  p "pip %d" (b01 (!st.Tui_app.pip_item <> None));
+  p "media_viewer %d" (b01 !st.Tui_app.media_viewer);
+  p "case cycle_model";
+  let st2, act = Tui_app.cycle_model !st ~favorite:false 1 in
+  st := st2;
+  dump_action act;
+  p "tui.model %s/%s" (Tui_app.tui !st).Tui.provider (Tui_app.tui !st).Tui.model;
+  let st2, act = Tui_app.cycle_model !st ~favorite:false (-1) in
+  st := st2;
+  dump_action act;
+  p "tui.model %s/%s" (Tui_app.tui !st).Tui.provider (Tui_app.tui !st).Tui.model;
+  let st2, act = Tui_app.cycle_model !st ~favorite:true 1 in
+  st := st2;
+  dump_action act;
+  p "tui.model %s/%s" (Tui_app.tui !st).Tui.provider (Tui_app.tui !st).Tui.model;
   p "case commit_staged_revert";
   let session = (Tui_app.tui !st).Tui.session in
   Session.add_message session (Message.user "first");

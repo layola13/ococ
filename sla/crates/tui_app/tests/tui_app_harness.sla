@@ -96,7 +96,7 @@ fn h_mk_session(id: Str, title: Option<Str>, agent: Option<Str>, model: Option<T
             location_dir: ta_s("/work"), location_ws: None,
             messages_rev: msgs_rev, time_updated: 0, time_created: 0,
         },
-        extra: TaSessionExtra { title: title, agent: agent, model: model, has_revert: false, revert: ta_revert_blank() },
+        extra: TaSessionExtra { title: title, agent: agent, model: model, has_revert: false, revert: ta_revert_blank(), model_switch_at: Vec::new() },
     };
 }
 
@@ -965,7 +965,7 @@ fn h_case_fork(g: &TaGlobals, st: &TaState) {
     h_p(ta_s("case fork_settled"));
     ta_set_fork_pending(st, true);
     h_p(ta_cat3(ta_s("fork_pending "), ta_int_to_str(h_b01((*st.scalars).fork_pending)), ta_s("")));
-    let ses2: TaSessionPair = h_mk_session(ta_s("ses_bbb"), Some(ta_s("Second")), Some(ta_s("build")), None, h_mk_msgs_rev());
+    let ses2: TaSessionPair = h_mk_session(ta_s("ses_bbb"), Some(ta_s("Second")), Some(ta_s("build")), Some(TaModelRef { provider_id: ta_s("prov"), id: ta_s("mod1"), variant: Some(ta_s("high")) }), h_mk_msgs_rev());
     ta_fork_settled(g, st, ses2.session, ses2.extra, Some(ta_s("restored text")));
     h_p(ta_cat3(ta_s("fork_pending "), ta_int_to_str(h_b01((*st.scalars).fork_pending)), ta_s("")));
     h_p(ta_cat3(ta_s("input.text "), h_esc((*st.input).text), ta_s("")));
@@ -1060,6 +1060,7 @@ fn h_case_shell_job(g: &TaGlobals, st: &TaState) {
     ta_open_shell_output(g, st, ta_s("missing-job"));
     h_dump_panel(st);
     h_case_s2c(g, st);
+    h_case_s3a(g, st);
     h_case_commit_revert(g, st);
 }
 
@@ -1156,6 +1157,240 @@ fn h_case_s2c(g: &TaGlobals, st: &TaState) {
     h_kvi(ta_s("offset"), h_opt_i64_or(&(*st.scalars).transcript_offset, 0 - 1));
 }
 
+
+fn h_dump_action(act: TaAction) {
+    match act {
+        TaAction::TaModelSelected(v) => { h_kv(ta_s("action model_selected"), v); },
+        TaAction::TaContinue => { h_p(ta_s("action continue")); },
+        _ => { h_p(ta_s("action other")); }
+    }
+}
+
+fn h_history_texts(st: &TaState) -> Str {
+    let history: Vec<TlMessage> = tl_session_history(&(*st.wa).sessions, ta_session_idx_of(st));
+    let out: Str = ta_s("");
+    let first: bool = true;
+    let i: i64 = 0;
+    while i <= len(history) {
+        let sw: i64 = 0;
+        while sw < len((*st.lists_e).session_extras[ta_live_idx(st)].model_switch_at) {
+            if (*st.lists_e).session_extras[ta_live_idx(st)].model_switch_at[sw] == i {
+                if !first { out = str_cat(out, ta_s(",")); };
+                first = false;
+            };
+            sw = sw + 1;
+        }
+        if i < len(history) {
+            if !first { out = str_cat(out, ta_s(",")); };
+            first = false;
+            out = str_cat(out, h_esc(tl_message_text(&history[i])));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_tab_label(tab: TsbComposerTabId) -> Str {
+    match tab {
+        TsbComposerTabId::TsbSubagents => { return ta_s("Subagents"); },
+        TsbComposerTabId::TsbShell => { return ta_s("Shell"); },
+        TsbComposerTabId::TsbScripts => { return ta_s("Scripts"); },
+        _ => { return ta_s("Terminals"); }
+    }
+    return ta_s("?");
+}
+
+fn h_case_s3a(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case goal_text"));
+    h_kvi(ta_s("goal"), h_b01(ta_is_goal_command_text(ta_s("/goal"))));
+    h_kvi(ta_s("goal"), h_b01(ta_is_goal_command_text(ta_s("/goal run it"))));
+    h_kvi(ta_s("goal"), h_b01(ta_is_goal_command_text(h_goal_tab_text())));
+    h_kvi(ta_s("goal"), h_b01(ta_is_goal_command_text(ta_s("/goalx"))));
+    h_kvi(ta_s("goal"), h_b01(ta_is_goal_command_text(ta_s("  /goal  "))));
+    h_p(ta_s("case admit_user"));
+    ta_admit_user(g, st, Some(ta_s("m_new")), None, ta_s("hello again"));
+    ta_admit_user(g, st, Some(ta_s("m_new")), None, ta_s("duplicate"));
+    h_kv(ta_s("history"), h_history_texts(st));
+    h_p(ta_s("case admit_pending"));
+    ta_admit_pending(g, st, Vec::new(), TaDelivery::TaSteer, ta_s("steer text"), Vec::new());
+    h_kvi(ta_s("queued"), len((*st.lists_c).queued));
+    if len((*st.lists_c).queued) > 0 {
+        h_kv(ta_s("pending.text"), h_esc((*st.lists_c).queued[0].pending_text));
+        h_kv(ta_s("pending.session"), (*st.lists_c).queued[0].pending_session_id);
+        match (*st.lists_c).queued[0].pending_delivery {
+            TaDelivery::TaSteer => { h_kv(ta_s("pending.delivery"), ta_s("steer")); },
+            TaDelivery::TaQueue => { h_kv(ta_s("pending.delivery"), ta_s("queue")); }
+        }
+    } else {
+        h_p(ta_s("pending none"));
+    };
+    h_kvi(ta_s("offset"), h_opt_i64_or(&(*st.scalars).transcript_offset, 0 - 1));
+    h_kv(ta_s("history"), h_history_texts(st));
+    ta_set_model_labels(st, ta_s("prov2"), ta_s("mod2"), ta_s("Model Two"), ta_s("Provider Two"), None);
+    ta_admit_pending(g, st, Vec::new(), TaDelivery::TaQueue, ta_s("queued text"), Vec::new());
+    h_kv(ta_s("history"), h_history_texts(st));
+    h_p(ta_s("case subagents_composer"));
+    h_s3a_sessions(st);
+    let act: TaAction = ta_open_subagents_composer(g, st);
+    h_kvi(ta_s("composer.open"), h_b01((*st.composer).open_));
+    h_kv(ta_s("composer.tab"), h_tab_label((*st.composer).active_tab));
+    h_kvi(ta_s("composer.selected"), (*st.composer).selected);
+    let ei: i64 = 0;
+    while ei < len((*st.composer).entries) {
+        h_p(ta_cat3(ta_s("composer.entries "), h_tab_label((*st.composer).entries[ei].tab), ta_cat3(ta_s(" "), h_join_pipe(&(*st.composer).entries[ei].entries), ta_s(""))));
+        ei = ei + 1;
+    }
+    let ii: i64 = 0;
+    while ii < len((*st.composer).entry_ids) {
+        h_p(ta_cat3(ta_s("composer.ids "), h_tab_label((*st.composer).entry_ids[ii].tab), ta_cat3(ta_s(" "), h_join_pipe(&(*st.composer).entry_ids[ii].entries), ta_s(""))));
+        ii = ii + 1;
+    }
+    let act2: TaAction = ta_open_subagents_composer(g, st);
+    h_kvi(ta_s("composer.open"), h_b01((*st.composer).open_));
+    h_p(ta_s("case media_draft"));
+    h_s3a_draft_files(st);
+    let images: Vec<TscImageItem> = ta_draft_images(st);
+    let di: i64 = 0;
+    while di < len(images) {
+        h_p(ta_cat3(ta_s("draft_image "), h_esc(images[di].uri), ta_cat3(ta_s(" "), h_sopt_esc(&images[di].mention), ta_s(""))));
+        di = di + 1;
+    }
+    let media: Vec<TscMediaItem> = ta_draft_media(st);
+    let mi: i64 = 0;
+    while mi < len(media) {
+        h_p(ta_cat3(ta_s("draft_media "), media[mi].media_id, ta_cat3(ta_s(" "), media[mi].mime, ta_cat3(ta_s(" "), h_media_kind(media[mi].kind), ta_s("")))));
+        mi = mi + 1;
+    }
+    h_p(ta_s("case open_prompt_images"));
+    let act3: TaAction = ta_open_prompt_images(g, st);
+    h_dump_panel(st);
+    h_p(ta_s("case session_gallery"));
+    (*st.screens).experiments_flag_enabled.push(TscBoolPair { key: ta_s("rich_media"), value: true });
+    h_s3a_gallery_message(g, st);
+    let gallery: Vec<TscMediaItem> = ta_session_gallery(g, st);
+    let gi: i64 = 0;
+    while gi < len(gallery) {
+        h_p(ta_cat3(ta_s("gallery "), gallery[gi].media_id, ta_cat3(ta_s(" "), gallery[gi].mime, ta_cat3(ta_s(" "), h_sopt_esc(&gallery[gi].name), ta_s("")))));
+        gi = gi + 1;
+    }
+    h_p(ta_s("case open_session_media"));
+    let act4: TaAction = ta_open_session_media(g, st);
+    h_kvi(ta_s("media_viewer"), h_b01((*st.scalars).media_viewer));
+    h_kvi(ta_s("media_items"), len((*st.lists_c).media_items));
+    h_kvi(ta_s("image_index"), (*st.scalars).image_index);
+    h_dump_panel(st);
+    h_p(ta_s("case media_pip"));
+    let act5: TaAction = ta_media_to_pip(g, st);
+    h_kvi(ta_s("pip"), h_b01(h_has_pip(st)));
+    h_kvi(ta_s("media_viewer"), h_b01((*st.scalars).media_viewer));
+    let act6: TaAction = ta_pip_expand(g, st);
+    h_kvi(ta_s("pip"), h_b01(h_has_pip(st)));
+    h_kvi(ta_s("media_viewer"), h_b01((*st.scalars).media_viewer));
+    h_p(ta_s("case cycle_model"));
+    let act7: TaAction = ta_cycle_model(g, st, false, 1);
+    h_dump_action(act7);
+    h_p(ta_cat3(ta_s("tui.model "), ta_tui(st).provider, ta_cat3(ta_s("/"), ta_tui(st).model, ta_s(""))));
+    let act8: TaAction = ta_cycle_model(g, st, false, 0 - 1);
+    h_dump_action(act8);
+    h_p(ta_cat3(ta_s("tui.model "), ta_tui(st).provider, ta_cat3(ta_s("/"), ta_tui(st).model, ta_s(""))));
+    let act9: TaAction = ta_cycle_model(g, st, true, 1);
+    h_dump_action(act9);
+    h_p(ta_cat3(ta_s("tui.model "), ta_tui(st).provider, ta_cat3(ta_s("/"), ta_tui(st).model, ta_s(""))));
+}
+
+fn h_extra_variant(st: &TaState) -> Str {
+    match (*st.lists_e).session_extras[ta_live_idx(st)].model {
+        Some(m) => { return h_sopt_esc(&m.variant); },
+        None => { return ta_s("nomodel"); }
+    }
+    return ta_s("nomodel");
+}
+
+fn h_goal_tab_text() -> Str {
+    let bytes: Vec<u8> = Vec::new();
+    h_push_str_bytes(&bytes, ta_s("/goal"));
+    bytes.push(9);
+    h_push_str_bytes(&bytes, ta_s("x"));
+    return str_from_vec(bytes);
+}
+
+fn h_join_pipe(items: &Vec<Str>) -> Str {
+    let out: Str = ta_s("");
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { out = str_cat(out, ta_s("|")); };
+        out = str_cat(out, items[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_media_kind(kind: TscMediaKind) -> Str {
+    match kind {
+        TscMediaKind::TscMediaImage => { return ta_s("image"); },
+        TscMediaKind::TscMediaVideo => { return ta_s("video"); },
+        TscMediaKind::TscMediaOther => { return ta_s("other"); }
+    }
+    return ta_s("other");
+}
+
+fn h_has_pip(st: &TaState) -> bool {
+    match (*st.scalars).pip_item {
+        Some(item) => { return true; },
+        None => { return false; }
+    }
+    return false;
+}
+
+fn h_s3a_sessions(st: &TaState) {
+    let sessions: Vec<TdSessionEntry> = Vec::new();
+    sessions.push(h_mk_session_entry(ta_s("ses_aaa"), ta_s("First"), ta_s("/work"), ta_s("proj1"), false, 1700000000000, 1700003600000));
+    sessions.push(h_mk_session_entry(ta_s("ses_bbb"), ta_s("Second"), ta_s("/work"), ta_s("proj1"), false, 1700000001000, 1700007200000));
+    let child: TdSessionEntry = h_mk_session_entry(ta_s("ses_child"), ta_s("Child One"), ta_s("/work"), ta_s("proj1"), false, 1700000002000, 1700007200000);
+    child.parent_id = Some(ta_s("ses_bbb"));
+    child.gutter = Some(ta_s("*"));
+    sessions.push(child);
+    let grand: TdSessionEntry = h_mk_session_entry(ta_s("ses_grand"), ta_s("Grand"), ta_s("/work"), ta_s("proj1"), false, 1700000003000, 1700007200000);
+    grand.parent_id = Some(ta_s("ses_child"));
+    sessions.push(grand);
+    let old: TdSessionEntry = h_mk_session_entry(ta_s("ses_ccc"), ta_s("Old"), ta_s("/other"), ta_s("proj2"), true, 1690000000000, 1690003600000);
+    old.parent_id = Some(ta_s("ses_bbb"));
+    sessions.push(old);
+    (*st.lists_b).sessions = sessions;
+}
+
+fn h_s3a_draft_files(st: &TaState) {
+    let files: Vec<TiFileChip> = Vec::new();
+    files.push(TiFileChip { uri: ta_s("data:image/png;base64,AAA"), name: Some(ta_s("a.png")), path: None, label: ta_s("img1"), start: 0, stop: 1 });
+    files.push(TiFileChip { uri: ta_s("data:image/png;base64,AAA"), name: Some(ta_s("a.png")), path: None, label: ta_s("img1"), start: 0, stop: 1 });
+    files.push(TiFileChip { uri: ta_s("data:video/mp4;base64,BBB"), name: Some(ta_s("v.mp4")), path: None, label: ta_s("vid1"), start: 0, stop: 1 });
+    files.push(TiFileChip { uri: ta_s("data:text/plain;base64,CCC"), name: Some(ta_s("n.txt")), path: None, label: ta_s("txt1"), start: 0, stop: 1 });
+    (*st.input).files = files;
+}
+
+fn h_s3a_gallery_tool() -> TnContent {
+    let tcontent: Vec<TnToolContent> = Vec::new();
+    tcontent.push(TnToolContent::ToolFile(TnToolFile { uri: ta_s("data:image/png;base64,ZZZ"), mime: ta_s("image/png"), name: Some(ta_s("shot.png")) }));
+    return TnContent::Tool(TnToolPart {
+        id: ta_s("tool1"), name: ta_s("shot"), executed: None, native: 0,
+        state: TnToolState::Completed(TnCompleted { input: 0, content: tcontent, metadata: 0 }),
+        time_created: 1700000004000, time_ran: None, time_completed: Some(1700000005000),
+    });
+}
+
+fn h_s3a_gallery_message(g: &TaGlobals, st: &TaState) {
+    let content: Vec<TnContent> = Vec::new();
+    content.push(TnContent::Text(TnTextPart { text: ta_s("see /home/hatch/workspace/goals/goal/hidden_files/ococ-port-aj2-evidence/clip.mp4 now"), native: 0 }));
+    content.push(h_s3a_gallery_tool());
+    let msg: TlMessage = TlMessage::Assistant(TlAssistant {
+        id: ta_s("m_vid"), time_created: 1700000004000, agent: ta_s("build"),
+        model: TlModelRef { provider_id: ta_s("prov"), id: ta_s("mod1"), variant: None },
+        content: content, finish: None, raw_finish: None, cost: None, tokens: None,
+        error: None, time_first_token: None, time_streamed: None, time_completed: Some(1700000005000),
+    });
+    ta_session_add_message(g, st, msg);
+}
+
 fn h_case_commit_revert(g: &TaGlobals, st: &TaState) {
     h_p(ta_s("case commit_staged_revert"));
     let new_rev: Vec<TlMessage> = Vec::new();
@@ -1184,4 +1419,23 @@ fn h_opt_i64_or(v: &Option<i64>, fallback: i64) -> i64 {
         None => { return fallback; }
     }
     return fallback;
+}
+
+fn tl_message_text(m: &TlMessage) -> Str {
+    match m {
+        TlMessage::User(u) => { return ta_str_copy(u.text); },
+        TlMessage::Assistant(a) => {
+            let out: Str = ta_s("");
+            let i: i64 = 0;
+            while i < len(a.content) {
+                match a.content[i] {
+                    TnContent::Text(part) => { out = str_cat(out, part.text); },
+                    _ => {}
+                }
+                i = i + 1;
+            }
+            return out;
+        }
+    }
+    return ta_s("");
 }
