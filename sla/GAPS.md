@@ -4508,3 +4508,41 @@ segment 140 + AD7 segment 296). fn-size peak 4032
 ad7_val_11 3957; no raise, guard passes). Native leg not
 run locally (no bear SA build); pending xiaomao's rerun.
 WIP, not PASS.
+## AD7-message_json-1. Oracle expansion, no divergence (batch AD7)
+
+Crate imported verbatim from baseline cat-sla-overwrite
+887dedd (it did not exist on cat-sla-sunny) as its own
+commit, then expanded: +266 ad7_ cases (122 raw float
+%.17g/%.1f boundaries incl. 1e15 threshold, subnormal
+rounding, int63/int64 overflow-to-float, huge exponents;
+unicode surrogate pairs/lone/reversed, \u0000, bad
+escapes; structure/trailing/whitespace errors; 111 msg
+extra-field/duplicate-key/field-order, null-vs-absent for
+every optional, wrong-type optionals, compaction-part
+wrong-type id/encrypted/text silently None, native
+messages dup-key/extra, float cost/tokens/exit, retry
+attempt/at boundaries, time float/int64 overflow; 33 sub
+converter cases). No SLA divergence found; crate src
+unchanged, json.sla untouched. Remaining uncovered:
+raw invalid-UTF8/BOM/form-feed bytes in input strings
+(SLA literal cannot spell them; byte-constructed cases
+not added), constructed-message pool API beyond existing
+c.* coverage, native.messages element shape (opaque by
+design), error response.body (not carried by
+Message.error).
+
+## AD7-message_json-2. Verification state; native pending
+
+Oracle 824 lines byte-identical x2 (pre-AD7 baseline 520,
+also byte-identical x2 and JS 520/520 0 diff). dump-sa
+194638 SA lines (baseline 193417). JS leg added to
+run_message_json_objdiff.sh (oracle x2, ORACLE_ONLY /
+SKIP_NATIVE, dump-sa -> build-js --fn-size-error 5000 ->
+node --jitless --stack-size=8000 --max-old-space-size=2048):
+full run 824/824, 0 diff (pre-AD7 segment 517 + ad7
+segment 304 + pool 3), elapsed 154s. fn-size peak 4772
+(h_constructed_tools_a, pre-existing; no raise, guard
+passes; new h_ad7_cases_* chain-split 22/fn, all below
+the 2000 warn threshold). Native leg not run locally
+(no bear SA build); pending xiaomao's rerun. WIP, not
+PASS.

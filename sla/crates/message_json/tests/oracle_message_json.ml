@@ -71,6 +71,71 @@ let sub_case section i input =
       in
       show_result label result
 
+(* AD7 expansion: same drivers, ad7-prefixed labels. *)
+let ad7_raw i input =
+  let label = Printf.sprintf "ad7raw%d" i in
+  match MJ.json_of_string input with
+  | Ok v -> Printf.printf "%s=ok:%s\n" label (MJ.json_to_string v)
+  | Error e -> Printf.printf "%s=err:%s\n" label e
+
+let ad7_msg i input =
+  let label = Printf.sprintf "ad7msg%d" i in
+  match MJ.of_string input with
+  | Ok m ->
+      let s = MJ.to_string m in
+      Printf.printf "%s=ok:%s\n" label s;
+      (match MJ.of_string s with
+       | Ok m2 -> Printf.printf "%s.rt=ok:%s\n" label (MJ.to_string m2)
+       | Error e -> Printf.printf "%s.rt=err:%s\n" label e)
+  | Error e -> Printf.printf "%s=err:%s\n" label e
+
+let ad7_sub section i input =
+  (* reuse sub_case body via a label-rewriting shim is not
+     possible; duplicate the dispatch with ad7 labels *)
+  let label = Printf.sprintf "ad7sub.%s%d" section i in
+  match MJ.json_of_string input with
+  | Error e -> Printf.printf "%s=parse-err:%s\n" label e
+  | Ok v ->
+      let result =
+        match section with
+        | "model" ->
+            Result.map (fun r -> MJ.json_to_string (MJ.model_ref_to_json r))
+              (MJ.model_ref_of_json v)
+        | "error" ->
+            Result.map (fun r -> MJ.json_to_string (MJ.error_to_json r))
+              (MJ.error_of_json v)
+        | "snapshot" ->
+            Result.map (fun r -> MJ.json_to_string (MJ.snapshot_to_json r))
+              (MJ.snapshot_of_json v)
+        | "retry" ->
+            Result.map (fun r -> MJ.json_to_string (MJ.retry_to_json r))
+              (MJ.retry_of_json v)
+        | "tokens" ->
+            Result.map (fun r -> MJ.json_to_string (MJ.tokens_to_json r))
+              (MJ.tokens_of_json v)
+        | "tool_content" ->
+            Result.map (fun r -> MJ.json_to_string (MJ.tool_content_to_json r))
+              (MJ.tool_content_of_json v)
+        | "tool_contents" ->
+            Result.map (fun r -> MJ.json_to_string (MJ.tool_contents_to_json r))
+              (MJ.tool_contents_of_json v)
+        | "tool_state" ->
+            Result.map (fun r -> MJ.json_to_string (MJ.tool_state_to_json r))
+              (MJ.tool_state_of_json v)
+        | "assistant_content" ->
+            Result.map
+              (fun r -> MJ.json_to_string (MJ.assistant_content_to_json r))
+              (MJ.assistant_content_of_json v)
+        | "location" ->
+            Result.map (fun r -> MJ.json_to_string (MJ.location_ref_to_json r))
+              (MJ.location_ref_of_json v)
+        | "shell_output" ->
+            Result.map (fun r -> MJ.json_to_string (MJ.shell_output_to_json r))
+              (MJ.shell_output_of_json v)
+        | _ -> Error "bad section"
+      in
+      show_result label result
+
 let base ?metadata id time_created : M.base = { M.id; metadata; time_created }
 
 let model ?variant id providerID : M.model_ref = { M.id; providerID; variant }
@@ -714,4 +779,270 @@ let () =
   constructed ();
   constructed_json ();
   generated ();
+  ad7_raw 0 "999999999999999.5";
+  ad7_raw 1 "1000000000000000.5";
+  ad7_raw 2 "-999999999999999.0";
+  ad7_raw 3 "-1000000000000000.0";
+  ad7_raw 4 "1234567890123456.0";
+  ad7_raw 5 "4503599627370497.0";
+  ad7_raw 6 "9007199254740992.0";
+  ad7_raw 7 "9007199254740994.0";
+  ad7_raw 8 "1.0e15";
+  ad7_raw 9 "1e21";
+  ad7_raw 10 "123.456e15";
+  ad7_raw 11 "0.000123456";
+  ad7_raw 12 "1.2345e-7";
+  ad7_raw 13 "5e-324";
+  ad7_raw 14 "1e-323";
+  ad7_raw 15 "2.4703282292062327e-324";
+  ad7_raw 16 "2.4703282292062328e-324";
+  ad7_raw 17 "1.1125369292536007e-308";
+  ad7_raw 18 "2.2250738585072009e-308";
+  ad7_raw 19 "3.0";
+  ad7_raw 20 "-3.0";
+  ad7_raw 21 "30.0";
+  ad7_raw 22 "1e100";
+  ad7_raw 23 "6.02e23";
+  ad7_raw 24 "1.5e-10";
+  ad7_raw 25 "1234567890.123456789";
+  ad7_raw 26 "10e-1";
+  ad7_raw 27 "1E+09";
+  ad7_raw 28 "0.5e+2";
+  ad7_raw 29 "5.e-1";
+  ad7_raw 30 ".5e2";
+  ad7_raw 31 "1.e-5";
+  ad7_raw 32 "4611686018427387904";
+  ad7_raw 33 "-4611686018427387905";
+  ad7_raw 34 "9223372036854775808";
+  ad7_raw 35 "18446744073709551616";
+  ad7_raw 36 "1e309";
+  ad7_raw 37 "1e-330";
+  ad7_raw 38 "-0.0e999";
+  ad7_raw 39 "123e999";
+  ad7_raw 40 "1e1000000000";
+  ad7_raw 41 "1e-1000000000";
+  ad7_raw 42 "0e1000000000";
+  ad7_raw 43 "\"\\ud83dA\"";
+  ad7_raw 44 "\"A\\ude00\"";
+  ad7_raw 45 "\"\\ude00\\ud83d\"";
+  ad7_raw 46 "\"\\ud800\\ud800\"";
+  ad7_raw 47 "\"\\udc00\\ud800\"";
+  ad7_raw 48 "\"\\u0000a\\u0000\"";
+  ad7_raw 49 "\"\\u001b[31m\"";
+  ad7_raw 50 "\"\\u2028\\u2029\"";
+  ad7_raw 51 "\"\\ufeffx\"";
+  ad7_raw 52 "\"\\ufffe\\uffff\"";
+  ad7_raw 53 "\"\\ud83d\\ude00\\ud83d\\ude01\"";
+  ad7_raw 54 "\"caf\\u00e9\"";
+  ad7_raw 55 "\"\\u004g\"";
+  ad7_raw 56 "\"\\u004\"";
+  ad7_raw 57 "\"\\u00\"";
+  ad7_raw 58 "\"\\'\"";
+  ad7_raw 59 "\"\\0\"";
+  ad7_raw 60 "\"\\a\"";
+  ad7_raw 61 "\"\\v\"";
+  ad7_raw 62 "\"\\e\"";
+  ad7_raw 63 "\"a\\\"";
+  ad7_raw 64 "\"\\\\\"";
+  ad7_raw 65 "\"😀🎉\"";
+  ad7_raw 66 "\"café\"";
+  ad7_raw 67 "{\"\\u0061\":1,\"a\":2}";
+  ad7_raw 68 "{\"a\":1,\"a\":2,\"a\":3}";
+  ad7_raw 69 "{\"\":1,\"\":2}";
+  ad7_raw 70 "\"\\/\"";
+  ad7_raw 71 "\"\\b\\f\\n\\r\\t\"";
+  ad7_raw 72 "[1,2,3,]";
+  ad7_raw 73 "{\"a\":1,,\"b\":2}";
+  ad7_raw 74 "[,,]";
+  ad7_raw 75 "{,}";
+  ad7_raw 76 "[[],[],[[]]]";
+  ad7_raw 77 "{\"a\":[{\"b\":[{}]}]}";
+  ad7_raw 78 " true ";
+  ad7_raw 79 "\t false \r\n";
+  ad7_raw 80 "[ true , false , null ]";
+  ad7_raw 81 "{\"a\" : 1 , \"b\" : 2}";
+  ad7_raw 82 "true false";
+  ad7_raw 83 "1 2";
+  ad7_raw 84 "[] []";
+  ad7_raw 85 "{}x";
+  ad7_raw 86 "[1]x";
+  ad7_raw 87 "\"a\"\"b\"";
+  ad7_raw 88 "nullx";
+  ad7_raw 89 "truee";
+  ad7_raw 90 "falsey";
+  ad7_raw 91 "[1;2]";
+  ad7_raw 92 "{\"a\";1}";
+  ad7_raw 93 "{\"a\":1;\"b\":2}";
+  ad7_raw 94 "(1)";
+  ad7_raw 95 "[1)";
+  ad7_raw 96 "{]";
+  ad7_raw 97 "[(]";
+  ad7_raw 98 "1,2";
+  ad7_raw 99 "\"a\":1";
+  ad7_raw 100 "+1";
+  ad7_raw 101 "+1.5";
+  ad7_raw 102 "+.5e2";
+  ad7_raw 103 "- 1";
+  ad7_raw 104 "1 -2";
+  ad7_raw 105 "[+1]";
+  ad7_raw 106 "{\"a\":+1}";
+  ad7_raw 107 "01";
+  ad7_raw 108 "-01";
+  ad7_raw 109 "00";
+  ad7_raw 110 "0.0.0";
+  ad7_raw 111 "1ee2";
+  ad7_raw 112 "1e2e3";
+  ad7_raw 113 "0x1p4";
+  ad7_raw 114 "0b101";
+  ad7_raw 115 "1_0";
+  ad7_raw 116 "1__0";
+  ad7_raw 117 "_1";
+  ad7_raw 118 "1_";
+  ad7_raw 119 "infinity";
+  ad7_raw 120 "NaN";
+  ad7_raw 121 "nan(1)";
+  ad7_msg 0 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"user\",\"text\":\"t\",\"extra\":1,\"zzz\":[1,{\"x\":2}]}";
+  ad7_msg 1 "{\"type\":\"user\",\"text\":\"t\",\"id\":\"msg_1\",\"time\":{\"created\":1000}}";
+  ad7_msg 2 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"user\",\"text\":\"t\",\"time\":{\"created\":5}}";
+  ad7_msg 3 "{\"id\":\"msg_1\",\"id\":\"bad\",\"time\":{\"created\":1},\"type\":\"user\",\"text\":\"t\"}";
+  ad7_msg 4 "{\"id\":\"bad\",\"id\":\"msg_1\",\"time\":{\"created\":1},\"type\":\"user\",\"text\":\"t\"}";
+  ad7_msg 5 "{\"id\":\"msg_\\u0061\",\"time\":{\"created\":1},\"type\":\"user\",\"text\":\"t\"}";
+  ad7_msg 6 "{\"id\":\"msg_\",\"time\":{\"created\":1,\"extra\":9,\"completed\":2},\"type\":\"user\",\"text\":\"t\"}";
+  ad7_msg 7 "{\"id\":\"msg_1\",\"metadata\":{\"deep\":{\"a\":[1,2,{\"b\":null}]}},\"time\":{\"created\":1},\"type\":\"user\",\"text\":\"t\"}";
+  ad7_msg 8 "{\"id\":\"msg_1\",\"metadata\":{},\"time\":{\"created\":1},\"type\":\"user\",\"text\":\"t\"}";
+  ad7_msg 9 "{\"id\":\"msg_1\",\"time\":{\"created\":4611686018427387904},\"type\":\"user\",\"text\":\"t\"}";
+  ad7_msg 10 "{\"id\":\"msg_1\",\"time\":{\"created\":1e19},\"type\":\"user\",\"text\":\"t\"}";
+  ad7_msg 11 "{\"id\":\"msg_1\",\"time\":{\"created\":-1e19},\"type\":\"user\",\"text\":\"t\"}";
+  ad7_msg 12 "{\"id\":\"msg_1\",\"time\":{\"created\":9.223372036854776e18},\"type\":\"user\",\"text\":\"t\"}";
+  ad7_msg 13 "{\"id\":\"msg_1\",\"time\":{\"created\":true},\"type\":\"user\",\"text\":\"t\"}";
+  ad7_msg 14 "{\"id\":\"msg_1\",\"time\":{\"created\":null},\"type\":\"user\",\"text\":\"t\"}";
+  ad7_msg 15 "{\"id\":\"msg_1\",\"time\":{\"created\":[]},\"type\":\"user\",\"text\":\"t\"}";
+  ad7_msg 16 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"USER\",\"text\":\"t\"}";
+  ad7_msg 17 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"user \",\"text\":\"t\"}";
+  ad7_msg 18 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\" user\",\"text\":\"t\"}";
+  ad7_msg 19 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"user\",\"text\":\"\\ud83d\\ude00 café\",\"files\":[null,true,1.5,\"x\",[],{}],\"agents\":null,\"skills\":[]}";
+  ad7_msg 20 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"user\",\"text\":null}";
+  ad7_msg 21 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"system\",\"text\":\"t\",\"description\":null}";
+  ad7_msg 22 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"synthetic\",\"text\":\"t\",\"description\":null,\"extra\":{}}";
+  ad7_msg 23 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"agent-switched\",\"agent\":\"a\",\"previous\":null}";
+  ad7_msg 24 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"model-switched\",\"model\":{\"id\":\"m\",\"providerID\":\"p\",\"variant\":null}}";
+  ad7_msg 25 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"model-switched\",\"model\":{\"id\":\"m\",\"providerID\":\"p\",\"extra\":1},\"previous\":null}";
+  ad7_msg 26 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"idle\",\"outcome\":\"SUCCEEDED\"}";
+  ad7_msg 27 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"idle\",\"outcome\":\"succeeded\",\"error\":null}";
+  ad7_msg 28 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"idle\",\"outcome\":\"\",\"error\":{\"type\":\"t\",\"message\":\"m\",\"status\":1.5}}}";
+  ad7_msg 29 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"skill\",\"skill\":\"\",\"name\":\"\",\"text\":\"\"}";
+  ad7_msg 30 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"skill\",\"skill\":null,\"name\":\"n\",\"text\":\"t\"}";
+  ad7_msg 31 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"cost\":0}";
+  ad7_msg 32 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"cost\":-0.0}";
+  ad7_msg 33 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"cost\":1e15}";
+  ad7_msg 34 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"cost\":123456789.123456789}";
+  ad7_msg 35 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"cost\":null}";
+  ad7_msg 36 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"cost\":true}";
+  ad7_msg 37 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"tokens\":{\"input\":1e400,\"output\":-1e400,\"reasoning\":0.5,\"cache\":{\"read\":1e-320,\"write\":9007199254740993.0}}}";
+  ad7_msg 38 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"tokens\":{\"input\":1,\"output\":2,\"reasoning\":3,\"cache\":{\"read\":4}}}";
+  ad7_msg 39 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"tokens\":{\"input\":1,\"output\":2,\"reasoning\":3,\"cache\":[]}}";
+  ad7_msg 40 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"tokens\":{\"input\":null,\"output\":2,\"reasoning\":3,\"cache\":{\"read\":4,\"write\":5}}}";
+  ad7_msg 41 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"tokens\":{\"input\":1,\"input\":9,\"output\":2,\"reasoning\":3,\"cache\":{\"read\":4,\"read\":8,\"write\":5},\"extra\":1}}";
+  ad7_msg 42 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"error\":{\"type\":\"t\",\"message\":\"m\",\"status\":1e19}}";
+  ad7_msg 43 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"error\":{\"type\":\"t\",\"message\":\"m\",\"status\":429.5}}";
+  ad7_msg 44 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"error\":{\"type\":\"t\",\"message\":\"m\",\"retryAfterMs\":true}}";
+  ad7_msg 45 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"error\":{\"type\":\"t\",\"message\":\"m\",\"response\":{\"body\":\"x\"},\"status\":200}}";
+  ad7_msg 46 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"retry\":{\"attempt\":1e3,\"at\":1e19,\"error\":{\"type\":\"t\",\"message\":\"m\"}}}";
+  ad7_msg 47 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"retry\":{\"attempt\":0,\"at\":1,\"error\":{\"type\":\"t\",\"message\":\"m\"}}}";
+  ad7_msg 48 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"retry\":{\"attempt\":-2,\"at\":1,\"error\":{\"type\":\"t\",\"message\":\"m\"}}}";
+  ad7_msg 49 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"retry\":{\"attempt\":1.5,\"at\":1,\"error\":{\"type\":\"t\",\"message\":\"m\"}}}";
+  ad7_msg 50 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"retry\":{\"attempt\":2,\"at\":\"x\",\"error\":{\"type\":\"t\",\"message\":\"m\"}}}";
+  ad7_msg 51 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"retry\":{\"attempt\":2,\"at\":4611686018427387903,\"error\":null}}";
+  ad7_msg 52 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"snapshot\":{\"start\":null,\"end\":\"e\",\"files\":[\"a\",1]}}";
+  ad7_msg 53 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"snapshot\":{\"files\":\"x\"}}";
+  ad7_msg 54 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"snapshot\":{\"start\":\"s\",\"start\":\"s2\",\"files\":[],\"extra\":1}}";
+  ad7_msg 55 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"snapshot\":null}";
+  ad7_msg 56 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[],\"finish\":null,\"rawFinish\":null,\"native\":null,\"credentialID\":null}";
+  ad7_msg 57 "{\"id\":\"msg_1\",\"time\":{\"created\":1,\"firstToken\":2.0,\"streamed\":3e3,\"completed\":4611686018427387904},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[]}";
+  ad7_msg 58 "{\"id\":\"msg_1\",\"time\":{\"created\":1,\"firstToken\":null},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[]}";
+  ad7_msg 59 "{\"id\":\"msg_1\",\"time\":{\"created\":1,\"streamed\":\"x\"},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[]}";
+  ad7_msg 60 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"text\",\"text\":\"x\",\"native\":null}]}";
+  ad7_msg 61 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"text\",\"text\":\"x\",\"native\":[]}]}";
+  ad7_msg 62 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"text\",\"text\":\"x\",\"extra\":{\"y\":1}}]}";
+  ad7_msg 63 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"reasoning\",\"text\":\"r\",\"native\":null,\"time\":null}]}";
+  ad7_msg 64 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"reasoning\",\"text\":\"r\",\"time\":{}}]}";
+  ad7_msg 65 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"reasoning\",\"text\":\"r\",\"time\":{\"created\":\"x\"}}]}";
+  ad7_msg 66 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"reasoning\",\"text\":\"r\",\"time\":{\"completed\":1.5}}]}";
+  ad7_msg 67 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"reasoning\",\"text\":\"r\",\"time\":{\"created\":4611686018427387904,\"completed\":-4611686018427387905}}]}";
+  ad7_msg 68 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"compaction\",\"provider\":\"p\",\"id\":5,\"encrypted\":6,\"text\":7}]}";
+  ad7_msg 69 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"compaction\",\"provider\":\"p\",\"id\":null,\"encrypted\":null,\"text\":null}]}";
+  ad7_msg 70 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"compaction\",\"provider\":\"p\",\"encrypted\":\"\",\"text\":\"t\"}]}";
+  ad7_msg 71 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"compaction\",\"provider\":\"p\",\"id\":\"\",\"text\":\"\"}]}";
+  ad7_msg 72 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"compaction\",\"provider\":5}]}";
+  ad7_msg 73 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"tool\",\"id\":\"t\",\"name\":\"n\",\"executed\":null,\"state\":{\"status\":\"streaming\",\"input\":\"x\"},\"time\":{\"created\":1}}]}";
+  ad7_msg 74 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"tool\",\"id\":\"t\",\"name\":\"n\",\"executed\":1,\"state\":{\"status\":\"streaming\",\"input\":\"x\"},\"time\":{\"created\":1}}]}";
+  ad7_msg 75 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"tool\",\"id\":\"t\",\"name\":\"n\",\"native\":null,\"state\":{\"status\":\"streaming\",\"input\":\"x\"},\"time\":{\"created\":1,\"ran\":null}}]}";
+  ad7_msg 76 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"tool\",\"id\":\"t\",\"name\":\"n\",\"state\":{\"status\":\"streaming\",\"input\":5},\"time\":{\"created\":1}}]}";
+  ad7_msg 77 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"tool\",\"id\":\"t\",\"name\":\"n\",\"state\":{\"status\":\"running\",\"input\":{},\"metadata\":null},\"time\":{\"created\":1}}]}";
+  ad7_msg 78 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"tool\",\"id\":\"t\",\"name\":\"n\",\"state\":{\"status\":\"running\",\"input\":[],\"metadata\":{}},\"time\":{\"created\":1}}]}";
+  ad7_msg 79 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"tool\",\"id\":\"t\",\"name\":\"n\",\"state\":{\"status\":\"running\",\"input\":{},\"metadata\":{},\"data\":null},\"time\":{\"created\":1}}]}";
+  ad7_msg 80 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"tool\",\"id\":\"t\",\"name\":\"n\",\"state\":{\"status\":\"running\",\"input\":{},\"metadata\":{},\"data\":{\"deep\":[1,{\"x\":\"y\"}]}},\"time\":{\"created\":1}}]}";
+  ad7_msg 81 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"tool\",\"id\":\"t\",\"name\":\"n\",\"state\":{\"status\":\"completed\",\"input\":{},\"content\":null},\"time\":{\"created\":1}}]}";
+  ad7_msg 82 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"tool\",\"id\":\"t\",\"name\":\"n\",\"state\":{\"status\":\"completed\",\"input\":{},\"content\":[{\"type\":\"file\",\"uri\":\"u\",\"mime\":\"m\",\"name\":null}],\"metadata\":null},\"time\":{\"created\":1}}]}";
+  ad7_msg 83 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"tool\",\"id\":\"t\",\"name\":\"n\",\"state\":{\"status\":\"completed\",\"input\":{},\"content\":[{\"type\":\"text\",\"text\":\"a\"},{\"type\":\"text\"}]},\"time\":{\"created\":1}}]}";
+  ad7_msg 84 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"tool\",\"id\":\"t\",\"name\":\"n\",\"state\":{\"status\":\"error\",\"input\":{},\"error\":{\"type\":\"t\",\"message\":\"m\"},\"content\":null,\"metadata\":null},\"time\":{\"created\":1}}]}";
+  ad7_msg 85 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"tool\",\"id\":\"t\",\"name\":\"n\",\"state\":{\"status\":\"error\",\"input\":{},\"error\":{\"type\":\"t\",\"message\":\"m\"},\"content\":[]},\"time\":{\"created\":1}}]}";
+  ad7_msg 86 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"tool\",\"id\":\"t\",\"name\":\"n\",\"state\":{\"status\":\"STREAMING\",\"input\":\"x\"},\"time\":{\"created\":1}}]}";
+  ad7_msg 87 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"tool\",\"id\":\"t\",\"name\":\"n\",\"state\":null,\"time\":{\"created\":1}}]}";
+  ad7_msg 88 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"tool\",\"id\":\"t\",\"name\":\"n\",\"state\":{\"status\":\"streaming\",\"input\":\"x\"}}]}";
+  ad7_msg 89 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"tool\",\"id\":\"t\",\"name\":\"n\",\"state\":{\"status\":\"streaming\",\"input\":\"x\"},\"time\":{}}]}";
+  ad7_msg 90 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"text\",\"text\":\"a\"},{\"type\":\"text\",\"text\":\"b\"},{\"type\":\"reasoning\",\"text\":\"r\"}]}";
+  ad7_msg 91 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[null]}";
+  ad7_msg 92 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"assistant\",\"agent\":\"a\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[\"text\"]}";
+  ad7_msg 93 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"compaction\",\"status\":\"running\",\"reason\":\"AUTO\",\"summary\":\"s\"}";
+  ad7_msg 94 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"compaction\",\"status\":\"running\",\"reason\":\"auto\",\"summary\":null}";
+  ad7_msg 95 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"compaction\",\"status\":\"completed\",\"reason\":\"auto\",\"summary\":\"s\",\"native\":{\"messages\":null}}}";
+  ad7_msg 96 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"compaction\",\"status\":\"completed\",\"reason\":\"auto\",\"summary\":\"s\",\"native\":{\"messages\":[],\"messages\":[1],\"x\":2}}}";
+  ad7_msg 97 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"compaction\",\"status\":\"completed\",\"reason\":\"auto\",\"summary\":\"s\",\"native\":{\"x\":1,\"messages\":[{\"a\":1}],\"y\":2},\"cost\":0.1,\"model\":{\"id\":\"m\",\"providerID\":\"p\",\"variant\":\"v\"},\"credentialID\":\"c\"}";
+  ad7_msg 98 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"compaction\",\"status\":\"completed\",\"reason\":\"auto\",\"summary\":\"s\",\"native\":null}";
+  ad7_msg 99 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"compaction\",\"status\":\"failed\",\"reason\":\"manual\",\"error\":{\"type\":\"t\",\"message\":\"m\"},\"cost\":1e400,\"tokens\":{\"input\":0,\"output\":0,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}";
+  ad7_msg 100 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"compaction\",\"status\":\"failed\",\"reason\":\"manual\",\"error\":null}";
+  ad7_msg 101 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"location-switched\",\"location\":{\"directory\":\"/x\",\"workspaceID\":null},\"projectID\":null,\"subpath\":null,\"previous\":null}";
+  ad7_msg 102 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"location-switched\",\"location\":{\"directory\":\"/x\"},\"previous\":{\"location\":{\"directory\":\"/y\"},\"projectID\":5}}}";
+  ad7_msg 103 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"location-switched\",\"location\":{\"directory\":\"/x\"},\"previous\":{\"location\":{\"directory\":\"/y\"},\"subpath\":null,\"extra\":1}}}";
+  ad7_msg 104 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"location-switched\",\"location\":null}";
+  ad7_msg 105 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"shell\",\"shellID\":\"s\",\"command\":\"c\",\"status\":\"RUNNING\"}";
+  ad7_msg 106 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"shell\",\"shellID\":\"s\",\"command\":\"c\",\"status\":\"exited\",\"exit\":null,\"output\":null}";
+  ad7_msg 107 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"shell\",\"shellID\":\"s\",\"command\":\"c\",\"status\":\"exited\",\"exit\":1e15,\"output\":{\"output\":\"o\",\"cursor\":-1,\"size\":4611686018427387903,\"truncated\":false}}}";
+  ad7_msg 108 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"shell\",\"shellID\":\"s\",\"command\":\"c\",\"status\":\"exited\",\"output\":{\"output\":\"o\",\"cursor\":1e19,\"size\":2,\"truncated\":true}}}";
+  ad7_msg 109 "{\"id\":\"msg_1\",\"time\":{\"created\":1000},\"type\":\"shell\",\"shellID\":\"s\",\"command\":\"c\",\"status\":\"exited\",\"output\":{\"output\":\"o\",\"cursor\":1,\"size\":2.5,\"truncated\":true}}}";
+  ad7_msg 110 "{\"id\":\"msg_1\",\"time\":{\"created\":1,\"completed\":4611686018427387904},\"type\":\"shell\",\"shellID\":\"s\",\"command\":\"c\",\"status\":\"killed\",\"exit\":-0.0}";
+  ad7_sub "model" 0 "{\"id\":\"m\",\"providerID\":\"p\",\"id\":\"m2\"}";
+  ad7_sub "model" 1 "{\"id\":null,\"providerID\":\"p\"}";
+  ad7_sub "model" 2 "[]";
+  ad7_sub "model" 3 "null";
+  ad7_sub "error" 0 "{\"type\":\"t\",\"message\":\"m\",\"status\":0,\"retryAfterMs\":-5}";
+  ad7_sub "error" 1 "{\"type\":\"t\",\"message\":\"m\",\"status\":4611686018427387903}";
+  ad7_sub "error" 2 "{\"type\":\"t\"}";
+  ad7_sub "error" 3 "{\"message\":\"m\"}";
+  ad7_sub "snapshot" 0 "{\"start\":\"s\",\"end\":\"e\",\"files\":[]}";
+  ad7_sub "snapshot" 1 "{\"files\":[null]}";
+  ad7_sub "snapshot" 2 "{\"start\":1}";
+  ad7_sub "snapshot" 3 "[]";
+  ad7_sub "retry" 0 "{\"attempt\":1,\"at\":0,\"error\":{\"type\":\"t\",\"message\":\"m\"}}";
+  ad7_sub "retry" 1 "{\"attempt\":4611686018427387903,\"at\":4611686018427387903,\"error\":{\"type\":\"t\",\"message\":\"m\"}}";
+  ad7_sub "retry" 2 "{\"attempt\":2,\"at\":1.5,\"error\":{\"type\":\"t\",\"message\":\"m\"}}";
+  ad7_sub "tokens" 0 "{\"input\":0.1,\"output\":0.2,\"reasoning\":0.30000000000000004,\"cache\":{\"read\":1e15,\"write\":-0.0}}";
+  ad7_sub "tokens" 1 "{\"input\":1,\"output\":2,\"reasoning\":3,\"cache\":null}";
+  ad7_sub "tool_content" 0 "{\"type\":\"file\",\"uri\":\"u\",\"mime\":\"m\",\"name\":\"\"}";
+  ad7_sub "tool_content" 1 "{\"type\":\"file\",\"uri\":\"u\"}";
+  ad7_sub "tool_content" 2 "{\"type\":\"TEXT\",\"text\":\"x\"}";
+  ad7_sub "tool_content" 3 "{\"type\":5,\"text\":\"x\"}";
+  ad7_sub "tool_contents" 0 "[{\"type\":\"text\",\"text\":\"a\"},null]";
+  ad7_sub "tool_contents" 1 "null";
+  ad7_sub "tool_state" 0 "{\"status\":\"running\",\"input\":{},\"metadata\":{},\"data\":false}";
+  ad7_sub "tool_state" 1 "{\"status\":\"completed\",\"input\":{},\"content\":[],\"metadata\":{},\"extra\":1}";
+  ad7_sub "tool_state" 2 "{\"status\":\"error\",\"input\":{},\"error\":{\"type\":\"t\",\"message\":\"m\",\"status\":500},\"content\":[{\"type\":\"file\",\"uri\":\"u\",\"mime\":\"m\"}]}";
+  ad7_sub "tool_state" 3 "{\"status\":5}";
+  ad7_sub "assistant_content" 0 "{\"type\":\"compaction\",\"provider\":\"p\",\"id\":null,\"encrypted\":\"e\",\"text\":\"t\"}";
+  ad7_sub "assistant_content" 1 "{\"type\":\"reasoning\",\"text\":\"r\",\"time\":{\"created\":1,\"extra\":2}}";
+  ad7_sub "location" 0 "{\"directory\":\"\",\"workspaceID\":\"\"}";
+  ad7_sub "location" 1 "{\"directory\":\"/x\",\"workspaceID\":null}";
+  ad7_sub "shell_output" 0 "{\"output\":\"\",\"cursor\":0,\"size\":0,\"truncated\":false,\"extra\":1}";
+  ad7_sub "shell_output" 1 "{\"output\":\"o\",\"cursor\":2.0,\"size\":3.0,\"truncated\":true}";
   Printf.printf "pool0=0\npool1=1\npool2=1\n"
