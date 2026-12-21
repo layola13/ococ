@@ -1,0 +1,4 @@
+name = "memdiag"
+deps = ["str_util", "float_bits_util"]
+entry = "src/memdiag.sla"
+oracle = "lib/memdiag.ml"

@@ -1,0 +1,483 @@
+// Session_claim -- SLA port of lib/session_claim.ml @181
+// baseline e5af7620 (186 lines): cross-process execution
+// ownership for a session via an flock on
+// state/session-locks/<session>.lock plus the pid written
+// into the lock file. Depends on the Global_paths crate
+// (gp_current().state), as the original does.
+//
+// Modeling surface (disclosed; behavior identical):
+//   - Prefix scl_: the assigned sc_ prefix is already taken
+//     by schema_contracts (grep-checked), so scl_ keeps the
+//     surfaces disjoint for joint assembly.
+//   - The host is injected: SclFs is the file system (dir
+//     set, file contents), the set of lock paths held by
+//     *other* processes (flock holders), scripted failures
+//     (open / lockf error / pid write / kill), the clock
+//     (now_bits, f64 bits) and this process's pid. SclState
+//     is the held table (id -> depth) and the foreign_cache.
+//     No real file, lock, signal or clock is touched; the
+//     differential oracle runs the original against a real
+//     temp state dir with a real child process holding the
+//     flock, and the harness mirrors it on this surface.
+//   - scl_lock_dir / scl_lock_path read gp_current().state
+//     exactly like lock_dir / lock_path read
+//     (Global_paths.current ()).state; the _in variants take
+//     the state dir explicitly for injected scenarios.
+//     Filename.concat / dirname are filename_concat /
+//     filename_dirname (verified against OCaml Filename).
+//   - mkdir_p keeps the original recursion: "" / "." / an
+//     existing path (file or dir, Sys.file_exists) stops;
+//     parents first; a mkdir failure other than EEXIST
+//     propagates (modeled by the returned bool and the
+//     mkdir_fail_path injection; a path that appeared as a
+//     directory meanwhile is EEXIST and swallowed).
+//   - open_lock = mkdir_p + openfile(O_CREAT|O_RDWR|
+//     O_CLOEXEC, 0o600): creates the lock file empty if
+//     absent, keeps existing content; fails (None) when the
+//     lock dir is a regular file, the lock path is a
+//     directory, mkdir_p fails, or fail_open is injected.
+//   - try_lock is F_TLOCK: 0 locked, 1 busy (EACCES/EAGAIN
+//     from another process's flock), 2 other Unix_error
+//     (injected lock_error), which the callers treat as an
+//     exception, not as busy.
+//   - acquire: re-entrant (depth increments, no re-lock);
+//     on lock success the pid is written (lseek/truncate/
+//     write, failures ignored) and depth starts at 1; busy
+//     closes and returns false; any exception (open or
+//     lockf error) falls back to true *without* recording
+//     held, so owned_by_self stays false and a later
+//     acquire retries -- the original's read-only-state-dir
+//     fallback.
+//   - release: depth decrements; at <= 0 the entry is
+//     removed and unlock+close run (errors ignored);
+//     releasing an unheld id is a no-op.
+//   - foreign_active: owned_by_self short-circuits false
+//     (cache untouched); otherwise the 0.5 s cache applies
+//     (now - at < 0.5, strict), else an uncached probe:
+//     open+try_lock success means not foreign (unlock,
+//     close), busy means foreign, any exception means
+//     false. The result is cached with the pre-probe clock.
+//   - owner_pid: read the lock file, String.trim, then
+//     int_of_string_opt (decimal range-checked to 63 bits;
+//     0x/0o/0b accumulate modulo 2^63 as the runtime does;
+//     underscores after the first digit as OCaml allows),
+//     kept only when > 1.
+//     Missing/unreadable file is None.
+//   - request_interrupt: false when owned or not foreign;
+//     else owner_pid must exist and differ from our pid,
+//     then kill(pid, SIGUSR1): success true, any failure
+//     (injected kill_fails, e.g. ESRCH for a dead owner)
+//     false. Sent signals are recorded in fs.killed.
+@import "../../global_paths/src/global_paths.sla"
+@import "../../float_bits_util/src/float_bits_util.sla"
+
+fn scl_lit(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn scl_i64_str(v: i64) -> Str {
+    if v == 0 { return scl_lit("0"); };
+    let neg: bool = v < 0;
+    let n: u64 = v as u64;
+    if neg { n = 0 - (v as u64); };
+    let digits: Vec<u8> = Vec::new();
+    while n > 0 {
+        digits.push((48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45 as u8); };
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+fn scl_sanitize(id: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < (id.len as i64) {
+        let c: i64 = str_byte(id, i as u64);
+        let keep: bool = (c >= 97 && c <= 122)
+            || (c >= 65 && c <= 90)
+            || (c >= 48 && c <= 57)
+            || c == 95 || c == 45;
+        if keep { out.push(c as u8); } else { out.push(95 as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn scl_lock_dir_in(state: Str) -> Str {
+    return filename_concat(state, scl_lit("session-locks"));
+}
+
+fn scl_lock_dir() -> Str {
+    return scl_lock_dir_in(gp_current().state);
+}
+
+fn scl_lock_path_in(state: Str, id: Str) -> Str {
+    return filename_concat(scl_lock_dir_in(state),
+        str_cat(scl_sanitize(id), scl_lit(".lock")));
+}
+
+fn scl_lock_path(id: Str) -> Str {
+    return scl_lock_path_in(gp_current().state, id);
+}
+
+// ---- injected host ----
+
+struct SclFile {
+    path: Str,
+    content: Str,
+}
+
+struct SclFs {
+    dirs: Vec<Str>,
+    files: Vec<SclFile>,
+    foreign_locks: Vec<Str>,
+    mkdir_fail_path: Str,
+    fail_open: bool,
+    lock_error: bool,
+    fail_pid_write: bool,
+    kill_fails: bool,
+    killed: Vec<i64>,
+    now_bits: u64,
+    pid: i64,
+}
+
+fn scl_fs_new(pid: i64, now_bits: u64) -> SclFs {
+    return SclFs { dirs: Vec::new(), files: Vec::new(),
+        foreign_locks: Vec::new(), mkdir_fail_path: str_empty(),
+        fail_open: false, lock_error: false,
+        fail_pid_write: false, kill_fails: false,
+        killed: Vec::new(), now_bits: now_bits, pid: pid };
+}
+
+struct SclHeld {
+    id: Str,
+    depth: i64,
+}
+
+struct SclCache {
+    id: Str,
+    at_bits: u64,
+    value: bool,
+}
+
+struct SclState {
+    held: Vec<SclHeld>,
+    cache: Vec<SclCache>,
+}
+
+fn scl_state_new() -> SclState {
+    return SclState { held: Vec::new(), cache: Vec::new() };
+}
+
+fn scl_is_dir(fs: &SclFs, path: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(fs.dirs) {
+        if str_equal(fs.dirs[i], path) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn scl_file_index(fs: &SclFs, path: Str) -> i64 {
+    let i: i64 = 0;
+    while i < len(fs.files) {
+        if str_equal(fs.files[i].path, path) { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn scl_exists(fs: &SclFs, path: Str) -> bool {
+    return scl_is_dir(fs, path) || scl_file_index(fs, path) >= 0;
+}
+
+fn scl_write_file(fs: &SclFs, path: Str, content: Str) {
+    let idx: i64 = scl_file_index(fs, path);
+    if idx >= 0 {
+        fs.files[idx] = SclFile { path: path, content: content };
+    } else {
+        fs.files.push(SclFile { path: path, content: content });
+    };
+}
+
+// mkdir_p: true on success, false when a non-EEXIST
+// Unix_error propagates.
+fn scl_mkdir_p(fs: &SclFs, dir: Str) -> bool {
+    if dir.len == 0 || str_equal(dir, scl_lit("."))
+        || str_equal(dir, scl_lit("/")) { return true; };
+    if scl_exists(fs, dir) { return true; };
+    if !scl_mkdir_p(fs, filename_dirname(dir)) { return false; };
+    if fs.mkdir_fail_path.len > 0
+        && str_equal(fs.mkdir_fail_path, dir) {
+        // EEXIST is swallowed: a directory appearing meanwhile
+        // is not an error.
+        if scl_is_dir(fs, dir) { return true; };
+        return false;
+    };
+    fs.dirs.push(dir);
+    return true;
+}
+
+// open_lock: Some(lock path) or None on exception.
+fn scl_open_lock(fs: &SclFs, state: Str, id: Str) -> Option<Str> {
+    if !scl_mkdir_p(fs, scl_lock_dir_in(state)) { return None; };
+    if fs.fail_open { return None; };
+    // openfile under a regular file fails ENOTDIR; opening a
+    // directory O_RDWR fails EISDIR.
+    if !scl_is_dir(fs, scl_lock_dir_in(state)) { return None; };
+    let path: Str = scl_lock_path_in(state, id);
+    if scl_is_dir(fs, path) { return None; };
+    if scl_file_index(fs, path) < 0 {
+        fs.files.push(SclFile { path: path, content: str_empty() });
+    };
+    return Some(path);
+}
+
+// try_lock: 0 locked, 1 busy, 2 other Unix_error.
+fn scl_try_lock(fs: &SclFs, path: Str) -> i64 {
+    if fs.lock_error { return 2; };
+    let i: i64 = 0;
+    while i < len(fs.foreign_locks) {
+        if str_equal(fs.foreign_locks[i], path) { return 1; };
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn scl_held_index(st: &SclState, id: Str) -> i64 {
+    let i: i64 = 0;
+    while i < len(st.held) {
+        if str_equal(st.held[i].id, id) { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn scl_owned_by_self(st: &SclState, id: Str) -> bool {
+    return scl_held_index(st, id) >= 0;
+}
+
+fn scl_acquire(fs: &SclFs, st: &SclState, state: Str,
+        id: Str) -> bool {
+    let idx: i64 = scl_held_index(st, id);
+    if idx >= 0 {
+        st.held[idx] = SclHeld { id: id,
+            depth: st.held[idx].depth + 1 };
+        return true;
+    };
+    match scl_open_lock(fs, state, id) {
+        Some(path) => {
+            let rc: i64 = scl_try_lock(fs, path);
+            if rc == 0 {
+                if !fs.fail_pid_write {
+                    scl_write_file(fs, path, scl_i64_str(fs.pid));
+                };
+                st.held.push(SclHeld { id: id, depth: 1 });
+                return true;
+            };
+            if rc == 1 { return false; };
+            return true;
+        },
+        None => { return true; }
+    };
+    return true;
+}
+
+fn scl_release(st: &SclState, id: Str) {
+    let idx: i64 = scl_held_index(st, id);
+    if idx < 0 { return; };
+    let depth: i64 = st.held[idx].depth - 1;
+    if depth <= 0 {
+        let kept: Vec<SclHeld> = Vec::new();
+        let i: i64 = 0;
+        while i < len(st.held) {
+            if i != idx { kept.push(st.held[i]); };
+            i = i + 1;
+        }
+        st.held = kept;
+    } else {
+        st.held[idx] = SclHeld { id: id, depth: depth };
+    };
+}
+
+fn scl_foreign_uncached(fs: &SclFs, state: Str, id: Str) -> bool {
+    match scl_open_lock(fs, state, id) {
+        Some(path) => {
+            let rc: i64 = scl_try_lock(fs, path);
+            if rc == 0 { return false; };
+            if rc == 1 { return true; };
+            return false;
+        },
+        None => { return false; }
+    };
+    return false;
+}
+
+fn scl_foreign_active(fs: &SclFs, st: &SclState, state: Str,
+        id: Str) -> bool {
+    if scl_owned_by_self(st, id) { return false; };
+    let now: f64 = f64_from_bits(fs.now_bits);
+    let i: i64 = 0;
+    while i < len(st.cache) {
+        if str_equal(st.cache[i].id, id)
+            && now - f64_from_bits(st.cache[i].at_bits) < 0.5 {
+            return st.cache[i].value;
+        };
+        i = i + 1;
+    }
+    let value: bool = scl_foreign_uncached(fs, state, id);
+    let kept: Vec<SclCache> = Vec::new();
+    let j: i64 = 0;
+    while j < len(st.cache) {
+        if !str_equal(st.cache[j].id, id) { kept.push(st.cache[j]); };
+        j = j + 1;
+    }
+    kept.push(SclCache { id: id, at_bits: fs.now_bits,
+        value: value });
+    st.cache = kept;
+    return value;
+}
+
+// String.trim: strips ' ', '\t', '\n', '\r', '\012'.
+fn scl_trim(s: Str) -> Str {
+    let lo: i64 = 0;
+    let hi: i64 = s.len as i64;
+    let scanning: bool = true;
+    while scanning && lo < hi {
+        let b: i64 = str_byte(s, lo as u64);
+        if b == 32 || b == 9 || b == 10 || b == 13 || b == 12 {
+            lo = lo + 1;
+        } else {
+            scanning = false;
+        };
+    }
+    scanning = true;
+    while scanning && hi > lo {
+        let b: i64 = str_byte(s, (hi - 1) as u64);
+        if b == 32 || b == 9 || b == 10 || b == 13 || b == 12 {
+            hi = hi - 1;
+        } else {
+            scanning = false;
+        };
+    }
+    return str_sub(s, lo as u64, (hi - lo) as u64);
+}
+
+fn scl_digit_val(b: i64, base: i64) -> i64 {
+    let d: i64 = -1;
+    if b >= 48 && b <= 57 { d = b - 48; };
+    if b >= 97 && b <= 102 { d = b - 87; };
+    if b >= 65 && b <= 70 { d = b - 55; };
+    if d >= base { return -1; };
+    return d;
+}
+
+// int_of_string_opt. Decimal is range-checked against the
+// 63-bit int; 0x/0o/0b accumulate modulo 2^63 (so
+// 0x4000000000000000 is min_int) and overflow past 63 bits
+// is None. Underscores may appear after the first digit.
+fn scl_parse_int_opt(s: Str) -> Option<i64> {
+    let n: i64 = s.len as i64;
+    let i: i64 = 0;
+    let neg: bool = false;
+    if i < n && (str_byte(s, i as u64) == 43
+        || str_byte(s, i as u64) == 45) {
+        neg = str_byte(s, i as u64) == 45;
+        i = i + 1;
+    };
+    let base: i64 = 10;
+    if i + 1 < n && str_byte(s, i as u64) == 48 {
+        let c: i64 = str_byte(s, (i + 1) as u64);
+        if c == 120 || c == 88 { base = 16; i = i + 2; };
+        if c == 111 || c == 79 { base = 8; i = i + 2; };
+        if c == 98 || c == 66 { base = 2; i = i + 2; };
+    };
+    let digits: i64 = 0;
+    let mag: u64 = 0;
+    let overflow: bool = false;
+    while i < n {
+        let b: i64 = str_byte(s, i as u64);
+        if b == 95 && digits > 0 {
+            i = i + 1;
+        } else {
+            let d: i64 = scl_digit_val(b, base);
+            if d < 0 { return None; };
+            if base == 10 {
+                // limit: max_int, or 2^62 when negative
+                let limit: u64 = 4611686018427387903;
+                if neg { limit = 4611686018427387904; };
+                if mag > (limit - (d as u64)) / 10 {
+                    overflow = true;
+                } else {
+                    mag = mag * 10 + (d as u64);
+                };
+            } else {
+                if mag > (9223372036854775807 - (d as u64))
+                    / (base as u64) {
+                    overflow = true;
+                };
+                mag = (mag * (base as u64) + (d as u64))
+                    & 9223372036854775807;
+            };
+            digits = digits + 1;
+            i = i + 1;
+        };
+    }
+    if digits == 0 || overflow { return None; };
+    if base == 10 {
+        if neg {
+            if mag == 4611686018427387904 {
+                return Some(0 - 4611686018427387904);
+            };
+            return Some(0 - (mag as i64));
+        };
+        return Some(mag as i64);
+    };
+    // sign-extend the 63-bit accumulator, then apply sign
+    let v: i64 = mag as i64;
+    if (mag >> 62) == 1 {
+        v = ((mag as i64) - 4611686018427387904)
+            - 4611686018427387904;
+    };
+    if neg {
+        if v == 0 - 4611686018427387904 { return Some(v); };
+        return Some(0 - v);
+    };
+    return Some(v);
+}
+
+fn scl_owner_pid(fs: &SclFs, state: Str, id: Str) -> Option<i64> {
+    let idx: i64 = scl_file_index(fs, scl_lock_path_in(state, id));
+    if idx < 0 { return None; };
+    match scl_parse_int_opt(scl_trim(fs.files[idx].content)) {
+        Some(pid) => {
+            if pid > 1 { return Some(pid); };
+            return None;
+        },
+        None => { return None; }
+    };
+    return None;
+}
+
+fn scl_request_interrupt(fs: &SclFs, st: &SclState, state: Str,
+        id: Str) -> bool {
+    if scl_owned_by_self(st, id) { return false; };
+    if !scl_foreign_active(fs, st, state, id) { return false; };
+    match scl_owner_pid(fs, state, id) {
+        Some(pid) => {
+            if pid == fs.pid { return false; };
+            if fs.kill_fails { return false; };
+            fs.killed.push(pid);
+            return true;
+        },
+        None => { return false; }
+    };
+    return false;
+}

@@ -1,0 +1,312 @@
+// Differential harness for the session_claim crate.
+// Mirrors session_claim_oracle.ml line for line on the
+// injected surface: our pid is 4242, the foreign child is
+// 7777, the dead pid 8888; the clock is scripted per row.
+// The state dir comes from gp_current().state, the same
+// env the oracle's Global_paths.current reads.
+@import "../src/session_claim.sla"
+
+fn hs(s: string) -> Str { return str_from_string(s); }
+
+fn h_line(label: string, value: Str) {
+    str_println(str_cat(str_cat(hs(label), hs("=")), value));
+}
+
+fn h_b(v: bool) -> Str {
+    if v { return hs("1"); };
+    return hs("0");
+}
+
+fn h_fix() -> Str {
+    let fix: Str = str_empty();
+    match sys_getenv_opt(hs("FIXDIR")) {
+        Some(v) => { fix = v; },
+        None => {}
+    }
+    return fix;
+}
+
+fn h_norm(fix: Str, s: Str) -> Str {
+    if s.len >= fix.len {
+        let head: Str = str_sub(s, 0, fix.len);
+        if str_equal(head, fix) {
+            return str_cat(hs("FIX"),
+                str_sub(s, fix.len, s.len - fix.len));
+        };
+    };
+    return s;
+}
+
+fn h_opt(v: Option<i64>) -> Str {
+    match v {
+        Some(n) => { return scl_i64_str(n); },
+        None => { return hs("none"); }
+    };
+    return hs("none");
+}
+
+fn h_state() -> Str { return gp_current().state; }
+
+fn h_fs() -> SclFs {
+    return scl_fs_new(4242, f64_to_bits(1000.0));
+}
+
+fn h_part1() {
+    let fix: Str = h_fix();
+    let state: Str = h_state();
+    let fs: SclFs = h_fs();
+    let st: SclState = scl_state_new();
+    // PRE rows
+    h_line("session_claim.sanitize",
+        scl_sanitize(hs("ses_abc-123/../x y")));
+    h_line("session_claim.owned_by_self",
+        h_b(scl_owned_by_self(&st, hs("ses_never_claimed_s14pre"))));
+    h_line("sanitize_empty", scl_sanitize(hs("")));
+    h_line("sanitize_allowed", scl_sanitize(hs("Az09_-")));
+    h_line("sanitize_boundary", scl_sanitize(hs("@[`{/:;.")));
+    let utf8: Vec<u8> = Vec::new();
+    utf8.push(195 as u8);
+    utf8.push(169 as u8);
+    utf8.push(120 as u8);
+    h_line("sanitize_utf8", scl_sanitize(str_from_vec(utf8)));
+    h_line("lock_dir", h_norm(fix, scl_lock_dir()));
+    h_line("lock_path", h_norm(fix, scl_lock_path(hs("ses 1/x"))));
+
+    // mkdir_p
+    let nested: Str = str_cat(fix, hs("/mk/a/b/c"));
+    let mk_ok: bool = scl_mkdir_p(&fs, nested);
+    h_line("mkdir_nested", h_b(scl_is_dir(&fs, nested)));
+    h_line("mkdir_existing", h_b(scl_mkdir_p(&fs, nested)));
+    h_line("mkdir_dot_empty",
+        h_b(scl_mkdir_p(&fs, hs(".")) && scl_mkdir_p(&fs, hs(""))));
+    let mkfile: Str = str_cat(fix, hs("/mkfile"));
+    scl_write_file(&fs, mkfile, hs("x"));
+    h_line("mkdir_file_exists", h_b(scl_mkdir_p(&fs, mkfile)));
+    fs.mkdir_fail_path = str_cat(fix, hs("/mkfile/sub"));
+    h_line("mkdir_parent_file_raises",
+        h_b(!scl_mkdir_p(&fs, str_cat(fix, hs("/mkfile/sub")))));
+    fs.mkdir_fail_path = str_empty();
+
+    // acquire / re-entrancy / release
+    h_line("acq1", h_b(scl_acquire(&fs, &st, state, hs("s1"))));
+    h_line("owned1", h_b(scl_owned_by_self(&st, hs("s1"))));
+    h_line("acq_reentrant",
+        h_b(scl_acquire(&fs, &st, state, hs("s1"))));
+    h_line("owned_reentrant", h_b(scl_owned_by_self(&st, hs("s1"))));
+    scl_release(&st, hs("s1"));
+    h_line("rel1_owned", h_b(scl_owned_by_self(&st, hs("s1"))));
+    scl_release(&st, hs("s1"));
+    h_line("rel2_owned", h_b(scl_owned_by_self(&st, hs("s1"))));
+    scl_release(&st, hs("s1"));
+    h_line("rel3_owned", h_b(scl_owned_by_self(&st, hs("s1"))));
+    let owner1: bool = false;
+    match scl_owner_pid(&fs, state, hs("s1")) {
+        Some(p) => { owner1 = p == 4242; },
+        None => {}
+    }
+    h_line("owner_pid_is_self", h_b(owner1));
+    h_line("lockdir_exists",
+        h_b(scl_is_dir(&fs, scl_lock_dir_in(state))));
+    h_line("acq_again", h_b(scl_acquire(&fs, &st, state, hs("s1"))));
+    scl_release(&st, hs("s1"));
+    h_line("rel_final_owned", h_b(scl_owned_by_self(&st, hs("s1"))));
+
+    // sanitize collision
+    h_line("acq_slash", h_b(scl_acquire(&fs, &st, state, hs("a/b"))));
+    h_line("acq_underscore_same_path",
+        h_b(scl_acquire(&fs, &st, state, hs("a_b"))));
+    h_line("owned_both", h_b(scl_owned_by_self(&st, hs("a/b"))
+        && scl_owned_by_self(&st, hs("a_b"))));
+    scl_release(&st, hs("a/b"));
+    h_line("rel_collision_owned",
+        h_b(scl_owned_by_self(&st, hs("a_b"))));
+    scl_release(&st, hs("a_b"));
+}
+
+fn h_part2() {
+    let state: Str = h_state();
+    let fs: SclFs = h_fs();
+    let st: SclState = scl_state_new();
+    // foreign child holding s2 (pid 7777)
+    fs.foreign_locks.push(scl_lock_path_in(state, hs("s2")));
+    scl_write_file(&fs, scl_lock_path_in(state, hs("s2")),
+        hs("7777"));
+    h_line("foreign_active",
+        h_b(scl_foreign_active(&fs, &st, state, hs("s2"))));
+    h_line("acquire_foreign",
+        h_b(scl_acquire(&fs, &st, state, hs("s2"))));
+    h_line("owned_foreign", h_b(scl_owned_by_self(&st, hs("s2"))));
+    let owner_child: bool = false;
+    match scl_owner_pid(&fs, state, hs("s2")) {
+        Some(p) => { owner_child = p == 7777; },
+        None => {}
+    }
+    h_line("owner_pid_is_child", h_b(owner_child));
+    h_line("interrupt_foreign",
+        h_b(scl_request_interrupt(&fs, &st, state, hs("s2"))));
+    h_line("child_got_signal",
+        h_b(len(fs.killed) == 1 && fs.killed[0] == 7777));
+    // child exits: lock gone, cache still fresh at +0.2 s
+    fs.foreign_locks = Vec::new();
+    fs.now_bits = f64_to_bits(1000.2);
+    h_line("foreign_cached_after_exit",
+        h_b(scl_foreign_active(&fs, &st, state, hs("s2"))));
+    fs.now_bits = f64_to_bits(1000.85);
+    h_line("foreign_after_expiry",
+        h_b(scl_foreign_active(&fs, &st, state, hs("s2"))));
+
+    // holder B: s4 s7 s8 s9 s10
+    let held_ids: Vec<Str> = Vec::new();
+    held_ids.push(hs("s4"));
+    held_ids.push(hs("s7"));
+    held_ids.push(hs("s8"));
+    held_ids.push(hs("s9"));
+    held_ids.push(hs("s10"));
+    let hi: i64 = 0;
+    while hi < len(held_ids) {
+        fs.foreign_locks.push(
+            scl_lock_path_in(state, held_ids[hi]));
+        scl_write_file(&fs,
+            scl_lock_path_in(state, held_ids[hi]), hs("7777"));
+        hi = hi + 1;
+    }
+    let open3: Option<Str> = scl_open_lock(&fs, state, hs("s3"));
+    let try3: bool = false;
+    match open3 {
+        Some(p) => {
+            try3 = scl_try_lock(&fs, p) == 0
+                && scl_try_lock(&fs, p) == 0;
+        },
+        None => {}
+    }
+    h_line("try_lock_self", h_b(try3));
+    let open4: Option<Str> = scl_open_lock(&fs, state, hs("s4"));
+    let try4: bool = true;
+    match open4 {
+        Some(p) => { try4 = scl_try_lock(&fs, p) == 0; },
+        None => {}
+    }
+    h_line("try_lock_foreign", h_b(try4));
+    fs.lock_error = true;
+    h_line("try_lock_error",
+        h_b(scl_try_lock(&fs, hs("/dev/null")) == 2));
+    fs.lock_error = false;
+
+    h_line("acq_s5", h_b(scl_acquire(&fs, &st, state, hs("s5"))));
+    h_line("interrupt_owned",
+        h_b(scl_request_interrupt(&fs, &st, state, hs("s5"))));
+    scl_release(&st, hs("s5"));
+    h_line("interrupt_not_foreign",
+        h_b(scl_request_interrupt(&fs, &st, state, hs("s6"))));
+    scl_write_file(&fs, scl_lock_path_in(state, hs("s7")),
+        hs("4242"));
+    h_line("interrupt_same_pid",
+        h_b(scl_request_interrupt(&fs, &st, state, hs("s7"))));
+    scl_write_file(&fs, scl_lock_path_in(state, hs("s8")),
+        hs("abc"));
+    h_line("interrupt_bad_pid",
+        h_b(scl_request_interrupt(&fs, &st, state, hs("s8"))));
+    scl_write_file(&fs, scl_lock_path_in(state, hs("s9")),
+        hs("8888"));
+    fs.kill_fails = true;
+    h_line("interrupt_dead_pid",
+        h_b(scl_request_interrupt(&fs, &st, state, hs("s9"))));
+    fs.kill_fails = false;
+    h_line("acquire_busy",
+        h_b(scl_acquire(&fs, &st, state, hs("s10"))));
+    // holder B dies: all its locks vanish
+    fs.foreign_locks = Vec::new();
+    h_line("acquire_after_free",
+        h_b(scl_acquire(&fs, &st, state, hs("s10"))));
+    h_line("owned_after_free", h_b(scl_owned_by_self(&st, hs("s10"))));
+    scl_release(&st, hs("s10"));
+}
+
+fn h_part3() {
+    let fix: Str = h_fix();
+    let state: Str = h_state();
+    // foreign cache boundary sequence
+    let fs: SclFs = scl_fs_new(4242, f64_to_bits(2000.0));
+    let st: SclState = scl_state_new();
+    let path: Str = scl_lock_path_in(state, hs("cache1"));
+    fs.foreign_locks.push(path);
+    let seq: Str = h_b(scl_foreign_active(&fs, &st, state,
+        hs("cache1")));
+    fs.foreign_locks = Vec::new();
+    fs.now_bits = f64_to_bits(2000.4);
+    seq = str_cat(str_cat(seq, hs(",")),
+        h_b(scl_foreign_active(&fs, &st, state, hs("cache1"))));
+    fs.now_bits = f64_to_bits(2000.5);
+    seq = str_cat(str_cat(seq, hs(",")),
+        h_b(scl_foreign_active(&fs, &st, state, hs("cache1"))));
+    fs.foreign_locks.push(path);
+    fs.now_bits = f64_to_bits(2000.9);
+    seq = str_cat(str_cat(seq, hs(",")),
+        h_b(scl_foreign_active(&fs, &st, state, hs("cache1"))));
+    fs.now_bits = f64_to_bits(2001.1);
+    seq = str_cat(str_cat(seq, hs(",")),
+        h_b(scl_foreign_active(&fs, &st, state, hs("cache1"))));
+    h_line("cache_seq", seq);
+
+    // owner_pid parsing
+    let contents: Vec<Str> = Vec::new();
+    contents.push(hs("123"));
+    contents.push(hs(" 123 \n"));
+    contents.push(hs("1"));
+    contents.push(hs("2"));
+    contents.push(hs("0"));
+    contents.push(hs("-5"));
+    contents.push(hs("abc"));
+    contents.push(hs("12a"));
+    contents.push(hs(""));
+    contents.push(hs("   "));
+    contents.push(hs("+42"));
+    contents.push(hs("0x10"));
+    contents.push(hs("1_000"));
+    contents.push(hs("4611686018427387904"));
+    contents.push(hs("3.0"));
+    contents.push(hs("0x4000000000000000"));
+    contents.push(hs("  +7\t"));
+    contents.push(hs("0o17"));
+    contents.push(hs("0b101"));
+    contents.push(hs("1__0"));
+    contents.push(hs("1_"));
+    contents.push(hs("_1"));
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(contents) {
+        let id: Str = str_cat(hs("op"), scl_i64_str(i));
+        scl_write_file(&fs, scl_lock_path_in(state, id),
+            contents[i]);
+        if i > 0 { out = str_cat(out, hs(",")); };
+        out = str_cat(out, h_opt(scl_owner_pid(&fs, state, id)));
+        i = i + 1;
+    }
+    h_line("owner_pid_contents", out);
+    h_line("owner_pid_missing",
+        h_opt(scl_owner_pid(&fs, state, hs("never_existed_xyz"))));
+
+    // lock dir is a regular file
+    let bad_state: Str = str_cat(fix, hs("/badstate/opencode"));
+    let bfs: SclFs = h_fs();
+    bfs.dirs.push(str_cat(fix, hs("/badstate")));
+    bfs.dirs.push(bad_state);
+    scl_write_file(&bfs, scl_lock_dir_in(bad_state), hs("x"));
+    let bst: SclState = scl_state_new();
+    h_line("bad_acquire",
+        h_b(scl_acquire(&bfs, &bst, bad_state, hs("bad1"))));
+    h_line("bad_owned", h_b(scl_owned_by_self(&bst, hs("bad1"))));
+    h_line("bad_foreign",
+        h_b(scl_foreign_active(&bfs, &bst, bad_state, hs("bad1"))));
+    h_line("bad_owner_pid",
+        h_opt(scl_owner_pid(&bfs, bad_state, hs("bad1"))));
+    h_line("bad_interrupt",
+        h_b(scl_request_interrupt(&bfs, &bst, bad_state,
+            hs("bad1"))));
+}
+
+fn main() {
+    h_part1();
+    h_part2();
+    h_part3();
+}

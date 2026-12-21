@@ -1,0 +1,4 @@
+name = "session_claim"
+deps = ["global_paths", "float_bits_util"]
+entry = "src/session_claim.sla"
+oracle = "lib/session_claim.ml"

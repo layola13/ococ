@@ -1,0 +1,457 @@
+// Differential harness for the memdiag crate. Mirrors
+// memdiag_oracle.ml line for line on the injected surface:
+// clock 1700000000.0 and heap_words 1048576 (8.0 MB) for
+// dump headers (the oracle normalizes its real header to
+// the same), self_thread 42.
+@import "../src/memdiag.sla"
+
+fn hs(s: string) -> Str { return str_from_string(s); }
+
+fn h_line(label: string, value: Str) {
+    str_println(str_cat(str_cat(hs(label), hs("=")), value));
+}
+
+fn h_b(v: bool) -> Str {
+    if v { return hs("1"); };
+    return hs("0");
+}
+
+fn h_join(items: Vec<Str>, sep: string) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { out = str_cat(out, hs(sep)); };
+        out = str_cat(out, items[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_opt(v: Option<i64>) -> Str {
+    match v {
+        Some(n) => { return md_i64_str(n); },
+        None => { return hs("none"); }
+    };
+    return hs("none");
+}
+
+fn h_parse(s: string) -> Str {
+    match md_parse_float_opt(hs(s)) {
+        Some(bits) => { return md_hex64(bits); },
+        None => { return hs("none"); }
+    };
+    return hs("none");
+}
+
+fn h_frame(filename: string, line: i64) -> MdFrame {
+    return MdFrame { has_loc: true, filename: hs(filename),
+        line: line };
+}
+
+fn h_no_frame() -> MdFrame {
+    return MdFrame { has_loc: false, filename: str_empty(),
+        line: 0 };
+}
+
+fn h_dump_text(dump: MdDump) -> Str {
+    // newlines become |, trailing | dropped
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < (dump.text.len as i64) {
+        let c: i64 = str_byte(dump.text, i as u64);
+        if c == 10 { out.push(124 as u8); } else { out.push(c as u8); };
+        i = i + 1;
+    }
+    let s: Str = str_from_vec(out);
+    if s.len > 0 && str_byte(s, s.len - 1) == 124 {
+        return str_sub(s, 0, s.len - 1);
+    };
+    return s;
+}
+
+fn h_plan(memstat: Option<Str>, memprof: Option<Str>,
+        rate: Option<Str>, full: Option<Str>) -> Str {
+    let plan: MdStart = md_start_plan(MdEnv { memstat: memstat,
+        memprof: memprof, rate: rate, full: full });
+    let out: Str = h_b(plan.started);
+    out = str_cat(out, hs("/"));
+    out = str_cat(out, h_b(plan.memprof_started));
+    out = str_cat(out, hs("/"));
+    out = str_cat(out, h_b(plan.full));
+    out = str_cat(out, hs("/"));
+    out = str_cat(out, md_hex64(plan.rate_bits));
+    return out;
+}
+
+fn h_gc() -> MdGc {
+    return MdGc { heap_words: 131072, top_heap_words: 262144,
+        live_words: 65536, free_words: 32768,
+        minor_words_bits: f64_to_bits(2500000.0),
+        major_words_bits: f64_to_bits(3500000.0),
+        minor_collections: 10, major_collections: 3,
+        compactions: 1, heap_chunks: 4 };
+}
+
+fn h_tick_seq(plan: MdStart, ns: Vec<i64>, fail_stat: bool,
+        fail_dump: bool) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(ns) {
+        let tick: MdTick = md_tick(plan, ns[i] - 1,
+            f64_to_bits(12.34), h_gc(), fail_stat, fail_dump);
+        let s: Str = hs("-");
+        if tick.memstat_attempted {
+            s = hs("m");
+            match tick.memstat_line {
+                Some(l) => { s = hs("M"); },
+                None => {}
+            }
+        };
+        let d: Str = hs("-");
+        if tick.dump_attempted {
+            d = hs("d");
+            match tick.dump_file {
+                Some(f) => { d = hs("D"); },
+                None => {}
+            }
+        };
+        parts.push(str_cat(s, d));
+        i = i + 1;
+    }
+    return h_join(parts, ",");
+}
+
+fn h_ns(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64,
+        g: i64, count: i64) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    if count > 0 { out.push(a); };
+    if count > 1 { out.push(b); };
+    if count > 2 { out.push(c); };
+    if count > 3 { out.push(d); };
+    if count > 4 { out.push(e); };
+    if count > 5 { out.push(f); };
+    if count > 6 { out.push(g); };
+    return out;
+}
+
+fn h_part1() {
+    // PRE rows
+    h_line("memdiag.words_mb", str_cat(str_cat(
+        md_fmt_f(md_words_mb(0), 4, 0), hs("/")),
+        md_fmt_f(md_words_mb(131072), 4, 0)));
+    let st0: MdState = md_state_new(42);
+    h_line("memdiag.on_dumper", h_b(md_on_dumper(&st0)));
+
+    // words_mb
+    h_line("w_1", md_fmt_f(md_words_mb(1), 4, 0));
+    h_line("w_131071", md_fmt_f(md_words_mb(131071), 4, 0));
+    h_line("w_neg1", md_fmt_f(md_words_mb(-1), 4, 0));
+    h_line("w_neg131072", md_fmt_f(md_words_mb(-131072), 4, 0));
+    h_line("w_1000000", md_fmt_f(md_words_mb(1000000), 4, 0));
+    h_line("w_big", md_fmt_f(md_words_mb(1099511627776), 4, 0));
+    h_line("w_over_2_59",
+        md_fmt_f(md_words_mb(576460752303423488), 4, 0));
+    h_line("w_over_max",
+        md_fmt_f(md_words_mb(4611686018427387903), 4, 0));
+    h_line("w_over_min",
+        md_fmt_f(md_words_mb(0 - 4611686018427387904), 4, 0));
+    h_line("w_over_2_60m1",
+        md_fmt_f(md_words_mb(1152921504606846975), 4, 0));
+
+    // Printf %f
+    let f1: Vec<Str> = Vec::new();
+    f1.push(md_fmt_f(0.05, 1, 0));
+    f1.push(md_fmt_f(0.15, 1, 0));
+    f1.push(md_fmt_f(2.25, 1, 0));
+    f1.push(md_fmt_f(2.35, 1, 0));
+    f1.push(md_fmt_f(0.0 - 0.04, 1, 0));
+    f1.push(md_fmt_f(f64_from_bits(9223372036854775808), 1, 0));
+    h_line("fmt_1f", h_join(f1, "/"));
+    let f0: Vec<Str> = Vec::new();
+    f0.push(md_fmt_f(2.5, 0, 0));
+    f0.push(md_fmt_f(3.5, 0, 0));
+    f0.push(md_fmt_f(0.0 - 2.5, 0, 0));
+    f0.push(md_fmt_f(0.5, 0, 0));
+    f0.push(md_fmt_f(1.5, 0, 0));
+    h_line("fmt_0f", h_join(f0, "/"));
+    let f2: Vec<Str> = Vec::new();
+    f2.push(md_fmt_f(0.125, 2, 0));
+    f2.push(md_fmt_f(0.375, 2, 0));
+    f2.push(md_fmt_f(2.675, 2, 0));
+    f2.push(md_fmt_f(1.005, 2, 0));
+    h_line("fmt_2f", h_join(f2, "/"));
+    let f8: Vec<Str> = Vec::new();
+    f8.push(md_fmt_f(1.5, 2, 8));
+    f8.push(md_fmt_f(0.0 - 1.5, 2, 8));
+    f8.push(md_fmt_f(123456.789, 2, 8));
+    f8.push(md_fmt_f(f64_from_bits(9218868437227405312), 2, 8));
+    f8.push(md_fmt_f(f64_from_bits(18442240474082181120), 2, 8));
+    f8.push(md_fmt_f(f64_from_bits(9221120237041090560), 2, 8));
+    h_line("fmt_8_2f", h_join(f8, "|"));
+    h_line("fmt_big", md_fmt_f(123456789.25, 1, 0));
+    h_line("fmt_small", md_fmt_f(0.00005, 4, 0));
+
+    // int_of_float
+    let iofs: Vec<Str> = Vec::new();
+    iofs.push(md_i64_str(md_int_of_float(
+        f64_from_bits(9218868437227405312))));
+    iofs.push(md_i64_str(md_int_of_float(
+        f64_from_bits(9221120237041090560))));
+    iofs.push(md_i64_str(md_int_of_float(
+        f64_from_bits(18442240474082181120))));
+    iofs.push(md_i64_str(md_int_of_float(1.0e30)));
+    iofs.push(md_i64_str(md_int_of_float(2.9)));
+    iofs.push(md_i64_str(md_int_of_float(0.0 - 2.9)));
+    iofs.push(md_i64_str(md_int_of_float(4611686018427387904.0)));
+    iofs.push(md_i64_str(md_int_of_float(
+        0.0 - 4611686018427387904.0)));
+    h_line("iof", h_join(iofs, ","));
+
+}
+
+fn h_part2() {
+    // float_of_string
+    let pa: Vec<Str> = Vec::new();
+    pa.push(h_parse("0.001"));
+    pa.push(h_parse("1e-4"));
+    pa.push(h_parse(" 0.5"));
+    pa.push(h_parse(".5"));
+    pa.push(h_parse("5."));
+    pa.push(h_parse("+.5e2"));
+    pa.push(h_parse("2"));
+    pa.push(h_parse("0"));
+    pa.push(h_parse("-0"));
+    pa.push(h_parse("1e-999"));
+    h_line("parse_a", h_join(pa, ","));
+    let pb: Vec<Str> = Vec::new();
+    pb.push(h_parse("abc"));
+    pb.push(h_parse(""));
+    pb.push(h_parse("0.5 "));
+    pb.push(h_parse("1e"));
+    pb.push(h_parse("."));
+    pb.push(h_parse("0b1"));
+    h_line("parse_b", h_join(pb, ","));
+    let pc: Vec<Str> = Vec::new();
+    pc.push(h_parse("0x1p-4"));
+    pc.push(h_parse("0x10"));
+    pc.push(h_parse("0x1.8p1"));
+    pc.push(h_parse("1_0"));
+    pc.push(h_parse("1__0"));
+    pc.push(h_parse("_1"));
+    pc.push(h_parse("inf"));
+    pc.push(h_parse("-infinity"));
+    pc.push(h_parse("nan"));
+    pc.push(h_parse("-nan"));
+    pc.push(h_parse("1e999"));
+    h_line("parse_c", h_join(pc, ","));
+
+    // site_of_callstack
+    let none_frames: Vec<MdFrame> = Vec::new();
+    h_line("site_empty", md_site_of_callstack(none_frames));
+    let runtime: Vec<MdFrame> = Vec::new();
+    runtime.push(h_frame("list.ml", 1));
+    runtime.push(h_frame("buffer.ml", 2));
+    h_line("site_runtime", md_site_of_callstack(runtime));
+    let mixed: Vec<MdFrame> = Vec::new();
+    mixed.push(h_frame("lib/a.ml", 10));
+    mixed.push(h_frame("list.ml", 1));
+    mixed.push(h_no_frame());
+    mixed.push(h_frame("lib/b.ml", 20));
+    h_line("site_mixed", md_site_of_callstack(mixed));
+    let cap: Vec<MdFrame> = Vec::new();
+    let ci: i64 = 1;
+    while ci <= 6 {
+        cap.push(MdFrame { has_loc: true,
+            filename: str_cat(hs("lib/f"),
+                str_cat(md_i64_str(ci), hs(".ml"))),
+            line: ci });
+        ci = ci + 1;
+    }
+    h_line("site_cap", md_site_of_callstack(cap));
+    let root: Vec<MdFrame> = Vec::new();
+    root.push(h_frame("/a.ml", 3));
+    root.push(h_frame("a/b", 0));
+    root.push(h_frame("lib/x.ml", -5));
+    h_line("site_root", md_site_of_callstack(root));
+
+}
+
+fn h_part3() {
+    // live table / track / untrack
+    let st: MdState = md_state_new(42);
+    h_line("track_1", h_opt(md_track(&st, 100, hs("lib/a.ml:1"))));
+    h_line("track_2", h_opt(md_track(&st, 300, hs("lib/b.ml:2"))));
+    h_line("live_count", md_i64_str(len(st.live)));
+    h_line("promote", h_opt(md_promote(7)));
+    st.dumping_thread = 42;
+    h_line("on_dumper_self", h_b(md_on_dumper(&st)));
+    h_line("track_on_dumper",
+        h_opt(md_track(&st, 50, hs("lib/c.ml:3"))));
+    h_line("next_id_after_drop", md_i64_str(st.next_id));
+    md_untrack(&st, 1);
+    h_line("live_after_dumper_untrack", md_i64_str(len(st.live)));
+    st.dumping_thread = 1042;
+    h_line("on_dumper_other", h_b(md_on_dumper(&st)));
+    st.dumping_thread = -1;
+    md_untrack(&st, 1);
+    h_line("live_after_untrack", md_i64_str(len(st.live)));
+    md_untrack(&st, 999);
+    h_line("live_after_untrack_missing", md_i64_str(len(st.live)));
+
+    // dump_memprof
+    let dst: MdState = md_state_new(42);
+    let t1: Option<i64> = md_track(&dst, 100, hs("lib/a.ml:1"));
+    let t2: Option<i64> = md_track(&dst, 300, hs("lib/b.ml:2"));
+    let t3: Option<i64> = md_track(&dst, 250, hs("lib/a.ml:1"));
+    let t4: Option<i64> = md_track(&dst, 50, hs("lib/c.ml:3"));
+    let rate_001: u64 = 0;
+    match md_parse_float_opt(hs("0.001")) {
+        Some(bits) => { rate_001 = bits; },
+        None => {}
+    }
+    let now_bits: u64 = f64_to_bits(1700000000.0);
+    let dump_a: MdDump = md_dump_memprof(&dst, hs("dump_a.txt"),
+        rate_001, now_bits, 1048576, 0);
+    h_line("dump_a", h_dump_text(dump_a));
+    h_line("dump_a_tmp_gone", h_b(dump_a.ok));
+    h_line("dumping_after_dump", h_b(dst.dumping_thread == -1));
+    let est_state: MdState = md_state_new(42);
+    let dump_empty: MdDump = md_dump_memprof(&est_state,
+        hs("dump_empty.txt"), rate_001, now_bits, 1048576, 0);
+    h_line("dump_empty", h_dump_text(dump_empty));
+    let top_state: MdState = md_state_new(42);
+    let ti: i64 = 1;
+    while ti <= 65 {
+        let num: Str = md_i64_str(ti);
+        if ti < 10 { num = str_cat(hs("0"), num); };
+        let site: Str = str_cat(str_cat(hs("lib/s"), num),
+            hs(".ml:1"));
+        let tid: Option<i64> = md_track(&top_state, ti * 100000,
+            site);
+        ti = ti + 1;
+    }
+    let rate_01: u64 = 0;
+    match md_parse_float_opt(hs("0.01")) {
+        Some(bits) => { rate_01 = bits; },
+        None => {}
+    }
+    let dump_top: MdDump = md_dump_memprof(&top_state,
+        hs("dump_top.txt"), rate_01, now_bits, 1048576, 0);
+    h_line("dump_top_count", md_i64_str(dump_top.printed_rows));
+    // first and last body lines of the rendered text
+    let lines: Vec<Str> = Vec::new();
+    let cur: Vec<u8> = Vec::new();
+    let li: i64 = 0;
+    while li < (dump_top.text.len as i64) {
+        let c: i64 = str_byte(dump_top.text, li as u64);
+        if c == 10 {
+            lines.push(str_from_vec(cur));
+            cur = Vec::new();
+        } else {
+            cur.push(c as u8);
+        };
+        li = li + 1;
+    }
+    h_line("dump_top_first", lines[1]);
+    h_line("dump_top_last", lines[60]);
+    let r0_state: MdState = md_state_new(42);
+    let r0_id: Option<i64> = md_track(&r0_state, 100,
+        hs("lib/a.ml:1"));
+    let dump_r0: MdDump = md_dump_memprof(&r0_state,
+        hs("dump_rate0.txt"), f64_to_bits(0.0), now_bits,
+        1048576, 0);
+    h_line("dump_rate0", h_dump_text(dump_r0));
+    let dump_fail: MdDump = md_dump_memprof(&r0_state,
+        hs("no-such-dir/dump.txt"), rate_001, now_bits, 1048576, 1);
+    h_line("dump_open_fail", h_b(!dump_fail.ok));
+    let dump_rfail: MdDump = md_dump_memprof(&r0_state,
+        hs("dump_dir"), rate_001, now_bits, 1048576, 2);
+    h_line("dump_rename_fail", h_b(!dump_rfail.ok));
+
+}
+
+fn h_part4() {
+    // start plan
+    h_line("plan_none", h_plan(None, None, Some(hs("0.5")),
+        Some(hs("1"))));
+    h_line("plan_stat_only", h_plan(Some(hs("s.txt")), None,
+        None, None));
+    h_line("plan_prof_only", h_plan(None, Some(hs("p.txt")),
+        None, None));
+    h_line("plan_both", h_plan(Some(hs("s.txt")),
+        Some(hs("p.txt")), Some(hs("0.001")), Some(hs("1"))));
+    h_line("plan_bad_rate", h_plan(None, Some(hs("p.txt")),
+        Some(hs("abc")), None));
+    h_line("plan_rate2_prof", h_plan(None, Some(hs("p.txt")),
+        Some(hs("2")), None));
+    h_line("plan_rate2_stat", h_plan(Some(hs("s.txt")), None,
+        Some(hs("2")), None));
+    h_line("plan_rate_neg", h_plan(None, Some(hs("p.txt")),
+        Some(hs("-0.5")), None));
+    h_line("plan_rate_nan", h_plan(None, Some(hs("p.txt")),
+        Some(hs("nan")), None));
+    h_line("plan_rate0", h_plan(None, Some(hs("p.txt")),
+        Some(hs("0")), None));
+    h_line("plan_rate1", h_plan(None, Some(hs("p.txt")),
+        Some(hs("1")), None));
+    let fulls: Vec<Str> = Vec::new();
+    fulls.push(h_plan(Some(hs("s.txt")), None, None,
+        Some(hs("0"))));
+    fulls.push(h_plan(Some(hs("s.txt")), None, None,
+        Some(hs("true"))));
+    fulls.push(h_plan(Some(hs("s.txt")), None, None,
+        Some(hs(""))));
+    fulls.push(h_plan(Some(hs("s.txt")), None, None, None));
+    h_line("plan_full_variants", h_join(fulls, ","));
+
+    let plan_none: MdStart = md_start_plan(MdEnv {
+        memstat: None, memprof: None, rate: None, full: None });
+    h_line("start_noenv", h_b(!plan_none.started));
+    let plan_r2: MdStart = md_start_plan(MdEnv { memstat: None,
+        memprof: Some(hs("p.txt")), rate: Some(hs("2")),
+        full: None });
+    h_line("start_prof_rate2_raises", h_b(plan_r2.memprof_error));
+
+    let reg_ok: bool = false;
+    match md_start_memprof_full(f64_to_bits(0.5)) {
+        Some(mp) => { reg_ok = true; },
+        None => {}
+    }
+    let reg_bad: bool = false;
+    match md_start_memprof_full(f64_to_bits(2.0)) {
+        Some(mp) => { reg_bad = true; },
+        None => {}
+    }
+    h_line("memprof_reg", str_cat(str_cat(h_b(reg_ok), hs("/")),
+        h_b(reg_bad)));
+
+    // tick
+    h_line("tick_line", md_memstat_line(f64_to_bits(12.34),
+        h_gc()));
+    let plan_both: MdStart = md_start_plan(MdEnv {
+        memstat: Some(hs("s.txt")), memprof: Some(hs("p.txt")),
+        rate: None, full: None });
+    h_line("tick_seq", h_tick_seq(plan_both,
+        h_ns(1, 2, 3, 4, 5, 6, 10, 7), false, false));
+    h_line("tick_fail_stat", h_tick_seq(plan_both,
+        h_ns(5, 0, 0, 0, 0, 0, 0, 1), true, false));
+    h_line("tick_fail_dump", h_tick_seq(plan_both,
+        h_ns(5, 0, 0, 0, 0, 0, 0, 1), false, true));
+    let plan_prof: MdStart = md_start_plan(MdEnv {
+        memstat: None, memprof: Some(hs("p.txt")), rate: None,
+        full: None });
+    h_line("tick_prof_only", h_tick_seq(plan_prof,
+        h_ns(4, 5, 0, 0, 0, 0, 0, 2), false, false));
+    let plan_stat: MdStart = md_start_plan(MdEnv {
+        memstat: Some(hs("s.txt")), memprof: None, rate: None,
+        full: None });
+    h_line("tick_stat_only", h_tick_seq(plan_stat,
+        h_ns(5, 0, 0, 0, 0, 0, 0, 1), false, false));
+}
+
+fn main() {
+    h_part1();
+    h_part2();
+    h_part3();
+    h_part4();
+}

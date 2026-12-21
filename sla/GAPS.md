@@ -6308,3 +6308,20 @@ heap/GC/Marshal and mutable-block sharing hazards are not
 modelled. prompt_guard uses the Json crate (json.sla
 unmodified). Local bear-sa 6c6a162; bce7ff5 rerun is
 xiaomao's serial queue call.
+
+AE11-S14-2 checkpoint 2 (5/7): memdiag and session_claim
+landed; port_owner/frontend_plugin still follow. Verified
+whole+object 0 diff vs e5af7620 original oracle double-run
+byte-identical, heap 1900000000: memdiag 69 lines (fn peak
+3626), session_claim 56 lines (peak 2508). memdiag host
+surfaces are injected (site frames, live track/untrack,
+dump clock/heap/file, start env/rate, tick cadence); true
+memprof sampling and the background thread are not run
+(nondeterministic), disclosed in crate header; oracle runs
+the original words_mb/on_dumper/dump_memprof/start faces
+directly. session_claim injects FS/foreign-lock/clock/pid/
+kill scripts over the Global_paths crate; oracle runs the
+original with real flock (foreign child holder, SIGUSR1
+interrupt) under a temp HOME/XDG; pid-write-failure and
+mkdir EEXIST race branches are modelled without oracle rows,
+disclosed.

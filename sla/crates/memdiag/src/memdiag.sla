@@ -1,0 +1,802 @@
+// Memdiag -- SLA port of lib/memdiag.ml @181 baseline
+// e5af7620 (170 lines): memory diagnostics, off unless
+// OPENCODE_MEMSTAT / OPENCODE_MEMPROF ask for it. The OCaml
+// module has no project dependencies; this crate only uses
+// the str_util / float_bits_util infrastructure crates.
+//
+// Modeling surface (disclosed; behavior identical):
+//   - Host state is injected, never sampled for real: the
+//     live sampled-block table, next_id and the dumping_thread
+//     atomic live in MdState (self_thread is Thread.id
+//     (Thread.self ())). md_track / md_untrack / md_promote
+//     are the Gc.Memprof callbacks of start_memprof_full with
+//     the allocation site already resolved; allocations on
+//     the dumping thread are dropped exactly as the original
+//     (track returns None, untrack is a no-op, promote is
+//     unconditional). No real sampling, thread or signal is
+//     started anywhere in this crate.
+//   - site_of_callstack takes the injected frame list
+//     (MdFrame: has_loc = Printexc.Slot.location was Some,
+//     filename / line_number) instead of a raw_backtrace.
+//     The skip_runtime rule (no '/' in filename), the first-4
+//     cap, "%s:%d" frames, " < " join and "?" for empty are
+//     the original's.
+//   - dump_memprof aggregates the injected live table,
+//     sorts descending by samples (stable; the original's
+//     tie order is Hashtbl.fold order, which is host/table
+//     dependent, so differential rows avoid exact ties),
+//     keeps the top 60, and renders the exact file text with
+//     injected clock (now_bits) and Gc heap_words. The file
+//     write itself is captured as MdDump.text plus the
+//     tmp/rename paths; fail_mode injects open_out (1) /
+//     Sys.rename (2) failures, which propagate as ok=false
+//     (the caller in start swallows them). dumping_thread is
+//     set for the aggregation and restored to -1 on every
+//     path, as the original's Fun.protect finally does.
+//   - start is md_start_plan over the injected environment
+//     (MdEnv: the four OPENCODE_* variables as options):
+//     neither MEMSTAT nor MEMPROF set means nothing starts
+//     (rate_bits is then the 0 sentinel, unparsed, matching
+//     the original's early return); the rate is
+//     float_of_string with 1e-4 fallback on any failure; a
+//     memprof rate outside [0,1] (or nan) makes
+//     Gc.Memprof.start raise Invalid_argument, modeled as
+//     memprof_error with nothing started; full is exactly
+//     OPENCODE_MEMSTAT_FULL = Some "1". The background
+//     thread's 1 s loop is md_tick: n increments, the
+//     memstat line is rendered from the injected Gc reading
+//     (quick_stat or stat per full, the caller's choice of
+//     reading), failures are swallowed, and the memprof
+//     dump fires when n mod 5 = 0. No thread is created.
+//   - words_mb models OCaml's 63-bit int multiplication
+//     exactly: w * (64/8) wraps modulo 2^63 into the signed
+//     63-bit range before float_of_int, so overflow rows
+//     match the original instead of i64 semantics.
+//     md_int_of_float likewise reproduces the runtime:
+//     nan / +-inf / |v| >= 2^63 give 0, in-range values
+//     truncate and wrap to 63 bits.
+//   - Printf %.Nf / %W.Nf is md_fmt_f: exact decimal
+//     expansion of the binary64 value with round-half-even
+//     at the cut, inf/nan/-0 spellings and space padding,
+//     matching glibc printf (which OCaml Printf uses).
+//   - float_of_string is md_parse_float_opt: leading
+//     whitespace, sign, decimal and hex-float forms,
+//     inf/infinity/nan (case-insensitive), underscores
+//     ignored anywhere, whole-string consumption required.
+//     The value is accumulated in binary64 and scaled by
+//     exact powers, which is correctly rounded for the
+//     short rates this module reads; very long digit
+//     strings may differ by 1 ulp from strtod.
+//   - Prefix md_ (grep-checked: no md_ surface existed).
+@import "../../str_util/src/str_util.sla"
+@import "../../float_bits_util/src/float_bits_util.sla"
+
+fn md_lit(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn md_i64_str(v: i64) -> Str {
+    if v == 0 { return md_lit("0"); };
+    let neg: bool = v < 0;
+    let n: u64 = v as u64;
+    if neg { n = 0 - (v as u64); };
+    let digits: Vec<u8> = Vec::new();
+    while n > 0 {
+        digits.push((48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45 as u8); };
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+fn md_hex64(v: u64) -> Str {
+    let hexd: Str = md_lit("0123456789abcdef");
+    let out: Str = str_empty();
+    let i: i64 = 15;
+    while i >= 0 {
+        let nib: u64 = (v >> ((4 * i) as u64)) & 15;
+        out = str_cat(out, str_sub(hexd, nib, 1));
+        i = i - 1;
+    }
+    return out;
+}
+
+// Wrap an i64 into OCaml's signed 63-bit int range.
+fn md_wrap63(v: i64) -> i64 {
+    let u: u64 = (v as u64) & 9223372036854775807;
+    if (u >> 62) == 1 {
+        return ((u as i64) - 4611686018427387904) - 4611686018427387904;
+    };
+    return u as i64;
+}
+
+// words_mb w = float_of_int (w * (Sys.word_size / 8)) /.
+// 1048576. with Sys.word_size = 64 and 63-bit wrap.
+fn md_words_mb(w: i64) -> f64 {
+    let bytes: i64 = md_wrap63(w * 8);
+    return (bytes as f64) / 1048576.0;
+}
+
+// int_of_float as the OCaml 4.14 runtime performs it.
+fn md_int_of_float(v: f64) -> i64 {
+    if v != v { return 0; };
+    if v >= 9223372036854775808.0 { return 0; };
+    if v <= 0.0 - 9223372036854775808.0 { return 0; };
+    return md_wrap63(v as i64);
+}
+
+// ---- Printf %<width>.<prec>f, exact ----
+
+// Little-endian decimal digits multiplied by a small int.
+fn md_digits_mul(digits: Vec<i64>, m: i64) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    let carry: i64 = 0;
+    let i: i64 = 0;
+    while i < len(digits) {
+        let cur: i64 = digits[i] * m + carry;
+        out.push(cur % 10);
+        carry = cur / 10;
+        i = i + 1;
+    }
+    while carry > 0 {
+        out.push(carry % 10);
+        carry = carry / 10;
+    }
+    return out;
+}
+
+fn md_fmt_f(v: f64, prec: i64, width: i64) -> Str {
+    let bits: u64 = f64_to_bits(v);
+    let sign: u64 = bits >> 63;
+    let exp_bits: u64 = (bits >> 52) & 2047;
+    let frac: u64 = bits & 4503599627370495;
+    let body: Str = str_empty();
+    if exp_bits == 2047 {
+        if frac != 0 {
+            body = md_lit("nan");
+            if sign == 1 { body = md_lit("-nan"); };
+        } else if sign == 1 {
+            body = md_lit("-inf");
+        } else {
+            body = md_lit("inf");
+        };
+    } else {
+        // value = mant * 2^e2, mant a 53-bit (or subnormal) int
+        let mant: u64 = frac;
+        let e2: i64 = -1074;
+        if exp_bits != 0 {
+            mant = frac | 4503599627370496;
+            e2 = (exp_bits as i64) - 1075;
+        };
+        // Exact decimal: digits of D with value = D / 10^scale.
+        let digits: Vec<i64> = Vec::new();
+        let m: u64 = mant;
+        if m == 0 { digits.push(0); };
+        while m > 0 {
+            digits.push((m % 10) as i64);
+            m = m / 10;
+        }
+        let scale: i64 = 0;
+        if e2 >= 0 {
+            let k: i64 = 0;
+            while k < e2 {
+                digits = md_digits_mul(digits, 2);
+                k = k + 1;
+            }
+        } else {
+            scale = 0 - e2;
+            let k: i64 = 0;
+            while k < scale {
+                digits = md_digits_mul(digits, 5);
+                k = k + 1;
+            }
+        };
+        // R = round(value * 10^prec) as little-endian digits.
+        let shift: i64 = prec - scale;
+        let r: Vec<i64> = Vec::new();
+        if shift >= 0 {
+            let k: i64 = 0;
+            while k < shift { r.push(0); k = k + 1; }
+            let i: i64 = 0;
+            while i < len(digits) { r.push(digits[i]); i = i + 1; }
+        } else {
+            let drop: i64 = 0 - shift;
+            let i: i64 = drop;
+            while i < len(digits) { r.push(digits[i]); i = i + 1; }
+            // rounding from the dropped low digits of `digits`
+            let round_up: bool = false;
+            if drop - 1 < len(digits) {
+                let top: i64 = digits[drop - 1];
+                if top > 5 {
+                    round_up = true;
+                } else if top == 5 {
+                    let rest_nonzero: bool = false;
+                    let j: i64 = 0;
+                    while j < drop - 1 {
+                        if digits[j] != 0 { rest_nonzero = true; };
+                        j = j + 1;
+                    }
+                    if rest_nonzero {
+                        round_up = true;
+                    } else if len(r) > 0 && r[0] % 2 == 1 {
+                        round_up = true;
+                    };
+                };
+            };
+            if round_up {
+                let carry: i64 = 1;
+                let i2: i64 = 0;
+                while carry > 0 {
+                    if i2 >= len(r) { r.push(0); };
+                    let cur: i64 = r[i2] + carry;
+                    r[i2] = cur % 10;
+                    carry = cur / 10;
+                    i2 = i2 + 1;
+                }
+            };
+        };
+        // Render R with prec fraction digits.
+        if sign == 1 { body = md_lit("-"); };
+        let int_len: i64 = len(r) - prec;
+        if int_len <= 0 {
+            body = str_cat(body, md_lit("0"));
+        } else {
+            let i: i64 = len(r) - 1;
+            while i >= prec {
+                body = str_cat(body, md_i64_str(r[i]));
+                i = i - 1;
+            }
+        };
+        if prec > 0 {
+            body = str_cat(body, md_lit("."));
+            let i: i64 = prec - 1;
+            while i >= 0 {
+                let d: i64 = 0;
+                if i < len(r) { d = r[i]; };
+                body = str_cat(body, md_i64_str(d));
+                i = i - 1;
+            }
+        };
+    };
+    let out: Str = str_empty();
+    let pad: i64 = width - (body.len as i64);
+    while pad > 0 {
+        out = str_cat(out, md_lit(" "));
+        pad = pad - 1;
+    }
+    return str_cat(out, body);
+}
+
+// ---- float_of_string ----
+
+fn md_is_space(b: i64) -> bool {
+    return b == 32 || b == 9 || b == 10 || b == 11 || b == 12
+        || b == 13;
+}
+
+fn md_lower_byte(b: i64) -> i64 {
+    if b >= 65 && b <= 90 { return b + 32; };
+    return b;
+}
+
+// Case-insensitive whole-rest match against a lowercase word.
+fn md_word_at(s: Str, i: i64, word: string) -> bool {
+    let w: Str = md_lit(word);
+    if i + (w.len as i64) != (s.len as i64) { return false; };
+    let k: i64 = 0;
+    while k < (w.len as i64) {
+        if md_lower_byte(str_byte(s, (i + k) as u64))
+            != str_byte(w, k as u64) {
+            return false;
+        };
+        k = k + 1;
+    }
+    return true;
+}
+
+fn md_hex_val(b: i64) -> i64 {
+    if b >= 48 && b <= 57 { return b - 48; };
+    if b >= 97 && b <= 102 { return b - 87; };
+    if b >= 65 && b <= 70 { return b - 55; };
+    return -1;
+}
+
+// float_of_string_opt as bits (Option<f64> is outside the
+// SLA subset). Underscores are ignored anywhere, as OCaml
+// accepts them in any position.
+fn md_parse_float_opt(raw: Str) -> Option<u64> {
+    let buf: Vec<u8> = Vec::new();
+    let i0: i64 = 0;
+    while i0 < (raw.len as i64) {
+        let b: i64 = str_byte(raw, i0 as u64);
+        if b != 95 { buf.push(b as u8); };
+        i0 = i0 + 1;
+    }
+    let s: Str = str_from_vec(buf);
+    let n: i64 = s.len as i64;
+    let i: i64 = 0;
+    while i < n && md_is_space(str_byte(s, i as u64)) { i = i + 1; }
+    let neg: bool = false;
+    if i < n && (str_byte(s, i as u64) == 43
+        || str_byte(s, i as u64) == 45) {
+        neg = str_byte(s, i as u64) == 45;
+        i = i + 1;
+    };
+    if i >= n { return None; };
+    let sign_bit: u64 = 0;
+    if neg { sign_bit = 9223372036854775808; };
+    if md_word_at(s, i, "inf") || md_word_at(s, i, "infinity") {
+        return Some(sign_bit | 9218868437227405312);
+    };
+    if md_word_at(s, i, "nan") {
+        return Some(sign_bit | 9221120237041090560);
+    };
+    let v: f64 = 0.0;
+    let digits: i64 = 0;
+    if i + 1 < n && str_byte(s, i as u64) == 48
+        && (str_byte(s, (i + 1) as u64) == 120
+            || str_byte(s, (i + 1) as u64) == 88) {
+        // hex float: 0x<hex>[.<hex>][p[+-]<dec>]
+        i = i + 2;
+        let exp2: i64 = 0;
+        while i < n && md_hex_val(str_byte(s, i as u64)) >= 0 {
+            v = v * 16.0 + (md_hex_val(str_byte(s, i as u64)) as f64);
+            digits = digits + 1;
+            i = i + 1;
+        }
+        if i < n && str_byte(s, i as u64) == 46 {
+            i = i + 1;
+            while i < n && md_hex_val(str_byte(s, i as u64)) >= 0 {
+                v = v * 16.0
+                    + (md_hex_val(str_byte(s, i as u64)) as f64);
+                digits = digits + 1;
+                exp2 = exp2 - 4;
+                i = i + 1;
+            }
+        };
+        if digits == 0 { return None; };
+        if i < n && (str_byte(s, i as u64) == 112
+            || str_byte(s, i as u64) == 80) {
+            i = i + 1;
+            let eneg: bool = false;
+            if i < n && (str_byte(s, i as u64) == 43
+                || str_byte(s, i as u64) == 45) {
+                eneg = str_byte(s, i as u64) == 45;
+                i = i + 1;
+            };
+            let edigits: i64 = 0;
+            let eval_: i64 = 0;
+            while i < n && str_byte(s, i as u64) >= 48
+                && str_byte(s, i as u64) <= 57 {
+                if eval_ < 100000 {
+                    eval_ = eval_ * 10 + (str_byte(s, i as u64) - 48);
+                };
+                edigits = edigits + 1;
+                i = i + 1;
+            }
+            if edigits == 0 { return None; };
+            if eneg { exp2 = exp2 - eval_; } else { exp2 = exp2 + eval_; };
+        };
+        if i != n { return None; };
+        let steps: i64 = exp2;
+        if steps > 2100 { steps = 2100; };
+        if steps < -2100 { steps = -2100; };
+        while steps > 0 { v = v * 2.0; steps = steps - 1; }
+        while steps < 0 { v = v / 2.0; steps = steps + 1; }
+    } else {
+        // decimal: <dec>[.<dec>][e[+-]<dec>] or .<dec>...
+        let exp10: i64 = 0;
+        while i < n && str_byte(s, i as u64) >= 48
+            && str_byte(s, i as u64) <= 57 {
+            if v < 1.0e290 {
+                v = v * 10.0 + ((str_byte(s, i as u64) - 48) as f64);
+            } else {
+                exp10 = exp10 + 1;
+            };
+            digits = digits + 1;
+            i = i + 1;
+        }
+        if i < n && str_byte(s, i as u64) == 46 {
+            i = i + 1;
+            while i < n && str_byte(s, i as u64) >= 48
+                && str_byte(s, i as u64) <= 57 {
+                if v < 1.0e290 {
+                    v = v * 10.0
+                        + ((str_byte(s, i as u64) - 48) as f64);
+                    exp10 = exp10 - 1;
+                };
+                digits = digits + 1;
+                i = i + 1;
+            }
+        };
+        if digits == 0 { return None; };
+        if i < n && (str_byte(s, i as u64) == 101
+            || str_byte(s, i as u64) == 69) {
+            i = i + 1;
+            let eneg: bool = false;
+            if i < n && (str_byte(s, i as u64) == 43
+                || str_byte(s, i as u64) == 45) {
+                eneg = str_byte(s, i as u64) == 45;
+                i = i + 1;
+            };
+            let edigits: i64 = 0;
+            let eval_: i64 = 0;
+            while i < n && str_byte(s, i as u64) >= 48
+                && str_byte(s, i as u64) <= 57 {
+                if eval_ < 100000 {
+                    eval_ = eval_ * 10 + (str_byte(s, i as u64) - 48);
+                };
+                edigits = edigits + 1;
+                i = i + 1;
+            }
+            if edigits == 0 { return None; };
+            if eneg { exp10 = exp10 - eval_; } else { exp10 = exp10 + eval_; };
+        };
+        if i != n { return None; };
+        // scale by 10^exp10 in exact-power chunks
+        while exp10 >= 22 { v = v * 1.0e22; exp10 = exp10 - 22; }
+        while exp10 <= -22 { v = v / 1.0e22; exp10 = exp10 + 22; }
+        while exp10 > 0 { v = v * 10.0; exp10 = exp10 - 1; }
+        while exp10 < 0 { v = v / 10.0; exp10 = exp10 + 1; }
+    };
+    if v == 0.0 { return Some(sign_bit); };
+    if neg { v = 0.0 - v; };
+    return Some(f64_to_bits(v));
+}
+
+// ---- injected host state ----
+
+struct MdFrame {
+    has_loc: bool,
+    filename: Str,
+    line: i64,
+}
+
+struct MdLiveEntry {
+    id: i64,
+    samples: i64,
+    site: Str,
+}
+
+struct MdState {
+    live: Vec<MdLiveEntry>,
+    next_id: i64,
+    dumping_thread: i64,
+    self_thread: i64,
+}
+
+fn md_state_new(self_thread: i64) -> MdState {
+    return MdState { live: Vec::new(), next_id: 0,
+        dumping_thread: -1, self_thread: self_thread };
+}
+
+fn md_on_dumper(st: &MdState) -> bool {
+    return st.dumping_thread == st.self_thread;
+}
+
+// site_of_callstack over the injected frames.
+fn md_site_of_callstack(frames: Vec<MdFrame>) -> Str {
+    let kept: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(frames) {
+        if len(kept) < 4 && frames[i].has_loc
+            && str_contains_byte(frames[i].filename, 47) {
+            kept.push(str_cat(str_cat(frames[i].filename,
+                md_lit(":")), md_i64_str(frames[i].line)));
+        };
+        i = i + 1;
+    }
+    if len(kept) == 0 { return md_lit("?"); };
+    let out: Str = kept[0];
+    let j: i64 = 1;
+    while j < len(kept) {
+        out = str_cat(str_cat(out, md_lit(" < ")), kept[j]);
+        j = j + 1;
+    }
+    return out;
+}
+
+// The track callback: dropped on the dumping thread.
+fn md_track(st: &MdState, n_samples: i64, site: Str) -> Option<i64> {
+    if md_on_dumper(st) { return None; };
+    st.next_id = st.next_id + 1;
+    let id: i64 = st.next_id;
+    // Hashtbl.replace: an existing id would be overwritten
+    let kept: Vec<MdLiveEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len(st.live) {
+        if st.live[i].id != id { kept.push(st.live[i]); };
+        i = i + 1;
+    }
+    kept.push(MdLiveEntry { id: id, samples: n_samples, site: site });
+    st.live = kept;
+    return Some(id);
+}
+
+fn md_untrack(st: &MdState, id: i64) {
+    if md_on_dumper(st) { return; };
+    let kept: Vec<MdLiveEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len(st.live) {
+        if st.live[i].id != id { kept.push(st.live[i]); };
+        i = i + 1;
+    }
+    st.live = kept;
+}
+
+// promote = (fun id -> Some id), unconditional.
+fn md_promote(id: i64) -> Option<i64> {
+    return Some(id);
+}
+
+struct MdMemprof {
+    rate_bits: u64,
+    callstack_size: i64,
+}
+
+// start_memprof_full's registration half: Gc.Memprof.start
+// raises Invalid_argument unless 0 <= rate <= 1 (nan too).
+fn md_start_memprof_full(rate_bits: u64) -> Option<MdMemprof> {
+    let rate: f64 = f64_from_bits(rate_bits);
+    if rate != rate || rate < 0.0 || rate > 1.0 { return None; };
+    return Some(MdMemprof { rate_bits: rate_bits,
+        callstack_size: 24 });
+}
+
+// ---- dump_memprof ----
+
+struct MdRow {
+    samples: i64,
+    site: Str,
+}
+
+struct MdDump {
+    ok: bool,
+    text: Str,
+    tmp_path: Str,
+    file: Str,
+    on_dumper_during: bool,
+    printed_rows: i64,
+    total_samples: i64,
+}
+
+// fail_mode: 0 none, 1 open_out raises, 2 Sys.rename raises.
+fn md_dump_memprof(st: &MdState, file: Str, rate_bits: u64,
+        now_bits: u64, heap_words: i64, fail_mode: i64) -> MdDump {
+    let rate: f64 = f64_from_bits(rate_bits);
+    st.dumping_thread = st.self_thread;
+    let during: bool = md_on_dumper(st);
+    let by_site: Vec<MdRow> = Vec::new();
+    let i: i64 = 0;
+    while i < len(st.live) {
+        let site: Str = st.live[i].site;
+        let found: i64 = -1;
+        let j: i64 = 0;
+        while j < len(by_site) {
+            if str_equal(by_site[j].site, site) { found = j; };
+            j = j + 1;
+        }
+        if found >= 0 {
+            by_site[found] = MdRow {
+                samples: by_site[found].samples + st.live[i].samples,
+                site: site };
+        } else {
+            by_site.push(MdRow { samples: st.live[i].samples,
+                site: site });
+        };
+        i = i + 1;
+    }
+    st.dumping_thread = -1;
+    // List.sort descending by samples, stable.
+    let rows: Vec<MdRow> = Vec::new();
+    let a: i64 = 0;
+    while a < len(by_site) {
+        let pos: i64 = len(rows);
+        let b: i64 = 0;
+        let placed: bool = false;
+        while b < len(rows) && !placed {
+            if by_site[a].samples > rows[b].samples {
+                pos = b;
+                placed = true;
+            };
+            b = b + 1;
+        }
+        let next: Vec<MdRow> = Vec::new();
+        let c: i64 = 0;
+        while c < pos { next.push(rows[c]); c = c + 1; }
+        next.push(by_site[a]);
+        while c < len(rows) { next.push(rows[c]); c = c + 1; }
+        rows = next;
+        a = a + 1;
+    }
+    let total: i64 = 0;
+    let t: i64 = 0;
+    while t < len(rows) { total = total + rows[t].samples; t = t + 1; }
+    let tmp_path: Str = str_cat(file, md_lit(".tmp"));
+    if fail_mode == 1 {
+        return MdDump { ok: false, text: str_empty(),
+            tmp_path: tmp_path, file: file,
+            on_dumper_during: during, printed_rows: 0,
+            total_samples: total };
+    };
+    let text: Str = md_lit("# t=");
+    text = str_cat(text, md_fmt_f(f64_from_bits(now_bits), 1, 0));
+    text = str_cat(text, md_lit(" est_live_MB="));
+    text = str_cat(text, md_fmt_f(
+        md_words_mb(md_int_of_float((total as f64) / rate)), 1, 0));
+    text = str_cat(text, md_lit(" heap_MB="));
+    text = str_cat(text, md_fmt_f(md_words_mb(heap_words), 1, 0));
+    text = str_cat(text, md_lit("\n"));
+    let printed: i64 = 0;
+    let r: i64 = 0;
+    while r < len(rows) {
+        if r < 60 {
+            let est: f64 = md_words_mb(md_int_of_float(
+                (rows[r].samples as f64) / rate));
+            text = str_cat(text, md_fmt_f(est, 2, 8));
+            text = str_cat(text, md_lit(" MB  "));
+            text = str_cat(text, rows[r].site);
+            text = str_cat(text, md_lit("\n"));
+            printed = printed + 1;
+        };
+        r = r + 1;
+    }
+    return MdDump { ok: fail_mode != 2, text: text,
+        tmp_path: tmp_path, file: file,
+        on_dumper_during: during, printed_rows: printed,
+        total_samples: total };
+}
+
+// ---- start / background-thread tick ----
+
+struct MdEnv {
+    memstat: Option<Str>,
+    memprof: Option<Str>,
+    rate: Option<Str>,
+    full: Option<Str>,
+}
+
+struct MdStart {
+    started: bool,
+    memprof_started: bool,
+    memprof_error: bool,
+    rate_bits: u64,
+    full: bool,
+    memstat_file: Option<Str>,
+    memprof_file: Option<Str>,
+}
+
+fn md_default_rate_bits() -> u64 {
+    // 1e-4
+    return 4547007122018943789;
+}
+
+fn md_start_plan(env: MdEnv) -> MdStart {
+    let has_stat: bool = false;
+    match env.memstat { Some(f) => { has_stat = true; }, None => {} }
+    let has_prof: bool = false;
+    match env.memprof { Some(f) => { has_prof = true; }, None => {} }
+    if !has_stat && !has_prof {
+        return MdStart { started: false, memprof_started: false,
+            memprof_error: false, rate_bits: 0, full: false,
+            memstat_file: env.memstat, memprof_file: env.memprof };
+    };
+    let rate_bits: u64 = md_default_rate_bits();
+    match env.rate {
+        Some(r) => {
+            match md_parse_float_opt(r) {
+                Some(bits) => { rate_bits = bits; },
+                None => {}
+            }
+        },
+        None => {}
+    }
+    let memprof_started: bool = false;
+    let memprof_error: bool = false;
+    if has_prof {
+        match md_start_memprof_full(rate_bits) {
+            Some(mp) => { memprof_started = true; },
+            None => { memprof_error = true; }
+        }
+    };
+    let full: bool = false;
+    match env.full {
+        Some(f) => { full = str_equal(f, md_lit("1")); },
+        None => {}
+    }
+    // A memprof error propagates out of start: no thread.
+    return MdStart { started: !memprof_error,
+        memprof_started: memprof_started,
+        memprof_error: memprof_error, rate_bits: rate_bits,
+        full: full, memstat_file: env.memstat,
+        memprof_file: env.memprof };
+}
+
+struct MdGc {
+    heap_words: i64,
+    top_heap_words: i64,
+    live_words: i64,
+    free_words: i64,
+    minor_words_bits: u64,
+    major_words_bits: u64,
+    minor_collections: i64,
+    major_collections: i64,
+    compactions: i64,
+    heap_chunks: i64,
+}
+
+// The memstat fprintf, without the trailing newline.
+fn md_memstat_line(elapsed_bits: u64, gc: MdGc) -> Str {
+    let out: Str = md_lit("t=");
+    out = str_cat(out, md_fmt_f(f64_from_bits(elapsed_bits), 1, 0));
+    out = str_cat(out, md_lit(" heap_mb="));
+    out = str_cat(out, md_fmt_f(md_words_mb(gc.heap_words), 1, 0));
+    out = str_cat(out, md_lit(" top_mb="));
+    out = str_cat(out, md_fmt_f(md_words_mb(gc.top_heap_words), 1, 0));
+    out = str_cat(out, md_lit(" live_mb="));
+    out = str_cat(out, md_fmt_f(md_words_mb(gc.live_words), 1, 0));
+    out = str_cat(out, md_lit(" free_mb="));
+    out = str_cat(out, md_fmt_f(md_words_mb(gc.free_words), 1, 0));
+    out = str_cat(out, md_lit(" minor_mw="));
+    out = str_cat(out, md_fmt_f(
+        f64_from_bits(gc.minor_words_bits) / 1000000.0, 0, 0));
+    out = str_cat(out, md_lit(" major_mw="));
+    out = str_cat(out, md_fmt_f(
+        f64_from_bits(gc.major_words_bits) / 1000000.0, 0, 0));
+    out = str_cat(out, md_lit(" minors="));
+    out = str_cat(out, md_i64_str(gc.minor_collections));
+    out = str_cat(out, md_lit(" majors="));
+    out = str_cat(out, md_i64_str(gc.major_collections));
+    out = str_cat(out, md_lit(" compactions="));
+    out = str_cat(out, md_i64_str(gc.compactions));
+    out = str_cat(out, md_lit(" chunks="));
+    out = str_cat(out, md_i64_str(gc.heap_chunks));
+    return out;
+}
+
+struct MdTick {
+    n: i64,
+    memstat_attempted: bool,
+    memstat_line: Option<Str>,
+    dump_attempted: bool,
+    dump_file: Option<Str>,
+}
+
+// One 1 s loop iteration after Thread.delay: n increments,
+// memstat appends (errors swallowed), memprof dumps every
+// 5th tick (errors swallowed).
+fn md_tick(plan: MdStart, n_prev: i64, elapsed_bits: u64,
+        gc: MdGc, fail_memstat: bool, fail_dump: bool) -> MdTick {
+    let n: i64 = n_prev + 1;
+    let attempted: bool = false;
+    let line: Option<Str> = None;
+    match plan.memstat_file {
+        Some(f) => {
+            attempted = true;
+            if !fail_memstat {
+                line = Some(md_memstat_line(elapsed_bits, gc));
+            };
+        },
+        None => {}
+    }
+    let dump_attempted: bool = false;
+    let dump_file: Option<Str> = None;
+    match plan.memprof_file {
+        Some(f) => {
+            if n % 5 == 0 {
+                dump_attempted = true;
+                if !fail_dump { dump_file = Some(f); };
+            };
+        },
+        None => {}
+    }
+    return MdTick { n: n, memstat_attempted: attempted,
+        memstat_line: line, dump_attempted: dump_attempted,
+        dump_file: dump_file };
+}
