@@ -87,6 +87,13 @@ fn h_opt_json_box_text(v: &Vec<JsonT>, has: bool) -> Str {
     };
     return h_s("none");
 }
+fn h_opt_json_packed_text(v: Str, has: bool) -> Str {
+    if has {
+        return mc_cat(h_s("some:"),
+            h_json_text(mc_unpack_json_text(v)));
+    };
+    return h_s("none");
+}
 fn h_out_json(name: string, v: JsonT) {
     h_out(h_s(name), h_json_text(v));
 }
@@ -247,8 +254,9 @@ fn h_print_log(host: &McHost) {
 fn h_print_handler(host: &McHost, index: i64) {
     let i: i64 = 0;
     while i < len(host.handlers[index].requests) {
-        h_out(h_s("ask"),
-            h_form_request_text(&host.handlers[index].requests[i]));
+        let req: McFormRequest = mc_unpack_form_request(
+            host.handlers[index].requests[i]);
+        h_out(h_s("ask"), h_form_request_text(&req));
         i = i + 1;
     }
     let j: i64 = 0;
@@ -398,9 +406,9 @@ fn h_client_state_text(client: &McClient) -> Str {
     parts.push(h_opt_text(client.protocol_version));
     parts.push(h_bool_text(client.modern));
     parts.push(h_opt_text(client.instructions));
-    parts.push(h_opt_json_box_text(&client.server_info, client.has_server_info));
-    parts.push(h_opt_json_box_text(&client.capabilities, client.has_capabilities));
-    parts.push(h_json_text(mc_clone_json(&client.client_capabilities[0])));
+    parts.push(h_opt_json_packed_text(client.server_info, client.has_server_info));
+    parts.push(h_opt_json_packed_text(client.capabilities, client.has_capabilities));
+    parts.push(h_json_text(mc_unpack_json_text(client.client_capabilities)));
     parts.push(h_bool_text(client.closed));
     parts.push(mc_i64_str(client.next_id));
     parts.push(mc_i64_str(client.progress_counter));
@@ -409,7 +417,8 @@ fn h_client_state_text(client: &McClient) -> Str {
     let tools: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(client.listed_tools) {
-        tools.push(h_tool_text(&client.listed_tools[i]));
+        let tool: McTool = mc_unpack_tool(client.listed_tools[i]);
+        tools.push(h_tool_text(&tool));
         i = i + 1;
     }
     parts.push(mc_join(h_s(";"), &tools));
@@ -428,7 +437,7 @@ fn h_host() -> McHost {
     host.cwd = h_s("/work");
     return host;
 }
-fn h_handler_fill(handler: &McHandler, answers: Vec<McFormState>,
+fn h_handler_fill(handler: &McHandler, answers: Vec<Str>,
     ids: Vec<Str>, raise_msg: string) {
     handler.answers = answers;
     handler.ids = ids;
@@ -438,16 +447,16 @@ fn h_push_handler(host: &McHost, handler: &McHandler) -> i64 {
     host.handlers.push(handler);
     return len(host.handlers) - 1;
 }
-fn h_add_handler(host: &McHost, answers: Vec<McFormState>,
+fn h_add_handler(host: &McHost, answers: Vec<Str>,
     ids: Vec<Str>, raise_msg: string) -> i64 {
     let handler: McHandler = mc_handler_new();
     h_handler_fill(&handler, answers, ids, raise_msg);
     return h_push_handler(host, &handler);
 }
-fn h_answers0() -> Vec<McFormState> { return Vec::new(); }
-fn h_answers1(a: McFormState) -> Vec<McFormState> {
-    let v: Vec<McFormState> = Vec::new();
-    v.push(a);
+fn h_answers0() -> Vec<Str> { return Vec::new(); }
+fn h_answers1(a: McFormState) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(mc_pk_form_state(&a));
     return v;
 }
 fn h_answered1(key: string, value: JsonT) -> McFormState {
@@ -960,7 +969,7 @@ fn h_add_case(name: string, command: Vec<Str>, url: Option<Str>,
 // ---------- section elicitation ----------
 
 fn h_elicit_case(host: &McHost, name: string,
-    answers: Vec<McFormState>, ids: Vec<Str>, params: string) {
+    answers: Vec<Str>, ids: Vec<Str>, params: string) {
     let index: i64 = h_add_handler(host, answers, ids, "");
     let parsed: JsonT = h_parse(params);
     let result: McElicitResult =

@@ -12,7 +12,7 @@
 # release: this script is written and oracle/dump-sa
 # verified, but the native leg has not been run (WIP, not
 # PASS). ORACLE_ONLY=1 stops after the oracle leg;
-# SKIP_NATIVE=1 stops after oracle + dump-sa.
+# SKIP_NATIVE=1 stops after oracle + dump-sa + JS.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/mcp"
@@ -108,20 +108,43 @@ timeout 180 "$TEST_SLA" --dump-sa "$CRATE/tests/mcp_harness.sla" \
   > "$EVIDENCE/mcp_unit.sa" 2> "$EVIDENCE/mcp_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/mcp_dump.err"; exit 1; }
 step "unit lines: $(wc -l < "$EVIDENCE/mcp_unit.sa")"
+step "JS leg (dump-sa -> build-js -> node)"
+# build-js at the default fn-size 5000 (AD12 packed-text
+# round cleared the 3 seed-class functions and the old
+# 20000 raise; sla/GAPS.md AD12-mcp-1) and an unlimited
+# stack on this unit size.
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
+(ulimit -s unlimited; timeout 300 "$SA" --fn-size-error ${FN_SIZE:-5000} \
+  build-js "$EVIDENCE/mcp_unit.sa" \
+  -o "$EVIDENCE/mcp_harness.mjs") \
+  2> "$EVIDENCE/mcp_buildjs.err" \
+  || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/mcp_buildjs.err"; exit 1; }
+timeout 180 node --max-old-space-size=2048 \
+  "$EVIDENCE/mcp_harness.mjs" \
+  > "$EVIDENCE/mcp_js.txt" \
+  2> "$EVIDENCE/mcp_js.err"
+js_rc=$?
+if [ "$js_rc" -ne 0 ]; then
+  echo "WARNING node rc=$js_rc after printing $(wc -l < "$EVIDENCE/mcp_js.txt") lines"
+fi
+if diff -u "$EVIDENCE/mcp_ocaml.txt" \
+     "$EVIDENCE/mcp_js.txt" \
+     > "$EVIDENCE/mcp_js_diff.txt"; then
+  step "JS differential: $(wc -l < "$EVIDENCE/mcp_js.txt") lines, 0 diff"
+else
+  echo "FAIL mcp JS differential"
+  head -60 "$EVIDENCE/mcp_js_diff.txt"
+  exit 1
+fi
 if [ "${SKIP_NATIVE:-0}" = "1" ]; then
-  echo "SKIP_NATIVE: oracle + dump-sa verified; native leg pending bear SA release (WIP, not PASS)"
+  echo "SKIP_NATIVE: oracle + dump-sa + JS verified; native leg pending bear SA rerun (WIP, not PASS)"
   exit 0
 fi
 
 # ---- native leg: written, pending gate/bear SA (WIP) ----
-# After the fn-size split rounds (relay 75047) the unit is
-# 956589 SA lines / ~36MB (under the 64MiB source cap) and
-# 3 seed-class functions exceed fn-size-error 5000
-# (mc_client_blank 11475, mc_host_new 6502, h_push_handler
-# 5511; sla/GAPS.md AD4-mcp-3), so the limit is raised to
-# 20000 here pending xiaomao's ruling. JS leg verified
-# 561/561 0 diff after the split.
-export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
+# fn-size default 5000 since AD12 (sla/GAPS.md AD12-mcp-1);
+# the unit is ~0.95M SA lines / ~36MB, under the 64MiB
+# source cap.
 python3 - "$EVIDENCE/mcp_unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()
@@ -139,7 +162,7 @@ PYEOF
 rkey=$(sha256sum "$WORK/runtime.sa" | cut -c1-16)
 if [ ! -f "$EVIDENCE/runtime_${rkey}.o" ]; then
   step "build runtime $rkey"
-  timeout 180 "$SA" --fn-size-error 20000 build-asm \
+  timeout 180 "$SA" --fn-size-error ${FN_SIZE:-5000} build-asm \
     "$WORK/runtime.sa" --runtime -o "$WORK/runtime.s" \
     2> "$EVIDENCE/runtime_${rkey}.err" \
     && sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2000000000/' "$WORK/runtime.s" \
@@ -192,7 +215,7 @@ for ci, chunk in enumerate(chunks):
             out.append(re.sub(r'SLA_STR_(\d+)', r'SLA_STR_C%d_\1' % ci, line))
     open(os.path.join(outdir, 'chunk%d.sa' % ci), 'w').write('\n'.join(out)+'\n')
 PYEOF
-SA_NO_INLINE=1 timeout 3600 "$SA" --fn-size-error 20000 build-asm \
+SA_NO_INLINE=1 timeout 3600 "$SA" --fn-size-error ${FN_SIZE:-5000} build-asm \
   "$WORK/chunks/chunk0.sa" "$WORK/chunks/chunk1.sa" \
   "$WORK/chunks/chunk2.sa" "$WORK/chunks/chunk3.sa" \
   "$WORK/chunks/chunk4.sa" "$WORK/chunks/chunk5.sa" \

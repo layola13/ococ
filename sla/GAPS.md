@@ -3902,7 +3902,7 @@ the model's listen-reopen-delay:<ms> and cb:events-relist
 entries, which have no oracle callback, and applies the
 oracle's cb:close exited transform.
 
-## AD4-mcp-3. Wide structs and fn-size / unit size
+## AD4-mcp-3. Wide structs and fn-size / unit size (cleared AD12)
 
 McClient has 56 fields, McFormField 21, McHost 17. The
 dumped harness unit was ~1.91M SA lines / ~69MB with 80
@@ -5154,3 +5154,34 @@ float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
   default --fn-size-error 5000 guard, JS 821/821 0 diff.
   Object-mode native leg pending xiaomao bear SA rerun
   (awaiting user release), not PASS.
+
+## AD12-mcp-1. fn-size seed-class clear; raise cleared
+
+Representation slimming only, behavior unchanged. The
+3 seed-class functions over 5000 (AD4-mcp-3) were
+constructor/push copy glue of wide fields, measured
+per field: McClient event_types Vec<McKnownEvent>
+~2699, listed_tools Vec<McTool> ~2479, pending
+Vec<McPending> ~1327, three Vec<JsonT> boxes ~563
+each; McHandler requests Vec<McFormRequest> ~2669 /
+answers Vec<McFormState> ~655 (push 5511), which also
+made McHost.handlers ~3633 of mc_host_new. Those
+fields now store packed text (Str / Vec<Str>,
+length-framed fields, JsonT packed by tag so number
+text, field order and duplicate keys survive exactly;
+mc_pk_*/mc_unpack_* in mcp.sla, unpacked at each use
+site): McHandler answers/requests, McClient
+server_info/capabilities/client_capabilities (packed
+JsonT, has flags kept), event_types/listed_tools/
+pending (packed element per Str). event_streams
+(Vec<McStreamEntry>, ~2097) stays typed; its queue
+mutation sites did not need the change. Result:
+over-5000 = 0, peak mc_skills_get 4980 (pre-existing,
+mcp_skill), mc_client_blank 11475 -> 3590, mc_host_new
+6502 -> 3360, h_push_handler 5511 -> 692; dump-sa
+946201 lines (was 964923). Runner gained the JS leg
+and --fn-size-error default back to 5000 (JS + native
+legs; the 20000 raise is gone). Oracle 561 lines
+byte-identical x2 (sha 4977d790), JS 561/561 0 diff
+at fn-size-error 5000, node rc=0. Native objdiff
+still pending xiaomao bear SA rerun; WIP, not PASS.

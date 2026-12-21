@@ -51,6 +51,12 @@
 //     schemas and checked by mc_matcher_check.
 //   - Floats in aggregates are u64 IEEE bits (G6):
 //     form-field minimum/maximum, last_heard is clock ms.
+//   - Wide seed-struct fields store packed text (AD12,
+//     GAPS AD12-mcp-1): McHandler answers/requests,
+//     McClient server_info/capabilities/
+//     client_capabilities (packed JsonT), event_types/
+//     listed_tools/pending (packed element per Str).
+//     Unpacked at each use; never observable.
 
 @import "../../str_util/src/str_util.sla"
 @import "../../json/src/json.sla"
@@ -3628,12 +3634,16 @@ fn mc_verify_skill_file(skill: &McSkill, uri: Str,
 
 // ---------- host model ----------
 
+// answers/requests store packed text (mc_pk_form_state /
+// mc_pk_form_request): Vec<McFormRequest> alone expanded
+// ~2670 SA lines into the McHandler literal and ~4645
+// into the harness push (AD12-mcp-1).
 struct McHandler {
-    answers: Vec<McFormState>,
+    answers: Vec<Str>,
     answer_pos: i64,
     ids: Vec<Str>,
     id_pos: i64,
-    requests: Vec<McFormRequest>,
+    requests: Vec<Str>,
     complete_log: Vec<Str>,
     ask_raise: Str,
 }
@@ -3822,6 +3832,514 @@ struct McCount {
     method: Str,
     count: i64,
 }
+// ---------- packed-text storage for wide fields ----------
+//
+// AD12 fn-size round (GAPS AD12-mcp-1): a Vec<Wide> or
+// Vec<JsonT> box field in a seed struct (McClient, McHost
+// via McHandler) expands 560-3600 SA lines of copy/drop
+// glue into every constructor/push, which put
+// mc_client_blank (11475), mc_host_new (6502) and
+// h_push_handler (5511) over the 5000 fn-size limit with
+// no decomposition left. Those fields now store packed
+// text (Str / Vec<Str>): length-framed fields
+// ("<len>:<bytes>") concatenated, JsonT packed by tag so
+// number text, field order and duplicate keys survive
+// exactly. Values are unpacked at each use site; the
+// packed form is internal only and never observable.
+
+struct McPack {
+    text: Str,
+    pos: i64,
+}
+fn mc_pk_str(s: Str) -> Str {
+    return mc_cat3(mc_i64_str(mc_len(s)), mc_s(":"), s);
+}
+fn mc_pk_i64(n: i64) -> Str { return mc_pk_str(mc_i64_str(n)); }
+fn mc_pk_bool(b: bool) -> Str {
+    if b { return mc_pk_str(mc_s("1")); };
+    return mc_pk_str(mc_s("0"));
+}
+fn mc_pk_opt_str(v: Option<Str>) -> Str {
+    return match v {
+        Some(s) => { mc_cat(mc_pk_bool(true), mc_pk_str(s)) },
+        None => { mc_pk_bool(false) }
+    };
+}
+fn mc_pk_opt_i64(v: Option<i64>) -> Str {
+    return match v {
+        Some(n) => { mc_cat(mc_pk_bool(true), mc_pk_i64(n)) },
+        None => { mc_pk_bool(false) }
+    };
+}
+fn mc_pk_opt_u64(v: Option<u64>) -> Str {
+    return match v {
+        Some(n) => { mc_cat(mc_pk_bool(true), mc_pk_i64(n as i64)) },
+        None => { mc_pk_bool(false) }
+    };
+}
+fn mc_pk_strs(v: &Vec<Str>) -> Str {
+    let out: Str = mc_pk_i64(len(v));
+    let i: i64 = 0;
+    while i < len(v) {
+        out = mc_cat(out, mc_pk_str(v[i]));
+        i = i + 1;
+    }
+    return out;
+}
+fn mc_pk_pairs(v: &Vec<McPair>) -> Str {
+    let out: Str = mc_pk_i64(len(v));
+    let i: i64 = 0;
+    while i < len(v) {
+        out = mc_cat(out, mc_pk_str(v[i].key));
+        out = mc_cat(out, mc_pk_str(v[i].value));
+        i = i + 1;
+    }
+    return out;
+}
+fn mc_pk_json(v: &JsonT) -> Str {
+    return match v {
+        JsonT::JNull => { mc_pk_str(mc_s("0")) },
+        JsonT::JBool(b) => {
+            mc_cat(mc_pk_str(mc_s("1")), mc_pk_bool(b))
+        },
+        JsonT::JNumber(s) => {
+            mc_cat(mc_pk_str(mc_s("2")), mc_pk_str(s))
+        },
+        JsonT::JString(s) => {
+            mc_cat(mc_pk_str(mc_s("3")), mc_pk_str(s))
+        },
+        JsonT::JArray(items) => { mc_pk_json_array(&items) },
+        JsonT::JObject(fields) => { mc_pk_json_object(&fields) }
+    };
+}
+fn mc_pk_json_array(items: &Vec<JsonT>) -> Str {
+    let out: Str = mc_cat(mc_pk_str(mc_s("4")),
+        mc_pk_i64(len(items)));
+    let i: i64 = 0;
+    while i < len(items) {
+        out = mc_cat(out, mc_pk_json(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+fn mc_pk_json_object(fields: &Vec<JsonTField>) -> Str {
+    let out: Str = mc_cat(mc_pk_str(mc_s("5")),
+        mc_pk_i64(len(fields)));
+    let i: i64 = 0;
+    while i < len(fields) {
+        out = mc_cat(out, mc_pk_str(fields[i].key));
+        out = mc_cat(out, mc_pk_json(&fields[i].value));
+        i = i + 1;
+    }
+    return out;
+}
+fn mc_pk_json_of(v: JsonT) -> Str { return mc_pk_json(&v); }
+fn mc_pk_empty_obj() -> Str {
+    return mc_pk_json_of(mc_jobj(Vec::new()));
+}
+// JsonT box (Vec<JsonT> + has flag) as packed text.
+fn mc_pk_json_box(box: &Vec<JsonT>, has: bool) -> Str {
+    if has && len(box) > 0 {
+        return mc_cat(mc_pk_bool(true), mc_pk_json(&box[0]));
+    };
+    return mc_pk_bool(false);
+}
+fn mc_unpack_new(text: Str) -> McPack {
+    return McPack { text: text, pos: 0 };
+}
+fn mc_unpack_str(r: &McPack) -> Str {
+    let n: i64 = 0;
+    while r.pos < mc_len(r.text) && mc_byte(r.text, r.pos) != 58 {
+        n = n * 10 + (mc_byte(r.text, r.pos) - 48);
+        r.pos = r.pos + 1;
+    }
+    r.pos = r.pos + 1;
+    let out: Str = mc_sub(r.text, r.pos, n);
+    r.pos = r.pos + n;
+    return out;
+}
+fn mc_unpack_i64(r: &McPack) -> i64 {
+    return mc_opt_or(mc_int_of_string_opt(mc_unpack_str(r)), 0);
+}
+fn mc_unpack_bool(r: &McPack) -> bool {
+    return mc_eq(mc_unpack_str(r), mc_s("1"));
+}
+fn mc_unpack_opt_str(r: &McPack) -> Option<Str> {
+    if mc_unpack_bool(r) { return Some(mc_unpack_str(r)); };
+    return None;
+}
+fn mc_unpack_opt_i64(r: &McPack) -> Option<i64> {
+    if mc_unpack_bool(r) { return Some(mc_unpack_i64(r)); };
+    return None;
+}
+fn mc_unpack_opt_u64(r: &McPack) -> Option<u64> {
+    if mc_unpack_bool(r) {
+        return Some(mc_unpack_i64(r) as u64);
+    };
+    return None;
+}
+fn mc_unpack_strs(r: &McPack) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let n: i64 = mc_unpack_i64(r);
+    let i: i64 = 0;
+    while i < n {
+        out.push(mc_unpack_str(r));
+        i = i + 1;
+    }
+    return out;
+}
+fn mc_unpack_pairs(r: &McPack) -> Vec<McPair> {
+    let out: Vec<McPair> = Vec::new();
+    let n: i64 = mc_unpack_i64(r);
+    let i: i64 = 0;
+    while i < n {
+        let key: Str = mc_unpack_str(r);
+        let value: Str = mc_unpack_str(r);
+        out.push(mc_pair(key, value));
+        i = i + 1;
+    }
+    return out;
+}
+fn mc_unpack_json(r: &McPack) -> JsonT {
+    let tag: Str = mc_unpack_str(r);
+    if mc_eq(tag, mc_s("1")) {
+        return JsonT::JBool(mc_unpack_bool(r));
+    };
+    if mc_eq(tag, mc_s("2")) {
+        return JsonT::JNumber(mc_unpack_str(r));
+    };
+    if mc_eq(tag, mc_s("3")) {
+        return JsonT::JString(mc_unpack_str(r));
+    };
+    if mc_eq(tag, mc_s("4")) {
+        let items: Vec<JsonT> = Vec::new();
+        let n: i64 = mc_unpack_i64(r);
+        let i: i64 = 0;
+        while i < n {
+            items.push(mc_unpack_json(r));
+            i = i + 1;
+        }
+        return JsonT::JArray(items);
+    };
+    if mc_eq(tag, mc_s("5")) {
+        let fields: Vec<JsonTField> = Vec::new();
+        let n: i64 = mc_unpack_i64(r);
+        let i: i64 = 0;
+        while i < n {
+            let key: Str = mc_unpack_str(r);
+            let value: JsonT = mc_unpack_json(r);
+            fields.push(mc_jfield(key, value));
+            i = i + 1;
+        }
+        return JsonT::JObject(fields);
+    };
+    return JsonT::JNull;
+}
+// Packed JsonT text (empty = no value) back to JsonT.
+fn mc_unpack_json_text(text: Str) -> JsonT {
+    if mc_len(text) == 0 { return JsonT::JNull; };
+    let r: McPack = mc_unpack_new(text);
+    return mc_unpack_json(&r);
+}
+fn mc_unpack_json_box(r: &McPack, dst: &Vec<JsonT>,
+    has: &bool) {
+    if mc_unpack_bool(r) {
+        dst = mc_json_box(mc_unpack_json(r));
+        has = true;
+    } else {
+        dst = Vec::new();
+        has = false;
+    };
+}
+// Option<JsonT> into a packed-text field + has flag.
+fn mc_set_opt_json_text(dst: &Str, has: &bool,
+    v: Option<JsonT>) {
+    match v {
+        Some(j) => { dst = mc_pk_json(&j); has = true; },
+        None => { dst = mc_s(""); has = false; }
+    };
+}
+
+// McFormState / McFormRequest packed forms (McHandler).
+fn mc_pk_form_state(s: &McFormState) -> Str {
+    let out: Str = mc_pk_i64(s.kind);
+    out = mc_cat(out, mc_pk_i64(len(s.answer)));
+    let i: i64 = 0;
+    while i < len(s.answer) {
+        out = mc_cat(out, mc_pk_str(s.answer[i].key));
+        out = mc_cat(out, mc_pk_json(&s.answer[i].value));
+        i = i + 1;
+    }
+    return out;
+}
+fn mc_unpack_form_state(text: Str) -> McFormState {
+    let r: McPack = mc_unpack_new(text);
+    let state: McFormState = mc_not_answered();
+    state.kind = mc_unpack_i64(&r);
+    let n: i64 = mc_unpack_i64(&r);
+    let i: i64 = 0;
+    while i < n {
+        let key: Str = mc_unpack_str(&r);
+        let value: JsonT = mc_unpack_json(&r);
+        state.answer.push(mc_jfield(key, value));
+        i = i + 1;
+    }
+    return state;
+}
+fn mc_pk_when(w: &McWhen) -> Str {
+    let out: Str = mc_pk_str(w.key);
+    out = mc_cat(out, mc_pk_str(w.op));
+    out = mc_cat(out, mc_pk_json_box(&w.value, len(w.value) > 0));
+    return out;
+}
+fn mc_unpack_when(r: &McPack) -> McWhen {
+    let w: McWhen = McWhen {
+        key: mc_s(""), op: mc_s(""), value: Vec::new(),
+    };
+    w.key = mc_unpack_str(r);
+    w.op = mc_unpack_str(r);
+    let has: bool = false;
+    mc_unpack_json_box(r, &w.value, &has);
+    return w;
+}
+fn mc_pk_form_field_a(f: &McFormField) -> Str {
+    let out: Str = mc_pk_str(f.key);
+    out = mc_cat(out, mc_pk_str(f.field_type));
+    out = mc_cat(out, mc_pk_opt_str(f.title));
+    out = mc_cat(out, mc_pk_opt_str(f.description));
+    out = mc_cat(out, mc_pk_bool(f.required));
+    out = mc_cat(out, mc_pk_bool(f.hidden));
+    out = mc_cat(out, mc_pk_i64(len(f.when_)));
+    let i: i64 = 0;
+    while i < len(f.when_) {
+        out = mc_cat(out, mc_pk_when(&f.when_[i]));
+        i = i + 1;
+    }
+    out = mc_cat(out, mc_pk_opt_str(f.format));
+    out = mc_cat(out, mc_pk_opt_i64(f.min_length));
+    out = mc_cat(out, mc_pk_opt_i64(f.max_length));
+    out = mc_cat(out, mc_pk_opt_str(f.pattern));
+    return out;
+}
+fn mc_pk_form_field_b(f: &McFormField) -> Str {
+    let out: Str = mc_pk_opt_u64(f.minimum);
+    out = mc_cat(out, mc_pk_opt_u64(f.maximum));
+    out = mc_cat(out, mc_pk_opt_i64(f.min_items));
+    out = mc_cat(out, mc_pk_opt_i64(f.max_items));
+    out = mc_cat(out, mc_pk_pairs(&f.options));
+    out = mc_cat(out, mc_pk_pairs(&f.option_descriptions));
+    out = mc_cat(out, mc_pk_opt_str(f.placeholder));
+    out = mc_cat(out, mc_pk_bool(f.custom));
+    out = mc_cat(out, mc_pk_json_box(&f.default, f.has_default));
+    out = mc_cat(out, mc_pk_opt_str(f.url));
+    return out;
+}
+fn mc_pk_form_field(f: &McFormField) -> Str {
+    return mc_cat(mc_pk_form_field_a(f), mc_pk_form_field_b(f));
+}
+fn mc_unpack_form_field_a(r: &McPack, f: &McFormField) {
+    f.key = mc_unpack_str(r);
+    f.field_type = mc_unpack_str(r);
+    f.title = mc_unpack_opt_str(r);
+    f.description = mc_unpack_opt_str(r);
+    f.required = mc_unpack_bool(r);
+    f.hidden = mc_unpack_bool(r);
+    let n: i64 = mc_unpack_i64(r);
+    let i: i64 = 0;
+    while i < n {
+        f.when_.push(mc_unpack_when(r));
+        i = i + 1;
+    }
+    f.format = mc_unpack_opt_str(r);
+    f.min_length = mc_unpack_opt_i64(r);
+    f.max_length = mc_unpack_opt_i64(r);
+    f.pattern = mc_unpack_opt_str(r);
+}
+fn mc_unpack_form_field_b(r: &McPack, f: &McFormField) {
+    f.minimum = mc_unpack_opt_u64(r);
+    f.maximum = mc_unpack_opt_u64(r);
+    f.min_items = mc_unpack_opt_i64(r);
+    f.max_items = mc_unpack_opt_i64(r);
+    f.options = mc_unpack_pairs(r);
+    f.option_descriptions = mc_unpack_pairs(r);
+    f.placeholder = mc_unpack_opt_str(r);
+    f.custom = mc_unpack_bool(r);
+    mc_unpack_json_box(r, &f.default, &f.has_default);
+    f.url = mc_unpack_opt_str(r);
+}
+fn mc_unpack_form_field(r: &McPack) -> McFormField {
+    let f: McFormField = mc_form_field(mc_s(""), mc_s(""));
+    mc_unpack_form_field_a(r, &f);
+    mc_unpack_form_field_b(r, &f);
+    return f;
+}
+fn mc_pk_form_request(req: &McFormRequest) -> Str {
+    let out: Str = mc_pk_opt_str(req.id);
+    out = mc_cat(out, mc_pk_str(req.session_id));
+    out = mc_cat(out, mc_pk_str(req.title));
+    out = mc_cat(out,
+        mc_pk_json_box(&req.metadata, len(req.metadata) > 0));
+    out = mc_cat(out, mc_pk_i64(len(req.fields)));
+    let i: i64 = 0;
+    while i < len(req.fields) {
+        out = mc_cat(out, mc_pk_form_field(&req.fields[i]));
+        i = i + 1;
+    }
+    return out;
+}
+fn mc_unpack_form_request_head(r: &McPack, req: &McFormRequest) {
+    req.id = mc_unpack_opt_str(r);
+    req.session_id = mc_unpack_str(r);
+    req.title = mc_unpack_str(r);
+    let has: bool = false;
+    mc_unpack_json_box(r, &req.metadata, &has);
+}
+fn mc_unpack_form_request_fields(r: &McPack,
+    req: &McFormRequest) {
+    let n: i64 = mc_unpack_i64(r);
+    let i: i64 = 0;
+    while i < n {
+        req.fields.push(mc_unpack_form_field(r));
+        i = i + 1;
+    }
+}
+fn mc_unpack_form_request(text: Str) -> McFormRequest {
+    let r: McPack = mc_unpack_new(text);
+    let req: McFormRequest = McFormRequest {
+        id: None, session_id: mc_s(""), title: mc_s(""),
+        metadata: Vec::new(), fields: Vec::new(),
+    };
+    mc_unpack_form_request_head(&r, &req);
+    mc_unpack_form_request_fields(&r, &req);
+    return req;
+}
+
+// McTool / McKnownEvent packed forms (McClient catalogs).
+fn mc_pk_tool(t: &McTool) -> Str {
+    let out: Str = mc_pk_str(t.server);
+    out = mc_cat(out, mc_pk_str(t.name));
+    out = mc_cat(out, mc_pk_opt_str(t.title));
+    out = mc_cat(out, mc_pk_opt_str(t.description));
+    out = mc_cat(out,
+        mc_pk_json_box(&t.input_schema, len(t.input_schema) > 0));
+    out = mc_cat(out,
+        mc_pk_json_box(&t.output_schema, t.has_output_schema));
+    out = mc_cat(out,
+        mc_pk_json_box(&t.annotations, t.has_annotations));
+    out = mc_cat(out, mc_pk_json_box(&t.meta, t.has_meta));
+    out = mc_cat(out, mc_pk_bool(t.codemode));
+    return out;
+}
+fn mc_unpack_tool(text: Str) -> McTool {
+    let r: McPack = mc_unpack_new(text);
+    let t: McTool = mc_tool_blank();
+    t.server = mc_unpack_str(&r);
+    t.name = mc_unpack_str(&r);
+    t.title = mc_unpack_opt_str(&r);
+    t.description = mc_unpack_opt_str(&r);
+    let has: bool = false;
+    mc_unpack_json_box(&r, &t.input_schema, &has);
+    mc_unpack_json_box(&r, &t.output_schema, &t.has_output_schema);
+    mc_unpack_json_box(&r, &t.annotations, &t.has_annotations);
+    mc_unpack_json_box(&r, &t.meta, &t.has_meta);
+    t.codemode = mc_unpack_bool(&r);
+    return t;
+}
+fn mc_pk_tools(tools: &Vec<McTool>) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(tools) {
+        out.push(mc_pk_tool(&tools[i]));
+        i = i + 1;
+    }
+    return out;
+}
+fn mc_pk_event_type(e: &McEventType) -> Str {
+    let out: Str = mc_pk_str(e.name);
+    out = mc_cat(out, mc_pk_opt_str(e.description));
+    out = mc_cat(out, mc_pk_strs(&e.delivery));
+    out = mc_cat(out,
+        mc_pk_json_box(&e.input_schema, len(e.input_schema) > 0));
+    out = mc_cat(out, mc_pk_json_box(&e.payload_schema,
+        len(e.payload_schema) > 0));
+    return out;
+}
+fn mc_unpack_event_type(r: &McPack, e: &McEventType) {
+    e.name = mc_unpack_str(r);
+    e.description = mc_unpack_opt_str(r);
+    e.delivery = mc_unpack_strs(r);
+    let has: bool = false;
+    mc_unpack_json_box(r, &e.input_schema, &has);
+    mc_unpack_json_box(r, &e.payload_schema, &has);
+}
+fn mc_pk_known_event(k: &McKnownEvent) -> Str {
+    let out: Str = mc_pk_event_type(&k.event_type);
+    out = mc_cat(out, mc_pk_i64(len(k.headers)));
+    let i: i64 = 0;
+    while i < len(k.headers) {
+        out = mc_cat(out, mc_pk_strs(&k.headers[i].path));
+        out = mc_cat(out, mc_pk_str(k.headers[i].header));
+        i = i + 1;
+    }
+    out = mc_cat(out, mc_pk_json_box(&k.arguments_schema,
+        len(k.arguments_schema) > 0));
+    out = mc_cat(out, mc_pk_json_box(&k.data_schema,
+        len(k.data_schema) > 0));
+    return out;
+}
+fn mc_unpack_known_event(text: Str) -> McKnownEvent {
+    let r: McPack = mc_unpack_new(text);
+    let k: McKnownEvent = mc_known_event_blank();
+    mc_unpack_event_type(&r, &k.event_type);
+    let n: i64 = mc_unpack_i64(&r);
+    let i: i64 = 0;
+    while i < n {
+        let path: Vec<Str> = mc_unpack_strs(&r);
+        let header: Str = mc_unpack_str(&r);
+        k.headers.push(McHeaderParam {
+            path: path, header: header,
+        });
+        i = i + 1;
+    }
+    let has: bool = false;
+    mc_unpack_json_box(&r, &k.arguments_schema, &has);
+    mc_unpack_json_box(&r, &k.data_schema, &has);
+    return k;
+}
+fn mc_pk_known_events(known: &Vec<McKnownEvent>) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(known) {
+        out.push(mc_pk_known_event(&known[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+// McPending packed form (McClient pending table).
+fn mc_pk_pending(p: &McPending) -> Str {
+    let out: Str = mc_pk_i64(p.id);
+    out = mc_cat(out, mc_pk_bool(p.has_outcome));
+    out = mc_cat(out, mc_pk_bool(p.outcome.ok));
+    out = mc_cat(out, mc_pk_json(&p.outcome.value));
+    out = mc_cat(out, mc_pk_opt_i64(p.outcome.code));
+    out = mc_cat(out, mc_pk_str(p.outcome.message));
+    return out;
+}
+fn mc_unpack_pending(text: Str) -> McPending {
+    let r: McPack = mc_unpack_new(text);
+    let p: McPending = McPending {
+        id: 0, has_outcome: false,
+        outcome: mc_rpc_err(None, mc_s("")),
+    };
+    p.id = mc_unpack_i64(&r);
+    p.has_outcome = mc_unpack_bool(&r);
+    p.outcome.ok = mc_unpack_bool(&r);
+    p.outcome.value = mc_unpack_json(&r);
+    p.outcome.code = mc_unpack_opt_i64(&r);
+    p.outcome.message = mc_unpack_str(&r);
+    return p;
+}
 struct McClient {
     name: Str,
     directory: Str,
@@ -3834,11 +4352,13 @@ struct McClient {
     protocol_version: Option<Str>,
     modern: bool,
     instructions: Option<Str>,
-    server_info: Vec<JsonT>,
+    // Packed JsonT text (mc_pk_json; empty = no value),
+    // has_<field> as before (AD12-mcp-1).
+    server_info: Str,
     has_server_info: bool,
-    capabilities: Vec<JsonT>,
+    capabilities: Str,
     has_capabilities: bool,
-    client_capabilities: Vec<JsonT>,
+    client_capabilities: Str,
     closed: bool,
     elicitation: i64,
     on_tools_changed: bool,
@@ -3848,10 +4368,13 @@ struct McClient {
     declare_events: bool,
     declare_skills: bool,
     declare_apps: bool,
-    event_types: Vec<McKnownEvent>,
+    // Packed-text catalogs/table (mc_pk_known_event /
+    // mc_pk_tool / mc_pk_pending per element, AD12-mcp-1);
+    // event_streams stays typed (queue mutation sites).
+    event_types: Vec<Str>,
     event_streams: Vec<McStreamEntry>,
-    listed_tools: Vec<McTool>,
-    pending: Vec<McPending>,
+    listed_tools: Vec<Str>,
+    pending: Vec<Str>,
     reader_started: bool,
     listen_id: Option<i64>,
     listen_kinds: Vec<Str>,
@@ -3888,10 +4411,10 @@ fn mc_client_blank() -> McClient {
         name: mc_s(""), directory: mc_s(""), version: mc_s("unknown"),
         roots: true, pid: 0, stderr_tail: mc_s(""), next_id: 0,
         progress_counter: 0, protocol_version: None, modern: false,
-        instructions: None, server_info: Vec::new(),
-        has_server_info: false, capabilities: Vec::new(),
+        instructions: None, server_info: mc_s(""),
+        has_server_info: false, capabilities: mc_s(""),
         has_capabilities: false,
-        client_capabilities: mc_json_box(mc_jobj(Vec::new())),
+        client_capabilities: mc_pk_empty_obj(),
         closed: false,
         elicitation: -1, on_tools_changed: false,
         on_prompts_changed: false, on_resources_changed: false,
@@ -3960,11 +4483,11 @@ fn mc_client_blank_scalars(c: &McClient) {
     c.attach = false;
 }
 fn mc_client_blank_json(c: &McClient) {
-    c.server_info = Vec::new();
+    c.server_info = mc_s("");
     c.has_server_info = false;
-    c.capabilities = Vec::new();
+    c.capabilities = mc_s("");
     c.has_capabilities = false;
-    mc_set_json_box(&c.client_capabilities, mc_jobj(Vec::new()));
+    c.client_capabilities = mc_pk_empty_obj();
 }
 fn mc_client_blank_event_types(c: &McClient) {
     c.event_types = Vec::new();
@@ -4262,7 +4785,7 @@ fn mc_envelope_fields(client: &McClient,
         mc_jobj(mc_envelope_info(client))));
     envelope.push(mc_jfield(
         mc_s("io.modelcontextprotocol/clientCapabilities"),
-        mc_clone_json(&client.client_capabilities[0])));
+        mc_unpack_json_text(client.client_capabilities)));
     let i: i64 = 0;
     while i < len(existing) {
         envelope.push(existing[i]);
@@ -4362,7 +4885,8 @@ struct McAskResult {
 }
 fn mc_handler_record_request(host: &McHost, index: i64,
     request: &McFormRequest) {
-    host.handlers[index].requests.push(request);
+    host.handlers[index].requests.push(
+        mc_pk_form_request(request));
 }
 fn mc_failure_text(raw: Str) -> Str {
     let escaped: Vec<u8> = Vec::new();
@@ -4396,8 +4920,9 @@ fn mc_handler_ask(host: &McHost, index: i64, request: &McFormRequest)
     let state: McFormState = mc_not_answered();
     if host.handlers[index].answer_pos
         < len(host.handlers[index].answers) {
-        state = host.handlers[index].answers[
-            host.handlers[index].answer_pos];
+        state = mc_unpack_form_state(
+            host.handlers[index].answers[
+                host.handlers[index].answer_pos]);
         host.handlers[index].answer_pos =
             host.handlers[index].answer_pos + 1;
     };
@@ -4790,12 +5315,21 @@ fn mc_clone_rpc(r: &McRpcResult) -> McRpcResult {
     return McRpcResult { ok: r.ok, value: mc_clone_json(&r.value),
         code: r.code, message: r.message };
 }
+fn mc_pending_at(client: &McClient, index: i64) -> McPending {
+    return mc_unpack_pending(client.pending[index]);
+}
+fn mc_pending_store(client: &McClient, index: i64,
+    entry: &McPending) {
+    client.pending[index] = mc_pk_pending(entry);
+}
 fn mc_settle_pending(client: &McClient, id: i64, outcome: McRpcResult) {
     let i: i64 = 0;
     while i < len(client.pending) {
-        if client.pending[i].id == id {
-            client.pending[i].outcome = mc_clone_rpc(&outcome);
-            client.pending[i].has_outcome = true;
+        let entry: McPending = mc_pending_at(client, i);
+        if entry.id == id {
+            entry.outcome = mc_clone_rpc(&outcome);
+            entry.has_outcome = true;
+            mc_pending_store(client, i, &entry);
             // Remove from the table, keeping the settled entry
             // observable to its waiter via a tombstone list:
             // the waiter looks up by id, so keep the entry but
@@ -4809,9 +5343,11 @@ fn mc_settle_pending(client: &McClient, id: i64, outcome: McRpcResult) {
 fn mc_fail_all_pending(client: &McClient, message: Str) {
     let i: i64 = 0;
     while i < len(client.pending) {
-        if !client.pending[i].has_outcome {
-            client.pending[i].outcome = mc_rpc_err(None, message);
-            client.pending[i].has_outcome = true;
+        let entry: McPending = mc_pending_at(client, i);
+        if !entry.has_outcome {
+            entry.outcome = mc_rpc_err(None, message);
+            entry.has_outcome = true;
+            mc_pending_store(client, i, &entry);
         };
         i = i + 1;
     }
@@ -4819,16 +5355,16 @@ fn mc_fail_all_pending(client: &McClient, message: Str) {
 fn mc_pending_index(client: &McClient, id: i64) -> i64 {
     let i: i64 = 0;
     while i < len(client.pending) {
-        if client.pending[i].id == id { return i; };
+        if mc_pending_at(client, i).id == id { return i; };
         i = i + 1;
     }
     return -1;
 }
 fn mc_remove_pending(client: &McClient, id: i64) {
-    let kept: Vec<McPending> = Vec::new();
+    let kept: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(client.pending) {
-        if client.pending[i].id != id {
+        if mc_pending_at(client, i).id != id {
             kept.push(client.pending[i]);
         };
         i = i + 1;
@@ -4997,10 +5533,11 @@ fn mc_request_fields(method_name: Str, params: JsonT, id: i64)
     return fields;
 }
 fn mc_request_pending_push(client: &McClient, id: i64) {
-    client.pending.push(McPending {
+    let entry: McPending = McPending {
         id: id, has_outcome: false,
         outcome: mc_rpc_err(None, mc_s("")),
-    });
+    };
+    client.pending.push(mc_pk_pending(&entry));
 }
 fn mc_request_cancel_fields(cancel_params: Vec<JsonTField>)
     -> Vec<JsonTField> {
@@ -5049,8 +5586,9 @@ fn mc_request_ex(host: &McHost, client: &McClient, timeout_ms: i64,
         return mc_rpc_err(None, sent.error);
     };
     let index: i64 = mc_pending_index(client, id);
-    if index >= 0 && client.pending[index].has_outcome {
-        let outcome: McRpcResult = client.pending[index].outcome;
+    if index >= 0 && mc_pending_at(client, index).has_outcome {
+        let outcome: McRpcResult =
+            mc_pending_at(client, index).outcome;
         mc_remove_pending(client, id);
         return outcome;
     };
@@ -5452,7 +5990,7 @@ fn mc_initialize_params(client: &McClient) -> JsonT {
     params.push(mc_jfield(mc_s("protocolVersion"),
         mc_jstr(mc_legacy_protocol_version())));
     params.push(mc_jfield(mc_s("capabilities"),
-        mc_clone_json(&client.client_capabilities[0])));
+        mc_unpack_json_text(client.client_capabilities)));
     params.push(mc_jfield(mc_s("clientInfo"),
         mc_jobj(mc_envelope_info(client))));
     return mc_jobj(params);
@@ -5467,10 +6005,10 @@ fn mc_initialize_apply(client: &McClient, value: &JsonT) {
                 }, _ => {} } },
                 _ => {}
             };
-            mc_set_opt_json_box(&client.server_info,
+            mc_set_opt_json_text(&client.server_info,
                 &client.has_server_info,
                 mc_assoc(&fields, mc_s("serverInfo")));
-            mc_set_opt_json_box(&client.capabilities,
+            mc_set_opt_json_text(&client.capabilities,
                 &client.has_capabilities,
                 mc_assoc(&fields, mc_s("capabilities")));
             client.instructions = mc_trimmed(
@@ -5510,16 +6048,16 @@ fn mc_discover_supported(fields: &Vec<JsonTField>) -> Vec<Str> {
 fn mc_discover_apply(client: &McClient, fields: &Vec<JsonTField>) {
     client.modern = true;
     client.protocol_version = Some(mc_modern_protocol_version());
-    mc_set_opt_json_box(&client.capabilities,
+    mc_set_opt_json_text(&client.capabilities,
         &client.has_capabilities,
         mc_assoc(fields, mc_s("capabilities")));
     client.instructions = mc_trimmed(
         mc_string_field(fields, mc_s("instructions")));
-    mc_set_opt_json_box(&client.server_info,
+    mc_set_opt_json_text(&client.server_info,
         &client.has_server_info, None);
     match mc_assoc(fields, mc_s("_meta")) {
         Some(mc_nv) => { match mc_nv { JsonT::JObject(meta) => {
-            mc_set_opt_json_box(&client.server_info,
+            mc_set_opt_json_text(&client.server_info,
                 &client.has_server_info,
                 mc_assoc(&meta,
                     mc_s("io.modelcontextprotocol/serverInfo")));
@@ -5563,8 +6101,9 @@ fn mc_start_listen(host: &McHost, client: &McClient) {
     candidates.push(mc_s("prompts"));
     candidates.push(mc_s("resources"));
     if client.has_capabilities {
-        let capabilities: Vec<JsonTField> =
-            mc_fields_of(&client.capabilities[0]);
+        let caps: JsonT =
+            mc_unpack_json_text(client.capabilities);
+        let capabilities: Vec<JsonTField> = mc_fields_of(&caps);
         let i: i64 = 0;
         while i < len(candidates) {
             match mc_assoc(&capabilities, candidates[i]) {
@@ -5582,7 +6121,9 @@ fn mc_start_listen(host: &McHost, client: &McClient) {
         }
     };
     if client.declare_events && client.modern {
-        match mc_extension_settings(&client.capabilities[0],
+        let caps: JsonT =
+            mc_unpack_json_text(client.capabilities);
+        match mc_extension_settings(&caps,
             client.has_capabilities,
             mc_events_extension()) {
             Some(mc_nv) => { match mc_nv { JsonT::JObject(fields) => {
@@ -5602,7 +6143,8 @@ fn mc_start_listen(host: &McHost, client: &McClient) {
 }
 fn mc_server_title(client: &McClient) -> Option<Str> {
     if !client.has_server_info { return None; };
-    let fields: Vec<JsonTField> = mc_fields_of(&client.server_info[0]);
+    let info: JsonT = mc_unpack_json_text(client.server_info);
+    let fields: Vec<JsonTField> = mc_fields_of(&info);
     return mc_trimmed(mc_string_field(&fields, mc_s("title")));
 }
 fn mc_instructions(client: &McClient) -> Option<Str> {
@@ -5647,7 +6189,7 @@ fn mc_connect_prepare(client: &McClient, opts: &McConnectOpts) {
         events: opts.events, skills: opts.skills, apps: opts.apps,
         elicitation: opts.elicitation >= 0, roots: opts.roots,
     };
-    mc_set_json_box(&client.client_capabilities,
+    client.client_capabilities = mc_pk_json_of(
         mc_client_capabilities(&cap_opts));
 }
 fn mc_connect_kill(host: &McHost, client: &McClient) {
@@ -5803,9 +6345,9 @@ fn mc_close(host: &McHost, client: &McClient) {
 }
 fn mc_advertised(client: &McClient, capability: Str) -> bool {
     if !client.has_capabilities { return true; };
-    let fields: Vec<JsonTField> =
-        mc_fields_of(&client.capabilities[0]);
-    if len(fields) == 0 && !mc_is_object(&client.capabilities[0]) {
+    let caps: JsonT = mc_unpack_json_text(client.capabilities);
+    let fields: Vec<JsonTField> = mc_fields_of(&caps);
+    if len(fields) == 0 && !mc_is_object(&caps) {
         return true;
     };
     return mc_mem_assoc(&fields, capability);
@@ -6014,7 +6556,7 @@ fn mc_tools_list_page(host: &McHost, client: &McClient,
 }
 fn mc_tools_list_finish(client: &McClient, acc: Vec<McTool>)
     -> McToolsResult {
-    client.listed_tools = acc;
+    client.listed_tools = mc_pk_tools(&acc);
     return mc_tools_result(true, acc, mc_s(""));
 }
 fn mc_tools_list(host: &McHost, client: &McClient, codemode: bool,
@@ -6102,7 +6644,7 @@ fn mc_attach_socket(host: &McHost, opts: &McAttachOpts,
         events: false, skills: false, apps: false,
         elicitation: true, roots: true,
     };
-    mc_set_json_box(&client.client_capabilities,
+    client.client_capabilities = mc_pk_json_of(
         mc_client_capabilities(&cap_opts));
     mc_client_apply_script(client, &host.attach_script);
     mc_start_reader(host, client);
@@ -6932,15 +7474,17 @@ fn mc_prompt_message_text(content: &JsonT) -> Str {
 // ---------- MCP Events / Skills on a connection ----------
 
 fn mc_events_offered(client: &McClient) -> bool {
+    let caps: JsonT = mc_unpack_json_text(client.capabilities);
     return client.declare_events && client.modern
-        && mc_extension_offered(&client.capabilities[0],
+        && mc_extension_offered(&caps,
             client.has_capabilities,
             mc_events_extension());
 }
 fn mc_skills_offered(client: &McClient) -> bool {
+    let caps: JsonT = mc_unpack_json_text(client.capabilities);
     return client.declare_skills
         && mc_advertised(client, mc_s("resources"))
-        && mc_extension_offered(&client.capabilities[0],
+        && mc_extension_offered(&caps,
             client.has_capabilities,
             mc_skills_extension());
 }
@@ -7060,7 +7604,7 @@ fn mc_events_types_of(known: &Vec<McKnownEvent>)
 }
 fn mc_events_list_finish(client: &McClient,
     known: Vec<McKnownEvent>) -> McEventsListResult {
-    client.event_types = known;
+    client.event_types = mc_pk_known_events(&known);
     let types: Vec<McEventType> = mc_events_types_of(&known);
     return mc_events_list_result(true,
         mc_sort_event_types(&types), mc_s(""));
@@ -7110,7 +7654,9 @@ fn mc_events_relist_hook(host: &McHost, client: &McClient) {
 fn mc_known_event_index(client: &McClient, name: Str) -> i64 {
     let i: i64 = 0;
     while i < len(client.event_types) {
-        if mc_eq(client.event_types[i].event_type.name, name) {
+        let entry: McKnownEvent =
+            mc_unpack_known_event(client.event_types[i]);
+        if mc_eq(entry.event_type.name, name) {
             return i;
         };
         i = i + 1;
@@ -7133,7 +7679,8 @@ fn mc_events_check(host: &McHost, client: &McClient,
         };
     };
     if index >= 0 {
-        let known: McKnownEvent = client.event_types[index];
+        let known: McKnownEvent =
+            mc_unpack_known_event(client.event_types[index]);
         if mc_strs_contains(&known.event_type.delivery, mc_s("push")) {
             let args: JsonT = mc_jobj(Vec::new());
             match arguments {
@@ -7279,9 +7826,14 @@ fn mc_events_stream_deliver_one(host: &McHost, client: &McClient,
     if message.kind == 1 {
         let known_index: i64 = mc_known_event_index(client, name);
         let deliver: bool = false;
+        let known: McKnownEvent = mc_known_event_blank();
+        if known_index >= 0 {
+            known = mc_unpack_known_event(
+                client.event_types[known_index]);
+        };
         if mc_eq(message.name, name) && known_index >= 0
             && mc_matcher_check(
-                &client.event_types[known_index].data_schema[0],
+                &known.data_schema[0],
                 &message.data[0]) {
             deliver = true;
         };
@@ -7326,8 +7878,10 @@ fn mc_events_stream_outcome(host: &McHost, client: &McClient,
     let has_outcome: bool = false;
     let outcome: McRpcResult = mc_rpc_err(None, mc_s(""));
     if pending_index >= 0 {
-        has_outcome = client.pending[pending_index].has_outcome;
-        outcome = client.pending[pending_index].outcome;
+        let entry: McPending =
+            mc_pending_at(client, pending_index);
+        has_outcome = entry.has_outcome;
+        outcome = entry.outcome;
     };
     if has_outcome && outcome.ok {
         attempt.result = mc_stream_result_ok();
