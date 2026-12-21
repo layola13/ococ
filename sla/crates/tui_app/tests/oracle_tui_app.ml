@@ -3194,4 +3194,368 @@ sub";
     p "scroll %d" !st.Tui_app.screen_scroll;
     ignore (s5b_scroll true (Tui_dialog.Char "x"));
     p "scroll %d" !st.Tui_app.screen_scroll
+    ;
+    (* ---- S5c: rendered lines ---- *)
+    let esc2 s =
+      let buf = Buffer.create (String.length s) in
+      String.iter
+        (fun c ->
+          match c with
+          | '\n' -> Buffer.add_string buf "\\n"
+          | '\027' -> Buffer.add_string buf "\\e"
+          | c when Char.code c < 32 || Char.code c = 127 ->
+              Buffer.add_string buf (Printf.sprintf "\\x%02x" (Char.code c))
+          | c -> Buffer.add_char buf c)
+        s;
+      Buffer.contents buf
+    in
+    let dump_lines tag lines =
+      p "%s.count %d" tag (List.length lines);
+      List.iteri (fun i line -> p "%s[%d] %s" tag i (esc2 line)) lines
+    in
+    p "case s5c_ac";
+    let s5c_option display description kind : Tui_input.completion_option =
+      {
+        Tui_input.display;
+        value = display;
+        description;
+        kind;
+        is_directory = false;
+        aliases = [];
+        queueable = false;
+        takes_arguments = false;
+        command_id = None;
+      }
+    in
+    let s5c_set_ac mode query options selected =
+      st :=
+        {
+          !st with
+          input =
+            {
+              !st.Tui_app.input with
+              Tui_input.autocomplete =
+                Some
+                  {
+                    Tui_input.mode;
+                    index = 0;
+                    query;
+                    options;
+                    selected;
+                  };
+            };
+        }
+    in
+    s5c_set_ac Tui_input.Command "h"
+      [
+        s5c_option "/help" (Some "Show  help   text") Tui_input.OCommand;
+        s5c_option "/sessions" None Tui_input.OCommand;
+        s5c_option "@deploy" (Some "Deploy it") Tui_input.OSkill;
+        s5c_option "src/main.ml" None Tui_input.OFile;
+      ]
+      1;
+    dump_lines "ac" (Tui_app.autocomplete_lines ~width:40 !st);
+    dump_lines "ac.nc"
+      (Tui_app.autocomplete_lines ~color:false ~width:40 !st);
+    s5c_set_ac Tui_input.Reference "o"
+      (List.init 12 (fun i ->
+           s5c_option ("opt" ^ string_of_int i) None Tui_input.OFile))
+      11;
+    dump_lines "ac.many"
+      (Tui_app.autocomplete_lines ~color:false ~width:30 !st);
+    s5c_set_ac Tui_input.Reference "z" [] 0;
+    dump_lines "ac.empty"
+      (Tui_app.autocomplete_lines ~color:false ~width:40 !st);
+    st :=
+      {
+        !st with
+        input = { !st.Tui_app.input with Tui_input.autocomplete = None };
+      };
+    dump_lines "ac.none"
+      (Tui_app.autocomplete_lines ~color:false ~width:40 !st);
+    p "case s5c_prompt";
+    let s5c_set_input text mode =
+      st :=
+        Tui_app.sync_input
+          {
+            !st with
+            input =
+              {
+                !st.Tui_app.input with
+                Tui_input.text;
+                cursor = String.length text;
+                mode;
+              };
+          }
+    in
+    s5c_set_input "" Tui_input.Normal;
+    dump_lines "prompt.empty" (Tui_app.prompt_lines ~width:40 ~height:24 !st);
+    s5c_set_input
+      "hello world this is a long prompt text that wraps around the inner width nicely"
+      Tui_input.Normal;
+    dump_lines "prompt.wrap" (Tui_app.prompt_lines ~width:40 ~height:24 !st);
+    dump_lines "prompt.nc"
+      (Tui_app.prompt_lines ~color:false ~width:40 ~height:24 !st);
+    s5c_set_input
+      "hello world this is a long prompt text that wraps around the inner width nicely"
+      Tui_input.Shell;
+    dump_lines "prompt.shell" (Tui_app.prompt_lines ~width:40 ~height:24 !st);
+    s5c_set_input
+      "hello world this is a long prompt text that wraps around the inner width nicely"
+      Tui_input.Normal;
+    dump_lines "prompt.narrow"
+      (Tui_app.prompt_lines ~color:false ~width:20 ~height:24 !st);
+    s5c_set_input "line one\nline two is here" Tui_input.Normal;
+    dump_lines "prompt.multi"
+      (Tui_app.prompt_lines ~color:false ~width:40 ~height:24 !st);
+    p "case s5c_slots";
+    st :=
+      {
+        !st with
+        screens =
+          {
+            !st.Tui_app.screens with
+            Tui_screens.plugin_slot_texts =
+              [
+                ("append", "home.footer", "FOOT-APPEND");
+                ("before", "home.footer", "FOOT-BEFORE");
+                ("replace", "prompt.footer.status", "STATUS-REPLACED");
+                ("append", "prompt.footer.status.inner", "SWALLOWED");
+                ("append", "nope.deep", "NOWHERE");
+              ];
+          };
+      };
+    dump_lines "slot.home"
+      (Tui_app.slot_compose !st "home.footer" [ "child1"; "child2" ]);
+    dump_lines "slot.status"
+      (Tui_app.slot_compose !st "prompt.footer.status" [ "status-child" ]);
+    p "slot.inline %s"
+      (esc2 (Tui_app.slot_compose_inline !st "home.footer" [ "x" ]));
+    let dump_slot_input () =
+      let input = Tui_app.plugin_slot_input !st in
+      p "slotinput name=%s pres=%s width=%d focused=%d" (esc input.name)
+        input.presentation input.width (b01 input.focused)
+    in
+    st :=
+      {
+        !st with
+        screens =
+          { !st.Tui_app.screens with Tui_screens.plugin_panel = None };
+        plugin_panel_focused = false;
+      };
+    dump_slot_input ();
+    st :=
+      {
+        !st with
+        screens =
+          {
+            !st.Tui_app.screens with
+            Tui_screens.plugin_panel = Some ("p1", "Panel One", "modal");
+          };
+        plugin_panel_focused = true;
+      };
+    dump_slot_input ();
+    st :=
+      Tui_app.apply_plugin_slots !st
+        [ ("append", "app", "APP") ]
+        [ Tui_plugin_js.Panel_toggle "drawer" ];
+    dump_slot_input ();
+    st :=
+      Tui_app.apply_plugin_slots !st []
+        [ Tui_plugin_js.Panel_close; Tui_plugin_js.Panel_focus ];
+    dump_slot_input ();
+    p "slottexts %d"
+      (List.length !st.Tui_app.screens.Tui_screens.plugin_slot_texts);
+    dump_lines "overlay"
+      (Tui_app.overlay_autocomplete ~prompt_start:5 [ "A"; "B" ]
+         (List.init 8 (fun i -> "L" ^ string_of_int i)));
+    dump_lines "overlay.big"
+      (Tui_app.overlay_autocomplete ~prompt_start:1 [ "A"; "B" ]
+         (List.init 8 (fun i -> "L" ^ string_of_int i)));
+    p "case s5c_form";
+    let s5c_field key title type_ required custom : Form_present.field =
+      {
+        Form_present.key;
+        title = Some title;
+        description = None;
+        type_;
+        required;
+        custom;
+        default = None;
+        options = [];
+      }
+    in
+    let s5c_fields =
+      [
+        {
+          (s5c_field "name" "Name" "string" true false) with
+          Form_present.description = Some "Your name";
+        };
+        {
+          (s5c_field "color" "Color" "string" false true) with
+          Form_present.options =
+            [ ("x", "Xray", Some "Ex desc"); ("y", "Yankee", None) ];
+        };
+        {
+          (s5c_field "tags" "Tags" "multiselect" false false) with
+          Form_present.options =
+            [ ("a", "Alpha", None); ("b", "Beta", Some "Bee") ];
+        };
+        s5c_field "agree" "Agree" "boolean" true false;
+      ]
+    in
+    let s5c_view = ref (Form_present.create_view ~title:"Survey" ~fields:s5c_fields) in
+    dump_lines "form.t0"
+      (Tui_app.form_lines ~color:true ~width:50 !st !s5c_view);
+    dump_lines "form.t0nc"
+      (Tui_app.form_lines ~color:false ~width:50 !st !s5c_view);
+    s5c_view := { !s5c_view with tab = 1; selected = 1; text = "zz" };
+    dump_lines "form.t1"
+      (Tui_app.form_lines ~color:false ~width:50 !st !s5c_view);
+    s5c_view := Form_present.set_answer !s5c_view "color" (Json.String "zz");
+    dump_lines "form.t1picked"
+      (Tui_app.form_lines ~color:false ~width:50 !st !s5c_view);
+    s5c_view := { !s5c_view with tab = 2; selected = 0 };
+    s5c_view :=
+      Form_present.set_answer !s5c_view "tags"
+        (Json.Array [ Json.String "a" ]);
+    dump_lines "form.t2"
+      (Tui_app.form_lines ~color:false ~width:50 !st !s5c_view);
+    s5c_view := { !s5c_view with tab = 3; selected = 0 };
+    dump_lines "form.t3"
+      (Tui_app.form_lines ~color:false ~width:50 !st !s5c_view);
+    s5c_view := Form_present.set_answer !s5c_view "name" (Json.String "Al");
+    s5c_view :=
+      Form_present.set_answer !s5c_view "tags"
+        (Json.Array [ Json.String "a"; Json.String "b" ]);
+    s5c_view := Form_present.set_answer !s5c_view "color" (Json.String "x");
+    s5c_view := { !s5c_view with tab = 4 };
+    dump_lines "form.review"
+      (Tui_app.form_lines ~color:false ~width:50 !st !s5c_view);
+    s5c_view := Form_present.set_answer !s5c_view "agree" (Json.Bool true);
+    dump_lines "form.review2"
+      (Tui_app.form_lines ~color:false ~width:50 !st !s5c_view);
+    s5c_view := { !s5c_view with tab = 1; error = "Bad value" };
+    dump_lines "form.err"
+      (Tui_app.form_lines ~color:false ~width:50 !st !s5c_view);
+    dump_lines "form.narrow"
+      (Tui_app.form_lines ~color:false ~width:30 !st !s5c_view);
+    dump_lines "form.single"
+      (Tui_app.form_lines ~color:false ~width:50 !st
+         (Form_present.create_view ~title:""
+            ~fields:[ s5c_field "agree" "Agree" "boolean" true false ]));
+    p "case s5c_form_mouse";
+    let s5c_mview =
+      Form_present.create_view ~title:"Survey" ~fields:s5c_fields
+    in
+    st := { !st with form_prompt = Some s5c_mview; form_owner = None };
+    let s5c_layout = Tui_app.layout_of ~width:(Tui_app.width !st) !st in
+    let s5c_pad = if s5c_layout.Tui_app.content_width < 44 then 1 else 2 in
+    let s5c_inner = max 1 (s5c_layout.Tui_app.content_width - (2 * s5c_pad)) in
+    let s5c_form_len =
+      List.length
+        (Tui_app.form_lines ~color:false ~width:s5c_inner !st s5c_mview)
+    in
+    let s5c_strip = if s5c_layout.Tui_app.tabs_horizontal then 1 else 0 in
+    let s5c_form_top =
+      s5c_strip + (Tui_app.height !st - s5c_strip) - 1 - s5c_form_len
+    in
+    let s5c_x0 = s5c_layout.Tui_app.tabs_width + s5c_pad in
+    let dump_form_mouse kind x y =
+      let next, outcome = Tui_app.form_mouse_step !st kind ~x ~y in
+      st := next;
+      (match outcome with
+       | None -> p "formmouse none"
+       | Some (Form_present.Answered answers) ->
+           p "formmouse kind=1 ans=%s"
+             (String.concat ","
+                (List.map
+                   (fun (k, v) -> k ^ "=" ^ Json.to_string v)
+                   answers))
+       | Some Form_present.Cancelled -> p "formmouse kind=2 ans=");
+      match !st.Tui_app.form_prompt with
+      | Some view ->
+          p "formview tab=%d sel=%d text=%s err=%s ed=%d" view.tab
+            view.selected (esc view.text) (esc view.error)
+            (b01 view.editing)
+      | None -> p "formview none"
+    in
+    dump_form_mouse `Release (s5c_x0 + 10) (s5c_form_top + 3);
+    dump_form_mouse `Drag (s5c_x0 + 5) (s5c_form_top + 8);
+    dump_form_mouse `Release (s5c_x0 + 5) (s5c_form_top + 8);
+    dump_form_mouse `Release 0 0;
+    dump_form_mouse (`Press (`Scroll `Down)) (s5c_x0 + 5) (s5c_form_top + 8);
+    st := { !st with form_prompt = None; form_owner = None };
+    p "case s5c_dock";
+    let s5c_sid = Session.id (Tui_app.tui !st).Tui.session in
+    let s5c_pend id text delivery files : Tui_app.pending_prompt =
+      {
+        Tui_app.pending_id = id;
+        pending_session_id = s5c_sid;
+        pending_text = text;
+        pending_files = files;
+        pending_mentions = [];
+        pending_delivery = delivery;
+        pending_admitted_at = 1767225600000L;
+      }
+    in
+    st := { !st with queued = [] };
+    dump_lines "dock.empty"
+      (Tui_app.queued_dock_lines ~color:false ~width:40 !st);
+    st :=
+      {
+        !st with
+        queued =
+          [
+            s5c_pend "q1" "first\nline here" Tui_app.Queue [];
+            s5c_pend "q2" "second prompt" Tui_app.Queue [];
+          ];
+      };
+    dump_lines "dock" (Tui_app.queued_dock_lines ~width:40 !st);
+    dump_lines "dock.nc"
+      (Tui_app.queued_dock_lines ~color:false ~width:40 !st);
+    dump_lines "steer.none"
+      (Tui_app.steer_pending_lines ~color:false ~width:40 !st);
+    let s5c_files : Tui_input.file_chip list =
+      [
+        {
+          Tui_input.uri = "data:image/png;base64,AAAA";
+          name = Some "pic.png";
+          path = None;
+          label = "[Image 1]";
+          start = 0;
+          stop = 9;
+        };
+      ]
+    in
+    st :=
+      {
+        !st with
+        queued =
+          !st.Tui_app.queued
+          @ [
+              s5c_pend "s1" "steer this please and wrap the words around"
+                Tui_app.Steer s5c_files;
+              s5c_pend "s2" "" Tui_app.Steer [];
+            ];
+      };
+    dump_lines "steer" (Tui_app.steer_pending_lines ~width:40 !st);
+    dump_lines "steer.nc"
+      (Tui_app.steer_pending_lines ~color:false ~width:40 !st);
+    st := { !st with queued = [] };
+    p "case s5c_misc";
+    dump_lines "loc"
+      (Tui_app.location_missing_lines ~width:50 !st
+         "/home/u/projects/very/long/path/that/keeps/going/and/going/deeper/still/more");
+    dump_lines "loc.nc"
+      (Tui_app.location_missing_lines ~color:false ~width:50 !st "/other/dir");
+    dump_lines "loc.narrow"
+      (Tui_app.location_missing_lines ~color:false ~width:20 !st "/home/u/x");
+    dump_lines "comp.none"
+      (Tui_app.compaction_queued_lines ~color:false ~width:40 !st);
+    st := { !st with compaction_queued = Some (s5c_sid, 0) };
+    dump_lines "comp" (Tui_app.compaction_queued_lines ~width:40 !st);
+    dump_lines "comp.nc"
+      (Tui_app.compaction_queued_lines ~color:false ~width:40 !st);
+    st := { !st with compaction_queued = None }
 

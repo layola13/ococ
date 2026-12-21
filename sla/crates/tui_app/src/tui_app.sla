@@ -55,6 +55,7 @@
 @import "tui_pixel_local.sla";
 @import "../../worktree/src/worktree.sla";
 @import "../../qr/src/qr.sla";
+@import "../../tui_slot/src/tui_slot.sla";
 
 
 // ---- local mirrors of connect / mini_service / worktree /
@@ -16021,6 +16022,1150 @@ fn ta_tab_menu_session(g: &TaGlobals, st: &TaState, id: Str, title: Option<Str>,
     };
     ta_act_set_0(cell, 0, ta_s(""));
 }
+
+// ---- S5c: rendered lines (styled/prompt/autocomplete/slots/
+// form/queued/location/compaction/steer) ----
+
+fn ta_style_enabled(st: &TaState, color: Option<bool>) -> bool {
+    return match color {
+        Some(c) => { c },
+        None => { ta_tui_of(st).color_enabled }
+    };
+}
+
+fn ta_styled(st: &TaState, color: Option<bool>, has_fg: bool, fg: TtColor, has_bg: bool, bg: TtColor, bold: bool, text: Str) -> Str {
+    let opts: TtStyleOpts = TtStyleOpts {
+        enabled: ta_style_enabled(st, color),
+        has_fg: has_fg, fg: fg, has_bg: has_bg, bg: bg,
+        bold: bold, dim: false, italic: false, underline: false,
+    };
+    return tt_style(&opts, text);
+}
+
+fn ta_styled_fg(st: &TaState, color: Option<bool>, fg: TtColor, text: Str) -> Str {
+    return ta_styled(st, color, true, fg, false, tt_transparent(), false, text);
+}
+
+fn ta_styled_bg(st: &TaState, color: Option<bool>, bg: TtColor, text: Str) -> Str {
+    return ta_styled(st, color, false, tt_transparent(), true, bg, false, text);
+}
+
+fn ta_styled_fg_bg(st: &TaState, color: Option<bool>, fg: TtColor, bg: TtColor, bold: bool, text: Str) -> Str {
+    return ta_styled(st, color, true, fg, true, bg, bold, text);
+}
+
+fn ta_repeat(s: Str, n: i64) -> Str {
+    let out: Str = ta_s("");
+    let i: i64 = 0;
+    while i < n {
+        out = ta_cat(out, ta_str_copy(s));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_collapse_spaces(text: Str) -> Str {
+    let parts: Vec<Str> = ta_split_spaces(text);
+    let out: Str = ta_s("");
+    let i: i64 = 0;
+    let first: bool = true;
+    while i < len(parts) {
+        if parts[i].len > 0 {
+            if !first { out = ta_cat(out, ta_s(" ")); };
+            out = ta_cat(out, ta_str_copy(parts[i]));
+            first = false;
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_ac_empty_message(mode: TiAutocompleteMode) -> Str {
+    return match mode {
+        TiAutocompleteMode::TiCommand => { ta_s("No matching commands") },
+        TiAutocompleteMode::TiReference => { ta_s("No matching files, agents, or references") }
+    };
+}
+
+fn ta_ac_line(st: &TaState, color: Option<bool>, theme: &TtTheme, bg: TtColor, width: i64, fg: TtColor, bold: bool, visible_in: Str) -> Str {
+    let inner: i64 = ta_max(1, width - 1);
+    let visible: Str = tu_truncate(inner, visible_in);
+    let head: Str = ta_styled_fg_bg(st, color, fg, bg, bold, ta_str_copy(visible));
+    let pad: Str = ta_styled_bg(st, color, bg, ti_spaces(ta_max(0, inner - tu_text_width(visible))));
+    let tail: Str = ta_styled_fg_bg(st, color, theme.border_base, bg, false, ta_ev_utf8(9475));
+    return ta_cat3(head, pad, tail);
+}
+
+fn ta_ac_kind_suffix(kind: TiOptionKind) -> Str {
+    return match kind {
+        TiOptionKind::TiOSkill => { ta_s(" skill") },
+        TiOptionKind::TiOAgent => { ta_s(" agent") },
+        TiOptionKind::TiOReference => { ta_s(" reference") },
+        _ => { ta_s("") }
+    };
+}
+
+fn ta_ac_option_line(st: &TaState, color: Option<bool>, theme: &TtTheme, bg: TtColor, width: i64, option: &TiCompletionOption, selected: bool) -> Str {
+    let description: Str = match option.description {
+        Some(d) => { ta_cat(ta_s(" "), ta_collapse_spaces(ta_str_copy(d))) },
+        None => { ta_s("") }
+    };
+    let row_bg: TtColor = bg;
+    if selected { row_bg = theme.background_action_primary.focused; };
+    let inner: i64 = ta_max(1, width - 1);
+    let visible: Str = tu_truncate(inner, ta_cat3(ta_cat(ta_ev_utf8(9475), ta_s(" ")), ta_str_copy(option.display), ta_cat(description, ta_ac_kind_suffix(option.kind))));
+    let head: Str = ta_styled_fg_bg(st, color, theme.text_base, row_bg, selected, ta_str_copy(visible));
+    let pad: Str = ta_styled_bg(st, color, row_bg, ti_spaces(ta_max(0, inner - tu_text_width(visible))));
+    let tail: Str = ta_styled_fg_bg(st, color, theme.border_base, row_bg, false, ta_ev_utf8(9475));
+    return ta_cat3(head, pad, tail);
+}
+
+fn ta_autocomplete_lines(st: &TaState, color: Option<bool>, width: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    match (*st.input).autocomplete {
+        None => { return out; },
+        Some(ac) => {
+            let theme: TtTheme = ta_current_theme(st);
+            let bg: TtColor = theme.background_raised_base;
+            if len(ac.options) == 0 {
+                out.push(ta_ac_line(st, color, &theme, bg, width, theme.text_muted, false, ta_cat(ta_s("  "), ta_ac_empty_message(ac.mode))));
+                return out;
+            };
+            let total: i64 = len(ac.options);
+            let start: i64 = 0;
+            if ac.selected >= 10 {
+                start = ta_min(ac.selected - 9, ta_max(0, total - 10));
+            };
+            let i: i64 = start;
+            while i < total && i < start + 10 {
+                out.push(ta_ac_option_line(st, color, &theme, bg, width, &ac.options[i], i == ac.selected));
+                i = i + 1;
+            }
+            return out;
+        }
+    }
+    return out;
+}
+
+fn ta_byte_str(c: i64) -> Str {
+    let b: Vec<u8> = Vec::new();
+    b.push(c as u8);
+    return str_from_vec(b);
+}
+
+fn ta_titlecase(s: Str) -> Str {
+    let out: Str = ta_s("");
+    let boundary: bool = true;
+    let i: i64 = 0;
+    while i < s.len {
+        let c: i64 = ta_byte(s, i);
+        let word: bool = (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95;
+        let shown: i64 = c;
+        if boundary && word && c >= 97 && c <= 122 { shown = c - 32; };
+        out = ta_cat(out, ta_byte_str(shown));
+        boundary = !word;
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_agent_label(tui: &TlTui) -> Str {
+    return ta_titlecase(ta_str_copy(tui.agent));
+}
+
+fn ta_model_label(tui: &TlTui) -> Str {
+    if tui.model_label.len > 0 { return ta_str_copy(tui.model_label); };
+    return ta_str_copy(tui.model);
+}
+
+fn ta_provider_label(tui: &TlTui) -> Str {
+    if tui.provider_label.len > 0 { return ta_str_copy(tui.provider_label); };
+    return ta_str_copy(tui.provider);
+}
+
+fn ta_metadata_line(tui: &TlTui) -> Str {
+    if tui.mode == 1 { return ta_s("Shell"); };
+    let agent: Str = ta_agent_label(tui);
+    if tui.auto { agent = ta_cat(agent, ta_s(" auto")); };
+    let base: Str = agent;
+    if tui.model.len > 0 {
+        if tui.provider.len == 0 {
+            base = ta_cat3(agent, ta_cat3(ta_s(" "), ta_ev_utf8(183), ta_s(" ")), ta_model_label(tui));
+        } else {
+            base = ta_cat3(ta_cat3(agent, ta_cat3(ta_s(" "), ta_ev_utf8(183), ta_s(" ")), ta_model_label(tui)), ta_s(" "), ta_provider_label(tui));
+        };
+    };
+    return match tui.variant {
+        None => { base },
+        Some(variant) => { ta_cat3(base, ta_cat3(ta_s(" "), ta_ev_utf8(183), ta_s(" ")), ta_str_copy(variant)) }
+    };
+}
+
+fn ta_metadata_segments(st: &TaState, color: Option<bool>, tui: &TlTui, theme: &TtTheme) -> Str {
+    if tui.mode == 1 {
+        let purple: TtHueGet = tt_hue_get(&theme.hue.purple, 400);
+        return ta_styled_fg(st, color, purple.color, ta_s("Shell"));
+    };
+    let face: TlThemeFace = tl_face_from(theme);
+    let agent: Str = ta_styled_fg(st, color, tl_agent_color(tui, &face), ta_agent_label(tui));
+    if tui.auto {
+        agent = ta_cat3(agent, ta_s(" "), ta_styled_fg(st, color, theme.text_muted, ta_s("auto")));
+    };
+    let model_part: Str = ta_s("");
+    if tui.model.len > 0 {
+        model_part = ta_cat(ta_styled_fg(st, color, theme.text_muted, ta_cat3(ta_s(" "), ta_ev_utf8(183), ta_s(" "))), ta_styled_fg(st, color, theme.text_base, ta_model_label(tui)));
+        if tui.provider.len > 0 {
+            model_part = ta_cat3(model_part, ta_s(" "), ta_styled_fg(st, color, theme.text_muted, ta_provider_label(tui)));
+        };
+    };
+    let variant_part: Str = match tui.variant {
+        None => { ta_s("") },
+        Some(variant) => {
+            ta_cat(ta_styled_fg(st, color, theme.text_muted, ta_cat3(ta_s(" "), ta_ev_utf8(183), ta_s(" "))), ta_styled(st, color, true, theme.text_feedback_warning.base, false, tt_transparent(), true, ta_str_copy(variant)))
+        }
+    };
+    return ta_cat3(agent, model_part, variant_part);
+}
+
+fn ta_placeholder_text(tui: &TlTui) -> Str {
+    let idx: i64 = tl_mod(tui.placeholder_index, 3);
+    if idx < 0 { return ta_s(""); };
+    if tui.mode == 1 {
+        let examples: Vec<Str> = Vec::new();
+        examples.push(ta_s("ls -la"));
+        examples.push(ta_s("git status"));
+        examples.push(ta_s("pwd"));
+        return ta_cat3(ta_cat(ta_s("Run a command"), ta_cat(ta_ev_utf8(8230), ta_s(" \""))), ta_str_copy(examples[idx]), ta_s("\""));
+    };
+    let examples: Vec<Str> = Vec::new();
+    examples.push(ta_s("Fix a TODO in the codebase"));
+    examples.push(ta_s("What is the tech stack of this project?"));
+    examples.push(ta_s("Fix broken tests"));
+    return ta_cat3(ta_cat(ta_s("Ask anything"), ta_cat(ta_ev_utf8(8230), ta_s(" \""))), ta_str_copy(examples[idx]), ta_s("\""));
+}
+
+fn ta_prompt_line(st: &TaState, color: Option<bool>, border_color: TtColor, bg: TtColor, padding: i64, inner: i64, visible: Str, rendered: Str) -> Str {
+    let head: Str = ta_styled_fg_bg(st, color, border_color, bg, false, ta_ev_utf8(9475));
+    let body: Str = ta_cat3(ti_spaces(padding), rendered, ti_spaces(ta_max(0, inner - tu_text_width(visible))));
+    return ta_cat(head, ta_styled_bg(st, color, bg, body));
+}
+
+fn ta_prompt_border_color(st: &TaState, tui: &TlTui, theme: &TtTheme, leader_muted: bool) -> TtColor {
+    if leader_muted { return theme.border_base; };
+    match (*st.input).mode {
+        TiMode::TiShell => {
+            let purple: TtHueGet = tt_hue_get(&theme.hue.purple, 400);
+            return purple.color;
+        },
+        TiMode::TiNormal => {
+            let face: TlThemeFace = tl_face_from(theme);
+            return tl_agent_color(tui, &face);
+        }
+    }
+    return theme.border_base;
+}
+
+fn ta_prompt_text_lines(st: &TaState, color: Option<bool>, theme: &TtTheme, border_color: TtColor, bg: TtColor, padding: i64, inner: i64, width: i64, height: i64, leader_muted: bool, tui: &TlTui) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if (*st.input).text.len == 0 {
+        let placeholder: Str = ta_s("");
+        if ta_is_home(st) { placeholder = ta_placeholder_text(tui); };
+        let shown: Str = tu_truncate(inner, placeholder);
+        out.push(ta_prompt_line(st, color, border_color, bg, padding, inner, ta_str_copy(shown), ta_styled_fg_bg(st, color, theme.text_muted, bg, false, shown)));
+        return out;
+    };
+    let visual: TaPromptVisual = ta_prompt_visual(st, width, height);
+    let fg: TtColor = theme.text_base;
+    if leader_muted { fg = theme.text_muted; };
+    let i: i64 = visual.pv_start;
+    while i < len(visual.pv_rows) && i < visual.pv_start + visual.pv_shown {
+        out.push(ta_prompt_line(st, color, border_color, bg, padding, inner, ta_str_copy(visual.pv_rows[i]), ta_styled_fg_bg(st, color, fg, bg, false, ta_str_copy(visual.pv_rows[i]))));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_prompt_lines(st: &TaState, color: Option<bool>, width: i64, height: i64) -> Vec<Str> {
+    let tui: TlTui = ta_tui_of(st);
+    let theme: TtTheme = ta_current_theme(st);
+    let padding: i64 = 2;
+    if width < 44 { padding = 1; };
+    let inner: i64 = ta_max(0, width - 1 - padding);
+    let bg: TtColor = tt_decrease(&theme, theme.background_raised_base, 1);
+    let leader_muted: bool = ta_leader_pending(st);
+    let border_color: TtColor = ta_prompt_border_color(st, &tui, &theme, leader_muted);
+    let out: Vec<Str> = Vec::new();
+    out.push(ta_prompt_line(st, color, border_color, bg, padding, inner, ta_s(""), ta_s("")));
+    let text_lines: Vec<Str> = ta_prompt_text_lines(st, color, &theme, border_color, bg, padding, inner, width, height, leader_muted, &tui);
+    let i: i64 = 0;
+    while i < len(text_lines) {
+        out.push(ta_str_copy(text_lines[i]));
+        i = i + 1;
+    }
+    out.push(ta_prompt_line(st, color, border_color, bg, padding, inner, ta_s(""), ta_s("")));
+    let metadata: Str = ta_metadata_line(&tui);
+    let metadata_visible: Str = tu_truncate(inner, ta_str_copy(metadata));
+    let rendered_meta: Str = ta_s("");
+    if ta_eq(metadata_visible, metadata) {
+        rendered_meta = ta_metadata_segments(st, color, &tui, &theme);
+    } else {
+        rendered_meta = ta_styled_fg_bg(st, color, theme.text_muted, bg, false, ta_str_copy(metadata_visible));
+    };
+    out.push(ta_prompt_line(st, color, border_color, bg, padding, inner, metadata_visible, rendered_meta));
+    out.push(ta_styled_fg(st, color, bg, ta_cat(ta_ev_utf8(9593), ta_repeat(ta_ev_utf8(9600), ta_max(0, width - 1)))));
+    return out;
+}
+
+struct TaSlotInput {
+    session_id: Str,
+    name: Str,
+    width: i64,
+    presentation: Str,
+    focused: bool,
+}
+
+enum TaSlotEvent {
+    TaSlotPanelFocus,
+    TaSlotPanelClose,
+    TaSlotPanelToggle(Str),
+}
+
+fn ta_slot_resolved(st: &TaState) -> TuiResolved {
+    let claims: Vec<TuiClaim> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.screens).plugin_slot_texts) {
+        claims.push(TuiClaim {
+            placement: ta_str_copy((*st.screens).plugin_slot_texts[i].placement),
+            path: ta_str_copy((*st.screens).plugin_slot_texts[i].path),
+            text: ta_str_copy((*st.screens).plugin_slot_texts[i].text),
+        });
+        i = i + 1;
+    }
+    return tui_resolve(tui_mounted_paths(ta_is_home(st), (*st.sidebar).visible), claims);
+}
+
+fn ta_slot_compose(st: &TaState, path: Str, children: Vec<Str>) -> Vec<Str> {
+    let resolved: TuiResolved = ta_slot_resolved(st);
+    return tui_compose_lines(&resolved, path, children);
+}
+
+fn ta_slot_compose_inline(st: &TaState, path: Str, children: Vec<Str>) -> Str {
+    let resolved: TuiResolved = ta_slot_resolved(st);
+    return tui_compose_inline(&resolved, path, children);
+}
+
+fn ta_plugin_slot_input(st: &TaState) -> TaSlotInput {
+    let name: Str = ta_s("");
+    let presentation: Str = ta_s("panel");
+    let has_panel: bool = false;
+    match (*st.screens).plugin_panel {
+        Some(target) => {
+            name = ta_str_copy(target.name);
+            presentation = ta_str_copy(target.presentation);
+            has_panel = true;
+        },
+        None => {}
+    };
+    let width: i64 = ta_width(st);
+    if has_panel { width = ta_layout(st).sidebar_width; };
+    return TaSlotInput {
+        session_id: ta_session_id(st),
+        name: name,
+        width: width,
+        presentation: presentation,
+        focused: (*st.scalars).plugin_panel_focused,
+    };
+}
+
+fn ta_apply_plugin_slots(st: &TaState, texts: Vec<TscSlotText>, events: &Vec<TaSlotEvent>) {
+    (*st.screens).plugin_slot_texts = texts;
+    let i: i64 = 0;
+    while i < len(events) {
+        match events[i] {
+            TaSlotEvent::TaSlotPanelFocus => {
+                match (*st.screens).plugin_panel {
+                    Some(_) => { (*st.scalars).plugin_panel_focused = true; },
+                    None => {}
+                };
+            },
+            TaSlotEvent::TaSlotPanelClose => {
+                (*st.screens).plugin_panel = None;
+                (*st.scalars).plugin_panel_focused = false;
+            },
+            TaSlotEvent::TaSlotPanelToggle(presentation) => {
+                match (*st.screens).plugin_panel {
+                    Some(target) => {
+                        (*st.screens).plugin_panel = Some(TscPanelTarget {
+                            plugin: ta_str_copy(target.plugin),
+                            name: ta_str_copy(target.name),
+                            presentation: ta_str_copy(presentation),
+                        });
+                    },
+                    None => {}
+                };
+            }
+        };
+        i = i + 1;
+    }
+}
+
+fn ta_overlay_autocomplete(prompt_start: i64, autocomplete: &Vec<Str>, lines: &Vec<Str>) -> Vec<Str> {
+    let n: i64 = len(autocomplete);
+    if n == 0 {
+        let out: Vec<Str> = Vec::new();
+        let i: i64 = 0;
+        while i < len(lines) {
+            out.push(ta_str_copy(lines[i]));
+            i = i + 1;
+        }
+        return out;
+    };
+    let shown: i64 = ta_min(n, prompt_start);
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(lines) {
+        if i >= prompt_start - shown && i < prompt_start {
+            out.push(ta_str_copy(autocomplete[n - shown + (i - (prompt_start - shown))]));
+        } else {
+            out.push(ta_str_copy(lines[i]));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+struct TaSeg {
+    text: Str,
+    fg: TtColor,
+    bold: bool,
+}
+
+fn ta_seg(text: Str, fg: TtColor, bold: bool) -> TaSeg {
+    return TaSeg { text: text, fg: fg, bold: bold };
+}
+
+fn ta_form_row(st: &TaState, color: Option<bool>, theme: &TtTheme, width: i64, segments: &Vec<TaSeg>) -> Str {
+    let visible: i64 = 1;
+    let i: i64 = 0;
+    while i < len(segments) {
+        visible = visible + tu_text_width(segments[i].text);
+        i = i + 1;
+    }
+    let raised: TtColor = theme.background_raised_base;
+    let out: Str = ta_styled_fg_bg(st, color, theme.background_action_primary.focused, raised, false, ta_ev_utf8(9475));
+    let j: i64 = 0;
+    while j < len(segments) {
+        out = ta_cat(out, ta_styled_fg_bg(st, color, segments[j].fg, raised, segments[j].bold, ta_str_copy(segments[j].text)));
+        j = j + 1;
+    }
+    return ta_cat(out, ta_styled_bg(st, color, raised, ti_spaces(ta_max(0, width - visible))));
+}
+
+fn ta_form_title_row(st: &TaState, color: Option<bool>, theme: &TtTheme, width: i64, view: &FpView) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if view.title.len == 0 { return out; };
+    let segs: Vec<TaSeg> = Vec::new();
+    segs.push(ta_seg(ta_s("  "), theme.text_muted, false));
+    segs.push(ta_seg(tu_truncate(ta_max(1, width - 4), ta_str_copy(view.title)), theme.text_muted, false));
+    out.push(ta_form_row(st, color, theme, width, &segs));
+    return out;
+}
+
+fn ta_form_tab_labels(view: &FpView) -> Vec<Str> {
+    let labels: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(view.fields) {
+        labels.push(tu_truncate(24, fp_field_label(&view.fields[i])));
+        i = i + 1;
+    }
+    labels.push(ta_s("Submit"));
+    return labels;
+}
+
+fn ta_form_tabs_row(st: &TaState, color: Option<bool>, theme: &TtTheme, width: i64, view: &FpView) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if fp_single(view) { return out; };
+    let labels: Vec<Str> = ta_form_tab_labels(view);
+    let total: i64 = 0;
+    let i: i64 = 0;
+    while i < len(labels) {
+        total = total + tu_text_width(labels[i]) + 2;
+        i = i + 1;
+    }
+    if total <= width - 8 {
+        let segs: Vec<TaSeg> = Vec::new();
+        segs.push(ta_seg(ta_s("  "), theme.text_muted, false));
+        let j: i64 = 0;
+        while j < len(labels) {
+            let fg: TtColor = theme.text_muted;
+            if j == view.tab { fg = theme.text_base; };
+            segs.push(ta_seg(ta_str_copy(labels[j]), fg, j == view.tab));
+            segs.push(ta_seg(ta_s("  "), theme.text_muted, false));
+            j = j + 1;
+        }
+        out.push(ta_form_row(st, color, theme, width, &segs));
+        return out;
+    };
+    let head: Str = ta_s("");
+    if fp_confirm(view) {
+        head = ta_s("Review");
+    } else {
+        head = ta_cat3(ta_s("Field "), ta_int_to_str(view.tab + 1), ta_cat(ta_s(" of "), ta_int_to_str(len(view.fields))));
+    };
+    let segs: Vec<TaSeg> = Vec::new();
+    segs.push(ta_seg(ta_s("  "), theme.text_muted, false));
+    segs.push(ta_seg(ta_cat3(head, ta_cat3(ta_s(" "), ta_ev_utf8(183), ta_s(" ")), ta_cat3(ta_int_to_str(fp_answered_count(view)), ta_s("/"), ta_cat(ta_int_to_str(len(view.fields)), ta_s(" completed")))), theme.text_muted, false));
+    out.push(ta_form_row(st, color, theme, width, &segs));
+    return out;
+}
+
+fn ta_form_review_row(st: &TaState, color: Option<bool>, theme: &TtTheme, width: i64, view: &FpView, field: &FpField) -> Str {
+    let fg: TtColor = theme.text_base;
+    if fp_answer_idx(view, ta_str_copy(field.key)) < 0 {
+        if field.required { fg = theme.text_feedback_error.base; } else { fg = theme.text_muted; };
+    };
+    let segs: Vec<TaSeg> = Vec::new();
+    segs.push(ta_seg(ta_s("  "), theme.text_muted, false));
+    segs.push(ta_seg(ta_cat(tu_truncate(40, fp_field_label(field)), ta_s(": ")), theme.text_muted, false));
+    segs.push(ta_seg(fp_display_value(view, field), fg, false));
+    return ta_form_row(st, color, theme, width, &segs);
+}
+
+fn ta_form_picked(view: &FpView, field: &FpField, value: &JsonT) -> bool {
+    let idx: i64 = fp_answer_idx(view, ta_str_copy(field.key));
+    if idx < 0 { return false; };
+    match view.answers[idx].value {
+        JsonT::JArray(values) => { return fp_values_contains(&values, value); },
+        _ => { return fp_json_eq(&view.answers[idx].value, value); }
+    }
+    return false;
+}
+
+fn ta_form_option_rows(st: &TaState, color: Option<bool>, theme: &TtTheme, width: i64, view: &FpView, field: &FpField, index: i64, row: &FpRow, picked: bool, multi: bool, out: &Vec<Str>) {
+    let active: bool = index == view.selected;
+    let segs: Vec<TaSeg> = Vec::new();
+    segs.push(ta_seg(ta_s("  "), theme.text_base, false));
+    let num_fg: TtColor = theme.text_muted;
+    if active { num_fg = theme.text_formfield.focused; };
+    segs.push(ta_seg(ta_cat(ta_int_to_str(index + 1), ta_s(". ")), num_fg, false));
+    if multi {
+        let box_fg: TtColor = theme.text_muted;
+        if active { box_fg = theme.text_formfield.focused; } else if picked { box_fg = theme.text_formfield.selected; };
+        let box_text: Str = ta_s("[ ] ");
+        if picked { box_text = ta_cat3(ta_s("["), ta_ev_utf8(10003), ta_s("] ")); };
+        segs.push(ta_seg(box_text, box_fg, false));
+    };
+    let label_fg: TtColor = theme.text_formfield.base;
+    if active { label_fg = theme.text_formfield.focused; };
+    segs.push(ta_seg(tu_truncate(ta_max(1, width - 12), ta_str_copy(row.label)), label_fg, false));
+    if !multi && picked {
+        segs.push(ta_seg(ta_cat(ta_s(" "), ta_ev_utf8(10003)), theme.text_formfield.selected, false));
+    };
+    out.push(ta_form_row(st, color, theme, width, &segs));
+    if row.has_description && row.description.len > 0 {
+        let dsegs: Vec<TaSeg> = Vec::new();
+        let indent: Str = ta_s("     ");
+        if multi { indent = ta_s("         "); };
+        dsegs.push(ta_seg(indent, theme.text_muted, false));
+        dsegs.push(ta_seg(tu_truncate(ta_max(1, width - 14), ta_str_copy(row.description)), theme.text_muted, false));
+        out.push(ta_form_row(st, color, theme, width, &dsegs));
+    };
+}
+
+fn ta_form_custom_picked(view: &FpView, field: &FpField) -> bool {
+    let idx: i64 = fp_answer_idx(view, ta_str_copy(field.key));
+    if idx < 0 { return false; };
+    match view.answers[idx].value {
+        JsonT::JString(value) => { return ta_eq(value, view.text) && view.text.len > 0; },
+        JsonT::JArray(values) => {
+            let want: JsonT = JsonT::JString(ta_str_copy(view.text));
+            return fp_values_contains(&values, &want);
+        },
+        _ => { return false; }
+    }
+    return false;
+}
+
+fn ta_form_body(st: &TaState, color: Option<bool>, theme: &TtTheme, width: i64, view: &FpView, blank: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if fp_confirm(view) {
+        let i: i64 = 0;
+        while i < len(view.fields) {
+            out.push(ta_form_review_row(st, color, theme, width, view, &view.fields[i]));
+            i = i + 1;
+        }
+        return out;
+    };
+    let ci: i64 = fp_current_idx(view);
+    if ci < 0 { return out; };
+    let field: &FpField = &view.fields[ci];
+    let heading_text: Str = fp_field_label(field);
+    if field.has_description && field.description.len > 0 {
+        heading_text = ta_str_copy(field.description);
+    };
+    let hsegs: Vec<TaSeg> = Vec::new();
+    hsegs.push(ta_seg(ta_s("  "), theme.text_base, false));
+    hsegs.push(ta_seg(tu_truncate(ta_max(1, width - 4), heading_text), theme.text_base, false));
+    out.push(ta_form_row(st, color, theme, width, &hsegs));
+    out.push(ta_str_copy(blank));
+    if fp_textual(field) {
+        let segs: Vec<TaSeg> = Vec::new();
+        segs.push(ta_seg(ta_s("   "), theme.text_base, false));
+        if view.text.len == 0 {
+            segs.push(ta_seg(ta_s("Type your answer"), theme.text_muted, false));
+        } else {
+            segs.push(ta_seg(ta_str_copy(view.text), theme.text_base, false));
+        };
+        out.push(ta_form_row(st, color, theme, width, &segs));
+        return out;
+    };
+    let rows: Vec<FpRow> = fp_rows(field);
+    let multi: bool = ta_eq(field.type_, ta_s("multiselect"));
+    let i: i64 = 0;
+    while i < len(rows) {
+        ta_form_option_rows(st, color, theme, width, view, field, i, &rows[i], ta_form_picked(view, field, &rows[i].value), multi, &out);
+        i = i + 1;
+    }
+    if fp_has_custom(field) {
+        let label: Str = ta_str_copy(view.text);
+        if view.text.len == 0 { label = ta_s("Type your own answer"); };
+        let crow: FpRow = FpRow { value: JsonT::JNull, label: label, has_description: false, description: ta_s("") };
+        ta_form_option_rows(st, color, theme, width, view, field, len(rows), &crow, ta_form_custom_picked(view, field), multi, &out);
+    };
+    return out;
+}
+
+fn ta_form_hint(theme: &TtTheme, key: Str, label: Str, segs: &Vec<TaSeg>) {
+    segs.push(ta_seg(key, theme.text_base, false));
+    segs.push(ta_seg(ta_cat3(ta_s(" "), label, ta_s("  ")), theme.text_muted, false));
+}
+
+fn ta_form_footer(st: &TaState, color: Option<bool>, theme: &TtTheme, width: i64, view: &FpView) -> Str {
+    let hints: Vec<TaSeg> = Vec::new();
+    if !fp_single(view) {
+        ta_form_hint(theme, ta_ev_utf8(8646), ta_s("tab"), &hints);
+    };
+    let show_select: bool = false;
+    if !fp_confirm(view) && !view.editing {
+        let ci: i64 = fp_current_idx(view);
+        if ci >= 0 && !fp_textual(&view.fields[ci]) { show_select = true; };
+    };
+    if show_select {
+        ta_form_hint(theme, ta_cat(ta_ev_utf8(8593), ta_ev_utf8(8595)), ta_s("select"), &hints);
+    };
+    ta_form_hint(theme, ta_s("enter"), fp_action_label(view), &hints);
+    let esc_label: Str = ta_s("dismiss");
+    if view.editing { esc_label = ta_s("close"); };
+    ta_form_hint(theme, ta_s("esc"), esc_label, &hints);
+    let left_width: i64 = 2;
+    let i: i64 = 0;
+    while i < len(hints) {
+        left_width = left_width + tu_text_width(hints[i].text);
+        i = i + 1;
+    }
+    let gap: i64 = ta_max(1, width - 1 - left_width - tu_text_width(view.error) - 3);
+    let segs: Vec<TaSeg> = Vec::new();
+    segs.push(ta_seg(ta_s("  "), theme.text_muted, false));
+    let j: i64 = 0;
+    while j < len(hints) {
+        segs.push(ta_seg(ta_str_copy(hints[j].text), hints[j].fg, hints[j].bold));
+        j = j + 1;
+    }
+    segs.push(ta_seg(ti_spaces(gap), theme.text_muted, false));
+    segs.push(ta_seg(ta_str_copy(view.error), theme.text_feedback_error.base, false));
+    return ta_form_row(st, color, theme, width, &segs);
+}
+
+fn ta_form_section(rows: &Vec<Str>, blank: Str, out: &Vec<Str>) {
+    if len(rows) == 0 { return; };
+    let i: i64 = 0;
+    while i < len(rows) {
+        out.push(ta_str_copy(rows[i]));
+        i = i + 1;
+    }
+    out.push(blank);
+}
+
+fn ta_form_lines(st: &TaState, color: Option<bool>, width: i64, view: &FpView) -> Vec<Str> {
+    let theme: TtTheme = ta_current_theme(st);
+    let empty_segs: Vec<TaSeg> = Vec::new();
+    let blank: Str = ta_form_row(st, color, &theme, width, &empty_segs);
+    let out: Vec<Str> = Vec::new();
+    out.push(ta_str_copy(blank));
+    let title_rows: Vec<Str> = ta_form_title_row(st, color, &theme, width, view);
+    ta_form_section(&title_rows, ta_str_copy(blank), &out);
+    let tabs_rows: Vec<Str> = ta_form_tabs_row(st, color, &theme, width, view);
+    ta_form_section(&tabs_rows, ta_str_copy(blank), &out);
+    let body: Vec<Str> = ta_form_body(st, color, &theme, width, view, ta_str_copy(blank));
+    let i: i64 = 0;
+    while i < len(body) {
+        out.push(ta_str_copy(body[i]));
+        i = i + 1;
+    }
+    out.push(ta_str_copy(blank));
+    out.push(ta_form_footer(st, color, &theme, width, view));
+    out.push(blank);
+    return out;
+}
+
+struct TaFormMouseOut {
+    has: bool,
+    kind: i64,
+    answers: Vec<JsonTField>,
+}
+
+fn ta_form_mouse_none() -> TaFormMouseOut {
+    return TaFormMouseOut { has: false, kind: 0, answers: Vec::new() };
+}
+
+fn ta_form_tab_at(view: &FpView, inner: i64, tabs_row: i64, row: i64, col: i64) -> i64 {
+    if fp_single(view) || row != tabs_row { return 0 - 1; };
+    let labels: Vec<Str> = ta_form_tab_labels(view);
+    let total: i64 = 0;
+    let i: i64 = 0;
+    while i < len(labels) {
+        total = total + tu_text_width(labels[i]) + 2;
+        i = i + 1;
+    }
+    if total > inner - 8 { return 0 - 1; };
+    let start: i64 = 3;
+    let index: i64 = 0;
+    while index < len(labels) {
+        let stop: i64 = start + tu_text_width(labels[index]) + 2;
+        if col >= start && col < stop { return index; };
+        start = stop;
+        index = index + 1;
+    }
+    return 0 - 1;
+}
+
+fn ta_form_option_at(view: &FpView, body_top: i64, row: i64) -> i64 {
+    if fp_confirm(view) { return 0 - 1; };
+    let ci: i64 = fp_current_idx(view);
+    if ci < 0 { return 0 - 1; };
+    let field: &FpField = &view.fields[ci];
+    if fp_textual(field) { return 0 - 1; };
+    let rows: Vec<FpRow> = fp_rows(field);
+    let at: i64 = 0;
+    let index: i64 = 0;
+    while index < len(rows) {
+        let span: i64 = 1;
+        if rows[index].has_description && rows[index].description.len > 0 { span = 2; };
+        if row >= body_top + 2 + at && row < body_top + 2 + at + span { return index; };
+        at = at + span;
+        index = index + 1;
+    }
+    if fp_has_custom(field) && row == body_top + 2 + at { return len(rows); };
+    return 0 - 1;
+}
+
+fn ta_form_mouse_apply(st: &TaState, view: FpView) {
+    (*st.form).has = true;
+    (*st.form).view = view;
+}
+
+fn ta_form_mouse_step(st: &TaState, kind: TaMouseKind, x: i64, y: i64) -> TaFormMouseOut {
+    let form_opt: TaFormOpt = ta_visible_form(st);
+    if !form_opt.has { return ta_form_mouse_none(); };
+    let view: FpView = form_opt.view;
+    let w: i64 = ta_width(st);
+    let h: i64 = ta_height(st);
+    let layout: TaLayout = ta_layout_of(st, w);
+    let strip: i64 = 0;
+    if layout.tabs_horizontal { strip = 1; };
+    let pad: i64 = 2;
+    if layout.content_width < 44 { pad = 1; };
+    let inner: i64 = ta_max(1, layout.content_width - 2 * pad);
+    let form_len: i64 = len(ta_form_lines(st, Some(false), inner, &view));
+    let form_top: i64 = strip + (h - strip) - 1 - form_len;
+    let row: i64 = y - form_top;
+    let col: i64 = x - layout.tabs_width - pad;
+    if row < 0 || row >= form_len || col < 0 || col >= inner { return ta_form_mouse_none(); };
+    let title_rows: i64 = 0;
+    if view.title.len > 0 { title_rows = 2; };
+    let tabs_row: i64 = 1 + title_rows;
+    let body_top: i64 = tabs_row;
+    if !fp_single(&view) { body_top = tabs_row + 2; };
+    match kind {
+        TaMouseKind::TaMouseDrag => {
+            let index: i64 = ta_form_option_at(&view, body_top, row);
+            if index >= 0 {
+                ta_form_mouse_apply(st, fp_select_option(view, index));
+            };
+            return ta_form_mouse_none();
+        },
+        TaMouseKind::TaMousePressLeft => {
+            let index: i64 = ta_form_option_at(&view, body_top, row);
+            if index >= 0 {
+                ta_form_mouse_apply(st, fp_select_option(view, index));
+            };
+            return ta_form_mouse_none();
+        },
+        TaMouseKind::TaMouseRelease => {
+            let tab: i64 = ta_form_tab_at(&view, inner, tabs_row, row, col);
+            if tab >= 0 {
+                ta_form_mouse_apply(st, fp_select_tab(view, tab));
+                return ta_form_mouse_none();
+            };
+            let index: i64 = ta_form_option_at(&view, body_top, row);
+            if index < 0 { return ta_form_mouse_none(); };
+            let selected: FpView = fp_select_option(view, index);
+            let step: FpStep = fp_confirm_option(selected);
+            ta_form_mouse_apply(st, step.view);
+            if step.kind == 0 { return ta_form_mouse_none(); };
+            return TaFormMouseOut { has: true, kind: step.kind, answers: step.answers };
+        },
+        _ => { return ta_form_mouse_none(); }
+    }
+    return ta_form_mouse_none();
+}
+
+fn ta_queued_next_text(text: Str) -> Str {
+    let out: Str = ta_s("");
+    let i: i64 = 0;
+    while i < text.len {
+        let c: i64 = ta_byte(text, i);
+        if c == 10 {
+            out = ta_cat(out, ta_s(" "));
+        } else {
+            out = ta_cat(out, ta_byte_str(c));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_queued_dock_lines(st: &TaState, color: Option<bool>, width: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let queued: Vec<TaIndexedPending> = ta_queued_for_current(st);
+    if len(queued) == 0 { return out; };
+    let theme: TtTheme = ta_current_theme(st);
+    let next: Str = ta_queued_next_text(ta_str_copy(queued[0].entry.pending_text));
+    let label: Str = ta_cat(ta_int_to_str(len(queued)), ta_s(" queued"));
+    let inner: i64 = ta_max(1, width - 1 - 4);
+    let visible: Str = tu_truncate(inner, ta_cat3(label, ta_cat3(ta_s(" "), ta_ev_utf8(183), ta_s(" ")), next));
+    let rest: Str = ta_s("");
+    if visible.len > label.len {
+        rest = str_sub(visible, label.len as u64, (visible.len - label.len) as u64);
+    };
+    let rendered: Str = ta_cat(ta_styled_fg(st, color, theme.text_base, ta_str_copy(label)), ta_styled_fg(st, color, theme.text_muted, rest));
+    let bg: TtColor = theme.background_raised_base;
+    let border_row: Str = ta_cat(ta_styled_fg(st, color, theme.border_base, ta_ev_utf8(9475)), ta_styled_bg(st, color, bg, ti_spaces(ta_max(0, width - 1))));
+    out.push(ta_str_copy(border_row));
+    out.push(ta_cat(ta_styled_fg(st, color, theme.border_base, ta_ev_utf8(9475)), ta_styled_bg(st, color, bg, ta_cat3(ta_s("  "), rendered, ta_cat(ti_spaces(ta_max(0, inner - tu_text_width(visible))), ta_s("  "))))));
+    out.push(border_row);
+    out.push(tu_pad(width, ta_s("")));
+    return out;
+}
+
+struct TaLocSeg {
+    text: Str,
+    fg: TtColor,
+}
+
+fn ta_location_row(st: &TaState, color: Option<bool>, theme: &TtTheme, width: i64, bg: TtColor, segments: &Vec<TaLocSeg>) -> Str {
+    let visible: i64 = 1;
+    let i: i64 = 0;
+    while i < len(segments) {
+        visible = visible + tu_text_width(segments[i].text);
+        i = i + 1;
+    }
+    let out: Str = ta_styled_fg_bg(st, color, theme.background_action_primary.focused, bg, false, ta_ev_utf8(9475));
+    let j: i64 = 0;
+    while j < len(segments) {
+        out = ta_cat(out, ta_styled_fg_bg(st, color, segments[j].fg, bg, false, ta_str_copy(segments[j].text)));
+        j = j + 1;
+    }
+    return ta_cat(out, ta_styled_bg(st, color, bg, ti_spaces(ta_max(0, width - visible))));
+}
+
+fn ta_location_missing_lines(st: &TaState, color: Option<bool>, width: i64, directory: Str) -> Vec<Str> {
+    let theme: TtTheme = ta_current_theme(st);
+    let raised: TtColor = theme.background_raised_base;
+    let actions_bg: TtColor = tt_decrease(&theme, raised, 1);
+    let shown: Str = tul_truncate_middle(tul_abbreviate_home(ta_str_copy((*st.screens).home), directory), 72);
+    let out: Vec<Str> = Vec::new();
+    let empty: Vec<TaLocSeg> = Vec::new();
+    out.push(ta_location_row(st, color, &theme, width, raised, &empty));
+    let segs1: Vec<TaLocSeg> = Vec::new();
+    segs1.push(TaLocSeg { text: ta_s("  "), fg: theme.text_base });
+    segs1.push(TaLocSeg { text: ta_cat(ta_ev_utf8(9651), ta_s(" ")), fg: theme.text_feedback_warning.base });
+    segs1.push(TaLocSeg { text: ta_s("Session location unavailable"), fg: theme.text_base });
+    out.push(ta_location_row(st, color, &theme, width, raised, &segs1));
+    out.push(ta_location_row(st, color, &theme, width, raised, &empty));
+    let segs2: Vec<TaLocSeg> = Vec::new();
+    segs2.push(TaLocSeg { text: ta_s("    "), fg: theme.text_muted });
+    segs2.push(TaLocSeg { text: tu_truncate(ta_max(1, width - 5), shown), fg: theme.text_muted });
+    out.push(ta_location_row(st, color, &theme, width, raised, &segs2));
+    out.push(ta_location_row(st, color, &theme, width, raised, &empty));
+    let segs3: Vec<TaLocSeg> = Vec::new();
+    segs3.push(TaLocSeg { text: ta_s("    "), fg: theme.text_base });
+    segs3.push(TaLocSeg { text: tu_truncate(ta_max(1, width - 5), ta_s("Choose another directory to continue this session.")), fg: theme.text_base });
+    out.push(ta_location_row(st, color, &theme, width, raised, &segs3));
+    out.push(ta_location_row(st, color, &theme, width, raised, &empty));
+    let segs4: Vec<TaLocSeg> = Vec::new();
+    segs4.push(TaLocSeg { text: ta_s("  "), fg: theme.text_base });
+    segs4.push(TaLocSeg { text: ta_s("Choose directory"), fg: theme.text_base });
+    segs4.push(TaLocSeg { text: ti_spaces(ta_max(1, width - 2 - 16 - 13 - 2)), fg: theme.text_muted });
+    segs4.push(TaLocSeg { text: ta_s("enter confirm"), fg: theme.text_muted });
+    out.push(ta_location_row(st, color, &theme, width, actions_bg, &segs4));
+    return out;
+}
+
+fn ta_compaction_queued_lines(st: &TaState, color: Option<bool>, width: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if !ta_compaction_queued_visible(st) { return out; };
+    let theme: TtTheme = ta_current_theme(st);
+    let label: Str = ta_cat3(ta_s(" "), ta_ev_utf8(9671), ta_s(" Compaction queued "));
+    let label_w: i64 = tu_text_width(label);
+    let side: i64 = ta_max(0, (width - label_w) / 2);
+    let right: i64 = ta_max(0, width - label_w - side);
+    out.push(ta_s(""));
+    out.push(ta_cat3(ta_styled_fg(st, color, theme.border_base, ta_repeat(ta_ev_utf8(9472), side)), ta_styled_fg(st, color, theme.text_muted, label), ta_styled_fg(st, color, theme.border_base, ta_repeat(ta_ev_utf8(9472), right))));
+    return out;
+}
+
+fn ta_tm_split_char(text: Str, byte: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let start: i64 = 0;
+    let i: i64 = 0;
+    while i < text.len {
+        if ta_byte(text, i) == byte {
+            out.push(str_sub(text, start as u64, (i - start) as u64));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    out.push(str_sub(text, start as u64, (text.len - start) as u64));
+    return out;
+}
+
+fn ta_tm_split_long(width: i64, word: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if word.len == 0 {
+        out.push(ta_s(""));
+        return out;
+    };
+    let rest: Str = word;
+    while tu_text_width(rest) > width {
+        let head: Str = tu_truncate(width, ta_str_copy(rest));
+        out.push(ta_str_copy(head));
+        rest = str_sub(rest, head.len as u64, (rest.len - head.len) as u64);
+    }
+    out.push(rest);
+    return out;
+}
+
+fn ta_tm_wrap_line(width: i64, line: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if line.len == 0 {
+        out.push(ta_s(""));
+        return out;
+    };
+    let words: Vec<Str> = ta_tm_split_char(line, 32);
+    let current: Str = ta_s("");
+    let current_w: i64 = 0;
+    let i: i64 = 0;
+    while i < len(words) {
+        let word_w: i64 = tu_text_width(words[i]);
+        let candidate_w: i64 = word_w;
+        if current.len > 0 { candidate_w = current_w + 1 + word_w; };
+        if candidate_w <= width {
+            if current.len == 0 {
+                current = ta_str_copy(words[i]);
+            } else {
+                current = ta_cat3(current, ta_s(" "), ta_str_copy(words[i]));
+            };
+            current_w = candidate_w;
+        } else if word_w > width {
+            let chunks: Vec<Str> = ta_tm_split_long(width, ta_str_copy(words[i]));
+            out.push(ta_str_copy(current));
+            let j: i64 = 0;
+            while j + 1 < len(chunks) {
+                out.push(ta_str_copy(chunks[j]));
+                j = j + 1;
+            }
+            current = ta_str_copy(chunks[len(chunks) - 1]);
+            current_w = tu_text_width(current);
+        } else {
+            out.push(ta_str_copy(current));
+            current = ta_str_copy(words[i]);
+            current_w = word_w;
+        };
+        i = i + 1;
+    }
+    out.push(current);
+    let kept: Vec<Str> = Vec::new();
+    let k: i64 = 0;
+    while k < len(out) {
+        if out[k].len > 0 { kept.push(ta_str_copy(out[k])); };
+        k = k + 1;
+    }
+    return kept;
+}
+
+fn ta_tm_wrap(width_in: i64, text: Str) -> Vec<Str> {
+    let width: i64 = ta_max(1, width_in);
+    let out: Vec<Str> = Vec::new();
+    let lines: Vec<Str> = ta_tm_split_char(text, 10);
+    let i: i64 = 0;
+    while i < len(lines) {
+        let wrapped: Vec<Str> = ta_tm_wrap_line(width, ta_str_copy(lines[i]));
+        let j: i64 = 0;
+        while j < len(wrapped) {
+            out.push(ta_str_copy(wrapped[j]));
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_tm_json_string(fields: &Vec<JsonField>, key: Str) -> Option<Str> {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if ta_eq(fields[i].key, key) {
+            match fields[i].value {
+                Json::Text(s) => { return Some(ta_str_copy(s)); },
+                _ => { return None; }
+            };
+        };
+        i = i + 1;
+    }
+    return None;
+}
+
+fn ta_tm_chip(st: &TaState, color: Option<bool>, theme: &TtTheme, label: Str, value: Str) -> Str {
+    let step: i64 = 200;
+    match theme.mode {
+        TtMode::Light => { step = 300; },
+        TtMode::Dark => { step = 200; }
+    };
+    let accent: TtHueGet = tt_hue_get(&theme.hue.accent, step);
+    let head: Str = ta_styled(st, color, true, theme.background_raised_base, true, accent.color, true, ta_cat3(ta_s(" "), label, ta_s(" ")));
+    let tail: Str = ta_styled_fg_bg(st, color, theme.text_muted, tt_decrease(theme, theme.background_raised_base, 1), false, ta_cat3(ta_s(" "), value, ta_s(" ")));
+    return ta_cat(head, tail);
+}
+
+fn ta_tm_user_line(st: &TaState, color: Option<bool>, theme: &TtTheme, inner: i64, visible: Str, rendered: Str) -> Str {
+    let head: Str = ta_styled_fg(st, color, theme.border_base, ta_ev_utf8(9475));
+    let body: Str = ta_cat3(ta_s("  "), rendered, ta_cat(ti_spaces(ta_max(0, inner - tu_text_width(visible))), ta_s("  ")));
+    return ta_cat(head, ta_styled_bg(st, color, theme.background_raised_base, body));
+}
+
+fn ta_tm_file_chip_name(fields: &Vec<JsonField>) -> Option<Str> {
+    let name_opt: Option<Str> = ta_tm_json_string(fields, ta_s("name"));
+    match name_opt {
+        Some(name) => { return Some(name); },
+        None => {}
+    };
+    let i: i64 = 0;
+    while i < len(fields) {
+        if ta_eq(fields[i].key, ta_s("source")) {
+            match fields[i].value {
+                Json::Obj(source) => { return ta_tm_json_string(&source, ta_s("uri")); },
+                _ => { return Some(ta_s("attachment")); }
+            };
+        };
+        i = i + 1;
+    }
+    return Some(ta_s("attachment"));
+}
+
+fn ta_tm_user_lines(st: &TaState, color: Option<bool>, theme: &TtTheme, width: i64, text: Str, files: &Vec<Json>) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if ta_trim(ta_str_copy(text)).len == 0 && len(files) == 0 { return out; };
+    let inner: i64 = ta_max(1, width - 1 - 4);
+    let blank: Str = ta_tm_user_line(st, color, theme, inner, ta_s(""), ta_s(""));
+    out.push(ta_str_copy(blank));
+    if ta_trim(ta_str_copy(text)).len > 0 {
+        let wrapped: Vec<Str> = ta_tm_wrap(inner, text);
+        let i: i64 = 0;
+        while i < len(wrapped) {
+            out.push(ta_tm_user_line(st, color, theme, inner, ta_str_copy(wrapped[i]), ta_styled_fg_bg(st, color, theme.text_base, theme.background_raised_base, false, ta_str_copy(wrapped[i]))));
+            i = i + 1;
+        }
+    };
+    let j: i64 = 0;
+    while j < len(files) {
+        match files[j] {
+            Json::Obj(fields) => {
+                let mime: Str = ta_s("");
+                match ta_tm_json_string(&fields, ta_s("mime")) {
+                    Some(m) => { mime = m; },
+                    None => {}
+                };
+                let label: Str = ta_s("file");
+                if ta_eq(mime, ta_s("application/x-directory")) { label = ta_s("dir"); };
+                match ta_tm_file_chip_name(&fields) {
+                    Some(name) => {
+                        let visible: Str = ta_cat3(ta_s(" "), label, ta_cat3(ta_s("  "), ta_str_copy(name), ta_s(" ")));
+                        out.push(ta_tm_user_line(st, color, theme, inner, visible, ta_tm_chip(st, color, theme, label, name)));
+                    },
+                    None => {}
+                };
+            },
+            _ => {}
+        };
+        j = j + 1;
+    }
+    out.push(blank);
+    return out;
+}
+
+fn ta_pa_chips_of(files: &Vec<TiFileChip>) -> Vec<PaFileChip> {
+    let out: Vec<PaFileChip> = Vec::new();
+    let i: i64 = 0;
+    while i < len(files) {
+        out.push(PaFileChip {
+            uri: ta_str_copy(files[i].uri),
+            name: ta_opt_str_copy(&files[i].name),
+            path: ta_opt_str_copy(&files[i].path),
+            label: ta_str_copy(files[i].label),
+            start: files[i].start,
+            stop: files[i].stop,
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_steer_pending_lines(g: &TaGlobals, st: &TaState, color: Option<bool>, width: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let entries: Vec<TaIndexedPending> = ta_pending_for_current(st);
+    let steer: Vec<TaIndexedPending> = Vec::new();
+    let i: i64 = 0;
+    while i < len(entries) {
+        match entries[i].entry.pending_delivery {
+            TaDelivery::TaSteer => { steer.push(entries[i]); },
+            TaDelivery::TaQueue => {}
+        };
+        i = i + 1;
+    }
+    if len(steer) == 0 { return out; };
+    let theme: TtTheme = ta_current_theme(st);
+    out.push(tu_pad(width, ta_s("")));
+    let j: i64 = 0;
+    while j < len(steer) {
+        let files: Vec<Json> = Vec::new();
+        let pa_files: Vec<PaFileChip> = ta_pa_chips_of(&steer[j].entry.pending_files);
+        match pa_files_json(&(*g.host).pa_host, &pa_files) {
+            Some(items) => { files = items; },
+            None => {}
+        };
+        let lines: Vec<Str> = ta_tm_user_lines(st, color, &theme, width, ta_str_copy(steer[j].entry.pending_text), &files);
+        let k: i64 = 0;
+        while k < len(lines) {
+            out.push(ta_str_copy(lines[k]));
+            k = k + 1;
+        }
+        j = j + 1;
+    }
+    return out;
+}
+
+
+
 
 fn ta_tab_menu_closed(g: &TaGlobals, st: &TaState, index: i64, cell: &TaActionCell) {
     if index <= 0 { ta_act_set_0(cell, 0, ta_s("")); return; };

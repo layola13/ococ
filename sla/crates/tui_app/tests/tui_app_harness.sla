@@ -1449,6 +1449,329 @@ fn h_s5b_cases(g: &TaGlobals, st: &TaState) {
     h_s5b_feature(g, st);
 }
 
+
+// ---- S5c: rendered lines ----
+
+fn h_esc2(s: Str) -> Str {
+    let out: Str = ta_s("");
+    let i: i64 = 0;
+    while i < s.len {
+        let c: i64 = ta_byte(s, i);
+        if c == 10 {
+            out = ta_cat(out, ta_s("\\n"));
+        } else if c == 27 {
+            out = ta_cat(out, ta_s("\\e"));
+        } else if c < 32 || c == 127 {
+            out = ta_cat(out, ta_s("\\x"));
+            out = ta_cat(out, ta_byte_str(h_hex_digit(c / 16)));
+            out = ta_cat(out, ta_byte_str(h_hex_digit(c - (c / 16) * 16)));
+        } else {
+            out = ta_cat(out, ta_sub(s, i, 1));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_hex_digit(n: i64) -> i64 {
+    if n < 10 { return 48 + n; };
+    return 87 + n;
+}
+
+fn h_dump_lines(tag: Str, lines: Vec<Str>) {
+    h_kvi(ta_cat(tag, ta_s(".count")), len(lines));
+    let i: i64 = 0;
+    while i < len(lines) {
+        h_p(ta_cat3(tag, ta_cat(ta_s("["), ta_cat(ta_int_to_str(i), ta_s("] "))), h_esc2(ta_str_copy(lines[i]))));
+        i = i + 1;
+    }
+}
+
+fn h_s5c_option(display: Str, description: Option<Str>, kind: TiOptionKind) -> TiCompletionOption {
+    return TiCompletionOption {
+        display: display, value: ta_str_copy(display), description: description,
+        kind: kind, is_directory: false, aliases: Vec::new(),
+        queueable: false, takes_arguments: false, command_id: None,
+    };
+}
+
+fn h_s5c_ac(st: &TaState) {
+    h_p(ta_s("case s5c_ac"));
+    let options: Vec<TiCompletionOption> = Vec::new();
+    options.push(h_s5c_option(ta_s("/help"), Some(ta_s("Show  help   text")), TiOptionKind::TiOCommand));
+    options.push(h_s5c_option(ta_s("/sessions"), None, TiOptionKind::TiOCommand));
+    options.push(h_s5c_option(ta_s("@deploy"), Some(ta_s("Deploy it")), TiOptionKind::TiOSkill));
+    options.push(h_s5c_option(ta_s("src/main.ml"), None, TiOptionKind::TiOFile));
+    (*st.input).autocomplete = Some(TiAutocomplete { mode: TiAutocompleteMode::TiCommand, index: 0, query: ta_s("h"), options: options, selected: 1 });
+    h_dump_lines(ta_s("ac"), ta_autocomplete_lines(st, None, 40));
+    h_dump_lines(ta_s("ac.nc"), ta_autocomplete_lines(st, Some(false), 40));
+    let many: Vec<TiCompletionOption> = Vec::new();
+    let i: i64 = 0;
+    while i < 12 {
+        many.push(h_s5c_option(ta_cat(ta_s("opt"), ta_int_to_str(i)), None, TiOptionKind::TiOFile));
+        i = i + 1;
+    }
+    (*st.input).autocomplete = Some(TiAutocomplete { mode: TiAutocompleteMode::TiReference, index: 0, query: ta_s("o"), options: many, selected: 11 });
+    h_dump_lines(ta_s("ac.many"), ta_autocomplete_lines(st, Some(false), 30));
+    (*st.input).autocomplete = Some(TiAutocomplete { mode: TiAutocompleteMode::TiReference, index: 0, query: ta_s("z"), options: Vec::new(), selected: 0 });
+    h_dump_lines(ta_s("ac.empty"), ta_autocomplete_lines(st, Some(false), 40));
+    (*st.input).autocomplete = None;
+    h_dump_lines(ta_s("ac.none"), ta_autocomplete_lines(st, Some(false), 40));
+}
+
+fn h_s5c_prompt(st: &TaState) {
+    h_p(ta_s("case s5c_prompt"));
+    (*st.input).text = ta_s("");
+    (*st.input).cursor = 0;
+    (*st.input).mode = TiMode::TiNormal;
+    ta_sync_input(st);
+    h_dump_lines(ta_s("prompt.empty"), ta_prompt_lines(st, None, 40, 24));
+    (*st.input).text = ta_s("hello world this is a long prompt text that wraps around the inner width nicely");
+    (*st.input).cursor = (*st.input).text.len;
+    ta_sync_input(st);
+    h_dump_lines(ta_s("prompt.wrap"), ta_prompt_lines(st, None, 40, 24));
+    h_dump_lines(ta_s("prompt.nc"), ta_prompt_lines(st, Some(false), 40, 24));
+    (*st.input).mode = TiMode::TiShell;
+    ta_sync_input(st);
+    h_dump_lines(ta_s("prompt.shell"), ta_prompt_lines(st, None, 40, 24));
+    (*st.input).mode = TiMode::TiNormal;
+    ta_sync_input(st);
+    h_dump_lines(ta_s("prompt.narrow"), ta_prompt_lines(st, Some(false), 20, 24));
+    (*st.input).text = ta_s("line one\nline two is here");
+    (*st.input).cursor = (*st.input).text.len;
+    ta_sync_input(st);
+    h_dump_lines(ta_s("prompt.multi"), ta_prompt_lines(st, Some(false), 40, 24));
+}
+
+fn h_s5c_slots(st: &TaState) {
+    h_p(ta_s("case s5c_slots"));
+    let texts: Vec<TscSlotText> = Vec::new();
+    texts.push(TscSlotText { placement: ta_s("append"), path: ta_s("home.footer"), text: ta_s("FOOT-APPEND") });
+    texts.push(TscSlotText { placement: ta_s("before"), path: ta_s("home.footer"), text: ta_s("FOOT-BEFORE") });
+    texts.push(TscSlotText { placement: ta_s("replace"), path: ta_s("prompt.footer.status"), text: ta_s("STATUS-REPLACED") });
+    texts.push(TscSlotText { placement: ta_s("append"), path: ta_s("prompt.footer.status.inner"), text: ta_s("SWALLOWED") });
+    texts.push(TscSlotText { placement: ta_s("append"), path: ta_s("nope.deep"), text: ta_s("NOWHERE") });
+    (*st.screens).plugin_slot_texts = texts;
+    let children: Vec<Str> = Vec::new();
+    children.push(ta_s("child1"));
+    children.push(ta_s("child2"));
+    h_dump_lines(ta_s("slot.home"), ta_slot_compose(st, ta_s("home.footer"), children));
+    let children2: Vec<Str> = Vec::new();
+    children2.push(ta_s("status-child"));
+    h_dump_lines(ta_s("slot.status"), ta_slot_compose(st, ta_s("prompt.footer.status"), children2));
+    let children3: Vec<Str> = Vec::new();
+    children3.push(ta_s("x"));
+    h_kv(ta_s("slot.inline"), h_esc2(ta_slot_compose_inline(st, ta_s("home.footer"), children3)));
+    h_s5c_slot_input(st);
+}
+
+fn h_dump_slot_input(st: &TaState) {
+    let input: TaSlotInput = ta_plugin_slot_input(st);
+    h_p(ta_cat3(ta_s("slotinput name="), h_esc(input.name), ta_cat3(ta_s(" pres="), input.presentation, ta_cat3(ta_s(" width="), ta_int_to_str(input.width), ta_cat(ta_s(" focused="), ta_int_to_str(h_b01(input.focused)))))));
+}
+
+fn h_s5c_slot_input(st: &TaState) {
+    (*st.screens).plugin_panel = None;
+    (*st.scalars).plugin_panel_focused = false;
+    h_dump_slot_input(st);
+    (*st.screens).plugin_panel = Some(TscPanelTarget { plugin: ta_s("p1"), name: ta_s("Panel One"), presentation: ta_s("modal") });
+    (*st.scalars).plugin_panel_focused = true;
+    h_dump_slot_input(st);
+    let texts: Vec<TscSlotText> = Vec::new();
+    texts.push(TscSlotText { placement: ta_s("append"), path: ta_s("app"), text: ta_s("APP") });
+    let events: Vec<TaSlotEvent> = Vec::new();
+    events.push(TaSlotEvent::TaSlotPanelToggle(ta_s("drawer")));
+    ta_apply_plugin_slots(st, texts, &events);
+    h_dump_slot_input(st);
+    let events2: Vec<TaSlotEvent> = Vec::new();
+    events2.push(TaSlotEvent::TaSlotPanelClose);
+    events2.push(TaSlotEvent::TaSlotPanelFocus);
+    let texts2: Vec<TscSlotText> = Vec::new();
+    ta_apply_plugin_slots(st, texts2, &events2);
+    h_dump_slot_input(st);
+    h_kvi(ta_s("slottexts"), len((*st.screens).plugin_slot_texts));
+    let ac: Vec<Str> = Vec::new();
+    ac.push(ta_s("A"));
+    ac.push(ta_s("B"));
+    let lines: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < 8 {
+        lines.push(ta_cat(ta_s("L"), ta_int_to_str(i)));
+        i = i + 1;
+    }
+    h_dump_lines(ta_s("overlay"), ta_overlay_autocomplete(5, &ac, &lines));
+    h_dump_lines(ta_s("overlay.big"), ta_overlay_autocomplete(1, &ac, &lines));
+}
+
+fn h_s5c_field(key: Str, title: Str, type_: Str, required: bool, custom: bool) -> FpField {
+    return FpField {
+        key: key, has_title: true, title: title, has_description: false,
+        description: ta_s(""), type_: type_, required: required,
+        custom: custom, has_default: false, default: ta_s(""),
+        options: Vec::new(),
+    };
+}
+
+fn h_s5c_fields() -> Vec<FpField> {
+    let fields: Vec<FpField> = Vec::new();
+    let name_f: FpField = h_s5c_field(ta_s("name"), ta_s("Name"), ta_s("string"), true, false);
+    name_f.has_description = true;
+    name_f.description = ta_s("Your name");
+    fields.push(name_f);
+    let color_f: FpField = h_s5c_field(ta_s("color"), ta_s("Color"), ta_s("string"), false, true);
+    color_f.options.push(FpOption { value: ta_s("x"), label: ta_s("Xray"), has_description: true, description: ta_s("Ex desc") });
+    color_f.options.push(FpOption { value: ta_s("y"), label: ta_s("Yankee"), has_description: false, description: ta_s("") });
+    fields.push(color_f);
+    let tags_f: FpField = h_s5c_field(ta_s("tags"), ta_s("Tags"), ta_s("multiselect"), false, false);
+    tags_f.options.push(FpOption { value: ta_s("a"), label: ta_s("Alpha"), has_description: false, description: ta_s("") });
+    tags_f.options.push(FpOption { value: ta_s("b"), label: ta_s("Beta"), has_description: true, description: ta_s("Bee") });
+    fields.push(tags_f);
+    fields.push(h_s5c_field(ta_s("agree"), ta_s("Agree"), ta_s("boolean"), true, false));
+    return fields;
+}
+
+fn h_s5c_form(st: &TaState) {
+    h_p(ta_s("case s5c_form"));
+    let view: FpView = fp_create_view(ta_s("Survey"), h_s5c_fields());
+    h_dump_lines(ta_s("form.t0"), ta_form_lines(st, Some(true), 50, &view));
+    h_dump_lines(ta_s("form.t0nc"), ta_form_lines(st, Some(false), 50, &view));
+    view.tab = 1;
+    view.selected = 1;
+    view.text = ta_s("zz");
+    h_dump_lines(ta_s("form.t1"), ta_form_lines(st, Some(false), 50, &view));
+    let view2: FpView = fp_set_answer(view, ta_s("color"), JsonT::JString(ta_s("zz")));
+    h_dump_lines(ta_s("form.t1picked"), ta_form_lines(st, Some(false), 50, &view2));
+    view2.tab = 2;
+    view2.selected = 0;
+    let tags: Vec<JsonT> = Vec::new();
+    tags.push(JsonT::JString(ta_s("a")));
+    let view3: FpView = fp_set_answer(view2, ta_s("tags"), JsonT::JArray(tags));
+    h_dump_lines(ta_s("form.t2"), ta_form_lines(st, Some(false), 50, &view3));
+    view3.tab = 3;
+    view3.selected = 0;
+    h_dump_lines(ta_s("form.t3"), ta_form_lines(st, Some(false), 50, &view3));
+    h_s5c_form_review(st, view3);
+}
+
+fn h_s5c_form_review(st: &TaState, view: FpView) {
+    let v: FpView = fp_set_answer(view, ta_s("name"), JsonT::JString(ta_s("Al")));
+    let tags: Vec<JsonT> = Vec::new();
+    tags.push(JsonT::JString(ta_s("a")));
+    tags.push(JsonT::JString(ta_s("b")));
+    let v2: FpView = fp_set_answer(v, ta_s("tags"), JsonT::JArray(tags));
+    let v3: FpView = fp_set_answer(v2, ta_s("color"), JsonT::JString(ta_s("x")));
+    v3.tab = 4;
+    h_dump_lines(ta_s("form.review"), ta_form_lines(st, Some(false), 50, &v3));
+    let v4: FpView = fp_set_answer(v3, ta_s("agree"), JsonT::JBool(true));
+    h_dump_lines(ta_s("form.review2"), ta_form_lines(st, Some(false), 50, &v4));
+    v4.tab = 1;
+    v4.error = ta_s("Bad value");
+    h_dump_lines(ta_s("form.err"), ta_form_lines(st, Some(false), 50, &v4));
+    h_dump_lines(ta_s("form.narrow"), ta_form_lines(st, Some(false), 30, &v4));
+    let single_fields: Vec<FpField> = Vec::new();
+    single_fields.push(h_s5c_field(ta_s("agree"), ta_s("Agree"), ta_s("boolean"), true, false));
+    let single: FpView = fp_create_view(ta_s(""), single_fields);
+    h_dump_lines(ta_s("form.single"), ta_form_lines(st, Some(false), 50, &single));
+}
+
+fn h_dump_form_view(st: &TaState) {
+    let view: FpView = (*st.form).view;
+    h_p(ta_cat3(ta_s("formview tab="), ta_int_to_str(view.tab), ta_cat3(ta_s(" sel="), ta_int_to_str(view.selected), ta_cat3(ta_s(" text="), h_esc(view.text), ta_cat3(ta_s(" err="), h_esc(view.error), ta_cat(ta_s(" ed="), ta_int_to_str(h_b01(view.editing))))))));
+}
+
+fn h_dump_form_mouse(out: TaFormMouseOut) {
+    if !out.has {
+        h_p(ta_s("formmouse none"));
+        return;
+    };
+    let ans: Str = ta_s("");
+    let i: i64 = 0;
+    while i < len(out.answers) {
+        if i > 0 { ans = ta_cat(ans, ta_s(",")); };
+        ans = ta_cat3(ans, ta_str_copy(out.answers[i].key), ta_cat(ta_s("="), h_json_str(&out.answers[i].value)));
+        i = i + 1;
+    }
+    h_p(ta_cat3(ta_s("formmouse kind="), ta_int_to_str(out.kind), ta_cat(ta_s(" ans="), ans)));
+}
+
+fn h_s5c_form_mouse(st: &TaState) {
+    h_p(ta_s("case s5c_form_mouse"));
+    let view: FpView = fp_create_view(ta_s("Survey"), h_s5c_fields());
+    ta_set_form_prompt(st, true, view);
+    let layout: TaLayout = ta_layout_of(st, ta_width(st));
+    let pad: i64 = 2;
+    if layout.content_width < 44 { pad = 1; };
+    let inner: i64 = ta_max(1, layout.content_width - 2 * pad);
+    let form_len: i64 = len(ta_form_lines(st, Some(false), inner, &view));
+    let strip: i64 = 0;
+    if layout.tabs_horizontal { strip = 1; };
+    let form_top: i64 = strip + (ta_height(st) - strip) - 1 - form_len;
+    let x0: i64 = layout.tabs_width + pad;
+    h_dump_form_mouse(ta_form_mouse_step(st, TaMouseKind::TaMouseRelease, x0 + 10, form_top + 3));
+    h_dump_form_view(st);
+    h_dump_form_mouse(ta_form_mouse_step(st, TaMouseKind::TaMouseDrag, x0 + 5, form_top + 8));
+    h_dump_form_view(st);
+    h_dump_form_mouse(ta_form_mouse_step(st, TaMouseKind::TaMouseRelease, x0 + 5, form_top + 8));
+    h_dump_form_view(st);
+    h_dump_form_mouse(ta_form_mouse_step(st, TaMouseKind::TaMouseRelease, 0, 0));
+    h_dump_form_view(st);
+    h_dump_form_mouse(ta_form_mouse_step(st, TaMouseKind::TaMouseScrollDown, x0 + 5, form_top + 8));
+    h_dump_form_view(st);
+    ta_set_form_prompt(st, false, view);
+}
+
+fn h_s5c_pending(st: &TaState, id: Str, text: Str, delivery: TaDelivery, files: Vec<TiFileChip>) {
+    (*st.lists_c).queued.push(TaPendingPrompt {
+        pending_session_id: ta_session_id(st),
+        pending_id: id,
+        pending_text: text,
+        pending_files: files,
+        pending_mentions: Vec::new(),
+        pending_delivery: delivery,
+        pending_admitted_at: 1767225600000,
+    });
+}
+
+fn h_s5c_dock(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case s5c_dock"));
+    (*st.lists_c).queued = Vec::new();
+    h_dump_lines(ta_s("dock.empty"), ta_queued_dock_lines(st, Some(false), 40));
+    h_s5c_pending(st, ta_s("q1"), ta_s("first\nline here"), TaDelivery::TaQueue, Vec::new());
+    h_s5c_pending(st, ta_s("q2"), ta_s("second prompt"), TaDelivery::TaQueue, Vec::new());
+    h_dump_lines(ta_s("dock"), ta_queued_dock_lines(st, None, 40));
+    h_dump_lines(ta_s("dock.nc"), ta_queued_dock_lines(st, Some(false), 40));
+    h_dump_lines(ta_s("steer.none"), ta_steer_pending_lines(g, st, Some(false), 40));
+    let files: Vec<TiFileChip> = Vec::new();
+    files.push(TiFileChip { uri: ta_s("data:image/png;base64,AAAA"), name: Some(ta_s("pic.png")), path: None, label: ta_s("[Image 1]"), start: 0, stop: 9 });
+    h_s5c_pending(st, ta_s("s1"), ta_s("steer this please and wrap the words around"), TaDelivery::TaSteer, files);
+    h_s5c_pending(st, ta_s("s2"), ta_s(""), TaDelivery::TaSteer, Vec::new());
+    h_dump_lines(ta_s("steer"), ta_steer_pending_lines(g, st, None, 40));
+    h_dump_lines(ta_s("steer.nc"), ta_steer_pending_lines(g, st, Some(false), 40));
+    (*st.lists_c).queued = Vec::new();
+}
+
+fn h_s5c_misc(st: &TaState) {
+    h_p(ta_s("case s5c_misc"));
+    h_dump_lines(ta_s("loc"), ta_location_missing_lines(st, None, 50, ta_s("/home/u/projects/very/long/path/that/keeps/going/and/going/deeper/still/more")));
+    h_dump_lines(ta_s("loc.nc"), ta_location_missing_lines(st, Some(false), 50, ta_s("/other/dir")));
+    h_dump_lines(ta_s("loc.narrow"), ta_location_missing_lines(st, Some(false), 20, ta_s("/home/u/x")));
+    h_dump_lines(ta_s("comp.none"), ta_compaction_queued_lines(st, Some(false), 40));
+    (*st.scalars).compaction_queued = Some(TaCompactionQueued { session_id: ta_session_id(st), count: 0 });
+    h_dump_lines(ta_s("comp"), ta_compaction_queued_lines(st, None, 40));
+    h_dump_lines(ta_s("comp.nc"), ta_compaction_queued_lines(st, Some(false), 40));
+    (*st.scalars).compaction_queued = None;
+}
+
+fn h_s5c_cases(g: &TaGlobals, st: &TaState) {
+    h_s5c_ac(st);
+    h_s5c_prompt(st);
+    h_s5c_slots(st);
+    h_s5c_form(st);
+    h_s5c_form_mouse(st);
+    h_s5c_dock(g, st);
+    h_s5c_misc(st);
+}
+
 fn main() {
     let g: TaGlobals = ta_globals_new(ta_host_empty());
     let st: TaState = h_setup(&g);
@@ -1472,6 +1795,7 @@ fn main() {
     h_s4c_cases(&g, &st);
     h_s5a_cases(&g, &st);
     h_s5b_cases(&g, &st);
+    h_s5c_cases(&g, &st);
 }
 
 fn h_setup(g: &TaGlobals) -> TaState {
