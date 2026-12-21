@@ -22,17 +22,17 @@ fn h_esc(s: Str) -> Str {
 
 fn h_esc_byte(out: Vec<u8>, b: i64) -> Vec<u8> {
     if b == 34 {
-        out = pa_push_byte(out, 92);
-        return pa_push_byte(out, 34);
+        pa_push_byte(&out, 92);
+        pa_push_byte(&out, 34); return out;
     };
     if b == 92 {
-        out = pa_push_byte(out, 92);
-        return pa_push_byte(out, 92);
+        pa_push_byte(&out, 92);
+        pa_push_byte(&out, 92); return out;
     };
     if b < 32 || b == 127 {
         return h_esc_unicode(out, b);
     };
-    return pa_push_byte(out, b);
+    pa_push_byte(&out, b); return out;
 }
 
 fn h_hex_digit(n: i64) -> i64 {
@@ -41,12 +41,12 @@ fn h_hex_digit(n: i64) -> i64 {
 }
 
 fn h_esc_unicode(out: Vec<u8>, b: i64) -> Vec<u8> {
-    out = pa_push_byte(out, 92);
-    out = pa_push_byte(out, 117);
-    out = pa_push_byte(out, 48);
-    out = pa_push_byte(out, 48);
-    out = pa_push_byte(out, h_hex_digit(b >> 4));
-    out = pa_push_byte(out, h_hex_digit(b & 15));
+    pa_push_byte(&out, 92);
+    pa_push_byte(&out, 117);
+    pa_push_byte(&out, 48);
+    pa_push_byte(&out, 48);
+    pa_push_byte(&out, h_hex_digit(b >> 4));
+    pa_push_byte(&out, h_hex_digit(b & 15));
     return out;
 }
 
@@ -55,7 +55,7 @@ fn h_bits_hex(bits: u64) -> Str {
     let i: i64 = 15;
     while i >= 0 {
         let nibble: i64 = ((bits >> ((4 * i) as u64)) & 15) as i64;
-        out = pa_push_byte(out, h_hex_digit(nibble));
+        pa_push_byte(&out, h_hex_digit(nibble));
         i = i - 1;
     }
     return str_from_vec(out);
@@ -68,14 +68,14 @@ fn h_i64_str(v: i64) -> Str {
     if negative { n = 0 - v; };
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits = pa_push_byte(digits, 48 + (n % 10));
+        pa_push_byte(&digits, 48 + (n % 10));
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if negative { out = pa_push_byte(out, 45); };
+    if negative { pa_push_byte(&out, 45); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out = pa_push_byte(out, digits[i] as i64);
+        pa_push_byte(&out, digits[i] as i64);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -165,14 +165,14 @@ fn h_strs(items: Vec<Str>) -> Vec<Str> { return items; }
 
 fn h_error(e: &PaError) -> Str {
     let parts: Vec<Str> = Vec::new();
-    parts = pa_spush(parts, h_esc(e.message));
-    parts = pa_spush(parts, h_esc(e.problem));
-    parts = pa_spush(parts, h_opt_int(e.status));
-    parts = pa_spush(parts, h_opt_str(e.code));
-    parts = pa_spush(parts, h_opt_int(e.retry_after_ms));
-    parts = pa_spush(parts, h_opt_str(e.body));
-    parts = pa_spush(parts, h_opt_str(e.http));
-    parts = pa_spush(parts, h_opt_str(e.cause));
+    pa_spush(&parts, h_esc(e.message));
+    pa_spush(&parts, h_esc(e.problem));
+    pa_spush(&parts, h_opt_int(e.status));
+    pa_spush(&parts, h_opt_str(e.code));
+    pa_spush(&parts, h_opt_int(e.retry_after_ms));
+    pa_spush(&parts, h_opt_str(e.body));
+    pa_spush(&parts, h_opt_str(e.http));
+    pa_spush(&parts, h_opt_str(e.cause));
     return h_join(parts, "|");
 }
 
@@ -236,28 +236,26 @@ fn h_event(event: &Json) -> Str {
 
 fn h_event_call(event: &Json) -> Str {
     let parts: Vec<Str> = Vec::new();
-    parts = pa_spush(parts, h_s("tool-call"));
-    parts = pa_spush(parts, h_event_str_field(event, "id"));
-    parts = pa_spush(parts, h_event_str_field(event, "name"));
-    parts = pa_spush(parts, h_event_opt_str_field(event, "namespace"));
-    parts = pa_spush(parts, h_json(h_event_field(event, "input")));
-    parts = pa_spush(parts,
-        h_event_opt_bool_field(event, "providerExecuted"));
-    parts = pa_spush(parts, h_event_native_field(event, "native"));
+    pa_spush(&parts, h_s("tool-call"));
+    pa_spush(&parts, h_event_str_field(event, "id"));
+    pa_spush(&parts, h_event_str_field(event, "name"));
+    pa_spush(&parts, h_event_opt_str_field(event, "namespace"));
+    pa_spush(&parts, h_json(h_event_field(event, "input")));
+    pa_spush(&parts, h_event_opt_bool_field(event, "providerExecuted"));
+    pa_spush(&parts, h_event_native_field(event, "native"));
     return h_join(parts, "|");
 }
 
 fn h_event_result(event: &Json) -> Str {
     let parts: Vec<Str> = Vec::new();
-    parts = pa_spush(parts, h_s("tool-result"));
-    parts = pa_spush(parts, h_event_str_field(event, "id"));
-    parts = pa_spush(parts, h_event_str_field(event, "name"));
-    parts = pa_spush(parts, h_event_opt_str_field(event, "namespace"));
-    parts = pa_spush(parts, h_json(h_event_field(event, "result")));
-    parts = pa_spush(parts,
-        h_event_opt_bool_field(event, "providerExecuted"));
-    parts = pa_spush(parts, h_event_native_field(event, "native"));
-    parts = pa_spush(parts, h_event_native_field(event, "metadata"));
+    pa_spush(&parts, h_s("tool-result"));
+    pa_spush(&parts, h_event_str_field(event, "id"));
+    pa_spush(&parts, h_event_str_field(event, "name"));
+    pa_spush(&parts, h_event_opt_str_field(event, "namespace"));
+    pa_spush(&parts, h_json(h_event_field(event, "result")));
+    pa_spush(&parts, h_event_opt_bool_field(event, "providerExecuted"));
+    pa_spush(&parts, h_event_native_field(event, "native"));
+    pa_spush(&parts, h_event_native_field(event, "metadata"));
     return h_join(parts, "|");
 }
 
@@ -272,7 +270,7 @@ fn h_events_ok(events: &Vec<Json>) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(events) {
-        parts = pa_spush(parts, h_event(&events[i]));
+        pa_spush(&parts, h_event(&events[i]));
         i = i + 1;
     }
     return pa_cat3(h_s("Ok ["), h_join(parts, ";"), h_s("]"));
@@ -282,22 +280,22 @@ fn h_events_ok(events: &Vec<Json>) -> Str {
 
 fn h_obj1(k1: string, v1: Json) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, k1, v1);
+    pa_fpush(&fields, k1, v1);
     return pa_jobj(fields);
 }
 
 fn h_obj2(k1: string, v1: Json, k2: string, v2: Json) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, k1, v1);
-    fields = pa_fpush(fields, k2, v2);
+    pa_fpush(&fields, k1, v1);
+    pa_fpush(&fields, k2, v2);
     return pa_jobj(fields);
 }
 
 fn h_obj3(k1: string, v1: Json, k2: string, v2: Json, k3: string, v3: Json) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, k1, v1);
-    fields = pa_fpush(fields, k2, v2);
-    fields = pa_fpush(fields, k3, v3);
+    pa_fpush(&fields, k1, v1);
+    pa_fpush(&fields, k2, v2);
+    pa_fpush(&fields, k3, v3);
     return pa_jobj(fields);
 }
 
@@ -308,14 +306,14 @@ fn h_float(f: f64) -> Json { return Json::Float(f64_to_bits(f)); }
 
 fn h_arr1(v1: Json) -> Json {
     let items: Vec<Json> = Vec::new();
-    items = pa_jpush(items, v1);
+    pa_jpush(&items, v1);
     return pa_jarr(items);
 }
 
 fn h_arr2(v1: Json, v2: Json) -> Json {
     let items: Vec<Json> = Vec::new();
-    items = pa_jpush(items, v1);
-    items = pa_jpush(items, v2);
+    pa_jpush(&items, v1);
+    pa_jpush(&items, v2);
     return pa_jarr(items);
 }
 
@@ -385,22 +383,22 @@ fn h_some_str(s: string) -> Option<Str> { return Some(pa_s(s)); }
 
 fn h_const() {
     let parts: Vec<Str> = Vec::new();
-    parts = pa_spush(parts, pa_provider_id());
-    parts = pa_spush(parts, pa_chat_adapter());
-    parts = pa_spush(parts, pa_messages_adapter());
-    parts = pa_spush(parts, pa_responses_adapter());
-    parts = pa_spush(parts, pa_responses_name());
-    parts = pa_spush(parts, pa_chat_api_name());
-    parts = pa_spush(parts, pa_messages_api_name());
-    parts = pa_spush(parts, pa_responses_api_name());
-    parts = pa_spush(parts, pa_chat_path());
-    parts = pa_spush(parts, pa_messages_path());
-    parts = pa_spush(parts, pa_responses_path());
-    parts = pa_spush(parts, h_join(pa_env_keys(), ","));
-    parts = pa_spush(parts, pa_max_tokens_field());
-    parts = pa_spush(parts, pa_reasoning_field());
-    parts = pa_spush(parts, h_s("false"));
-    parts = pa_spush(parts, h_s("false"));
+    pa_spush(&parts, pa_provider_id());
+    pa_spush(&parts, pa_chat_adapter());
+    pa_spush(&parts, pa_messages_adapter());
+    pa_spush(&parts, pa_responses_adapter());
+    pa_spush(&parts, pa_responses_name());
+    pa_spush(&parts, pa_chat_api_name());
+    pa_spush(&parts, pa_messages_api_name());
+    pa_spush(&parts, pa_responses_api_name());
+    pa_spush(&parts, pa_chat_path());
+    pa_spush(&parts, pa_messages_path());
+    pa_spush(&parts, pa_responses_path());
+    pa_spush(&parts, h_join(pa_env_keys(), ","));
+    pa_spush(&parts, pa_max_tokens_field());
+    pa_spush(&parts, pa_reasoning_field());
+    pa_spush(&parts, h_s("false"));
+    pa_spush(&parts, h_s("false"));
     h_out("const", h_join(parts, "|"));
 }
 
@@ -438,15 +436,15 @@ fn h_placement(label: string, region: Option<Str>, workspace_id: Option<Str>, ba
 
 fn h_placement_value(p: &PaPlacement) -> Str {
     let parts: Vec<Str> = Vec::new();
-    parts = pa_spush(parts, p.chat_base_url);
-    parts = pa_spush(parts, p.messages_base_url);
-    parts = pa_spush(parts, p.responses_base_url);
-    parts = pa_spush(parts, p.image_base_url);
-    parts = pa_spush(parts, pa_base_url_of(p, pa_s("messages")));
-    parts = pa_spush(parts, pa_base_url_of(p, pa_s("responses")));
-    parts = pa_spush(parts, pa_base_url_of(p, pa_s("chat")));
-    parts = pa_spush(parts, pa_base_url_of(p, pa_s("bogus")));
-    parts = pa_spush(parts, pa_base_url_of(p, pa_s("")));
+    pa_spush(&parts, p.chat_base_url);
+    pa_spush(&parts, p.messages_base_url);
+    pa_spush(&parts, p.responses_base_url);
+    pa_spush(&parts, p.image_base_url);
+    pa_spush(&parts, pa_base_url_of(p, pa_s("messages")));
+    pa_spush(&parts, pa_base_url_of(p, pa_s("responses")));
+    pa_spush(&parts, pa_base_url_of(p, pa_s("chat")));
+    pa_spush(&parts, pa_base_url_of(p, pa_s("bogus")));
+    pa_spush(&parts, pa_base_url_of(p, pa_s("")));
     return h_join(parts, "|");
 }
 
@@ -484,8 +482,7 @@ fn h_headers_str(headers: Vec<PaHeader>) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(headers) {
-        parts = pa_spush(parts,
-            pa_cat3(headers[i].name, h_s("="), headers[i].value));
+        pa_spush(&parts, pa_cat3(headers[i].name, h_s("="), headers[i].value));
         i = i + 1;
     }
     return h_join(parts, ";");
@@ -575,15 +572,14 @@ fn h_fits() {
 
 fn h_opt_case(idx: i64, native: Json) {
     let parts: Vec<Str> = Vec::new();
-    parts = pa_spush(parts, h_show_bool("b", pa_opt_bool(&native, "b")));
-    parts = pa_spush(parts, h_show_int("i", pa_opt_int(&native, "i")));
-    parts = pa_spush(parts, h_show_float("f", pa_opt_float(&native, "f")));
-    parts = pa_spush(parts, h_show_float("fi", pa_opt_float(&native, "fi")));
-    parts = pa_spush(parts, h_show_str("s", pa_opt_string(&native, "s")));
-    parts = pa_spush(parts, h_show_obj("o", pa_opt_object(&native, "o")));
-    parts = pa_spush(parts, h_show_int("dup", pa_opt_int(&native, "dup")));
-    parts = pa_spush(parts,
-        h_show_bool("missing", pa_opt_bool(&native, "zz")));
+    pa_spush(&parts, h_show_bool("b", pa_opt_bool(&native, "b")));
+    pa_spush(&parts, h_show_int("i", pa_opt_int(&native, "i")));
+    pa_spush(&parts, h_show_float("f", pa_opt_float(&native, "f")));
+    pa_spush(&parts, h_show_float("fi", pa_opt_float(&native, "fi")));
+    pa_spush(&parts, h_show_str("s", pa_opt_string(&native, "s")));
+    pa_spush(&parts, h_show_obj("o", pa_opt_object(&native, "o")));
+    pa_spush(&parts, h_show_int("dup", pa_opt_int(&native, "dup")));
+    pa_spush(&parts, h_show_bool("missing", pa_opt_bool(&native, "zz")));
     h_out2(h_s("opts"), h_i64_str(idx), h_join(parts, " "));
 }
 
@@ -643,29 +639,29 @@ fn h_opt_json_str(v: &Option<Json>) -> Str {
 
 fn h_opts_native0() -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "b", h_bool(true));
-    fields = pa_fpush(fields, "i", h_int(7));
-    fields = pa_fpush(fields, "f", h_float(1.5));
+    pa_fpush(&fields, "b", h_bool(true));
+    pa_fpush(&fields, "i", h_int(7));
+    pa_fpush(&fields, "f", h_float(1.5));
     fields = h_opts_native0_rest(fields);
     return pa_jobj(fields);
 }
 
 fn h_opts_native0_rest(fields: Vec<JsonField>) -> Vec<JsonField> {
-    fields = pa_fpush(fields, "fi", h_int(2));
-    fields = pa_fpush(fields, "s", h_str("x"));
-    fields = pa_fpush(fields, "o", h_obj1("k", h_int(1)));
-    fields = pa_fpush(fields, "dup", h_int(1));
-    fields = pa_fpush(fields, "dup", h_int(2));
+    pa_fpush(&fields, "fi", h_int(2));
+    pa_fpush(&fields, "s", h_str("x"));
+    pa_fpush(&fields, "o", h_obj1("k", h_int(1)));
+    pa_fpush(&fields, "dup", h_int(1));
+    pa_fpush(&fields, "dup", h_int(2));
     return fields;
 }
 
 fn h_opts_native1() -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "b", h_int(1));
-    fields = pa_fpush(fields, "i", h_str("x"));
-    fields = pa_fpush(fields, "f", h_str("x"));
-    fields = pa_fpush(fields, "s", h_int(1));
-    fields = pa_fpush(fields, "o", pa_jarr(Vec::new()));
+    pa_fpush(&fields, "b", h_int(1));
+    pa_fpush(&fields, "i", h_str("x"));
+    pa_fpush(&fields, "f", h_str("x"));
+    pa_fpush(&fields, "s", h_int(1));
+    pa_fpush(&fields, "o", pa_jarr(Vec::new()));
     return pa_jobj(fields);
 }
 
@@ -679,13 +675,13 @@ fn h_opts() {
 
 fn h_set_field_case() {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "a", h_int(1));
-    fields = pa_fpush(fields, "b", h_int(2));
-    fields = pa_fpush(fields, "c", h_int(3));
+    pa_fpush(&fields, "a", h_int(1));
+    pa_fpush(&fields, "b", h_int(2));
+    pa_fpush(&fields, "c", h_int(3));
     let first: Str = h_json(pa_jobj(
         pa_set_field("b", Some(h_int(9)), fields)));
     let fields2: Vec<JsonField> = Vec::new();
-    fields2 = pa_fpush(fields2, "a", h_int(1));
+    pa_fpush(&fields2, "a", h_int(1));
     let second: Str = h_json(pa_jobj(
         pa_set_field("b", None, fields2)));
     let third_obj: Json = h_obj1("a", h_int(1));
@@ -805,7 +801,7 @@ fn h_chat_tools() {
     request.tools = tools;
     request.tool_choice = Some(PaToolChoice::Function(pa_s("read")));
     let formats: Vec<Str> = Vec::new();
-    formats = pa_spush(formats, pa_s("grammar"));
+    pa_spush(&formats, pa_s("grammar"));
     request.freeform_formats = formats;
     request.max_tokens = Some(512);
     request.temperature_bits = Some(f64_to_bits(0.25));
@@ -833,28 +829,26 @@ fn h_chat_choices() {
 
 fn h_chat_native_all_obj() -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "reasoningEffort", h_str("high"));
-    fields = pa_fpush(fields, "enableThinking", h_bool(true));
-    fields = pa_fpush(fields, "thinkingBudget", h_int(80));
-    fields = pa_fpush(fields, "preserveThinking", h_bool(false));
+    pa_fpush(&fields, "reasoningEffort", h_str("high"));
+    pa_fpush(&fields, "enableThinking", h_bool(true));
+    pa_fpush(&fields, "thinkingBudget", h_int(80));
+    pa_fpush(&fields, "preserveThinking", h_bool(false));
     return pa_jobj(h_chat_native_all_rest(fields));
 }
 
 fn h_chat_native_all_rest(fields: Vec<JsonField>) -> Vec<JsonField> {
-    fields = pa_fpush(fields, "clearThinking", h_bool(true));
-    fields = pa_fpush(fields, "thinking", h_obj1("type", h_str("enabled")));
-    fields = pa_fpush(fields, "toolStream", h_bool(true));
-    fields = pa_fpush(fields, "parallelToolCalls", h_bool(false));
+    pa_fpush(&fields, "clearThinking", h_bool(true));
+    pa_fpush(&fields, "thinking", h_obj1("type", h_str("enabled")));
+    pa_fpush(&fields, "toolStream", h_bool(true));
+    pa_fpush(&fields, "parallelToolCalls", h_bool(false));
     return h_chat_native_all_rest2(fields);
 }
 
 fn h_chat_native_all_rest2(fields: Vec<JsonField>) -> Vec<JsonField> {
-    fields = pa_fpush(fields, "repetitionPenalty", h_float(1.1));
-    fields = pa_fpush(fields, "responseFormat",
-        h_obj1("type", h_str("json_object")));
-    fields = pa_fpush(fields, "enableSearch", h_bool(true));
-    fields = pa_fpush(fields, "searchOptions",
-        h_obj1("forced", h_bool(true)));
+    pa_fpush(&fields, "repetitionPenalty", h_float(1.1));
+    pa_fpush(&fields, "responseFormat", h_obj1("type", h_str("json_object")));
+    pa_fpush(&fields, "enableSearch", h_bool(true));
+    pa_fpush(&fields, "searchOptions", h_obj1("forced", h_bool(true)));
     return fields;
 }
 
@@ -939,14 +933,14 @@ fn h_explicit_targets(targets: Vec<Str>, max_breakpoints: Option<i64>) -> Option
 
 fn h_strs2(a: string, b: string) -> Vec<Str> {
     let items: Vec<Str> = Vec::new();
-    items = pa_spush(items, pa_s(a));
-    items = pa_spush(items, pa_s(b));
+    pa_spush(&items, pa_s(a));
+    pa_spush(&items, pa_s(b));
     return items;
 }
 
 fn h_strs1(a: string) -> Vec<Str> {
     let items: Vec<Str> = Vec::new();
-    items = pa_spush(items, pa_s(a));
+    pa_spush(&items, pa_s(a));
     return items;
 }
 
@@ -1325,8 +1319,7 @@ fn h_responses_hosted_existing() {
     hosted = h_push_hosted(hosted, PaHostedTool::WebSearch);
     request.hosted_tools = hosted;
     let items: Vec<Json> = Vec::new();
-    items = pa_jpush(items,
-        h_obj2("type", h_str("web_search_call"), "id", h_str("h1")));
+    pa_jpush(&items, h_obj2("type", h_str("web_search_call"), "id", h_str("h1")));
     request.hosted_items = items;
     request.native = h_responses_native_obj();
     h_responses("hosted-tools-existing", &request);
@@ -1334,10 +1327,10 @@ fn h_responses_hosted_existing() {
 
 fn h_responses_native_obj() -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "reasoningEffort", h_str("high"));
-    fields = pa_fpush(fields, "enableThinking", h_bool(true));
-    fields = pa_fpush(fields, "previousResponseId", h_str("resp_1"));
-    fields = pa_fpush(fields, "conversation", h_str("conv_1"));
+    pa_fpush(&fields, "reasoningEffort", h_str("high"));
+    pa_fpush(&fields, "enableThinking", h_bool(true));
+    pa_fpush(&fields, "previousResponseId", h_str("resp_1"));
+    pa_fpush(&fields, "conversation", h_str("conv_1"));
     return pa_jobj(fields);
 }
 
@@ -1345,8 +1338,8 @@ fn h_responses_hosted_no_input() {
     let request: PaResponsesRequest = pa_responses_request_blank();
     pa_default_responses_request_into(&request, pa_s("m"), Vec::new());
     let items: Vec<Json> = Vec::new();
-    items = pa_jpush(items, h_obj1("type", h_str("web_extractor_call")));
-    items = pa_jpush(items, h_int(3));
+    pa_jpush(&items, h_obj1("type", h_str("web_extractor_call")));
+    pa_jpush(&items, h_int(3));
     request.hosted_items = items;
     let hosted: Vec<PaHostedTool> = Vec::new();
     hosted = h_push_hosted(hosted, PaHostedTool::WebExtractor);
@@ -1427,7 +1420,7 @@ fn h_frames(label: string, body: string) {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(frames) {
-        parts = pa_spush(parts, pa_cat3(
+        pa_spush(&parts, pa_cat3(
             h_opt_str(frames[i].event), h_s("="),
             h_esc(frames[i].payload)));
         i = i + 1;
@@ -1482,7 +1475,7 @@ fn h_events_join(events: &Vec<Json>) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(events) {
-        parts = pa_spush(parts, h_event(&events[i]));
+        pa_spush(&parts, h_event(&events[i]));
         i = i + 1;
     }
     return h_join(parts, ";");
@@ -1500,10 +1493,10 @@ fn h_hosted_items() {
 
 fn h_hosted_items_code() {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "type", h_str("code_interpreter_call"));
-    fields = pa_fpush(fields, "id", h_str("c1"));
-    fields = pa_fpush(fields, "container_id", h_str("box"));
-    fields = pa_fpush(fields, "code", h_str("print(1)"));
+    pa_fpush(&fields, "type", h_str("code_interpreter_call"));
+    pa_fpush(&fields, "id", h_str("c1"));
+    pa_fpush(&fields, "container_id", h_str("box"));
+    pa_fpush(&fields, "code", h_str("print(1)"));
     h_hosted_item("code", pa_jobj(fields));
     h_hosted_item("code-only",
         h_obj2("type", h_str("code_interpreter_call"),
@@ -1514,11 +1507,10 @@ fn h_hosted_items_code() {
 
 fn h_hosted_items_extractor() {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "type", h_str("web_extractor_call"));
-    fields = pa_fpush(fields, "id", h_str("e1"));
-    fields = pa_fpush(fields, "urls",
-        h_arr2(h_str("https://a.test"), h_str("https://b.test")));
-    fields = pa_fpush(fields, "goal", h_str("summarize"));
+    pa_fpush(&fields, "type", h_str("web_extractor_call"));
+    pa_fpush(&fields, "id", h_str("e1"));
+    pa_fpush(&fields, "urls", h_arr2(h_str("https://a.test"), h_str("https://b.test")));
+    pa_fpush(&fields, "goal", h_str("summarize"));
     h_hosted_item("extractor", pa_jobj(fields));
     h_hosted_item("extractor-urls",
         h_obj2("type", h_str("web_extractor_call"),
@@ -1607,42 +1599,42 @@ fn h_responses_steps() {
 // --- AD6 expansion mirror ---
 fn h_ad6_byte_str(b: i64) -> Str {
     let bytes: Vec<u8> = Vec::new();
-    bytes = pa_push_byte(bytes, b);
+    pa_push_byte(&bytes, b);
     return str_from_vec(bytes);
 }
 
 fn h_ad6_qu_bytes() -> Str {
     let bytes: Vec<u8> = Vec::new();
-    bytes = pa_push_byte(bytes, 229);
-    bytes = pa_push_byte(bytes, 140);
-    bytes = pa_push_byte(bytes, 186);
+    pa_push_byte(&bytes, 229);
+    pa_push_byte(&bytes, 140);
+    pa_push_byte(&bytes, 186);
     return str_from_vec(bytes);
 }
 
 fn h_ad6_region_unicode() -> Str {
     let bytes: Vec<u8> = Vec::new();
-    bytes = pa_push_byte(bytes, 229);
-    bytes = pa_push_byte(bytes, 140);
-    bytes = pa_push_byte(bytes, 186);
-    bytes = pa_push_byte(bytes, 229);
-    bytes = pa_push_byte(bytes, 159);
-    bytes = pa_push_byte(bytes, 159);
+    pa_push_byte(&bytes, 229);
+    pa_push_byte(&bytes, 140);
+    pa_push_byte(&bytes, 186);
+    pa_push_byte(&bytes, 229);
+    pa_push_byte(&bytes, 159);
+    pa_push_byte(&bytes, 159);
     return str_from_vec(bytes);
 }
 
 fn h_ad6_errors() {
     let parts: Vec<Str> = Vec::new();
     let e1: PaError = pa_configuration_error(pa_s(""));
-    parts = pa_spush(parts, h_error(&e1));
+    pa_spush(&parts, h_error(&e1));
     let e2: PaError = pa_configuration_error(pa_s("a|b\nc\td"));
-    parts = pa_spush(parts, h_error(&e2));
+    pa_spush(&parts, h_error(&e2));
     let e3: PaError = pa_invalid_request(pa_s("Invalid option: x"));
-    parts = pa_spush(parts, h_error(&e3));
+    pa_spush(&parts, h_error(&e3));
     let e4: PaError = pa_invalid_request(pa_s(""));
-    parts = pa_spush(parts, h_error(&e4));
+    pa_spush(&parts, h_error(&e4));
     let e5: PaError = pa_configuration_error(
         pa_cat(pa_s("region-"), h_ad6_qu_bytes()));
-    parts = pa_spush(parts, h_error(&e5));
+    pa_spush(&parts, h_error(&e5));
     h_out("ad6-errors", h_join(parts, " || "));
     h_out("ad6-region-hosts", pa_cat3(
         pa_cat3(h_s("ap-southeast-1="),
@@ -1667,14 +1659,14 @@ fn h_ad6_base_url_of() {
 
 fn h_ad6_base_url_of_value(p: &PaPlacement) -> Str {
     let parts: Vec<Str> = Vec::new();
-    parts = pa_spush(parts, pa_base_url_of(p, pa_s("messages")));
-    parts = pa_spush(parts, pa_base_url_of(p, pa_s("responses")));
-    parts = pa_spush(parts, pa_base_url_of(p, pa_s("Messages")));
-    parts = pa_spush(parts, pa_base_url_of(p, pa_s("MESSAGES")));
-    parts = pa_spush(parts, pa_base_url_of(p, pa_s("responses ")));
-    parts = pa_spush(parts, pa_base_url_of(p, pa_s(" image")));
-    parts = pa_spush(parts, pa_base_url_of(p, pa_s("chat-completions")));
-    parts = pa_spush(parts, pa_base_url_of(p, pa_s("image")));
+    pa_spush(&parts, pa_base_url_of(p, pa_s("messages")));
+    pa_spush(&parts, pa_base_url_of(p, pa_s("responses")));
+    pa_spush(&parts, pa_base_url_of(p, pa_s("Messages")));
+    pa_spush(&parts, pa_base_url_of(p, pa_s("MESSAGES")));
+    pa_spush(&parts, pa_base_url_of(p, pa_s("responses ")));
+    pa_spush(&parts, pa_base_url_of(p, pa_s(" image")));
+    pa_spush(&parts, pa_base_url_of(p, pa_s("chat-completions")));
+    pa_spush(&parts, pa_base_url_of(p, pa_s("image")));
     return h_join(parts, "|");
 }
 
@@ -1746,43 +1738,42 @@ fn h_ad6_fits() {
 
 fn h_ad6_opt_case(idx: i64, native: Json) {
     let parts: Vec<Str> = Vec::new();
-    parts = pa_spush(parts, h_show_bool("b", pa_opt_bool(&native, "b")));
-    parts = pa_spush(parts, h_show_int("i", pa_opt_int(&native, "i")));
-    parts = pa_spush(parts, h_show_float("f", pa_opt_float(&native, "f")));
-    parts = pa_spush(parts, h_show_float("fi", pa_opt_float(&native, "fi")));
-    parts = pa_spush(parts, h_show_str("s", pa_opt_string(&native, "s")));
-    parts = pa_spush(parts, h_show_obj("o", pa_opt_object(&native, "o")));
-    parts = pa_spush(parts, h_show_int("dup", pa_opt_int(&native, "dup")));
-    parts = pa_spush(parts,
-        h_show_bool("missing", pa_opt_bool(&native, "zz")));
+    pa_spush(&parts, h_show_bool("b", pa_opt_bool(&native, "b")));
+    pa_spush(&parts, h_show_int("i", pa_opt_int(&native, "i")));
+    pa_spush(&parts, h_show_float("f", pa_opt_float(&native, "f")));
+    pa_spush(&parts, h_show_float("fi", pa_opt_float(&native, "fi")));
+    pa_spush(&parts, h_show_str("s", pa_opt_string(&native, "s")));
+    pa_spush(&parts, h_show_obj("o", pa_opt_object(&native, "o")));
+    pa_spush(&parts, h_show_int("dup", pa_opt_int(&native, "dup")));
+    pa_spush(&parts, h_show_bool("missing", pa_opt_bool(&native, "zz")));
     h_out2(h_s("ad6-opts"), h_i64_str(idx), h_join(parts, " "));
 }
 
 fn h_ad6_opts_native0() -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "b", Json::Null);
-    fields = pa_fpush(fields, "i", Json::Null);
-    fields = pa_fpush(fields, "f", Json::Null);
-    fields = pa_fpush(fields, "fi", Json::Null);
-    fields = pa_fpush(fields, "s", Json::Null);
-    fields = pa_fpush(fields, "o", Json::Null);
+    pa_fpush(&fields, "b", Json::Null);
+    pa_fpush(&fields, "i", Json::Null);
+    pa_fpush(&fields, "f", Json::Null);
+    pa_fpush(&fields, "fi", Json::Null);
+    pa_fpush(&fields, "s", Json::Null);
+    pa_fpush(&fields, "o", Json::Null);
     return pa_jobj(fields);
 }
 
 fn h_ad6_opts_native1() -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "b", h_bool(false));
-    fields = pa_fpush(fields, "i", h_float(7.0));
-    fields = pa_fpush(fields, "f", h_bool(true));
-    fields = pa_fpush(fields, "fi", Json::Float(f64_to_bits(-0.0)));
+    pa_fpush(&fields, "b", h_bool(false));
+    pa_fpush(&fields, "i", h_float(7.0));
+    pa_fpush(&fields, "f", h_bool(true));
+    pa_fpush(&fields, "fi", Json::Float(f64_to_bits(-0.0)));
     return pa_jobj(h_ad6_opts_native1_rest(fields));
 }
 
 fn h_ad6_opts_native1_rest(fields: Vec<JsonField>) -> Vec<JsonField> {
-    fields = pa_fpush(fields, "s", pa_jarr(Vec::new()));
-    fields = pa_fpush(fields, "o", h_str("x"));
-    fields = pa_fpush(fields, "dup", h_str("bad"));
-    fields = pa_fpush(fields, "dup", h_int(2));
+    pa_fpush(&fields, "s", pa_jarr(Vec::new()));
+    pa_fpush(&fields, "o", h_str("x"));
+    pa_fpush(&fields, "dup", h_str("bad"));
+    pa_fpush(&fields, "dup", h_int(2));
     return fields;
 }
 
@@ -1793,9 +1784,9 @@ fn h_ad6_opts() {
     h_ad6_opt_case(3, h_bool(true));
     h_ad6_opt_case(4, Json::Null);
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "i", h_int(-2147483648));
-    fields = pa_fpush(fields, "f", h_int(0));
-    fields = pa_fpush(fields, "s", h_str(""));
+    pa_fpush(&fields, "i", h_int(-2147483648));
+    pa_fpush(&fields, "f", h_int(0));
+    pa_fpush(&fields, "s", h_str(""));
     h_ad6_opt_case(5, pa_jobj(fields));
 }
 
@@ -1809,8 +1800,8 @@ fn h_ad6_chat_bodies() {
     h_chat_native("ad6-budget-neg",
         h_obj1("thinkingBudget", h_int(-5)), Some(10), None);
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "enableThinking", h_bool(true));
-    fields = pa_fpush(fields, "enableThinking", h_bool(false));
+    pa_fpush(&fields, "enableThinking", h_bool(true));
+    pa_fpush(&fields, "enableThinking", h_bool(false));
     h_chat_native("ad6-dup-native", pa_jobj(fields), None, None);
     h_chat_native("ad6-thinking-disabled",
         h_obj2("thinking", h_obj1("type", h_str("disabled")),
@@ -1857,9 +1848,9 @@ fn h_ad6_responses_bodies() {
     let request2: PaResponsesRequest = pa_responses_request_blank();
     pa_default_responses_request_into(&request2, pa_s("m"), h_po_user("hi"));
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "previousResponseId", h_str(""));
-    fields = pa_fpush(fields, "conversation", h_str(""));
-    fields = pa_fpush(fields, "enableThinking", h_bool(false));
+    pa_fpush(&fields, "previousResponseId", h_str(""));
+    pa_fpush(&fields, "conversation", h_str(""));
+    pa_fpush(&fields, "enableThinking", h_bool(false));
     request2.native = pa_jobj(fields);
     h_responses("ad6-empty-strings", &request2);
 }
@@ -1892,7 +1883,7 @@ fn h_ad6_frames_str(label: string, body: Str) {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(frames) {
-        parts = pa_spush(parts, pa_cat3(
+        pa_spush(&parts, pa_cat3(
             h_opt_str(frames[i].event), h_s("="),
             h_esc(frames[i].payload)));
         i = i + 1;
@@ -1964,14 +1955,14 @@ fn h_ad6_hosted_items_rest() {
     h_hosted_item("ad6-id-empty",
         h_obj2("type", h_str("web_search_call"), "id", h_str("")));
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "type", h_str("message"));
-    fields = pa_fpush(fields, "type", h_str("web_search_call"));
-    fields = pa_fpush(fields, "id", h_str("s"));
+    pa_fpush(&fields, "type", h_str("message"));
+    pa_fpush(&fields, "type", h_str("web_search_call"));
+    pa_fpush(&fields, "id", h_str("s"));
     h_hosted_item("ad6-dup-type", pa_jobj(fields));
     let fields2: Vec<JsonField> = Vec::new();
-    fields2 = pa_fpush(fields2, "type", h_str("web_search_call"));
-    fields2 = pa_fpush(fields2, "type", h_str("message"));
-    fields2 = pa_fpush(fields2, "id", h_str("s"));
+    pa_fpush(&fields2, "type", h_str("web_search_call"));
+    pa_fpush(&fields2, "type", h_str("message"));
+    pa_fpush(&fields2, "id", h_str("s"));
     h_hosted_item("ad6-dup-type-rev", pa_jobj(fields2));
 }
 
@@ -2020,9 +2011,9 @@ fn h_ad6_responses_sses_rest() {
         "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"web_search_call\",\"id\":\"a\\/b\\bc\\fd\\ne\\tf\\\"g\\\\h\",\"action\":{}}}\n\n");
     h_responses_sse("ad6-empty-payload", None, None, "data: \n\n");
     let tools: Vec<Str> = Vec::new();
-    tools = pa_spush(tools, pa_s("a"));
-    tools = pa_spush(tools, pa_s("a"));
-    tools = pa_spush(tools, pa_s(""));
+    pa_spush(&tools, pa_s("a"));
+    pa_spush(&tools, pa_s("a"));
+    pa_spush(&tools, pa_s(""));
     h_responses_sse("ad6-custom-dup", None, Some(tools), "data: hello\n\n");
 }
 

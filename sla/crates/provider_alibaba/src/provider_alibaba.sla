@@ -97,27 +97,28 @@ fn pa_jfield(key: string, value: Json) -> JsonField {
     return JsonField { key: pa_s(key), value: value };
 }
 
-fn pa_fpush(fields: Vec<JsonField>, key: string, value: Json) -> Vec<JsonField> {
+fn pa_fpush(fields: &Vec<JsonField>, key: string, value: Json) {
     fields.push(pa_jfield(key, value));
-    return fields;
 }
 
-fn pa_fpush_str(fields: Vec<JsonField>, key: Str, value: Json) -> Vec<JsonField> {
+fn pa_fpush_str(fields: &Vec<JsonField>, key: Str, value: Json) {
     fields.push(JsonField { key: key, value: value });
-    return fields;
 }
 
-fn pa_jpush(items: Vec<Json>, value: Json) -> Vec<Json> {
+fn pa_jpush(items: &Vec<Json>, value: Json) {
     items.push(value);
-    return items;
 }
 
-fn pa_spush(items: Vec<Str>, value: Str) -> Vec<Str> {
+fn pa_spush(items: &Vec<Str>, value: Str) {
     items.push(value);
-    return items;
 }
 
 fn pa_jobj(fields: Vec<JsonField>) -> Json { return Json::Obj(fields); }
+
+fn pa_jobj_push(fields: Vec<JsonField>, key: string, value: Json) -> Json {
+    pa_fpush(&fields, key, value);
+    return Json::Obj(fields);
+}
 
 fn pa_jarr(items: Vec<Json>) -> Json { return Json::Arr(items); }
 
@@ -125,7 +126,7 @@ fn pa_clone_items(items: &Vec<Json>) -> Vec<Json> {
     let out: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        out = pa_jpush(out, pa_clone(&items[i]));
+        pa_jpush(&out, pa_clone(&items[i]));
         i = i + 1;
     }
     return out;
@@ -202,10 +203,10 @@ fn pa_string_field(name: string, j: &Json) -> Option<Str> {
 }
 
 // Provider_openai.opt_field: appends at the end.
-fn pa_opt_field(fields: Vec<JsonField>, name: string, value: Option<Json>) -> Vec<JsonField> {
-    return match value {
-        Some(v) => { pa_fpush(fields, name, v) },
-        None => { fields }
+fn pa_opt_field(fields: &Vec<JsonField>, name: string, value: Option<Json>) {
+    match value {
+        Some(v) => { pa_fpush(fields, name, v); },
+        None => {}
     };
 }
 
@@ -248,7 +249,7 @@ fn pa_strs_json(items: &Vec<Str>) -> Json {
     let out: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        out = pa_jpush(out, pa_jstr(items[i]));
+        pa_jpush(&out, pa_jstr(items[i]));
         i = i + 1;
     }
     return pa_jarr(out);
@@ -289,22 +290,22 @@ struct PaContentPart {
 
 fn pa_text_part(text: Str) -> PaContentPart {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "type", pa_jstr_lit("text"));
-    fields = pa_fpush(fields, "text", pa_jstr(text));
+    pa_fpush(&fields, "type", pa_jstr_lit("text"));
+    pa_fpush(&fields, "text", pa_jstr(text));
     return PaContentPart { json: pa_jobj(fields) };
 }
 
 fn pa_media_part(source: Str, media_type: Str, filename: Option<Str>, native: Option<Json>) -> PaContentPart {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "type", pa_jstr_lit("media"));
-    fields = pa_fpush(fields, "source", pa_jstr(source));
+    pa_fpush(&fields, "type", pa_jstr_lit("media"));
+    pa_fpush(&fields, "source", pa_jstr(source));
     return pa_media_part_rest(fields, media_type, filename, native);
 }
 
 fn pa_media_part_rest(fields: Vec<JsonField>, media_type: Str, filename: Option<Str>, native: Option<Json>) -> PaContentPart {
-    fields = pa_fpush(fields, "media_type", pa_jstr(media_type));
-    fields = pa_fpush(fields, "filename", pa_opt_str_json(filename));
-    fields = pa_fpush(fields, "native", pa_opt_json_json(native));
+    pa_fpush(&fields, "media_type", pa_jstr(media_type));
+    pa_fpush(&fields, "filename", pa_opt_str_json(filename));
+    pa_fpush(&fields, "native", pa_opt_json_json(native));
     return PaContentPart { json: pa_jobj(fields) };
 }
 
@@ -379,16 +380,16 @@ struct PaTool {
 
 fn pa_tool(name: Str, description: Str, input_schema: Json, async_: Option<bool>, native: Option<Json>, freeform: Option<Str>) -> PaTool {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "name", pa_jstr(name));
-    fields = pa_fpush(fields, "description", pa_jstr(description));
-    fields = pa_fpush(fields, "input_schema", input_schema);
+    pa_fpush(&fields, "name", pa_jstr(name));
+    pa_fpush(&fields, "description", pa_jstr(description));
+    pa_fpush(&fields, "input_schema", input_schema);
     return pa_tool_rest(fields, async_, native, freeform);
 }
 
 fn pa_tool_rest(fields: Vec<JsonField>, async_: Option<bool>, native: Option<Json>, freeform: Option<Str>) -> PaTool {
-    fields = pa_fpush(fields, "async", pa_opt_bool_json(async_));
-    fields = pa_fpush(fields, "native", pa_opt_json_json(native));
-    fields = pa_fpush(fields, "freeform", pa_opt_str_json(freeform));
+    pa_fpush(&fields, "async", pa_opt_bool_json(async_));
+    pa_fpush(&fields, "native", pa_opt_json_json(native));
+    pa_fpush(&fields, "freeform", pa_opt_str_json(freeform));
     return PaTool { json: pa_jobj(fields) };
 }
 
@@ -398,10 +399,10 @@ struct PaToolCall {
 
 fn pa_tool_call(id: Str, name: Str, input: Json, native: Option<Vec<JsonField>>) -> PaToolCall {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "id", pa_jstr(id));
-    fields = pa_fpush(fields, "name", pa_jstr(name));
-    fields = pa_fpush(fields, "input", input);
-    fields = pa_fpush(fields, "native", pa_native_json(native));
+    pa_fpush(&fields, "id", pa_jstr(id));
+    pa_fpush(&fields, "name", pa_jstr(name));
+    pa_fpush(&fields, "input", input);
+    pa_fpush(&fields, "native", pa_native_json(native));
     return PaToolCall { json: pa_jobj(fields) };
 }
 
@@ -427,7 +428,7 @@ enum PanToolChoice {
 // pa_event_kind / pa_event_field decode it.
 fn pa_event_obj(kind: string, fields: Vec<JsonField>) -> Json {
     let out: Vec<JsonField> = Vec::new();
-    out = pa_fpush(out, "kind", pa_jstr_lit(kind));
+    pa_fpush(&out, "kind", pa_jstr_lit(kind));
     let i: i64 = 0;
     while i < len(fields) {
         out.push(JsonField {
@@ -441,18 +442,17 @@ fn pa_event_obj(kind: string, fields: Vec<JsonField>) -> Json {
 
 fn pa_event_tool_call(id: Str, name: Str, namespace: Option<Str>, input: Json, provider_executed: Option<bool>, native: Option<Vec<JsonField>>) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "id", pa_jstr(id));
-    fields = pa_fpush(fields, "name", pa_jstr(name));
-    fields = pa_fpush(fields, "namespace", pa_opt_str_json(namespace));
-    fields = pa_fpush(fields, "input", input);
+    pa_fpush(&fields, "id", pa_jstr(id));
+    pa_fpush(&fields, "name", pa_jstr(name));
+    pa_fpush(&fields, "namespace", pa_opt_str_json(namespace));
+    pa_fpush(&fields, "input", input);
     fields = pa_event_tool_call_rest(fields, provider_executed, native);
     return pa_event_obj("tool-call", fields);
 }
 
 fn pa_event_tool_call_rest(fields: Vec<JsonField>, provider_executed: Option<bool>, native: Option<Vec<JsonField>>) -> Vec<JsonField> {
-    fields = pa_fpush(fields, "providerExecuted",
-        pa_opt_bool_json(provider_executed));
-    fields = pa_fpush(fields, "native", pa_native_json(native));
+    pa_fpush(&fields, "providerExecuted", pa_opt_bool_json(provider_executed));
+    pa_fpush(&fields, "native", pa_native_json(native));
     return fields;
 }
 
@@ -465,26 +465,25 @@ fn pa_native_json(native: Option<Vec<JsonField>>) -> Json {
 
 fn pa_event_tool_result(id: Str, name: Str, namespace: Option<Str>, result: Json, provider_executed: Option<bool>, native: Option<Vec<JsonField>>, metadata: Option<Vec<JsonField>>) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "id", pa_jstr(id));
-    fields = pa_fpush(fields, "name", pa_jstr(name));
-    fields = pa_fpush(fields, "namespace", pa_opt_str_json(namespace));
-    fields = pa_fpush(fields, "result", result);
+    pa_fpush(&fields, "id", pa_jstr(id));
+    pa_fpush(&fields, "name", pa_jstr(name));
+    pa_fpush(&fields, "namespace", pa_opt_str_json(namespace));
+    pa_fpush(&fields, "result", result);
     fields = pa_event_tool_result_rest(fields, provider_executed, native,
         metadata);
     return pa_event_obj("tool-result", fields);
 }
 
 fn pa_event_tool_result_rest(fields: Vec<JsonField>, provider_executed: Option<bool>, native: Option<Vec<JsonField>>, metadata: Option<Vec<JsonField>>) -> Vec<JsonField> {
-    fields = pa_fpush(fields, "providerExecuted",
-        pa_opt_bool_json(provider_executed));
-    fields = pa_fpush(fields, "native", pa_native_json(native));
-    fields = pa_fpush(fields, "metadata", pa_native_json(metadata));
+    pa_fpush(&fields, "providerExecuted", pa_opt_bool_json(provider_executed));
+    pa_fpush(&fields, "native", pa_native_json(native));
+    pa_fpush(&fields, "metadata", pa_native_json(metadata));
     return fields;
 }
 
 fn pa_event_raw(value: Json) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "value", value);
+    pa_fpush(&fields, "value", value);
     return pa_event_obj("raw", fields);
 }
 
@@ -519,8 +518,8 @@ fn pa_reasoning_field() -> Str { return pa_s("reasoning_content"); }
 
 fn pa_env_keys() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out = pa_spush(out, pa_s("DASHSCOPE_API_KEY"));
-    out = pa_spush(out, pa_s("ALIBABA_API_KEY"));
+    pa_spush(&out, pa_s("DASHSCOPE_API_KEY"));
+    pa_spush(&out, pa_s("ALIBABA_API_KEY"));
     return out;
 }
 
@@ -528,8 +527,8 @@ fn pa_cache_targets(model_id: Str) -> Option<Vec<Str>> {
     let id: Str = pa_lower_ascii(model_id);
     if id.len >= 4 && str_equal(str_sub(id, 0, 4), pa_s("qwen")) {
         let out: Vec<Str> = Vec::new();
-        out = pa_spush(out, pa_s("system"));
-        out = pa_spush(out, pa_s("messages"));
+        pa_spush(&out, pa_s("system"));
+        pa_spush(&out, pa_s("messages"));
         return Some(out);
     };
     return None;
@@ -636,9 +635,8 @@ struct PaHeader {
     value: Str,
 }
 
-fn pa_header_push(items: Vec<PaHeader>, name: Str, value: Str) -> Vec<PaHeader> {
+fn pa_header_push(items: &Vec<PaHeader>, name: Str, value: Str) {
     items.push(PaHeader { name: name, value: value });
-    return items;
 }
 
 fn pa_getenv(env: &Vec<PaEnvPair>, name: Str) -> Option<Str> {
@@ -669,7 +667,7 @@ fn pa_auth_headers(api_key: Option<Str>, custom_header: Option<PaHeader>, env: &
     let out: Vec<PaHeader> = Vec::new();
     match custom_header {
         Some(header) => {
-            return pa_header_push(out, header.name, header.value);
+            pa_header_push(&out, header.name, header.value); return out;
         },
         None => {}
     }
@@ -679,8 +677,8 @@ fn pa_auth_headers(api_key: Option<Str>, custom_header: Option<PaHeader>, env: &
     };
     return match key {
         Some(k) => {
-            pa_header_push(out, pa_s("authorization"),
-                pa_cat(pa_s("Bearer "), k))
+            pa_header_push(&out, pa_s("authorization"),
+                pa_cat(pa_s("Bearer "), k)); out
         },
         None => { out }
     };
@@ -688,8 +686,7 @@ fn pa_auth_headers(api_key: Option<Str>, custom_header: Option<PaHeader>, env: &
 
 fn pa_messages_headers(api_key: Option<Str>, custom_header: Option<PaHeader>, env: &Vec<PaEnvPair>) -> Vec<PaHeader> {
     let headers: Vec<PaHeader> = pa_auth_headers(api_key, custom_header, env);
-    return pa_header_push(headers, pa_s("anthropic-version"),
-        pa_s("2023-06-01"));
+    pa_header_push(&headers, pa_s("anthropic-version"), pa_s("2023-06-01")); return headers;
 }
 
 // --- hosted tools ---
@@ -724,21 +721,17 @@ fn pa_hosted_tool_description(tool: PaHostedTool) -> Str {
 
 fn pa_hosted_tool_definition(tool: PaHostedTool) -> Json {
     let schema_fields: Vec<JsonField> = Vec::new();
-    schema_fields = pa_fpush(schema_fields, "type", pa_jstr_lit("object"));
-    schema_fields = pa_fpush(schema_fields, "properties",
-        pa_jobj(Vec::new()));
+    pa_fpush(&schema_fields, "type", pa_jstr_lit("object"));
+    pa_fpush(&schema_fields, "properties", pa_jobj(Vec::new()));
     let native_inner: Vec<JsonField> = Vec::new();
-    native_inner = pa_fpush(native_inner, "type",
-        pa_jstr(pa_hosted_tool_type(tool)));
+    pa_fpush(&native_inner, "type", pa_jstr(pa_hosted_tool_type(tool)));
     let native_fields: Vec<JsonField> = Vec::new();
-    native_fields = pa_fpush(native_fields, "alibaba",
-        pa_jobj(native_inner));
+    pa_fpush(&native_fields, "alibaba", pa_jobj(native_inner));
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "name", pa_jstr(pa_hosted_tool_type(tool)));
-    fields = pa_fpush(fields, "description",
-        pa_jstr(pa_hosted_tool_description(tool)));
-    fields = pa_fpush(fields, "inputSchema", pa_jobj(schema_fields));
-    fields = pa_fpush(fields, "native", pa_jobj(native_fields));
+    pa_fpush(&fields, "name", pa_jstr(pa_hosted_tool_type(tool)));
+    pa_fpush(&fields, "description", pa_jstr(pa_hosted_tool_description(tool)));
+    pa_fpush(&fields, "inputSchema", pa_jobj(schema_fields));
+    pa_fpush(&fields, "native", pa_jobj(native_fields));
     return pa_jobj(fields);
 }
 
@@ -874,7 +867,7 @@ fn pa_set_field(name: string, value: Option<Json>, fields: Vec<JsonField>) -> Ve
         Some(v) => {
             let rest: Vec<JsonField> = pa_remove_assoc(&fields, name_str);
             let out: Vec<JsonField> = Vec::new();
-            out = pa_fpush_str(out, name_str, v);
+            pa_fpush_str(&out, name_str, v);
             let i: i64 = 0;
             while i < len(rest) {
                 out.push(JsonField {
@@ -930,7 +923,7 @@ struct PoMessage {
 
 fn pa_msg_fields(kind: string) -> Vec<JsonField> {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "kind", pa_jstr_lit(kind));
+    pa_fpush(&fields, "kind", pa_jstr_lit(kind));
     return fields;
 }
 
@@ -1012,7 +1005,7 @@ fn pa_msg_payload_in(fields: &Vec<JsonField>) -> Vec<JsonField> {
 
 fn pa_po_text_message(kind: string, text: Str) -> PoMessage {
     let fields: Vec<JsonField> = pa_msg_fields(kind);
-    fields = pa_fpush(fields, "text", pa_jstr(text));
+    pa_fpush(&fields, "text", pa_jstr(text));
     return PoMessage { json: pa_jobj(fields) };
 }
 
@@ -1030,7 +1023,7 @@ fn pa_po_user(text: Str) -> PoMessage {
 
 fn pa_po_parts_message(kind: string, parts: Vec<PaContentPart>) -> PoMessage {
     let fields: Vec<JsonField> = pa_msg_fields(kind);
-    fields = pa_fpush(fields, "parts", po_encode_parts(&parts));
+    pa_fpush(&fields, "parts", po_encode_parts(&parts));
     return PoMessage { json: pa_jobj(fields) };
 }
 
@@ -1044,48 +1037,47 @@ fn pa_po_assistant_content(parts: Vec<PaContentPart>) -> PoMessage {
 
 fn pa_po_assistant(text: Str, reasoning: Option<Str>, tool_calls: Vec<PaToolCall>) -> PoMessage {
     let fields: Vec<JsonField> = pa_msg_fields("assistant");
-    fields = pa_fpush(fields, "text", pa_jstr(text));
-    fields = pa_fpush(fields, "reasoning", pa_opt_str_json(reasoning));
+    pa_fpush(&fields, "text", pa_jstr(text));
+    pa_fpush(&fields, "reasoning", pa_opt_str_json(reasoning));
     return pa_po_assistant_rest(fields, tool_calls);
 }
 
 fn pa_po_assistant_rest(fields: Vec<JsonField>, tool_calls: Vec<PaToolCall>) -> PoMessage {
-    fields = pa_fpush(fields, "reasoning_parts", pa_jarr(Vec::new()));
-    fields = pa_fpush(fields, "tool_calls",
-        po_encode_tool_calls(&tool_calls));
+    pa_fpush(&fields, "reasoning_parts", pa_jarr(Vec::new()));
+    pa_fpush(&fields, "tool_calls", po_encode_tool_calls(&tool_calls));
     return PoMessage { json: pa_jobj(fields) };
 }
 
 fn pa_po_tool_result(id: Str, content: Str) -> PoMessage {
     let fields: Vec<JsonField> = pa_msg_fields("tool_result");
-    fields = pa_fpush(fields, "id", pa_jstr(id));
-    fields = pa_fpush(fields, "content", pa_jstr(content));
+    pa_fpush(&fields, "id", pa_jstr(id));
+    pa_fpush(&fields, "content", pa_jstr(content));
     return PoMessage { json: pa_jobj(fields) };
 }
 
 fn pa_po_tool_result_content(id: Str, parts: Vec<PaContentPart>) -> PoMessage {
     let fields: Vec<JsonField> = pa_msg_fields("tool_result_content");
-    fields = pa_fpush(fields, "id", pa_jstr(id));
-    fields = pa_fpush(fields, "parts", po_encode_parts(&parts));
+    pa_fpush(&fields, "id", pa_jstr(id));
+    pa_fpush(&fields, "parts", po_encode_parts(&parts));
     return PoMessage { json: pa_jobj(fields) };
 }
 
 fn pa_po_compaction(provider: Str, id: Option<Str>, encrypted: Option<Str>, text: Option<Str>) -> PoMessage {
     let fields: Vec<JsonField> = pa_msg_fields("assistant_compaction");
-    fields = pa_fpush(fields, "provider", pa_jstr(provider));
-    fields = pa_fpush(fields, "id", pa_opt_str_json(id));
+    pa_fpush(&fields, "provider", pa_jstr(provider));
+    pa_fpush(&fields, "id", pa_opt_str_json(id));
     return pa_po_compaction_rest(fields, encrypted, text);
 }
 
 fn pa_po_compaction_rest(fields: Vec<JsonField>, encrypted: Option<Str>, text: Option<Str>) -> PoMessage {
-    fields = pa_fpush(fields, "encrypted", pa_opt_str_json(encrypted));
-    fields = pa_fpush(fields, "text", pa_opt_str_json(text));
+    pa_fpush(&fields, "encrypted", pa_opt_str_json(encrypted));
+    pa_fpush(&fields, "text", pa_opt_str_json(text));
     return PoMessage { json: pa_jobj(fields) };
 }
 
 fn pa_po_effort(effort: Option<Str>) -> PoMessage {
     let fields: Vec<JsonField> = pa_msg_fields("effort_update");
-    fields = pa_fpush(fields, "effort", pa_opt_str_json(effort));
+    pa_fpush(&fields, "effort", pa_opt_str_json(effort));
     return PoMessage { json: pa_jobj(fields) };
 }
 
@@ -1114,7 +1106,7 @@ struct PanMessage {
 
 fn pa_pan_text_message(kind: string, text: Str) -> PanMessage {
     let fields: Vec<JsonField> = pa_msg_fields(kind);
-    fields = pa_fpush(fields, "text", pa_jstr(text));
+    pa_fpush(&fields, "text", pa_jstr(text));
     return PanMessage { json: pa_jobj(fields) };
 }
 
@@ -1128,7 +1120,7 @@ fn pa_pan_user(text: Str) -> PanMessage {
 
 fn pa_pan_parts_message(kind: string, parts: Vec<PaContentPart>) -> PanMessage {
     let fields: Vec<JsonField> = pa_msg_fields(kind);
-    fields = pa_fpush(fields, "parts", po_encode_parts(&parts));
+    pa_fpush(&fields, "parts", po_encode_parts(&parts));
     return PanMessage { json: pa_jobj(fields) };
 }
 
@@ -1142,44 +1134,43 @@ fn pa_pan_assistant_content(parts: Vec<PaContentPart>) -> PanMessage {
 
 fn pa_pan_assistant(text: Str, thinking: Option<Str>, signature: Option<Str>, tool_calls: Vec<PaToolCall>) -> PanMessage {
     let fields: Vec<JsonField> = pa_msg_fields("assistant");
-    fields = pa_fpush(fields, "text", pa_jstr(text));
-    fields = pa_fpush(fields, "thinking", pa_opt_str_json(thinking));
+    pa_fpush(&fields, "text", pa_jstr(text));
+    pa_fpush(&fields, "thinking", pa_opt_str_json(thinking));
     return pa_pan_assistant_rest(fields, signature, tool_calls);
 }
 
 fn pa_pan_assistant_rest(fields: Vec<JsonField>, signature: Option<Str>, tool_calls: Vec<PaToolCall>) -> PanMessage {
-    fields = pa_fpush(fields, "signature", pa_opt_str_json(signature));
-    fields = pa_fpush(fields, "tool_calls",
-        po_encode_tool_calls(&tool_calls));
+    pa_fpush(&fields, "signature", pa_opt_str_json(signature));
+    pa_fpush(&fields, "tool_calls", po_encode_tool_calls(&tool_calls));
     return PanMessage { json: pa_jobj(fields) };
 }
 
 fn pa_pan_tool_result(id: Str, content: Str, is_error: bool) -> PanMessage {
     let fields: Vec<JsonField> = pa_msg_fields("tool_result");
-    fields = pa_fpush(fields, "id", pa_jstr(id));
-    fields = pa_fpush(fields, "content", pa_jstr(content));
-    fields = pa_fpush(fields, "is_error", Json::Bool(is_error));
+    pa_fpush(&fields, "id", pa_jstr(id));
+    pa_fpush(&fields, "content", pa_jstr(content));
+    pa_fpush(&fields, "is_error", Json::Bool(is_error));
     return PanMessage { json: pa_jobj(fields) };
 }
 
 fn pa_pan_tool_result_content(id: Str, parts: Vec<PaContentPart>, is_error: bool) -> PanMessage {
     let fields: Vec<JsonField> = pa_msg_fields("tool_result_content");
-    fields = pa_fpush(fields, "id", pa_jstr(id));
-    fields = pa_fpush(fields, "parts", po_encode_parts(&parts));
-    fields = pa_fpush(fields, "is_error", Json::Bool(is_error));
+    pa_fpush(&fields, "id", pa_jstr(id));
+    pa_fpush(&fields, "parts", po_encode_parts(&parts));
+    pa_fpush(&fields, "is_error", Json::Bool(is_error));
     return PanMessage { json: pa_jobj(fields) };
 }
 
 fn pa_pan_compaction(provider: Str, text: Option<Str>) -> PanMessage {
     let fields: Vec<JsonField> = pa_msg_fields("assistant_compaction");
-    fields = pa_fpush(fields, "compaction_provider", pa_jstr(provider));
-    fields = pa_fpush(fields, "text", pa_opt_str_json(text));
+    pa_fpush(&fields, "compaction_provider", pa_jstr(provider));
+    pa_fpush(&fields, "text", pa_opt_str_json(text));
     return PanMessage { json: pa_jobj(fields) };
 }
 
 fn pa_pan_effort(effort: Option<Str>) -> PanMessage {
     let fields: Vec<JsonField> = pa_msg_fields("effort_update");
-    fields = pa_fpush(fields, "effort", pa_opt_str_json(effort));
+    pa_fpush(&fields, "effort", pa_opt_str_json(effort));
     return PanMessage { json: pa_jobj(fields) };
 }
 
@@ -1236,7 +1227,7 @@ fn po_encode_parts(parts: &Vec<PaContentPart>) -> Json {
     let out: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(parts) {
-        out = pa_jpush(out, po_encode_part(&parts[i]));
+        pa_jpush(&out, po_encode_part(&parts[i]));
         i = i + 1;
     }
     return pa_jarr(out);
@@ -1257,7 +1248,7 @@ fn po_encode_tool_calls(calls: &Vec<PaToolCall>) -> Json {
     let out: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(calls) {
-        out = pa_jpush(out, po_encode_tool_call(&calls[i]));
+        pa_jpush(&out, po_encode_tool_call(&calls[i]));
         i = i + 1;
     }
     return pa_jarr(out);
@@ -1271,7 +1262,7 @@ fn po_encode_tools(tools: &Vec<PaTool>) -> Json {
     let out: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(tools) {
-        out = pa_jpush(out, po_encode_tool(&tools[i]));
+        pa_jpush(&out, po_encode_tool(&tools[i]));
         i = i + 1;
     }
     return pa_jarr(out);
@@ -1295,14 +1286,14 @@ fn po_encode_tool_choice_some(choice: &PaToolChoice) -> Json {
 
 fn po_type_obj(kind: string) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "type", pa_jstr_lit(kind));
+    pa_fpush(&fields, "type", pa_jstr_lit(kind));
     return pa_jobj(fields);
 }
 
 fn po_type_name_obj(kind: string, name: Str) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "type", pa_jstr_lit(kind));
-    fields = pa_fpush(fields, "name", pa_jstr(name));
+    pa_fpush(&fields, "type", pa_jstr_lit(kind));
+    pa_fpush(&fields, "name", pa_jstr(name));
     return pa_jobj(fields);
 }
 
@@ -1322,8 +1313,8 @@ fn po_encode_strategy(strategy: &PaMessagesStrategy) -> Json {
 
 fn po_encode_tail(n: i64) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "type", pa_jstr_lit("tail"));
-    fields = pa_fpush(fields, "n", Json::Int(n));
+    pa_fpush(&fields, "type", pa_jstr_lit("tail"));
+    pa_fpush(&fields, "n", Json::Int(n));
     return pa_jobj(fields);
 }
 
@@ -1354,11 +1345,10 @@ fn po_encode_policy_some(policy: &PaCachePolicy) -> Json {
 
 fn po_encode_policy_object(object: &PaCacheObject) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "tools", pa_opt_bool_json(object.tools));
-    fields = pa_fpush(fields, "system", pa_opt_bool_json(object.system));
-    fields = pa_fpush(fields, "messages",
-        po_encode_cache_messages(&object.messages));
-    fields = pa_fpush(fields, "ttl", pa_opt_str_json(object.ttl));
+    pa_fpush(&fields, "tools", pa_opt_bool_json(object.tools));
+    pa_fpush(&fields, "system", pa_opt_bool_json(object.system));
+    pa_fpush(&fields, "messages", po_encode_cache_messages(&object.messages));
+    pa_fpush(&fields, "ttl", pa_opt_str_json(object.ttl));
     return pa_jobj(fields);
 }
 
@@ -1381,9 +1371,8 @@ fn po_encode_explicit_some(explicit: &PaExplicit) -> Json {
 
 fn po_encode_explicit_targets(targets: &PaExplicitTargets) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "targets", pa_strs_json(&targets.targets));
-    fields = pa_fpush(fields, "max_breakpoints",
-        pa_opt_int_json(targets.max_breakpoints));
+    pa_fpush(&fields, "targets", pa_strs_json(&targets.targets));
+    pa_fpush(&fields, "max_breakpoints", pa_opt_int_json(targets.max_breakpoints));
     return pa_jobj(fields);
 }
 
@@ -1392,9 +1381,9 @@ fn po_encode_index_hints(hints: &Vec<PaIndexHint>) -> Json {
     let i: i64 = 0;
     while i < len(hints) {
         let pair: Vec<Json> = Vec::new();
-        pair = pa_jpush(pair, Json::Int(hints[i].index));
-        pair = pa_jpush(pair, po_encode_hint(&hints[i].hint));
-        out = pa_jpush(out, pa_jarr(pair));
+        pa_jpush(&pair, Json::Int(hints[i].index));
+        pa_jpush(&pair, po_encode_hint(&hints[i].hint));
+        pa_jpush(&out, pa_jarr(pair));
         i = i + 1;
     }
     return pa_jarr(out);
@@ -1404,7 +1393,7 @@ fn po_encode_message_hints(hints: &Vec<PaMessageHint>) -> Json {
     let out: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(hints) {
-        out = pa_jpush(out, po_encode_message_hint(&hints[i]));
+        pa_jpush(&out, po_encode_message_hint(&hints[i]));
         i = i + 1;
     }
     return pa_jarr(out);
@@ -1412,27 +1401,24 @@ fn po_encode_message_hints(hints: &Vec<PaMessageHint>) -> Json {
 
 fn po_encode_message_hint(hint: &PaMessageHint) -> Json {
     let triple: Vec<Json> = Vec::new();
-    triple = pa_jpush(triple, Json::Int(hint.index));
-    triple = pa_jpush(triple, Json::Int(hint.part));
-    triple = pa_jpush(triple, po_encode_hint(&hint.hint));
+    pa_jpush(&triple, Json::Int(hint.index));
+    pa_jpush(&triple, Json::Int(hint.part));
+    pa_jpush(&triple, po_encode_hint(&hint.hint));
     return pa_jarr(triple);
 }
 
 fn po_encode_manual(manual: &PaManual) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "tool_hints",
-        po_encode_index_hints(&manual.tool_hints));
-    fields = pa_fpush(fields, "system_hints",
-        po_encode_index_hints(&manual.system_hints));
-    fields = pa_fpush(fields, "message_hints",
-        po_encode_message_hints(&manual.message_hints));
+    pa_fpush(&fields, "tool_hints", po_encode_index_hints(&manual.tool_hints));
+    pa_fpush(&fields, "system_hints", po_encode_index_hints(&manual.system_hints));
+    pa_fpush(&fields, "message_hints", po_encode_message_hints(&manual.message_hints));
     return pa_jobj(fields);
 }
 
 fn po_marker_of_hint(hint: &PaHint) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "type", pa_jstr_lit("cache_control"));
-    fields = pa_fpush(fields, "ttl", pa_opt_str_json(hint.ttl));
+    pa_fpush(&fields, "type", pa_jstr_lit("cache_control"));
+    pa_fpush(&fields, "ttl", pa_opt_str_json(hint.ttl));
     return pa_jobj(fields);
 }
 
@@ -1469,8 +1455,7 @@ fn po_custom_tools(tools: &Vec<PaTool>, formats: &Vec<Str>) -> Vec<Str> {
         match pa_string_field("freeform", &tools[i].json) {
             Some(format) => {
                 if po_strs_contains_str(formats, format) {
-                    out = pa_spush(out,
-                        pa_msg_str_field("name", &tools[i].json));
+                    pa_spush(&out, pa_msg_str_field("name", &tools[i].json));
                 };
             },
             None => {}
@@ -1493,11 +1478,11 @@ fn po_strs_contains_str(items: &Vec<Str>, needle: Str) -> bool {
 
 fn po_lower_base(kind: Str, fields: Vec<JsonField>, custom: &Vec<Str>, marker: &Option<Json>) -> Json {
     let out: Vec<JsonField> = Vec::new();
-    out = pa_fpush(out, "stub", pa_jstr_lit("openai"));
-    out = pa_fpush(out, "kind", pa_jstr(kind));
+    pa_fpush(&out, "stub", pa_jstr_lit("openai"));
+    pa_fpush(&out, "kind", pa_jstr(kind));
     out = po_append_fields(out, &fields);
-    out = pa_fpush(out, "custom", pa_strs_json(custom));
-    out = pa_fpush(out, "marker", pa_opt_json_json(po_clone_opt_json(marker)));
+    pa_fpush(&out, "custom", pa_strs_json(custom));
+    pa_fpush(&out, "marker", pa_opt_json_json(po_clone_opt_json(marker)));
     return pa_jobj(out);
 }
 
@@ -1545,21 +1530,21 @@ fn po_count_media(parts: &Vec<Json>) -> i64 {
 
 fn po_hoist_obj(id: Str, media: i64) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "stub", pa_jstr_lit("openai-hoist"));
-    fields = pa_fpush(fields, "id", pa_jstr(id));
-    fields = pa_fpush(fields, "media", Json::Int(media));
+    pa_fpush(&fields, "stub", pa_jstr_lit("openai-hoist"));
+    pa_fpush(&fields, "id", pa_jstr(id));
+    pa_fpush(&fields, "media", Json::Int(media));
     return pa_jobj(fields);
 }
 
 fn po_lower_messages_cached(custom: &Vec<Str>, marker: &Option<Json>, message: PoMessage) -> Vec<Json> {
     let out: Vec<Json> = Vec::new();
-    out = pa_jpush(out, po_lower_message_cached(custom, marker, &message));
+    pa_jpush(&out, po_lower_message_cached(custom, marker, &message));
     if str_equal(pa_msg_kind(&message.json),
         pa_s("tool_result_content")) {
         let parts: Vec<Json> = pa_msg_arr_field("parts", &message.json);
         let media: i64 = po_count_media(&parts);
         if media > 0 {
-            out = pa_jpush(out, po_hoist_obj(
+            pa_jpush(&out, po_hoist_obj(
                 pa_msg_str_field("id", &message.json), media));
         };
     };
@@ -1644,7 +1629,7 @@ fn po_lower_messages_plain(messages: &Vec<PoMessage>) -> Json {
     let out: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(messages) {
-        out = pa_jpush(out, po_lower_message_cached(&custom, &no_marker, &messages[i]));
+        pa_jpush(&out, po_lower_message_cached(&custom, &no_marker, &messages[i]));
         i = i + 1;
     }
     return pa_jarr(out);
@@ -1652,49 +1637,39 @@ fn po_lower_messages_plain(messages: &Vec<PoMessage>) -> Json {
 
 fn po_body(request: &PoRequest) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "model", pa_jstr(request.model));
-    fields = pa_fpush(fields, "provider", pa_jstr(request.provider));
-    fields = pa_fpush(fields, "messages",
-        po_lower_messages_plain(&request.messages));
+    pa_fpush(&fields, "model", pa_jstr(request.model));
+    pa_fpush(&fields, "provider", pa_jstr(request.provider));
+    pa_fpush(&fields, "messages", po_lower_messages_plain(&request.messages));
     fields = po_body_stage2(fields, request);
     return pa_jobj(fields);
 }
 
 fn po_body_stage2(fields: Vec<JsonField>, request: &PoRequest) -> Vec<JsonField> {
-    fields = pa_fpush(fields, "tools", po_encode_tools(&request.tools));
-    fields = pa_fpush(fields, "tool_choice",
-        po_encode_tool_choice(&request.tool_choice));
-    fields = pa_fpush(fields, "max_tokens",
-        pa_opt_int_json(request.max_tokens));
+    pa_fpush(&fields, "tools", po_encode_tools(&request.tools));
+    pa_fpush(&fields, "tool_choice", po_encode_tool_choice(&request.tool_choice));
+    pa_fpush(&fields, "max_tokens", pa_opt_int_json(request.max_tokens));
     return po_body_stage3(fields, request);
 }
 
 fn po_body_stage3(fields: Vec<JsonField>, request: &PoRequest) -> Vec<JsonField> {
-    fields = pa_fpush(fields, "temperature",
-        pa_opt_float_json(request.temperature_bits));
-    fields = pa_fpush(fields, "top_p",
-        pa_opt_float_json(request.top_p_bits));
-    fields = pa_fpush(fields, "reasoning_effort",
-        pa_opt_str_json(request.reasoning_effort));
+    pa_fpush(&fields, "temperature", pa_opt_float_json(request.temperature_bits));
+    pa_fpush(&fields, "top_p", pa_opt_float_json(request.top_p_bits));
+    pa_fpush(&fields, "reasoning_effort", pa_opt_str_json(request.reasoning_effort));
     return po_body_stage4(fields, request);
 }
 
 fn po_body_stage4(fields: Vec<JsonField>, request: &PoRequest) -> Vec<JsonField> {
-    fields = pa_fpush(fields, "cache", po_encode_policy(&request.cache));
-    fields = pa_fpush(fields, "cache_explicit",
-        po_encode_explicit(&request.cache_explicit));
-    fields = pa_fpush(fields, "cache_manual",
-        po_encode_manual(&request.cache_manual));
+    pa_fpush(&fields, "cache", po_encode_policy(&request.cache));
+    pa_fpush(&fields, "cache_explicit", po_encode_explicit(&request.cache_explicit));
+    pa_fpush(&fields, "cache_manual", po_encode_manual(&request.cache_manual));
     return po_body_stage5(fields, request);
 }
 
 fn po_body_stage5(fields: Vec<JsonField>, request: &PoRequest) -> Vec<JsonField> {
-    fields = pa_fpush(fields, "cache_marker_writer",
-        pa_opt_bool_json(request.cache_marker_writer));
-    fields = pa_fpush(fields, "freeform_formats",
-        pa_strs_json(&request.freeform_formats));
-    fields = pa_fpush(fields, "enable_thinking", Json::Bool(false));
-    fields = pa_fpush(fields, "stream", Json::Bool(true));
+    pa_fpush(&fields, "cache_marker_writer", pa_opt_bool_json(request.cache_marker_writer));
+    pa_fpush(&fields, "freeform_formats", pa_strs_json(&request.freeform_formats));
+    pa_fpush(&fields, "enable_thinking", Json::Bool(false));
+    pa_fpush(&fields, "stream", Json::Bool(true));
     return fields;
 }
 
@@ -1702,16 +1677,16 @@ fn po_body_stage5(fields: Vec<JsonField>, request: &PoRequest) -> Vec<JsonField>
 
 fn pan_text_block(text: Str) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "type", pa_jstr_lit("text"));
-    fields = pa_fpush(fields, "text", pa_jstr(text));
+    pa_fpush(&fields, "type", pa_jstr_lit("text"));
+    pa_fpush(&fields, "text", pa_jstr(text));
     return pa_jobj(fields);
 }
 
 fn pan_lower_base(kind: Str, provider: Str, fields: Vec<JsonField>) -> Json {
     let out: Vec<JsonField> = Vec::new();
-    out = pa_fpush(out, "stub", pa_jstr_lit("anthropic"));
-    out = pa_fpush(out, "kind", pa_jstr(kind));
-    out = pa_fpush(out, "provider", pa_jstr(provider));
+    pa_fpush(&out, "stub", pa_jstr_lit("anthropic"));
+    pa_fpush(&out, "kind", pa_jstr(kind));
+    pa_fpush(&out, "provider", pa_jstr(provider));
     out = po_append_fields(out, &fields);
     return pa_jobj(out);
 }
@@ -1728,8 +1703,7 @@ fn pan_lower_message_cached(markers: &Vec<Option<Json>>, message: &PanMessage) -
     let marker_items: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < 4 {
-        marker_items = pa_jpush(marker_items,
-            pan_marker_at(markers, i));
+        pa_jpush(&marker_items, pan_marker_at(markers, i));
         i = i + 1;
     }
     return pan_append_markers(lowered, pa_jarr(marker_items));
@@ -1750,7 +1724,7 @@ fn pan_append_markers(lowered: Json, markers: Json) -> Json {
     if !is_obj { return lowered; };
     return match lowered {
         Json::Obj(fields) => {
-            pa_jobj(pa_fpush(fields, "markers", markers))
+            pa_jobj_push(fields, "markers", markers)
         },
         _ => { Json::Null }
     };
@@ -1776,8 +1750,7 @@ fn pan_lower_messages_plain(messages: &Vec<PanMessage>) -> Json {
     let out: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(messages) {
-        out = pa_jpush(out,
-            pan_lower_message(pa_s("anthropic"), &messages[i]));
+        pa_jpush(&out, pan_lower_message(pa_s("anthropic"), &messages[i]));
         i = i + 1;
     }
     return pa_jarr(out);
@@ -1785,52 +1758,45 @@ fn pan_lower_messages_plain(messages: &Vec<PanMessage>) -> Json {
 
 fn pan_body(request: &PanRequest) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "model", pa_jstr(request.model));
-    fields = pa_fpush(fields, "provider", pa_jstr(request.provider));
-    fields = pa_fpush(fields, "system", pa_strs_json(&request.system));
+    pa_fpush(&fields, "model", pa_jstr(request.model));
+    pa_fpush(&fields, "provider", pa_jstr(request.provider));
+    pa_fpush(&fields, "system", pa_strs_json(&request.system));
     fields = pan_body_stage2(fields, request);
     return pa_jobj(fields);
 }
 
 fn pan_body_stage2(fields: Vec<JsonField>, request: &PanRequest) -> Vec<JsonField> {
-    fields = pa_fpush(fields, "messages",
-        pan_lower_messages_plain(&request.messages));
-    fields = pa_fpush(fields, "tools", po_encode_tools(&request.tools));
-    fields = pa_fpush(fields, "tool_choice",
-        pan_encode_tool_choice(&request.tool_choice));
+    pa_fpush(&fields, "messages", pan_lower_messages_plain(&request.messages));
+    pa_fpush(&fields, "tools", po_encode_tools(&request.tools));
+    pa_fpush(&fields, "tool_choice", pan_encode_tool_choice(&request.tool_choice));
     return pan_body_stage3(fields, request);
 }
 
 fn pan_body_stage3(fields: Vec<JsonField>, request: &PanRequest) -> Vec<JsonField> {
-    fields = pa_fpush(fields, "max_tokens",
-        pa_opt_int_json(request.max_tokens));
-    fields = pa_fpush(fields, "temperature",
-        pa_opt_float_json(request.temperature_bits));
-    fields = pa_fpush(fields, "top_p",
-        pa_opt_float_json(request.top_p_bits));
+    pa_fpush(&fields, "max_tokens", pa_opt_int_json(request.max_tokens));
+    pa_fpush(&fields, "temperature", pa_opt_float_json(request.temperature_bits));
+    pa_fpush(&fields, "top_p", pa_opt_float_json(request.top_p_bits));
     return pan_body_stage4(fields, request);
 }
 
 fn pan_body_stage4(fields: Vec<JsonField>, request: &PanRequest) -> Vec<JsonField> {
-    fields = pa_fpush(fields, "top_k", pa_opt_int_json(request.top_k));
-    fields = pa_fpush(fields, "cache", po_encode_policy(&request.cache));
-    fields = pa_fpush(fields, "cache_explicit",
-        po_encode_explicit(&request.cache_explicit));
+    pa_fpush(&fields, "top_k", pa_opt_int_json(request.top_k));
+    pa_fpush(&fields, "cache", po_encode_policy(&request.cache));
+    pa_fpush(&fields, "cache_explicit", po_encode_explicit(&request.cache_explicit));
     return pan_body_stage5(fields, request);
 }
 
 fn pan_body_stage5(fields: Vec<JsonField>, request: &PanRequest) -> Vec<JsonField> {
-    fields = pa_fpush(fields, "cache_manual",
-        po_encode_manual(&request.cache_manual));
-    fields = pa_fpush(fields, "thinking", po_type_obj("stub-anthropic"));
+    pa_fpush(&fields, "cache_manual", po_encode_manual(&request.cache_manual));
+    pa_fpush(&fields, "thinking", po_type_obj("stub-anthropic"));
     fields = pan_body_output_config(fields);
     return fields;
 }
 
 fn pan_body_output_config(fields: Vec<JsonField>) -> Vec<JsonField> {
     let inner: Vec<JsonField> = Vec::new();
-    inner = pa_fpush(inner, "effort", pa_jstr_lit("stub"));
-    return pa_fpush(fields, "output_config", pa_jobj(inner));
+    pa_fpush(&inner, "effort", pa_jstr_lit("stub"));
+    pa_fpush(&fields, "output_config", pa_jobj(inner)); return fields;
 }
 
 struct PanMarkers {
@@ -1916,20 +1882,19 @@ fn pan_part_hint(manual: &PaManual, index: i64, part: i64) -> Option<PaHint> {
 
 fn pr_body(request: &PrRequest) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "model", pa_jstr(request.model));
-    fields = pa_fpush(fields, "provider", pa_jstr(request.provider));
-    fields = pa_fpush(fields, "system", pa_strs_json(&request.system));
+    pa_fpush(&fields, "model", pa_jstr(request.model));
+    pa_fpush(&fields, "provider", pa_jstr(request.provider));
+    pa_fpush(&fields, "system", pa_strs_json(&request.system));
     fields = pr_body_stage2(fields, request);
     return pa_jobj(fields);
 }
 
 fn pr_body_stage2(fields: Vec<JsonField>, request: &PrRequest) -> Vec<JsonField> {
     if len(request.messages) > 0 {
-        fields = pa_fpush(fields, "input",
-            po_lower_messages_plain(&request.messages));
+        pa_fpush(&fields, "input", po_lower_messages_plain(&request.messages));
     };
     if len(request.tools) > 0 {
-        fields = pa_fpush(fields, "tools", po_encode_tools(&request.tools));
+        pa_fpush(&fields, "tools", po_encode_tools(&request.tools));
     };
     return pr_body_stage3(fields, request);
 }
@@ -1937,14 +1902,13 @@ fn pr_body_stage2(fields: Vec<JsonField>, request: &PrRequest) -> Vec<JsonField>
 fn pr_body_stage3(fields: Vec<JsonField>, request: &PrRequest) -> Vec<JsonField> {
     match request.tool_choice {
         Some(choice) => {
-            fields = pa_fpush(fields, "tool_choice",
-                po_encode_tool_choice_some(&choice));
+            pa_fpush(&fields, "tool_choice", po_encode_tool_choice_some(&choice));
         },
         None => {}
     }
-    fields = pa_opt_field(fields, "max_output_tokens",
+    pa_opt_field(&fields, "max_output_tokens",
         pr_opt_int(request.max_output_tokens));
-    fields = pa_opt_field(fields, "temperature",
+    pa_opt_field(&fields, "temperature",
         pr_opt_float(request.temperature_bits));
     return pr_body_stage4(fields, request);
 }
@@ -1978,13 +1942,13 @@ fn pr_opt_bool(value: Option<bool>) -> Option<Json> {
 }
 
 fn pr_body_stage4(fields: Vec<JsonField>, request: &PrRequest) -> Vec<JsonField> {
-    fields = pa_opt_field(fields, "reasoning_effort",
+    pa_opt_field(&fields, "reasoning_effort",
         pr_opt_str(request.options.reasoning_effort));
-    fields = pa_opt_field(fields, "store",
+    pa_opt_field(&fields, "store",
         pr_opt_bool(request.options.store));
-    fields = pa_opt_field(fields, "service_tier",
+    pa_opt_field(&fields, "service_tier",
         pr_opt_str(request.options.service_tier));
-    fields = pa_fpush(fields, "enable_thinking", Json::Bool(false));
+    pa_fpush(&fields, "enable_thinking", Json::Bool(false));
     return fields;
 }
 
@@ -1996,7 +1960,7 @@ struct PaChatMessage {
 
 fn pa_chat_text_message(kind: string, text: Str) -> PaChatMessage {
     let fields: Vec<JsonField> = pa_msg_fields(kind);
-    fields = pa_fpush(fields, "text", pa_jstr(text));
+    pa_fpush(&fields, "text", pa_jstr(text));
     return PaChatMessage { json: pa_jobj(fields) };
 }
 
@@ -2014,14 +1978,14 @@ fn pa_chat_user(text: Str) -> PaChatMessage {
 
 fn pa_chat_user_audio(media_type: Str, data: Str) -> PaChatMessage {
     let fields: Vec<JsonField> = pa_msg_fields("user_audio");
-    fields = pa_fpush(fields, "media_type", pa_jstr(media_type));
-    fields = pa_fpush(fields, "data", pa_jstr(data));
+    pa_fpush(&fields, "media_type", pa_jstr(media_type));
+    pa_fpush(&fields, "data", pa_jstr(data));
     return PaChatMessage { json: pa_jobj(fields) };
 }
 
 fn pa_chat_parts_message(kind: string, parts: Vec<PaContentPart>) -> PaChatMessage {
     let fields: Vec<JsonField> = pa_msg_fields(kind);
-    fields = pa_fpush(fields, "parts", po_encode_parts(&parts));
+    pa_fpush(&fields, "parts", po_encode_parts(&parts));
     return PaChatMessage { json: pa_jobj(fields) };
 }
 
@@ -2035,37 +1999,36 @@ fn pa_chat_assistant_content(parts: Vec<PaContentPart>) -> PaChatMessage {
 
 fn pa_chat_assistant(text: Str, reasoning: Option<Str>, tool_calls: Vec<PaToolCall>) -> PaChatMessage {
     let fields: Vec<JsonField> = pa_msg_fields("assistant");
-    fields = pa_fpush(fields, "text", pa_jstr(text));
-    fields = pa_fpush(fields, "reasoning", pa_opt_str_json(reasoning));
-    fields = pa_fpush(fields, "tool_calls",
-        po_encode_tool_calls(&tool_calls));
+    pa_fpush(&fields, "text", pa_jstr(text));
+    pa_fpush(&fields, "reasoning", pa_opt_str_json(reasoning));
+    pa_fpush(&fields, "tool_calls", po_encode_tool_calls(&tool_calls));
     return PaChatMessage { json: pa_jobj(fields) };
 }
 
 fn pa_chat_compaction(provider: Str, id: Option<Str>, encrypted: Option<Str>, text: Option<Str>) -> PaChatMessage {
     let fields: Vec<JsonField> = pa_msg_fields("assistant_compaction");
-    fields = pa_fpush(fields, "provider", pa_jstr(provider));
-    fields = pa_fpush(fields, "id", pa_opt_str_json(id));
+    pa_fpush(&fields, "provider", pa_jstr(provider));
+    pa_fpush(&fields, "id", pa_opt_str_json(id));
     return pa_chat_compaction_rest(fields, encrypted, text);
 }
 
 fn pa_chat_compaction_rest(fields: Vec<JsonField>, encrypted: Option<Str>, text: Option<Str>) -> PaChatMessage {
-    fields = pa_fpush(fields, "encrypted", pa_opt_str_json(encrypted));
-    fields = pa_fpush(fields, "text", pa_opt_str_json(text));
+    pa_fpush(&fields, "encrypted", pa_opt_str_json(encrypted));
+    pa_fpush(&fields, "text", pa_opt_str_json(text));
     return PaChatMessage { json: pa_jobj(fields) };
 }
 
 fn pa_chat_tool_result(id: Str, content: Str) -> PaChatMessage {
     let fields: Vec<JsonField> = pa_msg_fields("tool_result");
-    fields = pa_fpush(fields, "id", pa_jstr(id));
-    fields = pa_fpush(fields, "content", pa_jstr(content));
+    pa_fpush(&fields, "id", pa_jstr(id));
+    pa_fpush(&fields, "content", pa_jstr(content));
     return PaChatMessage { json: pa_jobj(fields) };
 }
 
 fn pa_chat_tool_result_content(id: Str, parts: Vec<PaContentPart>) -> PaChatMessage {
     let fields: Vec<JsonField> = pa_msg_fields("tool_result_content");
-    fields = pa_fpush(fields, "id", pa_jstr(id));
-    fields = pa_fpush(fields, "parts", po_encode_parts(&parts));
+    pa_fpush(&fields, "id", pa_jstr(id));
+    pa_fpush(&fields, "parts", po_encode_parts(&parts));
     return PaChatMessage { json: pa_jobj(fields) };
 }
 
@@ -2131,22 +2094,21 @@ fn pa_lower_chat_audio(message: &PaChatMessage) -> Json {
     let media_type: Str = pa_msg_str_field("media_type", &message.json);
     let data: Str = pa_msg_str_field("data", &message.json);
     let inner: Vec<JsonField> = Vec::new();
-    inner = pa_fpush(inner, "data", pa_jstr(pa_cat3(
+    pa_fpush(&inner, "data", pa_jstr(pa_cat3(
         pa_cat(pa_s("data:"), media_type), pa_s(";base64,"), data)));
-    inner = pa_fpush(inner, "format",
-        pa_jstr(pa_audio_format(media_type)));
+    pa_fpush(&inner, "format", pa_jstr(pa_audio_format(media_type)));
     return pa_lower_chat_audio_outer(inner);
 }
 
 fn pa_lower_chat_audio_outer(inner: Vec<JsonField>) -> Json {
     let part: Vec<JsonField> = Vec::new();
-    part = pa_fpush(part, "type", pa_jstr_lit("input_audio"));
-    part = pa_fpush(part, "input_audio", pa_jobj(inner));
+    pa_fpush(&part, "type", pa_jstr_lit("input_audio"));
+    pa_fpush(&part, "input_audio", pa_jobj(inner));
     let items: Vec<Json> = Vec::new();
-    items = pa_jpush(items, pa_jobj(part));
+    pa_jpush(&items, pa_jobj(part));
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "role", pa_jstr_lit("user"));
-    fields = pa_fpush(fields, "content", pa_jarr(items));
+    pa_fpush(&fields, "role", pa_jstr_lit("user"));
+    pa_fpush(&fields, "content", pa_jarr(items));
     return pa_jobj(fields);
 }
 
@@ -2166,17 +2128,14 @@ fn pa_chat_placeholder(message: &PaChatMessage) -> PoMessage {
 
 fn pa_chat_assistant_po(message: &PaChatMessage) -> PoMessage {
     let fields: Vec<JsonField> = pa_msg_fields("assistant");
-    fields = pa_fpush(fields, "text",
-        pa_msg_field("text", &message.json));
-    fields = pa_fpush(fields, "reasoning",
-        pa_msg_field("reasoning", &message.json));
+    pa_fpush(&fields, "text", pa_msg_field("text", &message.json));
+    pa_fpush(&fields, "reasoning", pa_msg_field("reasoning", &message.json));
     return pa_chat_assistant_po_rest(fields, message);
 }
 
 fn pa_chat_assistant_po_rest(fields: Vec<JsonField>, message: &PaChatMessage) -> PoMessage {
-    fields = pa_fpush(fields, "reasoning_parts", pa_jarr(Vec::new()));
-    fields = pa_fpush(fields, "tool_calls",
-        pa_msg_field("tool_calls", &message.json));
+    pa_fpush(&fields, "reasoning_parts", pa_jarr(Vec::new()));
+    pa_fpush(&fields, "tool_calls", pa_msg_field("tool_calls", &message.json));
     return PoMessage { json: pa_jobj(fields) };
 }
 
@@ -2217,8 +2176,7 @@ fn pa_lower_chat_messages_cached(custom: &Vec<Str>, marker: &Option<Json>, messa
             pa_chat_placeholder(message));
     };
     let out: Vec<Json> = Vec::new();
-    out = pa_jpush(out,
-        pa_lower_chat_message_cached(custom, marker, message));
+    pa_jpush(&out, pa_lower_chat_message_cached(custom, marker, message));
     return out;
 }
 
@@ -2375,7 +2333,7 @@ fn pa_clone_strs(items: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        out = pa_spush(out, items[i]);
+        pa_spush(&out, items[i]);
         i = i + 1;
     }
     return out;
@@ -2608,7 +2566,7 @@ fn pa_chat_lower_all(request: &PaChatRequest, markers: &Vec<PoMarker>) -> Json {
 fn pa_append_json(out: Vec<Json>, items: &Vec<Json>) -> Vec<Json> {
     let i: i64 = 0;
     while i < len(items) {
-        out = pa_jpush(out, pa_clone(&items[i]));
+        pa_jpush(&out, pa_clone(&items[i]));
         i = i + 1;
     }
     return out;
@@ -2696,7 +2654,7 @@ struct PaMessagesMessage {
 
 fn pa_messages_text_message(kind: string, text: Str) -> PaMessagesMessage {
     let fields: Vec<JsonField> = pa_msg_fields(kind);
-    fields = pa_fpush(fields, "text", pa_jstr(text));
+    pa_fpush(&fields, "text", pa_jstr(text));
     return PaMessagesMessage { json: pa_jobj(fields) };
 }
 
@@ -2710,7 +2668,7 @@ fn pa_messages_user(text: Str) -> PaMessagesMessage {
 
 fn pa_messages_parts_message(kind: string, parts: Vec<PaContentPart>) -> PaMessagesMessage {
     let fields: Vec<JsonField> = pa_msg_fields(kind);
-    fields = pa_fpush(fields, "parts", po_encode_parts(&parts));
+    pa_fpush(&fields, "parts", po_encode_parts(&parts));
     return PaMessagesMessage { json: pa_jobj(fields) };
 }
 
@@ -2726,7 +2684,7 @@ fn pa_encode_reasoning(reasoning: &Vec<PaReasoningPart>) -> Json {
     let out: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(reasoning) {
-        out = pa_jpush(out, pa_encode_reasoning_one(&reasoning[i]));
+        pa_jpush(&out, pa_encode_reasoning_one(&reasoning[i]));
         i = i + 1;
     }
     return pa_jarr(out);
@@ -2734,41 +2692,39 @@ fn pa_encode_reasoning(reasoning: &Vec<PaReasoningPart>) -> Json {
 
 fn pa_encode_reasoning_one(part: &PaReasoningPart) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "text", pa_jstr(part.text));
-    fields = pa_fpush(fields, "signature",
-        pa_opt_str_json(part.signature));
+    pa_fpush(&fields, "text", pa_jstr(part.text));
+    pa_fpush(&fields, "signature", pa_opt_str_json(part.signature));
     return pa_jobj(fields);
 }
 
 fn pa_messages_assistant(text: Str, reasoning: Vec<PaReasoningPart>, tool_calls: Vec<PaToolCall>) -> PaMessagesMessage {
     let fields: Vec<JsonField> = pa_msg_fields("assistant");
-    fields = pa_fpush(fields, "text", pa_jstr(text));
-    fields = pa_fpush(fields, "reasoning", pa_encode_reasoning(&reasoning));
-    fields = pa_fpush(fields, "tool_calls",
-        po_encode_tool_calls(&tool_calls));
+    pa_fpush(&fields, "text", pa_jstr(text));
+    pa_fpush(&fields, "reasoning", pa_encode_reasoning(&reasoning));
+    pa_fpush(&fields, "tool_calls", po_encode_tool_calls(&tool_calls));
     return PaMessagesMessage { json: pa_jobj(fields) };
 }
 
 fn pa_messages_compaction(provider: Str, text: Option<Str>) -> PaMessagesMessage {
     let fields: Vec<JsonField> = pa_msg_fields("assistant_compaction");
-    fields = pa_fpush(fields, "provider", pa_jstr(provider));
-    fields = pa_fpush(fields, "text", pa_opt_str_json(text));
+    pa_fpush(&fields, "provider", pa_jstr(provider));
+    pa_fpush(&fields, "text", pa_opt_str_json(text));
     return PaMessagesMessage { json: pa_jobj(fields) };
 }
 
 fn pa_messages_tool_result(id: Str, content: Str, is_error: bool) -> PaMessagesMessage {
     let fields: Vec<JsonField> = pa_msg_fields("tool_result");
-    fields = pa_fpush(fields, "id", pa_jstr(id));
-    fields = pa_fpush(fields, "content", pa_jstr(content));
-    fields = pa_fpush(fields, "is_error", Json::Bool(is_error));
+    pa_fpush(&fields, "id", pa_jstr(id));
+    pa_fpush(&fields, "content", pa_jstr(content));
+    pa_fpush(&fields, "is_error", Json::Bool(is_error));
     return PaMessagesMessage { json: pa_jobj(fields) };
 }
 
 fn pa_messages_tool_result_content(id: Str, parts: Vec<PaContentPart>, is_error: bool) -> PaMessagesMessage {
     let fields: Vec<JsonField> = pa_msg_fields("tool_result_content");
-    fields = pa_fpush(fields, "id", pa_jstr(id));
-    fields = pa_fpush(fields, "parts", po_encode_parts(&parts));
-    fields = pa_fpush(fields, "is_error", Json::Bool(is_error));
+    pa_fpush(&fields, "id", pa_jstr(id));
+    pa_fpush(&fields, "parts", po_encode_parts(&parts));
+    pa_fpush(&fields, "is_error", Json::Bool(is_error));
     return PaMessagesMessage { json: pa_jobj(fields) };
 }
 
@@ -2817,10 +2773,9 @@ fn pa_default_messages_request_into(r: &PaMessagesRequest, model: Str, messages:
 
 fn pa_thinking_block(part: &Json) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "type", pa_jstr_lit("thinking"));
-    fields = pa_fpush(fields, "thinking",
-        pa_jstr(pa_msg_str_field("text", part)));
-    fields = pa_fpush(fields, "signature", pa_jstr(
+    pa_fpush(&fields, "type", pa_jstr_lit("thinking"));
+    pa_fpush(&fields, "thinking", pa_jstr(pa_msg_str_field("text", part)));
+    pa_fpush(&fields, "signature", pa_jstr(
         pa_opt_str_or_empty(pa_msg_opt_str_field("signature", part))));
     return pa_jobj(fields);
 }
@@ -2834,12 +2789,10 @@ fn pa_opt_str_or_empty(value: Option<Str>) -> Str {
 
 fn pa_tool_use_block(call: &Json) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "type", pa_jstr_lit("tool_use"));
-    fields = pa_fpush(fields, "id",
-        pa_jstr(pa_msg_str_field("id", call)));
-    fields = pa_fpush(fields, "name",
-        pa_jstr(pa_msg_str_field("name", call)));
-    fields = pa_fpush(fields, "input", pa_msg_field("input", call));
+    pa_fpush(&fields, "type", pa_jstr_lit("tool_use"));
+    pa_fpush(&fields, "id", pa_jstr(pa_msg_str_field("id", call)));
+    pa_fpush(&fields, "name", pa_jstr(pa_msg_str_field("name", call)));
+    pa_fpush(&fields, "input", pa_msg_field("input", call));
     return pa_jobj(fields);
 }
 
@@ -2849,12 +2802,12 @@ fn pa_assistant_blocks_plain(message: &PaMessagesMessage) -> Vec<Json> {
         pa_msg_arr_field("reasoning", &message.json);
     let i: i64 = 0;
     while i < len(reasoning) {
-        blocks = pa_jpush(blocks, pa_thinking_block(&reasoning[i]));
+        pa_jpush(&blocks, pa_thinking_block(&reasoning[i]));
         i = i + 1;
     }
     let text: Str = pa_msg_str_field("text", &message.json);
     if text.len > 0 {
-        blocks = pa_jpush(blocks, pan_text_block(text));
+        pa_jpush(&blocks, pan_text_block(text));
     };
     return pa_assistant_calls_plain(blocks, message);
 }
@@ -2863,7 +2816,7 @@ fn pa_assistant_calls_plain(blocks: Vec<Json>, message: &PaMessagesMessage) -> V
     let calls: Vec<Json> = pa_msg_arr_field("tool_calls", &message.json);
     let j: i64 = 0;
     while j < len(calls) {
-        blocks = pa_jpush(blocks, pa_tool_use_block(&calls[j]));
+        pa_jpush(&blocks, pa_tool_use_block(&calls[j]));
         j = j + 1;
     }
     return blocks;
@@ -2871,8 +2824,8 @@ fn pa_assistant_calls_plain(blocks: Vec<Json>, message: &PaMessagesMessage) -> V
 
 fn pa_assistant_obj(blocks: Vec<Json>) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "role", pa_jstr_lit("assistant"));
-    fields = pa_fpush(fields, "content", pa_jarr(blocks));
+    pa_fpush(&fields, "role", pa_jstr_lit("assistant"));
+    pa_fpush(&fields, "content", pa_jarr(blocks));
     return pa_jobj(fields);
 }
 
@@ -2973,12 +2926,10 @@ fn pa_messages_assistant_pan(message: &PaMessagesMessage) -> PanMessage {
 
 fn pa_messages_assistant_pan_rest(message: &PaMessagesMessage, thinking: Option<Str>, signature: Option<Str>) -> PanMessage {
     let fields: Vec<JsonField> = pa_msg_fields("assistant");
-    fields = pa_fpush(fields, "text",
-        pa_msg_field("text", &message.json));
-    fields = pa_fpush(fields, "thinking", pa_opt_str_json(thinking));
-    fields = pa_fpush(fields, "signature", pa_opt_str_json(signature));
-    fields = pa_fpush(fields, "tool_calls",
-        pa_msg_field("tool_calls", &message.json));
+    pa_fpush(&fields, "text", pa_msg_field("text", &message.json));
+    pa_fpush(&fields, "thinking", pa_opt_str_json(thinking));
+    pa_fpush(&fields, "signature", pa_opt_str_json(signature));
+    pa_fpush(&fields, "tool_calls", pa_msg_field("tool_calls", &message.json));
     return PanMessage { json: pa_jobj(fields) };
 }
 
@@ -3115,7 +3066,7 @@ fn pa_append_cache_control(block: Json, marker: Json) -> Json {
     if !is_obj { return block; };
     return match block {
         Json::Obj(fields) => {
-            pa_jobj(pa_fpush(fields, "cache_control", marker))
+            pa_jobj_push(fields, "cache_control", marker)
         },
         _ => { Json::Null }
     };
@@ -3131,7 +3082,7 @@ fn pa_messages_assistant_cached(message: &PaMessagesMessage, markers: &PanMarker
         pa_msg_arr_field("reasoning", &message.json);
     let i: i64 = 0;
     while i < len(reasoning) {
-        blocks = pa_jpush(blocks, pa_thinking_block(&reasoning[i]));
+        pa_jpush(&blocks, pa_thinking_block(&reasoning[i]));
         i = i + 1;
     }
     let text_part: i64 = 0;
@@ -3144,7 +3095,7 @@ fn pa_messages_assistant_cached_text(blocks: Vec<Json>, message: &PaMessagesMess
     let text: Str = pa_msg_str_field("text", &message.json);
     if text.len > 0 {
         let marker: Option<Json> = pa_marker_of(markers, index, text_part);
-        blocks = pa_jpush(blocks, pa_with_cache_control(
+        pa_jpush(&blocks, pa_with_cache_control(
             pan_text_block(text), &marker));
     };
     return pa_assistant_obj(pa_messages_calls_cached(
@@ -3160,7 +3111,7 @@ fn pa_messages_calls_cached(blocks: Vec<Json>, message: &PaMessagesMessage, mark
     while j < len(calls) {
         let marker: Option<Json> =
             pa_marker_of(markers, index, call_start + j);
-        blocks = pa_jpush(blocks, pa_tool_use_block_cached(
+        pa_jpush(&blocks, pa_tool_use_block_cached(
             &calls[j], &marker));
         j = j + 1;
     }
@@ -3180,7 +3131,7 @@ fn pa_messages_lower_all(request: &PaMessagesRequest, markers: &PanMarkers) -> J
     let out: Vec<Json> = Vec::new();
     let index: i64 = 0;
     while index < len(request.messages) {
-        out = pa_jpush(out, pa_messages_lower_cached(
+        pa_jpush(&out, pa_messages_lower_cached(
             &request.messages[index], markers, index));
         index = index + 1;
     }
@@ -3228,11 +3179,10 @@ fn pa_messages_thinking_field(fields: Vec<JsonField>, bag: &PaMessagesNative, ma
 
 fn pa_messages_thinking_obj(type_: Str, bag: &PaMessagesNative, max_tokens: i64) -> Json {
     let inner: Vec<JsonField> = Vec::new();
-    inner = pa_fpush(inner, "type", pa_jstr(type_));
+    pa_fpush(&inner, "type", pa_jstr(type_));
     match bag.budget {
         Some(budget) => {
-            inner = pa_fpush(inner, "budget_tokens",
-                Json::Int(pa_fit_thinking_budget(budget, Some(max_tokens))));
+            pa_fpush(&inner, "budget_tokens", Json::Int(pa_fit_thinking_budget(budget, Some(max_tokens))));
         },
         None => {}
     }
@@ -3251,7 +3201,7 @@ fn pa_messages_effort_field(fields: Vec<JsonField>, bag: &PaMessagesNative) -> V
 
 fn pa_effort_obj(effort: Str) -> Json {
     let inner: Vec<JsonField> = Vec::new();
-    inner = pa_fpush(inner, "effort", pa_jstr(effort));
+    pa_fpush(&inner, "effort", pa_jstr(effort));
     return pa_jobj(inner);
 }
 
@@ -3468,8 +3418,7 @@ fn pa_responses_hosted_tools(fields: Vec<JsonField>, request: &PaResponsesReques
     let hosted: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(request.hosted_tools) {
-        hosted = pa_jpush(hosted,
-            po_type_obj_str(pa_hosted_tool_type(request.hosted_tools[i])));
+        pa_jpush(&hosted, po_type_obj_str(pa_hosted_tool_type(request.hosted_tools[i])));
         i = i + 1;
     }
     let existing: Vec<Json> = pa_existing_tools(&fields);
@@ -3479,7 +3428,7 @@ fn pa_responses_hosted_tools(fields: Vec<JsonField>, request: &PaResponsesReques
 
 fn po_type_obj_str(kind: Str) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "type", pa_jstr(kind));
+    pa_fpush(&fields, "type", pa_jstr(kind));
     return pa_jobj(fields);
 }
 
@@ -3527,11 +3476,11 @@ fn pa_responses_tool_choice_obj(fields: Vec<JsonField>, choice_fields: Vec<JsonF
 
 fn pa_allowed_tools_obj(choice_fields: Vec<JsonField>) -> Json {
     let tools: Vec<Json> = Vec::new();
-    tools = pa_jpush(tools, pa_jobj(choice_fields));
+    pa_jpush(&tools, pa_jobj(choice_fields));
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "type", pa_jstr_lit("allowed_tools"));
-    fields = pa_fpush(fields, "mode", pa_jstr_lit("required"));
-    fields = pa_fpush(fields, "tools", pa_jarr(tools));
+    pa_fpush(&fields, "type", pa_jstr_lit("allowed_tools"));
+    pa_fpush(&fields, "mode", pa_jstr_lit("required"));
+    pa_fpush(&fields, "tools", pa_jarr(tools));
     return pa_jobj(fields);
 }
 
@@ -3707,7 +3656,7 @@ fn pa_jp_array(input: Str, pos: i64) -> PaJpResult {
     while going {
         let item: PaJpResult = pa_jp_value(input, pos);
         if !item.ok { return pa_jp_fail(pos); };
-        items = pa_jpush(items, item.value);
+        pa_jpush(&items, item.value);
         pos = pa_jp_skip_ws(input, item.pos);
         let b: i64 = pa_jp_byte(input, pos);
         if b == 44 {
@@ -3735,28 +3684,27 @@ fn pa_jp_string_value(input: Str, pos: i64) -> PaJpResult {
     };
 }
 
-fn pa_push_byte(bytes: Vec<u8>, byte: i64) -> Vec<u8> {
+fn pa_push_byte(bytes: &Vec<u8>, byte: i64) {
     bytes.push(byte as u8);
-    return bytes;
 }
 
 fn pa_push_utf8(bytes: Vec<u8>, code: i64) -> Vec<u8> {
     if code < 128 {
-        return pa_push_byte(bytes, code);
+        pa_push_byte(&bytes, code); return bytes;
     };
     if code < 2048 {
-        bytes = pa_push_byte(bytes, 192 | (code >> 6));
-        return pa_push_byte(bytes, 128 | (code & 63));
+        pa_push_byte(&bytes, 192 | (code >> 6));
+        pa_push_byte(&bytes, 128 | (code & 63)); return bytes;
     };
     if code < 65536 {
-        bytes = pa_push_byte(bytes, 224 | (code >> 12));
-        bytes = pa_push_byte(bytes, 128 | ((code >> 6) & 63));
-        return pa_push_byte(bytes, 128 | (code & 63));
+        pa_push_byte(&bytes, 224 | (code >> 12));
+        pa_push_byte(&bytes, 128 | ((code >> 6) & 63));
+        pa_push_byte(&bytes, 128 | (code & 63)); return bytes;
     };
-    bytes = pa_push_byte(bytes, 240 | (code >> 18));
-    bytes = pa_push_byte(bytes, 128 | ((code >> 12) & 63));
-    bytes = pa_push_byte(bytes, 128 | ((code >> 6) & 63));
-    return pa_push_byte(bytes, 128 | (code & 63));
+    pa_push_byte(&bytes, 240 | (code >> 18));
+    pa_push_byte(&bytes, 128 | ((code >> 12) & 63));
+    pa_push_byte(&bytes, 128 | ((code >> 6) & 63));
+    pa_push_byte(&bytes, 128 | (code & 63)); return bytes;
 }
 
 struct PaJpEscape {
@@ -3856,11 +3804,8 @@ fn pa_jp_escape(input: Str, pos: i64, bytes: Vec<u8>) -> PaJpEscape {
 }
 
 fn pa_jp_escape_byte(pos: i64, bytes: Vec<u8>, byte: i64) -> PaJpEscape {
-    return PaJpEscape {
-        pos: pos,
-        ok: true,
-        bytes: pa_push_byte(bytes, byte),
-    };
+    pa_push_byte(&bytes, byte);
+    return PaJpEscape { pos: pos, ok: true, bytes: bytes };
 }
 
 fn pa_jp_string(input: Str, pos: i64) -> PaJpStr {
@@ -3887,7 +3832,7 @@ fn pa_jp_string(input: Str, pos: i64) -> PaJpStr {
             bytes = escaped.bytes;
             pos = escaped.pos + 1;
         } else {
-            bytes = pa_push_byte(bytes, b);
+            pa_push_byte(&bytes, b);
             pos = pos + 1;
         };
     }
@@ -4399,12 +4344,12 @@ fn pa_split_lines(body: Str) -> Vec<Str> {
     let i: u64 = 0;
     while i < body.len {
         if str_byte(body, i) == 10 {
-            lines = pa_spush(lines, str_sub(body, start, i - start));
+            pa_spush(&lines, str_sub(body, start, i - start));
             start = i + 1;
         };
         i = i + 1;
     }
-    lines = pa_spush(lines, str_sub(body, start, body.len - start));
+    pa_spush(&lines, str_sub(body, start, body.len - start));
     return lines;
 }
 
@@ -4443,7 +4388,7 @@ fn pa_stream_parse_all(include_done: bool, body: Str) -> PaFraming {
             payloads = pa_stream_flush(payloads, &data, include_done);
             data = Vec::new();
         } else if pa_starts_with(line, "data:") {
-            data = pa_spush(data, pa_stream_data_value(line));
+            pa_spush(&data, pa_stream_data_value(line));
         };
         i = i + 1;
     }
@@ -4466,7 +4411,7 @@ fn pa_stream_flush(payloads: Vec<Str>, data: &Vec<Str>, include_done: bool) -> V
     if !include_done && str_equal(payload, pa_s("[DONE]")) {
         return payloads;
     };
-    return pa_spush(payloads, payload);
+    pa_spush(&payloads, payload); return payloads;
 }
 
 // --- mirror: Turn.raw_of_payload / with_raw ---
@@ -4488,7 +4433,7 @@ fn pa_turn_with_raw(include_raw: bool, payload: Str, result: Result<Vec<Json>, P
 fn pa_turn_with_raw_ok(include_raw: bool, payload: Str, events: Vec<Json>) -> Result<Vec<Json>, PaError> {
     if include_raw {
         let out: Vec<Json> = Vec::new();
-        out = pa_jpush(out, pa_turn_raw_of_payload(payload));
+        pa_jpush(&out, pa_turn_raw_of_payload(payload));
         return Ok(pa_append_events(out, &events));
     };
     return Ok(events);
@@ -4497,7 +4442,7 @@ fn pa_turn_with_raw_ok(include_raw: bool, payload: Str, events: Vec<Json>) -> Re
 fn pa_append_events(out: Vec<Json>, events: &Vec<Json>) -> Vec<Json> {
     let i: i64 = 0;
     while i < len(events) {
-        out = pa_jpush(out, pa_clone(&events[i]));
+        pa_jpush(&out, pa_clone(&events[i]));
         i = i + 1;
     }
     return out;
@@ -4511,12 +4456,11 @@ fn pa_stub_error(message: string) -> PaError {
 
 fn pa_parser_step_obj(kind: string, payload: Str, parser: &PaParser) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "stub", pa_jstr_lit(kind));
-    fields = pa_fpush(fields, "payload", pa_jstr(payload));
-    fields = pa_fpush(fields, "key", pa_jstr(parser.metadata_key));
-    fields = pa_fpush(fields, "include_raw",
-        Json::Bool(parser.include_raw));
-    fields = pa_fpush(fields, "count", Json::Int(parser.count));
+    pa_fpush(&fields, "stub", pa_jstr_lit(kind));
+    pa_fpush(&fields, "payload", pa_jstr(payload));
+    pa_fpush(&fields, "key", pa_jstr(parser.metadata_key));
+    pa_fpush(&fields, "include_raw", Json::Bool(parser.include_raw));
+    pa_fpush(&fields, "count", Json::Int(parser.count));
     return pa_jobj(fields);
 }
 
@@ -4550,8 +4494,7 @@ fn po_step(parser: PaParser, payload: Str) -> PaStepResult {
     };
     if str_equal(payload, pa_s("FINISH")) { parser.finished = true; };
     let events: Vec<Json> = Vec::new();
-    events = pa_jpush(events,
-        pa_event_raw(pa_parser_step_obj("openai-step", payload, &parser)));
+    pa_jpush(&events, pa_event_raw(pa_parser_step_obj("openai-step", payload, &parser)));
     return PaStepResult { parser: parser, result: Ok(events) };
 }
 
@@ -4561,8 +4504,7 @@ fn po_finish_events(parser: &PaParser) -> Result<Vec<Json>, PaError> {
             "stub-finish"));
     };
     let events: Vec<Json> = Vec::new();
-    events = pa_jpush(events,
-        pa_event_raw(pa_jstr_lit("stub-finish-events")));
+    pa_jpush(&events, pa_event_raw(pa_jstr_lit("stub-finish-events")));
     return Ok(events);
 }
 
@@ -4585,8 +4527,7 @@ fn pan_step(parser: PaParser, payload: Str) -> PaStepResult {
         };
     };
     let events: Vec<Json> = Vec::new();
-    events = pa_jpush(events,
-        pa_event_raw(pa_parser_step_obj("anthropic-step", payload, &parser)));
+    pa_jpush(&events, pa_event_raw(pa_parser_step_obj("anthropic-step", payload, &parser)));
     return PaStepResult { parser: parser, result: Ok(events) };
 }
 
@@ -4599,19 +4540,17 @@ fn pr_step(parser: PaParser, payload: Str) -> PaStepResult {
         };
     };
     let events: Vec<Json> = Vec::new();
-    events = pa_jpush(events,
-        pa_event_raw(pr_parser_step_obj(payload, &parser)));
+    pa_jpush(&events, pa_event_raw(pr_parser_step_obj(payload, &parser)));
     return PaStepResult { parser: parser, result: Ok(events) };
 }
 
 fn pr_parser_step_obj(payload: Str, parser: &PaParser) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "stub", pa_jstr_lit("responses-step"));
-    fields = pa_fpush(fields, "payload", pa_jstr(payload));
-    fields = pa_fpush(fields, "key", pa_jstr(parser.metadata_key));
-    fields = pa_fpush(fields, "custom_tools",
-        pa_strs_json(&parser.custom_tools));
-    fields = pa_fpush(fields, "count", Json::Int(parser.count));
+    pa_fpush(&fields, "stub", pa_jstr_lit("responses-step"));
+    pa_fpush(&fields, "payload", pa_jstr(payload));
+    pa_fpush(&fields, "key", pa_jstr(parser.metadata_key));
+    pa_fpush(&fields, "custom_tools", pa_strs_json(&parser.custom_tools));
+    pa_fpush(&fields, "count", Json::Int(parser.count));
     return pa_jobj(fields);
 }
 
@@ -4648,7 +4587,7 @@ fn pa_chat_sse_go(parser: PaParser, payloads: &Vec<Str>, index: i64, acc: Vec<Js
     let payload: Str = payloads[index];
     if str_equal(payload, pa_s("[DONE]")) {
         if parser.include_raw {
-            acc = pa_jpush(acc, pa_turn_raw_of_payload(payload));
+            pa_jpush(&acc, pa_turn_raw_of_payload(payload));
         };
         return pa_chat_sse_finish_done(parser, acc);
     };
@@ -4707,9 +4646,8 @@ struct PaSseFrame {
     payload: Str,
 }
 
-fn pa_frame_push(items: Vec<PaSseFrame>, event: Option<Str>, payload: Str) -> Vec<PaSseFrame> {
+fn pa_frame_push(items: &Vec<PaSseFrame>, event: Option<Str>, payload: Str) {
     items.push(PaSseFrame { event: event, payload: payload });
-    return items;
 }
 
 fn pa_parse_sse_frames(body: Str) -> Vec<PaSseFrame> {
@@ -4722,20 +4660,19 @@ fn pa_parse_sse_frames(body: Str) -> Vec<PaSseFrame> {
         let line: Str = pa_strip_cr(lines[i]);
         if line.len == 0 {
             if len(data) > 0 {
-                frames = pa_frame_push(frames, event, pa_join_lines(&data));
+                pa_frame_push(&frames, event, pa_join_lines(&data));
             };
             event = None;
             data = Vec::new();
         } else if pa_starts_with(line, "event:") {
             event = Some(pa_trim(str_sub(line, 6, line.len - 6)));
         } else if pa_starts_with(line, "data:") {
-            data = pa_spush(data,
-                pa_trim(str_sub(line, 5, line.len - 5)));
+            pa_spush(&data, pa_trim(str_sub(line, 5, line.len - 5)));
         };
         i = i + 1;
     }
     if len(data) > 0 {
-        frames = pa_frame_push(frames, event, pa_join_lines(&data));
+        pa_frame_push(&frames, event, pa_join_lines(&data));
     };
     return frames;
 }
@@ -4810,16 +4747,16 @@ fn pa_code_interpreter_input(item: &Json) -> Json {
     // with appending opt_field, so code precedes container_id
     // when both are present.
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_opt_field(fields, "code", pa_field("code", item));
-    fields = pa_opt_field(fields, "container_id",
+    pa_opt_field(&fields, "code", pa_field("code", item));
+    pa_opt_field(&fields, "container_id",
         pa_field("container_id", item));
     return pa_jobj(fields);
 }
 
 fn pa_web_extractor_input(item: &Json) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_opt_field(fields, "urls", pa_field("urls", item));
-    fields = pa_opt_field(fields, "goal", pa_field("goal", item));
+    pa_opt_field(&fields, "urls", pa_field("urls", item));
+    pa_opt_field(&fields, "goal", pa_field("goal", item));
     return pa_jobj(fields);
 }
 
@@ -4836,9 +4773,9 @@ fn pa_hosted_item_events(item: &Json) -> Option<Vec<Json>> {
 
 fn pa_hosted_native(id: Str) -> Option<Vec<JsonField>> {
     let inner: Vec<JsonField> = Vec::new();
-    inner = pa_fpush(inner, "itemId", pa_jstr(id));
+    pa_fpush(&inner, "itemId", pa_jstr(id));
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "alibaba", pa_jobj(inner));
+    pa_fpush(&fields, "alibaba", pa_jobj(inner));
     return Some(fields);
 }
 
@@ -4851,8 +4788,8 @@ fn pa_hosted_result(item: &Json) -> Json {
 
 fn pa_hosted_result_json(value: Json) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields = pa_fpush(fields, "type", pa_jstr_lit("json"));
-    fields = pa_fpush(fields, "value", value);
+    pa_fpush(&fields, "type", pa_jstr_lit("json"));
+    pa_fpush(&fields, "value", value);
     return pa_jobj(fields);
 }
 
@@ -4861,8 +4798,8 @@ fn pa_hosted_result_error(item: &Json, error: Json) -> Json {
         Json::Null => { pa_hosted_result_json(pa_clone(item)) },
         _ => {
             let fields: Vec<JsonField> = Vec::new();
-            fields = pa_fpush(fields, "type", pa_jstr_lit("error"));
-            fields = pa_fpush(fields, "value", pa_clone(&error));
+            pa_fpush(&fields, "type", pa_jstr_lit("error"));
+            pa_fpush(&fields, "value", pa_clone(&error));
             pa_jobj(fields)
         }
     };
@@ -4870,9 +4807,9 @@ fn pa_hosted_result_error(item: &Json, error: Json) -> Json {
 
 fn pa_hosted_events(item: &Json, id: Str, definition: PaHostedDefinition) -> Vec<Json> {
     let events: Vec<Json> = Vec::new();
-    events = pa_jpush(events, pa_event_tool_call(id, definition.name,
+    pa_jpush(&events, pa_event_tool_call(id, definition.name,
         None, definition.input, Some(true), pa_hosted_native(id)));
-    events = pa_jpush(events, pa_event_tool_result(id, definition.name,
+    pa_jpush(&events, pa_event_tool_result(id, definition.name,
         None, pa_hosted_result(item), Some(true),
         pa_hosted_native(id), None));
     return events;

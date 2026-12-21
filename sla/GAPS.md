@@ -6097,3 +6097,23 @@ canonical-text slimming of the wrappers is the next
 lever if deeper convergence is wanted. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-provider_alibaba-1. provider_alibaba volume convergence (P2 face20)
+
+Next unconverged crate in the face18 re-ranking
+(658337 dump-sa lines at 39fdf03). The pa_fpush /
+pa_fpush_str / pa_jpush / pa_spush / pa_header_push /
+pa_push_byte / pa_frame_push helpers and pa_opt_field
+took Vec<T> by value and returned Vec<T>, copying the
+whole Json/JsonField vector at every call; converted
+to &Vec<T> in place at 492 call sites (288 src + 195
+harness + pa_opt_field 9). Volume A/B (whole unit
+dump-sa, paired baseline 39fdf03): before 658337
+lines / 24287462 B, after 559217 lines / 20544266 B
+(-15.1% lines, -15.4% bytes); imported po_/pan_/ms_/
+pr_ mirror volume untouched. Fn-size over-5000 0 -> 0,
+peak h_all_chat_c 4745, no raise. Oracle 324 lines
+byte-identical x2 sha 68734f29 unchanged. JS 324/324
+0 diff, byte-identical to the pre-change JS output.
+Native leg not run locally (no bear SA build);
+pending xiaomao's serial rerun. WIP, not PASS.

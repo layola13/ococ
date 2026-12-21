@@ -13,6 +13,14 @@
 # provider_alibaba.ml plus the same mirrors (po_/pan_/pr_/
 # pa_stream_/pa_turn_ helpers). Floats compare by exact
 # bits. See GAPS.md AD1-AD4 for the caliber limits.
+# P2 face20 volume convergence: pa_fpush/fpush_str/
+# jpush/spush/header_push/push_byte/frame_push and
+# pa_opt_field Vec-by-value helpers to &Vec in place
+# at 492 call sites; dump-sa 658337 -> 559217 lines
+# (24287462 -> 20544266 B, -15.1%/-15.4%), fn-size
+# over5000 0 -> 0 peak h_all_chat_c 4745, no raise.
+# Oracle 324 lines byte-identical x2 sha 68734f29.
+# JS 324/324 0 diff, byte-identical to pre-change.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/provider_alibaba"
