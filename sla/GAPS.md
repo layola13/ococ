@@ -3174,9 +3174,9 @@ texts are byte-identical, including the multi-space
 continuation literals. Representation mappings: float options
 are u64 bit patterns (G6, Option<f64> is outside the subset),
 message/part/policy/explicit variants are kind-tagged structs,
-cache_markers returns a None per message when the writer is
-off (OCaml returns an empty assoc list; body observation is
-identical).
+cache_markers returns an empty message-marker list when the
+writer is off, matching OCaml (fixed in AD12; it previously
+returned a None per message).
 
 ## AD3-tui_input-1. Tui_util/Fuzzy mirrors (tui_input)
 
@@ -5271,3 +5271,57 @@ Native leg not run locally (no bear SA build); pending
 xiaomao's rerun. WIP, not PASS. Other crates' jsonm clones
 still collapse errors to None (kv G20 instance unchanged);
 they can adopt jsonm_parse_result when their slice comes.
+
+## AD12-provider_openai-1. Coverage expansion + two divergences fixed
+
+Oracle/harness expanded 548 -> 1224 lines: json float/string
+edges (inf/nan, %g boundaries, int63 extremes, utf8/del),
+field accessors on wrong shapes (int_field inf/nan/huge),
+message_of_json number grammar (underscore/plus/hex/oct/bin
+int_of_string forms, overflow to float, hex float), native_
+header ordering, custom_tools (native/async/field/lark-field/
+unknown format/duplicates), audio_format and lower_media
+edges (ref/url/inline per kind, essence params/case, base64
+padding lengths), lower_user_content marker placement,
+lower_message/cached/messages edges (reasoning parts ignored,
+non-object call input, custom missing/nonstring field, empty
+contents, effort/compaction with marker, media hoist),
+detect/explicit remaining provider/url rows, cache placement
+(Auto policy, messages None, Latest_assistant, Tail 0/big/
+negative, system first+last, manual out-of-range/duplicate/
+reasoning-part hints, explicit targets + cap 1/0), body edges
+(empty, native/async tools, empty stop/metadata, store false,
+groq user/oss-case/reasoning replay, ttl fields suppressed
+when markers placed, consecutive/after-tool updates, nan/inf
+temperature), classify wiring (headers without status, empty
+headers, script code precedence, with_http preservation;
+cause is retained on the error but not forwarded to
+classify_provider_failure, as in lib), map_usage wrong-shape
+usage/details, fallback chains, total mismatch, negative
+tokens, cost/copilot billing precedence and non-finite
+values, reasoning detail item shapes, stream step non-object
+payloads/choices/delta, refusal and reasoning-detail
+interactions, finish-reason first-wins and after-finish
+content/tool rules, tool delta index/id/name/arguments
+shapes, sorted indices, no-index id collision/same-id,
+custom unknown/nonstring/then-function/function-then-custom,
+metadata_key, bad @options, include_raw on error/invalid/
+[DONE], step after [DONE], parse_sse terminal sniffing
+(type error/response.completed, mention-only, interaction
+completed vs requires_continuation), spacing/unknown fields,
+event-name, blank/data-empty lines. Two divergences fixed in
+src: po_cache_markers writer-off now returns the empty
+message-marker list like OCaml (was None per message), and
+po_int_of_token now accepts the full int_of_string grammar
+(sign, 0x/0o/0b, underscores after first digit) so
+message_of_json matches on those number texts. Oracle 1224
+byte-identical x2; dump-sa 1425866 lines; JS full (node
+--jitless) 1224/1224 0 diff at --fn-size-error 110000 (the
+pre-existing peak h_section4 103962; census 41 over 5000,
+both unchanged, no new over-limit function and no new
+raise beyond the existing peak). Native objdiff pending
+xiaomao bear SA rerun, not PASS. Remaining uncovered: SSE
+64MiB line/event caps (framing_error path), cache Namespace
+tool entries and manual hints beyond the shapes above,
+Media faces not reached by provider_openai, provider_error
+classification logic itself (injected, ADnext-1).

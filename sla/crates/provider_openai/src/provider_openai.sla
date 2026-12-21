@@ -591,22 +591,46 @@ fn po_parse_string(p0: PoJsonParser) -> PoParseStr {
     return PoParseStr { p: po_parse_fail(p), value: str_empty() };
 }
 
-// int_of_string_opt over a number token: optional '-', digits,
+// int_of_string_opt over a number token: optional sign, decimal
+// or 0x/0o/0b radix prefix, underscores after the first digit,
 // 63-bit OCaml int range.
+fn po_digit_value(c: i64) -> i64 {
+    if c >= 48 && c <= 57 { return c - 48; };
+    if c >= 97 && c <= 102 { return c - 87; };
+    if c >= 65 && c <= 70 { return c - 55; };
+    return -1;
+}
+
 fn po_int_of_token(text: Str) -> Option<i64> {
     let n: u64 = text.len;
     let i: u64 = 0;
     let neg: bool = false;
     if n > 0 && str_byte(text, 0) == 45 { neg = true; i = 1; };
+    if n > 0 && str_byte(text, 0) == 43 { i = 1; };
     if i >= n { return None; };
+    let radix: u64 = 10;
+    if str_byte(text, i) == 48 && i + 1 < n {
+        let p: i64 = str_byte(text, i + 1);
+        if p == 120 || p == 88 { radix = 16; i = i + 2; };
+        if p == 111 || p == 79 { radix = 8; i = i + 2; };
+        if p == 98 || p == 66 { radix = 2; i = i + 2; };
+    };
+    if i >= n { return None; };
+    if po_digit_value(str_byte(text, i)) < 0
+        || (po_digit_value(str_byte(text, i)) as u64) >= radix {
+        return None;
+    };
     let limit: u64 = if neg { 4611686018427387904 } else { 4611686018427387903 };
     let mag: u64 = 0;
     while i < n {
         let c: i64 = str_byte(text, i);
-        if c < 48 || c > 57 { return None; };
-        let d: u64 = (c - 48) as u64;
-        if mag > (limit - d) / 10 { return None; };
-        mag = mag * 10 + d;
+        if c != 95 {
+            let dv: i64 = po_digit_value(c);
+            if dv < 0 || (dv as u64) >= radix { return None; };
+            let d: u64 = dv as u64;
+            if mag > (limit - d) / radix { return None; };
+            mag = mag * radix + d;
+        };
         i = i + 1;
     }
     if neg {
@@ -2550,12 +2574,9 @@ fn po_cache_markers(request: &PoRequest) -> PoMarkers {
     let message_markers: Vec<Option<Json>> = Vec::new();
     let tool_markers: Vec<Option<Json>> = Vec::new();
     if !writer {
+        // OCaml returns an empty message-marker assoc list here
+        // (tool markers stay a None per tool).
         let i: i64 = 0;
-        while i < len(request.messages) {
-            let none_json: Option<Json> = None;
-            message_markers.push(none_json); i = i + 1;
-        }
-        i = 0;
         while i < len(request.tools) {
             let none_json: Option<Json> = None;
             tool_markers.push(none_json); i = i + 1;

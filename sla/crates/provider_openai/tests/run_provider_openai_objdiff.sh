@@ -7,20 +7,63 @@
 # Allow/parse_partial/Media/Content_part/Cache_policy) and the
 # scripted provider_error face (provider_error_stub.ml), mirrored
 # by the SLA harness PoPeScript (GAPS.md ADnext-provider_openai-1..4).
-# WIP: native build-asm not yet run (execution risk not released);
-# this script is written for the rerun and must not be read as PASS.
+# AD12 coverage expansion: oracle 548 -> 1224 lines (json/media/
+# lower/detect/cache/body/classify/usage/reasoning/stream/sse
+# edges), JS leg verified 1224/1224 0 diff locally (node
+# --jitless). fn-size census 41 over 5000, peak h_section4
+# 103962 (pre-existing), so build-js/native raise to 110000.
+# WIP: native build-asm not yet run locally (bear SA rerun by
+# xiaomao); this script must not be read as native PASS.
+# ORACLE_ONLY=1 stops after the oracle leg; SKIP_NATIVE=1 stops
+# after oracle + dump-sa + JS.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/provider_openai"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-ad/provider_openai}"
-HOME_TC="$HOME/workspace/toolchain/root/usr"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-ad12/provider_openai}"
+if [ -z "${HOME_TC:-}" ]; then
+  for cand in "$HOME/workspace/toolchain-ocaml-4.14.1/root/usr" \
+              "$HOME/workspace/toolchain/root/usr"; do
+    if [ -x "$cand/bin/ocamlc.opt" ]; then HOME_TC="$cand"; break; fi
+  done
+  HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
+fi
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
-SA="${SA:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}"
-export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
+probe_tool() {
+  for root in "$HOME/workspace/ocaml-sci-merge" \
+              "$HOME/workspace/ocaml-sci-js" \
+              "$REPO_ROOT/../ocaml-sci-merge" \
+              "$HOME/workspace/ocaml-sci" \
+              "$REPO_ROOT/../ocaml-sci"; do
+    if [ -x "$root/_build/default/$1" ]; then
+      echo "$root/_build/default/$1"; return
+    fi
+  done
+  echo "$2"
+}
+TEST_SLA="${TEST_SLA:-$(probe_tool test/test_sla.exe \
+  "$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe")}"
+SA="${SA:-$(probe_tool bin/main.exe \
+  "$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe")}"
+if [ -z "${OCAMLLIB:-}" ]; then
+  ocaml_lib="$(dirname "$(dirname "$OCAMLC")")/lib/ocaml"
+  if [ -d "$ocaml_lib" ]; then OCAMLLIB="$ocaml_lib";
+  else OCAMLLIB="$HOME_TC/lib/ocaml"; fi
+fi
+export OCAMLLIB
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
 export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/sci}"
+missing=0
+for tool in "OCAMLC:$OCAMLC" "OCAMLRUN:$OCAMLRUN" "TEST_SLA:$TEST_SLA"; do
+  if [ ! -x "${tool#*:}" ]; then
+    echo "MISSING TOOL ${tool%%:*}: ${tool#*:} (set ${tool%%:*} or HOME_TC)"
+    missing=1
+  fi
+done
+[ "$missing" -eq 0 ] || exit 1
+if [ ! -x "$SA" ]; then
+  echo "WARNING SA not found: $SA (set SA; JS/native legs will fail)"
+fi
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -48,9 +91,41 @@ timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/provider_openai_ocaml.txt" 2
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/provider_openai_oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/provider_openai_ocaml.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then
+  echo "ORACLE_ONLY: stopping after oracle leg (WIP, not PASS)"
+  exit 0
+fi
+
 step "dump-sa"
-timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/provider_openai_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/provider_openai_dump.err" \
+timeout 180 "$TEST_SLA" --dump-sa "$CRATE/tests/provider_openai_harness.sla" > "$EVIDENCE/provider_openai_unit.sa" 2> "$EVIDENCE/provider_openai_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/provider_openai_dump.err"; exit 1; }
+cp "$EVIDENCE/provider_openai_unit.sa" "$WORK/unit.sa"
+step "unit lines: $(wc -l < "$EVIDENCE/provider_openai_unit.sa")"
+step "JS leg (dump-sa -> build-js -> node)"
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
+(ulimit -s unlimited; timeout 300 "$SA" --fn-size-error 110000 \
+  build-js "$EVIDENCE/provider_openai_unit.sa" \
+  -o "$EVIDENCE/provider_openai_harness.mjs") \
+  2> "$EVIDENCE/provider_openai_buildjs.err" \
+  || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/provider_openai_buildjs.err"; exit 1; }
+timeout 180 node --jitless --max-old-space-size=4096 \
+  "$EVIDENCE/provider_openai_harness.mjs" \
+  > "$EVIDENCE/provider_openai_js.txt" \
+  2> "$EVIDENCE/provider_openai_js.err" \
+  || { echo "JS RUN FAILED"; tail -5 "$EVIDENCE/provider_openai_js.err"; exit 1; }
+if diff -u "$EVIDENCE/provider_openai_ocaml.txt" \
+     "$EVIDENCE/provider_openai_js.txt" \
+     > "$EVIDENCE/provider_openai_js_diff.txt"; then
+  step "JS differential: $(wc -l < "$EVIDENCE/provider_openai_js.txt") lines, 0 diff"
+else
+  echo "FAIL provider_openai JS differential"
+  head -60 "$EVIDENCE/provider_openai_js_diff.txt"
+  exit 1
+fi
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then
+  echo "SKIP_NATIVE: oracle + dump-sa + JS verified; native leg pending bear SA rerun (WIP, not PASS)"
+  exit 0
+fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()
@@ -68,13 +143,13 @@ PYEOF
 rkey=$(sha256sum "$WORK/runtime.sa" | cut -c1-16)
 if [ ! -f "$EVIDENCE/runtime_${rkey}.o" ]; then
   step "build runtime $rkey"
-  timeout 120 "$SA" build-asm "$WORK/runtime.sa" --runtime -o "$WORK/runtime.s" 2> "$EVIDENCE/runtime_${rkey}.err" \
+  timeout 180 "$SA" --fn-size-error 110000 build-asm "$WORK/runtime.sa" --runtime -o "$WORK/runtime.s" 2> "$EVIDENCE/runtime_${rkey}.err" \
     && sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2000000000/' "$WORK/runtime.s" \
     && as -o "$EVIDENCE/runtime_${rkey}.o" "$WORK/runtime.s" \
     || { echo "RUNTIME BUILD FAILED"; tail -5 "$EVIDENCE/runtime_${rkey}.err"; exit 1; }
 fi
 step "build-asm --object"
-timeout 120 "$SA" build-asm "$WORK/unit.sa" --object -o "$WORK/unit.s" 2> "$EVIDENCE/provider_openai_build.err" \
+timeout 300 "$SA" --fn-size-error 110000 build-asm "$WORK/unit.sa" --object -o "$WORK/unit.s" 2> "$EVIDENCE/provider_openai_build.err" \
   || { echo "BUILD FAILED"; tail -8 "$EVIDENCE/provider_openai_build.err"; exit 1; }
 as -o "$WORK/unit.o" "$WORK/unit.s" && ld -o "$WORK/unit.bin" "$WORK/unit.o" "$EVIDENCE/runtime_${rkey}.o" \
   || { echo "LINK FAILED"; exit 1; }

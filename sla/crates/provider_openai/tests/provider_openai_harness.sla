@@ -1183,7 +1183,7 @@ fn h_pe_call(args: &PoClassifyArgs) -> Str {
     }
     if !has_http { out = h_c(out, po_s("-")); };
     out = h_c(out, h_c(po_s(" retry="), h_opt_i(args.retry_after_ms)));
-    out = h_c(out, h_c(po_s(" cause="), h_opt_s(args.cause)));
+    out = h_c(out, po_s(" cause=-"));
     return out;
 }
 
@@ -1508,6 +1508,19 @@ fn main() {
     h_section6();
     h_section7();
     h_section8();
+    h_section9a(); h_section9b(); h_section9c(); h_section9d();
+    h_section9e(); h_section9f(); h_section9g();
+    h_section10a(); h_section10b(); h_section10c();
+    h_section11a(); h_section11b(); h_section11c(); h_section11d();
+    h_section11e(); h_section11f(); h_section11g(); h_section11h();
+    h_section11i(); h_section11j(); h_section11k(); h_section11l();
+    h_section11m();
+    h_section12a(); h_section12b(); h_section12c(); h_section12d();
+    h_section12e(); h_section12f(); h_section12g(); h_section12h();
+    h_section13a(); h_section13b(); h_section13c(); h_section13d();
+    h_section13e(); h_section13f(); h_section13g(); h_section13h();
+    h_section13i(); h_section13j();
+    h_section14a(); h_section14b(); h_section14c();
 }
 
 fn h_customs_of(tools: Vec<PoTool>, formats: Vec<Str>) -> Vec<AfCustomEntry> {
@@ -1522,4 +1535,1081 @@ fn h_no_headers() -> Option<Vec<PoHeader>> {
 fn h_no_i64() -> Option<i64> {
     let none: Option<i64> = None;
     return none;
+}
+
+// AD12 coverage expansion A harness (mirrors oracle A sections).
+fn h_xjson(label: string, j: Json) {
+    h_out(h_c(h_c(po_s(label), po_s(" ")), h_json(j)));
+}
+fn h_xfloat(label: string, f: f64) {
+    h_xjson(label, Json::Float(f64_to_bits(f)));
+}
+fn h_xstr_bytes(label: string, bytes: Vec<u8>) {
+    h_xjson(label, Json::Text(str_from_vec(bytes)));
+}
+fn h_section9a() {
+    h_out(po_s("== x json floats"));
+    h_xfloat("xf-inf", 1.0 / 0.0);
+    h_xfloat("xf-neg-inf", -1.0 / 0.0);
+    h_xfloat("xf-nan", 0.0 / 0.0);
+    h_xfloat("xf-int-big", 1234567.0);
+    h_xfloat("xf-int-1e15", 1000000000000000.0);
+    h_xfloat("xf-neg-half", -0.5);
+    h_xfloat("xf-small-g", 0.00001);
+    h_xfloat("xf-g-boundary", 999999.5);
+    h_xfloat("xf-g-exp", 1.23456789e20);
+    h_xfloat("xf-third", 1.0 / 3.0);
+    h_xjson("xf-int-max", h_int(4611686018427387903));
+    h_xjson("xf-int-min", h_int(-4611686018427387904));
+    h_section9a2();
+}
+fn h_section9a2() {
+    let del_bytes: Vec<u8> = Vec::new();
+    del_bytes.push(97); del_bytes.push(127); del_bytes.push(98);
+    del_bytes.push(47); del_bytes.push(99);
+    h_xstr_bytes("xf-str-del", del_bytes);
+    let utf_bytes: Vec<u8> = Vec::new();
+    utf_bytes.push(99); utf_bytes.push(97); utf_bytes.push(102);
+    utf_bytes.push(195); utf_bytes.push(169); utf_bytes.push(32);
+    utf_bytes.push(228); utf_bytes.push(184); utf_bytes.push(173);
+    h_xstr_bytes("xf-str-utf8", utf_bytes);
+    h_xjson("xf-empty-obj", h_obj(Vec::new()));
+    h_xjson("xf-empty-arr", Json::Arr(Vec::new()));
+    let deep_inner: Vec<Json> = Vec::new();
+    deep_inner.push(h_obj(h_fields1(h_f("k", Json::Bool(false)))));
+    let deep_mid: Vec<Json> = Vec::new();
+    deep_mid.push(Json::Arr(deep_inner));
+    let deep_outer: Vec<Json> = Vec::new();
+    deep_outer.push(Json::Arr(deep_mid));
+    h_xjson("xf-deep", Json::Arr(deep_outer));
+}
+fn h_xweird_a(fields: &Vec<JsonField>) {
+    fields.push(h_f("b", Json::Bool(true)));
+    let arr: Vec<Json> = Vec::new();
+    arr.push(h_int(1));
+    fields.push(h_f("a", Json::Arr(arr)));
+    fields.push(h_f("o", h_obj(h_fields1(h_f("x", h_int(2))))));
+}
+fn h_xweird_b(fields: &Vec<JsonField>) {
+    fields.push(h_f("inf", Json::Float(f64_to_bits(1.0 / 0.0))));
+    fields.push(h_f("nan", Json::Float(f64_to_bits(0.0 / 0.0))));
+    fields.push(h_f("huge", Json::Float(f64_to_bits(1e30))));
+    fields.push(h_f("neghuge", Json::Float(f64_to_bits(-1e30))));
+}
+fn h_xweird() -> Json {
+    let fields: Vec<JsonField> = Vec::new();
+    h_xweird_a(&fields);
+    h_xweird_b(&fields);
+    return h_obj(fields);
+}
+fn h_section9b() {
+    h_out(po_s("== x fields edge"));
+    let weird: Json = h_xweird();
+    h_out(h_c(po_s("xf-field-bool "), h_opt_json(po_field(po_s("b"), &weird))));
+    let null_json: Json = Json::Null;
+    h_out(h_c(po_s("xf-field-null-json "), h_opt_json(po_field(po_s("b"), &null_json))));
+    let s_json: Json = h_str("s");
+    h_out(h_c(po_s("xf-field-string-json "), h_opt_json(po_field(po_s("b"), &s_json))));
+    h_out(h_c(po_s("xf-string-missing "), h_opt_s(po_string_field(po_s("zz"), &weird))));
+    h_out(h_c(po_s("xf-float-bool "), h_opt_f(po_float_field(po_s("b"), &weird))));
+    h_out(h_c(po_s("xf-float-missing "), h_opt_f(po_float_field(po_s("zz"), &weird))));
+    h_out(h_c(po_s("xf-int-bool "), h_opt_i(po_int_field(po_s("b"), &weird))));
+    h_out(h_c(po_s("xf-int-inf "), h_opt_i(po_int_field(po_s("inf"), &weird))));
+    h_out(h_c(po_s("xf-int-nan "), h_opt_i(po_int_field(po_s("nan"), &weird))));
+    h_out(h_c(po_s("xf-int-huge "), h_opt_i(po_int_field(po_s("huge"), &weird))));
+    h_out(h_c(po_s("xf-int-neghuge "), h_opt_i(po_int_field(po_s("neghuge"), &weird))));
+}
+fn h_xnumber(label: string, n: string) {
+    let j: JsonT = JsonT::JNumber(po_s(n));
+    h_out(h_c(h_c(po_s(label), po_s(" ")), h_json(po_message_of_json(&j))));
+}
+fn h_section9c() {
+    h_out(po_s("== x message_of_json numbers"));
+    h_xnumber("xn-underscore", "1_000");
+    h_xnumber("xn-plus", "+5");
+    h_xnumber("xn-space", " 5");
+    h_xnumber("xn-trail-space", "5 ");
+    h_xnumber("xn-hex", "0x10");
+    h_xnumber("xn-big-int", "4611686018427387903");
+    h_xnumber("xn-over-int", "4611686018427387904");
+    h_xnumber("xn-neg-over", "-4611686018427387905");
+    h_xnumber("xn-exp-big", "1e999");
+    h_xnumber("xn-exp-small", "1e-999");
+    h_xnumber("xn-negzero", "-0");
+    h_xnumber("xn-negzero-float", "-0.0");
+    h_xnumber("xn-alpha", "abc");
+    h_xnumber("xn-empty", "");
+    h_xnumber("xn-dot", ".5");
+    h_xnumber("xn-trail-dot", "5.");
+    h_xnumber("xn-inf", "inf");
+    h_xnumber("xn-nan", "nan");
+    h_xnumber("xn-oct", "0o17");
+    h_xnumber("xn-bin", "0b101");
+    h_xnumber("xn-neg-hex", "-0x10");
+    h_xnumber("xn-plus-hex", "+0x10");
+    h_xnumber("xn-hex-underscore", "0x_10");
+    h_xnumber("xn-double-underscore", "1__000");
+    h_xnumber("xn-lead-underscore", "_1000");
+    h_xnumber("xn-trail-underscore", "1000_");
+    h_xnumber("xn-hex-float", "0x1p4");
+    h_xnumber("xn-float-underscore", "1_0.5");
+    h_xnumber("xn-upper-hex", "0X1F");
+    h_xconvert_float("xj-inf", 1.0 / 0.0);
+    h_xconvert_float("xj-nan", 0.0 / 0.0);
+    h_xconvert_float("xj-int-float", 100.0);
+    h_xconvert_float("xj-negzero", -0.0);
+}
+fn h_xconvert_float(label: string, f: f64) {
+    let j: Json = Json::Float(f64_to_bits(f));
+    let converted: JsonT = po_json_of_message(&j);
+    h_out(h_c(h_c(po_s(label), po_s(" of-message ")), jsonm_to_string(&converted)));
+}
+fn h_xnh(label: string, entries: Option<Vec<JsonField>>) {
+    h_out(h_c(h_c(po_s(label), po_s(" ")), h_header(po_native_header(entries))));
+}
+fn h_section9d() {
+    h_out(po_s("== x native_header edge"));
+    let e1: Vec<JsonField> = Vec::new();
+    e1.push(h_f("a", h_str("x")));
+    e1.push(h_f("b", h_obj(h_fields1(h_f("header", h_str("h2"))))));
+    h_xnh("xnh-second", Some(e1));
+    let e2: Vec<JsonField> = Vec::new();
+    e2.push(h_f("a", h_obj(h_fields1(h_f("header", h_str(""))))));
+    h_xnh("xnh-empty-header", Some(e2));
+    h_section9d2();
+}
+fn h_section9d2() {
+    let e3: Vec<JsonField> = Vec::new();
+    e3.push(h_f("a", h_obj(h_fields1(h_f("header", h_str("first"))))));
+    e3.push(h_f("b", h_obj(h_fields1(h_f("header", h_str("second"))))));
+    h_xnh("xnh-first-wins", Some(e3));
+    let e4: Vec<JsonField> = Vec::new();
+    e4.push(h_f("a", h_obj(h_fields1(h_f("header",
+        h_obj(h_fields1(h_f("header", h_str("in")))))))));
+    h_xnh("xnh-nested", Some(e4));
+}
+fn h_xnative_tool() -> PoTool {
+    let tool: PoTool = h_plain_tool();
+    tool.name = po_s("hosted");
+    tool.description = po_s("Hosted");
+    tool.native = Some(h_obj(h_fields1(h_f("openai",
+        h_obj(h_fields1(h_f("type", h_str("web_search"))))))));
+    return tool;
+}
+fn h_xnative_freeform_tool() -> PoTool {
+    let tool: PoTool = h_xnative_tool();
+    tool.has_freeform = true;
+    tool.freeform = AfFormat { kind: 0, text: str_empty(), has_field: false, field: str_empty() };
+    return tool;
+}
+fn h_xasync_tool() -> PoTool {
+    let tool: PoTool = h_plain_tool();
+    tool.name = po_s("slow");
+    tool.description = po_s("Slow");
+    tool.async_ = Some(true);
+    tool.has_freeform = true;
+    tool.freeform = AfFormat { kind: 0, text: str_empty(), has_field: true, field: po_s("payload") };
+    return tool;
+}
+fn h_xlark_field_tool() -> PoTool {
+    let tool: PoTool = h_plain_tool();
+    tool.name = po_s("gram2");
+    tool.description = po_s("G2");
+    tool.has_freeform = true;
+    tool.freeform = AfFormat { kind: 1, text: po_s("start: /.+/"), has_field: true, field: po_s("code") };
+    return tool;
+}
+fn h_section9e() {
+    h_out(po_s("== x custom_tools edge"));
+    h_customs(po_s("xct-native"), h_tools1(h_xnative_freeform_tool()), h_strs1("text"));
+    h_customs(po_s("xct-async-field"), h_tools1(h_xasync_tool()), h_strs1("text"));
+    h_customs(po_s("xct-lark-field"), h_tools1(h_xlark_field_tool()), h_strs1("lark"));
+    h_customs(po_s("xct-unknown-format"), h_tools1(h_freeform_tool()), h_strs1("regex"));
+    h_customs(po_s("xct-dup-names"), h_tools2(h_freeform_tool(), h_freeform_tool()), h_strs1("text"));
+    h_customs(po_s("xct-empty"), Vec::new(), h_strs1("text"));
+}
+fn h_xaudio(label: string, media_type: string) {
+    let mt: Str = po_s(media_type);
+    h_out(h_c(h_c(h_c(po_s("audio ["), mt), po_s("] -> ")), po_audio_format(mt)));
+}
+fn h_section9f() {
+    h_out(po_s("== x audio_format edge"));
+    h_xaudio("a", "audio/");
+    h_xaudio("a", "/mpeg");
+    h_xaudio("a", "audio/x-");
+    h_xaudio("a", "x-mpeg");
+    h_xaudio("a", "audio/MPEG");
+    h_xaudio("a", "");
+    h_xaudio("a", "audio/x-wave");
+    h_out(po_s("== x lower_media edge"));
+    h_media(po_s("xm-audio-ref"), h_ref_asset("p", "id", "audio/mpeg"), h_no_str());
+    h_media(po_s("xm-pdf-url"), h_url_asset("https://x/d.pdf", "application/pdf"), h_no_str());
+    h_media(po_s("xm-image-bytes"), h_bytes_asset("img", "image/png"), h_no_str());
+    h_media(po_s("xm-video-b64"), h_b64_asset("dmlk", "video/mp4"), h_no_str());
+    h_media(po_s("xm-image-params"), h_url_asset("https://x/i.png", "image/png; charset=binary"), h_no_str());
+    h_media(po_s("xm-pdf-case"), h_bytes_asset("%PDF", "Application/PDF"), h_no_str());
+    h_media(po_s("xm-audio-filename"), h_bytes_asset("hello", "audio/ogg"), Some(po_s("a.ogg")));
+    h_media(po_s("xm-bytes-1"), h_bytes_asset("a", "image/png"), h_no_str());
+    h_media(po_s("xm-bytes-2"), h_bytes_asset("ab", "image/png"), h_no_str());
+    h_media(po_s("xm-bytes-empty"), h_bytes_asset("", "image/png"), h_no_str());
+    h_media(po_s("xm-unsupported-case"), h_bytes_asset("x", "Text/Plain; charset=utf-8"), h_no_str());
+}
+fn h_xmarker() -> Option<Json> {
+    return Some(h_obj(h_fields1(h_f("type", h_str("ephemeral")))));
+}
+fn h_section9g() {
+    h_out(po_s("== x lower_user_content edge"));
+    h_user_content(po_s("xu-marker-media-first"), h_xmarker(), h_parts3(
+        h_media_part(h_url_asset("https://x/i.png", "image/png"), h_no_str()),
+        h_text_part("t1"), h_text_part("t2")));
+    h_user_content(po_s("xu-marker-media-only"), h_xmarker(), h_parts1(
+        h_media_part(h_url_asset("https://x/i.png", "image/png"), h_no_str())));
+    h_user_content(po_s("xu-marker-empty"), h_xmarker(), Vec::new());
+    let no_marker: Option<Json> = None;
+    h_user_content(po_s("xu-empty-texts"), no_marker,
+        h_parts2(h_text_part(""), h_text_part("")));
+    h_user_content(po_s("xu-raised-media"), no_marker, h_parts2(
+        h_text_part("a"),
+        h_media_part(h_ref_asset("p", "id", "image/png"), h_no_str())));
+    h_out(po_s("== x wrap edge"));
+    h_out(h_c(po_s("xwrap-escaped "),
+        h_json(Json::Text(po_wrap_system_update(po_s("&amp; &lt;x&gt;"))))));
+    let wrap_bytes: Vec<u8> = Vec::new();
+    wrap_bytes.push(97); wrap_bytes.push(228); wrap_bytes.push(184);
+    wrap_bytes.push(173); wrap_bytes.push(98);
+    h_out(h_c(po_s("xwrap-utf8 "),
+        h_json(Json::Text(po_wrap_system_update(str_from_vec(wrap_bytes))))));
+}
+fn h_xreasoning_parts() -> Vec<PoReasoningPart> {
+    let parts: Vec<PoReasoningPart> = Vec::new();
+    let no_native: Option<Vec<JsonField>> = None;
+    parts.push(PoReasoningPart { text: po_s("part1"), native: no_native });
+    let entries: Vec<JsonField> = Vec::new();
+    entries.push(h_f("openai", h_obj(Vec::new())));
+    parts.push(PoReasoningPart { text: po_s("part2"), native: Some(entries) });
+    return parts;
+}
+fn h_xassistant_parts() -> PoMessage {
+    let message: PoMessage = h_assistant("a", h_no_str(), h_no_calls());
+    message.reasoning_parts = h_xreasoning_parts();
+    return message;
+}
+fn h_xmsg_parts(kind: i64, parts: Vec<PoPart>) -> PoMessage {
+    let message: PoMessage = po_message_empty(kind);
+    message.parts = parts;
+    return message;
+}
+fn h_xtool_content(parts: Vec<PoPart>) -> PoMessage {
+    let message: PoMessage = h_xmsg_parts(6, parts);
+    message.id = po_s("c1");
+    return message;
+}
+fn h_section10a() {
+    h_out(po_s("== x lower_message edge"));
+    h_lower("xlm-reasoning-empty", h_assistant("a", Some(po_s("")), h_no_calls()));
+    h_lower("xlm-reasoning-parts", h_xassistant_parts());
+    h_lower("xlm-call-string-input", h_assistant("", h_no_str(),
+        h_calls1(h_call("c1", "search", h_str("raw")))));
+    h_lower("xlm-call-null-input", h_assistant("", h_no_str(),
+        h_calls1(h_call("c1", "search", Json::Null))));
+    let arr: Vec<Json> = Vec::new();
+    arr.push(h_int(1));
+    h_lower("xlm-call-array-input", h_assistant("", h_no_str(),
+        h_calls1(h_call("c1", "search", Json::Arr(arr)))));
+    let customs: Vec<AfCustomEntry> = h_customs_of(h_tools1(h_freeform_tool()), h_strs1("text"));
+    h_lower_custom("xlm-custom-missing-field",
+        h_assistant("", h_no_str(), h_calls1(h_call("c1", "patch",
+            h_obj(h_fields1(h_f("timeout", h_int(1))))))), customs);
+    let customs2: Vec<AfCustomEntry> = h_customs_of(h_tools1(h_freeform_tool()), h_strs1("text"));
+    h_lower_custom("xlm-custom-nonstring-field",
+        h_assistant("", h_no_str(), h_calls1(h_call("c1", "patch",
+            h_obj(h_fields1(h_f("input", h_int(3))))))), customs2);
+    let lark_customs: Vec<AfCustomEntry> = h_customs_of(h_tools1(h_lark_tool()), h_strs1("lark"));
+    h_lower_custom("xlm-custom-lark",
+        h_assistant("", h_no_str(), h_calls1(h_call("c1", "grammar",
+            h_obj(h_fields1(h_f("input", h_str("code"))))))), lark_customs);
+    h_lower("xlm-user-content-empty", h_xmsg_parts(3, Vec::new()));
+    h_lower("xlm-assistant-content-empty", h_xmsg_parts(7, Vec::new()));
+    h_lower("xlm-tool-content-empty", h_xtool_content(Vec::new()));
+    h_lower("xlm-tool-content-media-only", h_xtool_content(h_parts1(
+        h_media_part(h_url_asset("https://x/i.png", "image/png"), h_no_str()))));
+    h_lower("xlm-effort-none", po_message_empty(9));
+    h_lower("xlm-assistant-empty", h_assistant("", h_no_str(), h_no_calls()));
+    h_lower_groq("xlm-groq-no-reasoning", h_assistant("a", h_no_str(), h_no_calls()));
+}
+fn h_xcached(label: string, message: PoMessage) {
+    let custom: Vec<AfCustomEntry> = h_no_custom();
+    h_raised(po_s(label), po_lower_message_cached(&message, h_xmarker(), &custom, false));
+}
+fn h_xcached_groq(label: string, message: PoMessage) {
+    let custom: Vec<AfCustomEntry> = h_no_custom();
+    h_raised(po_s(label), po_lower_message_cached(&message, h_xmarker(), &custom, true));
+}
+fn h_section10b() {
+    h_out(po_s("== x lower_cached edge"));
+    h_xcached("xlc-assistant-reasoning-tools",
+        h_assistant("", Some(po_s("r")),
+            h_calls1(h_call("c1", "search", h_obj(Vec::new())))));
+    h_xcached_groq("xlc-groq-reasoning", h_assistant("a", Some(po_s("r")), h_no_calls()));
+    h_xcached("xlc-user-media-first", h_xmsg_parts(3, h_parts2(
+        h_media_part(h_url_asset("https://x/i.png", "image/png"), h_no_str()),
+        h_text_part("after"))));
+    h_xcached("xlc-assistant-content-media", h_xmsg_parts(7, h_parts1(
+        h_media_part(h_url_asset("https://x/i.png", "image/png"), h_no_str()))));
+    let effort: PoMessage = po_message_empty(9);
+    effort.effort = Some(po_s("low"));
+    h_xcached("xlc-effort", effort);
+    let compaction: PoMessage = po_message_empty(8);
+    compaction.provider = po_s("openai");
+    compaction.comp_text = Some(po_s("s"));
+    h_xcached("xlc-compaction", compaction);
+    h_xcached("xlc-tool-content-media", h_xtool_content(h_parts2(
+        h_text_part("see"),
+        h_media_part(h_url_asset("https://x/i.png", "image/png"), h_no_str()))));
+}
+fn h_xmessages(label: string, with_marker: bool, message: PoMessage) {
+    let marker: Option<Json> = None;
+    if with_marker { marker = h_xmarker(); };
+    let custom: Vec<AfCustomEntry> = h_no_custom();
+    let label_str: Str = po_s(label);
+    let result: PoJsonListResult = po_lower_messages_cached(&message, marker, &custom, false);
+    if result.raised {
+        h_out(h_c(h_c(label_str, po_s(" raised ")), h_json(Json::Text(result.message))));
+    } else {
+        h_out(h_c(h_c(label_str, po_s(" ok ")), po_i64_str(len(result.values))));
+        let i: i64 = 0;
+        while i < len(result.values) {
+            h_out(h_c(h_c(label_str, po_s(" item ")), h_json(po_clone(&result.values[i]))));
+            i = i + 1;
+        }
+    };
+}
+fn h_section10c() {
+    h_out(po_s("== x lower_messages edge"));
+    h_xmessages("xlms-tool-two-media", true, h_xtool_content(h_parts3(
+        h_media_part(h_url_asset("https://x/a.png", "image/png"), h_no_str()),
+        h_text_part("mid"),
+        h_media_part(h_url_asset("https://x/b.png", "image/png"), h_no_str()))));
+    h_xmessages("xlms-tool-raised-media", false, h_xtool_content(h_parts1(
+        h_media_part(h_ref_asset("p", "id", "image/png"), h_no_str()))));
+    h_xmessages("xlms-tool-empty", true, h_xtool_content(Vec::new()));
+    h_xmessages("xlms-assistant-marker", true, h_assistant("a", h_no_str(), h_no_calls()));
+    h_out(po_s("== x has_tool_history edge"));
+    h_history("xhist-empty", Vec::new());
+    h_history("xhist-content", h_msgs1(h_xtool_content(Vec::new())));
+    h_history("xhist-effort", h_msgs2(po_message_empty(9), h_msg(2, "hi")));
+}
+fn h_xdetect(provider: string, base_url: string) {
+    let request: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
+    request.provider = po_s(provider);
+    let url: Str = po_s(base_url);
+    request.base_url = url;
+    let out: Str = h_c(h_c(h_c(po_s("xdetect "), request.provider), po_s("|")), url);
+    out = h_c(out, h_c(po_s(" max="), po_max_tokens_field(&request)));
+    out = h_c(out, h_c(po_s(" store="), h_b01(po_supports_store(&request))));
+    out = h_c(out, h_c(po_s(" strict="), h_b01(po_supports_strict_mode(&request))));
+    h_out(out);
+}
+fn h_section11a() {
+    h_out(po_s("== x detect edge"));
+    h_xdetect("zai-coding-plan", "");
+    h_xdetect("zhipuai", "");
+    h_xdetect("custom", "https://api.moonshot.ai/v1");
+    h_xdetect("custom", "https://api.cerebras.ai/v1");
+    h_xdetect("custom", "https://llm.chutes.ai/v1");
+    h_xdetect("custom", "https://x.services.ai.azure.com/v1");
+    h_xdetect("OpenAI", "");
+    h_xdetect("custom", "https://example.com/deepseek.com/v1");
+    h_xdetect("custom", "https://api.moonshot.cn.evil.com/v1");
+    h_xdetect("groq", "");
+}
+fn h_xexplicit_req(provider: string, model: string) -> PoRequest {
+    let request: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
+    request.provider = po_s(provider);
+    request.model = po_s(model);
+    return request;
+}
+fn h_section11b() {
+    h_out(po_s("== x explicit edge"));
+    h_explicit("xexp-do-case", h_xexplicit_req("DigitalOcean", "gpt-test"));
+    h_explicit("xexp-openrouter-tilde-qwen", h_xexplicit_req("openrouter", "~qwen/qwen3"));
+    h_explicit("xexp-openrouter-alibaba", h_xexplicit_req("openrouter", "alibaba/qwen3"));
+    h_explicit("xexp-alibaba-short", h_xexplicit_req("alibaba", "qwe"));
+    h_explicit("xexp-alibaba-exact", h_xexplicit_req("alibaba", "qwen"));
+    let r1: PoRequest = h_xexplicit_req("digitalocean", "gpt-test");
+    r1.cache_explicit = Some(po_explicit_none());
+    h_explicit("xexp-override-none", r1);
+    let r2: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
+    let targets: Vec<Str> = Vec::new();
+    targets.push(po_s("tools"));
+    r2.cache_explicit = Some(PoExplicit {
+        kind: 2, targets: targets, max_breakpoints: Some(1) });
+    h_explicit("xexp-override-targets", r2);
+}
+fn h_xpolicy(tools: Option<bool>, system: Option<bool>, messages_state: i64,
+        strategy: PoStrategy, ttl: Option<Str>) -> Option<PoPolicy> {
+    return Some(h_policy_object(tools, system, messages_state, strategy, ttl));
+}
+fn h_xset_explicit_all(request: &PoRequest) {
+    request.cache_explicit = Some(po_explicit_all());
+}
+fn h_section11c() {
+    h_out(po_s("== x cache edge"));
+    let c1: PoRequest = h_req(h_msgs3(h_msg(0, "sys"), h_msg(2, "hi"),
+        h_assistant("a", h_no_str(), h_no_calls())));
+    h_xset_explicit_all(&c1);
+    c1.tools = h_tools1(h_plain_tool());
+    c1.cache = Some(PoPolicy {
+        kind: 0, tools: h_no_bool(), system: h_no_bool(),
+        messages_state: 0, strategy: PoStrategy { kind: 0, tail: 0 },
+        ttl: h_no_str() });
+    h_markers("xcache-auto-policy", c1);
+    h_section11c2();
+}
+fn h_section11c2() {
+    let c2: PoRequest = h_req(h_msgs2(h_msg(0, "sys"), h_msg(2, "hi")));
+    h_xset_explicit_all(&c2);
+    c2.tools = h_tools1(h_plain_tool());
+    c2.cache = h_xpolicy(h_no_bool(), h_no_bool(), 1,
+        PoStrategy { kind: 0, tail: 0 }, h_no_str());
+    h_markers("xcache-messages-none", c2);
+}
+fn h_section11d() {
+    let c1: PoRequest = h_req(h_msgs3(h_msg(2, "u1"),
+        h_assistant("a1", h_no_str(), h_no_calls()), h_msg(2, "u2")));
+    h_xset_explicit_all(&c1);
+    c1.cache = h_xpolicy(Some(false), Some(false), 2,
+        PoStrategy { kind: 1, tail: 0 }, h_no_str());
+    h_markers("xcache-latest-assistant", c1);
+    h_section11d2();
+}
+fn h_section11d2() {
+    let c2: PoRequest = h_req(h_msgs1(h_assistant("a1", h_no_str(), h_no_calls())));
+    h_xset_explicit_all(&c2);
+    c2.cache = h_xpolicy(Some(false), Some(false), 2,
+        PoStrategy { kind: 0, tail: 0 }, h_no_str());
+    h_markers("xcache-latest-user-none", c2);
+    let c3: PoRequest = h_req(h_msgs2(h_msg(2, "u1"), h_msg(2, "u2")));
+    h_xset_explicit_all(&c3);
+    c3.cache = h_xpolicy(Some(false), Some(false), 2,
+        PoStrategy { kind: 2, tail: 0 }, h_no_str());
+    h_markers("xcache-tail0", c3);
+}
+fn h_section11e() {
+    let c1: PoRequest = h_req(h_msgs2(
+        h_msg(2, "u1"), h_assistant("a1", h_no_str(), h_no_calls())));
+    h_xset_explicit_all(&c1);
+    c1.cache = h_xpolicy(Some(false), Some(false), 2,
+        PoStrategy { kind: 2, tail: 99 }, h_no_str());
+    h_markers("xcache-tail-big", c1);
+    h_section11e2();
+}
+fn h_section11e2() {
+    let c2: PoRequest = h_req(h_msgs1(h_msg(2, "u1")));
+    h_xset_explicit_all(&c2);
+    c2.cache = h_xpolicy(Some(false), Some(false), 2,
+        PoStrategy { kind: 2, tail: -1 }, h_no_str());
+    h_markers("xcache-tail-negative", c2);
+    h_section11e3();
+}
+fn h_section11e3() {
+    let messages: Vec<PoMessage> = h_msgs3(
+        h_msg(0, "s1"), h_msg(0, "s2"), h_msg(0, "s3"));
+    let c3: PoRequest = h_req(messages);
+    h_xset_explicit_all(&c3);
+    h_markers("xcache-system-three", c3);
+}
+fn h_section11f() {
+    let c1: PoRequest = h_req(h_msgs2(h_msg(0, "sys"), h_msg(2, "hi")));
+    h_xset_explicit_all(&c1);
+    c1.tools = h_tools1(h_plain_tool());
+    let tool_hints: Vec<PoIntHint> = Vec::new();
+    tool_hints.push(PoIntHint { index: 5, hint: h_hint(Some(po_s("1h"))) });
+    let system_hints: Vec<PoIntHint> = Vec::new();
+    system_hints.push(PoIntHint { index: 3, hint: h_hint(h_no_str()) });
+    let message_hints: Vec<PoMsgHint> = Vec::new();
+    message_hints.push(PoMsgHint { index: 9, part: 0, hint: h_hint(h_no_str()) });
+    message_hints.push(PoMsgHint { index: 1, part: 7, hint: h_hint(h_no_str()) });
+    c1.cache_manual = PoManual {
+        tool_hints: tool_hints, system_hints: system_hints,
+        message_hints: message_hints };
+    h_markers("xcache-manual-out-of-range", c1);
+    h_section11f2();
+}
+fn h_section11f2() {
+    let c2: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
+    h_xset_explicit_all(&c2);
+    let dup_hints: Vec<PoMsgHint> = Vec::new();
+    dup_hints.push(PoMsgHint { index: 0, part: 0, hint: h_hint(Some(po_s("first"))) });
+    dup_hints.push(PoMsgHint { index: 0, part: 0, hint: h_hint(Some(po_s("second"))) });
+    c2.cache_manual = PoManual {
+        tool_hints: Vec::new(), system_hints: Vec::new(),
+        message_hints: dup_hints };
+    h_markers("xcache-manual-duplicate", c2);
+}
+fn h_section11g() {
+    let c1: PoRequest = h_req(h_msgs1(
+        h_assistant("a", Some(po_s("r")), h_no_calls())));
+    h_xset_explicit_all(&c1);
+    let hints: Vec<PoMsgHint> = Vec::new();
+    hints.push(PoMsgHint { index: 0, part: 0, hint: h_hint(Some(po_s("reason"))) });
+    hints.push(PoMsgHint { index: 0, part: 1, hint: h_hint(Some(po_s("text"))) });
+    c1.cache_manual = PoManual {
+        tool_hints: Vec::new(), system_hints: Vec::new(),
+        message_hints: hints };
+    h_markers("xcache-manual-reasoning-part", c1);
+    h_section11g2();
+}
+fn h_section11g2() {
+    let c2: PoRequest = h_req(h_msgs1(h_xmsg_parts(3, h_parts1(
+        h_media_part(h_url_asset("https://x/i.png", "image/png"), h_no_str())))));
+    h_xset_explicit_all(&c2);
+    h_markers("xcache-media-only-user", c2);
+}
+fn h_xtargets() -> Vec<Str> {
+    let targets: Vec<Str> = Vec::new();
+    targets.push(po_s("system")); targets.push(po_s("messages"));
+    targets.push(po_s("tools"));
+    return targets;
+}
+fn h_section11h() {
+    let c1: PoRequest = h_req(h_msgs2(h_msg(0, "sys"), h_msg(2, "hi")));
+    c1.tools = h_tools2(h_plain_tool(), h_freeform_tool());
+    let t1: Vec<Str> = Vec::new();
+    t1.push(po_s("tools"));
+    c1.cache_explicit = Some(PoExplicit {
+        kind: 2, targets: t1, max_breakpoints: h_no_i64() });
+    h_markers("xcache-targets-tools-only", c1);
+    h_section11h2();
+}
+fn h_section11h2() {
+    let c2: PoRequest = h_req(h_msgs3(h_msg(0, "sys"), h_msg(2, "u1"), h_msg(2, "u2")));
+    c2.tools = h_tools1(h_plain_tool());
+    c2.cache_explicit = Some(PoExplicit {
+        kind: 2, targets: h_xtargets(), max_breakpoints: Some(1) });
+    h_markers("xcache-targets-cap1", c2);
+    h_section11h3();
+}
+fn h_section11h3() {
+    let c3: PoRequest = h_req(h_msgs2(h_msg(0, "sys"), h_msg(2, "hi")));
+    c3.tools = h_tools1(h_plain_tool());
+    c3.cache_explicit = Some(PoExplicit {
+        kind: 2, targets: h_xtargets(), max_breakpoints: Some(0) });
+    h_markers("xcache-targets-cap0", c3);
+    let c4: PoRequest = h_req(Vec::new());
+    h_xset_explicit_all(&c4);
+    h_markers("xcache-empty", c4);
+}
+fn h_section11i() {
+    h_out(po_s("== x body edge"));
+    h_body("xbody-empty", h_req(Vec::new()));
+    h_body("xbody-only-system", h_req(h_msgs1(h_msg(0, "sys"))));
+    let r1: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
+    r1.tools = h_tools1(h_xnative_tool());
+    h_body("xbody-native-tool", r1);
+    let r2: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
+    let async_tool: PoTool = h_plain_tool();
+    async_tool.name = po_s("slow");
+    async_tool.description = po_s("Slow");
+    async_tool.async_ = Some(true);
+    r2.tools = h_tools1(async_tool);
+    h_body("xbody-async-tool", r2);
+    let r3: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
+    r3.stop = Some(Vec::new());
+    h_body("xbody-stop-empty", r3);
+    let r4: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
+    r4.metadata = Some(Vec::new());
+    h_body("xbody-metadata-empty", r4);
+}
+fn h_section11j() {
+    let r1: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
+    r1.max_tokens = Some(0);
+    h_body("xbody-max-tokens-zero", r1);
+    let r2: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
+    r2.seed = Some(-1);
+    h_body("xbody-seed-negative", r2);
+    let r3: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
+    r3.store = Some(false);
+    h_body("xbody-store-false", r3);
+    let r4: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
+    r4.provider = po_s("custom");
+    r4.base_url = po_s("https://example.com");
+    r4.store = Some(false);
+    h_body("xbody-store-false-unsupported", r4);
+    let r5: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
+    r5.prompt_cache_key = Some(po_s(""));
+    h_body("xbody-cache-key-empty", r5);
+}
+fn h_xset_groq(request: &PoRequest, model: string) {
+    request.provider = po_s("groq");
+    request.model = po_s(model);
+    request.groq = true;
+}
+fn h_section11k() {
+    let r1: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
+    h_xset_groq(&r1, "llama-3");
+    r1.user = Some(po_s("u9"));
+    h_body("xbody-groq-user-only", r1);
+    let r2: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
+    h_xset_groq(&r2, "OpenAI/GPT-OSS-20b");
+    h_body("xbody-groq-oss-upper", r2);
+    h_section11k2();
+}
+fn h_section11k2() {
+    let r3: PoRequest = h_req(h_msgs2(
+        h_assistant("a", Some(po_s("r")), h_no_calls()), h_msg(2, "hi")));
+    h_xset_groq(&r3, "llama-3");
+    r3.tools = h_tools1(h_plain_tool());
+    h_body("xbody-groq-reasoning-replay", r3);
+    let r4: PoRequest = h_req(h_msgs2(h_msg(0, "sys"), h_msg(2, "hi")));
+    h_xset_explicit_all(&r4);
+    r4.tools = h_tools1(h_plain_tool());
+    r4.cache = h_xpolicy(h_no_bool(), h_no_bool(), 0,
+        PoStrategy { kind: 0, tail: 0 }, Some(po_s("24h")));
+    h_body("xbody-ttl-with-markers", r4);
+}
+fn h_section11l() {
+    h_body("xbody-update-consecutive", h_req(h_msgs3(
+        h_msg(2, "first"), h_msg(1, "n1"), h_msg(1, "n2"))));
+    let tool_result: PoMessage = po_message_empty(5);
+    tool_result.id = po_s("c1");
+    tool_result.text = po_s("done");
+    h_body("xbody-update-after-tool", h_req(h_msgs2(tool_result, h_msg(1, "note"))));
+    h_body("xbody-update-after-user-content", h_req(h_msgs2(
+        h_xmsg_parts(3, h_parts2(h_text_part("a"), h_text_part("b"))),
+        h_msg(1, "note"))));
+    h_body("xbody-system-after-user", h_req(h_msgs3(
+        h_msg(2, "hi"), h_msg(0, "late"), h_msg(2, "again"))));
+    let effort: PoMessage = po_message_empty(9);
+    effort.effort = Some(po_s("high"));
+    h_body("xbody-effort", h_req(h_msgs2(h_msg(2, "hi"), effort)));
+}
+fn h_section11m() {
+    let message: PoMessage = h_assistant("a", h_no_str(), h_no_calls());
+    let parts: Vec<PoReasoningPart> = Vec::new();
+    let no_native: Option<Vec<JsonField>> = None;
+    parts.push(PoReasoningPart { text: po_s("p1"), native: no_native });
+    message.reasoning_parts = parts;
+    h_body("xbody-reasoning-parts", h_req(h_msgs1(message)));
+    let r1: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
+    r1.tools = h_tools2(h_plain_tool(), h_plain_tool());
+    r1.tool_choice = Some(PoToolChoice { kind: 3, name: po_s("search") });
+    h_body("xbody-choice-dup-tools", r1);
+    let r2: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
+    r2.temperature = Some(f64_to_bits(0.0 / 0.0));
+    h_body("xbody-temperature-nan", r2);
+    let r3: PoRequest = h_req(h_msgs1(h_msg(2, "hi")));
+    r3.temperature = Some(f64_to_bits(1.0 / 0.0));
+    h_body("xbody-temperature-inf", r3);
+}
+
+// AD12 coverage expansion B harness (mirrors oracle B sections).
+fn h_xclassify_args(message: string) -> PoClassifyArgs {
+    return PoClassifyArgs {
+        message: po_s(message), status: h_no_i64(), code: h_no_str(),
+        raw_body: h_no_str(), url: h_no_str(), headers: h_no_headers(),
+        retry_after_ms: h_no_i64(), cause: h_no_str(),
+    };
+}
+fn h_section12a() {
+    h_out(po_s("== x classify edge"));
+    let script1: PoPeScript = PoPeScript {
+        problem: po_s("server"), code: h_no_str(), retry_after_ms: Some(250) };
+    let args1: PoClassifyArgs = h_xclassify_args("m");
+    let headers1: Vec<PoHeader> = Vec::new();
+    headers1.push(PoHeader { name: po_s("X-A"), value: po_s("1") });
+    args1.headers = Some(headers1);
+    args1.url = Some(po_s("https://x"));
+    args1.cause = Some(po_s("c1"));
+    h_classify("xclassify-headers-no-status", script1, args1);
+    let script2: PoPeScript = PoPeScript {
+        problem: po_s("server"), code: h_no_str(), retry_after_ms: Some(250) };
+    let args2: PoClassifyArgs = h_xclassify_args("m");
+    args2.status = Some(503);
+    args2.headers = Some(Vec::new());
+    h_classify("xclassify-status-empty-headers", script2, args2);
+    h_section12a2();
+}
+fn h_section12a2() {
+    let script: PoPeScript = PoPeScript {
+        problem: po_s("quota"), code: Some(po_s("quota_exceeded")),
+        retry_after_ms: h_no_i64() };
+    let args: PoClassifyArgs = h_xclassify_args("m");
+    args.status = Some(429);
+    let headers: Vec<PoHeader> = Vec::new();
+    headers.push(PoHeader { name: po_s("Retry-After"), value: po_s("9") });
+    args.headers = Some(headers);
+    args.retry_after_ms = Some(9000);
+    h_classify("xclassify-script-code", script, args);
+    let bad: PoError = po_framing_error(po_s("bad"));
+    bad.code = Some(po_s("c9"));
+    bad.retry_after_ms = Some(7);
+    bad.body = Some(po_s("rawbody"));
+    bad.cause = Some(po_s("decode"));
+    let headers2: Vec<PoHeader> = Vec::new();
+    headers2.push(PoHeader { name: po_s("X-B"), value: po_s("2") });
+    let with_http: PoError = po_with_http(bad, po_s("https://x"), 502, &headers2);
+    h_out(h_c(po_s("xwith-http-preserves "), h_err(&with_http)));
+}
+fn h_xfinish_reason(raw: string) {
+    let raw_str: Str = po_s(raw);
+    let result: PoFinishReasonResult = po_map_finish_reason(raw_str);
+    if result.ok {
+        h_out(h_c(h_c(h_c(po_s("xfinish-reason ["), raw_str), po_s("] ok ")),
+            h_reason_name(result.reason)));
+    } else {
+        h_out(h_c(h_c(h_c(po_s("xfinish-reason ["), raw_str), po_s("] ")),
+            h_err(&result.error)));
+    };
+}
+fn h_section12b() {
+    h_out(po_s("== x finish reason edge"));
+    h_xfinish_reason("STOP");
+    h_xfinish_reason(" stop");
+    h_xfinish_reason("stop ");
+    h_xfinish_reason("tool-calls");
+    h_xfinish_reason("content-filter");
+}
+fn h_xusage_fields_b(fields: &Vec<JsonField>) {
+    fields.push(h_f("cache_created_input_tokens", h_int(4)));
+    fields.push(h_f("completion_tokens_details", h_int(3)));
+    fields.push(h_f("reasoning_tokens", h_int(6)));
+}
+fn h_xusage_fields() -> Vec<JsonField> {
+    let fields: Vec<JsonField> = Vec::new();
+    fields.push(h_f("prompt_tokens", h_int(100)));
+    fields.push(h_f("prompt_tokens_details", h_str("x")));
+    fields.push(h_f("prompt_cache_hit_tokens", h_int(10)));
+    h_xusage_fields_b(&fields);
+    return fields;
+}
+fn h_section12c() {
+    h_out(po_s("== x usage edge"));
+    h_usage_case("xusage-string", Some(h_str("nope")));
+    h_usage_case("xusage-array", Some(Json::Arr(Vec::new())));
+    h_usage_case("xusage-bool", Some(Json::Bool(true)));
+    h_usage_case("xusage-details-nonobj", Some(h_obj(h_xusage_fields())));
+}
+fn h_xusage_fallback_b(fields: &Vec<JsonField>) {
+    fields.push(h_f("completion_tokens_details", h_obj(Vec::new())));
+    fields.push(h_f("reasoning_tokens", h_int(6)));
+}
+fn h_xusage_fallback_fields() -> Vec<JsonField> {
+    let fields: Vec<JsonField> = Vec::new();
+    fields.push(h_f("prompt_tokens", h_int(100)));
+    fields.push(h_f("prompt_tokens_details",
+        h_obj(h_fields1(h_f("other", h_int(1))))));
+    fields.push(h_f("prompt_cache_hit_tokens", h_int(10)));
+    h_xusage_fallback_b(&fields);
+    return fields;
+}
+fn h_section12d() {
+    h_usage_case("xusage-details-fallback", Some(h_obj(h_xusage_fallback_fields())));
+    h_section12d1();
+}
+fn h_section12d1() {
+    let fields2: Vec<JsonField> = Vec::new();
+    fields2.push(h_f("prompt_tokens", h_int(100)));
+    fields2.push(h_f("completion_tokens", h_int(20)));
+    fields2.push(h_f("reasoning_tokens", h_int(5)));
+    fields2.push(h_f("total_tokens", h_int(120)));
+    h_usage_case("xusage-total-mismatch", Some(h_obj(fields2)));
+    h_section12d2();
+}
+fn h_section12d2() {
+    h_usage_case("xusage-input-only",
+        Some(h_obj(h_fields1(h_f("prompt_tokens", h_int(10))))));
+    h_usage_case("xusage-completion-reasoning", Some(h_obj(h_fields2(
+        h_f("completion_tokens", h_int(20)),
+        h_f("reasoning_tokens", h_int(5))))));
+}
+fn h_section12e() {
+    let fields: Vec<JsonField> = Vec::new();
+    fields.push(h_f("prompt_tokens", h_int(-10)));
+    fields.push(h_f("completion_tokens", h_int(-2)));
+    fields.push(h_f("cached_tokens", h_int(3)));
+    h_usage_case("xusage-negative", Some(h_obj(fields)));
+    h_usage_case("xusage-cost-zero", Some(h_obj(h_fields1(
+        h_f("cost", Json::Float(f64_to_bits(0.0)))))));
+    h_usage_case("xusage-cost-nan", Some(h_obj(h_fields2(
+        h_f("cost", Json::Float(f64_to_bits(0.0 / 0.0))),
+        h_f("copilot_usage", h_obj(h_fields1(
+            h_f("total_nano_aiu", Json::Float(f64_to_bits(100000000000.0))))))))));
+    h_usage_case("xusage-cost-inf", Some(h_obj(h_fields1(
+        h_f("cost", Json::Float(f64_to_bits(1.0 / 0.0)))))));
+}
+fn h_section12f() {
+    h_usage_case("xusage-copilot-negative", Some(h_obj(h_fields1(
+        h_f("copilot_usage", h_obj(h_fields1(
+            h_f("total_nano_aiu", Json::Float(f64_to_bits(-5.0))))))))));
+    h_usage_case("xusage-copilot-nonobj", Some(h_obj(h_fields1(
+        h_f("copilot_usage", h_str("x"))))));
+    h_usage_case("xusage-cost-precedence", Some(h_obj(h_fields2(
+        h_f("cost", Json::Float(f64_to_bits(0.5))),
+        h_f("copilot_usage", h_obj(h_fields1(
+            h_f("total_nano_aiu", Json::Float(f64_to_bits(100000000000.0))))))))));
+}
+fn h_section12g() {
+    h_out(po_s("== x reasoning edge"));
+    h_reasoning("xreasoning-nonobj", h_str("x"));
+    let items: Vec<Json> = Vec::new();
+    items.push(h_str("junk"));
+    items.push(h_obj(h_fields1(h_f("text", h_str("notype")))));
+    items.push(h_obj(h_fields2(h_f("type", h_str("reasoning.text")),
+        h_f("text", h_int(3)))));
+    items.push(h_obj(h_fields2(h_f("type", h_str("reasoning.summary")),
+        h_f("summary", h_str("")))));
+    items.push(h_obj(h_fields2(h_f("type", h_str("summary")),
+        h_f("summary", h_str("bare")))));
+    h_xreasoning_items(items);
+}
+fn h_xreasoning_items(items: Vec<Json>) {
+    h_reasoning("xreasoning-details-items", h_obj(h_fields1(
+        h_f("reasoning_details", Json::Arr(items)))));
+}
+fn h_section12h() {
+    let fields: Vec<JsonField> = Vec::new();
+    fields.push(h_f("reasoning_content", h_str("")));
+    fields.push(h_f("reasoning", h_str("")));
+    fields.push(h_f("reasoning_text", h_str("")));
+    h_reasoning("xreasoning-all-empty", h_obj(fields));
+    h_reasoning("xreasoning-nonstring", h_obj(h_fields2(
+        h_f("reasoning_content", h_int(3)),
+        h_f("reasoning", h_str("yes")))));
+}
+fn h_payloads5(a: string, b: string, c: string, d: string, e: string) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    out.push(po_s(a)); out.push(po_s(b)); out.push(po_s(c));
+    out.push(po_s(d)); out.push(po_s(e));
+    return out;
+}
+fn h_xsteps_key(label: string, metadata_key: string,
+        custom_tools: Vec<AfCustomEntry>, payloads: Vec<Str>) {
+    let label_str: Str = po_s(label);
+    let parser: PoParser = po_create_parser(
+        po_s(metadata_key), true, false, custom_tools, h_script());
+    let i: i64 = 0;
+    while i < len(payloads) {
+        let step_label: Str = h_c(h_c(label_str, po_s("-")), po_i64_str(i));
+        h_events_result(step_label, po_step(&parser, payloads[i]));
+        i = i + 1;
+    }
+    h_out(h_c(h_c(label_str, po_s(" finished ")), h_b01(parser.finished)));
+}
+fn h_section13a() {
+    h_out(po_s("== x stream step"));
+    h_steps("xs-nonobject", h_payloads5("[]", "\"x\"", "42", "null", "true"));
+    h_steps("xs-choices-shapes", h_payloads4(
+        "{\"choices\":{}}",
+        "{\"choices\":[42]}",
+        "{\"choices\":[{\"delta\":\"x\",\"finish_reason\":\"stop\"}]}",
+        "[DONE]"));
+    h_steps("xs-content-shapes", h_payloads4(
+        "{\"choices\":[{\"delta\":{\"content\":42}}]}",
+        "{\"choices\":[{\"delta\":{\"content\":\"\"}}]}",
+        "{\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}",
+        "[DONE]"));
+    h_steps("xs-refusal-empty", h_payloads3(
+        "{\"choices\":[{\"delta\":{\"refusal\":\"\"}}]}",
+        "{\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}",
+        "[DONE]"));
+    h_steps("xs-refusal-content", h_payloads2(
+        "{\"choices\":[{\"delta\":{\"content\":\"pre\",\"refusal\":\"no\"},\"finish_reason\":\"stop\"}]}",
+        "[DONE]"));
+    h_steps("xs-refusal-tools", h_payloads2(
+        "{\"choices\":[{\"delta\":{\"refusal\":\"no\",\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+}
+fn h_section13b() {
+    h_steps("xs-reasoning-details-stream", h_payloads3(
+        "{\"choices\":[{\"delta\":{\"reasoning_content\":\"scalar\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"detail\"},{\"type\":\"summary\",\"summary\":\"bare\"}]}}]}",
+        "{\"choices\":[{\"delta\":{\"reasoning_details\":[{\"type\":\"summary\",\"summary\":\"bare2\"}]},\"finish_reason\":\"stop\"}]}",
+        "[DONE]"));
+    h_steps("xs-reasoning-after-text", h_payloads3(
+        "{\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}",
+        "{\"choices\":[{\"delta\":{\"reasoning\":\"late\"},\"finish_reason\":\"stop\"}]}",
+        "[DONE]"));
+    h_steps("xs-finish-shapes", h_payloads4(
+        "{\"choices\":[{\"delta\":{},\"finish_reason\":42}]}",
+        "{\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}",
+        "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
+        "[DONE]"));
+    h_steps("xs-finish-then-content", h_payloads3(
+        "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
+        "{\"choices\":[{\"delta\":{\"content\":\"late\"}}]}",
+        "[DONE]"));
+    h_steps("xs-usage-after-finish", h_payloads3(
+        "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
+        "{\"choices\":[],\"usage\":{\"prompt_tokens\":7}}",
+        "[DONE]"));
+    h_steps("xs-two-choices", h_payloads3(
+        "{\"choices\":[{\"delta\":{\"content\":\"first\"}},{\"delta\":{\"content\":\"second\"},\"finish_reason\":\"stop\"}]}",
+        "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
+        "[DONE]"));
+}
+fn h_section13c() {
+    h_steps("xs-native-finish-shapes", h_payloads2(
+        "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"native_finish_reason\":42}]}",
+        "[DONE]"));
+    h_steps("xs-content-filter-tools", h_payloads2(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"content_filter\"}]}",
+        "[DONE]"));
+    h_steps("xs-unknown-finish-tools", h_payloads2(
+        "{\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"weird\"}]}",
+        "[DONE]"));
+    h_steps("xs-stop-with-tools", h_payloads2(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"stop\"}]}",
+        "[DONE]"));
+}
+fn h_section13d() {
+    h_out(po_s("== x stream tools"));
+    h_steps("xt-index-shapes", h_payloads3(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":-1,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]}}]}",
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0.9,\"id\":\"c2\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+    h_steps("xt-index-string", h_payloads2(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":\"0\",\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+    h_steps("xt-id-name-late", h_payloads3(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"\",\"function\":{\"name\":\"\",\"arguments\":\"{\\\"a\\\":\"}}]}}]}",
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"1}\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+    h_steps("xt-id-name-change", h_payloads3(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]}}]}",
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c2\",\"function\":{\"name\":\"other\",\"arguments\":\"\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+}
+fn h_section13e() {
+    h_steps("xt-arguments-shapes", h_payloads2(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":42}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+    h_steps("xt-function-nonobj", h_payloads2(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":\"x\"}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+    h_steps("xt-tool-delta-nonobj", h_payloads2(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[42]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+    h_steps("xt-tool-calls-nonarray", h_payloads2(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":{}},\"finish_reason\":\"stop\"}]}",
+        "[DONE]"));
+    h_steps("xt-args-types", h_payloads2(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"{\\\"i\\\":1,\\\"f\\\":1.5,\\\"e\\\":1e3,\\\"big\\\":4611686018427387904,\\\"n\\\":null,\\\"b\\\":true,\\\"s\\\":\\\"x\\\",\\\"a\\\":[1,2.5],\\\"o\\\":{\\\"k\\\":-0.0}}\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+}
+fn h_section13f() {
+    h_steps("xt-args-empty", h_payloads2(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+    h_steps("xt-args-scalar", h_payloads2(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"42\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+    h_steps("xt-args-array", h_payloads2(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"[1,2]\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+    h_steps("xt-args-whitespace", h_payloads2(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\" { } \"}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+    h_steps("xt-sorted-indices", h_payloads2(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"c3\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}},{\"index\":1,\"id\":\"c2\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+}
+fn h_section13g() {
+    h_steps("xt-noidx-collision", h_payloads3(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]}}]}",
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"c2\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+    h_steps("xt-noidx-same-id", h_payloads3(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"{\\\"a\\\":\"}}]}}]}",
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"c1\",\"function\":{\"arguments\":\"1}\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+    h_steps("xt-after-finish-name", h_payloads2(
+        "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"search\"}}]}}]}"));
+    h_steps("xt-after-finish-args", h_payloads2(
+        "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{}\"}}]}}]}"));
+    h_steps("xt-after-finish-custom", h_payloads2(
+        "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"custom\":{\"input\":\"raw\"}}]}}]}"));
+}
+fn h_xcustoms() -> Vec<AfCustomEntry> {
+    return h_customs_of(h_tools1(h_freeform_tool()), h_strs1("text"));
+}
+fn h_section13h() {
+    h_steps("xt-custom-unknown", h_payloads2(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"custom\":{\"name\":\"mystery\",\"input\":\"raw text\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+    h_run_steps("xt-custom-nonstring", true, false, h_xcustoms(), h_payloads2(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"custom\":{\"name\":\"patch\",\"input\":42}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+    h_run_steps("xt-custom-then-function", true, false, h_xcustoms(), h_payloads3(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"custom\":{\"name\":\"patch\",\"input\":\"raw \"}}]}}]}",
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"more\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+    h_run_steps("xt-function-then-custom", true, false, h_xcustoms(), h_payloads3(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"patch\",\"arguments\":\"{\\\"input\\\":\\\"x\\\"}\"}}]}}]}",
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"custom\":{\"input\":\"raw\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+}
+fn h_section13i() {
+    h_xsteps_key("xt-custom-metadata-key", "custom-key", h_xcustoms(), h_payloads2(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"custom\":{\"name\":\"patch\",\"input\":\"// @options: {\\\"timeout\\\":5}\\nraw\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+    h_run_steps("xt-custom-bad-options", true, false, h_xcustoms(), h_payloads2(
+        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"custom\":{\"name\":\"patch\",\"input\":\"// @options: notjson\\nraw\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+        "[DONE]"));
+    h_run_steps("xs-include-raw-error", true, true, h_no_custom(), h_payloads1(
+        "{\"error\":{\"message\":\"bad\"}}"));
+    h_run_steps("xs-include-raw-invalid", true, true, h_no_custom(), h_payloads1(
+        "not json"));
+    h_run_steps("xs-include-raw-done", true, true, h_no_custom(), h_payloads2(
+        "{\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}",
+        "[DONE]"));
+}
+fn h_section13j() {
+    h_steps("xs-step-after-done", h_payloads4(
+        "{\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}",
+        "[DONE]",
+        "{\"choices\":[{\"delta\":{\"content\":\"again\"}}]}",
+        "[DONE]"));
+    h_run_steps("xs-pending-no-finish-allowed", false, false, h_no_custom(),
+        h_payloads2(
+            "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{}\"}}]}}]}",
+            "[DONE]"));
+}
+fn h_section14a() {
+    h_out(po_s("== x parse_sse"));
+    h_sse("xsse-terminal-type-error", po_s(
+        "data: {\"type\":\"error\",\"error\":{\"message\":\"boom\"}}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"late\"}}]}\n\n"));
+    h_sse("xsse-terminal-response-completed", po_s(
+        "data: {\"type\":\"response.completed\"}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"late\"}}]}\n\n"));
+    h_sse("xsse-terminal-mention-only", po_s(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"see \\\"error\\\" here\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"));
+    h_sse("xsse-interaction-completed", po_s(
+        "data: {\"event_type\":\"interaction.completed\",\"interaction\":{\"status\":\"completed\"}}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"late\"}}]}\n\n"));
+    h_sse("xsse-interaction-continuation", po_s(
+        "data: {\"event_type\":\"interaction.completed\",\"interaction\":{\"status\":\"requires_continuation\"}}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"));
+}
+fn h_section14b() {
+    h_sse("xsse-two-spaces", po_s(
+        "data:  {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"));
+    h_sse("xsse-unknown-fields", po_s(
+        "foo: bar\nretry: abc\nid: xyz\ndata: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"));
+    h_sse("xsse-done-spaces", po_s("data:  [DONE] \n\n"));
+    h_events_result(po_s("xsse-no-finish-allowed"),
+        po_parse_sse(po_s("openai"), false, false, h_no_custom(), h_script(),
+            po_s("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")));
+    h_events_result(po_s("xsse-include-raw-error"),
+        po_parse_sse(po_s("openai"), true, true, h_no_custom(), h_script(),
+            po_s("data: {\"error\":{\"message\":\"boom\"}}\n\n")));
+}
+fn h_section14c() {
+    h_events_result(po_s("xsse-custom"),
+        po_parse_sse(po_s("openai"), true, false, h_xcustoms(), h_script(),
+            po_s("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"custom\":{\"name\":\"patch\",\"input\":\"raw\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")));
+    h_sse("xsse-event-error-name", po_s(
+        "event: error\ndata: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"));
+    h_sse("xsse-blank-lines", po_s("\n\n\ndata: [DONE]\n\n\n"));
+    h_sse("xsse-data-empty-lines", po_s(
+        "data:\ndata:\ndata: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"));
 }

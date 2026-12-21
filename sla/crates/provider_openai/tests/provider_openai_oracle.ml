@@ -1152,3 +1152,1096 @@ let () =
     "data:{\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata:[DONE]\n\n";
   sse_s "sse-field-only"
     "data\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+
+(* AD12 coverage expansion A: json/media/lower/detect/cache/body edges. *)
+let () =
+  out "== x json floats";
+  List.iter
+    (fun (label, j) -> out (label ^ " " ^ json_s j))
+    [
+      ("xf-inf", M.Float infinity);
+      ("xf-neg-inf", M.Float neg_infinity);
+      ("xf-nan", M.Float nan);
+      ("xf-int-big", M.Float 1234567.0);
+      ("xf-int-1e15", M.Float 1e15);
+      ("xf-neg-half", M.Float (-0.5));
+      ("xf-small-g", M.Float 1e-5);
+      ("xf-g-boundary", M.Float 999999.5);
+      ("xf-g-exp", M.Float 1.23456789e20);
+      ("xf-third", M.Float (1.0 /. 3.0));
+      ("xf-int-max", M.Int 4611686018427387903);
+      ("xf-int-min", M.Int (-4611686018427387904));
+      ("xf-str-del", str "a\127b/c");
+      ("xf-str-utf8", str "caf\xc3\xa9 \xe4\xb8\xad");
+      ("xf-empty-obj", obj []);
+      ("xf-empty-arr", M.Array []);
+      ("xf-deep", M.Array [ M.Array [ M.Array [ obj [ ("k", M.Bool false) ] ] ] ]);
+    ];
+  out "== x fields edge";
+  let weird =
+    obj
+      [
+        ("b", M.Bool true);
+        ("a", M.Array [ M.Int 1 ]);
+        ("o", obj [ ("x", M.Int 2) ]);
+        ("inf", M.Float infinity);
+        ("nan", M.Float nan);
+        ("huge", M.Float 1e30);
+        ("neghuge", M.Float (-1e30));
+      ]
+  in
+  out ("xf-field-bool " ^ opt_json (P.field "b" weird));
+  out ("xf-field-null-json " ^ opt_json (P.field "b" M.Null));
+  out ("xf-field-string-json " ^ opt_json (P.field "b" (str "s")));
+  out ("xf-string-missing " ^ opt_s (P.string_field "zz" weird));
+  out ("xf-float-bool " ^ opt_f (P.float_field "b" weird));
+  out ("xf-float-missing " ^ opt_f (P.float_field "zz" weird));
+  out ("xf-int-bool " ^ opt_i (P.int_field "b" weird));
+  out ("xf-int-inf " ^ opt_i (P.int_field "inf" weird));
+  out ("xf-int-nan " ^ opt_i (P.int_field "nan" weird));
+  out ("xf-int-huge " ^ opt_i (P.int_field "huge" weird));
+  out ("xf-int-neghuge " ^ opt_i (P.int_field "neghuge" weird));
+  out "== x message_of_json numbers";
+  List.iter
+    (fun (label, n) ->
+      out (label ^ " " ^ json_s (P.message_of_json (Json.Number n))))
+    [
+      ("xn-underscore", "1_000");
+      ("xn-plus", "+5");
+      ("xn-space", " 5");
+      ("xn-trail-space", "5 ");
+      ("xn-hex", "0x10");
+      ("xn-big-int", "4611686018427387903");
+      ("xn-over-int", "4611686018427387904");
+      ("xn-neg-over", "-4611686018427387905");
+      ("xn-exp-big", "1e999");
+      ("xn-exp-small", "1e-999");
+      ("xn-negzero", "-0");
+      ("xn-negzero-float", "-0.0");
+      ("xn-alpha", "abc");
+      ("xn-empty", "");
+      ("xn-dot", ".5");
+      ("xn-trail-dot", "5.");
+      ("xn-inf", "inf");
+      ("xn-nan", "nan");
+      ("xn-oct", "0o17");
+      ("xn-bin", "0b101");
+      ("xn-neg-hex", "-0x10");
+      ("xn-plus-hex", "+0x10");
+      ("xn-hex-underscore", "0x_10");
+      ("xn-double-underscore", "1__000");
+      ("xn-lead-underscore", "_1000");
+      ("xn-trail-underscore", "1000_");
+      ("xn-hex-float", "0x1p4");
+      ("xn-float-underscore", "1_0.5");
+      ("xn-upper-hex", "0X1F");
+    ];
+  List.iter
+    (fun (label, j) ->
+      out (label ^ " of-message " ^ Json.to_string (P.json_of_message j)))
+    [
+      ("xj-inf", M.Float infinity);
+      ("xj-nan", M.Float nan);
+      ("xj-int-float", M.Float 100.0);
+      ("xj-negzero", M.Float (-0.0));
+    ];
+  out "== x native_header edge";
+  let nh label entries =
+    out
+      (label ^ " "
+       ^ (match P.native_header entries with
+          | Some j -> Json.to_string j
+          | None -> "-"))
+  in
+  nh "xnh-second"
+    (Some [ ("a", str "x"); ("b", obj [ ("header", str "h2") ]) ]);
+  nh "xnh-empty-header" (Some [ ("a", obj [ ("header", str "") ]) ]);
+  nh "xnh-first-wins"
+    (Some
+       [
+         ("a", obj [ ("header", str "first") ]);
+         ("b", obj [ ("header", str "second") ]);
+       ]);
+  nh "xnh-nested" (Some [ ("a", obj [ ("header", obj [ ("header", str "in") ]) ]) ]);
+  out "== x custom_tools edge";
+  let customs_s label tools formats =
+    let customs = P.custom_tools tools formats in
+    out (label ^ " count " ^ string_of_int (List.length customs));
+    List.iter
+      (fun (name, (c : Ai_freeform.custom)) ->
+        out (label ^ " custom " ^ name ^ " field=" ^ c.field))
+      customs
+  in
+  let native_tool =
+    P.make_tool ~name:"hosted" ~description:"Hosted" ~input_schema:schema
+      ~native:(obj [ ("openai", obj [ ("type", str "web_search") ]) ])
+      ~freeform:(Ai_freeform.Text None) ()
+  in
+  let async_tool =
+    P.make_tool ~name:"slow" ~description:"Slow" ~input_schema:schema
+      ~async_:true ~freeform:(Ai_freeform.Text (Some "payload")) ()
+  in
+  let lark_field_tool =
+    P.make_tool ~name:"gram2" ~description:"G2" ~input_schema:schema
+      ~freeform:(Ai_freeform.Lark { grammar = "start: /.+/"; field = Some "code" })
+      ()
+  in
+  customs_s "xct-native" [ native_tool ] [ "text" ];
+  customs_s "xct-async-field" [ async_tool ] [ "text" ];
+  customs_s "xct-lark-field" [ lark_field_tool ] [ "lark" ];
+  customs_s "xct-unknown-format" [ freeform_tool ] [ "regex" ];
+  customs_s "xct-dup-names" [ freeform_tool; freeform_tool ] [ "text" ];
+  customs_s "xct-empty" [] [ "text" ];
+  out "== x audio_format edge";
+  List.iter
+    (fun mt -> out ("audio [" ^ mt ^ "] -> " ^ P.audio_format mt))
+    [ "audio/"; "/mpeg"; "audio/x-"; "x-mpeg"; "audio/MPEG"; ""; "audio/x-wave" ];
+  out "== x lower_media edge";
+  raised_s "xm-audio-ref" (fun () ->
+      P.lower_media_part (ref_asset "p" "id" "audio/mpeg") None);
+  raised_s "xm-pdf-url" (fun () ->
+      P.lower_media_part (url_asset "https://x/d.pdf" "application/pdf") None);
+  raised_s "xm-image-bytes" (fun () ->
+      P.lower_media_part (bytes_asset "img" "image/png") None);
+  raised_s "xm-video-b64" (fun () ->
+      P.lower_media_part (b64_asset "dmlk" "video/mp4") None);
+  raised_s "xm-image-params" (fun () ->
+      P.lower_media_part (url_asset "https://x/i.png" "image/png; charset=binary") None);
+  raised_s "xm-pdf-case" (fun () ->
+      P.lower_media_part (bytes_asset "%PDF" "Application/PDF") None);
+  raised_s "xm-audio-filename" (fun () ->
+      P.lower_media_part (bytes_asset "hello" "audio/ogg") (Some "a.ogg"));
+  raised_s "xm-bytes-1" (fun () ->
+      P.lower_media_part (bytes_asset "a" "image/png") None);
+  raised_s "xm-bytes-2" (fun () ->
+      P.lower_media_part (bytes_asset "ab" "image/png") None);
+  raised_s "xm-bytes-empty" (fun () ->
+      P.lower_media_part (bytes_asset "" "image/png") None);
+  raised_s "xm-unsupported-case" (fun () ->
+      P.lower_media_part (bytes_asset "x" "Text/Plain; charset=utf-8") None);
+  out "== x lower_user_content edge";
+  let marker = Some (obj [ ("type", str "ephemeral") ]) in
+  raised_s "xu-marker-media-first" (fun () ->
+      P.lower_user_content marker
+        [
+          media_part (url_asset "https://x/i.png" "image/png") None;
+          text_part "t1";
+          text_part "t2";
+        ]);
+  raised_s "xu-marker-media-only" (fun () ->
+      P.lower_user_content marker
+        [ media_part (url_asset "https://x/i.png" "image/png") None ]);
+  raised_s "xu-marker-empty" (fun () -> P.lower_user_content marker []);
+  raised_s "xu-empty-texts" (fun () ->
+      P.lower_user_content None [ text_part ""; text_part "" ]);
+  raised_s "xu-raised-media" (fun () ->
+      P.lower_user_content None
+        [ text_part "a"; media_part (ref_asset "p" "id" "image/png") None ]);
+  out "== x wrap edge";
+  out ("xwrap-escaped " ^ json_s (str (P.wrap_system_update "&amp; &lt;x&gt;")));
+  out ("xwrap-utf8 " ^ json_s (str (P.wrap_system_update "a\xe4\xb8\xadb")));
+  out "== x lower_message edge";
+  let lower_s label ?custom ?groq message =
+    raised_s label (fun () -> P.lower_message ?custom ?groq message)
+  in
+  lower_s "xlm-reasoning-empty" (assistant ~text:"a" ~reasoning:"" ());
+  lower_s "xlm-reasoning-parts"
+    (assistant ~text:"a"
+       ~reasoning_parts:[ ("part1", None); ("part2", Some [ ("openai", obj []) ]) ]
+       ());
+  lower_s "xlm-call-string-input"
+    (assistant ~tool_calls:[ call "c1" "search" (str "raw") ] ());
+  lower_s "xlm-call-null-input"
+    (assistant ~tool_calls:[ call "c1" "search" M.Null ] ());
+  lower_s "xlm-call-array-input"
+    (assistant ~tool_calls:[ call "c1" "search" (M.Array [ M.Int 1 ]) ] ());
+  let customs = P.custom_tools [ freeform_tool ] [ "text" ] in
+  lower_s "xlm-custom-missing-field" ~custom:customs
+    (assistant ~tool_calls:[ call "c1" "patch" (obj [ ("timeout", M.Int 1) ]) ] ());
+  lower_s "xlm-custom-nonstring-field" ~custom:customs
+    (assistant ~tool_calls:[ call "c1" "patch" (obj [ ("input", M.Int 3) ]) ] ());
+  let lark_customs = P.custom_tools [ lark_tool ] [ "lark" ] in
+  lower_s "xlm-custom-lark" ~custom:lark_customs
+    (assistant ~tool_calls:[ call "c1" "grammar" (obj [ ("input", str "code") ]) ] ());
+  lower_s "xlm-user-content-empty" (P.User_content []);
+  lower_s "xlm-assistant-content-empty" (P.Assistant_content []);
+  lower_s "xlm-tool-content-empty"
+    (P.Tool_result_content { id = "c1"; content = [] });
+  lower_s "xlm-tool-content-media-only"
+    (P.Tool_result_content
+       {
+         id = "c1";
+         content = [ media_part (url_asset "https://x/i.png" "image/png") None ];
+       });
+  lower_s "xlm-effort-none" (P.Effort_update None);
+  lower_s "xlm-assistant-empty" (assistant ());
+  lower_s "xlm-groq-no-reasoning" ~groq:true (assistant ~text:"a" ());
+  out "== x lower_cached edge";
+  let cached_s label ?custom ?groq marker message =
+    raised_s label (fun () ->
+        P.lower_message_cached ?custom ?groq marker message)
+  in
+  cached_s "xlc-assistant-reasoning-tools" marker
+    (assistant ~reasoning:"r"
+       ~tool_calls:[ call "c1" "search" (obj []) ] ());
+  cached_s "xlc-groq-reasoning" ~groq:true marker
+    (assistant ~text:"a" ~reasoning:"r" ());
+  cached_s "xlc-user-media-first" marker
+    (P.User_content
+       [
+         media_part (url_asset "https://x/i.png" "image/png") None;
+         text_part "after";
+       ]);
+  cached_s "xlc-assistant-content-media" marker
+    (P.Assistant_content
+       [ media_part (url_asset "https://x/i.png" "image/png") None ]);
+  cached_s "xlc-effort" marker (P.Effort_update (Some "low"));
+  cached_s "xlc-compaction" marker
+    (P.Assistant_compaction
+       { provider = "openai"; id = None; encrypted = None; text = Some "s" });
+  cached_s "xlc-tool-content-media" marker
+    (P.Tool_result_content
+       {
+         id = "c1";
+         content =
+           [
+             text_part "see";
+             media_part (url_asset "https://x/i.png" "image/png") None;
+           ];
+       });
+  out "== x lower_messages edge";
+  let messages_s label ?custom ?groq marker message =
+    match
+      (try Ok (P.lower_messages_cached ?custom ?groq marker message)
+       with Failure msg -> Error msg)
+    with
+    | Ok items ->
+        out (label ^ " ok " ^ string_of_int (List.length items));
+        List.iter (fun j -> out (label ^ " item " ^ json_s j)) items
+    | Error msg -> out (label ^ " raised " ^ json_s (str msg))
+  in
+  messages_s "xlms-tool-two-media" marker
+    (P.Tool_result_content
+       {
+         id = "c1";
+         content =
+           [
+             media_part (url_asset "https://x/a.png" "image/png") None;
+             text_part "mid";
+             media_part (url_asset "https://x/b.png" "image/png") None;
+           ];
+       });
+  messages_s "xlms-tool-raised-media" None
+    (P.Tool_result_content
+       {
+         id = "c1";
+         content = [ media_part (ref_asset "p" "id" "image/png") None ];
+       });
+  messages_s "xlms-tool-empty" marker
+    (P.Tool_result_content { id = "c1"; content = [] });
+  messages_s "xlms-assistant-marker" marker (assistant ~text:"a" ());
+  out "== x has_tool_history edge";
+  out ("xhist-empty " ^ b01 (P.has_tool_history []));
+  out
+    ("xhist-content "
+     ^ b01
+         (P.has_tool_history
+            [ P.Tool_result_content { id = "c"; content = [] } ]));
+  out
+    ("xhist-effort "
+     ^ b01 (P.has_tool_history [ P.Effort_update None; P.User "hi" ]))
+
+let () =
+  out "== x detect edge";
+  List.iter
+    (fun (provider, base_url) ->
+      let r = req ~provider ~base_url [ P.User "hi" ] in
+      out
+        (Printf.sprintf "xdetect %s|%s max=%s store=%s strict=%s" provider
+           base_url (P.max_tokens_field r) (b01 (P.supports_store r))
+           (b01 (P.supports_strict_mode r))))
+    [
+      ("zai-coding-plan", "");
+      ("zhipuai", "");
+      ("custom", "https://api.moonshot.ai/v1");
+      ("custom", "https://api.cerebras.ai/v1");
+      ("custom", "https://llm.chutes.ai/v1");
+      ("custom", "https://x.services.ai.azure.com/v1");
+      ("OpenAI", "");
+      ("custom", "https://example.com/deepseek.com/v1");
+      ("custom", "https://api.moonshot.cn.evil.com/v1");
+      ("groq", "");
+    ];
+  out "== x explicit edge";
+  let explicit_s = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets { targets; max_breakpoints } ->
+        "targets:" ^ String.concat "," targets ^ ":" ^ opt_i max_breakpoints
+  in
+  List.iter
+    (fun (label, r) -> out (label ^ " " ^ explicit_s (P.explicit_of_request r)))
+    [
+      ("xexp-do-case", req ~provider:"DigitalOcean" [ P.User "hi" ]);
+      ( "xexp-openrouter-tilde-qwen",
+        req ~provider:"openrouter" ~model:"~qwen/qwen3" [ P.User "hi" ] );
+      ( "xexp-openrouter-alibaba",
+        req ~provider:"openrouter" ~model:"alibaba/qwen3" [ P.User "hi" ] );
+      ("xexp-alibaba-short", req ~provider:"alibaba" ~model:"qwe" [ P.User "hi" ]);
+      ("xexp-alibaba-exact", req ~provider:"alibaba" ~model:"qwen" [ P.User "hi" ]);
+      ( "xexp-override-none",
+        {
+          (req ~provider:"digitalocean" [ P.User "hi" ]) with
+          cache_explicit = Some Ai_core.Cache_policy.No_explicit;
+        } );
+      ( "xexp-override-targets",
+        {
+          (req [ P.User "hi" ]) with
+          cache_explicit =
+            Some
+              (Ai_core.Cache_policy.Explicit_targets
+                 { targets = [ "tools" ]; max_breakpoints = Some 1 });
+        } );
+    ];
+  out "== x cache edge";
+  let hint ttl : Ai_core.Cache_policy.hint = { ttl } in
+  let manual_s (m : Ai_core.Cache_policy.manual) =
+    let ih hints =
+      String.concat ","
+        (List.map
+           (fun (i, (h : Ai_core.Cache_policy.hint)) ->
+             string_of_int i ^ ":" ^ opt_s h.ttl)
+           hints)
+    in
+    Printf.sprintf "manual tools=[%s] system=[%s] messages=[%s]" (ih m.tool_hints)
+      (ih m.system_hints)
+      (String.concat ","
+         (List.map
+            (fun ((i, p), (h : Ai_core.Cache_policy.hint)) ->
+              Printf.sprintf "%d.%d:%s" i p (opt_s h.ttl))
+            m.message_hints))
+  in
+  let markers_s label r =
+    let message_markers, tool_markers = P.cache_markers r in
+    out (label ^ " placement " ^ manual_s (P.cache_placement r));
+    out
+      (label ^ " message-markers "
+       ^ String.concat ","
+           (List.map
+              (fun (i, m) -> string_of_int i ^ "=" ^ opt_json m)
+              message_markers));
+    out
+      (label ^ " tool-markers "
+       ^ String.concat "," (List.map opt_json tool_markers))
+  in
+  let obj_policy tools system messages ttl =
+    Some
+      (Ai_core.Cache_policy.Object { tools; system; messages; ttl })
+  in
+  markers_s "xcache-auto-policy"
+    {
+      (req [ P.System "sys"; P.User "hi"; assistant ~text:"a" () ]) with
+      tools = [ plain_tool ];
+      cache = Some Ai_core.Cache_policy.Auto;
+      cache_explicit = Some Ai_core.Cache_policy.Explicit_all;
+    };
+  markers_s "xcache-messages-none"
+    {
+      (req [ P.System "sys"; P.User "hi" ]) with
+      tools = [ plain_tool ];
+      cache = obj_policy None None (Some None) None;
+      cache_explicit = Some Ai_core.Cache_policy.Explicit_all;
+    };
+  markers_s "xcache-latest-assistant"
+    {
+      (req [ P.User "u1"; assistant ~text:"a1" (); P.User "u2" ])
+      with
+      cache =
+        obj_policy (Some false) (Some false)
+          (Some (Some Ai_core.Cache_policy.Latest_assistant)) None;
+      cache_explicit = Some Ai_core.Cache_policy.Explicit_all;
+    };
+  markers_s "xcache-latest-user-none"
+    {
+      (req [ assistant ~text:"a1" () ]) with
+      cache =
+        obj_policy (Some false) (Some false)
+          (Some (Some Ai_core.Cache_policy.Latest_user_message)) None;
+      cache_explicit = Some Ai_core.Cache_policy.Explicit_all;
+    };
+  markers_s "xcache-tail0"
+    {
+      (req [ P.User "u1"; P.User "u2" ]) with
+      cache =
+        obj_policy (Some false) (Some false)
+          (Some (Some (Ai_core.Cache_policy.Tail 0))) None;
+      cache_explicit = Some Ai_core.Cache_policy.Explicit_all;
+    };
+  markers_s "xcache-tail-big"
+    {
+      (req [ P.User "u1"; assistant ~text:"a1" () ]) with
+      cache =
+        obj_policy (Some false) (Some false)
+          (Some (Some (Ai_core.Cache_policy.Tail 99))) None;
+      cache_explicit = Some Ai_core.Cache_policy.Explicit_all;
+    };
+  markers_s "xcache-tail-negative"
+    {
+      (req [ P.User "u1" ]) with
+      cache =
+        obj_policy (Some false) (Some false)
+          (Some (Some (Ai_core.Cache_policy.Tail (-1)))) None;
+      cache_explicit = Some Ai_core.Cache_policy.Explicit_all;
+    };
+  markers_s "xcache-system-three"
+    {
+      (req [ P.System "s1"; P.System "s2"; P.System "s3" ]) with
+      cache_explicit = Some Ai_core.Cache_policy.Explicit_all;
+    };
+  markers_s "xcache-manual-out-of-range"
+    {
+      (req [ P.System "sys"; P.User "hi" ]) with
+      tools = [ plain_tool ];
+      cache_explicit = Some Ai_core.Cache_policy.Explicit_all;
+      cache_manual =
+        {
+          tool_hints = [ (5, hint (Some "1h")) ];
+          system_hints = [ (3, hint None) ];
+          message_hints = [ ((9, 0), hint None); ((1, 7), hint None) ];
+        };
+    };
+  markers_s "xcache-manual-duplicate"
+    {
+      (req [ P.User "hi" ]) with
+      cache_explicit = Some Ai_core.Cache_policy.Explicit_all;
+      cache_manual =
+        {
+          tool_hints = [];
+          system_hints = [];
+          message_hints = [ ((0, 0), hint (Some "first")); ((0, 0), hint (Some "second")) ];
+        };
+    };
+  markers_s "xcache-manual-reasoning-part"
+    {
+      (req [ assistant ~text:"a" ~reasoning:"r" () ]) with
+      cache_explicit = Some Ai_core.Cache_policy.Explicit_all;
+      cache_manual =
+        {
+          tool_hints = [];
+          system_hints = [];
+          message_hints = [ ((0, 0), hint (Some "reason")); ((0, 1), hint (Some "text")) ];
+        };
+    };
+  markers_s "xcache-media-only-user"
+    {
+      (req
+         [
+           P.User_content
+             [ media_part (url_asset "https://x/i.png" "image/png") None ];
+         ])
+      with
+      cache_explicit = Some Ai_core.Cache_policy.Explicit_all;
+    };
+  markers_s "xcache-targets-tools-only"
+    {
+      (req [ P.System "sys"; P.User "hi" ]) with
+      tools = [ plain_tool; freeform_tool ];
+      cache_explicit =
+        Some
+          (Ai_core.Cache_policy.Explicit_targets
+             { targets = [ "tools" ]; max_breakpoints = None });
+    };
+  markers_s "xcache-targets-cap1"
+    {
+      (req [ P.System "sys"; P.User "u1"; P.User "u2" ]) with
+      tools = [ plain_tool ];
+      cache_explicit =
+        Some
+          (Ai_core.Cache_policy.Explicit_targets
+             {
+               targets = [ "system"; "messages"; "tools" ];
+               max_breakpoints = Some 1;
+             });
+    };
+  markers_s "xcache-targets-cap0"
+    {
+      (req [ P.System "sys"; P.User "hi" ]) with
+      tools = [ plain_tool ];
+      cache_explicit =
+        Some
+          (Ai_core.Cache_policy.Explicit_targets
+             {
+               targets = [ "system"; "messages"; "tools" ];
+               max_breakpoints = Some 0;
+             });
+    };
+  markers_s "xcache-empty"
+    { (req []) with cache_explicit = Some Ai_core.Cache_policy.Explicit_all };
+  out "== x body edge";
+  body_s "xbody-empty" (req []);
+  body_s "xbody-only-system" (req [ P.System "sys" ]);
+  let native_tool =
+    P.make_tool ~name:"hosted" ~description:"Hosted" ~input_schema:schema
+      ~native:(obj [ ("openai", obj [ ("type", str "web_search") ]) ]) ()
+  in
+  body_s "xbody-native-tool"
+    { (req [ P.User "hi" ]) with tools = [ native_tool ] };
+  let async_tool =
+    P.make_tool ~name:"slow" ~description:"Slow" ~input_schema:schema
+      ~async_:true ()
+  in
+  body_s "xbody-async-tool" { (req [ P.User "hi" ]) with tools = [ async_tool ] };
+  body_s "xbody-stop-empty" { (req [ P.User "hi" ]) with stop = Some [] };
+  body_s "xbody-metadata-empty"
+    { (req [ P.User "hi" ]) with metadata = Some [] };
+  body_s "xbody-max-tokens-zero"
+    { (req [ P.User "hi" ]) with max_tokens = Some 0 };
+  body_s "xbody-seed-negative" { (req [ P.User "hi" ]) with seed = Some (-1) };
+  body_s "xbody-store-false" { (req [ P.User "hi" ]) with store = Some false };
+  body_s "xbody-store-false-unsupported"
+    {
+      (req ~provider:"custom" ~base_url:"https://example.com" [ P.User "hi" ])
+      with
+      store = Some false;
+    };
+  body_s "xbody-cache-key-empty"
+    { (req [ P.User "hi" ]) with prompt_cache_key = Some "" };
+  body_s "xbody-groq-user-only"
+    {
+      (req ~provider:"groq" ~model:"llama-3" [ P.User "hi" ]) with
+      groq = true;
+      user = Some "u9";
+    };
+  body_s "xbody-groq-oss-upper"
+    {
+      (req ~provider:"groq" ~model:"OpenAI/GPT-OSS-20b" [ P.User "hi" ]) with
+      groq = true;
+    };
+  body_s "xbody-groq-reasoning-replay"
+    {
+      (req ~provider:"groq" ~model:"llama-3"
+         [ assistant ~text:"a" ~reasoning:"r" (); P.User "hi" ])
+      with
+      groq = true;
+      tools = [ plain_tool ];
+    };
+  body_s "xbody-ttl-with-markers"
+    {
+      (req [ P.System "sys"; P.User "hi" ]) with
+      tools = [ plain_tool ];
+      cache = obj_policy None None None (Some "24h");
+      cache_explicit = Some Ai_core.Cache_policy.Explicit_all;
+    };
+  body_s "xbody-update-consecutive"
+    (req [ P.User "first"; P.System_update "n1"; P.System_update "n2" ]);
+  body_s "xbody-update-after-tool"
+    (req
+       [
+         P.Tool_result { id = "c1"; content = "done" };
+         P.System_update "note";
+       ]);
+  body_s "xbody-update-after-user-content"
+    (req
+       [
+         P.User_content [ text_part "a"; text_part "b" ];
+         P.System_update "note";
+       ]);
+  body_s "xbody-system-after-user"
+    (req [ P.User "hi"; P.System "late"; P.User "again" ]);
+  body_s "xbody-effort" (req [ P.User "hi"; P.Effort_update (Some "high") ]);
+  body_s "xbody-reasoning-parts"
+    (req
+       [
+         assistant ~text:"a"
+           ~reasoning_parts:[ ("p1", None) ]
+           ();
+       ]);
+  body_s "xbody-choice-dup-tools"
+    {
+      (req [ P.User "hi" ]) with
+      tools = [ plain_tool; plain_tool ];
+      tool_choice = Some (P.Function "search");
+    };
+  body_s "xbody-temperature-nan"
+    { (req [ P.User "hi" ]) with temperature = Some nan };
+  body_s "xbody-temperature-inf"
+    { (req [ P.User "hi" ]) with temperature = Some infinity }
+
+(* AD12 coverage expansion B: classify/usage/reasoning/stream/sse. *)
+let () =
+  out "== x classify edge";
+  let set_script problem code retry =
+    Provider_error.script_problem := problem;
+    Provider_error.script_reason :=
+      { Provider_error.empty_reason with code; retry_after_ms = retry }
+  in
+  set_script "server" None (Some 250);
+  out
+    ("xclassify-headers-no-status "
+     ^ err_s
+         (P.classify ~message:"m" ~headers:[ ("X-A", "1") ] ~url:"https://x"
+            ~cause:"c1" ()));
+  out ("classify-call " ^ !Provider_error.last_call);
+  out
+    ("xclassify-status-empty-headers "
+     ^ err_s (P.classify ~message:"m" ~status:503 ~headers:[] ()));
+  out ("classify-call " ^ !Provider_error.last_call);
+  set_script "quota" (Some "quota_exceeded") None;
+  out
+    ("xclassify-script-code "
+     ^ err_s
+         (P.classify ~message:"m" ~status:429 ~headers:[ ("Retry-After", "9") ]
+            ~retry_after_ms:9000 ()));
+  out ("classify-call " ^ !Provider_error.last_call);
+  out
+    ("xwith-http-preserves "
+     ^ err_s
+         (P.with_http
+            {
+              (P.framing_error "bad") with
+              code = Some "c9";
+              retry_after_ms = Some 7;
+              body = Some "rawbody";
+              cause = Some "decode";
+            }
+            ~url:"https://x" ~status:502 ~headers:[ ("X-B", "2") ]));
+  out "== x finish reason edge";
+  List.iter
+    (fun raw ->
+      match P.map_finish_reason raw with
+      | Ok reason ->
+          out
+            ("xfinish-reason [" ^ raw ^ "] ok "
+             ^ Turn.finish_reason_to_string reason)
+      | Error e -> out ("xfinish-reason [" ^ raw ^ "] " ^ err_s e))
+    [ "STOP"; " stop"; "stop "; "tool-calls"; "content-filter" ];
+  out "== x usage edge";
+  let usage_case label json =
+    match P.map_usage json with
+    | Some u -> out (label ^ " " ^ usage_s u)
+    | None -> out (label ^ " none")
+  in
+  usage_case "xusage-string" (Some (str "nope"));
+  usage_case "xusage-array" (Some (M.Array []));
+  usage_case "xusage-bool" (Some (M.Bool true));
+  usage_case "xusage-details-nonobj"
+    (Some
+       (obj
+          [
+            ("prompt_tokens", M.Int 100);
+            ("prompt_tokens_details", str "x");
+            ("prompt_cache_hit_tokens", M.Int 10);
+            ("cache_created_input_tokens", M.Int 4);
+            ("completion_tokens_details", M.Int 3);
+            ("reasoning_tokens", M.Int 6);
+          ]));
+  usage_case "xusage-details-fallback"
+    (Some
+       (obj
+          [
+            ("prompt_tokens", M.Int 100);
+            ("prompt_tokens_details", obj [ ("other", M.Int 1) ]);
+            ("prompt_cache_hit_tokens", M.Int 10);
+            ("completion_tokens_details", obj []);
+            ("reasoning_tokens", M.Int 6);
+          ]));
+  usage_case "xusage-total-mismatch"
+    (Some
+       (obj
+          [
+            ("prompt_tokens", M.Int 100);
+            ("completion_tokens", M.Int 20);
+            ("reasoning_tokens", M.Int 5);
+            ("total_tokens", M.Int 120);
+          ]));
+  usage_case "xusage-input-only" (Some (obj [ ("prompt_tokens", M.Int 10) ]));
+  usage_case "xusage-completion-reasoning"
+    (Some
+       (obj [ ("completion_tokens", M.Int 20); ("reasoning_tokens", M.Int 5) ]));
+  usage_case "xusage-negative"
+    (Some
+       (obj
+          [
+            ("prompt_tokens", M.Int (-10));
+            ("completion_tokens", M.Int (-2));
+            ("cached_tokens", M.Int 3);
+          ]));
+  usage_case "xusage-cost-zero" (Some (obj [ ("cost", M.Float 0.0) ]));
+  usage_case "xusage-cost-nan"
+    (Some
+       (obj
+          [
+            ("cost", M.Float nan);
+            ("copilot_usage", obj [ ("total_nano_aiu", M.Float 1e11) ]);
+          ]));
+  usage_case "xusage-cost-inf" (Some (obj [ ("cost", M.Float infinity) ]));
+  usage_case "xusage-copilot-negative"
+    (Some
+       (obj
+          [
+            ( "copilot_usage",
+              obj [ ("total_nano_aiu", M.Float (-5.0)) ] );
+          ]));
+  usage_case "xusage-copilot-nonobj"
+    (Some (obj [ ("copilot_usage", str "x") ]));
+  usage_case "xusage-cost-precedence"
+    (Some
+       (obj
+          [
+            ("cost", M.Float 0.5);
+            ("copilot_usage", obj [ ("total_nano_aiu", M.Float 1e11) ]);
+          ]));
+  out "== x reasoning edge";
+  let delta_s label delta =
+    out
+      (label ^ " scalar "
+       ^ (match P.reasoning_delta delta with
+          | Some (name, text) -> name ^ "=" ^ json_s (str text)
+          | None -> "-"));
+    out
+      (label ^ " detail "
+       ^ opt_s (P.reasoning_detail_text delta ~hide_summary:false));
+    out
+      (label ^ " detail-hidden "
+       ^ opt_s (P.reasoning_detail_text delta ~hide_summary:true))
+  in
+  delta_s "xreasoning-nonobj" (str "x");
+  delta_s "xreasoning-details-items"
+    (obj
+       [
+         ( "reasoning_details",
+           M.Array
+             [
+               str "junk";
+               obj [ ("text", str "notype") ];
+               obj [ ("type", str "reasoning.text"); ("text", M.Int 3) ];
+               obj [ ("type", str "reasoning.summary"); ("summary", str "") ];
+               obj [ ("type", str "summary"); ("summary", str "bare") ];
+             ] );
+       ]);
+  delta_s "xreasoning-all-empty"
+    (obj
+       [
+         ("reasoning_content", str "");
+         ("reasoning", str "");
+         ("reasoning_text", str "");
+       ]);
+  delta_s "xreasoning-nonstring"
+    (obj [ ("reasoning_content", M.Int 3); ("reasoning", str "yes") ])
+
+let () =
+  out "== x stream step";
+  Provider_error.script_problem := "unknown";
+  Provider_error.script_reason := Provider_error.empty_reason;
+  let run_steps label ?metadata_key ?require_finish_reason ?include_raw
+      ?custom_tools payloads =
+    let parser =
+      P.create_parser ?metadata_key ?require_finish_reason ?include_raw
+        ?custom_tools ()
+    in
+    List.iteri
+      (fun i payload ->
+        events_result_s (label ^ "-" ^ string_of_int i) (P.step parser payload))
+      payloads;
+    out (label ^ " finished " ^ b01 parser.finished)
+  in
+  run_steps "xs-nonobject" [ "[]"; "\"x\""; "42"; "null"; "true" ];
+  run_steps "xs-choices-shapes"
+    [
+      "{\"choices\":{}}";
+      "{\"choices\":[42]}";
+      "{\"choices\":[{\"delta\":\"x\",\"finish_reason\":\"stop\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xs-content-shapes"
+    [
+      "{\"choices\":[{\"delta\":{\"content\":42}}]}";
+      "{\"choices\":[{\"delta\":{\"content\":\"\"}}]}";
+      "{\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xs-refusal-empty"
+    [
+      "{\"choices\":[{\"delta\":{\"refusal\":\"\"}}]}";
+      "{\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xs-refusal-content"
+    [
+      "{\"choices\":[{\"delta\":{\"content\":\"pre\",\"refusal\":\"no\"},\"finish_reason\":\"stop\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xs-refusal-tools"
+    [
+      "{\"choices\":[{\"delta\":{\"refusal\":\"no\",\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xs-reasoning-details-stream"
+    [
+      "{\"choices\":[{\"delta\":{\"reasoning_content\":\"scalar\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"detail\"},{\"type\":\"summary\",\"summary\":\"bare\"}]}}]}";
+      "{\"choices\":[{\"delta\":{\"reasoning_details\":[{\"type\":\"summary\",\"summary\":\"bare2\"}]},\"finish_reason\":\"stop\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xs-reasoning-after-text"
+    [
+      "{\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}";
+      "{\"choices\":[{\"delta\":{\"reasoning\":\"late\"},\"finish_reason\":\"stop\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xs-finish-shapes"
+    [
+      "{\"choices\":[{\"delta\":{},\"finish_reason\":42}]}";
+      "{\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}";
+      "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xs-finish-then-content"
+    [
+      "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}";
+      "{\"choices\":[{\"delta\":{\"content\":\"late\"}}]}";
+      "[DONE]";
+    ];
+  run_steps "xs-usage-after-finish"
+    [
+      "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}";
+      "{\"choices\":[],\"usage\":{\"prompt_tokens\":7}}";
+      "[DONE]";
+    ];
+  run_steps "xs-two-choices"
+    [
+      "{\"choices\":[{\"delta\":{\"content\":\"first\"}},{\"delta\":{\"content\":\"second\"},\"finish_reason\":\"stop\"}]}";
+      "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xs-native-finish-shapes"
+    [
+      "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"native_finish_reason\":42}]}";
+      "[DONE]";
+    ];
+  run_steps "xs-content-filter-tools"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"content_filter\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xs-unknown-finish-tools"
+    [
+      "{\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"weird\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xs-stop-with-tools"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"stop\"}]}";
+      "[DONE]";
+    ]
+
+let () =
+  out "== x stream tools";
+  Provider_error.script_problem := "unknown";
+  Provider_error.script_reason := Provider_error.empty_reason;
+  let run_steps label ?metadata_key ?require_finish_reason ?include_raw
+      ?custom_tools payloads =
+    let parser =
+      P.create_parser ?metadata_key ?require_finish_reason ?include_raw
+        ?custom_tools ()
+    in
+    List.iteri
+      (fun i payload ->
+        events_result_s (label ^ "-" ^ string_of_int i) (P.step parser payload))
+      payloads;
+    out (label ^ " finished " ^ b01 parser.finished)
+  in
+  run_steps "xt-index-shapes"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":-1,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]}}]}";
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0.9,\"id\":\"c2\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-index-string"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":\"0\",\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-id-name-late"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"\",\"function\":{\"name\":\"\",\"arguments\":\"{\\\"a\\\":\"}}]}}]}";
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"1}\"}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-id-name-change"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]}}]}";
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c2\",\"function\":{\"name\":\"other\",\"arguments\":\"\"}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-arguments-shapes"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":42}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-function-nonobj"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":\"x\"}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-tool-delta-nonobj"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[42]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-tool-calls-nonarray"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":{}},\"finish_reason\":\"stop\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-args-types"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"{\\\"i\\\":1,\\\"f\\\":1.5,\\\"e\\\":1e3,\\\"big\\\":4611686018427387904,\\\"n\\\":null,\\\"b\\\":true,\\\"s\\\":\\\"x\\\",\\\"a\\\":[1,2.5],\\\"o\\\":{\\\"k\\\":-0.0}}\"}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-args-empty"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"\"}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-args-scalar"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"42\"}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-args-array"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"[1,2]\"}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-args-whitespace"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\" { } \"}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-sorted-indices"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"c3\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}},{\"index\":1,\"id\":\"c2\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-noidx-collision"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]}}]}";
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"c2\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-noidx-same-id"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"c1\",\"function\":{\"name\":\"search\",\"arguments\":\"{\\\"a\\\":\"}}]}}]}";
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"c1\",\"function\":{\"arguments\":\"1}\"}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-after-finish-name"
+    [
+      "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}";
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"search\"}}]}}]}";
+    ];
+  run_steps "xt-after-finish-args"
+    [
+      "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}";
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{}\"}}]}}]}";
+    ];
+  run_steps "xt-after-finish-custom"
+    [
+      "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}";
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"custom\":{\"input\":\"raw\"}}]}}]}";
+    ];
+  run_steps "xt-custom-unknown"
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"custom\":{\"name\":\"mystery\",\"input\":\"raw text\"}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-custom-nonstring"
+    ~custom_tools:(P.custom_tools [ freeform_tool ] [ "text" ])
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"custom\":{\"name\":\"patch\",\"input\":42}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-custom-then-function"
+    ~custom_tools:(P.custom_tools [ freeform_tool ] [ "text" ])
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"custom\":{\"name\":\"patch\",\"input\":\"raw \"}}]}}]}";
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"more\"}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-function-then-custom"
+    ~custom_tools:(P.custom_tools [ freeform_tool ] [ "text" ])
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"patch\",\"arguments\":\"{\\\"input\\\":\\\"x\\\"}\"}}]}}]}";
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"custom\":{\"input\":\"raw\"}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-custom-metadata-key" ~metadata_key:"custom-key"
+    ~custom_tools:(P.custom_tools [ freeform_tool ] [ "text" ])
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"custom\":{\"name\":\"patch\",\"input\":\"// @options: {\\\"timeout\\\":5}\\nraw\"}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xt-custom-bad-options"
+    ~custom_tools:(P.custom_tools [ freeform_tool ] [ "text" ])
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"custom\":{\"name\":\"patch\",\"input\":\"// @options: notjson\\nraw\"}}]},\"finish_reason\":\"tool_calls\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xs-include-raw-error" ~include_raw:true
+    [ "{\"error\":{\"message\":\"bad\"}}" ];
+  run_steps "xs-include-raw-invalid" ~include_raw:true [ "not json" ];
+  run_steps "xs-include-raw-done" ~include_raw:true
+    [
+      "{\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}";
+      "[DONE]";
+    ];
+  run_steps "xs-step-after-done"
+    [
+      "{\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}";
+      "[DONE]";
+      "{\"choices\":[{\"delta\":{\"content\":\"again\"}}]}";
+      "[DONE]";
+    ];
+  run_steps "xs-pending-no-finish-allowed" ~require_finish_reason:false
+    [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{}\"}}]}}]}";
+      "[DONE]";
+    ]
+
+let () =
+  out "== x parse_sse";
+  Provider_error.script_problem := "unknown";
+  Provider_error.script_reason := Provider_error.empty_reason;
+  let sse_s label ?metadata_key ?require_finish_reason ?include_raw
+      ?custom_tools body =
+    events_result_s label
+      (P.parse_sse ?metadata_key ?require_finish_reason ?include_raw
+         ?custom_tools body)
+  in
+  sse_s "xsse-terminal-type-error"
+    "data: {\"type\":\"error\",\"error\":{\"message\":\"boom\"}}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"late\"}}]}\n\n";
+  sse_s "xsse-terminal-response-completed"
+    "data: {\"type\":\"response.completed\"}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"late\"}}]}\n\n";
+  sse_s "xsse-terminal-mention-only"
+    "data: {\"choices\":[{\"delta\":{\"content\":\"see \\\"error\\\" here\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+  sse_s "xsse-interaction-completed"
+    "data: {\"event_type\":\"interaction.completed\",\"interaction\":{\"status\":\"completed\"}}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"late\"}}]}\n\n";
+  sse_s "xsse-interaction-continuation"
+    "data: {\"event_type\":\"interaction.completed\",\"interaction\":{\"status\":\"requires_continuation\"}}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+  sse_s "xsse-two-spaces"
+    "data:  {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+  sse_s "xsse-unknown-fields"
+    "foo: bar\nretry: abc\nid: xyz\ndata: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+  sse_s "xsse-done-spaces" "data:  [DONE] \n\n";
+  sse_s "xsse-no-finish-allowed" ~require_finish_reason:false
+    "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n";
+  sse_s "xsse-include-raw-error" ~include_raw:true
+    "data: {\"error\":{\"message\":\"boom\"}}\n\n";
+  sse_s "xsse-custom"
+    ~custom_tools:(P.custom_tools [ freeform_tool ] [ "text" ])
+    "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"custom\":{\"name\":\"patch\",\"input\":\"raw\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n";
+  sse_s "xsse-event-error-name"
+    "event: error\ndata: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+  sse_s "xsse-blank-lines" "\n\n\ndata: [DONE]\n\n\n";
+  sse_s "xsse-data-empty-lines"
+    "data:\ndata:\ndata: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
