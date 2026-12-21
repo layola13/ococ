@@ -6847,3 +6847,24 @@ byte-identical to the before run. Runner
 toolchain paths modernized. Native leg not run
 locally (no bear SA build); pending xiaomao's
 serial rerun. WIP, not PASS.
+
+## P2-form_elicitation-1. form_elicitation volume convergence (P2 face55)
+
+Next unconverged crate in the face18 re-ranking
+(268933 dump-sa lines; baseline 9c74ba1).
+Converged by the face4-14 push method: shared
+fe_push_*/h_push_* helpers at 61 push sites (47
+src + 14 harness, no unresolved sites), plus the
+existing Vec-by-value fe_push_field converted to
+&Vec in place. Volume A/B (whole unit dump-sa,
+paired baseline 9c74ba1): before 268933 lines /
+9626348 B, after 235452 lines / 8387392 B (-12.4%
+lines, -12.9% bytes). Fn-size over-5000 0 -> 0,
+peak fe_requested_schema 4975 unchanged. Oracle
+364 lines sha 1faaae2a, double-run identical. JS
+node --jitless at --fn-size-error 5000: 364/364,
+0 diff vs oracle, byte-identical to the before
+run. Runner toolchain paths modernized and
+ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

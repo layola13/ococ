@@ -24,6 +24,19 @@
 @import "../../float_bits_util/src/float_bits_util.sla"
 @import "../../shell_result/src/shell_result.sla"
 
+// P2 face55: shared push helpers (volume convergence).
+fn fe_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn fe_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+fn fe_push_option(v: &Vec<FeOption>, x: FeOption) { v.push(x); }
+fn fe_push_fieldcore(v: &Vec<FeFieldCore>, x: FeFieldCore) { v.push(x); }
+fn fe_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn fe_push_bool(v: &Vec<bool>, x: bool) { v.push(x); }
+fn fe_push_vecoption(v: &Vec<Vec<FeOption>>, x: Vec<FeOption>) { v.push(x); }
+fn fe_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn fe_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn fe_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+
+
 fn fe_lit(s: string) -> Str {
     return str_from_string(s);
 }
@@ -47,7 +60,7 @@ fn fe_lower(s: Str) -> Str {
 
 fn fe_byte_str(b: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(b as u8);
+    fe_push_u8(&v, b as u8);
     return str_from_vec(v);
 }
 
@@ -201,7 +214,7 @@ fn fe_big_norm(v: Vec<u64>) -> Vec<u64> {
     while top > 0 && v[top] == 0 { top = top - 1; };
     let i: i64 = 0;
     while i <= top {
-        out.push(v[i]);
+        fe_push_u64(&out, v[i]);
         i = i + 1;
     }
     return out;
@@ -254,12 +267,12 @@ fn fe_big_mul_small(v: &Vec<u64>, m: u64) -> Vec<u64> {
     let i: i64 = 0;
     while i < len(v) {
         let cur: u64 = v[i] * m + carry;
-        out.push(cur & 4294967295);
+        fe_push_u64(&out, cur & 4294967295);
         carry = cur >> 32;
         i = i + 1;
     }
     while carry != 0 {
-        out.push(carry & 4294967295);
+        fe_push_u64(&out, carry & 4294967295);
         carry = carry >> 32;
     }
     return fe_big_norm(out);
@@ -271,12 +284,12 @@ fn fe_big_add_small(v: &Vec<u64>, a: u64) -> Vec<u64> {
     let i: i64 = 0;
     while i < len(v) {
         let cur: u64 = v[i] + carry;
-        out.push(cur & 4294967295);
+        fe_push_u64(&out, cur & 4294967295);
         carry = cur >> 32;
         i = i + 1;
     }
     while carry != 0 {
-        out.push(carry & 4294967295);
+        fe_push_u64(&out, carry & 4294967295);
         carry = carry >> 32;
     }
     return fe_big_norm(out);
@@ -284,23 +297,23 @@ fn fe_big_add_small(v: &Vec<u64>, a: u64) -> Vec<u64> {
 
 fn fe_big_shl(v: &Vec<u64>, bits: i64) -> Vec<u64> {
     let out: Vec<u64> = Vec::new();
-    if fe_big_is_zero(v) { out.push(0); return out; };
+    if fe_big_is_zero(v) { fe_push_u64(&out, 0); return out; };
     let limb_shift: i64 = bits / 32;
     let bit_shift: u64 = (bits % 32) as u64;
     let i: i64 = 0;
     while i < limb_shift {
-        out.push(0);
+        fe_push_u64(&out, 0);
         i = i + 1;
     }
     let carry: u64 = 0;
     let j: i64 = 0;
     while j < len(v) {
         let cur: u64 = (v[j] << bit_shift) | carry;
-        out.push(cur & 4294967295);
+        fe_push_u64(&out, cur & 4294967295);
         if bit_shift == 0 { carry = 0; } else { carry = v[j] >> (32 - bit_shift); };
         j = j + 1;
     }
-    if carry != 0 { out.push(carry); };
+    if carry != 0 { fe_push_u64(&out, carry); };
     return fe_big_norm(out);
 }
 
@@ -312,7 +325,7 @@ fn fe_big_sub(a: &Vec<u64>, b: &Vec<u64>) -> Vec<u64> {
         let bv: u64 = 0;
         if i < len(b) { bv = b[i]; };
         let cur: u64 = a[i] - bv - borrow;
-        out.push(cur & 4294967295);
+        fe_push_u64(&out, cur & 4294967295);
         if a[i] < bv + borrow { borrow = 1; } else { borrow = 0; };
         i = i + 1;
     }
@@ -321,7 +334,7 @@ fn fe_big_sub(a: &Vec<u64>, b: &Vec<u64>) -> Vec<u64> {
 
 fn fe_big_pow10(n: i64) -> Vec<u64> {
     let v: Vec<u64> = Vec::new();
-    v.push(1);
+    fe_push_u64(&v, 1);
     let left: i64 = n;
     while left >= 9 {
         v = fe_big_mul_small(&v, 1000000000);
@@ -336,7 +349,7 @@ fn fe_big_pow10(n: i64) -> Vec<u64> {
 
 fn fe_big_from_dec(digits: Str) -> Vec<u64> {
     let v: Vec<u64> = Vec::new();
-    v.push(0);
+    fe_push_u64(&v, 0);
     let i: u64 = 0;
     while i < digits.len {
         v = fe_big_mul_small(&v, 10);
@@ -356,7 +369,7 @@ fn fe_big_divmod(n: &Vec<u64>, d: &Vec<u64>) -> FeDivMod {
     let r: Vec<u64> = Vec::new();
     let i: i64 = 0;
     while i < len(n) {
-        r.push(n[i]);
+        fe_push_u64(&r, n[i]);
         i = i + 1;
     }
     let q: u64 = 0;
@@ -435,7 +448,7 @@ fn fe_scaled_divmod(n: &Vec<u64>, d: &Vec<u64>, shift: i64) -> FeScaledDiv {
         let dc: Vec<u64> = Vec::new();
         let i: i64 = 0;
         while i < len(d) {
-            dc.push(d[i]);
+            fe_push_u64(&dc, d[i]);
             i = i + 1;
         }
         return FeScaledDiv { q: dm.q, r: dm.r, d: dc };
@@ -604,7 +617,7 @@ fn fe_parse_hex(raw: Str, pos: u64, sign: bool) -> FeParse {
     if k >= 0 {
         let n: Vec<u64> = fe_big_shl(&h, k);
         let one: Vec<u64> = Vec::new();
-        one.push(1);
+        fe_push_u64(&one, 1);
         return FeParse { ok: true, bits: fe_ratio_to_bits(sign, &n, &one) };
     };
     let one: Vec<u64> = fe_one();
@@ -614,13 +627,13 @@ fn fe_parse_hex(raw: Str, pos: u64, sign: bool) -> FeParse {
 
 fn fe_one() -> Vec<u64> {
     let v: Vec<u64> = Vec::new();
-    v.push(1);
+    fe_push_u64(&v, 1);
     return v;
 }
 
 fn fe_big_from_hex(digits: Str) -> Vec<u64> {
     let v: Vec<u64> = Vec::new();
-    v.push(0);
+    fe_push_u64(&v, 0);
     let i: u64 = 0;
     while i < digits.len {
         v = fe_big_mul_small(&v, 16);
@@ -680,7 +693,7 @@ fn fe_big_mul(a: &Vec<u64>, b: &Vec<u64>) -> Vec<u64> {
     let total: i64 = len(a) + len(b);
     let i: i64 = 0;
     while i < total {
-        out.push(0);
+        fe_push_u64(&out, 0);
         i = i + 1;
     }
     let x: i64 = 0;
@@ -835,7 +848,7 @@ fn fe_options_of(fields: &Vec<JsonTField>) -> Vec<FeOption> {
             while i < len(items) {
                 let o: Option<FeOption> = fe_option_of(&items[i]);
                 match o {
-                    Some(oo) => { out.push(oo); },
+                    Some(oo) => { fe_push_option(&out, oo); },
                     None => {}
                 };
                 i = i + 1;
@@ -847,7 +860,7 @@ fn fe_options_of(fields: &Vec<JsonTField>) -> Vec<FeOption> {
 }
 
 fn fe_push_core(store: FeStore, key: Str, type_: Str) -> FeStore {
-    store.fields.push(FeFieldCore {
+    fe_push_fieldcore(&store.fields, FeFieldCore {
         key: key,
         type_: type_,
         title: None,
@@ -871,13 +884,13 @@ fn fe_push_core(store: FeStore, key: Str, type_: Str) -> FeStore {
 fn fe_push_big(store: FeStore, fs: &Vec<JsonTField>) -> FeStore {
     let di: i64 = fe_find_index(fs, fe_lit("default"));
     if di >= 0 {
-        store.defaults.push(json_t_clone(&fs[di].value));
-        store.has_default.push(true);
+        fe_push_jsont(&store.defaults, json_t_clone(&fs[di].value));
+        fe_push_bool(&store.has_default, true);
     } else {
-        store.defaults.push(JsonT::JNull);
-        store.has_default.push(false);
+        fe_push_jsont(&store.defaults, JsonT::JNull);
+        fe_push_bool(&store.has_default, false);
     };
-    store.options.push(fe_options_of(fs));
+    fe_push_vecoption(&store.options, fe_options_of(fs));
     return store;
 }
 
@@ -1018,12 +1031,12 @@ fn fe_default_strs(store: &FeStore, i: i64) -> Vec<Str> {
     let defaults: Vec<Str> = Vec::new();
     if !store.has_default[i] { return defaults; };
     match store.defaults[i] {
-        JsonT::JString(s) => { defaults.push(s); },
+        JsonT::JString(s) => { fe_push_str(&defaults, s); },
         JsonT::JArray(items) => {
             let j: i64 = 0;
             while j < len(items) {
                 match items[j] {
-                    JsonT::JString(s) => { defaults.push(s); },
+                    JsonT::JString(s) => { fe_push_str(&defaults, s); },
                     _ => {}
                 };
                 j = j + 1;
@@ -1042,7 +1055,7 @@ fn fe_representable(store: &FeStore, i: i64, keys: &Vec<Str>) -> bool {
     let values: Vec<Str> = Vec::new();
     let j: i64 = 0;
     while j < len(store.options[i]) {
-        values.push(store.options[i][j].value);
+        fe_push_str(&values, store.options[i][j].value);
         j = j + 1;
     }
     let defaults: Vec<Str> = fe_default_strs(store, i);
@@ -1057,15 +1070,12 @@ fn fe_representable(store: &FeStore, i: i64, keys: &Vec<Str>) -> bool {
     return fe_none_i64(store.fields[i].min_items) && fe_none_i64(store.fields[i].max_items);
 }
 
-fn fe_push_field(out: Vec<JsonTField>, key: Str, value: JsonT) -> Vec<JsonTField> {
-    out.push(JsonTField { key: key, value: value });
-    return out;
-}
+fn fe_push_field(out: &Vec<JsonTField>, key: Str, value: JsonT) { out.push(JsonTField { key: key, value: value }); }
 
 fn fe_append_fields(out: Vec<JsonTField>, more: &Vec<JsonTField>) -> Vec<JsonTField> {
     let i: i64 = 0;
     while i < len(more) {
-        out.push(JsonTField { key: more[i].key, value: json_t_clone(&more[i].value) });
+        fe_push_jsontfield(&out, JsonTField { key: more[i].key, value: json_t_clone(&more[i].value) });
         i = i + 1;
     }
     return out;
@@ -1075,7 +1085,7 @@ fn fe_append_fields(out: Vec<JsonTField>, more: &Vec<JsonTField>) -> Vec<JsonTFi
 fn fe_string_constraints(store: &FeStore, i: i64) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     match store.fields[i].format {
-        Some(f) => { out = fe_push_field(out, fe_lit("format"), JsonT::JString(f)); },
+        Some(f) => { fe_push_field(&out, fe_lit("format"), JsonT::JString(f)); },
         None => {}
     };
     let min_length: Option<i64> = store.fields[i].min_length;
@@ -1089,15 +1099,15 @@ fn fe_string_constraints(store: &FeStore, i: i64) -> Vec<JsonTField> {
         min_length = Some(base);
     };
     match min_length {
-        Some(v) => { out = fe_push_field(out, fe_lit("minLength"), JsonT::JNumber(fe_i64_s(v))); },
+        Some(v) => { fe_push_field(&out, fe_lit("minLength"), JsonT::JNumber(fe_i64_s(v))); },
         None => {}
     };
     match store.fields[i].max_length {
-        Some(v) => { out = fe_push_field(out, fe_lit("maxLength"), JsonT::JNumber(fe_i64_s(v))); },
+        Some(v) => { fe_push_field(&out, fe_lit("maxLength"), JsonT::JNumber(fe_i64_s(v))); },
         None => {}
     };
     match store.fields[i].pattern {
-        Some(p) => { out = fe_push_field(out, fe_lit("pattern"), JsonT::JString(p)); },
+        Some(p) => { fe_push_field(&out, fe_lit("pattern"), JsonT::JString(p)); },
         None => {}
     };
     return out;
@@ -1108,12 +1118,12 @@ fn fe_options_json(store: &FeStore, i: i64) -> JsonT {
     let j: i64 = 0;
     while j < len(store.options[i]) {
         let fs: Vec<JsonTField> = Vec::new();
-        fs = fe_push_field(fs, fe_lit("const"), JsonT::JString(store.options[i][j].value));
-        fs = fe_push_field(fs, fe_lit("title"), JsonT::JString(store.options[i][j].label));
+        fe_push_field(&fs, fe_lit("const"), JsonT::JString(store.options[i][j].value));
+        fe_push_field(&fs, fe_lit("title"), JsonT::JString(store.options[i][j].label));
         if store.options[i][j].has_desc {
-            fs = fe_push_field(fs, fe_lit("description"), JsonT::JString(store.options[i][j].desc));
+            fe_push_field(&fs, fe_lit("description"), JsonT::JString(store.options[i][j].desc));
         };
-        items.push(JsonT::JObject(fs));
+        fe_push_jsont(&items, JsonT::JObject(fs));
         j = j + 1;
     }
     return JsonT::JArray(items);
@@ -1122,11 +1132,11 @@ fn fe_options_json(store: &FeStore, i: i64) -> JsonT {
 fn fe_base_properties(store: &FeStore, i: i64) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     match store.fields[i].title {
-        Some(t) => { out = fe_push_field(out, fe_lit("title"), JsonT::JString(t)); },
+        Some(t) => { fe_push_field(&out, fe_lit("title"), JsonT::JString(t)); },
         None => {}
     };
     match store.fields[i].description {
-        Some(d) => { out = fe_push_field(out, fe_lit("description"), JsonT::JString(d)); },
+        Some(d) => { fe_push_field(&out, fe_lit("description"), JsonT::JString(d)); },
         None => {}
     };
     return out;
@@ -1135,21 +1145,21 @@ fn fe_base_properties(store: &FeStore, i: i64) -> Vec<JsonTField> {
 fn fe_default_property(store: &FeStore, i: i64) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     if store.has_default[i] {
-        out = fe_push_field(out, fe_lit("default"), json_t_clone(&store.defaults[i]));
+        fe_push_field(&out, fe_lit("default"), json_t_clone(&store.defaults[i]));
     };
     return out;
 }
 
 fn fe_other_property(store: &FeStore, i: i64, description: Str) -> JsonTField {
     let fs: Vec<JsonTField> = Vec::new();
-    fs = fe_push_field(fs, fe_lit("type"), JsonT::JString(fe_lit("string")));
+    fe_push_field(&fs, fe_lit("type"), JsonT::JString(fe_lit("string")));
     let title: Str = store.fields[i].key;
     match store.fields[i].title {
         Some(t) => { title = t; },
         None => {}
     };
-    fs = fe_push_field(fs, fe_lit("title"), JsonT::JString(str_cat(title, fe_lit(" (other)"))));
-    fs = fe_push_field(fs, fe_lit("description"), JsonT::JString(description));
+    fe_push_field(&fs, fe_lit("title"), JsonT::JString(str_cat(title, fe_lit(" (other)"))));
+    fe_push_field(&fs, fe_lit("description"), JsonT::JString(description));
     if str_equal(store.fields[i].type_, fe_lit("string")) {
         let c: Vec<JsonTField> = fe_string_constraints(store, i);
         fs = fe_append_fields(fs, &c);
@@ -1160,29 +1170,29 @@ fn fe_other_property(store: &FeStore, i: i64, description: Str) -> JsonTField {
 fn fe_properties_string_plain(store: &FeStore, i: i64) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     let fs: Vec<JsonTField> = Vec::new();
-    fs = fe_push_field(fs, fe_lit("type"), JsonT::JString(fe_lit("string")));
+    fe_push_field(&fs, fe_lit("type"), JsonT::JString(fe_lit("string")));
     let base: Vec<JsonTField> = fe_base_properties(store, i);
     fs = fe_append_fields(fs, &base);
     let c: Vec<JsonTField> = fe_string_constraints(store, i);
     fs = fe_append_fields(fs, &c);
     let d: Vec<JsonTField> = fe_default_property(store, i);
     fs = fe_append_fields(fs, &d);
-    out.push(JsonTField { key: store.fields[i].key, value: JsonT::JObject(fs) });
+    fe_push_jsontfield(&out, JsonTField { key: store.fields[i].key, value: JsonT::JObject(fs) });
     return out;
 }
 
 fn fe_properties_string_select(store: &FeStore, i: i64) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     let fs: Vec<JsonTField> = Vec::new();
-    fs = fe_push_field(fs, fe_lit("type"), JsonT::JString(fe_lit("string")));
+    fe_push_field(&fs, fe_lit("type"), JsonT::JString(fe_lit("string")));
     let base: Vec<JsonTField> = fe_base_properties(store, i);
     fs = fe_append_fields(fs, &base);
-    fs = fe_push_field(fs, fe_lit("oneOf"), fe_options_json(store, i));
+    fe_push_field(&fs, fe_lit("oneOf"), fe_options_json(store, i));
     let d: Vec<JsonTField> = fe_default_property(store, i);
     fs = fe_append_fields(fs, &d);
-    out.push(JsonTField { key: store.fields[i].key, value: JsonT::JObject(fs) });
+    fe_push_jsontfield(&out, JsonTField { key: store.fields[i].key, value: JsonT::JObject(fs) });
     if store.fields[i].custom {
-        out.push(fe_other_property(store, i, fe_lit("Type your own answer")));
+        fe_push_jsontfield(&out, fe_other_property(store, i, fe_lit("Type your own answer")));
     };
     return out;
 }
@@ -1205,26 +1215,26 @@ fn fe_multi_min_items(store: &FeStore, i: i64) -> Option<i64> {
 
 fn fe_multi_items_field(store: &FeStore, i: i64) -> JsonTField {
     let items_fs: Vec<JsonTField> = Vec::new();
-    items_fs = fe_push_field(items_fs, fe_lit("anyOf"), fe_options_json(store, i));
+    fe_push_field(&items_fs, fe_lit("anyOf"), fe_options_json(store, i));
     return JsonTField { key: fe_lit("items"), value: JsonT::JObject(items_fs) };
 }
 
 fn fe_multi_head(store: &FeStore, i: i64) -> Vec<JsonTField> {
     let fs: Vec<JsonTField> = Vec::new();
-    fs = fe_push_field(fs, fe_lit("type"), JsonT::JString(fe_lit("array")));
+    fe_push_field(&fs, fe_lit("type"), JsonT::JString(fe_lit("array")));
     let basep: Vec<JsonTField> = fe_base_properties(store, i);
     fs = fe_append_fields(fs, &basep);
-    fs.push(fe_multi_items_field(store, i));
+    fe_push_jsontfield(&fs, fe_multi_items_field(store, i));
     return fs;
 }
 
 fn fe_multi_bounds(store: &FeStore, i: i64, fs: Vec<JsonTField>) -> Vec<JsonTField> {
     match fe_multi_min_items(store, i) {
-        Some(v) => { fs = fe_push_field(fs, fe_lit("minItems"), JsonT::JNumber(fe_i64_s(v))); },
+        Some(v) => { fe_push_field(&fs, fe_lit("minItems"), JsonT::JNumber(fe_i64_s(v))); },
         None => {}
     };
     match store.fields[i].max_items {
-        Some(v) => { fs = fe_push_field(fs, fe_lit("maxItems"), JsonT::JNumber(fe_i64_s(v))); },
+        Some(v) => { fe_push_field(&fs, fe_lit("maxItems"), JsonT::JNumber(fe_i64_s(v))); },
         None => {}
     };
     let d: Vec<JsonTField> = fe_default_property(store, i);
@@ -1235,9 +1245,9 @@ fn fe_multi_bounds(store: &FeStore, i: i64, fs: Vec<JsonTField>) -> Vec<JsonTFie
 fn fe_properties_multi(store: &FeStore, i: i64) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     let fs: Vec<JsonTField> = fe_multi_bounds(store, i, fe_multi_head(store, i));
-    out.push(JsonTField { key: store.fields[i].key, value: JsonT::JObject(fs) });
+    fe_push_jsontfield(&out, JsonTField { key: store.fields[i].key, value: JsonT::JObject(fs) });
     if store.fields[i].custom {
-        out.push(fe_other_property(store, i, fe_lit("Add your own answer")));
+        fe_push_jsontfield(&out, fe_other_property(store, i, fe_lit("Add your own answer")));
     };
     return out;
 }
@@ -1245,32 +1255,32 @@ fn fe_properties_multi(store: &FeStore, i: i64) -> Vec<JsonTField> {
 fn fe_properties_number(store: &FeStore, i: i64) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     let fs: Vec<JsonTField> = Vec::new();
-    fs = fe_push_field(fs, fe_lit("type"), JsonT::JString(store.fields[i].type_));
+    fe_push_field(&fs, fe_lit("type"), JsonT::JString(store.fields[i].type_));
     let base: Vec<JsonTField> = fe_base_properties(store, i);
     fs = fe_append_fields(fs, &base);
     match store.fields[i].minimum_bits {
-        Some(b) => { fs = fe_push_field(fs, fe_lit("minimum"), fe_number_json(b)); },
+        Some(b) => { fe_push_field(&fs, fe_lit("minimum"), fe_number_json(b)); },
         None => {}
     };
     match store.fields[i].maximum_bits {
-        Some(b) => { fs = fe_push_field(fs, fe_lit("maximum"), fe_number_json(b)); },
+        Some(b) => { fe_push_field(&fs, fe_lit("maximum"), fe_number_json(b)); },
         None => {}
     };
     let d: Vec<JsonTField> = fe_default_property(store, i);
     fs = fe_append_fields(fs, &d);
-    out.push(JsonTField { key: store.fields[i].key, value: JsonT::JObject(fs) });
+    fe_push_jsontfield(&out, JsonTField { key: store.fields[i].key, value: JsonT::JObject(fs) });
     return out;
 }
 
 fn fe_properties_bool(store: &FeStore, i: i64) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     let fs: Vec<JsonTField> = Vec::new();
-    fs = fe_push_field(fs, fe_lit("type"), JsonT::JString(fe_lit("boolean")));
+    fe_push_field(&fs, fe_lit("type"), JsonT::JString(fe_lit("boolean")));
     let base: Vec<JsonTField> = fe_base_properties(store, i);
     fs = fe_append_fields(fs, &base);
     let d: Vec<JsonTField> = fe_default_property(store, i);
     fs = fe_append_fields(fs, &d);
-    out.push(JsonTField { key: store.fields[i].key, value: JsonT::JObject(fs) });
+    fe_push_jsontfield(&out, JsonTField { key: store.fields[i].key, value: JsonT::JObject(fs) });
     return out;
 }
 
@@ -1326,7 +1336,7 @@ fn fe_schema_gate(store: &FeStore, fields_len: i64) -> FeGate {
     let k: i64 = 0;
     while k < len(store.fields) {
         if !str_equal(store.fields[k].type_, fe_lit("external")) {
-            input_idx.push(k);
+            fe_push_i64(&input_idx, k);
         };
         k = k + 1;
     }
@@ -1342,7 +1352,7 @@ fn fe_schema_gate(store: &FeStore, fields_len: i64) -> FeGate {
     }
     let n: i64 = 0;
     while n < len(input_idx) {
-        keys.push(store.fields[input_idx[n]].key);
+        fe_push_str(&keys, store.fields[input_idx[n]].key);
         n = n + 1;
     }
     return FeGate { ok: true, input_idx: input_idx, keys: keys };
@@ -1367,7 +1377,7 @@ fn fe_schema_props(store: &FeStore, gate: &FeGate) -> FeProps {
             let pf: Vec<JsonTField> = fe_properties(store, fi);
             props = fe_append_fields(props, &pf);
             if store.fields[fi].required {
-                required.push(JsonT::JString(store.fields[fi].key));
+                fe_push_jsont(&required, JsonT::JString(store.fields[fi].key));
             };
         };
         p = p + 1;
@@ -1377,9 +1387,9 @@ fn fe_schema_props(store: &FeStore, gate: &FeGate) -> FeProps {
 
 fn fe_schema_finish(props: Vec<JsonTField>, required: Vec<JsonT>) -> JsonT {
     let schema: Vec<JsonTField> = Vec::new();
-    schema = fe_push_field(schema, fe_lit("type"), JsonT::JString(fe_lit("object")));
-    schema = fe_push_field(schema, fe_lit("properties"), JsonT::JObject(props));
-    schema = fe_push_field(schema, fe_lit("required"), JsonT::JArray(required));
+    fe_push_field(&schema, fe_lit("type"), JsonT::JString(fe_lit("object")));
+    fe_push_field(&schema, fe_lit("properties"), JsonT::JObject(props));
+    fe_push_field(&schema, fe_lit("required"), JsonT::JArray(required));
     return JsonT::JObject(schema);
 }
 
@@ -1418,7 +1428,7 @@ fn fe_value_items(value: Option<JsonT>) -> Vec<JsonT> {
                 JsonT::JArray(vitems) => {
                     let j: i64 = 0;
                     while j < len(vitems) {
-                        items.push(json_t_clone(&vitems[j]));
+                        fe_push_jsont(&items, json_t_clone(&vitems[j]));
                         j = j + 1;
                     }
                 },
@@ -1435,7 +1445,7 @@ fn fe_merge_custom(value: Option<JsonT>, custom_text: Str, is_string: bool) -> O
         return Some(JsonT::JString(custom_text));
     };
     let items: Vec<JsonT> = fe_value_items(value);
-    items.push(JsonT::JString(custom_text));
+    fe_push_jsont(&items, JsonT::JString(custom_text));
     return Some(JsonT::JArray(items));
 }
 
@@ -1474,7 +1484,7 @@ fn fe_content_fields(content: Option<JsonT>) -> Vec<JsonTField> {
                 JsonT::JObject(cfields) => {
                     let i: i64 = 0;
                     while i < len(cfields) {
-                        content_fields.push(JsonTField { key: cfields[i].key, value: json_t_clone(&cfields[i].value) });
+                        fe_push_jsontfield(&content_fields, JsonTField { key: cfields[i].key, value: json_t_clone(&cfields[i].value) });
                         i = i + 1;
                     }
                 },
@@ -1489,7 +1499,7 @@ fn fe_content_fields(content: Option<JsonT>) -> Vec<JsonTField> {
 fn fe_answer_step(out: Vec<JsonTField>, store: &FeStore, j: i64, content_fields: &Vec<JsonTField>) -> Vec<JsonTField> {
     let v: Option<JsonT> = fe_field_answer(store, j, content_fields);
     match v {
-        Some(vv) => { out.push(JsonTField { key: store.fields[j].key, value: vv }); },
+        Some(vv) => { fe_push_jsontfield(&out, JsonTField { key: store.fields[j].key, value: vv }); },
         None => {}
     };
     return out;
@@ -1513,13 +1523,13 @@ fn fe_answer(fields: Vec<JsonT>, action: Str, content: Option<JsonT>) -> FeAnswe
 // The elicitation/create params (ask()).
 fn fe_create_params(session_id: Str, tool_call_id: Option<Str>, message: Str, requested_schema: JsonT) -> JsonT {
     let fs: Vec<JsonTField> = Vec::new();
-    fs = fe_push_field(fs, fe_lit("mode"), JsonT::JString(fe_lit("form")));
-    fs = fe_push_field(fs, fe_lit("sessionId"), JsonT::JString(session_id));
+    fe_push_field(&fs, fe_lit("mode"), JsonT::JString(fe_lit("form")));
+    fe_push_field(&fs, fe_lit("sessionId"), JsonT::JString(session_id));
     match tool_call_id {
-        Some(id) => { fs = fe_push_field(fs, fe_lit("toolCallId"), JsonT::JString(id)); },
+        Some(id) => { fe_push_field(&fs, fe_lit("toolCallId"), JsonT::JString(id)); },
         None => {}
     };
-    fs = fe_push_field(fs, fe_lit("message"), JsonT::JString(message));
-    fs = fe_push_field(fs, fe_lit("requestedSchema"), requested_schema);
+    fe_push_field(&fs, fe_lit("message"), JsonT::JString(message));
+    fe_push_field(&fs, fe_lit("requestedSchema"), requested_schema);
     return JsonT::JObject(fs);
 }

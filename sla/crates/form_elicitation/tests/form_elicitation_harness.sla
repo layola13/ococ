@@ -4,6 +4,11 @@
 // side's parser (jsonm_parse here, Json.parse in the oracle).
 @import "../src/form_elicitation.sla"
 
+// P2 face55: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+
+
 fn lit(s: string) -> Str {
     return str_from_string(s);
 }
@@ -14,14 +19,14 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 && b != 124 {
-            out.push(b as u8);
+            h_push_u8(&out, b as u8);
         } else {
-            out.push(92);
-            out.push(120);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -73,23 +78,23 @@ fn hex16(v: u64) -> Str {
 
 fn fields1(a: Str) -> Vec<JsonT> {
     let v: Vec<JsonT> = Vec::new();
-    v.push(pj(a));
+    h_push_jsont(&v, pj(a));
     return v;
 }
 
 fn fields2(a: Str, b: Str) -> Vec<JsonT> {
     let v: Vec<JsonT> = Vec::new();
-    v.push(pj(a));
-    v.push(pj(b));
+    h_push_jsont(&v, pj(a));
+    h_push_jsont(&v, pj(b));
     return v;
 }
 
 fn fields4(a: Str, b: Str, c: Str, d: Str) -> Vec<JsonT> {
     let v: Vec<JsonT> = Vec::new();
-    v.push(pj(a));
-    v.push(pj(b));
-    v.push(pj(c));
-    v.push(pj(d));
+    h_push_jsont(&v, pj(a));
+    h_push_jsont(&v, pj(b));
+    h_push_jsont(&v, pj(c));
+    h_push_jsont(&v, pj(d));
     return v;
 }
 
