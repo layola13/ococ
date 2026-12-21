@@ -6567,3 +6567,24 @@ PREFIX 25/80 lines, 0 diff, both before and after
 judge). Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP, not
 PASS.
+
+## P2-tool_schema_projection-1. tool_schema_projection volume convergence (P2 face41)
+
+Next unconverged crate in the face18 re-ranking
+(349704 dump-sa lines; baseline 55017ca).
+Converged by the face4-14 push method: shared
+tsp_push_*/h_push_* helpers at 108 push sites (47
+src + 61 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+55017ca): before 349704 lines / 12632594 B, after
+268445 lines / 9602625 B (-23.2% lines, -24.0%
+bytes). Fn-size over-5000 0 -> 0, peak
+tsp_derived_type 4200 (was tsp_enum_type 4866).
+Oracle 235 lines sha 82c36106, double-run
+identical. JS node --jitless at --fn-size-error
+5000: 235/235, 0 diff vs oracle, byte-identical
+to the before run. Runner toolchain paths
+modernized and ORACLE_ONLY/SKIP_NATIVE modes
+added. Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP, not
+PASS.

@@ -1,5 +1,15 @@
 @import "../src/tool_schema_projection.sla"
 
+// P2 face41: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn h_push_entry(v: &Vec<TspEntry>, x: TspEntry) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_issue(v: &Vec<TspIssue>, x: TspIssue) { v.push(x); }
+
+
 // Differential harness for tool_schema_projection: mirrors
 // tool_schema_projection_oracle.ml case for case (same
 // labels, same JSON input texts parsed with jsonm_parse,
@@ -71,7 +81,7 @@ fn bytes_str(bs: &Vec<i64>) -> Str {
     let v: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < len(bs) {
-        v.push(bs[i] as u8);
+        h_push_u8(&v, bs[i] as u8);
         i = i + 1;
     }
     return str_from_vec(v);
@@ -166,32 +176,32 @@ fn fld_str(key: string, v: string) -> JsonTField {
 
 fn fld_strarr1(key: string, a: string) -> JsonTField {
     let arr: Vec<JsonT> = Vec::new();
-    arr.push(JsonT::JString(tsp_lit(a)));
+    h_push_jsont(&arr, JsonT::JString(tsp_lit(a)));
     return tsp_field(tsp_lit(key), JsonT::JArray(arr));
 }
 
 fn fld_numarr1(key: string, raw: string) -> JsonTField {
     let arr: Vec<JsonT> = Vec::new();
-    arr.push(JsonT::JNumber(tsp_lit(raw)));
+    h_push_jsont(&arr, JsonT::JNumber(tsp_lit(raw)));
     return tsp_field(tsp_lit(key), JsonT::JArray(arr));
 }
 
 fn fld_strarr2(key: string, a: string, b: string) -> JsonTField {
     let arr: Vec<JsonT> = Vec::new();
-    arr.push(JsonT::JString(tsp_lit(a)));
-    arr.push(JsonT::JString(tsp_lit(b)));
+    h_push_jsont(&arr, JsonT::JString(tsp_lit(a)));
+    h_push_jsont(&arr, JsonT::JString(tsp_lit(b)));
     return tsp_field(tsp_lit(key), JsonT::JArray(arr));
 }
 
 fn fld_empty_obj(key: string, inner: string) -> JsonTField {
     let inner_f: Vec<JsonTField> = Vec::new();
-    inner_f.push(tsp_field(tsp_lit(inner), JsonT::JObject(Vec::new())));
+    h_push_jsontfield(&inner_f, tsp_field(tsp_lit(inner), JsonT::JObject(Vec::new())));
     return tsp_field(tsp_lit(key), JsonT::JObject(inner_f));
 }
 
 fn fld_obj_str(key: string, inner_key: string, inner_val: string) -> JsonTField {
     let inner_f: Vec<JsonTField> = Vec::new();
-    inner_f.push(fld_str(inner_key, inner_val));
+    h_push_jsontfield(&inner_f, fld_str(inner_key, inner_val));
     return tsp_field(tsp_lit(key), JsonT::JObject(inner_f));
 }
 
@@ -201,69 +211,69 @@ fn obj_of(fields: Vec<JsonTField>) -> JsonT {
 
 fn case_g51() {
     let f51: Vec<JsonTField> = Vec::new();
-    f51.push(fld_num("minimum", "5"));
-    f51.push(fld_num("minimum", "9"));
-    f51.push(fld_bool("exclusiveMinimum", true));
+    h_push_jsontfield(&f51, fld_num("minimum", "5"));
+    h_push_jsontfield(&f51, fld_num("minimum", "9"));
+    h_push_jsontfield(&f51, fld_bool("exclusiveMinimum", true));
     let v51: JsonT = obj_of(f51);
     line("g51", js(tsp_gemini(&v51)));
 }
 
 fn case_g52() {
     let f52: Vec<JsonTField> = Vec::new();
-    f52.push(fld_empty_obj("properties", "a"));
-    f52.push(fld_empty_obj("properties", "b"));
-    f52.push(fld_strarr2("required", "a", "b"));
+    h_push_jsontfield(&f52, fld_empty_obj("properties", "a"));
+    h_push_jsontfield(&f52, fld_empty_obj("properties", "b"));
+    h_push_jsontfield(&f52, fld_strarr2("required", "a", "b"));
     let v52: JsonT = obj_of(f52);
     line("g52", js(tsp_gemini(&v52)));
 }
 
 fn case_m37() {
     let f37: Vec<JsonTField> = Vec::new();
-    f37.push(fld_strarr1("enum", "a"));
-    f37.push(fld_str("type", "number"));
+    h_push_jsontfield(&f37, fld_strarr1("enum", "a"));
+    h_push_jsontfield(&f37, fld_str("type", "number"));
     let v37: JsonT = obj_of(f37);
     line("m37", js(tsp_moonshot(&v37)));
 }
 
 fn case_m38() {
     let f38: Vec<JsonTField> = Vec::new();
-    f38.push(fld_str("type", "number"));
-    f38.push(fld_str("type", "string"));
-    f38.push(fld_numarr1("enum", "1"));
+    h_push_jsontfield(&f38, fld_str("type", "number"));
+    h_push_jsontfield(&f38, fld_str("type", "string"));
+    h_push_jsontfield(&f38, fld_numarr1("enum", "1"));
     let v38: JsonT = obj_of(f38);
     line("m38", js(tsp_moonshot(&v38)));
 }
 
 fn case_r19() {
     let f19: Vec<JsonTField> = Vec::new();
-    f19.push(fld_str("type", "string"));
-    f19.push(fld_str("type", "object"));
+    h_push_jsontfield(&f19, fld_str("type", "string"));
+    h_push_jsontfield(&f19, fld_str("type", "object"));
     let v19: JsonT = obj_of(f19);
     line("r19", js(tsp_object_root(&v19)));
 }
 
 fn case_r20() {
     let f20: Vec<JsonTField> = Vec::new();
-    f20.push(fld_obj_str("not", "type", "null"));
-    f20.push(fld_obj_str("not", "type", "string"));
+    h_push_jsontfield(&f20, fld_obj_str("not", "type", "null"));
+    h_push_jsontfield(&f20, fld_obj_str("not", "type", "string"));
     let v20: JsonT = obj_of(f20);
     line("r20", js(tsp_object_root(&v20)));
 }
 
 fn case_e11() {
     let f11: Vec<JsonTField> = Vec::new();
-    f11.push(fld_obj_str("not", "type", "null"));
-    f11.push(fld_obj_str("not", "type", "string"));
-    f11.push(fld_str("title", "t"));
+    h_push_jsontfield(&f11, fld_obj_str("not", "type", "null"));
+    h_push_jsontfield(&f11, fld_obj_str("not", "type", "string"));
+    h_push_jsontfield(&f11, fld_str("title", "t"));
     let v11: JsonT = obj_of(f11);
     line("e11", opt_js(tsp_empty_input_json_schema(&v11)));
 }
 
 fn case_x06() {
     let f6: Vec<JsonTField> = Vec::new();
-    f6.push(fld_str("$schema", "a"));
-    f6.push(fld_str("type", "object"));
-    f6.push(fld_str("$schema", "b"));
+    h_push_jsontfield(&f6, fld_str("$schema", "a"));
+    h_push_jsontfield(&f6, fld_str("type", "object"));
+    h_push_jsontfield(&f6, fld_str("$schema", "b"));
     let v6: JsonT = obj_of(f6);
     line("x06", js(tsp_strip_schema_key(&v6)));
 }
@@ -436,13 +446,13 @@ fn sec_nk() {
     line("k09", b2s(tsp_contains_ci(tsp_lit("xyz"), tsp_lit("w"))));
     line("k10", b2s(tsp_contains_ci(tsp_lit("Kimi"), tsp_lit("KIMI"))));
     let hb: Vec<i64> = Vec::new();
-    hb.push(97);
-    hb.push(195);
-    hb.push(169);
-    hb.push(98);
+    h_push_i64(&hb, 97);
+    h_push_i64(&hb, 195);
+    h_push_i64(&hb, 169);
+    h_push_i64(&hb, 98);
     let nb: Vec<i64> = Vec::new();
-    nb.push(195);
-    nb.push(169);
+    h_push_i64(&nb, 195);
+    h_push_i64(&nb, 169);
     line("k11", b2s(tsp_contains_ci(bytes_str(&hb), bytes_str(&nb))));
     line("k12", b2s(tsp_contains_ci(tsp_lit("gemini"), tsp_lit("GEMINI"))));
     line("k13", b2s(tsp_contains_ci(tsp_lit("abc"), tsp_lit("ABC"))));
@@ -492,12 +502,12 @@ fn ns_of_str(name: Str, tools: Vec<TspEntry>) -> TspEntry {
 
 fn one_entry(e: TspEntry) -> Vec<TspEntry> {
     let v: Vec<TspEntry> = Vec::new();
-    v.push(e);
+    h_push_entry(&v, e);
     return v;
 }
 
 fn push_entry(v: Vec<TspEntry>, e: TspEntry) -> Vec<TspEntry> {
-    v.push(e);
+    h_push_entry(&v, e);
     return v;
 }
 
@@ -603,7 +613,7 @@ fn path0() -> Vec<Str> {
 
 fn path1(a: string) -> Vec<Str> {
     let p: Vec<Str> = Vec::new();
-    p.push(tsp_lit(a));
+    h_push_str(&p, tsp_lit(a));
     return p;
 }
 
@@ -620,29 +630,29 @@ fn sec_s1() {
     let i2: TspIssue = issue(tsp_lit("Expected string"), path1("city"));
     line("s02", tsp_quote_s(tsp_issue_to_string(&i2)));
     let p3: Vec<Str> = Vec::new();
-    p3.push(tsp_lit("a"));
-    p3.push(tsp_lit("b"));
-    p3.push(tsp_lit("c"));
+    h_push_str(&p3, tsp_lit("a"));
+    h_push_str(&p3, tsp_lit("b"));
+    h_push_str(&p3, tsp_lit("c"));
     let i3: TspIssue = issue(tsp_lit("M"), p3);
     line("s03", tsp_quote_s(tsp_issue_to_string(&i3)));
     let hb: Vec<i64> = Vec::new();
-    hb.push(1);
-    hb.push(127);
-    hb.push(195);
-    hb.push(169);
+    h_push_i64(&hb, 1);
+    h_push_i64(&hb, 127);
+    h_push_i64(&hb, 195);
+    h_push_i64(&hb, 169);
     let p4: Vec<Str> = Vec::new();
-    p4.push(tsp_lit("a\"b"));
-    p4.push(tsp_lit("c\\d"));
-    p4.push(tsp_lit("e\nf"));
-    p4.push(tsp_lit("g\th"));
-    p4.push(bytes_str(&hb));
+    h_push_str(&p4, tsp_lit("a\"b"));
+    h_push_str(&p4, tsp_lit("c\\d"));
+    h_push_str(&p4, tsp_lit("e\nf"));
+    h_push_str(&p4, tsp_lit("g\th"));
+    h_push_str(&p4, bytes_str(&hb));
     let i4: TspIssue = issue(tsp_lit("M"), p4);
     line("s04", tsp_quote_s(tsp_issue_to_string(&i4)));
     let none_issues: Vec<TspIssue> = Vec::new();
     line("s05", tsp_quote_s(tsp_issues_to_string(&none_issues)));
     let two: Vec<TspIssue> = Vec::new();
-    two.push(issue(tsp_lit("m1"), path1("x")));
-    two.push(issue(tsp_lit("m2"), path0()));
+    h_push_issue(&two, issue(tsp_lit("m1"), path1("x")));
+    h_push_issue(&two, issue(tsp_lit("m2"), path0()));
     line("s06", tsp_quote_s(tsp_issues_to_string(&two)));
     let i7: TspIssue = issue(tsp_lit(""), path1("x"));
     line("s07", tsp_quote_s(tsp_issue_to_string(&i7)));
@@ -656,20 +666,20 @@ fn sec_s2() {
     let v10: JsonT = j("{\"n\":1}");
     line("s10", val_s(tsp_validate_standard(Ok(v10))));
     let e11: Vec<TspIssue> = Vec::new();
-    e11.push(issue(tsp_lit("Unknown user"), path1("id")));
+    h_push_issue(&e11, issue(tsp_lit("Unknown user"), path1("id")));
     line("s11", val_s(tsp_validate_standard(Err(e11))));
     let e12: Vec<TspIssue> = Vec::new();
     line("s12", val_s(tsp_validate_standard(Err(e12))));
     line("s13", tsp_quote_s(tsp_invalid_tool_input(tsp_lit("lookup unavailable"))));
     let e14: Vec<TspIssue> = Vec::new();
-    e14.push(issue(tsp_lit("Invalid type: Expected number but received \"hot\""), path1("temperature")));
+    h_push_issue(&e14, issue(tsp_lit("Invalid type: Expected number but received \"hot\""), path1("temperature")));
     line("s14", tsp_quote_s(tsp_output_schema_mismatch(tsp_lit("broken"), tsp_issues_to_string(&e14))));
     line("s15", tsp_quote_s(tsp_standard_json_schema_error(tsp_lit("weather"), tsp_lit("valibot"), tsp_lit("input"))));
     line("s16", tsp_quote_s(tsp_standard_json_schema_error(tsp_lit("clock"), tsp_lit("zod"), tsp_lit("output"))));
     line("s17", tsp_quote_s(tsp_standard_convert_error(tsp_lit("clock"), tsp_lit("zod"), tsp_lit("output"), tsp_lit("boom"))));
     line("s18", tsp_quote_s(tsp_standard_convert_error(tsp_lit("a%b`c"), tsp_lit("v"), tsp_lit("input"), tsp_lit("x\ny"))));
     let e19: Vec<TspIssue> = Vec::new();
-    e19.push(issue(tsp_lit("Invalid input: expected string, received number"), path1("city")));
+    h_push_issue(&e19, issue(tsp_lit("Invalid input: expected string, received number"), path1("city")));
     line("s19", tsp_quote_s(tsp_invalid_tool_input(tsp_issues_to_string(&e19))));
     let i20: TspIssue = issue(tsp_lit("M"), path1(""));
     line("s20", tsp_quote_s(tsp_issue_to_string(&i20)));
@@ -686,19 +696,19 @@ fn sec_x() {
 
 fn wrap_props(v: JsonT) -> JsonT {
     let inner: Vec<JsonTField> = Vec::new();
-    inner.push(tsp_field(tsp_lit("a"), v));
+    h_push_jsontfield(&inner, tsp_field(tsp_lit("a"), v));
     let outer: Vec<JsonTField> = Vec::new();
-    outer.push(tsp_field(tsp_lit("properties"), JsonT::JObject(inner)));
+    h_push_jsontfield(&outer, tsp_field(tsp_lit("properties"), JsonT::JObject(inner)));
     return JsonT::JObject(outer);
 }
 
 fn push_field(v: Vec<JsonTField>, f: JsonTField) -> Vec<JsonTField> {
-    v.push(f);
+    h_push_jsontfield(&v, f);
     return v;
 }
 
 fn push_json(v: Vec<JsonT>, jv: JsonT) -> Vec<JsonT> {
-    v.push(jv);
+    h_push_jsont(&v, jv);
     return v;
 }
 
@@ -712,7 +722,7 @@ fn wide_field(i: i64) -> JsonTField {
 
 fn wide_prop(i: i64) -> JsonTField {
     let pf: Vec<JsonTField> = Vec::new();
-    pf.push(wide_field(i));
+    h_push_jsontfield(&pf, wide_field(i));
     return tsp_field(wide_name(i), JsonT::JObject(pf));
 }
 
@@ -754,12 +764,12 @@ fn sec_d() {
     let i5: i64 = 0;
     while i5 < 30 {
         let items: Vec<JsonT> = Vec::new();
-        items.push(v5);
+        h_push_jsont(&items, v5);
         v5 = JsonT::JArray(items);
         i5 = i5 + 1;
     }
     let f5: Vec<JsonTField> = Vec::new();
-    f5.push(tsp_field(tsp_lit("items"), v5));
+    h_push_jsontfield(&f5, tsp_field(tsp_lit("items"), v5));
     let o5: JsonT = JsonT::JObject(f5);
     line("d05", js(tsp_gemini(&o5)));
     let e6: TspEntry = tool("leaf", s_schema());

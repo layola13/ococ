@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # tool_schema_projection object-mode differential: OCaml oracle
+# P2 face41 volume convergence: shared tsp_push_*/
+# h_push_* helpers at 108 push sites; dump-sa 349704
+# -> 268445 lines (12632594 -> 9602625 B,
+# -23.2%/-24.0%), fn-size over5000 0 -> 0 peak
+# tsp_derived_type 4200. Oracle 235 lines sha
+# 82c36106 double-run identical; JS node --jitless
+# 235/235 0 diff byte-identical to before. Runner
+# paths modernized + ORACLE_ONLY/SKIP_NATIVE;
+# native pending bear SA rerun (WIP, not PASS).
 # (lib/tool_schema_projection.ml) vs SLA port compiled natively
 # (dump-sa -> bear build-asm --object + generated runtime -> ld
 # -> native run). Seconds-level route per user rule 2026-12-20:
@@ -32,10 +41,10 @@ set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/tool_schema_projection"
 EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-q-evidence/tool_schema_projection}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
@@ -61,9 +70,11 @@ timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/oracle.txt" 2> "$EVIDENCE/or
   || { echo "ORACLE RUN FAILED"; tail -20 "$EVIDENCE/oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/oracle.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tool_schema_projection_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/dump.err" \
   || { echo "DUMP FAILED"; tail -20 "$EVIDENCE/dump.err"; exit 1; }
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()

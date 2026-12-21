@@ -59,6 +59,13 @@
 @import "../../json/src/json.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 
+// P2 face41: shared push helpers (volume convergence).
+fn tsp_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn tsp_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn tsp_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn tsp_push_entry(v: &Vec<TspEntry>, x: TspEntry) { v.push(x); }
+
+
 fn tsp_lit(s: string) -> Str {
     return str_from_string(s);
 }
@@ -255,7 +262,7 @@ fn tsp_gemini_required_filter(names: &Vec<JsonT>, props: &Vec<JsonTField>) -> Ve
     let i: i64 = 0;
     while i < len(names) {
         match tsp_required_kept(&names[i], &props_obj) {
-            Some(name) => { out.push(JsonT::JString(name)); },
+            Some(name) => { tsp_push_jsont(&out, JsonT::JString(name)); },
             None => {}
         };
         i = i + 1;
@@ -271,7 +278,7 @@ fn tsp_gemini_excl_bool(key: Str, b: bool, bound: &Option<JsonT>, out: Vec<JsonT
         match bound {
             Some(m) => {
                 if tsp_is_number(&m) {
-                    out.push(tsp_field(key, json_t_clone(&m)));
+                    tsp_push_jsontfield(&out, tsp_field(key, json_t_clone(&m)));
                 };
             },
             None => {}
@@ -284,7 +291,7 @@ fn tsp_gemini_excl_step(key: Str, value: &JsonT, bound: &Option<JsonT>, out: Vec
     return match value {
         JsonT::JBool(b) => { tsp_gemini_excl_bool(key, b, bound, out) },
         _ => {
-            out.push(tsp_field(key, tsp_gemini_node(value)));
+            tsp_push_jsontfield(&out, tsp_field(key, tsp_gemini_node(value)));
             out
         }
     };
@@ -309,7 +316,7 @@ fn tsp_gs_handled(out: Vec<JsonTField>) -> TspStepOut {
 
 fn tsp_gs_values(key: Str, value: &JsonT, out: Vec<JsonTField>) -> TspStepOut {
     if tsp_in_values(key) {
-        out.push(tsp_field(key, json_t_clone(value)));
+        tsp_push_jsontfield(&out, tsp_field(key, json_t_clone(value)));
         return tsp_gs_handled(out);
     };
     return tsp_gs_unhandled(out);
@@ -317,7 +324,7 @@ fn tsp_gs_values(key: Str, value: &JsonT, out: Vec<JsonTField>) -> TspStepOut {
 
 fn tsp_gs_maps(key: Str, value: &JsonT, out: Vec<JsonTField>) -> TspStepOut {
     if tsp_in_schema_maps(key) && tsp_is_record(value) {
-        out.push(tsp_field(key, JsonT::JObject(tsp_gemini_map_record(value))));
+        tsp_push_jsontfield(&out, tsp_field(key, JsonT::JObject(tsp_gemini_map_record(value))));
         return tsp_gs_handled(out);
     };
     return tsp_gs_unhandled(out);
@@ -327,11 +334,11 @@ fn tsp_gs_required(ctx: &TspGeminiCtx, key: Str, value: &JsonT, out: Vec<JsonTFi
     if str_equal(key, tsp_lit("required")) && ctx.has_props {
         return match value {
             JsonT::JArray(names) => {
-                out.push(tsp_field(key, JsonT::JArray(tsp_gemini_required_filter(&names, &ctx.props))));
+                tsp_push_jsontfield(&out, tsp_field(key, JsonT::JArray(tsp_gemini_required_filter(&names, &ctx.props))));
                 tsp_gs_handled(out)
             },
             _ => {
-                out.push(tsp_field(key, tsp_gemini_node(value)));
+                tsp_push_jsontfield(&out, tsp_field(key, tsp_gemini_node(value)));
                 tsp_gs_handled(out)
             }
         };
@@ -359,11 +366,11 @@ fn tsp_gs_items(key: Str, value: &JsonT, out: Vec<JsonTField>) -> TspStepOut {
     if str_equal(key, tsp_lit("items")) {
         return match value {
             JsonT::JArray(items) => {
-                out.push(tsp_field(tsp_lit("prefixItems"), JsonT::JArray(tsp_gemini_map_array(&items))));
+                tsp_push_jsontfield(&out, tsp_field(tsp_lit("prefixItems"), JsonT::JArray(tsp_gemini_map_array(&items))));
                 tsp_gs_handled(out)
             },
             _ => {
-                out.push(tsp_field(key, tsp_gemini_node(value)));
+                tsp_push_jsontfield(&out, tsp_field(key, tsp_gemini_node(value)));
                 tsp_gs_handled(out)
             }
         };
@@ -374,9 +381,9 @@ fn tsp_gs_items(key: Str, value: &JsonT, out: Vec<JsonTField>) -> TspStepOut {
 fn tsp_gs_additional(ctx: &TspGeminiCtx, key: Str, value: &JsonT, out: Vec<JsonTField>) -> TspStepOut {
     if str_equal(key, tsp_lit("additionalItems")) {
         if ctx.items_is_array {
-            out.push(tsp_field(tsp_lit("items"), tsp_gemini_node(value)));
+            tsp_push_jsontfield(&out, tsp_field(tsp_lit("items"), tsp_gemini_node(value)));
         } else {
-            out.push(tsp_field(key, tsp_gemini_node(value)));
+            tsp_push_jsontfield(&out, tsp_field(key, tsp_gemini_node(value)));
         };
         return tsp_gs_handled(out);
     };
@@ -398,7 +405,7 @@ fn tsp_gemini_step(ctx: &TspGeminiCtx, key: Str, value: &JsonT, out: Vec<JsonTFi
     if r.handled { return r.out; };
     r = tsp_gs_additional(ctx, key, value, r.out);
     if r.handled { return r.out; };
-    r.out.push(tsp_field(key, tsp_gemini_node(value)));
+    tsp_push_jsontfield(&r.out, tsp_field(key, tsp_gemini_node(value)));
     return r.out;
 }
 
@@ -409,7 +416,7 @@ fn tsp_gemini_map_record(record: &JsonT) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        out.push(tsp_field(fields[i].key, tsp_gemini_node(&fields[i].value)));
+        tsp_push_jsontfield(&out, tsp_field(fields[i].key, tsp_gemini_node(&fields[i].value)));
         i = i + 1;
     }
     return out;
@@ -419,7 +426,7 @@ fn tsp_gemini_map_array(items: &Vec<JsonT>) -> Vec<JsonT> {
     let out: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        out.push(tsp_gemini_node(&items[i]));
+        tsp_push_jsont(&out, tsp_gemini_node(&items[i]));
         i = i + 1;
     }
     return out;
@@ -454,7 +461,7 @@ fn tsp_required_names(schema: &JsonT) -> Vec<Str> {
                     let i: i64 = 0;
                     while i < len(names) {
                         match json_as_string(&names[i]) {
-                            Some(name) => { out.push(name); },
+                            Some(name) => { tsp_push_str(&out, name); },
                             None => {}
                         };
                         i = i + 1;
@@ -505,7 +512,7 @@ fn tsp_cut_properties(value: &JsonT, target: Str, safe: bool, required: &Vec<Str
     let i: i64 = 0;
     while i < len(fields) {
         let child_safe: bool = safe || !tsp_name_in(required, fields[i].key);
-        out.push(tsp_field(fields[i].key, tsp_cut_loops(&fields[i].value, target, child_safe)));
+        tsp_push_jsontfield(&out, tsp_field(fields[i].key, tsp_cut_loops(&fields[i].value, target, child_safe)));
         i = i + 1;
     }
     return JsonT::JObject(out);
@@ -516,7 +523,7 @@ fn tsp_cut_map_record(value: &JsonT, target: Str, safe: bool) -> JsonT {
     let out: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        out.push(tsp_field(fields[i].key, tsp_cut_loops(&fields[i].value, target, safe)));
+        tsp_push_jsontfield(&out, tsp_field(fields[i].key, tsp_cut_loops(&fields[i].value, target, safe)));
         i = i + 1;
     }
     return JsonT::JObject(out);
@@ -542,7 +549,7 @@ fn tsp_cut_array(items: &Vec<JsonT>, target: Str, safe: bool) -> JsonT {
     let out: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        out.push(tsp_cut_loops(&items[i], target, safe));
+        tsp_push_jsont(&out, tsp_cut_loops(&items[i], target, safe));
         i = i + 1;
     }
     return JsonT::JArray(out);
@@ -557,7 +564,7 @@ fn tsp_cut_object(schema: &JsonT, fields: &Vec<JsonTField>, target: Str, safe: b
     let out: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        out.push(tsp_field(fields[i].key, tsp_cut_step(fields[i].key, &fields[i].value, target, safe, &required, min_positive)));
+        tsp_push_jsontfield(&out, tsp_field(fields[i].key, tsp_cut_step(fields[i].key, &fields[i].value, target, safe, &required, min_positive)));
         i = i + 1;
     }
     return JsonT::JObject(out);
@@ -581,7 +588,7 @@ fn tsp_defs_cut_step(key: Str, value: &JsonT) -> JsonT {
         let i: i64 = 0;
         while i < len(fields) {
             let target: Str = str_cat(str_cat(str_cat(tsp_lit("#/"), key), tsp_lit("/")), fields[i].key);
-            out.push(tsp_field(fields[i].key, tsp_cut_loops(&fields[i].value, target, false)));
+            tsp_push_jsontfield(&out, tsp_field(fields[i].key, tsp_cut_loops(&fields[i].value, target, false)));
             i = i + 1;
         }
         return JsonT::JObject(out);
@@ -596,7 +603,7 @@ fn tsp_gemini(schema: &JsonT) -> JsonT {
             let out: Vec<JsonTField> = Vec::new();
             let i: i64 = 0;
             while i < len(fields) {
-                out.push(tsp_field(fields[i].key, tsp_defs_cut_step(fields[i].key, &fields[i].value)));
+                tsp_push_jsontfield(&out, tsp_field(fields[i].key, tsp_defs_cut_step(fields[i].key, &fields[i].value)));
                 i = i + 1;
             }
             let defs_cut: JsonT = JsonT::JObject(out);
@@ -616,7 +623,7 @@ fn tsp_moonshot_map_array(items: &Vec<JsonT>) -> Vec<JsonT> {
     let out: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        out.push(tsp_moonshot_node(&items[i]));
+        tsp_push_jsont(&out, tsp_moonshot_node(&items[i]));
         i = i + 1;
     }
     return out;
@@ -631,7 +638,7 @@ fn tsp_tuple_items(items: &Vec<JsonT>) -> JsonT {
         return projected[0];
     };
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(tsp_field(tsp_lit("anyOf"), JsonT::JArray(projected)));
+    tsp_push_jsontfield(&fields, tsp_field(tsp_lit("anyOf"), JsonT::JArray(projected)));
     return JsonT::JObject(fields);
 }
 
@@ -652,7 +659,7 @@ fn tsp_enum_type(values: &Vec<JsonT>) -> Option<JsonT> {
     while i < len(values) {
         let t: Str = tsp_enum_type_of(&values[i]);
         if !tsp_name_in(&types, t) {
-            types.push(t);
+            tsp_push_str(&types, t);
         };
         i = i + 1;
     }
@@ -664,11 +671,11 @@ fn tsp_enum_type(values: &Vec<JsonT>) -> Option<JsonT> {
         let j: i64 = 0;
         while j < len(types) {
             if !str_equal(types[j], tsp_lit("null")) {
-                out.push(JsonT::JString(types[j]));
+                tsp_push_jsont(&out, JsonT::JString(types[j]));
             };
             j = j + 1;
         }
-        out.push(JsonT::JString(tsp_lit("null")));
+        tsp_push_jsont(&out, JsonT::JString(tsp_lit("null")));
         return Some(JsonT::JArray(out));
     };
     return None;
@@ -681,11 +688,11 @@ fn tsp_prefix_rest(schema: &JsonT) -> Vec<JsonT> {
     match json_find(tsp_lit("items"), schema) {
         Some(item) => {
             match item {
-                JsonT::JObject(_) => { out.push(item); },
+                JsonT::JObject(_) => { tsp_push_jsont(&out, item); },
                 JsonT::JArray(items) => {
                     let i: i64 = 0;
                     while i < len(items) {
-                        out.push(items[i]);
+                        tsp_push_jsont(&out, items[i]);
                         i = i + 1;
                     }
                 },
@@ -703,10 +710,10 @@ fn tsp_ms_maps(key: Str, value: &JsonT, out: Vec<JsonTField>) -> TspStepOut {
         let mapped: Vec<JsonTField> = Vec::new();
         let i: i64 = 0;
         while i < len(fields) {
-            mapped.push(tsp_field(fields[i].key, tsp_moonshot_node(&fields[i].value)));
+            tsp_push_jsontfield(&mapped, tsp_field(fields[i].key, tsp_moonshot_node(&fields[i].value)));
             i = i + 1;
         }
-        out.push(tsp_field(key, JsonT::JObject(mapped)));
+        tsp_push_jsontfield(&out, tsp_field(key, JsonT::JObject(mapped)));
         return tsp_gs_handled(out);
     };
     return tsp_gs_unhandled(out);
@@ -719,11 +726,11 @@ fn tsp_ms_items(schema: &JsonT, key: Str, value: &JsonT, out: Vec<JsonTField>) -
         };
         return match value {
             JsonT::JArray(items) => {
-                out.push(tsp_field(key, tsp_tuple_items(&items)));
+                tsp_push_jsontfield(&out, tsp_field(key, tsp_tuple_items(&items)));
                 tsp_gs_handled(out)
             },
             _ => {
-                out.push(tsp_field(key, tsp_moonshot_node(value)));
+                tsp_push_jsontfield(&out, tsp_field(key, tsp_moonshot_node(value)));
                 tsp_gs_handled(out)
             }
         };
@@ -735,16 +742,16 @@ fn tsp_ms_prefix_array(schema: &JsonT, prefix: &Vec<JsonT>, out: Vec<JsonTField>
     let combined: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(prefix) {
-        combined.push(prefix[i]);
+        tsp_push_jsont(&combined, prefix[i]);
         i = i + 1;
     }
     let rest: Vec<JsonT> = tsp_prefix_rest(schema);
     let j: i64 = 0;
     while j < len(rest) {
-        combined.push(rest[j]);
+        tsp_push_jsont(&combined, rest[j]);
         j = j + 1;
     }
-    out.push(tsp_field(tsp_lit("items"), tsp_tuple_items(&combined)));
+    tsp_push_jsontfield(&out, tsp_field(tsp_lit("items"), tsp_tuple_items(&combined)));
     return out;
 }
 
@@ -758,7 +765,7 @@ fn tsp_ms_prefix(schema: &JsonT, key: Str, value: &JsonT, out: Vec<JsonTField>) 
                 if tsp_find_present(schema, tsp_lit("items")) {
                     tsp_gs_handled(out)
                 } else {
-                    out.push(tsp_field(tsp_lit("items"), JsonT::JObject(Vec::new())));
+                    tsp_push_jsontfield(&out, tsp_field(tsp_lit("items"), JsonT::JObject(Vec::new())));
                     tsp_gs_handled(out)
                 }
             }
@@ -779,7 +786,7 @@ fn tsp_moonshot_step(schema: &JsonT, key: Str, value: &JsonT, out: Vec<JsonTFiel
     if str_equal(key, tsp_lit("unevaluatedItems")) {
         return r.out;
     };
-    r.out.push(tsp_field(key, tsp_moonshot_node(value)));
+    tsp_push_jsontfield(&r.out, tsp_field(key, tsp_moonshot_node(value)));
     return r.out;
 }
 
@@ -811,14 +818,14 @@ fn tsp_moonshot_object(schema: &JsonT, fields: &Vec<JsonTField>) -> JsonT {
     match tsp_ref_string(schema) {
         Some(ref_value) => {
             let out: Vec<JsonTField> = Vec::new();
-            out.push(tsp_field(tsp_lit("$ref"), JsonT::JString(ref_value)));
+            tsp_push_jsontfield(&out, tsp_field(tsp_lit("$ref"), JsonT::JString(ref_value)));
             return JsonT::JObject(out);
         },
         None => {}
     };
     let out: Vec<JsonTField> = Vec::new();
     match tsp_derived_type(schema) {
-        Some(t) => { out.push(tsp_field(tsp_lit("type"), t)); },
+        Some(t) => { tsp_push_jsontfield(&out, tsp_field(tsp_lit("type"), t)); },
         None => {}
     };
     let i: i64 = 0;
@@ -903,7 +910,7 @@ fn tsp_any_of_object_branch(schema: &JsonT) -> bool {
 // ("type", "object") :: filter fs, dropping the named keys.
 fn tsp_object_root_filtered(fs: &Vec<JsonTField>, drop_not_type: bool, drop_any_of: bool) -> JsonT {
     let out: Vec<JsonTField> = Vec::new();
-    out.push(tsp_field(tsp_lit("type"), JsonT::JString(tsp_lit("object"))));
+    tsp_push_jsontfield(&out, tsp_field(tsp_lit("type"), JsonT::JString(tsp_lit("object"))));
     let i: i64 = 0;
     while i < len(fs) {
         let k: Str = fs[i].key;
@@ -915,7 +922,7 @@ fn tsp_object_root_filtered(fs: &Vec<JsonTField>, drop_not_type: bool, drop_any_
             keep = false;
         };
         if keep {
-            out.push(fs[i]);
+            tsp_push_jsontfield(&out, fs[i]);
         };
         i = i + 1;
     }
@@ -1056,7 +1063,7 @@ fn tsp_tools(sanitizer: Option<Str>, protocol_sanitizer: Option<Str>, model_id: 
     let out: Vec<TspEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
-        out.push(tsp_tool_entry(sanitizer, protocol_sanitizer, model_id, &entries[i]));
+        tsp_push_entry(&out, tsp_tool_entry(sanitizer, protocol_sanitizer, model_id, &entries[i]));
         i = i + 1;
     }
     return out;
@@ -1073,7 +1080,7 @@ fn tsp_empty_rest(fs: &Vec<JsonTField>) -> Vec<JsonTField> {
     let i: i64 = 0;
     while i < len(fs) {
         if !str_equal(fs[i].key, tsp_lit("not")) {
-            rest.push(fs[i]);
+            tsp_push_jsontfield(&rest, fs[i]);
         };
         i = i + 1;
     }
@@ -1092,9 +1099,9 @@ fn tsp_all_annotations(rest: &Vec<JsonTField>) -> bool {
 }
 
 fn tsp_empty_build(rest: Vec<JsonTField>) -> JsonT {
-    rest.push(tsp_field(tsp_lit("type"), JsonT::JString(tsp_lit("object"))));
-    rest.push(tsp_field(tsp_lit("properties"), JsonT::JObject(Vec::new())));
-    rest.push(tsp_field(tsp_lit("additionalProperties"), JsonT::JBool(false)));
+    tsp_push_jsontfield(&rest, tsp_field(tsp_lit("type"), JsonT::JString(tsp_lit("object"))));
+    tsp_push_jsontfield(&rest, tsp_field(tsp_lit("properties"), JsonT::JObject(Vec::new())));
+    tsp_push_jsontfield(&rest, tsp_field(tsp_lit("additionalProperties"), JsonT::JBool(false)));
     return JsonT::JObject(rest);
 }
 
@@ -1225,7 +1232,7 @@ fn tsp_strip_schema_key(schema: &JsonT) -> JsonT {
     let i: i64 = 0;
     while i < len(fs) {
         if !str_equal(fs[i].key, tsp_lit("$schema")) {
-            out.push(fs[i]);
+            tsp_push_jsontfield(&out, fs[i]);
         };
         i = i + 1;
     }
