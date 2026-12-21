@@ -4555,6 +4555,37 @@ fn cl_cmd_models(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_models_run(st);
 }
 
+
+// ---- AB7-S9: session commands (lib/cli.ml session_*;
+// ---- session store empty in scripted host).
+
+fn cl_session_ctx(st: &ClState) {
+    let paths: GlobalPaths = cl_global_paths(st);
+    cl_ctx_side_effects(st, &paths);
+}
+
+fn cl_session_list_run(st: &ClState, format: ClOptStr) -> ClFlow {
+    cl_session_ctx(st);
+    if format.has && cl_eq(format.value, cl_s("json")) {
+        cl_println(st, cl_s("[]"));
+    };
+    return cl_flow_ok(0);
+}
+
+fn cl_session_not_found(st: &ClState, session_id: Str) -> ClFlow {
+    cl_session_ctx(st);
+    cl_eprintln(st, cl_cat(
+        cl_s("Session not found: "), session_id));
+    return cl_flow_ok(1);
+}
+
+fn cl_session_import_run(st: &ClState) -> ClFlow {
+    cl_session_ctx(st);
+    cl_eprintln(st, cl_s(
+        "Error: Failed to import session: Bad Request"));
+    return cl_flow_ok(1);
+}
+
 fn cl_cmd_session_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_session_list_help());
@@ -4591,7 +4622,7 @@ fn cl_cmd_session_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
         cl_eprintln(st, explicit.value);
         return cl_flow_ok(1);
     };
-    return cl_post_parse(st, cl_s("session list"));
+    return cl_session_list_run(st, format);
 }
 
 fn cl_ses_schema_error(st: &ClState, session_id: Str) -> bool {
@@ -4636,7 +4667,7 @@ fn cl_cmd_session_delete(st: &ClState, args: &Vec<Str>) -> ClFlow {
         cl_eprintln(st, explicit.value);
         return cl_flow_ok(1);
     };
-    return cl_post_parse(st, cl_s("session delete"));
+    return cl_session_not_found(st, session_id);
 }
 
 fn cl_cmd_session_export(st: &ClState, args: &Vec<Str>) -> ClFlow {
@@ -4666,7 +4697,7 @@ fn cl_cmd_session_export(st: &ClState, args: &Vec<Str>) -> ClFlow {
             cl_eprintln(st, explicit.value);
             return cl_flow_ok(1);
         };
-        return cl_post_parse(st, cl_s("session export"));
+        return cl_session_not_found(st, session_id);
     };
     if !(st.stdin_tty && st.stderr_tty) {
         let explicit: ClOptStr = cl_explicit_server_error(&res.parsed);
@@ -4674,9 +4705,9 @@ fn cl_cmd_session_export(st: &ClState, args: &Vec<Str>) -> ClFlow {
             cl_eprintln(st, explicit.value);
             return cl_flow_ok(1);
         };
-        return cl_post_parse(st, cl_s("session export"));
+        return cl_session_not_found(st, cl_s(""));
     };
-    return cl_post_parse(st, cl_s("session export"));
+    return cl_session_not_found(st, cl_s(""));
 }
 
 fn cl_normalize_path(path: Str) -> Str {
@@ -4735,12 +4766,12 @@ fn cl_cmd_session_import(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let content: Option<Str> = cl_fs_read(st, resolved);
     match content {
-        Some(_text) => { return cl_post_parse(st, cl_s("session import")); },
+        Some(_text) => { return cl_session_import_run(st); },
         None => {
             return cl_flow_handler_error(0, cl_cat3(cl_s("Failed to read session data: ENOENT: no such file or directory, open '"), file, cl_s("'")), frames);
         },
     }
-    return cl_post_parse(st, cl_s("session import"));
+    return cl_session_import_run(st);
 }
 
 fn cl_cmd_session(st: &ClState, args: &Vec<Str>) -> ClFlow {

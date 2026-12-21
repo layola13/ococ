@@ -634,6 +634,11 @@ let setups : (string * setup) list = [
   ("ab7-auth-import-file", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/creds.json", "{\"credentials\":[]}")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-models", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-models-config", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"provider\":{\"openai\":{\"models\":{\"gpt-x\":{\"name\":\"GPT X\"}}}},\"model\":\"openai/gpt-x\"}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-session-list", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-session-list-json", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-session-delete", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-session-export", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-session-import", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/sess.json", "{}")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3409,5 +3414,20 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-models-config", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("ab7-session-list", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "list"]))
+  );
+  ("ab7-session-list-json", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "list"; "--format"; "json"]))
+  );
+  ("ab7-session-delete", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "ses_123"]))
+  );
+  ("ab7-session-export", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "export"; "ses_123"]))
+  );
+  ("ab7-session-import", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "sess.json"]))
   );
 ]
