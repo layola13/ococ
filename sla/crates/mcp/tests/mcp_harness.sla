@@ -1978,7 +1978,7 @@ fn h_section_legacy_edge_b(host: &McHost) {
     host.spawn_scripts.push(script3);
     let timeout_local: McLocal = h_legacy_local();
     timeout_local.timeout = Some(McTimeout {
-        startup: Some(100), catalog: None, execution: None,
+        startup: Some(1000), catalog: None, execution: None,
     });
     let client3: McClient = mc_client_blank();
     let result3: McClientOutcome = h_connect_named(host, "srv", timeout_local, &client3);

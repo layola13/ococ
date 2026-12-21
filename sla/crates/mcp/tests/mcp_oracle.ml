@@ -1517,7 +1517,7 @@ let section_legacy_edge () =
   let spec = spec_text [] in
   let local, log_path, _ =
     fake_local ~protocol:Mcp.Legacy
-      ~timeout:{ startup = Some 100; catalog = None; execution = None }
+      ~timeout:{ startup = Some 1000; catalog = None; execution = None }
       spec
   in
   out "init-timeout"

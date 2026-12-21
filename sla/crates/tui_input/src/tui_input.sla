@@ -1274,7 +1274,7 @@ fn ti_util_cp_width(cp: i64) -> i64 {
     if cp == 8205 || cp == 8204 || ti_is_control(cp) {
         return 0;
     };
-    if ti_in_ranges(cp, ti_extend_ranges()) {
+    if ti_is_extend(cp) {
         return 0;
     };
     if cp >= 4448 && cp <= 4607 {
@@ -1430,7 +1430,7 @@ fn ti_emoji_zwj_before(cps: &Vec<TiCp>, i: i64) -> bool {
     let j: i64 = i - 2;
     while j >= 0 {
         let cp: i64 = cps[j].cp;
-        if ti_in_ranges(cp, ti_extend_ranges()) {
+        if ti_is_extend(cp) {
             j = j - 1;
         } else {
             return ti_in_ranges(cp, ti_pictographic_ranges());
@@ -1465,7 +1465,7 @@ fn ti_break_before(cps: &Vec<TiCp>, i: i64) -> bool {
     if (jp == 4 || jp == 2) && jc == 2 {
         return false;
     };
-    if ti_in_ranges(cp, ti_extend_ranges()) || cp == 8205 {
+    if ti_is_extend(cp) || cp == 8205 {
         return false;
     };
     if ti_in_ranges(cp, ti_spacing_ranges()) {
@@ -1474,7 +1474,7 @@ fn ti_break_before(cps: &Vec<TiCp>, i: i64) -> bool {
     if ti_in_ranges(prev, ti_prepend_ranges()) {
         return false;
     };
-    if ti_is_virama(prev) || (ti_in_ranges(prev, ti_extend_ranges()) && i >= 2 && ti_is_virama(cps[i - 2].cp)) {
+    if ti_is_virama(prev) || (ti_is_extend(prev) && i >= 2 && ti_is_virama(cps[i - 2].cp)) {
         return false;
     };
     if ti_emoji_zwj_before(&cps, i) && ti_in_ranges(cp, ti_pictographic_ranges()) {
@@ -1593,6 +1593,12 @@ fn ti_extend_ranges() -> Vec<i64> {
     s = str_cat(s, ti_s("70378,70400,70401,70460,70460,70464,70464,70502,70508,70512,70516,70712,70719,70722,70724,70726,70726,70835,70840,70842,70842,70847,70848,70850,70851,71090,71093,71100,71101,71103,71104,71132,71133,71219,71226,71229,71229,71231,71232,71339,71339,71341,71341,71344,71349,71351,71351,71453,71455,71458,71461,71463,71467,72193,72202,72243,72248,72251,72254,72263,72263,72273,72278,72281,72283,72330,7234"));
     s = str_cat(s, ti_s("2,72344,72345,72752,72758,72760,72765,72767,72767,72850,72871,72874,72880,72882,72883,72885,72886,92912,92916,92976,92982,94031,94031,94095,94098,94180,94180,113821,113822,119143,119145,119163,119170,119173,119179,119210,119213,119362,119364,121344,121398,121403,121452,121461,121461,121476,121476,121499,121503,121505,121519,125136,125142,917760,917999"));
     return ti_parse_ranges(s);
+}
+
+// is_extend verbatim: extend_ranges plus skin-tone modifiers.
+fn ti_is_extend(cp: i64) -> bool {
+    return ti_in_ranges(cp, ti_extend_ranges())
+        || (cp >= 127995 && cp <= 127999);
 }
 
 // spacing_mark_ranges verbatim from lib/tui_util.ml (184 ranges, flat lo/hi csv).

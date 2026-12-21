@@ -4112,3 +4112,72 @@ objdiff has NOT run locally (no bear SA build here;
 script native leg written with the 7000 raise, 8-chunk
 object build) and is pending xiaomao's bear SA rerun.
 WIP, not PASS.
+
+## AD4-models_catalog-1. Host-injected faces
+
+lib/models_catalog.ml host surfaces are injected: ?today /
+utc_day clock -> explicit today parameter (mc_utc_day_of_ms
+pure conversion; Unix.gmtime truncation toward zero for
+negative fractional ms mirrored), ~getenv -> Vec<EnvPair>
+assoc, cache files -> McHost virtual FS (write ok flag for
+the Sys_error arm). Variant (no crate yet) is mirrored
+locally (mc_variant_*); Config.t/provider modeled by the
+fields apply_config reads; Service.sha1_hex is mc_sha1_hex
+(oracle: service_stub.ml verbatim). Gc.minor/Thread.yield
+in sharded decoders dropped as unobservable.
+snapshot_changed/discovery_changed collapse to serialized
+comparison. Oracle drives real lib/models_catalog.ml over
+real json/model_ref/provider_env/provider_packages/
+aisdk_native/variant/config; no new stubs.
+
+## AD4-models_catalog-2. Representation / copy expansion
+
+Wide structs (McModel 30 fields, McSnapshot/catalog vecs,
+JsonT settings/body) copy-expand: unit 3825934 SA lines.
+JS leg needs node --jitless --stack-size=8000 (JIT compile
+of giant functions OOM-kills node; default stack overflows
+at decode_catalog) and is slow (~380/466 lines in 900s
+jitless on this VM). Representation slimming (JsonG-style
+wrappers / index handles) still open.
+
+## AD4-models_catalog-3. fn-size raise 160000
+
+105 functions over fn-size 5000, max h_sel_catalog 152822
+(mc_apply_config 150197, h_prepare 142032, h_main_5
+114054, h_selection 109087, mc_decode_source_provider
+99776, mc_sort_models_by_released 83950,
+mc_decode_source_model 81420, h_apply_all 77712,
+mc_merge_discovery_overlay 77335); crate-level
+--fn-size-error 160000 in run_models_catalog_objdiff.sh,
+pending xiaomao ruling or a slimming round.
+
+## AD4-models_catalog-4. Verification state; native pending
+
+Oracle 466 lines, two runs byte-identical. dump-sa passes
+(unit above). JS differential first run: 380/466 lines
+printed before the 900s node timeout, prefix 0 diff except
+decode_text.comments (harness input missing one closing
+brace; fixed, rerun with 1800s timeout in progress at
+commit time, not yet complete). utc_day_of_ms.before
+floor-vs-gmtime-truncation fixed in SLA. Native objdiff
+has NOT run locally (no bear SA build here; script native
+leg written with the 160000 raise, 8-chunk object build)
+and is pending xiaomao's bear SA rerun. WIP, not PASS.
+
+## AD4-returns-75258. mcp / tui_input fixes; acp open
+
+mcp init-timeout extra sent line: oracle race (100ms
+startup timeout vs python fake-server startup; on the
+rerun box initialize was never read before kill, so no
+sent line; locally it prints). Startup timeout raised
+100 -> 1000ms on both oracle and harness (error text
+changes accordingly, line count unchanged).
+tui_input: ti_is_extend now includes skin-tone modifiers
+127995..127999 (is_extend verbatim clause was missing;
+next_grapheme0/neg 4 -> 8) and harness strip_ansi[2] hex
+input case typo fixed (Pos -> pos). JS re-verification of
+both pending at commit time. acp 620/717 truncation NOT
+yet fixed: harness server/catalog tail scenarios diverge
+from oracle labels/inputs and copy-expansion heap stops
+native at server.cancel_notif; tail rewrite + slimming
+still open.

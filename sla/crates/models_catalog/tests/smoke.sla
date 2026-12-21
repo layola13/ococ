@@ -1,0 +1,6 @@
+@import "../src/models_catalog.sla"
+fn main() {
+    str_println(mc_catalog_path());
+    str_println(mc_cache_key(mc_s("https://example.com")));
+    println(format("{}", len(mc_model_types())));
+}

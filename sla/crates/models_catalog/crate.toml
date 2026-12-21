@@ -1,0 +1,4 @@
+name = "models_catalog"
+deps = ["str_util", "json", "float_bits_util", "generation", "aisdk_native", "provider_packages", "provider_env", "model_ref"]
+entry = "src/models_catalog.sla"
+oracle = "tests/models_catalog_oracle.ml (real lib/models_catalog.ml + real json/variant/aisdk_native/provider_packages/provider_env/model_ref/config; service_stub.ml verbatim sha1_hex)"

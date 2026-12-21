@@ -797,7 +797,7 @@ fn h_sec_paste() {
     let strips: Vec<Str> = Vec::new();
     strips.push(h_s("plain"));
     strips.push(h_unhex("1b5b33316d7265641b5b306d"));
-    strips.push(h_unhex("1b5b313b3248506f73"));
+    strips.push(h_unhex("1b5b313b3248706f73"));
     strips.push(h_unhex("1b5d383b3b687474703a2f2f78076c696e6b1b5d383b3b07"));
     strips.push(h_unhex("1b5d303b7469746c651b5c72657374"));
     strips.push(h_unhex("1b507a2472671b5c6166746572"));

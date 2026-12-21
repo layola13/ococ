@@ -1,0 +1,2208 @@
+// Differential harness for the models_catalog crate. Mirrors
+// models_catalog_oracle.ml line for line: same inputs, fixed
+// today, injected getenv assoc, McHost virtual FS for cache
+// files.
+@import "../src/models_catalog.sla"
+
+fn h_s(s: string) -> Str { return str_from_string(s); }
+
+fn h_out(label: string, value: Str) {
+    str_print(h_s(label));
+    str_print(h_s(" ["));
+    str_print(value);
+    str_println(h_s("]"));
+}
+
+fn h_out_int(label: string, value: i64) {
+    println(format("{} {}", label, value));
+}
+
+fn h_out_bool(label: string, value: bool) {
+    if value { println(format("{} true", label)); }
+    else { println(format("{} false", label)); };
+}
+
+fn h_opt_str(value: Option<Str>) -> Str {
+    return match value {
+        None => { h_s("none") },
+        Some(s) => { str_cat(h_s("some:"), s) }
+    };
+}
+
+fn h_opt_bool(value: Option<bool>) -> Str {
+    return match value {
+        None => { h_s("none") },
+        Some(b) => {
+            if b { h_s("some:true") } else { h_s("some:false") }
+        }
+    };
+}
+
+fn h_opt_int(value: Option<i64>) -> Str {
+    return match value {
+        None => { h_s("none") },
+        Some(i) => { str_cat(h_s("some:"), mc_i64_str(i)) }
+    };
+}
+
+fn h_bits(bits: u64) -> Str { return mc_bits_hex(bits); }
+
+fn h_opt_bits(value: Option<u64>) -> Str {
+    return match value {
+        None => { h_s("none") },
+        Some(bits) => { str_cat(h_s("some:"), mc_bits_hex(bits)) }
+    };
+}
+
+fn h_json_text(j: &JsonT) -> Str { return jsonm_to_string(j); }
+
+fn h_opt_json(value: McOptJson) -> Str {
+    if !value.has { return h_s("none"); };
+    return str_cat(h_s("some:"), jsonm_to_string(&value.value));
+}
+
+fn h_opt_json_opt(value: Option<JsonT>) -> Str {
+    return match value {
+        None => { h_s("none") },
+        Some(j) => { str_cat(h_s("some:"), jsonm_to_string(&j)) }
+    };
+}
+
+fn h_headers_text(headers: McOptHeaders) -> Str {
+    if !headers.has { return h_s("none"); };
+    let out: Str = h_s("some:");
+    let i: i64 = 0;
+    while i < len(headers.headers) {
+        if i > 0 { out = str_cat(out, h_s(",")); };
+        out = str_cat(out, headers.headers[i].key);
+        out = str_cat(out, h_s("="));
+        out = str_cat(out, headers.headers[i].value);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_costs_text(costs: Vec<McCost>) -> Str {
+    let items: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(costs) {
+        items.push(mc_cost_to_json(&costs[i]));
+        i = i + 1;
+    }
+    let arr: JsonT = JsonT::JArray(items);
+    return jsonm_to_string(&arr);
+}
+
+fn h_variants_text(variants: Vec<McVariant>) -> Str {
+    let items: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(variants) {
+        items.push(mc_variant_to_json(&variants[i]));
+        i = i + 1;
+    }
+    let arr: JsonT = JsonT::JArray(items);
+    return jsonm_to_string(&arr);
+}
+
+fn h_catalog_text(catalog: Vec<McSnapshot>) -> Str {
+    let json: JsonT = mc_catalog_to_json(&catalog);
+    return jsonm_to_string(&json);
+}
+
+fn h_model_text(model: McModel) -> Str {
+    let json: JsonT = mc_model_to_json(&model);
+    return jsonm_to_string(&json);
+}
+
+fn h_opt_model(model: Option<McModel>) -> Str {
+    return match model {
+        None => { h_s("none") },
+        Some(m) => { str_cat(h_s("some:"), h_model_text(m)) }
+    };
+}
+
+fn h_promotion_text(has: bool, factor_bits: u64, until: Str) -> Str {
+    if !has { return h_s("none"); };
+    let out: Str = str_cat(h_s("some:"), mc_bits_hex(factor_bits));
+    out = str_cat(out, h_s("@"));
+    out = str_cat(out, until);
+    return out;
+}
+
+fn h_date_cost_text(has: bool, date_cost: &McDateCost) -> Str {
+    if !has { return h_s("none"); };
+    let json: JsonT = mc_date_cost_to_json(date_cost);
+    return str_cat(h_s("some:"), jsonm_to_string(&json));
+}
+
+fn h_parse(text: string) -> JsonT {
+    let parsed: McJsonParse = mc_json_parse(h_s(text));
+    return parsed.value;
+}
+
+fn h_parse_str(text: Str) -> JsonT {
+    let parsed: McJsonParse = mc_json_parse(text);
+    return parsed.value;
+}
+
+fn h_strs(values: Vec<Str>) -> Str {
+    return mc_join_strs(&values, h_s(","));
+}
+
+fn h_model_ids(models: Vec<McModel>) -> Str {
+    let ids: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(models) {
+        ids.push(models[i].id);
+        i = i + 1;
+    }
+    return h_strs(ids);
+}
+
+fn h_model_refs(models: Vec<McModel>) -> Str {
+    let out: Str = h_s("");
+    let i: i64 = 0;
+    while i < len(models) {
+        if i > 0 { out = str_cat(out, h_s(",")); };
+        out = str_cat(out, models[i].provider_id);
+        out = str_cat(out, h_s("/"));
+        out = str_cat(out, models[i].id);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_cost(tier_size: Option<i64>, input: f64, output: f64,
+        cache_read: f64, cache_write: f64) -> McCost {
+    return McCost {
+        tier_size: tier_size, input_bits: f64_to_bits(input),
+        output_bits: f64_to_bits(output),
+        cache_read_bits: f64_to_bits(cache_read),
+        cache_write_bits: f64_to_bits(cache_write)
+    };
+}
+
+fn h_base_costs() -> Vec<McCost> {
+    let out: Vec<McCost> = Vec::new();
+    out.push(h_cost(None, 3.0, 15.0, 0.3, 3.75));
+    out.push(h_cost(Some(200000), 6.0, 30.0, 0.6, 7.5));
+    return out;
+}
+
+fn h_case(has_date: bool, date: McDateRange, input: f64,
+        has_promotion: bool, factor: f64, until: Str) -> McDateCase {
+    let costs: Vec<McCost> = Vec::new();
+    costs.push(h_cost(None, input, input * 2.0, 0.0, 0.0));
+    return McDateCase {
+        date: date, has_date: has_date, case_cost: costs,
+        promotion_factor_bits: f64_to_bits(factor),
+        promotion_until: until, has_promotion: has_promotion
+    };
+}
+
+fn h_range(lt: Option<Str>, lte: Option<Str>, gt: Option<Str>,
+        gte: Option<Str>) -> McDateRange {
+    return McDateRange { lt: lt, lte: lte, gt: gt, gte: gte };
+}
+
+fn h_today() -> Str { return h_s("2026-06-15"); }
+
+fn h_main_1() {
+    h_out("default_source", mc_default_source());
+    let types: Vec<Str> = mc_model_types();
+    h_out("model_types", h_strs(types));
+    h_out("catalog_path", mc_catalog_path());
+    h_out_int("cache_ttl_ms", mc_cache_ttl_ms());
+    h_out("cache_key.default", mc_cache_key(mc_default_source()));
+    h_out("cache_key.other", mc_cache_key(h_s("https://example.com")));
+    h_out("cache_key.empty", mc_cache_key(h_s("")));
+    let long: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 200 { long.push(120 as u8); i = i + 1; }
+    h_out("cache_key.long", mc_cache_key(str_from_vec(long)));
+    h_out("cache_meta_key.default",
+        mc_cache_meta_key(mc_default_source()));
+    h_out("cache_meta_key.other",
+        mc_cache_meta_key(h_s("https://example.com")));
+    let empty_p: McProvider = mc_empty_provider(h_s("p1"));
+    let empty_p_json: JsonT = mc_provider_to_json(&empty_p);
+    h_out("empty_provider", h_json_text(&empty_p_json));
+    let empty_m: McModel = mc_empty_model(h_s("p1"), h_s("m1"));
+    h_out("empty_model", h_model_text(empty_m));
+    let m: McModel = mc_empty_model(h_s("p"), h_s("m"));
+    h_out_bool("supports_text.default", mc_supports_text(&m));
+    let m2: McModel = mc_clone_model(&m);
+    m2.capabilities.input = Vec::new();
+    m2.capabilities.output = Vec::new();
+    h_out_bool("supports_text.empty", mc_supports_text(&m2));
+    let m3: McModel = mc_clone_model(&m);
+    m3.capabilities.input = mc_strs_of("textual", "", "");
+    m3.capabilities.input = h_one("textual");
+    m3.capabilities.output = h_one("text");
+    h_out_bool("supports_text.textual", mc_supports_text(&m3));
+    let m4: McModel = mc_clone_model(&m);
+    m4.capabilities.input = h_one("image");
+    h_out_bool("supports_text.image", mc_supports_text(&m4));
+    let m5: McModel = mc_clone_model(&m);
+    m5.capabilities.output = h_one("tex");
+    h_out_bool("supports_text.short", mc_supports_text(&m5));
+    let doc: JsonT = h_parse(
+        "{\"s\":\"x\",\"b\":true,\"n\":1.5,\"i\":42,\"arr\":[\"a\",\"b\"],\"mixed\":[\"a\",1],\"obj\":{\"k\":\"v\"},\"dup\":1,\"dup\":2}");
+    h_out("field.s", h_opt_json_opt(mc_field(h_s("s"), &doc)));
+    h_out("field.missing", h_opt_json_opt(mc_field(h_s("zz"), &doc)));
+    h_out("field.dup", h_opt_json_opt(mc_field(h_s("dup"), &doc)));
+    let arr: JsonT = JsonT::JArray(Vec::new());
+    h_out("field.nonobj", h_opt_json_opt(mc_field(h_s("s"), &arr)));
+    h_out("field_string", h_opt_str(mc_field_string(h_s("s"), &doc)));
+    h_out("field_string.wrong",
+        h_opt_str(mc_field_string(h_s("n"), &doc)));
+    h_out("field_bool", h_opt_bool(mc_field_bool(h_s("b"), &doc)));
+    h_out("field_bool.wrong", h_opt_bool(mc_field_bool(h_s("s"), &doc)));
+    h_out("field_float",
+        h_opt_bits(mc_field_float_bits(h_s("n"), &doc)));
+    h_out("field_float.int",
+        h_opt_bits(mc_field_float_bits(h_s("i"), &doc)));
+    h_out("field_int", h_opt_int(mc_field_int(h_s("i"), &doc)));
+    h_out("field_int.float", h_opt_int(mc_field_int(h_s("n"), &doc)));
+    h_out("field_string_list",
+        h_opt_strs(mc_field_string_list(h_s("arr"), &doc)));
+    h_out("field_string_list.mixed",
+        h_opt_strs(mc_field_string_list(h_s("mixed"), &doc)));
+    h_out("field_string_list.nonarr",
+        h_opt_strs(mc_field_string_list(h_s("s"), &doc)));
+    let headers_doc: JsonT = h_parse("{\"A\":\"1\",\"B\":2,\"C\":\"3\"}");
+    h_out("headers_of_json",
+        h_headers_text(h_opt_headers(mc_headers_of_json(&headers_doc))));
+    h_out("headers_of_json.nonobj",
+        h_headers_text(h_opt_headers(mc_headers_of_json(&arr))));
+    h_json_number("json_number.zero", 0.0);
+    h_json_number("json_number.negzero", -0.0);
+    h_json_number("json_number.one", 1.0);
+    h_json_number("json_number.neg", -42.0);
+    h_json_number("json_number.frac", 1.5);
+    h_json_number("json_number.price", 0.000003);
+    h_json_number("json_number.big", 123456789.123);
+    h_json_number("json_number.2^53", 9007199254740992.0);
+    h_json_number("json_number.small", 0.0000001);
+    h_json_number("json_number.exp", 1.25e21);
+    h_json_number("json_number.inf", 1.0 / 0.0);
+    h_json_number("json_number.neginf", -1.0 / 0.0);
+    h_json_number("json_number.nan", 0.0 / 0.0);
+    h_json_number("json_number.released", 1700000000000.0);
+    h_json_number("json_number.third", 1.0 / 3.0);
+    let merge_a: JsonT = h_parse("{\"a\":{\"x\":1,\"y\":2},\"b\":1}");
+    let merge_b: JsonT = h_parse("{\"a\":{\"y\":3,\"z\":4},\"c\":2}");
+    let merged: JsonT = mc_merge_json(merge_a, merge_b);
+    h_out("merge_json", h_json_text(&merged));
+    let scalar_base: JsonT = h_parse("{\"a\":1}");
+    let merged2: JsonT = mc_merge_json(scalar_base,
+        JsonT::JNumber(h_s("5")));
+    h_out("merge_json.scalar", h_json_text(&merged2));
+    h_out("merge_overlay.none_left", h_opt_json(mc_merge_overlay(
+        McOptJson { value: JsonT::JNull, has: false },
+        McOptJson { value: JsonT::JNumber(h_s("1")), has: true })));
+    h_out("merge_overlay.none_right", h_opt_json(mc_merge_overlay(
+        McOptJson { value: JsonT::JNumber(h_s("1")), has: true },
+        McOptJson { value: JsonT::JNull, has: false })));
+    h_out("merge_overlay.both_none", h_opt_json(mc_merge_overlay(
+        McOptJson { value: JsonT::JNull, has: false },
+        McOptJson { value: JsonT::JNull, has: false })));
+    let compat: McOptJson = McOptJson {
+        value: h_parse("{\"supportsPromptCacheKey\":true,\"reasoningField\":\"reasoning_content\",\"maxTokensField\":\"max_tokens\",\"mediaInput\":\"assets\",\"other\":1}"),
+        has: true
+    };
+    let with_compat: McOptJson = mc_with_prompt_cache_compatibility(
+        McOptJson { value: h_parse("{\"apiKey\":\"k\",\"x\":1}"),
+            has: true }, compat);
+    h_out("with_prompt_cache", h_opt_json(with_compat));
+    h_out("prompt_cache_compatibility",
+        h_opt_bool(mc_prompt_cache_compatibility(with_compat)));
+    h_out("prompt_cache_compatibility.none", h_opt_bool(
+        mc_prompt_cache_compatibility(McOptJson {
+            value: JsonT::JNull, has: false })));
+    h_out("without_prompt_cache", h_opt_json(
+        mc_without_prompt_cache_compatibility(with_compat)));
+    h_out("without_prompt_cache.only", h_opt_json(
+        mc_without_prompt_cache_compatibility(McOptJson {
+            value: h_parse("{\"supportsPromptCacheKey\":false}"),
+            has: true })));
+    h_out("without_prompt_cache.scalar", h_opt_json(
+        mc_without_prompt_cache_compatibility(McOptJson {
+            value: JsonT::JNumber(h_s("3")), has: true })));
+    h_out("order_settings", h_opt_json(mc_order_settings(McOptJson {
+        value: h_parse("{\"x\":1,\"apiKey\":\"k\",\"y\":2}"), has: true })));
+    h_out("order_settings.none", h_opt_json(mc_order_settings(
+        McOptJson { value: JsonT::JNull, has: false })));
+    h_out("merge_headers", h_headers_text(mc_merge_headers(
+        McOptHeaders { headers: h_headers3("X-A", "1", "x-b", "2",
+            "X-A", "dup"), has: true },
+        McOptHeaders { headers: h_headers2("x-a", "9", "X-C", "3"),
+            has: true })));
+    h_out("merge_headers.none_left", h_headers_text(mc_merge_headers(
+        McOptHeaders { headers: Vec::new(), has: false },
+        McOptHeaders { headers: h_headers1("A", "1"), has: true })));
+    h_out("merge_headers.none_right", h_headers_text(mc_merge_headers(
+        McOptHeaders { headers: h_headers1("A", "1"), has: true },
+        McOptHeaders { headers: Vec::new(), has: false })));
+    h_out("modality.application/pdf",
+        mc_modality(h_s("application/pdf")));
+    h_out("modality.text/plain", mc_modality(h_s("text/plain")));
+    h_out("modality.image/png", mc_modality(h_s("image/png")));
+    h_out("modality.audio/wav", mc_modality(h_s("audio/wav")));
+    h_out("modality.video/mp4", mc_modality(h_s("video/mp4")));
+    h_out("modality.application/json",
+        mc_modality(h_s("application/json")));
+    h_out("modality.text", mc_modality(h_s("text")));
+    h_out("modality.", mc_modality(h_s("")));
+    let modalities_in: Vec<Str> = Vec::new();
+    modalities_in.push(h_s("text/plain"));
+    modalities_in.push(h_s("image/png"));
+    modalities_in.push(h_s("text/html"));
+    modalities_in.push(h_s("application/pdf"));
+    modalities_in.push(h_s("audio/wav"));
+    let modalities_out: Vec<Str> = mc_modalities(&modalities_in);
+    h_out("modalities", h_strs(modalities_out));
+    h_released("released_ms.1970-01-01", "1970-01-01");
+    h_released("released_ms.2024-02-29", "2024-02-29");
+    h_released("released_ms.1969-12-31", "1969-12-31");
+    h_released("released_ms.2026-06-15", "2026-06-15");
+    h_released("released_ms.not-a-date", "not-a-date");
+    h_released("released_ms.2026-13-40", "2026-13-40");
+    h_released("released_ms.2026/01/01", "2026/01/01");
+    h_released("released_ms.0001-01-01", "0001-01-01");
+    let zero: Vec<McCost> = Vec::new();
+    zero.push(mc_zero_cost());
+    h_out("zero_cost", h_costs_text(zero));
+    h_cwp("cache_write_price.number", "{\"write\":1.5}");
+    h_cwp("cache_write_price.object",
+        "{\"write\":{\"5m\":2.5,\"1h\":3.5}}");
+    h_cwp("cache_write_price.explicit",
+        "{\"explicit\":{\"write\":4.5}}");
+    h_cwp("cache_write_price.explicit_obj",
+        "{\"explicit\":{\"write\":{\"5m\":6.5}}}");
+    h_cwp("cache_write_price.none", "{}");
+    h_cwp("cache_write_price.string", "{\"write\":\"x\"}");
+    h_dcost("decode_cost.basic",
+        "{\"text\":{\"input\":{\"price\":3,\"cache\":{\"read\":0.3,\"write\":3.75}},\"output\":{\"price\":15}}}");
+    h_dcost("decode_cost.tiers",
+        "{\"text\":{\"input\":{\"price\":3,\"cache\":{\"read\":0.3},\"overrides\":[{\"when\":{\"context\":{\"gt\":200000}},\"price\":6,\"cache\":{\"read\":0.6}},{\"when\":{\"service_tier\":{\"equals\":\"priority\"}},\"price\":9},{\"when\":{\"context\":{\"gte\":100000}},\"price\":4}]},\"output\":{\"price\":15,\"overrides\":[{\"when\":{\"context\":{\"gt\":200000}},\"price\":30}]}}}");
+    h_dcost("decode_cost.unit_token",
+        "{\"text\":{\"input\":{\"price\":1,\"unit\":\"token\"},\"output\":{\"price\":2,\"unit\":\"token\"}}}");
+    h_dcost("decode_cost.unit_other",
+        "{\"text\":{\"input\":{\"price\":1,\"unit\":\"request\"},\"output\":{\"price\":2}}}");
+    h_dcost("decode_cost.missing_price",
+        "{\"text\":{\"input\":{},\"output\":{\"price\":2}}}");
+    h_dcost("decode_cost.empty", "{}");
+    let no_cost: Vec<McCost> = mc_decode_cost(None);
+    h_out("decode_cost.none", h_costs_text(no_cost));
+}
+
+fn h_one(a: string) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    out.push(h_s(a));
+    return out;
+}
+
+fn h_opt_strs(value: Option<Vec<Str>>) -> Str {
+    return match value {
+        None => { h_s("none") },
+        Some(xs) => { str_cat(h_s("some:"), h_strs(xs)) }
+    };
+}
+
+fn h_opt_headers(value: Option<Vec<McHeader>>) -> McOptHeaders {
+    return match value {
+        None => { McOptHeaders { headers: Vec::new(), has: false } },
+        Some(headers) => {
+            McOptHeaders { headers: headers, has: true }
+        }
+    };
+}
+
+fn h_json_number(label: string, value: f64) {
+    let json: JsonT = mc_json_number(f64_to_bits(value));
+    h_out(format("{}", label), h_json_text(&json));
+}
+
+fn h_headers1(k1: string, v1: string) -> Vec<McHeader> {
+    let out: Vec<McHeader> = Vec::new();
+    out.push(McHeader { key: h_s(k1), value: h_s(v1) });
+    return out;
+}
+
+fn h_headers2(k1: string, v1: string, k2: string, v2: string)
+        -> Vec<McHeader> {
+    let out: Vec<McHeader> = h_headers1(k1, v1);
+    out.push(McHeader { key: h_s(k2), value: h_s(v2) });
+    return out;
+}
+
+fn h_headers3(k1: string, v1: string, k2: string, v2: string,
+        k3: string, v3: string) -> Vec<McHeader> {
+    let out: Vec<McHeader> = h_headers2(k1, v1, k2, v2);
+    out.push(McHeader { key: h_s(k3), value: h_s(v3) });
+    return out;
+}
+
+fn h_released(label: string, date: string) {
+    h_out(format("{}", label), h_bits(mc_released_ms_bits(h_s(date))));
+}
+
+fn h_cwp(label: string, text: string) {
+    let doc: JsonT = h_parse(text);
+    h_out(format("{}", label), h_opt_bits(mc_cache_write_price(&doc)));
+}
+
+fn h_dcost(label: string, text: string) {
+    let costs: Vec<McCost> = mc_decode_cost(Some(h_parse(text)));
+    h_out(format("{}", label), h_costs_text(costs));
+}
+
+fn h_main_2() {
+    h_utc("utc_day_of_ms.epoch", 0.0);
+    h_utc("utc_day_of_ms.day1", 86400000.0);
+    h_utc("utc_day_of_ms.before", -1.0);
+    h_utc("utc_day_of_ms.2026", 1781481600000.0);
+    h_utc("utc_day_of_ms.leap", 1709164800000.0);
+    h_utc("utc_day_of_ms.frac", 86399999.0);
+    h_out_bool("matches_date.lt", h_matches(h_range(Some(h_s("2026-07-01")), None, None, None), h_today()));
+    h_out_bool("matches_date.lt_eq", h_matches(h_range(Some(h_today()), None, None, None), h_today()));
+    h_out_bool("matches_date.lte_eq", h_matches(h_range(None, Some(h_today()), None, None), h_today()));
+    h_out_bool("matches_date.gt", h_matches(h_range(None, None, Some(h_s("2026-06-01")), None), h_today()));
+    h_out_bool("matches_date.gte_eq", h_matches(h_range(None, None, None, Some(h_today())), h_today()));
+    h_out_bool("matches_date.empty", h_matches(h_range(None, None, None, None), h_today()));
+    h_next_day("next_day.2026-06-15", "2026-06-15");
+    h_next_day("next_day.2026-12-31", "2026-12-31");
+    h_next_day("next_day.2024-02-28", "2024-02-28");
+    h_next_day("next_day.1970-01-01", "1970-01-01");
+    h_next_day("next_day.bogus", "bogus");
+    h_next_day("next_day.9999-12-31", "9999-12-31");
+    h_drj("date_range_of_json.full",
+        "{\"lt\":\"2026-07-01\",\"gte\":\"2026-01-01\"}");
+    h_drj("date_range_of_json.empty", "{}");
+    h_drj("date_range_of_json.wrong_type", "{\"lt\":5}");
+    h_drj("date_range_of_json.nonobj", "[]");
+    let full_range: McDateRange = h_range(Some(h_s("a")),
+        Some(h_s("b")), Some(h_s("c")), Some(h_s("d")));
+    let range_json: JsonT = mc_date_range_to_json(&full_range);
+    h_out("date_range_to_json", h_json_text(&range_json));
+    h_factor("factor_at.number", "0.5", 3);
+    h_factor("factor_at.object",
+        "{\"text\":{\"input\":{\"price\":0.25}}}", 3);
+    h_factor("factor_at.missing", "{\"text\":{}}", 3);
+    h_factor("factor_at.ttl_first",
+        "{\"text\":{\"input\":{\"cache\":{\"write\":{\"5m\":2,\"1h\":3}}}}}", 4);
+    h_factor("factor_at.scalar", "\"x\"", 1);
+    h_factor("factor_at.bad_number", "{\"text\":\"x\"}", 1);
+    h_valid_factor("valid_factor.number", "0.5");
+    h_valid_factor("valid_factor.object", "{\"a\":{\"b\":2}}");
+    h_valid_factor("valid_factor.string", "\"x\"");
+    h_valid_factor("valid_factor.mixed", "{\"a\":\"x\"}");
+    h_valid_factor("valid_factor.empty_obj", "{}");
+    let base_costs: Vec<McCost> = h_base_costs();
+    let half: JsonT = JsonT::JNumber(h_s("0.5"));
+    let scaled: Vec<McCost> = mc_scale_mode_cost(&base_costs, &half);
+    h_out("scale_mode_cost.number", h_costs_text(scaled));
+    let scale_factor: JsonT =
+        h_parse("{\"text\":{\"input\":{\"price\":0.1}}}");
+    let scaled2: Vec<McCost> =
+        mc_scale_mode_cost(&base_costs, &scale_factor);
+    h_out("scale_mode_cost.object", h_costs_text(scaled2));
+    let empty_costs: Vec<McCost> = Vec::new();
+    let scaled3: Vec<McCost> = mc_scale_mode_cost(&empty_costs, &half);
+    h_out("scale_mode_cost.empty", h_costs_text(scaled3));
+    let promo_cases: Vec<McDateCase> = Vec::new();
+    promo_cases.push(h_case(true,
+        h_range(Some(h_s("2026-07-01")), None, None, None), 1.5,
+        false, 0.0, h_s("")));
+    promo_cases.push(h_case(false, h_range(None, None, None, None),
+        3.0, false, 0.0, h_s("")));
+    h_out("with_promotions",
+        h_cases_text(mc_with_promotions(&promo_cases)));
+    let promo_lte: Vec<McDateCase> = Vec::new();
+    promo_lte.push(h_case(true,
+        h_range(None, Some(h_s("2026-06-30")), None, None), 1.0,
+        false, 0.0, h_s("")));
+    promo_lte.push(h_case(true,
+        h_range(Some(h_s("2026-08-01")), None, None, None), 4.0,
+        false, 0.0, h_s("")));
+    promo_lte.push(h_case(false, h_range(None, None, None, None),
+        2.0, false, 0.0, h_s("")));
+    h_out("with_promotions.lte",
+        h_cases_text(mc_with_promotions(&promo_lte)));
+    let promo_none: Vec<McDateCase> = Vec::new();
+    promo_none.push(h_case(true,
+        h_range(Some(h_s("2026-07-01")), None, None, None), 5.0,
+        false, 0.0, h_s("")));
+    promo_none.push(h_case(false, h_range(None, None, None, None),
+        3.0, false, 0.0, h_s("")));
+    h_out("with_promotions.no_gain",
+        h_cases_text(mc_with_promotions(&promo_none)));
+    h_mult("multipliers_of_cost.dated",
+        "{\"multipliers\":[{\"when\":{\"date\":{\"lt\":\"2026-07-01\"}},\"factor\":0.5},{\"when\":{\"service_tier\":{\"equals\":\"priority\"}},\"factor\":2},{\"when\":{\"date\":{}},\"factor\":\"bad\"}]}");
+    h_mult("multipliers_of_cost.none", "{}");
+    let no_mult: Vec<McMultiplier> = mc_multipliers_of_cost(None);
+    h_out("multipliers_of_cost.null", mc_i64_str(len(no_mult)));
+    let dated_cost: JsonT = h_parse(
+        "{\"text\":{\"input\":{\"price\":3},\"output\":{\"price\":15}},\"multipliers\":[{\"when\":{\"date\":{\"lt\":\"2026-07-01\"}},\"factor\":0.5}]}");
+    h_bp("base_promotion.runtime", false, h_today(), Some(json_t_clone(&dated_cost)));
+    h_bp("base_promotion.collect", true, h_today(), Some(json_t_clone(&dated_cost)));
+    h_bp("base_promotion.after", false, h_s("2026-08-01"),
+        Some(json_t_clone(&dated_cost)));
+    h_bp("base_promotion.none", false, h_today(), None);
+    let tier_source: JsonT = h_parse(
+        "{\"text\":{\"input\":{\"price\":3,\"overrides\":[{\"when\":{\"service_tier\":{\"equals\":\"priority\"}},\"price\":6,\"cache\":{\"read\":0.6,\"write\":7}},{\"when\":{\"service_tier\":{\"equals\":\"priority\"},\"context\":{\"gt\":200000}},\"price\":12}]},\"output\":{\"price\":15,\"overrides\":[{\"when\":{\"service_tier\":{\"equals\":\"priority\"}},\"price\":30},{\"when\":{\"service_tier\":{\"equals\":\"priority\"},\"context\":{\"gt\":200000}},\"price\":60}]}}}");
+    h_tier("tier_prices.base", Some(json_t_clone(&tier_source)), 0, "priority");
+    h_tier("tier_prices.tier", Some(json_t_clone(&tier_source)), 1, "priority");
+    h_tier("tier_prices.other", Some(json_t_clone(&tier_source)), 0, "flex");
+    h_tier("tier_prices.none", None, 0, "priority");
+    h_mode("mode_cost.own", false, None, "fast", None,
+        Some(h_parse("{\"text\":{\"input\":{\"price\":1},\"output\":{\"price\":2}}}")));
+    h_mode("mode_cost.tier_multiplier", false,
+        Some(h_parse("{\"multipliers\":[{\"when\":{\"service_tier\":{\"equals\":\"priority\"}},\"factor\":2}]}")),
+        "priority", None, None);
+    h_mode("mode_cost.dated_collect", true,
+        Some(h_parse("{\"multipliers\":[{\"when\":{\"service_tier\":{\"equals\":\"priority\"},\"date\":{\"lt\":\"2026-07-01\"}},\"factor\":0.5}]}")),
+        "priority", None, None);
+    h_mode("mode_cost.dated_runtime", false,
+        Some(h_parse("{\"multipliers\":[{\"when\":{\"service_tier\":{\"equals\":\"priority\"},\"date\":{\"lt\":\"2026-07-01\"}},\"factor\":0.5}]}")),
+        "priority", None, None);
+    h_mode("mode_cost.tier_prices_fallback", false, Some(json_t_clone(&tier_source)),
+        "priority", None, None);
+    h_mode("mode_cost.service_tier_name", false, Some(json_t_clone(&tier_source)),
+        "fast", Some(h_s("priority")), None);
+    h_mode("mode_cost.no_match", false,
+        Some(h_parse("{\"multipliers\":[{\"when\":{\"service_tier\":{\"equals\":\"other\"}},\"factor\":2}]}")),
+        "priority", None, None);
+    h_bundled("anthropic", mc_anthropic_tool_models());
+    h_bundled_one("bundled.anthropic.claude-other", "anthropic",
+        "claude-other");
+    h_bundled("openai", mc_openai_tool_models());
+    h_bundled_one("bundled.openai.gpt-other", "openai", "gpt-other");
+    h_bundled("opencode", mc_anthropic_tool_models());
+    h_bundled("opencode", mc_opencode_tool_models());
+    h_bundled_one("bundled.opencode.kimi-k3", "opencode", "kimi-k3");
+    h_bundled_one("bundled.opencode.other", "opencode", "other");
+    h_bundled_one("bundled.other", "google", "gpt-5.6");
+    let freeform_in: Vec<Str> = Vec::new();
+    freeform_in.push(h_s("text"));
+    freeform_in.push(h_s("bogus"));
+    freeform_in.push(h_s("lark"));
+    freeform_in.push(h_s("regex"));
+    let freeform_out: Vec<Str> = mc_known_freeform_formats(&freeform_in);
+    h_out("known_freeform", h_strs(freeform_out));
+    h_out_bool("ends_with.yes",
+        mc_ends_with(h_s("pkg/speech"), h_s("/speech")));
+    h_out_bool("ends_with.no",
+        mc_ends_with(h_s("pkg/chat"), h_s("/speech")));
+    h_out_bool("ends_with.long",
+        mc_ends_with(h_s("short"), h_s("longer")));
+}
+
+fn h_utc(label: string, ms: f64) {
+    h_out(format("{}", label), mc_utc_day_of_ms_bits(f64_to_bits(ms)));
+}
+
+fn h_next_day(label: string, date: string) {
+    h_out(format("{}", label), h_opt_str(mc_next_day(h_s(date))));
+}
+
+fn h_drj(label: string, text: string) {
+    let doc: JsonT = h_parse(text);
+    match mc_date_range_of_json(&doc) {
+        None => { h_out(format("{}", label), h_s("none")); },
+        Some(d) => {
+            let json: JsonT = mc_date_range_to_json(&d);
+            h_out(format("{}", label), str_cat(h_s("some:"), h_json_text(&json)));
+        }
+    };
+}
+
+fn h_factor(label: string, text: string, path_len: i64) {
+    let factor: JsonT = h_parse(text);
+    let path: Vec<Str> = Vec::new();
+    if path_len == 1 { path.push(h_s("text")); };
+    if path_len == 3 {
+        path.push(h_s("text"));
+        path.push(h_s("input"));
+        path.push(h_s("price"));
+    };
+    if path_len == 4 {
+        path.push(h_s("text"));
+        path.push(h_s("input"));
+        path.push(h_s("cache"));
+        path.push(h_s("write"));
+    };
+    h_out(format("{}", label), h_bits(f64_to_bits(mc_factor_at(&factor, &path, 0))));
+}
+
+fn h_valid_factor(label: string, text: string) {
+    let factor: JsonT = h_parse(text);
+    h_out_bool(label, mc_valid_factor(&factor));
+}
+
+fn h_cases_text(cases: Vec<McDateCase>) -> Str {
+    let items: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(cases) {
+        items.push(mc_date_case_to_json(&cases[i]));
+        i = i + 1;
+    }
+    let arr: JsonT = JsonT::JArray(items);
+    return jsonm_to_string(&arr);
+}
+
+fn h_mult(label: string, text: string) {
+    let multipliers: Vec<McMultiplier> =
+        mc_multipliers_of_cost(Some(h_parse(text)));
+    let out: Str = h_s("");
+    let i: i64 = 0;
+    while i < len(multipliers) {
+        if i > 0 { out = str_cat(out, h_s(";")); };
+        let j: i64 = 0;
+        while j < len(multipliers[i].when_fields) {
+            if j > 0 { out = str_cat(out, h_s(",")); };
+            out = str_cat(out, multipliers[i].when_fields[j].key);
+            j = j + 1;
+        }
+        out = str_cat(out, h_s("="));
+        out = str_cat(out, h_json_text(&multipliers[i].factor));
+        i = i + 1;
+    }
+    h_out(format("{}", label), out);
+}
+
+fn h_bp(label: string, collect: bool, today: Str,
+        source: Option<JsonT>) {
+    let base_costs: Vec<McCost> = h_base_costs();
+    let result: McPromotionResult = mc_base_promotion(collect, today,
+        h_s("prov"), h_s("mod"), source, &base_costs);
+    let out: Str = h_promotion_text(result.has_promotion,
+        result.promotion_factor_bits, result.promotion_until);
+    out = str_cat(out, h_s(" "));
+    out = str_cat(out, h_date_cost_text(result.has_date_cost,
+        &result.date_cost));
+    h_out(format("{}", label), out);
+}
+
+fn h_tier(label: string, source: Option<JsonT>, at: i64, tier: string) {
+    let base_costs: Vec<McCost> = h_base_costs();
+    let costs: Vec<McCost> = Vec::new();
+    costs.push(mc_tier_prices(source, &base_costs[at], h_s(tier)));
+    h_out(format("{}", label), h_costs_text(costs));
+}
+
+fn h_mode(label: string, collect: bool, source: Option<JsonT>,
+        name: string, service_tier: Option<Str>,
+        mode_json: Option<JsonT>) {
+    let base_costs: Vec<McCost> = h_base_costs();
+    let result: McModeCostResult = mc_mode_cost(collect, h_today(),
+        h_s("prov"), h_s("mod"), source, &base_costs, h_s(name),
+        service_tier, mode_json);
+    let out: Str = h_costs_text(result.cost);
+    out = str_cat(out, h_s(" "));
+    out = str_cat(out, h_promotion_text(result.has_promotion,
+        result.promotion_factor_bits, result.promotion_until));
+    out = str_cat(out, h_s(" "));
+    out = str_cat(out, h_date_cost_text(result.has_date_cost,
+        &result.date_cost));
+    h_out(format("{}", label), out);
+}
+
+fn h_bundled(provider: string, models: Vec<Str>) {
+    let provider_str: Str = h_s(provider);
+    let i: i64 = 0;
+    while i < len(models) {
+        let label: Str = str_cat(h_s("bundled."), provider_str);
+        label = str_cat(label, h_s("."));
+        label = str_cat(label, models[i]);
+        let updates: Vec<Str> = mc_bundled_tool_updates(
+            provider_str, models[i]);
+        str_print(str_cat(label, h_s("")));
+        str_print(h_s(" ["));
+        str_print(h_strs(updates));
+        str_println(h_s("]"));
+        i = i + 1;
+    }
+}
+
+fn h_bundled_one(label: string, provider: string, model: string) {
+    let updates: Vec<Str> = mc_bundled_tool_updates(h_s(provider),
+        h_s(model));
+    h_out(format("{}", label), h_strs(updates));
+}
+
+fn h_catalog_json() -> Str { return h_s("{\n  \"anthropic\": {\n    \"id\": \"anthropic\", \"name\": \"Anthropic\", \"env\": [\"ANTHROPIC_API_KEY\"],\n    \"models\": {\n      \"claude-opus-4-8\": {\n        \"id\": \"claude-opus-4-8\", \"type\": \"chat\", \"name\": \"Claude Opus\",\n        \"family\": \"claude-opus\", \"release_date\": \"2026-01-15\",\n        \"modalities\": {\"input\": [\"text/plain\", \"image/png\", \"application/pdf\"], \"output\": [\"text/plain\"]},\n        \"capabilities\": {\"tools\": {\"supported\": true, \"async\": true}, \"reasoning\": {\"supported\": true, \"toggle\": true, \"effort\": [\"low\", \"default\", \"high\"]}, \"temperature\": true},\n        \"api\": {\"messages\": {\"sdk\": {\"opencodeai\": \"@opencode/ai/providers/anthropic\"}, \"base_url\": \"https://api.anthropic.com\", \"capabilities\": {\"effort_updates\": true}}},\n        \"cost\": {\"text\": {\"input\": {\"price\": 5, \"cache\": {\"read\": 0.5, \"write\": {\"5m\": 6.25}}}, \"output\": {\"price\": 25}}, \"multipliers\": [{\"when\": {\"date\": {\"lt\": \"2026-07-01\"}}, \"factor\": 0.5}]},\n        \"limit\": {\"context\": 1000000, \"input\": 900000, \"output\": 128000},\n        \"status\": \"beta\",\n        \"experimental\": {\"speed\": {\"base\": \"claude-opus-4-8\", \"id\": \"fast\", \"faster\": true}}\n      },\n      \"claude-haiku-5-5\": {\n        \"id\": \"claude-haiku-5-5\", \"type\": \"chat\", \"name\": \"Haiku\",\n        \"release_date\": \"2025-10-01\",\n        \"modalities\": {\"input\": [\"text\"], \"output\": [\"text\"]},\n        \"capabilities\": {\"tools\": {\"supported\": false}, \"reasoning\": {\"supported\": false}},\n        \"api\": {\"messages\": {\"sdk\": {\"opencodeai\": \"@opencode/ai/providers/anthropic\"}, \"base_url\": \"https://api.anthropic.com\"}},\n        \"limit\": {\"context\": 200000, \"output\": 64000}\n      },\n      \"broken\": {\"id\": \"broken\"}\n    }\n  },\n  \"openai\": {\n    \"id\": \"openai\", \"name\": \"OpenAI\", \"env\": [\"OPENAI_API_KEY\"],\n    \"models\": {\n      \"gpt-6-sol\": {\n        \"id\": \"gpt-6-sol\", \"type\": \"chat\", \"name\": \"GPT\",\n        \"release_date\": \"2026-03-01\",\n        \"modalities\": {\"input\": [\"text\", \"image\"], \"output\": [\"text\"]},\n        \"capabilities\": {\"tools\": {\"supported\": true}, \"reasoning\": {\"supported\": true, \"effort\": [\"none\", \"low\", \"high\"]}},\n        \"recommended_api\": \"responses\",\n        \"api\": {\"chat-completions\": {\"sdk\": {\"aisdk\": \"@ai-sdk/openai\"}}, \"responses\": {\"sdk\": {\"aisdk\": \"@ai-sdk/openai\"}}},\n        \"cost\": {\"text\": {\"input\": {\"price\": 2}, \"output\": {\"price\": 8}}},\n        \"limit\": {\"context\": 400000, \"output\": 128000}\n      }\n    }\n  },\n  \"custom-compat\": {\n    \"id\": \"custom-compat\", \"name\": \"Compat\", \"env\": [],\n    \"models\": {\n      \"m1\": {\n        \"id\": \"m1\", \"type\": \"chat\", \"name\": \"M1\",\n        \"release_date\": \"2024-01-01\",\n        \"modalities\": {\"input\": [\"text\"], \"output\": [\"text\"]},\n        \"capabilities\": {\"tools\": {\"supported\": true}, \"reasoning\": {\"supported\": true}},\n        \"api\": {\"chat-completions\": {\"sdk\": {\"opencodeai\": \"@opencode/ai/providers/openai-compatible\"}, \"base_url\": \"https://compat.example.com/v1\"}},\n        \"limit\": {\"context\": 128000, \"output\": 16000}\n      },\n      \"img1\": {\n        \"id\": \"img1\", \"type\": \"image\", \"name\": \"Img\",\n        \"release_date\": \"2024-06-01\",\n        \"modalities\": {\"input\": [\"text\"], \"output\": [\"image\"]},\n        \"capabilities\": {\"tools\": {\"supported\": false}, \"reasoning\": {\"supported\": false}},\n        \"api\": {\"images\": {\"sdk\": {\"opencodeai\": \"@opencode/ai/providers/openai/images\"}}},\n        \"limit\": {\"context\": 0, \"output\": 0}\n      }\n    }\n  },\n  \"openai-codex\": {\n    \"id\": \"openai-codex\", \"name\": \"Codex\", \"env\": [],\n    \"models\": {\"x\": {\"id\": \"x\", \"type\": \"chat\", \"name\": \"X\", \"release_date\": \"2024-01-01\", \"modalities\": {\"input\": [\"text\"], \"output\": [\"text\"]}, \"capabilities\": {\"tools\": {\"supported\": true}, \"reasoning\": {\"supported\": false}}, \"api\": {\"responses\": {\"sdk\": {\"aisdk\": \"a\"}}}}}\n  },\n  \"empty-provider\": {\"id\": \"empty-provider\", \"name\": \"Empty\", \"env\": [], \"models\": {}}\n}"); }
+fn h_v1_json() -> Str { return h_s("{\"id\":\"legacy\",\"name\":\"Legacy\",\"env\":[\"LEGACY_KEY\"],\"npm\":\"@ai-sdk/openai-compatible\",\"api\":\"https://legacy.example.com/v1\",\"models\":{\"lm1\":{\"id\":\"lm1\",\"name\":\"Legacy M\",\"release_date\":\"2023-05-01\",\"family\":\"legacy-fam\",\"tool_call\":true,\"reasoning\":true,\"temperature\":false,\"modalities\":{\"input\":[\"text\",\"image\"],\"output\":[\"text\"]},\"cost\":{\"input\":1,\"output\":2,\"cache_read\":0.1,\"cache_write\":0.2},\"limit\":{\"context\":64000,\"output\":8000},\"status\":\"alpha\"},\"lm2\":{\"id\":\"lm2\",\"name\":\"Legacy 2\",\"release_date\":\"2023-06-01\",\"provider\":{\"npm\":\"@ai-sdk/anthropic\",\"api\":\"https://alt.example.com\"}}}}"); }
+
+fn h_variant(id: string) -> McVariant {
+    return McVariant { id: h_s(id), settings: JsonT::JNull,
+        has_settings: false, headers: Vec::new(), has_headers: false,
+        body: JsonT::JNull, has_body: false };
+}
+
+fn h_snap(provider: McProvider, models: Vec<McModel>) -> McSnapshot {
+    return McSnapshot { provider: provider, models: models,
+        environment: Vec::new() };
+}
+
+fn h_decoded() -> Vec<McSnapshot> {
+    let value: JsonT = h_parse_str(h_catalog_json());
+    return mc_decode_catalog(h_today(), &value);
+}
+
+fn h_route(label: string, provider_id: string, model_id: string,
+        type_: string, recommended: Option<Str>, text: string) {
+    let doc: JsonT = h_parse(text);
+    match mc_decode_route(h_s(provider_id), h_s(model_id), h_s(type_),
+            recommended, &doc) {
+        None => { h_out(format("{}", label), h_s("none")); },
+        Some(r) => {
+            let out: Str = str_cat(h_s("some:package="),
+                h_opt_str(r.package));
+            out = str_cat(out, h_s(" base_url="));
+            out = str_cat(out, h_opt_str(r.base_url));
+            out = str_cat(out, h_s(" effort="));
+            out = str_cat(out, h_opt_bool(r.effort_updates));
+            out = str_cat(out, h_s(" system="));
+            out = str_cat(out, h_opt_bool(r.system_updates));
+            out = str_cat(out, h_s(" freeform="));
+            out = str_cat(out, h_opt_strs(r.freeform));
+            out = str_cat(out, h_s(" compat="));
+            out = str_cat(out, h_opt_json(r.compatibility));
+            h_out(format("{}", label), out);
+        }
+    };
+}
+
+fn h_main_3() {
+    h_route("route.opencodeai", "anthropic", "claude-x", "chat", None,
+        "{\"api\":{\"messages\":{\"sdk\":{\"opencodeai\":\"@opencode/ai/providers/anthropic\"},\"base_url\":\"https://api.example.com\",\"capabilities\":{\"effort_updates\":true,\"system_updates\":true,\"tools\":{\"freeform\":[\"text\",\"bogus\",\"lark\"]}},\"compatibility\":{\"reasoning_field\":\"reasoning_content\",\"max_tokens_field\":\"max_completion_tokens\",\"media_input\":\"state\"}}}}");
+    h_route("route.unknown_opencodeai", "p", "m", "chat", None,
+        "{\"api\":{\"chat-completions\":{\"sdk\":{\"opencodeai\":\"@opencode/ai/providers/not-real-xyz\"}}}}");
+    h_route("route.aisdk_native", "openai", "gpt-x", "chat", None,
+        "{\"api\":{\"responses\":{\"sdk\":{\"aisdk\":\"@ai-sdk/openai\"}}}}");
+    h_route("route.aisdk_unknown", "p", "m", "chat", None,
+        "{\"api\":{\"chat-completions\":{\"sdk\":{\"aisdk\":\"some-sdk\"}}}}");
+    h_route("route.aisdk_prefixed", "p", "m", "chat", None,
+        "{\"api\":{\"chat-completions\":{\"sdk\":{\"aisdk\":\"aisdk:some-sdk\"}}}}");
+    h_route("route.realtime", "p", "m", "realtime", None,
+        "{\"api\":{\"live\":{\"base_url\":\"wss://x\"},\"chat-completions\":{\"sdk\":{\"aisdk\":\"s\"}}}}");
+    h_route("route.realtime_empty", "p", "m", "realtime", None,
+        "{\"api\":{}}");
+    h_route("route.speech", "p", "m", "speech", None,
+        "{\"api\":{\"speech\":{\"sdk\":{\"opencodeai\":\"@opencode/ai/providers/openai/speech\"}}}}");
+    h_route("route.image", "p", "m", "image", None,
+        "{\"api\":{\"images\":{\"sdk\":{\"opencodeai\":\"@opencode/ai/providers/openai/images\"}}}}");
+    h_route("route.recommended", "p", "m", "chat",
+        Some(h_s("responses")),
+        "{\"api\":{\"chat-completions\":{\"sdk\":{\"aisdk\":\"a\"}},\"responses\":{\"sdk\":{\"aisdk\":\"b\"}}}}");
+    h_route("route.recommended_vertex", "google-vertex", "m", "chat",
+        Some(h_s("responses")),
+        "{\"api\":{\"chat-completions\":{\"sdk\":{\"aisdk\":\"a\"}},\"responses\":{\"sdk\":{\"aisdk\":\"b\"}}}}");
+    h_route("route.no_api", "p", "m", "chat", None, "{}");
+    h_route("route.empty_base_url", "p", "m", "chat", None,
+        "{\"api\":{\"chat-completions\":{\"sdk\":{\"aisdk\":\"a\"},\"base_url\":\"\"}}}");
+    h_route("route.compat_filtered", "p", "m", "chat", None,
+        "{\"api\":{\"chat-completions\":{\"sdk\":{\"aisdk\":\"a\"},\"compatibility\":{\"max_tokens_field\":\"bogus\",\"media_input\":\"bogus\"}}}}");
+    let catalog_value: JsonT = h_parse_str(h_catalog_json());
+    let decoded: Vec<McSnapshot> = mc_decode_catalog(h_today(),
+        &catalog_value);
+    h_out("decode_catalog", h_catalog_text(decoded));
+    let compiled: McCatalogDateCosts =
+        mc_decode_catalog_for_compile(h_today(), &catalog_value);
+    h_out("decode_catalog_for_compile.catalog",
+        h_catalog_text(compiled.catalog));
+    let costs_json: JsonT = mc_date_costs_to_json(&compiled.date_costs);
+    h_out("decode_catalog_for_compile.costs", h_json_text(&costs_json));
+    let nonobj: JsonT = JsonT::JArray(Vec::new());
+    h_out("decode_catalog.nonobj", h_catalog_text(mc_decode_catalog(h_today(), &nonobj)));
+    let v1_value: JsonT = h_parse_str(h_v1_json());
+    h_out_bool("is_v1_provider", mc_is_v1_provider(&v1_value));
+    let not_v1: JsonT = h_parse("{\"id\":\"x\"}");
+    h_out_bool("is_v1_provider.no", mc_is_v1_provider(&not_v1));
+    h_out("convert_v1_provider",
+        h_opt_json_opt(mc_convert_v1_provider(&v1_value)));
+    h_out("convert_v1_provider.invalid",
+        h_opt_json_opt(mc_convert_v1_provider(&not_v1)));
+    let v1_fields: Vec<JsonTField> = Vec::new();
+    v1_fields.push(JsonTField { key: h_s("legacy"), value: v1_value });
+    let v1_catalog: JsonT = JsonT::JObject(v1_fields);
+    h_out("decode_catalog.v1", h_catalog_text(mc_decode_catalog(h_today(), &v1_catalog)));
+    h_text("decode_text.sharded", false, h_catalog_json());
+    h_text("decode_text.sharded_collect", true, h_catalog_json());
+    h_text("decode_text.comments", false, h_s("{ // comment\n       \"p\": {\"id\":\"p\",\"name\":\"P\",\"env\":[],\"models\":{\"m\":{\"id\":\"m\",\"type\":\"chat\",\"name\":\"M\",\"release_date\":\"2024-01-01\",\"modalities\":{\"input\":[\"text\"],\"output\":[\"text\"]},\"capabilities\":{\"tools\":{\"supported\":true},\"reasoning\":{\"supported\":false}},\"api\":{\"chat-completions\":{\"sdk\":{\"aisdk\":\"a\"}}},}}},}"));
+    h_text("decode_text.nonobj", false, h_s("[]"));
+    h_text("decode_text.scalar", false, h_s("42"));
+    h_text("decode_text.error", false, h_s("{\"p\": }"));
+    h_text("decode_text.trailing", false, h_s("{} extra"));
+    h_text("decode_text.empty", false, h_s(""));
+    let v1_text: Str = str_cat(h_s("{\"legacy\":"), h_v1_json());
+    v1_text = str_cat(v1_text, h_s("}"));
+    h_text("decode_text.v1_sharded", false, v1_text);
+    let text_ok: McCatalogResult =
+        mc_decode_catalog_text(h_today(), h_s("{}"));
+    if text_ok.ok {
+        h_out("decode_catalog_text", h_catalog_text(text_ok.catalog));
+    } else {
+        h_out("decode_catalog_text",
+            str_cat(h_s("error "), text_ok.err_msg));
+    };
+    let text_err: McCatalogResult =
+        mc_decode_catalog_text(h_today(), h_s("{bad"));
+    if text_err.ok {
+        h_out("decode_catalog_text.error", h_s("ok"));
+    } else {
+        h_out("decode_catalog_text.error", mc_json_error_string(
+            h_s("{bad"), text_err.err_msg, text_err.err_off));
+    };
+    h_scan("scan_spans.object", 0,
+        "{\"a\":1,\"b\":[1,{\"c\":\"x\\\"y\"}],\"d\":null}");
+    h_scan("scan_spans.array", 1, "[1,\"two\",{\"three\":3},[4]]");
+    h_scan("scan_spans.empty_obj", 0, "{}");
+    h_scan("scan_spans.empty_arr", 1, "[]");
+    h_scan("scan_spans.trailing_comma", 0, "{\"a\":1,}");
+    h_scan("scan_spans.comment", 0, "{/*c*/\"a\":1//x\n}");
+    h_scan("scan_spans.bad", 0, "{\"a\":}");
+    h_scan("scan_spans.wrong_kind", 1, "{\"a\":1}");
+    h_scan("scan_spans.trailing", 0, "{} x");
+    h_prepare();
+}
+
+fn h_text(label: string, collect: bool, text: Str) {
+    let result: McTextResult =
+        mc_decode_catalog_text_collect(h_today(), collect, text);
+    if result.ok {
+        let out: Str = str_cat(h_s("ok count="),
+            mc_i64_str(result.count));
+        out = str_cat(out, h_s(" catalog="));
+        out = str_cat(out, h_catalog_text(result.catalog));
+        let costs_json: JsonT =
+            mc_date_costs_to_json(&result.date_costs);
+        out = str_cat(out, h_s(" costs="));
+        out = str_cat(out, h_json_text(&costs_json));
+        h_out(format("{}", label), out);
+    } else {
+        let out: Str = str_cat(h_s("error "), mc_json_error_string(
+            text, result.err_msg, result.err_off));
+        out = str_cat(out, h_s(" off="));
+        out = str_cat(out, mc_u64_str(result.err_off));
+        h_out(format("{}", label), out);
+    };
+}
+
+fn h_scan(label: string, kind: i64, text: string) {
+    match mc_scan_spans(h_s(text), kind) {
+        None => { h_out(format("{}", label), h_s("none")); },
+        Some(spans) => {
+            let out: Str = h_s("");
+            let i: i64 = 0;
+            while i < len(spans) {
+                if i > 0 { out = str_cat(out, h_s(",")); };
+                out = str_cat(out, mc_u64_str(spans[i].start));
+                out = str_cat(out, h_s("-"));
+                out = str_cat(out, mc_u64_str(spans[i].stop));
+                i = i + 1;
+            }
+            h_out(format("{}", label), out);
+        }
+    };
+}
+
+fn h_prepare() {
+    let bedrock_ids: Vec<Str> = mc_bedrock_profile_only_ids();
+    let models: Vec<McModel> = Vec::new();
+    let i: i64 = 0;
+    while i < len(bedrock_ids) {
+        models.push(mc_empty_model(h_s("amazon-bedrock"),
+            bedrock_ids[i]));
+        i = i + 1;
+    }
+    models.push(mc_empty_model(h_s("amazon-bedrock"), h_s("keep-me")));
+    let old: McModel = mc_empty_model(h_s("amazon-bedrock"), h_s("old"));
+    old.status = h_s("deprecated");
+    models.push(old);
+    let imgonly: McModel = mc_empty_model(h_s("amazon-bedrock"),
+        h_s("imgonly"));
+    imgonly.capabilities.input = h_one("image");
+    models.push(imgonly);
+    let imgtype: McModel = mc_empty_model(h_s("amazon-bedrock"),
+        h_s("imgtype"));
+    imgtype.type_ = h_s("image");
+    imgtype.capabilities.input = h_one("image");
+    imgtype.capabilities.output = h_one("image");
+    models.push(imgtype);
+    let catalog: Vec<McSnapshot> = Vec::new();
+    catalog.push(h_snap(mc_empty_provider(h_s("amazon-bedrock")),
+        models));
+    let azure_models: Vec<McModel> = Vec::new();
+    azure_models.push(mc_empty_model(h_s("azure-cognitive-services"),
+        h_s("m")));
+    catalog.push(h_snap(
+        mc_empty_provider(h_s("azure-cognitive-services")),
+        azure_models));
+    let vertex_models: Vec<McModel> = Vec::new();
+    vertex_models.push(mc_empty_model(h_s("google-vertex-anthropic"),
+        h_s("m")));
+    catalog.push(h_snap(mc_empty_provider(h_s("google-vertex-anthropic")),
+        vertex_models));
+    h_out("prepare", h_catalog_text(mc_prepare(&catalog)));
+}
+
+fn h_base_model() -> McModel {
+    let m: McModel = mc_empty_model(h_s("prov"), h_s("m1"));
+    m.name = h_s("Base");
+    m.package = Some(h_s("@opencode/ai/providers/anthropic"));
+    let v: McVariant = h_variant("low");
+    v.settings = h_parse("{\"effort\":\"low\"}");
+    v.has_settings = true;
+    m.variants.push(v);
+    return m;
+}
+
+fn h_overlay(label: string, provider_package: Option<Str>,
+        base: Option<McModel>, config: string) {
+    let doc: JsonT = h_parse(config);
+    let updated: McModel = mc_overlay_model(provider_package,
+        h_s("prov"), h_s("m1"), base, &doc);
+    h_out(format("{}", label), h_model_text(updated));
+}
+
+fn h_main_4() {
+    let oc1: JsonT = h_parse("[{\"input\":1,\"output\":2,\"cache\":{\"read\":0.1,\"write\":0.2},\"tier\":{\"size\":100}},{\"input\":3}]");
+    h_out("overlay_cost.array", h_costs_text(mc_overlay_cost(&oc1)));
+    let oc2: JsonT = h_parse("{\"input\":1,\"output\":2}");
+    h_out("overlay_cost.single", h_costs_text(mc_overlay_cost(&oc2)));
+    let oc3: JsonT = h_parse("{\"input\":1}");
+    h_out("overlay_cost.invalid", h_costs_text(mc_overlay_cost(&oc3)));
+    h_overlay("overlay_model.full", None, Some(h_base_model()),
+        "{\"modelID\":\"m1-wire\",\"type\":\"chat\",\"family\":\"fam\",\"name\":\"Renamed\",\"settings\":{\"temperature\":0.5},\"headers\":{\"X-A\":\"1\"},\"body\":{\"top_p\":0.9},\"capabilities\":{\"tools\":false,\"input\":[\"text\"],\"output\":[\"text\",\"image\"],\"temperature\":true,\"freeform\":[\"text\",\"bogus\"]},\"compatibility\":{\"supportsEffortUpdates\":false,\"supportsAsyncTools\":true,\"supportsThinkingBlockBinding\":true,\"supportsSystemUpdates\":false,\"supportsPromptCacheKey\":true,\"reasoningField\":\"rc\"},\"releaseDate\":\"2025-03\",\"cost\":{\"input\":9,\"output\":18},\"disabled\":true,\"limit\":{\"context\":50000,\"input\":40000,\"output\":4000},\"realtime\":{\"voice\":\"alloy\"}}");
+    h_overlay("overlay_model.variants_array", None,
+        Some(h_base_model()),
+        "{\"variants\":[{\"id\":\"low\",\"settings\":{\"effort\":\"low2\"},\"headers\":{\"H\":\"v\"},\"body\":{\"b\":1}},{\"id\":\"high\",\"settings\":{\"effort\":\"high\"}},{\"settings\":{}}]}");
+    h_overlay("overlay_model.variants_object", None,
+        Some(h_base_model()),
+        "{\"variants\":{\"low\":{\"effort\":\"legacy\"},\"new\":{\"settings\":{\"s\":1},\"headers\":{\"H\":\"v\"}},\"plain\":{\"x\":2}}}");
+    h_overlay("overlay_model.reasoning", None, Some(h_base_model()),
+        "{\"capabilities\":{\"reasoning\":{\"supported\":true,\"toggle\":true,\"effort\":[\"low\",\"high\"]}}}");
+    h_overlay("overlay_model.custom_respell",
+        Some(h_s("@opencode/ai/providers/openai")), None, "{}");
+    h_overlay("overlay_model.repackaged_respell", None,
+        Some(h_base_model()),
+        "{\"package\":\"@opencode/ai/providers/openai\"}");
+    h_overlay("overlay_model.same_package_no_respell", None,
+        Some(h_base_model()), "{}");
+    h_overlay("overlay_model.variants_no_respell", None, None,
+        "{\"package\":\"@opencode/ai/providers/openai\",\"variants\":[{\"id\":\"x\"}]}");
+    h_overlay("overlay_model.empty_name", None, Some(h_base_model()),
+        "{\"name\":\"\"}");
+    h_out("remove_base_url", h_opt_json(mc_remove_base_url(
+        McOptJson { value: h_parse(
+            "{\"baseURL\":\"u\",\"x\":1,\"baseURL\":\"u2\"}"),
+            has: true })));
+    h_out("remove_base_url.only", h_opt_json(mc_remove_base_url(
+        McOptJson { value: h_parse("{\"baseURL\":\"u\"}"),
+            has: true })));
+    h_out("remove_base_url.scalar", h_opt_json(mc_remove_base_url(
+        McOptJson { value: JsonT::JNumber(h_s("1")), has: true })));
+    let rw1: McProvider = mc_empty_provider(h_s("anthropic"));
+    rw1.package = h_s("@ai-sdk/anthropic");
+    rw1.settings = h_parse("{\"apiKey\":\"k\"}");
+    rw1.has_settings = true;
+    h_rw_provider("rewrite_provider.aisdk", rw1);
+    let rw2: McProvider = mc_empty_provider(h_s("amazon-bedrock"));
+    rw2.package = h_s("@ai-sdk/amazon-bedrock");
+    rw2.settings = h_parse("{\"region\":\"us-east-1\",\"bearerToken\":\"t\",\"endpoint\":\"https://x\"}");
+    rw2.has_settings = true;
+    h_rw_provider("rewrite_provider.bedrock", rw2);
+    let rw3: McProvider = mc_empty_provider(h_s("p"));
+    rw3.package = h_s("some-package");
+    h_rw_provider("rewrite_provider.unknown", rw3);
+    h_rw_provider("rewrite_provider.empty",
+        mc_empty_provider(h_s("p")));
+    let rw5: McProvider = mc_empty_provider(h_s("openai"));
+    rw5.package = h_s("@opencode/ai/providers/openai");
+    h_rw_provider("rewrite_provider.native_already", rw5);
+    let rwm1: McModel = mc_empty_model(h_s("openai"), h_s("gpt-x"));
+    let rv: McVariant = h_variant("low");
+    rv.settings = h_parse("{\"reasoningEffort\":\"low\"}");
+    rv.has_settings = true;
+    rwm1.variants.push(rv);
+    h_out("rewrite_model.aisdk", h_model_text(mc_rewrite_model(
+        h_s("@ai-sdk/openai"), None, &rwm1)));
+    let rwm2: McModel = mc_empty_model(h_s("p"), h_s("m"));
+    rwm2.package = Some(h_s("@ai-sdk/anthropic"));
+    h_out("rewrite_model.own_package", h_model_text(mc_rewrite_model(
+        h_s("@ai-sdk/openai"), Some(h_s("canon")), &rwm2)));
+    let rwm3: McModel = mc_empty_model(h_s("p"), h_s("m"));
+    h_out("rewrite_model.none", h_model_text(mc_rewrite_model(
+        h_s(""), None, &rwm3)));
+    h_apply_all();
+    h_avail_all();
+}
+
+fn h_rw_provider(label: string, provider: McProvider) {
+    let rewritten: McProvider = mc_rewrite_provider(&provider);
+    let json: JsonT = mc_provider_to_json(&rewritten);
+    h_out(format("{}", label), h_json_text(&json));
+}
+
+fn h_config_provider() -> McConfigProvider {
+    return McConfigProvider {
+        canonical: None, name: None, env: None, package: None,
+        settings: JsonT::JNull, has_settings: false,
+        headers: Vec::new(), has_headers: false,
+        body: JsonT::JNull, has_body: false, identity: None,
+        discovery: JsonT::JNull, has_discovery: false,
+        models: None, compatibility: JsonT::JNull,
+        has_compatibility: false
+    };
+}
+
+fn h_apply(label: string, entries: Vec<McConfigEntry>,
+        model: Option<ModelRef>) {
+    let decoded: Vec<McSnapshot> = h_decoded();
+    let config: McConfig = McConfig { providers: Some(entries),
+        model: model };
+    let result: McApplyResult = mc_apply_config(&decoded, &config);
+    let out: Str = str_cat(h_catalog_text(result.catalog),
+        h_s(" configured="));
+    match result.model {
+        None => { out = str_cat(out, h_s("none")); },
+        Some(r) => {
+            out = str_cat(out, r.provider_id);
+            out = str_cat(out, h_s("/"));
+            out = str_cat(out, r.model_id);
+            match r.variant {
+                None => {},
+                Some(v) => {
+                    out = str_cat(out, h_s("#"));
+                    out = str_cat(out, v);
+                }
+            };
+        }
+    };
+    h_out(format("{}", label), out);
+}
+
+fn h_apply_all() {
+    let p1: McConfigProvider = h_config_provider();
+    p1.name = Some(h_s("Anthropic Custom"));
+    p1.settings = h_parse("{\"apiKey\":\"sk-x\",\"baseURL\":\"https://custom.example.com\"}");
+    p1.has_settings = true;
+    p1.compatibility = h_parse("{\"supportsEffortUpdates\":false}");
+    p1.has_compatibility = true;
+    let models1: Vec<McPairJson> = Vec::new();
+    models1.push(McPairJson { key: h_s("claude-opus-4-8"),
+        value: h_parse("{\"name\":\"Opus Custom\",\"disabled\":false}") });
+    models1.push(McPairJson { key: h_s("new-model"),
+        value: h_parse("{\"name\":\"New\"}") });
+    p1.models = Some(models1);
+    let e1: Vec<McConfigEntry> = Vec::new();
+    e1.push(McConfigEntry { id: h_s("anthropic"), provider: p1 });
+    h_apply("apply_config.overlay_existing", e1, Some(ModelRef {
+        provider_id: h_s("anthropic"), model_id: h_s("claude-opus-4-8"),
+        variant: None }));
+    let p2: McConfigProvider = h_config_provider();
+    p2.canonical = Some(h_s("anthropic"));
+    p2.name = Some(h_s("Mine"));
+    p2.env = Some(h_one("MY_KEY"));
+    p2.identity = Some(h_s("id-1"));
+    let e2: Vec<McConfigEntry> = Vec::new();
+    e2.push(McConfigEntry { id: h_s("my-anthropic"), provider: p2 });
+    h_apply("apply_config.canonical_copy", e2, None);
+    let p3: McConfigProvider = h_config_provider();
+    p3.package = Some(h_s("@ai-sdk/openai-compatible"));
+    p3.settings = h_parse("{\"baseURL\":\"https://new.example.com/v1\",\"apiKey\":\"k\"}");
+    p3.has_settings = true;
+    let models3: Vec<McPairJson> = Vec::new();
+    models3.push(McPairJson { key: h_s("nm"),
+        value: h_parse("{\"name\":\"NM\"}") });
+    p3.models = Some(models3);
+    let e3: Vec<McConfigEntry> = Vec::new();
+    e3.push(McConfigEntry { id: h_s("brand-new"), provider: p3 });
+    h_apply("apply_config.new_provider", e3, None);
+    let p4: McConfigProvider = h_config_provider();
+    p4.canonical = Some(h_s("openai"));
+    let e4: Vec<McConfigEntry> = Vec::new();
+    e4.push(McConfigEntry { id: h_s("anthropic"), provider: p4 });
+    h_apply("apply_config.canonical_change", e4, None);
+    h_apply("apply_config.empty", Vec::new(), None);
+}
+
+fn h_snap_act(activation: i64, provider_id: string) -> McSnapshot {
+    let provider: McProvider = mc_empty_provider(h_s(provider_id));
+    provider.activation = activation;
+    let snap: McSnapshot = h_snap(provider, Vec::new());
+    snap.environment = h_one("CUSTOM_KEY");
+    return snap;
+}
+
+fn h_env1(key: string, value: string) -> Vec<EnvPair> {
+    let out: Vec<EnvPair> = Vec::new();
+    out.push(EnvPair { key: h_s(key), value: h_s(value) });
+    return out;
+}
+
+fn h_avail(label: string, env: Vec<EnvPair>, connected: Vec<Str>,
+        snap: McSnapshot) {
+    h_out_bool(label, mc_provider_available(env, &connected, &snap));
+}
+
+fn h_avail_all() {
+    h_avail("provider_available.disabled", Vec::new(), Vec::new(),
+        h_snap_act(2, "p"));
+    h_avail("provider_available.enabled", Vec::new(), Vec::new(),
+        h_snap_act(1, "p"));
+    h_avail("provider_available.auto_connected", Vec::new(),
+        h_one("p"), h_snap_act(0, "p"));
+    let integ: McSnapshot = h_snap_act(0, "p");
+    integ.provider.integration_id = Some(h_s("integ"));
+    h_avail("provider_available.auto_integration", Vec::new(),
+        h_one("integ"), integ);
+    let apikey: McSnapshot = h_snap_act(0, "p");
+    apikey.provider.settings = h_parse("{\"apiKey\":\"k\"}");
+    apikey.provider.has_settings = true;
+    h_avail("provider_available.auto_apikey", Vec::new(), Vec::new(),
+        apikey);
+    let apikey_empty: McSnapshot = h_snap_act(0, "p");
+    apikey_empty.provider.settings = h_parse("{\"apiKey\":\"\"}");
+    apikey_empty.provider.has_settings = true;
+    h_avail("provider_available.auto_apikey_empty", Vec::new(),
+        Vec::new(), apikey_empty);
+    h_avail("provider_available.auto_env_catalog",
+        h_env1("CUSTOM_KEY", "v"), Vec::new(), h_snap_act(0, "p"));
+    h_avail("provider_available.auto_env_empty",
+        h_env1("CUSTOM_KEY", ""), Vec::new(), h_snap_act(0, "p"));
+    h_avail("provider_available.auto_env_known",
+        h_env1("ANTHROPIC_API_KEY", "v"), Vec::new(),
+        h_snap_act(0, "anthropic"));
+    h_avail("provider_available.auto_none", Vec::new(), Vec::new(),
+        h_snap_act(0, "p"));
+    let key_provider: McProvider = mc_empty_provider(h_s("p"));
+    key_provider.settings = h_parse("{\"apiKey\":\"k\"}");
+    key_provider.has_settings = true;
+    h_out("configured_api_key",
+        h_opt_str(mc_configured_api_key(&key_provider)));
+    let catalog: Vec<McSnapshot> = Vec::new();
+    catalog.push(h_snap_act(0, "a"));
+    catalog.push(h_snap_act(0, "b"));
+    catalog.push(h_snap_act(1, "c"));
+    let connected_a: Vec<Str> = h_one("a");
+    h_out("available_catalog", h_catalog_text(mc_available_catalog(Vec::new(), &connected_a, &catalog)));
+    let decoded: Vec<McSnapshot> = h_decoded();
+    let all: Vec<McModel> = mc_all_models(&decoded);
+    h_out("all_models", h_model_refs(all));
+    h_out("find_model", h_opt_model(mc_find_model(&decoded,
+        h_s("openai"), h_s("gpt-6-sol"))));
+    h_out("find_model.missing", h_opt_model(mc_find_model(&decoded,
+        h_s("x"), h_s("y"))));
+}
+
+fn h_free_model(id: string, input: f64) -> McModel {
+    let m: McModel = mc_empty_model(h_s("opencode"), h_s(id));
+    m.cost = h_costs1(input);
+    return m;
+}
+
+fn h_costs1(input: f64) -> Vec<McCost> {
+    let out: Vec<McCost> = Vec::new();
+    out.push(h_cost(None, input, 0.0, 0.0, 0.0));
+    return out;
+}
+
+fn h_main_5() {
+    let preferred: Vec<Str> = mc_preferred_free();
+    h_out("preferred_free", h_strs(preferred));
+    let free1: Vec<McModel> = Vec::new();
+    free1.push(h_free_model("zzz", 0.0));
+    free1.push(h_free_model("big-pickle", 0.0));
+    free1.push(h_free_model("aaa", 0.0));
+    free1.push(h_free_model("muse-spark-1.3-contributor-free", 0.0));
+    h_out("prefer_free", h_model_ids(mc_prefer_free(&free1)));
+    let free2: Vec<McModel> = Vec::new();
+    free2.push(h_free_model("zzz", 1.0));
+    free2.push(h_free_model("big-pickle", 0.0));
+    h_out("prefer_free.paid", h_model_ids(mc_prefer_free(&free2)));
+    let free3: Vec<McModel> = Vec::new();
+    h_out("prefer_free.empty", h_model_ids(mc_prefer_free(&free3)));
+    let free4: Vec<McModel> = Vec::new();
+    free4.push(h_free_model("big-pickle", 0.0));
+    free4.push(h_free_model("big-pickle", 0.0));
+    free4.push(h_free_model("aaa", 0.0));
+    h_out("prefer_free.dup", h_model_ids(mc_prefer_free(&free4)));
+    h_out("provider_settings_keys",
+        h_strs(mc_provider_settings_keys()));
+    h_out("model_settings_keys", h_strs(mc_model_settings_keys()));
+    let settings_doc: McOptJson = McOptJson {
+        value: h_parse("{\"timeout\":1,\"compaction\":2,\"cache\":3,\"apiKey\":\"k\",\"tls\":4}"),
+        has: true };
+    h_out("native_settings", h_opt_json(mc_native_settings(
+        settings_doc)));
+    h_out("model_settings", h_opt_json(mc_model_settings(
+        settings_doc)));
+    let omit_keys: Vec<Str> = h_one("a");
+    h_out("omit_settings.scalar", h_opt_json(mc_omit_settings(
+        &omit_keys, McOptJson { value: JsonT::JNumber(h_s("1")),
+            has: true })));
+    h_timeouts("provider_timeouts.defaults", McOptJson {
+        value: JsonT::JNull, has: false }, None);
+    h_timeouts("provider_timeouts.gemini", McOptJson {
+        value: JsonT::JNull, has: false },
+        Some(h_s("gemini-flash")));
+    h_timeouts("provider_timeouts.deepseek", McOptJson {
+        value: JsonT::JNull, has: false },
+        Some(h_s("deepseek-v4")));
+    h_timeouts("provider_timeouts.values", McOptJson {
+        value: h_parse("{\"timeout\":5000,\"headerTimeout\":false,\"chunkTimeout\":123.9}"),
+        has: true }, None);
+    h_timeouts("provider_timeouts.invalid", McOptJson {
+        value: h_parse("{\"timeout\":0,\"headerTimeout\":-5,\"chunkTimeout\":\"x\"}"),
+        has: true }, None);
+    h_timeouts("provider_timeouts.fraction", McOptJson {
+        value: h_parse("{\"timeout\":0.5}"), has: true }, None);
+    let tv: McTimeoutValue = mc_timeout_value(McOptJson {
+        value: h_parse("{\"t\":false}"), has: true }, h_s("t"));
+    if !tv.present {
+        h_out("timeout_value.false", h_s("none"));
+    } else if tv.disabled {
+        h_out("timeout_value.false", h_s("some-none"));
+    } else {
+        h_out("timeout_value.false",
+            str_cat(h_s("some-"), mc_i64_str(tv.ms)));
+    };
+    h_selection();
+    h_encode();
+}
+
+fn h_timeout_show(v: &McTimeoutValue) -> Str {
+    if v.disabled { return h_s("disabled"); };
+    return mc_i64_str(v.ms);
+}
+
+fn h_timeouts(label: string, settings: McOptJson,
+        family: Option<Str>) {
+    let t: McTimeouts = mc_provider_timeouts(settings, family);
+    let out: Str = str_cat(h_timeout_show(&t.timeout), h_s(","));
+    out = str_cat(out, h_timeout_show(&t.header_timeout));
+    out = str_cat(out, h_s(","));
+    out = str_cat(out, h_timeout_show(&t.chunk_timeout));
+    h_out(format("{}", label), out);
+}
+
+fn h_sel_model(provider_id: string, id: string, released: f64)
+        -> McModel {
+    let m: McModel = mc_empty_model(h_s(provider_id), h_s(id));
+    m.released_bits = f64_to_bits(released);
+    return m;
+}
+
+fn h_sel_catalog() -> Vec<McSnapshot> {
+    let models: Vec<McModel> = Vec::new();
+    models.push(h_sel_model("prov", "old", 1000.0));
+    models.push(h_sel_model("prov", "new", 3000.0));
+    models.push(h_sel_model("prov", "mid", 2000.0));
+    let tie: McModel = h_sel_model("prov", "tie-a", 2000.0);
+    tie.name = h_s("Tie A");
+    models.push(tie);
+    let disabled: McModel = h_sel_model("prov", "disabled", 4000.0);
+    disabled.enabled = false;
+    models.push(disabled);
+    let img: McModel = h_sel_model("prov", "img", 5000.0);
+    img.type_ = h_s("image");
+    models.push(img);
+    let speedy: McModel = h_sel_model("prov", "speedy", 6000.0);
+    speedy.speed_base = h_s("new");
+    speedy.speed_id = h_s("fast");
+    speedy.speed_faster = true;
+    speedy.has_speed = true;
+    models.push(speedy);
+    let orphan: McModel = h_sel_model("prov", "orphan-speed", 7000.0);
+    orphan.speed_base = h_s("ghost");
+    orphan.speed_id = h_s("fast");
+    orphan.speed_faster = true;
+    orphan.has_speed = true;
+    models.push(orphan);
+    let catalog: Vec<McSnapshot> = Vec::new();
+    catalog.push(h_snap(mc_empty_provider(h_s("prov")), models));
+    let free_models: Vec<McModel> = Vec::new();
+    free_models.push(h_free_model("big-pickle", 0.0));
+    catalog.push(h_snap(mc_empty_provider(h_s("opencode")),
+        free_models));
+    return catalog;
+}
+
+fn h_ref(provider_id: string, model_id: string) -> ModelRef {
+    return ModelRef { provider_id: h_s(provider_id),
+        model_id: h_s(model_id), variant: None };
+}
+
+fn h_recent(provider_id: string, model_id: string) -> McRecentRef {
+    return McRecentRef { provider_id: h_s(provider_id),
+        model_id: h_s(model_id), has: true };
+}
+
+fn h_no_recent() -> McRecentRef {
+    return McRecentRef { provider_id: h_s(""), model_id: h_s(""),
+        has: false };
+}
+
+fn h_selection() {
+    let catalog: Vec<McSnapshot> = h_sel_catalog();
+    let s1: McModel = mc_empty_model(h_s("prov"), h_s("s"));
+    s1.speed_base = h_s("new");
+    s1.speed_id = h_s("fast");
+    s1.speed_faster = true;
+    s1.has_speed = true;
+    h_out_bool("speed_offered.base", mc_speed_offered(&catalog, &s1));
+    let s2: McModel = mc_empty_model(h_s("prov"), h_s("s"));
+    s2.speed_base = h_s("ghost");
+    s2.speed_id = h_s("fast");
+    s2.speed_faster = true;
+    s2.has_speed = true;
+    h_out_bool("speed_offered.missing",
+        mc_speed_offered(&catalog, &s2));
+    let s3: McModel = mc_empty_model(h_s("prov"), h_s("s"));
+    h_out_bool("speed_offered.none", mc_speed_offered(&catalog, &s3));
+    h_out("available_models",
+        h_model_refs(mc_available_models(&catalog)));
+    let types1: Vec<Str> = Vec::new();
+    types1.push(h_s("chat"));
+    types1.push(h_s("image"));
+    h_out("available_of_types.chat_image",
+        h_model_ids(mc_available_of_types(&catalog, &types1)));
+    let types2: Vec<Str> = Vec::new();
+    h_out("available_of_types.empty",
+        h_model_ids(mc_available_of_types(&catalog, &types2)));
+    let video_type: Vec<Str> = h_one("video");
+    h_out("available_of_types.video",
+        h_model_ids(mc_available_of_types(&catalog, &video_type)));
+    h_out("default_model.configured", h_opt_model(mc_default_model(
+        &catalog, Some(h_ref("prov", "old")), h_no_recent())));
+    h_out("default_model.recent", h_opt_model(mc_default_model(
+        &catalog, None, h_recent("prov", "mid"))));
+    h_out("default_model.fallback", h_opt_model(mc_default_model(
+        &catalog, Some(h_ref("prov", "disabled")),
+        h_recent("prov", "ghost"))));
+    let empty_catalog: Vec<McSnapshot> = Vec::new();
+    h_out("default_model.empty", h_opt_model(mc_default_model(
+        &empty_catalog, None, h_no_recent())));
+    let small_models: Vec<McModel> = Vec::new();
+    let haiku: McModel = h_sel_model("prov", "haiku-1", 1000.0);
+    haiku.family = Some(h_s("claude-haiku"));
+    small_models.push(haiku);
+    let luna: McModel = h_sel_model("prov", "luna-1", 500.0);
+    luna.family = Some(h_s("gpt-luna"));
+    small_models.push(luna);
+    let flash: McModel = h_sel_model("prov", "flash-1", 2000.0);
+    flash.family = Some(h_s("gemini-flash"));
+    small_models.push(flash);
+    let small_catalog: Vec<McSnapshot> = Vec::new();
+    small_catalog.push(h_snap(mc_empty_provider(h_s("prov")),
+        small_models));
+    h_out("small_model",
+        h_opt_model(mc_small_model(&small_catalog, h_s("prov"))));
+    h_out("small_model.missing",
+        h_opt_model(mc_small_model(&small_catalog, h_s("other"))));
+    h_resolve("resolve_ref.ok", &catalog, "prov/new");
+    h_resolve("resolve_ref.invalid", &catalog, "noslash");
+    h_resolve("resolve_ref.invalid_quote", &catalog, "pro\"v/new");
+    h_resolve("resolve_ref.missing", &catalog, "prov/ghost");
+    h_resolve("resolve_ref.image", &catalog, "prov/img");
+    let vm: McModel = h_sel_model("prov", "vm", 1000.0);
+    vm.variants.push(h_variant("low"));
+    vm.variants.push(h_variant("high"));
+    let variant_models: Vec<McModel> = Vec::new();
+    variant_models.push(vm);
+    variant_models.push(h_sel_model("prov", "plain", 900.0));
+    let variant_catalog: Vec<McSnapshot> = Vec::new();
+    variant_catalog.push(h_snap(mc_empty_provider(h_s("prov")),
+        variant_models));
+    h_resolve("resolve_ref.variant_ok", &variant_catalog, "prov/vm#low");
+    h_resolve("resolve_ref.variant_missing", &variant_catalog,
+        "prov/vm#mid");
+    h_resolve("resolve_ref.variant_none", &variant_catalog,
+        "prov/plain#low");
+}
+
+fn h_resolve(label: string, catalog: &Vec<McSnapshot>, input: string) {
+    let result: McResolveResult = mc_resolve_ref(catalog, h_s(input));
+    if result.ok {
+        let out: Str = str_cat(h_s("ok:"), result.ref_.provider_id);
+        out = str_cat(out, h_s("/"));
+        out = str_cat(out, result.ref_.model_id);
+        match result.ref_.variant {
+            None => {},
+            Some(v) => {
+                out = str_cat(out, h_s("#"));
+                out = str_cat(out, v);
+            }
+        };
+        h_out(format("{}", label), out);
+    } else {
+        h_out(format("{}", label), str_cat(h_s("error:"), result.error));
+    };
+}
+
+fn h_rich_model() -> McModel {
+    let m: McModel = mc_empty_model(h_s("prov"), h_s("rich"));
+    m.model_id = h_s("rich-wire");
+    m.canonical = Some(h_s("canon"));
+    m.family = Some(h_s("fam"));
+    m.name = h_s("Rich");
+    m.package = Some(h_s("@opencode/ai/providers/anthropic"));
+    m.settings = h_parse("{\"apiKey\":\"k\",\"supportsPromptCacheKey\":true,\"reasoningField\":\"rc\",\"maxTokensField\":\"max_tokens\",\"mediaInput\":\"assets\",\"temperature\":0.2}");
+    m.has_settings = true;
+    m.headers = h_headers1("X-A", "1");
+    m.has_headers = true;
+    m.body = h_parse("{\"top_p\":0.9}");
+    m.has_body = true;
+    m.capabilities.tools = true;
+    m.capabilities.input = Vec::new();
+    m.capabilities.input.push(h_s("text"));
+    m.capabilities.input.push(h_s("image"));
+    m.capabilities.output = h_one("text");
+    m.capabilities.temperature = Some(true);
+    m.capabilities.reasoning_updates = Some(true);
+    m.capabilities.reasoning_block_binding = Some(false);
+    m.capabilities.tools_async = Some(true);
+    let freeform: Vec<Str> = Vec::new();
+    freeform.push(h_s("text"));
+    freeform.push(h_s("lark"));
+    m.capabilities.tools_freeform = Some(freeform);
+    m.capabilities.tools_updates = h_one("add");
+    m.capabilities.system_updates = Some(true);
+    m.variants.push(h_variant("low"));
+    m.released_bits = f64_to_bits(1700000000000.0);
+    m.cost = h_base_costs();
+    m.status = h_s("beta");
+    m.speed_base = h_s("rich");
+    m.speed_id = h_s("fast");
+    m.speed_faster = true;
+    m.has_speed = true;
+    m.promotion_factor_bits = f64_to_bits(0.5);
+    m.promotion_until = h_s("2026-07-01");
+    m.has_promotion = true;
+    m.limit_context = 200000;
+    m.limit_input = Some(100000);
+    m.limit_output = 32000;
+    return m;
+}
+
+fn h_rich_provider() -> McProvider {
+    let p: McProvider = mc_empty_provider(h_s("prov"));
+    p.canonical = Some(h_s("canon"));
+    p.integration_id = Some(h_s("integ"));
+    p.name = h_s("Provider");
+    p.activation = 1;
+    p.package = h_s("@opencode/ai/providers/anthropic");
+    p.settings = h_parse("{\"apiKey\":\"k\",\"supportsPromptCacheKey\":false,\"timeout\":5}");
+    p.has_settings = true;
+    p.headers = h_headers1("H", "v");
+    p.has_headers = true;
+    p.body = h_parse("{\"b\":1}");
+    p.has_body = true;
+    p.identity = Some(h_s("identity-1"));
+    return p;
+}
+
+fn h_encode() {
+    let a: i64 = 0;
+    while a < 3 {
+        let name: Str = mc_activation_to_string(a);
+        let label: Str = str_cat(h_s("activation."), name);
+        str_print(str_cat(label, h_s("")));
+        str_print(h_s(" ["));
+        str_print(mc_i64_str(mc_activation_of_string(name)));
+        str_println(h_s("]"));
+        a = a + 1;
+    }
+    h_out("activation_of_string.other", mc_activation_to_string(
+        mc_activation_of_string(h_s("bogus"))));
+    let ab_headers: Vec<McHeader> = h_headers2("A", "1", "B", "2");
+    let header_json: JsonT = mc_headers_to_json(&ab_headers);
+    h_out("headers_to_json", h_json_text(&header_json));
+    h_out("cost_to_json", h_costs_text(h_base_costs()));
+    let variants: Vec<McVariant> = Vec::new();
+    let v1: McVariant = h_variant("v");
+    v1.settings = h_parse("{\"a\":1}");
+    v1.has_settings = true;
+    v1.headers = h_headers1("H", "x");
+    v1.has_headers = true;
+    v1.body = h_parse("{\"b\":2}");
+    v1.has_body = true;
+    variants.push(v1);
+    variants.push(h_variant("w"));
+    h_out("variant_to_json", h_variants_text(variants));
+    let rich: McModel = h_rich_model();
+    h_out("model_to_json.rich", h_model_text(rich));
+    let rich_empty_family: McModel = h_rich_model();
+    rich_empty_family.family = Some(h_s(""));
+    h_out("model_to_json.empty_family",
+        h_model_text(rich_empty_family));
+    let rich_provider: McProvider = h_rich_provider();
+    let provider_json: JsonT = mc_provider_to_json(&rich_provider);
+    h_out("provider_to_json.rich", h_json_text(&provider_json));
+    let rich_models: Vec<McModel> = Vec::new();
+    rich_models.push(h_rich_model());
+    let rich_snap: McSnapshot = h_snap(h_rich_provider(), rich_models);
+    rich_snap.environment = h_one("KEY");
+    let snap_json: JsonT = mc_snapshot_to_json(&rich_snap);
+    h_out("snapshot_to_json", h_json_text(&snap_json));
+    let snap_provider: McProvider = h_rich_provider();
+    let snap_empty: McModel = mc_empty_model(h_s("prov"), h_s("m"));
+    let snapshot_model: McModel = mc_snapshot_model(&snap_provider,
+        &snap_empty);
+    h_out("snapshot_model", h_model_text(snapshot_model));
+    let snap_rich: McModel = h_rich_model();
+    let snapshot_model_json: JsonT = mc_snapshot_model_json(
+        &snap_provider, &snap_rich);
+    h_out("snapshot_model_json", h_json_text(&snapshot_model_json));
+    let decoded: Vec<McSnapshot> = h_decoded();
+    h_out("catalog_to_json", h_catalog_text(decoded));
+    h_discovery();
+    h_json_decode(&decoded);
+}
+
+fn h_disc_snap(id: string, name: string) -> McSnapshot {
+    let id_str: Str = h_s(id);
+    let provider: McProvider = mc_empty_provider(id_str);
+    provider.name = h_s(name);
+    let models: Vec<McModel> = Vec::new();
+    models.push(mc_empty_model(id_str, h_s("m")));
+    return h_snap(provider, models);
+}
+
+fn h_disc_catalog(a: McSnapshot, b: McSnapshot) -> Vec<McSnapshot> {
+    let out: Vec<McSnapshot> = Vec::new();
+    out.push(a);
+    out.push(b);
+    return out;
+}
+
+fn h_disc_catalog3(a: McSnapshot, b: McSnapshot, c: McSnapshot)
+        -> Vec<McSnapshot> {
+    let out: Vec<McSnapshot> = h_disc_catalog(a, b);
+    out.push(c);
+    return out;
+}
+
+fn h_discovery() {
+    h_out_bool("snapshot_changed.same", h_snap_changed(
+        h_disc_snap("a", "A"), h_disc_snap("a", "A")));
+    h_out_bool("snapshot_changed.diff", h_snap_changed(
+        h_disc_snap("a", "A"), h_disc_snap("a", "B")));
+    h_out_bool("snapshot_changed.nan", h_snap_changed(
+        h_nan_snap(), h_nan_snap()));
+    let one_a: Vec<McSnapshot> = Vec::new();
+    one_a.push(h_disc_snap("a", "A"));
+    let one_a2: Vec<McSnapshot> = Vec::new();
+    one_a2.push(h_disc_snap("a", "A"));
+    h_out_bool("discovery_changed.same",
+        mc_discovery_changed(&one_a, &one_a2));
+    let one_b: Vec<McSnapshot> = Vec::new();
+    one_b.push(h_disc_snap("a", "B"));
+    h_out_bool("discovery_changed.diff",
+        mc_discovery_changed(&one_b, &one_a));
+    let one: Vec<McSnapshot> = Vec::new();
+    one.push(h_disc_snap("a", "A"));
+    let two_snaps: Vec<McSnapshot> = h_disc_catalog(
+        h_disc_snap("a", "A"), h_disc_snap("b", "B"));
+    h_out_bool("discovery_changed.length",
+        mc_discovery_changed(&two_snaps, &one));
+    let overlay_result: Vec<McSnapshot> = h_disc_catalog3(
+        h_disc_snap("a", "A"), h_disc_snap("b", "B2"),
+        h_disc_snap("c", "C"));
+    h_out("discovery_overlay", h_catalog_text(mc_discovery_overlay(
+        &two_snaps, &overlay_result)));
+    let failed: Vec<Str> = Vec::new();
+    failed.push(h_s("a"));
+    failed.push(h_s("c"));
+    let previous: Vec<McSnapshot> = h_disc_catalog3(
+        h_disc_snap("a", "A-old"), h_disc_snap("b", "B-old"),
+        h_disc_snap("c", "C-old"));
+    let merge_overlay: Vec<McSnapshot> = h_disc_catalog(
+        h_disc_snap("a", "A-new"), h_disc_snap("d", "D"));
+    h_out("merge_discovery_overlay", h_catalog_text(
+        mc_merge_discovery_overlay(&previous, &failed,
+            &merge_overlay)));
+    let apply_overlay: Vec<McSnapshot> = h_disc_catalog(
+        h_disc_snap("b", "B2"), h_disc_snap("c", "C"));
+    h_out("apply_discovery_overlay", h_catalog_text(
+        mc_apply_discovery_overlay(&two_snaps, &apply_overlay)));
+}
+
+fn h_nan_snap() -> McSnapshot {
+    let snap: McSnapshot = h_disc_snap("a", "A");
+    let m: McModel = mc_empty_model(h_s("a"), h_s("m"));
+    let costs: Vec<McCost> = Vec::new();
+    costs.push(McCost { tier_size: None,
+        input_bits: f64_to_bits(0.0 / 0.0), output_bits: 0,
+        cache_read_bits: 0, cache_write_bits: 0 });
+    m.cost = costs;
+    snap.models = Vec::new();
+    snap.models.push(m);
+    return snap;
+}
+
+fn h_json_decode(decoded: &Vec<McSnapshot>) {
+    let cost_doc: JsonT = h_parse("{\"tier\":{\"size\":100},\"input\":1,\"output\":2,\"cache\":{\"read\":0.1,\"write\":0.2}}");
+    match mc_cost_of_json(&cost_doc) {
+        None => { h_out("cost_of_json", h_s("none")); },
+        Some(c) => {
+            let costs: Vec<McCost> = Vec::new();
+            costs.push(c);
+            h_out("cost_of_json", h_costs_text(costs));
+        }
+    };
+    let cost_bad: JsonT = h_parse("{\"input\":1}");
+    match mc_cost_of_json(&cost_bad) {
+        None => { h_out("cost_of_json.invalid", h_s("none")); },
+        Some(c) => {
+            let costs: Vec<McCost> = Vec::new();
+            costs.push(c);
+            h_out("cost_of_json.invalid", h_costs_text(costs));
+        }
+    };
+    let variant_doc: JsonT = h_parse("{\"id\":\"v\",\"settings\":{\"a\":1},\"headers\":{\"H\":\"x\"},\"body\":{\"b\":2}}");
+    match mc_variant_of_json(&variant_doc) {
+        None => { h_out("variant_of_json", h_s("none")); },
+        Some(v) => {
+            let variants: Vec<McVariant> = Vec::new();
+            variants.push(v);
+            h_out("variant_of_json", h_variants_text(variants));
+        }
+    };
+    let variant_bad: JsonT = h_parse("{}");
+    match mc_variant_of_json(&variant_bad) {
+        None => { h_out("variant_of_json.invalid", h_s("none")); },
+        Some(v) => {
+            let variants: Vec<McVariant> = Vec::new();
+            variants.push(v);
+            h_out("variant_of_json.invalid", h_variants_text(variants));
+        }
+    };
+    let rich_for_json: McModel = h_rich_model();
+    let rich_json: JsonT = mc_model_to_json(&rich_for_json);
+    h_out("model_of_json.roundtrip",
+        h_opt_model(mc_model_of_json(&rich_json)));
+    let minimal: JsonT = h_parse("{\"id\":\"m\",\"providerID\":\"p\",\"name\":\"M\"}");
+    h_out("model_of_json.minimal",
+        h_opt_model(mc_model_of_json(&minimal)));
+    let model_bad: JsonT = h_parse("{\"id\":\"m\"}");
+    h_out("model_of_json.invalid",
+        h_opt_model(mc_model_of_json(&model_bad)));
+    let provider_for_json: McProvider = h_rich_provider();
+    let provider_json: JsonT = mc_provider_to_json(&provider_for_json);
+    match mc_provider_of_json(&provider_json) {
+        None => { h_out("provider_of_json.roundtrip", h_s("none")); },
+        Some(p) => {
+            let json: JsonT = mc_provider_to_json(&p);
+            h_out("provider_of_json.roundtrip", h_json_text(&json));
+        }
+    };
+    let provider_bad: JsonT = h_parse("{\"id\":\"p\"}");
+    match mc_provider_of_json(&provider_bad) {
+        None => { h_out("provider_of_json.invalid", h_s("none")); },
+        Some(p) => {
+            let json: JsonT = mc_provider_to_json(&p);
+            h_out("provider_of_json.invalid", h_json_text(&json));
+        }
+    };
+    let rich_models: Vec<McModel> = Vec::new();
+    rich_models.push(h_rich_model());
+    let rich_snap: McSnapshot = h_snap(h_rich_provider(), rich_models);
+    rich_snap.environment = h_one("KEY");
+    let snap_json: JsonT = mc_snapshot_to_json(&rich_snap);
+    match mc_snapshot_of_json(&snap_json) {
+        None => { h_out("snapshot_of_json.roundtrip", h_s("none")); },
+        Some(s) => {
+            let json: JsonT = mc_snapshot_to_json(&s);
+            h_out("snapshot_of_json.roundtrip", h_json_text(&json));
+        }
+    };
+    let snap_bad: JsonT = h_parse("{\"info\":{\"id\":\"p\",\"name\":\"P\"}}");
+    match mc_snapshot_of_json(&snap_bad) {
+        None => { h_out("snapshot_of_json.invalid", h_s("none")); },
+        Some(s) => {
+            let json: JsonT = mc_snapshot_to_json(&s);
+            h_out("snapshot_of_json.invalid", h_json_text(&json));
+        }
+    };
+    let catalog_json: JsonT = mc_catalog_to_json(decoded);
+    h_out("catalog_of_json.roundtrip", h_catalog_text(mc_catalog_of_json(&catalog_json)));
+    let nonarr: JsonT = JsonT::JObject(Vec::new());
+    h_out("catalog_of_json.nonarr", h_catalog_text(mc_catalog_of_json(&nonarr)));
+    let catalog_text: Str = h_json_text(&catalog_json);
+    h_catalog_text_opt("catalog_of_json_text", catalog_text);
+    h_catalog_text_opt("catalog_of_json_text.invalid",
+        h_s("[{\"info\":{\"name\":\"P\"},\"models\":[]}]"));
+    h_catalog_text_opt("catalog_of_json_text.nonarr", h_s("{}"));
+    h_catalog_text_opt("catalog_of_json_text.empty", h_s("[]"));
+}
+
+fn h_catalog_text_opt(label: string, text: Str) {
+    match mc_catalog_of_json_text(text) {
+        None => { h_out(format("{}", label), h_s("none")); },
+        Some(catalog) => {
+            h_out(format("{}", label), h_catalog_text(catalog));
+        }
+    };
+}
+
+fn h_overrides() -> Vec<McDateCost> {
+    let cases: Vec<McDateCase> = Vec::new();
+    cases.push(h_case(true,
+        h_range(Some(h_s("2026-07-01")), None, None, None), 2.5,
+        true, 0.5, h_s("2026-07-01")));
+    cases.push(h_case(false, h_range(None, None, None, None), 5.0,
+        false, 0.0, h_s("")));
+    let overrides: Vec<McDateCost> = Vec::new();
+    overrides.push(McDateCost { provider_id: h_s("anthropic"),
+        model_id: h_s("claude-opus-4-8"), cases: cases });
+    let cases2: Vec<McDateCase> = Vec::new();
+    cases2.push(h_case(false, h_range(None, None, None, None), 99.0,
+        false, 0.0, h_s("")));
+    overrides.push(McDateCost { provider_id: h_s("anthropic"),
+        model_id: h_s("claude-opus-4-8"), cases: cases2 });
+    return overrides;
+}
+
+fn h_main_6() {
+    let decoded: Vec<McSnapshot> = h_decoded();
+    let overrides: Vec<McDateCost> = h_overrides();
+    h_out("apply_date_costs", h_catalog_text(mc_apply_date_costs(
+        h_today(), &decoded, &overrides)));
+    h_out("apply_date_costs.after", h_catalog_text(mc_apply_date_costs(h_s("2026-08-01"), &decoded,
+            &overrides)));
+    let no_overrides: Vec<McDateCost> = Vec::new();
+    h_out("apply_date_costs.empty", h_catalog_text(mc_apply_date_costs(h_today(), &decoded, &no_overrides)));
+    h_out("view.no_promotions",
+        h_catalog_text(mc_view(false, &decoded)));
+    h_out("view.promotions", h_catalog_text(mc_view(true, &decoded)));
+    let promotion: McPromotion = McPromotion {
+        factor_bits: f64_to_bits(0.5), until: h_s("2026-07-01") };
+    let promotion_json: JsonT = mc_promotion_to_json(&promotion);
+    h_out("promotion_to_json", h_json_text(&promotion_json));
+    let promotion_doc: JsonT =
+        h_parse("{\"factor\":0.5,\"until\":\"2026-07-01\"}");
+    h_out("promotion_of_json", h_promotion_opt(
+        mc_promotion_of_json(&promotion_doc)));
+    let promotion_bad: JsonT = h_parse("{\"factor\":0.5}");
+    h_out("promotion_of_json.invalid", h_promotion_opt(
+        mc_promotion_of_json(&promotion_bad)));
+    let first_case: McDateCase = overrides[0].cases[0];
+    let case_json: JsonT = mc_date_case_to_json(&first_case);
+    h_out("date_case_to_json", h_json_text(&case_json));
+    match mc_date_case_of_json(&case_json) {
+        None => { h_out("date_case_of_json.roundtrip", h_s("none")); },
+        Some(c) => {
+            let json: JsonT = mc_date_case_to_json(&c);
+            h_out("date_case_of_json.roundtrip", h_json_text(&json));
+        }
+    };
+    let case_bad: JsonT = h_parse("{\"cost\":[{\"input\":1}]}");
+    match mc_date_case_of_json(&case_bad) {
+        None => {
+            h_out("date_case_of_json.invalid_cost", h_s("none"));
+        },
+        Some(c) => {
+            let json: JsonT = mc_date_case_to_json(&c);
+            h_out("date_case_of_json.invalid_cost", h_json_text(&json));
+        }
+    };
+    let date_cost_json: JsonT = mc_date_cost_to_json(&overrides[0]);
+    h_out("date_cost_of_json.roundtrip", h_date_cost_opt(
+        mc_date_cost_of_json(&date_cost_json)));
+    let date_costs_json: JsonT = mc_date_costs_to_json(&overrides);
+    h_date_costs_opt("date_costs_of_json.roundtrip", &date_costs_json);
+    let date_costs_bad: JsonT = h_parse("[{\"providerID\":\"p\"}]");
+    h_date_costs_opt("date_costs_of_json.invalid", &date_costs_bad);
+    let nonarr: JsonT = JsonT::JObject(Vec::new());
+    h_date_costs_opt("date_costs_of_json.nonarr", &nonarr);
+    let compiled: McCompiledSnapshot = McCompiledSnapshot {
+        base: h_s("base64data"), date_costs: h_overrides() };
+    let compiled_json: JsonT = mc_compiled_snapshot_to_json(&compiled);
+    h_out("compiled_snapshot_to_json", h_json_text(&compiled_json));
+    match mc_compiled_snapshot_of_json(&compiled_json) {
+        None => {
+            h_out("compiled_snapshot_of_json.roundtrip", h_s("none"));
+        },
+        Some(c) => {
+            let json: JsonT = mc_compiled_snapshot_to_json(&c);
+            h_out("compiled_snapshot_of_json.roundtrip",
+                h_json_text(&json));
+        }
+    };
+    let compiled_bad: JsonT = h_parse("{\"base\":\"x\"}");
+    match mc_compiled_snapshot_of_json(&compiled_bad) {
+        None => {
+            h_out("compiled_snapshot_of_json.invalid", h_s("none"));
+        },
+        Some(c) => {
+            let json: JsonT = mc_compiled_snapshot_to_json(&c);
+            h_out("compiled_snapshot_of_json.invalid",
+                h_json_text(&json));
+        }
+    };
+    h_cache(&decoded);
+}
+
+fn h_promotion_opt(value: Option<McPromotion>) -> Str {
+    return match value {
+        None => { h_s("none") },
+        Some(p) => {
+            let out: Str = str_cat(h_s("some:"),
+                mc_bits_hex(p.factor_bits));
+            out = str_cat(out, h_s("@"));
+            return str_cat(out, p.until);
+        }
+    };
+}
+
+fn h_date_cost_opt(value: Option<McDateCost>) -> Str {
+    return match value {
+        None => { h_s("none") },
+        Some(dc) => {
+            let json: JsonT = mc_date_cost_to_json(&dc);
+            return str_cat(h_s("some:"), h_json_text(&json));
+        }
+    };
+}
+
+fn h_date_costs_opt(label: string, doc: &JsonT) {
+    match mc_date_costs_of_json(doc) {
+        None => { h_out(format("{}", label), h_s("none")); },
+        Some(overrides) => {
+            let json: JsonT = mc_date_costs_to_json(&overrides);
+            h_out(format("{}", label), h_json_text(&json));
+        }
+    };
+}
+
+fn h_cache(decoded: &Vec<McSnapshot>) {
+    let meta: McCacheMeta = McCacheMeta {
+        updated_at_bits: f64_to_bits(1700000000000.0),
+        digest: Some(h_s("digest-1")), etag: Some(h_s("etag-1")),
+        version: Some(h_s("1.0")) };
+    let meta_json: JsonT = mc_cache_meta_to_json(&meta);
+    h_out("cache_meta_to_json", h_json_text(&meta_json));
+    match mc_cache_meta_of_json(&meta_json) {
+        None => { h_out("cache_meta_of_json.roundtrip", h_s("none")); },
+        Some(m) => {
+            let json: JsonT = mc_cache_meta_to_json(&m);
+            h_out("cache_meta_of_json.roundtrip", h_json_text(&json));
+        }
+    };
+    let meta_bad: JsonT = h_parse("{}");
+    match mc_cache_meta_of_json(&meta_bad) {
+        None => { h_out("cache_meta_of_json.invalid", h_s("none")); },
+        Some(m) => {
+            let json: JsonT = mc_cache_meta_to_json(&m);
+            h_out("cache_meta_of_json.invalid", h_json_text(&json));
+        }
+    };
+    let entry_overrides: Vec<McDateCost> = h_overrides();
+    let entry: McCacheEntry = mc_make_cache_entry(&entry_overrides,
+        f64_to_bits(1700000000000.0), h_s("1.0"),
+        Some(h_s("digest-1")), Some(h_s("etag-1")), decoded);
+    let entry_json: JsonT = mc_cache_entry_to_json(&entry);
+    h_out("make_cache_entry", h_json_text(&entry_json));
+    match mc_cache_entry_of_json(&entry_json) {
+        None => {
+            h_out("cache_entry_of_json.roundtrip", h_s("none"));
+        },
+        Some(e) => {
+            let json: JsonT = mc_cache_entry_to_json(&e);
+            h_out("cache_entry_of_json.roundtrip", h_json_text(&json));
+        }
+    };
+    let entry_bad: JsonT = h_parse("{\"version\":\"1\"}");
+    match mc_cache_entry_of_json(&entry_bad) {
+        None => { h_out("cache_entry_of_json.invalid", h_s("none")); },
+        Some(e) => {
+            let json: JsonT = mc_cache_entry_to_json(&e);
+            h_out("cache_entry_of_json.invalid", h_json_text(&json));
+        }
+    };
+    h_catalog_entry_opt("catalog_of_cache_entry", &entry);
+    let bad_base: McCacheEntry = McCacheEntry { meta: entry.meta,
+        version: entry.version, base: h_s("{bad"),
+        date_costs: json_t_clone(&entry.date_costs) };
+    h_catalog_entry_opt("catalog_of_cache_entry.bad_base", &bad_base);
+    let bad_costs_items: Vec<JsonT> = Vec::new();
+    bad_costs_items.push(JsonT::JNumber(h_s("1")));
+    let bad_costs: McCacheEntry = McCacheEntry { meta: entry.meta,
+        version: entry.version, base: entry.base,
+        date_costs: JsonT::JArray(bad_costs_items) };
+    h_catalog_entry_opt("catalog_of_cache_entry.bad_costs", &bad_costs);
+    h_out_bool("cache_usable.yes", mc_cache_usable(h_s("1.0"), &entry));
+    h_out_bool("cache_usable.no", mc_cache_usable(h_s("2.0"), &entry));
+    h_out_bool("cache_fresh.yes", mc_cache_fresh(
+        f64_to_bits(1700000000000.0 + 1000.0), &meta));
+    h_out_bool("cache_fresh.edge", mc_cache_fresh(
+        f64_to_bits(1700000000000.0 + 300000.0), &meta));
+    h_out_bool("cache_fresh.no", mc_cache_fresh(
+        f64_to_bits(1700000000000.0 + 300001.0), &meta));
+    let host0: McHost = McHost { files: Vec::new() };
+    let written: McWriteResult = mc_write_cache_file(&host0,
+        h_s("cache.json"), &entry);
+    h_read_cache("read_cache_file", &written.host, "cache.json");
+    h_read_cache("read_cache_file.missing", &written.host,
+        "cache.json.missing-xyz");
+    let corrupt_files: Vec<McFile> = Vec::new();
+    let i: i64 = 0;
+    while i < len(written.host.files) {
+        corrupt_files.push(written.host.files[i]);
+        i = i + 1;
+    }
+    corrupt_files.push(McFile { path: h_s("cache.json.corrupt"),
+        content: h_s("{not json") });
+    let corrupt_host: McHost = McHost { files: corrupt_files };
+    h_read_cache("read_cache_file.corrupt", &corrupt_host,
+        "cache.json.corrupt");
+}
+
+fn h_catalog_entry_opt(label: string, entry: &McCacheEntry) {
+    match mc_catalog_of_cache_entry(h_today(), entry) {
+        None => { h_out(format("{}", label), h_s("none")); },
+        Some(catalog) => {
+            h_out(format("{}", label), h_catalog_text(catalog));
+        }
+    };
+}
+
+fn h_read_cache(label: string, host: &McHost, path: string) {
+    match mc_read_cache_file(host, h_s(path)) {
+        None => { h_out(format("{}", label), h_s("none")); },
+        Some(e) => {
+            let json: JsonT = mc_cache_entry_to_json(&e);
+            h_out(format("{}", label), h_json_text(&json));
+        }
+    };
+}
+
+fn h_supports(label: string, text: string) {
+    let doc: JsonT = h_parse(text);
+    let supports: Vec<McSupport> = mc_var_supports(&doc);
+    let out: Str = h_s("");
+    let i: i64 = 0;
+    while i < len(supports) {
+        if i > 0 { out = str_cat(out, h_s(";")); };
+        if supports[i].kind == 0 {
+            out = str_cat(out, h_s("effort:"));
+            match supports[i].values {
+                None => { out = str_cat(out, h_s("none")); },
+                Some(values) => {
+                    out = str_cat(out, h_strs(values));
+                }
+            };
+        } else if supports[i].kind == 1 {
+            out = str_cat(out, h_s("toggle"));
+        } else {
+            out = str_cat(out, h_s("budget:"));
+            out = str_cat(out, h_opt_int(supports[i].min));
+            out = str_cat(out, h_s("/"));
+            out = str_cat(out, h_opt_int(supports[i].max));
+        };
+        i = i + 1;
+    }
+    h_out(format("{}", label), out);
+}
+
+fn h_effort_none() -> Vec<McSupport> {
+    let out: Vec<McSupport> = Vec::new();
+    out.push(McSupport { kind: 0, values: None, min: None, max: None });
+    return out;
+}
+
+fn h_effort_values() -> Vec<McSupport> {
+    let values: Vec<Str> = Vec::new();
+    values.push(h_s("none"));
+    values.push(h_s("low"));
+    values.push(h_s("high"));
+    let out: Vec<McSupport> = Vec::new();
+    out.push(McSupport { kind: 0, values: Some(values), min: None,
+        max: None });
+    return out;
+}
+
+fn h_toggle() -> Vec<McSupport> {
+    let out: Vec<McSupport> = Vec::new();
+    out.push(McSupport { kind: 1, values: None, min: None, max: None });
+    return out;
+}
+
+fn h_budget() -> Vec<McSupport> {
+    let out: Vec<McSupport> = Vec::new();
+    out.push(McSupport { kind: 2, values: None, min: Some(1024),
+        max: Some(8192) });
+    return out;
+}
+
+fn h_all_supports() -> Vec<McSupport> {
+    let out: Vec<McSupport> = Vec::new();
+    out.push(McSupport { kind: 1, values: None, min: None, max: None });
+    out.push(McSupport { kind: 0, values: None, min: None, max: None });
+    out.push(McSupport { kind: 2, values: None, min: None, max: None });
+    return out;
+}
+
+fn h_pkg(name: string) -> Option<Str> {
+    return Some(str_cat(h_s("@opencode/ai/providers/"), h_s(name)));
+}
+
+fn h_variant_case(label: string, provider_id: string, id: string,
+        package: Option<Str>, limit_output: i64,
+        supports: Vec<McSupport>) {
+    let id_str: Str = h_s(id);
+    let model: McVariantModel = McVariantModel {
+        provider_id: h_s(provider_id), id: id_str,
+        model_id: Some(id_str), package: package,
+        limit_output: limit_output };
+    let variants: Vec<McVariant> = mc_var_resolve(&supports, &model);
+    h_out(format("{}", label), h_variants_text(variants));
+}
+
+fn h_main_7() {
+    h_supports("variant_supports.full",
+        "{\"supported\":true,\"toggle\":true,\"effort\":[\"low\",\"default\",\"high\",3],\"budget\":{\"min\":1024,\"max\":8192}}");
+    h_supports("variant_supports.unsupported",
+        "{\"supported\":false,\"toggle\":true}");
+    h_supports("variant_supports.effort_only",
+        "{\"supported\":true,\"effort\":[]}");
+    h_supports("variant_supports.budget_only",
+        "{\"supported\":true,\"budget\":{}}");
+    h_variant_case("variant_resolve.openai_chat", "cerebras", "m",
+        h_pkg("cerebras"), 32000, h_effort_none());
+    h_variant_case("variant_resolve.openai_responses", "azure", "gpt-x",
+        h_pkg("azure"), 32000, h_effort_none());
+    h_variant_case("variant_resolve.anthropic_effort", "anthropic",
+        "claude-opus-4-8", h_pkg("anthropic"), 128000,
+        h_effort_none());
+    h_variant_case("variant_resolve.anthropic_manual", "anthropic",
+        "claude-sonnet-4-5", h_pkg("anthropic"), 64000,
+        h_effort_none());
+    h_variant_case("variant_resolve.anthropic_opus45", "anthropic",
+        "claude-opus-4-5", h_pkg("anthropic"), 64000, h_effort_none());
+    h_variant_case("variant_resolve.anthropic_toggle", "anthropic",
+        "claude-fable-5", h_pkg("anthropic"), 64000, h_toggle());
+    h_variant_case("variant_resolve.anthropic_budget", "anthropic",
+        "claude-opus-4-8", h_pkg("anthropic"), 128000, h_budget());
+    h_variant_case("variant_resolve.anthropic_all", "anthropic",
+        "claude-sonnet-5", h_pkg("anthropic"), 64000, h_all_supports());
+    h_variant_case("variant_resolve.gemini", "google", "gemini-x",
+        h_pkg("google"), 64000, h_all_supports());
+    h_variant_case("variant_resolve.google_interactions", "google",
+        "gemini-x", h_pkg("google/interactions"), 64000, h_toggle());
+    h_variant_case("variant_resolve.bedrock_claude", "amazon-bedrock",
+        "anthropic.claude-sonnet-5", h_pkg("amazon-bedrock"), 64000,
+        h_all_supports());
+    h_variant_case("variant_resolve.bedrock_other", "amazon-bedrock",
+        "meta.llama", h_pkg("amazon-bedrock"), 32000,
+        h_effort_values());
+    h_variant_case("variant_resolve.cohere", "cohere", "command",
+        h_pkg("cohere"), 32000, h_all_supports());
+    h_variant_case("variant_resolve.alibaba_chat", "alibaba", "qwen-x",
+        h_pkg("alibaba"), 32000, h_all_supports());
+    h_variant_case("variant_resolve.alibaba_glm", "alibaba", "glm-5",
+        h_pkg("alibaba"), 32000, h_effort_none());
+    h_variant_case("variant_resolve.alibaba_messages", "alibaba",
+        "qwen-x", h_pkg("alibaba/messages"), 32000, h_all_supports());
+    h_variant_case("variant_resolve.baseten", "baseten", "glm-5.2",
+        h_pkg("baseten"), 32000, h_effort_values());
+    h_variant_case("variant_resolve.cloudflare_openai",
+        "cloudflare-ai-gateway", "openai/gpt-x",
+        h_pkg("cloudflare-ai-gateway"), 32000, h_effort_none());
+    h_variant_case("variant_resolve.cloudflare_anthropic",
+        "cloudflare-ai-gateway", "anthropic/claude-sonnet-5",
+        h_pkg("cloudflare-ai-gateway"), 32000, h_effort_none());
+    h_variant_case("variant_resolve.workers_ai",
+        "cloudflare-workers-ai", "m", h_pkg("cloudflare-workers-ai"),
+        32000, h_effort_values());
+    h_variant_case("variant_resolve.deepinfra", "deepinfra", "m",
+        h_pkg("deepinfra"), 32000, h_toggle());
+    h_variant_case("variant_resolve.deepinfra_kimi", "deepinfra",
+        "kimi-k2.7-code", h_pkg("deepinfra"), 32000, h_toggle());
+    h_variant_case("variant_resolve.deepseek", "deepseek", "deepseek-x",
+        h_pkg("deepseek"), 32000, h_effort_values());
+    h_variant_case("variant_resolve.digitalocean", "digitalocean", "m",
+        h_pkg("digitalocean/responses"), 32000, h_effort_none());
+    h_variant_case("variant_resolve.vertex_deepseek", "google-vertex",
+        "deepseek-x", h_pkg("google-vertex/chat"), 32000, h_toggle());
+    h_variant_case("variant_resolve.minimax", "minimax", "minimax-m3",
+        h_pkg("minimax"), 32000, h_toggle());
+    h_variant_case("variant_resolve.minimax_m2", "minimax",
+        "minimax-m2.1", h_pkg("minimax"), 32000, h_toggle());
+    h_variant_case("variant_resolve.moonshot_chat", "moonshotai",
+        "kimi-k2.6", h_pkg("moonshot"), 32000, h_toggle());
+    h_variant_case("variant_resolve.moonshot_messages", "moonshotai",
+        "kimi-k3", h_pkg("moonshot/messages"), 32000, h_effort_none());
+    h_variant_case("variant_resolve.openai_compatible_nvidia", "nvidia",
+        "deepseek-v4", h_pkg("openai-compatible"), 32000,
+        h_effort_values());
+    h_variant_case("variant_resolve.openrouter", "openrouter", "m",
+        h_pkg("openrouter"), 32000, h_all_supports());
+    h_variant_case("variant_resolve.venice", "venice", "m",
+        h_pkg("venice"), 32000, h_toggle());
+    h_variant_case("variant_resolve.vercel_chat", "vercel-ai-gateway",
+        "alibaba/qwen", h_pkg("vercel-ai-gateway/chat"), 32000,
+        h_budget());
+    h_variant_case("variant_resolve.vercel_gateway",
+        "vercel-ai-gateway", "openai/gpt-x",
+        h_pkg("vercel-ai-gateway"), 32000, h_effort_none());
+    h_variant_case("variant_resolve.vercel_messages",
+        "vercel-ai-gateway", "anthropic/claude-sonnet-5",
+        h_pkg("vercel-ai-gateway/messages"), 32000, h_effort_none());
+    h_variant_case("variant_resolve.vercel_responses",
+        "vercel-ai-gateway", "other/model",
+        h_pkg("vercel-ai-gateway/responses"), 32000, h_effort_none());
+    h_variant_case("variant_resolve.xai", "xai", "grok-x", h_pkg("xai"),
+        32000, h_effort_none());
+    h_variant_case("variant_resolve.zai_chat", "zai", "glm-5.2",
+        h_pkg("zai"), 32000, h_effort_values());
+    h_variant_case("variant_resolve.zai_coding", "zai-coding-plan",
+        "glm-4.6", h_pkg("zai-coding-plan"), 32000, h_toggle());
+    h_variant_case("variant_resolve.zai_messages", "zai-coding-plan",
+        "glm-5.3", h_pkg("zai-coding-plan/messages"), 32000,
+        h_effort_values());
+    h_variant_case("variant_resolve.aisdk_venice", "venice", "m",
+        Some(h_s("aisdk:venice-ai-sdk-provider")), 32000,
+        h_effort_none());
+    h_variant_case("variant_resolve.aisdk_gateway", "vercel",
+        "openai/gpt-x", Some(h_s("aisdk:@ai-sdk/gateway")), 32000,
+        h_effort_none());
+    h_variant_case("variant_resolve.aisdk_sap", "sap",
+        "anthropic-claude",
+        Some(h_s("aisdk:@jerome-benoit/sap-ai-provider-v2")), 32000,
+        h_all_supports());
+    h_variant_case("variant_resolve.aisdk_gitlab", "gitlab",
+        "claude-sonnet-5", Some(h_s("aisdk:gitlab-ai-provider")),
+        32000, h_effort_none());
+    h_variant_case("variant_resolve.opencode_none", "opencode", "m",
+        h_pkg("opencode"), 32000, h_effort_none());
+    h_variant_case("variant_resolve.unknown_package", "p", "m",
+        Some(h_s("unknown-pkg")), 32000, h_effort_none());
+    h_variant_case("variant_resolve.no_package", "p", "m", None, 32000,
+        h_effort_none());
+    h_variant_case("variant_resolve.small_limit", "anthropic",
+        "claude-sonnet-4-5", h_pkg("anthropic"), 1000, h_toggle());
+}
+
+fn main() {
+    h_main_1();
+    h_main_2();
+    h_main_3();
+    h_main_4();
+    h_main_5();
+    h_main_6();
+    h_main_7();
+}
+
+fn h_matches(range: McDateRange, today: Str) -> bool {
+    return mc_matches_date(&range, today);
+}
+
+fn h_snap_changed(a: McSnapshot, b: McSnapshot) -> bool {
+    return mc_snapshot_changed(&a, &b);
+}
