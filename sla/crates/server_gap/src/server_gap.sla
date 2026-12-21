@@ -6538,14 +6538,16 @@ fn sg_environment_with(rt: &SgRt, overrides: &Vec<SgPair>) -> Vec<Str> {
 }
 
 fn sg_join_strs(parts: &Vec<Str>, sep: Str) -> Str {
-    let out: Str = sg_s("");
+    // Vec<u8> builder: a sg_cat fold is quadratic in the
+    // total length (65535 screen lines cost ~2GB of churn).
+    let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < len(parts) {
-        if i > 0 { out = sg_cat(out, sep); };
-        out = sg_cat(out, parts[i]);
+        if i > 0 { sg_jw_push_str(&out, sep); };
+        sg_jw_push_str(&out, parts[i]);
         i = i + 1;
     }
-    return out;
+    return str_from_vec(out);
 }
 
 fn sg_spawn(rt: &SgRt, command: Str, args: &Vec<Str>, cwd: Str, env: &Vec<SgPair>, cols: i64, rows: i64) -> Result<SgProc, SgErr> {
@@ -9566,30 +9568,42 @@ fn sg_browser_random_ticket(rt: &SgRt) -> Result<Str, SgErr> {
     return Ok(sg_sub(text, 0, len));
 }
 
+fn sg_browser_remove_at(arena_a: &SgArenaA, idx: i64) {
+    let i: i64 = idx;
+    while i + 1 < len(arena_a.browser_tickets) {
+        arena_a.browser_tickets[i] = arena_a.browser_tickets[i + 1];
+        i = i + 1;
+    }
+    arena_a.browser_tickets.pop().unwrap();
+}
+
 fn sg_browser_sweep(rt: &SgRt, arena_a: &SgArenaA, state: &SgState) {
+    // In-place compaction: rebuilding a kept Vec deep-copies
+    // every binding per call (2049 issues cost ~3GB churn).
     let now: i64 = sg_now_ms(rt);
-    let kept: Vec<SgBrowserBinding> = Vec::new();
+    let w: i64 = 0;
     let i: i64 = 0;
     while i < len(arena_a.browser_tickets) {
         if arena_a.browser_tickets[i].expires_at > now {
-            kept.push(arena_a.browser_tickets[i]);
+            if w != i { arena_a.browser_tickets[w] = arena_a.browser_tickets[i]; };
+            w = w + 1;
         };
         i = i + 1;
     }
-    arena_a.browser_tickets = kept;
+    while len(arena_a.browser_tickets) > w {
+        arena_a.browser_tickets.pop().unwrap();
+    }
 }
 
 fn sg_browser_insert(arena_a: &SgArenaA, state: &SgState, binding: SgBrowserBinding) {
-    let kept: Vec<SgBrowserBinding> = Vec::new();
+    let dup: i64 = 0 - 1;
     let i: i64 = 0;
-    while i < len(arena_a.browser_tickets) {
-        if !sg_eq(arena_a.browser_tickets[i].ticket, binding.ticket) {
-            kept.push(arena_a.browser_tickets[i]);
-        };
+    while i < len(arena_a.browser_tickets) && dup < 0 {
+        if sg_eq(arena_a.browser_tickets[i].ticket, binding.ticket) { dup = i; };
         i = i + 1;
     }
-    kept.push(binding);
-    arena_a.browser_tickets = kept;
+    if dup >= 0 { sg_browser_remove_at(arena_a, dup); };
+    arena_a.browser_tickets.push(binding);
 }
 
 fn sg_browser_answer(ticket: Str) -> JsonT {
@@ -9617,16 +9631,19 @@ fn sg_issue_browser_ticket(rt: &SgRt, arena_a: &SgArenaA, state: &SgState, sessi
 }
 
 fn sg_revoke_browser_attachment(arena_a: &SgArenaA, state: &SgState, session_id: Str, connection_id: Str, generation: i64) {
-    let kept: Vec<SgBrowserBinding> = Vec::new();
+    let w: i64 = 0;
     let i: i64 = 0;
     while i < len(arena_a.browser_tickets) {
         let b: SgBrowserBinding = arena_a.browser_tickets[i];
         if !(sg_eq(b.session_id, session_id) && sg_eq(b.connection_id, connection_id) && b.generation == generation) {
-            kept.push(b);
+            if w != i { arena_a.browser_tickets[w] = arena_a.browser_tickets[i]; };
+            w = w + 1;
         };
         i = i + 1;
     }
-    arena_a.browser_tickets = kept;
+    while len(arena_a.browser_tickets) > w {
+        arena_a.browser_tickets.pop().unwrap();
+    }
 }
 
 fn sg_consume_browser_ticket(rt: &SgRt, arena_a: &SgArenaA, state: &SgState, ticket: Str, directory: Str, session_id: Str, connection_id: Str, protocol: i64) -> Option<SgBrowserBinding> {
@@ -9639,25 +9656,13 @@ fn sg_consume_browser_ticket(rt: &SgRt, arena_a: &SgArenaA, state: &SgState, tic
     if found < 0 { return None; };
     let binding: SgBrowserBinding = arena_a.browser_tickets[found];
     if binding.expires_at <= sg_now_ms(rt) {
-        let kept: Vec<SgBrowserBinding> = Vec::new();
-        i = 0;
-        while i < len(arena_a.browser_tickets) {
-            if i != found { kept.push(arena_a.browser_tickets[i]); };
-            i = i + 1;
-        }
-        arena_a.browser_tickets = kept;
+        sg_browser_remove_at(arena_a, found);
         return None;
     };
     if !sg_eq(binding.session_id, session_id) || !sg_eq(binding.connection_id, connection_id) || binding.protocol != protocol || !sg_eq(binding.directory, directory) {
         return None;
     };
-    let kept: Vec<SgBrowserBinding> = Vec::new();
-    i = 0;
-    while i < len(arena_a.browser_tickets) {
-        if i != found { kept.push(arena_a.browser_tickets[i]); };
-        i = i + 1;
-    }
-    arena_a.browser_tickets = kept;
+    sg_browser_remove_at(arena_a, found);
     return Some(binding);
 }
 
