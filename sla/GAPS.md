@@ -5907,13 +5907,18 @@ baseline 977296a): before 970953 lines / 36249077 B,
 after 394018 lines / 14453549 B (-59.4% lines, -60.1%
 bytes). Fn-size over-5000 0 -> 0, peak oe_oej_to_t 4979,
 no raise; runner already at --fn-size-error 5000. Oracle
-813 lines byte-identical x2 sha 13c16f58 unchanged. JS
-node --jitless at --fn-size-error 5000: whole run prefix
-241/813 exact before the runner's 300s node timeout;
-segmented by harness section, unit 94/94 + device 127/127
-+ codeflow 110/110 0 diff and browser prefix 62/135 exact
-when this segment was closed out -- gateway/executor/
-refresh segments and the segmented union are still owed
-(evidence face13-oauth_exec/segments.sh reruns them).
+813 lines byte-identical x2 sha 13c16f58 unchanged
+(reconfirmed in the continuation round, same sha). JS at
+--fn-size-error 5000: node --jitless whole run prefix
+241/813 exact before the runner's 300s node timeout, and
+jitless segmented unit 94/94 + device 127/127 + codeflow
+110/110 0 diff with browser prefix 62/135 exact at first
+close-out; continuation round ran all seven harness
+sections under node JIT (jitless browser alone exceeded
+12 min; same engine semantics, caliber disclosed):
+unit 94 + device 127 + codeflow 110 + browser 135 +
+gateway 163 + executor 86 + refresh 98, each 0 diff,
+segmented union 813/813 0 diff, sha 13c16f58 identical
+to oracle (evidence face13-oauth_exec/segments_cont.sh).
 Native leg not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
