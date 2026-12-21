@@ -6980,3 +6980,29 @@ byte-identical. JS leg via the crate runner: 203
 lines, 0 diff, byte-identical to the before run.
 Native leg not run locally (no bear SA build);
 pending xiaomao's serial rerun. WIP, not PASS.
+
+## P2-tool_updates-1. tool_updates volume convergence (P2 face61)
+
+Next unconverged crate in the face18 re-ranking
+(248591 dump-sa lines; baseline f00b805).
+Converged by the face19/20 in-place method: the
+Vec-by-value tool_json_push/tool_push_entry/
+tool_push_def/tool_push_str helpers converted to
+&Vec in place at 52 call sites, plus
+tool_one_entry/tool_one_str/tool_two_str
+singleton helpers for nested Vec::new() sites.
+Volume A/B (whole unit dump-sa, paired baseline
+f00b805): before 248591 lines / 8859778 B, after
+217953 lines / 7752689 B (-12.3% lines, -12.5%
+bytes). Fn-size over-5000 0 -> 0, peak
+tool_fold_kept_step 4216 (was tool_push_entry
+4831). Oracle 36 lines sha 4b577914, double-run
+identical via ORACLE_ONLY (the runner's
+--run-file interp legs are very slow locally and
+were not used). JS node --jitless at
+--fn-size-error 5000: 36/36, 0 diff vs oracle,
+byte-identical to the before run. Runner
+toolchain paths modernized and ORACLE_ONLY mode
+added. Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP, not
+PASS.

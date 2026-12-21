@@ -1,12 +1,23 @@
 #!/usr/bin/env bash
 # Differential run: OCaml original (lib/tool_updates.ml over
+# P2 face61 volume convergence: Vec-by-value
+# tool_json_push/tool_push_entry/def/str -> &Vec in
+# place at 52 call sites + tool_one/two singleton
+# helpers; dump-sa 248591 -> 217953 lines (8859778
+# -> 7752689 B, -12.3%/-12.5%), fn-size over5000
+# 0 -> 0 peak tool_fold_kept_step 4216. Oracle 36
+# lines sha 4b577914 double-run identical
+# (ORACLE_ONLY); JS node --jitless 36/36 0 diff
+# byte-identical to before. Runner paths
+# modernized + ORACLE_ONLY; native pending bear SA
+# rerun (WIP, not PASS).
 # lib/json.ml) vs SLA port. Exit 0 iff outputs are identical.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml/stublibs}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-g}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -14,9 +25,10 @@ trap 'rm -rf "$WORK"' EXIT
 
 cp lib/json.ml lib/tool_updates.ml sla/crates/tool_updates/tests/tool_updates_oracle.ml "$WORK/"
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/json.ml" "$WORK/tool_updates.ml" "$WORK/tool_updates_oracle.ml"
-OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/tool_updates_ocaml.txt"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 # Harness split in three programs: referee cost is
 # superlinear in program size for this crate (G9); outputs
 # concatenate in oracle order.
